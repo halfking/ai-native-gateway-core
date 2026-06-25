@@ -57,3 +57,36 @@ func TestRouterPlanCandidates_FiltersDisabledRouteNodes(t *testing.T) {
 	require.Len(t, planned, 1)
 	assert.Equal(t, 200, planned[0].CredentialID)
 }
+
+func TestRouterPlanCandidates_FailsOpenWhenAllRouteNodesDisabled(t *testing.T) {
+	router := NewRouter(NewStickyCache(), nil)
+	disabledUntil := time.Now().Add(5 * time.Minute).Unix()
+	router.FpSlots = &routerFpSlotsStub{states: map[string]*credentialfpslot.NodeState{
+		nodeKeyForTest(100, "gpt-4"): {
+			CredentialID:   100,
+			Model:          "gpt-4",
+			Disabled:       true,
+			DisabledUntil:  disabledUntil,
+			FailureCount:   3,
+			DisabledReason: "consecutive 3 failures",
+		},
+		nodeKeyForTest(200, "gpt-4"): {
+			CredentialID:   200,
+			Model:          "gpt-4",
+			Disabled:       true,
+			DisabledUntil:  disabledUntil,
+			FailureCount:   3,
+			DisabledReason: "consecutive 3 failures",
+		},
+	}}
+
+	policy := provider.DefaultPolicy()
+	candidates := []provider.Candidate{
+		{CredentialID: 100, ProviderID: 1, RawModel: "gpt-4", Tier: 1, Routable: true},
+		{CredentialID: 200, ProviderID: 2, RawModel: "gpt-4", Tier: 1, Routable: true},
+	}
+
+	planned := router.PlanCandidates(candidates, nil, policy, nil)
+	require.Len(t, planned, 2)
+	assert.ElementsMatch(t, []int{100, 200}, []int{planned[0].CredentialID, planned[1].CredentialID})
+}
