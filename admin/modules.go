@@ -2,9 +2,12 @@ package admin
 
 import (
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
@@ -260,9 +263,9 @@ func allModuleDefinitions() []ModuleDefinition {
 					"合规参考文档",
 					"Slot 并发控制",
 				},
-				Icon:        "🎭",
-				Category:    "security",
-				SettingKey:  "enable_disguise",
+				Icon:       "🎭",
+				Category:   "security",
+				SettingKey: "enable_disguise",
 				ConfigKeys: []string{
 					"disguise.rotation_interval",
 					"disguise.ua_pool_size",
@@ -297,9 +300,24 @@ func allModuleDefinitions() []ModuleDefinition {
 				ConfigKeys: []string{
 					"feishu_bot.webhook_url",
 					"feishu_bot.verify_token",
+					"feishu_bot.encrypt_key",
+					"feishu_bot.connection_mode",
 					"feishu_bot.notify_on_alert",
 					"feishu_bot.notify_on_approval",
 					"feishu_bot.allowed_users",
+					"feishu_bot.alert.severity_min",
+					"feishu_bot.alert.rate_limit_per_minute",
+					"feishu_bot.alert.dedup_window_seconds",
+					"feishu_bot.alert.quiet_hours_enabled",
+					"feishu_bot.alert.quiet_hours_start",
+					"feishu_bot.alert.quiet_hours_end",
+					"feishu_bot.alert.card_template",
+					"feishu_bot.approval.expiry_reminder_minutes",
+					"feishu_bot.approval.auto_mention_on_critical",
+					"feishu_bot.commands.enabled",
+					"feishu_bot.commands.admin_only",
+					"feishu_bot.signature_required",
+					"feishu_bot.timestamp_window_seconds",
 				},
 				DangerLevel: settings.Safe,
 				Integration: &ModuleIntegration{
@@ -307,6 +325,12 @@ func allModuleDefinitions() []ModuleDefinition {
 					Label:       "飞书",
 					Description: "对接飞书自定义机器人，使用 Webhook 进行消息推送和交互",
 					DocURL:      "https://open.feishu.cn/document/client-docs/bot-v3/add-custom-bot",
+				},
+				Dependencies: []ModuleDependency{
+					{Key: "compression", Name: "会话压缩", Icon: "🗜️", Required: true, Description: "压缩管理提供上下文审计元数据"},
+					{Key: "cache", Name: "会话缓存", Icon: "💾", Required: true, Description: "缓存提供审批决策复用"},
+					{Key: "prompt_injection", Name: "提示词注入检测", Icon: "🛡️", Required: true, Description: "注入检测触发风险告警"},
+					{Key: "session_audit", Name: "会话审计与审批", Icon: "📋", Required: true, Description: "审批流程提供回调目标"},
 				},
 			},
 			{
@@ -640,7 +664,7 @@ func (h *Handler) registerModuleRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/admin/modules/", h.admin(h.handleModulesRouter))
 }
 
-// modulesRouter dispatches /api/admin/modules/{key}[/toggle].
+// modulesRouter dispatches /api/admin/modules/{key}[/toggle|/test|/config].
 func (h *Handler) handleModulesRouter(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/api/admin/modules/")
 	parts := strings.Split(rest, "/")
@@ -656,5 +680,211 @@ func (h *Handler) handleModulesRouter(w http.ResponseWriter, r *http.Request) {
 		h.handleModulesToggle(w, r)
 		return
 	}
+	if r.Method == http.MethodPost && len(parts) == 2 && parts[1] == "test" {
+		h.handleModulesTest(w, r)
+		return
+	}
+	if r.Method == http.MethodGet && len(parts) == 2 && parts[1] == "config" {
+		h.handleModulesConfig(w, r)
+		return
+	}
 	writeError(w, http.StatusNotFound, "unknown modules endpoint")
+}
+
+// handleModulesTest 模块连通性测试。
+//
+// 当前实现：
+//   - 对 feishu_bot：发送一条测试消息到 webhook_url，返回成功/失败/错误信息
+//   - 其他模块：返回 501 Not Implemented（保留扩展点）
+//
+// POST /api/admin/modules/{key}/test
+func (h *Handler) handleModulesTest(w http.ResponseWriter, r *http.Request) {
+	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/admin/modules/"), "/")
+	if len(parts) < 2 || parts[0] == "" {
+		writeError(w, http.StatusNotFound, "missing module key")
+		return
+	}
+	key := parts[0]
+
+	switch key {
+	case "feishu_bot":
+		h.testFeishuBotWebhook(w, r)
+	default:
+		writeError(w, http.StatusNotImplemented, "test endpoint not implemented for module: "+key)
+	}
+}
+
+// testFeishuBotWebhook 向 feishu_bot.webhook_url 发送测试消息。
+func (h *Handler) testFeishuBotWebhook(w http.ResponseWriter, r *http.Request) {
+	if settings.Global == nil {
+		writeError(w, http.StatusServiceUnavailable, "settings not initialised")
+		return
+	}
+	sp := settings.Global.Spec("feishu_bot.webhook_url")
+	if sp == nil {
+		writeError(w, http.StatusNotFound, "feishu_bot.webhook_url spec not found")
+		return
+	}
+	raw, _, err := settings.Global.EffectiveValue(sp.Scope, sp.Key, "")
+	if err != nil || raw == nil {
+		writeError(w, http.StatusBadRequest, "feishu_bot.webhook_url not configured")
+		return
+	}
+	var url string
+	if err := json.Unmarshal(raw, &url); err != nil || url == "" {
+		writeError(w, http.StatusBadRequest, "feishu_bot.webhook_url is empty")
+		return
+	}
+
+	payload := map[string]any{
+		"msg_type": "text",
+		"content": map[string]any{
+			"text": "✅ 飞书机器人连通性测试消息（来自 llm-gateway-go 管理后台）",
+		},
+	}
+	body, _ := json.Marshal(payload)
+
+	client := &http.Client{Timeout: 10 * time.Second}
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, url, strings.NewReader(string(body)))
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"reachable": false,
+			"error":     "build request failed: " + err.Error(),
+		})
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	start := time.Now()
+	resp, err := client.Do(req)
+	elapsed := time.Since(start).Milliseconds()
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"reachable":   false,
+			"error":       err.Error(),
+			"response_ms": elapsed,
+		})
+		return
+	}
+	defer resp.Body.Close()
+
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	var larkResp struct {
+		Code int    `json:"code"`
+		Msg  string `json:"msg"`
+	}
+	_ = json.Unmarshal(respBody, &larkResp)
+
+	if resp.StatusCode == http.StatusOK && larkResp.Code == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"reachable":   true,
+			"status_code": resp.StatusCode,
+			"response_ms": elapsed,
+			"message":     "ok",
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"reachable":   resp.StatusCode == http.StatusOK,
+		"status_code": resp.StatusCode,
+		"lark_code":   larkResp.Code,
+		"lark_msg":    larkResp.Msg,
+		"response_ms": elapsed,
+		"error":       fmt.Sprintf("feishu returned %d/%d: %s", resp.StatusCode, larkResp.Code, larkResp.Msg),
+	})
+}
+
+// handleModulesConfig 返回模块的运行配置 + 状态聚合。
+//
+// 与 handleModulesGet 的区别：仅返回运营需要的聚合字段（精简版）；
+// 适用于面板下方的「运行状态」卡片，减少前端解析成本。
+//
+// GET /api/admin/modules/{key}/config
+func (h *Handler) handleModulesConfig(w http.ResponseWriter, r *http.Request) {
+	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/admin/modules/"), "/")
+	if len(parts) < 2 || parts[0] == "" {
+		writeError(w, http.StatusNotFound, "missing module key")
+		return
+	}
+	key := parts[0]
+
+	switch key {
+	case "feishu_bot":
+		h.feishuBotConfigSummary(w, r)
+	default:
+		writeError(w, http.StatusNotImplemented, "config endpoint not implemented for module: "+key)
+	}
+}
+
+// feishuBotConfigSummary 返回 feishu_bot 模块的配置摘要 + 依赖状态。
+func (h *Handler) feishuBotConfigSummary(w http.ResponseWriter, r *http.Request) {
+	if settings.Global == nil {
+		writeError(w, http.StatusServiceUnavailable, "settings not initialised")
+		return
+	}
+
+	summary := map[string]any{}
+
+	readString := func(key string) string {
+		sp := settings.Global.Spec(key)
+		if sp == nil {
+			return ""
+		}
+		raw, _, err := settings.Global.EffectiveValue(sp.Scope, key, "")
+		if err != nil || raw == nil {
+			return ""
+		}
+		var v string
+		_ = json.Unmarshal(raw, &v)
+		return v
+	}
+	readBool := func(key string) bool {
+		sp := settings.Global.Spec(key)
+		if sp == nil {
+			return false
+		}
+		raw, _, err := settings.Global.EffectiveValue(sp.Scope, key, "")
+		if err != nil || raw == nil {
+			return false
+		}
+		var v bool
+		_ = json.Unmarshal(raw, &v)
+		return v
+	}
+	readInt := func(key string) int {
+		sp := settings.Global.Spec(key)
+		if sp == nil {
+			return 0
+		}
+		raw, _, err := settings.Global.EffectiveValue(sp.Scope, key, "")
+		if err != nil || raw == nil {
+			return 0
+		}
+		var v int
+		_ = json.Unmarshal(raw, &v)
+		return v
+	}
+
+	summary["enabled"] = readBool("feishu_bot.enabled")
+	summary["webhook_url_set"] = readString("feishu_bot.webhook_url") != ""
+	summary["verify_token_set"] = readString("feishu_bot.verify_token") != ""
+	summary["encrypt_key_set"] = readString("feishu_bot.encrypt_key") != ""
+	summary["connection_mode"] = readString("feishu_bot.connection_mode")
+	summary["notify_on_alert"] = readBool("feishu_bot.notify_on_alert")
+	summary["notify_on_approval"] = readBool("feishu_bot.notify_on_approval")
+	summary["allowed_user_count"] = len(strings.Split(readString("feishu_bot.allowed_users"), ","))
+	summary["alert_severity_min"] = readString("feishu_bot.alert.severity_min")
+	summary["alert_rate_limit_min"] = readInt("feishu_bot.alert.rate_limit_per_minute")
+	summary["alert_dedup_window_sec"] = readInt("feishu_bot.alert.dedup_window_seconds")
+	summary["quiet_hours_enabled"] = readBool("feishu_bot.alert.quiet_hours_enabled")
+	summary["quiet_hours_window"] = readString("feishu_bot.alert.quiet_hours_start") + "–" + readString("feishu_bot.alert.quiet_hours_end")
+	summary["card_template"] = readString("feishu_bot.alert.card_template")
+	summary["approval_expiry_min"] = readInt("feishu_bot.approval.expiry_reminder_minutes")
+	summary["approval_mention_crit"] = readBool("feishu_bot.approval.auto_mention_on_critical")
+	summary["commands_enabled"] = readBool("feishu_bot.commands.enabled")
+	summary["commands_admin_only"] = readBool("feishu_bot.commands.admin_only")
+	summary["signature_required"] = readBool("feishu_bot.signature_required")
+	summary["timestamp_window_sec"] = readInt("feishu_bot.timestamp_window_seconds")
+
+	writeJSON(w, http.StatusOK, summary)
 }
