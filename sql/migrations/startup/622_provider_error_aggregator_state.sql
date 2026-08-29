@@ -1,6 +1,8 @@
--- Migration 620: make provider-error aggregation resumable and idempotent.
+-- Migration 622: make provider-error aggregation resumable and idempotent.
 -- A dedicated monotonic source key is used because candidate_failure_logs_hot.id
 -- is a legacy, non-unique business field and cannot safely be a watermark.
+-- The aggregator re-reads complete affected buckets before replace-upserting, so
+-- this migration never merges or otherwise rewrites provider_error_details data.
 
 BEGIN;
 
