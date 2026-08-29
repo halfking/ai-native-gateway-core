@@ -1,4 +1,6 @@
--- Rollback Migration 620: provider error aggregation watermark state.
+-- Rollback Migration 622: provider error aggregation watermark state.
+-- This removes only aggregator bookkeeping; provider error aggregate rows are
+-- intentionally retained and are never merged or deleted by the rollback.
 
 BEGIN;
 
