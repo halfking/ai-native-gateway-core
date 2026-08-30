@@ -14,7 +14,11 @@ DECLARE
     cutoff_ts timestamptz;
 BEGIN
     cutoff_ts := now() - retention_window;
-    
+
+    -- Transaction-scoped advisory lock so only one promote run can mutate
+    -- session_bodies_hot at a time, even across multiple instances.
+    PERFORM pg_advisory_xact_lock(hashtext('session_bodies_hot_promote'));
+
     -- Move rows older than retention window to partition table
     -- Use advisory lock to prevent concurrent promote from same/different instance
     WITH to_move AS (
