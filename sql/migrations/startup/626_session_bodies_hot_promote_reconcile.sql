@@ -43,9 +43,13 @@ BEGIN
                request_attachments, response_attachments, partition_date
         FROM to_move
         ON CONFLICT (id, partition_date) DO NOTHING
-        RETURNING id
+        RETURNING id, partition_date
     ),
     deleted AS (
+        -- Delete only rows that were actually inserted above. Matching on the
+        -- full hot-table primary key (id, partition_date) keeps rows whose
+        -- INSERT was skipped by ON CONFLICT DO NOTHING safely in the hot
+        -- table for the next cycle instead of silently dropping them.
         DELETE FROM public.session_bodies_hot h
         USING inserted i
         WHERE h.id = i.id
