@@ -19,40 +19,78 @@ CREATE TABLE IF NOT EXISTS public.session_bodies_hot (
     partition_date date DEFAULT CURRENT_DATE NOT NULL
 ) WITH (fillfactor=90);
 
+-- Enable row level security so the canonical reader enforces tenant isolation.
+ALTER TABLE public.session_bodies_hot ENABLE ROW LEVEL SECURITY;
+
 -- Add primary key
-ALTER TABLE public.session_bodies_hot 
-    ADD CONSTRAINT session_bodies_hot_pkey 
+ALTER TABLE public.session_bodies_hot
+    ADD CONSTRAINT session_bodies_hot_pkey
     PRIMARY KEY (id, partition_date);
 
 -- Add unique constraint for upsert safety
-ALTER TABLE public.session_bodies_hot 
-    ADD CONSTRAINT session_bodies_hot_unique 
+ALTER TABLE public.session_bodies_hot
+    ADD CONSTRAINT session_bodies_hot_unique
     UNIQUE (session_id, turn_no, tenant_id, partition_date);
 
+-- Add canonical unique constraint required by the Session V2 migration contract:
+-- (tenant_id, request_id, partition_date) — the contract-mandated
+-- session_bodies_with_current_month identity.
+ALTER TABLE public.session_bodies_hot
+    ADD CONSTRAINT session_bodies_with_current_month
+    UNIQUE (tenant_id, request_id, partition_date);
+
 -- Indexes for fast lookup
-CREATE INDEX idx_session_bodies_hot_lookup 
+CREATE INDEX idx_session_bodies_hot_lookup
     ON public.session_bodies_hot(session_id, turn_no, tenant_id);
 
-CREATE INDEX idx_session_bodies_hot_request 
+CREATE INDEX idx_session_bodies_hot_request
     ON public.session_bodies_hot(request_id, tenant_id);
 
-CREATE INDEX idx_session_bodies_hot_ts 
-    ON public.session_bodies_hot(ts) 
+CREATE INDEX idx_session_bodies_hot_ts
+    ON public.session_bodies_hot(ts)
     WHERE ts > now() - interval '8 hours';
 
-CREATE INDEX idx_session_bodies_hot_partition_date 
+CREATE INDEX idx_session_bodies_hot_partition_date
     ON public.session_bodies_hot(partition_date);
 
 -- Add comment
-COMMENT ON TABLE public.session_bodies_hot IS 
+COMMENT ON TABLE public.session_bodies_hot IS
     'Hot table for session_bodies: 8-hour retention window before promotion to monthly partitions. All writes go here first.';
 
--- Create unified view that reads from hot + partitions
-CREATE OR REPLACE VIEW public.session_bodies_unified AS
-SELECT * FROM public.session_bodies_hot
+-- Create unified view that reads from hot + partitions.
+-- Explicit column list (never wildcard) matches the session_bodies contract.
+CREATE OR REPLACE VIEW public.session_bodies_unified
+    WITH (security_invoker=true) AS
+SELECT
+    id,
+    session_id,
+    turn_no,
+    tenant_id,
+    request_id,
+    request_delta,
+    response_delta,
+    outbound_body,
+    request_attachments,
+    response_attachments,
+    ts,
+    partition_date
+FROM public.session_bodies_hot
 UNION ALL
-SELECT * FROM public.session_bodies
+SELECT
+    id,
+    session_id,
+    turn_no,
+    tenant_id,
+    request_id,
+    request_delta,
+    response_delta,
+    outbound_body,
+    request_attachments,
+    response_attachments,
+    ts,
+    partition_date
+FROM public.session_bodies
 WHERE partition_date <= CURRENT_DATE - interval '1 day';
 
-COMMENT ON VIEW public.session_bodies_unified IS 
+COMMENT ON VIEW public.session_bodies_unified IS
     'Unified view reading from session_bodies_hot (last 8 hours) and session_bodies partitions (older data)';
