@@ -27,7 +27,9 @@
 -- 创建统一视图
 -- 使用 UNION ALL 联合 hot 表和所有月度分区
 -- 注意：视图中列的顺序必须与两个表的列顺序一致
-CREATE OR REPLACE VIEW session_turns_unified AS
+-- security_invoker=true 保证调用方身份而非视图所有者执行底层查询。
+CREATE OR REPLACE VIEW session_turns_unified
+    WITH (security_invoker=true) AS
 SELECT
     id,
     session_id,
