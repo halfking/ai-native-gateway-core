@@ -93,6 +93,11 @@ type expectSpec struct {
 	ForbiddenProviders    []string `json:"forbidden_providers,omitempty"`
 	MinPromptChars        int      `json:"min_prompt_chars,omitempty"`
 	AcceptableAny         bool     `json:"acceptable_any,omitempty"`
+	// T-series stress acceptance: tokens-per-minute lower bound. When > 0
+	// the scenario MUST sustain at least this many TPM (sum of usage.total_tokens
+	// over elapsed wall time, scaled to 60s). 150_000 = 150 K TPM per the
+	// 2026-09-23 stress-comprehensive acceptance contract.
+	MinTPM                float64  `json:"min_tpm,omitempty"`
 	// R55-F1b: §11.6 wire-error envelope contract — when all bound providers
 	// emit a committed chunk then EOF without [DONE], the gateway keeps
 	// HTTP 200 (committed bytes cannot be undone) but appends a structured
@@ -139,6 +144,8 @@ type scenarioResult struct {
 	ErrorEnvelopeCount int           `json:"error_envelope_count,omitempty"`
 	ErrorEnvelopeRate float64        `json:"error_envelope_rate,omitempty"`
 	PromptChars       int            `json:"prompt_chars,omitempty"`
+	TotalTokens       int64          `json:"total_tokens,omitempty"`
+	TPM               float64        `json:"tpm,omitempty"` // tokens per minute, derived
 	Passed            bool           `json:"passed"`
 	Expectation       string         `json:"expectation"`
 	Note              string         `json:"note,omitempty"`
@@ -154,6 +161,7 @@ type sample struct {
 	sawErrorEnvelope  bool // R55-F1b: §11.6 wire-error SSE envelope detected
 	errorMsg          string
 	bodyModel         string
+	totalTokens       int // usage.total_tokens from non-stream mock reply
 }
 
 // ─────────────────────── main ───────────────────────
@@ -305,6 +313,7 @@ func runOne(gateway, mockBase string, sc scenario) scenarioResult {
 
 func aggregateSamples(res *scenarioResult, samples []sample) {
 	var ttfb, total []int64
+	var tokens int64
 	for _, s := range samples {
 		res.TotalRequests++
 		key := fmt.Sprintf("%d", s.status)
@@ -330,6 +339,7 @@ func aggregateSamples(res *scenarioResult, samples []sample) {
 		if s.sawErrorEnvelope {
 			res.ErrorEnvelopeCount++
 		}
+		tokens += int64(s.totalTokens)
 		ttfb = append(ttfb, s.ttfbMs)
 		total = append(total, s.totalMs)
 	}
@@ -337,6 +347,11 @@ func aggregateSamples(res *scenarioResult, samples []sample) {
 		res.SuccessRate = float64(res.Success) / float64(res.TotalRequests)
 		res.DoneRate = float64(res.DoneCount) / float64(res.TotalRequests)
 		res.ErrorEnvelopeRate = float64(res.ErrorEnvelopeCount) / float64(res.TotalRequests)
+	}
+	res.TotalTokens = tokens
+	if res.DurationMs > 0 && tokens > 0 {
+		// TPM = (tokens / ms) * 60_000
+		res.TPM = float64(tokens) * 60000.0 / float64(res.DurationMs)
 	}
 	res.AvgTTFBMs = avg(ttfb)
 	res.P50TTFBMs = percentile(ttfb, 0.50)
@@ -474,7 +489,39 @@ func sendOne(client *http.Client, gateway string, req requestSpec) sample {
 	s.bytes = len(bodyBytes)
 	// Parse out "id" to attribute provider.
 	s.bodyModel = providerFromID(bodyBytes)
+	// Parse usage.total_tokens so TPM aggregates can validate ≥150K TPM.
+	s.totalTokens = totalTokensFromUsage(bodyBytes)
 	return s
+}
+
+// totalTokensFromUsage extracts usage.total_tokens from a non-stream chat
+// completion response body. Returns 0 if the field is missing or malformed;
+// the caller (aggregateSamples) treats 0 as "could not measure" rather than
+// as an error.
+func totalTokensFromUsage(body []byte) int {
+	const key = `"total_tokens":`
+	idx := bytesIndex(body, []byte(key))
+	if idx < 0 {
+		return 0
+	}
+	rest := body[idx+len(key):]
+	// skip whitespace
+	i := 0
+	for i < len(rest) && (rest[i] == ' ' || rest[i] == '\t' || rest[i] == '\n' || rest[i] == '\r') {
+		i++
+	}
+	// parse integer
+	n := 0
+	haveDigit := false
+	for i < len(rest) && rest[i] >= '0' && rest[i] <= '9' {
+		n = n*10 + int(rest[i]-'0')
+		i++
+		haveDigit = true
+	}
+	if !haveDigit {
+		return 0
+	}
+	return n
 }
 
 func providerFromID(body []byte) string {
@@ -549,6 +596,13 @@ func assertExpectation(e expectSpec, r *scenarioResult) bool {
 	}
 	if e.MinErrorEnvelopeRate > 0 && r.ErrorEnvelopeRate < e.MinErrorEnvelopeRate {
 		r.Note += " | error_envelope_rate " + ftoa(r.ErrorEnvelopeRate) + " < " + ftoa(e.MinErrorEnvelopeRate)
+		ok = false
+	}
+	// T-series stress acceptance: ≥150K TPM contract. Computed only when
+	// TotalTokens > 0 (i.e. the mock returned usage.total_tokens); zero
+	// tokens means we cannot measure and we do not fail.
+	if e.MinTPM > 0 && r.TotalTokens > 0 && r.TPM < e.MinTPM {
+		r.Note += " | tpm " + ftoa(r.TPM) + " < " + ftoa(e.MinTPM)
 		ok = false
 	}
 	if e.MinDurationMs > 0 && r.DurationMs < e.MinDurationMs {

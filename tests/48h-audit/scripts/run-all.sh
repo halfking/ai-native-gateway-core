@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # tests/48h-audit/scripts/run-all.sh
 # 一键跑指定（或全部）域的 4 类测试。
+# 默认行为：-race + -count=1（无缓存跑，确保 PASS 是新鲜结果，非陈旧命中）。
 # Usage:
 #   bash tests/48h-audit/scripts/run-all.sh                       # 全部 17 域
 #   bash tests/48h-audit/scripts/run-all.sh --domains=D01,D02     # 指定域
@@ -82,15 +83,17 @@ for d in $(echo "$DOMAINS" | tr ',' ' '); do
       log "  $cat: (no .go files)"
       continue
     fi
+    # -count=1 强制无缓存：runner 是测试整合中心，不是 hot-reload 工具。
+    # 全面测试场景下不允许用陈旧 PASS 冒充新鲜 PASS。
     if [[ $USE_RACE -eq 1 ]]; then
-      if go test -race -timeout 120s "./tests/48h-audit/$short_name/$cat/..." 2>&1 | tail -3; then
+      if go test -race -count=1 -timeout 120s "./tests/48h-audit/$short_name/$cat/..." 2>&1 | tail -3; then
         ok "  $cat: PASS"
       else
         err "  $cat: FAIL"
         dom_pass=0
       fi
     else
-      if go test -timeout 120s "./tests/48h-audit/$short_name/$cat/..." 2>&1 | tail -3; then
+      if go test -count=1 -timeout 120s "./tests/48h-audit/$short_name/$cat/..." 2>&1 | tail -3; then
         ok "  $cat: PASS"
       else
         err "  $cat: FAIL"

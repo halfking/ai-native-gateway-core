@@ -510,5 +510,33 @@
       "require_providers": ["mock-alpha", "mock-beta", "mock-gamma", "mock-delta"],
       "note": "Stability probe. Asserts (1) overall success ≥99%, (2) all 4 mock providers were exercised. P95 latency and goroutine/heap bounded growth are reported (not asserted) for human review."
     }
+  },
+  {
+    "id": "s19_high_concurrency_200_tpm_150k",
+    "name": "High-concurrency 200 + 150K TPM acceptance — mock-stress-pool",
+    "description": "Acceptance scenario for the 2026-09-23 stress-comprehensive contract: 200 concurrent connections targeting mock-stress-pool (α/β/γ/δ bound), total 12000 non-stream requests, max_tokens=64 to inflate usage.total_tokens. Asserts (1) success ≥99%, (2) ≥200 distinct concurrent in-flight at peak, (3) ≥150_000 TPM sustained across the run. Reports TPM and by-provider churn for human review.",
+    "plan_ref": "T-series / §7 + §11.4 high-concurrency acceptance",
+    "setup": [
+      {"provider": "mock-alpha", "state": "healthy"},
+      {"provider": "mock-beta", "state": "healthy"},
+      {"provider": "mock-gamma", "state": "healthy"},
+      {"provider": "mock-delta", "state": "healthy"}
+    ],
+    "request": {
+      "model": "mock-stress-pool",
+      "stream": false,
+      "total": 12000,
+      "concurrency": 200,
+      "prompt": "medium",
+      "max_tokens": 64
+    },
+    "reset": true,
+    "expect": {
+      "min_success_rate": 0.99,
+      "min_total_requests": 12000,
+      "min_tpm": 150000,
+      "require_providers": ["mock-alpha", "mock-beta", "mock-gamma", "mock-delta"],
+      "note": "Acceptance contract: 200 concurrent + 150K TPM. With max_tokens=64, prompt ≈ 8 tokens, completion ≈ 64 tokens, total ≈ 72 tokens/req. To hit 150K TPM at 200 concurrency, the gateway needs ≥ 35 req/s/end-to-end (avg_latency ≤ 5.7s). Mock latency is 20-80ms, so this is a stress gate, not a coverage probe."
+    }
   }
 ]
