@@ -27,8 +27,13 @@
 -- 与 parity 文件的关系：语义等价 + setval 防回退加固（GREATEST/last_value
 -- 守卫，绝不把序列 setval 到低于当前值——删行场景防主键冲突）。契约测试
 -- migration_763_test.go 钉死两通道一致性。
-
-BEGIN;
+--
+-- 事务纪律（2026-09-30 installer 通道补登记时修正）：本文件**不得**自带显式
+-- BEGIN;/COMMIT;。installer 走 `psql --single-transaction`
+-- （installer/internal/dbinit/runner.go:416），文件内再开显式事务会提前提交
+-- 外层安装事务——与 755 被列为 operator-gated 是同一形态（runner.go:323-324）。
+-- 已登记的 ≥704 迁移（758/759/760/761/762）一律无显式事务，原子性由调用方
+-- 包裹提供。全部语句均为事务安全的幂等 DDL，去掉包裹不改变任何语义。
 
 -- 空库（全新环境）建表：契约形态直达（与 parity 文件逐列一致——credential_id
 -- 必须可空，pg_reconciliation_store.go:287 存在 credential_id=NULL 的真实写入
@@ -88,5 +93,3 @@ $seq$;
 INSERT INTO public.schema_migrations (version, description)
 VALUES ('763', 'provider_events contract alignment (D16 closure: sequence + default + PK + credential_ts index; idempotent, is_called-aware setval)')
 ON CONFLICT (version) DO NOTHING;
-
-COMMIT;
