@@ -81,18 +81,29 @@ ALTER TABLE public.session_bodies
 -- 验证（仅元数据检查，可放在事务内）
 -- =============================================
 
+-- 2026-10-04 §9.114: the two assertions below queried table_schema='gateway'
+-- while every statement above creates the columns in `public` — the file
+-- contradicted itself. The `gateway` schema does not exist in production 252,
+-- in a true fresh install, or anywhere else, so NOT EXISTS was always true and
+-- this block raised unconditionally:
+--     ERROR: public.sessions.last_full_payload_at not created
+-- That is why 456 was never registered in StartupFiles: it cannot pass as
+-- written. Measured, not inferred — psql --single-transaction against a real
+-- fresh install reproduces it on every run. Corrected to `public` to match the
+-- statements above. The ALTERs are unaffected (ADD COLUMN IF NOT EXISTS), so
+-- databases where 456 already applied are unchanged by this edit.
 DO $$
 BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM information_schema.columns
-        WHERE table_schema='gateway' AND table_name='sessions' AND column_name='last_full_payload_at'
+        WHERE table_schema='public' AND table_name='sessions' AND column_name='last_full_payload_at'
     ) THEN
         RAISE EXCEPTION 'public.sessions.last_full_payload_at not created';
     END IF;
 
     IF NOT EXISTS (
         SELECT 1 FROM information_schema.columns
-        WHERE table_schema='gateway' AND table_name='session_turns' AND column_name='attempt_no'
+        WHERE table_schema='public' AND table_name='session_turns' AND column_name='attempt_no'
     ) THEN
         RAISE EXCEPTION 'public.session_turns.attempt_no not created';
     END IF;
