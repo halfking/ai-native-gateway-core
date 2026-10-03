@@ -33,8 +33,22 @@ CREATE INDEX IF NOT EXISTS idx_session_tags_tenant_key ON session_tags(tenant_id
 CREATE INDEX IF NOT EXISTS idx_session_tags_value ON session_tags USING GIN (to_tsvector('simple', tag_value));
 
 ALTER TABLE session_tags ENABLE ROW LEVEL SECURITY;
+-- 2026-10-04 §9.115: PG has no CREATE POLICY IF NOT EXISTS, so this file
+-- was the one migration in this family that could not be re-applied: a
+-- second run died on `policy "session_tags_tenant_isolation" for table ... already exists` and, being
+-- inside one transaction, aborted the rest of the script. Guarded here for the
+-- same reason the indexes above use IF NOT EXISTS — first run is unchanged
+-- (the policy does not exist yet), later runs become no-ops.
+DROP POLICY IF EXISTS session_tags_tenant_isolation ON session_tags;
 CREATE POLICY session_tags_tenant_isolation ON session_tags
     USING (tenant_id = current_setting('app.current_tenant', true)::TEXT);
+-- 2026-10-04 §9.115: PG has no CREATE POLICY IF NOT EXISTS, so this file
+-- was the one migration in this family that could not be re-applied: a
+-- second run died on `policy "session_tags_super_admin_bypass" for table ... already exists` and, being
+-- inside one transaction, aborted the rest of the script. Guarded here for the
+-- same reason the indexes above use IF NOT EXISTS — first run is unchanged
+-- (the policy does not exist yet), later runs become no-ops.
+DROP POLICY IF EXISTS session_tags_super_admin_bypass ON session_tags;
 CREATE POLICY session_tags_super_admin_bypass ON session_tags
     USING (current_setting('app.current_role', true) = 'super_admin'
         OR current_setting('app.bypass_rls', true) = 'true');
@@ -68,8 +82,22 @@ CREATE INDEX IF NOT EXISTS idx_request_summaries_tenant
     ON session_request_summaries(tenant_id, created_at DESC);
 
 ALTER TABLE session_request_summaries ENABLE ROW LEVEL SECURITY;
+-- 2026-10-04 §9.115: PG has no CREATE POLICY IF NOT EXISTS, so this file
+-- was the one migration in this family that could not be re-applied: a
+-- second run died on `policy "session_request_summaries_tenant_isolation" for table ... already exists` and, being
+-- inside one transaction, aborted the rest of the script. Guarded here for the
+-- same reason the indexes above use IF NOT EXISTS — first run is unchanged
+-- (the policy does not exist yet), later runs become no-ops.
+DROP POLICY IF EXISTS session_request_summaries_tenant_isolation ON session_request_summaries;
 CREATE POLICY session_request_summaries_tenant_isolation ON session_request_summaries
     USING (tenant_id = current_setting('app.current_tenant', true)::TEXT);
+-- 2026-10-04 §9.115: PG has no CREATE POLICY IF NOT EXISTS, so this file
+-- was the one migration in this family that could not be re-applied: a
+-- second run died on `policy "session_request_summaries_super_admin_bypass" for table ... already exists` and, being
+-- inside one transaction, aborted the rest of the script. Guarded here for the
+-- same reason the indexes above use IF NOT EXISTS — first run is unchanged
+-- (the policy does not exist yet), later runs become no-ops.
+DROP POLICY IF EXISTS session_request_summaries_super_admin_bypass ON session_request_summaries;
 CREATE POLICY session_request_summaries_super_admin_bypass ON session_request_summaries
     USING (current_setting('app.current_role', true) = 'super_admin'
         OR current_setting('app.bypass_rls', true) = 'true');
@@ -102,8 +130,22 @@ CREATE INDEX IF NOT EXISTS idx_session_embeddings_tenant
     ON session_embeddings(tenant_id, generated_at DESC);
 
 ALTER TABLE session_embeddings ENABLE ROW LEVEL SECURITY;
+-- 2026-10-04 §9.115: PG has no CREATE POLICY IF NOT EXISTS, so this file
+-- was the one migration in this family that could not be re-applied: a
+-- second run died on `policy "session_embeddings_tenant_isolation" for table ... already exists` and, being
+-- inside one transaction, aborted the rest of the script. Guarded here for the
+-- same reason the indexes above use IF NOT EXISTS — first run is unchanged
+-- (the policy does not exist yet), later runs become no-ops.
+DROP POLICY IF EXISTS session_embeddings_tenant_isolation ON session_embeddings;
 CREATE POLICY session_embeddings_tenant_isolation ON session_embeddings
     USING (tenant_id = current_setting('app.current_tenant', true)::TEXT);
+-- 2026-10-04 §9.115: PG has no CREATE POLICY IF NOT EXISTS, so this file
+-- was the one migration in this family that could not be re-applied: a
+-- second run died on `policy "session_embeddings_super_admin_bypass" for table ... already exists` and, being
+-- inside one transaction, aborted the rest of the script. Guarded here for the
+-- same reason the indexes above use IF NOT EXISTS — first run is unchanged
+-- (the policy does not exist yet), later runs become no-ops.
+DROP POLICY IF EXISTS session_embeddings_super_admin_bypass ON session_embeddings;
 CREATE POLICY session_embeddings_super_admin_bypass ON session_embeddings
     USING (current_setting('app.current_role', true) = 'super_admin'
         OR current_setting('app.bypass_rls', true) = 'true');
@@ -133,8 +175,22 @@ CREATE INDEX IF NOT EXISTS idx_session_clusters_coarse
     ON session_clusters(tenant_id, coarse_key);
 
 ALTER TABLE session_clusters ENABLE ROW LEVEL SECURITY;
+-- 2026-10-04 §9.115: PG has no CREATE POLICY IF NOT EXISTS, so this file
+-- was the one migration in this family that could not be re-applied: a
+-- second run died on `policy "session_clusters_tenant_isolation" for table ... already exists` and, being
+-- inside one transaction, aborted the rest of the script. Guarded here for the
+-- same reason the indexes above use IF NOT EXISTS — first run is unchanged
+-- (the policy does not exist yet), later runs become no-ops.
+DROP POLICY IF EXISTS session_clusters_tenant_isolation ON session_clusters;
 CREATE POLICY session_clusters_tenant_isolation ON session_clusters
     USING (tenant_id = current_setting('app.current_tenant', true)::TEXT);
+-- 2026-10-04 §9.115: PG has no CREATE POLICY IF NOT EXISTS, so this file
+-- was the one migration in this family that could not be re-applied: a
+-- second run died on `policy "session_clusters_super_admin_bypass" for table ... already exists` and, being
+-- inside one transaction, aborted the rest of the script. Guarded here for the
+-- same reason the indexes above use IF NOT EXISTS — first run is unchanged
+-- (the policy does not exist yet), later runs become no-ops.
+DROP POLICY IF EXISTS session_clusters_super_admin_bypass ON session_clusters;
 CREATE POLICY session_clusters_super_admin_bypass ON session_clusters
     USING (current_setting('app.current_role', true) = 'super_admin'
         OR current_setting('app.bypass_rls', true) = 'true');
@@ -154,8 +210,22 @@ CREATE INDEX IF NOT EXISTS idx_cluster_members_tenant
     ON session_cluster_members(tenant_id, cluster_id);
 
 ALTER TABLE session_cluster_members ENABLE ROW LEVEL SECURITY;
+-- 2026-10-04 §9.115: PG has no CREATE POLICY IF NOT EXISTS, so this file
+-- was the one migration in this family that could not be re-applied: a
+-- second run died on `policy "session_cluster_members_tenant_isolation" for table ... already exists` and, being
+-- inside one transaction, aborted the rest of the script. Guarded here for the
+-- same reason the indexes above use IF NOT EXISTS — first run is unchanged
+-- (the policy does not exist yet), later runs become no-ops.
+DROP POLICY IF EXISTS session_cluster_members_tenant_isolation ON session_cluster_members;
 CREATE POLICY session_cluster_members_tenant_isolation ON session_cluster_members
     USING (tenant_id = current_setting('app.current_tenant', true)::TEXT);
+-- 2026-10-04 §9.115: PG has no CREATE POLICY IF NOT EXISTS, so this file
+-- was the one migration in this family that could not be re-applied: a
+-- second run died on `policy "session_cluster_members_super_admin_bypass" for table ... already exists` and, being
+-- inside one transaction, aborted the rest of the script. Guarded here for the
+-- same reason the indexes above use IF NOT EXISTS — first run is unchanged
+-- (the policy does not exist yet), later runs become no-ops.
+DROP POLICY IF EXISTS session_cluster_members_super_admin_bypass ON session_cluster_members;
 CREATE POLICY session_cluster_members_super_admin_bypass ON session_cluster_members
     USING (current_setting('app.current_role', true) = 'super_admin'
         OR current_setting('app.bypass_rls', true) = 'true');
@@ -192,8 +262,22 @@ CREATE INDEX IF NOT EXISTS idx_session_opt_unapplied
     ON session_optimization_suggestions(tenant_id, severity) WHERE NOT applied AND NOT dismissed;
 
 ALTER TABLE session_optimization_suggestions ENABLE ROW LEVEL SECURITY;
+-- 2026-10-04 §9.115: PG has no CREATE POLICY IF NOT EXISTS, so this file
+-- was the one migration in this family that could not be re-applied: a
+-- second run died on `policy "session_opt_suggestions_tenant_isolation" for table ... already exists` and, being
+-- inside one transaction, aborted the rest of the script. Guarded here for the
+-- same reason the indexes above use IF NOT EXISTS — first run is unchanged
+-- (the policy does not exist yet), later runs become no-ops.
+DROP POLICY IF EXISTS session_opt_suggestions_tenant_isolation ON session_optimization_suggestions;
 CREATE POLICY session_opt_suggestions_tenant_isolation ON session_optimization_suggestions
     USING (tenant_id = current_setting('app.current_tenant', true)::TEXT);
+-- 2026-10-04 §9.115: PG has no CREATE POLICY IF NOT EXISTS, so this file
+-- was the one migration in this family that could not be re-applied: a
+-- second run died on `policy "session_opt_suggestions_super_admin_bypass" for table ... already exists` and, being
+-- inside one transaction, aborted the rest of the script. Guarded here for the
+-- same reason the indexes above use IF NOT EXISTS — first run is unchanged
+-- (the policy does not exist yet), later runs become no-ops.
+DROP POLICY IF EXISTS session_opt_suggestions_super_admin_bypass ON session_optimization_suggestions;
 CREATE POLICY session_opt_suggestions_super_admin_bypass ON session_optimization_suggestions
     USING (current_setting('app.current_role', true) = 'super_admin'
         OR current_setting('app.bypass_rls', true) = 'true');
