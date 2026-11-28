@@ -188,6 +188,10 @@ func dispatchRefsFor(qr *dispatch.QueuedRequest, planned []provider.Candidate, p
 // before a later, healthy sibling. Within the tail, preemptable candidates
 // stay ahead of slotless ones whatever the re-rank did: preempting an idle
 // holder still yields a real slot, a slotless run does not.
+//
+// 2026-11-29 订正：上面「熔断预检拒绝会终结请求」已不成立 —— dispatch 规划层
+// 现在把准入拒绝落空进兄弟切换（switchSiblingOnTerminal）。Router 可用性门
+// 照旧：已熔断的候选不该再被送到 Forward 去烧一次准入。
 func (e *Executor) fpTailRefs(ctx context.Context, dctx *dispatchCtx, qr *dispatch.QueuedRequest, model string, primary []dispatch.CredentialRef) []dispatch.CredentialRef {
 	tail := dctx.fpTailForModel(model)
 	if len(tail) == 0 {

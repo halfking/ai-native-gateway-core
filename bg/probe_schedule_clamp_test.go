@@ -20,6 +20,9 @@ func TestClampRecoverableProbeSchedulesSQLShape(t *testing.T) {
 		"timeout%",
 		"http_404",
 		"http_410",
+		// ★ 2026-11-29：请求路径的错误码（上游 429/503 并发超限 ⇒ concurrent）
+		//   必须与探针路径的 http_429 同在可恢复清单里（同一上游状况、同一 SLA）。
+		"'request_error', 'concurrent'",
 	} {
 		if !strings.Contains(sql, want) {
 			t.Fatalf("clamp SQL missing %q", want)
@@ -234,5 +237,94 @@ func TestClampRecoverableProbeSchedulesBoundRealDB(t *testing.T) {
 	}
 	if sustained != 1 {
 		t.Fatalf("持续失败行被 clamp 拉回了（sustained 仍为 10800 的行数=%d，★ 期望 1）", sustained)
+	}
+}
+
+// TestClampRecoverableProbeSchedulesRequestPathCodesRealDB — 2026-11-29
+// （节点误停泊轮）真库门：请求路径写下的错误码必须与探针路径的同享恢复 SLA。
+//
+// 线上出事的形状逐列复刻：健康停泊行（cs=84）吃到一次业务侧 concurrent ⇒
+// last_direct_ok=FALSE 而 next_retry_at 仍是 30 天后。清单补 concurrent 之前
+// 这一行不进 victims（对照行 http_429 同形状则被拉回）—— 也就是说同一个上游
+// 429，只因错误码出自请求路径而不是探针，就享受不到恢复 SLA。
+//
+// 临时表遮蔽真表（同上），无 TEST_DATABASE_URL 时显式跳过。
+func TestClampRecoverableProbeSchedulesRequestPathCodesRealDB(t *testing.T) {
+	dsn := strings.TrimSpace(os.Getenv("TEST_DATABASE_URL"))
+	if dsn == "" {
+		dsn = strings.TrimSpace(os.Getenv("TEST_DB_URL"))
+	}
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL / TEST_DB_URL 未设置 ⇒ 跳过（形态判据仍跑）")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	p, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("连库失败：%v", err)
+	}
+	defer p.Close()
+
+	if _, err := p.Exec(ctx, `
+		CREATE TEMP TABLE node_probe_state (
+			credential_id bigint NOT NULL,
+			raw_model_name text NOT NULL,
+			consecutive_failures integer DEFAULT 0 NOT NULL,
+			consecutive_successes integer DEFAULT 0 NOT NULL,
+			last_attempt_at timestamptz,
+			next_retry_at timestamptz DEFAULT now() NOT NULL,
+			next_retry_seconds integer DEFAULT 5 NOT NULL,
+			paused boolean DEFAULT false NOT NULL,
+			last_run_id bigint,
+			last_direct_ok boolean,
+			last_gateway_ok boolean,
+			last_err_code text,
+			updated_at timestamptz DEFAULT now() NOT NULL
+		)`); err != nil {
+		t.Fatalf("建临时表失败：%v", err)
+	}
+	threshold := sustainedFailureAttemptThreshold()
+	seed := func(cred int, model, code string, cf int) {
+		t.Helper()
+		if _, err := p.Exec(ctx, `
+			INSERT INTO node_probe_state (credential_id, raw_model_name, consecutive_failures, consecutive_successes,
+				last_attempt_at, next_retry_at, next_retry_seconds, paused, last_direct_ok, last_err_code, updated_at)
+			VALUES ($1, $2, $3, 84, now(), now() + interval '30 days', 2592000, FALSE, FALSE, $4, now())`,
+			cred, model, cf, code); err != nil {
+			t.Fatalf("造数失败 %s: %v", model, err)
+		}
+	}
+	seed(975311201, "park-concurrent", "concurrent", 1)                   // 线上形状：必须被拉回
+	seed(975311202, "park-http-429", "http_429", 1)                       // 对照：探针词表，一直被拉回
+	seed(975311203, "park-concurrent-sustained", "concurrent", threshold) // 持续失败 ⇒ 升级裁决，不得拉回
+	seed(975311204, "park-deprecated", "model_deprecated", 1)             // 永久类 ⇒ 不得动
+	// healthy park（无失败证据）⇒ 不得动。
+	if _, err := p.Exec(ctx, `
+		INSERT INTO node_probe_state (credential_id, raw_model_name, consecutive_failures, consecutive_successes,
+			last_attempt_at, next_retry_at, next_retry_seconds, paused, last_direct_ok, last_err_code, updated_at)
+		VALUES (975311205, 'healthy-park', 0, 84, now(), now() + interval '30 days', 2592000, FALSE, TRUE, NULL, now())`); err != nil {
+		t.Fatalf("造数失败 healthy-park: %v", err)
+	}
+
+	if _, err := p.Exec(ctx, clampRecoverableProbeSchedulesSQL(), 300, nodeProbeClampBatch, threshold); err != nil {
+		t.Fatalf("clamp 执行失败：%v", err)
+	}
+	for model, wantClamped := range map[string]bool{
+		"park-concurrent":           true,
+		"park-http-429":             true,
+		"park-concurrent-sustained": false,
+		"park-deprecated":           false,
+		"healthy-park":              false,
+	} {
+		var secs int
+		if err := p.QueryRow(ctx, `SELECT next_retry_seconds FROM node_probe_state WHERE raw_model_name = $1`, model).Scan(&secs); err != nil {
+			t.Fatalf("读 %s 失败：%v", model, err)
+		}
+		if wantClamped && secs != 300 {
+			t.Fatalf("%s 未被拉回恢复 SLA：next_retry_seconds=%d, want 300（请求路径的 concurrent 行享受不到恢复 SLA）", model, secs)
+		}
+		if !wantClamped && secs != 2592000 {
+			t.Fatalf("%s 不该被动：next_retry_seconds=%d, want 2592000", model, secs)
+		}
 	}
 }

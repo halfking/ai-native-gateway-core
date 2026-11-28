@@ -178,7 +178,38 @@ func isCentralPolicyKind(kind errorsx.ErrorKind) bool {
 		// rewritten to KindTransient, and became ActionRetrySameNode —
 		// contradicting both the errorsx policy and PlanAfterFailure's own
 		// FatalCredential short-circuit above.
+		// （终态 ⇒ 不得同节点重试；「换兄弟节点」见 switchSiblingOnTerminal。）
 		errorsx.KindCircuitOpen, errorsx.KindFpSlotSaturated:
+		return true
+	default:
+		return false
+	}
+}
+
+// switchSiblingOnTerminal reports whether a fail-terminal kind still owes the
+// request a sibling switch before the ladder may give up.
+//
+// errorsx 的「终态」含义是**不得同节点重试**；PlanAfterFailure 此前把它直接
+// 落成 NextActionFailed ⇒ 请求在刚失败的候选上结束，兄弟节点一次都不试。
+// 下面两类的证据只指向**刚失败的这一对 (凭据, 模型)**，不指向请求本身：
+//
+//   - 网关侧准入拒绝（熔断打开 / 指纹槽饱和）：这次尝试根本没出站，
+//     节点的上游健康没有被检验。211 实证（24h）：183 次熔断预检拒绝 /
+//     71 个请求，时序一律是 circuit_open ⇒ 请求终态 ⇒ handler goal-retry
+//     又打同一个凭据。
+//   - model_not_found / model_deprecated：这一把钥匙不提供这个模型（或已
+//     弃用），兄弟凭据可能提供。211 实证（24h）：18 笔终态 model_not_found
+//     的同一时刻 ±10 分钟内都有别的凭据成功服务同一模型。
+//
+// 两类的落点都是 fall-through 进 move 的 (2/3) 兄弟切换；兄弟穷尽后仍由
+// tryModelChangeOutcome 以原 kind 终态 —— 客户端契约不变（全部熔断 ⇒
+// circuit_open + Retry-After；全部不认这个模型 ⇒ model_not_found）。
+func switchSiblingOnTerminal(kind errorsx.ErrorKind) bool {
+	if errorsx.IsGatewayAdmissionRejection(kind) {
+		return true
+	}
+	switch kind {
+	case errorsx.KindModelNotFound, errorsx.KindModelDeprecated:
 		return true
 	default:
 		return false
@@ -280,6 +311,12 @@ func PlanAfterFailure(qr *QueuedRequest, out ForwardOutcome, cfg Config) Decisio
 	case errorsx.ActionClientCanceled:
 		return Decision{Action: NextActionFailed, Reason: "client_canceled"}
 	case errorsx.ActionFailTerminal, errorsx.ActionResumeBlocked:
+		// ★ 2026-11-29：终态 = 不得同节点重试；证据只指向这一对 (凭据, 模型)
+		//   的 kind 还欠请求一次兄弟切换（成因与 211 实证见
+		//   switchSiblingOnTerminal）。此处落空 ⇒ move 继续 (2/3)。
+		if action.Action == errorsx.ActionFailTerminal && switchSiblingOnTerminal(kind) {
+			return Decision{Reason: action.ReasonCode}
+		}
 		return Decision{Action: NextActionFailed, Reason: action.ReasonCode}
 	default:
 		// ActionSwitchNode / ActionFailClosed / empty action deliberately fall

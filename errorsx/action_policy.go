@@ -252,7 +252,29 @@ func terminalActionKind(kind ErrorKind) bool {
 		// next candidate when the breaker/slot rejects one. Mapping them
 		// terminal (fail-terminal with the kind as reason) keeps them out
 		// of the unmapped-kind fail-closed default.
+		//
+		// ★ 2026-11-29 订正：上一段里「dispatch governor 会重新规划下一个
+		//   候选」在梯子里并不存在 —— dispatch 的 PlanAfterFailure 把这里返回的
+		//   fail-terminal 直接落成请求终态，被拒节点之后的兄弟节点一次都不试
+		//   （211 实证 24h：183 次熔断预检拒绝 / 71 个请求）。本层「终态」的
+		//   含义只是**不得同节点重试**；「换兄弟节点」由 dispatch 规划层按
+		//   IsGatewayAdmissionRejection 落空进切换梯子。本函数的返回值不变。
 		KindCircuitOpen, KindFpSlotSaturated:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsGatewayAdmissionRejection reports whether kind is a gateway-side
+// admission signal raised BEFORE any upstream call (breaker open,
+// fingerprint slot saturated). The attempt never reached the provider, so
+// the evidence says nothing about the node's upstream health: the caller
+// must neither retry the same node (see terminalActionKind) nor end the
+// request on it — it must move on to a sibling candidate.
+func IsGatewayAdmissionRejection(kind ErrorKind) bool {
+	switch kind {
+	case KindCircuitOpen, KindFpSlotSaturated:
 		return true
 	default:
 		return false

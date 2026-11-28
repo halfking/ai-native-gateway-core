@@ -3018,6 +3018,11 @@ func (e *Executor) recordModelNotFound(ctx context.Context, credentialID int, ra
 	// only preserves or extends, it never schedules a probe later than
 	// the ladder itself would.
 	//
+	// ★ 2026-11-29（节点误停泊轮）：上面这句「GREATEST 只保留或延长」对
+	//   **健康停泊行**恰恰是错的 —— 上一次成功把行停泊到 +30 天，一次 404
+	//   再写进来就变成「摘出路由 30 天且无探测复核」。GREATEST 现在只守
+	//   失败梯子里的未来排程，见 trafficSuppressScheduleSQL。
+	//
 	// ★ 2026-11-26：阈值读取点提到 settings.ProbeSustainedFailureAttemptThreshold
 	//   —— 本包**不能** import bg（bg → domains/streaming → bg 成环，见
 	//   bg/active_probe_emitter.go 的注释）⇒ ⇒ 读取点放在 settings 这一层，
@@ -3047,6 +3052,9 @@ func (e *Executor) recordModelNotFound(ctx context.Context, credentialID int, ra
 // window (interval text, e.g. "5m0s"), $4 error code, $5 sustained-failure
 // threshold (cf ≥ threshold escalates the ON CONFLICT arm 5min → 1h).
 func recordModelNotFoundStateUpsertSQL() string {
+	fresh := "now() + (CASE WHEN node_probe_state.consecutive_failures >= $5" +
+		" THEN interval '1 hour' ELSE $3::interval END)"
+	schedule := trafficSuppressScheduleSQL(fresh)
 	return `
 		INSERT INTO node_probe_state (
 			credential_id, raw_model_name,
@@ -3069,20 +3077,52 @@ func recordModelNotFoundStateUpsertSQL() string {
 		SET last_direct_ok = FALSE,
 		    last_gateway_ok = FALSE,
 		    last_attempt_at = now(),
-		    next_retry_at = GREATEST(
-		        now() + (CASE WHEN node_probe_state.consecutive_failures >= $5
-		                      THEN interval '1 hour' ELSE $3::interval END),
-		        node_probe_state.next_retry_at),
-		    next_retry_seconds = EXTRACT(EPOCH FROM (
-		        GREATEST(
-		            now() + (CASE WHEN node_probe_state.consecutive_failures >= $5
-		                          THEN interval '1 hour' ELSE $3::interval END),
-		            node_probe_state.next_retry_at) - now()))::int,
+		    next_retry_at = ` + schedule + `,
+		    next_retry_seconds = EXTRACT(EPOCH FROM (` + schedule + ` - now()))::int,
 		    consecutive_failures = node_probe_state.consecutive_failures + 1,
+		    consecutive_successes = 0,
 		    last_err_code = $4,
 		    in_flight_until = NULL,
 		    updated_at = now()
+		WHERE node_probe_state.paused = FALSE
 	`
+}
+
+// trafficSuppressScheduleSQL builds the next_retry_at expression shared by
+// the two traffic-side suppression upserts (recordModelNotFound /
+// recordTransientDispatchFailure). freshWindow is the suppression window
+// this failure should arm, as a SQL expression rooted at now().
+//
+// ★ 2026-11-29（节点误停泊轮）：守卫的边界是「**失败梯子**里的未来排程」
+//
+// 守卫的边界是「失败梯子」里的未来排程 —— 协议类复检 6h / 持续失败档 1h /
+// 24h 封顶，那是 bg 探针在失败行上写下的排程，业务侧抑制不得缩短
+// （2026-11-11 的修法）。但 2026-11-11 用的 GREATEST(窗口, 原排程) 对健康
+// 停泊行同样成立：上一次成功把行停泊到 +30 天（2026-09-20 probe-volume
+// 策略：健康不探测），last_direct_ok=TRUE；此时一次 429 / 并发超限 / 超时
+// 写进来，last_direct_ok 变 FALSE ⇒ 路由视图立刻判 node_probe_failed（摘出
+// 候选），而 next_retry_at 不变 ⇒ 仍是 30 天后 ⇒ 泵只取到期行 ⇒ 没有任何
+// 探测复核 ⇒ 一个健康节点被摘 30 天。「并发超限」「TPM 超限」是这一刻的
+// 容量状态，不是节点坏了，不该按节点故障的长梯子处理。
+//
+// 211 实证：nvidia cred 8/18/19/23 对 minimax-m3.1-flash 各有 4~241 次连续
+// 成功，各吃到一次 concurrent 后依次从路由里消失（11-28 15:23 / 21:00 /
+// 23:37 / 00:05，next_retry 12-28/29），只剩 cred 29 独撑 ⇒ 随后 6 小时
+// 18 笔「all 1 candidates failed」硬失败（此前每桶 0~3 笔）。
+//
+// 判据：行的**上一次直连证据是成功**（last_direct_ok IS TRUE）或排程已到期
+// ⇒ 这次失败是新证据，按抑制窗口重新起算（窗口到期后行自然变「到期」，
+// 泵会送去探测，探测成功即恢复停泊）；其余（失败行 + 未来排程）保留
+// GREATEST。paused 行由调用方的 WHERE 整行跳过 —— 运维手工下线写的是
+// +100 年，排程归运维。
+func trafficSuppressScheduleSQL(freshWindow string) string {
+	const row = "node_probe_state."
+	return "CASE\n" +
+		"    WHEN " + row + "last_direct_ok IS TRUE\n" +
+		"      OR " + row + "next_retry_at <= now()\n" +
+		"    THEN " + freshWindow + "\n" +
+		"    ELSE GREATEST(" + freshWindow + ", " + row + "next_retry_at)\n" +
+		"END"
 }
 
 // transientSuppressErrorCode maps a dispatch failure kind to the short-
@@ -3146,6 +3186,10 @@ func transientSuppressErrorCode(kind errorsx.ErrorKind) (string, bool) {
 // slowing it down would delay recovery detection for flaky-but-alive
 // upstreams (recovery-detectability lesson, LESSONS §653-663). GREATEST
 // cannot delay any probe below its own ladder schedule.
+//
+// ★ 2026-11-29（节点误停泊轮）：GREATEST 只守失败梯子的未来排程；健康停泊行
+// （上次成功 ⇒ +30 天）吃到一次瞬时失败必须回到抑制窗口本身，否则节点被摘
+// 30 天且无探测复核 —— 成因、211 实证与判据见 trafficSuppressScheduleSQL。
 func (e *Executor) recordTransientDispatchFailure(ctx context.Context, credentialID int, rawModel string, errorCode string, billingMode string) {
 	if e.DB == nil || !e.DB.Enabled() || credentialID <= 0 || rawModel == "" {
 		return
@@ -3173,6 +3217,7 @@ func (e *Executor) recordTransientDispatchFailure(ctx context.Context, credentia
 // Parameters: $1 credential_id, $2 raw_model_name, $3 suppress window
 // (interval text), $4 error code.
 func recordTransientDispatchFailureStateUpsertSQL() string {
+	schedule := trafficSuppressScheduleSQL("now() + $3::interval")
 	return `
 		INSERT INTO node_probe_state (
 			credential_id, raw_model_name,
@@ -3195,13 +3240,14 @@ func recordTransientDispatchFailureStateUpsertSQL() string {
 		SET last_direct_ok = FALSE,
 		    last_gateway_ok = FALSE,
 		    last_attempt_at = now(),
-		    next_retry_at = GREATEST(now() + $3::interval, node_probe_state.next_retry_at),
-		    next_retry_seconds = EXTRACT(EPOCH FROM (
-		        GREATEST(now() + $3::interval, node_probe_state.next_retry_at) - now()))::int,
+		    next_retry_at = ` + schedule + `,
+		    next_retry_seconds = EXTRACT(EPOCH FROM (` + schedule + ` - now()))::int,
 		    consecutive_failures = node_probe_state.consecutive_failures + 1,
+		    consecutive_successes = 0,
 		    last_err_code = $4,
 		    in_flight_until = NULL,
 		    updated_at = now()
+		WHERE node_probe_state.paused = FALSE
 	`
 }
 
