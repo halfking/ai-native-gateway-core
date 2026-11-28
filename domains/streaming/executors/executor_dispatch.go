@@ -1005,6 +1005,18 @@ func (e *Executor) forwardForDispatch(dctx *dispatchCtx, cand provider.Candidate
 		}
 		if out.Err != nil {
 			kind := classifyExecError(out.Err)
+			// ★ 2026-11-29（节点无感切换轮）：预检分支已经带出的精确 kind 必须活过
+			//   这个 defer。修前这里无条件按错误消息重新分类 ⇒ 熔断哨兵
+			//   "dispatch: circuit open" 被归成 transient ⇒ 规划层看到的是「节点
+			//   瞬时故障」⇒ 先在熔断打开的节点上再排同节点重试（5s、10s 档），预算
+			//   用完才切兄弟。211 受控实测：一次预检拒绝之后同一请求又等了 9.2 秒、
+			//   在同一节点上再被拒一次才切走；candidate_failure_logs 里每条
+			//   circuit_open 后 14ms 都跟着一条误标 transient 的重复行。
+			//   只认预检分支显式给出的 kind；普通上游错误路径本就由同一分类器
+			//   得出 kind，保留与否结果相同。
+			if out.ErrorKind != "" {
+				kind = errorsx.ErrorKind(out.ErrorKind)
+			}
 			out.ErrorKind = string(kind)
 			out.HTTPStatus = dispatchHTTPStatus(out.Err)
 			if e.FailureLogger != nil && !failureLogged {
@@ -1132,6 +1144,9 @@ func (e *Executor) forwardForDispatch(dctx *dispatchCtx, cand provider.Candidate
 		}
 		logDispatchPreflightRejection(e.FailureLogger, params, cand, dctx, startedAt,
 			errDispatchCircuitOpen, errorsx.KindCircuitOpen, extra)
+		// ★ 2026-11-29：这次拒绝已经按精确 kind 记过一行；不让 defer 的通用失败
+		//   记账再写第二行（修前那一行恒为按消息分类的 transient）。
+		failureLogged = true
 
 		// 2026-10-01 R73: carry ErrorKind on the outcome. It was dropped
 		// here, so the planner could only fall back to classifying the
@@ -1139,6 +1154,9 @@ func (e *Executor) forwardForDispatch(dctx *dispatchCtx, cand provider.Candidate
 		// errorsx/classify.go and lands on the KindTransient fallback,
 		// i.e. a preflight rejection that made no upstream call was
 		// retried against the same already-open circuit.
+		// ★ 2026-11-29 订正：R73 把 kind 带上了 outcome，但 forwardForDispatch 的
+		//   defer 随后按消息重新分类并覆写 ⇒ 规划层实际看到的仍是 transient（同上）。
+		//   defer 现在保留预检分支给出的 kind。
 		return dispatch.ForwardOutcome{Err: errDispatchCircuitOpen, ErrorKind: string(errorsx.KindCircuitOpen)}
 	}
 
