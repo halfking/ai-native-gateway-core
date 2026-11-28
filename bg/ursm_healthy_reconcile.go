@@ -54,9 +54,18 @@ import (
 //   - manual_hold wins: apply_probe.lua ignores writes on manually held nodes;
 //   - the read is one FilterAndScoreReady pipeline (no SCAN) and the writes
 //     are bounded by the unavailable subset (normally zero).
+//
+// ★ 2026-11-29（节点无感切换轮）订正：上面「每 tick 读视图并重写缺失项」从
+//
+//	scoreAndSort 引入排序之后就**从未按设计生效**——reconcileOnce 曾按 下标
+//	把 views[i] 与 pairs[i] 配对，而视图是按分数排过序的。现按身份配对，见
+//	reconcileOnce 内注释。
 type ursmHealthyState interface {
 	Mode() ursmv2api.RolloutMode
 	Ready(ctx context.Context) bool
+	// FilterAndScoreReady 的返回**不保证与 seeds 同序**（实现会按分数排序）：
+	// 调用方必须用视图自带的 TenantID / CredentialID / RawModel 归属，不得按
+	// 下标配对。
 	FilterAndScoreReady(ctx context.Context, seeds []ursmv2.CandidateSeed, ready bool) ([]ursmv2api.NodeView, error)
 	ApplyProbeForTenant(ctx context.Context, tenant string, p ursmv2api.ProbeOutcome) error
 }
@@ -182,11 +191,10 @@ func (r *UrsmlHealthyKeyReconciler) reconcileOnce(ctx context.Context) {
 		return
 	}
 	type pair struct {
-		tenant  string
-		credID  int
-		model   string
-		provID  int
-		written bool
+		tenant string
+		credID int
+		model  string
+		provID int
 	}
 	pairs := make([]pair, 0, 256)
 	seeds := make([]ursmv2.CandidateSeed, 0, 256)
@@ -224,16 +232,31 @@ func (r *UrsmlHealthyKeyReconciler) reconcileOnce(ctx context.Context) {
 		slog.Warn("ursm.v2 healthy-key reconciler: view read failed", "error", err, "pairs", len(seeds))
 		return
 	}
-	n := len(views)
-	if n > len(pairs) {
-		n = len(pairs)
+	// ★ 2026-11-29（节点无感切换轮）：views 与 pairs 必须按**身份**配对。
+	//   FilterAndScoreReady 返回前会按分数排序 views（domains/ursm/v2/manager.go
+	//   的 scoreAndSort）⇒ views[i] 与 pairs[i] 不是同一个节点。修前按 下标
+	//   配对 ⇒ 每分钟「修复」的是错配的节点（本来就可用的，写入是空操作），而
+	//   真正缺键的对永远拿不到 URSM 键：211 实证（376 个 DB 健康对）——314 个
+	//   有键且 available，62 个无键，日志每分钟恒定 `repaired=62`（＝无键对的
+	//   个数，一轮都没修对过）。后果：URSM 权威视图把「没有键」判为不可用 ⇒
+	//   没流量的健康备用节点（优先节点一直健康时它永远分不到流量）从故障转移
+	//   池里隐形，新建节点也进不了候选。
+	pairByKey := make(map[ursmHealthyPairKey]pair, len(pairs))
+	for _, p := range pairs {
+		pairByKey[ursmHealthyPairKeyOf(p.tenant, p.credID, p.model)] = p
 	}
 	repaired := 0
-	for i := 0; i < n; i++ {
-		if views[i].Available {
+	sample := make([]string, 0, 5)
+	for _, v := range views {
+		if v.Available {
 			continue
 		}
-		p := pairs[i]
+		p, ok := pairByKey[ursmHealthyPairKeyOf(v.TenantID, v.CredentialID, v.RawModel)]
+		if !ok {
+			// 视图无法归属到任何一个 DB 健康对（身份字段缺失 / 不在候选集）⇒
+			// 不知道该写谁 ⇒ 不写。宁可不修，不许错配。
+			continue
+		}
 		err := r.state.ApplyProbeForTenant(ctx, p.tenant, ursmv2api.ProbeOutcome{
 			CredentialID: p.credID,
 			RawModel:     p.model,
@@ -244,19 +267,27 @@ func (r *UrsmlHealthyKeyReconciler) reconcileOnce(ctx context.Context) {
 				"credential_id", p.credID, "model", p.model, "tenant", p.tenant, "error", err)
 			continue
 		}
-		pairs[i].written = true
 		repaired++
+		if len(sample) < 5 {
+			sample = append(sample, p.model)
+		}
 	}
 	if repaired > 0 {
-		sample := make([]string, 0, 5)
-		for i := 0; i < n && len(sample) < 5; i++ {
-			if pairs[i].written {
-				sample = append(sample, pairs[i].model)
-			}
-		}
 		slog.Info("ursm.v2 healthy-key reconciler: repaired node state",
 			"repaired", repaired, "checked", len(pairs), "sample_models", sample)
 	}
+}
+
+// ursmHealthyPairKey identifies one (tenant, credential, raw model) pair — the
+// same triple a URSM node view carries.
+type ursmHealthyPairKey struct {
+	tenant string
+	credID int
+	model  string
+}
+
+func ursmHealthyPairKeyOf(tenant string, credID int, model string) ursmHealthyPairKey {
+	return ursmHealthyPairKey{tenant: tenant, credID: credID, model: model}
 }
 
 // compile-time check that the production manager satisfies the interface.
