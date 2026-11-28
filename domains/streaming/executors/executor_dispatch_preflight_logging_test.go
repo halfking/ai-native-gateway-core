@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/kaixuan/llm-gateway-go/credentialfpslot"
 	"github.com/kaixuan/llm-gateway-go/domains/credential"
+	"github.com/kaixuan/llm-gateway-go/domains/dispatch"
 	"github.com/kaixuan/llm-gateway-go/errorsx"
 	"github.com/kaixuan/llm-gateway-go/provider"
 	"github.com/redis/go-redis/v9"
@@ -25,6 +27,7 @@ import (
 type recordingFailureDB struct {
 	mu       sync.Mutex
 	inserts  [][]any
+	sqls     []string // 与 inserts 同下标：一次 LogFailure 会写候选表 + 供应商错误投影两处
 	insertCh chan struct{}
 }
 
@@ -32,17 +35,32 @@ func newRecordingFailureDB(buffer int) *recordingFailureDB {
 	return &recordingFailureDB{insertCh: make(chan struct{}, buffer)}
 }
 
-func (r *recordingFailureDB) Exec(_ context.Context, _ string, args ...any) (pgconn.CommandTag, error) {
+func (r *recordingFailureDB) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
 	cp := make([]any, len(args))
 	copy(cp, args)
 	r.mu.Lock()
 	r.inserts = append(r.inserts, cp)
+	r.sqls = append(r.sqls, sql)
 	r.mu.Unlock()
 	select {
 	case r.insertCh <- struct{}{}:
 	default:
 	}
 	return pgconn.CommandTag{}, nil
+}
+
+// candidateFailureRows returns only the writes aimed at candidate_failure_logs_hot
+// (the supplier_errors projection is a second Exec per LogFailure call).
+func (r *recordingFailureDB) candidateFailureRows() [][]any {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out [][]any
+	for i, row := range r.inserts {
+		if i < len(r.sqls) && strings.Contains(r.sqls[i], "candidate_failure_logs_hot") {
+			out = append(out, row)
+		}
+	}
+	return out
 }
 
 // findInsertByKind locates the first recorded INSERT whose error_kind
@@ -319,4 +337,98 @@ func (r *recordingFailureDB) insertKinds() []string {
 		}
 	}
 	return out
+}
+
+// TestForwardForDispatch_CircuitOpenKindSurvivesDefer — 2026-11-29（节点无感切换轮）。
+//
+// 端到端接上「Forward 预检拒绝 → 规划层」这一段（此前两层的判据各说各话：本文件
+// 只断言日志行里有 kind=circuit_open，dispatch 包的规划层判据直接喂 ErrorKind）。
+//
+// 修前 forwardForDispatch 的 defer 无条件按错误消息重新分类并覆写 out.ErrorKind ⇒
+// 熔断哨兵对外变成 transient ⇒ 规划层判成「可同节点重试」⇒ 在熔断打开的节点上再排
+// 同节点重试。211 受控实测：一次预检拒绝后同一请求又等 9.2 秒、在同一节点上再被拒
+// 一次才切到兄弟。
+//
+// 三条断言：
+//
+//	① outcome 的 kind 是 circuit_open（活过了 defer）；
+//	② 把这个 outcome 原样交给 dispatch.PlanAfterFailure ⇒ 落空（＝换兄弟节点），
+//	   而不是 retry_same_cred；
+//	③ candidate_failure 只记一行，且 kind=circuit_open（不再有误标 transient 的重复行）。
+func TestForwardForDispatch_CircuitOpenKindSurvivesDefer(t *testing.T) {
+	cm := newCircuitManagerForTest()
+	limiter := newLimiterForTest()
+	defer limiter.Stop()
+	db := newRecordingFailureDB(8)
+	cm.RecordFailurePerModel(32, 22, "glm-5.2", errorsx.KindTransient)
+	cm.RecordFailurePerModel(32, 22, "glm-5.2", errorsx.KindTransient)
+	cm.RecordFailurePerModel(32, 22, "glm-5.2", errorsx.KindTransient)
+	if got := cm.GetPerModel(32, 22, "glm-5.2").State(); got != credential.StateOpen {
+		t.Fatalf("breaker state = %s, want open (test setup)", got)
+	}
+	exec := &Executor{
+		Circuit:         cm,
+		Limiter:         limiter,
+		FailureLogger:   &CandidateFailureWriter{pool: db},
+		UpstreamTimeout: 5 * time.Second,
+	}
+	candidate := provider.Candidate{
+		ProviderID: 32, CredentialID: 22, BaseURL: "http://upstream.invalid",
+		Protocol: "openai-completions", RawModel: "glm-5.2", APIKey: "k",
+		AvailabilityState: "ready", CircuitState: "open",
+	}
+	params := &ExecParams{
+		R:           httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil),
+		BodyBytes:   []byte(`{"model":"glm-5.2"}`),
+		ClientModel: "glm-5.2", Model: "glm-5.2",
+		RequestID: "circuit-open-defer", TenantID: "default",
+		UpstreamAttempts: NewUpstreamAttemptBudget(DefaultUpstreamAttemptLimit),
+	}
+	dctx := &dispatchCtx{
+		params: params, candidates: []provider.Candidate{candidate},
+		initialModel: "glm-5.2", retryPerCred: 0, tTotal: time.Now(),
+	}
+
+	out := exec.forwardForDispatch(dctx, candidate, "circuit-open-defer-attempt", func() {}, nil)
+	if out.Err == nil {
+		t.Fatal("expected circuit-open error, got nil")
+	}
+	// ①
+	if out.ErrorKind != string(errorsx.KindCircuitOpen) {
+		t.Fatalf("outcome ErrorKind = %q, want %q — the defer reclassified the preflight sentinel by message",
+			out.ErrorKind, errorsx.KindCircuitOpen)
+	}
+	// ②：与生产同款调用（executor_dispatch.go executeViaDispatch → dispatch.move）。
+	// 已选凭据只用于给决策打标签，不参与判定（dispatch 包未导出 setter；同包判据
+	// 也不设置）。预算给足，证明「不同节点重试」不是因为预算不够。
+	qr := dispatch.NewQueuedRequest(params.RequestID, params.TenantID, "glm-5.2", context.Background(), nil)
+	qr.ResolvedModel = "glm-5.2"
+	d := dispatch.PlanAfterFailure(qr, dispatch.ForwardOutcome{
+		Err: out.Err, ErrorKind: out.ErrorKind, HTTPStatus: out.HTTPStatus,
+	}, dispatch.DefaultConfig())
+	if d.Action == dispatch.NextActionRetrySameCred {
+		t.Fatalf("planner proposed a same-node retry against an open breaker: %+v", d)
+	}
+	if d.Action == dispatch.NextActionFailed {
+		t.Fatalf("planner terminated the request on the rejected node without a sibling switch: %+v", d)
+	}
+	if d.Action != "" {
+		t.Fatalf("planner action = %q, want fall-through (sibling switch)", d.Action)
+	}
+	// ③：异步写入落定后只应有一行。
+	select {
+	case <-db.insertCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for the circuit-open failure insert")
+	}
+	time.Sleep(150 * time.Millisecond) // 给可能存在的重复行留出落地时间（生产上间隔 14ms）
+	// 一次 LogFailure 调用 = 候选表 1 行 + supplier_errors 投影 1 行；只数候选表。
+	rows := db.candidateFailureRows()
+	if got := len(rows); got != 1 {
+		t.Fatalf("candidate_failure inserts = %d, want exactly 1 (kinds=%v) — the generic defer log duplicated the preflight rejection",
+			got, db.insertKinds())
+	}
+	if row := rows[0]; row[7] != string(errorsx.KindCircuitOpen) {
+		t.Fatalf("logged kind = %v, want %s", row[7], errorsx.KindCircuitOpen)
+	}
 }
