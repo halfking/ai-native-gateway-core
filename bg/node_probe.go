@@ -1740,6 +1740,13 @@ func pumpDueStatesSQL() string {
 // clampRecoverableProbeSchedulesSQL pulls next_retry_at forward when a
 // recoverable (timeout/network/5xx/429) error row is still scheduled beyond
 // the recovery SLA. Permanent parks (404/410/protocol) are left alone.
+//
+// ★ 2026-11-29（节点误停泊轮）：可恢复清单补 concurrent —— 请求路径写进
+// node_probe_state 的错误码（executor 的 transientSuppressErrorCode：上游
+// 429/503「并发 / TPM 超限」⇒ concurrent）。探针路径写的是 http_429：同一个
+// 上游状况、两套词表，清单只认探针那套 ⇒ 请求路径的可恢复行享受不到恢复
+// SLA。211 实证：7 行 concurrent（nvidia cred 8/18/19/23 等，各有成功史）排在
+// 30 天后，这道兜底因词表缺项整段失效。
 func clampRecoverableProbeSchedulesSQL() string {
 	// ★★ 2026-11-05（12h 审计轮 · P-11）：★ 这条 UPDATE 原来**没有上界** ⇒
 	//   ★ 它要改的行数取决于表有多大 ⇒ ★ 行锁足迹与执行时长都不可预测。
@@ -1777,7 +1784,7 @@ func clampRecoverableProbeSchedulesSQL() string {
 				OR lower(last_err_code) LIKE '%connection%'
 				OR lower(last_err_code) LIKE 'http_5%'
 				OR lower(last_err_code) IN ('http_429', 'rate_limit', 'upstream_down', 'empty_response',
-					'dns_error', 'request_error')
+					'dns_error', 'request_error', 'concurrent')
 			  )
 			ORDER BY next_retry_at DESC
 			LIMIT $2

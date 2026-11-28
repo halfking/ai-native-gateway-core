@@ -320,6 +320,15 @@ func (qr *QueuedRequest) markTriedCredential(id int) {
 	qr.TriedCredentials[id] = struct{}{}
 }
 
+// unmarkTriedCredential rolls back a markTriedCredential made in the same
+// synchronous section (the mover owns qr meanwhile). Its only caller is
+// peekCapacitySwitch, which marks the failed credential to ask RouteFunc
+// "who else is there" and must restore the request's exclusion set when the
+// answer is "nobody" — the node then keeps its ordinary same-node retry.
+func (qr *QueuedRequest) unmarkTriedCredential(id int) {
+	delete(qr.TriedCredentials, id)
+}
+
 // markTriedModel records a model as exhausted for this request.
 func (qr *QueuedRequest) markTriedModel(model string) {
 	if model == "" {
