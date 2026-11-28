@@ -230,3 +230,69 @@ func TestUrsmlHealthyReconcileDisabledBySettings(t *testing.T) {
 		t.Fatalf("negative interval = %v, want 0", r2.interval)
 	}
 }
+
+// TestUrsmlHealthyReconcilePairsViewsByIdentity — 2026-11-29（节点无感切换轮）。
+//
+// 生产读路径 FilterAndScoreReady 返回前会按分数排序视图（manager.go scoreAndSort），
+// 所以 views 与 seeds 不同序。上面的 fake 恒按 seed 顺序回视图，正是这一点让
+// 「按下标配对」的缺陷在判据全绿的情况下在生产上从未生效（211 实证：每分钟恒定
+// repaired=62，与 62 个无键的 DB 健康对个数相同——一轮都没修对过）。
+//
+// 本判据预置一份**乱序**视图（身份齐全），断言：
+//   - 被修的恰是「视图判不可用」的那两对（按身份）；
+//   - 视图健康的节点一次都不被写（修前它会顶替别人被写）；
+//   - 身份缺失/不在候选集的视图不写（宁可不修，不许错配）。
+func TestUrsmlHealthyReconcilePairsViewsByIdentity(t *testing.T) {
+	mock, err := pgxmock.NewPool()
+	if err != nil {
+		t.Fatalf("pgxmock.NewPool: %v", err)
+	}
+	// DB 顺序（pairs 下标）：A=62/glm-5.3, B=63/gpt-6-astra, C=64/claude-opus-5
+	seedHealthyRows(mock, [][]any{
+		{"default", 62, "glm-5.3", 32},
+		{"default", 63, "gpt-6-astra", 36},
+		{"default", 64, "claude-opus-5", 36},
+	})
+	// 视图按分数排序后的顺序：C（健康）、B（缺键 ⇒ 不可用）、A（不可用）。
+	// 修前按下标配对：i=0 C 健康 ⇒ 跳过；i=1 写 pairs[1]=B（碰巧对）；
+	// i=2 写 pairs[2]=C（错：C 是健康的，真正缺键的 A 永远得不到修复）。
+	sorted := []ursmv2api.NodeView{
+		{ProviderID: 36, CredentialID: 64, RawModel: "claude-opus-5", TenantID: "default", Available: true},
+		{ProviderID: 36, CredentialID: 63, RawModel: "gpt-6-astra", TenantID: "default", Available: false},
+		{ProviderID: 32, CredentialID: 62, RawModel: "glm-5.3", TenantID: "default", Available: false},
+		// 归属不了的视图：身份缺失 / 不在 DB 健康集合里。
+		{Available: false},
+		{ProviderID: 99, CredentialID: 999, RawModel: "not-verified", TenantID: "default", Available: false},
+	}
+	state := &fakeUrsmlState{mode: ursmv2api.ModeAuthoritative, ready: true, views: sorted}
+	r := NewUrsmlHealthyKeyReconciler(state, mock)
+	r.reconcileOnce(context.Background())
+
+	if len(state.applied) != 2 {
+		t.Fatalf("expected exactly 2 probe-grade writes (the two pairs whose OWN view is unavailable), got %d: %+v",
+			len(state.applied), state.applied)
+	}
+	got := map[string]bool{}
+	for _, p := range state.applied {
+		if !p.Success {
+			t.Errorf("write %+v: Success=false, want true", p)
+		}
+		got[p.RawModel] = true
+	}
+	for _, m := range []string{"glm-5.3", "gpt-6-astra"} {
+		if !got[m] {
+			t.Errorf("pair %q is unavailable in its own view but was NOT repaired (index pairing wrote the wrong node)", m)
+		}
+	}
+	if got["claude-opus-5"] {
+		t.Error("healthy pair claude-opus-5 was written — views are paired with pairs by index, not by identity")
+	}
+	if got["not-verified"] {
+		t.Error("a pair outside the DB-verified set was written — T4 fail-closed must not be punched through")
+	}
+	for _, tenant := range state.tenants {
+		if tenant != "default" {
+			t.Errorf("tenant = %q, want default", tenant)
+		}
+	}
+}
