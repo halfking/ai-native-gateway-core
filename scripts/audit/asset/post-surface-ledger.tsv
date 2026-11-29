@@ -852,3 +852,4 @@
 /api/admin/billing/modes	ANY	admin/billing_handlers.go:54	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET 可用计费模式（super_admin）
 /api/admin/billing/plans	ANY	admin/billing_handlers.go:55	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET/POST 套餐（super_admin）
 /api/admin/billing/quotas/	ANY	admin/billing_handlers.go:56	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET 配额使用（super_admin；读 Redis 配额视图，未装配 503）
+/api/capabilities	ANY	admin/handler.go:1651	read		200	not-executed	not-probed-not-reached	★ 2026-11-30 W4.2 能力绑 Key 新增：GET 可售卖会话能力词表（requireUserManager；只读枚举，无写面）

@@ -3400,10 +3400,11 @@ func main() {
 	// ★ W1：billing retry worker 的停机句柄（下方 maas 块赋值；shutdown 序列
 	//   调用）。nil = worker 未启动，Stop 分支自然跳过。
 	var billingRetryWorkerStop context.CancelFunc
-	// 2026-11-29 订正：并行车把 P1 Task 4 的 cron 停机句柄声明随 a9ceabcc09
-	// 落进 main.go，但其依赖 maas/billing.CronJobs（cron.go）从未入库 ⇒
-	// origin/main 尖端 cmd/gateway 构建红。P1 cron（配额重置/过期清扫/预热）
-	// 属 handoff 任务 4，随其实现文件成批交付，本处不保留悬空句柄。
+	// 2026-11-30 L176 合流订正：上注所述「悬空句柄」的实现文件（maas/billing
+	// cron.go）已随 billing 数据面车道成批入库；本处恢复 cron 停机句柄声明，
+	// 下方 billing 块 SetupCronJobs 赋值，shutdown 序列调用 Stop。nil = cron
+	// 未启动，Stop 分支自然跳过。
+	var billingCronJobs *billing.CronJobs
 	if dbConn != nil && dbConn.Enabled() {
 		toolRegistry = registry.NewToolRegistry(dbConn.Pool(), slog.Default())
 		adapter := registry.NewAdapter(toolRegistry)
@@ -3681,6 +3682,13 @@ func main() {
 					"quota", billingStack.QuotaManager != nil,
 					"packs", "db-backed",
 					"data_plane_gate", chatHandler != nil)
+
+				// 2026-11-30 L176 合流：P1 Task 4 定时任务（配额重置/增值包
+				// 过期/热配置预载/指标采集）。lister 与 preloader 都指向同一
+				// Loader（实现了 TenantLister 接口）；全部组件为 nil 时返回
+				// no-op 句柄。
+				billingCronJobs = billing.SetupCronJobs(billingStack.Loader, billingStack.Loader,
+					billingStack.QuotaManager, billingStack.PackManager)
 			} else {
 				// 兜底形态：db-only（管理面各端点按组件缺失各自 503）。
 				slog.Warn("billing stack setup failed; falling back to db-only surface", "error", stackErr)
@@ -9794,6 +9802,11 @@ func main() {
 		//   退出，在途批最多再跑一个 processOnce 的 5s 超时窗口）。
 		if billingRetryWorkerStop != nil {
 			billingRetryWorkerStop()
+		}
+		// 2026-11-30 L176 合流：停 billing cron jobs（关闭 ticker，等待当前
+		// 任务完成）。
+		if billingCronJobs != nil {
+			billingCronJobs.Stop()
 		}
 		// R47：停 sticky 负载滑窗的 sweep goroutine（sync.Once 幂等）。
 		if stickyLoadTrackerForShutdown != nil {

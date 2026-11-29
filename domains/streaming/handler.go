@@ -63,7 +63,6 @@ import (
 	sseparser "github.com/kaixuan/llm-gateway-go/internal/sse"
 	gwtrace "github.com/kaixuan/llm-gateway-go/internal/trace"
 	"github.com/kaixuan/llm-gateway-go/maas"
-	"github.com/kaixuan/llm-gateway-go/maas/billing"
 	"github.com/kaixuan/llm-gateway-go/metrics"
 	"github.com/kaixuan/llm-gateway-go/middleware"
 	"github.com/kaixuan/llm-gateway-go/modelname"
@@ -2110,98 +2109,6 @@ func (h *ChatHandler) SetProfileEmitter(emitter interface {
 
 func (h *ChatHandler) SetMaas(svc *maas.Service) {
 	h.maasSvc = svc
-}
-
-// SetBillingComponents (2026-11-29 P0 Task 3) 注入分层计费组件。
-//
-// 参数：
-//   - loader: 配置加载器（三级缓存：L1 内存 → L2 Redis → L3 数据库）
-//   - quota: 配额管理器（token_plan 模式）
-//   - packs: 增值包管理器
-//
-// 全部参数可为 nil（降级模式：分层计费不可用，请求继续）。
-func (h *ChatHandler) SetBillingComponents(
-	loader billing.ConfigLoader,
-	quota billing.QuotaManager,
-	packs billing.PackManager,
-) {
-	h.billingLoader = loader
-	h.billingQuota = quota
-	h.billingPacks = packs
-}
-
-// loadBillingConfig (2026-11-29 P0 Task 3) 加载租户的分层计费配置。
-// 降级策略：loader 不可用/查询失败 ⇒ 返回 nil（请求继续，fail-open）。
-func (h *ChatHandler) loadBillingConfig(ctx context.Context, tenantID string) *billing.BillingConfig {
-	if h.billingLoader == nil {
-		return nil // 降级：分层计费未装配
-	}
-
-	config, err := h.billingLoader.LoadByTenantID(ctx, tenantID)
-	if err != nil {
-		slog.Warn("billing: failed to load config, continuing without billing",
-			"tenant_id", tenantID,
-			"error", err)
-		return nil
-	}
-
-	return config
-}
-
-// recordBillingUsage (2026-11-29 P0 Task 3) 按计费模式记录使用量。
-//
-// 参数：
-//   - ctx: 请求上下文
-//   - tenantID: 租户 ID
-//   - config: 计费配置（从 loadBillingConfig 获取）
-//   - tokensUsed: 本次请求消耗的 token 数
-//
-// 计费模式处理：
-//   - pay_as_you_go: 无需实时记录（异步账单生成）
-//   - token_plan: 实时扣减配额（QuotaManager.RecordUsage）
-//   - booster_pack: Calculate 时已扣减，这里无需操作
-//
-// 降级策略：记录失败不阻塞响应，仅记日志。
-func (h *ChatHandler) recordBillingUsage(ctx context.Context, tenantID string, config *billing.BillingConfig, tokensUsed int64) {
-	if config == nil || tokensUsed <= 0 {
-		return
-	}
-
-	switch config.BillingMode {
-	case billing.ModePayAsYouGo:
-		// PAYG: 按量计费，不需要实时记录。
-		// 实际用量已落 request_logs/session_turns，账单 worker 会消费。
-		return
-
-	case billing.ModeTokenPlan:
-		// 套餐制：实时扣减配额。
-		if h.billingQuota == nil {
-			slog.Warn("billing: quota manager nil, cannot record token_plan usage",
-				"tenant_id", tenantID,
-				"tokens", tokensUsed,
-				"billing_mode", config.BillingMode)
-			billing.RecordUsageRecordError("token_plan")
-			return
-		}
-
-		if err := h.billingQuota.RecordUsage(ctx, tenantID, tokensUsed); err != nil {
-			slog.Error("billing: failed to record quota usage",
-				"tenant_id", tenantID,
-				"tokens", tokensUsed,
-				"error", err)
-			billing.RecordUsageRecordError("token_plan")
-		}
-
-	case billing.ModeBoosterPack:
-		// 增值包：Calculate 时已扣减，这里无需重复操作。
-		// 注意：引擎的 Calculate 调用应该在请求执行前完成。
-		return
-
-	default:
-		slog.Warn("billing: unknown billing mode",
-			"mode", config.BillingMode,
-			"tenant_id", tenantID)
-	}
 }
 
 // SetFormatDetection (2026-07-26) configures the format detection and auto-fix system.
