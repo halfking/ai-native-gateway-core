@@ -71,7 +71,7 @@ func canUseRequestDailySummary(q RequestStatsQuery) bool {
 
 func canUseRequestDailyScope(f MetricsFilter) bool {
 	return f.ProviderID == nil && f.SessionID == nil && f.PayerID == nil && f.TeamID == nil &&
-		f.GatewayNodeID == nil && f.Status == nil
+		f.GatewayNodeID == nil && f.Status == nil && f.OrgID == nil && f.UserID == nil
 }
 
 var requestStatsMergedCounters = requestStatsCounterSQL(true)

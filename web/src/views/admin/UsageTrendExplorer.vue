@@ -29,7 +29,6 @@ import { makeDateRangePresets, systemTzDateStr, systemTzNoonMs } from '../../com
 import type { KxDateRange } from '../../components/ui/kx-date-types'
 import {
   getUsageTrendSeries,
-  getUsageSummary,
   type UsageSummary,
   type UsageTrendMetric,
   type UsageTrendModelSeries,
@@ -299,21 +298,13 @@ const rankingsLoading = ref(false)
 const rankingsError = ref<string | null>(null)
 
 // ── 9 项统计卡（三级配额制轮 2026-11-27）────────────────────────────────
-// 与折线图同一时间窗（effectiveRange）；随 loadSeries 并行刷新；
-// summary 查询失败不阻塞主图（卡片留空 = 沿用「降级不炸页」纪律）。
+// 与折线图同一时间窗、**同一份过滤条件**：汇总由 trend-series 请求（with_summary=1）
+// 在后端用同一个查询结构带回 ⇒ 页面选了供应商/租户/Key/模型/深链维度，卡片与表格、
+// 图表一起收敛。
+// ★ 事故（2026-11-29）：此前卡片走独立的 /api/usage/v2/summary，只带时间窗 ⇒ 选了
+//   供应商后表格已过滤、9 张卡仍是全站，用户读成「数据没有过滤」。
+// summary 读失败时后端省略该字段 ⇒ 卡片留空，不阻塞主图（沿用「降级不炸页」纪律）。
 const summary = ref<UsageSummary | null>(null)
-const summaryLoading = ref(false)
-
-async function loadSummary() {
-  summaryLoading.value = true
-  try {
-    summary.value = await getUsageSummary(timeQuery.value)
-  } catch {
-    summary.value = null
-  } finally {
-    summaryLoading.value = false
-  }
-}
 
 function fmtInt(n?: number | null) {
   if (n == null || !Number.isFinite(n)) return '—'
@@ -361,12 +352,16 @@ async function loadSeries() {
       api_key_id: apiKeyId.value || undefined,
       model: models.value.length ? models.value : undefined,
       top: PAGE_TOP_MODELS,
+      with_summary: true,
       // ★ 五维排行条件（深链钉住轮）：图表也必须按它们过滤
       //   ⇒ 否则「条件区显示已钉住」与「图表是全站」打架。
       dims: rankingDims.value,
     })
     if (token !== seriesToken) return
     series.value = resp.series ?? []
+    // 与 series 同一响应、同一过滤条件；缺省（汇总读失败/回填中）⇒ 清空旧卡，
+    // 绝不保留上一组过滤条件下的数字。
+    summary.value = resp.summary ?? null
     bucketMinutes.value = resp.bucket_minutes || 60
     source.value = resp.source ?? ''
   } catch (err) {
@@ -387,7 +382,11 @@ async function loadSeries() {
   }
 }
 
+let rankingsToken = 0
+
 async function loadRankings() {
+  // 过期响应保护（与 loadSeries 同款）：连续切换供应商时，慢的旧响应不得盖掉新结果。
+  const token = ++rankingsToken
   rankingsLoading.value = true
   rankingsError.value = null
   try {
@@ -395,16 +394,20 @@ async function loadRankings() {
     //   （否则上半屏已过滤、下半屏还是全站，闪一下也是口径打架）。
     if (providerCodeParam.value && providerId.value == null && filterOptionsPromise) {
       await filterOptionsPromise
+      if (token !== rankingsToken) return
     }
     // ★ 深链钉住轮：排行榜跟着被钉住的维度走（供应商 / 模型 / API Key）
     //   ⇒ 同一屏里不会再出现「上半段是那个供应商、下半段还是全站」。
     const resp = await getTopRankings(timeQuery.value, 10, {
+      // 租户与趋势序列同口径（此前排行漏传 ⇒ 选了租户后排行仍是全租户）。
+      tenant_id: tenantId.value,
       provider_id: providerId.value,
       api_key_id: apiKeyId.value,
       model: models.value,
       // ★ 五维排行条件：排行卡片本身也要按它们收敛（否则图表已过滤、排行还是全站）。
       dims: rankingDims.value,
     })
+    if (token !== rankingsToken) return
     // 降级载荷兜底（2026-11-22 第 62 增量审计轮 D-P1）：canonical 视图缺失时
     // 后端返回 TopRankingsResponse{ degraded: true }——只带标记、不带六臂数组
     // ⇒ 模板 `rankings.top_models.length` 直取 undefined 会打崩整页渲染
@@ -420,9 +423,10 @@ async function loadRankings() {
       degraded_reason: resp.degraded_reason,
     }
   } catch (err) {
+    if (token !== rankingsToken) return
     rankingsError.value = surfaceError(err)
   } finally {
-    rankingsLoading.value = false
+    if (token === rankingsToken) rankingsLoading.value = false
   }
 }
 
@@ -431,7 +435,6 @@ watch(
   () => {
     void loadSeries()
     void loadRankings()
-    void loadSummary()
     syncQuery()
   },
 )
@@ -527,7 +530,7 @@ function applyRefreshTimer() {
   }
   if (autoRefreshSec.value > 0) {
     // 只重拉数据，不改时间范围（窗口固定，窗口内新桶自然出现）。
-    refreshTimer = setInterval(() => { void loadSeries(); void loadSummary() }, autoRefreshSec.value * 1000)
+    refreshTimer = setInterval(() => { void loadSeries() }, autoRefreshSec.value * 1000)
   }
 }
 
@@ -671,7 +674,6 @@ onMounted(() => {
   filterOptionsPromise = loadFilterOptions()
   void loadSeries()
   void loadRankings()
-  void loadSummary()
   applyRefreshTimer()
 })
 
