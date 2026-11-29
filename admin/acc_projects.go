@@ -444,7 +444,7 @@ func (h *ProjectHandlers) handleList(w http.ResponseWriter, r *http.Request) {
 		it.SyncedAt = synced
 		items = append(items, it)
 	}
-	if writeAggRowsErr(w, "accProjects.handleList", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "accProjects.handleList", rows.Err()) {
 		return
 	}
 	out["projects"] = items

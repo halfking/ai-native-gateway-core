@@ -194,7 +194,7 @@ func (h *Handler) usageProviderTrend(w http.ResponseWriter, r *http.Request, pro
 		}
 		out = append(out, e)
 	}
-	if writeAggRowsErr(w, "usageProviderTrend", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "usageProviderTrend", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)

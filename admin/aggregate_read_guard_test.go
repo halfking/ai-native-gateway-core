@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -29,13 +30,13 @@ func mkViewMissing() error {
 func TestWriteAggRowsErr_Classification(t *testing.T) {
 	// nil（正常收敛）→ 不写响应
 	rec := httptest.NewRecorder()
-	if writeAggRowsErr(rec, "op", nil) {
+	if writeAggRowsErr(rec, context.Background(), "op", nil) {
 		t.Fatalf("nil err must return false and write nothing, got code=%d", rec.Code)
 	}
 
 	// 42P01 → 503 + analytics_view_missing + 视图名引导
 	rec = httptest.NewRecorder()
-	if !writeAggRowsErr(rec, "op", mkViewMissing()) {
+	if !writeAggRowsErr(rec, context.Background(), "op", mkViewMissing()) {
 		t.Fatalf("42P01 must return true (response written)")
 	}
 	if rec.Code != http.StatusServiceUnavailable {
@@ -48,7 +49,7 @@ func TestWriteAggRowsErr_Classification(t *testing.T) {
 
 	// 迭代中断（网络/服务端）→ 500，不误导为数据不存在
 	rec = httptest.NewRecorder()
-	if !writeAggRowsErr(rec, "op", errors.New("conn closed")) {
+	if !writeAggRowsErr(rec, context.Background(), "op", errors.New("conn closed")) {
 		t.Fatalf("non-nil err must return true")
 	}
 	if rec.Code != http.StatusInternalServerError {

@@ -114,7 +114,7 @@ func (h *Handler) handleModelIQNodeLatest(w http.ResponseWriter, r *http.Request
 		}
 		out = append(out, row)
 	}
-	if writeAggRowsErr(w, "modelIQ.latest", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "modelIQ.latest", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -180,7 +180,7 @@ func (h *Handler) handleModelIQHistory(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, p)
 	}
-	if writeAggRowsErr(w, "modelIQ.history", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "modelIQ.history", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -248,7 +248,7 @@ func (h *Handler) handleModelIQCatalog(w http.ResponseWriter, r *http.Request) {
 		row.MinNodeIQ = nodeMin
 		out = append(out, row)
 	}
-	if writeAggRowsErr(w, "modelIQ.catalog", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "modelIQ.catalog", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)

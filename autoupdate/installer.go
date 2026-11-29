@@ -574,13 +574,42 @@ func (i *Installer) restartService(ctx context.Context) error {
 		return errors.New("service name not configured")
 	}
 
+	// ★ 2026-11-30 12h 审计轮 D-3 收口：**前置校验目标单元存在**。
+	//
+	// 缺陷：systemd-run 的退出码只反映「计时器/单元已入队」，**从不**反映目标
+	//   重启的成功（systemd-run --wait 不能与 timer 选项组合 ⇒ 结构上无法据此
+	//   判断）。⇒ 若 LLM_GATEWAY_UPDATE_SERVICE_NAME 指向不存在的单元，
+	//   安装**报成功**、写新版 version.json，而进程仍跑旧二进制 ⇒ 正是本文件
+	//   上文自陈致命的「版本身份漂移」（该节点永远停在旧二进制且再也不会被提醒）。
+	//
+	// 修法：在排队之前用 `systemctl show -p LoadState` 确认单元已装载；不存在
+	//   ⇒ 直接失败 ⇒ 安装走回滚分支（保住「版本身份漂移」不变量）。
+	if err := i.verifyServiceUnitExists(ctx, serviceName); err != nil {
+		return err
+	}
+
 	// 延迟重启：systemd-run 瞬态单元在本进程 cgroup 之外排队 restart。
-	runCmd := exec.CommandContext(ctx, "systemd-run", "--on-active=1", "--quiet",
+	//
+	// ★ D-7：回退触发收窄为「systemd-run **不存在**」而非「任何失败」——
+	//   原实现把 systemd-run 的**任何**失败（D-Bus 不可达、polkit 拒绝、单元
+	//   创建失败）都当「不可用」⇒ 退回直连 `systemctl restart <自身unit>`
+	//   ⇒ 正是本提交要消除的自杀路径（SIGTERM 整个 cgroup）⇒ 被误判
+	//   「restart failed」而全量回滚。
+	//
+	// ★ D-15：--collect 让失败后跑完的瞬态单元被卸载（否则每次失败重启都在
+	//   系统管理器里留一个 failed run-*.service 堆积，需 systemctl reset-failed）。
+	runCmd := exec.CommandContext(ctx, "systemd-run", "--on-active=1", "--quiet", "--collect",
 		"systemctl", "restart", serviceName)
 	output, err := runCmd.CombinedOutput()
 	if err != nil {
-		// systemd-run 不可用（无权限/非 systemd 主机）⇒ 退回直连语义。
-		slog.Warn("installer: systemd-run deferred restart unavailable, falling back to direct restart",
+		if !errors.Is(err, exec.ErrNotFound) {
+			// systemd-run 存在但调用失败（权限/DBus/单元创建）⇒ 这是**真故障**，
+			// 不得静默退回自杀路径。
+			return fmt.Errorf("systemd-run deferred restart failed for %s: %w, output: %s",
+				serviceName, err, string(output))
+		}
+		// systemd-run 不可用（非 systemd 主机）⇒ 退回直连语义。
+		slog.Warn("installer: systemd-run not available, falling back to direct restart",
 			"err", err, "output", string(output))
 		cmd := exec.CommandContext(ctx, "systemctl", "restart", serviceName)
 		output, err = cmd.CombinedOutput()
@@ -600,6 +629,32 @@ func (i *Installer) restartService(ctx context.Context) error {
 
 	slog.Info("installer: deferred self-restart queued via systemd-run",
 		"service", serviceName, "delay", "1s")
+	return nil
+}
+
+// verifyServiceUnitExists 前置校验 systemd 单元已装载（D-3）。
+//
+// ★ 为什么必需：systemd-run 的退出码只代表「排队成功」，不代表「重启成功」；
+//
+//	错的 service_name 会让安装报成功 + 写新版 version.json，而进程仍跑旧
+//	二进制（版本身份漂移）。此处用 `systemctl show -p LoadState` 判定：
+//	LoadState=loaded 才是可被 systemctl restart 的单元。
+//
+// ★ 注意：这里**不能**用 `systemctl is-active`（它问的是「当前是否运行」，
+//
+//	而待重启的单元此刻本来就可能是 inactive）。
+func (i *Installer) verifyServiceUnitExists(ctx context.Context, serviceName string) error {
+	cmd := exec.CommandContext(ctx, "systemctl", "show", "-p", "LoadState", "--value", serviceName)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("cannot verify systemd unit %s: %w, output: %s",
+			serviceName, err, string(output))
+	}
+	state := strings.TrimSpace(string(output))
+	if state != "loaded" {
+		return fmt.Errorf("systemd unit %s is not loaded (LoadState=%q) — refusing to report a restart that cannot happen",
+			serviceName, state)
+	}
 	return nil
 }
 

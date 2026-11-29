@@ -745,7 +745,7 @@ func (h *Handler) handleProbeDashboard(w http.ResponseWriter, r *http.Request) {
 	// rows.Next() false is indistinguishable from normal completion when the
 	// connection aborts mid-iteration — without this the operator sees a
 	// 200 with a silently shortened model list.
-	if writeAggRowsErr(w, "probe.dashboard", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "probe.dashboard", rows.Err()) {
 		return
 	}
 
@@ -807,7 +807,7 @@ func (h *Handler) handleProbeQueueSnapshot(w http.ResponseWriter, r *http.Reques
 		queues = append(queues, q)
 	}
 
-	if writeAggRowsErr(w, "probe.queueSnapshot", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "probe.queueSnapshot", rows.Err()) {
 		return
 	}
 
@@ -1042,7 +1042,7 @@ func (h *Handler) handleProbeModelNodes(w http.ResponseWriter, r *http.Request) 
 		nodes = append(nodes, n)
 	}
 
-	if writeAggRowsErr(w, "probe.modelNodes", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "probe.modelNodes", rows.Err()) {
 		return
 	}
 
@@ -1094,7 +1094,7 @@ func (h *Handler) handleProbeModelStateSummary(w http.ResponseWriter, r *http.Re
 	// The Redis branch below may replace `breakdown` wholesale, but when the
 	// Redis reader is unavailable this DB loop is the only source — a
 	// truncated iteration would under-report the state distribution as 200.
-	if writeAggRowsErr(w, "probe.modelStateSummary", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "probe.modelStateSummary", rows.Err()) {
 		return
 	}
 	if rc, ok := h.redisClient.(*redis.Client); ok {
@@ -1199,7 +1199,7 @@ func (h *Handler) handleProbeAvailabilityTimeline(w http.ResponseWriter, r *http
 		timeline = append(timeline, p)
 	}
 
-	if writeAggRowsErr(w, "probe.availabilityTimeline", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "probe.availabilityTimeline", rows.Err()) {
 		return
 	}
 
@@ -1267,7 +1267,7 @@ func (h *Handler) handleProviderLatency(w http.ResponseWriter, r *http.Request) 
 		entries = append(entries, e)
 	}
 
-	if writeAggRowsErr(w, "probe.providerLatency", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "probe.providerLatency", rows.Err()) {
 		return
 	}
 

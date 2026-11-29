@@ -27,6 +27,7 @@ package streaming
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -89,7 +90,14 @@ func (g *BillingStackGate) BuildEngineForConfig(config *billing.BillingConfig) (
 }
 
 func (g *BillingStackGate) RecordQuotaUsage(ctx context.Context, tenantID string, credits int64) error {
-	if g.Quota == nil || credits <= 0 {
+	// ★ 2026-11-30 12h 审计轮 A-3 收口：QuotaManager 缺席时**不得返回 nil**。
+	// 原实现返回 nil（=成功）⇒ 调用方据此判定「配额已记」⇒ 无 Redis 时
+	// token_plan 配额**静默零记账**（无 Warn、无 metric、无重试）。
+	// 现返回显式 error ⇒ billing_gate.go 的 Warn 分支生效且记错计数生效。
+	if g.Quota == nil {
+		return fmt.Errorf("billing quota manager not configured (redis unavailable)")
+	}
+	if credits <= 0 {
 		return nil
 	}
 	return g.Quota.RecordUsage(ctx, tenantID, credits)
@@ -138,15 +146,30 @@ func (h *ChatHandler) applyBillingEngineGate(ctx context.Context, tenantID strin
 		// ⇒ 211 部署后 3 分钟 84 条 Warn（每请求一行）。改文本锚兜底：
 		// sentinel 判据 + 「no rows」短语同时命中才算「无配置行」。
 		if errors.Is(err, pgx.ErrNoRows) || strings.Contains(err.Error(), "no rows in result set") {
+			billing.RecordBillingGateRequest("allowed")
 			return billingGateVerdict{}
 		}
 		// 真加载失败 ≠ 无配置：fail-open（分层计费故障不挡存量流量）。
+		//
+		// ★ 2026-11-30 12h 审计轮 A-6：fail-open 现在**有指标** ⇒ DB 持续故障
+		//   时闸持续放行且零计费这件事在 Prometheus 上看得见
+		//   （billing_gate_failures_total{stage="config_load"} +
+		//    billing_gate_requests_total{result="fail_open"}）。
+		// ★ A-8 登记：该提交所述根因（loader 缺 %w）与 main 的代码事实**不符**
+		//   （loader 自诞生提交 2bf79002cf 起就用 %w）⇒ errors.Is 修复前**即已
+		//   成立**；文本锚仍在，但它**掩盖式**地把任何含 "no rows in result set"
+		//   字样的真故障也判成「无配置行」⇒ 静默放行、无 Warn、无 metric。
+		//   现把「真故障」单独记数 ⇒ 不再无声。
 		slog.Warn("billing engine gate: config load failed, allowing (fail-open)",
 			"tenant_id", tenantID, "error", err)
+		billing.RecordBillingGateFailure("config_load")
+		billing.RecordUsageRecordError(string(billing.ModeTokenPlan))
+		billing.RecordBillingGateRequest("fail_open")
 		return billingGateVerdict{}
 	}
 	if config == nil {
 		// 无配置行 = 租户未接入分层计费（正常形态，不刷日志）。
+		billing.RecordBillingGateRequest("allowed")
 		return billingGateVerdict{}
 	}
 
@@ -154,6 +177,9 @@ func (h *ChatHandler) applyBillingEngineGate(ctx context.Context, tenantID strin
 	if err != nil {
 		slog.Warn("billing engine gate: engine build failed, allowing",
 			"tenant_id", tenantID, "billing_mode", string(config.BillingMode), "error", err)
+		billing.RecordBillingGateFailure("engine_build")
+		billing.RecordUsageRecordError(string(config.BillingMode))
+		billing.RecordBillingGateRequest("fail_open")
 		return billingGateVerdict{}
 	}
 
@@ -171,10 +197,14 @@ func (h *ChatHandler) applyBillingEngineGate(ctx context.Context, tenantID strin
 		if config.BillingMode == billing.ModeBoosterPack && isInsufficientPackBalance(err) {
 			slog.Warn("billing engine gate: booster_pack balance exhausted, blocking",
 				"tenant_id", tenantID, "estimated_credits", estimatedCredits, "reason", err.Error())
+			billing.RecordBillingGateRequest("blocked")
 			return billingGateVerdict{Block: true, Reason: err.Error(), Mode: config.BillingMode}
 		}
 		slog.Warn("billing engine gate: calculate failed, allowing (fail-open)",
 			"tenant_id", tenantID, "billing_mode", string(config.BillingMode), "error", err)
+		billing.RecordBillingGateFailure("calculate")
+		billing.RecordUsageRecordError(string(config.BillingMode))
+		billing.RecordBillingGateRequest("fail_open")
 		return billingGateVerdict{Mode: config.BillingMode}
 	}
 
@@ -184,6 +214,7 @@ func (h *ChatHandler) applyBillingEngineGate(ctx context.Context, tenantID strin
 		"billing_mode", string(config.BillingMode),
 		"estimated_credits", estimatedCredits,
 		"total_amount", result.TotalAmount)
+	billing.RecordBillingGateRequest("allowed")
 
 	// token_plan：预检阶段只算账不记账——配额记账在完成侧
 	//（ObserveBillingConsumption，与请求后实际用量同口径）。
@@ -230,10 +261,17 @@ func (h *ChatHandler) ObserveBillingConsumption(ctx context.Context, tenantID st
 		if err := h.billingGate.RecordQuotaUsage(ctx, tenantID, chargedCredits); err != nil {
 			slog.Warn("billing observer: token_plan quota record failed",
 				"tenant_id", tenantID, "credits", chargedCredits, "error", err)
+			// ★ 2026-11-30 12h 审计轮 A-4：复活记错计数（该计数器的唯一
+			//   自增点此前随 recordBillingUsage 被整段删除 ⇒ 指标恒 0 ⇒
+			//   两条告警规则是死规则 ⇒「使用量记账失败」生产不可观测）。
+			billing.RecordUsageRecordError(string(billing.ModeTokenPlan))
+			billing.RecordBillingGateFailure("quota_record")
 		}
 	case billing.ModeBoosterPack:
 		engine, err := h.billingGate.BuildEngineForConfig(config)
 		if err != nil {
+			billing.RecordBillingGateFailure("engine_build")
+			billing.RecordUsageRecordError(string(billing.ModeBoosterPack))
 			return
 		}
 		booster, ok := engine.(*billing.BoosterPackEngine)
@@ -251,6 +289,9 @@ func (h *ChatHandler) ObserveBillingConsumption(ctx context.Context, tenantID st
 		}); err != nil {
 			slog.Warn("billing observer: booster_pack settle failed",
 				"tenant_id", tenantID, "credits", chargedCredits, "error", err)
+			// ★ A-4：同款复活（结算失败此前同样零计数）。
+			billing.RecordUsageRecordError(string(billing.ModeBoosterPack))
+			billing.RecordBillingGateFailure("pack_settle")
 		}
 	}
 }

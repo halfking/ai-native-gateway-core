@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"sync"
 
 	"github.com/kaixuan/llm-gateway-go/plugin-runtime"
 )
@@ -16,6 +17,23 @@ type pluginSettingsSaver struct {
 	manifests  []*pluginruntime.Manifest
 	pluginsDir string
 }
+
+// pluginSettingsMu 串行化 plugins.yml 的「读-改-写」全序列与
+// lastPluginReconciler 的访问。
+//
+// ★ 2026-11-30 12h 审计轮 D-5/D-9 收口：
+//
+//	D-5 原实现无任何互斥 ⇒ 两个并发 PUT 都 load、都 mutate、都 save ⇒
+//	    ① 各自基于**自己那份读到的旧快照**写回 ⇒ 后写者用陈旧快照覆盖前者
+//	    （并发写不同插件 ⇒ 丢更新）；② 临时文件 inode 互踩已在
+//	    SavePluginsFile 侧改为唯一临时名修掉，但**内容**级的交错仍靠这把锁。
+//	D-9 lastPluginReconciler 是**无同步的包级指针**：启动时写、HTTP handler
+//	    goroutine 读/写 ⇒ 一旦 D-1 把路由挂上即成 data race（-race 下必红）。
+//
+// ★ 锁的粒度：覆盖 load→mutate→save 全序列（不是只包住 save）⇒ 读到的快照
+//
+//	与写出的内容之间没有别的写者插入。
+var pluginSettingsMu sync.Mutex
 
 func (s *pluginSettingsSaver) SaveAndReconcile(pluginID string, config map[string]any) (int, string) {
 	m := s.byID(pluginID)
@@ -30,6 +48,10 @@ func (s *pluginSettingsSaver) SaveAndReconcile(pluginID string, config map[strin
 	if err != nil {
 		return http.StatusBadRequest, "config rejected by schema: " + err.Error()
 	}
+	// D-5/D-9：整个读-改-写 + reconciler 访问在同一把锁内（读到的快照与写出的
+	// 内容之间不允许别的写者插入）。
+	pluginSettingsMu.Lock()
+	defer pluginSettingsMu.Unlock()
 	ymlPath := pluginruntime.ResolvePluginsYMLPath(s.pluginsDir)
 	f, _, err := pluginruntime.LoadPluginsFile(ymlPath)
 	if err != nil {
@@ -115,7 +137,11 @@ func reconcilePluginsFromYML(
 	cs := pluginruntime.ComposeDesired(manifests, f)
 	on, cfg := pluginruntime.DesiredMaps(cs)
 	rt.Reconcile(on, cfg)
+	// D-9：包级指针的写侧同样纳入 pluginSettingsMu（与 settings-save handler
+	// 的读侧同锁）⇒ 消除 data race。
+	pluginSettingsMu.Lock()
 	lastPluginReconciler = rt
+	pluginSettingsMu.Unlock()
 	for _, st := range rt.Statuses() {
 		switch st.State {
 		case pluginruntime.LifeActive:

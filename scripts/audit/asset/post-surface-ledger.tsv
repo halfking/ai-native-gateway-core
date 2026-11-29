@@ -725,6 +725,7 @@
 /api/v1/plugins/{id}/activate	POST	cmd/gateway/main.go:6824	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/v1/plugins/{id}/deactivate	POST	cmd/gateway/main.go:6828	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/v1/plugins/{id}/uninstall	POST	cmd/gateway/main.go:6832	unknown				not-probed-unresolved	★ 静态分级：解析不出
+/api/v1/plugins/{id}/settings	PUT	cmd/gateway/main.go:7690	unknown				not-probed-unresolved	★ 2026-11-30 12h 审计轮 D-1：W2.4 设置保存写路由（a9ceabcc09 交付写侧全链但从未挂载 ⇒ 恒 405，本轮补挂载）。★ 静态分级：解析不出（func-not-indexed），与同族 activate/deactivate/install 同款待真探测；class 取官方分类器 post-surface-classify.py 现算值 unknown ⇒ 裁决 not-probed-unresolved（随输入推导）
 /api/v1/prompts/optimize	ANY	cmd/prompt-optimizer/main.go:285	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查；★ 本条属【独立服务进程】cmd/prompt-optimizer（不接网关公网面，见 docs/hooks/prompt-optimization.md）
 /api/v2/capabilities	ANY	cmd/gateway/main.go:6633	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/vendors/credentials/{id}/error-detail	ANY	admin/handler.go:1384	unknown				not-probed-unresolved	★ 静态分级：解析不出

@@ -21,4 +21,4 @@
 ### 2.1 HTTP 中间件链（外向内）
 
 （历史重钉链：9246-9266（第二十九次，2026-11-27 casdoor P0 轮）→ 9288-9307（第三十次，2026-11-28 上游 16 笔合并）→ 9295-9314（第三十一次，2026-11-28 合并 origin/main 逐行复测，Recovery :9295、SecurityHeaders :9314；12h 审计追加轮的 9298-9317 系其单边树读数）→ 9306-9325（第三十二次，L142 轮）——历史读数详见 A1 审计档重钉链）：
-`cmd/gateway/main.go:9364-9383`（2026-11-30 第三十七次重钉（L176 billing 合流轮）：cron 实现文件（maas/billing/cron.go）成库后恢复 main.go 的 cron 接线（句柄声明 +4、SetupCronJobs 调用 +6、shutdown Stop 分支 +4，链前净增 +14）⇒ 逐锚点实测 Recovery :9364、Auth :9380、SecurityHeaders :9383 ⇒ 窗口 9364-9383 为当前权威读数；前值 9356-9375 为第三十六次读数；对拍表 Logging 锚 [9366,9373]、maintain/mobile 锚 [9319,9324] 同笔同步）：
+`cmd/gateway/main.go:9408-9427`（2026-11-30 第三十八次重钉（12h 审计轮 D-1/A-6）：本轮在 main.go 新增 plugins 设置保存路由挂载（+46/-1）与 billing 闸在位 gauge 两处（合计链前净增 +44）⇒ 逐锚点实测 Recovery :9408、Auth :9424、SecurityHeaders :9427 ⇒ 窗口 9408-9427 为当前权威读数；前值 9364-9383 为第三十七次读数（2026-11-30 L176 billing 合流轮：cron 实现文件成库后恢复 main.go 的 cron 接线，链前净增 +14）；对拍表 Logging 锚 [9410,9417]、maintain/mobile 锚 [9363,9368] 同笔同步）：

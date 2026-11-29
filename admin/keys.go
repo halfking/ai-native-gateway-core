@@ -967,7 +967,7 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request) {
 		}
 		keys = append(keys, k)
 	}
-	if writeAggRowsErr(w, "keys.list", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "keys.list", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, keys)
@@ -1578,7 +1578,7 @@ func (h *Handler) listKeyApplications(w http.ResponseWriter, r *http.Request) {
 		}
 		apps = append(apps, a)
 	}
-	if writeAggRowsErr(w, "keys.listApplications", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "keys.listApplications", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, apps)

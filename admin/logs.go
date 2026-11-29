@@ -1993,7 +1993,7 @@ func (h *Handler) listTopModels(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(499) // Client closed the request.
 		return
 	}
-	if writeAggRowsErr(w, "logs.listTopModels", rowsErr) {
+	if writeAggRowsErr(w, r.Context(), "logs.listTopModels", rowsErr) {
 		return
 	}
 	if items == nil {

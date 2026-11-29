@@ -472,7 +472,7 @@ func (h *Handler) handleUserAnalyticsList(w http.ResponseWriter, r *http.Request
 	}
 	// 用户画像榜少一截 = 按成本排序的用户名单少了几个人，total 与列表
 	// 对不上（前端翻页会以为到底了）。
-	if writeAggRowsErr(w, "userProfile.list", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "userProfile.list", rows.Err()) {
 		return
 	}
 	if users == nil {
@@ -1082,7 +1082,7 @@ func (h *Handler) handleUserModelUsage(w http.ResponseWriter, r *http.Request) {
 		models = append(models, item)
 	}
 
-	if writeAggRowsErr(w, "userModelUsage", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "userModelUsage", rows.Err()) {
 		return
 	}
 

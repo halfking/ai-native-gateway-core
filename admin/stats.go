@@ -195,7 +195,7 @@ func (h *Handler) handleStatsTrend(w http.ResponseWriter, r *http.Request, start
 			"credits_charged": credits,
 		})
 	}
-	if writeAggRowsErr(w, "stats.trend", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "stats.trend", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"source": "stats_usage_daily", "items": items})
@@ -226,7 +226,7 @@ func (h *Handler) handleStatsMonthly(w http.ResponseWriter, r *http.Request, sta
 		}
 		items = append(items, item)
 	}
-	if writeAggRowsErr(w, "stats.monthly", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "stats.monthly", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"source": "stats_usage_monthly", "items": items})
@@ -267,7 +267,7 @@ func (h *Handler) handleStatsBreakdown(w http.ResponseWriter, r *http.Request, s
 		}
 		items = append(items, map[string]any{"key": key, "requests": requests, "success": success, "total_tokens": tokens, "cost_usd": cost, "credits_charged": credits})
 	}
-	if writeAggRowsErr(w, "stats.breakdown", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "stats.breakdown", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"source": "stats_usage_daily", "dimension": dimension, "items": items})
@@ -294,7 +294,7 @@ func (h *Handler) handleStatsErrors(w http.ResponseWriter, r *http.Request, star
 		}
 		items = append(items, map[string]any{"error": key, "failures": failures, "requests": requests, "total_tokens": tokens, "cost_usd": cost})
 	}
-	if writeAggRowsErr(w, "stats.errors", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "stats.errors", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"source": "stats_usage_daily", "items": items})
@@ -337,7 +337,7 @@ func (h *Handler) handleStatsReconciliation(w http.ResponseWriter, r *http.Reque
 		runItems = append(runItems, map[string]any{"run_id": id, "period_start": start, "period_end": end, "scope": scope, "status": status, "events_seen": seen, "rows_compared": compared, "rows_repaired": repaired, "diff_count": diffs, "started_at": started, "finished_at": finished, "source_watermark": watermark})
 	}
 	// 对账页是完整性视图：run 列表被截断会让"没有差异"看起来像真结论。
-	if writeAggRowsErr(w, "stats.reconciliation.runs", runs.Err()) {
+	if writeAggRowsErr(w, r.Context(), "stats.reconciliation.runs", runs.Err()) {
 		return
 	}
 	diffWhere := "1=1"
@@ -369,7 +369,7 @@ func (h *Handler) handleStatsReconciliation(w http.ResponseWriter, r *http.Reque
 		}
 		diffItems = append(diffItems, map[string]any{"run_id": runID, "tenant_id": tenantID, "dimension_type": dimensionType, "dimension_key": dimensionKey, "metric": metric, "source_value": source, "projected_value": projected, "difference": difference, "resolution": resolution, "created_at": created})
 	}
-	if writeAggRowsErr(w, "stats.reconciliation.diffs", diffRows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "stats.reconciliation.diffs", diffRows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"runs": runItems, "diffs": diffItems})

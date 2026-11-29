@@ -497,7 +497,7 @@ func (h *Handler) handleRoutingResolve(w http.ResponseWriter, r *http.Request) {
 	// normal completion and the operator gets a 200 with a silently shortened
 	// candidate list — which reads as "these are all the routes", the exact
 	// wrong conclusion this endpoint exists to rule out.
-	if writeAggRowsErr(w, "routing.resolve", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "routing.resolve", rows.Err()) {
 		return
 	}
 
@@ -2445,7 +2445,7 @@ func (h *Handler) handleRoutingOverview(w http.ResponseWriter, r *http.Request) 
 		}
 		outRows = append(outRows, row)
 	}
-	if writeAggRowsErr(w, "routing.overview", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "routing.overview", rows.Err()) {
 		return
 	}
 	if outRows == nil {
@@ -2692,7 +2692,7 @@ func (h *Handler) handleRoutingModelTree(w http.ResponseWriter, r *http.Request)
 
 	// The tree is the whole response body; a truncated iteration would show
 	// operators a partially-populated model tree with no indication.
-	if writeAggRowsErr(w, "routing.modelTree", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "routing.modelTree", rows.Err()) {
 		return
 	}
 
@@ -3374,7 +3374,7 @@ func (h *Handler) handleRoutingAvailableModels(w http.ResponseWriter, r *http.Re
 			item.Featured = true
 		}
 	}
-	if writeAggRowsErr(w, "routing.availableModels", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "routing.availableModels", rows.Err()) {
 		return
 	}
 
@@ -3477,7 +3477,7 @@ func (h *Handler) handleRoutingAvailableModelsRaw(w http.ResponseWriter, r *http
 		}
 		names = append(names, name)
 	}
-	if writeAggRowsErr(w, "routing.availableModelsRaw", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "routing.availableModelsRaw", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, names)
@@ -3652,7 +3652,7 @@ func (h *Handler) handleRoutingDecisions(w http.ResponseWriter, r *http.Request)
 			"decision_trace":        trace,
 		})
 	}
-	if writeAggRowsErr(w, "routing.decisions", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "routing.decisions", rows.Err()) {
 		return
 	}
 	if decisions == nil {
@@ -3734,7 +3734,7 @@ func (h *Handler) handleRoutingHealth(w http.ResponseWriter, r *http.Request) {
 		}
 		creds = append(creds, c)
 	}
-	if writeAggRowsErr(w, "routing.health", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "routing.health", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -3798,7 +3798,7 @@ func (h *Handler) handleRoutingAudit(w http.ResponseWriter, r *http.Request) {
 			"after_json":  after,
 		})
 	}
-	if writeAggRowsErr(w, "routing.audit", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "routing.audit", rows.Err()) {
 		return
 	}
 	if audits == nil {
@@ -4102,8 +4102,9 @@ func (h *Handler) handleRoutingScoreDetails(w http.ResponseWriter, r *http.Reque
 	slog.Info("score-details executing SQL", "sql", sqlQuery, "model", model, "normalizedModel", normalizedModel)
 	rows, err := h.db.Query(ctx, sqlQuery, normalizedModel)
 	if err != nil {
-		slog.Error("score-details query failed", "error", err, "model", model)
-		writeInternalErr(w, "query failed", err)
+		// ★ 2026-11-30 12h 审计轮 B-1 收口：查询错误改走与 rows 错误同口径的
+		//   分类器（取消⇒499 / 超时⇒503 / 其余⇒500）。
+		writeAggQueryErr(w, r.Context(), "routing.score-details", err)
 		return
 	}
 	defer rows.Close()
@@ -4181,7 +4182,7 @@ func (h *Handler) handleRoutingScoreDetails(w http.ResponseWriter, r *http.Reque
 
 		details = append(details, d)
 	}
-	if writeAggRowsErr(w, "routing.scoreDetails", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "routing.scoreDetails", rows.Err()) {
 		return
 	}
 
@@ -4492,7 +4493,7 @@ func (h *Handler) handleFreePoolStatus(w http.ResponseWriter, r *http.Request) {
 		pool = append(pool, e)
 		byCred[e.CredentialID] = []any{}
 	}
-	if writeAggRowsErr(w, "freePool.status", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "freePool.status", rows.Err()) {
 		return
 	}
 
@@ -4631,7 +4632,7 @@ func (h *Handler) handleFreePoolStatus(w http.ResponseWriter, r *http.Request) {
 				})
 			}
 		}
-		if writeAggRowsErr(w, "freePool.status.models", modelRows.Err()) {
+		if writeAggRowsErr(w, r.Context(), "freePool.status.models", modelRows.Err()) {
 			return
 		}
 	}
@@ -4661,7 +4662,7 @@ func (h *Handler) handleFreePoolStatus(w http.ResponseWriter, r *http.Request) {
 				freeModelSet[oid] = struct{}{}
 			}
 		}
-		if writeAggRowsErr(w, "freePool.status.allModels", allModelRows.Err()) {
+		if writeAggRowsErr(w, r.Context(), "freePool.status.allModels", allModelRows.Err()) {
 			return
 		}
 	}
@@ -5059,7 +5060,7 @@ func (h *Handler) handleFreePoolModels(w http.ResponseWriter, r *http.Request) {
 			routable++
 		}
 	}
-	if writeAggRowsErr(w, "freePool.models", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "freePool.models", rows.Err()) {
 		return
 	}
 
@@ -5105,7 +5106,7 @@ func (h *Handler) handleFreePoolCatalog(w http.ResponseWriter, r *http.Request) 
 				registered[code] = append(registered[code], model)
 			}
 		}
-		if writeAggRowsErr(w, "freePool.catalog.registered", rows.Err()) {
+		if writeAggRowsErr(w, r.Context(), "freePool.catalog.registered", rows.Err()) {
 			return
 		}
 	}
@@ -5229,7 +5230,7 @@ func (h *Handler) handleFreePoolBootstrap(w http.ResponseWriter, r *http.Request
 			staleIDs = append(staleIDs, id)
 			cleanupResults = append(cleanupResults, map[string]any{"id": id, "label": label})
 		}
-		if writeAggRowsErr(w, "freePool.bootstrap.cleanup", rows.Err()) {
+		if writeAggRowsErr(w, r.Context(), "freePool.bootstrap.cleanup", rows.Err()) {
 			return
 		}
 		// 2026-09-17 audit: one UPDATE per row serialized a full table
@@ -5281,7 +5282,7 @@ func (h *Handler) handleFreePoolBootstrap(w http.ResponseWriter, r *http.Request
 				"label": label, "status": status, "offers": offers,
 			})
 		}
-		if writeAggRowsErr(w, "freePool.bootstrap.status", statusRows.Err()) {
+		if writeAggRowsErr(w, r.Context(), "freePool.bootstrap.status", statusRows.Err()) {
 			return
 		}
 	}

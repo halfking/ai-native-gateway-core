@@ -175,7 +175,7 @@ func (h *Handler) handleDataLifecycleBlobTop(w http.ResponseWriter, r *http.Requ
 		out = append(out, b)
 	}
 	// Top-N blob 清单的截断会让运维漏掉最大的存储占用行。
-	if writeAggRowsErr(w, "dataLifecycle.blobs.top", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "dataLifecycle.blobs.top", rows.Err()) {
 		return
 	}
 

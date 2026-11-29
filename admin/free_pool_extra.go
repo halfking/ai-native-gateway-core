@@ -1299,7 +1299,7 @@ func (h *Handler) handleFreePoolListKeys(w http.ResponseWriter, r *http.Request)
 			"base_url":           baseURL,
 		})
 	}
-	if writeAggRowsErr(w, "freePool.listKeys", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "freePool.listKeys", rows.Err()) {
 		return
 	}
 

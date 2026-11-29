@@ -141,7 +141,7 @@ func (h *Handler) handleFeishuRoutingList(w http.ResponseWriter, r *http.Request
 		}
 		out = append(out, r)
 	}
-	if writeAggRowsErr(w, "feishu.routingList", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "feishu.routingList", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -434,7 +434,7 @@ func (h *Handler) handleFeishuSendLogList(w http.ResponseWriter, r *http.Request
 		out = append(out, e)
 	}
 	// 发送日志少一截 = 失败的飞书通知被静默从排查列表里抹掉。
-	if writeAggRowsErr(w, "feishu.sendLogList", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "feishu.sendLogList", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

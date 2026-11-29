@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
@@ -122,7 +123,22 @@ func (r *Rollback) Rollback(ctx context.Context, targetVersion string) (*Rollbac
 	}
 
 	// 6. 健康检查：验证回滚后的服务可用
-	if err := r.healthCheck(ctx); err != nil {
+	//
+	// ★ 2026-11-30 12h 审计轮 D-10 收口：健康检查**不再绑在请求 context 上**。
+	//   原实现把 c.Request().Context() 一路传下来 ⇒ 客户端在 5s startWait
+	//   期间断开 ⇒ ctx 被取消 ⇒ healthCheck 返回 ctx.Err() ⇒ 回滚被判失败
+	//   （HTTP 500「rollback failed」），**尽管回滚与排队重启都已成功**。
+	//   此处用 context.WithoutCancel 派生一个不受客户端取消影响的 ctx
+	//   （保留原有 deadline）。
+	//
+	// ★ D-2（移交 owner，本轮只做「不误判」这半边）：该检查与它要验证的重启
+	//   仍存在时序竞态 —— restartService 立即返回（重启排到 +1s），healthCheck
+	//   睡 5s 后打网关自己的 listener；而单元收到 SIGTERM 即刻关 listener
+	//   （TimeoutStopSec=45s）⇒ t+5s 旧进程通常仍在排空 ⇒ 连接被拒 ⇒ 仍会
+	//   误判失败。彻底修法需 owner 选定形态（等瞬态单元完成读其退出码 /
+	//   把检查搬进瞬态单元 / 查新 MainPID），本轮不擅自选定。
+	healthCtx := context.WithoutCancel(ctx)
+	if err := r.healthCheck(healthCtx); err != nil {
 		result.Error = fmt.Sprintf("rollback succeeded but health check failed: %v", err)
 		result.Success = false
 		result.DurationMs = time.Since(start).Milliseconds()
@@ -423,11 +439,25 @@ func (r *Rollback) restartService(ctx context.Context) error {
 	if r.serviceName == "" {
 		return errors.New("service name not configured")
 	}
-	runCmd := exec.CommandContext(ctx, "systemd-run", "--on-active=1", "--quiet",
+	// ★ 2026-11-30 12h 审计轮 D-3 收口：与 installer 同款的前置单元存在性校验。
+	if err := r.verifyServiceUnitExists(ctx, r.serviceName); err != nil {
+		return err
+	}
+	// ★ D-15：--collect 让失败后跑完的瞬态单元被卸载（不堆 failed run-*.service）。
+	runCmd := exec.CommandContext(ctx, "systemd-run", "--on-active=1", "--quiet", "--collect",
 		"systemctl", "restart", r.serviceName)
 	output, err := runCmd.CombinedOutput()
 	if err != nil {
-		// systemd-run 不可用 ⇒ 退回直连语义（与 installer 一致）。
+		// ★ D-8：补日志（安装侧同款分支有 slog.Warn，回滚侧此前**无任何日志**
+		//   ⇒ 运维只拿到裸错误串，不知道延迟路径已被放弃、退回了自杀路径）。
+		// ★ D-7：回退触发收窄为「systemd-run 不存在」；其它失败是真故障，
+		//   不得静默退回 `systemctl restart <自身unit>`（必被 SIGTERM 整个 cgroup）。
+		if !errors.Is(err, exec.ErrNotFound) {
+			return fmt.Errorf("systemd-run deferred restart failed for %s: %w, output: %s",
+				r.serviceName, err, string(output))
+		}
+		slog.Warn("rollback: systemd-run not available, falling back to direct restart",
+			"service", r.serviceName, "err", err, "output", string(output))
 		cmd := exec.CommandContext(ctx, "systemctl", "restart", r.serviceName)
 		output, err = cmd.CombinedOutput()
 		if err != nil {
@@ -439,6 +469,26 @@ func (r *Rollback) restartService(ctx context.Context) error {
 		if err != nil || string(statusOutput) != "active\n" {
 			return fmt.Errorf("service %s not active after restart: %s", r.serviceName, string(statusOutput))
 		}
+	}
+	return nil
+}
+
+// verifyServiceUnitExists 前置校验 systemd 单元已装载（D-3，与 installer 同款）。
+//
+// ★ 用 `systemctl show -p LoadState`（不是 is-active）：is-active 问的是
+//
+//	「当前是否运行」，而待重启的单元此刻本就可能 inactive ⇒ 不能用它判存在性。
+func (r *Rollback) verifyServiceUnitExists(ctx context.Context, serviceName string) error {
+	cmd := exec.CommandContext(ctx, "systemctl", "show", "-p", "LoadState", "--value", serviceName)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("cannot verify systemd unit %s: %w, output: %s",
+			serviceName, err, string(output))
+	}
+	state := strings.TrimSpace(string(output))
+	if state != "loaded" {
+		return fmt.Errorf("systemd unit %s is not loaded (LoadState=%q) — refusing to report a restart that cannot happen",
+			serviceName, state)
 	}
 	return nil
 }

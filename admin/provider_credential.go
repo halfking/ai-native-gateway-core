@@ -421,7 +421,7 @@ func (h *Handler) listCredentials(w http.ResponseWriter, r *http.Request, provid
 		creds = append(creds, c)
 	}
 	// 凭据列表被截断会被读成"该 provider 只有这几把 key"——直接 500。
-	if writeAggRowsErr(w, "credentials.list", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "credentials.list", rows.Err()) {
 		return
 	}
 	if creds == nil {
