@@ -101,3 +101,22 @@ func TestBillingDegradedIs503Not404(t *testing.T) {
 		t.Errorf("unwired billing surface must 503, got %d", rec.Code)
 	}
 }
+
+// TestBillingStackWiredInMain_A3b 源码锚门（2026-11-29 接线包第二批）：
+// main.go 必须调用 billing.SetupStack 全组件装配（loader/cache/quota/pack），
+// 不得退回「NewAdminAPI(adminDB, nil, nil, nil, nil, nil)」的 db-only 兜底
+// 兜底形态只允许出现在 SetupStack 失败的降级分支（有 warn 日志守卫）。
+func TestBillingStackWiredInMain_A3b(t *testing.T) {
+	mainSrc := readFileOrPanic("../cmd/gateway/main.go")
+
+	if !strings.Contains(mainSrc, "billing.SetupStack(") {
+		t.Fatal("main.go must call billing.SetupStack — billing stack unwired (db-only bootstrap regression)")
+	}
+	if !strings.Contains(mainSrc, "SetBillingAdmin(billingAPI)") {
+		t.Fatal("main.go must pass the full-stack AdminAPI to SetBillingAdmin")
+	}
+	// 兜底分支必须有降级日志（装配失败可观测）
+	if !strings.Contains(mainSrc, "billing stack setup failed") {
+		t.Fatal("main.go db-only fallback must log 'billing stack setup failed'")
+	}
+}

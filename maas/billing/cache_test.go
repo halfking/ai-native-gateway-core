@@ -542,3 +542,29 @@ func TestMemoryCache_GetReturnsDeepCopy_A4(t *testing.T) {
 }
 
 func int64Ptr(v int64) *int64 { return &v }
+
+// TestMultiLevelCache_L3BackfillReturnsClone_A4b 接线包 A-4 补判据：
+// MultiLevelCache.Get 的 L3 回填路径必须返回拷贝——首次读改返回值不得污染
+// L1（负控：回退 return config 即红，冒烟 setup_smoke_realdb 实锤的形态）。
+func TestMultiLevelCache_L3BackfillReturnsClone_A4b(t *testing.T) {
+	ctx := context.Background()
+	loaded := &BillingConfig{
+		TenantID: "tenant_l3",
+		CacheHint: CacheHint{Priority: 5, TTL: 5 * time.Minute},
+		EngineConfig: map[string]interface{}{"rate": 0.05},
+	}
+	cache := NewMultiLevelCache(100, nil, func(ctx context.Context, key string) (*BillingConfig, error) {
+		return loaded, nil
+	})
+
+	first, err := cache.Get(ctx, "billing:tenant:tenant_l3")
+	require.NoError(t, err)
+
+	// 调用方原地改首次读的返回值
+	first.EngineConfig["rate"] = 999.0
+
+	// 第二次读走 L1（已被回填）——不得看到被污染值
+	second, err := cache.Get(ctx, "billing:tenant:tenant_l3")
+	require.NoError(t, err)
+	assert.InDelta(t, 0.05, second.EngineConfig["rate"].(float64), 1e-9)
+}

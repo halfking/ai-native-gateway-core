@@ -3647,14 +3647,29 @@ func main() {
 		if adminHandler != nil {
 			adminHandler.StartProxyRuntime()
 		}
-		// 2026-11-29 billing 引擎插件化接线包：maas/billing 管理面装配。
-		// 兜底形态 = 只有 DB 池（loader/cache/quota/pack 后续轮接线）——
-		// 未注入组件的端点各自 503，存在性与装配状态分开表达。
-		// 迁移 1008 已进部署通道（apply-db-revision-sequence.sh files=()
-		// 五点同步），表在库后这些端点即可读 billing_plans 等。
+		// 2026-11-29 billing 接线包第二批（handoff P0 任务 2/3）：全组件装配。
+		// Redis 共享主实例（billing:/quota: 前缀键域隔离，不占新 DB number）；
+		// Redis 未配置/不可达 ⇒ SetupStack 降级为仅 L1（Resilient 层自容错，
+		// 不需要预 ping 成功——A-5 修订后的读降级/失效上报契约）。
+		// 迁移 1008 已进部署通道（五点同步），表在库后管理面即可用。
 		if adminHandler != nil && adminDB != nil {
-			adminHandler.SetBillingAdmin(billing.NewAdminAPI(adminDB, nil, nil, nil, nil, nil))
-			slog.Info("billing admin surface wired (bootstrap: db-only components)")
+			var billingRedisRaw *redis.Client
+			if redisClientForCache != nil {
+				billingRedisRaw = redisClientForCache.Client()
+			}
+			if billingStack, stackErr := billing.SetupStack(adminDB, billingRedisRaw, 10000); stackErr == nil {
+				billingAPI := billing.NewAdminAPI(adminDB, billingStack.Loader, billingStack.Cache,
+					billingStack.QuotaManager, billingStack.PackManager, billingStack.Factory)
+				adminHandler.SetBillingAdmin(billingAPI)
+				slog.Info("billing stack wired",
+					"l2_redis", billingRedisRaw != nil,
+					"quota", billingStack.QuotaManager != nil,
+					"packs", "db-backed")
+			} else {
+				// 兜底形态：db-only（管理面各端点按组件缺失各自 503）。
+				slog.Warn("billing stack setup failed; falling back to db-only surface", "error", stackErr)
+				adminHandler.SetBillingAdmin(billing.NewAdminAPI(adminDB, nil, nil, nil, nil, nil))
+			}
 		}
 		// R28-P-1 (2026-09-30 round 29): data-plane egress routing —
 		// providers marked egress_profile='proxy' leave through their
