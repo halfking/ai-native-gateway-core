@@ -220,7 +220,7 @@ var (
 	reCreateTbl = regexp.MustCompile(`(?i)\bCREATE\s+(?:UNLOGGED\s+|TEMPORARY\s+|TEMP\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([\w".]+)`)
 	// CREATE 语句头里的 TEMP/UNLOGGED 修饰：命中 ⇒ 会话级对象，不进「投递面」账（见 parseSQL 用点）。
 	reTempOrUnlogged = regexp.MustCompile(`(?i)\bCREATE\s+(?:UNLOGGED|TEMPORARY|TEMP)\s+TABLE\b`)
-	rePartition = regexp.MustCompile(`(?i)\bCREATE\s+(?:UNLOGGED\s+|TEMPORARY\s+|TEMP\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([\w".]+)\s+PARTITION\s+OF\s+([\w".]+)`)
+	rePartition      = regexp.MustCompile(`(?i)\bCREATE\s+(?:UNLOGGED\s+|TEMPORARY\s+|TEMP\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([\w".]+)\s+PARTITION\s+OF\s+([\w".]+)`)
 	// 改名是两种形态，两条式子：RENAME TO new_table；RENAME [COLUMN] a TO b（可省 COLUMN）。
 	// 列改名那条对「RENAME TO x」天然不匹配（它要求 RENAME 后先有一个列名、再有一个 TO）；
 	// RE2 没有 (?!…) 负向先行，别往里加。
@@ -936,7 +936,9 @@ func lastInsertTable(toks []tok, before int, resolve func(string) string) string
 // collectCTEChain 把 toks 里声明的 CTE 名写进 out：认两种形状。
 // ① WITH 头链条：WITH [RECURSIVE] name [(cols)] AS [NOT] [MATERIALIZED] (…) [, name …]；
 // ② 中链声明：`), name AS (`——Go 常量拼接（`+ requestModelKey +`）会把一条 WITH 语句切成
-//    多个字面量，中段的 CTE 声明处没有 WITH 头，只有前一个 CTE 体闭括号后的 `, name AS (`。
+//
+//	多个字面量，中段的 CTE 声明处没有 WITH 头，只有前一个 CTE 体闭括号后的 `, name AS (`。
+//
 // 两种形状下的误认面都极窄：名字必须紧跟在「`(` 或 `,` 之后」且构成 `name AS (` 三元组。
 func collectCTEChain(toks []tok, out map[string]bool) {
 	n := len(toks)

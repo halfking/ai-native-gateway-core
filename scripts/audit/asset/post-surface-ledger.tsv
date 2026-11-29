@@ -846,3 +846,9 @@
 /v2/chat/completions	ANY	cmd/gateway/main_v2_pipeline.go:369	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /v2/healthz	ANY	cmd/gateway/main_v2_pipeline.go:412	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /version	ANY	cmd/gateway/main.go:6609	unknown				not-probed-unresolved	★ 静态分级：解析不出
+/api/admin/billing/booster-packs	ANY	admin/billing_handlers.go:57	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：POST 购买增值包（super_admin；组件未装配 503）——post-surface 探针未覆盖（管理面低频，逐 API 验证属增量）
+/api/admin/billing/booster-packs/	ANY	admin/billing_handlers.go:58	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET 租户增值包列表（super_admin）
+/api/admin/billing/configs/	ANY	admin/billing_handlers.go:53	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET/PUT 计费配置（super_admin；PUT 走 ON CONFLICT upsert → billing_configs 表，迁移 1008）
+/api/admin/billing/modes	ANY	admin/billing_handlers.go:54	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET 可用计费模式（super_admin）
+/api/admin/billing/plans	ANY	admin/billing_handlers.go:55	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET/POST 套餐（super_admin）
+/api/admin/billing/quotas/	ANY	admin/billing_handlers.go:56	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET 配额使用（super_admin；读 Redis 配额视图，未装配 503）

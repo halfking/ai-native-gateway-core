@@ -1,0 +1,241 @@
+package admin
+
+// 2026-11-29 billing 引擎插件化接线包（12h 审计 §三.A 处置方案 + handoff
+// 「分层计费系统工作交接文档」任务 7/8）：把 maas/billing.AdminAPI 的六个
+// 管理方法绑成 HTTP handlers 挂进 admin mux。
+//
+// 角色面：全部 super_admin——这是财务敏感操作面（改费率/买套餐/扣增值包），
+// 与同树的 /api/admin/bills/* 同级（P0-2 先例），走 h.superAdmin 包装。
+//
+// 降级语义：billing 组件未装配（nil）⇒ 503 "billing not configured"，
+// 不 404——端点存在性与装配状态分开表达（与 handleSalesSellable 同款）。
+//
+// 路由（REST 风格，复用 maas/billing 包注释里的既有路径约定）：
+//   GET   /api/admin/billing/configs/{tenantID}      读配置
+//   PUT   /api/admin/billing/configs/{tenantID}      写配置
+//   GET   /api/admin/billing/modes                   可用计费模式
+//   GET   /api/admin/billing/plans?active_only=      套餐列表
+//   POST  /api/admin/billing/plans                   建套餐（201）
+//   GET   /api/admin/billing/quotas/{tenantID}       配额使用（?period=current|YYYY-MM）
+//   POST  /api/admin/billing/booster-packs           购买增值包（201）
+//   GET   /api/admin/billing/booster-packs/{tenantID} 增值包列表
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/kaixuan/llm-gateway-go/maas/billing"
+)
+
+// billingAdmin 将 billing.AdminAPI 挂进 Handler 的桥接结构。
+// 组件可分别注入（main 装配序决定哪些可用），nil ⇒ 对应面 503。
+type billingAdmin struct {
+	api *billing.AdminAPI
+}
+
+// setBillingAdmin 由 main 装配时调用（SetBillingAdmin）。
+func (h *Handler) SetBillingAdmin(api *billing.AdminAPI) {
+	h.billingAdmin = &billingAdmin{api: api}
+}
+
+// newBillingAdminFromDB 兜底装配：只有 DB 池时也能提供部分只读面
+// （loader/cache/quota/pack 未注入的方法各自 503）。
+func newBillingAdminFromDB(pool *pgxpool.Pool) *billing.AdminAPI {
+	return billing.NewAdminAPI(pool, nil, nil, nil, nil, nil)
+}
+
+// registerBillingRoutes 挂载计费管理面（db 就绪时才调用——调用点在
+// RegisterRoutes 的 if h.db != nil 块内，与 bills/sales 同级）。
+func (h *Handler) registerBillingRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/admin/billing/configs/", h.superAdmin(h.handleBillingConfig))
+	mux.HandleFunc("/api/admin/billing/modes", h.superAdmin(h.handleBillingModes))
+	mux.HandleFunc("/api/admin/billing/plans", h.superAdmin(h.handleBillingPlans))
+	mux.HandleFunc("/api/admin/billing/quotas/", h.superAdmin(h.handleBillingQuota))
+	mux.HandleFunc("/api/admin/billing/booster-packs", h.superAdmin(h.handleBillingPackCreate))
+	mux.HandleFunc("/api/admin/billing/booster-packs/", h.superAdmin(h.handleBillingPackList))
+}
+
+// billingAPI 取桥接的 AdminAPI；未装配时写 503 并返回 nil。
+func (h *Handler) billingAPI(w http.ResponseWriter) *billing.AdminAPI {
+	if h.billingAdmin == nil || h.billingAdmin.api == nil {
+		writeError(w, http.StatusServiceUnavailable, "billing not configured")
+		return nil
+	}
+	return h.billingAdmin.api
+}
+
+// ── 计费配置 ─────────────────────────────────────────────────────────
+
+func (h *Handler) handleBillingConfig(w http.ResponseWriter, r *http.Request) {
+	api := h.billingAPI(w)
+	if api == nil {
+		return
+	}
+	tenantID := strings.TrimPrefix(r.URL.Path, "/api/admin/billing/configs/")
+	tenantID = strings.Trim(tenantID, "/")
+	if tenantID == "" {
+		writeError(w, http.StatusBadRequest, "tenant_id is required in path")
+		return
+	}
+
+	switch r.Method {
+	case http.MethodGet:
+		cfg, err := api.GetBillingConfig(r.Context(), tenantID)
+		if err != nil {
+			writeError(w, http.StatusNotFound, "billing config not found: "+err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]*billing.BillingConfig{"config": cfg})
+
+	case http.MethodPut:
+		var req billing.UpdateBillingConfigRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+			return
+		}
+		// 路径参数是权威（body 里的 tenant_id 忽略，防错位写）。
+		req.TenantID = tenantID
+		if err := api.UpdateBillingConfig(r.Context(), &req); err != nil {
+			writeError(w, http.StatusBadRequest, "update billing config: "+err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "updated"})
+
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+// ── 计费模式 ─────────────────────────────────────────────────────────
+
+func (h *Handler) handleBillingModes(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	api := h.billingAPI(w)
+	if api == nil {
+		return
+	}
+	resp, err := api.ListBillingModes(r.Context())
+	if err != nil {
+		writeInternalErr(w, "list billing modes failed", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// ── 套餐 ─────────────────────────────────────────────────────────────
+
+func (h *Handler) handleBillingPlans(w http.ResponseWriter, r *http.Request) {
+	api := h.billingAPI(w)
+	if api == nil {
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		activeOnly := r.URL.Query().Get("active_only") != "false"
+		resp, err := api.ListPlans(r.Context(), activeOnly)
+		if err != nil {
+			writeInternalErr(w, "list plans failed", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, resp)
+
+	case http.MethodPost:
+		var req billing.CreatePlanRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+			return
+		}
+		id, err := api.CreatePlan(r.Context(), &req)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "create plan: "+err.Error())
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]int64{"plan_id": id})
+
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+// ── 配额使用 ─────────────────────────────────────────────────────────
+
+func (h *Handler) handleBillingQuota(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	api := h.billingAPI(w)
+	if api == nil {
+		return
+	}
+	tenantID := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/admin/billing/quotas/"), "/")
+	if tenantID == "" {
+		writeError(w, http.StatusBadRequest, "tenant_id is required in path")
+		return
+	}
+	period := r.URL.Query().Get("period")
+	if period == "" {
+		period = "current"
+	}
+	resp, err := api.GetQuotaUsage(r.Context(), tenantID, period)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "get quota usage: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// ── 增值包 ───────────────────────────────────────────────────────────
+
+func (h *Handler) handleBillingPackCreate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	api := h.billingAPI(w)
+	if api == nil {
+		return
+	}
+	var req billing.PurchasePackRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		return
+	}
+	id, err := api.PurchasePack(r.Context(), &req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "purchase pack: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]int64{"pack_id": id})
+}
+
+func (h *Handler) handleBillingPackList(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	api := h.billingAPI(w)
+	if api == nil {
+		return
+	}
+	tenantID := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/admin/billing/booster-packs/"), "/")
+	if tenantID == "" {
+		writeError(w, http.StatusBadRequest, "tenant_id is required in path")
+		return
+	}
+	resp, err := api.ListPacks(r.Context(), tenantID)
+	if err != nil {
+		writeInternalErr(w, "list packs failed", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// billingPageParam 保留给后续分页扩展（ListPacks 目前全量返回）。
+var _ = strconv.Itoa

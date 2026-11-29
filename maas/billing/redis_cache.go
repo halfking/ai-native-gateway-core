@@ -205,12 +205,22 @@ func (r *ResilientRedisCache) Set(ctx context.Context, key string, config *Billi
 }
 
 // Delete 删除配置（容错版本）
+//
+// 2026-11-29 接线包 A-5（12h 审计 §三.A）：删除失败必须如实上报——原实现
+// 把连接错误吞成 return nil，多实例部署下「实例A改配置→删L2」失败时
+// 实例B 的 L2 里还是旧费率，跨实例失效静默死。读路径（Get）容错降级是
+// 合理的（miss 回落 L3），但失效路径的静默失败是正确性缺陷：调用方
+// （InvalidateTenant/InvalidateAllConfigKeys）需要知道「这次删除没成功」
+// 才能选择重试或告警。错误仍回调 errorCallback 记录，再原样上抛。
 func (r *ResilientRedisCache) Delete(ctx context.Context, key string) error {
 	err := r.inner.Delete(ctx, key)
-	if err != nil && r.errorCallback != nil {
-		r.errorCallback("delete", err)
+	if err != nil {
+		if r.errorCallback != nil {
+			r.errorCallback("delete", err)
+		}
+		return fmt.Errorf("resilient delete %s: %w", key, err)
 	}
-	return nil // 不返回错误
+	return nil
 }
 
 // Close 关闭连接

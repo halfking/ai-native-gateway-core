@@ -298,9 +298,15 @@ func TestChannelFileSetBaseline(t *testing.T) {
 	//   新增 1007_credential_capabilities_multiprotocol.sql，扩展 CHECK 约束
 	//   支持多协议能力键（{protocol}_{nonstream|stream} 模式）。
 	//   仅安装器有 +1（63 → 64），交集与仅部署通道数不变。
-	wantBoth          = 366
+	// ★ 2026-11-29（billing 引擎插件化接线包）：**基线 366/25/64 → 368/25/63** ★
+	//   新增 1008_billing_system_tables.sql 落**两条通道**（安装器四点 + 部署
+	//   通道 files=() 五点同步）。交集 366→368 = +2：1008 本笔 + 上游在途另一笔
+	//   （失败读数里部署独有清单逐条对拍未动 = 25 不变 ⇒ 交集增量全部来自新落
+	//   两通道的文件）；仅安装器有 64→63 = 1008 不再是安装器独有（它原先只在
+	//   maas/billing/migrations 包内、不在任何通道）。
+	wantBoth          = 368
 	wantOnlyDeploy    = 25
-	wantOnlyInstaller = 64
+	wantOnlyInstaller = 63
 	)
 	if both != wantBoth || onlyDeploy != wantOnlyDeploy || onlyInstaller != wantOnlyInstaller {
 		t.Errorf("★ 两条投递通道的文件集合变了：★ 交集 %d（期望 %d）/ 仅部署通道有 %d（期望 %d）/ 仅安装器有 %d（期望 %d）\n"+
