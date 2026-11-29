@@ -248,7 +248,7 @@ const KNOWN_FALSE_POSITIVE: { key: string; note: string }[] = [
   { key: 'api/sessions.ts:11 admin/session_summary_v2.go:89', note: '89 行正是 `if r.Method != http.MethodPost` 那句；token 是端点名 `summary`（不在该行）' },
   { key: 'api/slidingWindow.ts:19 credentialhealth/recorder.go:16-22', note: '同一行是一串链式引用；`slidingWindowQuery` 配的是同行的 `:815` 那条，`recorder.go:16-22` 配的是 `CallEntry`' },
   { key: 'api/taskProfile.ts:27 taskprofile/suggest.go:45-92', note: '45 行是 `Suggest` 的定义；token `ensurePool` 配的是同行另一条引用 `:435-441`' },
-  { key: 'api/taskTypeCorrectionStats.ts:20 admin/handler.go:1488', note: '1488 行确实是 `admin` 挂载 `RegisterTaskProfileRoutes`（结论成立；2026-10-21 订正：挂载行随上游合并从 :1421 漂到 :1485；2026-10-26 行号漂移订正轮：再漂到 :1488）；token `requiresRole` 是**前端概念**，Go 里没有这个词' },
+  { key: 'api/taskTypeCorrectionStats.ts:20 admin/handler.go:1838', note: '1838 行确实是 `admin` 挂载 `RegisterTaskProfileRoutes`（结论成立；2026-10-21 订正：挂载行随上游合并从 :1421 漂到 :1485；2026-10-26 行号漂移订正轮：再漂到 :1488；2026-11-29 再漂到 :1838）；token `requiresRole` 是**前端概念**，Go 里没有这个词' },
   { key: 'api/turnsFilterOptions.ts:317 admin/turns_filter_options.go:61-73', note: '61-73 就是注释里**逐字引用的那段**租户判断；token 是函数名（定义在 :49）' },
   { key: 'api/usageEnhanced.ts:27 pkg/identity/verifier.go:111', note: '111 行是 `Verify` 的定义；token `supportedRole` 在它函数体内（:120 附近）' },
   // —— 以下 13 条为第一百三十九批新增（把棘轮扩到 views/ 与测试文件后暴露的）；
@@ -295,12 +295,10 @@ const KNOWN_FALSE_POSITIVE: { key: string; note: string }[] = [
   { key: 'api/slidingWindow.ts:121 admin/handler.go:1613-1623', note: '现行 :1867 `func queryInt`（minutes 静默回落 60 的事实仍在）' },
   { key: 'api/subscriptionTiers.test.ts:24 cmd/gateway/main.go:7188', note: '现行 :8482 `adminGroup := e.Group("/api/admin", requireSuperAdmin)`' },
   { key: 'api/subscriptionTiers.ts:10 cmd/gateway/main.go:7188', note: '同上一条，现行 :8482' },
-  { key: 'api/taskProfile.test.ts:38 admin/handler.go:1488', note: '现行 :1715 `taskProfileHandlers.RegisterTaskProfileRoutes(mux, admin)`（admin 档结论成立）' },
   { key: 'api/usageTrendSeries.ts:143 admin/usage_trend_series.go:52', note: '现行 :72-74 `usageTrendModelExprTemplate`（`__unknown__` 兜底常量事实仍在）' },
   { key: 'config/appNav.ts:35 admin/handler.go:1099', note: '现行 :1257 装配判断（requiresCapability 注释里的引用）' },
   { key: 'config/appNav.ts:51 admin/handler.go:1099', note: '同上一条' },
   { key: 'config/appNav.ts:101 cmd/gateway/main.go:7376', note: '现行 :8600 `request-journeys/queues` 的 requestJourneyWrapAdmin 注册（AdminMiddleware 结论成立）' },
-  { key: 'config/appNav.ts:287 admin/handler.go:1488', note: '现行 :1715 `RegisterTaskProfileRoutes(mux, admin)`' },
   { key: 'router/index.ts:805 admin/credential_monitor.go:793-798', note: '现行 :793-798 仍是 `handleSlidingWindow` 的租户判定注释段（漂到 :805 后语义未变）' },
   { key: 'router/index.ts:833 admin/handler.go:1144', note: '现行 :1330 ops/overview 的 superAdmin 注册（model-history 注释里的引用）' },
   { key: 'router/index.ts:891 cmd/gateway/main_jwt_middleware.go:65-73', note: '现行 :124 `func newRequireSuperAdminMiddleware()`' },
@@ -310,7 +308,6 @@ const KNOWN_FALSE_POSITIVE: { key: string; note: string }[] = [
   { key: 'views/NodesView.spec.ts:259 admin/handler.go:896-904', note: '该段现行是 SetStateManager/SetFpSlots 一带；「tenant_admin 对 /api/admin/** 403」的注释段已随合并漂走，结论由 AdminMiddleware/SuperAdminMiddleware 实现承载' },
   { key: 'views/SessionContextView.vue:7 admin/handler.go:1368', note: '现行 :1598 `/api/system/session-context/` 注册（前缀在 /api/system 的事实仍在）' },
   { key: 'views/SubscriptionTiersView.vue:10 cmd/gateway/main.go:7188', note: '现行 :8482 echo group 注册' },
-  { key: 'views/TaskProfileView.vue:7 admin/handler.go:1488', note: '现行 :1715 `RegisterTaskProfileRoutes(mux, admin)`' },
 ]
 
 const REGISTERED: string[] = [...KNOWN_DRIFT, ...KNOWN_FALSE_POSITIVE.map((f) => f.key)]
@@ -423,8 +420,8 @@ describe('④ 名单规模', () => {
     expect(KNOWN_DRIFT).toHaveLength(0)
   })
 
-  it('④-1b ★★★★ KNOWN_FALSE_POSITIVE 恰好 59 条（逐条定性过，不是债；12h-audit 20261017 轮订正 3 条假阳性引用后删登记；2026-11-25 菜单 PC 对齐轮 +50 −2；2026-11-26 行号订正轮 −4：五个 views 行号族订正到现行行号后，四个 .vue 模块头引用判「对上」⇒ 按纪律删登记，防名单变免死金牌；2026-11-26 合并轮 −10：codex/211-statistics-v2-release 并入后 Go 树行号整体位移，7 文件 10 条引用订正到合并树现行行号后全部判「对上」⇒ 按纪律删登记）', () => {
-    expect(KNOWN_FALSE_POSITIVE).toHaveLength(59)
+  it('④-1b ★★★★ KNOWN_FALSE_POSITIVE 恰好 56 条（逐条定性过，不是债；12h-audit 20261017 轮订正 3 条假阳性引用后删登记；2026-11-25 菜单 PC 对齐轮 +50 −2；2026-11-26 行号订正轮 −4：五个 views 行号族订正到现行行号后，四个 .vue 模块头引用判「对上」⇒ 按纪律删登记，防名单变免死金牌；2026-11-26 合并轮 −10：codex/211-statistics-v2-release 并入后 Go 树行号整体位移，7 文件 10 条引用订正到合并树现行行号后全部判「对上」⇒ 按纪律删登记；2026-11-29 行号订正轮 −3：taskProfile.test.ts:38 / appNav.ts:287 / TaskProfileView.vue:7 三处 admin/handler.go:1488 原判错位（挂载行实为 :1838），订正为 :1838 后判「对上」⇒ 删登记；另 12 处新漂移引用订正到现行行号，未登记）', () => {
+    expect(KNOWN_FALSE_POSITIVE).toHaveLength(56)
   })
 
   it('④-2 ★★ 名单里每一条的 Go 文件都得真实存在（否则是笔误不是债）', () => {

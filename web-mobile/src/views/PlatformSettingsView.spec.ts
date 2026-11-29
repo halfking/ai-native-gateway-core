@@ -220,7 +220,12 @@ describe('① 权限档第三类（且理由比前三席都硬）', () => {
     expect(goFunc(src, 'settingsHistory')).not.toMatch(/IsSuperAdminOrLegacy|IsTenantAdmin|super_admin/)
     // ★★ 对照组：PUT **确实**有门，而且是按 setting 的 DangerLevel 分档的。
     const put = goFunc(src, 'settingsPut')
-    expect(put).toMatch(/sp\.DangerLevel >= settings\.Dangerous && !IsSuperAdminOrLegacy\(r\)/)
+    // ★ 2026-11-29 订正：后端 2026-11-27（非管理员菜单重构轮，P1 越权修复）把 PUT 门从
+    //   「仅 >=Dangerous 才要 super_admin」收紧为「任何写都要 super_admin」（Warning 级全局开关此前
+    //   对 tenant_admin/user 可写）。旧断言钉的是已被修掉的缺陷形态 ⇒ 判据过期，不是后端回退。
+    expect(put).toMatch(/if !IsSuperAdminOrLegacy\(r\) \{/)
+    // ★ 反向钉：不许退回按 DangerLevel 分档的旧门（那会重新放开 Warning 级写权限）
+    expect(put).not.toMatch(/sp\.DangerLevel >= settings\.Dangerous && !IsSuperAdminOrLegacy/)
   })
 
   it('①-4 ★★★★★★ 读 Go 源码：rollback **连那道 DangerLevel 门都没有**（后端缺陷）', () => {
