@@ -777,10 +777,10 @@ func (d *Detector) DetectAndLog(ctx context.Context, tenantID, requestID, sessio
 		args := []interface{}{
 			tenantID, requestID, sessionKey, result.Score,
 			topRule, topCategory,
-			result.ActionTaken, result.Blocked, result.Evidence, inputHash,
+			result.ActionTaken, result.Blocked, auditText(result.Evidence), inputHash,
 			clientIP, userAgent, pq.Array(result.Categories),
-			result.LLMConfidence, result.LLMReason, result.CanaryTokenLeaked,
-			nil, result.ReplacedContent,
+			result.LLMConfidence, auditText(result.LLMReason), result.CanaryTokenLeaked,
+			nil, auditText(result.ReplacedContent),
 		}
 		if d.detectionsHasLegacyCols {
 			matchedNames := make([]string, 0, len(result.MatchedRules))
@@ -1088,7 +1088,12 @@ func (d *Detector) detectWithRules(input string, rules []*Rule) []MatchedRule {
 		if rule.regex.MatchString(input) {
 			evidence := rule.regex.FindString(input)
 			if len(evidence) > 100 {
-				evidence = evidence[:100] + "..."
+				// ★ 2026-11-29：按**字节**切会切断 UTF-8 多字节字符（211 实证
+				//	`invalid byte sequence for encoding "UTF8": 0xe8 0x2e 0x2e`
+				//	= CJK 首字节 + "..."，7 小时 27 条检测审计行整条丢失）。
+				//	2026-11-18 审计轮 P2 改了 extractEvidence(500) 与审批预览(200)
+				//	两处，漏了这一处 ⇒ 用同一个 rune-safe 原语。
+				evidence = truncateUTF8Bytes(evidence, 100) + "..."
 			}
 
 			category := rule.Category
