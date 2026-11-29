@@ -210,7 +210,7 @@ func (h *Handler) listOrgs(w http.ResponseWriter, r *http.Request) {
 		o.Wallet = scanOrgWallet(o.ID, balance, limit, policy)
 		orgs = append(orgs, o)
 	}
-	if writeAggRowsErr(w, "orgs.list", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "orgs.list", rows.Err()) {
 		return
 	}
 	if orgs == nil {

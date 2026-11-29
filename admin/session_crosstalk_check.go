@@ -141,11 +141,11 @@ func (h *Handler) handleSessionCrosstalkCheck(w http.ResponseWriter, r *http.Req
 	//   其它错误 ⇒ 500。⇒ 旧实现用裸 writeInternalErr ⇒ 42P01 只给一个
 	//   没有线索的 500（这正是本端点长期 500 却看不出缺哪张表的原因）。
 	//   `IsMissingRelationError` 用 errors.As ⇒ 能穿透 withTx 的 %w 包装。
-	if writeAggRowsErr(w, "sessionCrosstalkCheck", err) {
+	if writeAggRowsErr(w, r.Context(), "sessionCrosstalkCheck", err) {
 		return
 	}
 	// ★ rows 迭代错误**不能**被当成成功响应吞掉（部分结果 ≠ 成功）。
-	if writeAggRowsErr(w, "sessionCrosstalkCheck", rowsErr) {
+	if writeAggRowsErr(w, r.Context(), "sessionCrosstalkCheck", rowsErr) {
 		return
 	}
 

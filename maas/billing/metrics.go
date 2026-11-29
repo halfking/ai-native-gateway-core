@@ -89,7 +89,59 @@ var (
 		},
 		[]string{"mode"},
 	)
+
+	// ★ 2026-11-30 12h 审计轮 A-6：数据面 billing 引擎闸的三个指标。
+	//
+	// 缺陷：闸的 fail-open 语义（加载失败/引擎构建失败/算账失败一律放行）
+	//   **无上界、无数值、无告警** ⇒ DB 持续故障时闸持续放行且零计费，
+	//   运营侧无任何信号（闸内 metrics 引用数为 0）。本组指标把「闸放行了」
+	//   与「闸为什么放行」变成可观测事实。
+	billingGateRequests = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "billing_gate_requests_total",
+			Help: "Data-plane billing engine gate decisions by result (allowed|blocked|fail_open)",
+		},
+		[]string{"result"},
+	)
+	billingGateFailures = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "billing_gate_failures_total",
+			Help: "Data-plane billing engine gate failures by stage (config_load|engine_build|calculate|quota_record|pack_settle)",
+		},
+		[]string{"stage"},
+	)
+	billingGateActive = promauto.NewGauge(
+		prometheus.GaugeOpts{
+			Name: "billing_gate_active",
+			Help: "1 when the data-plane billing engine gate is wired and enabled, 0 otherwise",
+		},
+	)
 )
+
+// ★ 2026-11-30 12h 审计轮 A-6 记点。
+//
+// RecordBillingGateRequest 记闸的判定结果（allowed / blocked / fail_open）。
+// ★ "fail_open" 与 "allowed" **必须分开**：allowed 是正常放行（计费成功），
+//
+//	fail_open 是「本该计费但没计成」的放行 ⇒ 运营需要盯的是后者。
+func RecordBillingGateRequest(result string) {
+	billingGateRequests.WithLabelValues(result).Inc()
+}
+
+// RecordBillingGateFailure 记闸在哪个阶段失败（fail-open 的原因）。
+func RecordBillingGateFailure(stage string) {
+	billingGateFailures.WithLabelValues(stage).Inc()
+}
+
+// SetBillingGateActive 记闸是否装配且开启（0 ⇒ 闸静默失活，
+// ★ 覆盖「SetupStack 失败 ⇒ 整个数据面闸失活」这条无声路径）。
+func SetBillingGateActive(active bool) {
+	if active {
+		billingGateActive.Set(1)
+		return
+	}
+	billingGateActive.Set(0)
+}
 
 // RecordCacheHit 记录缓存命中（由 Loader/Cache 调用）。
 //

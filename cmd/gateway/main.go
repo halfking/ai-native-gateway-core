@@ -3676,6 +3676,11 @@ func main() {
 						Packs:   billingStack.PackManager,
 						Quota:   billingStack.QuotaManager,
 					})
+					// ★ 2026-11-30 12h 审计轮 A-6/A-20：闸「是否在位」变成可观测
+					//   事实。此前 SetupStack 失败 ⇒ 整个数据面闸**静默失活**
+					//   （只有一行 Warn、无 metric、无告警）⇒ 运营无法知道
+					//   「分层计费没在工作」。此处用 billing_gate_active 记在位状态。
+					billing.SetBillingGateActive(true)
 				}
 				slog.Info("billing stack wired",
 					"l2_redis", billingRedisRaw != nil,
@@ -3693,6 +3698,10 @@ func main() {
 				// 兜底形态：db-only（管理面各端点按组件缺失各自 503）。
 				slog.Warn("billing stack setup failed; falling back to db-only surface", "error", stackErr)
 				adminHandler.SetBillingAdmin(billing.NewAdminAPI(adminDB, nil, nil, nil, nil, nil))
+				// ★ 2026-11-30 12h 审计轮 A-20：SetupStack 失败 ⇒ 数据面闸
+				//   **静默失活** ⇒ 显式把在位状态记 0（否则 gauge 永远停在
+				//   默认 0/未定义，运营看不出「闸根本没装上」）。
+				billing.SetBillingGateActive(false)
 			}
 		}
 		// R28-P-1 (2026-09-30 round 29): data-plane egress routing —
@@ -7535,6 +7544,27 @@ func main() {
 		}),
 		dbConn.Pool(), cfg.SecretKey,
 	)
+	// W2.4 设置保存（PUT /api/v1/plugins/{id}/settings）——2026-11-30 12h 审计轮 D-1。
+	//
+	// ★ 缺陷：a9ceabcc09 交付了写侧全链（schema 校验 → plugins.yml 原子写回 →
+	//   reconcile 刷新），但**从未挂载路由** ⇒ catch-all "/api/v1/plugins/" 把
+	//   所有非 GET 方法交给只支持 GET 的 SettingsHandler ⇒ 实测 405；
+	//   SettingsSaveHandler 与 pluginSettingsSaver 是**死代码**（git log -S
+	//   "SettingsSaveHandler" -- cmd/ 零命中）。仓内 6 个测试只跑 fakeSaver，
+	//   **结构上不可能发现**「路由没挂」⇒ 这条特性自交付起从未可达。
+	//
+	// ★ 修法：按 activate/deactivate/uninstall 同款「专属路由优先于 catch-all」
+	//   形态挂载（stdlib ServeMux：更具体的 pattern 恒胜出 "/api/v1/plugins/"）。
+	// ★ pluginsDir 必须与 reconcilePluginsFromYML 用同一个 ⇒ 否则写入的文件
+	//   不是加载器读的那个（键族分叉 ⇒ 保存成功但不生效）。
+	pluginSettingsSaveHandler := admin.AdminMiddleware(
+		pluginruntime.SettingsSaveHandler(&pluginSettingsSaver{
+			byID:       manifestByID,
+			manifests:  pluginManifests,
+			pluginsDir: pluginsDir,
+		}).ServeHTTP,
+		dbConn.Pool(), cfg.SecretKey,
+	)
 	// SSE endpoint: GET /api/v1/plugins/events (public for Shell consumption)
 	pluginEventsSSE := pluginapi.ServePluginEventsSSE(pluginEventBus)
 	// activate/deactivate需鉴权；wrap为AdminMiddleware handler
@@ -7565,7 +7595,16 @@ func main() {
 			}
 		}
 		if r.Method != http.MethodGet {
-			settingsHandler.ServeHTTP(w, r)
+			// ★ 2026-11-30 12h 审计轮 D-1 收口：此前**所有**非 GET 方法都落到
+			//   只支持 GET 的 settingsHandler ⇒ PUT /settings 恒 405（特性不可达）。
+			//   现只保留 POST（activate/deactivate 的兜底），PUT/DELETE 交专属路由；
+			//   专属 pattern（"PUT /api/v1/plugins/{id}/settings"）本就是更具体
+			//   的匹配、恒胜出本 catch-all，此处收窄是为多段畸形 URL 不被误吞。
+			if r.Method == http.MethodPost {
+				settingsHandler.ServeHTTP(w, r)
+				return
+			}
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
 		// GET请求：list/get公开，settings需鉴权
@@ -7644,6 +7683,11 @@ func main() {
 		makePluginUninstallHandler(lifecycle),
 		dbConn.Pool(), cfg.SecretKey,
 	))
+	// W2.4 设置保存（PUT）——2026-11-30 12h 审计轮 D-1：a9ceabcc09 交付了写侧
+	// 全链但从未挂载路由 ⇒ 该特性自交付起不可达（恒 405）。此处按 activate/
+	// deactivate/uninstall 同款专属路由形态挂载（stdlib ServeMux：更具体的
+	// pattern 恒胜出 "/api/v1/plugins/" catch-all）。
+	mux.Handle("PUT /api/v1/plugins/{id}/settings", pluginSettingsSaveHandler)
 
 	// canonical API for plugin processes (signed context, not admin cookie).
 	// Reuses admin.HandleSessionAnalyticsList under a tenant-scoped AuthContext.

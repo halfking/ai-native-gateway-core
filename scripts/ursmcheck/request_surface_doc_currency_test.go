@@ -329,7 +329,7 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★ 锚第三十七次注）⇒ ★ 合并树逐行实测 Recovery **:9364**、Auth
 		// ★ **:9380**、SecurityHeaders **:9383** ⇒ 窗口 **9364-9383**（★ 前值
 		// ★ 9356-9375；与设计页 §2.1 同笔同步 ★★）。
-		file: "cmd/gateway/main.go", from: 9364, to: 9383,		// ★★ 2026-11-24 第二十四次重钉：★ 原锚 [9144,9163] ⇒ ★ 上游把
+		file: "cmd/gateway/main.go", from: 9408, to: 9427,		// ★★ 2026-11-24 第二十四次重钉：★ 原锚 [9144,9163] ⇒ ★ 上游把
 		// ★ `cmd/gateway/main.go` 的中间件链整体下移 ⇒ ★ Recovery 落到 **9206**、
 		// ★ SecurityHeaders 落到 **9225** ⇒ ★ 本门按现状重钉为 [9205,9225]
 		// ★（★ 覆盖链体起点 `middleware.NewBuilder()` 到 SecurityHeaders 那一行）★。
@@ -403,7 +403,7 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★ +6、停机 Stop +4，链前净增 +14）⇒ ★ 合并树逐行实测 ⇒
 		// ★ 自陈注释块漂到 **9366-9373** ⇒ ★ 重钉 [9366,9373] ★（★ 仍是那
 		// ★ 8 行的自陈注释块 ⇒ 语义对象未变、★ 只是位置漂了 ★★）。
-		file: "cmd/gateway/main.go", from: 9366, to: 9373,
+		file: "cmd/gateway/main.go", from: 9410, to: 9417,
 		mustContain: "Logging 必须排在 Auth", kind: evidenceComment,
 		why: "「Logging 必须在 Auth 之外」的**自陈注释**",
 	},
@@ -464,7 +464,7 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★恢复（链前净增 +14，见 Logging 锚第三十七次注）⇒ ★ 合并树逐行
 		// ★ 实测 ⇒ ★ R49-A1 注释块漂到 **9319-9324** ⇒ ★ 重钉 [9319,9324]
 		// ★（★ 仍是那 6 行注释块、★ 语义锚与判据不变 ★★）。
-		file: "cmd/gateway/main.go", from: 9319, to: 9324,
+		file: "cmd/gateway/main.go", from: 9363, to: 9368,
 		// ★★★ 【2026-11-24 合并并行车后】：★ 并行车也独立重钉过同一锚点、
 		// ★★★ 其区间写作 **[9161,9166]**（★ 正好是那 6 行注释块）★★
 		// ★★★ ⇒ ★★ **本门保留 [9161,9168]**（★ 与设计页

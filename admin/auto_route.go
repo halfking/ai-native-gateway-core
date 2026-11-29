@@ -257,7 +257,7 @@ func (h *AutoRouteHandlers) handleDecisions(w http.ResponseWriter, r *http.Reque
 		}
 		out = append(out, entry)
 	}
-	if writeAggRowsErr(w, "autoRoute.decisions", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "autoRoute.decisions", rows.Err()) {
 		return
 	}
 	writeJSONOk(w, out)
@@ -486,7 +486,7 @@ func (h *AutoRouteHandlers) handleIndexSnapshot(w http.ResponseWriter, r *http.R
 		entry["updated_at"] = updatedAt.Format(time.RFC3339)
 		out = append(out, entry)
 	}
-	if writeAggRowsErr(w, "autoRoute.indexSnapshot", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "autoRoute.indexSnapshot", rows.Err()) {
 		return
 	}
 	writeJSONOk(w, out)
@@ -706,7 +706,7 @@ func (h *AutoRouteHandlers) handleAudit(w http.ResponseWriter, r *http.Request) 
 			}
 			// R41: this handler's swallowed rows-err silently emptied
 			// task_distribution while still answering 200. Classify it.
-			if writeAggRowsErr(w, "autoRoute.audit.taskDistributionMV", rows.Err()) {
+			if writeAggRowsErr(w, r.Context(), "autoRoute.audit.taskDistributionMV", rows.Err()) {
 				return
 			}
 			rows.Close()
@@ -726,7 +726,7 @@ func (h *AutoRouteHandlers) handleAudit(w http.ResponseWriter, r *http.Request) 
 					warnRowSkip("autoRoute.audit.taskDistribution", err)
 				}
 			}
-			if writeAggRowsErr(w, "autoRoute.audit.taskDistribution", rows.Err()) {
+			if writeAggRowsErr(w, r.Context(), "autoRoute.audit.taskDistribution", rows.Err()) {
 				return
 			}
 			rows.Close()
@@ -755,7 +755,7 @@ func (h *AutoRouteHandlers) handleAudit(w http.ResponseWriter, r *http.Request) 
 				warnRowSkip("autoRoute.audit.profileDistribution", err)
 			}
 		}
-		if writeAggRowsErr(w, "autoRoute.audit.profileDistribution", rows.Err()) {
+		if writeAggRowsErr(w, r.Context(), "autoRoute.audit.profileDistribution", rows.Err()) {
 			return
 		}
 		rows.Close()
@@ -805,7 +805,7 @@ func (h *AutoRouteHandlers) handleAudit(w http.ResponseWriter, r *http.Request) 
 					warnRowSkip("autoRoute.audit.topChosenModelsMV", err)
 				}
 			}
-			if writeAggRowsErr(w, "autoRoute.audit.topChosenModelsMV", rows.Err()) {
+			if writeAggRowsErr(w, r.Context(), "autoRoute.audit.topChosenModelsMV", rows.Err()) {
 				return
 			}
 			rows.Close()
@@ -840,7 +840,7 @@ func (h *AutoRouteHandlers) handleAudit(w http.ResponseWriter, r *http.Request) 
 					warnRowSkip("autoRoute.audit.topChosenModels", err)
 				}
 			}
-			if writeAggRowsErr(w, "autoRoute.audit.topChosenModels", rows.Err()) {
+			if writeAggRowsErr(w, r.Context(), "autoRoute.audit.topChosenModels", rows.Err()) {
 				return
 			}
 			rows.Close()
@@ -1045,7 +1045,7 @@ func (h *AutoRouteHandlers) handleCustomerCost(w http.ResponseWriter, r *http.Re
 		}
 		out = append(out, entry)
 	}
-	if writeAggRowsErr(w, "autoRoute.customerCost", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "autoRoute.customerCost", rows.Err()) {
 		return
 	}
 	writeJSONOk(w, out)
@@ -1135,7 +1135,7 @@ func (h *AutoRouteHandlers) handleModelCost(w http.ResponseWriter, r *http.Reque
 		}
 		out = append(out, entry)
 	}
-	if writeAggRowsErr(w, "autoRoute.modelCost", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "autoRoute.modelCost", rows.Err()) {
 		return
 	}
 	writeJSONOk(w, out)

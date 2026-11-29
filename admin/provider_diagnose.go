@@ -208,7 +208,7 @@ func (h *Handler) diagnoseProvider(w http.ResponseWriter, r *http.Request, provi
 		}
 	}
 	// 诊断报告是完整性产物：凭据少诊断几个会被读成"这些就是全部凭据"。
-	if writeAggRowsErr(w, "providers.diagnose.credentials", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "providers.diagnose.credentials", rows.Err()) {
 		return
 	}
 
@@ -280,7 +280,7 @@ func (h *Handler) diagnoseProvider(w http.ResponseWriter, r *http.Request, provi
 			}
 		}
 		// 24h 错误分类被截断 = 报出偏低的错误计数（读起来像"上游很健康"）。
-		if writeAggRowsErr(w, "providers.diagnose.errorClassification", ecRows.Err()) {
+		if writeAggRowsErr(w, r.Context(), "providers.diagnose.errorClassification", ecRows.Err()) {
 			return
 		}
 		ecRows.Close()

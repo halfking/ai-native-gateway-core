@@ -228,7 +228,7 @@ func (h *Handler) handleTaskAnalyticsList(w http.ResponseWriter, r *http.Request
 
 		tasks = append(tasks, t)
 	}
-	if writeAggRowsErr(w, "session analytics tasks", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "session analytics tasks", rows.Err()) {
 		return
 	}
 

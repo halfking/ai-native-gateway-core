@@ -151,7 +151,7 @@ func (h *Handler) handleModelCredibilityCatalog(w http.ResponseWriter, r *http.R
 		}
 		out = append(out, row)
 	}
-	if writeAggRowsErr(w, "modelCredibility.catalog", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "modelCredibility.catalog", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)

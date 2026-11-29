@@ -138,7 +138,7 @@ func (h *Handler) handleProviderProbeHistory(w http.ResponseWriter, r *http.Requ
 		r.ErrorMessage = string(errorsx.SanitizeErrorText([]byte(r.ErrorMessage), 320))
 		out = append(out, r)
 	}
-	if writeAggRowsErr(w, "probeHistory.listRuns", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "probeHistory.listRuns", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -193,7 +193,7 @@ func (h *Handler) handleProviderProbeHistoryRecentFailures(w http.ResponseWriter
 		}
 		out = append(out, e)
 	}
-	if writeAggRowsErr(w, "probeHistory.recentFailures", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "probeHistory.recentFailures", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -630,7 +630,7 @@ func (h *Handler) handleRoutingRecentModelFailures(w http.ResponseWriter, r *htt
 			totalReviewing++
 		}
 	}
-	if writeAggRowsErr(w, "routing.recentModelFailures", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "routing.recentModelFailures", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

@@ -167,7 +167,7 @@ func (h *Handler) listModelNameMappings(w http.ResponseWriter, r *http.Request) 
 	}
 	// 分页列表：迭代中断会让本页条数少于 pageSize，而 total 仍按全量算，
 	// 前端会以为"到底了"。
-	if writeAggRowsErr(w, "modelNameMapping.list", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "modelNameMapping.list", rows.Err()) {
 		return
 	}
 

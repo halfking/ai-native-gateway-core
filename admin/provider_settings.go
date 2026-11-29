@@ -67,7 +67,7 @@ func (h *Handler) getProviderSettings(w http.ResponseWriter, r *http.Request, pr
 		settings = append(settings, s)
 	}
 	// 设置项被截断 → 前端以为某项"没配"（回落默认值），比显式失败危险。
-	if writeAggRowsErr(w, "providerSettings.list", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "providerSettings.list", rows.Err()) {
 		return
 	}
 

@@ -140,20 +140,54 @@ func DesiredMaps(cs []ComposedPlugin) (map[string]bool, map[string]map[string]an
 	return on, cfg
 }
 
-// SavePluginsFile writes plugins.yml atomically (tmp + rename, 0644).
+// SavePluginsFile writes plugins.yml atomically (tmp + rename).
 // Caller must have loaded and mutated the file (LoadPluginsFile → mutate → save);
 // a missing file is created fresh.
+//
+// ★ 2026-11-30 12h 审计轮 D-4/D-5/D-11 三项收口：
+//
+//	D-4 **保留模式位**：原实现用固定 0o644 新建临时文件后 rename ⇒ 原 inode 的
+//	    模式被丢弃（运维设的 0600/0640 被静默放宽到 0644&^umask）、属主也因
+//	    rename 换 inode 而变。现先 stat 目标取其模式位（不存在则用 0644 兜底），
+//	    写完再显式 chmod 抵御 umask 干扰。
+//	D-5 **唯一临时文件名**：原实现用固定的 path+".tmp" ⇒ 两个并发写者会写同一
+//	    inode、交错 rename ⇒ 目标文件可能变成对方的半截字节（YAML 损坏）。
+//	    现用 os.CreateTemp 在**同目录**生成唯一名（同目录 ⇒ 同文件系统 ⇒ rename
+//	    仍原子）。
+//	D-11 **每条退出路径都清理临时文件**：原实现只在 rename 失败时清理，写失败
+//	    （ENOSPC 等）时留下半截 plugins.yml.tmp 逐步堆积。
 func SavePluginsFile(path string, f PluginsFile) error {
 	b, err := yaml.Marshal(&f)
 	if err != nil {
 		return fmt.Errorf("plugins.yml marshal: %w", err)
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+	// D-4：沿用目标文件的模式位（文件不存在时用 0644 兜底）。
+	mode := os.FileMode(0o644)
+	if fi, statErr := os.Stat(path); statErr == nil {
+		mode = fi.Mode().Perm()
+	}
+	// D-5：同目录唯一临时名（保证 rename 原子且不与并发写者互踩）。
+	dir := filepath.Dir(path)
+	tmpFile, err := os.CreateTemp(dir, ".plugins.yml-*.tmp")
+	if err != nil {
+		return fmt.Errorf("plugins.yml create tmp: %w", err)
+	}
+	tmp := tmpFile.Name()
+	// D-11：无论从哪条路径退出（含 panic），临时文件都不留残留。
+	defer func() { _ = os.Remove(tmp) }()
+	if _, err := tmpFile.Write(b); err != nil {
+		_ = tmpFile.Close()
 		return fmt.Errorf("plugins.yml write tmp: %w", err)
 	}
+	if err := tmpFile.Close(); err != nil {
+		return fmt.Errorf("plugins.yml close tmp: %w", err)
+	}
+	// D-4：显式 chmod，抵御 umask（os.WriteFile/CreateTemp 的 perm 只在创建时
+	// 受 umask 影响，这里落到最终权限上）。
+	if err := os.Chmod(tmp, mode); err != nil {
+		return fmt.Errorf("plugins.yml chmod tmp: %w", err)
+	}
 	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
 		return fmt.Errorf("plugins.yml rename: %w", err)
 	}
 	return nil

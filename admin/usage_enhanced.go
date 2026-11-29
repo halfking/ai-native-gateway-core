@@ -271,7 +271,7 @@ func (h *Handler) usageCostTrend(w http.ResponseWriter, r *http.Request) {
 			entries = append(entries, entry)
 		}
 	}
-	if writeAggRowsErr(w, "usageCostTrend", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "usageCostTrend", rows.Err()) {
 		return
 	}
 
