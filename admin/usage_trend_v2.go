@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strings"
@@ -115,10 +116,56 @@ func (h *Handler) handleUsageTrendV2(w http.ResponseWriter, r *http.Request) {
 		}
 		return series[j].Model == usageTrendOthersKey || series[i].TotalRequests > series[j].TotalRequests
 	})
-	writeJSON(w, http.StatusOK, usageTrendSeriesResponse{
+	resp := usageTrendSeriesResponse{
 		Start: start, End: end, Source: result.Source, BucketMinutes: query.BucketMinutes, Top: f.top,
 		Series: series, Degraded: !result.Ready, DegradedReason: reason,
-	})
+	}
+	if r.URL.Query().Get("with_summary") == "1" && result.Ready {
+		resp.Summary = readUsageTrendSummary(ctx, h.db, query)
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// usageTrendSummaryDB 与 metrics.requestStatsDB 同形（该接口未导出）。
+type usageTrendSummaryDB interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+// readUsageTrendSummary 用与趋势序列**同一份** RequestStatsQuery（只换分组）读统计卡汇总。
+//
+// ★ 为什么不让页面去调 /api/usage/v2/summary：那个端点只认 provider_id/api_key_id 等
+//   少数参数，不认多模型、五维、org/user 深链条件 ⇒ 页面选了供应商，表格与图表已经
+//   按它过滤，统计卡却仍是全站（用户实测：「选择不同供应商，数据没有过滤」）。
+//   同一个查询结构换分组，才能保证卡片与表格的过滤条件逐项一致。
+// ★ 失败只降级为「不带卡片」：主图表不该因为汇总读失败而整页报错。
+func readUsageTrendSummary(ctx context.Context, db usageTrendSummaryDB, query metrics.RequestStatsQuery) *usageTrendSummary {
+	query.Group, query.BucketMinutes, query.Limit = "summary", 0, 0
+	result, err := metrics.ReadRequestStats(ctx, db, query)
+	if err != nil || !result.Ready || len(result.Items) != 1 {
+		if err != nil {
+			slog.Warn("usage trend summary failed", "error", err)
+		}
+		return nil
+	}
+	var value struct {
+		Requests    int64   `json:"total_requests"`
+		Prompt      int64   `json:"total_prompt_tokens"`
+		Completion  int64   `json:"total_completion_tokens"`
+		CacheRead   int64   `json:"cache_read_tokens"`
+		Models      int64   `json:"unique_models"`
+		SuccessRate float64 `json:"success_rate"`
+		Credits     int64   `json:"total_credits_charged"`
+		CostUSD     float64 `json:"total_cost_usd"`
+	}
+	if err := json.Unmarshal(result.Items[0], &value); err != nil {
+		slog.Warn("usage trend summary decoding failed", "error", err)
+		return nil
+	}
+	return &usageTrendSummary{
+		TotalRequests: value.Requests, TotalPromptTokens: value.Prompt, TotalCompletionTokens: value.Completion,
+		TotalCachedTokens: value.CacheRead, UniqueModels: value.Models, SuccessRate: value.SuccessRate,
+		TotalCreditsCharged: value.Credits, TotalCostUSD: value.CostUSD,
+	}
 }
 
 // Read all rankings from the same committed projection snapshot.
