@@ -108,7 +108,10 @@ func SerializeAnthropic(req *InternalRequest) ([]byte, error) {
 
 	// Tool choice
 	if req.ToolChoice != nil {
-		out["tool_choice"] = serializeAnthropicToolChoice(req.ToolChoice)
+		// 未知/空形态返回 nil ⇒ 不写键（写 null 同样会被 Anthropic 以 400 拒绝）。
+		if tc := serializeAnthropicToolChoice(req.ToolChoice); tc != nil {
+			out["tool_choice"] = tc
+		}
 	}
 
 	// Metadata
@@ -966,6 +969,15 @@ func sanitizeInputSchema(schema any) any {
 }
 
 // serializeAnthropicToolChoice converts IR ToolChoice to Anthropic format.
+//
+// Anthropic Messages API 的 tool_choice 只接受**对象**形态
+// （{"type":"auto"|"any"|"none"} 或 {"type":"tool","name":X}）；裸字符串被
+// 上游以 400「tool_choice: Input should be a valid object」拒绝。旧实现对
+// auto/none/any 返回裸字符串（单测把该错误形态固化为期望值），与手写转换器
+// convertChatToolChoiceToAnthropic（一直输出对象）分叉；自适应协议把 claude
+// 族解析到 anthropic-messages 出口后，OpenAI 形态客户端的 tool_choice:"auto"
+// 全部走到这里（供应商 36 生产实测：2026-11-28 20:48–23:27 共 283 次 400）。
+// 未知/空形态返回 nil，由调用方整键省略。
 func serializeAnthropicToolChoice(tc *ToolChoice) any {
 	if tc == nil {
 		return nil
@@ -973,9 +985,9 @@ func serializeAnthropicToolChoice(tc *ToolChoice) any {
 
 	switch tc.Type {
 	case "auto", "none", "any":
-		return tc.Type
+		return map[string]any{"type": tc.Type}
 	case "required":
-		return "any" // Anthropic uses "any" for required
+		return map[string]any{"type": "any"} // Anthropic uses "any" for required
 	case "tool", "function":
 		// GAP-2 (Wave5, 2026-09-22): "tool" 是 Anthropic 方言（ParseAnthropic
 		// 存原样），"function" 是 OpenAI 方言（ParseOpenAI 存原样 type）。
@@ -988,7 +1000,7 @@ func serializeAnthropicToolChoice(tc *ToolChoice) any {
 		}
 	}
 
-	return tc.Type
+	return nil
 }
 
 // cacheControlToMap renders one cache_control marker, keeping ttl so a 1h

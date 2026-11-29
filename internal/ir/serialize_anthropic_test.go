@@ -223,9 +223,13 @@ func TestSerializeAnthropic_ToolChoice(t *testing.T) {
 		tc   *ToolChoice
 		want any
 	}{
-		{"auto", &ToolChoice{Type: "auto"}, "auto"},
-		{"none", &ToolChoice{Type: "none"}, "none"},
-		{"any", &ToolChoice{Type: "any"}, "any"},
+		// Anthropic 只接受对象形态；裸字符串会被上游 400 拒绝（供应商 36 生产实测）。
+		{"auto", &ToolChoice{Type: "auto"}, map[string]any{"type": "auto"}},
+		{"none", &ToolChoice{Type: "none"}, map[string]any{"type": "none"}},
+		{"any", &ToolChoice{Type: "any"}, map[string]any{"type": "any"}},
+		{"openai required", &ToolChoice{Type: "required"}, map[string]any{"type": "any"}},
+		{"openai function", &ToolChoice{Type: "function", Name: "get_weather"}, map[string]any{"type": "tool", "name": "get_weather"}},
+		{"unknown omitted", &ToolChoice{Type: ""}, nil},
 		{"tool with name", &ToolChoice{Type: "tool", Name: "get_weather"}, map[string]any{"type": "tool", "name": "get_weather"}},
 	}
 
@@ -250,14 +254,17 @@ func TestSerializeAnthropic_ToolChoice(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			tc := result["tool_choice"]
+			tc, present := result["tool_choice"]
 			switch want := tt.want.(type) {
-			case string:
-				if tc != want {
-					t.Errorf("tool_choice = %v, want %q", tc, want)
+			case nil:
+				if present {
+					t.Errorf("tool_choice = %v, want key omitted", tc)
 				}
 			case map[string]any:
-				tcMap := tc.(map[string]any)
+				tcMap, isObj := tc.(map[string]any)
+				if !isObj {
+					t.Fatalf("tool_choice = %#v, want JSON object (Anthropic rejects bare strings)", tc)
+				}
 				if tcMap["type"] != want["type"] {
 					t.Errorf("tool_choice.type = %v, want %v", tcMap["type"], want["type"])
 				}
