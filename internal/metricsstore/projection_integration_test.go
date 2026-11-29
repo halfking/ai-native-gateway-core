@@ -968,6 +968,16 @@ UPDATE public.usage_facts SET canonical_id=NULL,raw_model_name='bob-model'
 			rows[0].(map[string]any)["total_requests"] != 2.0 {
 			t.Fatalf("client list mixed scoped requests: %+v", list)
 		}
+		// ★ user 档 owner 收窄（审计 2026-11-29）：alice 的请求，本人可见、别人（bob）看不到。
+		dimensions.Owner = "alice"
+		if own := readDimension(dimensions); own["total"] != 1.0 {
+			t.Fatalf("owner-scoped client list lost the owner's own rows: %+v", own)
+		}
+		dimensions.Owner = "bob"
+		if other := readDimension(dimensions); other["total"] != 0.0 || len(other["clients"].([]any)) != 0 {
+			t.Fatalf("owner-scoped client list leaked another owner's rows: %+v", other)
+		}
+		dimensions.Owner = ""
 		dimensions.ID = "c1"
 		client := readDimension(dimensions)
 		if client["session_count"] != 1.0 || client["total_requests"] != 2.0 || client["total_cost_usd"] != 0.002 ||
