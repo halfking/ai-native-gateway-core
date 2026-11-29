@@ -248,7 +248,7 @@ const KNOWN_FALSE_POSITIVE: { key: string; note: string }[] = [
   { key: 'api/sessions.ts:11 admin/session_summary_v2.go:89', note: '89 行正是 `if r.Method != http.MethodPost` 那句；token 是端点名 `summary`（不在该行）' },
   { key: 'api/slidingWindow.ts:19 credentialhealth/recorder.go:16-22', note: '同一行是一串链式引用；`slidingWindowQuery` 配的是同行的 `:815` 那条，`recorder.go:16-22` 配的是 `CallEntry`' },
   { key: 'api/taskProfile.ts:27 taskprofile/suggest.go:45-92', note: '45 行是 `Suggest` 的定义；token `ensurePool` 配的是同行另一条引用 `:435-441`' },
-  { key: 'api/taskTypeCorrectionStats.ts:20 admin/handler.go:1838', note: '1838 行确实是 `admin` 挂载 `RegisterTaskProfileRoutes`（结论成立；2026-10-21 订正：挂载行随上游合并从 :1421 漂到 :1485；2026-10-26 行号漂移订正轮：再漂到 :1488；2026-11-29 再漂到 :1838）；token `requiresRole` 是**前端概念**，Go 里没有这个词' },
+  { key: 'api/taskTypeCorrectionStats.ts:20 admin/handler.go:1842', note: '1842 行确实是 `admin` 挂载 `RegisterTaskProfileRoutes`（结论成立；2026-10-21 订正：挂载行随上游合并从 :1421 漂到 :1485；2026-10-26 行号漂移订正轮：再漂到 :1488；2026-11-29 再漂到 :1838；2026-11-30 真机审计轮：上游 1fa5564f8b W4.2 capabilities 使 handler.go 再位移 4 行 ⇒ :1842）；token `requiresRole` 是**前端概念**，Go 里没有这个词' },
   { key: 'api/turnsFilterOptions.ts:317 admin/turns_filter_options.go:61-73', note: '61-73 就是注释里**逐字引用的那段**租户判断；token 是函数名（定义在 :49）' },
   { key: 'api/usageEnhanced.ts:27 pkg/identity/verifier.go:111', note: '111 行是 `Verify` 的定义；token `supportedRole` 在它函数体内（:120 附近）' },
   // —— 以下 13 条为第一百三十九批新增（把棘轮扩到 views/ 与测试文件后暴露的）；

@@ -284,7 +284,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       //   归入本组同一族。
       { key: 'annotations', to: '/annotations', icon: 'check', titleKey: 'nav.annotations' },
       // 2026-10-08 第一百批：任务类型档案 + 人工修正反馈闭环。
-      // ★ admin 档（`admin/handler.go:1838` 用 `admin` 挂载 `RegisterTaskProfileRoutes`）
+      // ★ admin 档（`admin/handler.go:1842` 用 `admin` 挂载 `RegisterTaskProfileRoutes`）
       //   ⇒ **不设** requiresRole（与凭据×模型状态那席相反 —— 权限按席判，不按组判）。
       // ★ 这一席同时接上批 98/99 的两个 API 模块 —— 它们此前**没有任何 UI 引用**，
       //   全仓 94 个 API 模块里有 32 个是这种「做完了但用户点不到」的孤儿。
