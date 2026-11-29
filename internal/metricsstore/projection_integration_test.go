@@ -98,13 +98,47 @@ CREATE TABLE public.request_context_attrs (request_id text, tenant_id text, ts t
  agent_name text, client_ip inet, identity_hash text, egress_protocol text, work_type text, compression_strategy text,
  api_key_owner_user text, stream_interrupted boolean, failure_detail_code text, error_kind text);
 CREATE TABLE public.session_turns_hot (request_id text, tenant_id text, ts timestamptz);
+-- ★ 2026-11-30 第 80 轮补（★ 真库集成测试红门根因之一 ★）：
+--   reportrollup 的模型名展开 SQL（domains/reportrollup/modelnames.go 的
+--   resolveModelCanonicalSQL）要读三张表：models_canonical / model_offers /
+--   model_aliases。★ 本 fixture 原先只建了第一张 ⇒ 展开查询在**事务内**报
+--   42P01（relation "model_offers" does not exist）⇒ ★ PostgreSQL 把该事务标记为
+--   aborted ⇒ 后续每条语句都回 25P02（"current transaction is aborted"）。
+--   ★ ⇒ 那句 "falling back to exact match" 的降级是**假降级**：过滤没退化，
+--     是整条报表查询被事务污染 ⇒ 三个子测试读数全 0 / 报聚合失败。
+--   ★ 生产库这三张表都在（迁移已应用 ⇒ 该 fallback 不可达）⇒ 本补是**fixture
+--     迁移面缺口**，不是产品缺陷。
+--   ★ 同形最小定义（列取展开 SQL 实际引用的那些，语义与 baseline 对齐）：
+CREATE TABLE public.model_aliases (id bigint PRIMARY KEY, canonical_id bigint NOT NULL,
+ raw_name text NOT NULL, status text DEFAULT 'active' NOT NULL);
+CREATE TABLE public.provider_models (id bigint PRIMARY KEY, provider_id bigint NOT NULL,
+ canonical_id bigint, canonical_raw_name text NOT NULL, raw_model_name text NOT NULL,
+ standardized_name text, outbound_model_name text, last_seen_at timestamptz DEFAULT now() NOT NULL,
+ modality text DEFAULT 'text' NOT NULL);
+CREATE TABLE public.credential_model_bindings (id bigint PRIMARY KEY, credential_id bigint NOT NULL,
+ provider_model_id bigint NOT NULL, success_rate numeric, available boolean DEFAULT true NOT NULL);
+CREATE VIEW public.model_offers AS
+ SELECT cmb.id, cmb.credential_id, pm.canonical_id, pm.canonical_raw_name, pm.raw_model_name,
+        cmb.success_rate, pm.last_seen_at, pm.outbound_model_name, pm.standardized_name,
+        pm.modality AS provider_modality
+   FROM public.credential_model_bindings cmb
+   JOIN public.provider_models pm ON pm.id = cmb.provider_model_id;
 CREATE VIEW public.request_logs_with_current_month AS
  SELECT request_id,tenant_id,ts,gw_session_id,gw_task_id,0 AS attachment_count,
  'chat'::text AS client_protocol,egress_protocol,
  'client-request-model'::text AS client_model, 'classification'::text AS task_type, agent_name, client_ip, identity_hash, work_type, compression_strategy,
  api_key_owner_user, stream_interrupted, failure_detail_code, error_kind FROM public.request_context_attrs;
 INSERT INTO public.models_canonical VALUES (7,'canonical-test');
-INSERT INTO public.providers VALUES (9,'supplier','Supplier');`)
+INSERT INTO public.providers VALUES (9,'supplier','Supplier');
+-- ★ 同上补（★ 展开要有**数据**，光有表不够 ★）：canonical-test（id=7）经
+--   model_offers 关联到 raw 名 'raw-report' ⇒ 报表用 canonical 名筛选时
+--   才能命中投影行（raw_model_name='raw-report'）。★ 这正是
+--   resolveModelCanonicalSQL 的第 2 条路径（raw 名 → canonical）。
+INSERT INTO public.provider_models (id,provider_id,canonical_id,canonical_raw_name,raw_model_name,standardized_name,outbound_model_name,modality)
+VALUES (77,9,7,'canonical-test','raw-report','canonical-test','raw-report','text');
+INSERT INTO public.credential_model_bindings (id,credential_id,provider_model_id,success_rate,available)
+VALUES (778,17,77,1.0,true);
+INSERT INTO public.model_aliases (id,canonical_id,raw_name,status) VALUES (779,7,'canonical_test_alias','active');`)
 	apply := func(name string) {
 		t.Helper()
 		body, err := os.ReadFile("../../sql/migrations/startup/" + name)
@@ -2228,6 +2262,38 @@ FROM (VALUES
 		}
 	})
 
+	// ★★ 2026-11-30 第 80 轮新增：投影的**两条计量不变量**同时守住 ——
+	//   ★ 负值守卫在位（负 fact 归零，不许原样落库）；
+	//   ★ 64 位保真（>2^31 的真实用量不许被静默截断）。
+	//   ★ 这两条**互相独立** ⇒ 必须各自证：★ 只证 64 位，会漏掉「负值守卫被顺手删掉」；
+	//   ★ 只证负值，会漏掉「钳制上界没去掉」。
+	//   ★ 背景：★ 2026-11-26 的钳制是为「request_metrics 是 INTEGER」设的上界；
+	//     983j 迁移已把该列 ALTER 成 bigint ⇒ 上界过期 ⇒ 大用量被静默截断到
+	//     2147483647（★ 实测：写入 3000000000 读出 2147483647）⇒ 计量失真且无告警。
+	t.Run("projection_measurement_invariants", func(t *testing.T) {
+		exec(`INSERT INTO public.usage_facts (event_id,request_id,revision,occurred_at,tenant_id,status,provider_id,canonical_id,raw_model_name,
+		 prompt_tokens,total_tokens,cost_amount,cost_currency,credits_charged)
+		 VALUES ('inv-neg','inv-neg-req',1,'2026-11-23 01:10Z','tenant-a','success',9,7,'raw-test',-100,50,0.003,'USD',2);
+		 INSERT INTO public.usage_facts (event_id,request_id,revision,occurred_at,tenant_id,status,provider_id,canonical_id,raw_model_name,
+		 prompt_tokens,total_tokens,cost_amount,cost_currency,credits_charged)
+		 VALUES ('inv-big','inv-big-req',1,'2026-11-23 01:20Z','tenant-a','success',9,7,'raw-test',3000000000,3000000000,0.003,'USD',2);`)
+		if _, err := processor.ProcessBatch(ctx, 20); err != nil {
+			t.Fatal(err)
+		}
+		var negPrompt, bigPrompt int64
+		if err := pool.QueryRow(ctx, `SELECT prompt_tokens FROM public.request_metrics_projection WHERE request_id='inv-neg-req'`).Scan(&negPrompt); err != nil {
+			t.Fatalf("negative fact was not projected: %v", err)
+		}
+		if err := pool.QueryRow(ctx, `SELECT prompt_tokens FROM public.request_metrics_projection WHERE request_id='inv-big-req'`).Scan(&bigPrompt); err != nil {
+			t.Fatalf("large fact was not projected: %v", err)
+		}
+		if negPrompt != 0 {
+			t.Errorf("★ negative guard lost: a fact with prompt_tokens=-100 was projected as %d ⇒ it must be clamped to 0", negPrompt)
+		}
+		if bigPrompt != 3000000000 {
+			t.Errorf("★ 64-bit usage truncated: prompt_tokens=3000000000 was projected as %d ⇒ the stale INTEGER upper bound is back", bigPrompt)
+		}
+	})
 	t.Run("coverage_and_schema_rollback_keep_legacy_watermark", func(t *testing.T) {
 		start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
 		coverage, err := readProjectionCoverage(ctx, db, start, start.AddDate(0, 0, 1))
