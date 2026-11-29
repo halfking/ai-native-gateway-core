@@ -14,9 +14,10 @@ import (
 //   - 超额部分按量计费
 //
 // 示例：
-//   套餐：1000万tokens/月，月费¥1000
-//   使用：1200万tokens
-//   计费：¥1000（基础月费）+ 200万 × 超额费率
+//
+//	套餐：1000万tokens/月，月费¥1000
+//	使用：1200万tokens
+//	计费：¥1000（基础月费）+ 200万 × 超额费率
 //
 // 适用场景：
 //   - 稳定的中大型客户
@@ -66,13 +67,13 @@ type QuotaManager interface {
 
 // QuotaUsage 配额使用情况
 type QuotaUsage struct {
-	TenantID      string
-	PeriodStart   time.Time
-	PeriodEnd     time.Time
-	TotalQuota    int64 // 总配额
-	UsedQuota     int64 // 已使用
+	TenantID       string
+	PeriodStart    time.Time
+	PeriodEnd      time.Time
+	TotalQuota     int64 // 总配额
+	UsedQuota      int64 // 已使用
 	RemainingQuota int64 // 剩余
-	OverageAmount int64 // 超额量
+	OverageAmount  int64 // 超额量
 }
 
 // TimePeriod 时间周期
@@ -138,10 +139,13 @@ func (e *TokenPlanEngine) Calculate(ctx context.Context, consumption *Consumptio
 	// MonthlyQuota 是**整个月度周期**的配额，配额管理器按 YYYY-MM 建键
 	// （buildKey 只取 PeriodStart 的年月）。原降级路径在 GetUsage 失败时拿
 	// **单批次** CreditsCharged 直接对照月配额——调度器按批调用时该值只是
-	// 本批用量，系统性少开超额账单。修法：降级时先把本批用量归并进
-	// consumption 所在月度周期的累计值（bill cycle 读取-合并），保证
-	// 「对照月配额的分母永远是整周期口径」；归并不出已知累计时才退回
-	// 本批值，并在元数据里如实标注 usage_source 供对账甄别。
+	// 本批用量，系统性少开超额账单。
+	// 现状口径（2026-11-29 审计晚轮订正注释虚报）：GetUsage 可用时读整周期
+	// 键（billCycle，与 quota manager 建键同窗）＝主路径整周期口径成立；
+	// GetUsage 失败时**无法**凭空取得周期内其它批次的量（quota manager 接口
+	// 没有「读旧值再归并」的事务面），降级只能退回本批值对照月配额——
+	// 该局限由 usage_source=fallback_batch 如实标注，供对账甄别与补账。
+	// 彻底修法＝quota manager 增加「读-改-写归并」接口（登记待 owner）。
 	period := TimePeriod{
 		Start: consumption.PeriodStart,
 		End:   consumption.PeriodEnd,
@@ -229,18 +233,18 @@ func (e *TokenPlanEngine) Calculate(ctx context.Context, consumption *Consumptio
 		EngineName:  e.Name(),
 		BillingMode: ModeTokenPlan,
 		Metadata: map[string]interface{}{
-			"plan_id":         e.PlanID,
-			"plan_name":       e.PlanName,
-			"monthly_quota":   e.MonthlyQuota,
-			"total_used":      totalUsed,
-			"usage_source":    usageSource,
-			"overage_amount":  overageAmount,
-			"base_fee":        baseFee,
-			"overage_fee":     overageFee,
-			"quota_remaining": e.MonthlyQuota - totalUsed,
+			"plan_id":           e.PlanID,
+			"plan_name":         e.PlanName,
+			"monthly_quota":     e.MonthlyQuota,
+			"total_used":        totalUsed,
+			"usage_source":      usageSource,
+			"overage_amount":    overageAmount,
+			"base_fee":          baseFee,
+			"overage_fee":       overageFee,
+			"quota_remaining":   e.MonthlyQuota - totalUsed,
 			"quota_utilization": float64(totalUsed) / float64(e.MonthlyQuota) * 100,
-			"period_start":    consumption.PeriodStart.Format("2006-01-02"),
-			"period_end":      consumption.PeriodEnd.Format("2006-01-02"),
+			"period_start":      consumption.PeriodStart.Format("2006-01-02"),
+			"period_end":        consumption.PeriodEnd.Format("2006-01-02"),
 		},
 	}
 
@@ -391,7 +395,7 @@ func FromConfigTokenPlan(config *BillingConfig, quotaManager QuotaManager) (*Tok
 // 根据预估使用量计算账单，帮助客户选择合适的套餐。
 func (e *TokenPlanEngine) EstimateMonthlyBill(estimatedUsage int64) *BillingResult {
 	baseFee := float64(e.BasePrice) / 100.0
-	
+
 	var overageAmount int64
 	var overageFee float64
 
@@ -429,13 +433,13 @@ func (e *TokenPlanEngine) EstimateMonthlyBill(estimatedUsage int64) *BillingResu
 		EngineName:  e.Name(),
 		BillingMode: ModeTokenPlan,
 		Metadata: map[string]interface{}{
-			"plan_id":             e.PlanID,
-			"plan_name":           e.PlanName,
-			"monthly_quota":       e.MonthlyQuota,
-			"estimated_usage":     estimatedUsage,
-			"estimated_overage":   overageAmount,
-			"quota_utilization":   float64(estimatedUsage) / float64(e.MonthlyQuota) * 100,
-			"is_estimate":         true,
+			"plan_id":           e.PlanID,
+			"plan_name":         e.PlanName,
+			"monthly_quota":     e.MonthlyQuota,
+			"estimated_usage":   estimatedUsage,
+			"estimated_overage": overageAmount,
+			"quota_utilization": float64(estimatedUsage) / float64(e.MonthlyQuota) * 100,
+			"is_estimate":       true,
 		},
 	}
 }
