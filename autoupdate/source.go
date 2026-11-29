@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -44,6 +45,11 @@ type RemoteRelease struct {
 
 	BinaryURL    string `json:"binary_url,omitempty"`
 	BinarySHA256 string `json:"binary_sha256,omitempty"`
+	// ManifestError 是服务端 manifest 的显式缺口说明（如 platform=gateway
+	// 裸二进制未登记）。maintain 对制品缺失不回 HTTP 错误而是 200+error 字段，
+	// 这里带上它，让安装失败的报错直指真实原因（登记缺失），而不是
+	// 降级成「no sha256 available」。
+	ManifestError string `json:"manifest_error,omitempty"`
 	// ConfigUpdates 是该版本要求应用的主机配置变更（新增/强制更新）。
 	// 旧服务端不下发 ⇒ nil，安装器跳过配置步骤（行为与旧版一致）。
 	ConfigUpdates []EnvConfigUpdate `json:"config_updates,omitempty"`
@@ -128,6 +134,9 @@ type manifestResponse struct {
 	BinaryURL    string `json:"binary_url"`
 	BinarySHA256 string `json:"binary_sha256"`
 	Changelog    string `json:"changelog"`
+	// Error 是服务端的显式缺口说明（如裸二进制未登记 platform=gateway 制品）。
+	// 旧服务端无此字段 ⇒ 空串，行为不变。
+	Error string `json:"error,omitempty"`
 	// ConfigUpdates：主机配置变更指令（新增/强制更新），maintain 发版中心
 	// 下发；旧服务端无此字段 ⇒ 解码为 nil，安装按无配置变更处理。
 	ConfigUpdates []EnvConfigUpdate `json:"config_updates,omitempty"`
@@ -148,6 +157,12 @@ func (s *HTTPRemoteSource) Latest(ctx context.Context, currentVersion string, cu
 	q := url.Values{}
 	q.Set("current_version", currentVersion)
 	q.Set("channel", string(channel))
+	// 本机平台：服务端 latest 的 sha256/size_mb 按平台选制品填充
+	// （此前服务端固定 linux-amd64，darwin 检索拿不到摘要）。带上后
+	// 服务端返回与本机匹配的裸二进制摘要；安装的权威校验仍是 manifest
+	// 的 binary_sha256，这里只是检索层参考值。
+	q.Set("platform", runtime.GOOS)
+	q.Set("arch", runtime.GOARCH)
 	if currentBuildSeq > 0 {
 		// 部分服务端按 build_seq 比较；带上它可以让服务端少做一次版本号反推。
 		q.Set("build_seq", fmt.Sprintf("%d", currentBuildSeq))
@@ -197,6 +212,7 @@ func (s *HTTPRemoteSource) Latest(ctx context.Context, currentVersion string, cu
 	if err := json.Unmarshal(manifestBody, &mf); err == nil {
 		rel.BinaryURL = mf.BinaryURL
 		rel.BinarySHA256 = mf.BinarySHA256
+		rel.ManifestError = mf.Error
 		rel.ConfigUpdates = mf.ConfigUpdates
 		if mf.Changelog != "" && rel.ReleaseNotes == "" {
 			rel.ReleaseNotes = mf.Changelog
