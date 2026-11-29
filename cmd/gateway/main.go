@@ -3400,6 +3400,9 @@ func main() {
 	// ★ W1：billing retry worker 的停机句柄（下方 maas 块赋值；shutdown 序列
 	//   调用）。nil = worker 未启动，Stop 分支自然跳过。
 	var billingRetryWorkerStop context.CancelFunc
+	// 2026-11-29 P1 Task 4：billing cron jobs 的停机句柄（下方 billing 块赋值；
+	// shutdown 序列调用 Stop）。nil = cron 未启动，Stop 分支自然跳过。
+	var billingCronJobs *billing.CronJobs
 	if dbConn != nil && dbConn.Enabled() {
 		toolRegistry = registry.NewToolRegistry(dbConn.Pool(), slog.Default())
 		adapter := registry.NewAdapter(toolRegistry)
@@ -3665,6 +3668,23 @@ func main() {
 					"l2_redis", billingRedisRaw != nil,
 					"quota", billingStack.QuotaManager != nil,
 					"packs", "db-backed")
+
+				// 2026-11-29 P0 Task 3: 数据面接线（分层计费组件注入 chatHandler）。
+				// messagesHandler 与 responsesHandler 是 chatHandler 的薄包装，
+				// 自动继承其 billing 组件（通过 h.chatHandler 委托调用）。
+				// 降级语义：组件为 nil ⇒ 请求继续（fail-open），loadBillingConfig 返回 nil。
+				if chatHandler != nil {
+					chatHandler.SetBillingComponents(billingStack.Loader, billingStack.QuotaManager, billingStack.PackManager)
+					slog.Info("billing data plane wired",
+						"handlers", []string{"chat", "messages", "responses"},
+						"loader", billingStack.Loader != nil,
+						"quota", billingStack.QuotaManager != nil)
+				}
+
+				// 2026-11-29 P1 Task 4: 启动定时任务（配额重置/增值包过期/热配置预加载）。
+				// 至少一个组件非 nil 才启动 cron 循环；全部为 nil 时返回 no-op 句柄。
+				// lister 和 preloader 都指向同一个 Loader（实现了 TenantLister 接口）。
+				billingCronJobs = billing.SetupCronJobs(billingStack.Loader, billingStack.Loader, billingStack.QuotaManager, billingStack.PackManager)
 			} else {
 				// 兜底形态：db-only（管理面各端点按组件缺失各自 503）。
 				slog.Warn("billing stack setup failed; falling back to db-only surface", "error", stackErr)
@@ -9778,6 +9798,10 @@ func main() {
 		//   退出，在途批最多再跑一个 processOnce 的 5s 超时窗口）。
 		if billingRetryWorkerStop != nil {
 			billingRetryWorkerStop()
+		}
+		// 2026-11-29 P1 Task 4：停 billing cron jobs（关闭 ticker，等待当前任务完成）。
+		if billingCronJobs != nil {
+			billingCronJobs.Stop()
 		}
 		// R47：停 sticky 负载滑窗的 sweep goroutine（sync.Once 幂等）。
 		if stickyLoadTrackerForShutdown != nil {

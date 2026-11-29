@@ -139,3 +139,50 @@ func DesiredMaps(cs []ComposedPlugin) (map[string]bool, map[string]map[string]an
 	}
 	return on, cfg
 }
+
+// SavePluginsFile writes plugins.yml atomically (tmp + rename, 0644).
+// Caller must have loaded and mutated the file (LoadPluginsFile → mutate → save);
+// a missing file is created fresh.
+func SavePluginsFile(path string, f PluginsFile) error {
+	b, err := yaml.Marshal(&f)
+	if err != nil {
+		return fmt.Errorf("plugins.yml marshal: %w", err)
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return fmt.Errorf("plugins.yml write tmp: %w", err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("plugins.yml rename: %w", err)
+	}
+	return nil
+}
+
+// UpsertPluginConfig sets one plugin's config row in f, preserving preset and
+// other rows. Rows carry explicit config keys only (Config is the operator's
+// override; effective values are Defaults ⊕ preset ⊕ row at ComposeDesired).
+func UpsertPluginConfig(f *PluginsFile, id string, config map[string]any) {
+	for i := range f.Plugins {
+		if f.Plugins[i].ID == id {
+			f.Plugins[i].Config = config
+			return
+		}
+	}
+	f.Plugins = append(f.Plugins, PluginsRow{ID: id, Config: config})
+}
+
+// ResolvePluginsYMLPath mirrors reconcilePluginsFromYML's discovery: beside the
+// plugins dir first, then inside it. Returns the winning path (either may not
+// exist yet — creation lands on SavePluginsFile's caller).
+func ResolvePluginsYMLPath(pluginsDir string) string {
+	beside := DefaultPluginsYMLPath(pluginsDir)
+	if _, err := os.Lstat(beside); err == nil {
+		return beside
+	}
+	inside := filepath.Join(pluginsDir, "plugins.yml")
+	if _, err := os.Lstat(inside); err == nil {
+		return inside
+	}
+	return beside
+}
