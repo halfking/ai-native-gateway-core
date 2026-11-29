@@ -201,6 +201,8 @@ func (m *mockConfigLoader) ListTenantsByMode(ctx context.Context, mode BillingMo
 // mockPackManager 是用于测试的 pack manager stub。
 type mockPackManager struct {
 	expireCalled bool
+	// expiredTenants 记录每次 ExpirePacks 收到的 tenantID（A-7 判据用）。
+	expiredTenants []string
 }
 
 func (m *mockPackManager) GetPacks(ctx context.Context, tenantID string) ([]*Pack, error) {
@@ -225,6 +227,7 @@ func (m *mockPackManager) AddPack(ctx context.Context, pack *Pack) error {
 
 func (m *mockPackManager) ExpirePacks(ctx context.Context, tenantID string) error {
 	m.expireCalled = true
+	m.expiredTenants = append(m.expiredTenants, tenantID)
 	return nil
 }
 
@@ -239,9 +242,9 @@ func TestResetMonthlyQuotas(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		mock := &mockQuotaManager{}
 		mockLoader := &mockConfigLoader{tenants: []string{"tenant-a", "tenant-b"}}
-		
+
 		resetMonthlyQuotas(mockLoader, mock)
-		
+
 		if !mock.resetCalled {
 			t.Error("expected ResetQuota to be called")
 		}
@@ -249,7 +252,7 @@ func TestResetMonthlyQuotas(t *testing.T) {
 			t.Errorf("expected 2 reset calls, got %d", mock.resetCount)
 		}
 	})
-	
+
 	t.Run("nil_loader", func(t *testing.T) {
 		mock := &mockQuotaManager{}
 		resetMonthlyQuotas(nil, mock)
@@ -257,13 +260,13 @@ func TestResetMonthlyQuotas(t *testing.T) {
 			t.Error("expected no reset calls when loader is nil")
 		}
 	})
-	
+
 	t.Run("nil_quota_manager", func(t *testing.T) {
 		mockLoader := &mockConfigLoader{tenants: []string{"tenant-a"}}
 		resetMonthlyQuotas(mockLoader, nil)
 		// Should log warning and return early
 	})
-	
+
 	t.Run("no_tenants", func(t *testing.T) {
 		mock := &mockQuotaManager{}
 		mockLoader := &mockConfigLoader{tenants: []string{}}
@@ -275,10 +278,46 @@ func TestResetMonthlyQuotas(t *testing.T) {
 }
 
 // TestCheckExpiredPacks 测试过期检查函数。
+//
+// ★ 12h 审计轮 A-7：旧实现传**空 tenantID** ⇒ DBPackManager 的
+//
+//	`WHERE tenant_id = $1` 匹配不到任何真实租户 ⇒ **过期增值包永远清不掉**，
+//	而 cron 仍打印「completed」（假成功）。修法：逐租户调用。
+//	⇒ 判据钉住「收到的是**真实租户 id**、且每个租户都被调用一次」。
 func TestCheckExpiredPacks(t *testing.T) {
-	mock := &mockPackManager{}
-	checkExpiredPacks(mock)
-	if !mock.expireCalled {
-		t.Error("expected ExpirePacks to be called")
-	}
+	t.Run("逐租户过期", func(t *testing.T) {
+		mock := &mockPackManager{}
+		lister := &mockConfigLoader{tenants: []string{"tenant-a", "tenant-b"}}
+		checkExpiredPacks(lister, mock)
+		if !mock.expireCalled {
+			t.Fatal("expected ExpirePacks to be called")
+		}
+		if len(mock.expiredTenants) != 2 {
+			t.Fatalf("ExpirePacks 调用次数 = %d，期望 2（每个 booster_pack 租户一次）", len(mock.expiredTenants))
+		}
+		for _, id := range mock.expiredTenants {
+			if id == "" {
+				t.Fatal("A-7 回归：ExpirePacks 收到了空 tenantID ⇒ `WHERE tenant_id=''` " +
+					"匹配不到任何真实租户 ⇒ 过期增值包永远清不掉")
+			}
+		}
+	})
+
+	t.Run("没有租户时不调用", func(t *testing.T) {
+		mock := &mockPackManager{}
+		lister := &mockConfigLoader{tenants: []string{}}
+		checkExpiredPacks(lister, mock)
+		if mock.expireCalled {
+			t.Error("无 booster_pack 租户时不得调用 ExpirePacks")
+		}
+	})
+
+	t.Run("组件缺失时安全返回", func(t *testing.T) {
+		mock := &mockPackManager{}
+		checkExpiredPacks(nil, mock)
+		checkExpiredPacks(&mockConfigLoader{tenants: []string{"t"}}, nil)
+		if mock.expireCalled {
+			t.Error("组件缺失时不得调用 ExpirePacks")
+		}
+	})
 }

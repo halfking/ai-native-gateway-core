@@ -151,7 +151,27 @@ func compileGateGo(root string, timeout time.Duration, args ...string) (string, 
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = root
 	cmd.Env = gocache.Env(root, compileGateCachePurpose)
+	// ★ 2026-11-30 12h 审计轮 F3：按**仓内钉死的 macOS 口径**执行。
+	//   仓内硬约定（verify.sh 顶部 + tests/verify_cgo_convention_test.sh 钉住
+	//   「export 必须在前 60 行内」）：Darwin 上一切 go 验证钉 cgo=0 —— 因为
+	//   本机 `go build ./...` 曾因 tapi/clang 链接步 RC=1。⇒ 本门不钉 ⇒ 红的
+	//   可能来自**宿主工具链**而不是被测代码 ⇒ 违反本门自己写的「红的原因要
+	//   指向真正的原因」。
+	//   ★ 只在 Darwin 上钉（Linux/CI 不碰 ⇒ 全局钉 0 会让 6 个 lite/sqlite
+	//   包整片红，见 verify_cgo_convention_test.sh 的说明）。
+	if runtime.GOOS == "darwin" {
+		cmd.Env = append(cmd.Env, "CGO_ENABLED=0")
+	}
 	cmd.WaitDelay = 30 * time.Second
+
+	// ★ 2026-11-30 12h 审计轮 F4：**进程组**收口。
+	//   ctx 到期时 exec 只 kill **直接子进程**（go），而 go 自己派生的
+	//   compiler/linker/clang **孙进程**可以留孤儿 ⇒ 孤儿进程继续吃 CPU/内存。
+	//   仓内已有**实测证明必要的现成范式**（scripts/ursmcheck/
+	//   census_cmd_timeout_unix_test.go：「两道保险缺一不可」，实测「挂了
+	//   120s ctx 超时之后，测试二进制**仍然活着**」）⇒ 直接复用，不新造。
+	censusPrepareCmd(cmd)
+	cmd.Cancel = func() error { return censusKillGroup(cmd) }
 
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() == context.DeadlineExceeded {
@@ -278,10 +298,52 @@ func TestCompileGateBuildAllPackages(t *testing.T) {
 
 	after := compileGateRootExecutables(t, root)
 	if added := compileGateNewExecutables(before, after); len(added) > 0 {
-		t.Fatalf("★ ★★ 构建在仓根留下了可执行产物 ★★ ⇒ ⇒ 构建后**多出**了 %d 个：\n%s",
+		// ★ 2026-11-30 12h 审计轮 F2：**中性归因**。
+		//   旧文案把「仓根多出可执行文件」直接归因给「构建」⇒ ★ 但本仓是
+		//   **多车道共享树** ⇒ 并行车道的 `go build -o ./x ./cmd/...` 也会
+		//   在仓根造出可执行文件 ⇒ ⇒ 旧文案会把**别人的**产物算到本门头上
+		//   ⇒ ⇒ 假红 + 误归因（★ 仓内纪律：★ 红的归因要指向真正的原因）。
+		//   新文案：说明「多出了什么」＋「可能来自并发车道」＋ 给出定位命令。
+		t.Fatalf("★ ★★ 构建窗口内仓根**多出**了 %d 个可执行产物 ★★ ⇒ ⇒ 树被污染：\n%s\n"+
+			"★ 注意：★ 本仓是多车道共享树 ⇒ ⇒ 这些产物**可能来自并发车道**的 "+
+			"`go build -o ./x ./cmd/...`（★ 本门的 `go build ./...` 本身**不会**产出文件）★ "+
+			"⇒ ⇒ 请先用 `ls -la <file>` 的 mtime 判断归属，★ 别直接归因给构建：",
 			len(added), strings.Join(added, "\n"))
 	}
 	t.Logf("★ 编译面通过：`go build ./...` 退出 0；★ 仓根**无新增**可执行产物（★ 构建前 %d 个）", len(before))
+}
+
+// TestCompileGateExecutableDetectorHasTeeth —— G5 的**量具自证**。
+//
+// ★ ★★ **为什么需要这一条**（12h 审计轮 F1）：★ `go build ./...` 是**多条包**
+// ★★ 构建 ⇒ ★★ `go help build` 明写「discards the resulting object」⇒ ⇒
+// ★★ **这条命令本身不可能在仓根留下产物** ⇒ ⇒ G5 对**本命令**恒绿 ⇒ ⇒
+// ★★ 「G5 是恒绿门」这件事必须**如实可知**，而不是让人以为它覆盖了产物面。
+//
+// ★ 本条给出**诚实的边界**：★ G5 的**探测器**（前后取差集）有牙 —— 它能
+// ★ 抓到真实新增的可执行文件（下面用真造一个来证明）★ ⇒ ★ 只是**被测命令**
+// ★ 造不出产物 ⇒ ★ G5 的真实价值是「**挡住将来把构建改成会落产物的形态**」
+// ★（★ 如 `go build -o ./gateway ./cmd/gateway`）★ ⇒ ★ 而不是「证明了本次
+// ★ 构建没落产物」。
+func TestCompileGateExecutableDetectorHasTeeth(t *testing.T) {
+	root := compileGateRepoRoot(t)
+
+	before := compileGateRootExecutables(t, root)
+
+	// 真造一个可执行文件在仓根（★ 造完即删 ⇒ 不污染树）。
+	probe := filepath.Join(root, ".compile_gate_probe_executable")
+	if err := os.WriteFile(probe, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatalf("造探测器夹具失败：%v", err)
+	}
+	defer os.Remove(probe)
+
+	after := compileGateRootExecutables(t, root)
+	added := compileGateNewExecutables(before, after)
+	if len(added) != 1 || added[0] != ".compile_gate_probe_executable" {
+		t.Fatalf("★ G5 的探测器**没有牙**：★ 仓根多出一个可执行文件时它应当报出 1 条，★ 实得 %v",
+			added)
+	}
+	t.Logf("★ G5 探测器自证通过：★ 真造的可执行文件被检出（★ %v）", added)
 }
 
 // TestCompileGateTypeChecksTestFiles —— G3：★ 编译面（**测试文件**）。

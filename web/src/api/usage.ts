@@ -595,6 +595,14 @@ export interface TopRankingsResponse {
 export interface TopRankingsFilters {
   /** 租户过滤（仅管理员档有租户选择器；与趋势序列同名同义）。 */
   tenant_id?: string | null
+  /** ★ 12h 审计轮 B-8：组织维度（与趋势序列同名同义）。
+   *   ★ 后端排行路由**早就支持** org_id/user_id（admin/usage_trend_v2.go:44-50
+   *   把它们落到 query.OrgID/query.UserID，排行分支复用同一份 query），
+   *   但前端排行请求一直没传 ⇒ 带 ?org= 深链时「上半屏图表+9 卡按 org 过滤、
+   *   下半屏 6 张排行卡是全租户」⇒ 同一屏两副口径。 */
+  org_id?: string | null
+  /** ★ B-8：使用者维度（与趋势序列同名同义）。 */
+  user_id?: string | null
   provider_id?: number | null
   api_key_id?: number | null
   model?: string[] | null
@@ -606,6 +614,8 @@ export interface TopRankingsFilters {
 export function getTopRankings(time: BoardTimeQuery, usersLimit = 10, filters: TopRankingsFilters = {}) {
   const qs = usageTimeQs(time)
   if (filters.tenant_id) qs.set('tenant_id', filters.tenant_id)
+  if (filters.org_id) qs.set('org_id', filters.org_id)
+  if (filters.user_id) qs.set('user_id', filters.user_id)
   if (filters.provider_id) qs.set('provider_id', String(filters.provider_id))
   if (filters.api_key_id) qs.set('api_key_id', String(filters.api_key_id))
   for (const m of filters.model ?? []) {

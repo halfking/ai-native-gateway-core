@@ -23,6 +23,13 @@ type SettingsSaver interface {
 // Reconcile skips re-apply for already-Active plugins (reconcile.go), so a
 // running plugin picks up new config on its next restart/re-mount — no
 // surprise restarts from a settings save.
+// maxSettingsBodyBytes 插件设置保存的请求体上限（12h 审计轮 D-12）。
+//
+// ★ 依据：插件设置是「配置」而不是「数据」——正常体积在 KB 级；1 MiB 已经
+//
+//	宽松到能装下任何合理配置，同时把「一个超大 JSON 吃满内存」的面关掉。
+const maxSettingsBodyBytes = 1 << 20 // 1 MiB
+
 func SettingsSaveHandler(saver SettingsSaver) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPut {
@@ -39,6 +46,12 @@ func SettingsSaveHandler(saver SettingsSaver) http.Handler {
 		var body struct {
 			Config map[string]any `json:"config"`
 		}
+		// ★ 12h 审计轮 D-12（子项）：请求体**无上限**。
+		//   D-1 把该路由挂上后，这个端点**首次对外可达** ⇒ 无上限的请求体
+		//   变成最容易被外部触发的点（一个超大 JSON 就能让网关吃满内存）。
+		//   ★ 只加「体量上限」这一半 —— 「是否允许未知顶层字段」是**对外
+		//   兼容策略**（属 owner 决策，本轮不动）。
+		r.Body = http.MaxBytesReader(w, r.Body, maxSettingsBodyBytes)
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			http.Error(w, "invalid body: "+err.Error(), http.StatusBadRequest)
 			return

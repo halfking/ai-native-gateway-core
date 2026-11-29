@@ -3,6 +3,7 @@ package ir
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -108,8 +109,13 @@ func SerializeAnthropic(req *InternalRequest) ([]byte, error) {
 
 	// Tool choice
 	if req.ToolChoice != nil {
-		// 未知/空形态返回 nil ⇒ 不写键（写 null 同样会被 Anthropic 以 400 拒绝）。
-		if tc := serializeAnthropicToolChoice(req.ToolChoice); tc != nil {
+		// 空形态返回 nil ⇒ 不写键（写 null 同样会被 Anthropic 以 400 拒绝）；
+		// 未知非空形态 ⇒ **本地报错**（12h 审计轮：不得静默放宽客户端要的约束）。
+		tc, err := serializeAnthropicToolChoice(req.ToolChoice)
+		if err != nil {
+			return nil, err
+		}
+		if tc != nil {
 			out["tool_choice"] = tc
 		}
 	}
@@ -968,6 +974,15 @@ func sanitizeInputSchema(schema any) any {
 	return schemaMap
 }
 
+// ErrUnsupportedToolChoice 表示 tool_choice 的形态在本出口协议上**无法表达**
+// （12h 审计轮 2026-11-30）。
+//
+// ★ 为什么要一个可判别的 sentinel：调用方（domains/streaming/executors/
+//
+//	executor_anthropic.go）要把它判成**客户端问题** ⇒ 不降级凭据状态
+//	（别让一个坏请求把好凭据打进熔断）。
+var ErrUnsupportedToolChoice = errors.New("ir: unsupported tool_choice")
+
 // serializeAnthropicToolChoice converts IR ToolChoice to Anthropic format.
 //
 // Anthropic Messages API 的 tool_choice 只接受**对象**形态
@@ -977,30 +992,49 @@ func sanitizeInputSchema(schema any) any {
 // convertChatToolChoiceToAnthropic（一直输出对象）分叉；自适应协议把 claude
 // 族解析到 anthropic-messages 出口后，OpenAI 形态客户端的 tool_choice:"auto"
 // 全部走到这里（供应商 36 生产实测：2026-11-28 20:48–23:27 共 283 次 400）。
-// 未知/空形态返回 nil，由调用方整键省略。
-func serializeAnthropicToolChoice(tc *ToolChoice) any {
+//
+// ★ 2026-11-30 12h 审计轮：**空类型**（""）⇒ 省略键（本来就没有约束可丢，
+//
+//	写 null 同样被上游 400）；★ **未知但非空的类型** ⇒ **本地报错**，不再
+//	静默省略。理由：省略键 ⇒ 上游收到「无 tool_choice」⇒ **客户端要的约束
+//	被静默放宽**（例如 OpenAI 的 tool_choice:{"type":"custom","allowed_tools":[...]}
+//	在 Anthropic 出口上完全失效）⇒ 客户端以为强制了工具、实际没有 ⇒ 比响亮
+//	失败更危险。旧实现对未知类型返回裸字符串 ⇒ 上游 400（响亮失败）；本轮
+//	把那个响亮失败恢复成本地错误（错误信息更准，且不消耗一次上游往返）。
+func serializeAnthropicToolChoice(tc *ToolChoice) (any, error) {
 	if tc == nil {
-		return nil
+		return nil, nil
 	}
 
 	switch tc.Type {
+	case "":
+		// 空类型 = 没有约束 ⇒ 省略键（调用方不写该键）。
+		return nil, nil
 	case "auto", "none", "any":
-		return map[string]any{"type": tc.Type}
+		return map[string]any{"type": tc.Type}, nil
 	case "required":
-		return map[string]any{"type": "any"} // Anthropic uses "any" for required
+		return map[string]any{"type": "any"}, nil // Anthropic uses "any" for required
 	case "tool", "function":
 		// GAP-2 (Wave5, 2026-09-22): "tool" 是 Anthropic 方言（ParseAnthropic
 		// 存原样），"function" 是 OpenAI 方言（ParseOpenAI 存原样 type）。
 		// 旧实现无 "function" 分支，落到末尾 return tc.Type 输出裸字符串
 		// "function"——非合法 Anthropic 形态。serializeOpenAIToolChoice 对
 		// 反方向（"tool"→OpenAI function 形态）已有对称映射，此处补齐镜像。
+		if tc.Name == "" {
+			// ★ 12h 审计轮：命名工具**必须**有名字。旧实现产出
+			//   {"type":"tool","name":""} ⇒ 上游 400，且错误来自上游、客户端
+			//   不知道是自己的哪个字段错了。改为本地明确报错。
+			return nil, fmt.Errorf("%w: tool_choice type %q requires a non-empty name",
+				ErrUnsupportedToolChoice, tc.Type)
+		}
 		return map[string]any{
 			"type": "tool",
 			"name": tc.Name,
-		}
+		}, nil
 	}
 
-	return nil
+	return nil, fmt.Errorf("%w: %q (anthropic accepts auto|any|none|tool)",
+		ErrUnsupportedToolChoice, tc.Type)
 }
 
 // cacheControlToMap renders one cache_control marker, keeping ttl so a 1h

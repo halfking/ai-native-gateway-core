@@ -1,16 +1,22 @@
 # 2026-11-29 P1 Task 6: 分层计费告警规则（billing-next-steps 任务 6）
 #
+# ★ 2026-11-30 12h 审计轮 A-14：**本文件从仓根搬进 deploy/prometheus/alerts/**。
+#   原因：仓根那份文件**全仓零引用**，而 Prometheus 的 rule_files 只装载
+#   `/etc/prometheus/rules/*.yml` 与 `/etc/prometheus/alerts/*.yml|.yaml`
+#   （deploy/prometheus/prometheus.yml:17-20），且 deploy/prometheus/docker-compose.yml
+#   只挂载 `./alerts:/etc/prometheus/alerts:ro` ⇒ 仓根那份**从未被装载**。
+#   搬进本目录后随 compose 自动装载 ⇒ 告警面从「文件存在」变成「真在跑」。
+#
 # 本文件定义分层计费系统的 Prometheus 告警规则，包括：
 #   1. 配额使用率告警（>80% 警告，>95% 严重）
 #   2. 缓存命中率告警（<70% 警告，<50% 严重）
 #   3. 使用量记录失败率告警
 #   4. 增值包余额不足告警
+#   5. ★ 2026-11-30 A-6 补：分层计费**闸**的 fail-open / 未装配告警
 #
-# 部署方式：
-#   将本文件放置到 Prometheus 配置目录（如 /etc/prometheus/rules/）
-#   在 prometheus.yml 中引用：
-#     rule_files:
-#       - "/etc/prometheus/rules/prometheus_alerts_billing.yml"
+# 部署方式（已由 deploy/prometheus/docker-compose.yml 自动装载）：
+#   - compose：./alerts 挂载到 /etc/prometheus/alerts ⇒ 本文件自动装载
+#   - 裸机：把本文件放到 /etc/prometheus/alerts/（rule_files 已含 *.yml）
 #
 # 告警路由建议：
 #   - severity: warning → 钉钉/企微通知，非工作时间静音
@@ -196,10 +202,16 @@ groups:
           runbook_url: "https://wiki.example.com/runbooks/billing-cache-unavailable"
 
       # 配额管理器不可用（记录失败持续告警）
+      #
+      # ★ 2026-11-30 12h 审计轮 A-5：原先本规则的 absent() 臂与「使用率
+      #   指标永不写入」捆绑 ⇒ **永久常亮**（常亮告警会淹没真告警）。
+      #   修法：① 分母（monthly_quota）已接通 ⇒ 使用率指标会真实写出 ⇒
+      #   absent() 只在「**整个配额面没有任何数据**」时才为 1（这本身值得
+      #   一条 warning，但它不是「配额管理器挂了」）；
+      #   ② **critical 臂只保留真故障信号**（记账错误率）⇒ 恒真恒假的
+      #   absent() 从 critical 规则里移出。
       - alert: BillingQuotaManagerDown
         expr: |
-          absent(billing_quota_usage_ratio) == 1
-          or
           rate(billing_usage_record_errors_total{mode="token_plan"}[5m]) > 1
         for: 10m
         labels:
@@ -210,3 +222,76 @@ groups:
           summary: "配额管理器不可用"
           description: "配额管理器无法正常工作，token_plan 租户的配额统计将不准确。请检查 Redis 连接状态和配额管理器日志。"
           runbook_url: "https://wiki.example.com/runbooks/billing-quota-manager-down"
+
+      # 配额使用率指标完全缺席（可观测性缺口，warning 级）
+      #
+      # ★ A-5：分母接通前，本条件**恒为 1** ⇒ 曾经的永久常亮源之一。
+      #   现在它只在「**一个 token_plan 租户的配额上限都拿不到**」时为 1
+      #   ⇒ 表达的是「配额面没有数据」（配置/采集问题），而不是「服务挂了」。
+      - alert: BillingQuotaMetricsAbsent
+        expr: absent(billing_quota_usage_ratio) == 1
+        for: 10m
+        labels:
+          severity: warning
+          component: billing
+          subsystem: quota_manager
+        annotations:
+          summary: "配额使用率指标缺席"
+          description: "billing_quota_usage_ratio 完全没有数据 ⇒ 配额使用率/剩余量告警当前无效。请检查 billing_configs.engine_config.monthly_quota 是否配置、以及 billing 指标采集 cron 是否在跑。"
+          runbook_url: "https://wiki.example.com/runbooks/billing-quota-manager-down"
+
+  # ★ 2026-11-30 12h 审计轮 A-6：分层计费**闸**（BillingStackGate）的告警。
+  #
+  # ★ 为什么必须补这一组：A-6 落地时新增了三个指标
+  #   （billing_gate_requests_total{result} / billing_gate_failures_total{stage} /
+  #    billing_gate_active），**但仓内零告警规则引用它们** ⇒ 「运营侧无任何
+  #   信号」只修了一半：指标写得出来，却**永远不会自动告警**（要人工建看板）。
+  - name: billing_gate
+    interval: 60s
+    rules:
+      # 闸 fail-open（配置加载/引擎构建/算账失败 ⇒ 放行且不计费）
+      #
+      # ★ 这条是「**分层计费没生效但流量照走**」的唯一信号 ⇒ 计费缺口发生时
+      #   运营侧第一次能看见（此前只有一行 slog.Warn）。
+      - alert: BillingGateFailOpen
+        expr: sum(rate(billing_gate_requests_total{result="fail_open"}[5m])) > 0
+        for: 2m
+        labels:
+          severity: warning
+          component: billing
+          subsystem: gate
+        annotations:
+          summary: "分层计费闸持续 fail-open（放行且不计费）"
+          description: "过去 5 分钟内分层计费闸有 {{ $value | printf \"%.2f\" }} 次/秒 的 fail-open（配置加载失败 / 引擎构建失败 / 算账失败）⇒ 这些请求**未被计费**。请检查 billing_configs 可读性与 billing 组件装配日志。"
+          runbook_url: "https://wiki.example.com/runbooks/billing-gate-fail-open"
+
+      # 闸彻底没装配（billing_gate_active == 0）
+      #
+      # ★ A-20：SetupStack 失败时闸静默失活 ⇒ 现在显式记 0 ⇒ 本规则能看见。
+      - alert: BillingGateInactive
+        expr: billing_gate_active == 0
+        for: 5m
+        labels:
+          severity: critical
+          component: billing
+          subsystem: gate
+        annotations:
+          summary: "分层计费闸未装配（数据面无计费闸）"
+          description: "billing_gate_active = 0 ⇒ 数据面**根本没有**分层计费闸（SetupStack 失败降级为 db-only）⇒ 全部流量不计费。请检查启动日志中的 'billing stack setup failed'。"
+          runbook_url: "https://wiki.example.com/runbooks/billing-gate-fail-open"
+
+      # 阻断形态生效（booster_pack 余额不足 ⇒ 请求被 402 阻断）
+      #
+      # ★ 这条是**预期内**的业务信号（不是故障）⇒ warning 级，便于运营区分
+      #   「闸在工作」与「闸在放行」。
+      - alert: BillingGateBlocking
+        expr: sum(rate(billing_gate_requests_total{result="blocked"}[10m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          component: billing
+          subsystem: gate
+        annotations:
+          summary: "分层计费闸正在阻断请求（余额不足）"
+          description: "过去 10 分钟内闸阻断了 {{ $value | printf \"%.2f\" }} 次/秒 的请求（booster_pack 余额不足）⇒ 这是配置明说的阻断合同，属预期行为；请确认租户是否需要充值。"
+          runbook_url: "https://wiki.example.com/runbooks/billing-quota-exhausted"

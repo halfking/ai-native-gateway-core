@@ -296,7 +296,12 @@ func TestResilientRedisCache_ErrorHandling(t *testing.T) {
 	t.Run("get with error", func(t *testing.T) {
 		_, err := cache.Get(ctx, "key1")
 		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "not found")
+		// ★ 12h 审计轮 A-9：旧断言要求错误串含 "not found" —— 那钉的正是
+		//   **把真 Redis 故障说成「没找到」**的掩盖形态（真故障与 miss 不可区分，
+		//   运维看到的是「not found」而不是「dial tcp ... failed」）。
+		//   新契约：miss 用 sentinel ErrBillingCacheMiss 表达；**真故障保留原始
+		//   原因**（可据此判断是拨号失败还是读超时）。
+		assert.Contains(t, err.Error(), "redis get")
 	})
 
 	t.Run("set with error", func(t *testing.T) {

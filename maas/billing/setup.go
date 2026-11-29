@@ -17,6 +17,7 @@ package billing
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -56,8 +57,11 @@ func SetupStack(pool *pgxpool.Pool, redisClient *redis.Client, l1Capacity int) (
 	var quota QuotaManager
 	if redisClient != nil {
 		l2 = NewResilientRedisCache(redisClient, "billing:", func(op string, err error) {
-			// 容错层读侧自吞降级；这里只留观测口（Redis 故障时才出现，量小）。
-			fmt.Printf("[billing-redis] op=%s err=%v\n", op, err)
+			// ★ 12h 审计轮 A-9：旧实现是**无条件** fmt.Printf ⇒ 每次 L2 miss
+			//   打一行 stdout（且与真 Redis 故障不可区分）。修法：① miss 已由
+			//   ErrBillingCacheMiss sentinel 排除（见 redis_cache.go）；② 本回调
+			//   改用 slog（结构化、可带 op/键域），不再裸打印到 stdout。
+			slog.Warn("billing redis degraded", "op", op, "error", err, "prefix", "billing:")
 		})
 		quota = NewRedisQuotaManager(redisClient)
 	}

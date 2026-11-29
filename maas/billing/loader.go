@@ -3,9 +3,13 @@ package billing
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
+	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -50,7 +54,17 @@ func (l *DatabaseConfigLoader) LoadByAPIKey(ctx context.Context, apiKey string) 
 		if err == nil && config != nil {
 			return config, nil
 		}
-		// 缓存未命中，继续从数据库加载
+		// ★ 12h 审计轮 A-9：「缓存的 L3 读函数**就是**本 loader 的 DB 读路径」
+		//   （setup.go 的多级缓存按键前缀分流到 loadFromDBByAPIKey）⇒ 缓存读到
+		//   「无此行」时，数据库**已经查过一遍**。旧实现在这里**再查一遍**
+		//   ⇒ 未接入分层的租户**每请求 2 次等价 DB 查询**（且错误路径不写缓存
+		//   ⇒ 永不复用）。修法：命中 pgx.ErrNoRows ⇒ 直接上抛缓存的错误
+		//   （它带着原始 sentinel，errors.Is 照常成立）⇒ 不再二次查询。
+		//   ★ 其它错误（Redis 故障/缓存层坏掉）**仍走**下面的直查 ⇒ 缓存层
+		//   故障时 DB 直查仍是兜底（行为不变）。
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
 	}
 
 	// 2. 从数据库查询
@@ -81,6 +95,11 @@ func (l *DatabaseConfigLoader) LoadByTenantID(ctx context.Context, tenantID stri
 		config, err := l.cache.Get(ctx, cacheKey)
 		if err == nil && config != nil {
 			return config, nil
+		}
+		// ★ 12h 审计轮 A-9：同 LoadByAPIKey —— 缓存的 L3 已经查过数据库 ⇒
+		//   「无此行」时不再二次查询（未接入分层的租户每请求 2 次等价查询）。
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
 		}
 	}
 
@@ -394,4 +413,63 @@ func (l *DatabaseConfigLoader) ListTenantsByMode(ctx context.Context, mode Billi
 	}
 
 	return tenantIDs, nil
+}
+
+// ListTenantQuotaLimits 列出各租户当前的**月度配额上限**（QuotaLimitLister 实现）。
+//
+// ★ 12h 审计轮 A-5：配额使用率指标的分母。RedisQuotaManager 只持有计数器
+//
+//	⇒ 拿不到上限 ⇒ 使用率永不写入、剩余量恒 0 ⇒ 两条 Prometheus 规则永久
+//	常亮。真值在 billing_configs.engine_config.monthly_quota（与引擎自己
+//	的 totalUsed > MonthlyQuota 同量纲）。
+//
+// ★ 只取**租户级**配置行（user_id IS NULL）⇒ 与 loadFromDBByTenant 的
+//
+//	WHERE 条件逐字一致 ⇒ 指标口径与引擎口径同源。
+//
+// ★ engine_config 是 jsonb 且由管理面自由填写 ⇒ 数值形态不可信 ⇒ 用正则
+//
+//	判形状后再 cast（否则一句 `::numeric` 就能让**整条查询**报错 ⇒ 采集
+//	全灭）；非数值一律按 0 处理（= 未知上限 ⇒ 不写该租户的指标）。
+func (l *DatabaseConfigLoader) ListTenantQuotaLimits(ctx context.Context, mode BillingMode) (map[string]int64, error) {
+	query := `
+		SELECT tenant_id,
+		       CASE WHEN (engine_config->>'monthly_quota') ~ '^[0-9]+(\.[0-9]+)?$'
+		            THEN (engine_config->>'monthly_quota')::numeric::text
+		            ELSE '0' END
+		FROM billing_configs
+		WHERE billing_mode = $1 AND user_id IS NULL
+	`
+
+	rows, err := l.pool.Query(ctx, query, mode)
+	if err != nil {
+		return nil, fmt.Errorf("query tenant quota limits: %w", err)
+	}
+	defer rows.Close()
+
+	limits := map[string]int64{}
+	for rows.Next() {
+		var tenantID string
+		var raw *string
+		if err := rows.Scan(&tenantID, &raw); err != nil {
+			return nil, fmt.Errorf("scan tenant quota limit: %w", err)
+		}
+		if raw == nil {
+			continue
+		}
+		v, perr := strconv.ParseFloat(*raw, 64)
+		if perr != nil {
+			// 形状已由 SQL 的正则把过 ⇒ 到这里说明数值溢出/格式异常 ⇒ 视为未知。
+			slog.Warn("billing loader: unparsable monthly_quota, treating as unknown",
+				"tenant_id", tenantID, "value", *raw, "error", perr)
+			continue
+		}
+		limits[tenantID] = int64(v)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate quota limit rows: %w", err)
+	}
+
+	return limits, nil
 }
