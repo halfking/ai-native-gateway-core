@@ -1,11 +1,78 @@
 package main
 
 import (
+	"fmt"
 	"log/slog"
+	"net/http"
 	"path/filepath"
 
 	"github.com/kaixuan/llm-gateway-go/plugin-runtime"
 )
+
+// pluginSettingsSaver implements pluginruntime.SettingsSaver: settings PUT
+// writes the plugins.yml row and re-reconciles (W2.4 settings save path).
+type pluginSettingsSaver struct {
+	byID       func(pluginID string) *pluginruntime.Manifest
+	manifests  []*pluginruntime.Manifest
+	pluginsDir string
+}
+
+func (s *pluginSettingsSaver) SaveAndReconcile(pluginID string, config map[string]any) (int, string) {
+	m := s.byID(pluginID)
+	if m == nil {
+		return http.StatusNotFound, "plugin not found: " + pluginID
+	}
+	schema := m.EffectiveSettingsSchema()
+	if schema == nil {
+		return http.StatusBadRequest, "plugin has no settings schema: " + pluginID
+	}
+	okConfig, err := schema.Validate(config)
+	if err != nil {
+		return http.StatusBadRequest, "config rejected by schema: " + err.Error()
+	}
+	ymlPath := pluginruntime.ResolvePluginsYMLPath(s.pluginsDir)
+	f, _, err := pluginruntime.LoadPluginsFile(ymlPath)
+	if err != nil {
+		return http.StatusInternalServerError, fmt.Sprintf("plugins.yml load failed: %v", err)
+	}
+	pluginruntime.UpsertPluginConfig(&f, pluginID, okConfig)
+	if err := pluginruntime.SavePluginsFile(ymlPath, f); err != nil {
+		return http.StatusInternalServerError, fmt.Sprintf("plugins.yml write failed: %v", err)
+	}
+	// 复用现有 reconciler 在位状态（Active 插件不重启，仅配置刷新）；legacy
+	// 无 yml 形态（reconciler 尚不存在）以当前 sup 兜底重建并接管。
+	rt := lastPluginReconciler
+	if rt == nil {
+		if sup := currentPluginSupervisor(); sup != nil {
+			driver := pluginruntime.SupervisorDriver{Sup: sup, Ready: waitForPluginReady}
+			rt = pluginruntime.NewReconciler(s.manifests, driver)
+			lastPluginReconciler = rt
+		}
+	}
+	if rt != nil {
+		cs := pluginruntime.ComposeDesired(s.manifests, f)
+		on, cfg := pluginruntime.DesiredMaps(cs)
+		rt.Reconcile(on, cfg)
+	}
+	slog.Info("plugin settings saved", "plugin", pluginID, "keys", len(okConfig), "path", ymlPath)
+	return http.StatusOK, "saved; reconciled"
+}
+
+// currentPluginSupervisor returns the supervisor created at startup (nil in
+// controller mode, where the controller owns reconciliation instead).
+var currentPluginSupervisorFn func() *pluginruntime.Supervisor
+
+func currentPluginSupervisor() *pluginruntime.Supervisor {
+	if currentPluginSupervisorFn == nil {
+		return nil
+	}
+	return currentPluginSupervisorFn()
+}
+
+// lastPluginReconciler remembers the reconciler created by the most recent
+// reconcilePluginsFromYML call, so the settings save handler can re-reconcile
+// without re-plumbing the return value through ScanAndStartPlugins*.
+var lastPluginReconciler *pluginruntime.Reconciler
 
 // reconcilePluginsFromYML applies plugins.yml desired state through Reconciler.
 // When plugins.yml is absent, callers keep the legacy ScanAndStartPlugins path
@@ -46,6 +113,7 @@ func reconcilePluginsFromYML(
 	cs := pluginruntime.ComposeDesired(manifests, f)
 	on, cfg := pluginruntime.DesiredMaps(cs)
 	rt.Reconcile(on, cfg)
+	lastPluginReconciler = rt
 	for _, st := range rt.Statuses() {
 		switch st.State {
 		case pluginruntime.LifeActive:
