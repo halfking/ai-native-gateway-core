@@ -629,7 +629,10 @@ func TestMultiLevelCache_L2BackfillReturnsClone_A4b(t *testing.T) {
 //（死端口形态与 TestResilientRedisCache_ErrorHandling 同款）。
 func TestResilientRedisCache_ImplementsDeleteByPattern(t *testing.T) {
 	// ① InvalidateAllConfigKeys 的接口断言必须命中 Resilient 层
-	dead := redis.NewClient(&redis.Options{Addr: "localhost:16379", DB: 15})
+	// 2026-11-29 审计订正：原判据假设 16379 无监听，但本机 acc-dev-redis 恰在
+	// 16379（本地联调实例）⇒ 判据在该环境恒假红（Ping 都通，错误分支不进）。
+	// 失败注入改用 port 0：系统拒绝任何拨号尝试，不依赖环境巧合。
+	dead := redis.NewClient(&redis.Options{Addr: "127.0.0.1:0", DB: 15})
 	defer dead.Close()
 	resilient := NewResilientRedisCache(dead, "test:", nil)
 

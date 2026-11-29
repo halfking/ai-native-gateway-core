@@ -264,8 +264,10 @@ func TestRedisBillingCache_DeleteByPattern(t *testing.T) {
 // TestResilientRedisCache_ErrorHandling tests error resilience
 func TestResilientRedisCache_ErrorHandling(t *testing.T) {
 	// 创建一个指向不存在Redis的客户端
+	// 2026-11-29 审计订正：16379 在本机是 acc-dev-redis（真在监听）⇒
+	// 「错误端口」假设不成立、判据环境依赖。改 port 0（系统拒绝任何拨号）。
 	client := redis.NewClient(&redis.Options{
-		Addr: "localhost:16379", // 错误的端口
+		Addr: "127.0.0.1:0", // 拨号必败端口
 		DB:   15,
 	})
 	defer client.Close()
@@ -409,7 +411,7 @@ func BenchmarkRedisBillingCache_BatchGet(b *testing.B) {
 	}
 
 	cache := NewRedisBillingCache(client, "bench:")
-	
+
 	// 准备测试数据
 	configs := make(map[string]*BillingConfig)
 	keys := make([]string, 100)
