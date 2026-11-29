@@ -26,10 +26,12 @@ package streaming
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/kaixuan/llm-gateway-go/maas/billing"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
@@ -129,7 +131,16 @@ func (h *ChatHandler) applyBillingEngineGate(ctx context.Context, tenantID strin
 
 	config, err := h.billingGate.LoadConfigForTenant(ctx, tenantID)
 	if err != nil {
-		// 加载失败 ≠ 无配置：fail-open（分层计费故障不挡存量流量）。
+		// 无配置行（ErrNoRows，含 loader 的 wrap 形态）= 租户未接入分层计费
+		//（正常形态，不刷日志）。首版只判 errors.Is(err, pgx.ErrNoRows)——
+		// 但 loader 把底层错误 wrap 进 fmt.Errorf 链且没有 %w 包裹原始
+		// sentinel（「load from database: no rows in result set」），Is 判不中
+		// ⇒ 211 部署后 3 分钟 84 条 Warn（每请求一行）。改文本锚兜底：
+		// sentinel 判据 + 「no rows」短语同时命中才算「无配置行」。
+		if errors.Is(err, pgx.ErrNoRows) || strings.Contains(err.Error(), "no rows in result set") {
+			return billingGateVerdict{}
+		}
+		// 真加载失败 ≠ 无配置：fail-open（分层计费故障不挡存量流量）。
 		slog.Warn("billing engine gate: config load failed, allowing (fail-open)",
 			"tenant_id", tenantID, "error", err)
 		return billingGateVerdict{}
