@@ -1,0 +1,1237 @@
+{
+  "generatedAt": "2026-11-29T17:00:25.218Z",
+  "root": "/private/tmp/merge-audit",
+  "determinable": 141,
+  "baseline": {
+    "line": 85,
+    "content": 119,
+    "semantic": 135,
+    "composite": 53
+  },
+  "afterDrift": {
+    "line": 75,
+    "content": 113,
+    "semantic": 129,
+    "composite": 53
+  },
+  "driftRed": {
+    "line": 10,
+    "content": 6,
+    "semantic": 6,
+    "composite": 0
+  },
+  "restored": {
+    "line": 85,
+    "content": 119,
+    "semantic": 135,
+    "composite": 53
+  },
+  "restoreIdentical": true,
+  "byGoFile": [
+    {
+      "file": "admin/handler.go",
+      "total": 35,
+      "composite": 9
+    },
+    {
+      "file": "cmd/gateway/main.go",
+      "total": 10,
+      "composite": 0
+    },
+    {
+      "file": "admin/credential_monitor.go",
+      "total": 9,
+      "composite": 7
+    },
+    {
+      "file": "admin/node_health.go",
+      "total": 8,
+      "composite": 1
+    },
+    {
+      "file": "admin/modules.go",
+      "total": 5,
+      "composite": 3
+    },
+    {
+      "file": "admin/settings.go",
+      "total": 4,
+      "composite": 3
+    },
+    {
+      "file": "taskprofile/handler.go",
+      "total": 4,
+      "composite": 3
+    },
+    {
+      "file": "admin/usage_trend_series.go",
+      "total": 4,
+      "composite": 2
+    },
+    {
+      "file": "admin/users.go",
+      "total": 3,
+      "composite": 0
+    },
+    {
+      "file": "admin/errors_trend.go",
+      "total": 3,
+      "composite": 3
+    },
+    {
+      "file": "admin/shared_principal.go",
+      "total": 3,
+      "composite": 0
+    },
+    {
+      "file": "cmd/gateway/main_admin_wrappers.go",
+      "total": 3,
+      "composite": 2
+    },
+    {
+      "file": "admin/stats.go",
+      "total": 3,
+      "composite": 3
+    },
+    {
+      "file": "cmd/gateway/main_jwt_middleware.go",
+      "total": 3,
+      "composite": 0
+    },
+    {
+      "file": "admin/journal_handlers.go",
+      "total": 2,
+      "composite": 0
+    }
+  ],
+  "detail": [
+    {
+      "key": "api/annotations.ts:177 admin/annotation_handler.go:54-62",
+      "goFile": "admin/annotation_handler.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/approvalConfig.test.ts:46 admin/handler.go:1189",
+      "goFile": "admin/handler.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/approvalConfig.ts:10 admin/handler.go:1189",
+      "goFile": "admin/handler.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/approvals.ts:6 cmd/gateway/main.go:9160",
+      "goFile": "cmd/gateway/main.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/approvals.ts:7 cmd/gateway/main.go:9161",
+      "goFile": "cmd/gateway/main.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/attachments.test.ts:56 admin/handler.go:1283",
+      "goFile": "admin/handler.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/client.ts:19 admin/users.go:20-32",
+      "goFile": "admin/users.go",
+      "line": true,
+      "content": false,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/connectionRegistry.ts:6 admin/handler.go:1083",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/connectionRegistry.ts:7 admin/handler.go:1084",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/credentialsOps.ts:18 admin/credential_monitor.go:2098-2100",
+      "goFile": "admin/credential_monitor.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/credentialsOps.ts:45 admin/credential_monitor.go:170",
+      "goFile": "admin/credential_monitor.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/credentialsOps.ts:139 admin/handler.go:1005",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/credentialsOps.ts:140 admin/routing_reset.go:52",
+      "goFile": "admin/routing_reset.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/credentialsOps.ts:397 admin/handler.go:1283",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/dashboard.ts:14 admin/dashboardapi/types.go:187",
+      "goFile": "admin/dashboardapi/types.go",
+      "line": false,
+      "content": false,
+      "semantic": false,
+      "composite": true
+    },
+    {
+      "key": "api/dataLifecycleStats.ts:89 admin/data_lifecycle.go:54-59",
+      "goFile": "admin/data_lifecycle.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/deadExports.spec.ts:144 admin/handler.go:1283",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/deadExports.spec.ts:149 admin/handler.go:1290",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": false,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/deadExports.spec.ts:154 admin/handler.go:1344",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/deadExports.spec.ts:154 admin/logs.go:862",
+      "goFile": "admin/logs.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/deadExports.spec.ts:154 admin/handler.go:1346",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/dispatchJournal.ts:18 admin/journal_handlers.go:13-18",
+      "goFile": "admin/journal_handlers.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/dispatchWaterfall.ts:8 cmd/gateway/main.go:7520-7522",
+      "goFile": "cmd/gateway/main.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/errorPlaybook.ts:8 cmd/gateway/main.go:8424",
+      "goFile": "cmd/gateway/main.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/errorsTrend.ts:24 admin/errors_trend.go:75-146",
+      "goFile": "admin/errors_trend.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/errorsTrend.ts:38 admin/users.go:406",
+      "goFile": "admin/users.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/featureCapabilities.ts:22 admin/handler.go:1099",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/freeDiscovery.test.ts:193 admin/free_discovery.go:209-217",
+      "goFile": "admin/free_discovery.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/logsAdmin.ts:286 admin/data_lifecycle_storage.go:1113-1130",
+      "goFile": "admin/data_lifecycle_storage.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/maas.test.ts:849 maas/json_slice.go:4-9",
+      "goFile": "maas/json_slice.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/maas.ts:12 maas/rates.go:96-102",
+      "goFile": "maas/rates.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/modelHistory.ts:55 admin/shared_principal.go:42",
+      "goFile": "admin/shared_principal.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/modelHistory.ts:137 admin/handler.go:1610-1620",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/modelIntegrityDrift.test.ts:41 admin/handler.go:982-983",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/modelIntegrityDrift.ts:16 admin/model_integrity.go:62-84",
+      "goFile": "admin/model_integrity.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/modelPolicies.ts:10 admin/tenants.go:201",
+      "goFile": "admin/tenants.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/modules.test.ts:100 admin/modules.go:1327-1357",
+      "goFile": "admin/modules.go",
+      "line": true,
+      "content": false,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/modules.ts:17 admin/modules.go:628-648",
+      "goFile": "admin/modules.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/modules.ts:106 settings/spec.go:283",
+      "goFile": "settings/spec.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/nodeHealth.test.ts:46 admin/node_health.go:167-169",
+      "goFile": "admin/node_health.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/nodeHealth.test.ts:51 admin/node_health.go:81-110",
+      "goFile": "admin/node_health.go",
+      "line": true,
+      "content": false,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/nodeHealth.ts:25 admin/node_health.go:81-88",
+      "goFile": "admin/node_health.go",
+      "line": true,
+      "content": false,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/nodeHealth.ts:121 admin/node_health.go:84-88",
+      "goFile": "admin/node_health.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/nodeHealthTimeline.ts:80 admin/node_health.go:52-79",
+      "goFile": "admin/node_health.go",
+      "line": true,
+      "content": false,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/nodeHealthTimeline.ts:164 admin/node_health.go:26-32",
+      "goFile": "admin/node_health.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/nodeHealthTimeline.ts:180 admin/node_health.go:34-38",
+      "goFile": "admin/node_health.go",
+      "line": true,
+      "content": false,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/nodeHealthTimeline.ts:227 admin/node_health.go:146-151",
+      "goFile": "admin/node_health.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/opsOverview.ts:8 admin/handler.go:1144",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": false,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/opsOverview.ts:351 admin/handler.go:1144",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": false,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/orphanLedger.spec.ts:715 admin/handler.go:1133",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/outputCompliance.ts:126 admin/internal_error.go:61-64",
+      "goFile": "admin/internal_error.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/outputCompliance.ts:131 admin/output_compliance_handler.go:712",
+      "goFile": "admin/output_compliance_handler.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/pendingResponses.ts:17 admin/pending_handlers.go:166-188",
+      "goFile": "admin/pending_handlers.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/platformSettings.test.ts:60 admin/settings.go:22-30",
+      "goFile": "admin/settings.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/platformSettings.ts:38 admin/settings.go:96-114",
+      "goFile": "admin/settings.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/probeOps.ts:7 admin/probe_dashboard.go:1903",
+      "goFile": "admin/probe_dashboard.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/requestActions.ts:25 admin/live_stream_lifecycle.go:96-125",
+      "goFile": "admin/live_stream_lifecycle.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/requestActions.ts:47 admin/request_actions.go:85-94",
+      "goFile": "admin/request_actions.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/requestActions.ts:94 middleware/requestid_mw.go:83-89",
+      "goFile": "middleware/requestid_mw.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/requestAnomalies.ts:70 admin/handler.go:1570-1574",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/requestAnomalies.ts:166 admin/handler.go:1625-1627",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": false,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/routingOverrides.ts:37 control/routing/create.go:167-185",
+      "goFile": "control/routing/create.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/selfCheck.ts:126 admin/self_check_handlers.go:307-309",
+      "goFile": "admin/self_check_handlers.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/sessionAnalyticsFilterOptions.ts:141 cmd/gateway/main_admin_wrappers.go:42",
+      "goFile": "cmd/gateway/main_admin_wrappers.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/sessionAnalyticsFilterOptions.ts:158 admin/session_tenant.go:180-185",
+      "goFile": "admin/session_tenant.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/sessionContext.test.ts:34 admin/handler.go:1359-1369",
+      "goFile": "admin/handler.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/sessions.ts:9 cmd/gateway/main.go:7560",
+      "goFile": "cmd/gateway/main.go",
+      "line": false,
+      "content": false,
+      "semantic": false,
+      "composite": false
+    },
+    {
+      "key": "api/sessions.ts:11 admin/session_summary_v2.go:89",
+      "goFile": "admin/session_summary_v2.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/slidingWindow.ts:19 credentialhealth/recorder.go:16-22",
+      "goFile": "credentialhealth/recorder.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/slidingWindow.ts:38 admin/credential_monitor.go:753-863",
+      "goFile": "admin/credential_monitor.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/slidingWindow.ts:121 admin/handler.go:1613-1623",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/subscriptionTiers.test.ts:24 cmd/gateway/main.go:7188",
+      "goFile": "cmd/gateway/main.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/subscriptionTiers.ts:10 cmd/gateway/main.go:7188",
+      "goFile": "cmd/gateway/main.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/systemMonitor.ts:7 admin/systemmonitor_handlers.go:672-673",
+      "goFile": "admin/systemmonitor_handlers.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/taskProfile.test.ts:38 admin/handler.go:1838",
+      "goFile": "admin/handler.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/taskProfile.test.ts:166 taskprofile/handler.go:129",
+      "goFile": "taskprofile/handler.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/taskProfile.ts:26 taskprofile/handler.go:141-180",
+      "goFile": "taskprofile/handler.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/taskProfile.ts:27 taskprofile/suggest.go:45-92",
+      "goFile": "taskprofile/suggest.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/taskTypeCorrectionStats.ts:13 taskprofile/handler.go:250-299",
+      "goFile": "taskprofile/handler.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/taskTypeCorrectionStats.ts:15 taskprofile/suggest.go:45-93",
+      "goFile": "taskprofile/suggest.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/taskTypeCorrectionStats.ts:18 taskprofile/handler.go:131",
+      "goFile": "taskprofile/handler.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/taskTypeCorrectionStats.ts:20 admin/handler.go:1838",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/tenants.test.ts:84 admin/users.go:21-32",
+      "goFile": "admin/users.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/turnsFilterOptions.ts:317 admin/turns_filter_options.go:61-73",
+      "goFile": "admin/turns_filter_options.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/usageEnhanced.ts:27 pkg/identity/verifier.go:111",
+      "goFile": "pkg/identity/verifier.go",
+      "line": false,
+      "content": false,
+      "semantic": false,
+      "composite": false
+    },
+    {
+      "key": "api/usageTrendSeries.ts:12 cmd/gateway/maintain_proxy.go:37",
+      "goFile": "cmd/gateway/maintain_proxy.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/usageTrendSeries.ts:35 admin/board_time_range.go:17-38",
+      "goFile": "admin/board_time_range.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/usageTrendSeries.ts:143 admin/usage_trend_series.go:52",
+      "goFile": "admin/usage_trend_series.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "api/usageTrendSeries.ts:241 admin/usage_trend_series.go:219-252",
+      "goFile": "admin/usage_trend_series.go",
+      "line": true,
+      "content": false,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/usageTrendSeries.ts:266 admin/usage_trend_series.go:276",
+      "goFile": "admin/usage_trend_series.go",
+      "line": true,
+      "content": false,
+      "semantic": false,
+      "composite": false
+    },
+    {
+      "key": "api/usageTrendSeries.ts:282 admin/usage_trend_series.go:219-252",
+      "goFile": "admin/usage_trend_series.go",
+      "line": true,
+      "content": false,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "api/usageTrendSeries.ts:714 admin/dashboard_degrade.go:83-88",
+      "goFile": "admin/dashboard_degrade.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "components/shell/AppDrawer.spec.ts:347 admin/settings.go:25",
+      "goFile": "admin/settings.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "components/shell/AppDrawer.spec.ts:377 admin/credential_monitor.go:753-863",
+      "goFile": "admin/credential_monitor.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "config/appNav.ts:35 admin/handler.go:1099",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "config/appNav.ts:51 admin/handler.go:1099",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "config/appNav.ts:101 cmd/gateway/main.go:7376",
+      "goFile": "cmd/gateway/main.go",
+      "line": false,
+      "content": false,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "config/appNav.ts:136 admin/stats.go:87-97",
+      "goFile": "admin/stats.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "config/appNav.ts:287 admin/handler.go:1838",
+      "goFile": "admin/handler.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "config/appNav.ts:386 admin/credential_monitor.go:753-863",
+      "goFile": "admin/credential_monitor.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "config/appNav.ts:595 admin/session_tenant.go:180",
+      "goFile": "admin/session_tenant.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "router/index.ts:801 admin/credential_monitor.go:747-854",
+      "goFile": "admin/credential_monitor.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "router/index.ts:805 admin/credential_monitor.go:793-798",
+      "goFile": "admin/credential_monitor.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "router/index.ts:833 admin/handler.go:1144",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": false,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "router/index.ts:837 admin/ops_overview.go:48",
+      "goFile": "admin/ops_overview.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "router/index.ts:891 cmd/gateway/main_jwt_middleware.go:65-73",
+      "goFile": "cmd/gateway/main_jwt_middleware.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "router/index.ts:984 cmd/gateway/main_admin_wrappers.go:42",
+      "goFile": "cmd/gateway/main_admin_wrappers.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "views/AnnotationsView.vue:25 annotation/stats.go:31-59",
+      "goFile": "annotation/stats.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "views/ComplianceHitsView.vue:21 admin/output_compliance_handler.go:712",
+      "goFile": "admin/output_compliance_handler.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "views/DataHorizonView.vue:14 admin/handler.go:1162",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "views/DispatchJournalView.spec.ts:24 cmd/gateway/main.go:7305",
+      "goFile": "cmd/gateway/main.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "views/DispatchJournalView.vue:12 admin/journal_handlers.go:30-35",
+      "goFile": "admin/journal_handlers.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "views/ErrorsTrendView.spec.ts:43 admin/errors_trend.go:75-146",
+      "goFile": "admin/errors_trend.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "views/ErrorsTrendView.spec.ts:50 admin/shared_principal.go:42",
+      "goFile": "admin/shared_principal.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "views/ErrorsTrendView.vue:11 admin/errors_trend.go:75-146",
+      "goFile": "admin/errors_trend.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "views/ErrorsTrendView.vue:16 admin/shared_principal.go:42",
+      "goFile": "admin/shared_principal.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "views/FormatAnomaliesView.vue:12 admin/format_anomalies.go:106",
+      "goFile": "admin/format_anomalies.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "views/ModelIQView.spec.ts:60 admin/model_iq.go:190-201",
+      "goFile": "admin/model_iq.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "views/ModuleDetailView.spec.ts:72 admin/modules.go:846-849",
+      "goFile": "admin/modules.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "views/ModuleDetailView.spec.ts:84 admin/modules.go:1327-1357",
+      "goFile": "admin/modules.go",
+      "line": true,
+      "content": false,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "views/ModulesView.vue:16 admin/modules.go:628-648",
+      "goFile": "admin/modules.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "views/NodesView.spec.ts:259 admin/handler.go:896-904",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": false,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "views/PlatformSettingsView.spec.ts:35 admin/settings.go:25",
+      "goFile": "admin/settings.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "views/SessionAnalyticsFilterOptionsView.spec.ts:46 cmd/gateway/main_admin_wrappers.go:42",
+      "goFile": "cmd/gateway/main_admin_wrappers.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "views/SessionAnalyticsFilterOptionsView.spec.ts:284 admin/turns_filter_options.go:81-87",
+      "goFile": "admin/turns_filter_options.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "views/SessionContextView.vue:7 admin/handler.go:1368",
+      "goFile": "admin/handler.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "views/SlidingWindowView.spec.ts:38 admin/credential_monitor.go:753-863",
+      "goFile": "admin/credential_monitor.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "views/SlidingWindowView.vue:10 admin/credential_monitor.go:753-863",
+      "goFile": "admin/credential_monitor.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "views/StorageAndLogConfigView.vue:4 admin/handler.go:1488",
+      "goFile": "admin/handler.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "views/StorageAndLogConfigView.vue:5 admin/handler.go:1494",
+      "goFile": "admin/handler.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "views/StorageMigrationStateView.vue:10 admin/handler.go:1154",
+      "goFile": "admin/handler.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "views/SubscriptionTiersView.spec.ts:31 cmd/gateway/main_jwt_middleware.go:93-102",
+      "goFile": "cmd/gateway/main_jwt_middleware.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "views/SubscriptionTiersView.vue:10 cmd/gateway/main.go:7188",
+      "goFile": "cmd/gateway/main.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "views/SubscriptionTiersView.vue:14 cmd/gateway/main_jwt_middleware.go:93-102",
+      "goFile": "cmd/gateway/main_jwt_middleware.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "views/TaskProfileView.vue:7 admin/handler.go:1838",
+      "goFile": "admin/handler.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "views/TurnsFilterOptionsView.vue:10 admin/handler.go:1154",
+      "goFile": "admin/handler.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "views/UsageTrendSeriesView.spec.ts:18 admin/stats.go:87-97",
+      "goFile": "admin/stats.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "views/UsageTrendSeriesView.vue:8 admin/usage.go:60-64",
+      "goFile": "admin/usage.go",
+      "line": false,
+      "content": false,
+      "semantic": false,
+      "composite": false
+    },
+    {
+      "key": "views/UsageTrendSeriesView.vue:13 admin/stats.go:87-97",
+      "goFile": "admin/stats.go",
+      "line": true,
+      "content": true,
+      "semantic": true,
+      "composite": true
+    },
+    {
+      "key": "views/WorkTypesView.spec.ts:22 admin/work_types.go:298",
+      "goFile": "admin/work_types.go",
+      "line": false,
+      "content": true,
+      "semantic": true,
+      "composite": false
+    },
+    {
+      "key": "views/WorkTypesView.vue:66 admin/work_types.go:518",
+      "goFile": "admin/work_types.go",
+      "line": false,
+      "content": false,
+      "semantic": false,
+      "composite": false
+    }
+  ]
+}
