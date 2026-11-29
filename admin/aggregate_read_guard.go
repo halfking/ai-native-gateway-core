@@ -9,6 +9,7 @@
 package admin
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -18,9 +19,17 @@ import (
 
 // writeAggRowsErr 分类聚合 rows 迭代错误（rows.Err() 产物）：
 // 42P01 → 503 + analytics_view_missing（缺视图是可修复的环境态，与
-// writeAnalyticsQueryErr 同语义）；其余迭代中断（网络/服务端故障）→
-// writeInternalErr 500。err == nil（正常收敛）返回 false，handler 继续
-// 正常响应路径；返回 true 表示响应已写出，handler 必须 return。
+// writeAnalyticsQueryErr 同语义）；客户端取消 → 499（客户端自己关的，不是
+// 服务端故障）；读超时 → 503（可重试的过载语义）；其余迭代中断
+// （网络/服务端故障）→ writeInternalErr 500。err == nil（正常收敛）返回
+// false，handler 继续正常响应路径；返回 true 表示响应已写出，handler 必须 return。
+//
+// ★ 2026-11-30 真机审计轮（手机 4c308e2e）：真机 /api/models 出现 500，
+//   服务端真相是 err="timeout: context deadline exceeded"（duration 5.0s），
+//   落点 aggregate_read_guard.go:34（op=models.list）——**读面超时被记成
+//   服务端内部错误**。与本轮另一处修复（board 聚合：客户端取消⇒499）同族。
+//   本函数是聚合读面的**统一守卫**（120 个调用点）⇒ 改这一处即全族生效
+//   （沿 L168 教训：修一个调用点≠修这类缺陷，先找统一入口）。
 func writeAggRowsErr(w http.ResponseWriter, op string, err error) bool {
 	if err == nil {
 		return false
@@ -31,8 +40,28 @@ func writeAggRowsErr(w http.ResponseWriter, op string, err error) bool {
 			analyticsViewMigrationHint(ExtractMissingRelationName(err)))
 		return true
 	}
+	if isClientGoneOrTimeout(err) {
+		writeAggregateTimeoutOrCancel(w, op, err)
+		return true
+	}
 	writeInternalErr(w, op, err)
 	return true
+}
+
+// isClientGoneOrTimeout 判定聚合错误是否属于「客户端自己走了」或「读超时」。
+// ⚠️ 两类各自的表现不同：客户端取消时 err 链上**常常没有** sentinel
+// （DB 层中断），此时只有 ctx 能看出；而超时相反（err 带 deadline）。
+func isClientGoneOrTimeout(err error) bool {
+	return err != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded))
+}
+
+// writeAggregateTimeoutOrCancel 落「取消⇒499 / 超时⇒503」的响应。
+func writeAggregateTimeoutOrCancel(w http.ResponseWriter, op string, err error) {
+	if errors.Is(err, context.Canceled) {
+		w.WriteHeader(499) // Client closed the request.
+		return
+	}
+	writeError(w, http.StatusServiceUnavailable, "aggregate read timed out")
 }
 
 // warnRowSkip 给聚合循环内 rows.Scan 失败跳行留服务端痕迹（R35-N1）。
