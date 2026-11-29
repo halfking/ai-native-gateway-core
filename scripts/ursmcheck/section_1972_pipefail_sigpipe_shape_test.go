@@ -71,7 +71,12 @@ const (
 	//     修复）：`maestro-simple-expert-mode-test.sh` 的 4 处 `head -n -1` 管道站点
 	//     改成 `sed '$d'` ⇒ **彻底移出 pipefail 危险面** ⇒ 候选清单 −4 行（111→107）。
 	//     与 §19.7.5 的同源基线（sc1975ListRowsBaseline）同批同步。
-	sc1972ListRowsBaseline = 107
+	// ★★ **订正（2026-11-29 12h 修正审计轮）**：107 → **108**。
+	//   ⇒ 成因＝**上游 `60d91c2c1`**（billing Phase 1.6 提交夹带 `scripts/deploy-seamless.sh`
+	//     +66 行 9.6 收敛语义重写）：`verify_nginx_identity_samples` 新增 1 处
+	//     `grep -q "invalid JSON"` 管道站点 ⇒ 候选清单 +1 行（107→108）；判据⑤
+	//     （清单 ↔ 生成器逐字一致）已随本轮重跑转绿。
+	sc1972ListRowsBaseline = 108
 	// ★ 2026-11-18 12h 审计轮：106 → 110（并行提交新增 4 处 shell 站点 ⇒
 	//   生成器重跑；口径不变、绝对值随树变 ⇒ 按**实测**重钉绝对值，
 	//   ★ 不得从清单抄（那等于自证）⇒ 真正的牙仍是判据⑤（清单 ↔ 生成器逐字一致）。

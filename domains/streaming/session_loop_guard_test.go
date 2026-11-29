@@ -580,6 +580,73 @@ func TestSessionLoopGuardReplyVariationResetsStreak(t *testing.T) {
 	}
 }
 
+// TestSessionLoopGuardProgressResetsFastLaneToo（★ 2026-11-29 12h 审计 P1
+// 回归钉）：批量/确认型 agent 每轮都有大块工具结果进上下文（ownOnly 超判据
+// ⇒ 真进度），但回复归一化后固定同一句 ⇒ 修前快道不随进度重置，5 轮即被
+// 429——真进度流量被误杀。修复后真进度分支必须同时清 replyStreak/replyFP。
+func TestSessionLoopGuardProgressResetsFastLaneToo(t *testing.T) {
+	g := newTestLoopGuard()
+	withLoopGuardSettings(t, nil)
+	base := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
+
+	sess := "gw_progress_fastlane_test"
+	prompt := 400000
+	// 4 turns: identical reply + big tool result each round (real progress,
+	// ownOnly = toolSize + completion − completion ≈ 2200 > 512).
+	for i := 1; i <= 4; i++ {
+		next := prompt + 2200 + 300
+		g.Observe(sess, next, 300, next, "写入完成。", base.Add(time.Duration(i)*10*time.Second))
+		prompt = next
+	}
+	g.at(base.Add(41 * time.Second))
+	if lr := g.Check(sess, prompt); lr.Verdict != LoopAllow {
+		t.Fatalf("4 identical replies WITH real progress: verdict=%v, want allow (fast lane must not fire on progress turns)", lr.Verdict)
+	}
+	// 5th turn also with real progress: streak must still be 1 (each prior
+	// progress turn reset it), so no trip.
+	next := prompt + 2200 + 300
+	g.Observe(sess, next, 300, next, "写入完成。", base.Add(50*time.Second))
+	g.at(base.Add(51 * time.Second))
+	if lr := g.Check(sess, next); lr.Verdict != LoopAllow {
+		t.Fatalf("5th progress turn: verdict=%v, want allow (streak reset each progress turn)", lr.Verdict)
+	}
+}
+
+// TestSessionLoopGuardEntryProgressClearsFastLane（★ 同轮 P1 回归钉）：
+// entry_progress 重开（Check 侧）也必须清快道——修前只清慢道五元组，
+// trip 后带新输入回来的人过 Check 放行，下一轮同回复让 streak 从旧值续涨、
+// 立即重新武装窗口，「新输入可复活」承诺失效。
+func TestSessionLoopGuardEntryProgressClearsFastLane(t *testing.T) {
+	g := newTestLoopGuard()
+	withLoopGuardSettings(t, nil)
+	base := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
+
+	sess := "gw_entry_clears_test"
+	prompt := 400000
+	// Trip via the fast lane: 5 identical flat replies.
+	for i := 1; i <= 5; i++ {
+		prompt = loopGuardFlatTurnReply(g, sess, prompt, 300, "仍在等待你的裁决。", base.Add(time.Duration(i)*10*time.Second))
+	}
+	g.at(base.Add(51 * time.Second))
+	if lr := g.Check(sess, prompt); lr.Verdict != LoopBackoff {
+		t.Fatalf("precondition: want fast-lane trip, got %v", lr.Verdict)
+	}
+	// A returning human carries ≥2048 tokens of new input ⇒ entry_progress
+	// reopen (Check 侧内部现在必须连快道一起清).
+	g.at(base.Add(52 * time.Second))
+	lr := g.Check(sess, prompt+3000)
+	if lr.Verdict != LoopAllow || lr.ResetReason != "entry_progress" {
+		t.Fatalf("entry progress reopen: verdict=%v reset=%q, want allow+entry_progress", lr.Verdict, lr.ResetReason)
+	}
+	// The next turn's reply is the SAME canned text again. With the fast
+	// lane cleared at reopen, streak restarts at 1 ⇒ no immediate re-arm.
+	g.Observe(sess, prompt+3000+300, 300, prompt+3000+300, "仍在等待你的裁决。", base.Add(60*time.Second))
+	g.at(base.Add(61 * time.Second))
+	if lr := g.Check(sess, prompt+3300); lr.Verdict != LoopAllow {
+		t.Fatalf("after reopen, one same reply must NOT re-arm: verdict=%v", lr.Verdict)
+	}
+}
+
 // TestSessionLoopGuardRepeatLimitZeroDisablesFastLane pins: setting the
 // limit to 0 disables the fingerprint lane entirely (operator escape
 // hatch), leaving only the context-delta lane.
