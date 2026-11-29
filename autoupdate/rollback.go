@@ -413,20 +413,32 @@ func (r *Rollback) healthCheck(ctx context.Context) error {
 }
 
 // restartService restarts the configured systemd unit (if any).
+//
+// ★ 与 installer.restartService 同款自重启语义（2026-11-30）：进程内调
+// `systemctl restart <自身unit>` 必被 systemd SIGTERM（整个 cgroup 一起杀），
+// 命令以 signal: terminated 失败 ⇒ 回滚收尾永远报 restart failed。改用
+// systemd-run 瞬态单元延迟 1 秒重启（独立 cgroup 排队），命令即刻成功返回。
+// 无 systemd-run 时退回直连 + is-active 验证（外部重启场景不受影响）。
 func (r *Rollback) restartService(ctx context.Context) error {
 	if r.serviceName == "" {
 		return errors.New("service name not configured")
 	}
-	cmd := exec.CommandContext(ctx, "systemctl", "restart", r.serviceName)
-	output, err := cmd.CombinedOutput()
+	runCmd := exec.CommandContext(ctx, "systemd-run", "--on-active=1", "--quiet",
+		"systemctl", "restart", r.serviceName)
+	output, err := runCmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("systemctl restart %s failed: %w, output: %s", r.serviceName, err, string(output))
-	}
-	time.Sleep(3 * time.Second)
-	statusCmd := exec.CommandContext(ctx, "systemctl", "is-active", r.serviceName)
-	statusOutput, err := statusCmd.CombinedOutput()
-	if err != nil || string(statusOutput) != "active\n" {
-		return fmt.Errorf("service %s not active after restart: %s", r.serviceName, string(statusOutput))
+		// systemd-run 不可用 ⇒ 退回直连语义（与 installer 一致）。
+		cmd := exec.CommandContext(ctx, "systemctl", "restart", r.serviceName)
+		output, err = cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("systemctl restart %s failed: %w, output: %s", r.serviceName, err, string(output))
+		}
+		time.Sleep(3 * time.Second)
+		statusCmd := exec.CommandContext(ctx, "systemctl", "is-active", r.serviceName)
+		statusOutput, err := statusCmd.CombinedOutput()
+		if err != nil || string(statusOutput) != "active\n" {
+			return fmt.Errorf("service %s not active after restart: %s", r.serviceName, string(statusOutput))
+		}
 	}
 	return nil
 }

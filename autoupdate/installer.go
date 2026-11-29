@@ -556,29 +556,50 @@ func (i *Installer) RestartService(ctx context.Context) error {
 	return i.restartService(ctx)
 }
 
-// restartService 重启服务（由 SetServiceName 显式启用）
+// restartService 重启服务（由 SetServiceName 显式启用）。
+//
+// ★ 进程内自更新的自重启语义（2026-11-30，154/245 真机实测定性）：
+// 网关进程直接 `systemctl restart <自身unit>` 时，systemd 会先 SIGTERM 整个
+// cgroup —— 发命令的网关进程自己就在被杀集合里 ⇒ 命令必以 signal: terminated
+// 失败 ⇒ 安装器必然误判「restart failed」而全量回滚（真机 journal 实证：
+// systemd Started 与 installer rolled_back 同秒发生，新进程跑的是回滚后的旧
+// 二进制）。修法：把 restart 放进 systemd-run 瞬态单元（独立 cgroup），
+// 延迟 1 秒触发 —— systemctl 调用即刻成功返回，网关随后才被杀重启。
+// 本进程等不到「unit 已 active」的验证（自己也活不过那次重启），所以成功
+// 判据是「延迟重启已成功排队」；新二进制起不起得来由 systemd Restart=
+// on-failure 兜底，失败回滚走手动 rollback 通道。
 func (i *Installer) restartService(ctx context.Context) error {
 	serviceName := i.serviceName
 	if serviceName == "" {
 		return errors.New("service name not configured")
 	}
 
-	cmd := exec.CommandContext(ctx, "systemctl", "restart", serviceName)
-	output, err := cmd.CombinedOutput()
+	// 延迟重启：systemd-run 瞬态单元在本进程 cgroup 之外排队 restart。
+	runCmd := exec.CommandContext(ctx, "systemd-run", "--on-active=1", "--quiet",
+		"systemctl", "restart", serviceName)
+	output, err := runCmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("systemctl restart %s failed: %w, output: %s", serviceName, err, string(output))
+		// systemd-run 不可用（无权限/非 systemd 主机）⇒ 退回直连语义。
+		slog.Warn("installer: systemd-run deferred restart unavailable, falling back to direct restart",
+			"err", err, "output", string(output))
+		cmd := exec.CommandContext(ctx, "systemctl", "restart", serviceName)
+		output, err = cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("systemctl restart %s failed: %w, output: %s", serviceName, err, string(output))
+		}
+		// 直连重启只有「被重启的不是本进程所在 unit」时才能走到这里——
+		// 此时保留原验证逻辑。
+		time.Sleep(3 * time.Second)
+		statusCmd := exec.CommandContext(ctx, "systemctl", "is-active", serviceName)
+		statusOutput, err := statusCmd.CombinedOutput()
+		if err != nil || string(statusOutput) != "active\n" {
+			return fmt.Errorf("service %s not active after restart: %s", serviceName, string(statusOutput))
+		}
+		return nil
 	}
 
-	// 等待服务启动
-	time.Sleep(3 * time.Second)
-
-	// 验证服务状态
-	statusCmd := exec.CommandContext(ctx, "systemctl", "is-active", serviceName)
-	statusOutput, err := statusCmd.CombinedOutput()
-	if err != nil || string(statusOutput) != "active\n" {
-		return fmt.Errorf("service %s not active after restart: %s", serviceName, string(statusOutput))
-	}
-
+	slog.Info("installer: deferred self-restart queued via systemd-run",
+		"service", serviceName, "delay", "1s")
 	return nil
 }
 
