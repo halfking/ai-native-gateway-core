@@ -137,14 +137,27 @@ func (s *CredibilityNodeSource) DiscoverTargets(ctx context.Context, scope strin
 		t.Protocol = protocol
 		t.CatalogCode = catalogCode
 
-		// 2026-11-28: 自适应协议消解（无模型上下文探针）。
-		// model_credibility_source 不针对具体模型名，只能用声明的基协议。
-		t.Protocol = resolveProbeProtocolWithoutModel(ctx, s.db, int(providerID), t.Protocol)
-
 		t.APIKey = apiKey
 		t.RawModelName = rawModelKey
 		t.OutboundModel = outModel
 		t.CanonicalID = canonicalID
+
+		// 2026-11-28: 自适应协议消解（**按模型**口径）。
+		//
+		// ★ 2026-11-30 修正：本探针**不是**无模型上下文探针。它逐
+		// (credential, model) 对探测（NodeTarget.RawModelName 就是上游真实
+		// 模型名，见 domains/modelcredibility/probe.go 的 outbound() 语义），
+		// 所以有完整的模型上下文可用于家族判定。此前用
+		// resolveProbeProtocolWithoutModel（空模型名 ⇒ 恒落声明的基协议
+		// openai-completions）会让 claude 族节点按 chat 腿探测，
+		// 与真实流量（anthropic-messages 腿）**相反** —— 正是
+		// 2026-09-25 vapeur 事故的同型形态（chat 腿 400 / 原厂腿 200，
+		// 节点被判健康而真实请求 503）。
+		//
+		// 判定体与数据面同一个纯函数（catalog.ResolveAdaptiveProtocol），
+		// 家族判定用 RawModelName（上游真实模型名），与数据面「以 RawModel
+		// 判定家族」的口径逐字节一致。
+		t.Protocol = resolveProbeProtocol(ctx, s.db, int(providerID), t.Protocol, t.RawModelName)
 		if t.BaseURL == "" || t.RawModelName == "" {
 			continue
 		}
