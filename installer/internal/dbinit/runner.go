@@ -2235,6 +2235,16 @@ func NewRunner(citusContainer, dbUser, dbName, sqlDir string) *Runner {
 			//   （anthropic_messages_nonstream / gemini_generate_stream 等）。
 			//   向后兼容既有两个 Responses 族值。
 			"1007_credential_capabilities_multiprotocol.sql",
+			// ★ 1008（2026-11-29 billing 引擎插件化接线包）：分层计费系统
+			//   四张表（billing_configs / api_key_billing_map /
+			//   billing_plans / booster_packs）＋ updated_at 触发器 ＋
+			//   3 个默认套餐。原 maas/billing/migrations/001 迁移有 P0 语法
+			//   错误（表级 UNIQUE 表达式非法）且不在投递通道（schemadelivery
+			//   known_undelivered 台账登记）——接线包按五点同步投递：
+			//   A-1 修正后表达式唯一索引（tenant_id, COALESCE(user_id,'')），
+			//   ON CONFLICT 目标逐字配对；全部 IF NOT EXISTS 幂等（真库
+			//   连跑两遍实测绿）。外键依赖 api_keys（既有表）。
+			"1008_billing_system_tables.sql",
 		},
 	}
 }

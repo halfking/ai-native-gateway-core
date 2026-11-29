@@ -2,6 +2,7 @@ package billing
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -70,9 +71,20 @@ func TestBoosterPackEngine_Calculate_WithinPack(t *testing.T) {
 	assert.Len(t, result.Breakdown, 1)
 	assert.Equal(t, "pack_deduction", result.Breakdown[0].Category)
 
-	// 验证剩余量
+	// A-2（2026-11-29 接线包）：Calculate 是纯计算，**不得改库存**——
+	// 增值包剩余量必须原封不动（预演语义）。
 	remaining, _ := packManager.GetTotalRemaining(ctx, "tenant_1")
+	assert.Equal(t, int64(1000000), remaining)
+	assert.Equal(t, "active", pack.Status)
+
+	// 真实扣减走 SettleConsumption。
+	settled, err := engine.SettleConsumption(ctx, consumption)
+	require.NoError(t, err)
+	assert.Equal(t, int64(500000), settled.Metadata["deducted_from_packs"])
+
+	remaining, _ = packManager.GetTotalRemaining(ctx, "tenant_1")
 	assert.Equal(t, int64(500000), remaining)
+	assert.Equal(t, "active", pack.Status) // 50万/100万，未耗尽
 }
 
 // TestBoosterPackEngine_Calculate_ExceedPack tests usage exceeding pack balance
@@ -119,9 +131,19 @@ func TestBoosterPackEngine_Calculate_ExceedPack(t *testing.T) {
 	assert.Equal(t, "pack_deduction", result.Breakdown[0].Category)
 	assert.Equal(t, "fallback_payg", result.Breakdown[1].Category)
 
-	// 增值包应该耗尽
+	// A-2：Calculate 预演不改库存——增值包剩余不变，真实扣减走 SettleConsumption。
 	remaining, _ := packManager.GetTotalRemaining(ctx, "tenant_1")
+	assert.Equal(t, int64(500000), remaining)
+
+	settled, err := engine.SettleConsumption(ctx, consumption)
+	require.NoError(t, err)
+	assert.InDelta(t, 60.0, settled.TotalAmount, 0.01)
+	assert.Equal(t, int64(500000), settled.Metadata["deducted_from_packs"])
+
+	// 结算后增值包才耗尽
+	remaining, _ = packManager.GetTotalRemaining(ctx, "tenant_1")
 	assert.Equal(t, int64(0), remaining)
+	assert.Equal(t, "depleted", pack.Status)
 }
 
 // TestBoosterPackEngine_Calculate_NoPack tests usage without any pack
@@ -260,14 +282,24 @@ func TestBoosterPackEngine_DeductionStrategy_FIFO(t *testing.T) {
 	result, err := engine.Calculate(ctx, consumption)
 	require.NoError(t, err)
 
-	// 应该先扣pack1（10万），再扣pack2（5万）
+	// 应该先扣pack1（10万），再扣pack2（5万）——预演语义
 	assert.Equal(t, int64(150000), result.Metadata["deducted_from_packs"])
 	assert.Equal(t, int64(0), result.Metadata["fallback_amount"])
+
+	// A-2：预演不改库存——pack1/pack2 原封不动
+	assert.Equal(t, int64(100000), pack1.RemainingAmount)
+	assert.Equal(t, "active", pack1.Status)
+	assert.Equal(t, int64(100000), pack2.RemainingAmount)
+	assert.Equal(t, "active", pack2.Status)
+
+	// 结算才真实扣减
+	_, err = engine.SettleConsumption(ctx, consumption)
+	require.NoError(t, err)
 
 	// 验证pack1已耗尽（通过直接访问内存）
 	assert.Equal(t, int64(0), pack1.RemainingAmount)
 	assert.Equal(t, "depleted", pack1.Status)
-	
+
 	// pack2剩余5万
 	assert.Equal(t, int64(50000), pack2.RemainingAmount)
 	assert.Equal(t, "active", pack2.Status)
@@ -326,17 +358,27 @@ func TestBoosterPackEngine_DeductionStrategy_ExpireFirst(t *testing.T) {
 	result, err := engine.Calculate(ctx, consumption)
 	require.NoError(t, err)
 
-	// 应该先扣pack2（先过期的），再扣pack1
+	// 应该先扣pack2（先过期的），再扣pack1——预演语义
 	assert.Equal(t, int64(150000), result.Metadata["deducted_from_packs"])
+
+	// A-2：预演不改库存
+	assert.Equal(t, int64(100000), pack2.RemainingAmount)
+	assert.Equal(t, "active", pack2.Status)
+	assert.Equal(t, int64(100000), pack1.RemainingAmount)
+	assert.Equal(t, "active", pack1.Status)
+
+	// 结算才真实扣减
+	_, err = engine.SettleConsumption(ctx, consumption)
+	require.NoError(t, err)
 
 	// 验证pack2已耗尽（先过期的被优先使用）
 	assert.Equal(t, int64(0), pack2.RemainingAmount)
 	assert.Equal(t, "depleted", pack2.Status)
-	
+
 	// pack1剩余5万
 	assert.Equal(t, int64(50000), pack1.RemainingAmount)
 	assert.Equal(t, "active", pack1.Status)
-	
+
 	// GetPacks只返回active且有余额的pack
 	activePacks, _ := packManager.GetPacks(ctx, "tenant_1")
 	assert.Len(t, activePacks, 1)
@@ -539,12 +581,82 @@ func TestBoosterPackEngine_RealWorldScenario(t *testing.T) {
 	assert.Equal(t, int64(1200000), result.Metadata["deducted_from_packs"])
 	assert.Equal(t, int64(0), result.Metadata["fallback_amount"])
 
-	// 验证剩余
+	// A-2：预演不改库存——总量 150 万不变
 	totalRemaining, _ := packManager.GetTotalRemaining(ctx, "enterprise_001")
+	assert.Equal(t, int64(1500000), totalRemaining)
+
+	// 结算才真实扣减：剩余 150万 - 120万 = 30万（pack2）
+	_, err = engine.SettleConsumption(ctx, consumption)
+	require.NoError(t, err)
+	totalRemaining, _ = packManager.GetTotalRemaining(ctx, "enterprise_001")
 	assert.Equal(t, int64(300000), totalRemaining) // pack2剩余30万
 }
 
 // Helper function
 func ptrTime(t time.Time) *time.Time {
 	return &t
+}
+
+// TestBoosterPackEngine_CalculateIsPure_A2 接线包 A-2 判据（2026-11-29）：
+// Calculate 是纯计算——重试/并发/重复调用零库存副作用；真实扣减只发生在
+// SettleConsumption。负控：把引擎退回「Calculate 内 DeductFromPacks」的旧
+// 形态时，本判据的幂等断言立即红。
+func TestBoosterPackEngine_CalculateIsPure_A2(t *testing.T) {
+	ctx := context.Background()
+	packManager := NewInMemoryPackManager()
+
+	pack := &Pack{
+		PackID:          1,
+		TenantID:        "tenant_a2",
+		PackType:        "token_pack",
+		QuotaAmount:     1000000,
+		RemainingAmount: 1000000,
+		PriceCents:      80000,
+		Currency:        "CNY",
+		PurchasedAt:     time.Now().AddDate(0, 0, -1),
+		Status:          "active",
+	}
+	packManager.AddPack(ctx, pack)
+
+	engine := NewBoosterPackEngine("fifo", "pay_as_you_go", 0.02, "CNY", packManager)
+
+	consumption := &Consumption{
+		TenantID:       "tenant_a2",
+		PeriodStart:    time.Now().AddDate(0, 0, -30),
+		PeriodEnd:      time.Now(),
+		CreditsCharged: 300000,
+	}
+
+	// 重试 5 次：HTTP 层重试/账单重算都对应这个形态
+	for i := 0; i < 5; i++ {
+		result, err := engine.Calculate(ctx, consumption)
+		require.NoError(t, err)
+		assert.Equal(t, int64(300000), result.Metadata["deducted_from_packs"], "attempt %d", i)
+	}
+
+	// 库存零变化
+	remaining, _ := packManager.GetTotalRemaining(ctx, "tenant_a2")
+	assert.Equal(t, int64(1000000), remaining)
+	assert.Equal(t, "active", pack.Status)
+
+	// 并发纯计算（-race 下覆盖共享读路径）
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _ = engine.Calculate(ctx, consumption)
+		}()
+	}
+	wg.Wait()
+
+	remaining, _ = packManager.GetTotalRemaining(ctx, "tenant_a2")
+	assert.Equal(t, int64(1000000), remaining)
+
+	// 一次结算：真实扣减恰好一次
+	settled, err := engine.SettleConsumption(ctx, consumption)
+	require.NoError(t, err)
+	assert.Equal(t, int64(300000), settled.Metadata["deducted_from_packs"])
+	remaining, _ = packManager.GetTotalRemaining(ctx, "tenant_a2")
+	assert.Equal(t, int64(700000), remaining)
 }

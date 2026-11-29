@@ -174,9 +174,14 @@ func (l *DatabaseConfigLoader) PreloadHotConfigs(ctx context.Context, limit int)
 	}
 
 	// 查询热门API Keys
+	// 2026-11-29 接线包 A-8（12h 审计 §三.A）：本战役自产的 api_key_billing_map
+	// 只有 api_key_id 列，原查询的 akbm.api_key_hash 上线即 42703（列不存在）。
+	// 改为 join api_keys 取 key_hash（loadFromDBByAPIKey 的既有 join 口径一致：
+	// ak.id = akbm.api_key_id），只在有映射的 key 上预加载。
 	query := `
-		SELECT akbm.api_key_hash
+		SELECT ak.key_hash
 		FROM api_key_billing_map akbm
+		INNER JOIN api_keys ak ON ak.id = akbm.api_key_id
 		WHERE akbm.request_count_1h > 100  -- 阈值：1小时内>100次请求
 		ORDER BY akbm.request_count_1h DESC
 		LIMIT $1

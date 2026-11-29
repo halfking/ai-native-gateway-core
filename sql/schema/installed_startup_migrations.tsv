@@ -445,3 +445,4 @@
 427	1005_user_roles_array.sql
 428	1006_drop_orphan_v1_promote_function.sql
 429	1007_credential_capabilities_multiprotocol.sql
+430	1008_billing_system_tables.sql

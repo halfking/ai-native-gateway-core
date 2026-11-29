@@ -3060,6 +3060,18 @@ files=(
   #     不生效（L137「登记≠投递」同型）——本行补第五点。自带 BEGIN/COMMIT
   #     ＋ 5s lock_timeout 守卫；DROP CONSTRAINT IF EXISTS + ADD 幂等。
   "$ROOT_DIR/sql/migrations/startup/1007_credential_capabilities_multiprotocol.sql"
+  # ★ 1008（2026-11-29 billing 引擎插件化接线包）：分层计费四张表
+  #   （billing_configs/api_key_billing_map/billing_plans/booster_packs）
+  #   ＋ updated_at 触发器 ＋ 3 个默认套餐。原 maas/billing/migrations/001
+  #   迁移有 P0 语法错误（表级 UNIQUE 表达式非法，12h 审计 A-1）且不在任何
+  #   投递通道（schemadelivery known_undelivered 台账登记）⇒ 接线包按五点
+  #   同步投递：A-1 修正为表达式唯一索引（tenant_id,(COALESCE(user_id,''))），
+  #   admin_api.go upsert 的 ON CONFLICT 目标逐字配对；全部 IF NOT EXISTS
+  #   幂等（真库连跑两遍实测绿）＋ 台账自登记（1005 同款）。外键依赖
+  #   api_keys（既有表）。安装器四点（embeddata 副本/go:embed/StartupFiles/
+  #   安装器 TSV）同笔补齐——本行是第五点（L137「登记≠投递」教训：
+  #   1000-1002 与 1007 各缺过一次通道行）。
+  "$ROOT_DIR/sql/migrations/startup/1008_billing_system_tables.sql"
 )
 
 

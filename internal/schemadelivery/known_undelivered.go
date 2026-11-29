@@ -103,57 +103,6 @@ var KnownUndelivered = map[string]map[string]KnownEntry{
 	//   ④ fresh 新装 415/415 全绿（含三条）⇒ 新装链闭合
 	// ★ 三条都已进两条投递通道 ⇒ 门不再命中 ⇒ 按两头核账的规则删登记。
 	// ★ 保留这段历史注释的理由同上段。
-	// ── 未接线新包（2026-11-29 12h 审计轮登记）────────────────────────────────
-	"maas/billing/admin_api.go": {
-		"billing_configs": {
-			Since: "2026-11-29",
-			Reason: "未接线新包：maas/billing 是 2026-11-29 新增的计费引擎插件化战役（Phase 1-5，零生产调用方），" +
-				"表定义在 maas/billing/migrations/001_create_billing_tables.sql——该目录不在任何投递通道，" +
-				"且迁移第 23 行 UNIQUE(tenant_id, COALESCE(user_id,'')) 是非法 PG 语法（表级 UNIQUE 不接受表达式，" +
-				"空库实测 syntax error），投递前必须先改成表达式唯一索引并接管线。" +
-				"出路：接线战役启动时修迁移语法 → 搬进 deploy/sql 投递通道（五点同步）→ 删本条登记。",
-			Cols: []string{
-				"", "billing_mode", "cache_priority", "cache_ttl_seconds", "created_at",
-				"engine_config", "plan_id", "preload_hint", "tenant_id", "updated_at", "user_id",
-			},
-		},
-		"billing_plans": {
-			Since:  "2026-11-29",
-			Reason: "同 admin_api.go/billing_configs 条：未接线新包引用未投递表，出处与出路同条。",
-			Cols: []string{
-				"", "base_price_cents", "created_at", "currency", "description", "is_active",
-				"monthly_quota", "overage_rate", "plan_id", "plan_name", "updated_at",
-			},
-		},
-		"booster_packs": {
-			Since:  "2026-11-29",
-			Reason: "同 admin_api.go/billing_configs 条：未接线新包引用未投递表，出处与出路同条。",
-			Cols: []string{
-				"", "currency", "expires_at", "pack_id", "pack_type", "price_cents",
-				"purchased_at", "quota_amount", "remaining_amount", "status", "tenant_id",
-			},
-		},
-	},
-	"maas/billing/loader.go": {
-		"billing_configs": {
-			Since:  "2026-11-29",
-			Reason: "同 admin_api.go/billing_configs 条：未接线新包引用未投递表，出处与出路同条。",
-			Cols: []string{
-				"", "billing_mode", "cache_priority", "cache_ttl_seconds", "created_at",
-				"discount_rules", "engine_config", "id", "plan_id", "preload_hint",
-				"quota_limits", "tenant_id", "updated_at", "user_id",
-			},
-		},
-		"api_key_billing_map": {
-			Since: "2026-11-29",
-			Reason: "同 admin_api.go/billing_configs 条。另注意 loader.go:178 查询 akbm.api_key_hash 列——" +
-				"本包迁移里该表只有 api_key_id（bigint PK），api_key_hash 不存在 ⇒ PreloadHotConfigs 上线即 42703，" +
-				"接线前必须随迁移一起修。",
-			Cols: []string{
-				"", "api_key_id", "billing_config_id", "last_used_at", "request_count_1h",
-			},
-		},
-	},
 }
 
 // knownEntry 查一处引用是否在台账里（精确到列）。
