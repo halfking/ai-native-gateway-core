@@ -110,7 +110,7 @@ func (r *RedisBillingCache) DeleteByPattern(ctx context.Context, pattern string)
 
 	// 使用SCAN而不是KEYS（生产安全）
 	iter := r.client.Scan(ctx, 0, fullPattern, 100).Iterator()
-	
+
 	keys := make([]string, 0, 100)
 	for iter.Next(ctx) {
 		keys = append(keys, iter.Val())
