@@ -20,7 +20,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/kaixuan/llm-gateway-go/domains/authentication"
 	"github.com/kaixuan/llm-gateway-go/domains/hooks/observability/telemetry"
 	"github.com/kaixuan/llm-gateway-go/domains/session"
@@ -166,5 +168,43 @@ func TestR1029StoreFaultKeeps503WithStoreText(t *testing.T) {
 	}
 	if strings.Contains(body, "SESSION_FORBIDDEN") || strings.Contains(body, "not owned by this API key") {
 		t.Fatalf("store fault body must not borrow FORBIDDEN text: %s", body)
+	}
+}
+
+// TestExpiredHonoredID_ReclaimedByRealManager（2026-11-29）：上面的判据用的是
+// 「登记必成功」的假存储，所以没覆盖到真存储的登记这一步——211 上一个 ZCode 对话
+// 隔三天回溯，Get 报过期（按 r1029 当「不存在」）之后，真 session.Manager 的
+// EnsureV2WithID 因为「键还在」拒绝、重读又过期 ⇒ 每次请求 503，连续 10 次。
+// 这里用真 Manager（miniredis）同时当 getter 和原子认领器，钉住整条链。
+func TestExpiredHonoredID_ReclaimedByRealManager(t *testing.T) {
+	mr := miniredis.RunT(t)
+	mgr := session.NewManager(session.NewRedisClient(mr.Addr(), "", 0), time.Hour)
+	ctx := context.Background()
+
+	// 三天前的对话：key 7 创建；键 TTL 被之后的请求续过，但 expires_at 已过。
+	if _, created, err := mgr.EnsureV2WithID(ctx, "gw_resume_old", 7, "tenant-1", "", ""); err != nil || !created {
+		t.Fatalf("seed old conversation: created=%v err=%v", created, err)
+	}
+	mr.HSet("session:gw_resume_old", "expires_at", time.Now().Add(-time.Hour).Format(time.RFC3339))
+	mr.SetTTL("session:gw_resume_old", time.Hour)
+	if _, err := mgr.Get(ctx, "gw_resume_old"); !errors.Is(err, session.ErrSessionExpired) {
+		t.Fatalf("precondition: Get err = %v, want ErrSessionExpired", err)
+	}
+
+	key := &authentication.KeyInfo{ID: 42, TenantID: "tenant-1"}
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	id, info, err := normalizeAndRegisterClientSession(req, "gw_resume_old", mgr, key)
+	if err != nil {
+		t.Fatalf("resuming a logically expired conversation must not be a store fault (got %v) — this error becomes the 503", err)
+	}
+	if id != "gw_resume_old" {
+		t.Fatalf("the honored id must be kept: %q", id)
+	}
+	if info == nil || info.APIKeyID != key.ID || info.TenantID != key.TenantID {
+		t.Fatalf("the conversation must be re-registered for the caller: %+v", info)
+	}
+	// 之后同一 id 的请求走正常路径：Get 直接命中，不再报过期。
+	if again, err := mgr.Get(ctx, "gw_resume_old"); err != nil || again.APIKeyID != key.ID {
+		t.Fatalf("follow-up Get: err=%v sess=%+v", err, again)
 	}
 }
