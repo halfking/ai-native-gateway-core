@@ -332,6 +332,22 @@ func (h *MessagesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request)
 				return
 			}
 		}
+		// ── 数据面 billing 引擎闸（2026-11-29 P0 任务 3 接线包）────────
+		// 分层计费栈请求前预检：位置在 tiered 闸之后（存量链先跑），
+		// fail-open，block ⇒ 402（本面错误信封）。判定体见 billing_gate.go。
+		if keyInfo != nil && !billingExempt && keyInfo.TenantID != "" {
+			billingCost := h.chatHandler.EstimateRequestCostCreditsFromBody(bodyBytes, logCtx.ClientModel)
+			if verdict := h.chatHandler.applyBillingEngineGate(r.Context(), keyInfo.TenantID, billingCost); verdict.Block {
+				slog.Warn("billing engine gate rejected messages request",
+					"request_id", requestID, "tenant_id", keyInfo.TenantID,
+					"billing_mode", string(verdict.Mode), "reason", verdict.Reason)
+				logCtx.SetError("billing_insufficient_balance", verdict.Reason)
+				logCtx.EmitFailure("billing_insufficient_balance", verdict.Reason, nil, nil)
+				*attemptLogged = true
+				writeAnthropicError(w, http.StatusPaymentRequired, "insufficient_quota", verdict.Reason)
+				return
+			}
+		}
 		// ── 团队月度预算闸（2026-11-28 owner 决策接线）────────────────────
 		if maasSvc != nil && keyInfo != nil && keyInfo.TeamID != nil && *keyInfo.TeamID > 0 {
 			verdict, err := maasSvc.CheckTeamMonthlyBudget(r.Context(), *keyInfo.TeamID)
