@@ -1645,6 +1645,10 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/vendors/credentials/{id}/error-detail", admin(h.vceHandlers.getVendorCredentialErrorDetail))
 	mux.HandleFunc("/api/keys", admin(h.handleKeysRoot))
 	mux.HandleFunc("/api/keys/", admin(h.handleKeys))
+	// W4.2 能力绑 Key（前端）：可售卖会话能力词表枚举（只读，供 Key 表单渲染
+	// 勾选项）。与 /api/admin/capabilities（功能开关位）、/api/v2/capabilities
+	// （平台成熟度）词表不相交，见 admin/capability_catalog.go 头注。
+	mux.HandleFunc("/api/capabilities", admin(h.handleCapabilityCatalog))
 	mux.HandleFunc("/api/key-applications", admin(h.handleKeyApplicationsList))
 	mux.HandleFunc("/api/key-applications/", admin(h.handleKeyApplications))
 	mux.HandleFunc("/api/models", admin(h.handleModelsRoot))
