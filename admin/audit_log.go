@@ -123,7 +123,7 @@ func (h *Handler) handleListAuditLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	// 路由审计日志少一截 = 变更证据少了几条（且 total 与列表对不上，
 	// 前端会以为翻到底了）。审计面不返回半份。
-	if writeAggRowsErr(w, "auditLog.list", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "auditLog.list", rows.Err()) {
 		return
 	}
 	if entries == nil {

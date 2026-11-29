@@ -449,7 +449,7 @@ func (h *AnalyticsHandlers) handleMatrix(w http.ResponseWriter, r *http.Request)
 		rawRowSet[rowKey] = struct{}{}
 		cellMap[cellKey{rowKey, colKey}] = val
 	}
-	if writeAggRowsErr(w, "analytics matrix", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "analytics matrix", rows.Err()) {
 		return
 	}
 
@@ -653,7 +653,7 @@ func (h *AnalyticsHandlers) handleFlow(w http.ResponseWriter, r *http.Request) {
 		k := linkKey{source: srcID, target: dstID}
 		l12Agg[k] += val
 	}
-	if writeAggRowsErr(w, "analytics flow l12", l12Rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "analytics flow l12", l12Rows.Err()) {
 		return
 	}
 	l12Rows.Close()
@@ -726,7 +726,7 @@ func (h *AnalyticsHandlers) handleFlow(w http.ResponseWriter, r *http.Request) {
 		k := l23Key{source: srcID, target: dstID, taskType: taskType}
 		l23Agg[k] += val
 	}
-	if writeAggRowsErr(w, "analytics flow l23", l23Rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "analytics flow l23", l23Rows.Err()) {
 		return
 	}
 	l23Rows.Close()
@@ -859,7 +859,7 @@ func (h *AnalyticsHandlers) handleModelTaskIndex(w http.ResponseWriter, r *http.
 		entry["updated_at"] = updatedAt.Format(time.RFC3339)
 		items = append(items, entry)
 	}
-	if writeAggRowsErr(w, "analytics model-task index", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "analytics model-task index", rows.Err()) {
 		return
 	}
 

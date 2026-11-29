@@ -224,7 +224,7 @@ func (h *Handler) pricingTree(w http.ResponseWriter, r *http.Request) {
 
 	// 分组前必须确认迭代完整：漏掉任何一行都会让一个 family 整组消失，
 	// 客户端无法与"该 family 真的没有报价"区分。
-	if writeAggRowsErr(w, "pricing.families", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "pricing.families", rows.Err()) {
 		return
 	}
 
@@ -646,7 +646,7 @@ func (h *Handler) pricingStatsWindow(w http.ResponseWriter, r *http.Request) {
 		s.CostUSD = math.Round(s.CostUSD*100000000) / 100000000
 		stats = append(stats, s)
 	}
-	if writeAggRowsErr(w, "pricing.windowStats", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "pricing.windowStats", rows.Err()) {
 		return
 	}
 
@@ -796,7 +796,7 @@ func (h *Handler) pricingTable(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, tr)
 	}
-	if writeAggRowsErr(w, "pricing.table", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "pricing.table", rows.Err()) {
 		return
 	}
 
@@ -992,7 +992,7 @@ func (h *Handler) pricingAutoInherit(w http.ResponseWriter, r *http.Request) {
 	}
 	// 写操作前的完整性门：pairs 截断会让继承只覆盖一部分 offer，dry-run
 	// 报告也会少报——两者都比显式失败更难发现。
-	if writeAggRowsErr(w, "pricing.inherit", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "pricing.inherit", rows.Err()) {
 		return
 	}
 

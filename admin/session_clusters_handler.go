@@ -122,7 +122,7 @@ func (h *Handler) HandleSessionClustersList(w http.ResponseWriter, r *http.Reque
 		}
 		items = append(items, it)
 	}
-	if writeAggRowsErr(w, "sessionClustersList", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "sessionClustersList", rows.Err()) {
 		return
 	}
 
@@ -188,7 +188,7 @@ func (h *Handler) HandleSessionClusterDetail(w http.ResponseWriter, r *http.Requ
 			warnRowSkip("sessionClusterMembers", err)
 		}
 	}
-	if writeAggRowsErr(w, "sessionClusterMembers", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "sessionClusterMembers", rows.Err()) {
 		return
 	}
 

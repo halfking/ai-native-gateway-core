@@ -203,7 +203,7 @@ func (h *Handler) handleClientAnalyticsList(w http.ResponseWriter, r *http.Reque
 
 		clients = append(clients, c)
 	}
-	if writeAggRowsErr(w, "session analytics clients", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "session analytics clients", rows.Err()) {
 		return
 	}
 

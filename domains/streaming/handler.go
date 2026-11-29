@@ -3638,7 +3638,11 @@ func (h *ChatHandler) serveWithExecutor(
 	// 位置：maas credits 预检与三级配额闸之后——先跑存量链，billing 引擎闸
 	// 是增量能力（fail-open，判定体见 billing_gate.go；调用点由
 	// TestBillingEngineGateHasCallSites 源码锚钉住）。
-	if keyInfo != nil && !billingExempt && keyInfo.TenantID != "" {
+	// ★ 2026-11-30 12h 审计轮 A-2 收口：租户口径与完成侧结算**对齐** ——
+	//   两侧都排除 "default"（maas 计费链本就排除该租户 ⇒ 它不是计费租户）。
+	//   原先预检侧**包含** default、结算侧排除 ⇒ 不对称：default 租户的请求
+	//   会被闸拦下（阻断），却永远不记账（拦了也不结算，口径打架）。
+	if keyInfo != nil && !billingExempt && keyInfo.TenantID != "" && keyInfo.TenantID != "default" {
 		billingCost := h.EstimateRequestCostCreditsFromBody(bodyBytes, clientModel)
 		if verdict := h.applyBillingEngineGate(r.Context(), keyInfo.TenantID, billingCost); verdict.Block {
 			captureAndEmitFailure("billing_insufficient_balance", verdict.Reason, nil, nil, http.StatusPaymentRequired)
@@ -8375,24 +8379,39 @@ func (h *ChatHandler) emitTelemetry(evt audit.Event, result *executors.ExecuteRe
 		zero := int64(0)
 		reqLog.CreditsCharged = &zero
 	}
+
+	// ★ 2026-11-30 12h 审计轮 A-2 收口（第一步）：把「本次请求的 token 用量」
+	//   提到 maas 链**之外**计算。
+	//
+	// 缺陷：分层计费的完成侧记账原先整个嵌在 maas 计费链内 ⇒ maas 链一失败
+	//   （CalculateCredits 报错 / maasSvc 为 nil），这一笔**静默丢失**
+	//   （无重试队列，而 maas 钱包侧有 deductCreditsAsync 补扣队列）。
+	//
+	// 本步：token 用量来自 reqLog（不依赖 maas）⇒ 提到外层后，完成侧记账
+	//   就能独立于 maas 链执行（见下方「分层计费栈完成侧观察」）。
+	pt, ct, crt, cwt := 0, 0, 0, 0
+	streamChunkCount := 0
+	if reqLog.PromptTokens != nil {
+		pt = *reqLog.PromptTokens
+	}
+	if reqLog.CompletionTokens != nil {
+		ct = *reqLog.CompletionTokens
+	}
+	if reqLog.CacheReadTokens != nil {
+		crt = *reqLog.CacheReadTokens
+	}
+	if reqLog.CacheWriteTokens != nil {
+		cwt = *reqLog.CacheWriteTokens
+	}
+	if reqLog.StreamChunkCount != nil {
+		streamChunkCount = *reqLog.StreamChunkCount
+	}
+	// tieredCredits 是**分层计费**自己的计量口径（与 maas 链的积分口径解耦）：
+	// maas 算账成功 ⇒ 用它的精确值；maas 缺席/失败 ⇒ 退回请求侧估算值
+	// （EstimateRequestCostCreditsFromBody，与预检侧同一函数 ⇒ 口径一致）。
+	var tieredCredits int64
+
 	if !billingExempt && h.maasSvc != nil && keyInfo != nil && keyInfo.TenantID != "" && keyInfo.TenantID != "default" {
-		pt, ct, crt, cwt := 0, 0, 0, 0
-		streamChunkCount := 0
-		if reqLog.PromptTokens != nil {
-			pt = *reqLog.PromptTokens
-		}
-		if reqLog.CompletionTokens != nil {
-			ct = *reqLog.CompletionTokens
-		}
-		if reqLog.CacheReadTokens != nil {
-			crt = *reqLog.CacheReadTokens
-		}
-		if reqLog.CacheWriteTokens != nil {
-			cwt = *reqLog.CacheWriteTokens
-		}
-		if reqLog.StreamChunkCount != nil {
-			streamChunkCount = *reqLog.StreamChunkCount
-		}
 		if shouldChargeUsage(reqLog.Success, reqLog.FailureStage, reqLog.ErrorKind, pt, ct, crt, cwt, streamChunkCount) {
 			canonical := evt.CanonicalName
 			if canonical == "" {
@@ -8466,13 +8485,34 @@ func (h *ChatHandler) emitTelemetry(evt audit.Event, result *executors.ExecuteRe
 				// 步骤3：异步扣减钱包（不阻塞主流程）
 				go h.deductCreditsAsync(context.Background(), keyInfo.TenantID, keyOwner, evt.RequestID, result.Credits, detail)
 
-				// 步骤4：分层计费栈完成侧观察（2026-11-29 P0 任务 3）。
-				// token_plan 记配额 / booster_pack SettleConsumption 真实扣减；
-				// best-effort + panic 防护（billing_gate.go）。放在 maas 链
-				// 的 charge 分支内：chargedCredits>0 才有记账意义，且此处是
-				// 三面共用的 emitTelemetry 单一收口。
-				go h.ObserveBillingConsumption(context.Background(), keyInfo.TenantID, result.Credits)
+				// ★ 2026-11-30 12h 审计轮 A-2：分层计费的完成侧记账**移出** maas
+				//   链（原先嵌在这里 ⇒ maas 链一失败这一笔就静默丢失）。现在统一在
+				//   maas 分支**之外**结算（见下方「分层计费栈完成侧观察」）。
+				//   此处只把 maas 算出的精确积分传给外层。
+				tieredCredits = result.Credits
 			}
+		}
+	}
+
+	// ── 分层计费栈完成侧观察（2026-11-29 P0 任务 3；2026-11-30 A-2 收口）──
+	//
+	// token_plan 记配额 / booster_pack SettleConsumption 真实扣减；
+	// best-effort + panic 防护（billing_gate.go）。三面共用的 emitTelemetry
+	// 是单一收口。
+	//
+	// ★ A-2 收口要点：① 位置在 maas 链**之外** ⇒ maas 缺席或算账失败时
+	//   分层计费这一笔**不再静默丢失**（maas 链失败 ⇒ 用请求侧估算值结算）；
+	// ② 租户口径与预检侧一致（两侧都排除 "default"）⇒ 不再「预检会拦、
+	//   结算不记」的不对称。
+	if !billingExempt && keyInfo != nil && keyInfo.TenantID != "" && keyInfo.TenantID != "default" {
+		credits := tieredCredits
+		if credits <= 0 {
+			// maas 链缺席或算账失败 ⇒ 用请求侧估算值兜底（与预检侧同一函数
+			// ⇒ 口径一致）。估算为 0（无用量/不满足计费条件）⇒ 不记账。
+			credits = h.EstimateRequestCostCreditsFromBody(requestBody, evt.ClientModel)
+		}
+		if credits > 0 {
+			go h.ObserveBillingConsumption(context.Background(), keyInfo.TenantID, credits)
 		}
 	}
 

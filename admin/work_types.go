@@ -361,7 +361,7 @@ func (h *WorkTypeHandlers) handleStats(w http.ResponseWriter, r *http.Request) {
 		}
 		// This handler previously swallowed the rows error entirely, which
 		// shipped an empty/undercounted by_work_type to the UI with a 200.
-		if writeAggRowsErr(w, "workTypes.stats.byWorkType", rows.Err()) {
+		if writeAggRowsErr(w, r.Context(), "workTypes.stats.byWorkType", rows.Err()) {
 			return
 		}
 		rows.Close()
@@ -407,7 +407,7 @@ func (h *WorkTypeHandlers) handleStats(w http.ResponseWriter, r *http.Request) {
 		}
 		// 2026-06-24 的 R37 事故就是这个吞错形态把 by_l1_task 变成空 map 的：
 		// 查询侧失败与迭代中断都必须显式分类，不能让 200 掩盖空聚合。
-		if writeAggRowsErr(w, "workTypes.stats.byL1Task", rows.Err()) {
+		if writeAggRowsErr(w, r.Context(), "workTypes.stats.byL1Task", rows.Err()) {
 			return
 		}
 		rows.Close()
@@ -479,7 +479,7 @@ func (h *WorkTypeHandlers) handleStats(w http.ResponseWriter, r *http.Request) {
 			"count_l1_proxy": row.CountL1,
 		}
 	}
-	if writeAggRowsErr(w, "workTypes.stats.config", configRows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "workTypes.stats.config", configRows.Err()) {
 		return
 	}
 	out["by_work_type"] = byWT
@@ -512,7 +512,7 @@ func (h *WorkTypeHandlers) handleStats(w http.ResponseWriter, r *http.Request) {
 				warnRowSkip("workTypes.stats.topModels", err)
 			}
 		}
-		if writeAggRowsErr(w, "workTypes.stats.topModels", rows.Err()) {
+		if writeAggRowsErr(w, r.Context(), "workTypes.stats.topModels", rows.Err()) {
 			return
 		}
 		rows.Close()
@@ -616,7 +616,7 @@ func (h *WorkTypeHandlers) listWorkTypes(w http.ResponseWriter, r *http.Request)
 		out = append(out, wt)
 		keys = append(keys, wt.Key)
 	}
-	if writeAggRowsErr(w, "workTypes.list", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "workTypes.list", rows.Err()) {
 		return
 	}
 	routeMap, err := h.fetchRoutesForKeys(ctx, keys)

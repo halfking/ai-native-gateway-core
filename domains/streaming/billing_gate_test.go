@@ -450,12 +450,28 @@ func TestBillingStackGateAdapter_BoosterFromConfig_RespectsStop(t *testing.T) {
 	assert.Equal(t, "stop", booster.FallbackMode, "config-level engine must honor fallback_mode from EngineConfig")
 }
 
-// TestBillingStackGateAdapter_QuotaNoop_WhenNil：Quota nil ⇒ RecordQuotaUsage
-// no-op（降级安全）。
-func TestBillingStackGateAdapter_QuotaNoop_WhenNil(t *testing.T) {
+// TestBillingStackGateAdapter_QuotaMissing_ReturnsError：Quota nil ⇒
+// RecordQuotaUsage 返回**显式 error**（不再静默返回 nil = 成功）。
+//
+// ★ 2026-11-30 12h 审计轮 A-3 收口：原语义是「nil ⇒ no-op（降级安全）」，
+//
+//	但调用方据此判定「配额已记」⇒ Redis 缺席时 token_plan 配额**静默零
+//	记账**（无 Warn、无 metric、无重试）⇒ 计费丢失完全无声。现返回显式
+//	error ⇒ billing_gate.go 的 Warn 分支 + 记错计数（billing_usage_record_errors_total）
+//	生效 ⇒ 「没记上」这件事在 Prometheus 上看得见。
+func TestBillingStackGateAdapter_QuotaMissing_ReturnsError(t *testing.T) {
 	gate := &BillingStackGate{}
 	err := gate.RecordQuotaUsage(context.Background(), "t", 100)
-	assert.NoError(t, err)
+	require.Error(t, err, "Quota 缺席必须返回显式错误（否则调用方误判『配额已记』）")
+	assert.Contains(t, err.Error(), "quota manager not configured")
+}
+
+// TestBillingStackGateAdapter_QuotaZeroCredits_Noop：credits<=0 ⇒ 不记账且
+// **不报错**（与「Quota 缺席」两种不同语义，前者是正常无用量，后者是故障）。
+func TestBillingStackGateAdapter_QuotaZeroCredits_Noop(t *testing.T) {
+	gate := &BillingStackGate{Quota: billing.NewInMemoryQuotaManager()}
+	err := gate.RecordQuotaUsage(context.Background(), "t", 0)
+	assert.NoError(t, err, "credits<=0 是正常无用量，不该报错")
 }
 
 // ─────────────────────────────────────────────────────────────

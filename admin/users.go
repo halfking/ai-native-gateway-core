@@ -574,7 +574,7 @@ func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
 		users = append(users, u)
 	}
 	// 账号清单少一截 = 管理员看不见某个租户的用户（且前端以为就是全部）。
-	if writeAggRowsErr(w, "users.list", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "users.list", rows.Err()) {
 		return
 	}
 	if users == nil {

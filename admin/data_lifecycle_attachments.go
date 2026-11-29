@@ -258,7 +258,7 @@ func (h *Handler) handleDataLifecycleAttachments(w http.ResponseWriter, r *http.
 	}
 	// 附件清单是保留/取证读面：截断的清单会被当成"就这么多附件"，
 	// 静默 200 比失败更有害。
-	if writeAggRowsErr(w, "dataLifecycle.attachments.list", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "dataLifecycle.attachments.list", rows.Err()) {
 		return
 	}
 
@@ -359,7 +359,7 @@ func (h *Handler) handleDataLifecycleAttachmentStats(w http.ResponseWriter, r *h
 	}
 	// total_count / total_bytes 是容量归属的汇总基数，截断会给出偏小的
 	// 附件总占用（与查询侧同语义：整块 500，不返回半份统计）。
-	if writeAggRowsErr(w, "dataLifecycle.attachments.stats", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "dataLifecycle.attachments.stats", rows.Err()) {
 		return
 	}
 

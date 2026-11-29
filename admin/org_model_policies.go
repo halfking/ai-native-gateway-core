@@ -240,7 +240,7 @@ func (h *Handler) listSubjectModelPolicies(w http.ResponseWriter, r *http.Reques
 		}
 		out = append(out, p)
 	}
-	if writeAggRowsErr(w, scope+"Policies.list", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), scope+"Policies.list", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

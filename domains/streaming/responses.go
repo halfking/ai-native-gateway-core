@@ -379,7 +379,10 @@ func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request
 		// ── 数据面 billing 引擎闸（2026-11-29 P0 任务 3 接线包）────────
 		// 分层计费栈请求前预检：位置在 tiered 闸之后（存量链先跑），
 		// fail-open，block ⇒ 402（本面错误信封）。判定体见 billing_gate.go。
-		if keyInfo != nil && !billingExempt && keyInfo.TenantID != "" {
+		// ★ 2026-11-30 12h 审计轮 A-2 收口：租户口径与完成侧结算**对齐** ——
+		//   两侧都排除 "default"（maas 计费链本就排除该租户）。原先本面
+		//   **包含** default 而结算侧排除 ⇒ 不对称（拦了却不记账）。
+		if keyInfo != nil && !billingExempt && keyInfo.TenantID != "" && keyInfo.TenantID != "default" {
 			billingCost := h.chatHandler.EstimateRequestCostCreditsFromBody(bodyBytes, logCtx.ClientModel)
 			if verdict := h.chatHandler.applyBillingEngineGate(r.Context(), keyInfo.TenantID, billingCost); verdict.Block {
 				slog.Warn("billing engine gate rejected responses request",

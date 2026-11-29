@@ -131,7 +131,7 @@ func (h *Handler) checkProvider(w http.ResponseWriter, r *http.Request, provider
 	}
 	// 迭代中断（连接断/超时）会让 checked/healthy 少算凭据，客户端无从分辨
 	// "只有这么多凭据" 与 "只探测到一半"。
-	if writeAggRowsErr(w, "providers.checkProvider", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "providers.checkProvider", rows.Err()) {
 		return
 	}
 
@@ -736,7 +736,7 @@ func (h *Handler) listProviders(w http.ResponseWriter, r *http.Request) {
 
 		providers = append(providers, p)
 	}
-	if writeAggRowsErr(w, "providers.list", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "providers.list", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, providers)
@@ -1424,7 +1424,7 @@ func (h *Handler) handleSeedFromCatalog(w http.ResponseWriter, r *http.Request) 
 	}
 	// INSERT ... RETURNING 的迭代中断会让 "Seeded N new providers" 的 N 与
 	// 实际插入数不一致（写入已提交，报告缺行比失败更难排查）。
-	if writeAggRowsErr(w, "providers.seedFromCatalog", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "providers.seedFromCatalog", rows.Err()) {
 		return
 	}
 

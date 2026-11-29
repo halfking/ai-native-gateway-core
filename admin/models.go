@@ -241,8 +241,12 @@ func (h *Handler) listModels(w http.ResponseWriter, r *http.Request) {
 		ORDER BY mc.family NULLS LAST, mc.status, mc.canonical_name
 	`, strings.Join(where, " AND ")), args...)
 	if err != nil {
-		slog.Error("listModels query failed", "error", err)
-		writeJSON(w, http.StatusOK, []any{})
+		// ★ 2026-11-30 12h 审计轮 B-2 收口：原实现回 **200 + 空数组** ⇒
+		//   查询失败（尤其 5s 预算超时）与「目录为空」不可区分 ⇒ 真机那次
+		//   models.list 事故里移动端的「加载失败」横幅永不触发（它拿到的是
+		//   一个合法的空目录）。现改走与聚合读面同口径的分类器：
+		//   取消⇒499 / 超时⇒503 / 其余⇒500。
+		writeAggQueryErr(w, r.Context(), "models.list", err)
 		return
 	}
 	defer rows.Close()
@@ -312,7 +316,7 @@ func (h *Handler) listModels(w http.ResponseWriter, r *http.Request) {
 		m.Modality = catalog.EffectiveModality(m.CanonicalName, m.Modality, m.ModalitySource)
 		models = append(models, m)
 	}
-	if writeAggRowsErr(w, "models.list", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "models.list", rows.Err()) {
 		return
 	}
 	slog.Info("listModels result", "count", len(models))
@@ -831,7 +835,7 @@ func (h *Handler) listModelFamilies(w http.ResponseWriter, r *http.Request) {
 		items[f.ID] = &f
 	}
 	// 主 family 列表被截断会让前端展示"就这些 family"，无法与真实全集区分。
-	if writeAggRowsErr(w, "models.listFamilies", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "models.listFamilies", rows.Err()) {
 		return
 	}
 	rows.Close()
@@ -962,7 +966,7 @@ func (h *Handler) getTagMatrix(w http.ResponseWriter, r *http.Request) {
 	}
 	// 矩阵按 canonical 聚合：截断会让某个模型的 provider 覆盖面静默变小
 	// （看起来像"就这几个 provider 提供该模型"）。
-	if writeAggRowsErr(w, "models.tagMatrix", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "models.tagMatrix", rows.Err()) {
 		return
 	}
 

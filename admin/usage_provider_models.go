@@ -85,7 +85,7 @@ func (h *Handler) usageProviderModels(w http.ResponseWriter, r *http.Request, pr
 		}
 		out = append(out, u)
 	}
-	if writeAggRowsErr(w, "usage provider models", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "usage provider models", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -135,7 +135,7 @@ func (h *Handler) usageProviderDailyModels(w http.ResponseWriter, r *http.Reques
 		}
 		out = append(out, u)
 	}
-	if writeAggRowsErr(w, "usage provider daily models", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "usage provider daily models", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)

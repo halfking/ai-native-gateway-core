@@ -1128,7 +1128,7 @@ func (h *Handler) getRoutableSummary(w http.ResponseWriter, r *http.Request, pro
 		}
 	}
 
-	if writeAggRowsErr(w, "routing.routableSummary", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "routing.routableSummary", rows.Err()) {
 		return
 	}
 

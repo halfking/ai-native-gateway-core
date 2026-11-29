@@ -140,7 +140,7 @@ func (h *Handler) listCredentialKeys(w http.ResponseWriter, r *http.Request, pro
 		keys = append(keys, ki)
 	}
 	// 迭代中断会让"该凭据有几把轮换 key"少报，且 kid_index 缺口无提示。
-	if writeAggRowsErr(w, "credentialKeys.list", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "credentialKeys.list", rows.Err()) {
 		return
 	}
 	if keys == nil {

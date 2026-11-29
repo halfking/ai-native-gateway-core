@@ -442,7 +442,10 @@ func (h *Handler) usageHotKeys(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, degradedList(view))
 			return
 		}
-		writeInternalErr(w, "hot-keys query failed", err)
+		// ★ 2026-11-30 12h 审计轮 B-1 收口：查询错误改走与 rows 错误同口径的
+		//   分类器（取消⇒499 / 超时⇒503 / 其余⇒500）⇒ 查询阶段撞预算的请求
+		//   不再被记成内部错误。
+		writeAggQueryErr(w, r.Context(), "hot-keys", err)
 		return
 	}
 	defer rows.Close()
@@ -475,7 +478,7 @@ func (h *Handler) usageHotKeys(w http.ResponseWriter, r *http.Request) {
 		}
 		keys = append(keys, k)
 	}
-	if writeAggRowsErr(w, "usageHotKeys", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "usageHotKeys", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, keys)
@@ -579,7 +582,7 @@ func (h *Handler) usageByProvider(w http.ResponseWriter, r *http.Request) {
 		}
 		usage = append(usage, u)
 	}
-	if writeAggRowsErr(w, "usageByProvider", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "usageByProvider", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, usage)
@@ -682,7 +685,7 @@ func (h *Handler) usageByModel(w http.ResponseWriter, r *http.Request) {
 		}
 		usage = append(usage, u)
 	}
-	if writeAggRowsErr(w, "usageByModel", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "usageByModel", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, usage)
@@ -775,7 +778,7 @@ func (h *Handler) usageByKey(w http.ResponseWriter, r *http.Request) {
 		}
 		usage = append(usage, u)
 	}
-	if writeAggRowsErr(w, "usageByKey", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "usageByKey", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, usage)
@@ -975,7 +978,7 @@ func (h *Handler) usageKeyModels(w http.ResponseWriter, r *http.Request, keyID i
 		}
 		usage = append(usage, u)
 	}
-	if writeAggRowsErr(w, "usageKeyModels", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "usageKeyModels", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, usage)
@@ -1123,7 +1126,7 @@ func (h *Handler) usageKeyTrend(w http.ResponseWriter, r *http.Request, keyID in
 		}
 		trends = append(trends, t)
 	}
-	if writeAggRowsErr(w, "usageKeyTrend", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "usageKeyTrend", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, trends)
@@ -1191,7 +1194,7 @@ func (h *Handler) usageKeyTraffic(w http.ResponseWriter, r *http.Request, keyID 
 		buckets = append(buckets, b)
 	}
 
-	if writeAggRowsErr(w, "usageKeyTraffic", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "usageKeyTraffic", rows.Err()) {
 		return
 	}
 
@@ -1261,7 +1264,7 @@ func (h *Handler) usageByApplication(w http.ResponseWriter, r *http.Request) {
 		}
 		usage = append(usage, u)
 	}
-	if writeAggRowsErr(w, "usageByApplication", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "usageByApplication", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, usage)
@@ -1409,7 +1412,7 @@ func (h *Handler) listTenants(w http.ResponseWriter, r *http.Request) {
 			}
 			tenants = append(tenants, t)
 		}
-		if writeAggRowsErr(w, "listTenants.cached", rows.Err()) {
+		if writeAggRowsErr(w, r.Context(), "listTenants.cached", rows.Err()) {
 			return
 		}
 		writeJSON(w, http.StatusOK, tenants)
@@ -1452,7 +1455,7 @@ func (h *Handler) listTenants(w http.ResponseWriter, r *http.Request) {
 		}
 		tenants = append(tenants, t)
 	}
-	if writeAggRowsErr(w, "listTenants", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "listTenants", rows.Err()) {
 		return
 	}
 	writeJSON(w, http.StatusOK, tenants)

@@ -303,7 +303,7 @@ func (h *Handler) listTenantsAdmin(w http.ResponseWriter, r *http.Request) {
 		t.Wallet = &orgWalletInfo{BalanceCredits: &b, CreditLimitCredits: limit, CreditPolicy: policy}
 		tenants = append(tenants, t)
 	}
-	if writeAggRowsErr(w, "tenants.list", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "tenants.list", rows.Err()) {
 		return
 	}
 	if tenants == nil {
@@ -680,7 +680,7 @@ func (h *Handler) listTenantUsers(w http.ResponseWriter, r *http.Request, code s
 		}
 		users = append(users, u)
 	}
-	if writeAggRowsErr(w, "tenants.listUsers", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "tenants.listUsers", rows.Err()) {
 		return
 	}
 	if users == nil {
@@ -747,7 +747,7 @@ func (h *Handler) listTenantKeys(w http.ResponseWriter, r *http.Request, code st
 		k.ExpiresAt = expiresAt
 		keys = append(keys, k)
 	}
-	if writeAggRowsErr(w, "tenants.listKeys", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "tenants.listKeys", rows.Err()) {
 		return
 	}
 	if keys == nil {

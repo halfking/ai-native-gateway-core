@@ -123,7 +123,7 @@ func serveGetProviderModels(w http.ResponseWriter, r *http.Request, db offerQuer
 		o.AvailabilitySource = classifyAvailability(o.Available, o.UnavailableReason)
 		offers = append(offers, o)
 	}
-	if writeAggRowsErr(w, "providerModels.list", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "providerModels.list", rows.Err()) {
 		return
 	}
 	if offers == nil {
@@ -501,7 +501,7 @@ func (h *Handler) providerLogs(w http.ResponseWriter, r *http.Request, providerI
 		items = append(items, l)
 	}
 	// 分页日志被截断 → 本页条数少于 page_size 而 total 仍是全量。
-	if writeAggRowsErr(w, "providerModels.logs", rows.Err()) {
+	if writeAggRowsErr(w, r.Context(), "providerModels.logs", rows.Err()) {
 		return
 	}
 
