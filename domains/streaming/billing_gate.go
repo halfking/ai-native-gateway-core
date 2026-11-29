@@ -140,12 +140,22 @@ func (h *ChatHandler) applyBillingEngineGate(ctx context.Context, tenantID strin
 	config, err := h.billingGate.LoadConfigForTenant(ctx, tenantID)
 	if err != nil {
 		// 无配置行（ErrNoRows，含 loader 的 wrap 形态）= 租户未接入分层计费
-		//（正常形态，不刷日志）。首版只判 errors.Is(err, pgx.ErrNoRows)——
-		// 但 loader 把底层错误 wrap 进 fmt.Errorf 链且没有 %w 包裹原始
-		// sentinel（「load from database: no rows in result set」），Is 判不中
-		// ⇒ 211 部署后 3 分钟 84 条 Warn（每请求一行）。改文本锚兜底：
-		// sentinel 判据 + 「no rows」短语同时命中才算「无配置行」。
-		if errors.Is(err, pgx.ErrNoRows) || strings.Contains(err.Error(), "no rows in result set") {
+		//（正常形态，不刷日志）。
+		//
+		// ★ 2026-11-30 12h 审计轮 A-8：删掉**文本锚**兜底。
+		//   旧判据是 `errors.Is(err, pgx.ErrNoRows) || strings.Contains(err.Error(),
+		//   "no rows in result set")` ⇒ 任何**真故障**只要错误串里带这句短语
+		//   （例如别的查询在别处报了同样的字样）就会被判成「无配置行」⇒
+		//   静默放行、**无 Warn、无 metric**（比不放行更坏）。
+		//   ★ 文本锚当初的理由（「loader 没有 %w 包裹原始 sentinel」）与代码事实
+		//   **不符**：loader 自诞生提交起就用 %w（scanConfig 原样返回
+		//   pgx.ErrNoRows → MultiLevelCache 用 %w 包 → LoadByTenantID 用 %w 包）
+		//   ⇒ errors.Is 本来就成立。实测链：
+		//   scanConfig → pgx.ErrNoRows
+		//   → cache.Get: fmt.Errorf("load from database: %w", err)
+		//   → LoadByTenantID: 直接上抛（见 maas/billing/loader.go）
+		//   ⇒ errors.Is(err, pgx.ErrNoRows) == true。
+		if errors.Is(err, pgx.ErrNoRows) {
 			billing.RecordBillingGateRequest("allowed")
 			return billingGateVerdict{}
 		}

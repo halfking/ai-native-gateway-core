@@ -25,6 +25,26 @@ type TenantLister interface {
 	ListTenantsByMode(ctx context.Context, mode BillingMode) ([]string, error)
 }
 
+// QuotaLimitLister 可选接口：能列出各租户当前的**月度配额上限**。
+//
+// ★ 为什么需要它（12h 审计轮 A-5）：配额使用率 = used / total，而
+//
+//	RedisQuotaManager 只持有 Redis 计数器 ⇒ 它只知道 used、**拿不到
+//	total** ⇒ total 恒 0 ⇒
+//	① `billing_quota_usage_ratio` **永不写入**（ObserveQuotaUsage 的
+//	   `if total > 0` 分支从不进入）；
+//	② `billing_quota_remaining_tokens` **恒 0**（remaining = 0-used 被 clamp）。
+//	⇒ Prometheus 规则 `absent(billing_quota_usage_ratio)==1` 与
+//	`billing_quota_remaining_tokens<=0` **永久常亮** ⇒ 常亮告警淹没真告警。
+//
+// ★ total 的真值在 billing_configs.engine_config.monthly_quota；它与引擎
+//
+//	自己的比较 totalUsed > MonthlyQuota **同量纲**（都是 credits）⇒ 本项
+//	**不涉及** A-1 的 token/credits 单位契约（那项仍待 owner 裁决）。
+type QuotaLimitLister interface {
+	ListTenantQuotaLimits(ctx context.Context, mode BillingMode) (map[string]int64, error)
+}
+
 // CronJobs 定时任务句柄（用于停止）。
 type CronJobs struct {
 	stopChan chan struct{}
@@ -103,7 +123,7 @@ func (cj *CronJobs) run(
 			// 任务 2: 增值包过期检查（每天 0 点）
 			if packManager != nil && shouldCheckPackExpiry(now, lastPackExpiry) {
 				slog.Info("billing cron: starting daily pack expiry check")
-				checkExpiredPacks(packManager)
+				checkExpiredPacks(lister, packManager)
 				lastPackExpiry = now
 			}
 
@@ -196,25 +216,47 @@ func resetMonthlyQuotas(lister TenantLister, quotaManager QuotaManager) {
 		"failed", failCount)
 }
 
-// checkExpiredPacks 遍历所有租户，检查并过期增值包。
+// checkExpiredPacks 遍历所有 booster_pack 租户，检查并过期增值包。
 //
-// 注意：当前简化实现不遍历租户，只记录日志。
-// 实际实现需要：
-//  1. 查询所有租户（或所有有 booster_pack 的租户）
-//  2. 调用 packManager.ExpirePacks(ctx, tenantID) 逐个检查
-//
-// TODO: 实现租户枚举与过期检查循环。
-func checkExpiredPacks(packManager PackManager) {
+// ★ 12h 审计轮 A-7：旧实现**传空 tenantID**（注释写「ExpirePacks 的语义：
+// tenantID 为空时检查所有租户（如果支持）」——**实际不支持**）：
+// DBPackManager.ExpirePacks 的 SQL 是 `WHERE tenant_id = $1` ⇒ 空串匹配不到
+// 任何真实租户行 ⇒ **过期增值包永远清不掉**，而 cron 仍打印「pack expiry
+// check completed」＝**假成功**。
+// 修法：**逐租户调用**（不改已投递通道的 SQL 语义 ⇒ 不触碰存量库对账）。
+func checkExpiredPacks(lister TenantLister, packManager PackManager) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
-	// 简化实现：全租户过期检查（传空字符串）。
-	// ExpirePacks 的语义：tenantID 为空时检查所有租户（如果支持）。
-	if err := packManager.ExpirePacks(ctx, ""); err != nil {
-		slog.Error("billing cron: pack expiry check failed", "error", err)
-	} else {
-		slog.Info("billing cron: pack expiry check completed")
+	if lister == nil || packManager == nil {
+		slog.Warn("billing cron: pack expiry check skipped (lister or pack manager nil)")
+		return
 	}
+
+	tenantIDs, err := lister.ListTenantsByMode(ctx, ModeBoosterPack)
+	if err != nil {
+		slog.Error("billing cron: failed to list booster_pack tenants", "error", err)
+		return
+	}
+	if len(tenantIDs) == 0 {
+		slog.Info("billing cron: no booster_pack tenants to expire")
+		return
+	}
+
+	failed := 0
+	for _, tenantID := range tenantIDs {
+		if err := packManager.ExpirePacks(ctx, tenantID); err != nil {
+			failed++
+			slog.Error("billing cron: pack expiry failed", "tenant_id", tenantID, "error", err)
+		}
+	}
+	if failed > 0 {
+		// ★ 不再打印「completed」——有租户失败就不是完成（假成功比不成功更坏）。
+		slog.Error("billing cron: pack expiry check incomplete",
+			"tenants", len(tenantIDs), "failed", failed)
+		return
+	}
+	slog.Info("billing cron: pack expiry check completed", "tenants", len(tenantIDs))
 }
 
 // preloadHotConfigs 预加载热数据（最活跃的 N 个租户配置）。
@@ -243,7 +285,17 @@ func collectMetrics(lister TenantLister, quotaManager QuotaManager, packManager 
 		if err != nil {
 			slog.Warn("billing metrics: failed to list token_plan tenants", "error", err)
 		} else {
-			CollectQuotaMetrics(ctx, quotaManager, tenantIDs)
+			// A-5：把各租户的**月度配额上限**一并取来 ⇒ 使用率/剩余量指标
+			// 才有分母（否则分母恒 0 ⇒ 两条告警永久常亮）。
+			limits := map[string]int64{}
+			if ql, ok := lister.(QuotaLimitLister); ok {
+				limits, err = ql.ListTenantQuotaLimits(ctx, ModeTokenPlan)
+				if err != nil {
+					slog.Warn("billing metrics: failed to list tenant quota limits", "error", err)
+					limits = map[string]int64{}
+				}
+			}
+			CollectQuotaMetrics(ctx, quotaManager, tenantIDs, limits)
 		}
 	}
 

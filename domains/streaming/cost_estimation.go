@@ -13,6 +13,55 @@ type messageForEstimation struct {
 	Role    string      `json:"role"`
 }
 
+// defaultCreditsPerMillionTokens 默认积分费率（10000 积分/百万 token）。
+//
+// ★ 这个与 EstimateRequestCostCreditsFromBody（预检）与
+//
+//	estimateCreditsFromActualUsage（结算兜底）**共用同一常量** ⇒ 两个口径
+//	不会因各自硬编码而漂移。
+//
+// ★ 「按模型实际费率计价」仍是 12h 审计轮 A-1 的单位契约议题（owner 裁决），
+//
+//	此处不擅自改口径。
+const defaultCreditsPerMillionTokens = int64(10000)
+
+// minEstimatedCredits 预检估算的**地板**（10 积分）。
+//
+// ★ 它只属于**预检**口径：「防止免费调用绕过预检」——请求发出前还不知道
+//
+//	会用多少 token，若不给地板则「max_tokens=1 的空请求」会被算成 0 积分
+//	而绕过预检。
+//
+// ★ ★ 它**绝不能**用在**结算**上：结算时已知实际用量，零用量就是零用量；
+//
+//	把地板带进结算 ⇒ 原本「故意不计费」的请求（empty_response / 零 token）
+//	被计 10 积分（12h 审计轮 N-1）。
+const minEstimatedCredits = int64(10)
+
+// estimateCreditsFromActualUsage 用**已经在手的实际 token 用量**折算积分。
+//
+// ★ 为什么不用 EstimateRequestCostCreditsFromBody（预检口径）：
+//
+//	预检在请求发出前**只能猜**输出量（max_tokens/缺省 2048）、加 20% 余量、
+//	并设 10 积分地板 ⇒ 用于结算时：① 零用量请求被算成 10 积分；
+//	② 真实用量被放大 2.2×～16.7× ⇒ **maas 算账故障期计费反而放大**
+//	（最坏时机最贵）。完成侧已知实际用量 ⇒ 结算必须用它。
+//
+// ★ 口径：与预检同费率（defaultCreditsPerMillionTokens），但**不含**猜测的
+//
+//	输出量、余量与地板；取整语义与 maas 侧 CalcCreditsMultimodal 一致
+//	（向上取整 ⇒ 任何非零用量至少 1 积分）。
+//
+// ★ 缓存读写按入/出同价折算（与预检的单一费率一致；按模型实际费率属 A-1 议题）。
+func estimateCreditsFromActualUsage(promptTokens, completionTokens, cacheReadTokens, cacheWriteTokens int) int64 {
+	total := int64(promptTokens) + int64(completionTokens) + int64(cacheReadTokens) + int64(cacheWriteTokens)
+	if total <= 0 {
+		return 0
+	}
+	// 向上取整（与 maas CalcCreditsMultimodal 的 math.Ceil 同语义）。
+	return (total*defaultCreditsPerMillionTokens + 999_999) / 1_000_000
+}
+
 // EstimateRequestCostCredits 预估请求成本（单位：积分）
 //
 // 预估策略（简化版）：
@@ -24,12 +73,13 @@ type messageForEstimation struct {
 // 注意：这是粗略预估，真实扣费在请求完成后基于实际token数
 //
 // ★ 2026-11-27 12h 审计轮（P1-D 根修）：改为接收 handler 已读入的
-//   bodyBytes（handler.go:3189 readRequestBody 的返回值）。此前签名收
-//   *http.Request 并重读 r.Body——预检点之前请求体已被 readRequestBody
-//   消费且该变体不回填（回填版 readRequestBodyRestore 只用于
-//   messages/responses 入口）⇒ 这里读到空 body ⇒ json.Unmarshal 恒失败
-//   ⇒ 恒走 getDefaultEstimate(50)，输入 token 估算成死代码，且每请求
-//   打一条 Warn 噪声。
+//
+//	bodyBytes（handler.go:3189 readRequestBody 的返回值）。此前签名收
+//	*http.Request 并重读 r.Body——预检点之前请求体已被 readRequestBody
+//	消费且该变体不回填（回填版 readRequestBodyRestore 只用于
+//	messages/responses 入口）⇒ 这里读到空 body ⇒ json.Unmarshal 恒失败
+//	⇒ 恒走 getDefaultEstimate(50)，输入 token 估算成死代码，且每请求
+//	打一条 Warn 噪声。
 func (h *ChatHandler) EstimateRequestCostCredits(_ *http.Request, modelName string) int64 {
 	return h.EstimateRequestCostCreditsFromBody(nil, modelName)
 }
@@ -65,7 +115,7 @@ func (h *ChatHandler) EstimateRequestCostCreditsFromBody(body []byte, modelName 
 	}
 
 	// 4. 使用默认费率（TODO: 未来从数据库查询模型实际费率）
-	defaultRate := int64(10000) // 10000积分/百万token
+	defaultRate := defaultCreditsPerMillionTokens
 
 	// 5. 计算预估成本
 	estimatedCost := (estimatedInputTokens + estimatedOutputTokens) * defaultRate / 1_000_000
@@ -74,8 +124,8 @@ func (h *ChatHandler) EstimateRequestCostCreditsFromBody(body []byte, modelName 
 	estimatedCostWithMargin := estimatedCost * 120 / 100
 
 	// 7. 最小预估成本（避免免费调用绕过预检）
-	if estimatedCostWithMargin < 10 {
-		estimatedCostWithMargin = 10
+	if estimatedCostWithMargin < minEstimatedCredits {
+		estimatedCostWithMargin = minEstimatedCredits
 	}
 
 	slog.Debug("estimated request cost",
@@ -149,4 +199,3 @@ func getDefaultEstimate(modelName string) int64 {
 
 	return defaultEstimate
 }
-

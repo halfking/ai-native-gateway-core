@@ -3,6 +3,7 @@ package billing
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -36,14 +37,23 @@ func NewRedisBillingCache(client *redis.Client, prefix string) *RedisBillingCach
 	}
 }
 
+// ErrBillingCacheMiss 表示「缓存里没有这一项」（**不是故障**）。
+//
+// ★ 12h 审计轮 A-9：旧实现对「键不存在」返回 fmt.Errorf("not found")（无
+//
+//	sentinel）⇒ Resilient 层把它当**错误**上报 ⇒ setup.go 的回调无条件
+//	fmt.Printf ⇒ **每次 L2 miss 打一行 stdout**，且与真正的 Redis 故障
+//	**不可区分**。有了 sentinel ⇒ miss 与故障可分 ⇒ miss 不再触发错误回调。
+var ErrBillingCacheMiss = errors.New("billing cache: miss")
+
 // Get 从Redis获取配置
 func (r *RedisBillingCache) Get(ctx context.Context, key string) (*BillingConfig, error) {
 	fullKey := r.prefix + key
 
 	data, err := r.client.Get(ctx, fullKey).Bytes()
 	if err == redis.Nil {
-		// 键不存在
-		return nil, fmt.Errorf("not found")
+		// 键不存在 ⇒ miss（不是故障）⇒ 用 sentinel 表达，便于上层区分。
+		return nil, ErrBillingCacheMiss
 	}
 	if err != nil {
 		// Redis错误
@@ -182,11 +192,13 @@ func NewResilientRedisCache(client *redis.Client, prefix string, errorCallback f
 func (r *ResilientRedisCache) Get(ctx context.Context, key string) (*BillingConfig, error) {
 	config, err := r.inner.Get(ctx, key)
 	if err != nil {
-		// 记录错误但不返回，让调用者降级到L3
-		if r.errorCallback != nil {
+		// ★ 12h 审计轮 A-9：**miss 不是故障** ⇒ 不触发错误回调。
+		//   旧实现把「键不存在」也当错误上报 ⇒ setup.go 的回调无条件
+		//   fmt.Printf ⇒ 每次 L2 miss 一行 stdout，且与真 Redis 故障不可区分。
+		if !errors.Is(err, ErrBillingCacheMiss) && r.errorCallback != nil {
 			r.errorCallback("get", err)
 		}
-		return nil, fmt.Errorf("not found") // 统一返回未找到
+		return nil, fmt.Errorf("billing cache get: %w", err)
 	}
 	return config, nil
 }

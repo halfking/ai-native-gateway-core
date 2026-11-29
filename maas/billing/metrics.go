@@ -171,11 +171,18 @@ func RecordUsageRecordError(mode string) {
 //   - tenantID: 租户 ID
 //   - used: 已使用配额
 //   - total: 总配额
+//
+// ★ A-5（12h 审计轮）：total <= 0（= 拿不到上限）时**不写任何一条**。
+//
+//	旧行为会写 remaining=0 ⇒ 制造「配额已耗尽」的假读数 ⇒ Prometheus 规则
+//	`billing_quota_remaining_tokens<=0` **永久常亮**。写不出分母就不写，
+//	让规则保持沉默而不是撒谎（缺席由 `absent()` 规则如实反映）。
 func ObserveQuotaUsage(tenantID string, used, total int64) {
-	if total > 0 {
-		ratio := float64(used) / float64(total)
-		quotaUsageRatio.WithLabelValues(tenantID).Set(ratio)
+	if total <= 0 {
+		return
 	}
+	ratio := float64(used) / float64(total)
+	quotaUsageRatio.WithLabelValues(tenantID).Set(ratio)
 	remaining := total - used
 	if remaining < 0 {
 		remaining = 0
@@ -198,7 +205,16 @@ func ObservePackRemaining(tenantID string, remaining int64) {
 //  1. 查询所有 token_plan 租户
 //  2. 调用 quotaManager.GetUsage 逐个采集
 //  3. 更新 Prometheus gauge
-func CollectQuotaMetrics(ctx context.Context, quotaManager QuotaManager, tenantIDs []string) {
+//
+// CollectQuotaMetrics 采集配额使用指标（由定时任务调用）。
+//
+// ★ A-5（12h 审计轮）：limits 是各租户的**月度配额上限**（由 QuotaLimitLister
+//
+//	提供）。RedisQuotaManager 自己拿不到上限 ⇒ usage.TotalQuota 恒 0 ⇒
+//	旧实现把 total=0 传下去 ⇒ 使用率指标永不写入、剩余量恒 0 ⇒ 两条
+//	Prometheus 规则永久常亮。修法：分母优先取管理器自带的 TotalQuota，
+//	取不到时回落到 limits 的真值。
+func CollectQuotaMetrics(ctx context.Context, quotaManager QuotaManager, tenantIDs []string, limits map[string]int64) {
 	if quotaManager == nil {
 		return
 	}
@@ -219,7 +235,11 @@ func CollectQuotaMetrics(ctx context.Context, quotaManager QuotaManager, tenantI
 		}
 
 		if usage != nil {
-			ObserveQuotaUsage(tenantID, usage.UsedQuota, usage.TotalQuota)
+			total := usage.TotalQuota
+			if total <= 0 {
+				total = limits[tenantID]
+			}
+			ObserveQuotaUsage(tenantID, usage.UsedQuota, total)
 		}
 	}
 }

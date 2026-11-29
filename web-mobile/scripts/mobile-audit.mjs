@@ -185,11 +185,23 @@ async function captureScreenshot(cdp, timeoutMs = 20000) {
   return { data: null, error: `两种形态都失败：fromSurface=false=${first.error}；默认=${second.error}` }
 }
 
-function withTimeout(promise, ms) {
-  return Promise.race([
-    promise,
-    new Promise((_, rej) => setTimeout(() => rej(new Error(`captureScreenshot 超时 ${ms}ms`)), ms)),
-  ])
+async function withTimeout(promise, ms) {
+  // ★ 2026-11-30 12h 审计轮：原先的 Promise.race **不清 timer** ⇒ 每次调用
+  //   都留一个 pending 的 setTimeout ⇒ Node 事件循环被拖住直到它触发 ⇒
+  //   审计脚本跑完最后一个页面后**还要等最多 20s 才退出**（14 个页面态 ⇒
+  //   累积 14 个未回收的 timer）。修法：finally 里 clearTimeout ⇒ 句柄即发
+  //   即收（这正是「内存/句柄泄漏」关注面）。
+  let timer = null
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, rej) => {
+        timer = setTimeout(() => rej(new Error(`captureScreenshot 超时 ${ms}ms`)), ms)
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
 }
 
 // ───────────────────── 主流程 ─────────────────────

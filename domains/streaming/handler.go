@@ -8504,12 +8504,29 @@ func (h *ChatHandler) emitTelemetry(evt audit.Event, result *executors.ExecuteRe
 	//   分层计费这一笔**不再静默丢失**（maas 链失败 ⇒ 用请求侧估算值结算）；
 	// ② 租户口径与预检侧一致（两侧都排除 "default"）⇒ 不再「预检会拦、
 	//   结算不记」的不对称。
-	if !billingExempt && keyInfo != nil && keyInfo.TenantID != "" && keyInfo.TenantID != "default" {
+	//
+	// ★ 2026-11-30 12h 审计轮（本轮）N-1 / N-2 收口：
+	//   N-1（资金级，本轮新发现）：本块原先**没有** shouldChargeUsage 守卫
+	//     （maas 侧 handler.go:8415 有）⇒ 空响应（error_kind=empty_response，
+	//     业务侧自陈 "to prevent billing"）与零用量请求，会被
+	//     EstimateRequestCostCreditsFromBody 的 **10 积分地板**（那是**预检**
+	//     用的「防止免费调用绕过预检」下限）计进分层栈配额/增值包库存
+	//     ⇒ 原本**故意不计费**的请求被计费。修法：与 maas 侧**逐字同款**的
+	//     守卫（同一函数、同一实参 ⇒ 两侧口径必然一致）。
+	//   N-2（量纲）：兜底值原先用**请求期猜测**（max_tokens/缺省 2048 +
+	//     20% 余量 + 10 积分地板 ⇒ 按仓内公式实测 2.2×～16.7× 偏差）
+	//     ⇒ maas 故障期计费反而**放大**（最坏时机最贵）。修法：兜底改用
+	//     **已经在手的实际 token 用量**折算（费率与估算函数同款，但不含
+	//     猜测的输出量、余量与地板）。
+	if !billingExempt && keyInfo != nil && keyInfo.TenantID != "" && keyInfo.TenantID != "default" &&
+		shouldChargeUsage(reqLog.Success, reqLog.FailureStage, reqLog.ErrorKind, pt, ct, crt, cwt, streamChunkCount) {
 		credits := tieredCredits
 		if credits <= 0 {
-			// maas 链缺席或算账失败 ⇒ 用请求侧估算值兜底（与预检侧同一函数
-			// ⇒ 口径一致）。估算为 0（无用量/不满足计费条件）⇒ 不记账。
-			credits = h.EstimateRequestCostCreditsFromBody(requestBody, evt.ClientModel)
+			// maas 链缺席或算账失败 ⇒ 用**实际用量**折算兜底。
+			// ★ 不用 EstimateRequestCostCreditsFromBody：那是**预检**口径
+			//   （猜输出量 + 20% 余量 + 10 积分地板），用在结算上会把零用量
+			//   请求算成 10 积分、把真实用量放大一个量级。
+			credits = estimateCreditsFromActualUsage(pt, ct, crt, cwt)
 		}
 		if credits > 0 {
 			go h.ObserveBillingConsumption(context.Background(), keyInfo.TenantID, credits)
