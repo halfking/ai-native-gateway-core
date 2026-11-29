@@ -1333,16 +1333,12 @@ type ChatHandler struct {
 	// billingGate (2026-11-29 P0 任务 3 接线包) 数据面分层计费引擎闸。
 	// nil 完全惰性（接线前行为）；main.go 用 billing.SetupStack 产物
 	// SetBillingEngineGate 注入。见 billing_gate.go。
+	// ★ L182 合流订正：eb3f005ed 曾为本车道已清退的组件注入三方法补
+	// billingLoader/billingQuota/billingPacks 惰性字段——本车道合流笔已把
+	// 方法与 handler_billing_test.go 一并清退（生产数据面只走 SetBilling-
+	// EngineGate 闸，避免双计费路径），孤儿字段随之删除，billing import 不
+	// 再被本文件需要（billing_gate.go 自行 import）。
 	billingGate billingEngineGate
-	// billingLoader/billingQuota/billingPacks (2026-11-29 并行车 L175 落库的
-	// 孤儿方法所需字段——414b0a5052 提交了 SetBillingComponents/
-	// loadBillingConfig/recordBillingUsage 三方法但字段块在合并中丢失 ⇒
-	// origin/main 构建红；本轮补字段让方法与其测试可编译。★ 生产接线不
-	// 走这条链：main.go 只装配 SetBillingEngineGate（部署 build 3351 在役
-	// 形态），SetBillingComponents 无调用点 = 惰性字段，避免双计费路径。
-	billingLoader billing.ConfigLoader
-	billingQuota  billing.QuotaManager
-	billingPacks  billing.PackManager
 	sessionGetter    interface {
 		Get(ctx context.Context, id string) (*session.Session, error)
 		Touch(ctx context.Context, id string) error
