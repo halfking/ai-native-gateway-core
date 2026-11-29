@@ -104,17 +104,30 @@ WITH state AS (
 		--   usage_facts token 列 bigint（537）vs request_metrics INTEGER（983）⇒
 		--   单条 >2^31 坏 fact 整批回滚死循环 ⇒ 全租户 V2 统计停摆。投影侧按
 		--   INTEGER 上界钳制（同 stats_event_inbox 负值守卫先例）。
-		least(greatest(coalesce(f.prompt_tokens,0),0), 2147483647) AS clamped_prompt_tokens,
-		least(greatest(coalesce(f.completion_tokens,0),0), 2147483647) AS clamped_completion_tokens,
-		least(greatest(coalesce(f.cache_read_tokens,0),0), 2147483647) AS clamped_cache_read_tokens,
-		least(greatest(coalesce(f.cache_write_tokens,0),0), 2147483647) AS clamped_cache_write_tokens,
-		least(greatest(coalesce(f.reasoning_tokens,0),0), 2147483647) AS clamped_reasoning_tokens,
-		least(greatest(coalesce(f.total_tokens,0),0), 2147483647) AS clamped_total_tokens,
-		least(greatest(coalesce(f.image_tokens,0),0), 2147483647) AS clamped_image_tokens,
-		least(greatest(coalesce(f.audio_tokens,0),0), 2147483647) AS clamped_audio_tokens,
-		least(greatest(coalesce(f.video_tokens,0),0), 2147483647) AS clamped_video_tokens,
-		least(greatest(coalesce(f.latency_ms,0),0), 2147483647) AS clamped_latency_ms,
-		least(greatest(coalesce(f.ttft_ms,0),0), 2147483647) AS clamped_ttft_ms
+	-- ★★ 2026-11-30 第 80 轮：**去掉上界、保留负值守卫**（★ 真库集成测试红门根因之一 ★）
+	--   ★ 原钳制的理由（INTEGER 上界）**已不成立**：★ 983j 迁移
+	--     （sql/migrations/startup/983j_request_metrics_973_repair.sql）已把
+	--     request_metrics 的 token/latency 列 ALTER 成 bigint ⇒ 生产库实测
+	--     prompt/completion/cached/reasoning/total/image/audio/video/latency_ms/ttft_ms
+	--     **全是 bigint**（usage_facts 侧同样全是 bigint）⇒ 单条 >2^31 **不再溢出**。
+	--   ★ 留着上界的代价：★ 真实大用量被**静默截断**到 2147483647
+	--     （实测：夹具写入 3000000000 ⇒ 投影读出 2147483647）⇒ 计量失真且无告警。
+	--   ★ **负值守卫（greatest(...,0)）保留**：★ 它与上界是两件独立的事 ——
+	--     负值来自上游坏 fact（stats_event_inbox 负值先例）⇒ 必须归零；
+	--     ★ 且下方 cached_tokens 的 CASE 用 least(clamped_prompt_tokens,...) < 0
+	--     判负 ⇒ 守卫被删会连带改坏那条语义。
+	--   ★ ⇒ 只去掉过时的上界，不动仍在服役的负值守卫。
+		greatest(coalesce(f.prompt_tokens,0),0) AS clamped_prompt_tokens,
+		greatest(coalesce(f.completion_tokens,0),0) AS clamped_completion_tokens,
+		greatest(coalesce(f.cache_read_tokens,0),0) AS clamped_cache_read_tokens,
+		greatest(coalesce(f.cache_write_tokens,0),0) AS clamped_cache_write_tokens,
+		greatest(coalesce(f.reasoning_tokens,0),0) AS clamped_reasoning_tokens,
+		greatest(coalesce(f.total_tokens,0),0) AS clamped_total_tokens,
+		greatest(coalesce(f.image_tokens,0),0) AS clamped_image_tokens,
+		greatest(coalesce(f.audio_tokens,0),0) AS clamped_audio_tokens,
+		greatest(coalesce(f.video_tokens,0),0) AS clamped_video_tokens,
+		greatest(coalesce(f.latency_ms,0),0) AS clamped_latency_ms,
+		greatest(coalesce(f.ttft_ms,0),0) AS clamped_ttft_ms
 	FROM latest f
 ), published AS (
 	INSERT INTO public.request_metrics AS rm (
