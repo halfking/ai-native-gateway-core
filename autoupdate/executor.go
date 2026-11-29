@@ -33,6 +33,9 @@ type InstallRequest struct {
 	// BinaryURL / SHA256 可由调用方显式指定（例如前端从检索结论里拿到）。
 	BinaryURL string `json:"binary_url,omitempty"`
 	SHA256    string `json:"sha256,omitempty"`
+	// ManifestError 是检索层带回来的 manifest 显式缺口说明（如 platform=gateway
+	// 裸二进制未登记）。checksum 缺失时优先透传它，报错直指真实原因。
+	ManifestError string `json:"manifest_error,omitempty"`
 	// ConfigUpdates 是本版本的主机配置变更（新增/强制更新）。前端从检索结论
 	// （RemoteRelease.ConfigUpdates，maintain manifest 下发）透传；为空时
 	// 安装器跳过配置步骤。
@@ -283,6 +286,11 @@ func (e *Executor) downloadArtifact(ctx context.Context, req InstallRequest, job
 		}
 	}
 	if checksum == "" {
+		// 服务端 manifest 的显式缺口说明优先：制品未登记（binary_url 空 +
+		// error 字段）比「没有校验和」更接近根因，报错要让运维一步看到。
+		if msg := strings.TrimSpace(req.ManifestError); msg != "" {
+			return "", fmt.Errorf("manifest unavailable for %s: %s", req.Version, msg)
+		}
 		return "", fmt.Errorf("no sha256 available for %s — refusing to install unverified artifact", req.Version)
 	}
 

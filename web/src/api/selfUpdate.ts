@@ -46,6 +46,8 @@ export type RemoteRelease = {
   release_notes?: string
   binary_url?: string
   binary_sha256?: string
+  /** 服务端 manifest 的显式缺口说明（如裸二进制未登记）；非空时安装必然缺制品。 */
+  manifest_error?: string
   /** 该版本要求应用的主机配置变更（maintain manifest 下发；旧源无此字段）。 */
   config_updates?: EnvConfigUpdate[]
 }
@@ -158,6 +160,8 @@ export type InstallRequestBody = {
   restart?: boolean
   binary_url?: string
   sha256?: string
+  /** manifest 显式缺口说明（检索层带回），透传给执行器用于报错定位。 */
+  manifest_error?: string
 }
 
 /** 源码编译请求体。 */
