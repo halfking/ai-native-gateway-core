@@ -465,6 +465,8 @@ export interface UsageTrendSeriesResponse {
   top: number
   source: string
   series: UsageTrendModelSeries[]
+  /** with_summary=1 时才有：与 series 同一份过滤条件的统计卡汇总（读失败则缺省）。 */
+  summary?: UsageSummary
   degraded?: boolean
   degraded_reason?: string
   missing_view?: string
@@ -532,6 +534,8 @@ export interface UsageTrendFilterQuery {
   /** ★ 三级配额制维度（2026-11-27）：org_id（组织 code）/ user_id（使用者）。 */
   org_id?: string
   user_id?: string
+  /** 同一请求里顺带返回统计卡汇总（走与序列相同的过滤条件，页面卡片与表格口径一致）。 */
+  with_summary?: boolean
 }
 
 export function usageTrendQs(q: UsageTrendFilterQuery): URLSearchParams {
@@ -547,6 +551,7 @@ export function usageTrendQs(q: UsageTrendFilterQuery): URLSearchParams {
   if (q.top != null) qs.set('top', String(q.top))
   if (q.org_id) qs.set('org_id', q.org_id)
   if (q.user_id) qs.set('user_id', q.user_id)
+  if (q.with_summary) qs.set('with_summary', '1')
   if (q.dims) applyRankingDimensionQs(qs, q.dims)
   return qs
 }
@@ -588,6 +593,8 @@ export interface TopRankingsResponse {
  *   ★ 参数缺省 = 不过滤（与改动前逐字等价）。
  */
 export interface TopRankingsFilters {
+  /** 租户过滤（仅管理员档有租户选择器；与趋势序列同名同义）。 */
+  tenant_id?: string | null
   provider_id?: number | null
   api_key_id?: number | null
   model?: string[] | null
@@ -598,6 +605,7 @@ export interface TopRankingsFilters {
 
 export function getTopRankings(time: BoardTimeQuery, usersLimit = 10, filters: TopRankingsFilters = {}) {
   const qs = usageTimeQs(time)
+  if (filters.tenant_id) qs.set('tenant_id', filters.tenant_id)
   if (filters.provider_id) qs.set('provider_id', String(filters.provider_id))
   if (filters.api_key_id) qs.set('api_key_id', String(filters.api_key_id))
   for (const m of filters.model ?? []) {

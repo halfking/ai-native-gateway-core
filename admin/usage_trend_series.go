@@ -100,12 +100,27 @@ type usageTrendSeriesResponse struct {
 	Top           int                `json:"top"`
 	Source        string             `json:"source"`
 	Series        []usageTrendSeries `json:"series"`
+	// Summary 仅在 with_summary=1 且汇总读取成功时出现（统计卡用）：与 Series 同一份
+	// 过滤条件（供应商/租户/Key/模型/五维/org），页面上的卡片与表格因此不会口径打架。
+	Summary *usageTrendSummary `json:"summary,omitempty"`
 	// 恒发（无 omitempty）：空序列与「真的没有用量」在图上同形。
 	// 全新安装没迁移 rollup 时返回的是降级，不是零用量。
 	Degraded       bool   `json:"degraded"`
 	DegradedReason string `json:"degraded_reason,omitempty"`
 	MissingView    string `json:"missing_view,omitempty"`
 	Hint           string `json:"hint,omitempty"`
+}
+
+// usageTrendSummary 是用量趋势页 9 张统计卡的数据（字段名与前端 UsageSummary 对齐）。
+type usageTrendSummary struct {
+	TotalRequests         int64   `json:"total_requests"`
+	TotalPromptTokens     int64   `json:"total_prompt_tokens"`
+	TotalCompletionTokens int64   `json:"total_completion_tokens"`
+	TotalCachedTokens     int64   `json:"total_cached_tokens"`
+	UniqueModels          int64   `json:"unique_models"`
+	SuccessRate           float64 `json:"success_rate"`
+	TotalCreditsCharged   int64   `json:"total_credits_charged"`
+	TotalCostUSD          float64 `json:"total_cost_usd"`
 }
 
 type usageTrendModelEntry struct {
