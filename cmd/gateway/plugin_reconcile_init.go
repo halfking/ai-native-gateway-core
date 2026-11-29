@@ -55,7 +55,9 @@ func (s *pluginSettingsSaver) SaveAndReconcile(pluginID string, config map[strin
 		rt.Reconcile(on, cfg)
 	}
 	slog.Info("plugin settings saved", "plugin", pluginID, "keys", len(okConfig), "path", ymlPath)
-	return http.StatusOK, "saved; reconciled"
+	// Active 插件不被 reconcile 重启（reconcile.go 跳过 Active re-apply）——
+	// 新配置在下一次插件重启/重挂时生效，保存本身零中断。
+	return http.StatusOK, "saved (applies on next plugin restart)"
 }
 
 // currentPluginSupervisor returns the supervisor created at startup (nil in

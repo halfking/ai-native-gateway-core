@@ -18,6 +18,11 @@ type SettingsSaver interface {
 // SettingsSaveHandler exposes PUT /api/v1/plugins/{id}/settings — schema-
 // validated write-back to plugins.yml + reconcile trigger. Mounted behind the
 // same admin auth as the read side (settings_api.go).
+//
+// Apply semantics: the write refreshes the in-process desired state, but
+// Reconcile skips re-apply for already-Active plugins (reconcile.go), so a
+// running plugin picks up new config on its next restart/re-mount — no
+// surprise restarts from a settings save.
 func SettingsSaveHandler(saver SettingsSaver) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPut {
