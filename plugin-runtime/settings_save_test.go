@@ -160,5 +160,5 @@ func (f *fakeSaver) SaveAndReconcile(id string, config map[string]any) (int, str
 	}
 	f.gotID = id
 	f.gotConfig = config
-	return http.StatusOK, "saved; reconciled"
+	return http.StatusOK, "saved (applies on next plugin restart)"
 }
