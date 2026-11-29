@@ -324,7 +324,12 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★ 实测 Recovery **:9356**、Auth **:9372**、SecurityHeaders **:9375**
 		// ★ ⇒ 窗口 **9356-9375**（★ 前值 9360-9379；与设计页
 		// ★ `docs/subsystems/request-surface.md` §2.1 同笔同步 ★★）。
-		file: "cmd/gateway/main.go", from: 9356, to: 9375,		// ★★ 2026-11-24 第二十四次重钉：★ 原锚 [9144,9163] ⇒ ★ 上游把
+		// ★★ 2026-11-30 第三十七次重钉（L176 billing 合流轮）：★ cron 实现
+		// ★（cron.go）成库后恢复 main.go cron 接线（链前净增 +14，见 Logging
+		// ★ 锚第三十七次注）⇒ ★ 合并树逐行实测 Recovery **:9364**、Auth
+		// ★ **:9380**、SecurityHeaders **:9383** ⇒ 窗口 **9364-9383**（★ 前值
+		// ★ 9356-9375；与设计页 §2.1 同笔同步 ★★）。
+		file: "cmd/gateway/main.go", from: 9364, to: 9383,		// ★★ 2026-11-24 第二十四次重钉：★ 原锚 [9144,9163] ⇒ ★ 上游把
 		// ★ `cmd/gateway/main.go` 的中间件链整体下移 ⇒ ★ Recovery 落到 **9206**、
 		// ★ SecurityHeaders 落到 **9225** ⇒ ★ 本门按现状重钉为 [9205,9225]
 		// ★（★ 覆盖链体起点 `middleware.NewBuilder()` 到 SecurityHeaders 那一行）★。
@@ -393,7 +398,12 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★ 合并树逐行实测 ⇒ ★ 自陈注释块漂到 **9358-9365** ⇒
 		// ★ 重钉 [9358,9365] ★（★ 仍是那 8 行的自陈注释块 ⇒ 语义对象未变、
 		// ★ 只是位置漂了 ★★）。
-		file: "cmd/gateway/main.go", from: 9358, to: 9365,
+		// ★★ 2026-11-30 第三十七次重钉（L176 billing 合流轮）：★ cron 实现
+		// ★（cron.go）成库后恢复 main.go cron 接线（句柄声明 +4、SetupCronJobs
+		// ★ +6、停机 Stop +4，链前净增 +14）⇒ ★ 合并树逐行实测 ⇒
+		// ★ 自陈注释块漂到 **9366-9373** ⇒ ★ 重钉 [9366,9373] ★（★ 仍是那
+		// ★ 8 行的自陈注释块 ⇒ 语义对象未变、★ 只是位置漂了 ★★）。
+		file: "cmd/gateway/main.go", from: 9366, to: 9373,
 		mustContain: "Logging 必须排在 Auth", kind: evidenceComment,
 		why: "「Logging 必须在 Auth 之外」的**自陈注释**",
 	},
@@ -450,7 +460,11 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★（cron 悬空句柄删净 -5 ＋ SetBillingEngineGate 接线块 +11）⇒
 		// ★ 合并树逐行实测 ⇒ ★ R49-A1 注释块漂到 **9311-9316** ⇒
 		// ★ 重钉 [9311,9316] ★（★ 仍是那 6 行注释块、★ 语义锚与判据不变 ★★）。
-		file: "cmd/gateway/main.go", from: 9311, to: 9316,
+		// ★★ 2026-11-30 第三十七次重钉（L176 billing 合流轮）：★ cron 接线
+		// ★恢复（链前净增 +14，见 Logging 锚第三十七次注）⇒ ★ 合并树逐行
+		// ★ 实测 ⇒ ★ R49-A1 注释块漂到 **9319-9324** ⇒ ★ 重钉 [9319,9324]
+		// ★（★ 仍是那 6 行注释块、★ 语义锚与判据不变 ★★）。
+		file: "cmd/gateway/main.go", from: 9319, to: 9324,
 		// ★★★ 【2026-11-24 合并并行车后】：★ 并行车也独立重钉过同一锚点、
 		// ★★★ 其区间写作 **[9161,9166]**（★ 正好是那 6 行注释块）★★
 		// ★★★ ⇒ ★★ **本门保留 [9161,9168]**（★ 与设计页
