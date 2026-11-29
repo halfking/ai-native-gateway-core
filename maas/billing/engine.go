@@ -96,13 +96,13 @@ type TokenUsage struct {
 
 // ModelConsumption 表示单个模型的消费数据
 type ModelConsumption struct {
-	ModelID        string
-	ModelName      string
-	ProviderID     int64
-	ProviderName   string
-	RequestCount   int64
-	CreditsCharged int64
-	TokenUsage     TokenUsage
+	ModelID         string
+	ModelName       string
+	ProviderID      int64
+	ProviderName    string
+	RequestCount    int64
+	CreditsCharged  int64
+	TokenUsage      TokenUsage
 	UpstreamCostUSD float64 // 上游成本
 }
 

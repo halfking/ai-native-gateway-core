@@ -30,13 +30,16 @@ func NewBillingEngineFactory() *BillingEngineFactory {
 // Register 注册一个计费引擎到工厂
 //
 // 参数:
-//   engine: 要注册的计费引擎实例
+//
+//	engine: 要注册的计费引擎实例
 //
 // 返回:
-//   error: 如果已存在相同模式的引擎，返���错误
+//
+//	error: 如果已存在相同模式的引擎，返���错误
 //
 // 示例:
-//   factory.Register(&PayAsYouGoEngine{})
+//
+//	factory.Register(&PayAsYouGoEngine{})
 //
 // 注意:
 //   - 同一个计费模式只能注册一次
@@ -67,9 +70,10 @@ func (f *BillingEngineFactory) Register(engine BillingEngine) error {
 // 用于 init() 函数中的强制注册，简化错误处理。
 //
 // 示例:
-//   func init() {
-//       DefaultFactory.MustRegister(&PayAsYouGoEngine{})
-//   }
+//
+//	func init() {
+//	    DefaultFactory.MustRegister(&PayAsYouGoEngine{})
+//	}
 func (f *BillingEngineFactory) MustRegister(engine BillingEngine) {
 	if err := f.Register(engine); err != nil {
 		panic(fmt.Sprintf("failed to register billing engine: %v", err))
@@ -79,18 +83,21 @@ func (f *BillingEngineFactory) MustRegister(engine BillingEngine) {
 // Create 根据计费模式创建计费引擎实例
 //
 // 参数:
-//   mode: 计费模式（如 ModePayAsYouGo）
+//
+//	mode: 计费模式（如 ModePayAsYouGo）
 //
 // 返回:
-//   engine: 对应的计费引擎实例
-//   error: 如果模式未注册，返回错误
+//
+//	engine: 对应的计费引擎实例
+//	error: 如果模式未注册，返回错误
 //
 // 示例:
-//   engine, err := factory.Create(billing.ModePayAsYouGo)
-//   if err != nil {
-//       return err
-//   }
-//   result, err := engine.Calculate(ctx, consumption)
+//
+//	engine, err := factory.Create(billing.ModePayAsYouGo)
+//	if err != nil {
+//	    return err
+//	}
+//	result, err := engine.Calculate(ctx, consumption)
 //
 // 注意:
 //   - 返回的是已注册的引擎实例（不是新建）
@@ -115,10 +122,12 @@ func (f *BillingEngineFactory) Get(mode BillingMode) (BillingEngine, error) {
 // Has 检查指定的计费模式是否已注册
 //
 // 参数:
-//   mode: 要检查的计费模式
+//
+//	mode: 要检查的计费模式
 //
 // 返回:
-//   bool: true 表示已注册，false 表示未注册
+//
+//	bool: true 表示已注册，false 表示未注册
 func (f *BillingEngineFactory) Has(mode BillingMode) bool {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
@@ -130,7 +139,8 @@ func (f *BillingEngineFactory) Has(mode BillingMode) bool {
 // ListModes 列出所有已注册的计费模式
 //
 // 返回:
-//   []BillingMode: 已注册的计费模式列表
+//
+//	[]BillingMode: 已注册的计费模式列表
 //
 // 用途:
 //   - Admin API 展示可用的计费模式
@@ -151,7 +161,8 @@ func (f *BillingEngineFactory) ListModes() []BillingMode {
 // ListEngines 列出所有已注册的计费引擎
 //
 // 返回:
-//   []BillingEngine: 已注册的计费引擎列表
+//
+//	[]BillingEngine: 已注册的计费引擎列表
 //
 // 用途:
 //   - 获取引擎的详细信息（Name等）
@@ -171,10 +182,12 @@ func (f *BillingEngineFactory) ListEngines() []BillingEngine {
 // Unregister 注销指定计费模式的引擎
 //
 // 参数:
-//   mode: 要注销的计费模式
+//
+//	mode: 要注销的计费模式
 //
 // 返回:
-//   error: 如果模式未注册，返回错误
+//
+//	error: 如果模式未注册，返回错误
 //
 // 注意:
 //   - 主要用于测试场景

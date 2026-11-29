@@ -164,7 +164,7 @@ func TestAdminAPI_PurchasePack(t *testing.T) {
 	ctx := context.Background()
 
 	packManager := NewInMemoryPackManager()
-	
+
 	// 注意：PurchasePack需要数据库，这里只测试验证逻辑
 	t.Run("missing tenant_id", func(t *testing.T) {
 		api := NewAdminAPI(nil, nil, nil, nil, packManager, nil)
@@ -188,7 +188,7 @@ func TestAdminAPI_PurchasePack(t *testing.T) {
 		assert.Error(t, err)
 		assert.Contains(t, err.Error(), "quota_amount must be positive")
 	})
-	
+
 	t.Run("no pack manager", func(t *testing.T) {
 		api := NewAdminAPI(nil, nil, nil, nil, nil, nil)
 		req := &PurchasePackRequest{
@@ -297,7 +297,7 @@ func TestAdminAPI_RealWorldScenario(t *testing.T) {
 	// 4. 列出所有可用模式
 	modes, _ := api.ListBillingModes(ctx)
 	assert.Len(t, modes.Modes, 4)
-	
+
 	// 验证三种主要模式都可用
 	availableCount := 0
 	for _, mode := range modes.Modes {
@@ -381,32 +381,32 @@ func TestCreatePlanRequest_Validation(t *testing.T) {
 // TestGetQuotaUsageResponse_Calculation tests quota calculation
 func TestGetQuotaUsageResponse_Calculation(t *testing.T) {
 	tests := []struct {
-		name             string
-		totalQuota       int64
-		usedQuota        int64
-		wantRemaining    int64
-		wantUtilization  float64
+		name            string
+		totalQuota      int64
+		usedQuota       int64
+		wantRemaining   int64
+		wantUtilization float64
 	}{
 		{
-			name:             "50% usage",
-			totalQuota:       1000000,
-			usedQuota:        500000,
-			wantRemaining:    500000,
-			wantUtilization:  50.0,
+			name:            "50% usage",
+			totalQuota:      1000000,
+			usedQuota:       500000,
+			wantRemaining:   500000,
+			wantUtilization: 50.0,
 		},
 		{
-			name:             "over quota",
-			totalQuota:       1000000,
-			usedQuota:        1200000,
-			wantRemaining:    0, // 不应该是负数
-			wantUtilization:  120.0,
+			name:            "over quota",
+			totalQuota:      1000000,
+			usedQuota:       1200000,
+			wantRemaining:   0, // 不应该是负数
+			wantUtilization: 120.0,
 		},
 		{
-			name:             "no usage",
-			totalQuota:       1000000,
-			usedQuota:        0,
-			wantRemaining:    1000000,
-			wantUtilization:  0.0,
+			name:            "no usage",
+			totalQuota:      1000000,
+			usedQuota:       0,
+			wantRemaining:   1000000,
+			wantUtilization: 0.0,
 		},
 	}
 

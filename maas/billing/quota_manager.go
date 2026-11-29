@@ -18,9 +18,10 @@ import (
 // - 自动过期（周期结束后清理）
 //
 // Redis数据结构：
-//   Key: "quota:{tenant_id}:{period}" (如 "quota:tenant_123:2026-11")
-//   Value: 已使用量（整数）
-//   TTL: 自动过期（周期结束后7天）
+//
+//	Key: "quota:{tenant_id}:{period}" (如 "quota:tenant_123:2026-11")
+//	Value: 已使用量（整数）
+//	TTL: 自动过期（周期结束后7天）
 type RedisQuotaManager struct {
 	client *redis.Client
 	prefix string
@@ -184,7 +185,7 @@ func (m *RedisQuotaManager) BatchGetUsage(ctx context.Context, tenantIDs []strin
 	results := make(map[string]*QuotaUsage)
 	for i, cmd := range cmds {
 		tenantID := tenantIDs[i]
-		
+
 		usedStr, err := cmd.Result()
 		if err == redis.Nil {
 			// 未使用
