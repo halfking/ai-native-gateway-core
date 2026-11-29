@@ -51,11 +51,20 @@ func BuildProjectedDailyPage(ctx context.Context, q Querier, view View, filter G
 	if !ok {
 		return page, fmt.Errorf("unknown daily detail group %q", group)
 	}
+	// The published cells answer a model filter only when the caller named
+	// raw models (their group keys are raw_model_name). A user-typed name
+	// needs the canonical expansion, and the expansion matches the
+	// outbound_model arm as well — neither is representable in the cells ⇒
+	// readPublishedDailyPage decides that with the **original** filter.
 	if used, err := readPublishedDailyPage(ctx, q, view, filter, coverage, group, grain, number, &page); err != nil || used {
 		return page, err
 	}
+	// One expansion per request: the full report expands the same name, and
+	// the export and the page must select the same rows (2026-11-30 真库实测：
+	// 展开只发生在报表一侧 ⇒ 同一筛选，导出 0 行 / 分页 1 行）。
+	live := expandModelFilter(ctx, q, filter)
 	args := []any{coverage.From, coverage.Through, coverage.Timezone, projectedBusinessOnly(view, filter)}
-	where, args := projectedGrainWhere(filter, args)
+	where, args := projectedGrainWhere(live, args)
 	first, second, err := readProjectedDailyKeys(ctx, q, grain, where, args, number, &page)
 	if err != nil || len(first) == 0 {
 		return page, err

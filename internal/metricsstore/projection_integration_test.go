@@ -2151,6 +2151,134 @@ VALUES ('person-page-earlier','page-a','person-10','2026-11-04 01:00+08','2026-1
 		check(false)
 	})
 
+	// ★ 2026-11-30 真库实测轮（层三根修）：模型过滤在两条读面上必须给出**同一批行**。
+	//
+	// 列语义（request_metrics）：
+	//   · outbound_model = COALESCE(models_canonical.canonical_name, raw_model_name)
+	//     ⇒ **canonical 名存在 outbound_model 这一列**；
+	//   · raw_model_name  = usage_facts 的 raw 名。
+	// ⇒ 一行的 raw 名与 canonical 名可以不同（canonical-test 的家族 raw 名是
+	//   raw-report）⇒ 这类行只能靠 outbound_model 臂命中 ⇒ 展开后丢掉该臂就会
+	//   把 canonical 筛选打成空（真库实测：导出 0 行 / 同一天分页 1 行）。
+	t.Run("canonical_model_filter_selects_the_same_rows_on_both_faces", func(t *testing.T) {
+		loc, err := time.LoadLocation("Asia/Shanghai")
+		if err != nil {
+			t.Fatal(err)
+		}
+		day := time.Date(2026, 11, 5, 0, 0, 0, 0, loc)
+		now := day.AddDate(0, 0, 1)
+		// 两行：
+		//   family-raw：raw 名是 canonical-test 的家族 raw 名（raw-report）
+		//     ⇒ 只有**展开**才命中；
+		//   family-out：raw 名是别的，canonical 名在 outbound_model
+		//     ⇒ 只有 **outbound 臂**才命中。
+		exec(`INSERT INTO public.request_metrics_projection (
+			request_id, tenant_id, occurred_at, occurred_date, billing_date, raw_model_name,
+			outbound_model, status, traffic_class, total_tokens, source, source_fact_id)
+			VALUES
+			('family-raw', 'family-tenant', '2026-11-05 01:00+08', '2026-11-05', '2026-11-05', 'raw-report',
+			 NULL, 'success', 'business', 11, 'async_processor', 29101),
+			('family-out', 'family-tenant', '2026-11-05 01:00+08', '2026-11-05', '2026-11-05', 'other-raw',
+			 'canonical-test', 'success', 'business', 13, 'async_processor', 29102);`)
+		tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		coverage, err := reportrollup.ReadProjectionCoverage(ctx, tx, day, day, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		filter := reportrollup.GrainFilter{Model: "canonical-test"}
+		full, err := reportrollup.BuildProjectedReport(ctx, tx, day, day, reportrollup.ViewProvider, filter, reportrollup.Names{}, true, coverage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// 两行都必须命中：家族 raw 名（靠展开）+ canonical 名（靠 outbound 臂）。
+		if full.Totals.RequestCount != 2 {
+			t.Fatalf("canonical filter matched %d rows, want 2 (family raw name + outbound arm)", full.Totals.RequestCount)
+		}
+		models := make([]reportrollup.DailyGroupRow, 0, len(full.DailyModels))
+		for _, model := range full.DailyModels {
+			models = append(models, reportrollup.DailyGroupRow{Date: model.Date, Key: model.RawModelName, Name: model.RawModelName,
+				Totals: model.Totals, ErrorBreakdown: model.ErrorBreakdown, QualityScore: model.QualityScore})
+		}
+		for group, daily := range map[reportrollup.GrainGroup][]reportrollup.DailyGroupRow{
+			reportrollup.GrainGroupModel: models, reportrollup.GrainGroupProvider: full.DailyProviders,
+			reportrollup.GrainGroupCredential: full.DailyCredentials, reportrollup.GrainGroupTenant: full.DailyTenants,
+			reportrollup.GrainGroupPerson: full.DailyPersons, reportrollup.GrainGroupAPIKey: full.DailyAPIKeys,
+		} {
+			want := []reportrollup.DailyGroupRow{}
+			for _, row := range daily {
+				if row.Date == day.Format(time.DateOnly) {
+					want = append(want, row)
+				}
+			}
+			sort.Slice(want, func(i, j int) bool { return want[i].Key < want[j].Key })
+			page, err := reportrollup.BuildProjectedDailyPage(ctx, tx, reportrollup.ViewProvider, filter, coverage, group, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if page.Total != len(want) || !reflect.DeepEqual(want, page.Rows) {
+				t.Fatalf("%s day detail differs from the full export: want=%+v page=%+v", group, want, page.Rows)
+			}
+		}
+	})
+
+	// ★ 2026-11-30 真库实测轮：展开失败必须**真的**降级，而不是把整条报表带下去。
+	//
+	// 模型名展开要读三张目录表（models_canonical / model_offers / model_aliases）。
+	// 表缺失时 PostgreSQL 答 42P01 并把**事务**标记为 aborted ⇒ 事务内展开失败
+	// ⇒ 后续每条语句都回 25P02 ⇒ 「降级成精确匹配」根本没机会执行，整条报表 500。
+	// ⇒ 展开必须跑在 savepoint 里：失败回滚到 savepoint，外层事务存活。
+	t.Run("model_catalog_failure_degrades_to_the_exact_name", func(t *testing.T) {
+		loc, err := time.LoadLocation("Asia/Shanghai")
+		if err != nil {
+			t.Fatal(err)
+		}
+		day := time.Date(2026, 11, 5, 0, 0, 0, 0, loc)
+		now := day.AddDate(0, 0, 1)
+		// 把一张目录表改名 ⇒ 展开在事务内失败（42P01）。
+		exec(`ALTER TABLE public.model_aliases RENAME TO model_aliases_hidden;`)
+		defer exec(`ALTER TABLE public.model_aliases_hidden RENAME TO model_aliases;`)
+		tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		coverage, err := reportrollup.ReadProjectionCoverage(ctx, tx, day, day, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, err := reportrollup.BuildProjectedReport(ctx, tx, day, day, reportrollup.ViewProvider,
+			reportrollup.GrainFilter{Model: "page-model"}, reportrollup.Names{}, true, coverage)
+		if err != nil {
+			t.Fatalf("catalog failure must degrade to the exact model name, not fail the report: %v", err)
+		}
+		// 降级后的过滤仍然过滤（不能悄悄丢掉模型过滤 ⇒ 页面显示全量）。
+		var exact int64
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM public.request_metrics_projection
+			WHERE raw_model_name='page-model' AND occurred_at >= $1 AND occurred_at < $2
+			  AND source_fact_id IS NOT NULL`, day, day.AddDate(0, 0, 1)).Scan(&exact); err != nil {
+			t.Fatal(err)
+		}
+		if exact == 0 {
+			t.Fatal("the fixture lost its page-model rows")
+		}
+		if report.Totals.RequestCount != exact {
+			t.Fatalf("degraded filter matched %d rows, want the exact-match count %d", report.Totals.RequestCount, exact)
+		}
+		// 同一个事务必须还能用（没有被打成 aborted）。
+		var rows int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM public.request_metrics_projection
+			WHERE raw_model_name='page-model'`).Scan(&rows); err != nil {
+			t.Fatalf("the report transaction was poisoned by the expansion failure: %v", err)
+		}
+		if rows == 0 {
+			t.Fatal("the fixture lost its page-model rows")
+		}
+	})
+
 	t.Run("history_percentiles_follow_the_displayed_group", func(t *testing.T) {
 		exec(`
 INSERT INTO public.request_metrics_projection (
