@@ -262,10 +262,15 @@ func (l *DatabaseConfigLoader) scanConfig(ctx context.Context, query string, arg
 	var engineConfigJSON, discountRulesJSON, quotaLimitsJSON []byte
 	var cacheTTLSeconds int
 
+	// 2026-11-29 接线包冒烟实测（setup_smoke_realdb）：user_id 是可空列，
+	// 直接扫进 &config.UserID（string）在租户级配置（user_id NULL）上必炸
+	// 「cannot scan NULL into *string」——与 L165 修的 provider 候选
+	// _mc_family NULL 扫描同族。JOIN/可空列一律经可空指针中转。
+	var userID *string
 	err := l.pool.QueryRow(ctx, query, args...).Scan(
 		&config.ID,
 		&config.TenantID,
-		&config.UserID,
+		&userID,
 		&config.BillingMode,
 		&planID,
 		&engineConfigJSON,
@@ -282,6 +287,9 @@ func (l *DatabaseConfigLoader) scanConfig(ctx context.Context, query string, arg
 		return nil, err
 	}
 
+	if userID != nil {
+		config.UserID = *userID
+	}
 	config.PlanID = planID
 	config.CacheHint.TTL = time.Duration(cacheTTLSeconds) * time.Second
 

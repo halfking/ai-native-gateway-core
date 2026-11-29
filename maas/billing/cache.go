@@ -402,7 +402,11 @@ func (c *MultiLevelCache) Get(ctx context.Context, key string) (*BillingConfig, 
 	}
 	c.l1.Set(ctx, key, config)
 
-	return config, nil
+	// A-4 深拷贝的另一半：L3 回填路径必须返回拷贝而不是入库的同一指针——
+	// 冒烟实测（setup_smoke_realdb）抓到「首次读返回共享指针 ⇒ 调用方原地
+	// 改写即污染 L1，后续 L1 命中读到的是被污染值」；L1.Get 的克隆只护
+	// 后续读，护不住这一次的回填指针。
+	return cloneBillingConfig(config), nil
 }
 
 // Set 设置配置到缓存
