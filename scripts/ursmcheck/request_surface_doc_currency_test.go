@@ -317,7 +317,14 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★ 等笔链前净增 ⇒ ★ 逐行实测 Recovery **:9315**、Auth **:9331**、
 		// ★ SecurityHeaders **:9334** ⇒ 窗口 **9315-9334**（★ 前值 9306-9325；
 		// ★ 与设计页 `docs/subsystems/request-surface.md` §2.1 同笔同步 ★★）。
-		file: "cmd/gateway/main.go", from: 9360, to: 9379,		// ★★ 2026-11-24 第二十四次重钉：★ 原锚 [9144,9163] ⇒ ★ 上游把
+		// ★★ 2026-11-29 第三十六次重钉（billing 数据面接线收口轮）：★
+		// ★ 并行车 a9ceabcc09 落进 main.go 的 cron 句柄声明＋停机钩子
+		// ★（无实现体，本轮按「悬空引用」收口删净，净 -5）＋本车道
+		// ★ SetBillingEngineGate 接线块（+11）⇒ ★ 链前净增 ⇒ ★ 合并树逐行
+		// ★ 实测 Recovery **:9356**、Auth **:9372**、SecurityHeaders **:9375**
+		// ★ ⇒ 窗口 **9356-9375**（★ 前值 9360-9379；与设计页
+		// ★ `docs/subsystems/request-surface.md` §2.1 同笔同步 ★★）。
+		file: "cmd/gateway/main.go", from: 9356, to: 9375,		// ★★ 2026-11-24 第二十四次重钉：★ 原锚 [9144,9163] ⇒ ★ 上游把
 		// ★ `cmd/gateway/main.go` 的中间件链整体下移 ⇒ ★ Recovery 落到 **9206**、
 		// ★ SecurityHeaders 落到 **9225** ⇒ ★ 本门按现状重钉为 [9205,9225]
 		// ★（★ 覆盖链体起点 `middleware.NewBuilder()` 到 SecurityHeaders 那一行）★。
@@ -381,7 +388,12 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★ 在链前净增 ⇒ ★ 合并树逐行实测 ⇒ ★ 自陈注释块漂到 **9362-9369** ⇒
 		// ★ 重钉 [9362,9369] ★（★ 仍是那 8 行的自陈注释块 ⇒ 语义对象未变、
 		// ★ 只是位置漂了 ★★）。
-		file: "cmd/gateway/main.go", from: 9362, to: 9369,
+		// ★★ 2026-11-29 第三十六次重钉（billing 数据面接线收口轮）：★ 同上
+		// ★（cron 悬空句柄删净 -5 ＋ SetBillingEngineGate 接线块 +11）⇒
+		// ★ 合并树逐行实测 ⇒ ★ 自陈注释块漂到 **9358-9365** ⇒
+		// ★ 重钉 [9358,9365] ★（★ 仍是那 8 行的自陈注释块 ⇒ 语义对象未变、
+		// ★ 只是位置漂了 ★★）。
+		file: "cmd/gateway/main.go", from: 9358, to: 9365,
 		mustContain: "Logging 必须排在 Auth", kind: evidenceComment,
 		why: "「Logging 必须在 Auth 之外」的**自陈注释**",
 	},
@@ -434,7 +446,11 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★（SetupStack 装配块＋数据面接线块链前净增）⇒ ★ 合并树逐行实测 ⇒
 		// ★ R49-A1 注释块漂到 **9315-9320** ⇒ ★ 重钉 [9315,9320] ★（★ 仍是那
 		// ★ 6 行注释块、★ 语义锚与判据不变 ★★）。
-		file: "cmd/gateway/main.go", from: 9315, to: 9320,
+		// ★★ 2026-11-29 第三十六次重钉（billing 数据面接线收口轮）：★ 同上
+		// ★（cron 悬空句柄删净 -5 ＋ SetBillingEngineGate 接线块 +11）⇒
+		// ★ 合并树逐行实测 ⇒ ★ R49-A1 注释块漂到 **9311-9316** ⇒
+		// ★ 重钉 [9311,9316] ★（★ 仍是那 6 行注释块、★ 语义锚与判据不变 ★★）。
+		file: "cmd/gateway/main.go", from: 9311, to: 9316,
 		// ★★★ 【2026-11-24 合并并行车后】：★ 并行车也独立重钉过同一锚点、
 		// ★★★ 其区间写作 **[9161,9166]**（★ 正好是那 6 行注释块）★★
 		// ★★★ ⇒ ★★ **本门保留 [9161,9168]**（★ 与设计页
