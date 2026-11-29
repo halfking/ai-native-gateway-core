@@ -145,7 +145,24 @@ func projectedGrainWhere(filter GrainFilter, args []any) (string, []any) {
 		fmt.Fprintf(&where, " AND person=$%d", arg(filter.Person))
 	}
 	if len(filter.ModelNames) > 0 {
-		fmt.Fprintf(&where, " AND raw_model_name=ANY($%d)", arg(filter.ModelNames))
+		if filter.Model != "" {
+			// The user typed a model name and the expansion only widened the
+			// raw-name set (expandModelFilter). The outbound arm has to survive
+			// the expansion: outbound_model carries the **canonical** name of a
+			// row whose raw name is something else, so dropping the arm makes
+			// the canonical name stop matching exactly those rows.
+			//
+			// ★ 2026-11-30 真库实测（红门 daily_detail_pages_match_full_export_rows）：
+			//   展开后走 `raw_model_name=ANY(...)` ⇒ 丢了 outbound_model 臂 ⇒
+			//   全量导出 0 行、同一天的分页 1 行 ⇒ 导出与页面互相矛盾。
+			n := arg(filter.ModelNames)
+			fmt.Fprintf(&where, " AND (raw_model_name=ANY($%d) OR outbound_model=ANY($%d))", n, n)
+		} else {
+			// The caller supplied raw names itself (ModelNames). Those name the
+			// dimension itself, so the filter stays raw-only — the published
+			// cells are keyed by raw_model_name and must match the live query.
+			fmt.Fprintf(&where, " AND raw_model_name=ANY($%d)", arg(filter.ModelNames))
+		}
 	} else if filter.Model != "" {
 		fmt.Fprintf(&where, " AND (raw_model_name=$%[1]d OR outbound_model=$%[1]d)", arg(filter.Model))
 	}
