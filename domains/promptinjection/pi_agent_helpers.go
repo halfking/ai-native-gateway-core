@@ -57,6 +57,22 @@ func truncateUTF8Bytes(s string, limit int) string {
 	return s[:cut]
 }
 
+// auditText 让一个自由文本值可以安全地绑定给 PostgreSQL 的 text 列：非法
+// UTF-8 序列（典型成因＝按字节切的证据摘录）逐个替换成 U+FFFD，而不是让
+// 整条 INSERT 报 22021。
+//
+// ★ 为什么在写侧再兜一层（2026-11-29）：truncateUTF8Bytes 管住了已知切点，
+// 但证据摘录的生产点会继续增加——211 上 detectWithRules 里漏掉的第三处
+// `evidence[:100]` 让 7 小时内 27 条注入检测的审计行整条丢失（检测与拦截
+// 照常生效，只是没有留痕）。审计行写不进去是安全事件，不能取决于每一个
+// 新摘录函数都记得用 rune-safe 原语。有效 UTF-8 原样返回（零分配）。
+func auditText(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	return strings.ToValidUTF8(s, "\uFFFD")
+}
+
 // jsonbArg 把任意可 JSON 序列化的值转成**可直接绑定给 jsonb 列的字符串**。
 //
 // ★ 为什么不用 []byte 直绑（本仓两次同型事故 + 一次实测订正）：
