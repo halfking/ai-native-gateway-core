@@ -19,7 +19,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"log/slog"
 	"sort"
 	"strconv"
 	"strings"
@@ -827,14 +826,18 @@ func buildGrainReport(ctx context.Context, q Querier, start, end time.Time, view
 	//   前端用 canonical 名筛选时 V2 报表恒空、V1 有数据 ⇒ 静默数据缺失。
 	//   （本车道 11dc125c4 曾给展开加了 projection == nil 前置条件 ⇒
 	//   投影路径的 canonical 过滤整体失效 ⇒ 本轮去掉该前置并如实留痕。）
-	if filter.Model != "" && len(filter.ModelNames) == 0 {
-		if names, nerr := ResolveModelRawNames(ctx, q, filter.Model); nerr == nil && len(names) > 0 {
-			filter.ModelNames = names
-		} else if nerr != nil {
-			slog.Warn("report rollup: model name expansion failed, falling back to exact match",
-				"model", filter.Model, "error", nerr)
-		}
-	}
+	//
+	// ★ 2026-11-30 真库实测轮（层三根修）：
+	//   展开在**事务内**执行 ⇒ 目录表缺失时 PostgreSQL 把事务打成 aborted ⇒
+	//   后续每条语句都回 25P02 ⇒ 上面写死的「降级成精确匹配」是**假降级**
+	//   （过滤没退化，是整条报表 500）。⇒ 展开改走 savepoint
+	//   （resolveModelRawNamesSafe），失败真的降级、外层事务存活。
+	//
+	//   同轮实测：展开只发生在报表这一侧 ⇒ 同一次请求的其它读面
+	//   （人员分页 / 日维度分页）仍拿着**未展开**的名字 ⇒ 同一筛选在两条
+	//   读面上给出不同的行集（导出 0 行 / 分页 1 行）。⇒ 展开改为**每个请求
+	//   一次**（expandModelFilter），所有读面共用同一份展开结果。
+	filter = expandModelFilter(ctx, q, filter)
 
 	total := &grainAccumulator{}
 	days := map[string]*grainAccumulator{}
