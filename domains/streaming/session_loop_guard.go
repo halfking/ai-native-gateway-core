@@ -232,6 +232,13 @@ func (g *SessionLoopGuard) Check(sessionID string, estPromptTokens int) LoopChec
 			s.promptTokens = 0
 			s.completionTokens = 0
 			s.estPrompt = estPromptTokens
+			// ★ 2026-11-29 12h 审计 P1：入口重开也必须清快道——修前只清慢道
+			// 五元组，replyStreak 保留 ⇒ 带新输入回来的人过了 Check 这一道，
+			// 下一轮只要模型回复与之前相同，Observe 里 streak 从旧值续涨、
+			// 立即重新武装窗口，重开承诺形同虚设。entry_progress 的语义是
+			// 「这是真实新输入，全部状态归零」，快道没有豁免的理由。
+			s.replyStreak = 0
+			s.replyFP = ""
 			if wasTripped {
 				return LoopCheckResult{Verdict: LoopAllow, ResetReason: "entry_progress"}
 			}
@@ -314,11 +321,22 @@ func (g *SessionLoopGuard) Observe(sessionID string, promptTokens, completionTok
 			// Real progress: tool results / user input entered the context.
 			s.flatRun = 0
 			s.dueAt = time.Time{}
+			// ★ 2026-11-29 12h 审计 P1：真进度必须同时清快道——修前只重置
+			// flatRun/dueAt，replyStreak 原样续涨。批量/确认型 agent（每轮都有
+			// 大块工具结果进来、回复却固定同一句「完成」）是真进度正常流量，
+			// 却会在 5 轮后被指纹快道 429；且 trip 后带新输入回来虽然走
+			// entry_progress 重开（Check 侧），下一成功轮 Observe 里指纹相同
+			// ⇒ streak 从旧值续涨 ⇒ 窗口立即重新武装——「新输入可复活」的
+			// 重开承诺在快道上失效。真进度证明回复重复不是空转，两条判据
+			// 必须一起归零。
+			s.replyStreak = 0
+			s.replyFP = ""
 		}
 	}
 
 	// Reply-fingerprint fast lane: identical normalized replies stack a
-	// streak independent of the context-delta signal. progress resets it.
+	// streak independent of the context-delta signal. progress resets it
+	// (branch above).
 	fp := loopGuardReplyFingerprint(replyText)
 	if fp != "" && fp == s.replyFP {
 		s.replyStreak++
