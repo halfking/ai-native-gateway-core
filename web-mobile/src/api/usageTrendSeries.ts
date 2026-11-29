@@ -263,7 +263,7 @@ export function trendSourceValid(v: string): v is TrendSource {
 }
 
 /**
- * admin/usage_trend_series.go:243 / :319 —— 对外 `source` 名对应的**真实读面**（switch source 分派）。
+ * admin/usage_trend_series.go:261 / :337 —— 对外 `source` 名对应的**真实读面**（switch source 分派）。
  *
  * ★ 对外少 `_without_customer_id` 后缀（见文件头第 (7) 条）
  *   ⇒ 想拿真实表名必须走这个映射，**不能**直接拿 `source` 当表名用。
