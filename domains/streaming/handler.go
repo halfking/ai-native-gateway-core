@@ -1330,6 +1330,10 @@ type ChatHandler struct {
 	// See SetSessionAuditHook.
 	sessionAuditHook *sessionaudithook.SessionAuditHook
 	maasSvc          *maas.Service
+	// billingGate (2026-11-29 P0 任务 3 接线包) 数据面分层计费引擎闸。
+	// nil 完全惰性（接线前行为）；main.go 用 billing.SetupStack 产物
+	// SetBillingEngineGate 注入。见 billing_gate.go。
+	billingGate billingEngineGate
 	sessionGetter    interface {
 		Get(ctx context.Context, id string) (*session.Session, error)
 		Touch(ctx context.Context, id string) error
@@ -3620,6 +3624,20 @@ func (h *ChatHandler) serveWithExecutor(
 				"estimated_cost", tieredCost)
 			captureAndEmitFailure("billing_insufficient_balance", blocked.Reason, nil, nil, http.StatusPaymentRequired)
 			h.returnBillingError(w, r, blocked)
+			return // ⚠️ Block request
+		}
+	}
+
+	// ── 数据面 billing 引擎闸（2026-11-29 P0 任务 3 接线包）────────────
+	// 分层计费栈（pay_as_you_go / token_plan / booster_pack）的请求前预检。
+	// 位置：maas credits 预检与三级配额闸之后——先跑存量链，billing 引擎闸
+	// 是增量能力（fail-open，判定体见 billing_gate.go；调用点由
+	// TestBillingEngineGateHasCallSites 源码锚钉住）。
+	if keyInfo != nil && !billingExempt && keyInfo.TenantID != "" {
+		billingCost := h.EstimateRequestCostCreditsFromBody(bodyBytes, clientModel)
+		if verdict := h.applyBillingEngineGate(r.Context(), keyInfo.TenantID, billingCost); verdict.Block {
+			captureAndEmitFailure("billing_insufficient_balance", verdict.Reason, nil, nil, http.StatusPaymentRequired)
+			writeErrorJSON(w, http.StatusPaymentRequired, requestID, verdict.Reason, "insufficient_quota", "billing_insufficient_balance")
 			return // ⚠️ Block request
 		}
 	}
@@ -8442,6 +8460,13 @@ func (h *ChatHandler) emitTelemetry(evt audit.Event, result *executors.ExecuteRe
 
 				// 步骤3：异步扣减钱包（不阻塞主流程）
 				go h.deductCreditsAsync(context.Background(), keyInfo.TenantID, keyOwner, evt.RequestID, result.Credits, detail)
+
+				// 步骤4：分层计费栈完成侧观察（2026-11-29 P0 任务 3）。
+				// token_plan 记配额 / booster_pack SettleConsumption 真实扣减；
+				// best-effort + panic 防护（billing_gate.go）。放在 maas 链
+				// 的 charge 分支内：chargedCredits>0 才有记账意义，且此处是
+				// 三面共用的 emitTelemetry 单一收口。
+				go h.ObserveBillingConsumption(context.Background(), keyInfo.TenantID, result.Credits)
 			}
 		}
 	}

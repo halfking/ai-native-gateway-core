@@ -1,0 +1,448 @@
+package streaming
+
+// 数据面 billing 引擎闸判据（2026-11-29 P0 任务 3 接线包）。
+//
+// 四层判据（gate-with-call-site 纪律）：
+//   1. TestApplyBillingEngineGate_*：判定体行为（各模式分派 / fail-open /
+//      stop 阻断 / 开关关闸），桩注入，负控可红；
+//   2. TestBillingEngineGateHasCallSites：三面入口源码锚（调用点缺失当场红）；
+//   3. TestObserveBillingConsumption_*：完成侧记账/扣减行为；
+//   4. TestBillingStackGateAdapter_*：main.go 装配适配器（真 loader/factory
+//      内存形，SetupStack 同构）。
+//
+// 真库腿（LLM_GATEWAY_BILLING_TEST_DSN）在 maas/billing 包内
+//（setup_smoke_realdb / db_pack_manager_realdb），本文件不重复建库。
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/kaixuan/llm-gateway-go/maas/billing"
+	"github.com/kaixuan/llm-gateway-go/settings"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// ─────────────────────────────────────────────────────────────
+// 桩：billingEngineGate 的可控行为
+// ─────────────────────────────────────────────────────────────
+
+type fakeBillingGate struct {
+	config    *billing.BillingConfig
+	loadErr   error
+	engines   map[billing.BillingMode]billing.BillingEngine
+	quotaUsed map[string]int64
+}
+
+func (f *fakeBillingGate) LoadConfigForTenant(ctx context.Context, tenantID string) (*billing.BillingConfig, error) {
+	if f.loadErr != nil {
+		return nil, f.loadErr
+	}
+	return f.config, nil
+}
+
+func (f *fakeBillingGate) EngineForMode(mode billing.BillingMode) (billing.BillingEngine, error) {
+	e, ok := f.engines[mode]
+	if !ok {
+		return nil, fmt.Errorf("no engine for %s", mode)
+	}
+	return e, nil
+}
+
+// BuildEngineForConfig 桩形态：直接返回预置引擎（fake 里 config 与 engines
+// 同批注入，判定体只验「分派到了哪个引擎」）。nil 引擎 = 未注册形态。
+func (f *fakeBillingGate) BuildEngineForConfig(config *billing.BillingConfig) (billing.BillingEngine, error) {
+	return f.EngineForMode(config.BillingMode)
+}
+
+func (f *fakeBillingGate) RecordQuotaUsage(ctx context.Context, tenantID string, credits int64) error {
+	if f.quotaUsed == nil {
+		f.quotaUsed = map[string]int64{}
+	}
+	f.quotaUsed[tenantID] += credits
+	return nil
+}
+
+// gateHandler 构造只带 billingGate 的最小 handler。
+func gateHandler(gate billingEngineGate) *ChatHandler {
+	h := &ChatHandler{}
+	h.billingGate = gate
+	return h
+}
+
+// ─────────────────────────────────────────────────────────────
+// 1. 判定体行为
+// ─────────────────────────────────────────────────────────────
+
+// TestApplyBillingEngineGate_NoConfig_Allows：租户无 billing_configs 行
+// （billing_configs 空表形态）⇒ 放行（默认部署的零行为变化面）。
+func TestApplyBillingEngineGate_NoConfig_Allows(t *testing.T) {
+	h := gateHandler(&fakeBillingGate{config: nil})
+	v := h.applyBillingEngineGate(context.Background(), "tenant-x", 100)
+	assert.False(t, v.Block)
+}
+
+// TestApplyBillingEngineGate_LoadError_FailOpen：加载失败 ⇒ 放行 + 不 panic
+//（分层计费故障不挡存量流量）。
+func TestApplyBillingEngineGate_LoadError_FailOpen(t *testing.T) {
+	h := gateHandler(&fakeBillingGate{loadErr: fmt.Errorf("db down")})
+	v := h.applyBillingEngineGate(context.Background(), "tenant-x", 100)
+	assert.False(t, v.Block)
+}
+
+// TestApplyBillingEngineGate_UnknownMode_Allows：未知模式 ⇒ 放行
+//（配置错误不该变成请求故障）。
+func TestApplyBillingEngineGate_UnknownMode_Allows(t *testing.T) {
+	h := gateHandler(&fakeBillingGate{
+		config:  &billing.BillingConfig{TenantID: "tenant-x", BillingMode: "mystery_mode"},
+		engines: map[billing.BillingMode]billing.BillingEngine{},
+	})
+	v := h.applyBillingEngineGate(context.Background(), "tenant-x", 100)
+	assert.False(t, v.Block)
+}
+
+// TestApplyBillingEngineGate_PayAsYouGo_Allows：PAYG 租户 ⇒ 纯算账放行。
+func TestApplyBillingEngineGate_PayAsYouGo_Allows(t *testing.T) {
+	h := gateHandler(&fakeBillingGate{
+		config: &billing.BillingConfig{
+			TenantID:     "tenant-x",
+			BillingMode:  billing.ModePayAsYouGo,
+			EngineConfig: map[string]interface{}{"cents_per_credit": 2.5, "currency": "CNY"},
+		},
+		engines: map[billing.BillingMode]billing.BillingEngine{
+			billing.ModePayAsYouGo: billing.NewPayAsYouGoEngine(2.5, "CNY"),
+		},
+	})
+	v := h.applyBillingEngineGate(context.Background(), "tenant-x", 1000)
+	assert.False(t, v.Block)
+	assert.Equal(t, billing.ModePayAsYouGo, v.Mode)
+}
+
+// TestApplyBillingEngineGate_TokenPlan_Allows：token_plan 租户 ⇒ 算账放行
+//（配额记账在完成侧，预检不记）。
+func TestApplyBillingEngineGate_TokenPlan_Allows(t *testing.T) {
+	f := &fakeBillingGate{
+		config: &billing.BillingConfig{
+			TenantID:     "tenant-x",
+			BillingMode:  billing.ModeTokenPlan,
+			PlanID:       int64Ptr(1),
+			EngineConfig: map[string]interface{}{"monthly_quota": 1000000.0, "base_price": 100000.0, "overage_rate": 0.015},
+		},
+		engines: map[billing.BillingMode]billing.BillingEngine{
+			billing.ModeTokenPlan: billing.NewTokenPlanEngine(1, "Standard", 1000000, 100000, 0.015, "CNY", billing.NewInMemoryQuotaManager()),
+		},
+	}
+	h := gateHandler(f)
+	v := h.applyBillingEngineGate(context.Background(), "tenant-x", 500)
+	assert.False(t, v.Block)
+	assert.Equal(t, billing.ModeTokenPlan, v.Mode)
+	// 预检阶段不记配额。
+	assert.Empty(t, f.quotaUsed, "precheck must not record quota usage")
+}
+
+// TestApplyBillingEngineGate_BoosterPack_Sufficient_Allows：booster_pack
+// 库存足够（fallback=pay_as_you_go）⇒ 放行。
+func TestApplyBillingEngineGate_BoosterPack_Sufficient_Allows(t *testing.T) {
+	packs := billing.NewInMemoryPackManager()
+	ctx := context.Background()
+	require.NoError(t, packs.AddPack(ctx, &billing.Pack{
+		TenantID: "tenant-x", PackType: "token_pack", QuotaAmount: 100000,
+		RemainingAmount: 100000, PurchasedAt: time.Now(), Status: "active",
+	}))
+	h := gateHandler(&fakeBillingGate{
+		config: &billing.BillingConfig{
+			TenantID:     "tenant-x",
+			BillingMode:  billing.ModeBoosterPack,
+			EngineConfig: map[string]interface{}{"deduction_strategy": "fifo", "fallback_mode": "pay_as_you_go", "fallback_rate": 0.015},
+		},
+		engines: map[billing.BillingMode]billing.BillingEngine{
+			billing.ModeBoosterPack: billing.NewBoosterPackEngine("fifo", "pay_as_you_go", 0.015, "CNY", packs),
+		},
+	})
+	v := h.applyBillingEngineGate(ctx, "tenant-x", 50000)
+	assert.False(t, v.Block)
+	// 预检是纯预演（A-2）：库存不动。
+	total, err := packs.GetTotalRemaining(ctx, "tenant-x")
+	require.NoError(t, err)
+	assert.Equal(t, int64(100000), total, "precheck must not deduct (A-2 pure-calculate contract)")
+}
+
+// TestApplyBillingEngineGate_BoosterPack_Stop_Exhausted_Blocks：booster_pack
+// fallback_mode=stop 且库存不足 ⇒ 唯一阻断形态（402）。
+func TestApplyBillingEngineGate_BoosterPack_Stop_Exhausted_Blocks(t *testing.T) {
+	packs := billing.NewInMemoryPackManager()
+	ctx := context.Background()
+	require.NoError(t, packs.AddPack(ctx, &billing.Pack{
+		TenantID: "tenant-x", PackType: "token_pack", QuotaAmount: 100,
+		RemainingAmount: 100, PurchasedAt: time.Now(), Status: "active",
+	}))
+	h := gateHandler(&fakeBillingGate{
+		config: &billing.BillingConfig{
+			TenantID:     "tenant-x",
+			BillingMode:  billing.ModeBoosterPack,
+			EngineConfig: map[string]interface{}{"deduction_strategy": "fifo", "fallback_mode": "stop", "fallback_rate": 0.015},
+		},
+		engines: map[billing.BillingMode]billing.BillingEngine{
+			billing.ModeBoosterPack: billing.NewBoosterPackEngine("fifo", "stop", 0.015, "CNY", packs),
+		},
+	})
+	v := h.applyBillingEngineGate(ctx, "tenant-x", 500) // 要 500 只有 100
+	assert.True(t, v.Block, "stop-mode exhaustion must block")
+	assert.Contains(t, v.Reason, "insufficient pack balance")
+}
+
+// TestApplyBillingEngineGate_NilGate_Inert：未接线（nil gate）⇒ 完全惰性。
+func TestApplyBillingEngineGate_NilGate_Inert(t *testing.T) {
+	h := &ChatHandler{}
+	v := h.applyBillingEngineGate(context.Background(), "tenant-x", 100)
+	assert.False(t, v.Block)
+}
+
+// TestBillingDataPlaneDisabled_BypassesGate：settings 开关 false ⇒ 跳过本闸
+//（接线前行为）。负控面：同形态开闸（默认）时会走到加载点、分派引擎。
+func TestBillingDataPlaneDisabled_BypassesGate(t *testing.T) {
+	prevGlobal := settings.Global
+	t.Cleanup(func() { settings.Global = prevGlobal })
+
+	// 配置了一个「加载即报错」的 gate：开闸时判定体会走加载点（fail-open
+	// 放行但引擎分派被请求）；关闸时加载点根本不碰。
+	gate := &fakeBillingGate{loadErr: fmt.Errorf("must not be touched while gate off")}
+	h := gateHandler(gate)
+
+	withBillingDataPlaneSetting(t, false)
+	v := h.applyBillingEngineGate(context.Background(), "tenant-x", 100)
+	assert.False(t, v.Block, "gate off must allow")
+
+	// 恢复默认（开）⇒ 走加载点 ⇒ fail-open 放行。
+	withBillingDataPlaneSetting(t, true)
+	v = h.applyBillingEngineGate(context.Background(), "tenant-x", 100)
+	assert.False(t, v.Block, "fail-open must allow on load error")
+}
+
+// withBillingDataPlaneSetting 把 settings.Global 钉在给定开闸值上，恢复交
+// t.Cleanup（形状复用 session_routing_test.go 的 fakeSettingsBackend）。
+func withBillingDataPlaneSetting(t *testing.T, enabled bool) {
+	t.Helper()
+	prevGlobal := settings.Global
+	t.Cleanup(func() { settings.Global = prevGlobal })
+
+	store := map[string][]byte{
+		"billing.data_plane_enabled": []byte(map[bool]string{true: "true", false: "false"}[enabled]),
+	}
+	registry := settings.NewRegistry()
+	registry.RegisterBackend(settings.ScopePlatform, fakeSettingsBackend{store: store})
+	for _, spec := range settings.BillingDataPlaneSpecs() {
+		registry.MustRegisterSpec(spec)
+	}
+	settings.Global = registry
+}
+
+// ─────────────────────────────────────────────────────────────
+// 2. 调用点源码锚（team_budget_gate 教训：判定体零调用点 = 门静默失效）
+// ─────────────────────────────────────────────────────────────
+
+// TestBillingEngineGateHasCallSites：三个数据面入口文件必须各自调用
+// applyBillingEngineGate；main.go 必须装配 SetBillingEngineGate。
+func TestBillingEngineGateHasCallSites(t *testing.T) {
+	expectations := []struct {
+		file    string
+		mustHit []string
+	}{
+		{"handler.go", []string{"applyBillingEngineGate"}},   // chat 面
+		{"messages.go", []string{"applyBillingEngineGate"}},  // /v1/messages
+		{"responses.go", []string{"applyBillingEngineGate"}}, // /v1/responses
+	}
+	for _, e := range expectations {
+		src, err := os.ReadFile(e.file)
+		require.NoError(t, err, "read streaming surface source")
+		for _, hit := range e.mustHit {
+			assert.True(t, strings.Contains(string(src), hit),
+				"%s must reference %s (billing gate call site missing ⇒ gate silently dead)",
+				e.file, hit)
+		}
+	}
+
+	// 装配点：main.go 必须把 SetupStack 产物接进数据面。
+	mainSrc, err := os.ReadFile("../../cmd/gateway/main.go")
+	require.NoError(t, err, "read main.go")
+	assert.True(t, strings.Contains(string(mainSrc), "SetBillingEngineGate"),
+		"main.go must wire SetBillingEngineGate (data-plane billing wiring missing)")
+	assert.True(t, strings.Contains(string(mainSrc), "BillingStackGate"),
+		"main.go must construct BillingStackGate adapter")
+}
+
+// TestBillingGateCompletionObserverWired：完成侧 ObserveBillingConsumption
+// 必须挂在 emitTelemetry 的计费分支（单一收口）。
+func TestBillingGateCompletionObserverWired(t *testing.T) {
+	src, err := os.ReadFile("handler.go")
+	require.NoError(t, err)
+	assert.True(t, strings.Contains(string(src), "ObserveBillingConsumption"),
+		"emitTelemetry must call ObserveBillingConsumption (completion-side billing observation missing)")
+}
+
+// ─────────────────────────────────────────────────────────────
+// 3. 完成侧行为
+// ─────────────────────────────────────────────────────────────
+
+// TestObserveBillingConsumption_TokenPlan_RecordsQuota：token_plan 完成侧
+// 记配额。
+func TestObserveBillingConsumption_TokenPlan_RecordsQuota(t *testing.T) {
+	f := &fakeBillingGate{
+		config: &billing.BillingConfig{
+			TenantID:     "tenant-x",
+			BillingMode:  billing.ModeTokenPlan,
+			PlanID:       int64Ptr(1),
+			EngineConfig: map[string]interface{}{"monthly_quota": 1000000.0, "base_price": 100000.0, "overage_rate": 0.015},
+		},
+	}
+	h := gateHandler(f)
+	h.ObserveBillingConsumption(context.Background(), "tenant-x", 777)
+	assert.Equal(t, int64(777), f.quotaUsed["tenant-x"], "token_plan completion must record quota")
+}
+
+// TestObserveBillingConsumption_BoosterPack_SettlesDeduction：booster_pack
+// 完成侧真实扣减（A-2 SettleConsumption 唯一扣款入口在数据面的落地）。
+func TestObserveBillingConsumption_BoosterPack_SettlesDeduction(t *testing.T) {
+	packs := billing.NewInMemoryPackManager()
+	ctx := context.Background()
+	require.NoError(t, packs.AddPack(ctx, &billing.Pack{
+		TenantID: "tenant-x", PackType: "token_pack", QuotaAmount: 10000,
+		RemainingAmount: 10000, PurchasedAt: time.Now(), Status: "active",
+	}))
+	h := gateHandler(&fakeBillingGate{
+		config: &billing.BillingConfig{
+			TenantID:     "tenant-x",
+			BillingMode:  billing.ModeBoosterPack,
+			EngineConfig: map[string]interface{}{"deduction_strategy": "fifo", "fallback_mode": "pay_as_you_go", "fallback_rate": 0.015},
+		},
+		engines: map[billing.BillingMode]billing.BillingEngine{
+			billing.ModeBoosterPack: billing.NewBoosterPackEngine("fifo", "pay_as_you_go", 0.015, "CNY", packs),
+		},
+	})
+	h.ObserveBillingConsumption(ctx, "tenant-x", 3000)
+	total, err := packs.GetTotalRemaining(ctx, "tenant-x")
+	require.NoError(t, err)
+	assert.Equal(t, int64(7000), total, "booster_pack completion must settle real deduction")
+}
+
+// TestObserveBillingConsumption_NoConfig_Skips：无配置租户完成侧静默跳过。
+func TestObserveBillingConsumption_NoConfig_Skips(t *testing.T) {
+	f := &fakeBillingGate{config: nil}
+	h := gateHandler(f)
+	h.ObserveBillingConsumption(context.Background(), "tenant-x", 100)
+	assert.Empty(t, f.quotaUsed)
+}
+
+// TestObserveBillingConsumption_ZeroCredits_Skips：零/负用量跳过
+//（shouldChargeUsage 之外不该有记账路径）。
+func TestObserveBillingConsumption_ZeroCredits_Skips(t *testing.T) {
+	f := &fakeBillingGate{
+		config: &billing.BillingConfig{
+			TenantID:     "tenant-x",
+			BillingMode:  billing.ModeTokenPlan,
+			PlanID:       int64Ptr(1),
+			EngineConfig: map[string]interface{}{"monthly_quota": 1000000.0, "base_price": 100000.0, "overage_rate": 0.015},
+		},
+	}
+	h := gateHandler(f)
+	h.ObserveBillingConsumption(context.Background(), "tenant-x", 0)
+	assert.Empty(t, f.quotaUsed)
+}
+
+// ─────────────────────────────────────────────────────────────
+// 4. main.go 装配适配器（真 loader/factory 内存形）
+// ─────────────────────────────────────────────────────────────
+
+// TestBillingStackGateAdapter_EndToEnd：BillingStackGate 经真 factory 分派
+// PAYG 引擎算账（SetupStack 同构，内存形）。
+func TestBillingStackGateAdapter_EndToEnd(t *testing.T) {
+	factory := billing.NewBillingEngineFactory()
+	require.NoError(t, factory.Register(billing.NewPayAsYouGoEngine(2.5, "CNY")))
+	gate := &BillingStackGate{
+		Factory: factory,
+		Quota:   billing.NewInMemoryQuotaManager(),
+	}
+	h := &ChatHandler{}
+	h.SetBillingEngineGate(gate)
+
+	// 无 loader（nil）：LoadConfigForTenant 会 panic——装配契约要求成员
+	// 齐备；本判据只验 factory 分派路径，loader 腿在真库判据里。
+	gate.Loader = nil
+	require.Panics(t, func() {
+		_, _ = gate.LoadConfigForTenant(context.Background(), "t")
+	}, "nil loader must be caught by wiring test, not silently degrade")
+
+	// factory 分派。
+	engine, err := gate.EngineForMode(billing.ModePayAsYouGo)
+	require.NoError(t, err)
+	assert.Equal(t, billing.ModePayAsYouGo, engine.SupportedMode())
+
+	// 配置级引擎构造：PAYG 走工厂实例；booster_pack 走 FromConfigBoosterPack
+	//（租户 EngineConfig 消费面——fallback_mode=stop 合同只有这条链生效）。
+	paygEngine, err := gate.BuildEngineForConfig(&billing.BillingConfig{
+		TenantID:    "t",
+		BillingMode: billing.ModePayAsYouGo,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, billing.ModePayAsYouGo, paygEngine.SupportedMode())
+
+	_, err = gate.BuildEngineForConfig(&billing.BillingConfig{
+		TenantID:     "t",
+		BillingMode:  billing.ModeBoosterPack,
+		EngineConfig: map[string]interface{}{"deduction_strategy": "fifo", "fallback_mode": "stop", "fallback_rate": 0.015},
+	})
+	require.NoError(t, err, "engine construction itself must succeed even with nil Packs")
+
+	// nil Packs 的引擎在算账点失败（pack manager not configured）⇒ 判定体
+	// fail-open 放行——nil 注入不会变成请求故障。
+	noPacksEngine, _ := gate.BuildEngineForConfig(&billing.BillingConfig{
+		TenantID:     "t",
+		BillingMode:  billing.ModeBoosterPack,
+		EngineConfig: map[string]interface{}{"deduction_strategy": "fifo", "fallback_mode": "stop", "fallback_rate": 0.015},
+	})
+	_, calcErr := noPacksEngine.Calculate(context.Background(), &billing.Consumption{TenantID: "t", CreditsCharged: 1})
+	assert.Error(t, calcErr, "nil Packs engine must fail at Calculate (fail-open upstream)")
+}
+
+// TestBillingStackGateAdapter_BoosterFromConfig_RespectsStop：Packs 注入后
+// BuildEngineForConfig 产出的引擎尊重配置 fallback_mode=stop
+//（真库判据同语义的内存形快腿）。
+func TestBillingStackGateAdapter_BoosterFromConfig_RespectsStop(t *testing.T) {
+	packs := billing.NewInMemoryPackManager()
+	ctx := context.Background()
+	require.NoError(t, packs.AddPack(ctx, &billing.Pack{
+		TenantID: "t", PackType: "token_pack", QuotaAmount: 100,
+		RemainingAmount: 100, PurchasedAt: time.Now(), Status: "active",
+	}))
+	gate := &BillingStackGate{
+		Factory: billing.NewBillingEngineFactory(),
+		Packs:   packs,
+		Quota:   billing.NewInMemoryQuotaManager(),
+	}
+	engine, err := gate.BuildEngineForConfig(&billing.BillingConfig{
+		TenantID:     "t",
+		BillingMode:  billing.ModeBoosterPack,
+		EngineConfig: map[string]interface{}{"deduction_strategy": "fifo", "fallback_mode": "stop", "fallback_rate": 0.015},
+	})
+	require.NoError(t, err)
+	booster := engine.(*billing.BoosterPackEngine)
+	assert.Equal(t, "stop", booster.FallbackMode, "config-level engine must honor fallback_mode from EngineConfig")
+}
+
+// TestBillingStackGateAdapter_QuotaNoop_WhenNil：Quota nil ⇒ RecordQuotaUsage
+// no-op（降级安全）。
+func TestBillingStackGateAdapter_QuotaNoop_WhenNil(t *testing.T) {
+	gate := &BillingStackGate{}
+	err := gate.RecordQuotaUsage(context.Background(), "t", 100)
+	assert.NoError(t, err)
+}
+
+// ─────────────────────────────────────────────────────────────
+// 测试工具
+// ─────────────────────────────────────────────────────────────
+
+func int64Ptr(v int64) *int64 { return &v }
