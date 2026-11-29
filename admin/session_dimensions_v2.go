@@ -81,7 +81,7 @@ func (h *Handler) handleSessionDimensionV2(w http.ResponseWriter, r *http.Reques
 	}
 	result, err := metrics.ReadSessionDimensions(ctx, tx, metrics.SessionDimensionQuery{
 		Start: scope.start, End: scope.end, ActiveSince: activeEnd.Add(-24 * time.Hour),
-		Tenant: scope.tenant, Timezone: settings.SystemTimezoneName(), Dimension: dimension, ID: id,
+		Tenant: scope.tenant, Owner: scope.owner, Timezone: settings.SystemTimezoneName(), Dimension: dimension, ID: id,
 		Order: q.Get("order_by"), Limit: limit, Offset: offset, IncludeProbes: queryBool(r, "include_probes"),
 	})
 	if err != nil {
