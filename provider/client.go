@@ -268,8 +268,10 @@ type Candidate struct {
 	// (models_canonical.family via the matched CTE), carried so the
 	// dispatch-side selector call can pass a non-empty wantFamily —
 	// wiring the selector's Stage 1B/2/3 family-match stages (A6).
-	// Empty when the canonical row has no family set; Select() treats
-	// empty wantFamily exactly as before (Stage 1C semantics).
+	// Empty when the canonical row is missing or has no family set (the
+	// column is NULL there — it is scanned through a *string, see the row
+	// loop in loadCandidatesDB); Select() treats empty wantFamily exactly as
+	// before (Stage 1C semantics).
 	ModelFamily string `json:"model_family,omitempty"`
 }
 
@@ -2310,6 +2312,15 @@ func (c *Client) loadCandidatesByModalityDB(ctx context.Context, clientModel, te
 
 		// projection returns [] for providers without endpoint rows.
 		var nativeEndpointsJSON []byte
+		// modelFamily is a LEFT JOIN column (matched CTE carries mc.family):
+		// SQL NULL when the offer resolves to no canonical row OR the
+		// canonical row has no family set. pgx refuses to scan NULL into a
+		// plain string, and one scan error fails the WHOLE candidate query —
+		// (2026-11-29) 211: glm-asr / minimax-asr-1.0 are the two canonical
+		// rows with family NULL ⇒ every request for them died with
+		// routing_database_error from the moment the column was wired (A6).
+		// Same convention as CanonicalID / ContextWindow / BlockReason above.
+		var modelFamily *string
 		if err := rows.Scan(
 			&cand.CredentialID,
 			&cand.ProviderID,
@@ -2364,9 +2375,13 @@ func (c *Client) loadCandidatesByModalityDB(ctx context.Context, clientModel, te
 			&cand.RecentCacheSamples,
 			&nativeEndpointsJSON,
 			&cand.CanonicalID,
-			&cand.ModelFamily,
+			&modelFamily,
 		); err != nil {
 			return nil, err
+		}
+		// NULL family ⇒ empty wantFamily (selector Stage 1C), never an error.
+		if modelFamily != nil {
+			cand.ModelFamily = *modelFamily
 		}
 		cand.OfferRawModel = offerRawModel
 		parsedMode, modeErr := ParseStreamMode(streamMode)
