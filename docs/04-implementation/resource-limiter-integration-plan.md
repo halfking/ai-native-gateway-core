@@ -4,7 +4,7 @@
 
 - **创建日期**: 2026-11-27
 - **版本**: v1.7.2
-- **状态**: 阶段 1 已实施并通过审计（§3.5/§3.6）；§5.3 监控埋点已落地（§3.7）；**§8.1 功能验收完整闭环**——Linux 容器 + 裸金属（211 PVE 宿主）双环境 e2e 全 PASS 含 oom_kill≥1（§3.8）；§8.2 性能基线全达标（§3.9，容器+裸金属双基线）；§5.1 灰度链路实机闭环（v1.6，清单步 1-3 全通 + collector 接线缺陷修复）；**清单步 4 进行中（v1.7.2）**——245 rlcanary 旁路实例已上线并复验步 1-3，24h 水位采集运行中（watermark.log，15min 粒度），完成后回填水位摘要
+- **状态**: 阶段 1 已实施并通过审计（§3.5/§3.6）；§5.3 监控埋点已落地（§3.7）；**§8.1 功能验收完整闭环**——Linux 容器 + 裸金属（211 PVE 宿主）双环境 e2e 全 PASS 含 oom_kill≥1（§3.8）；§8.2 性能基线全达标（§3.9，容器+裸金属双基线）；§5.1 灰度链路实机闭环（v1.6，清单步 1-3 全通 + collector 接线缺陷修复）；**清单步 4 终验通过（2026-11-29 21:10，v1.7.2）**——245 rlcanary 旁路实例 24.06h / 98 快照四项判据全过（violations=0 / 峰值 2.68% / 存活 100% / threads 平稳），见 §5.1 终验回填段
 - **优先级**: P0
 - **相关审计**: [插件化框架审计报告 2026-11-26](../../audit/llm-gateway-plugin-framework-audit-2026-11-26.html)
 
@@ -731,6 +731,8 @@ kill $GATEWAY_PID
 **清单步 4 已启动：245 rlcanary 旁路实例（2026-11-28，v1.7.2 观察轮）**：勘察发现两台长驻网关（211 prod 容器 / 245 蓝绿 candidate）均未启用插件运行时（无 `LLM_GATEWAY_PLUGIN_RUNTIME_CONFIG`、无 plugins 目录），且 245 现网二进制（6bbc51f5）不含 rl 代码——"合入灰度块"实为一次小部署；而 6bbc51f5→b5f55c8b3 相差 417 提交（配额/request-metrics/菜单等其他车道工作，与 154 共享 PG 的迁移链），不宜借灰度名义上线。故改为 245 **独立旁路实例**：`/opt/llm-gateway-go/rlcanary/`（v1.7.1 b5f55c8b3 CGO=1 容器构建，lite 存储，端口 18781，独立 unit `llmgo-245-rlcanary.service`）+ canary 插件 + 模板灰度块；零 nginx 切流、零共享 DB 依赖、零迁移，回滚 = `systemctl stop && disable llmgo-245-rlcanary`。清单步 1-3 复验通过（cgroup v1 主机预期降级：`WARN: cgroupv2 not available (falling back to monitor mode)`，7 序列上线 `mode_info{monitor}=1`、`memory_limit=536870912`、usage≈5.6MB 读回非零、violations=0；plugin-nav 以进程存活 + socket 在位替代——JWT 鉴权依赖 DB，同 v1.6 结论）。24h 水位采集已就位：systemd timer `rlcanary-watermark.timer` 每 15min 追加快照至 `/opt/llm-gateway-go/rlcanary/watermark.log`（服务/插件活性 + 7 序列值）。**工程事实登记**：① lite 存储必须 CGO 构建（CGO=0 启动即败，mattn/go-sqlite3 驱动缺失）；② runtime config 的 `server.host` 归一化后必须与网关 listen host 一致（`:18781` 空主机 ⇒ 写 `0.0.0.0`，写 `127.0.0.1` 启动即败）；③ OOM 序列实名 `llmgw_plugin_oom_killed_total`（killed；交接文档曾误写 oom_kills_total），monitor 模式不读 memory.events 故无样本，cgroup 模式才有值；④ 观察对象是 canary 合成负载（稳态 8MB），验证 limiter 长跑稳定性/指标连续性/泄漏，真实插件水位待真实插件上线后另测。24h 后回填 `watermark.log` 摘要（violations 增速、usage/limit 水位、进程存活率）。
 
 **中期水位观察（2026-11-29 03:25 采录，观察窗 6.3h / 27 快照，非终验）**：全量 27 快照（2026-11-28 21:05:25 – 11-29 03:21:26，15min systemd 节奏无缺口）四项判据中期全过——① violations 全程 0（增速=0）；② usage 水位 2.21–13.74MB / 512MB（峰值仅 2.68%，远低于 50% 判据线）；③ 存活 27/27（100%，state=active plugin=alive）；④ threads 4–5 平稳（稳态 5）。`mode_info{monitor}=1` 全程不变（cgroup v1 主机预期降级，无异常回弹）。终验回填待观察窗收口（2026-11-29 21:05 后）。
+
+**终验回填（2026-11-29 21:10 全量采录，观察窗 24.06h / 98 快照，清单步 4 收口）**：全量 watermark.log（98 行 = 97 唯一时间戳 + timer 启用瞬间 2026-11-28T21:05:25 一组逐字节相同的双发行，已核对为 systemd timer 双发而非数据异常）四项判据终验全过，与中期基线完全一致——① **violations 增速 = 0**（全程 0.0，无任何一次触发）；② **usage 水位 1.92–13.74MB / 512MB（峰值 2.68%）**，远低于 50% 判据线，无泄漏趋势；③ **存活 98/98（100%）**，state=active 且 plugin=alive 无一缺席；④ **threads 4–5 平稳**（5×93 + 4×5，稳态 5，与中期基线 4–5 一致，无增长漂移）。`mode_info{monitor}=1` 98/98 全程不变（cgroup v1 主机预期降级）。15min 采样节奏 24.06h 无缺口（唯一 delta=0s 即上述双发行）。**结论：清单步 4 通过**——limiter 长跑稳定性/指标连续性/无泄漏在 24h 合成负载下全部验证；观察口径仍为 canary 合成负载（稳态 ~8MB），真实插件水位待真实插件上线后另测（同 v1.7.2 工程事实④）。后续处置：245 旁路实例转为常驻观察或按下表节奏退役由 owner 定夺（回滚口径不变：`systemctl stop && disable llmgo-245-rlcanary`）。
 
 #### Phase 2: 灰度发布（1-2 周）
 
