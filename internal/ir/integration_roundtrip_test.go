@@ -819,10 +819,11 @@ func TestIntegrationRoundtrip_OpenAIRequired_ToAnthropicAny_Symmetric(t *testing
 	require.NoError(t, err)
 	var outMap map[string]any
 	require.NoError(t, json.Unmarshal(out, &outMap))
-	tc, ok := outMap["tool_choice"].(string)
-	require.True(t, ok, "tool_choice present as string")
-	assert.Contains(t, []string{"any", "required"}, tc,
-		"OpenAI required → Anthropic any/required (semantic equivalence)")
+	// Anthropic 只接受对象形态（裸字符串被上游 400「Input should be a valid object」拒绝）。
+	tcObj, ok := outMap["tool_choice"].(map[string]any)
+	require.True(t, ok, "tool_choice must be a JSON object, got %#v", outMap["tool_choice"])
+	assert.Equal(t, "any", tcObj["type"],
+		"OpenAI required → Anthropic {type:any} (semantic equivalence)")
 }
 
 // ---------------------------------------------------------------------------
