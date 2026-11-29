@@ -73,16 +73,16 @@ type PackManager interface {
 
 // Pack 表示一个增值包
 type Pack struct {
-	PackID        int64     // 增值包ID
-	TenantID      string    // 租户ID
-	PackType      string    // 类型：token_pack, credit_pack
-	QuotaAmount   int64     // 总配额
-	RemainingAmount int64   // 剩余配额
-	PriceCents    int64     // 购买价格（分）
-	Currency      string    // 货币
-	PurchasedAt   time.Time // 购买时间
-	ExpiresAt     *time.Time // 过期时间（可选）
-	Status        string    // 状态：active, depleted, expired
+	PackID          int64      // 增值包ID
+	TenantID        string     // 租户ID
+	PackType        string     // 类型：token_pack, credit_pack
+	QuotaAmount     int64      // 总配额
+	RemainingAmount int64      // 剩余配额
+	PriceCents      int64      // 购买价格（分）
+	Currency        string     // 货币
+	PurchasedAt     time.Time  // 购买时间
+	ExpiresAt       *time.Time // 过期时间（可选）
+	Status          string     // 状态：active, depleted, expired
 }
 
 // NewBoosterPackEngine 创建增值包引擎
@@ -123,9 +123,9 @@ func (e *BoosterPackEngine) SupportedMode() BillingMode {
 // 计费逻辑（2026-11-29 接线包 A-2 重构：本函数是**纯计算**，不改任何库存）：
 // 1. 预演扣减（PreviewDeduction，只读）得到本周期内增值包可抵扣量与剩余量
 // 2. 如果有剩余，根据fallbackMode处理
-//    - pay_as_you_go: 计算按量付费金额
-//    - stop: 返回错误
-//    - credit: 允许负余额
+//   - pay_as_you_go: 计算按量付费金额
+//   - stop: 返回错误
+//   - credit: 允许负余额
 //
 // 真实扣减只发生在 SettleConsumption（显式结算步）。在此之前 Calculate
 // 可以被任意次调用/重试/并发执行而不产生库存变化——这正是「billing 通道
@@ -175,7 +175,9 @@ func (e *BoosterPackEngine) SettleConsumption(ctx context.Context, consumption *
 
 	// 结算前先跑一次纯计算，保证 stop/credit 等 fallback 语义与 Calculate 一致；
 	// stop 模式下余额不足在这里就报错返回，不会产生「扣了一半又回滚」的中间态
-	// （DeductFromPacks 原子性由实现方保证；内存实现按序扣，DB 实现应在事务内）。
+	// （DeductFromPacks 原子性边界＝单包 UPDATE：DBPackManager 逐包独立提交，
+	// 跨包中断时已扣的包不自动回滚——半扣形态靠 remaining_amount 守卫与
+	// 幂等键去重在调用方收敛；跨包事务属登记待 owner 的接线期增强项）。
 	if _, err := e.Calculate(ctx, consumption); err != nil {
 		return nil, err
 	}

@@ -19,7 +19,9 @@ DROP TABLE IF EXISTS billing_plans;
 DROP TABLE IF EXISTS api_key_billing_map;
 DROP TABLE IF EXISTS billing_configs;
 
-DROP FUNCTION IF EXISTS update_updated_at_column();
+-- update_updated_at_column() 是共享触发器函数（域迁移 130 同名同体在用，
+-- 130 down 自己管自己的 DROP）⇒ 本件不 DROP——无条件删共享函数会让 130
+-- 的触发器在下次触发时报 42883（2026-11-29 审计晚轮登记，owner 项落实）。
 
 DELETE FROM public.schema_migrations WHERE version = '1008';
 
