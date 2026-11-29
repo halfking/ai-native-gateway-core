@@ -909,7 +909,8 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request) {
 		       ak.last_used_at, ak.remark,
 		       ak.total_requests, ak.total_prompt_tokens, ak.total_completion_tokens,
 		       COALESCE(ak.total_cost_usd, 0)::float8, ak.last_request_at,
-		       ak.tenant_id, ak.key_alias, ak.created_at
+		       ak.tenant_id, ak.key_alias, ak.created_at,
+		       COALESCE(ak.capabilities, '[]'::jsonb)
 		FROM api_keys ak
 		JOIN applications app ON app.id = ak.application_id
 		WHERE ($1 = '' OR app.code = $1)
@@ -946,6 +947,9 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request) {
 		TenantID              string     `json:"tenant_id"`
 		KeyAlias              *string    `json:"key_alias"`
 		CreatedAt             *time.Time `json:"created_at"`
+		// W4.2 能力绑 Key（前端）：编辑表单回显数据源。迁移 058 之前旧行
+		// capabilities 为 SQL NULL ⇒ COALESCE 归一 '[]'，与写路径口径一致。
+		Capabilities []string `json:"capabilities"`
 	}
 	keys := make([]key, 0)
 	for rows.Next() {
@@ -957,7 +961,7 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request) {
 			&k.LastUsedAt, &k.Remark,
 			&k.TotalRequests, &k.TotalPromptTokens, &k.TotalCompletionTokens,
 			&k.TotalCostUSD, &k.LastRequestAt,
-			&k.TenantID, &k.KeyAlias, &k.CreatedAt); err != nil {
+			&k.TenantID, &k.KeyAlias, &k.CreatedAt, &k.Capabilities); err != nil {
 			warnRowSkip("keys.list", err)
 			continue
 		}
@@ -1435,12 +1439,15 @@ func (h *Handler) getKeyDetail(w http.ResponseWriter, r *http.Request, id int) {
 		ApplicationCode     string   `json:"application_code"`
 		TenantID            string   `json:"tenant_id"`
 		KeyAlias            *string  `json:"key_alias"`
+		// W4.2 能力绑 Key（前端）：编辑表单回显数据源（同 listKeys 口径）。
+		Capabilities []string `json:"capabilities"`
 	}
 	err := h.db.QueryRow(ctx, `
 		SELECT ak.id, COALESCE(ak.key_prefix,''), ak.owner_user, ak.enabled,
 		       ak.budget_usd::float8, ak.rate_limit_rpm,
 		       ak.rate_limit_concurrent, ak.rate_limit_tpm,
-		       app.code, ak.tenant_id, ak.key_alias
+		       app.code, ak.tenant_id, ak.key_alias,
+		       COALESCE(ak.capabilities, '[]'::jsonb)
 		FROM api_keys ak
 		JOIN applications app ON app.id = ak.application_id
 		WHERE ak.id = $1
@@ -1448,7 +1455,7 @@ func (h *Handler) getKeyDetail(w http.ResponseWriter, r *http.Request, id int) {
 	`, id, includeRevoked).Scan(&k.ID, &k.KeyPrefix, &k.OwnerUser, &k.Enabled,
 		&k.BudgetUSD, &k.RateLimitRPM,
 		&k.RateLimitConcurrent, &k.RateLimitTPM,
-		&k.ApplicationCode, &k.TenantID, &k.KeyAlias)
+		&k.ApplicationCode, &k.TenantID, &k.KeyAlias, &k.Capabilities)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "key not found")
 		return
