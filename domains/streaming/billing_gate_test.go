@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/kaixuan/llm-gateway-go/maas/billing"
 	"github.com/kaixuan/llm-gateway-go/settings"
 	"github.com/stretchr/testify/assert"
@@ -86,16 +87,32 @@ func TestApplyBillingEngineGate_NoConfig_Allows(t *testing.T) {
 	assert.False(t, v.Block)
 }
 
-// TestApplyBillingEngineGate_LoadError_FailOpen：加载失败 ⇒ 放行 + 不 panic
-//（分层计费故障不挡存量流量）。
+// TestApplyBillingEngineGate_LoadError_FailOpen：真加载失败 ⇒ 放行 + 不 panic
+// （分层计费故障不挡存量流量）。
 func TestApplyBillingEngineGate_LoadError_FailOpen(t *testing.T) {
 	h := gateHandler(&fakeBillingGate{loadErr: fmt.Errorf("db down")})
 	v := h.applyBillingEngineGate(context.Background(), "tenant-x", 100)
 	assert.False(t, v.Block)
 }
 
+// TestApplyBillingEngineGate_NoRowsIsNotAnError：无配置行的两种形态
+// （pgx sentinel wrap 与 loader 的非 %w wrap 文本「no rows in result set」）
+// 都按「租户未接入」静默放行——211 部署后实锤：sentinel 判据判不中
+// loader 的无 %w wrap ⇒ 每请求一条 Warn（3 分钟 84 条）。本判据钉两形态。
+func TestApplyBillingEngineGate_NoRowsIsNotAnError(t *testing.T) {
+	cases := []error{
+		fmt.Errorf("load from database: %w", pgx.ErrNoRows),     // sentinel wrap 形态
+		fmt.Errorf("load from database: no rows in result set"), // loader 实际形态（无 %w）
+	}
+	for i, loadErr := range cases {
+		h := gateHandler(&fakeBillingGate{loadErr: loadErr})
+		v := h.applyBillingEngineGate(context.Background(), "tenant-x", 100)
+		assert.False(t, v.Block, "case %d must pass silently", i)
+	}
+}
+
 // TestApplyBillingEngineGate_UnknownMode_Allows：未知模式 ⇒ 放行
-//（配置错误不该变成请求故障）。
+// （配置错误不该变成请求故障）。
 func TestApplyBillingEngineGate_UnknownMode_Allows(t *testing.T) {
 	h := gateHandler(&fakeBillingGate{
 		config:  &billing.BillingConfig{TenantID: "tenant-x", BillingMode: "mystery_mode"},
@@ -123,7 +140,7 @@ func TestApplyBillingEngineGate_PayAsYouGo_Allows(t *testing.T) {
 }
 
 // TestApplyBillingEngineGate_TokenPlan_Allows：token_plan 租户 ⇒ 算账放行
-//（配额记账在完成侧，预检不记）。
+// （配额记账在完成侧，预检不记）。
 func TestApplyBillingEngineGate_TokenPlan_Allows(t *testing.T) {
 	f := &fakeBillingGate{
 		config: &billing.BillingConfig{
@@ -203,7 +220,7 @@ func TestApplyBillingEngineGate_NilGate_Inert(t *testing.T) {
 }
 
 // TestBillingDataPlaneDisabled_BypassesGate：settings 开关 false ⇒ 跳过本闸
-//（接线前行为）。负控面：同形态开闸（默认）时会走到加载点、分派引擎。
+// （接线前行为）。负控面：同形态开闸（默认）时会走到加载点、分派引擎。
 func TestBillingDataPlaneDisabled_BypassesGate(t *testing.T) {
 	prevGlobal := settings.Global
 	t.Cleanup(func() { settings.Global = prevGlobal })
@@ -338,7 +355,7 @@ func TestObserveBillingConsumption_NoConfig_Skips(t *testing.T) {
 }
 
 // TestObserveBillingConsumption_ZeroCredits_Skips：零/负用量跳过
-//（shouldChargeUsage 之外不该有记账路径）。
+// （shouldChargeUsage 之外不该有记账路径）。
 func TestObserveBillingConsumption_ZeroCredits_Skips(t *testing.T) {
 	f := &fakeBillingGate{
 		config: &billing.BillingConfig{
@@ -410,7 +427,7 @@ func TestBillingStackGateAdapter_EndToEnd(t *testing.T) {
 
 // TestBillingStackGateAdapter_BoosterFromConfig_RespectsStop：Packs 注入后
 // BuildEngineForConfig 产出的引擎尊重配置 fallback_mode=stop
-//（真库判据同语义的内存形快腿）。
+// （真库判据同语义的内存形快腿）。
 func TestBillingStackGateAdapter_BoosterFromConfig_RespectsStop(t *testing.T) {
 	packs := billing.NewInMemoryPackManager()
 	ctx := context.Background()
