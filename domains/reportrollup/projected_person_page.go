@@ -26,6 +26,12 @@ func BuildProjectedPersonPage(ctx context.Context, q Querier, start, end time.Ti
 	if _, err := q.Exec(ctx, "SET LOCAL plan_cache_mode = force_custom_plan"); err != nil {
 		return nil, fmt.Errorf("plan projected person page: %w", err)
 	}
+	// Expand the model filter **once** for the whole request: the report
+	// builder and the person page below must answer with the same rows for
+	// the same filter. Expanding only inside the report builder leaves this
+	// page with the unexpanded name (2026-11-30 真库实测：同一筛选，两条读面
+	// 给出不同的行集）。
+	filter = expandModelFilter(ctx, q, filter)
 	report, err := buildGrainReport(ctx, q, start, end, ViewInternal, filter, Names{}, false, &coverage, projectedSummaryPersonPage)
 	if err != nil {
 		return nil, err

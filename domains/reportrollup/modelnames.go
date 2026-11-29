@@ -29,8 +29,11 @@ package reportrollup
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // resolveModelCanonicalSQL 把一个模型名解析成它所属的 canonical id。
@@ -111,4 +114,76 @@ func ResolveModelRawNames(ctx context.Context, q Querier, name string) ([]string
 	}
 	sort.Strings(names)
 	return names, nil
+}
+
+// resolveModelRawNamesSafe expands a model name **without poisoning the
+// caller's transaction**.
+//
+// The expansion reads three catalog tables (models_canonical / model_offers /
+// model_aliases). When one of them is missing, PostgreSQL answers 42P01 and
+// marks the whole transaction aborted — every later statement then fails with
+// 25P02 ("current transaction is aborted"). A plain call would therefore turn
+// the documented degradation ("expansion failure ⇒ fall back to the exact
+// name") into "the whole report answers 500": the fallback never runs because
+// the transaction is already dead.
+//
+// A pgx transaction exposes pseudo-nested transactions backed by savepoints:
+// Begin issues "SAVEPOINT sp_N" and rolling one back issues "ROLLBACK TO
+// SAVEPOINT sp_N", which restores the outer transaction (verified against
+// PostgreSQL 17: a failed statement inside the savepoint followed by
+// ROLLBACK TO SAVEPOINT leaves the transaction usable, also in a READ ONLY
+// transaction). Running the expansion inside such a savepoint keeps the
+// degradation honest: the report still answers, with the unexpanded name.
+//
+// Queriers that are not transactions (a pool, a bare connection) have no
+// aborted-transaction state to protect, so they expand directly.
+func resolveModelRawNamesSafe(ctx context.Context, q Querier, name string) ([]string, error) {
+	tx, ok := q.(pgx.Tx)
+	if !ok {
+		return ResolveModelRawNames(ctx, q, name)
+	}
+	nested, err := tx.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin model name expansion: %w", err)
+	}
+	names, err := ResolveModelRawNames(ctx, nested, name)
+	if err != nil {
+		// Rolling back to the savepoint clears the aborted state; the outer
+		// transaction stays usable and the caller degrades to the exact name.
+		_ = nested.Rollback(ctx)
+		return nil, err
+	}
+	if err := nested.Commit(ctx); err != nil {
+		_ = nested.Rollback(ctx)
+		return nil, fmt.Errorf("release model name expansion: %w", err)
+	}
+	return names, nil
+}
+
+// expandModelFilter widens a user-typed model name into the raw-name set of
+// its canonical family (see modelnames.go).
+//
+// One request must expand **once**: every read face of that request (the full
+// report, the person page, the daily detail page) has to answer with the same
+// rows for the same filter. Expanding only inside the report builder leaves
+// the other faces with the unexpanded name, and the export stops matching the
+// page (2026-11-30 真库实测：同一筛选，全量导出 0 行 / 分页 1 行).
+//
+// The expansion is idempotent: a filter that already carries ModelNames (the
+// caller knows the raw names) is returned unchanged.
+func expandModelFilter(ctx context.Context, q Querier, filter GrainFilter) GrainFilter {
+	if filter.Model == "" || len(filter.ModelNames) > 0 {
+		return filter
+	}
+	names, err := resolveModelRawNamesSafe(ctx, q, filter.Model)
+	if err != nil {
+		slog.Warn("report rollup: model name expansion failed, falling back to exact match",
+			"model", filter.Model, "error", err)
+		return filter
+	}
+	if len(names) == 0 {
+		return filter
+	}
+	filter.ModelNames = names
+	return filter
 }
