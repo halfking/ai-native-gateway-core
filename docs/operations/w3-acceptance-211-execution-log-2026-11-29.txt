@@ -1,0 +1,20 @@
+===== W3 211 真机验收 执行记录 2026-11-29 21:33:31 =====
+--- 环境 ---
+sandbox_gateway: /root/w3-acceptance/gateway-sandbox (git f020403ab build, listen :8788, db lgw_w3_acceptance, redis db14)
+hook_server: /root/w3-acceptance/hook-server (socket /tmp/w3-acceptance.sock, contract gateway-external-hook-v1)
+gateway readyz: {"database":{"connected":true,"latency":"145.472µs"},"redis":{"connected":true,"latency":"90.97µs"},"status":"ready"}
+
+--- 阶段A: 活钩子端到端(验收②) ---
+wired_log: 1 (最新启动)
+client_resp: HTTP 200 mock-ok
+hook_on_request: 1
+hook_on_response: 1
+
+--- 阶段B: kill -9 后 100 请求(验收①) ---
+/tmp/w3_final_record.sh: line 41: 3769532 Killed                  setsid nohup /root/w3-acceptance/hook-server --socket /tmp/w3-acceptance.sock > /root/w3-acceptance/hook.log 2>&1 < /dev/null
+SIGKILL confirmed pid=3769532 at 21:34:03
+kill9_passthrough: ok=100 fail=0 / 100
+
+--- 阶段C: 钩子恢复 ---
+recovery_resp: HTTP 200
+hook_on_request_total_after_recovery: 1
