@@ -47,15 +47,15 @@ func TestPayAsYouGoEngine_Calculate(t *testing.T) {
 	ctx := context.Background()
 
 	tests := []struct {
-		name              string
-		centsPerCredit    float64
-		currency          string
-		creditsCharged    int64
-		upstreamCostUSD   float64
-		wantTotalAmount   float64
-		wantRevenueUSD    float64
-		wantMarginUSD     float64
-		wantMarginRate    float64
+		name            string
+		centsPerCredit  float64
+		currency        string
+		creditsCharged  int64
+		upstreamCostUSD float64
+		wantTotalAmount float64
+		wantRevenueUSD  float64
+		wantMarginUSD   float64
+		wantMarginRate  float64
 	}{
 		{
 			name:            "USD billing - direct conversion",

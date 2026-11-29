@@ -79,13 +79,13 @@ func (api *AdminAPI) GetBillingConfig(ctx context.Context, tenantID string) (*Bi
 
 // UpdateBillingConfigRequest 更新计费配置请求
 type UpdateBillingConfigRequest struct {
-	TenantID     string                 `json:"tenant_id"`
-	BillingMode  BillingMode            `json:"billing_mode"`
-	PlanID       *int64                 `json:"plan_id,omitempty"`
-	EngineConfig map[string]interface{} `json:"engine_config"`
-	CachePriority int                   `json:"cache_priority,omitempty"`
-	CacheTTL     int                    `json:"cache_ttl_seconds,omitempty"`
-	PreloadHint  bool                   `json:"preload_hint,omitempty"`
+	TenantID      string                 `json:"tenant_id"`
+	BillingMode   BillingMode            `json:"billing_mode"`
+	PlanID        *int64                 `json:"plan_id,omitempty"`
+	EngineConfig  map[string]interface{} `json:"engine_config"`
+	CachePriority int                    `json:"cache_priority,omitempty"`
+	CacheTTL      int                    `json:"cache_ttl_seconds,omitempty"`
+	PreloadHint   bool                   `json:"preload_hint,omitempty"`
 }
 
 // UpdateBillingConfig 更新租户计费配置
@@ -216,16 +216,16 @@ func (api *AdminAPI) ListBillingModes(ctx context.Context) (*ListBillingModesRes
 
 // Plan 套餐定义
 type Plan struct {
-	PlanID        int64   `json:"plan_id"`
-	PlanName      string  `json:"plan_name"`
-	Description   string  `json:"description"`
-	MonthlyQuota  int64   `json:"monthly_quota"`
-	BasePriceCents int64  `json:"base_price_cents"`
-	OverageRate   float64 `json:"overage_rate"`
-	Currency      string  `json:"currency"`
-	IsActive      bool    `json:"is_active"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	PlanID         int64     `json:"plan_id"`
+	PlanName       string    `json:"plan_name"`
+	Description    string    `json:"description"`
+	MonthlyQuota   int64     `json:"monthly_quota"`
+	BasePriceCents int64     `json:"base_price_cents"`
+	OverageRate    float64   `json:"overage_rate"`
+	Currency       string    `json:"currency"`
+	IsActive       bool      `json:"is_active"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 // ListPlansResponse 列出套餐响应

@@ -364,16 +364,21 @@ func NewMultiLevelCache(l1Capacity int, l2 RedisCache, loader DataLoader) *Multi
 
 // Get 获取配置（穿透多级缓存）
 func (c *MultiLevelCache) Get(ctx context.Context, key string) (*BillingConfig, error) {
+	startTime := time.Now()
+
 	// L1: 内存缓存
 	if config, hit := c.l1.Get(ctx, key); hit {
+		RecordCacheHit("l1")
 		return config, nil
 	}
+	RecordCacheMiss("l1")
 
 	// L2: Redis缓存
 	if c.l2 != nil {
 		config, err := c.l2.Get(ctx, key)
 		if err == nil && config != nil {
 			c.recordL2Hit()
+			RecordCacheHit("l2")
 
 			// 回填L1（存入原件），返回拷贝——与下方 L3 回填路径同款 A-4b
 			// 纪律：回填路径不归还共享指针，否则调用方原地改 EngineConfig
@@ -382,6 +387,7 @@ func (c *MultiLevelCache) Get(ctx context.Context, key string) (*BillingConfig, 
 			return cloneBillingConfig(config), nil
 		}
 		c.recordL2Miss()
+		RecordCacheMiss("l2")
 	}
 
 	// L3: 从数据库加载
@@ -391,12 +397,18 @@ func (c *MultiLevelCache) Get(ctx context.Context, key string) (*BillingConfig, 
 
 	config, err := c.loader(ctx, key)
 	if err != nil {
+		ObserveConfigLoadDuration("l3", time.Since(startTime))
 		return nil, fmt.Errorf("load from database: %w", err)
 	}
 
 	if config == nil {
+		ObserveConfigLoadDuration("l3", time.Since(startTime))
 		return nil, fmt.Errorf("config not found: %s", key)
 	}
+
+	// L3 加载成功：记录为 L3 hit（数据库查询成功）和加载耗时
+	RecordCacheHit("l3")
+	ObserveConfigLoadDuration("l3", time.Since(startTime))
 
 	// 回填L2和L1
 	if c.l2 != nil {

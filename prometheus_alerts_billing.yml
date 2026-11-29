@@ -1,0 +1,212 @@
+# 2026-11-29 P1 Task 6: 分层计费告警规则（billing-next-steps 任务 6）
+#
+# 本文件定义分层计费系统的 Prometheus 告警规则，包括：
+#   1. 配额使用率告警（>80% 警告，>95% 严重）
+#   2. 缓存命中率告警（<70% 警告，<50% 严重）
+#   3. 使用量记录失败率告警
+#   4. 增值包余额不足告警
+#
+# 部署方式：
+#   将本文件放置到 Prometheus 配置目录（如 /etc/prometheus/rules/）
+#   在 prometheus.yml 中引用：
+#     rule_files:
+#       - "/etc/prometheus/rules/prometheus_alerts_billing.yml"
+#
+# 告警路由建议：
+#   - severity: warning → 钉钉/企微通知，非工作时间静音
+#   - severity: critical → 电话/短信通知，24x7 on-call
+
+groups:
+  - name: billing_quota
+    interval: 60s
+    rules:
+      # 配额使用率 > 80% 警告
+      - alert: BillingQuotaHighUsage
+        expr: billing_quota_usage_ratio > 0.8
+        for: 5m
+        labels:
+          severity: warning
+          component: billing
+          subsystem: quota
+        annotations:
+          summary: "租户 {{ $labels.tenant_id }} 配额使用率超过 80%"
+          description: "租户 {{ $labels.tenant_id }} 当前配额使用率为 {{ $value | humanizePercentage }}，建议升级套餐或购买增值包。"
+          runbook_url: "https://wiki.example.com/runbooks/billing-quota-high"
+
+      # 配额使用率 > 95% 严重告警
+      - alert: BillingQuotaCriticalUsage
+        expr: billing_quota_usage_ratio > 0.95
+        for: 2m
+        labels:
+          severity: critical
+          component: billing
+          subsystem: quota
+        annotations:
+          summary: "租户 {{ $labels.tenant_id }} 配额即将耗尽"
+          description: "租户 {{ $labels.tenant_id }} 配额使用率为 {{ $value | humanizePercentage }}，即将触发限流。剩余配额：{{ with query (printf \"billing_quota_remaining_tokens{tenant_id='%s'}\" $labels.tenant_id) }}{{ . | first | value | humanize }}{{ end }} tokens。"
+          runbook_url: "https://wiki.example.com/runbooks/billing-quota-critical"
+
+      # 配额已耗尽
+      - alert: BillingQuotaExhausted
+        expr: billing_quota_remaining_tokens <= 0
+        for: 1m
+        labels:
+          severity: critical
+          component: billing
+          subsystem: quota
+        annotations:
+          summary: "租户 {{ $labels.tenant_id }} 配额已耗尽"
+          description: "租户 {{ $labels.tenant_id }} 配额已用尽，所有请求将被拒绝。请立即联系租户充值或临时调额。"
+          runbook_url: "https://wiki.example.com/runbooks/billing-quota-exhausted"
+
+  - name: billing_cache
+    interval: 60s
+    rules:
+      # L1 缓存命中率 < 70% 警告
+      - alert: BillingL1CacheLowHitRate
+        expr: |
+          (
+            rate(billing_config_cache_hits_total{layer="l1"}[5m])
+            /
+            (rate(billing_config_cache_hits_total{layer="l1"}[5m]) + rate(billing_config_cache_misses_total{layer="l1"}[5m]))
+          ) < 0.7
+        for: 10m
+        labels:
+          severity: warning
+          component: billing
+          subsystem: cache
+        annotations:
+          summary: "计费配置 L1 缓存命中率过低"
+          description: "L1 (内存) 缓存命中率为 {{ $value | humanizePercentage }}，低于 70% 阈值。可能原因：热点租户配置频繁变更、缓存容量不足、TTL 过短。"
+          runbook_url: "https://wiki.example.com/runbooks/billing-cache-low-hit-rate"
+
+      # L2 缓存命中率 < 50% 严重告警
+      - alert: BillingL2CacheCriticalHitRate
+        expr: |
+          (
+            rate(billing_config_cache_hits_total{layer="l2"}[5m])
+            /
+            (rate(billing_config_cache_hits_total{layer="l2"}[5m]) + rate(billing_config_cache_misses_total{layer="l2"}[5m]))
+          ) < 0.5
+        for: 5m
+        labels:
+          severity: critical
+          component: billing
+          subsystem: cache
+        annotations:
+          summary: "计费配置 L2 缓存命中率严重过低"
+          description: "L2 (Redis) 缓存命中率为 {{ $value | humanizePercentage }}，低于 50% 阈值。可能原因：Redis 连接异常、缓存被频繁清空、热数据预加载失效。大量请求将击穿到数据库。"
+          runbook_url: "https://wiki.example.com/runbooks/billing-cache-critical"
+
+      # 配置加载 P99 延迟 > 100ms
+      - alert: BillingConfigLoadSlow
+        expr: |
+          histogram_quantile(0.99,
+            rate(billing_config_load_duration_seconds_bucket{layer="l3"}[5m])
+          ) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+          component: billing
+          subsystem: loader
+        annotations:
+          summary: "计费配置数据库查询缓慢"
+          description: "数据库配置查询 P99 延迟为 {{ $value | humanizeDuration }}，超过 100ms 阈值。可能影响请求延迟。"
+          runbook_url: "https://wiki.example.com/runbooks/billing-db-slow"
+
+  - name: billing_usage_recording
+    interval: 60s
+    rules:
+      # 使用量记录失败率 > 1% (相对于成功记录数)
+      # 注意：由于没有 success 计数器，这里简化为绝对错误率监控
+      - alert: BillingUsageRecordHighErrorRate
+        expr: rate(billing_usage_record_errors_total[5m]) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+          component: billing
+          subsystem: usage_recording
+        annotations:
+          summary: "使用量记录错误率过高"
+          description: "{{ $labels.mode }} 模式的使用量记录错误率为 {{ $value | humanize }} 次/秒。可能原因：Redis 连接异常、数据库写入超时、配额管理器不可用。"
+          runbook_url: "https://wiki.example.com/runbooks/billing-usage-record-failure"
+
+      # 使用量记录连续失败 (5分钟内 >100 次错误)
+      - alert: BillingUsageRecordContinuousFailure
+        expr: rate(billing_usage_record_errors_total[5m]) > 0.33
+        for: 5m
+        labels:
+          severity: critical
+          component: billing
+          subsystem: usage_recording
+        annotations:
+          summary: "使用量记录持续失败"
+          description: "{{ $labels.mode }} 模式的使用量记录在 5 分钟内失败 {{ $value | humanize }} 次/秒。可能导致配额统计不准确，影响账单。"
+          runbook_url: "https://wiki.example.com/runbooks/billing-usage-record-critical"
+
+  - name: billing_booster_pack
+    interval: 300s  # 增值包告警不需要频繁检查，5 分钟一次
+    rules:
+      # 增值包余额 < 10% 总容量
+      - alert: BillingPackLowBalance
+        expr: |
+          billing_pack_total_remaining < 100000
+        for: 10m
+        labels:
+          severity: warning
+          component: billing
+          subsystem: booster_pack
+        annotations:
+          summary: "租户 {{ $labels.tenant_id }} 增值包余额不足"
+          description: "租户 {{ $labels.tenant_id }} 增值包剩余 {{ $value | humanize }} tokens，建议提醒用户续购。"
+          runbook_url: "https://wiki.example.com/runbooks/billing-pack-low"
+
+      # 增值包即将耗尽
+      - alert: BillingPackCriticalBalance
+        expr: billing_pack_total_remaining < 10000
+        for: 5m
+        labels:
+          severity: critical
+          component: billing
+          subsystem: booster_pack
+        annotations:
+          summary: "租户 {{ $labels.tenant_id }} 增值包即将耗尽"
+          description: "租户 {{ $labels.tenant_id }} 增值包仅剩 {{ $value | humanize }} tokens，建议立即联系用户充值。"
+          runbook_url: "https://wiki.example.com/runbooks/billing-pack-critical"
+
+  - name: billing_system_health
+    interval: 60s
+    rules:
+      # 计费配置缓存不可用（所有请求击穿到 L3）
+      - alert: BillingCacheUnavailable
+        expr: |
+          (
+            rate(billing_config_cache_hits_total{layer="l3"}[5m])
+            /
+            (rate(billing_config_cache_hits_total[5m]) + rate(billing_config_cache_misses_total[5m]))
+          ) > 0.9
+        for: 5m
+        labels:
+          severity: critical
+          component: billing
+          subsystem: cache
+        annotations:
+          summary: "计费配置缓存系统不可用"
+          description: "超过 90% 的配置查询直接击穿到数据库 (L3)，L1/L2 缓存可能完全失效。请检查 Redis 连接和内存缓存状态。"
+          runbook_url: "https://wiki.example.com/runbooks/billing-cache-unavailable"
+
+      # 配额管理器不可用（记录失败持续告警）
+      - alert: BillingQuotaManagerDown
+        expr: |
+          absent(billing_quota_usage_ratio) == 1
+          or
+          rate(billing_usage_record_errors_total{mode="token_plan"}[5m]) > 1
+        for: 10m
+        labels:
+          severity: critical
+          component: billing
+          subsystem: quota_manager
+        annotations:
+          summary: "配额管理器不可用"
+          description: "配额管理器无法正常工作，token_plan 租户的配额统计将不准确。请检查 Redis 连接状态和配额管理器日志。"
+          runbook_url: "https://wiki.example.com/runbooks/billing-quota-manager-down"
