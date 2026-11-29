@@ -121,3 +121,16 @@ func TestSessionRankingHandlerUsesQueryBuilder(t *testing.T) {
 		t.Fatal("handler 未经 buildSessionRankingQuery 构造查询")
 	}
 }
+
+// ★ clients/tasks 维度 handler 必须把 scope.owner 传入 SessionDimensionQuery
+// （审计 2026-11-29：修前漏传，user 档看到租户全员的 clients/tasks 聚合）。
+// 变异：删掉 session_dimensions_v2.go 里的 `Owner: scope.owner` ⇒ 本判据红。
+func TestSessionDimensionHandlerCarriesOwner(t *testing.T) {
+	src, err := os.ReadFile("session_dimensions_v2.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), "Owner: scope.owner") {
+		t.Fatal("handleSessionDimensionV2 未把 scope.owner 传入 SessionDimensionQuery")
+	}
+}
