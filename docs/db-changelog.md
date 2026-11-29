@@ -11272,6 +11272,24 @@ deploy-245 第 7 轮一次通过（3187/311ca42c，切换 33s，凭据解密冒�
 备份链：ledger-full-backup-20261128.sql（314 行）+ batch-result.txt（260 件逐件结果，
 211 acc-pg17:/tmp/）。**遗留**：620 的 duplicate provider_error_details 需要 operator
 裁决去重口径（迁移自带的 fail-closed 门，效果列已落地不阻塞）。
+
+### 620 duplicate 裁决收口（2026-11-29 04:5x 会话裁决，待 owner 追认）
+
+只读勘察（211 acc-pg17，psql 只读查询，零写入）：按 620 门 8 元组身份
+（tenant/provider/model/endpoint/error_type/error_code/LEFT(error_message,200)/bucket）
+重复组 **19,592 组 / 46,132 行**（全表 93,909 行，tenant_id NULL=0），最大组 4 行。
+而现行在位唯一索引为 663 形态 `idx_provider_error_details_tenant_cred_fingerprint`
+（valid+unique，含 credential_id、**不含** error_message），按该身份重复组 = **0**。
+⇒ 数学定性：620 身份下全部「重复」均为**跨 credential 的同桶同签名行**（620 判据
+不含 credential_id；639 引入该列、663 重排唯一索引后按凭据+桶唯一。样本 id 1 vs 12
+仅 credential_id 18/19 之差），是身份演进（620→639→663）的**良性产物而非脏数据**；
+按 620 口径合并会销毁按凭据分桶的合法聚合语义与快照保真度。
+
+**裁决：不去重。** 三条配套：① 620 迁移字节保持冻结不改（唯一索引以 663 形态在位
+即效果已在，账本 applied 登记维持不变）；② 该库不重放 620——快照库仅历史分析用途，
+若未来以快照重建库，须跳过/绕过 620 的 fail-closed 门（其重复判定在 639/663 语义下
+恒真，非 operator 可「解决」的数据缺陷）；③ 生产 252 库不受影响（639/663 已 applied，
+现行索引身份下无重复）。owner 如另有口径（如确需按 620 旧身份合并）再修订本条。
 ## 2026-11-28T15:42:25Z — deploy 154 build_seq 3203 (731c207f)
 
 | Migration | File | SHA-256 | Status |
