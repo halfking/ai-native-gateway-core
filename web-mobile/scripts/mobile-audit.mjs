@@ -159,6 +159,39 @@ async function login(cdp) {
   return res.ok
 }
 
+// ───────────────────── 截图（★ 真机适配 ★）─────────────────────
+// 真机（Android 16 WebView）上 `Page.captureScreenshot` 的**默认形态**
+// （fromSurface=true，合成表面截图）在多数路由**永不返回**；显式
+// `fromSurface:false`（渲染树截图）稳定返回。
+//
+// ⇒ 顺序：**先 fromSurface=false**（真机可用的形态），失败再回落默认形态
+//    （模拟器上默认形态可用），两条都失败才放弃。
+// ⇒ 每次调用都有超时（默认20s）：真机上「永不返回」不是抛错而是**挂住**，
+//    没有超时的话整个审计会卡在第一页。
+// ⇒ 失败时把原因带回去（screenshotError），**不再静默成 null**。
+async function captureScreenshot(cdp, timeoutMs = 20000) {
+  const attempt = async (params) => {
+    try {
+      const r = await withTimeout(cdp.send('Page.captureScreenshot', params), timeoutMs)
+      return { data: r?.data || null, error: null }
+    } catch (e) {
+      return { data: null, error: String(e?.message || e).slice(0, 160) }
+    }
+  }
+  const first = await attempt({ format: 'png', fromSurface: false })
+  if (first.data) return first
+  const second = await attempt({ format: 'png' })
+  if (second.data) return { data: second.data, error: first.error ? 'fromSurface=false 失败，已回落默认形态' : null }
+  return { data: null, error: `两种形态都失败：fromSurface=false=${first.error}；默认=${second.error}` }
+}
+
+function withTimeout(promise, ms) {
+  return Promise.race([
+    promise,
+    new Promise((_, rej) => setTimeout(() => rej(new Error(`captureScreenshot 超时 ${ms}ms`)), ms)),
+  ])
+}
+
 // ───────────────────── 主流程 ─────────────────────
 async function main() {
   if (!PASS) fail('需要 --pass <密码>（不落盘、不进 git）')
@@ -243,12 +276,21 @@ async function main() {
       })
       const a = audit.result.value || { issues: [], error: audit.exceptionDetails?.text }
 
-      const shot = await cdp.send('Page.captureScreenshot', { format: 'png' }).catch(() => null)
+      // ★ 2026-11-30 真机轮：截图必须显式 `fromSurface: false`。
+      //   真机（Redmi 2411DRN47C / Android 16 WebView）上 `fromSurface` 默认
+      //   （true）的 `Page.captureScreenshot` 在**多数路由**上**永不返回**（12s 超时，
+      //   jpeg 同款）；`fromSurface: false`（抓渲染树而非合成表面）稳定返回。
+      //   ⇒ 原实现 `.catch(() => null)` 把超时吞成 null ⇒ 14 个页面态只存下 2 张图，
+      //   而报告里 screenshot 字段为 null 看着像「本来就没截图」——**量具坏了却看不出来**。
+      //   现在：先试 fromSurface=false，失败再回落默认形态；两条都失败才记 null，
+      //   并把「截图失败原因」显式写进报告（不再静默）。
+      const shot = await captureScreenshot(cdp)
       const file = path.join(shots, `${theme}${route.replace(/\//g, '_') || '_root'}.png`)
       if (shot?.data) writeFileSync(file, Buffer.from(shot.data, 'base64'))
 
       const errs = consoleErrors.filter((e) => e.route === route)
       const page = { theme, route, url, ms: Date.now() - t0, screenshot: shot?.data ? file : null,
+        screenshotError: shot?.error || null,
         settle: settleInfo, audit: a, consoleErrors: errs }
       report.pages.push(page)
 
@@ -272,18 +314,24 @@ async function main() {
   const displayIssues = report.pages.reduce((n, p) => n + (p.audit?.issues?.length || 0), 0)
   const consoleErrorCount = report.pages.reduce((n, p) => n + p.consoleErrors.length, 0)
   const unsettled = report.pages.filter((p) => !p.settle?.settled)
+  // 截图缺口也要算进汇总口径：**没存下截图的页面等于「没有取证」**，
+  // 与「显示问题 0」不是一回事（真机轮曾14 页面态只存 2 张图而报告看不出异常）。
+  const shotFailures = report.pages.filter((p) => !p.screenshot)
   report.summary = {
     pages: report.pages.length,
     displayIssues,
     consoleErrors: consoleErrorCount,
     verifiedPages: report.pages.length - unsettled.length,
     unsettledPages: unsettled.map((p) => `${p.theme} ${p.route}`),
+    screenshotsTaken: report.pages.length - shotFailures.length,
+    screenshotFailures: shotFailures.map((p) => `${p.theme} ${p.route}${p.screenshotError ? ' (' + p.screenshotError + ')' : ''}`),
   }
   writeFileSync(path.join(OUT, 'report.json'), JSON.stringify(report, null, 2))
   console.log(`\n▸ 报告 ${path.join(OUT, 'report.json')}`)
   console.log(`▸ 截图 ${shots}`)
-  console.log(`▸ 页面态 ${report.pages.length} / 已进入终态 ${report.summary.verifiedPages} / 显示问题 ${displayIssues} / 控制台报错 ${consoleErrorCount}`)
+  console.log(`▸ 页面态 ${report.pages.length} / 已进入终态 ${report.summary.verifiedPages} / 显示问题 ${displayIssues} / 控制台报错 ${consoleErrorCount} / 截图 ${report.summary.screenshotsTaken}/${report.pages.length}`)
   if (unsettled.length) console.log(`⚠ 未进入终态（未检验）：${unsettled.map((p) => `${p.theme} ${p.route}`).join(', ')}`)
+  if (shotFailures.length) console.log(`⚠ 截图未取到（无取证）：${shotFailures.map((p) => `${p.theme} ${p.route}`).join(', ')}`)
   if (!loggedIn) console.log('⚠ 登录未成功，鉴权页之后的页面可能只是登录重定向 —— 报告里逐页看 url 字段')
 }
 
