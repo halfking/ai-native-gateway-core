@@ -11,9 +11,10 @@ import (
 // PayAsYouGoEngine 实现按量付费计费模式。
 //
 // 计费公式：
-//   credits_charged × cents_per_credit / 100 → revenue (bill currency)
-//   revenue (bill currency) → revenue_usd (via FX conversion)
-//   revenue_usd - upstream_cost_usd → gross_margin_usd
+//
+//	credits_charged × cents_per_credit / 100 → revenue (bill currency)
+//	revenue (bill currency) → revenue_usd (via FX conversion)
+//	revenue_usd - upstream_cost_usd → gross_margin_usd
 //
 // 特性：
 //   - 完全按实际使用量计费，无固定费用
@@ -40,11 +41,13 @@ type PayAsYouGoEngine struct {
 // NewPayAsYouGoEngine 创建一个新的按量付费引擎
 //
 // 参数：
-//   centsPerCredit: 每信用点的价格（分）
-//   currency: 账单货币代码
+//
+//	centsPerCredit: 每信用点的价格（分）
+//	currency: 账单货币代码
 //
 // 示例：
-//   engine := NewPayAsYouGoEngine(2.5, "CNY")
+//
+//	engine := NewPayAsYouGoEngine(2.5, "CNY")
 func NewPayAsYouGoEngine(centsPerCredit float64, currency string) *PayAsYouGoEngine {
 	if currency == "" {
 		currency = "USD" // 默认USD
@@ -74,17 +77,17 @@ func (e *PayAsYouGoEngine) SupportedMode() BillingMode {
 //
 // 实现核心计费公式（与 consumption_detail.go:128-146 对齐）：
 //
-// 1. 计算账单金额（账单货币）：
-//    revenueBillMajor = credits_charged × cents_per_credit / 100
+//  1. 计算账单金额（账单货币）：
+//     revenueBillMajor = credits_charged × cents_per_credit / 100
 //
 // 2. 转换为USD（用于毛利计算）：
-//    - 如果是USD：直接使用
-//    - 如果是其他货币：通过 ConvertToUSD 转换
-//    - CNY特殊处理：失败时回退到 CNYToUSDFX
+//   - 如果是USD：直接使用
+//   - 如果是其他货币：通过 ConvertToUSD 转换
+//   - CNY特殊处理：失败时回退到 CNYToUSDFX
 //
-// 3. 计算毛利：
-//    gross_margin_usd = revenue_usd - upstream_cost_usd
-//    margin_rate = gross_margin_usd / revenue_usd
+//  3. 计算毛利：
+//     gross_margin_usd = revenue_usd - upstream_cost_usd
+//     margin_rate = gross_margin_usd / revenue_usd
 func (e *PayAsYouGoEngine) Calculate(ctx context.Context, consumption *Consumption) (*BillingResult, error) {
 	if consumption == nil {
 		return nil, fmt.Errorf("consumption cannot be nil")
@@ -249,13 +252,14 @@ func NewPayAsYouGoUSDEngine(centsPerCredit float64) *PayAsYouGoEngine {
 // FromConfig 从通用配置创建按量付费引擎
 //
 // 配置格式：
-//   {
-//     "billing_mode": "pay_as_you_go",
-//     "engine_config": {
-//       "cents_per_credit": 2.5,
-//       "currency": "CNY"
-//     }
-//   }
+//
+//	{
+//	  "billing_mode": "pay_as_you_go",
+//	  "engine_config": {
+//	    "cents_per_credit": 2.5,
+//	    "currency": "CNY"
+//	  }
+//	}
 func FromConfig(config *BillingConfig) (*PayAsYouGoEngine, error) {
 	if config == nil {
 		return nil, fmt.Errorf("config cannot be nil")

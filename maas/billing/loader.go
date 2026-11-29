@@ -9,6 +9,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// ConfigLoader 定义配置加载接口（用于测试和依赖注入）。
+type ConfigLoader interface {
+	LoadByTenantID(ctx context.Context, tenantID string) (*BillingConfig, error)
+}
+
 // DatabaseConfigLoader 从数据库加载计费配置
 //
 // 实现特性：
@@ -102,7 +107,7 @@ func (l *DatabaseConfigLoader) LoadByTenantID(ctx context.Context, tenantID stri
 func (l *DatabaseConfigLoader) LoadByUserID(ctx context.Context, userID string) (*BillingConfig, error) {
 	// 注意：需要先获取租户ID，简化实现假设user_id格式包含租户信息
 	// 实际实现需要查询 users 表获取 tenant_id
-	
+
 	// 从数据库加载（简化查询）
 	query := `
 		SELECT bc.id, bc.tenant_id, bc.user_id, bc.billing_mode, bc.plan_id,
@@ -343,4 +348,50 @@ func (l *DatabaseConfigLoader) ResetHourlyStats(ctx context.Context) error {
 
 	_, err := l.pool.Exec(ctx, query)
 	return err
+}
+
+// ListTenantsByMode 查询指定计费模式的所有租户列表
+//
+// 参数：
+//   - ctx: 上下文
+//   - mode: 计费模式（ModePayAsYouGo / ModeTokenPlan / ModeBoosterPack）
+//
+// 返回：
+//   - 租户 ID 列表
+//
+// 用途：
+//   - 配额重置定时任务：遍历所有 token_plan 租户
+//   - 增值包过期检查：遍历所有 booster_pack 租户
+//   - 指标采集：批量查询租户状态
+//
+// 注意：billing_configs 表没有 is_active 列（见 migration 1008），
+// 仅按 billing_mode 过滤。
+func (l *DatabaseConfigLoader) ListTenantsByMode(ctx context.Context, mode BillingMode) ([]string, error) {
+	query := `
+		SELECT DISTINCT tenant_id
+		FROM billing_configs
+		WHERE billing_mode = $1
+		ORDER BY tenant_id
+	`
+
+	rows, err := l.pool.Query(ctx, query, mode)
+	if err != nil {
+		return nil, fmt.Errorf("query tenants by mode: %w", err)
+	}
+	defer rows.Close()
+
+	var tenantIDs []string
+	for rows.Next() {
+		var tenantID string
+		if err := rows.Scan(&tenantID); err != nil {
+			return nil, fmt.Errorf("scan tenant_id: %w", err)
+		}
+		tenantIDs = append(tenantIDs, tenantID)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate rows: %w", err)
+	}
+
+	return tenantIDs, nil
 }
