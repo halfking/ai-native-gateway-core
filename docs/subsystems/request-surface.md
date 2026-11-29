@@ -21,4 +21,4 @@
 ### 2.1 HTTP 中间件链（外向内）
 
 （历史重钉链：9246-9266（第二十九次，2026-11-27 casdoor P0 轮）→ 9288-9307（第三十次，2026-11-28 上游 16 笔合并）→ 9295-9314（第三十一次，2026-11-28 合并 origin/main 逐行复测，Recovery :9295、SecurityHeaders :9314；12h 审计追加轮的 9298-9317 系其单边树读数）→ 9306-9325（第三十二次，L142 轮）——历史读数详见 A1 审计档重钉链）：
-`cmd/gateway/main.go:9315-9334`（2026-11-28 第三十三次重钉（A6/L153 部署追平轮全量门收口）：上游 A6 并行车 ad77e6fbaf（wantFamily 传递）＋A5 731c207f73（CHECK 扩多协议）等笔链前净增 ⇒ 逐锚点实测 Recovery :9315、Auth :9331、SecurityHeaders :9334 ⇒ 窗口 9315-9334 为当前权威读数；前值 9306-9325 为上一轮读数；对拍表 Logging 锚 [9317,9324]、maintain/mobile 锚 [9270,9275] 同笔同步）：
+`cmd/gateway/main.go:9325-9344`（2026-11-29 第三十四次重钉（billing 接线包轮）：本车道 SetBillingAdmin 接线＋maas/billing import 在链前净增 ⇒ 逐锚点实测 Recovery :9325、Auth :9341、SecurityHeaders :9344 ⇒ 窗口 9325-9344 为当前权威读数；前值 9315-9334 为上一轮读数；对拍表 Logging 锚 [9327,9334]、maintain/mobile 锚 [9280,9285] 同笔同步。前值读数：2026-11-28 第三十三次重钉 Recovery :9315、Auth :9331、SecurityHeaders :9334，窗口 9315-9334）：

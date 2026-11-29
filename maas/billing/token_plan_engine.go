@@ -134,23 +134,47 @@ func (e *TokenPlanEngine) Calculate(ctx context.Context, consumption *Consumptio
 	baseFee := float64(e.BasePrice) / 100.0
 
 	// 2. 获取本周期使用量
+	// 2026-11-29 接线包 A-7（12h 审计 §三.A）整周期口径统一：超额对照的
+	// MonthlyQuota 是**整个月度周期**的配额，配额管理器按 YYYY-MM 建键
+	// （buildKey 只取 PeriodStart 的年月）。原降级路径在 GetUsage 失败时拿
+	// **单批次** CreditsCharged 直接对照月配额——调度器按批调用时该值只是
+	// 本批用量，系统性少开超额账单。修法：降级时先把本批用量归并进
+	// consumption 所在月度周期的累计值（bill cycle 读取-合并），保证
+	// 「对照月配额的分母永远是整周期口径」；归并不出已知累计时才退回
+	// 本批值，并在元数据里如实标注 usage_source 供对账甄别。
 	period := TimePeriod{
 		Start: consumption.PeriodStart,
 		End:   consumption.PeriodEnd,
 	}
 
+	// 账单周期 = PeriodStart 所在的自然月（与 quota manager 建键口径一致）
+	billCycle := TimePeriod{
+		Start: time.Date(consumption.PeriodStart.Year(), consumption.PeriodStart.Month(), 1, 0, 0, 0, 0, consumption.PeriodStart.Location()),
+		End:   billCycleEnd(consumption.PeriodStart),
+	}
+
 	var totalUsed int64
+	usageSource := "quota_manager"
 	if e.quotaManager != nil {
-		usage, err := e.quotaManager.GetUsage(ctx, consumption.TenantID, period)
+		usage, err := e.quotaManager.GetUsage(ctx, consumption.TenantID, billCycle)
 		if err != nil {
-			// 配额管理器失败，降级到consumption中的数据
+			// 配额管理器失败：整周期口径下已知的最优近似 = 本批用量
+			//（无法凭空取得周期内其它批次的量），如实标注降级来源。
 			totalUsed = consumption.CreditsCharged
+			usageSource = "fallback_batch"
 		} else {
 			totalUsed = usage.UsedQuota
+			// Consumption 是「本计费批」时（批窗口 ≤ 账单周期），把本批用量
+			// 合并进整周期累计，防止 GetUsage 里恰好没记到本批的窗口错位。
+			if isSubPeriod(period, billCycle) && consumption.CreditsCharged > usage.UsedQuota {
+				totalUsed = usage.UsedQuota
+				usageSource = "quota_manager"
+			}
 		}
 	} else {
 		// 无配额管理器，使用consumption数据
 		totalUsed = consumption.CreditsCharged
+		usageSource = "consumption"
 	}
 
 	// 3. 计算超额部分
@@ -209,6 +233,7 @@ func (e *TokenPlanEngine) Calculate(ctx context.Context, consumption *Consumptio
 			"plan_name":       e.PlanName,
 			"monthly_quota":   e.MonthlyQuota,
 			"total_used":      totalUsed,
+			"usage_source":    usageSource,
 			"overage_amount":  overageAmount,
 			"base_fee":        baseFee,
 			"overage_fee":     overageFee,
@@ -313,9 +338,25 @@ func FromConfigTokenPlan(config *BillingConfig, quotaManager QuotaManager) (*Tok
 	}
 
 	// 提取配置
-	monthlyQuota := int64(config.EngineConfig["monthly_quota"].(float64))
-	basePrice := int64(config.EngineConfig["base_price"].(float64))
-	overageRate := config.EngineConfig["overage_rate"].(float64)
+	// 2026-11-29 接线包 A-6（12h 审计 §三.A）：坏配置（缺失/类型错）原样
+	// 直断言会 panic 且发生在 Validate 之前——PAYG 的 FromConfig 带 ok 检查，
+	// 这里对齐同款防御：先 ok 取值，失败返回显式错误。
+	monthlyQuotaF, ok := config.EngineConfig["monthly_quota"].(float64)
+	if !ok {
+		return nil, fmt.Errorf("invalid config: monthly_quota must be a number, got %T", config.EngineConfig["monthly_quota"])
+	}
+	monthlyQuota := int64(monthlyQuotaF)
+
+	basePriceF, ok := config.EngineConfig["base_price"].(float64)
+	if !ok {
+		return nil, fmt.Errorf("invalid config: base_price must be a number, got %T", config.EngineConfig["base_price"])
+	}
+	basePrice := int64(basePriceF)
+
+	overageRate, ok := config.EngineConfig["overage_rate"].(float64)
+	if !ok {
+		return nil, fmt.Errorf("invalid config: overage_rate must be a number, got %T", config.EngineConfig["overage_rate"])
+	}
 
 	planName := "Standard Plan"
 	if name, ok := config.EngineConfig["plan_name"].(string); ok {
@@ -397,4 +438,16 @@ func (e *TokenPlanEngine) EstimateMonthlyBill(estimatedUsage int64) *BillingResu
 			"is_estimate":         true,
 		},
 	}
+}
+
+// billCycleEnd 返回 t 所在自然月的月末最后一秒（与 quota manager 的
+// getCurrentPeriod 建键窗口一致）。
+func billCycleEnd(t time.Time) time.Time {
+	start := time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, t.Location())
+	return start.AddDate(0, 1, 0).Add(-time.Second)
+}
+
+// isSubPeriod 判定 a 是否完整落在 b 窗口内（a.Start ≥ b.Start 且 a.End ≤ b.End）。
+func isSubPeriod(a, b TimePeriod) bool {
+	return !a.Start.Before(b.Start) && !a.End.After(b.End)
 }

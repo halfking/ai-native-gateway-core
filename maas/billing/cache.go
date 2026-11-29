@@ -3,6 +3,7 @@ package billing
 import (
 	"container/list"
 	"context"
+	"encoding/json"
 	"fmt"
 	"sync"
 	"time"
@@ -87,7 +88,67 @@ func (c *MemoryCache) Get(ctx context.Context, key string) (*BillingConfig, bool
 	entry.accessTime = time.Now()
 	c.hits++
 
-	return entry.value, true
+	// 2026-11-29 接线包 A-4（12h 审计 §三.A）：返回深拷贝，不归还缓存内的
+	// 共享指针——调用方原地改 EngineConfig/DiscountRules 会污染所有并发读者
+	// （费率污染竞态）。拷贝成本远小于一次 DB 往返，换的是隔离性。
+	return cloneBillingConfig(entry.value), true
+}
+
+// cloneBillingConfig 深拷贝 BillingConfig 的可变引用字段。
+// 标量与 time.Time 按值复制；EngineConfig（map，值可能含 slice/map）经
+// JSON 往返拷贝；DiscountRules 逐元素复制；QuotaLimits/PlanID 指针新分配。
+func cloneBillingConfig(src *BillingConfig) *BillingConfig {
+	if src == nil {
+		return nil
+	}
+	dst := *src
+
+	if src.EngineConfig != nil {
+		// EngineConfig 值域是 JSON 兼容数据（loader 从 JSONB 反序列化而来），
+		// JSON 往返是最省心且不易漏层的深拷贝；失败时退回浅拷贝并置空可变层。
+		if raw, err := json.Marshal(src.EngineConfig); err == nil {
+			var cloned map[string]interface{}
+			if err := json.Unmarshal(raw, &cloned); err == nil {
+				dst.EngineConfig = cloned
+			} else {
+				dst.EngineConfig = nil
+			}
+		} else {
+			dst.EngineConfig = nil
+		}
+	}
+
+	if src.DiscountRules != nil {
+		rules := make([]DiscountRule, len(src.DiscountRules))
+		copy(rules, src.DiscountRules)
+		dst.DiscountRules = rules
+	}
+
+	if src.QuotaLimits != nil {
+		ql := *src.QuotaLimits
+		// 结构体内的指针字段（*int64）也要换新目标，否则 *got.QuotaLimits.MonthlyMax
+		// 写的仍是缓存共享的那个 int64（浅拷贝漏层）。
+		if src.QuotaLimits.DailyMax != nil {
+			v := *src.QuotaLimits.DailyMax
+			ql.DailyMax = &v
+		}
+		if src.QuotaLimits.MonthlyMax != nil {
+			v := *src.QuotaLimits.MonthlyMax
+			ql.MonthlyMax = &v
+		}
+		if src.QuotaLimits.HourlyMax != nil {
+			v := *src.QuotaLimits.HourlyMax
+			ql.HourlyMax = &v
+		}
+		dst.QuotaLimits = &ql
+	}
+
+	if src.PlanID != nil {
+		pid := *src.PlanID
+		dst.PlanID = &pid
+	}
+
+	return &dst
 }
 
 // Set 设置缓存条目
@@ -374,12 +435,36 @@ func (c *MultiLevelCache) Delete(ctx context.Context, key string) error {
 }
 
 // InvalidateTenant 失效租户的所有缓存
+//
+// 2026-11-29 接线包 A-5（12h 审计 §三.A）：原实现只删 tenant 键，而 loader
+// 的 LoadByAPIKey 路径把配置缓存在 billing:apikey:<hash> 键下（键里不含
+// tenantID）——改配置后 apikey 路径在 TTL 内继续读旧费率。这里在删除
+// tenant 键之外追加「计费键全清」：无租户→键映射可用时（apikey 键无法
+// 反查归属），正确性优先于缓存命中率，配置写路径按全清处理。
 func (c *MultiLevelCache) InvalidateTenant(ctx context.Context, tenantID string) error {
-	// 生成所有可能的键
-	// 注意：这里需要维护一个租户->keys的映射，或者使用通配符删除
-	// 简化实现：只删除已知的键格式
 	tenantKey := CacheKey{}.ForTenant(tenantID)
-	return c.Delete(ctx, tenantKey)
+	if err := c.Delete(ctx, tenantKey); err != nil {
+		return err
+	}
+	// apikey 路径的陈旧缓存（键不含 tenantID，无法定点反查）⇒ 全清兜底。
+	return c.InvalidateAllConfigKeys(ctx)
+}
+
+// InvalidateAllConfigKeys 清空全部计费配置缓存（L1 全清 + L2 按前缀扫删）。
+// 只应在配置写路径调用——低频管理面操作，换来失效语义的正确性。
+func (c *MultiLevelCache) InvalidateAllConfigKeys(ctx context.Context) error {
+	c.l1.Clear()
+	if c.l2 != nil {
+		if pd, ok := c.l2.(interface {
+			DeleteByPattern(ctx context.Context, pattern string) error
+		}); ok {
+			// 匹配三种键形（tenant/apikey/user）——统一 "billing:" 前缀的 SCAN 删。
+			if err := pd.DeleteByPattern(ctx, "*"); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // PreloadBatch 批量预加载

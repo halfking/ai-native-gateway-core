@@ -159,6 +159,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/userscriptcapture" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/licensing"
 	"github.com/kaixuan/llm-gateway-go/maas"
+	"github.com/kaixuan/llm-gateway-go/maas/billing"
 	"github.com/kaixuan/llm-gateway-go/mcp"
 	"github.com/kaixuan/llm-gateway-go/metatools"
 	"github.com/kaixuan/llm-gateway-go/metrics"
@@ -3645,6 +3646,15 @@ func main() {
 		}
 		if adminHandler != nil {
 			adminHandler.StartProxyRuntime()
+		}
+		// 2026-11-29 billing 引擎插件化接线包：maas/billing 管理面装配。
+		// 兜底形态 = 只有 DB 池（loader/cache/quota/pack 后续轮接线）——
+		// 未注入组件的端点各自 503，存在性与装配状态分开表达。
+		// 迁移 1008 已进部署通道（apply-db-revision-sequence.sh files=()
+		// 五点同步），表在库后这些端点即可读 billing_plans 等。
+		if adminHandler != nil && adminDB != nil {
+			adminHandler.SetBillingAdmin(billing.NewAdminAPI(adminDB, nil, nil, nil, nil, nil))
+			slog.Info("billing admin surface wired (bootstrap: db-only components)")
 		}
 		// R28-P-1 (2026-09-30 round 29): data-plane egress routing —
 		// providers marked egress_profile='proxy' leave through their

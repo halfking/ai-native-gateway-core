@@ -388,6 +388,7 @@ type Handler struct {
 	}
 	redisClient            interface{}                   // Redis client for sliding window access
 	titleDistLock          distlock.Manager              // 2026-08-19 per-session title-gen distributed lock; defaults to in-process LocalManager
+	billingAdmin           *billingAdmin                 // 2026-11-29 billing 引擎接线包：/api/admin/billing/* 桥接（SetBillingAdmin 注入；nil ⇒ 该面 503）
 	titleStore             *titlestore.Store             // durable title fencing/tombstone state
 	analysisMetadataStore  *sessionmeta.MetadataStore    // arrival/final session analysis metadata
 	availabilityReader     *bg.ModelAvailabilityReader   // 2026-06-29 mirror of unified probe state to Redis
@@ -1924,6 +1925,12 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 		mux.HandleFunc("POST /api/admin/bills/batch-mark-paid", h.superAdmin(h.handleBatchMarkBillsPaid))
 		mux.HandleFunc("GET /api/admin/bills", h.superAdmin(h.handleListBills))
 		mux.HandleFunc("GET /api/admin/bills/{id}", h.superAdmin(h.handleGetBillDetails))
+
+		// 2026-11-29 billing 引擎插件化接线包：/api/admin/billing/*（配置/
+		// 套餐/配额/增值包管理面，super_admin——财务敏感，与 bills 同级）。
+		// 组件装配在 main（SetBillingAdmin）；未装配 ⇒ 各端点 503（存在性
+		// 与装配状态分开表达）。迁移 1008 已进部署通道（五点同步）。
+		h.registerBillingRoutes(mux)
 
 		// 2026-11-05 W1：报价系统 MVP admin 面（supply/demand/quotes，
 		// 角色闸在应用层 —— 自营内部运营表，无 RLS，见 sales 包头注释）。

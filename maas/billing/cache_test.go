@@ -496,3 +496,49 @@ func BenchmarkMemoryCache_Set(b *testing.B) {
 		cache.Set(ctx, key, config)
 	}
 }
+
+// TestMemoryCache_GetReturnsDeepCopy_A4 接线包 A-4 判据（2026-11-29）：
+// Get 返回深拷贝——调用方原地改 EngineConfig/DiscountRules/QuotaLimits
+// 不得污染缓存与其他读者。负控：回退 Get 为直接归还共享指针时本判据红。
+func TestMemoryCache_GetReturnsDeepCopy_A4(t *testing.T) {
+	ctx := context.Background()
+	cache := NewMemoryCache(100)
+
+	original := &BillingConfig{
+		TenantID: "tenant_a4",
+		CacheHint: CacheHint{
+			Priority: 5,
+			TTL:      5 * time.Minute, // 零 TTL 即存即过期（A-11 登记），判据需要存活条目
+		},
+		EngineConfig: map[string]interface{}{
+			"fallback_rate": 0.02,
+			"nested":        map[string]interface{}{"rate": 0.5},
+		},
+		DiscountRules: []DiscountRule{{ID: 1, Value: 10}},
+		QuotaLimits:   &QuotaLimits{MonthlyMax: int64Ptr(1000)},
+	}
+	require.NoError(t, cache.Set(ctx, "tenant_a4", original))
+
+	got, ok := cache.Get(ctx, "tenant_a4")
+	require.True(t, ok)
+
+	// 调用方原地改写
+	got.EngineConfig["fallback_rate"] = 999.0
+	got.EngineConfig["nested"].(map[string]interface{})["rate"] = 999.0
+	got.DiscountRules[0].Value = 999
+	*got.QuotaLimits.MonthlyMax = 999
+
+	// 缓存内的原值必须不受影响
+	again, ok := cache.Get(ctx, "tenant_a4")
+	require.True(t, ok)
+	assert.Equal(t, 0.02, again.EngineConfig["fallback_rate"])
+	assert.Equal(t, 0.5, again.EngineConfig["nested"].(map[string]interface{})["rate"])
+	assert.Equal(t, float64(10), again.DiscountRules[0].Value)
+	assert.Equal(t, int64(1000), *again.QuotaLimits.MonthlyMax)
+
+	// 原始对象也不受影响（拷贝不回写）
+	assert.Equal(t, 0.02, original.EngineConfig["fallback_rate"])
+	assert.Equal(t, float64(10), original.DiscountRules[0].Value)
+}
+
+func int64Ptr(v int64) *int64 { return &v }

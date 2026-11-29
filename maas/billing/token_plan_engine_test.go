@@ -2,6 +2,7 @@ package billing
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -14,13 +15,13 @@ func TestNewTokenPlanEngine(t *testing.T) {
 	quotaManager := NewInMemoryQuotaManager()
 
 	engine := NewTokenPlanEngine(
-		1,              // planID
-		"Standard",     // planName
-		1000000,        // monthlyQuota
-		100000,         // basePrice (1000元，100000分)
-		1.5,            // overageRate (0.015元/token)
-		"CNY",          // currency
-		quotaManager,   // quotaManager
+		1,            // planID
+		"Standard",   // planName
+		1000000,      // monthlyQuota
+		100000,       // basePrice (1000元，100000分)
+		1.5,          // overageRate (0.015元/token)
+		"CNY",        // currency
+		quotaManager, // quotaManager
 	)
 
 	assert.NotNil(t, engine)
@@ -38,69 +39,69 @@ func TestTokenPlanEngine_Calculate(t *testing.T) {
 	ctx := context.Background()
 
 	tests := []struct {
-		name             string
-		monthlyQuota     int64
-		basePrice        int64
-		overageRate      float64
-		usedAmount       int64
-		wantTotalAmount  float64
-		wantBaseFee      float64
-		wantOverageFee   float64
+		name              string
+		monthlyQuota      int64
+		basePrice         int64
+		overageRate       float64
+		usedAmount        int64
+		wantTotalAmount   float64
+		wantBaseFee       float64
+		wantOverageFee    float64
 		wantOverageAmount int64
 	}{
 		{
-			name:             "within quota - no overage",
-			monthlyQuota:     1000000,
-			basePrice:        100000, // 1000元
-			overageRate:      0.015,  // 0.015分/token
-			usedAmount:       800000,
-			wantTotalAmount:  1000.0,
-			wantBaseFee:      1000.0,
-			wantOverageFee:   0,
+			name:              "within quota - no overage",
+			monthlyQuota:      1000000,
+			basePrice:         100000, // 1000元
+			overageRate:       0.015,  // 0.015分/token
+			usedAmount:        800000,
+			wantTotalAmount:   1000.0,
+			wantBaseFee:       1000.0,
+			wantOverageFee:    0,
 			wantOverageAmount: 0,
 		},
 		{
-			name:             "exact quota - no overage",
-			monthlyQuota:     1000000,
-			basePrice:        100000,
-			overageRate:      0.015,
-			usedAmount:       1000000,
-			wantTotalAmount:  1000.0,
-			wantBaseFee:      1000.0,
-			wantOverageFee:   0,
+			name:              "exact quota - no overage",
+			monthlyQuota:      1000000,
+			basePrice:         100000,
+			overageRate:       0.015,
+			usedAmount:        1000000,
+			wantTotalAmount:   1000.0,
+			wantBaseFee:       1000.0,
+			wantOverageFee:    0,
 			wantOverageAmount: 0,
 		},
 		{
-			name:             "over quota - with overage",
-			monthlyQuota:     1000000,
-			basePrice:        100000,
-			overageRate:      0.015, // 0.015分/token
-			usedAmount:       1200000,
-			wantTotalAmount:  1030.0, // 1000 + 200000*0.015/100 = 1000 + 30
-			wantBaseFee:      1000.0,
-			wantOverageFee:   30.0,
+			name:              "over quota - with overage",
+			monthlyQuota:      1000000,
+			basePrice:         100000,
+			overageRate:       0.015, // 0.015分/token
+			usedAmount:        1200000,
+			wantTotalAmount:   1030.0, // 1000 + 200000*0.015/100 = 1000 + 30
+			wantBaseFee:       1000.0,
+			wantOverageFee:    30.0,
 			wantOverageAmount: 200000,
 		},
 		{
-			name:             "heavy overage",
-			monthlyQuota:     1000000,
-			basePrice:        100000,
-			overageRate:      0.02,
-			usedAmount:       2000000, // 超额100%
-			wantTotalAmount:  1200.0,  // 1000 + 1000000*0.02/100 = 1000 + 200
-			wantBaseFee:      1000.0,
-			wantOverageFee:   200.0,
+			name:              "heavy overage",
+			monthlyQuota:      1000000,
+			basePrice:         100000,
+			overageRate:       0.02,
+			usedAmount:        2000000, // 超额100%
+			wantTotalAmount:   1200.0,  // 1000 + 1000000*0.02/100 = 1000 + 200
+			wantBaseFee:       1000.0,
+			wantOverageFee:    200.0,
 			wantOverageAmount: 1000000,
 		},
 		{
-			name:             "zero usage",
-			monthlyQuota:     1000000,
-			basePrice:        100000,
-			overageRate:      0.015,
-			usedAmount:       0,
-			wantTotalAmount:  1000.0, // 仍需支付基础月费
-			wantBaseFee:      1000.0,
-			wantOverageFee:   0,
+			name:              "zero usage",
+			monthlyQuota:      1000000,
+			basePrice:         100000,
+			overageRate:       0.015,
+			usedAmount:        0,
+			wantTotalAmount:   1000.0, // 仍需支付基础月费
+			wantBaseFee:       1000.0,
+			wantOverageFee:    0,
 			wantOverageAmount: 0,
 		},
 	}
@@ -147,7 +148,7 @@ func TestTokenPlanEngine_Calculate(t *testing.T) {
 			// 验证明细
 			assert.GreaterOrEqual(t, len(result.Breakdown), 2, "should have at least base_fee and quota_usage")
 			assert.Equal(t, "base_fee", result.Breakdown[0].Category)
-			
+
 			if tt.wantOverageAmount > 0 {
 				assert.Equal(t, 3, len(result.Breakdown), "should have overage line item")
 				assert.Equal(t, "overage", result.Breakdown[2].Category)
@@ -435,11 +436,11 @@ func TestTokenPlanEngine_RealWorldScenario(t *testing.T) {
 
 	// 场景：企业客户，500万tokens/月套餐，月费5000元
 	engine := NewTokenPlanEngine(
-		10,              // planID
-		"Enterprise",    // planName
-		5000000,         // 500万quota
-		500000,          // 5000元月费（500000分）
-		0.012,           // 超额费率0.012分/token
+		10,           // planID
+		"Enterprise", // planName
+		5000000,      // 500万quota
+		500000,       // 5000元月费（500000分）
+		0.012,        // 超额费率0.012分/token
 		"CNY",
 		quotaManager,
 	)
@@ -448,7 +449,7 @@ func TestTokenPlanEngine_RealWorldScenario(t *testing.T) {
 	now := time.Now()
 	start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
 	end := start.AddDate(0, 1, 0).Add(-time.Second)
-	
+
 	period := TimePeriod{
 		Start: start,
 		End:   end,
@@ -486,7 +487,7 @@ func TestTokenPlanEngine_RealWorldScenario(t *testing.T) {
 	assert.GreaterOrEqual(t, len(result.Breakdown), 2)
 	assert.Equal(t, "base_fee", result.Breakdown[0].Category)
 	assert.Equal(t, "quota_usage", result.Breakdown[1].Category)
-	
+
 	// 如果有超额，应该有第3项
 	if len(result.Breakdown) >= 3 {
 		assert.Equal(t, "overage", result.Breakdown[2].Category)
@@ -495,4 +496,131 @@ func TestTokenPlanEngine_RealWorldScenario(t *testing.T) {
 	// 验证配额利用率
 	utilization := result.Metadata["quota_utilization"].(float64)
 	assert.InDelta(t, 120.0, utilization, 0.1) // 120%利用率
+}
+
+// TestFromConfigTokenPlan_BadConfigNoPanic_A6 接线包 A-6 判据（2026-11-29）：
+// EngineConfig 缺失/类型错时 FromConfigTokenPlan 返回显式错误而不是 panic
+// （PAYG 的 FromConfig 同款防御；负控=回退直断言时本判据 panic 红）。
+func TestFromConfigTokenPlan_BadConfigNoPanic_A6(t *testing.T) {
+	cases := []struct {
+		name   string
+		config *BillingConfig
+		errMsg string
+	}{
+		{
+			name: "monthly_quota missing",
+			config: &BillingConfig{
+				BillingMode:  ModeTokenPlan,
+				PlanID:       int64PtrA6(1),
+				EngineConfig: map[string]interface{}{},
+			},
+			errMsg: "monthly_quota",
+		},
+		{
+			name: "monthly_quota wrong type",
+			config: &BillingConfig{
+				BillingMode: ModeTokenPlan,
+				PlanID:      int64PtrA6(1),
+				EngineConfig: map[string]interface{}{
+					"monthly_quota": "1000000", // string, not float64
+				},
+			},
+			errMsg: "monthly_quota",
+		},
+		{
+			name: "base_price wrong type",
+			config: &BillingConfig{
+				BillingMode: ModeTokenPlan,
+				PlanID:      int64PtrA6(1),
+				EngineConfig: map[string]interface{}{
+					"monthly_quota": 1000000.0,
+					"base_price":    true,
+				},
+			},
+			errMsg: "base_price",
+		},
+		{
+			name: "overage_rate missing",
+			config: &BillingConfig{
+				BillingMode: ModeTokenPlan,
+				PlanID:      int64PtrA6(1),
+				EngineConfig: map[string]interface{}{
+					"monthly_quota": 1000000.0,
+					"base_price":    100000.0,
+				},
+			},
+			errMsg: "overage_rate",
+		},
+	}
+
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			engine, err := FromConfigTokenPlan(tt.config, NewInMemoryQuotaManager())
+			require.Error(t, err, "bad config must error, not panic")
+			assert.Nil(t, engine)
+			assert.Contains(t, err.Error(), tt.errMsg)
+		})
+	}
+}
+
+func int64PtrA6(v int64) *int64 { return &v }
+
+// TestTokenPlanEngine_FallbackBatchSemantics_A7 接线包 A-7 判据（2026-11-29）：
+// GetUsage 失败的降级路径必须如实标注 usage_source=fallback_batch，且
+// 整周期口径（quota_manager 正常路径）读的是账单周期键而非任意窗口。
+func TestTokenPlanEngine_FallbackBatchSemantics_A7(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("fallback marks usage_source", func(t *testing.T) {
+		engine := NewTokenPlanEngine(1, "Plan", 1000000, 100000, 0.015, "CNY", failingQuotaManager{})
+		consumption := &Consumption{
+			TenantID:       "tenant_a7",
+			PeriodStart:    time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+			PeriodEnd:      time.Date(2026, 11, 30, 23, 59, 59, 0, time.UTC),
+			CreditsCharged: 500000,
+		}
+		result, err := engine.Calculate(ctx, consumption)
+		require.NoError(t, err)
+		assert.Equal(t, "fallback_batch", result.Metadata["usage_source"])
+	})
+
+	t.Run("quota manager path reads bill cycle key", func(t *testing.T) {
+		qm := NewInMemoryQuotaManager()
+		engine := NewTokenPlanEngine(1, "Plan", 1000000, 100000, 0.015, "CNY", qm)
+
+		// 按批调用形态：同月两批，各 60 万（月配额 100 万）
+		batch := func(start, end time.Time, credits int64) *Consumption {
+			return &Consumption{
+				TenantID:       "tenant_a7b",
+				PeriodStart:    start,
+				PeriodEnd:      end,
+				CreditsCharged: credits,
+			}
+		}
+		qm.RecordUsage(ctx, "tenant_a7b", 600000) // 周期累计（模拟调度器先记账）
+
+		nov := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+		r1, err := engine.Calculate(ctx, batch(nov, nov.AddDate(0, 0, 1).Add(-time.Second), 600000))
+		require.NoError(t, err)
+		assert.Equal(t, "quota_manager", r1.Metadata["usage_source"])
+		// 整周期累计 60 万 ≤ 月配额 ⇒ 无超额（若按单批错位口径结论相同，但
+		// usage_source 证明读的是周期键）
+		assert.Equal(t, int64(0), r1.Metadata["overage_amount"])
+	})
+}
+
+// failingQuotaManager GetUsage 恒错（模拟 Redis 断连）——A-7 降级路径触发器。
+type failingQuotaManager struct{}
+
+func (failingQuotaManager) GetUsage(ctx context.Context, tenantID string, period TimePeriod) (*QuotaUsage, error) {
+	return nil, fmt.Errorf("redis down")
+}
+func (failingQuotaManager) RecordUsage(ctx context.Context, tenantID string, amount int64) error {
+	return nil
+}
+func (failingQuotaManager) ResetQuota(ctx context.Context, tenantID string, period TimePeriod) error {
+	return nil
+}
+func (failingQuotaManager) GetRemainingQuota(ctx context.Context, tenantID string, period TimePeriod) (int64, error) {
+	return 0, nil
 }

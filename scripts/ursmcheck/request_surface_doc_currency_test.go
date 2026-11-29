@@ -317,7 +317,7 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★ 等笔链前净增 ⇒ ★ 逐行实测 Recovery **:9315**、Auth **:9331**、
 		// ★ SecurityHeaders **:9334** ⇒ 窗口 **9315-9334**（★ 前值 9306-9325；
 		// ★ 与设计页 `docs/subsystems/request-surface.md` §2.1 同笔同步 ★★）。
-		file: "cmd/gateway/main.go", from: 9315, to: 9334,		// ★★ 2026-11-24 第二十四次重钉：★ 原锚 [9144,9163] ⇒ ★ 上游把
+		file: "cmd/gateway/main.go", from: 9325, to: 9344,		// ★★ 2026-11-24 第二十四次重钉：★ 原锚 [9144,9163] ⇒ ★ 上游把
 		// ★ `cmd/gateway/main.go` 的中间件链整体下移 ⇒ ★ Recovery 落到 **9206**、
 		// ★ SecurityHeaders 落到 **9225** ⇒ ★ 本门按现状重钉为 [9205,9225]
 		// ★（★ 覆盖链体起点 `middleware.NewBuilder()` 到 SecurityHeaders 那一行）★。
@@ -371,7 +371,12 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★ 等笔在链前净增 ⇒ ★ 合并树逐行实测 ⇒ ★ 自陈注释块漂到 **9317-9324**
 		// ★ ⇒ ★ 重钉 [9317,9324] ★（★ 仍是那 8 行的自陈注释块 ⇒ 语义对象未变、
 		// ★ 只是位置漂了 ★★）。
-		file: "cmd/gateway/main.go", from: 9317, to: 9324,
+		// ★★ 2026-11-29 第三十四次重钉（billing 接线包轮）：★ 本车道
+		// ★ SetBillingAdmin 接线注释（cmd/gateway/main.go）＋ billing import
+		// ★ 在链前净增 ⇒ ★ 合并树逐行实测 ⇒ ★ 自陈注释块漂到 **9327-9334** ⇒
+		// ★ 重钉 [9327,9334] ★（★ 仍是那 8 行的自陈注释块 ⇒ 语义对象未变、
+		// ★ 只是位置漂了 ★★）。
+		file: "cmd/gateway/main.go", from: 9327, to: 9334,
 		mustContain: "Logging 必须排在 Auth", kind: evidenceComment,
 		why: "「Logging 必须在 Auth 之外」的**自陈注释**",
 	},
@@ -416,7 +421,11 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★（上游 A6/A5 等笔链前净增）⇒ ★ 合并树逐行实测 ⇒ ★ R49-A1 注释块
 		// ★ 漂到 **9270-9275** ⇒ ★ 重钉 [9270,9275] ★（★ 仍是那 6 行注释块、
 		// ★ 语义锚与判据不变 ★★）。
-		file: "cmd/gateway/main.go", from: 9270, to: 9275,
+		// ★★ 2026-11-29 第三十四次重钉（billing 接线包轮）：★ 同上（本车道
+		// ★ SetBillingAdmin 接线＋import 链前净增）⇒ ★ 合并树逐行实测 ⇒
+		// ★ R49-A1 注释块漂到 **9280-9285** ⇒ ★ 重钉 [9280,9285] ★（★ 仍是那
+		// ★ 6 行注释块、★ 语义锚与判据不变 ★★）。
+		file: "cmd/gateway/main.go", from: 9280, to: 9285,
 		// ★★★ 【2026-11-24 合并并行车后】：★ 并行车也独立重钉过同一锚点、
 		// ★★★ 其区间写作 **[9161,9166]**（★ 正好是那 6 行注释块）★★
 		// ★★★ ⇒ ★★ **本门保留 [9161,9168]**（★ 与设计页

@@ -54,6 +54,13 @@ type PackManager interface {
 	// 返回：实际扣减量，剩余需扣减量
 	DeductFromPacks(ctx context.Context, tenantID string, amount int64, strategy string) (deducted int64, remaining int64, err error)
 
+	// PreviewDeduction 预演扣减（只读，不修改任何库存）：
+	// 按 strategy 排序有效增值包，返回「若执行扣减会消耗多少、还剩多少需 fallback」。
+	// 2026-11-29 接线包 A-2（12h 审计 §三.A）：把「算账」与「扣库存」分离——
+	// Calculate 是账单计算路径，绝不允许带扣款副作用（HTTP 重试/崩溃重放即二次扣包）。
+	// 真实扣减只发生在 SettleConsumption 的显式结算步。
+	PreviewDeduction(ctx context.Context, tenantID string, amount int64, strategy string) (wouldDeduct int64, remaining int64, err error)
+
 	// GetTotalRemaining 获取总剩余量
 	GetTotalRemaining(ctx context.Context, tenantID string) (int64, error)
 
@@ -113,13 +120,16 @@ func (e *BoosterPackEngine) SupportedMode() BillingMode {
 
 // Calculate 计算增值包账单
 //
-// 计费逻辑：
-// 1. 获取本周期使用量
-// 2. 从增值包扣减
-// 3. 如果有剩余，根据fallbackMode处理
+// 计费逻辑（2026-11-29 接线包 A-2 重构：本函数是**纯计算**，不改任何库存）：
+// 1. 预演扣减（PreviewDeduction，只读）得到本周期内增值包可抵扣量与剩余量
+// 2. 如果有剩余，根据fallbackMode处理
 //    - pay_as_you_go: 计算按量付费金额
 //    - stop: 返回错误
 //    - credit: 允许负余额
+//
+// 真实扣减只发生在 SettleConsumption（显式结算步）。在此之前 Calculate
+// 可以被任意次调用/重试/并发执行而不产生库存变化——这正是「billing 通道
+// 带扣款副作用且无幂等键」缺陷（A-2）的根修：副作用与计算分离。
 func (e *BoosterPackEngine) Calculate(ctx context.Context, consumption *Consumption) (*BillingResult, error) {
 	if consumption == nil {
 		return nil, fmt.Errorf("consumption cannot be nil")
@@ -131,18 +141,62 @@ func (e *BoosterPackEngine) Calculate(ctx context.Context, consumption *Consumpt
 
 	usageAmount := consumption.CreditsCharged
 
-	// 1. 从增值包扣减
-	deducted, remaining, err := e.packManager.DeductFromPacks(
+	// 1. 预演扣减（只读；不改库存）
+	deducted, remaining, err := e.packManager.PreviewDeduction(
 		ctx,
 		consumption.TenantID,
 		usageAmount,
 		e.DeductionStrategy,
 	)
 	if err != nil {
+		return nil, fmt.Errorf("preview deduction: %w", err)
+	}
+
+	// 2. 结果构建与 Calculate/Settle 两路共用 buildResult（同一 fallback 语义）
+	return e.buildResult(ctx, consumption, deducted, remaining)
+}
+
+// SettleConsumption 结算：真实执行扣减并返回与 Calculate 同形状的账单结果。
+//
+// 2026-11-29 接线包 A-2：这是增值包**唯一**的扣款入口。与 Calculate 的分工：
+//   - Calculate（纯计算）：预演扣减、算 fallback 金额，可重试/并发/重复调用零副作用；
+//   - SettleConsumption（结算）：真实 DeductFromPacks，调用方必须自带幂等键/去重
+//     （HTTP 层重试与崩溃重放不得二次进这里——接线上把 request_id 级幂等做在调用方）。
+//
+// 返回值语义与 Calculate 逐字段一致（deducted 是真实扣减量，不是预演量）。
+func (e *BoosterPackEngine) SettleConsumption(ctx context.Context, consumption *Consumption) (*BillingResult, error) {
+	if consumption == nil {
+		return nil, fmt.Errorf("consumption cannot be nil")
+	}
+
+	if e.packManager == nil {
+		return nil, fmt.Errorf("pack manager not configured")
+	}
+
+	// 结算前先跑一次纯计算，保证 stop/credit 等 fallback 语义与 Calculate 一致；
+	// stop 模式下余额不足在这里就报错返回，不会产生「扣了一半又回滚」的中间态
+	// （DeductFromPacks 原子性由实现方保证；内存实现按序扣，DB 实现应在事务内）。
+	if _, err := e.Calculate(ctx, consumption); err != nil {
+		return nil, err
+	}
+
+	deducted, remaining, err := e.packManager.DeductFromPacks(
+		ctx,
+		consumption.TenantID,
+		consumption.CreditsCharged,
+		e.DeductionStrategy,
+	)
+	if err != nil {
 		return nil, fmt.Errorf("deduct from packs: %w", err)
 	}
 
-	// 2. 构建账单明细
+	return e.buildResult(ctx, consumption, deducted, remaining)
+}
+
+// buildResult 按扣减/剩余量构建账单结果（Calculate 与 SettleConsumption 共用）。
+func (e *BoosterPackEngine) buildResult(ctx context.Context, consumption *Consumption, deducted, remaining int64) (*BillingResult, error) {
+	usageAmount := consumption.CreditsCharged
+
 	breakdown := []LineItem{}
 
 	// 增值包抵扣明细
@@ -156,14 +210,12 @@ func (e *BoosterPackEngine) Calculate(ctx context.Context, consumption *Consumpt
 		})
 	}
 
-	// 3. 处理剩余部分
 	var totalAmount float64
 	var fallbackFee float64
 
 	if remaining > 0 {
 		switch e.FallbackMode {
 		case "pay_as_you_go":
-			// 按量付费
 			fallbackFee = float64(remaining) * e.FallbackRate / 100.0
 			totalAmount = fallbackFee
 
@@ -179,7 +231,6 @@ func (e *BoosterPackEngine) Calculate(ctx context.Context, consumption *Consumpt
 			return nil, fmt.Errorf("insufficient pack balance: need %d, only have %d", usageAmount, deducted)
 
 		case "credit":
-			// 允许负余额（赊账）
 			breakdown = append(breakdown, LineItem{
 				Description: fmt.Sprintf("赊账: %d", remaining),
 				Quantity:    float64(remaining),
@@ -190,11 +241,9 @@ func (e *BoosterPackEngine) Calculate(ctx context.Context, consumption *Consumpt
 		}
 	}
 
-	// 4. 获取当前剩余总量
 	totalRemaining, _ := e.packManager.GetTotalRemaining(ctx, consumption.TenantID)
 
-	// 5. 构建结果
-	result := &BillingResult{
+	return &BillingResult{
 		TotalAmount: totalAmount,
 		Currency:    e.Currency,
 		Breakdown:   breakdown,
@@ -211,9 +260,7 @@ func (e *BoosterPackEngine) Calculate(ctx context.Context, consumption *Consumpt
 			"period_start":        consumption.PeriodStart.Format("2006-01-02"),
 			"period_end":          consumption.PeriodEnd.Format("2006-01-02"),
 		},
-	}
-
-	return result, nil
+	}, nil
 }
 
 // Validate 验证计费配置
@@ -376,6 +423,38 @@ func (m *InMemoryPackManager) DeductFromPacks(ctx context.Context, tenantID stri
 	}
 
 	return totalDeducted, remaining, nil
+}
+
+// PreviewDeduction 预演扣减：只读，不修改任何库存与状态。
+// 与 DeductFromPacks 走同一套「过滤有效包 → 策略排序 → 依次消耗」算术，
+// 保证预演结果与真实扣减一致（A-2：Calculate 的只读数据源）。
+func (m *InMemoryPackManager) PreviewDeduction(ctx context.Context, tenantID string, amount int64, strategy string) (int64, int64, error) {
+	packs, err := m.GetPacks(ctx, tenantID)
+	if err != nil {
+		return 0, amount, err
+	}
+
+	if len(packs) == 0 {
+		return 0, amount, nil
+	}
+
+	m.sortPacks(packs, strategy)
+
+	wouldDeduct := int64(0)
+	remaining := amount
+	for _, pack := range packs {
+		if remaining <= 0 {
+			break
+		}
+		deduct := remaining
+		if deduct > pack.RemainingAmount {
+			deduct = pack.RemainingAmount
+		}
+		wouldDeduct += deduct
+		remaining -= deduct
+	}
+
+	return wouldDeduct, remaining, nil
 }
 
 // GetTotalRemaining 获取总剩余量

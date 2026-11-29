@@ -128,7 +128,7 @@ func (api *AdminAPI) UpdateBillingConfig(ctx context.Context, req *UpdateBilling
 			cache_priority, cache_ttl_seconds, preload_hint,
 			created_at, updated_at
 		) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW())
-		ON CONFLICT (tenant_id, COALESCE(user_id, ''))
+		ON CONFLICT (tenant_id, (COALESCE(user_id, '')))
 		DO UPDATE SET
 			billing_mode = $2,
 			plan_id = $3,
@@ -496,9 +496,13 @@ func (api *AdminAPI) PurchasePack(ctx context.Context, req *PurchasePackRequest)
 
 	pack.PackID = packID
 
-	// 添加到管理器
-	if err := api.packManager.AddPack(ctx, pack); err != nil {
-		return 0, fmt.Errorf("add to manager: %w", err)
+	// 2026-11-29 接线包 A-3：管理器为 InMemoryPackManager 时保留回填（测试形态）；
+	// 生产形态 packManager 是 DBPackManager——AddPack 会再 INSERT 一行造成双账，
+	// 这里按类型区分：DB-backed 管理器跳过内存回填（表已是权威源，GetPacks 即见）。
+	if _, isMem := api.packManager.(*InMemoryPackManager); isMem {
+		if err := api.packManager.AddPack(ctx, pack); err != nil {
+			return 0, fmt.Errorf("add to manager: %w", err)
+		}
 	}
 
 	return packID, nil
