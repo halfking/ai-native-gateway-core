@@ -23,6 +23,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -70,7 +71,10 @@ func summaryTestQuery() metrics.RequestStatsQuery {
 func TestReadUsageTrendSummary_AppliesTrendFilters(t *testing.T) {
 	db := &fakeSummaryDB{ready: true, items: []json.RawMessage{json.RawMessage(
 		`{"total_requests":12,"total_prompt_tokens":100,"total_completion_tokens":50,"cache_read_tokens":40,` +
-			`"unique_models":2,"success_rate":0.5,"total_credits_charged":9,"total_cost_usd":1.25}`)}}
+			`"unique_models":2,"success_rate":0.5,"total_credits_charged":9,"total_cost_usd":1.25,` +
+			// ★ 12h 审计轮 B-10：前端 UsageSummary 把 avg_latency_ms 声明为必填 ⇒
+			//   后端必须把它**解码进来**（后端 summary 分组本来就有这个字段）。
+			`"avg_latency_ms":123.5}`)}}
 	got := readUsageTrendSummary(context.Background(), db, summaryTestQuery())
 	if got == nil {
 		t.Fatal("就绪且恰一行时必须返回汇总")
@@ -96,7 +100,8 @@ func TestReadUsageTrendSummary_AppliesTrendFilters(t *testing.T) {
 	}
 	// ③ 字段映射（缓存字段来自 cache_read_tokens）
 	want := usageTrendSummary{TotalRequests: 12, TotalPromptTokens: 100, TotalCompletionTokens: 50,
-		TotalCachedTokens: 40, UniqueModels: 2, SuccessRate: 0.5, TotalCreditsCharged: 9, TotalCostUSD: 1.25}
+		TotalCachedTokens: 40, UniqueModels: 2, SuccessRate: 0.5, TotalCreditsCharged: 9, TotalCostUSD: 1.25,
+		AvgLatencyMs: 123.5}
 	if *got != want {
 		t.Errorf("汇总映射错：got %+v want %+v", *got, want)
 	}
@@ -122,7 +127,16 @@ func TestUsageTrendV2_WiresSummaryOnlyOnRequest(t *testing.T) {
 	if !strings.Contains(src, `Query().Get("with_summary") == "1"`) {
 		t.Error("trend-series 必须由 with_summary=1 显式开启汇总（其它调用方零额外查询）")
 	}
-	if !strings.Contains(src, "resp.Summary = readUsageTrendSummary(ctx, h.db, query)") {
+	// ★ 2026-11-30 12h 审计轮 B-9：汇总必须用**与序列同一份 query** 读取
+	//   （不得另组一份过滤条件）⇒ 判据钉的是**第三个实参**，不是 ctx 的名字
+	//   （B-9 把汇总换成独立预算的 ctx 后，钉 ctx 字面量会假红）。
+	re := regexp.MustCompile(`readUsageTrendSummary\([A-Za-z_][A-Za-z0-9_]*, h\.db, query\)`)
+	if !re.MatchString(src) {
 		t.Error("汇总必须用与序列同一份 query 读取（不得另组一份过滤条件）")
+	}
+	// B-9：汇总**不得**复用 series 的 ctx —— 否则 series 吃光 45s 预算后
+	// 汇总拿剩余时间 ⇒ 超时 ⇒ 9 张卡静默消失（且无错误横幅）。
+	if strings.Contains(src, "readUsageTrendSummary(ctx, h.db, query)") {
+		t.Error("汇总必须用独立预算的 ctx（B-9），不得复用 series 的 ctx")
 	}
 }

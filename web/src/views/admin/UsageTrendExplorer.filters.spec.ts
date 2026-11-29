@@ -72,4 +72,32 @@ describe('用量趋势：统计卡 / 排行随过滤条件变化', () => {
     expect(w).toContain('void loadSeries()')
     expect(w).toContain('void loadRankings()')
   })
+
+  // ★ 12h 审计轮 B-8：排行请求漏传 org_id ⇒ 带 ?org= 深链时「上半屏图表+9 卡
+  //   按 org 过滤、下半屏 6 张排行卡是全租户」⇒ 同一屏两副口径。
+  //   后端排行路由早已支持 org_id/user_id（admin/usage_trend_v2.go 的
+  //   usageTrendFiltersFromRequest + 排行分支复用同一份 query）⇒ 纯前端漏传。
+  it('⑤ 排行请求带组织维度（与序列同口径，不留全租户排行）', async () => {
+    const src = stripComments(await read('views/admin/UsageTrendExplorer.vue'))
+    const rk = src.slice(src.indexOf('async function loadRankings()'), src.indexOf('watch(\n  [effectiveRange'))
+    expect(rk, '排行请求必须带 org_id（否则 ?org= 深链下排行仍是全租户）')
+      .toContain('org_id: orgId.value || undefined')
+    const api = stripComments(await read('api/usage.ts'))
+    expect(api, 'getTopRankings 必须把 org_id 写进 query')
+      .toContain("if (filters.org_id) qs.set('org_id', filters.org_id)")
+    expect(api, 'getTopRankings 必须把 user_id 写进 query（后端已支持）')
+      .toContain("if (filters.user_id) qs.set('user_id', filters.user_id)")
+  })
+
+  // ★ 12h 审计轮 B-11：失败路径保留**上一组过滤条件**的数字卡片 ⇒ 界面在说谎。
+  //   图表保留旧数据是有意的（2026-11-23 决定），但「数字」必须清掉。
+  it('⑥ 请求失败时清空数字卡片（不保留上一组过滤条件的数字）', async () => {
+    const src = stripComments(await read('views/admin/UsageTrendExplorer.vue'))
+    const series = src.slice(src.indexOf('async function loadSeries()'), src.indexOf('let rankingsToken'))
+    const catchBlock = series.slice(series.indexOf('} catch (err) {'))
+    expect(catchBlock, '失败路径必须清空 summary（否则卡片显示上一组过滤条件的数字）')
+      .toContain('summary.value = null')
+    // 成功路径也要清（缺省即空）⇒ 两处一致
+    expect(series).toContain('summary.value = resp.summary ?? null')
+  })
 })

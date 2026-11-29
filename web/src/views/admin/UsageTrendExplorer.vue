@@ -376,6 +376,14 @@ async function loadSeries() {
     // 本条防御仍然保留：失败时保留旧数据本身是对的（不该把有图变空图），
     // 只是它与本次现象无关 —— 别再顺着它找根因。
     // series.value = []
+    //
+    // ★ 12h 审计轮 B-11：但**数字卡片**必须清掉。图表保留旧数据是有意的
+    //   （2026-11-23 的决定），而卡片是**数字**——失败后仍显示上一组过滤
+    //   条件的数字，就是「界面在说谎」（用户实测过的正是这类口径打架）。
+    //   与成功路径的「绝不保留上一组过滤条件下的数字」保持一致 ⇒ 清空。
+    //   错误横幅由 error.value 承担（下方设置）⇒ 用户知道「没数据」而不是
+    //   「数据是这些」。
+    summary.value = null
     error.value = surfaceError(err)
   } finally {
     if (token === seriesToken) loading.value = false
@@ -401,6 +409,10 @@ async function loadRankings() {
     const resp = await getTopRankings(timeQuery.value, 10, {
       // 租户与趋势序列同口径（此前排行漏传 ⇒ 选了租户后排行仍是全租户）。
       tenant_id: tenantId.value,
+      // ★ 12h 审计轮 B-8：组织维度同样要传（后端排行路由早已支持 org_id，
+      //   此前前端漏传 ⇒ 带 ?org= 深链时「图表+9 卡按 org 过滤、6 张排行卡
+      //   是全租户」⇒ 同一屏两副口径）。
+      org_id: orgId.value || undefined,
       provider_id: providerId.value,
       api_key_id: apiKeyId.value,
       model: models.value,

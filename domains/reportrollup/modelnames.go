@@ -47,6 +47,12 @@ import (
 // 比较一律用 lower()：canonical_name 与 alias raw_name 在库里的字面形态
 // 不统一（目录里 canonical 多为小写，别名键恒小写，而 raw 名大小写混用），
 // 不折叠大小写会把同一个模型拆成两半。
+//
+// ★ 2026-11-30 12h 审计轮 F6：三条路径用 UNION ALL 汇到一起再 LIMIT 1，
+//
+//	**没有 ORDER BY** ⇒ 「一个 raw 名绑到多个 canonical」时选中哪一个
+//	取决于计划 ⇒ 导出与分页（两个 HTTP 请求）可能各自选中不同家族 ⇒ 本轮
+//	要立的「两读面一致」不变量可复发。修法：ORDER BY canonical_id ⇒ 确定性。
 const resolveModelCanonicalSQL = `
 WITH target AS (
     SELECT mc.id AS canonical_id
@@ -62,6 +68,7 @@ WITH target AS (
       FROM model_aliases ma
      WHERE lower(ma.raw_name) = lower($1)
        AND ma.status = 'active'
+    ORDER BY canonical_id
     LIMIT 1
 )
 SELECT DISTINCT mo.raw_model_name
@@ -72,6 +79,21 @@ SELECT ma.raw_name
   FROM model_aliases ma
  WHERE ma.canonical_id IN (SELECT canonical_id FROM target)
    AND ma.status = 'active'
+UNION
+-- ★ 2026-11-30 12h 审计轮 F1：把该家族的 **canonical 名本身**也放进展开集合。
+--
+--   缺口：request_metrics.outbound_model = COALESCE(canonical_name, raw_name)
+--   ⇒ canonical 名只存在于 outbound 列的行，**只能**靠 outbound 臂命中。
+--   旧展开集合只含 model_offers 的 raw 名与 model_aliases 的别名 ⇒ 用户输
+--   **raw 名**时该家族不在集合内 ⇒ outbound 臂形同虚设 ⇒ 那些行丢失。
+--   真库实测（同一家族）：输 canonical 名命中 2 行、输 raw 名只命中 1 行。
+--
+--   修法：第三支取 models_canonical.canonical_name ⇒ 展开集合恒含该家族
+--   的 canonical 名 ⇒ 两条臂都能命中它。口径与 admin 侧
+--   （admin/model_normalize.go 的 add(canon)）一致。
+SELECT mc.canonical_name
+  FROM models_canonical mc
+ WHERE mc.id IN (SELECT canonical_id FROM target)
 `
 
 // ResolveModelRawNames 把用户给的模型名展开成一组 raw_model_name。

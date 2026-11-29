@@ -121,10 +121,24 @@ func (h *Handler) handleUsageTrendV2(w http.ResponseWriter, r *http.Request) {
 		Series: series, Degraded: !result.Ready, DegradedReason: reason,
 	}
 	if r.URL.Query().Get("with_summary") == "1" && result.Ready {
-		resp.Summary = readUsageTrendSummary(ctx, h.db, query)
+		// ★ 2026-11-30 12h 审计轮 B-9：汇总**独立预算**。
+		//   旧实现复用 series 的 45s ctx ⇒ series 吃掉大部分预算时，汇总拿
+		//   剩余时间 ⇒ 超时 ⇒ resp.Summary=nil ⇒ 前端 9 张卡置空，且**没有
+		//   错误横幅**（只有 series 失败才设 error）⇒ 负载下卡片静默消失。
+		//   修法：汇总用自己的 ctx —— 从 r.Context() 派生（★ 不用 series 的
+		//   ctx：那正是被吃光的那个；客户端断开仍能取消），预算 10s。
+		//   ★ 代价（诚实边界）：最坏情况下总包络 = 45s(series) + 10s(summary)
+		//   = 55s。取舍理由：汇总是**单行聚合**（通常远快于 1s），真拖到 10s
+		//   说明 DB 已在挣扎 —— 此时多给 10s 远优于「卡片静默消失」。
+		sumCtx, sumCancel := context.WithTimeout(r.Context(), usageTrendSummaryTimeout)
+		resp.Summary = readUsageTrendSummary(sumCtx, h.db, query)
+		sumCancel()
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
+
+// usageTrendSummaryTimeout 统计卡汇总的独立预算（12h 审计轮 B-9）。
+const usageTrendSummaryTimeout = 10 * time.Second
 
 // usageTrendSummaryDB 与 metrics.requestStatsDB 同形（该接口未导出）。
 type usageTrendSummaryDB interface {
@@ -156,6 +170,7 @@ func readUsageTrendSummary(ctx context.Context, db usageTrendSummaryDB, query me
 		SuccessRate float64 `json:"success_rate"`
 		Credits     int64   `json:"total_credits_charged"`
 		CostUSD     float64 `json:"total_cost_usd"`
+		AvgLatency  float64 `json:"avg_latency_ms"`
 	}
 	if err := json.Unmarshal(result.Items[0], &value); err != nil {
 		slog.Warn("usage trend summary decoding failed", "error", err)
@@ -165,6 +180,7 @@ func readUsageTrendSummary(ctx context.Context, db usageTrendSummaryDB, query me
 		TotalRequests: value.Requests, TotalPromptTokens: value.Prompt, TotalCompletionTokens: value.Completion,
 		TotalCachedTokens: value.CacheRead, UniqueModels: value.Models, SuccessRate: value.SuccessRate,
 		TotalCreditsCharged: value.Credits, TotalCostUSD: value.CostUSD,
+		AvgLatencyMs: value.AvgLatency,
 	}
 }
 

@@ -112,6 +112,13 @@ type usageTrendSeriesResponse struct {
 }
 
 // usageTrendSummary 是用量趋势页 9 张统计卡的数据（字段名与前端 UsageSummary 对齐）。
+//
+// ★ 2026-11-30 12h 审计轮 B-10：前端 `UsageSummary` 把 `avg_latency_ms` 声明为
+//
+//	**必填**（web/src/api/usage.ts:25），而本结构体原先**没有**该字段 ⇒ 运行时
+//	恒为 undefined（类型系统不报错，因为后端返回的 JSON 没有这个键）。
+//	真值在后端 summary 分组里**本来就有**（domains/metrics/request_stats.go:112
+//	`coalesce(avg(latency_ms),0) AS avg_latency_ms`）⇒ 只是没被解码进来。
 type usageTrendSummary struct {
 	TotalRequests         int64   `json:"total_requests"`
 	TotalPromptTokens     int64   `json:"total_prompt_tokens"`
@@ -121,6 +128,7 @@ type usageTrendSummary struct {
 	SuccessRate           float64 `json:"success_rate"`
 	TotalCreditsCharged   int64   `json:"total_credits_charged"`
 	TotalCostUSD          float64 `json:"total_cost_usd"`
+	AvgLatencyMs          float64 `json:"avg_latency_ms"`
 }
 
 type usageTrendModelEntry struct {

@@ -2,6 +2,7 @@ package ir
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 )
 
@@ -802,5 +803,61 @@ func TestSerializeAnthropic_ExplicitMaxTokensValidPairUnchanged(t *testing.T) {
 	thinking := result["thinking"].(map[string]any)
 	if thinking["budget_tokens"] != float64(8192) {
 		t.Fatalf("budget_tokens = %v, want untouched 8192", thinking["budget_tokens"])
+	}
+}
+
+// TestSerializeAnthropic_ToolChoiceRejectsUnsupported —— 12h 审计轮：
+// 未知但**非空**的 tool_choice 类型 ⇒ **本地报错**，不得静默省略键。
+//
+// ★ 为什么这条要存在：省略键 ⇒ 上游收到「无 tool_choice」⇒ 客户端要的约束
+//
+//	被**静默放宽**（OpenAI 的 tool_choice:{"type":"custom","allowed_tools":[…]}
+//	在 Anthropic 出口上完全失效）⇒ 比响亮失败危险得多。
+//
+// ★ 空类型（""）仍然省略（本来就没有约束可丢）⇒ 与旧行为一致。
+func TestSerializeAnthropic_ToolChoiceRejectsUnsupported(t *testing.T) {
+	cases := []struct {
+		name string
+		tc   *ToolChoice
+	}{
+		{"未知非空类型", &ToolChoice{Type: "custom"}},
+		{"命名工具缺名字", &ToolChoice{Type: "tool"}},
+		{"OpenAI 命名工具缺名字", &ToolChoice{Type: "function"}},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			ir := &InternalRequest{
+				Model:      "claude-sonnet-4-20250514",
+				MaxTokens:  1024,
+				ToolChoice: tt.tc,
+				Messages:   []Message{{Role: "user", Content: []ContentBlock{{Type: "text", Text: "hi"}}}},
+			}
+			if _, err := SerializeAnthropic(ir); err == nil {
+				t.Fatal("未知/不完整的 tool_choice 必须本地报错（不得静默放宽约束）")
+			} else if !errors.Is(err, ErrUnsupportedToolChoice) {
+				t.Fatalf("错误必须是 ErrUnsupportedToolChoice（调用方据此判客户端问题），实际：%v", err)
+			}
+		})
+	}
+}
+
+// TestSerializeAnthropic_EmptyToolChoiceOmitsKey —— 空类型仍省略键。
+func TestSerializeAnthropic_EmptyToolChoiceOmitsKey(t *testing.T) {
+	ir := &InternalRequest{
+		Model:      "claude-sonnet-4-20250514",
+		MaxTokens:  1024,
+		ToolChoice: &ToolChoice{Type: ""},
+		Messages:   []Message{{Role: "user", Content: []ContentBlock{{Type: "text", Text: "hi"}}}},
+	}
+	body, err := SerializeAnthropic(ir)
+	if err != nil {
+		t.Fatalf("空 tool_choice 不得报错：%v", err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatal(err)
+	}
+	if _, present := out["tool_choice"]; present {
+		t.Errorf("空 tool_choice 应省略该键（写 null 会被上游 400），实际：%v", out["tool_choice"])
 	}
 }
