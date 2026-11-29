@@ -85,16 +85,16 @@ POST /api/admin/plugins/{name}/settings/reset → 重置为默认值
 
 ### 核心需求
 在API Key管理页面增加：
-1. **创建Key表单**：增加"授权能力"勾选框（按category分组显示）
+1. **创建Key表单**：增加"授权能力"勾选框（载荷无 category 字段 ⇒ 按 id 前缀分组）
 2. **Key列表页**：显示每个Key的能力标签
 3. **Key详情页**：显示已授权能力，支持编辑
 
 ### API端点（后端已实现）
 ```
-GET /api/admin/capabilities → 获取能力清单（6个capability + 分类）
-POST /api/admin/keys → 创建Key（body包含capabilities字段）
-GET /api/admin/keys/{id} → 获取Key详情（包含capabilities）
-PATCH /api/admin/keys/{id}/capabilities → 更新Key的能力
+GET /api/capabilities → 获取能力清单（6个capability + 分类）
+POST /api/keys → 创建Key（body包含capabilities字段）
+GET /api/keys/{id} → 获取Key详情（包含capabilities）
+PUT /api/keys/{id}/capabilities → 更新Key的能力
 ```
 
 ### 能力清单示例
@@ -102,22 +102,26 @@ PATCH /api/admin/keys/{id}/capabilities → 更新Key的能力
 {
   "capabilities": [
     {
-      "id": "audit",
-      "name": "审计日志",
-      "description": "查询请求日志、操作记录",
-      "category": "security"
+      "id": "session.audit",
+      "name": "会话审计",
+      "provider": "ai-session-manager",
+      "description": "记录并检索全量会话活动，支持合规审计",
+      "permissions": ["session.read", "audit.read"]
     },
     {
-      "id": "forensics",
+      "id": "session.forensics",
       "name": "取证导出",
+      "provider": "ai-session-manager",
       "description": "导出完整请求响应、指纹数据",
-      "category": "security"
+      "dependencies": ["session.audit"],
+      "permissions": ["session.read", "audit.read"]
     },
     {
-      "id": "summary",
+      "id": "session.summary",
       "name": "会话摘要",
+      "provider": "ai-session-manager",
       "description": "生成会话摘要、关键点提取",
-      "category": "analytics"
+      "permissions": ["session.read"]
     }
   ]
 }
@@ -149,7 +153,7 @@ PATCH /api/admin/keys/{id}/capabilities → 更新Key的能力
 ```
 
 ### 验收标准
-- [ ] Key创建表单显示能力勾选框，按category分组
+- [ ] Key创建表单显示能力勾选框，按 id 前缀分组
 - [ ] 能力说明以Tooltip显示
 - [ ] Key列表显示能力标签
 - [ ] Key详情页显示已授权能力，支持编辑
@@ -338,10 +342,10 @@ INSERT INTO channel_users (user_id, channel_id) VALUES (1, 1);
 - [ ] 违反schema验证规则返回400 + 字段错误信息
 
 ### W4.2联调
-- [ ] GET /api/admin/capabilities 返回6个能力
-- [ ] POST /api/admin/keys 包含capabilities字段创建成功
-- [ ] GET /api/admin/keys/{id} 返回capabilities数组
-- [ ] PATCH /api/admin/keys/{id}/capabilities 更新成功
+- [ ] GET /api/capabilities 返回6个能力
+- [ ] POST /api/keys 包含capabilities字段创建成功
+- [ ] GET /api/keys/{id} 返回capabilities数组
+- [ ] PUT /api/keys/{id}/capabilities 更新成功
 
 ### W4.3联调
 - [ ] GET /api/channels/1/customers 返回客户列表
