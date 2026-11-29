@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -13,6 +14,59 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domains/metrics"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
+
+// boardAggregateErrorKind 是 board 聚合失败的分类（可单测的纯判定）。
+//
+// ★ 2026-11-30 真机审计轮（手机 4c308e2e）修的缺陷：
+//   客户端在切页/换路由时用 AbortController 取消了**在途**的 board 聚合请求，
+//   服务端把「context canceled」当成内部错误回 500 —— nginx access log 记500
+//   ＋ admin error 日志记一条 "request metrics board failed"，于是
+//   「用户自己取消了慢查询」被记成服务端故障，污染故障面（真机实测两次：
+//   duration4.8s 的 context canceled 与 duration 30.0s 的 deadline exceeded）。
+//
+//   分类口径（沿 admin/logs.go:1967 的 499 先例）：
+//     - canceled        ⇒ 客户端关闭 ⇒ 499（客户端已断开，写回无处可去）
+//     - deadline        ⇒ 30s 聚合超时 ⇒ 503（可重试的过载语义，不是内部错误）
+//     - internal        ⇒ 其它 ⇒ 500（真内部错误，保持原语义）
+//
+// ⚠️ 判「取消」要**两个来源都查**：err 自身链上可能没有 %w 包裹的 sentinel
+//   （loader/DB 层常见），此时只有 r.Context().Err() 能看出客户端已走。
+type boardAggregateErrorKind int
+
+const (
+	boardErrInternal boardAggregateErrorKind = iota
+	boardErrCanceled
+	boardErrDeadline
+)
+
+func classifyBoardAggregateError(reqCtx context.Context, err error) boardAggregateErrorKind {
+	if err == nil {
+		return boardErrInternal
+	}
+	if errors.Is(err, context.Canceled) || (reqCtx != nil && reqCtx.Err() == context.Canceled) {
+		return boardErrCanceled
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return boardErrDeadline
+	}
+	return boardErrInternal
+}
+
+// writeBoardAggregateError 按分类落响应（board 面与 drill 面共用）。
+func writeBoardAggregateError(w http.ResponseWriter, r *http.Request, op string, err error) {
+	var reqCtx context.Context
+	if r != nil {
+		reqCtx = r.Context()
+	}
+	switch classifyBoardAggregateError(reqCtx, err) {
+	case boardErrCanceled:
+		w.WriteHeader(499) // Client closed the request.
+	case boardErrDeadline:
+		writeError(w, http.StatusServiceUnavailable, "request metrics aggregation timed out")
+	default:
+		writeInternalErr(w, op, err)
+	}
+}
 
 func projectedBoardTimeRange(r *http.Request) (boardTimeRange, error) {
 	from, to := r.URL.Query().Get("start"), r.URL.Query().Get("end")
@@ -78,7 +132,7 @@ func (h *Handler) handleDashboardBoardV2(w http.ResponseWriter, r *http.Request)
 			writeError(w, http.StatusServiceUnavailable, "request metrics are not initialized")
 			return
 		}
-		writeInternalErr(w, "request metrics board failed", err)
+		writeBoardAggregateError(w, r, "request metrics board failed", err)
 		return
 	}
 	payload, err := projectedBoardPayload(board, query, tr)
@@ -215,7 +269,7 @@ func (h *Handler) handleDashboardBoardErrorDrillV2(w http.ResponseWriter, r *htt
 			writeError(w, http.StatusServiceUnavailable, "request metrics are not initialized")
 			return
 		}
-		writeInternalErr(w, "request metrics drill failed", err)
+		writeBoardAggregateError(w, r, "request metrics drill failed", err)
 		return
 	}
 	if !ready {

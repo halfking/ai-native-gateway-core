@@ -226,12 +226,12 @@ func TestUpdateUser_DemotesSuperAdminInNonDefaultTenant(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT count(*) FROM users WHERE role = $1 AND enabled AND id <> $2`)).
 		WithArgs(RoleSuperAdmin, 49).
 		WillReturnRows(mock.NewRows([]string{"count"}).AddRow(4))
-	mock.ExpectQuery(regexp.QuoteMeta(`UPDATE users SET role = $1, updated_at = now() WHERE id = $2`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`UPDATE users SET role = $1, updated_at = now() WHERE id = $2 RETURNING`)).
 		WithArgs(RoleTenantAdmin, 49).
 		WillReturnRows(mock.NewRows([]string{
-			"id", "tenant_id", "username", "display_name", "email", "role",
+			"id", "tenant_id", "username", "display_name", "email", "role", "roles",
 			"enabled", "must_change_password", "last_login_at", "created_at",
-		}).AddRow(49, "chenb", "chenb", "", "", RoleTenantAdmin, true, false, nil, time.Now()))
+		}).AddRow(49, "chenb", "chenb", "", "", RoleTenantAdmin, []string{RoleTenantAdmin}, true, false, nil, time.Now()))
 
 	req := superAdminRequest(http.MethodPut, "/api/users/49", `{"role":"tenant_admin"}`)
 	rec := httptest.NewRecorder()
@@ -319,9 +319,9 @@ func TestUpdateUser_RolesOnlyPerformsTargetLookup(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(`UPDATE users SET roles = $1, updated_at = now() WHERE id = $2 RETURNING`)).
 		WithArgs([]string{RoleUser, RoleTenantAdmin}, 77).
 		WillReturnRows(mock.NewRows([]string{
-			"id", "tenant_id", "username", "display_name", "email", "role",
+			"id", "tenant_id", "username", "display_name", "email", "role", "roles",
 			"enabled", "must_change_password", "last_login_at", "created_at",
-		}).AddRow(77, "default", "u77", "", "", RoleUser, true, false, nil, time.Now()))
+		}).AddRow(77, "default", "u77", "", "", RoleUser, []string{RoleUser, RoleTenantAdmin}, true, false, nil, time.Now()))
 
 	req := superAdminRequest(http.MethodPut, "/api/users/77", `{"roles":["tenant_admin"]}`)
 	rec := httptest.NewRecorder()
@@ -330,6 +330,12 @@ func TestUpdateUser_RolesOnlyPerformsTargetLookup(t *testing.T) {
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("期望 200，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+	// ★ L143⑦ 收口（2026-11-30）：UPDATE RETURNING 带 roles ⇒ 响应里必须回带
+	//   新数组，不能是 null（修复前只改 roles 的请求响应恒 null，调用方会误读
+	//   成「角色被清空」）。
+	if !strings.Contains(rec.Body.String(), `"roles":["user","tenant_admin"]`) {
+		t.Fatalf("响应里没有回带更新后的 roles 数组：%s", rec.Body.String())
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("pgxmock 期望未满足：%v", err)
@@ -350,9 +356,9 @@ func TestUpdateUser_RoleAndRolesUsesNewPrimaryFirst(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(`UPDATE users SET role = $1, roles = $2, updated_at = now() WHERE id = $3 RETURNING`)).
 		WithArgs(RoleTenantAdmin, []string{RoleTenantAdmin, RoleUser}, 88).
 		WillReturnRows(mock.NewRows([]string{
-			"id", "tenant_id", "username", "display_name", "email", "role",
+			"id", "tenant_id", "username", "display_name", "email", "role", "roles",
 			"enabled", "must_change_password", "last_login_at", "created_at",
-		}).AddRow(88, "default", "u88", "", "", RoleTenantAdmin, true, false, nil, time.Now()))
+		}).AddRow(88, "default", "u88", "", "", RoleTenantAdmin, []string{RoleTenantAdmin, RoleUser}, true, false, nil, time.Now()))
 
 	req := superAdminRequest(http.MethodPut, "/api/users/88", `{"role":"tenant_admin","roles":["user","tenant_admin"]}`)
 	rec := httptest.NewRecorder()

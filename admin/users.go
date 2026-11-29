@@ -801,11 +801,14 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 	}
 	sets = append(sets, "updated_at = now()")
 	args = append(args, id)
+	// roles 进 RETURNING（2026-11-30 L143⑦ 收口）：roles 列 NOT NULL DEFAULT '{}'
+	// （迁移 1005），与 createUser 的 INSERT RETURNING 同款无 COALESCE；缺它的
+	// 期间，只改 roles 数组的请求响应里 roles 恒 null，调用方误读成「角色被清空」。
 	query := "UPDATE users SET " + strings.Join(sets, ", ") + " WHERE id = $" + strconv.Itoa(argIdx) +
-		" RETURNING id, tenant_id, username, display_name, email, role, enabled, must_change_password, last_login_at, created_at"
+		" RETURNING id, tenant_id, username, display_name, email, role, roles, enabled, must_change_password, last_login_at, created_at"
 	var u userInfo
 	err := h.userDB().QueryRow(ctx, query, args...).Scan(
-		&u.ID, &u.TenantID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.Enabled, &u.MustChangePassword, &u.LastLoginAt, &u.CreatedAt,
+		&u.ID, &u.TenantID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.Roles, &u.Enabled, &u.MustChangePassword, &u.LastLoginAt, &u.CreatedAt,
 	)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "user not found")
