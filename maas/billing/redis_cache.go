@@ -223,6 +223,23 @@ func (r *ResilientRedisCache) Delete(ctx context.Context, key string) error {
 	return nil
 }
 
+// DeleteByPattern 按模式批量删除（转发内层，错误契约与 Delete 同）。
+//
+// 2026-11-29 审计轮补：MultiLevelCache.InvalidateAllConfigKeys 经匿名接口
+// 断言 DeleteByPattern——本类型此前不实现该方法，断言在 setup.go 生产装配
+// （L2=ResilientRedisCache）下恒失败 ⇒ L2 全清静默跳过，apikey 路径跨实例
+// 失效静默死（A-5 原缺陷的残留形态）。转发内层 SCAN 扫删并沿用 A-5 契约：
+// 失败回调记录后原样上抛。
+func (r *ResilientRedisCache) DeleteByPattern(ctx context.Context, pattern string) error {
+	if err := r.inner.DeleteByPattern(ctx, pattern); err != nil {
+		if r.errorCallback != nil {
+			r.errorCallback("delete_by_pattern", err)
+		}
+		return fmt.Errorf("resilient delete by pattern %s: %w", pattern, err)
+	}
+	return nil
+}
+
 // Close 关闭连接
 func (r *ResilientRedisCache) Close() error {
 	return r.inner.Close()

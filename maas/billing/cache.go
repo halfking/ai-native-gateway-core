@@ -375,9 +375,11 @@ func (c *MultiLevelCache) Get(ctx context.Context, key string) (*BillingConfig, 
 		if err == nil && config != nil {
 			c.recordL2Hit()
 
-			// 回填L1
+			// 回填L1（存入原件），返回拷贝——与下方 L3 回填路径同款 A-4b
+			// 纪律：回填路径不归还共享指针，否则调用方原地改 EngineConfig
+			// 即污染 L1，后续 L1 命中 clone 出来的是被污染值。
 			c.l1.Set(ctx, key, config)
-			return config, nil
+			return cloneBillingConfig(config), nil
 		}
 		c.recordL2Miss()
 	}

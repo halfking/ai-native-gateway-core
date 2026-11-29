@@ -303,8 +303,12 @@ func TestResilientRedisCache_ErrorHandling(t *testing.T) {
 	})
 
 	t.Run("delete with error", func(t *testing.T) {
+		// 2026-11-29 接线包 A-5 修订后的契约：失效路径的删除失败必须如实上抛
+		//（多实例跨实例失效不能静默死），错误同时回调 errorCallback 记录。
+		// 旧断言「should not return error」钉的正是被 A-5 判定为缺陷的吞错形态。
 		err := cache.Delete(ctx, "key1")
-		assert.NoError(t, err, "should not return error (resilient)")
+		assert.Error(t, err, "delete failure must propagate (A-5 revised contract)")
+		assert.Contains(t, err.Error(), "resilient delete")
 	})
 
 	// 验证错误已被记录（至少一次）

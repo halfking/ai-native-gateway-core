@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -567,4 +568,79 @@ func TestMultiLevelCache_L3BackfillReturnsClone_A4b(t *testing.T) {
 	second, err := cache.Get(ctx, "billing:tenant:tenant_l3")
 	require.NoError(t, err)
 	assert.InDelta(t, 0.05, second.EngineConfig["rate"].(float64), 1e-9)
+}
+
+// stubRedisCache 测试桩：最小 RedisCache 实现（L2 命中形态可注入）。
+type stubRedisCache struct {
+	store map[string]*BillingConfig
+}
+
+func (s *stubRedisCache) Get(_ context.Context, key string) (*BillingConfig, error) {
+	if v, ok := s.store[key]; ok {
+		return v, nil
+	}
+	return nil, fmt.Errorf("not found")
+}
+func (s *stubRedisCache) Set(_ context.Context, key string, config *BillingConfig, _ time.Duration) error {
+	s.store[key] = config
+	return nil
+}
+func (s *stubRedisCache) Delete(_ context.Context, key string) error {
+	delete(s.store, key)
+	return nil
+}
+func (s *stubRedisCache) Close() error { return nil }
+
+// TestMultiLevelCache_L2BackfillReturnsClone_A4b 审计轮补判据（A-4b 同族漏网）：
+// L2 命中回填 L1 的路径此前返回共享指针——调用方原地改返回值即污染 L1，
+// 后续 L1 命中读到污染值（与 L3 路径被实锤的形态逐字同形）。
+// 负控：回退 return config 即红。
+func TestMultiLevelCache_L2BackfillReturnsClone_A4b(t *testing.T) {
+	ctx := context.Background()
+	l2 := &stubRedisCache{store: map[string]*BillingConfig{}}
+	cfg := &BillingConfig{
+		TenantID:     "tenant_l2",
+		CacheHint:    CacheHint{Priority: 5, TTL: 5 * time.Minute},
+		EngineConfig: map[string]interface{}{"rate": 0.07},
+	}
+	require.NoError(t, l2.Set(ctx, "billing:tenant:tenant_l2", cfg, cfg.CacheHint.TTL))
+
+	cache := NewMultiLevelCache(100, l2, func(ctx context.Context, key string) (*BillingConfig, error) {
+		return nil, fmt.Errorf("loader must not be hit on L2 hit")
+	})
+
+	first, err := cache.Get(ctx, "billing:tenant:tenant_l2")
+	require.NoError(t, err)
+
+	// 调用方原地改 L2 命中路径的返回值
+	first.EngineConfig["rate"] = 999.0
+
+	// 清掉 L2 强制走 L1（已被回填）——不得看到被污染值
+	l2.store = map[string]*BillingConfig{}
+	second, err := cache.Get(ctx, "billing:tenant:tenant_l2")
+	require.NoError(t, err)
+	assert.InDelta(t, 0.07, second.EngineConfig["rate"].(float64), 1e-9)
+}
+
+// TestResilientRedisCache_ImplementsDeleteByPattern 审计轮补判据（A-5 残留）：
+// InvalidateAllConfigKeys 经匿名接口断言 DeleteByPattern——生产装配的 L2 是
+// ResilientRedisCache，此前不实现该方法 ⇒ 断言恒失败、L2 全清静默 no-op。
+// 本判据钉两层：① ResilientRedisCache 满足该匿名接口 ② 失败按 A-5 契约上抛
+//（死端口形态与 TestResilientRedisCache_ErrorHandling 同款）。
+func TestResilientRedisCache_ImplementsDeleteByPattern(t *testing.T) {
+	// ① InvalidateAllConfigKeys 的接口断言必须命中 Resilient 层
+	dead := redis.NewClient(&redis.Options{Addr: "localhost:16379", DB: 15})
+	defer dead.Close()
+	resilient := NewResilientRedisCache(dead, "test:", nil)
+
+	var asRedis RedisCache = resilient
+	_, ok := asRedis.(interface {
+		DeleteByPattern(ctx context.Context, pattern string) error
+	})
+	assert.True(t, ok, "ResilientRedisCache must implement DeleteByPattern — InvalidateAllConfigKeys silently no-ops otherwise")
+
+	// ② 失败路径按 A-5 契约上抛（不吞错）
+	err := resilient.DeleteByPattern(context.Background(), "*")
+	assert.Error(t, err, "delete-by-pattern failure must propagate (A-5 contract)")
+	assert.Contains(t, err.Error(), "resilient delete by pattern")
 }
