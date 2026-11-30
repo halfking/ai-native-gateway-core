@@ -391,9 +391,23 @@ watch(() => props.providerId, () => { loadCredentials(); resetFilters() })
           <span class="cs-sub">({{ coveragePct }}%)</span>
         </span>
       </div>
+      <!-- ★ 成本构成：三段口径闭合（有价 ＋ 零值 ＋ 未计价 ＝ 总行数）。
+        没有它时，页面只说「计价覆盖 7 / 5440」⇒ 用户看到 5433 行 $0.0000
+        却不知道那是什么 ⇒ 「看不懂」＝ 与「看不到」同一类缺陷。 -->
+      <div class="cs-item">
+        <span class="cs-label">{{ pl('statsBreakdown') }}</span>
+        <span class="cs-value">
+          {{ stats.priced_requests }} {{ pl('pricedShort') }} ·
+          {{ stats.zero_cost_requests }} {{ pl('zeroShort') }} ·
+          {{ stats.unpriced_requests }} {{ pl('unpriced') }}
+        </span>
+      </div>
       <div class="cs-item">
         <span class="cs-label">{{ pl('statsCredits') }}</span>
-        <span class="cs-value">{{ fmtNumber(stats.total_credits) }}</span>
+        <span class="cs-value">
+          {{ fmtNumber(stats.total_credits) }}
+          <span class="cs-sub">{{ pl('statsCreditsScope') }}</span>
+        </span>
       </div>
       <div class="cs-item">
         <span class="cs-label">{{ pl('statsCache') }}</span>

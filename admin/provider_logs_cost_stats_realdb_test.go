@@ -144,6 +144,7 @@ type providerLogsCostResponse struct {
 		Requests         int      `json:"requests"`
 		PricedRequests   int      `json:"priced_requests"`
 		ZeroCostRequests int      `json:"zero_cost_requests"`
+		UnpricedRequests int      `json:"unpriced_requests"`
 		TotalCostUSD     float64  `json:"total_cost_usd"`
 		AvgCostUSD       *float64 `json:"avg_cost_usd"`
 		P50CostUSD       *float64 `json:"p50_cost_usd"`
@@ -203,6 +204,14 @@ func TestProviderLogsCostStats(t *testing.T) {
 	// 历史零值行必须**单列**报出来（不隐藏、不混进分母）。
 	if resp.Stats.ZeroCostRequests != 2000 {
 		t.Fatalf("zero_cost_requests = %d, 期望 2000（历史未计价落 0 的行数）", resp.Stats.ZeroCostRequests)
+	}
+	// 未计价（NULL）行同样单列 ⇒ 三段口径闭合：100 + 2000 + 5 = 2105。
+	if resp.Stats.UnpricedRequests != 5 {
+		t.Fatalf("unpriced_requests = %d, 期望 5（cost_usd IS NULL 的行数）", resp.Stats.UnpricedRequests)
+	}
+	if sum := resp.Stats.PricedRequests + resp.Stats.ZeroCostRequests + resp.Stats.UnpricedRequests; sum != resp.Stats.Requests {
+		t.Fatalf("三段口径不闭合：有价 %d ＋ 零值 %d ＋ 未计价 %d = %d，期望等于总行数 %d",
+			resp.Stats.PricedRequests, resp.Stats.ZeroCostRequests, resp.Stats.UnpricedRequests, sum, resp.Stats.Requests)
 	}
 	if resp.Stats.AvgCostUSD == nil {
 		t.Fatal("avg_cost_usd 为 nil：已计价行存在时必须有均值")
