@@ -82,8 +82,12 @@ export interface ProxyStatus {
   unhealthy_count: number
   healthy_count: number
   selected_node: ProxyNode | null
-  selection_error: string
-  warning: string
+  // ★ selection_error：**条件返回**（★ admin/proxy.go#handleProxyStatus
+  //   只在「选点失败」那条分支里写 ⇒ ★ 选点成功时**键不存在** ★）
+  //   ⇒ ⇒ 必须可选（★ 原声明成必填、★ 运行时可能是 undefined ★）
+  selection_error?: string
+  // ★ warning：**条件返回**（★ 只在「有不可拨号节点」时才写 ★）⇒ ⇒ 必须可选 ★
+  warning?: string
   regions: ProxyRegionStats[]
   // 审计修复 R6：policy / swap_state 在 DB 尚未持久化或 Manager 未初始化
   // 时返回 null（之前 ProxyStatus 被声明为必有，访问 .policy.swap_* 会崩溃）。

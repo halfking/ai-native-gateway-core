@@ -64,9 +64,19 @@ var contractFiles = []string{
 	frontendcontractguard.FileDesktopMemora,
 	frontendcontractguard.FileDesktopProxy,
 	frontendcontractguard.FileDesktopTurns,
+	frontendcontractguard.FileDesktopLogs,
+	frontendcontractguard.FileDesktopRouting,
+	frontendcontractguard.FileDesktopTopology,
+	frontendcontractguard.FileMobileLiveTopology,
+	frontendcontractguard.FileMobileRequestLogs,
 	frontendcontractguard.FileGoMemoraHandlers,
 	frontendcontractguard.FileGoProxy,
 	frontendcontractguard.FileGoTurnsFilterOptions,
+	frontendcontractguard.FileGoLogs,
+	frontendcontractguard.FileGoRouting,
+	frontendcontractguard.FileGoTopologyProviders,
+	frontendcontractguard.FileGoTopologyModels,
+	frontendcontractguard.FileGoTopologyClients,
 }
 
 // tempRepo 造一个只含本门所需文件的临时仓（★ 供负控改坏 ★）。
@@ -272,6 +282,37 @@ func TestEachCheckDetectsDrift(t *testing.T) {
 			file:   frontendcontractguard.FileGoMemoraHandlers,
 			old:    "\t\tresp[\"security_pattern_sync\"] = block\n",
 			new:    "\t\t_ = block\n",
+		},
+		{
+			// ★★★ **C9 负控 ④：★ 把 `selection_error` 改回必填 ★★★
+			// ★ 这一条守的是 L223 轮那笔真实修复（★ Go 侧只在「选点失败」分支里写它 ★）
+			// ★ ⇒ ★ 改回必填 ⇒ ★ 它不在 Go 的**必然返回**键集里 ⇒ ★ C9 红 ★
+			name:   "C9：条件返回的 selection_error 被改回必填",
+			expect: []string{frontendcontractguard.CheckEndpointContracts},
+			file:   frontendcontractguard.FileDesktopProxy,
+			old:    "  selection_error?: string\n",
+			new:    "  selection_error: string\n",
+		},
+		{
+			// ★★★ **C10 负控 ③：★ Go 侧把一个**两端都声明**的键改掉 ★★★
+			// ★ ⇒ ⇒ **C9 与 C10 同时红**（★ 两个判据各自说对了一件事 ★）
+			//   ★ ★ C9：★ 前端声明的 `totals` 不在 Go 的可能键集里 ⇒ ★ **死声明** ★
+			//   ★ ★ C10：★ 登记与源码不一致 ★
+			name:   "C10：Go 侧把两端都声明的 totals 改名（C9 与 C10 同时红）",
+			expect: []string{frontendcontractguard.CheckEndpointContracts, frontendcontractguard.CheckEndpointContractTruth},
+			file:   frontendcontractguard.FileGoTopologyProviders,
+			old:    "`json:\"totals\"`",
+			new:    "`json:\"totals_x\"`",
+		},
+		{
+			// ★★★ **C10 负控 ④：★ Go 侧删掉一个**前端没声明**的键 ★★★
+			// ★ ⇒ ⇒ **只有 C10 红**（★ 前端没声明它 ⇒ ★ C9 不判它 ★）
+			// ★ ★ 这是「判据方向不同、红的组合也不同」的第二个实例 ★★
+			name:   "C10：Go 侧删掉前端没声明的 query_window_start（只有 C10 红）",
+			expect: []string{frontendcontractguard.CheckEndpointContractTruth},
+			file:   frontendcontractguard.FileGoLogs,
+			old:    "\tresp[\"query_window_start\"] = start\n",
+			new:    "\t_ = start // negative control：该键已从响应里去掉\n",
 		},
 		{
 			// ★★★ **Go 侧负控（★ L215 轮补上 ★）** ★★★

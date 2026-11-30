@@ -200,6 +200,140 @@ var endpointContracts = []endpointContract{
 		}},
 		Note: "★ 本轮把它从「必填」改成可选 ＋ 登记死字段豁免（★ 豁免是棘轮 ★）★",
 	},
+	{
+		ID:         "logs-root",
+		FrontFile:  "web/src/api/logs.ts",
+		FrontIface: "RequestLogsResponse",
+		GoSources: []goSource{{
+			File: "admin/logs.go",
+			Func: "handleLogsRoot",
+			Expect: []string{
+				"aggregate", "count", "items", "lane",
+				"query_window_end", "query_window_start", "source", "traffic_lane",
+			},
+			Note: "★ 路由 handler **自己不写响应**、★ 委托给 listLogs ⇒ ★ 提取器跟随一跳 ★" +
+				"；必然：items/count/aggregate/query_window_*/traffic_lane；条件：source/lane",
+		}},
+		Note: "★ Go 还多返回 query_window_start／query_window_end（★ 前端没声明 ⇒ ★ 不疼 ★）★",
+	},
+	{
+		ID:         "logs-root-mobile",
+		FrontFile:  "web-mobile/src/api/requestLogs.ts",
+		FrontIface: "RequestLogsResponse",
+		GoSources: []goSource{{
+			File: "admin/logs.go",
+			Func: "handleLogsRoot",
+			Expect: []string{
+				"aggregate", "count", "items", "lane",
+				"query_window_end", "query_window_start", "source", "traffic_lane",
+			},
+			Note: "★ 与桌面端**同一个 Go 端点**、★ 但**各写一份**声明（★ 移动端是子集 ★）★",
+		}},
+		Note: "★ 移动端没声明 source／lane／traffic_lane ⇒ ★ 那三个是「条件返回」⇒ ★ 不判 ★",
+	},
+	{
+		ID:         "memora-context",
+		FrontFile:  "web/src/api/memora.ts",
+		FrontIface: "MemoraContextResponse",
+		GoSources: []goSource{{
+			File: "admin/memora_handlers.go",
+			Func: "handleMemoraContext",
+			Expect: []string{
+				"extracted_at", "facts", "facts_search_error", "facts_visible",
+				"facts_written", "hours", "latest_model", "readable_blocks",
+				"request_count", "scoped_session_id", "task_id", "title", "user_id",
+			},
+			Note: "map 字面量（必然 10 个）＋ `resp[\"k\"] = v` 动态追加（条件：extracted_at/facts_search_error/latest_model）",
+		}},
+		Note: "★ 条件返回的三个字段前端都声明成可选 ⇒ ★ 口径自洽 ★",
+	},
+	{
+		ID:         "proxy-status",
+		FrontFile:  "web/src/api/proxy.ts",
+		FrontIface: "ProxyStatus",
+		GoSources: []goSource{{
+			File: "admin/proxy.go",
+			Func: "handleProxyStatus",
+			Expect: []string{
+				"active_subscriptions", "by_protocol", "dialable_count", "healthy_count",
+				"node_count", "policy", "regions", "regions_error",
+				"selected_node", "selection_error", "subscription_count",
+				"swap_state", "unhealthy_count", "warning",
+			},
+			Note: "map 字面量（必然 7 个）＋ 动态追加；★ **selected_node／regions 是 if/else 两臂都写**" +
+				"⇒ ★ 必然 ★；条件：selection_error／regions_error／warning",
+		}},
+		Note: "★ selection_error／warning ★ **条件返回** ⇒ ★ 前端曾声明成必填 ⇒ ★ 本轮改为可选 ★",
+	},
+	{
+		ID:         "routing-candidate-binding-reorder",
+		FrontFile:  "web/src/api/routing.ts",
+		FrontIface: "CandidateBindingReorderResponse",
+		GoSources: []goSource{{
+			File: "admin/routing.go",
+			Func: "handleRoutingCandidateBindingReorder",
+			Expect: []string{
+				"canonical_id", "expected_revision", "items", "message", "raw_model", "scope",
+			},
+			Note: "map 字面量（必然：expected_revision/items/message/scope）＋ 条件：canonical_id/raw_model",
+		}},
+		Note: "★ 条件返回的两个字段前端声明成可选 ⇒ ★ 口径自洽 ★",
+	},
+	{
+		ID:         "topology-providers-today",
+		FrontFile:  "web/src/api/topology.ts",
+		FrontIface: "TopologyProvidersToday",
+		GoSources: []goSource{{
+			File: "admin/topology_providers_today.go",
+			Func: "handleTopologyProvidersToday",
+			Expect: []string{
+				"day_utc", "degraded", "error_code", "generated_at", "items",
+				"rollup_cadence", "source_high_watermark", "tenant_scope", "totals",
+				"window", "window_start_utc",
+			},
+			Note: "struct 形态（★ json tag ★）⇒ 十一个键**全部必然返回**",
+		}},
+		Note: "★ 前端把这十一个键**全声明成可选** ⇒ ★ 前端比后端保守（★ 不疼、★ 但记在案 ★）★",
+	},
+	{
+		ID:         "topology-today-mobile",
+		FrontFile:  "web-mobile/src/api/liveTopology.ts",
+		FrontIface: "LiveStatsEnvelope",
+		GoSources: []goSource{
+			{
+				File: "admin/topology_providers_today.go",
+				Func: "handleTopologyProvidersToday",
+				Expect: []string{
+					"day_utc", "degraded", "error_code", "generated_at", "items",
+					"rollup_cadence", "source_high_watermark", "tenant_scope", "totals",
+					"window", "window_start_utc",
+				},
+				Note: "★ providers-today：十一个键全部必然 ★",
+			},
+			{
+				File: "admin/topology_models_today.go",
+				Func: "handleTopologyModelsToday",
+				Expect: []string{
+					"day_utc", "degraded", "error_code", "generated_at", "items",
+					"rollup_cadence", "source_high_watermark", "tenant_scope",
+					"total_requests", "truncated", "window",
+				},
+				Note: "★ models-today：**没有 window_start_utc**、★ 多 total_requests/truncated ★",
+			},
+			{
+				File: "admin/topology_clients_today.go",
+				Func: "handleTopologyClientsToday",
+				Expect: []string{
+					"day_utc", "degraded", "error_code", "generated_at", "items",
+					"rollup_cadence", "source_high_watermark", "tenant_scope",
+					"total_requests", "truncated", "window", "window_start_utc",
+				},
+				Note: "★ clients-today：与 models-today 相同、★ 多 window_start_utc ★",
+			},
+		},
+		Note: "★ **一份前端声明服务三个端点** ⇒ ★ 必然取交集（九个）、★ 可能取并集（十五）★" +
+			"；★ 消费方读 totals 时取的是 providers-today ⇒ ★ 无真 bug ★",
+	},
 }
 
 // tsFieldRE 匹配 TS 接口字段（★ 捕获「是否可选」★）。
@@ -211,7 +345,17 @@ var endpointContracts = []endpointContract{
 //	★ ⇒ ★ 而 C9 的口径**恰恰要区分二者** ⇒ ★ **必须能区分** ★
 var tsFieldRE = regexp.MustCompile(`(?m)^\s*([A-Za-z_$][\w$]*)(\?)?\s*:`)
 
-// tsFields 取 TS interface 的字段（★ 必填与可选分开 ★）。
+// tsFields 取 TS interface 的**顶层**字段（★ 必填与可选分开 ★）。
+//
+// ★★★ **★ 为什么必须做深度感知（★ L223 轮实测撞到的同类坑 ★）★★★：
+//
+//	★ 嵌套对象类型的**内层字段**不是顶层字段 ★
+//	  ★ 例：`totals?: { requests: number; success: number; … }` ★
+//	★ ⇒ ★ 之前的实现**把内层字段当成了顶层字段** ⇒ ★
+//	  ★ ① 它们被算进「前端必填」⇒ ★ **假红** ★
+//	  ★ ② 它们被算进「可能返回」对照 ⇒ ★ **死声明假阳** ★
+//	★ ⇒ ⇒ ★ 与 Go 侧「嵌套键 vs 顶层键」**是同一类错误**（★ 两套提取器、★ 同一个坑 ★）★★
+//	★ ⇒ ⇒ 本实现按**花括号深度**取顶层字段、★ 并跳过字符串／模板串里的花括号 ★
 func tsFields(src, name string) (required []string, optional []string) {
 	clean := stripComments(src)
 	re := regexp.MustCompile(`export\s+interface\s+` + regexp.QuoteMeta(name) + `\s*\{`)
@@ -227,7 +371,11 @@ func tsFields(src, name string) (required []string, optional []string) {
 		case '}':
 			depth--
 			if depth == 0 {
-				for _, m := range tsFieldRE.FindAllStringSubmatch(clean[loc[1]:i], -1) {
+				for _, line := range topLevelLines(clean[loc[1]:i]) {
+					m := tsFieldRE.FindStringSubmatch(line)
+					if m == nil {
+						continue
+					}
 					if m[2] != "" {
 						optional = append(optional, m[1])
 					} else {
@@ -239,6 +387,81 @@ func tsFields(src, name string) (required []string, optional []string) {
 		}
 	}
 	return nil, nil
+}
+
+// topLevelLines 取一段接口体里**深度为 1** 的行（★ 嵌套对象的内层行被排除 ★）。
+//
+// ★ **为什么要逐字符扫（★ 而不是按行切 ★）**：
+//
+//	★ 嵌套对象类型可能**跨行**（★ `totals?: {` 换行 `  requests: number` ★）★
+//	★ ⇒ ★ 按行切分**分不出深度** ⇒ ★ 必须跟踪花括号 ★
+//
+// ★ **为什么要跳过字符串里的花括号（★ 否则深度会算错 ★）**：
+//
+//	★ TS 声明里可能有 `'{'` 之类的字面量 ⇒ ★ 它会让深度凭空 +1 ⇒ ★ **顶层判定全错** ★
+func topLevelLines(body string) []string {
+	var out []string
+	var cur strings.Builder
+	depth := 0
+	flush := func() {
+		out = append(out, cur.String())
+		cur.Reset()
+	}
+	for i := 0; i < len(body); i++ {
+		c := body[i]
+		switch c {
+		case '\'', '"', '`':
+			// ★ 跳过整个字符串字面量（★ 花括号不参与深度计数 ★）★★
+			quote := c
+			if depth == 0 {
+				cur.WriteByte(c)
+			}
+			for i++; i < len(body); i++ {
+				if depth == 0 {
+					cur.WriteByte(body[i])
+				}
+				if body[i] == '\\' && i+1 < len(body) {
+					i++
+					if depth == 0 {
+						cur.WriteByte(body[i])
+					}
+					continue
+				}
+				if body[i] == quote {
+					break
+				}
+			}
+			continue
+		case '{':
+			depth++
+			if depth == 1 {
+				// ★ 进入嵌套 ⇒ ★ **字段头行到此为止**（★ 如 `totals?: ` ★）★★
+				flush()
+			}
+			// ★ 嵌套块的内容**一律丢弃**（★ 内层字段不是顶层字段 ★）★★
+			continue
+		case '}':
+			depth--
+			if depth == 0 {
+				// ★ 嵌套块结束 ⇒ ★ 块内内容已被丢弃、★ 这里只收尾 ★
+				flush()
+			}
+			continue
+		case '\n':
+			if depth == 0 {
+				flush()
+			}
+			continue
+		default:
+			if depth == 0 {
+				cur.WriteByte(c)
+			}
+		}
+	}
+	if cur.Len() > 0 {
+		flush()
+	}
+	return out
 }
 
 // contractShapes 取一个契约各 Go 来源的响应形状（★ 源码现读、★ 不缓存 ★）。
