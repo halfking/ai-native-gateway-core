@@ -24,7 +24,7 @@ import { req, type RequestOptions } from './client'
 // (3) ★★ 同一族数据在两个端点里**延迟字段名不一样**：
 //       sessions 列表的 TurnGroupItem  是 `latency_ms,omitempty`（缺省即未知）
 //       turns 树  的 SessionTurnTreeItem 是 `latency`（**无 omitempty，可为 null**）
-//     见 session_turns_tree.go:49 `LatencyMs *int \`json:"latency"\`` ——
+//     见 admin/session_turns_tree.go:49 `LatencyMs *int \`json:"latency"\`` ——
 //     Go 字段名是 LatencyMs，JSON 键却是 latency。照抄任一边到另一边都取不到值，
 //     而取不到值的表现是「延迟永远是 undefined」而不是报错。
 //
@@ -183,7 +183,7 @@ export function fetchTurnsSessions(
   return req<TurnsSessionsResponse>('GET', `/api/admin/turns/sessions${s ? '?' + s : ''}`, undefined, options)
 }
 
-/** 轮次树条目（session_turns_tree.go:44-57）。 */
+/** 轮次树条目（admin/session_turns_tree.go:44-57）。 */
 export interface SessionTurnChild {
   request_id: string
   /** title | summary | sensitive_word | compression | other */

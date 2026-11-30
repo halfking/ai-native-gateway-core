@@ -50,7 +50,7 @@ function del(obj: Record<string, unknown>, key: string): Record<string, unknown>
   return c
 }
 
-// ── 夹具：逐字照抄 `licensing/types.go:149-155` + `module_api.go:80-83` ──
+// ── 夹具：逐字照抄 `licensing/types.go:149-155` + `licensing/module_api.go:80-83` ──
 // ★ 内嵌已扁平 ⇒ 六个键同层。
 
 function tier(over: Partial<SubscriptionTierRow> = {}): SubscriptionTierRow {

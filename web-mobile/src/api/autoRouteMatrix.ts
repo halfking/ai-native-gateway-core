@@ -46,7 +46,7 @@ import { req, type RequestOptions } from './client'
 //
 // (4) **matrix 的 `row` 与 `cols` 语义与直觉相反。**
 //     2026-06-22 做过轴向交换：**行 = 模型，列 = 任务**。
-//     端点注释写得很明确（analytics.go:271-275），但「matrix」这个词
+//     端点注释写得很明确（admin/analytics.go:271-275），但「matrix」这个词
 //     会让人默认行是任务。⇒ 变量名与 UI 文案都要钉死这个方向。
 //
 // (5) 本模块**不引入降级字面值**。matrix/flow 的 meta 里没有
@@ -221,7 +221,7 @@ export interface FlowParams {
 
 export function fetchRouteFlow(params: FlowParams = {}, options?: RequestOptions): Promise<FlowResponse> {
   const qs = new URLSearchParams()
-  // ★ 同 fetchRouteMatrix：窗口也是 400（analytics.go:62-71），
+  // ★ 同 fetchRouteMatrix：窗口也是 400（admin/analytics.go:62-71），
   //   词表外一律不发，退回后端默认 7d。
   if (params.window && ANALYTICS_WINDOWS.includes(params.window)) qs.set('window', params.window)
   const s = qs.toString()

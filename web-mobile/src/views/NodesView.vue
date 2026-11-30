@@ -391,7 +391,7 @@ const confirmMeta = computed(() => {
     case 'recover':
       return { title: t('nodes.confirmRecoverTitle'), body: t('nodes.confirmRecoverBody', { name: detailName.value }), label: t('nodes.forceRecover'), danger: true }
     case 'resetState':
-      // ★ 后端 routing_reset.go:69-72 要求 reason 是**审计留痕**，不是备注；
+      // ★ 后端 admin/routing_reset.go:69-72 要求 reason 是**审计留痕**，不是备注；
       //   且 :110-119 存在「DB 已改但请求以 5xx 结束」这一支 ⇒ 危险档。
       return { title: t('nodes.confirmResetStateTitle'), body: t('nodes.confirmResetStateBody', { name: detailName.value }), label: t('nodes.resetState'), danger: true }
     default:
@@ -417,7 +417,7 @@ async function runConfirmedOp(): Promise<void> {
       await clearManualDisabled(cred.id, effectiveReason(op))
       opOk.value = t('nodes.opEnabled')
     } else if (op === 'probe') {
-      // ⚠️ 后端 202 异步（credential_state_handlers.go:30-51），返回的是
+      // ⚠️ 后端 202 异步（admin/credential_state_handlers.go:30-51），返回的是
       // 「已提交」而不是探测结果。文案不能说成「探测通过」。
       await submitCredentialProbe(cred.id)
       opOk.value = t('nodes.opProbeSubmitted')
@@ -461,7 +461,7 @@ async function runConfirmedOp(): Promise<void> {
     }
   } catch (err) {
     // ★★★★★★ reset-state 失败**不能**一律说「操作失败」：
-    //   routing_reset.go:110-119 存在「DB 效果已落地但请求以 5xx 结束」这一支，
+    //   admin/routing_reset.go:110-119 存在「DB 效果已落地但请求以 5xx 结束」这一支，
     //   而那一支走 writeInternalErr ⇒ 响应里**没有** db_committed/audit_outcome，
     //   客户端拿到的报文与「完全没动」逐字节相同 ⇒ 只能对二义档说「去核实」。
     //   4xx 则都发生在 applyForceEnable 之前（:56-89），可以确定地报「未执行」。

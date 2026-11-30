@@ -64,7 +64,7 @@ export interface RequestLogsResponse {
   aggregate?: RequestLogsAggregate
 }
 
-/** 后端 page_size 硬上限（logs.go:486-488），超了静默 clamp 到 500。 */
+/** 后端 page_size 硬上限（admin/logs.go:486-488），超了静默 clamp 到 500。 */
 export const REQUEST_LOG_MAX_PAGE_SIZE = 500
 
 export type RequestLogStatus = 'in_progress' | 'success' | 'failure' | 'rate_limited'
@@ -82,7 +82,7 @@ export interface RequestLogParams {
   to?: string
 }
 
-/** 非 default 租户的最大查询跨度（后端 logs.go:1322）。 */
+/** 非 default 租户的最大查询跨度（后端 admin/logs.go:1322）。 */
 export const TENANT_MAX_WINDOW_HOURS = 72
 /** default 租户 / super_admin 的最大跨度。 */
 export const DEFAULT_MAX_WINDOW_DAYS = 366

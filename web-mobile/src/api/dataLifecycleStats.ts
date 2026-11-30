@@ -146,9 +146,9 @@ export const SEGMENT_DAYS: Record<SegmentKey, number> = {
   expired_data: 999,
 }
 
-/** data_lifecycle.go:195 `LIMIT 10`。 */
+/** admin/data_lifecycle.go:195 `LIMIT 10`。 */
 export const BY_TENANT_LIMIT = 10
-/** data_lifecycle.go:246 / :259 `LIMIT 7`。 */
+/** admin/data_lifecycle.go:246 / :259 `LIMIT 7`。 */
 export const GROWTH_TREND_DAYS = 7
 
 export function fetchDataLifecycleStats(options?: RequestOptions): Promise<DataLifecycleStats> {
@@ -351,7 +351,7 @@ export function metricsRowsDisagree(m: DataLifecycleMetrics): boolean {
  * C. GET /api/admin/data-lifecycle/jobs
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-/** data_lifecycle_jobs.go:56-62。 */
+/** admin/data_lifecycle_jobs.go:56-62。 */
 export interface JobProgress {
   done: number
   total: number
@@ -476,7 +476,7 @@ export interface BlobRow {
   model?: string
 }
 
-/** data_lifecycle_blobs.go:45-49。 */
+/** admin/data_lifecycle_blobs.go:45-49。 */
 export interface BlobTopResponse {
   rows: BlobRow[]
   /**
@@ -495,9 +495,9 @@ export const BLOB_ROW_KEYS = [
   'request_body_bytes', 'outbound_body_bytes', 'total_bytes', 'total_human',
 ] as const
 
-/** data_lifecycle_blobs.go:81 默认 20。 */
+/** admin/data_lifecycle_blobs.go:81 默认 20。 */
 export const BLOB_TOP_LIMIT_DEFAULT = 20
-/** data_lifecycle_blobs.go:83 `n <= 200`。 */
+/** admin/data_lifecycle_blobs.go:83 `n <= 200`。 */
 export const BLOB_TOP_LIMIT_MAX = 200
 
 export interface BlobTopQuery {

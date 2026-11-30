@@ -3,7 +3,7 @@ import { req, type RequestOptions } from './client'
 // Model and provider candidates from the request projection.
 export const SESSION_ANALYTICS_FILTER_OPTIONS_PATH = '/api/admin/session-analytics/v2/filter-options'
 
-/** ★★ (1) 响应恒有的 2 个键（`session_analytics_top.go:48-49`）。 */
+/** ★★ (1) 响应恒有的 2 个键（`admin/session_analytics_top.go:48-49`）。 */
 export const SESSION_ANALYTICS_FILTER_OPTION_KEYS = ['models', 'providers'] as const
 
 /** ★★ (10) 真实的 30 天窗口（`:210`、`:223`）。 */

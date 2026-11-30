@@ -792,7 +792,7 @@ describe('⑨ 维度候选', () => {
   })
 
   it('⑨-2 ★★★★ models 的 name **恒缺**（fill() 只回填三个维度）', async () => {
-    // ★★ `report_rollup.go:378-380` 只把 names 传给 providers/credentials/api_keys
+    // ★★ `admin/report_rollup.go:378-380` 只把 names 传给 providers/credentials/api_keys
     //   ⇒ models/tenants/persons 连 names 表都没传进去 ⇒ 恒缺，不是「回查失败」。
     mDims.mockResolvedValue(dimPayload({ models: [{ key: 'gpt-4o', requests: 5 }] }))
     const w = await mountView()

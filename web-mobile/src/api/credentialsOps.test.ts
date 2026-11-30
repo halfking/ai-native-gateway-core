@@ -126,7 +126,7 @@ function wire<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T
 }
 
-/** ★★ 逐字照抄 `routing_reset.go:146-153` 的 map 字面量。 */
+/** ★★ 逐字照抄 `admin/routing_reset.go:146-153` 的 map 字面量。 */
 function resetOk(over: Record<string, unknown> = {}): ResetStateResult {
   return wire({
     message: 'credential state reset',
@@ -416,7 +416,7 @@ describe('节点状态修改与探测提交', () => {
   })
 
   it('★★ reason 为空的守卫在**视图层**（API 层故意不放行）', async () => {
-    // 后端 credential_monitor.go:1838-1858 对空串直接 400；
+    // 后端 admin/credential_monitor.go:1838-1858 对空串直接 400；
     // 模块注释写明「视图层必须在提交前挡住」⇒ API 层**不**加守卫，
     // 这样断言的是「这层没拦」这个事实，而不是「这里该有守卫」。
     fetchMock.mockResolvedValue(jsonResponse({ success: true, message: 'ok' }))

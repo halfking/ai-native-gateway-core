@@ -71,7 +71,7 @@ function lastUrl(): string {
   return String(fetchMock.mock.calls[0]![0])
 }
 
-// ── 夹具：五个恒在键 + 若干条件键（逐字照抄 model_integrity.go:19-40 的键集） ──
+// ── 夹具：五个恒在键 + 若干条件键（逐字照抄 admin/model_integrity.go:19-40 的键集） ──
 
 function ev(over: Partial<ModelIntegrityDriftRecord> = {}): ModelIntegrityDriftRecord {
   return {
