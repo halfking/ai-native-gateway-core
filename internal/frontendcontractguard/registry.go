@@ -291,7 +291,10 @@ var endpointContracts = []endpointContract{
 				"rollup_cadence", "source_high_watermark", "tenant_scope", "totals",
 				"window", "window_start_utc",
 			},
-			Note: "struct 形态（★ json tag ★）⇒ 十一个键**全部必然返回**",
+			Note: "★ struct 形态（★ json tag ★）＋ **三条响应路径**（★ 503 降级 ＋ 200 未迁移 ＋ 200 正常 ★）⇒ ★ " +
+				"**必然 ＝ 三条路径的交集**（★ day_utc/generated_at/items/rollup_cadence 四个 ★）；★ " +
+				"其余七个是**条件返回**（★ degraded/error_code 只在降级路径、★ source_high_watermark/window 带 omitempty、★ " +
+				"totals/tenant_scope/window_start_utc 只在正常路径 ★）★",
 		}},
 		Note: "★ 前端把这十一个键**全声明成可选** ⇒ ★ 前端比后端保守（★ 不疼、★ 但记在案 ★）★",
 	},
@@ -308,7 +311,7 @@ var endpointContracts = []endpointContract{
 					"rollup_cadence", "source_high_watermark", "tenant_scope", "totals",
 					"window", "window_start_utc",
 				},
-				Note: "★ providers-today：十一个键全部必然 ★",
+				Note: "★ providers-today：**必然只有 4 个**（★ 三条响应路径取交集 ★）、★ 可能 11 个 ★",
 			},
 			{
 				File: "admin/topology_models_today.go",
@@ -318,7 +321,7 @@ var endpointContracts = []endpointContract{
 					"rollup_cadence", "source_high_watermark", "tenant_scope",
 					"total_requests", "truncated", "window",
 				},
-				Note: "★ models-today：**没有 window_start_utc**、★ 多 total_requests/truncated ★",
+				Note: "★ models-today：**没有 window_start_utc**、★ 多 total_requests/truncated；★ 必然 6 个 ★",
 			},
 			{
 				File: "admin/topology_clients_today.go",
@@ -328,11 +331,11 @@ var endpointContracts = []endpointContract{
 					"rollup_cadence", "source_high_watermark", "tenant_scope",
 					"total_requests", "truncated", "window", "window_start_utc",
 				},
-				Note: "★ clients-today：与 models-today 相同、★ 多 window_start_utc ★",
+				Note: "★ clients-today：与 models-today 相同、★ 多 window_start_utc；★ 必然 6 个 ★",
 			},
 		},
-		Note: "★ **一份前端声明服务三个端点** ⇒ ★ 必然取交集（九个）、★ 可能取并集（十五）★" +
-			"；★ 消费方读 totals 时取的是 providers-today ⇒ ★ 无真 bug ★",
+		Note: "★ **一份前端声明服务三个端点** ⇒ ★ 必然取交集（**三个**：day_utc/generated_at/items ★）、★ " +
+			"可能取并集（**十三个** ★）；★ 消费方读 totals 时取的是 providers-today ⇒ ★ 无真 bug ★",
 	},
 }
 

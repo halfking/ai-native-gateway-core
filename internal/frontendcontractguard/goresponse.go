@@ -60,6 +60,7 @@ import (
 	"reflect"
 	"sort"
 	"strconv"
+	"strings"
 )
 
 // goResponseShape 是一个 Go 函数的响应**形状**。
@@ -157,8 +158,8 @@ func goResponseShapeOfFile(file *ast.File, funcName string, seen map[string]bool
 	// ── 动态写入的 must／may 分析（★ 分支感知 ★）★★
 	dyn := analyzeStmts(fn.Body.List)
 
-	calls := writeJSONCalls(fn)
-	if len(calls) == 0 {
+	allCalls := writeJSONCalls(fn)
+	if len(allCalls) == 0 {
 		// ★ 本函数不写响应 ⇒ ★ 跟随唯一的一跳委托（★ `/api/logs` 的形态 ★）
 		if target, ok := soleDelegate(fn, file); ok {
 			return goResponseShapeOfFile(file, target, seen)
@@ -166,69 +167,68 @@ func goResponseShapeOfFile(file *ast.File, funcName string, seen map[string]bool
 		return goResponseShape{}, fmt.Errorf("%s：函数体内没有 writeJSON、★ 且找不到唯一的一跳委托", funcName)
 	}
 
+	// ★★★ **★ 逐「调用点」算形状（★ 2026-12-01 审计轮 F1 修 ★）★★ ★★
+	//
+	//	★ 一个函数里常有**多条互斥的响应路径**（★ 早退分支 ＋ 正常分支 ★）★
+	//	★ ⇒ ★ 若把各调用点的键**并集**当成「必然返回」⇒ ★
+	//	  ★ 只在一条路径上出现的键会被**误判成必然** ★
+	//	★ ⇒ ★ 前端把它声明成必填 ⇒ ★ 运行时**恒 undefined** ⇒ ★ **假绿** ★
+	//	★ ⇒ ⇒ ★ 必须**逐调用点算**、★ 再**取交集**（★ 交集 ＝ 每条路径都有的键 ★）★★
+	//
+	//	★ 实测锚点（★ 真实端点 ★）：★ `admin/proxy.go#healthCheckProxyNode` ★
+	//	  ★ 早退（不可拨号）＝ {ok,id,dialable,reason,detail} ★
+	//	  ★ 正常（探测完成）＝ {ok,id,dialable,status,response_time_ms,health_status} ★
+	//	  ★ ⇒ ★ 交集 ＝ {ok,id,dialable} ⇒ ★ `reason`/`detail`/`status` 等**不是必然** ★
+	var sites []*siteFacts
+	for _, call := range allCalls {
+		kind := writeJSONRespKind(call)
+		if kind == respError {
+			// ★ 4xx/5xx 的响应**不是成功响应形状** ⇒ ★ 完全不参与（★ F2 修 ★）
+			continue
+		}
+		sf, err := siteFactsOf(file, call, dyn, mapLits, structLits, kind)
+		if err != nil {
+			return goResponseShape{}, fmt.Errorf("%s：%w", funcName, err)
+		}
+		sites = append(sites, sf)
+	}
+	if len(sites) == 0 {
+		return goResponseShape{}, fmt.Errorf("%s：函数体内没有 2xx 的 writeJSON"+
+			"（★ 找到的 %d 处全是错误响应 ★）", funcName, len(allCalls))
+	}
+
+	// ★ 跨调用点合并：★ always ＝ **交集**（★ 每条路径都有的键 ★）★
 	always := map[string]bool{}
+	for k := range sites[0].always {
+		always[k] = true
+	}
+	for _, sf := range sites[1:] {
+		for k := range always {
+			if !sf.always[k] {
+				delete(always, k)
+			}
+		}
+	}
 	conditional := map[string]bool{}
 	uncertain := map[string]bool{}
-	for _, call := range calls {
-		if len(call.Args) < 3 {
-			return goResponseShape{}, fmt.Errorf("%s：writeJSON 调用形态异常（★ 少于三个实参 ★）", funcName)
+	for _, sf := range sites {
+		for k := range sf.always {
+			conditional[k] = true
 		}
-		switch e := call.Args[2].(type) {
-		case *ast.CompositeLit:
-			if typeName, ok := e.Type.(*ast.Ident); ok {
-				// ★ struct 字面量 ⇒ ★ 取该 struct 的 json tag（★ 必然返回 ★）
-				for _, k := range goJSONTagsOfStruct(file, typeName.Name) {
-					always[k] = true
-				}
-				continue
-			}
-			for _, k := range compositeLitTopKeys(e) {
-				always[k] = true
-			}
-		case *ast.UnaryExpr:
-			// ★ `&SomeStruct{}` ⇒ ★ 取该 struct 的 json tag（★ 必然返回 ★）
-			lit, typeName := compositeLitOf(e)
-			if lit == nil || typeName == "" {
-				return goResponseShape{}, fmt.Errorf("%s：writeJSON 的响应实参是取址表达式、★ 但不是 struct 字面量 ★", funcName)
-			}
-			for _, k := range goJSONTagsOfStruct(file, typeName) {
-				always[k] = true
-			}
-		case *ast.Ident:
-			lit, isMap := mapLits[e.Name]
-			if isMap {
-				for _, k := range compositeLitTopKeys(lit) {
-					always[k] = true
-				}
-			}
-			typeName, isStruct := structLits[e.Name]
-			if isStruct {
-				for _, k := range goJSONTagsOfStruct(file, typeName) {
-					always[k] = true
-				}
-			}
-			// ★ 动态写入按变量名归类（★ must ⇒ 必然；★ 单分支 ⇒ 条件；★ 循环 ⇒ 不确定 ★）
-			for k := range dyn.must[e.Name] {
-				always[k] = true
-			}
-			for k := range dyn.cond[e.Name] {
-				if !always[k] {
-					conditional[k] = true
-				}
-			}
-			for k := range dyn.loop[e.Name] {
-				if !always[k] && !conditional[k] {
-					uncertain[k] = true
-				}
-			}
-			if !isMap && !isStruct {
-				return goResponseShape{}, fmt.Errorf("%s：writeJSON 的响应变量 %q 的来源解析不出来"+
-					"（★ 既没有 map 字面量赋值、★ 也不是 struct ★）", funcName, e.Name)
-			}
-		default:
-			return goResponseShape{}, fmt.Errorf("%s：writeJSON 的响应实参形态不支持（%T）"+
-				"（★ 例：响应是函数调用 toProxyNodeView(node) ⇒ ★ 本提取器解析不了 ★）", funcName, call.Args[2])
+		for k := range sf.conditional {
+			conditional[k] = true
 		}
+		for k := range sf.uncertain {
+			uncertain[k] = true
+		}
+	}
+	// ★ 优先级：★ always ＞ conditional ＞ uncertain ★
+	for k := range always {
+		delete(conditional, k)
+		delete(uncertain, k)
+	}
+	for k := range conditional {
+		delete(uncertain, k)
 	}
 
 	shape := goResponseShape{Func: funcName}
@@ -249,6 +249,254 @@ func goResponseShapeOfFile(file *ast.File, funcName string, seen map[string]bool
 	sort.Strings(shape.Conditional)
 	sort.Strings(shape.Uncertain)
 	return shape, nil
+}
+
+// siteFacts 是**某一个 writeJSON 调用点**上的键集三态。
+//
+// ★★★ **为什么必须按「调用点」算（★ 2026-12-01 审计轮 F1 修 ★）★★★：
+//
+//	★ 一个函数里常有**多条互斥的响应路径**（★ 早退分支 ＋ 正常分支 ★）★
+//	★ ⇒ ★ 若把各调用点的键**并集**当成「必然返回」⇒ ★
+//	  ★ 只在一条路径上出现的键会被**误判成必然** ★
+//	★ ⇒ ★ 前端把它声明成必填 ⇒ ★ 运行时**恒 undefined** ⇒ ★ **假绿** ★
+//	★ ⇒ ⇒ ★ 必须**逐调用点算**、★ 再**取交集**（★ 交集 ＝ 每条路径都有的键 ★）★★
+//
+// ★★ **它与上游 L223 的 must／may 分析是**正交**的两件事 ★★：
+//
+//	★ 上游 L223 解的是「**同一个响应变量**上的动态写入」（★ `resp["k"] = v` ★）
+//	  ★ 在 if/else 两臂都写 ⇒ 必然；只在一臂写 ⇒ 条件 ★
+//	★ 本轮 F1 解的是「**多个 writeJSON 调用点**之间」（★ 各自独立的响应字面量 ★）
+//	★ ⇒ ★ **两者都要做** ⇒ ★ 才既不假红、★ 也不假绿 ★★
+type siteFacts struct {
+	// always 是**这个调用点上必然出现**的键。
+	always map[string]bool
+	// conditional 是**这个调用点上有条件出现**的键。
+	conditional map[string]bool
+	// uncertain 是**这个调用点上判不了**的键（★ 循环／switch 写入、★ 或状态码判不出来 ★）。
+	uncertain map[string]bool
+}
+
+// siteFactsOf 算**单个 writeJSON 调用点**上的键集三态。
+//
+// ★ kind ＝ 该调用的响应类别（★ 成功／错误／判不了 ★）：
+//
+//	★ 成功 ⇒ ★ 键照常归类 ★
+//	★ 错误 ⇒ ★ **不建调用点**（★ 由调用方跳过 ★）
+//	★ 判不了 ⇒ ★ 键**全部归「不确定」**（★ 保守：★ 不进「必然」★）
+func siteFactsOf(file *ast.File, call *ast.CallExpr, dyn *dynFacts,
+	mapLits map[string]*ast.CompositeLit, structLits map[string]string,
+	kind respKind) (*siteFacts, error) {
+
+	sf := &siteFacts{
+		always:      map[string]bool{},
+		conditional: map[string]bool{},
+		uncertain:   map[string]bool{},
+	}
+	if len(call.Args) < 3 {
+		return nil, fmt.Errorf("writeJSON 调用形态异常（★ 少于三个实参 ★）")
+	}
+
+	// ★ 状态码判不出来 ⇒ ★ 整个调用点归「不确定」（★ 不进「必然」★）
+	put := func(keys []string) {
+		for _, k := range keys {
+			if kind == respUnknown {
+				sf.uncertain[k] = true
+			} else {
+				sf.always[k] = true
+			}
+		}
+	}
+	putCond := func(keys []string) {
+		for _, k := range keys {
+			if kind == respUnknown {
+				sf.uncertain[k] = true
+			} else {
+				sf.conditional[k] = true
+			}
+		}
+	}
+
+	switch e := call.Args[2].(type) {
+	case *ast.CompositeLit:
+		if typeName, ok := e.Type.(*ast.Ident); ok {
+			// ★ struct 字面量 ⇒ ★ 取该 struct 的 json tag ★
+			a, c := goJSONTagsOfStruct(file, typeName.Name)
+			put(a)
+			putCond(c)
+			return sf, nil
+		}
+		put(compositeLitTopKeys(e))
+	case *ast.UnaryExpr:
+		// ★ `&SomeStruct{}` ⇒ ★ 取该 struct 的 json tag ★
+		lit, typeName := compositeLitOf(e)
+		if lit == nil || typeName == "" {
+			return nil, fmt.Errorf("writeJSON 的响应实参是取址表达式、★ 但不是 struct 字面量 ★")
+		}
+		a, c := goJSONTagsOfStruct(file, typeName)
+		put(a)
+		putCond(c)
+	case *ast.Ident:
+		lit, isMap := mapLits[e.Name]
+		if isMap {
+			put(compositeLitTopKeys(lit))
+		}
+		typeName, isStruct := structLits[e.Name]
+		if isStruct {
+			a, c := goJSONTagsOfStruct(file, typeName)
+			put(a)
+			putCond(c)
+		}
+		// ★ 动态写入按变量名归类（★ must ⇒ 必然；★ 单分支 ⇒ 条件；★ 循环 ⇒ 不确定 ★）
+		for k := range dyn.must[e.Name] {
+			if kind == respUnknown {
+				sf.uncertain[k] = true
+			} else {
+				sf.always[k] = true
+			}
+		}
+		for k := range dyn.cond[e.Name] {
+			if kind == respUnknown {
+				sf.uncertain[k] = true
+			} else {
+				sf.conditional[k] = true
+			}
+		}
+		for k := range dyn.loop[e.Name] {
+			sf.uncertain[k] = true
+		}
+		if !isMap && !isStruct {
+			return nil, fmt.Errorf("writeJSON 的响应变量 %q 的来源解析不出来"+
+				"（★ 既没有 map 字面量赋值、★ 也不是 struct ★）", e.Name)
+		}
+	default:
+		return nil, fmt.Errorf("writeJSON 的响应实参形态不支持（%T）"+
+			"（★ 例：响应是函数调用 toProxyNodeView(node) ⇒ ★ 本提取器解析不了 ★）", call.Args[2])
+	}
+	return sf, nil
+}
+
+// respKind 是一个 writeJSON 调用的**响应类别**。
+type respKind int
+
+const (
+	// respSuccess 是 2xx（★ 成功响应形状 ★）。
+	respSuccess respKind = iota
+	// respError 是 4xx/5xx（★ 错误响应 ⇒ **不是**成功响应形状 ★）。
+	respError
+	// respUnknown 是状态码判不出来（★ ⇒ 归「不确定」★）。
+	respUnknown
+)
+
+// writeJSONRespKind 判定一个 writeJSON 调用的响应类别。
+//
+// ★★★ **★ 为什么必须按状态码分类（★ 2026-12-01 审计轮 F2 修 ★）★★★：
+//
+//	★ `writeJSON(w, http.StatusInternalServerError, map[string]any{"error": …})` ★
+//	★ ⇒ ★ 那是**错误响应**、★ 不是成功响应形状 ★
+//	★ ⇒ ★ 若把它算进「必然返回」⇒ ★ 前端声明 `error` 为必填 ⇒ ★
+//	  ★ 运行时（成功路径上）**恒 undefined** ⇒ ★ **假绿** ★
+//	★ ⇒ ⇒ ★ 只认 **2xx** ★
+//
+// ★ 状态码判不出来（★ 形如 `writeJSON(w, code, v)` ★）⇒ ★ 归「不确定」★
+//
+//	★ **不进「必然」**（★ 保守 ★）★ **但仍进「可能返回」**（★ `All()` ★）★
+func writeJSONRespKind(call *ast.CallExpr) respKind {
+	if len(call.Args) < 2 {
+		return respUnknown
+	}
+	code, ok := intLitOf(call.Args[1])
+	if !ok {
+		// ★ `http.StatusOK` 这类**选择器常量** ⇒ ★ 按名字判定 ★
+		if name, ok := selectorConstName(call.Args[1]); ok {
+			if v, known := httpStatusByName[name]; known {
+				if v >= 200 && v < 300 {
+					return respSuccess
+				}
+				return respError
+			}
+		}
+		return respUnknown
+	}
+	if code >= 200 && code < 300 {
+		return respSuccess
+	}
+	return respError
+}
+
+// intLitOf 取整数字面量的值。
+func intLitOf(expr ast.Expr) (int, bool) {
+	lit, ok := expr.(*ast.BasicLit)
+	if !ok || lit.Kind != token.INT {
+		return 0, false
+	}
+	n, err := strconv.Atoi(lit.Value)
+	if err != nil {
+		return 0, false
+	}
+	return n, true
+}
+
+// selectorConstName 取 `http.StatusOK` 这类选择器常量的**末段名**（★ 如 StatusOK ★）。
+func selectorConstName(expr ast.Expr) (string, bool) {
+	sel, ok := expr.(*ast.SelectorExpr)
+	if !ok || sel.Sel == nil {
+		return "", false
+	}
+	return sel.Sel.Name, true
+}
+
+// httpStatusByName 是本门认识的 `net/http` 状态码常量名 → 数值。
+//
+// ★ 只收**本门已登记的 Go 真源里真实用到的**那些（★ 收到的是「常量名」而非任意标识符 ★）。
+//
+// ★★★ **★ 它必须**跟着登记走**（★ 由 `TestHTTPStatusMapCoversRepoUsage` 棘轮盯住 ★）★★★：
+//
+//	★ 若某天 `admin/logs.go` 之类开始用一个新的状态码常量、★ 而这里没登记 ⇒ ★
+//	★   它会被判成「解析不出来」⇒ ★ 归「不确定」⇒ ★
+//	★   ⇒ ★ 该错误路径的键**进了「可能返回」集** ⇒ ★ **C10 的登记对拍会红** ★
+//	★ ⇒ ⇒ ★ 那正是本门**应该**红的时刻（★ 「登记与源码不一致」★）★
+//	★ ⇒ ⇒ ★ **补一行即可**（★ 本轮实测：★ `admin/logs.go` 的 `StatusRequestEntityTooLarge` ★
+//	★   **就是加强后的判据抓出来的** ★）★★
+var httpStatusByName = map[string]int{
+	// ★ 2xx ★
+	"StatusOK":                200,
+	"StatusCreated":           201,
+	"StatusAccepted":          202,
+	"StatusNoContent":         204,
+	"StatusResetContent":      205,
+	"StatusPartialContent":    206,
+	"StatusMultipleChoices":   300,
+	"StatusNotModified":       304,
+	"StatusTemporaryRedirect": 307,
+	"StatusPermanentRedirect": 308,
+	// ★ 4xx ★
+	"StatusBadRequest":                   400,
+	"StatusUnauthorized":                 401,
+	"StatusPaymentRequired":              402,
+	"StatusForbidden":                    403,
+	"StatusNotFound":                     404,
+	"StatusMethodNotAllowed":             405,
+	"StatusNotAcceptable":                406,
+	"StatusConflict":                     409,
+	"StatusGone":                         410,
+	"StatusRequestEntityTooLarge":        413,
+	"StatusRequestedRangeNotSatisfiable": 416,
+	"StatusExpectationFailed":            417,
+	"StatusUnprocessableEntity":          422,
+	"StatusLocked":                       423,
+	"StatusFailedDependency":             424,
+	"StatusTooEarly":                     425,
+	"StatusUpgradeRequired":              426,
+	"StatusPreconditionRequired":         428,
+	"StatusTooManyRequests":              429,
+	"StatusRequestHeaderFieldsTooLarge":  431,
+	// ★ 5xx ★
+	"StatusInternalServerError":     500,
+	"StatusNotImplemented":          501,
+	"StatusBadGateway":              502,
+	"StatusServiceUnavailable":      503,
+	"StatusGatewayTimeout":          504,
+	"StatusHTTPVersionNotSupported": 505,
 }
 
 // dynFacts 是「某个响应变量上、动态写入的键」的三态归类。
@@ -612,8 +860,39 @@ func stringLitOf(expr ast.Expr) (string, bool) {
 }
 
 // goJSONTagsOfStruct 取文件里某个 struct 类型的 JSON 键集（★ 按 json tag ★）。
-func goJSONTagsOfStruct(file *ast.File, typeName string) []string {
-	var out []string
+//
+// ★★★ **★ 返回两集（★ 2026-12-01 审计轮 F3／F4 修 ★）★★★：
+//
+//	★ **always** ＝ **必然出现**的键（★ 无 `omitempty` 的字段 ★）
+//	★ **conditional** ＝ **有条件出现**的键（★ 带 `,omitempty` 的字段 ★）
+//
+// ★★★ **★ 为什么 `omitempty` 不能算「必然」（★ F3 ★）★★★：
+//
+//	★ `encoding/json` 在字段值为**零值**时会把 `omitempty` 字段**整个省略** ★
+//	★ ⇒ ★ 该键在响应里**可能根本没有** ★
+//	★ ⇒ ★ 前端把它声明成必填 ⇒ ★ 运行时**恒 undefined** ⇒ ★ **假绿** ★
+//	★ ⇒ ⇒ ★ 它只能算「**条件返回**」★
+//
+// ★★★ **★ 为什么嵌入字段要**内联**取键（★ F4 ★）★★★：
+//
+//	★ `encoding/json` 对**匿名字段**（★ 嵌入 struct ★）是**内联**处理的 ★
+//	★   ⇒ ★ 它的字段**提升**到外层 JSON 的顶层 ★
+//	★ ⇒ ★ 若按「匿名字段没有 json tag ⇒ 跳过」处理 ⇒ ★ **整组内联键全丢** ★
+//	★ ⇒ ★ 后果是**假红**（★ 门说 Go 不返回、★ 其实返回 ★）★
+//	★ ⇒ ⇒ ★ 嵌入字段必须**递归取其键集** ★
+func goJSONTagsOfStruct(file *ast.File, typeName string) (always, conditional []string) {
+	return goJSONTagsOfStructSeen(file, typeName, map[string]bool{})
+}
+
+// goJSONTagsOfStructSeen 是 goJSONTagsOfStruct 的递归实现（★ seen 防嵌入成环 ★）。
+func goJSONTagsOfStructSeen(file *ast.File, typeName string, seen map[string]bool) (always, conditional []string) {
+	if typeName == "" || seen[typeName] {
+		// ★ 嵌入成环 ⇒ ★ 保守不取（★ 宁可少取、★ 不可死循环 ★）
+		return nil, nil
+	}
+	seen[typeName] = true
+	defer delete(seen, typeName)
+
 	for _, decl := range file.Decls {
 		gd, ok := decl.(*ast.GenDecl)
 		if !ok || gd.Tok != token.TYPE {
@@ -629,35 +908,100 @@ func goJSONTagsOfStruct(file *ast.File, typeName string) []string {
 				continue
 			}
 			for _, f := range st.Fields.List {
-				name := ""
+				tagRaw := ""
+				hasTag := false
 				if f.Tag != nil {
 					if raw, err := strconv.Unquote(f.Tag.Value); err == nil {
-						name = jsonTagName(raw)
+						tagRaw = raw
+						hasTag = true
 					}
 				}
-				if name == "" && len(f.Names) > 0 {
-					name = f.Names[0].Name
-				}
-				if name == "" || name == "-" {
+				tagName, omitEmpty := jsonTagParts(tagRaw)
+				tagged := hasTag && tagName != ""
+
+				if len(f.Names) > 0 {
+					// ── 具名字段 ──
+					name := tagName
+					if name == "" {
+						name = f.Names[0].Name
+					}
+					if name == "-" {
+						continue
+					}
+					if omitEmpty {
+						conditional = append(conditional, name)
+					} else {
+						always = append(always, name)
+					}
 					continue
 				}
-				out = append(out, name)
+
+				// ── 嵌入字段（★ 匿名字段 ★）──
+				if tagged {
+					// ★ 带 json tag ⇒ ★ 按**具名**处理（★ 不是内联 ★）
+					if tagName == "-" {
+						continue
+					}
+					if omitEmpty {
+						conditional = append(conditional, tagName)
+					} else {
+						always = append(always, tagName)
+					}
+					continue
+				}
+				// ★ 无 tag 的匿名字段 ⇒ ★ encoding/json **内联**它 ⇒ ★ 递归取其键集 ★
+				embedded := embeddedTypeName(f.Type)
+				if embedded == "" {
+					// ★ 跨包类型（★ 本文件里查不到 ★）⇒ ★ 保守不取 ★
+					continue
+				}
+				a, c := goJSONTagsOfStructSeen(file, embedded, seen)
+				always = append(always, a...)
+				conditional = append(conditional, c...)
 			}
 		}
 	}
-	return out
+	return always, conditional
+}
+
+// embeddedTypeName 取嵌入字段的类型名（★ `Foo`／`*Foo` ⇒ `Foo` ★）。
+//
+// ★ 跨包类型（★ `pkg.Foo` ★）⇒ ★ 返回空串（★ 本文件里解析不出它的字段 ★）。
+func embeddedTypeName(expr ast.Expr) string {
+	switch e := expr.(type) {
+	case *ast.Ident:
+		return e.Name
+	case *ast.StarExpr:
+		return embeddedTypeName(e.X)
+	}
+	return ""
+}
+
+// jsonTagParts 从 struct tag 里解析 json 字段名与 omitempty 语义。
+//
+// ★ 返回 (字段名, 是否 omitempty) ★：★ 无 json tag ⇒ ("", false) ★。
+func jsonTagParts(tag string) (name string, omitEmpty bool) {
+	if tag == "" {
+		return "", false
+	}
+	v, ok := reflect.StructTag(tag).Lookup("json")
+	if !ok {
+		return "", false
+	}
+	parts := strings.SplitN(v, ",", 2)
+	name = parts[0]
+	if len(parts) == 2 {
+		for _, opt := range strings.Split(parts[1], ",") {
+			if opt == "omitempty" {
+				omitEmpty = true
+			}
+		}
+	}
+	return name, omitEmpty
 }
 
 // jsonTagName 从 struct tag 里取 json 字段名（★ `json:"k,omitempty"` ⇒ `k` ★）。
 func jsonTagName(tag string) string {
-	v, ok := reflect.StructTag(tag).Lookup("json")
-	if !ok {
-		return ""
-	}
-	for i := 0; i < len(v); i++ {
-		if v[i] == ',' {
-			return v[:i]
-		}
-	}
-	return v
+	name, _ := jsonTagParts(tag)
+	return name
 }
