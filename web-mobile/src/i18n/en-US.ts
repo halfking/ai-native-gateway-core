@@ -546,6 +546,17 @@ export const enUS = {
     successRate: 'Success rate',
     totalTokens: 'Tokens',
     totalCost: 'Cost (USD)',
+    // 2026-11-30 chart round: window trend (usage/v2/trend-series days=1, 5-min buckets)
+    trendTitle: 'Today request trend (5-min buckets)',
+    trendPeak: 'Peak {n}',
+    trendEmpty: 'No trend data yet.',
+    trendDegraded: 'Trend degraded: rollup data unavailable.',
+    trendEnd: 'Last bucket {n}',
+    // Live dynamic summary (graph header over journey queues snapshot)
+    liveSummaryTitle: 'Right now',
+    liveSummaryPending: 'Queued',
+    liveSummaryInFlight: 'In flight',
+    liveSummaryCompleted: 'Done',
     tab: {
       providers: 'Providers',
       models: 'Models',
@@ -926,6 +937,10 @@ export const enUS = {
     notes: 'Notes',
     loadFailed: 'Could not load reconciliation data',
     noBill: 'No provider bill',
+    // 2026-11-30 chart round
+    costDiffLabel: 'Cost diff',
+    segOk: 'Reconciled',
+    perProvider: 'Gateway cost by provider (Top 8)',
   },
   // 运维排障线：请求链路（2026-10-07）
   journey: {
@@ -2227,6 +2242,12 @@ export const enUS = {
     pageSizeNote: '{n} per page; the backend caps at {max} but **falls back** to {n} when the limit is out of range rather than clamping to {max}.',
     prev: 'Previous',
     next: 'Next',
+    // ↓ 2026-11-30 chart round: page overview (no paging to see the whole picture)
+    overviewTitle: 'Page overview (no paging)',
+    overviewHealth: 'Health grade mix',
+    overviewCost: 'Cost Top 8',
+    overviewSessions: 'Sessions Top 8',
+    overviewRequests: 'Requests Top 8',
     // ↓ dynamic keys: order_* (values from ANALYTICS_CLIENT_ORDER_BYS)
   },
   rd: {

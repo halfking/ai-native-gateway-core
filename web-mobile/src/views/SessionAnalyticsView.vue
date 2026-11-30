@@ -1,10 +1,21 @@
 <script setup lang="ts">
 // 客户端和任务画像展示当前请求投影的日期范围及同步时间。
+//
+// 2026-11-30（图表化轮）：
+//   · 列表上方加「本页概览」：健康等级构成 donut（本页行汇总）+
+//     花费/会话数/请求数三条 BarList Top 8 —— 不用翻页就能看全貌；
+//   · 每行的 5 档等级计数从「五个小圆点」升级为**堆叠条**（宽度按计数占比，
+//     计数仍逐档标出）—— 后端不回占比也不回总数，宽度由本行计数归一化，
+//     全零行渲染灰条空态，不画假比例。
+//   ⚠️ 概览只汇总**当前页**（rows），不冒充全集：标题与 rowsDropped 文案
+//      共同把「本页」口径说清楚。
 
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useHyperPage } from '@/hyper'
 import AppIcon from '@/components/common/AppIcon.vue'
 import StatusDot from '@/components/common/StatusDot.vue'
+import DonutChart from '@/components/common/DonutChart.vue'
+import BarList, { type BarItem } from '@/components/common/BarList.vue'
 import { t } from '@/i18n'
 import { fmtInt, fmtUsd, relativeTime } from '@/utils/format'
 import {
@@ -123,6 +134,54 @@ function optionalNum(v: number | null | undefined): string {
   return typeof v === 'number' ? fmtInt(v) : t('sa.noValue')
 }
 
+// ── 2026-11-30 图表化轮：本页概览（免翻页看全貌）──────────────────────────
+
+const GRADE_TONES: Record<string, string> = {
+  a: 'var(--app-success)',
+  b: 'var(--app-info)',
+  c: 'var(--app-warning)',
+  d: 'var(--app-danger)',
+  f: 'var(--app-danger)',
+}
+
+/** 健康等级构成 donut：本页全部行按档计数求和。 */
+const overviewHealthSlices = computed(() => {
+  const sum: Record<string, number> = { a: 0, b: 0, c: 0, d: 0, f: 0 }
+  for (const r of rows.value) {
+    for (const g of gradeKeys()) sum[g.k] = (sum[g.k] ?? 0) + gradeCount(r, g.k)
+  }
+  return gradeKeys()
+    .map((g) => ({ label: g.label, value: sum[g.k] ?? 0, color: GRADE_TONES[g.k] ?? 'var(--app-text-muted)' }))
+})
+
+/** 通用 Top 8 条形（按 selector 取数；空值行跳过）。 */
+function topBars(selector: (r: AnalyticsClientSummary | AnalyticsTaskSummary) => number, format: (v: number) => string): BarItem[] {
+  const items = [...rows.value]
+    .map((r) => ({ key: keyOf(r), v: selector(r) }))
+    .filter((x) => Number.isFinite(x.v) && x.v > 0)
+    .sort((a, b) => b.v - a.v)
+    .slice(0, 8)
+  const max = Math.max(...items.map((x) => x.v), 0)
+  if (max <= 0) return []
+  return items.map((x) => ({
+    label: x.key,
+    valueText: format(x.v),
+    percent: (x.v / max) * 100,
+  }))
+}
+
+const overviewCostBars = computed<BarItem[]>(() => topBars((r) => r.total_cost_usd ?? 0, (v) => fmtUsd(v)))
+const overviewSessionBars = computed<BarItem[]>(() => topBars((r) => r.session_count, (v) => fmtInt(v)))
+const overviewRequestBars = computed<BarItem[]>(() => topBars((r) => r.total_requests, (v) => fmtInt(v)))
+
+/** 行内等级堆叠条的段宽（本行计数归一化；全零行 → null ⇒ 灰条空态）。 */
+function gradeSegments(r: AnalyticsClientSummary | AnalyticsTaskSummary): Array<{ k: string; label: string; tone: string; count: number; widthPct: number }> | null {
+  const counts = gradeKeys().map((g) => ({ ...g, count: gradeCount(r, g.k) }))
+  const total = counts.reduce((s, c) => s + c.count, 0)
+  if (total === 0) return null
+  return counts.map((c) => ({ ...c, tone: c.tone === 'success' && c.k === 'b' ? 'info' : c.tone, widthPct: (c.count / total) * 100 }))
+}
+
 onBeforeUnmount(() => {
   requestVersion++
   rows.value = []
@@ -200,6 +259,37 @@ void load()
       </p>
     </section>
 
+    <!-- ══════ 本页概览（2026-11-30 图表化轮：免翻页看全貌） ══════ -->
+    <section v-if="rows.length && !loading && !error" class="sa__panel" data-testid="sa-overview">
+      <span class="sa__panel-title">{{ t('sa.overviewTitle') }}</span>
+      <div class="sa__overview">
+        <div class="sa__overview-donut">
+          <DonutChart :slices="overviewHealthSlices" :size="120">
+            <span class="sa__overview-donut-label">{{ t('sa.overviewHealth') }}</span>
+          </DonutChart>
+          <ul class="sa__legend">
+            <li v-for="s in overviewHealthSlices" :key="s.label">
+              <span class="sa__legend-dot" :style="{ background: s.color }" />
+              <span class="sa__legend-k">{{ s.label }}</span>
+              <span class="sa__legend-v num">{{ fmtInt(s.value) }}</span>
+            </li>
+          </ul>
+        </div>
+        <div v-if="overviewCostBars.length" class="sa__overview-bars">
+          <p class="sa__overview-bar-title">{{ t('sa.overviewCost') }}</p>
+          <BarList :items="overviewCostBars" />
+        </div>
+        <div v-if="overviewSessionBars.length" class="sa__overview-bars">
+          <p class="sa__overview-bar-title">{{ t('sa.overviewSessions') }}</p>
+          <BarList :items="overviewSessionBars" />
+        </div>
+        <div v-if="overviewRequestBars.length" class="sa__overview-bars">
+          <p class="sa__overview-bar-title">{{ t('sa.overviewRequests') }}</p>
+          <BarList :items="overviewRequestBars" />
+        </div>
+      </div>
+    </section>
+
     <!-- ══════ 列表 ══════ -->
     <section class="sa__panel">
       <p v-if="loading" class="sa__msg">{{ t('common.loading') }}</p>
@@ -261,8 +351,19 @@ void load()
             </span>
           </div>
 
-          <!-- ★★ health_distribution 只有 5 个计数键，没有 total、没有百分比 -->
+          <!-- ★★ health_distribution 只有 5 个计数键，没有 total、没有百分比。
+               2026-11-30：堆叠条按本行计数归一化宽度（计数仍逐档标出）；
+               全零行渲染灰条空态 —— 不画假比例。 -->
           <div class="sa__grades" role="group" :aria-label="t('sa.gradeLabel')">
+            <div v-if="gradeSegments(r)" class="sa__grade-stack" data-testid="sa-grade-stack">
+              <span
+                v-for="seg in gradeSegments(r)"
+                :key="seg.k"
+                class="sa__grade-seg"
+                :style="{ width: `${seg.widthPct}%`, background: GRADE_TONES[seg.k] }"
+              />
+            </div>
+            <div v-else class="sa__grade-stack sa__grade-stack--empty" />
             <span v-for="g in gradeKeys()" :key="g.k" class="sa__grade">
               <StatusDot :tone="g.tone" />
               <span class="sa__grade-k">{{ g.label }}</span>
@@ -356,10 +457,24 @@ void load()
 .sa__cell-v { font-size: 14px; font-weight: 600; }
 .sa__fresh { display: flex; flex-direction: column; gap: 6px; }
 
-.sa__grades { display: flex; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+.sa__grades { display: flex; gap: 10px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
 .sa__grade { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
 .sa__grade-k { font-weight: 600; }
 .sa__grade-v { color: var(--app-text-secondary); }
+
+/* ── 2026-11-30 图表化轮 ──────────────────────────────────────────────── */
+.sa__overview { display: flex; flex-direction: column; gap: 12px; }
+.sa__overview-donut { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.sa__overview-donut-label { font-size: 10px; color: var(--app-text-muted); }
+.sa__legend { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 12px; }
+.sa__legend li { display: inline-flex; align-items: center; gap: 6px; }
+.sa__legend-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.sa__legend-k { font-weight: 600; min-width: 14px; }
+.sa__legend-v { color: var(--app-text-secondary); }
+.sa__overview-bar-title { margin: 0 0 2px; font-size: 12px; color: var(--app-text-muted); }
+.sa__grade-stack { display: flex; width: 100%; height: 8px; border-radius: var(--app-radius-pill); overflow: hidden; background: var(--app-surface-muted); margin-bottom: 6px; }
+.sa__grade-stack--empty { background: var(--app-surface-muted); }
+.sa__grade-seg { height: 100%; }
 
 .sa__meta { font-size: 12px; color: var(--app-text-secondary); margin: 4px 0 0; }
 .sa__row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
