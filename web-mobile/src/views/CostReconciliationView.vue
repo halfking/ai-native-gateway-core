@@ -7,12 +7,23 @@
 // 2. 「查询」按钮原本嵌在 page body 的 `.page__header`，与顶栏标题同排、独占一行；
 //    现在改为顶栏右侧 actions（与 ProvidersView / ConnectionsView 同款），移除页面内那一行。
 // 3. `<header class="page__header">` 同时被砍掉，标题由 AppTopbar 单一来源（06 §7）。
+//
+// 2026-11-30（图表化轮）：汇总从「三个裸数字」升级为「数字 + 图」：
+//   · 双环对比：网关 vs 供应商总费用的 donut（中心放差率读数）；
+//   · 逐供应商费用条形（BarList，一眼看出钱花在谁身上）；
+//   · 差异卡保留数字口径，另加差异构成条（正常/差异较大/无账单 三段占比）。
+//   ⚠️ 差率环的口径：diffDonut 用「供应商侧为 0 而网关有量」的记录把
+//      providerTotal 视作不可信（hasBill=false）——图只画 hasBill 的记录，
+//      无账单供应商走「无账单」段，不参与费用比例，避免把「账单没导入」
+//      画成「供应商费用为 0」。
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { fetchCostReconciliation, type CostReconciliationRecord } from '@/api/costReconciliation'
 import { useHyperPage } from '@/hyper'
 import { useTopbarAction } from '@/components/shell/topbarActions'
 import { t, getLocale } from '@/i18n'
 import AppStateView from '@/components/common/AppStateView.vue'
+import DonutChart from '@/components/common/DonutChart.vue'
+import BarList, { type BarItem } from '@/components/common/BarList.vue'
 import { formatApiError } from '@/utils/errors'
 
 function currentYearMonth(): { year: number; month: number } {
@@ -83,6 +94,53 @@ function money(value: number): string {
 function number(value: number): string { return new Intl.NumberFormat(getLocale()).format(value) }
 function percent(value: number): string { return new Intl.NumberFormat(getLocale(), { style: 'percent', maximumFractionDigits: 2 }).format(value) }
 
+// ── 2026-11-30 图表化轮 ──────────────────────────────────────────────────
+
+/** 双环费用对比：只画 hasBill 的记录（无账单不参与「供应商 0 元」的假比例）。 */
+const billedRecords = computed(() => records.value.filter(hasBill))
+
+const costDonutSlices = computed(() => {
+  const gw = Math.max(totalGatewayCost.value, 0)
+  const pv = Math.max(totalProviderCost.value, 0)
+  if (gw + pv <= 0) return []
+  return [
+    { label: t('reconciliation.gateway'), value: gw, color: 'var(--app-primary)' },
+    { label: t('reconciliation.provider'), value: pv, color: 'var(--app-success)' },
+  ]
+})
+
+/** 中心差率读数：供应商侧全没账单时是「—」，不冒充 0%。 */
+const costDiffText = computed(() => {
+  if (!billedRecords.value.length || totalProviderCost.value === 0) return '—'
+  return percent(totalGatewayCost.value === 0 ? 0 : (totalGatewayCost.value - totalProviderCost.value) / totalProviderCost.value)
+})
+
+/** 差异构成：正常 / 差异较大 / 无账单 三段占比（对齐三张汇总卡的口径）。 */
+const driftSegments = computed(() => {
+  const total = records.value.length
+  if (total === 0) return []
+  const noBill = records.value.length - billedRecords.value.length
+  return [
+    { label: t('reconciliation.segOk'), value: billedRecords.value.length - driftCount.value, color: 'var(--app-success)' },
+    { label: t('reconciliation.driftCount'), value: driftCount.value, color: 'var(--app-warning)' },
+    { label: t('reconciliation.noBill'), value: noBill, color: 'var(--app-surface-muted)' },
+  ].filter((s) => s.value > 0)
+})
+
+/** 逐供应商费用条形（网关口径为主数；hasBill 的加供应商侧副数）。 */
+const costBars = computed<BarItem[]>(() => {
+  const items = [...records.value].sort((a, b) => b.gateway_total_cost - a.gateway_total_cost).slice(0, 8)
+  const max = Math.max(...items.map((r) => r.gateway_total_cost), 0)
+  if (max <= 0) return []
+  return items.map((r) => ({
+    label: t('reconciliation.providerId', { id: r.provider_id }),
+    valueText: money(r.gateway_total_cost),
+    percent: (r.gateway_total_cost / max) * 100,
+    subText: hasBill(r) ? money(r.provider_total_cost) : '—',
+    tone: isDrift(r) ? 'var(--app-warning)' : 'var(--app-primary)',
+  }))
+})
+
 async function load(): Promise<void> {
   aborter?.abort()
   aborter = new AbortController()
@@ -152,6 +210,31 @@ onMounted(() => { void load() })
         <article><span>{{ t('reconciliation.providerTotal') }}</span><strong>{{ records.some((record) => !hasBill(record)) ? '—' : money(totalProviderCost) }}</strong></article>
         <article><span>{{ t('reconciliation.driftCount') }}</span><strong>{{ number(driftCount) }}</strong></article>
       </section>
+
+      <!-- 图表化：双环费用对比 + 逐供应商条形 + 差异构成 -->
+      <section v-if="records.length" class="reconciliation__charts" data-testid="reconciliation-charts">
+        <div class="reconciliation__donut-row">
+          <DonutChart :slices="costDonutSlices" :size="124">
+            <span class="reconciliation__donut-center-label">{{ t('reconciliation.costDiffLabel') }}</span>
+            <span class="reconciliation__donut-center-value num">{{ costDiffText }}</span>
+          </DonutChart>
+          <DonutChart :slices="driftSegments" :size="124">
+            <span class="reconciliation__donut-center-label">{{ t('reconciliation.driftCount') }}</span>
+            <span class="reconciliation__donut-center-value num">{{ number(driftCount) }}</span>
+          </DonutChart>
+        </div>
+        <ul class="reconciliation__legend">
+          <li><span class="reconciliation__dot" style="background: var(--app-primary)" />{{ t('reconciliation.gateway') }}</li>
+          <li><span class="reconciliation__dot" style="background: var(--app-success)" />{{ t('reconciliation.provider') }}</li>
+          <li><span class="reconciliation__dot" style="background: var(--app-warning)" />{{ t('reconciliation.driftCount') }}</li>
+          <li><span class="reconciliation__dot" style="background: var(--app-surface-muted)" />{{ t('reconciliation.noBill') }}</li>
+        </ul>
+        <div v-if="costBars.length" class="reconciliation__bars">
+          <p class="reconciliation__bars-title">{{ t('reconciliation.perProvider') }}</p>
+          <BarList :items="costBars" />
+        </div>
+      </section>
+
       <p v-if="!records.length" class="reconciliation__empty">{{ t('common.empty') }}</p>
       <button v-for="record in records" :key="record.id" type="button" class="reconciliation__card" @click="selected = selected?.id === record.id ? null : record">
         <div class="reconciliation__card-head">
@@ -186,6 +269,18 @@ onMounted(() => { void load() })
 .reconciliation__summary article { display: flex; min-width: 0; flex-direction: column; gap: var(--app-space-2); padding: var(--app-space-3); border: 1px solid var(--app-border-subtle); border-radius: var(--app-radius); background: var(--app-surface); }
 .reconciliation__summary span { color: var(--app-text-muted); font-size: 0.75rem; }
 .reconciliation__summary strong { overflow-wrap: anywhere; font-size: 0.95rem; }
+
+/* ── 2026-11-30 图表化轮 ──────────────────────────────────────────────── */
+.reconciliation__charts { display: flex; flex-direction: column; gap: var(--app-space-3); padding: var(--app-space-3); border: 1px solid var(--app-border-subtle); border-radius: var(--app-radius-lg); background: var(--app-surface); }
+.reconciliation__donut-row { display: flex; justify-content: space-around; gap: var(--app-space-2); flex-wrap: wrap; }
+.reconciliation__donut-center-label { font-size: 0.625rem; color: var(--app-text-muted); }
+.reconciliation__donut-center-value { font-size: 0.95rem; font-weight: 700; color: var(--app-text); }
+.reconciliation__legend { display: flex; flex-wrap: wrap; gap: var(--app-space-3); margin: 0; padding: 0; list-style: none; font-size: 0.75rem; color: var(--app-text-secondary); }
+.reconciliation__legend li { display: inline-flex; align-items: center; gap: 4px; }
+.reconciliation__dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.reconciliation__bars { display: flex; flex-direction: column; gap: var(--app-space-1); }
+.reconciliation__bars-title { margin: 0; font-size: 0.75rem; color: var(--app-text-muted); }
+
 .reconciliation__card { width: 100%; padding: var(--app-space-3); border: 1px solid var(--app-border); border-radius: var(--app-radius); background: var(--app-surface); color: var(--app-text); text-align: start; }
 .reconciliation__card-head, .reconciliation__costs { display: flex; align-items: center; justify-content: space-between; gap: var(--app-space-2); }
 .reconciliation__costs { justify-content: flex-start; flex-wrap: wrap; margin-top: var(--app-space-2); color: var(--app-text-secondary); font-size: 0.8125rem; }

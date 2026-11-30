@@ -396,6 +396,52 @@ describe('★★ tasks 维度多显示 clients_used', () => {
 })
 
 // ────────────────────────────────────────────────────────────────────────
+describe('★★★ 2026-11-30 图表化轮：本页概览', () => {
+  it('概览渲染健康 donut + 三条 Top 8 BarList（数据来自本页行汇总）', async () => {
+    cMock.mockResolvedValue(clientsBody({
+      clients: [
+        clientRow({ client_id: 'cli-big', total_cost_usd: 30, session_count: 9, total_requests: 200 }),
+        clientRow({ client_id: 'cli-small', total_cost_usd: 10, session_count: 3, total_requests: 50 }),
+      ],
+    }))
+    const w = await mountView()
+    const ov = w.find('[data-testid="sa-overview"]')
+    expect(ov.exists()).toBe(true)
+    expect(ov.find('.donut__svg').exists()).toBe(true)
+    // 概览图例：A 档计数 10+10=20
+    expect(ov.text()).toContain('20')
+    // 三条 BarList 各自渲染，最大值行首
+    const barLists = ov.findAll('.barlist__row')
+    expect(barLists.length).toBe(6) // 2 行 × 3 条
+    expect(ov.text()).toContain('cli-big')
+  })
+
+  it('全零健康行渲染灰条空态（不画假比例）', async () => {
+    cMock.mockResolvedValue(clientsBody({ clients: [clientRow({ health_distribution: { a: 0, b: 0, c: 0, d: 0, f: 0 } })] }))
+    const w = await mountView()
+    expect(w.find('.sa__grade-stack--empty').exists()).toBe(true)
+    expect(w.find('[data-testid="sa-grade-stack"]').exists()).toBe(false)
+  })
+
+  it('有计数的行渲染堆叠条（宽度 > 0 的段）', async () => {
+    const w = await mountView()
+    const stack = w.find('[data-testid="sa-grade-stack"]')
+    expect(stack.exists()).toBe(true)
+    const segs = stack.findAll('.sa__grade-seg')
+    // 5 段全渲染（零计数段宽 0），非零段 3 个（a=10 b=2 c=1）
+    expect(segs.length).toBe(5)
+    const nonzero = segs.filter((s) => !(s.attributes('style') ?? '').includes('width: 0%'))
+    expect(nonzero.length).toBe(3)
+  })
+
+  it('加载失败/空列表不渲染概览', async () => {
+    cMock.mockRejectedValue(new Error('boom'))
+    const w = await mountView()
+    expect(w.find('[data-testid="sa-overview"]').exists()).toBe(false)
+  })
+})
+
+// ────────────────────────────────────────────────────────────────────────
 describe('★ R1 触控尺寸', () => {
   it('★ chip 与翻页按钮都用 sa__* 类（样式受 touch-target 门禁管）', async () => {
     const w = await mountView()
