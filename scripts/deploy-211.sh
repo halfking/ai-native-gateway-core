@@ -103,6 +103,18 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 #
 # 退出码 78（EX_CONFIG）：配置错误，与「闸门测试红」的退出码区分开。
 if (( BASH_VERSINFO[0] < 4 )); then
+  # ★★★ **当场探测本机真实可用的 bash ≥ 4**（★ 2026-12-01 实测修 ★★★
+  #   ★ 起因：★ 下面提示里写的 `~/sdk/bash5/bin/bash` **在本机并不存在**
+  #     ⇒ ★ 运维照着提示敲 ⇒ **exit 127（命令找不到）** ⇒ ★ 而用 macOS 自带的
+  #       /bin/bash 启动 ⇒ 会被本守卫拦成 **exit 78** ⇒ ⇒ ★ **两条路都走不通**
+  #       （★ 本机真 bash5 在 /opt/homebrew/bin/bash ＝ 5.3.9 ★）
+  #   ⇒ ⇒ ★ 提示必须给出**当场验证过「存在且版本 ≥ 4」**的那个路径，
+  #       而不是打一个可能不存在的路径（★ 守卫的价值是「给出可执行的下一步」★）。
+  _bash5_hint=""
+  for _c in /opt/homebrew/bin/bash /usr/local/bin/bash "$HOME/sdk/bash5/bin/bash"; do
+    [[ -n "$_c" && -x "$_c" ]] || continue
+    if "$_c" -c '(( BASH_VERSINFO[0] >= 4 ))' 2>/dev/null; then _bash5_hint="$_c"; break; fi
+  done
   cat >&2 <<EOF
 [deploy-211] 需要 bash >= 4，当前是 ${BASH_VERSION:-未知}（${BASH:-bash}）
 
@@ -110,7 +122,7 @@ if (( BASH_VERSINFO[0] < 4 )); then
   \`declare -A\` 关联数组；bash 3.2（macOS 自带 /bin/bash）不支持它。
 
   macOS 上的正确用法（用本机已装的 bash5）：
-    ~/sdk/bash5/bin/bash scripts/deploy-211.sh [args...]
+    ${_bash5_hint:-~/sdk/bash5/bin/bash} scripts/deploy-211.sh [args...]
 
   Linux 上 /bin/bash 已 >= 4，直接 bash scripts/deploy-211.sh 即可。
 EOF
