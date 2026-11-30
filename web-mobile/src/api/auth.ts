@@ -51,7 +51,7 @@ export function login(
   options?: RequestOptions & LoginOptions,
 ): Promise<LoginResponse> {
   // ⚠️ 2026-10-11 实测缺陷（iOS 模拟器端到端登录卡死）：自适应验证码是**成对**
-  // 契约 —— 后端 verifyLoginCaptcha（admin/auth_captcha.go:471-481）只在
+  // 契约 —— 后端 `verifyLoginCaptcha`（admin/auth_captcha.go:471-481）只在
   // `captcha_id` 与 `captcha_code` **同时非空**时才认为「用户提交了验证码」；
   // 只带 id 不带答案会直接被判 captcha_invalid。
   // 而页面 onMounted 总会先取一张码 ⇒ `captchaId` **永远非空**，于是旧实现

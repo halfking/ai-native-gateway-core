@@ -4,7 +4,7 @@
 // GET /api/admin/report-rollup/summary     → { report: GrainReport }
 // GET /api/admin/report-rollup/dimensions → { dimensions: {…} }
 //
-// 权限：★★ **superAdmin 档**（`admin/handler.go:1086`
+// 权限：★★ **`superAdmin` 档**（`admin/handler.go:1086`
 //   `mux.HandleFunc("/api/admin/report-rollup/", h.superAdmin(h.handleReportRollup))`）
 //   且**整个前缀带尾斜杠**都是这一档 ⇒ 抽屉席须设 `requiresRole: 'super_admin'`，
 //   并同步 `src/components/shell/AppDrawer.spec.ts` 的排序白名单。

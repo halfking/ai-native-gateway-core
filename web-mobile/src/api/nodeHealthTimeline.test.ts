@@ -143,7 +143,7 @@ describe('常量对齐后端字面量', () => {
   })
 
   it('事件上限是 200', () => {
-    // node_health.go:21 nodeHealthTimelineCap = 200
+    // node_health.go:21 `nodeHealthTimelineCap` = 200
     expect(NODE_TIMELINE_EVENTS_CAP).toBe(200)
   })
 

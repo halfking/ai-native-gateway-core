@@ -563,7 +563,7 @@ export function maasOrdersMaybeMore(items: MaasOrder[], limit: number): boolean 
 //       ⇒ 页面**不许**说「这就是配置的模态」。
 //
 // (22) ★★★★ `vendor` 也与 admin 档**不同源**：public 走 `catalog.ResolveVendor`
-//     （display.go:118）：dbVendor → familyVendor 映射 → **按名字推断** →
+//     （display.go:118）：dbVendor → `familyVendor` 映射 → **按名字推断** →
 //     HumanizeFamilyID → 字面量「其他」。★ 比 admin 档**多一层「按名字推断」**。
 //
 // (23) ★★★★★★ `/api/maas/wallet` 是**裸对象**（无包装键），且：
