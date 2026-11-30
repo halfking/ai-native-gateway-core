@@ -3470,6 +3470,7 @@ export const zhCN = {
     categoryLabel: '分类',
     dangerLabel: '风险档',
     dangerUnknown: '未声明',
+    dangerLevel: { safe: '安全', warning: '有影响', dangerous: '危险', breaking: '破坏性' },
     toggleLabel: '可否切换',
     canToggleYes: '可',
     canToggleNo: '否（被依赖挡住）',
@@ -4428,7 +4429,7 @@ sctx: {
     filter: { source: '条目来源', enabled: '启用状态', all: '全部', enabledOnly: '仅启用', disabledOnly: '仅停用' },
     source: { seed: '种子', manual: '手工录入', pi_analysis: 'PI 分析', refinement: '精化' },
     plan: { script: '脚本方案', api: 'API 方案', prompt: '提示词方案' },
-    status: { running: '执行中', success: '成功', failed: '失败', skipped: '跳过' },
+    status: { succeeded: '成功', failed: '失败', skipped: '跳过', awaiting_approval: '待审批', no_action: '无需动作' },
     trigger: { standard: '标准触发', auto_analyze: '自动分析', manual: '手动', refinement: '精化' },
     stats: {
       title: '统计与链路',

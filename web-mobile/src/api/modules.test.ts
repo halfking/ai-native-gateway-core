@@ -83,7 +83,7 @@ function mod(over: Record<string, unknown> = {}): ModuleWithStatus {
     setting_key: 'compression.enabled',
     config_keys: ['compression.mode', 'compression.window_fraction'],
     docs_url: '/admin/compression',
-    danger_level: 'warning',
+    danger_level: 1,
     enabled: false,
     source: 'db',
     can_toggle_enabled: true,
@@ -387,11 +387,12 @@ describe('★★ 其它判读', () => {
     expect(moduleRequiredDepNames(mod())).toEqual([])
   })
 
-  it('★★ danger_level 分档；枚举外的按未知', () => {
-    expect(moduleDangerTone('danger')).toBe('danger')
-    expect(moduleDangerTone('warning')).toBe('warning')
-    expect(moduleDangerTone('info')).toBe('muted')
-    expect(moduleDangerTone('')).toBe('muted')
+  it('★★ danger_level 分档（后端 settings.DangerLevel int 0..3）；枚举外的按未知', () => {
+    expect(moduleDangerTone(3)).toBe('danger')
+    expect(moduleDangerTone(2)).toBe('danger')
+    expect(moduleDangerTone(1)).toBe('warning')
+    expect(moduleDangerTone(0)).toBe('muted')
+    expect(moduleDangerTone(9)).toBe('muted')
   })
 
   it('★★ capabilities 为空数组', () => {
