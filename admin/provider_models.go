@@ -157,7 +157,7 @@ func (h *Handler) clearProviderModels(w http.ResponseWriter, r *http.Request, pr
 
 	deleted, err := modelcatalog.ClearProviderBindings(ctx, h.db, providerID)
 	if err != nil {
-		writeInternalErr(w, "clear failed", err)
+		writeInternalWriteErr(w, "clear failed", err)
 		return
 	}
 

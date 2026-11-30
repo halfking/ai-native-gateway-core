@@ -1765,7 +1765,7 @@ func (h *Handler) handleRoutingCandidateBindingReorder(w http.ResponseWriter, r 
 		return
 	}
 	if err := applyReorderUpdate(ctx, tx, scope, req.Items); err != nil {
-		writeInternalErr(w, "apply reorder failed", err)
+		writeInternalWriteErr(w, "apply reorder failed", err)
 		return
 	}
 	// The trigger fired by applyReorderUpdate has already advanced
@@ -1794,7 +1794,7 @@ func (h *Handler) handleRoutingCandidateBindingReorder(w http.ResponseWriter, r 
 	}
 	if err := logAuditExec(ctx, tx, actor,
 		"routing_candidate_binding_reorder", auditDetail); err != nil {
-		writeInternalErr(w, "audit insert failed", err)
+		writeInternalWriteErr(w, "audit insert failed", err)
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {

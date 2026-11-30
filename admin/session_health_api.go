@@ -129,7 +129,7 @@ func (h *Handler) HandleRecomputeSessionHealth(w http.ResponseWriter, r *http.Re
 
 	// 写入数据库
 	if err := h.updateSessionHealth(ctx, gwSessionID, health); err != nil {
-		writeInternalErr(w, "update failed", err)
+		writeInternalWriteErr(w, "update failed", err)
 		return
 	}
 

@@ -90,7 +90,7 @@ func (h *Handler) clearCredentialModels(w http.ResponseWriter, r *http.Request, 
 
 	deleted, err := modelcatalog.ClearCredentialBindings(ctx, h.db, credentialID, includeProtected)
 	if err != nil {
-		writeInternalErr(w, "clear failed", err)
+		writeInternalWriteErr(w, "clear failed", err)
 		return
 	}
 	var protectedKept int
@@ -128,7 +128,7 @@ func (h *Handler) createCredentialModel(w http.ResponseWriter, r *http.Request, 
 	if canonicalID == nil {
 		id, _, err := discovery.EnsureCanonicalAndAliases(ctx, h.refreshDB(), stdName, "manual")
 		if err != nil {
-			writeInternalErr(w, "ensure canonical failed", err)
+			writeInternalWriteErr(w, "ensure canonical failed", err)
 			return
 		}
 		canonicalID = &id

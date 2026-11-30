@@ -107,7 +107,7 @@ func (h *Handler) handleCreateTeam(w http.ResponseWriter, r *http.Request, repo 
 	}
 
 	if err := repo.CreateTeam(ctx, tx, newTeam); err != nil {
-		writeInternalErr(w, "failed to create team", err)
+		writeInternalWriteErr(w, "failed to create team", err)
 		return
 	}
 
@@ -278,7 +278,7 @@ func (h *Handler) handleUpdateTeam(w http.ResponseWriter, r *http.Request, repo 
 	t.Description = req.Description
 
 	if err := repo.UpdateTeam(ctx, tx, t); err != nil {
-		writeInternalErr(w, "failed to update team", err)
+		writeInternalWriteErr(w, "failed to update team", err)
 		return
 	}
 
@@ -327,7 +327,7 @@ func (h *Handler) handleDeleteTeam(w http.ResponseWriter, r *http.Request, repo 
 	}
 
 	if err := repo.DeleteTeam(ctx, tx, teamID); err != nil {
-		writeInternalErr(w, "failed to delete team", err)
+		writeInternalWriteErr(w, "failed to delete team", err)
 		return
 	}
 
@@ -419,7 +419,7 @@ func (h *Handler) handleAddTeamMember(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "user already in team")
 			return
 		}
-		writeInternalErr(w, "failed to add member", err)
+		writeInternalWriteErr(w, "failed to add member", err)
 		return
 	}
 
@@ -502,7 +502,7 @@ func (h *Handler) handleRemoveTeamMember(w http.ResponseWriter, r *http.Request)
 			writeError(w, http.StatusNotFound, "member not found")
 			return
 		}
-		writeInternalErr(w, "failed to remove member", err)
+		writeInternalWriteErr(w, "failed to remove member", err)
 		return
 	}
 
@@ -661,7 +661,7 @@ func (h *Handler) handleUpsertTeamBudget(w http.ResponseWriter, r *http.Request,
 	}
 
 	if err := repo.UpsertTeamBudget(ctx, tx, budget); err != nil {
-		writeInternalErr(w, "failed to upsert budget", err)
+		writeInternalWriteErr(w, "failed to upsert budget", err)
 		return
 	}
 

@@ -365,7 +365,7 @@ func (h *Handler) handleForceRecoverSingle(w http.ResponseWriter, r *http.Reques
 			writeError(w, http.StatusNotFound, "credential not found or not active")
 			return
 		}
-		writeInternalErr(w, "force-recover failed", err)
+		writeInternalWriteErr(w, "force-recover failed", err)
 		return
 	}
 

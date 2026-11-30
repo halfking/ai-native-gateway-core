@@ -68,7 +68,7 @@ func (h *Handler) handleRecordingConsentPut(w http.ResponseWriter, r *http.Reque
 	}
 	wasOn := settings.RecordingConsentEnabled(tid)
 	if _, err := store.SetTenant(tid, settings.KeySessionRecordingConsent, *body.Consent); err != nil {
-		writeInternalErr(w, "save consent failed", err)
+		writeInternalWriteErr(w, "save consent failed", err)
 		return
 	}
 	gen := settings.RecordingConsentGeneration(tid)
@@ -85,7 +85,7 @@ func (h *Handler) handleRecordingConsentPut(w http.ResponseWriter, r *http.Reque
 		var err error
 		cleared, err = h.clearSessionBodies(r.Context(), tid)
 		if err != nil {
-			writeInternalErr(w, "clear bodies failed", err)
+			writeInternalWriteErr(w, "clear bodies failed", err)
 			return
 		}
 	}
@@ -105,7 +105,7 @@ func (h *Handler) handleRecordingConsentClear(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if _, err := store.SetTenant(tid, settings.KeySessionRecordingConsent, false); err != nil {
-		writeInternalErr(w, "disable consent failed", err)
+		writeInternalWriteErr(w, "disable consent failed", err)
 		return
 	}
 	gen, err := settings.BumpRecordingConsentGeneration(store, tid)
@@ -115,7 +115,7 @@ func (h *Handler) handleRecordingConsentClear(w http.ResponseWriter, r *http.Req
 	}
 	cleared, err := h.clearSessionBodies(r.Context(), tid)
 	if err != nil {
-		writeInternalErr(w, "clear bodies failed", err)
+		writeInternalWriteErr(w, "clear bodies failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
