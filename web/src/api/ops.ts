@@ -763,35 +763,8 @@ export async function getLicenseStatus(): Promise<LicenseStatus> {
 // Ops Overview Bundle (single round-trip)
 // ────────────────────────────────────────────────────────────────────────────
 
-export interface OpsOverviewBundle {
-  generated_at?: string
-  center_stats?: CenterStats
-  region_stats?: RegionStats[]
-  deployment_nodes?: CenterInstance[]
-  data_plane_tables?: Record<string, number>
-  license_total?: number
-  offline_requests?: OfflineActivationRequest[]
-  fault_stats?: Pick<FaultStats, 'open_events'>
-  recent_faults?: { events: FaultEvent[]; total: number }
-  recent_upgrades?: { items: UpgradeLog[]; total: number }
-  download_stats?: {
-    today_downloads: number
-    week_downloads: number
-    total_downloads: number
-    supporter_count: number
-  }
-}
-
-export interface RegionStats {
-  region: string
-  total_instances: number
-  online_instances: number
-  offline_instances: number
-  degraded_instances: number
-  last_heartbeat?: string
-  missing?: boolean
-}
-
-export async function getOpsOverviewBundle(): Promise<OpsOverviewBundle> {
-  return req<OpsOverviewBundle>('GET', '/api/admin/ops/overview')
-}
+// ★ 2026-12-01 L211：`OpsOverviewBundle` / `getOpsOverviewBundle` / 本文件那份
+//   `RegionStats` 已删除 —— ★ 全仓**零消费者**（★ 含 barrel 再导出 ★），
+//   且它们是 `/api/admin/ops/overview` 的**第二份死声明**（★ 同端点已有
+//   `web/src/api/opsOverview.ts` 一份、★ 且那一份已与 Go 真源对齐 ★）。
+//   ★ ⇒ 同一端点只留一份声明（★ Canonical Implementation ★）。
