@@ -147,12 +147,12 @@ export function extractTokensPos(line: string, excluded: Set<string>): TokenPos[
   }
   for (const m of line.matchAll(ENDPOINT)) add('endpoint', m[0], m.index, m.index + m[0].length)
   for (const m of line.matchAll(TICKED)) {
-    const raw = m[1]
+    const raw = m[1]!
     const v = raw.slice(raw.lastIndexOf('.') + 1)
     add('ident', v, m.index, m.index + m[0].length)
   }
   for (const m of line.matchAll(DOTTED)) {
-    const raw = m[1]
+    const raw = m[1]!
     const v = raw.slice(raw.lastIndexOf('.') + 1)
     add('ident', v, m.index, m.index + m[0].length)
   }
@@ -188,7 +188,7 @@ export function scanRefs(text: string, fileLabel: string): Ref[] {
   const out: Ref[] = []
   text.split('\n').forEach((line, i) => {
     const bases = new Set<string>()
-    for (const m of line.matchAll(REF)) bases.add(baseNameOf(m[1]))
+    for (const m of line.matchAll(REF)) bases.add(baseNameOf(m[1]!))
     const positions: { ref: Ref; start: number; end: number }[] = []
     for (const m of line.matchAll(REF)) {
       const from = Number(m[2])
@@ -198,7 +198,7 @@ export function scanRefs(text: string, fileLabel: string): Ref[] {
           file: fileLabel,
           line: i + 1,
           raw: m[0],
-          goFile: m[1],
+          goFile: m[1]!,
           from,
           to,
           tokens: [],
@@ -218,7 +218,7 @@ export function scanRefs(text: string, fileLabel: string): Ref[] {
         }
       })
       if (best >= 0) {
-        positions[best].ref.tokens.push({ kind: tp.kind, value: tp.value })
+        positions[best]!.ref.tokens.push({ kind: tp.kind, value: tp.value })
       }
     }
     for (const rp of positions) out.push(rp.ref)
@@ -329,11 +329,11 @@ function resolve(ref: Ref): { target: string; reason: string } {
   for (let start = 1; start < parts.length; start++) {
     const suf = parts.slice(start).join('/')
     const hits = BY_SUFFIX.get(suf) ?? []
-    if (hits.length === 1) return { target: hits[0], reason: '唯一后缀' }
+    if (hits.length === 1) return { target: hits[0]!, reason: '唯一后缀' }
     if (hits.length > 1) return disambiguate(ref, hits, '后缀多候选')
   }
   const cands = byBase(norm.slice(norm.lastIndexOf('/') + 1))
-  if (cands.length === 1) return { target: cands[0], reason: '唯一 basename' }
+  if (cands.length === 1) return { target: cands[0]!, reason: '唯一 basename' }
   if (cands.length > 1) return disambiguate(ref, cands, 'basename 多候选')
   return { target: '', reason: '无此文件' }
 }
@@ -471,7 +471,7 @@ export function loadLedger(): LedgerEntry[] {
     const line = raw.replace(/\r$/, '')
     if (!line.trim() || line.trim().startsWith('#')) continue
     const parts = line.split('\t')
-    const key = parts[0].trim()
+    const key = (parts[0] ?? '').trim()
     if (!key) continue
     out.push({ key, note: (parts[1] ?? '').trim() })
   }
@@ -552,7 +552,7 @@ describe('③ 量具自证', () => {
     markFile('admin/logs.go')
     const refs = scanRefs('// 见 admin/logs.go:1 的 `handleModelIntegrity`\n', 'api/__synthetic__.ts')
     expect(refs).toHaveLength(1)
-    const f = judge(refs[0])
+    const f = judge(refs[0]!)
     expect(f.bucket, '抓到引用却判成「不是漂移」⇒ 判据没牙').toBe('漂移(符号不在被引文件)')
     // ★ 弱判据（★ 「文件存在即通过」）会放过它 ⇒ ★★ 这道判据不是白写的。
     expect(existsSync(join(ROOT, 'admin', 'logs.go'))).toBe(true)
@@ -561,7 +561,7 @@ describe('③ 量具自证', () => {
   it('③-2 符号在被引文件里时绝不能判漂移（★ 假红比没门更坏）', () => {
     markFile('admin/handler.go')
     const refs = scanRefs('// 见 admin/handler.go:1 的 `handleModelIntegrity`\n', 'api/__synthetic__.ts')
-    const f = judge(refs[0])
+    const f = judge(refs[0]!)
     expect(f.bucket).not.toBe('漂移(符号不在被引文件)')
   })
 
@@ -571,7 +571,7 @@ describe('③ 量具自证', () => {
       '// 见 admin/handler.go:1 的 `requiresRoleXyzNotAGoSymbol`\n',
       'api/__synthetic__.ts',
     )
-    const f = judge(refs[0])
+    const f = judge(refs[0]!)
     expect(f.bucket).toBe('无复合锚')
   })
 })
