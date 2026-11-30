@@ -4,7 +4,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27+-00ADD8.svg)](https://golang.org)
-[![Version](https://img.shields.io/badge/version-2.5.x-green.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.6.x-green.svg)](CHANGELOG.md)
 
 [English](README.md) | **简体中文** | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [العربية](README.ar.md)
 
@@ -364,7 +364,7 @@ GOOS=windows GOARCH=arm64  go build -o dist/llm-gw-installer-windows-arm64.exe .
 | 5. 目录结构 | full | full（db/data 与 redis/data 目录仍创建但不使用） |
 | 6. `compose.yml` | 3 服务 | **剥离 `kx-citus` + `kx-redis`**；gateway 移除 `depends_on` 与 PG/Redis env |
 | 7. 启动容器 | 3 容器 | **仅 `kx-llm-gateway-go`** |
-| 8. 数据库初始化 | 等待 PG ready + `InitSchema`（407 startup 迁移） | **跳过**（SQLite 自动建表） |
+| 8. 数据库初始化 | 等待 PG ready + `InitSchema`（431 startup 迁移） | **跳过**（SQLite 自动建表） |
 | 9. 健康检查 | 5 项全检 | 仅容器 + `/healthz`；PG/Redis/Schema 在报告中强制显示 ✅ |
 
 **新增 install flags**
