@@ -68,6 +68,9 @@ const { calls, ctrl, mockApi } = vi.hoisted(() => {
   const stats = {
     requests: 2,
     priced_requests: 1,
+    // ★ 三段口径：有价 1 ＋ 零值 0 ＋ 未计价 1 ＝ 总行数 2
+    zero_cost_requests: 0,
+    unpriced_requests: 1,
     total_cost_usd: 0.25,
     avg_cost_usd: 0.25,
     p50_cost_usd: 0.25,
@@ -119,6 +122,8 @@ const i18n = createI18n({
           statsAvgCost: '平均成本', statsP95Cost: 'P95 成本', statsMaxCost: '最高成本',
           statsTotalCost: '成本合计', statsCoverage: '计价覆盖', statsCredits: '积分合计',
           statsCache: '缓存 (读/写)',
+          statsBreakdown: '成本构成', pricedShort: '有价', zeroShort: '零值',
+          statsCreditsScope: '仅计费租户计量',
           table: { time: '时间', credential: '凭据', clientModel: '模型', result: '结果', errorKind: '错误', tokens: 'Token', cache: '缓存', cost: '费用', credits: '积分', latency: '延迟' },
         },
       },
@@ -182,6 +187,23 @@ describe('LogsTab：成本可见性', () => {
     // 第二行未计价 ⇒ 「未计价」，且**不得**出现 $0.0000
     expect(rows[1].text()).toContain('未计价')
     expect(rows[1].text()).not.toContain('$0.0000')
+  })
+
+  it('统计条给出成本构成三段（有价/零值/未计价），把「覆盖率 50%」说完整', async () => {
+    const w = await factory()
+    const bar = w.find('.cost-stats')
+    expect(bar.text()).toContain('成本构成')
+    // ★ 三段必须都出现：否则「1 / 2」只说明有一半没计价，
+    //   却不说明那另一半是「零值」还是「未计价」⇒ 读不懂。
+    expect(bar.text()).toContain('1 有价')
+    expect(bar.text()).toContain('0 零值')
+    expect(bar.text()).toContain('1 未计价')
+  })
+
+  it('积分格标出「仅计费租户计量」（default 租户不扣积分，不是没有这个数）', async () => {
+    const w = await factory()
+    const bar = w.find('.cost-stats')
+    expect(bar.text()).toContain('仅计费租户计量')
   })
 
   it('行里带积分与缓存两列', async () => {

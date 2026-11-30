@@ -575,6 +575,10 @@ export default {
     statsCoverage: "Con precio",
     statsCredits: "Créditos totales",
     statsCache: "Caché (lectura/escritura)",
+    statsBreakdown: "Desglose de coste",
+    pricedShort: "con precio",
+    zeroShort: "cero",
+    statsCreditsScope: "solo tenants facturados",
   },
   diag: {
     runFull: "Ejecutar diagnóstico completo",
