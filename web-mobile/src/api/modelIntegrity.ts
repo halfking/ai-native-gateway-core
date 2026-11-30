@@ -58,7 +58,7 @@ export interface ModelIntegritySummaryResponse {
   hours: number
 }
 
-/** 后端默认 100、硬上限 500（model_integrity.go:94-100，超了静默 clamp）。 */
+/** 后端默认 100、硬上限 500（admin/model_integrity.go:94-100，超了静默 clamp）。 */
 export const MODEL_INTEGRITY_MAX_LIMIT = 500
 
 export interface ModelIntegrityParams {

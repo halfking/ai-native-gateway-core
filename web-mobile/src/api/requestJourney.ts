@@ -10,9 +10,9 @@ import { req, type RequestOptions } from './client'
 // 排障时「这条失败了」是日志给的，「它为什么失败 / 中途换了哪个节点」只有 journey 给。
 //
 // 鉴权：两条都是 `requestJourneyWrapAdmin` = `AdminMiddleware`
-//（cmd/gateway/main.go:7169-7172 → main_admin_wrappers.go:26-30）。
+//（cmd/gateway/main.go:7169-7172 → cmd/gateway/main_admin_wrappers.go:26-30）。
 // ★ `AdminMiddleware` 只做认证（admin/auth.go:76），**不校验角色** ⇒ tenant_admin 可用。
-//   唯一例外是 queues 的 `scope=all`，它自己判 super_admin（request_journey.go:41-44）。
+//   唯一例外是 queues 的 `scope=all`，它自己判 super_admin（admin/request_journey.go:41-44）。
 //
 // ⚠️★ 本模块最容易踩的三个坑，都不是「写错了会报错」而是「写错了会静默骗人」：
 //
@@ -20,15 +20,15 @@ import { req, type RequestOptions } from './client'
 //     **不是** `degraded`（本仓库其它面用的是 `degraded`，见 usage / board）。
 //     写 `if (r.degraded)` 永远为假 ⇒ 降级被显示成「真的没有请求」。
 //
-// (2) 详情端点**不是靠 404 表示"没有"**。request_journey.go:265-268 的条件是
+// (2) 详情端点**不是靠 404 表示"没有"**。admin/request_journey.go:265-268 的条件是
 //     `journey == nil && observation_status != observation_degraded` 才 404。
 //     ⇒ 降级且无数据时返回的是 **200 + 没有 journey 字段**。
 //     所以「找不到」和「看不到」是两种状态，UI 必须分开呈现。
 //
 // (3) 后端错误信封是 `{"error": {"message": "...", "type": "admin_error"}}`
-//     （request_journey.go:287-291），**不是** `{"error": "..."}`。
+//     （admin/request_journey.go:287-291），**不是** `{"error": "..."}`。
 
-/** 队列视图。后端对非法值直接 400（request_journey.go:226），所以类型收窄到字面量。 */
+/** 队列视图。后端对非法值直接 400（admin/request_journey.go:226），所以类型收窄到字面量。 */
 export type JourneyView = 'total' | 'models' | 'nodes'
 
 /** 三态过滤。非法值 400（:152）；空 = 不过滤。 */
@@ -252,7 +252,7 @@ export function fetchJourneyDetail(
   params?: { tenant?: string },
   options?: RequestOptions,
 ): Promise<JourneyDetailResponse> {
-  // 后端对空 / 含 / 的 request_id 返回 400（request_journey.go:257-260），必须转义。
+  // 后端对空 / 含 / 的 request_id 返回 400（admin/request_journey.go:257-260），必须转义。
   const id = encodeURIComponent(requestId ?? '')
   const qs = new URLSearchParams()
   if (params?.tenant) qs.set('tenant', params.tenant)

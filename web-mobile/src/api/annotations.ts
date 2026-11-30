@@ -282,7 +282,7 @@ export function fetchSamples(
   options?: RequestOptions,
 ): Promise<SamplesResponse> {
   if (q?.strategy !== undefined && !samplesStrategyValid(q.strategy)) {
-    // ★ 前端先拦一道：后端会 400（annotation_handler.go:198-200），
+    // ★ 前端先拦一道：后端会 400（admin/annotation_handler.go:198-200），
     //   而一个 400 的往返对用户毫无价值。
     return Promise.reject(new Error(`采样策略非法：${String(q.strategy)}`))
   }

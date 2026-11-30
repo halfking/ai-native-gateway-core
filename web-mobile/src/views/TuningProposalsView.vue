@@ -11,7 +11,7 @@
 // ⚠️★ 四个后端语义决定了 UI 的做法：
 //
 // (1) ★ **status / category 是 allowlist，非法值 400**
-//     （auto_route_tuning.go:188 / :193）。空串 = 不过滤，是合法值。
+//     （admin/auto_route_tuning.go:188 / :193）。空串 = 不过滤，是合法值。
 //     ⇒ 筛选器只能是**固定 chip**，绝不能是自由输入框 —— 用户手输一个
 //     `pending `（带空格）或 `Pending` 就会吃 400，而后端**不做** TrimSpace
 //     和 ToLower（对比 analytics 的 window 用 strings.ToLower，两处不同）。

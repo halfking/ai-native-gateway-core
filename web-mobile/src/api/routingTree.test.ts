@@ -52,7 +52,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** ★ 逐字照抄 routing.go:2297-2313 的 credentialEntry。 */
+/** ★ 逐字照抄 admin/routing.go:2297-2313 的 credentialEntry。 */
 function cred(over: Record<string, unknown> = {}) {
   return {
     credential_id: 9,
@@ -73,7 +73,7 @@ function cred(over: Record<string, unknown> = {}) {
   } as unknown as ModelTreeCredential
 }
 
-/** ★ 逐字照抄 routing.go:2297-2330 的完整树。 */
+/** ★ 逐字照抄 admin/routing.go:2297-2330 的完整树。 */
 function treeFull(over: Record<string, unknown> = {}) {
   return {
     featured: ['gpt-4o'],
@@ -112,7 +112,7 @@ function treeFull(over: Record<string, unknown> = {}) {
   } as unknown as ModelTreeFullResponse
 }
 
-/** ★ 逐字照抄 routing.go:2462-2471 的裁剪树 + readonly 标记。 */
+/** ★ 逐字照抄 admin/routing.go:2462-2471 的裁剪树 + readonly 标记。 */
 function treeSimple(over: Record<string, unknown> = {}) {
   return {
     featured: ['gpt-4o'],

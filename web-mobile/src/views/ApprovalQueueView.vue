@@ -24,7 +24,7 @@
 //
 // (1) ★★★★★ **`total` 不是真实总数**，它是**本页条数**：
 //      `total := len(records)` 而 `records` 已带 Limit/Offset
-//      （approval_handler.go:348-350）。连带 `total_pages` **恒为 1**。
+//      （api/approval_handler.go:348-350）。连带 `total_pages` **恒为 1**。
 //      ⇒ UI 显示的是「本页 N 条」，不是「共 N 条」；
 //      ⇒ 翻页判据**不能**用 `total_pages`，只能用「本页取满」。
 //

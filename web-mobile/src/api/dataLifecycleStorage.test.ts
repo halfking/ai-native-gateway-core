@@ -81,7 +81,7 @@ function lastUrl(): string {
   return String(fetchMock.mock.calls[0]![0])
 }
 
-// ── 夹具（逐字照抄后端 struct 的键集，data_lifecycle_storage.go:39-128） ──────
+// ── 夹具（逐字照抄后端 struct 的键集，admin/data_lifecycle_storage.go:39-128） ──────
 
 function db(over: Partial<DatabaseStorageInfo> = {}): DatabaseStorageInfo {
   return {

@@ -6,7 +6,7 @@ import { req, type RequestOptions } from './client'
 //   GET /api/admin/dispatch/queues                         队列深度
 //
 // 鉴权：三条都是 `wrapAdmin` = `AdminMiddleware`（cmd/gateway/main.go:7520-7522
-// → main_admin_wrappers.go:26-30），只做认证 ⇒ tenant_admin 可用。
+// → cmd/gateway/main_admin_wrappers.go:26-30），只做认证 ⇒ tenant_admin 可用。
 //
 // 为什么这条线值得单独一页：journey 回答「发生了什么事件」，waterfall 回答
 // 「每一段各花了多久」。排障时最常见的现象是「不报错但很慢」，只有瀑布能把它
@@ -14,14 +14,14 @@ import { req, type RequestOptions } from './client'
 //
 // ⚠️★ 降级语义与其他面**完全不同**，不要照抄 `degraded` 判据：
 //   本端点**没有** degraded 布尔字段。降级由两个字段表达：
-//     · wired: false  → 队列投影根本没接上（main_dispatch_projection.go:66-75），
+//     · wired: false  → 队列投影根本没接上（cmd/gateway/main_dispatch_projection.go:66-75），
 //       此时 bottleneck_diagnosis.message = "dispatch queue projection not wired"
-//     · source: 'none' → 没有可用数据源（waterfall_db.go:90-96, 245-247）
+//     · source: 'none' → 没有可用数据源（cmd/gateway/waterfall_db.go:90-96, 245-247）
 //   source 另有 'memory' | 'memory+db' | 'db'。
 //   ⇒ 这两个信号必须**原样透出给用户**：不是「没数据」，是「这个观测面没接上」。
 //
 // ⚠️ 单条瀑布的 404 走 `http.Error` ⇒ **text/plain 纯文本**，不是 JSON
-//（main_dispatch.go:172-176）。req() 读 body 失败时会退回 statusText，
+//（cmd/gateway/main_dispatch.go:172-176）。req() 读 body 失败时会退回 statusText，
 //   所以调用方拿到的 ApiError.detail 可能是一句英文散文，UI 不要试图 JSON.parse 它。
 
 /** 瀑布中的一条请求。各时间戳都是 **RFC3339 字符串**，不是 epoch 毫秒。 */

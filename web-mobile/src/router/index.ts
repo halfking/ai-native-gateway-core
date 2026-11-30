@@ -188,7 +188,7 @@ const routes: RouteRecordRaw[] = [
   // /funnel 答「请求进来后被筛掉了多少、这数可不可信」，
   // /proposals 答「系统认为规则该怎么调、哪些已经落地」。
   // 只看规则不知道规则对不对；只看漏斗不知道该怎么改；只看建议不知道哪些已生效。
-  // ★ funnel 走 analytics.go:58 的 adminWrap（handler.go:1430 用 h.superAdmin
+  // ★ funnel 走 admin/analytics.go:58 的 adminWrap（handler.go:1430 用 h.superAdmin
   //   调 RegisterAnalyticsRoutes）；proposals 走 auto_route.go:116 的 adminWrap，
   //   而 RegisterAutoRouteRoutes 本身在 handler.go:1381 就是 h.superAdmin
   //   ⇒ 两条都必挡。
@@ -273,7 +273,7 @@ const routes: RouteRecordRaw[] = [
   // ── 全局横向对比面（2026-10-07）──────────────────────────────────────
   // 与 /funnel 配对：漏斗是单模型纵深，矩阵/流量是全体模型横向对比。
   // ★ 两条都是 superAdmin：matrix/flow 在 RegisterAnalyticsRoutes 里
-  //   （analytics.go:55-58），而该注册由 handler.go:1430 用 h.superAdmin 调。
+  //   （admin/analytics.go:55-58），而该注册由 handler.go:1430 用 h.superAdmin 调。
   {
     path: '/matrix',
     name: 'matrix',
@@ -855,7 +855,7 @@ const routes: RouteRecordRaw[] = [
     //   唯一的过滤是 `:62` 的 `ev.RequestID != requestID`，而那个 `request_id` 来自 **URL 路径段**，
     //   由 `middleware/requestid_mw.go:83-89` 生成（16 字节 crypto/rand hex，**不含租户信息**）。
     // ★★★ 决定性对照：读**同一个** `llmgw:live:actions` store 的 `/api/admin/live-stream`
-    //   在 hub 内**算了租户作用域**（`live_stream_sse.go:2263-2268`）并逐帧过滤（`:1875-1882`）
+    //   在 hub 内**算了租户作用域**（`admin/live_stream_sse.go:2263-2268`）并逐帧过滤（`:1875-1882`）
     //   ⇒ 同一份数据、同一个注册包装，**一边过滤一边不过滤** ⇒ 这是**后端不一致**，不是设计。
     // ⇒ 归第三类 ⇒ **过度限制**到 'super_admin'（与批 115 / 117 同处置）。
     // ⚠️ `meta.requiresRole` 目前**全仓无人消费**（守卫只查 requiresAuth 与登录态）
@@ -991,7 +991,7 @@ const routes: RouteRecordRaw[] = [
     //          **浏览器用户走不到那条分支**。
     //     ⇒ 需要 admin：载荷是租户级聚合清单。
     //     ⇒ 不过度限制到 super_admin：除 super_admin 外两条查询都拼了 `tenant_id = $1`
-    //          （`session_analytics_top.go:206-209`、`:219-222`）⇒ 租户内。
+    //          （`admin/session_analytics_top.go:206-209`、`:219-222`）⇒ 租户内。
     //     ⇒ ★★ 注意方向与兄弟端点(tfo)**相反**：`effectiveScopeTenant`
     //          （`admin/session_tenant.go:189`）对 super_admin 返回**空串**
     //          ⇒ super_admin 看的是**全部租户**的聚合。

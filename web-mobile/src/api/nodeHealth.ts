@@ -51,10 +51,10 @@ import {
 //   `eventTone` / 三个常量），因为 `NodeHealthView.vue` 按这些名字引，且
 //   `nodeHealthTimeline.ts` 没有 1:1 的对应物（`eventTone` 尤其没有）。
 
-/** 后端默认 / 上限（node_health.go:20-22）。 */
+/** 后端默认 / 上限（admin/node_health.go:20-22）。 */
 export const NODE_HEALTH_DEFAULT_SINCE_HOURS = 24
 export const NODE_HEALTH_MAX_SINCE_HOURS = 7 * 24
-/** 单次返回上限（node_health.go:22），SQL 里 LIMIT 200。 */
+/** 单次返回上限（admin/node_health.go:22），SQL 里 LIMIT 200。 */
 export const NODE_HEALTH_EVENT_CAP = 200
 
 export type { NodeRecoveryEvent, NodeRecoveryTimelineResponse }
