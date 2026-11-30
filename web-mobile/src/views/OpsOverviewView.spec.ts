@@ -79,7 +79,7 @@ function region(over: Partial<OpsRegionStat> = {}): OpsRegionStat {
   }
 }
 
-/** 占位行（`ops_overview.go:211-218`）：四个计数恒 0 + `missing: true`，**没有** last_heartbeat。 */
+/** 占位行（`admin/ops_overview.go:211-218`）：四个计数恒 0 + `missing: true`，**没有** last_heartbeat。 */
 function placeholder(r: string): OpsRegionStat {
   return {
     region: r,

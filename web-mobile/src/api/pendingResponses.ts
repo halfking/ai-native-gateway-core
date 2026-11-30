@@ -19,7 +19,7 @@ import { req, type RequestOptions } from './client'
 //     （`pending/pending.go:311-372`）在 `:355` 有：
 //         if r == nil || r.Status != StatusInProgress { continue }
 //     ⇒ 它**只**返回 `in_progress`。而 adapter 里
-//         `Status: "in_progress"`（`pending_handlers.go:95`）是**写死的字面量**，
+//         `Status: "in_progress"`（`admin/pending_handlers.go:95`）是**写死的字面量**，
 //         不是从条目读出来的。
 //     ⇒ `?status=completed` / `?status=failed` / `?status=任意垃圾`
 //       都**永远返回空数组**，而且**不报错**。
@@ -43,7 +43,7 @@ import { req, type RequestOptions } from './client'
 //     ⇒ 一律先过 `pendingUnixToIso`。
 //
 // (4) ★★★ `stats.by_status` **永远只有一个键** `in_progress`，且恒等于 `total`
-//     （`pending_handlers.go:331-336` 里写死 `byStatus["in_progress"]++`）。
+//     （`admin/pending_handlers.go:331-336` 里写死 `byStatus["in_progress"]++`）。
 //     ⇒ 展示它没有任何信息量，页面直接说「全是进行中」即可。
 //
 // (5) ★★★ `stats.oldest_created_at` 在**没有条目时是 0**

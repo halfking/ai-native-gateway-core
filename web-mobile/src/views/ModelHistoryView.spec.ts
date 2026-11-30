@@ -296,7 +296,7 @@ describe('②③ 参数守卫', () => {
 
   it('③-1 ★★★ ★★ 负数 credential_id **不拦**（后端只判 === 0，前端不替它加规则）', () => {
     // ★★ 这条是「前端不该默默改后端语义」的判据。
-    //   `credential_monitor.go:1690` 判的是 `credentialID == 0`（**不是** `< 1`）
+    //   `admin/credential_monitor.go:1690` 判的是 `credentialID == 0`（**不是** `< 1`）
     //   ⇒ 负数能过后端那一关 ⇒ 前端若拦掉就是**加了后端没有的规则**。
     expect(modelHistoryParamsAreAcceptable({ credentialId: -1, rawModelName: 'm', limit: 50 })).toBe(true)
   })
@@ -443,7 +443,7 @@ describe('⑥ 键恒在，可为裸 null', () => {
 
 describe('⑦ actor 的空串与 reason 的 null 必须显示得不一样', () => {
   it('⑦-1 ★★★★ 两者显示不同（actor 空串、reason null）', async () => {
-    // ★★ `credential_monitor.go:1645-1647` 只在 reason 非空时才赋值
+    // ★★ `admin/credential_monitor.go:1645-1647` 只在 reason 非空时才赋值
     //   ⇒ reason 的取值域是 {null, 非空串}；而 actor 只看 Valid ⇒ **可以是空串**。
     mFetch.mockResolvedValue(resp({ events: [manualEvent({ actor: '', reason: null })] }))
     const w = await mountView()

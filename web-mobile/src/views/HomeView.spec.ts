@@ -128,7 +128,7 @@ describe('HomeView 降级呈现', () => {
 
   it('★ 积分单独降级（credits_missing_view）时仍显示其余汇总卡，只标积分那张', async () => {
     // 这是**另一种**降级：积分走的是另一个数据源（queryTotalCreditsCharged，
-    // dashboard_board_queries.go:136-137），只有积分不可信。
+    // admin/dashboard_board_queries.go:136-137），只有积分不可信。
     // ⇒ 绝不能把它也整块降级 —— 那会把「只有积分没数据」说成「整页都没数据」。
     ;(fetchBoard as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
       board({

@@ -12,7 +12,7 @@ import { req, type RequestOptions } from './client'
 // 鉴权：h.admin。文件注释明写「允许 tenant_admin 访问凭据监控页面」⇒ tenant_admin 可用。
 //
 // 本模块的两个硬约束（都会以 400 形式打断，不是静默）：
-//   · 时间窗 **> 7d 直接 400**（credential_routing_log.go:235-237），
+//   · 时间窗 **> 7d 直接 400**（admin/credential_routing_log.go:235-237），
 //     所以时间选择器的**选项本身**必须按 7 天封顶，不能让用户选了再吃 400。
 //   · `kind` / `result` 非法值 400（:96-110）—— 用字面量类型在编译期挡住。
 //
@@ -71,7 +71,7 @@ export interface RoutingLogMeta {
   [k: string]: unknown
 }
 
-/** 响应信封（credential_routing_log.go:48-52）。 */
+/** 响应信封（admin/credential_routing_log.go:48-52）。 */
 export interface RoutingLogResponse {
   meta: RoutingLogMeta
   entries: RoutingLogEntry[]

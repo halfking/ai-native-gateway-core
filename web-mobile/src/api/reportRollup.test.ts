@@ -143,7 +143,7 @@ function option(over: Partial<ReportDimensionOption> = {}): ReportDimensionOptio
   return { key: '7', requests: 42, ...over }
 }
 
-/** `dimensions` 六个键全部无 omitempty ⇒ 恒在（`dimensions.go:27-33`）。 */
+/** `dimensions` 六个键全部无 omitempty ⇒ 恒在（`domains/reportrollup/dimensions.go:27-33`）。 */
 function dims(over: Partial<Record<string, unknown>> = {}): Record<string, unknown> {
   return {
     providers: [option({ key: '7', requests: 42, name: 'openai' })],

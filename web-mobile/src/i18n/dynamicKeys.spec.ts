@@ -176,7 +176,7 @@ const DYNAMIC_KEYS: Array<[prefix: string, suffixes: readonly string[]]> = [
   //   四个拼接前缀，后缀全部是**前端闭合常量**：
   //   · plan    —— api/errorPlaybook.ts PLAYBOOK_PLAN_KINDS（schema 995 CHECK 同集）
   //   · source  —— 同上 PLAYBOOK_SOURCES（schema 995 CHECK 同集）
-  //   · status  —— 同上 EXECUTION_STATUSES（playbook.go:58-62 的常量集）
+  //   · status  —— 同上 EXECUTION_STATUSES（domains/errorplaybook/playbook.go:58-62 的常量集）
   //   · trigger —— 同上 TRIGGER_SOURCES（schema 995 CHECK 同集）
   ['ep.plan.', ['script', 'api', 'prompt']], // PLAYBOOK_PLAN_KINDS
   ['ep.source.', ['seed', 'manual', 'pi_analysis', 'refinement']], // PLAYBOOK_SOURCES
