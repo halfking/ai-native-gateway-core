@@ -165,7 +165,18 @@ if extract_fn dd_auth_secret > "$TMP/authsec.sh"; then
   k2="$(run_sec LLM_GATEWAY_ADMIN_API_KEY t.adminkey ops_ '')"
   check "重跑复用持久值，不轮换" "$k1" "$k2"
   check "持久文件内容 = NAME=值" "LLM_GATEWAY_ADMIN_API_KEY=$k1" "$(cat "$TMP/state/env/t.adminkey")"
-  check "持久文件权限 600" "600" "$(stat -f %Lp "$TMP/state/env/t.adminkey" 2>/dev/null || stat -c %a "$TMP/state/env/t.adminkey")"
+  # ★ 2026-11-30 审计轮修（平台差异的真根因，此前被登记为「runner 侧 umask 差异」）：
+  #   原写法把 **BSD 写法放在前面**：`stat -f %Lp ... || stat -c %a ...`
+  #   ⇒ 在 **GNU coreutils（Linux）** 上，`stat -f` 不是「不支持」而是**打印文件系统状态**
+  #     （内容落到 **stdout**，不是 stderr ⇒ 2>/dev/null 拦不住），且退出码为 1
+  #     ⇒ `||` 回退**追加**了 stat -c 的 "600" ⇒ 取值变成「文件系统 dump + 600」两段
+  #     ⇒ 与 "600" 比对必然不等 ⇒ **判红**。
+  #   ⇒ 在 macOS（BSD stat）上 `stat -f %Lp` 正常返回 600、退出码 0 ⇒ 回退不触发 ⇒ 一直绿
+  #     ⇒ ★ 所以它**只在该门跑在 Linux 上时红**（官方 ubuntu CI 与任何容器都红）。
+  #   ⇒ 修法：**GNU 写法优先**（与本仓 scripts/ops/doctor.sh:41 的既有写法一致），
+  #     并对整体取末行 ⇒ 两侧都得到单一的 "600"。
+  check "持久文件权限 600" "600" \
+    "$( { stat -c %a "$TMP/state/env/t.adminkey" 2>/dev/null || stat -f %Lp "$TMP/state/env/t.adminkey" 2>/dev/null; } | tail -n 1 )"
   check "调用方环境变量优先并回写持久文件" "ops_from_env" \
     "$(run_sec LLM_GATEWAY_ADMIN_API_KEY t.adminkey ops_ ops_from_env)"
   check "回写后持久文件跟随环境变量" "LLM_GATEWAY_ADMIN_API_KEY=ops_from_env" "$(cat "$TMP/state/env/t.adminkey")"
