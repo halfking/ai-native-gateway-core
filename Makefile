@@ -229,7 +229,20 @@ test-short: ## 短模式，跳过 -short=false 的测试（scripts/ursmcheck 静
 #   ★ ② 此处补登该包 ⇒ ★★ 让那句承诺**可被机器验证**。
 #
 #   ★ 成本：★ 本地实测该包 **11.5s** 全绿 ⇒ ★ 在快门 120s/包的预算内 ⇒ ★ **净收益**。
-GUARD_PACKAGES := ./internal/sessionid ./internal/rowsguard ./internal/errdiscard ./internal/dbrows ./internal/jsoncol ./internal/paramguard ./internal/sqlguard ./internal/sqlreadguard ./internal/metricguard ./internal/partguard ./internal/routeguard ./internal/ingressguard ./internal/healthstateguard ./internal/billguard ./internal/jsonbguard ./internal/clockguard ./internal/stopguard ./internal/testguard ./sql/schema ./sql/migrations/startup ./internal/rewrite ./internal/routeorder ./internal/requestobserver ./domains/credential ./domains/authentication ./internal/extpointledger ./domains/hooks/response ./middleware
+# ★★★ 2026-11-30 双周审计轮：★ 新登记 **./internal/lineanchorguard**（★ 复合锚行号锚门）★★★
+#
+#   ★ **为什么这道门必须在 Go 侧（★ 而不只是改前端那道 vitest 门）★★：
+#     · 本仓远端是 **codeup** ⇒ ★ **唯一在跑的载体**是 `.workflow/main-verify.yml`
+#       ⇒ ★ 该载体里**没有 node** ⇒ ★ ⇒ **前端侧的 vitest 门在 CI 上一次都没跑过**
+#       ⇒ ⇒ 「门是绿的」在 CI 上是**空转**（★ 同 L202 轮那条纪律：
+#       ★ **读数必须来自在跑的载体**，★ 否则它只是一段本地日志）。
+#     · ⇒ ★★ 所以同口径的门必须有一份**在载体上真跑**的实现 ★★
+#       ⇒ ★ 本包就是那一份（★ `go test $(GUARD_PACKAGES)` ⇒ 进 `guards-fast` ⇒ 进载体）。
+#   ★ **这道门判什么**：★ 前端注释里的「Go 行号锚」★ **主锚是符号（复合锚）**、
+#     ★ **行号降级为提示** ⇒ ★ ⇒ 上游合并推大 Go 文件**不再产生红灯**
+#     ⇒ ⇒ 旧口径那笔「每次合并都要人工逐条订正」的债（★ 账本一度 56 条）**从根上消失**。
+#   ★ **零外部依赖**（★ 纯 Go、★ 只读文件、★ 不连库）⇒ ★ 进快门不增预算压力。
+GUARD_PACKAGES := ./internal/lineanchorguard ./internal/sessionid ./internal/rowsguard ./internal/errdiscard ./internal/dbrows ./internal/jsoncol ./internal/paramguard ./internal/sqlguard ./internal/sqlreadguard ./internal/metricguard ./internal/partguard ./internal/routeguard ./internal/ingressguard ./internal/healthstateguard ./internal/billguard ./internal/jsonbguard ./internal/clockguard ./internal/stopguard ./internal/testguard ./sql/schema ./sql/migrations/startup ./internal/rewrite ./internal/routeorder ./internal/requestobserver ./domains/credential ./domains/authentication ./internal/extpointledger ./domains/hooks/response ./middleware
 
 # ★★★ 2026-10-22 12h 审计轮：./scripts/ursmcheck 此前**不在任何强制执行路径**上。
 #

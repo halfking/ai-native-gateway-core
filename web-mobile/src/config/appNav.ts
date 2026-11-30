@@ -44,11 +44,13 @@ export interface NavItem {
    * ★ **fail-closed**：能力位**未加载 / 取失败** ⇒ 按「该能力没开」处理
    *   ⇒ ⇒ 宁可少显示一席，也不要显示一个「点了必然失败」的入口。
    *
-   * ★★ **写这类引用的规矩**：`goLineRef.spec.ts` 的 token 是**按行**取的
-   *   ⇒ ⇒ 「Go 里的标识符」必须和 `.go:行号` 写在**同一行**，
-   *   否则那一行的 token 集里只有端点路径字面量 ⇒ 引用会被判成
-   *   「对不上」而**并非它真的错了**。本行因此把
-   *   `providerCostReconciliationHandler` 与 `admin/handler.go:1099` 写在一起。
+   * ★★ **写这类引用的规矩**（★ 2026-11-30 复合锚门轮更新）：★ `goLineRef.spec.ts`
+   *   的锚点（★ **复合锚**）是**按行**取的 ⇒ ⇒ 「Go 里的标识符」必须和 `.go:行号`
+   *   写在**同一行**，否则那一行的锚点集里只有端点路径字面量 ⇒ 引用会落进
+   *   「**无复合锚**」（★ **不判**，★ ≠ 对）而**不是**被判成「对不上」。
+   *   ★ 另：★ 同一行有多条引用时，★ 锚点归属于**字符距离最近**的那条 ⇒ ⇒
+   *   ★ 想给某条引用配锚点，就把它**贴着**那条引用写。
+   *   本行因此把 `providerCostReconciliationHandler` 与 `admin/handler.go:1099` 写在一起。
    */
   requiresCapability?: string
 }
@@ -366,7 +368,8 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       //   ⇒ 是 **admin 档**，与上面 errors-trend **同档同处置**。
       // ⚠️ 同样要设 `requiresRole: 'admin'` 而不是缺省：这一族的租户键是
       //   **手写内联**的 `tenantID := ""; if IsTenantAdmin(r) { … }`
-      //   （admin/credential_monitor.go:1532-1535），与 `EffectiveTenantIDAll` 语义相同
+      //   （admin/credential_monitor.go:1532-1535），与
+      //   `EffectiveTenantIDAll`（★ 定义在 `admin/candidate_failure_handlers.go:134`）语义相同
       //   但**不叫那个名字** ⇒ ★★ grep `EffectiveTenantID` 找不到这一处。
       // ⇒ 缺省会让 effective role 为 `user` 的主体读到全租户模型状态历史。
       // ⚠️ 它**不得**进 `AppDrawer.spec.ts` 的 superAdmin 白名单（tenant_admin 要能看到）。
