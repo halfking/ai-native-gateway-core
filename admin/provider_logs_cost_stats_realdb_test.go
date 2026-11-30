@@ -16,11 +16,17 @@
 // 所以断言的是**响应体**（stats + items），不是某个内部函数。
 //
 // ★ 期望值来源纪律：**不手写第二套判定语义**（那是「期望值由被测对象生成」
-// 的变体）⇒ 这里的期望值是「100 行 fixture 里成本 1..100、其中 5 行未计价」
-// 这一条**事实**算出来的数（均值 48、p95 90.05、Top5% 阈值 95.05 ⇒ 命中 5 行）。
+// 的变体）⇒ 这里的期望值是「100 行 fixture 里成本 1..100、5 行未计价(NULL)、
+// 2000 行历史零值」这一条**事实**算出来的数（均值 50.5、p95 90.05、
+// Top5% 阈值 95.05 ⇒ 命中 5 行）。
 //
 // ★ 未计价行必须**不参与**均值/分位（SQL 的 AVG/percentile_cont 天然忽略
 // NULL）⇒ 这正是「NULL ≠ 0」这条纪律在成本面上的落点。
+//
+// ★★ 2026-12-01 真机实测补：夹具里加了 **2000 行历史零值**（cost_usd=0）。
+// 原因见 fixture 函数内的注释：上一版夹具只有 NULL 形态 ⇒ 「IS NOT NULL
+// 口径」在判据里是绿的，上线后被 211 生产实测当场打掉（p95=0 ⇒ Top5%
+// 退化成不过滤）。这批零值行是那道缺陷的**唯一**触发条件。
 //
 // 用法（一次性 scratch 库 / 隔离 schema）：
 //
@@ -97,6 +103,31 @@ func providerLogsCostFixture(t *testing.T, ctx context.Context, pool *pgxpool.Po
 			t.Fatalf("insert unpriced row %d: %v", i, err)
 		}
 	}
+	// ★★ 2000 行**历史零值**（cost_usd = 0）—— 生产上真实存在的形态：
+	//
+	// 旧版写路径用裸 float64，把「算不出来」落成 0.00000000（不是 NULL）。
+	// 这批行**不是**「免费」，而是「当时没有价格 ⇒ 成本算不出来」；
+	// 本轮 C2 把新语义改成 NULL（只对部署后新行生效）⇒ 历史 0 仍在库里。
+	//
+	// ★ 这批行是本轮真机实测抓到的缺陷的**唯一**触发条件：
+	// 若「已计价」判据写成 `cost_usd IS NOT NULL`，这 2000 行会被算成
+	// 「已计价」⇒ p95 = 0 ⇒ Top5% 门槛 = 0 ⇒ `cost_usd >= 0` 把全部行留下
+	// ⇒ 「只看成本最高的 5%」退化成「不过滤」（211 生产已实测复现：
+	// requests=5440 priced_requests=5440 p95=0 ⇒ 过滤返回 5440 行）。
+	//
+	// ★ 数量取 2000 是为了**复现生产的比例**（零值行 > 95%）⇒ 旧口径下
+	// p95 落回 0 ⇒ 负控必然红，而不是「差一点」。
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO request_logs_with_current_month
+			(ts, request_id, credential_id, provider_id, client_model, outbound_model,
+			 prompt_tokens, completion_tokens, total_tokens, cost_usd, latency_ms,
+			 cache_read_tokens, cache_write_tokens, usage_source)
+		SELECT now() - make_interval(secs => (3000 + g)::float8),
+		       'plc-legacyzero-' || lpad(g::text, 5, '0'), 99042, $1, 'claude-sonnet-5-5',
+		       'claude-sonnet-5-5', 1000, 100, 1100, 0, 120, 0, 0, 'llm'
+		FROM generate_series(1, 2000) g`, providerLogsCostProviderID); err != nil {
+		t.Fatalf("insert legacy-zero rows: %v", err)
+	}
 }
 
 type providerLogsCostResponse struct {
@@ -112,6 +143,7 @@ type providerLogsCostResponse struct {
 	Stats struct {
 		Requests         int      `json:"requests"`
 		PricedRequests   int      `json:"priced_requests"`
+		ZeroCostRequests int      `json:"zero_cost_requests"`
 		TotalCostUSD     float64  `json:"total_cost_usd"`
 		AvgCostUSD       *float64 `json:"avg_cost_usd"`
 		P50CostUSD       *float64 `json:"p50_cost_usd"`
@@ -144,8 +176,15 @@ func providerLogsCostCall(t *testing.T, h *Handler, query string) providerLogsCo
 
 // TestProviderLogsCostStats —— 平均成本 / p95 / 计价覆盖率 / 缓存 / 积分。
 //
-// ★ 负控：把「未计价行」当成 0 参与均值 ⇒ avg 会变成 (1+..+100)/105 ≈ 48.1
-//   而不是 50.5 ⇒ 本条当场红；同理 priced_requests 也会从 100 变成 105。
+// ★ 负控（两条）：
+//
+//	① 把「未计价行」当成 0 参与均值 ⇒ avg 会变成 (1+..+100)/105 ≈ 48.1
+//	   而不是 50.5 ⇒ 本条当场红；同理 priced_requests 也会从 100 变成 105。
+//	② 把**历史零值行**（2000 行 cost_usd=0）当成已计价 ⇒ priced_requests
+//	   变成 2105、avg 变成 5050/2105 ≈ 2.4、p95 变成 0 ⇒ 本条当场红。
+//	   ★ 这条负控是 2026-12-01 真机实测后才补上的：上一版判据的夹具
+//	   **没有历史零值行** ⇒ 「IS NOT NULL 口径」在判据里是绿的，
+//	   上线后被生产实测当场打掉（见 admin/provider_models.go 阈值段注释）。
 func TestProviderLogsCostStats(t *testing.T) {
 	dsn := admin500DSN(t)
 	pool, ctx := newIsolatedSchemaPool(t, dsn)
@@ -154,11 +193,16 @@ func TestProviderLogsCostStats(t *testing.T) {
 
 	resp := providerLogsCostCall(t, h, "")
 
-	if resp.Stats.Requests != 105 {
-		t.Fatalf("requests = %d, 期望 105（100 已计价 + 5 未计价）", resp.Stats.Requests)
+	// 100 已计价 + 5 未计价(NULL) + 2000 历史零值 = 2105。
+	if resp.Stats.Requests != 2105 {
+		t.Fatalf("requests = %d, 期望 2105（100 已计价 + 5 未计价 + 2000 历史零值）", resp.Stats.Requests)
 	}
 	if resp.Stats.PricedRequests != 100 {
-		t.Fatalf("priced_requests = %d, 期望 100（未计价行不得被计入）", resp.Stats.PricedRequests)
+		t.Fatalf("priced_requests = %d, 期望 100（未计价行与历史零值行都不得被计入）", resp.Stats.PricedRequests)
+	}
+	// 历史零值行必须**单列**报出来（不隐藏、不混进分母）。
+	if resp.Stats.ZeroCostRequests != 2000 {
+		t.Fatalf("zero_cost_requests = %d, 期望 2000（历史未计价落 0 的行数）", resp.Stats.ZeroCostRequests)
 	}
 	if resp.Stats.AvgCostUSD == nil {
 		t.Fatal("avg_cost_usd 为 nil：已计价行存在时必须有均值")
@@ -207,12 +251,19 @@ func TestProviderLogsCostStats(t *testing.T) {
 	}
 }
 
-// TestProviderLogsCostTopPctFilter —— 「只���成本最高的 5%」过滤。
+// TestProviderLogsCostTopPctFilter —— 「只看成本最高的 5%」过滤。
 //
-// ★ 口径：阈值 = 同口径下的 p95（95.05）⇒ 保留 cost_usd >= 95.05 的行
-//   ⇒ 成本 96..100 共 5 行（100 行里 5%）。
-// ★ 未计价的 5 行**不参与**分位，也**不通过**阈值（NULL >= 95.05 为 NULL ⇒
-//   不命中）⇒ 结果里不会混进未计价行。
+// ★ 口径：阈值 = 同口径下**已计价行**的 p95（95.05）⇒ 保留 cost_usd >= 95.05
+//
+//	的行 ⇒ 成本 96..100 共 5 行（100 行里 5%）。
+//
+// ★ 未计价的 5 行（NULL）**不参与**分位，也**不通过**阈值（NULL >= 95.05 为
+//
+//	NULL ⇒ 不命中）⇒ 结果里不会混进未计价行。
+//
+// ★ 历史零值行（2000 行 cost_usd=0）同样不参与分位、也不命中阈值
+//
+//	⇒ 它们既不污染 p95，也不会混进「最贵的那批」。
 func TestProviderLogsCostTopPctFilter(t *testing.T) {
 	dsn := admin500DSN(t)
 	pool, ctx := newIsolatedSchemaPool(t, dsn)
@@ -248,12 +299,16 @@ func TestProviderLogsCostTopPctFilter(t *testing.T) {
 	if resp.Stats.PricedRequests != 5 {
 		t.Fatalf("过滤后 priced_requests = %d, 期望 5", resp.Stats.PricedRequests)
 	}
+	if resp.Stats.ZeroCostRequests != 0 {
+		t.Fatalf("过滤后 zero_cost_requests = %d, 期望 0（历史零值行不该混进「最贵的那批」）", resp.Stats.ZeroCostRequests)
+	}
 }
 
 // TestProviderLogsCostTopPctDisabledByDefault —— 不传参数时**不过滤**。
 //
 // ★ 这是「默认行为逐字不变」的守卫：老调用方（不带 cost_top_pct）拿到的
-//   仍然是全量列表。
+//
+//	仍然是全量列表。
 func TestProviderLogsCostTopPctDisabledByDefault(t *testing.T) {
 	dsn := admin500DSN(t)
 	pool, ctx := newIsolatedSchemaPool(t, dsn)
@@ -261,8 +316,8 @@ func TestProviderLogsCostTopPctDisabledByDefault(t *testing.T) {
 	h := &Handler{db: pool}
 
 	resp := providerLogsCostCall(t, h, "")
-	if resp.Total != 105 {
-		t.Fatalf("total = %d, 期望 105（默认不过滤）", resp.Total)
+	if resp.Total != 2105 {
+		t.Fatalf("total = %d, 期望 2105（默认不过滤）", resp.Total)
 	}
 	if resp.CostThresholdUSD != nil {
 		t.Fatalf("未启用过滤时不应回传阈值：%v", *resp.CostThresholdUSD)
