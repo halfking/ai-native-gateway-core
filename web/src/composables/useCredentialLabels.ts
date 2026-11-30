@@ -2,8 +2,26 @@ import { computed, ref, type Ref } from 'vue'
 import { getCredentialMonitorSummary } from '../api/credential-monitor'
 import { i18n } from '../i18n'
 import { getCurrentTenantId } from '../store'
+import { BoundedCache } from '../lib/boundedCache'
 
 const LABEL_TTL_MS = 60_000
+
+/**
+ * 租户槽的容量上限。此前 `tenantCaches` 无容量上限：跨租户运维（客服 /
+ * 值班工程师在客户之间切换）每切一个租户就新增一个槽，槽只在 logout 时
+ * 整体清空 ⇒ 条目数随切换过的租户数单调增长。
+ */
+const MAX_TENANT_SLOTS = 64
+
+/**
+ * 槽的存活期。
+ *
+ * ★ 注意它与 `LABEL_TTL_MS`（标签新鲜度）是**两个不同的语义** ⇒ 不可合并：
+ *   · `LABEL_TTL_MS` 决定「这份标签算不算新鲜」（⇒ 决定要不要重新拉取）；
+ *   · 本 TTL 决定「这个槽本身还留不留」（⇒ 只是兜底，防止长期空闲的槽驻留）。
+ * ★ 取值远大于 `LABEL_TTL_MS`，以免槽在标签仍被展示时消失。
+ */
+const SLOT_TTL_MS = 24 * 60 * 60_000
 
 // 2026-08-23 (Agent C): credential label cache is now per-tenant. The
 // earlier module-level `Map<number, string>` leaked across user sessions
@@ -32,7 +50,10 @@ interface TenantLabelState {
   pending: Promise<void> | null
 }
 
-const tenantCaches = new Map<string, TenantLabelState>()
+const tenantCaches = new BoundedCache<string, TenantLabelState>({
+  maxEntries: MAX_TENANT_SLOTS,
+  ttlMs: SLOT_TTL_MS,
+})
 const revision = ref(0)
 const EMPTY_LABELS: ReadonlyMap<number, string> = new Map()
 
