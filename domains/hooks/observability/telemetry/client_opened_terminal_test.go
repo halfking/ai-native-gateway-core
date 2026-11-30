@@ -44,9 +44,13 @@ func TestUpdateRequestLog_TerminalPathEmitsIdempotentOpened(t *testing.T) {
 		WithArgs(pgxmock.AnyArg(), "session.opened.v1", pgxmock.AnyArg(), pgxmock.AnyArg(),
 			pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg()).
 		WillReturnResult(pgxmock.NewResult("INSERT", 1))
+	// W-3 残余面收口（2026-11-30）：turn_no 查询经 queryInSavepoint——
+	// savepoint Begin/查询/Commit 插在 opened 与 completed 之间。
+	mockDB.ExpectBegin() // savepoint
 	mockDB.ExpectQuery(`session_turns_hot`).
 		WithArgs(gwSession).
 		WillReturnRows(pgxmock.NewRows([]string{"coalesce"}).AddRow(1))
+	mockDB.ExpectCommit() // RELEASE SAVEPOINT
 	mockDB.ExpectExec(`INSERT INTO outbox_events`).
 		WithArgs(pgxmock.AnyArg(), "request.completed.v1", pgxmock.AnyArg(), pgxmock.AnyArg(),
 			pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg()).

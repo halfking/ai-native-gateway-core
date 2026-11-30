@@ -143,6 +143,16 @@ type recordingTx struct {
 	recorder *sqlRecorder
 }
 
+// Begin 覆写：嵌套 Begin（savepoint，W-3 残余面收口后 lookup 走 queryInSavepoint）
+// 返回的也要是包装 tx——否则 savepoint 内的查询走裸 mock、录不到。
+func (t *recordingTx) Begin(ctx context.Context) (pgx.Tx, error) {
+	tx, err := t.Tx.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &recordingTx{Tx: tx, recorder: t.recorder}, nil
+}
+
 func (t *recordingTx) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
 	t.recorder.record(sql)
 	return t.Tx.Exec(ctx, sql, args...)
@@ -1013,10 +1023,15 @@ func TestLookupProviderName(t *testing.T) {
 		defer mockDB.Close()
 
 		providerID := 42
-		mockDB.ExpectBegin()
+		// W-3 残余面收口（2026-11-30）：lookup 经 queryInSavepoint——
+		// 外层 Begin + savepoint Begin/Commit（pgxmock 的嵌套 tx 即同一 mock 上的
+		// ExpectBegin/ExpectCommit）+ 原查询。
+		mockDB.ExpectBegin() // 外层事务
+		mockDB.ExpectBegin() // savepoint
 		mockDB.ExpectQuery(`SELECT code FROM providers WHERE id = \$1`).
 			WithArgs(42).
 			WillReturnRows(pgxmock.NewRows([]string{"code"}).AddRow("anthropic"))
+		mockDB.ExpectCommit() // RELEASE SAVEPOINT
 
 		ctx := context.Background()
 		tx, err := mockDB.Begin(ctx)
@@ -1045,10 +1060,14 @@ func TestLookupProviderName(t *testing.T) {
 		defer mockDB.Close()
 
 		providerID := 999
-		mockDB.ExpectBegin()
+		// W-3 残余面收口：失败路径 = savepoint 内查询失败 → ROLLBACK TO SAVEPOINT
+		//（Rollback）→ 返回 unknown——外层事务存活（这是本判据的核心语义）。
+		mockDB.ExpectBegin() // 外层事务
+		mockDB.ExpectBegin() // savepoint
 		mockDB.ExpectQuery(`SELECT code FROM providers WHERE id = \$1`).
 			WithArgs(999).
 			WillReturnError(pgx.ErrNoRows)
+		mockDB.ExpectRollback() // ROLLBACK TO SAVEPOINT
 
 		ctx := context.Background()
 		tx, err := mockDB.Begin(ctx)
@@ -1074,10 +1093,12 @@ func TestLookupProviderName(t *testing.T) {
 			mockDB, err := pgxmock.NewPool()
 			require.NoError(t, err)
 
-			mockDB.ExpectBegin()
+			mockDB.ExpectBegin() // 外层事务
+			mockDB.ExpectBegin() // savepoint（W-3 残余面收口）
 			mockDB.ExpectQuery(`SELECT code FROM providers WHERE id = \$1`).
 				WithArgs(tc.providerID).
 				WillReturnRows(pgxmock.NewRows([]string{"code"}).AddRow(tc.code))
+			mockDB.ExpectCommit() // RELEASE SAVEPOINT
 
 			ctx := context.Background()
 			tx, err := mockDB.Begin(ctx)
@@ -1109,10 +1130,12 @@ func TestLookupTurnNumber(t *testing.T) {
 		require.NoError(t, err)
 		defer mockDB.Close()
 
-		mockDB.ExpectBegin()
+		mockDB.ExpectBegin() // 外层事务
+		mockDB.ExpectBegin() // savepoint（W-3 残余面收口）
 		mockDB.ExpectQuery(sessionQ).
 			WithArgs("session-abc").
 			WillReturnRows(pgxmock.NewRows([]string{"turn_no"}).AddRow(7))
+		mockDB.ExpectCommit() // RELEASE SAVEPOINT
 
 		ctx := context.Background()
 		tx, err := mockDB.Begin(ctx)
@@ -1127,10 +1150,12 @@ func TestLookupTurnNumber(t *testing.T) {
 	t.Run("v1 fallback leg is gone: empty session family yields turn 1", func(t *testing.T) {
 		mockDB, recording, recorder := newRecordingDB(t)
 
-		mockDB.ExpectBegin()
+		mockDB.ExpectBegin() // 外层事务
+		mockDB.ExpectBegin() // savepoint（W-3 残余面收口）
 		mockDB.ExpectQuery(sessionQ).
 			WithArgs("session-legacy").
 			WillReturnRows(pgxmock.NewRows([]string{"turn_no"}).AddRow(0))
+		mockDB.ExpectCommit() // RELEASE SAVEPOINT
 
 		ctx := context.Background()
 		// 事务也要走录制包装：lookupTurnNumber 查的是 tx，不是 db。
@@ -1166,10 +1191,12 @@ func TestLookupTurnNumber(t *testing.T) {
 		require.NoError(t, err)
 		defer mockDB.Close()
 
-		mockDB.ExpectBegin()
+		mockDB.ExpectBegin() // 外层事务
+		mockDB.ExpectBegin() // savepoint（W-3 残余面收口：失败 ROLLBACK TO，tx 存活）
 		mockDB.ExpectQuery(sessionQ).
 			WithArgs("session-xyz").
 			WillReturnError(pgx.ErrNoRows)
+		mockDB.ExpectRollback() // ROLLBACK TO SAVEPOINT
 
 		ctx := context.Background()
 		tx, err := mockDB.Begin(ctx)
@@ -1183,10 +1210,12 @@ func TestLookupTurnNumber(t *testing.T) {
 	t.Run("returns 1 for brand-new session", func(t *testing.T) {
 		mockDB, recording, recorder := newRecordingDB(t)
 
-		mockDB.ExpectBegin()
+		mockDB.ExpectBegin() // 外层事务
+		mockDB.ExpectBegin() // savepoint（W-3 残余面收口）
 		mockDB.ExpectQuery(sessionQ).
 			WithArgs("session-new").
 			WillReturnRows(pgxmock.NewRows([]string{"turn_no"}).AddRow(0))
+		mockDB.ExpectCommit() // RELEASE SAVEPOINT
 
 		ctx := context.Background()
 		// 事务也要走录制包装：lookupTurnNumber 查的是 tx，不是 db。
@@ -1218,10 +1247,12 @@ func TestLookupTurnNumber(t *testing.T) {
 			mockDB, err := pgxmock.NewPool()
 			require.NoError(t, err)
 
-			mockDB.ExpectBegin()
+			mockDB.ExpectBegin() // 外层事务
+			mockDB.ExpectBegin() // savepoint（W-3 残余面收口）
 			mockDB.ExpectQuery(sessionQ).
 				WithArgs("session-multi").
 				WillReturnRows(pgxmock.NewRows([]string{"turn_no"}).AddRow(tc.turnNo))
+			mockDB.ExpectCommit() // RELEASE SAVEPOINT
 
 			ctx := context.Background()
 			tx, err := mockDB.Begin(ctx)
