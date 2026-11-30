@@ -242,7 +242,18 @@ test-short: ## 短模式，跳过 -short=false 的测试（scripts/ursmcheck 静
 #     ★ **行号降级为提示** ⇒ ★ ⇒ 上游合并推大 Go 文件**不再产生红灯**
 #     ⇒ ⇒ 旧口径那笔「每次合并都要人工逐条订正」的债（★ 账本一度 56 条）**从根上消失**。
 #   ★ **零外部依赖**（★ 纯 Go、★ 只读文件、★ 不连库）⇒ ★ 进快门不增预算压力。
-GUARD_PACKAGES := ./internal/lineanchorguard ./internal/frontendcacheguard ./internal/frontendcontractguard ./internal/frontendrequestguard ./internal/frontendinflightguard ./internal/sessionid ./internal/rowsguard ./internal/errdiscard ./internal/dbrows ./internal/jsoncol ./internal/paramguard ./internal/sqlguard ./internal/sqlreadguard ./internal/metricguard ./internal/partguard ./internal/routeguard ./internal/ingressguard ./internal/healthstateguard ./internal/billguard ./internal/jsonbguard ./internal/clockguard ./internal/stopguard ./internal/testguard ./sql/schema ./sql/migrations/startup ./internal/rewrite ./internal/routeorder ./internal/requestobserver ./domains/credential ./domains/authentication ./internal/extpointledger ./domains/hooks/response ./middleware
+# ★★★ 2026-12-01 12h 审计轮：★ 新登记 **./cmd/tools/anchor-backfill**（★ 补锚器的「静默失败」门 ★）★★★
+#
+#   ★ **为什么必须登记（★ 否则这批判据在 CI 上是死的 ★）**：
+#     · 本仓唯一在跑的载体是 `.workflow/main-verify.yml` ⇒ ★ 它跑的是 `make guards-fast`
+#       ⇒ ★ 而 `guards-fast` ＝ `go test $(GUARD_PACKAGES)` ⇒ ★
+#       ⇒ ★ **没登记的包，它的测试在 CI 上一次都没跑过**（★ 同 R69 那条判词：
+#         ★ **一门没人跑的守卫是文档，不是门** ★）。
+#     · ★ 本轮给补锚器加的判据（★ 「跳过的编辑必须被计数」＋ ★ 「`--route=R1/R2/R3`
+#       必须真的跑阶段 ②」★）**若不登记** ⇒ ★ 它们只在本地跑 ⇒ ★ **在载体上是空转** ★。
+#   ★ **成本**：★ 本地实测该包 **0.4s** 全绿 ⇒ ★ 远在快门 120s/包的预算内 ⇒ ★ **净收益**。
+#   ★ **无副作用**：★ 判据全部用 `t.TempDir()` 造夹具 ⇒ ★ **不写仓内任何文件** ★。
+GUARD_PACKAGES := ./internal/lineanchorguard ./internal/frontendcacheguard ./internal/frontendcontractguard ./internal/frontendrequestguard ./internal/frontendinflightguard ./internal/sessionid ./internal/rowsguard ./internal/errdiscard ./internal/dbrows ./internal/jsoncol ./internal/paramguard ./internal/sqlguard ./internal/sqlreadguard ./internal/metricguard ./internal/partguard ./internal/routeguard ./internal/ingressguard ./internal/healthstateguard ./internal/billguard ./internal/jsonbguard ./internal/clockguard ./internal/stopguard ./internal/testguard ./sql/schema ./sql/migrations/startup ./internal/rewrite ./internal/routeorder ./internal/requestobserver ./domains/credential ./domains/authentication ./internal/extpointledger ./domains/hooks/response ./middleware ./cmd/tools/anchor-backfill
 
 # ★★★ 2026-10-22 12h 审计轮：./scripts/ursmcheck 此前**不在任何强制执行路径**上。
 #
