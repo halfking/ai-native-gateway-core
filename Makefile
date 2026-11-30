@@ -538,6 +538,14 @@ guards-gate-scripts: ## 门脚本接线门（快门 + 登记册门，防新增�
 	@bash tests/deploy_stop_budget_test.sh
 	@bash scripts/checks/unified-ledger-contract-test.sh
 	@bash tests/deploy_ssh_retry_test.sh
+	# ★ 2026-11-30 L199 轮补接线：双活副节点离线门（★ 上游 047a03d003 新增，
+	#   ★ 但**从未被任何调用方调用** ⇒ ⇒ 登记册门当场报红：「它只是一段脚本，
+	#   ★ 不是门」⇒ ⇒ ★★ 连带**快门族**（guards-gate-scripts）⇒ ⇒ ★★ 载体那一步
+	#   ★★ `make guards-fast` 也会红 ⇒ ⇒ ⇒ ★★ **本轮新加的 compile-gate 步永远
+	#   ★★ 轮不到跑**（★ 载体 step 顺序：audit-guards 在前）★★ ⇒ ⇒ ⇒ ★★ 这不是
+	#   ★★ 洁癖问题，★ 是「我这一步在 CI 上到底会不会被跑到」的前置条件 ★★。
+	#   ★ 该门自身：★ 纯 bash＋python3、★ 零外部依赖、★ 实测 34 项检查 / 2.2s。
+	@bash tests/deploy_dual_active_test.sh
 	@bash tests/gate_scripts_caller_registry_test.sh
 	@bash tests/anthropic_reasoning_trace_contract_test.sh
 	@bash tests/rate_limit_body_attribution_contract_test.sh
