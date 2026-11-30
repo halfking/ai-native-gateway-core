@@ -231,7 +231,7 @@ func (h *Handler) handleFeishuRoutingCreate(w http.ResponseWriter, r *http.Reque
 			writeError(w, http.StatusConflict, "rule for (tenant_id, open_id) already exists")
 			return
 		}
-		writeInternalErr(w, "insert", err)
+		writeInternalWriteErr(w, "insert", err)
 		return
 	}
 	h.auditLog(userFromContext(r), "feishubot.routing.create", "feishu_bot_routing_rules",
@@ -331,7 +331,7 @@ func (h *Handler) handleFeishuRoutingUpdate(w http.ResponseWriter, r *http.Reque
 
 	tag, err := h.db.Exec(r.Context(), q, args...)
 	if err != nil {
-		writeInternalErr(w, "update", err)
+		writeInternalWriteErr(w, "update", err)
 		return
 	}
 	if tag.RowsAffected() == 0 {
@@ -360,7 +360,7 @@ func (h *Handler) handleFeishuRoutingDelete(w http.ResponseWriter, r *http.Reque
 	tag, err := h.db.Exec(r.Context(),
 		"DELETE FROM feishu_bot_routing_rules WHERE id = $1", id)
 	if err != nil {
-		writeInternalErr(w, "delete", err)
+		writeInternalWriteErr(w, "delete", err)
 		return
 	}
 	if tag.RowsAffected() == 0 {

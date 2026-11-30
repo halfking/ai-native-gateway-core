@@ -295,7 +295,7 @@ func (h *Handler) createTenantModelPolicy(w http.ResponseWriter, r *http.Request
 				"a policy for this tenant + canonical_name already exists (or was soft-deleted; restore or use a new name)")
 			return
 		}
-		writeInternalErr(w, "insert failed", err)
+		writeInternalWriteErr(w, "insert failed", err)
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -379,7 +379,7 @@ func (h *Handler) patchTenantModelPolicy(w http.ResponseWriter, r *http.Request,
 			writeError(w, http.StatusNotFound, "policy not found or soft-deleted")
 			return
 		}
-		writeInternalErr(w, "update failed", err)
+		writeInternalWriteErr(w, "update failed", err)
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -439,7 +439,7 @@ func (h *Handler) deleteTenantModelPolicy(w http.ResponseWriter, r *http.Request
 		WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL
 	`, createdBy, id, tenantCode)
 	if err != nil {
-		writeInternalErr(w, "delete failed", err)
+		writeInternalWriteErr(w, "delete failed", err)
 		return
 	}
 	if tag.RowsAffected() == 0 {
@@ -507,7 +507,7 @@ func (h *Handler) undeleteTenantModelPolicy(w http.ResponseWriter, r *http.Reque
 		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NOT NULL
 	`, id, tenantCode)
 	if err != nil {
-		writeInternalErr(w, "undelete failed", err)
+		writeInternalWriteErr(w, "undelete failed", err)
 		return
 	}
 	if tag.RowsAffected() == 0 {

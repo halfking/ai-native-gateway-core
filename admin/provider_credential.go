@@ -145,7 +145,7 @@ func (h *Handler) addCredential(w http.ResponseWriter, r *http.Request, provider
 		`, providerID, label, encrypted, concurrencyLimit, fpSlotLimit, planType, routingScope,
 		concurrencyMode, req.RPMLimit, req.TPMLimit, req.MaxQueueDepth, req.MaxQueueWaitMS).Scan(&id)
 	if err != nil {
-		writeInternalErr(w, "create failed", err)
+		writeInternalWriteErr(w, "create failed", err)
 		return
 	}
 
@@ -564,7 +564,7 @@ func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, provi
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "credential not found")
 		} else {
-			writeInternalErr(w, "load credential failed", err)
+			writeInternalWriteErr(w, "load credential failed", err)
 		}
 		return
 	}
@@ -718,7 +718,7 @@ func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, provi
 	query := "UPDATE credentials SET " + strings.Join(sets, ", ") + fmt.Sprintf(" WHERE id = $%d AND provider_id = $%d RETURNING revision", len(args)-1, len(args))
 	var revision int64
 	if err := tx.QueryRow(ctx, query, args...).Scan(&revision); err != nil {
-		writeInternalErr(w, "update credential failed", err)
+		writeInternalWriteErr(w, "update credential failed", err)
 		return
 	}
 	if req.PlanType != nil && (!previousPlan.Valid || previousPlan.String != *req.PlanType) {
@@ -727,7 +727,7 @@ func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, provi
 			SET billing_mode = CASE WHEN $1 = 'token' THEN 'per_token' ELSE $1 END,
 			    plan_type_origin = 'auto', updated_at = NOW()
 			WHERE cmb.credential_id = $2 AND cmb.plan_type_origin = 'auto'`, *req.PlanType, credID); err != nil {
-			writeInternalErr(w, "cascade credential model bindings failed", err)
+			writeInternalWriteErr(w, "cascade credential model bindings failed", err)
 			return
 		}
 	}
@@ -967,7 +967,7 @@ func (h *Handler) deleteCredential(w http.ResponseWriter, r *http.Request, provi
 		  AND status <> 'deleted'
 	`, credID, providerID)
 	if err != nil {
-		writeInternalErr(w, "delete failed", err)
+		writeInternalWriteErr(w, "delete failed", err)
 		return
 	}
 	if tag.RowsAffected() == 0 {

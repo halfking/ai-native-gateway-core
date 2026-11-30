@@ -297,7 +297,7 @@ func (h *AdminHandler) ApproveOfflineRequest(c *echo.Context) error {
 
 	result, err := h.offlineManager.ApproveOfflineRequest(c.Request().Context(), requestID)
 	if err != nil {
-		return writeInternalErr(c, "approve offline request failed", err)
+		return writeInternalWriteErr(c, "approve offline request failed", err)
 	}
 
 	return c.JSON(http.StatusOK, map[string]interface{}{

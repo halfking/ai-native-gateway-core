@@ -37,7 +37,7 @@ func (h *CenterHandler) Activate(c *echo.Context) error {
 
 	resp, err := h.activator.Activate(c.Request().Context(), &req)
 	if err != nil {
-		return writeInternalErr(c, "activation failed", err)
+		return writeInternalWriteErr(c, "activation failed", err)
 	}
 
 	return c.JSON(http.StatusOK, resp)
@@ -100,7 +100,7 @@ func (h *CenterHandler) CreateOfflineRequest(c *echo.Context) error {
 
 	requestData, err := h.offlineManager.CreateOfflineRequest(c.Request().Context(), &req)
 	if err != nil {
-		return writeInternalErr(c, "create offline request failed", err)
+		return writeInternalWriteErr(c, "create offline request failed", err)
 	}
 
 	return c.JSON(http.StatusOK, map[string]string{

@@ -232,7 +232,7 @@ func (h *Handler) HandleSessionTags(w http.ResponseWriter, r *http.Request) {
 			ON CONFLICT (gw_session_id, tag_key, tag_value) DO NOTHING`,
 			gwSessionID, tid, body.TagKey, body.TagValue, getUsername(r))
 		if err != nil {
-			writeInternalErr(w, "save tag", err)
+			writeInternalWriteErr(w, "save tag", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
@@ -284,7 +284,7 @@ func (h *Handler) handleSessionTagDelete(w http.ResponseWriter, r *http.Request)
 	}
 	_, err = h.db.Exec(ctx, query, args...)
 	if err != nil {
-		writeInternalErr(w, "delete failed", err)
+		writeInternalWriteErr(w, "delete failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
@@ -358,7 +358,7 @@ func (h *Handler) handleSessionTagUpdate(w http.ResponseWriter, r *http.Request)
 			writeError(w, http.StatusConflict, "tag with this key+value already exists on this session")
 			return
 		}
-		writeInternalErr(w, "update failed", err)
+		writeInternalWriteErr(w, "update failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -425,7 +425,7 @@ func (h *Handler) HandleSessionSuggestionApply(w http.ResponseWriter, r *http.Re
 	_, err = h.db.Exec(ctx, query, args...)
 
 	if err != nil {
-		writeInternalErr(w, "apply failed", err)
+		writeInternalWriteErr(w, "apply failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})

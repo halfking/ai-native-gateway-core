@@ -127,7 +127,7 @@ func (h *HealthCheckHandler) Dismiss(w http.ResponseWriter, r *http.Request) {
 		SET status = 'dismissed', dismissed_at = now(), dismissed_by = $1, dismissed_reason = $2, updated_at = now()
 		WHERE id = $3 AND status = 'open'`, body.By, body.Reason, body.ID)
 	if err != nil {
-		writeInternalErrStr(w, "dismiss routing health check failed", err)
+		writeInternalWriteErrStr(w, "dismiss routing health check failed", err)
 		return
 	}
 	if tag.RowsAffected() == 0 {

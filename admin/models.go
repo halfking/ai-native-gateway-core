@@ -1042,7 +1042,7 @@ func (h *Handler) handleModelAliases(w http.ResponseWriter, r *http.Request, mod
 	var aliasID int
 	err := h.db.QueryRow(ctx, aliasUpsertSQL, modelID, req.RawName, quantization, surface, notes, nil).Scan(&aliasID)
 	if err != nil {
-		writeInternalErr(w, "create alias failed", err)
+		writeInternalWriteErr(w, "create alias failed", err)
 		return
 	}
 	if _, err := h.db.Exec(ctx, aliasDemoteCompetitorsSQL, req.RawName, modelID); err != nil {

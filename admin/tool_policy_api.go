@@ -95,7 +95,7 @@ func (api *PolicyAPI) HandleCreate(w http.ResponseWriter, r *http.Request) {
 		req.TenantID, req.ToolPattern, req.PolicyType, req.Reason, req.CreatedBy,
 	).Scan(&id, &createdAt, &updatedAt)
 	if err != nil {
-		writeInternalErrStr(w, "Failed to create policy", err)
+		writeInternalWriteErrStr(w, "Failed to create policy", err)
 		return
 	}
 
@@ -218,7 +218,7 @@ func (api *PolicyAPI) HandleDelete(w http.ResponseWriter, r *http.Request) {
 
 	tag, err := api.db.Exec(ctx, "DELETE FROM tenant_tool_policies WHERE id = $1", id)
 	if err != nil {
-		writeInternalErrStr(w, "Failed to delete policy", err)
+		writeInternalWriteErrStr(w, "Failed to delete policy", err)
 		return
 	}
 

@@ -48,7 +48,7 @@ func (h *AdminHandler) CreateRule(c *echo.Context) error {
 	}
 
 	if err := h.store.CreateRule(c.Request().Context(), &rule); err != nil {
-		return writeInternalErr(c, "create rule failed", err)
+		return writeInternalWriteErr(c, "create rule failed", err)
 	}
 
 	if rule.Enabled {
@@ -104,7 +104,7 @@ func (h *AdminHandler) UpdateRule(c *echo.Context) error {
 	}
 
 	if err := h.store.UpdateRule(c.Request().Context(), &rule); err != nil {
-		return writeInternalErr(c, "update rule failed", err)
+		return writeInternalWriteErr(c, "update rule failed", err)
 	}
 
 	_ = h.detector.ReloadRules(c.Request().Context())
@@ -116,7 +116,7 @@ func (h *AdminHandler) DeleteRule(c *echo.Context) error {
 	id, _ := strconv.ParseInt(c.Param("id"), 10, 64)
 
 	if err := h.store.DeleteRule(c.Request().Context(), id); err != nil {
-		return writeInternalErr(c, "delete rule failed", err)
+		return writeInternalWriteErr(c, "delete rule failed", err)
 	}
 
 	_ = h.detector.ReloadRules(c.Request().Context())
@@ -167,7 +167,7 @@ func (h *AdminHandler) AcknowledgeEvent(c *echo.Context) error {
 	}
 
 	if err := h.store.UpdateEventStatus(c.Request().Context(), id, EventStatusAck, req.Actor); err != nil {
-		return writeInternalErr(c, "acknowledge event failed", err)
+		return writeInternalWriteErr(c, "acknowledge event failed", err)
 	}
 
 	return c.JSON(http.StatusOK, map[string]string{"message": "event acknowledged"})
@@ -184,7 +184,7 @@ func (h *AdminHandler) ResolveEvent(c *echo.Context) error {
 	}
 
 	if err := h.store.UpdateEventStatus(c.Request().Context(), id, EventStatusResolved, req.Actor); err != nil {
-		return writeInternalErr(c, "resolve event failed", err)
+		return writeInternalWriteErr(c, "resolve event failed", err)
 	}
 
 	return c.JSON(http.StatusOK, map[string]string{"message": "event resolved"})

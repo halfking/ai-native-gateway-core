@@ -348,11 +348,11 @@ func (h *Handler) putProviderEndpoint(w http.ResponseWriter, r *http.Request, pr
 		out, err = scanProviderEndpoint(row)
 	}
 	if err != nil {
-		writeInternalErr(w, "providerEndpoints.write", err)
+		writeInternalWriteErr(w, "providerEndpoints.write", err)
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "providerEndpoints.commit", err)
+		writeInternalWriteErr(w, "providerEndpoints.commit", err)
 		return
 	}
 
@@ -390,7 +390,7 @@ func (h *Handler) deleteProviderEndpoint(w http.ResponseWriter, r *http.Request,
 		WHERE provider_id = $1 AND protocol = $2 AND is_primary = false
 	`, providerID, protocol)
 	if err != nil {
-		writeInternalErr(w, "providerEndpoints.delete", err)
+		writeInternalWriteErr(w, "providerEndpoints.delete", err)
 		return
 	}
 	// 上面读到的 is_primary=false 与这条 DELETE 之间没有事务：并发 PUT 可能已把这一行

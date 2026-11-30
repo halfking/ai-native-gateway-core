@@ -507,7 +507,7 @@ func (h *Handler) handleSessionUpdate(w http.ResponseWriter, r *http.Request) {
 
 	result, err := h.db.Exec(ctx, query, args...)
 	if err != nil {
-		writeInternalTextErr(w, "failed to update session", err)
+		writeInternalWriteTextErr(w, "failed to update session", err)
 		return
 	}
 	if result.RowsAffected() == 0 {
