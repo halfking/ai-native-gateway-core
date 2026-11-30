@@ -152,7 +152,7 @@
 ### 245配置
 ```bash
 # /opt/llm-gateway-go/.env
-LLM_GATEWAY_DATABASE_URL=postgres://llm_gateway:***@192.168.31.211:15432/llm_gateway?sslmode=disable
+LLM_GATEWAY_DATABASE_URL=postgres://llm_gateway:<password>@192.168.31.211:15432/llm_gateway?sslmode=disable
 
 # 服务: llmgo-245-canary@8781.service
 # 端口: 8781
@@ -162,7 +162,7 @@ LLM_GATEWAY_DATABASE_URL=postgres://llm_gateway:***@192.168.31.211:15432/llm_gat
 ### 154配置
 ```bash
 # /etc/llm-gateway-go/env
-LLM_GATEWAY_DATABASE_URL=postgres://llm_gateway:***@192.168.31.211:15432/llm_gateway?sslmode=disable
+LLM_GATEWAY_DATABASE_URL=postgres://llm_gateway:<password>@192.168.31.211:15432/llm_gateway?sslmode=disable
 
 # 服务: llm-gateway-go-canary@8782.service
 # 端口: 8782

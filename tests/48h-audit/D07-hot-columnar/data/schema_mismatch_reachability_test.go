@@ -91,9 +91,31 @@ var schemaMismatchFindings = map[string]struct {
 	},
 	"sessionsummary.session_turns 视图漏投影 origin_actor": {
 		symbol:   "sessionsummary.NewPerTurnDigestSource",
-		wantHits: 1,
-		evidence: "cmd/gateway/main_pipeline.go:1416 SetMessageSource(NewPerTurnDigestSource(pool))，" +
-			"且 main_pipeline.go:1185 挂了 SessionMetadataCloseHook——两条路径都引用 t.origin_actor",
+		wantHits: 2,
+		// ★ 2026-11-30 双周审计轮 A7：★ wantHits 由 1 改 2 +证据补第二个调用点。
+		//
+		// ★ 【事实】★ 实测**两处**生产调用（★ AST口径、★ 非文本匹配 ★）：
+		// ★ ① `cmd/gateway/main_pipeline.go:1917`
+		// ★    `summaryService.SetMessageSource(sessionsummary.NewPerTurnDigestSource(pool))`
+		// ★ ② `cmd/gateway/session_analytics_close_chain.go:175`
+		// ★    同一句式（★ 位于 `settings.GetPlatformBool("sessions_v2_compression_read", true)`
+		// ★    的 true 分支内 ★）
+		//
+		// ★ 【为什么本轮才红】★ ★ 登记时（★ 2026-11-19 前后 ★）只有 ① ⇒ ★
+		// ★ 后来 ② 被接线 ⇒ ★ **潜伏项变成了活接线** ⇒ ⇒ ★ 本门**按设计**转红
+		// ★ ⇒ ⇒ ★ 它正在履行职责（「与真库不匹配的 SQL 现在会执行了」）★ ⇒
+		// ★ ★ ⇒ 本轮按事实订正登记（★ wantHits=2 ★ + 证据列全两处 ★）。
+		//
+		// ★ 【★ 诚实边界：★ 本轮**只订正登记**，没有修 schema 契约 ★】★
+		// ★ ★ 该视图仍漏 `origin_actor` 投影 ⇒ ★ ★ 这个**活接线**风险
+		// ★ ★ （★ 「12 个错列会立刻生效」★）★ ★ **依然存在** ⇒ ⇒ ★
+		// ★ ★ ⇒ 它仍然是**待修的活跃缺陷**，不是「已被本轮消掉」⇒ ⇒ ★
+		// ★ ★ ⇒ owner 仍需处理（★ 属 schema 面修复 ★）。
+		evidence: "cmd/gateway/main_pipeline.go:1917 SetMessageSource(NewPerTurnDigestSource(pool))，" +
+			"cmd/gateway/session_analytics_close_chain.go:175 同一句式（受 sessions_v2_compression_read 开关门控），" +
+			"且 main_pipeline.go 挂了 SessionMetadataCloseHook——三条路径都引用 t.origin_actor。" +
+			"★ 2026-11-30 双周审计轮 A7 订正：wantHits 1⇒2（第二处调用点已接线）" +
+			"★ ★ 但视图仍漏 origin_actor 投影 ⇒ ★ 本条**仍是活接线缺陷**、未修复 ★",
 	},
 }
 

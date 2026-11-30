@@ -12,9 +12,11 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // writeAggRowsErr 分类聚合 rows 迭代错误（rows.Err() 产物）：
@@ -98,8 +100,44 @@ func writeAggQueryErr(w http.ResponseWriter, ctx context.Context, op string, err
 // （DB 层中断），此时只有 ctx 能看出；而超时相反（err 带 deadline）。
 //
 // ★ B-3：取消判定另见 isAggCanceled（必须**先于**本函数求值，见该函数注释）。
+//
+// ★★★ 2026-11-30 双周审计轮 A8：★ 补 **socket 级超时**的判据 ★
+//
+// ★ 【缺陷】★ ★ 原实现只认 err 链上的 `context.DeadlineExceeded` ⇒ ⇒ ★
+// ★ ★ 而 pgx 把**裸 socket 超时**包成 `errTimeout{netErr}`（★ 见
+// ★ ★ vendor/github.com/jackc/pgx/v5/pgconn/errors.go 的
+// ★ ★ `normalizeTimeoutError` ★）⇒ ⇒ ★ `errors.Is(err, context.DeadlineExceeded)`
+// ★ ★ **为 false** ⇒ ⇒ ★ ⇒ ★ 于是这类超时**落回 500**（★ 被记成服务端内部
+// ★ ★ 错误 ★）⇒ ⇒ ★ ★ 这正是本轮要收口的同族缺陷（★ 读超时被记 500 ★）。
+//
+// ★ 【★ 为什么**两个**判据都要（★ 而不只用 pgconn.Timeout ★）★★★
+// ★ ① `pgconn.Timeout(err)`：pgx 官方入口（★ 它用 `errors.As` 穿透包装链 ★）
+// ★    ⇒ ★ 命中 pgconn 自己造的 `errTimeout{…}`（★ **该类型未导出** ★）。
+// ★ ② `net.Error` + `Timeout()`：**更一般**的一条 ⇒ ★ 它能命中
+// ★    · 未经 pgconn 包装的裸 socket 超时（★ ★ pgconn.Timeout 对它**无效**
+// ★    ★ ★ ⇒ ★ ★ 这是第①条**盖不住**的那一类 ★ ★）
+// ★    · 经 pgconn 包装的形态（★ `errTimeout` 会 `Unwrap` 出内层的 net.Error
+// ★    ★ ★ ⇒ ★ ★ 所以第②条**同时覆盖**两种形态 ★ ★）
+// ★ ⇒ ⇒ ★ 两条**互补**：①管「pgconn 造的」形态，②管「裸 socket」形态。
+// ★ ⇒ ⇒ ★ 本仓**已有同款先例**：admin/storage_degraded.go:71-81 用的正是
+// ★ ★ `errors.Is(err, context.DeadlineExceeded)` + `pgconn.ConnectError` +
+// ★ ★ `net.Error.Timeout()` 三段式 ⇒ ★ ⇒ ★ 口径一致，不是新开一类。
 func isClientGoneOrTimeout(err error) bool {
-	return err != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded))
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	// pgconn 包装的超时（★ errTimeout 类型未导出 ⇒ 用官方判别入口 ★）。
+	if pgconn.Timeout(err) {
+		return true
+	}
+	// 裸 socket 超时（★ net.Error 且 Timeout() 为真 ★）。
+	// ★ 注意这一条**同时**覆盖「经 pgconn 包装」的形态（★ errTimeout 会
+	// ★ Unwrap 出内层 net.Error ★）⇒ ★ ★ 它比第①条更一般 ★。
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
 }
 
 // isAggCanceled 判定「客户端自己走了」——**两个来源都查**。

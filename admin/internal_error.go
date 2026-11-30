@@ -27,16 +27,45 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/httperr"
 )
 
-// slogCaller returns "file:line" of the first caller outside this file,
-// so every log line carries the handler site that produced the error.
+// slogCaller returns "file:line" of the first caller outside the error-helper
+// files, so every log line carries the handler site that produced the error.
+//
+// ★★★ 2026-11-30 双周审计轮 A8：★ 跳过集从「仅 internal_error.go」扩到
+// ★ 「internal_error.go **+ aggregate_read_guard.go**」★★
+//
+// ★ 【缺陷】★ ★ 499/503 路径从 `writeAggregateTimeoutOrCancel`（★ 它在
+// ★ ★ aggregate_read_guard.go 里 ★）**直接**调 `slogCaller()` ⇒ ⇒ ★
+// ★ ★ `runtime.Caller(2)` 落在这个**守卫文件**上 ⇒ ⇒ ★ 而跳过集当时只有
+// ★ ★ `internal_error.go` ⇒ ⇒ ★ ★ ⇒ **循环立刻返回** ⇒ ⇒ ★ ⇒ ★
+// ★ ★ ⇒ ★ 于是 **116 个调用点**的超时日志里，`caller` 字段**全部**是
+// ★ ★ `aggregate_read_guard.go:NNN` ⇒ ⇒ ★ ⇒ ★ **不是真正的 handler**。
+// ★ ★ ⇒ ⇒ ★ ★ 这正是当初暴露缺陷那条信号的原形状（★ 提交自陈的证据就是
+// ★ ★ ★ `"caller":"aggregate_read_guard.go:34"` ★）⇒ ⇒ ★ ⇒ ★ **同一个
+// ★ ★ 缺陷换了个姿势又出现了** ⇒ ⇒ ★ ⇒ ★ B-4 那次修复「恢复了日志行」，
+// ★ ★ 但**没修锚点** ⇒ ⇒ ★ ⇒ ★ 恢复出来的行**指不到人**。
+//
+// ★ 【为什么 500 路径是对的、499/503 路径是错的】★ ★ 500 路径走
+// ★ ★ `writeInternalErr`（★ 也在 internal_error.go 里 ★）⇒ ★ ★ skip=2落在
+// ★ ★ internal_error.go（★ 被跳过 ★）⇒ ★ ★ skip=3 落在**调用方**（★ handler
+// ★ ★ ★）⇒ ⇒ ★ 正确。⇒ ⇒ ★ ★ 差别只在于「谁直接调 slogCaller」★。
+//
+// ★ 【为什么不在守卫里另写一个孪生函数】★ ★ `fault/internal_error.go` 与
+// ★ ★ `licensing/internal_error.go` 各有一个包内孪生（★ 但那是**不同的包**
+// ★ ★ ★）⇒ ⇒ ★ 同包内的第二个 helper 文件**没有**先例 ⇒ ⇒ ★ ⇒ ★
+// ★ ★ ⇒扩跳过集是**最小且唯一**的改法（★ 只改 2 行 ★）⇒ ⇒ ★ ★
+// ★ ★ ⇒ 且它对未来在守卫文件里新增的 499/503 helper **自动生效** ⇒ ⇒ ★。
 func slogCaller() string {
 	for skip := 2; skip < 8; skip++ {
 		_, file, line, ok := runtime.Caller(skip)
 		if !ok {
 			break
 		}
-		if path.Base(file) != "internal_error.go" {
-			return path.Base(file) + ":" + strconv.Itoa(line)
+		base := path.Base(file)
+		// ★ 这两个文件都是「错误分类助手」⇒ ⇒ ★ 它们出现在栈里不代表
+		// ★ 「错误发生在它们自己身上」⇒ ⇒ ★ 一律跳过 ⇒ ⇒ ★ 让锚点落在
+		// ★ 真正的 handler 上。
+		if base != "internal_error.go" && base != "aggregate_read_guard.go" {
+			return base + ":" + strconv.Itoa(line)
 		}
 	}
 	return "unknown"

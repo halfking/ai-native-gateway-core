@@ -233,6 +233,21 @@ func (l *DatabaseConfigLoader) PreloadHotConfigs(ctx context.Context, limit int)
 
 		preloadCount++
 	}
+	// ★ 2026-11-30 双周审计轮 A7：★ 补终止检查。
+	//
+	// ★ 【缺陷】★ 循环里对 Scan/Load 失败都是 `continue`（★ 跳行容错 ★）⇒ ★
+	// ★ 但 **rows 迭代本身**的中断（★ 网络断 / ctx 超时 ★）没有终止检查 ⇒ ⇒
+	// ★ `internal/rowsguard` 那道门在尖端就是**红的** ⇒ ⇒ `make test-short`
+	// ★ 因此 EXIT=2 ⇒ ⇒ CI 的「Build + Unit」作业在尖端就红。
+	//
+	// ★ 【为什么这里必须**报错**而不是只留日志】★ ★ 本函数是**热门 key预热**
+	// ★（★ 目的是把热点 key 的计费配置提前塞进缓存 ★）⇒ ★ 迭代中断 ⇒ ★
+	// ★ ★ 只预热了一部分 key ⇒ ⇒ ★ 其余热点 key 在**真实请求**到来时才会
+	// ★ ★ 走 DB 慢路径 ⇒ ⇒ ★ 那不是「少预热几个」而是「**热点路径退化**」
+	// ★ ⇒ ⇒ ★ 必须让调用方知道「这次预热不完整」⇒ ⇒ ★ 而不是静默成功。
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate hot api keys: %w", err)
+	}
 
 	return nil
 }

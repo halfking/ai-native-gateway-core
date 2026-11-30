@@ -66,8 +66,8 @@ docker run -d \
   -v /Users/niuer/kaixuan/llm-gateway-go/logs:/opt/llm-gateway-go/logs \
   -v /Users/niuer/kaixuan/llm-gateway-go/raw-logs:/opt/llm-gateway-go/raw-logs \
   -e LLM_GATEWAY_LISTEN=:8782 \
-  -e LLM_GATEWAY_DATABASE_URL='postgresql://llm_gateway:cc09de2a4631d9521d16354a0451931cfa37b4ed3abba34e@host.docker.internal:54318/llm_gateway?sslmode=disable' \
-  -e DATABASE_URL='postgresql://llm_gateway:cc09de2a4631d9521d16354a0451931cfa37b4ed3abba34e@host.docker.internal:54318/llm_gateway?sslmode=disable' \
+  -e LLM_GATEWAY_DATABASE_URL='postgresql://llm_gateway:<password>@host.docker.internal:54318/llm_gateway?sslmode=disable' \
+  -e DATABASE_URL='postgresql://llm_gateway:<password>@host.docker.internal:54318/llm_gateway?sslmode=disable' \
   -e LLM_GATEWAY_REDIS_ADDR=host.docker.internal:6379 \
   -e LLM_GATEWAY_ADMIN_USER=admin \
   -e LLM_GATEWAY_ADMIN_PASSWORD='Veritrans&9527' \

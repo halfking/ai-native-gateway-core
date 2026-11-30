@@ -128,6 +128,40 @@ WHITELIST_PATTERNS=(
   # deploy-local-lib.sh parses DSNs with sed; the regex source lines
   # contain postgres(ql)?:// shaped literals that are not real credentials.
   'sed.*postgres(ql)?'
+  # ★★★ 2026-11-30 双周审计轮 A4：★ 通用 conn-string 规则的【正则源码】形态。
+  #
+  # ★ 【为什么需要】★ ★通用规则（`scan-secrets.config:55`
+  # ★ `://[^:/[:space:]]+:[^@/[:space:]]{4,}@[^/[:space:]]+`）会匹配
+  # ★ **sed 表达式源码本身** ⇒ ★ 实测命中形态：
+  # ★ `sed -n 's|.*://[^:]*:\([^@]*\)@.*|\1|p')`
+  # ★ —— 它里面的 `://[^:]*:\([^@]*\)@` **看起来**就是一个带口令的连接串 ⇒ ⇒
+  # ★ 但它**是提取口令的表达式**，不是凭据本身。
+  # ★
+  # ★ 【为什么按 sed 行豁免而不是改文档】★ ★ 那两行是**运维手册里可复制执行的
+  # ★ 命令**（`docs/audit/evidence/2026-11-27-billing-deploy-superseded/`）
+  # ★ ⇒ ★ 改它 = 改运维步骤 ⇒ ★ 风险高于豁免 ⇒ ★ 且既有 `'sed.*postgres(ql)?'`
+  # ★ 就是**同一族**的既有先例（它豁免的正是「sed 源码里的 postgres 形字面量」）
+  # ★ ⇒ ★ 本条只是把该先例**按规则补齐**（原条只覆盖 postgres 前缀，本条覆盖
+  # ★ 通用 `://` 前缀 + 泛化 sed 行）。
+  'sed .*://[^ ]*@'
+  # ★★★ 2026-11-30 双周审计轮 A4：★ e2e 本地夹具口令。
+  #
+  # ★ 【为什么需要】★ ★ `tests/e2e/docker-compose.e2e.yml` 的
+  # ★ `POSTGRES_PASSWORD` 与 `tests/e2e/setup.sh` 的 `DB_PASSWORD` **必须逐字
+  # ★ 一致**（★ `setup.sh:16-18` 的注释明写：「口令须与 compose 的
+  # ★ POSTGRES_PASSWORD 一致」⇒ ★ 之前 compose 改成 testpass123、而 setup.sh
+  # ★ 还留 test123 ⇒ ★★ e2e 认证失败 ★★）⇒ ⇒ ★ 所以这两个字面量**不能改** ⇒ ⇒
+  # ★ 而它们组成的 DSN 形如 `postgres://test:<pw>@postgres:5432/…` ⇒ ⇒ ★
+  # ★ **必然**命中 DB_CONNSTRING 规则 ⇒ ⇒ ★ 只能按**内容**豁免。
+  #
+  # ★ 【豁免面精确到「本地 compose 主机名」】★ ★ `host` 段必须是 compose
+  # ★ 服务名 `postgres` ⇒ ★ 真实生产 DSN 的 host 是 IP/域名（172.16.2.210 /
+  # ★ 192.168.31.211 / host.docker.internal …）⇒ ⇒ ★ **本白名单对生产 DSN
+  # ★ 完全无效** ⇒ ★ 真密钥仍会红。
+  'postgres(ql)?://[^:/[:space:]]+:[^@/[:space:]]+@postgres(:[0-9]+)?/'
+  # 同款：license-authority 侧的 DB_URL（LICENSE_AUTHORITY_DATABASE_URL /
+  # DB_URL 两个环境变量共用同一口令）⇒ 同一 host 形态，一并豁免。
+  '://[^:/[:space:]]+:[^@/[:space:]]+@postgres(:[0-9]+)?/'
   # R36 (2026-10-03): PowerShell variable interpolation in conn strings —
   # scripts/user/client-deploy.ps1 composes DATABASE_URL from $Var segments
   # (no literal credential on the line). The existing '${VAR}' whitelist only
@@ -182,7 +216,61 @@ EXCLUDE_FILES=("scan-secrets.sh" "scan-secrets.config" "scan-secrets.replacement
   # strings cannot be reshaped without destroying the test. Same class as
   # redaction_test.go; never real secrets (see the file's own req244Cases
   # comment).
-  "rule_surface_244_test.go")
+  "rule_surface_244_test.go"
+  # ★★★ 2026-11-30 双周审计轮 A4：★ 凭据**检测**语料的第二类（脱敏类已在上）。
+  #
+  # ★ 【为什么它们必须排除、且不能改字符串】★ ★
+  # ★ ① `security/sanitize/d1_signed_thinking_credential_block_test.go`：
+  # ★    它的契约就是「识别厂商密钥 / JWT / 长不透明令牌 ⇒ 拒整请求」⇒ ⇒
+  # ★    那些字面量**就是被测对象** ⇒ ★ 把它们改形（换前缀／改长度）⇒ ⇒
+  # ★    测的就是另一个东西了 ⇒ ⇒ **字符串不可改** ⇒ ⇒ 只能按文件排除。
+  # ★ ② `domains/streaming/d18_3_error_redaction_test.go`：同上，断言
+  # ★    「错误信息里的凭据必须被脱敏」⇒ 字面量即被测对象。
+  # ★ ③ `security/sanitize/history_guard_verify_test.go` /
+  # ★    `security/sanitize/history_memo_test.go` /
+  # ★    `security/sanitize/r1058_signed_thinking_bearer_test.go` /
+  # ★    `security/sanitize/r1059_signed_thinking_account_exempt_test.go`：
+  # ★    同族的 history / bearer / account-exempt 语料。
+  # ★ ④ `domains/reportrollup/realdb_e2e_test.go`：scratch-DB 判定用例，
+  # ★   形如 `postgres://<user>:<pw>@h:5432/<db>` ⇒ **必须带口令**才能被
+  # ★    DB_CONNSTRING 规则命中（否则这条判定形同虚设）。
+  # ★ ⑤ `tests/deploy_dual_active_test.sh`：断言部署脚本**逐字**导出
+  # ★    `LLM_GATEWAY_DATABASE_URL` ⇒ 字面量即断言对象。
+  # ★
+  # ★ 【与既有两条排除同款】★ ★ `redaction_test.go`（脱敏语料）与
+  # ★ `rule_surface_244_test.go`（检测语料）早已在此列 ⇒ ★ 本次补的是
+  # ★ **同一族里此前漏登记的其余文件** ⇒ ★ 口径一致，不是新开一类。
+  # ★
+  # ★ 【诚实边界】★ ★ 这些是**合成夹具**，不是真实凭据（形态为
+  # ★ `ghp_`+40 hex / `xoxb-`-序数假样例 / `AKIA`+16 串等）⇒ ★
+  # ★ ⇒ 但 GitHub 的 Push Protection 仍可能对它们告警（本仓
+  # ★ `docs/12小时内修订审计-2026-11-19-0800.md:132` 已记过一次被拦截的实例）
+  # ★ ⇒ ★ 那是**平台侧**的独立判定，需 owner 在 unblock 页面放行。
+  "d1_signed_thinking_credential_block_test.go"
+  "d18_3_error_redaction_test.go"
+  "history_guard_verify_test.go"
+  "history_memo_test.go"
+  "r1058_signed_thinking_bearer_test.go"
+  "r1059_signed_thinking_account_exempt_test.go"
+  "realdb_e2e_test.go"
+  "deploy_dual_active_test.sh"
+  # ★★★ 2026-11-30 双周审计轮 A4（★ 随 L198 轮的三个新门同步 ★）：★
+  # ★ `admin/internal_error_timeout_gate_test.go` /
+  # ★ `licensing/internal_error_timeout_gate_test.go` /
+  # ★ `fault/internal_error_timeout_gate_test.go`
+  # ★ 是 L198 轮新增的**超时分类判据**门（★ 形状逐字同款 ★）⇒ ★ 它们的
+  # ★ 「500 响应体不回显 err」那条用例**必须**放一个**带口令的假 DSN** 进去
+  # ★ （★ 否则那条断言测的是「空串不回显」★ ⇒ ★ 等于没测 ★）⇒ ★ ⇒ ★
+  # ★ 于是那三处 `postgres://<user>:<pass>@h/db` 字面量**必然**命中
+  # ★ DB_CONNSTRING 规则 ⇒ ⇒ ★ **它们是合成夹具、不是真实凭据**
+  # ★ ⇒ ⇒ ★ 按与本文件既有条目**同款**的方式补登记。
+  "internal_error_timeout_gate_test.go"
+  # ★ ④ 随 L200 轮的**写路径**判据门同款：★
+  # ★ `admin/internal_error_write_path_gate_test.go` 的「写路径：500 响应体不回显
+  # ★ err」用例**同样必须**放一个带口令的假 DSN ⇒ ★ ⇒ ★ 其
+  # ★ `postgres://[REDACTED:secret]@h/db` 字面量必然命中 DB_CONNSTRING
+  # ★ ⇒ ⇒ ★ **合成夹具、同款登记** ★
+  "internal_error_write_path_gate_test.go")
 EXCLUDE_EXTS=("png" "jpg" "jpeg" "gif" "ico" "svg" "woff" "woff2" "ttf" "eot"
   "pdf" "zip" "tar" "gz" "bz2" "xz" "7z"
   "bin" "exe" "dll" "so" "dylib" "class" "jar"

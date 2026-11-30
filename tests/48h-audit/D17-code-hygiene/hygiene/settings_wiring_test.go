@@ -139,6 +139,95 @@ type repoSourceFile struct {
 	seedOnly map[string]bool
 }
 
+// accessorPattern matches a **settings accessor** declaration in a
+// settings/spec_*.go file, e.g.
+//
+//	func ProbeFullModelProbe() bool {
+//	    return GetPlatformBool("probe.full_model_probe", false)
+//	}
+//
+// ★★★ 2026-11-30 双周审计轮 A7：★ 这条形态是本门的一处**量具盲区** ★
+//
+// ★ 【缺陷】★ ★ 本门认「消费方」的口径是「**键字面量**出现在非 seed 行上」
+// ★ ★ ⇒ ⇒ ★ 于是它**只认直接读**（★ `settings.GetPlatformBool("key", …)` ★）
+// ★ ★ ⇒ ⇒ ★ **不认经访问器转手读**（★ `settings.ProbeFullModelProbe()` ★
+// ★ ★ ⇒ ★ 键字面量只在 spec 文件里 ★ ⇒ ★ 消费方那侧**看不到键字面量** ★）★
+// ★ ★ ⇒ ⇒ ★ ⇒ ★ **已接线的设置被误报成「未接线」** ★
+// ★ ★ ★ 实测三个实例（★ 全部**确有**生产消费方 ★）：
+// ★ · `probe.full_model_probe` ⇒ `bg/probe_model_scope.go:160`
+// ★ · `quota.tiered_exempt_default_tenant` ⇒ `domains/streaming/{handler,responses,messages,audio_service}.go`
+// ★ · `quota.tiered_exempt_internal_keys` ⇒ 同上四文件
+// ★ ★ ⇒ ⇒ ★ **本门会把这三个报成「未登记的未接线」** ⇒ ⇒ ★ 而它们其实
+// ★ ★ ★ **已经接线** ⇒ ⇒ ★ ⇒ 这是**假阳性**，不是真缺陷。
+//
+// ★ 【修法】★ ★ 先把 spec 文件里的访问器**解析成「访问器名 → 键」映射**
+// ★ ★ ⇒ ★ 再把「消费方调用了该访问器」也算作消费 ⇒ ★ ⇒ ★ 于是口径从
+// ★ ★ 「键字面量在哪出现过」升级为「键**被读到了**」（★ 直接读 + 经访问器 ★）。
+//
+// ★★★★ 【★ ★ ★ 判据必须**收紧**到「真正的读」★ ★ ★】★★★
+// ★ 第一版正则（★ `func X(...) {... "key" ...}` ★）**过宽** ⇒ ★ 它把
+// ★ `func SelfCheckSpecs() []*Spec { return []*Spec{ { Key: "self_check.enabled", …} } }`
+// ★ —— 一个**返回 spec 清单**的函数（★ 不是读取器 ★）—— 也当成了访问器 ⇒ ⇒
+// ★ ★ 于是「谁调用了 `SelfCheckSpecs()`」被算成「谁读了 self_check.enabled」
+// ★ ★ ⇒ ★ ⇒ **`settings/specs.go`（★ 汇总所有 spec 的清单 ★）被误判成
+// ★ ★ ★ 消费方 ★ ★ ⇒ ★ ★ ⇒ **一个已知未接线的键被判成已接线** ⇒ ⇒
+// ★ ★ ⇒ **反向假阳性**（★ 本门是「自收缩」门：★ 误判已接线 ⇒ ★ 要求把
+// ★ ★ ★ 登记项删掉 ⇒ ★ ★ ⇒ 删掉后真缺陷又被藏起来 ★）★ ⇒ ⇒ ★ 必须避免。
+// ★
+// ★ 【收紧成什么样】★ ★ 判据 = 「函数体里**调用了取设置值的 API**」
+// ★ ★（★ `GetPlatformBool` / `GetPlatformString` / `GetPlatformInt` /
+// ★ ★ `GetPlatformFloat` / `GetPlatformJSON` / `GetPlatform*` 等 ★）★
+// ★ ★ ⇒ ★ 返回 spec 清单的函数体里**没有**这类调用 ⇒ ⇒ ★ 不会被当成访问器。
+var accessorPattern = regexp.MustCompile(`func\s+([A-Z][A-Za-z0-9_]*)\([^)]*\)\s*(?:[A-Za-z0-9_\[\]\*\.]+\s*)?\{[^}]*?GetPlatform[A-Za-z0-9_]*\(\s*"([^"]+)"`)
+
+// specAccessorMap maps an accessor function name to the setting key it reads.
+type specAccessorMap map[string]string
+
+// loadSpecAccessors scans settings/spec_*.go for accessor functions and returns
+// 「访问器名 → 它读的键」.
+//
+// Only spec files are scanned: an accessor is, by construction, declared next to
+// the key it reads. Restricting the literal to **declared** keys keeps a doc
+// comment inside the body from being mistaken for a second key.
+func loadSpecAccessors(t *testing.T, root string, declared map[string]bool) specAccessorMap {
+	t.Helper()
+	out := specAccessorMap{}
+	dir := filepath.Join(root, "settings")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read settings dir: %v", err)
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasPrefix(e.Name(), "spec_") || !strings.HasSuffix(e.Name(), ".go") {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			continue
+		}
+		for _, m := range accessorPattern.FindAllStringSubmatch(string(b), -1) {
+			name, key := m[1], m[2]
+			if declared[key] {
+				out[name] = key
+			}
+		}
+	}
+	return out
+}
+
+// accessorCallRE builds a matcher for calls to any of the given accessor names.
+func accessorCallRE(names []string) *regexp.Regexp {
+	if len(names) == 0 {
+		return nil
+	}
+	alts := make([]string, 0, len(names))
+	for _, n := range names {
+		alts = append(alts, regexp.QuoteMeta(n))
+	}
+	sort.Strings(alts)
+	return regexp.MustCompile(`\b(?:` + strings.Join(alts, "|") + `)\s*\(`)
+}
+
 // loadCandidateFiles walks the repo ONCE. Doing it per key made this gate take
 // ~49s (297 keys x ~6.4k files); one pass plus in-memory matching is the same
 // answer in well under a second of I/O.
@@ -196,21 +285,59 @@ func loadCandidateFiles(t *testing.T, root string, keys []string) []repoSourceFi
 // Matching is exact substring, never a regexp: keys contain dots, and
 // `handoff.threshold` would otherwise match `handoff_threshold` — which is how
 // the first version of this census reported a truly dead setting as live.
-func consumersOf(files []repoSourceFile, key string) []string {
+//
+// ★★★ 2026-11-30 双周审计轮 A7：★ 增加**访问器口径** ★
+//
+// ★ 一个设置可以经由 settings 包里的**访问器函数**被读（★ 例如
+// ★ `settings.ProbeFullModelProbe()` ★ ⇒ ★ 键字面量只在 spec 文件里 ★）★
+// ★ ⇒ ★ 只看「键字面量」会把它误报成未接线 ⇒ ★ 所以这里**额外**承认
+// ★ 「本文件调用了读该键的访问器」⇒ ★ 口径 = 直接读 ∪ 经访问器读。
+//
+// ★ 【★ 为什么不把访问器解析做成全仓 AST 分析 ★】★ ★ 那要另写一个跨包
+// ★ ★ 解析器（★ 且要处理方法/别名/包前缀 ★）⇒ ★ ★ 成本与风险都远高于
+// ★ ★ 本门的普查目的 ⇒ ★ ⇒ ★ 而「spec 文件里的 `func X() bool { return
+// ★ ★ GetPlatformBool("key", …) }`」是**本仓的既有写法**（★ 实测 spec 目录下
+// ★ ★ 全部访问器都是这个形状 ★）⇒ ★ ⇒ ★ 按该形状解析**够用且可读** ⇒ ⇒ ★
+// ★ ★ ⇒ ★ 若将来出现别的形状 ⇒ ★ ⇒ ★ 本门会**重新误报**（★ 而那时的读数
+// ★ ★ ★ 是「3 个未登记」或「N 个未登记」⇒ ★ ★ 可被看见、可被处理 ★）★★ ★
+func consumersOf(files []repoSourceFile, key string, accessors specAccessorMap) []string {
+	// 本键对应的访问器名（★ 可能有多个：★ 同一个键可以有多个包装 ★）。
+	var accNames []string
+	for name, k := range accessors {
+		if k == key {
+			accNames = append(accNames, name)
+		}
+	}
+	accRE := accessorCallRE(accNames)
+
 	var hits []string
 	for _, f := range files {
-		if !strings.Contains(f.body, key) {
+		direct := strings.Contains(f.body, key)
+		viaAccessor := accRE != nil && accRE.MatchString(f.body)
+		if !direct && !viaAccessor {
 			continue
 		}
-		if f.seedOnly[key] {
-			continue
-		}
-		// The key appears on some line that is not a seed tuple → a real read.
-		for _, line := range strings.Split(f.body, "\n") {
-			if strings.Contains(line, key) && !seedValueLine.MatchString(line) {
-				hits = append(hits, f.rel)
-				break
+		if direct && f.seedOnly[key] {
+			// The key only ever appears in a seed tuple → written, never read.
+			// But an accessor call in the same file IS a read ⇒ keep looking.
+			if !viaAccessor {
+				continue
 			}
+		}
+		if direct {
+			// The key appears on some line that is not a seed tuple → a real read.
+			for _, line := range strings.Split(f.body, "\n") {
+				if strings.Contains(line, key) && !seedValueLine.MatchString(line) {
+					hits = append(hits, f.rel)
+					break
+				}
+			}
+			if len(hits) > 0 && hits[len(hits)-1] == f.rel {
+				continue
+			}
+		}
+		if viaAccessor {
+			hits = append(hits, f.rel)
 		}
 	}
 	sort.Strings(hits)
@@ -303,9 +430,15 @@ func TestData_SettingsSpec_EveryKeyHasAConsumer(t *testing.T) {
 	}
 
 	rawKeys := make([]string, 0, len(keys))
+	declaredSet := make(map[string]bool, len(keys))
 	for _, k := range keys {
 		rawKeys = append(rawKeys, k.key)
+		declaredSet[k.key] = true
 	}
+	// ★ 2026-11-30 双周审计轮 A7：★ 先解析 spec 里的访问器（★ 「访问器名 → 键」★）
+	// ★ ⇒ ★ 消费方判定时**额外**承认「调用了该访问器」⇒ ★ 口径 = 直接读 ∪ 经访问器读。
+	accessors := loadSpecAccessors(t, root, declaredSet)
+	t.Logf("settings 访问器解析：%d 个访问器覆盖 %d 个键", len(accessors), len(declaredSet))
 	files := loadCandidateFiles(t, root, rawKeys)
 	if len(files) < 500 {
 		t.Fatalf("only %d candidate files scanned; the walker is broken "+
@@ -315,7 +448,7 @@ func TestData_SettingsSpec_EveryKeyHasAConsumer(t *testing.T) {
 	var unwired, shrunk []string
 	var wiredCount, knownDebt int
 	for _, sk := range keys {
-		consumers := consumersOf(files, sk.key)
+		consumers := consumersOf(files, sk.key, accessors)
 		reason, allowlisted := knownUnwiredSettings[sk.key]
 		switch {
 		case len(consumers) == 0 && allowlisted:
