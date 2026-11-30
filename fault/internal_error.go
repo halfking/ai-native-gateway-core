@@ -45,3 +45,17 @@ func writeInternalErr(c *echo.Context, op string, err error) error {
 	slog.Error("fault handler internal error", "op", op, "caller", slogCallerFault(), "err", err)
 	return c.JSON(httperr.Classify(err).Status(), map[string]string{"error": op})
 }
+
+// writeInternalWriteErr 是**写路径**版（★ 2026-11-30 W-4 收口轮自查补的第二批）。
+//
+// ★★ **为什么需要它（★ 真缺陷）**：★★
+// 写路径（create rule / update rule / delete rule / acknowledge event /
+// resolve event）的 ctx 到期 ⇒ **服务端不知道这次写提交了没有** ⇒ ⇒ ★★
+// 落 503 会**主动诱导客户端重试一次可能已经成功的非幂等写** ⇒ ⇒ ★★ ⇒
+// ★★ ⇒ 重复写 ⇒ ⇒ ★★ ⇒ **比「读超时记 500」更严重**（★ 后者分类不准，
+// ★★ 前者**改坏数据**）⇒ ⇒ ⇒写路径超时一律落 **500**（=既有行为）。
+// ★★ 形状与 writeInternalErr **逐字相同**（★ 扁平 {"error":op} 是端点契约）。
+func writeInternalWriteErr(c *echo.Context, op string, err error) error {
+	slog.Error("fault handler internal error", "op", op, "caller", slogCallerFault(), "err", err)
+	return c.JSON(httperr.StatusWriteFor(err), map[string]string{"error": op})
+}

@@ -141,7 +141,7 @@ func (h *Handler) createCredentialModel(w http.ResponseWriter, r *http.Request, 
 	}
 
 	if err := h.patchCanonicalCaps(ctx, *canonicalID, req); err != nil {
-		writeInternalErr(w, "update canonical caps failed", err)
+		writeInternalWriteErr(w, "update canonical caps failed", err)
 		return
 	}
 

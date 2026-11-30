@@ -412,7 +412,7 @@ func (h *PromptInjectionHandler) updatePolicy(w http.ResponseWriter, r *http.Req
 	).Scan(&policyID)
 
 	if err != nil {
-		writeInternalErrStr(w, "Failed to update policy", err)
+		writeInternalWriteErrStr(w, "Failed to update policy", err)
 		return
 	}
 
@@ -653,7 +653,7 @@ func (h *PromptInjectionHandler) createRule(w http.ResponseWriter, r *http.Reque
 	).Scan(&ruleID)
 
 	if err != nil {
-		writeInternalErrStr(w, "Failed to create rule", err)
+		writeInternalWriteErrStr(w, "Failed to create rule", err)
 		return
 	}
 
@@ -715,7 +715,7 @@ func (h *PromptInjectionHandler) updateRule(w http.ResponseWriter, r *http.Reque
 
 	result, err := h.pool.Exec(r.Context(), query, args...)
 	if err != nil {
-		writeInternalErrStr(w, "Failed to update rule", err)
+		writeInternalWriteErrStr(w, "Failed to update rule", err)
 		return
 	}
 
@@ -733,7 +733,7 @@ func (h *PromptInjectionHandler) deleteRule(w http.ResponseWriter, r *http.Reque
 		`DELETE FROM prompt_injection_rules WHERE id=$1 AND COALESCE(is_system, true) = false`, ruleID)
 
 	if err != nil {
-		writeInternalErrStr(w, "Failed to delete rule", err)
+		writeInternalWriteErrStr(w, "Failed to delete rule", err)
 		return
 	}
 
@@ -774,7 +774,7 @@ func (h *PromptInjectionHandler) toggleRule(w http.ResponseWriter, r *http.Reque
 		`UPDATE prompt_injection_rules SET enabled = $1, updated_at = NOW() WHERE id = $2`,
 		req.Enabled, ruleID)
 	if err != nil {
-		writeInternalErrStr(w, "Failed to toggle rule", err)
+		writeInternalWriteErrStr(w, "Failed to toggle rule", err)
 		return
 	}
 
@@ -1161,7 +1161,7 @@ func (h *PromptInjectionHandler) createEngine(w http.ResponseWriter, r *http.Req
 	).Scan(&engineID)
 
 	if err != nil {
-		writeInternalErrStr(w, "Failed to create engine", err)
+		writeInternalWriteErrStr(w, "Failed to create engine", err)
 		return
 	}
 
@@ -1188,7 +1188,7 @@ func (h *PromptInjectionHandler) updateEngine(w http.ResponseWriter, r *http.Req
 	)
 
 	if err != nil {
-		writeInternalErrStr(w, "Failed to update engine", err)
+		writeInternalWriteErrStr(w, "Failed to update engine", err)
 		return
 	}
 
@@ -1206,7 +1206,7 @@ func (h *PromptInjectionHandler) deleteEngine(w http.ResponseWriter, r *http.Req
 		`DELETE FROM prompt_injection_llm_engines WHERE id=$1`, engineID)
 
 	if err != nil {
-		writeInternalErrStr(w, "Failed to delete engine", err)
+		writeInternalWriteErrStr(w, "Failed to delete engine", err)
 		return
 	}
 
@@ -1338,7 +1338,7 @@ func (h *PromptInjectionHandler) handleSeverityMatrix(w http.ResponseWriter, r *
 				s.TerminateOnRepeat, s.RepeatThreshold,
 				tenantID, s.SeverityLevel)
 			if err != nil {
-				writeInternalErrStr(w, "Failed to update", err)
+				writeInternalWriteErrStr(w, "Failed to update", err)
 				return
 			}
 		}
@@ -1552,7 +1552,7 @@ func (h *PromptInjectionHandler) createCanaryToken(w http.ResponseWriter, r *htt
 	).Scan(&tokenID)
 
 	if err != nil {
-		writeInternalErrStr(w, "Failed to create token", err)
+		writeInternalWriteErrStr(w, "Failed to create token", err)
 		return
 	}
 
@@ -1577,7 +1577,7 @@ func (h *PromptInjectionHandler) updateCanaryToken(w http.ResponseWriter, r *htt
 		req.TokenName, req.Description, req.LeakAction, req.NotifyOnLeak, req.Active, expiresAt, tokenID)
 
 	if err != nil {
-		writeInternalErrStr(w, "Failed to update token", err)
+		writeInternalWriteErrStr(w, "Failed to update token", err)
 		return
 	}
 
@@ -1587,7 +1587,7 @@ func (h *PromptInjectionHandler) updateCanaryToken(w http.ResponseWriter, r *htt
 func (h *PromptInjectionHandler) deleteCanaryToken(w http.ResponseWriter, r *http.Request, tokenID string) {
 	result, err := h.pool.Exec(r.Context(), `DELETE FROM canary_tokens WHERE id=$1`, tokenID)
 	if err != nil {
-		writeInternalErrStr(w, "Failed to delete token", err)
+		writeInternalWriteErrStr(w, "Failed to delete token", err)
 		return
 	}
 

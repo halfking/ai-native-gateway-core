@@ -470,7 +470,7 @@ func (h *SelfCheckHandler) handleUpdateSettings(w http.ResponseWriter, r *http.R
 	query := "UPDATE self_check_settings SET " + joinStringsSC(sets, ",") + " WHERE id=1"
 	_, err := h.db.Exec(r.Context(), query, args...)
 	if err != nil {
-		writeInternalErrStr(w, "update self-check settings failed", err)
+		writeInternalWriteErrStr(w, "update self-check settings failed", err)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})

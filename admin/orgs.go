@@ -256,7 +256,7 @@ func (h *Handler) createOrg(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "org code already exists in this tenant")
 			return
 		}
-		writeInternalErr(w, "create org failed", err)
+		writeInternalWriteErr(w, "create org failed", err)
 		return
 	}
 
@@ -399,7 +399,7 @@ func (h *Handler) updateOrg(w http.ResponseWriter, r *http.Request, id int) {
 		WHERE id = $1
 	`, id, req.Name, req.Description, req.Enabled)
 	if err != nil {
-		writeInternalErr(w, "update org failed", err)
+		writeInternalWriteErr(w, "update org failed", err)
 		return
 	}
 	if tag.RowsAffected() == 0 {
@@ -416,7 +416,7 @@ func (h *Handler) deleteOrg(w http.ResponseWriter, r *http.Request, id int) {
 
 	tag, err := h.db.Exec(ctx, `DELETE FROM organizations WHERE id = $1`, id)
 	if err != nil {
-		writeInternalErr(w, "delete org failed", err)
+		writeInternalWriteErr(w, "delete org failed", err)
 		return
 	}
 	if tag.RowsAffected() == 0 {
@@ -512,7 +512,7 @@ func (h *Handler) updateOrgWallet(w http.ResponseWriter, r *http.Request, id int
 	//   同名别名，否则「missing FROM-clause entry for table w」（42P01）会被
 	//   下面的 err 分支误报成「org not found」（2026-11-27 211 实测）。
 	if err := h.policyDB().QueryRow(ctx, `SELECT `+orgWalletSelect+` FROM org_credit_wallets w WHERE w.org_id = $1`, id).Scan(&balance, &limit, &policy); err != nil {
-		writeInternalErr(w, "read org wallet failed", err)
+		writeInternalWriteErr(w, "read org wallet failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"wallet": scanOrgWallet(id, balance, limit, policy)})

@@ -146,6 +146,91 @@ func TestW4HelpersClassifyTimeoutAndCancel(t *testing.T) {
 	}
 }
 
+// G2b ★★ **写路径分离面**（★ 2026-11-30 W-4 收口轮自查补的第二批）。
+//
+// ★★ **为什么要有这条**：★★
+// W-4 第一版把「读超时 ⇒ 503」一刀切到三个 helper ⇒ **写路径**（INSERT/
+// UPDATE/DELETE/COMMIT 的 ctx 到期）也落 503 ⇒ ★★ 503 在本仓的约定里就是
+// 「**可重试**」（★ domains/dispatch/errors.go:42/122 的「503 + Retry-After」）
+// ⇒ ⇒ ★★ **诱导客户端重试一次可能已提交的非幂等写** ⇒ ⇒ ⇒ **重复写** ⇒
+// ⇒ ★★ ⇒ **比「读超时记 500」更严重**（★ 前者改坏数据）。
+//
+// ⇒ ★★ 本门钉住「**写路径 helper 必须存在、且必须用写路径口径取状态码**」：
+// ★★ ① 三个包各有一个 writeInternalWriteErr 形态的 helper；
+// ★★ ② 它们的状态码来源必须是 httperr.StatusWriteFor(...)（★ 不是
+// ★★   httperr.Classify(...).Status() —— ★★ 后者就是那条会落 503 的口径）。
+func TestW4WritePathHelpersExistAndUseWriteStatus(t *testing.T) {
+	root := w4RepoRoot(t)
+	cases := []struct {
+		file    string
+		wantFn  string
+		wantSrc string
+	}{
+		{"admin/internal_error.go", "writeInternalWriteErr", "httperr.StatusWriteFor("},
+		{"admin/internal_error.go", "writeInternalWriteErrStr", "httperr.StatusWriteFor("},
+		{"admin/internal_error.go", "writeInternalWriteTextErr", "httperr.StatusWriteFor("},
+		{"licensing/internal_error.go", "writeInternalWriteErr", "httperr.StatusWriteFor("},
+		{"fault/internal_error.go", "writeInternalWriteErr", "httperr.StatusWriteFor("},
+	}
+	for _, tc := range cases {
+		data, err := os.ReadFile(filepath.Join(root, tc.file))
+		if err != nil {
+			t.Errorf("读 %s 失败：%v", tc.file, err)
+			continue
+		}
+		blocks := w4HelperBlocksByName(t, tc.file, string(data), tc.wantFn)
+		if len(blocks) == 0 {
+			t.Errorf("%s 里找不到写路径 helper %s ⇒ ★★ **写路径超时会落 503** ⇒ "+
+				"★ ★诱导客户端重试可能已提交的非幂等写 ⇒ **重复写** ⇒ ⇒ ★★ "+
+				"★ 修法：写路径改调 writeInternalWriteErr 形态的 helper",
+				tc.file, tc.wantFn)
+			continue
+		}
+		for _, b := range blocks {
+			if !strings.Contains(b.body, tc.wantSrc) {
+				t.Errorf("%s:%d 的 %s 必须用 %s 取状态码（★ **不能**用 "+
+					"httperr.Classify(err).Status() —— ★★ 那条口径会让写超时落 503）",
+					tc.file, b.line, tc.wantFn, tc.wantSrc)
+			}
+			// ★ 反向：写路径 helper **不得**出现 Classify(...).Status()
+			if strings.Contains(b.body, "httperr.Classify(") {
+				t.Errorf("%s:%d 的 %s 用了 httperr.Classify(...).Status() ⇒ "+
+					"★ 写路径超时会落 503 ⇒ ★ 诱导重复写", tc.file, b.line, tc.wantFn)
+			}
+		}
+	}
+}
+
+// w4HelperBlocksByName 按函数名切出 helper 函数体。
+func w4HelperBlocksByName(t *testing.T, rel, src, fnName string) []w4HelperBlock {
+	t.Helper()
+	lines := strings.Split(src, "\n")
+	type marker struct {
+		name string
+		line int
+	}
+	var marks []marker
+	re := regexp.MustCompile(`(?m)^func\s+` + regexp.QuoteMeta(fnName) + `\s*\(`)
+	for i, l := range lines {
+		if re.MatchString(l) {
+			marks = append(marks, marker{name: fnName, line: i + 1})
+		}
+	}
+	var out []w4HelperBlock
+	for i, mk := range marks {
+		end := len(lines)
+		if i+1 < len(marks) {
+			end = marks[i+1].line - 1
+		}
+		out = append(out, w4HelperBlock{
+			name: mk.name,
+			line: mk.line,
+			body: strings.Join(lines[mk.line-1:end], "\n"),
+		})
+	}
+	return out
+}
+
 // G3 形状面：helper 必须仍用**自己那份**响应形状写出。
 //
 // ★ 这一条防的是「为了做分类，把响应形状改成统一的」⇒ 形状是端点契约

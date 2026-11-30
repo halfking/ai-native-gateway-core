@@ -86,3 +86,49 @@ func writeInternalErrStr(w http.ResponseWriter, op string, err error) {
 	slog.Error("admin handler internal error", "op", op, "caller", slogCaller(), "err", err)
 	writeJSON(w, httperr.Classify(err).Status(), map[string]string{"error": op})
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ★★ 写路径三态 helper（★ 2026-11-30 W-4 收口轮**自查**补的第二批）
+//
+// ★★ **为什么需要它们（★ 本轮抓到的真缺陷）**：★★
+//
+// writeInternalErr 的 43 个**写路径**调用点（★ INSERT/UPDATE/DELETE/COMMIT
+// 的 ctx 到期）原先也落 503 ⇒ ★★ 503 在本仓的约定里就是「**可重试**」
+// （★ 见 domains/dispatch/errors.go:42/122 的「503 + Retry-After」表述）
+// ⇒ ⇒ ★★ **主动诱导客户端重试一次可能已经提交的非幂等写** ⇒ ⇒ ★★
+// ★★ ⇒ **重复写 / 状态错乱** ⇒ ⇒ ★★ ⇒ **这比「读超时记 500」更严重**
+// ★★ （后者只是分类不准，★ 前者会**改坏数据**）⇒ ⇒ ★★ 必须修。
+//
+// ★★ **判据怎么挂（★ 与本轮的核心方法论一致）**：★★
+// 判据挂在 **err 的来源**上（这次是「err 来自写调用还是读调用」），
+// ★★ **不是**挂在 op 字符串上 ⇒ ⇒
+//  -写路径的 err（Exec/Commit 的 ctx 到期）⇒ 落 **500**（不承诺可重试）；
+//  - 读路径的 err（Query/QueryRow 的 ctx 到期）⇒ 落 **503**（可安全重试）。
+//
+// ★★ **这三个 helper 的形状与 writeInternalErr* **逐字相同**（★ 形状是端点契约）：
+// ★★ writeInternalWriteErr ⇒ 嵌套 JSON ｜ writeInternalWriteErrStr ⇒ 扁平 JSON
+// ｜ writeInternalWriteTextErr ⇒ text/plain ⇒ ⇒ **只换状态码**。
+//
+// ★★ **落地方式**：★ 写路径调用点**改调**这三个 helper（★ 不是给现有 helper
+// ★★ 加参数 —— ★ 加参数要动 683 个调用点，★ 而写路径只有 43 个）★★
+// ⇒ ⇒ ★★ **改动面小、语义明确、可被门守住**。
+func writeInternalWriteErr(w http.ResponseWriter, op string, err error) {
+	slog.Error("admin handler internal error", "op", op, "caller", slogCaller(), "err", err)
+	writeError(w, httperr.StatusWriteFor(err), op)
+}
+
+// writeInternalWriteErrStr is the flat-JSON twin of writeInternalWriteErr.
+//
+// ★ 形状与 writeInternalErrStr 逐字相同（扁平 {"error":op} 是端点契约）。
+func writeInternalWriteErrStr(w http.ResponseWriter, op string, err error) {
+	slog.Error("admin handler internal error", "op", op, "caller", slogCaller(), "err", err)
+	writeJSON(w, httperr.StatusWriteFor(err), map[string]string{"error": op})
+}
+
+// writeInternalWriteTextErr is the text/plain twin of writeInternalWriteErr.
+//
+// ★ 形状与 writeInternalTextErr 逐字相同（text/plain 是端点契约）。
+func writeInternalWriteTextErr(w http.ResponseWriter, op string, err error) {
+	slog.Error("admin handler internal error", "op", op, "caller", slogCaller(), "err", err)
+	http.Error(w, op, httperr.StatusWriteFor(err))
+}

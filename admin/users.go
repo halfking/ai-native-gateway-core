@@ -667,7 +667,7 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "username already exists")
 			return
 		}
-		writeInternalErr(w, "create user failed", err)
+		writeInternalWriteErr(w, "create user failed", err)
 		return
 	}
 	h.writeAuditLog(r, "user.create", "user", u.ID, fmt.Sprintf("username=%s role=%s tenant=%s", u.Username, u.Role, u.TenantID))
@@ -858,7 +858,7 @@ func (h *Handler) deleteUser(w http.ResponseWriter, r *http.Request, id int) {
 	defer cancel()
 	tag, err := h.userDB().Exec(ctx, "DELETE FROM users WHERE id = $1", id)
 	if err != nil {
-		writeInternalErr(w, "delete failed", err)
+		writeInternalWriteErr(w, "delete failed", err)
 		return
 	}
 	if tag.RowsAffected() == 0 {
@@ -909,7 +909,7 @@ func (h *Handler) resetUserPassword(w http.ResponseWriter, r *http.Request, id i
 	defer cancel()
 	tag, err := h.userDB().Exec(ctx, `UPDATE users SET password_hash = $1, must_change_password = TRUE, updated_at = now() WHERE id = $2`, string(hash), id)
 	if err != nil {
-		writeInternalErr(w, "update failed", err)
+		writeInternalWriteErr(w, "update failed", err)
 		return
 	}
 	if tag.RowsAffected() == 0 {

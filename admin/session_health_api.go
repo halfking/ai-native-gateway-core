@@ -458,7 +458,7 @@ func (h *Handler) HandleSessionRecycle(w http.ResponseWriter, r *http.Request) {
 		AND ($3 = '' OR tenant_id = $3)
 	`, gwSessionID, body.Reason, tenantID)
 	if err != nil {
-		writeInternalErr(w, "recycle failed", err)
+		writeInternalWriteErr(w, "recycle failed", err)
 		return
 	}
 

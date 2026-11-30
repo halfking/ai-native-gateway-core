@@ -986,7 +986,7 @@ func (h *Handler) handleCreateAnnotation(w http.ResponseWriter, r *http.Request)
 
 	result, err := pool.Exec(ctx, sql, req.RequestID, autoLabel, autoConfidence, req.HumanProvider, req.IsCorrect, req.Reason, req.Annotator, metadataArg)
 	if err != nil {
-		writeInternalTextErr(w, "failed to create annotation", err)
+		writeInternalWriteTextErr(w, "failed to create annotation", err)
 		return
 	}
 
@@ -1105,7 +1105,7 @@ func (h *Handler) handleDeleteAnnotation(w http.ResponseWriter, r *http.Request)
 	sql := `DELETE FROM training_human_annotations WHERE request_id = $1`
 	result, err := pool.Exec(ctx, sql, requestID)
 	if err != nil {
-		writeInternalTextErr(w, "failed to delete annotation", err)
+		writeInternalWriteTextErr(w, "failed to delete annotation", err)
 		return
 	}
 
