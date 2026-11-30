@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// LiveView — 实时页（live）的移动端形态（2026-10-29）。
+// LiveView — 实时页（live）的移动端形态（2026-10-29；2026-11-30 图表化轮）。
 //
-// 数据源（三条腿，全部 admin 档、tenant_admin 可用）：
+// 数据源（四条腿，全部 admin 档、tenant_admin 可用）：
 //   GET /api/admin/topology/{providers,models,clients}-today  区间统计（5m/1h/当天）
+//   GET /api/admin/usage/v2/trend-series?days=1               今日请求趋势（5 分钟桶）
 //   GET /api/admin/request-journeys/queues                    实时请求（在途 + 已完成快照）
 //   GET /api/admin/live-stream/stats                          SSE Hub 健康脚注
 //
@@ -13,8 +14,15 @@
 // 壳内 native transport 不共享 cookie jar ⇒ EventSource 的同源 cookie 前提
 // 不成立（详见 api/liveStream.ts 文件头），且观察页 10s 节奏足够。
 //
+// ── 2026-11-30 图表化轮加了什么 ────────────────────────────────────────────
+// 「数字要能一眼看懂」：趋势卡（trend-series，5 分钟桶的请求量面积图 +
+// 峰值/近桶读数）、实时动态摘要卡（queues 三计数 + 在途占比条）、
+// 分组清单从手写 bar-row 换成统一 BarList（行首省略号 + 占比条 + 成功率副列）。
+// 趋势腿与统计腿同源降级口径：trend-series 带 degraded 标记，降级显示
+// 「趋势不可用」，不把空序列画成「今天没流量」。
+//
 // ── 权限 ──────────────────────────────────────────────────────────────────
-// 三条腿都是 `admin(...)` 注册 ⇒ tenant_admin 可用 ⇒ 抽屉席**不设** requiresRole。
+// 各条腿都是 `admin(...)` 注册 ⇒ tenant_admin 可用 ⇒ 抽屉席**不设** requiresRole。
 // （数据本身在 hub / SQL 内按租户作用域过滤，越权面在后端已收口。）
 //
 // ⚠️ 契约要点（判据钉在 spec）：
@@ -24,6 +32,8 @@
 //   · 成功率分母 0 ⇒ 「—」，不许 0% 冒充。
 //   · 实时请求与统计是**两个来源**：统计是 DB 口径、实时是进程内快照，
 //     两者数字短暂不一致是正常的（页面文案要说明分工，不是合并成一套）。
+//   · trend-series 的 bucket_minutes=5 仅在 days≤1 时成立（trendBucketMinutesForDays）；
+//     本页钉 days=1，标题「5 分钟桶」与该函数同口径。
 
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useHyperPage } from '@/hyper'
@@ -32,6 +42,8 @@ import PullRefreshContainer from '@/components/common/PullRefreshContainer.vue'
 import AppStateView from '@/components/common/AppStateView.vue'
 import StatCard from '@/components/common/StatCard.vue'
 import StatusDot from '@/components/common/StatusDot.vue'
+import TrendChart from '@/components/common/TrendChart.vue'
+import BarList, { type BarItem } from '@/components/common/BarList.vue'
 import { fmtInt, fmtNum, fmtTime, fmtUsd, relativeTime } from '@/utils/format'
 import { useAuthStore } from '@/stores/auth'
 import { useRouter } from 'vue-router'
@@ -45,6 +57,7 @@ import {
   type LiveStatsWindow,
 } from '@/api/liveTopology'
 import { fetchLiveStreamStats, liveStreamStatsNotWired, type LiveStreamStats } from '@/api/liveStream'
+import { fetchTrendSeries, type TrendSeriesResponse } from '@/api/usageTrendSeries'
 import {
   fetchJourneyQueues,
   isDegraded,
@@ -78,6 +91,13 @@ const lastRefreshFailed = ref(false)
 const providers = ref<LiveStatsEnvelope | null>(null)
 const models = ref<LiveStatsEnvelope | null>(null)
 const clients = ref<LiveStatsEnvelope | null>(null)
+
+/** 今日请求趋势（trend-series days=1 ⇒ 5 分钟桶；与 trendBucketMinutesForDays 同口径）。 */
+const trend = ref<TrendSeriesResponse | null>(null)
+const trendFailed = ref(false)
+
+/** trend-series 的 degraded 标记（响应级降级：聚合不可用 ≠ 零流量）。 */
+const trendDegraded = computed(() => trend.value?.degraded === true)
 
 /** 实时请求（journey queues 的 total 视图快照）。 */
 const liveQueue = ref<JourneyQueuesResponse | null>(null)
@@ -129,6 +149,20 @@ async function loadStats(signal: AbortSignal): Promise<void> {
   clients.value = cv
 }
 
+/**
+ * 趋势腿独立 try/catch：趋势挂了不拖垮统计（与 liveQueue 同款独立降级）。
+ * 钉 days=1（5 分钟桶）；聚合序列（series[0] 是后端归并的「全部」行）。
+ */
+async function loadTrend(signal: AbortSignal): Promise<void> {
+  try {
+    trend.value = await fetchTrendSeries({ days: 1 }, { signal })
+    trendFailed.value = false
+  } catch (err) {
+    if (signal.aborted) return
+    trendFailed.value = true
+  }
+}
+
 async function loadLiveQueue(signal: AbortSignal): Promise<void> {
   try {
     liveQueue.value = await fetchJourneyQueues({ view: 'total' }, { signal })
@@ -155,7 +189,7 @@ async function loadAll(): Promise<void> {
   aborter = new AbortController()
   const signal = aborter.signal
   try {
-    await Promise.all([loadStats(signal), loadLiveQueue(signal), loadHub(signal)])
+    await Promise.all([loadStats(signal), loadTrend(signal), loadLiveQueue(signal), loadHub(signal)])
     if (signal.aborted || disposed) return
     loadError.value = null
     lastRefreshFailed.value = false
@@ -186,13 +220,65 @@ onBeforeUnmount(() => {
   if (pollTimer !== null) window.clearInterval(pollTimer)
 })
 
-// ── 展开收起（供应商/模型两组默认收起，只显 top5 摘要） ────────────────────
-const expanded = ref(false)
-const visibleRows = computed(() => {
-  const items = rows.value?.items ?? []
-  return expanded.value ? items : items.slice(0, 5)
+// ── 窗口趋势（图表化）────────────────────────────────────────────────────
+// series[0] 是后端把 top 模型归并后的总序列（total_requests 列即全部请求）。
+const trendPoints = computed<number[]>(() => {
+  const first = trend.value?.series?.[0]
+  if (!first) return []
+  return first.points.map((p) => p.requests)
 })
 
+const trendPeakCount = computed(() => (trendPoints.value.length ? Math.max(...trendPoints.value) : 0))
+const trendLastCount = computed(() => {
+  const pts = trendPoints.value
+  return pts.length ? pts[pts.length - 1] : 0
+})
+
+/** 首/末桶时刻（本地时区 HH:MM，做趋势卡的两端刻度）。 */
+const trendStartLabel = computed(() => {
+  const s = trend.value?.series?.[0]
+  const first = s?.points?.[0]?.bucket
+  return first ? fmtTime(first) : ''
+})
+const trendFinishLabel = computed(() => {
+  const s = trend.value?.series?.[0]
+  const pts = s?.points ?? []
+  const last = pts.at(-1)?.bucket
+  return last ? fmtTime(last) : ''
+})
+
+// ── 实时动态摘要（queues 快照的图形化头部）────────────────────────────────
+const snapshot = computed(() => liveQueue.value?.total_snapshot)
+const summaryPending = computed(() => snapshot.value?.pending ?? 0)
+const summaryInFlight = computed(() => snapshot.value?.in_flight ?? 0)
+const summaryCompleted = computed(() => snapshot.value?.completed ?? 0)
+const inFlightShare = computed(() => {
+  const busy = summaryPending.value + summaryInFlight.value
+  return busy === 0 ? 0 : (summaryInFlight.value / busy) * 100
+})
+
+// ── 分组清单（统一 BarList；成功率副列沿用「—」口径） ────────────────────
+function liveBarItems(env: LiveStatsEnvelope | null): BarItem[] {
+  const items = env?.items ?? []
+  const max = Math.max(...items.map((r) => r.requests), 1)
+  return items.map((r) => {
+    const rate = liveStatRowSuccessRate(r)
+    return {
+      label: liveStatRowName(r) || t('live.unknownName'),
+      valueText: fmtInt(r.requests),
+      percent: (r.requests / max) * 100,
+      subText: rate === null ? '—' : fmtNum(rate, 1) + '%',
+    }
+  })
+}
+
+const barItems = computed<BarItem[]>(() => liveBarItems(rows.value))
+
+/** 展开收起（默认收起只显 top5 摘要）。 */
+const expanded = ref(false)
+const visibleBarItems = computed(() => (expanded.value ? barItems.value : barItems.value.slice(0, 5)))
+
+// ── 实时请求行 ────────────────────────────────────────────────────────────
 function toneOf(r: LiveRow): 'success' | 'warning' | 'danger' | 'muted' {
   // ★ RequestSnapshot 没有 status 字段（只有 outcome/lifecycle_state），
   //   联合类型上 r.status 是索引签名的 unknown —— 与 RequestJourneyView.tone
@@ -283,9 +369,54 @@ function openDesktopLive(): void {
               <StatCard :label="t('live.totalTokens')" :value="fmtInt(totals?.total_tokens)" />
               <StatCard :label="t('live.totalCost')" :value="fmtUsd(totals?.cost_usd)" />
             </div>
+
+            <!-- 今日请求趋势（5 分钟桶；独立降级腿） -->
+            <section class="data-card live__trend" data-testid="live-trend">
+              <div class="live__trend-head">
+                <h2 class="live__trend-title">{{ t('live.trendTitle') }}</h2>
+                <span v-if="trendPoints.length && !trendDegraded" class="badge badge--info num">
+                  {{ t('live.trendPeak', { n: fmtInt(trendPeakCount) }) }}
+                </span>
+              </div>
+              <p v-if="trendFailed || trendDegraded" class="live__banner live__banner--warn">
+                <StatusDot tone="warning" />
+                <span>{{ t('live.trendDegraded') }}</span>
+              </p>
+              <p v-else-if="trendPoints.length < 2" class="live__empty">{{ t('live.trendEmpty') }}</p>
+              <TrendChart
+                v-else
+                :points="trendPoints"
+                :height="96"
+                :end-label="t('live.trendEnd', { n: fmtInt(trendLastCount) })"
+                :start-label="trendStartLabel"
+                :finish-label="trendFinishLabel"
+              />
+            </section>
           </template>
 
-          <!-- 分组 tab + 行清单 -->
+          <!-- 实时动态摘要：queues 三计数 + 在途占比（与下方请求清单同源快照） -->
+          <section v-if="liveQueue && !isDegraded(liveQueue) && !liveQueueFailed" class="data-card live__summary" data-testid="live-summary">
+            <h2 class="live__trend-title">{{ t('live.liveSummaryTitle') }}</h2>
+            <div class="live__summary-grid">
+              <span class="live__summary-cell">
+                <strong class="num">{{ fmtInt(summaryPending) }}</strong>
+                <span>{{ t('live.liveSummaryPending') }}</span>
+              </span>
+              <span class="live__summary-cell">
+                <strong class="num">{{ fmtInt(summaryInFlight) }}</strong>
+                <span>{{ t('live.liveSummaryInFlight') }}</span>
+              </span>
+              <span class="live__summary-cell">
+                <strong class="num">{{ fmtInt(summaryCompleted) }}</strong>
+                <span>{{ t('live.liveSummaryCompleted') }}</span>
+              </span>
+            </div>
+            <div class="live__busy-track" aria-hidden="true">
+              <div class="live__busy-fill" :style="{ width: `${Math.min(100, inFlightShare)}%` }" />
+            </div>
+          </section>
+
+          <!-- 分组 tab + 条形清单 -->
           <div class="live__row" role="tablist">
             <button
               v-for="tb in ['providers', 'models', 'clients'] as const"
@@ -302,27 +433,18 @@ function openDesktopLive(): void {
           </div>
 
           <div class="data-card">
-            <p v-if="(rows?.items ?? []).length === 0" class="live__empty" data-testid="live-rows-empty">
+            <p v-if="barItems.length === 0" class="live__empty" data-testid="live-rows-empty">
               {{ t('live.empty') }}
             </p>
-            <div v-for="row in visibleRows" :key="liveStatRowName(row) + String(row.requests)" class="live__bar-row">
-              <span class="live__bar-name" :title="liveStatRowName(row)">{{ liveStatRowName(row) || t('live.unknownName') }}</span>
-              <div class="live__bar-track">
-                <div class="live__bar-fill" :style="{ width: `${Math.max(3, row.share * 100)}%` }" />
-              </div>
-              <span class="live__bar-meta num">{{ fmtInt(row.requests) }}</span>
-              <span class="live__bar-meta num live__bar-rate" :data-testid="'live-rate-' + liveStatRowName(row)">
-                {{ liveStatRowSuccessRate(row) === null ? '—' : fmtNum(liveStatRowSuccessRate(row) as number, 1) + '%' }}
-              </span>
-            </div>
+            <BarList v-else :items="visibleBarItems" data-testid="live-bars" />
             <button
-              v-if="(rows?.items ?? []).length > 5"
+              v-if="barItems.length > 5"
               type="button"
               class="live__more"
               :data-testid="'live-expand-' + (expanded ? 'less' : 'more')"
               @click="expanded = !expanded"
             >
-              {{ expanded ? t('live.collapse') : t('live.expand', { n: (rows?.items ?? []).length }) }}
+              {{ expanded ? t('live.collapse') : t('live.expand', { n: barItems.length }) }}
             </button>
           </div>
 
@@ -460,46 +582,62 @@ function openDesktopLive(): void {
   margin-bottom: var(--app-space-3);
 }
 
-.live__bar-row {
-  display: flex;
-  align-items: center;
-  gap: var(--app-space-2);
-  padding: var(--app-space-1) 0;
-  font-size: 0.8125rem;
+/* ── 趋势卡 / 动态摘要卡（2026-11-30 图表化轮）────────────────────────── */
+.live__trend {
+  margin-bottom: var(--app-space-3);
 }
 
-.live__bar-name {
-  flex: 0 0 38%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.live__trend-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--app-space-2);
+  margin-bottom: var(--app-space-2);
+}
+
+.live__trend-title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
   color: var(--app-text);
 }
 
-.live__bar-track {
-  flex: 1 1 auto;
-  height: 8px;
+.live__summary {
+  margin-bottom: var(--app-space-3);
+}
+
+.live__summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--app-space-2);
+  margin: var(--app-space-2) 0;
+}
+
+.live__summary-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.75rem;
+  color: var(--app-text-secondary);
+}
+
+.live__summary-cell strong {
+  font-size: 1.25rem;
+  color: var(--app-text);
+}
+
+.live__busy-track {
+  height: 6px;
   border-radius: var(--app-radius-pill);
   background: var(--app-surface-muted);
   overflow: hidden;
 }
 
-.live__bar-fill {
+.live__busy-fill {
   height: 100%;
   border-radius: var(--app-radius-pill);
-  background: var(--app-primary);
-}
-
-.live__bar-meta {
-  flex: 0 0 auto;
-  min-width: 3.5em;
-  text-align: right;
-  font-size: 0.75rem;
-  color: var(--app-text-secondary);
-}
-
-.live__bar-rate {
-  min-width: 4em;
+  background: var(--app-info);
+  transition: width 0.25s ease;
 }
 
 .live__more {

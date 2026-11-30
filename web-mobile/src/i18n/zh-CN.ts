@@ -542,6 +542,17 @@ export const zhCN = {
     successRate: '成功率',
     totalTokens: 'Token',
     totalCost: '费用 (USD)',
+    // 2026-11-30 图表化轮：窗口趋势（usage/v2/trend-series days=1，5 分钟桶）
+    trendTitle: '今日请求趋势（5 分钟桶）',
+    trendPeak: '峰值 {n}',
+    trendEmpty: '暂无趋势数据。',
+    trendDegraded: '趋势视图降级：聚合数据不可用。',
+    trendEnd: '近桶 {n} 次',
+    // 实时动态摘要（journey queues 快照的图形化头部）
+    liveSummaryTitle: '此刻动态',
+    liveSummaryPending: '排队',
+    liveSummaryInFlight: '在途',
+    liveSummaryCompleted: '完成',
     tab: {
       providers: '供应商',
       models: '模型',
@@ -921,6 +932,10 @@ export const zhCN = {
     notes: '备注',
     loadFailed: '费用对账数据加载失败',
     noBill: '尚未导入供应商账单',
+    // 2026-11-30 图表化轮
+    costDiffLabel: '费用差率',
+    segOk: '账目正常',
+    perProvider: '各供应商网关费用（Top 8）',
   },
   // 运维排障线：请求链路（2026-10-07）
   journey: {
@@ -2266,6 +2281,12 @@ export const zhCN = {
     pageSizeNote: '每页 {n} 条；后端上限 {max}，超出时会回落到 {n} 而不是截断到 {max}。',
     prev: '上一页',
     next: '下一页',
+    // ↓ 2026-11-30 图表化轮：本页概览（免翻页看全貌）
+    overviewTitle: '本页概览（免翻页）',
+    overviewHealth: '健康等级构成',
+    overviewCost: '花费 Top 8',
+    overviewSessions: '会话数 Top 8',
+    overviewRequests: '请求数 Top 8',
     // ↓ 动态键：order_*（取值来自 ANALYTICS_CLIENT_ORDER_BYS）
   },
   rd: {
