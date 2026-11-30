@@ -13,6 +13,8 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -118,14 +120,44 @@ func TestHandleRefreshFallsBackToPlainRefresher(t *testing.T) {
 	}
 }
 
-// 错误透传：RefreshOnceStatus 返回错误时保持 500 内部错误形态。
+// 错误透传：RefreshOnceStatus 返回**业务错误**时保持 500 内部错误形态。
+//
+// ★ 2026-11-30 W-4 收口订正：本用例原用 context.DeadlineExceeded 当
+//   「错误」的替身，并断言 500。**那正是被 W-4 收掉的缺陷形态**——
+//   「读超时被记成服务端内部错误」。
+//
+// ★ 为什么判定「旧断言钉的是缺陷、不是契约」——**生产链可复现**：
+//   bg/auto_index_refresher.go:497 的 rollupCredentialModelIndex 把
+//   pgx 的错误用 %w 包一层（"advisory lock: %w"）⇒ :340 的
+//   RefreshOnceStatus 再包一层（"rollup credential_model_index: %w"）
+//   ⇒ 而 pgx v5 的超时错误链是 errTimeout → Unwrap →
+//   context.DeadlineExceeded（vendor/.../pgconn/errors.go:191）
+//   ⇒ **生产真跑超时时，到达 writeAutoRouteInternalErr 的 err 链上
+//   确实带 context.DeadlineExceeded 哨兵** ⇒ 旧断言要求 500
+//   ＝ 要求「生产超时必须被记成内部错误」。
+//
+// ⇒ 现改为两条断言，两端互为证据：
+//   ① **业务错误** ⇒ 仍 500（语义未变，这是本用例原本要守的东西）；
+//   ② **ctx 超时哨兵** ⇒ 503（可重试的过载语义，不再伪装成内部错误）。
 func TestHandleRefreshPropagatesError(t *testing.T) {
-	stub := &statusStub{err: context.DeadlineExceeded}
-	h := &AutoRouteHandlers{}
-	h.SetIndexRefresher(stub)
+	t.Run("业务错误 ⇒ 仍 500（原有语义未变）", func(t *testing.T) {
+		stub := &statusStub{err: errors.New("rollup credential_model_index: connection refused")}
+		h := &AutoRouteHandlers{}
+		h.SetIndexRefresher(stub)
 
-	rr, _ := postRefresh(h)
-	if rr.Code != http.StatusInternalServerError {
-		t.Fatalf("HTTP 状态 = %d, want 500", rr.Code)
-	}
+		rr, _ := postRefresh(h)
+		if rr.Code != http.StatusInternalServerError {
+			t.Fatalf("HTTP 状态 = %d, want 500", rr.Code)
+		}
+	})
+	t.Run("读超时哨兵 ⇒ 503（W-4 收口：不再记成内部错误）", func(t *testing.T) {
+		stub := &statusStub{err: fmt.Errorf("rollup credential_model_index: %w", context.DeadlineExceeded)}
+		h := &AutoRouteHandlers{}
+		h.SetIndexRefresher(stub)
+
+		rr, _ := postRefresh(h)
+		if rr.Code != http.StatusServiceUnavailable {
+			t.Fatalf("HTTP 状态 = %d, want 503（读超时是可重试的过载语义）", rr.Code)
+		}
+	})
 }
