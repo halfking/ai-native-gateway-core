@@ -1,0 +1,61 @@
+# 前端模块级容器豁免账本（frontendcacheguard）
+#
+# ★ 键格式：`<仓内相对路径>#<变量名>`（★ **不含行号** ★）
+#   —— 行号会随上游任何编辑漂移 ⇒ 豁免会整体失效 ⇒ 逼人逐条重钉
+#      （★ 本仓 L206 轮「行号锚」教训的直接应用 ★）。
+#   —— 只有**变量改名**才会让豁免失效 ⇒ 那正是应该被看见的变化。
+#
+# ★ 登记口径（★ 每条必须有可核实的理由，★ 不接受「先豁免以后再说」★）：
+#   · 字面量初始化（`new Set([...])`）的常量表**不需登记**（★ 天然有界 ★）。
+#   · 运行期填充的容器必须登记，并写明它为何**不需要**容量/存活期上界。
+#
+# ★ 迁移到 canonical 原语（★ `web/src/lib/boundedCache.ts` 的 `BoundedCache` ★）
+#   ⇒ 该声明从扫描面消失 ⇒ ★ **必须同时删掉本文件对应行** ★
+#   ⇒ 否则 D2（豁免不得悬空）会判红 ⇒ ★ 这正是「迁移与豁免互斥」的强制机制 ★。
+
+# ── 订阅者表（★ 事件监听者集合 ★）────────────────────────────────────────
+# ★ 理由：★ 条目数 = **当前订阅者数**，而订阅者数量由**调用方**决定且与
+#   数据量无关；每个订阅者都有对应的注销路径（★ 组件卸载即注销 ★）。
+#   ⇒ 不是「随业务数据增长」的缓存 ⇒ 不需要容量上界。
+web/src/config/edition.ts#listeners	订阅者表；条目数＝当前订阅者数，卸载即注销
+web/src/config/piAnalysis.ts#listeners	订阅者表；条目数＝当前订阅者数，卸载即注销
+web/src/utils/systemTimezone.ts#listeners	订阅者表；条目数＝当前订阅者数，卸载即注销
+web/src/lib/shell/hyper/capabilities.ts#listeners	订阅者表；条目数＝当前订阅者数，卸载即注销
+web/src/composables/liveStreamStore.ts#terminalListeners	订阅者表；条目数＝当前订阅者数，卸载即注销
+web/src/composables/liveStreamStore.ts#evictListeners	订阅者表；条目数＝当前订阅者数，卸载即注销
+
+# ── 请求流窗口内的派生索引（★ 与 liveStreamStore 的窗口语义同族 ★）──────
+# ★ 理由：★ 条目数受**同一个窗口上界**约束（★ 该文件已有
+#   `ACTIONS_GLOBAL_CAP = 2000` / `CHILDREN_GLOBAL_CAP = 2000` ★）
+#   ⇒ 与流窗口同生共死 ⇒ 不构成独立的无界增长。
+web/src/composables/liveStreamStore.ts#idIndex	随实时流窗口重建；与同文件 ACTIONS_GLOBAL_CAP 同窗口上界
+web/src/composables/liveStreamStore.ts#requestCredential	随实时流窗口重建；与同文件 ACTIONS_GLOBAL_CAP 同窗口上界
+
+# ── 按租户/按会话分槽，但槽数由**配置面**决定 ★──────────────────────────
+# ★ ★★ `web/src/composables/useCredentialLabels.ts#tenantCaches` 已于 2026-12-01
+#   **迁移到 canonical 原语**（★ `BoundedCache`，★ maxEntries=64 租户 / 槽存活期 24h ★）
+#   ⇒ ⇒ 该声明**从扫描面消失** ⇒ ⇒ 按 D2（★ 豁免不得悬空 ★）**本行必须删** ★
+#   ⇒ ⇒ ★★ 「迁移」与「登记豁免」**互斥** ★★ ⇒ ⇒ ★ 不可能既迁移又留豁免 ★★ ★
+# ★ 留此注释是为了记录**为什么它曾需要豁免**（★ 便于未来回看时不必重新取证 ★）。
+
+# ── 空集合哨兵（★ 永不变 ⇒ 天然有界 ★）────────────────────────────────
+web/src/composables/useCredentialLabels.ts#EMPTY_LABELS	空 Map 哨兵；永不变 ⇒ 条目数恒为 0
+web/src/composables/useNewArrivals.ts#EMPTY_FRESH	空 Set 哨兵；永不变 ⇒ 条目数恒为 0
+
+# ── i18n 已加载语言集合（★ 条目数＝语言表长度 ★）─────────────────────────
+web/src/i18n.ts#loaded	已加载语言集合；条目数＝语言表长度（★ 静态有限 ★）
+
+# ── 在途请求表（★ 随请求完成即删 ★）────────────────────────────────────
+# ★ 理由：★ 条目是**在途 promise** ⇒ 请求 settle 时（`.finally`）必删 ⇒
+#   条目数上界＝**并发请求数**（★ 与用户操作并发度相关，★ 非数据量 ★）。
+web/src/composables/useTurnTitleSummary.ts#pending	在途 promise；settle 即删 ⇒ 上界＝并发请求数
+
+# ── 时区格式化器缓存（★ key 空间＝时区串 ★）────────────────────────────
+# ★ 理由：★ key 是**时区标识**（★ 如 `Asia/Shanghai` ★）⇒ 基数＝系统可用时区数
+#   （★ 数十量级，★ 静态有限 ★）⇒ 不构成无界增长。
+web/src/utils/datetime.ts#partsFormatterCache	key＝时区串 ⇒ 基数数十量级，静态有限
+
+# ── 滚动锁引用计数（★ 随元素释放即删 ★）────────────────────────────────
+# ★ 理由：★ 条目是 DOM 元素的**引用计数** ⇒ unlock 时归零即删 ⇒
+#   条目数上界＝**同时打开的弹层数**（★ UI 并发度 ★）。
+web-mobile/src/hyper/focus/scrollLock.ts#locks	元素引用计数；解锁归零即删 ⇒ 上界＝同时打开的弹层数

@@ -3,6 +3,7 @@
 
 import { getKeys, revealKey, type ApiKey } from './api'
 import { store, authBearer } from './store'
+import { BoundedCache } from './lib/boundedCache'
 
 const BASE = ''
 // 2026-08-26 (P1-28 fix): _relayApiKeyCache was a single module-level `let`
@@ -18,7 +19,17 @@ const BASE = ''
 // longer matches the live auth state, so a stale entry can never be
 // served even if a mutation handler is added later that forgets to
 // call the clear function.
-const _relayApiKeyCache = new Map<string, string>()
+//
+// 2026-12-01: 容量与存活期上界。此前该 Map 无任何上界：bearer 参与 key
+// 构造 ⇒ 每次 token 轮换都产生一个全新 key，旧 key 永不再命中却仍占位
+// ⇒ 条目数随轮换次数单调增长。改为有界缓存后，旧条目按 LRU/TTL 自然淘汰。
+const RELAY_CACHE_MAX_ENTRIES = 8
+const RELAY_CACHE_TTL_MS = 30 * 60_000
+
+const _relayApiKeyCache = new BoundedCache<string, string>({
+  maxEntries: RELAY_CACHE_MAX_ENTRIES,
+  ttlMs: RELAY_CACHE_TTL_MS,
+})
 
 function relayCacheKey(): string {
   const tenant = store.userInfo?.tenant_id || 'default'
