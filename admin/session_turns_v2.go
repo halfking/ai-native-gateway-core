@@ -140,7 +140,7 @@ func serveSessionTurnsListDB(db sessionTurnsDB, secret string, w http.ResponseWr
 		slog.ErrorContext(r.Context(), "serveSessionTurnsList query failed",
 			"session_id", sessionID, "tenant_id", tenantID,
 			"before_turn_no", beforeTurnNo, "limit", limit, "error", err.Error())
-		writeError(w, http.StatusInternalServerError, "query turns failed")
+		writeInternalErr(w, "query turns failed", err)
 		return
 	}
 	defer rows.Close()
@@ -163,7 +163,7 @@ func serveSessionTurnsListDB(db sessionTurnsDB, secret string, w http.ResponseWr
 			&it.SubmitMode, &it.InjectionVerdict, &it.OutputVerdict, &it.AttachmentCount,
 			&requestID, &cacheReadTokens, &latencyMs, &success, &errorKind,
 			&compressionApplied, &compressionTokensSaved, &persistedDigestRaw, &requestRaw, &responseRaw, &bodyPresent); err != nil {
-			writeError(w, http.StatusInternalServerError, "scan turn failed")
+			writeInternalErr(w, "scan turn failed", err)
 			return
 		}
 		// Subtask 3 — body_status two-state contract. The list endpoint stays
@@ -189,7 +189,7 @@ func serveSessionTurnsListDB(db sessionTurnsDB, secret string, w http.ResponseWr
 		items = append(items, it)
 	}
 	if err := rows.Err(); err != nil {
-		writeError(w, http.StatusInternalServerError, "iterate turns failed")
+		writeInternalErr(w, "iterate turns failed", err)
 		return
 	}
 
@@ -639,7 +639,7 @@ func (h *Handler) serveSessionTurnsBodies(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		slog.ErrorContext(r.Context(), "serveSessionTurnsBodies query failed",
 			"session_id", sessionID, "tenant_id", tenantID, "error", err.Error())
-		writeError(w, http.StatusInternalServerError, "query turn bodies failed")
+		writeInternalErr(w, "query turn bodies failed", err)
 		return
 	}
 	defer rows.Close()
@@ -652,7 +652,7 @@ func (h *Handler) serveSessionTurnsBodies(w http.ResponseWriter, r *http.Request
 			requestDeltaRaw, responseDeltaRaw, outboundBodyRaw []byte
 		)
 		if err := rows.Scan(&turnNo, &requestID, &requestDeltaRaw, &responseDeltaRaw, &outboundBodyRaw); err != nil {
-			writeError(w, http.StatusInternalServerError, "scan turn body failed")
+			writeInternalErr(w, "scan turn body failed", err)
 			return
 		}
 		items = append(items, turnBodyItem{
@@ -664,7 +664,7 @@ func (h *Handler) serveSessionTurnsBodies(w http.ResponseWriter, r *http.Request
 		})
 	}
 	if err := rows.Err(); err != nil {
-		writeError(w, http.StatusInternalServerError, "iterate turn bodies failed")
+		writeInternalErr(w, "iterate turn bodies failed", err)
 		return
 	}
 

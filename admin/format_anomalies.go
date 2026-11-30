@@ -111,7 +111,7 @@ func (h *Handler) handleFormatAnomalies(w http.ResponseWriter, r *http.Request) 
 	if err := withTenantOrAllReadOnlyTx(r.Context(), h.db, tenantID, func(tx pgx.Tx) error {
 		return tx.QueryRow(r.Context(), countQuery, args...).Scan(&total)
 	}); err != nil {
-		writeError(w, http.StatusInternalServerError, "count query failed")
+		writeInternalErr(w, "count query failed", err)
 		return
 	}
 
@@ -184,7 +184,7 @@ func (h *Handler) handleFormatAnomalies(w http.ResponseWriter, r *http.Request) 
 		}
 		return rows.Err()
 	}); err != nil {
-		writeError(w, http.StatusInternalServerError, "list query failed")
+		writeInternalErr(w, "list query failed", err)
 		return
 	}
 
@@ -262,7 +262,7 @@ func (h *Handler) handleFormatAnomalySummary(w http.ResponseWriter, r *http.Requ
 		}
 		return rows.Err()
 	}); err != nil {
-		writeError(w, http.StatusInternalServerError, "summary query failed")
+		writeInternalErr(w, "summary query failed", err)
 		return
 	}
 
@@ -307,7 +307,7 @@ func (h *Handler) handleFormatAnomalyCount(w http.ResponseWriter, r *http.Reques
 			FROM response_format_anomalies
 		`, dayStart).Scan(&counts.Unresolved, &counts.NewToday)
 	}); err != nil {
-		writeError(w, http.StatusInternalServerError, "count query failed")
+		writeInternalErr(w, "count query failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, counts)

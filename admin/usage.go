@@ -942,7 +942,7 @@ func (h *Handler) usageKeyModels(w http.ResponseWriter, r *http.Request, keyID i
 		GROUP BY raw_model_name ORDER BY SUM(cost_usd) DESC NULLS LAST LIMIT $4
 	`, keyID, startTime, endTime, limit)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -1104,7 +1104,7 @@ func (h *Handler) usageKeyTrend(w http.ResponseWriter, r *http.Request, keyID in
 		ORDER BY b.bucket
 	`, period, keyID, dateFormat, startTime, endTime)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()

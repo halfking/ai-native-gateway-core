@@ -358,7 +358,7 @@ func (h *Handler) handleTopologyModelsToday(w http.ResponseWriter, r *http.Reque
 	}
 	if err := rows.Err(); err != nil {
 		if !isMissingStatsRelation(err) {
-			writeError(w, http.StatusInternalServerError, "topology models-today rows failed")
+			writeInternalErr(w, "topology models-today rows failed", err)
 			return
 		}
 	}
@@ -508,7 +508,7 @@ func (h *Handler) handleTopologyModelsTodayByProvider(
 	}
 	if err := rows.Err(); err != nil {
 		if !isMissingStatsRelation(err) {
-			writeError(w, http.StatusInternalServerError, "topology models-today rows failed")
+			writeInternalErr(w, "topology models-today rows failed", err)
 			return
 		}
 	}

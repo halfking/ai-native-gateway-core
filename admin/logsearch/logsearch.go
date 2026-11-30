@@ -99,7 +99,7 @@ func HandleSearch(w http.ResponseWriter, r *http.Request) {
 	env, err := idx.Search(spec)
 	if err != nil {
 		slog.Error("logsearch: bleve search failed", "err", err)
-		http.Error(w, "bleve search error", http.StatusInternalServerError)
+		writeInternalTextErr(w, "bleve search error", err)
 		return
 	}
 

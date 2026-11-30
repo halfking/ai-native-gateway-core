@@ -206,7 +206,7 @@ func (h *Handler) addCredentialKey(w http.ResponseWriter, r *http.Request, provi
 	if err := tx.QueryRow(ctx, `
 		SELECT COALESCE(MAX(kid_index), 0) FROM credential_keys WHERE credential_id = $1
 	`, credID).Scan(&maxKid); err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	newKid := maxKid + 1

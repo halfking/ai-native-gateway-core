@@ -156,7 +156,7 @@ func (h *Handler) handleSessionsOnline(w http.ResponseWriter, r *http.Request) {
 		var dbTenantID string
 
 		if err := rows.Scan(&sid, &status, &model, &providerID, &latency, &updatedAt, &dbTenantID, &title); err != nil {
-			writeError(w, http.StatusInternalServerError, "read online session failed")
+			writeInternalErr(w, "read online session failed", err)
 			return
 		}
 

@@ -106,7 +106,7 @@ func (h *Handler) usageProviderSummary(w http.ResponseWriter, r *http.Request, p
 		&summary.TotalTokens, &summary.TotalCostUSD, &summary.SuccessRate, &summary.UniqueModels,
 	)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	summary.WindowStart = startTime.UTC().Format(time.RFC3339)
@@ -173,7 +173,7 @@ func (h *Handler) usageProviderTrend(w http.ResponseWriter, r *http.Request, pro
 		ORDER BY b.bucket
 	`, tenantFilter), args...)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -238,7 +238,7 @@ func (h *Handler) usageProvidersExport(w http.ResponseWriter, r *http.Request) {
 		ORDER BY SUM(u.cost_usd) DESC, COUNT(*) DESC
 	`, whereTenant), args...)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "export query failed")
+		writeInternalErr(w, "export query failed", err)
 		return
 	}
 	defer rows.Close()

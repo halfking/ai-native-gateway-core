@@ -507,7 +507,7 @@ func (h *Handler) handleUnifiedRequestDetail(w http.ResponseWriter, r *http.Requ
 			detail = probeDetail
 		} else if probeErr != nil && !errors.Is(probeErr, requestdetail.ErrNotFound) {
 			slog.Error("probe lane detail lookup failed", "request_id", requestID, "error", probeErr)
-			writeError(w, http.StatusInternalServerError, "failed to load request detail")
+			writeInternalErr(w, "failed to load request detail", probeErr)
 			return
 		} else {
 			writeError(w, http.StatusNotFound, "request detail not found")
@@ -521,7 +521,7 @@ func (h *Handler) handleUnifiedRequestDetail(w http.ResponseWriter, r *http.Requ
 		return
 	} else if err != nil {
 		slog.Error("request detail lookup failed", "request_id", requestID, "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to load request detail")
+		writeInternalErr(w, "failed to load request detail", err)
 		return
 	}
 	// 2026-08-26 (P1-29 fix): the previous implementation only checked

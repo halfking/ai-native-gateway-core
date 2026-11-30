@@ -170,7 +170,7 @@ func (h *Handler) handleStatsTrend(w http.ResponseWriter, r *http.Request, start
 		ORDER BY day_utc`, args...)
 	if err != nil {
 		slog.Error("stats trend query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "stats trend query failed")
+		writeInternalErr(w, "stats trend query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -205,7 +205,7 @@ func (h *Handler) handleStatsMonthly(w http.ResponseWriter, r *http.Request, sta
 	where, args := statsWhere(start, end, tenant, r)
 	rows, err := h.db.Query(r.Context(), `SELECT month_start, status, tenant_id, provider_id, credential_id, canonical_id, raw_model_name, dimension_type, dimension_key, traffic_class, request_count, success_count, failure_count, total_tokens, credits_charged, cost_usd, row_checksum, closed_at FROM stats_usage_monthly WHERE `+where+` ORDER BY month_start DESC, request_count DESC LIMIT 500`, args...)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "stats monthly query failed")
+		writeInternalErr(w, "stats monthly query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -252,7 +252,7 @@ func (h *Handler) handleStatsBreakdown(w http.ResponseWriter, r *http.Request, s
 	rows, err := h.db.Query(r.Context(), `SELECT `+column+`, COALESCE(SUM(request_count),0)::bigint, COALESCE(SUM(success_count),0)::bigint, COALESCE(SUM(total_tokens),0)::bigint, COALESCE(SUM(cost_usd),0)::float8, COALESCE(SUM(credits_charged),0)::bigint FROM stats_usage_daily WHERE `+where+` GROUP BY 1 ORDER BY SUM(request_count) DESC LIMIT `+strconv.Itoa(limit), args...)
 	if err != nil {
 		slog.Error("stats breakdown query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "stats breakdown query failed")
+		writeInternalErr(w, "stats breakdown query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -279,7 +279,7 @@ func (h *Handler) handleStatsErrors(w http.ResponseWriter, r *http.Request, star
 	rows, err := h.db.Query(r.Context(), `SELECT dimension_key, COALESCE(SUM(failure_count),0)::bigint, COALESCE(SUM(request_count),0)::bigint, COALESCE(SUM(total_tokens),0)::bigint, COALESCE(SUM(cost_usd),0)::float8 FROM stats_usage_daily WHERE `+where+` GROUP BY dimension_key ORDER BY SUM(failure_count) DESC LIMIT 100`, args...)
 	if err != nil {
 		slog.Error("stats errors query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "stats errors query failed")
+		writeInternalErr(w, "stats errors query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -320,7 +320,7 @@ func (h *Handler) handleStatsReconciliation(w http.ResponseWriter, r *http.Reque
 	args = append(args, limit)
 	runs, err := h.db.Query(r.Context(), `SELECT run_id, period_start, period_end, scope, status, events_seen, rows_compared, rows_repaired, diff_count, source_watermark, started_at, finished_at FROM stats_reconciliation_runs WHERE `+where+` ORDER BY started_at DESC LIMIT $`+strconv.Itoa(len(args)), args...)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "stats reconciliation query failed")
+		writeInternalErr(w, "stats reconciliation query failed", err)
 		return
 	}
 	defer runs.Close()
@@ -354,7 +354,7 @@ func (h *Handler) handleStatsReconciliation(w http.ResponseWriter, r *http.Reque
 	diffArgs = append(diffArgs, limit)
 	diffRows, diffErr := h.db.Query(r.Context(), `SELECT run_id, tenant_id, dimension_type, dimension_key, metric, source_value, projected_value, difference, resolution, created_at FROM stats_reconciliation_diffs WHERE `+diffWhere+` ORDER BY created_at DESC LIMIT $`+strconv.Itoa(len(diffArgs)), diffArgs...)
 	if diffErr != nil {
-		writeError(w, http.StatusInternalServerError, "stats reconciliation diff query failed")
+		writeInternalErr(w, "stats reconciliation diff query failed", diffErr)
 		return
 	}
 	defer diffRows.Close()

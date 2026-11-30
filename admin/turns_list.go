@@ -143,7 +143,7 @@ func (h *Handler) handleTurnsList(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.db.Query(ctx, query, args...)
 	if err != nil {
 		slog.Warn("admin handleTurnsList query failed", "err", err.Error())
-		writeError(w, http.StatusInternalServerError, "query turns failed")
+		writeInternalErr(w, "query turns failed", err)
 		return
 	}
 	defer rows.Close()
@@ -164,7 +164,7 @@ func (h *Handler) handleTurnsList(w http.ResponseWriter, r *http.Request) {
 			&it.AttachmentCount, &persistedDigestRaw,
 		); err != nil {
 			slog.Warn("admin handleTurnsList scan failed", "err", err.Error())
-			writeError(w, http.StatusInternalServerError, "scan turn failed")
+			writeInternalErr(w, "scan turn failed", err)
 			return
 		}
 		// Persisted-digest only: this endpoint deliberately does not join
@@ -180,7 +180,7 @@ func (h *Handler) handleTurnsList(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := rows.Err(); err != nil {
 		slog.Warn("admin handleTurnsList rows.Err after iteration", "err", err.Error())
-		writeError(w, http.StatusInternalServerError, "iterate turns failed")
+		writeInternalErr(w, "iterate turns failed", err)
 		return
 	}
 

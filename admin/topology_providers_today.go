@@ -271,7 +271,7 @@ func (h *Handler) handleTopologyProvidersToday(w http.ResponseWriter, r *http.Re
 	}
 	if err := rows.Err(); err != nil {
 		if !isMissingStatsRelation(err) {
-			writeError(w, http.StatusInternalServerError, "topology providers-today rows failed")
+			writeInternalErr(w, "topology providers-today rows failed", err)
 			return
 		}
 	}

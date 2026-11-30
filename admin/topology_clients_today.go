@@ -221,7 +221,7 @@ func (h *Handler) handleTopologyClientsToday(w http.ResponseWriter, r *http.Requ
 		totalRequests += row.Requests
 	}
 	if err := rows.Err(); err != nil {
-		writeError(w, http.StatusInternalServerError, "topology clients-today rows failed")
+		writeInternalErr(w, "topology clients-today rows failed", err)
 		return
 	}
 

@@ -293,7 +293,7 @@ func (h *Handler) handleDataLifecycleStats(w http.ResponseWriter, r *http.Reques
 	dedupRows, err := h.db.Query(ctx, dataLifecycleCanonicalSegmentsSQL(tenantFilter))
 	if err != nil {
 		slog.Warn("data_lifecycle_stats dedup segments failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer dedupRows.Close()
@@ -328,7 +328,7 @@ func (h *Handler) handleDataLifecycleStats(w http.ResponseWriter, r *http.Reques
 	// 看板上表现为「总量 0 但各段有值」，比报错更难查。
 	if err := dedupRows.Err(); err != nil {
 		slog.Warn("data_lifecycle_stats dedup rows aborted; report truncated", "error", err)
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	if !gotAll {
@@ -487,7 +487,7 @@ func (h *Handler) handleDataLifecycleCleanupPreview(w http.ResponseWriter, r *ht
 
 	if err != nil {
 		slog.Warn("cleanup_preview failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 

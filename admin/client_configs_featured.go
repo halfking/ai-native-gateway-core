@@ -58,7 +58,7 @@ func (h *Handler) handleClientConfigFeatured(w http.ResponseWriter, r *http.Requ
 	}
 	rows, err := h.db.Query(ctx, clientConfigFeaturedSQL, tenantID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "featured models query failed")
+		writeInternalErr(w, "featured models query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -72,7 +72,7 @@ func (h *Handler) handleClientConfigFeatured(w http.ResponseWriter, r *http.Requ
 	for rows.Next() {
 		var item model
 		if err := rows.Scan(&item.ID, &item.ContextWindow); err != nil {
-			writeError(w, http.StatusInternalServerError, "featured models query failed")
+			writeInternalErr(w, "featured models query failed", err)
 			return
 		}
 		item.Name = item.ID

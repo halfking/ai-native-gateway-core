@@ -26,7 +26,7 @@ func (h *Handler) handleSessionsListBefore(w http.ResponseWriter, r *http.Reques
 
 	rows, err := h.db.Query(r.Context(), query)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database error")
+		writeInternalErr(w, "database error", err)
 		return
 	}
 	defer rows.Close()
@@ -110,7 +110,7 @@ func (h *Handler) handleSessionDetailAfter(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database error")
+		writeInternalErr(w, "database error", err)
 		return
 	}
 
@@ -216,7 +216,7 @@ func (h *Handler) handleUpdateSessionAfter(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database error")
+		writeInternalErr(w, "database error", err)
 		return
 	}
 
@@ -264,7 +264,7 @@ func (h *Handler) handleDeleteSessionAfter(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database error")
+		writeInternalErr(w, "database error", err)
 		return
 	}
 

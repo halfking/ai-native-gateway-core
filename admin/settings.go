@@ -365,7 +365,7 @@ func (h *Handler) settingsHistory(w http.ResponseWriter, r *http.Request, key, t
 	entries, err := settings.ListAudit(ctx, h.db, key, tid, 50)
 	if err != nil {
 		slog.Warn("settings: history query failed", "err", err)
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": entries})

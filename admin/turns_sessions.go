@@ -291,7 +291,7 @@ func (h *Handler) handleTurnsSessions(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.db.Query(ctx, query, args...)
 	if err != nil {
 		slog.Warn("admin handleTurnsSessions query failed", "err", err.Error())
-		writeError(w, http.StatusInternalServerError, "query sessions failed")
+		writeInternalErr(w, "query sessions failed", err)
 		return
 	}
 	defer rows.Close()
@@ -321,7 +321,7 @@ func (h *Handler) handleTurnsSessions(w http.ResponseWriter, r *http.Request) {
 			&saStatus, &saSchemaVersion, &saInputHash, &saSourceTaskID, &saUpdatedAt, &saPayloadRaw,
 		); err != nil {
 			slog.Warn("admin handleTurnsSessions scan failed", "err", err.Error())
-			writeError(w, http.StatusInternalServerError, "scan session failed")
+			writeInternalErr(w, "scan session failed", err)
 			return
 		}
 		saStatusVal, saSchemaVal, saHashVal := "", "", ""
@@ -349,7 +349,7 @@ func (h *Handler) handleTurnsSessions(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := rows.Err(); err != nil {
 		slog.Warn("admin handleTurnsSessions rows.Err after iteration", "err", err.Error())
-		writeError(w, http.StatusInternalServerError, "iterate sessions failed")
+		writeInternalErr(w, "iterate sessions failed", err)
 		return
 	}
 
@@ -361,7 +361,7 @@ func (h *Handler) handleTurnsSessions(w http.ResponseWriter, r *http.Request) {
 	if len(sessions) > 0 {
 		if err := h.enrichTurnsSessionMeta(ctx, sessions, tenantID); err != nil {
 			slog.Warn("admin handleTurnsSessions enrich meta failed", "err", err.Error())
-			writeError(w, http.StatusInternalServerError, "enrich sessions failed")
+			writeInternalErr(w, "enrich sessions failed", err)
 			return
 		}
 		for _, g := range sessions {
@@ -369,7 +369,7 @@ func (h *Handler) handleTurnsSessions(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := h.loadTurnsForSessions(ctx, sessions, tenantID, r); err != nil {
 			slog.Warn("admin handleTurnsSessions load turns failed", "err", err.Error())
-			writeError(w, http.StatusInternalServerError, "query turns failed")
+			writeInternalErr(w, "query turns failed", err)
 			return
 		}
 	}

@@ -76,7 +76,7 @@ func (h *Handler) checkProvider(w http.ResponseWriter, r *http.Request, provider
 		ORDER BY c.id
 	`, providerID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -637,7 +637,7 @@ func (h *Handler) listProviders(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := h.db.Query(ctx, query, args...)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -1079,7 +1079,7 @@ func (h *Handler) updateProvider(w http.ResponseWriter, r *http.Request, id int)
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "provider not found")
 		} else {
-			writeError(w, http.StatusInternalServerError, "load provider failed")
+			writeInternalErr(w, "load provider failed", err)
 		}
 		return
 	}

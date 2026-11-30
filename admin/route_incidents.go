@@ -106,7 +106,7 @@ func (h *RouteIncidentsHandler) handleList(w http.ResponseWriter, r *http.Reques
 	defer cancel()
 	items, err := h.store.List(ctx, filter)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "list incidents failed")
+		writeInternalErr(w, "list incidents failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -207,7 +207,7 @@ func (h *RouteIncidentsHandler) handleEvents(w http.ResponseWriter, r *http.Requ
 	defer cancel()
 	events, err := h.store.Events(ctx, tenantID, id, limit)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "list events failed")
+		writeInternalErr(w, "list events failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -234,7 +234,7 @@ func (h *RouteIncidentsHandler) handleTimeline(w http.ResponseWriter, r *http.Re
 	defer cancel()
 	points, err := h.store.Timeline24h(ctx, tenantID, id)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "timeline query failed")
+		writeInternalErr(w, "timeline query failed", err)
 		return
 	}
 	insufficient := []string{}
@@ -269,7 +269,7 @@ func (h *RouteIncidentsHandler) handleAudit(w http.ResponseWriter, r *http.Reque
 	}
 	entries, err := h.store.AuditLogList(ctx, tenantID, id, limit)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "audit list failed")
+		writeInternalErr(w, "audit list failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -297,7 +297,7 @@ func (h *RouteIncidentsHandler) handleRuns(w http.ResponseWriter, r *http.Reques
 	}
 	runs, err := h.store.DiagnosticRunsList(ctx, tenantID, id, limit)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "runs list failed")
+		writeInternalErr(w, "runs list failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

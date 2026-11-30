@@ -104,7 +104,7 @@ func (h *ApprovalConfigHandler) GetConfig(w http.ResponseWriter, r *http.Request
 	config, err := provider.GetConfig(r.Context(), tenantID)
 	if err != nil {
 		slog.Error("failed to get approval config", "tenant_id", tenantID, "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to get config")
+		writeInternalErr(w, "failed to get config", err)
 		return
 	}
 
@@ -183,7 +183,7 @@ func (h *ApprovalConfigHandler) GetApprovers(w http.ResponseWriter, r *http.Requ
 	approvers, err := provider.GetApprovers(r.Context(), tenantID)
 	if err != nil {
 		slog.Error("failed to get approvers", "tenant_id", tenantID, "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to get approvers")
+		writeInternalErr(w, "failed to get approvers", err)
 		return
 	}
 
@@ -356,7 +356,7 @@ func (h *ApprovalConfigHandler) GetRules(w http.ResponseWriter, r *http.Request)
 	rules, err := provider.GetRules(r.Context(), tenantID)
 	if err != nil {
 		slog.Error("failed to get rules", "tenant_id", tenantID, "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to get rules")
+		writeInternalErr(w, "failed to get rules", err)
 		return
 	}
 
@@ -480,7 +480,7 @@ func (h *ApprovalConfigHandler) GetConfigStats(w http.ResponseWriter, r *http.Re
 	stats, err := provider.GetConfigStats(r.Context(), tenantID)
 	if err != nil {
 		slog.Error("failed to get config stats", "tenant_id", tenantID, "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to get stats")
+		writeInternalErr(w, "failed to get stats", err)
 		return
 	}
 

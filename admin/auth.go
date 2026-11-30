@@ -521,7 +521,7 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 	err := h.authDB().QueryRow(ctx, `SELECT id FROM applications WHERE code = 'admin' AND tenant_id = 'default'`).Scan(&appID)
 	if err != nil {
 		slog.Error("admin app not found", "error", err)
-		writeError(w, http.StatusInternalServerError, "Admin application not initialized")
+		writeInternalErr(w, "Admin application not initialized", err)
 		return
 	}
 
