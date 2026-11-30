@@ -104,7 +104,7 @@ func (h *Handler) handleMaasSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := svc.UpdateSettings(r.Context(), body); err != nil {
-			writeInternalErr(w, "internal error (see server logs)", err)
+			writeInternalWriteErr(w, "internal error (see server logs)", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -260,7 +260,7 @@ func (h *Handler) handleMaasModelRateByID(w http.ResponseWriter, r *http.Request
 				writeError(w, http.StatusNotFound, "no custom rate for model")
 				return
 			}
-			writeInternalErr(w, "internal error (see server logs)", err)
+			writeInternalWriteErr(w, "internal error (see server logs)", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -505,7 +505,7 @@ func (h *Handler) handleMaasTenantAdmin(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if err := svc.AdjustCredits(r.Context(), tenantCode, body.Amount, body.Note); err != nil {
-			writeInternalErr(w, "internal error (see server logs)", err)
+			writeInternalWriteErr(w, "internal error (see server logs)", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -523,7 +523,7 @@ func (h *Handler) handleMaasTenantAdmin(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if err := svc.GrantCredits(r.Context(), tenantCode, body.GrantedCredits, body.Note); err != nil {
-			writeInternalErr(w, "internal error (see server logs)", err)
+			writeInternalWriteErr(w, "internal error (see server logs)", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -905,7 +905,7 @@ func (h *Handler) handleAdminMaasPlanByIDPatch(w http.ResponseWriter, r *http.Re
 			writeError(w, http.StatusNotFound, "plan not found")
 			return
 		}
-		writeInternalErr(w, "internal error (see server logs)", err)
+		writeInternalWriteErr(w, "internal error (see server logs)", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -961,7 +961,7 @@ func (h *Handler) handleAdminMaasTopupByIDPatch(w http.ResponseWriter, r *http.R
 			writeError(w, http.StatusNotFound, "package not found")
 			return
 		}
-		writeInternalErr(w, "internal error (see server logs)", err)
+		writeInternalWriteErr(w, "internal error (see server logs)", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

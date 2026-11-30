@@ -145,7 +145,7 @@ func (h *Handler) systemTimezonePut(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	oldVal, err := store.Set(settings.ScopePlatform, settings.SystemTimezoneKey, name)
 	if err != nil {
-		writeInternalErr(w, "save failed", err)
+		writeInternalWriteErr(w, "save failed", err)
 		return
 	}
 	// 即时生效：失效进程内缓存（区别于通用通道的 ≤5min TTL 窗口）。
