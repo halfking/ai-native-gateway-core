@@ -341,9 +341,14 @@ dl_export_host_bin_path() {
 
 # Health-check a host PostgreSQL. Sets DL_HOST_PG_PORT / DL_HOST_PG_USER /
 # DL_HOST_PG_DB on success. User precedence: caller override > PGUSER > $USER.
+# ★ 2026-11-30 审计轮修：$USER 在**非登录 shell / 容器**里可能未设置
+#   （GitHub runner 的登录 shell 有设）⇒ 在 set -u 下 `${PGUSER:-$USER}` 抛
+#   「USER: unbound variable」⇒ **整个函数直接崩** ⇒ 本仓的统一验收门
+#   （verify.sh）在容器 / CI 镜像里跑不到这一关就断 ⇒ 门在「能跑的门」上是红的。
+#   ⇒ 末位回退到 `id -un`（恒有值，且与 $USER 一致）⇒ 行为不变、依赖消失。
 dl_pg_try_host() {
   local port user db pass=''
-  user="${LLM_GATEWAY_PG_USER:-${PGUSER:-$USER}}"
+  user="${LLM_GATEWAY_PG_USER:-${PGUSER:-${USER:-$(id -un)}}}"
   db="${LLM_GATEWAY_PG_DATABASE:-llm_gateway}"
   # An explicit DSN from the caller already resolves its own endpoint; when it
   # points at loopback we can still use it as a health-checked host instance.
