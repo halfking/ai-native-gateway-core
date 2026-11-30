@@ -125,13 +125,25 @@ const (
 	FileGoSettingsSpec      = "settings/spec.go"
 	FileGoOpsOverview       = "admin/ops_overview.go"
 	// ★ C9「端点契约登记表」涉及的前端声明文件（★ 相对仓根 ★）★
-	FileDesktopMemora = "web/src/api/memora.ts"
-	FileDesktopProxy  = "web/src/api/proxy.ts"
-	FileDesktopTurns  = "web/src/api/turns.ts"
+	FileDesktopMemora   = "web/src/api/memora.ts"
+	FileDesktopProxy    = "web/src/api/proxy.ts"
+	FileDesktopTurns    = "web/src/api/turns.ts"
+	FileDesktopLogs     = "web/src/api/logs.ts"
+	FileDesktopRouting  = "web/src/api/routing.ts"
+	FileDesktopTopology = "web/src/api/topology.ts"
+	// ★ 移动端共用信封（★ 三个 topology today 端点共用一份声明 ★）★
+	FileMobileLiveTopology = "web-mobile/src/api/liveTopology.ts"
+	// ★ 移动端自己的 /api/logs 声明（★ 与桌面端**各写一份** ★）
+	FileMobileRequestLogs = "web-mobile/src/api/requestLogs.ts"
 	// ★ C9/C10 涉及的 Go 真源文件（★ 相对仓根 ★）★
 	FileGoMemoraHandlers     = "admin/memora_handlers.go"
 	FileGoProxy              = "admin/proxy.go"
 	FileGoTurnsFilterOptions = "admin/turns_filter_options.go"
+	FileGoLogs               = "admin/logs.go"
+	FileGoRouting            = "admin/routing.go"
+	FileGoTopologyProviders  = "admin/topology_providers_today.go"
+	FileGoTopologyModels     = "admin/topology_models_today.go"
+	FileGoTopologyClients    = "admin/topology_clients_today.go"
 )
 
 var (
