@@ -1046,7 +1046,7 @@ func (h *Handler) handleModelAliases(w http.ResponseWriter, r *http.Request, mod
 		return
 	}
 	if _, err := h.db.Exec(ctx, aliasDemoteCompetitorsSQL, req.RawName, modelID); err != nil {
-		writeInternalErr(w, "demote competing aliases failed", err)
+		writeInternalWriteErr(w, "demote competing aliases failed", err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{

@@ -1117,7 +1117,7 @@ func (h *Handler) setFreeModels(w http.ResponseWriter, r *http.Request, provider
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "commit", err)
+		writeInternalWriteErr(w, "commit", err)
 		return
 	}
 

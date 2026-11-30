@@ -492,7 +492,7 @@ func (h *Handler) handleSystemMonitorConcurrency(w http.ResponseWriter, r *http.
 		`INSERT INTO self_check_settings (id, monitor_concurrency) VALUES (1, $1)
 		 ON CONFLICT (id) DO UPDATE SET monitor_concurrency = $1`,
 		body.MonitorConcurrency); err != nil {
-		writeInternalErr(w, "update failed", err)
+		writeInternalWriteErr(w, "update failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

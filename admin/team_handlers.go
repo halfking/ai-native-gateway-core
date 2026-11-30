@@ -112,7 +112,7 @@ func (h *Handler) handleCreateTeam(w http.ResponseWriter, r *http.Request, repo 
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "failed to commit transaction", err)
+		writeInternalWriteErr(w, "failed to commit transaction", err)
 		return
 	}
 
@@ -283,7 +283,7 @@ func (h *Handler) handleUpdateTeam(w http.ResponseWriter, r *http.Request, repo 
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "failed to commit transaction", err)
+		writeInternalWriteErr(w, "failed to commit transaction", err)
 		return
 	}
 
@@ -332,7 +332,7 @@ func (h *Handler) handleDeleteTeam(w http.ResponseWriter, r *http.Request, repo 
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "failed to commit transaction", err)
+		writeInternalWriteErr(w, "failed to commit transaction", err)
 		return
 	}
 
@@ -424,7 +424,7 @@ func (h *Handler) handleAddTeamMember(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "failed to commit transaction", err)
+		writeInternalWriteErr(w, "failed to commit transaction", err)
 		return
 	}
 
@@ -507,7 +507,7 @@ func (h *Handler) handleRemoveTeamMember(w http.ResponseWriter, r *http.Request)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "failed to commit transaction", err)
+		writeInternalWriteErr(w, "failed to commit transaction", err)
 		return
 	}
 
@@ -666,7 +666,7 @@ func (h *Handler) handleUpsertTeamBudget(w http.ResponseWriter, r *http.Request,
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "failed to commit transaction", err)
+		writeInternalWriteErr(w, "failed to commit transaction", err)
 		return
 	}
 

@@ -439,7 +439,7 @@ func (h *PIAnalysisHandler) ApplyFix(w http.ResponseWriter, r *http.Request, que
 		SET auto_applied = TRUE, applied_at = NOW(), applied_by = $1, applied_actions = $2
 		WHERE queue_id = $3 AND auto_applied = FALSE`, appliedBy, recordsJSON, queueID)
 	if err != nil {
-		writeInternalTextErr(w, "mark applied failed", err)
+		writeInternalWriteTextErr(w, "mark applied failed", err)
 		return
 	}
 	// 并发竞态双保险：两个管理员同时点「应用」⇒ 只有一个成功。
@@ -448,7 +448,7 @@ func (h *PIAnalysisHandler) ApplyFix(w http.ResponseWriter, r *http.Request, que
 		return
 	}
 	if err := tx.Commit(); err != nil {
-		writeInternalTextErr(w, "commit apply transaction failed", err)
+		writeInternalWriteTextErr(w, "commit apply transaction failed", err)
 		return
 	}
 
@@ -547,7 +547,7 @@ func (h *PIAnalysisHandler) RevertFix(w http.ResponseWriter, r *http.Request, qu
 		args = append(args, rec.RuleName)
 		res, err := tx.ExecContext(r.Context(), q, args...)
 		if err != nil {
-			writeInternalTextErr(w, fmt.Sprintf("revert rule %q failed", rec.RuleName), err)
+			writeInternalWriteTextErr(w, fmt.Sprintf("revert rule %q failed", rec.RuleName), err)
 			return
 		}
 		// ★ D14（2026-11-19 审计轮）：**必须检查 RowsAffected**。
@@ -580,11 +580,11 @@ func (h *PIAnalysisHandler) RevertFix(w http.ResponseWriter, r *http.Request, qu
 		    applied_actions = NULL
 		WHERE queue_id = $1`, queueID)
 	if err != nil {
-		writeInternalTextErr(w, "clear applied marks failed", err)
+		writeInternalWriteTextErr(w, "clear applied marks failed", err)
 		return
 	}
 	if err := tx.Commit(); err != nil {
-		writeInternalTextErr(w, "commit revert transaction failed", err)
+		writeInternalWriteTextErr(w, "commit revert transaction failed", err)
 		return
 	}
 

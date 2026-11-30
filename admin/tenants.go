@@ -475,7 +475,7 @@ func (h *Handler) createTenant(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "transaction commit failed", err)
+		writeInternalWriteErr(w, "transaction commit failed", err)
 		return
 	}
 

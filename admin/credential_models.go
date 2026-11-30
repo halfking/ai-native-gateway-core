@@ -168,7 +168,7 @@ func (h *Handler) createCredentialModel(w http.ResponseWriter, r *http.Request, 
 		ContextWindow:     req.ContextWindow,
 	})
 	if err != nil {
-		writeInternalErr(w, "create failed", err)
+		writeInternalWriteErr(w, "clear credential bindings failed", err)
 		return
 	}
 

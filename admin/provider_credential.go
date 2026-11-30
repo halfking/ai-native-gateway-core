@@ -145,7 +145,7 @@ func (h *Handler) addCredential(w http.ResponseWriter, r *http.Request, provider
 		`, providerID, label, encrypted, concurrencyLimit, fpSlotLimit, planType, routingScope,
 		concurrencyMode, req.RPMLimit, req.TPMLimit, req.MaxQueueDepth, req.MaxQueueWaitMS).Scan(&id)
 	if err != nil {
-		writeInternalWriteErr(w, "create failed", err)
+		writeInternalWriteErr(w, "create credential failed", err)
 		return
 	}
 
@@ -706,7 +706,7 @@ func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, provi
 	}
 	if len(sets) == 0 {
 		if err := tx.Commit(ctx); err != nil {
-			writeInternalErr(w, "commit", err)
+			writeInternalWriteErr(w, "commit", err)
 			return
 		}
 		provider.InvalidateAllCandidateCache()
@@ -769,7 +769,7 @@ func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, provi
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "commit", err)
+		writeInternalWriteErr(w, "commit", err)
 		return
 	}
 	if fpSlotAudit != nil {

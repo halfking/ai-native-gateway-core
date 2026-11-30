@@ -154,6 +154,55 @@ func w4cCollectFuncs(t *testing.T, root string) map[string]w4cFuncInfo {
 	return out
 }
 
+// w4cSQLWriteRE 认写库动词（★ INSERT/UPDATE/DELETE/MERGE）。
+var w4cSQLWriteRE = regexp.MustCompile(`(?i)\b(INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|MERGE\s+INTO)\b`)
+
+// w4cWriteNameRE 认「名字属写语义」的被调函数。
+var w4cWriteNameRE = regexp.MustCompile(`^(Set|Update|Delete|Create|Upsert|Insert|Purge|Trash|Apply|Save|Grant|Adjust|Void|Mark|Clear|Remove|Add|Append|Put|Patch|Enable|Disable|Reset|Cancel|Trigger|Enqueue|Rotate|Restore|Recover|Migrate|Batch|Revoke|Approve|Reject|Activate|Deactivate|Acknowledge|Resolve|Bump|Increment|Decrement|Bind|Unbind|Associate|Dissociate|Register|Unregister|Assign|Unassign|Promote|Demote|Publish|Unpublish|Archive|Unarchive|Backup|Rollback|Submit|Dispatch|Execute|Run|Start|Stop|Init|Initialize|Ensure|Sync|Flush|Prune|Compact|Merge|Persist|Store|Emit|Send|Push|Pull|Claim|Ack|Fail|Complete|Settle|Charge|Debit|Credit|Refund)\w*$`)
+
+// w4cDirectWriteCallRE 认「调用点自身语句里的写调用」。
+//
+// ★ ★★ **这条是本轮补的关键（★ 上一版没有 ⇒ ⇒ 32 处 commit 全漏）★★：
+// ★ `tx.Commit(ctx)` / `db.Exec(ctx, …)` / `tx.SendBatch(ctx, …)` ★★
+// ★ 都是**方法调用**（★ 不是包级函数）⇒ ★★ **住在标准库里** ⇒ ★★
+// ★★ 「去被调函数的定义体里找写动词」这条路**对它们无效** ⇒ ★★
+// ★★ ⇒ ★★ 只能在**调用点这一行**上判定 ★★。
+var w4cDirectWriteCallRE = regexp.MustCompile(`\b(Exec|ExecRow|Commit|SendBatch|CopyFrom)\s*\(`)
+
+// w4cSiteIsWritePath 判定「一个 helper 调用点是否处在**写路径**上」。
+//
+// ★ ★★ **为什么要两个口径（★ 本轮自查抓到的真缺陷的直接原因）★★：★★
+// ★ 第一版只看「**被调函数**的写语义」⇒ ★★ ⇒ **漏掉了「调用点自己那条语句
+// ★★ 就是写」的情形** —— ★★ 最典型的是 **`tx.Commit(ctx)`**：★★
+// ★★ · `Commit` 是标准库方法 ⇒ ★★ **没有任何自定义函数体可查** ⇒ ★★
+// ★★ · 它的写语义**只体现在调用点这一行** ⇒ ★★
+// ★★ ⇒ 第一版看见「被调函数＝tx.Commit（★ 无定义体 ⇒ 查不到写动词）」⇒ ★★
+// ★★ ⇒ 判成「读侧」⇒ ★★ ⇒ **32 处 commit 类写路径全部漏网** ⇒ ★★
+// ★★ ⇒ **写超时 ⇒ 503（★ 可重试）⇒ 诱导客户端重试一次可能已提交的事务** ★★
+//
+// ⇒ ⇒ 现在的口径是**两个都要**：★★
+// ① **调用点自身语句里**有写动词（★ INSERT/UPDATE/DELETE/MERGE 或
+// ★ Exec/ExecRow/Commit/SendBatch/CopyFrom）⇒ ⇒ **写**；★★
+// ② **被调函数**的写语义（★ 含跨包）⇒ ⇒ **写**。
+func w4cSiteIsWritePath(lines []string, i int, callee string, writeFns map[string]bool) (bool, string) {
+	ctx := strings.Join(lines[max(0, i-16):i+1], "\n")
+	if w4cDirectWriteCallRE.MatchString(ctx) {
+		return true, "调用点自身语句含写调用（★ 如 tx.Commit / db.Exec）"
+	}
+	if w4cSQLWriteRE.MatchString(ctx) {
+		return true, "调用点自身语句含写库动词（★ INSERT/UPDATE/DELETE/MERGE）"
+	}
+	if callee != "" {
+		if writeFns[callee] {
+			return true, "被调函数 " + callee + " 含写库动词"
+		}
+		if w4cWriteNameRE.MatchString(callee) {
+			return true, "被调函数名 " + callee + " 属写语义"
+		}
+	}
+	return false, ""
+}
+
 // w4cHelperCalls 返回 admin 包里所有「统一 helper 调用点」及其 err 来源函数。
 func w4cHelperCalls(t *testing.T, adminDir string) []struct {
 	file   string
@@ -232,6 +281,14 @@ func TestW4WriteClassGate_NoWriteOnReadHelper(t *testing.T) {
 	funcs := w4cCollectFuncs(t, root)
 	calls := w4cHelperCalls(t, filepath.Join(root, "admin"))
 
+	// ★ 被调函数名 ⇒ 是否含写库动词（★ 跨包也要算 ★）
+	writeFnSet := map[string]bool{}
+	for name, info := range funcs {
+		if info.isWrite {
+			writeFnSet[name] = true
+		}
+	}
+
 	var violations []string
 	writeHelperCalls := 0
 	for _, c := range calls {
@@ -239,18 +296,22 @@ func TestW4WriteClassGate_NoWriteOnReadHelper(t *testing.T) {
 			writeHelperCalls++
 			continue
 		}
-		if c.callee == "" {
+		// ★ 读该调用点所在文件的行（★ 判定需要「调用点自身语句」★）
+		raw, err := os.ReadFile(filepath.Join(root, "admin", c.file))
+		if err != nil {
+			t.Errorf("读 %s 失败：%v", c.file, err)
 			continue
 		}
-		info, ok := funcs[c.callee]
-		if !ok || !info.isWrite {
+		lines := strings.Split(string(raw), "\n")
+		isWrite, why := w4cSiteIsWritePath(lines, c.line-1, c.callee, writeFnSet)
+		if !isWrite {
 			continue
 		}
 		violations = append(violations, fmt.Sprintf(
-			"admin/%s:%d 的 %s 包住了 **写函数** `%s`（★ 定义在 %s）⇒ ★★ "+
+			"admin/%s:%d 的 %s 处在**写路径**上（★ %s）⇒ ★★ "+
 				"写超时会被标成 503（★ 「可重试」）⇒ ⇒ ★★ **会诱导客户端重试一次"+
 				"可能已提交的非幂等写** ⇒ ⇒ ★★ 必须改调 writeInternalWriteErr 形态",
-			c.file, c.line, c.helper, c.callee, info.file))
+			c.file, c.line, c.helper, why))
 	}
 	if len(violations) > 0 {
 		t.Errorf("★ ★★ %d 处「读 helper 用在写路径上」★★（★ 写超时 ⇒ 503 ⇒ 可重试 ⇒ "+

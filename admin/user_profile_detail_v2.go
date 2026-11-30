@@ -137,7 +137,7 @@ func (h *Handler) handleUserProfileDetailV2(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "user profile unavailable", err)
+		writeInternalWriteErr(w, "user profile unavailable", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, response)
@@ -148,5 +148,5 @@ func writeUserProfileV2ReadError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusServiceUnavailable, "request metrics are not initialized")
 		return
 	}
-	writeInternalErr(w, "user profile unavailable", err)
+	writeInternalWriteErr(w, "user profile unavailable", err)
 }

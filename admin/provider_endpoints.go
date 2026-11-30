@@ -309,7 +309,7 @@ func (h *Handler) putProviderEndpoint(w http.ResponseWriter, r *http.Request, pr
 			   SET is_primary = false, updated_at = now()
 			 WHERE provider_id = $1 AND is_primary = true AND protocol <> $2
 		`, providerID, protocol); err != nil {
-			writeInternalErr(w, "providerEndpoints.demote", err)
+			writeInternalWriteErr(w, "providerEndpoints.demote", err)
 			return
 		}
 	}

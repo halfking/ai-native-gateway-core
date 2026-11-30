@@ -148,7 +148,7 @@ func (h *Handler) handleSessionRequestRankingV2(w http.ResponseWriter, r *http.R
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "session request ranking unavailable", err)
+		writeInternalWriteErr(w, "commit session request ranking failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

@@ -50,7 +50,7 @@ func (h *CenterHandler) Deactivate(c *echo.Context) error {
 	}
 
 	if err := h.activator.Deactivate(c.Request().Context(), &req); err != nil {
-		return writeInternalErr(c, "deactivation failed", err)
+		return writeInternalWriteErr(c, "deactivation failed", err)
 	}
 
 	return c.JSON(http.StatusOK, map[string]string{"message": "deactivated"})
@@ -66,7 +66,7 @@ func (h *CenterHandler) Heartbeat(c *echo.Context) error {
 	}
 
 	if err := h.activator.Heartbeat(c.Request().Context(), req.LicenseKey, req.HardwareHash); err != nil {
-		return writeInternalErr(c, "heartbeat failed", err)
+		return writeInternalWriteErr(c, "record heartbeat failed", err)
 	}
 
 	return c.JSON(http.StatusOK, map[string]string{"status": "ok"})

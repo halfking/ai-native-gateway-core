@@ -504,30 +504,30 @@ func (h *Handler) updateUserWallet(w http.ResponseWriter, r *http.Request, id in
 		VALUES ($1, (SELECT tenant_id FROM users WHERE id = $1), COALESCE($2, 0), NULL, COALESCE($3, 'warn'))
 		ON CONFLICT (user_id) DO NOTHING
 	`, id, req.BalanceCredits, req.CreditPolicy); err != nil {
-		writeInternalErr(w, "ensure user wallet failed", err)
+		writeInternalWriteErr(w, "ensure user wallet failed", err)
 		return
 	}
 	if req.BalanceCredits != nil {
 		if _, err := h.policyDB().Exec(ctx, `UPDATE user_credit_wallets SET balance_credits = $2, updated_at = now() WHERE user_id = $1`, id, *req.BalanceCredits); err != nil {
-			writeInternalErr(w, "update balance failed", err)
+			writeInternalWriteErr(w, "update balance failed", err)
 			return
 		}
 	}
 	if req.CreditPolicy != nil {
 		if _, err := h.policyDB().Exec(ctx, `UPDATE user_credit_wallets SET credit_policy = $2, updated_at = now() WHERE user_id = $1`, id, *req.CreditPolicy); err != nil {
-			writeInternalErr(w, "update policy failed", err)
+			writeInternalWriteErr(w, "update policy failed", err)
 			return
 		}
 	}
 	if !keep {
 		if setNull {
 			if _, err := h.policyDB().Exec(ctx, `UPDATE user_credit_wallets SET credit_limit_credits = NULL, updated_at = now() WHERE user_id = $1`, id); err != nil {
-				writeInternalErr(w, "clear credit limit failed", err)
+				writeInternalWriteErr(w, "clear credit limit failed", err)
 				return
 			}
 		} else {
 			if _, err := h.policyDB().Exec(ctx, `UPDATE user_credit_wallets SET credit_limit_credits = $2, updated_at = now() WHERE user_id = $1`, id, *limitVal); err != nil {
-				writeInternalErr(w, "update credit limit failed", err)
+				writeInternalWriteErr(w, "update credit limit failed", err)
 				return
 			}
 		}
