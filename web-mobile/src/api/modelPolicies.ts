@@ -19,7 +19,7 @@
 //
 // ⚠️⚠️⚠️ 三条只读端点对「租户码拼错」的响应**三样都不一样**（本批头号发现）：
 //     · list  ⇒ **404 `tenant not found`**
-//              （model_policies.go:173-178 先 `SELECT EXISTS(...) FROM tenants`）
+//              （admin/model_policies.go:173-178 先 `SELECT EXISTS(...) FROM tenants`）
 //              ★★ 但那里的条件是 `err != nil || !exists` —— **数据库查询出错也被报成
 //                 404 `tenant not found`** ⇒ 客户端**分辨不出**「租户不存在」与
 //                 「tenants 表这一行查失败」。不是 500，不是 503。
@@ -40,7 +40,7 @@
 //       `models_canonical` 里没这一行。页面不许把它渲染成「模型不存在（拼错了）」。
 //
 // ★★★★ `vendor` 字段**后端从不赋值**：`TenantModelPolicyCheckResp.Vendor` 全文件
-//     只有声明（model_policies.go:79），`omitempty` + 从不写 ⇒ **响应里永远没有这个键**。
+//     只有声明（admin/model_policies.go:79），`omitempty` + 从不写 ⇒ **响应里永远没有这个键**。
 //     源码注释自陈「Returning empty string is acceptable for the UI which falls back to
 //     "Unknown vendor"」⇒ **本 TS 接口故意不声明 `vendor`**。
 //     页面必须显式显示「后端不提供厂商」，不许渲染成一个空白格。
@@ -57,18 +57,18 @@
 //         **既不是**全库条数，**也证明不了**扫描没丢行（见下条）。
 //
 // ★★★★ scan 失败静默丢行：`for rows.Next() { if serr := rows.Scan(...); serr != nil
-//     { continue } }`（model_policies.go:202-211，audit 侧 631-641 同）
+//     { continue } }`（admin/model_policies.go:202-211，audit 侧 631-641 同）
 //     ⇒ 返回条数**可能**少于库里真实行数。页面不能把条数当「全量」。
 //
 // ★★★ `policies` / `audit` 都是 `make([]T, 0)` ⇒ **永不为 null**，空就是 `[]`。
 //     （与 tenants 那族的「裸数组」不同，这里是 `{policies, count, tenant}` 包信封。）
 //
-// ★★★ `include_deleted` 只认**字面** `"true"`（model_policies.go:180
+// ★★★ `include_deleted` 只认**字面** `"true"`（admin/model_policies.go:180
 //     `r.URL.Query().Get("include_deleted") == "true"`）
 //     ⇒ `1` / `TRUE` / `yes` / 空 一律当 **false**，**静默少返回软删除行**，不报错。
 //
 // ★★★★ `limit` 越界是**回落默认值 100**，不是 clamp 到边界
-//     （model_policies.go:596-601：`if n, err := Atoi(s); err == nil && n > 0 && n <= 500
+//     （admin/model_policies.go:596-601：`if n, err := Atoi(s); err == nil && n > 0 && n <= 500
 //     { limit = n }`，否则保持 100）
 //     ⇒ `limit=0` ⇒ 100、`limit=-1` ⇒ 100、`limit=501` ⇒ **100**（不是 500！）、
 //       `limit=abc` ⇒ 100。⇒ **本仓第九种限幅语义**，且与 MaaS 的

@@ -121,7 +121,7 @@ function indexSentinel() {
   }
 }
 
-/** ★ 逐字照抄 auto_route_outcome_freshness.go:70-76（as_of / age_seconds 走 omitempty）。 */
+/** ★ 逐字照抄 admin/auto_route_outcome_freshness.go:70-76（as_of / age_seconds 走 omitempty）。 */
 function outcomeSourceFresh() {
   return {
     available: true,
@@ -212,7 +212,7 @@ function modelCostRowSparse() {
   return { raw_model: 'mystery-model' }
 }
 
-/** ★ 逐字照抄 auto_route_tuning.go:791-800 的 accuracyRow（8 个键全无条件）。 */
+/** ★ 逐字照抄 admin/auto_route_tuning.go:791-800 的 accuracyRow（8 个键全无条件）。 */
 function accuracyRow() {
   return {
     task_type: 'code',
@@ -241,7 +241,7 @@ function decisionNoL2() {
   }
 }
 
-/** ★ 逐字照抄 analytics.go:889-916 的 l2（decision_trace 非空才出现）。 */
+/** ★ 逐字照抄 admin/analytics.go:889-916 的 l2（decision_trace 非空才出现）。 */
 function decisionWithL2() {
   return {
     ...decisionNoL2(),

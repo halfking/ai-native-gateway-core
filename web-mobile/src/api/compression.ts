@@ -68,7 +68,7 @@ import { req, type RequestOptions } from './client'
  * 公共：时间窗参数
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-/** compression_stats.go:74 / compression_sessions.go:40 的缺省。 */
+/** compression_stats.go:74 / admin/compression_sessions.go:40 的缺省。 */
 export const HOURS_DEFAULT = 24
 /** :75-77 钳位下界（不是回落，是 clamp）。 */
 export const HOURS_MIN = 1
@@ -366,7 +366,7 @@ export const COMPRESSION_SESSION_KEYS = [
   'estimated_original_msgs', 'msg_reduction', 'sample_request_id',
 ] as const
 
-/** compression_sessions.go:51-55。`page < 1` ⇒ 回落 1。 */
+/** admin/compression_sessions.go:51-55。`page < 1` ⇒ 回落 1。 */
 export const SESSIONS_PAGE_DEFAULT = 1
 /** ★ `page_size` 不在 [1,200] ⇒ **静默回落 50**（不是 clamp）。 */
 export const SESSIONS_PAGE_SIZE_DEFAULT = 50

@@ -7,7 +7,7 @@
 //   ok                     有链路
 //   observation_degraded   观测面降级，看不到 —— **不是查不到**
 //   not_found              真的查不到
-//   后端对第 3 种情况的契约（request_journey.go:265-268）是：
+//   后端对第 3 种情况的契约（admin/request_journey.go:265-268）是：
 //     journey == nil && observation_status != observation_degraded ⇒ 才 404
 //   ⇒ 「降级 + 无数据」返回的是 200 + 没有 journey 字段。
 //   若把后两种合成一个「没找到」，我们就在对用户断言一个没有依据的结论。

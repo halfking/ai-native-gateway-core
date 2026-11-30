@@ -83,7 +83,7 @@ import { req, type RequestOptions } from './client'
  *      ⇒ 客户端不该把它们渲染成两种不同的东西（也不该拿它做「标准化前/后」的对照）。
  */
 
-/** `routing.go:3912` 的 note 原文。 */
+/** `admin/routing.go:3912` 的 note 原文。 */
 export const SCORING_WEIGHTS_DISPLAY_ONLY_NOTE =
   'these weights only affect /api/routing/resolve and /api/routing/score-details previews, not live routing'
 
@@ -143,7 +143,7 @@ export const ROUTING_POLICY_KEYS = [
 /** `scoringWeightsDisplayOnlyPayload` 加上的两个披露键。 */
 export const SCORING_WEIGHTS_DISCLOSURE_KEYS = ['display_only', 'note'] as const
 
-/** featured-models 的四个元素键（`routing.go:4075-4080`，无 omitempty）。 */
+/** featured-models 的四个元素键（`admin/routing.go:4075-4080`，无 omitempty）。 */
 export const FEATURED_MODEL_KEYS = [
   'name',
   'standardized_name',

@@ -90,12 +90,34 @@ func main() {
 	}
 	// ★ apply 模式：★ 阶段 ① 已由 `buildPlan` 落盘（★ 见 `buildPlan` 的注释 ★）⇒ ★
 	// ★ 这里只需落盘阶段 ② 的编辑（★ 且**只落盘属于阶段 ② 的** ★）。
-	n, err := applyPlan(plan)
+	n, skipped, err := applyPlan(plan)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "anchor-backfill: %v\n", err)
 		os.Exit(1)
 	}
-	fmt.Printf("★ 已改写 %d 处（★ 请复核 diff ★）\n", n)
+	// ★★★ **总数 ＝ 阶段①（★ 已在 buildPlan 里落盘 ★）＋ 阶段②（★ 刚落 ★）★★★ ★★★
+	//   ★ ★ **只报阶段② 的数 ⇒ 会打印「已改写 0 处」而实际落地了 199 处** ⇒ ★
+	//   ★ ★★ **那与本轮修掉的「静默失败」是同款误导 ⇒ ★ 必须报总数** ★★
+	total := plan.Applied + n
+	skippedTotal := plan.Skipped + skipped
+	fmt.Printf("★ 已改写 %d 处（★ 两阶段计划合计 %d 处 ★｜★ 阶段① %d ＋ 阶段② %d ★）\n",
+		total, plan.Planned, plan.Applied, n)
+	// ★★★ **★ 静默失败必须变响（本轮修的真缺陷的收口）★★★ ★★★
+	//
+	//	★ 首版这里只打印「已改写 N 处」⇒ ★ ★ R4 的 199 条计划被**全部静默跳过**时，
+	//	  ★ **它打印「已改写 0 处」却 exit 0** ⇒ ★★ **「计划没落地」这件事没有任何信号** ★★
+	//	★ ⇒ ★ ★ ⇒ ★ **现在：★ 计划数与落地数对照 + 跳过数显式回报 + 全跳过即报错退出** ★★
+	if skippedTotal > 0 {
+		fmt.Fprintf(os.Stderr,
+			"⚠ anchor-backfill: ★ 有 %d 条计划**没能落盘**（★ 原文已变 or 位置漂移 ★）⇒ ★ 请复核 ★\n",
+			skippedTotal)
+	}
+	if plan.Planned > 0 && total == 0 && skippedTotal > 0 {
+		fmt.Fprintf(os.Stderr,
+			"⚠ anchor-backfill: ★ 计划 %d 处、落地 0 处 ⇒ ★★ **必有静默跳过** ★★ ⇒ ★ **拒绝以「成功」收场** ★\n",
+			plan.Planned)
+		os.Exit(2)
+	}
 }
 
 // sortedRoutes 按路线名排序返回（★ 让输出稳定 ★）。

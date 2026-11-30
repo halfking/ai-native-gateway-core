@@ -190,7 +190,7 @@ describe('LogOpsView ① 三种「什么都没有」', () => {
 
 describe('LogOpsView ②⑤ 零值口径与时间跨度', () => {
   it('★★ disk_usage_pct = 0 ⇒ 必须带「可能是查询失败」的口径说明', async () => {
-    // log_management.go:367-369 查失败时只是不赋值 ⇒ 0 与「真的 0%」不可分
+    // admin/log_management.go:367-369 查失败时只是不赋值 ⇒ 0 与「真的 0%」不可分
     statsMock.mockResolvedValue({ ...STATS_NORMAL, disk_usage_pct: 0 })
     const w = await mountView()
     await clickLoad(w, 0)

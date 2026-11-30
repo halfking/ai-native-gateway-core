@@ -24,11 +24,11 @@
 //      三者若都渲染成「没有数据」，运维会去查一个根本不存在的目录问题。
 //
 // (2) ★★★ **`disk_usage_pct` 的 0 是 Go 零值**：
-//      `if pct, …, err := diskUsageAt(dir); err == nil { … }`（log_management.go:367）
+//      `if pct, …, err := diskUsageAt(dir); err == nil { … }`（admin/log_management.go:367）
 //      查失败时只是不赋值 ⇒ 与「真的 0%」不可分。
 //      ⇒ 页面**不**把 0% 渲染成「磁盘没有被日志占」，而是照原样回显并标注口径。
 //
-// (3) ★★★ **`hit_rate` 同样**：分母为 0 时后端留 0.0（logs_body_cache.go:139-142）
+// (3) ★★★ **`hit_rate` 同样**：分母为 0 时后端留 0.0（admin/logs_body_cache.go:139-142）
 //      ⇒ 「无样本」与「0% 命中率」必须分开。
 //
 // (4) ★★★ **files 的空列表也要分两种**：
@@ -82,7 +82,7 @@ const error = ref<Record<SectionKey, string | null>>({ stats: null, files: null,
 function describeError(err: unknown): string {
   const statusCode = (err as { status?: number })?.status
   if (statusCode === 403) return t('logOps.errForbidden')
-  // ★ 503 在本族是有语义的：body cache 未初始化（logs_body_cache.go:133-136）
+  // ★ 503 在本族是有语义的：body cache 未初始化（admin/logs_body_cache.go:133-136）
   if (statusCode === 503) return t('logOps.bodyCache.notInitialized')
   return (err instanceof Error ? err.message : String(err)) || t('common.error')
 }

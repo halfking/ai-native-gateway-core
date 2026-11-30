@@ -23,7 +23,7 @@
 //      `{"degraded": true, "error_code": "REPORT_SNAPSHOTS_NOT_MIGRATED"}`
 //      ⇒ 页面必须**分形状**渲染，不能当成「加载失败」。
 //   2. ★★★★ `source` **不是独立字段，而是从 `coverage` 两个数组派生的**
-//      （`grainreport.go:945-951`）⇒ 这是本族最锐利的可自验不变式。
+//      （`domains/reportrollup/grainreport.go:945-951`）⇒ 这是本族最锐利的可自验不变式。
 //      ⇒ ★★ 推论：`source === "grain"` **不蕴含** `grain_dates` 非空（两个都空也走 default）。
 //   3. ★★★★ 四条**可自算的派生列**（`report.go:210-231` 的 `finalize()`）：
 //      · `error_count === request_count − success_count`（无条件）

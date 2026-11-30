@@ -46,8 +46,11 @@ func buildPlan(routeFilter string) (*Plan, error) {
 	}
 	// ★ 阶段 ① 的结果要**落盘**才看得见（★ 因为阶段 ② 要重扫 ★）。
 	// ★ dry-run 时不能落盘 ⇒ ⇒ 阶段 ② 在 dry-run 下**只跑 R4**（★ 保持「未改文件」的诚实 ★）。
+	// ★ 阶段 ① 的落盘结果也要**可观测**（★ 本轮修的静默失败 ★）。
+	phase1Done, phase1Skipped := 0, 0
 	if !dryRunMode {
-		if _, err := applyPlan(p1); err != nil {
+		phase1Done, phase1Skipped, err = applyPlan(p1)
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -58,6 +61,13 @@ func buildPlan(routeFilter string) (*Plan, error) {
 	}
 	// ★ apply 模式下阶段 ① 已落盘 ⇒ ★ `plan` 里**只放阶段 ② 的编辑**（★ 免得重复应用 ★）。
 	if !dryRunMode {
+		// ★ ★ **Planned ＝ 两阶段计划总数**（★ 阶段① ＋ 阶段② ★）⇒ ★
+		//   ★ **「计划数」与「实际落地数」的落差因此可见**（★ 本轮修的静默失败 ★）
+		p2.Planned = len(p1.Edits) + len(p2.Edits)
+		p2.Applied = phase1Done
+		p2.Skipped = phase1Skipped
+		p2.RouteCount["__阶段一已落盘"] = phase1Done
+		p2.RouteCount["__阶段一被跳过"] = phase1Skipped
 		return p2, nil
 	}
 	// ★ dry-run：★ 合并两个阶段（★ 让人看到**全量**计划 ★）。
@@ -65,6 +75,7 @@ func buildPlan(routeFilter string) (*Plan, error) {
 	for _, e := range merged.Edits {
 		merged.RouteCount[e.Route]++
 	}
+	merged.Planned = len(merged.Edits)
 	return merged, nil
 }
 
@@ -194,6 +205,13 @@ func buildPlanPhase(routeFilter string, pathPhase bool) (*Plan, error) {
 						plan.Edits = append(plan.Edits, Edit{
 							File: f.Ref.File, Line: f.Ref.Line, Route: "R4-路径补全",
 							Anchor: full, Col: col, Length: len(f.Ref.GoFile),
+							// ★★★ **R4 的替换语义与 R1 不同（★ 本轮修的真缺陷 ★）★★★：
+							//   ★ 原文本 ＝ **裸 basename**（★ `handler.go` ★）
+							//   ★ 替换文本 ＝ **完整路径**（★ `admin/handler.go` ★）
+							//   ★ ⇒ ★ 若沿用 R1 的「原文 == Anchor」校验 ⇒ ★★ **每条都被静默跳过** ★★
+							//   ★ ⇒ ★★ 走独立的 Replace/Original 分支 ★★ ⇒ ★ **且不加反引号**
+							//     （★ 零语义增量优先 ★）
+							Replace: full, Original: f.Ref.GoFile,
 							Note: fmt.Sprintf("★ 裸文件名补成完整路径（★ 仓内唯一命中 ★）⇒ %s", full),
 						})
 						plan.RouteCount["R4-路径补全"]++
@@ -405,10 +423,18 @@ func dedupeOverlaps(edits []Edit) []Edit {
 }
 
 // applyPlan 执行改写。
-func applyPlan(plan *Plan) (int, error) {
+// applyPlan 执行改写。★ 返回（★ 实际改动数、★ **被静默跳过的条数**、★ 错误 ★）★★
+//
+// ★ ★★ **为什么必须回传「跳过数」（★ 本轮实测抓到的真缺陷 ★★）★★：
+//
+//	★ 首版只回传「实际改动数」⇒ ★ ★ R4 的 199 条计划被**全部静默跳过**时，
+//	  ★ **它打印「已改写 0 处」却 exit 0** ⇒ ★★ **没有任何信号提示「计划没落地」** ★★
+//	★ ⇒ ★ ★ **「计划数 ≫ 实际改动数」就是量具失灵的信号** ⇒ ★ ★
+//	  ★ **必须显式回传跳过数** ⇒ ★ **由调用方决定是否报警** ★★
+func applyPlan(plan *Plan) (int, int, error) {
 	root, err := repoRoot()
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	srcRoot := filepath.Join(root, filepath.FromSlash(lineanchorguard.SourceRoot))
 
@@ -424,11 +450,13 @@ func applyPlan(plan *Plan) (int, error) {
 	sort.Strings(files)
 
 	total := 0
+	// ★ skipped ＝ 计划里有、但**没能落盘**的条数（★ 静默失败的可观测化 ★）。
+	skipped := 0
 	for _, f := range files {
 		p := filepath.Join(srcRoot, filepath.FromSlash(f))
 		raw, err := os.ReadFile(p)
 		if err != nil {
-			return total, err
+			return total, skipped, err
 		}
 		lines := strings.Split(string(raw), "\n")
 		edits := byFile[f]
@@ -456,10 +484,26 @@ func applyPlan(plan *Plan) (int, error) {
 				total++
 				continue
 			}
+			if e.Replace != "" {
+				// ★★★ **R4 分支：★ 按 Original 校验、★ 按 Replace 替换（★ 不加反引号 ★）★★★
+				if e.Col < 0 || e.Col+e.Length > len(line) {
+					skipped++
+					continue
+				}
+				if line[e.Col:e.Col+e.Length] != e.Original {
+					skipped++
+					continue
+				}
+				lines[li] = line[:e.Col] + e.Replace + line[e.Col+e.Length:]
+				total++
+				continue
+			}
 			if e.Col < 0 || e.Col+e.Length > len(line) {
+				skipped++
 				continue
 			}
 			if line[e.Col:e.Col+e.Length] != e.Anchor {
+				skipped++
 				continue
 			}
 			lines[li] = line[:e.Col] + "`" + e.Anchor + "`" + line[e.Col+e.Length:]
@@ -467,10 +511,10 @@ func applyPlan(plan *Plan) (int, error) {
 		}
 		out := strings.Join(lines, "\n")
 		if err := os.WriteFile(p, []byte(out), 0o644); err != nil {
-			return total, err
+			return total, skipped, err
 		}
 	}
-	return total, nil
+	return total, skipped, nil
 }
 
 // appendPos 找「追加锚」的安全插入位置（★ 必须在**注释 span 内** ★）。

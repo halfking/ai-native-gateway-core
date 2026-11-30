@@ -12,7 +12,7 @@ import { req, type RequestOptions } from './client'
 //   别在凭据详情页挂它 —— 那会让用户以为「我刚才那次停用有记录」，实际查不到。
 //
 // 鉴权：admin 档（admin/handler.go:1181），**tenant_admin 可用**；租户隔离靠 RLS
-// （audit_operations.go:219-223：super_admin 走 withAllTenantReadOnlyTx，
+// （admin/audit_operations.go:219-223：super_admin 走 withAllTenantReadOnlyTx，
 // 其余走 withTenantTx）。
 
 /** 与后端 admin/audit_operations.go:37-53 的 `AuditOperationEntry` 逐字段对齐。 */
@@ -40,7 +40,7 @@ export interface NodeAuditResponse {
   limit: number
 }
 
-/** 后端硬上限（audit_operations.go:56-57），超了会被静默 clamp 到 200。 */
+/** 后端硬上限（admin/audit_operations.go:56-57），超了会被静默 clamp 到 200。 */
 export const NODE_AUDIT_MAX_LIMIT = 200
 
 export interface NodeAuditParams {

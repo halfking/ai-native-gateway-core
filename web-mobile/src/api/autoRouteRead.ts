@@ -166,7 +166,7 @@ export interface AutoRouteAuditResponse {
   top_chosen_models?: Array<{ model: string; count: number }>
 }
 
-/** auto_route_outcome_freshness.go:70-76，struct tag 逐字照抄。 */
+/** admin/auto_route_outcome_freshness.go:70-76，struct tag 逐字照抄。 */
 export interface AutoRouteOutcomeSource {
   available: boolean
   /** ★ omitempty：不可用时**没有**这个键 */
@@ -526,7 +526,7 @@ export interface AutoRouteDecisionL1 {
   [k: string]: unknown
 }
 
-/** l2 是**条件键**：只在 L2 查询命中时出现（analytics.go:889-916）。 */
+/** l2 是**条件键**：只在 L2 查询命中时出现（admin/analytics.go:889-916）。 */
 export interface AutoRouteDecisionL2 {
   ts: string
   success: boolean

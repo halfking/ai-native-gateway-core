@@ -56,7 +56,7 @@ const aggregate = ref<{ total_requests?: number; failure_requests?: number; avg_
 function currentRange(): Range {
   return availableRanges.value.find((r) => r.key === rangeKey.value) ?? availableRanges.value[0] ?? RANGES[2]!
 }
-/** 拼 from 参数：后端接受 RFC3339 / "2006-01-02T15:04:05" / "2006-01-02 15:04:05"（logs.go:1350）。 */
+/** 拼 from 参数：后端接受 RFC3339 / "2006-01-02T15:04:05" / "2006-01-02 15:04:05"（admin/logs.go:1350）。 */
 function fromParam(): string {
   return new Date(Date.now() - currentRange().hours * 3600_000).toISOString()
 }
@@ -71,7 +71,7 @@ const controller = new ContinuousListController<RequestLogRow>({
       ...(q ? { q } : {}),
       ...(statusFilter.value === 'all' ? {} : { request_status: statusFilter.value }),
     })
-    // count 是命中总数（logs.go:831-833）
+    // count 是命中总数（admin/logs.go:831-833）
     total.value = resp.count
     aggregate.value = resp.aggregate ?? null
     return { items: resp.items, total: resp.count }
