@@ -18,6 +18,11 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+// ★ fixture 必须追真源（★ admin/turns_filter_options.go 的
+//   TurnsFilterOptionsResponse 只有 8 个字段 ★）。
+// ★★ 原 fixture 造了 `api_keys`（★ 后端**从不返回** ★）⇒ ★★
+//   ⇒ 它断言的「9 段 ＋ 2 行 api_keys 表格 ＋ 含 k-alpha」是**对错误契约的假绿**
+//   ⇒ ⇒ 真实页面上 api_keys 恒空（★ TurnsFilterOptionsView.vue 的 apiKeyList() ★）
 const SAMPLE = {
   projects: ['proj-a', 'proj-b'],
   tasks: ['task-1', 'task-2', 'task-3'],
@@ -27,29 +32,31 @@ const SAMPLE = {
   models: ['gpt-4o', 'claude-3.5'],
   providers: ['openai', 'anthropic'],
   status_codes: ['200', '4xx', '5xx'],
-  api_keys: [
-    { id: 1, label: 'k-alpha' },
-    { id: 2, label: 'k-beta' },
-  ],
 }
 
 describe('TurnsFilterOptionsView', () => {
-  it('renders 8 string sections + 1 api_keys table from sample data', async () => {
+  it('renders 8 string sections from sample data (★ 后端只有 8 个维度 ★)', async () => {
     mockedGet.mockResolvedValueOnce(SAMPLE)
     const w = mount(TurnsFilterOptionsView, { global: { plugins: [testI18n] } })
     await flushPromises()
     // 8 string sections（projects/tasks/owners/clients/tags/models/providers/status_codes）
     const sections = w.findAll('.tfo-section')
-    expect(sections).toHaveLength(9) // 8 + 1 api_keys
+    expect(sections).toHaveLength(8)
     // chips 总数 = 2+3+1+2+1+2+2+3 = 16
     expect(w.findAll('.tfo-chip')).toHaveLength(16)
-    // api_keys table
-    expect(w.findAll('.tfo-table tbody tr')).toHaveLength(2)
-    expect(w.text()).toContain('k-alpha')
-    expect(w.text()).toContain('k-beta')
     // 计数
     expect(w.text()).toContain('2 项')
     expect(w.text()).toContain('3 项')
+  })
+
+  it('★ 后端不返回 api_keys ⇒ 页面不得出现 api_keys 表格行（★ 契约对齐判据 ★）', async () => {
+    mockedGet.mockResolvedValueOnce(SAMPLE)
+    const w = mount(TurnsFilterOptionsView, { global: { plugins: [testI18n] } })
+    await flushPromises()
+    // ★ 后端从不下发 api_keys ⇒ ⇒ 那张表恒空 ⇒ ⇒ **不得有任何行** ★
+    expect(w.findAll('.tfo-table tbody tr')).toHaveLength(0)
+    expect(w.text()).not.toContain('k-alpha')
+    expect(w.text()).not.toContain('k-beta')
   })
 
   it('filters out empty string sections and shows empty message when all empty', async () => {
@@ -62,7 +69,6 @@ describe('TurnsFilterOptionsView', () => {
       models: [],
       providers: [],
       status_codes: [],
-      api_keys: [],
     })
     const w = mount(TurnsFilterOptionsView, { global: { plugins: [testI18n] } })
     await flushPromises()
@@ -83,6 +89,6 @@ describe('TurnsFilterOptionsView', () => {
     await w.find('.btn').trigger('click')
     await flushPromises()
     expect(w.find('.tfo-error').exists()).toBe(false)
-    expect(w.findAll('.tfo-section')).toHaveLength(9)
+    expect(w.findAll('.tfo-section')).toHaveLength(8)
   })
 })
