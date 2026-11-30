@@ -7,7 +7,7 @@ package frontendcontractguard
 //	★ 响应构造有**四种形态**（★ 本轮实测全仓命中 ★）：
 //	  ① `writeJSON(w, code, map[string]any{...})`（★ 内联 map 字面量 ★）
 //	  ② `resp := map[string]any{...}` ＋ `writeJSON(w, code, resp)`
-//	     （★ **且带 `resp["k"] = v` 动态追加** ★）
+//	     （★ **且带 `resp["k"] = v` 动态写入** ★）
 //	  ③ `resp := &SomeStruct{}` ＋ `writeJSON(w, code, resp)`
 //	     （★ **struct + json tag** ★）
 //	  ④ 同一函数里**多个 writeJSON**（★ 早退分支返回另一种形状 ★）
@@ -18,19 +18,39 @@ package frontendcontractguard
 //	★ `handleMemoraStatus` 的响应里有 `resp["sink"] = map[string]any{... last_error_at ...}` ★
 //	★ ⇒ ★ **`last_error_at` 是「嵌套键」、不是顶层键** ★
 //	★ ⇒ ★ 上一轮自动提取器**没做深度区分** ⇒ ★ 把它当成顶层键收进了登记 ★
-//	★ ⇒ ★★ 结果：**把一处真漂移包庇成了「契约一致」** ★★
+//	★ ⇒ ⇒ ★★ **把一处真漂移包庇成了「契约一致」** ★★
 //	★ ⇒ ⇒ 本提取器用 AST 的**结构位置**表达深度：★
 //	  ★ 顶层 map 字面量的元素是 `KeyValueExpr`（★ 取它的键 ★）
 //	  ★ 嵌套 map 字面量是某个 `KeyValueExpr` 的**值** ⇒ ★ **不是顶层元素** ⇒ ★ 天然不取 ★
-//	★ ⇒ ⇒ **嵌套键再也混不进来了** ★
+//
+// ★★★ **★★ 「必然／条件／不确定」三态为什么必需（★ L223 轮实测撞到的假红源 ★）★★**：
+//
+//	★ **两臂都写**的键（★ 最常见的形态 ★）：
+//	  ★ `if err != nil { resp["selected_node"] = nil } else { resp["selected_node"] = view }` ★
+//	★ ⇒ ★ 该键**两条路径都会写** ⇒ ★ 它是**必然返回** ★
+//	★ ⇒ ★ 而「动态写入 ⇒ 条件」这个两值分类**会把它误判成条件** ★
+//	★ ⇒ ⇒ ★ **前端把它声明成必填就会被误判为漂移** ⇒ ★ **假红** ★
+//	★ ⇒ ⇒ ★ 必须做 must／may 数据流分析（★ 本文件 `analyzeStmts` ★）★
+//
+//	★ **循环／switch** 里写的键：★ 循环可能零次 ⇒ ★ **判不了** ⇒ ★ 单列第三态 ★
+//	  ⇒ ★ C9 规则①**不拿它判红**（★ 宁可漏判、★ 不可假红 ★）★★
+//
+// ★★★ **委托跟随（★ L223 轮实测撞到 ★）★★★：
+//
+//	★ `handleLogsRoot`（★ `/api/logs` 的路由 handler ★）**自己不写响应** ★
+//	★ 它 `h.listLogs(w, r)` 委托给另一个方法 ★
+//	★ ⇒ ★ 只看路由 handler 会提取出**空键集** ⇒ ★ **看起来像「后端不返回任何字段」** ★
+//	★ ⇒ ⇒ ★ 本提取器在「本函数没有 writeJSON」时**跟随唯一的一跳委托** ★
 //
 // ★★★ **诚实边界 ★★★：
 //
 //	★ ① `writeJSON` 的响应实参若是**函数调用**（★ 如 `toProxyNodeView(node)` ★）⇒
 //	  ★ 本提取器**解析不出来** ⇒ ★ **直接报错**（★ 而不是静默少取几个键 ★）
-//	  ★ ⇒ ★ 「报错」会变成门上的违规 ⇒ ★ **宁可红、不可假装绿** ★
+//	  ⇒ ★ 「报错」会变成门上的违规 ⇒ ★ **宁可红、不可假装绿** ★
 //	★ ② 只认 `writeJSON`（★ 不认 `writeError`／`writeInternalErr` ★）⇒ ★ 错误路径不算响应 ★
 //	★ ③ struct 形态按 **json tag** 取键（★ 无 tag 时取字段名、★ `json:"-"` 跳过 ★）
+//	★ ④ must／may 分析**只看直接赋值与分支结构**；★ 循环／switch 里的写入归「不确定」 ★
+//	★ ⑤ 委托只跟随**一跳**、★ 且要求候选**唯一**（★ 多候选 ⇒ ★ 报错、★ 不猜 ★）
 
 import (
 	"fmt"
@@ -46,17 +66,29 @@ import (
 type goResponseShape struct {
 	// Func 是函数名（★ 稳定键的一部分 ★）。
 	Func string
-	// Always 是**必然返回**的顶层键（★ map 字面量与 struct tag ⇒ 写出去就有 ★）。
+	// Always 是**必然返回**的顶层键（★ map 字面量／struct tag／无分支写入 ★）。
 	Always []string
-	// Conditional 是**条件返回**的顶层键（★ `resp["k"] = v` 动态追加 ⇒ 跑到才有 ★）。
+	// Conditional 是**条件返回**的顶层键（★ 只在某个分支里被写入 ★）。
 	Conditional []string
+	// Uncertain 是**判不了**的顶层键（★ 只在循环／switch 里被写入 ★）。
+	//
+	// ★★★ **为什么要有第三态（★ 本轮实测出来的假红源 ★）★★★：
+	//
+	//	★ 「动态写入 ⇒ 条件返回」这个两值分类**太粗** ⇒ ★
+	//	  ★ `if err != nil { resp["k"] = … } else { resp["k"] = … }`（★ **两臂都写** ★）★
+	//	  ★ 也被判成「条件」⇒ ★ **前端把它声明成必填就会被误判为漂移** ★★
+	//	★ ⇒ ⇒ ★ 必须区分「**两臂都写**」（★ 必然 ★）与「**只在一臂写**」（★ 条件 ★）★
+	//	★ ⇒ ⇒ ★ 而**循环／switch** 里的写入**判不了**（★ 循环可能零次 ★）
+	//	  ⇒ ★ 单列第三态 ⇒ ★ **C9 规则①不拿它判红**（★ 宁可漏判、★ 不可假红 ★）
+	Uncertain []string
 }
 
-// All 返回全部顶层键（★ 必然 ＋ 条件 ★）。
+// All 返回全部顶层键（★ 必然 ＋ 条件 ＋ 不确定 ★）。
 func (s goResponseShape) All() []string {
-	out := make([]string, 0, len(s.Always)+len(s.Conditional))
+	out := make([]string, 0, len(s.Always)+len(s.Conditional)+len(s.Uncertain))
 	out = append(out, s.Always...)
 	out = append(out, s.Conditional...)
+	out = append(out, s.Uncertain...)
 	sort.Strings(out)
 	return out
 }
@@ -70,6 +102,17 @@ func goResponseShapeOf(src, funcName string) (goResponseShape, error) {
 	if err != nil {
 		return goResponseShape{}, fmt.Errorf("解析 Go 源码失败（%s）：%w", funcName, err)
 	}
+	return goResponseShapeOfFile(file, funcName, map[string]bool{})
+}
+
+// goResponseShapeOfFile 是可跟随委托的入口（★ seen 防环 ★）。
+func goResponseShapeOfFile(file *ast.File, funcName string, seen map[string]bool) (goResponseShape, error) {
+	if seen[funcName] {
+		return goResponseShape{}, fmt.Errorf("函数 %s 委托成环（★ 别让它无限跟下去 ★）", funcName)
+	}
+	seen[funcName] = true
+	defer delete(seen, funcName)
+
 	var fn *ast.FuncDecl
 	for _, decl := range file.Decls {
 		if d, ok := decl.(*ast.FuncDecl); ok && d.Name.Name == funcName && d.Body != nil {
@@ -81,10 +124,9 @@ func goResponseShapeOf(src, funcName string) (goResponseShape, error) {
 		return goResponseShape{}, fmt.Errorf("找不到函数 %s（★ 函数改名了？★）", funcName)
 	}
 
-	// ── 符号表：★ 变量 → 它被赋成的字面量／struct 类型名／动态追加键 ★
+	// ── 符号表：★ 变量 → 它被赋成的字面量／struct 类型名 ★
 	mapLits := map[string]*ast.CompositeLit{}
 	structLits := map[string]string{}
-	dynKeys := map[string]map[string]bool{}
 
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		st, ok := n.(*ast.AssignStmt)
@@ -95,39 +137,39 @@ func goResponseShapeOf(src, funcName string) (goResponseShape, error) {
 			if i >= len(st.Rhs) {
 				continue
 			}
-			switch l := lhs.(type) {
-			case *ast.Ident:
-				lit, typeName := compositeLitOf(st.Rhs[i])
-				if lit == nil {
-					continue
-				}
-				if typeName == "" {
-					mapLits[l.Name] = lit
-				} else {
-					structLits[l.Name] = typeName
-				}
-			case *ast.IndexExpr:
-				// ★ `resp["k"] = v` ⇒ ★ 动态追加（★ 顶层键 ★）
-				base, ok := l.X.(*ast.Ident)
-				if !ok {
-					continue
-				}
-				key, ok := stringLitOf(l.Index)
-				if !ok {
-					continue
-				}
-				if dynKeys[base.Name] == nil {
-					dynKeys[base.Name] = map[string]bool{}
-				}
-				dynKeys[base.Name][key] = true
+			l, ok := lhs.(*ast.Ident)
+			if !ok {
+				continue
+			}
+			lit, typeName := compositeLitOf(st.Rhs[i])
+			if lit == nil {
+				continue
+			}
+			if typeName == "" {
+				mapLits[l.Name] = lit
+			} else {
+				structLits[l.Name] = typeName
 			}
 		}
 		return true
 	})
 
+	// ── 动态写入的 must／may 分析（★ 分支感知 ★）★★
+	dyn := analyzeStmts(fn.Body.List)
+
+	calls := writeJSONCalls(fn)
+	if len(calls) == 0 {
+		// ★ 本函数不写响应 ⇒ ★ 跟随唯一的一跳委托（★ `/api/logs` 的形态 ★）
+		if target, ok := soleDelegate(fn, file); ok {
+			return goResponseShapeOfFile(file, target, seen)
+		}
+		return goResponseShape{}, fmt.Errorf("%s：函数体内没有 writeJSON、★ 且找不到唯一的一跳委托", funcName)
+	}
+
 	always := map[string]bool{}
 	conditional := map[string]bool{}
-	for _, call := range writeJSONCalls(fn) {
+	uncertain := map[string]bool{}
+	for _, call := range calls {
 		if len(call.Args) < 3 {
 			return goResponseShape{}, fmt.Errorf("%s：writeJSON 调用形态异常（★ 少于三个实参 ★）", funcName)
 		}
@@ -153,16 +195,35 @@ func goResponseShapeOf(src, funcName string) (goResponseShape, error) {
 				always[k] = true
 			}
 		case *ast.Ident:
-			keys, cond, resolved := identResponseShape(e.Name, mapLits, structLits, dynKeys, file)
-			if !resolved {
-				return goResponseShape{}, fmt.Errorf("%s：writeJSON 的响应变量 %q 的来源解析不出来"+
-					"（★ 既没有 map 字面量赋值、★ 也不是 struct ★）", funcName, e.Name)
+			lit, isMap := mapLits[e.Name]
+			if isMap {
+				for _, k := range compositeLitTopKeys(lit) {
+					always[k] = true
+				}
 			}
-			for _, k := range keys {
+			typeName, isStruct := structLits[e.Name]
+			if isStruct {
+				for _, k := range goJSONTagsOfStruct(file, typeName) {
+					always[k] = true
+				}
+			}
+			// ★ 动态写入按变量名归类（★ must ⇒ 必然；★ 单分支 ⇒ 条件；★ 循环 ⇒ 不确定 ★）
+			for k := range dyn.must[e.Name] {
 				always[k] = true
 			}
-			for _, k := range cond {
-				conditional[k] = true
+			for k := range dyn.cond[e.Name] {
+				if !always[k] {
+					conditional[k] = true
+				}
+			}
+			for k := range dyn.loop[e.Name] {
+				if !always[k] && !conditional[k] {
+					uncertain[k] = true
+				}
+			}
+			if !isMap && !isStruct {
+				return goResponseShape{}, fmt.Errorf("%s：writeJSON 的响应变量 %q 的来源解析不出来"+
+					"（★ 既没有 map 字面量赋值、★ 也不是 struct ★）", funcName, e.Name)
 			}
 		default:
 			return goResponseShape{}, fmt.Errorf("%s：writeJSON 的响应实参形态不支持（%T）"+
@@ -175,37 +236,308 @@ func goResponseShapeOf(src, funcName string) (goResponseShape, error) {
 		shape.Always = append(shape.Always, k)
 	}
 	for k := range conditional {
-		// ★ 已经在必然集里的键不算「条件」（★ map 字面量里的键写出去就有 ★）
 		if !always[k] {
 			shape.Conditional = append(shape.Conditional, k)
 		}
 	}
+	for k := range uncertain {
+		if !always[k] && !conditional[k] {
+			shape.Uncertain = append(shape.Uncertain, k)
+		}
+	}
 	sort.Strings(shape.Always)
 	sort.Strings(shape.Conditional)
+	sort.Strings(shape.Uncertain)
 	return shape, nil
 }
 
-// identResponseShape 取一个响应变量的顶层键（★ 必然 ＋ 条件 ★）。
-func identResponseShape(name string,
-	mapLits map[string]*ast.CompositeLit,
-	structLits map[string]string,
-	dynKeys map[string]map[string]bool,
-	file *ast.File) (always []string, conditional []string, resolved bool) {
-	if lit, ok := mapLits[name]; ok {
-		resolved = true
-		always = append(always, compositeLitTopKeys(lit)...)
+// dynFacts 是「某个响应变量上、动态写入的键」的三态归类。
+type dynFacts struct {
+	// must 是**必然写入**的键（★ 无条件写入、★ 或 if/else 两臂都写 ★）。
+	must map[string]map[string]bool
+	// cond 是**条件写入**的键（★ 只在某一条分支上写 ★）。
+	cond map[string]map[string]bool
+	// loop 是**判不了**的键（★ 只在循环／switch 里写 ★）。
+	loop map[string]map[string]bool
+}
+
+func newDynFacts() *dynFacts {
+	return &dynFacts{
+		must: map[string]map[string]bool{},
+		cond: map[string]map[string]bool{},
+		loop: map[string]map[string]bool{},
 	}
-	for k := range dynKeys[name] {
-		resolved = true
-		conditional = append(conditional, k)
+}
+
+func (d *dynFacts) add(bucket map[string]map[string]bool, varName, key string) {
+	if bucket[varName] == nil {
+		bucket[varName] = map[string]bool{}
 	}
-	if typeName, ok := structLits[name]; ok {
-		resolved = true
-		always = append(always, goJSONTagsOfStruct(file, typeName)...)
+	bucket[varName][key] = true
+}
+
+// analyzeStmts 对一段语句做 must／may 数据流分析（★ 分支感知 ★）。
+//
+// ★★ **算法（★ 三桶 ★）★★：
+//
+//	★ **must**：★ 无条件执行的赋值；★ 或 if/else **两臂都写**（★ 交集 ★）★
+//	★ **cond**：★ 只在一条分支上写（★ 并集减交集 ★）★
+//	★ **loop**：★ 只在循环／switch 里写（★ 循环可能零次 ⇒ ★ 判不了 ★）★
+//
+// ★★ **★ 为什么必须做 must／may（★ 而不能「有写入就算条件」★）★★：
+//
+//	★ 两臂都写的键**必然返回** ⇒ ★ 若把它算成「条件」⇒ ★
+//	  ★ 前端把它声明成必填就会被**误判为漂移** ⇒ ★ **假红** ★
+//	★ ⇒ ⇒ ★ 这就是本轮把提取器从「两值」升级成「三态」的动因 ★
+func analyzeStmts(stmts []ast.Stmt) *dynFacts {
+	d := newDynFacts()
+	analyzeStmtList(d, stmts)
+	return d
+}
+
+// analyzeStmtList 顺序处理一段语句（★ 合并各语句的结论 ★）。
+func analyzeStmtList(d *dynFacts, stmts []ast.Stmt) {
+	for _, stmt := range stmts {
+		switch s := stmt.(type) {
+		case *ast.AssignStmt:
+			analyzeAssign(d, s)
+		case *ast.IfStmt:
+			thenSet := analyzeStmts(s.Body.List)
+			var elseSet *dynFacts
+			if s.Else != nil {
+				elseSet = analyzeElse(s.Else)
+			} else {
+				elseSet = newDynFacts()
+			}
+			mergeBranches(d, thenSet, elseSet)
+		case *ast.ForStmt:
+			mergeLoop(d, analyzeStmts(s.Body.List))
+		case *ast.RangeStmt:
+			mergeLoop(d, analyzeStmts(s.Body.List))
+		case *ast.SwitchStmt:
+			mergeSwitch(d, s)
+		case *ast.BlockStmt:
+			analyzeStmtList(d, s.List)
+		case *ast.SelectStmt:
+			for _, c := range s.Body.List {
+				cc, ok := c.(*ast.CommClause)
+				if !ok {
+					continue
+				}
+				mergeLoop(d, analyzeStmts(cc.Body))
+			}
+		}
 	}
-	sort.Strings(always)
-	sort.Strings(conditional)
-	return always, conditional, resolved
+}
+
+// analyzeElse 处理 else 分支（★ 可能是块、★ 也可能是 else-if 链 ★）。
+func analyzeElse(elseStmt ast.Stmt) *dynFacts {
+	switch e := elseStmt.(type) {
+	case *ast.BlockStmt:
+		return analyzeStmts(e.List)
+	case *ast.IfStmt:
+		// ★ else-if ⇒ ★ 视作「这一侧的条件分支」★★
+		d := newDynFacts()
+		thenSet := analyzeStmts(e.Body.List)
+		var elseSet *dynFacts
+		if e.Else != nil {
+			elseSet = analyzeElse(e.Else)
+		} else {
+			elseSet = newDynFacts()
+		}
+		mergeBranches(d, thenSet, elseSet)
+		return d
+	}
+	return newDynFacts()
+}
+
+// mergeBranches 合并 if/else 两臂的结论（★ 交集 ⇒ must；★ 并集减交集 ⇒ cond ★）。
+func mergeBranches(d *dynFacts, thenSet, elseSet *dynFacts) {
+	for varName, keys := range thenSet.must {
+		for k := range keys {
+			if elseSet.must[varName][k] {
+				// ★ 两臂都写 ⇒ ★ 必然 ★
+				d.add(d.must, varName, k)
+			} else {
+				d.add(d.cond, varName, k)
+			}
+		}
+	}
+	for varName, keys := range elseSet.must {
+		for k := range keys {
+			if !thenSet.must[varName][k] {
+				d.add(d.cond, varName, k)
+			}
+		}
+	}
+	// ★ 两臂里的条件写入 ⇒ ★ 条件 ★
+	for _, set := range []*dynFacts{thenSet, elseSet} {
+		for varName, keys := range set.cond {
+			for k := range keys {
+				d.add(d.cond, varName, k)
+			}
+		}
+	}
+	// ★ 两臂里的循环写入 ⇒ ★ 不确定 ★
+	for _, set := range []*dynFacts{thenSet, elseSet} {
+		for varName, keys := range set.loop {
+			for k := range keys {
+				d.add(d.loop, varName, k)
+			}
+		}
+	}
+}
+
+// mergeSwitch 合并 switch 各分支的结论。
+//
+// ★★ **★ 为什么 switch 要单独处理（★ 而不能一律归「不确定」★）★★：
+//
+//	★ `switch { case a: resp["k"]=…; case b: resp["k"]=…; default: resp["k"]=… }` ★
+//	★ ⇒ ★ **每个分支都写** ⇒ ★ 该键**必然返回** ★
+//	★ ⇒ ★ 若一律归「不确定」⇒ ★ 精度白丢（★ 虽不假红、★ 但抓不到漂移 ★）★★
+//
+// ★★ **判据**：★ **有 default 且每个 case 都写** ⇒ ★ 必然 ★；★ 否则 ⇒ ★ 不确定 ★
+func mergeSwitch(d *dynFacts, sw *ast.SwitchStmt) {
+	type clauseFacts struct {
+		set *dynFacts
+	}
+	var clauses []clauseFacts
+	hasDefault := false
+	for _, c := range sw.Body.List {
+		cc, ok := c.(*ast.CaseClause)
+		if !ok {
+			continue
+		}
+		if cc.List == nil {
+			// ★ default 分支（★ CaseClause.List 为 nil ★）★★
+			hasDefault = true
+		}
+		clauses = append(clauses, clauseFacts{set: analyzeStmts(cc.Body)})
+	}
+	if len(clauses) == 0 {
+		return
+	}
+	// ★ 逐键看：★ 是否每个分支都写 ★
+	for varName, keys := range clauses[0].set.must {
+		for k := range keys {
+			all := true
+			for _, c := range clauses[1:] {
+				if !c.set.must[varName][k] {
+					all = false
+					break
+				}
+			}
+			if all && hasDefault {
+				d.add(d.must, varName, k)
+			} else {
+				d.add(d.loop, varName, k)
+			}
+		}
+	}
+	// ★ 各分支里的条件／循环写入 ⇒ ★ 归「不确定」★★
+	for _, c := range clauses {
+		for varName, keys := range c.set.cond {
+			for k := range keys {
+				d.add(d.loop, varName, k)
+			}
+		}
+		for varName, keys := range c.set.loop {
+			for k := range keys {
+				d.add(d.loop, varName, k)
+			}
+		}
+	}
+}
+
+// mergeLoop 合并循环／switch 里的结论（★ 循环可能零次 ⇒ ★ 全部归「不确定」★）。
+func mergeLoop(d *dynFacts, inner *dynFacts) {
+	for varName, keys := range inner.must {
+		for k := range keys {
+			d.add(d.loop, varName, k)
+		}
+	}
+	for varName, keys := range inner.cond {
+		for k := range keys {
+			d.add(d.loop, varName, k)
+		}
+	}
+	for varName, keys := range inner.loop {
+		for k := range keys {
+			d.add(d.loop, varName, k)
+		}
+	}
+}
+
+// analyzeAssign 处理一条赋值语句。
+func analyzeAssign(d *dynFacts, st *ast.AssignStmt) {
+	for _, lhs := range st.Lhs {
+		idx, ok := lhs.(*ast.IndexExpr)
+		if !ok {
+			continue
+		}
+		base, ok := idx.X.(*ast.Ident)
+		if !ok {
+			continue
+		}
+		key, ok := stringLitOf(idx.Index)
+		if !ok {
+			continue
+		}
+		d.add(d.must, base.Name, key)
+	}
+}
+
+// soleDelegate 找一个函数体内**唯一**的一跳委托（★ 同接收者的方法调用 ★）。
+//
+// ★ **为什么需要它（★ L223 轮实测撞到 ★）**：
+//
+//	★ `handleLogsRoot`（★ `/api/logs` 的路由 handler ★）**自己不写响应** ★
+//	★ 它把活儿交给 `h.listLogs(w, r)` ★
+//	★ ⇒ ★ 只看路由 handler ⇒ ★ 提取出**空键集** ⇒ ★ **看起来像「后端不返回任何字段」** ★
+func soleDelegate(fn *ast.FuncDecl, file *ast.File) (string, bool) {
+	// ★ 同文件里、★ 同接收者类型的方法名集合 ★
+	recvType := ""
+	if fn.Recv != nil && len(fn.Recv.List) > 0 {
+		if id, ok := fn.Recv.List[0].Type.(*ast.Ident); ok {
+			recvType = id.Name
+		}
+	}
+	methods := map[string]bool{}
+	for _, decl := range file.Decls {
+		d, ok := decl.(*ast.FuncDecl)
+		if !ok || d.Recv == nil || len(d.Recv.List) == 0 {
+			continue
+		}
+		if recvType != "" {
+			if id, ok := d.Recv.List[0].Type.(*ast.Ident); !ok || id.Name != recvType {
+				continue
+			}
+		}
+		methods[d.Name.Name] = true
+	}
+	var candidates []string
+	seen := map[string]bool{}
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		name := sel.Sel.Name
+		if !methods[name] || seen[name] {
+			return true
+		}
+		seen[name] = true
+		candidates = append(candidates, name)
+		return true
+	})
+	if len(candidates) != 1 {
+		return "", false
+	}
+	return candidates[0], true
 }
 
 // writeJSONCalls 取函数体内全部 `writeJSON(...)` 调用（★ 只认成功响应、★ 不认错误路径 ★）。
