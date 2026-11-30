@@ -92,7 +92,7 @@ function policy(over: Record<string, unknown> = {}): TenantModelPolicy {
   }
 }
 
-/** 抄自 `writeJSON(w, 200, {policies, count, tenant})`（model_policies.go:218-222）。 */
+/** 抄自 `writeJSON(w, 200, {policies, count, tenant})`（admin/model_policies.go:218-222）。 */
 function policyList(policies: TenantModelPolicy[] = [policy()]): TenantModelPolicyList {
   return { policies, count: policies.length, tenant: 'acme' }
 }

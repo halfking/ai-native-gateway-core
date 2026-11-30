@@ -2,7 +2,7 @@
 //   GET /api/admin/maas/model-rates   每个 canonical 模型的**生效**积分价
 //
 // 鉴权：`admin/maas_handlers.go:18` 是 `h.superAdmin(...)` ⇒ **superAdmin 档**。
-//   ★ 这一族**全部 11 条**注册都是 superAdmin（maas_handlers.go:14-24），
+//   ★ 这一族**全部 11 条**注册都是 superAdmin（admin/maas_handlers.go:14-24），
 //     其中已有一条 superAdmin 抽屉席在先。
 //
 // ⚠️⚠️⚠️⚠️ 本端点的字段名**全部**会骗人。响应里 7 个 `credits_per_1m_*`
@@ -76,7 +76,7 @@
 //     ⇒ `updated_at` 为 null 的行 = `model_credit_rates` 里**没有对应行**（LEFT JOIN 未命中）。
 //
 // (9) ★ `s.Enabled()` 为假 ⇒ **503 `database not configured`**
-//     （maas_handlers.go:85-88）⇒ 是「MaaS 没开/没接库」，不是「没有数据」。
+//     （admin/maas_handlers.go:85-88）⇒ 是「MaaS 没开/没接库」，不是「没有数据」。
 //
 // (10) ★★ 错误信封：`writeError` ⇒ `{"error":{"detail":"…"}}`（error.detail 族）；
 //     `writeInternalErr(w, "internal error (see server logs)", err)` 是另一条文案。
@@ -365,7 +365,7 @@ export function maasEffectiveSource(
 //       发 `limit=200` 得到的是 **20 条**，不是 200 也不是 100。
 //
 // (12) ★★★★ admin 侧传的是 `ListOrders(ctx, "", limit)` ⇒ **tenantID 为空**
-//     ⇒ 走 else 分支（orders.go:241-252），**不按租户过滤**。
+//     ⇒ 走 else 分支（maas/orders.go:241-252），**不按租户过滤**。
 //     超级管理员看到的是**全部租户**的订单 —— 这是设计如此，不是泄漏。
 //
 // (13) ★★★★★ `payment_hint` / `stub_mode` 在**列表里恒不出现**。
@@ -463,7 +463,7 @@ export function fetchMaasOrders(
   )
 }
 
-/** ★ `writeJSON(w, 200, map[string]any{"items": items})`（maas_handlers.go:638）。 */
+/** ★ `writeJSON(w, 200, map[string]any{"items": items})`（admin/maas_handlers.go:638）。 */
 export function unwrapMaasOrders(resp: unknown): MaasOrdersResponse {
   if (resp && typeof resp === 'object' && Array.isArray((resp as MaasOrdersResponse).items)) {
     return resp as MaasOrdersResponse
@@ -527,7 +527,7 @@ export function maasOrdersMaybeMore(items: MaasOrder[], limit: number): boolean 
 // ════════════════════════════════════════════════════════════════════════
 //
 // ★★★ 这些端点**不在** `/api/admin/maas/` 下，鉴权是 `h.admin(...)`
-//   （maas_handlers.go:26-30）⇒ **admin 档**，抽屉席**不设** requiresRole。
+//   （admin/maas_handlers.go:26-30）⇒ **admin 档**，抽屉席**不设** requiresRole。
 //   ★ 与上面两段（全部 superAdmin）是**同一族但不同档** —— 档位必须分清，
 //     混起来就会出现「tenant_admin 403」的接线事故。
 //
@@ -696,7 +696,7 @@ export function fetchMaasPublicPlans(options?: RequestOptions): Promise<MaasItem
   )
 }
 
-/** ★ `writeJSON(w, 200, map[string]any{"items": items})`（maas_handlers.go:236）。 */
+/** ★ `writeJSON(w, 200, map[string]any{"items": items})`（admin/maas_handlers.go:236）。 */
 export function unwrapMaasPlans(resp: unknown): MaasItemsResponse<MaasPlan> {
   if (resp && typeof resp === 'object' && Array.isArray((resp as MaasItemsResponse<MaasPlan>).items)) {
     return resp as MaasItemsResponse<MaasPlan>

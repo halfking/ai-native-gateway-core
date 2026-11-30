@@ -175,7 +175,7 @@ export function overviewFeaturedFilterInert(resp: RoutingOverviewResponse): bool
  * B. GET /api/routing/decisions（admin 档，handler.go:1204 → routing.go:3215）
  * ═════════════════════════════════════════════════════════════════════════ */
 
-/** 一条路由决策。33 个键，与 routing.go:3375-3407 的 map 字面量逐字对应。 */
+/** 一条路由决策。33 个键，与 admin/routing.go:3375-3407 的 map 字面量逐字对应。 */
 export interface RoutingDecisionRow {
   ts: string
   request_id: string

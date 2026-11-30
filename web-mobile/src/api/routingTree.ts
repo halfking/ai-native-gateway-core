@@ -47,7 +47,7 @@ export interface ModelTreeCredential {
   availability_state: string
 }
 
-/** super_admin 分支的树节点（routing.go:2297-2330）。 */
+/** super_admin 分支的树节点（admin/routing.go:2297-2330）。 */
 export interface ModelTreeVariant {
   variant: string
   canonical_name: string
@@ -65,7 +65,7 @@ export interface ModelTreeSeries {
   generations: ModelTreeGeneration[]
 }
 
-/** tenant_admin 分支的节点（routing.go:2462-2471）。 */
+/** tenant_admin 分支的节点（admin/routing.go:2462-2471）。 */
 export interface ModelTreeSimpleVariant {
   variant: string
   canonical_name: string
