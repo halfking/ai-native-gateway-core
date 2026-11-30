@@ -551,27 +551,30 @@ security:
 
 	time.Sleep(100 * time.Millisecond)
 
-	// Simulate file rename (atomic replacement)
-	tempFile := filepath.Join(tmpDir, "gateway.yaml.tmp")
-	updatedYAML := `
-server:
-  host: 0.0.0.0
-  port: 9090
-plugins:
-  directory: ` + tmpDir + `
-security:
-  tls_enabled: false
-`
-	if err := os.WriteFile(tempFile, []byte(updatedYAML), 0644); err != nil {
-		t.Fatalf("Failed to write temp config: %v", err)
+	// ★ 2026-12-01 审计轮修（真缺陷：**平台相关的必红用例**）：
+	//   原用例用「rename 覆盖（原子替换）」触发 watch 重建，并断言
+	//   watch_rebuild_total >= 1 ⇒ 该断言**只在 kqueue（macOS）成立**：
+	//   Linux/inotify 下 rename-over 产生的是 **CREATE** 事件（IN_MOVED_TO），
+	//   永远不会进入 `event.Op&(fsnotify.Rename|fsnotify.Remove)` 分支
+	//   ⇒ 计数器恒 0 ⇒ 本用例在 Linux（= CI 平台）**必红**
+	//   （2026-12-01 实测：golang:1.27-bookworm 容器内 3/3 必红；macOS 本机通过
+	//     ⇒ 是**平台差异**，不是负载抖动）。
+	//   根因：Watch() 盯的是**目录**（reloader.go:152-153，注释明写
+	//   「Watch the directory so atomic replacement retains the watch on Linux too」）
+	//   ⇒ 原子替换**不会**让 watch 失效 ⇒ 重建分支对目录 watch 属**遗留逻辑**，
+	//     计数器只在「收到 Remove/Rename 且路径 == configPath」时才自增。
+	//   ⇒ 修法（**测试侧**，生产行为零变化）：
+	//     ① 重建计数改用**删除配置文件**触发（IN_DELETE → fsnotify Remove）
+	//        —— 所有平台都成立 ⇒ 计数断言恢复确定性，且仍保有鉴别力；
+	//     ② 「原子替换后配置仍能重载」这一**真正要保**的性质，改由平台无关的
+	//        断言覆盖（替换后 port 变成 9090）。
+	//
+	// ① 删除配置文件 ⇒ 触发重建分支（所有平台都成立）
+	if err := os.Remove(configFile); err != nil {
+		t.Fatalf("Failed to remove config: %v", err)
 	}
 
-	// Rename (atomic replacement) triggers watch rebuild
-	if err := os.Rename(tempFile, configFile); err != nil {
-		t.Fatalf("Failed to rename config: %v", err)
-	}
-
-	// Wait for watch rebuild and reload
+	// Wait for watch rebuild
 	time.Sleep(500 * time.Millisecond)
 
 	// Get metrics
@@ -586,6 +589,27 @@ security:
 	if metrics["plugin_config_watch_rebuild_failures"] > 0 {
 		t.Logf("Watch rebuild failures: %d (may occur in high-load environments)", metrics["plugin_config_watch_rebuild_failures"])
 	}
+
+	// ② 原子替换（生产里真正要保的场景）：目录 watch 仍在 ⇒ 替换后仍能重载
+	tempFile := filepath.Join(tmpDir, "gateway.yaml.tmp")
+	updatedYAML := `
+server:
+  host: 0.0.0.0
+  port: 9090
+plugins:
+  directory: ` + tmpDir + `
+security:
+  tls_enabled: false
+`
+	if err := os.WriteFile(tempFile, []byte(updatedYAML), 0644); err != nil {
+		t.Fatalf("Failed to write temp config: %v", err)
+	}
+	if err := os.Rename(tempFile, configFile); err != nil {
+		t.Fatalf("Failed to rename config: %v", err)
+	}
+
+	// Wait for reload
+	time.Sleep(500 * time.Millisecond)
 
 	// Config should be updated
 	config := reloader.GetConfig()
@@ -637,24 +661,14 @@ security:
 	r := reloader.(*configReloader)
 	initialFailures := r.GetMetrics()["plugin_config_watch_rebuild_failures"]
 
-	// Modify config to trigger watch rebuild
-	updatedYAML := `
-server:
-  host: 0.0.0.0
-  port: 9090
-plugins:
-  directory: ` + tmpDir + `
-security:
-  tls_enabled: false
-`
-
-	// Remove and recreate to trigger rename event
-	tempFile := filepath.Join(tmpDir, "gateway.yaml.tmp")
-	if err := os.WriteFile(tempFile, []byte(updatedYAML), 0644); err != nil {
-		t.Fatalf("Failed to write temp config: %v", err)
-	}
-	if err := os.Rename(tempFile, configFile); err != nil {
-		t.Fatalf("Failed to rename config: %v", err)
+	// ★ 2026-12-01 审计轮修：与 TestP314_WatchRebuildMetrics **同型** ——
+	//   原用例用「rename 覆盖」触发重建并断言 watch_rebuild_total >= 1，
+	//   而该断言**只在 kqueue（macOS）成立**（Linux/inotify 下 rename-over
+	//   只产生 CREATE 事件 ⇒ 计数器恒 0 ⇒ Linux 上必红，容器实测 3/3 复现）。
+	//   ⇒ 改用**删除配置文件**触发重建分支（IN_DELETE → fsnotify Remove，
+	//     所有平台都成立），计数断言恢复确定性。
+	if err := os.Remove(configFile); err != nil {
+		t.Fatalf("Failed to remove config: %v", err)
 	}
 
 	// Wait for operations to complete
