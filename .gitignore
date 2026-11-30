@@ -101,6 +101,12 @@ Dockerfile.local
 
 # 编译产物 / 构建输出
 node_modules/
+
+# pnpm 的内容寻址 store（★ pnpm 默认落在仓根 `.pnpm-store/`）
+# ★ 2026-12-01：★ 在容器里跑前端安装链时被创建（★ pnpm 会在仓根建 store 根目录），
+#   ⇒ 之前未被忽略 ⇒ `git status` 会冒出未跟踪目录。
+#   ★ 与 `node_modules/` 同性质：★ 是**安装产物**，★ 不是源码。
+.pnpm-store/
 dist/
 build/
 out/
