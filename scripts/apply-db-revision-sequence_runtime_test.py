@@ -49,7 +49,19 @@ if '-Atqc' in args:
         wanted = re.search(r"content_sha256', ''\)='([^']+)'", q).group(1)
         prior = [row.get('source') for marker, row in s['ledger'].items() if marker.endswith(':' + name)]
         print(('matched' if all(source == wanted for source in prior) else 'mismatch') if prior else '')
-    elif q.startswith("SELECT to_regclass('public.request_metrics_pending')"):
+    elif q.startswith("SELECT to_regclass('public.request_metrics_pending')") \
+            or q.startswith("SELECT to_regclass('public.request_metrics_projection_state')"):
+        # ★ 2026-11-30 审计轮修：973 的产物探针在脚本里注册了**两条**
+        #   （apply-db-revision-sequence.sh 的 4115 与 4124 两行）——
+        #   4115 那条以 request_metrics_projection_state 开头（判据更严：
+        #   投影态表 + 两个索引 + 复合主键 + fact_identity 约束 + 触发器 + 28 列），
+        #   4124 那条以 request_metrics_pending 开头。
+        #   ★ 本 shim 原先**只认得 4124 那条的形状** ⇒ 4115 的查询落到兜底分支、
+        #     答不出 't' ⇒ 脚本判「台账 ↔ 产物对账失败」并 exit 5
+        #     ⇒ test_released_973_rejects_unverified_install_before_migrations
+        #        恒红（探针脚本本身陈旧，不是被测脚本的行为问题）。
+        #   ⇒ 这里把两条都认下来，用同一个 released_projection_artifacts 开关作答
+        #     （该开关的语义就是「973 的发布产物在场」）。
         print('t' if s.get('released_projection_artifacts') else 'f')
     elif 'SELECT CASE' in q:
         print('canonical')
@@ -235,6 +247,14 @@ class RuntimeFixture(unittest.TestCase):
         state.write_text(json.dumps(fixture))
         result = self.run_fixture(root, env)
         self.assertIn('already applied: sql/migrations/startup/' + name, result.stdout)
+        # ★ 2026-11-30 审计轮修：补**反向**断言 —— 指纹认账成立但发布产物不在场时，
+        #   产物对账门必须判红（exit 5）并给出可操作的处置提示。
+        #   缺这条时，shim 若被改成「一律答 t」也能让本测试转绿 ⇒ 探针失去鉴别力。
+        missing = dict(initial, versions=['973'], ledger={PREFIX + name: {'source': release}})
+        state.write_text(json.dumps(missing))
+        rejected = self.run_fixture(root, env, expected=5)
+        self.assertIn('台账 ↔ 产物对账失败', rejected.stderr)
+        self.assertIn('973_request_metrics_projection.sql', rejected.stderr)
 
     def test_transports_generations_provenance_and_idempotency(self):
         for transport in ['psql', 'docker']:
