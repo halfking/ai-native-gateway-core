@@ -34,12 +34,6 @@ on:
       - ".github/workflows/audit-guards-ci.yml"
   workflow_dispatch:
 
-concurrency:
-  # 必须带 matrix.os：同名组 + cancel-in-progress 会让两个平台互相取消，
-  # 于是第二个平台静默消失 —— 而「一个平台没跑」正是本 job 要防的那类静默失效。
-  group: audit-guards-ci-${{ github.ref }}-${{ matrix.os }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
 
@@ -64,6 +58,28 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    # ★★★ 2026-11-30 双周审计轮 A1：concurrency 从【workflow 级】下移到【job 级】。
+    #
+    # 【缺陷】★ 原实现把 concurrency 写在 workflow 级，且 group 表达式里用了
+    # `${{ matrix.os }}` ⇒ ★ GitHub 官方文档明确：**workflow 级 concurrency 的
+    # 可用上下文只有 `github` / `inputs` / `vars`**（`matrix` 只在
+    # `jobs.<job_id>.concurrency` 里可用）⇒ ⇒ ★ 表达式求值失败 ⇒ ⇒
+    # ★ **整个 workflow 在派发 job 之前就失败** ⇒ 实测形态：每次 push 都是
+    # ★ **0s / 0 jobs / log not found**（GitHub 报「This run likely failed
+    # ★ because of a workflow file issue.」）。
+    #
+    # 【取证链】★ 最后一次成功 = **2026-10-03 09:24Z**；引入提交 =
+    # `f24d82cd1d`（`chore(ci)+test(rows): 200号`，2026-10-03 17:41 +0800
+    # = 09:41Z）—— 正是它把 `${{ github.ref }}` 改成
+    # `${{ github.ref }}-${{ matrix.os }}` ⇒ ⇒ ★ 此后 **58 天、12+ 次 push
+    # 无一成功** ⇒ ⇒ ★ **这个 job 从未真正执行过一次审计门**。
+    #
+    # 【为什么必须带 matrix.os】★ 同名组 + cancel-in-progress 会让两个平台
+    # 互相取消 ⇒ 于是第二个平台静默消失 —— 而「一个平台没跑」正是本 job 要防
+    # 的那类静默失效 ⇒ ★ 而 `matrix` **只在 job 级可用** ⇒ ★ 所以只能下移。
+    concurrency:
+      group: audit-guards-ci-${{ github.ref }}-${{ matrix.os }}
+      cancel-in-progress: true
     defaults:
       run:
         # guards-sync / install-entrypoints / user-scripts-sync 都是 bash 脚本；

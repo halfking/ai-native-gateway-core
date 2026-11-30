@@ -199,7 +199,22 @@ jobs:
           echo "LINT_RATCHET_BASE=$BASE" >> "$GITHUB_ENV"
           echo "lint ratchet base: $BASE"
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v6
+        # ★★★ 2026-11-30 双周审计轮 A2：action 从 v6 升到 v7。
+        #
+        # 【缺陷】★ 原为 `golangci/golangci-lint-action@v6` + `version: v2.0`
+        # ⇒ ★ v6 **不支持 golangci-lint v2**（实测报错原文：
+        # ★ `invalid version string 'v2.0', golangci-lint v2 is not supported
+        # ★ by golangci-lint-action v6, you must update to
+        # ★ golangci-lint-action v7.`）⇒ ⇒ ★ job 在 `prepareEnv` 阶段就挂，
+        # ⇒ ⇒ ★ **lint 一次都没真正执行过** ⇒ ⇒ ★ 那 ~224 条历史 lint 发现
+        # ⇒ ⇒ ★ 从未被这道 ratchet 门评估过。
+        #
+        # 【取证链】★ `git log -S` 显示 `v6` 与 `v2.0` 由**同一个提交**
+        # `ab04481629`（2026-07-12）在文件诞生时一起写入 ⇒ ⇒ ★ **不是回退，
+        # ★ 是出生即坏，已坏 4.5 个月**（期间该文件 16 笔提交无一碰过这段）。
+        # ★ `.golangci.yml:7` 声明 `version: "2"` ⇒ ★ 仓内确实要 v2 ⇒ ★
+        # ★ 所以正确修法是升 action 到 v7（保留 `version: v2.0`）。
+        uses: golangci/golangci-lint-action@v7
         with:
           version: v2.0
           args: --timeout=5m --new-from-rev=${{ env.LINT_RATCHET_BASE }}

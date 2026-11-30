@@ -29,7 +29,7 @@
 
 3. **.env配置**:
    ```
-   LLM_GATEWAY_DATABASE_URL=postgres://llm_gateway:***@172.16.2.210:5432/llm_gateway
+   LLM_GATEWAY_DATABASE_URL=postgres://llm_gateway:<password>@172.16.2.210:5432/llm_gateway
    ```
 
 ### 架构说明
@@ -104,7 +104,7 @@
 1. 修改245和154的.env
    ```bash
    # 改为指向211
-   LLM_GATEWAY_DATABASE_URL=postgres://llm_gateway:***@192.168.31.211:5432/llm_gateway
+   LLM_GATEWAY_DATABASE_URL=postgres://llm_gateway:<password>@192.168.31.211:5432/llm_gateway
    ```
 
 2. 重启245和154服务

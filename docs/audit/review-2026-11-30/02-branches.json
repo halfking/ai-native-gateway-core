@@ -1,0 +1,24 @@
+{
+  "stage": "2-branches",
+  "date": "2026-11-30",
+  "remote_branches": [
+    {
+      "name": "origin/hotfix/20261129-session-expired-reclaim",
+      "ahead_commits": 1,
+      "behind_main": 57,
+      "git_cherry": "- (already upstream)",
+      "equivalence": "cb79c025e5 ≡ 45bb70d083；domains/session/session_v2.go 逐字节一致",
+      "verdict": "已被 main 完全覆盖 ⇒ 非价值分支",
+      "action": "只登记不删（远端删除属 owner 权限动作）"
+    },
+    {
+      "name": "origin/merge/request-metrics-v2-batch1",
+      "ahead_commits": 0,
+      "behind_main": 234,
+      "verdict": "0 独有提交 ⇒ 纯落后分支",
+      "action": "只登记不删（owner 权限动作）"
+    }
+  ],
+  "deleted": 0,
+  "note": "本仓无 scripts/branch-lifecycle.sh ⇒ 改用 git branch --merged + 逐个 git cherry +逐文件 diff 人工判定"
+}

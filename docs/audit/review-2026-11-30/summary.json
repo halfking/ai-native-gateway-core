@@ -1,0 +1,18 @@
+{
+  "date": "2026-11-30",
+  "scope": "/Users/xutaohuang/workspace/ai-native-tools/llm-gateway/llm-gateway-go-cursor",
+  "base_commit": "2e27329a1f (L201)",
+  "headline": "CI 连续 58 天全红的9 个根因 + 2 处量具缺陷 ⇒ 全部收口",
+  "branches_cleaned": 0,
+  "branches_pending": 2,
+  "worktrees_reclaimed": 3,
+  "docs_redacted": 15,
+  "issues_fixed": 9,
+  "issues_pending": 8,
+  "negative_controls": 7,
+  "files_changed_non_vendor": 30,
+  "vendor_files": 54,
+  "production_writes": 0,
+  "schema_changes": 0,
+  "deployments": 0
+}

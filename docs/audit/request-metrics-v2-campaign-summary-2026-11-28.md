@@ -87,7 +87,7 @@ ALTER USER llm_gateway WITH PASSWORD 'Xlm@Gateway#2024';
 **配置更新**（URL 编码）：
 ```bash
 # @ → %40, # → %23
-LLM_GATEWAY_DATABASE_URL=postgres://llm_gateway:Xlm%40Gateway%232024@172.16.2.210:5432/llm_gateway
+LLM_GATEWAY_DATABASE_URL=postgres://llm_gateway:<password>@172.16.2.210:5432/llm_gateway
 ```
 
 ### 3.3 凭据加密密钥修复
