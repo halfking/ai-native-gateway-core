@@ -65,11 +65,41 @@ vi.mock('@/api/requestJourney', async (importOriginal) => {
   return { ...actual, fetchJourneyQueues: vi.fn() }
 })
 
+vi.mock('@/api/usageTrendSeries', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/usageTrendSeries')>()
+  return { ...actual, fetchTrendSeries: vi.fn() }
+})
+
 const mProviders = fetchProvidersToday as unknown as ReturnType<typeof vi.fn>
 const mModels = fetchModelsToday as unknown as ReturnType<typeof vi.fn>
 const mClients = fetchClientsToday as unknown as ReturnType<typeof vi.fn>
 const mHub = fetchLiveStreamStats as unknown as ReturnType<typeof vi.fn>
 const mQueue = fetchJourneyQueues as unknown as ReturnType<typeof vi.fn>
+const mTrend = (await import('@/api/usageTrendSeries')).fetchTrendSeries as unknown as ReturnType<typeof vi.fn>
+
+/** trend-series 形状夹具（usageTrendSeries.ts TrendSeriesResponse 的最小子集）。 */
+const TREND_OK = {
+  start: '2026-11-30T00:00:00Z',
+  end: '2026-12-01T00:00:00Z',
+  bucket_minutes: 5,
+  top: 8,
+  source: 'request_metrics',
+  degraded: false,
+  series: [
+    {
+      model: '(all)',
+      total_requests: 100,
+      total_tokens: 1000,
+      total_credits: 0,
+      total_cost_usd: 1.0,
+      points: [
+        { bucket: '2026-11-30T08:00:00Z', requests: 3, tokens: 30, credits: 0, cost_usd: 0.1 },
+        { bucket: '2026-11-30T08:05:00Z', requests: 12, tokens: 120, credits: 0, cost_usd: 0.2 },
+        { bucket: '2026-11-30T08:10:00Z', requests: 7, tokens: 70, credits: 0, cost_usd: 0.15 },
+      ],
+    },
+  ],
+}
 
 // ── 夹具 ──────────────────────────────────────────────────────────────────
 
@@ -192,6 +222,7 @@ beforeEach(() => {
   mClients.mockResolvedValue(OK_ENVELOPE)
   mHub.mockResolvedValue(HUB_OK)
   mQueue.mockResolvedValue(QUEUE_OK)
+  mTrend.mockResolvedValue(TREND_OK)
 })
 
 afterEach(() => {
@@ -341,5 +372,61 @@ describe('live 实时页', () => {
     expect(rows.length).toBe(2)
     await rows[0]!.trigger('click')
     expect(push).toHaveBeenCalledWith({ path: '/journey/jr-1' })
+  })
+
+  // ── 2026-11-30 图表化轮 ────────────────────────────────────────────────
+  it('⑩ 分组清单渲染 BarList：行数与 top5 收起口径 + 成功率副列', async () => {
+    const w = mountView()
+    mounted.push(w)
+    await flushPromises()
+    const bars = w.findAll('.barlist__row')
+    expect(bars.length).toBe(2) // OK_ENVELOPE.items 有 2 行
+    // 成功率 290/300 = 96.7%；副列显示，不是「—」
+    expect(bars[0]?.text()).toContain('96.7%')
+    expect(bars[0]?.text()).toContain('300')
+  })
+
+  it('⑪ 趋势卡：正常序列渲染 TrendChart（面积+折线），峰值徽标出现', async () => {
+    mTrend.mockResolvedValue(TREND_OK)
+    const w = mountView()
+    mounted.push(w)
+    await flushPromises()
+    const chart = w.find('[data-testid="live-trend"]')
+    expect(chart.exists()).toBe(true)
+    expect(chart.findAll('path').length).toBeGreaterThanOrEqual(2) // area + line
+    expect(chart.text()).toContain('峰值 12')
+  })
+
+  it('⑫ 趋势腿降级（degraded 响应）⇒ 「趋势不可用」横幅，不画空图', async () => {
+    mTrend.mockResolvedValue({ ...TREND_OK, series: [], degraded: true })
+    const w = mountView()
+    mounted.push(w)
+    await flushPromises()
+    const chart = w.find('[data-testid="live-trend"]')
+    expect(chart.text()).toContain('趋势视图降级')
+    expect(chart.find('path').exists()).toBe(false)
+  })
+
+  it('⑬ 趋势腿网络失败 ⇒ 独立降级横幅，统计腿照常渲染', async () => {
+    mTrend.mockRejectedValue(new Error('network down'))
+    const w = mountView()
+    mounted.push(w)
+    await flushPromises()
+    expect(w.find('[data-testid="live-trend"]').text()).toContain('趋势视图降级')
+    // 统计腿不受牵连：总量卡照常出现
+    expect(w.text()).toContain('请求数')
+  })
+
+  it('⑭ 实时动态摘要卡渲染三计数与在途占比条', async () => {
+    const w = mountView()
+    mounted.push(w)
+    await flushPromises()
+    const summary = w.find('[data-testid="live-summary"]')
+    expect(summary.exists()).toBe(true)
+    expect(summary.text()).toContain('排队')
+    expect(summary.text()).toContain('在途')
+    expect(summary.text()).toContain('完成')
+    // QUEUE_OK: pending=1, in_flight=2 ⇒ busy=3, inFlightShare=2/3
+    expect(summary.find('.live__busy-fill').attributes('style')).toContain('width: 66.6')
   })
 })
