@@ -71,7 +71,7 @@ func (h *Handler) usageProviderModels(w http.ResponseWriter, r *http.Request, pr
 		LIMIT $4
 	`, whereTenant), args...)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -122,7 +122,7 @@ func (h *Handler) usageProviderDailyModels(w http.ResponseWriter, r *http.Reques
 		ORDER BY 1 DESC, SUM(cost_usd) DESC
 	`, whereTenant), args...)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -179,7 +179,7 @@ func (h *Handler) usageProviderDetailExport(w http.ResponseWriter, r *http.Reque
 		ORDER BY 1 DESC, SUM(cost_usd) DESC
 	`, whereTenant), args...)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "export query failed")
+		writeInternalErr(w, "export query failed", err)
 		return
 	}
 	defer rows.Close()

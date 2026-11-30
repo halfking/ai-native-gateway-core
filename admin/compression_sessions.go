@@ -138,7 +138,7 @@ func (h *Handler) handleCompressionSessions(w http.ResponseWriter, r *http.Reque
 	rows, err := h.db.Query(ctx, mainSQL, args...)
 	if err != nil {
 		slog.Warn("compression_sessions query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()

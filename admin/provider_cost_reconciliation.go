@@ -150,7 +150,7 @@ func (h *ProviderCostReconciliationHandler) handleList(w http.ResponseWriter, r 
 	items, err := h.service.ListByMonth(r.Context(), month)
 	if err != nil {
 		slog.Error("provider cost reconciliation: list failed", "error", err, "month", month.Format("2006-01"))
-		writeError(w, http.StatusInternalServerError, "list reconciliation records failed")
+		writeInternalErr(w, "list reconciliation records failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

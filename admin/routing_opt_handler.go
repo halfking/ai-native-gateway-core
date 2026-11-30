@@ -210,14 +210,14 @@ func (h *Handler) handleRoutingOptStats(w http.ResponseWriter, r *http.Request) 
 	var autoCorrect, autoTotal int64
 	if err := db.QueryRow(ctx, routingOptStatsAutoSQL, since).Scan(&autoCorrect, &autoTotal); err != nil {
 		slog.ErrorContext(ctx, "admin/routing-opt: auto accuracy query failed", "err", err)
-		http.Error(w, "Failed to query routing feedback stats", http.StatusInternalServerError)
+		writeInternalTextErr(w, "Failed to query routing feedback stats", err)
 		return
 	}
 
 	var humanCorrect, humanTotal int64
 	if err := db.QueryRow(ctx, routingOptStatsHumanSQL, since).Scan(&humanCorrect, &humanTotal); err != nil {
 		slog.ErrorContext(ctx, "admin/routing-opt: human correction query failed", "err", err)
-		http.Error(w, "Failed to query routing feedback stats", http.StatusInternalServerError)
+		writeInternalTextErr(w, "Failed to query routing feedback stats", err)
 		return
 	}
 
@@ -226,7 +226,7 @@ func (h *Handler) handleRoutingOptStats(w http.ResponseWriter, r *http.Request) 
 	var stateUpdatedAt *time.Time
 	if err := db.QueryRow(ctx, routingOptStatsStateSQL).Scan(&version, &stateAccuracy, &stateUpdatedAt); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		slog.ErrorContext(ctx, "admin/routing-opt: optimization state query failed", "err", err)
-		http.Error(w, "Failed to query routing optimization state", http.StatusInternalServerError)
+		writeInternalTextErr(w, "Failed to query routing optimization state", err)
 		return
 	}
 
@@ -294,7 +294,7 @@ func (h *Handler) handleRoutingOptAccuracy(w http.ResponseWriter, r *http.Reques
 	rows, err := db.Query(ctx, routingOptAccuracySQL, since)
 	if err != nil {
 		slog.ErrorContext(ctx, "admin/routing-opt: accuracy aggregation query failed", "hours", hours, "err", err)
-		http.Error(w, "Failed to query routing accuracy", http.StatusInternalServerError)
+		writeInternalTextErr(w, "Failed to query routing accuracy", err)
 		return
 	}
 	defer rows.Close()
@@ -305,7 +305,7 @@ func (h *Handler) handleRoutingOptAccuracy(w http.ResponseWriter, r *http.Reques
 		var correct, total, humanCorrect, humanTotal int64
 		if err := rows.Scan(&b.Hour, &b.TaskType, &correct, &total, &humanCorrect, &humanTotal); err != nil {
 			slog.ErrorContext(ctx, "admin/routing-opt: accuracy row scan failed", "err", err)
-			http.Error(w, "Failed to read routing accuracy rows", http.StatusInternalServerError)
+			writeInternalTextErr(w, "Failed to read routing accuracy rows", err)
 			return
 		}
 		b.Accuracy, _ = routingOptWeightedAccuracy(correct, total, humanCorrect, humanTotal)
@@ -315,7 +315,7 @@ func (h *Handler) handleRoutingOptAccuracy(w http.ResponseWriter, r *http.Reques
 	}
 	if err := rows.Err(); err != nil {
 		slog.ErrorContext(ctx, "admin/routing-opt: accuracy rows iteration failed", "err", err)
-		http.Error(w, "Failed to read routing accuracy rows", http.StatusInternalServerError)
+		writeInternalTextErr(w, "Failed to read routing accuracy rows", err)
 		return
 	}
 
@@ -373,7 +373,7 @@ func (h *Handler) handleRoutingOptParameters(w http.ResponseWriter, r *http.Requ
 	}
 	if err != nil {
 		slog.ErrorContext(ctx, "admin/routing-opt: parameters query failed", "err", err)
-		http.Error(w, "Failed to query routing optimization parameters", http.StatusInternalServerError)
+		writeInternalTextErr(w, "Failed to query routing optimization parameters", err)
 		return
 	}
 
@@ -458,7 +458,7 @@ func (h *Handler) handleRoutingOptMetrics(w http.ResponseWriter, r *http.Request
 	rows, err := db.Query(ctx, routingOptMetricsSQL, since, taskType, provider)
 	if err != nil {
 		slog.ErrorContext(ctx, "admin/routing-opt: metrics query failed", "hours", hours, "err", err)
-		http.Error(w, "Failed to query routing optimization metrics", http.StatusInternalServerError)
+		writeInternalTextErr(w, "Failed to query routing optimization metrics", err)
 		return
 	}
 	defer rows.Close()
@@ -478,14 +478,14 @@ func (h *Handler) handleRoutingOptMetrics(w http.ResponseWriter, r *http.Request
 			&row.HumanCorrections, &row.HumanAccuracyRate,
 		); err != nil {
 			slog.ErrorContext(ctx, "admin/routing-opt: metrics row scan failed", "err", err)
-			http.Error(w, "Failed to read routing optimization metrics", http.StatusInternalServerError)
+			writeInternalTextErr(w, "Failed to read routing optimization metrics", err)
 			return
 		}
 		resp.Rows = append(resp.Rows, row)
 	}
 	if err := rows.Err(); err != nil {
 		slog.ErrorContext(ctx, "admin/routing-opt: metrics rows iteration failed", "err", err)
-		http.Error(w, "Failed to read routing optimization metrics", http.StatusInternalServerError)
+		writeInternalTextErr(w, "Failed to read routing optimization metrics", err)
 		return
 	}
 	// 命中 LIMIT 2000 时 pgx 不报错，只能靠行数推断（>= LIMIT 即视为截断）。

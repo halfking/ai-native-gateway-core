@@ -509,7 +509,7 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request) {
 		allowed, err := h.callerMayUseTeam(ctx, r, *req.TeamID, req.TenantID)
 		if err != nil {
 			slog.Error("createKey: team validation failed", "error", err, "team_id", *req.TeamID)
-			writeError(w, http.StatusInternalServerError, "query failed")
+			writeInternalErr(w, "query failed", err)
 			return
 		}
 		if !allowed {
@@ -531,14 +531,14 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request) {
 	appID, err := getOrCreateApplicationOn(ctx, db, req.ApplicationCode, ownerUser, req.TenantID)
 	if err != nil {
 		slog.Error("createKey: getOrCreateApplication failed", "error", err, "code", req.ApplicationCode)
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalWriteErr(w, "query failed", err)
 		return
 	}
 
 	alias := req.KeyAlias
 	existing, err := findActiveKeyConflict(ctx, db, appID, req.TenantID, alias)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	if existing != nil {
@@ -592,7 +592,7 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request) {
 	err = db.QueryRow(ctx, stmt, args...).Scan(&id)
 	if err != nil {
 		slog.Error("createKey insert failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 
@@ -764,7 +764,7 @@ func (h *Handler) lookupKeyConflict(w http.ResponseWriter, r *http.Request) {
 	existing, err := findActiveKeyConflict(ctx, h.db, appID, tenantID, alias)
 	if err != nil {
 		slog.Error("lookupKeyConflict: findActiveKeyConflict failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 
@@ -920,7 +920,7 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request) {
 		ORDER BY ak.id DESC
 	`, appCode, tenantFilter, ownerFilter, includeRevoked)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -1133,7 +1133,7 @@ func (h *Handler) updateKeyLimits(w http.ResponseWriter, r *http.Request, id int
 
 	var exists bool
 	if err := h.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM api_keys WHERE id = $1)`, id).Scan(&exists); err != nil {
-		writeError(w, http.StatusInternalServerError, "lookup failed")
+		writeInternalErr(w, "lookup failed", err)
 		return
 	}
 	if !exists {
@@ -1195,7 +1195,7 @@ func (h *Handler) updateKeyCapabilities(w http.ResponseWriter, r *http.Request, 
 	db := h.keyCapsQuerier()
 	var exists bool
 	if err := db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM api_keys WHERE id = $1)`, id).Scan(&exists); err != nil {
-		writeError(w, http.StatusInternalServerError, "lookup failed")
+		writeInternalErr(w, "lookup failed", err)
 		return
 	}
 	if !exists {
@@ -1549,7 +1549,7 @@ func (h *Handler) listKeyApplications(w http.ResponseWriter, r *http.Request) {
 		`)
 	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -1776,7 +1776,7 @@ func (h *Handler) adminApplyForKey(w http.ResponseWriter, r *http.Request) {
 	appID, err := h.getOrCreateApplication(ctx, req.ApplicationCode, owner)
 	if err != nil {
 		slog.Error("adminApplyForKey: getOrCreateApplication failed", "error", err, "code", req.ApplicationCode)
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	_, keyHash, keyPrefix, keyCiphertext := h.generateAdminKey(h.secret)

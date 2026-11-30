@@ -151,19 +151,19 @@ func (h *vendorCredentialErrorHandlers) getVendorCredentialErrorDetail(w http.Re
 	summary, err := h.loadVendorErrorSummary(ctx, credentialID, tenantID, since)
 	if err != nil {
 		slog.Error("load vendor error summary failed", "operation", "load error summary", "credential_id", credentialID, "error", err)
-		writeErrorWithCode(w, http.StatusInternalServerError, "error_summary_query_failed", "failed to load error summary")
+		writeInternalErrWithCode(w, "error_summary_query_failed", "failed to load error summary", err)
 		return
 	}
 	recent, err := h.loadVendorRecentFailures(ctx, credentialID, tenantID, since)
 	if err != nil {
 		slog.Error("load vendor recent failures failed", "operation", "load recent failures", "credential_id", credentialID, "error", err)
-		writeErrorWithCode(w, http.StatusInternalServerError, "recent_failures_query_failed", "failed to load recent failures")
+		writeInternalErrWithCode(w, "recent_failures_query_failed", "failed to load recent failures", err)
 		return
 	}
 	scores, err := h.loadVendorQualityScores(ctx, credentialID, tenantID)
 	if err != nil {
 		slog.Error("load vendor quality scores failed", "operation", "load quality scores", "credential_id", credentialID, "error", err)
-		writeErrorWithCode(w, http.StatusInternalServerError, "quality_scores_query_failed", "failed to load quality scores")
+		writeInternalErrWithCode(w, "quality_scores_query_failed", "failed to load quality scores", err)
 		return
 	}
 

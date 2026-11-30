@@ -131,7 +131,7 @@ func (h *errorsTrendHandlers) getErrorsTrend(w http.ResponseWriter, r *http.Requ
 	})
 	if err != nil {
 		slog.Error("errors trend stats query failed", "error", err)
-		writeErrorWithCode(w, http.StatusInternalServerError, "trend_stats_query_failed", "failed to load error trend")
+		writeInternalErrWithCode(w, "trend_stats_query_failed", "failed to load error trend", err)
 		return
 	}
 	if len(resp.TimeSeries) == 0 {
@@ -142,7 +142,7 @@ func (h *errorsTrendHandlers) getErrorsTrend(w http.ResponseWriter, r *http.Requ
 		})
 		if err != nil {
 			slog.Error("errors trend fallback query failed", "error", err)
-			writeErrorWithCode(w, http.StatusInternalServerError, "trend_fallback_query_failed", "failed to load error trend")
+			writeInternalErrWithCode(w, "trend_fallback_query_failed", "failed to load error trend", err)
 			return
 		}
 	}

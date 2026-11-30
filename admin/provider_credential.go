@@ -253,7 +253,7 @@ func (h *Handler) listCredentials(w http.ResponseWriter, r *http.Request, provid
 		ORDER BY c.id
 	`, providerID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -876,7 +876,7 @@ func (h *Handler) rotateCredentialPrimaryKeyWithOptions(w http.ResponseWriter, r
 				FOR UPDATE OF c, cmb, pm
 			)`, credID, providerID, req.RawModelName).Scan(&bindingExists)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "validate model binding failed")
+			writeInternalErr(w, "validate model binding failed", err)
 			return
 		}
 		if !bindingExists {
@@ -1291,7 +1291,7 @@ func (h *Handler) getProviderErrorStats(w http.ResponseWriter, r *http.Request, 
 		providerID).Scan(&exists); err != nil {
 		slog.Error("getProviderErrorStats: provider existence check failed",
 			"provider_id", providerID, "error", err)
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	if !exists {
@@ -1392,7 +1392,7 @@ func (h *Handler) getProviderErrorStats(w http.ResponseWriter, r *http.Request, 
 	if err != nil {
 		// SQL 错误或迭代错误都映射为 500——与原行为一致（保持原错误日志口径）。
 		slog.Error("getProviderErrorStats failed", "provider_id", providerID, "error", err)
-		writeError(w, http.StatusInternalServerError, "provider error stats query failed")
+		writeInternalErr(w, "provider error stats query failed", err)
 		return
 	}
 

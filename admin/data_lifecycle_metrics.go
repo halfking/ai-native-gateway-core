@@ -124,7 +124,7 @@ func (h *Handler) handleDataLifecycleMetrics(w http.ResponseWriter, r *http.Requ
 
 	if err != nil {
 		slog.Warn("data_lifecycle_metrics query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 

@@ -290,7 +290,7 @@ func (h *Handler) handleUserStats(w http.ResponseWriter, r *http.Request, id int
 	}
 	if err != nil {
 		slog.Warn("user_stats: lookup user failed", "user_id", id, "err", err)
-		writeError(w, http.StatusInternalServerError, "lookup user failed")
+		writeInternalErr(w, "lookup user failed", err)
 		return
 	}
 	if IsTenantAdmin(r) && !IsSuperAdminOrLegacy(r) {

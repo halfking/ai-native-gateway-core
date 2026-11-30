@@ -216,7 +216,7 @@ func (m *CredentialMonitorHandlers) handleCredentialHeatmap(w http.ResponseWrite
 	if err != nil {
 		slog.Error("heatmap query failed", "error", err.Error(), "duration_ms", queryDurationMs)
 		// 不回传内部 SQL 错误细节（表名/约束名），只留 trace 线索给日志。
-		writeError(w, http.StatusInternalServerError, "heatmap query failed")
+		writeInternalErr(w, "heatmap query failed", err)
 		// 监控打点：失败查询
 		recordHeatmapQueryMetrics(false, queryDurationMs, len(credentialIDs), granularity)
 		return

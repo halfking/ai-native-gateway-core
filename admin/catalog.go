@@ -87,7 +87,7 @@ func (h *Handler) listCatalog(w http.ResponseWriter, r *http.Request) {
 	sql += ` ORDER BY tier, code`
 	rows, err := h.db.Query(ctx, sql, args...)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()

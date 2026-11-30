@@ -44,7 +44,7 @@ func (h *Handler) handleAttachmentsDownload(w http.ResponseWriter, r *http.Reque
 		if err != nil {
 			// Access control must fail closed; a storage/DB hiccup must not
 			// open a cross-tenant read window.
-			writeError(w, http.StatusInternalServerError, "attachment ownership check failed")
+			writeInternalErr(w, "attachment ownership check failed", err)
 			return
 		}
 		if !owned {

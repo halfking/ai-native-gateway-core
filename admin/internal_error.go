@@ -116,6 +116,20 @@ func writeInternalErrStr(w http.ResponseWriter, op string, err error) {
 	writeJSON(w, httperr.Classify(err).Status(), map[string]string{"error": op})
 }
 
+// writeInternalErrWithCode 是【带 error_code 的嵌套 JSON】形态的读路径 helper。
+//
+// ★ ★★ **为什么要它（★ 残余面收敛轮）★★：
+// ★ `writeErrorWithCode` 的形状是
+// ★ `{"error":{"code":"…","detail":"…"}}`（★ 比 writeError 多一个 code 字段）
+// ★ ⇒ ★★ **它与 writeError 的形状**不同** ⇒ ★★ **不能**直接改调
+// ★★ `writeInternalErr`（★ 那会把 code 字段丢掉 ⇒ **响应形状是端点契约**）★★
+// ★ ⇒ ★★ ⇒ ★★ 本 helper **逐字保持**那个形状（★ 含 code 字段）★★
+// ★ ★★ **只换状态码**（★ 读超时 ⇒ 503）★★。
+func writeInternalErrWithCode(w http.ResponseWriter, code, op string, err error) {
+	slog.Error("admin handler internal error", "op", op, "caller", slogCaller(), "err", err)
+	writeErrorWithCode(w, httperr.Classify(err).Status(), code, op)
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // ★★ 写路径三态 helper（★ 2026-11-30 W-4 收口轮**自查**补的第二批）
 //

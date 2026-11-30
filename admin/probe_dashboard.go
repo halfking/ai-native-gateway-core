@@ -682,7 +682,7 @@ func (h *Handler) handleProbeDashboard(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.db.Query(r.Context(), query, args...)
 	if err != nil {
 		slog.Error("probe dashboard db query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		writeInternalErr(w, "internal server error", err)
 		return
 	}
 	defer rows.Close()
@@ -771,7 +771,7 @@ func (h *Handler) handleProbeQueueSnapshot(w http.ResponseWriter, r *http.Reques
 	unified, err := queryUnifiedProbeQueueStats(r.Context(), h.db)
 	if err != nil {
 		slog.Error("probe dashboard unified queue query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		writeInternalErr(w, "internal server error", err)
 		return
 	}
 
@@ -779,7 +779,7 @@ func (h *Handler) handleProbeQueueSnapshot(w http.ResponseWriter, r *http.Reques
 	rows, err := h.db.Query(r.Context(), `SELECT * FROM v_probe_queue_snapshot`)
 	if err != nil {
 		slog.Error("probe dashboard legacy queue query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		writeInternalErr(w, "internal server error", err)
 		return
 	}
 	defer rows.Close()
@@ -847,7 +847,7 @@ func (h *Handler) handleProbeSystemHealth(w http.ResponseWriter, r *http.Request
 	unified, err := queryUnifiedProbeSystemHealth(r.Context(), h.db)
 	if err != nil {
 		slog.Error("probe dashboard unified system-health query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		writeInternalErr(w, "internal server error", err)
 		return
 	}
 	// ── URSM tenant key count is the only Redis-side metric. The
@@ -987,7 +987,7 @@ func (h *Handler) handleProbeModelNodes(w http.ResponseWriter, r *http.Request) 
 	`, modelName)
 	if err != nil {
 		slog.Error("probe dashboard db query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		writeInternalErr(w, "internal server error", err)
 		return
 	}
 	defer rows.Close()
@@ -1069,7 +1069,7 @@ func (h *Handler) handleProbeModelStateSummary(w http.ResponseWriter, r *http.Re
 	rows, err := h.db.Query(r.Context(), `SELECT * FROM get_model_state_summary($1)`, modelName)
 	if err != nil {
 		slog.Error("probe dashboard db query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		writeInternalErr(w, "internal server error", err)
 		return
 	}
 	defer rows.Close()
@@ -1086,7 +1086,7 @@ func (h *Handler) handleProbeModelStateSummary(w http.ResponseWriter, r *http.Re
 		)
 		if err != nil {
 			slog.Error("probe dashboard scan failed", "error", err)
-			writeError(w, http.StatusInternalServerError, "internal server error")
+			writeInternalErr(w, "internal server error", err)
 			return
 		}
 		breakdown = append(breakdown, b)
@@ -1261,7 +1261,7 @@ func (h *Handler) handleProviderLatency(w http.ResponseWriter, r *http.Request) 
 		var e ProviderLatencyEntry
 		if err := rows.Scan(&e.ProviderID, &e.ProviderName, &e.ProviderCode, &e.LatencyMs, &e.ProbedAt); err != nil {
 			slog.Error("probe dashboard scan failed", "error", err)
-			writeError(w, http.StatusInternalServerError, "internal server error")
+			writeInternalErr(w, "internal server error", err)
 			return
 		}
 		entries = append(entries, e)
@@ -1324,7 +1324,7 @@ func (h *Handler) handleProbeQueueTasks(w http.ResponseWriter, r *http.Request) 
 	tasks, err := queryProbeQueueTasks(r.Context(), h.db, limit)
 	if err != nil {
 		slog.Error("probe dashboard queue-tasks query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		writeInternalErr(w, "internal server error", err)
 		return
 	}
 
@@ -1455,7 +1455,7 @@ func (h *Handler) handleProbeNodeTasks(w http.ResponseWriter, r *http.Request) {
 	tasks, err := queryProbeNodeTasks(r.Context(), h.db, limit)
 	if err != nil {
 		slog.Error("probe dashboard node-tasks query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		writeInternalErr(w, "internal server error", err)
 		return
 	}
 
@@ -1869,7 +1869,7 @@ func (h *Handler) handleProbeTaskList(w http.ResponseWriter, r *http.Request) {
 	tasks, err := queryProbeTriStateTasks(r.Context(), h.db, status, limit)
 	if err != nil {
 		slog.Error("probe tri-state tasks query failed", "status", status, "error", err)
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		writeInternalErr(w, "internal server error", err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -2210,7 +2210,7 @@ func (h *Handler) handleProbeCacheRebuild(w http.ResponseWriter, r *http.Request
 		count, err := runOneShotBackfill(ctx, h.availabilityBackfill, body.LookbackSeconds, body.BatchSize)
 		if err != nil {
 			slog.Error("probe dashboard backfill failed", "error", err)
-			writeError(w, http.StatusInternalServerError, "internal server error")
+			writeInternalErr(w, "internal server error", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{

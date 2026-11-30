@@ -397,7 +397,7 @@ func (h *Handler) handleCompressionStats(w http.ResponseWriter, r *http.Request)
 	//   ⇒ 直接 500（与旧行为一致：那一步失败旧代码也是 500）。
 	for _, res := range results {
 		if res.name == "agg" && res.err != nil {
-			writeError(w, http.StatusInternalServerError, "query failed")
+			writeInternalErr(w, "query failed", res.err)
 			return
 		}
 	}
