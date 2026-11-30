@@ -4,7 +4,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27+-00ADD8.svg)](https://golang.org)
-[![Version](https://img.shields.io/badge/version-2.5.x-green.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.6.x-green.svg)](CHANGELOG.md)
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | **日本語** | [Deutsch](README.de.md) | [Français](README.fr.md) | [Español](README.es.md) | [العربية](README.ar.md)
 
@@ -298,7 +298,7 @@ GOOS=windows GOARCH=arm64  go build -o dist/llm-gw-installer-windows-arm64.exe .
 | 5. ディレクトリ構成 | フル | フル（db/data と redis/data ディレクトリは作成されるが未使用） |
 | 6. `compose.yml` | 3 サービス | **`kx-citus` + `kx-redis` を除去**、gateway から `depends_on` と PG/Redis env を削除 |
 | 7. コンテナ起動 | 3 コンテナ | **`kx-llm-gateway-go` のみ** |
-| 8. データベース初期化 | PG ready 待機 + `InitSchema`（407 起動マイグレーション） | **スキップ**（SQLite が自動作成） |
+| 8. データベース初期化 | PG ready 待機 + `InitSchema`（431 起動マイグレーション） | **スキップ**（SQLite が自動作成） |
 | 9. ヘルスチェック | 5 項目フルチェック | コンテナ + `/healthz` のみ。レポート上の PG/Redis/Schema は強制 ✅ |
 
 **新規 install flags**

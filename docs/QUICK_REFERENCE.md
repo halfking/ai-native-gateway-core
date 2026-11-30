@@ -408,7 +408,7 @@ export LLM_GATEWAY_CREDENTIAL_ENCRYPTION_KEY=xxx
 # export LLM_GATEWAY_JEV_CLASSIFIER=1
 # export TYPESAFE_API_KEY=xxx
 # 影子分类器（EmbeddingClassifier 余弦近心，1% 采样 shadow，不改决策）：
-# feature flag LLM_GATEWAY_AUTO_EMBEDDING_ROUTE 开 + LLM_GATEWAY_ANALYSIS_BASE_URL
+# feature flag AUTO_EMBEDDING_ROUTE 开 + LLM_GATEWAY_ANALYSIS_BASE_URL
 # /ANALYSIS_API_KEY/EMBEDDING_MODEL 三件套配齐才挂载。
 
 # 完整变量清单以 config/config.go 为准
