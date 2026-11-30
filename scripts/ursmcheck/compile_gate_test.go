@@ -242,6 +242,42 @@ func compileGateGo(root string, timeout time.Duration, args ...string) (string, 
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = root
 	cmd.Env = gocache.Env(root, compileGateCachePurpose)
+	// ★★★ 2026-11-30 双周审计轮 A9：★同步 `PWD` 到 `cmd.Dir` ★
+	//
+	// ★ 【缺陷：★ 本门自己的**负控臂**恒红 ★】★ ★
+	// ★ `TestCompileGateDetectsInjectedUndefinedSymbol`（★ 本文件的量具自证 ★）
+	// ★ 用 `go build -overlay <json>` 注入一个未定义符号，**期望构建失败** ⇒ ★
+	// ★ ⇒ ★ 若构建**成功**，就说明「注入未定义符号后 go build 仍然成功」⇒ ★
+	// ★ ⇒ ★ 那 G2（★ `go build ./...` 通过 ⇒ 树能编译 ★）的绿**不能**当证据。
+	// ★ ★ ⇒ ★ ★ 但该负控臂在尖端**恒红**（★ 实测：★ 报「量具坏了」★）★★
+	// ★
+	// ★ 【根因：★ overlay 的 target 路径是拿 `PWD` 解析的，不是拿 cwd ★】★
+	// ★ ★ 实测矩阵（★ 同一份 overlay、★同一份 broken.go ★）：
+	// ★ · cwd=仓根、★ PWD=仓根 ⇒ ★ 构建**如期失败**（★ EXIT=1 ★）★ ⇒ ★ 判据成立
+	// ★ · cwd=包目录、★ PWD=包目录 ⇒ ★ 构建**错误地成功**（★ EXIT=0 ★）★
+	// ★ · cwd=仓根、★ PWD=包目录 ⇒ ★ 构建**错误地成功**（★ EXIT=0 ★）★
+	// ★ · cwd=包目录、★ PWD=仓根 ⇒ ★ 构建**错误地成功**（★ EXIT=0 ★）★
+	// ★ ★ ⇒ ★ **只有「PWD == 仓根」时判据才成立** ★ ⇒ ★ ⇒ ★
+	// ★ ★ ⇒ ★ 而 `go test` 起进程时**工作目录是包目录**（★ `scripts/ursmcheck` ★）
+	// ★ ★ ⇒ ★ **且 `PWD` 环境变量也被设成包目录**（★ 实测：
+	// ★ ★ `PWD=<repo>/scripts/ursmcheck` ★）⇒ ⇒ ★ ⇒ ★
+	// ★ ★ ⇒ ★ 于是本门设了 `cmd.Dir = root`（★ **只改 cwd、不改 PWD** ★）⇒ ⇒
+	// ★ ★ ⇒ ★ ★ `PWD` 仍指向包目录 ⇒ ⇒ ★ ⇒ ★ overlay 的 target路径
+	// ★ ★ ⇒ ★ （★ `<repo>/internal/gocache/gocache.go` ★）与 `PWD` 解析出的
+	// ★ ★ ⇒ ★ **模块根**不一致 ⇒ ⇒ ★ ★ ⇒ ★ **overlay 被静默忽略** ⇒ ⇒ ★
+	// ★ ★ ⇒ ★ ★ 构建**照常成功** ⇒ ⇒ ★ ⇒ ★ 负控臂看到「构建成功」⇒ ⇒ ★
+	// ★ ★ ⇒ ★ ★ ⇒ **误报「量具坏了」** ★。
+	// ★
+	// ★ 【修法：★ 让 PWD 与 cwd 一致 ★】★ ★ 追加一条 `PWD=<root>` 到
+	// ★ ★ `cmd.Env`（★ **后出现的同名变量赢** ★）⇒ ⇒ ★ 子进程看到的 PWD
+	// ★ ★ 与它的 cwd（★ `cmd.Dir = root` ★）一致 ⇒ ⇒ ★ ★ ⇒ overlay 的
+	// ★ ★ target 路径能被正确解析 ⇒ ⇒ ★ ★ ⇒ 负控臂恢复「如期失败」⇒ ⇒ ★
+	// ★ ★ ⇒ ★ 同时**不动**其它任何行为（★ G2/G4/G5 三腿不受影响 ★）。
+	// ★
+	// ★ 【★ 诚实边界：★ 这是上游 L189 轮那道门自带的缺陷，★ 不是本轮引入 ★】★
+	// ★ ★ 在**纯净的 L195 尖端**上复跑同一负控臂 ⇒ ★ 同样红 ⇒ ★ ⇒ ★
+	// ★ ★ ⇒ ★ 属上游既有缺陷，本轮只修不扩范围。
+	cmd.Env = append(cmd.Env, "PWD="+root)
 	// ★ 2026-11-30 12h 审计轮 F3：按**仓内钉死的 macOS 口径**执行。
 	//   仓内硬约定（verify.sh 顶部 + tests/verify_cgo_convention_test.sh 钉住
 	//   「export 必须在前 60 行内」）：Darwin 上一切 go 验证钉 cgo=0 —— 因为

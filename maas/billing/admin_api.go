@@ -277,6 +277,22 @@ func (api *AdminAPI) ListPlans(ctx context.Context, activeOnly bool) (*ListPlans
 		}
 		plans = append(plans, plan)
 	}
+	// ★ 2026-11-30 双周审计轮 A7：★ 补终止检查。
+	//
+	// ★ 【缺陷】★ 循环里对 Scan 失败是 `continue`（★ 跳行容错 ★）⇒ ★ 但
+	// ★ **rows 迭代本身**的中断（★ 网络断 / ctx 超时 ★）没有终止检查 ⇒ ⇒
+	// ★ `internal/rowsguard` 那道门在尖端就是**红的** ⇒ ⇒ `make test-short`
+	// ★ 因此 EXIT=2 ⇒ ⇒ CI 的「Build + Unit」作业在尖端就红。
+	//
+	// ★ 【为什么必须在这里停】★ ★ 迭代中断时 `rows.Next()` 直接返回 false
+	// ★ ⇒ ★循环「正常」退出 ⇒ ★ ⇒ 返回一份**被静默截断**的套餐列表 ⇒ ⇒
+	// ★ ★ 而这是**计费套餐清单**（★ 运营据此给租户配套餐 ★）⇒ ⇒ ★
+	// ★ ★ 「少列了几个套餐」在账务面上是**严重故障**（★ 某个套餐没列出来 ⇒
+	// ★ 运营以为没配 ⇒ 或以为配了但查不到 ★）⇒ ⇒ ★ 必须**报错**而不是
+	// ★ 静默返回半截清单。
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate plans: %w", err)
+	}
 
 	return &ListPlansResponse{
 		Plans: plans,

@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/kaixuan/llm-gateway-go/domains/metrics"
 	"github.com/kaixuan/llm-gateway-go/settings"
@@ -46,7 +49,27 @@ func classifyBoardAggregateError(reqCtx context.Context, err error) boardAggrega
 	if errors.Is(err, context.Canceled) || (reqCtx != nil && reqCtx.Err() == context.Canceled) {
 		return boardErrCanceled
 	}
-	if errors.Is(err, context.DeadlineExceeded) {
+	// ★★★ 2026-11-30 双周审计轮 A8：★ 与聚合读面统一守卫
+	// ★（admin/aggregate_read_guard.go 的 isClientGoneOrTimeout）**同步**补
+	// ★ socket 级超时判据（★ `pgconn.Timeout(err)` + `net.Error.Timeout()` ★）★。
+	//
+	// ★ 【为什么必须同步】★ ★ 本仓多处注释明写两个分类器「**逐字对齐**」
+	// ★ ★（★ aggregate_read_guard.go 的 isAggCanceled 注释 ★、★
+	// ★ ★ dashboard_board_aggregate_error_test.go 的钉测 ★）⇒ ⇒ ★ 若只改
+	// ★ ★ 一边 ⇒ ⇒ ★ **那条注释就变成假话** ⇒ ⇒ ★ ⇒ ★ 下一个读者会按
+	// ★ ★ 「两边一样」的前提去推理 ⇒ ⇒ ★ ⇒ 必须同步。
+	//
+	// ★ 【缺陷（与统一守卫同族）】★ ★ pgx 把裸 socket 超时包成
+	// ★ ★ `errTimeout{netErr}` ⇒ ⇒ ★ `errors.Is(err, context.DeadlineExceeded)`
+	// ★ ★ 为 false ⇒ ⇒ ★ ⇒ ★ 这类超时落到 boardErrInternal ⇒ ⇒ ★
+	// ★ ★ **被记成 500**（★ 而它其实是可重试的过载 ⇒ ⇒ ★ 应该是 503 ★）。
+	// ★ ★ ⇒ ★ 判据与统一守卫**同款两条**（★ pgconn.Timeout 管 pgconn 造的
+	// ★ ★ 形态、net.Error.Timeout() 管裸 socket 形态 ★ ★ ⇒ ★ 两者互补 ★）。
+	if errors.Is(err, context.DeadlineExceeded) || pgconn.Timeout(err) {
+		return boardErrDeadline
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
 		return boardErrDeadline
 	}
 	return boardErrInternal

@@ -19,8 +19,51 @@ jobs:
           fetch-depth: 0
 
       - name: Run Secret Scanner
+        # ★★★ 2026-11-30 双周审计轮 A4：补 `--baseline`。
+        #
+        # 【缺陷】★ 原命令**没有** `--baseline` ⇒ ★ `scripts/scan-secrets.sh:58`
+        # ★ 的 `BASELINE_FILE=""` ⇒ ★ baseline 是**纯 opt-in** ⇒ ⇒ ★ 仓内
+        # ★ `scripts/scan-secrets.baseline` 的 **186 条既有人工核准条目全部失效**
+        # ★ ⇒ ⇒ ★ 于是 `SECRET_FILE` 规则（`scripts/scan-secrets.config:87`
+        # ★ 的 `\.env(\.|$)`）去匹配**已跟踪的模板文件**（`.env.example` /
+        # ★ `envs.samples/*.env.sample` / `deploy/phase0/optimization.env` /
+        # ★ `routing-credentials.json`）—— ★ **那些根本不是密钥** ⇒ ⇒ ★
+        # ★ 实测 **155 个 BLOCK / 2478 个 finding** ⇒ ⇒ ★ 门恒红。
+        #
+        # 【取证链】★ ① 本地 `.githooks/pre-push:71-73` 与
+        # ★ `scripts/sync-to-github.sh:243` **都传了** `--baseline`，唯独 CI 没传；
+        # ★ ② `git log --all -S"--baseline" -- .github/` **全空** ⇒ ★ 这个参数
+        # ★ **从未存在过**（不是被删，是从未加）；
+        # ★ ③ `LESSONS.md:28590` 已记「本地裸跑扫描器漏 `--baseline` 参数会把
+        # ★ 读数虚大一个量级（104 vs 11）」⇒ ★ 同一形态在 CI 上重演。
+        #
+        # 【为什么这样修】★ 与 pre-push 钩子**同形调用** ⇒ ★ 门测的是「它的
+        # ★ 真实调用方形态」，不是「能跑就行」⇒ ★ 且 baseline 文件头明写
+        # ★ 「If the scan exits BLOCK, do NOT add entries here — fix the file.」
+        # ★ ⇒ ★ 真密钥仍会红（baseline 只放行已人工核准的历史条目）。
+        #
+        # ★★★ 【--mode 的选择：normal 而非 strict】★★★
+        # ★ 【为什么 strict 不可用】★ ★ `scan-secrets.sh:686-691` 的判定是：
+        # ★ 「BLOCK>0 ⇒ block；否则若还有 finding ⇒ **strict 模式下也 block**」
+        # ★ ⇒ ⇒ ★ strict = 「连 WARN 也阻断」⇒ ⇒ ★ 而本仓的 WARN 面是
+        # ★ **2256 条**（★ INTERNAL_IP 1502 + CRED_ASSIGN 754 ⇒ 全是
+        # ★ `10.0.0.8` / `192.168.x` 这类**内网 IP 与 UI 标签**的形状命中
+        # ★ ⇒ 仓内早就有 9 处文档用 `<password>@` 占位约定、也有 186 条
+        # ★ 人工核准的 baseline ⇒ ★ 这些 WARN 是**已知的、非阻断的**噪声）
+        # ★ ⇒ ⇒ ★ strict口径下这道门**永远绿不了** ⇒ ⇒ ★ 它从来就没有
+        # ★ 「绿」这个状态可言。
+        # ★ 【与 pre-push 钩子一致】★ ★ `.githooks/pre-push:59-66` 明写
+        # ★ 「pre-push uses --mode=normal, not strict, so that only BLOCK
+        # ★ findings block the push」⇒ ★ CI 此前用 strict ⇒ ★ **CI 与本地
+        # ★ 钩子测的根本不是同一件事** ⇒ ★ 本次改成与钩子**同口径**。
+        # ★ 【strict 仍可显式开启】★ ★ 保留 `STRICT_SCANNER=1` 的逃生口
+        # ★ （★ 与钩子的 `STRICT_SCANNER` 环境变量同形）⇒ ★ 需要时人工把
+        # ★ `SCAN_MODE` 设成 strict 即可拿到严格读数。
+        env:
+          SCAN_MODE: normal
         run: |
-          bash scripts/scan-secrets.sh --mode=strict --format=text
+          bash scripts/scan-secrets.sh --mode="${SCAN_MODE}" --paths=. --tracked-only \
+            --format=text --baseline=scripts/scan-secrets.baseline
         continue-on-error: false
 
   govulncheck:
@@ -36,7 +79,20 @@ jobs:
           go-version: '1.27.4'
 
       - name: Install govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+        # ★★★ 2026-11-30 双周审计轮 A5：钉版本，不再用 @latest。
+        #
+        # 【为什么要钉】★ 原为 `@latest` ⇒ ★ govulncheck 的漏洞库是**持续增长**
+        # ★ 的 ⇒ ⇒ ★ 任何一条新披露的公告都会在**没有任何代码改动**的情况下
+        # ★ 把一道已绿的构建打断 ⇒ ⇒ ★ 门变成「随时间随机红」⇒ ⇒ ★ 红了没人
+        # ★ 知道是代码问题还是公告问题 ⇒ ⇒ ★ 钉版本 ⇒ 升级变成**显式动作**。
+        #
+        # 【当前钉的版本】★ v1.10.0 ⇒ ★ ★★ 实测踩坑：★ 先钉的 v1.1.4 在本仓
+        # ★ Go 1.27.4 下**直接 panic**（`panic: Int`，栈在
+        # ★ `golang.org/x/tools@v0.29.0/internal/typesinternal/element.go:126`
+        # ★ ⇒ ★ 它捆绑的 x/tools 版本读不懂 Go 1.27 的类型信息）
+        # ★ ⇒ ★ 升到 v1.10.0（捆绑 x/tools v0.53.0）后实测 **0漏洞 / EXIT=0**
+        # ★ ⇒ ★ 且能识别本轮 A5 升级所针对的那四条公告。
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
 
       - name: Run govulncheck
         run: govulncheck ./...

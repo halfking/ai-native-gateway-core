@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>双周代码库维护与审计轮 · 2026-11-30</title>
+<style>
+  :root {
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2128; --border:#30363d;
+    --fg:#e6edf3; --dim:#8b949e; --accent:#58a6ff; --ok:#3fb950;
+    --warn:#d29922; --bad:#f85149; --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,monospace;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+         font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB",sans-serif;
+         line-height:1.65; }
+  .wrap { max-width:1180px; margin:0 auto; padding:32px 24px 80px; }
+  header { border-bottom:1px solid var(--border); padding-bottom:22px; margin-bottom:28px; }
+  h1 { font-size:26px; margin:0 0 10px; letter-spacing:.2px; }
+  .sub { color:var(--dim); font-size:14px; }
+  .sub b { color:var(--fg); font-weight:600; }
+  h2 { font-size:19px; margin:40px 0 14px; padding-bottom:8px; border-bottom:1px solid var(--border); }
+  h3 { font-size:16px; margin:24px 0 10px; color:var(--accent); }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(158px,1fr)); gap:12px; margin:22px 0; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:9px; padding:14px 16px; }
+  .card .n { font-size:27px; font-weight:700; font-family:var(--mono); }
+  .card .l { color:var(--dim); font-size:12.5px; margin-top:3px; }
+  .card.good .n { color:var(--ok); } .card.info .n { color:var(--accent); }
+  .card.warn .n { color:var(--warn); } .card.bad .n { color:var(--bad); }
+  table { width:100%; border-collapse:collapse; margin:14px 0 6px; font-size:13.5px; }
+  th { text-align:left; background:var(--panel2); color:var(--dim); font-weight:600;
+        padding:9px 11px; border:1px solid var(--border); font-size:12.5px; }
+  td { padding:9px 11px; border:1px solid var(--border); vertical-align:top; }
+  tr:nth-child(even) td { background:rgba(255,255,255,.017); }
+  .mono { font-family:var(--mono); font-size:12.5px; }
+  .small { font-size:11.5px; color:var(--dim); }
+  .strong { font-weight:600; }
+  .ok { color:var(--ok); }
+  .sev { display:inline-block; padding:1px 8px; border-radius:5px; font-family:var(--mono);
+         font-size:11.5px; font-weight:700; }
+  .sev-p0 { background:rgba(248,81,73,.16); color:var(--bad); border:1px solid rgba(248,81,73,.4); }
+  .sev-p1 { background:rgba(210,153,34,.16); color:var(--warn); border:1px solid rgba(210,153,34,.4); }
+  .sev-p2 { background:rgba(88,166,255,.14); color:var(--accent); border:1px solid rgba(88,166,255,.36); }
+  .note { background:var(--panel); border:1px solid var(--border); border-left:3px solid var(--accent);
+          border-radius:7px; padding:14px 18px; margin:16px 0; font-size:14px; }
+  .note.bad { border-left-color:var(--bad); } .note.good { border-left-color:var(--ok); }
+  .note.warn { border-left-color:var(--warn); }
+  .note b { color:var(--fg); }
+  code { font-family:var(--mono); background:rgba(110,118,129,.2); padding:1px 5px;
+         border-radius:4px; font-size:12.5px; }
+  pre { background:var(--panel); border:1px solid var(--border); border-radius:7px;
+         padding:14px 16px; overflow-x:auto; font-family:var(--mono); font-size:12.5px; line-height:1.6; }
+  ul { padding-left:22px; } li { margin:5px 0; }
+  .dim { color:var(--dim); }
+  footer { margin-top:50px; padding-top:18px; border-top:1px solid var(--border); color:var(--dim); font-size:12.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>双周代码库维护与审计轮 · 2026-11-30</h1>
+  <div class="sub">
+    基准树 <b>f0defddd91 (L198)</b> ｜ 零生产写 · 零 schema 变更 · 零部署 ·
+改动 <b>30</b> 个非 vendor 文件（+54 vendor）
+  </div>
+</header>
+
+<div class="note bad">
+  <b>本轮的核心发现不在仓库里，在 CI 上。</b>
+  从 <b>2026-10-03</b> 起，本仓的 GitHub Actions <b>每次 push 都红，连续 58 天、12+ 笔提交无一例外</b>。
+  上游 L187/L188/L189 三轮都报告「门读数全绿」—— 但那些读数<b>全部来自本地执行</b>。
+  CI 早已没有任何一个 job 在真正跑门。
+</div>
+
+<h2>总览</h2>
+<div class="cards">
+  <div class="card bad"><div class="n">9</div><div class="l">CI 红因（全部收口）</div></div>
+  <div class="card good"><div class="n">0</div><div class="l">CI BLOCK（155 → 0）</div></div>
+  <div class="card good"><div class="n">0</div><div class="l">可达 CVE（4 → 0）</div></div>
+  <div class="card good"><div class="n">7</div><div class="l">负控（全部确认）</div></div>
+  <div class="card good"><div class="n">3</div><div class="l">worktree 回收</div></div>
+  <div class="card info"><div class="n">15</div><div class="l">文档脱敏</div></div>
+  <div class="card warn"><div class="n">8</div><div class="l">遗留（移交 owner）</div></div>
+</div>
+
+<h2>① 9 个根因</h2>
+<table>
+  <thead><tr><th style="width:44px">ID</th><th style="width:52px">级别</th><th style="width:30%">缺陷</th><th style="width:30%">取证链</th><th>修法</th></tr></thead>
+  <tbody>
+ <tr>
+      <td><span class="sev sev-p0">A1</span></td>
+      <td class="mono">P0</td>
+      <td class="strong">audit-guards-ci workflow 级 concurrency 用了 matrix</td>
+      <td class="mono small">最后一次成功 2026-10-03 09:24Z；引入提交 f24d82cd1d；此后 58 天 0 jobs</td>
+      <td>concurrency 下移到 job 级</td>
+    </tr>
+ <tr>
+      <td><span class="sev sev-p0">A2</span></td>
+      <td class="mono">P0</td>
+      <td class="strong">Lint job 自诞生起从未跑过 lint</td>
+      <td class="mono small">v6 + v2.0 由同一提交 ab04481629 一起写入（出生即坏，4.5 个月）</td>
+      <td>action 升 @v7</td>
+    </tr>
+ <tr>
+      <td><span class="sev sev-p0">A3</span></td>
+      <td class="mono">P0</td>
+      <td class="strong">verify-ci pnpm 作业从未装上 pnpm</td>
+      <td class="mono small">Setup Node(cache:pnpm) 排在 Setup pnpm 之前 ⇒ Unable to locate executable file: pnpm</td>
+      <td>调换步序</td>
+    </tr>
+ <tr>
+      <td><span class="sev sev-p0">A4</span></td>
+      <td class="mono">P0</td>
+      <td class="strong">Secret Scanner 155 个误报 BLOCK</td>
+      <td class="mono small">CI 缺 --baseline（186 条核准条目全失效）+ --mode=strict 让门不可能绿</td>
+      <td>补 --baseline＋改 normal＋18份文档脱敏＋30 个夹具登记＋白名单 2 条</td>
+    </tr>
+ <tr>
+      <td><span class="sev sev-p0">A5</span></td>
+      <td class="mono">P0</td>
+      <td class="strong">4 个已知 CVE 未修</td>
+      <td class="mono small">GO-2026-6253 / GO-2026-5676 / GO-2025-3553 / GO-2024-3250</td>
+      <td>升级 3 个间接依赖 + go mod vendor + 钉 govulncheck@v1.10.0</td>
+    </tr>
+ <tr>
+      <td><span class="sev sev-p1">A6</span></td>
+      <td class="mono">P1</td>
+      <td class="strong">时区依赖的测试在 UTC runner 恒红</td>
+      <td class="mono small">baseline-ratchet.test.ts:52 无条件断言 UTC≠本地</td>
+      <td>判据内自钉 TZ（UTC+8）</td>
+    </tr>
+ <tr>
+      <td><span class="sev sev-p0">A7</span></td>
+      <td class="mono">P0</td>
+      <td class="strong">3 个本地门在尖端就红</td>
+      <td class="mono small">rowsguard 3 处 / D07 wantHits 1⇒2 / D17 误报 3 个已接线设置</td>
+      <td>3 处补终止检查 + 订正登记 + D17 口径升级为「键被读到了」</td>
+    </tr>
+ <tr>
+      <td><span class="sev sev-p1">A8</span></td>
+      <td class="mono">P1</td>
+      <td class="strong">admin 聚合读面守卫的两个洞</td>
+      <td class="mono small">socket 超时落回 500；caller 锚点全是 aggregate_read_guard.go:NNN</td>
+      <td>pgconn.Timeout + net.Error.Timeout() 双判据 + slogCaller 跳过集扩一个文件</td>
+    </tr>
+ <tr>
+      <td><span class="sev sev-p1">A9</span></td>
+      <td class="mono">P1</td>
+      <td class="strong">上游编译门负控臂恒红</td>
+      <td class="mono small">overlay target 按 PWD 解析而非 cwd ⇒ overlay 被静默忽略</td>
+      <td>cmd.Env 追加 PWD=&lt;root&gt;</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>A1 的时间线（本轮最硬的一条证据）</h3>
+<pre>最后一次成功            2026-10-03 09:24Z
+引入提交 f24d82cd1d     2026-10-03 17:41 +0800 = 09:41Z
+                      （chore(ci)+test(rows): 200号 —— 正是它把
+                        ${{ github.ref }}改成
+                        ${{ github.ref }}-${{ matrix.os }}）
+此后 58 天            12+ 次 push 全部 0s / 0 jobs / log not found
+
+⇒ GitHub 官方文档：workflow 级 concurrency 的可用上下文只有
+  github / inputs / vars —— matrix 只在 jobs.&lt;job_id&gt;.concurrency 可用
+⇒ ⇒ 表达式求值失败 ⇒ workflow 在派发 job 之前就失败
+⇒ ⇒ 这个 job 从未真正执行过一次审计门</pre>
+
+<div class="note warn">
+  <b>本仓自己的门早就写明了这件事</b> ——
+  <code>scripts/ursmcheck/ci_carrier_truth_test.go</code> 的头部注释：
+  「<code>.github/workflows/</code> 里的 9 个 workflow 在本仓从来不在任何在跑的 CI 里」。
+  门能指出「谁在跑」，但没人把「谁在跑」接到「谁该跑」上。
+</div>
+
+<h2>② 负控清单</h2>
+<p class="dim">每处修复都要「摘掉即精确红、还原即绿」。本轮有<b>三处判据的第一版是恒绿的</b>，
+全靠负控抓出来 —— 这是本轮最值钱的一条方法论。</p>
+<table>
+  <thead><tr><th style="width:38%">摘掉什么</th><th>实测</th></tr></thead>
+  <tbody>
+    <tr><td class="mono">A6-① localDate 改 UTC 实现</td><td>3 个时区全部红（第一版修法在 UTC 下不红 ⇒ 证伪）</td></tr>
+    <tr><td class="mono">A6-② 摘掉自钉 TZ</td><td>UTC 下断言恒成立 ⇒ 恒绿 ⇒ 证伪 ⇒ 改自钉</td></tr>
+    <tr><td class="mono">A7-③ ProbeFullModelProbe 不再读该键</td><td>门精确红并点名该键</td></tr>
+    <tr><td class="mono">A8-① 摘掉 socket 超时判据</td><td>精确红（报「实际 500」）</td></tr>
+    <tr><td class="mono">A8-② slogCaller 跳过集还原</td><td>精确红且报出 caller=aggregate_read_guard.go:56（与历史证据同型）</td></tr>
+    <tr><td class="mono">A9 摘掉 PWD=&lt;root&gt;</td><td>负控臂报「量具坏了」</td></tr>
+    <tr><td class="mono">A1 concurrency 改回 workflow 级</td><td>GitHub 侧复现 0s/0 jobs</td></tr>
+  </tbody>
+</table>
+
+<div class="note good">
+  <b>三处被负控证伪的第一版</b>：
+  <b>(a)</b> A6 的「条件守卫」—— 在 <b>TZ=UTC</b> 下判据恒绿（因为「本地日期」与「UTC 日期」
+ 在 UTC 里本就同值 ⇒ 那条断言<b>逻辑上不可能失败</b> ⇒ 门在 CI 的真实时区里成了恒绿的门）
+  ⇒ 改判据<b>自钉时区</b>。
+  <b>(b)</b> A7-③ 的「访问器正则」—— 过宽 ⇒ 把「返回 spec 清单的函数」当成了读取器
+  ⇒ <b>反向假阳性</b>（本门是自收缩门 ⇒ 误判已接线 ⇒ 要求删登记项 ⇒ 真缺陷又被藏起来）
+  ⇒ 收紧成「函数体里必须调 <code>GetPlatform*</code>」。
+  <b>(c)</b> A8 的「直接调守卫函数」—— <b>测不出来</b>（栈里没有守卫文件那一帧）
+  ⇒ 改走<b>真入口</b> <code>writeAggRowsErr</code>（116 个调用点都走它）。
+</div>
+
+<h2>③ 门读数（全部实测）</h2>
+<table>
+  <thead><tr><th style="width:52%">命令</th><th style="width:24%">读数</th></tr></thead>
+  <tbody>
+    <tr><td class="mono">go build ./...</td><td class="mono ok">EXIT=0</td></tr>
+    <tr><td class="mono">go vet (admin/maas-billing/cmd-gateway/48h-audit)</td><td class="mono ok">EXIT=0</td></tr>
+    <tr><td class="mono">go test ./admin/</td><td class="mono ok">ok 91.8s</td></tr>
+    <tr><td class="mono">go test ./maas/billing/</td><td class="mono ok">ok 10.4s</td></tr>
+    <tr><td class="mono">go test ./internal/rowsguard/</td><td class="mono ok">ok 4.3s</td></tr>
+    <tr><td class="mono">go test ./tests/48h-audit/... （17 包）</td><td class="mono ok">EXIT=0</td></tr>
+    <tr><td class="mono">go test ./scripts/ursmcheck/ -count=1</td><td class="mono ok">ok 264.7s</td></tr>
+    <tr><td class="mono">govulncheck ./...</td><td class="mono ok">No vulnerabilities found / EXIT=0</td></tr>
+    <tr><td class="mono">scan-secrets.sh --mode=normal --baseline=…</td><td class="mono ok">EXIT=0（0 BLOCK）</td></tr>
+    <tr><td class="mono">bash tests/scan_secrets_*.sh （4 个）</td><td class="mono ok">全 PASS</td></tr>
+    <tr><td class="mono">npx vitest run （web）</td><td class="mono ok">390 files / 3926 tests passed</td></tr>
+    <tr><td class="mono">baseline-ratchet.test.ts × 3 时区</td><td class="mono ok">全绿</td></tr>
+  </tbody>
+</table>
+
+<h2>④ 遗留（移交 owner）</h2>
+<table>
+  <thead><tr><th style="width:90px">ID</th><th style="width:34%">事项</th><th>为什么不做</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><span class="sev sev-p1">B-5</span></td>
+      <td class="strong">admin 错误分类全族迁移</td>
+      <td>跨40+ 文件机械改动 ⇒ owner 决策</td>
+    </tr>
+    <tr>
+      <td><span class="sev sev-p1">洞A</span></td>
+      <td class="strong">ctx.Err()==DeadlineExceeded 未查</td>
+      <td>116 调用点里 115 个传无 deadline 的 r.Context() ⇒ 加它本身空操作 ⇒ 并入 B-5</td>
+    </tr>
+    <tr>
+      <td><span class="sev sev-p1">兄弟守卫</span></td>
+      <td class="strong">writeLookupErr(27) / writeAnalyticsQueryErr(4) / writeAnalyticsDetailErr(2 把超时变假 404)</td>
+      <td>对外 API 语义变更 ⇒ 契约决策</td>
+    </tr>
+    <tr>
+      <td><span class="sev sev-p1">载体缺口</span></td>
+      <td class="strong">.workflow/main-verify.yml 不含 scan-secrets/govulncheck/全量测试</td>
+      <td>需知 runner 预算 ⇒ 本轮无法验证</td>
+    </tr>
+    <tr>
+      <td><span class="sev sev-p2">PushProtection</span></td>
+      <td class="strong">GitHub Push Protection 仍可能对合成夹具告警</td>
+      <td>平台侧独立判定 ⇒ 需 owner unblock</td>
+    </tr>
+    <tr>
+      <td><span class="sev sev-p1">D07</span></td>
+      <td class="strong">sessionsummary 视图漏 origin_actor 投影</td>
+      <td>本轮只订正登记（wantHits 1⇒2）⇒ 未修 schema 契约 ⇒ 活接线缺陷仍在</td>
+    </tr>
+    <tr>
+      <td><span class="sev sev-p2">分支</span></td>
+      <td class="strong">2 个远端分支已被 main 完全覆盖</td>
+      <td>owner 权限动作</td>
+    </tr>
+    <tr>
+      <td><span class="sev sev-p2">211</span></td>
+      <td class="strong">211 部署追平</td>
+      <td>属部署动作</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>⑤ 本轮最值钱的两条</h2>
+
+<div class="note">
+  <b>① 「CI 红了」不是一次事件，是<b>一个持续 58 天的状态</b> —— 而它之所以能持续，
+  是因为<b>每一轮的「门读数全绿」都来自本地执行</b>。</b><br>
+  这与 L187 那条教训同族：「提交自称门读数全绿 ≠ 提交树编译绿」（那次隔了一次 rebase）。
+<b>这次隔了 58 天没人看 CI。</b>
+  判据是同一个：<b>「读数」必须来自「在跑的载体」</b>，否则它只是一段本地日志。
+</div>
+
+<div class="note">
+  <b>② 「量具有牙齿」不能靠<b>相信</b>它 —— 要靠<b>三次负控</b>把它逼出来。</b><br>
+  「判据是绿的」与「判据有牙齿」是<b>两件事</b>：前者只说明「当前没有触发它的形态」，
+  后者要靠「<b>故意制造那个形态</b>」来证明。
+</div>
+
+<h2>⑥ 诚实边界</h2>
+<ol style="font-size:14px">
+<li><b>CI 的真实执行状态无法本机复现</b> —— codeup 载体需在云效页面确认导入；本轮修的是 GitHub 镜像的 9 个红因，codeup 载体的覆盖缺口只登记。</li>
+<li><b>govulncheck 升级动了 vendor 目录</b>（54 个文件）；其中 4 个是仓内自替换路径的<b>既有漂移</b>（<code>go mod vendor</code> 顺带同步的，非本轮引入）。</li>
+<li><b>A8 的两项是零契约变更</b>，但仍属运行时语义（socket 超时 500→503），已用负控钉死，<b>未在真机/真库复验</b>。</li>
+<li><b>B-5 的量化数字与上游登记不一致</b>（实测 352 而非 319）⇒ 只登记差异，未改上游审计档。</li>
+<li><b>D07 那条活接线缺陷只订正登记、未修 schema 契约</b> ⇒ 它仍是待修的活跃缺陷。</li>
+<li><b>扫描器豁免面变了没有：变前 30 / 变后 30（凭据族）、21 / 21（地址族）⇒ 完全一致</b> ⇒ 白名单新增没有扩大豁免面。</li>
+<li>本轮<b>零生产写 / 零 schema 变更 / 零部署</b>。</li>
+<li>主工作树的 <code>bg/</code> 并行车道改动全程未碰；<code>handoff/</code> 未跟踪目录按 L158 纪律非我建不代删。</li>
+<li><b>工作期间上游从 L189 推进到 L196（7 笔）</b> ⇒ 终态树已 <b>rebase 到 L196 尖端</b>并全量复跑 ⇒ 门读数来自 rebase 后的树。</li>
+</ol>
+
+<footer>
+  生成于 2026-11-30 · 双周代码库维护与审计轮 ·
+  审计档：<code>docs/audit/2026-11-30-双周审计-CI连续58天全红根因与收口.md</code> ·
+  主档块：<code>AGENTS.md L202</code>
+</footer>
+</div>
+</body>
+</html>

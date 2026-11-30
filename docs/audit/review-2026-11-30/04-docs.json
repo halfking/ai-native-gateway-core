@@ -1,0 +1,36 @@
+{
+  "stage": "4-docs",
+  "date": "2026-11-30",
+  "root_tracked_md": 57,
+  "exact_duplicates": 0,
+  "near_duplicates": 0,
+  "moved": 0,
+  "archived": 0,
+  "new_audit_doc": "docs/audit/2026-11-30-双周审计-CI连续58天全红根因与收口.md",
+  "redacted_in_docs": {
+    "count": 15,
+    "files": [
+      "DEPLOYMENT-VERIFICATION-GUIDE.md",
+      "docs/12小时内修订审计-2026-11-19-0800.md",
+      "docs/audit/2026-11-25-最终验证报告.md",
+      "docs/audit/245-154-chase-blockers-2026-11-28.md",
+      "docs/audit/evidence/2026-11-25-0300-lane-superseded/2026-11-25-批判式审计与部署总结.html",
+      "docs/audit/evidence/2026-11-25-0300-lane-superseded/2026-11-25-部署handoff.md",
+      "docs/audit/evidence/2026-11-27-billing-deploy-superseded/245-DEPLOYMENT-FINAL-REPORT.md",
+      "docs/audit/evidence/2026-11-27-billing-deploy-superseded/245-deployment-status.md",
+      "docs/audit/handoff-2026-11-29.md",
+      "docs/audit/request-metrics-v2-campaign-summary-2026-11-28.md",
+      "docs/deployment/2026-11-27-database-correction-plan.md",
+      "docs/deployment/2026-11-27-deployment-verification-final.md",
+      "docs/fixes/2026-11-26-p0-3-status.md"
+    ],
+    "convention": "仓内既有的 <user>:<password>@<host> 占位约定（扫描器白名单已含）"
+  },
+  "generated_artifact_regenerated": [
+    "docs/audit/evidence/2026-10-21-pipefail-scope-drop-candidates.tsv"
+  ],
+  "not_touched": {
+    "root_nonstandard_md": 48,
+    "reason": "上游已登记为遗留债；其中 8 份 README.* 被 sql/schema/rls_table_count_test.go 硬编码引用 ⇒ 不可动"
+  }
+}

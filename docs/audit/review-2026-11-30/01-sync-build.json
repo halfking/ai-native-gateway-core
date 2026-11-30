@@ -1,0 +1,14 @@
+{
+  "stage": "1-sync-build",
+  "date": "2026-11-30",
+  "origin_main": "424d36dc05",
+  "github_main": "424d36dc05",
+  "divergence": "0/0",
+  "worktree": "/tmp/lgw-review-2026-11-30 (isolated, detached at origin/main)",
+  "readings": {
+    "go_build_all": {"exit": 0, "note": "vendor/github.com/shoenig warnings only"},
+    "go_vet_4pkgs": {"exit": 0},
+    "go_test_ursmcheck_baseline": {"ok": true, "duration_s": 340.0}
+  },
+  "rebase_note": "工作期间上游从 L189 推进到 L196（7 笔）⇒ 终态树已 rebase 到 424d36dc05 并全量复跑"
+}
