@@ -48,6 +48,7 @@ import {
   moduleIsAlwaysOn,
   moduleHasNoCapabilities,
   moduleRequiredDepNames,
+  moduleDangerLevelName,
   moduleDangerTone,
   modulesSourceIsKnown,
   modulesSettingsNotInitialised,
@@ -226,7 +227,7 @@ onBeforeUnmount(() => {
               <p class="mods__tail">
                 <span class="mods__tail-l">{{ t('mods.dangerLabel') }}</span>
                 <span class="mods__chip" :class="`mods__chip--${moduleDangerTone(m.danger_level)}`">
-                  {{ m.danger_level || t('mods.dangerUnknown') }}
+                  {{ moduleDangerLevelName(m.danger_level) ? t('mods.dangerLevel.' + moduleDangerLevelName(m.danger_level)!) : t('mods.dangerUnknown') }}
                 </span>
                 <span class="mods__tail-l">{{ t('mods.toggleLabel') }}</span>
                 <span class="mods__chip" :class="m.can_toggle_enabled ? 'mods__chip--muted' : 'mods__chip--warning'">

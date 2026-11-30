@@ -35,12 +35,12 @@ import { t } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
 import { formatApiError } from '@/utils/errors'
 import {
+  EXECUTION_STATUSES,
   getStats,
   listEntries,
   listExecutions,
   PLAYBOOK_SOURCES,
   type EntrySource,
-  type ExecutionStatus,
   type PlaybookEntry,
   type PlaybookExecution,
   type PlaybookStats,
@@ -109,10 +109,25 @@ function sourceLabel(s: string): string {
 }
 
 function statusLabel(s: string): string {
-  return (['running', 'success', 'failed', 'skipped'] as const).includes(s as ExecutionStatus)
+  return (EXECUTION_STATUSES as readonly string[]).includes(s)
     ? t(`ep.status.${s}`)
     : s
 }
+
+/** ★ `pending_unknown` 是**按错误类型分桶**的计数（后端 `map[string]int`）⇒ 展示总数。 */
+const pendingUnknownBuckets = computed(() => {
+  const buckets = stats.value?.pending_unknown
+  if (!buckets) return [] as Array<[string, number]>
+  return Object.entries(buckets).sort((a, b) => b[1] - a[1])
+})
+const pendingUnknownTotal = computed(() => {
+  const buckets = pendingUnknownBuckets.value
+  if (buckets.length === 0) return undefined
+  return buckets.reduce((sum, [, count]) => sum + count, 0)
+})
+const pendingUnknownDetail = computed(() =>
+  pendingUnknownBuckets.value.map(([type, count]) => `${type}: ${count}`).join(' · ')
+)
 </script>
 
 <template>
@@ -143,7 +158,7 @@ function statusLabel(s: string): string {
         <li class="ep__kv"><span>{{ t('ep.stats.enabledEntries') }}</span><b>{{ stats.enabled_entries ?? '—' }}</b></li>
         <li class="ep__kv"><span>{{ t('ep.stats.autoExecuteEntries') }}</span><b>{{ stats.auto_execute_entries ?? '—' }}</b></li>
         <li class="ep__kv"><span>{{ t('ep.stats.executionsTotal') }}</span><b>{{ stats.executions?.total ?? '—' }}</b></li>
-        <li class="ep__kv"><span>{{ t('ep.stats.pendingUnknown') }}</span><b>{{ stats.pending_unknown ?? '—' }}</b></li>
+        <li class="ep__kv"><span>{{ t('ep.stats.pendingUnknown') }}</span><b data-testid="ep-stats-pending" :title="pendingUnknownDetail">{{ pendingUnknownTotal ?? '—' }}</b></li>
       </ul>
       <p class="ep__msg" data-testid="ep-engine-state">
         {{ t('ep.stats.engineState') }}：{{ stats.engine_wired ? t('ep.stats.engineOn') : t('ep.stats.engineOff') }}

@@ -3437,6 +3437,7 @@ export const enUS = {
     categoryLabel: 'Category',
     dangerLabel: 'Danger',
     dangerUnknown: 'not declared',
+    dangerLevel: { safe: 'Safe', warning: 'Warning', dangerous: 'Dangerous', breaking: 'Breaking' },
     toggleLabel: 'Toggleable',
     canToggleYes: 'yes',
     canToggleNo: 'no (blocked by deps)',
@@ -4388,7 +4389,7 @@ sctx: {
     filter: { source: 'Entry source', enabled: 'Enabled state', all: 'All', enabledOnly: 'Enabled only', disabledOnly: 'Disabled only' },
     source: { seed: 'Seed', manual: 'Manual', pi_analysis: 'PI analysis', refinement: 'Refinement' },
     plan: { script: 'Script plan', api: 'API plan', prompt: 'Prompt plan' },
-    status: { running: 'Running', success: 'Success', failed: 'Failed', skipped: 'Skipped' },
+    status: { succeeded: 'Succeeded', failed: 'Failed', skipped: 'Skipped', awaiting_approval: 'Awaiting approval', no_action: 'No action' },
     trigger: { standard: 'Standard', auto_analyze: 'Auto analysis', manual: 'Manual', refinement: 'Refinement' },
     stats: {
       title: 'Stats & wiring',

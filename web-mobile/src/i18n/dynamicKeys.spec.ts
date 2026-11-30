@@ -176,11 +176,13 @@ const DYNAMIC_KEYS: Array<[prefix: string, suffixes: readonly string[]]> = [
   //   四个拼接前缀，后缀全部是**前端闭合常量**：
   //   · plan    —— api/errorPlaybook.ts PLAYBOOK_PLAN_KINDS（schema 995 CHECK 同集）
   //   · source  —— 同上 PLAYBOOK_SOURCES（schema 995 CHECK 同集）
-  //   · status  —— 同上 EXECUTION_STATUSES（engine.go 写入侧）
+  //   · status  —— 同上 EXECUTION_STATUSES（playbook.go:58-62 的常量集）
   //   · trigger —— 同上 TRIGGER_SOURCES（schema 995 CHECK 同集）
   ['ep.plan.', ['script', 'api', 'prompt']], // PLAYBOOK_PLAN_KINDS
   ['ep.source.', ['seed', 'manual', 'pi_analysis', 'refinement']], // PLAYBOOK_SOURCES
-  ['ep.status.', ['running', 'success', 'failed', 'skipped']], // EXECUTION_STATUSES
+  ['ep.status.', ['succeeded', 'failed', 'skipped', 'awaiting_approval', 'no_action']], // EXECUTION_STATUSES
+  // ★ L210：模块危险档位名（后端 settings.DangerLevel 0..3 ⇒ safe/warning/dangerous/breaking）
+  ['mods.dangerLevel.', ['safe', 'warning', 'dangerous', 'breaking']], // SETTINGS_DANGER_LEVELS
   ['ep.trigger.', ['standard', 'auto_analyze', 'manual', 'refinement']], // TRIGGER_SOURCES
   ['statisticsHelp.pages.', ['usage.title', 'usage.context', 'usageEnhanced.title', 'usageEnhanced.context', 'usageTrendSeries.title', 'usageTrendSeries.context', 'reportRollup.title', 'reportRollup.context', 'reconciliation.title', 'reconciliation.context', 'cacheState.title', 'cacheState.context', 'logs.title', 'logs.context', 'sessionAudit.title', 'sessionAudit.context', 'sessionsOnline.title', 'sessionsOnline.context', 'sessionAnalytics.title', 'sessionAnalytics.context', 'requestDetail.title', 'requestDetail.context']], // HyperApp.vue 模板拼接 + StatisticsHelpSheet 的 .title/.context，页名取 statisticsHelpRoutes.ts（闭合）
   // ── ② 区结束 ──────────────────────────────────────────────────────────
@@ -203,7 +205,7 @@ const OPEN_PREFIXES: readonly string[] = [
  * ★ 生成键总数（本批钉死）。改了 DYNAMIC_KEYS 的后缀集就会动它 ⇒ ⑥-6 会红。
  * ⚠️ 红了不许直接改数字：先重量一遍，确认是真的增减。
  */
-const GENERATED_KEY_TOTAL = 376 // 2026-11-27 非管理员菜单重构轮：372（合并基线）+ 4（本轮新增「数据运维」→「系统设置」组名转译键：nav.group.dataOps→nav.group.systemSettings，zh/en 两语种各 2 键）
+const GENERATED_KEY_TOTAL = 381 // 2026-12-01 L210：377 ＋ 4（mods.dangerLevel 四档）｜ 2026-12-01 L210：376 ＋ 1（ep.status 闭集由 4 值改 5 值，后端 playbook.go:58-62）｜2026-11-27 非管理员菜单重构轮：372（合并基线）+ 4（本轮新增「数据运维」→「系统设置」组名转译键：nav.group.dataOps→nav.group.systemSettings，zh/en 两语种各 2 键）
 
 describe('动态 i18n 键在两侧词典里都存在', () => {
   for (const [prefix, suffixes] of DYNAMIC_KEYS) {
