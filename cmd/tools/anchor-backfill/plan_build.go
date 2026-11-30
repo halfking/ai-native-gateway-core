@@ -27,6 +27,15 @@ func repoRoot() (string, error) {
 	return "", fmt.Errorf("找不到仓根（go.mod）")
 }
 
+// planPhaseFn 是「生成某个阶段的补锚计划」的函数签名（★ 供测试注入替身 ★）。
+//
+// ★★★ **★ 为什么把阶段生成器做成参数（★ 2026-12-01 审计轮 F6 修 ★）★★★：
+//
+//	★ F6 的本质是「**阶段选错了**」⇒ ★ 而阶段选择**纯靠 repoRoot 里的真实数据**才能观察到 ★
+//	★ ⇒ ★ 若不注入 ⇒ ★ 测试要么改真仓（★ 不可 ★）、★ 要么只能测一个**恒真的**纯函数 ★
+//	★ ⇒ ⇒ ★ 注入替身 ⇒ ★ 测试能**精确断言**「选了哪个阶段、选了哪些编辑」★
+type planPhaseFn func(routeFilter string, pathPhase bool) (*Plan, error)
+
 // buildPlan 生成补锚计划（★ **两阶段** ★）。
 //
 // ★★ **为什么必须两阶段（★ 本轮实测撞出来的顺序问题 ★★）★★
@@ -35,14 +44,29 @@ func repoRoot() (string, error) {
 //	  「路径不可解析」⇒ ★ **根本走不到锚判定** ★
 //	★ ⇒ ★ 所以「先补锚、后补路径」是**无效的** ⇒ ★ 必须「**先补路径 → 重扫 → 再补锚**」★★
 func buildPlan(routeFilter string) (*Plan, error) {
+	return buildPlanWith(buildPlanPhase, routeFilter)
+}
+
+// buildPlanWith 是 buildPlan 的**阶段生成器可注入**版本（★ 供测试断言阶段选择 ★）。
+func buildPlanWith(phase planPhaseFn, routeFilter string) (*Plan, error) {
+	// ★★★ **★ F6 修（★ 2026-12-01 审计轮 ★）★★★ ★★★
+	//
+	//	★ **原实现**：★ 阶段 ① **无条件先跑**、★ 然后在
+	//	★   `routeFilter != "" && routeFilter != "R4"` 时 **return p1**（★ 阶段 ① 的计划 ★）★
+	//	★ ⇒ ★ 但阶段 ① **只有 R4 块**（★ 路径补全 ★）⇒ ★ 而 R4 块对 R1/R2/R3 是**关**的 ★
+	//	★ ⇒ ★ p1 **恒为空** ⇒ ★ `--route=R1/R2/R3` **恒返回 0 条计划且 exit 0** ★
+	//	★ ⇒ ★ 且阶段 ②（★ R1/R2/R3 真正所在的阶段 ★）**从未执行** ★
+	//	★ ⇒ ★ ★★ **后果**：★ 使用者按 `--help` 跑 `--route=R1` ⇒ ★ 得到「0 处」＋ exit 0 ★
+	//	★   ⇒ ★ 误以为「该路线无事可做」⇒ ★ 而真相是「这条路线**从未被执行**」★★
+	//	★ ⇒ ⇒ ★ **正确形态**：★ R1/R2/R3 **只跑阶段 ②**、★ 并**返回阶段 ② 的计划** ★
+	if routeNeedsOnlyAnchorPhase(routeFilter) {
+		// ── 只跑 R1/R2/R3 ⇒ ★ 跳过阶段 ①（★ 保持路线隔离 ★）、★ 直接出阶段 ② 的计划 ★
+		return phase(routeFilter, false)
+	}
 	// ── 阶段 ①：路径补全（R4）──
-	p1, err := buildPlanPhase(routeFilter, true)
+	p1, err := phase(routeFilter, true)
 	if err != nil {
 		return nil, err
-	}
-	if routeFilter != "" && routeFilter != "R4" {
-		// ★ 只跑某条路线时 ⇒ 不做阶段 ①（★ 保持路线隔离 ★）。
-		return p1, nil
 	}
 	// ★ 阶段 ① 的结果要**落盘**才看得见（★ 因为阶段 ② 要重扫 ★）。
 	// ★ dry-run 时不能落盘 ⇒ ⇒ 阶段 ② 在 dry-run 下**只跑 R4**（★ 保持「未改文件」的诚实 ★）。
@@ -55,7 +79,7 @@ func buildPlan(routeFilter string) (*Plan, error) {
 		}
 	}
 	// ── 阶段 ②：补锚（R1 / R2 / R3）──
-	p2, err := buildPlanPhase(routeFilter, false)
+	p2, err := phase(routeFilter, false)
 	if err != nil {
 		return nil, err
 	}
@@ -77,6 +101,19 @@ func buildPlan(routeFilter string) (*Plan, error) {
 	}
 	merged.Planned = len(merged.Edits)
 	return merged, nil
+}
+
+// routeNeedsOnlyAnchorPhase 判断某条 routeFilter 是否**只跑阶段 ②**（★ 不跑阶段 ① ★）。
+//
+// ★★ **★ 为什么是这个判据（★ F6 修 ★）★★：
+//
+//	★ **R1 / R2 / R3 是「补锚」路线** ⇒ ★ 它们住在**阶段 ②** ★
+//	★ **R4 是「补路径」路线** ⇒ ★ 它住在**阶段 ①** ★
+//	★ **空 ＝ 全跑** ⇒ ★ 两阶段都跑 ★
+//	★ ⇒ ⇒ ★ 所以「只跑 R1/R2/R3」的正确形态是「**只跑阶段 ②**」★
+//	★ ⇒ ★ 而**不是**「跑阶段 ① 然后把阶段 ① 的空计划返回」（★ 原实现的错 ★）★★
+func routeNeedsOnlyAnchorPhase(routeFilter string) bool {
+	return routeFilter != "" && routeFilter != "R4"
 }
 
 // dryRunMode 是全局的 dry-run 开关（★ 由 `main` 设置 ★）。
@@ -380,6 +417,13 @@ func buildPlanPhase(routeFilter string, pathPhase bool) (*Plan, error) {
 	for _, e := range plan.Edits {
 		plan.RouteCount[e.Route]++
 	}
+	// ★★ **计划数必须**在这里就落定**（★ F6 修 ★）★★
+	//
+	//	★ 原实现在 `buildPlan` 的两条分支里**分别**赋值 ⇒ ★
+	//	★ `--route=R1/R2/R3` 那条早返回路径**没有赋值** ⇒ ★ `Planned` 恒为 0 ★
+	//	★ ⇒ ★ main 的「全跳过即 exit 2」守卫靠 `plan.Planned > 0` 起作用 ⇒ ★
+	//	★   ⇒ ★ 那条路径上**守卫恒不触发** ★
+	plan.Planned = len(plan.Edits)
 	return plan, nil
 }
 
@@ -437,7 +481,18 @@ func applyPlan(plan *Plan) (int, int, error) {
 		return 0, 0, err
 	}
 	srcRoot := filepath.Join(root, filepath.FromSlash(lineanchorguard.SourceRoot))
+	return applyPlanIn(srcRoot, plan)
+}
 
+// applyPlanIn 是 applyPlan 的**源根可注入**版本（★ 供测试构造夹具 ★）。
+//
+// ★★★ **★ 为什么必须抽出来（★ 2026-12-01 审计轮 F5 修 ★）★★★：
+//
+//	★ 「跳过数」的准确性**必须能被测试证伪** ★
+//	★ ⇒ ★ 若 applyPlan 内部自己算 repoRoot ⇒ ★ 测试只能跑真实仓 ★
+//	★ ⇒ ★ 真实仓里「行号越界」这类夹具**造不出来**（★ 会改到真文件 ★）★
+//	★ ⇒ ⇒ ★ 把源根做成参数 ⇒ ★ 测试能在**临时目录**里造出越界夹具 ★
+func applyPlanIn(srcRoot string, plan *Plan) (int, int, error) {
 	// ★ 按文件聚合（★ 逐文件改 ⇒ ★ 避免行号漂移 ★）。
 	byFile := map[string][]Edit{}
 	for _, e := range plan.Edits {
@@ -472,12 +527,20 @@ func applyPlan(plan *Plan) (int, int, error) {
 		for _, e := range edits {
 			li := e.Line - 1
 			if li < 0 || li >= len(lines) {
+				// ★★★ **★ F5 修（★ 2026-12-01 审计轮 ★）★★ ★
+				//
+				//	★ 这一条原来**既不落地、★ 也不计数** ⇒ ★ 若**全部**编辑都走这条路 ★
+				//	★ ⇒ ★ `total == 0` **且** `skipped == 0` ⇒ ★
+				//	★   ⇒ ★ 「全跳过即 exit 2」的守卫**不触发** ⇒ ★ **静默失败原样复现** ★
+				skipped++
 				continue
 			}
 			line := lines[li]
 			if e.AppendAnchor {
 				// ★ 追加：★ 在**指定插入点**加 ` 锚`（★ 用反引号包住 ⇒ ★ 与 R1 同形 ★）。
 				if e.Col < 0 || e.Col > len(line) {
+					// ★★★ **★ F5 修：★ 同上、★ 这条原来也不计数 ★**
+					skipped++
 					continue
 				}
 				lines[li] = line[:e.Col] + " `" + e.Anchor + "`" + line[e.Col:]
