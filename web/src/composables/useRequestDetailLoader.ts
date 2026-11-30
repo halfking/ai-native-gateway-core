@@ -14,6 +14,7 @@ import {
 } from '../api/dispatch'
 import { getSessionSnapshot } from '../api/sessions_v2'
 import { getRequestJourney, type RequestJourney, type RequestJourneyEvent, type RequestJourneyEventType } from '../api/request-journeys'
+import { BoundedCache } from '../lib/boundedCache'
 
 export type DetailSection =
   | 'overview'
@@ -49,7 +50,6 @@ export type RequestDetailAttempt = WaterfallAttempt & {
 }
 
 interface CacheEntry {
-  at: number
   log: RequestLogDetail | null
   unified: UnifiedRequestDetail | null
   bodiesLoaded: boolean
@@ -59,16 +59,20 @@ interface CacheEntry {
   sessionSnap: Record<string, unknown> | null
 }
 
-const cache = new Map<string, CacheEntry>()
+/**
+ * 缓存容量上限。此前只有 TTL 没有容量上限：TTL 是惰性的——只有再次访问
+ * 同一个 requestId 时才清除过期条目 ⇒ 从未被再次访问的 requestId 永久驻留。
+ * requestId 是高基数 key（每次请求新生成），长会话内 Map 无界增长。
+ */
+const CACHE_MAX_ENTRIES = 200
+
+const cache = new BoundedCache<string, CacheEntry>({
+  maxEntries: CACHE_MAX_ENTRIES,
+  ttlMs: CACHE_TTL_MS,
+})
 
 function cacheGet(id: string): CacheEntry | null {
-  const e = cache.get(id)
-  if (!e) return null
-  if (Date.now() - e.at > CACHE_TTL_MS) {
-    cache.delete(id)
-    return null
-  }
-  return e
+  return cache.get(id) ?? null
 }
 
 function cachePut(id: string, patch: Partial<CacheEntry>) {
@@ -84,7 +88,6 @@ function cachePut(id: string, patch: Partial<CacheEntry>) {
   // previous value. The schema co-located below makes it impossible to add
   // a new CacheEntry field without declaring its default.
   const next: CacheEntry = {
-    at: Date.now(),
     log: patch.log !== undefined ? patch.log : (prev?.log ?? null),
     unified: patch.unified !== undefined ? patch.unified : (prev?.unified ?? null),
     bodiesLoaded: patch.bodiesLoaded !== undefined ? patch.bodiesLoaded : (prev?.bodiesLoaded ?? false),
