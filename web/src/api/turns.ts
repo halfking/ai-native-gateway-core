@@ -153,7 +153,13 @@ export interface TurnsFilterOptions {
   models: string[]
   providers: string[]
   status_codes: string[]
-  api_keys: TurnsAPIKeyOption[]
+  // ★ 后端**不提供**该维度（★ admin/turns_filter_options.go 的
+  //   TurnsFilterOptionsResponse 只有上面 8 个字段 ★）⇒ ⇒ 它必须可选
+  //   ⇒ ★ 声明成必填、就是「承诺了后端没有的能力」★
+  //   ⇒ ★ 现存两处消费（★ TurnsFilterBar 的 API Key 下拉 ＋ TurnsFilterOptionsView
+  //   的表格 ★）**恒为空** ⇒ ★ 是否补后端维度 / 是否移除这两处恒空 UI
+  //   ⇒ ⇒ **登记为 owner 决策项、★ 本轮不代裁决** ★
+  api_keys?: TurnsAPIKeyOption[]
 }
 
 export interface TurnsSessionsParams {

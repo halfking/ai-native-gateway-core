@@ -32,6 +32,22 @@
 //	★ **不含行号** ⇒ ★ 文件增删行不会让任何判据失效 ★
 //	★ ⇒ ★ 只有「契约真的变了」才会红 ⇒ ★★ 而那正是**应该被看见**的变化 ★★
 //
+// ★★ **C9／C10：★ 「按端点」的通用契约门（★ L222 轮新增 ★）★★
+//
+//	★ C1–C8 是**逐个手写**的具体契约点（★ 执行状态集／pending_unknown 类型／… ★）
+//	★ C9／C10 是**按端点**登记的通用形态：
+//	  ★ **C9（前端侧）**：★ 前端声明的字段必须落在 Go 的响应形状里 ★
+//	    ★ ① 必填字段 ⊆ Go 的**必然返回**键集（★ 否则运行时恒 undefined ★）
+//	    ★ ② （必填 ＋ 可选）\ 死字段豁免 ⊆ Go 的**可能返回**键集（★ 死声明 ★）
+//	  ★ **C10（Go 侧）**：★ 登记的 Go 真值必须与 Go 源码**逐字一致** ★
+//
+//	★★ **★ 为什么 C10 不可省（★ 本轮实测的核心教训 ★）★★：
+//
+//	★ C9 首版的 Go 真值是「**手写登记**」、★ 而那份登记是**照抄自动提取结果**的 ★
+//	★ ⇒ ★ 自动提取把**嵌套键**当成了顶层键（★ `last_error_at` ★）★
+//	★ ⇒ ⇒ ★ **登记包庇了一处真漂移** ★
+//	★ ⇒ ⇒ ★★ **人工声明必须被机器验证** ⇒ ★★ 人工可复核 ＋ 机器可校验 ★★ ★
+//
 // ★★ **诚实边界（★ 不许把「不判」读成「对」）★★
 //
 //	★ ① 本门用**行级正则**提取常量与类型（★ 非 AST ★）⇒ ★ 只能覆盖
@@ -40,6 +56,8 @@
 //	  （★ 例如前端把 `danger_level` 声明对了、但渲染时仍拿它当字符串比较 ★
 //	  ⇒ ★★ 那类要靠前端判据与人工核对 ★★）。
 //	★ ③ 本门只覆盖**已在本轮登记并修复**的契约点 ⇒ ★ 不是全仓契约的完备性证明。
+//	★ ④ C9／C10 只登记了**四个端点**（★ 逐条人工核对过 ★）⇒ ★★ 其余端点**未覆盖** ★★
+//	  ⇒ ★ 「已登记的四条一致」**不等于**「全仓一致」★★（★ 别把局部绿灯当全绿 ★）
 package frontendcontractguard
 
 import (
@@ -79,14 +97,16 @@ func (v Violation) String() string {
 
 // CheckID 取值（★ 稳定键 ★）。
 const (
-	CheckExecutionStatuses  = "C1-execution-statuses"
-	CheckPendingUnknownType = "C2-pending-unknown-type"
-	CheckCostTrendGroupBys  = "C3-cost-trend-group-bys"
-	CheckDangerLevelType    = "C4-danger-level-type"
-	CheckKeyWriteMethod     = "C5-key-write-method"
-	CheckPayloadKeysParity  = "C6-ops-overview-payload-keys"
-	CheckDataPlaneKeys      = "C7-ops-overview-data-plane-keys"
-	CheckStatSubShapes      = "C8-ops-overview-stat-shapes"
+	CheckExecutionStatuses     = "C1-execution-statuses"
+	CheckPendingUnknownType    = "C2-pending-unknown-type"
+	CheckCostTrendGroupBys     = "C3-cost-trend-group-bys"
+	CheckDangerLevelType       = "C4-danger-level-type"
+	CheckKeyWriteMethod        = "C5-key-write-method"
+	CheckPayloadKeysParity     = "C6-ops-overview-payload-keys"
+	CheckDataPlaneKeys         = "C7-ops-overview-data-plane-keys"
+	CheckStatSubShapes         = "C8-ops-overview-stat-shapes"
+	CheckEndpointContracts     = "C9-endpoint-contracts"
+	CheckEndpointContractTruth = "C10-endpoint-contract-truth"
 )
 
 // 判据涉及的文件（★ 相对仓根 ★）。
@@ -104,6 +124,14 @@ const (
 	FileGoUsageEnhanced     = "admin/usage_enhanced.go"
 	FileGoSettingsSpec      = "settings/spec.go"
 	FileGoOpsOverview       = "admin/ops_overview.go"
+	// ★ C9「端点契约登记表」涉及的前端声明文件（★ 相对仓根 ★）★
+	FileDesktopMemora = "web/src/api/memora.ts"
+	FileDesktopProxy  = "web/src/api/proxy.ts"
+	FileDesktopTurns  = "web/src/api/turns.ts"
+	// ★ C9/C10 涉及的 Go 真源文件（★ 相对仓根 ★）★
+	FileGoMemoraHandlers     = "admin/memora_handlers.go"
+	FileGoProxy              = "admin/proxy.go"
+	FileGoTurnsFilterOptions = "admin/turns_filter_options.go"
 )
 
 var (
@@ -427,6 +455,8 @@ func (r *Repo) Check() ([]Violation, error) {
 		r.checkPayloadKeysParity,
 		r.checkDataPlaneKeys,
 		r.checkStatSubShapes,
+		r.checkEndpointContracts,
+		r.checkEndpointContractTruth,
 	} {
 		vs, err := fn()
 		if err != nil {

@@ -93,7 +93,14 @@ export interface ProxyStatus {
 
 export interface ProxyHealthCheckResult {
   ok: boolean
-  status_code?: number
+  // ★ status_code：**三个端点都不返回它**（★ admin/proxy.go ★）
+  //   · POST /api/proxy/nodes/{id}/health-check ⇒ {ok,id,dialable,status,response_time_ms,health_status,error?}
+  //     （★ 协议不可拨号时另返回 {ok,id,dialable,reason,detail} ★）
+  //   · POST /api/proxy/health-check-all       ⇒ {ok,total,ok_count,failed_count,skipped,avg_latency_ms,max_latency_ms}
+  //   · POST /api/proxy/subscriptions/{id}/health-check ⇒ 同上 + subscription_id
+  //   ⇒ ⇒ **原声明是纯死声明** ⇒ ★ 本轮随契约对齐删除 ★
+  // ★ response_time_ms／error：**只有逐节点端点返回**（★ 批量与订阅没有 ★）
+  //   ⇒ 它们必须可选（★ 已可选 ★）—— ★ 这不是漂移、★ 是「一份声明服务三种形状」的必然结果 ★
   response_time_ms?: number
   error?: string
   total?: number
