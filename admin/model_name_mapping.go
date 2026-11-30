@@ -408,7 +408,7 @@ func (h *Handler) syncModelNameMappings(w http.ResponseWriter, r *http.Request) 
 	`)
 	if err != nil {
 		slog.Warn("sync model_name_mapping from provider_models failed", "error", err)
-		writeInternalErr(w, "sync failed", err)
+		writeInternalWriteErr(w, "sync failed", err)
 		return
 	}
 

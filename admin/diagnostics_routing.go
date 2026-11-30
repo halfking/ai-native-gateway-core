@@ -334,7 +334,7 @@ func (h *Handler) handleRoutingBlockedFix(w http.ResponseWriter, r *http.Request
 		      OR consecutive_failures > 0
 		  )
 	`, req.ProviderID); err != nil {
-		writeInternalErr(w, "credential reset failed", err)
+		writeInternalWriteErr(w, "credential reset failed", err)
 		return
 	}
 
@@ -351,7 +351,7 @@ func (h *Handler) handleRoutingBlockedFix(w http.ResponseWriter, r *http.Request
 		  AND c.provider_id = $1
 		  AND (cmb.available IS NOT TRUE OR cmb.unavailable_reason IS NOT NULL)
 	`, req.ProviderID); err != nil {
-		writeInternalErr(w, "binding reset failed", err)
+		writeInternalWriteErr(w, "binding reset failed", err)
 		return
 	}
 
@@ -368,7 +368,7 @@ func (h *Handler) handleRoutingBlockedFix(w http.ResponseWriter, r *http.Request
 		  AND c.provider_id = $1
 		  AND mps.state IN ('broken_confirmed', 'recovering', 'unknown', 'suspicious', 'failing')
 	`, req.ProviderID); err != nil {
-		writeInternalErr(w, "probe state reset failed", err)
+		writeInternalWriteErr(w, "probe state reset failed", err)
 		return
 	}
 

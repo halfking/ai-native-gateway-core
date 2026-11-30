@@ -193,7 +193,7 @@ func (h *AdminHandler) ResolveEvent(c *echo.Context) error {
 func (h *AdminHandler) GetDashboardStats(c *echo.Context) error {
 	stats, err := h.store.GetDashboardStats(c.Request().Context())
 	if err != nil {
-		return writeInternalErr(c, "load dashboard stats failed", err)
+		return writeInternalWriteErr(c, "load dashboard stats failed", err)
 	}
 
 	return c.JSON(http.StatusOK, stats)

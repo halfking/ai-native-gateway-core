@@ -503,7 +503,7 @@ func (h *Handler) handleUserStats(w http.ResponseWriter, r *http.Request, id int
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "commit user stats snapshot", err)
+		writeInternalWriteErr(w, "commit user stats snapshot", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, resp)

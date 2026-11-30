@@ -96,7 +96,7 @@ func (h *Handler) handleMarkBillPaid(w http.ResponseWriter, r *http.Request) {
 		if err.Error() == "bill not found or already paid" {
 			writeError(w, http.StatusNotFound, err.Error())
 		} else {
-			writeInternalErr(w, "failed to mark bill as paid", err)
+			writeInternalWriteErr(w, "failed to mark bill as paid", err)
 		}
 		return
 	}
@@ -179,7 +179,7 @@ func (h *Handler) handleVoidBill(w http.ResponseWriter, r *http.Request) {
 		if err.Error() == "bill not found or cannot be voided (must be in issued status)" {
 			writeError(w, http.StatusBadRequest, err.Error())
 		} else {
-			writeInternalErr(w, "failed to void bill", err)
+			writeInternalWriteErr(w, "failed to void bill", err)
 		}
 		return
 	}
@@ -260,7 +260,7 @@ func (h *Handler) handleBatchMarkBillsPaid(w http.ResponseWriter, r *http.Reques
 	succeeded, failed, err := svc.BatchMarkBillsPaid(r.Context(), payments, req.PaymentMethod, actionBy)
 
 	if err != nil {
-		writeInternalErr(w, "batch operation failed", err)
+		writeInternalWriteErr(w, "batch operation failed", err)
 		return
 	}
 

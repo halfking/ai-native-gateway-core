@@ -320,7 +320,7 @@ func (h *Handler) createSubjectModelPolicy(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "commit failed", err)
+		writeInternalWriteErr(w, "commit failed", err)
 		return
 	}
 
@@ -384,7 +384,7 @@ func (h *Handler) patchSubjectModelPolicy(w http.ResponseWriter, r *http.Request
 	//nolint:errcheck // deferred rollback, best-effort
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, `SELECT set_config('app.current_admin', $1, true)`, createdBy); err != nil {
-		writeInternalErr(w, "set tx GUC failed", err)
+		writeInternalWriteErr(w, "set tx GUC failed", err)
 		return
 	}
 
@@ -409,7 +409,7 @@ func (h *Handler) patchSubjectModelPolicy(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "commit failed", err)
+		writeInternalWriteErr(w, "commit failed", err)
 		return
 	}
 
@@ -431,7 +431,7 @@ func (h *Handler) deleteSubjectModelPolicy(w http.ResponseWriter, r *http.Reques
 	}
 	n, err := h.softDeleteSubjectPolicy(scope, subjectID, id, deletedBy, false)
 	if err != nil {
-		writeInternalErr(w, "delete failed", err)
+		writeInternalErr(w, "delete policy failed", err)
 		return
 	}
 	if n == 0 {

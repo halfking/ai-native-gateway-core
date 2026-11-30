@@ -299,7 +299,7 @@ func (h *Handler) createTenantModelPolicy(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "commit failed", err)
+		writeInternalWriteErr(w, "commit failed", err)
 		return
 	}
 
@@ -383,7 +383,7 @@ func (h *Handler) patchTenantModelPolicy(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "commit failed", err)
+		writeInternalWriteErr(w, "commit failed", err)
 		return
 	}
 
@@ -447,7 +447,7 @@ func (h *Handler) deleteTenantModelPolicy(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "commit failed", err)
+		writeInternalWriteErr(w, "commit failed", err)
 		return
 	}
 
@@ -507,7 +507,7 @@ func (h *Handler) undeleteTenantModelPolicy(w http.ResponseWriter, r *http.Reque
 		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NOT NULL
 	`, id, tenantCode)
 	if err != nil {
-		writeInternalWriteErr(w, "undelete failed", err)
+		writeInternalWriteErr(w, "undelete policy failed", err)
 		return
 	}
 	if tag.RowsAffected() == 0 {
@@ -515,7 +515,7 @@ func (h *Handler) undeleteTenantModelPolicy(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "commit failed", err)
+		writeInternalWriteErr(w, "commit failed", err)
 		return
 	}
 

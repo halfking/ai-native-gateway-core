@@ -232,7 +232,7 @@ func (h *PeakHandlers) handleApply(w http.ResponseWriter, r *http.Request) {
 		UPDATE credentials SET concurrency_limit = $1, updated_at = NOW()
 		WHERE id = $2
 	`, req.NewLimit, req.CredentialID); err != nil {
-		writeInternalTextErr(w, "internal error (see server logs)", err)
+		writeInternalWriteTextErr(w, "update peak stats failed", err)
 		return
 	}
 	_, _ = h.db.Exec(ctx, `

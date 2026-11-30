@@ -73,7 +73,7 @@ func (h *Handler) setIdentityPoolMax(w http.ResponseWriter, r *http.Request) {
 			updated_at = now()
 	`, newMax); err != nil {
 		slog.Error("setIdentityPoolMax persist failed", "error", err)
-		writeInternalErr(w, "persist failed", err)
+		writeInternalWriteErr(w, "persist failed", err)
 		return
 	}
 

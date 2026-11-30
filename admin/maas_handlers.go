@@ -104,7 +104,7 @@ func (h *Handler) handleMaasSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := svc.UpdateSettings(r.Context(), body); err != nil {
-			writeInternalWriteErr(w, "internal error (see server logs)", err)
+			writeInternalWriteErr(w, "update settings failed", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -260,7 +260,7 @@ func (h *Handler) handleMaasModelRateByID(w http.ResponseWriter, r *http.Request
 				writeError(w, http.StatusNotFound, "no custom rate for model")
 				return
 			}
-			writeInternalWriteErr(w, "internal error (see server logs)", err)
+			writeInternalWriteErr(w, "delete model rate failed", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -292,7 +292,7 @@ func (h *Handler) handleMaasModelRateBatch(w http.ResponseWriter, r *http.Reques
 	}
 	updated, err := svc.BatchUpsertModelRates(r.Context(), req.Updates)
 	if err != nil {
-		writeInternalErr(w, "internal error (see server logs)", err)
+		writeInternalWriteErr(w, "batch upsert model rates failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"updated": updated})
@@ -323,7 +323,7 @@ func (h *Handler) handleMaasModelRateBatchReset(w http.ResponseWriter, r *http.R
 	}
 	updated, err := svc.BatchResetModelRates(r.Context(), req.Items)
 	if err != nil {
-		writeInternalErr(w, "internal error (see server logs)", err)
+		writeInternalWriteErr(w, "batch reset model rates failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"updated": updated})
@@ -355,7 +355,7 @@ func (h *Handler) handleMaasModelRateBatchFillGlobal(w http.ResponseWriter, r *h
 	}
 	written, err := svc.BatchFillGlobalModelRates(r.Context(), req.Items)
 	if err != nil {
-		writeInternalErr(w, "internal error (see server logs)", err)
+		writeInternalWriteErr(w, "batch fill global model rates failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"updated": written})
@@ -505,7 +505,7 @@ func (h *Handler) handleMaasTenantAdmin(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if err := svc.AdjustCredits(r.Context(), tenantCode, body.Amount, body.Note); err != nil {
-			writeInternalWriteErr(w, "internal error (see server logs)", err)
+			writeInternalWriteErr(w, "adjust credits failed", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -523,7 +523,7 @@ func (h *Handler) handleMaasTenantAdmin(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if err := svc.GrantCredits(r.Context(), tenantCode, body.GrantedCredits, body.Note); err != nil {
-			writeInternalWriteErr(w, "internal error (see server logs)", err)
+			writeInternalWriteErr(w, "grant credits failed", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -905,7 +905,7 @@ func (h *Handler) handleAdminMaasPlanByIDPatch(w http.ResponseWriter, r *http.Re
 			writeError(w, http.StatusNotFound, "plan not found")
 			return
 		}
-		writeInternalWriteErr(w, "internal error (see server logs)", err)
+		writeInternalWriteErr(w, "set plan enabled failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -961,7 +961,7 @@ func (h *Handler) handleAdminMaasTopupByIDPatch(w http.ResponseWriter, r *http.R
 			writeError(w, http.StatusNotFound, "package not found")
 			return
 		}
-		writeInternalWriteErr(w, "internal error (see server logs)", err)
+		writeInternalWriteErr(w, "set topup package enabled failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -1017,7 +1017,7 @@ func (h *Handler) handleMaasMarketPriceOverview(w http.ResponseWriter, r *http.R
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	items, err := svc.MarketPriceOverview(r.Context(), q.Get("q"), q.Get("resolved") == "true", limit)
 	if err != nil {
-		writeInternalErr(w, "internal error (see server logs)", err)
+		writeInternalWriteErr(w, "market price overview failed", err)
 		return
 	}
 	syncRuns, err := svc.MarketPriceSyncRuns(r.Context(), 3)
@@ -1042,7 +1042,7 @@ func (h *Handler) handleMaasMarketPriceSyncStatus(w http.ResponseWriter, r *http
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	items, err := svc.MarketPriceSyncRuns(r.Context(), limit)
 	if err != nil {
-		writeInternalErr(w, "internal error (see server logs)", err)
+		writeInternalWriteErr(w, "market price sync failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})

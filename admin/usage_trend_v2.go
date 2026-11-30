@@ -241,7 +241,7 @@ func (h *Handler) writeUsageRankingsV2(ctx context.Context, w http.ResponseWrite
 		response["top_"+group] = entries
 	}
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "request metrics rankings commit failed", err)
+		writeInternalWriteErr(w, "request metrics rankings commit failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, response)

@@ -101,12 +101,12 @@ func (h *Handler) handleSessionDimensionV2(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "session dimension statistics unavailable", err)
+		writeInternalWriteErr(w, "commit session dimension statistics failed", err)
 		return
 	}
 	var data map[string]json.RawMessage
 	if err := json.Unmarshal(result.Payload, &data); err != nil {
-		writeInternalErr(w, "invalid session dimension statistics", err)
+		writeInternalWriteErr(w, "invalid session dimension statistics", err)
 		return
 	}
 	response := map[string]any{

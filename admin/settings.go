@@ -318,7 +318,7 @@ func (h *Handler) settingsPut(w http.ResponseWriter, r *http.Request, key string
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		writeInternalErr(w, "save failed", err)
+		writeInternalWriteErr(w, "save failed", err)
 		return
 	}
 	if !tenant {

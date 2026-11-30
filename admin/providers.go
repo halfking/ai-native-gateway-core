@@ -1288,7 +1288,7 @@ func (h *Handler) deleteProvider(w http.ResponseWriter, r *http.Request, id int)
 		    updated_at = $1
 		WHERE id = $2 AND tenant_id = 'default' AND deleted_at IS NULL
 	`, now, id); err != nil {
-		writeInternalErr(w, "delete provider failed", err)
+		writeInternalWriteErr(w, "delete provider failed", err)
 		return
 	}
 
@@ -1308,7 +1308,7 @@ func (h *Handler) deleteProvider(w http.ResponseWriter, r *http.Request, id int)
 		RETURNING id
 	`, id)
 	if err != nil {
-		writeInternalErr(w, "cascade delete credentials failed", err)
+		writeInternalWriteErr(w, "cascade delete credentials failed", err)
 		return
 	}
 	var cascadedCredIDs []int
@@ -1328,7 +1328,7 @@ func (h *Handler) deleteProvider(w http.ResponseWriter, r *http.Request, id int)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "commit delete provider failed", err)
+		writeInternalWriteErr(w, "commit delete provider failed", err)
 		return
 	}
 

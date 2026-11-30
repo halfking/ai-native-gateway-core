@@ -1535,7 +1535,7 @@ func (m *CredentialMonitorHandlers) handleModelToggle(w http.ResponseWriter, r *
 			writeError(w, http.StatusNotFound, "binding not found")
 			return
 		}
-		writeInternalWriteErr(w, "lookup failed", err)
+		writeInternalWriteErr(w, "credential lookup failed", err)
 		return
 	}
 
@@ -1553,7 +1553,7 @@ func (m *CredentialMonitorHandlers) handleModelToggle(w http.ResponseWriter, r *
 			  AND cmb.credential_id = $1
 			  AND pm.raw_model_name = $2
 		`, req.CredentialID, req.RawModel, offlineReason); err != nil {
-			writeInternalErr(w, "offline update failed", err)
+			writeInternalWriteErr(w, "offline update failed", err)
 			return
 		}
 		if _, err := tx.Exec(ctx, `
@@ -1570,7 +1570,7 @@ func (m *CredentialMonitorHandlers) handleModelToggle(w http.ResponseWriter, r *
 			    next_retry_at = NOW() + INTERVAL '100 years',
 			    last_status = 'manual_offline'
 		`, req.CredentialID, req.RawModel); err != nil {
-			writeInternalErr(w, "probe state reset failed", err)
+			writeInternalWriteErr(w, "probe state reset failed", err)
 			return
 		}
 		// 2026-09-17 数据源统一:展示面已切到 node_probe_state,手动下线必须
@@ -1588,7 +1588,7 @@ func (m *CredentialMonitorHandlers) handleModelToggle(w http.ResponseWriter, r *
 			    last_attempt_at = NOW(),
 			    updated_at = NOW()
 		`, req.CredentialID, req.RawModel); err != nil {
-			writeInternalErr(w, "probe state reset failed", err)
+			writeInternalWriteErr(w, "probe state reset failed", err)
 			return
 		}
 		newAvailable = false
@@ -1618,7 +1618,7 @@ func (m *CredentialMonitorHandlers) handleModelToggle(w http.ResponseWriter, r *
 			  AND cmb.credential_id = $1
 			  AND pm.raw_model_name = $2
 		`, req.CredentialID, req.RawModel); err != nil {
-			writeInternalErr(w, "online update failed", err)
+			writeInternalWriteErr(w, "online update failed", err)
 			return
 		}
 		if _, err := tx.Exec(ctx, `
@@ -1635,7 +1635,7 @@ func (m *CredentialMonitorHandlers) handleModelToggle(w http.ResponseWriter, r *
 			    next_retry_at = NOW(),
 			    last_status = 'manual_online'
 		`, req.CredentialID, req.RawModel); err != nil {
-			writeInternalErr(w, "probe state reset failed", err)
+			writeInternalWriteErr(w, "probe state reset failed", err)
 			return
 		}
 		// 2026-09-17 数据源统一:手动上线同步恢复新系统(un-pause + 立即排队重探)。
@@ -1654,7 +1654,7 @@ func (m *CredentialMonitorHandlers) handleModelToggle(w http.ResponseWriter, r *
 			    last_err_detail = NULL,
 			    updated_at = NOW()
 		`, req.CredentialID, req.RawModel); err != nil {
-			writeInternalErr(w, "probe state reset failed", err)
+			writeInternalWriteErr(w, "probe state reset failed", err)
 			return
 		}
 		newAvailable = true
@@ -1662,7 +1662,7 @@ func (m *CredentialMonitorHandlers) handleModelToggle(w http.ResponseWriter, r *
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "commit failed", err)
+		writeInternalWriteErr(w, "commit failed", err)
 		return
 	}
 
@@ -2179,7 +2179,7 @@ func (m *CredentialMonitorHandlers) handleClearManualDisabled(w http.ResponseWri
 	}
 	updateQ := fmt.Sprintf("UPDATE credentials SET manual_disabled = false WHERE id = $1 %s", tenantCheck)
 	if _, err := m.h.db.Exec(ctx, updateQ, updateArgs...); err != nil {
-		writeInternalErr(w, "update failed", err)
+		writeInternalWriteErr(w, "update failed", err)
 		return
 	}
 
@@ -2301,7 +2301,7 @@ func (m *CredentialMonitorHandlers) handleSetManualDisabled(w http.ResponseWrite
 	}
 	updateQ := fmt.Sprintf("UPDATE credentials SET manual_disabled = $1 WHERE id = $2 %s", tenantCheck)
 	if _, err := m.h.db.Exec(ctx, updateQ, updateArgs...); err != nil {
-		writeInternalErr(w, "update failed", err)
+		writeInternalWriteErr(w, "update failed", err)
 		return
 	}
 

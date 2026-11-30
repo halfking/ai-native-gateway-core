@@ -117,7 +117,7 @@ func (h *Handler) handlePricingApply(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		writeInternalErr(w, "pricing apply failed", err)
+		writeInternalWriteErr(w, "pricing apply failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
