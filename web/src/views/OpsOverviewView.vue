@@ -13,11 +13,11 @@
 // 是 web/ 内部深链 /admin/ops-overview 独立详细页，与 maintain SPA 平级
 import { onMounted, ref } from 'vue'
 import { surfaceError } from '../i18n/errorSurface'
-import { getOpsOverview, type OpsOverviewPayload, type RegionItem } from '../api/opsOverview'
+import { getOpsOverview, type OpsOverviewResponse, type OpsRegionStat } from '../api/opsOverview'
 
 const loading = ref(false)
 const error = ref('')
-const data = ref<OpsOverviewPayload | null>(null)
+const data = ref<(OpsOverviewResponse & { refreshedAt: string }) | null>(null)
 
 async function load() {
   loading.value = true
@@ -36,33 +36,23 @@ function formatNumber(n: number | undefined | null): string {
   return n.toLocaleString('en-US')
 }
 
-function formatBytes(n: number | undefined | null): string {
-  if (n === undefined || n === null) return '—'
-  if (n < 1024) return n + ' B'
-  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB'
-  if (n < 1024 * 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB'
-  return (n / 1024 / 1024 / 1024).toFixed(1) + ' GB'
-}
-
-function formatUptime(s: number | undefined | null): string {
-  if (s === undefined || s === null) return '—'
-  const d = Math.floor(s / 86400)
-  const h = Math.floor((s % 86400) / 3600)
-  const m = Math.floor((s % 3600) / 60)
-  if (d > 0) return `${d}天 ${h}小时`
-  if (h > 0) return `${h}小时 ${m}分钟`
-  return `${m}分钟`
-}
-
 function formatTimestamp(s: string | undefined | null): string {
   if (!s) return '—'
   return s.replace('T', ' ').replace(/\.\d+Z$/, '').replace('Z', '')
 }
 
-const regionList = (): RegionItem[] => {
+// ★ `region_stats` 后端返回的是**数组**（★ 旧版按对象读 ⇒ 整段不渲染 ★）
+const regionList = (): OpsRegionStat[] => {
   const rs = data.value?.region_stats
   if (!rs) return []
-  return Object.values(rs.byRegion ?? {}).sort((a, b) => a.region.localeCompare(b.region))
+  return [...rs].sort((a, b) => a.region.localeCompare(b.region))
+}
+
+// ★ `data_plane_tables` 后端返回的是**对象**（★ 表名 → 行数 ★）
+const dataPlaneRows = (): Array<[string, number]> => {
+  const tables = data.value?.data_plane_tables
+  if (!tables) return []
+  return Object.entries(tables).sort((a, b) => a[0].localeCompare(b[0]))
 }
 
 onMounted(() => {
@@ -152,6 +142,7 @@ onMounted(() => {
           <thead>
             <tr>
               <th>节点 ID</th>
+              <th>主机名</th>
               <th>区域</th>
               <th>{{ $t('common.terms.version') }}</th>
               <th>{{ $t('common.terms.status') }}</th>
@@ -159,9 +150,10 @@ onMounted(() => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="n in data.deployment_nodes" :key="n.node_id">
-              <td><code>{{ n.node_id }}</code></td>
-              <td>{{ n.region ?? '—' }}</td>
+            <tr v-for="n in data.deployment_nodes" :key="n.instance_id">
+              <td><code>{{ n.instance_id }}</code></td>
+              <td>{{ n.hostname || '—' }}</td>
+              <td>{{ n.region || '—' }}</td>
               <td>{{ n.version ?? '—' }}</td>
               <td>{{ n.status ?? '—' }}</td>
               <td>{{ formatTimestamp(n.started_at) }}</td>
@@ -171,12 +163,12 @@ onMounted(() => {
       </section>
 
       <!-- 4. 数据面表规模 -->
-      <section v-if="data.data_plane_tables?.length" class="oo-section">
+      <section v-if="data.data_plane_tables" class="oo-section">
         <h2 class="oo-section-title">数据面表规模</h2>
         <ul class="oo-list">
-          <li v-for="t in data.data_plane_tables" :key="t.name" class="oo-list-row">
-            <code>{{ t.name }}</code>
-            <span>{{ formatNumber(t.count) }} 行</span>
+          <li v-for="[name, count] in dataPlaneRows()" :key="name" class="oo-list-row">
+            <code>{{ name }}</code>
+            <span>{{ formatNumber(count) }} 行</span>
           </li>
         </ul>
       </section>
@@ -201,49 +193,42 @@ onMounted(() => {
         <h2 class="oo-section-title">故障</h2>
         <ul class="oo-metrics">
           <li class="oo-metric">
-            <span class="oo-metric-label">总故障数</span>
-            <span class="oo-metric-value">{{ formatNumber(data.fault_stats?.total) }}</span>
-          </li>
-          <li class="oo-metric">
-            <span class="oo-metric-label">已解决</span>
-            <span class="oo-metric-value oo-metric-value--ok">{{ formatNumber(data.fault_stats?.resolved) }}</span>
-          </li>
-          <li class="oo-metric">
-            <span class="oo-metric-label">{{ $t('common.status.pending') }}</span>
-            <span class="oo-metric-value">{{ formatNumber(data.fault_stats?.pending) }}</span>
+            <span class="oo-metric-label">未解决故障</span>
+            <span class="oo-metric-value oo-metric-value--warn">{{ formatNumber(data.fault_stats?.open_events) }}</span>
           </li>
           <li class="oo-metric">
             <span class="oo-metric-label">最近故障</span>
-            <span class="oo-metric-value">{{ data.recent_faults?.length ?? 0 }} 条</span>
+            <span class="oo-metric-value">{{ data.recent_faults?.total ?? 0 }} 条</span>
           </li>
         </ul>
-        <table v-if="data.recent_faults?.length" class="oo-table">
+        <table v-if="data.recent_faults?.events?.length" class="oo-table">
           <thead>
-            <tr><th>{{ $t('common.terms.severity') }}</th><th>{{ $t('common.terms.message') }}</th><th>{{ $t('common.terms.status') }}</th><th>{{ $t('common.terms.triggeredAt') }}</th></tr>
+            <tr><th>{{ $t('common.terms.severity') }}</th><th>标题</th><th>规则</th><th>{{ $t('common.terms.status') }}</th><th>发现时间</th></tr>
           </thead>
           <tbody>
-            <tr v-for="f in data.recent_faults" :key="f.id">
-              <td>{{ f.severity ?? '—' }}</td>
-              <td>{{ f.message ?? '—' }}</td>
-              <td>{{ f.status ?? '—' }}</td>
-              <td>{{ formatTimestamp(f.triggered_at) }}</td>
+            <tr v-for="f in data.recent_faults.events" :key="f.id">
+              <td>{{ f.severity || '—' }}</td>
+              <td>{{ f.title || '—' }}</td>
+              <td>{{ f.rule_name || '—' }}</td>
+              <td>{{ f.status || '—' }}</td>
+              <td>{{ formatTimestamp(f.detected_at) }}</td>
             </tr>
           </tbody>
         </table>
       </section>
 
       <!-- 7. 升级 -->
-      <section v-if="data.recent_upgrades?.length" class="oo-section">
+      <section v-if="data.recent_upgrades?.items?.length" class="oo-section">
         <h2 class="oo-section-title">最近升级</h2>
         <table class="oo-table">
           <thead>
-            <tr><th>{{ $t('common.terms.fromVersion') }}</th><th>{{ $t('common.terms.targetVersion') }}</th><th>{{ $t('common.terms.status') }}</th><th>{{ $t('common.terms.start') }}</th><th>{{ $t('common.terms.finish') }}</th></tr>
+            <tr><th>实例</th><th>{{ $t('common.terms.version') }}</th><th>{{ $t('common.terms.status') }}</th><th>{{ $t('common.terms.start') }}</th><th>{{ $t('common.terms.finish') }}</th></tr>
           </thead>
           <tbody>
-            <tr v-for="u in data.recent_upgrades" :key="u.id">
-              <td><code>{{ u.version_from ?? '—' }}</code></td>
-              <td><code>{{ u.version_to ?? '—' }}</code></td>
-              <td>{{ u.status ?? '—' }}</td>
+            <tr v-for="u in data.recent_upgrades.items" :key="u.instance_id">
+              <td><code>{{ u.instance_id }}</code></td>
+              <td><code>{{ u.version || '—' }}</code></td>
+              <td>{{ u.status || '—' }}</td>
               <td>{{ formatTimestamp(u.started_at) }}</td>
               <td>{{ formatTimestamp(u.completed_at) }}</td>
             </tr>
@@ -256,40 +241,44 @@ onMounted(() => {
         <h2 class="oo-section-title">下载统计</h2>
         <ul class="oo-metrics">
           <li class="oo-metric">
+            <span class="oo-metric-label">今日下载</span>
+            <span class="oo-metric-value">{{ formatNumber(data.download_stats.today_downloads) }}</span>
+          </li>
+          <li class="oo-metric">
+            <span class="oo-metric-label">近 7 天下载</span>
+            <span class="oo-metric-value">{{ formatNumber(data.download_stats.week_downloads) }}</span>
+          </li>
+          <li class="oo-metric">
             <span class="oo-metric-label">总下载数</span>
             <span class="oo-metric-value">{{ formatNumber(data.download_stats.total_downloads) }}</span>
           </li>
           <li class="oo-metric">
-            <span class="oo-metric-label">近 24 小时</span>
-            <span class="oo-metric-value">{{ formatNumber(data.download_stats.last_24h) }}</span>
+            <span class="oo-metric-label">持有设备数</span>
+            <span class="oo-metric-value">{{ formatNumber(data.download_stats.supporter_count) }}</span>
           </li>
         </ul>
       </section>
 
       <!-- 9. 运行时指标摘要 -->
-      <section v-if="data.runtime_metrics_summary" class="oo-section">
+      <section v-if="data.runtime_metrics_summary?.length" class="oo-section">
         <h2 class="oo-section-title">运行时指标</h2>
-        <ul class="oo-metrics">
-          <li class="oo-metric">
-            <span class="oo-metric-label">运行时长</span>
-            <span class="oo-metric-value">{{ formatUptime(data.runtime_metrics_summary.uptime_seconds) }}</span>
-          </li>
-          <li class="oo-metric">
-            <span class="oo-metric-label">内存 RSS</span>
-            <span class="oo-metric-value">{{ formatBytes(data.runtime_metrics_summary.memory_rss_bytes) }}</span>
-          </li>
-          <li class="oo-metric">
-            <span class="oo-metric-label">Goroutine</span>
-            <span class="oo-metric-value">{{ formatNumber(data.runtime_metrics_summary.goroutines) }}</span>
-          </li>
-          <li class="oo-metric">
-            <span class="oo-metric-label">CPU</span>
-            <!-- ★ 2026-10-28 第 30 增量：原来写的是
-                 `{{ cpu?.toFixed(1) ?? '—' }}%` ⇒ 后端没上报 CPU 时**渲染成「—%」**
-                 （一个悬空的百分号）。⇒ 百分号跟着数值走，没有数就没有百分号。 -->
-            <span class="oo-metric-value">{{ data.runtime_metrics_summary.cpu_percent != null ? data.runtime_metrics_summary.cpu_percent.toFixed(1) + '%' : '—' }}</span>
-          </li>
-        </ul>
+        <table class="oo-table">
+          <thead>
+            <tr><th>实例</th><th>主机名</th><th>区域</th><th>CPU</th><th>内存</th><th>TPS</th><th>P99</th><th>最后更新</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="m in data.runtime_metrics_summary" :key="m.instance_id">
+              <td><code>{{ m.instance_id }}</code></td>
+              <td>{{ m.hostname || '—' }}</td>
+              <td>{{ m.region || '—' }}</td>
+              <td>{{ m.avg_cpu_pct.toFixed(1) }}%</td>
+              <td>{{ m.avg_mem_pct.toFixed(1) }}%</td>
+              <td>{{ formatNumber(m.avg_tps) }}</td>
+              <td>{{ formatNumber(m.max_p99_ms) }} ms</td>
+              <td>{{ formatTimestamp(m.last_update) }}</td>
+            </tr>
+          </tbody>
+        </table>
       </section>
 
       <footer class="oo-footer">
