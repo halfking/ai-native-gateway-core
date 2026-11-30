@@ -1033,6 +1033,8 @@ export interface ProviderLogsStats {
   priced_requests: number
   /** cost_usd = 0 的行数（历史「未计价落 0」的形态）。 */
   zero_cost_requests: number
+  /** cost_usd IS NULL 的行数（未计价：新语义下的形态）。 */
+  unpriced_requests: number
   total_cost_usd: number
   avg_cost_usd: number | null
   p50_cost_usd: number | null

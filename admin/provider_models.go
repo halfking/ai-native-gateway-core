@@ -520,10 +520,17 @@ func (h *Handler) providerLogs(w http.ResponseWriter, r *http.Request, providerI
 	// 阈值口径同源：历史行的 0 是「未计价落 0」，不是「免费」。
 	//   · 历史零值行单列 zero_cost_requests（不隐藏、不混进分母）。
 	//   · 未计价（NULL）行同样不参与任何聚合 —— NULL 与 0 都不可比。
+	//   · ★ 三段口径闭合：priced(>0) ＋ zero(=0) ＋ unpriced(NULL) ＝ requests
+	//     ⇒ 页面上「有价 N ・ 零值 N ・ 未计价 N」能对上总行数，
+	//     不会出现「覆盖率 0.1% 但没人说这 5433 行是什么」的读不懂。
 	statsSQL := fmt.Sprintf(`
 		SELECT COUNT(*) AS requests,
 		       COUNT(rl.cost_usd) FILTER (WHERE rl.cost_usd > 0) AS priced_requests,
 		       COUNT(rl.cost_usd) FILTER (WHERE rl.cost_usd = 0) AS zero_cost_requests,
+		       -- ★ 这里必须用 COUNT(*) 而不是 COUNT(rl.cost_usd)：
+		       --   COUNT(expr) **跳过 NULL** ⇒ COUNT(cost_usd) FILTER (… IS NULL)
+		       --   恒为 0（本轮判据当场打红过这条：unpriced_requests = 0 ≠ 5）。
+		       COUNT(*) FILTER (WHERE rl.cost_usd IS NULL) AS unpriced_requests,
 		       COALESCE(SUM(rl.cost_usd), 0)::float8 AS total_cost_usd,
 		       AVG(rl.cost_usd) FILTER (WHERE rl.cost_usd > 0)::float8 AS avg_cost_usd,
 		       percentile_cont(0.5) WITHIN GROUP (ORDER BY rl.cost_usd) FILTER (WHERE rl.cost_usd > 0)::float8 AS p50_cost_usd,
@@ -541,6 +548,7 @@ func (h *Handler) providerLogs(w http.ResponseWriter, r *http.Request, providerI
 		Requests         int      `json:"requests"`
 		PricedRequests   int      `json:"priced_requests"`
 		ZeroCostRequests int      `json:"zero_cost_requests"`
+		UnpricedRequests int      `json:"unpriced_requests"`
 		TotalCostUSD     float64  `json:"total_cost_usd"`
 		AvgCostUSD       *float64 `json:"avg_cost_usd"`
 		P50CostUSD       *float64 `json:"p50_cost_usd"`
@@ -553,7 +561,8 @@ func (h *Handler) providerLogs(w http.ResponseWriter, r *http.Request, providerI
 		CacheWriteTokens float64  `json:"cache_write_tokens"`
 	}
 	if err := h.db.QueryRow(ctx, statsSQL, args...).Scan(
-		&stats.Requests, &stats.PricedRequests, &stats.ZeroCostRequests, &stats.TotalCostUSD,
+		&stats.Requests, &stats.PricedRequests, &stats.ZeroCostRequests, &stats.UnpricedRequests,
+		&stats.TotalCostUSD,
 		&stats.AvgCostUSD, &stats.P50CostUSD, &stats.P95CostUSD, &stats.MaxCostUSD,
 		&stats.CreditedRequests, &stats.TotalCredits, &stats.AvgCredits,
 		&stats.CacheReadTokens, &stats.CacheWriteTokens,

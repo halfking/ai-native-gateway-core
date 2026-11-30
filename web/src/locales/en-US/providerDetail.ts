@@ -589,6 +589,10 @@ export default {
     statsCoverage: "Priced",
     statsCredits: "Total credits",
     statsCache: "Cache (read/write)",
+    statsBreakdown: "Cost breakdown",
+    pricedShort: "priced",
+    zeroShort: "zero",
+    statsCreditsScope: "billed tenants only",
   },
   diag: {
     runFull: "Run full diagnosis",

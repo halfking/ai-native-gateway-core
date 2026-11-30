@@ -575,6 +575,10 @@ export default {
     statsCoverage: "Bepreist",
     statsCredits: "Guthaben gesamt",
     statsCache: "Cache (Lesen/Schreiben)",
+    statsBreakdown: "Kostenaufteilung",
+    pricedShort: "be-preist",
+    zeroShort: "Null",
+    statsCreditsScope: "nur abrechnende Mandanten",
   },
   diag: {
     runFull: "Vollständige Diagnose ausführen",
