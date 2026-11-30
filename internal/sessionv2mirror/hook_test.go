@@ -269,7 +269,7 @@ func TestEntryToProcessedRequest_UsageFields(t *testing.T) {
 	check(t, "CompletionTokens", req.CompletionTokens, 50)
 	check(t, "CacheReadTokens", req.CacheReadTokens, 10)
 	check(t, "CacheWriteTokens", req.CacheWriteTokens, 5)
-	check(t, "CostUSD", req.CostUSD, 0.0025)
+	check(t, "CostUSD", *req.CostUSD, 0.0025)
 }
 
 func TestEntryToProcessedRequest_CompressionFields(t *testing.T) {
