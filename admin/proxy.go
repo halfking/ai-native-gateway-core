@@ -399,7 +399,7 @@ func (h *Handler) createProxySubscription(w http.ResponseWriter, r *http.Request
 		BannedRegions: banned,
 	}
 	if err := store.CreateSubscription(r.Context(), sub); err != nil {
-		writeInternalErr(w, "create subscription", err)
+		writeInternalWriteErr(w, "create subscription", err)
 		return
 	}
 	// 同步订阅层禁用地区到 manager 缓存。
@@ -480,7 +480,7 @@ func (h *Handler) updateProxySubscription(w http.ResponseWriter, r *http.Request
 	}
 
 	if err := store.UpdateSubscription(r.Context(), sub); err != nil {
-		writeInternalErr(w, "update subscription", err)
+		writeInternalWriteErr(w, "update subscription", err)
 		return
 	}
 	// 刷新缓存，让 selectNode 立即看到新的禁用地区。
@@ -704,7 +704,7 @@ func (h *Handler) createProxyNode(w http.ResponseWriter, r *http.Request) {
 		Status:         status,
 	}
 	if err := store.CreateNode(r.Context(), node); err != nil {
-		writeInternalErr(w, "create node", err)
+		writeInternalWriteErr(w, "create node", err)
 		return
 	}
 	if err := mgr.ReloadCache(); err != nil {
@@ -994,7 +994,7 @@ func (h *Handler) handleProxySetPolicy(w http.ResponseWriter, r *http.Request) {
 	// 持久化到 DB。
 	if store != nil {
 		if err := store.UpsertSelectionPolicy(r.Context(), policy); err != nil {
-			writeInternalErr(w, "persist policy", err)
+			writeInternalWriteErr(w, "persist policy", err)
 			return
 		}
 	}
@@ -1050,7 +1050,7 @@ func (h *Handler) handleProxyNodeRegionBan(w http.ResponseWriter, r *http.Reques
 	}
 	node.BannedRegions = normalizeRegionList(req.BannedRegions)
 	if err := store.UpdateNode(r.Context(), node); err != nil {
-		writeInternalErr(w, "update node", err)
+		writeInternalWriteErr(w, "update node", err)
 		return
 	}
 	if err := mgr.ReloadCache(); err != nil {

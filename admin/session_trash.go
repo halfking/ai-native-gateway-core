@@ -41,7 +41,7 @@ func (h *Handler) handleSessionTrash(w http.ResponseWriter, r *http.Request, ses
 			return
 		}
 		if err != nil {
-			writeInternalErr(w, "trash failed", err)
+			writeInternalWriteErr(w, "trash failed", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, res)
@@ -63,7 +63,7 @@ func (h *Handler) handleSessionTrash(w http.ResponseWriter, r *http.Request, ses
 		}
 		res, err := h.purgeSessionTrash(ctx, tenantID, sessionID)
 		if err != nil {
-			writeInternalErr(w, "purge failed", err)
+			writeInternalWriteErr(w, "purge failed", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, res)

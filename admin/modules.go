@@ -950,7 +950,7 @@ func (h *Handler) handleModulesToggle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if _, err := store.Set(sp.Scope, found.SettingKey, body.Enabled); err != nil {
-		writeInternalErr(w, "save failed", err)
+		writeInternalWriteErr(w, "save failed", err)
 		return
 	}
 	if found.SettingKey == ratelimit.RateLimitGateKey {
