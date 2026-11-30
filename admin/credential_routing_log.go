@@ -165,7 +165,7 @@ func (m *CredentialMonitorHandlers) handleCredentialRoutingLog(w http.ResponseWr
 	if err != nil {
 		slog.Error("routing log query failed", "error", err.Error(), "duration_ms", queryDurationMs)
 		// 不回传内部 SQL 错误细节（表名/约束名），只留 trace 线索给日志。
-		writeError(w, http.StatusInternalServerError, "routing log query failed")
+		writeInternalErr(w, "routing log query failed", err)
 		// 监控打点：失败查询
 		recordRoutingLogQueryMetrics(false, queryDurationMs, 0, kind, result)
 		return

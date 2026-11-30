@@ -407,7 +407,7 @@ func (h *Handler) handleRoutingResolve(w http.ResponseWriter, r *http.Request) {
 
 	if err != nil {
 		slog.Error("routing resolve query failed", "error", err.Error(), "model", model, "rawModels", rawModels)
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -2369,7 +2369,7 @@ func (h *Handler) handleRoutingOverview(w http.ResponseWriter, r *http.Request) 
 
 	rows, err := h.db.Query(ctx, sql, args...)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -2545,7 +2545,7 @@ func (h *Handler) handleRoutingModelTree(w http.ResponseWriter, r *http.Request)
 	
 	rows, err := h.db.Query(ctx, query, args...)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -2792,7 +2792,7 @@ func (h *Handler) handleRoutingPolicy(w http.ResponseWriter, r *http.Request) {
 		}
 		var pol map[string]any
 		if err := json.Unmarshal([]byte(raw), &pol); err != nil {
-			writeError(w, http.StatusInternalServerError, "query failed")
+			writeInternalErr(w, "query failed", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, pol)
@@ -3250,7 +3250,7 @@ func (h *Handler) handleRoutingAvailableModels(w http.ResponseWriter, r *http.Re
 		         mf.display_name, mf.vendor
 	`)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -3463,7 +3463,7 @@ func (h *Handler) handleRoutingAvailableModelsRaw(w http.ResponseWriter, r *http
 		ORDER BY mo.raw_model_name
 	`)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -3582,7 +3582,7 @@ func (h *Handler) handleRoutingDecisions(w http.ResponseWriter, r *http.Request)
 
 	rows, err := h.db.Query(ctx, q, args...)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -3703,7 +3703,7 @@ func (h *Handler) handleRoutingHealth(w http.ResponseWriter, r *http.Request) {
 		ORDER BY (c.circuit_state = 'open') DESC, c.consecutive_failures DESC
 	`)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -3879,7 +3879,7 @@ func (h *Handler) handleRoutingProbe(w http.ResponseWriter, r *http.Request) {
 	var baseURL, protocol, rawModel, outModel string
 	var ciphertext []byte
 	if err := rows.Scan(&credID, &provID, &baseURL, &protocol, &ciphertext, &rawModel, &outModel); err != nil {
-		writeError(w, http.StatusInternalServerError, "probe: scan failed")
+		writeInternalErr(w, "probe: scan failed", err)
 		return
 	}
 
@@ -5012,7 +5012,7 @@ func (h *Handler) handleFreePoolModels(w http.ResponseWriter, r *http.Request) {
 		ORDER BY mo.raw_model_name ASC, p.display_name ASC
 	`)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()

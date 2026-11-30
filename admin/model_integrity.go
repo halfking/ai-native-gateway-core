@@ -165,7 +165,7 @@ func (h *Handler) handleModelIntegrityList(w http.ResponseWriter, r *http.Reques
 	if err := withTenantOrAllReadOnlyTx(r.Context(), h.db, tenantID, func(tx pgx.Tx) error {
 		return tx.QueryRow(r.Context(), countQuery, args...).Scan(&total)
 	}); err != nil {
-		writeError(w, http.StatusInternalServerError, "count query failed")
+		writeInternalErr(w, "count query failed", err)
 		return
 	}
 
@@ -218,7 +218,7 @@ func (h *Handler) handleModelIntegrityList(w http.ResponseWriter, r *http.Reques
 		}
 		return rows.Err()
 	}); err != nil {
-		writeError(w, http.StatusInternalServerError, "list query failed")
+		writeInternalErr(w, "list query failed", err)
 		return
 	}
 
@@ -284,7 +284,7 @@ func (h *Handler) handleModelIntegritySummary(w http.ResponseWriter, r *http.Req
 		}
 		return rows.Err()
 	}); err != nil {
-		writeError(w, http.StatusInternalServerError, "summary query failed")
+		writeInternalErr(w, "summary query failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -401,7 +401,7 @@ func (h *Handler) handleModelIntegrityFingerprintDrift(w http.ResponseWriter, r 
 		}
 		return rows.Err()
 	}); err != nil {
-		writeError(w, http.StatusInternalServerError, "drift query failed")
+		writeInternalErr(w, "drift query failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

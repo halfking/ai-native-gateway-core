@@ -75,7 +75,7 @@ func (h *Handler) HandleGetOverview(w http.ResponseWriter, r *http.Request) {
 	// 查询数据
 	resp, err := GetOverview(ctx, h.db, tenantID, params.StartDate, params.EndDate)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to get overview")
+		writeInternalErr(w, "failed to get overview", err)
 		return
 	}
 
@@ -151,7 +151,7 @@ func (h *Handler) HandleGetUserRanking(w http.ResponseWriter, r *http.Request) {
 		params.Offset,
 	)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to get user ranking")
+		writeInternalErr(w, "failed to get user ranking", err)
 		return
 	}
 
@@ -204,7 +204,7 @@ func (h *Handler) HandleGetUserDetail(w http.ResponseWriter, r *http.Request) {
 	// 查询数据
 	resp, err := GetUserDetail(ctx, h.db, owner, params.StartDate, params.EndDate)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to get user detail")
+		writeInternalErr(w, "failed to get user detail", err)
 		return
 	}
 
@@ -259,7 +259,7 @@ func (h *Handler) HandleGetUserProjects(w http.ResponseWriter, r *http.Request) 
 	// 查询数据
 	resp, err := GetUserProjects(ctx, h.db, owner, params.StartDate, params.EndDate, params.SortBy, params.Order)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to get user projects")
+		writeInternalErr(w, "failed to get user projects", err)
 		return
 	}
 
@@ -313,7 +313,7 @@ func (h *Handler) HandleGetProjectTasks(w http.ResponseWriter, r *http.Request) 
 	// 查询数据
 	resp, err := GetProjectTasks(ctx, h.db, owner, project, params.StartDate, params.EndDate, params.SortBy)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to get project tasks")
+		writeInternalErr(w, "failed to get project tasks", err)
 		return
 	}
 
@@ -371,7 +371,7 @@ func (h *Handler) HandleGetAgentRanking(w http.ResponseWriter, r *http.Request) 
 	// 查询数据
 	resp, err := GetAgentRanking(ctx, h.db, tenantID, params.StartDate, params.EndDate, params.SortBy, params.Order)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to get agent ranking")
+		writeInternalErr(w, "failed to get agent ranking", err)
 		return
 	}
 
@@ -429,7 +429,7 @@ func (h *Handler) HandleGetModelRanking(w http.ResponseWriter, r *http.Request) 
 	// 查询数据
 	resp, err := GetModelRanking(ctx, h.db, tenantID, params.StartDate, params.EndDate, params.SortBy, params.Order)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to get model ranking")
+		writeInternalErr(w, "failed to get model ranking", err)
 		return
 	}
 
@@ -489,7 +489,7 @@ func (h *Handler) HandleGetProviderRanking(w http.ResponseWriter, r *http.Reques
 
 	resp, err := GetProviderRanking(ctx, h.db, tenantID, params.StartDate, params.EndDate, params.SortBy, params.Order)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to get provider ranking")
+		writeInternalErr(w, "failed to get provider ranking", err)
 		return
 	}
 
@@ -545,7 +545,7 @@ func (h *Handler) HandleGetTaskRanking(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := GetTaskRanking(ctx, h.db, tenantID, params.StartDate, params.EndDate, params.SortBy, params.Order)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to get task ranking")
+		writeInternalErr(w, "failed to get task ranking", err)
 		return
 	}
 
@@ -1498,7 +1498,7 @@ func (h *Handler) HandleGetUserAPIKeyUsage(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		// ★ 2026-11-22 审计轮修正（P2-9）：同 GetUserModelUsage —— err 必须落日志。
 		slog.Error("sessionAnalytics: user api key usage failed", "owner", owner, "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to get user api key usage")
+		writeInternalErr(w, "failed to get user api key usage", err)
 		return
 	}
 

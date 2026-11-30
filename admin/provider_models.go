@@ -58,7 +58,7 @@ func serveGetProviderModels(w http.ResponseWriter, r *http.Request, db offerQuer
 		ORDER BY mo.raw_model_name
 	`, providerID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -292,7 +292,7 @@ func (h *Handler) queryProviderModels(w http.ResponseWriter, r *http.Request, pr
 
 	rows, err := h.db.Query(ctx, dataSQL, args...)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -465,7 +465,7 @@ func (h *Handler) providerLogs(w http.ResponseWriter, r *http.Request, providerI
 
 	rows, err := h.db.Query(ctx, dataSQL, args...)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()

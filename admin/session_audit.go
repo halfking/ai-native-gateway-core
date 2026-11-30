@@ -249,7 +249,7 @@ func (h *Handler) handleSessionAuditGet(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if qerr != nil {
-		writeError(w, http.StatusInternalServerError, fmt.Sprintf("query failed: %v", qerr))
+		writeInternalErr(w, fmt.Sprintf("query failed: %v", qerr), qerr)
 		return
 	}
 

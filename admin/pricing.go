@@ -129,7 +129,7 @@ func (h *Handler) pricingTree(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := h.db.Query(ctx, query, args...)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -375,7 +375,7 @@ func (h *Handler) pricingExport(w http.ResponseWriter, r *http.Request) {
 		ORDER BY mc.canonical_name, p.display_name
 	`)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -748,7 +748,7 @@ func (h *Handler) pricingTable(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := h.db.Query(ctx, dataQuery, args...)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -972,7 +972,7 @@ func (h *Handler) pricingAutoInherit(w http.ResponseWriter, r *http.Request) {
 		JOIN priced pr ON pr.provider_id = u.provider_id AND pr.raw_model_name = u.raw_model_name
 	`)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()

@@ -103,7 +103,7 @@ func (h *Handler) handleSessionSummary(w http.ResponseWriter, r *http.Request) {
 
 	logs, err := h.loadSessionLogsForSummary(ctx, r, req.GwSessionID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	if len(logs) < 2 {
@@ -493,7 +493,7 @@ func (h *Handler) handleSessionSummaryToMemora(w http.ResponseWriter, r *http.Re
 
 	logs, err := h.loadSessionLogsForSummary(ctx, r, req.GwSessionID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	if len(logs) < 2 {

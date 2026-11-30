@@ -207,19 +207,19 @@ func (h *Handler) handleModelStatus(w http.ResponseWriter, r *http.Request) {
 	catalog, err := h.queryModelStatusCatalog(ctx)
 	if err != nil {
 		slog.Error("model-status catalog query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		writeInternalErr(w, "internal server error", err)
 		return
 	}
 	stats, err := h.queryModelStatusAggs(ctx, since)
 	if err != nil {
 		slog.Error("model-status agg query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		writeInternalErr(w, "internal server error", err)
 		return
 	}
 	hourPoints, err := h.queryModelStatusHourBuckets(ctx, since)
 	if err != nil {
 		slog.Error("model-status hour query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		writeInternalErr(w, "internal server error", err)
 		return
 	}
 

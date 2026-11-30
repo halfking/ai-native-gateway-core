@@ -69,7 +69,7 @@ func (h *Handler) handleRequestAnomalies(w http.ResponseWriter, r *http.Request)
 
 	items, total, err := h.requestAnomalies.Store().List(r.Context(), f)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "list query failed")
+		writeInternalErr(w, "list query failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -91,7 +91,7 @@ func (h *Handler) handleRequestAnomalyCount(w http.ResponseWriter, r *http.Reque
 	}
 	counts, err := h.requestAnomalies.Store().Counts(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "count query failed")
+		writeInternalErr(w, "count query failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, counts)

@@ -43,7 +43,7 @@ func (h *Handler) getProviderSettings(w http.ResponseWriter, r *http.Request, pr
 		ORDER BY setting_key
 	`, providerID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database query failed")
+		writeInternalErr(w, "database query failed", err)
 		return
 	}
 	defer rows.Close()

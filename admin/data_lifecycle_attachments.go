@@ -239,7 +239,7 @@ func (h *Handler) handleDataLifecycleAttachments(w http.ResponseWriter, r *http.
 	rows, err := h.db.Query(ctx, query, args...)
 	if err != nil {
 		slog.Warn("attachments: list query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -334,7 +334,7 @@ func (h *Handler) handleDataLifecycleAttachmentStats(w http.ResponseWriter, r *h
 	rows, err := h.db.Query(ctx, query, args...)
 	if err != nil {
 		slog.Warn("attachments: stats query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -424,7 +424,7 @@ func (h *Handler) handleDataLifecycleAttachmentCleanupPreview(w http.ResponseWri
 		args...).Scan(&count, &totalSize)
 	if err != nil {
 		slog.Warn("attachments: cleanup preview query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 

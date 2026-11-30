@@ -28,7 +28,7 @@ func (h *Handler) requireChannelSchema(w http.ResponseWriter, r *http.Request, r
 	err := h.db.QueryRow(r.Context(), `SELECT to_regclass('public.customers') IS NOT NULL
 		AND to_regclass('public.channel_users') IS NOT NULL`).Scan(&available)
 	if err != nil {
-		http.Error(w, "Database error", http.StatusInternalServerError)
+		writeInternalTextErr(w, "Database error", err)
 		return false
 	}
 	if !available {
@@ -110,7 +110,7 @@ func (h *Handler) listChannelCustomers(w http.ResponseWriter, r *http.Request) {
 		ORDER BY created_at DESC
 	`, channelID)
 	if err != nil {
-		http.Error(w, "Database error", http.StatusInternalServerError)
+		writeInternalTextErr(w, "Database error", err)
 		return
 	}
 	defer rows.Close()
@@ -126,7 +126,7 @@ func (h *Handler) listChannelCustomers(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var c customer
 		if err := rows.Scan(&c.ID, &c.Name, &c.Code, &c.Enabled, &c.CreatedAt); err != nil {
-			http.Error(w, "Scan error", http.StatusInternalServerError)
+			writeInternalTextErr(w, "Scan error", err)
 			return
 		}
 		customers = append(customers, c)
@@ -196,7 +196,7 @@ func (h *Handler) getChannelCustomerStats(w http.ResponseWriter, r *http.Request
 		  AND ts >= NOW() - INTERVAL '30 days'
 	`, customerID).Scan(&s.TotalSessions, &s.ActiveUsers, &s.MonthlyCost)
 	if err != nil {
-		http.Error(w, "Query error", http.StatusInternalServerError)
+		writeInternalTextErr(w, "Query error", err)
 		return
 	}
 
@@ -248,7 +248,7 @@ func (h *Handler) getChannelStats(w http.ResponseWriter, r *http.Request) {
 		  AND rl.ts >= NOW() - INTERVAL '30 days'
 	`, channelID).Scan(&s.TotalCustomers, &s.TotalSessions, &s.MonthlyCost)
 	if err != nil {
-		http.Error(w, "Query error", http.StatusInternalServerError)
+		writeInternalTextErr(w, "Query error", err)
 		return
 	}
 
@@ -306,7 +306,7 @@ func (h *Handler) listChannelCustomerSessions(w http.ResponseWriter, r *http.Req
 		LIMIT $2
 	`, customerID, limit)
 	if err != nil {
-		http.Error(w, "Query error", http.StatusInternalServerError)
+		writeInternalTextErr(w, "Query error", err)
 		return
 	}
 	defer rows.Close()
@@ -321,7 +321,7 @@ func (h *Handler) listChannelCustomerSessions(w http.ResponseWriter, r *http.Req
 	for rows.Next() {
 		var s session
 		if err := rows.Scan(&s.IdentityHash, &s.LastActivity, &s.RequestCount, &s.TotalCost); err != nil {
-			http.Error(w, "Scan error", http.StatusInternalServerError)
+			writeInternalTextErr(w, "Scan error", err)
 			return
 		}
 		sessions = append(sessions, s)

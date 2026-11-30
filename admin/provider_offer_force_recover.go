@@ -453,7 +453,7 @@ func serveModelOfferSuggestions(w http.ResponseWriter, r *http.Request, db offer
 		FROM models_canonical WHERE status = 'active' ORDER BY canonical_name
 	`)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
@@ -1062,7 +1062,7 @@ func (h *Handler) pickDefaultProbeModel(w http.ResponseWriter, r *http.Request, 
 		`SELECT COALESCE(default_probe_model, '') FROM credentials WHERE id = $1`,
 		credID,
 	).Scan(&oldModel); err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 
@@ -1107,7 +1107,7 @@ func (h *Handler) getRoutableSummary(w http.ResponseWriter, r *http.Request, pro
 		ORDER BY cnt DESC
 	`, providerID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query failed")
+		writeInternalErr(w, "query failed", err)
 		return
 	}
 	defer rows.Close()
