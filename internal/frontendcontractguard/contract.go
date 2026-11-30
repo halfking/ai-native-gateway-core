@@ -44,10 +44,14 @@ package frontendcontractguard
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -288,14 +292,125 @@ func tsInterfaceFields(src, name string) []string {
 	return nil
 }
 
-// goMapLiteralKeys 取 Go 函数体里 `{"key", ...}` 形态的 map 字面量键。
-func goMapLiteralKeys(body string) []string {
+// goPositionalStructKeys 取 Go 函数体里**结构体位置写法**的第一个字符串字面量。
+//
+// ★★★ **这个函数的名字与它的真实语义（★ L215 轮实测出来的 ★）★★★：
+//
+//	★ 旧名是 `goMapLiteralKeys`（★ 「取 map 字面量键」 ★）⇒ ⇒ **那是个误称**：
+//	  它的正则 `\{\s*"([A-Za-z_]\w*)"\s*,` 匹配的是「`{` 后面紧跟一个字符串字面量」，
+//	  而在 Go 里 `map[string]any{"k": v}` 的键后面是**冒号** ⇒ ★ **压根匹配不到** ★
+//	  ⇒ ★ 它真正匹配到的是 `[]tableSpec{{"k", q}, ...}` 这种
+//	    **slice-of-struct 的位置写法**（★ 首字段就是键 ★）。
+//	★★ **后果（★ 本轮用变异实验坐实 ★）**：★ 真值提取**依赖一个纯偶然的书写形态** ★
+//	  ⇒ ★★ 有人把 `{"gateway_instances", q}` 改成**语义完全等价**的
+//	    `{key: "gateway_instances", query: q}` ⇒ ⇒ ★★ **C7 当场红**（★ 假红 ★★）
+//	    ⇒ ★★ 而且因为负控有「还原后必须复绿」断言 ⇒ ★★ **污染其它所有负控** ★★
+//	★★ ⇒ ⇒ **判据「时灵时不灵」比「判据恒红」更危险**（★ L214 轮已记过同族教训 ★）
+//	  ⇒ ⇒ **本轮修法**：★ 真值改用**双来源交叉**（★ SQL 表名 ＋ 本函数的结构体位置写法 ★）
+//	    ⇒ ★★ 书写形态变了 ⇒ 一个来源失效、另一个仍工作 ⇒ **不再假红** ★★
+//	    ⇒ ★★ 而两个来源**不一致** ⇒ ★★ **那本身就是真信号**（★ Go 侧真值改了一处 ★）★★
+func goPositionalStructKeys(body string) []string {
 	re := regexp.MustCompile(`\{\s*"([A-Za-z_]\w*)"\s*,`)
 	var out []string
 	for _, m := range re.FindAllStringSubmatch(body, -1) {
 		out = append(out, m[1])
 	}
 	return out
+}
+
+// goSQLFromTables 取 Go 函数体里 SQL 的 **FROM 表名**（★ 排除 JOIN 后的表 ★）。
+//
+// ★★ **为什么要有这个来源（★ 书写形态无关的锚点 ★）★★
+//
+//	★ 上一条提取器吃的是「结构体位置写法」⇒ ★ 换写法就失效
+//	★ 而**表名一定出现在 SQL 的 FROM 里** ⇒ ⇒ ★★ **SQL 是语义锚点、不是书写形态锚点** ★★
+//	★ ⇒ ★★ Go 侧无论把 spec 写成位置写法还是具名字段写法、★
+//	  无论把 map 写成字面量还是 make+赋值 ⇒ ⇒ ★★ **表名都还在 SQL 里** ★★
+//	★ ⇒ ⇒ **这才是「真源」该有的稳定性**。
+//
+// ★★ **JOIN 的表要排除（★ 否则一对多 JOIN 会多出键 ⇒ 假红 ★）★★：
+//
+//	★ 只取「FROM 后面紧跟的标识符」⇒ ★ JOIN 后面写的是 JOIN、不是 FROM ⇒ 自然不取
+//	★ 但 `FROM a JOIN b` 里 `b` 前是 JOIN ⇒ ★ 本函数靠「FROM 前 24 字节内有无 JOIN」排除它 ★
+//
+// ★★★ **为什么必须用 AST 而不是纯正则（★ L215 轮用全量预演实测出来的 ★）★★★：
+//
+//	★ 纯正则扫**整个函数体文本**⇒ ⇒ **英文注释里的散文也被当成 SQL** ★
+//	★ 实测（★ 扫 `admin/` 全量 ★）：★ 861 个函数被提取出 358 个「表名」★
+//	  ⇒ ★★ 其中 `the` 出现 **102 次**、`a` **22 次**、`public` **49 次**
+//	    （★ 全是注释里的 "from the …" ★）★★
+//	★ ⇒ ★★ **散文词被当成表名 ⇒ 真值不可用** ★★
+//	★ ⇒ ⇒ ★★ **AST 天然区分「代码」与「注释」** ⇒ ★★ 只在**字符串字面量**里找 FROM ★★
+//	★ ⇒ ⇒ ★★ 这也是仓内既有范式（★ `scripts/ursmcheck/` 多个门已用 `go/parser` ★）★★
+//	★ ⇒ ⇒ **纯标准库、零新依赖** ★。
+func goSQLFromTables(src, funcName string) []string {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "", src, 0)
+	if err != nil {
+		return nil
+	}
+	var fn *ast.FuncDecl
+	for _, decl := range file.Decls {
+		if d, ok := decl.(*ast.FuncDecl); ok && d.Name.Name == funcName && d.Body != nil {
+			fn = d
+			break
+		}
+	}
+	if fn == nil {
+		return nil
+	}
+	re := regexp.MustCompile(`(?i)\bFROM\s+([a-z_][a-z0-9_]*)`)
+	var out []string
+	seen := map[string]bool{}
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		lit, ok := n.(*ast.BasicLit)
+		if !ok || lit.Kind != token.STRING {
+			return true
+		}
+		sql, err := strconv.Unquote(lit.Value)
+		if err != nil {
+			return true
+		}
+		for _, m := range re.FindAllStringSubmatchIndex(sql, -1) {
+			before := m[0] - 24
+			if before < 0 {
+				before = 0
+			}
+			if strings.Contains(strings.ToUpper(sql[before:m[0]]), "JOIN") {
+				continue
+			}
+			t := sql[m[2]:m[3]]
+			if !seen[t] {
+				seen[t] = true
+				out = append(out, t)
+			}
+		}
+		return true
+	})
+	return out
+}
+
+// reconcileGoKeySources 对齐两个 Go 侧真值来源。
+//
+// ★ 返回 (键集, 来源说明, 冲突说明) ★
+// ★ 冲突说明非空 ⇒ **两个来源不一致 ⇒ 那本身就是要看见的信号** ⇒ 必须红。
+func reconcileGoKeySources(sqlTables, posKeys []string) (keys []string, source, conflict string) {
+	switch {
+	case len(sqlTables) > 0 && len(posKeys) > 0:
+		missing, extra := setEqual(sqlTables, posKeys)
+		if len(missing) > 0 || len(extra) > 0 {
+			return nil, "双来源交叉", fmt.Sprintf(
+				"Go 侧两个真值来源不一致：SQL 表名来源多出 %s；缺少 %s（★ SQL 来源 %v；结构体位置写法来源 %v ★）",
+				joinList(extra), joinList(missing), sqlTables, posKeys)
+		}
+		return sqlTables, "SQL 表名 ＋ 结构体位置写法（双来源一致）", ""
+	case len(sqlTables) > 0:
+		return sqlTables, "SQL 表名（结构体位置写法来源不可用）", ""
+	case len(posKeys) > 0:
+		return posKeys, "结构体位置写法（SQL 表名来源不可用）", ""
+	default:
+		return nil, "", "两个来源都取不到键集"
+	}
 }
 
 // ── 判据 ────────────────────────────────────────────────────────────────────
@@ -515,20 +630,32 @@ func (r *Repo) checkDataPlaneKeys() ([]Violation, error) {
 			fmt.Sprintf("提取不到双端 OPS_DATA_PLANE_KEYS（★ 桌面端 %v、移动端 %v ★）", okD, okM)}}, nil
 	}
 	body := goFuncBody(goSrc, "queryOpsDataPlaneTables")
-	back := goMapLiteralKeys(body)
+	if body == "" {
+		return []Violation{{CheckDataPlaneKeys, FileGoOpsOverview,
+			"提取不到 Go 的 queryOpsDataPlaneTables 函数体"}}, nil
+	}
+	// ★★ 双来源交叉（★ L215 轮修 ★）：★★
+	//	★ 来源 A：SQL 的 FROM 表名（★ 语义锚点、★ **与书写形态无关** ★）
+	//	★ 来源 B：结构体位置写法的首字段（★ 旧行为、★ 吃书写形态 ★）
+	//	★ 两来源都在 ⇒ **必须一致**（★ 不一致 ⇒ Go 侧真值改了一处 ⇒ 红 ★）
+	//	★ 只有一来源 ⇒ 用它（★ 并在详情里登记来源降级 ★）
+	back, source, conflict := reconcileGoKeySources(goSQLFromTables(goSrc, "queryOpsDataPlaneTables"), goPositionalStructKeys(body))
+	if conflict != "" {
+		return []Violation{{CheckDataPlaneKeys, FileGoOpsOverview, conflict}}, nil
+	}
 	if len(back) == 0 {
 		return []Violation{{CheckDataPlaneKeys, FileGoOpsOverview, "提取不到 Go 的数据面表清单"}}, nil
 	}
 	var out []Violation
 	if missing, extra := setEqual(d, back); len(missing) > 0 || len(extra) > 0 {
 		out = append(out, Violation{CheckDataPlaneKeys, FileDesktopOpsOverview,
-			fmt.Sprintf("桌面端的数据面表键集与 Go 不一致：多出 %s；缺少 %s（Go 清单：%s）",
-				joinList(missing), joinList(extra), joinList(back))})
+			fmt.Sprintf("桌面端的数据面表键集与 Go 不一致：多出 %s；缺少 %s（Go 清单：%s；★ Go 侧真值来源：%s ★）",
+				joinList(missing), joinList(extra), joinList(back), source)})
 	}
 	if missing, extra := setEqual(m, back); len(missing) > 0 || len(extra) > 0 {
 		out = append(out, Violation{CheckDataPlaneKeys, FileMobileOpsOverview,
-			fmt.Sprintf("移动端的数据面表键集与 Go 不一致：多出 %s；缺少 %s（Go 清单：%s）",
-				joinList(missing), joinList(extra), joinList(back))})
+			fmt.Sprintf("移动端的数据面表键集与 Go 不一致：多出 %s；缺少 %s（Go 清单：%s；★ Go 侧真值来源：%s ★）",
+				joinList(missing), joinList(extra), joinList(back), source)})
 	}
 	return out, nil
 }
