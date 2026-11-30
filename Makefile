@@ -901,6 +901,37 @@ guards-ursmcheck: ## scripts/ursmcheck 全量门（@URSMCK_GATE_COUNT@ 个门文
 #   # 单门 36min+、45m×2 单包实证 ⇒ 1800s 冷图必腰斩）。上一段 r1050 的
 #   # 「余量已非宽松，下一轮若继续变重需重新评估」由本轮兑现（新实测数回填在 make test 注释）。
 
+# ★★★ 2026-11-30 L198 轮（编译门接进**真正在跑的载体**）：`guards-compile-gate` ★★★
+#
+#   ★ 起因（★ 本轮实测坐实，★ 不是推断）：★ 编译门
+#     （`scripts/ursmcheck/compile_gate_test.go`）住在**门套件**里 ⇒ ⇒ 它在
+#     `make guards` / 官方门 `verify.sh` 上跑 ⇒ ★★ 但 **codeup 载体的快门只跑
+#     `make guards-fast`**（★ 慢门不进快门）⇒ ⇒ ⇒ ★ **编译门在 codeup 流水线上
+#     仍然不在执行路径上**（★ 这正是该门文件头「诚实边界①」**自陈**的那一条）⇒ ⇒
+#     ⇒ 载体面上真正跑的编译检查只有 `go build ./...` 一步（★ **不含测试文件**、
+#     ★ **不含搜索面自检**、★ **不含负控**）⇒ ⇒ ⇒ 「门读数含编译面」这句话
+#     ★★ **只覆盖本地/官方门**，★ **不覆盖流水线** ⇒ ⇒ ★★ 这是执行面缺口。
+#
+#   ★ 本 target 的定位：**给编译门在真正在跑的载体上留一处调用点** ⇒
+#     `.workflow/main-verify.yml` 里一条**非注释行**调 `make guards-compile-gate`
+#     ⇒ ⇒ ★★ 「文件在、门绿、CI 根本不跑它」（★ 自证型门第四形态）**就此闭合**。
+#
+#   ★ 预算（★ 必须 > 门内总预算，★ 否则腰斩比没有门更坏）：★ 编译门**自带整门
+#     总预算 25 min**（★ `compileGateTotalBudget`，★ 锚在测试二进制启动）⇒ ⇒ ★★ ⇒
+#     ★★ 本行的 `-timeout=` 必须 **大于 25 min** ⇒ ⇒ 否则包的 `testing` 超时 panic
+#     ★★ 会**先**发作（★ panic 不跑其它 goroutine 的 defer ⇒ ★ 腰斩 ⇒ ★ 假红）⇒ ⇒
+#     ★★ 取 **1800s（30 min）** ⇒ ⇒ 余量 5 min。★ ★★ 这条关系**不写在注释里**
+#     ★★（★ 注释约束不了任何人）⇒ ⇒ ★★ 由
+#     ★★ `scripts/ursmcheck/compile_gate_carrier_wiring_test.go` 做成**会红的判据**。
+#
+#   ★ 诚实边界：★ ★ 本行的 `-timeout=` 只约束**本 target 单跑**这一路；★
+#     ★ `make guards` 那条腿仍以 `GUARD_PACKAGES_SLOW` 的 **3600s** 为包预算
+#     ★ ⇒ ⇒ 两处预算**不同档是刻意的**（★ 载体单跑这一门 ⇒ 预算按**这一门**定；
+#     ★     ★ 整包跑 ⇒ 预算按**整包**定）★ ⇒ ★★ 两处口径各自成对，**不倒挂**。
+.PHONY: guards-compile-gate
+guards-compile-gate: ## 编译门（★ 慢门：搜索面自检 ＋ go build ＋ go vet（含测试文件）＋ 负控；★ 已接进真正在跑的 codeup 载体 .workflow/main-verify.yml）
+	$(GO) test ./scripts/ursmcheck/ -run 'TestCompileGate' -count=1 -timeout=1800s
+
 # R48-B1 后续（R48 报告 §五-3）：installer 是独立 go.mod，根目录
 # `go test ./...` 永远不跑它的门——tsv 派生清单缺 831 的红因此在
 # 「根目录全绿」下潜伏了一个月量级。挂进 guards 主门闭合跨模块盲区。

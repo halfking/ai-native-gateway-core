@@ -314,3 +314,30 @@ stages:
               script: |
                 export PATH=$PATH:/usr/local/go/bin
                 make guards-sa-front-end-contracts
+            # ★★★ 2026-11-30（L198 轮）：**编译门**接进**真正在跑的载体** ★★★
+            #
+            # ★ 起因（★ 本轮实测坐实）：★ 编译门（`scripts/ursmcheck/compile_gate_test.go`）
+            #   住在**门套件**里 ⇒ 它在 `make guards` / 官方门 `verify.sh` 上跑 ⇒ ★★ 但
+            #   ★★ 本 job 的快门只跑 `make guards-fast`（★ **慢门不进快门**）⇒ ⇒ ⇒
+            #   ★★ **编译门在这条流水线上仍然不在执行路径上** ⇒ ⇒ 载体面上真正跑的
+            #   ★★ 编译检查只有上面那一步 `go build ./...`（★ **不含测试文件**、
+            #   ★★ **不含搜索面自检**、★★ **不含负控**）⇒ ⇒ ⇒ 「门读数含编译面」
+            #   ★★ **只覆盖本地/官方门**，★★ **不覆盖流水线** ⇒ ⇒ 这是**执行面缺口**
+            #   ★★ （★ 自证型门第四形态：★ 文件在、门绿、CI 根本不跑它）。
+            #
+            # ★ 为什么单列一步而不并进 `make guards-fast`：★ 编译门**自带整门总预算
+            #   25 min**（★ `compileGateTotalBudget`，★ 锚在测试二进制启动）⇒ ⇒ ★★ ⇒
+            #   ★★ 快门的 600s 预算**装不下**它 ⇒ ⇒ ★★ 单列 target、**单列 step** ⇒
+            #   ★★ 两处预算**各自成对**（★ 快门 600s／本门 1800s），★★ 互不倒挂。
+            #
+            # ★ 判据写在这条**非注释行**上是有意的：
+            #   `scripts/ursmcheck/compile_gate_carrier_wiring_test.go` 的 C2 判据要求
+            #   「**真正在跑的载体**里必须有非注释行调这道编译门」⇒ 注释里写不算
+            #   ⇒ ★★ **删掉这一行 ⇒ 门当场红**（★ 本轮已做阳性对照实测）。
+            #
+            # ★ 运行时依赖：★ **只有 Go**（★ 零外部依赖、★ 不连任何数据库）。
+            - step: shell
+              name: compile-gate
+              script: |
+                export PATH=$PATH:/usr/local/go/bin
+                make guards-compile-gate
