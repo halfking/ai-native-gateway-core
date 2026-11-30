@@ -16,10 +16,19 @@ import (
 
 // Rollback 回滚器（恢复备份 + 清理）
 type Rollback struct {
-	binPath      string
-	backupDir    string
-	dataDir      string
-	envFile      string // 主机配置文件（回滚时还原其备份；默认 <dataDir>/.env）
+	binPath   string
+	backupDir string
+	dataDir   string
+	envFile   string // 主机配置文件（回滚时还原其备份；默认 <dataDir>/.env）
+	// versionFile 是版本元数据的覆盖路径（LLM_GATEWAY_VERSION_FILE）。
+	//
+	// ★ 2026-12-01 审计轮补（P1）：★ 回滚器此前**完全不认识**这个覆盖路径 ⇒
+	// ★ 蓝绿/canary 形态下手动回滚 ⇒ 旧二进制被恢复，但 slots/<port>/version.json
+	// ★ 仍是**新版本** ⇒ 网关运行时**优先读它**（cmd/gateway/version.go 的路径优先级）
+	// ★ ⇒ 对外报新版本、实际跑旧二进制 ⇒ ★★ **版本身份漂移原样复现** ★★
+	// ★ ⇒ ★ 这正是 L208 要消除的那个漂移（Checker 拿错误基线问远端 ⇒ 远端答
+	// ★ 「已是最新」⇒ 节点停在旧二进制且不再被提醒）★★
+	versionFile  string
 	serviceName  string // 可选：回滚后重启的 systemd 服务名
 	healthURL    string // 可选：默认 http://localhost:8781/healthz
 	startWait    time.Duration
@@ -41,6 +50,15 @@ func NewRollback(binPath, backupDir, dataDir string) *Rollback {
 
 // SetServiceName enables a systemctl restart of the named service after
 // the rollback. Pass an empty string to skip the restart step.
+// SetVersionFile 设置版本元数据的覆盖路径（LLM_GATEWAY_VERSION_FILE 的值）。
+//
+// ★ 与 Installer.SetVersionFile 对称：★ 安装器写它、回滚器也写它 ⇒
+// ★ 二者共同保证「网关读到的版本 == 实际在跑的二进制」★
+// ★ （★ 2026-12-01 审计轮补：★ 此前只有安装器写、回滚器不写 ⇒ 回滚后漂移 ★）
+func (r *Rollback) SetVersionFile(path string) {
+	r.versionFile = strings.TrimSpace(path)
+}
+
 func (r *Rollback) SetServiceName(name string) {
 	r.serviceName = strings.TrimSpace(name)
 }
@@ -314,6 +332,13 @@ func (r *Rollback) writeRollbackVersionFiles(targetVersion string) error {
 	versionFile := filepath.Join(r.dataDir, "VERSION")
 	if err := os.WriteFile(versionFile, []byte(targetVersion+"\n"), 0644); err != nil {
 		return err
+	}
+	// ★ 覆盖路径（LLM_GATEWAY_VERSION_FILE）必须同步写（★ 2026-12-01 审计轮补 ★）：
+	// ★ 网关运行时**优先读它** ⇒ 回滚后若不写它 ⇒ 「报了新版本、跑着旧二进制」★★
+	if p := strings.TrimSpace(r.versionFile); p != "" && p != jsonPath {
+		if err := os.WriteFile(p, append(encoded, '\n'), 0644); err != nil {
+			return err
+		}
 	}
 	return nil
 }
