@@ -205,13 +205,49 @@ func compileGateEffectiveTimeout(legCap, remaining time.Duration) time.Duration 
 }
 
 // compileGateRepoRoot 定位仓根（本文件在 scripts/ursmcheck/ 下 ⇒ 往上两级）。
+//
+// ★ ★★ **为什么必须返回【符号链接已解析】的路径（★ 2026-11-30 L200 轮抓到）★★：
+//
+// ★ `runtime.Caller(0)` 给的是**编译期记录的源文件路径** ⇒ ★★ 在 **worktree**
+// ★ 里那个路径**未必是解析后的形态**（★ 实测：★ worktree 落在 `/tmp/w4wt2`
+// ★ ⇒ `runtime.Caller` 给 `/tmp/w4wt2/...` ⇒ ★ 而 `filepath.EvalSymlinks`
+// ★ 给 `/private/tmp/w4wt2/...` —— ★ macOS 上 `/tmp` **本身是** `/private/tmp`
+// ★ 的符号链接）★★
+//
+// ★ ★★ **这个差异会让负控臂（G4）**静默失效**：★★
+// ★ · 负控用 `go build -overlay` 把仓内一个 `.go` 换成含未定义符号的版本；
+// ★ · **overlay 的键必须与 `go build` 眼中的该文件路径【逐字一致】**
+// ★   ⇒ ★★ 若键是 `/tmp/w4wt2/internal/gocache/gocache.go`，★ 而 build 的
+// ★   工作目录是 `/tmp/w4wt2` ⇒ ★★ Go 解析出的该文件路径是
+// ★   `/private/tmp/w4wt2/internal/gocache/gocache.go` ⇒ ⇒ ★★ **键不匹配**
+// ★   ⇒ ⇒ ★★ **overlay 被静默忽略** ⇒ ⇒ ★★ **注入的未定义符号没有生效**
+// ★   ⇒ ⇒ ★★ `go build` **成功退出** ⇒ ⇒ ★★ 负控臂于是报
+// ★   「★ ★★ 量具坏了 ★★ ⇒注入未定义符号后 go build 仍然成功」
+// ★   ⇒ ⇒ ★★ ⇒ **一个「路径形态不一致」的环境问题，被误报成「门没有牙」**
+// ★   ⇒ ⇒ ★★ ⇒ ★ 而这个误报**只在 worktree 里出现**（★ 在仓内检出跑时
+// ★   `/tmp` 不是路径 ⇒ 键与解析路径**恰好一致** ⇒ 不触发）⇒ ⇒ ★★
+// ★   ⇒ ★★ ⇒ **它在 CI/仓内是绿的、★ 在隔离 worktree 取门读数时是红的**
+// ★   ⇒ ⇒ ★★ ⇒ **红的原因不在被测代码，★ 而在门自己的路径口径** ⇒ ⇒ ★★
+// ★   ⇒ ★★ ⇒ 这正是 L194 轮「读数与被提交物之间的同一性」那条纪律的**另一面**：
+// ★   ⇒ ★★ **量具自己也有「读数口径」，★ 且它必须与被测物的口径一致**。
+//
+// ★ ⇒ 修法：★ 返回**解析后**的仓根 ⇒ ★ 子进程的 `cmd.Dir` 与 overlay 的键
+// ★ 都用解析后的形态 ⇒ ★★ ⇒ **键与 build 眼中的路径一致** ⇒ ★★
+// ★   ⇒ 负控臂在任何检出形态（仓内 / worktree / symlink 路径）下都成立。
 func compileGateRepoRoot(t *testing.T) string {
 	t.Helper()
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("runtime.Caller 失败 ⇒ 无法定位仓根")
 	}
-	return filepath.Dir(filepath.Dir(filepath.Dir(file)))
+	root := filepath.Dir(filepath.Dir(filepath.Dir(file)))
+	// ★ 解析符号链接（★ macOS 的 `/tmp` ⇒ `/private/tmp` ⇒ ★ 仓根形态会变）。
+	// ★ 解析失败**不致命**：★ 仓根一定存在 ⇒ 解析失败只可能是路径里本来就没有
+	// ★ 符号链接 ⇒ ⇒ 此时原样返回即可（★ 键与 build 眼中的路径仍会一致）。
+	if resolved, err := filepath.EvalSymlinks(root); err == nil && resolved != "" {
+		return resolved
+	}
+	return root
 }
 
 // compileGateGo 在 root 下跑一条 go 子进程（★ 专用缓存隔离 + 超时 + 管道兜底）。
@@ -242,6 +278,7 @@ func compileGateGo(root string, timeout time.Duration, args ...string) (string, 
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = root
 	cmd.Env = gocache.Env(root, compileGateCachePurpose)
+
 	// ★★★ 2026-11-30 双周审计轮 A9：★同步 `PWD` 到 `cmd.Dir` ★
 	//
 	// ★ 【缺陷：★ 本门自己的**负控臂**恒红 ★】★ ★
@@ -277,6 +314,29 @@ func compileGateGo(root string, timeout time.Duration, args ...string) (string, 
 	// ★ 【★ 诚实边界：★ 这是上游 L189 轮那道门自带的缺陷，★ 不是本轮引入 ★】★
 	// ★ ★ 在**纯净的 L195 尖端**上复跑同一负控臂 ⇒ ★ 同样红 ⇒ ★ ⇒ ★
 	// ★ ★ ⇒ ★ 属上游既有缺陷，本轮只修不扩范围。
+
+	// ★ ★★ **必须把 PWD 钉成解析后的仓根（★ 2026-11-30 L200 轮抓到）★★：
+	//
+	// ★ Go 的 `os.Getwd()` **优先读 PWD 环境变量**（★ 只当它是指向当前目录的
+	// ★ 绝对路径时才采信；★ 否则回落到 `syscall.Getwd()`）⇒ ⇒ ★★ 而
+	// ★ `syscall.Getwd()` 返回的是**符号链接解析后**的路径（★ macOS 上
+	// ★ `/tmp` ⇒ `/private/tmp`）⇒ ⇒ ★★ ⇒
+	// ★ ★★ **子进程看到的「当前目录」形态，取决于它继承到的 PWD** ★★：
+	// ★ ★★ · PWD 缺失或形态不符 ⇒ Go 看到**解析后**的路径；
+	// ★ ★★ · PWD 存在且形态相符 ⇒ Go 看到 **PWD 里的那个形态**。
+	// ★ ★★
+	// ★ ★★ **这正是负控臂失效的根因**：★★
+	// ★ ★★ · 负控的 overlay **键**＝仓根形态（★ 当时是**未解析**的）；
+	// ★ ★★ · 而子进程里的 go build看到的**包目录**＝**解析后**的形态
+	// ★ ★★   （★ 测试二进制的 PWD 指向别处 ⇒ Go 回落到 syscall.Getwd）；
+	// ★ ★★ ⇒ ★★ **键与 build 眼中的路径不一致** ⇒ ⇒ ★★ **overlay 被静默忽略**
+	// ★ ★★ ⇒ ⇒ ★★ 注入的未定义符号没生效 ⇒ ⇒ ★★ `go build` 成功退出
+	// ★ ★★ ⇒ ⇒ ★★ 负控臂误报「★ ★★ 量具坏了 ★★」。
+	// ★ ★★
+	// ★ ⇒修法：★ **把 PWD 显式钉成与 cmd.Dir 同一个形态** ⇒ ⇒ ★★
+	// ★ ★★ 「go build 眼中的路径」与「overlay 的键」**必然同形态** ⇒ ⇒ ★★
+	// ★ ★★ ⇒ 负控臂在任何检出形态（仓内 / worktree / symlink 路径）下都成立。
+
 	cmd.Env = append(cmd.Env, "PWD="+root)
 	// ★ 2026-11-30 12h 审计轮 F3：按**仓内钉死的 macOS 口径**执行。
 	//   仓内硬约定（verify.sh 顶部 + tests/verify_cgo_convention_test.sh 钉住
