@@ -94,6 +94,7 @@
 // ★ `integration` / `dependencies` 在 `ModuleDefinition` 上带 omitempty ⇒ 可整个不存在。
 
 import type { RequestOptions } from './client'
+import { SETTINGS_DANGER_LEVELS } from './platformSettings'
 import { req } from './client'
 
 /** ★ 只有 `feishu_bot` 实现了 `/config`，其余一律 501。 */
@@ -141,7 +142,8 @@ export interface ModuleDefinition {
   /** ★ 声明了哪些配置键；**实际取到的**可能比它少（见头注释）。 */
   config_keys: string[]
   docs_url: string
-  danger_level: string
+  /** ★ `settings.DangerLevel` 是 **int**（settings/spec.go:81-88）。 */
+  danger_level: number
   integration?: ModuleIntegration
   dependencies?: ModuleDependency[]
 }
@@ -358,11 +360,23 @@ export function moduleRequiredDepNames(m: ModuleWithStatus): string[] {
   return (m.dependencies ?? []).filter((d) => d.required).map((d) => d.name)
 }
 
-/** ★ `danger_level` 来自 `settings.DangerLevel`；枚举外的值按未知渲染。 */
-export function moduleDangerTone(level: string): 'danger' | 'warning' | 'muted' {
-  if (level === 'danger') return 'danger'
-  if (level === 'warning') return 'warning'
+/**
+ * `danger_level` 的色调（★ 后端是 `settings.DangerLevel` **int**，
+ * settings/spec.go:81-88：0=Safe / 1=Warning / 2=Dangerous / 3=Breaking）。
+ * ★ 档位名复用 `platformSettings.ts` 的 `SETTINGS_DANGER_LEVELS`（★ 同仓唯一真源 ★）
+ *   ⇒ 免得「数值 → 名字」「数值 → 色调」各写一份映射。
+ * ★ 枚举外的值按未知渲染（muted）。
+ */
+export function moduleDangerTone(level: number): 'danger' | 'warning' | 'muted' {
+  const name = SETTINGS_DANGER_LEVELS[level]
+  if (name === 'dangerous' || name === 'breaking') return 'danger'
+  if (name === 'warning') return 'warning'
   return 'muted'
+}
+
+/** ★ 档位名（safe/warning/dangerous/breaking）；越界档位返回 undefined。 */
+export function moduleDangerLevelName(level: number): string | undefined {
+  return SETTINGS_DANGER_LEVELS[level]
 }
 
 /** ★ `capabilities` 可能是空数组（Go 里 `[]string{}` 序列化成 `[]`）。 */

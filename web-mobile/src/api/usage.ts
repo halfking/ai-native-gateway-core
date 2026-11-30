@@ -47,8 +47,9 @@ export function unwrapModelUsage(payload: DegradedListEnvelope<ModelUsage> | Mod
 // ── 成本趋势（cost-trend）：本仓最容易被误读的一个端点 ────────────────────
 
 /**
- * `GET /api/usage/cost-trend?group_by=&days=`
- * 路由 admin/usage.go:57-58 → handler admin/usage_enhanced.go:130+。
+ * `GET /api/admin/usage/v2/cost-trend?group_by=&days=`
+ * ★ 路由注册 admin/handler.go:1681 → handler admin/usage_enhanced.go:130+。
+ * ★ 合法 `group_by` = model|provider|intent|work_type|api_key（:145-147，非法 ⇒ **400**）。
  *
  * ★★ **降级语义是这个端点的全部难点**（后端 usage_enhanced.go:48-52 原注释）：
  *   当可选视图未迁移时（`IsMissingRelationError`，:211），后端返回
@@ -61,43 +62,16 @@ export function unwrapModelUsage(payload: DegradedListEnvelope<ModelUsage> | Mod
  * degraded，CostTrend 漏了 ⇒「本轮已修降级载荷」这句话对自己文件都不成立。
  * 移动端同理：**新增一个读同一族降级载荷的端点时，要一并核对它带不带标记。**
  */
-export interface CostTrendEntry {
-  dimension_value: string
-  request_count: number
-  total_cost_usd: number
-  input_cost_usd: number | null
-  output_cost_usd: number | null
-  prompt_tokens: number
-  completion_tokens: number
-  avg_latency_ms: number
-  error_rate: number
-  percentage: number
-}
+/**
+ * ★ 权威定义在 `usageEnhanced.ts`（`COST_TREND_GROUP_BYS`）—— 本文件只转出，
+ *   免得同一闭集在仓里出现第二份（★ 历史上就有过：这里曾写
+ *   `model|provider|key|application|tenant`，其中三个值后端不认 ⇒ 400）。
+ */
+export { COST_TREND_GROUP_BYS as COST_TREND_DIMENSIONS, type CostTrendGroupBy as CostTrendDimension } from './usageEnhanced'
+export type { CostTrendEntry, CostTrendResponse } from './usageEnhanced'
 
-export interface CostTrendResponse {
-  group_by: string
-  date_from: string
-  date_to: string
-  total_cost: number
-  entries: CostTrendEntry[]
-  other_cost: number
-  other_count: number
-  degraded: boolean
-  degraded_reason?: string
-}
+import type { CostTrendEntry, CostTrendResponse } from './usageEnhanced'
 
-/** 后端默认 group_by='model'（:135-138）；未知维度会走 planCostTrend 的 not-ok 分支。 */
-export const COST_TREND_DIMENSIONS = ['model', 'provider', 'key', 'application', 'tenant'] as const
-export type CostTrendDimension = (typeof COST_TREND_DIMENSIONS)[number]
-
-export function fetchCostTrend(
-  groupBy: CostTrendDimension = 'model',
-  days = 7,
-  options?: RequestOptions,
-): Promise<CostTrendResponse> {
-  const qs = new URLSearchParams({ group_by: groupBy, days: String(Math.max(1, Math.trunc(days) || 7)) })
-  return req<CostTrendResponse>('GET', `/api/admin/usage/v2/cost-trend?${qs}`, undefined, options)
-}
 
 /**
  * 把降级响应**显式抬成一种结论**，而不是让调用方各自记得判 degraded。
