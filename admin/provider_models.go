@@ -455,8 +455,28 @@ func (h *Handler) providerLogs(w http.ResponseWriter, r *http.Request, providerI
 	// ── 成本分位阈值（Top-N% 过滤用）────────────────────────────────────
 	//
 	// ★ 口径说明：分位数在**同一 where 口径**（同 provider / 同时间窗 /
-	// 同其他筛选）下取，且只统计**已计价**的行（cost_usd IS NOT NULL）——
-	// 未计价的行没有大小可比，混进来会把分位阈值往下拉 ⇒ 过滤结果失真。
+	// 同其他筛选）下取，且只统计**已计价**的行。
+	//
+	// ★★ 2026-12-01 真机实测修正：这里的「已计价」判据**不能**是
+	// `cost_usd IS NOT NULL` —— 那是本轮改动刚上线时的写法，
+	// **被 211 生产实测当场打掉**（provider 36 = Vapeur AI）：
+	//
+	//   实测读数（GET /api/providers/36/logs）：
+	//     requests=5440  priced_requests=5440  p50=0  p95=0  max=0.0117855
+	//
+	//   ⇒ 5440 行**全部**被算成「已计价」，而真相是其中 5433 行是
+	//     **历史行**：旧版写路径用裸 float64，把「算不出来」落成 0.00000000
+	//     （本轮 C2 改成 NULL 的新语义**只对部署后新行生效**，历史 0 不回填）。
+	//   ⇒ p95 = 0 ⇒ Top5% 门槛 = 0 ⇒ `cost_usd >= 0` **把 5440 行全留下**
+	//     ⇒ 「只看成本最高的 5%」退化成「不过滤」（实测已复现）。
+	//   ⇒ 覆盖率显示 100%，把「几乎没计价」伪装成「全部计价」。
+	//
+	// ★ 修正：分位与均值只在**有金额**的行（cost_usd > 0）上取：
+	//   · 阈值 > 0 ⇒ Top5% 过滤真正生效；
+	//   · 均值分母 = 有金额的行数 ⇒ 「平均成本」不被历史零值稀释；
+	//   · 历史零值行单列 zero_cost_requests ⇒ 页面可如实解释「$0.0000 的行」。
+	//   代价：真正 0 元的行（免费模型）不计入均值分母 —— 少数形态，
+	//   且 zero_cost_requests 会把它报出来，不隐藏。
 	//
 	// ★ 没有阈值时（无可计价行 / 比例非法）⇒ 不过滤 ⇒ 与改动前逐字同行为。
 	var costThreshold *float64
@@ -465,7 +485,7 @@ func (h *Handler) providerLogs(w http.ResponseWriter, r *http.Request, providerI
 		thresholdSQL := fmt.Sprintf(`
 			SELECT percentile_cont($%d) WITHIN GROUP (ORDER BY rl.cost_usd)
 			FROM request_logs_with_current_month rl
-			WHERE %s AND rl.cost_usd IS NOT NULL
+			WHERE %s AND rl.cost_usd > 0
 		`, argIdx, where)
 		var thr *float64
 		thresholdArgs := append(append([]any{}, args...), quantile)
@@ -492,18 +512,23 @@ func (h *Handler) providerLogs(w http.ResponseWriter, r *http.Request, providerI
 
 	// ── 成本 / 积分统计（同一 where 口径，与列表同源）────────────────────
 	//
-	// ★ avg / p95 只对**已计价**的行有意义（NULL 不参与聚合）⇒
-	// 同时回传 priced_requests 与 requests ⇒ 前端能把
-	// 「平均成本」和「计价覆盖率」并排显示，避免「平均 $0.00」被读成
-	// 「这些请求不花钱」（真相可能是「这些请求根本没计价」）。
+	// ★ avg / p95 只对**已计价**的行有意义 ⇒ 同时回传 priced_requests 与
+	// requests ⇒ 前端能把「平均成本」和「计价覆盖率」并排显示，避免
+	// 「平均 $0.00」被读成「这些请求不花钱」（真相可能是「这些请求根本没计价」）。
+	//
+	// ★★ 「已计价」= cost_usd > 0（**不是** IS NOT NULL）—— 理由与上面的
+	// 阈值口径同源：历史行的 0 是「未计价落 0」，不是「免费」。
+	//   · 历史零值行单列 zero_cost_requests（不隐藏、不混进分母）。
+	//   · 未计价（NULL）行同样不参与任何聚合 —— NULL 与 0 都不可比。
 	statsSQL := fmt.Sprintf(`
 		SELECT COUNT(*) AS requests,
-		       COUNT(rl.cost_usd) AS priced_requests,
+		       COUNT(rl.cost_usd) FILTER (WHERE rl.cost_usd > 0) AS priced_requests,
+		       COUNT(rl.cost_usd) FILTER (WHERE rl.cost_usd = 0) AS zero_cost_requests,
 		       COALESCE(SUM(rl.cost_usd), 0)::float8 AS total_cost_usd,
-		       AVG(rl.cost_usd)::float8 AS avg_cost_usd,
-		       percentile_cont(0.5) WITHIN GROUP (ORDER BY rl.cost_usd)::float8 AS p50_cost_usd,
-		       percentile_cont(0.95) WITHIN GROUP (ORDER BY rl.cost_usd)::float8 AS p95_cost_usd,
-		       MAX(rl.cost_usd)::float8 AS max_cost_usd,
+		       AVG(rl.cost_usd) FILTER (WHERE rl.cost_usd > 0)::float8 AS avg_cost_usd,
+		       percentile_cont(0.5) WITHIN GROUP (ORDER BY rl.cost_usd) FILTER (WHERE rl.cost_usd > 0)::float8 AS p50_cost_usd,
+		       percentile_cont(0.95) WITHIN GROUP (ORDER BY rl.cost_usd) FILTER (WHERE rl.cost_usd > 0)::float8 AS p95_cost_usd,
+		       MAX(rl.cost_usd) FILTER (WHERE rl.cost_usd > 0)::float8 AS max_cost_usd,
 		       COUNT(rl.credits_charged) AS credited_requests,
 		       COALESCE(SUM(rl.credits_charged), 0)::float8 AS total_credits,
 		       AVG(rl.credits_charged)::float8 AS avg_credits,
@@ -515,6 +540,7 @@ func (h *Handler) providerLogs(w http.ResponseWriter, r *http.Request, providerI
 	var stats struct {
 		Requests         int      `json:"requests"`
 		PricedRequests   int      `json:"priced_requests"`
+		ZeroCostRequests int      `json:"zero_cost_requests"`
 		TotalCostUSD     float64  `json:"total_cost_usd"`
 		AvgCostUSD       *float64 `json:"avg_cost_usd"`
 		P50CostUSD       *float64 `json:"p50_cost_usd"`
@@ -527,7 +553,7 @@ func (h *Handler) providerLogs(w http.ResponseWriter, r *http.Request, providerI
 		CacheWriteTokens float64  `json:"cache_write_tokens"`
 	}
 	if err := h.db.QueryRow(ctx, statsSQL, args...).Scan(
-		&stats.Requests, &stats.PricedRequests, &stats.TotalCostUSD,
+		&stats.Requests, &stats.PricedRequests, &stats.ZeroCostRequests, &stats.TotalCostUSD,
 		&stats.AvgCostUSD, &stats.P50CostUSD, &stats.P95CostUSD, &stats.MaxCostUSD,
 		&stats.CreditedRequests, &stats.TotalCredits, &stats.AvgCredits,
 		&stats.CacheReadTokens, &stats.CacheWriteTokens,
@@ -575,12 +601,12 @@ func (h *Handler) providerLogs(w http.ResponseWriter, r *http.Request, providerI
 		// ★ 2026-11-30 成本可见性轮：缓存与积分随行返回。
 		// 缓存两列此前**根本没查** ⇒ 页面上「有 token 数、看不到缓存」；
 		// 积分列同理（credits_charged 在积分面启用时才有值）。
-		CacheReadTokens  *int       `json:"cache_read_tokens"`
-		CacheWriteTokens *int       `json:"cache_write_tokens"`
-		CreditsCharged   *int64     `json:"credits_charged"`
-		CostDisplay      *float64   `json:"cost_display"`
-		CostCurrency     *string    `json:"cost_currency"`
-		UsageSource      *string    `json:"usage_source"`
+		CacheReadTokens  *int     `json:"cache_read_tokens"`
+		CacheWriteTokens *int     `json:"cache_write_tokens"`
+		CreditsCharged   *int64   `json:"credits_charged"`
+		CostDisplay      *float64 `json:"cost_display"`
+		CostCurrency     *string  `json:"cost_currency"`
+		UsageSource      *string  `json:"usage_source"`
 	}
 
 	items := make([]logEntry, 0)

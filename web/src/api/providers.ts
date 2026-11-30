@@ -1022,10 +1022,17 @@ export interface ProviderLogEntry {
  * ★ avg / p95 只对**已计价**的行有意义（NULL 不参与聚合）⇒
  *   必须与 priced_requests 一起看：否则「平均 $0.00」会被读成
  *   「这些请求不花钱」，而真相可能是「这些请求根本没计价」。
+ *
+ * ★★ 「已计价」= cost_usd > 0（**不是** IS NOT NULL）：
+ *   历史行（旧版写路径）把「算不出来」落成 0.00000000 ⇒ 用 IS NOT NULL
+ *   会把几千行历史未计价行算成「已计价」⇒ p95=0 ⇒ Top5% 退化成不过滤。
+ *   ⇒ 零值行单列在 zero_cost_requests，不混进均值分母、也不隐藏。
  */
 export interface ProviderLogsStats {
   requests: number
   priced_requests: number
+  /** cost_usd = 0 的行数（历史「未计价落 0」的形态）。 */
+  zero_cost_requests: number
   total_cost_usd: number
   avg_cost_usd: number | null
   p50_cost_usd: number | null
