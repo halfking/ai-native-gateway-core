@@ -9,12 +9,13 @@ package fault
 
 import (
 	"log/slog"
-	"net/http"
 	"path"
 	"runtime"
 	"strconv"
 
 	"github.com/labstack/echo/v5"
+
+	"github.com/kaixuan/llm-gateway-go/internal/httperr"
 )
 
 func slogCallerFault() string {
@@ -34,7 +35,13 @@ func slogCallerFault() string {
 // {"error": op} wire shape the fault admin API already uses) and logs the
 // real error server-side. op must be static text — never compose
 // err.Error() into it.
+//
+// ★ 2026-11-30 W-4 收口：与 admin/internal_error.go 同款分类
+// （客户端取消 ⇒ 499 / 读超时 ⇒ 503 / 其余 ⇒ 500）。
+// ★ **echo 版签名与 admin 版不同** ⇒ 改法不能照抄，但**分类语义必须
+//   逐字一致** ⇒ 判定收敛到 internal/httperr 一处。
+// ★ **扁平 {"error":op} 形状是端点契约** ⇒ 只换状态码。
 func writeInternalErr(c *echo.Context, op string, err error) error {
 	slog.Error("fault handler internal error", "op", op, "caller", slogCallerFault(), "err", err)
-	return c.JSON(http.StatusInternalServerError, map[string]string{"error": op})
+	return c.JSON(httperr.Classify(err).Status(), map[string]string{"error": op})
 }
