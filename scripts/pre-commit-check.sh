@@ -148,10 +148,22 @@ check_sql_set_local() {
   # executed, so excluding them doesn't weaken the safety guarantee.
   # SET starts a statement or a quoted SQL string; UPDATE ... SET is valid.
   local pattern
-  pattern=$(cat <<'SQL_PATTERN'
-(^|[;"'`]|\*/|(^|[^A-Za-z_])(BEGIN|THEN|ELSE|LOOP)[[:space:]])[[:space:]]*SET[[:space:]]+((LOCAL|SESSION)[[:space:]]+)?[A-Za-z_][A-Za-z0-9_.]*[[:space:]]*=
-SQL_PATTERN
-)
+  # ★★ 2026-12-01（双周审计轮 · 整链实测）：★ 这条正则含**反引号**（SQL 语句边界字符）
+  # ★★ ⇒ **不能**用 `pattern=$(cat <<'SQL_PATTERN' … )` 这种「命令替换里套引用 heredoc」
+  # ★★   的写法：★ **bash 3.2 解析不了**（★ 实测：`unexpected EOF while looking for
+  # ★★   matching `` ` ``'』⇒ ★★ 而 **macOS 自带 bash 就是 3.2**（★ Linux/载体是 5.x ⇒
+  # ★★   那边没事 ⇒ ★★ **这个洞只在本机显形，★ 没人看见**）
+  # ★★ ⇒ ★★ 后果（★ 2026-11-14 引入该写法的提交起）：★ 本脚本**整份解析不过** ⇒
+  # ★★   ① `verify.sh` 的 pre-commit 段**直接中止**（★ 整链在第 16 段断）；
+  # ★★   ② ★★ `tests/sql_set_placeholder_contract_test.sh` 用 `eval "$(sed … )"` 取这个
+  # ★★   函数 ⇒ ★★ eval 失败 ⇒ ★★ **16 条断言一条没跑，★ 但退出码仍是 0**
+  # ★★      （★ **假绿**：★ 打印不出 `PASS … (16 cases)` 那行）⇒ ★ **静默失守**；
+  # ★★   ③ `scripts/install-githooks.sh --pre-commit` 会把它装成 git 钩子
+  # ★★      ⇒ ★★ **macOS 开发机上的 pre-commit 门自那时起就是死的**。
+  # ★★ ★ 单引号字面量里**反引号是字面量** ⇒ ★★ 各版本 bash 取值完全相同
+  # ★★   （★ 已逐字节比对：★ bash 3.2 与 bash 5.3 产出的 pattern 与修前**逐字节一致**）
+  # ★★   ⇒ ★★ **判据零变化**，★ 只修可解析性。
+  pattern='(^|[;"'\''`]|\*/|(^|[^A-Za-z_])(BEGIN|THEN|ELSE|LOOP)[[:space:]])[[:space:]]*SET[[:space:]]+((LOCAL|SESSION)[[:space:]]+)?[A-Za-z_][A-Za-z0-9_.]*[[:space:]]*='
   bad=$(grep -rEi "$pattern" \
         "$mig_dir"/ 2>/dev/null \
       | grep -v -E '^[^:]+:[[:space:]]*--' \
