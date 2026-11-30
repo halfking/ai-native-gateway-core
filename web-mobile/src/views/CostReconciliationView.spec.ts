@@ -74,4 +74,39 @@ describe('reconciliation audit', () => {
     // onMounted 1 次 + 「全部月份」并发 12 次 = 13 次。
     expect(vi.mocked(fetchCostReconciliation).mock.calls.length).toBeGreaterThanOrEqual(13)
   })
+
+  // ── 2026-11-30 图表化轮 ────────────────────────────────────────────────
+  it('charts: renders two donuts + per-provider bars with cost figures', async () => {
+    vi.mocked(fetchCostReconciliation).mockResolvedValue({
+      month: '2026-10',
+      count: 2,
+      items: [
+        { ...record, id: 1, provider_id: 1, gateway_total_cost: 5, data_source: 'manual', provider_total_cost: 4.8, cost_diff_rate: 0.04 },
+        { ...record, id: 2, provider_id: 2, gateway_total_cost: 3, data_source: 'manual', provider_total_cost: 3.1, cost_diff_rate: -0.03 },
+      ],
+    })
+    wrapper = mountView()
+    await flushPromises()
+    const charts = wrapper.find('[data-testid="reconciliation-charts"]')
+    expect(charts.exists()).toBe(true)
+    // 双环（费用对比 + 差异构成）
+    expect(charts.findAll('.donut__svg')).toHaveLength(2)
+    // 逐供应商条形：2 家，值列含金额
+    const bars = charts.findAll('.barlist__row')
+    expect(bars).toHaveLength(2)
+    expect(bars[0]?.text()).toContain('$5.00')
+  })
+
+  it('charts: no-bill-only month renders empty-state donuts without fake percentages', async () => {
+    vi.mocked(fetchCostReconciliation).mockResolvedValue({ month: '2026-10', count: 1, items: [record] })
+    wrapper = mountView()
+    await flushPromises()
+    const charts = wrapper.find('[data-testid="reconciliation-charts"]')
+    expect(charts.exists()).toBe(true)
+    // 费用环无 hasBill 数据 ⇒ 零 path（灰环空态），差异环显示「无账单」段
+    // ★ spec 的 setLocale('en-US') ⇒ 断言走英文键值。
+    const donuts = charts.findAll('.donut__svg')
+    expect(donuts).toHaveLength(2)
+    expect(charts.text()).toContain('No provider bill')
+  })
 })
