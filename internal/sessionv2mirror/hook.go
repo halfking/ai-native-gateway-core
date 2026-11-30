@@ -396,8 +396,13 @@ func entryToProcessedRequest(entry *telemetry.RequestLogEntry, sessionID string)
 	if entry.CacheWriteTokens != nil {
 		req.CacheWriteTokens = *entry.CacheWriteTokens
 	}
+	// ★ 2026-11-30 成本可见性轮：指针**逐字传递**，不拆包。
+	// 旧写法 `req.CostUSD = *entry.CostUSD`（且外面套 if）把
+	// 「上游没报成本 / 没有价格」压成 0 ⇒ 与「免费」同形 ⇒
+	// 落库永远是 0.00000000 ⇒ 未计价被伪装成免费。
+	// 现在 nil 一路传到 INSERT ⇒ 列里是 NULL ⇒ 两者在数据上分得开。
 	if entry.CostUSD != nil {
-		req.CostUSD = *entry.CostUSD
+		req.CostUSD = entry.CostUSD
 	}
 
 	// Timestamps

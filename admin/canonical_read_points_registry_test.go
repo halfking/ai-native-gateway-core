@@ -554,10 +554,12 @@ var canonicalReadPointRegistry = map[string]canonicalReadPointFile{
 	"admin/provider_models.go": {
 		Form:  formDirectLiteralSQL,
 		Class: classNeedsDetailsLeg,
-		Note:  "供应商模型面：① COUNT(*) 统计（不取列）；② 明细",
+		Note:  "供应商模型面：① COUNT(*) 统计（不取列）；② 明细；③ 成本分位阈值（Top-N% 过滤）；④ 成本/积分统计",
 		Points: []canonicalReadPoint{
+			{Kind: "read", Columns: []string{"cost_usd:base"}, Holder: "", Class: classNarrowMigratable, Exempt: false, ExemptReason: "", Note: "供应商模型面：③ 成本分位阈值（Top-N% 过滤用的 p95 阈值查询）；本读点读 cost_usd:base ⇒ 全部引用列都是底表直映列 ⇒ 底表两臂窄投影可等价供给"},
 			{Kind: "read", Columns: []string{}, Holder: "", Class: classNarrowMigratable, Exempt: false, ExemptReason: "", Note: "供应商模型面：① COUNT(*) 统计（不取列）；② 明细；本读点读 （不取列，只要行数） ⇒ 全部引用列都是底表直映列 ⇒ 底表两臂窄投影可等价供给"},
-			{Kind: "read", Columns: []string{"client_model:detail", "completion_tokens:base", "cost_usd:base", "credential_id:expr", "error_kind:base", "latency_ms:base", "outbound_model:base", "prompt_tokens:base", "request_id:base", "success:base", "total_tokens:expr", "ts:base"}, Holder: "", Class: classNeedsDetailsLeg, Exempt: false, ExemptReason: "", Note: "供应商模型面：① COUNT(*) 统计（不取列）；② 明细；本读点读 client_model:detail,completion_tokens:base,cost_usd:base,credential_id:expr,error_kind:base,latency_ms:base,outbound_model:base,prompt_tokens:base,request_id:base,success:base,total_tokens:expr,ts:base ⇒ 引用了 734 details 腿的列 ⇒ 窄投影须带上 details LEFT JOIN"},
+			{Kind: "read", Columns: []string{"cache_read_tokens:base", "cache_write_tokens:base", "cost_usd:base", "credits_charged:base"}, Holder: "", Class: classNarrowMigratable, Exempt: false, ExemptReason: "", Note: "供应商模型面：④ 成本/积分统计（平均成本、P95、计价覆盖率、积分合计、缓存读写合计）；本读点读 cache_read_tokens:base,cache_write_tokens:base,cost_usd:base,credits_charged:base ⇒ 全部引用列都是底表直映列 ⇒ 底表两臂窄投影可等价供给"},
+			{Kind: "read", Columns: []string{"cache_read_tokens:base", "cache_write_tokens:base", "client_model:detail", "completion_tokens:base", "cost_currency:base", "cost_display:base", "cost_usd:base", "credential_id:expr", "credits_charged:base", "error_kind:base", "latency_ms:base", "outbound_model:base", "prompt_tokens:base", "request_id:base", "success:base", "total_tokens:expr", "ts:base", "usage_source:base"}, Holder: "", Class: classNeedsDetailsLeg, Exempt: false, ExemptReason: "", Note: "供应商模型面：① COUNT(*) 统计（不取列）；② 明细；本读点读 cache_read_tokens:base,cache_write_tokens:base,client_model:detail,completion_tokens:base,cost_currency:base,cost_display:base,cost_usd:base,credential_id:expr,credits_charged:base,error_kind:base,latency_ms:base,outbound_model:base,prompt_tokens:base,request_id:base,success:base,total_tokens:expr,ts:base,usage_source:base ⇒ 引用了 734 details 腿的列 ⇒ 窄投影须带上 details LEFT JOIN"},
 		},
 	},
 	// R172：会话族轮次读点的两臂直查 helper（internal/sessionfamily/turns_reads.go）。
