@@ -94,7 +94,7 @@ describe('unwrapDecisions', () => {
 //   admin/routing_reset.go:91-94        ★ actor 回退是 r.RemoteAddr（裸 IP）
 //   admin/routing_reset.go:124-129      trigger_probe 的 submitter 守卫
 //   admin/routing_reset.go:146-153      ★ 真实响应只有 6 个键
-//   admin/handler.go:1517-1520          readJSON：body 为 nil 时返回 nil
+//   admin/handler.go:1517-1520          `readJSON`：body 为 nil 时返回 nil
 //   admin/diagnostics_credential.go:227 force-recover（无请求体，只有 query id）
 //   admin/credential_state_handlers.go:30-51  submit probe（202 异步）
 //   admin/credential_monitor.go:1838-1858     reason 为空串 ⇒ 400

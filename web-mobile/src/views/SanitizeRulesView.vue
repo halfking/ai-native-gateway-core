@@ -176,7 +176,7 @@ async function submitReview() {
 
 // ── 脱敏规则运行参数（sanitize.rules.refresh_interval_seconds / audit_enabled / event_limit）
 // 与桌面端 settings.ts 的 updateSetting 同源；前端的并发三 PUT 与写后刷新是体验层路径，
-// 服务端 settingsPut 仍按 dangerLevel 在 PUT 端点逐项校验（见 admin/settings.go:225-289）。
+// 服务端 `settingsPut` 仍按 dangerLevel 在 PUT 端点逐项校验（见 admin/settings.go:225-289）。
 interface SanitizeRuleParam { key: 'refresh_interval_seconds' | 'audit_enabled' | 'event_limit'; type: 'int' | 'bool'; min: number; max: number; value: number | boolean | null }
 const paramDefs: { key: SanitizeRuleParam['key']; label: string; type: 'int' | 'bool'; min: number; max: number; unit: string }[] = [
   { key: 'refresh_interval_seconds', label: '刷新间隔', type: 'int', min: 1, max: 300, unit: '秒' },

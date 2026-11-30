@@ -9,7 +9,7 @@ import { req, type RequestOptions } from './client'
 // 它们表现为「请求失败或结果诡异」，但**不落在节点健康上**（凭据探测是好的）。
 // 移动端此前完全没有这个面，排查这类问题只能开电脑。
 
-/** 与后端 admin/model_integrity.go:17-37 的 ModelIntegrityRecord 逐字段对齐。 */
+/** 与后端 admin/model_integrity.go:17-37 的 `ModelIntegrityRecord` 逐字段对齐。 */
 export interface ModelIntegrityRecord {
   id: number
   /** ⚠️ JSON tag 是 detected_at（:19）；SQL 里那一列叫 ts（:149）——两者同一字段，勿混。 */
