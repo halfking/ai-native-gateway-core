@@ -189,6 +189,30 @@ func TestEachCheckDetectsDrift(t *testing.T) {
 			old:     "req<{ message: string }>('PATCH', `/api/keys/${id}/disable`",
 			new:     "req<{ message: string }>('POST', `/api/keys/${id}/disable`",
 		},
+		{
+			// ★★★ **Go 侧负控（★ L215 轮补上 ★）** ★★★
+			//
+			// ★ **为什么必须有它（★ 上一轮没它时漏掉的那件事 ★）**：
+			//
+			//	★ 上一轮 C7 的负控**只改前端**（★ 往 OPS_DATA_PLANE_KEYS 里塞一个假表名 ★）
+			//	★ ⇒ ⇒ **Go 侧真值到底提取得准不准、★ 从来没被验过** ★
+			//	★ ⇒ ⇒ 本轮实测坐实：★ 真值提取吃的是**一个纯偶然的书写形态** ★
+			//	  （★ `[]tableSpec{{"k", q}, ...}` 的位置写法 ★）⇒ ★ 换等价写法就假红 ★
+			//	★ ⇒ ⇒ **这条负控把「Go 侧真值漂移」也纳入覆盖** ★
+			//
+			// ★ **锚点为什么选 SQL 里的表名（★ 而不是整个 struct 字面量 ★）**：
+			//
+			//	★ 负控锚点是**源码文本**⇒ ⇒ **源码一改、锚点就没了** ⇒ ⇒ 负控自身失效
+			//	  （★ 本轮实测踩到：★ 把 spec 改成具名字段写法后、★ 锚点 `{"download_events", …}`
+			//	    消失 ⇒ ★ 负控直接报「锚点不在文件里」⇒ ★ **门红了、但红的原因与契约无关** ★）
+			//	★ ⇒ ⇒ ★ **锚点必须选「语义位置」而非「书写形态」** ★（★ L206「门禁键用稳定键」同族 ★）
+			//	★ ⇒ ⇒ SQL 里的表名是**语义位置**（★ 表名一定在那儿 ★）⇒ ★ 结构体怎么写都不影响它 ★
+			name:    "C7：Go 侧真值表名被改（双来源不一致）",
+			checkID: frontendcontractguard.CheckDataPlaneKeys,
+			file:    frontendcontractguard.FileGoOpsOverview,
+			old:     "SELECT COUNT(*)::int FROM download_events",
+			new:     "SELECT COUNT(*)::int FROM download_eventz",
+		},
 	}
 
 	for _, tc := range cases {
