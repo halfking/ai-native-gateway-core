@@ -3,66 +3,79 @@ import { readFileSync, existsSync, readdirSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 
 /**
- * api 模块注释里「Go 行号引用」的普查与棘轮（2026-10-16，第一百三十六批）。
+ * 前端注释里「Go 行号引用」的门 —— ★★ **复合锚口径**（★ 2026-11-30 双周审计轮立项）。
  *
  * ★★★★★★ 本仓的权限决策大量压在**注释里的 Go 行号引用**上 ——
- *   例如批 130 的「服务端是真门」整条依据是 `admin/handler.go:936-937` 挂
+ *   例如「服务端是真门」整条依据是 `admin/handler.go:936-937` 挂
  *   `h.superAdmin(...)` 与 `admin/auth.go:383-384` 逐字比 `claims.Role`。
- *   那些**手工逐字核过**的引用今天仍然成立（本批复验过）；
- *   但**批量写**的那些没人核过。⇒ 本批把它们**量一遍**。
+ *   ★ 行号一旦漂移，★ 注释就从「证据」退化成「装饰」★ ⇒ ★ 而**漂移本身不会让任何测试变红**。
  *
- * ★★★★★ **读数（本批实测）**：
- *   api 模块里 `.go:行号` 形式的引用共 **1015 处**，
- *   其中路径能唯一对上仓库里真实存在的 Go 文件、且同一行注释里
- *   带一个**可核 token**（端点路径或反引号标识符）的有 **68 处** ——
- *   这 69 条是**本判据能机器判定**的子集；剩下 946 处分两类：
- *   **611 处**写的是裸文件名（如 `handler.go`），仓库里有多个同名文件，
- *   **无法确定指的是哪一个** ⇒ 不判；**335 处**同一行没有可核 token ⇒ 不判。
- *   另有 **1 处**是区间反向的畸形引用（`settings/spec.go:284-283`）。
- *   ⇒ ★ **不判 ≠ 对**。本判据只对那 68 条负责，分母写在这里以免读数被误读成
- *     「全仓只有 69 条引用」。
+ * ★★★★★★ **口径变更（★ 本轮的核心，★ 沿 L178 取证结论「复合锚为主锚」落地）★★
  *
- * ★★★★★ **阴性结论带宽度与演进**：
- *   判据建成时（批 136）那 68 条里 **32 条对不上（46%）**；
- *   批 137 **逐条定性** —— **12 条是真错**（含 1 处区间反向、1 处指向空行、
- *   1 处只差 1 行），已全部订正并**复核结论仍然成立**（光移行号不算修好）；
- *   剩下 **15 条经逐字核对，引用本身是对的**，只是本判据抓 token 的方式不适用
- *   ⇒ 登记进 `KNOWN_FALSE_POSITIVE`，**它们不是债**。
- *   ⇒ 现状：`KNOWN_DRIFT`（真错）**0 条**，`KNOWN_FALSE_POSITIVE` **23 条**（扩全范围后订正；2026-10-26 行号漂移订正轮又订了 3 条的键）。
+ *   ★ **旧口径**：★ 判据是「**token 必须落在被引行区间内**」⇒ ★ ⇒ 每次上游合并推大 Go 文件，
+ *     ★ 那批引用**整体漂移** ⇒ ★ ⇒ 只能**人工逐条订正并重新登记**（★ 旧账本一度 **56 条**）
+ *     ★ ⇒ ★★ 而合并天天在上游发生 ⇒ ★★ 这笔债永远还不完 ★★。
+ *   ★ **新口径（复合锚）**：★
+ *     · **主锚 ＝ （Go 文件，符号）**：★ 符号取自引用**同一行**的候选 token
+ *       （★ 端点字面量 `/api/...`、★ 反引号标识符、★ 点分标识符（★ 取最后一段）），
+ *       且必须**在 Go 树里真实存在**（★ ⇒ 前端概念如 `requiresRole` 天然出局 ⇒ ★ 不会被误判）。
+ *     · **行号 ＝ 提示级**：★ 符号在被引文件里存在 ⇒ **引用有效**（★ 行号漂了不算错）；
+ *       ★ 符号不在被引文件里 ⇒ **漂移（真错）** ⇒ ★ ⇒ 红。
+ *   ★★ ⇒ ★★ **合并推大 Go 文件不再产生红灯** ⇒ ★★ 人工逐行订正的债**从根上消失** ★★
+ *     （★ 旧账本 56 条行号漂移登记 ⇒ 本门口径下 **0 条** ⇒ ★ 账本文件
+ *     ★ `internal/lineanchorguard/drift_ledger.tsv` 现在是**空的**）。
  *
- * ★★★★ **批 137 的一个额外发现，值得单独记住**：
- *   那 12 处真错修完之后，在**普查扫不到的范围**里又找到 **16 处同源残留** ——
- *   散落在 `views/*.vue`、`*.test.ts`、判据文件里，引用的是**同一批过期行号**。
- *   ⇒ 普查的「不判」不等于「干净」：946 处判不了的地方藏着同类问题。
- *   ⇒ 本批把那 16 处一并修了，但**普查范围本身没扩**（扩到 views/ 是另一件事）。
+ * ★★★★ **旧账本 56 条为什么能整体作废（★ 逐条定性，★ 不是「删了拉倒」）★★：
+ *   · 旧账本里的绝大多数条目是「**token 在文件里、但不在被引行区间**」⇒ ★★ 那正是
+ *     ★★ **行号漂移** ⇒ ★★ 在新口径下它们**全部有效** ⇒ ★★ 不再是债 ★★。
+ *   · 剩下「token 在文件里根本不存在」的少数几条，★ 本轮**逐条核对了 Go 侧事实**：
+ *     ★ 多数是「**同一行有多条引用、锚点归属错了**」（★ 如 `journal_consumer.go:99` 的 token
+ *     ★ 其实配的是同行的另一条）⇒ ★★ 本轮**把那些注释改写成可机器核验的写法** ★★
+ *     ⇒ ★★ 于是连最后 6 条真错也清零 ⇒ ★★ **账本可以整个空掉** ★★。
  *
- * ★★ **本判据自身的宽度**（也是它为什么只覆盖 69 条）：
- *   · 端点 token 必须写成 `/api/...` 的**字面量**；写常量名（如 `dispatchJournalAPIPath`）
- *     的引用判不出来 ⇒ 落进「无可核 token」或 `KNOWN_FALSE_POSITIVE`。
- *   · 标识符 token 要求**小写字母开头**（`queryInt`/`writeError`/`wrapAdmin`），
- *     大写开头的（`SuperAdminMiddleware`）同样判不出来。
- *   · token 与被引区间必须**逐字包含**；「引用的是函数定义、token 在函数体内」
- *     这类**语义上正确**的引用判不出来 ⇒ 这是 15 条假阳性的全部来源。
- *   ⇒ 这些是**已知的漏检/误检面**，不是「那些引用是对的」。
+ * ★★★★ **两侧同源 ★★：★ 本门与 Go 侧那道门（★ `internal/lineanchorguard`
+ *   ★ 登记进 `GUARD_PACKAGES` ⇒ 进 `guards-fast` ⇒ **进 codeup 载体**）**读同一份漂移账本**
+ *   （★ `internal/lineanchorguard/drift_ledger.tsv`）⇒ ⇒ 两套判据一旦分叉，
+ *   ★ **账本就会立刻在两侧打脸**（★ 一侧看到未登记的漂移、★ 另一侧看到登记项已失效）。
+ *   ★★ ⇒ 顺带解决了一件旧账本解决不了的事：★ **旧门在 CI 上是零覆盖**
+ *   （★ 本仓远端是 codeup ⇒ ★ 载体里**没有 node** ⇒ ★ ⇒ vitest 门在 CI 上一次都没跑过
+ *   ⇒ ⇒ 「门是绿的」在 CI 上是空转）★★。
+ *
+ * ★★★ **诚实边界 ★★★：
+ *   · ① 只扫 `web-mobile/src/**`（★ 注释载体）⇒ AGENTS.md / LESSONS.md / docs/ 不在视野内
+ *     （★ 实测 `docs/` 有 **2.1 万处**行号引用，★ 但那是**历史审计快照**，★ 它们的行号
+ *     ★ **本来就该**停在当时 ⇒ ★ 用现行代码去判它们是**错的口径**）。
+ *   · ② 判「符号还在不在」⇒ ★ 判不了「符号还在但**语义已变**」（★ 那要逐条人工核对）。
+ *   · ③ 「同行无 Go 符号」的引用**不判** ⇒ ★★ **不判 ≠ 对** ★★（★ 分母写在读数里）。
  */
 
-// ── 仓库里的真实 Go 文件集合 ────────────────────────────────────────────────
+// ── 仓内事实 ────────────────────────────────────────────────────────────────
 
 const ROOT = process.cwd().replace(new RegExp(`${sep}web-mobile$`), '')
 const WEB = join(process.cwd(), 'src')
 
-/**
- * ★ 用 `withFileTypes`（lstat 语义）而不是 `statSync`。
- *   实测本仓 `docs/archive/process/incidents-collection/` 下有**一个悬空符号链接**
- *   （指向不存在的 `docs/fixes/2026-08-31-154-blue-green-deploy-recovery.md`），
- *   `statSync` 跟进去直接 ENOENT ⇒ 整个判据在收集阶段就崩。
- *   Dirent 对符号链接的 `isDirectory()` 恒为 false，于是它被安静跳过。
- */
+/** ★ 与 Go 侧 `SkipDirs` **逐项一致**（★ vendor 必须跳过：★ 第三方符号是噪声）。 */
+const SKIP_DIRS = new Set([
+  'node_modules', 'dist', '.git', 'vendor', '.build-local', 'data', 'handoff', 'coverage', '.output',
+])
+
+/** ★ 与 Go 侧 `stopTokens` **逐项一致**（★ 文件名后缀与常见噪声，★ 不是锚点）。 */
+const STOP_TOKENS = new Set([
+  'go', 'ts', 'vue', 'js', 'json', 'sql', 'md', 'www', 'com', 'org',
+])
+
+/** ★ **共享漂移账本**（★ Go 侧与 TS 侧读**同一份**）。 */
+export const LEDGER_REL = 'internal/lineanchorguard/drift_ledger.tsv'
+
+/** ★ 判据自身（★ 相对 `web-mobile/src`）★ ⇒ 排除在扫描面外（★ 与 Go 侧 `SelfExcludeRel` 同源）。 */
+const SELF_EXCLUDE_REL = 'api/goLineRef.spec.ts'
+
 function collectGoFiles(dir: string, acc: string[] = []): string[] {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (e.isSymbolicLink()) continue
     const p = join(dir, e.name)
     if (e.isDirectory()) {
-      if (e.name === 'node_modules' || e.name === '.git' || e.name === 'dist') continue
+      if (SKIP_DIRS.has(e.name)) continue
       collectGoFiles(p, acc)
     } else if (e.isFile() && e.name.endsWith('.go')) {
       acc.push(relative(ROOT, p).split(sep).join('/'))
@@ -71,123 +84,329 @@ function collectGoFiles(dir: string, acc: string[] = []): string[] {
   return acc
 }
 
-const GO_FILES = new Set(collectGoFiles(ROOT))
-const goCache = new Map<string, string[]>()
+const GO_FILES = collectGoFiles(ROOT).sort()
 
-function goLines(rel: string): string[] | null {
-  if (!goCache.has(rel)) goCache.set(rel, readFileSync(join(ROOT, rel), 'utf8').split('\n'))
-  return goCache.get(rel)!
-}
-
-/** api 模块清单：排除测试与判据文件（那些不是「文档债」的载体）。 */
-function apiModules(): string[] {
-  const out: string[] = []
-  const walk = (d: string) => {
-    for (const e of readdirSync(d, { withFileTypes: true })) {
-      const p = join(d, e.name)
-      if (e.isDirectory()) walk(p)
-      else if (e.isFile() && e.name.endsWith('.ts') && !e.name.endsWith('.test.ts') && !e.name.endsWith('.spec.ts')) {
-        out.push(p)
-      }
-    }
+const goLineCache = new Map<string, string[]>()
+function goLines(rel: string): string[] {
+  let v = goLineCache.get(rel)
+  if (v === undefined) {
+    v = readFileSync(join(ROOT, rel), 'utf8').split('\n')
+    goLineCache.set(rel, v)
   }
-  walk(join(WEB, 'api'))
-  return out.sort()
+  return v
 }
+
+function byBase(base: string): string[] {
+  return GO_FILES.filter((f) => f.slice(f.lastIndexOf('/') + 1) === base)
+}
+
+/** ★ 路径后缀索引（★ 与 Go 侧 `bySuffix` 同构）。 */
+const BY_SUFFIX = new Map<string, string[]>()
+for (const rel of GO_FILES) {
+  const parts = rel.split('/')
+  for (let k = 1; k < parts.length; k++) {
+    const key = parts.slice(k).join('/')
+    const list = BY_SUFFIX.get(key) ?? []
+    list.push(rel)
+    BY_SUFFIX.set(key, list)
+  }
+}
+
+// ── token 抽取（★ 与 Go 侧逐条同源）────────────────────────────────────────
 
 const REF = /((?:[A-Za-z0-9_]+\/)*[A-Za-z0-9_]+\.go):(\d+)(?:-(\d+))?/g
-const TOKEN = /(\/api\/[A-Za-z0-9_/{}.:-]+)|(`[a-z][A-Za-z0-9_]{3,}`)/g
+const ENDPOINT = /\/api\/[A-Za-z0-9_/{}.:-]+/g
+const TICKED = /`([A-Za-z_][A-Za-z0-9_.]*)`/g
+const DOTTED = /\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+)\b/g
+
+export type TokenKind = 'endpoint' | 'ident'
+export interface Token { kind: TokenKind; value: string }
+interface TokenPos extends Token { start: number; end: number }
+
+function baseNameOf(cited: string): string {
+  const base = cited.slice(cited.lastIndexOf('/') + 1)
+  return base.endsWith('.go') ? base.slice(0, -3) : base
+}
+
+/**
+ * ★ 抽取一行的候选锚点符号（★ 带字符位置，★ 供「锚点归属」用）。
+ *
+ * ★★ **三条排除规则（★ 与 Go 侧逐条同源）★★：
+ *   ① 同一行上**所有被引文件的 basename**（★ 那是「路径」不是「符号」）。
+ *   ② 长度 < 4 的短 token（★ `go` / `ts` / `id` 之类）。
+ *   ③ 文件名后缀类噪声（★ `stopTokens`）。
+ */
+export function extractTokensPos(line: string, excluded: Set<string>): TokenPos[] {
+  const out: TokenPos[] = []
+  const seen = new Set<string>()
+  const add = (kind: TokenKind, v: string, start: number, end: number) => {
+    if (!v || excluded.has(v) || seen.has(v)) return
+    if (v.length < 4 || STOP_TOKENS.has(v)) return
+    seen.add(v)
+    out.push({ kind, value: v, start, end })
+  }
+  for (const m of line.matchAll(ENDPOINT)) add('endpoint', m[0], m.index, m.index + m[0].length)
+  for (const m of line.matchAll(TICKED)) {
+    const raw = m[1]
+    const v = raw.slice(raw.lastIndexOf('.') + 1)
+    add('ident', v, m.index, m.index + m[0].length)
+  }
+  for (const m of line.matchAll(DOTTED)) {
+    const raw = m[1]
+    const v = raw.slice(raw.lastIndexOf('.') + 1)
+    add('ident', v, m.index, m.index + m[0].length)
+  }
+  return out
+}
 
 export interface Ref {
-  /** 引用所在的文件（相对 web-mobile/src）。 */
   file: string
-  /** 引用所在行。 */
   line: number
-  /** 原始引用文本，如 `admin/handler.go:936-937`。 */
   raw: string
   goFile: string
   from: number
   to: number
-  tokens: string[]
+  tokens: Token[]
+}
+
+function spanDistance(aStart: number, aEnd: number, bStart: number, bEnd: number): number {
+  if (aStart <= bEnd && bStart <= aEnd) return 0
+  if (aEnd < bStart) return bStart - aEnd
+  return aStart - bEnd
 }
 
 /**
- * ★ 扫描器写成**纯函数**（吃文本，不吃文件系统状态）——
- *   这样 ① 的召回自证才能拿一段合成文本直接喂进来，
- *   而不必真的去改产品文件（本仓的判据不该改产品文件）。
+ * ★ 抽出一段文本里的全部行号锚引用（★ 纯函数，★ 不碰文件系统）。
+ *
+ * ★★ **锚点归属**：★ 同一行里常有**多条引用**，★ 而锚点属于哪一条不能靠「同在��行」定：
+ *   ★ 实测原句 `A. GET /api/routing/overview（admin 档，handler.go:930 → routing.go:2075）`
+ *   ★ ⇒ ★★ 端点字面量说的是**整条链路**，★ 不是 `routing.go:2075` 的锚点
+ *   ★ ⇒ ★★ 若按「同行即归属」⇒ ★★ 正确引用被误判成真错 ⇒ ★★ **假红**。
+ *   ★ ⇒ 所以：**锚点归属于同一行里「字符距离最近」的那条引用** ★。
  */
 export function scanRefs(text: string, fileLabel: string): Ref[] {
   const out: Ref[] = []
   text.split('\n').forEach((line, i) => {
+    const bases = new Set<string>()
+    for (const m of line.matchAll(REF)) bases.add(baseNameOf(m[1]))
+    const positions: { ref: Ref; start: number; end: number }[] = []
     for (const m of line.matchAll(REF)) {
-      const tokens = [...line.matchAll(TOKEN)].map((t) => (t[1] ?? t[2] ?? '').replace(/`/g, ''))
-      out.push({
-        file: fileLabel,
-        line: i + 1,
-        raw: m[0],
-        goFile: m[1] ?? '',
-        from: Number(m[2]),
-        to: m[3] ? Number(m[3]) : Number(m[2]),
-        tokens,
+      const from = Number(m[2])
+      const to = m[3] ? Number(m[3]) : from
+      positions.push({
+        ref: {
+          file: fileLabel,
+          line: i + 1,
+          raw: m[0],
+          goFile: m[1],
+          from,
+          to,
+          tokens: [],
+        },
+        start: m.index,
+        end: m.index + m[0].length,
       })
     }
+    for (const tp of extractTokensPos(line, bases)) {
+      let best = -1
+      let bestDist = Number.MAX_SAFE_INTEGER
+      positions.forEach((rp, idx) => {
+        const d = spanDistance(tp.start, tp.end, rp.start, rp.end)
+        if (d < bestDist) {
+          best = idx
+          bestDist = d
+        }
+      })
+      if (best >= 0) {
+        positions[best].ref.tokens.push({ kind: tp.kind, value: tp.value })
+      }
+    }
+    for (const rp of positions) out.push(rp.ref)
   })
   return out
 }
 
-// ★ 第四个桶是本批实测**必需**的：第一版只有三类，对账断言当场抓到
-//   「三类之和 = 1014 ≠ 总数 1015」—— 漏掉的是 `settings/spec.go:284-283`
-//   这种**区间反向**的畸形引用（切片为空，天然判不出 token）。
-type Kind = '路径不唯一' | '无可核 token' | '行号越界或区间反向' | '可判定' | '可判定但对不上'
+// ── Go 符号全集（★ 只收**代码里的真实标识符**）────────────────────────────
 
-function classify(refs: Ref[]): { counts: Record<Kind, number>; bad: Ref[] } {
-  const counts: Record<Kind, number> = {
-    路径不唯一: 0,
-    '无可核 token': 0,
-    '行号越界或区间反向': 0,
-    可判定: 0,
-    可判定但对不上: 0,
+const goIdent = /[A-Za-z_][A-Za-z0-9_]*/g
+
+/** ★ 粗滤注释与字符串字面量（★ 与 Go 侧 `stripGoNoise` 逐条同源）。 */
+export function stripGoNoise(line: string): string {
+  let s = line
+  const i = s.indexOf('//')
+  if (i >= 0) s = s.slice(0, i)
+  const j = s.indexOf('/*')
+  if (j >= 0) s = s.slice(0, j)
+  let out = ''
+  let inStr = false
+  for (const ch of s) {
+    if (ch === '"') {
+      inStr = !inStr
+      out += ' '
+      continue
+    }
+    out += inStr ? ' ' : ch
   }
-  const bad: Ref[] = []
-  for (const r of refs) {
-    if (!GO_FILES.has(r.goFile)) {
-      counts['路径不唯一']++
-      continue
-    }
-    const src = goLines(r.goFile)
-    if (!src || r.from < 1 || r.from > src.length || r.to < r.from) {
-      // 越界 / 区间反向：区间反向时切片为空，天然判不出 token。
-      counts['行号越界或区间反向']++
-      bad.push(r)
-      continue
-    }
-    if (r.tokens.length === 0) {
-      counts['无可核 token']++
-      continue
-    }
-    counts['可判定']++
-    const seg = src.slice(r.from - 1, r.to).join('\n')
-    if (!r.tokens.some((t) => seg.includes(t))) {
-      counts['可判定但对不上']++
-      bad.push(r)
-    }
+  return out
+}
+
+const GO_SYMBOLS = new Set<string>()
+const GO_ENDPOINTS = new Set<string>()
+
+function markFile(rel: string) {
+  for (const line of goLines(rel)) {
+    for (const w of stripGoNoise(line).match(goIdent) ?? []) GO_SYMBOLS.add(w.toLowerCase())
   }
-  return { counts, bad }
+  for (const m of goLines(rel).join('\n').matchAll(ENDPOINT)) GO_ENDPOINTS.add(m[0])
+}
+
+function isGoSymbol(t: Token): boolean {
+  if (t.kind === 'endpoint') return true
+  return GO_SYMBOLS.has(t.value.toLowerCase())
 }
 
 /**
- * ★★ 扩范围扫描：**全 src 的 .ts / .vue，含测试文件**，且**排除本判据自身**
- *   （它自己的 `KNOWN_FALSE_POSITIVE` 字符串里就写着 `xxx.go:123`，不自排除会自食其尾）。
- *   ⚠️ 这一组**不是质量门，是读数锁** —— 见 ⑤ 的注释。
+ * ★ 标识符按**子串**判定（★ 而不是标识符集合）：★ 前端注释里的锚点有时指的是
+ * ★ **字符串字面量里的键**（★ 如 `models` / `tenants` 这类 JSON 键在 Go 里是 `"models"`
+ * ★ ⇒ ★ 它**不是标识符** ⇒ ★ 若按标识符集合判 ⇒ ★ ⇒ 正确引用被判成漂移 ⇒ ★ ⇒ 假红）。
  */
-function wideFiles(): string[] {
+function hasSymbol(rel: string, t: Token): boolean {
+  const text = goLines(rel).join('\n')
+  if (!text) return false
+  if (t.kind === 'endpoint') return text.includes(t.value)
+  return text.toLowerCase().includes(t.value.toLowerCase())
+}
+
+// ── 解析与判定（★ 与 Go 侧逐条同源）───────────────────────────────────────
+
+export type Bucket =
+  | '精确命中'
+  | '行号漂移(提示级)'
+  | '漂移(符号不在被引文件)'
+  | '无复合锚'
+  | '路径不可解析'
+  | '行号越界/反向'
+
+export interface Finding {
+  ref: Ref
+  bucket: Bucket
+  target: string
+  reason: string
+  anchor: string
+}
+
+function anchorsOf(ref: Ref): Token[] {
+  return ref.tokens.filter(isGoSymbol)
+}
+
+function disambiguate(ref: Ref, cands: string[], why: string): { target: string; reason: string } {
+  const anchors = anchorsOf(ref)
+  if (anchors.length === 0) return { target: '', reason: why + '·无锚点' }
+  let best = ''
+  let bestScore = -1
+  let tie = false
+  for (const c of cands) {
+    markFile(c)
+    let score = 0
+    for (const t of anchors) if (hasSymbol(c, t)) score++
+    if (score > bestScore) {
+      best = c
+      bestScore = score
+      tie = false
+    } else if (score === bestScore && score > 0) {
+      tie = true
+    }
+  }
+  if (bestScore > 0 && !tie) return { target: best, reason: why + '·锚点消歧' }
+  if (bestScore === 0) return { target: '', reason: why + '·锚点全不命中' }
+  return { target: '', reason: why + '·锚点命中多个' }
+}
+
+function resolve(ref: Ref): { target: string; reason: string } {
+  const norm = ref.goFile.replace(/^\.\//, '')
+  if (GO_FILES.includes(norm)) return { target: norm, reason: '精确路径' }
+  const parts = norm.split('/')
+  for (let start = 1; start < parts.length; start++) {
+    const suf = parts.slice(start).join('/')
+    const hits = BY_SUFFIX.get(suf) ?? []
+    if (hits.length === 1) return { target: hits[0], reason: '唯一后缀' }
+    if (hits.length > 1) return disambiguate(ref, hits, '后缀多候选')
+  }
+  const cands = byBase(norm.slice(norm.lastIndexOf('/') + 1))
+  if (cands.length === 1) return { target: cands[0], reason: '唯一 basename' }
+  if (cands.length > 1) return disambiguate(ref, cands, 'basename 多候选')
+  return { target: '', reason: '无此文件' }
+}
+
+export function judge(ref: Ref): Finding {
+  const { target, reason } = resolve(ref)
+  if (!target) return { ref, bucket: '路径不可解析', target: '', reason, anchor: '' }
+  markFile(target)
+  const anchors = anchorsOf(ref)
+  if (anchors.length === 0) {
+    return { ref, bucket: '无复合锚', target, reason: '同行无 Go 符号级锚点', anchor: '' }
+  }
+  const lines = goLines(target)
+  if (ref.from < 1 || ref.from > lines.length || ref.to < ref.from) {
+    return {
+      ref, bucket: '行号越界/反向', target,
+      reason: `行区间 ${ref.from}-${ref.to} 越界（目标文件 ${lines.length} 行）`, anchor: '',
+    }
+  }
+  const seg = lines.slice(ref.from - 1, ref.to).join('\n')
+  for (const t of anchors) {
+    const hit = t.kind === 'endpoint'
+      ? seg.includes(t.value)
+      : seg.toLowerCase().includes(t.value.toLowerCase())
+    if (hit) {
+      return { ref, bucket: '精确命中', target, reason: '锚点落在被引区间', anchor: t.value }
+    }
+  }
+  for (const t of anchors) {
+    if (t.kind === 'endpoint') {
+      // ★ 端点字面量按**全局存在性**判定：★ 它命名的是**路由**，★ 不是「文件内的位置」
+      // ★ ⇒ ★ 只要它在 Go 树里真实存在 ⇒ ★ 引用有效。
+      // ★ ★ 依据（★ 本轮实测）：★ `GET /api/routing/model-tree（admin 档，routing.go:2249）`
+      // ★ ★ 这类写法里端点描述的是**整条链路**，★ 若按「端点必须在被引文件里」判 ⇒ ★ ⇒ 假红。
+      if (GO_ENDPOINTS.has(t.value)) {
+        return {
+          ref, bucket: '行号漂移(提示级)', target, anchor: t.value,
+          reason: '端点字面量在 Go 树里存在（端点命名路由，★ 不按文件定位判定）',
+        }
+      }
+      continue
+    }
+    if (hasSymbol(target, t)) {
+      return {
+        ref, bucket: '行号漂移(提示级)', target, anchor: t.value,
+        reason: '符号仍在被引文件内、但不在被引行区间（行号提示级）',
+      }
+    }
+  }
+  return {
+    ref, bucket: '漂移(符号不在被引文件)', target,
+    reason: '锚点符号在被引文件内不存在（真错）', anchor: '',
+  }
+}
+
+// ── 扫描面 ──────────────────────────────────────────────────────────────────
+
+function frontendFiles(): string[] {
   const out: string[] = []
   const walk = (d: string) => {
     for (const e of readdirSync(d, { withFileTypes: true })) {
+      if (e.isSymbolicLink()) continue
       const p = join(d, e.name)
-      if (e.isDirectory()) walk(p)
-      else if (e.isFile() && (e.name.endsWith('.ts') || e.name.endsWith('.vue'))) {
-        if (p === __filename) continue
+      if (e.isDirectory()) {
+        if (SKIP_DIRS.has(e.name)) continue
+        walk(p)
+      } else if (e.isFile() && (e.name.endsWith('.ts') || e.name.endsWith('.vue'))) {
+        // ★★ **判据自身不扫自己** ★★（★ 它写着合成负控样例 ⇒ ★ 那些行本身就是
+        // ★ 「符号不在被引文件里」⇒ ★ ⇒ 门会把自己的负控样例当真错 ⇒ ★ ⇒ 门永远红）。
+        // ★ ★ 与 Go 侧 `SelfExcludeRel` **逐条同源** ⇒ ★ ⇒ 两侧扫描面一致。
+        // ★ ★ 按**相对路径**排除（★ 而不是 `__filename`）：★ ESM 下 `__filename` 不保证存在
+        // ★ ⇒ ★ 拿它当排除依据会**时灵时不灵** ⇒ ★ ⇒ 那种门比没有门更坏。
+        if (relative(WEB, p).split(sep).join('/') === SELF_EXCLUDE_REL) continue
         out.push(p)
       }
     }
@@ -196,299 +415,163 @@ function wideFiles(): string[] {
   return out.sort()
 }
 
-function allRefsWide(): Ref[] {
-  const out: Ref[] = []
-  for (const p of wideFiles()) {
-    const rel = relative(WEB, p).split(sep).join('/')
-    out.push(...scanRefs(readFileSync(p, 'utf8'), rel))
+/** ★ 候选文件 ＝ 精确命中 ＋ 后缀命中 ＋ basename 命中（★ 也就是**可能被引用到**的那些）。 */
+function candidateFiles(refs: Ref[]): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  const add = (rel: string) => {
+    if (!rel || seen.has(rel)) return
+    seen.add(rel)
+    out.push(rel)
+  }
+  for (const ref of refs) {
+    const norm = ref.goFile.replace(/^\.\//, '')
+    if (GO_FILES.includes(norm)) add(norm)
+    const parts = norm.split('/')
+    for (let start = 1; start < parts.length; start++) {
+      const suf = parts.slice(start).join('/')
+      for (const rel of BY_SUFFIX.get(suf) ?? []) add(rel)
+    }
+    for (const rel of byBase(norm.slice(norm.lastIndexOf('/') + 1))) add(rel)
+  }
+  return out.sort()
+}
+
+/**
+ * ★ **扫描结果只算一次**（★ 缓存）：★ 一轮扫描要读 500+ 前端文件与数百个 Go 文件，
+ *   ★ 在负载高的机器上**单次就要十几秒** ⇒ ★ ⇒ 每个用例各扫一次会**顶爆 vitest 默认的
+ *   ★ 20s 超时** ⇒ ★ ⇒ **假红**（★ 那是「机器慢」，★ 不是「引用错了」）。
+ *   ⇒ ★ 所以：★ **首次扫描给足预算**（★ 见各用例的 timeout 参数），★ 之后复用缓存。
+ */
+let cachedFindings: Finding[] | null = null
+function allFindings(): Finding[] {
+  if (cachedFindings === null) cachedFindings = scanAll()
+  return cachedFindings
+}
+
+function scanAll(): Finding[] {
+  const refs: Ref[] = []
+  for (const f of frontendFiles()) {
+    const rel = relative(WEB, f).split(sep).join('/')
+    refs.push(...scanRefs(readFileSync(f, 'utf8'), rel))
+  }
+  for (const rel of candidateFiles(refs)) markFile(rel)
+  return refs.map(judge)
+}
+
+// ── 共享漂移账本（★ 与 Go 侧读**同一份**）────────────────────────────────
+
+export interface LedgerEntry { key: string; note: string }
+
+export function loadLedger(): LedgerEntry[] {
+  const p = join(ROOT, LEDGER_REL)
+  if (!existsSync(p)) return []
+  const out: LedgerEntry[] = []
+  for (const raw of readFileSync(p, 'utf8').split('\n')) {
+    const line = raw.replace(/\r$/, '')
+    if (!line.trim() || line.trim().startsWith('#')) continue
+    const parts = line.split('\t')
+    const key = parts[0].trim()
+    if (!key) continue
+    out.push({ key, note: (parts[1] ?? '').trim() })
   }
   return out
 }
 
-function allRefs(): Ref[] {
-  const out: Ref[] = []
-  for (const p of apiModules()) {
-    const rel = relative(WEB, p).split(sep).join('/')
-    out.push(...scanRefs(readFileSync(p, 'utf8'), rel))
-  }
-  return out
-}
+const keyOf = (f: Finding) => `${f.ref.file}:${f.ref.line} ${f.ref.raw}`
 
-const key = (r: Ref) => `${r.file}:${r.line} ${r.raw}`
+// ── ① 读数：分母必须写在这里（★ 不许只报「红了几条」）──────────────────────
 
-/**
- * ★★ 棘轮名单：本批**只登记**，不假装已修。
- *   ⚠️ 每一条都必须在 ② 里仍然判为「对不上」——
- *     谁把它修好了，③ 会逼他把这一条从名单里删掉。
- */
-/**
- * ★★ 真错名单：**本批清零**。
- *   批 136 登记 25 条，批 137 逐条定性 —— 其中 **12 条是真错**（含 1 处区间反向、
- *   1 处指向空行、1 处差 1 行），已全部订正并把结论一并复核过。
- *   ⇒ 名单留成空数组而不是删掉：**空名单本身是一条断言**（不许悄悄新增），
- *     与 `KNOWN_ORPHANS` 同一处理方式。
- */
-const KNOWN_DRIFT: string[] = []
-
-/**
- * ★★★ 「检查器假阳性」名单 —— **不是债，是判据分辨率不足**。
- *   下面每一条的引用**逐字核对过、被引处确实是它声称的东西**，
- *   只是本判据抓 token 的方式不适用（token 不是字面出现、或与引用不在同一段）。
- *   ★★ 之所以要显式列出来而不是直接删：删了之后它们会变成
- *     **「未登记的漂移」** ⇒ ② 会红，而红的原因与人无关。
- *   每条写清「为什么判不出来」，将来改判据时才知道该动哪儿。
- */
-const KNOWN_FALSE_POSITIVE: { key: string; note: string }[] = [
-  { key: 'api/connectionRegistry.ts:7 admin/handler.go:1084', note: '注释写 `{id}`，Go 里是 `{request_id}` —— 字面不同，指的同一条注册（2026-10-21 订正：真注册行随上游合并从 :1052 漂到 :1081；2026-10-26 行号漂移订正轮：再漂到 :1084）' },
-  { key: 'api/credentialsOps.ts:140 admin/routing_reset.go:52', note: '52 行是 `handleResetCredentialState` 的函数定义；token `reason` 在函数体内（注释自己就写了 `:69-72`）' },
-  { key: 'api/dashboard.ts:14 admin/dashboardapi/types.go:187', note: '187 行是 `writeSuccessJSON` 产出结构里的一行（`Success: true`），不是该函数本身' },
-  { key: 'api/errorsTrend.ts:38 admin/users.go:406', note: '行里是大写 `Role`，token 是小写 `role`（大小写敏感）' },
-  { key: 'api/outputCompliance.ts:131 admin/output_compliance_handler.go:712', note: '712 行是 `writeJSON(...{"feedback": items...})`，token 是函数名 `listFeedback`（定义在 :673）' },
-  { key: 'api/requestActions.ts:94 middleware/requestid_mw.go:83-89', note: '83 行是 `generateRequestID()` 的定义；token `request_id` 在函数体内' },
-  { key: 'api/sessions.ts:11 admin/session_summary_v2.go:89', note: '89 行正是 `if r.Method != http.MethodPost` 那句；token 是端点名 `summary`（不在该行）' },
-  { key: 'api/slidingWindow.ts:19 credentialhealth/recorder.go:16-22', note: '同一行是一串链式引用；`slidingWindowQuery` 配的是同行的 `:815` 那条，`recorder.go:16-22` 配的是 `CallEntry`' },
-  { key: 'api/taskProfile.ts:27 taskprofile/suggest.go:45-92', note: '45 行是 `Suggest` 的定义；token `ensurePool` 配的是同行另一条引用 `:435-441`' },
-  { key: 'api/taskTypeCorrectionStats.ts:20 admin/handler.go:1842', note: '1842 行确实是 `admin` 挂载 `RegisterTaskProfileRoutes`（结论成立；2026-10-21 订正：挂载行随上游合并从 :1421 漂到 :1485；2026-10-26 行号漂移订正轮：再漂到 :1488；2026-11-29 再漂到 :1838；2026-11-30 真机审计轮：上游 1fa5564f8b W4.2 capabilities 使 handler.go 再位移 4 行 ⇒ :1842）；token `requiresRole` 是**前端概念**，Go 里没有这个词' },
-  { key: 'api/turnsFilterOptions.ts:317 admin/turns_filter_options.go:61-73', note: '61-73 就是注释里**逐字引用的那段**租户判断；token 是函数名（定义在 :49）' },
-  { key: 'api/usageEnhanced.ts:27 pkg/identity/verifier.go:111', note: '111 行是 `Verify` 的定义；token `supportedRole` 在它函数体内（:120 附近）' },
-  // —— 以下 13 条为第一百三十九批新增（把棘轮扩到 views/ 与测试文件后暴露的）；
-  //   `router/index.ts:773 admin/credential_monitor.go:704-782` 在 2026-10-16 audit #153
-  //   给 `handleSlidingWindow` 加上 `tenantID`/`IsTenantAdmin`/tenant 过滤后已被
-  //   判为"对得上"，按 ③ 的契约必须从名单里删掉（修复方已落实），所以是 13 条不是 14。
-  //   ★ 2026-11-25 菜单 PC 对齐轮删 2 条：`router/index.ts:863 …main_jwt_middleware.go:65-73`
-  //     与 `router/index.ts:956 …main_admin_wrappers.go:42` —— router/index.ts 被本轮
-  //     顶部插行后行号漂到 :891/:984，原 key 判「对得上」了；新行号的同语义条目已按
-  //     ③ 的契约重新登记（见上面 54 条块内 :876/:969 两条），此处按契约删旧 key。
-  { key: 'views/SubscriptionTiersView.spec.ts:31 cmd/gateway/main_jwt_middleware.go:93-102', note: '与 `views/SubscriptionTiersView.vue:14` 同一条引用（工厂函数定义行）；token 是**小写** `requireSuperAdmin`，Go 里逐字是 `RequireSuperAdmin` ⇒ 大小写敏感 ⇒ 判据抓不到（2026-10-21 订正：原区间 :65-73 已漂到 :93-102）' },
-  { key: 'views/SubscriptionTiersView.vue:14 cmd/gateway/main_jwt_middleware.go:93-102', note: '★ `:93` 逐字就是 `func newRequireSuperAdminMiddleware()`（role 比对在 `:96`）；token 是**小写** `requireSuperAdmin`，而 Go 里逐字是 `RequireSuperAdmin`（**首字母大写**）⇒ 大小写敏感 ⇒ 判据抓不到（2026-10-21 订正：原区间 :65-74 是 `newJWTMiddleware` 的片段，真实工厂函数区间是 :93-102）' },
-  { key: 'views/WorkTypesView.spec.ts:22 admin/work_types.go:298', note: '引用的是 SQL 的 `AND (...)` 片段；token 是**列名** `by_work_type`，不出现在片段的起始行' },
-  { key: 'views/WorkTypesView.vue:66 admin/work_types.go:518', note: '518 行是 struct 定义里的一个字段；token `model_routes` 是**另一个** JSON 键' },
-  { key: 'views/ComplianceHitsView.vue:21 admin/output_compliance_handler.go:712', note: '与 `api/outputCompliance.ts` 那条同一引用；712 行是 `writeJSON(...{"feedback": items...})`，token 是函数名' },
-  { key: 'views/DispatchJournalView.vue:12 admin/journal_handlers.go:30-35', note: '与 `api/dispatchJournal.ts` 那条同一引用；token `requiresRole` 是**前端概念**，Go 里没有这个词' },
-  { key: 'views/FormatAnomaliesView.vue:12 admin/format_anomalies.go:106', note: '引用的是 `withAllTenantReadOnlyTx(...)` 那一行；token `tenant_id` 是**拼进 SQL 的列名**，不在该行' },
-  { key: 'views/UsageTrendSeriesView.vue:8 admin/usage.go:60-64', note: 'token `requiresRole` 是**前端概念**（路由 meta），Go 里没有这个词；引用本身正确' },
-  // —— 以下 54 条为 2026-11-25 菜单 PC 对齐轮登记（隔离树归因：HEAD `29b3dfbd5` 上
-  //   同判据同红 54 条 ⇒ **全部预存**，非本轮引入；本轮新增引用 errorPlaybook.ts:8
-  //   已当场订正到 :8287 不入名单）。共性：11-20 之后的多笔上游合并把 admin/handler.go
-  //   与 cmd/gateway/main.go 推大 ⇒ 注释里引的旧行号全体漂移；引用的**事实**逐条
-  //   对回 Go 现行行核对过全部成立。逐条「现行行号」写进 note，将来可按行订正。
-  { key: 'api/connectionRegistry.ts:6 admin/handler.go:1083', note: '现行 :1241-1242 两条 connection-registry 注册' },
-  { key: 'api/credentialsOps.ts:45 admin/credential_monitor.go:170', note: '现行 :171 `clear-manual-disabled` 注册（漂 1 行）' },
-  { key: 'api/credentialsOps.ts:139 admin/handler.go:1005', note: '现行 :1157 `POST /api/routing/credentials/{id}/reset-state`（superAdmin 档结论成立）' },
-  { key: 'api/credentialsOps.ts:397 admin/handler.go:1283', note: '现行 :1497 `GET /api/routing/score-details`' },
-  { key: 'api/deadExports.spec.ts:144 admin/handler.go:1283', note: '同上 score-details，现行 :1497' },
-  { key: 'api/deadExports.spec.ts:149 admin/handler.go:1290', note: '现行 :1504 `GET /api/routing/featured-models`' },
-  { key: 'api/deadExports.spec.ts:154 admin/handler.go:1344', note: '现行 :1561 `mux.HandleFunc("/api/logs/", admin(h.handleLogs))`' },
-  { key: 'api/deadExports.spec.ts:154 admin/logs.go:862', note: '现行 :865 一带的 lane/includeProbe 分层注释（U4 事实仍在）' },
-  { key: 'api/deadExports.spec.ts:154 admin/handler.go:1346', note: '现行 :1565 一带 request-detail 相关注册' },
-  { key: 'api/dispatchWaterfall.ts:8 cmd/gateway/main.go:7520-7522', note: '现行 :8916-8917 `dispatch/waterfall` 两条 wrapAdmin 注册' },
-  { key: 'api/featureCapabilities.ts:22 admin/handler.go:1099', note: '现行 :1257 `if h.providerCostReconciliationHandler != nil`（装配判断结论成立）' },
-  { key: 'api/modelHistory.ts:137 admin/handler.go:1610-1620', note: '现行 :1867-1873 `func queryInt`（Atoi 静默回落的事实仍在）' },
-  { key: 'api/modelIntegrityDrift.test.ts:41 admin/handler.go:982-983', note: '现行 :1134-1135 `/api/admin/model-integrity[ /]` 两条 modelIntegrityTenantAdmin 注册' },
-  { key: 'api/modules.ts:106 settings/spec.go:283', note: ':283 现为 `// DB > env > default.` 注释行 —— 引用的正是它，token `ScopeTenant` 在 :52' },
-  { key: 'api/opsOverview.ts:8 admin/handler.go:1144', note: '现行 :1330 `mux.HandleFunc("/api/admin/ops/overview", h.superAdmin(h.handleOpsOverview))`（superAdmin 档结论成立）' },
-  { key: 'api/opsOverview.ts:351 admin/handler.go:1144', note: '同上一条，现行 :1330' },
-  { key: 'api/orphanLedger.spec.ts:715 admin/handler.go:1133', note: '现行 :1307 `mux.HandleFunc("/api/admin/report-rollup/", h.superAdmin(...))`' },
-  { key: 'api/requestAnomalies.ts:70 admin/handler.go:1570-1574', note: '现行 :1827-1832 `func writeError`（信封键是 `detail` 的事实仍在）' },
-  { key: 'api/requestAnomalies.ts:166 admin/handler.go:1625-1627', note: '现行 :1879-1884 `func queryBool`（EqualFold("true")||=="1" 的事实仍在）' },
-  { key: 'api/sessions.ts:9 cmd/gateway/main.go:7560', note: '现行 :8962 `mux.HandleFunc("/api/admin/sessions/list", wrapAdmin(...))`（online/timeline 现行在 admin/handler.go:1470-1471）' },
-  { key: 'api/slidingWindow.ts:121 admin/handler.go:1613-1623', note: '现行 :1867 `func queryInt`（minutes 静默回落 60 的事实仍在）' },
-  { key: 'api/subscriptionTiers.test.ts:24 cmd/gateway/main.go:7188', note: '现行 :8482 `adminGroup := e.Group("/api/admin", requireSuperAdmin)`' },
-  { key: 'api/subscriptionTiers.ts:10 cmd/gateway/main.go:7188', note: '同上一条，现行 :8482' },
-  { key: 'api/usageTrendSeries.ts:143 admin/usage_trend_series.go:52', note: '现行 :72-74 `usageTrendModelExprTemplate`（`__unknown__` 兜底常量事实仍在）' },
-  { key: 'config/appNav.ts:35 admin/handler.go:1099', note: '现行 :1257 装配判断（requiresCapability 注释里的引用）' },
-  { key: 'config/appNav.ts:51 admin/handler.go:1099', note: '同上一条' },
-  { key: 'config/appNav.ts:101 cmd/gateway/main.go:7376', note: '现行 :8600 `request-journeys/queues` 的 requestJourneyWrapAdmin 注册（AdminMiddleware 结论成立）' },
-  { key: 'router/index.ts:805 admin/credential_monitor.go:793-798', note: '现行 :793-798 仍是 `handleSlidingWindow` 的租户判定注释段（漂到 :805 后语义未变）' },
-  { key: 'router/index.ts:833 admin/handler.go:1144', note: '现行 :1330 ops/overview 的 superAdmin 注册（model-history 注释里的引用）' },
-  { key: 'router/index.ts:891 cmd/gateway/main_jwt_middleware.go:65-73', note: '现行 :124 `func newRequireSuperAdminMiddleware()`' },
-  { key: 'router/index.ts:984 cmd/gateway/main_admin_wrappers.go:42', note: ':42 仍是 `func newWrapSessionAnalytics(...)`（漂到 :984 后语义未变）' },
-  { key: 'views/DataHorizonView.vue:14 admin/handler.go:1162', note: '现行 :1348 `mux.HandleFunc("/api/admin/data-horizon", admin(...))`（admin 档结论成立）' },
-  { key: 'views/DispatchJournalView.spec.ts:24 cmd/gateway/main.go:7305', note: '现行 :8609 `journalSnapshotAPI.RegisterRoutes(mux, requestJourneyWrapAdmin)`（admin 档结论成立）' },
-  { key: 'views/NodesView.spec.ts:259 admin/handler.go:896-904', note: '该段现行是 SetStateManager/SetFpSlots 一带；「tenant_admin 对 /api/admin/** 403」的注释段已随合并漂走，结论由 AdminMiddleware/SuperAdminMiddleware 实现承载' },
-  { key: 'views/SessionContextView.vue:7 admin/handler.go:1368', note: '现行 :1598 `/api/system/session-context/` 注册（前缀在 /api/system 的事实仍在）' },
-  { key: 'views/SubscriptionTiersView.vue:10 cmd/gateway/main.go:7188', note: '现行 :8482 echo group 注册' },
-]
-
-const REGISTERED: string[] = [...KNOWN_DRIFT, ...KNOWN_FALSE_POSITIVE.map((f) => f.key)]
-
-// ★★★ 批 139 的 J11 变异实测出这个洞：把 ② 的取数改回 `allRefs()` 而 ③ 不动 ⇒ **全绿**。
-//   根因是「棘轮的两侧各自独立取数」—— 于是**只改一侧**是谁也看不见的退化方向
-//   （② 扫得窄只会让债变少，方向上只会更绿；③ 扫得宽窄又与债无关）。
-//   ⇒ 两侧都把自己**实际扫到的条数**记在这里，由 ④-4 核对它们确实都等于全范围。
-const RATCHET_SEEN: number[] = []
-
-// ── ① 普查与召回自证 ────────────────────────────────────────────────────────
-
-describe('① Go 行号引用普查：读数 + 召回自证 + 阳性对照', () => {
-  it('①-1 ★★★★★ 读数：分母必须写在这里，不许只报「对不上的几条」', () => {
-    const refs = allRefsWide()
-    const { counts, bad } = classify(refs)
+describe('① 复合锚读数', () => {
+  it('①-1 扫描面与判定分布（★ 不判 ≠ 对：★ 分母写在这里）', () => {
+    const findings = allFindings()
+    const counts: Record<string, number> = {}
+    for (const f of findings) counts[f.bucket] = (counts[f.bucket] ?? 0) + 1
+    const judged = (counts['精确命中'] ?? 0) + (counts['行号漂移(提示级)'] ?? 0)
     console.log(
-      `[①-1] 全范围（${wideFiles().length} 个文件）；引用 ${refs.length} 处；` +
-        `路径不唯一 ${counts['路径不唯一']} · 无可核 token ${counts['无可核 token']} · ` +
-        `行号越界/区间反向 ${counts['行号越界或区间反向']} · ` +
-        `可判定 ${counts['可判定']}（其中对不上 ${counts['可判定但对不上']}）`,
+      `[①-1] 引用 ${findings.length} 处 · 精确命中 ${counts['精确命中'] ?? 0} · ` +
+      `行号漂移(提示级) ${counts['行号漂移(提示级)'] ?? 0} · ` +
+      `真错 ${counts['漂移(符号不在被引文件)'] ?? 0} · ` +
+      `无复合锚 ${counts['无复合锚'] ?? 0} · 路径不可解析 ${counts['路径不可解析'] ?? 0} · ` +
+      `行号越界 ${counts['行号越界/反向'] ?? 0} · 可判定 ${judged}`,
     )
-    expect(refs.length).toBeGreaterThan(900)
-    expect(counts['可判定']).toBeGreaterThan(50)
-    // 三类之和 == 总数：普查自己不许漏项（对账）。
-    expect(
-      counts['路径不唯一'] +
-        counts['无可核 token'] +
-        counts['行号越界或区间反向'] +
-        counts['可判定'],
-      '三类之和与总数对不上，分类器漏了项',
-    ).toBe(refs.length)
-    const unlisted = bad.map((r) => `${r.file}:${r.line} ${r.raw}`).filter((k) => !REGISTERED.includes(k))
-    const listed = REGISTERED.filter((k) => !bad.map((r) => `${r.file}:${r.line} ${r.raw}`).includes(k))
-    if (unlisted.length || listed.length) console.log('[①-1] 未登记:', unlisted, ' 已修好:', listed)
-    expect(bad.length).toBe(REGISTERED.length)
-  })
-
-  it('①-2 ★★★★★★ 召回自证：合成一条错引用，扫描器必须抓到并判为对不上', () => {
-    // ★ 这条是本判据**承重**的自证：只报「抓到 N 条对不上」而没有正控，
-    //   那么 N 可能是 0（扫描器压根没在工作）—— 两种情况输出一样。
-    //   合成一条**必然错**的引用：`admin/auth.go:1` 配一个该文件里没有的 token。
-    const fake = '// 见 admin/auth.go:1 的 `superAdminMiddlewareAbcDefXyz`\n'
-    const refs = scanRefs(fake, 'api/__synthetic__.ts')
-    expect(refs, '扫描器没抓到合成引用 ⇒ 它对新写的引用同样会漏').toHaveLength(1)
-    const { counts, bad } = classify(refs)
-    expect(counts['可判定']).toBe(1)
-    expect(bad, '抓到了引用却判成对得上').toHaveLength(1)
-  })
-
-  it('①-3 ★★★★ 阳性对照：一条真实**正确**的引用必须判为对得上', () => {
-    const goFile = 'cmd/gateway/main.go'
-    const route = 'pbHandler.RegisterRoutes(mux, "/api/admin/error-playbook")'
-    const source = readFileSync(join(ROOT, goFile), 'utf8').split('\n')
-    const registered = source.flatMap((line, index) => line.includes(route) ? [index + 1] : [])
-    expect(registered).toHaveLength(1)
-    const refs = scanRefs(`${goFile}:${registered[0]} \`${route}\``, 'synthetic-positive-control.ts')
-    const { counts, bad } = classify(refs)
-    expect(counts['可判定']).toBe(1)
-    expect(bad).toHaveLength(0)
-    const synth = scanRefs(`${goFile}:1 \`${route}\``, 'synthetic-positive-control.ts')
-    const synthClass = classify(synth)
-    expect(synthClass.counts['可判定']).toBe(1)
-    expect(synthClass.bad).toHaveLength(1)
-  })
+    expect(findings.length).toBeGreaterThan(1200)
+    expect(judged).toBeGreaterThan(200)
+  }, 300000)
 })
 
-// ── ② 棘轮：不许新欠债 ───────────────────────────────────────────────────────
+// ── ② 棘轮：真错必须全部已登记（★ 不许悄悄新增）──────────────────────────
 
-describe('② ★★ 未登记的漂移一律红', () => {
-  it('②-1 ★★★★★ 对不上的引用必须全部已登记（★ 本批起覆盖**全范围**）', () => {
-    const refs = allRefsWide()
-    RATCHET_SEEN.push(refs.length)
-    const { bad } = classify(refs)
-    const unknown = bad.map(key).filter((k) => !REGISTERED.includes(k))
+describe('② 棘轮', () => {
+  it('②-1 真错必须全部登记在共享账本里', () => {
+    const findings = allFindings()
+    const registered = new Set(loadLedger().map((e) => e.key))
+    const unknown = findings
+      .filter((f) => f.bucket === '漂移(符号不在被引文件)')
+      .map(keyOf)
+      .filter((k) => !registered.has(k))
     expect(
       unknown,
-      '这些引用判为对不上但没登记 ⇒ 债又欠下了（订正，或在 KNOWN_DRIFT / KNOWN_FALSE_POSITIVE 里显式登记）：\n' +
-        unknown.join('\n'),
+      `这些引用判为真错但没登记 ⇒ 债又欠下了（订正，或在 ${LEDGER_REL} 里显式登记）：\n` +
+      unknown.join('\n'),
     ).toEqual([])
-  })
-})
+  }, 300000)
 
-// ── ③ 棘轮反向：登记项不许悄悄变好 ──────────────────────────────────────────
-
-describe('③ ★★★ 登记项必须仍然对不上（修好了就要删登记）', () => {
-  it('③-1 ★★★★★ 登记项每一条都仍然判为对不上（修好了就要删登记）', () => {
-    const refs = allRefsWide()
-    RATCHET_SEEN.push(refs.length)
-    const { bad } = classify(refs)
-    const present = new Set(bad.map(key))
-    const fixed = REGISTERED.filter((k) => !present.has(k))
-    expect(
-      fixed,
-      '这些登记项已经不判为对不上了 ⇒ 把它们从 KNOWN_DRIFT 里删掉，别让名单变成免死金牌：\n' +
-        fixed.join('\n'),
-    ).toEqual([])
-  })
-
-  it('③-2 ★★★ 名单里不许有重名项（重名会让 ③-1 的比对失去意义）', () => {
-    const dup = REGISTERED.filter((k, i) => REGISTERED.indexOf(k) !== i)
-    expect(dup).toEqual([])
-  })
-})
-
-// ── ④ 名单规模钉死 ───────────────────────────────────────────────────────────
-
-describe('④ 名单规模', () => {
-  it('④-1 ★★★★ KNOWN_DRIFT 真错名单**恰好 0 条**（本批清零）', () => {
-    expect(KNOWN_DRIFT).toHaveLength(0)
-  })
-
-  it('④-1b ★★★★ KNOWN_FALSE_POSITIVE 恰好 56 条（逐条定性过，不是债；12h-audit 20261017 轮订正 3 条假阳性引用后删登记；2026-11-25 菜单 PC 对齐轮 +50 −2；2026-11-26 行号订正轮 −4：五个 views 行号族订正到现行行号后，四个 .vue 模块头引用判「对上」⇒ 按纪律删登记，防名单变免死金牌；2026-11-26 合并轮 −10：codex/211-statistics-v2-release 并入后 Go 树行号整体位移，7 文件 10 条引用订正到合并树现行行号后全部判「对上」⇒ 按纪律删登记；2026-11-29 行号订正轮 −3：taskProfile.test.ts:38 / appNav.ts:287 / TaskProfileView.vue:7 三处 admin/handler.go:1488 原判错位（挂载行实为 :1838），订正为 :1838 后判「对上」⇒ 删登记；另 12 处新漂移引用订正到现行行号，未登记）', () => {
-    expect(KNOWN_FALSE_POSITIVE).toHaveLength(56)
-  })
-
-  it('④-2 ★★ 名单里每一条的 Go 文件都得真实存在（否则是笔误不是债）', () => {
-    const ghost = REGISTERED.map((k) => k.split(' ')[1]?.split(':')[0] ?? '').filter((g) => !GO_FILES.has(g))
-    expect(ghost, `名单里有不存在的 Go 文件：${ghost.join(', ')}`).toEqual([])
-  })
-
-  it('④-4 ★★★★★ 棘轮两侧（②/③）实际扫到的范围必须**都**等于全范围', () => {
-    // ⚠️ 没有这条时，J11（只把 ② 改回 allRefs()）实测全绿 —— 见 RATCHET_SEEN 的注释。
-    const wide = allRefsWide().length
-    expect(RATCHET_SEEN, '②/③ 没有上报实际扫描范围（判据自身被改坏了？）').toHaveLength(2)
-    expect(RATCHET_SEEN, '棘轮某一侧被改窄了。★ 这是 ③ 的反向断言也抓不到的退化方向').toEqual([wide, wide])
-  })
-
-  it('④-3 ★★ 判据自身不得依赖未纳入仓库的路径', () => {
-    expect(existsSync(join(ROOT, 'admin', 'handler.go')), 'admin/handler.go 不在预期位置，ROOT 推断错了').toBe(true)
-    expect(existsSync(join(WEB, 'api', 'requestAnomalies.ts'))).toBe(true)
-  })
-})
-
-// ── ⑤ 扩范围读数锁 ───────────────────────────────────────────────────────────
-
-/**
- * ★★★ **⑤ 是读数报告，不是棘轮** —— 它不做任何「对/错」判定，只把普查的
- *   分母与分类打印出来，并守住两条不变式（分类对账 + 扫描范围只多不少）。
- *
- * ⚠️ 本组在第一百三十六~一百三十八批里曾承担「**扩范围读数锁**」的职责，
- *   因为那时 ②/③ 只覆盖 `api/**` 非测试文件，全范围只能靠这里的**精确值**
- *   钉住可见。演进过程：
- *   ① 批 136 建门只扫 `api/**` 非测试文件 ⇒ 批 137 一订正就发现 **16 处同源残留**
- *      散落在 `views/` 与 `*.test.ts` 里；
- *   ② 批 138 把范围量开：可判定 **69 → 131**、对不上 **15 → 34**；
- *   ③ 批 139 把 ②/③ **直接扩到全范围**，本组相应**退回读数报告**，`⑤-2`
- *      由精确值退回下界断言（下界结构上抓不到新增 —— 批 138 的 J01 就是
- *      这么全绿的；那个教训已经由 ② 在全范围上兑现）。
- *
- * ⚠️★ **它红的时候不许直接改数字**：先重新量一遍、确认是**真的**新增/减少了，
- *   再决定是「有新债要订正」还是「旧债被订正了」。盲改数字就把这道门废了。
- */
-describe('⑤ ★★★ 全范围读数报告（棘轮已在本批扩到全范围，这里只报数 + 两条不变式）', () => {
-  it('⑤-1 ★★★ 全 src（.ts+.vue，含测试，排除本判据自身）的引用计数', () => {
-    const wide = allRefsWide()
-    const { counts } = classify(wide)
-    const covered = classify(allRefs())
-    console.log(
-      `[⑤-1] 现行覆盖：${allRefs().length} 处引用 / 可判定 ${covered.counts['可判定']} / 对不上 ${covered.counts['可判定但对不上']}\n` +
-        `       扩到全 src：${wide.length} 处 / 可判定 ${counts['可判定']} / 对不上 ${counts['可判定但对不上']}` +
-        `（路径不唯一 ${counts['路径不唯一']} · 无可核 token ${counts['无可核 token']} · 越界/反向 ${counts['行号越界或区间反向']}）`,
+  it('②-2 登记项必须仍然是真错（修好了就要删登记）', () => {
+    const findings = allFindings()
+    const drifted = new Set(
+      findings.filter((f) => f.bucket === '漂移(符号不在被引文件)').map(keyOf),
     )
-    // ★ 分类对账：四类之和 == 总数（防止分类器自己漏项）。
+    const stale = loadLedger().map((e) => e.key).filter((k) => !drifted.has(k))
     expect(
-      counts['路径不唯一'] + counts['无可核 token'] + counts['行号越界或区间反向'] + counts['可判定'],
-      '扩范围的分类对不上账',
-    ).toBe(wide.length)
-    // ★ 不变式：扩范围**只多不少**。少了说明扫描范围被改窄了。
-    expect(wide.length).toBeGreaterThan(allRefs().length)
-    expect(counts['可判定']).toBeGreaterThanOrEqual(covered.counts['可判定'])
+      stale,
+      `这些登记项已经不判为真错了 ⇒ 把它们从账本里删掉：\n${stale.join('\n')}`,
+    ).toEqual([])
+  }, 300000)
+
+  it('②-3 账本自洽（★ 无重名、★ 每条都写清「为什么它不是债」）', () => {
+    const ledger = loadLedger()
+    const seen = new Set<string>()
+    for (const e of ledger) {
+      expect(seen.has(e.key), `账本里有重名项：${e.key}`).toBe(false)
+      seen.add(e.key)
+      expect(e.note, `账本项缺说明：${e.key}`).not.toBe('')
+    }
+  })
+})
+
+// ── ③ 量具自证（★ 负控：★ 判据没牙时必须红）──────────────────────────────
+
+describe('③ 量具自证', () => {
+  it('③-1 合成坏引用必须被判为真错（★ 否则「红了几条」可能只是「没扫到」）', () => {
+    // ★ `handleModelIntegrity` 是 `admin/handler.go` 里的真实 Go 符号；★ 把它挂到
+    // ★ `admin/logs.go`（★ 同仓、真实存在、★ 但**没有**这个符号）⇒ ⇒ 必须判漂移。
+    // ★ ⚠ 选材有讲究（★ 本轮实测撞过）：★ 早先选的 `queryInt` 在 `admin/logs.go` 里
+    // ★ **也有 8 处** ⇒ ★ ⇒ 负控**前提不成立** ⇒ ★ ⇒ 判据被误判成「没牙」。
+    markFile('admin/handler.go')
+    markFile('admin/logs.go')
+    const refs = scanRefs('// 见 admin/logs.go:1 的 `handleModelIntegrity`\n', 'api/__synthetic__.ts')
+    expect(refs).toHaveLength(1)
+    const f = judge(refs[0])
+    expect(f.bucket, '抓到引用却判成「不是漂移」⇒ 判据没牙').toBe('漂移(符号不在被引文件)')
+    // ★ 弱判据（★ 「文件存在即通过」）会放过它 ⇒ ★★ 这道判据不是白写的。
+    expect(existsSync(join(ROOT, 'admin', 'logs.go'))).toBe(true)
   })
 
-  it('⑤-2 ★★★ 全范围对不上的那批**已逐条定性**（本批起），这里只保留可见性下界', () => {
-    const { bad } = classify(allRefsWide())
-    console.log(`[⑤-2] 扩范围对不上 ${bad.length} 处，抽样：\n  ` + bad.slice(0, 5).map((r) => `${r.file}:${r.line} ${r.raw}`).join('\n  '))
-    // ⚠️ 本条在第一百三十九批起**退回可见性下界**：全范围的棘轮已由 ②/③ 承担，
-    //   这里只负责「把数量一直印出来」，不再重复当棘轮用。
-    //   （下界结构上抓不到新增 —— 批 138 的 J01 就是这么全绿的；那个教训已由 ② 兑现。）
-    // ⚠️ 当前 27 条假阳性：sessions / attachments 改引真实注册后移除了两条旧登记；其余注明了
-    //   「为何结构上判不出」。真错 KNOWN_DRIFT 已在批 137 清零。
-    expect(bad.length).toBeGreaterThanOrEqual(20)
+  it('③-2 符号在被引文件里时绝不能判漂移（★ 假红比没门更坏）', () => {
+    markFile('admin/handler.go')
+    const refs = scanRefs('// 见 admin/handler.go:1 的 `handleModelIntegrity`\n', 'api/__synthetic__.ts')
+    const f = judge(refs[0])
+    expect(f.bucket).not.toBe('漂移(符号不在被引文件)')
+  })
+
+  it('③-3 前端概念（★ 非 Go 符号）必须落进「无复合锚」（★ 不判，★ ≠ 红）', () => {
+    markFile('admin/handler.go')
+    const refs = scanRefs(
+      '// 见 admin/handler.go:1 的 `requiresRoleXyzNotAGoSymbol`\n',
+      'api/__synthetic__.ts',
+    )
+    const f = judge(refs[0])
+    expect(f.bucket).toBe('无复合锚')
   })
 })

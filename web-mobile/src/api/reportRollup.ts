@@ -144,7 +144,8 @@ import { req, type RequestOptions } from './client'
  *      ⇒ ★ 而且候选**键统一成字符串**（`Key` 是 `string`，即使 provider/credential/apikey 是数值 id）
  *        ⇒ 「Key 是数字」这件事**在 JSON 里看不出来**，只能靠 `Name` 有没有来间接猜。
  *      ⇒ ★★★★ 更要紧的是：**`fill()` 只回填了 `providers` / `credentials` / `api_keys`**
- *        （`report_rollup.go:378-380` 三行），`models` / `tenants` / `persons`
+ *        （`report_rollup.go:378-380` 三行 ★ 现行 `fillReportDimensionNames` 里的
+ *        `fill` 闭包），`models` / `tenants` / `persons`
  *        **连 `names` 都没有传进去** ⇒ ★ 那三个维度的 `name` **恒缺**。
  *      ⇒ ⇒ 客户端不能把「`name` 缺失」一律解释成「回查失败」：
  *        对 models/tenants/persons 而言**永远查不到**。

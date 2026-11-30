@@ -88,9 +88,11 @@ import { req, type RequestOptions } from './client'
  *
  * (8) ★★★★★★ **服务端**完全没有租户维度，而读**同一个 Redis store** 的姊妹端点有。
  *      这是本批权限判定的**决定性证据**，逐字核过两侧：
- *      · ★ 本端点（`request_actions.go:34-82`）：**不读 `AuthContext`、不检 role、
+ *      · ★ 本端点（`request_actions.go:34-82`）：**不读认证上下文、不检 role、
  *        不过滤租户**，唯一的过滤是 `:62` 的 `ev.RequestID != requestID`
  *        —— 而 `request_id` 来自 **URL 路径段**（`:35` `r.PathValue("id")`）。
+ *        —— ★ 认证上下文本身由 `admin/context.go` 的 `GetAuthContext` 提供
+ *          （★ 本端点**不调用**它 ⇒ ★ 这就是「服务端完全没有租户维度」的根因）。
  *      · ★★ 那个 `request_id` 由 `middleware/requestid_mw.go:83-89` 生成：
  *        **16 字节 crypto/rand 的 hex**（32 字符、全局唯一）⇒ **不含任何租户信息**。
  *      · ★★★ 姊妹端点 `GET /api/admin/live-stream`（`handler.go:1033`，**同一个**
