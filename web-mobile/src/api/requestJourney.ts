@@ -11,7 +11,7 @@ import { req, type RequestOptions } from './client'
 //
 // 鉴权：两条都是 `requestJourneyWrapAdmin` = `AdminMiddleware`
 //（cmd/gateway/main.go:7169-7172 → main_admin_wrappers.go:26-30）。
-// ★ AdminMiddleware 只做认证（admin/auth.go:76），**不校验角色** ⇒ tenant_admin 可用。
+// ★ `AdminMiddleware` 只做认证（admin/auth.go:76），**不校验角色** ⇒ tenant_admin 可用。
 //   唯一例外是 queues 的 `scope=all`，它自己判 super_admin（request_journey.go:41-44）。
 //
 // ⚠️★ 本模块最容易踩的三个坑，都不是「写错了会报错」而是「写错了会静默骗人」：
