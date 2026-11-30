@@ -102,7 +102,7 @@ BEGIN;
 -- Routing analytics matviews (migration 632 / 2026-08-31) +
 -- columnar_insert_only_parents helper.
 -- DDL extracted from 252's pg_dump on 2026-09-01; trimmed to skip pg_dump's
--- search_path='' guard (breaks 252/local's columnar event trigger) and the
+-- search_path='' guard (breaks the 252/local columnar event trigger) and the
 -- \restrict / \unrestrict markers / SET default_* statements.
 -- Idempotent: every CREATE has IF NOT EXISTS or OR REPLACE.
 -- ============================================================================
