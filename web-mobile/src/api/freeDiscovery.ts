@@ -15,18 +15,18 @@
 //   admin/free_discovery.go:366-387                   tasks
 //   admin/free_discovery.go:392-412                   tasks/{id}
 //   admin/free_discovery.go:415-443                   tasks/{id}/results
-//   admin/free_discovery.go:83-89                     scan-scheduler/status（★不查 fdDeps）
-//   domains/freediscovery/types.go:85-107             ProviderTemplate（★2 个 omitempty 键）
-//   domains/freediscovery/types.go:149-164            DiscoveryTask（★template_id 可空但无 omitempty）
-//   domains/freediscovery/types.go:191-209            DiscoveryResult（★tenant_id 由 Go 回填）
+//   admin/free_discovery.go:83-89                     scan-scheduler/status（★不查 `fdDeps`）
+//   domains/freediscovery/types.go:85-107             `ProviderTemplate`（★2 个 omitempty 键）
+//   domains/freediscovery/types.go:149-164            `DiscoveryTask`（★template_id 可空但无 omitempty）
+//   domains/freediscovery/types.go:191-209            `DiscoveryResult`（★tenant_id 由 Go 回填）
 //   domains/freediscovery/template_manager.go:127-153 Get：404 sentinel **不带 id**
-//   domains/freediscovery/template_manager.go:401-438 scanTemplate：Get 与 List **同列**
-//   domains/freediscovery/discovery_engine.go:396-443 GetTask：404 **带 (id N)**
-//   domains/freediscovery/discovery_engine.go:445-497 ListTasks：★★SELECT **漏了 updated_at**
-//   domains/freediscovery/discovery_engine.go:499-548 ListResults：**SELECT 没有 tenant_id 列**
-//   bg/scan_scheduler.go:492-530                       ScanSchedulerStatus（★last_error omitempty）
-//   admin/context.go:60-65                            EffectiveTenantID（super_admin ⇒ "default"）
-//   admin/context.go:79-88                            RequireSuperAdminForWrite（★按方法分档）
+//   domains/freediscovery/template_manager.go:401-438 `scanTemplate`：Get 与 List **同列**
+//   domains/freediscovery/discovery_engine.go:396-443 `GetTask`：404 **带 (id N)**
+//   domains/freediscovery/discovery_engine.go:445-497 `ListTasks`：★★SELECT **漏了 updated_at**
+//   domains/freediscovery/discovery_engine.go:499-548 `ListResults`：**SELECT 没有 tenant_id 列**
+//   bg/scan_scheduler.go:492-530                       `ScanSchedulerStatus`（★last_error omitempty）
+//   admin/context.go:60-65                            `EffectiveTenantID`（super_admin ⇒ "default"）
+//   admin/context.go:79-88                            `RequireSuperAdminForWrite`（★按方法分档）
 //   sql/migrations/084-freediscovery-schema.sql        CHECK 取值集合（枚举的唯一真源）
 //
 // ★★★★★★★★★★ 头号缺陷一：`ListTasks` 的 SELECT **漏了 `updated_at`**。

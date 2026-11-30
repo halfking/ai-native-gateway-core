@@ -233,7 +233,7 @@ describe('常量对齐后端字面量', () => {
   })
 
   it('model 多选上限 20', () => {
-    // admin/usage_trend_series.go:46 usageTrendMaxModels = 20
+    // admin/usage_trend_series.go:46 `usageTrendMaxModels` = 20
     expect(TREND_MAX_MODELS).toBe(20)
   })
 
