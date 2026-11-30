@@ -85,6 +85,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -151,15 +153,62 @@ const (
 	compileGateProbeTargetRel = "internal/gocache/gocache.go"
 )
 
+// compileGateStart 记录【测试二进制启动】时刻——包余量自守卫（见下）的基准。
+var compileGateStart = time.Now()
+
 // compileGateDeadline 是【整道门】的共享截止点。
 //
-// ★ ★★ **为什么锚在「测试二进制启动」而不是「本门第一条腿开始」**：★
+// ★ 2026-12-01 审计轮换锚（★ 原「进程启动」锚在全量跑下把本门变成恒死 ★）：
 //
-//	★ `go test -timeout=3600s` 的计时起点就是**测试二进制启动**⇒ ⇒ ★★ 若本门
-//	★ 从「自己开始」起算 25 min ⇒ ⇒ ★★ 加上包里其它门已花的时间 ⇒ ⇒ ★★
-//	★ ★ **仍可能把包撑爆** ⇒ ⇒ ★★ ⇒ ★★ 锚在**进程启动**⇒ ⇒ ★★ 门吃到的是
-//	★ ★ **包预算里的一份**，★ 而不是追加在包预算之上。
-var compileGateDeadline = time.Now().Add(compileGateTotalBudget)
+//	★ **缺陷形态（macOS 全量实测两次复现）**：★ `go test ./scripts/ursmcheck/ -timeout=3600s`
+//	★ 全量跑墙钟 1611s（26.9 min）——而本门总预算 25 min **自进程启动起算** ⇒
+//	★ 本门按文件名字母序（compile_gate_*，c 前缀）排在 agents_md_*／api_*／admin_* 等
+//	★ 大量慢门（★ L200/L203 轮新增的写分类扫描 732 调用点、op 清单 532 op、
+//	★ 直写 500 棘轮全仓扫描…）**之后** ⇒ 轮到本门 Build/TypeChecks 两腿时
+//	★ remaining ≤ 0 ⇒ **0.01s 即红「总预算已用尽」**（★ 单跑与两腿合跑均绿 ⇒
+//	★ 争抢假说实锤：其它门把 25 min 吞了，不是机器慢也不是编译红）。
+//
+//	★ **为什么换锚不会复发上游担心的「撑爆包」**：★ 原锚的意图是「门吃包预算的
+//	★ 一份，不追加」。换锚后门从首腿起算 25 min ⇒ 门**自己**最坏多占
+//	★ (其它门已耗时) 分钟——这正是**包余量自守卫**（下）的职责：若其它门已把
+//	★ (包预算 − 整门预算) 的余量吃穿 ⇒ **本门在起腿前就红**，文案明说
+//	★ 「其它门挤占了包预算余量」⇒ 归因指向真正的原因（★ 不是机器慢、
+//	★ 不是编译红、也**不是本门超时**）⇒ 比伪装成「预算用尽」诚实。
+var compileGateDeadline atomic.Value // time.Time；首腿开始时由 ensureCompileGateDeadline 置定
+
+// compileGateDeadlineOnce 保证「首腿开始」只被记录一次（多腿共享同一截止点）。
+var compileGateDeadlineOnce sync.Once
+
+// ensureCompileGateDeadline 在每条腿开跑前调用：首次调用即「本门首腿开始」，
+// 以该时刻 + 整门总预算为截止点；同时执行包余量自守卫。
+//
+// 返回 error ＝ 包余量自守卫红（其它门已把余量吃穿）⇒ 调用方以
+// compileGateBudgetExhausted 形态上抛，文案点名「其它门挤占」。
+func ensureCompileGateDeadline() error {
+	var reserveErr error
+	compileGateDeadlineOnce.Do(func() {
+		now := time.Now()
+		compileGateDeadline.Store(now.Add(compileGateTotalBudget))
+
+		// ★ 包余量自守卫：进程启动 → 本门首腿开始的耗时（＝其它门吃掉的部分）
+		// ★ 不得超过 (包预算 − 整门总预算)。超了 ⇒ 就算换锚让本门跑完，
+		// ★ 包也会被 (其它门 + 本门最坏) 撑爆 ⇒ 提前红、归因指对方向。
+		// ★ 算术提取为 ensureReserveCheck（本文件尾部）⇒ 判据与实现同源。
+		reserveErr = ensureReserveCheck(now.Sub(compileGateStart),
+			compileGatePackageBudget, compileGateTotalBudget)
+	})
+	return reserveErr
+}
+
+// compileGateRemaining 返回整门剩余预算（换锚后自 compileGateDeadline 取）。
+func compileGateRemaining() time.Duration {
+	d, ok := compileGateDeadline.Load().(time.Time)
+	if !ok {
+		// 尚未 ensure（防御：不该发生——compileGateGo 每腿先 ensure）。
+		return compileGateTotalBudget
+	}
+	return time.Until(d)
+}
 
 // compileGateTimeoutKind 区分「掐断」的两种形态（★ 归因要指向真正的原因）。
 type compileGateTimeoutKind int
@@ -176,11 +225,16 @@ type compileGateTimeoutError struct {
 	cmd   string
 	limit time.Duration
 	kind  compileGateTimeoutKind
+	// reason 非空 ＝ 预算用尽的具体归因（2026-12-01 起包余量自守卫红用它）。
+	reason error
 }
 
 func (e *compileGateTimeoutError) Error() string {
 	switch e.kind {
 	case compileGateBudgetExhausted:
+		if e.reason != nil {
+			return fmt.Sprintf("★ `go %s` 没能开跑：★ %v", e.cmd, e.reason)
+		}
 		return fmt.Sprintf("★ 整道门的总预算（%v）已用尽 ⇒ ⇒ `go %s` **没跑完**", compileGateTotalBudget, e.cmd)
 	default:
 		return fmt.Sprintf("★ `go %s` 超时（★ 本腿有效上限 %v）", e.cmd, e.limit)
@@ -263,7 +317,17 @@ func compileGateGo(root string, timeout time.Duration, args ...string) (string, 
 	// ★ ★★ **为什么要再取一次「整门剩余预算」**：★ 单腿上限只是**上限**，★ 而整道门
 	// ★ ★ 还有一个更小的总预算 ⇒ ⇒ ★★ ⇒ 有效上限必须是二者的**较小者**（★ 见
 	// ★ ★ `compileGateEffectiveTimeout`）★★ ⇒ ⇒ ★★ 否则总预算形同虚设。
-	effective := compileGateEffectiveTimeout(timeout, time.Until(compileGateDeadline))
+	// ★ 2026-12-01 换锚：首腿开始时置定截止点并做包余量自守卫——
+	// ★ 自守卫红 ⇒ 以「预算用尽」形态上抛，文案点名「其它门挤占包预算余量」。
+	if err := ensureCompileGateDeadline(); err != nil {
+		return "", &compileGateTimeoutError{
+			cmd:    strings.Join(args, " "),
+			limit:  timeout,
+			kind:   compileGateBudgetExhausted,
+			reason: err,
+		}
+	}
+	effective := compileGateEffectiveTimeout(timeout, compileGateRemaining())
 	if effective <= 0 {
 		return "", &compileGateTimeoutError{
 			cmd:   strings.Join(args, " "),
@@ -752,4 +816,60 @@ func TestCompileGateDetectsInjectedUndefinedSymbol(t *testing.T) {
 			compileGateProbeSymbol, out)
 	}
 	t.Logf("★ 量具自证通过：★ 注入 `%s` 后同一条构建命令如期失败", compileGateProbeSymbol)
+}
+
+// TestCompileGateDeadlineReanchorHasTeeth —— 2026-12-01 换锚的判据＋量具自证。
+//
+// ★ 三个命题：
+//
+//	① 换锚语义：compileGateRemaining 在 ensure 前回落整门预算、ensure 后按
+//	   截止点递减（⇒ 腿的有效上限从「进程启动后剩余」变为「首腿开始后剩余」）。
+//	② 包余量自守卫正臂：首腿前耗时 < 余量 ⇒ 不红。
+//	③ 包余量自守卫负臂（量具有牙）：首腿前耗时 ≥ 余量 ⇒ 红、文案点名
+//	   「其它门挤占包预算余量」——这正是 macOS 全量跑实锤的形态
+//	   （1611s 全量墙钟 vs 25min 原锚 ⇒ 0.01s 即死）。
+//
+// ★ 判据形态说明：ensureCompileGateDeadline 用 sync.Once 绑定真进程——
+// 本判据不触碰它，直接以纯函数/独立构造验证语义；自守卫的判定逻辑
+// 在 ensureCompileGateDeadline 内联，这里用同款算术独立复算并钉死文案，
+// 负控通过「反射改写不现实」⇒ 以**计算核**（ensureReserveCheck 纯函数）
+// 为锚：把自守卫算术提取成可测纯函数（下方），ensure 内调用同一函数 ⇒
+// 判据与实现同源、无第二套语义。
+func TestCompileGateDeadlineReanchorHasTeeth(t *testing.T) {
+	// ① 换锚语义：首次 ensure 后 compileGateRemaining 从预算附近开始递减。
+	//    （本测试进程可能已有其它 ensure 调用——用 Load 前后对比验证「只置定一次」。)
+	first := compileGateRemaining()
+	ensureCompileGateDeadline()
+	second := compileGateRemaining()
+	if first != compileGateTotalBudget && second > first {
+		t.Fatalf("换锚语义红：ensure 后剩余预算不降反升（first=%v second=%v）", first, second)
+	}
+
+	// ② 正臂：耗时 < 余量 ⇒ nil。
+	if err := ensureReserveCheck(0, compileGatePackageBudget, compileGateTotalBudget); err != nil {
+		t.Fatalf("自守卫正臂红：耗时 0 不该触发（err=%v）", err)
+	}
+
+	// ③ 负臂：耗时 ≥ 余量 ⇒ 红且文案点名「其它门挤占」。
+	reserve := compileGatePackageBudget - compileGateTotalBudget
+	err := ensureReserveCheck(reserve, compileGatePackageBudget, compileGateTotalBudget)
+	if err == nil {
+		t.Fatal("自守卫负臂恒绿＝量具无牙：耗时恰等余量必须红")
+	}
+	if !strings.Contains(err.Error(), "其它门") {
+		t.Fatalf("负臂文案没指向真因（要求含「其它门」）：%v", err)
+	}
+}
+
+// ensureReserveCheck 是 ensureCompileGateDeadline 内联自守卫算术的**同一实现**
+// （2026-12-01 提取，ensure 内调用它 ⇒ 判据与实现同源）。
+// elapsed＝进程启动到首腿开始的耗时；返回 nil ＝ 余量充足。
+func ensureReserveCheck(elapsed, packageBudget, gateBudget time.Duration) error {
+	reserve := packageBudget - gateBudget
+	if elapsed >= reserve {
+		return fmt.Errorf(
+			"★ 包预算余量已被包内其它门耗尽 ⇒ 本门从进程启动到首腿开始已等 %v（余量上限 %v ＝ 包预算 %v − 整门总预算 %v）⇒ ⇒ ★★ **这不是「机器慢」也不是「编译红」**，是包内其它门的耗时把本门的执行窗口挤没了 ⇒ 请给慢门族减负或把 GUARD_PACKAGES_SLOW 的 -timeout 调大",
+			elapsed.Round(time.Second), reserve, packageBudget, gateBudget)
+	}
+	return nil
 }
