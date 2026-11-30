@@ -575,6 +575,10 @@ export default {
     statsCoverage: "المسعّر",
     statsCredits: "إجمالي الرصيد",
     statsCache: "ذاكرة التخزين المؤقت (قراءة/كتابة)",
+    statsBreakdown: "تفصيل التكلفة",
+    pricedShort: "مُسعَّر",
+    zeroShort: "صفر",
+    statsCreditsScope: "المستأجرون المدفوعون فقط",
   },
   diag: {
     runFull: "تشغيل التشخيص الكامل",
