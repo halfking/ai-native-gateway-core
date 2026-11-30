@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kaixuan/llm-gateway-go/internal/httperr"
 	"github.com/kaixuan/llm-gateway-go/internal/quality"
 )
 
@@ -170,7 +171,7 @@ func (h *QualityHandler) handleGetProviderRequestStats(w http.ResponseWriter, r 
 		return
 	} else if err != nil {
 		slog.Error("quality: check provider exists failed", "error", err, "provider_id", providerID)
-		h.writeError(w, http.StatusInternalServerError, 50001, "服务器内部错误")
+		h.writeInternalErr(w, 50001, "服务器内部错误", err)
 		return
 	}
 
@@ -180,7 +181,7 @@ func (h *QualityHandler) handleGetProviderRequestStats(w http.ResponseWriter, r 
 	stats, err := h.loadProviderRequestStats(ctx, providerID, rawModelName)
 	if err != nil {
 		slog.Error("quality: failed to load provider request stats", "error", err, "provider_id", providerID)
-		h.writeError(w, http.StatusInternalServerError, 50001, "服务器内部错误")
+		h.writeInternalErr(w, 50001, "服务器内部错误", err)
 		return
 	}
 	h.writeJSON(w, http.StatusOK, Response{Code: 0, Message: "success", Data: stats})
@@ -219,7 +220,7 @@ func (h *QualityHandler) handleGetProviderQuality(w http.ResponseWriter, r *http
 	}
 	if err != nil {
 		slog.Error("quality: failed to query provider name", "error", err, "provider_id", providerID)
-		h.writeError(w, http.StatusInternalServerError, 50001, "服务器内部错误")
+		h.writeInternalErr(w, 50001, "服务器内部错误", err)
 		return
 	}
 
@@ -272,7 +273,7 @@ ORDER BY profile_date DESC, total_score DESC
 	rows, err := h.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		slog.Error("quality: failed to query profiles", "error", err, "provider_id", providerID, "model_name", modelName)
-		h.writeError(w, http.StatusInternalServerError, 50001, "服务器内部错误")
+		h.writeInternalErr(w, 50001, "服务器内部错误", err)
 		return
 	}
 	defer rows.Close()
@@ -311,7 +312,7 @@ ORDER BY profile_date DESC, total_score DESC
 	// 本文件用 database/sql，直接调 rows.Err()。
 	if err := rows.Err(); err != nil {
 		slog.Error("quality: profiles rows iteration aborted", "error", err, "provider_id", providerID, "model_name", modelName)
-		h.writeError(w, http.StatusInternalServerError, 50001, "服务器内部错误")
+		h.writeInternalErr(w, 50001, "服务器内部错误", err)
 		return
 	}
 
@@ -413,7 +414,7 @@ ORDER BY d.provider_id, d.profile_date DESC, d.total_score DESC
 	rows, err := h.db.QueryContext(ctx, sqlQuery)
 	if err != nil {
 		slog.Error("quality: failed to query summary", "error", err)
-		h.writeError(w, http.StatusInternalServerError, 50001, "服务器内部错误")
+		h.writeInternalErr(w, 50001, "服务器内部错误", err)
 		return
 	}
 	defer rows.Close()
@@ -446,7 +447,7 @@ ORDER BY d.provider_id, d.profile_date DESC, d.total_score DESC
 	// R66: 同上——摘要被静默截断 = 供应商质量榜缺项却回 200。
 	if err := rows.Err(); err != nil {
 		slog.Error("quality: summary rows iteration aborted", "error", err)
-		h.writeError(w, http.StatusInternalServerError, 50001, "服务器内部错误")
+		h.writeInternalErr(w, 50001, "服务器内部错误", err)
 		return
 	}
 
@@ -536,7 +537,7 @@ LIMIT $2
 	rows, err := h.db.QueryContext(ctx, sqlQuery, args...)
 	if err != nil {
 		slog.Error("quality: failed to query ranking", "error", err, "model_name", modelName)
-		h.writeError(w, http.StatusInternalServerError, 50001, "服务器内部错误")
+		h.writeInternalErr(w, 50001, "服务器内部错误", err)
 		return
 	}
 	defer rows.Close()
@@ -568,7 +569,7 @@ LIMIT $2
 	// 无法让客户端察觉（没有断点标记）。
 	if err := rows.Err(); err != nil {
 		slog.Error("quality: ranking rows iteration aborted", "error", err, "model_name", modelName, "min_score", minScore, "limit", limit)
-		h.writeError(w, http.StatusInternalServerError, 50001, "服务器内部错误")
+		h.writeInternalErr(w, 50001, "服务器内部错误", err)
 		return
 	}
 
@@ -672,6 +673,27 @@ func (h *QualityHandler) writeJSON(w http.ResponseWriter, status int, v interfac
 // writeError 写错误响应
 func (h *QualityHandler) writeError(w http.ResponseWriter, status int, code int, message string) {
 	h.writeJSON(w, status, Response{
+		Code:    code,
+		Message: message,
+	})
+}
+
+// writeInternalErr 是**ctx 感知**的 500 收口（★ 2026-11-30 W-4 残余面收敛轮）。
+//
+// ★ ★★ **为什么本 handler 需要它**：★★
+// ★ 本 handler 的读路径有 **5s ctx 预算**（★ `context.WithTimeout(r.Context(),
+// ★ 5*time.Second)`）⇒ ⇒ ★★ **读超时**在旧形态下会被记成 **500**（★ 服务端
+// ★ 内部错误）⇒ ⇒ ★★ ⇒ **可重试的过载语义被误报成内部错误** ⇒ ⇒ ★★
+// ★ 本 helper 按 internal/httperr 的统一口径分流：★ **读超时 ⇒ 503**、
+// ★ **客户端取消 ⇒ 499**、★ 其余 ⇒ 500（★ 业务失败语义**不变**）★★
+//
+// ★ ★★ **形状契约**：★★
+// ★ 逐字保持本 handler 的 `Response{Code, Message}` 形状（★ **只换状态码**）★★
+// ★ ⇒ ★★ **业务错误码 50001 逐字保留**（★ 前端可按它区分「业务失败」与
+// ★ 「服务端过载」⇒ ★★ ⇒ **不破坏任何客户端判据**）★★。
+func (h *QualityHandler) writeInternalErr(w http.ResponseWriter, code int, message string, err error) {
+	slog.Error("quality handler internal error", "code", code, "message", message, "err", err)
+	h.writeJSON(w, httperr.Classify(err).Status(), Response{
 		Code:    code,
 		Message: message,
 	})
