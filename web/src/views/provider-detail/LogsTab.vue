@@ -4,7 +4,7 @@ import { surfaceError } from '../../i18n/errorSurface'
 import { computed, ref, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { getProviderLogs, getProviderCredentials, type ProviderLogEntry, type ProviderCredential } from '../../api'
+import { getProviderLogs, getProviderCredentials, type ProviderLogEntry, type ProviderCredential, type ProviderLogsStats } from '../../api'
 import ModelPicker from '../../components/ModelPicker.vue'
 import { useFormat } from '../../i18n/useFormat'
 // 2026-10-04 H6 第二条切片：呈现形态与加载方式是**两个独立维度**（规范 03 §1）。
@@ -40,6 +40,17 @@ const credentialId = ref<number | ''>('')
 const successFilter = ref<'all' | 'true' | 'false'>('all')
 const errorKindFilter = ref('')
 const hours = ref(24)
+/**
+ * 「只看成本最高的 N%」—— 0 = 不过滤。
+ *
+ * ★ 口径在**后端**算（同时间窗 / 同筛选条件下的 cost_usd 分位）⇒
+ *   前端只负责传参，不在本地重算 ⇒ 页面显示的门槛与列表**同一个数**。
+ */
+const costTopPct = ref(0)
+/** 后端回传的成本统计（与列表同一 where 口径）。 */
+const stats = ref<ProviderLogsStats | null>(null)
+/** 该过滤生效时的门槛（= 同口径 p95）；未启用时为 null。 */
+const costThreshold = ref<number | null>(null)
 
 function goCanonical(name?: string | null) {
   const q = (name || '').trim()
@@ -80,6 +91,7 @@ function filterBody() {
     error_kind: errorKindFilter.value.trim() || undefined,
     from_ts: range.from_ts,
     to_ts: range.to_ts,
+    cost_top_pct: costTopPct.value > 0 ? costTopPct.value : undefined,
   }
 }
 
@@ -104,6 +116,8 @@ async function load() {
     })
     logs.value = resp.items
     total.value = resp.total
+    stats.value = resp.stats ?? null
+    costThreshold.value = resp.cost_threshold_usd ?? null
   } catch (e: unknown) {
     error.value = surfaceError(e, { key: 'providerDetail.logs.loadFailed' })
   } finally {
@@ -121,6 +135,10 @@ const continuous = createHyperPages<ProviderLogEntry>({
   // 不要为了对齐而改 api 层的返回形状（那会影响全部调用方）。
   fetchPage: async (p) => {
     const resp = await getProviderLogs(props.providerId, { ...filterBody(), page: p, page_size: PAGE_SIZE })
+    // 统计与门槛随每页一起回传（与列表同一 where 口径）⇒ compact 路径
+    // 也必须有，否则手机上会看不到「平均成本 / P95」——那正是本次要加的东西。
+    stats.value = resp.stats ?? null
+    costThreshold.value = resp.cost_threshold_usd ?? null
     return { rows: resp.items, total: resp.total }
   },
 })
@@ -168,6 +186,7 @@ function resetFilters() {
   successFilter.value = 'all'
   errorKindFilter.value = ''
   hours.value = 24
+  costTopPct.value = 0
   runQuery()
 }
 
@@ -182,11 +201,40 @@ function credLabel(l: ProviderLogEntry) {
 
 function fmtTs(ts: string | null) { return ts ? fmtDateTime(ts) : '—' }
 function token(v: number | null | undefined) { return v == null ? '—' : fmtNumber(v) }
-function fmtCost(v: number | null) { return v != null ? '$' + Number(v).toFixed(4) : null }
+/**
+ * 成本的显示口径：**未计价 ≠ 免费**。
+ *
+ * ★ null = 「没有价格 / 上游没报」⇒ 显示「未计价」；
+ *   0 = 「算出来是 0」⇒ 显示 $0.0000。
+ *   两者都显示成 $0.0000 ⇒ 一条**没配价格**的供应商会被读成
+ *   「这一周成本是 $0」⇒ 一盏永远亮着的绿灯。
+ */
+function fmtCost(v: number | null | undefined) {
+  if (v == null) return pl('unpriced')
+  return '$' + Number(v).toFixed(4)
+}
+/** 积分：null = 「积分面未启用 / 没扣」⇒ 显示「—」（与 0 分开）。 */
+function fmtCredits(v: number | null | undefined) { return v == null ? '—' : fmtNumber(v) }
 function fmtLatency(v: number | null) { return v != null ? v + 'ms' : null }
+function fmtCache(read: number | null | undefined, write: number | null | undefined) {
+  if (read == null && write == null) return '—'
+  return `${token(read ?? 0)} / ${token(write ?? 0)}`
+}
 
 const totalPages = computed(() => Math.ceil(total.value / PAGE_SIZE))
 const showPager = computed(() => !isCompact.value && total.value > PAGE_SIZE)
+
+/**
+ * 计价覆盖率（已计价行 / 全部行）。
+ *
+ * ★ 与平均成本并排显示 ⇒ 「平均 $0.00」在覆盖率很低时会被正确读成
+ *   「大部分请求根本没计价」，而不是「这些请求免费」。
+ */
+const coveragePct = computed(() => {
+  const s = stats.value
+  if (!s || s.requests <= 0) return '0'
+  return ((s.priced_requests / s.requests) * 100).toFixed(1)
+})
 
 /**
  * 「模型」列表头 = chip 内部那三段（客户端 / 标准 / 出站）。
@@ -218,7 +266,24 @@ const cardFields = computed<CardField[]>(() => [
     align: 'end',
     format: (v, row) => `${token(v as number | null)} / ${token(row.completion_tokens as number | null)}`,
   },
-  { key: 'cost_usd', label: pl('table.cost'), type: 'metric', align: 'end', format: (v) => fmtCost(v as number | null) },
+  {
+    key: 'cache_read_tokens',
+    label: pl('table.cache'),
+    type: 'metric',
+    align: 'end',
+    format: (v, row) => fmtCache(v as number | null, row.cache_write_tokens as number | null),
+  },
+  {
+    key: 'cost_usd',
+    // ★ compact 卡片只有 **8 个字段位**（CardList 的 slice(0, 8) 是共享契约）
+    //   ⇒ 新增「缓存」「积分」两列后，延迟会被挤出 8 位之外。
+    //   ⇒ 这里把「费用」与「积分」**并进同一格**（两个单位都在，但合成一格），
+    //   腾出的位置留给延迟 ⇒ 桌面表格仍是两列（10 列表头），手机卡片是合并格。
+    label: `${pl('table.cost')} / ${pl('table.credits')}`,
+    type: 'metric',
+    align: 'end',
+    format: (v, row) => `${fmtCost(v as number | null)} · ${fmtCredits(row.credits_charged as number | null)}`,
+  },
   { key: 'latency_ms', label: pl('table.latency'), type: 'metric', align: 'end', format: (v) => fmtLatency(v as number | null) },
   { key: 'ts', label: pl('table.time'), format: (v) => fmtTs(v == null ? null : String(v)) },
 ])
@@ -275,9 +340,69 @@ watch(() => props.providerId, () => { loadCredentials(); resetFilters() })
         :placeholder="pl('errorKindPlaceholder')"
         @keyup.enter="search"
       />
+      <select
+        v-model.number="costTopPct"
+        class="cf-select cf-cost"
+        :title="pl('costTopPctTitle')"
+        @change="search"
+      >
+        <option :value="0">{{ pl('costTopAll') }}</option>
+        <option :value="1">{{ pl('costTopOption', { n: 1 }) }}</option>
+        <option :value="5">{{ pl('costTopOption', { n: 5 }) }}</option>
+        <option :value="10">{{ pl('costTopOption', { n: 10 }) }}</option>
+      </select>
       <button class="btn btn-primary btn-sm" @click="search" :disabled="loading">{{ loading ? pl('searchLoading') : pl('search') }}</button>
       <button class="btn btn-ghost btn-sm" @click="resetFilters" :disabled="loading">{{ pl('reset') }}</button>
       <span class="cf-meta">{{ pl('total', { n: total }) }}</span>
+    </div>
+
+    <!--
+      成本/积分统计条（2026-11-30 成本可见性轮）。
+
+      ★ 与列表**同一 where 口径**（同 provider / 同时间窗 / 同筛选）——
+        所以这里的「平均成本」就是下面这张表的平均成本，不是另一个口径。
+      ★ 「计价覆盖率」必须与平均成本**并排**：只显示「平均 $0.00」会被读成
+        「这些请求不花钱」，而真相可能是「这些请求根本没计价」
+        （未计价的行不参与均值，分母是「已计价行数」）。
+      ★ 门槛（cost_threshold）只在启用「只看成本最高的 N%」时出现——
+        否则用户只看到一个被过滤过的列表，无法判断自己在看什么。
+    -->
+    <div v-if="stats" class="cost-stats">
+      <div class="cs-item">
+        <span class="cs-label">{{ pl('statsAvgCost') }}</span>
+        <span class="cs-value">{{ stats.avg_cost_usd != null ? '$' + stats.avg_cost_usd.toFixed(6) : pl('unpriced') }}</span>
+      </div>
+      <div class="cs-item">
+        <span class="cs-label">{{ pl('statsP95Cost') }}</span>
+        <span class="cs-value">{{ stats.p95_cost_usd != null ? '$' + stats.p95_cost_usd.toFixed(6) : pl('unpriced') }}</span>
+      </div>
+      <div class="cs-item">
+        <span class="cs-label">{{ pl('statsMaxCost') }}</span>
+        <span class="cs-value">{{ stats.max_cost_usd != null ? '$' + stats.max_cost_usd.toFixed(6) : pl('unpriced') }}</span>
+      </div>
+      <div class="cs-item">
+        <span class="cs-label">{{ pl('statsTotalCost') }}</span>
+        <span class="cs-value">{{ '$' + stats.total_cost_usd.toFixed(6) }}</span>
+      </div>
+      <div class="cs-item">
+        <span class="cs-label">{{ pl('statsCoverage') }}</span>
+        <span class="cs-value">
+          {{ stats.priced_requests }} / {{ stats.requests }}
+          <span class="cs-sub">({{ coveragePct }}%)</span>
+        </span>
+      </div>
+      <div class="cs-item">
+        <span class="cs-label">{{ pl('statsCredits') }}</span>
+        <span class="cs-value">{{ fmtNumber(stats.total_credits) }}</span>
+      </div>
+      <div class="cs-item">
+        <span class="cs-label">{{ pl('statsCache') }}</span>
+        <span class="cs-value">{{ fmtNumber(stats.cache_read_tokens) }} / {{ fmtNumber(stats.cache_write_tokens) }}</span>
+      </div>
+      <div v-if="costThreshold != null" class="cs-item cs-threshold">
+        <span class="cs-label">{{ pl('costThreshold') }}</span>
+        <span class="cs-value">${{ costThreshold.toFixed(6) }}</span>
+      </div>
     </div>
 
     <div v-if="error" class="alert alert-danger">{{ error }}</div>
@@ -338,7 +463,9 @@ watch(() => props.providerId, () => { loadCredentials(); resetFilters() })
             <th>{{ pl('table.result') }}</th>
             <th>{{ pl('table.errorKind') }}</th>
             <th>{{ pl('table.tokens') }}</th>
+            <th>{{ pl('table.cache') }}</th>
             <th>{{ pl('table.cost') }}</th>
+            <th>{{ pl('table.credits') }}</th>
             <th>{{ pl('table.latency') }}</th>
           </tr>
         </thead>
@@ -360,7 +487,9 @@ watch(() => props.providerId, () => { loadCredentials(); resetFilters() })
             </td>
             <td class="cell-muted">{{ l.error_kind || '—' }}</td>
             <td>{{ token(l.prompt_tokens) }} / {{ token(l.completion_tokens) }}</td>
-            <td>{{ l.cost_usd != null ? '$' + Number(l.cost_usd).toFixed(4) : '—' }}</td>
+            <td>{{ fmtCache(l.cache_read_tokens, l.cache_write_tokens) }}</td>
+            <td>{{ fmtCost(l.cost_usd) }}</td>
+            <td>{{ fmtCredits(l.credits_charged) }}</td>
             <td>{{ l.latency_ms != null ? l.latency_ms + 'ms' : '—' }}</td>
           </tr>
         </tbody>
@@ -407,5 +536,36 @@ watch(() => props.providerId, () => { loadCredentials(); resetFilters() })
   gap: 12px;
   align-items: center;
   margin-top: 12px;
+}
+/* 成本/积分统计条：与列表同口径的一行摘要。 */
+.cost-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  align-items: baseline;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.25));
+  border-radius: 6px;
+  font-size: 12px;
+}
+.cs-item {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.cs-label {
+  color: var(--muted);
+}
+.cs-value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.cs-sub {
+  color: var(--muted);
+  font-weight: 400;
+}
+.cs-threshold .cs-value {
+  color: var(--warn, #b26a00);
 }
 </style>

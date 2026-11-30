@@ -97,7 +97,17 @@ type TurnRecord struct {
 	CompletionTokens int
 	CacheReadTokens  int
 	CacheWriteTokens int
-	CostUSD          float64
+	// CostUSD 是**指针**：nil = 未计价（没有可用价格），0 = 计价结果为 0。
+	//
+	// ★ 2026-11-30 成本可见性轮：写路径必须能把「未计价」落成 NULL ⇒
+	//   裸 float64 做不到（0 与「没有」在类型上同形）⇒
+	//   于是 211 实测里 provider 36（无价格）七天 1798 行全是 cost_usd=0，
+	//   成本报表读成「这一周成本 $0」⇒ 而真相是「这一周没计价」。
+	//
+	//   读路径仍按 COALESCE(cost_usd, 0) 读（见 internal/sessionfamily
+	//   的 turnsReadCols）⇒ 读侧行为**逐字不变** ⇒ 只有「写」这一侧
+	//   获得了新能力（能把 NULL 写进去）。
+	CostUSD *float64
 
 	// Performance
 	LatencyMs  int
@@ -835,6 +845,9 @@ func (w *TurnWriter) GetTurn(ctx context.Context, tenantID, requestID string) (*
 	//   会话族视图依赖）+ 省规划/IO，**不是**端点延迟改善。
 	query := sessionfamily.TurnByRequestSQL("$1", "$2")
 
+	// 读侧仍按 COALESCE(cost_usd, 0) 取值（共享列契约，见 internal/sessionfamily）
+	// ⇒ 读到的永远是数字 ⇒ 这里用一个局部变量接住，再挂成指针。
+	var costUSD float64
 	err := w.db.QueryRow(ctx, query, tenantID, requestID).Scan(
 		&rec.SessionID, &rec.TurnNo, &rec.TenantID, &rec.RequestID, &rec.Ts,
 		&rec.ProjectID, &rec.Namespace, &rec.ParentRequestID, &rec.TaskType,
@@ -844,7 +857,7 @@ func (w *TurnWriter) GetTurn(ctx context.Context, tenantID, requestID string) (*
 		&rec.Model, &rec.Provider, &rec.CredentialID,
 		&rec.PromptTokens, &rec.CompletionTokens,
 		&rec.CacheReadTokens, &rec.CacheWriteTokens,
-		&rec.CostUSD,
+		&costUSD,
 		&rec.LatencyMs, &rec.StatusCode,
 		&rec.Success, &rec.ErrorKind,
 		&rec.SourceKind, &rec.Quality,
@@ -870,6 +883,7 @@ func (w *TurnWriter) GetTurn(ctx context.Context, tenantID, requestID string) (*
 		}
 	}
 
+	rec.CostUSD = &costUSD
 	return &rec, nil
 }
 
@@ -896,6 +910,7 @@ func (w *TurnWriter) ListTurns(ctx context.Context, tenantID, sessionID string, 
 	for rows.Next() {
 		var rec TurnRecord
 		var compressionMetaJSON []byte
+		var costUSD float64
 
 		err := rows.Scan(
 			&rec.SessionID, &rec.TurnNo, &rec.TenantID, &rec.RequestID, &rec.Ts,
@@ -906,7 +921,7 @@ func (w *TurnWriter) ListTurns(ctx context.Context, tenantID, sessionID string, 
 			&rec.Model, &rec.Provider, &rec.CredentialID,
 			&rec.PromptTokens, &rec.CompletionTokens,
 			&rec.CacheReadTokens, &rec.CacheWriteTokens,
-			&rec.CostUSD,
+			&costUSD,
 			&rec.LatencyMs, &rec.StatusCode,
 			&rec.Success, &rec.ErrorKind,
 			&rec.SourceKind, &rec.Quality,
@@ -928,6 +943,7 @@ func (w *TurnWriter) ListTurns(ctx context.Context, tenantID, sessionID string, 
 			}
 		}
 
+		rec.CostUSD = &costUSD
 		turns = append(turns, rec)
 	}
 

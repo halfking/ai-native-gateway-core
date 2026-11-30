@@ -71,6 +71,20 @@ var (
 	usageCacheWritePaths = []usagePath{
 		{"cache_creation_input_tokens"},
 		{"cache_write_tokens"},
+		// 2026-11-30 成本可见性轮：**中转站自造口径** `cache_creation_tokens`。
+		//
+		// 实测（211 生产，provider 36 = Vapeur AI，直连上游取到的真实响应）：
+		//
+		//	"usage":{"prompt_tokens":15,"completion_tokens":4,"total_tokens":19,
+		//	         "cache_creation_tokens":0,"cache_read_tokens":0}
+		//
+		// 它是 **usage 顶层的复数形式**，与 Anthropic 原厂的
+		// `cache_creation_input_tokens` 只差一个词尾 ⇒ 旧表里两个名字都没有
+		// ⇒ **缓存写入量整段丢失** ⇒ 而缓存写入单价通常是输入价的 1.25 倍
+		// ⇒ ⇒ 丢的不只是「一个数」，是**成本本身算不准**。
+		//
+		// 与读路径的 `cache_read_tokens`（同一个上游同时发出）成对补齐。
+		{"cache_creation_tokens"},
 		// OpenAI Responses usage 的缓存写入槽（input_tokens_details 下）。
 		{"input_tokens_details", "cache_write_tokens"},
 		{"input_token_details", "cache_creation"},
