@@ -20,7 +20,7 @@ Please read and follow our [Code of Conduct](CODE_OF_CONDUCT.md).
 - Go 1.27.4+ ([install](https://go.dev/dl/))
 - PostgreSQL 14+ (local or Docker)
 - Redis 7+ (local or Docker)
-- Node.js 18+ and pnpm 8+ (for frontend)
+- Node.js 22.12+ and pnpm 10.29.2 (for frontend)
 - Git
 
 **Setup:**
