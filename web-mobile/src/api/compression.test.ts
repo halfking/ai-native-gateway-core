@@ -90,7 +90,7 @@ function stub(payload: unknown): void {
   reqMock.mockResolvedValue(payload)
 }
 
-/* ── 夹具：compression_stats.go:113-130 ─────────────────────────────── */
+/* ── 夹具：admin/compression_stats.go:113-130 ─────────────────────────────── */
 
 /**
  * 全字段版本：七个 token 字段全部出现（都达阈值）。
@@ -129,7 +129,7 @@ function statsBareFixture() {
   }
 }
 
-/* ── 夹具：compression_sessions.go:16-32 ────────────────────────────── */
+/* ── 夹具：admin/compression_sessions.go:16-32 ────────────────────────────── */
 
 /**
  * `estimated_original_msgs` 由 SQL `COALESCE(latest.orig_msg_count, 0)` 兜底（:125）

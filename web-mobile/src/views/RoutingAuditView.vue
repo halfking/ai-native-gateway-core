@@ -55,7 +55,7 @@ async function load(): Promise<void> {
       days: days.value,
       ...(action.value ? { action: action.value } : {}),
     })
-    // 后端保证 0 行时是 [] 不是 null（routing_overrides.go:406-408），
+    // 后端保证 0 行时是 [] 不是 null（admin/routing_overrides.go:406-408），
     // 这里仍兜一层 —— 契约变更是真的会发生的。
     entries.value = Array.isArray(resp.entries) ? resp.entries : []
     echo.value = resp.filter ?? null
