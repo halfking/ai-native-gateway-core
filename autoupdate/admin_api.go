@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/labstack/echo/v5"
 )
@@ -521,6 +522,13 @@ func (a *AdminAPI) GetNotifications(c *echo.Context) error {
 // InstallRelease 执行一次「点击安装升级」（下载制品 → 校验 → 替换 → 迁移 → 重启）。
 //
 // 立即返回任务快照；实际安装在后台 goroutine 里跑。
+//
+// ★ 制品三件套（binary_url / sha256 / config_updates）从最近检索结论预填：
+// 请求没带这些字段时，若 checker 已检出目标版本（LastResult.Latest 与 URL 版本
+// 一致），直接采用其制品层信息。否则安装会落到 artifactURLTemplate 兜底——
+// 2026-11-30 245 真机实证：默认模板指向的公网域对未同步版本返回 200 + HTML
+// 页面，sha256 校验拒绝（合同正确拦下），但节点也就永远升不动。预填让
+// 「check → install 空 body 两连击」成为完整可用的升级路径。
 func (a *AdminAPI) InstallRelease(c *echo.Context) error {
 	if a.executor == nil {
 		return c.JSON(http.StatusServiceUnavailable, map[string]string{
@@ -538,6 +546,7 @@ func (a *AdminAPI) InstallRelease(c *echo.Context) error {
 	if req.Mode == "" {
 		req.Mode = InstallModeArtifact
 	}
+	a.prefillFromCheckResult(&req)
 
 	job, err := a.executor.Start(c.Request().Context(), req)
 	if err != nil {
@@ -550,7 +559,38 @@ func (a *AdminAPI) InstallRelease(c *echo.Context) error {
 	})
 }
 
-// SourceBuildRelease 从本地源码编译出二进制并安装（即「本地自动编译然后启动」）。
+// prefillFromCheckResult 用最近检索结论补全制品三件套（binary_url/sha256/
+// config_updates）。只在请求未显式携带时补——调用方显式指定的值永远权威。
+// 版本必须与安装目标一致才采用（LastResult 可能是别的版本或已过期）。
+func (a *AdminAPI) prefillFromCheckResult(req *InstallRequest) {
+	if a.checker == nil {
+		return
+	}
+	last := a.checker.LastResult()
+	if last == nil || last.Error != "" || last.Latest == nil {
+		return
+	}
+	rel := last.Latest
+	if rel.Version != req.Version {
+		return
+	}
+	if strings.TrimSpace(req.BinaryURL) == "" {
+		req.BinaryURL = rel.BinaryURL
+	}
+	if strings.TrimSpace(req.SHA256) == "" {
+		// RemoteRelease.SHA256 是检索层（latest 接口）给的校验和；
+		// BinarySHA256 是 manifest 层给的。两者任一非空都可用，manifest 层优先
+		// （与下载实际走的制品一一对应）。
+		if s := strings.TrimSpace(rel.BinarySHA256); s != "" {
+			req.SHA256 = s
+		} else {
+			req.SHA256 = rel.SHA256
+		}
+	}
+	if len(req.ConfigUpdates) == 0 {
+		req.ConfigUpdates = rel.ConfigUpdates
+	}
+}
 func (a *AdminAPI) SourceBuildRelease(c *echo.Context) error {
 	if a.executor == nil {
 		return c.JSON(http.StatusServiceUnavailable, map[string]string{

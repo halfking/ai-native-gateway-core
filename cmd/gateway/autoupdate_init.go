@@ -138,6 +138,12 @@ func setupAutoupdate(pool *pgxpool.Pool, adminGroup *echo.Group, version autoupd
 	// 安装器改前备份、失败还原；回滚器还原最新配置备份。
 	installer.SetEnvFile(cfg.EnvFile)
 	rollback.SetEnvFile(cfg.EnvFile)
+	// 版本元数据覆盖路径（LLM_GATEWAY_VERSION_FILE）：蓝绿槽位形态下指向
+	// slots/<port>/version.json，网关运行时优先读它。安装器须同步写，
+	// 否则装完 healthz 仍报旧版（版本身份漂移，2026-11-30 245 实证）。
+	if vf := strings.TrimSpace(os.Getenv("LLM_GATEWAY_VERSION_FILE")); vf != "" {
+		installer.SetVersionFile(vf)
+	}
 
 	api := autoupdate.NewAdminAPI(store, downloader, installer, rollback)
 

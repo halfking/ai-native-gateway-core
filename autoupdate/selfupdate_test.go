@@ -848,3 +848,146 @@ func TestSourceBuilder_Build_FromGitRefUsesWorktree(t *testing.T) {
 		t.Errorf("source build must not dirty the user worktree: %s", out)
 	}
 }
+
+// ── 2026-11-30 245 真机 autoupdate 缺口回归门 ─────────────────────────────
+//
+// 245 真机升级 2.6.13→2.6.14 时实证出两个缺口：
+//  1) install 请求不带 binary_url/sha256 时落到 artifactURLTemplate 兜底，
+//     默认模板指向的公网域对未同步版本返回 200 + HTML ⇒ sha256 拒绝 ⇒ 节点升不动；
+//  2) 蓝绿槽位形态（LLM_GATEWAY_VERSION_FILE 指向 slots/<port>/version.json）下
+//     installer 只写 dataDir/version.json ⇒ 装完 healthz 仍报旧版（版本身份漂移）。
+//
+// 下面两道门锁住修复：任何回退都会红。
+
+// TestAdminAPI_Install_PrefillsArtifactFromCheckResult 门：install 空 body 时
+// 必须从最近检索结论预填制品三件套（binary_url/sha256/config_updates），
+// 且预填只对**同版本**生效、调用方显式指定的值永远权威。
+func TestAdminAPI_Install_PrefillsArtifactFromCheckResult(t *testing.T) {
+	store := newStubStore()
+	remote := &RemoteRelease{
+		Version: "2.7.0", BuildSeq: 3100, Channel: ChannelStable,
+		BinaryURL:    "http://maintain.test/artifacts/2.7.0/bin",
+		BinarySHA256: "sha-from-manifest",
+		SHA256:       "sha-from-latest",
+		ConfigUpdates: []EnvConfigUpdate{
+			{Key: "LIVE_NEW", Value: "from-release"},
+			{Key: "LIVE_FORCED", Value: "forced-by-2.7.0", Forced: true},
+		},
+	}
+	source := &stubSource{release: remote}
+	checker := NewChecker(store, source, func() (string, int) { return "2.6.0", 3040 }, ChannelStable,
+		WithInstanceID("gw-test"))
+	if r := checker.CheckOnce(context.Background()); r.Error != "" {
+		t.Fatalf("warm the checker: %v", r.Error)
+	}
+
+	api := NewAdminAPI(store, NewDownloader(t.TempDir()), NewInstaller("/tmp/x", t.TempDir(), t.TempDir()), nil)
+	api.SetChecker(checker)
+
+	t.Run("empty body adopts manifest artifact layer", func(t *testing.T) {
+		req := InstallRequest{Version: "2.7.0"}
+		api.prefillFromCheckResult(&req)
+		if req.BinaryURL != remote.BinaryURL {
+			t.Errorf("BinaryURL = %q, want %q", req.BinaryURL, remote.BinaryURL)
+		}
+		// manifest 层优先于检索层
+		if req.SHA256 != "sha-from-manifest" {
+			t.Errorf("SHA256 = %q, want manifest-layer value", req.SHA256)
+		}
+		if len(req.ConfigUpdates) != 2 {
+			t.Errorf("ConfigUpdates len = %d, want 2", len(req.ConfigUpdates))
+		}
+	})
+
+	t.Run("explicit values win over prefill", func(t *testing.T) {
+		req := InstallRequest{Version: "2.7.0", BinaryURL: "http://explicit.test/bin", SHA256: "explicit-sha"}
+		api.prefillFromCheckResult(&req)
+		if req.BinaryURL != "http://explicit.test/bin" || req.SHA256 != "explicit-sha" {
+			t.Errorf("explicit values must be authoritative: url=%q sha=%q", req.BinaryURL, req.SHA256)
+		}
+	})
+
+	t.Run("version mismatch is not prefilled", func(t *testing.T) {
+		req := InstallRequest{Version: "9.9.9"}
+		api.prefillFromCheckResult(&req)
+		if req.BinaryURL != "" || req.SHA256 != "" || len(req.ConfigUpdates) != 0 {
+			t.Errorf("mismatched version must not be prefilled: %+v", req)
+		}
+	})
+
+	t.Run("failed last check is not trusted", func(t *testing.T) {
+		empty := &stubSource{err: fmt.Errorf("remote down")}
+		bad := NewChecker(store, empty, func() (string, int) { return "2.6.0", 3040 }, ChannelStable)
+		_ = bad.CheckOnce(context.Background())
+		api2 := NewAdminAPI(store, nil, nil, nil)
+		api2.SetChecker(bad)
+		req := InstallRequest{Version: "2.7.0"}
+		api2.prefillFromCheckResult(&req)
+		if req.BinaryURL != "" {
+			t.Errorf("artifact layer from a failed check must not be used: %q", req.BinaryURL)
+		}
+	})
+}
+
+// TestInstaller_WritesVersionFileOverride 门：设置了 LLM_GATEWAY_VERSION_FILE
+// （蓝绿槽位形态）时，安装必须把新版本元数据**同时**写进覆盖路径；
+// 失败还原时也要把覆盖路径一并还原，不得留下半新半旧的版本身份。
+func TestInstaller_WritesVersionFileOverride(t *testing.T) {
+	root := t.TempDir()
+	binPath := filepath.Join(root, "llm-gateway-go")
+	dataDir := t.TempDir()
+	override := filepath.Join(root, "slots", "8781")
+	if err := os.MkdirAll(override, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	versionFile := filepath.Join(override, "version.json")
+
+	oldBytes, err := os.ReadFile(os.Args[0])
+	if err != nil {
+		t.Fatalf("read test binary: %v", err)
+	}
+	if err := os.WriteFile(binPath, oldBytes, 0o755); err != nil {
+		t.Fatalf("write old binary: %v", err)
+	}
+
+	installer := NewInstaller(binPath, filepath.Join(root, "backups"), dataDir)
+	installer.SetVersionFile(versionFile)
+	installer.SetServiceName("") // 测试环境无 systemd，重启步骤显式跳过
+
+	if _, err := installer.Install(context.Background(), binPath, &Release{Version: "2.7.0", Title: "2.7.0", ImageTag: "2.7.0"}); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+
+	// 默认位置与覆盖路径必须同版本。
+	for _, p := range []string{filepath.Join(dataDir, "version.json"), versionFile} {
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatalf("read %s: %v", p, err)
+		}
+		if !strings.Contains(string(raw), `"2.7.0"`) {
+			t.Errorf("%s does not carry the new version: %s", p, raw)
+		}
+	}
+
+	// 失败还原路径：人为制造回滚（迁移命令必失败），覆盖路径必须回到旧内容。
+	if err := os.WriteFile(versionFile, []byte(`{"version":"2.6.0"}`), 0o644); err != nil {
+		t.Fatalf("seed override: %v", err)
+	}
+	installer2 := NewInstaller(binPath, filepath.Join(root, "backups2"), dataDir)
+	installer2.SetVersionFile(versionFile)
+	installer2.SetMigration("false", "migrate") // false 命令必失败 ⇒ 触发回滚
+	res, err := installer2.InstallWithOptions(context.Background(), binPath, &Release{Version: "2.8.0", Title: "2.8.0", ImageTag: "2.8.0"}, InstallOptions{SkipMigration: false})
+	if err == nil {
+		t.Fatalf("expected migration failure error, got nil (res=%+v)", res)
+	}
+	if res == nil || res.Success || !res.RolledBack {
+		t.Fatalf("expected failed+rolled back install, got %+v", res)
+	}
+	raw, err := os.ReadFile(versionFile)
+	if err != nil {
+		t.Fatalf("read override after rollback: %v", err)
+	}
+	if !strings.Contains(string(raw), `"2.6.0"`) {
+		t.Errorf("override version file must be restored on rollback, got: %s", raw)
+	}
+}
