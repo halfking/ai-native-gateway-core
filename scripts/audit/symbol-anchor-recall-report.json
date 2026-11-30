@@ -1,4 +1,5 @@
 {
+  "_superseded": "★ 本文件是 2026-11-29（L178）时代产物：★ 它的四档锚量表对应【已被上游 L206（3055804613）废止的旧口径】★ ⇒ ★ 上游已把行号锚根治为「复合锚」（★ 主锚＝符号、★ 行号降级为提示 ★）并把旧 56 条账本整体作废 ⇒ ⇒ ★ ⇒ **本文件的读数不得当作现状读数** ★ ⇒ ★ 需要现状口径请看 `internal/lineanchorguard/` 与 `web-mobile/src/api/goLineRef.spec.ts` ⇒ ★ （★ 2026-12-01 L207 轮加此标注：★ 制品保留不删、★ 只标过时 ★）",
   "generatedAt": "2026-11-29T17:00:25.218Z",
   "root": "/private/tmp/merge-audit",
   "determinable": 141,
