@@ -27,11 +27,15 @@ export interface MemoraStatus {
   enabled: boolean
   base_url: string | null
   connected: boolean
-  last_error: string | null
-  last_error_at: string | null
-  ping_latency_ms: number | null
+  // ★ Go 侧真源：admin/memora_handlers.go#handleMemoraStatus
+  //   · 必然返回：enabled / base_url / connected（map 字面量）
+  //   · 条件返回：last_error（仅探测失败）/ sink（仅 sink 非 nil）/ sink_paused（仅暂停）
+  //   ⇒ ⇒ 「可选」＝「后端可能不返回」；而后端**从不**返回的字段一律不得声明
+  //   ⇒ ⇒ ping_latency_ms（后端没有）与顶层 last_error_at（后端只在嵌套 sink 里）
+  //      都已于本轮随契约对齐删除
+  last_error?: string | null
   sink_paused?: boolean
-  sink: MemoraSinkStats | null
+  sink?: MemoraSinkStats | null
 }
 
 export function getMemoraStatus(): Promise<MemoraStatus> {
@@ -179,9 +183,11 @@ export interface SessionMessagesResponse {
   message_count?: number
   request_count?: number
   hours?: number
-  hour_start?: string
-  api_key_prefix?: string
-  title?: string
+  // ★ 后端不返回 hour_start／api_key_prefix／title
+  //   （★ admin/memora_handlers.go 的 handleSessionMessages 恒发 10 个键：
+  //     task_id／session_id／messages／message_count／request_count／hours／
+  //     scoped_session_id／total_prompt_tokens／total_completion_tokens／total_cost_usd ★）
+  //   ⇒ ⇒ **原声明是纯死声明**（★ 全仓零消费 ★）⇒ ★ 本轮随契约对齐删除 ★
   scoped_session_id?: string | null
   total_prompt_tokens: number
   total_completion_tokens: number
