@@ -756,9 +756,9 @@ onUnmounted(() => {
     <div v-if="message" class="alert alert-success">{{ message }}</div>
 
     <StatsRow v-if="poolData" style="margin-bottom:16px">
-      <StatCard :label="t('freePool.stats.routableModels')" :value="poolData.stats.routable_models" tone="success" :sub="`/ ${poolData.stats.free_models} offer`" />
-      <StatCard :label="t('freePool.stats.availableProviders')" :value="poolData.stats.available_providers" tone="success" :sub="`/ ${poolData.stats.total_providers}`" />
-      <StatCard :label="t('freePool.stats.templatesLinked')" :value="poolData.stats.catalog_registered" :sub="`/ ${poolData.stats.catalog_templates} ${t('freePool.stats.templatesUnit')}`" />
+      <StatCard :label="t('freePool.stats.routableModels')" :value="poolData.stats?.routable_models" tone="success" :sub="`/ ${poolData.stats?.free_models} offer`" />
+      <StatCard :label="t('freePool.stats.availableProviders')" :value="poolData.stats?.available_providers" tone="success" :sub="`/ ${poolData.stats?.total_providers}`" />
+      <StatCard :label="t('freePool.stats.templatesLinked')" :value="poolData.stats?.catalog_registered" :sub="`/ ${poolData.stats?.catalog_templates} ${t('freePool.stats.templatesUnit')}`" />
       <StatCard :label="t('freePool.stats.templateModels')" :value="catalogSummary.templateModels" :sub="t('freePool.stats.catalogKnown')" />
     </StatsRow>
 

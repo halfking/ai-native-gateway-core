@@ -1,12 +1,20 @@
-// Package frontendcontractguard 的 C9/C10 判据：★ 「端点契约」 ★。
+// Package frontendcontractguard 的 C9/C11 判据：★ 「端点契约」 ★。
 //
-// ★★★ **C9 与 C10 的分工（★ 两个方向各管一件事 ★）★★：
+// ★★★ **C9 与 C11 的分工（★ 两个方向各管一件事 ★）★★：
 //
-//	★ **C9（前端侧）**：★ 前端声明的字段 ⇒ 必须落在 Go 的响应形状里 ★
-//	★ **C10（Go 侧）**：★ 登记的 Go 真值 ⇒ 必须与 Go 源码**逐字一致** ★
+//	★ **C9（字段层）**：★ 前端声明的字段 ⇒ 必须落在 Go 的响应形状里 ★
+//	★ **C11（归属层）**：★ 登记的端点路径 ⇒ 必须真的由登记的 Go 函数响应 ★
 //	★ ⇒ ⇒ **合起来才是闭环**：★
 //	  ★ 前端多声明 ⇒ C9 红（★ 承诺了后端没有的能力 ★）
-//	  ★ Go 改了响应 ⇒ C10 红（★ 登记落后于源码、★ 前端也没跟上 ★）
+//	  ★ 登记与真实路由脱节 ⇒ C11 红（★ 门在核对一份**没人用的登记** ★）
+//
+// ★★★ **★ 为什么 C11 不可省（★ L224 轮立项的根因 ★）★★：
+//
+//	★ 登记里的 Go 真值是「手写的 `文件#函数`」⇒ ★ **没有任何机器判据证明**
+//	  ★ 「那个函数真的是这个端点的响应来源」★
+//	★ ⇒ ★ 登记可以指向**错误的函数** ⇒ ⇒ ★ 而 C9 照样绿 ⇒ ★★ **假绿** ★★
+//	★ ⇒ ⇒ ★ 本文件建出**路由注册表**（★ AST 级 ★）⇒ ★ 端点路径 ⇒ ★ handler ★
+//	★ ⇒ ⇒ ★ 「路径 ⇄ 函数」这一对**从此可被机器核对** ★
 //
 // ★★★ **★ 为什么要把 Go 响应拆成「必然返回」与「条件返回」两段 ★★★：
 //
@@ -30,7 +38,8 @@
 //
 // ★★★ **判据的稳定键（★ 沿 L206 纪律 ★）★★★：
 //
-//	★ 端点 ID（★ 如 `memora-status` ★）＋ Go 侧 `文件#函数名` ★
+//	★ 端点 ID（★ 如 `memora-status` ★）＋ **端点路径**（★ 如 `/api/proxy/status` ★）
+//	  ＋ Go 侧 `文件#函数名` ★
 //	★ ⇒ ★ 文件增删行不会让任何判据失效 ★⇒ ★ 只有「契约真的变了」才会红 ★
 package frontendcontractguard
 
@@ -47,15 +56,22 @@ type goSource struct {
 	File string
 	// Func 是响应构造函数名（★ 稳定键 ★）。
 	Func string
-	// Expect 是该来源的**顶层键集**（★ 逐字、★ 排序无关 ★）。
-	//
-	// ★ ★★ **这份清单必须被源码验证（C10）★★ ★：
-	//
-	//	★ 它是「人工可复核的声明」、★ 同时是「机器可验证的对象」 ★
-	//	★ ⇒ ★ 登记腐坏（★ Go 改了、★ 登记没改 ★）⇒ ★ 当场红 ★
-	Expect []string
 	// Note 记录形态说明（★ 供人工复核 ★）。
 	Note string
+}
+
+// routeRef 是「端点路径 ＋ 方法」（★ 稳定键 ★）。
+//
+// ★★★ **★ 为什么端点路径是稳定键（★ 而「文件#函数」不是 ★）★★★：
+//
+//	★ 函数改名、★ 文件搬家 ⇒ ★ 「文件#函数」就变了 ⇒ ★ 判据会红 ⇒ ★ 但**契约没变** ★
+//	★ ⇒ ⇒ ★ **端点路径**才是「对外契约」本身的标识 ★
+//	★ ⇒ ⇒ ★ 路径进登记、★ 函数进登记、★ **两者之间的关系由 C11 核对** ★
+type routeRef struct {
+	// Path 是端点路径（★ 前端实际请求的路径形态 ★）。
+	Path string
+	// Method 是 HTTP 方法（★ 空串＝不限方法 ★）。
+	Method string
 }
 
 // deadField 是**已登记的死字段**（★ 前端声明了、★ 但 Go 从不返回 ★）。
@@ -85,13 +101,25 @@ type endpointContract struct {
 	FrontFile string
 	// FrontIface 是前端 interface 名。
 	FrontIface string
-	// GoSources 是该端点的 Go 侧响应来源（★ 可有多个 ★）。
+	// Routes 是这条声明服务的端点（★ 路径 ＋ 方法 ★）。
 	//
-	// ★ ★★ **多个来源的含义（★ 重要 ★）★★：
+	// ★ ★★ **多个端点的含义（★ 重要 ★）★★：
 	//
 	//	★ 一个前端 interface **可能服务多个端点**（★ 各自形状不同 ★）★
 	//	★ ⇒ ★ 「必然返回」取**交集**（★ 每个端点都保证的才算必然 ★）
 	//	★ ⇒ ★ 「可能返回」取**并集**（★ 任一端点会给就算可能 ★）
+	Routes []routeRef
+	// GoSources 是该端点的 Go 侧响应来源（★ 可有多个 ★）。
+	//
+	// ★ ★★ **★ 为什么这一项是「手写」而不是「派生」（★ 重要 ★）★★：
+	//
+	//	★ **子路由分发形态**（★ L224 轮实测撞到 ★）：
+	//	  ★ `/api/proxy/nodes/{id}/health-check` 的路由 handler 是 `handleProxyNodes` ★
+	//	  ★ 而它是个**分发器**（★ 按 URL 后缀分派 ★）⇒ ★ 真正写响应的是
+	//	  ★ `healthCheckProxyNode` ⇒ ★ **从路由表派生出的是错的那个** ★
+	//	★ ⇒ ⇒ ★ 所以「哪个函数写真源」**只能人工指定** ★
+	//	★ ⇒ ⇒ ★ 但「它是不是这个端点的真源」**由 C11 机器核对** ★
+	//	  （★ 要求它是路由 handler 本身、★ 或被它**直接调用** ★）★★
 	GoSources []goSource
 	// DeadFields 是已登记的死字段豁免（★ 棘轮：Go 一旦返回它、★ 豁免即失效 ★）。
 	DeadFields []deadField
@@ -112,18 +140,29 @@ type endpointContract struct {
 //	  · `ProxyHealthCheckResult.status_code`（★ 可选、★ **三个端点皆无** ⇒ 已删 ★）
 //	  · `TurnsFilterOptions.api_keys`（★ **必填**、Go 无 ⇒ ★ 改可选 ＋ **登记死字段豁免** ★
 //	    ⇒ ★★ 「补后端维度 / 移除那两处恒空 UI」⇒ ★★ **owner 决策项、★ 本轮不代裁决** ★★）
+//
+// ★★★ **★ L224 轮：★ 删掉「手写 Go 键集」这一步（★ 真源归一 ★）★★★：
+//
+//	★ 旧形态：★ 登记里有一份**手写的 Go 顶层键集**（★ `Expect` ★）★
+//	★ ⇒ ★ 那份键集与 Go 源码**是两份真源** ⇒ ★ 必然漂 ⇒ ★ 上一轮还因此**包庇过一处真漂移** ★
+//	★ ⇒ ⇒ ★ L224 轮**删掉它** ⇒ ★ Go 源码**自己**就是唯一真源 ★
+//	★ ⇒ ⇒ ★ 代价与收益（★ 诚实边界 ★）：
+//	  ★ **删掉的能力**：★ 「Go 新增一个键 ⇒ 登记落后 ⇒ 红」★
+//	  ★   ⇒ ★ 这是**无害方向**（★ 前端没声明它、★ 运行时也不受影响 ★）★
+//	  ★   ⇒ ★ 且它只能靠**第二份真源**（★ 手写基线 ★）才能实现 ⇒ ★ 与真源归一**互斥** ★
+//	  ★ **保留下来的能力**：★ 「Go 删掉／改名一个键 ⇒ 红」★（★ 由 C9 抓住 ★）
+//	    ★ ★ 以及「Go 把某键从必然改成条件 ⇒ 红」★（★ 由 C9 规则①抓住 ★）
 var endpointContracts = []endpointContract{
 	{
 		ID:         "memora-status",
 		FrontFile:  "web/src/api/memora.ts",
 		FrontIface: "MemoraStatus",
+		Routes: []routeRef{
+			{Path: "/api/system/memora-status", Method: "GET"},
+		},
 		GoSources: []goSource{{
 			File: "admin/memora_handlers.go",
 			Func: "handleMemoraStatus",
-			Expect: []string{
-				"base_url", "connected", "enabled", "last_error",
-				"security_event_sink", "security_pattern_sync", "sink", "sink_paused",
-			},
 			Note: "map 字面量（必然：enabled/base_url/connected）＋ `resp[\"k\"] = v` 动态追加" +
 				"（条件：last_error/sink/sink_paused/security_event_sink/security_pattern_sync）",
 		}},
@@ -133,48 +172,39 @@ var endpointContracts = []endpointContract{
 		ID:         "session-messages",
 		FrontFile:  "web/src/api/memora.ts",
 		FrontIface: "SessionMessagesResponse",
+		Routes: []routeRef{
+			{Path: "/api/system/session-messages/{taskId}", Method: "GET"},
+		},
 		GoSources: []goSource{{
 			File: "admin/memora_handlers.go",
 			Func: "handleSessionMessages",
-			Expect: []string{
-				"hours", "message_count", "messages", "request_count",
-				"scoped_session_id", "session_id", "task_id",
-				"total_completion_tokens", "total_cost_usd", "total_prompt_tokens",
-			},
 			Note: "单个 map 字面量（★ 十个键全部必然返回 ★）",
 		}},
-		Note: "★ 原声明的 hour_start／api_key_prefix／title **来自另一个端点**（★ 会话列表 ★）★",
+		Note: "★ 原声明的 hour_start／api_key_prefix/title **来自另一个端点**（★ 会话列表 ★）★",
 	},
 	{
 		ID:         "proxy-health-check",
 		FrontFile:  "web/src/api/proxy.ts",
 		FrontIface: "ProxyHealthCheckResult",
+		Routes: []routeRef{
+			{Path: "/api/proxy/nodes/{id}/health-check", Method: "POST"},
+			{Path: "/api/proxy/health-check-all", Method: "POST"},
+			{Path: "/api/proxy/subscriptions/{id}/health-check", Method: "POST"},
+		},
 		GoSources: []goSource{
 			{
 				File: "admin/proxy.go",
 				Func: "healthCheckProxyNode",
-				Expect: []string{
-					"detail", "dialable", "error", "health_status", "id",
-					"ok", "reason", "response_time_ms", "status",
-				},
 				Note: "两个分支（★ 不可拨号早退 ＋ 正常探测 ★）；error 是动态追加（★ 条件 ★）",
 			},
 			{
 				File: "admin/proxy.go",
 				Func: "healthCheckProxySubscription",
-				Expect: []string{
-					"avg_latency_ms", "failed_count", "max_latency_ms", "ok",
-					"ok_count", "skipped", "subscription_id", "total",
-				},
 				Note: "单个 map 字面量",
 			},
 			{
 				File: "admin/proxy.go",
 				Func: "handleProxyHealthCheckAll",
-				Expect: []string{
-					"avg_latency_ms", "failed_count", "max_latency_ms", "ok",
-					"ok_count", "skipped", "total",
-				},
 				Note: "单个 map 字面量",
 			},
 		},
@@ -184,13 +214,12 @@ var endpointContracts = []endpointContract{
 		ID:         "turns-filter-options",
 		FrontFile:  "web/src/api/turns.ts",
 		FrontIface: "TurnsFilterOptions",
+		Routes: []routeRef{
+			{Path: "/api/admin/turns/sessions/filter-options", Method: "GET"},
+		},
 		GoSources: []goSource{{
 			File: "admin/turns_filter_options.go",
 			Func: "handleTurnsFilterOptions",
-			Expect: []string{
-				"clients", "models", "owners", "projects",
-				"providers", "status_codes", "tags", "tasks",
-			},
 			Note: "struct 形态（★ TurnsFilterOptionsResponse 的 json tag ★）",
 		}},
 		DeadFields: []deadField{{
@@ -204,13 +233,12 @@ var endpointContracts = []endpointContract{
 		ID:         "logs-root",
 		FrontFile:  "web/src/api/logs.ts",
 		FrontIface: "RequestLogsResponse",
+		Routes: []routeRef{
+			{Path: "/api/logs", Method: "GET"},
+		},
 		GoSources: []goSource{{
 			File: "admin/logs.go",
 			Func: "handleLogsRoot",
-			Expect: []string{
-				"aggregate", "count", "items", "lane",
-				"query_window_end", "query_window_start", "source", "traffic_lane",
-			},
 			Note: "★ 路由 handler **自己不写响应**、★ 委托给 listLogs ⇒ ★ 提取器跟随一跳 ★" +
 				"；必然：items/count/aggregate/query_window_*/traffic_lane；条件：source/lane",
 		}},
@@ -220,13 +248,12 @@ var endpointContracts = []endpointContract{
 		ID:         "logs-root-mobile",
 		FrontFile:  "web-mobile/src/api/requestLogs.ts",
 		FrontIface: "RequestLogsResponse",
+		Routes: []routeRef{
+			{Path: "/api/logs", Method: "GET"},
+		},
 		GoSources: []goSource{{
 			File: "admin/logs.go",
 			Func: "handleLogsRoot",
-			Expect: []string{
-				"aggregate", "count", "items", "lane",
-				"query_window_end", "query_window_start", "source", "traffic_lane",
-			},
 			Note: "★ 与桌面端**同一个 Go 端点**、★ 但**各写一份**声明（★ 移动端是子集 ★）★",
 		}},
 		Note: "★ 移动端没声明 source／lane／traffic_lane ⇒ ★ 那三个是「条件返回」⇒ ★ 不判 ★",
@@ -235,14 +262,12 @@ var endpointContracts = []endpointContract{
 		ID:         "memora-context",
 		FrontFile:  "web/src/api/memora.ts",
 		FrontIface: "MemoraContextResponse",
+		Routes: []routeRef{
+			{Path: "/api/system/memora-context/{taskId}", Method: "GET"},
+		},
 		GoSources: []goSource{{
 			File: "admin/memora_handlers.go",
 			Func: "handleMemoraContext",
-			Expect: []string{
-				"extracted_at", "facts", "facts_search_error", "facts_visible",
-				"facts_written", "hours", "latest_model", "readable_blocks",
-				"request_count", "scoped_session_id", "task_id", "title", "user_id",
-			},
 			Note: "map 字面量（必然 10 个）＋ `resp[\"k\"] = v` 动态追加（条件：extracted_at/facts_search_error/latest_model）",
 		}},
 		Note: "★ 条件返回的三个字段前端都声明成可选 ⇒ ★ 口径自洽 ★",
@@ -251,15 +276,12 @@ var endpointContracts = []endpointContract{
 		ID:         "proxy-status",
 		FrontFile:  "web/src/api/proxy.ts",
 		FrontIface: "ProxyStatus",
+		Routes: []routeRef{
+			{Path: "/api/proxy/status", Method: "GET"},
+		},
 		GoSources: []goSource{{
 			File: "admin/proxy.go",
 			Func: "handleProxyStatus",
-			Expect: []string{
-				"active_subscriptions", "by_protocol", "dialable_count", "healthy_count",
-				"node_count", "policy", "regions", "regions_error",
-				"selected_node", "selection_error", "subscription_count",
-				"swap_state", "unhealthy_count", "warning",
-			},
 			Note: "map 字面量（必然 7 个）＋ 动态追加；★ **selected_node／regions 是 if/else 两臂都写**" +
 				"⇒ ★ 必然 ★；条件：selection_error／regions_error／warning",
 		}},
@@ -269,12 +291,12 @@ var endpointContracts = []endpointContract{
 		ID:         "routing-candidate-binding-reorder",
 		FrontFile:  "web/src/api/routing.ts",
 		FrontIface: "CandidateBindingReorderResponse",
+		Routes: []routeRef{
+			{Path: "/api/routing/candidate-bindings/reorder", Method: "PATCH"},
+		},
 		GoSources: []goSource{{
 			File: "admin/routing.go",
 			Func: "handleRoutingCandidateBindingReorder",
-			Expect: []string{
-				"canonical_id", "expected_revision", "items", "message", "raw_model", "scope",
-			},
 			Note: "map 字面量（必然：expected_revision/items/message/scope）＋ 条件：canonical_id/raw_model",
 		}},
 		Note: "★ 条件返回的两个字段前端声明成可选 ⇒ ★ 口径自洽 ★",
@@ -283,14 +305,12 @@ var endpointContracts = []endpointContract{
 		ID:         "topology-providers-today",
 		FrontFile:  "web/src/api/topology.ts",
 		FrontIface: "TopologyProvidersToday",
+		Routes: []routeRef{
+			{Path: "/api/admin/topology/providers-today", Method: "GET"},
+		},
 		GoSources: []goSource{{
 			File: "admin/topology_providers_today.go",
 			Func: "handleTopologyProvidersToday",
-			Expect: []string{
-				"day_utc", "degraded", "error_code", "generated_at", "items",
-				"rollup_cadence", "source_high_watermark", "tenant_scope", "totals",
-				"window", "window_start_utc",
-			},
 			Note: "★ struct 形态（★ json tag ★）＋ **三条响应路径**（★ 503 降级 ＋ 200 未迁移 ＋ 200 正常 ★）⇒ ★ " +
 				"**必然 ＝ 三条路径的交集**（★ day_utc/generated_at/items/rollup_cadence 四个 ★）；★ " +
 				"其余七个是**条件返回**（★ degraded/error_code 只在降级路径、★ source_high_watermark/window 带 omitempty、★ " +
@@ -302,42 +322,248 @@ var endpointContracts = []endpointContract{
 		ID:         "topology-today-mobile",
 		FrontFile:  "web-mobile/src/api/liveTopology.ts",
 		FrontIface: "LiveStatsEnvelope",
+		Routes: []routeRef{
+			{Path: "/api/admin/topology/providers-today", Method: "GET"},
+			{Path: "/api/admin/topology/models-today", Method: "GET"},
+			{Path: "/api/admin/topology/clients-today", Method: "GET"},
+		},
 		GoSources: []goSource{
 			{
 				File: "admin/topology_providers_today.go",
 				Func: "handleTopologyProvidersToday",
-				Expect: []string{
-					"day_utc", "degraded", "error_code", "generated_at", "items",
-					"rollup_cadence", "source_high_watermark", "tenant_scope", "totals",
-					"window", "window_start_utc",
-				},
 				Note: "★ providers-today：**必然只有 4 个**（★ 三条响应路径取交集 ★）、★ 可能 11 个 ★",
 			},
 			{
 				File: "admin/topology_models_today.go",
 				Func: "handleTopologyModelsToday",
-				Expect: []string{
-					"day_utc", "degraded", "error_code", "generated_at", "items",
-					"rollup_cadence", "source_high_watermark", "tenant_scope",
-					"total_requests", "truncated", "window",
-				},
 				Note: "★ models-today：**没有 window_start_utc**、★ 多 total_requests/truncated；★ 必然 6 个 ★",
 			},
 			{
 				File: "admin/topology_clients_today.go",
 				Func: "handleTopologyClientsToday",
-				Expect: []string{
-					"day_utc", "degraded", "error_code", "generated_at", "items",
-					"rollup_cadence", "source_high_watermark", "tenant_scope",
-					"total_requests", "truncated", "window", "window_start_utc",
-				},
 				Note: "★ clients-today：与 models-today 相同、★ 多 window_start_utc；★ 必然 6 个 ★",
 			},
 		},
 		Note: "★ **一份前端声明服务三个端点** ⇒ ★ 必然取交集（**三个**：day_utc/generated_at/items ★）、★ " +
 			"可能取并集（**十三个** ★）；★ 消费方读 totals 时取的是 providers-today ⇒ ★ 无真 bug ★",
 	},
+	// ── ★★★ L224 轮扩面：★ 15 条「机器测得零差异」的端点 ★★★ ──
+	//
+	// ★★★ **★ 这批登记是怎么来的（★ 与前 11 条**不同** ★）★★★：
+	//
+	//	★ 前 11 条是**逐条人工读 Go 源码**挑出来的 ★
+	//	★ ⇒ ★ 本批 15 条是**机器挑出来的**（★ 字段层全量测量 ★）
+	//	  ★ 条件：★ **精确路由匹配**（★ handler 自己 owns 响应、★ 不是子路由分发器 ★）
+	//	         ＋ Go 形状可提取 ＋ 前端声明可提取 ＋ **零差异** ★
+	//	★ ⇒ ★ 人工核对的是**提取器**（★ L223 轮已在 15 个来源上逐字对拍 ★）
+	//	  ★ 且本轮新增**黄金对拍测试**（★ 派生形状 vs 手写基线 ★）把提取器钉住 ★
+	//	★ ⇒ ⇒ ★ **登记的覆盖面从 11 条扩到 26 条**（★ 而人工核对量**没增加** ★）★★
+	{
+		ID:         "credential-decisions",
+		FrontFile:  "web/src/api/credential-monitor.ts",
+		FrontIface: "CredentialDecisionsResponse",
+		Routes: []routeRef{
+			{Path: "/api/credentials/decisions", Method: "GET"},
+		},
+		GoSources: []goSource{{
+			File: "admin/credential_monitor.go",
+			Func: "handleCredentialDecisions",
+			Note: "★ 机器挑的候选（★ 精确路由 ＋ 零差异 ★）",
+		}},
+	},
+	{
+		ID:         "credential-model-history",
+		FrontFile:  "web/src/api/credential-monitor.ts",
+		FrontIface: "ModelHistoryResponse",
+		Routes: []routeRef{
+			{Path: "/api/credentials/model-history", Method: "GET"},
+		},
+		GoSources: []goSource{{
+			File: "admin/credential_monitor.go",
+			Func: "handleModelHistory",
+			Note: "★ 机器挑的候选（★ 精确路由 ＋ 零差异 ★）",
+		}},
+	},
+	{
+		ID:         "credential-routing-log",
+		FrontFile:  "web/src/api/credential-monitor.ts",
+		FrontIface: "RoutingLogResponse",
+		Routes: []routeRef{
+			{Path: "/api/credentials/routing-log", Method: "GET"},
+		},
+		GoSources: []goSource{{
+			File: "admin/credential_routing_log.go",
+			Func: "handleCredentialRoutingLog",
+			Note: "★ 机器挑的候选（★ 精确路由 ＋ 零差异 ★）",
+		}},
+	},
+	{
+		ID:         "format-anomalies",
+		FrontFile:  "web/src/api/format-anomalies.ts",
+		FrontIface: "GetFormatAnomaliesResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/format-anomalies", Method: "GET"},
+		},
+		GoSources: []goSource{{
+			File: "admin/format_anomalies.go",
+			Func: "handleFormatAnomalies",
+			Note: "★ 机器挑的候选（★ 精确路由 ＋ 零差异 ★）",
+		}},
+	},
+	{
+		ID:         "format-anomaly-summary",
+		FrontFile:  "web/src/api/format-anomalies.ts",
+		FrontIface: "GetFormatAnomalySummaryResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/format-anomaly-summary", Method: "GET"},
+		},
+		GoSources: []goSource{{
+			File: "admin/format_anomalies.go",
+			Func: "handleFormatAnomalySummary",
+			Note: "★ 机器挑的候选（★ 精确路由 ＋ 零差异 ★）",
+		}},
+	},
+	{
+		ID:         "data-init-catalog",
+		FrontFile:  "web/src/api/dataInit.ts",
+		FrontIface: "DataInitCatalogResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/data-lifecycle/data-init/catalog", Method: "GET"},
+		},
+		GoSources: []goSource{{
+			File: "admin/data_lifecycle_data_init.go",
+			Func: "handleDataInitCatalog",
+			Note: "★ 机器挑的候选（★ 精确路由 ＋ 零差异 ★）",
+		}},
+	},
+	{
+		ID:         "data-init-execute",
+		FrontFile:  "web/src/api/dataInit.ts",
+		FrontIface: "DataInitExecuteResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/data-lifecycle/data-init/execute", Method: "POST"},
+		},
+		GoSources: []goSource{{
+			File: "admin/data_lifecycle_data_init.go",
+			Func: "handleDataInitExecute",
+			Note: "★ 机器挑的候选（★ 精确路由 ＋ 零差异 ★）",
+		}},
+	},
+	{
+		ID:         "data-init-preview",
+		FrontFile:  "web/src/api/dataInit.ts",
+		FrontIface: "DataInitPreviewResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/data-lifecycle/data-init/preview", Method: "POST"},
+		},
+		GoSources: []goSource{{
+			File: "admin/data_lifecycle_data_init.go",
+			Func: "handleDataInitPreview",
+			Note: "★ 机器挑的候选（★ 精确路由 ＋ 零差异 ★）",
+		}},
+	},
+	{
+		ID:         "topology-plugins",
+		FrontFile:  "web/src/api/topology.ts",
+		FrontIface: "TopologyPlugins",
+		Routes: []routeRef{
+			{Path: "/api/admin/topology/plugins", Method: "GET"},
+		},
+		GoSources: []goSource{{
+			File: "admin/topology_plugins.go",
+			Func: "handleTopologyPlugins",
+			Note: "★ 机器挑的候选（★ 精确路由 ＋ 零差异 ★）",
+		}},
+	},
+	{
+		ID:         "topology-provider-kinds",
+		FrontFile:  "web/src/api/topology.ts",
+		FrontIface: "TopologyProviderKinds",
+		Routes: []routeRef{
+			{Path: "/api/admin/topology/provider-kinds", Method: "GET"},
+		},
+		GoSources: []goSource{{
+			File: "admin/topology_provider_kinds.go",
+			Func: "handleTopologyProviderKinds",
+			Note: "★ 机器挑的候选（★ 精确路由 ＋ 零差异 ★）",
+		}},
+	},
+	{
+		ID:         "background-tasks-status",
+		FrontFile:  "web/src/api/system.ts",
+		FrontIface: "BackgroundTasksStatus",
+		Routes: []routeRef{
+			{Path: "/api/system/background-tasks", Method: "GET"},
+		},
+		GoSources: []goSource{{
+			File: "admin/misc.go",
+			Func: "handleSystemTasks",
+			Note: "★ 机器挑的候选（★ 精确路由 ＋ 零差异 ★）",
+		}},
+	},
+	{
+		ID:         "basic-config",
+		FrontFile:  "web/src/api/settings.ts",
+		FrontIface: "BasicConfigResp",
+		Routes: []routeRef{
+			{Path: "/api/admin/basic-config", Method: "GET"},
+		},
+		GoSources: []goSource{{
+			File: "admin/basic_config.go",
+			Func: "basicConfigGet",
+			Note: "★ 机器挑的候选（★ 精确路由 ＋ 零差异 ★）★ 罕见：★ handler 是**包级函数** ★",
+		}},
+	},
+	{
+		ID:         "request-anomalies",
+		FrontFile:  "web/src/api/request-anomalies.ts",
+		FrontIface: "GetRequestAnomaliesResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/request-anomalies", Method: "GET"},
+		},
+		GoSources: []goSource{{
+			File: "admin/request_anomalies.go",
+			Func: "handleRequestAnomalies",
+			Note: "★ 机器挑的候选（★ 精确路由 ＋ 零差异 ★）",
+		}},
+	},
+	{
+		ID:         "free-pool-status",
+		FrontFile:  "web/src/api/free-pool.ts",
+		FrontIface: "FreePoolStatusResponse",
+		Routes: []routeRef{
+			{Path: "/api/free-pool/status", Method: "GET"},
+		},
+		GoSources: []goSource{{
+			File: "admin/routing.go",
+			Func: "handleFreePoolStatus",
+			Note: "★ 机器挑的候选（★ 精确路由 ＋ 零差异 ★）",
+		}},
+	},
+	{
+		ID:         "prompt-injection-detections",
+		FrontFile:  "web/src/api/promptInjection.ts",
+		FrontIface: "DetectionListResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/prompt-injection/detections", Method: "GET"},
+		},
+		GoSources: []goSource{{
+			File: "admin/prompt_injection_handler.go",
+			Func: "handleDetections",
+			Note: "★ 机器挑的候选（★ 精确路由 ＋ 零差异 ★）",
+		}},
+	},
 }
+
+// endpointContractFloor 是端点契约登记的**覆盖下限**（★ 棘轮 ★）。
+//
+// ★★★ **★ 为什么要有这条棘轮（★ L224 轮加的 ★）★★★：
+//
+//	★ 覆盖是**会被悄悄缩小**的：★ 有人为了让门变绿、★ 把一条登记删掉 ★
+//	★ ⇒ ★ 而「少一条登记」**不会让任何现有判据红** ⇒ ★ 覆盖静默退化 ★
+//	★ ⇒ ⇒ ★ 用一条**只增不减**的下限把它钉住 ★
+//	★ ⇒ ⇒ ★ 加登记时**要顺手把下限抬上去**（★ 否则棘轮名存实亡 ★）★★
+const endpointContractFloor = 26
 
 // tsFieldRE 匹配 TS 接口字段（★ 捕获「是否可选」★）。
 //
@@ -594,47 +820,102 @@ func (r *Repo) checkEndpointContracts() ([]Violation, error) {
 	return out, nil
 }
 
-// C10：★ 登记的 Go 真值必须与 Go 源码**逐字一致** ★。
+// C11：★ 登记的端点路径必须真的由登记的 Go 函数响应（★ 归属核对 ★）。
 //
-// ★★★ **★ 为什么必须有它（★ 本轮的核心教训 ★）★★★：
+// ★★★ **★ 这道判据补的是哪块缺口（★ L224 轮立项的根因 ★）★★★：
 //
-//	★ 上一轮 C9 的 Go 真值是「**手写登记**」、★ 而那份登记是**照抄自动提取结果**的 ★
-//	★ ⇒ ★ 自动提取把**嵌套键**当成了顶层键（★ `last_error_at` ★）★
-//	★ ⇒ ⇒ ★ **登记包庇了一处真漂移** ★
-//	★ ⇒ ⇒ ★★ **登记必须被源码验证** ⇒ ★★ 人工声明 ＋ 机器校验 ★★ ★
+//	★ 登记里的 Go 真值是「手写的 `文件#函数`」⇒ ★ **没有任何机器判据证明**
+//	  ★ 「那个函数真的是这个端点的响应来源」★
+//	★ ⇒ ★ 登记可以指向**错误的函数** ⇒ ⇒ ★ C9 照样绿 ⇒ ★★ **假绿** ★★
 //
-// ★★★ **判据方向（★ 双向精确相等 ★）★★★：
+// ★★★ **★ 核对什么（★ 三条 ★）★★★：
 //
-//	★ · Go 加了键 ⇒ ★ 红（★ 登记落后于源码 ⇒ 前端也没跟上 ★）
-//	★ · Go 删了键 ⇒ ★ 红（★ 登记承诺了后端没有的能力 ★）
-//	★ ⇒ ⇒ **只有「契约真的变了」才会红** ★
-func (r *Repo) checkEndpointContractTruth() ([]Violation, error) {
+//	★ ① **路径存在**：★ 端点路径必须在 Go 的路由注册表里（★ 否则登记指向了一个**不存在的端点** ★）
+//	★ ② **来源可达**：★ 登记的 Go 函数必须**是**该路由的 handler、★ **或被它直接调用** ★
+//	  ★ （★ 「被直接调用」覆盖了**子路由分发形态**（★ `/api/proxy/nodes/{id}/health-check` ★）★）
+//	★ ③ **双向不漏**：★ 每个端点至少有一个来源、★ 每个来源至少归属一个端点 ★
+//	  ★ ⇒ ★ 防止「登记了一个谁也不用的来源」或「端点没有真源」★★
+func (r *Repo) checkEndpointAttribution() ([]Violation, error) {
+	idx, err := r.routeIdx()
+	if err != nil {
+		return nil, err
+	}
 	var out []Violation
 	for _, c := range endpointContracts {
+		// ★ 每个来源归属到哪些端点（★ 用于双向不漏 ★）
+		attributed := map[string]bool{}
+		for _, route := range c.Routes {
+			matches := idx.routesFor(route.Path)
+			if len(matches) == 0 {
+				out = append(out, Violation{CheckEndpointAttribution, c.FrontFile,
+					fmt.Sprintf("端点 %s：路径 %s 在 Go 的路由注册表里**不存在**"+
+						"（★ 登记指向了一个不存在的端点 ★）⇒ ⇒ 请核对路径或补路由",
+						c.ID, route.Path)})
+				continue
+			}
+			hit := 0
+			for _, s := range c.GoSources {
+				ok, err := r.sourceServesRoute(idx, s, matches)
+				if err != nil {
+					out = append(out, Violation{CheckEndpointAttribution, s.File,
+						fmt.Sprintf("端点 %s（%s#%s）：归属核对失败：%v", c.ID, s.File, s.Func, err)})
+					continue
+				}
+				if ok {
+					hit++
+					attributed[s.File+"#"+s.Func] = true
+				}
+			}
+			if hit == 0 {
+				out = append(out, Violation{CheckEndpointAttribution, c.FrontFile,
+					fmt.Sprintf("端点 %s：路径 %s 的路由 handler 是 %s、★ 但登记的 Go 来源"+
+						"（%s）**没有一个归属**给它 ⇒ ⇒ 登记与真实路由脱节",
+						c.ID, route.Path, idx.handlerNames(route.Path), c.sourceLabel())})
+			}
+		}
 		for _, s := range c.GoSources {
-			src, err := r.read(s.File)
-			if err != nil {
-				return nil, err
+			if !attributed[s.File+"#"+s.Func] {
+				out = append(out, Violation{CheckEndpointAttribution, s.File,
+					fmt.Sprintf("端点 %s：登记的 Go 来源 %s#%s **没有归属到任何端点**"+
+						"（★ 它不是任何路由的 handler、★ 也没被那些 handler 调用 ★）",
+						c.ID, s.File, s.Func)})
 			}
-			shape, err := goResponseShapeOf(src, s.Func)
-			if err != nil {
-				out = append(out, Violation{CheckEndpointContractTruth, s.File,
-					fmt.Sprintf("端点 %s（%s#%s）：Go 响应形状提取失败：%v",
-						c.ID, s.File, s.Func, err)})
-				continue
-			}
-			extracted := shape.All()
-			missing, extra := setEqual(s.Expect, extracted)
-			if len(missing) == 0 && len(extra) == 0 {
-				continue
-			}
-			out = append(out, Violation{CheckEndpointContractTruth, s.File,
-				fmt.Sprintf("端点 %s（%s#%s）：登记的 Go 真值与源码不一致（★ 登记缺少 %s；"+
-					"源码多出 %s ★）⇒ ⇒ 请同步更新登记与前端声明（★ 形态：%s ★）",
-					c.ID, s.File, s.Func, joinList(missing), joinList(extra), s.Note)})
 		}
 	}
 	return out, nil
+}
+
+// sourceServesRoute 判断某个 Go 来源是否服务某条路由（★ 相等或被直接调用 ★）。
+func (r *Repo) sourceServesRoute(idx *goRouteIndex, s goSource, matches []goRoute) (bool, error) {
+	for _, m := range matches {
+		if m.Handler == s.Func {
+			return true, nil
+		}
+		// ★ 归属文件：★ 优先取**与路由注册同目录**的那个声明（★ 同名方法不跨包 ★）★★
+		file, ok := idx.declFileOf(m.Handler, dirOf(m.File))
+		if !ok {
+			continue
+		}
+		src, err := r.read(file)
+		if err != nil {
+			return false, err
+		}
+		if goCallsFunc(src, m.Handler, s.Func) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// C12：★ 端点契约登记的**覆盖棘轮**（★ 防止覆盖被悄悄缩小 ★）。
+func (r *Repo) checkContractCoverageRatchet() ([]Violation, error) {
+	if len(endpointContracts) >= endpointContractFloor {
+		return nil, nil
+	}
+	return []Violation{{CheckContractCoverage, "internal/frontendcontractguard/registry.go",
+		fmt.Sprintf("端点契约登记只有 %d 条（★ 棘轮下限 %d 条 ★）⇒ ⇒ 覆盖被悄悄缩小了"+
+			"（★ 请把删掉的登记补回来、★ 或显式下调下限并写明理由 ★）",
+			len(endpointContracts), endpointContractFloor)}}, nil
 }
 
 // sourceLabel 列出契约的 Go 侧来源（★ 稳定键、★ 不含行号 ★）。
