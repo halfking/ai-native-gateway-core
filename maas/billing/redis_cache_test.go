@@ -69,8 +69,12 @@ func TestRedisBillingCache_BasicOperations(t *testing.T) {
 
 	t.Run("get non-existent key", func(t *testing.T) {
 		_, err := cache.Get(ctx, "nonexistent")
-		assert.Error(t, err)
-		assert.Contains(t, err.Error(), "not found")
+		// ★ 12h 审计轮 A-9 的同文件收尾：miss 用 sentinel 表达（不是故障）。
+		// 旧断言 `assert.Contains(err.Error(), "not found")` 钉的是被 A-9 判为
+		// 缺陷的旧形态——此前该子测试挂在真 Redis 腿（本机 6379 有密码 ⇒ 恒
+		// SKIP），红不起来，成了「判据钉旧形态」的漏网孪生（ resilient 腿已
+		// 在 ErrorHandling 子例改锚，本处补齐裸缓存腿）。
+		require.ErrorIs(t, err, ErrBillingCacheMiss)
 	})
 
 	t.Run("delete", func(t *testing.T) {
