@@ -22,6 +22,10 @@ type Installer struct {
 	migrationCmd  string // 数据库迁移命令（可选）
 	migrationArgs []string
 	serviceName   string // 安装完成后重启的 systemd 服务名
+	// versionFile 是版本元数据的覆盖路径（LLM_GATEWAY_VERSION_FILE）。
+	// 蓝绿槽位形态下指向 slots/<port>/version.json；非空时与 dataDir/version.json
+	// 同步写，保证网关运行时读到的版本与实际安装一致。
+	versionFile   string
 	// minBinarySize 二进制最小字节数。Go 编译出来的网关二进制远大于 1KB；
 	// 用一个明显偏小的阈值挡掉「下到一个 HTML 错误页就当二进制装」的情况。
 	minBinarySize int64
@@ -65,6 +69,14 @@ func (i *Installer) SetEnvFile(path string) {
 	if p := strings.TrimSpace(path); p != "" {
 		i.envFile = p
 	}
+}
+
+// SetVersionFile 覆盖版本元数据路径（LLM_GATEWAY_VERSION_FILE 的值）。
+// 网关运行时读 version.json 的优先级：该 env 路径 > dataDir/version.json >
+// 相对路径。安装器在非空且不同于默认位置时同步写它，消除蓝绿槽位形态下的
+// 「装了新版、healthz 仍报旧版」漂移。
+func (i *Installer) SetVersionFile(path string) {
+	i.versionFile = strings.TrimSpace(path)
 }
 
 // EnvFile 返回生效的主机配置文件路径（日志/排障用）。
@@ -352,6 +364,12 @@ func (i *Installer) probeBinaryVersion(path string) error {
 }
 
 // writeVersionFiles 写入版本元数据：version.json（真源）+ VERSION（兼容）。
+//
+// ★ versionFile 覆盖路径（LLM_GATEWAY_VERSION_FILE）必须同步写：蓝绿槽位形态下
+// unit 用该 env 指向 slots/<port>/version.json，网关运行时按 cmd/gateway/
+// version.go 的优先级**先读它**。只写 dataDir 会造成「二进制已换、healthz 仍报
+// 旧版」的版本身份漂移——Checker 拿错误基线去问远端 ⇒ 远端答「已是最新」⇒
+// 节点停在旧二进制且不再被提醒（2026-11-30 245 真机实证）。
 func (i *Installer) writeVersionFiles(release *Release, versionJSON []byte) error {
 	newVersion := ""
 	if release != nil {
@@ -371,6 +389,11 @@ func (i *Installer) writeVersionFiles(release *Release, versionJSON []byte) erro
 	if err := os.WriteFile(filepath.Join(i.dataDir, "VERSION"), []byte(newVersion+"\n"), 0644); err != nil {
 		return err
 	}
+	if p := strings.TrimSpace(i.versionFile); p != "" && p != filepath.Join(i.dataDir, "version.json") {
+		if err := os.WriteFile(p, payload, 0644); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -380,9 +403,14 @@ type versionSnapshot struct {
 	versionFile []byte
 	hadJSON     bool
 	hadFile     bool
+	// overridePath / overrideRaw / hadOverride：LLM_GATEWAY_VERSION_FILE 覆盖
+	// 路径的快照（蓝绿槽位形态）。覆盖路径与默认位置相同时不重复快照。
+	overridePath string
+	overrideRaw  []byte
+	hadOverride  bool
 }
 
-// snapshotVersionFiles 快照当前版本元数据（version.json + VERSION）。
+// snapshotVersionFiles 快照当前版本元数据（version.json + VERSION + 覆盖路径）。
 func (i *Installer) snapshotVersionFiles() versionSnapshot {
 	snap := versionSnapshot{}
 	if raw, err := os.ReadFile(filepath.Join(i.dataDir, "version.json")); err == nil {
@@ -392,6 +420,13 @@ func (i *Installer) snapshotVersionFiles() versionSnapshot {
 	if raw, err := os.ReadFile(filepath.Join(i.dataDir, "VERSION")); err == nil {
 		snap.versionFile = raw
 		snap.hadFile = true
+	}
+	if p := strings.TrimSpace(i.versionFile); p != "" && p != filepath.Join(i.dataDir, "version.json") {
+		snap.overridePath = p
+		if raw, err := os.ReadFile(p); err == nil {
+			snap.overrideRaw = raw
+			snap.hadOverride = true
+		}
 	}
 	return snap
 }
@@ -426,6 +461,15 @@ func (i *Installer) restoreVersionFiles(snap versionSnapshot) error {
 		record(os.WriteFile(versionPath, snap.versionFile, 0644))
 	} else {
 		record(os.Remove(versionPath))
+	}
+
+	// 覆盖路径（LLM_GATEWAY_VERSION_FILE）与默认位置不同时一并还原。
+	if snap.overridePath != "" {
+		if snap.hadOverride {
+			record(os.WriteFile(snap.overridePath, snap.overrideRaw, 0644))
+		} else {
+			record(os.Remove(snap.overridePath))
+		}
 	}
 
 	return firstErr
