@@ -149,7 +149,35 @@ const (
 	// BucketDrift ＝ 锚点符号**不在被引文件里**（★ 真错 ⇒ 门要红）。
 	BucketDrift Bucket = "漂移(符号不在被引文件)"
 	// BucketNoAnchor ＝ 同行没有任何**Go 符号**级锚点（★ 不判，★ ≠ 对）。
+	//
+	// ★★ **但「不判」不是同质的（★ 2026-12-01 双周审计轮实测劈开 ★★）★★：
+	//
+	//	★ 实测（★ 尖端 `c8605936f2` ★）：★ 引用 **2065** 条、★ 本桶 **1064** 条（★ 51% ★）
+	//	  ⇒ ★★ 其中 **805** 条的**被引区间里仍有活代码**（★ ⇒ 引用**仍指得到东西** ★
+	//	     ⇒ ★ 缺的只是「**符号级锚**」★ ⇒ ★ **补个锚**就能变可判定 ★）
+	//	  ⇒ ★★ 而 **259** 条的**被引区间已无活代码**（★ 只剩注释/空行 ★）
+	//	     ⇒ ★★ 那段代码**已经不在原地**了 ⇒ ★★ 这是**真债**（★ 引用彻底失去所指 ★★）
+	//	     ⇒ ★★ 而现行门**看不见它**（★ 混在本桶里当「不判」★）★★
+	//
+	//	★ ⇒ ★★ 所以把本桶**劈成两半**（★ 新桶 `BucketAnchorlessVoid` ★）★★
+	//	  ⇒ ★★ 「不判」从此有**名字**、有**分母**、能**分别追债** ★★
+	//	  ⇒ ★★ 且新桶**刻意不判红**（★ 理由见 `BucketAnchorlessVoid` 的注释 ★★）。
 	BucketNoAnchor Bucket = "无复合锚"
+	// BucketAnchorlessVoid ＝ **无符号锚** ＋ **被引区间已无活代码**（★ 真债形态 ★）。
+	//
+	// ★★ **为什么它不判红（★ 本轮实测撞出来的 ★★）★★：
+	//
+	//	★ 「被引区间是否还有活代码」是**行号级事实** ⇒ ★ 它对**纯位移**敏感 ★
+	//	  ⇒ ★ 实测（★ 本轮对照实验 ★）：★ 在 admin/handler.go 与 cmd/gateway/main.go 中部
+	//	     各插 **15 行注释**（★ 语义零变化 ★）⇒ ★ 本桶 **新增 19 条 / 消失 14 条** ★
+	//	  ⇒ ★★ ⇒ 若据此判红 ⇒ ★★ 就是**行号锚的变体** ⇒ ★★ 会重建 L206 刚根除的那笔债 ★★
+	//	    （★ 「上游一推大文件就整体漂移 ⇒ 人工逐条订正永远还不完」★ ★）
+	//	★ ⇒ ★★ 所以：**只做分桶（★ 让债可见 ★）+ 棘轮（★ 不许它悄悄变大 ★）★**，
+	//	  ★★ **不判红**（★ 判红是 owner 口径 ★★）。
+	//
+	//	★★ **诚实边界**：★ 本桶的条数**会被上游合并推动**（★ 位移会改它 ★）⇒ ★
+	//	  ⇒ **不做绝对条数棘轮**（★ 会误伤上游合并 ★）★ ⇒ ★ 只锁「可判定数」★★★★。
+	BucketAnchorlessVoid Bucket = "无锚·区间已失效"
 	// BucketPathUnresolved ＝ 被引路径**解析不出唯一文件**（★ 不判）。
 	BucketPathUnresolved Bucket = "路径不可解析"
 	// BucketRangeInvalid ＝ 被引行区间越界或反向（★ 真错 ⇒ 门要红）。
@@ -400,6 +428,24 @@ func (r *Repo) file(rel string) *fileCache {
 	return fc
 }
 
+// HasEndpointForTest 判断端点字面量在 Go 树里是否全局存在（★ 供补锚器使用 ★）。
+//
+// ★ 为什么端点按**全局存在性**判定：★ 端点命名的是**路由**，★ 不是「文件内的位置」
+//   ⇒ ★ 它在哪个文件里出现都算存在 ★
+func (r *Repo) HasEndpointForTest(ep string) bool {
+	return r.goEndpoint[ep]
+}
+
+// FileLinesForTest 返回目标文件的行切片（★ 供负控测试造合成引用 ★）。
+func (r *Repo) FileLinesForTest(rel string) []string {
+	return r.file(rel).lines
+}
+
+// LiveCodeForTest 判断目标文件的某一行是否有活代码（★ 供负控测试 ★）。
+func (r *Repo) LiveCodeForTest(rel string, line int) bool {
+	return hasLiveCode(r.file(rel).lines, line, line)
+}
+
 // MarkSymbols 把某个 Go 文件里的标识符登记进「Go 符号全集」（★ 导出以便负控测试预热）。
 func (r *Repo) MarkSymbols(rel string) {
 	fc := r.file(rel)
@@ -644,6 +690,31 @@ func (r *Repo) candidateFiles(refs []Ref) []string {
 	return out
 }
 
+// hasLiveCode 判断一个行区间里**是否还有活代码**（★ 非空、非纯注释、非纯字符串 ★）。
+//
+// ★★ **这是「无锚引用」唯一的剩余证据形态 ★★：
+//
+//	★ 一条引用若**没有符号锚**（★ 同行没写 Go 符号 ★）⇒ ★ 它的**行号**就是全部证据 ★
+//	  ⇒ ★ 那就必须问一句「**这段区间里还有代码吗**」★
+//	  ⇒ ★★ 若**没有**（★ 只剩注释/空行 ★）⇒ ★★ 引用**彻底失去所指** ⇒ ★★ **真债** ★★
+//	  ⇒ ★ 若**有** ⇒ ★ 引用**仍指得到东西** ⇒ ★ 只是**缺符号锚** ⇒ ★ **补个锚就能判定** ★
+//
+// ★ 口径与 TS 侧 `hasLiveCode` **逐字同源**（★ 两侧都要用它 ⇒ ★ 读数才对得上 ★）。
+func hasLiveCode(lines []string, from, to int) bool {
+	if from < 1 || from > len(lines) {
+		return false
+	}
+	if to > len(lines) {
+		to = len(lines)
+	}
+	for i := from; i <= to; i++ {
+		if strings.TrimSpace(stripGoNoise(lines[i-1])) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // Judge 判定单条引用（★ 导出以便负控测试直接调用）。
 func (r *Repo) Judge(ref Ref) Finding {
 	target, reason := r.Resolve(ref)
@@ -652,17 +723,46 @@ func (r *Repo) Judge(ref Ref) Finding {
 	}
 	r.MarkSymbols(target)
 	anchors := r.anchorsOf(ref)
-	if len(anchors) == 0 {
-		return Finding{Ref: ref, Bucket: BucketNoAnchor, Target: target, Reason: "同行无 Go 符号级锚点"}
-	}
 	lines := r.file(target).lines
-	if ref.From < 1 || ref.From > len(lines) || ref.To < ref.From {
+	// ★ 区间越界判定（★ 与 TS 侧**逐字同源**：★ 两边都只查 from/to 的**方向与下界** ★
+	// ★ 而**不**查 `to` 的上界 ★ ⇒ ★ `to` 越界时由下面**钳位**处理 ★）。
+	rangeInvalid := ref.From < 1 || ref.From > len(lines) || ref.To < ref.From
+	if len(anchors) == 0 {
+		// ★★ **无符号锚 ⇒ 行号是这条引用的「唯一证据」** ★★
+		// ★ ⇒ ★ 所以这时**必须**查「被引区间里是否还有活代码」（★ 否则「代码没了」这件事没人看见 ★★）
+		if rangeInvalid {
+			return Finding{
+				Ref: ref, Bucket: BucketRangeInvalid, Target: target,
+				Reason: fmt.Sprintf("行区间 %d-%d 越界（目标文件 %d 行）", ref.From, ref.To, len(lines)),
+			}
+		}
+		if !hasLiveCode(lines, ref.From, ref.To) {
+			return Finding{
+				Ref: ref, Bucket: BucketAnchorlessVoid, Target: target,
+				Reason: "无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）",
+			}
+		}
+		return Finding{Ref: ref, Bucket: BucketNoAnchor, Target: target, Reason: "同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）"}
+	}
+	if rangeInvalid {
 		return Finding{
 			Ref: ref, Bucket: BucketRangeInvalid, Target: target,
 			Reason: fmt.Sprintf("行区间 %d-%d 越界（目标文件 %d 行）", ref.From, ref.To, len(lines)),
 		}
 	}
-	seg := strings.Join(lines[ref.From-1:ref.To], "\n")
+	// ★★★ **钳位（★ 本轮修掉的真缺陷 ★★★）★★
+	//
+	//	★ 原实现是 `lines[ref.From-1:ref.To]` ⇒ ★ 当 `ref.To > len(lines)` 时**直接 panic** ★
+	//	  ⇒ ★ 那是**Go 侧独有的崩法**（★ TS 侧 `slice` 会**自动钳位** ⇒ ★ 不崩 ★）
+	//	  ⇒ ★★ ⇒ **两侧行为分叉**（★ 一侧崩、★ 一侧判 ⇒ ★ 读数不可对拍 ★★）
+	//	  ⇒ ★★ **修法**：★ 与 TS 侧 `slice` 语义**对齐**（★ 钳位到文件末行 ★）
+	//	  ⇒ ★★ **实测当前树没有触发它**（★ 读数里「行号越界/反向」＝ 0 ★）★★
+	//	  ⇒ ★★ 但它是**一颗定时炸弹**（★ 上游哪天写下 `file.go:100-99999` 就炸 CI ★★）
+	to := ref.To
+	if to > len(lines) {
+		to = len(lines)
+	}
+	seg := strings.Join(lines[ref.From-1:to], "\n")
 	for _, t := range anchors {
 		if t.Kind == TokenEndpoint {
 			if strings.Contains(seg, t.Value) {

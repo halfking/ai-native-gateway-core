@@ -287,7 +287,7 @@ const routes: RouteRecordRaw[] = [
     meta: { titleKey: 'flow.title', requiresAuth: true },
   },
   // 探测系统健康 + 队列快照（2026-10-07）。admin 档：两条都在
-  // RegisterProbeDashboardRoutes(mux, wrapAdmin)（probe_dashboard.go:1900-1909，
+  // `RegisterProbeDashboardRoutes`(mux, wrapAdmin)（probe_dashboard.go:1900-1909，
   // 注册点 cmd/gateway/main.go:7590）⇒ tenant_admin 可用，不设 requiresRole。
   // ★ 这两个端点是双轨形状（顶层字段全是 legacy 的），实现见 probeHealth.ts。
   {
@@ -522,7 +522,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/MaasAdminCatalogView.vue'),
     meta: { titleKey: 'mac.title', requiresAuth: true },
   },
-  // 租户名录（**superAdmin 档**，2026-10-08：admin/handler.go:926-927 两条注册
+  // 租户名录（**`superAdmin` 档**，2026-10-08：admin/handler.go:926-927 两条注册
   // 都是 h.superAdmin）。★ 响应是**裸数组**，不是 {items}。
   // ★ 列表里的 7 天用量**可能不可信**：后端 attachTenantUsage7d 有独立 1.5s 预算，
   //   失败只 slog.Warn 然后把四个字段留在 0。
@@ -540,7 +540,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/TenantDetailView.vue'),
     meta: { titleKey: 'tnd.title', requiresAuth: true },
   },
-  // 租户模型策略（**superAdmin 档**，2026-10-08：admin/handler.go:926-927 两条注册
+  // 租户模型策略（**`superAdmin` 档**，2026-10-08：admin/handler.go:926-927 两条注册
   // 都是 h.superAdmin，而 handleTenantModelPolicies 只有这一个调用点 ⇒ 整棵子树
   // 都是 superAdmin 硬门槛。后端文件头把 check 标成 `(admin)` 是**过时的**。
   // ★★ check 端点**不做租户隔离**：SQL 里只有 canonical_name，tenantCode 没参与。

@@ -37,7 +37,7 @@ export const TURNS_SESSIONS_MIN_LIMIT = 1
 export const TURNS_SESSIONS_MAX_LIMIT = 50
 export const TURNS_SESSIONS_DEFAULT_LIMIT = 20
 
-/** 轮次树 limit 上限：由 NormalizePaginationParams 施加（session_online_pagination.go:126-128）。 */
+/** 轮次树 limit 上限：由 `NormalizePaginationParams` 施加（session_online_pagination.go:126-128）。 */
 export const SESSION_TURNS_MAX_LIMIT = 100
 
 export interface TurnGroupItem {
