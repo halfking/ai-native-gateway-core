@@ -61,7 +61,7 @@ function mod(over: Record<string, unknown> = {}): ModuleWithStatus {
     setting_key: 'compression.enabled',
     config_keys: ['compression.mode', 'compression.window_fraction', 'compression.gone'],
     docs_url: '/admin/compression',
-    danger_level: 'warning',
+    danger_level: 1,
     enabled: true,
     source: 'db',
     can_toggle_enabled: true,

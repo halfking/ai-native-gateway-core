@@ -67,9 +67,9 @@ export function revealKey(id: number, options?: RequestOptions): Promise<Reveale
 }
 
 export function disableKey(id: number, options?: RequestOptions): Promise<{ message: string }> {
-  return req<{ message: string }>('POST', `/api/keys/${id}/disable`, undefined, options)
+  return req<{ message: string }>('PATCH', `/api/keys/${id}/disable`, undefined, options)
 }
 
 export function enableKey(id: number, options?: RequestOptions): Promise<{ message: string }> {
-  return req<{ message: string }>('POST', `/api/keys/${id}/enable`, undefined, options)
+  return req<{ message: string }>('PATCH', `/api/keys/${id}/enable`, undefined, options)
 }
