@@ -20,7 +20,7 @@ import {
 //   · period-compare 传 `current=last_7d&previous=previous_7d`
 //     ⇒ 后端 admin/usage_enhanced.go:parsePeriod 只收 `YYYY-MM` ⇒ **恒 400**
 //   · hot-keys 打成 `/api/admin/usage/hot-api-keys`
-//     ⇒ 后端没有这个路由（真实路由是 `/api/usage/hot-keys`）⇒ **恒 404**
+//     ⇒ 后端没有这个路由（真实路由是 `/api/usage/v2/hot-keys`）⇒ **恒 404**
 //   · 5 个端点的返回形状全部对不上：
 //     total_cost ↔ total_cost_usd、data ↔ entries、delta_cost_pct ↔ change_pct、
 //     cache_hit_rate ↔ cache_hit_ratio、{keys:[…]} ↔ 裸数组 / 降级信封。
@@ -48,7 +48,7 @@ import {
 //   GET /api/admin/usage/v2/cache-economics
 //       → {date_from, date_to, total_requests, cache_read_tokens, prompt_tokens,
 //          cache_hit_ratio, dollars_saved, ..., degraded?}
-//   GET /api/usage/hot-keys?days=7&limit=10
+//   GET /api/usage/v2/hot-keys?days=7&limit=10
 //       → HotApiKeyEntry[] | {items, degraded, ...}（两种形状都要认）
 
 /** 组合视图的数据形状。字段名与 api/usage.ts 的响应字段逐字一致 —— 不做改名。 */
