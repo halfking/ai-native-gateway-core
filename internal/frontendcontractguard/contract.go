@@ -32,21 +32,31 @@
 //	★ **不含行号** ⇒ ★ 文件增删行不会让任何判据失效 ★
 //	★ ⇒ ★ 只有「契约真的变了」才会红 ⇒ ★★ 而那正是**应该被看见**的变化 ★★
 //
-// ★★ **C9／C10：★ 「按端点」的通用契约门（★ L222 轮新增 ★）★★
+// ★★ **C9／C11：★ 「按端点」的通用契约门（★ L222 轮新增 C9、★ L224 轮新增 C11 ★）★★
 //
 //	★ C1–C8 是**逐个手写**的具体契约点（★ 执行状态集／pending_unknown 类型／… ★）
-//	★ C9／C10 是**按端点**登记的通用形态：
-//	  ★ **C9（前端侧）**：★ 前端声明的字段必须落在 Go 的响应形状里 ★
+//	★ C9／C11 是**按端点**登记的通用形态：
+//	  ★ **C9（字段层）**：★ 前端声明的字段必须落在 Go 的响应形状里 ★
 //	    ★ ① 必填字段 ⊆ Go 的**必然返回**键集（★ 否则运行时恒 undefined ★）
 //	    ★ ② （必填 ＋ 可选）\ 死字段豁免 ⊆ Go 的**可能返回**键集（★ 死声明 ★）
-//	  ★ **C10（Go 侧）**：★ 登记的 Go 真值必须与 Go 源码**逐字一致** ★
+//	  ★ **C11（归属层）**：★ 登记的端点路径必须真的由登记的 Go 函数响应 ★
+//	    ★ ① 路径必须在 Go 的路由注册表里（★ AST 级提取 ★）
+//	    ★ ② 登记的 Go 函数必须是该路由的 handler、★ 或被它直接调用 ★
 //
-//	★★ **★ 为什么 C10 不可省（★ 本轮实测的核心教训 ★）★★：
+// ★★ **★ 为什么「真源只能有一份」（★ L224 轮的核心决定 ★）★★：
 //
-//	★ C9 首版的 Go 真值是「**手写登记**」、★ 而那份登记是**照抄自动提取结果**的 ★
-//	★ ⇒ ★ 自动提取把**嵌套键**当成了顶层键（★ `last_error_at` ★）★
-//	★ ⇒ ⇒ ★ **登记包庇了一处真漂移** ★
-//	★ ⇒ ⇒ ★★ **人工声明必须被机器验证** ⇒ ★★ 人工可复核 ＋ 机器可校验 ★★ ★
+//	★ 旧形态（★ L222–L223 轮 ★）：★ 登记里有一份**手写的 Go 顶层键集** ★
+//	★ ⇒ ★ 那份键集与 Go 源码**是两份真源** ⇒ ★ 必然漂 ★
+//	★ ⇒ ⇒ ★ L222 轮实测抓到：★ 那份手写键集**照抄了自动提取的错误**（★ 嵌套键当顶层键 ★）
+//	★ ⇒ ⇒ ★ **把一处真漂移包庇成了「契约一致」** ★
+//	★ ⇒ ⇒ ★ L224 轮**删掉手写键集** ⇒ ★ Go 源码**自己**就是唯一真源 ★
+//	★ ⇒ ⇒ ★ 同时 C10（★ 「登记的键集 vs 源码」★）**随之删除** ——
+//	  ★ 它要靠**第二份真源**才能工作、★ 与真源归一**互斥** ★
+//	★ ⇒ ⇒ ★ 删掉它的**唯一净损失**是「Go 新增一个键 ⇒ 红」★
+//	  ★ ⇒ ★ 那是**无害方向**（★ 前端没声明它、★ 运行时也不受影响 ★）★
+//	★ ⇒ ⇒ ★ **危险方向一个没丢**（★ 全部由 C9 抓住 ★）：
+//	  ★ Go 删掉／改名一个前端声明了的键 ⇒ ★ C9 规则②红（★ 死声明 ★）★
+//	  ★ Go 把某键从「必然」改成「条件」⇒ ★ C9 规则①红（★ 前端把它声明成必填 ★）★★
 //
 // ★★ **诚实边界（★ 不许把「不判」读成「对」）★★
 //
@@ -56,8 +66,10 @@
 //	  （★ 例如前端把 `danger_level` 声明对了、但渲染时仍拿它当字符串比较 ★
 //	  ⇒ ★★ 那类要靠前端判据与人工核对 ★★）。
 //	★ ③ 本门只覆盖**已在本轮登记并修复**的契约点 ⇒ ★ 不是全仓契约的完备性证明。
-//	★ ④ C9／C10 只登记了**四个端点**（★ 逐条人工核对过 ★）⇒ ★★ 其余端点**未覆盖** ★★
-//	  ⇒ ★ 「已登记的四条一致」**不等于**「全仓一致」★★（★ 别把局部绿灯当全绿 ★）
+//	★ ④ C9／C11 只登记了**十一个端点**（★ 逐条人工核对过 ★）⇒ ★★ 其余端点**未覆盖** ★★
+//	  ⇒ ★ 「已登记的十一条一致」**不等于**「全仓一致」★★（★ 别把局部绿灯当全绿 ★）
+//	★ ⑤ C11 的路由表只认 net/http `ServeMux` 与 Echo 两种注册形态（★ 其它框架不在视野内 ★）
+//	  ⇒ ★ 动态路径（★ 前缀是函数入参 ★）**不入表** ⇒ ★ 「不在表里」**不等于**「端点不存在」 ★
 package frontendcontractguard
 
 import (
@@ -76,10 +88,30 @@ import (
 // Repo 指向仓根（★ 判据全部按相对路径读文件 ★）。
 type Repo struct {
 	Root string
+	// routes 是**全仓路由注册表**（★ 每个 Repo 实例构建一次、★ 缓存在实例上 ★）。
+	//
+	// ★ **为什么缓存在实例上而不是全局**（★ L224 轮的设计决定 ★）：
+	//
+	//	★ 全局缓存会让**负控的临时仓**读到**上一个仓的路由表** ⇒ ★ 变异看不见 ⇒ ★ 负控失灵 ★
+	//	★ ⇒ ⇒ ★ 缓存在实例上：★ 不同仓根互不干扰、★ 同一实例内只建一次 ★
+	routes *goRouteIndex
 }
 
 // NewRepo 返回以 root 为仓根的门实例。
 func NewRepo(root string) *Repo { return &Repo{Root: root} }
+
+// routeIdx 取全仓的路由注册表（★ 每个 Repo 实例只构建一次 ★）。
+func (r *Repo) routeIdx() (*goRouteIndex, error) {
+	if r.routes != nil {
+		return r.routes, nil
+	}
+	idx, err := buildGoRouteIndex(r.Root)
+	if err != nil {
+		return nil, err
+	}
+	r.routes = idx
+	return idx, nil
+}
 
 // Violation 是一条判据失败记录（★ 稳定键 = 检查 ID ★）。
 type Violation struct {
@@ -97,16 +129,17 @@ func (v Violation) String() string {
 
 // CheckID 取值（★ 稳定键 ★）。
 const (
-	CheckExecutionStatuses     = "C1-execution-statuses"
-	CheckPendingUnknownType    = "C2-pending-unknown-type"
-	CheckCostTrendGroupBys     = "C3-cost-trend-group-bys"
-	CheckDangerLevelType       = "C4-danger-level-type"
-	CheckKeyWriteMethod        = "C5-key-write-method"
-	CheckPayloadKeysParity     = "C6-ops-overview-payload-keys"
-	CheckDataPlaneKeys         = "C7-ops-overview-data-plane-keys"
-	CheckStatSubShapes         = "C8-ops-overview-stat-shapes"
-	CheckEndpointContracts     = "C9-endpoint-contracts"
-	CheckEndpointContractTruth = "C10-endpoint-contract-truth"
+	CheckExecutionStatuses   = "C1-execution-statuses"
+	CheckPendingUnknownType  = "C2-pending-unknown-type"
+	CheckCostTrendGroupBys   = "C3-cost-trend-group-bys"
+	CheckDangerLevelType     = "C4-danger-level-type"
+	CheckKeyWriteMethod      = "C5-key-write-method"
+	CheckPayloadKeysParity   = "C6-ops-overview-payload-keys"
+	CheckDataPlaneKeys       = "C7-ops-overview-data-plane-keys"
+	CheckStatSubShapes       = "C8-ops-overview-stat-shapes"
+	CheckEndpointContracts   = "C9-endpoint-contracts"
+	CheckEndpointAttribution = "C11-endpoint-attribution"
+	CheckContractCoverage    = "C12-contract-coverage-ratchet"
 )
 
 // 判据涉及的文件（★ 相对仓根 ★）。
@@ -135,7 +168,7 @@ const (
 	FileMobileLiveTopology = "web-mobile/src/api/liveTopology.ts"
 	// ★ 移动端自己的 /api/logs 声明（★ 与桌面端**各写一份** ★）
 	FileMobileRequestLogs = "web-mobile/src/api/requestLogs.ts"
-	// ★ C9/C10 涉及的 Go 真源文件（★ 相对仓根 ★）★
+	// ★ C9/C11 涉及的 Go 真源文件（★ 相对仓根 ★）★
 	FileGoMemoraHandlers     = "admin/memora_handlers.go"
 	FileGoProxy              = "admin/proxy.go"
 	FileGoTurnsFilterOptions = "admin/turns_filter_options.go"
@@ -144,6 +177,28 @@ const (
 	FileGoTopologyProviders  = "admin/topology_providers_today.go"
 	FileGoTopologyModels     = "admin/topology_models_today.go"
 	FileGoTopologyClients    = "admin/topology_clients_today.go"
+	// ★ C11 需要的**路由注册文件**（★ C11 的路由表从这里提取 ★）★
+	FileGoAdminHandler = "admin/handler.go"
+	// ★ L224 轮扩面涉及的前端声明文件（★ 相对仓根 ★）★
+	FileDesktopCredentialMonitor = "web/src/api/credential-monitor.ts"
+	FileDesktopFormatAnomalies   = "web/src/api/format-anomalies.ts"
+	FileDesktopDataInit          = "web/src/api/dataInit.ts"
+	FileDesktopSystem            = "web/src/api/system.ts"
+	FileDesktopSettings          = "web/src/api/settings.ts"
+	FileDesktopRequestAnomalies  = "web/src/api/request-anomalies.ts"
+	FileDesktopFreePool          = "web/src/api/free-pool.ts"
+	FileDesktopPromptInjection   = "web/src/api/promptInjection.ts"
+	// ★ L224 轮扩面涉及的 Go 真源文件（★ 相对仓根 ★）★
+	FileGoCredentialMonitor     = "admin/credential_monitor.go"
+	FileGoCredentialRoutingLog  = "admin/credential_routing_log.go"
+	FileGoFormatAnomalies       = "admin/format_anomalies.go"
+	FileGoDataLifecycleDataInit = "admin/data_lifecycle_data_init.go"
+	FileGoTopologyPlugins       = "admin/topology_plugins.go"
+	FileGoTopologyProviderKinds = "admin/topology_provider_kinds.go"
+	FileGoMisc                  = "admin/misc.go"
+	FileGoBasicConfig           = "admin/basic_config.go"
+	FileGoRequestAnomalies      = "admin/request_anomalies.go"
+	FileGoPromptInjection       = "admin/prompt_injection_handler.go"
 )
 
 var (
@@ -468,7 +523,8 @@ func (r *Repo) Check() ([]Violation, error) {
 		r.checkDataPlaneKeys,
 		r.checkStatSubShapes,
 		r.checkEndpointContracts,
-		r.checkEndpointContractTruth,
+		r.checkEndpointAttribution,
+		r.checkContractCoverageRatchet,
 	} {
 		vs, err := fn()
 		if err != nil {

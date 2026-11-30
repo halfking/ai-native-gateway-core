@@ -77,6 +77,27 @@ var contractFiles = []string{
 	frontendcontractguard.FileGoTopologyProviders,
 	frontendcontractguard.FileGoTopologyModels,
 	frontendcontractguard.FileGoTopologyClients,
+	// ★ C11 的路由表需要**路由注册文件**（★ 临时仓里没有它 ⇒ 路由表为空 ⇒ C11 假红 ★）
+	frontendcontractguard.FileGoAdminHandler,
+	// ★ L224 轮扩面涉及的文件（★ 负控的临时仓也要能读到它们 ★）
+	frontendcontractguard.FileDesktopCredentialMonitor,
+	frontendcontractguard.FileDesktopFormatAnomalies,
+	frontendcontractguard.FileDesktopDataInit,
+	frontendcontractguard.FileDesktopSystem,
+	frontendcontractguard.FileDesktopSettings,
+	frontendcontractguard.FileDesktopRequestAnomalies,
+	frontendcontractguard.FileDesktopFreePool,
+	frontendcontractguard.FileDesktopPromptInjection,
+	frontendcontractguard.FileGoCredentialMonitor,
+	frontendcontractguard.FileGoCredentialRoutingLog,
+	frontendcontractguard.FileGoFormatAnomalies,
+	frontendcontractguard.FileGoDataLifecycleDataInit,
+	frontendcontractguard.FileGoTopologyPlugins,
+	frontendcontractguard.FileGoTopologyProviderKinds,
+	frontendcontractguard.FileGoMisc,
+	frontendcontractguard.FileGoBasicConfig,
+	frontendcontractguard.FileGoRequestAnomalies,
+	frontendcontractguard.FileGoPromptInjection,
 }
 
 // tempRepo 造一个只含本门所需文件的临时仓（★ 供负控改坏 ★）。
@@ -159,9 +180,17 @@ func TestEachCheckDetectsDrift(t *testing.T) {
 		name string
 		// expect 是期望红的那几条检查 ID（★ 集合必须**恰好**相等 ★）。
 		expect []string
-		file   string
-		old    string
-		new    string
+		// expectNone 表示「这次改坏**必须零违规**」（★ L224 轮新增的语义 ★）。
+		//
+		// ★★★ **为什么需要它（★ 真源归一后的新语义 ★）★★★：
+		//
+		//	★ C10 被删后、★ 「Go 侧新增／删除一个**前端没声明**的键」**不再红** ★
+		//	★ ⇒ ★ 那是**无害方向**（★ 运行时不受影响 ★）★
+		//	★ ⇒ ★ 但「不红」必须是**被钉死的**（★ 而不是「没人测过」★）★★
+		expectNone bool
+		file       string
+		old        string
+		new        string
 	}{
 		{
 			name:   "C1：前端执行状态集多一个后端不产出的值",
@@ -251,37 +280,39 @@ func TestEachCheckDetectsDrift(t *testing.T) {
 			// ★★★ **C9 负控 ③：★ 死字段豁免的**棘轮** ★★★
 			// ★ 「后端开始返回 api_keys」⇒ ★ 豁免必须**立刻失效** ★
 			// ★ ⇒ ★ C9 红（★ 豁免失效 ★）＋ C10 红（★ 登记落后于源码 ★）★
-			name:   "C9/C10：后端开始返回 api_keys ⇒ 死字段豁免的棘轮应当触发",
-			expect: []string{frontendcontractguard.CheckEndpointContracts, frontendcontractguard.CheckEndpointContractTruth},
+			name:   "C9：后端开始返回 api_keys ⇒ 死字段豁免的棘轮应当触发",
+			expect: []string{frontendcontractguard.CheckEndpointContracts},
 			file:   frontendcontractguard.FileGoTurnsFilterOptions,
 			old:    "\tStatusCodes []string `json:\"status_codes\"`\n",
 			new:    "\tStatusCodes []string `json:\"status_codes\"`\n\tAPIKeys    []string `json:\"api_keys\"`\n",
 		},
 		{
-			// ★★★ **C10 负控 ①：★ Go 侧新增一个键 ⇒ ★ 登记落后于源码 ⇒ ★ 红 ★★★
+			// ★★★ **L224 轮新语义 ①：★ Go 侧新增一个**前端没声明**的键 ⇒ ★ **不得红** ★★★
 			//
-			// ★ **为什么这条只红 C10、不红 C9**：★
+			// ★★★ **为什么这条现在必须「零违规」（★ 真源归一的直接后果 ★）★★★：
 			//
-			//	★ 新键 `brand_new_key` **前端没声明** ⇒ ★ C9 的两条规则都是「前端 ⊆ Go」★★
-			//	★ ⇒ ★ Go 多返回键**不触犯** C9（★ 沿 L222 的方向纪律 ★）★
-			//	★ ⇒ ⇒ **只有 C10 会红** ⇒ ★ 负控精确 ✔
-			name:   "C10：Go 侧响应新增一个键（登记落后于源码）",
-			expect: []string{frontendcontractguard.CheckEndpointContractTruth},
-			file:   frontendcontractguard.FileGoMemoraHandlers,
-			old:    "\t\tresp[\"sink_paused\"] = true\n",
-			new:    "\t\tresp[\"sink_paused\"] = true\n\t\tresp[\"brand_new_key\"] = true\n",
+			//	★ 旧形态：★ 登记里有一份**手写的 Go 键集** ⇒ ★ Go 加键 ⇒ 「登记落后」⇒ ★ 红 ★
+			//	★ L224 轮：★ **删掉那份手写键集**（★ 真源归一 ⇒ ★ Go 源码是唯一真源 ★）★
+			//	★ ⇒ ★ 「Go 加了一个前端没声明的键」**不再有任何判据会红** ★
+			//	★ ⇒ ★ 那是**无害方向**（★ 前端没声明它、★ 运行时也不受影响 ★）★
+			//	★ ⇒ ★ 但「不红」必须**被钉死**（★ 否则没人知道它是不红、还是没人测过 ★）★★
+			name:       "L224：Go 侧新增一个前端没声明的键（无害方向 ⇒ 必须零违规）",
+			expectNone: true,
+			file:       frontendcontractguard.FileGoMemoraHandlers,
+			old:        "\t\tresp[\"sink_paused\"] = true\n",
+			new:        "\t\tresp[\"sink_paused\"] = true\n\t\tresp[\"brand_new_key\"] = true\n",
 		},
 		{
-			// ★★★ **C10 负控 ②：★ Go 侧删掉一个键 ⇒ ★ 登记承诺了后端没有的能力 ⇒ ★ 红 ★★★
+			// ★★★ **L224 轮新语义 ②：★ Go 侧删掉一个**前端没声明**的键 ⇒ ★ **不得红** ★★★
 			//
 			// ★ 删的是 `security_pattern_sync`（★ 前端**没声明**它 ★）⇒ ★ C9 不红 ★
-			// ★ ⇒ ⇒ **只有 C10 会红** ⇒ ★ 负控精确 ✔
+			// ★ ⇒ ★ C10 已删 ⇒ ★ 整体零违规 ⇒ ★ 负控把这条**钉死** ★
 			// ★ `_ = block` 是为了不让 `block` 变量变成「声明未使用」（★ Go 会编译报错 ★）
-			name:   "C10：Go 侧响应删掉一个键（登记承诺了后端没有的能力）",
-			expect: []string{frontendcontractguard.CheckEndpointContractTruth},
-			file:   frontendcontractguard.FileGoMemoraHandlers,
-			old:    "\t\tresp[\"security_pattern_sync\"] = block\n",
-			new:    "\t\t_ = block\n",
+			name:       "L224：Go 侧删掉一个前端没声明的键（无害方向 ⇒ 必须零违规）",
+			expectNone: true,
+			file:       frontendcontractguard.FileGoMemoraHandlers,
+			old:        "\t\tresp[\"security_pattern_sync\"] = block\n",
+			new:        "\t\t_ = block\n",
 		},
 		{
 			// ★★★ **C9 负控 ④：★ 把 `selection_error` 改回必填 ★★★
@@ -298,21 +329,49 @@ func TestEachCheckDetectsDrift(t *testing.T) {
 			// ★ ⇒ ⇒ **C9 与 C10 同时红**（★ 两个判据各自说对了一件事 ★）
 			//   ★ ★ C9：★ 前端声明的 `totals` 不在 Go 的可能键集里 ⇒ ★ **死声明** ★
 			//   ★ ★ C10：★ 登记与源码不一致 ★
-			name:   "C10：Go 侧把两端都声明的 totals 改名（C9 与 C10 同时红）",
-			expect: []string{frontendcontractguard.CheckEndpointContracts, frontendcontractguard.CheckEndpointContractTruth},
+			name:   "C9：Go 侧把两端都声明的 totals 改名（前端死声明 ⇒ C9 红）",
+			expect: []string{frontendcontractguard.CheckEndpointContracts},
 			file:   frontendcontractguard.FileGoTopologyProviders,
 			old:    "`json:\"totals\"`",
 			new:    "`json:\"totals_x\"`",
 		},
 		{
-			// ★★★ **C10 负控 ④：★ Go 侧删掉一个**前端没声明**的键 ★★★
-			// ★ ⇒ ⇒ **只有 C10 红**（★ 前端没声明它 ⇒ ★ C9 不判它 ★）
-			// ★ ★ 这是「判据方向不同、红的组合也不同」的第二个实例 ★★
-			name:   "C10：Go 侧删掉前端没声明的 query_window_start（只有 C10 红）",
-			expect: []string{frontendcontractguard.CheckEndpointContractTruth},
-			file:   frontendcontractguard.FileGoLogs,
-			old:    "\tresp[\"query_window_start\"] = start\n",
-			new:    "\t_ = start // negative control：该键已从响应里去掉\n",
+			// ★★★ **L224 轮新语义 ③：★ Go 侧删掉一个**前端没声明**的键 ★★★
+			// ★ ⇒ ⇒ **零违规**（★ 前端没声明它 ⇒ ★ C9 不判它；★ C10 已删 ★）
+			// ★ ★ 这是「无害方向」的第三个实例 ⇒ ★ 三条一起把新语义钉死 ★★
+			name:       "L224：Go 侧删掉前端没声明的 query_window_start（无害方向 ⇒ 必须零违规）",
+			expectNone: true,
+			file:       frontendcontractguard.FileGoLogs,
+			old:        "\tresp[\"query_window_start\"] = start\n",
+			new:        "\t_ = start // negative control：该键已从响应里去掉\n",
+		},
+		{
+			// ★★★ **C11 负控 ①：★ 登记的端点路径在 Go 路由表里**不存在** ★★★
+			//
+			// ★ 改的是**路由注册本身**（★ 把路径写错 ★）⇒ ★ 登记里的路径再也匹配不到 ★
+			// ★ ⇒ ★ C11 红（★ 「路径不存在」★）
+			// ★ ⇒ ★ **C9 不红**（★ C9 用的是登记的 `文件#函数`、★ 与路由无关 ★）⇒ ★ 负控精确 ✔
+			name:   "C11：Go 侧的路由路径与登记的不一致（路径不存在）",
+			expect: []string{frontendcontractguard.CheckEndpointAttribution},
+			file:   frontendcontractguard.FileGoAdminHandler,
+			old:    `mux.HandleFunc("/api/system/memora-status", h.admin(h.handleMemoraStatus))`,
+			new:    `mux.HandleFunc("/api/system/memora-status-typo", h.admin(h.handleMemoraStatus))`,
+		},
+		{
+			// ★★★ **C11 负控 ②：★ 路由的 handler 换成了另一个函数 ★★★
+			//
+			// ★ 改的是**路由注册的 handler**（★ 指向一个不相关的函数 ★）
+			// ★ ⇒ ★ 登记的 Go 来源 `handleMemoraStatus` **既不是 handler、★ 也没被它调用** ★
+			// ★ ⇒ ★ C11 红（★ 「来源没有归属到任何端点」★）
+			// ★ ⇒ ★ **C9 不红**（★ C9 只看登记的 `文件#函数` ★）⇒ ★ 负控精确 ✔
+			//
+			// ★★★ **★ 这条负控守的正是「登记指向错误的函数」这个缺口 ★★ ★
+			// ★ ★★ 它是 L224 轮立项 C11 的**根因**本身 ★★
+			name:   "C11：路由的 handler 被换成另一个函数（登记的来源不再归属）",
+			expect: []string{frontendcontractguard.CheckEndpointAttribution},
+			file:   frontendcontractguard.FileGoAdminHandler,
+			old:    `mux.HandleFunc("/api/system/memora-status", h.admin(h.handleMemoraStatus))`,
+			new:    `mux.HandleFunc("/api/system/memora-status", h.admin(h.handleSystemVersion))`,
 		},
 		{
 			// ★★★ **Go 侧负控（★ L215 轮补上 ★）** ★★★
@@ -353,6 +412,13 @@ func TestEachCheckDetectsDrift(t *testing.T) {
 			for _, v := range vs {
 				got[v.CheckID] = true
 				t.Logf("★ 负控命中：%s", v)
+			}
+			if tc.expectNone {
+				// ★ 「无害方向」⇒ ★ 必须**零违规**（★ 把新语义钉死 ★）★★
+				if len(vs) != 0 {
+					t.Fatalf("★ 负控失灵：这次改坏**应当零违规**、却报出 %d 条：%v", len(vs), vs)
+				}
+				return
 			}
 			want := map[string]bool{}
 			for _, id := range tc.expect {

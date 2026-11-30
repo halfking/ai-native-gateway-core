@@ -394,19 +394,6 @@ export function resolveRouting(
   return req<RoutingResolveResponse>('GET', `/api/routing/resolve?${qs}`, undefined, options)
 }
 
-/** `GET /api/routing/score-details?model=X`（admin/handler.go:1283）—— 打分明细。 */
-export interface ScoreDetailsResponse {
-  model: string
-  total_score?: number
-  dimensions?: Array<{ name: string; score: number; weight?: number; detail?: string }>
-  [k: string]: unknown
-}
-
-export function fetchScoreDetails(model: string, options?: RequestOptions): Promise<ScoreDetailsResponse> {
-  const qs = new URLSearchParams({ model })
-  return req<ScoreDetailsResponse>('GET', `/api/routing/score-details?${qs}`, undefined, options)
-}
-
 /**
  * `GET /api/credentials/decisions?credential_id=&limit=&model=`
  * 注册 admin/credential_monitor.go:165，handler :1605。
