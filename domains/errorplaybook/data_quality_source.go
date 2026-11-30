@@ -130,22 +130,36 @@ func NewDataQualitySource(inner ErrorSource, db *sql.DB, cfgFn func() DataQualit
 		db:            db,
 		cfgFn:         cfgFn,
 		startBaseline: now,
-		checks: []dataQualityCheck{
-			{
-				// ① 未知模型行：<unknown>/unknown 字面量或空。
-				//    （2026-11-24 实测存量 1,332 行；写侧修法已落地，
-				//    增量 ⇒ 写侧修法未全覆盖的新丢失路径。）
-				//
-				// ★★ 2026-11-24 订正（★ 裸父表读法 ⇒ 漏最新那批 ★★）：
-				// ★ 本条原先只读 public.session_turns（分区父表）⇒
-				// ★ 会话族的写方只写 session_turns_hot，冷行才由 promote 搬进父表，
-				// ★ 两个面之间**没有固定边界**（本机实测父表落后 hot 约 8.7 小时）
-				// ★ ⇒ 只读父表**漏掉最近数小时的数据**，而漏掉的正是最新那批
-				// ★ ⇒ 对一个「找新增异常」的探测器来说，漏的恰好是它要找的东西。
-				// ★ ⇒ 改为 hot ∪ parent 两面合并读（admin/session_family_two_surface_test.go
-				// ★   的裸父表门也正是这么要求的第二种正确写法）。
-				anomalyType: AnomalyModelAttributionMissing,
-				countSQL: `
+		checks:        dataQualityChecks(),
+	}
+}
+
+// dataQualityChecks 装配三项数据面异常检查。
+//
+// ★ 2026-11-30 提取成独立函数（原先内联在构造器里）：
+//
+//	判据需要在**不造 db** 的前提下断言 checks 里的 SQL 形态——
+//	构造器在 db==nil 时返回 nil ⇒ 判据只能去造一个「惰性 db 句柄」，
+//	而那需要一个 DSN ⇒ ⇒ 撞上仓里的「硬编码 DSN」门
+//	（scripts/ursmcheck 的 TestHardcodedDSNTargets 会当场红）。
+//	⇒ 提取后判据直接调本函数 ⇒ 零 db、零 DSN、零硬编码。
+func dataQualityChecks() []dataQualityCheck {
+	return []dataQualityCheck{
+		{
+			// ① 未知模型行：<unknown>/unknown 字面量或空。
+			//    （2026-11-24 实测存量 1,332 行；写侧修法已落地，
+			//    增量 ⇒ 写侧修法未全覆盖的新丢失路径。）
+			//
+			// ★★ 2026-11-24 订正（★ 裸父表读法 ⇒ 漏最新那批 ★★）：
+			// ★ 本条原先只读 public.session_turns（分区父表）⇒
+			// ★ 会话族的写方只写 session_turns_hot，冷行才由 promote 搬进父表，
+			// ★ 两个面之间**没有固定边界**（本机实测父表落后 hot 约 8.7 小时）
+			// ★ ⇒ 只读父表**漏掉最近数小时的数据**，而漏掉的正是最新那批
+			// ★ ⇒ 对一个「找新增异常」的探测器来说，漏的恰好是它要找的东西。
+			// ★ ⇒ 改为 hot ∪ parent 两面合并读（admin/session_family_two_surface_test.go
+			// ★   的裸父表门也正是这么要求的第二种正确写法）。
+			anomalyType: AnomalyModelAttributionMissing,
+			countSQL: `
 					SELECT COUNT(*) FROM (
 						SELECT ts, model, cost_usd, credits_charged FROM public.session_turns_hot
 						UNION ALL
@@ -153,16 +167,34 @@ func NewDataQualitySource(inner ErrorSource, db *sql.DB, cfgFn func() DataQualit
 					) s
 					WHERE s.ts > now() - INTERVAL '24 hours'
 					  AND (s.model IN ('<unknown>', 'unknown') OR s.model IS NULL OR s.model = '')`,
-				threshold: func(t DataQualityThresholds) int { return t.ModelAttribution },
-			},
-			{
-				// ② 计费口径缺口：有上游成本却零积分扣减。
-				//    （存量 113,444 行的豁免/漏计判定在手册条目里；
-				//    增量 ⇒ 计费链回归或新租户面。）
-				//
-				// ★ 同 ①：两面合并读（hot ∪ parent），否则漏掉最新那批计费缺口。
-				anomalyType: AnomalyBillingCreditGap,
-				countSQL: `
+			threshold: func(t DataQualityThresholds) int { return t.ModelAttribution },
+		},
+		{
+			// ② 计费口径缺口：有上游成本却零积分扣减。
+			//    （存量 113,444 行的豁免/漏计判定在手册条目里；
+			//    增量 ⇒ 计费链回归或新租户面。）
+			//
+			// ★ 同 ①：两面合并读（hot ∪ parent），否则漏掉最新那批计费缺口。
+			//
+			// ★★ 2026-11-30 修正：**NULL 不等于「扣了 0」**。
+			//
+			// ★ 缺陷形态（211 生产实测）：原谓词是
+			//   `COALESCE(s.credits_charged, 0) = 0`
+			//   ⇒ 它把 **NULL** 也判成「零扣减」⇒ ⇒
+			//   而 `credits_charged` 在会话族里 **99.999% 是 NULL**
+			//   （211 实测 7 天：session_turns 161,404 行里 161,402 行为 NULL、
+			//   session_turns_hot 3,141 行里 3,140 行为 NULL；credits>0 的只有 3 行）
+			//   ⇒ ⇒ **本项恒真**：近 24h 恒报 12,494 行（门槛 500）
+			//   ⇒ ⇒ 告警常亮 = 告警疲劳，且它**掩盖**真正的漏计信号。
+			//
+			// ★ 语义修正：真正的「漏计」是 **该字段有值**（说明计费链跑过了、
+			//   写下了扣减结果）**却是 0** ⇒ ⇒ 必须显式要求 NOT NULL。
+			//   ⇒ 积分面未启用的形态（字段恒 NULL）⇒ 本项恒 0 ⇒ 不报；
+			//   ⇒ 积分面启用后 ⇒ 只有真漏计的行才计入。
+			//
+			// ★ 生产读数对照（211，24h 窗）：修正前 12,494 行 ⇒ 修正后 **0 行**。
+			anomalyType: AnomalyBillingCreditGap,
+			countSQL: `
 					SELECT COUNT(*) FROM (
 						SELECT ts, model, cost_usd, credits_charged FROM public.session_turns_hot
 						UNION ALL
@@ -170,20 +202,20 @@ func NewDataQualitySource(inner ErrorSource, db *sql.DB, cfgFn func() DataQualit
 					) s
 					WHERE s.ts > now() - INTERVAL '24 hours'
 					  AND COALESCE(s.cost_usd, 0) > 0
-					  AND COALESCE(s.credits_charged, 0) = 0`,
-				threshold: func(t DataQualityThresholds) int { return t.BillingCreditGap },
-			},
-			{
-				// ③ 会话摘要维度缺失：models_used 空或缺 primary_model。
-				//    （存量 140k 行；增量 ⇒ 维度回写链断了。）
-				anomalyType: AnomalySessionSummaryDimMissing,
-				countSQL: `
+					  AND s.credits_charged IS NOT NULL
+					  AND s.credits_charged = 0`,
+			threshold: func(t DataQualityThresholds) int { return t.BillingCreditGap },
+		},
+		{
+			// ③ 会话摘要维度缺失：models_used 空或缺 primary_model。
+			//    （存量 140k 行；增量 ⇒ 维度回写链断了。）
+			anomalyType: AnomalySessionSummaryDimMissing,
+			countSQL: `
 					SELECT COUNT(*) FROM public.session_summaries
 					WHERE updated_at > now() - INTERVAL '24 hours'
 					  AND (models_used IS NULL OR models_used = '{}'
 					       OR (primary_model IS NULL OR primary_model = ''))`,
-				threshold: func(t DataQualityThresholds) int { return t.SessionSummaryDim },
-			},
+			threshold: func(t DataQualityThresholds) int { return t.SessionSummaryDim },
 		},
 	}
 }
