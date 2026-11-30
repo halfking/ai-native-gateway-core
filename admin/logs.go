@@ -981,7 +981,7 @@ func (h *Handler) listLogs(w http.ResponseWriter, r *http.Request) {
 			"sql", listLogsSerialPlanSQL,
 			"elapsed_ms", time.Since(queryStart).Milliseconds(),
 		)
-		writeInternalErr(w, "query failed", txErr)
+		writeInternalWriteErr(w, "query within transaction failed", txErr)
 		return
 	}
 

@@ -76,7 +76,7 @@ func (h *Handler) handleRecordingConsentPut(w http.ResponseWriter, r *http.Reque
 		var err error
 		gen, err = settings.BumpRecordingConsentGeneration(store, tid)
 		if err != nil {
-			writeInternalErr(w, "bump generation failed", err)
+			writeInternalWriteErr(w, "bump generation failed", err)
 			return
 		}
 	}
@@ -110,7 +110,7 @@ func (h *Handler) handleRecordingConsentClear(w http.ResponseWriter, r *http.Req
 	}
 	gen, err := settings.BumpRecordingConsentGeneration(store, tid)
 	if err != nil {
-		writeInternalErr(w, "bump generation failed", err)
+		writeInternalWriteErr(w, "bump generation failed", err)
 		return
 	}
 	cleared, err := h.clearSessionBodies(r.Context(), tid)

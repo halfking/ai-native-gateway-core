@@ -221,16 +221,23 @@ func TestW4OpRegistry_MatchesCode(t *testing.T) {
 				diffs = append(diffs, fmt.Sprintf("  op %q：清单登记的调用点 %s 在代码里**不存在**", op, p))
 			}
 		}
-		// ★ op 的总体分类（read/write/mixed）
+		// ★ op 的总体分类（read/write/mixed）—— ★★★ 三分（★ 与生成器**逐字一致**）★★★
+		// ★ ★★ 曾经的 bug：★ 这里只有 read/mixed 两分 ⇒ ★★ 「纯写 op」被算成 mixed
+		// ★ ★★ ⇒ ★★ 而生成器写的是 write ⇒ ★★ ⇒ **清单与判据不一致** ⇒ ★★ ⇒ **门永远红** ★★
 		wantKind := "read"
-		hasW := false
+		hasW, hasR := false, false
 		for _, k := range codePts {
 			if k == "write" {
 				hasW = true
+			} else {
+				hasR = true
 			}
 		}
-		if hasW {
+		switch {
+		case hasW && hasR:
 			wantKind = "mixed"
+		case hasW:
+			wantKind = "write"
 		}
 		if e.kind != wantKind {
 			diffs = append(diffs, fmt.Sprintf("  op %q：总体分类不符（★ 清单=%s / ★ 代码=%s）", op, e.kind, wantKind))
@@ -312,6 +319,63 @@ func TestW4OpRegistry_DetectorBites(t *testing.T) {
 	}
 }
 
+// TestW4OpRegistry_NoPolymorphicOps —— **op 字符串必须单值化**。
+//
+// ★ ★★ **为什么要这条（★ L203 轮把 op 清单做到单值化的直接动因）★★：★★
+// ★ 清单按「op → 调用点分类」承载分类 ⇒ ★★ 但**同一个 op 字符串同时出现在
+// ★★ 读侧与写侧**时（★ 实测曾有 13 个），★ ★★ 清单就会出现 `mixed` 行 ⇒
+// ★★ ⇒ **op字符串本身承载不了分类** ⇒ ★★ ⇒ ★★ **「哪些 op 属于读超时」
+// ★★ 这个问题的答案就会依赖「哪个调用点」⇒ ★★ ⇒ ★★ **清单失去「按 op 查」
+// ★★ 的价值** ⇒ ★★ ⇒ ★★ ⇒ **⇒ op 字符串必须单值化** ★★
+//
+// ★ ★★ **单值化怎么做（★ 实测代价）★★：★★
+// ★ ·只需改**少数侧**（★ 实测 **29 处**）⇒ ★★ ⇒ ★★ **不是「190 处」**；★★
+// ★ · 改的**都是本来就与实际语义不符的文案**（★ 例：★ 一个 `tx.Commit`
+// ★   失败点写着 `"query failed"`）⇒ ★★ ⇒ ★★ **是在修既有的文案不准**，★
+// ★   **不是在制造新的不一致** ⇒ ★★ ⇒ ★★ **零契约变更**（★ 已实测：★★
+// ★   前端按这 13 个 op 文案分支的**活依赖为 0** ⇒ ★★ ⇒ **拆它们碰不到
+// ★   前端**）★★。
+func TestW4OpRegistry_NoPolymorphicOps(t *testing.T) {
+	root := w4oRepoRoot(t)
+	code := w4oScanCode(t, root)
+	var poly []string
+	for op, pts := range code {
+		hasRead, hasWrite := false, false
+		for _, k := range pts {
+			if k == "read" {
+				hasRead = true
+			} else {
+				hasWrite = true
+			}
+		}
+		if hasRead && hasWrite {
+			poly = append(poly, fmt.Sprintf("  op %q：同时出现在读侧（%d 处）与写侧（%d 处）", op,
+				countKind(code[op], "read"), countKind(code[op], "write")))
+		}
+	}
+	sort.Strings(poly)
+	if len(poly) > 0 {
+		t.Errorf("★ ★★ %d 个 op 字符串**同时出现在读侧与写侧**（★ ⇒清单会出现 mixed 行，★ "+
+			"⇒ **op 字符串本身承载不了分类** ⇒ ⇒ ★★ 「哪些 op 属于读超时」的答案"+
+			"就会依赖调用点 ⇒ ⇒ ★★ 清单失去「按 op 查」的价值）★★：\n%s\n"+
+			"★ 修法：★ 改**少数侧**的 op 文案（★ 只需改少数那一侧，★ 且改的都是"+
+			"★ 本来就与实际语义不符的文案）★★ ⇒ ★★ 改完跑 "+
+			"★ `go test ./scripts/ursmcheck/ -run TestW4OpRegistry -update` 重生成清单 ★★",
+			len(poly), strings.Join(poly, "\n"))
+	}
+}
+
+// countKind 数某分类的调用点数。
+func countKind(pts map[string]string, kind string) int {
+	n := 0
+	for _, k := range pts {
+		if k == kind {
+			n++
+		}
+	}
+	return n
+}
+
 // TestW4OpRegistry_Regenerate —— 重新生成清单（★ `-update` 时才写盘）。
 //
 // ★ ★★ **为什么清单要有「重新生成」的入口**：★★
@@ -360,15 +424,23 @@ func TestW4OpRegistry_Regenerate(t *testing.T) {
 			keys = append(keys, p)
 		}
 		sort.Strings(keys)
-		hasW := false
+		// ★ ★★ **mixed 的判定必须与检查器一致**（★ 只在**两侧都有**时才是 mixed）★★
+		// ★ ★★ 否则清单会把「纯写 op」标成 mixed（★ 而检查器认为它不是）⇒ ★★
+		// ★ ★★ ⇒ **生成物与判据不一致** ⇒ ★★ ⇒ 门会永远红 ★★
+		hasW, hasR := false, false
 		for _, k := range keys {
 			if pts[k] == "write" {
 				hasW = true
+			} else {
+				hasR = true
 			}
 		}
 		kind := "read"
-		if hasW {
+		switch {
+		case hasW && hasR:
 			kind = "mixed"
+		case hasW:
+			kind = "write"
 		}
 		b.WriteString(op + "\t" + kind + "\t" + strings.Join(keys, ",") + "\n")
 	}

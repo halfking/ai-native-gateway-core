@@ -110,12 +110,12 @@ func (h *Handler) handleSessionPeopleV2(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
-		writeInternalErr(w, "session personnel statistics unavailable", err)
+		writeInternalWriteErr(w, "commit session personnel statistics failed", err)
 		return
 	}
 	data := map[string]json.RawMessage{}
 	if err := json.Unmarshal(result.Payload, &data); err != nil {
-		writeInternalErr(w, "invalid session personnel statistics", err)
+		writeInternalWriteErr(w, "invalid session personnel statistics", err)
 		return
 	}
 	response := map[string]any{

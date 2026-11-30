@@ -264,7 +264,7 @@ func serveUpdateModelOffer(w http.ResponseWriter, r *http.Request, db offerQueri
 			    updated_at = NOW()
 			WHERE id = $2
 		`, *req.OutboundModelName, offerID); err != nil {
-			writeInternalErr(w, "update outbound_model_name failed", err)
+			writeInternalWriteErr(w, "update outbound_model_name failed", err)
 			return
 		}
 		slog.Info("model_offers.outbound_model_name updated",
@@ -312,7 +312,7 @@ func serveUpdateModelOffer(w http.ResponseWriter, r *http.Request, db offerQueri
 				    updated_at = now()
 				WHERE id = $2
 			`, *req.ContextWindow, offerID); err != nil {
-				writeInternalErr(w, "update context_window failed", err)
+				writeInternalWriteErr(w, "update context_window failed", err)
 				return
 			}
 		} else {
@@ -324,7 +324,7 @@ func serveUpdateModelOffer(w http.ResponseWriter, r *http.Request, db offerQueri
 				    updated_at = now()
 				WHERE id = $1
 			`, offerID); err != nil {
-				writeInternalErr(w, "clear context_window failed", err)
+				writeInternalWriteErr(w, "clear context_window failed", err)
 				return
 			}
 		}

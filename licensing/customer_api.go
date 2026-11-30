@@ -562,7 +562,7 @@ func (api *CustomerAPI) handleOfflineRequest(c *echo.Context) error {
 		if err.Error() == "license not found" {
 			return c.JSON(http.StatusNotFound, map[string]string{"error": "license_key not found"})
 		}
-		return writeInternalErr(c, "license lookup failed", err)
+		return writeInternalWriteErr(c, "license lookup write failed", err)
 	}
 	if time.Now().After(lic.ExpiresAt) {
 		return c.JSON(http.StatusGone, map[string]string{"error": "license has expired"})

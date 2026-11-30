@@ -531,7 +531,7 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request) {
 	appID, err := getOrCreateApplicationOn(ctx, db, req.ApplicationCode, ownerUser, req.TenantID)
 	if err != nil {
 		slog.Error("createKey: getOrCreateApplication failed", "error", err, "code", req.ApplicationCode)
-		writeInternalWriteErr(w, "query failed", err)
+		writeInternalWriteErr(w, "create application failed", err)
 		return
 	}
 
@@ -1218,7 +1218,7 @@ func (h *Handler) updateKeyCapabilities(w http.ResponseWriter, r *http.Request, 
 		SET capabilities = COALESCE($1::jsonb, '[]'::jsonb)
 		WHERE id = $2
 	`, caps, id); err != nil {
-		writeInternalErr(w, "update failed", err)
+		writeInternalWriteErr(w, "update key capabilities failed", err)
 		return
 	}
 

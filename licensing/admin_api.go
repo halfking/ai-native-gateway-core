@@ -275,7 +275,7 @@ func (h *AdminHandler) DeactivateDevice(c *echo.Context) error {
 	}
 
 	if err := h.activator.Deactivate(c.Request().Context(), deactivateReq); err != nil {
-		return writeInternalErr(c, "deactivate device failed", err)
+		return writeInternalWriteErr(c, "deactivate device failed", err)
 	}
 
 	return c.JSON(http.StatusOK, map[string]string{"message": "device deactivated"})
@@ -317,7 +317,7 @@ func (h *AdminHandler) RejectOfflineRequest(c *echo.Context) error {
 	}
 
 	if err := h.store.RejectOfflineRequest(c.Request().Context(), requestID, req.Reason); err != nil {
-		return writeInternalErr(c, "reject offline request failed", err)
+		return writeInternalWriteErr(c, "reject offline request failed", err)
 	}
 
 	return c.JSON(http.StatusOK, map[string]string{

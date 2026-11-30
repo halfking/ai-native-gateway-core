@@ -308,7 +308,7 @@ func (h *Handler) handleSalesQuoteAction(w http.ResponseWriter, r *http.Request)
 			writeLookupErr(w, "quote not found", err)
 			return
 		}
-		writeInternalErr(w, "internal error (see server logs)", err)
+		writeInternalWriteErr(w, "ensure quote owner failed", err)
 		return
 	}
 	action := ""
@@ -339,7 +339,7 @@ func (h *Handler) handleSalesQuoteAction(w http.ResponseWriter, r *http.Request)
 				writeLookupErr(w, "share not found", err)
 				return
 			}
-			writeInternalErr(w, "internal error (see server logs)", err)
+			writeInternalWriteErr(w, "revoke share failed", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})

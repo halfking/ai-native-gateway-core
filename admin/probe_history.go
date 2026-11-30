@@ -382,7 +382,7 @@ func (h *Handler) handleNodeProbeStateReset(w http.ResponseWriter, r *http.Reque
 	}
 	if err != nil {
 		slog.Error("node_probe_state reset failed", "provider_id", providerID, "cred_id", req.CredentialID, "error", err)
-		writeInternalWriteErr(w, "reset failed", err)
+		writeInternalWriteErr(w, "reset probe state failed", err)
 		return
 	}
 	provider.InvalidateAllCandidateCache()

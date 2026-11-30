@@ -1034,7 +1034,7 @@ func (h *Handler) handleRoutingCandidateBindingUpdate(w http.ResponseWriter, r *
 			updated_at      = NOW()
 		WHERE id = $6
 	`, req.ManualPriority, req.RoutingTier, req.Weight, req.Priority, req.StreamMode, bindingID); err != nil {
-		writeInternalErr(w, "update failed", err)
+		writeInternalWriteErr(w, "update failed", err)
 		return
 	}
 
@@ -1707,7 +1707,7 @@ func (h *Handler) handleRoutingCandidateBindingReorder(w http.ResponseWriter, r 
 	// this actor rather than NULL.
 	actor := requestActor(r)
 	if _, setErr := tx.Exec(ctx, "SELECT set_config('app.actor', $1, true)", actor); setErr != nil {
-		writeInternalErr(w, "set app.actor guc failed", setErr)
+		writeInternalWriteErr(w, "set app.actor guc failed", setErr)
 		return
 	}
 
@@ -1802,7 +1802,7 @@ func (h *Handler) handleRoutingCandidateBindingReorder(w http.ResponseWriter, r 
 			writeError(w, http.StatusConflict, "transient ordering conflict, retry")
 			return
 		}
-		writeInternalErr(w, "commit reorder failed", err)
+		writeInternalWriteErr(w, "commit reorder failed", err)
 		return
 	}
 
@@ -1972,7 +1972,7 @@ func (h *Handler) handleEmergencyRepair(w http.ResponseWriter, r *http.Request) 
 				state_updated_at = NOW()
 			WHERE id = $1
 		`, req.CredentialID); err != nil {
-			writeInternalErr(w, "update failed", err)
+			writeInternalWriteErr(w, "update failed", err)
 			return
 		}
 		beforeAfter["previous_manual_disabled"] = currentDisabled
@@ -2038,7 +2038,7 @@ func (h *Handler) handleEmergencyRepair(w http.ResponseWriter, r *http.Request) 
 				state_updated_at = NOW()
 			WHERE id = $1
 		`, req.CredentialID); err != nil {
-			writeInternalErr(w, "update credentials failed", err)
+			writeInternalWriteErr(w, "update credentials failed", err)
 			return
 		}
 		if req.RawModel != "" {
@@ -2054,12 +2054,12 @@ func (h *Handler) handleEmergencyRepair(w http.ResponseWriter, r *http.Request) 
 				  AND pm.id = cmb.provider_model_id
 				  AND pm.raw_model_name = $2
 			`, req.CredentialID, req.RawModel); err != nil {
-				writeInternalErr(w, "update cmb failed", err)
+				writeInternalWriteErr(w, "update cmb failed", err)
 				return
 			}
 		}
 		if err := tx.Commit(ctx); err != nil {
-			writeInternalErr(w, "commit failed", err)
+			writeInternalWriteErr(w, "commit failed", err)
 			return
 		}
 		beforeAfter["previous_circuit_state"] = previousState
@@ -2117,7 +2117,7 @@ func (h *Handler) handleEmergencyRepair(w http.ResponseWriter, r *http.Request) 
 				state_updated_at = NOW()
 			WHERE id = $1
 		`, req.CredentialID); err != nil {
-			writeInternalErr(w, "update credentials failed", err)
+			writeInternalWriteErr(w, "update credentials failed", err)
 			return
 		}
 		if req.RawModel != "" {
@@ -2133,12 +2133,12 @@ func (h *Handler) handleEmergencyRepair(w http.ResponseWriter, r *http.Request) 
 				  AND pm.id = cmb.provider_model_id
 				  AND pm.raw_model_name = $2
 			`, req.CredentialID, req.RawModel); err != nil {
-				writeInternalErr(w, "update cmb failed", err)
+				writeInternalWriteErr(w, "update cmb failed", err)
 				return
 			}
 		}
 		if err := tx.Commit(ctx); err != nil {
-			writeInternalErr(w, "commit failed", err)
+			writeInternalWriteErr(w, "commit failed", err)
 			return
 		}
 		beforeAfter["previous_consecutive_failures"] = currentFailures

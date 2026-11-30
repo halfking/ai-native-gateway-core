@@ -1127,7 +1127,7 @@ func (h *Handler) handleDataInitExecute(w http.ResponseWriter, r *http.Request) 
 	}
 	deleted, err := store.Apply(ctx, plan, actor.Username, "data_init_reset", audit)
 	if err != nil {
-		writeInternalErr(w, "data-init execute", err)
+		writeInternalWriteErr(w, "data-init execute", err)
 		return
 	}
 
