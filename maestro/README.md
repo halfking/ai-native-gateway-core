@@ -43,7 +43,7 @@
 >     不是「另一套口径的另一组数」。
 >   详见 `maestro/L10-uncovered-routes.md` §2（含逐项对照表与复现命令）。
 >
-> ★ **数字为什么变（不是口径漂移，是树真的多了路由）**：**两次**上游漂移，逐条归因：
+> ★ **数字为什么变（不是口径漂移，是树真的多了路由）**：**六次**上游漂移，逐条归因：
 >   ① **第一次**（2026-11-20/21）：上游新增 4 条路由
 >      （`/admin/error-playbook`、`/admin/error-playbook/:id`、
 >      `/admin/analytics/:dimension/:id`、`/admin/board-operational/:dimension`），
@@ -55,51 +55,68 @@
 >        需要登录 117→**119**、任意登录用户档 54→**56**
 >        （纯 redirect 仍 20、公开仍 17 ⇒ 这两项不变）。
 >   ③ **第三次**（2026-11-23，**L14 落地轮**）：★ L14 把用户画像列表页挂回原 URL、
->      **另立整合页** `/admin/session-analytics/users/overview`（★ `router.ts:362`）
+>      **另立整合页** `/admin/session-analytics/users/overview`（★ `router.ts:375`）
 >      ⇒ ★ path 条目 131→**132**、运行时 136→**137**、需要登录 119→**120**、
 >        任意登录用户档 56→**57**（★ 纯 redirect 仍 20、动态段仍 23、公开仍 17）
 >      ⇒ ★★★ **★ 而这一次的漂移【当场被 `--check` 抓到】（★ 前两次没有工具、★ 这次有）**：
 >        ★ 落地时只改了 `router.ts`、★ **`maestro/README.md` 一个字没改**
 >        ⇒ ★★ `--check` 的 5 条判据红（★ 每条都正好差 1）⇒ ★★ ⇒ **红灯在、★ 但它没进闸门**
+>   ④ **第四次**（2026-11-27，上游 `a7b5c50f0`「P2 frontend UI views — MySessionsView + MyUsageView」）：
+>      新增 `/my/sessions` 与 `/my/usage`（两条都带 `meta: { requiresAuth: true }`）
+>      ⇒ ★ path 条目 132→**134**、运行时 137→**139**、需要登录 120→**122**、
+>        任意登录用户档 57→**59**（★ 纯 redirect 仍 20、动态段仍 23、公开仍 17）
+>   ⑤ **第五次**（2026-11-27，上游 `f735ae995`「非管理员菜单重构 — 格式异常监控权限放宽」）：
+>      ★ **6 条路由的 `meta` 权限位被放宽**（`requiresSuper` / `requiresPlatformOps`
+>      → `requiresAuth`：`/routing-v2`、`/format-anomalies`、`/models`、
+>      `/admin/prompt-injection`、`/admin/pi-analysis`、`/admin/error-playbook`(+`:id`)）
+>      ⇒ ★ **需要登录总数不变（仍 122）**、但**分档变了**：
+>        任意登录用户档 59→**66**、super 档 50→**44**、platformOps 档 11→**10**
+>      ⇒ ★ ★ **这一次的漂移【只动 `meta`、不动 `path:`】⇒ 纯看路径条数发现不了**
+>      ⇒ ★ ★ ⇒ **必须回到「权限档」这一层才看得见** ⇒ 这也是 `--check` 把权限档
+>        逐档对拍（而不是只对拍总数）的原因
+>   ⑥ **第六次**（2026-11-27，上游 `4aa482821`「三级配额制 P0 — orgs CRUD/前端」）：
+>      新增 `/orgs` 与 `/orgs/:orgId`（两条都带 `meta: { requiresSuper: true }`）
+>      ⇒ ★ path 条目 134→**136**、运行时 139→**141**、需要登录 122→**124**、
+>        super 档 44→**46**、动态段 23→**24**（★ 纯 redirect 仍 20、公开仍 17）
 
 | 指标 | 数值 | 来源 |
 |---|---|---|
-| `path:` 条目 | **132** | `web/src/router.ts` 的 `routes:` 数组（行 241–468）**AST 逐条计数**。★ 不能用正则数：`redirect: { path: '/x' }` 里的 `path:` 也会被数上；且 dev-only 的 3 条是 `...(import.meta.env.DEV ? [...] : [])` 条件展开，正则与朴素 AST 都会漏 |
+| `path:` 条目 | **136** | `web/src/router.ts` 的 `routes:` 数组（行 247–502）**AST 逐条计数**。★ 不能用正则数：`redirect: { path: '/x' }` 里的 `path:` 也会被数上；且 dev-only 的 3 条是 `...(import.meta.env.DEV ? [...] : [])` 条件展开，正则与朴素 AST 都会漏 |
 | `externalMaintainRedirect(...)` 调用 | **5** | `router.ts`（`/ops/licenses`、`/ops/faults`、`/ops/autoupdate`、`/ops/center`、`/ops`） |
-| **运行时路由总数** | **137** | 132 + 5 |
+| **运行时路由总数** | **141** | 136 + 5 |
 | 其中纯 redirect（没有自己的组件，只跳走） | **20** | 数组内带 `redirect:` 的条目（其中 1 条是 catch-all `/:pathMatch(.*)*`）。★ 含 6 条**箭头函数形态**的 redirect（`/catalog`、`/maas/*` 族） |
-| 其中带命名动态段（`:param`，不含 glob） | **23** | 见 §1.3 |
+| 其中带命名动态段（`:param`，不含 glob） | **24** | 见 §1.3 |
 | 其中 glob 兜底（`:pathMatch(.*)*`） | **2** | `/maintain/:pathMatch(.*)*`、`/:pathMatch(.*)*` |
 | **不需要登录** | **17** | 12 条 `meta.public === true`（含 3 条 dev-only `/dev/*`）+ 5 条「自身无 `meta`、但重定向到公开页」的路由（见下方口径说明） |
-| **需要登录** | **120** | 137 − 17 |
+| **需要登录** | **124** | 141 − 17 |
 
-需要登录的 119 条，按 `router.ts` 的 `beforeEach` 再分档：
+需要登录的 124 条，按 `router.ts` 的 `beforeEach` 再分档：
 
 | 档位 | 条数 | 守卫出处 |
 |---|---|---|
-| 任意登录用户（目标路由无 `meta` 权限位，**或**显式 `requiresAuth`） | **57** | `router.ts` 的 `isAuthed()` 早退（无 meta 的 35 + `requiresAuth` 族的 21） |
-| `requiresSuper`（仅 super_admin） | **50** | `router.ts` 的 super 闸 |
-| `requiresPlatformOps`（super_admin + default 租户） | **11** | `router.ts` 的 platformOps 闸 |
+| 任意登录用户（目标路由无 `meta` 权限位，**或**显式 `requiresAuth`） | **66** | `router.ts` 的 `isAuthed()` 早退（无 meta 的 35 + `requiresAuth` 族的 31） |
+| `requiresSuper`（仅 super_admin） | **46** | `router.ts` 的 super 闸 |
+| `requiresPlatformOps`（super_admin + default 租户） | **10** | `router.ts` 的 platformOps 闸 |
 | `requiresProviderConsole`（super_admin 或 default 租户 tenant_admin） | **2** | `router.ts` 的 providerConsole 闸 |
 
-> 57 + 50 + 11 + 2 = **120** ✔ 与「需要登录 120」自洽（可作口径自检）。
+> 66 + 46 + 10 + 2 = **124** ✔ 与「需要登录 124」自洽（可作口径自检）。
 
 > ★ **计数口径（重要，和「直接看 `meta`」会差 5 条）**：
 > vue-router 4 在 `pushWithRedirect()` 里**先**执行 `handleRedirectRecord()`、**后**才跑导航守卫
 > （`web/node_modules/vue-router/dist/vue-router.mjs:1282-1296`，★ `handleRedirectRecord` 的定义在 1262），
 > 所以一条 `redirect:` 路由**由它跳转到的目标路由的 `meta` 决定**要不要登录
-> —— ★ **仓内判据**就是 `beforeEach` 里的这一行：`router.ts:556` 的 `if (!to.meta.public && !isAuthed())`
+> —— ★ **仓内判据**就是 `beforeEach` 里的这一行：`router.ts:590` 的 `if (!to.meta.public && !isAuthed())`
 > （★ **复核轮订正**：原写的「`router.ts:241-246` 的注释」**在任何提交上都不存在**
 >   ⇒ 同属「手抄行号」那类缺陷 ⇒ **行号要么逐条核验，要么别给**）。
 > 于是 5 条「自身无 `meta`、但重定向到公开页」的路由实际**不需要登录**：
 > `/customer/site`、`/customer/activate`、`/customer/license`、`/customer/agreement`
-> （→ `/customer/update-activate`，★ 当前树 `router.ts:436-439`）与 `/:pathMatch(.*)*`
-> （→ `/`，★ `router.ts:467`）。
+> （→ `/customer/update-activate`，★ 当前树 `router.ts:470-473`）与 `/:pathMatch(.*)*`
+> （→ `/`，★ `router.ts:501`）。
 > 这 5 条被放进了 `01-public-guest.yaml`（不登录的 flow）。
 >
 > 另外：`/ops/*` 那 5 条**不是** `redirect:` 路由，而是 `externalMaintainRedirect()` 造的
-> 「`component: {render: () => null}` + `beforeEnter` 里 `window.location.replace`」的路由记录（`router.ts:117-127`），
-> 所以守卫按**它们自己**的 `meta`（无 ⇒ 需要登录）判，但还会被 `router.ts:488` 的 `startsWith('/ops')` 规则改写。
+> 「`component: {render: () => null}` + `beforeEnter` 里 `window.location.replace`」的路由记录（`router.ts:165-175`），
+> 所以守卫按**它们自己**的 `meta`（无 ⇒ 需要登录）判，但还会被 `router.ts:613` 的 `startsWith('/ops')` 规则改写。
 >
 > 17 条公开路由清单：`/login`、`/forbidden`、`/`、`/bootstrap`、`/customer/update-activate`、
 > `/customer/site`、`/customer/activate`、`/customer/license`、`/customer/agreement`、`/customer/offline-activation`、
@@ -119,28 +136,28 @@
 
 | 源路由 | 跳转目标 | router.ts 行（当前树 `path:` 行） |
 |---|---|---|
-| `/catalog` | `/models` | 270 |
-| `/probe-health` | `/routing-v2/credentials` | 276 |
-| `/system-monitor` | `/dashboard` | 280 |
-| `/routing-v2/annotations` | `/routing-v2/auto-ops` | 289 |
-| `/routing-v2/annotations/stats` | `/routing-v2/auto-ops` | 290 |
-| `/routing-v2/task-profile` | `/routing-v2/auto-ops` | 297 |
-| `/routing-v2/auto-tuning` | `/routing-v2/auto-ops` | 298 |
-| `/maas/models` | `/tenant/models` | 324 |
-| `/maas/account` | `/tenant/account` | 325 |
-| `/maas/pricing` | `/tenant/pricing` | 326 |
-| `/maas/orders/:id` | `/tenant/orders/:id` | 327 |
-| `/maas/usage` | `/tenant/usage` | 328 |
-| `/routing` | `/routing-v2` | 334 |
-| `/admin/session-analytics` | `/admin/session-analytics/users/overview` | 373（★ 2026-11-23 审计轮：原「会话分析总览页」按 owner 指令取消，内容已重组迁入【整合页】⇒ 路由改为重定向，收藏链接兼容；★ ★ L30 轮·补②④：★ L14 轮把整合页迁到 `/users/overview` 后，本重定向随之改指 —— ★ 否则旧 URL 落到【列表页】、且打断 `16-session-analytics-system.yaml` 的 3 条断言） |
-| `/operations/price-compare` | `/model-pricing` | 412（2026-11-19 合并轮：价格对比面并入比较与定价页） |
-| `/customer/site` | `/customer/update-activate` | 436 |
-| `/customer/activate` | `/customer/update-activate` | 437 |
-| `/customer/license` | `/customer/update-activate` | 438 |
-| `/customer/agreement` | `/customer/update-activate` | 439 |
-| `/:pathMatch(.*)*` | `/` | 467 |
+| `/catalog` | `/models` | 281 |
+| `/probe-health` | `/routing-v2/credentials` | 287 |
+| `/system-monitor` | `/dashboard` | 291 |
+| `/routing-v2/annotations` | `/routing-v2/auto-ops` | 300 |
+| `/routing-v2/annotations/stats` | `/routing-v2/auto-ops` | 301 |
+| `/routing-v2/task-profile` | `/routing-v2/auto-ops` | 308 |
+| `/routing-v2/auto-tuning` | `/routing-v2/auto-ops` | 309 |
+| `/maas/models` | `/tenant/models` | 337 |
+| `/maas/account` | `/tenant/account` | 338 |
+| `/maas/pricing` | `/tenant/pricing` | 339 |
+| `/maas/orders/:id` | `/tenant/orders/:id` | 340 |
+| `/maas/usage` | `/tenant/usage` | 341 |
+| `/routing` | `/routing-v2` | 347 |
+| `/admin/session-analytics` | `/admin/session-analytics/users/overview` | 407（★ 2026-11-23 审计轮：原「会话分析总览页」按 owner 指令取消，内容已重组迁入【整合页】⇒ 路由改为重定向，收藏链接兼容；★ ★ L30 轮·补②④：★ L14 轮把整合页迁到 `/users/overview` 后，本重定向随之改指 —— ★ 否则旧 URL 落到【列表页】、且打断 `16-session-analytics-system.yaml` 的 3 条断言） |
+| `/operations/price-compare` | `/model-pricing` | 446（2026-11-19 合并轮：价格对比面并入比较与定价页） |
+| `/customer/site` | `/customer/update-activate` | 470 |
+| `/customer/activate` | `/customer/update-activate` | 471 |
+| `/customer/license` | `/customer/update-activate` | 472 |
+| `/customer/agreement` | `/customer/update-activate` | 473 |
+| `/:pathMatch(.*)*` | `/` | 501 |
 
-### 1.3 带命名动态段的路由（23 条）
+### 1.3 带命名动态段的路由（24 条）
 
 每条在 flow 里都用**一个具体的样例 id** 占位，占位值可用环境变量覆盖（对照表见 §5）。
 
@@ -169,6 +186,7 @@
 | `/admin/connection-registry/:credentialId/recovery` | `credentialId/recovery` | `/admin/connection-registry/${CREDENTIAL_ID}/recovery` |
 | `/dev/live-request-preview/:requestId` | `requestId` | `/dev/live-request-preview/${REQUEST_ID}` |
 | `/admin/teams/:id` | `id` | （★ 2026-11-23 上游 `41fb572f3`「团队层级管理前端切片落地」新增；**当前无 flow 覆盖**，且 `appNav.ts` 未挂菜单入口 ⇒ 见 §3.13） |
+| `/orgs/:orgId` | `orgId` | （★ 2026-11-27 上游 `4aa482821`「三级配额制 P0 — orgs CRUD/前端」新增；**当前无 flow 覆盖**（flow `16-three-tier-quota-verification.yaml` 只 `openLink` 了列表页 `/orgs`）⇒ 见 §3.13） |
 
 ---
 
@@ -198,10 +216,11 @@
 | `maestro/flows/18-stats-range-and-scope-hint.yaml` | **时间范围统一 + 统计说明提示符**（看板 / 会话统计 / 会话分析用户页 / 运营面板） | 4 | 是 | ★ 2026-11-24~25 统一轮新增：第一层证明「浏览器真的能打开这四页、点到日期控件、面板真的展开」（判据全用 `data-testid` ⇒ 与界面语言解耦）。第二层语义对拍在 `maestro/tools/assert-stats-range-picker.mjs`（26 条）与 `maestro/tools/assert-board-op-custom-range.mjs`（5 条：自定义区间 + 7 档位逐个对拍）与 `maestro/tools/assert-board-op-list-deeplink.mjs`（4 条：**列表页** `/admin/board-operational/:dimension` 的 `?start=&end=` **深链**——深链到达后端 / 显示=数据 / 深链优先于 days / 默认 7 天；★ 2026-11-25 第 30 轮新增，★ 列表页并入共享日期组件后这条能力**只有它有** ⇒ 必须有独立证据）。★ **必须经 `maestro/run-stats-range-picker.sh` 跑**（它负责起全新 Chrome、顺延端口、注入凭据与视口，并按 `result.mjs` 的 `mergeExitCodes` 合并三层退出码）。★ **2026-11-25 起默认走「CDP 预置会话」**：runner 在 211 本机现签 JWT ⇒ 注入浏览器 ⇒ **完全不走 UI 登录** ⇒ 因此**不受生产 captcha 闸门约束**（机制与计数清零条件见 §6.4，实现与两态实测表见 §6.5.1）。 |
 | `maestro/flows/19-request-logs-time-ranges.yaml` | **请求日志：切换时间范围后数据正确 ＋ 查询不超时 ＋ 加载态可见**（`/request-logs`） | 1 | 是 | ★ 2026-11-25 request-logs 根修轮新增：第一层证明「真实浏览器能点到八个档位、连续快速切换停在最后选的档、含探测口径、查询按钮与翻页，且每次都是加载收尾 / 有数据 / 无报错」（共享子流程 `_shared/request-logs-range.yaml`）。第二层语义对拍在 `maestro/tools/assert-request-logs-time-ranges.mjs`（请求窗口 == 档位窗口、响应窗口 == 请求窗口、界面 == 响应、被取代的 fetch 被中止、加载态可见有读数、多条件矩阵）。★ **必须经 `maestro/run-request-logs-time-ranges.sh` 跑**（同款预置会话 / 全新 Chrome / `mergeExitCodes`；并按 API 实况决定「今天」档位）。 |
 | `maestro/flows/20-user-role-governance.yaml` | **租户详情页的「变更角色」＋ 非 default 租户不得是超级管理员**（`/tenants/:code`） | 3 | 是 | ★ 2026-11-26 角色治理轮新增（★ **2026-11-26 L135 补登记**：★ 该 flow 落地时漏登记进本表 ★）：在 `acme`（租户内无超管）验「建号下拉里没有超级管理员、且有普通用户」、在 `chenb` 验「变更角色入口存在、可打开、下拉只有租户管理员/普通用户」。★ **该页用 element-plus `<el-select>` ⇒ option 只在展开时渲染 ⇒ 「超级管理员不可见」可以用 `assertNotVisible` 干净断言**（★ 与 `21` 的口径**相反** ★）。 |
-| `maestro/flows/21-users-page-role-governance.yaml` | **平台级用户目录页（`/users`）的「变更角色」入口可达性** | 1 | 是 | ★ 2026-11-26 L135 补真机覆盖轮新增：★ 用户诉求「**在用户管理中**增加变更角色功能」落在 `/users`（★ `router.ts:310` ⇒ `UsersView.vue` ★），而上一轮的真机证据只在租户详情页 ⇒ ★ 本 flow 补上这一页。★ ★ **该页用原生 `<select>` ⇒ option 常驻 DOM ⇒ 「超级管理员不可见」在该页是【恒红的假门】**（★ 必然被筛选区角色下拉的 option 命中 ★）⇒ ★★ **控件级断言改由 `maestro/tools/assert-users-role-options.mjs` 承担**（★ 读该 select 的 **option 集合**、★ 并用「同一控件在两个租户上得出相反结果」互为对照 ★）；★ 本 flow **只管真实鼠标可达性**（页能开 / 按钮能点 / 弹窗能开 / 「普通用户」在界面上真的可见 / 保存按钮在）。★ **必须经 `maestro/run-users-role-governance.sh` 跑**（三层合并：flow ＋ 探针 ＋ 探针 `--negate` 自证层）。★ **2026-11-26 改写：默认走「CDP 预置会话」**（runner 在 211 本机现签 JWT `maestro/tools/mint-jwt-token.py` ⇒ 注入浏览器 ⇒ **完全不走 UI 登录** ⇒ 不受生产 captcha 闸门约束；机制与计数清零条件见 §6.4）。 |
+| `maestro/flows/21-users-page-role-governance.yaml` | **平台级用户目录页（`/users`）的「变更角色」入口可达性** | 1 | 是 | ★ 2026-11-26 L135 补真机覆盖轮新增：★ 用户诉求「**在用户管理中**增加变更角色功能」落在 `/users`（★ `router.ts:323` ⇒ `UsersView.vue` ★），而上一轮的真机证据只在租户详情页 ⇒ ★ 本 flow 补上这一页。★ ★ **该页用原生 `<select>` ⇒ option 常驻 DOM ⇒ 「超级管理员不可见」在该页是【恒红的假门】**（★ 必然被筛选区角色下拉的 option 命中 ★）⇒ ★★ **控件级断言改由 `maestro/tools/assert-users-role-options.mjs` 承担**（★ 读该 select 的 **option 集合**、★ 并用「同一控件在两个租户上得出相反结果」互为对照 ★）；★ 本 flow **只管真实鼠标可达性**（页能开 / 按钮能点 / 弹窗能开 / 「普通用户」在界面上真的可见 / 保存按钮在）。★ **必须经 `maestro/run-users-role-governance.sh` 跑**（三层合并：flow ＋ 探针 ＋ 探针 `--negate` 自证层）。★ **2026-11-26 改写：默认走「CDP 预置会话」**（runner 在 211 本机现签 JWT `maestro/tools/mint-jwt-token.py` ⇒ 注入浏览器 ⇒ **完全不走 UI 登录** ⇒ 不受生产 captcha 闸门约束；机制与计数清零条件见 §6.4）。 |
+| `maestro/flows/16-three-tier-quota-verification.yaml` | **三级配额制（组织 / 用户钱包 ＋ 租户额度列）**（`/tenants`、`/orgs`） | 2 | 是 | ★ 2026-11-27 L138 轮交付验收新增（★ **补登记**：★ 该 flow 落地时**没有**登记进本表 ★）：验 admin 登录、`/tenants` 列表带「余额 / 信用额度」列、`/orgs` 组织管理列表页可达（导航入口 + 「新建组织」按钮在位）、并**从列表页点进**组织详情页（钱包卡 + 成员表 + 调整表单）。openLink 步数 3（`/?login=1`、`/tenants`、`/orgs`×2）。★ **详情页 `/orgs/:orgId` 只能从列表页点击到达** ⇒ 该动态段路由**未被任何 flow 的 `openLink` 直接打开** ⇒ 见 §3.13。 |
 | `maestro/flows/_shared/login.yaml` | 共享登录流 | 1（`/login`） | — | 被其它 flow 用 `runFlow` 调 |
 
-合计：**运行时路由 136 条**（§1.1 口径）。
+合计：**运行时路由 141 条**（§1.1 口径）。
 
 > ★ **2026-11-20 订正（会话分析前端交付轮）**：原记「**112 条路由 = 112 条在 11 个功能 flow 里**
 >   + 1 条 `/login` 在共享登录流里」——**已不成立**，两个原因：
@@ -234,14 +253,14 @@ router.ts 里 `meta.public === true` 的页面 + 4 条 `/customer/*` 重定向 +
 | `/` | 否（公开） | `01-public-guest.yaml` | 把公司里所有大模型调用，收进一个能管、能查、能关的入口 | web/src/views/LandingView.vue:100 → locale landing.title |
 | `/bootstrap` | 否（公开） | `01-public-guest.yaml` | 本地网关安装激活 | web/src/views/bootstrap/BootstrapWizardView.vue:432 |
 | `/customer/update-activate` | 否（公开） | `01-public-guest.yaml` | 更新与激活 | web/src/views/lifecycle/UpdateActivateView.vue:339 → locale nav.item.updateActivate |
-| `/customer/site` | 否（公开）（重定向到 `/customer/update-activate`，守卫按目标路由的 meta 判） | `01-public-guest.yaml` | 更新与激活 | router.ts:343 → /customer/update-activate（断言落在 /customer/update-activate 页面）；web/src/views/lifecycle/UpdateActivateView.vue:339 → locale nav.item.updateActivate |
-| `/customer/activate` | 否（公开）（重定向到 `/customer/update-activate`，守卫按目标路由的 meta 判） | `01-public-guest.yaml` | 更新与激活 | router.ts:344 → /customer/update-activate（断言落在 /customer/update-activate 页面）；web/src/views/lifecycle/UpdateActivateView.vue:339 → locale nav.item.updateActivate |
-| `/customer/license` | 否（公开）（重定向到 `/customer/update-activate`，守卫按目标路由的 meta 判） | `01-public-guest.yaml` | 更新与激活 | router.ts:345 → /customer/update-activate（断言落在 /customer/update-activate 页面）；web/src/views/lifecycle/UpdateActivateView.vue:339 → locale nav.item.updateActivate |
-| `/customer/agreement` | 否（公开）（重定向到 `/customer/update-activate`，守卫按目标路由的 meta 判） | `01-public-guest.yaml` | 更新与激活 | router.ts:346 → /customer/update-activate（断言落在 /customer/update-activate 页面）；web/src/views/lifecycle/UpdateActivateView.vue:339 → locale nav.item.updateActivate |
+| `/customer/site` | 否（公开）（重定向到 `/customer/update-activate`，守卫按目标路由的 meta 判） | `01-public-guest.yaml` | 更新与激活 | router.ts:470 → /customer/update-activate（断言落在 /customer/update-activate 页面）；web/src/views/lifecycle/UpdateActivateView.vue:339 → locale nav.item.updateActivate |
+| `/customer/activate` | 否（公开）（重定向到 `/customer/update-activate`，守卫按目标路由的 meta 判） | `01-public-guest.yaml` | 更新与激活 | router.ts:471 → /customer/update-activate（断言落在 /customer/update-activate 页面）；web/src/views/lifecycle/UpdateActivateView.vue:339 → locale nav.item.updateActivate |
+| `/customer/license` | 否（公开）（重定向到 `/customer/update-activate`，守卫按目标路由的 meta 判） | `01-public-guest.yaml` | 更新与激活 | router.ts:472 → /customer/update-activate（断言落在 /customer/update-activate 页面）；web/src/views/lifecycle/UpdateActivateView.vue:339 → locale nav.item.updateActivate |
+| `/customer/agreement` | 否（公开）（重定向到 `/customer/update-activate`，守卫按目标路由的 meta 判） | `01-public-guest.yaml` | 更新与激活 | router.ts:473 → /customer/update-activate（断言落在 /customer/update-activate 页面）；web/src/views/lifecycle/UpdateActivateView.vue:339 → locale nav.item.updateActivate |
 | `/customer/offline-activation` | 否（公开） | `01-public-guest.yaml` | 离线激活 | web/src/views/lifecycle/OfflineActivationView.vue:126 |
 | `/maintain` | 否（公开） | `01-public-guest.yaml` | 503 · 运维平台不可用 | web/src/views/MaintainUnavailableView.vue:41 |
 | `/maintain/:pathMatch(.*)*` | 否（公开） | `01-public-guest.yaml` | 503 · 运维平台不可用 | web/src/views/MaintainUnavailableView.vue:41 |
-| `/:pathMatch(.*)*` | 否（公开）（重定向到 `/`，守卫按目标路由的 meta 判） | `01-public-guest.yaml` | 把公司里所有大模型调用，收进一个能管、能查、能关的入口 | router.ts:374 → /（断言落在 / 页面）；web/src/views/LandingView.vue:100 → locale landing.title |
+| `/:pathMatch(.*)*` | 否（公开）（重定向到 `/`，守卫按目标路由的 meta 判） | `01-public-guest.yaml` | 把公司里所有大模型调用，收进一个能管、能查、能关的入口 | router.ts:501 → /（断言落在 / 页面）；web/src/views/LandingView.vue:100 → locale landing.title |
 
 ### 3.2 `02-overview-live.yaml` — 总览 / 实时拓扑 / 接入引导
 
@@ -265,7 +284,7 @@ providerConsole 与 platformOps 档的供应商、模型目录、定价、免费
 | `/providers` | 是 · super_admin / default 租户 tenant_admin | `03-providers-models.yaml` | 供应商管理 | web/src/views/ProvidersView.vue:879 → locale providers.page.title |
 | `/providers/:id` | 是 · super_admin / default 租户 tenant_admin | `03-providers-models.yaml` | 供应商名称（Name） | web/src/views/provider-detail/SettingsTab.vue:304 |
 | `/models` | 是 · super_admin + default 租户 | `03-providers-models.yaml` | 模型与目录 | web/src/views/ModelsView.vue:834 → locale models.page.title |
-| `/catalog` | 是 · super_admin + default 租户（重定向到 `/models`，守卫按目标路由的 meta 判） | `03-providers-models.yaml` | 模型与目录 | router.ts:220 → /models（断言落在 /models 页面）；web/src/views/ModelsView.vue:834 → locale models.page.title |
+| `/catalog` | 是 · super_admin + default 租户（重定向到 `/models`，守卫按目标路由的 meta 判） | `03-providers-models.yaml` | 模型与目录 | router.ts:281 → /models（断言落在 /models 页面）；web/src/views/ModelsView.vue:834 → locale models.page.title |
 | `/model-pricing` | 是 · super_admin + default 租户 | `03-providers-models.yaml` | 定价管理 | web/src/views/StandardModelPricingView.vue:499 → locale standardModelPricing.page.title |
 | `/pricing` | 是 · super_admin + default 租户 | `03-providers-models.yaml` | 成本价格 | web/src/views/PricingManagementView.vue:4 → locale pricingManagement.page.title |
 | `/free-pool` | 是 · super_admin | `03-providers-models.yaml` | 写入免费池凭据（加密存 DB） | web/src/views/FreePoolView.vue:749 → locale freePool.keyForm.title |
@@ -286,11 +305,11 @@ providerConsole 与 platformOps 档的供应商、模型目录、定价、免费
 | `/tenant/pricing` | 是 · 任意登录用户 | `04-tenants-portal.yaml` | 套餐与充值 | web/src/views/tenant/MaaSPricingView.vue:24 → locale tenants.pricing.title |
 | `/tenant/orders/:id` | 是 · 任意登录用户 | `04-tenants-portal.yaml` | 订单支付 | web/src/views/tenant/MaaSOrderView.vue:103 → locale tenants.order.title |
 | `/tenant/usage` | 是 · 任意登录用户 | `04-tenants-portal.yaml` | 积分流水 | web/src/views/tenant/MaaSUsageView.vue:354 → locale tenants.usage.ledgerTitle |
-| `/maas/models` | 是 · 任意登录用户（重定向到 `/tenant/models`，守卫按目标路由的 meta 判） | `04-tenants-portal.yaml` | 标准模型 | router.ts:272 → /tenant/models（断言落在 /tenant/models 页面）；web/src/views/tenant/TenantModelsView.vue:24 → locale tenantModels.page.title |
-| `/maas/account` | 是 · 任意登录用户（重定向到 `/tenant/account`，守卫按目标路由的 meta 判） | `04-tenants-portal.yaml` | 我的账户 | router.ts:273 → /tenant/account（断言落在 /tenant/account 页面）；web/src/views/tenant/MaaSAccountView.vue:29 → locale tenants.account.title |
-| `/maas/pricing` | 是 · 任意登录用户（重定向到 `/tenant/pricing`，守卫按目标路由的 meta 判） | `04-tenants-portal.yaml` | 套餐与充值 | router.ts:274 → /tenant/pricing（断言落在 /tenant/pricing 页面）；web/src/views/tenant/MaaSPricingView.vue:24 → locale tenants.pricing.title |
-| `/maas/orders/:id` | 是 · 任意登录用户（重定向到 `/tenant/orders/:id`，守卫按目标路由的 meta 判） | `04-tenants-portal.yaml` | 订单支付 | router.ts:275 → /tenant/orders/:id（断言落在 /tenant/orders/:id 页面）；web/src/views/tenant/MaaSOrderView.vue:103 → locale tenants.order.title |
-| `/maas/usage` | 是 · 任意登录用户（重定向到 `/tenant/usage`，守卫按目标路由的 meta 判） | `04-tenants-portal.yaml` | 积分流水 | router.ts:276 → /tenant/usage（断言落在 /tenant/usage 页面）；web/src/views/tenant/MaaSUsageView.vue:354 → locale tenants.usage.ledgerTitle |
+| `/maas/models` | 是 · 任意登录用户（重定向到 `/tenant/models`，守卫按目标路由的 meta 判） | `04-tenants-portal.yaml` | 标准模型 | router.ts:337 → /tenant/models（断言落在 /tenant/models 页面）；web/src/views/tenant/TenantModelsView.vue:24 → locale tenantModels.page.title |
+| `/maas/account` | 是 · 任意登录用户（重定向到 `/tenant/account`，守卫按目标路由的 meta 判） | `04-tenants-portal.yaml` | 我的账户 | router.ts:338 → /tenant/account（断言落在 /tenant/account 页面）；web/src/views/tenant/MaaSAccountView.vue:29 → locale tenants.account.title |
+| `/maas/pricing` | 是 · 任意登录用户（重定向到 `/tenant/pricing`，守卫按目标路由的 meta 判） | `04-tenants-portal.yaml` | 套餐与充值 | router.ts:339 → /tenant/pricing（断言落在 /tenant/pricing 页面）；web/src/views/tenant/MaaSPricingView.vue:24 → locale tenants.pricing.title |
+| `/maas/orders/:id` | 是 · 任意登录用户（重定向到 `/tenant/orders/:id`，守卫按目标路由的 meta 判） | `04-tenants-portal.yaml` | 订单支付 | router.ts:340 → /tenant/orders/:id（断言落在 /tenant/orders/:id 页面）；web/src/views/tenant/MaaSOrderView.vue:103 → locale tenants.order.title |
+| `/maas/usage` | 是 · 任意登录用户（重定向到 `/tenant/usage`，守卫按目标路由的 meta 判） | `04-tenants-portal.yaml` | 积分流水 | router.ts:341 → /tenant/usage（断言落在 /tenant/usage 页面）；web/src/views/tenant/MaaSUsageView.vue:354 → locale tenants.usage.ledgerTitle |
 
 ### 3.5 `05-routing.yaml` — 路由域
 
@@ -300,25 +319,25 @@ providerConsole 与 platformOps 档的供应商、模型目录、定价、免费
 |---|---|---|---|---|
 | `/routing-v2` | 是 · super_admin | `05-routing.yaml` | 路由全景 | web/src/views/RoutingDashboardView.vue:981 → locale routing.dashboard.title |
 | `/routing-v2/credentials` | 是 · 任意登录用户 | `05-routing.yaml` | 凭据监控 | web/src/views/CredentialMonitorView.vue:209 → locale credentialMonitor.page.title |
-| `/probe-health` | 是 · 任意登录用户（重定向到 `/routing-v2/credentials`，守卫按目标路由的 meta 判） | `05-routing.yaml` | 探测健康度 | router.ts:226 → /routing-v2/credentials（断言落在 /routing-v2/credentials 页面）；web/src/views/probe/ProbeHealthPanel.vue:329 → locale probeHealth.title |
+| `/probe-health` | 是 · 任意登录用户（重定向到 `/routing-v2/credentials`，守卫按目标路由的 meta 判） | `05-routing.yaml` | 探测健康度 | router.ts:287 → /routing-v2/credentials（断言落在 /routing-v2/credentials 页面）；web/src/views/probe/ProbeHealthPanel.vue:329 → locale probeHealth.title |
 | `/probe-health/detail` | 是 · super_admin | `05-routing.yaml` | 输入价 | web/src/views/ProbeHealthDetailView.vue:540 |
 | `/routing-v2/work-types` | 是 · super_admin | `05-routing.yaml` | 工作类型列表 | web/src/views/WorkTypesView.vue:834 → locale workTypes.list.title |
 | `/routing-v2/work-types/settings` | 是 · super_admin | `05-routing.yaml` | 工作类型列表 | web/src/views/WorkTypesView.vue:834 → locale workTypes.list.title |
 | `/routing-v2/work-types/:key` | 是 · super_admin | `05-routing.yaml` | 工作类型列表 | web/src/views/WorkTypesView.vue:834 → locale workTypes.list.title |
 | `/routing-v2/auto-ops` | 是 · 任意登录用户 | `05-routing.yaml` | AUTO 路由运营 | web/src/views/AutoRoutingOpsView.vue:144 → locale autoOps.title |
-| `/routing-v2/annotations` | 是 · 任意登录用户（重定向到 `/routing-v2/auto-ops`，守卫按目标路由的 meta 判） | `05-routing.yaml` | 标注工作台 | router.ts:239 → /routing-v2/auto-ops（断言落在 /routing-v2/auto-ops 页面）；web/src/views/AutoRoutingOpsView.vue:113 → locale autoOps.tab.annotate |
-| `/routing-v2/annotations/stats` | 是 · 任意登录用户（重定向到 `/routing-v2/auto-ops`，守卫按目标路由的 meta 判） | `05-routing.yaml` | 标注统计 | router.ts:240 → /routing-v2/auto-ops（断言落在 /routing-v2/auto-ops 页面）；web/src/views/AutoRoutingOpsView.vue:114 → locale autoOps.tab.stats |
-| `/routing-v2/task-profile` | 是 · 任意登录用户（重定向到 `/routing-v2/auto-ops`，守卫按目标路由的 meta 判） | `05-routing.yaml` | 任务档案 | router.ts:247 → /routing-v2/auto-ops（断言落在 /routing-v2/auto-ops 页面）；web/src/views/AutoRoutingOpsView.vue:118 → locale autoOps.tab.profiles |
-| `/routing-v2/auto-tuning` | 是 · 任意登录用户（重定向到 `/routing-v2/auto-ops`，守卫按目标路由的 meta 判） | `05-routing.yaml` | 调参审批 | router.ts:248 → /routing-v2/auto-ops（断言落在 /routing-v2/auto-ops 页面）；web/src/views/AutoRoutingOpsView.vue:119 → locale autoOps.tab.tuning |
+| `/routing-v2/annotations` | 是 · 任意登录用户（重定向到 `/routing-v2/auto-ops`，守卫按目标路由的 meta 判） | `05-routing.yaml` | 标注工作台 | router.ts:300 → /routing-v2/auto-ops（断言落在 /routing-v2/auto-ops 页面）；web/src/views/AutoRoutingOpsView.vue:113 → locale autoOps.tab.annotate |
+| `/routing-v2/annotations/stats` | 是 · 任意登录用户（重定向到 `/routing-v2/auto-ops`，守卫按目标路由的 meta 判） | `05-routing.yaml` | 标注统计 | router.ts:301 → /routing-v2/auto-ops（断言落在 /routing-v2/auto-ops 页面）；web/src/views/AutoRoutingOpsView.vue:114 → locale autoOps.tab.stats |
+| `/routing-v2/task-profile` | 是 · 任意登录用户（重定向到 `/routing-v2/auto-ops`，守卫按目标路由的 meta 判） | `05-routing.yaml` | 任务档案 | router.ts:308 → /routing-v2/auto-ops（断言落在 /routing-v2/auto-ops 页面）；web/src/views/AutoRoutingOpsView.vue:118 → locale autoOps.tab.profiles |
+| `/routing-v2/auto-tuning` | 是 · 任意登录用户（重定向到 `/routing-v2/auto-ops`，守卫按目标路由的 meta 判） | `05-routing.yaml` | 调参审批 | router.ts:309 → /routing-v2/auto-ops（断言落在 /routing-v2/auto-ops 页面）；web/src/views/AutoRoutingOpsView.vue:119 → locale autoOps.tab.tuning |
 | `/routing-policy` | 是 · super_admin | `05-routing.yaml` | 路由策略 | web/src/views/RoutingPolicyView.vue:153 → locale routing.policy.title |
-| `/routing` | 是 · super_admin（重定向到 `/routing-v2`，守卫按目标路由的 meta 判） | `05-routing.yaml` | 路由全景 | router.ts:281 → /routing-v2（断言落在 /routing-v2 页面）；web/src/views/RoutingDashboardView.vue:981 → locale routing.dashboard.title |
+| `/routing` | 是 · super_admin（重定向到 `/routing-v2`，守卫按目标路由的 meta 判） | `05-routing.yaml` | 路由全景 | router.ts:347 → /routing-v2（断言落在 /routing-v2 页面）；web/src/views/RoutingDashboardView.vue:981 → locale routing.dashboard.title |
 | `/routing-overview` | 是 · super_admin + default 租户 | `05-routing.yaml` | 模型路由全景 | web/src/views/RoutingOverviewView.vue:255 → locale routing.overview.title |
 | `/routing-decisions` | 是 · super_admin + default 租户 | `05-routing.yaml` | 路由决策日志 | web/src/views/DecisionsView.vue:320 → locale decisionsView.title |
 | `/correlations` | 是 · super_admin | `05-routing.yaml` | Auto-Route 关联分析 (Correlations) | web/src/views/CorrelationsView.vue:261 → locale correlations.title |
 | `/routing/overrides` | 是 · super_admin | `05-routing.yaml` | 路由覆盖 (Routing Overrides) | web/src/views/RoutingOverrideView.vue:194 → locale routingOverride.title |
 | `/routing/overrides/audit` | 是 · super_admin | `05-routing.yaml` | 路由覆盖审计 | web/src/views/RoutingAuditView.vue:202 → locale routingAudit.title |
 | `/quality-correlations` | 是 · super_admin | `05-routing.yaml` | 质量关联分析 | web/src/views/QualityCorrelationsView.vue:186 → locale qualityCorrelations.title |
-| `/system-monitor` | 是 · 任意登录用户（重定向到 `/dashboard`，守卫按目标路由的 meta 判） | `05-routing.yaml` | 仪表盘 | router.ts:230 → /dashboard（断言落在 /dashboard 页面）；web/src/views/DashboardViewV2.vue:97 → locale dashboard.title |
+| `/system-monitor` | 是 · 任意登录用户（重定向到 `/dashboard`，守卫按目标路由的 meta 判） | `05-routing.yaml` | 仪表盘 | router.ts:291 → /dashboard（断言落在 /dashboard 页面）；web/src/views/DashboardViewV2.vue:97 → locale dashboard.title |
 | `/dispatch/waterfall` | 是 · super_admin + default 租户 | `05-routing.yaml` | 队列瀑布图 | web/src/views/DispatchWaterfallView.vue:122 |
 
 ### 3.6 `06-keys-requests.yaml` — 密钥 / 请求日志 / 会话分析
@@ -389,11 +408,11 @@ API 密钥、请求日志与全屏请求详情、用户/客户端/任务画像�
 
 | 路由 path | 需要登录 | flow 文件 | 断言点（可见文案） | 源码位置 |
 |---|---|---|---|---|
-| `/ops/licenses` | 是 · 任意登录用户（无 meta ⇒ 守卫要求登录） | `09-ops-maintain.yaml` | 更新与激活 | router.ts:354 → /customer/update-activate（断言落在 /customer/update-activate 页面）；web/src/views/lifecycle/UpdateActivateView.vue:339 → locale nav.item.updateActivate |
-| `/ops/faults` | 是 · 任意登录用户（无 meta ⇒ 守卫要求登录） | `09-ops-maintain.yaml` | 更新与激活 | router.ts:355 → /customer/update-activate（断言落在 /customer/update-activate 页面）；web/src/views/lifecycle/UpdateActivateView.vue:339 → locale nav.item.updateActivate |
-| `/ops/autoupdate` | 是 · 任意登录用户（无 meta ⇒ 守卫要求登录） | `09-ops-maintain.yaml` | 更新与激活 | router.ts:356 → /customer/update-activate（断言落在 /customer/update-activate 页面）；web/src/views/lifecycle/UpdateActivateView.vue:339 → locale nav.item.updateActivate |
-| `/ops/center` | 是 · 任意登录用户（无 meta ⇒ 守卫要求登录） | `09-ops-maintain.yaml` | 更新与激活 | router.ts:357 → /customer/update-activate（断言落在 /customer/update-activate 页面）；web/src/views/lifecycle/UpdateActivateView.vue:339 → locale nav.item.updateActivate |
-| `/ops` | 是 · 任意登录用户（无 meta ⇒ 守卫要求登录） | `09-ops-maintain.yaml` | 更新与激活 | router.ts:358 → /customer/update-activate（断言落在 /customer/update-activate 页面）；web/src/views/lifecycle/UpdateActivateView.vue:339 → locale nav.item.updateActivate |
+| `/ops/licenses` | 是 · 任意登录用户（无 meta ⇒ 守卫要求登录） | `09-ops-maintain.yaml` | 更新与激活 | router.ts:481 → /customer/update-activate（断言落在 /customer/update-activate 页面）；web/src/views/lifecycle/UpdateActivateView.vue:339 → locale nav.item.updateActivate |
+| `/ops/faults` | 是 · 任意登录用户（无 meta ⇒ 守卫要求登录） | `09-ops-maintain.yaml` | 更新与激活 | router.ts:482 → /customer/update-activate（断言落在 /customer/update-activate 页面）；web/src/views/lifecycle/UpdateActivateView.vue:339 → locale nav.item.updateActivate |
+| `/ops/autoupdate` | 是 · 任意登录用户（无 meta ⇒ 守卫要求登录） | `09-ops-maintain.yaml` | 更新与激活 | router.ts:483 → /customer/update-activate（断言落在 /customer/update-activate 页面）；web/src/views/lifecycle/UpdateActivateView.vue:339 → locale nav.item.updateActivate |
+| `/ops/center` | 是 · 任意登录用户（无 meta ⇒ 守卫要求登录） | `09-ops-maintain.yaml` | 更新与激活 | router.ts:484 → /customer/update-activate（断言落在 /customer/update-activate 页面）；web/src/views/lifecycle/UpdateActivateView.vue:339 → locale nav.item.updateActivate |
+| `/ops` | 是 · 任意登录用户（无 meta ⇒ 守卫要求登录） | `09-ops-maintain.yaml` | 更新与激活 | router.ts:485 → /customer/update-activate（断言落在 /customer/update-activate 页面）；web/src/views/lifecycle/UpdateActivateView.vue:339 → locale nav.item.updateActivate |
 | `/ops/vibecoding` | 是 · super_admin | `09-ops-maintain.yaml` | 更新与激活 | web/src/views/lifecycle/UpdateActivateView.vue:339 → locale nav.item.updateActivate |
 
 ### 3.10 `90-dev-only.yaml` — 仅 dev 构建存在的路由
@@ -409,7 +428,7 @@ router.ts 里 `import.meta.env.DEV` 包裹的三条路由，生产构建不注�
 ### 3.11 `12-live-stage-tree.yaml` — 请求阶段树（`/live2`）
 
 ★ 2026-11-17 新增（owner「打开功能」轮）。`/live2` 此前**没有任何 Maestro 资产** ——
-路由在 `web/src/router.ts:233`、页面在 `web/src/views/LiveStageTreeView.vue`，
+路由在 `web/src/router.ts:260`、页面在 `web/src/views/LiveStageTreeView.vue`，
 但**从没被浏览器打开过** ⇒ 「功能开着」这件事只有源码与菜单配置能证明，没有浏览器证据。
 
 | 路由 path | 需要登录 | flow 文件 | 断言点（可见文案） | 源码位置 |
@@ -449,7 +468,7 @@ node maestro/tools/assert-stage-tree.mjs \
 
 | 路由 path | 需要登录 | flow 文件 | 断言点（data-testid） | 源码位置 |
 |---|---|---|---|---|
-| `/admin/session-analytics` | 是 · 任意登录用户 | `16-session-analytics-system.yaml` | ★ **重定向落点**：Top10 表头 `sa-users-col-rank`（表头出现＝数据到位）+ `sa-page-users` / `sa-range-label` / `sa-refresh-btn` / `sa-top5-section` / `sa-users-table` | web/src/views/admin/session-analytics/SessionAnalyticsUsersView.vue（★ 路由 `web/src/router.ts:373` 重定向到 `/admin/session-analytics/users/overview` —— ★ ★ 2026-11-23 L30 轮·补②④：★ L14 轮把整合页迁到 `/users/overview` 后、★ 本重定向随之改指，★ **旧 URL 的行为与 L14 之前一致**、★ 且 `16-session-analytics-system.yaml` 的 3 条断言恢复可达） |
+| `/admin/session-analytics` | 是 · 任意登录用户 | `16-session-analytics-system.yaml` | ★ **重定向落点**：Top10 表头 `sa-users-col-rank`（表头出现＝数据到位）+ `sa-page-users` / `sa-range-label` / `sa-refresh-btn` / `sa-top5-section` / `sa-users-table` | web/src/views/admin/session-analytics/SessionAnalyticsUsersView.vue（★ 路由 `web/src/router.ts:407` 重定向到 `/admin/session-analytics/users/overview` —— ★ ★ 2026-11-23 L30 轮·补②④：★ L14 轮把整合页迁到 `/users/overview` 后、★ 本重定向随之改指，★ **旧 URL 的行为与 L14 之前一致**、★ 且 `16-session-analytics-system.yaml` 的 3 条断言恢复可达） |
 | `/admin/session-analytics/user-ranking` | 是 · 任意登录用户 | `16-session-analytics-system.yaml` | 排名列头 `sa-user-ranking-col-rank` + `sa-page-user-ranking` / `sa-user-ranking-filters` | web/src/views/admin/session-analytics/SessionAnalyticsUserRankingView.vue |
 | `/admin/session-analytics/user-ranking/:owner` | 是 · 任意登录用户 | `16-session-analytics-system.yaml` | 指标卡 `sa-metric-rank`（+ `sa-user-detail-identity` / `sa-back-btn` / `sa-metric-session-count`） | web/src/views/admin/session-analytics/SessionAnalyticsUserDetailView.vue |
 | `/admin/session-analytics/agent-ranking` | 是 · 任意登录用户 | `16-session-analytics-system.yaml` | 排名列头 `sa-agent-ranking-col-rank` + `sa-page-agent-ranking` | web/src/views/admin/session-analytics/SessionAnalyticsAgentRankingView.vue |
@@ -466,7 +485,7 @@ node maestro/tools/assert-stage-tree.mjs \
   —— 对拍基准是**页面自己收到的那份响应**（CDP Network 域 + getResponseBody），
   而不是探针另发一次 API（活流量下必然假红）⇒ 严格相等、无需容差。
 
-### 3.13 已知缺口：**未被任何 flow 的 `openLink` 直接打开**的 21 条路由
+### 3.13 已知缺口：**未被任何 flow 的 `openLink` 直接打开**的 24 条路由
 
 ★ 2026-11-23（L10 复核轮）补记。清单由
   `node maestro/tools/audit-route-coverage.mjs` 实测产出（**可复跑**），
@@ -474,13 +493,25 @@ node maestro/tools/assert-stage-tree.mjs \
 
 ★ ★ **本清单的条数随树走**（可复跑 ⇒ 必然如此）：
   基准提交 `bd8d39757` 时是 **15** 条 → L10 首轮回填时是 **18** 条
-  → 2026-11-23 复核轮（上游 `41fb572f3` 新增团队层级管理 2 条）是 **20** 条。
+  → 2026-11-23 复核轮（上游 `41fb572f3` 新增团队层级管理 2 条）是 **20** 条
+  → **L14 落地轮**（整合页 `/admin/session-analytics/users/overview`）**21** 条
+  → **2026-11-25**（上游 `11dc125c4` 把 flow `13-session-analytics-users.yaml` 的
+    `openLink` 改指 `/admin/session-analytics/users/overview`
+    ⇒ **该路由从此被直接打开 ⇒ 从本清单移出**；同笔把 flow 06 的 `openLink`
+    改成了**别名** ⇒ `/admin/session-analytics/users` 仍在清单里（**工具不认 `alias`**））
+  → **2026-11-27**（上游 `a7b5c50f0` 加 `/my/sessions`、`/my/usage`，
+    `f735ae995` 放宽 6 条路由的权限位，
+    `4aa482821` 加 `/orgs/:orgId`）**24** 条。
   ⇒ **每次上游加路由，都要重跑本清单** ⇒ `--check` 模式就是为这件事准备的。
 
 ★ ★ **口径边界（先读，否则会误判）**：本清单数的是「**flow 用 `openLink`
   直接打开过**」，**不含「在页面里点击进入」的路由** ⇒
   - 静态工具**无法**判定点击可达性（Maestro 的 `tapOn` 不携带 URL）；
   - ⇒ 被点击进入的路由会**落进本清单**，但它们**其实已被覆盖**。
+  - ⇒ ★ **工具也不认 `alias`**：`/admin/session-analytics/users` 的别名
+    `/admin/session-analytics/user-profiles` 被 `06-keys-requests.yaml`
+    用 `openLink` 打开过 ⇒ **人眼口径已被覆盖**，但**工具口径仍判它未被打开**
+    ⇒ ⇒ ★ **本清单里的「未被打开」≠「没验过」**（这条尤其要记住）。
   ⇒ 本清单按「证据强度」分三档，**不要把 B/C 档当成「完全没验过」**。
   ★ ★ **与 `maestro/L10-uncovered-routes.md` §3.1 的分档关系**：那边分**四档**（A/B/C/D），
     本节把它的 **C 与 D 两档合并**成「C 真实缺口」（并按处置优先级标 P1/P2/P3）
@@ -493,6 +524,7 @@ node maestro/tools/assert-stage-tree.mjs \
 | `/admin/error-playbook/:id` | **B 点击可达（已覆盖）** | flow `17-error-playbook.yaml` §④ 点种子行「鉴权类失败」进入详情页（断「执行留痕时间线」）⇒ **已被覆盖**，只是没走 `openLink` ⇒ 工具看不见 |
 | `/admin/analytics/:dimension/:id` | **B 点击可达（已覆盖）** | 运营看板列表行点击深链进入（`config/analyticsRegistry.ts` 的 `detailPath`；见 `navCoverage.test.ts` 的孤儿登记）⇒ 静态不可判定 |
 | `/admin/board-operational/:dimension` | **B 点击可达（待证）** | 运营看板各维度完整列表页；由看板内跳转进入 ⇒ 静态不可判定，**建议人工确认一次** |
+| `/admin/session-analytics/users` | **B 别名可达（已覆盖）** | ★ **2026-11-27 口径**：该路由带 `alias: '/admin/session-analytics/user-profiles'`（`router.ts:370`）⇒ flow `06-keys-requests.yaml` 用 `openLink` 打开的是**那个别名** ⇒ ★ **工具不认 `alias`** ⇒ 人眼口径**已被覆盖**、工具口径仍判未打开 ⇒ ★ 与 B 档同类 |
 | `/login` | C **真实缺口** | 共享登录流走 `openLink: ${BASE_URL}/?login=1`（首页登录弹层）⇒ **`/login` 这条路由本身从未被直接打开过** ⇒ 「登录弹层能用」与「登录页能打开」是两条独立断言 |
 | `/admin/pi-analysis` | C 真实缺口 | P1（super 档 + 运行时可用性闸门） |
 | `/admin/self-update` | C 真实缺口 | P1（super 档） |
@@ -503,9 +535,10 @@ node maestro/tools/assert-stage-tree.mjs \
 | `/admin/plugin-settings` | C 真实缺口 | P3（super 档；菜单归属待产品确认） |
 | `/simple/keys` / `/tenant/bills` | C 真实缺口 | P3（简易模式密钥签发 / 月账单） |
 | `/operations/price-compare` | C 真实缺口 | P3（重定向到 `/model-pricing` ⇒ 只需断言「跳转到位」） |
+| `/my/sessions` / `/my/usage` | C 真实缺口 | P2（★ **2026-11-27 上游 `a7b5c50f0`「P2 frontend UI views — MySessionsView + MyUsageView」新增**；★ 两条都带 `meta: { requiresAuth: true }`、★ `appNav.ts` 的「请求与会话」组**有菜单入口** ⇒ ★ 属「菜单挂了就该有 flow」的形态 ⇒ ★ 但**没有任何 flow 打开过**） |
 | `/admin/teams` | C 真实缺口 | P3（★ 2026-11-23 上游 `41fb572f3`「团队层级管理前端切片落地」新增；`appNav.ts` **无菜单入口** ⇒ 上游自己已在 `web/src/config/navCoverage.test.ts` 把它登记为**孤儿路由**（菜单归属待产品确认）⇒ 与 `/admin/plugin-settings` 同族口径） |
 | `/admin/teams/:id` | C 真实缺口 | P3（★ 详情页**只能从列表页点击**到达（上游注释：详情页用路径字面量 `/admin/teams/${teamId}`）⇒ 静态工具不可判定；★ 但**列表页本身也没有任何 flow** ⇒ 团队层级这族两条路由**都没有 flow 覆盖**） |
-| `/admin/session-analytics/users/overview` | C **真实缺口** | P2（★ **2026-11-23 L14 落地轮新增**（`router.ts:362`、★ `component: SessionAnalyticsUsersView`、★ `meta.requiresAuth`）⇒ ★ 它是【会话分析整合页】、★ 可从 `appNav.ts` 的菜单点入、★ 但【没有任何 flow 直接打开它】） ⇒ ★ ★ **本行的存在本身就是一次【登记漏项】的证据**：★ 该路由落地时只改了 `router.ts`、★ **`maestro/README.md` 一个字没改** ⇒ ★★ ⇒ `audit-route-coverage.mjs --check` 的 5 条判据当场红（★ 每条都正好差 1）⇒ ★★★ **⇒ 纪律：★ 「新增路由」与「登记路由」是同一件事的两半 —— ★ 只做一半、★ 门会红** |
+| `/orgs/:orgId` | C 真实缺口 | P2（★ **2026-11-27 上游 `4aa482821`「三级配额制 P0 — orgs CRUD/前端」新增**；★ 详情页**只能从列表页 `/orgs` 点击进入**（★ flow `16-three-tier-quota-verification.yaml` 正是**先 `openLink` `/orgs` 再点「平台组」行** ⇒ ⇒ **按本工具的口径它算「未被 `openLink` 直接打开」**、★ 但**人眼口径已被覆盖**）⇒ ★ ★ ⇒ ★ 归 B 档更准、★ 但为与工具输出逐条对齐、★ 此处仍列在 C 档 ⇒ ★ `appNav.ts` **详情页不挂菜单**（只有列表页 `/orgs` 挂）） |
 
 ★ 「缺口」是**事实登记**，不是**红门**：本 README 不对覆盖率判红
   （哪些路由值得写 flow 属产品优先级，见 `maestro/L10-uncovered-routes.md` §3.1）。
@@ -1233,42 +1266,42 @@ Maestro 的 `visible:` 是**全匹配**，且**不 trim**、取的是元素的 `
    （`web/node_modules/vue-router/dist/vue-router.mjs:1282-1296`）。所以 `/customer/site` 等 4 条虽然自己没写 `meta.public`，
    却因为跳到公开的 `/customer/update-activate` 而**不需要登录** —— 这就是它们被放进不登录的 `01-public-guest.yaml` 的原因。
    反过来 `/catalog` 跳 `/models`（`requiresPlatformOps`）、`/routing` 跳 `/routing-v2`（`requiresSuper`）⇒ **需要**登录。
-3. **`/ops/*` 有两条互斥的出路**（`router.ts:488` + `router.ts:117-127`）：
+3. **`/ops/*` 有两条互斥的出路**（`router.ts:613` + `router.ts:165-175`）：
    - Maintain **不可达**（本机独立网关的常态）⇒ 守卫改写到 `/customer/update-activate`；
    - Maintain **可达** ⇒ `window.location.replace('/maintain/ops/*')` 全页跳到 maintain SPA（**不是**网关这个 SPA，断言文案会全部落空）。
    `09-ops-maintain.yaml` 的主断言按「不可达」写（文案「更新与激活」），并额外挂了一条 optional 断言兜住 Maintain 不可用时渲染的
    「503 · 运维平台不可用」。**如果本机起了 maintain，这 5 条要改断言。**
-4. **`/ops/vibecoding` 带 `requiresOpsPlatform`**（`router.ts:359`）⇒ Maintain 不可达时会被守卫改写到 `/customer/update-activate`，
+4. **`/ops/vibecoding` 带 `requiresOpsPlatform`**（`router.ts:486`）⇒ Maintain 不可达时会被守卫改写到 `/customer/update-activate`，
    根本到不了 `VibeCodingView`。同理。
-5. **`/tenant/*` 在「平台运维身份」下必须带 `?tenant=<code>`**（`router.ts:496-502`）：
+5. **`/tenant/*` 在「平台运维身份」下必须带 `?tenant=<code>`**（`router.ts:620-627`）：
    super_admin + default 租户如果不带 `?tenant=`，访问 `/tenant/*` 会被弹回 `/`。
    所以 `04-tenants-portal.yaml` 里这几条都带了 `?tenant=${TENANT_CODE}`。
-6. **软 bootstrap 闸门可能把深链弹到 `/bootstrap`**（`router.ts:382-434`）：
+6. **软 bootstrap 闸门可能把深链弹到 `/bootstrap`**（`router.ts:505-561`）：
    未激活（`localStorage.llmgw_activated !== '1'`）且后端 `/api/system/bootstrap/status` 返回 `activated=false` 时，
    任何路径都会先跳 `/bootstrap?redirect=...`。**首次装机的机器上所有深链都会走进 bootstrap 流程**，
    断言前要先完成激活，或让后端返回 `activated=true`。
-7. **未登录深链不是跳 `/login`，而是跳 `/?login=1&redirect=...`**（`router.ts:465-467`）。
+7. **未登录深链不是跳 `/login`，而是跳 `/?login=1&redirect=...`**（`router.ts:590-592`）。
    这就是登录流走 `/login` → 弹窗这条路径的原因（`LoginView` 自己也会 replace 到 `/?login=1`）。
-8. **404 兜底 `/:pathMatch(.*)*` redirect 到 `/`**（`router.ts:374`）—— 不是 404 页。
+8. **404 兜底 `/:pathMatch(.*)*` redirect 到 `/`**（`router.ts:501`）—— 不是 404 页。
    `01-public-guest.yaml` 里专门有一条用不存在的路径探它，断言落地页 hero 文案。
 9. **`/maintain/:pathMatch(.*)*` 是 glob 兜底**，会吃掉所有 `/maintain/**`；`MaintainUnavailableView` 的标题是
    「503 · 运维平台不可用」（`web/src/views/MaintainUnavailableView.vue:41`）。若 maintain 真的部署了，nginx 直接把 `/maintain/*` 路由给 maintain SPA，这条断言会失效。
-10. **三条 `/dev/*` 路由只在 dev 构建注册**（`router.ts:361-373` 的 `import.meta.env.DEV`）。
+10. **三条 `/dev/*` 路由只在 dev 构建注册**（`router.ts:488-499` 的 `import.meta.env.DEV`）。
    生产构建下访问它们会落到 catch-all ⇒ 断言的是落地页而不是 dev 页。已单独拆到 `90-dev-only.yaml`。
 11. **动态段路由的样例 id 很可能不存在**。这些页面（`/providers/:id`、`/keys/:id`、`/admin/sessions/:id` 等）在 id 不存在时渲染的是**空态/错误态**；
     所以断言一律挑「页面骨架上恒定存在」的文案（页标题、列头、切换按钮），**不挑数据相关的文案**。
     要验数据态就跑 `maestro/run-local.sh` —— 它会用 `resolve-ids.mjs` 解析出的**真 id** 覆盖样例值。
 12. **`/routing-v2/work-types/settings` 和 `/routing-v2/work-types/:key` 与 `/routing-v2/work-types` 是同一个组件**
-    （`router.ts:231-233`，都是 `WorkTypesView`）⇒ 三条断言点相同，这是事实，不是漏写。
+    （`router.ts:292-294`，都是 `WorkTypesView`）⇒ 三条断言点相同，这是事实，不是漏写。
 13. **`/routing-v2/annotations`（含 `/stats`）、`/routing-v2/task-profile`、`/routing-v2/auto-tuning` 四个旧路由**
-    都 redirect 到 `/routing-v2/auto-ops` 的不同 `?tab=`（`router.ts:239-248`）。
+    都 redirect 到 `/routing-v2/auto-ops` 的不同 `?tab=`（`router.ts:300-309`）。
     非 super_admin 深链 `?tab=profiles|tuning` 会被页内 `normalizeTab` 弹回标注页签 ⇒ 断言用的是**页签文案**（标注工作台/标注统计/任务档案/调参审批），
     这正好能区分「跳对了且 tab 也对」。
-14. **`/probe-health` redirect 到 `/routing-v2/credentials?tab=probe-health`**（`router.ts:226`），
+14. **`/probe-health` redirect 到 `/routing-v2/credentials?tab=probe-health`**（`router.ts:287`），
     而「探测健康」页签**只有 super_admin 看得到**（`web/src/views/CredentialMonitorWithTabs.vue:33-36`）。
     非 super 会被 `normalizeTab` 弹回「列表视图」⇒ 断言「探测健康度」会失败。用 super_admin 账号跑。
-15. **`/admin/usage-trends` 带 `meta.fillViewport`**（`router.ts:317`）⇒ 该页铺满主区、不走普通容器，布局与其它页不同。
-16. **未登录时 `isAuthed()` 还有 localStorage 兜底**（`router.ts:129-147` 读 `llmgw_user_info`）：
+15. **`/admin/usage-trends` 带 `meta.fillViewport`**（`router.ts:418`）⇒ 该页铺满主区、不走普通容器，布局与其它页不同。
+16. **未登录时 `isAuthed()` 还有 localStorage 兜底**（`router.ts:186-190` 读 `llmgw_user_info`）：
     localStorage 里有旧的 `role`+`id` 但 cookie 已过期时，前端守卫会放行、而后端 API 返 401。
     看到「页面进去了但全是错误态」先怀疑会话过期，别怀疑路由。
 

@@ -29,21 +29,21 @@ node maestro/tools/audit-route-coverage.mjs --router=<path>  # 复核历史口�
 
 | 指标 | 数值 | README §1.1 的同口径值 |
 |---|---|---|
-| `router.ts` 路由对象数（AST 提取，含 dev-only 条件展开） | **132** | **132** ✔（★ 2026-11-23 L14 落地轮后已再次回填一致） |
+| `router.ts` 路由对象数（AST 提取，含 dev-only 条件展开） | **136** | **136** ✔（★ 2026-11-27 回填一致：上游 `a7b5c50f0` 加 2 条、`4aa482821` 加 2 条） |
 | `externalMaintainRedirect(...)` 调用 | **5** | 5 ✔ |
-| **运行时路由总数** | **137** | **137** ✔ |
+| **运行时路由总数** | **141** | **141** ✔ |
 | 纯 redirect 路由 | **20** | 20 ✔ |
-| 带命名动态段（不含 glob 兜底） | **23** | **23** ✔ |
+| 带命名动态段（不含 glob 兜底） | **24** | **24** ✔ |
 | glob 兜底 | **2** | 2 ✔ |
 | 不需要登录 | **17** | 17 ✔ |
-| 需要登录 | **120** | **120** ✔ |
-| 权限档（任意登录 / super / platformOps / providerConsole） | **57 / 50 / 11 / 2** | **57 / 50 / 11 / 2** ✔ |
-| flow 里 `openLink:` 步数（全部 flow） | **186** | — |
-| README §3 已登记的路由数 | **115** | — |
-| **已被 flow 打开过的路由** | **116** | — |
-| **未被任何 flow 打开的路由** | **21** | — |
+| 需要登录 | **124** | **124** ✔ |
+| 权限档（任意登录 / super / platformOps / providerConsole） | **66 / 46 / 10 / 2** | **66 / 46 / 10 / 2** ✔ |
+| flow 里 `openLink:` 步数（全部 flow） | **208** | — |
+| README §3 已登记的路由数 | **117** | — |
+| **已被 flow 打开过的路由** | **117** | — |
+| **未被任何 flow 打开的路由** | **24** | — |
 
-★ 权限档自洽：57 + 50 + 11 + 2 = **120** ✔（与「需要登录」相等）。
+★ 权限档自洽：66 + 46 + 10 + 2 = **124** ✔（与「需要登录」相等）。
 ★ ★ **本表在复核轮之前的版本写着「129 / 134 / 22 / 117 / 54 + 未覆盖 18」**
   ⇒ 那正是**上游第二次漂移**之后、README **尚未回填**时的树 ⇒ **「树变了、清单没变」的那一格**。
 
@@ -59,13 +59,25 @@ node maestro/tools/audit-route-coverage.mjs --router=<path>  # 复核历史口�
 | **动态段 22 → 23** | **+1** | 同上的 `/admin/teams/:id` 带命名动态段 |
 | **需要登录 117 → 119** | **+2** | 同上的两条新路由 |
 | **任意登录用户 54 → 56** | **+2** | 同上的两条新路由（`requiresAuth` 族 19 → 21） |
-| **路由对象 131 → 132** | **+1** | ★ **第三次漂移**：2026-11-23 **L14 落地轮**另立整合页 `/admin/session-analytics/users/overview`（`router.ts:362`、★ `meta.requiresAuth`） |
+| **路由对象 131 → 132** | **+1** | ★ **第三次漂移**：2026-11-23 **L14 落地轮**另立整合页 `/admin/session-analytics/users/overview`（`router.ts:375`、★ `meta.requiresAuth`） |
 | **运行时路由总数 136 → 137** | **+1** | 同上 |
 | **需要登录 119 → 120** | **+1** | 同上 |
 | **任意登录用户 56 → 57** | **+1** | 同上（`requiresAuth` 族 21 → 22） |
+| **路由对象 132 → 134** | **+2** | ★ **第四次漂移**：2026-11-27 上游 `a7b5c50f0`「P2 frontend UI views — MySessionsView + MyUsageView」新增 `/my/sessions`、`/my/usage`（两条都带 `meta: { requiresAuth: true }`） |
+| **运行时路由总数 137 → 139** | **+2** | 同上 |
+| **需要登录 120 → 122** | **+2** | 同上的两条新路由 |
+| **任意登录用户 57 → 59** | **+2** | 同上的两条新路由（`requiresAuth` 族 22 → 24） |
+| **权限档重排（需要登录总数不变，仍 122）** | **0 条路径变动** | ★ **第五次漂移**：2026-11-27 上游 `f735ae995`「非管理员菜单重构 — 格式异常监控权限放宽」把 **6 条路由**的 `meta` 权限位放宽（`requiresSuper` / `requiresPlatformOps` → `requiresAuth`：`/routing-v2`、`/format-anomalies`、`/models`、`/admin/prompt-injection`、`/admin/pi-analysis`、`/admin/error-playbook`(+`:id`)）⇒ 任意登录用户 59 → **66**、super 50 → **44**、platformOps 11 → **10** ⇒ ★ **只动 `meta`、不动 `path:` ⇒ 纯看路径条数发现不了** |
+| **路由对象 134 → 136** | **+2** | ★ **第六次漂移**：2026-11-27 上游 `4aa482821`「三级配额制 P0 — orgs CRUD/前端」新增 `/orgs`、`/orgs/:orgId`（两条都带 `meta: { requiresSuper: true }`） |
+| **运行时路由总数 139 → 141** | **+2** | 同上 |
+| **需要登录 122 → 124** | **+2** | 同上的两条新路由 |
+| **super 44 → 46** | **+2** | 同上的两条新路由（落在 super 档） |
+| **动态段 23 → 24** | **+1** | 同上的 `/orgs/:orgId` 带命名动态段 |
+| **未覆盖 21 → 24（净 +3）** | **+4 −1** | ★ **第四次/第六次漂移各加 1 条**（`/my/sessions`、`/my/usage`、`/orgs/:orgId`）**− 1 条被 flow 覆盖**（`/admin/session-analytics/users/overview`：上游 `11dc125c4`（2026-11-25「integrate V2 projection for the 211 release candidate」）把 flow `13-session-analytics-users.yaml` 的 `openLink` 由 `/admin/session-analytics/users` 改成 `/admin/session-analytics/users/overview` ⇒ 该路由**从此被直接打开** ⇒ 从「未被打开」清单移出）**＋ 1 条工具口径项**（`/admin/session-analytics/users`：★ 同一笔把 flow 06 的 `openLink` 改成了**别名** `/admin/session-analytics/user-profiles` ⇒ ★ **工具不认 `alias`** ⇒ 仍在清单里 ⇒ 见 §3.1 的 B 档说明） |
 
-⇒ **不是口径漂移，是树真的多了路由**（★ 上游/本仓**三次**推进）。
-⇒ ★ **纯 redirect 与「不需要登录」三次都没变**（20 / 17）⇒ 变的是**新增路由的条数**，
+⇒ **不是口径漂移，是树真的多了路由**（★ 上游/本仓**六次**推进）。
+⇒ ★ **纯 redirect 与「不需要登录」六次都没变**（20 / 17）⇒ 变的是**新增路由的条数**
+  与（第五次漂移的）**权限档重排**，
   这与「新增的都是页面路由」完全吻合 ⇒ 与「口径漂移」的特征（各档乱跳）可区分。
 
 ## 2. 可信度证据：工具在**基准提交**上逐项复现 README 已公布的数
@@ -174,7 +186,7 @@ done
    ⇒ 只认字符串/对象两种形态，会把 6 条箭头函数路由与 5 条 ops 路由整段漏掉
    ⇒ README §1.2 的 19 条会被数成 13 条。
 
-## 3. 未被任何 flow 打开的路由（21 条）
+## 3. 未被任何 flow 打开的路由（24 条）
 
 | 路由 | 形态 |
 |---|---|
@@ -185,24 +197,34 @@ done
 | `/admin/pi-analysis` | 页面 |
 | `/admin/plugin-settings` | 页面 |
 | `/admin/self-update` | 页面 |
-| `/admin/session-analytics/users/overview` | 页面 |
+| `/admin/session-analytics/users` | 页面（★ 带 `alias: '/admin/session-analytics/user-profiles'` ⇒ flow 06 打开的是**别名** ⇒ **工具不认 `alias`** ⇒ 仍在清单里） |
 | `/admin/teams` | 页面 |
 | `/admin/teams/:id` | 页面 |
 | `/help` | 页面 |
 | `/login` | 页面 |
 | `/maintain/:pathMatch(.*)*` | 页面 |
 | `/model-credibility` | 页面 |
+| `/my/sessions` | 页面 |
+| `/my/usage` | 页面 |
 | `/operations/market-prices` | 页面 |
 | `/operations/marketing` | 页面 |
 | `/operations/price-compare` | 重定向 → `/model-pricing` |
 | `/operations/sales` | 页面 |
+| `/orgs/:orgId` | 页面（★ 详情页只能从列表页 `/orgs` 点击进入 ⇒ flow 16 是**先 `openLink` `/orgs` 再点行**） |
 | `/public/quote/:token` | 页面 |
 | `/simple/keys` | 页面 |
 | `/tenant/bills` | 页面 |
 
 ★ 条数随树走：基准 `bd8d39757` 是 **15** 条 → L10 首轮回填时 **18** 条
   → 复核轮（上游 `41fb572f3` 加了 2 条团队层级管理路由）**20** 条
-  → **L14 落地轮**（整合页 `/admin/session-analytics/users/overview`）**21** 条。
+  → **L14 落地轮**（整合页 `/admin/session-analytics/users/overview`）**21** 条
+  → **2026-11-25**（上游 `11dc125c4` 把 flow `13-session-analytics-users.yaml` 的
+    `openLink` 改指 `/admin/session-analytics/users/overview`
+    ⇒ **该路由从此被直接打开 ⇒ 从本清单移出**；同笔把 flow 06 的 `openLink`
+    改成了**别名** ⇒ `/admin/session-analytics/users`
+    因**工具不认 `alias`** 仍在清单里 ⇒ 见 §3.1 的 B 档说明）
+  → **2026-11-27**：上游 `a7b5c50f0` 加 `/my/sessions`、`/my/usage`，
+    `4aa482821` 加 `/orgs/:orgId` ⇒ **24** 条。
 
 ### 3.1 分类：哪些「不该」被 Maestro 打开，哪些是**真实缺口**
 
@@ -221,8 +243,9 @@ done
 | B **点击可达（工具不可判定；事实已被覆盖）** | `/admin/error-playbook/:id` | flow `17-error-playbook.yaml` §④ 点种子行「鉴权类失败」进入详情页（断「执行留痕时间线」）⇒ **已被覆盖**，只是没走 `openLink` |
 | B 同上 | `/admin/analytics/:dimension/:id` | 运营看板列表行点击深链进入（`config/analyticsRegistry.ts` 的 `detailPath`；见 `navCoverage.test.ts` 的孤儿登记） |
 | B 同上（待证） | `/admin/board-operational/:dimension` | 运营看板各维度完整列表页；由看板内跳转进入 ⇒ 静态不可判定，**建议人工确认一次** |
+| B 同上（**别名可达**） | `/admin/session-analytics/users` | ★ 该路由带 `alias: '/admin/session-analytics/user-profiles'`（`router.ts:370`）⇒ flow `06-keys-requests.yaml` 用 `openLink` 打开的是**那个别名** ⇒ ★ **人眼口径已被覆盖**，但**工具不认 `alias`** ⇒ 仍落进本清单 ⇒ ★ **「未被打开」≠「没验过」** |
 | C 登录页（走快捷入口） | `/login` | 共享登录流用 `openLink: ${BASE_URL}/?login=1`（首页登录弹层）⇒ **`/login` 这条路由本身从未被直接打开过** ⇒ 它的渲染从未被 Maestro 验证过 |
-| D **真实缺口**（14 条） | 见下表 | 路由存在、无 flow 打开 ⇒ 「页面在真实部署上能不能打开」从未被验证 |
+| D **真实缺口**（17 条） | 见下表 | 路由存在、无 flow 打开 ⇒ 「页面在真实部署上能不能打开」从未被验证 |
 
 D 类明细（按处置优先级）：
 
@@ -238,18 +261,18 @@ D 类明细（按处置优先级）：
 | `/simple/keys`、`/tenant/bills` | P3（简易模式密钥签发 / 月账单） |
 | `/operations/price-compare` | P3（重定向到 `/model-pricing` ⇒ 只需断言「跳转到位」） |
 | `/admin/board-operational/:dimension` | P2（B 档待证：静态不可判定 ⇒ 建议人工在运营看板点一次确认详情列表页能打开） |
-| `/admin/session-analytics/users/overview` | P2（★ **2026-11-23 L14 落地轮新增**的会话分析整合页：★ 可从 `appNav.ts` 菜单点入、★ 但**没有任何 flow 直接打开它** ⇒ ★ **C 档真实缺口**；★ ★ 它同时是「新增路由未登记 README」那次漂移的**证据本身**） |
+| `/my/sessions`、`/my/usage` | P2（★ **2026-11-27 上游 `a7b5c50f0`「P2 frontend UI views — MySessionsView + MyUsageView」新增**；★ 两条都带 `meta: { requiresAuth: true }`、★ `appNav.ts` 的「请求与会话」组**有菜单入口** ⇒ ★ 属「菜单挂了就该有 flow」的形态 ⇒ ★ 但**没有任何 flow 打开过**） |
+| `/orgs/:orgId` | P2（★ **2026-11-27 上游 `4aa482821`「三级配额制 P0 — orgs CRUD/前端」新增**；★ 详情页**只能从列表页 `/orgs` 点击进入** ⇒ ★ flow `16-three-tier-quota-verification.yaml` 正是**先 `openLink` `/orgs` 再点「平台组」行** ⇒ ⇒ **人眼口径已被覆盖**、按本工具的口径仍算「未被 `openLink` 直接打开」⇒ ★ 归 B 档更准、★ 但为与工具输出逐条对齐、★ 此处仍列在 D 档 ⇒ ★ `appNav.ts` **详情页不挂菜单**（只有列表页 `/orgs` 挂）） |
 | `/admin/teams`、`/admin/teams/:id` | P3（★ 2026-11-23 上游 `41fb572f3` 新增「团队层级管理」：★ `appNav.ts` **无菜单入口** ⇒ 上游自己已在 `web/src/config/navCoverage.test.ts` 把 `/admin/teams` 登记为**孤儿路由**（菜单归属待产品确认）⇒ 与 `/admin/plugin-settings` 同族口径；★ 详情页只能从列表页点击到达 ⇒ **静态不可判定**，但列表页本身也无 flow ⇒ 整族无覆盖） |
 
 ★ **C 类值得单独说**：`/login` 未被打开 ⇒ 登录页自身的渲染从未被验证。
   共享登录流验的是「**弹层登录**」这条主路径，登录页（`/login`）是**另一条**路径
   ⇒ ★ 「登录能用」与「登录页能打开」是两条独立断言。
 
-## 4. router.ts 有、但 README §3 未登记（22 条）
+## 4. router.ts 有、但 README §3 未登记（24 条）
 
 | 路由 |
 |---|
-| `/:pathMatch(.*)*` |
 | `/admin/analytics/:dimension/:id` |
 | `/admin/board-operational/:dimension` |
 | `/admin/error-playbook` |
@@ -262,12 +285,15 @@ D 类明细（按处置优先级）：
 | `/admin/teams/:id` |
 | `/help` |
 | `/login` |
-| `/maintain/:pathMatch(.*)*` |
 | `/model-credibility` |
+| `/my/sessions` |
+| `/my/usage` |
 | `/operations/market-prices` |
 | `/operations/marketing` |
 | `/operations/price-compare` |
 | `/operations/sales` |
+| `/orgs` |
+| `/orgs/:orgId` |
 | `/public/quote/:token` |
 | `/simple/keys` |
 | `/tenant/bills` |
@@ -276,6 +302,9 @@ D 类明细（按处置优先级）：
   与 `:owner` 详情）**已被 flow 16 覆盖**，只是 README §3 没有对应小节
   ⇒ L10 首轮已补 **§3.12**（见 `maestro/README.md`）⇒ **从本清单移除**。
 ★ ★ **复核轮的净变化**：24 − 5（§3.12 已登记）＋ 2（上游新增团队层级管理）＝ **21**。
+★ ★ **2026-11-27 的净变化**：21 ＋ 3（上游 `a7b5c50f0` 加 `/my/sessions`、`/my/usage`，
+  `4aa482821` 加 `/orgs`）＝ **24**（★ `/orgs` 虽被 flow `16-three-tier-quota-verification.yaml`
+  的 `openLink` 打开过，★ 但 README §3 **没有对应小节** ⇒ 按本节的登记口径仍算「未登记」）。
 
 ## 5. 首版报告（2026-11-20）为什么必然过期
 

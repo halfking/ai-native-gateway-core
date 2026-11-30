@@ -4,7 +4,7 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Go](https://img.shields.io/badge/Go-1.27+-00ADD8.svg)](https://golang.org)
-[![Version](https://img.shields.io/badge/version-2.5.x-green.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-2.6.x-green.svg)](CHANGELOG.md)
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | **Español** | [العربية](README.ar.md)
 
@@ -298,7 +298,7 @@ En no-TTY (CI / `--skip-prompt`) sin `--config`, el valor por defecto es `full`.
 | 5. Estructura de directorios | completa | completa (db/data y redis/data se crean pero no se usan) |
 | 6. `compose.yml` | 3 servicios | **`kx-citus` + `kx-redis` eliminados**; el gateway pierde `depends_on` y el env de PG/Redis |
 | 7. Arranque de contenedores | 3 contenedores | **solo `kx-llm-gateway-go`** |
-| 8. Inicialización de la BD | esperar PG ready + `InitSchema` (407 migraciones de arranque) | **saltada** (SQLite autocrea) |
+| 8. Inicialización de la BD | esperar PG ready + `InitSchema` (431 migraciones de arranque) | **saltada** (SQLite autocrea) |
 | 9. Comprobación de salud | control completo de 5 puntos | solo contenedor + `/healthz`; PG/Redis/Schema forzados a ✅ en el informe |
 
 **Nuevos flags de install**
