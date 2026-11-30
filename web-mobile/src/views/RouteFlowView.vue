@@ -20,7 +20,7 @@
 //
 // ⚠️ 后端语义：
 //
-// (1) ★ **node.id 带层前缀**：`task:` / `model:` / `prov:`（analytics.go:504-520）。
+// (1) ★ **node.id 带层前缀**：`task:` / `model:` / `prov:`（admin/analytics.go:504-520）。
 //     label 才是可读名。两个都要留着：id 用来连边，label 用来显示。
 //
 // (2) ★ **`links[].task_type` 必须带上。**
@@ -31,7 +31,7 @@
 // (3) **本端点没有降级字段**（meta 只有 window，且是 `map[string]string`
 //     —— 全字符串，本仓库第四次同款）。⇒ 不编「估算」字样。
 //
-// (4) **24h 与 7d 走不同的数据源**（analytics_materialized.go:53-58），
+// (4) **24h 与 7d 走不同的数据源**（admin/analytics_materialized.go:53-58），
 //     但 flow 没有 p95，所以两条路的口径差异在本页**不产生可见偏差**。
 //     ⇒ 与 /matrix 不同，本页不需要「口径」提示。
 

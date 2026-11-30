@@ -405,7 +405,7 @@ describe('预设窗口起点减 days-1 天', () => {
   })
 
   it('days 7 起点是六天前零点而不是七天前', () => {
-    // board_time_range.go:120 `Add(-(days-1) * 24h)`
+    // admin/board_time_range.go:120 `Add(-(days-1) * 24h)`
     expect(trendPresetStartUtc(7, today).toISOString()).toBe('2026-10-02T00:00:00.000Z')
   })
 
@@ -1139,12 +1139,12 @@ describe('trend-models 上限与收敛', () => {
 
 describe('hint 本地推导', () => {
   it('view 为空时是固定文案', () => {
-    // dashboard_degrade.go:84
+    // admin/dashboard_degrade.go:84
     expect(trendHintLocal(null)).toBe('数据视图尚未初始化，请先执行数据聚合迁移')
   })
 
   it('view 非空时带上视图名', () => {
-    // dashboard_degrade.go:86
+    // admin/dashboard_degrade.go:86
     expect(trendHintLocal('request_stats_dim_minute')).toBe(
       '数据视图 request_stats_dim_minute 尚未初始化，请先执行数据聚合迁移',
     )

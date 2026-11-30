@@ -18,7 +18,7 @@
 //      来自 **URL 路径段**（`:35`），由 `middleware/requestid_mw.go:83-89` 生成
 //      —— **16 字节 crypto/rand 的 hex**，全局唯一、**不含租户信息**；
 //   ④ ★★ **对照**（决定性）：读**同一个** store 的姊妹端点 `/api/admin/live-stream`
-//      在 hub 内部**算了租户作用域**（`live_stream_sse.go:2263-2268`）并逐帧过滤
+//      在 hub 内部**算了租户作用域**（`admin/live_stream_sse.go:2263-2268`）并逐帧过滤
 //      （`:1875-1882`，非超管客户端只在 `env.Request.TenantID == c.tenantID` 时收帧）。
 //      ⇒ 同一份数据、同一个注册包装，**一边过滤一边不过滤** ⇒ 这是**后端不一致**。
 // ⇒ ⚠️ 前端严于后端是**兜底不是修复**：真修复在服务端（要么给本端点加租户条件，
@@ -26,7 +26,7 @@
 //
 // ★★★★ 本族最要紧的四件事（源文件头共 8 条，见 `api/requestActions.ts`）：
 //   1. ★★★★★ **每行的键集不可穷举**：`flattenActionEvent` 把 `detail` 的每个键
-//      **摊平到顶层**（`live_stream_lifecycle.go:107-114`，且**不覆盖**已有键）
+//      **摊平到顶层**（`admin/live_stream_lifecycle.go:107-114`，且**不覆盖**已有键）
 //      ⇒ 解包器**只能**校验 4 个恒在键，绝不能 `requireKeys` 全量。
 //   2. ★★★★★ `detail` 键**永远不出现**（`:108` 已 delete）；`credential_label`
 //      在本端点**也永远不会出现**（调用时 `labels` 传的是 `nil`）—— 那是 SSE 才有的字段。
@@ -84,7 +84,7 @@ const actions = computed(() => (data.value ? data.value.actions : []))
 const echoedId = computed(() => (data.value ? data.value.request_id : ''))
 const actionCount = computed(() => (data.value ? data.value.count : 0))
 
-/** ★★ 路径段为空时后端 400（`request_actions.go:36-38`）⇒ 本地挡，不发请求。 */
+/** ★★ 路径段为空时后端 400（`admin/request_actions.go:36-38`）⇒ 本地挡，不发请求。 */
 const paramsOk = computed(() => requestId.value !== '')
 
 function describe(err: unknown): string {

@@ -19,7 +19,7 @@ import { setLocale } from '@/i18n'
  * `featured.featured_models`（COALESCE 过的生效列表）**不是同一个东西**。
  */
 
-/** routing.go:2533 的 `{}` ⇒ 模块层给 null。 */
+/** admin/routing.go:2533 的 `{}` ⇒ 模块层给 null。 */
 const POLICY_ROW = {
   id: 1,
   tenant_id: 'default',

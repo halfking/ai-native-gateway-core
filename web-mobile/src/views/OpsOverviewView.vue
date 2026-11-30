@@ -20,7 +20,7 @@
 //
 // ★★★★ 为什么这族数据连 tenant_admin 都不该看（不是洁癖）：
 //   `offline_requests` 每一行带 `license_key` / `hardware_hash` / `activation_code`
-//   （`ops_overview.go:299-337`）—— 那是**别的租户的**凭据与硬件指纹；
+//   （`admin/ops_overview.go:299-337`）—— 那是**别的租户的**凭据与硬件指纹；
 //   `deployment_nodes` / `runtime_metrics_summary` 是**全平台机队**的 IP、版本与用量。
 //
 // ★★★★★ 本族最要紧的五件事（源文件头共 17 条，见 `api/opsOverview.ts`）：

@@ -18,7 +18,7 @@ import { req, type RequestOptions } from './client'
  * ```go
  * records, err := h.manager.List(r.Context(), filter)
  * // Get total count (simplified - return length for now)
- * total := len(records)          // approval_handler.go:348-350
+ * total := len(records)          // api/approval_handler.go:348-350
  * ```
  *
  * `filter` 里带着 `Limit`/`Offset`，所以 `records` 是**当前这一页**。

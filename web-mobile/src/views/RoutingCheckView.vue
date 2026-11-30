@@ -106,7 +106,7 @@ const overviewBlockedRows = computed(() => overviewRows.value.filter((r) => !r.r
 
 // ── 模型路由树（GET /api/routing/model-tree，admin 档）─────────────────
 //
-// ★★★ 这个端点**按调用者角色返回两种形状**（后端 routing.go:2261
+// ★★★ 这个端点**按调用者角色返回两种形状**（后端 admin/routing.go:2261
 // `hideCredentialDetails := IsTenantAdmin(r)`），所以渲染必须分流：
 //   · tenant_admin 拿到 readonly:true 的**裁剪树**：variant 级只有
 //     `available`（**全部**凭据都可用）与 `credential_count`，**没有 credentials**；

@@ -18,7 +18,7 @@
 //        ⇒ 一个只该看**自己**请求的普通用户，没理由看到整个租户的
 //          负责人名单与客户端清单。
 //   （乙）**不过度限制到 super_admin**：载荷是**租户内**的 —— handler 对每个
-//        维度都拼了租户条件（ss 臂 `turns_filter_options.go:125`
+//        维度都拼了租户条件（ss 臂 `admin/turns_filter_options.go:125`
 //        `tenantWhere = " AND ss.tenant_id = $1"`；turns 臂 `:199`
 //        `h.turnMergedSource(tenantID)`，由它内部拼 ` AND tenant_id = $1`）
 //        ⇒ 没有「别人的东西」⇒ 按批 119 的边界**不过度限制**。

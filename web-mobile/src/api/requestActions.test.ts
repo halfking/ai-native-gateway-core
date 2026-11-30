@@ -200,7 +200,7 @@ describe('常量对齐后端字面量', () => {
   })
 
   it('已知 action 取值里包含 no_route', () => {
-    // liveactions.go:74 —— 但这只是展示分组，不是封闭枚举
+    // internal/liveactions/liveactions.go:74 —— 但这只是展示分组，不是封闭枚举
     expect(KNOWN_ACTIONS).toContain('no_route')
     expect(KNOWN_ACTIONS).toContain('route_resolved')
   })
