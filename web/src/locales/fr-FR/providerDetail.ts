@@ -575,6 +575,10 @@ export default {
     statsCoverage: "Tarifés",
     statsCredits: "Crédits totaux",
     statsCache: "Cache (lecture/écriture)",
+    statsBreakdown: "Répartition du coût",
+    pricedShort: "facturé",
+    zeroShort: "zéro",
+    statsCreditsScope: "tenants facturés uniquement",
   },
   diag: {
     runFull: "Lancer un diagnostic complet",

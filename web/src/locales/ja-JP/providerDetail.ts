@@ -575,6 +575,10 @@ export default {
     statsCoverage: "価格設定率",
     statsCredits: "クレジット合計",
     statsCache: "キャッシュ (読/書)",
+    statsBreakdown: "コスト内訳",
+    pricedShort: "有料",
+    zeroShort: "ゼロ",
+    statsCreditsScope: "課金テナントのみ",
   },
   diag: {
     runFull: "完全診断を実行",
