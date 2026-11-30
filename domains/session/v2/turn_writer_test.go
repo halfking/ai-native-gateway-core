@@ -38,7 +38,7 @@ func TestTurnWriter_AppendTurn(t *testing.T) {
 		CredentialID:        "cred_001",
 		PromptTokens:        100,
 		CompletionTokens:    50,
-		CostUSD:             0.005,
+		CostUSD:             floatPtr(0.005),
 		LatencyMs:           1000,
 		StatusCode:          200,
 		Success:             true,
@@ -191,7 +191,7 @@ func TestTurnWriter_GetTurn(t *testing.T) {
 		Provider:            "openai",
 		PromptTokens:        100,
 		CompletionTokens:    50,
-		CostUSD:             0.005,
+		CostUSD:             floatPtr(0.005),
 		StatusCode:          200,
 		Success:             true,
 		SourceKind:          "live",
@@ -403,3 +403,6 @@ func TestNilIfEmptyDigest(t *testing.T) {
 		t.Fatalf("literal null must keep its previous stored form, got %v", got)
 	}
 }
+
+// floatPtr 是本包的指针构造辅助（生产代码里成本是 *float64）。
+func floatPtr(v float64) *float64 { return &v }

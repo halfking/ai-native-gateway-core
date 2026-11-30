@@ -369,8 +369,16 @@ func (h *Handler) providerLogs(w http.ResponseWriter, r *http.Request, providerI
 		ToTS         *time.Time `json:"to_ts"`
 		Success      *bool      `json:"success"`
 		ErrorKind    *string    `json:"error_kind"`
-		Page         int        `json:"page"`
-		PageSize     int        `json:"page_size"`
+		// CostTopPct 只保留「成本最高的那一部分」请求（0/未给 = 不过滤）。
+		//
+		// ★ 2026-11-30 成本可见性轮新增。口径：先在同一时间窗与同一组
+		// 筛选条件下取 cost_usd 的 p95 分位作阈值，再保留 cost_usd >= 阈值
+		// 的行 ⇒ 保留量 ≈ 5%（阈值恰好等于某个值时该值的行全部保留，
+		// 所以实际比例可能略高于 5% —— 这是「≥ 阈值」口径的必然结果，
+		// 响应里同时回传阈值与实际命中条数，页面上如实显示）。
+		CostTopPct float64 `json:"cost_top_pct"`
+		Page       int     `json:"page"`
+		PageSize   int     `json:"page_size"`
 	}
 
 	if r.Method == http.MethodPost {
@@ -390,6 +398,7 @@ func (h *Handler) providerLogs(w http.ResponseWriter, r *http.Request, providerI
 		if ek := queryString(r, "error_kind"); ek != "" {
 			filter.ErrorKind = &ek
 		}
+		filter.CostTopPct = queryFloat(r, "cost_top_pct")
 	}
 
 	if filter.Page <= 0 {
@@ -397,6 +406,10 @@ func (h *Handler) providerLogs(w http.ResponseWriter, r *http.Request, providerI
 	}
 	if filter.PageSize <= 0 {
 		filter.PageSize = 50
+	}
+	// 阈值比例必须落在 [0, 100]。传 0 / 负数 / >100 = 不过滤（默认行为不变）。
+	if filter.CostTopPct < 0 || filter.CostTopPct > 100 {
+		filter.CostTopPct = 0
 	}
 
 	conditions := []string{"rl.provider_id = $1"}
@@ -436,8 +449,56 @@ func (h *Handler) providerLogs(w http.ResponseWriter, r *http.Request, providerI
 
 	where := strings.Join(conditions, " AND ")
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
+
+	// ── 成本分位阈值（Top-N% 过滤用）────────────────────────────────────
+	//
+	// ★ 口径说明：分位数在**同一 where 口径**（同 provider / 同时间窗 /
+	// 同其他筛选）下取，且只统计**已计价**的行。
+	//
+	// ★★ 2026-12-01 真机实测修正：这里的「已计价」判据**不能**是
+	// `cost_usd IS NOT NULL` —— 那是本轮改动刚上线时的写法，
+	// **被 211 生产实测当场打掉**（provider 36 = Vapeur AI）：
+	//
+	//   实测读数（GET /api/providers/36/logs）：
+	//     requests=5440  priced_requests=5440  p50=0  p95=0  max=0.0117855
+	//
+	//   ⇒ 5440 行**全部**被算成「已计价」，而真相是其中 5433 行是
+	//     **历史行**：旧版写路径用裸 float64，把「算不出来」落成 0.00000000
+	//     （本轮 C2 改成 NULL 的新语义**只对部署后新行生效**，历史 0 不回填）。
+	//   ⇒ p95 = 0 ⇒ Top5% 门槛 = 0 ⇒ `cost_usd >= 0` **把 5440 行全留下**
+	//     ⇒ 「只看成本最高的 5%」退化成「不过滤」（实测已复现）。
+	//   ⇒ 覆盖率显示 100%，把「几乎没计价」伪装成「全部计价」。
+	//
+	// ★ 修正：分位与均值只在**有金额**的行（cost_usd > 0）上取：
+	//   · 阈值 > 0 ⇒ Top5% 过滤真正生效；
+	//   · 均值分母 = 有金额的行数 ⇒ 「平均成本」不被历史零值稀释；
+	//   · 历史零值行单列 zero_cost_requests ⇒ 页面可如实解释「$0.0000 的行」。
+	//   代价：真正 0 元的行（免费模型）不计入均值分母 —— 少数形态，
+	//   且 zero_cost_requests 会把它报出来，不隐藏。
+	//
+	// ★ 没有阈值时（无可计价行 / 比例非法）⇒ 不过滤 ⇒ 与改动前逐字同行为。
+	var costThreshold *float64
+	if filter.CostTopPct > 0 {
+		quantile := 1 - filter.CostTopPct/100
+		thresholdSQL := fmt.Sprintf(`
+			SELECT percentile_cont($%d) WITHIN GROUP (ORDER BY rl.cost_usd)
+			FROM request_logs_with_current_month rl
+			WHERE %s AND rl.cost_usd > 0
+		`, argIdx, where)
+		var thr *float64
+		thresholdArgs := append(append([]any{}, args...), quantile)
+		if err := h.db.QueryRow(ctx, thresholdSQL, thresholdArgs...).Scan(&thr); err != nil {
+			slog.Warn("providerLogs cost threshold failed", "error", err)
+		} else if thr != nil {
+			costThreshold = thr
+			conditions = append(conditions, fmt.Sprintf("rl.cost_usd >= $%d", argIdx))
+			args = append(args, *thr)
+			argIdx++
+			where = strings.Join(conditions, " AND ")
+		}
+	}
 
 	var total int
 	// 2026-10-13 S3 波 2（停写切换）：count 的 FROM 从 _request_logs 母表
@@ -449,13 +510,67 @@ func (h *Handler) providerLogs(w http.ResponseWriter, r *http.Request, providerI
 		total = 0
 	}
 
+	// ── 成本 / 积分统计（同一 where 口径，与列表同源）────────────────────
+	//
+	// ★ avg / p95 只对**已计价**的行有意义 ⇒ 同时回传 priced_requests 与
+	// requests ⇒ 前端能把「平均成本」和「计价覆盖率」并排显示，避免
+	// 「平均 $0.00」被读成「这些请求不花钱」（真相可能是「这些请求根本没计价」）。
+	//
+	// ★★ 「已计价」= cost_usd > 0（**不是** IS NOT NULL）—— 理由与上面的
+	// 阈值口径同源：历史行的 0 是「未计价落 0」，不是「免费」。
+	//   · 历史零值行单列 zero_cost_requests（不隐藏、不混进分母）。
+	//   · 未计价（NULL）行同样不参与任何聚合 —— NULL 与 0 都不可比。
+	statsSQL := fmt.Sprintf(`
+		SELECT COUNT(*) AS requests,
+		       COUNT(rl.cost_usd) FILTER (WHERE rl.cost_usd > 0) AS priced_requests,
+		       COUNT(rl.cost_usd) FILTER (WHERE rl.cost_usd = 0) AS zero_cost_requests,
+		       COALESCE(SUM(rl.cost_usd), 0)::float8 AS total_cost_usd,
+		       AVG(rl.cost_usd) FILTER (WHERE rl.cost_usd > 0)::float8 AS avg_cost_usd,
+		       percentile_cont(0.5) WITHIN GROUP (ORDER BY rl.cost_usd) FILTER (WHERE rl.cost_usd > 0)::float8 AS p50_cost_usd,
+		       percentile_cont(0.95) WITHIN GROUP (ORDER BY rl.cost_usd) FILTER (WHERE rl.cost_usd > 0)::float8 AS p95_cost_usd,
+		       MAX(rl.cost_usd) FILTER (WHERE rl.cost_usd > 0)::float8 AS max_cost_usd,
+		       COUNT(rl.credits_charged) AS credited_requests,
+		       COALESCE(SUM(rl.credits_charged), 0)::float8 AS total_credits,
+		       AVG(rl.credits_charged)::float8 AS avg_credits,
+		       COALESCE(SUM(rl.cache_read_tokens), 0)::float8 AS cache_read_tokens,
+		       COALESCE(SUM(rl.cache_write_tokens), 0)::float8 AS cache_write_tokens
+		FROM request_logs_with_current_month rl
+		WHERE %s
+	`, where)
+	var stats struct {
+		Requests         int      `json:"requests"`
+		PricedRequests   int      `json:"priced_requests"`
+		ZeroCostRequests int      `json:"zero_cost_requests"`
+		TotalCostUSD     float64  `json:"total_cost_usd"`
+		AvgCostUSD       *float64 `json:"avg_cost_usd"`
+		P50CostUSD       *float64 `json:"p50_cost_usd"`
+		P95CostUSD       *float64 `json:"p95_cost_usd"`
+		MaxCostUSD       *float64 `json:"max_cost_usd"`
+		CreditedRequests int      `json:"credited_requests"`
+		TotalCredits     float64  `json:"total_credits"`
+		AvgCredits       *float64 `json:"avg_credits"`
+		CacheReadTokens  float64  `json:"cache_read_tokens"`
+		CacheWriteTokens float64  `json:"cache_write_tokens"`
+	}
+	if err := h.db.QueryRow(ctx, statsSQL, args...).Scan(
+		&stats.Requests, &stats.PricedRequests, &stats.ZeroCostRequests, &stats.TotalCostUSD,
+		&stats.AvgCostUSD, &stats.P50CostUSD, &stats.P95CostUSD, &stats.MaxCostUSD,
+		&stats.CreditedRequests, &stats.TotalCredits, &stats.AvgCredits,
+		&stats.CacheReadTokens, &stats.CacheWriteTokens,
+	); err != nil {
+		slog.Warn("providerLogs stats failed", "error", err)
+	}
+
 	offset := (filter.Page - 1) * filter.PageSize
 	dataSQL := fmt.Sprintf(`
 		SELECT rl.ts, rl.request_id, rl.credential_id,
 		       rl.client_model, rl.outbound_model,
 		       rl.success, rl.error_kind,
 		       rl.prompt_tokens, rl.completion_tokens, rl.total_tokens,
-		       rl.cost_usd::float8, rl.latency_ms
+		       rl.cost_usd::float8, rl.latency_ms,
+		       rl.cache_read_tokens, rl.cache_write_tokens,
+		       rl.credits_charged, rl.cost_display::float8, rl.cost_currency,
+		       rl.usage_source
 		FROM request_logs_with_current_month rl
 		WHERE %s
 		ORDER BY rl.ts DESC
@@ -483,6 +598,15 @@ func (h *Handler) providerLogs(w http.ResponseWriter, r *http.Request, providerI
 		TotalTokens      *int       `json:"total_tokens"`
 		CostUSD          *float64   `json:"cost_usd"`
 		LatencyMs        *int       `json:"latency_ms"`
+		// ★ 2026-11-30 成本可见性轮：缓存与积分随行返回。
+		// 缓存两列此前**根本没查** ⇒ 页面上「有 token 数、看不到缓存」；
+		// 积分列同理（credits_charged 在积分面启用时才有值）。
+		CacheReadTokens  *int     `json:"cache_read_tokens"`
+		CacheWriteTokens *int     `json:"cache_write_tokens"`
+		CreditsCharged   *int64   `json:"credits_charged"`
+		CostDisplay      *float64 `json:"cost_display"`
+		CostCurrency     *string  `json:"cost_currency"`
+		UsageSource      *string  `json:"usage_source"`
 	}
 
 	items := make([]logEntry, 0)
@@ -494,6 +618,9 @@ func (h *Handler) providerLogs(w http.ResponseWriter, r *http.Request, providerI
 			&l.Success, &l.ErrorKind,
 			&l.PromptTokens, &l.CompletionTokens, &l.TotalTokens,
 			&l.CostUSD, &l.LatencyMs,
+			&l.CacheReadTokens, &l.CacheWriteTokens,
+			&l.CreditsCharged, &l.CostDisplay, &l.CostCurrency,
+			&l.UsageSource,
 		); err != nil {
 			warnRowSkip("providerModels.logs", err)
 			continue
@@ -510,6 +637,11 @@ func (h *Handler) providerLogs(w http.ResponseWriter, r *http.Request, providerI
 		"total":     total,
 		"page":      filter.Page,
 		"page_size": filter.PageSize,
+		"stats":     stats,
+		// 阈值回传：页面上要显示「最高 5% 的门槛是多少」，否则用户
+		// 只看到一个过滤后的列表，无法判断自己看的是不是「最贵的那些」。
+		"cost_top_pct":       filter.CostTopPct,
+		"cost_threshold_usd": costThreshold,
 	})
 }
 

@@ -185,7 +185,7 @@ func TestReplayOne_SuccessDeletesRow(t *testing.T) {
 	if written[0].RequestID != entry.RequestID || written[0].SessionID != *entry.GwSessionID {
 		t.Fatalf("replayed req mismatch: %s/%s", written[0].RequestID, written[0].SessionID)
 	}
-	if written[0].CostUSD != 0.00001870 {
+	if written[0].CostUSD == nil || *written[0].CostUSD != 0.00001870 {
 		t.Fatalf("cost precision must survive the payload round-trip, got %v", written[0].CostUSD)
 	}
 	joined := strings.Join(db.statements(), "\n")
