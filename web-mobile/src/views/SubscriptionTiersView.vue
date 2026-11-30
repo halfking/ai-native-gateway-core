@@ -15,7 +15,9 @@
 //     工厂函数 `newRequireSuperAdminMiddleware`，role 比对在 `:96`）：
 //   ⚠️ 上一行是**判据假阳性**（token 是**小写** `requireSuperAdmin`，而 Go 里逐字是
 //     `RequireSuperAdmin`（**首字母大写**）⇒ 大小写敏感 ⇒ 门禁抓不到，
-//     已登记在 `goLineRef.spec.ts` 的 `KNOWN_FALSE_POSITIVE` 里，**不得改动它**）。
+//     ★ 2026-11-30 复合锚门轮：★ 那条旧登记（`goLineRef.spec.ts` 的
+//     ★ `KNOWN_FALSE_POSITIVE`）已随**旧口径整体作废** ⇒ ★★ 现在由**复合锚口径**
+//     ★★ 判：★ 标识符**大小写不敏感** ⇒ ★★ 这条引用**直接判「精确命中」**，★ 不再需要登记）。
 //     ```go
 //     if role, _ := c.Get("role").(string); role != "super_admin" {
 //         return c.JSON(http.StatusForbidden, map[string]string{"error": "super_admin required"})

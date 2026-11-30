@@ -38,8 +38,8 @@ import {
 /**
  * 指纹漂移的契约测试（2026-10-08，第八十一批）。
  *
- * 后端：`admin/handler.go:982-983`（整个 `/api/admin/model-integrity/` 前缀都是
- * `h.modelIntegrityTenantAdmin`）→ `admin/model_integrity.go:85-104` 的 switch 分发 →
+ * 后端：`admin/handler.go:982-983`（`h.modelIntegrityTenantAdmin` 覆盖整个
+ * `/api/admin/model-integrity/` 前缀）→ `admin/model_integrity.go:85-104` 的 switch 分发 →
  * `:341-412` 的 `handleModelIntegrityFingerprintDrift`。
  * ★★★★★★ 2026-10-21 行号订正：`:976-977` → `:979-980`（**漂 3 行**）；
  *   同段的 `admin/model_integrity.go:62-84` → `:85-104`（switch 分发）、

@@ -208,7 +208,8 @@ export function trendDaysEffective(days?: number): number {
  *
  * ★★ 是 **`days-1` 天**，不是 `days` 天 ⇒ days=7 的起点是**六天前**的 UTC 零点，
  *   `End = now` ⇒ 窗口不足 7×24h（只有 6 天整 + 今天已过部分）。
- * @param todayStartUtc 今天 UTC 零点（`now.Truncate(24h)`，`board_time_range.go:118`）
+ * @param todayStartUtc 今天 UTC 零点（★ 前端口径；★ 服务端对应 `boardPresetTimeRange`，
+ *   `board_time_range.go:118`；★★ 2026-11-20 起服务端日切已改用系统时区零点，★ 与本参数不再等价 ★★）
  */
 export function trendPresetStartUtc(days: number, todayStartUtc: Date): Date {
   const d = trendDaysEffective(days)
