@@ -16,6 +16,7 @@
 // t('turnDigest.empty'); a later drawer open retries because failed sessions
 // are never marked cached.
 import { listSessionTurns } from '../api/sessions_v2'
+import { BoundedCache } from '../lib/boundedCache'
 
 export interface TurnTitleSummary {
   title: string
@@ -24,8 +25,24 @@ export interface TurnTitleSummary {
 
 const EMPTY: TurnTitleSummary = { title: '', summary: '' }
 
+/**
+ * 缓存容量上限。此前这个 Map 既无 TTL 也无容量上限：每个打开过的会话
+ * 永久驻留一份最多 200 条的标题/摘要 ⇒ 会话数增长时内存单调增长，
+ * 直到整页刷新才释放。
+ */
+const MAX_SESSIONS = 50
+
+/**
+ * 存活期。标题/摘要是展示用的派生数据（会话列表端点已随带），
+ * 过期后重新取一次即可，不必永久驻留。
+ */
+const TTL_MS = 5 * 60_000
+
 /** sessionId → (turnNo → {title, summary}) */
-const cache = new Map<string, Map<number, TurnTitleSummary>>()
+const cache = new BoundedCache<string, Map<number, TurnTitleSummary>>({
+  maxEntries: MAX_SESSIONS,
+  ttlMs: TTL_MS,
+})
 const pending = new Map<string, Promise<void>>()
 
 const LIST_LIMIT = 200
