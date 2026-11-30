@@ -30,6 +30,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -487,6 +488,24 @@ func (h *Handler) checkVendorNativeFamily(ctx context.Context, value string) (bo
 				}
 				sb.WriteString(id)
 				first = false
+			}
+			// ★ 2026-11-30 双周审计轮 A7：★ 补 rows2 的终止检查。
+			//
+			// ★ 【缺陷】★ 本函数的**第一个** rows 循环有 `rows.Err()`（:466）
+			// ★ ⇒ 但第二个（★ rows2 ★）循环**没有** ⇒ ⇒ ★ `internal/rowsguard`
+			// ★ 那道门（★ 「954 个 rows 循环里每个都要有终止检查或跳过痕迹」★）
+			// ★ 在尖端就是**红的** ⇒ ⇒ ★ `make test-short` 因此 EXIT=2 ⇒ ⇒
+			// ★ CI 的「Build + Unit」作业在尖端就红。
+			//
+			// ★ 【为什么这里**必须**有终止检查】★ ★ rows2 迭代中途失败（★ 网络
+			// ★ 中断 / ctx 超时 ★）⇒ ★ `rows2.Next()` 直接返回 false ⇒ ★ ★
+			// ★ **循环正常退出** ⇒ ★ ★ 于是 `hint` 会是一份**被静默截断**的
+			// ★ 样例列表 ⇒ ⇒ ★ 而这个 hint 是给运维看的「相近词表提示」⇒ ⇒
+			// ★ ★ 静默截断 = 「以为看全了、其实没看全」★ ⇒ ★ 必须留痕。
+			if err := rows2.Err(); err != nil {
+				// ★ 与上面的 rows.Err() 同款语义：★ 终止检查不改变主流程
+				// ★ （hint 只是辅助信息），但**不让它静默**。
+				slog.Warn("provider endpoint family hint rows aborted", "error", err)
 			}
 			hint = "closest known families: " + sb.String()
 		} else {

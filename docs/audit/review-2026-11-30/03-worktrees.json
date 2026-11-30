@@ -1,0 +1,15 @@
+{
+  "stage": "3-worktrees",
+  "date": "2026-11-30",
+  "removed": [
+    {"path": "/private/tmp/lgw-deploy-a3-1795882409", "head": "0a273652db", "ancestor_of_main": true, "uncommitted": 0, "idle_hours": 29},
+    {"path": "/private/tmp/lgw-deploy-a3-with-guard4-1795882832", "head": "6b18ac91cf", "ancestor_of_main": true, "uncommitted": 0, "idle_hours": 29},
+    {"path": "/private/tmp/lgw-deploy-a5-1007-1795890305", "head": "c9411df49d", "ancestor_of_main": true, "uncommitted": 0, "idle_hours": 27}
+  ],
+  "kept": [
+    {"path": "/Users/xutaohuang/workspace/ai-native-tools/llm-gateway/llm-gateway-go-cursor", "reason": "主工作树（有并行车道在途的 bg/ 改动）"},
+    {"path": "/tmp/lgw-review-2026-11-30", "reason": "本轮隔离审计工作树（收尾时回收）"}
+  ],
+  "stashes_untouched": 6,
+  "note": "沿 L158 纪律：非我建不代删（stash 与 handoff/ 未跟踪目录全程未碰）"
+}

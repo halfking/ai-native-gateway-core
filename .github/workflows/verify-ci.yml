@@ -29,17 +29,30 @@ jobs:
           go-version: '1.27.4'
           cache: true
 
+      # ★★★ 2026-11-30 双周审计轮 A3：Setup pnpm 必须在 Setup Node **之前**。
+      #
+      # 【缺陷】★ 原步序是「Setup Node（cache: pnpm）」→「Setup pnpm」⇒ ★
+      # ★ `actions/setup-node` 的 `cache: pnpm` 要靠 PATH 里已存在的 pnpm 才能
+      # ★ 解析缓存目录 ⇒ ★ 而此时 pnpm 还没装 ⇒ ⇒ ★ 实测报错：
+      # ★ `Unable to locate executable file: pnpm. Please verify either the
+      # ★ file path exists or the file can be found within a directory specified
+      # ★ by the PATH environment variable.` ⇒ ⇒ ★ 该 step 失败 ⇒ ⇒ ★ 后续
+      # ★ `Setup pnpm` 被标记 **skipped** ⇒ ⇒ ★ **pnpm 官方路径作业从未真正
+      # ★ 执行过**（前一笔提交同一位置同样失败 ⇒确定性，非 flake）。
+      #
+      # 【为什么必须先装 pnpm】★ setup-node 官方文档即要求「the package manager
+      # should be pre-installed」⇒ ★ 所以顺序是硬约束，不是风格偏好。
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.29.2
+
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10.29.2
 
       - name: Prepare required storage audit images
         run: |

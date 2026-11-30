@@ -1,0 +1,47 @@
+{
+  "stage": "6-fixes",
+  "date": "2026-11-30",
+  "commits": [],
+  "files_changed": {
+    "workflow_yaml": 4,
+    "scanner": 1,
+    "deps": "go.mod + go.sum + vendor/（54 个 vendor 文件）",
+    "admin": 4,
+    "maas_billing": 2,
+    "tests_48h": 2,
+    "web": 1,
+    "ursmcheck": 1,
+    "docs": 15,
+    "total_non_vendor": 30
+  },
+  "fixes": [
+    {"id": "A1", "severity": "P0", "title": "audit-guards-ci workflow 级 concurrency 用了 matrix", "evidence": "最后一次成功 2026-10-03 09:24Z；引入提交 f24d82cd1d；此后 58 天 0 jobs", "fix": "concurrency 下移到 job 级"},
+    {"id": "A2", "severity": "P0", "title": "Lint job 自诞生起从未跑过 lint", "evidence": "v6 + v2.0 由同一提交 ab04481629 一起写入（出生即坏，4.5 个月）", "fix": "action 升 @v7"},
+    {"id": "A3", "severity": "P0", "title": "verify-ci pnpm 作业从未装上 pnpm", "evidence": "Setup Node(cache:pnpm) 排在 Setup pnpm 之前 ⇒ Unable to locate executable file: pnpm", "fix": "调换步序"},
+    {"id": "A4", "severity": "P0", "title": "Secret Scanner 155 个误报 BLOCK", "evidence": "CI 缺 --baseline（186 条核准条目全失效）+ --mode=strict 让门不可能绿", "fix": "补 --baseline＋改 normal＋18份文档脱敏＋30 个夹具登记＋白名单 2 条"},
+    {"id": "A5", "severity": "P0", "title": "4 个已知 CVE 未修", "evidence": "GO-2026-6253 / GO-2026-5676 / GO-2025-3553 / GO-2024-3250", "fix": "升级 3 个间接依赖 + go mod vendor + 钉 govulncheck@v1.10.0"},
+    {"id": "A6", "severity": "P1", "title": "时区依赖的测试在 UTC runner 恒红", "evidence": "baseline-ratchet.test.ts:52 无条件断言 UTC≠本地", "fix": "判据内自钉 TZ（UTC+8）"},
+    {"id": "A7", "severity": "P0", "title": "3 个本地门在尖端就红", "evidence": "rowsguard 3 处 / D07 wantHits 1⇒2 / D17 误报 3 个已接线设置", "fix": "3 处补终止检查 + 订正登记 + D17 口径升级为「键被读到了」"},
+    {"id": "A8", "severity": "P1", "title": "admin 聚合读面守卫的两个洞", "evidence": "socket 超时落回 500；caller 锚点全是 aggregate_read_guard.go:NNN", "fix": "pgconn.Timeout + net.Error.Timeout() 双判据 + slogCaller 跳过集扩一个文件"},
+    {"id": "A9", "severity": "P1", "title": "上游编译门负控臂恒红", "evidence": "overlay target 按 PWD 解析而非 cwd ⇒ overlay 被静默忽略", "fix": "cmd.Env 追加 PWD=<root>"}
+  ],
+  "negative_controls": [
+    {"target": "A6-① localDate 改 UTC 实现", "result": "3 个时区全部红（第一版修法在 UTC 下不红 ⇒ 证伪）"},
+    {"target": "A6-② 摘掉自钉 TZ", "result": "UTC 下断言恒成立 ⇒ 恒绿 ⇒ 证伪 ⇒ 改自钉"},
+    {"target": "A7-③ ProbeFullModelProbe 不再读该键", "result": "门精确红并点名该键"},
+    {"target": "A8-① 摘掉 socket 超时判据", "result": "精确红（报「实际 500」）"},
+    {"target": "A8-② slogCaller 跳过集还原", "result": "精确红且报出 caller=aggregate_read_guard.go:56（与历史证据同型）"},
+    {"target": "A9 摘掉 PWD=<root>", "result": "负控臂报「量具坏了」"},
+    {"target": "A1 concurrency 改回 workflow 级", "result": "GitHub 侧复现 0s/0 jobs"}
+  ],
+  "pending_issues": [
+    {"id": "B-5", "priority": "P1", "title": "admin 错误分类全族迁移", "measured": "rows.Err() 全树 468 − 守卫 116 = 真实残留 352；按 handler 117 个/61 文件", "reason": "跨40+ 文件机械改动 ⇒ owner 决策"},
+    {"id": "洞A", "priority": "P1", "title": "ctx.Err()==DeadlineExceeded 未查", "reason": "116 调用点里 115 个传无 deadline 的 r.Context() ⇒ 加它本身空操作 ⇒ 并入 B-5"},
+    {"id": "兄弟守卫", "priority": "P1", "title": "writeLookupErr(27) / writeAnalyticsQueryErr(4) / writeAnalyticsDetailErr(2 把超时变假 404)", "reason": "对外 API 语义变更 ⇒ 契约决策"},
+    {"id": "载体缺口", "priority": "P1", "title": ".workflow/main-verify.yml 不含 scan-secrets/govulncheck/全量测试", "reason": "需知 runner 预算 ⇒ 本轮无法验证"},
+    {"id": "PushProtection", "priority": "P2", "title": "GitHub Push Protection 仍可能对合成夹具告警", "reason": "平台侧独立判定 ⇒ 需 owner unblock"},
+    {"id": "D07", "priority": "P1", "title": "sessionsummary 视图漏 origin_actor 投影", "reason": "本轮只订正登记（wantHits 1⇒2）⇒ 未修 schema 契约 ⇒ 活接线缺陷仍在"},
+    {"id": "分支", "priority": "P2", "title": "2 个远端分支已被 main 完全覆盖", "reason": "owner 权限动作"},
+    {"id": "211", "priority": "P2", "title": "211 部署追平", "reason": "属部署动作"}
+  ]
+}
