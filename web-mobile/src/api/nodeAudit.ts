@@ -15,7 +15,7 @@ import { req, type RequestOptions } from './client'
 // （audit_operations.go:219-223：super_admin 走 withAllTenantReadOnlyTx，
 // 其余走 withTenantTx）。
 
-/** 与后端 admin/audit_operations.go:37-53 的 AuditOperationEntry 逐字段对齐。 */
+/** 与后端 admin/audit_operations.go:37-53 的 `AuditOperationEntry` 逐字段对齐。 */
 export interface NodeAuditEntry {
   request_id: string
   provider_id: number

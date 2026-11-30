@@ -144,7 +144,7 @@ const OVERVIEW_FULL = {
   period_end: '2026-10-08T00:00:00Z',
 }
 
-/** ★ writeDegraded 的形状（errors.go:319-334）：data 全零 + degraded:true。 */
+/** ★ `writeDegraded` 的形状（errors.go:319-334）：data 全零 + degraded:true。 */
 const OVERVIEW_DEGRADED = {
   ...OVERVIEW_FULL,
   total_sessions: 0,

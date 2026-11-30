@@ -94,7 +94,7 @@ function sc(over: Partial<OperationalSelfCheck> = {}): OperationalSelfCheck {
   return { ...OPERATIONAL_OK.selfcheck, ...over } as OperationalSelfCheck
 }
 
-/** boardPieItem（dashboard_board.go:10-16）。 */
+/** `boardPieItem`（dashboard_board.go:10-16）。 */
 const DRILL_DB = {
   error_kind: 'rate_limit',
   dimension: 'model',
