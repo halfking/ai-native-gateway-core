@@ -690,7 +690,7 @@ describe('孤儿棘轮', () => {
 
   it('★★ 已接线的哨兵：formatAnomalies 不在孤儿里（第一百零九批）', () => {
     // ★ 响应格式异常接上了抽屉席与路由 ⇒ 棘轮清单同步删掉那一行。
-    //   该族是 **superAdmin 档**（admin/handler.go:913-914）⇒ 席**要** requiresRole，
+    //   该族是 **`superAdmin` 档**（admin/handler.go:913-914）⇒ 席**要** requiresRole，
     //   所以 `AppDrawer.spec.ts` 的排序白名单里**必须**出现 format-anomalies。
     //   ⇒ 两条判据合起来才覆盖「接上了」+「档位挂对了」；
     //     只加抽屉席不改正那份白名单，「tenant_admin 少掉的只有这些」那条立刻红。

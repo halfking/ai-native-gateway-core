@@ -284,6 +284,11 @@ export type Bucket =
   | '行号漂移(提示级)'
   | '漂移(符号不在被引文件)'
   | '无复合锚'
+  // ★★ **新桶（★ 与 Go 侧 `BucketAnchorlessVoid` 逐字同源 ★）** ★★
+  //   ★ ＝ **无符号锚** ＋ **被引区间已无活代码**（★ 真债形态 ★）
+  //   ★ ⇒ ★ 「不判」从此**不是同质的黑箱**：★ 「缺符号锚（★ 补个锚就能判定 ★）」
+  //     与「引用所指已不在原地（★ 真债 ★）」**分得开** ★
+  | '无锚·区间已失效'
   | '路径不可解析'
   | '行号越界/反向'
 
@@ -338,16 +343,57 @@ function resolve(ref: Ref): { target: string; reason: string } {
   return { target: '', reason: '无此文件' }
 }
 
+/**
+ * ★ `hasLiveCode` 判断一个行区间里**是否还有活代码**（★ 非空、非纯注释、非纯字符串 ★）。
+ *
+ * ★★ **这是「无锚引用」唯一的剩余证据形态 ★★：
+ *
+ *	★ 一条引用若**没有符号锚**（★ 同行没写 Go 符号 ★）⇒ ★ 它的**行号**就是全部证据 ★
+ *	  ⇒ ★ 那就必须问一句「**这段区间里还有代码吗**」★
+ *	  ⇒ ★★ 若**没有**（★ 只剩注释/空行 ★）⇒ ★★ 引用**彻底失去所指** ⇒ ★★ **真债** ★★
+ *	  ⇒ ★ 若**有** ⇒ ★ 引用**仍指得到东西** ⇒ ★ 只是**缺符号锚** ⇒ ★ **补个锚就能判定** ★
+ *
+ * ★ 口径与 Go 侧 `hasLiveCode` **逐字同源**（★ 两侧都要用它 ⇒ ★ 读数才对得上 ★）。
+ */
+export function hasLiveCode(lines: string[], from: number, to: number): boolean {
+  if (from < 1 || from > lines.length) return false
+  if (to > lines.length) to = lines.length
+  for (let i = from; i <= to; i++) {
+    if (stripGoNoise(lines[i - 1]!).trim() !== '') return true
+  }
+  return false
+}
+
 export function judge(ref: Ref): Finding {
   const { target, reason } = resolve(ref)
   if (!target) return { ref, bucket: '路径不可解析', target: '', reason, anchor: '' }
   markFile(target)
   const anchors = anchorsOf(ref)
-  if (anchors.length === 0) {
-    return { ref, bucket: '无复合锚', target, reason: '同行无 Go 符号级锚点', anchor: '' }
-  }
   const lines = goLines(target)
-  if (ref.from < 1 || ref.from > lines.length || ref.to < ref.from) {
+  // ★ 区间越界判定（★ 与 Go 侧**逐字同源**：★ 两边都只查 from/to 的**方向与下界** ★
+  // ★ 而**不**查 `to` 的上界 ★ ⇒ ★ `to` 越界时由下面**钳位**处理 ★）。
+  const rangeInvalid = ref.from < 1 || ref.from > lines.length || ref.to < ref.from
+  if (anchors.length === 0) {
+    // ★★ **无符号锚 ⇒ 行号是这条引用的「唯一证据」** ★★
+    // ★ ⇒ ★ 所以这时**必须**查「被引区间里是否还有活代码」（★ 否则「代码没了」这件事没人看见 ★★）
+    if (rangeInvalid) {
+      return {
+        ref, bucket: '行号越界/反向', target,
+        reason: `行区间 ${ref.from}-${ref.to} 越界（目标文件 ${lines.length} 行）`, anchor: '',
+      }
+    }
+    if (!hasLiveCode(lines, ref.from, ref.to)) {
+      return {
+        ref, bucket: '无锚·区间已失效', target,
+        reason: '无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）', anchor: '',
+      }
+    }
+    return {
+      ref, bucket: '无复合锚', target,
+      reason: '同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）', anchor: '',
+    }
+  }
+  if (rangeInvalid) {
     return {
       ref, bucket: '行号越界/反向', target,
       reason: `行区间 ${ref.from}-${ref.to} 越界（目标文件 ${lines.length} 行）`, anchor: '',
@@ -488,15 +534,37 @@ describe('① 复合锚读数', () => {
     const counts: Record<string, number> = {}
     for (const f of findings) counts[f.bucket] = (counts[f.bucket] ?? 0) + 1
     const judged = (counts['精确命中'] ?? 0) + (counts['行号漂移(提示级)'] ?? 0)
+    // ★★ **不判面 ＝ 三个「不判」桶之和**（★ 与 Go 侧**逐字同源** ★★）
+    //   ★ 「无复合锚」＝ 缺符号锚（★ 补个锚就能判定 ★）
+    //   ★ 「无锚·区间已失效」＝ 引用所指已不在原地（★ 真债形态 ★）
+    //   ★ 「路径不可解析」＝ 路径解不出唯一文件
+    const unjudged =
+      (counts['无复合锚'] ?? 0) +
+      (counts['无锚·区间已失效'] ?? 0) +
+      (counts['路径不可解析'] ?? 0)
     console.log(
       `[①-1] 引用 ${findings.length} 处 · 精确命中 ${counts['精确命中'] ?? 0} · ` +
       `行号漂移(提示级) ${counts['行号漂移(提示级)'] ?? 0} · ` +
       `真错 ${counts['漂移(符号不在被引文件)'] ?? 0} · ` +
-      `无复合锚 ${counts['无复合锚'] ?? 0} · 路径不可解析 ${counts['路径不可解析'] ?? 0} · ` +
-      `行号越界 ${counts['行号越界/反向'] ?? 0} · 可判定 ${judged}`,
+      `无复合锚 ${counts['无复合锚'] ?? 0} · ` +
+      `无锚·区间已失效 ${counts['无锚·区间已失效'] ?? 0} · ` +
+      `路径不可解析 ${counts['路径不可解析'] ?? 0} · ` +
+      `行号越界 ${counts['行号越界/反向'] ?? 0} · 可判定 ${judged} · 不判 ${unjudged}`,
     )
     expect(findings.length).toBeGreaterThan(1200)
     expect(judged).toBeGreaterThan(200)
+    // ★★ **棘轮：★ 不判面不得回升（★ 与 Go 侧 `maxUnjudged` **逐字同源** ★★）★★
+    //
+    //	★ 纪律来源（★ L206/L207 轮 ★）：★ 「**不判 ≠ 对**」★ ⇒ ★ 若不判面悄悄变大，
+    //	  ★ 门就**假装自己还覆盖着**（★ 而实际覆盖在缩 ★）⇒ ★ ⇒ 必须有棘轮 ★
+    //	★ 为什么锁「**不判总数**」而不是「新桶条数」（★ 前者稳 ★）：
+    //	  ★ 新桶的条数**会被上游合并推动**（★ 位移会改它 ★）⇒ ★ 锁它会误伤上游合并 ★
+    //	  ★ ⇒ ★ 只锁**总量**（★ 口径稳 ★）★。
+    const maxUnjudged = 1382
+    expect(
+      unjudged,
+      `★ 不判面 ${unjudged} 条 > 基线 ${maxUnjudged} 条 ⇒ 覆盖在缩（★ 不判 ≠ 对 ★）`,
+    ).toBeLessThanOrEqual(maxUnjudged)
   }, 300000)
 })
 
@@ -573,5 +641,50 @@ describe('③ 量具自证', () => {
     )
     const f = judge(refs[0]!)
     expect(f.bucket).toBe('无复合锚')
+  })
+
+  // ★★ **③-4 新桶负控（★ 与 Go 侧 `TestGate07AnchorlessVoidHasTeeth` 逐字同源 ★★）★★
+  //
+  //	★ 证明新桶 `无锚·区间已失效` **不是恒空**（★ 摘掉判据就得红 ★）
+  //	★ 负控设计：
+  //	  · 合成一条**无符号锚**、且被引区间**确实只有注释/空行**的引用
+  //	    ⇒ ★ 必须落进 `无锚·区间已失效`（★ 而不是混进「无复合锚」★）
+  //	  · 再合成一条**无符号锚**、但被引区间**有活代码**的引用
+  //	    ⇒ ★ 必须落进 `无复合锚`（★ 两个桶必须**分得开** ★）
+  it('③-4 新桶「无锚·区间已失效」必须有牙（★ 两个桶要分得开）', () => {
+    markFile('admin/handler.go')
+    const lines = goLines('admin/handler.go')
+    expect(lines.length).toBeGreaterThan(0)
+
+    // ★ 找第一行「没有活代码」的行（★ 用来造死区间 ★）。
+    let dead = -1
+    for (let i = 1; i <= lines.length; i++) {
+      if (stripGoNoise(lines[i - 1]!).trim() === '') { dead = i; break }
+    }
+    expect(dead, 'admin/handler.go 应当至少有一行「没有活代码」（★ 空行/注释行 ★）')
+      .toBeGreaterThan(0)
+
+    const mk = (from: number): Ref => ({
+      file: 'api/__synthetic__.ts',
+      line: 1,
+      raw: 'admin/handler.go:1',
+      goFile: 'admin/handler.go',
+      from,
+      to: from,
+      tokens: [{ kind: 'ident', value: 'requiresRoleXyzNotAGoSymbol' }],
+    })
+
+    // ★ 负控 ①：无锚 ＋ 死区间 ⇒ 必须落进 `无锚·区间已失效`。
+    const d = judge(mk(dead))
+    expect(d.bucket, '负控 ①：无锚＋死区间 ⇒ 期望落进「无锚·区间已失效」').toBe('无锚·区间已失效')
+
+    // ★ 负控 ②：无锚 ＋ 活区间 ⇒ 必须落进 `无复合锚`（★ 两个桶要分得开 ★）。
+    let live = -1
+    for (let i = 1; i <= lines.length; i++) {
+      if (stripGoNoise(lines[i - 1]!).trim() !== '') { live = i; break }
+    }
+    expect(live).toBeGreaterThan(0)
+    const l = judge(mk(live))
+    expect(l.bucket, '负控 ②：无锚＋活区间 ⇒ 期望落进「无复合锚」').toBe('无复合锚')
   })
 })

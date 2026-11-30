@@ -437,7 +437,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
         titleKey: 'nav.modelIQ',
         requiresRole: 'super_admin',
       },
-      // 租户模型策略（superAdmin 档）：admin/handler.go:926-927 两条注册都是
+      // 租户模型策略（`superAdmin` 档）：admin/handler.go:926-927 两条注册都是
       // h.superAdmin，而 handleTenantModelPolicies 只有这一个调用点
       // ⇒ 整棵子树（含 check 与 audit）都是 superAdmin 硬门槛。
       // ★ 后端文件头把 check 标成 `(admin)`，那是过时的。
@@ -465,7 +465,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
     labelKey: 'nav.group.tenantUsers',
     items: [
       { key: 'users', to: '/users', icon: 'user', titleKey: 'nav.users', requiresRole: 'admin' },
-      // 租户名录。**superAdmin 档**（admin/handler.go:926-927）⇒ 须设。
+      // 租户名录。**`superAdmin` 档**（admin/handler.go:926-927）⇒ 须设。
       // ★ 这族 handler 内部还额外放行 `admin_key` 角色，中间件那道 requiresRole
       //   没有建模 ⇒ 移动端无法只用角色字符串判权限，只能靠后端的 403。
       {
