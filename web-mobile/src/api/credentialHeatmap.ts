@@ -26,7 +26,7 @@ export type HeatmapGranularity = '1m' | '5m' | '15m' | '1h' | '1d'
 
 export const HEATMAP_GRANULARITIES: readonly HeatmapGranularity[] = ['1m', '5m', '15m', '1h', '1d'] as const
 
-/** 后端硬上限（credential_monitor_heatmap.go:137-139）。 */
+/** 后端硬上限（admin/credential_monitor_heatmap.go:137-139）。 */
 export const HEATMAP_MAX_WINDOW_HOURS = 7 * 24
 /** 桶数硬上限（:153-157）。 */
 export const HEATMAP_MAX_BUCKETS = 5000

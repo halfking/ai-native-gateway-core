@@ -266,7 +266,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       //   h.superAdmin 挂载（形参名 adminWrap 是假名，值在调用处才定）⇒ 必挡。
       { key: 'auto-route', to: '/auto-route', icon: 'chart', titleKey: 'nav.autoRoute', requiresRole: 'super_admin' },
       // 全局横向对比面：/funnel 是单模型纵深，这两条是全体模型的横向对比。
-      // ★ superAdmin 档：analytics.go:55-58 的 matrix/flow，
+      // ★ superAdmin 档：admin/analytics.go:55-58 的 matrix/flow，
       //   而 RegisterAnalyticsRoutes 由 handler.go:1430 用 h.superAdmin 挂载。
       { key: 'matrix', to: '/matrix', icon: 'grid', titleKey: 'nav.matrix', requiresRole: 'super_admin' },
       { key: 'flow', to: '/flow', icon: 'share', titleKey: 'nav.flow', requiresRole: 'super_admin' },
@@ -603,7 +603,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       // 权限 `requiresRole: 'admin'`：
       //   （甲）需要 admin：载荷是租户级聚合清单（这个租户所有人跑过的模型/提供商）。
       //   （乙）不过度限制：除 super_admin 外两条查询都拼了 `AND tenant_id = $1`
-      //        （`session_analytics_top.go:206-209`、`:219-222`）⇒ 租户内数据。
+      //        （`admin/session_analytics_top.go:206-209`、`:219-222`）⇒ 租户内数据。
       // ⚠️ 'admin' 档**不得**进 AppDrawer.spec.ts 的 superAdmin 白名单。
       {
         key: 'session-analytics-filter-options',

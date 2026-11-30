@@ -22,7 +22,7 @@ import {
 
 const fetchMock = vi.fn()
 
-/** 测试夹具：后端 meta 恒发全字段（credential_routing_log.go:48-52）。 */
+/** 测试夹具：后端 meta 恒发全字段（admin/credential_routing_log.go:48-52）。 */
 const META = {
   time_start: '2026-10-07T00:00:00Z',
   time_end: '2026-10-07T01:00:00Z',
@@ -82,7 +82,7 @@ describe('buildRoutingLogWindow —— 7 天是 400 硬失败，必须发之前�
     expect(w.time_start).toBe('2026-10-06T12:00:00.000Z')
   })
 
-  // ★ 后端 credential_routing_log.go:235-237 对 >7d 直接 400，不是 clamp。
+  // ★ 后端 admin/credential_routing_log.go:235-237 对 >7d 直接 400，不是 clamp。
   //   不夹的话用户选「30 天」会直接吃一个 400。
   it('超 7 天的请求被夹到 7 天', () => {
     const w = buildRoutingLogWindow(30 * 24, NOW)
@@ -170,7 +170,7 @@ describe('waterfall URL 构造', () => {
     expect(url).toContain('model=gpt-4o')
   })
 
-  // 后端注释宣称 max 200 但实现无 clamp（main_dispatch.go:124-134）⇒ 前端自己封顶
+  // 后端注释宣称 max 200 但实现无 clamp（cmd/gateway/main_dispatch.go:124-134）⇒ 前端自己封顶
   it('limit 由前端封到 200，不依赖后端那个不存在的 clamp', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ requests: [], enabled: true, wired: true }))
     await fetchWaterfall({ limit: 100000 })

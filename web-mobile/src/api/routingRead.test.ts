@@ -54,7 +54,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** ★ 逐字照抄 routing.go:2176-2200 的 row map 字面量。 */
+/** ★ 逐字照抄 admin/routing.go:2176-2200 的 row map 字面量。 */
 function overviewRow(over: Record<string, unknown> = {}) {
   return {
     model_name: 'gpt-4o',
@@ -267,7 +267,7 @@ describe('routing/decisions：URL 与解包', () => {
   it('★ 后端默认值：limit 100、since_minutes 30、limit>500 是 clamp', () => {
     expect(ROUTING_DECISIONS_DEFAULT_LIMIT).toBe(100)
     expect(ROUTING_DECISIONS_DEFAULT_SINCE_MINUTES).toBe(30)
-    // ★ clamp 不是回落：routing.go:3222-3224 是 `if limit > 500 { limit = 500 }`
+    // ★ clamp 不是回落：admin/routing.go:3222-3224 是 `if limit > 500 { limit = 500 }`
     expect(ROUTING_DECISIONS_MAX_LIMIT).toBe(500)
   })
 })
@@ -322,7 +322,7 @@ describe('routing/audit：★ 裸数组（与同族 decisions 相反）', () => 
 
 describe('routing/audit：★★★★ 空列表**不可信**', () => {
   it('★★★★★ 查询失败回的是 200 + []，与「真的没记录」无法区分', () => {
-    // routing.go:3460-3463 —— err != nil 时 writeJSON(200, []any{})
+    // admin/routing.go:3460-3463 —— err != nil 时 writeJSON(200, []any{})
     expect(routingAuditEmptyIsUnreliable([], 200)).toBe(true)
     // 有记录时不算
     expect(routingAuditEmptyIsUnreliable([auditRow()], 200)).toBe(false)

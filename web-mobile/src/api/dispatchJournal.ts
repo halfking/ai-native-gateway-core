@@ -143,7 +143,7 @@ export const DISPATCH_JOURNAL_NOT_FOUND_MESSAGE = 'not found'
 /** 中间件层的 401 文案（走的是 `detail` 形状，不是 `message`，见 (3)）。 */
 export const DISPATCH_JOURNAL_UNAUTHORIZED_MESSAGE = 'authentication required'
 
-/** `notice.go:57-67` 的九个动作取值。★ 后端可新增，故解包期**不硬拒**未知取值。 */
+/** `domains/dispatch/notice.go:57-67` 的九个动作取值。★ 后端可新增，故解包期**不硬拒**未知取值。 */
 export const DISPATCH_JOURNAL_ACTIONS = [
   'retry_same_cred',
   'switch_cred',

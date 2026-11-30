@@ -27,7 +27,7 @@ import { req, type RequestOptions } from './client'
 //     §11.20/§11.22 修的「降级被显示成真的一分钱没花」是同一族错误。
 //
 // (2) **proposals 的 `status` / `category` 走 allowlist 校验**，非法值 400
-//     （auto_route_tuning.go:188 / :193 / :200）。空串是合法的（表示不过滤）。
+//     （admin/auto_route_tuning.go:188 / :193 / :200）。空串是合法的（表示不过滤）。
 //     ★ 这是本仓库的第**五种**越界语义：400 for unknown enum。
 //       已有 400 / 静默 clamp / 静默回落 / 静默 clamp 到上限 / 400 for enum。
 //
@@ -36,7 +36,7 @@ import { req, type RequestOptions } from './client'
 //     并做容错的键提取。
 //
 // (4) ★★ **近似模式下 `meta.blocked` 恒为 0，而 0 有两种完全不同的含义。**
-//     analytics.go:1019-1045：只有 `exact` 分支才 `SUM(blocked_candidates)`。
+//     admin/analytics.go:1019-1045：只有 `exact` 分支才 `SUM(blocked_candidates)`。
 //     `approximate`（RDL 无行）与 `mixed`（RDL 有行但 trace 为空）都直接走
 //     `request_logs` 补数，那条查询里**根本没有 blocked 列** ⇒ fr.totalBlocked
 //     保持零值。
@@ -44,22 +44,22 @@ import { req, type RequestOptions } from './client'
 //     把它渲染成「0 个候选被阻断」，就是在编造一个我们并不知道的结论。
 //     见下方 `blockedIsInconclusive`。
 //
-// (5) ★ **funnel 有 2 分钟服务端缓存**（funnel_cache.go:21-24，key = scope|model|window）。
+// (5) ★ **funnel 有 2 分钟服务端缓存**（admin/funnel_cache.go:21-24，key = scope|model|window）。
 //     用户改完覆盖规则立刻回来刷新，会看到**没变化**的旧数。
 //     UI 必须自曝「数据最多滞后 2 分钟」，否则用户会认定「写入没生效」并重复提交。
 
-/** 后端 allowlist（auto_route_tuning.go:50-52）。空串 = 不过滤。 */
+/** 后端 allowlist（admin/auto_route_tuning.go:50-52）。空串 = 不过滤。 */
 export const TUNING_STATUSES = ['', 'pending', 'approved', 'rejected', 'applied'] as const
 export const TUNING_CATEGORIES = ['', 'keyword_add', 'weight_adjust', 'threshold_change'] as const
 export type TuningStatus = (typeof TUNING_STATUSES)[number]
 export type TuningCategory = (typeof TUNING_CATEGORIES)[number]
 
-/** proposals 的 limit 上限；越界 400 `limit must be 1-500`（auto_route_tuning.go:200）。 */
+/** proposals 的 limit 上限；越界 400 `limit must be 1-500`（admin/auto_route_tuning.go:200）。 */
 export const TUNING_PROPOSALS_MAX_LIMIT = 500
-/** 后端默认 limit = 50（auto_route_tuning.go:197 `limit := 50`）。 */
+/** 后端默认 limit = 50（admin/auto_route_tuning.go:197 `limit := 50`）。 */
 export const TUNING_PROPOSALS_DEFAULT_LIMIT = 50
 
-/** funnel 的服务端缓存 TTL（funnel_cache.go:23）。改完规则立刻刷新会读到旧值。 */
+/** funnel 的服务端缓存 TTL（admin/funnel_cache.go:23）。改完规则立刻刷新会读到旧值。 */
 export const FUNNEL_CACHE_TTL_MS = 2 * 60 * 1000
 
 // ── funnel ────────────────────────────────────────────────────────────────
