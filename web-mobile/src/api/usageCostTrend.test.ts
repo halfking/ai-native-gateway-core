@@ -101,7 +101,8 @@ describe('COST_TREND_DIMENSIONS', () => {
   it('覆盖后端支持的分组维度（usage_enhanced.go planCostTrend）', () => {
     expect(COST_TREND_DIMENSIONS).toContain('model')
     expect(COST_TREND_DIMENSIONS).toContain('provider')
-    expect(COST_TREND_DIMENSIONS).toContain('tenant')
+    expect(COST_TREND_DIMENSIONS).toContain('api_key')
+    expect(COST_TREND_DIMENSIONS).toHaveLength(5)
   })
   it('model 是后端默认值（:135-138）', () => {
     expect(COST_TREND_DIMENSIONS[0]).toBe('model')

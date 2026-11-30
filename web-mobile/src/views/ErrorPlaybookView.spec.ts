@@ -75,7 +75,7 @@ function entryFixture(over: Partial<Record<string, unknown>> = {}): Record<strin
     failure_count: 1,
     last_hit_at: '2026-11-25T10:00:00Z',
     last_executed_at: '2026-11-25T11:00:00Z',
-    last_status: 'success',
+    last_status: 'succeeded',
     refinement_count: 0,
     created_by: 'seed',
     created_at: '2026-11-21T00:00:00Z',
@@ -91,7 +91,7 @@ function execFixture(over: Partial<Record<string, unknown>> = {}): Record<string
     error_type: 'http_502_upstream',
     match_pattern: '',
     trigger_source: 'standard',
-    status: 'success',
+    status: 'succeeded',
     duration_ms: 120,
     executed_by: 'worker',
     created_at: '2026-11-25T11:00:00Z',
@@ -133,7 +133,7 @@ beforeEach(() => {
     enabled_entries: 2,
     auto_execute_entries: 1,
     executions: { last_24h: {}, total: 7 },
-    pending_unknown: 0,
+    pending_unknown: { http_502_upstream: 2, upstream_timeout: 1 },
     provisioned: true,
   })
   mEntries.mockResolvedValue({ entries: [entryFixture()], total: 3 })
@@ -258,8 +258,20 @@ describe('④ 后端枚举闭合', () => {
     expect([...TRIGGER_SOURCES]).toEqual(['standard', 'auto_analyze', 'manual', 'refinement'])
   })
 
-  it('4-2 ★ status 集与 engine 写入侧同集（running/success/failed/skipped）', () => {
-    expect([...EXECUTION_STATUSES]).toEqual(['running', 'success', 'failed', 'skipped'])
+  it('4-2 ★★ status 集与后端常量同集（playbook.go:58-62）', () => {
+    expect([...EXECUTION_STATUSES]).toEqual(['succeeded', 'failed', 'skipped', 'awaiting_approval', 'no_action'])
+  })
+  it('4-3 ★★★ pending_unknown 是按错误类型分桶的对象 ⇒ 渲染分桶总数（不是 [object Object]）', async () => {
+    const w = await mountView()
+    const el = w.find('[data-testid="ep-stats-pending"]').text()
+    expect(el).toBe('3')
+    expect(el).not.toContain('[object')
+  })
+
+  it('4-4 ★★ 未知执行状态原样透出（后端新增状态时不至于渲染成空白 i18n 键）', async () => {
+    mExecs.mockResolvedValue({ executions: [execFixture({ status: 'brand_new_state' })], total: 1 })
+    const w = await mountView()
+    expect(w.text()).toContain('brand_new_state')
   })
 })
 

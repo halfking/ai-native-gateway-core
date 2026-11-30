@@ -51,6 +51,7 @@ import {
   moduleHasNoCapabilities,
   moduleHasNoSettingKey,
   moduleRequiredDepNames,
+  moduleDangerLevelName,
   moduleDangerTone,
   moduleConfigStates,
   moduleConfigStateCounts,
@@ -195,7 +196,7 @@ onBeforeUnmount(() => {
             <span class="mdt__cell-l">{{ t('mods.dangerLabel') }}</span>
             <span class="mdt__cell-v">
               <span class="mdt__chip" :class="`mdt__chip--${moduleDangerTone(moduleRow.danger_level)}`">
-                {{ moduleRow.danger_level || t('mods.dangerUnknown') }}
+                {{ moduleDangerLevelName(moduleRow.danger_level) ? t('mods.dangerLevel.' + moduleDangerLevelName(moduleRow.danger_level)!) : t('mods.dangerUnknown') }}
               </span>
             </span>
           </span>

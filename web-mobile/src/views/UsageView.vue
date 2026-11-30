@@ -4,7 +4,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useHyperPage } from '@/hyper'
 import {
-  fetchCostTrend,
+  COST_TREND_DIMENSIONS,
   fetchUsageByModel,
   fetchUsageSummary,
   readCostTrend,
@@ -14,6 +14,7 @@ import {
   type ModelUsage,
   type UsageSummary,
 } from '@/api/usage'
+import { fetchCostTrend } from '@/api/usageEnhanced'
 import { t } from '@/i18n'
 import AppStateView from '@/components/common/AppStateView.vue'
 import StatCard from '@/components/common/StatCard.vue'
@@ -68,13 +69,13 @@ const costTrend = ref<CostTrendReading | null>(null)
 const costLoading = ref(false)
 const costError = ref<string | null>(null)
 
-const COST_DIMS: CostTrendDimension[] = ['model', 'provider', 'key', 'application', 'tenant']
+const COST_DIMS: CostTrendDimension[] = [...COST_TREND_DIMENSIONS]
 
 async function loadCostTrend(): Promise<void> {
   costLoading.value = true
   costError.value = null
   try {
-    costTrend.value = readCostTrend(await fetchCostTrend(costGroupBy.value, 7))
+    costTrend.value = readCostTrend(await fetchCostTrend({ group_by: costGroupBy.value, days: 7 }))
   } catch (err) {
     if ((err as { name?: string })?.name === 'AbortError') return
     costError.value = err instanceof Error ? err.message : String(err)

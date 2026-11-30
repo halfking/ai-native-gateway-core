@@ -32,8 +32,8 @@ export type PlanKind = (typeof PLAYBOOK_PLAN_KINDS)[number]
 export const PLAYBOOK_SOURCES = ['seed', 'manual', 'pi_analysis', 'refinement'] as const
 export type EntrySource = (typeof PLAYBOOK_SOURCES)[number]
 
-/** 执行状态的闭合集（domains/errorplaybook/engine.go 写入侧）。 */
-export const EXECUTION_STATUSES = ['running', 'success', 'failed', 'skipped'] as const
+/** 执行状态的闭合集（domains/errorplaybook/playbook.go:58-62 的五个常量）。 */
+export const EXECUTION_STATUSES = ['succeeded', 'failed', 'skipped', 'awaiting_approval', 'no_action'] as const
 export type ExecutionStatus = (typeof EXECUTION_STATUSES)[number]
 
 /** 触发来源的闭合集（同迁移 :125 CHECK 约束）。 */
@@ -107,7 +107,12 @@ export interface PlaybookStats {
   entries_by_source?: Record<string, number>
   entries_by_plan_kind?: Record<string, number>
   executions?: { last_24h: Record<string, number>; total: number }
-  pending_unknown?: number
+  /**
+   * 待分析未知错误：**按错误类型分桶**的累计计数。
+   * ★ 后端 `engine.PendingCount()` 返回 `map[string]int`（domains/errorplaybook/engine.go:558），
+   *   由 admin/error_playbook_handler.go:527 原样塞进 stats ⇒ **不是数字**。
+   */
+  pending_unknown?: Record<string, number>
   last_run_at?: string
   provisioned: boolean
 }

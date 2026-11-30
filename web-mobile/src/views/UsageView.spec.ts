@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import UsageView from './UsageView.vue'
-import { fetchUsageSummary, fetchUsageByModel, fetchCostTrend } from '@/api/usage'
+import { fetchUsageSummary, fetchUsageByModel } from '@/api/usage'
+import { fetchCostTrend } from '@/api/usageEnhanced'
 import { useAuthStore } from '@/stores/auth'
 
 /**
@@ -28,8 +29,13 @@ vi.mock('@/api/usage', async (importOriginal) => {
     ...actual,
     fetchUsageSummary: vi.fn(),
     fetchUsageByModel: vi.fn(),
-    fetchCostTrend: vi.fn(),
   }
+})
+
+// ★ fetchCostTrend 的 canonical 实现已迁到 usageEnhanced.ts（★ 带响应校验的那份 ★）
+vi.mock('@/api/usageEnhanced', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/usageEnhanced')>()
+  return { ...actual, fetchCostTrend: vi.fn() }
 })
 
 function summary(over = {}) {
