@@ -89,11 +89,14 @@ export interface FreePoolEntry {
 
 export interface FreePoolStatusResponse {
   pool: FreePoolEntry[]
-  models: FreePoolModelEntry[]
-  catalog: FreePoolCatalogEntry[]
-  active_catalog_codes: string[]
-  live_models_by_code: Record<string, string[]>
-  stats: {
+  // ★ 下面五个键在 Go 的**错误路径**上不返回（★ `admin/routing.go#handleFreePoolStatus`
+  //   的 DB 查询失败分支写的是 `{pool: [], error: …}` ★）⇒ ★ 声明必须是可选 ★
+  // ★ （★ C9 规则①：★ 必填 ⊆ Go 的**必然返回**键集 ★）
+  models?: FreePoolModelEntry[]
+  catalog?: FreePoolCatalogEntry[]
+  active_catalog_codes?: string[]
+  live_models_by_code?: Record<string, string[]>
+  stats?: {
     total_providers: number
     available_providers: number
     total_models: number
@@ -102,6 +105,8 @@ export interface FreePoolStatusResponse {
     catalog_templates: number
     catalog_registered: number
   }
+  // ★ Go 的错误路径会带这个键（★ 此前前端**根本没声明**它 ⇒ ★ 错误信息读不出来 ★）
+  error?: string
 }
 
 export function getFreePoolStatus() {

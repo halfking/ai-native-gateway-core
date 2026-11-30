@@ -139,11 +139,6 @@ const KNOWN_DEAD_EXPORTS: { key: string; class: 'A' | 'B' | 'C'; note: string }[
     note: '本文件 :203 的 `.then(unwrapPendingStats)` 在用 —— 定义写在 :207，调用在它上面',
   },
   {
-    key: 'credentialsOps.ts::fetchScoreDetails',
-    class: 'B',
-    note: '★ 打 `GET /api/routing/score-details`（`admin/handler.go:1283`）—— 后端在、客户端实现了、`ScoreDetailsResponse` 也定义了，**但没有任何页面展示打分明细**',
-  },
-  {
     key: 'models.ts::fetchFeaturedModelSuggestions',
     class: 'B',
     note: '★ 打 `GET /api/routing/featured-models`（`admin/handler.go:1290`）—— 同族的 fetchFeaturedModels / saveFeaturedModels 都已在 `ModelsView.vue` 接线，**唯独它没有**',
@@ -261,7 +256,7 @@ describe('③ ★★★ 登记项必须仍然是零引用（有人接了就删�
 
 describe('④ 名单规模与质量', () => {
   it('④-1 ★★★★ KNOWN_DEAD_EXPORTS 恰好 9 条（严格口径，逐条查过源码与 Go 注册处）', () => {
-    expect(KNOWN_DEAD_EXPORTS).toHaveLength(9)
+    expect(KNOWN_DEAD_EXPORTS).toHaveLength(8)
   })
 
   it('④-2 ★★★★ 每一条都必须有定性分类与非空理由', () => {
