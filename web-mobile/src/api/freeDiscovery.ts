@@ -30,7 +30,7 @@
 //   sql/migrations/084-freediscovery-schema.sql        CHECK 取值集合（枚举的唯一真源）
 //
 // ★★★★★★★★★★ 头号缺陷一：`ListTasks` 的 SELECT **漏了 `updated_at`**。
-//   `discovery_engine.go:460-464`：
+//   `domains/freediscovery/discovery_engine.go:460-464`：
 //       SELECT id, tenant_id, template_id, provider_code, status, trigger_type,
 //              COALESCE(triggered_by,''), started_at, completed_at,
 //              COALESCE(error_message,''), models_found, models_imported, created_at
@@ -42,16 +42,16 @@
 //   ⇒ 客户端**不许**在列表里按 `updated_at` 排序或渲染「最后更新」。
 //
 // ★★★★★★★★★ 头号缺陷二：`presets` 没有 nil-guard，**同族另外三条都有**。
-//   · `free_discovery.go:121-123`  templates ⇒ `if tpls == nil { tpls = []*…{} }`
-//   · `free_discovery.go:383-385`  tasks     ⇒ `if tasks == nil { … }`
-//   · `free_discovery.go:439-441`  results   ⇒ `if results == nil { … }`
-//   · `free_discovery.go:218`      presets   ⇒ `var out []presetView`  ← **没有 guard**
+//   · `admin/free_discovery.go:121-123`  templates ⇒ `if tpls == nil { tpls = []*…{} }`
+//   · `admin/free_discovery.go:383-385`  tasks     ⇒ `if tasks == nil { … }`
+//   · `admin/free_discovery.go:439-441`  results   ⇒ `if results == nil { … }`
+//   · `admin/free_discovery.go:218`      presets   ⇒ `var out []presetView`  ← **没有 guard**
 //   ⇒ ★★★ 「空列表」在本族有**两种表示**：另外三条恒为 `[]`，`presets` 为 **`null`**。
 //
 // ★★★★★★★★ 头号缺陷三：**同一个 handler、同一条路径，按方法分档**。
 //   `handler.go:1302-1309`：GET 注册为 `h.admin(...)`；POST/PUT/PATCH/DELETE 注册为
 //   同一个 handler，但 handler 内每个写分支开头都有 `RequireSuperAdminForWrite(w, r)`
-//   （`free_discovery.go:127 / 170 / 186`）。
+//   （`admin/free_discovery.go:127 / 170 / 186`）。
 //   ⇒ **读面 admin 档** ⇒ 抽屉席**不设** `requiresRole`；
 //     但同一路径的写操作 tenant_admin 会拿到 **403**
 //     `tenant_admin has read-only access; write operations require super_admin`。
@@ -62,7 +62,7 @@
 //   ⇒ `"1"` / `"TRUE"` / `"yes"` / 带空格 ⇒ **过滤关闭，返回全部**。
 //
 // ★★★★★★★ 头号缺陷五：`fdTenant` = `EffectiveTenantID`
-//   （`free_discovery.go:100-103` → `admin/context.go:60-65`）：
+//   （`admin/free_discovery.go:100-103` → `admin/context.go:60-65`）：
 //       tenant_admin                ⇒ 自己的租户
 //       super_admin / legacy key    ⇒ **"default"**
 //   ⇒ ★★★ **super_admin 看到的也只是 `default` 一个租户，不是全部租户。**
@@ -71,7 +71,7 @@
 //
 // ★★★★★★ 头号缺陷六：两种「scheduler 不存在」有**两种表示**。
 //   · `h.scanSchedulerStatus == nil` ⇒ **503** `scan-scheduler is not available`
-//     （`free_discovery.go:84-87`）
+//     （`admin/free_discovery.go:84-87`）
 //   · 接口里装着 typed-nil `*ScanScheduler` ⇒ `Status()` 走 `bg/scan_scheduler.go:509-511`
 //     返回 `ScanSchedulerStatus{Enabled: false}` ⇒ **200** + `enabled:false`
 //     + `interval:""` + 全 0 计数 + **无 `last_error`**
@@ -79,7 +79,7 @@
 //     ⇒ 六条都在 503 的同时它可以 200。
 //
 // ★★★★ 方法检查与依赖检查的顺序**不一致**：
-//   · `presets`：**405 在 503 之前**（`free_discovery.go:202-208`）
+//   · `presets`：**405 在 503 之前**（`admin/free_discovery.go:202-208`）
 //   · 其余五条：**503 在 405 之前**（先 `fdDeps(w)` 再判 method）
 //
 // ★★★★ `presetView`（`free_discovery.go:209-217`）**丢了 `tos_url`**：
@@ -87,7 +87,7 @@
 //   只有 `tos_verdict` + `tos_notes`。
 //
 // ★★★★ `tasks` 的 limit 是**回落 50，不是 clamp 到 200**：
-//   `discovery_engine.go:447-449`：`if limit <= 0 || limit > 200 { limit = 50 }`
+//   `domains/freediscovery/discovery_engine.go:447-449`：`if limit <= 0 || limit > 200 { limit = 50 }`
 //   · 注释写的是「limit capped at 200」——**注释与实现不符**
 //   · `200` **合法**（就是 200）；**`201` ⇒ 50**（不是 200）
 //   · `limit, _ := strconv.Atoi(...)`（`free_discovery.go:375`）**丢弃 error**
@@ -95,8 +95,8 @@
 //   ⇒ 本仓**第 11 种限幅语义**。
 //
 // ★★★★ `results` 的 `?status=` 未知取值**不被拒**：
-//   `free_discovery.go:429-432` 空 ⇒ 默认 `"pending"`；
-//   `discovery_engine.go:519` `status != "" && status != "all"` ⇒ 加 `AND import_status=$2`
+//   `admin/free_discovery.go:429-432` 空 ⇒ 默认 `"pending"`；
+//   `domains/freediscovery/discovery_engine.go:519` `status != "" && status != "all"` ⇒ 加 `AND import_status=$2`
 //   ⇒ `?status=bogus` ⇒ **200 + 空数组**，与「没有 pending 结果」**分不开**。
 //
 // ★★★ `DiscoveryTask.template_id` 是 `*int64` 且**没有 `omitempty`**
@@ -138,7 +138,7 @@
 //   只在 Update / Import 路径产生。
 //
 // ★ 排序：templates `ORDER BY provider_code`；tasks `ORDER BY created_at DESC`；
-//   results `ORDER BY model_id`；presets 按 code 字母序（`presets.go:110-117`）。
+//   results `ORDER BY model_id`；presets 按 code 字母序（`domains/freediscovery/presets.go:110-117`）。
 // ★ `presets` 里 `p == nil` 静默跳过（`:221-223`）——生产不可达
 //   （`ListPresetCodes` 与 `GetPreset` 枚举同一个 map），但它是唯一会让 presets 少项的分支。
 
@@ -660,7 +660,7 @@ export function fetchScanSchedulerStatus(options?: RequestOptions): Promise<FdSc
 
 // ── 请求侧判读（复刻后端语义，UI 用它解释「我发的和我收到的不是一回事」）──
 
-/** ★ 后端只认字面 `"true"`（`free_discovery.go:115`）。 */
+/** ★ 后端只认字面 `"true"`（`admin/free_discovery.go:115`）。 */
 export function templatesEnabledFilterApplies(raw: string | undefined): boolean {
   return raw === 'true'
 }
@@ -668,7 +668,7 @@ export function templatesEnabledFilterApplies(raw: string | undefined): boolean 
 /** ★ 只有 `"true"` 才算「要过滤」——`"1"`/`"TRUE"` 一律返回全部。 */
 export const TEMPLATES_ENABLED_PARAM = 'true'
 
-/** ★★ 回落默认（**不是** clamp 到 200）：`discovery_engine.go:447-449`。 */
+/** ★★ 回落默认（**不是** clamp 到 200）：`domains/freediscovery/discovery_engine.go:447-449`。 */
 export const FD_TASK_LIMIT_DEFAULT = 50
 /** ★ 200 **合法**（就是 200）；201 ⇒ 回落 50。 */
 export const FD_TASK_LIMIT_MAX_LEGAL = 200
@@ -699,12 +699,12 @@ export function taskLimitWasRewritten(requested?: string | number | null): boole
   return fdTaskLimitEffective(raw) !== Number.parseInt(raw, 10)
 }
 
-/** ★ 空 ⇒ 后端回落 `"pending"`（`free_discovery.go:429-432`）。 */
+/** ★ 空 ⇒ 后端回落 `"pending"`（`admin/free_discovery.go:429-432`）。 */
 export function resultsStatusParam(raw?: string): string {
   return raw === undefined || raw === '' ? 'pending' : raw
 }
 
-/** ★ `"all"` = 不加过滤（`discovery_engine.go:519`）；`""` 不可达（handler 已回落）。 */
+/** ★ `"all"` = 不加过滤（`domains/freediscovery/discovery_engine.go:519`）；`""` 不可达（handler 已回落）。 */
 export function resultsStatusIsUnfiltered(status: string): boolean {
   return status === '' || status === 'all'
 }
@@ -864,12 +864,12 @@ export function schedulerEnabledButNotStarted(s: FdScanSchedulerStatus): boolean
 // 错误信封：`{"error": {"detail": msg}}`（`admin/handler.go:1517-1523`）
 // ⇒ `client.ts` 抛 `ApiError(status, detail)`，`e.message === detail`。
 
-/** ★★ 六条 deps 端点的 503（`free_discovery.go:92-98`）。 */
+/** ★★ 六条 deps 端点的 503（`admin/free_discovery.go:92-98`）。 */
 export function fdDepsMissingMessage(msg: string): boolean {
   return /free-discovery is not available \(database disabled\)/i.test(msg)
 }
 
-/** ★ scheduler 探针的 503（`free_discovery.go:84-87`）——与上面**另一句话**。 */
+/** ★ scheduler 探针的 503（`admin/free_discovery.go:84-87`）——与上面**另一句话**。 */
 export function scanSchedulerMissingMessage(msg: string): boolean {
   return /scan-scheduler is not available/i.test(msg)
 }

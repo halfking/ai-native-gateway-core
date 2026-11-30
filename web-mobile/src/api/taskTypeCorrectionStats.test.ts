@@ -97,7 +97,7 @@ const STAT_TOTAL_5 = { task_type: 'coding', total: 5, agrees: 3, corrected: 2, c
  */
 const STAT_EXACT_03 = { task_type: 'coding', total: 10, agrees: 7, corrected: 3, correction_rate: 3 / 10 }
 
-/** corrections.go:28-39 + 724 建表：十个键全部有值的修正记录。 */
+/** taskprofile/corrections.go:28-39 + 724 建表：十个键全部有值的修正记录。 */
 const CORRECTION_FULL = {
   id: 412,
   request_id: 'req-8f21c0ab',
@@ -117,7 +117,7 @@ const CORRECTION_NULL_BOTH = {
   profile: null,
 }
 
-/** corrections.go:178 `ORDER BY created_at DESC` ⇒ 非递增（并列真实可能）。 */
+/** taskprofile/corrections.go:178 `ORDER BY created_at DESC` ⇒ 非递增（并列真实可能）。 */
 const CORRECTION_NEWER = { ...CORRECTION_FULL, id: 413, created_at: '2026-10-08T10:02:11Z' }
 const CORRECTION_MIDDLE = { ...CORRECTION_FULL, id: 412, created_at: '2026-10-08T09:12:33Z' }
 const CORRECTION_OLDER = { ...CORRECTION_FULL, id: 411, created_at: '2026-10-08T08:44:02Z' }

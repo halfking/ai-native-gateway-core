@@ -23,7 +23,7 @@
 //      而 count 仍算它 ⇒ `count > items.length` 是**可预期**的，不是 bug。
 //
 // (2) ★★★★ **`count: 0` 是二义的**：count 查询失败时后端返的是
-//      **200 + `{items:[], count:0}`**（compression_sessions.go:108-112），
+//      **200 + `{items:[], count:0}`**（admin/compression_sessions.go:108-112），
 //      与「真的没有会话」完全一样 ⇒ 措辞只能说「没有可展示的记录」。
 //
 // (3) ★★★ **`compression_rate` 是 0-1 比例**（:187 除法无 ×100）

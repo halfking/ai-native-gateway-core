@@ -18,7 +18,7 @@
 //       writeError(w, http.StatusForbidden, "super_admin role required for this endpoint")
 //   ```
 //   ⇒ 与批 113/114 的 `admin(...)` **形态相反**：那两条走 `AdminMiddleware`，
-//     **只认证不检 role**（`users.go:307-309` 自陈是显式设计），
+//     **只认证不检 role**（`admin/users.go:307-309` 自陈是显式设计），
 //     所以本仓才被迫推出 `requiresRole: 'admin'` 那一档。
 //     本族走 `SuperAdminMiddleware` ⇒ role 是**逐字比对**出来的，
 //     抽屉席设 `requiresRole` 即是安全意义上的完整处置。

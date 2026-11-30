@@ -638,7 +638,7 @@ export function opsOverviewRoleIsAllowed(role: string): boolean {
   return role === 'super_admin'
 }
 
-/** ★★ 503：`h.db == nil` 时三个分支共用 `database not configured`（`ops_overview.go:54`）。 */
+/** ★★ 503：`h.db == nil` 时三个分支共用 `database not configured`（`admin/ops_overview.go:54`）。 */
 export function opsOverviewDbNotConfiguredMessage(msg: string): boolean {
   return msg.trim() === 'database not configured'
 }

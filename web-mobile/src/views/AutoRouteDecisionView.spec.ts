@@ -59,7 +59,7 @@ async function typeAndLoad(w: W, id: string): Promise<void> {
   await flushPromises()
 }
 
-/* ── 夹具：逐字照抄 analytics.go:817-841（无 l2）/ :889-916（有 l2） ── */
+/* ── 夹具：逐字照抄 admin/analytics.go:817-841（无 l2）/ :889-916（有 l2） ── */
 
 const HEX32 = 'a1b2c3d4e5f60718293a4b5c6d7e8f90'
 const DASHED = 'a1b2c3d4-e5f6-0718-293a-4b5c6d7e8f90'

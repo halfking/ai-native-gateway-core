@@ -169,7 +169,7 @@ export const RESET_STATE_DETAIL_REQUIRED_KEYS = [
 /** ★ `details` 里**条件存在**的键：按 `applyForceEnable` 的执行路径才出现（且只在 200 响应里）。 */
 export const RESET_STATE_DETAIL_OPTIONAL_KEYS = ['db_committed', 'auto_heal_pairs_submitted', 'audit_outcome'] as const
 
-/** ★ 按后端 `routing_reset.go:146-153` 逐字段重写（旧接口是凭空造的）。 */
+/** ★ 按后端 `admin/routing_reset.go:146-153` 逐字段重写（旧接口是凭空造的）。 */
 export interface ResetStateResult {
   /** 后端写死是字面量 `"credential state reset"`。 */
   message: string
@@ -214,7 +214,7 @@ export interface ResetStateDetails {
   audit_outcome?: string
 }
 
-/** ★★ 只有这三个键恒存在（`routing_reset.go:146-153` 的 map 字面量）。 */
+/** ★★ 只有这三个键恒存在（`admin/routing_reset.go:146-153` 的 map 字面量）。 */
 export const RESET_STATE_REQUIRED_KEYS = [
   'message',
   'credential_id',

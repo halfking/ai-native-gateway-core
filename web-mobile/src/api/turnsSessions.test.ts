@@ -49,7 +49,7 @@ describe('latencyOf —— ★ 两个端点的延迟键名不同', () => {
     expect(latencyOf({ latency: 1200 })).toBe(1200)
   })
 
-  // ★★ session_turns_tree.go:49 `LatencyMs *int \`json:"latency"\`` ——
+  // ★★ admin/session_turns_tree.go:49 `LatencyMs *int \`json:"latency"\`` ——
   //   Go 字段名是 LatencyMs，JSON 键是 latency。照抄任一边到另一边都取不到，
   //   而取不到的表现是「延迟永远 undefined」而不是报错。
   it('★ latency_ms 为 0 时不得回退去读 latency（0 是真值不是缺失）', () => {
@@ -81,7 +81,7 @@ describe('turns sessions 分页是游标', () => {
     expect(String(fetchMock.mock.calls[0]![0])).toContain('cursor=c1%3Aabc')
   })
 
-  // ★ 后端越界是**静默回落 20**（turns_sessions.go:244-249），不是 400。
+  // ★ 后端越界是**静默回落 20**（admin/turns_sessions.go:244-249），不是 400。
   //   发 999 用户看不到任何提示，只会拿到 20 条 ⇒ 必须前端夹。
   it('limit 越界被夹到 50（1..50）', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(SESSIONS))

@@ -3,7 +3,7 @@
 //
 // 数据源：GET /api/credentials/routing-log
 //   ★ 路径前缀是 /api/credentials/，**不是** /api/admin/ ——
-//     它注册在 monitor handler 下（credential_monitor.go:171 → handler.go:1453），
+//     它注册在 monitor handler 下（admin/credential_monitor.go:171 → handler.go:1453），
 //     写成 /api/admin/... 会 404，而 404 与「时间窗超限」的 400 长得像，
 //     很容易被误读成「这个功能没有数据」。
 //
@@ -12,7 +12,7 @@
 // 分页：limit + offset（**不是** cursor，也不是 page/page_size）。
 //   后端 limit>500 是静默 clamp，offset<0 归 0。
 //
-// ⚠️ 时间窗 > 7d 是 **400 硬失败**（credential_routing_log.go:235-237），
+// ⚠️ 时间窗 > 7d 是 **400 硬失败**（admin/credential_routing_log.go:235-237），
 //   不是降级也不是 clamp ⇒ 选项本身按 7 天封顶，界面上直接告诉用户原因。
 
 import { computed, ref } from 'vue'

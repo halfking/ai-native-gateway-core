@@ -529,7 +529,7 @@ describe('NodesView reset-state 入口', () => {
 
     const err = document.body.querySelector('.nodes__op-msg--err')?.textContent ?? ''
     expect(err).toContain('reason is required for audit trail')
-    // ★ 400 全部发生在 applyForceEnable 之前（routing_reset.go:56-89）⇒ 无二义
+    // ★ 400 全部发生在 applyForceEnable 之前（admin/routing_reset.go:56-89）⇒ 无二义
     expect(err).not.toContain('may have been changed')
   })
 
