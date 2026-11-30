@@ -75,12 +75,15 @@ package ursm_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -93,20 +96,43 @@ const (
 	// （★ 落在 `<仓根>/.build-local/.gocache-compile-gate`，★ 该层已在 `.gitignore`）。
 	compileGateCachePurpose = "compile-gate"
 
-	// compileGateBuildTimeout 是「编译」腿（★ `go build ./...`）的墙钟上限。
-	//
-	// ★ ★★ **为什么给到 30 分钟**：★ 实测本机（★ load 195 的重载机器）`go build ./...`
-	// ★ 墙钟 6m03s（★ CPU 仅 1m50s ⇒ ★ 慢在**等待**）⇒ ⇒ ★ CI 4 核 Linux 另测
-	// ★ ⇒ ⇒ ★★ 上限按**最坏情形**给（★ 仓内纪律：★ **预算按「在门里跑」的读数定**，
-	// ★★ 不按隔离跑定）★★ ⇒ ★★ 宁可用满预算，★ 也**不要**让 `testing` 的
-	// ★★ 超时 panic 把腰斩伪装成「判据红」（★ 仓内 `Makefile` 里那条「腰斩比红更糟」）。
-	compileGateBuildTimeout = 30 * time.Minute
+	// compileGatePackageBudget 是【本门所在包】的墙钟预算（★ `make guards-ursmcheck`
+	// 与 `verify.sh` 的 `go test ./...` 腿都是 `-timeout=3600s`）★★ ⇒ ★★ 它是本门
+	// 所有预算的**锚**（★ 本门**不得**把自己的预算建立在包预算之上）。
+	compileGatePackageBudget = 60 * time.Minute
 
-	// compileGateVetTimeout 是「类型检查（含测试文件）」腿（★ `go vet ./...`）的墙钟上限。
+	// compileGateTotalBudget 是【整道门】的墙钟预算（★ 自**测试二进制启动**起算）。
+	//
+	// ★ ★★ **为什么必须有它（★ 2026-11-30 审计轮修掉的真缺陷）**：★★
+	//	★ 原先每条腿各有各的上限（★ 编译 30 min / ★ vet 45 min）⇒ ⇒ ★★ **各腿上限
+	//	★ 之和（★ ≈75–80 min）大于本门所在包的预算**（★ 60 min）⇒ ⇒ ★★ ⇒
+	//	★ **慢机器上会先触发包的 `testing` 超时 panic** ⇒ ⇒ ★★ 那是**腰斩**
+	//	★ ★（★ 仓内纪律：★ 「腰斩比红更糟」：★ 那个 panic 不跑其它 goroutine 的
+	//	★ ★ defer）★ ⇒ ⇒ **假红比没有门更坏** ⇒ ⇒ ★★ ⇒ ★★ 修法：★ **整道门共用
+	//	★ ★ 一个预算**，★ 各腿的**有效**上限 = min(本腿上限, ★ 整门剩余预算）★★ ⇒ ⇒
+	//	★ ★ 门**永远吃不掉**包的全部预算 ⇒ ⇒ ★★ 余下的 35 min 留给包里其它门。
+	compileGateTotalBudget = 25 * time.Minute
+
+	// compileGateListTimeout 是「搜索面」腿（★ `go list ./...`）的单腿上限。
+	//
+	// ★ ★★ **为什么单独给一个小的**：★ `go list` 只解析包图、**不编译** ⇒ ⇒ ★
+	// ★★ 实测秒级 ⇒ ⇒ ★★ 冷模块缓存下才需要解析依赖 ⇒ ⇒ ★ 5 min 足够。
+	compileGateListTimeout = 5 * time.Minute
+
+	// compileGateBuildTimeout 是「编译」腿（★ `go build ./...`）的单腿上限。
+	//
+	// ★ ★★ **为什么是 12 分钟而不是 30**：★ 实测本机（★ load 195 的重载机器）
+	// ★ `go build ./...` 墙钟 **6m03s**（★ CPU 仅 1m50s ⇒ ★ 慢在**等待**）⇒ ⇒
+	// ★ ★ CI 4 核 Linux 另测 ⇒ ⇒ ★★ **单腿上限必须与整门总预算相称**（★ 5+12+12+18
+	// ★ ★ = 47 min < 60 min ⇒ ⇒ 即便**所有**腿都跑满，★ **也不会**把包撑爆）★★ ⇒ ⇒
+	// ★★ 宁可**显式地**报「预算用尽」，★ 也**不要**让腰斩伪装成「判据红」。
+	compileGateBuildTimeout = 12 * time.Minute
+
+	// compileGateVetTimeout 是「类型检查（含测试文件）」腿（★ `go vet ./...`）的单腿上限。
 	//
 	// ★ ★★ **为什么比编译腿更宽**：★ `go vet` 要**类型检查全树**（★ 含 `_test.go`）
 	// ★★ 并跑一遍分析器 ⇒ ⇒ ★ 它比 `go build` 慢一档 ⇒ ⇒ ★★ 上限必须单独给。
-	compileGateVetTimeout = 45 * time.Minute
+	compileGateVetTimeout = 18 * time.Minute
 
 	// compileGateMinPackages 是「搜索面没塌」的下限（★ 实测 518 ⇒ 取 300 留余量）。
 	//
@@ -124,6 +150,59 @@ const (
 	// ★ ⇒ ⇒ 负控红得**必然**来自本门注入的那个符号。
 	compileGateProbeTargetRel = "internal/gocache/gocache.go"
 )
+
+// compileGateDeadline 是【整道门】的共享截止点。
+//
+// ★ ★★ **为什么锚在「测试二进制启动」而不是「本门第一条腿开始」**：★
+//
+//	★ `go test -timeout=3600s` 的计时起点就是**测试二进制启动**⇒ ⇒ ★★ 若本门
+//	★ 从「自己开始」起算 25 min ⇒ ⇒ ★★ 加上包里其它门已花的时间 ⇒ ⇒ ★★
+//	★ ★ **仍可能把包撑爆** ⇒ ⇒ ★★ ⇒ ★★ 锚在**进程启动**⇒ ⇒ ★★ 门吃到的是
+//	★ ★ **包预算里的一份**，★ 而不是追加在包预算之上。
+var compileGateDeadline = time.Now().Add(compileGateTotalBudget)
+
+// compileGateTimeoutKind 区分「掐断」的两种形态（★ 归因要指向真正的原因）。
+type compileGateTimeoutKind int
+
+const (
+	// compileGateLegTimeout = 单条腿跑满了它自己的上限。
+	compileGateLegTimeout compileGateTimeoutKind = iota
+	// compileGateBudgetExhausted = 整道门的总预算已用尽（★ 腿还没轮到就没预算了）。
+	compileGateBudgetExhausted
+)
+
+// compileGateTimeoutError 表示「腿被掐断」⇒ ★★ **它不是「树编译红」的判决**。
+type compileGateTimeoutError struct {
+	cmd   string
+	limit time.Duration
+	kind  compileGateTimeoutKind
+}
+
+func (e *compileGateTimeoutError) Error() string {
+	switch e.kind {
+	case compileGateBudgetExhausted:
+		return fmt.Sprintf("★ 整道门的总预算（%v）已用尽 ⇒ ⇒ `go %s` **没跑完**", compileGateTotalBudget, e.cmd)
+	default:
+		return fmt.Sprintf("★ `go %s` 超时（★ 本腿有效上限 %v）", e.cmd, e.limit)
+	}
+}
+
+// compileGateEffectiveTimeout 返回本腿的**有效**上限。
+//
+// ★ ★★ **为什么要有这个纯函数**：★ 各腿各有上限（★ 5/12/18 min）⇒ ⇒ ★ 但**整道门**
+// ★ ★ 还有一个更小的总预算（★ 25 min）⇒ ⇒ ★★ ⇒ ★ 有效上限必须是二者的**较小者**
+// ★ ★ ⇒ ⇒ ★★ 否则**总预算形同虚设**（★ 各腿都能跑满 ⇒ ⇒ 合计 47 min > 25 min）。
+//
+// ★ ★★ **剩余预算 ≤ 0 时返回 0**：★ 调用方据此判「预算用尽」⇒ ⇒ ★ **不是**编译红。
+func compileGateEffectiveTimeout(legCap, remaining time.Duration) time.Duration {
+	if remaining <= 0 {
+		return 0
+	}
+	if legCap < remaining {
+		return legCap
+	}
+	return remaining
+}
 
 // compileGateRepoRoot 定位仓根（本文件在 scripts/ursmcheck/ 下 ⇒ 往上两级）。
 func compileGateRepoRoot(t *testing.T) string {
@@ -145,7 +224,19 @@ func compileGateRepoRoot(t *testing.T) string {
 // ★★ ⇒ ⇒ 若它继承了 stdout 管道 ⇒ ⇒ `cmd.Wait()` 会一直等「管道写端关闭」
 // ★★ ⇒ ⇒ **只加 ctx 超时是不够的**（★ 仓内 `census_cmd_timeout_unix_test.go` 的实测）。
 func compileGateGo(root string, timeout time.Duration, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	// ★ ★★ **为什么要再取一次「整门剩余预算」**：★ 单腿上限只是**上限**，★ 而整道门
+	// ★ ★ 还有一个更小的总预算 ⇒ ⇒ ★★ ⇒ 有效上限必须是二者的**较小者**（★ 见
+	// ★ ★ `compileGateEffectiveTimeout`）★★ ⇒ ⇒ ★★ 否则总预算形同虚设。
+	effective := compileGateEffectiveTimeout(timeout, time.Until(compileGateDeadline))
+	if effective <= 0 {
+		return "", &compileGateTimeoutError{
+			cmd:   strings.Join(args, " "),
+			limit: timeout,
+			kind:  compileGateBudgetExhausted,
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), effective)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, "go", args...)
@@ -175,7 +266,15 @@ func compileGateGo(root string, timeout time.Duration, args ...string) (string, 
 
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() == context.DeadlineExceeded {
-		return string(out), fmt.Errorf("★ `go %v` 超时（★ 上限 %v）", strings.Join(args, " "), timeout)
+		// ★ ★★ **为什么必须是「可分辨的错误类型」**：★ 调用方要把这条腿的红
+		// ★ ★ **归因**成「这台机器太慢」而不是「树编译红」⇒ ⇒ ★★ 否则一个
+		// ★ ★ **超时**会被印成「【这棵树编译红】」⇒ ⇒ ★★ **误归因**（★ 仓内
+		// ★ ★ 纪律：★ 红的归因要指向真正的原因）。
+		return string(out), &compileGateTimeoutError{
+			cmd:   strings.Join(args, " "),
+			limit: effective,
+			kind:  compileGateLegTimeout,
+		}
 	}
 	return string(out), err
 }
@@ -241,6 +340,134 @@ func compileGateNewExecutables(before, after []string) []string {
 	return added
 }
 
+// compileGateTimeoutRE 匹配腿上的 `-timeout=Ns`。
+var compileGateTimeoutRE = regexp.MustCompile(`-timeout=(\d+)s`)
+
+// compileGateBudgetAnchors 读出【真正把 scripts/ursmcheck 跑进去的那两条腿】的单包预算。
+//
+// ★ ★★ **为什么只认这两条腿**（★ 本轮审计补的第三个缺陷的另一半）：★★
+//
+//	★ `Makefile` 里带 `-timeout=` 的行有十几条，★ 其中多数**根本不跑** scripts/ursmcheck
+//	★ （★ 快门 `GUARD_PACKAGES` 600s / ★ 单包腿 / ★ `installer` **独立 module** /
+//	★ ★ `grep -v` 明确**排除** ursmcheck 的 short 腿 / ★ 带 tag 的空库腿）⇒ ⇒ ★★
+//	★ ⇒ ★★ 若「凡带 `-timeout=` 就取最小」⇒ ⇒ ★★ 会把**别的腿**的预算当成本门的
+//	★ ⇒ ★★ **口径失联** ⇒ ⇒ ★★ ⇒ ★★ 只认两条**确实包住本包**的腿：
+//	★ ★ ① `Makefile` 的 `GUARD_PACKAGES_SLOW` 腿（★ `scripts/ursmcheck` 就在里面）；
+//	★ ★ ② `verify.sh` 的 `go test ./...` 全量腿（★ 官方门）。
+//
+// ★ ★★ **为什么这件事必须有判据**：★ ★ 本门把「包预算＝60 分钟」**写死**在常量里
+// ★ ★ ⇒ ⇒ ★★ 若有人把 Makefile/verify.sh 的超时**调小**（★ 例如改成 1800s）⇒ ⇒ ★★
+// ★ ★ 本门的预算锚就**悄悄失真**了 ⇒ ⇒ ★★ **倒挂会重新出现**（★ 而那正是本轮
+// ★ ★ 修掉的缺陷）⇒ ⇒ ★★ ⇒ ★★ ⇒ ★★ **口径漂移必须可执行地被抓**，★ 而不是靠人记得。
+func compileGateBudgetAnchors(t *testing.T) map[string]time.Duration {
+	t.Helper()
+	root := compileGateRepoRoot(t)
+	out := map[string]time.Duration{}
+
+	// ① Makefile 的慢门腿。
+	mk, err := os.ReadFile(filepath.Join(root, "Makefile"))
+	if err != nil {
+		t.Fatalf("读 Makefile 失败（★ 预算锚失联）：%v", err)
+	}
+	for _, line := range strings.Split(string(mk), "\n") {
+		if !strings.Contains(line, "GUARD_PACKAGES_SLOW") {
+			continue
+		}
+		m := compileGateTimeoutRE.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		n, perr := strconv.Atoi(m[1])
+		if perr != nil {
+			continue
+		}
+		out["Makefile:GUARD_PACKAGES_SLOW"] = time.Duration(n) * time.Second
+		break
+	}
+
+	// ② 官方门 verify.sh 的全量腿。
+	vs, err := os.ReadFile(filepath.Join(root, "verify.sh"))
+	if err != nil {
+		t.Fatalf("读 verify.sh 失败（★ 预算锚失联）：%v", err)
+	}
+	for _, line := range strings.Split(string(vs), "\n") {
+		if !strings.Contains(line, "go test ./...") {
+			continue
+		}
+		m := compileGateTimeoutRE.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		n, perr := strconv.Atoi(m[1])
+		if perr != nil {
+			continue
+		}
+		out["verify.sh:go test ./..."] = time.Duration(n) * time.Second
+		break
+	}
+
+	return out
+}
+
+// TestCompileGateBudgetArithmetic —— ★★ 预算算术的**自证**（★ 纯函数，★ 不起子进程）。
+//
+// ★ ★★ **为什么需要这一条**：★ ★ 本轮审计修掉的真缺陷是「**门的预算与包的预算
+// ★ ★ 倒挂**」⇒ ⇒ ★★ 而那个缺陷**只靠人读常量是守不住的**（★ 下一个人随手把
+// ★ ★ 某个上限调大 ⇒ ⇒ ★★ 倒挂又回来了）⇒ ⇒ ★★ ⇒ ★★ **把不变量写成可执行判据**。
+//
+// ★ 三条不变量：
+//
+//	① **各腿上限之和 < 本门所在包的预算** ⇒ ⇒ 即便**所有**腿都跑满，★ **也不会**
+//	   触发包的 `testing` 超时 panic（★ **腰斩**）⇒ ⇒ ★★ 假红比没有门更坏。
+//	② **整门总预算 < 本门所在包的预算** ⇒ ⇒ 门吃到的是包预算里的**一份**，
+//	   而不是追加在包预算**之上**。
+//	③ **有效上限 = min(本腿上限, ★ 剩余预算）**；★ 剩余 ≤ 0 ⇒ 判「**预算用尽**」
+//	   ⇒ ⇒ ★★ 且它**不是**「编译红」的判决（★ 归因要指向真正的原因）。
+func TestCompileGateBudgetArithmetic(t *testing.T) {
+	// ① 各腿上限之和（★ G4 负控腿复用编译腿上限 ⇒ ⇒ 编译腿算两次）。
+	worst := compileGateListTimeout + 2*compileGateBuildTimeout + compileGateVetTimeout
+	if worst >= compileGatePackageBudget {
+		t.Fatalf("★ ★★ 预算倒挂 ★★ ⇒ ⇒ 各腿上限之和 **%v** ≥ 本门所在包的预算 **%v** ⇒ ⇒ ⇒ 慢机器上会先触发包的 `testing` 超时 panic（★ **腰斩**）⇒ ⇒ 请把单腿上限调小（★ 整门总预算也必须 < 包预算）：\n★ 各腿：list %v / build %v（★ G4 复用） / vet %v",
+			worst, compileGatePackageBudget, compileGateListTimeout, compileGateBuildTimeout, compileGateVetTimeout)
+	}
+
+	// ② 整门总预算必须小于包预算。
+	if compileGateTotalBudget >= compileGatePackageBudget {
+		t.Fatalf("★ ★★ 预算倒挂 ★★ ⇒ ⇒ 整门总预算 **%v** ≥ 本门所在包的预算 **%v** ⇒ ⇒ ⇒ 门会把包撑爆（★ **腰斩**）", compileGateTotalBudget, compileGatePackageBudget)
+	}
+
+	// ②' ★★ **口径锚**：★ 本门假设的包预算必须 **≤ 事实源里真实跑本包的那两条腿**。
+	//   ★ ★★ 若有人把 Makefile / verify.sh 的超时调小 ⇒ ⇒ ★★ 本门的锚就失真 ⇒ ⇒ ★★
+	//   ★★ **倒挂会重新出现** ⇒ ⇒ ★★ ⇒ ★★ 这一条把它**可执行地**拦住。
+	anchors := compileGateBudgetAnchors(t)
+	if len(anchors) == 0 {
+		t.Fatalf("★ ★★ 预算锚失联 ★★ ⇒ ⇒ 没从 Makefile / verify.sh 解析出任何 `-timeout=` ⇒ ⇒ ★ 本门对「包预算」的假设**没有事实源支撑**⇒ ⇒ ★ 请更新本门的预算锚（★ 或修好这两条腿的写法）")
+	}
+	for name, got := range anchors {
+		if got < compileGatePackageBudget {
+			t.Fatalf("★ ★★ 预算倒挂（★ 口径漂移）★★ ⇒ ⇒ `%s` 的单包预算是 **%v**，★ 而本门假设的是 **%v** ⇒ ⇒ ⇒ 本门的最坏情形（**%v**）会把那个包**撑爆**（★ **腰斩**）⇒ ⇒ ★★ 请把本门的总预算与单腿上限按真实预算重调：",
+				name, got, compileGatePackageBudget, compileGateListTimeout+2*compileGateBuildTimeout+compileGateVetTimeout)
+		}
+	}
+
+	// ③ 有效上限的算术。
+	if got := compileGateEffectiveTimeout(compileGateBuildTimeout, 10*time.Minute); got != 10*time.Minute {
+		t.Fatalf("★ 有效上限算术错（★ 剩余 %v 小于本腿上限 ⇒ ⇒ 应取剩余）：★ 实得 %v", 10*time.Minute, got)
+	}
+	if got := compileGateEffectiveTimeout(compileGateBuildTimeout, 30*time.Minute); got != compileGateBuildTimeout {
+		t.Fatalf("★ 有效上限算术错（★ 剩余 %v 大于本腿上限 ⇒ ⇒ 应取本腿上限）：★ 实得 %v", 30*time.Minute, got)
+	}
+	if got := compileGateEffectiveTimeout(compileGateBuildTimeout, 0); got != 0 {
+		t.Fatalf("★ 有效上限算术错（★ 剩余为 0 ⇒ ⇒ 应判「预算用尽」）：★ 实得 %v", got)
+	}
+	if got := compileGateEffectiveTimeout(compileGateBuildTimeout, -time.Minute); got != 0 {
+		t.Fatalf("★ 有效上限算术错（★ 剩余为负 ⇒ ⇒ 应判「预算用尽」）：★ 实得 %v", got)
+	}
+
+	t.Logf("★ 预算算术自证通过：★ 各腿上限之和 %v < 包预算 %v；★ 整门总预算 %v < 包预算 %v；★ 事实源锚：%v",
+		worst, compileGatePackageBudget, compileGateTotalBudget, compileGatePackageBudget, anchors)
+}
+
 // TestCompileGateSearchSurfaceCoversTree —— G1：★ 搜索面自检。
 //
 // ★ ★★ **为什么这条必须排在最前面**：★ ★「编译绿」只有在**确实编译了整棵树**时
@@ -248,8 +475,12 @@ func compileGateNewExecutables(before, after []string) []string {
 func TestCompileGateSearchSurfaceCoversTree(t *testing.T) {
 	root := compileGateRepoRoot(t)
 
-	out, err := compileGateGo(root, compileGateBuildTimeout, "list", "./...")
+	out, err := compileGateGo(root, compileGateListTimeout, "list", "./...")
 	if err != nil {
+		var te *compileGateTimeoutError
+		if errors.As(err, &te) {
+			t.Fatalf("★ ★★ %v ⇒ ⇒ ★★ **这不是「编译面有红」的判决**（★ 更可能是**这台机器太慢**／★ 整门预算已用尽）★ ⇒ ⇒ ★★ 请在更快的机器上复跑，★ 或调高 `compileGateTotalBudget`（★ 但仍须 < 包预算）：\n%s", err, out)
+		}
 		t.Fatalf("★ `go list ./...` 失败 ⇒ ⇒ 搜索面不可读（★ 本门是瞎的）⇒ ⇒ 别据此下「树能编译」的结论：\n%v\n%s", err, out)
 	}
 
@@ -293,6 +524,10 @@ func TestCompileGateBuildAllPackages(t *testing.T) {
 
 	out, err := compileGateGo(root, compileGateBuildTimeout, "build", "./...")
 	if err != nil {
+		var te *compileGateTimeoutError
+		if errors.As(err, &te) {
+			t.Fatalf("★ ★★ %v ⇒ ⇒ ★★ **这不是「编译面有红」的判决**（★ 更可能是**这台机器太慢**／★ 整门预算已用尽）★ ⇒ ⇒ ★★ 请在更快的机器上复跑，★ 或调高 `compileGateTotalBudget`（★ 但仍须 < 包预算）：\n%s", err, out)
+		}
 		t.Fatalf("★ ★★ `go build ./...` 失败 ⇒ ★★ 【这棵树编译红】★★ ⇒ 提交前必须修掉（★ 别拿别处的读数当这棵树的读数）：\n%s", out)
 	}
 
@@ -359,6 +594,10 @@ func TestCompileGateTypeChecksTestFiles(t *testing.T) {
 
 	out, err := compileGateGo(root, compileGateVetTimeout, "vet", "./...")
 	if err != nil {
+		var te *compileGateTimeoutError
+		if errors.As(err, &te) {
+			t.Fatalf("★ ★★ %v ⇒ ⇒ ★★ **这不是「编译面有红」的判决**（★ 更可能是**这台机器太慢**／★ 整门预算已用尽）★ ⇒ ⇒ ★★ 请在更快的机器上复跑，★ 或调高 `compileGateTotalBudget`（★ 但仍须 < 包预算）：\n%s", err, out)
+		}
 		t.Fatalf("★ ★★ `go vet ./...` 失败 ⇒ ★★ 【编译面（测试文件）】或【vet 分析面】有红 ★★ ⇒ 提交前必须修掉（★ 官方门 `verify.sh` 第 450 行是同一条腿）：\n%s", out)
 	}
 	t.Logf("★ 编译面（测试文件）通过：`go vet ./...` 退出 0")
@@ -400,6 +639,15 @@ func TestCompileGateDetectsInjectedUndefinedSymbol(t *testing.T) {
 	}
 
 	out, err := compileGateGo(root, compileGateBuildTimeout, "build", "-overlay", overlayPath, "./...")
+	if err != nil {
+		// ★ ★★ **负控腿也要归因**：★ 若这条腿是**超时/预算用尽**⇒ ⇒ ★★ 它**没有**
+		// ★ ★ 证明「量具坏了」⇒ ⇒ ★★ 把它判成「量具坏了」是**误归因**⇒ ⇒ ★★ ⇒
+		// ★ ★ 必须与「构建失败」**分开**（★ 这一条是本轮审计补的第二个缺陷）。
+		var te *compileGateTimeoutError
+		if errors.As(err, &te) {
+			t.Fatalf("★ ★★ %v ⇒ ⇒ ★★ **这不是「编译面有红」的判决**（★ 更可能是**这台机器太慢**／★ 整门预算已用尽）★ ⇒ ⇒ ★★ 请在更快的机器上复跑，★ 或调高 `compileGateTotalBudget`（★ 但仍须 < 包预算）：\n%s", err, out)
+		}
+	}
 	if err == nil {
 		t.Fatalf("★ ★★ 量具坏了 ★★ ⇒ 『注入未定义符号后 `go build` 仍然成功』⇒ ⇒ G2 的绿**不能**当「树能编译」的证据（★ overlay=%s）", overlayJSON)
 	}
