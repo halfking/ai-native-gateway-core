@@ -3,9 +3,16 @@ import { req, type RequestOptions } from './client'
 /**
  * usageEnhanced.ts — 用量成本增强面的三条**只读**端点（2026-10-08，第七十批）。
  *
- * GET /api/admin/usage/cost-trend       （handler.go:1332 `h.admin` 前缀子路由）
+ * GET /api/admin/usage/v2/cost-trend
  * GET /api/admin/usage/v2/period-compare
- * GET /api/admin/usage/cache-economics
+ * GET /api/admin/usage/v2/cache-economics
+ *
+ * ★ 路径订正（2026-12-01，L215 轮）：★ 原文写的是**不带 `/v2` 的 legacy 路径**
+ *   （`/api/admin/usage/cost-trend` 等），★ 而**本文件实际调用的三条都是 v2 路径** ★
+ *   ⇒ ★★ **注释与代码不符会直接误导下一个人去查不存在的路由** ★★
+ *   ⇒ ★★ 且 legacy 那套是一代旧实现（★ 取数源是 `usage_ledger` 直查 ★，
+ *      v2 走 `request_metrics_projection` 投影 ★）⇒ ★★ **两代形状不可混用** ★★
+ *   ⇒ ★★ 顺带去掉原文的行号锚 `handler.go:1332`（★ 行号会漂 ★）★★。
  *
  * ⚠️⚠️⚠️ ★★★★★★ **本条已于 2026-10-14（第一百二十二批）整体订正。**
  *
