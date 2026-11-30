@@ -42,9 +42,54 @@ stages:
               script: |
                 GO_VERSION=1.27.4
                 if ! command -v go >/dev/null 2>&1 || [ "$(go version)" != "go version go${GO_VERSION} linux/amd64" ]; then
-                  curl -sSfL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" -o /tmp/go.tgz
+                  # ★★★ 2026-12-01（双周审计轮 · 载体整链取证）：★ 本步改成
+                  # ★★★ **多源回退 × 协议回退 ＋ tarball 完整性校验**。
+                  # ★★★ 起因（★ 实测）：★ **go.dev 从部分网络【不可达】**（★ curl 退出码 000）
+                  # ★★★   ⇒ 而本步原先**只有 go.dev 一个源** ⇒ ★ **载体一旦跑在受限网络里
+                  # ★★★   ⇒ setup-go 步直接死** ⇒ ★ **后面每一条门都跑不到**（★ 静默全灭）。
+                  # ★★★ ★ 首选 mirrors.aliyun.com/golang（★ 实测 HTTP 206 且字节可取，
+                  # ★★★   ★ 阿里云内网友好）；★ 回落 golang.google.cn/dl（★ 需跟随 302）
+                  # ★★★   ★ mirrors.ustc.edu.cn/golang ★ go.dev/dl（★ 原源，★ 最后兜）。
+                  # ★★★ ★ 下载要**带超时**（★ 防单源卡死）＋ **协议回退**（★ --http1.1 优先：
+                  # ★★★   ★ HTTP/2 中途断流的实测证据见主仓交接档 §15 硬约束⑤）。
+                  # ★★★ ★ **tarball 完整性校验**：★ `tar -tzf` 能否解开 ⇒ ★ **下到 HTML
+                  # ★★★   错误页或半截文件都要能发现** ⇒ ★ 否则后面 `tar -xzf` 才炸，
+                  # ★★★   ★ 报错还会指向「文件损坏」而不是「下载失败」⇒ ★ **误导归因**。
+                  GO_TARBALL="go${GO_VERSION}.linux-amd64.tar.gz"
+                  GO_OK=0
+                  for GO_BASE in \
+                    "https://mirrors.aliyun.com/golang" \
+                    "https://golang.google.cn/dl" \
+                    "https://mirrors.ustc.edu.cn/golang" \
+                    "https://go.dev/dl"; do
+                    for GO_PROTO in "--http1.1" ""; do
+                      echo "[setup-go] 试 ${GO_BASE}（curl ${GO_PROTO:-默认协议}）"
+                      if curl -sSfL ${GO_PROTO} --connect-timeout 15 --max-time 300 \
+                           -o /tmp/go.tgz "${GO_BASE}/${GO_TARBALL}" \
+                         && [ -s /tmp/go.tgz ] \
+                         && tar -tzf /tmp/go.tgz >/dev/null 2>&1; then
+                        GO_OK=1
+                        break 2
+                      fi
+                    done
+                  done
+                  if [ "$GO_OK" != "1" ]; then
+                    echo "[setup-go] 所有源都失败 ⇒ 明确失败（★ 不留半截 tarball 误导后续步骤）" >&2
+                    rm -f /tmp/go.tgz
+                    exit 1
+                  fi
                   rm -rf /usr/local/go && tar -C /usr/local -xzf /tmp/go.tgz
                 fi
+                # ★★★ 2026-12-01（双周审计轮 · 载体整链取证）：★ 补这一行 —— ★★ **`go` 不在 PATH 上**
+                # ★★★ 起因（★ Linux 容器内实测，★ bash 5.3 / curl 实跑）：★ 下载与解压**都成功**，
+                # ★★★   ★ 但本步最后那句 `go version` 报 **`go: command not found`**
+                # ★★★   ⇒ ★★ **因为 `/usr/local/go/bin` 根本没进 PATH**（★ 解压目标是 /usr/local/go）
+                # ★★★   ⇒ ★★ **本步退出码 127** ⇒ ★★ **载体在【第 1 步】就红**
+                # ★★★   ⇒ ★★ **后面每一条门都跑不到**（★ 静默全灭）。
+                # ★★★ ★ 为什么一直没人发现：★ **控制台侧从未配置**（★ 见主仓交接档 §16.7）
+                # ★★★   ⇒ ★★ **这个载体【一次都没被真实执行过】** ⇒ ★★ **它的缺陷只能靠实测发现**。
+                # ★★★ ★ 后续每个步自己 `export PATH=$PATH:/usr/local/go/bin`（★ 所以只有本步漏了）。
+                export PATH="$PATH:/usr/local/go/bin"
                 go version
             - step: shell
               name: build
