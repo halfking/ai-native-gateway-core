@@ -213,7 +213,7 @@ export function operationalAnyDegraded(r: OperationalResponse): boolean {
  * B. GET /api/admin/dashboard/v2/board/error-drill
  * ═════════════════════════════════════════════════════════════════════════ */
 
-/** boardPieItem（dashboard_board.go:10-16），逐字照抄。 */
+/** `boardPieItem`（dashboard_board.go:10-16），逐字照抄。 */
 export interface ErrorDrillItem {
   key: string
   requests: number

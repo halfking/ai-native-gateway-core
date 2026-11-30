@@ -57,6 +57,9 @@ var contractFiles = []string{
 	frontendcontractguard.FileGoErrorEngine,
 	frontendcontractguard.FileGoUsageEnhanced,
 	frontendcontractguard.FileGoSettingsSpec,
+	frontendcontractguard.FileDesktopOpsOverview,
+	frontendcontractguard.FileMobileOpsOverview,
+	frontendcontractguard.FileGoOpsOverview,
 }
 
 // tempRepo 造一个只含本门所需文件的临时仓（★ 供负控改坏 ★）。
@@ -157,6 +160,27 @@ func TestEachCheckDetectsDrift(t *testing.T) {
 			file:    frontendcontractguard.FileMobileModules,
 			old:     "  danger_level: number",
 			new:     "  danger_level: string",
+		},
+		{
+			name:    "C6：桌面端 payload 键集与移动端分叉",
+			checkID: frontendcontractguard.CheckPayloadKeysParity,
+			file:    frontendcontractguard.FileDesktopOpsOverview,
+			old:     "  runtime_metrics_summary?: OpsRuntimeMetric[]\n}",
+			new:     "  runtime_metrics_summary?: OpsRuntimeMetric[]\n  legacy_extra_key?: string\n}",
+		},
+		{
+			name:    "C7：桌面端数据面表键集与 Go 不符",
+			checkID: frontendcontractguard.CheckDataPlaneKeys,
+			file:    frontendcontractguard.FileDesktopOpsOverview,
+			old:     "  'licenses',\n] as const",
+			new:     "  'licenses',\n  'not_a_real_table',\n] as const",
+		},
+		{
+			name:    "C8：桌面端 fault_stats 键集与移动端分叉",
+			checkID: frontendcontractguard.CheckStatSubShapes,
+			file:    frontendcontractguard.FileDesktopOpsOverview,
+			old:     "export interface OpsFaultStats {\n  open_events: number\n}",
+			new:     "export interface OpsFaultStats {\n  open_events: number\n  total?: number\n}",
 		},
 		{
 			name:    "C5：移动端密钥启停又退回 POST",
