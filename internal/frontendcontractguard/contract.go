@@ -80,11 +80,17 @@ const (
 	CheckCostTrendGroupBys  = "C3-cost-trend-group-bys"
 	CheckDangerLevelType    = "C4-danger-level-type"
 	CheckKeyWriteMethod     = "C5-key-write-method"
+	CheckPayloadKeysParity  = "C6-ops-overview-payload-keys"
+	CheckDataPlaneKeys      = "C7-ops-overview-data-plane-keys"
+	CheckStatSubShapes      = "C8-ops-overview-stat-shapes"
 )
 
 // 判据涉及的文件（★ 相对仓根 ★）。
 const (
 	FileMobileErrorPlaybook = "web-mobile/src/api/errorPlaybook.ts"
+	// 桌面端与移动端的 opsOverview 契约文件（★ 同一端点的两端声明 ★）。
+	FileDesktopOpsOverview  = "web/src/api/opsOverview.ts"
+	FileMobileOpsOverview   = "web-mobile/src/api/opsOverview.ts"
 	FileMobileUsageEnhanced = "web-mobile/src/api/usageEnhanced.ts"
 	FileMobileModules       = "web-mobile/src/api/modules.ts"
 	FileMobileKeys          = "web-mobile/src/api/keys.ts"
@@ -93,6 +99,7 @@ const (
 	FileGoErrorEngine       = "domains/errorplaybook/engine.go"
 	FileGoUsageEnhanced     = "admin/usage_enhanced.go"
 	FileGoSettingsSpec      = "settings/spec.go"
+	FileGoOpsOverview       = "admin/ops_overview.go"
 )
 
 var (
@@ -164,17 +171,39 @@ func goConstStrings(src, prefix string) []string {
 	return out
 }
 
-// goFuncBody 取 Go 里某个具名函数的函数体文本（★ 按下一个顶层 `func ` 截断 ★）。
+// goFuncBody 取 Go 里某个具名函数的函数体文本。
+//
+// ★★★ **口径（★ 本轮撞出来的坑 ★）★★★：
+//
+//	★ 只按「`func ` + 名字」找会**漏掉带接收者的函数**（★ 如
+//	  `func (h *Handler) queryOpsDataPlaneTables(...)` ★）⇒ ⇒ ★ 第一版就是这么写的
+//	  ⇒ ★★ 恰好 `planCostTrend`（★ 无接收者 ★）能用、★ 而带接收者的那个提取不到
+//	  ⇒ ★★ **判据「时灵时不灵」比「判据恒红」更危险** ⇒ ★★ 这里改成
+//	  ★「正则匹配函数头（★ 接收者可选 ★）＋ **按花括号深度**找体尾（★ 不靠下一个 `func ` ★）」★★。
 func goFuncBody(src, funcName string) string {
-	idx := strings.Index(src, "func "+funcName+"(")
-	if idx < 0 {
+	re := regexp.MustCompile(`func\s+(?:\([^)]*\)\s*)?` + regexp.QuoteMeta(funcName) + `\s*\(`)
+	loc := re.FindStringIndex(src)
+	if loc == nil {
 		return ""
 	}
-	rest := src[idx:]
-	if next := strings.Index(rest[1:], "\nfunc "); next >= 0 {
-		return rest[:next+1]
+	open := strings.Index(src[loc[1]:], "{")
+	if open < 0 {
+		return ""
 	}
-	return rest
+	open += loc[1]
+	depth := 0
+	for i := open; i < len(src); i++ {
+		switch src[i] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return src[loc[0] : i+1]
+			}
+		}
+	}
+	return ""
 }
 
 // goMethodReturnType 取 Go 方法的返回类型文本。
@@ -219,6 +248,56 @@ func joinList(v []string) string {
 	return strings.Join(v, ", ")
 }
 
+// stripComments 去掉块注释与行注释（★ 注释里的花括号会干扰 interface 块深度计数 ★）。
+func stripComments(src string) string {
+	src = regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(src, " ")
+	var out []string
+	for _, line := range strings.Split(src, "\n") {
+		if i := strings.Index(line, "//"); i >= 0 {
+			line = line[:i]
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n")
+}
+
+// tsInterfaceFields 取 TS interface 的字段名集合（★ 按花括号深度找块尾 ★）。
+func tsInterfaceFields(src, name string) []string {
+	clean := stripComments(src)
+	re := regexp.MustCompile(`export\s+interface\s+` + regexp.QuoteMeta(name) + `\s*\{`)
+	loc := re.FindStringIndex(clean)
+	if loc == nil {
+		return nil
+	}
+	depth := 1
+	for i := loc[1]; i < len(clean); i++ {
+		switch clean[i] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				var out []string
+				for _, m := range tsFieldTypeRE.FindAllStringSubmatch(clean[loc[1]:i], -1) {
+					out = append(out, m[1])
+				}
+				return out
+			}
+		}
+	}
+	return nil
+}
+
+// goMapLiteralKeys 取 Go 函数体里 `{"key", ...}` 形态的 map 字面量键。
+func goMapLiteralKeys(body string) []string {
+	re := regexp.MustCompile(`\{\s*"([A-Za-z_]\w*)"\s*,`)
+	var out []string
+	for _, m := range re.FindAllStringSubmatch(body, -1) {
+		out = append(out, m[1])
+	}
+	return out
+}
+
 // ── 判据 ────────────────────────────────────────────────────────────────────
 
 // Check 跑全部判据，返回全部违规（★ 空切片 ⇒ 全绿 ★）。
@@ -230,6 +309,9 @@ func (r *Repo) Check() ([]Violation, error) {
 		r.checkCostTrendGroupBys,
 		r.checkDangerLevelType,
 		r.checkKeyWriteMethod,
+		r.checkPayloadKeysParity,
+		r.checkDataPlaneKeys,
+		r.checkStatSubShapes,
 	} {
 		vs, err := fn()
 		if err != nil {
@@ -375,6 +457,104 @@ func (r *Repo) checkKeyWriteMethod() ([]Violation, error) {
 				out = append(out, Violation{CheckKeyWriteMethod, rel,
 					fmt.Sprintf("%s 用的是 %s，同族写端点约定是 PATCH（★ 双前端必须一致 ★）", action, method)})
 			}
+		}
+	}
+	return out, nil
+}
+
+// C6：双端 opsOverview 的 payload 键集必须一致。
+//
+// ★★ 为什么这条判据成立（★ 而不是因为「两端该一样」这句话 ★）：
+//
+//	★ 同一端点 `/api/admin/ops/overview`、★ 两个独立部署的前端 ⇒ ⇒ 两端各有一份声明
+//	★ ⇒ 历史上桌面端那份**12 路里 8 路与 Go 不符**、★ 而移动端那份逐路吻合
+//	  ⇒ ⇒ ★★ **两端声明会分叉** ⇒ ⇒ ★★ 唯一能防分叉的办法是**让它们互相对拍** ★★
+//	★ ⇒ ★ 键集一致只是**下限**：★ 键名一致但类型不同仍会错 ⇒ ★ 那要靠 C8 与各端自己的判据 ★。
+func (r *Repo) checkPayloadKeysParity() ([]Violation, error) {
+	desk, err := r.read(FileDesktopOpsOverview)
+	if err != nil {
+		return nil, err
+	}
+	mob, err := r.read(FileMobileOpsOverview)
+	if err != nil {
+		return nil, err
+	}
+	d := tsInterfaceFields(desk, "OpsOverviewResponse")
+	m := tsInterfaceFields(mob, "OpsOverviewResponse")
+	if len(d) == 0 || len(m) == 0 {
+		return []Violation{{CheckPayloadKeysParity, FileDesktopOpsOverview,
+			fmt.Sprintf("提取不到两端的 OpsOverviewResponse 字段集（★ 桌面端 %d 条、移动端 %d 条 ★）", len(d), len(m))}}, nil
+	}
+	missing, extra := setEqual(d, m)
+	if len(missing) == 0 && len(extra) == 0 {
+		return nil, nil
+	}
+	return []Violation{{CheckPayloadKeysParity, FileDesktopOpsOverview,
+		fmt.Sprintf("双端 payload 键集不一致：桌面端多出 %s；桌面端缺少 %s（★ 移动端是逐路核对过 Go 的那一份 ★）",
+			joinList(missing), joinList(extra))}}, nil
+}
+
+// C7：双端的数据面表键集必须一致，★ 且必须等于 Go 的那 6 个表名。
+func (r *Repo) checkDataPlaneKeys() ([]Violation, error) {
+	desk, err := r.read(FileDesktopOpsOverview)
+	if err != nil {
+		return nil, err
+	}
+	mob, err := r.read(FileMobileOpsOverview)
+	if err != nil {
+		return nil, err
+	}
+	goSrc, err := r.read(FileGoOpsOverview)
+	if err != nil {
+		return nil, err
+	}
+	d, okD := tsStringArray(desk, "OPS_DATA_PLANE_KEYS")
+	m, okM := tsStringArray(mob, "OPS_DATA_PLANE_KEYS")
+	if !okD || !okM {
+		return []Violation{{CheckDataPlaneKeys, FileDesktopOpsOverview,
+			fmt.Sprintf("提取不到双端 OPS_DATA_PLANE_KEYS（★ 桌面端 %v、移动端 %v ★）", okD, okM)}}, nil
+	}
+	body := goFuncBody(goSrc, "queryOpsDataPlaneTables")
+	back := goMapLiteralKeys(body)
+	if len(back) == 0 {
+		return []Violation{{CheckDataPlaneKeys, FileGoOpsOverview, "提取不到 Go 的数据面表清单"}}, nil
+	}
+	var out []Violation
+	if missing, extra := setEqual(d, back); len(missing) > 0 || len(extra) > 0 {
+		out = append(out, Violation{CheckDataPlaneKeys, FileDesktopOpsOverview,
+			fmt.Sprintf("桌面端的数据面表键集与 Go 不一致：多出 %s；缺少 %s（Go 清单：%s）",
+				joinList(missing), joinList(extra), joinList(back))})
+	}
+	if missing, extra := setEqual(m, back); len(missing) > 0 || len(extra) > 0 {
+		out = append(out, Violation{CheckDataPlaneKeys, FileMobileOpsOverview,
+			fmt.Sprintf("移动端的数据面表键集与 Go 不一致：多出 %s；缺少 %s（Go 清单：%s）",
+				joinList(missing), joinList(extra), joinList(back))})
+	}
+	return out, nil
+}
+
+// C8：双端的统计子结构键集必须一致（★ fault_stats / download_stats ★）。
+func (r *Repo) checkStatSubShapes() ([]Violation, error) {
+	desk, err := r.read(FileDesktopOpsOverview)
+	if err != nil {
+		return nil, err
+	}
+	mob, err := r.read(FileMobileOpsOverview)
+	if err != nil {
+		return nil, err
+	}
+	var out []Violation
+	for _, name := range []string{"OpsFaultStats", "OpsDownloadStats"} {
+		d := tsInterfaceFields(desk, name)
+		m := tsInterfaceFields(mob, name)
+		if len(d) == 0 || len(m) == 0 {
+			out = append(out, Violation{CheckStatSubShapes, FileDesktopOpsOverview,
+				fmt.Sprintf("提取不到双端的 %s 字段集（★ 桌面端 %d 条、移动端 %d 条 ★）", name, len(d), len(m))})
+			continue
+		}
+		if missing, extra := setEqual(d, m); len(missing) > 0 || len(extra) > 0 {
+			out = append(out, Violation{CheckStatSubShapes, FileDesktopOpsOverview,
+				fmt.Sprintf("%s 双端键集不一致：桌面端多出 %s；缺少 %s", name, joinList(missing), joinList(extra))})
 		}
 	}
 	return out, nil
