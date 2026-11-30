@@ -139,6 +139,17 @@ const continuous = createHyperPages<ProviderLogEntry>({
     // 也必须有，否则手机上会看不到「平均成本 / P95」——那正是本次要加的东西。
     stats.value = resp.stats ?? null
     costThreshold.value = resp.cost_threshold_usd ?? null
+    // ★ 2026-12-01：compact 路径**也必须回填 total**。
+    //
+    // ★ 现象：顶部筛选条上的「共 N 条」绑的是 total ref，而 compact 路径
+    //   不经过上面的 load()（runQuery 在 isCompact 时直接 return）⇒ total
+    //   恒为 0 ⇒ 手机上永远显示「共 0 条」，而下面明明列着 50 张卡片。
+    //   （2026-12-01 生产真载荷核验时在 provider 19 的 compact 视图当场读到。）
+    // ★ 为什么现在修：这条计数与成本统计条同处一条筛选条 ⇒ 成本数是真的、
+    //   旁边那句「共 0 条」是假的 ⇒ 同一个栏里两个口径互相打脸。
+    // ★ 为什么回填 total 是安全的：compact 下 showPager 恒 false（页码条
+    //   不出现），total 在 compact 模式没有别的消费者 ⇒ 不存在串味。
+    total.value = resp.total
     return { rows: resp.items, total: resp.total }
   },
 })

@@ -561,7 +561,7 @@ describe('③ source 的派生不变式', () => {
   it('③-1 ★★★★★ source 与 coverage 一致 ⇒ 不报违例（正控）', async () => {
     // ★★★ 第一版我把 Go 的 case 顺序读反了，写成「grain_dates 非空 + legacy_dates 空
     //   ⇒ 派生 legacy」，实得 `grain` ⇒ **后端是对的、判据是错的**。
-    //   `grainreport.go:945-951` 的第二个 case 要求的是 **LegacyDates > 0**，
+    //   `grainreport.go:945-951` 的第二个 case 要求的是 **`LegacyDates` > 0**，
 //   不是 GrainDates > 0 ⇒ legacy_dates 为空时两个 case 都不匹配 ⇒ 落 `default` ⇒ `grain`。
     //   ★★ 这正是契约头 (14)「推论一」的来源：`source === "grain"` 连
     //   `grain_dates` 非空都**不蕴含**，更不含「全是新口径」的语义。

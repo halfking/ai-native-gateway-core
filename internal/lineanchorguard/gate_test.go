@@ -85,6 +85,7 @@ func TestGate01Readings(t *testing.T) {
 		lineanchorguard.BucketLineDrift,
 		lineanchorguard.BucketDrift,
 		lineanchorguard.BucketNoAnchor,
+		lineanchorguard.BucketAnchorlessVoid,
 		lineanchorguard.BucketPathUnresolved,
 		lineanchorguard.BucketRangeInvalid,
 	} {
@@ -92,11 +93,30 @@ func TestGate01Readings(t *testing.T) {
 	}
 	judged := c[lineanchorguard.BucketExact] + c[lineanchorguard.BucketLineDrift]
 	t.Logf("[①-1] 可判定（精确+行号漂移）= %d", judged)
+	t.Logf("[①-1] ★ 不判 = %d（★ 无复合锚 %d ＋ 区间已失效 %d ＋ 路径不可解析 %d）",
+		c[lineanchorguard.BucketNoAnchor]+c[lineanchorguard.BucketAnchorlessVoid]+
+			c[lineanchorguard.BucketPathUnresolved],
+		c[lineanchorguard.BucketNoAnchor], c[lineanchorguard.BucketAnchorlessVoid],
+		c[lineanchorguard.BucketPathUnresolved])
 	if len(findings) < 1200 {
 		t.Fatalf("扫描面只有 %d 条引用 ⇒ 扫描器可能被改窄了", len(findings))
 	}
 	if judged < 500 {
 		t.Fatalf("可判定只有 %d 条 ⇒ 判据分辨率塌了", judged)
+	}
+	// ★★ **棘轮：★ 不判面不得回升（★ 本轮把「不判」劈成两半后的基线 ★★）★★
+	//
+	//	★ 纪律来源（★ L206/L207 轮 ★）：★ 「**不判 ≠ 对**」★ ⇒ ★ 若不判面悄悄变大，
+	//	  ★ 门就**假装自己还覆盖着**（★ 而实际覆盖在缩 ★）⇒ ★ ⇒ 必须有棘轮 ★
+	//	★ 为什么锁「**不判总数**」而不是「新桶条数」（★ 前者稳 ★）：
+	//	  ★ 新桶的条数**会被上游合并推动**（★ 位移会改它 ★）⇒ ★ 锁它会误伤上游合并 ★
+	//	  ★ ⇒ ★ 只锁**总量**（★ 口径稳 ★）★。
+	const maxUnjudged = 1382
+	unjudged := c[lineanchorguard.BucketNoAnchor] + c[lineanchorguard.BucketAnchorlessVoid] +
+		c[lineanchorguard.BucketPathUnresolved]
+	if unjudged > maxUnjudged {
+		t.Fatalf("★ 不判面 %d 条 > 基线 %d 条 ⇒ 覆盖在缩（★ 不判 ≠ 对 ★）",
+			unjudged, maxUnjudged)
 	}
 }
 
@@ -228,6 +248,81 @@ func TestGate05MeterHasTeeth(t *testing.T) {
 	c := repo.Judge(concept)
 	if c.Bucket != lineanchorguard.BucketNoAnchor {
 		t.Fatalf("负控 ③：非 Go 符号的锚点 ⇒ 期望落进「无复合锚」，实得 %q", c.Bucket)
+	}
+}
+
+// ── ⑥ 新桶负控：「区间已失效」判据必须有牙（★ 摘掉判据就得红）─────────────
+
+// TestGate07AnchorlessVoidHasTeeth 证明新桶 `无锚·区间已失效` **不是恒空**。
+//
+// ★ 负控设计（★ 与 L206 轮的负控同形 ★）：
+//   · 合成一条**无符号锚**、且被引区间**确实只有注释**的引用
+//     ⇒ ★ 必须落进 `无锚·区间已失效`（★ 而不是混进「无复合锚」★）
+//   · 再合成一条**无符号锚**、但被引区间**有活代码**的引用
+//     ⇒ ★ 必须落进 `无复合锚`（★ 两个桶必须**分得开** ★）
+func TestGate07AnchorlessVoidHasTeeth(t *testing.T) {
+	root := repoRoot(t)
+	repo, err := lineanchorguard.LoadRepo(root)
+	if err != nil {
+		t.Fatalf("LoadRepo: %v", err)
+	}
+
+	// ★ 先找一个「整文件都是注释」的 Go 文件（★ 用来造死区间 ★）。
+	// ★ 造法更稳：★ 直接用 admin/handler.go 的**第 1 行**（★ 通常是包注释 ★）。
+	fc := repo.FileLinesForTest("admin/handler.go")
+	if len(fc) == 0 {
+		t.Skip("admin/handler.go 读不到 ⇒ 跳过")
+	}
+	// ★ 找第一行「没有活代码」的行。
+	dead := -1
+	for i := 1; i <= len(fc); i++ {
+		if !repo.LiveCodeForTest("admin/handler.go", i) {
+			dead = i
+			break
+		}
+	}
+	if dead < 0 {
+		t.Skip("admin/handler.go 每行都有活代码 ⇒ 跳过")
+	}
+
+	// ★ 负控 ①：无锚 ＋ 死区间 ⇒ 必须落进 `无锚·区间已失效`。
+	deadRef := lineanchorguard.Ref{
+		File:   "api/__synthetic__.ts",
+		Line:   1,
+		Raw:    "admin/handler.go:1",
+		GoFile: "admin/handler.go",
+		From:   dead,
+		To:     dead,
+		Tokens: []lineanchorguard.Token{{Kind: lineanchorguard.TokenIdent, Value: "requiresRoleXyzNotAGoSymbol"}},
+	}
+	d := repo.Judge(deadRef)
+	if d.Bucket != lineanchorguard.BucketAnchorlessVoid {
+		t.Fatalf("负控 ①：无锚＋死区间 ⇒ 期望落进「无锚·区间已失效」，实得 %q（★ 判据没牙）", d.Bucket)
+	}
+
+	// ★ 负控 ②：无锚 ＋ 活区间 ⇒ 必须落进「无复合锚」（★ 两个桶要分得开 ★）。
+	live := -1
+	for i := 1; i <= len(fc); i++ {
+		if repo.LiveCodeForTest("admin/handler.go", i) {
+			live = i
+			break
+		}
+	}
+	if live < 0 {
+		t.Skip("admin/handler.go 没有活代码行 ⇒ 跳过")
+	}
+	liveRef := lineanchorguard.Ref{
+		File:   "api/__synthetic__.ts",
+		Line:   1,
+		Raw:    "admin/handler.go:1",
+		GoFile: "admin/handler.go",
+		From:   live,
+		To:     live,
+		Tokens: []lineanchorguard.Token{{Kind: lineanchorguard.TokenIdent, Value: "requiresRoleXyzNotAGoSymbol"}},
+	}
+	l := repo.Judge(liveRef)
+	if l.Bucket != lineanchorguard.BucketNoAnchor {
+		t.Fatalf("负控 ②：无锚＋活区间 ⇒ 期望落进「无复合锚」，实得 %q", l.Bucket)
 	}
 }
 
