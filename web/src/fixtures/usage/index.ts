@@ -9,6 +9,13 @@
 //   curl -s -H "Cookie: llmgw_session=$C" 'http://127.0.0.1:8782/api/admin/usage/cache-economics'
 //   curl -s -H "Cookie: llmgw_session=$C" 'http://127.0.0.1:8782/api/usage/hot-keys?days=7&limit=10'
 //
+// ★ 路径订正（2026-12-01，L215 轮）：★ 上面三行 `admin/usage/*` 是**一代 legacy 路径**
+//   （★ 取数源 `usage_ledger` 直查 ★），★ **当前前端实际调用的是 `/v2/` 那一套**
+//   （★ `admin/usage/v2/{cost-trend,period-compare,cache-economics}` ★，
+//   ★ 取数源 `request_metrics_projection` 投影 ★）⇒ ★★ **两代形状不可混用** ★★
+//   ⇒ ★★ 这里的 curl 保留**原样**（★ 它是 2026-10-21 的**原始样本记录** ★，
+//     ★ 改它就篡改了历史 ★）⇒ ★★ **但不要拿它当现在的真源** ★★。
+//
 // ⚠️ **不要手写这些形状。** 2026-10-21 的审计发现：/admin/usage-enhanced 整页白屏，
 // 根因是前端照一份**从未存在过**的契约另写了一套类型（total_cost / data /
 // delta_cost_pct / cache_hit_rate / {keys:[…]}），而当时的单测**用同一套错形状

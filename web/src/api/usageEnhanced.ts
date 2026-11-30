@@ -40,12 +40,12 @@ import {
 //       → {total_requests, total_prompt_tokens, total_completion_tokens,
 //          total_cost_usd, total_credits_charged?, avg_latency_ms, success_rate,
 //          degraded?}          ← **没有 days 字段**（days 是请求参数，不是响应字段）
-//   GET /api/admin/usage/cost-trend?group_by=model
+//   GET /api/admin/usage/v2/cost-trend?group_by=model
 //       → {group_by, date_from, date_to, total_cost, entries[], other_cost, other_count, degraded?}
 //   GET /api/admin/usage/v2/period-compare?current=YYYY-MM&previous=YYYY-MM
 //       → {current:PeriodStats, previous:PeriodStats, change_pct, change_abs,
 //          trend, significant, by_dimension, degraded?}
-//   GET /api/admin/usage/cache-economics
+//   GET /api/admin/usage/v2/cache-economics
 //       → {date_from, date_to, total_requests, cache_read_tokens, prompt_tokens,
 //          cache_hit_ratio, dollars_saved, ..., degraded?}
 //   GET /api/usage/hot-keys?days=7&limit=10
