@@ -211,6 +211,94 @@ export function isAbortError(error: unknown): boolean {
 
 export interface RequestOptions {
   signal?: AbortSignal
+  /**
+   * 请求超时上限（毫秒）。
+   *
+   * 省略 ⇒ 用 {@link DEFAULT_REQUEST_TIMEOUT_MS}；传 `0` ⇒ **显式豁免超时**
+   * （仅供「确知不会停滞」的极少数调用点使用；默认禁止）。
+   */
+  timeoutMs?: number
+}
+
+// ── 请求超时上限（2026-12-01 审计轮 F1）─────────────────────────────────────
+//
+// ★ ★★ **为什么必须有（★ 这是一条「被豁免账本写成了对外承诺」的前提 ★★）★★：
+//
+//	★ 现象：★ 本文件原先**没有任何请求超时**——`req()` 只把调用方给的
+//	  `options.signal` 透传给 `fetch`，而绝大多数调用点**不传 signal**
+//	  ⇒ ⇒ **一个停滞的连接（半开 TCP / 代理收下不答）会让 fetch 永不 settle** ★
+//
+//	★ 后果一（★ 并发槽泄漏 ⇒ 前端 API 层彻底卡死 ★）：
+//	  `req()` 的槽是 `await acquireSlot()` 借的，归还在 `finally` 里的
+//	  `releaseSlot()` ⇒ ★ **fetch 永不 settle ⇒ finally 永不执行 ⇒ 槽永不归还** ★
+//	  ⇒ ★ `MAX_SAME_ORIGIN_CONCURRENCY = 4` ⇒ ★★ **4 个停滞请求即令整个前端
+//	    的 API 层永久卡死**（后续请求全排在 `waiters` 里永不释放，
+//	    `waiters` 本身也随请求数无界增长）★★
+//
+//	★ 后果二（★ 模块级缓存的「有界」承诺失效 ★）：
+//	  `web/src/composables/useTurnTitleSummary.ts` 的模块级 `pending` Map
+//	  靠 `.finally(() => pending.delete(sessionId))` 清理 ⇒ ★ 永不 settle ⇒
+//	  ★ 条目永不删除 ⇒ ★ **L209 豁免账本写的「上界＝并发请求数」不成立** ★
+//
+//	★ 为什么默认值取 300s（★ 与服务端同量级 ★）：
+//	  服务端 `cmd/gateway/main.go` 的 `ReadTimeout = 300s`（整个请求的上限）
+//	  ⇒ 客户端取同量级 ⇒ **客户端超时只在「服务端自己也不会答」的形态下触发**
+//	  ⇒ 不会截断任何服务端本来就跑得完的请求 ⇒ ★ 不改变正常业务语义 ★
+//	  ⇒ ★ 注意 LLM 流式**不走本函数**（`useChatCompletions` 用直连 fetch，
+//	    实时流用 EventSource）⇒ ★ **流式不受本上限影响** ★
+//
+//	★ 为什么不用 `AbortSignal.timeout()`：★ 它**不能被显式清除** ⇒ 每个请求
+//	  都会留一个 300s 的定时器 ⇒ ★ 在测试环境里会累积成悬挂定时器 ★ ⇒
+//	  改用显式 `AbortController` ＋ `setTimeout`，**请求结束即 `clearTimeout`** ★
+export const DEFAULT_REQUEST_TIMEOUT_MS = 300_000
+
+/**
+ * 一个请求的「截止装置」：把**外部取消信号**与**超时信号**合成一个，
+ * 并负责在请求结束时**彻底清理**（清定时器、摘监听器）。
+ *
+ * 之所以要单独抽出来：合并信号 + 清理逻辑若在 `req()` / `throttledFetch()`
+ * 里各写一份，两份必然漂移（沿 W-4 轮「三个包各写一份同名 helper ⇒ 必然漂移」的教训）。
+ */
+interface RequestDeadline {
+  /** 合并后的信号，交给 `fetch`。 */
+  signal: AbortSignal
+  /** 是否是**超时**触发（区别于调用方主动取消）——超时不是「用户取消」，不得被吞掉。 */
+  timedOut(): boolean
+  /** 清理：清定时器 + 摘掉挂在外部信号上的监听器（不摘 ⇒ 监听器随信号一起滞留）。 */
+  dispose(): void
+}
+
+function withRequestDeadline(external: AbortSignal | undefined, timeoutMs: number): RequestDeadline {
+  const controller = new AbortController()
+  let timedOut = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let onExternalAbort: (() => void) | undefined
+
+  // 外部取消优先：外部已取消 ⇒ 直接把合并信号置为已取消，不再装超时。
+  if (external) {
+    if (external.aborted) {
+      controller.abort(external.reason)
+    } else {
+      onExternalAbort = () => controller.abort(external.reason)
+      external.addEventListener('abort', onExternalAbort, { once: true })
+    }
+  }
+
+  if (timeoutMs > 0 && !controller.signal.aborted) {
+    timer = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, timeoutMs)
+  }
+
+  return {
+    signal: controller.signal,
+    timedOut: () => timedOut,
+    dispose: () => {
+      if (timer !== undefined) clearTimeout(timer)
+      if (onExternalAbort && external) external.removeEventListener('abort', onExternalAbort)
+    },
+  }
 }
 
 // ApiError carries the HTTP status code alongside the server-provided
@@ -383,9 +471,13 @@ function releaseSlot(): void {
 export function throttledFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   return (async () => {
     await acquireSlot()
+    // ★ 2026-12-01 F1：与 req() 同款截止装置 ⇒ ★ **槽必定归还** ★
+    // （原先此函数也可能因 fetch 永不 settle 而永久泄漏一个并发槽）。
+    const deadline = withRequestDeadline(init?.signal ?? undefined, DEFAULT_REQUEST_TIMEOUT_MS)
     try {
-      return await fetch(input, init)
+      return await fetch(input, { ...init, signal: deadline.signal })
     } finally {
+      deadline.dispose()
       releaseSlot()
     }
   })()
@@ -393,7 +485,14 @@ export function throttledFetch(input: RequestInfo | URL, init?: RequestInit): Pr
 
 export async function req<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {
   const hasBody = body !== undefined
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
   await acquireSlot()
+  // ★ 2026-12-01 F1：装上截止装置 ⇒ ★ **fetch 必定 settle** ★
+  // ⇒ ★ ① 下面的 finally 必定执行 ⇒ **并发槽必定归还**（否则 4 个停滞请求
+  //   就能让整个前端 API 层永久卡死）；★ ② 调用方的 promise 必定 settle ⇒
+  //   **模块级 `pending` Map 的条目必定被 finally 清掉**（否则 L209 豁免
+  //   账本写的「上界＝并发请求数」不成立）。
+  const deadline = withRequestDeadline(options?.signal, timeoutMs)
   let r: Response
   try {
     r = await fetch(BASE + path, {
@@ -403,13 +502,24 @@ export async function req<T>(method: string, path: string, body?: unknown, optio
       // server's AdminMiddleware can authenticate JWT logins via cookie.
       credentials: 'same-origin',
       body: hasBody ? JSON.stringify(body) : undefined,
-      signal: options?.signal,
+      signal: deadline.signal,
     })
+  } catch (err) {
+    // 超时不是「用户取消」⇒ 用可区分的 TimeoutError 上抛（不得被
+    // isAbortError 吞成静默失败）。
+    if (deadline.timedOut()) {
+      throw new DOMException(
+        `Request timed out after ${timeoutMs}ms: ${method} ${path}`,
+        'TimeoutError',
+      )
+    }
+    throw err
   } finally {
-    // 无论成功、失败还是 fetch 抛异常都必须让出连接，否则队列会死锁。
+    deadline.dispose()
+    // 无论成功、失败、超时、fetch 抛异常都必须让出连接，否则队列会死锁。
     releaseSlot()
   }
-  if (options?.signal?.aborted) {
+  if (deadline.signal.aborted) {
     throw new DOMException('The operation was aborted', 'AbortError')
   }
   if (r.status === 401) {
