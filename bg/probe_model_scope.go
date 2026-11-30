@@ -217,8 +217,34 @@ func (q *ProbeQueue) automaticProbeModelInScope(ctx context.Context, rawModel st
 func automaticProbeRecentUsageModelsSQL() string {
 	excl := fmt.Sprintf(probeTrafficExclusionPredicateSession, "rl", "rl", "rl")
 	pdFrom := "(NOW() - " + probeScopeUsageWindowInterval + ") AT TIME ZONE 'UTC'"
+	// ★★ 2026-11-30：三列模型名一律 COALESCE 到空串。
+	//
+	// ★ 为什么必须在这**一层**包（而不是改 db.SessionFamilyTurnsModelNamesSourceSQL）：
+	//   瘦源构造器是**共享**的（它还服务别处的列口径），改它会连带改动别的
+	//   消费方 ⇒ ⇒ 这里只在本查询的 SELECT 包装层做归一。
+	//
+	// ★ 缺陷形态（211 生产实测，2026-11-30）：
+	//   `session_turns.canonical_model` 7 天内 161,527 行里 **86,681 行为 NULL**
+	//   （53.6%）；`session_turns_hot` 2,743 行里 187 行为 NULL；
+	//   `session_turns.raw_model_name` 冷表另有 170 行为 NULL。
+	//   ⇒ 三列都可能为 NULL，而消费侧（bg/model_tier.go 的 refresh 段）
+	//   用 `rows.Scan(&raw, &outbound, &canonical)` 扫进**裸 string**
+	//   ⇒ PG 报 `cannot scan NULL into *string`
+	//   ⇒ 该行三列全丢 ⇒ **「7 天业务用量集合」少了过半模型名**。
+	//
+	// ★ 后果不是日志噪音，而是**功能缺陷**：这份集合是自动探测作用域门的
+	//   ④ 段判据（probe_model_scope.go 的 globalIsRecentlyUsedModel）。
+	//   该段在 available=true 时**直接返回 used、不做 fail-open**
+	//   ⇒ 丢失的模型被判成「近期无业务用量」⇒ **不进自动探测作用域**
+	//   ⇒ 探测面被静默收窄（有真实业务量的模型反而不探）。
+	//
+	// ★ 口径对齐：仓内既有写法就是 SQL 侧 `COALESCE(col,'')`
+	//   （见 bg/probe_queue.go 的 probe 队列 claim 语句同款三列）。
 	return `
-		SELECT DISTINCT rl.raw_model_name, rl.outbound_model, rl.canonical_model
+		SELECT DISTINCT
+		       COALESCE(rl.raw_model_name, ''),
+		       COALESCE(rl.outbound_model, ''),
+		       COALESCE(rl.canonical_model, '')
 		FROM ` + db.SessionFamilyTurnsModelNamesSourceSQL(pdFrom) + ` rl
 		WHERE rl.ts >= now() - ` + probeScopeUsageWindowInterval + `
 		  AND ` + excl
