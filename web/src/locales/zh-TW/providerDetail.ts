@@ -574,6 +574,10 @@ export default {
     statsCoverage: "計價覆蓋",
     statsCredits: "點數合計",
     statsCache: "快取 (讀/寫)",
+    statsBreakdown: "成本構成",
+    pricedShort: "有價",
+    zeroShort: "零金額",
+    statsCreditsScope: "僅計費租戶計量",
   },
   diag: {
     runFull: "執行完整診斷",

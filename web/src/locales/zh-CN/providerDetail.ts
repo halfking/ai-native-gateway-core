@@ -605,6 +605,10 @@ export default {
     statsCoverage: '计价覆盖',
     statsCredits: '积分合计',
     statsCache: '缓存 (读/写)',
+    statsBreakdown: '成本构成',
+    pricedShort: '有价',
+    zeroShort: '零值',
+    statsCreditsScope: '仅计费租户计量',
   },
   diag: {
     runFull: '运行完整诊断',
