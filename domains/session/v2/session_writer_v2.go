@@ -278,7 +278,18 @@ type ProcessedRequest struct {
 	CompletionTokens int
 	CacheReadTokens  int
 	CacheWriteTokens int
-	CostUSD          float64
+	// CostUSD 是**指针**：nil = 「算不出来」（没有可用价格 / 上游没报），
+	// 0 = 「算出来是 0」。
+	//
+	// ★ 2026-11-30 成本可见性轮：这里曾经是裸 float64 ⇒ 「算不出来」与
+	// 「免费」在**类型上就分不开** ⇒ 落库一律 0.00000000 ⇒
+	// 于是一条**没有价格**的供应商（211 实测 provider 36 = Vapeur AI，
+	// 七天 1798 行、0 行有价）在成本报表里长成「这一周成本是 $0.00」，
+	// 而真相是「这一周**根本没计价**」。⇒ 一盏永远亮着的绿灯。
+	//
+	// ⇒ 语义改成指针：nil 一路传到 INSERT ⇒ 列里是 NULL ⇒
+	// 「未计价」与「免费」在数据上**分得开**，报表与告警才能各自说各自的话。
+	CostUSD *float64
 
 	// Performance
 	StartedAt   time.Time
@@ -519,9 +530,15 @@ func (w *SessionWriterV2) Write(ctx context.Context, req *ProcessedRequest) erro
 	// marshalling errors fail fast while the lock remains held).
 	digestMeta := map[string]any{
 		"prompt_tokens": req.PromptTokens, "completion_tokens": req.CompletionTokens,
-		"cost_usd": req.CostUSD, "latency_ms": int(req.CompletedAt.Sub(req.StartedAt).Milliseconds()),
+		"latency_ms": int(req.CompletedAt.Sub(req.StartedAt).Milliseconds()),
 		"status_code": req.StatusCode, "success": req.Success, "error_kind": req.ErrorKind,
 		"cache_read_tokens": req.CacheReadTokens, "cache_write_tokens": req.CacheWriteTokens,
+	}
+	// ★ 「算不出来」时**不写** cost_usd 这个键（而不是写 0）：
+	// digest 是给人读的账单摘要 ⇒ 键缺失 = 「这一笔没有成本记录」，
+	// 键存在且为 0 = 「这一笔免费」⇒ 两者在摘要里也必须分得开。
+	if req.CostUSD != nil {
+		digestMeta["cost_usd"] = *req.CostUSD
 	}
 	digestGovernance := map[string]any{
 		"injection_verdict": req.InjectionVerdict, "output_verdict": req.OutputVerdict,
@@ -852,7 +869,7 @@ func (w *SessionWriterV2) Write(ctx context.Context, req *ProcessedRequest) erro
 		ParentTaskID:        req.ParentTaskID,
 		TurnIncrement:       1,
 		TokensIncrement:     req.PromptTokens + req.CompletionTokens,
-		CostIncrement:       req.CostUSD,
+		CostIncrement:       costIncrement(req.CostUSD),
 		UpdatedAt:           req.Timestamp,
 	}
 	if err := EnqueueSessionAggregateOutbox(lockCtx, tx, outboxUpdate, calendarDate(req.Timestamp)); err != nil {
@@ -960,7 +977,7 @@ func (w *SessionWriterV2) Write(ctx context.Context, req *ProcessedRequest) erro
 			ParentTaskID:        req.ParentTaskID,
 			TurnIncrement:       1,
 			TokensIncrement:     req.PromptTokens + req.CompletionTokens,
-			CostIncrement:       req.CostUSD,
+			CostIncrement:       costIncrement(req.CostUSD),
 			UpdatedAt:           req.Timestamp,
 		}
 		w.lifecycleMu.Lock()
@@ -1310,4 +1327,18 @@ func summarizeMessages(messages []Message) string {
 	}
 
 	return content
+}
+
+// costIncrement 把「成本指针」折成聚合增量。
+//
+// ★ 语义边界（必须写清楚，否则会被读成「未计价也按 0 计费」）：
+//   - nil（未计价）⇒ 增量 0 ⇒ **不参与**会话级成本合计；
+//     这是**有意的**：合计是「已计价部分之和」，不是「账单总额」。
+//     要看「计价覆盖率」得回到底层行（cost_usd IS NULL 的比例）。
+//   - 非 nil ⇒ 原值。
+func costIncrement(cost *float64) float64 {
+	if cost == nil {
+		return 0
+	}
+	return *cost
 }

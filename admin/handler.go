@@ -2026,6 +2026,22 @@ func queryString(r *http.Request, key string) string {
 	return r.URL.Query().Get(key)
 }
 
+// queryFloat 读一个浮点查询参数；缺失或解析失败时返回 0。
+//
+// ★ 用它而不是 Atoi：成本分位比例（cost_top_pct）是小数口径，
+// 且 0 是「不过滤」的自然默认值（缺失 ⇒ 不过滤 ⇒ 与改动前同行为）。
+func queryFloat(r *http.Request, key string) float64 {
+	s := strings.TrimSpace(r.URL.Query().Get(key))
+	if s == "" {
+		return 0
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return 0
+	}
+	return v
+}
+
 func queryOptionalBool(r *http.Request, key string) *bool {
 	raw := strings.TrimSpace(r.URL.Query().Get(key))
 	if raw == "" {

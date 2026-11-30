@@ -140,7 +140,26 @@ func ParseUsageEvidence(body []byte, protocol ...string) UsageEvidence {
 		}
 	}
 	set(&e.CacheReadTokens, "cache_read_input_tokens")
+	// 2026-11-30 成本可见性轮：补**中转站自造口径**的缓存读/写字段名。
+	//
+	// 实测（211 生产，provider 36 = Vapeur AI，直连上游取到的真实响应）：
+	//
+	//	"usage":{"prompt_tokens":15,"completion_tokens":4,"total_tokens":19,
+	//	         "cache_creation_tokens":0,"cache_read_tokens":0}
+	//
+	// 这两个是 usage **顶层**字段，与 Anthropic 原厂的
+	// `cache_read_input_tokens` / `cache_creation_input_tokens` 只差词尾。
+	// 旧表只认原厂名 ⇒ **缓存量在这张「成本证据台账」里整段是 NULL**
+	// ⇒ ⇒ 供应商合约费率（supplier_contract_rates）里
+	// `cache_read_tokens` / `cache_write_tokens` 两个计费档**永远拿不到数**
+	// ⇒ ⇒ 合约算不出金额（EstimateAmount 遇 cache 档缺价即整体放弃）。
+	//
+	// 与 domains/streaming/usage.go 的 usageCacheReadPaths /
+	// usageCacheWritePaths 是**同一处缺口的两个副本** ⇒ 必须同时补，
+	// 否则「请求日志里的缓存」与「对账台账里的缓存」会互相打架。
+	set(&e.CacheReadTokens, "cache_read_tokens")
 	set(&e.CacheWriteTokens, "cache_creation_input_tokens")
+	set(&e.CacheWriteTokens, "cache_creation_tokens")
 	if e.InputTokens != nil || e.OutputTokens != nil || e.CacheReadTokens != nil || e.CacheWriteTokens != nil {
 		e.Source = "provider_response_json"
 		if len(protocol) > 0 && protocol[0] != "" {

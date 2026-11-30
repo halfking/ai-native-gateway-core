@@ -68,6 +68,13 @@ const { calls, ctrl, mockApi } = vi.hoisted(() => {
     cost_usd: 0.1234,
     latency_ms: 500 + i,
     stream: null,
+    // ★ 2026-11-30 成本可见性轮新增的三个行级字段。
+    //   缓存与积分必须有值：否则「失败行不含破折号」这条判据会被新列
+    //   里的 '—' 顶红，而**它顶红的理由与被测行为无关**（那是夹具没跟上，
+    //   不是页面坏了）⇒ 判据要跟着新列一起扩，而不是被新列挤掉。
+    cache_read_tokens: 7,
+    cache_write_tokens: 3,
+    credits_charged: 11,
   })
   const calls: Array<Record<string, unknown>> = []
   return {
@@ -116,7 +123,12 @@ const i18n = createI18n({
           searchLoading: '查询中', search: '查询', reset: '重置', total: '共 {n} 条',
           pagerPrev: '上一页', pagerNext: '下一页', empty: '没有日志', loadFailed: '加载失败',
           credentialTitleAttr: '凭据 {id}',
-          table: { time: '时间', credential: '凭据', clientModel: '模型', result: '结果', errorKind: '错误', tokens: 'Token', cost: '费用', latency: '延迟' },
+          unpriced: '未计价', costTopAll: '全部成本', costTopOption: '最高的 {n}%',
+          costTopPctTitle: '按成本分位过滤', costThreshold: '门槛',
+          statsAvgCost: '平均成本', statsP95Cost: 'P95 成本', statsMaxCost: '最高成本',
+          statsTotalCost: '成本合计', statsCoverage: '计价覆盖', statsCredits: '积分合计',
+          statsCache: '缓存 (读/写)',
+          table: { time: '时间', credential: '凭据', clientModel: '模型', result: '结果', errorKind: '错误', tokens: 'Token', cache: '缓存', cost: '费用', credits: '积分', latency: '延迟' },
         },
       },
       hyper: { dataView: { table: '表格', cards: '卡片' }, list: { empty: '暂无记录', allLoaded: '已全部加载 {count} 条', loadFailed: '加载失败，点击重试', retry: '重试', loadMore: '继续加载', loadingMore: '加载中…', refreshing: '正在刷新…' } },
@@ -158,11 +170,16 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks())
 
 describe('LogsTab：桌面页码路径零回归', () => {
-  it('渲染 8 列表头，顺序不变', async () => {
+  // ★ 2026-11-30 成本可见性轮：列数从 8 变 10（新增「缓存」「积分」）。
+  //   「顺序不变」这条纪律仍然成立 —— 新列插在 Token 与费用之间，
+  //   费用/积分/延迟三列的相对次序没有被改动。
+  it('渲染 10 列表头，顺序不变', async () => {
     const w = await factory()
     const ths = w.findAll('table thead th')
-    expect(ths).toHaveLength(8)
-    expect(ths.map((th) => th.text())).toEqual(['时间', '凭据', '客户端 / 标准 / 出站', '结果', '错误', 'Token', '费用', '延迟'])
+    expect(ths).toHaveLength(10)
+    expect(ths.map((th) => th.text())).toEqual([
+      '时间', '凭据', '客户端 / 标准 / 出站', '结果', '错误', 'Token', '缓存', '费用', '积分', '延迟',
+    ])
   })
 
   it('行内仍是 ModelIdentityChip + 徽章 + 千分位 + 4 位小数 + ms', async () => {

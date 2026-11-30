@@ -992,9 +992,57 @@ export interface ProviderLogEntry {
   prompt_tokens: number | null
   completion_tokens: number | null
   total_tokens: number | null
+  /**
+   * 本次请求的成本（美元）。
+   *
+   * ★ null = **未计价**（没有可用价格 / 上游没报），**不是 0**。
+   *   0 是「算出来是 0」。两者在页面上必须显示成不同的东西：
+   *   把「未计价」渲染成 $0.0000 ⇒ 一条**没有价格**的供应商会被读成
+   *   「这一周成本是 $0」⇒ 一盏永远亮着的绿灯。
+   */
   cost_usd: number | null
   latency_ms: number | null
   stream: boolean | null
+  /** 缓存读取 token（provider 侧的缓存命中量）。 */
+  cache_read_tokens: number | null
+  /** 缓存写入 token（provider 侧的缓存写入量）。 */
+  cache_write_tokens: number | null
+  /** 内部积分扣减（积分面启用时才有值；未启用 ⇒ null）。 */
+  credits_charged: number | null
+  /** 原生币种计价（非 USD 供应商用它与 cost_usd 并存）。 */
+  cost_display: number | null
+  cost_currency: string | null
+  /** 用量来源：llm（上游真实上报）/ estimated（估算）/ 其他。 */
+  usage_source: string | null
+}
+
+/**
+ * 请求列表的成本/积分统计（与列表**同一 where 口径**）。
+ *
+ * ★ avg / p95 只对**已计价**的行有意义（NULL 不参与聚合）⇒
+ *   必须与 priced_requests 一起看：否则「平均 $0.00」会被读成
+ *   「这些请求不花钱」，而真相可能是「这些请求根本没计价」。
+ *
+ * ★★ 「已计价」= cost_usd > 0（**不是** IS NOT NULL）：
+ *   历史行（旧版写路径）把「算不出来」落成 0.00000000 ⇒ 用 IS NOT NULL
+ *   会把几千行历史未计价行算成「已计价」⇒ p95=0 ⇒ Top5% 退化成不过滤。
+ *   ⇒ 零值行单列在 zero_cost_requests，不混进均值分母、也不隐藏。
+ */
+export interface ProviderLogsStats {
+  requests: number
+  priced_requests: number
+  /** cost_usd = 0 的行数（历史「未计价落 0」的形态）。 */
+  zero_cost_requests: number
+  total_cost_usd: number
+  avg_cost_usd: number | null
+  p50_cost_usd: number | null
+  p95_cost_usd: number | null
+  max_cost_usd: number | null
+  credited_requests: number
+  total_credits: number
+  avg_credits: number | null
+  cache_read_tokens: number
+  cache_write_tokens: number
 }
 
 export interface ProviderLogsResponse {
@@ -1002,6 +1050,11 @@ export interface ProviderLogsResponse {
   total: number
   page: number
   page_size: number
+  stats: ProviderLogsStats
+  /** 生效的「只看成本最高的 N%」比例（0 = 未启用）。 */
+  cost_top_pct: number
+  /** 该过滤的**门槛**（= 同口径下的 p95）；未启用时为 null。 */
+  cost_threshold_usd: number | null
 }
 
 export function getProviderLogs(providerId: number, body: {
@@ -1011,6 +1064,8 @@ export function getProviderLogs(providerId: number, body: {
   to_ts?: string
   success?: boolean
   error_kind?: string
+  /** 只保留成本最高的 N%（如 5 = 最高的 5%）；0/不给 = 不过滤。 */
+  cost_top_pct?: number
   page?: number
   page_size?: number
 } = {}) {
@@ -1021,6 +1076,7 @@ export function getProviderLogs(providerId: number, body: {
   if (body.to_ts) getParams.to_ts = body.to_ts
   if (body.success !== undefined) getParams.success = String(body.success)
   if (body.error_kind) getParams.error_kind = body.error_kind
+  if (body.cost_top_pct) getParams.cost_top_pct = String(body.cost_top_pct)
   if (body.page) getParams.page = String(body.page)
   if (body.page_size) getParams.page_size = String(body.page_size)
   return getOrPost<ProviderLogsResponse>(`/api/providers/${providerId}/logs`, getParams, body)
