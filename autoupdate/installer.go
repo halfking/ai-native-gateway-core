@@ -25,7 +25,7 @@ type Installer struct {
 	// versionFile 是版本元数据的覆盖路径（LLM_GATEWAY_VERSION_FILE）。
 	// 蓝绿槽位形态下指向 slots/<port>/version.json；非空时与 dataDir/version.json
 	// 同步写，保证网关运行时读到的版本与实际安装一致。
-	versionFile   string
+	versionFile string
 	// minBinarySize 二进制最小字节数。Go 编译出来的网关二进制远大于 1KB；
 	// 用一个明显偏小的阈值挡掉「下到一个 HTML 错误页就当二进制装」的情况。
 	minBinarySize int64

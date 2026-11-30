@@ -143,6 +143,10 @@ func setupAutoupdate(pool *pgxpool.Pool, adminGroup *echo.Group, version autoupd
 	// 否则装完 healthz 仍报旧版（版本身份漂移，2026-11-30 245 实证）。
 	if vf := strings.TrimSpace(os.Getenv("LLM_GATEWAY_VERSION_FILE")); vf != "" {
 		installer.SetVersionFile(vf)
+		// ★ 2026-12-01 审计轮补（P1）：★ 回滚器**也**必须写同一个覆盖路径 ⇒
+		// ★ 否则回滚后 slots/<port>/version.json 仍是新版本 ⇒ 网关对外报新版本、
+		// ★ 实际跑旧二进制 ⇒ ★★ 版本身份漂移原样复现 ★★
+		rollback.SetVersionFile(vf)
 	}
 
 	api := autoupdate.NewAdminAPI(store, downloader, installer, rollback)
