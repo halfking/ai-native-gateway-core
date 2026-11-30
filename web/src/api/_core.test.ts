@@ -250,6 +250,65 @@ describe('req', () => {
     expect(headers('GET')).not.toHaveProperty('Authorization')
   })
 
+  // ── 2026-12-01 12h 审计轮 F1：请求必须有超时上限 ─────────────────────────
+  //
+  // ★ 缺陷形态：★ 没有超时 ⇒ 停滞连接 ⇒ fetch 永不 settle ⇒ finally 永不执行
+  // ⇒ **并发闸门的槽永不归还** ⇒ 4 个停滞请求即令整个前端 API 层永久卡死。
+  // ★ ⇒ 下面三条判据把「必定 settle」「槽必定归还」「外部取消仍是取消」钉死。
+
+  it('aborts a request that never settles and reports a TimeoutError', async () => {
+    // 一个**永不 settle** 的 fetch：只有被 abort 才会 reject。
+    globalThis.fetch = vi.fn().mockImplementation((_url: unknown, init: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        // ★ 忠实于真实 fetch：★ 信号**已取消**时立即 reject（★ 不是等事件 ★）。
+        const abort = () => reject(new DOMException('The operation was aborted', 'AbortError'))
+        if (init.signal?.aborted) { abort(); return }
+        init.signal?.addEventListener('abort', abort)
+      }))
+
+    await expect(req('GET', '/api/never', undefined, { timeoutMs: 20 })).rejects.toMatchObject({
+      name: 'TimeoutError',
+    })
+  })
+
+  it('returns the concurrency slot after a timeout (no wedge)', async () => {
+    // ★ 4 个停滞请求（= MAX_SAME_ORIGIN_CONCURRENCY）全部超时后，
+    // ★ 第 5 个请求**必须**还能拿到槽（⇒ 槽已归还 ⇒ 未卡死）。
+    globalThis.fetch = vi.fn().mockImplementation((_url: unknown, init: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        // ★ 忠实于真实 fetch：★ 信号**已取消**时立即 reject（★ 不是等事件 ★）。
+        const abort = () => reject(new DOMException('The operation was aborted', 'AbortError'))
+        if (init.signal?.aborted) { abort(); return }
+        init.signal?.addEventListener('abort', abort)
+      }))
+
+    const stalled = Array.from({ length: 4 }, (_, i) =>
+      req('GET', `/api/stalled/${i}`, undefined, { timeoutMs: 20 }).catch(() => 'timed out'))
+    await Promise.all(stalled)
+
+    // 槽已归还 ⇒ 这一发必须能跑完（而不是永远排队）。
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+    await expect(req<{ ok: boolean }>('GET', '/api/after-timeout')).resolves.toEqual({ ok: true })
+  })
+
+  it('keeps an external abort distinguishable from a timeout', async () => {
+    globalThis.fetch = vi.fn().mockImplementation((_url: unknown, init: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        // ★ 忠实于真实 fetch：★ 信号**已取消**时立即 reject（★ 不是等事件 ★）。
+        const abort = () => reject(new DOMException('The operation was aborted', 'AbortError'))
+        if (init.signal?.aborted) { abort(); return }
+        init.signal?.addEventListener('abort', abort)
+      }))
+
+    const controller = new AbortController()
+    const p = req('GET', '/api/aborted', undefined, { signal: controller.signal, timeoutMs: 5000 })
+    // 让 req() 走到真正发起 fetch 那一行（★ req 是 async，★ acquireSlot 后才 fetch ★）
+    await Promise.resolve()
+    controller.abort()
+    // 外部取消 ⇒ 仍是 AbortError（★ 不是 TimeoutError ⇒ 不会被误当成「超时」★）
+    await expect(p).rejects.toMatchObject({ name: 'AbortError' })
+  })
+
   it('recognizes AbortError across runtimes', () => {
     expect(isAbortError(new DOMException('aborted', 'AbortError'))).toBe(true)
     expect(isAbortError(Object.assign(new Error('aborted'), { name: 'AbortError' }))).toBe(true)

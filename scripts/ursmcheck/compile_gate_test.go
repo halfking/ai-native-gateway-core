@@ -153,12 +153,20 @@ const (
 	compileGateProbeTargetRel = "internal/gocache/gocache.go"
 )
 
-// compileGateStart 记录【测试二进制启动】时刻——包余量自守卫（见下）的基准。
-var compileGateStart = time.Now()
-
-// compileGateDeadline 是【整道门】的共享截止点。
+// compileGateBudget 是「整门截止点 ＋ 只置定一次」的状态。
 //
-// ★ 2026-12-01 审计轮换锚（★ 原「进程启动」锚在全量跑下把本门变成恒死 ★）：
+// ★ ★★ **为什么抽成结构体（★ 2026-12-01 审计轮 F3 修的正是这里 ★）★★：
+//
+//	★ 原实现是三个**包级变量**（`compileGateStart` / `compileGateDeadline` /
+//	  `compileGateDeadlineOnce`）⇒ **判据只能作用于「本进程那一个」实例** ★
+//	★ ⇒ ⇒ 判据「二次 ensure 不得重锚截止点」只能靠**包内其它测试先跑过**
+//	  （让 `once` 已被消耗）才拿得到非空截止点 ⇒ ★ **单独运行该测试时
+//	  整条断言短路不执行 ⇒ 恒绿无牙** ★
+//	★ ⇒ ⇒ 抽成结构体后，判据可构造**独立实例** ⇒ **顺序无关** ★
+//	★ ⇒ ⇒ 且判据与实现**同源**（同一份 `ensure` 代码路径）⇒ 不出现
+//	  「判据测的是另一套实现」的老坑 ★
+//
+// ★ 截止点语义（★ 2026-12-01 换锚，见 commit e6ae5c8ae9 的提交信息 ★）：
 //
 //	★ **缺陷形态（macOS 全量实测两次复现）**：★ `go test ./scripts/ursmcheck/ -timeout=3600s`
 //	★ 全量跑墙钟 1611s（26.9 min）——而本门总预算 25 min **自进程启动起算** ⇒
@@ -174,40 +182,62 @@ var compileGateStart = time.Now()
 //	★ (包预算 − 整门预算) 的余量吃穿 ⇒ **本门在起腿前就红**，文案明说
 //	★ 「其它门挤占了包预算余量」⇒ 归因指向真正的原因（★ 不是机器慢、
 //	★ 不是编译红、也**不是本门超时**）⇒ 比伪装成「预算用尽」诚实。
-var compileGateDeadline atomic.Value // time.Time；首腿开始时由 ensureCompileGateDeadline 置定
+type compileGateBudget struct {
+	// start 是「进程启动 → 首腿开始」这段耗时的基准（包余量自守卫用）。
+	start time.Time
+	// once 保证「首腿开始」只被记录一次（多腿共享同一截止点）。
+	once sync.Once
+	// deadline 存 time.Time（首腿开始时由 ensure 置定）。
+	deadline atomic.Value
+}
 
-// compileGateDeadlineOnce 保证「首腿开始」只被记录一次（多腿共享同一截止点）。
-var compileGateDeadlineOnce sync.Once
-
-// ensureCompileGateDeadline 在每条腿开跑前调用：首次调用即「本门首腿开始」，
-// 以该时刻 + 整门总预算为截止点；同时执行包余量自守卫。
+// ensure 在每条腿开跑前调用：首次调用即「本门首腿开始」，以该时刻 + 整门总预算
+// 为截止点；同时执行包余量自守卫。
 //
 // 返回 error ＝ 包余量自守卫红（其它门已把余量吃穿）⇒ 调用方以
 // compileGateBudgetExhausted 形态上抛，文案点名「其它门挤占」。
-func ensureCompileGateDeadline() error {
+func (b *compileGateBudget) ensure(total, packageBudget time.Duration) error {
 	var reserveErr error
-	compileGateDeadlineOnce.Do(func() {
+	b.once.Do(func() {
 		now := time.Now()
-		compileGateDeadline.Store(now.Add(compileGateTotalBudget))
+		b.deadline.Store(now.Add(total))
 
 		// ★ 包余量自守卫：进程启动 → 本门首腿开始的耗时（＝其它门吃掉的部分）
 		// ★ 不得超过 (包预算 − 整门总预算)。超了 ⇒ 就算换锚让本门跑完，
 		// ★ 包也会被 (其它门 + 本门最坏) 撑爆 ⇒ 提前红、归因指对方向。
 		// ★ 算术提取为 ensureReserveCheck（本文件尾部）⇒ 判据与实现同源。
-		reserveErr = ensureReserveCheck(now.Sub(compileGateStart),
-			compileGatePackageBudget, compileGateTotalBudget)
+		reserveErr = ensureReserveCheck(now.Sub(b.start), packageBudget, total)
 	})
 	return reserveErr
 }
 
-// compileGateRemaining 返回整门剩余预算（换锚后自 compileGateDeadline 取）。
-func compileGateRemaining() time.Duration {
-	d, ok := compileGateDeadline.Load().(time.Time)
+// remaining 返回整门剩余预算（未 ensure 时回落整门总预算）。
+func (b *compileGateBudget) remaining(total time.Duration) time.Duration {
+	d, ok := b.deadline.Load().(time.Time)
 	if !ok {
 		// 尚未 ensure（防御：不该发生——compileGateGo 每腿先 ensure）。
-		return compileGateTotalBudget
+		return total
 	}
 	return time.Until(d)
+}
+
+// deadlineAt 返回当前截止点（第二个返回值 false ＝ 尚未置定）。
+func (b *compileGateBudget) deadlineAt() (time.Time, bool) {
+	d, ok := b.deadline.Load().(time.Time)
+	return d, ok
+}
+
+// compileGateState 是【本进程那一个】预算状态（★ 记录【测试二进制启动】时刻 ★）。
+var compileGateState = &compileGateBudget{start: time.Now()}
+
+// ensureCompileGateDeadline 是包级薄封装（★ 调用点不因重构而改 ★）。
+func ensureCompileGateDeadline() error {
+	return compileGateState.ensure(compileGateTotalBudget, compileGatePackageBudget)
+}
+
+// compileGateRemaining 返回整门剩余预算（换锚后自 compileGateState 取）。
+func compileGateRemaining() time.Duration {
+	return compileGateState.remaining(compileGateTotalBudget)
 }
 
 // compileGateTimeoutKind 区分「掐断」的两种形态（★ 归因要指向真正的原因）。
@@ -829,20 +859,65 @@ func TestCompileGateDetectsInjectedUndefinedSymbol(t *testing.T) {
 //	   「其它门挤占包预算余量」——这正是 macOS 全量跑实锤的形态
 //	   （1611s 全量墙钟 vs 25min 原锚 ⇒ 0.01s 即死）。
 //
-// ★ 判据形态说明：ensureCompileGateDeadline 用 sync.Once 绑定真进程——
-// 本判据不触碰它，直接以纯函数/独立构造验证语义；自守卫的判定逻辑
-// 在 ensureCompileGateDeadline 内联，这里用同款算术独立复算并钉死文案，
-// 负控通过「反射改写不现实」⇒ 以**计算核**（ensureReserveCheck 纯函数）
-// 为锚：把自守卫算术提取成可测纯函数（下方），ensure 内调用同一函数 ⇒
-// 判据与实现同源、无第二套语义。
+// ★ 判据形态说明（★ 2026-12-01 审计轮 F3 重写 ★）：
+//
+//	★ **原判据的牙依赖跨测试执行顺序**（★ 缺陷 ★）：★ 原臂①是
+//	  `if first != compileGateTotalBudget && second > first` ⇒ ★ `first`
+//	  取自**包级**状态 ⇒ ★ 若本测试**单独运行**（同包内更早的测试未触发过
+//	  `compileGateGo` ⇒ `once` 未被消耗）⇒ ★ `first == compileGateTotalBudget`
+//	  ⇒ ★ 整条断言**短路不执行** ⇒ ★ **恒绿无牙** ★
+//	  ⇒ ★ 当前之所以有牙，纯靠同文件更早的
+//	  `TestCompileGateDetectsInjectedUndefinedSymbol` 先跑 ⇒ **跨测试顺序耦合**
+//
+//	★ **修法**：★ 把截止点状态抽成**可注入的 `compileGateBudget` 结构体**
+//	  ⇒ ★ 判据构造**独立实例** ⇒ ★ **顺序无关** ★
+//	  ⇒ ★ 且判据调用的就是**生产代码同一条 `ensure` 路径** ⇒ 不出现
+//	  「判据测的是另一套实现」的老坑 ★
+//
+//	★ **负控**：★ 断言「二次 ensure 不得重锚截止点」——★ 这才是「整门总预算
+//	  不会被多腿无限续命」的真正判据（★ 若二次 ensure 重锚 ⇒ 整门预算形同虚设
+//	  ⇒ 门可把包撑爆 ★）⇒ ★ 负控用**对照实现**（每次 ensure 都重锚）
+//	  喂**同一套断言** ⇒ ★ 必须报红 ⇒ ★ 证明这条断言**确实能抓到该回归** ★
 func TestCompileGateDeadlineReanchorHasTeeth(t *testing.T) {
-	// ① 换锚语义：首次 ensure 后 compileGateRemaining 从预算附近开始递减。
-	//    （本测试进程可能已有其它 ensure 调用——用 Load 前后对比验证「只置定一次」。)
-	first := compileGateRemaining()
-	ensureCompileGateDeadline()
-	second := compileGateRemaining()
-	if first != compileGateTotalBudget && second > first {
-		t.Fatalf("换锚语义红：ensure 后剩余预算不降反升（first=%v second=%v）", first, second)
+	// ① 换锚语义（★ 独立实例 ⇒ 与包内其它测试的执行顺序无关 ★）：
+	//    首次 ensure 后剩余预算从整门预算附近开始递减；二次 ensure 不得
+	//    重锚截止点（否则多腿会不断续命 ⇒ 整门总预算形同虚设）。
+	state := &compileGateBudget{start: time.Now()}
+	if err := state.ensure(compileGateTotalBudget, compileGatePackageBudget); err != nil {
+		t.Fatalf("★ 独立实例的首次 ensure 不该红（★ 自守卫只在首腿前跑一次 ★）：%v", err)
+	}
+	d1, ok := state.deadlineAt()
+	if !ok {
+		t.Fatal("★ 首次 ensure 后必须有截止点（★ 换锚后由首腿置定 ★）")
+	}
+	first := state.remaining(compileGateTotalBudget)
+	if first > compileGateTotalBudget {
+		t.Fatalf("★ 换锚语义红：ensure 后剩余预算超过整门总预算（first=%v）", first)
+	}
+	if err := state.ensure(compileGateTotalBudget, compileGatePackageBudget); err != nil {
+		t.Fatalf("★ 二次 ensure 不该红（★ once 已消耗 ⇒ 自守卫不再跑 ★）：%v", err)
+	}
+	d2, ok := state.deadlineAt()
+	if !ok {
+		t.Fatal("★ 二次 ensure 后必须有截止点")
+	}
+	if compileGateReanchorDetected(d1, d2) {
+		t.Fatalf("★ 二次 ensure 重锚了截止点（d1=%v d2=%v）⇒ ⇒ 整门总预算会被多腿无限续命", d1, d2)
+	}
+	if second := state.remaining(compileGateTotalBudget); second > first {
+		t.Fatalf("★ 换锚语义红：二次 ensure 后剩余预算不降反升（first=%v second=%v）", first, second)
+	}
+
+	// ①的负控（★ 量具自证有牙 ★）：对照实现「每次 ensure 都把截止点推后」
+	//    ⇒ 走**与正控完全相同**的「ensure → 采样 → ensure → 采样」序列
+	//    ⇒ 同一套断言必须对它报红 ⇒ 否则上面的断言是恒绿的。
+	ctl := &reanchoringControl{}
+	_ = ctl.ensure()
+	c1, _ := ctl.deadlineAt()
+	_ = ctl.ensure()
+	c2, _ := ctl.deadlineAt()
+	if !compileGateReanchorDetected(c1, c2) {
+		t.Fatal("★ 负控恒绿 ⇒ 量具无牙：对「每次 ensure 都重锚」的对照实现必须报红")
 	}
 
 	// ② 正臂：耗时 < 余量 ⇒ nil。
@@ -859,6 +934,36 @@ func TestCompileGateDeadlineReanchorHasTeeth(t *testing.T) {
 	if !strings.Contains(err.Error(), "其它门") {
 		t.Fatalf("负臂文案没指向真因（要求含「其它门」）：%v", err)
 	}
+}
+
+// compileGateReanchorDetected 判定「二次 ensure 是否重锚了截止点」——★ 纯函数 ★
+//
+// ★ 抽成纯函数是为了让**正控与负控共用同一套判据** ⇒ ★ 负控才能真正证明
+// ★ 「这条判据能抓到该回归」，而不是另写一套判据自说自话 ★
+func compileGateReanchorDetected(d1, d2 time.Time) bool {
+	return !d1.Equal(d2)
+}
+
+// reanchoringControl 是「每次 ensure 都重锚截止点」的**对照实现**（★ 负控用 ★）。
+//
+// ★ 它存在的唯一目的：证明 compileGateReanchorDetected 这条判据**有牙**——
+// ★ 若去掉 `sync.Once`（即真实实现退化成这个形态）⇒ 判据必须报红 ★
+type reanchoringControl struct {
+	calls    int
+	deadline atomic.Value
+}
+
+func (b *reanchoringControl) ensure() error {
+	b.calls++
+	// ★ 每次 ensure 都把截止点**推后**（★ 用递增计数保证与时钟分辨率无关 ——
+	// ★ 否则在粗粒度时钟上两次 ensure 可能落在同一 tick ⇒ 负控变成假绿 ★）。
+	b.deadline.Store(time.Now().Add(compileGateTotalBudget).Add(time.Duration(b.calls) * time.Nanosecond))
+	return nil
+}
+
+func (b *reanchoringControl) deadlineAt() (time.Time, bool) {
+	d, ok := b.deadline.Load().(time.Time)
+	return d, ok
 }
 
 // ensureReserveCheck 是 ensureCompileGateDeadline 内联自守卫算术的**同一实现**
