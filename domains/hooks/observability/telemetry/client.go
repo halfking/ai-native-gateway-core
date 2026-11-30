@@ -2789,15 +2789,26 @@ type originCtxKey string
 // lookupProviderName queries the providers table to resolve provider_id to code.
 // Returns "unknown" if providerID is nil or query fails (non-fatal fallback).
 // Uses the same transaction tx to avoid additional connections.
+//
+// ★ 2026-11-30 W-3 残余面收口：查询经 queryInSavepoint（lookup_savepoint.go）
+// ——失败 ROLLBACK TO SAVEPOINT 后外层事务存活，"unknown" 是真降级而非
+// 25P02 逼出来的假值；否则同一事务的后续写（outbox INSERT、api_keys 计数）
+// 全部陪葬回滚。
 func lookupProviderName(ctx context.Context, tx pgx.Tx, providerID *int) string {
 	if providerID == nil {
 		return "unknown"
 	}
 
-	var code string
-	err := tx.QueryRow(ctx, `SELECT code FROM providers WHERE id = $1`, *providerID).Scan(&code)
+	var (
+		code     string
+		queryErr error
+	)
+	err := queryInSavepoint(ctx, tx, func(ctx context.Context, q execQuerier) error {
+		queryErr = q.QueryRow(ctx, `SELECT code FROM providers WHERE id = $1`, *providerID).Scan(&code)
+		return queryErr
+	})
 	if err != nil {
-		// Non-fatal: log and fallback to "unknown"
+		// Non-fatal: log and fallback to "unknown"（savepoint 已回滚，tx 存活）
 		slog.Warn("outbox: provider lookup failed", "provider_id", *providerID, "error", err)
 		return "unknown"
 	}
@@ -2835,8 +2846,19 @@ func lookupTurnNumber(ctx context.Context, tx pgx.Tx, sessionID string) int {
 	// ⇒ 现在两腿恒 0 时 turn_no 取 1（会话首轮）。
 	// 会话轮写与 outbox 发射并发时本读可能少计在途一轮——该值本就是提示性载荷，
 	// 权威 turn_no 归 session/v2 aggregator（见上）。
-	var count int
-	err := tx.QueryRow(ctx, lookupTurnNoSessionSQL, sessionID).Scan(&count)
+	//
+	// ★ 2026-11-30 W-3 残余面收口：本读有读己之写依赖（要数到本事务刚插入
+	// 的行）⇒ 不能移出事务；改经 queryInSavepoint——失败 ROLLBACK TO
+	// SAVEPOINT 后外层事务存活，1 是真降级而非 25P02 假值（否则紧随其后的
+	// outbox INSERT 必然 25P02 → 整个事务回滚陪葬）。
+	var (
+		count    int
+		queryErr error
+	)
+	err := queryInSavepoint(ctx, tx, func(ctx context.Context, q execQuerier) error {
+		queryErr = q.QueryRow(ctx, lookupTurnNoSessionSQL, sessionID).Scan(&count)
+		return queryErr
+	})
 
 	// ★ 2026-10-20（迁移 890，v1 族退役）：v1 回退腿整段删除——v1 族随
 	// 890 落库后再读它必然 42P01。两腿 MAX(turn_no) 恒 0 时 turn_no 取 1（首轮）。
