@@ -81,8 +81,9 @@ func (e *pgxStyleTimeout) Unwrap() error { return e.inner }
 // ③ 取消优先于超时（与 admin/dashboard_board_v2.go 同序）。
 //
 // ★ 为什么这条要钉：客户端断开时 ctx.Err() 是 Canceled，而 err 链上
-//   可能同时带 DeadlineExceeded ⇒ 若判据写成「先查超时」⇒ 客户端断开
-//   会被记成 503（可重试过载）⇒ 客户端重试反而更糟。
+//
+//	可能同时带 DeadlineExceeded ⇒ 若判据写成「先查超时」⇒ 客户端断开
+//	会被记成 503（可重试过载）⇒ 客户端重试反而更糟。
 func TestClassify_CanceledWinsOverDeadline(t *testing.T) {
 	// 一个同时匹配两个哨兵的错误（自定义 Is语义）。
 	err := &bothSentinels{}

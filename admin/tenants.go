@@ -448,7 +448,7 @@ func (h *Handler) createTenant(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid status value")
 			return
 		}
-		writeInternalErr(w, "create tenant failed", err)
+		writeInternalWriteErr(w, "create tenant failed", err)
 		return
 	}
 
@@ -470,7 +470,7 @@ func (h *Handler) createTenant(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "default admin username already exists: "+adminUsername)
 			return
 		}
-		writeInternalErr(w, "create default admin failed", err)
+		writeInternalWriteErr(w, "create default admin failed", err)
 		return
 	}
 
@@ -603,7 +603,7 @@ func (h *Handler) updateTenant(w http.ResponseWriter, r *http.Request, code stri
 			writeError(w, http.StatusBadRequest, "invalid status value")
 			return
 		}
-		writeInternalErr(w, "update failed", err)
+		writeInternalWriteErr(w, "update failed", err)
 		return
 	}
 

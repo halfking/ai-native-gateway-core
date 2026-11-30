@@ -316,7 +316,7 @@ func (h *Handler) createSubjectModelPolicy(w http.ResponseWriter, r *http.Reques
 				"a policy for this "+label+" + canonical_name already exists (or was soft-deleted; restore or use a new name)")
 			return
 		}
-		writeInternalErr(w, "insert failed", err)
+		writeInternalWriteErr(w, "insert failed", err)
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -405,7 +405,7 @@ func (h *Handler) patchSubjectModelPolicy(w http.ResponseWriter, r *http.Request
 			writeError(w, http.StatusNotFound, "policy not found (or soft-deleted)")
 			return
 		}
-		writeInternalErr(w, "update failed", err)
+		writeInternalWriteErr(w, "update failed", err)
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {

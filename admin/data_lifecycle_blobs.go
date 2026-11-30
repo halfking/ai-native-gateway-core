@@ -298,7 +298,7 @@ func (h *Handler) handleBlobCleanup(w http.ResponseWriter, r *http.Request, exec
 
 		if err != nil {
 			slog.Error("blob cleanup execute failed", "error", err)
-			writeInternalErr(w, "执行失败", err)
+			writeInternalWriteErr(w, "执行失败", err)
 			return
 		}
 		// VACUUM 释放会话族 bodies 热表空间。

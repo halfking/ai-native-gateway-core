@@ -456,7 +456,7 @@ func (h *Handler) handleNodeToggle(w http.ResponseWriter, r *http.Request) {
 		UPDATE credentials SET manual_disabled = $1, updated_at = now()
 		WHERE provider_id = $2`, !req.Enabled, providerID)
 	if err != nil {
-		writeInternalErr(w, "provider update failed", err)
+		writeInternalWriteErr(w, "provider update failed", err)
 		return
 	}
 	if tag.RowsAffected() == 0 {

@@ -4025,7 +4025,7 @@ func (h *Handler) handleRoutingManualPriority(w http.ResponseWriter, r *http.Req
 	`, req.ManualPriority, req.CredentialID, req.ModelName)
 	if err != nil {
 		slog.Error("manual-priority update failed", "error", err, "cred_id", req.CredentialID, "model", req.ModelName)
-		writeInternalErr(w, "update failed", err)
+		writeInternalWriteErr(w, "update failed", err)
 		return
 	}
 	if tag.RowsAffected() == 0 {

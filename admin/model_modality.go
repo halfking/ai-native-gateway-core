@@ -97,7 +97,7 @@ func (h *Handler) updateModelModality(w http.ResponseWriter, r *http.Request, id
 			"model_id", id,
 			"requested_modality", req.Modality,
 			"error", err)
-		writeInternalErr(w, "update failed", err)
+		writeInternalWriteErr(w, "update failed", err)
 		return
 	}
 

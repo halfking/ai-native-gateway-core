@@ -39,8 +39,9 @@ import (
 // ClientClosedRequest 是 nginx 约定的「客户端关闭请求」状态码。
 //
 // ★ 为什么是 499 而不是 500/503：客户端已经断开，写回响应无处可去；
-//  把它记成 500 会污染「服务端内部错误」的告警面（沿 admin/logs.go:1967
-//   与 admin/aggregate_read_guard.go:134 的既有先例）。
+//
+//	把它记成 500 会污染「服务端内部错误」的告警面（沿 admin/logs.go:1967
+//	 与 admin/aggregate_read_guard.go:134 的既有先例）。
 const ClientClosedRequest = 499
 
 // Class 是错误分类的结果。
@@ -58,9 +59,10 @@ const (
 // Status 返回该分类对应的 HTTP 状态码。
 //
 // ★ 形状契约：调用方**只换状态码**，响应**形状**由各端点自己的 helper
-//   保持不变（admin 的 writeError 是嵌套 {"error":{"detail":…}}，
-//   writeInternalErrStr 是扁平 {"error":…}，writeInternalTextErr 是
-//   text/plain）⇒ 本函数不参与形状决策。
+//
+//	保持不变（admin 的 writeError 是嵌套 {"error":{"detail":…}}，
+//	writeInternalErrStr 是扁平 {"error":…}，writeInternalTextErr 是
+//	text/plain）⇒ 本函数不参与形状决策。
 func (c Class) Status() int {
 	switch c {
 	case ClassCanceled:
@@ -68,6 +70,37 @@ func (c Class) Status() int {
 	case ClassTimeout:
 		return 503
 	default:
+		return 500
+	}
+}
+
+// StatusWrite 返回该分类对应的**写路径** HTTP 状态码。
+//
+// ★★ **为什么写路径必须有独立的状态码映射（★ 本轮自查抓出的真缺陷）★★：
+//
+// 读路径超时 ⇒ 落 503 ⇒ 客户端知道「**重试是安全的**」⇒ 语义正确。
+//
+// 而**写路径**超时（INSERT/UPDATE/DELETE/COMMIT 的 ctx 到期）⇒
+// **服务端不知道这次写到底提交了没有**（★ PG 可能已提交、只是回执没回来；
+// ★ 也可能根本没执行）⇒ ⇒ ★★ **「重试」这个建议是错的** ⇒
+// ★★ 落 503 会**主动诱导客户端重试一次可能已经成功的非幂等写**
+// ⇒ ⇒ ★★ ⇒ **重复写 / 双写 / 状态错乱** ⇒ ⇒ ★★ ⇒ ★★
+// ★★ 这是**比「把读超时记成 500」更严重**的缺陷（前者只是分类不准，
+// ★★ 后者会**改坏数据**）⇒ ⇒ ★★ 必须修。
+//
+// ⇒写路径超时一律落 **500**（=既有行为，语义不变）：
+// ★★ 「我不知道写没写成功」本来就**不是**「服务端内部错误」，
+// ★★ 但它是**服务端无法保证的操作结果**⇒ 500 是最诚实的表达
+// ★★ （**不**承诺可重试 ⇒ 客户端不会盲目重试）。
+//
+// ★★ **客户端取消**在写路径同理：客户端自己断了 ⇒ 但写可能已提交
+// ⇒落 499（客户端已断开，写回无处可去）⇒ 语义与读路径一致。
+func (c Class) StatusWrite() int {
+	switch c {
+	case ClassCanceled:
+		return ClientClosedRequest
+	default:
+		// ★ ClassTimeout 在写路径**故意**落 500（不落 503）。
 		return 500
 	}
 }
@@ -83,15 +116,17 @@ func (c Class) Status() int {
 //   - go-redis 在 ctx.Done() 触发时 cmd.SetErr(ctx.Err()) ⇒ 哨兵直出。
 //
 // ★ 为什么**不**做文本兜底（对比 domains/streaming/routing_errors.go 的
-//   classifyRoutingError 那个「哨兵 + 文本」双形态判据）：那个分类器的
-//   对象是**上游供应商返回的**错误串（生产形态是裸文本 "context canceled"，
-//   见其注释），而本包的 err 来自**本进程自己的 ctx** ⇒ 恒是哨兵形态。
-//   加文本兜底反而会引入误伤面（任何 err文本里含 "timeout" 的真内部错误
-//   都会被误判成 503）。⇒ 本包**只认哨兵**，这是有意的收窄。
+//
+//	classifyRoutingError 那个「哨兵 + 文本」双形态判据）：那个分类器的
+//	对象是**上游供应商返回的**错误串（生产形态是裸文本 "context canceled"，
+//	见其注释），而本包的 err 来自**本进程自己的 ctx** ⇒ 恒是哨兵形态。
+//	加文本兜底反而会引入误伤面（任何 err文本里含 "timeout" 的真内部错误
+//	都会被误判成 503）。⇒ 本包**只认哨兵**，这是有意的收窄。
 //
 // ★ 取消优先于超时（与 admin/dashboard_board_v2.go 同序）：客户端断开时
-//   ctx.Err() 是 Canceled，此时即便 err 链上也带 DeadlineExceeded，
-//   归因仍应是「客户端走了」（499）。
+//
+//	ctx.Err() 是 Canceled，此时即便 err 链上也带 DeadlineExceeded，
+//	归因仍应是「客户端走了」（499）。
 func Classify(err error) Class {
 	if err == nil {
 		return ClassInternal
@@ -104,6 +139,18 @@ func Classify(err error) Class {
 	}
 	return ClassInternal
 }
+
+// ClassifyWrite 按 err 链上的 ctx 哨兵判定错误分类，**并按写路径口径**取状态码。
+//
+// ★ 与 Classify 的差别只有一个：**超时的状态码**。
+// ★★ 写路径超时**故意**落 500（不是 503）——理由见 Class.StatusWrite 的注释：
+// ★★ 「写可能已经提交」⇒ **不能**用 503 诱导客户端重试。
+func ClassifyWrite(err error) Class { return Classify(err) }
+
+// StatusWriteFor 返回 err 在**写路径**下应落的状态码。
+//
+// ★ 这是写路径调用点的**唯一**入口（不要直接用 Classify(err).Status()）。
+func StatusWriteFor(err error) int { return Classify(err).StatusWrite() }
 
 // IsCanceled 判定 err 是否属于「客户端取消」（哨兵或包装形态）。
 func IsCanceled(err error) bool { return Classify(err) == ClassCanceled }

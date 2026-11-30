@@ -1228,7 +1228,7 @@ func (m *CredentialMonitorHandlers) handlePromote(w http.ResponseWriter, r *http
 	`, "manual_promote: "+req.Reason, req.CredentialID)
 
 	if err != nil {
-		writeInternalErr(w, "update failed", err)
+		writeInternalWriteErr(w, "update failed", err)
 		return
 	}
 
@@ -1308,7 +1308,7 @@ func (m *CredentialMonitorHandlers) handleDemote(w http.ResponseWriter, r *http.
 	`, recoverAt, req.Reason, req.CredentialID)
 
 	if err != nil {
-		writeInternalErr(w, "update failed", err)
+		writeInternalWriteErr(w, "update failed", err)
 		return
 	}
 
@@ -1387,7 +1387,7 @@ func (m *CredentialMonitorHandlers) handleSetConcurrencyAuto(w http.ResponseWrit
 	`, req.ConcurrencyLimitAuto, req.CredentialID)
 
 	if err != nil {
-		writeInternalErr(w, "update failed", err)
+		writeInternalWriteErr(w, "update failed", err)
 		return
 	}
 
@@ -1535,7 +1535,7 @@ func (m *CredentialMonitorHandlers) handleModelToggle(w http.ResponseWriter, r *
 			writeError(w, http.StatusNotFound, "binding not found")
 			return
 		}
-		writeInternalErr(w, "lookup failed", err)
+		writeInternalWriteErr(w, "lookup failed", err)
 		return
 	}
 

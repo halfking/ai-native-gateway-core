@@ -160,7 +160,7 @@ func (h *Handler) patchApplicationAllowedModels(w http.ResponseWriter, r *http.R
 		id, payload,
 	)
 	if err != nil {
-		writeInternalErr(w, "update allowed_models_json failed", err)
+		writeInternalWriteErr(w, "update allowed_models_json failed", err)
 		return
 	}
 

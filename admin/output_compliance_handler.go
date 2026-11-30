@@ -360,7 +360,7 @@ func (h *OutputComplianceHandler) updatePolicy(w http.ResponseWriter, r *http.Re
 		req.RetentionDays, adminUser, adminUser, now, now,
 	).Scan(&policyID)
 	if err != nil {
-		writeInternalErrStr(w, "Failed to update policy", err)
+		writeInternalWriteErrStr(w, "Failed to update policy", err)
 		return
 	}
 
@@ -485,7 +485,7 @@ func (h *OutputComplianceHandler) createKeyword(w http.ResponseWriter, r *http.R
 		tenantID, req.Keyword, defaultVal(req.Category, "custom"), req.Severity, defaultVal(req.Action, "warn"), req.Enabled, req.Description, adminUser,
 	).Scan(&id)
 	if err != nil {
-		writeInternalErrStr(w, "Failed to save keyword", err)
+		writeInternalWriteErrStr(w, "Failed to save keyword", err)
 		return
 	}
 
@@ -506,7 +506,7 @@ func (h *OutputComplianceHandler) deleteKeyword(w http.ResponseWriter, r *http.R
 
 	_, err = h.pool.Exec(r.Context(), "DELETE FROM output_compliance_custom_keywords WHERE id = $1 AND tenant_id = $2", id, tenantID)
 	if err != nil {
-		writeInternalErrStr(w, "Failed to delete keyword", err)
+		writeInternalWriteErrStr(w, "Failed to delete keyword", err)
 		return
 	}
 
@@ -538,7 +538,7 @@ func (h *OutputComplianceHandler) toggleKeyword(w http.ResponseWriter, r *http.R
 
 	_, err = h.pool.Exec(r.Context(), "UPDATE output_compliance_custom_keywords SET enabled = $1, updated_at=NOW() WHERE id=$2 AND tenant_id=$3", !current, id, tenantID)
 	if err != nil {
-		writeInternalErrStr(w, "Failed to toggle keyword", err)
+		writeInternalWriteErrStr(w, "Failed to toggle keyword", err)
 		return
 	}
 
@@ -649,7 +649,7 @@ func (h *OutputComplianceHandler) reviewItem(w http.ResponseWriter, r *http.Requ
 		WHERE id=$4 AND tenant_id=$5`,
 		status, reviewer, comment, id, tenantID)
 	if err != nil {
-		writeInternalErrStr(w, "Failed to update review item", err)
+		writeInternalWriteErrStr(w, "Failed to update review item", err)
 		return
 	}
 
@@ -731,7 +731,7 @@ func (h *OutputComplianceHandler) createFeedback(w http.ResponseWriter, r *http.
 		VALUES ($1, $2, $3, $4, $5) RETURNING id`
 	err := h.pool.QueryRow(r.Context(), query, tenantID, req.AuditID, req.FeedbackType, reporter, req.Comment).Scan(&id)
 	if err != nil {
-		writeInternalErrStr(w, "Failed to save feedback", err)
+		writeInternalWriteErrStr(w, "Failed to save feedback", err)
 		return
 	}
 

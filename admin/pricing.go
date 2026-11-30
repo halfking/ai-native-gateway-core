@@ -1092,7 +1092,7 @@ func (h *Handler) setFreeModels(w http.ResponseWriter, r *http.Request, provider
 			RETURNING (SELECT COUNT(*) FROM credential_model_bindings WHERE credential_id = c.id)
 		`, providerID, req.RawModelNames).Scan(&result.Updated)
 		if err != nil {
-			writeInternalErr(w, "update failed", err)
+			writeInternalWriteErr(w, "update failed", err)
 			return
 		}
 	} else {
@@ -1111,7 +1111,7 @@ func (h *Handler) setFreeModels(w http.ResponseWriter, r *http.Request, provider
 			RETURNING (SELECT COUNT(*) FROM credential_model_bindings WHERE credential_id = c.id)
 		`, providerID, req.RawModelNames).Scan(&result.Updated)
 		if err != nil {
-			writeInternalErr(w, "update failed", err)
+			writeInternalWriteErr(w, "update failed", err)
 			return
 		}
 	}
