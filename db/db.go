@@ -6600,6 +6600,32 @@ func (d *DB) ensureTenantModelPoliciesSchema(ctx context.Context) error {
 	// 把 ensure 写死成 8 列修复——本守卫与其等价且更稳：fresh 无 mode 建 7 列，
 	// 1004 之后视图保持 8 列不动，两边声明互不冲突；读侧 checker 按列名
 	// SELECT，视图多一列无害）。
+	//
+	// ★★★ 2026-12-02 修：★ 这个守卫的**判据取错了对象** ★★★
+	// ⇒ 视图是由**表**派生的 ⇒ ⇒ **判据必须探【表】、★ 不能探【视图】**
+	// ⇒ ⇒ 原实现探「视图有没有 mode 列」、★ 而它在「视图没有 mode 列」时建
+	//     **含 mode 的**视图 ⇒ ⇒ ⇒ **而表没有 mode 列时、★ 这条 DDL 直接引用
+	//     一个不存在的列** ⇒ ⇒ **PG 42703「column "mode" does not exist」**
+	//     ⇒ ⇒ **boot 直接失败**（★ 实测：★ 真库契约门
+	//     `TestDDLSkipGuardsAgainstRealPostgres` 在**全新空库**上即复现 ★）
+	// ⇒ ⇒ 而「表无 mode」正是**迁移 1004 还没跑过**的那种形态（★ 实测：★
+	//     本地库的 `schema_migrations` 里没有 1004 的记录、★ 表实测 9 列无
+	//     mode ★）⇒ ⇒ **⇒ 两种形态都必须能 boot** ⇒ ⇒ 判据改成探【表】：
+	//     ★ **表有 mode** ⇒ 视图 8 列（★ 与迁移 1004 同形 ★）
+	//     ★ **表无 mode** ⇒ 视图 7 列（★ 不引用任何不存在的列 ★）
+	// ⇒ ⇒ ★ **不替 installer 跑迁移 1004 去加列**（★ 那是迁移的职责 ★）
+	//     ⇒ ★ 本 ensure 只保证「表与视图形状自洽、★ 不阻断 boot」
+	tableHasMode := false
+	if err := d.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM pg_attribute a
+			JOIN pg_class c ON c.oid = a.attrelid
+			WHERE c.relname = 'tenant_model_policies'
+			  AND c.relkind IN ('r','p')
+			  AND a.attname = 'mode' AND a.attnum > 0 AND NOT a.attisdropped
+		)`).Scan(&tableHasMode); err != nil {
+		return fmt.Errorf("probe tenant_model_policies shape: %w", err)
+	}
 	viewHasMode := false
 	if err := d.pool.QueryRow(ctx, `
 		SELECT EXISTS (
@@ -6611,11 +6637,25 @@ func (d *DB) ensureTenantModelPoliciesSchema(ctx context.Context) error {
 		)`).Scan(&viewHasMode); err != nil {
 		return fmt.Errorf("probe tenant_model_policies_active shape: %w", err)
 	}
-	if !viewHasMode {
+	switch {
+	case tableHasMode:
+		// ★ 表有 mode ⇒ 视图 8 列（★ 追加列合法、★ 幂等替换安全 ★）
 		sql += `
 		CREATE OR REPLACE VIEW tenant_model_policies_active AS
 		    SELECT id, tenant_id, canonical_name, reason, created_by,
 		           created_at, updated_at, mode
+		    FROM tenant_model_policies
+		    WHERE deleted_at IS NULL;
+`
+	case viewHasMode:
+		// ★ 异常态：★ 视图引用了表没有的列（★ PG 里不可能出现、★ 纯防御 ★）
+		// ⇒ ★ 不动视图（★ 替换成 7 列会触发 42P16「cannot drop columns」★）
+	default:
+		// ★ 表无 mode ⇒ 视图 7 列（★ 不引用任何不存在的列 ★）
+		sql += `
+		CREATE OR REPLACE VIEW tenant_model_policies_active AS
+		    SELECT id, tenant_id, canonical_name, reason, created_by,
+		           created_at, updated_at
 		    FROM tenant_model_policies
 		    WHERE deleted_at IS NULL;
 `
