@@ -40,10 +40,10 @@ import { req, type RequestOptions } from './client'
  *
  *     | 子端点 | 分发条件 | handler 里的 role 检查 |
  *     |---|---|---|
- *     | `GET {key}` | `settings.go:104` | ★★ **零**（`settingsGet` 全文无任何 role 判定）|
- *     | `PUT {key}` | `settings.go:106` | ★ `settings.go:236` **仅当** `sp.DangerLevel >= Dangerous` |
- *     | `GET {key}/history` | `settings.go:108` | ★★ **零**（`settingsHistory` 全文无任何 role 判定）|
- *     | `POST {key}/rollback` | `settings.go:110` | ★★★ **零**（连 `settingsPut` 那道 DangerLevel 门都没有）|
+ *     | `GET {key}` | `admin/settings.go:104` | ★★ **零**（`settingsGet` 全文无任何 role 判定）|
+ *     | `PUT {key}` | `admin/settings.go:106` | ★ `admin/settings.go:236` **仅当** `sp.DangerLevel >= Dangerous` |
+ *     | `GET {key}/history` | `admin/settings.go:108` | ★★ **零**（`settingsHistory` 全文无任何 role 判定）|
+ *     | `POST {key}/rollback` | `admin/settings.go:110` | ★★★ **零**（连 `settingsPut` 那道 DangerLevel 门都没有）|
  *
  *     ⇒ ★★★★★ **`h.admin` = `AdminMiddleware`（`handler.go:894` → `admin/auth.go:85`）只认证、
  *       不检 role** —— 它的函数体内唯一的 403 是强制改密码
@@ -80,14 +80,14 @@ import { req, type RequestOptions } from './client'
  *       历史照样能查；反之亦然 ⇒ 客户端**不能**用一个「设置系统可用」标志统管三者。
  *
  * (3) ★★★★ **404 也有两种**：未知设置是 `unknown setting <key>`
- *     （**key 被拼进文案**，`settings.go:205`）；路由不匹配是 `unknown settings endpoint`
+ *     （**key 被拼进文案**，`admin/settings.go:205`）；路由不匹配是 `unknown settings endpoint`
  *     （`:114`）。
  *     ⇒ ★★ 而**方法不匹配返回的是 404 而不是 405**（`:113-115` 的 `default` 分支）
  *     ⇒ 与批 83（405 在前）、批 89（405 写在最前并带 `Allow` 头）**完全相反**
  *     ⇒ ⇒ 本族**没有 405**，用 POST 探 GET 会拿到 `unknown settings endpoint`。
  *
  * (4) ★★★★★ **列表里的 `value === null` ⟺ 该 spec 是 `tenant` 作用域**
- *     （`settings.go:166-175`）：`var v json.RawMessage` 初始为 nil，
+ *     （`admin/settings.go:166-175`）：`var v json.RawMessage` 初始为 nil，
  *     只有 `sp.Scope == settings.ScopePlatform` 才会被填；tenant 作用域**刻意不填**
  *     ⇒ `json.RawMessage(nil)` 序列化成 **`null`**，同时 `source` 是**空串** `""`
  *     ⇒ ⇒ 这是一条**可自验的强不变量**（见 `settingsValueIsNullForTenantScope`）。
@@ -122,7 +122,7 @@ import { req, type RequestOptions } from './client'
  *
  * (10) ★★★★ **`ORDER BY created_at DESC LIMIT 50`，且无 tiebreak** ⇒ 同秒行顺序未定义
  *     ⇒ ★★ 与批 88 的 items 排序同族：**只能断言「非升序」，不能断言「严格降序」**。
- *     ⇒ `limit` 是写死的 50（`settings.go:321`），`ListAudit` 另有 `limit<1||>500 ⇒ 50`
+ *     ⇒ `limit` 是写死的 50（`admin/settings.go:321`），`ListAudit` 另有 `limit<1||>500 ⇒ 50`
  *     的钳制（`audit.go:54-56`）—— 两者一致，所以永远取不到别的值。
  *
  * (11) ★★★★★ **单键端点的 `spec` 是 **PascalCase**，而列表项是 snake_case** ——
@@ -171,7 +171,7 @@ export const SETTINGS_UNKNOWN_ENDPOINT_MESSAGE = 'unknown settings endpoint'
 /** `:205` 的 404 前缀 —— 后端把 key **拼进**文案。 */
 export const SETTINGS_UNKNOWN_SETTING_PREFIX = 'unknown setting '
 
-/** `settings.go:321` 的历史条数上限。 */
+/** `admin/settings.go:321` 的历史条数上限。 */
 export const SETTINGS_HISTORY_LIMIT = 50
 /** `audit.go:72` / `:83` 的硬编码窗口（天）。见 (6)。 */
 export const SETTINGS_HISTORY_WINDOW_DAYS = 7
@@ -619,7 +619,7 @@ export function settingsAuditIsPlatformScoped(entry: SettingsAuditEntry): boolea
  * ★★★★ 见 (1)：`danger_level >= 2` ⇒ PUT 需要 super_admin ⇒ **写按钮该隐藏**。
  *
  * ⚠️⚠️⚠️ **这条只对 `PUT` 成立，`POST {key}/rollback` 不适用。**
- * 见 (1) 订正：后端 `settingsRollback`（`settings.go:~250` 起）**全文零 role 检查**，
+ * 见 (1) 订正：后端 `settingsRollback`（`admin/settings.go:~250` 起）**全文零 role 检查**，
  * 连这道 `DangerLevel` 门都没有 ⇒ 一个 tenant_admin **PUT 不了**的
  * `Dangerous`/`Breaking` 档，**能直接 rollback 它**。
  * ⇒ ★★ 客户端**绝不能**拿本函数去决定「这一档能不能回滚」——那是**错的**。
