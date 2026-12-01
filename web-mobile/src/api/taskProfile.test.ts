@@ -197,12 +197,12 @@ describe('任务档案 · 常量与路径', () => {
     expect(TASK_PROFILE_SUGGESTION_OPTIONAL_KEYS).toEqual(['correction_stats'])
   })
 
-  it('correction_stats 是 5 个恒在键（types.go:43-49）', () => {
+  it('correction_stats 是 5 个恒在键（taskprofile/types.go:43-49）', () => {
     expect(CORRECTION_STAT_KEYS).toHaveLength(5)
     expect(CORRECTION_STAT_KEYS).toEqual(['task_type', 'total', 'agrees', 'corrected', 'correction_rate'])
   })
 
-  it('三档 tier（types.go:24-26）', () => {
+  it('三档 tier（taskprofile/types.go:24-26）', () => {
     expect(TASK_PROFILE_TIERS).toEqual(['tier-a', 'tier-b', 'tier-c'])
   })
 
@@ -545,7 +545,7 @@ describe('任务档案 · suggestion 的恒在键', () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe('任务档案 · correction_stats', () => {
-  it('完整的一份通过（types.go:43-49）', () => {
+  it('完整的一份通过（taskprofile/types.go:43-49）', () => {
     const s = unwrapCorrectionStat(statOf('coding', 10, 7, 3), 'c')
     expect(s.correction_rate).toBe(0.3)
   })
