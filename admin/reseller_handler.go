@@ -1,20 +1,21 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// Reseller 渠道商模型（W4.3）。
-// TODO(production): 需建 resellers 表（id PK, name TEXT NOT NULL,
-// contact_email TEXT, commission_rate NUMERIC(5,4), status TEXT DEFAULT 'active',
-// created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ）。
+// Reseller 渠道商模型（W4.3 渠道商门户）。
+// 对应数据库表 public.resellers（见 sql/migrations/startup/999e_resellers_table.sql）。
 type Reseller struct {
 	ID             string    `json:"id"`
 	Name           string    `json:"name"`
@@ -25,11 +26,14 @@ type Reseller struct {
 	UpdatedAt      time.Time `json:"updated_at"`
 }
 
-// 内存存储（开发阶段）。生产部署前必须迁移到 PostgreSQL。
-var (
-	resellerStore   = make(map[string]*Reseller)
-	resellerStoreMu sync.RWMutex
-)
+// resellerDB 是渠道商 CRUD 的读写查询面（W4.3）。刻意保持窄接口
+// （QueryRow + Query + Exec）：db 字段是具体 *pgxpool.Pool，单测里注入不了
+// pgxmock ⇒ 按 usersDB / teamGuardDB 的同款范式开窄口。nil ⇒ 用 h.db。
+type resellerDB interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
 
 var emailRegex = regexp.MustCompile(`^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$`)
 
@@ -65,15 +69,52 @@ func (h *Handler) handleResellerDetail(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/resellers：列出所有渠道商。
 func (h *Handler) listResellers(w http.ResponseWriter, r *http.Request) {
-	resellerStoreMu.RLock()
-	defer resellerStoreMu.RUnlock()
+	ctx := r.Context()
+	db := h.getResellerDB()
 
-	list := make([]*Reseller, 0, len(resellerStore))
-	for _, rs := range resellerStore {
-		list = append(list, rs)
+	rows, err := db.Query(ctx, `
+		SELECT id, name, contact_email, commission_rate, status, created_at, updated_at
+		FROM public.resellers
+		ORDER BY created_at DESC
+	`)
+	if err != nil {
+		http.Error(w, "Failed to query resellers", http.StatusInternalServerError)
+		return
+	}
+	defer rows.Close()
+
+	list := []*Reseller{}
+	for rows.Next() {
+		var rs Reseller
+		if err := rows.Scan(
+			&rs.ID,
+			&rs.Name,
+			&rs.ContactEmail,
+			&rs.CommissionRate,
+			&rs.Status,
+			&rs.CreatedAt,
+			&rs.UpdatedAt,
+		); err != nil {
+			http.Error(w, "Failed to scan reseller row", http.StatusInternalServerError)
+			return
+		}
+		list = append(list, &rs)
+	}
+
+	if err := rows.Err(); err != nil {
+		http.Error(w, "Failed to iterate reseller rows", http.StatusInternalServerError)
+		return
 	}
 
 	writeJSON(w, http.StatusOK, list)
+}
+
+// getResellerDB 返回渠道商 DB 查询面（nil 注入面 → 用 h.db）。
+func (h *Handler) getResellerDB() resellerDB {
+	if h.resellerDB != nil {
+		return h.resellerDB
+	}
+	return h.db
 }
 
 // POST /api/resellers：创建渠道商。
@@ -110,48 +151,72 @@ func (h *Handler) createReseller(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ctx := r.Context()
+	db := h.getResellerDB()
+
 	now := time.Now()
+	id := uuid.New().String()
+	name := strings.TrimSpace(req.Name)
+	email := strings.TrimSpace(req.ContactEmail)
+
+	_, err := db.Exec(ctx, `
+		INSERT INTO public.resellers (id, name, contact_email, commission_rate, status, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+	`, id, name, email, req.CommissionRate, req.Status, now, now)
+	if err != nil {
+		http.Error(w, "Failed to create reseller", http.StatusInternalServerError)
+		return
+	}
+
 	rs := &Reseller{
-		ID:             uuid.New().String(),
-		Name:           strings.TrimSpace(req.Name),
-		ContactEmail:   strings.TrimSpace(req.ContactEmail),
+		ID:             id,
+		Name:           name,
+		ContactEmail:   email,
 		CommissionRate: req.CommissionRate,
 		Status:         req.Status,
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}
 
-	resellerStoreMu.Lock()
-	resellerStore[rs.ID] = rs
-	resellerStoreMu.Unlock()
-
 	writeJSON(w, http.StatusOK, rs)
 }
 
 // GET /api/resellers/:id：获取渠道商详情。
 func (h *Handler) getResellerDetail(w http.ResponseWriter, r *http.Request, id string) {
-	resellerStoreMu.RLock()
-	rs, exists := resellerStore[id]
-	resellerStoreMu.RUnlock()
+	ctx := r.Context()
+	db := h.getResellerDB()
 
-	if !exists {
+	var rs Reseller
+	err := db.QueryRow(ctx, `
+		SELECT id, name, contact_email, commission_rate, status, created_at, updated_at
+		FROM public.resellers
+		WHERE id = $1
+	`, id).Scan(
+		&rs.ID,
+		&rs.Name,
+		&rs.ContactEmail,
+		&rs.CommissionRate,
+		&rs.Status,
+		&rs.CreatedAt,
+		&rs.UpdatedAt,
+	)
+
+	if errors.Is(err, pgx.ErrNoRows) {
 		http.Error(w, "Reseller not found", http.StatusNotFound)
 		return
 	}
+	if err != nil {
+		http.Error(w, "Failed to query reseller", http.StatusInternalServerError)
+		return
+	}
 
-	writeJSON(w, http.StatusOK, rs)
+	writeJSON(w, http.StatusOK, &rs)
 }
 
 // PUT /api/resellers/:id：更新渠道商（整单替换）。
 func (h *Handler) updateReseller(w http.ResponseWriter, r *http.Request, id string) {
-	resellerStoreMu.Lock()
-	defer resellerStoreMu.Unlock()
-
-	rs, exists := resellerStore[id]
-	if !exists {
-		http.Error(w, "Reseller not found", http.StatusNotFound)
-		return
-	}
+	ctx := r.Context()
+	db := h.getResellerDB()
 
 	var req struct {
 		Name           string  `json:"name"`
@@ -182,11 +247,45 @@ func (h *Handler) updateReseller(w http.ResponseWriter, r *http.Request, id stri
 		return
 	}
 
-	rs.Name = strings.TrimSpace(req.Name)
-	rs.ContactEmail = strings.TrimSpace(req.ContactEmail)
-	rs.CommissionRate = req.CommissionRate
-	rs.Status = req.Status
-	rs.UpdatedAt = time.Now()
+	now := time.Now()
+	name := strings.TrimSpace(req.Name)
+	email := strings.TrimSpace(req.ContactEmail)
 
-	writeJSON(w, http.StatusOK, rs)
+	tag, err := db.Exec(ctx, `
+		UPDATE public.resellers
+		SET name = $2, contact_email = $3, commission_rate = $4, status = $5, updated_at = $6
+		WHERE id = $1
+	`, id, name, email, req.CommissionRate, req.Status, now)
+
+	if err != nil {
+		http.Error(w, "Failed to update reseller", http.StatusInternalServerError)
+		return
+	}
+
+	if tag.RowsAffected() == 0 {
+		http.Error(w, "Reseller not found", http.StatusNotFound)
+		return
+	}
+
+	// 返回更新后的数据（重新查询确保一致性）
+	var rs Reseller
+	err = db.QueryRow(ctx, `
+		SELECT id, name, contact_email, commission_rate, status, created_at, updated_at
+		FROM public.resellers
+		WHERE id = $1
+	`, id).Scan(
+		&rs.ID,
+		&rs.Name,
+		&rs.ContactEmail,
+		&rs.CommissionRate,
+		&rs.Status,
+		&rs.CreatedAt,
+		&rs.UpdatedAt,
+	)
+	if err != nil {
+		http.Error(w, "Failed to query updated reseller", http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, &rs)
 }
