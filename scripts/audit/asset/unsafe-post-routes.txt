@@ -24,3 +24,4 @@
 # ★★★ C 类：**空 body 不写**（★ 留档以防后人误判）
 # ★ `/api/telemetry/batch` —— ★★ 空 body ⇒ `entries` 为空 ⇒ ★★ **零条目 ⇒ 不写**
 # ★ ⇒ ★★ **它不在本清单里**（★ R159 第一版误列 ⇒ ★★ 已按实测移除）
+/api/admin/local-services/register	write	none（★ handler 完全不读 body ★）	★ 源码级：admin/local_service.go ⇒ `handleLocalServicesRegister` **不读 `r.Body`**（★ 直接 loadLocalCatalog ⇒ scanLocalServices ⇒ registerLocalServices（★ upsert providers／credentials ★）★）⇒ ★★ **空 body 的 POST ⇒ 它真的改了库** ★★ ⇒ ★ 必须进排除清单（★ 否则批量探测会拿它写库 ★）★ ★★ 而静态分级器判它 `read`（★ 词法级看不穿调用链 ★）⇒ ★ **单靠分级器拦不住** ⇒ ★★ 靠本清单拦 ★★
