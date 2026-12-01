@@ -99,7 +99,7 @@ function stateFromProbe(over: Record<string, unknown> = {}): CredState {
   }) as CredState
 }
 
-/** ★★ `cache.go:118-134` 的 node_probe 支：只填 7 个字段，五条指标全是 Go 零值。 */
+/** ★★ `domains/credentialstate/cache.go:118-134` 的 node_probe 支：只填 7 个字段，五条指标全是 Go 零值。 */
 function stateFromNodeProbeDb(over: Record<string, unknown> = {}): CredState {
   return wire({
     credential_id: 12,
@@ -119,7 +119,7 @@ function stateFromNodeProbeDb(over: Record<string, unknown> = {}): CredState {
   }) as CredState
 }
 
-/** ★★ `cache.go:144-202` 的 legacy 支：`last_attempt_at` 为 NULL ⇒ Go 零值时间。 */
+/** ★★ `domains/credentialstate/cache.go:144-202` 的 legacy 支：`last_attempt_at` 为 NULL ⇒ Go 零值时间。 */
 function stateFromLegacyDb(over: Record<string, unknown> = {}): CredState {
   return wire({
     credential_id: 12,
