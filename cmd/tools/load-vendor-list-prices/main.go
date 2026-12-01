@@ -214,8 +214,25 @@ func loadPrices(ctx context.Context, pool *pgxpool.Pool, providerID int64, sourc
 		return nil
 	}
 
+	// ★ 2026-12-01 审计轮 P2-1 收口：apply 循环包进**单事务**。
+	// 旧写法逐条 pool.Exec ⇒ 中途失败（网络断/约束冲突）留下「半价目表」：
+	// 一部分 offer 是 vendor_list_ 新价、一部分还是旧值 ⇒ 计价口径不一致。
+	// 单事务 ⇒ 要么全部生效、要么全部不生效；重跑幂等（dry-run 再确认后 -apply）。
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	// ★ committed 标志位模式：任何未提交路径（含 Exec/Commit 失败、ctx 取消）
+	// 都回滚。不用「defer 看 err」的写法——循环内 tag, err := 会**遮蔽**外层
+	// err ⇒ defer 读到的 err 恒为 nil ⇒ 失败路径不回滚（自检抓到的坑）。
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback(ctx)
+		}
+	}()
 	for _, p := range planned {
-		tag, err := pool.Exec(ctx, `
+		tag, err := tx.Exec(ctx, `
 			UPDATE model_offers SET
 				unit_price_in_per_1m = $2,
 				unit_price_out_per_1m = $3,
@@ -231,6 +248,10 @@ func loadPrices(ctx context.Context, pool *pgxpool.Pool, providerID int64, sourc
 		}
 		updated += int(tag.RowsAffected())
 	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	committed = true
 	fmt.Printf("\n已写入 %d 条 offer（pricing_source=%s）。回退：-revert -source-label %s\n",
 		updated, sourceLabel, sourceLabel)
 	return nil
