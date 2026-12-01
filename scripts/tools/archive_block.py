@@ -1018,14 +1018,26 @@ def selftest_v2():
         write_text_atomic(arc_p, '\n'.join(_block_lines('L906', '乙')))
         before_main = open(main_p, 'rb').read()
         before_arc = open(arc_p, 'rb').read()
-        # ★ 让主档所在目录**不可写** ⇒ ★ 第二次写必然失败 ★
-        os.chmod(main_dir, 0o500)
+        # ★ ★★ **★ 为何不用 `chmod 500`（★ L271 轮改的 ★）★★：
+        # ★ `chmod 500` 只对**非 root** 有效 ⇒ ★ 而 CI 载体**可能以 root 跑** ⇒ ★
+        # ★ ⇒ ★ 那时写**根本不会失败** ⇒ ★ ⇒ ★ 样例会**假红**（★ 红在一个不存在的缺陷上 ★）★★
+        # ★ ⇒ ★ ⇒ ★ 故改为**定向注入**：★ 只让「写主档」这一步抛 `OSError` ⇒ ★
+        # ★ ⇒ ★ 与 uid、★ 与平台、★ 与 umask **全无关** ⇒ ★ ⇒ ★ **载体稳定** ★★
+        # ★ ⇒ ★ 而「真实写失败」那条路径由 `write_text_atomic` 自己保证（★ 样例⑦覆盖原子性 ★）★★
+        orig_write = globals()['write_text_atomic']
+
+        def fail_on_main(path, text):
+            if os.path.abspath(path) == os.path.abspath(main_p):
+                raise OSError(13, 'Permission denied', path)
+            return orig_write(path, text)
+
+        globals()['write_text_atomic'] = fail_on_main
         try:
             rc = cmd_archive(argparse.Namespace(
                 main=main_p, archive=arc_p, tag='L922',
                 batch_title='自测批次', date='2026-12-01'))
         finally:
-            os.chmod(main_dir, 0o700)
+            globals()['write_text_atomic'] = orig_write
         if rc == 0:
             fail('样例⑭：主档写失败时、★ 归档**居然报成功**')
             return False

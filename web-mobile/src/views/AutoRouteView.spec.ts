@@ -84,7 +84,7 @@ function countOccurrences(haystack: string, needle: string): number {
 
 /* ── 夹具：逐字照抄后端 ─────────────────────────────────────────── */
 
-/** admin/auto_route.go:571-578 + outcome_source_freshness.go:70-76。 */
+/** admin/auto_route.go:571-578 + admin/auto_route_outcome_freshness.go:70-76。 */
 const AUDIT_FULL = {
   total_requests: 1200,
   total_auto_requests: 900,

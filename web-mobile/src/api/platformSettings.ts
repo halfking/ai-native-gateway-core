@@ -126,7 +126,7 @@ import { req, type RequestOptions } from './client'
  *     的钳制（`settings/audit.go:54-56`）—— 两者一致，所以永远取不到别的值。
  *
  * (11) ★★★★★ **单键端点的 `spec` 是 **PascalCase**，而列表项是 snake_case** ——
- *     `Spec` 结构体**一个 json tag 都没有**（`spec.go:92-116`）
+ *     `Spec` 结构体**一个 json tag 都没有**（`settings/spec.go:92-116`）
  *     ⇒ Go 按字段名原样序列化：`Key`/`EnvName`/`Type`/`Scope`/`Category`/`Default`
  *     /`Min`/`Max`/`Options`/`Description`/`DescriptionLong`/`Unit`
  *     /`DangerLevel`/`HotReload`/`Observability`
@@ -179,15 +179,15 @@ export const SETTINGS_HISTORY_WINDOW_DAYS = 7
 export const SETTINGS_AUDIT_LIMIT_MIN = 1
 export const SETTINGS_AUDIT_LIMIT_MAX = 500
 
-/** `spec.go:37-45` 的七种 `ValueType`。 */
+/** `settings/spec.go:37-45` 的七种 `ValueType`。 */
 export const SETTINGS_VALUE_TYPES = ['enum', 'int', 'float', 'bool', 'string', 'url', 'duration'] as const
 
-/** `spec.go:50-53` 的两种 `Scope`。见 (4)。 */
+/** `settings/spec.go:50-53` 的两种 `Scope`。见 (4)。 */
 export const SETTINGS_SCOPES = ['platform', 'tenant'] as const
 export const SETTINGS_SCOPE_PLATFORM = 'platform'
 export const SETTINGS_SCOPE_TENANT = 'tenant'
 
-/** `spec.go:58-76` 的十一种 `Category`。 */
+/** `settings/spec.go:58-76` 的十一种 `Category`。 */
 export const SETTINGS_CATEGORIES = [
   'compression',
   'rate_limit',
@@ -202,7 +202,7 @@ export const SETTINGS_CATEGORIES = [
   'retry',
 ] as const
 
-/** `spec.go:82-85` 的四档 `DangerLevel` —— ★ **只有 PUT 受它约束**。见 (1)。 */
+/** `settings/spec.go:82-85` 的四档 `DangerLevel` —— ★ **只有 PUT 受它约束**。见 (1)。 */
 export const SETTINGS_DANGER_LEVELS = ['safe', 'warning', 'dangerous', 'breaking'] as const
 /** `Dangerous` 的数值下界 —— 达到即需 super_admin 才能 PUT。 */
 export const SETTINGS_DANGER_SUPER_ADMIN_THRESHOLD = 2
