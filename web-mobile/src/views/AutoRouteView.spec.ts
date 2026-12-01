@@ -84,7 +84,7 @@ function countOccurrences(haystack: string, needle: string): number {
 
 /* ── 夹具：逐字照抄后端 ─────────────────────────────────────────── */
 
-/** auto_route.go:571-578 + outcome_source_freshness.go:70-76。 */
+/** admin/auto_route.go:571-578 + outcome_source_freshness.go:70-76。 */
 const AUDIT_FULL = {
   total_requests: 1200,
   total_auto_requests: 900,
@@ -127,7 +127,7 @@ const AUDIT_BLOCKS_EMPTY = {
   top_chosen_models: [],
 }
 
-/** ★ total=0 ⇒ 后端强制写 success_rate=0.0（auto_route.go:577-580）。 */
+/** ★ total=0 ⇒ 后端强制写 success_rate=0.0（admin/auto_route.go:577-580）。 */
 const AUDIT_NO_TRAFFIC = {
   ...AUDIT_BLOCKS_MISSING,
   total_requests: 0,
@@ -149,7 +149,7 @@ const AUDIT_STALE = {
   },
 }
 
-/** auto_route.go:352-399 全键行 + :352-356 稀疏行。 */
+/** admin/auto_route.go:352-399 全键行 + :352-356 稀疏行。 */
 const INDEX_FULL = {
   bucket: '2026-10-08T03:00:00Z',
   credential_id: 42,
@@ -167,12 +167,12 @@ const INDEX_SPARSE = {
   updated_at: '2026-10-08T03:04:12Z',
 }
 
-/** auto_route.go:296 的空索引哨兵。 */
+/** admin/auto_route.go:296 的空索引哨兵。 */
 const INDEX_SENTINEL = [
   { warning: 'credential_model_index is empty; awaiting first bg worker refresh (within 5 minutes of gateway start)' },
 ]
 
-/** auto_route.go:914-947 全键行 + :914-916 单键行。 */
+/** admin/auto_route.go:914-947 全键行 + :914-916 单键行。 */
 const CUSTOMER_FULL = {
   api_key_id: 501,
   key_alias: 'prod-billing',
@@ -190,7 +190,7 @@ const CUSTOMER_CONTRADICT = {
   total_auto_success: 11,
 }
 
-/** auto_route.go:1006-1026 全键行；per-request 分母为 0 与缺失两种。 */
+/** admin/auto_route.go:1006-1026 全键行；per-request 分母为 0 与缺失两种。 */
 const MODEL_FULL = {
   raw_model: 'gpt-4o',
   total_cost_usd: 88.25,

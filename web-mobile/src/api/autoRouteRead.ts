@@ -32,18 +32,18 @@ import { req, type RequestOptions } from './client'
  */
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * A. GET /api/admin/auto-route/index（superAdmin 档，auto_route.go:264）
+ * A. GET /api/admin/auto-route/index（superAdmin 档，admin/auto_route.go:264）
  * ═════════════════════════════════════════════════════════════════════════ */
 
 /**
- * ★★★★★★ **稀疏键**：只有 4 个键无条件存在（auto_route.go:352-356 + :399），
+ * ★★★★★★ **稀疏键**：只有 4 个键无条件存在（admin/auto_route.go:352-356 + :399），
  * 其余 13 个都在 `if xxx != nil` 里（:357-398）—— DB 里是 NULL 就不写这个键。
  *
  * ⇒ `success_rate` 缺失和 `success_rate: 0` 是**两件事**，UI 不得都渲染成 0%。
  *
  * 另有一处**异构哨兵**：索引全空时后端不返回 `[]`，而是返回
  * `[{"warning": "credential_model_index is empty; awaiting first bg worker refresh…"}]`
- * （auto_route.go:294-297）—— 一个**只有 warning、没有 credential_id** 的元素。
+ * （admin/auto_route.go:294-297）—— 一个**只有 warning、没有 credential_id** 的元素。
  */
 export interface AutoRouteIndexRow {
   /** 无条件。`rowBucket.Format(time.RFC3339)` */
@@ -74,7 +74,7 @@ export const AUTO_ROUTE_INDEX_REQUIRED_KEYS = [
   'bucket', 'credential_id', 'raw_model', 'updated_at',
 ] as const
 
-/** 空索引哨兵元素的唯一键（auto_route.go:296）。 */
+/** 空索引哨兵元素的唯一键（admin/auto_route.go:296）。 */
 export const AUTO_ROUTE_INDEX_WARNING_KEY = 'warning'
 
 export interface AutoRouteIndexParams {
@@ -130,7 +130,7 @@ export const AUTO_ROUTE_INDEX_SPARSE_KEYS = [
 
 /**
  * ★ `top` 的越界值被**静默回落**到 100，不是 clamp 到边界、也不是报错。
- * auto_route.go:268 `if v, err := Atoi(...); err == nil && v > 0 && v <= 1000 { top = v }`
+ * admin/auto_route.go:268 `if v, err := Atoi(...); err == nil && v > 0 && v <= 1000 { top = v }`
  * —— 条件不满足就保持默认 100。
  * ⚠️ 与两条 cost 端点的**默认 50 / 上限 500** 不同，三条各不相同，
  *    **不能跨端点类推**（同一个族里三种口径）。
@@ -141,7 +141,7 @@ export function autoRouteIndexTopAccepted(top: number | undefined): boolean {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * B. GET /api/admin/auto-route/audit（superAdmin 档，auto_route.go:495）
+ * B. GET /api/admin/auto-route/audit（superAdmin 档，admin/auto_route.go:495）
  * ═════════════════════════════════════════════════════════════════════════ */
 
 /**
@@ -232,7 +232,7 @@ export function autoRouteAuditMissingBlocks(a: AutoRouteAuditResponse): string[]
 
 /**
  * ★★★ **`total = auto + specified` 在两条路径上都成立**，可当客户端交叉校验：
- *   - 基表（auto_route.go:552-556）：`COUNT(*)` / `FILTER(is_auto_request = TRUE)` /
+ *   - 基表（admin/auto_route.go:552-556）：`COUNT(*)` / `FILTER(is_auto_request = TRUE)` /
  *     `SUM(NOT COALESCE(is_auto_request, FALSE))`，WHERE 的准入条件（:559-563）与
  *     `auto_route.go` 的 MV 定义（migration 649:112）**逐字相同**，且对布尔列
  *     `= TRUE` 与 `IS NOT TRUE` 是**互斥且穷尽**的划分（NULL 归后者）。
@@ -261,10 +261,10 @@ export function autoRouteAuditNumbersStale(a: AutoRouteAuditResponse): boolean {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * C. GET /api/admin/auto-route/cost/customer（superAdmin 档，auto_route.go:858）
+ * C. GET /api/admin/auto-route/cost/customer（superAdmin 档，admin/auto_route.go:858）
  * ═════════════════════════════════════════════════════════════════════════ */
 
-/** ★★ 稀疏键：**只有 `api_key_id` 无条件**（auto_route.go:914-916），其余 13 个全条件。 */
+/** ★★ 稀疏键：**只有 `api_key_id` 无条件**（admin/auto_route.go:914-916），其余 13 个全条件。 */
 export interface AutoRouteCustomerCostRow {
   api_key_id: number
   key_alias?: string
@@ -330,10 +330,10 @@ export function autoRouteCustomerCostContradicts(r: AutoRouteCustomerCostRow): b
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * D. GET /api/admin/auto-route/cost/model（superAdmin 档，auto_route.go:973）
+ * D. GET /api/admin/auto-route/cost/model（superAdmin 档，admin/auto_route.go:973）
  * ═════════════════════════════════════════════════════════════════════════ */
 
-/** ★★ 稀疏键：**只有 `raw_model` 无条件**（auto_route.go:1006-1008），其余 7 个全条件。 */
+/** ★★ 稀疏键：**只有 `raw_model` 无条件**（admin/auto_route.go:1006-1008），其余 7 个全条件。 */
 export interface AutoRouteModelCostRow {
   raw_model: string
   canonical_id?: number

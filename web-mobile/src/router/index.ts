@@ -189,7 +189,7 @@ const routes: RouteRecordRaw[] = [
   // /proposals 答「系统认为规则该怎么调、哪些已经落地」。
   // 只看规则不知道规则对不对；只看漏斗不知道该怎么改；只看建议不知道哪些已生效。
   // ★ funnel 走 admin/analytics.go:58 的 adminWrap（handler.go:1430 用 h.superAdmin
-  //   调 RegisterAnalyticsRoutes）；proposals 走 auto_route.go:116 的 adminWrap，
+  //   调 RegisterAnalyticsRoutes）；proposals 走 admin/auto_route.go:116 的 adminWrap，
   //   而 RegisterAutoRouteRoutes 本身在 handler.go:1381 就是 h.superAdmin
   //   ⇒ 两条都必挡。
   {
