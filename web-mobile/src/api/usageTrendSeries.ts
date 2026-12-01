@@ -37,13 +37,13 @@ import { req, type RequestOptions } from './client'
  *      默认 1，clamp **[1,90]**。⇒ 第七十批 usageEnhanced 的 366 在本族**不适用**。
  *      起点 `boardPresetTimeRange`（`board_time_range.go:120`）是
  *      `todayStart.Add(-(days-1)*24h)` ⇒ **减 days-1 天** ⇒ days=7 起点是**六天前**零点。
- *      ⚠️ 对照 `resolveUsageTimeRange` 的 days 分支减的是 `days` 天（`usage.go:1447`）
+ *      ⚠️ 对照 `resolveUsageTimeRange` 的 days 分支减的是 `days` 天（`admin/usage.go:1447`）
  *        —— **两套 days 语义差一天**。不过本族那条分支**不可达**
  *        （`resolveUsageTimeRange` 只在 `start`/`end` 至少给一个时被调用，
  *          而它内部 days 分支的前提正是两者都缺省）⇒ 死代码，仅作对照。
  *
  * (4) ★★★★★ **自定义区间是左闭右开，响应 `end` 是「次日零点」而不是用户选的那天。**
- *      `usage.go:1467-1469`：
+ *      `admin/usage.go:1467-1469`：
  *      ```go
  *      // [start, end) — end is exclusive so the picker-selected end date is fully included.
  *      return startDay.UTC(), endDay.Add(24 * time.Hour).UTC(), nil
@@ -143,7 +143,7 @@ export const TREND_OTHERS_KEY = '__others__'
 /** admin/usage_trend_series.go:52 `usageTrendModelExpr` 的兜底常量。 */
 export const TREND_UNKNOWN_MODEL = '__unknown__'
 
-/** admin/usage_enhanced.go:466 同一套 `YYYY-MM` 无关；本族用 `usage.go:1452` 的 `YYYY-MM-DD`。 */
+/** admin/usage_enhanced.go:466 同一套 `YYYY-MM` 无关；本族用 `admin/usage.go:1452` 的 `YYYY-MM-DD`。 */
 export const TREND_DATE_FORMAT = 'YYYY-MM-DD'
 
 /* ── 分桶档位 ────────────────────────────────────────────────────────────── */
@@ -361,7 +361,7 @@ export function trendFilterIgnored(
 }
 
 export interface TrendQuery {
-  /** 与 `end` **必须同时给**（`usage.go:1451-1453` 只给一个 ⇒ 400）。 */
+  /** 与 `end` **必须同时给**（`admin/usage.go:1451-1453` 只给一个 ⇒ 400）。 */
   start?: string
   /** `YYYY-MM-DD`。区间左闭右开，`end` 字段回显的是**次日零点**。 */
   end?: string
@@ -731,7 +731,7 @@ export function trendHintDisagrees(r: { hint?: string }, view: string | null): b
 /* ── 时间窗形态 ─────────────────────────────────────────────────────────── */
 
 /**
- * ★★ `end` 是**次日零点**时说明走的是自定义区间（`usage.go:1469`）；
+ * ★★ `end` 是**次日零点**时说明走的是自定义区间（`admin/usage.go:1469`）；
  *   预设路径的 `End = now`（`board_time_range.go:121`）带时分秒。
  * ⇒ 可用来判断后端到底按哪条路径解析的，**不能**当成结束日显示。
  */

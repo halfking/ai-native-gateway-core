@@ -22,10 +22,10 @@
 //      ⇒ 唯一区分是 `degraded` 那一个布尔。**把空数组渲染成「这段时间没有用量」就是撒谎。**
 //      且降级时 `bucket_minutes` / `top` 仍是解析后的值（`:204-205`）
 //      ⇒ **也不能靠这两个键判降级**。
-//   2. ★★★★★ **`start`/`end` 只给一个 ⇒ 后端 400**（`usage.go:1451-1453`）
+//   2. ★★★★★ **`start`/`end` 只给一个 ⇒ 后端 400**（`admin/usage.go:1451-1453`）
 //      ⇒ 页面**只发配对值**，不发半对。
 //   3. ★★★★★ **`end` 有两种形态**：预设路径是 `now`（带时分秒），
-//      自定义路径是**次日 UTC 零点**（左闭右开，`usage.go:1469`）
+//      自定义路径是**次日 UTC 零点**（左闭右开，`admin/usage.go:1469`）
 //      ⇒ 显示「用户选的结束日」必须减一天（`trendSelectedEndDay`），否则多显示一天。
 //   4. ★★★★ **`days` clamp 是 [1,90]**（不是别族的 366），且 **days=7 起点是六天前零点**
 //      （`todayStart.Add(-(days-1)*24h)`）⇒ 不是「往前 7×24 小时」。
@@ -91,7 +91,7 @@ const days = ref<number>(TREND_DAYS_DEFAULT)
 const startDate = ref('')
 const endDate = ref('')
 
-/** ★★★ 只给一个 ⇒ 后端 400（`usage.go:1451-1453`）⇒ 没配对就不发。 */
+/** ★★★ 只给一个 ⇒ 后端 400（`admin/usage.go:1451-1453`）⇒ 没配对就不发。 */
 const customPairReady = computed(() => startDate.value !== '' && endDate.value !== '')
 const customPairBroken = computed(
   () => mode.value === 'custom' && !customPairReady.value && (startDate.value !== '' || endDate.value !== ''),
@@ -176,7 +176,7 @@ function utcDay(s: string): Date {
 
 /**
  * ★★ 自定义区间**直接发用户选的日期**，不发「加一天」的那个 ——
- *   `+1 天` 是**后端**解析时做的事（`usage.go:1469` 的 `endDay.Add(24*time.Hour)`），
+ *   `+1 天` 是**后端**解析时做的事（`admin/usage.go:1469` 的 `endDay.Add(24*time.Hour)`），
  *   客户端补齐会让响应 `end` 与请求对不上号。
  *
  * ★ 这里用 `trendCustomRange`（后端解析的本地镜像）算的是**预期的响应 start**，
@@ -280,7 +280,7 @@ const pathLabel = computed(() =>
 
 /**
  * ★ 自定义区间下，响应 `start` 必须**逐字等于**本地复算值
- *   （`usage.go:1468` 的 `Start = startDay.UTC()`，`trendCustomRange` 是它的镜像）。
+ *   （`admin/usage.go:1468` 的 `Start = startDay.UTC()`，`trendCustomRange` 是它的镜像）。
  * ⇒ 不等就说明后端把窗口换掉了 —— 这一格本地可算，所以要判，不要只写注释。
  */
 const expectedStart = computed(() => {
