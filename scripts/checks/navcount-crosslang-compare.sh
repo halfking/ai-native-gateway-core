@@ -22,6 +22,21 @@
 # ★ 前置：本机要有 node（★ 载体上没有、★ 所以它【不是载体门】★）。
 set -uo pipefail
 
+# ★★ 专用 Go 构建缓存（★ 与仓内其它编译型脚本同款接法 ★）★★
+# ★ 本脚本在【宿主】上跑 `go test` ⇒ ⇒ 子进程会往 Go 的构建缓存里写产物
+# ⇒ ⇒ 而那个缓存默认是【用户那个全局的】⇒ ⇒ 必须指向【专用缓存】
+# （★ 目录约定与上限见 `scripts/lib/gocache.sh` ★）。
+# ★ 【失败安全】：★ 找不到共享入口 ⇒ ⇒ **不设 GOCACHE**（★ 宁可漏隔离、
+#   ★ 也不要把 GOCACHE 设成垃圾值 ⇒ ⇒ 那会让 go 直接报错、★ 把脚本弄坏 ★）。
+__gocache_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)" || __gocache_dir=""
+while [ -n "$__gocache_dir" ] && [ ! -f "$__gocache_dir/scripts/lib/gocache.sh" ] && [ "$__gocache_dir" != "/" ]; do
+  __gocache_dir="$(dirname "$__gocache_dir")"
+done
+if [ -n "$__gocache_dir" ] && [ -f "$__gocache_dir/scripts/lib/gocache.sh" ]; then
+  . "$__gocache_dir/scripts/lib/gocache.sh"
+  gocache_use script
+fi
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
@@ -41,7 +56,8 @@ node scripts/scan-nav-count-mismatch.mjs --dump > "$JS_DUMP" || {
 }
 
 # ② Go 侧（载体门）的命中集
-if ! NAVCOUNT_DUMP_FILE="$GO_DUMP" go test ./internal/navcountguard/ -run TestNavCountCrossLangDump -count=1 >/dev/null 2>&1; then
+if ! go test ./internal/navcountguard/ -run TestNavCountCrossLangDump -count=1 \
+      -navcount-dump="$GO_DUMP" >/dev/null 2>&1; then
   echo "✗ Go 侧吐 dump 失败（★ 跑测试失败 ★）" >&2
   exit 1
 fi
