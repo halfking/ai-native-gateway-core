@@ -38,21 +38,21 @@ import {
  *
  * 后端逐条对应：
  *   admin/handler.go:926-927        两条注册都是 h.superAdmin(...) ⇒ 整棵子树 superAdmin
- *   admin/tenants.go:191        唯一挂载点（isModelPoliciesSubResource 转发）
+ *   admin/tenants.go:191        唯一挂载点（`isModelPoliciesSubResource` 转发）
  *   admin/tenants.go:216-218        前缀匹配（2026-06-23 修：/check /audit 曾全挂）
  *   admin/model_policies.go:87-163   子树分派（405 check/audit/undelete、400 id、404 tail）
  *   admin/model_policies.go:173-178  list 先验租户存在；err != nil 也报 404
  *   admin/model_policies.go:180      include_deleted 只认字面 "true"
  *   admin/model_policies.go:202-211  scan 失败静默 continue
  *   admin/model_policies.go:218-222  {policies, count:len(out), tenant}
- *   admin/model_policies.go:44-54    TenantModelPolicyWire（deleted_at/by 带 omitempty）
+ *   admin/model_policies.go:44-54    `TenantModelPolicyWire`（deleted_at/by 带 omitempty）
  *   admin/model_policies.go:564-570  check 的 SQL **不含 tenant_id**
  *   admin/model_policies.go:572      modality 初值 "text"
  *   admin/model_policies.go:79       Vendor 声明后**从不赋值** ⇒ 键永不存在
  *   admin/model_policies.go:596-601  audit limit 越界**回落 100**
  *   admin/model_policies.go:647-650  {audit, count:len(out)}
- *   admin/model_policies.go:607-616  auditRow（policy_id 带 omitempty）
- *   admin/model_policies.go:659-672  canAdministerTenant 的 tenant_admin/admin_key 分支在本子树是死代码
+ *   admin/model_policies.go:607-616  `auditRow`（policy_id 带 omitempty）
+ *   admin/model_policies.go:659-672  `canAdministerTenant` 的 tenant_admin/admin_key 分支在本子树是死代码
  *   admin/tenant_ctx.go              withTenantTx 不校验租户存在
  *   sql/objects/tables/tenant_model_policies_audit.sql   action CHECK（insert 非 create）
  *   sql/objects/functions/tenant_model_policies_audit_fn.sql  actor 兜底 'system'

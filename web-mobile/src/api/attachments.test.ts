@@ -52,10 +52,10 @@ import {
  * 附件留存读面的契约测试（2026-10-08）。
  *
  * 后端逐条对应：
- *   admin/handler.go:1053-1063       六条 admin 读/条目注册，同段另有两条 superAdmin 清理写端点
+ *   admin/handler.go:1053-1063       六条 admin 读/条目注册，同段另有两条 `superAdmin` 清理写端点
  *   admin/handler.go:1283            /api/admin/attachments/ → item 端点（admin 档）
  *   admin/data_lifecycle_attachments.go:51-58   attachmentRow（attachments 是 json.RawMessage）
- *   admin/data_lifecycle_attachments.go:154-155 limit/offset 走 clampInt
+ *   admin/data_lifecycle_attachments.go:154-155 limit/offset 走 `clampInt`
  *   admin/data_lifecycle_attachments.go:170      list  只要 attachments IS NOT NULL
  *   admin/data_lifecycle_attachments.go:182      list  的 attachments 无 COALESCE
  *   admin/data_lifecycle_attachments.go:202-205  scan 失败 warnRowSkip + continue
@@ -69,7 +69,7 @@ import {
  *   admin/data_lifecycle_attachments.go:375-381  {older_than_days, affected_records, total_bytes, dry_run, action}
  *   admin/data_lifecycle_attachments.go:609-647  item：COALESCE(attachments::text,'[]')
  *   admin/data_lifecycle_attachments.go:631-633  ORDER BY ts DESC LIMIT 1 + 跨租户 404
- *   admin/data_lifecycle_attachments.go:650-662  clampInt（空/失败⇒def，两端 clamp）
+ *   admin/data_lifecycle_attachments.go:650-662  `clampInt`（空/失败⇒def，两端 clamp）
  *   admin/data_lifecycle_attachments_filesystem.go:21-32  10 键，oldest_file_time 是无 omitempty 的指针
  *   admin/data_lifecycle_attachments_filesystem.go:117-122 75/90 分档
  */

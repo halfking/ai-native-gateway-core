@@ -42,9 +42,9 @@ import {
  *
  * 后端逐条对应：
  *   admin/modules.go:1129-1134   registerModuleRoutes（**不在** handler.go！），两条都 h.admin
- *   admin/modules.go:21-34       ModuleDefinition（integration/dependencies 带 omitempty）
- *   admin/modules.go:55-61       ModuleWithStatus（blocked_reason 带 omitempty）
- *   admin/modules.go:628-648     resolveModuleEnabled：**五条**失败路径都返回 (true,"default")
+ *   admin/modules.go:21-34       `ModuleDefinition`（integration/dependencies 带 omitempty）
+ *   admin/modules.go:55-61       `ModuleWithStatus`（blocked_reason 带 omitempty）
+ *   admin/modules.go:628-648     `resolveModuleEnabled`：**五条**失败路径都返回 (true,"default")
  *   admin/modules.go:731-738     can_toggle_enabled = (blocked_reason == "")
  *   admin/modules.go:739-746     dependencies 的 enabled 只在第二轮被填上
  *   admin/modules.go:776-789     list ⇒ {items}，items 永不为 null

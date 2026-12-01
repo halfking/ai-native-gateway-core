@@ -13,7 +13,7 @@ import {
  * 流式连接注册台回归护栏（2026-10-08，第一百零七批）。
  *
  * ★★ 本批第一件事是**一个真实竞态窗口**，它推翻了「live 段的行 `closed` 恒 false」：
- *   `snapshot(false, "")`（`domains/streaming/connection_registry.go:476-491`）
+ *   ``snapshot`(false, "")`（`domains/streaming/connection_registry.go:476-491`）
  *   内部有 `if e.closed` 覆写分支，而 `WriteFrame` 超时分支（`:417-441`）是
  *   **先 `entry.closed = true`、放开 entry 锁，再从 map 摘除**
  *   ⇒ 在 `:421` 与 `:433` 之间 `List()` 会返回一行 `closed=true`

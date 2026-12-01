@@ -86,7 +86,7 @@ export interface RequestSnapshot {
 }
 
 /**
- * 队列响应（requestJourneyQueuesResponse, request_journey.go:115-123）。
+ * 队列响应（`requestJourneyQueuesResponse`, request_journey.go:115-123）。
  *
  * ⚠️ scope=all 时后端换成另一个结构（:130-138）：`scope` / `observation_scope` /
  *    `total_snapshot` **无 omitempty 恒存在**，且 `total_snapshot.requests[]`
@@ -205,7 +205,7 @@ export interface Journey {
 export type JourneyDivergence = 'content_conflict' | 'redis_divergence' | 'postgres_gap'
 
 /**
- * 详情响应（DetailResult, domains/requestjourney/query.go:31-35）。
+ * 详情响应（`DetailResult`, domains/requestjourney/query.go:31-35）。
  *
  * ⚠️ `journey` 是 **omitempty**：降级且无数据时它是 undefined，而 HTTP 仍是 200。
  */

@@ -17,7 +17,7 @@ import { setLocale } from '@/i18n'
 
 // ── 夹具：逐字照抄后端形状（taskprofile/types.go · registry.go · corrections.go） ──
 
-/** taskprofile/registry.go:42 coding（tier-b / [tier-a, tier-c] / 0.75） */
+/** taskprofile/`registry`.go:42 coding（tier-b / [tier-a, tier-c] / 0.75） */
 const PROFILE_CODING = {
   task_type: 'coding',
   description: 'Feature implementation, API integration',

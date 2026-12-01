@@ -29,7 +29,7 @@ export const ROUTING_LOG_MAX_LIMIT = 500
 export const ROUTING_LOG_DEFAULT_LIMIT = 100
 
 /**
- * 流水条目（RoutingLogEntry, credential_routing_log.go:23-45）。
+ * 流水条目（`RoutingLogEntry`, credential_routing_log.go:23-45）。
  *
  * ⚠️ 大量字段是**指针 + omitempty** ⇒ JSON 里可能是「键不存在」或「值是 null」，
  *   两者在 TS 里都表现为 undefined / null，渲染时都要当「没有」处理。

@@ -35,7 +35,7 @@ import { req, type RequestOptions } from './client'
  *      result.TotalRequests += cnt
  *      if withOutbound > 0 { result.CompressedTotal += cnt }   // ← 整组都算
  *      ```
- *      （compression_stats.go:173-176）按 strategy 分组，
+ *      （compression_stats.go:173-176）按 `strategy` 分组，
  *      `with_outbound = COUNT(rb.outbound_body)` 是**组内**计数
  *      ⇒ 只要组内有任意一行有 outbound_body，**整组 cnt 都进 CompressedTotal**。
  *      ⇒ `compression_rate = CompressedTotal / TotalRequests`（:187，**0-1 比例**）

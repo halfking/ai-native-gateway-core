@@ -67,7 +67,7 @@ import { req, type RequestOptions } from './client'
  *      建表（`462:52`）写的是 `severity TEXT NOT NULL DEFAULT 'low'  -- low | medium | high | critical`，
  *      `baseline/01-schema.sql:9654` 同样**没有 CHECK**。
  *      ⇒ ★★★ 取值域只存在于**两处注释**里：
- *      `integrity/signals.go:80` 的 `type Severity string` 常量族，与
+ *      `integrity/signals.go:80` 的 `type `Severity` string` 常量族，与
  *      `bg/integrity_probe_sink.go:49-51` 的硬编码 `"high"` / `"low"`。
  *      两条写入路径都在四值域内 ⇒ 可校验，但**依据是代码不是约束**。
  *      ⇒ ★ 与批七十八批的 `no_candidates`（不在 CHECK 内 ⇒ 那个分支项不可达）同族：

@@ -25,7 +25,7 @@
 //   2. ★★★★ `source` **不是独立字段，而是从 `coverage` 两个数组派生的**
 //      （`domains/reportrollup/grainreport.go:945-951`）⇒ 这是本族最锐利的可自验不变式。
 //      ⇒ ★★ 推论：`source === "grain"` **不蕴含** `grain_dates` 非空（两个都空也走 default）。
-//   3. ★★★★ 四条**可自算的派生列**（`domains/reportrollup/report.go:210-231` 的 `finalize()`）：
+//   3. ★★★★ 四条**可自算的派生列**（`domains/reportrollup/report.go:210-231` 的 ``finalize`()`）：
 //      · `error_count === request_count − success_count`（无条件）
 //      · `total_tokens === input + output + cache_read + cache_write`
 //        （★ 把 cache 也算进去 ⇒「total = input + output」在本族**恒不成立**）

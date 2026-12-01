@@ -128,7 +128,7 @@ export const TREND_TOP_MIN = 1
 /** admin/usage_trend_series.go:147-149 `if f.top > 20 { f.top = 20 }`。 */
 export const TREND_TOP_MAX = 20
 
-/** admin/usage_trend_series.go:46 `usageTrendMaxModels = 20`。 */
+/** admin/usage_trend_series.go:46 ``usageTrendMaxModels` = 20`。 */
 export const TREND_MAX_MODELS = 20
 
 /**

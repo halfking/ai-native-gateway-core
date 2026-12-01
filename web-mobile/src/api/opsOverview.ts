@@ -11,7 +11,7 @@ import { req, type RequestOptions } from './client'
  *   `mux.HandleFunc("/api/admin/ops/overview", admin(h.handleOpsOverview))`（**漂 7 行**），
  *   且断言「**admin 档** ⇒ tenant_admin 后端能读」——**该结论已不成立**：
  *   批 158e（eb0aee4ec，2026-10-17）把注册处**降级**为 `h.superAdmin(...)`
- *   （Go 侧 `admin/handler.go:1135-1140` 的注释自证：「Downgraded to superAdmin so
+ *   （Go 侧 `admin/handler.go:1135-1140` 的注释自证：「Downgraded to `superAdmin` so
  *   tenant_admin cannot reach the endpoint」）。
  *   ⇒ 断言按 Go 现在的事实改写为 **superAdmin 档**（前端那侧本来就设
  *     `requiresRole: 'super_admin'` ⇒ **现在**服务端也有真门，两边一致）。

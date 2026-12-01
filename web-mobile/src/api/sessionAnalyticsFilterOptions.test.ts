@@ -16,7 +16,7 @@ import {
  * 会话分析页模型/提供商筛选项的契约测试（2026-10-08，第九十七批）。
  *
  * 后端：`admin/session_analytics_top.go:190-272`（handler）+ `:47-50`（响应结构体）
- * + `admin/session_tenant.go:189-195`（effectiveScopeTenant）
+ * + `admin/session_tenant.go:189-195`（`effectiveScopeTenant`）
  * + `admin/session_analytics_handler.go:728-729`（分发器 case）
  * + `cmd/gateway/main.go:7286`（前缀 catch-all 注册）+ `main_admin_wrappers.go:42-64`（双模式鉴权）。
  *
