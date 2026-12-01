@@ -72,6 +72,23 @@ const RuleA = "A"
 // ⇒ ⇒ **那 9 个文件其实不碰 DOM** ⇒ ⇒ 朴素口径**误排除了它们** ★
 const RuleB = "B"
 
+// PackagePath 是本包（★ 规则实现 ★）的仓内路径（★ 清单头部引用它 ★）。
+const PackagePath = "internal/vitestfastguard"
+
+// GenerateCommand 是「重新生成清单」的标准命令。
+//
+// ★ ★ **为什么它是常量而不是各写一份（★ 本轮实测踩出来的 ★）★★：
+//
+//	★ 清单头部写着这条命令（★ 给人看的出处 ★）
+//	★ ⇒ ★ 若门里另写一份、★ 两者就会漂 ★
+//	★ ⇒ ★ **本轮真的漂过**：★ 清单头部一度写着
+//	  `go test ./scripts/ursmcheck/ -run …`（★ 门搬家前的旧路径 ★）
+//	  ⇒ ★ **那条命令当时已经不存在** ⇒ ★ 「照着头部执行」的人会直接失败 ★
+//	★ ⇒ ⇒ ★ **所以：头部与门【共用同一个常量】** ★
+//	★ ⇒ ⇒ ★ 且门会断言「清单头部确实写着这条命令」（★ 见门测试 ★）
+//	★ ⇒ ⇒ ★ ⇒ ★ **「出处失效」与「清单漂移」一样会被当场抓住** ★★
+const GenerateCommand = "go test ./internal/vitestfastguard/ -run TestVitestFastGateIncludeListMatchesRule -vitest-fast-gate-update"
+
 // vueTestUtilsMarker 是规则 A 的判据标记。
 const vueTestUtilsMarker = "@vue/test-utils"
 
@@ -226,8 +243,8 @@ func RenderIncludeList(res *Result) string {
 	b.WriteString("# 前端 vitest 快门子集 include 清单（★ **由规则生成、禁止手改** ★）\n")
 	b.WriteString("#\n")
 	b.WriteString("# ★ 生成方式：★\n")
-	b.WriteString("#   `go test ./internal/vitestfastguard/ -run TestVitestFastGateIncludeListMatchesRule -vitest-fast-gate-update`\n")
-	b.WriteString("#   （★ 规则实现在 `internal/vitestfastguard`（★ Go 侧 ⇒ 载体上能跑 ★）★）\n")
+	b.WriteString("#   `" + GenerateCommand + "`\n")
+	b.WriteString("#   （★ 规则实现在 `" + PackagePath + "`（★ Go 侧 ⇒ 载体上能跑 ★）★）\n")
 	b.WriteString("#\n")
 	b.WriteString("# ★ 规则口径：★ **先剥注释、再判代码**（★ 沿 `internal/tssource` 纪律 ★）\n")
 	b.WriteString("#   - 规则 A：★ 不 import `@vue/test-utils`（★ 不做 Vue 组件挂载 ★）\n")

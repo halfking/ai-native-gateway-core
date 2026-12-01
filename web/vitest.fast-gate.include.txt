@@ -1,8 +1,8 @@
 # 前端 vitest 快门子集 include 清单（★ **由规则生成、禁止手改** ★）
 #
 # ★ 生成方式：★
-#   `go test ./scripts/ursmcheck/ -run TestVitestFastGateIncludeListMatchesRule -vitest-fast-gate-update`
-#   （★ 规则实现在 `internal/vitestsubset`（★ Go 侧 ⇒ 载体上能跑 ★）★）
+#   `go test ./internal/vitestfastguard/ -run TestVitestFastGateIncludeListMatchesRule -vitest-fast-gate-update`
+#   （★ 规则实现在 `internal/vitestfastguard`（★ Go 侧 ⇒ 载体上能跑 ★）★）
 #
 # ★ 规则口径：★ **先剥注释、再判代码**（★ 沿 `internal/tssource` 纪律 ★）
 #   - 规则 A：★ 不 import `@vue/test-utils`（★ 不做 Vue 组件挂载 ★）
@@ -15,7 +15,7 @@
 #   ⇒ ★ 与 vitest 的 `include` 同基准（★ vitest 以 config 所在目录为 root ★）★
 #
 # ★ 本清单**只是产物**；★ 真判据是门
-#   `scripts/ursmcheck/vitest_fast_gate_list_test.go`
+#   `internal/vitestfastguard/gate_test.go`
 #   ⇒ ★ 清单与规则算出的集合不一致 ⇒ **门红** ★
 #
 # ★ 规则 A ｜ 命中 203 文件 ｜ 用例 1885 ｜ 扫描 649 文件
