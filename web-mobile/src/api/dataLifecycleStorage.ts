@@ -136,7 +136,7 @@ import { STORAGE_TABLES_LIMIT_DEFAULT, STORAGE_TABLES_LIMIT_MAX } from './dataLi
  *      free := int64(availU)                      // ← free_bytes = Bavail（对非特权进程可用）
  *      used := total - int64(freeU)               // ← used_bytes = total − Bfree（含 root 保留块）
  *      ```
- *      `diskusage_unix.go:14` 证实返回的是 `Bavail` / `Bfree` 两套数。
+ *      `admin/diskusage_unix.go:14` 证实返回的是 `Bavail` / `Bfree` 两套数。
  *      ⇒ ★★★ **`used_bytes + free_bytes !== total_bytes`**，差额正是「预留给 root 的块」
  *        `(Bfree − Bavail) * Bsize`，由 `storageFilesystemReservedBytes()` 读出。
  *      ⇒ ★ 与 (2) 的 database 块「恒 0」是**两个不同性质**：这一个是**口径不齐**，
@@ -183,7 +183,7 @@ import { STORAGE_TABLES_LIMIT_DEFAULT, STORAGE_TABLES_LIMIT_MAX } from './dataLi
  *
  * (12) ★★★ `/storage/tables` 只有**一条**错误路径，且两条子路径文案完全相同。
  *      `:216-221`：`writeInternalErr(w, "查询表大小失败", err)`
- *      `internal_error.go:46-49` ⇒ 500 + `writeError` ⇒ 形状是**嵌套**信封
+ *      `admin/internal_error.go:46-49` ⇒ 500 + `writeError` ⇒ 形状是**嵌套**信封
  *      `{"error":{"detail":"查询表大小失败"}}`（**无 `code` 键**），
  *      且 `internal_error.go` 头注释明确「客户端只见到 op …**绝不携带 `err.Error()`**」。
  *      ⇒ ★★ 两条子路径（`Query` 失败 `:432-434` / `rows.Err()` `:455-457`）**文案逐字相同**

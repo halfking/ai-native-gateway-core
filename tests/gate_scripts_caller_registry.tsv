@@ -56,3 +56,5 @@ tests/rotate_credentials_test.sh	在宿主上编译 Go（缓存 846MB 量级）�
 tests/unified_probe_status_views_test.sh	需真 PG（读视图的实时数据）
 tests/ursm_root_migration_runner_test.sh	需真 PG（跑迁移）
 scripts/checks/navcount-crosslang-compare.sh	★ 脚本**自述**「它不是门、★ 而是维护期工具」（★ 命中集跟着文档走、★ 做成门每次改稿都要重生成 ★★）＋ ★ 需本机 node（★ 载体上没有 ★★）⇒ ★ 只作**人工触发** ★★
+scripts/tools/docs_snapshot_line_probe.py	★ 探针（★ 它**故意**改坏被验对象 ★）⇒ ★ 按设计不该有调用方 ★（★ L271 轮随 `scripts/tools/` 扩面而登记 ★）
+scripts/tools/docs_snapshot_ledger_gen.py	★ docs 快照台账的**生成器**（★ 上游 L257 轮落仓、★ 它**产出**真值登记、★ 不是门 ★）⇒ ★ 按设计**手工触发**、★ 不该有调用方 ★（★ L271 轮随 `scripts/tools/` 扩面而登记；★ ★ 它在扩面之前是**隐形**的 ★）★

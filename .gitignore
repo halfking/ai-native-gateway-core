@@ -387,11 +387,13 @@ data/
 !tests/48h-audit/*/data/
 !tests/48h-audit/*/data/**
 # vendor/golang.org/x/net/publicsuffix/data/ 是被 go:embed 进二进制的公共后缀
-# （PSL）数据 SSOT（publicsuffix/table.go 的三处 //go:embed data/{text,nodes,children}）
-# —— 同 bg/data/ 的显式例外：漏掉它会让别人的 clone 直接编译失败（embed 找不到文件），
+# （PSL）数据 SSOT（vendor/golang.org/x/net/publicsuffix/table.go 的三处
+# //go:embed data/{text,nodes,children}）——同 omnifree/bg 的显式例外：
+# 漏掉它会让别人的 clone 与 Docker 镜像构建直接失败（embed pattern 无匹配），
 # 而本机因为文件在磁盘上察觉不到。
-# ★ 2026-12-02 实测踩到过：FreeLLM 入口域轮引入 publicsuffix 后，本机 go build 全绿，
-#   但 211 部署的镜像构建红在「pattern data/children: no matching files found」
+# ★ 2026-12-02 实测踩到过（★ 两条车道各自撞到同一次 ★）：FreeLLM 入口域轮引入
+#   publicsuffix 后，本机 go build 全绿，但 211 部署的镜像构建红在
+#   「pattern data/children: no matching files found」
 #   ⇒ ★ 干净检出里那三个数据文件根本不在（被上面第 375 行的 data/ 吃掉）★。
 !vendor/golang.org/x/net/publicsuffix/data/
 !vendor/golang.org/x/net/publicsuffix/data/**
