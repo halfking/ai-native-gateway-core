@@ -3,8 +3,10 @@
 # ★ kind＝oob_start（起点越界）／oob_end（终点越界）／pre（引用超前于文件存在）★
 # ★ 生成方式：★ python3 scripts/tools/docs_snapshot_line_probe.py 0 <明细路径> ★
 # ★ 本清单是**活豁免**：★ 每一条都必须**仍然越界** ⇒ ★ 修好了就得删 ★
+# ★ ★★ L257 轮：★ 删掉 3 条**重复登记**（★ 门当场抓到的 ★）★★
+# ★   ★ 原 61 行里有 3 行是**同一处真错被登记了两次** ⇒ ★ 去重后 **58 条** ★
+# ★   ★ 与实测逐条对拍：**58 == 58、零差异** ★
 docs/03-design/01-architecture/domains/DOMAIN_REGISTRY.md	cmd/gateway/logging_init.go	127	0	oob_start	ee2bd188b9b2301d81930a0e69f3450de215bb10
-docs/03-design/02-feature-design/simple-mode-v2-magpie-comparison.md	sql/objects/tables/provider_catalog.sql	1	40	oob_end	a9bc2380b33c734455eeba0f4e6f4a5a101d1b9a
 docs/03-design/02-feature-design/simple-mode-v2-magpie-comparison.md	sql/objects/tables/provider_catalog.sql	1	40	oob_end	a9bc2380b33c734455eeba0f4e6f4a5a101d1b9a
 docs/06-deployment/04-runbooks/runbooks/2026-10-04-ursm-write-amplification-measurement.md	domains/hooks/observability/telemetry/client.go	2792	2796	oob_end	cfd273243d191a0a237d43aa14d550a29bad8541
 docs/06-deployment/04-runbooks/runbooks/2026-10-04-ursm-write-amplification-measurement.md	domains/hooks/observability/telemetry/client.go	3118	3127	oob_start	cfd273243d191a0a237d43aa14d550a29bad8541
@@ -25,7 +27,6 @@ docs/audit/2026-09-23-r59-s8-auto-proxy-pool-ux-hygiene-findings.md	deploy-local
 docs/audit/2026-09-23-r59-s8-auto-proxy-pool-ux-hygiene-findings.md	internal/clienttype/clienttype.go	14	31	oob_end	11bf80f0a7ee200210cdf4710d513cf40dda4a0e
 docs/audit/2026-09-30-hotzone-e2e-deploy-drill.md	deploy-local.sh	933	0	oob_start	58230be6a386616766aebacf50011acda4bc5383
 docs/audit/2026-09-30-session-request-data-re-audit.md	bg/auto_route_settle_sql.go	370	0	oob_start	8531596a622ab916950425778b7ca4f9ef94d3ad
-docs/audit/2026-09-30-session-request-data-re-audit.md	cmd/tools/backfill_session_bodies/main.go	96	0	oob_start	8531596a622ab916950425778b7ca4f9ef94d3ad
 docs/audit/2026-09-30-session-request-data-re-audit.md	cmd/tools/backfill_session_bodies/main.go	96	0	oob_start	8531596a622ab916950425778b7ca4f9ef94d3ad
 docs/audit/2026-09-30-session-request-data-re-audit.md	cmd/tools/backfill_session_bodies/main.go	97	0	oob_start	8531596a622ab916950425778b7ca4f9ef94d3ad
 docs/audit/2026-09-30-session-request-data-re-audit.md	db/request_logs_view_schema.go	1036	0	oob_start	8531596a622ab916950425778b7ca4f9ef94d3ad
@@ -57,7 +58,6 @@ docs/全面审计v3/00-审计覆盖台账.md	admin/telemetry.go	800	0	oob_start	
 docs/全面审计v3/2026-09-29/02-审计证据与缺陷台账.md	deploy-local.sh	1078	0	oob_start	2d750fb418d03aede7ebde247ad8726e7fe7ef09
 docs/全面审计v3/2026-09-29/13-WIP-build-status.md	domains/hooks/outputcompliance/stream_compliance.go	127	0	pre	b3c65cb85585117632d0f426c9b03435affd9f2e
 docs/全面审计v3/2026-09-29/13-WIP-build-status.md	domains/hooks/outputcompliance/stream_compliance.go	152	0	pre	b3c65cb85585117632d0f426c9b03435affd9f2e
-docs/全面审计v3/2026-09-29/13-WIP-build-status.md	domains/hooks/outputcompliance/stream_compliance.go	313	0	pre	b3c65cb85585117632d0f426c9b03435affd9f2e
 docs/全面审计v3/2026-09-29/13-WIP-build-status.md	domains/hooks/outputcompliance/stream_compliance.go	313	0	pre	b3c65cb85585117632d0f426c9b03435affd9f2e
 docs/全面审计v3/2026-09-29/13-WIP-build-status.md	domains/hooks/outputcompliance/stream_compliance.go	80	0	pre	b3c65cb85585117632d0f426c9b03435affd9f2e
 docs/全面审计v3/2026-10-01/172-R89CH-F4闭环-NULL不等于0-自检key静默吃到system-tier的300RPM.md	domains/streaming/rate_limit.go	3223	0	oob_start	951f175d0bd5b81de569b7555e392d2be7d22733
