@@ -42,8 +42,13 @@ export default {
 
   dialog: {
     title: 'إضافة نموذج مرفوض',
-    hint: 'أدخل canonical_name أدناه (يجب أن يتطابق مع جدول models_canonical).',
-    canonicalName: 'canonical_name',
+    hint: 'اختر عدة نماذج من الكتالوج لإضافتها دفعة واحدة؛ النماذج غير الموجودة في الكتالوج يمكن إدخالها يدويًا أدناه (يجب أن يتطابق مع جدول models_canonical).',
+    pickModels: 'اختيار النماذج',
+    pickPlaceholder: 'انقر للاختيار من كتالوج النماذج (تحديد متعدد)…',
+    pickTitle: 'اختيار النماذج المراد رفضها',
+    pickedCount: 'تم اختيار {count} للإضافة',
+    pickedAllCovered: 'جميع النماذج المختارة مغطاة بالفعل — لا يوجد شيء جديد لإضافته',
+    canonicalName: 'إدخال يدوي',
     canonicalNamePlaceholder: 'مثال: minimax-m3',
     checkButton: 'التحقق',
     checkSuccess: '✓ تم العثور عليه في models_canonical (family={family}, modality={modality})',
@@ -57,14 +62,24 @@ export default {
 
   confirm: {
     softDelete: 'تأكيد الحذف المنطقي للسياسة {name}؟ (قابل للاستعادة)',
+    batchDeleteCount: 'تم اختيار {count} نموذجًا',
+  },
+
+  batch: {
+    selectedCount: 'تم اختيار {count} سياسة',
+    deleteSelected: 'حذف المحدد',
+    clearSelection: 'مسح التحديد',
+    selectAll: 'تحديد الكل (باستثناء المحذوفات)',
+    deleting: 'جارٍ الحذف…',
   },
 
   error: {
     loadFailed: 'تعذّر تحميل سياسات نماذج المستأجر. أعد المحاولة.',
     checkFailed: 'تعذّر إتمام التحقق. أعد المحاولة.',
-    canonicalNameRequired: 'canonical_name مطلوب',
+    canonicalNameRequired: 'اختر نموذجًا أعلاه أو أدخل canonical_name يدويًا',
     createFailed: 'تعذّر إنشاء سياسة نماذج المستأجر. أعد المحاولة.',
     deleteFailed: 'تعذّر حذف سياسة نماذج المستأجر. أعد المحاولة.',
     restoreFailed: 'تعذّرت استعادة سياسة نماذج المستأجر. أعد المحاولة.',
+    batchPartialFailed: 'فشلت بعض العمليات: {detail}',
   },
 }

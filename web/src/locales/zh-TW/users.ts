@@ -149,6 +149,7 @@ export default {
     loadStatsFailed: '使用者統計沒能載入出來，請重試',
     statsTab: '統計',
     keysTab: 'API 密鑰',
+    policiesTab: '模型管控',
     keysCount: '共 {count} 把密鑰',
     createKey: '簽發密鑰',
     createKeyTitle: '為使用者簽發密鑰',

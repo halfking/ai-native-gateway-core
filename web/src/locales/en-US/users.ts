@@ -149,6 +149,7 @@ export default {
     loadStatsFailed: 'The user stats could not be loaded. Please retry.',
     statsTab: 'Stats',
     keysTab: 'API Keys',
+    policiesTab: 'Model Control',
     keysCount: '{count} key(s) in total',
     createKey: 'Issue key',
     createKeyTitle: 'Issue a key for this user',

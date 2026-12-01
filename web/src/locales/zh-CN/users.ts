@@ -150,6 +150,7 @@ export default {
     // ── 2026-11-17 审计修复轮：API 密钥标签页 ──
     statsTab: '统计',
     keysTab: 'API 密钥',
+    policiesTab: '模型管控',
     keysCount: '共 {count} 把密钥',
     createKey: '签发密钥',
     createKeyTitle: '为用户签发密钥',
