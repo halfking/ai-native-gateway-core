@@ -21,6 +21,7 @@ CASDOOR_TEST_USERNAME	component	Casdoor 集成腿的测试账号名（仅 pkg/au
 COOLDOWN_FAULT	component	上游冷却插件故障注入腿的**父子进程约定**（cmd/gateway/upstream_cooldown_test.go:557 父进程把它 export 进包装脚本、:562 子进程 TestUpstreamCooldownFaultProcess 读它选故障模式）⇒ ★ 只有 _test.go 读、★ 生产代码不读 ⇒ ★ 是夹具参数，★ 不选择 PG 目标、★ 不取消任何保护 ⇒ 故不进事实源（2026-11-25 本会话系列第 29 轮代上游登记，上游 29727b3ba 带进来时没登记）
 COOLDOWN_MARKER	component	上游冷却插件故障注入腿的**父子进程约定**（同文件 :557 父进程给出临时文件路径、:597 子进程把故障证据写到这个路径）⇒ ★ 只有 _test.go 读 ⇒ ★ 是夹具参数（文件路径），不是 DSN、不取消连库保护 ⇒ 故不进事实源（2026-11-25 本会话系列第 29 轮代上游登记，上游 29727b3ba 带进来时没登记）
 FREEDISCOVERY_DEFINITELY_UNSET_VAR_2	component	哨兵变量：用来断言某变量「确实未被设置」
+FRONTEND_CONTRACT_PROBE	component	量具开关（布尔）：=1 才跑字段层覆盖探针（★ 该探针只打印漏斗、★ 从不判红、★ 不 import 任何 DB 包、★ 不写盘）；不选择 PG 目标、不取消任何连库保护 ⇒ 故不进事实源（2026-12-01 L231 轮代上游 L226 轮新增的该 env 补登记）
 GATEWAY_CANONICAL_TEST_DSN	dsn_exclusive	canonical fixture 的专用 DSN：除主库外还必须连第二个库 `identity_shadow` ⇒ 只能指向「本地联调专用库」⇒ 不能与通用 DSN 同值（否则把「连本地库」的前提给了一个通用库 ⇒ 产品守卫正确拒绝 ⇒ 门禁得到假红）
 GATEWAY_CANONICAL_TEST_LOCAL_ONLY	dangerous	授权开关：=yes 才允许 canonical fixture 连本地库（不给则 t.Fatal 而非 SKIP）；打开即授予「连本地库」的权限
 GATEWAY_CONTROLLER_TEST_HANDSHAKE	component	生产 Controller 真实子进程测试写入握手证据的文件路径；不是 DSN 或连库授权开关
