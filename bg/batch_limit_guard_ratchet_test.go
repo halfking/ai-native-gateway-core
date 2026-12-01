@@ -35,6 +35,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -306,22 +307,9 @@ type batchFieldExemption struct {
 }
 
 var allowBatchFieldInSQL = map[string]batchFieldExemption{
-	"capability_backfill.go:639": {
-		reason: "b.scanLimit() → effectiveBatchLimit()（见同文件 :573）",
-		// 撤销修复（直接用 b.batchLimit）会让这条不匹配 ⇒ 豁免自动失效。
-		mustMatch: regexp.MustCompile(`b\.scanLimit\(\)`),
-	},
-	"modality_verification.go:587": {
-		reason:    "m.scanLimit() → effectiveBatchLimit()（见同文件 :858）",
-		mustMatch: regexp.MustCompile(`m\.scanLimit\(\)`),
-	},
 	"integrity_probe_planner.go:195": {
 		reason:    "p.cfg.MaxPerTick 在构造函数里归一（:81 `if cfg.MaxPerTick <= 0`）",
 		mustMatch: regexp.MustCompile(`p\.cfg\.MaxPerTick`),
-	},
-	"model_availability_backfill.go:177": {
-		reason:    "w.batchSize ← cfg.BatchSize，在构造函数里归一（:61 `if cfg.BatchSize <= 0`）",
-		mustMatch: regexp.MustCompile(`w\.batchSize`),
 	},
 	"credential_autoheal.go:221": {
 		// 包常量 autoHealBatchSize 编译期非零 ⇒ 形状无关，无谓词。
@@ -331,6 +319,33 @@ var allowBatchFieldInSQL = map[string]batchFieldExemption{
 	// 实参已改走 effectiveBatchSize() 归一入口（settings 误配 0/负值回落 500）
 	// ⇒ 方法调用是合规形态，不再需要行号豁免（旧行号豁免在本轮编辑后行号
 	// 漂移，属「理由不再成立的过期豁免」——按棘轮自己的纪律整段退役）。
+	//
+	// ★★ 2026-12-01 L245 轮：**又退役三条**（★ 理由搬进注释、★ 豁免留在表里的反面：
+	//　★ 这次是「豁免该走了」⇒ ★ 走之前先把**为什么可以走**写清楚 ★★）
+	//
+	// ★ 这三条为什么该退役（★ 逐条实测、★ 不是推断 ★）：
+	//
+	//　① "capability_backfill.go:639" ⇒ 键**脱节**（★ 该文件的 `LIMIT $3` 现在在
+	//　　　**640** 行、★ 639 行已是 `ORDER BY …` ★）⇒ ★ 该处的实参是
+	//　　　`b.scanLimit()`（★ 归一入口 ★）⇒ ★ **不是裸字段** ⇒ ★ 主门本来就不报它
+	//　　　⇒ ⇒ ★ 豁免已无保护作用 ⇒ ★ 留着只是一张**不会再失效的免罪牌** ★
+	//　② "modality_verification.go:587" ⇒ 同型（★ `LIMIT $2` 现在在 **762** 行、
+	//　　　★ 漂了 **175** 行 ★ ⇒ ★ 键早已脱节 ★）；★ 实参是 `m.scanLimit()` ⇒ 归一入口 ★
+	//　③ "model_availability_backfill.go:177" ⇒ 同型（★ `LIMIT $3` 现在在 **201** 行、
+	//　　　★ 漂了 **24** 行 ★）；★ ★ 实参已**升级**为 `w.effectiveBatchSize()` ★
+	//　　　（★ 原登记的理由写的是 `w.batchSize ← cfg.BatchSize` ★ ⇒ ★ **理由本身也过期了** ★
+	//　　　　⇒ ★ 归一入口被换过一轮 ★）⇒ ★ 同样不是裸字段 ⇒ ★ 主门本来就不报它 ★
+	//
+	// ★★ 退役后保护力**没有丢** ★：★ 三处的实参都走归一入口 ⇒ ★ 若哪天被改回裸字段
+	//　（`b.batchLimit` / `m.batchLimit` / `w.batchSize`）⇒ ★ **主门照样报红** ★
+	//　⇒ ⇒ ★ 这就是「豁免该退役」的判据：★ **它的缺口早已修好** ★
+	//
+	// ★★ 而这三条能一直赖着没人发现，★ 是因为**没人核对「键还指着现实吗」** ★
+	//　⇒ ⇒ **L245 轮新增的 `TestBatchFieldExemptionSitesStillExist` 就是那个「核对的人」** ★
+	//　⇒ ⇒ ★ 它抓到这三条**键已脱节**（★ 当时的判据文案写的是「死豁免」★
+	//　　　⇒ ★ L245 轮已订正为「**登记与现实脱节**」★：★ 「脱节」是中性的 ★
+	//　　　　⇒ ★ 它可能是「锚点漂移」（★ 该处仍需豁免 ⇒ **更新键** ★）
+	//　　　　⇒ ★ 也可能是「豁免已无必要」（★ ⇒ **删掉它** ★）★ ⇒ ★ **两种都要人判** ★
 }
 
 func TestSqlLimitBatchFieldsAreNormalisedSomewhere(t *testing.T) {
@@ -403,5 +418,152 @@ func TestSqlLimitBatchFieldsAreNormalisedSomewhere(t *testing.T) {
 			"silently turns the worker into a no-op that still logs \"cycle done\". Normalise it "+
 			"at config load, route it through effective*(), or add an allowlist entry that cites "+
 			"the normalising line", r)
+	}
+}
+
+// ── L245 轮：豁免站点的存活性 ─────────────────────────────────────────────
+//
+// ★ 这条判据补的是哪块缺口
+//
+// ★ `allowBatchFieldInSQL` 的键是 `file:line`（★ 行号锚 ★）⇒ ★ 它的条目有两种死法 ★：
+//
+//	① **站点漂移**（★ 上方有人插了行 ⇒ 行号变了 ★）⇒ ★ 豁免**失配** ★
+//	   ⇒ ★ 主门会重新把那一处报成缺陷 ⇒ ★ 这是**安全**的方向（★ 缺口重新暴露 ★）★
+//	② **站点消失**（★ 那一行被删了 / 被改写成不再含 `LIMIT $` ★）
+//	   ⇒ ★ 豁免**再也匹配不到任何东西** ⇒ ★ 它变成一条**死豁免** ★
+//	   ⇒ ★ 而主门是**绿的**（★ 主门只报「命中了但不该豁免」的站点 ★）
+//	   ⇒ ⇒ ★★ **这就是 L241 轮「3 条死豁免」那一族** ★★
+//
+// ★⇒ 本判据：★ 每个登记的 site **必须仍指向一个真的 LIMIT 行** ★
+//
+// ★★ 为什么这不是「重复主门」 ★：★
+//　主门问的是「豁免此刻是否**仍然成立**」（★ 谓词 `mustMatch` 还对不对 ★）；
+//　本判据问的是「豁免**还指向任何东西**吗」（★ 站点还在吗 ★）。
+//　⇒ ⇒ ★ **两个方向都得有人看** ★ ⇒ ★ 少一个方向 ⇒ ★ 就有一条静默的死豁免 ★
+//
+// ★★ 与 L241/L243 轮同族的处置口径：★
+//　★ 「理由搬进注释、豁免留在表里」⇒ ★ 但**豁免留在表里就要有人看着它** ★
+//　★ ⇒ 本判据就是那个「看着它」的人 ★
+
+// detachedBatchFieldExemptionSites 返回**与现实脱节**的豁免站点。
+//
+// ★ 抽成纯函数是为了让负控夹具能喂合成数据（★ 门与量具同一个实现 ★）。
+//
+// ★ dir 是 bg 包目录（★ Go 测试的工作目录就是包目录 ★）。
+func detachedBatchFieldExemptionSites(dir string, exempt map[string]batchFieldExemption) []string {
+	var dead []string
+	for site, ex := range exempt {
+		name, lineNo, ok := strings.Cut(site, ":")
+		if !ok {
+			dead = append(dead, fmt.Sprintf("%s — 站点键格式必须是 `file:line`", site))
+			continue
+		}
+		n, convErr := strconv.Atoi(lineNo)
+		if convErr != nil {
+			dead = append(dead, fmt.Sprintf("%s — 站点键的行号部分不是整数（%q）", site, lineNo))
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			dead = append(dead, fmt.Sprintf("%s — 文件 %s 已不存在 ⇒ 这条豁免永远匹配不到任何东西（登记与现实脱节）：%s",
+				site, name, ex.reason))
+			continue
+		}
+		lines := strings.Split(string(b), "\n")
+		if n < 1 || n > len(lines) {
+			dead = append(dead, fmt.Sprintf("%s — %s 只有 %d 行，行号 %d 越界 ⇒ 这条豁免永远匹配不到任何东西（登记与现实脱节）：%s",
+				site, name, len(lines), n, ex.reason))
+			continue
+		}
+		// ★ 站点必须**仍然是一个 LIMIT 行** ★ —— 否则扫描器根本不会再走到它 ★
+		if !batchFieldInLimitRE.MatchString(lines[n-1]) {
+			dead = append(dead, fmt.Sprintf("%s — %s 的第 %d 行已不是 `LIMIT $n` 形态（%q）⇒ "+
+				"扫描器不会再走到它 ⇒ 这条豁免与现实脱节：%s",
+				site, name, n, strings.TrimSpace(lines[n-1]), ex.reason))
+		}
+	}
+	sort.Strings(dead)
+	return dead
+}
+
+// TestBatchFieldExemptionSitesStillExist 盯住**豁免的站点还活着**。
+//
+// ★ 读数口径：★ 本门读的是**当前工作树**（bg 包目录下的源码 + 本文件的登记表 ★）。
+func TestBatchFieldExemptionSitesStillExist(t *testing.T) {
+	dead := detachedBatchFieldExemptionSites(".", allowBatchFieldInSQL)
+	if len(dead) == 0 {
+		t.Logf("allowBatchFieldInSQL：%d 条豁免，站点全部存活", len(allowBatchFieldInSQL))
+		return
+	}
+	for _, d := range dead {
+		t.Errorf("allowBatchFieldInSQL 有死豁免：%s", d)
+	}
+	t.Errorf("★ 死豁免是「给未来同形状缺口预留的免罪牌」★ ⇒ ★ 请删掉它，★ " +
+		"并把「当时为什么豁免」的理由搬进本文件上方的注释 ★（★ 注释不会重新生效，★ 豁免会 ★）")
+}
+
+// TestBatchFieldExemptionLivenessJudgeHasTeeth 是上面那条判据的**负控**。
+//
+// ★ 三种死法各喂一次 ⇒ 每一种都必须被报出来 ⇒ ★ 否则「判据写了但没人测过」读不出来 ★
+func TestBatchFieldExemptionLivenessJudgeHasTeeth(t *testing.T) {
+	// ★ ① 文件不存在 ⇒ 死 ★
+	dead := detachedBatchFieldExemptionSites(".", map[string]batchFieldExemption{
+		"no_such_file_zzz.go:12": {reason: "synthetic"},
+	})
+	if len(dead) != 1 {
+		t.Fatalf("负控①：文件不存在 ⇒ 必须报出 1 条死豁免 ⇒ 却报了 %d 条：%v", len(dead), dead)
+	}
+	// ★ ② 行号越界 ⇒ 死 ★
+	dead = detachedBatchFieldExemptionSites(".", map[string]batchFieldExemption{
+		"batch_limit_guard_ratchet_test.go:999999": {reason: "synthetic"},
+	})
+	if len(dead) != 1 {
+		t.Fatalf("负控②：行号越界 ⇒ 必须报出 1 条死豁免 ⇒ 却报了 %d 条：%v", len(dead), dead)
+	}
+	// ★ ③ 站点行不再含 `LIMIT $` ⇒ 死 ★
+	//　　（★ 取本文件里一行**确定不含** LIMIT 的代码行 ★）
+	badLine := 0
+	b, err := os.ReadFile("batch_limit_guard_ratchet_test.go")
+	if err != nil {
+		t.Fatalf("读本文件失败：%v", err)
+	}
+	for i, ln := range strings.Split(string(b), "\n") {
+		if !batchFieldInLimitRE.MatchString(ln) && strings.Contains(ln, "package bg") {
+			badLine = i + 1
+			break
+		}
+	}
+	if badLine == 0 {
+		t.Fatalf("负控③：找不到一行确定不含 `LIMIT $` 的代码行 ⇒ 负控无从建立")
+	}
+	dead = detachedBatchFieldExemptionSites(".", map[string]batchFieldExemption{
+		fmt.Sprintf("batch_limit_guard_ratchet_test.go:%d", badLine): {reason: "synthetic"},
+	})
+	if len(dead) != 1 {
+		t.Fatalf("负控③：站点行不再是 LIMIT 形态 ⇒ 必须报出 1 条死豁免 ⇒ 却报了 %d 条：%v", len(dead), dead)
+	}
+	// ★ ④ 一条**活着**的豁免 ⇒ 不得被报 ★
+	//　　（★ 用**真实**登记表里的第一条：★ 它此刻仍指着一个真的 LIMIT 行 ★）
+	if len(allowBatchFieldInSQL) == 0 {
+		t.Fatalf("负控④：allowBatchFieldInSQL 是空的 ⇒ 负控无从建立")
+	}
+	var liveSite string
+	for site := range allowBatchFieldInSQL {
+		liveSite = site
+		break
+	}
+	dead = detachedBatchFieldExemptionSites(".", map[string]batchFieldExemption{
+		liveSite: {reason: "synthetic"},
+	})
+	if len(dead) != 0 {
+		t.Fatalf("负控④：活豁免 %s 不得被报成脱节 ⇒ 却报了 %v", liveSite, dead)
+	}
+
+	// ★ ⑤ 键在、但那一行**不再是 LIMIT 形态** ⇒ 脱节 ⇒ 报 ★
+	dead = detachedBatchFieldExemptionSites(".", map[string]batchFieldExemption{
+		"batch_limit_guard_ratchet_test.go:1": {reason: "synthetic"},
+	})
+	if len(dead) != 1 {
+		t.Fatalf("负控⑤：站点行不再是 LIMIT 形态 ⇒ 必须报出 1 条脱节 ⇒ 却报了 %d 条：%v", len(dead), dead)
 	}
 }
