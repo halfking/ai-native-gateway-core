@@ -22,7 +22,7 @@ import { setLocale, locale } from '@/i18n'
  *   ① **降级 = HTTP 200 + success:true + data 全零**（errors.go:319-334）
  *      ⇒ 数字必须渲染成「无数据」而不是 0，且必须挂免责句。
  *      ⚠️ `degraded` 带 omitempty ⇒ 正常时是**键缺失**而非 false。
- *   ② **「从未运行过」不是降级**（aux.go:66 拿原始 err 算，ErrNoRows 也算 degraded）
+ *   ② **「从未运行过」不是降级**（admin/dashboard_board_aux.go:66 拿原始 err 算，ErrNoRows 也算 degraded）
  *      ⇒ 措辞必须更弱，且**不能**出现「降级」二字。
  *   ③ **tenant_id 筛选框只给 super_admin / admin_key**
  *      （auth.go:39-45 会把 tenant_admin 填的值静默改写）。
@@ -31,7 +31,7 @@ import { setLocale, locale } from '@/i18n'
  *   ⑥ **session-active 分页在 data 与 metadata 各有一份** ⇒ 不一致要报警。
  *
  * ★ 另有一条来自**类型门**的发现（写用例时才暴露的同类问题）：
- *   `probe_loop` 恒是单键 map（aux.go:61），没有 `running`；
+ *   `probe_loop` 恒是单键 map（admin/dashboard_board_aux.go:61），没有 `running`；
  *   `checks_last_10m` / `total_runs_24h` / `success_rate` 都是 Go 零值，
  *   **恒非 null** ⇒ 判 `=== null` 是恒真判据，必须靠 degraded 兄弟键。
  */
@@ -189,7 +189,7 @@ const PERF_OUT_OF_ORDER = {
   summary: { ...PERF_FULL.summary, p50_latency_ms: 2000, p95_latency_ms: 900 },
 }
 
-/** operational 正常形态（aux.go:23-74 逐字照抄）。 */
+/** operational 正常形态（admin/dashboard_board_aux.go:23-74 逐字照抄）。 */
 const OPERATIONAL_NORMAL = {
   background_tasks: {
     discovery: { running: true, status: 'running', trigger: 'schedule' },
@@ -334,7 +334,7 @@ describe('DashboardOpsView ① 降级免责', () => {
  * ═══════════════════════════════════════════════════════════════════════ */
 
 describe('DashboardOpsView ② 「从未运行过」的措辞', () => {
-  it('aux.go:66 从未运行过 ⇒ 出现「状态未知」且**不得**说「降级」', async () => {
+  it('admin/dashboard_board_aux.go:66 从未运行过 ⇒ 出现「状态未知」且**不得**说「降级」', async () => {
     operationalMock.mockResolvedValue(OPERATIONAL_NEVER_RAN)
     const w = await mountView()
     await clickLoad(w, 7)
@@ -375,7 +375,7 @@ describe('DashboardOpsView ② 「从未运行过」的措辞', () => {
   })
 
   it('★ probe_loop 没有 running 字段 ⇒ 「是否在跑」只能读 discovery', async () => {
-    // aux.go:61 probe_loop 恒是单键 map。没有它就不会挂 —— 挂了必红。
+    // admin/dashboard_board_aux.go:61 probe_loop 恒是单键 map。没有它就不会挂 —— 挂了必红。
     operationalMock.mockResolvedValue(OPERATIONAL_NORMAL)
     const w = await mountView()
     await clickLoad(w, 7)
@@ -403,7 +403,7 @@ describe('DashboardOpsView ② 「从未运行过」的措辞', () => {
   })
 
   it('★ checks_last_10m 查询失败（probe_degraded）⇒ 渲染无数据而不是 0', async () => {
-    // Go 侧 var checksLast10m int，Scan 失败留 0（aux.go:53-58 只 slog）。
+    // Go 侧 var checksLast10m int，Scan 失败留 0（admin/dashboard_board_aux.go:53-58 只 slog）。
     // ⇒ 0 与「真的 0 次」在值上不可分，唯一信号是 probe_degraded。
     operationalMock.mockResolvedValue({
       ...OPERATIONAL_NEVER_RAN,

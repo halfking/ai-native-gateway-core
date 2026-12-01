@@ -69,7 +69,7 @@ export interface OperationalDiscovery {
 export interface OperationalBackgroundTasks {
   discovery: OperationalDiscovery
   probe_loop: { checks_last_10m: number }
-  /** 恒发。`discErr != nil || checksErr != nil`（aux.go:66）。 */
+  /** 恒发。`discErr != nil || checksErr != nil`（admin/dashboard_board_aux.go:66）。 */
   degraded: boolean
   /** 仅 `discErr != nil` 时出现。 */
   degraded_reason?: string
@@ -150,7 +150,7 @@ export function unwrapOperational(resp: unknown): OperationalResponse {
 
   // ★★★ 同批补上：原先**只校键、完全不校类型**。
   //   「恒在键」= 后端无条件写进 map 的那些（`degraded` 是显式 `out["degraded"] = …`，
-  //   `discovery` 三键在 aux.go:42-46 恒赋值）⇒ 类型不符一定是出了问题，必须抛。
+  //   `discovery` 三键在 admin/dashboard_board_aux.go:42-46 恒赋值）⇒ 类型不符一定是出了问题，必须抛。
   //   ★ 而 `checks_last_10m` 恒是数字（Go 侧 `var checksLast10m int`，查询失败时
   //   Scan 不写、零值 0 原样下发）⇒ 校验它是类型校验，不是语义校验。
   if (typeof disc['running'] !== 'boolean') {
@@ -178,7 +178,7 @@ export function unwrapOperational(resp: unknown): OperationalResponse {
 /**
  * ★★★★ **「从未运行过」被后端算成 `degraded`**。
  *
- * `queryBoardBackgroundTasks`（aux.go:29-37）只对 **非** `pgx.ErrNoRows`
+ * `queryBoardBackgroundTasks`（admin/dashboard_board_aux.go:29-37）只对 **非** `pgx.ErrNoRows`
  * 记 slog，但第 66 行算 degraded 用的是**原始 err**：
  *
  * ```go
@@ -229,7 +229,7 @@ export interface ErrorDrillItem {
  *
  * ⇒ 「键缺失」= 现算，「source=redis」= 缓存命中。两者都不是「数据来源视图」。
  *
- * ★★ 真正的取数来源**没有下发**：`queryErrorDrill`（aux.go:115-136）在
+ * ★★ 真正的取数来源**没有下发**：`queryErrorDrill`（admin/dashboard_board_aux.go:115-136）在
  * 分钟视图失败/为空时会**回落到 hot-log 兜底**（fallbackErrorDrill），
  * 而 `boardSource()`（能说出 request_stats_minute 还是
  * request_logs_with_current_month）**只在 `/dashboard/board` 用**（:121），
