@@ -172,6 +172,95 @@ func TestStartLaunchesButNeverReady(t *testing.T) {
 	}
 }
 
+// TestStartFindsAlreadyRunningOnNonLoopbackHost —— **服务跑在非回环地址上**
+// （★ 容器场景的形态：★ 服务在宿主、★ 网关在容器 ★）⇒ ★ 也要被认出来、
+// ★ 且报**它真正在的那个地址**。
+//
+// ★ 为什么这条重要（2026-12-02 第 148 轮实测）：★ 旧实现只探 `opts.Host`
+//   （默认 127.0.0.1）⇒ ★ 容器里那是**容器自己** ⇒ ⇒ 探不到 ⇒ ⇒ 于是把
+//   「服务其实已经在跑」误报成「binary not found in PATH」★ ⇒ ★ 用户看到的
+//   结论与事实相反 ★★
+func TestStartFindsAlreadyRunningOnNonLoopbackHost(t *testing.T) {
+	srv := fakeRuntimeServer(t, map[string]any{
+		"/api/tags":    map[string]any{"models": []any{map[string]any{"name": "m"}}},
+		"/api/version": map[string]any{"version": "0.40.18"},
+		"/v1/models":   map[string]any{"object": "list", "data": []any{map[string]any{"id": "m"}}},
+	})
+	hostport := strings.TrimPrefix(serverRoot(t, srv), "http://")
+	_, portStr, _ := strings.Cut(hostport, ":")
+	port := atoiOrFail(t, portStr)
+
+	res, err := Start(context.Background(), Runtime{
+		Kind:         KindOllama,
+		DisplayName:  "Ollama",
+		DefaultPort:  port,
+		StartCommand: []string{"ollama", "serve"},
+	}, StartOptions{
+		// ★ 显式的候选主机（★ 模拟「宿主上那个别名」★）：★ Host 留空 ⇒ 走候选集。
+		Hosts: []string{"localhost"},
+		Port:  port,
+	})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if !res.AlreadyRunning {
+		t.Error("AlreadyRunning = false，want true（★ 候选主机上它在跑 ⇒ 不该说「起不来」★）")
+	}
+	if res.Started {
+		t.Error("Started = true，want false（已在跑 ⇒ 不该再起一个）")
+	}
+	if !res.Ready {
+		t.Error("Ready = false，want true")
+	}
+	// ★ 报**它真正在的那个地址**（★ 不是默认的回环 ★）。
+	if !strings.Contains(res.RootURL, "localhost:"+portStr) {
+		t.Errorf("RootURL = %q，want 含 %q（★ 要报它真正在的地址 ★）", res.RootURL, "localhost:"+portStr)
+	}
+}
+
+// TestStartExplicitHostIsExclusive —— **显式即排他**（★ 沿扫描器那条同款口径 ★）。
+//
+// ★ 调用方显式给了 Host ⇒ 只探那一个 ⇒ ★ 否则会出现「我说起 A、★ 结果报了
+//   B 已经在跑」★ ⇒ 结论指错地方 ★
+func TestStartExplicitHostIsExclusive(t *testing.T) {
+	srv := fakeRuntimeServer(t, map[string]any{
+		"/api/tags":    map[string]any{"models": []any{map[string]any{"name": "m"}}},
+		"/v1/models":   map[string]any{"object": "list", "data": []any{map[string]any{"id": "m"}}},
+	})
+	hostport := strings.TrimPrefix(serverRoot(t, srv), "http://")
+	_, portStr, _ := strings.Cut(hostport, ":")
+	port := atoiOrFail(t, portStr)
+
+	// ★ PATH 清空 ⇒ 找不到二进制 ⇒ 必然落到「起不来」那条 ⇒ 于是**错误里探过
+	//   哪些地址**就是「排他」的证据 ★
+	t.Setenv("PATH", "")
+
+	res, err := Start(context.Background(), Runtime{
+		Kind:         KindOllama,
+		DisplayName:  "Ollama",
+		DefaultPort:  port,
+		StartCommand: []string{"ollama", "serve"},
+	}, StartOptions{
+		// ★ 显式 Host = 一个**没人在听**的回环别名（★ 服务只绑在 127.0.0.1 ★）。
+		Host:  "127.0.0.2",
+		Hosts: []string{"127.0.0.1"},
+		Port:  port,
+	})
+	if err == nil {
+		t.Fatal("显式 Host 上没有服务 ⇒ 必须报错（★ 不能拿别的地址顶替 ★）")
+	}
+	if res.AlreadyRunning {
+		t.Error("AlreadyRunning = true，want false（★ 显式 Host 上没有它 ★）")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "127.0.0.2") {
+		t.Errorf("错误里应带上探过的地址（★ 让人知道去哪儿看 ★），got %q", msg)
+	}
+	if strings.Contains(msg, "127.0.0.1") {
+		t.Errorf("显式 Host ⇒ **只探那一个** ⇒ 错误里不该出现别的候选地址，got %q", msg)
+	}
+}
+
 // isErrNotStartable 判断错误是否 ErrNotStartable（含包装）。
 func isErrNotStartable(err error) bool {
 	return err != nil && strings.Contains(err.Error(), ErrNotStartable.Error())
