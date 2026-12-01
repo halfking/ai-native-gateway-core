@@ -386,6 +386,12 @@ data/
 # 但 tests/48h-audit/DXX-*/data/ 是分类测试目录，必须纳入版本控制
 !tests/48h-audit/*/data/
 !tests/48h-audit/*/data/**
+# vendor/golang.org/x/net/publicsuffix/data/ 是被 go:embed 进二进制的 PSL 编译数据
+# （vendor/golang.org/x/net/publicsuffix/table.go //go:embed data/children，2026-12-02
+# 部署轮补齐）——同 omnifree/bg 的显式例外：漏掉它会让别人的 clone 与 Docker
+# 镜像构建直接失败（embed pattern 无匹配）。
+!vendor/golang.org/x/net/publicsuffix/data/
+!vendor/golang.org/x/net/publicsuffix/data/**
 # reports/ 顶层也忽略；tests/48h-audit/*/reports/ 属于分类报告目录，必须纳入
 !tests/48h-audit/*/reports/
 !tests/48h-audit/*/reports/**
