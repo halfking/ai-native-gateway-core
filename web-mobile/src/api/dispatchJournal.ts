@@ -60,7 +60,7 @@ import { req, type RequestOptions } from './client'
  *       purposes / 生产实现应当用持久化存储」，**实际却接在生产路径上** ⇒ 注释与接线不符。
  *
  * (5) ★★★★★ **截断是**两段式**的，而只有第二段被报告**：
- *     - 第一段（环形，`journal.go:137-140`）：每请求的 ring 上限 `journalCapacity = 128`，
+ *     - 第一段（环形，`domains/dispatch/journal.go:137-140`）：每请求的 ring 上限 `journalCapacity = 128`，
  *       满了从**头部**丢最旧的 ⇒ ★★★ **这个丢弃没有任何标记**，响应里看不出来
  *     - 第二段（快照，`pipeline.go:1874-1879`）：`len(entries) > maxJournalSnapshotEvents(50)`
  *       ⇒ 保留**最近** 50 条，`truncated = true`，`truncated_count = 原长度 - 50`
@@ -79,18 +79,18 @@ import { req, type RequestOptions } from './client'
  *
  * (8) ★★★★ **`snapshot_version === 最后一条的 seq`** ——
  *     `SnapshotVersion = int64(qr.journalSeq)`（`pipeline.go:1880`），
- *     而 `journalSeq` 的最后一次自增就发生在写终态条目时（`journal.go:118-119`）
+ *     而 `journalSeq` 的最后一次自增就发生在写终态条目时（`domains/dispatch/journal.go:118-119`）
  *     ⇒ ⇒ 又一条可自验的强不变量。
  *
  * (9) ★★★★ **`seq` 首条为 1 且相邻差 1** —— `qr.journalSeq++; entry.Seq = qr.journalSeq`
- *     （`journal.go:118-119`）⇒ 环形丢弃与快照截断都只砍**头部窗口**，
+ *     （`domains/dispatch/journal.go:118-119`）⇒ 环形丢弃与快照截断都只砍**头部窗口**，
  *     保留下来的窗口内部**不会出现空洞** ⇒ 客户端可自验「严格递增且步长为 1」。
  *
  * (10) ★★★★ **`counts` 是累计快照、只增不减** ——
  *      `recordDecision` 先 `qr.Counts.Retries++` 等折叠再 `entry.Counts = qr.Counts`
- *      （`journal.go:118-135`）⇒ 逐条非递减，末条即总量。
+ *      （`domains/dispatch/journal.go:118-135`）⇒ 逐条非递减，末条即总量。
  *      ★ 语义注释自陈：计数是**分类视图**，权威的尝试上限是 `AttemptCount`
- *      （`journal.go:60-62`）⇒ **`counts` 之和 ≠ 尝试次数**。
+ *      （`domains/dispatch/journal.go:60-62`）⇒ **`counts` 之和 ≠ 尝试次数**。
  *
  * (11) ★★★★ **条目有 5 个恒在键 + 12 个 `omitempty` 可选键**：
  *      恒在：`seq`/`at`/`action`/`attempt`/`counts`
@@ -100,7 +100,7 @@ import { req, type RequestOptions } from './client'
  *      ⇒ ★★★ 12 个 `omitempty` 都是**值类型 + 无指针** ⇒ ★★ **`0` 与空串会被 `omitempty` 吃掉**
  *      ⇒ 「`credential_id` 是 0」与「`credential_id` 不存在」**在响应里不可区分**。
  *
- * (12) ★★★ **`counts` 五键无 `omitempty`**（`journal.go:63-69`）⇒ 恒在、恒为数字。
+ * (12) ★★★ **`counts` 五键无 `omitempty`**（`domains/dispatch/journal.go:63-69`）⇒ 恒在、恒为数字。
  *
  * (13) ★★★★ **权限是「角色 × 路径里的租户」二维的**（`:59-67`）：
  *      ```go
@@ -165,7 +165,7 @@ export const DISPATCH_JOURNAL_TENANT_ROLE = 'tenant_admin'
 
 /** `pipeline.go:1874` 的 `maxJournalSnapshotEvents`。见 (6)。 */
 export const DISPATCH_JOURNAL_SNAPSHOT_MAX_ENTRIES = 50
-/** `journal.go:74` 的 `journalCapacity` —— 环形上限，**它的丢弃不会被报告**。见 (5)。 */
+/** `domains/dispatch/journal.go:74` 的 `journalCapacity` —— 环形上限，**它的丢弃不会被报告**。见 (5)。 */
 export const DISPATCH_JOURNAL_RING_CAPACITY = 128
 /** `main.go:1080` 的 LRU 容量 —— 满了就淘汰 ⇒ 404。见 (4)。 */
 export const DISPATCH_JOURNAL_STORE_CAPACITY = 10000
@@ -381,7 +381,7 @@ export function dispatchJournalTruncatedCountMatchesFlag(r: DispatchJournalSnaps
 
 /**
  * ★★★★★ 见 (5)：**`truncated === false` 不能被当成「轨迹完整」** ——
- * 第一段（环形 128，`journal.go:137-140`）的丢弃是**隐形的**：
+ * 第一段（环形 128，`domains/dispatch/journal.go:137-140`）的丢弃是**隐形的**：
  * 只要首条 `seq > 1`，就说明那里已经丢过东西，而响应里**没有任何标记**。
  * ⇒ ★★★ 因此本模块**刻意不提供**「是否完整」这条布尔判据 —— 写它只能返回恒真或误导。
  * 正确用法是：自己拿 `entries[0].seq` 与 1 的差值判断第一段丢了多少。
@@ -459,7 +459,7 @@ export function dispatchJournalCountsAreCumulative(r: DispatchJournalSnapshot): 
 }
 
 /**
- * ★★★ 见 (10) 的语义注释（`journal.go:60-62`）：`counts` 是**分类视图**，
+ * ★★★ 见 (10) 的语义注释（`domains/dispatch/journal.go:60-62`）：`counts` 是**分类视图**，
  * 权威的尝试上限是 `AttemptCount`；而且 **wait 类动作不计入 AttemptCount**
  * ⇒ 「五个计数器之和 == 尝试次数」这个等式**后端没有承诺**，
  * 而要判它成立需要一个本族**没有暴露**的口径

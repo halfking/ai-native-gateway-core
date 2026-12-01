@@ -133,6 +133,71 @@ docker stop llm-gateway-211-b
   （该块 `location /` 全量直通 `ns_llm_gateway_upstream`，无 `auth_request`）。
 - **公网入口**：`https://gateway.msgw-internal.itestu.cn/`（HTTP 会 301 跳 HTTPS）。
 
+## 压测后的 PG/Redis 判读口径（2026-12-02 实测补入）
+
+> **先记住这一条：任何「计数型」健康指标，用前先问它【有没有上限】。**
+> 有上限的容器里，计数恒定 ≠ 没有变化。
+
+### Redis slowlog：`len` 不是增量指标
+
+Redis slowlog 是**定长环形缓冲**，`max-slowlog-entries` 默认 **128**。满了以后：
+
+- `slowlog len` **恒为 128**，新条目挤掉旧条目 ⇒ **「len 没变」不构成任何证据**
+- 判据必须用 **ID 区间 ＋ 时间分布**（ID 单调递增）
+- 本实例 `slowlog-log-slower-than = 10000`（10ms 阈值）
+
+服务端统计（**只取命令名、避开命令参数里的非 UTF-8 字节**）：
+
+```bash
+docker exec wm-acc-chain-redis redis-cli -n 5 EVAL "
+local e = redis.call('SLOWLOG','GET',200)
+local base=tonumber(ARGV[1]); local winend=tonumber(ARGV[2])
+local cnt={}; local total=0; local sumdur=0; local maxdur=0
+for i=1,#e do
+  local ts=tonumber(e[i][2]); local dur=tonumber(e[i][3])
+  if ts>=base and ts<=winend then
+    local cmd=e[i][4][1]; cnt[cmd]=(cnt[cmd] or 0)+1
+    total=total+1; sumdur=sumdur+dur; if dur>maxdur then maxdur=dur end
+  end
+end
+local keys={}; for k in pairs(cnt) do keys[#keys+1]=k end; table.sort(keys)
+local out={}; for i=1,#keys do out[#out+1]=keys[i]..'='..cnt[keys[i]] end
+out[#out+1]='__TOTAL__'..total
+out[#out+1]='__AVG_US__'..(total>0 and math.floor(sumdur/total) or 0)
+out[#out+1]='__MAX_US__'..maxdur
+return out" 0 "$BASE" "$WINEND"
+```
+
+**判读口径**：拿「压测窗口内」与「窗口后常态」两段**同口径**对照
+（条数、平均耗时、最大耗时）⇒ 只有量级出现差异才叫压测压出了问题。
+2026-12-01 压测实测：压测期 31 条 / avg 25.8ms / max 72ms，窗口后 17 条 / avg 16.7ms / max 30ms
+⇒ **同量级，无压测诱发的慢查询劣化**。
+
+### PG：三处口径陷阱
+
+| 读数 | 陷阱 | 正确口径 |
+| --- | --- | --- |
+| `pg_stat_database` 累计量 | 起点是 `stats_reset`，**压测后仍有自然流量** ⇒ 不可整体归因给压测 | 先读 `stats_reset` 明确增量窗口；能按时间窗切分的才算干净归因 |
+| `pg_stat_statements` | 本实例**扩展在、但未真正加载**（`must be loaded via "shared_preload_libraries"`）⇒ 慢查询 Top 与 temp spill 归因**都读不到** | 别把它当「无慢查询」；是**读数盲区** |
+| `pg_stat_checkpointer` | PG17 已把 checkpoint 统计拆出（列名是 `num_timed` / `num_requested`，旧名 `checkpoints_timed` 已不存在）；且该表**独立重置**（本实例起点 2026-10-24）⇒ 其计数**不是压测窗口** | 只把它当长期健康参考，不当压测期读数 |
+
+**并发面是「双活有无结构性损伤」的真判据**（这几项应逐项为零）：
+`conflicts` / `deadlocks` / `waiting_locks` / `xact_age>60s` / `idle in transaction>30s`，
+再加缓存命中率与 `max_connections` 余量。
+
+**连接面读数**（双活规范态应恰为**两**个客户端 IP）：
+
+```bash
+docker exec acc-pg17 psql -U postgres -d llm_gateway -tAc \
+ "select client_addr::text||' = '||count(*) from pg_stat_activity where datname='llm_gateway' group by client_addr"
+```
+
+### 既有运维缺口（非压测所致、待 owner 裁决）
+
+2026-12-01 实测发现三张高膨胀表 **`autovacuum_count = 0`**（从未跑过 autovacuum）：
+`request_state_transitions` 死元组率 66.2%、`credential_probe_queue` 95.7%、`outbox_events` 50.2%。
+⇒ 压测验收不覆盖此项；清理与调参属 owner 口径，本 runbook 只登记事实。
+
 ## 容量口径
 
 - PG 连接：主槽池按 `clamp(instance/8,4,32)` 自动下调（`db/db.go`）；副节点显式 `LLM_GATEWAY_DB_MAX_CONNS=10`。双节点 idle 合计约 24 槽，给同机 acc-pg17 上其它产品留窗口。
