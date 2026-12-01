@@ -99,6 +99,24 @@ type goResponseShape struct {
 	//	★ ⇒ ★ 因为门要**零假阳**、★ 且「一个端点有两种形状」本身**就该被拆成两个端点** ★
 	//	★ ⇒ ★ Variants 是给**量具／人工**看清全貌用的 ★
 	Variants [][]string
+	// DynamicUnknown 是「★ 这个响应里有**键名判不出来**的写入 ★」。
+	//
+	// ★★★ **★ 为什么要有它（★ L231 轮实测撞到的通用缺口 ★）★★★：
+	//
+	//	★ `fields[key] = value`（★ key 来自 **json.Unmarshal 出来的数据** ★）★
+	//	  ★ 或 `response["top_"+group] = entries`（★ 键名是**拼接**的 ★）★
+	//	★ ⇒ ★ 这类写入的键**列不出来** ⇒ ★ 形状的键集**不完整** ★
+	//	★ ⇒ ★ 而前端声明的必填字段**可能正在那堆未知键里** ★
+	//	★ ⇒ ⇒ ★ 「必填越界」（★ 前端要、★ 我们说没有 ★）与「死声明」
+	//	  ★ （★ 前端有、★ 我们说没有 ★）**两条都不能判** ★
+	//	★ ⇒ ⇒ ★ 所以调用方必须**显式处理它**（★ 归「不可判定」桶 ★）★★
+	//
+	// ★★★ **★ 诚实边界 ★★★：
+	//
+	//	★ 这是**保守方向**的判定（★ 宁可漏判、★ 不可假红 ★）★★
+	//	★ ⇒ ★ 「Go 不返回某个键」那种真漂移**仍要靠别的键集变化**才抓得到 ★
+	//	★ ⇒ ★ 所以**登记**这类端点时仍要**人工核对**（★ 本字段只是「机器判不了」★）★★
+	DynamicUnknown bool
 }
 
 // MultiShape 判断一个端点是不是「多个互斥形状」（★ 交集为空、★ 但并集非空 ★）。
@@ -146,8 +164,136 @@ func goResponseShapeOfFiles(files []*ast.File, funcName string) (goResponseShape
 	return goResponseShapeOfFile(files, funcName, map[string]bool{})
 }
 
+// goResponseShapeOfFilesIn 是**声明文件优先**的包级入口（★ L231 轮 ★）。
+//
+// ★★★ **★ 为什么需要它（★ 同名方法取错函数 ⇒ 必然假阳 ★）★★★：
+//
+//	★ `ServeHTTP` 在 `admin` 包里**重名 12+ 处**（★ 每个 API 类型一个 ★）★
+//	★ ⇒ ★ 只按**函数名**在整包里找 ⇒ ★ 取到的是**字母序最靠前**的那个 ★
+//	★ ⇒ ★ 形状来自**别的端点** ⇒ ★ 拿它比某个端点的声明 ⇒ ★ **必然假阳** ★
+//	★ ⇒ ⇒ ★ 实测锚点：★ `/api/admin/sessions/list`（★ `SessionListV2API.ServeHTTP` ★）
+//	  ★ 与 `/api/admin/request-journeys/`（★ `RequestJourneyAPI.ServeHTTP` ★）★
+//	  ★ 曾**拿到同一个** usage-trend 端点的形状 ⇒ ★ 前端 6 个必填字段
+//	  ★ 全被误判成「死声明」⇒ ★ **8 条差异里有 3 条是这么来的** ★
+//	★ ⇒ ⇒ ★ 本入口**先在声明文件里找**；★ 找不到才退回整包查找（★ 不猜 ★）★★
+func goResponseShapeOfFilesIn(files []*ast.File, home *ast.File, funcName string) (goResponseShape, error) {
+	return goResponseShapeOfFileScopedIn(files, home, funcName, map[string]bool{}, nil)
+}
+
+// goResponseShapeOfPath 取某个函数在**具体请求路径**下的响应形状（★ L231 轮 ★）。
+//
+// ★★★ **★ 它是「分发器 ⇒ 端点形状」的正解（★ 补的是哪块缺口 ★）★★★：
+//
+//	★ 一个 handler **按 URL 路径分派** ⇒ ★ 不同路径**各有各的**响应形状 ★
+//	★ ⇒ ★ 「路由 ⇒ handler」派生出的形状是**分发器自己**的（★ 或者取不出来 ★）★
+//	★ ⇒ ★ 拿它比某个端点的声明 ⇒ ★ **必然假阳** ★
+//	★ ⇒ ⇒ ★ 本入口**先按路径裁剪分支**、★ 再提取形状 ⇒ ★ 得到的是「这个端点」的形状 ★
+//
+// ★★★ **★ 委托跟随也能穿过分发器（★ 关键 ★）★★★：
+//
+//	★ 裁剪后分支里若只剩**唯一**的一跳委托（★ `h.handleFormatAnomalyCount(w, r)` ★）★
+//	★ ⇒ ★ 提取器跟随它 ⇒ ★ 拿到**叶子函数**的形状 ★
+//	★ ⇒ ★ 所以「分支自己写响应」与「分支委托给叶子」**两种形态都覆盖** ★
+func goResponseShapeOfPath(files []*ast.File, funcName string, scope pathRequest) (goResponseShape, error) {
+	return goResponseShapeOfFileScoped(files, funcName, map[string]bool{}, &scope)
+}
+
+// goResponseShapeOfPathIn 是**声明文件优先**的路径裁剪入口（★ L231 轮 ★）。
+//
+// ★ 语义与 `goResponseShapeOfPath` 完全相同（★ 裁剪 ⇒ 提形状 ★）★
+// ★ 差别只有一个：★ 函数**先在 `home` 文件里找**（★ 同名方法消歧 ★）★★
+func goResponseShapeOfPathIn(files []*ast.File, home *ast.File, funcName string,
+	scope pathRequest) (goResponseShape, error) {
+	return goResponseShapeOfFileScopedIn(files, home, funcName, map[string]bool{}, &scope)
+}
+
 // goResponseShapeOfFile 是可跟随委托的入口（★ seen 防环 ★）。
 func goResponseShapeOfFile(files []*ast.File, funcName string, seen map[string]bool) (goResponseShape, error) {
+	return goResponseShapeOfFileScoped(files, funcName, seen, nil)
+}
+
+// findFuncDeclIn 在**优先文件**里找函数（★ 同名函数消歧 ★）。
+//
+// ★★★ **★ 语义（★ 不猜 ★）★★★：
+//
+//	★ `home != nil` 且 `home` 声明了它 ⇒ ★ **就用 `home` 里那个** ★
+//	★ `home != nil` 但 `home` 没声明它 ⇒ ★ **退回整包按名字找**（★ 旧口径 ★）★
+//	★ `home == nil` ⇒ ★ 整包按名字找（★ 旧口径 ★）★★
+func findFuncDeclIn(files []*ast.File, home *ast.File, name string) *ast.FuncDecl {
+	if home != nil {
+		if d := funcDeclInFile(home, name); d != nil {
+			return d
+		}
+	}
+	for _, f := range files {
+		if f == home {
+			continue
+		}
+		if d := funcDeclInFile(f, name); d != nil {
+			return d
+		}
+	}
+	return nil
+}
+
+// funcDeclInFile 取一个文件里声明的某个函数／方法（★ 找不到 ⇒ nil ★）。
+func funcDeclInFile(file *ast.File, name string) *ast.FuncDecl {
+	if file == nil {
+		return nil
+	}
+	for _, decl := range file.Decls {
+		if d, ok := decl.(*ast.FuncDecl); ok && d.Name.Name == name && d.Body != nil {
+			return d
+		}
+	}
+	return nil
+}
+
+// homeOfFunc 找一个函数名**唯一**的声明文件（★ L231 轮 ★）。
+//
+// ★ ★★ **★ 多处声明 ⇒ 返回 nil（★ 不猜 ★）★★**：★
+//
+//	★ 此时退回「整包按名字找」（★ 旧口径 ★）★
+//	★ ⇒ ★ 行为与旧口径**一致**、★ 不引入新的不确定性 ★
+func homeOfFunc(files []*ast.File, name string) *ast.File {
+	var hit *ast.File
+	for _, f := range files {
+		if funcDeclInFile(f, name) != nil {
+			if hit != nil {
+				return nil
+			}
+			hit = f
+		}
+	}
+	return hit
+}
+
+// goResponseShapeOfFileScoped 是**带路径裁剪**的入口（★ L231 轮 ★）。
+//
+// ★★★ **★ scope 的语义（★ 关键 ★）★★★：
+//
+//	★ scope == nil ⇒ ★ **全量**函数体（★ 旧口径 ★）★
+//	★ scope != nil ⇒ ★ **按 scope.path 裁剪后的**函数体（★ 只留该路径下可能执行的语句 ★）★
+//
+// ★★★ **★ 为什么裁剪要放在**这一层**（★ 而不是调用方 ★）★★★：
+//
+//	★ 裁剪后函数体里的 `writeJSON` **才是这个端点真实会写的** ★
+//	★ ⇒ ★ 形状提取器直接复用既有实现 ⇒ ★ **must／may 分析、struct tag、
+//	★   ★ 委托跟随**全部沿用**（★ 不重写一套 ★）★
+func goResponseShapeOfFileScoped(files []*ast.File, funcName string, seen map[string]bool,
+	scope *pathRequest) (goResponseShape, error) {
+	return goResponseShapeOfFileScopedIn(files, nil, funcName, seen, scope)
+}
+
+// goResponseShapeOfFileScopedIn 是**带声明文件优先**的核心提取器（★ L231 轮 ★）。
+//
+// ★★★ **★ `home` 的语义（★ 关键 ★）★★★：
+//
+//	★ `home != nil` ⇒ ★ 函数**先在 `home` 这个文件里找** ★
+//	★ ⇒ ★ 找不到才退回「整包按名字找」（★ 旧口径 ★）★
+//	★ `home == nil` ⇒ ★ 整包按名字找（★ 旧口径 ★）★★
+func goResponseShapeOfFileScopedIn(files []*ast.File, home *ast.File, funcName string,
+	seen map[string]bool, scope *pathRequest) (goResponseShape, error) {
 	if seen[funcName] {
 		return goResponseShape{}, fmt.Errorf("函数 %s 委托成环（★ 别让它无限跟下去 ★）", funcName)
 	}
@@ -155,27 +301,88 @@ func goResponseShapeOfFile(files []*ast.File, funcName string, seen map[string]b
 	defer delete(seen, funcName)
 
 	// ★ 跨文件找函数（★ L227 轮：★ 单文件找 ⇒ ★ 跨文件的 handler 永远找不到 ★）★★
-	var fn *ast.FuncDecl
-	for _, file := range files {
-		for _, decl := range file.Decls {
-			if d, ok := decl.(*ast.FuncDecl); ok && d.Name.Name == funcName && d.Body != nil {
-				fn = d
-				break
-			}
-		}
-		if fn != nil {
-			break
-		}
-	}
+	// ★ **声明文件优先**（★ L231 轮：★ 同名方法必须落到自己那个文件 ★）★★
+	fn := findFuncDeclIn(files, home, funcName)
 	if fn == nil {
 		return goResponseShape{}, fmt.Errorf("找不到函数 %s（★ 函数改名了？★）", funcName)
+	}
+
+	// ★★★ **★ 路径裁剪（★ L231 轮 ★）★★
+	//
+	// ★ 裁剪后的函数体用一个**影子 FuncDecl** 承载（★ 只换 Body ★）★★
+	// ★ ⇒ ★ 下游所有提取逻辑（★ mapLits／dyn／writeJSONCalls／soleDelegate ★）
+	// ★   ★ **一个字都不用改** ★
+	body := fn.Body
+	if scope != nil {
+		kept := pruneFuncForPath(fn, *scope)
+		body = &ast.BlockStmt{List: kept}
 	}
 
 	// ── 符号表：★ 变量 → 它被赋成的字面量／struct 类型名 ★
 	mapLits := map[string]*ast.CompositeLit{}
 	structLits := map[string]string{}
+	// ★★★ **★ 函数内声明的 struct 类型（★ L231 轮补 ★）★★
+	//
+	// ★ **既有提取器只在**包里**找类型定义（★ `goJSONTagsOfStruct` ★）** ★
+	// ★ ⇒ ★ 函数体内 `type tenantUsage struct { … }` 这种**局部类型** ★
+	// ★   **永远找不到** ⇒ ★ 形状**空** ⇒ ★ 前端声明的键全成「死声明」⇒ ★ **假阳** ★
+	// ★ 实测锚点：★ `admin/usage.go#usageByTenant` 的 `type tenantUsage struct{…}` ★
+	// ★   ⇒ ★ `/api/usage/by-tenant` 的 8 个必填字段全被误判 ★
+	localStructs := map[string]*ast.StructType{}
+	ast.Inspect(body, func(n ast.Node) bool {
+		ts, ok := n.(*ast.TypeSpec)
+		if !ok {
+			return true
+		}
+		st, ok := ts.Type.(*ast.StructType)
+		if !ok {
+			return true
+		}
+		localStructs[ts.Name.Name] = st
+		return true
+	})
 
-	ast.Inspect(fn.Body, func(n ast.Node) bool {
+	// ★★★ **★ `var x SomeStruct` 形态（★ L231 轮补 ★）★★
+	//
+	// ★ **既有提取器只认 `x := …` 赋值**、★ **不认 `var` 声明** ★
+	// ★ ⇒ ★ `var counts FormatAnomalyCounts` 声明出来的响应变量 **解析不出来** ★
+	// ★   ⇒ ★ 门报「响应变量来源解析不出来」⇒ ★ **提取失败**（★ 而不是假红 ★）★
+	// ★ ⇒ ★ 仓内这种形态 **207 处**（★ 生产代码与测试都有 ★）⇒ ★ **是通用盲区** ★
+	// ★ ⇒ ⇒ ★ 本轮补上：★ `var x T` ⇒ ★ x 的类型是 T ★
+	ast.Inspect(body, func(n ast.Node) bool {
+		decl, ok := n.(*ast.DeclStmt)
+		if !ok {
+			return true
+		}
+		gd, ok := decl.Decl.(*ast.GenDecl)
+		if !ok || gd.Tok != token.VAR {
+			return true
+		}
+		for _, spec := range gd.Specs {
+			vs, ok := spec.(*ast.ValueSpec)
+			if !ok {
+				continue
+			}
+			typeName := ""
+			switch t := vs.Type.(type) {
+			case *ast.Ident:
+				typeName = t.Name
+			case *ast.StarExpr:
+				if id, ok := t.X.(*ast.Ident); ok {
+					typeName = id.Name
+				}
+			}
+			if typeName == "" {
+				continue
+			}
+			for _, name := range vs.Names {
+				structLits[name.Name] = typeName
+			}
+		}
+		return true
+	})
+
+	ast.Inspect(body, func(n ast.Node) bool {
 		st, ok := n.(*ast.AssignStmt)
 		if !ok {
 			return true
@@ -202,13 +409,15 @@ func goResponseShapeOfFile(files []*ast.File, funcName string, seen map[string]b
 	})
 
 	// ── 动态写入的 must／may 分析（★ 分支感知 ★）★★
-	dyn := analyzeStmts(fn.Body.List)
+	dyn := analyzeStmts(body.List)
 
-	allCalls := writeJSONCalls(fn)
+	allCalls := writeJSONCallsOf(body)
 	if len(allCalls) == 0 {
 		// ★ 本函数不写响应 ⇒ ★ 跟随唯一的一跳委托（★ `/api/logs` 的形态 ★）
-		if target, ok := soleDelegate(fn, files); ok {
-			return goResponseShapeOfFile(files, target, seen)
+		if target, ok := soleDelegateOf(body, fn, files); ok {
+			// ★ 委托目标**用它自己的声明文件**定位（★ 不用上游那个 home ★）
+			// ★ ⇒ ★ 免得委托目标与上游 handler **同名**时取错 ★
+			return goResponseShapeOfFileScopedIn(files, homeOfFunc(files, target), target, seen, scope)
 		}
 		return goResponseShape{}, fmt.Errorf("%s：函数体内没有 writeJSON、★ 且找不到唯一的一跳委托", funcName)
 	}
@@ -226,21 +435,33 @@ func goResponseShapeOfFile(files []*ast.File, funcName string, seen map[string]b
 	//	  ★ 正常（探测完成）＝ {ok,id,dialable,status,response_time_ms,health_status} ★
 	//	  ★ ⇒ ★ 交集 ＝ {ok,id,dialable} ⇒ ★ `reason`/`detail`/`status` 等**不是必然** ★
 	var sites []*siteFacts
+	// ★ 业务失败信封的键集（★ 2xx ＋ 顶层 `error` 键 ⇒ ★ 见 isBusinessErrorEnvelope ★）
+	var envelopeKeys []string
 	for _, call := range allCalls {
 		kind := writeJSONRespKind(call)
 		if kind == respError {
 			// ★ 4xx/5xx 的响应**不是成功响应形状** ⇒ ★ 完全不参与（★ F2 修 ★）
 			continue
 		}
-		sf, err := siteFactsOf(files, call, dyn, mapLits, structLits, kind)
+		sf, err := siteFactsOf(files, call, dyn, mapLits, structLits, localStructs, kind)
 		if err != nil {
 			return goResponseShape{}, fmt.Errorf("%s：%w", funcName, err)
+		}
+		if kind == respSuccess && isBusinessErrorEnvelope(call, mapLits) {
+			// ★ **状态码 200 但响应体带顶层 `error` 键** ⇒ ★ 那是**业务失败信封** ★
+			// ★ ⇒ ★ 它**不是成功响应形状** ⇒ ★ **不进「必然返回」的交集** ★
+			// ★ ⇒ ★ 但它的键**仍进「可能返回」的并集**（★ 客户端确实能观测到 ★）
+			// ★ ⇒ ★ 所以归「条件」：★ 只在那条失败路径上出现 ★
+			for k := range sf.always {
+				envelopeKeys = append(envelopeKeys, k)
+			}
+			continue
 		}
 		sites = append(sites, sf)
 	}
 	if len(sites) == 0 {
-		return goResponseShape{}, fmt.Errorf("%s：函数体内没有 2xx 的 writeJSON"+
-			"（★ 找到的 %d 处全是错误响应 ★）", funcName, len(allCalls))
+		return goResponseShape{}, fmt.Errorf("%s：函数体内没有 2xx 的成功 writeJSON"+
+			"（★ 找到的 %d 处全是错误响应／业务失败信封 ★）", funcName, len(allCalls))
 	}
 
 	// ★ 跨调用点合并：★ always ＝ **交集**（★ 每条路径都有的键 ★）★
@@ -276,6 +497,12 @@ func goResponseShapeOfFile(files []*ast.File, funcName string, seen map[string]b
 	for k := range conditional {
 		delete(uncertain, k)
 	}
+	// ★ 业务失败信封的键 ⇒ ★ 归「条件」（★ 只在失败那条路径上出现 ★）
+	for _, k := range envelopeKeys {
+		if !always[k] {
+			conditional[k] = true
+		}
+	}
 
 	shape := goResponseShape{Func: funcName}
 	for k := range always {
@@ -296,6 +523,13 @@ func goResponseShapeOfFile(files []*ast.File, funcName string, seen map[string]b
 	sort.Strings(shape.Uncertain)
 	// ★ **各调用点各自的必然键集**（★ 去重、★ 稳定排序 ★）★。
 	shape.Variants = shapeVariants(sites)
+	// ★ 任一调用点的载荷里有「键名判不出来」的写入 ⇒ ★ 形状**不完整** ★
+	for _, sf := range sites {
+		if sf.hasUnknown {
+			shape.DynamicUnknown = true
+			break
+		}
+	}
 	return shape, nil
 }
 
@@ -345,6 +579,14 @@ type siteFacts struct {
 	conditional map[string]bool
 	// uncertain 是**这个调用点上判不了**的键（★ 循环／switch 写入、★ 或状态码判不出来 ★）。
 	uncertain map[string]bool
+	// hasUnknown 是「★ 这个调用的载荷里有**键名判不出来**的写入 ★」。
+	//
+	// ★★★ **★ 为什么要有它（★ L231 轮 ★）★★★：
+	//
+	//	★ `fields[key] = value`（★ key 来自**数据** ★）⇒ ★ 键集合**不完整** ★
+	//	★ ⇒ ★ 我们**看不到**前端声明的某个必填字段是不是正在那堆未知键里 ★
+	//	★ ⇒ ⇒ ★ 「必填越界」与「死声明」**两条都不能判**（★ 不可判定 ≠ 对 ★）★★
+	hasUnknown bool
 }
 
 // siteFactsOf 算**单个 writeJSON 调用点**上的键集三态。
@@ -356,6 +598,7 @@ type siteFacts struct {
 //	★ 判不了 ⇒ ★ 键**全部归「不确定」**（★ 保守：★ 不进「必然」★）
 func siteFactsOf(files []*ast.File, call *ast.CallExpr, dyn *dynFacts,
 	mapLits map[string]*ast.CompositeLit, structLits map[string]string,
+	localStructs map[string]*ast.StructType,
 	kind respKind) (*siteFacts, error) {
 
 	sf := &siteFacts{
@@ -391,7 +634,7 @@ func siteFactsOf(files []*ast.File, call *ast.CallExpr, dyn *dynFacts,
 	case *ast.CompositeLit:
 		if typeName, ok := e.Type.(*ast.Ident); ok {
 			// ★ struct 字面量 ⇒ ★ 取该 struct 的 json tag ★
-			a, c := goJSONTagsOfStruct(files, typeName.Name)
+			a, c := goJSONTagsOfTypeName(files, localStructs, typeName.Name)
 			put(a)
 			putCond(c)
 			return sf, nil
@@ -413,7 +656,7 @@ func siteFactsOf(files []*ast.File, call *ast.CallExpr, dyn *dynFacts,
 		if lit == nil || typeName == "" {
 			return nil, fmt.Errorf("writeJSON 的响应实参是取址表达式、★ 但不是 struct 字面量 ★")
 		}
-		a, c := goJSONTagsOfStruct(files, typeName)
+		a, c := goJSONTagsOfTypeName(files, localStructs, typeName)
 		put(a)
 		putCond(c)
 	case *ast.Ident:
@@ -423,7 +666,7 @@ func siteFactsOf(files []*ast.File, call *ast.CallExpr, dyn *dynFacts,
 		}
 		typeName, isStruct := structLits[e.Name]
 		if isStruct {
-			a, c := goJSONTagsOfStruct(files, typeName)
+			a, c := goJSONTagsOfTypeName(files, localStructs, typeName)
 			put(a)
 			putCond(c)
 		}
@@ -445,6 +688,10 @@ func siteFactsOf(files []*ast.File, call *ast.CallExpr, dyn *dynFacts,
 		for k := range dyn.loop[e.Name] {
 			sf.uncertain[k] = true
 		}
+		// ★ 载荷变量上有「键名判不出来」的写入 ⇒ ★ 这个调用的键集**不完整** ★
+		if dyn.unknown[e.Name] {
+			sf.hasUnknown = true
+		}
 		if !isMap && !isStruct {
 			return nil, fmt.Errorf("writeJSON 的响应变量 %q 的来源解析不出来"+
 				"（★ 既没有 map 字面量赋值、★ 也不是 struct ★）", e.Name)
@@ -454,6 +701,67 @@ func siteFactsOf(files []*ast.File, call *ast.CallExpr, dyn *dynFacts,
 			"（★ 例：响应是函数调用 toProxyNodeView(node) ⇒ ★ 本提取器解析不了 ★）", call.Args[2])
 	}
 	return sf, nil
+}
+
+// isBusinessErrorEnvelope 判断一个 **2xx** 写出调用是不是「业务失败信封」。
+//
+// ★★★ **★ 为什么需要它（★ L231 轮实测撞到的假阳 ★）★★★：
+//
+//	★ 仓里有一批**状态码 200、★ 但响应体带顶层 `error` 键**的失败路径 ★
+//	  ★ 实测锚点：★ `admin/model_name_mapping.go` 的两处查询失败 ★
+//	    ★ `writeJSON(w, http.StatusOK, map[string]any{"items": …, "error": err.Error()})` ★
+//	  ★ 以及 `admin/free_pool_extra.go` 的四处 `{"ok": false, "error": "…"}` ★
+//	    ★ 以及 `admin/models.go`／`admin/routing.go` 各一处 ★
+//	★ ⇒ ★ 它们**不是成功响应形状**（★ 失败路径 ★）⇒ ★ 不该参与「必然返回」的交集 ★
+//	★ ⇒ ★ 否则交集被拉成 `["items","total"]` ⇒ ★ 前端声明的 `page`／`page_size`／
+//	  ★ `page_count` 这些**成功路径才有的键**全被误判成「必填越界」⇒ ★ **假阳** ★
+//
+// ★★★ **★ 判据（★ 保守 ★）★★★：
+//
+//	★ 状态码是 **2xx**（★ 4xx／5xx 本来就不参与 ★）★
+//	★ 且 载荷是**map 字面量**（★ 或绑到 map 字面量的变量 ★）★
+//	★ 且 它的**顶层键集**里有一个 `error` 键 ★
+//	★ ⇒ ★ 判「业务失败信封」⇒ ★ 完全不参与成功形状 ★
+//
+// ★★★ **★ 为什么只认 map 字面量（★ 不认 struct ★）★★★：
+//
+//	★ struct 响应是**显式声明的契约类型**（★ 它的字段名是**设计出来的** ★）★
+//	★ ⇒ ★ 一个带 `error` 字段的 struct 可能是**合法的成功响应**（★ 部分成功语义 ★）★
+//	★ ⇒ ★ 所以**不猜**、★ 只认 map 字面量这种**明显是失败信封的形态** ★
+//
+// ★★★ **★ 诚实边界 ★★★：
+//
+//	★ 本判据是**形态判据**（★ 「2xx ＋ 顶层 `error` 键」★）★
+//	★ ⇒ ★ 若将来出现**成功响应也带顶层 `error` 键**（★ 如「部分成功」语义 ★）★
+//	  ★ ⇒ ★ 会被误判成失败信封 ⇒ ★ **必须改判据**（★ 而不是加例外名单 ★）★★
+func isBusinessErrorEnvelope(call *ast.CallExpr, mapLits map[string]*ast.CompositeLit) bool {
+	if len(call.Args) < 3 {
+		return false
+	}
+	var lit *ast.CompositeLit
+	switch e := call.Args[2].(type) {
+	case *ast.CompositeLit:
+		// ★ struct 字面量（★ 具名或匿名 ★）⇒ ★ 是显式契约类型 ⇒ ★ 不判 ★
+		switch e.Type.(type) {
+		case *ast.Ident, *ast.StructType:
+			return false
+		}
+		lit = e
+	case *ast.Ident:
+		l, ok := mapLits[e.Name]
+		if !ok {
+			return false
+		}
+		lit = l
+	default:
+		return false
+	}
+	for _, k := range compositeLitTopKeys(lit) {
+		if k == "error" {
+			return true
+		}
+	}
+	return false
 }
 
 // respKind 是一个 writeJSON 调用的**响应类别**。
@@ -598,6 +906,19 @@ type dynFacts struct {
 	//	★ ⇒ ★ 于是 `fields` 只剩种子 map 的那几个键 ⇒ ★ 前端声明的必填字段全成「越界」 ★
 	//	★ 实测锚点：★ `admin/user_usage_stats_v2.go#handleUserStatsV2` ★
 	scope rangeScope
+	// unknown 是「★ 键名判不出来 ★」的 map 变量集合（★ varName ⇒ true ★）。
+	//
+	// ★★★ **★ 为什么需要它（★ L231 轮实测撞到的通用缺口 ★）★★★：
+	//
+	//	★ ① `for key, value := range aggregate { fields[key] = value }` ★
+	//	  ★ 其中 `aggregate` 来自 `json.Unmarshal` ⇒ ★ **键集合由数据决定** ★
+	//	★ ② `response["top_"+group] = entries` ★
+	//	  ★ 键名是**拼接**出来的 ⇒ ★ 静态分析**列不出**那些键 ★
+	//	★ ⇒ ★ 这两种写入的键**既不在「必然」、★ 也不在「可能」** ★
+	//	★ ⇒ ★ 而它们**确实存在** ⇒ ★ 前端声明的字段可能**正在其中** ★
+	//	★ ⇒ ⇒ ★ 所以这类响应的键集是**不完整**的 ⇒ ★ 「必填越界」与「死声明」
+	//	  ★ **两条都不适用**（★ 宁可漏判、★ 不可假红 ★）★★
+	unknown map[string]bool
 }
 
 // rangeScope 是「range 键变量 ⇒ 穷尽遍历到的键集合」。
@@ -617,10 +938,11 @@ func (sc rangeScope) with(keyVar string, keys []string) rangeScope {
 
 func newDynFacts() *dynFacts {
 	return &dynFacts{
-		must:  map[string]map[string]bool{},
-		cond:  map[string]map[string]bool{},
-		loop:  map[string]map[string]bool{},
-		scope: rangeScope{},
+		must:    map[string]map[string]bool{},
+		cond:    map[string]map[string]bool{},
+		loop:    map[string]map[string]bool{},
+		scope:   rangeScope{},
+		unknown: map[string]bool{},
 	}
 }
 
@@ -763,6 +1085,13 @@ func mergeBranches(d *dynFacts, thenSet, elseSet *dynFacts) {
 			}
 		}
 	}
+	// ★ 任一臂里「键名判不出来」⇒ ★ 整个响应就判不出来（★ 保守 ★）★★
+	for varName := range thenSet.unknown {
+		d.unknown[varName] = true
+	}
+	for varName := range elseSet.unknown {
+		d.unknown[varName] = true
+	}
 }
 
 // mergeSwitch 合并 switch 各分支的结论。
@@ -822,6 +1151,10 @@ func mergeSwitch(d *dynFacts, sw *ast.SwitchStmt, scope rangeScope) {
 			for k := range keys {
 				d.add(d.loop, varName, k)
 			}
+		}
+		// ★ 任一分支里「键名判不出来」⇒ ★ 整个响应就判不出来（★ 保守 ★）★★
+		for varName := range c.set.unknown {
+			d.unknown[varName] = true
 		}
 	}
 }
@@ -893,6 +1226,10 @@ func mergeExhaustive(d *dynFacts, inner *dynFacts) {
 			d.add(d.loop, varName, k)
 		}
 	}
+	// ★ 循环体里「键名判不出来」⇒ ★ 外层也判不出来（★ 保守 ★）★★
+	for varName := range inner.unknown {
+		d.unknown[varName] = true
+	}
 }
 
 // mergeLoop 合并循环／switch 里的结论（★ 循环可能零次 ⇒ ★ 全部归「不确定」★）。
@@ -911,6 +1248,10 @@ func mergeLoop(d *dynFacts, inner *dynFacts) {
 		for k := range keys {
 			d.add(d.loop, varName, k)
 		}
+	}
+	// ★ 循环体里「键名判不出来」⇒ ★ 外层也判不出来（★ 保守 ★）★★
+	for varName := range inner.unknown {
+		d.unknown[varName] = true
 	}
 }
 
@@ -932,13 +1273,21 @@ func analyzeAssign(d *dynFacts, st *ast.AssignStmt) {
 		}
 		// ★★★ **穷尽 range 的键变量**（★ `fields[key] = v` ★）★★
 		// ★ `key` 是 range 变量 ⇒ ★ 它对应**字面量的全部键** ⇒ ★ 全部必然写入 ★
-		id, ok := idx.Index.(*ast.Ident)
-		if !ok {
-			continue
+		if id, ok := idx.Index.(*ast.Ident); ok {
+			if keys := d.scope[id.Name]; len(keys) > 0 {
+				for _, k := range keys {
+					d.add(d.must, base.Name, k)
+				}
+				continue
+			}
 		}
-		for _, k := range d.scope[id.Name] {
-			d.add(d.must, base.Name, k)
-		}
+		// ★★★ **★ 键名判不出来（★ L231 轮 ★）★★
+		//
+		//	★ 走到这里 ⇒ ★ 下标既不是字面量、★ 也不是穷尽 range 的键变量 ★
+		//	★ ⇒ ★ 那它要么来自**数据**（★ `range aggregate` ★）、★ 要么是**拼接**的 ★
+		//	★ ⇒ ★ 静态分析**列不出**那些键 ⇒ ★ 该响应的键集**不完整** ★
+		//	★ ⇒ ⇒ ★ 标记这个 map 变量「键名判不出来」（★ 不是「没有键」★）★★
+		d.unknown[base.Name] = true
 	}
 }
 
@@ -950,13 +1299,19 @@ func analyzeAssign(d *dynFacts, st *ast.AssignStmt) {
 //	★ 它把活儿交给 `h.listLogs(w, r)` ★
 //	★ ⇒ ★ 只看路由 handler ⇒ ★ 提取出**空键集** ⇒ ★ **看起来像「后端不返回任何字段」** ★
 func soleDelegate(fn *ast.FuncDecl, files []*ast.File) (string, bool) {
+	return soleDelegateOf(fn.Body, fn, files)
+}
+
+// soleDelegateOf 在**任意语句块**里找唯一的一跳委托（★ L231 轮 ★）。
+//
+// ★ ★★ **为什么要有它（★ L231 轮 ★）★★：
+//
+//	★ 路径裁剪产出的「影子 body」里只剩**被选中的那个分支** ★
+//	★ ⇒ ★ 委托候选**天然收窄到一个** ⇒ ★ 委托跟随能穿过分发器 ★
+//	★   ★ （★ `handleFormatAnomalySubrouter` → `handleFormatAnomalyCount` ★）★
+func soleDelegateOf(body *ast.BlockStmt, fn *ast.FuncDecl, files []*ast.File) (string, bool) {
 	// ★ 同文件里、★ 同接收者类型的方法名集合 ★
-	recvType := ""
-	if fn.Recv != nil && len(fn.Recv.List) > 0 {
-		if id, ok := fn.Recv.List[0].Type.(*ast.Ident); ok {
-			recvType = id.Name
-		}
-	}
+	recvType := receiverTypeName(fn)
 	methods := map[string]bool{}
 	for _, file := range files {
 		for _, decl := range file.Decls {
@@ -965,7 +1320,7 @@ func soleDelegate(fn *ast.FuncDecl, files []*ast.File) (string, bool) {
 				continue
 			}
 			if recvType != "" {
-				if id, ok := d.Recv.List[0].Type.(*ast.Ident); !ok || id.Name != recvType {
+				if receiverTypeName(d) != recvType {
 					continue
 				}
 			}
@@ -974,7 +1329,7 @@ func soleDelegate(fn *ast.FuncDecl, files []*ast.File) (string, bool) {
 	}
 	var candidates []string
 	seen := map[string]bool{}
-	ast.Inspect(fn.Body, func(n ast.Node) bool {
+	ast.Inspect(body, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if !ok {
 			return true
@@ -997,10 +1352,57 @@ func soleDelegate(fn *ast.FuncDecl, files []*ast.File) (string, bool) {
 	return candidates[0], true
 }
 
+// receiverTypeName 取一个方法的**接收者类型名**（★ 去掉指针 ★）。
+//
+// ★★★ **★ 为什么必须去掉指针（★ L231 轮实测踩到的真缺陷 ★）★★★：
+//
+//	★ 仓内的方法**全是指针接收者**（★ `func (h *Handler) …` ★）★
+//	★ ⇒ ★ 而 AST 里 `*ast.StarExpr` **不是** `*ast.Ident` ★
+//	★ ⇒ ★ 旧写法只认 `*ast.Ident` ⇒ ★ 指针接收者**取不到类型名** ★
+//	★   ⇒ ★ `recvType` 恒为空串 ⇒ ★ 「同接收者」这个过滤**整个失效** ★
+//	★   ⇒ ★ 候选集合被放大成「包内所有方法名」⇒ ★ 委托跟随**永远不唯一** ★
+//	★     ⇒ ★ L231 轮的锚点 `handleUsageTrendV2` → `writeUsageRankingsV2`
+//	★       **就是被它挡住的**（★ 体内还有 `tr.trendBucketMinutes()` 这个**别的类型**的方法 ★）★
+//
+// ★★★ **★ 修好之后的效果（★ 不只是修一个锚点 ★）★★★：
+//
+//	★ 「同接收者」过滤**真的生效** ⇒ ★ 委托候选**收窄到真正的同族方法** ★
+//	★ ⇒ ★ 分发器裁剪后的「唯一叶子」**能被可靠认出** ★
+func receiverTypeName(fn *ast.FuncDecl) string {
+	if fn == nil || fn.Recv == nil || len(fn.Recv.List) == 0 {
+		return ""
+	}
+	switch t := fn.Recv.List[0].Type.(type) {
+	case *ast.Ident:
+		return t.Name
+	case *ast.StarExpr:
+		if id, ok := t.X.(*ast.Ident); ok {
+			return id.Name
+		}
+	case *ast.IndexExpr:
+		// ★ 泛型接收者（★ `Handler[T]` ★）⇒ ★ 取其基础类型名 ★
+		if id, ok := t.X.(*ast.Ident); ok {
+			return id.Name
+		}
+	}
+	return ""
+}
+
 // writeJSONCalls 取函数体内全部 `writeJSON(...)` 调用（★ 只认成功响应、★ 不认错误路径 ★）。
 func writeJSONCalls(fn *ast.FuncDecl) []*ast.CallExpr {
+	return writeJSONCallsOf(fn.Body)
+}
+
+// writeJSONCallsOf 取一个**语句块**内全部 `writeJSON(...)` 调用。
+//
+// ★ ★★ **为什么要有它（★ L231 轮 ★）★★：
+//
+//	★ 路径裁剪产出的「影子 body」**不是**某个 FuncDecl 的 Body ★
+//	★ ⇒ ★ 提取器必须能对**任意块**取调用点 ★
+//	★ ⇒ ★ 旧签名 `writeJSONCalls(fn)` 保留（★ 供既有测试与调用方 ★）
+func writeJSONCallsOf(body *ast.BlockStmt) []*ast.CallExpr {
 	var out []*ast.CallExpr
-	ast.Inspect(fn.Body, func(n ast.Node) bool {
+	ast.Inspect(body, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if !ok {
 			return true
@@ -1089,6 +1491,25 @@ func stringLitOf(expr ast.Expr) (string, bool) {
 //	★ ⇒ ★ 若按「匿名字段没有 json tag ⇒ 跳过」处理 ⇒ ★ **整组内联键全丢** ★
 //	★ ⇒ ★ 后果是**假红**（★ 门说 Go 不返回、★ 其实返回 ★）★
 //	★ ⇒ ⇒ ★ 嵌入字段必须**递归取其键集** ★
+//
+// goJSONTagsOfTypeName 取一个类型名的 json tag（★ **函数内局部类型优先** ★）。
+//
+// ★★★ **★ 为什么要有它（★ L231 轮实测撞到的通用缺口 ★）★★★：
+//
+//	★ `goJSONTagsOfStruct` 只在**包里**找类型定义 ★
+//	★ ⇒ ★ 函数体内 `type tenantUsage struct { … }` 这种**局部类型** ★
+//	  ★ **永远找不到** ⇒ ★ 形状**空** ⇒ ★ 前端声明的键全成「死声明」⇒ ★ **假阳** ★
+//	★ 实测锚点：★ `admin/usage.go#usageByTenant`（★ `/api/usage/by-tenant` ★）
+//	★ ⇒ ★ 前端 8 个必填字段（★ `tenant_id`／`total_requests` … ★）全被误判 ★
+//	★ ⇒ ⇒ ★ 所以取 tag 前**先查局部类型**、★ 查不到再退回包级查找 ★★★
+func goJSONTagsOfTypeName(files []*ast.File, local map[string]*ast.StructType,
+	typeName string) (always, conditional []string) {
+	if st, ok := local[typeName]; ok {
+		return goJSONTagsOfStructType(files, st, map[string]bool{})
+	}
+	return goJSONTagsOfStruct(files, typeName)
+}
+
 func goJSONTagsOfStruct(files []*ast.File, typeName string) (always, conditional []string) {
 	return goJSONTagsOfStructSeen(files, typeName, map[string]bool{})
 }

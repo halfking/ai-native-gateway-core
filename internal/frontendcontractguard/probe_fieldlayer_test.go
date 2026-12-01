@@ -84,6 +84,8 @@ func TestProbeFieldLayerCoverage(t *testing.T) {
 	var dispatch []string
 	var multis []string
 	var incomplete []string
+	// ★ dynUndecidable 是「★ Go 侧键名动态写入 ⇒ ★ 形状键集不完整 ★」的声明（★ L231 轮 ★）★
+	var dynUndecidable []string
 	pkgCache := map[string]*goPkgIndex{}
 
 	// ★★★ **★ 第一趟：★ 先把每个调用点解析到「哪个 handler」 ★★★（★ L227 轮 ★）★★
@@ -110,7 +112,7 @@ func TestProbeFieldLayerCoverage(t *testing.T) {
 			continue
 		}
 		s.matched++
-		file, ok := idx.declFileOf(matches[0].Handler, dirOf(matches[0].File))
+		file, ok := idx.declFileOfRoute(matches[0], dirOf(matches[0].File))
 		if !ok {
 			continue
 		}
@@ -142,6 +144,13 @@ func TestProbeFieldLayerCoverage(t *testing.T) {
 		// calls 是该声明的**调用点总数**、★ resolved 是**解析出形状**的个数 ★
 		// ★ 两者不等 ⇒ ★ 有一部分调用点我们**看不到**它真正的 handler ★
 		calls, resolved int
+		// dynUnknown 是「★ 至少有一个调用点的 Go 形状**键集不完整** ★」。
+		//
+		// ★ ★★ **★ 为什么单列（★ 而不是混进「不可判定」★）★★**：★
+		//	★ 「调用点没解析全」与「形状解析出来了但**键集不完整**」是**两种病** ★
+		//	★ ⇒ ★ 前者要**修提取器**、★ 后者要**改 Go 代码或人工登记** ★
+		//	★ ⇒ ⇒ ★ 必须**分开报**、★ 否则会误导下一步动作 ★★
+		dynUnknown bool
 	}
 	groups := map[string]*group{}
 	var groupOrder []string
@@ -157,26 +166,59 @@ func TestProbeFieldLayerCoverage(t *testing.T) {
 			}
 			pkgCache[dirOf(rs.file)] = pkg
 		}
-		// ★★★ **★ 路径分发器 ⇒ ★ 形状**不可按端点判定** ★★★（★ L227 轮 ★）★★
+		// ★★★ **★ 路径分发器 ⇒ ★ **按路径裁剪**后取形状（★ L231 轮 ★）★★
 		//
 		//	★ 一个 handler **按 URL 路径分派**到不同分支 ⇒ ★
 		//	★ 从「路由 ⇒ handler」派生出的形状是**分发器自己**的形状 ★
 		//	★ ⇒ ★ 拿它跟某个端点的声明比 ⇒ ★ **必然假阳** ★
-		//	★ ⇒ ⇒ ★ 这类端点单列成「不可判定」、★ **不进差异清单、★ 也不进扩面候选** ★
-		//	★ ⇒ ★ 否则下一轮扩面会把**分发器**当登记源 ⇒ ★ 门就拿错形状对拍了 ★
 		//
-		//	★ ★★ **口径：★ 只判「★ 是否按路径分派 ★」这一条（★ 刻意保守 ★）★★
-		//	★ ⇒ ★ 宁可多剔几个**其实能判**的端点、★ 也不留一个**假阳** ★
-		//	★ ⇒ ★ 「服务几条路径」这个口径**不用**（★ 前缀子路由在前端侧只显一条路径、★
-		//	  ★ 数不出来、★ 而它恰恰是最典型的分发器 ★）★
+		//	★ ★★ **L227 轮的口径：★ 整批剔出判域（★ 宁可漏判、★ 不可假红 ★）** ★★
+		//	★ ★★ **L231 轮的口径：★ 先按路径裁剪、★ 再取形状（★ 把能判的收进判域 ★）** ★★
+		//	★ ⇒ ★ 裁剪后若**仍是多形状** ⇒ ★ 说明这条路径**判不了** ⇒ ★ 归「多形状」桶 ★
+		//	★   （★ 沿 L227 轮口径：★ 「必填越界」**不适用** ★）★
+		//	★ ⇒ ★ 裁剪后若**提取失败** ⇒ ★ 归「不可判定」桶 ★
+		var shape goResponseShape
+		// ★ **声明文件优先**（★ L231 轮：★ `ServeHTTP` 在 `admin` 包里重名 12+ 处 ★）
+		// ★ ⇒ ★ 只按名字找 ⇒ ★ 取到别的端点的函数 ⇒ ★ 形状张冠李戴 ⇒ ★ **假阳** ★
+		home := pkg.fileOf(rs.file)
 		if isPathDispatcher(pkg.list(), rs.handler) {
-			dispatch = append(dispatch, site.file+" :: "+site.iface+" :: "+site.method+" "+site.path+
-				" ⇒ "+rs.file+"#"+rs.handler+"（★ 按路径分派 ⇒ ★ 形状不可按端点判定 ★）")
-			continue
+			// ★ **按具体路径裁剪**（★ 前端路径模板 ⇒ 通配段 ★）★★
+			scoped, err := goResponseShapeOfPathIn(pkg.list(), home, rs.handler, pathRequest{
+				path:   stripQueryTemplate(site.path),
+				method: site.method,
+			})
+			if err != nil {
+				t.Logf("★ ★裁剪后仍提取失败★ %s ⇒ %s#%s：%v", site.path, rs.file, rs.handler, err)
+				continue
+			}
+			shape = scoped
+			if shape.MultiShape() {
+				dispatch = append(dispatch, site.file+" :: "+site.iface+" :: "+site.method+" "+site.path+
+					" ⇒ "+rs.file+"#"+rs.handler+"（★ 按路径裁剪后**仍是多形状** ⇒ ★ 该路径判不了 ★）")
+				continue
+			}
+		} else {
+			var err error
+			shape, err = goResponseShapeOfFilesIn(pkg.list(), home, rs.handler)
+			if err != nil {
+				t.Logf("★ ★提取失败★ %s ⇒ %s#%s：%v", site.path, rs.file, rs.handler, err)
+				continue
+			}
 		}
-		shape, err := goResponseShapeOfFiles(pkg.list(), rs.handler)
-		if err != nil {
-			t.Logf("★ ★提取失败★ %s ⇒ %s#%s：%v", site.path, rs.file, rs.handler, err)
+		// ★★★ **★ Go 侧「键名动态写入」⇒ ★ 形状**不完整** ⇒ ★ 不可判定 ★★★
+		//
+		//	★ `fields[key] = v`（★ key 来自数据 ★）／★ `resp["p_"+x] = v`（★ 键名拼接 ★）★
+		//	★ ⇒ ★ 前端声明的字段**可能正在那堆未知键里** ★
+		//	★ ⇒ ⇒ ★ 「必填越界」与「死声明」**两条都会假红** ⇒ ★ **不判** ★
+		if shape.DynamicUnknown {
+			key := site.file + " :: " + site.iface
+			g := groups[key]
+			if g == nil {
+				g = &group{file: site.file, iface: site.iface}
+				groups[key] = g
+				groupOrder = append(groupOrder, key)
+			}
+			g.dynUnknown = true
 			continue
 		}
 		s.shaped++
@@ -204,6 +246,18 @@ func TestProbeFieldLayerCoverage(t *testing.T) {
 		}
 		req, opt := tsFields(string(fb), g.iface)
 		if len(req) == 0 && len(opt) == 0 {
+			continue
+		}
+		// ★★★ **★ Go 侧「键名动态写入」⇒ ★ 形状**不完整** ⇒ ★ 不可判定 ★★★
+		//
+		//	★ 实测锚点：★ `web/src/api/maas.ts::MaasUsageSummary` ★
+		//	  ★ Go 侧 `admin/maas_usage_v2.go` 把 **SQL 聚合结果**整个搬进响应 map ★
+		//	  ★ ⇒ ★ 键集合由**数据**决定 ⇒ ★ 静态分析列不出来 ★
+		//	★ ⇒ ⇒ ★ 这类声明单列成「键集不完整」⇒ ★ 不进差异清单、★ 也不进扩面候选 ★★
+		if g.dynUnknown {
+			dynUndecidable = append(dynUndecidable, g.file+" :: "+g.iface+
+				"（★ Go 侧存在**键名动态写入**（★ `fields[key]=v`／★ `resp[\"p_\"+x]=v` ★）★"+
+				"⇒ ★ 形状**键集不完整** ★⇒ ★ 「必填越界」与「死声明」**都不适用** ★）")
 			continue
 		}
 		// ★★★ **★ 「不完整」的声明 ⇒ ★ 不可判定 ★★★（★ L227 轮 ★）★★
@@ -351,6 +405,15 @@ func TestProbeFieldLayerCoverage(t *testing.T) {
 	for i, m := range incomplete {
 		if i >= 40 {
 			t.Logf("★ …（还有 %d 条）", len(incomplete)-i)
+			break
+		}
+		t.Logf("★ %s", m)
+	}
+	sort.Strings(dynUndecidable)
+	t.Logf("★ 不可判定（★ Go 侧**键名动态写入** ⇒ ★ 形状键集不完整 ★）：%d", len(dynUndecidable))
+	for i, m := range dynUndecidable {
+		if i >= 40 {
+			t.Logf("★ …（还有 %d 条）", len(dynUndecidable)-i)
 			break
 		}
 		t.Logf("★ %s", m)
