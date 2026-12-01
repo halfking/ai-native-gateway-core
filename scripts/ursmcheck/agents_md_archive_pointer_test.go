@@ -70,13 +70,22 @@ func agentsPointerBlockSpan(arc []string, tag string) (line int, count int, ok b
 	}
 	end := len(arc)
 	for j := idx + 1; j < len(arc); j++ {
-		if agentsPointerHeadRe.MatchString(arc[j]) || strings.HasPrefix(arc[j], "# 追加：") {
+		// ★ 下一个顶层段头、★ 归档批次段头、★ **或【归档指针】行** ★
+		// ⇒ ★ 归档档尾部那份【归档指针】副本（★ 指针区 ★）**不属于任何块** ★
+		// ⇒ ★ 不把它算进上一块的正文行数 ★
+		if agentsPointerHeadRe.MatchString(arc[j]) ||
+			strings.HasPrefix(arc[j], "# 追加：") ||
+			strings.HasPrefix(arc[j], "> 【归档指针】") {
 			end = j
 			break
 		}
 	}
 	// ★ 块在档末时：★ 文件末尾换行会多切出一个空串、★ 那不是一行正文 ⇒ 不计 ★
 	if end == len(arc) && end > 0 && arc[end-1] == "" {
+		end--
+	}
+	// ★ 块尾的**空行**是分隔符、★ 不是正文 ⇒ 不计 ★
+	for end > idx+1 && strings.TrimSpace(arc[end-1]) == "" {
 		end--
 	}
 	return idx + 1, end - idx, true
