@@ -99,9 +99,10 @@ func TestGatewayLLMClient_RecordsFinishReasonPerPrompt(t *testing.T) {
 // 永不留存的记录** ⇒ ⇒ 长生命周期进程内**无上界增长**（只有进程重启才释放）。
 //
 // ⇒ ★ 三个判据：
-//   ① **同键重复写入就地更新、不占新槽位**（★ 「最近一次」这个语义靠它保住 ★）；
-//   ② 写入超过容量 ⇒ **最老的被淘汰**、**最新的还在**；
-//   ③ **条目总数不超容量**（★ 这条才是「有界」本身 ★）。
+//
+//	① **同键重复写入就地更新、不占新槽位**（★ 「最近一次」这个语义靠它保住 ★）；
+//	② 写入超过容量 ⇒ **最老的被淘汰**、**最新的还在**；
+//	③ **条目总数不超容量**（★ 这条才是「有界」本身 ★）。
 func TestFinishReasonStore_IsBounded(t *testing.T) {
 	var s finishReasonStore
 
@@ -206,4 +207,148 @@ func TestNoteFinishReason_RecordedOrInferredHonestly(t *testing.T) {
 // 生产客户端必须真的实现了那个可选扩展（此前它从未实现 ⇒ 读数恒空）。
 func TestGatewayLLMClient_ImplementsFinishReasonExtension(t *testing.T) {
 	var _ finishReasonForCaller = (*GatewayLLMClient)(nil)
+}
+
+// ── 2026-12-01 分析 key 回退（211 生产事故轮）──────────────────────────
+// 场景：env 主 key 被端点拒（401/403）⇒ 换 FallbackKeyProvider 的备选 key 重试；
+// 成功 ⇒ 粘性切换；备选也被拒 ⇒ 双双报错并解除粘性；非认证失败不触发回退。
+
+type stubFallbackProvider struct {
+	key      string
+	calls    int
+	rejected []string
+}
+
+func (s *stubFallbackProvider) FallbackAnalysisKey() string {
+	s.calls++
+	return s.key
+}
+
+func (s *stubFallbackProvider) MarkFallbackRejected(key string) {
+	s.rejected = append(s.rejected, key)
+}
+
+const okAnalysisBody = `{"choices":[{"message":{"content":"{\"root_cause\":\"ok\"}"},"finish_reason":"stop"}],"usage":{"total_tokens":7}}`
+
+// 腿①：主 key 401 ⇒ 回退成功，且请求用的是备选 key；第二次调用直接走备选（粘性）。
+func TestGatewayLLMClient_FallbackOn401AndSticky(t *testing.T) {
+	var authHeaders []string
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		auth := r.Header.Get("Authorization")
+		authHeaders = append(authHeaders, auth)
+		if auth == "Bearer primary-key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = io.WriteString(w, `{"error":{"code":"authentication_required"}}`)
+			return
+		}
+		_, _ = io.WriteString(w, okAnalysisBody)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(handler))
+	t.Cleanup(srv.Close)
+	c := NewGatewayLLMClient("glm-5.3-flash", "/chat/completions", "primary-key", srv.URL)
+	c.SetTimeout(10 * time.Second)
+	p := &stubFallbackProvider{key: "fallback-key"}
+	c.SetFallbackKeyProvider(p)
+
+	if _, _, err := c.Analyze(context.Background(), "p1"); err != nil {
+		t.Fatalf("第一次（回退后）不应报错：%v", err)
+	}
+	if _, _, err := c.Analyze(context.Background(), "p2"); err != nil {
+		t.Fatalf("第二次（粘性备选）不应报错：%v", err)
+	}
+	if len(authHeaders) != 3 { // p1: primary(401)+fallback(200)，p2: fallback(200)
+		t.Fatalf("请求数应为 3（主401+备200+粘性200），实得 %d：%v", len(authHeaders), authHeaders)
+	}
+	if authHeaders[0] != "Bearer primary-key" || authHeaders[1] != "Bearer fallback-key" || authHeaders[2] != "Bearer fallback-key" {
+		t.Fatalf("key 切换序列不对：%v", authHeaders)
+	}
+	// 粘性态下仍会向 provider 取 key 值（客户端只存「用哪个」不存备选明文），
+	// 但不会再发主 key 的 401 请求（请求数 3 已经证明了这一点）。
+	if p.calls < 1 {
+		t.Fatalf("provider 至少应被调用一次，实调 %d 次", p.calls)
+	}
+}
+
+// 腿②：备选也被拒 ⇒ 双错报出、粘性解除、MarkFallbackRejected 被回调。
+func TestGatewayLLMClient_FallbackAlsoRejected(t *testing.T) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"error":{"code":"authentication_required"}}`)
+	}
+	c := newGatewayClientForTest(t, handler)
+	p := &stubFallbackProvider{key: "fallback-key"}
+	c.SetFallbackKeyProvider(p)
+
+	_, _, err := c.Analyze(context.Background(), "p")
+	if err == nil || !strings.Contains(err.Error(), "primary and fallback") {
+		t.Fatalf("双 key 皆拒 ⇒ 应报双错，实得：%v", err)
+	}
+	if len(p.rejected) != 1 || p.rejected[0] != "fallback-key" {
+		t.Fatalf("MarkFallbackRejected 应被回调一次，实得：%v", p.rejected)
+	}
+	// （粘性解除后的选择顺序由腿①与腿⑤共同钉住：粘性态被清掉 ⇒ 下次从主 key 重新起步。）
+}
+
+// 腿③：非认证失败（500/网络）不触发回退——provider 不应被调用。
+func TestGatewayLLMClient_NoFallbackOnServerError(t *testing.T) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = io.WriteString(w, `{"error":"boom"}`)
+	}
+	c := newGatewayClientForTest(t, handler)
+	p := &stubFallbackProvider{key: "fallback-key"}
+	c.SetFallbackKeyProvider(p)
+
+	_, _, err := c.Analyze(context.Background(), "p")
+	if err == nil || !strings.Contains(err.Error(), "status 500") {
+		t.Fatalf("应报 500，实得：%v", err)
+	}
+	if p.calls != 0 {
+		t.Fatalf("500 不该触发回退（provider 被调了 %d 次）", p.calls)
+	}
+}
+
+// 腿④：provider 返回空串 ⇒ 跳过回退、原样返回主错误。
+func TestGatewayLLMClient_EmptyFallbackSkips(t *testing.T) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"error":{"code":"forbidden"}}`)
+	}
+	c := newGatewayClientForTest(t, handler)
+	p := &stubFallbackProvider{key: ""}
+	c.SetFallbackKeyProvider(p)
+
+	_, _, err := c.Analyze(context.Background(), "p")
+	if err == nil || !strings.Contains(err.Error(), "status 403") {
+		t.Fatalf("应保留主错误（403），实得：%v", err)
+	}
+}
+
+// 腿⑤：主 key 未配置但备选可用 ⇒ 直接用备选（不报「key not configured」）。
+func TestGatewayLLMClient_PrimaryMissingUsesFallback(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer fallback-key" {
+			t.Errorf("应直接用备选 key，实得 %q", r.Header.Get("Authorization"))
+		}
+		_, _ = io.WriteString(w, okAnalysisBody)
+	}))
+	t.Cleanup(srv.Close)
+	c := NewGatewayLLMClient("glm-5.3-flash", "/chat/completions", "", srv.URL)
+	c.SetFallbackKeyProvider(&stubFallbackProvider{key: "fallback-key"})
+	if _, _, err := c.Analyze(context.Background(), "p"); err != nil {
+		t.Fatalf("主缺备在 ⇒ 应成功：%v", err)
+	}
+}
+
+// 负控：摘掉回退（不注入 provider）⇒ 401 原样返回（旧行为，证明回退逻辑是真加的）。
+func TestGatewayLLMClient_NegativeControl_NoProviderKeepsOldBehavior(t *testing.T) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"error":{"code":"authentication_required"}}`)
+	}
+	c := newGatewayClientForTest(t, handler)
+	_, _, err := c.Analyze(context.Background(), "p")
+	if err == nil || !strings.Contains(err.Error(), "status 401") {
+		t.Fatalf("无 provider 时 401 应原样返回，实得：%v", err)
+	}
 }
