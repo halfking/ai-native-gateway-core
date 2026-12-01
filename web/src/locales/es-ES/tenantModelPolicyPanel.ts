@@ -42,8 +42,13 @@ export default {
 
   dialog: {
     title: 'Agregar modelo denegado',
-    hint: 'Ingrese canonical_name a continuación (debe coincidir con la tabla models_canonical).',
-    canonicalName: 'canonical_name',
+    hint: 'Seleccione varios modelos del catálogo para agregarlos en lote; los modelos que no estén en el catálogo pueden ingresarse manualmente abajo (debe coincidir con la tabla models_canonical).',
+    pickModels: 'Seleccionar modelos',
+    pickPlaceholder: 'Haga clic para elegir del catálogo de modelos (selección múltiple)…',
+    pickTitle: 'Elegir modelos a denegar',
+    pickedCount: '{count} seleccionados para agregar',
+    pickedAllCovered: 'Todos los modelos elegidos ya están cubiertos — no hay nada nuevo que agregar',
+    canonicalName: 'Entrada manual',
     canonicalNamePlaceholder: 'ej. minimax-m3',
     checkButton: 'Validar',
     checkSuccess: '✓ Encontrado en models_canonical (family={family}, modality={modality})',
@@ -57,14 +62,24 @@ export default {
 
   confirm: {
     softDelete: '¿Confirmar eliminación lógica de la política {name}? (Recuperable)',
+    batchDeleteCount: '{count} modelos seleccionados',
+  },
+
+  batch: {
+    selectedCount: '{count} políticas seleccionadas',
+    deleteSelected: 'Eliminar selección',
+    clearSelection: 'Limpiar selección',
+    selectAll: 'Seleccionar todo (excluye eliminados)',
+    deleting: 'Eliminando…',
   },
 
   error: {
     loadFailed: 'No se pudo cargar la política de modelos del inquilino. Vuelva a intentarlo.',
     checkFailed: 'No se pudo completar la validación. Vuelva a intentarlo.',
-    canonicalNameRequired: 'canonical_name es obligatorio',
+    canonicalNameRequired: 'Elija un modelo arriba o ingrese un canonical_name manualmente',
     createFailed: 'No se pudo crear la política de modelos del inquilino. Vuelva a intentarlo.',
     deleteFailed: 'No se pudo eliminar la política de modelos del inquilino. Vuelva a intentarlo.',
     restoreFailed: 'No se pudo restablecer la política de modelos del inquilino. Vuelva a intentarlo.',
+    batchPartialFailed: 'Algunas operaciones fallaron: {detail}',
   },
 }

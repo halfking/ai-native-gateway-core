@@ -149,6 +149,7 @@ export default {
     loadStatsFailed: 'No se pudo cargar las estadísticas de usuarios. Vuelva a intentarlo.',
     statsTab: 'Estadísticas',
     keysTab: 'Claves API',
+    policiesTab: 'Control de modelos',
     keysCount: '{count} clave(s) en total',
     createKey: 'Emitir clave',
     createKeyTitle: 'Emitir una clave para este usuario',

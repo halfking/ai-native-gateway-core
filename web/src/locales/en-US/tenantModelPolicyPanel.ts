@@ -42,8 +42,13 @@ export default {
 
   dialog: {
     title: 'Add Denied Model',
-    hint: 'Enter canonical_name below (must match models_canonical table).',
-    canonicalName: 'canonical_name',
+    hint: 'Pick multiple models from the catalog for batch add; models not in the catalog can be entered manually below (must match models_canonical table).',
+    pickModels: 'Select Models',
+    pickPlaceholder: 'Click to pick from the model catalog (multi-select)…',
+    pickTitle: 'Select Models to Deny',
+    pickedCount: '{count} selected to add',
+    pickedAllCovered: 'All picked models are already covered — nothing new to add',
+    canonicalName: 'Manual Entry',
     canonicalNamePlaceholder: 'e.g. minimax-m3',
     checkButton: 'Validate',
     checkSuccess: '✓ Found in models_canonical (family={family}, modality={modality})',
@@ -57,14 +62,24 @@ export default {
 
   confirm: {
     softDelete: 'Confirm soft delete policy {name}? (Recoverable)',
+    batchDeleteCount: '{count} models selected',
+  },
+
+  batch: {
+    selectedCount: '{count} policies selected',
+    deleteSelected: 'Delete Selected',
+    clearSelection: 'Clear Selection',
+    selectAll: 'Select all (excludes deleted)',
+    deleting: 'Deleting…',
   },
 
   error: {
     loadFailed: 'The tenant model policy could not be loaded. Please retry.',
     checkFailed: 'The validation could not be completed. Please retry.',
-    canonicalNameRequired: 'canonical_name is required',
+    canonicalNameRequired: 'Pick a model above, or enter a canonical_name manually',
     createFailed: 'The tenant model policy could not be created. Please retry.',
     deleteFailed: 'The tenant model policy could not be deleted. Please retry.',
     restoreFailed: 'The tenant model policy could not be restored. Please retry.',
+    batchPartialFailed: 'Some operations failed: {detail}',
   },
 }
