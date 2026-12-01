@@ -33,42 +33,42 @@ import type { CorrectionStat, TaskProfileSuggestion } from './taskProfile'
 // 夹具 —— 逐字抄自后端源码，**不得**用被测常量造
 // ═══════════════════════════════════════════════════════════════════════════
 
-/** registry.go:39 architecture（tier-a / [tier-b] / 0.70）。 */
+/** taskprofile/registry.go:39 architecture（tier-a / [tier-b] / 0.70）。 */
 const PROFILE_ARCHITECTURE = {
   task_type: 'architecture',
   preferred_tier: 'tier-a',
   fallback_tiers: ['tier-b'],
   min_confidence: 0.7,
 }
-/** registry.go:41 debugging（tier-a / [tier-b] / 0.65）—— 全表最低阈值。 */
+/** taskprofile/registry.go:41 debugging（tier-a / [tier-b] / 0.65）—— 全表最低阈值。 */
 const PROFILE_DEBUGGING = {
   task_type: 'debugging',
   preferred_tier: 'tier-a',
   fallback_tiers: ['tier-b'],
   min_confidence: 0.65,
 }
-/** registry.go:42 coding（tier-b / [tier-a, tier-c] / 0.75）—— 恰在 0.75 这条线上。 */
+/** taskprofile/registry.go:42 coding（tier-b / [tier-a, tier-c] / 0.75）—— 恰在 0.75 这条线上。 */
 const PROFILE_CODING = {
   task_type: 'coding',
   preferred_tier: 'tier-b',
   fallback_tiers: ['tier-a', 'tier-c'],
   min_confidence: 0.75,
 }
-/** registry.go:45 devops（tier-c / [tier-b] / 0.80）。 */
+/** taskprofile/registry.go:45 devops（tier-c / [tier-b] / 0.80）。 */
 const PROFILE_DEVOPS = {
   task_type: 'devops',
   preferred_tier: 'tier-c',
   fallback_tiers: ['tier-b'],
   min_confidence: 0.8,
 }
-/** registry.go:46 documentation（tier-c / **[]** / 0.85）—— 空 fallback 的那两个之一。 */
+/** taskprofile/registry.go:46 documentation（tier-c / **[]** / 0.85）—— 空 fallback 的那两个之一。 */
 const PROFILE_DOCUMENTATION = {
   task_type: 'documentation',
   preferred_tier: 'tier-c',
   fallback_tiers: [],
   min_confidence: 0.85,
 }
-/** registry.go:53 chat（tier-b / [tier-a] / 0.80）—— V2 legacy。 */
+/** taskprofile/registry.go:53 chat（tier-b / [tier-a] / 0.80）—— V2 legacy。 */
 const PROFILE_CHAT = {
   task_type: 'chat',
   preferred_tier: 'tier-b',

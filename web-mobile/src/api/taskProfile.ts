@@ -51,7 +51,7 @@ import { req, type RequestOptions } from './client'
  *         "task_types": TaskTypes(),  "profiles": views,
  *     })
  *     ```
- *     ⇒ ★ `schema_version` 是**编译期常量** `SchemaVersion = 1`（`registry.go:25`）⇒ 值域单点。
+ *     ⇒ ★ `schema_version` 是**编译期常量** `SchemaVersion = 1`（`taskprofile/registry.go:25`）⇒ 值域单点。
  *
  * (4) ★★★★★ **`profiles` 被强制非 nil**（`:160` `make([]profileView, 0, len(profiles))`）
  *     ⇒ ⇒ **空档案集是 `[]` 不是 `null`** —— 与 §11.133 那个「零行即 `null`」正好相反。
@@ -158,7 +158,7 @@ export const TASK_PROFILE_CORRECTION_ESCALATION_RATE = 0.3
 export const TASK_PROFILE_CORRECTION_MIN_SAMPLES = 5
 export const TASK_PROFILE_ESCALATION_MIN_CONFIDENCE_BUMP = 0.05
 
-/** ★★ (3) `SchemaVersion = 1`（`registry.go:25`），编译期常量。 */
+/** ★★ (3) `SchemaVersion = 1`（`taskprofile/registry.go:25`），编译期常量。 */
 export const TASK_PROFILE_SCHEMA_VERSION = 1
 
 // ── 类型 ─────────────────────────────────────────────────────────────────────

@@ -35,12 +35,12 @@ import {
  * 后端：`taskprofile/handler.go:128-136`（**第七种注册形态：方法内嵌路由模式 + 跨包**）
  * + `:141-180`（handleProfile）+ `:155-159`（profileView 匿名内嵌 ⇒ JSON 扁平）
  * + `taskprofile/suggest.go:45-105`（Suggest / escalateTier）+ `corrections.go:131-163`（Stats）
- * + `registry.go:25 :98-106 :128-136`，由 `admin/handler.go:1842` 用 `admin` 挂载。
+ * + `taskprofile/registry.go:25 :98-106 :128-136`，由 `admin/handler.go:1842` 用 `admin` 挂载。
  *
  * 重点是源文件头写明的十二件事 (1)…(12)。带 ★ 的自校验判据都能被变异打掉。
  * ⚠️ 全部用例标题**字面量**写（不用 `it.each`）—— 变异 harness 靠标题取锚点。
  * ⚠️ 所有「逐个都要检查」的循环都刻意用**字面量数组**，不用被测常量。
- * ⚠️ 夹具逐字照抄 `registry.go:39-44` 的内置档案与 `suggest.go` 的升级逻辑。
+ * ⚠️ 夹具逐字照抄 `taskprofile/registry.go:39-44` 的内置档案与 `suggest.go` 的升级逻辑。
  */
 
 const fetchMock = vi.fn()
@@ -64,11 +64,11 @@ function del(obj: Record<string, unknown>, key: string): Record<string, unknown>
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 夹具：逐字照抄 registry.go:39-44 与 suggest.go 的升级规则
+// 夹具：逐字照抄 taskprofile/registry.go:39-44 与 suggest.go 的升级规则
 // ═══════════════════════════════════════════════════════════════════════════
 
 /**
- * ★ 内置档案「debugging」（照抄 `registry.go:41`）：
+ * ★ 内置档案「debugging」（照抄 `taskprofile/registry.go:41`）：
  * `PreferredTier: TierA, FallbackTiers: []string{TierB}, MinConfidence: 0.65`
  * ★ 它已在顶格 ⇒ 即便满足升级条件，`escalatedTier('tier-a')` 也是 `tier-a`（原地不动）。
  */
@@ -90,7 +90,7 @@ function debuggingEntryOf(over: Record<string, unknown> = {}): Record<string, un
   }
 }
 
-/** ★ 内置档案「coding」（照抄 `registry.go:42`）：tier-b ⇒ 升级后是 tier-a。 */
+/** ★ 内置档案「coding」（照抄 `taskprofile/registry.go:42`）：tier-b ⇒ 升级后是 tier-a。 */
 function codingEntryOf(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     task_type: 'coding',
@@ -212,7 +212,7 @@ describe('任务档案 · 常量与路径', () => {
     expect(TASK_PROFILE_ESCALATION_MIN_CONFIDENCE_BUMP).toBe(0.05)
   })
 
-  it('schema_version 是编译期常量 1（registry.go:25）', () => {
+  it('schema_version 是编译期常量 1（taskprofile/registry.go:25）', () => {
     expect(TASK_PROFILE_SCHEMA_VERSION).toBe(1)
   })
 })
@@ -344,7 +344,7 @@ describe('任务档案 · 顶层缺键与类型', () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe('任务档案 · profile 的恒在键', () => {
-  it('完整的 debugging 档案通过（registry.go:41）', () => {
+  it('完整的 debugging 档案通过（taskprofile/registry.go:41）', () => {
     const e = unwrapTaskProfileEntry(debuggingEntryOf(), 'r')
     expect(e.preferred_tier).toBe('tier-a')
     expect(e.fallback_tiers).toEqual(['tier-b'])
