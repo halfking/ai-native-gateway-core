@@ -147,7 +147,15 @@ describe('delete 是软删 —— 行还在，只是过期了', () => {
     expect(isExpired({ ...OVERRIDE, expires_at: undefined })).toBe(false)
   })
   it('未来时间 ⇒ 未过期', () => {
-    expect(isExpired({ ...OVERRIDE, expires_at: '2026-12-01T00:00:00Z' })).toBe(false)
+    // ★ ★ 2026-12-01 L232 轮实测修（★ 前端 vitest 快门第一轮就抓到它 ★）：
+    //   ★ 原写法**硬编码** `2026-12-01T00:00:00Z` 当作「未来」、★ 且**不传 now**
+    //   ⇒ ★ `isExpired` 用**默认的 `Date.now()`** ⇒ ★ **到了 2026-12-01 当天
+    //   ★ 这个「未来」就变成了「过去」** ⇒ ★ 用例当天变红（★ 实测：`expected
+    //   ★ true to be false` ★）⇒ ★ **一颗定时炸弹** ★
+    // ★ 修法：★ **显式传 now**（★ 与上面那条「已过期」用例**同款手法** ★）
+    //   ⇒ ★ 本用例**不再依赖「今天是哪一天」** ⇒ ★ 永不变红 ★
+    const now = Date.parse('2026-10-07T00:00:00Z')
+    expect(isExpired({ ...OVERRIDE, expires_at: '2026-12-01T00:00:00Z' }, now)).toBe(false)
   })
 })
 
