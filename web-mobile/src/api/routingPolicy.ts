@@ -68,7 +68,7 @@ import { req, type RequestOptions } from './client'
  *
  * (5) ★★★★ **`policy` / `featured` / `scoring-weights` 三个都硬编码 `tenant_id = 'default'`。**
  *      `routing.go:2529` / `:2592` / `:4038`。
- *      ⇒ ★ 对照第四个端点：`featured-models` 走 `EffectiveTenantIDAll(r)`（`context.go:69`），
+ *      ⇒ ★ 对照第四个端点：`featured-models` 走 `EffectiveTenantIDAll(r)`（`routingopt/context.go:69`），
  *        tenant_admin 拿自己的租户、super_admin 拿全租户合计 ⇒ **它才是对的**。
  *      ⇒ 「同一个前缀下不同端点有不同隔离口径」—— 本仓第四次出现（对比第七十三批、
  *        第七十五批、第七十六批都是**全族都不隔离**，这里是**同族两个口径**）。

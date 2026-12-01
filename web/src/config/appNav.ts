@@ -118,7 +118,7 @@ export const NAV_PRIMARY_ITEMS: NavItem[] = [
   //     拿它当「以后还能临时藏一下」的正式开关 —— 而 2026-11-17 那次「暂时隐藏」
   //     正是这么来的（藏了一天 ⇒ 就要再藏 ⇒ 又要恢复）。⇒ 没有第二消费者的
   //     布尔闸门不是资产，是负债：它把「一次决定」伪装成「一个机制」。
-  { path: '/live2', labelKey: 'nav.item.liveStageTree', icon: '🌲', platformOps: true, exact: true },
+  { path: '/live2', labelKey: 'nav.item.liveStageTree', icon: '🌲', platformOps: true, userFacing: true, exact: true },
 ]
 
 /**
@@ -228,7 +228,7 @@ export const NAV_GROUPS: NavGroup[] = [
       //   ② 其余管理工具（凭据监控/自动路由闭环/供应商控制台/用量趋势/FreeLLM）
       //     加 management 或维持原有闸。
       { path: '/models', labelKey: 'nav.item.models', icon: '🏷️', platformOps: true, hideForTenant: true, userFacing: true },
-      { path: '/routing-v2', labelKey: 'nav.item.routingOverview', icon: '🗺️', super: true, hideForTenant: true, exact: true, userFacing: true },
+      { path: '/routing-v2', labelKey: 'nav.item.routingOverview', icon: '🗺️', hideForTenant: true, exact: true, userFacing: true },
       { path: '/routing-v2/credentials', labelKey: 'nav.item.credentialMonitor', icon: '📊', management: true },
       // 2026-10-02 整合轮：原四项（人工标注/标注统计/任务档案/路由调参）收敛
       // 为 AUTO 路由闭环统一工作台。标注两页签全员可用；任务档案/调参审批
@@ -246,7 +246,7 @@ export const NAV_GROUPS: NavGroup[] = [
       // ★ 2026-11-27：用量趋势对非管理员放开（owner 指令）；核心数据链
       //   /api/usage/v2/* 走 requestStatsV2Scope 三档收窄（user=本人），
       //   零后端改动。侧栏供应商/密钥下拉 403 时前端容错隐藏（本轮补）。
-      { path: '/admin/usage-trends', labelKey: 'nav.item.usageTrends', icon: '📈', super: true, hideForTenant: true, userFacing: true },
+      { path: '/admin/usage-trends', labelKey: 'nav.item.usageTrends', icon: '📈', hideForTenant: true, userFacing: true },
       // 2026-11-04 W1-T1：/pricing、/model-pricing、/admin/reconciliation 迁入
       // 「运营管理」组（operations，见上）—— path 不变，仅组归属变化。
       // 2026-11-02 S0：免费资源/免费发现归档 → 外链免费节点（统一走网关会话 auth_request）
@@ -272,7 +272,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { path: '/tenants', labelKey: 'nav.item.tenants', icon: '🏢', super: true, hideForTenant: true },
       // 三级配额制（2026-11-27）：组织管理入口（列表 /orgs；详情 /orgs/:id 不挂菜单）。
       { path: '/orgs', labelKey: 'nav.item.orgs', icon: '🏛️', super: true, hideForTenant: true },
-      { path: '/users', labelKey: 'nav.item.users', icon: '👤' },
+      { path: '/users', labelKey: 'nav.item.users', icon: '👤', management: true },
       { path: '/keys', labelKey: 'nav.item.keys', icon: '🔑' },
       { path: '/key-applications', labelKey: 'nav.item.keyApplications', icon: '📬', super: true, hideForTenant: true },
       { path: '/audit-logs', labelKey: 'nav.item.auditLogs', icon: '📋', super: true, hideForTenant: true },
@@ -292,9 +292,9 @@ export const NAV_GROUPS: NavGroup[] = [
       //   「我的会话」（i18n 键 nav.item.sessionAnalyticsUsers 的值本轮更新）。
       //   数据面三档收窄已就绪（v2/users、overview 排行卡 user 档 403 是
       //   后端既有闸；本轮 overview 对 user 放开属 owner 决策项，先收菜单）。
-      { path: '/my/sessions', labelKey: 'nav.item.mySessions', icon: '🗂️', management: true },
-      { path: '/my/usage', labelKey: 'nav.item.myUsage', icon: '📈', management: true },
-      { path: '/request-logs', labelKey: 'nav.item.requestLogs', icon: '📋' },
+      { path: '/my/sessions', labelKey: 'nav.item.mySessions', icon: '🗂️', userFacing: true },
+      { path: '/my/usage', labelKey: 'nav.item.myUsage', icon: '📈', userFacing: true },
+      { path: '/request-logs', labelKey: 'nav.item.requestLogs', icon: '📋', userFacing: true },
       { path: '/dispatch/waterfall', labelKey: 'nav.item.dispatchWaterfall', icon: '📊', platformOps: true, hideForTenant: true, management: true },
       { path: '/admin/turns', labelKey: 'nav.item.turns', icon: '🔄', super: true, hideForTenant: true, management: true },
       // 2026-10-01 R85-C P1：会话聚合观测「可交付未交付」——
