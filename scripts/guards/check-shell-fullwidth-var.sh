@@ -82,25 +82,116 @@ _is_unbound() { printf '%s' "$1" | LC_ALL=C grep -qE 'pm[^ -~]'; }
 
 # 探针：先证明本门自己会咬（否则「0 命中」分不清是真干净还是门失效了）。
 #
-# ★★ 2026-10-22 订正：探针改用**全角左括号**（真实缺陷里最常见的一种，
-#   且**旧探针用的全角逗号恰恰是最罕见的一种**）⇒
-#   探针覆盖的是「本轮实测会咬」的那一类，而不是「旧判据自认会咬」的那一类。
-probe_out=$(LC_ALL=en_US.UTF-8 bash -c 'set -u; pm=X; printf "%s" "（$pm'"$(printf '\xef\xbc\x88')"'y）"' 2>&1 >/dev/null || true)
-if ! _is_unbound "$probe_out"; then
-  echo "ABORT: 探针未复现，本 bash 的行为已变或规则已失效，结论不可信" >&2
-  echo "       （探针用的是全角左括号 U+FF08，且显式 LC_ALL=en_US.UTF-8）" >&2
-  echo "       probe stderr: ${probe_out}" >&2
-  exit 2
+# ★★★★ 2026-12-01 L228 轮重写：★ 探针从「写死一种形态 ＋ 一个 locale ＋ PATH 里的
+#   bash」改成「★ 按仓内脚本**实际使用的解释器** × locale × 标点形态**逐个自证** ★」
+#   ⇒ ⇒ 并新增**第三种结论**：「**不适用**」（★ 独立退出码 3 ★）。
+#
+# ★ 起因（本轮实测矩阵，★ 全部实测）：★ 「哪种全角标点会被并入变量名」
+#   **同时取决于 bash 版本与 locale**：
+#     · bash 3.2（★ macOS 系统 bash ★）＋ UTF-8 locale ⇒ **复现**（吞并任意非 ASCII 字节）
+#     · bash 3.2 ＋ LC_ALL=C ⇒ **不复现**
+#     · bash 5.3 ＋ 任何 locale ⇒ **不复现**
+#   ⇒ ⇒ ★ 原探针写死 `LC_ALL=en_US.UTF-8 bash -c …` ⇒ ★ 它取的是 **PATH 里的 bash**
+#     ⇒ ★ 本机 PATH 里若先命中 homebrew bash 5 ⇒ **探针必不复现** ⇒ ★ 门直接 ABORT
+#     ⇒ ⇒ ★★ **⇒ 「门是活的还是死的」取决于 PATH ⇒ ⇒ 结论随环境漂移 ★★**
+#   ⇒ ⇒ ★ 而仓内脚本**真实用哪个 bash 是由 shebang 决定的**
+#     （★ 本轮实测：★ 96 个 `#!/bin/bash` ＋ 90 个 `#!/usr/bin/env bash` ＋ 2 个 `#!/bin/sh` ★）
+#     ⇒ ⇒ ★★ **⇒ 探针必须按 shebang 对应的解释器自证 ★★**
+#     （★ macOS 上 `#!/bin/bash` ⇒ 3.2 ⇒ **该形态在仓内 96 个脚本上是真隐患** ★）
+#
+# ★★ 三种结论（★ 本轮起显式区分、★ 不许混读 ★）：
+#   exit 0 = 扫过、没发现新增站点（★ 绿 ★）
+#   exit 1 = 发现新增/超量站点（★ 红 ★）
+#   exit 2 = 门自己不可信（★ ABORT：扫描器自检失败／ASCII 对照也炸 ★）
+#   exit 3 = **本机不适用**（★ 目标解释器全都不具备该形态 ⇒ 该门在本机没有适用对象 ★）
+#     ⇒ ★★ **「不适用」既不是「通过」也不是「失败」★★ ⇒  调用方必须显式处理它
+#        （★ Makefile 放行并打印说明、★ Go 侧记 skip-with-reason ★）⇒
+#        ★ **绝不许把它读成绿**（★ 那就是「恒绿门」的老形态 ★）★★
+#
+# ★ 探针形态集合：★ 全角逗号 U+FF0C（★ 818 部署真缺陷用的就是它 ★）
+#   ＋ 全角左括号 U+FF08（★ 原探针用的 ★）＋ 全角右括号 U+FF09
+#   ⇒ ★ 不钉死一种：★ 因为「哪一种会咬」本身随版本漂移 ★
+_probe_forms=(
+  "$(printf '\xef\xbc\x8c')"
+  "$(printf '\xef\xbc\x88')"
+  "$(printf '\xef\xbc\x89')"
+)
+
+# ★ 目标解释器集合：★ 仓内脚本 shebang 真实指向的那些 ★
+#
+# ★★ 覆盖口（★ 供**变异测试**用 ★）：★ `SHELL_FULLWIDTH_GATE_PROBE_INTERPRETERS`
+#   用「:」分隔地覆盖探针的解释器列表 ⇒ ★ 只影响**探针**（★ 扫描面与判据不变 ★）
+#   ⇒ ★ ⇒ **「不适用」这条结论可以被确定性地造出来**（★ 指向一个不会复现的解释器 ★）
+#   ⇒ ★ 没有这个覆盖口、★ 「不适用」分支就只能靠「换台机器」才验得到 ⇒ ★ 那是不可测的分支 ★
+_probe_interps() {
+  if [ -n "${SHELL_FULLWIDTH_GATE_PROBE_INTERPRETERS:-}" ]; then
+    printf '%s' "${SHELL_FULLWIDTH_GATE_PROBE_INTERPRETERS}" | tr ':' '\n'
+    return 0
+  fi
+  if [ -x /bin/bash ]; then printf '%s\n' /bin/bash; fi
+  _p="$(command -v bash 2>/dev/null || true)"
+  if [ -n "$_p" ]; then printf '%s\n' "$_p"; fi
+  if [ -x /bin/sh ]; then printf '%s\n' /bin/sh; fi
+  return 0
+}
+
+# ★ locale 集合：★ 当前环境 ＋ 常见两个 UTF-8 locale ＋ C ★
+_probe_locales() {
+  printf '%s\n' "${LC_ALL:-}" "en_US.UTF-8" "zh_CN.UTF-8" "C"
+  return 0
+}
+
+probe_ok=0
+probe_which=""
+probe_tried=""
+for _interp in $(_probe_interps); do
+  [ -x "$_interp" ] || continue
+  for _loc in $(_probe_locales); do
+    for _form in "${_probe_forms[@]}"; do
+      probe_out=$(LC_ALL="$_loc" "$_interp" -c 'set -u; pm=X; printf "%s" "$pm'"$_form"'y"' 2>&1 >/dev/null || true)
+      case " ${probe_tried} " in
+        *" ${_interp}(LC_ALL=${_loc}) "*) : ;;
+        *) probe_tried="${probe_tried}${_interp}(LC_ALL=${_loc}) " ;;
+      esac
+      if _is_unbound "$probe_out"; then
+        # ★ 反向对照：★ 同一个解释器/locale 下 ASCII 标点必须**不**炸 ★
+        #   （★ 否则说明我们对规则的理解错了、★ 不能按本门结论改代码 ★）
+        ctl_out=$(LC_ALL="$_loc" "$_interp" -c 'set -u; pm=X; printf "%s" "$pm, y"' 2>&1 >/dev/null || true)
+        if _is_unbound "$ctl_out"; then
+          echo "ABORT: ASCII 标点在 ${_interp}(LC_ALL=${_loc}) 下也炸 —— 规则已失效，不要按本门结论改代码" >&2
+          exit 2
+        fi
+        probe_ok=1
+        probe_which="${_interp} (LC_ALL=${_loc})"
+        break 3
+      fi
+    done
+  done
+done
+
+if [ "$probe_ok" -ne 1 ]; then
+  # ★★ 本机**不适用**：★ 目标解释器全都不具备「全角标点并入变量名」这一形态 ★
+  #   ⇒ ⇒ ★ 该形态在本机不存在（★ 例如只有 bash 5 的 Linux 载体 ★）
+  #   ⇒ ⇒ ★ 门**没有适用对象** ⇒ ⇒ ★ 报「不适用」（★ 独立退出码 3 ★）
+  #   ⇒ ⇒ ★★ 不许报成「绿」（★ 那是恒绿门 ★）、★ 也不许报成「红」（★ 那是冤枉代码 ★）★★
+  echo "NOT APPLICABLE: 本机的目标解释器都不具备「全角标点并入变量名」这一形态" >&2
+  echo "  （试过：${probe_tried}）" >&2
+  echo "  ⇒ ⇒ 本门在本机**不适用**（★ 不是「通过」、★ 也不是「红」 ★）" >&2
+  echo "  ⇒ ⇒ ★ 仓内脚本的真实解释器由 shebang 决定（★ #!/bin/bash ⇒ macOS 上是 3.2 ★）" >&2
+  echo "  ⇒ ⇒ ★ 若本机装了 bash 3.2（★ macOS 自带 ★），本门**适用**且应当报出站点 ★" >&2
+  exit 3
 fi
 
-# 反向对照：ASCII 括号必须不炸，否则说明我们对规则的理解是错的
-ctl_out=$(LC_ALL=en_US.UTF-8 bash -c 'set -u; pm=X; printf "%s" "（$pm, y）"' 2>&1 >/dev/null || true)
-if _is_unbound "$ctl_out"; then
-  echo "ABORT: ASCII 字符也炸 —— 规则已失效，不要按本门结论改代码" >&2
-  exit 2
-fi
+# ★ 自证结论打印出来（★ 读数要能指到「哪个解释器证的门是活的」 ★）
+echo "（探针自证：★ ${probe_which} ⇒ 该形态在本机成立 ★）"
 
 hits=0
+# ★ 命中清单暂存（★ 登记册对账要**按文件**计数 ⇒ 不能边扫边打印 ★）
+# ★ 模板带 XXXXXX（★ 与仓内其它门脚本同款写法 ★）⇒ ★ macOS 与 Linux 都成 ★
+#   （★ `mktemp -t` 不带 X 的写法**在 GNU coreutils 上直接失败** ★
+#     ⇒ ★ 由 scripts/guards/check-shell-mktemp-template.sh 兜住 ★）
+tmp_hits="$(mktemp "${TMPDIR:-/tmp}/fullwidthhits.XXXXXX")"
+trap 'rm -f "$tmp_hits"' EXIT
 # ★★★ 判据订正（2026-10-22）：从「只认全角逗号 U+FF0C」改为
 #   「**裸 $VAR 后紧跟任意 >= 0x80 的字节**」——与仓内 Go 门一致。
 #   pattern 放变量再传双引号是对的：`\$` 已在单引号里定死为正则锚点，
@@ -363,19 +454,78 @@ while IFS= read -r f; do
       '#'*) continue ;;
     esac
     if [ -n "$(_scan_line "$body")" ]; then
-      printf '  %s:%s\n    %s\n' "$f" "$ln" "$body"
+      printf '%s\t%s\n' "$f" "$ln" >> "$tmp_hits"
       hits=$((hits + 1))
     fi
   done < <(LC_ALL=C grep -nE "$PATTERN" "$f" 2>/dev/null)
 done < <(scan_list)
 
+# ═══════════════════════════════════════════════════════════════════════
+# ★★★★ 2026-12-01 L228 轮：★ 与 Go 门**同源对账**（★ 登记册棘轮 ★）
+# ═══════════════════════════════════════════════════════════════════════
+#
+# ★ 起因（本轮实测）：★ 本门扫出 **11 处**站点、★ 而 Go 门
+#   （scripts/ursmcheck/cjk_var_expansion_test.go）**是绿的** ⇒ ★ 两门不一致。
+#   ★ 根因：**Go 门以登记册 `scripts/ursmcheck/cjk_var_sites.tsv` 为事实源**
+#   （★ R85 轮登记：★ 棘轮上界、★ 只许减不许增 ★）⇒ ★★ **而本门不认这份登记册** ★★
+#   ⇒ ⇒ ★ ⇒ **两门「自称判据一致、实际不一致」**（★ 本仓反复出现的形态 ★）
+#   ⇒ ⇒ ★ 本轮起：**本门读同一份登记册** ⇒ ★ 口径逐字同源
+#     （★ 未登记的文件有站点 ⇒ 红；★ 已登记的文件站点数**超过**登记值 ⇒ 红；
+#       ★ 少于或等于 ⇒ 豁免（★ 少 = 有人修好了 ★）★）。
+#
+# ★ 登记册缺失时：**不豁免任何站点**（★ 最严口径 ★）⇒ ★ 不退化成「什么都不查就绿」。
+REGISTRY="$REPO_ROOT/scripts/ursmcheck/cjk_var_sites.tsv"
+
+_reg_count_for() {
+  # $1 = 相对路径 ⇒ 输出登记值（未登记 ⇒ 0）
+  if [ ! -f "$REGISTRY" ]; then printf '0'; return 0; fi
+  awk -F'\t' -v p="$1" '$1 !~ /^#/ && $1 == p { print $2; exit }' "$REGISTRY"
+}
+
+if [ ! -f "$REGISTRY" ]; then
+  echo "（★ 登记册不存在：${REGISTRY} ⇒ 本次**不豁免任何站点**（★ 最严口径 ★））"
+fi
+
+red_hits=0
+exempt_hits=0
 if [ "$hits" -gt 0 ]; then
+  # ★ 按文件分组（★ 棘轮按**文件**计数、★ 与 Go 门同口径 ★）
+  for f in $(cut -f1 "$tmp_hits" | sort -u); do
+    cnt=$(awk -F'\t' -v p="$f" '$1 == p { c++ } END { print c + 0 }' "$tmp_hits")
+    reg=$(_reg_count_for "$f")
+    [ -n "$reg" ] || reg=0
+    if [ "$cnt" -gt "$reg" ]; then
+      # ★ 红：新增文件（登记值 0）或站点数超量
+      awk -F'\t' -v p="$f" '$1 == p { print $2 }' "$tmp_hits" | while IFS= read -r ln; do
+        printf '  %s:%s\n' "$f" "$ln"
+        printf '    %s\n' "$(sed -n "${ln}p" "$f")"
+      done
+      red_hits=$((red_hits + cnt - reg))
+    else
+      # ★ 豁免：已登记的存量站点（★ 少算 ⇒ 有人修好了 ★）
+      awk -F'\t' -v p="$f" '$1 == p { print $2 }' "$tmp_hits" | while IFS= read -r ln; do
+        printf '  ★ 已登记豁免 %s:%s\n' "$f" "$ln"
+        printf '    %s\n' "$(sed -n "${ln}p" "$f")"
+      done
+      exempt_hits=$((exempt_hits + cnt))
+    fi
+  done
+fi
+
+if [ "$red_hits" -gt 0 ]; then
   echo ""
-  echo "发现 ${hits} 处「\$变量紧跟非 ASCII 字节」。这类写法一旦变量未定义就报"
+  echo "发现 ${red_hits} 处**新增/超量**的「\$变量紧跟非 ASCII 字节」站点"
+  echo "（★ 另有 ${exempt_hits} 处属**已登记存量**、★ 依据登记册 "
+  echo "scripts/ursmcheck/cjk_var_sites.tsv 豁免 ★）。"
+  echo "这类写法一旦变量未定义就报"
   echo "「未绑定的变量 var?」，且往往炸在部署的中途（前面的步骤已改生产）。"
   echo "★ 只在 **UTF-8 locale**（en_US.UTF-8 / zh_CN.UTF-8）下发生；LC_ALL=C 下正常。"
   echo "★ 修法：改用 \${var} 界定。"
   exit 1
 fi
 
-echo "✓ 无「\$变量紧跟非 ASCII 字节」隐患（探针与反向对照均已通过）"
+echo "✓ 无「\$变量紧跟非 ASCII 字节」**新增**站点"
+if [ "$exempt_hits" -gt 0 ]; then
+  echo "  （★ ${exempt_hits} 处属已登记存量、★ 按登记册棘轮豁免 ★）"
+fi
+echo "  （★ 探针自证与反向对照均已通过 ★）"

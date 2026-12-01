@@ -82,7 +82,16 @@ function scan_code(line,   i, c, n) {
       # ★ 命令替换里、★ **引号上下文重新开始**（★ bash 语义 ★★）
       push_state()
       in_s = 0; in_d = 0; pd = 1
-      i += 2
+      # ★★ 2026-12-01 L228 轮修 off-by-one：★ 这里**只跳 `$(` 这两个字符** ⇒ ★⇒
+      #   i += 1（★ 随后 for 的 i++ ⇒ ★ 落点正好是 `$(` 之后的第一个字符 ★）
+      #   ⇒ ★★ 原写法 `i += 2` **多跳了一个字符** ⇒ ⇒ ★ 当 `$(` 之后紧跟引号时
+      #   （★ `out=$("$@" 2>&1)` ★ 这种极常见写法 ★）★ 那个引号被**整个跳过** ⇒
+      #   ⇒ ★ 双引号状态错位 ⇒ ⇒ ★ 该行之后的**引号状态全程歪掉** ⇒
+      #   ⇒ ★★ 后果（★ 本轮实测 ★）：★★
+      #   · 假红：★ 单引号区段里的**字面反引号**被当成命令替换（★ origin/main 上
+      #     scripts/pre-commit-check.sh:166 就是这样被误判的 ⇒ ★ `make guards-fast` 红 ★）
+      #   · 假阴：★ 真反引号因为状态歪掉而**不再被报**（★ 门变钝 ★）
+      i += 1
       continue
     }
     if (c == "(" && !in_s && !in_d) { pd++; continue }
@@ -185,6 +194,12 @@ note "shell-backtick-substitution: 扫 ${file_count} 个脚本，命中 ${hit_co
 cat >"$WORK_DIR/probe-bad.sh" <<'PROBE_BAD'
 #!/usr/bin/env bash
 note "★ 口径＝通道的 `sha256_file` ★★"
+# ★★ 2026-12-01 L228 轮新增负控：★ **`$(` 之后紧跟引号**的写法 ⇒ ★ 扫描器必须
+#   ★ 正确复位引号状态 ⇒ ★ 下一行的**真反引号**仍然必须被抓到 ★
+#   ⇒ ★ 这条负控就是为了钉死上面那个 off-by-one（★ 少了它、★ 那个缺陷**查不出来** ★
+#   ⇒ ★ 因为旧扫描器把状态弄歪之后只会**少报**、★ 而反向对照恰恰也不会误报 ★）
+out=$("$@" 2>&1)
+echo `real violation right after a command substitution`
 PROBE_BAD
 probe_hits=$(awk -f "$WORK_DIR/scanner.awk" "$WORK_DIR/probe-bad.sh" | wc -l | tr -d ' ')
 if [ "${probe_hits:-0}" -lt 1 ]; then
