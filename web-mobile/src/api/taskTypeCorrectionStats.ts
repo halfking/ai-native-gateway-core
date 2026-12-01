@@ -33,7 +33,7 @@ import {
  *     （那里传 `confidence = 1.0`，而 `minConf` 被 cap 到 1 ⇒ `1.0 < minConf` 永不成立）；
  *     ★★★ **在本端点上它是活值** —— `handleCorrectionStats:290` 传的是 `confidence = 0.75`
  *     ⇒ ⇒ 判据式 `confidence < minConf`（`suggest.go:77`）在 `minConf > 0.75` 时**成立**。
- *     ⇒ ⇒ 注册表里 `MinConfidence ∈ {0.65, 0.70, 0.75, 0.80, 0.85}`（`taskprofile/registry.go:39-70`）
+ *     ⇒ ⇒ 注册表里 `MinConfidence ∈ {0.65, 0.70, 0.75, 0.80, 0.85}`（`taskprofile/`registry`.go:39-70`）
  *       ⇒ `devops`(0.80) / `chat`(0.80) / `documentation`(0.85) / `summary`(0.85) 会命中。
  *     ⇒ ⇒ ★★★★ **可达性结论必须绑定到「哪个端点的哪个 confidence」，不能沿用到同族另一个端点。**
  *

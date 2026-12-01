@@ -255,9 +255,10 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       // ── 自动调优面（2026-10-07）──────────────────────────────────────────
       // 与 /overrides 配对闭环：那页答「现在生效的规则是什么」，这两页答
       // 「规则对不对、该怎么调」。
-      // ★ 两条都是 superAdmin 档：funnel 走 handler.go:1430 的 h.superAdmin，
-      //   proposals 走 handler.go:1381 的 h.superAdmin（admin/auto_route.go:116 的
-      //   adminWrap 是它传进去的）。tenant_admin 必 403 ⇒ 这里必须挡。
+      // ★ 两条都是 superAdmin 档：funnel 走 admin/handler.go:1866 的 h.superAdmin
+      //   （RegisterAnalyticsRoutes 挂载）；proposals 走 admin/handler.go:1817
+      //   传入的 h.superAdmin（admin/auto_route.go:118 的 `RegisterTuningRoutes`
+      //   经 adminWrap 形参包 proposals）。tenant_admin 必 403 ⇒ 这里必须挡。
       { key: 'funnel', to: '/funnel', icon: 'chart', titleKey: 'nav.funnel', requiresRole: 'super_admin' },
       { key: 'proposals', to: '/proposals', icon: 'check', titleKey: 'nav.proposals', requiresRole: 'super_admin' },
       // 自动路由读面：/proposals 答「系统认为该怎么调」，本页答「现在跑得怎么样、

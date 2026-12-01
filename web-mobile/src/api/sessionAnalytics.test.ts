@@ -24,13 +24,13 @@ import {
  *   两次同源事故（夹具照着**错的**契约写 ⇒ 用例全绿 ⇒ 对真后端 100% 抛错）。
  *
  * 后端逐条对应：
- *   admin/session_analytics_clients.go:14-20  ClientAnalyticsListResponse
+ *   admin/session_analytics_clients.go:14-20  `ClientAnalyticsListResponse`
  *       ⇒ {clients, total, limit, offset, refreshed_at}
  *       :203-209  writeJSON(w, 200, &ClientAnalyticsListResponse{…})
  *   admin/session_analytics_tasks.go:14-20    TaskAnalyticsListResponse
  *       ⇒ {tasks, total, limit, offset, refreshed_at}
  *       :191-197  writeJSON(w, 200, &TaskAnalyticsListResponse{…})
- *   admin/dashboard_session_stats.go:25-32    HealthDistribution（**5 个键**）
+ *   admin/dashboard_session_stats.go:25-32    `HealthDistribution`（**5 个键**）
  *       ⇒ {a, b, c, d, f}；**没有** total、**没有** *_percent
  */
 

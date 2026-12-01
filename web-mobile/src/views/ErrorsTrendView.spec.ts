@@ -42,7 +42,7 @@ import {
  *      > AdminMiddleware authenticates but intentionally does not enforce an administrative role.
  *   2. `getErrorsTrend`（`admin/errors_trend.go:75-146`）自己**也不检 role**
  *      （只查 db/hours/granularity/credential_id）。
- *   3. 租户范围取 `EffectiveTenantIDAll(r)` ⇒ `admin/context.go:69-74`：
+ *   3. 租户范围取 ``EffectiveTenantIDAll`(r)` ⇒ `admin/context.go:69-74`：
  *      `IsTenantAdmin(r) ? GetTenantID(r) : ""` —— **非 tenant_admin 一律空串**，
  *      而空串在三处 SQL 里都命中 `AND ($7 = '' OR …)` ⇒ **查全租户**。
  *   4. ⇒★ effective role 既非 super_admin 也非 tenant_admin 的主体

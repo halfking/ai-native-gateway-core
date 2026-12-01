@@ -194,7 +194,7 @@ export function modelTreeAvailabilityFabricated(c: { credential_status: string; 
 
 /**
  * ★★ `featured_only=true` 但 `featured` 为空 ⇒ 过滤**整个不下发**
- * （routing.go:2387 `if featuredOnly && len(featuredModels) > 0`，过滤在 Go 里
+ * （routing.go:2387 `if featuredOnly && len(`featuredModels`) > 0`，过滤在 Go 里
  * 按 rawName/canonicalName 匹配）。⇒ 静默返回全量。
  */
 export function modelTreeFeaturedFilterInert(r: ModelTreeFullResponse | ModelTreeSimpleResponse): boolean {

@@ -46,9 +46,9 @@ import {
  *   admin/log_management.go:320-368        stats（三态同一形状）
  *   admin/log_management.go:567-615        archive/list（**异形端点**，dir/exists 条件存在）
  *   admin/logs_body_cache.go:123-146       body-cache-stats
- *   internal/logging/logging.go:399-406    LogFileInfo（**IsArchived 硬编码 false**）
- *   internal/logging/logging.go:424-455    scanLogDir（跳过目录 ⇒ 列表不含归档）
- *   admin/data_lifecycle_storage.go:502    humanBytes
+ *   internal/logging/logging.go:399-406    `LogFileInfo`（**IsArchived 硬编码 false**）
+ *   internal/logging/logging.go:424-455    `scanLogDir`（跳过目录 ⇒ 列表不含归档）
+ *   admin/data_lifecycle_storage.go:502    `humanBytes`
  */
 
 const fetchMock = vi.fn()

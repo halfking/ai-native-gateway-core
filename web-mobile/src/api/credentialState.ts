@@ -65,7 +65,7 @@
 // ★★★★ 静默降级两处：
 //   · `domains/credentialstate/manager.go:748` `if state, err := m.getFromRedis(...); err == nil && state != nil`
 //     ⇒ ★★★ **Redis 挂掉/超时/反序列化失败全部被吞掉**，直接落到 DB，无任何信号。
-//   · `domains/credentialstate/cache.go:138` `isUndefinedTable(nodeErr)`（PG 错误码 42P01，表不存在）
+//   · `domains/credentialstate/cache.go:138` ``isUndefinedTable`(nodeErr)`（PG 错误码 42P01，表不存在）
 //     ⇒ ★★★ **表不存在被当作「这一支没数据」**，静默落到 legacy 分支。
 //
 // ★★★ `LastUpdatedAt` 的两种来源：

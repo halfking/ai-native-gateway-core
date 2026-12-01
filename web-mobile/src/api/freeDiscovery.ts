@@ -45,7 +45,7 @@
 //   · `admin/free_discovery.go:121-123`  templates ⇒ `if tpls == nil { tpls = []*…{} }`
 //   · `admin/free_discovery.go:383-385`  tasks     ⇒ `if tasks == nil { … }`
 //   · `admin/free_discovery.go:439-441`  results   ⇒ `if results == nil { … }`
-//   · `admin/free_discovery.go:218`      presets   ⇒ `var out []presetView`  ← **没有 guard**
+//   · `admin/free_discovery.go:218`      presets   ⇒ `var out []`presetView``  ← **没有 guard**
 //   ⇒ ★★★ 「空列表」在本族有**两种表示**：另外三条恒为 `[]`，`presets` 为 **`null`**。
 //
 // ★★★★★★★★ 头号缺陷三：**同一个 handler、同一条路径，按方法分档**。

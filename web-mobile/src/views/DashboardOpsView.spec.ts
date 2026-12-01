@@ -403,7 +403,7 @@ describe('DashboardOpsView ② 「从未运行过」的措辞', () => {
   })
 
   it('★ checks_last_10m 查询失败（probe_degraded）⇒ 渲染无数据而不是 0', async () => {
-    // Go 侧 var checksLast10m int，Scan 失败留 0（admin/dashboard_board_aux.go:53-58 只 slog）。
+    // Go 侧 var `checksLast10m` int，Scan 失败留 0（admin/dashboard_board_aux.go:53-58 只 slog）。
     // ⇒ 0 与「真的 0 次」在值上不可分，唯一信号是 probe_degraded。
     operationalMock.mockResolvedValue({
       ...OPERATIONAL_NEVER_RAN,

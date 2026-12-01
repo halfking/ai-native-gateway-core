@@ -581,7 +581,7 @@ export function maasOrdersMaybeMore(items: MaasOrder[], limit: number): boolean 
 // (24) ★★★ `/api/maas/plans` 与 `/api/maas/topup-packages` 走的是
 //     `ListPlans(ctx, enabledOnly=true)` / `ListTopupPackages(ctx, enabledOnly=true)`
 //     ⇒ **只列 enabled = TRUE**（admin 档那两个是 `false` ⇒ 含停用行）。
-//     ★★ 两者返回 `jsonSlice(out)`（maas/json_slice.go:4-9），
+//     ★★ 两者返回 ``jsonSlice`(out)`（maas/json_slice.go:4-9），
 //       nil 切片被换成 `[]T{}` ⇒ **`items` 永远是数组，永不为 null**。
 //     ★ `Plan` / `TopupPackage` 是**无 omitempty** 的普通结构
 //       ⇒ 8 个键**一定都在**（连 `enabled: false` 都有键）。

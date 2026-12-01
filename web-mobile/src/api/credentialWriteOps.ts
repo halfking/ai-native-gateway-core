@@ -136,7 +136,7 @@ export function canToggleOnline(currentReason: string | null | undefined): boole
 }
 
 /**
- * model-toggle 的响应（ModelToggleResponse, credential_monitor.go:1056-1063）。
+ * model-toggle 的响应（`ModelToggleResponse`, credential_monitor.go:1056-1063）。
  *
  * 它比其它三个端点**多回传了变更前后的状态**，所以不能当 SimpleWriteResult 用：
  * 界面要靠 `prev_available` / `prev_reason` 告诉用户「刚才它还是可用的」，

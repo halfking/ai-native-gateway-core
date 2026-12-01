@@ -137,7 +137,7 @@ import { req, type RequestOptions } from './client'
  * · `capacity` 是配置上界，可能远大于 `live_count` ⇒ 两者之比是注册台水位。
  *   ★★ 2026-10-08（第一百零七批）补：`capacity` **恒 ≥ 4096，永不为 0** ——
  *     `NewConnectionRegistry(0, 0, 0)`（`cmd/gateway/main.go:818`）的三个 0
- *     都被默认值兜底（`admin/connection_registry.go:241-243`）⇒ 装配处写的 0 不会变成 0。
+ *     都被默认值兜底（`domains/streaming/connection_registry.go:240-243`）⇒ 装配处写的 0 不会变成 0。
  *     且 `r.capacity` 是构造期常量、进程内从不写 ⇒ 水位是有意义的。
  * · Get 端点的 `request_id` 来自 `r.PathValue`（`:71`）⇒ 路径段要 encodeURIComponent。
  *
@@ -324,7 +324,7 @@ export function unwrapConnectionSnapshot(resp: unknown): ConnectionSnapshot {
 
 /**
  * 恒在的 6 个键必须都在；4 个条件键**不在**必检里
- * —— 它们带 omitempty（`admin/connection_registry.go:153-161`），
+ * —— 它们带 omitempty（`domains/streaming/connection_registry.go:151-163`），
  * 「键缺失」就是「后端没这个值」，不是契约破坏。
  *
  * ★ 与第七十/七十一批那两条端点的处理**相反**：

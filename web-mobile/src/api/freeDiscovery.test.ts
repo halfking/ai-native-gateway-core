@@ -95,26 +95,26 @@ import {
  * 免费资源自动发现读面的契约测试（第四十八批，2026-10-07）。
  *
  * 后端逐条对应：
- *   admin/handler.go:1302-1317                          7 条只读 GET；★1316 是 superAdmin
- *   admin/free_discovery.go:83-89                       scheduler 探针（★唯一不查 fdDeps）
- *   admin/free_discovery.go:92-98                       fdDeps ⇒ 503
- *   admin/free_discovery.go:100-103                     fdTenant = EffectiveTenantID
+ *   admin/handler.go:1302-1317                          7 条只读 GET；★1316 是 `superAdmin`
+ *   admin/free_discovery.go:83-89                       scheduler 探针（★唯一不查 `fdDeps`）
+ *   admin/free_discovery.go:92-98                       `fdDeps` ⇒ 503
+ *   admin/free_discovery.go:100-103                     `fdTenant` = EffectiveTenantID
  *   admin/free_discovery.go:108-146                     templates（nil-guard 在 :121-123）
  *   admin/free_discovery.go:149-198                     templates/{id}（ParseInt ⇒ 400）
  *   admin/free_discovery.go:201-235                     presets（★var out 无 nil-guard）
  *   admin/free_discovery.go:366-387                     tasks（★Atoi 的 error 被丢弃）
  *   admin/free_discovery.go:392-412                     tasks/{id}（404 带 id）
  *   admin/free_discovery.go:415-443                     tasks/{id}/results
- *   domains/freediscovery/types.go:85-107               ProviderTemplate（★2 个 omitempty）
- *   domains/freediscovery/types.go:149-164              DiscoveryTask（template_id 可空）
- *   domains/freediscovery/types.go:191-209              DiscoveryResult
+ *   domains/freediscovery/types.go:85-107               `ProviderTemplate`（★2 个 omitempty）
+ *   domains/freediscovery/types.go:149-164              `DiscoveryTask`（template_id 可空）
+ *   domains/freediscovery/types.go:191-209              `DiscoveryResult`
  *   domains/freediscovery/template_manager.go:127-153   Get：404 sentinel 不带 id
- *   domains/freediscovery/template_manager.go:401-438   scanTemplate：Get 与 List 同列
- *   domains/freediscovery/discovery_engine.go:396-443   GetTask：SELECT **有** updated_at
- *   domains/freediscovery/discovery_engine.go:445-497   ListTasks：SELECT **漏** updated_at
- *   domains/freediscovery/discovery_engine.go:499-548   ListResults：SELECT **无** tenant_id
- *   bg/scan_scheduler.go:492-530                        ScanSchedulerStatus
- *   admin/context.go:60-65 / 79-88                      EffectiveTenantID / 按方法分档
+ *   domains/freediscovery/template_manager.go:401-438   `scanTemplate`：Get 与 List 同列
+ *   domains/freediscovery/discovery_engine.go:396-443   `GetTask`：SELECT **有** updated_at
+ *   domains/freediscovery/discovery_engine.go:445-497   `ListTasks`：SELECT **漏** updated_at
+ *   domains/freediscovery/discovery_engine.go:499-548   `ListResults`：SELECT **无** tenant_id
+ *   bg/scan_scheduler.go:492-530                        `ScanSchedulerStatus`
+ *   admin/context.go:60-65 / 79-88                      `EffectiveTenantID` / 按方法分档
  *   sql/migrations/084-freediscovery-schema.sql         CHECK 取值集合
  */
 

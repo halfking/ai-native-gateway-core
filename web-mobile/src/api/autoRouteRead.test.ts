@@ -212,7 +212,7 @@ function modelCostRowSparse() {
   return { raw_model: 'mystery-model' }
 }
 
-/** ★ 逐字照抄 admin/auto_route_tuning.go:791-800 的 accuracyRow（8 个键全无条件）。 */
+/** ★ 逐字照抄 admin/auto_route_tuning.go:791-800 的 `accuracyRow`（8 个键全无条件）。 */
 function accuracyRow() {
   return {
     task_type: 'code',
