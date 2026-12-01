@@ -75,6 +75,21 @@ const RuleB = "B"
 // PackagePath 是本包（★ 规则实现 ★）的仓内路径（★ 清单头部引用它 ★）。
 const PackagePath = "internal/vitestfastguard"
 
+// ListFileName 是「快门子集 include 清单」的文件名（★ 相对**包根** ★）。
+//
+// ★ ★★ **为什么它必须是【本包的导出常量】（★ 而不是各处各写一份字面量 ★）★★ ★★
+//
+//	★ 这个文件名同时出现在**三个地方**：★
+//	  ① 守清单门（★ `internal/vitestfastguard/gate_test.go` ★）——★ 它算清单在哪 ★
+//	  ② 钩子名门（★ `internal/vitestfastguard/hookname_gate_test.go` ★）——★ 它断言
+//	    「config 读的清单 == 门守的清单」★
+//	  ③ 两份 `vitest.fast-gate.config.ts` 里（★ TS 侧 ★）——★ 快门真读它 ★
+//	★ ⇒ ★ ⇒ ★ **若三处各写一份字面量 ⇒ 它们会漂 ★** ⇒ ★ ⇒ ★
+//	  **⇒ 就会出现「config 读的是 A、★ 而门守的是 B」⇒ ★ 两道门都绿、★ 而快门跑的不是子集** ★
+//	★ ⇒ ★ ⇒ ★ ⇒ **所以：★ 抽成本包的常量、★ Go 侧两处共用 ★** ★
+//	★ ⇒ ★ ⇒ ★ ⇒ ★ **（★ TS 侧那两处由钩子名门负责盯住、★ 见 `hookname_gate_test.go` ★）** ★
+const ListFileName = "vitest.fast-gate.include.txt"
+
 // GenerateCommand 是「重新生成清单」的标准命令。
 //
 // ★ ★ **为什么它是常量而不是各写一份（★ 本轮实测踩出来的 ★）★★：
