@@ -53,7 +53,7 @@ import {
  *     ⇒ ★ 在批 98 那个端点上（confidence 1.0）这个分支是死的 —— 又一条「两端点相反」。
  *
  * (4) ★★★★★ **错误体是 `text/plain`（`http.Error`），与批 98 同族但文案不同 —— 本系列第二次。**
- *     `ensurePool` → 503 `Database not available`（`handler.go:437`）；
+ *     `ensurePool` → 503 `Database not available`（`taskprofile/handler.go:437`）；
  *     `Stats` 失败 → 500 `query stats failed`（`:276`）；`Recent` 失败 → 500 `query recent failed`（`:282`）。
  *     ⇒ ★★ `query stats failed` 与批 98 的 `query correction stats failed` **不是同一条**，别串用。
  *
@@ -90,7 +90,7 @@ import {
  *      `Recent` 返回 `make([]Correction, 0, limit)`（`corrections.go:186`）
  *      ⇒ ⇒ **零行时是 `{}` / `{}` / `[]`，没有一格是 `null`。**
  *
- * (12) ★★★★★ **`stats` 与 `suggestions` 是同一个键集**（`handler.go:289-291`
+ * (12) ★★★★★ **`stats` 与 `suggestions` 是同一个键集**（`taskprofile/handler.go:289-291`
  *      `for taskType := range stats { suggestions[taskType] = Suggest(taskType, 0.75, stats) }`）
  *      ⇒ ⇒ 同集合可断言。★ 与 (10)(11) 合起来给出「`suggestions` 是 `stats` 的逐项派生」这一条。
  *
@@ -115,7 +115,7 @@ import {
  * ★★ 另注：`recent` 的 `ORDER BY created_at DESC`（`corrections.go:178`）只保证**非递增**，
  *   **不保证严格递减** —— 同一事务内的两行 `created_at` 可以相等 ⇒ 判据用 `≥` 而不是 `>`。
  *
- * ★★ 另注：`writeJSON` 用 `json.NewEncoder(w).Encode(payload)`（`handler.go:443-446`）
+ * ★★ 另注：`writeJSON` 用 `json.NewEncoder(w).Encode(payload)`（`taskprofile/handler.go:443-446`）
  *   ⇒ **响应体末尾多一个 `\n`**。
  *
  * ★★ **本模块明确声明的校验边界**：
@@ -152,13 +152,13 @@ export const TASK_TYPE_CORRECTION_NULLABLE_KEYS = ['classifier_confidence', 'pro
 /** ★★ (1) `handleCorrectionStats:290` 传给 `Suggest` 的 `confidence` —— 本端点的关键常量。 */
 export const CORRECTION_STATS_SUGGEST_CONFIDENCE = 0.75
 
-/** ★★ (5) 两个查询参数的合法区间（`handler.go:258 :267` 的文案里写死）。 */
+/** ★★ (5) 两个查询参数的合法区间（`taskprofile/handler.go:258 :267` 的文案里写死）。 */
 export const CORRECTION_STATS_SINCE_DAYS_MIN = 1
 export const CORRECTION_STATS_SINCE_DAYS_MAX = 365
 export const CORRECTION_STATS_RECENT_LIMIT_MIN = 1
 export const CORRECTION_STATS_RECENT_LIMIT_MAX = 500
 
-/** ★★ 缺省值（`handler.go:254 :263`）。 */
+/** ★★ 缺省值（`taskprofile/handler.go:254 :263`）。 */
 export const CORRECTION_STATS_DEFAULT_SINCE_DAYS = 30
 export const CORRECTION_STATS_DEFAULT_RECENT_LIMIT = 100
 
@@ -202,7 +202,7 @@ export interface CorrectionStatsResponse {
 /**
  * GET `/api/admin/task-profile/corrections/stats`。
  * ★★ 错误体是 `text/plain`（`http.Error`），**不要**跑 JSON 错误解包器。
- *   · 503 `Database not available`（`ensurePool`，`handler.go:437`）
+ *   · 503 `Database not available`（`ensurePool`，`taskprofile/handler.go:437`）
  *   · 500 `query stats failed`（`:276`）· 500 `query recent failed`（`:282`）
  *   · 400 `since_days must be an integer in [1,365]`（`:258`）
  *   · 400 `recent_limit must be an integer in [1,500]`（`:267`）
@@ -334,7 +334,7 @@ export function sinceMatchesRfc3339Utc(since: string): boolean {
 
 /**
  * ★★ (9) **缺省 `since_days` 与显式 `since_days=30` 的 `since` 不保证逐字相等。**
- * 两条路径各自调用 `time.Now()`（`handler.go:254` 与 `:261`）⇒ 相隔若干毫秒 ⇒
+ * 两条路径各自调用 `time.Now()`（`taskprofile/handler.go:254` 与 `:261`）⇒ 相隔若干毫秒 ⇒
  * 落在秒级格式上「通常相同、跨秒则不同」。
  * ⇒ ⇒ ★★ 把它当**快照比对**的基线会假报失败；本函数是给「两次请求的 since 是否真的相同」用的
  * 客户端决策助手，不参与响应合法性判定。
@@ -347,7 +347,7 @@ export function sinceEquals(a: string, b: string): boolean {
 
 /**
  * ★★★★★ (12) **`suggestions` 的键集 === `stats` 的键集。**
- * handler 是同一个 `for taskType := range stats` 循环（`handler.go:289-291`）
+ * handler 是同一个 `for taskType := range stats` 循环（`taskprofile/handler.go:289-291`）
  * ⇒ ⇒ 两个 map 的键**逐个相同**，个数也相同。
  * ★ 同为**客户端一致性自检**而非响应校验（对真实响应恒成立）——
  *   它防的是网关版本漂移或中间层改 body。
@@ -457,7 +457,7 @@ export function recentIsNonIncreasing(r: CorrectionStatsResponse): boolean {
 
 /**
  * ★★ (11) 三个容器字段都**不是** `null` —— 后端一律 `make` 过
- * （`corrections.go:149 :186` · `handler.go:288`）。
+ * （`corrections.go:149 :186` · `taskprofile/handler.go:288`）。
  * ⇒ ⇒ 零行响应是 `{}` / `{}` / `[]`，不是 `null` / `null` / `null`。
  */
 export function correctionStatsContainersAreNotNull(r: CorrectionStatsResponse): boolean {
