@@ -37,7 +37,7 @@ import {
  *   ① 注册 `admin/handler.go:1339`
  *      `mux.HandleFunc("/api/admin/usage/", h.admin(h.HandleUsageAdmin))`
  *      ⇒ **前缀子路由**（与批 121 的 settingsRouter 同形态）。
- *   ② `h.admin` = `AdminMiddleware`（`handler.go:962` → `auth.go:86`）
+ *   ② `h.admin` = `AdminMiddleware`（`handler.go:962` → `admin/auth.go:86`）
  *      —— 全文**只有**「验 JWT」+「强制改密码」，**没有任何角色下限**。
  *   ③ `pkg/identity/verifier.go` 的 `supportedRole`
  *      —— ★★★ `case "user", "tenant_admin", "super_admin": return true`
