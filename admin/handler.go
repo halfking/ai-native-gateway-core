@@ -129,6 +129,10 @@ type Handler struct {
 	// nil ⇒ h.db（keyCapsQuerier）。按 keyCreateDB 同款窄注入面范式开，
 	// 让「存在性检查 + UPDATE 语句形状」能被 pgxmock 钉住。
 	keyCapsOverride keyCapsDB
+	// resellerDB 是渠道商 CRUD 的读写查询面（W4.3 渠道商门户）：nil ⇒ h.db。
+	// 按 usersDB / keyCreateDB 同款窄注入面范式开，让 resellers 表的 CRUD
+	// 操作能在单测里用 pgxmock 钉住（reseller_handler.go）。
+	resellerDB resellerDB
 	// blockReviewCandidateReader 是「审核单候选规则」的读面（★ 2026-10-31
 	// 拦截归因轮 ★）。★ nil ⇒ 用默认实现（sanitizerules 的逐单窗口读面）★
 	// ⇒ ★ 单测可注入（★ 这个读面的**口径**是本轮的关键：逐单窗口 vs
