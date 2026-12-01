@@ -42,8 +42,13 @@ export default {
 
   dialog: {
     title: 'Ajouter un modèle refusé',
-    hint: 'Entrez canonical_name ci-dessous (doit correspondre à la table models_canonical).',
-    canonicalName: 'canonical_name',
+    hint: 'Sélectionnez plusieurs modèles du catalogue pour un ajout groupé ; les modèles absents du catalogue peuvent être saisis manuellement ci-dessous (doit correspondre à la table models_canonical).',
+    pickModels: 'Sélectionner des modèles',
+    pickPlaceholder: 'Cliquez pour choisir dans le catalogue (multi-sélection)…',
+    pickTitle: 'Choisir les modèles à refuser',
+    pickedCount: '{count} sélectionnés à ajouter',
+    pickedAllCovered: 'Tous les modèles choisis sont déjà couverts — rien de nouveau à ajouter',
+    canonicalName: 'Saisie manuelle',
     canonicalNamePlaceholder: 'par ex. minimax-m3',
     checkButton: 'Valider',
     checkSuccess: '✓ Trouvé dans models_canonical (family={family}, modality={modality})',
@@ -57,14 +62,24 @@ export default {
 
   confirm: {
     softDelete: 'Confirmer la suppression logique de la stratégie {name}? (Récupérable)',
+    batchDeleteCount: '{count} modèles sélectionnés',
+  },
+
+  batch: {
+    selectedCount: '{count} stratégies sélectionnées',
+    deleteSelected: 'Supprimer la sélection',
+    clearSelection: 'Effacer la sélection',
+    selectAll: 'Tout sélectionner (hors supprimés)',
+    deleting: 'Suppression…',
   },
 
   error: {
     loadFailed: 'Le chargement de la stratégie de modèles du locataire a échoué. Veuillez réessayer.',
     checkFailed: 'Le contrôle d\'accès aux modèles n\'a pas pu aboutir. Veuillez réessayer.',
-    canonicalNameRequired: 'canonical_name est requis',
+    canonicalNameRequired: 'Choisissez un modèle ci-dessus ou saisissez un canonical_name manuellement',
     createFailed: 'La création de la stratégie de modèles du locataire a échoué. Veuillez réessayer.',
     deleteFailed: 'La suppression de la stratégie de modèles du locataire a échoué. Veuillez réessayer.',
     restoreFailed: 'La restauration de la stratégie de modèles du locataire n\'a pas pu aboutir. Veuillez réessayer.',
+    batchPartialFailed: 'Certaines opérations ont échoué : {detail}',
   },
 }

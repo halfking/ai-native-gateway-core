@@ -42,8 +42,13 @@ export default {
 
   dialog: {
     title: '拒否モデルを追加',
-    hint: '以下に canonical_name を入力してください（models_canonical テーブルと一致する必要があります）。',
-    canonicalName: 'canonical_name',
+    hint: 'モデルカタログから複数選択して一括追加できます。カタログにないモデルは下で canonical_name を手動入力してください（models_canonical テーブルと一致する必要があります）。',
+    pickModels: 'モデル選択',
+    pickPlaceholder: 'クリックしてモデルカタログから選択（複数可）…',
+    pickTitle: '拒否するモデルを選択',
+    pickedCount: '追加待ち {count} 件選択済み',
+    pickedAllCovered: '選択したモデルはすべて既に管理対象です（重複追加なし）',
+    canonicalName: '手動入力',
     canonicalNamePlaceholder: '例: minimax-m3',
     checkButton: '検証',
     checkSuccess: '✓ models_canonical で見つかりました（family={family}, modality={modality}）',
@@ -57,14 +62,24 @@ export default {
 
   confirm: {
     softDelete: 'ポリシー {name} を論理削除しますか？（復元可能）',
+    batchDeleteCount: '{count} 件のモデルを選択中',
+  },
+
+  batch: {
+    selectedCount: '{count} 件のポリシーを選択中',
+    deleteSelected: '選択項目を一括削除',
+    clearSelection: '選択解除',
+    selectAll: 'すべて選択（削除済みを除く）',
+    deleting: '削除中…',
   },
 
   error: {
     loadFailed: 'テナントモデルポリシーの読み込みに失敗しました。再試行してください。',
     checkFailed: '検証を完了できませんでした。再試行してください。',
-    canonicalNameRequired: 'canonical_name は必須です',
+    canonicalNameRequired: '上でモデルを選択するか、canonical_name を手動入力してください',
     createFailed: 'テナントモデルポリシーの作成に失敗しました。再試行してください。',
     deleteFailed: 'テナントモデルポリシーの削除に失敗しました。再試行してください。',
     restoreFailed: 'テナントモデルポリシーの復元に失敗しました。再試行してください。',
+    batchPartialFailed: '一部の操作に失敗しました：{detail}',
   },
 }

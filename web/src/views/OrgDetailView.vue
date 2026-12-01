@@ -7,6 +7,7 @@ import { computed, ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getOrg, getOrgMembers, updateOrgWallet, deleteOrg, updateOrg } from '../api'
 import type { Org, OrgMember, WalletInfo } from '../api'
+import SubjectModelPolicyPanel from '../components/SubjectModelPolicyPanel.vue'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -202,6 +203,11 @@ onMounted(load)
           </tr>
         </tbody>
       </table>
+
+      <!-- 模型策略（三级配额制，2026-12-02 接线 org 级 model-policies 端点） -->
+      <div class="policy-section">
+        <SubjectModelPolicyPanel scope="org" :subject-id="orgId" :label="org.name" />
+      </div>
     </template>
   </div>
 </template>
@@ -231,6 +237,12 @@ onMounted(load)
 .wallet-msg { font-size: 12px; color: var(--success); }
 .wallet-hint { color: var(--muted); font-size: 12px; margin-top: 10px; }
 .members-title { margin: 8px 0 10px; }
+.policy-section {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px;
+  margin-top: 20px;
+}
 .badge-purple { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent-h); }
 .badge-blue { background: var(--info-bg); color: var(--accent); }
 .badge-red { background: var(--danger-bg); color: var(--danger); }
