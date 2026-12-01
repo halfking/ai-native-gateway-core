@@ -79,6 +79,12 @@ fi
 # 调用方可用 PROBE_TIMEOUT_SECS / PROBE_RETRY_TIMEOUT_SECS 覆盖（透传链仍生效）。
 export PROBE_TIMEOUT_SECS="${PROBE_TIMEOUT_SECS:-600}"
 
+# 2026-12-02: 启用日对账默认模式，与 211/154 配置对齐。
+# 前端 ReconciliationReport 组件会查询 /api/admin/capabilities 检测此功能，
+# 启用时显示财务日历和关账管理（daily 模式），未启用时显示传统快照视图（legacy 模式）。
+# 此前 211 已启用而 154/245 未启用，导致同一代码在不同环境显示不同页面。
+export LLM_GATEWAY_RECONCILIATION_DAILY_DEFAULT_ENABLED=true
+
 # bash 3.2 + set -u: the `${ARGS[@]}+${ARGS[@]}` guard keeps the no-arg path
 # (empty ARGS) from dying as an unbound variable, same reason as the guard above.
 exec bash "$SCRIPT_DIR/deploy-seamless.sh" deploy 245 "${ARGS[@]+"${ARGS[@]}"}"
