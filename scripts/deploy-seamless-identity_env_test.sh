@@ -80,13 +80,16 @@ else
 fi
 
 # ── 沙箱里跑真代码块 ─────────────────────────────────────────────────────
-run_identity_env() { # <env_file> <deployer_secret> <deployer_allowlist> <deployer_url>
+run_identity_env() { # <env_file> <secret> <allowlist> <url> <site_domain>
   (
     set -uo pipefail
     ENV_FILE="$1"
     IDENTITY_SHARED_SECRET="$2"
     IDENTITY_ISSUER_ALLOWLIST="$3"
     FREELLMAPI_PUBLIC_URL="$4"
+    # ★ 2026-12-02（FreeLLM 入口域可配置化轮）：站点域是第 4 个身份网变量 ⇒
+    # ★ 与其它三个同进同出（读侧保留 / 写回落盘 / 注入容器）。
+    LLM_GATEWAY_SITE_DOMAIN="$5"
     log() { :; }
     eval "$_DD_UNQ_FN"
     eval "$ID_BLK"
@@ -94,6 +97,7 @@ run_identity_env() { # <env_file> <deployer_secret> <deployer_allowlist> <deploy
     printf '%s\n' "$IDENTITY_SHARED_SECRET"
     printf '%s\n' "$IDENTITY_ISSUER_ALLOWLIST"
     printf '%s\n' "$FREELLMAPI_PUBLIC_URL"
+    printf '%s\n' "$LLM_GATEWAY_SITE_DOMAIN"
   )
 }
 
@@ -105,18 +109,21 @@ export LLM_GATEWAY_STORAGE_MODE=full
 export IDENTITY_SHARED_SECRET=kept-shared-secret-value
 export IDENTITY_ISSUER_ALLOWLIST=redclaw,memora,llm-gateway,pocket,acc
 export FREELLMAPI_PUBLIC_URL=https://freellm.itestu.cn
+export LLM_GATEWAY_SITE_DOMAIN=itestu.cn
 EOF
-OUT="$(run_identity_env "$TMP/env.keep" "" "" "")"
+OUT="$(run_identity_env "$TMP/env.keep" "" "" "" "")"
 check "shared secret 从旧 env 文件读出" "kept-shared-secret-value" "$(printf '%s\n' "$OUT" | sed -n 1p)"
 check "allowlist 从旧 env 文件读出"    "redclaw,memora,llm-gateway,pocket,acc" "$(printf '%s\n' "$OUT" | sed -n 2p)"
 check "public url 从旧 env 文件读出"   "https://freellm.itestu.cn" "$(printf '%s\n' "$OUT" | sed -n 3p)"
+check "站点域从旧 env 文件读出"        "itestu.cn" "$(printf '%s\n' "$OUT" | sed -n 4p)"
 
 # ── 场景③：部署机环境变量优先于 env 文件里的旧值 ─────────────────────────
 echo "[3] 部署机环境变量优先"
-OUT="$(run_identity_env "$TMP/env.keep" "deployer-secret" "llm-gateway" "https://from-deployer:9/x")"
+OUT="$(run_identity_env "$TMP/env.keep" "deployer-secret" "llm-gateway" "https://from-deployer:9/x" "kxpms.cn")"
 check "shared secret 取部署机值" "deployer-secret" "$(printf '%s\n' "$OUT" | sed -n 1p)"
 check "allowlist 取部署机值"    "llm-gateway" "$(printf '%s\n' "$OUT" | sed -n 2p)"
 check "public url 取部署机值"   "https://from-deployer:9/x" "$(printf '%s\n' "$OUT" | sed -n 3p)"
+check "站点域取部署机值"        "kxpms.cn" "$(printf '%s\n' "$OUT" | sed -n 4p)"
 
 # ── 场景④：bash %q 的引号形态要被剥掉 ────────────────────────────────────
 echo "[4] shell 引号形态（bash %q）剥离"
@@ -124,18 +131,21 @@ cat > "$TMP/env.quoted" <<'EOF'
 export IDENTITY_SHARED_SECRET='quoted-secret'
 export IDENTITY_ISSUER_ALLOWLIST='llm-gateway'
 export FREELLMAPI_PUBLIC_URL='https://quoted.example.com'
+export LLM_GATEWAY_SITE_DOMAIN='quoted.example.com'
 EOF
-OUT="$(run_identity_env "$TMP/env.quoted" "" "" "")"
+OUT="$(run_identity_env "$TMP/env.quoted" "" "" "" "")"
 check "shared secret 引号已剥" "quoted-secret" "$(printf '%s\n' "$OUT" | sed -n 1p)"
 check "allowlist 引号已剥"    "llm-gateway" "$(printf '%s\n' "$OUT" | sed -n 2p)"
 check "public url 引号已剥"   "https://quoted.example.com" "$(printf '%s\n' "$OUT" | sed -n 3p)"
+check "站点域引号已剥"        "quoted.example.com" "$(printf '%s\n' "$OUT" | sed -n 4p)"
 
 # ── 场景⑤：没有 env 文件 ⇒ 三个变量都空（不签发票据）──────────────────────
 echo "[5] 无 env 文件 ⇒ 变量为空"
-OUT="$(run_identity_env "$TMP/does-not-exist" "" "" "")"
+OUT="$(run_identity_env "$TMP/does-not-exist" "" "" "" "")"
 check "shared secret 空" "" "$(printf '%s\n' "$OUT" | sed -n 1p)"
 check "allowlist 空"    "" "$(printf '%s\n' "$OUT" | sed -n 2p)"
 check "public url 空"   "" "$(printf '%s\n' "$OUT" | sed -n 3p)"
+check "站点域空"        "" "$(printf '%s\n' "$OUT" | sed -n 4p)"
 
 # ── 场景⑥：注入 —— 共享密钥存在才注入 -e ─────────────────────────────────
 echo "[6] 注入：共享密钥存在才注入"
@@ -145,6 +155,7 @@ run_inject() { # <secret> ⇒ 打印 GW_ENV（元素按行分隔）
     IDENTITY_SHARED_SECRET="$1"
     IDENTITY_ISSUER_ALLOWLIST="llm-gateway"
     FREELLMAPI_PUBLIC_URL="https://freellm.itestu.cn"
+    LLM_GATEWAY_SITE_DOMAIN="itestu.cn"
     GW_ENV=()
     log() { :; }
     eval "$INJ_BLK"
@@ -158,15 +169,16 @@ JOIN="$(join_env "$OUT")"
 check "shared secret 被注入" "1" "$(printf '%s' "$JOIN" | grep -c -- '-e IDENTITY_SHARED_SECRET=s3cret-value')"
 check "allowlist 被注入"    "1" "$(printf '%s' "$JOIN" | grep -c -- '-e IDENTITY_ISSUER_ALLOWLIST=llm-gateway')"
 check "public url 被注入"   "1" "$(printf '%s' "$JOIN" | grep -c -- '-e FREELLMAPI_PUBLIC_URL=https://freellm.itestu.cn')"
+check "站点域被注入"        "1" "$(printf '%s' "$JOIN" | grep -c -- '-e LLM_GATEWAY_SITE_DOMAIN=itestu.cn')"
 
 OUT="$(run_inject "")"
 JOIN="$(join_env "$OUT")"
 check "未配共享密钥 ⇒ 不注入任何身份变量" "0" "$(printf '%s' "$JOIN" | grep -c -- '-e IDENTITY_SHARED_SECRET=')"
 
-# ── 场景⑦：env 文件里写回了这三个变量（跨部署保留的落盘面）────────────────
-echo "[7] 写回：env 文件落盘三个变量"
+# ── 场景⑦：env 文件里写回了这几个变量（跨部署保留的落盘面）────────────────
+echo "[7] 写回：env 文件落盘身份网变量"
 WRITE_BLK="$(extract_block "$ENGINE" '# ── GATEWAY-ENV-WRITE:BEGIN ──' '# ── GATEWAY-ENV-WRITE:END ──')"
-if [[ "$WRITE_BLK" == *"IDENTITY_SHARED_SECRET=%q"* && "$WRITE_BLK" == *"FREELLMAPI_PUBLIC_URL=%q"* ]]; then
+if [[ "$WRITE_BLK" == *"IDENTITY_SHARED_SECRET=%q"* && "$WRITE_BLK" == *"FREELLMAPI_PUBLIC_URL=%q"* && "$WRITE_BLK" == *"LLM_GATEWAY_SITE_DOMAIN=%q"* ]]; then
   ok "GATEWAY-ENV-WRITE 块会写回身份网变量"
 else
   bad "GATEWAY-ENV-WRITE 块未写回身份网变量"

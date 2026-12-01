@@ -33,30 +33,32 @@ func cookieSecure(r *http.Request) bool {
 }
 
 // cookieDomain returns the Domain attribute for the session cookie so that
-// sibling hosts under the same eTLD+1 (e.g. freellm.itestu.cn auth_request
-// against llm.itestu.cn session) can share llmgw_session.
+// sibling hosts under the same eTLD+1 (e.g. freellm.kxpms.cn auth_request
+// against llm.kxpms.cn session) can share llmgw_session.
 //
-// Precedence:
-//  1. LLM_GATEWAY_COOKIE_DOMAIN env (explicit override; empty string disables)
-//  2. If request Host ends with .itestu.cn → ".itestu.cn"
-//  3. Otherwise "" (host-only cookie; historical default)
+// ★ 2026-12-02（FreeLLM 入口域可配置化轮）：本函数原先**只认 `.itestu.cn`
+//
+//	后缀**，其余一律退回 host-only。⇒ 部署到用户自己的域（llm.kxpms.cn）
+//	时，会话 cookie 变成 host-only ⇒ 兄弟服务读不到 ⇒ 免登断链。
+//	⇒ 现在改为**三层**：
+//	  1. LLM_GATEWAY_COOKIE_DOMAIN env（显式覆盖；空字符串禁用）
+//	  2. LLM_GATEWAY_SITE_DOMAIN（部署方声明的站点主域）
+//	  3. 请求 Host 的注册域（eTLD+1）—— 运行期兜底
+//
+// ★ 为什么第 3 层要用 public suffix list 而不是「取最后两段」：
+//
+//	`llm.example.co.uk` 的最后两段是 `co.uk`（公共后缀，不是注册域）
+//	⇒ 浏览器会拒绝把 `.co.uk` 当 cookie 域 ⇒ 免登静默失效。
+//
+// ★ 安全边界：注册域推不出结果时（localhost / IP 字面量 / 非法 Host）
+//
+//	⇒ 返回 ""（host-only）—— 宁可让共享退化成一次重新登录，
+//	也不要把 cookie 摊到一个错误的、更宽的域上。
 func cookieDomain(r *http.Request) string {
 	if v, ok := os.LookupEnv("LLM_GATEWAY_COOKIE_DOMAIN"); ok {
 		return strings.TrimSpace(v)
 	}
-	if r == nil {
-		return ""
-	}
-	host := r.Host
-	if host == "" {
-		return ""
-	}
-	h := strings.SplitN(host, ":", 2)[0]
-	h = strings.ToLower(strings.TrimSuffix(h, "."))
-	if strings.HasSuffix(h, ".itestu.cn") || h == "itestu.cn" {
-		return ".itestu.cn"
-	}
-	return ""
+	return cookieSiteDomain(r)
 }
 
 // clearSessionCookie expires the session cookie (MaxAge=-1) on the client.
