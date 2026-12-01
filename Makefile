@@ -860,7 +860,16 @@ guards-fast: guards-installer guards-shell guards-audit-ledger guards-gate-scrip
 #     ⇒ 新写好还没 git add 的脚本也在视野里 ⇒ 本门无登记册 ⇒ 宽面不引入不确定性。
 .PHONY: guards-shell guards-shell-vacuous
 guards-shell: guards-shell-vacuous guards-shell-mktemp guards-shell-backtick ## 全角变量 shell 门（判据与 Go 门逐字一致；扫描面含未跟踪文件，比 Go 门宽）＋ **判据恒真 shell 门**（★ 2026-11-23 L33 二轮新增）＋ **反引号命令替换门**（★ 2026-11-24 L34 四轮新增）
-	@bash scripts/guards/check-shell-fullwidth-var.sh
+# ★★ 2026-12-01 L228 轮：★ 退出码 3 ＝ **「本机不适用」**（★ 不是「通过」★）
+#   ⇒ ★ 该门现在有**三种结论**：0 绿／1 红／2 门自己不可信／3 本机无适用对象
+#   ⇒ ⇒ ★ 「不适用」必须**显式打印**（★ 不许静默 ⇒ 更不许被读成绿 ★）
+	@bash scripts/guards/check-shell-fullwidth-var.sh || { rc=$$?; \
+	  if [ $$rc -eq 3 ]; then \
+	    echo "★ shell 全角变量门：本机**不适用**（★ 不是「通过」、★ 也不是「红」 ★）—— ★ 本机没有具备「全角标点并入变量名」形态的解释器（★ 例如只有 bash 5 的 Linux 载体 ★）"; \
+	    exit 0; \
+	  fi; \
+	  exit $$rc; \
+	}
 # ★★ 2026-11-23 L33 二轮新增：★ 「判据恒真」shell 门 ★★
 #   ★ 起因：★ 本轮给「空库新装烟测门」扩第三阶段时，★ 写出了
 #     `if (grep -q "…" "$LOG" || true); then` ⇒ ★★ **`if` 条件恒为真** ⇒ ★★
