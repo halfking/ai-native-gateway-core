@@ -545,6 +545,7 @@ guards-deploy: ## 切流锁契约门 + 跨仓对拍门（缺件时明确 SKIP，
 .PHONY: guards-gate-scripts
 guards-gate-scripts: ## 门脚本接线门（快门 + 登记册门，防新增隐形门；★ 条数由运行时实时数出，★ 不写死）
 	@echo "ℹ️ 门脚本接线门：$$(sed -n '/^guards-gate-scripts:/,/^$$/p' $(MAKEFILE_LIST) | grep -cE '^[[:space:]]*@bash') 条（★ 实时数出）"
+	@bash tests/guards_shell_pass_line_test.sh
 	@bash tests/audit_154_wrapper_test.sh
 	@bash tests/credential_script_contract_test.sh
 	@bash tests/deploy_seamless_mobile_surface_test.sh
@@ -870,8 +871,8 @@ guards-fast: guards-installer guards-shell guards-audit-ledger guards-gate-scrip
 #   ⇒ ★ 扫描面**故意**仍比 Go 门宽：Go 门只扫 git 追踪的文件（它要拿读数
 #     对棘轮登记册 ⇒ 读数必须确定）；shell 门扫「已跟踪 ∪ 未跟踪未忽略」
 #     ⇒ 新写好还没 git add 的脚本也在视野里 ⇒ 本门无登记册 ⇒ 宽面不引入不确定性。
-.PHONY: guards-shell guards-shell-vacuous
-guards-shell: guards-shell-vacuous guards-shell-mktemp guards-shell-backtick ## 全角变量 shell 门（判据与 Go 门逐字一致；扫描面含未跟踪文件，比 Go 门宽）＋ **判据恒真 shell 门**（★ 2026-11-23 L33 二轮新增）＋ **反引号命令替换门**（★ 2026-11-24 L34 四轮新增）
+.PHONY: guards-shell guards-shell-vacuous guards-shell-syntax
+guards-shell: guards-shell-vacuous guards-shell-mktemp guards-shell-backtick guards-shell-syntax ## 全角变量 shell 门（判据与 Go 门逐字一致；扫描面含未跟踪文件，比 Go 门宽）＋ **判据恒真 shell 门**（★ 2026-11-23 L33 二轮新增）＋ **反引号命令替换门**（★ 2026-11-24 L34 四轮新增）＋ **shell 语法解析全仓门**（★ 2026-12-01 新增）
 # ★★ 2026-12-01 L228 轮：★ 退出码 3 ＝ **「本机不适用」**（★ 不是「通过」★）
 #   ⇒ ★ 该门现在有**三种结论**：0 绿／1 红／2 门自己不可信／3 本机无适用对象
 #   ⇒ ⇒ ★ 「不适用」必须**显式打印**（★ 不许静默 ⇒ 更不许被读成绿 ★）
@@ -916,6 +917,25 @@ guards-shell-mktemp: ## 「mktemp 模板」跨平台门（★ GNU coreutils 要�
 .PHONY: guards-shell-backtick
 guards-shell-backtick: ## 「反引号命令替换」shell 门（★ 双引号串里的反引号会被 shell 真执行 ⇒ 报错文案里踩过两次）
 	@bash scripts/guards/check-shell-backtick-substitution.sh
+
+# ★★ 2026-12-01 新增：★ 「shell 语法解析」全仓门 ★★
+#   ★ 起因：★ §17.8 那条真缺陷（★ `scripts/local-dev/apply-routing-mv-fixup.sh`
+#     ★★ **bash 3.2 整份解析不过** ⇒ ★★ macOS 上它给出的「手动执行」指引**自己就是死的** ★★）
+#     ⇒ ★★ 而当时**没有任何机器能拦它**（★ `guards-shell` 只有四道门、★ **没有一道看「能不能解析」** ★★；
+#     ★★ 仓内唯一的 `bash -n` 扫**只覆盖 `scripts/user/` 的 5 个文件** ⇒ ★★ 缺陷本体在扫描面之外 ★★）★★
+#   ★ 扫描面 = **第一行是 shell shebang** ∪ **`.sh`/`.bash` 扩展名**（★ 两个口径的并集 ★★
+#     ⇒ ★★ 只按扩展名漏 7 个（★ `.githooks/pre-push`、`scripts/ssh`… ★★）；
+#     ⇒ ★★ 只按 shebang 漏 9 个（★ 无 shebang 的 `.sh`/`.bash` ★★）★★
+#   ★ 判据 = 逐文件 `bash -n`（★ **只能逐文件** ⇒ ★ `bash -n a b c` 只解析第一个 ★★）
+#     ⇒ ★★ 并行用 `xargs -P`（★ 实测 -P 8 ⇒ 18s vs 串行 42s ★★）★★
+#   ★★ **版本档口径（★ 如实登记 ★★）★★：★★ 载体只有 **bash 5.3** ⇒ ★★ **CI 上只覆盖 5.x 档** ★★
+#     ⇒ ★★ **bash 3.2 档（★ §17.8 那个家族 ★★）在 CI 上跑不了** ⇒ ★★ 靠**宿主侧**跑 ★★
+#     ⇒ ★★ 本门对**当前可用的每个 bash** 各跑一遍 ⇒ ★★ 宿主上自动覆盖 3.2 档 ★★
+#   ★ 墙钟（★ 宿主负载下实测 ★★）：★ 单档 ≈18~25s ／ ★ 双档 ≈37~53s
+#     ⇒ ★★ 载体上单档 ⇒ ★★ 预算影响在既有门的量级内（★ 对照 `deploy_prune_contract_test.sh` ≈21s ★★）★★
+.PHONY: guards-shell-syntax
+guards-shell-syntax: ## 「shell 语法解析」全仓门（★ 逐文件 `bash -n`；★ 载体覆盖 5.x 档、★ 宿主自动覆盖 3.2 档 ★★）
+	@bash scripts/guards/check-shell-syntax-sweep.sh
 
 # scripts/ursmcheck 的门文件（**数量实时取**，见文件头 URSMCHECK_GATE_COUNT；
 # 比主门慢一个量级 ⇒ 独立 timeout）
