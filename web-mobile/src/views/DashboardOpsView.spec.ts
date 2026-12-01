@@ -19,7 +19,7 @@ import { setLocale, locale } from '@/i18n'
  * DashboardOpsView 的不变量（2026-10-08，第六十批）。
  *
  * ★ 本批钉住的是**九条端点接上 UI 后最容易糊掉的六处**：
- *   ① **降级 = HTTP 200 + success:true + data 全零**（errors.go:319-334）
+ *   ① **降级 = HTTP 200 + success:true + data 全零**（admin/dashboardapi/errors.go:319-334）
  *      ⇒ 数字必须渲染成「无数据」而不是 0，且必须挂免责句。
  *      ⚠️ `degraded` 带 omitempty ⇒ 正常时是**键缺失**而非 false。
  *   ② **「从未运行过」不是降级**（admin/dashboard_board_aux.go:66 拿原始 err 算，ErrNoRows 也算 degraded）
@@ -144,7 +144,7 @@ const OVERVIEW_FULL = {
   period_end: '2026-10-08T00:00:00Z',
 }
 
-/** ★ `writeDegraded` 的形状（errors.go:319-334）：data 全零 + degraded:true。 */
+/** ★ `writeDegraded` 的形状（admin/dashboardapi/errors.go:319-334）：data 全零 + degraded:true。 */
 const OVERVIEW_DEGRADED = {
   ...OVERVIEW_FULL,
   total_sessions: 0,
@@ -265,7 +265,7 @@ afterEach(() => {
  * ═══════════════════════════════════════════════════════════════════════ */
 
 describe('DashboardOpsView ① 降级免责', () => {
-  it('dashboardapi errors.go:319-334 降级响应不得把编造的 0 渲染成业务归零', async () => {
+  it('dashboardapi admin/dashboardapi/errors.go:319-334 降级响应不得把编造的 0 渲染成业务归零', async () => {
     overviewMock.mockResolvedValue(envelope(OVERVIEW_DEGRADED, { degraded: true, missing_view: 'request_stats_hourly' }))
     const w = await mountView()
     await clickLoad(w, 0)

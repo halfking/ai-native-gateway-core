@@ -77,7 +77,7 @@ function failedEntryOf(kind: string, over: Partial<CallEntry> = {}): CallEntry {
   return { rid: 'req-0002', ts: 1767225601000, ok: false, lat: 1300, err: kind, ...over }
 }
 
-/** ★ 复刻 `ComputeStats`（`recorder.go:155-177`），夹具不手抄数字。 */
+/** ★ 复刻 `ComputeStats`（`credentialhealth/recorder.go:155-177`），夹具不手抄数字。 */
 function computeStatsOf(entries: CallEntry[]): WindowStats {
   const stats: WindowStats = { total: entries.length, success: 0, failed: 0, failure_rate: 0, error_kinds: {} }
   for (const e of entries) {
@@ -315,7 +315,7 @@ describe('(4) 失败原因分布与失败数不等', () => {
   })
 
   it('★ ★★★★ 求和小于 failed ⇒ 成立（★ 有一个失败没归类）', () => {
-    // ★ 后端只为 ErrorKind != "" 的失败计数（recorder.go:166-168）
+    // ★ 后端只为 ErrorKind != "" 的失败计数（credentialhealth/recorder.go:166-168）
     const entries = [failedEntryOf('timeout'), { rid: 'req-9', ts: 1, ok: false, lat: 5 } as CallEntry]
     const s = computeStatsOf(entries)
     expect(s.failed).toBe(2)
