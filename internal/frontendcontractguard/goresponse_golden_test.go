@@ -83,10 +83,54 @@ func TestGoResponseShapeGoldenParity(t *testing.T) {
 		},
 	}
 	seen := map[string]bool{}
+	// ★★★ **★ 门侧口径的形状（★ L242 轮 ★）★★★：
+	//
+	//	★ 走 `contractSourceShapes`（★ 门侧 C9 用的**同一个实现** ★）★
+	//	★ ⇒ ★ 「每个登记来源都必须可提取且非空」这条检查、★ **与门测的是同一件事** ★★
+	//
+	// ★★★ **★ 为什么原来那条检查是**测错了东西**（★ 本轮实测到 ★）★★★：
+	//
+	//	★ 原来它用「**单文件 ＋ 不裁剪**」⇒ ★ 而**路径分发器**在这个口径下 ★
+	//	  ★ 两个分支**互斥** ⇒ ★ 交集为空 ⇒ ★ 形状**整个是空的** ★
+	//	★ ⇒ ★ 于是那条检查在「**登记了一个分发器**」时必然红、★ 而红的原因与提取器无关 ★
+	//	★ ⇒ ⇒ ★ 口径必须与门侧**同源**（★ L233 轮那条教训 ★）★★
+	r := NewRepo(root)
+	gateShapes := map[string][]goResponseShape{}
+	for _, c := range endpointContracts {
+		ss, err := r.contractSourceShapes(c)
+		if err != nil {
+			t.Fatalf("★ 取 %s 的门侧形状失败: %v", c.ID, err)
+		}
+		for _, s := range ss {
+			key := s.Source.File + "#" + s.Source.Func
+			gateShapes[key] = append(gateShapes[key], s.Shape)
+		}
+	}
 	for _, c := range endpointContracts {
 		for _, s := range c.GoSources {
 			key := s.File + "#" + s.Func
 			seen[key] = true
+			// ★★★ **★ ① 每个登记来源：★ 按**门侧口径**必须可提取且非空 ★★★**：★
+			union := map[string]bool{}
+			for _, sh := range gateShapes[key] {
+				for _, k := range sh.All() {
+					union[k] = true
+				}
+			}
+			if len(union) == 0 {
+				t.Errorf("★ %s：★ 按**门侧口径**（★ 包级 ＋ 按路径裁剪 ★）提取出的顶层键集是**空的**"+
+					"（★ 提取器失灵、★ 或响应真的是空的 ★）", key)
+			}
+			want, ok := old[key]
+			if !ok {
+				// ★★ **不在人工核对基线里的来源**（★ L224 轮机器挑的那批 ★）★★
+				// ★ ⇒ ★ 上面那条（★ 门侧口径下非空 ★）**就是它全部的要求** ★★
+				continue
+			}
+			// ★★★ **★ ② 基线对比仍用「单文件 ＋ 不裁剪」口径 ★★★**：
+			//
+			//	★ 那份手写基线**就是**在那个口径下写出来的（★ L223 轮的 `Expect` ★）★
+			//	★ ⇒ ★ 换口径去比它 ⇒ ★ 比的是**另一件事**（★ 且不必要 ★）★★
 			b, err := os.ReadFile(filepath.Join(root, s.File))
 			if err != nil {
 				t.Fatalf("读 %s: %v", s.File, err)
@@ -94,15 +138,6 @@ func TestGoResponseShapeGoldenParity(t *testing.T) {
 			shape, err := goResponseShapeOf(string(b), s.Func)
 			if err != nil {
 				t.Fatalf("提取 %s: %v", key, err)
-			}
-			want, ok := old[key]
-			if !ok {
-				// ★★ **不在人工核对基线里的来源**（★ L224 轮机器挑的那批 ★）★★
-				// ★ ⇒ ★ 只要求：**形状可提取** ＋ **非空**（★ 提取器绝不静默返回空集 ★）★★
-				if len(shape.All()) == 0 {
-					t.Errorf("★ %s：提取出的顶层键集是**空的**（★ 提取器失灵、★ 或响应真的是空的 ★）", key)
-				}
-				continue
 			}
 			got := shape.All()
 			sort.Strings(want)
