@@ -1540,6 +1540,25 @@ var endpointContracts = []endpointContract{
 			Note: "★ 必然[credential credential_id credential_label error_summary hours quality_scores_7d recent_failures since] ★",
 		}},
 	},
+	{
+		ID:         "desktop-auto-route-tuning-proposals",
+		FrontFile:  "web/src/api/tuning.ts",
+		FrontIface: "TuningProposalsResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/auto-route/tuning/proposals", Method: "GET"},
+		},
+		GoSources: []goSource{
+			{
+				File: "admin/auto_route_tuning.go",
+				Func: "handleProposals",
+				Note: "★ 必然[count filter proposals] ★",
+			},
+		},
+		Note: "★ L238 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★\n" +
+			"★ ★★ **与移动端那份同名声明并存**（★ `web-mobile/src/api/autoRouteInsights.ts::TuningProposalsResponse` ★）★★：★\n" +
+			"★ 两份声明的键集**逐字相同**（★ `[proposals, count, filter]` ★）、★ Go 真源**同一个**（★ `handleProposals` ★）★\n" +
+			"★ ⇒ ★ 两个端点 ID、★ 两份登记（★ **不是重复登记**、★ 是**两份前端声明各自被覆盖** ★）★",
+	},
 }
 
 // endpointContractFloor 是端点契约登记的**覆盖下限**（★ 棘轮 ★）。
@@ -1550,7 +1569,9 @@ var endpointContracts = []endpointContract{
 //	★ ⇒ ★ 而「少一条登记」**不会让任何现有判据红** ⇒ ★ 覆盖静默退化 ★
 //	★ ⇒ ⇒ ★ 用一条**只增不减**的下限把它钉住 ★
 //	★ ⇒ ⇒ ★ 加登记时**要顺手把下限抬上去**（★ 否则棘轮名存实亡 ★）★★
-const endpointContractFloor = 95
+//
+// ★ ★★ **L238 轮：★ 95 → 96 ★**（★ 桌面端 `web/src/api/tuning.ts::TuningProposalsResponse` ★）★★
+const endpointContractFloor = 96
 
 // tsFieldRE 匹配 TS 接口字段（★ 捕获「是否可选」★）。
 //
