@@ -81,7 +81,7 @@
 //     `approvers` / `rules` 才是 `{…, count}` 信封。
 //     ⇒ 四个端点**两两形状互不包含**，可以互喂判据。
 //
-// ★★★ 第五个：`stats` 是 `config` 的**纯函数**（config_manager.go:435-472）：
+// ★★★ 第五个：`stats` 是 `config` 的**纯函数**（domains/approval/config_manager.go:435-472）：
 //     approver_count/rule_count/channel_count 来自 `len(config.X)`，
 //     enabled_* 来自「数 config.X 里 enabled 的个数」，
 //     `last_updated` 就是 `config.updated_at`，`mode`/`enabled`/`timeout_seconds` 直接搬。
@@ -415,7 +415,7 @@ export function ruleHasNoConditions(r: ApprovalRule): boolean {
 
 /**
  * ★★★★★ stats 是 config 的**纯函数**，11 个字段全部可由 config 复算
- *     （config_manager.go:441-469）。返回 true 时页面应显示「两者一致」。
+ *     （domains/approval/config_manager.go:441-469）。返回 true 时页面应显示「两者一致」。
  * 客户端独立复算，不信任后端给的数。
  */
 export function approvalStatsMatchesConfig(
