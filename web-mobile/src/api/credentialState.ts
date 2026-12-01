@@ -34,9 +34,9 @@
 //   ⇒ 按 `state.available === boolean` 之类校验会**拒掉合法形状**。
 //
 // ★★★★★★★★★★ 头号陷阱三：**五条指标在两条 DB 分支里根本没被赋值**。
-//   `getFromDB` 的 node_probe 支（cache.go:118-134）只填 6 个字段：
+//   `getFromDB` 的 node_probe 支（domains/credentialstate/cache.go:118-134）只填 6 个字段：
 //       CredentialID / Model / Available / ConsecutiveFails / LastUpdatedAt / RecoverAt / Source
-//   `getLegacyStateFromDB`（cache.go:144-202）只填 5 个：
+//   `getLegacyStateFromDB`（domains/credentialstate/cache.go:144-202）只填 5 个：
 //       CredentialID / Model / HealthStatus / ConsecutiveFails / LastUpdatedAt / RecoverAt / Source
 //   ⇒ ★★★★ `success_rate` / `avg_latency_ms` / `p95_latency_ms` / `active_sessions` /
 //     `concurrency_limit` 在**两条 DB 分支里都是 Go 零值** ⇒ 序列化成 `0`。
@@ -48,28 +48,28 @@
 //   `state.go:27` 的注释列了 5 个取值：
 //       request, probe_v2, model_probe, passive, manual
 //   但两条 DB 分支写进去的是：
-//       cache.go:133  Source: "node_probe_db"
-//       cache.go:199  Source: "db"
+//       domains/credentialstate/cache.go:133  Source: "node_probe_db"
+//       domains/credentialstate/cache.go:199  Source: "db"
 //   ⇒ ★★★★ **实际取值集合 ⊋ 注释集合**，多出两种「来自数据库」的值。
 //   ⇒ ★★ 而 `source` 与「答案是从内存/Redis/DB 哪一层来的」**正交** ⇒
 //     **客户端无法判断命中了哪一层**。
 //
 // ★★★★★★★★ 头号陷阱五：`health_status` 的实际取值也超出注释。
 //   `state.go:15` 注释：`healthy, warning, degraded, unreachable`
-//   但 legacy 分支 `cache.go:184-192` 只在下列取值时把 `Available` 置 true：
+//   但 legacy 分支 `domains/credentialstate/cache.go:184-192` 只在下列取值时把 `Available` 置 true：
 //       healthy_confirmed / probing / available / healthy
 //   ⇒ ★★★★ 至少多出 `healthy_confirmed` / `probing` / `available` 三种。
-//   ⇒ ★★★ node_probe 支（cache.go:131-133）**只在不可达时**赋 `"unreachable"`，
+//   ⇒ ★★★ node_probe 支（domains/credentialstate/cache.go:131-133）**只在不可达时**赋 `"unreachable"`，
 //     其余情况**保持 Go 零值空串** ⇒ ★★ **`health_status === ''` 不等于「健康」**。
 //
 // ★★★★ 静默降级两处：
 //   · `manager.go:748` `if state, err := m.getFromRedis(...); err == nil && state != nil`
 //     ⇒ ★★★ **Redis 挂掉/超时/反序列化失败全部被吞掉**，直接落到 DB，无任何信号。
-//   · `cache.go:138` `isUndefinedTable(nodeErr)`（PG 错误码 42P01，表不存在）
+//   · `domains/credentialstate/cache.go:138` `isUndefinedTable(nodeErr)`（PG 错误码 42P01，表不存在）
 //     ⇒ ★★★ **表不存在被当作「这一支没数据」**，静默落到 legacy 分支。
 //
 // ★★★ `LastUpdatedAt` 的两种来源：
-//   · node_probe 支：`LastUpdatedAt: time.Now()`（cache.go:128）⇒ **是查询时刻，不是探测时刻**
+//   · node_probe 支：`LastUpdatedAt: time.Now()`（domains/credentialstate/cache.go:128）⇒ **是查询时刻，不是探测时刻**
 //   · legacy 支：`lastAttemptAt` 为 NULL 时**保持 Go 零值**
 //     ⇒ ★★★ `last_updated_at` 可能是 `"0001-01-01T00:00:00Z"`
 //       （本仓第 **2** 处 Go 零值时间；第 1 处是 free-discovery `ListTasks` 的 `updated_at`）
@@ -97,7 +97,7 @@ import { req } from './client'
 /** `state.go:27` **注释**里列的 source 取值。 */
 export const CRED_STATE_SOURCE_DOCUMENTED = ['request', 'probe_v2', 'model_probe', 'passive', 'manual'] as const
 
-/** ★ 两条 DB 分支实际写入的另两个值（`cache.go:133` / `cache.go:199`）。 */
+/** ★ 两条 DB 分支实际写入的另两个值（`domains/credentialstate/cache.go:133` / `domains/credentialstate/cache.go:199`）。 */
 export const CRED_STATE_SOURCE_FROM_DB = ['node_probe_db', 'db'] as const
 
 /** 实际出现过的完整集合。 */
@@ -110,7 +110,7 @@ export const CRED_STATE_SOURCE_OBSERVED = [
 export const CRED_STATE_HEALTH_DOCUMENTED = ['healthy', 'warning', 'degraded', 'unreachable'] as const
 
 /**
- * ★ legacy 分支（`cache.go:184-187`）还认这三种，注释里没有；
+ * ★ legacy 分支（`domains/credentialstate/cache.go:184-187`）还认这三种，注释里没有；
  *   node_probe 分支未赋值时是**空串** ⇒ 实际集合含 `''`。
  */
 export const CRED_STATE_HEALTH_UNDOCUMENTED = ['healthy_confirmed', 'probing', 'available', ''] as const
@@ -342,7 +342,7 @@ export function credStateSourceSaysStorageLayer(s: CredState): boolean {
 
 /**
  * ★★ 缓存层**不可见**：Redis 挂掉被静默吞掉（`manager.go:748`）、表不存在也静默回退
- *   （`cache.go:138`）⇒ 响应里**没有任何字段**记录命中了内存/Redis/DB 哪一层。
+ *   （`domains/credentialstate/cache.go:138`）⇒ 响应里**没有任何字段**记录命中了内存/Redis/DB 哪一层。
  *   这里**不提供**谓词：能表达这件事的谓词必然是恒真或恒假，两者是假判据。
  *   要表达「答案来自哪一层不可判」，只能在页面上写死一条说明文案。
  */
@@ -373,7 +373,7 @@ export function credStateSuccessRateIsIndeterminate(s: CredState): boolean {
 
 /**
  * ★★ `available` 与 `health_status` 是**两个独立**信号，但代码里有一处**必须一致**：
- *   `cache.go:131-133` 在不可达时**同时**设 `Available=false` 与 `HealthStatus="unreachable"`。
+ *   `domains/credentialstate/cache.go:131-133` 在不可达时**同时**设 `Available=false` 与 `HealthStatus="unreachable"`。
  *   ⇒ 「标了 unreachable 却说可用」是自相矛盾的形状。
  */
 export function credStateSignalsDisagree(s: CredState): boolean {
@@ -381,7 +381,7 @@ export function credStateSignalsDisagree(s: CredState): boolean {
 }
 
 /**
- * ★★ 反向约束（`cache.go:184-192`）：legacy 分支只在 health_status **不属于**
+ * ★★ 反向约束（`domains/credentialstate/cache.go:184-192`）：legacy 分支只在 health_status **不属于**
  *   `healthy_confirmed` / `probing` / `available` / `healthy` 时才不动 `Available`
  *   —— 注意该分支**从不**把 `Available` 置 false，它保持 Go 零值 false。
  *   ⇒ `available === false` 且 health_status 是那四个之一 ⇒ 不可能由该分支产生。

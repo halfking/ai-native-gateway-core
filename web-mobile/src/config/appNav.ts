@@ -228,7 +228,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       // 不占底栏（02 §4 底栏 ≤5 席已满）。admin 档。
       { key: 'routing', to: '/routing', icon: 'search', titleKey: 'nav.routing' },
       // ★ 排障线里**唯一**的 superAdmin 档：handler.go:1381
-      //   `RegisterAutoRouteRoutes(mux, h.superAdmin)`，auth.go:353-357 对非超管 403。
+      //   `RegisterAutoRouteRoutes(mux, h.superAdmin)`，admin/auth.go:353-357 对非超管 403。
       //   ⇒ 这里必须挡。理由与 /integrity 同：「按 role 分档渲染，不是一律显示再吃后端 403」。
       { key: 'routing-audit', to: '/routing-audit', icon: 'check', titleKey: 'nav.routingAudit', requiresRole: 'super_admin' },
       // 路由覆盖规则：与 /routing-audit 配对（那一页答「谁改的」，这一页答
@@ -426,7 +426,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       // ⇒ 本族**必须**设 `requiresRole: 'super_admin'`，
       //   并同步 `src/components/shell/AppDrawer.spec.ts` 的排序白名单。
       // ⚠️ 与批 113/114 那两族**相反**：那两族走 `AdminMiddleware` 只认证不检 role，
-      //   所以用 `'admin'`；本族走 `SuperAdminMiddleware`（auth.go:376-409）
+      //   所以用 `'admin'`；本族走 `SuperAdminMiddleware`（admin/auth.go:376-409）
       //   **逐字比对 claims.Role** ⇒ 档位本身是真门。
       // ★★ 但「抽屉隐藏 ≠ 路由拦截」：`meta.requiresRole` 全仓无人消费，
       //   守卫只查 `requiresAuth` 与登录态 ⇒ 深链照样打开 ⇒ 视图内还要兜一层。
@@ -801,7 +801,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       // ★ 平台设置（2026-10-14 第一百二十一批）——
       //   ★★★★ 第三类（过度限制），但**理由与批 115/117/118 三席都不同**，且更硬：
       //   ① 那三席是「载荷含别人的数据」；本族**注册处包的是一个 router**，
-      //      `h.admin` 只是 `AdminMiddleware`（handler.go:894 → auth.go:85，只认证不检 role），
+      //      `h.admin` 只是 `AdminMiddleware`（handler.go:894 → admin/auth.go:85，只认证不检 role），
       //      `settingsGet` / `settingsHistory` **全文零 role 检查**
       //      ⇒ 按注册处读会读出「admin 档」，那是**错的**（模块头 (1) 已订正）。
       //   ② 过度限制的**两条独立理由**：

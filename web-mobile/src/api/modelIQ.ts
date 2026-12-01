@@ -30,7 +30,7 @@ import { req, type RequestOptions } from './client'
  *   }
  *   ```
  *   ⇒ 与批 113/114 的 `admin(...)` **形态相反**：那两条走 `AdminMiddleware`
- *     （`auth.go:85-138`）**只认证不检 role**（`users.go:307-309` 注释自陈
+ *     （`admin/auth.go:85-138`）**只认证不检 role**（`users.go:307-309` 注释自陈
  *     是显式设计）⇒ 本仓才被迫推出 `requiresRole: 'admin'` 这一档。
  *     本族走 `SuperAdminMiddleware` ⇒ **`claims.Role` 逐字比对**，
  *     所以抽屉席设 `requiresRole: 'super_admin'` 就是**完整处置**，
@@ -40,7 +40,7 @@ import { req, type RequestOptions } from './client'
  *     连认证都过不了（落到末尾 `401 authentication required`），
  *     与 `AdminMiddleware` 的「JWT **或** admin key」不同。
  *   - ★★ 403 文案逐字是 `super_admin role required for this endpoint`
- *     （全仓 7 处同文案，如 `auth.go:384` / `tenants.go:137`）
+ *     （全仓 7 处同文案，如 `admin/auth.go:384` / `tenants.go:137`）
  *     ⇒ **不能靠文案区分来源端点**；但本族全族同档 ⇒ 也不需要区分。
  *
  * - ★★★★ **桌面端两个读端点是死代码**（2026-10-14 第一百一十六批实测）：
@@ -615,7 +615,7 @@ export function modelIQRoleIsAllowed(role: string): boolean {
   return role === 'super_admin'
 }
 
-/** ★★★ 403 文案逐字：`super_admin role required for this endpoint`（`auth.go:384`）。 */
+/** ★★★ 403 文案逐字：`super_admin role required for this endpoint`（`admin/auth.go:384`）。 */
 export function modelIQSuperAdminOnlyMessage(msg: string): boolean {
   return /super_admin/i.test(msg)
 }
