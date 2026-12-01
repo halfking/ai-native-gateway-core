@@ -159,7 +159,7 @@ export interface JourneyAttempt {
   [k: string]: unknown
 }
 
-/** 链路事件。字段与 contract.go:375-403 对齐。 */
+/** 链路事件。字段与 domains/requestjourney/contract.go:375-403 对齐。 */
 export interface JourneyEvent {
   tenant_id: string
   gateway_instance_id: string
@@ -201,7 +201,7 @@ export interface Journey {
   [k: string]: unknown
 }
 
-/** 分歧类型（query.go:203-206, 211-221）。非空 = 两侧记录不一致，本身就是故障线索。 */
+/** 分歧类型（domains/requestjourney/query.go:203-206, 211-221）。非空 = 两侧记录不一致，本身就是故障线索。 */
 export type JourneyDivergence = 'content_conflict' | 'redis_divergence' | 'postgres_gap'
 
 /**
