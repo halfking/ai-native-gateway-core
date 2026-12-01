@@ -135,8 +135,18 @@ if (process.argv.includes('--selftest')) {
   process.exit(0)
 }
 
+// ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★
+// ★ `--dump` 模式：★ 吐出**逐条命中集**的 JSON（★ 供跨语言对拍用 ★）
+// ★
+// ★ 为什么需要它：★ Go 侧那道载体门（★ `internal/navcountguard` ★）声称
+// ★ 「与 TS 活门同口径」⇒ ★ 而**同口径**这件事不能靠嘴说、★ 得能复算 ★
+// ★ ⇒ ⇒ 本模式吐出 JS 侧的命中集、★ Go 侧吐出自己的命中集、★ 两者逐条相等才算数 ★
+// ★ ⇒ ⇒ 对拍办法：`bash scripts/checks/navcount-crosslang-compare.sh` ★
+// ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★ ★
+
 // ── 主流程 ───────────────────────────────────────────────────────────
 let bad = 0
+const dump = { schema: 'navcount-hits-v1', docs: [] }
 
 for (const d of lock.docs) {
   const file = d.file
@@ -151,9 +161,17 @@ for (const d of lock.docs) {
   const lines = html.split('\n')
 
   /** 命中集自证：掩码口径 vs 活门口径，必须逐条相等。 */
-  function selfCheck(label, pattern) {
-    const a = [...masked.matchAll(new RegExp(pattern, 'g'))].map((m) => m[1])
-    const b = [...collapsed.matchAll(new RegExp(pattern, 'g'))].map((m) => m[1])
+  function selfCheck(label, pattern, skipIfGroup) {
+    const pick = (t) =>
+      [...t.matchAll(new RegExp(pattern, 'g'))]
+        // ★ skipIfGroup：★ 规则用【可选捕获组】把「这一处不是口径数字」的情形带出来
+        //   （★ 例：「· 463 项设置」是设置项数、★ 不是菜单条目数 ★）⇒ ★ 命中了该组就不算口径命中。
+        //   ★ 为什么不写负向前瞻(?!...)、★ 而要绕这一圈：★ Go 的 RE2 【不支持 lookahead】★
+        //   ⇒ 写成前瞻、★ Go 侧那道载体门根本编不出来 ⇒ ⇒ 三处（TS 活门／本脚本／Go 门）都走这条路。
+        .filter((m) => (skipIfGroup === undefined ? true : m[skipIfGroup] === undefined))
+        .map((m) => m[1])
+    const a = pick(masked)
+    const b = pick(collapsed)
     if (JSON.stringify(a) !== JSON.stringify(b)) {
       console.error(`✗ ${file}  [对拍自证失败] ${label}：掩码抽取与活门抽取的命中集不一致`)
       console.error(`    掩码口径：${JSON.stringify(a)}`)
@@ -171,16 +189,23 @@ for (const d of lock.docs) {
     bad++
   }
 
+  const docDump = { file, rules: [], decomposition: [] }
+  dump.docs.push(docDump)
+
   for (const rule of lock.countRules) {
     const expected = lock[rule.key]
     if (typeof expected !== 'number') die(`口径真源的规则「${rule.label}」引用了未知 key ${rule.key}`)
     // 对拍：先验活门口径的命中集（等价性自证），再在掩码文本上定位行号。
-    selfCheck(rule.label, rule.pattern)
+    selfCheck(rule.label, rule.pattern, rule.skipIfGroup)
     const re = new RegExp(rule.pattern, 'g')
+    const hits = []
     for (const m of masked.matchAll(re)) {
+      if (rule.skipIfGroup !== undefined && m[rule.skipIfGroup] !== undefined) continue
       const v = Number(m[1])
+      hits.push(String(v))
       if (v !== expected) report(rule.label, expected, v, m.index)
     }
+    docDump.rules.push({ label: rule.label, hits })
   }
 
   // 分解式：「8 组 68 项 + 顶层 3 项 = 71」
@@ -198,12 +223,20 @@ for (const d of lock.docs) {
       const gi = Number(m[2])
       const p = Number(m[3])
       const t = m[4] !== undefined ? Number(m[4]) : null
+      docDump.decomposition.push(`${g}|${gi}|${p}|${t === null ? '' : t}`)
       if (g !== want.groups) report(label, want.groups, g, m.index)
       if (gi !== want.groupItems) report(label, want.groupItems, gi, m.index)
       if (p !== want.primaryItems) report(label, want.primaryItems, p, m.index)
       if (t !== null && t !== want.total) report(label, want.total, t, m.index)
     }
   }
+}
+
+// ★ `--dump` 模式：★ 只吐 **紧凑 JSON**（★ 供跨语言对拍 ★）⇒ ★ 不打人类可读报告 ★
+// ★ （★ 紧凑是为了与 Go 侧 `json.Encoder` 的输出**逐字节可比** ★）
+if (process.argv.includes('--dump')) {
+  console.log(JSON.stringify(dump))
+  process.exit(0)
 }
 
 // ★ 红出口：报了就必须红（★ 这是本轮修掉的第二个病 ★）。

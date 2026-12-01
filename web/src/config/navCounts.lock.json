@@ -1,5 +1,6 @@
 {
-  "_comment": "导航口径的【机器可解析真源】。活门 web/src/config/navCounts.test.ts 与伴随脚本 scripts/scan-nav-count-mismatch.mjs 都从这一份读常量与规则 —— 判据只有一份实现, 不会再出现「活门一份、副本一份、副本先漂」的历史。期望值是【硬编码】的(不从 appNav.ts 派生): 真源合法变更(加一条菜单)时本文件必须被显式更新, 那正是要人同时改稿子的时机。",
+  "_comment": "导航口径的【机器可解析真源】。活门 web/src/config/navCounts.test.ts、伴随脚本 scripts/scan-nav-count-mismatch.mjs、Go 侧载体门 internal/navcountguard 三处都从这一份读常量与规则 —— 判据只有一份实现, 不会再出现「活门一份、副本一份、副本先漂」的历史。期望值是【硬编码】的(不从 appNav.ts 派生): 真源合法变更(加一条菜单)时本文件必须被显式更新, 那正是要人同时改稿子的时机。",
+  "_rules_shape": "每条 countRule = { label, pattern, key, skipIfGroup? }。★ skipIfGroup 的含义: ★ 该规则用【可选捕获组】把「这一处不是口径数字」的情形显式带出来 —— ★ 命中了第 skipIfGroup 组 ⇒ 这一处【不算】口径数字。★ 为什么不用负向前瞻(?!...): ★ Go 的 RE2 【不支持 lookahead/lookbehind】★ ⇒ 写成前瞻则 Go 侧这道门根本编不出来 ⇒ ⇒ 于是规则改写成「★ 匹配 + 可选组 ★」的形态, ★ TS 与 Go 各做那一步过滤(★ 两侧都有运行时对拍自证、★ 见各自文件头 ★)。★ 语义等价性: ★ 「(?![\\s*]设置)」与「(\\s*设置)? 命中即跳过」在命中集上一致(★ 已由三处对拍实测 ★)。",
   "_history": "2026-11-26 数据权限审计 P2: +2(/my/sessions、/my/usage) ⇒ items 68→70, folded 54→56; 2026-11-27 三级配额制轮: +1(/orgs) ⇒ items 70→71, paths 69→70, folded 56→57, groupItems 67→68。",
   "items": 71,
   "paths": 70,
@@ -21,7 +22,7 @@
     { "label": "专家面条目数（导航 N 项）", "pattern": "导航\\s*(\\d+)\\s*项", "key": "items" },
     { "label": "专家面条目数（各算一个入口，共 N 项）", "pattern": "各算一个入口，共\\s*(\\d+)\\s*项", "key": "items" },
     { "label": "专家面条目数（收到 N 项）", "pattern": "(\\d+)\\s*项\\s*收到", "key": "items" },
-    { "label": "专家面条目数（· N 项）", "pattern": "·\\s*(\\d+)\\s*项(?!\\s*设置)", "key": "items" },
+    { "label": "专家面条目数（· N 项）", "pattern": "·\\s*(\\d+)\\s*项(\\s*设置)?", "key": "items", "skipIfGroup": 2 },
     { "label": "落地路径数", "pattern": "(\\d+)\\s*个落地路径", "key": "paths" },
     { "label": "落地路径数（数在后）", "pattern": "落地路径\\s*(\\d+)\\s*个", "key": "paths" },
     {

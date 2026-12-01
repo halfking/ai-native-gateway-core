@@ -69,7 +69,7 @@ const LOCK = navLock as unknown as {
   visiblePages: number
   groupItems: number
   docs: { file: string; label: string }[]
-  countRules: { label: string; pattern: string; key: string }[]
+  countRules: { label: string; pattern: string; key: string; skipIfGroup?: number }[]
   decomposition: {
     pattern: string
     groupItems: number
@@ -356,11 +356,13 @@ const strip = (s: string) => s.replace(/<[^>]+>/g, '').trim()
  * 「折叠/收进」这类词），不认裸数字 —— 稿子里还有 463 个设置项、
  * 93 个后台 worker、31 条孤儿白名单、47 项 supervisor 等与菜单无关的数。
  */
-const COUNT_RULES: { label: string; re: RegExp; expected: number }[] = LOCK.countRules.map((r) => ({
-  label: r.label,
-  re: new RegExp(r.pattern, 'g'),
-  expected: LOCK_CONSTANTS[r.key],
-}))
+const COUNT_RULES: { label: string; re: RegExp; expected: number; skipIfGroup?: number }[] =
+  LOCK.countRules.map((r) => ({
+    label: r.label,
+    re: new RegExp(r.pattern, 'g'),
+    expected: LOCK_CONSTANTS[r.key],
+    skipIfGroup: r.skipIfGroup,
+  }))
 
 /**
  * 「8 组 N 项 + 顶层 M 项」这种**分解式**写法：把各部分数一起锁住。
@@ -410,7 +412,13 @@ describe('D 文档：三份稿的菜单口径等于锁定值', () => {
 
       for (const rule of COUNT_RULES) {
         it(`${rule.label} = ${rule.expected}`, () => {
-          const hits = [...text.matchAll(rule.re)].map((m) => Number(m[1]))
+          const hits = [...text.matchAll(rule.re)]
+            // ★ `skipIfGroup`：★ 规则用【可选捕获组】把「这一处不是口径数字」的情形带出来
+            //   （★ 例：「· 463 项设置」是设置项数、★ 不是菜单条目数 ★）⇒ ★ 命中了该组就不算口径命中。
+            //   ★ 为什么不写负向前瞻(?!...)、★ 而要绕这一圈：★ Go 的 RE2 【不支持 lookahead】★
+            //   ⇒ 写成前瞻、★ Go 侧那道载体门根本编不出来 ⇒ ⇒ 于是两侧都走「匹配 + 可选组 + 过滤」这条路。
+            .filter((m) => (rule.skipIfGroup === undefined ? true : m[rule.skipIfGroup] === undefined))
+            .map((m) => Number(m[1]))
           // 每处出现都必须是锁定值：措辞可以改，数字不能改
           for (const v of hits) expect(v).toBe(rule.expected)
         })
