@@ -77,7 +77,16 @@ scan_list() {
   local cand
   cand="$(mktemp "${TMPDIR:-/tmp}/syn-cand.XXXXXX")"
   # ① 粗筛：任意行含 shebang 的**被跟踪**文件（★ `git grep` 走索引 ⇒ 快 ★★）
-  git grep -l -I -E '^#!' -- 2>/dev/null > "$cand" || true
+  # ★★★ 2026-12-01 订正（★ 主仓那边的门先踩到同一个洞 ★★★）：
+  #   ★ 旧版 `git grep -l -I -E '^#!'`（★ **不带 `-z`** ★★）⇒ ★★ git 对**含非 ASCII 字符的路径**
+  #   ★ **加引号**输出（★ 例 `"docs/全面测试/…/aggregate-reports.sh"` ★★）
+  #   ⇒ ★★ 下面那个 awk 用 `getline line < f` 读首行 ⇒ ★★ **读不到那个带引号的路径**
+  #   ⇒ ★★ ⇒ ★★ **那 27 个非 ASCII 路径的文件在「shebang 口径」里是死条目** ★★
+  #   ⇒ ★★★ 本仓实测：**今天实际漏扫 0 个**（★ 那 27 个都是 `.sh` ⇒ **被扩展名口径兜住** ★★）
+  #     ⇒ ★★ 但**一旦出现「非 ASCII 路径 ＋ 无扩展名 ＋ shell shebang」的文件就会静默漏掉** ★★
+  #   ⇒ ★★ 正解：★ `git grep -z`（★ NUL 分隔、★ 路径原样 ★★）＋ `tr '\0' '\n'`
+  #   ⇒ ★★★ 与下面 ② 和 ④ 的口径**统一**（★ 三处都用 NUL 安全的形式 ★★★）
+  git grep -l -I -z -E '^#!' -- 2>/dev/null | tr '\0' '\n' > "$cand" || true
   # ② 未跟踪文件（★ 数量通常很少 ★★）
   git ls-files -z --others --exclude-standard 2>/dev/null | tr '\0' '\n' >> "$cand" || true
   # ③ 一个 awk 进程逐个**只读首行**（★ 路径形态无关 ★★）
