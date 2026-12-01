@@ -47,11 +47,11 @@ test_case() {
     
     if eval "$cmd" > /dev/null 2>&1; then
         echo -e "${GREEN}✓ PASS${NC}"
-        ((PASSED++))
+        PASSED=$((PASSED + 1))
         return 0
     else
         echo -e "${RED}✗ FAIL${NC}"
-        ((FAILED++))
+        FAILED=$((FAILED + 1))
         return 1
     fi
 }
@@ -173,30 +173,30 @@ echo "----------------------------------------"
 # 4.1 前端编译
 if cd web && npm run typecheck > /dev/null 2>&1; then
     echo -e "前端TypeScript编译 ... ${GREEN}✓ PASS${NC}"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
     cd ..
 else
     echo -e "前端TypeScript编译 ... ${RED}✗ FAIL${NC}"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
     cd ..
 fi
 
 # 4.2 后端编译
 if go build ./admin/... > /dev/null 2>&1; then
     echo -e "后端Go编译 ... ${GREEN}✓ PASS${NC}"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 else
     echo -e "后端Go编译 ... ${RED}✗ FAIL${NC}"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 fi
 
 # 4.3 后端测试
 if go test ./admin -run TestIsValidDimension > /dev/null 2>&1; then
     echo -e "后端单元测试 ... ${GREEN}✓ PASS${NC}"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 else
     echo -e "后端单元测试 ... ${RED}✗ FAIL${NC}"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 fi
 
 echo ""

@@ -80,7 +80,7 @@ function test_hot_tables() {
     
     for table in "${PARTITIONED_TABLES[@]}"; do
         local hot_table="${table}_hot"
-        ((TOTAL_CHECKS++))
+        TOTAL_CHECKS=$((TOTAL_CHECKS + 1))
         
         # 检查表是否存在
         local exists=$(psql_exec "SELECT EXISTS (SELECT 1 FROM pg_class WHERE relname = '$hot_table' AND relnamespace = 'public'::regnamespace);")
@@ -93,7 +93,7 @@ function test_hot_tables() {
             if [[ "$storage" == "heap" ]]; then
                 log_info "✓ $hot_table 存在且为 heap 存储"
                 write_report "- ✅ **${hot_table}**: 存在，存储引擎=heap\n"
-                ((PASSED_CHECKS++))
+                PASSED_CHECKS=$((PASSED_CHECKS + 1))
             else
                 log_error "✗ $hot_table 存储引擎错误: $storage (期望 heap)"
                 write_report "- ❌ **${hot_table}**: 存储引擎=$storage (期望 heap)\n"
@@ -116,7 +116,7 @@ function test_parent_tables() {
     write_report "## 2. 父表和分区结构检查\n"
     
     for table in "${PARTITIONED_TABLES[@]}"; do
-        ((TOTAL_CHECKS++))
+        TOTAL_CHECKS=$((TOTAL_CHECKS + 1))
         
         # 检查父表是否是分区表
         local is_partitioned=$(psql_exec "SELECT relkind = 'p' FROM pg_class WHERE relname = '$table' AND relnamespace = 'public'::regnamespace;")
@@ -128,7 +128,7 @@ function test_parent_tables() {
             
             log_info "✓ $table 是分区表，包含 $partition_count 个 ATTACHED 分区"
             write_report "- ✅ **${table}**: 分区表，包含 ${partition_count} 个分区\n"
-            ((PASSED_CHECKS++))
+            PASSED_CHECKS=$((PASSED_CHECKS + 1))
         else
             log_error "✗ $table 不是分区表或不存在"
             write_report "- ❌ **${table}**: 不是分区表\n"
@@ -147,14 +147,14 @@ function test_views() {
     
     for table in "${PARTITIONED_TABLES[@]}"; do
         local view_name="${table}_with_current_month"
-        ((TOTAL_CHECKS++))
+        TOTAL_CHECKS=$((TOTAL_CHECKS + 1))
         
         local exists=$(psql_exec "SELECT EXISTS (SELECT 1 FROM pg_views WHERE viewname = '$view_name');")
         
         if [[ "$exists" =~ "t" ]]; then
             log_info "✓ $view_name 存在"
             write_report "- ✅ **${view_name}**: 存在\n"
-            ((PASSED_CHECKS++))
+            PASSED_CHECKS=$((PASSED_CHECKS + 1))
         else
             log_warn "⚠ $view_name 不存在"
             write_report "- ⚠️  **${view_name}**: 不存在（建议创建）\n"
@@ -173,14 +173,14 @@ function test_promote_functions() {
     
     for table in "${PARTITIONED_TABLES[@]}"; do
         local fn_name="promote_${table}_hot_to_partition"
-        ((TOTAL_CHECKS++))
+        TOTAL_CHECKS=$((TOTAL_CHECKS + 1))
         
         local exists=$(psql_exec "SELECT EXISTS (SELECT 1 FROM pg_proc WHERE proname = '$fn_name');")
         
         if [[ "$exists" =~ "t" ]]; then
             log_info "✓ $fn_name 存在"
             write_report "- ✅ **${fn_name}**: 存在\n"
-            ((PASSED_CHECKS++))
+            PASSED_CHECKS=$((PASSED_CHECKS + 1))
         else
             log_warn "⚠ $fn_name 不存在"
             write_report "- ⚠️  **${fn_name}**: 不存在（建议创建）\n"
@@ -229,14 +229,14 @@ function test_default_partitions_removed() {
     
     for table in "${PARTITIONED_TABLES[@]}"; do
         local default_table="${table}_default"
-        ((TOTAL_CHECKS++))
+        TOTAL_CHECKS=$((TOTAL_CHECKS + 1))
         
         local exists=$(psql_exec "SELECT EXISTS (SELECT 1 FROM pg_class WHERE relname = '$default_table');")
         
         if [[ "$exists" =~ "f" ]]; then
             log_info "✓ $default_table 已删除"
             write_report "- ✅ **${default_table}**: 已删除\n"
-            ((PASSED_CHECKS++))
+            PASSED_CHECKS=$((PASSED_CHECKS + 1))
         else
             log_warn "⚠ $default_table 仍然存在（应该迁移到 ${table}_hot）"
             write_report "- ⚠️  **${default_table}**: 仍然存在（建议迁移）\n"

@@ -423,10 +423,10 @@ for parent_table in _request_logs request_wal usage_ledger routing_decision_log 
   
   if [[ "$status" == "DETACHED" ]]; then
     ok "$partition_name: DETACHED（正确）"
-    ((detached_count++))
+    detached_count=$((detached_count + 1))
   elif [[ "$status" == "ATTACHED" ]]; then
     error "$partition_name: ATTACHED（错误！应为 DETACHED）"
-    ((attached_count++))
+    attached_count=$((attached_count + 1))
   else
     warn "$partition_name: 不存在"
   fi

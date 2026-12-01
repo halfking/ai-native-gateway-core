@@ -30,13 +30,13 @@ test_result() {
     
     if [ "$status" = "PASS" ]; then
         echo -e "${GREEN}✅ PASS${NC} - $name"
-        ((PASS++))
+        PASS=$((PASS + 1))
     elif [ "$status" = "FAIL" ]; then
         echo -e "${RED}❌ FAIL${NC} - $name: $message"
-        ((FAIL++))
+        FAIL=$((FAIL + 1))
     else
         echo -e "${YELLOW}⚠️  SKIP${NC} - $name: $message"
-        ((SKIP++))
+        SKIP=$((SKIP + 1))
     fi
 }
 

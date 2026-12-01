@@ -45,7 +45,7 @@ test_api() {
     
     if [ "$http_code" = "$expected_status" ]; then
         echo -e "${GREEN}✓ $http_code${NC}"
-        ((PASS++))
+        PASS=$((PASS + 1))
         
         # 输出响应摘要
         if [ "$http_code" = "200" ] && [ -n "$body" ]; then
@@ -62,7 +62,7 @@ test_api() {
         return 0
     else
         echo -e "${RED}✗ $http_code (期望 $expected_status)${NC}"
-        ((FAIL++))
+        FAIL=$((FAIL + 1))
         
         # 输出错误信息
         if [ -n "$body" ]; then
