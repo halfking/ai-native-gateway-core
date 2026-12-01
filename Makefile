@@ -856,8 +856,9 @@ guards-win-baseline: ## Windows 全量测试基线门（bash scripts/guards/chec
 #   ⇒ ⇒ ★ ⇒ ★ ⇒ ★ ⇒ ⇒ **★ 本门在 `guards-fast` 里 ⇒ ★ 所以它**进载体** ★（★ 沿 L199 轮那条教训：★
 #   ⇒ ⇒ ★ ⇒ ★ ⇒ ★ ⇒ ⇒ 「★ 新加的步永远轮不到跑 ★」★）★★
 .PHONY: guards-archive-tool
-guards-archive-tool: ## 归档工具自测门（快门 · 跑 `scripts/tools/archive_block.py selftest` 的 16 个样例 ＋ **本门自己的 CI 接线自证**）
+guards-archive-tool: ## 归档工具自测门（快门 · 跑 `scripts/tools/archive_block.py selftest` 的 17 个样例 ＋ **归档车道可用性门** ＋ **本门自己的 CI 接线自证**）
 	@python3 $(CURDIR)/scripts/tools/archive_block.py selftest
+	@bash $(CURDIR)/tests/archive_tool_liveness_test.sh
 	@bash $(CURDIR)/tests/archive_tool_ci_wiring_test.sh
 
 guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-deploy-ledger-selftest guards-select-star-order-selftest guards-maestro-flow-anchor ## 运行**CI 预算内**的审计守卫（快门 + **Maestro flow 锚点存在性门** + installer 跨模块门 + shell 门 + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 16 个 selftest 样例 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门 + **部署通道覆盖门的夹具测试（方案 C · 七臂 · 纯 shell 零依赖）**；不含 ursmcheck 慢门）
