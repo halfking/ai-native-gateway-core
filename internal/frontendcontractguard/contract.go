@@ -100,6 +100,34 @@ type Repo struct {
 	// ★ **按目录缓存的理由**：★ 同一个包的多个端点共用一份索引 ⇒ ★
 	//   ★ 避免每个端点都重读全包（★ admin 包有几十个文件 ★）★
 	pkgs map[string]*goPkgIndex
+	// files 是**文件内容缓存**（★ 相对路径 ⇒ 源码 ★）。
+	//
+	// ★ **为什么需要它（★ L257 轮 ★）**：★ 「来源宇宙」判定要把**每条路由**
+	//   × **每个来源**问一遍「你服务这条路由吗」⇒ ★ 而每次问都要读一次 handler 的文件 ⇒ ★
+	//   ★ ⇒ ★ 实测 95 条路由 × 91 个来源 ＝ 8,645 次**重复读同一批文件** ⇒ ★
+	//   ★ ⇒ ★ 缓存到实例上 ⇒ ★ 实测从 13s 降到亚秒级 ★
+	//
+	// ★ **为什么缓存在实例上、★ 而不是全局**（★ 沿 L224 轮那条设计决定 ★）：
+	//	★ 全局缓存会让**负控的临时仓**读到**上一个仓的文件** ⇒ ★ 变异看不见 ⇒ ★ 负控失灵 ★
+	//	★ ⇒ ⇒ ★ 每条负控都用 `NewRepo(root)` 新建实例 ⇒ ★ 实例内缓存**互不干扰** ★
+	files map[string]string
+	// callees 是「**文件 × 被调函数** ⇒ 它直接调用到的函数名集合」缓存。
+	//
+	// ★ **为什么要缓存这一层（★ L257 轮 ★）**：★ 光缓存文件内容**不够** ⇒ ★
+	//   ★ 因为每次问都要**重新解析一遍 AST** ⇒ ★ 8,645 次解析 ⇒ ★ 还是慢 ★
+	//   ★ ⇒ ★ 把「一次解析、多次复用」的结果缓存下来 ⇒ ★ 才有亚秒级 ★
+	callees map[string]map[string]bool
+	// serving 是「**来源宇宙签名 × 路径** ⇒ 真服务这条路径的全部来源」缓存。
+	//
+	// ★ **为什么要缓存这一层（★ L257 轮实测 ★）**：★ 一次 C11 判定要问
+	//   「**95 条路径 × 91 个来源**」＝ 8,645 次归属核对 ⇒ ★ 而负控常常连着判定两次
+	//   （★ 基线 ＋ 变异 ★）⇒ ★ ⇒ ★ **同一实例内重复算一遍** ⇒ ★ 实测 CPU +11% ★
+	//   ★ ⇒ ★ ⇒ ★ 缓存到实例上 ⇒ ★ 第二次判定几乎免费 ★
+	//
+	// ★ **为什么键里要带「宇宙签名」（★ 不能只按路径 ★）**：★ 宇宙一变、★ 归属集合就可能变 ★
+	//   ★ ⇒ ★ 只按路径缓存 ⇒ ★ 换宇宙后读到**旧宇宙**的结果 ⇒ ★ ⇒ ★ **负控会失灵** ★
+	//   ★ ⇒ ⇒ ★ 键＝**宇宙签名 ＋ 路径** ★
+	serving map[string][]goSource
 }
 
 // NewRepo 返回以 root 为仓根的门实例。
@@ -251,11 +279,45 @@ var (
 // ── 提取工具 ────────────────────────────────────────────────────────────────
 
 func (r *Repo) read(rel string) (string, error) {
+	if s, ok := r.files[rel]; ok {
+		return s, nil
+	}
 	b, err := os.ReadFile(filepath.Join(r.Root, rel))
 	if err != nil {
 		return "", err
 	}
+	if r.files == nil {
+		r.files = map[string]string{}
+	}
+	r.files[rel] = string(b)
 	return string(b), nil
+}
+
+// calleesOfFile 返回「某个文件里、★ 某个函数**直接调用到**的函数名集合」（★ 按实例缓存 ★）。
+//
+// ★★★ **★ 为什么缓存这一层（★ L257 轮实测 ★）★★★：
+//
+//	★ 「来源宇宙」判定要问「**你服务这条路由吗**」⇒ ★ 而这问的是「handler 有没有直接调用你」★
+//	★ ⇒ ★ 同一份文件、★ 同一个 handler、★ 会被问成百上千次 ⇒ ★
+//	★ ⇒ ★ 不缓存 ⇒ ★ 8,645 次**重复解析** ⇒ ★ 实测 13s ⇒ ★
+//	★ ⇒ ★ 缓存 ⇒ ★ 每对（文件 × 函数）只解析一次 ⇒ ★ ⇒ ★ **亚秒级** ★
+//
+// ★ **缓存键为什么要带 caller（★ 一个文件里有很多函数 ★）**：★ 同一文件里不同函数调的 callee 不同 ★
+func (r *Repo) calleesOfFile(file, caller string) (map[string]bool, error) {
+	key := file + "\x00" + caller
+	if m, ok := r.callees[key]; ok {
+		return m, nil
+	}
+	src, err := r.read(file)
+	if err != nil {
+		return nil, err
+	}
+	m := calleesOf(src, caller)
+	if r.callees == nil {
+		r.callees = map[string]map[string]bool{}
+	}
+	r.callees[key] = m
+	return m, nil
 }
 
 // tsStringArray 提取 TS 字面量数组常量的全部字符串成员。

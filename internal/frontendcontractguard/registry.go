@@ -45,8 +45,10 @@ package frontendcontractguard
 
 import (
 	"fmt"
+	"hash/fnv"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -2123,6 +2125,21 @@ func (r *Repo) checkEndpointAttribution() ([]Violation, error) {
 //	★ ⇒ ⇒ ★ 所以把「检查哪份登记」做成参数 ⇒ ★ 测试可以喂一份**故意写错文件的登记** ★
 //	★   ⇒ ★ 只错在**文件**这一处 ⇒ ★ **恰好红新子判据这一条** ★★（★ 可精确断言 ★）
 func (r *Repo) checkEndpointAttributionOf(cs []endpointContract) ([]Violation, error) {
+	return r.checkEndpointAttributionOfWith(cs, sourceUniverse(cs))
+}
+
+// checkEndpointAttributionOfWith 是 C11 的**可注入来源宇宙**实现（★ L257 轮 ★）。
+//
+// ★★★ **★ 为什么「真实归属」要按**宇宙**算、★ 而不是按本端点声明的算（★ 本轮的核心 ★）★★★：
+//
+//	★ 旧口径：`actual` 是在**本端点自己声明的 `GoSources`** 里算出来的 ⇒ ★
+//	★ ⇒ ★ 若某条路由的真实来源**根本没登记进本端点的来源清单** ⇒ ★
+//	★   ⇒ ★ 它**根本不出现在** `actual` 里 ⇒ ★ ⇒ ★ **漏登记抓不到** ★
+//	★ ⇒ ⇒ ★ 而漏登记的后果是**门侧形状变窄** ⇒ ★ ⇒ ★ **前端字段判据出现假阴** ★
+//	★ ⇒ ⇒ ★ 所以 `actual` 必须按**全登记册的来源全集**算 ⇒ ★
+//	★   ⇒ ★ 漏登记的来源会**进入** `actual` ⇒ ★ ⇒ ★ 于是被**既有的配对判据**抓住 ★
+//	★   ⇒ ★ ⇒ ★ **不新增判据、★ 只改「真实归属」的取法** ★★（★ 沿「改动面最小」★）
+func (r *Repo) checkEndpointAttributionOfWith(cs []endpointContract, universe []goSource) ([]Violation, error) {
 	idx, err := r.routeIdx()
 	if err != nil {
 		return nil, err
@@ -2165,7 +2182,6 @@ func (r *Repo) checkEndpointAttributionOf(cs []endpointContract) ([]Violation, e
 				continue
 			}
 			hit := 0
-			var actual []goSource
 			for _, s := range c.GoSources {
 				ok, err := r.sourceServesRoute(idx, s, matches)
 				if err != nil {
@@ -2175,7 +2191,6 @@ func (r *Repo) checkEndpointAttributionOf(cs []endpointContract) ([]Violation, e
 				}
 				if ok {
 					hit++
-					actual = append(actual, s)
 					attributed[s.File+"#"+s.Func] = true
 				}
 			}
@@ -2185,13 +2200,21 @@ func (r *Repo) checkEndpointAttributionOf(cs []endpointContract) ([]Violation, e
 						"（%s）**没有一个归属**给它 ⇒ ⇒ 登记与真实路由脱节",
 						c.ID, route.Path, idx.handlerNames(route.Path), c.sourceLabel())})
 			}
+			// ★ ★★ **真实归属 ＝ 来源宇宙里真服务这条路由的**全部**来源（★ L257 轮 ★）★★
+			// ★ ★ ★ **★ 为什么改成按宇宙算（★ 本轮的核心 ★）★★★：
+			//	★ 旧口径的 `actual` 是在**本端点自己声明的来源**里算的 ⇒ ★
+			//	★ ⇒ ★ 漏登记的来源**根本不在候选池里** ⇒ ★ ⇒ ★ **漏登记抓不到** ★
+			//	★ ⇒ ⇒ ★ 而漏登记 ⇒ 形状变窄 ⇒ 前端字段判据**假阴** ★
+			//	★ ⇒ ⇒ ★ 现在按宇宙算 ⇒ ★ 漏登记的来源**会进入** `actual` ★
+			//	★ ⇒ ⇒ ★ ⇒ ★ 于是被**下面那条既有的配对判据**抓住（★ 不新增判据 ★）★★
+			actual := r.realSourcesFor(idx, universe, matches)
 			// ★ ★★ **配对必须与真实归属**完全相等**（★ L256 轮 ★）★★
 			if len(pairs) > 0 {
 				declared := declaredSourcesOf(pairs, route)
 				if !sameSourceSet(declared, actual) {
 					out = append(out, Violation{CheckEndpointAttribution, c.FrontFile,
 						fmt.Sprintf("端点 %s：路径 %s 的**配对与真实归属不一致**"+
-							"（★ 声明配对 %v ／ 真实归属 %v ★）⇒ ⇒ 配对写错、★ 或 Go 侧归属已变",
+							"（★ 声明配对 %v ／ 真实归属 %v ★）⇒ ⇒ 配对写错、★ 或 Go 侧归属已变、★ **或本端点漏登记了真实来源** ★",
 							c.ID, route.Path, sourceLabelOf(declared), sourceLabelOf(actual))})
 				}
 			}
@@ -2217,6 +2240,84 @@ func (r *Repo) checkEndpointAttributionOf(cs []endpointContract) ([]Violation, e
 	return out, nil
 }
 
+// sourceUniverse 返回全登记册的 Go 来源全集（★ 按 file#func 去重、★ 按稳定序排 ★）。
+//
+// ★★★ **★ 它是什么、★ 为什么需要它（★ L257 轮 ★）★★★：
+//
+//	★ 「来源宇宙」＝ **全登记册声明过的全部来源**（★ 不是某一条登记自己的来源 ★）★
+//	★ ⇒ ★ 「某条路由的真实归属」必须按这个全集算 ⇒ ★
+//	★ ⇒ ★ 否则**漏登记**的来源根本不在候选池里 ⇒ ★ ⇒ ★ **漏登记抓不到** ★
+//	★ ★★ **★ 去重与排序的理由（★ 读数稳定 ★）★★★：
+//	★ 同一个来源常被多条登记引用 ⇒ ★ 不去重就会**重复判定** ★
+//	★ ⇒ ★ 按 `file#func` 去重 ＋ 按 File／Func 排序 ⇒ ★ 读数与顺序**稳定** ★
+func sourceUniverse(cs []endpointContract) []goSource {
+	seen := map[string]bool{}
+	var out []goSource
+	for _, c := range cs {
+		for _, s := range c.GoSources {
+			k := s.File + "#" + s.Func
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+			out = append(out, s)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].File != out[j].File {
+			return out[i].File < out[j].File
+		}
+		return out[i].Func < out[j].Func
+	})
+	return out
+}
+
+// universeSignature 给「来源宇宙」算一个**稳定签名**（★ 用作缓存键 ★）。
+//
+// ★ ★★ **★ 为什么签名要覆盖宇宙的**全部**来源（★ L257 轮 ★）★★：
+//
+//	★ 缓存键若只带路径 ⇒ ★ 换宇宙后命中**旧宇宙**的结果 ⇒ ★ ⇒ ★ **负控失灵** ★
+//	★ ⇒ ⇒ ★ 签名必须随宇宙的**任一来源**变化而变化 ★
+func universeSignature(universe []goSource) string {
+	h := fnv.New64a()
+	for _, s := range universe {
+		_, _ = h.Write([]byte(s.File))
+		_, _ = h.Write([]byte{0})
+		_, _ = h.Write([]byte(s.Func))
+		_, _ = h.Write([]byte{0})
+	}
+	return strconv.FormatUint(h.Sum64(), 16)
+}
+
+// realSourcesFor 返回「来源宇宙里真服务这组路由的全部来源」（★ 稳定序 ＋ 按实例缓存 ★）。
+//
+// ★ ★★ **★ 为什么它必须是「宇宙」的全量、★ 而不是本端点声明的那几行（★ L257 轮 ★）★★：
+//
+//	★ 漏登记的来源**不在本端点的清单里** ⇒ ★ 只按清单算 ⇒ ★ **看不见** ★
+//	★ ⇒ ⇒ ★ 按宇宙全量算 ⇒ ★ 漏登记的来源**会出现在结果里** ⇒ ★ ⇒ ★ 才抓得到 ★
+func (r *Repo) realSourcesFor(idx *goRouteIndex, universe []goSource, matches []goRoute) []goSource {
+	if len(matches) == 0 {
+		return nil
+	}
+	key := universeSignature(universe) + "\x00" + matches[0].Path
+	if out, ok := r.serving[key]; ok {
+		return out
+	}
+	var out []goSource
+	for _, s := range universe {
+		ok, err := r.sourceServesRoute(idx, s, matches)
+		if err != nil || !ok {
+			continue
+		}
+		out = append(out, s)
+	}
+	if r.serving == nil {
+		r.serving = map[string][]goSource{}
+	}
+	r.serving[key] = out
+	return out
+}
+
 // sourceServesRoute 判断某个 Go 来源是否服务某条路由（★ 相等或被直接调用 ★）。
 func (r *Repo) sourceServesRoute(idx *goRouteIndex, s goSource, matches []goRoute) (bool, error) {
 	for _, m := range matches {
@@ -2228,11 +2329,12 @@ func (r *Repo) sourceServesRoute(idx *goRouteIndex, s goSource, matches []goRout
 		if !ok {
 			continue
 		}
-		src, err := r.read(file)
+		// ★ 解析结果按（文件 × 函数）缓存（★ L257 轮 ★）⇒ ★ 亚秒级 ★
+		callees, err := r.calleesOfFile(file, m.Handler)
 		if err != nil {
 			return false, err
 		}
-		if goCallsFunc(src, m.Handler, s.Func) {
+		if callees[s.Func] {
 			return true, nil
 		}
 	}

@@ -906,7 +906,14 @@ func dirOf(p string) string {
 	return p[:i]
 }
 
-// goCallsFunc 判断一个函数体内是否**直接调用**了另一个函数（★ 归属核对的依据 ★）。
+// calleesOf 解析一份 Go 源码、★ 返回某个函数**直接调用到**的函数名集合（★ 含方法调用 ★）。
+//
+// ★★★ **★ 为什么要有这个集合版（★ L257 轮 ★）★★★：
+//
+//	★ 旧口径只有 `goCallsFunc(src, caller, callee)`（★ **一问一答** ★）★
+//	★ ⇒ ★ 同一个 caller 被问 N 次就要**解析 N 次** ⇒ ★ 「来源宇宙」判定下 ⇒ ★ 8,645 次解析 ★
+//	★ ⇒ ★ 改成「**一次解析、★ 取全集**」⇒ ★ 缓存下来 ⇒ ★ 复用 N 次 ★
+//	★ ⇒ ★ ⇒ ★ **一份实现、★ 两种问法**（★ `goCallsFunc` 变成它的一行包装 ★）★★
 //
 // ★★★ **★ 为什么只跟「直接调用」（★ 而不做完整调用图 ★）★★★：
 //
@@ -915,11 +922,12 @@ func dirOf(p string) string {
 //	  ★ ② **handler 直接调它**（★ 子路由分发形态：★ `handleProxyNodes` → `healthCheckProxyNode` ★）★
 //	★ ⇒ ⇒ ★ 直接调用**足够覆盖**、★ 且**不会因为深层调用而误判归属** ★
 //	★ ⇒ ⇒ ★ 跟完整调用图（★ 成本高、★ 误判面大 ★）相比是**更保守**的选择 ★
-func goCallsFunc(src, caller, callee string) bool {
+func calleesOf(src, caller string) map[string]bool {
+	out := map[string]bool{}
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, "", src, parser.SkipObjectResolution)
 	if err != nil {
-		return false
+		return out
 	}
 	var fn *ast.FuncDecl
 	for _, decl := range file.Decls {
@@ -929,28 +937,32 @@ func goCallsFunc(src, caller, callee string) bool {
 		}
 	}
 	if fn == nil {
-		return false
+		return out
 	}
-	found := false
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
-		if found {
-			return false
-		}
 		call, ok := n.(*ast.CallExpr)
 		if !ok {
 			return true
 		}
 		switch f := call.Fun.(type) {
 		case *ast.SelectorExpr:
-			if f.Sel != nil && f.Sel.Name == callee {
-				found = true
+			if f.Sel != nil {
+				out[f.Sel.Name] = true
 			}
 		case *ast.Ident:
-			if f.Name == callee {
-				found = true
-			}
+			out[f.Name] = true
 		}
 		return true
 	})
-	return found
+	return out
+}
+
+// goCallsFunc 判断某份源码里、★ caller 是否**直接调用** callee（★ 一问一答的包装 ★）。
+//
+// ★ ★★ **★ 它现在是 `calleesOf` 的一行包装（★ L257 轮 ★）★★：
+//
+//	★ ⇒ ★ **只有一份 AST 提取实现**（★ 沿「Canonical Implementation」★）
+//	★ ⇒ ★ 集合版可被缓存、★ 一问一答版语义**逐字不变** ★
+func goCallsFunc(src, caller, callee string) bool {
+	return calleesOf(src, caller)[callee]
 }
