@@ -122,7 +122,7 @@ const CORRECTION_NEWER = { ...CORRECTION_FULL, id: 413, created_at: '2026-10-08T
 const CORRECTION_MIDDLE = { ...CORRECTION_FULL, id: 412, created_at: '2026-10-08T09:12:33Z' }
 const CORRECTION_OLDER = { ...CORRECTION_FULL, id: 411, created_at: '2026-10-08T08:44:02Z' }
 
-/** suggestion.go:85-92 的 6 键构造，`correction_stats` 省略（omitempty）。 */
+/** admin/pricing_suggestion.go:85-92 的 6 键构造，`correction_stats` 省略（omitempty）。 */
 function suggestion(over: Partial<TaskProfileSuggestion> = {}): TaskProfileSuggestion {
   return {
     task_type: 'coding',
