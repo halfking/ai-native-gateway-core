@@ -23,6 +23,11 @@ RED='\033[0;31m'
 YELLOW='\033[1;33m'
 NC='\033[0m' # No Color
 
+# ★ L259 轮（★ 哑弹普查 ★）：★ 失败计数 ⇒ 退出码由判据决定 ⇒
+# ★ 之前本脚本只 `echo "❌"`，★ 末尾是几句建议 ⇒ ★ **永远退出 0** ⇒
+# ★ ★ 它是一枚「恒响的哑弹」：★ 报一屏问题、★ 退出码却是绿的 ★
+FAIL_COUNT=0
+
 echo "## 1. 租户过滤检查"
 echo ""
 
@@ -84,6 +89,7 @@ for file in admin/*.go; do
     if [ $has_delete -gt 0 ] || [ $has_update -gt 0 ]; then
         if [ $has_check -eq 0 ]; then
             echo -e "  ${RED}❌ $(basename $file): DELETE=$has_delete, UPDATE=$has_update, 无权限检查${NC}"
+            FAIL_COUNT=$((FAIL_COUNT + 1))
         else
             echo -e "  ${GREEN}✓ $(basename $file): DELETE=$has_delete, UPDATE=$has_update, 已有检查${has_check}处${NC}"
         fi
@@ -164,6 +170,7 @@ for file in "${high_risk_files[@]}"; do
             echo -e "  ${YELLOW}⚠ $(basename $file): 仅写保护=$has_write_check, 租户过滤=$has_tenant_filter${NC}"
         else
             echo -e "  ${RED}❌ $(basename $file): 未检测到权限保护${NC}"
+            FAIL_COUNT=$((FAIL_COUNT + 1))
         fi
     fi
 done
@@ -194,3 +201,10 @@ echo ""
 echo "运行测试："
 echo "  go test -v ./admin -run TestContextEnhanced"
 echo "  go test -v ./admin -run TestRoleRules"
+
+# ★ 退出码：★ 有失败 ⇒ 非 0（★ 让人和 CI 都能看见 ★）
+if [ "$FAIL_COUNT" -gt 0 ]; then
+    echo ""
+    echo -e "${RED}❌${NC} 验证失败：${FAIL_COUNT} 项权限检查不通过（★ 退出码 1 ★）"
+    exit 1
+fi

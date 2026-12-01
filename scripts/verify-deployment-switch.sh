@@ -133,32 +133,32 @@ main() {
   echo ""
   
   info "Step 1: Checking deployment scripts..."
-  check_script_exists "$SCRIPT_DIR/deploy-local.sh" "deploy-local.sh" || ((errors++))
-  check_script_exists "$SCRIPT_DIR/deploy-154.sh" "deploy-154.sh" || ((errors++))
-  check_script_exists "$SCRIPT_DIR/deploy-seamless.sh" "deploy-seamless.sh" || ((errors++))
+  check_script_exists "$SCRIPT_DIR/deploy-local.sh" "deploy-local.sh" || errors=$((errors + 1))
+  check_script_exists "$SCRIPT_DIR/deploy-154.sh" "deploy-154.sh" || errors=$((errors + 1))
+  check_script_exists "$SCRIPT_DIR/deploy-seamless.sh" "deploy-seamless.sh" || errors=$((errors + 1))
   echo ""
   
   info "Step 2: Checking script executability..."
-  check_script_executable "$SCRIPT_DIR/deploy-local.sh" "deploy-local.sh" || ((errors++))
-  check_script_executable "$SCRIPT_DIR/deploy-154.sh" "deploy-154.sh" || ((errors++))
+  check_script_executable "$SCRIPT_DIR/deploy-local.sh" "deploy-local.sh" || errors=$((errors + 1))
+  check_script_executable "$SCRIPT_DIR/deploy-154.sh" "deploy-154.sh" || errors=$((errors + 1))
   echo ""
   
   info "Step 3: Checking script syntax..."
-  check_script_syntax "$SCRIPT_DIR/deploy-local.sh" "deploy-local.sh" || ((errors++))
-  check_script_syntax "$SCRIPT_DIR/deploy-154.sh" "deploy-154.sh" || ((errors++))
+  check_script_syntax "$SCRIPT_DIR/deploy-local.sh" "deploy-local.sh" || errors=$((errors + 1))
+  check_script_syntax "$SCRIPT_DIR/deploy-154.sh" "deploy-154.sh" || errors=$((errors + 1))
   echo ""
   
   info "Step 4: Checking dependencies..."
-  check_dependency "docker" || ((errors++))
+  check_dependency "docker" || errors=$((errors + 1))
   check_dependency "psql" || true  # psql 是可选的
-  check_dependency "git" || ((errors++))
-  check_dependency "bash" || ((errors++))
+  check_dependency "git" || errors=$((errors + 1))
+  check_dependency "bash" || errors=$((errors + 1))
   echo ""
   
   info "Step 5: Checking local database status..."
   if docker ps --format '{{.Names}}' | grep -q '^llm-gateway-pg$'; then
     pass "Local PostgreSQL container is running"
-    check_migration_616 || ((errors++))
+    check_migration_616 || errors=$((errors + 1))
   else
     warn "Local PostgreSQL container is NOT running"
     info "启动容器: docker start llm-gateway-pg"
@@ -166,7 +166,7 @@ main() {
   echo ""
   
   info "Step 6: Checking Provider Error Aggregation implementation..."
-  check_provider_error_aggregator || ((errors++))
+  check_provider_error_aggregator || errors=$((errors + 1))
   echo ""
   
   echo "======================================================================="
@@ -190,3 +190,10 @@ main() {
 }
 
 main "$@"
+# ★ L259 轮（★ 哑弹普查 ★）：★ 退出码由**失败计数**决定 ⇒ ★
+# ★ 之前 `((errors++))` 在 `set -e` 下、★ 当 errors 还是 0 时表达式值为 0 ⇒
+# ★ 退出码 1 ⇒ ★ 整个 `||` 列表退出码非 0 ⇒ ★ set -e **当场中止脚本** ⇒
+# ★ ★ 于是「跑完全部检查、★ 再按失败数退出」从来没发生过：★ 第一个失败就停、
+# ★ 末尾那段 `fail "$errors check(s) failed"` 是**死代码** ⇒ ★
+# ★ ★ 而它红得莫名其妙（★ 不是因为判据失败、★ 而是因为计数器自己撞了 set -e ★）★
+exit $?
