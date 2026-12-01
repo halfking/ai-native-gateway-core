@@ -501,7 +501,7 @@ describe('错误报文（★ text/plain，且带尾换行）', () => {
   })
 
   it('★★★ Redis 挂掉不可见：报文看不出是哪一层出的问题', () => {
-    // manager.go:748 吞掉 Redis 错误 ⇒ 客户端只会看到一次成功的 DB 查询
+    // domains/credentialstate/manager.go:748 吞掉 Redis 错误 ⇒ 客户端只会看到一次成功的 DB 查询
     expect(credStateRedisFailureIsInvisible('')).toBe(true)
     expect(credStateRedisFailureIsInvisible('state service not available\n')).toBe(false)
     expect(credStateRedisFailureIsInvisible('failed to get state\n')).toBe(false)
