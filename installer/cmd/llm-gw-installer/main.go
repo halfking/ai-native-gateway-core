@@ -2062,6 +2062,12 @@ var billingSystemTables1008 []byte
 //go:embed embeddata/startup/1008_billing_system_tables.down.sql
 var billingSystemTables1008Down []byte
 
+//go:embed embeddata/startup/1009_vapeur_claude_stream_unblock.sql
+var vapeurClaudeStreamUnblock1009 []byte
+
+//go:embed embeddata/startup/1009_vapeur_claude_stream_unblock.down.sql
+var vapeurClaudeStreamUnblock1009Down []byte
+
 //go:embed embeddata/startup/983_request_metrics.sql
 var requestMetrics983 []byte
 
@@ -2949,6 +2955,11 @@ var embeddedSQLFiles = map[string][]byte{
 	"startup/1007_credential_capabilities_multiprotocol.down.sql": credentialCapabilitiesMultiprotocol1007Down,
 	"startup/1008_billing_system_tables.sql":                      billingSystemTables1008,
 	"startup/1008_billing_system_tables.down.sql":                 billingSystemTables1008Down,
+	// ★ 2026-12-01 L253 轮补上游 1009 的五点同步缺的两点（★ 上游 7e4faa4807 只做了四点 ★）：
+	//   ① canonical 有、② embeddata 副本本轮补、③ go:embed 变量 ＋ 本 map 条目本轮补、
+	//   ④ StartupFiles 上游已做、⑤ 清单上游已做、⑥ 通道腿本轮补。
+	"startup/1009_vapeur_claude_stream_unblock.sql":      vapeurClaudeStreamUnblock1009,
+	"startup/1009_vapeur_claude_stream_unblock.down.sql": vapeurClaudeStreamUnblock1009Down,
 	// ★ 2026-11-28 42P01 根残留清理轮代上游收口：1357e62917（W4.3 渠道商车道轮）
 	//   为 492 加了 go:embed 变量与 StartupFiles 条目，但漏了本 map 条目
 	//   （五点同步的第 2 点半缺）⇒ setupSQLDir 物化不出 492 ⇒
