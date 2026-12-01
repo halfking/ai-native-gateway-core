@@ -1,0 +1,153 @@
+# 前端 vitest 快门子集 include 清单（★ **由规则生成、禁止手改** ★）
+#
+# ★ 生成方式：★
+#   `go test ./scripts/ursmcheck/ -run TestVitestFastGateIncludeListMatchesRule -vitest-fast-gate-update`
+#   （★ 规则实现在 `internal/vitestsubset`（★ Go 侧 ⇒ 载体上能跑 ★）★）
+#
+# ★ 规则口径：★ **先剥注释、再判代码**（★ 沿 `internal/tssource` 纪律 ★）
+#   - 规则 A：★ 不 import `@vue/test-utils`（★ 不做 Vue 组件挂载 ★）
+#   - 规则 B：★ 规则 A ＋ 不碰 `document`/`window`/`navigator`
+#
+# ★ 扫描面：★ `web/src` ＋ `web-mobile/src` 下的 `*.test.ts` / `*.spec.ts`
+#   （★ 与两套 vite.config.ts 的 `include` 口径同源 ★）
+#
+# ★ 路径口径：★ **相对本包根目录**（★ `src/...` ★）
+#   ⇒ ★ 与 vitest 的 `include` 同基准（★ vitest 以 config 所在目录为 root ★）★
+#
+# ★ 本清单**只是产物**；★ 真判据是门
+#   `scripts/ursmcheck/vitest_fast_gate_list_test.go`
+#   ⇒ ★ 清单与规则算出的集合不一致 ⇒ **门红** ★
+#
+# ★ 规则 A ｜ 命中 130 文件 ｜ 用例 5239 ｜ 扫描 649 文件
+# ★ ★ **数字会漂**（★ 仓库一变就过期 ★）⇒ ★ **别拿它当事实源** ★
+# ★ ★ 事实源 = 规则当前算出的集合 ★（★ 由门断言 ★）★
+src/api/annotations.test.ts
+src/api/approvalConfig.test.ts
+src/api/approvals.test.ts
+src/api/attachments.test.ts
+src/api/authCaptchaWire.spec.ts
+src/api/authMeShape.test.ts
+src/api/authSessionIsolation.spec.ts
+src/api/autoRouteInsights.test.ts
+src/api/autoRouteMatrix.test.ts
+src/api/autoRouteRead.test.ts
+src/api/client.spec.ts
+src/api/compression.test.ts
+src/api/connectionRegistry.test.ts
+src/api/credentialHeatmap.test.ts
+src/api/credentialState.test.ts
+src/api/credentialWriteOps.test.ts
+src/api/credentialsOps.test.ts
+src/api/dailyReconciliation.spec.ts
+src/api/dashboard.test.ts
+src/api/dashboardBoard.test.ts
+src/api/dataHorizon.test.ts
+src/api/dataLifecycle.test.ts
+src/api/dataLifecycleStats.test.ts
+src/api/dataLifecycleStorage.test.ts
+src/api/deadExports.spec.ts
+src/api/dispatchJournal.test.ts
+src/api/errorsTrend.test.ts
+src/api/featureCapabilities.spec.ts
+src/api/formatAnomalies.test.ts
+src/api/freeDiscovery.test.ts
+src/api/gatewaySites.test.ts
+src/api/goLineRef.spec.ts
+src/api/liveStream.test.ts
+src/api/liveTopology.test.ts
+src/api/logOps.test.ts
+src/api/logsAdmin.test.ts
+src/api/maas.test.ts
+src/api/maintenance_envelope.spec.ts
+src/api/modelHistory.test.ts
+src/api/modelIQ.test.ts
+src/api/modelIntegrity.test.ts
+src/api/modelIntegrityDrift.test.ts
+src/api/modelPolicies.test.ts
+src/api/modelTaskIndex.test.ts
+src/api/models.test.ts
+src/api/modules.test.ts
+src/api/monitorSummaryShape.test.ts
+src/api/nativeTransport.test.ts
+src/api/nativeTransport.wiring.spec.ts
+src/api/nodeAudit.test.ts
+src/api/nodeHealth.test.ts
+src/api/nodeHealthTimeline.test.ts
+src/api/opsOverview.test.ts
+src/api/orphanLedger.spec.ts
+src/api/outputCompliance.test.ts
+src/api/pendingResponses.test.ts
+src/api/platformSettings.test.ts
+src/api/probeHealth.test.ts
+src/api/probeModelHealth.test.ts
+src/api/probeOps.test.ts
+src/api/probeTimelineCache.test.ts
+src/api/probeTriStateTasks.test.ts
+src/api/promptInjection.test.ts
+src/api/providers.test.ts
+src/api/reportRollup.test.ts
+src/api/requestActions.test.ts
+src/api/requestAnomalies.test.ts
+src/api/requestDetail.test.ts
+src/api/requestJourney.test.ts
+src/api/requestLogs.test.ts
+src/api/routingBlocked.test.ts
+src/api/routingLog.test.ts
+src/api/routingOpt.test.ts
+src/api/routingOverrides.test.ts
+src/api/routingPolicy.test.ts
+src/api/routingRead.test.ts
+src/api/routingTree.test.ts
+src/api/sanitizeRules.test.ts
+src/api/sanitizeRulesPublish.test.ts
+src/api/sanitizeRulesReview.test.ts
+src/api/sanitizeRulesRollback.test.ts
+src/api/sanitizeRulesSettings.test.ts
+src/api/sanitizeRulesValidate.test.ts
+src/api/selfCheck.test.ts
+src/api/sessionAnalytics.test.ts
+src/api/sessionAnalyticsFilterOptions.test.ts
+src/api/sessionContext.test.ts
+src/api/sessions.test.ts
+src/api/slidingWindow.test.ts
+src/api/storageAndLogConfig.test.ts
+src/api/storageMigrationState.test.ts
+src/api/subscriptionTiers.test.ts
+src/api/systemMonitor.test.ts
+src/api/taskProfile.test.ts
+src/api/taskTypeCorrectionStats.test.ts
+src/api/tenants.test.ts
+src/api/turnsFilterOptions.test.ts
+src/api/turnsSessions.test.ts
+src/api/usageCostTrend.test.ts
+src/api/usageEnhanced.test.ts
+src/api/usageTrendSeries.test.ts
+src/api/userUsageStats.test.ts
+src/api/workTypes.test.ts
+src/components/help/statisticsHelpRoutes.spec.ts
+src/composables/usePullToRefreshGesture.spec.ts
+src/composables/viewport-matrix.spec.ts
+src/config/routeAllowedFor.spec.ts
+src/hyper/capabilities.spec.ts
+src/hyper/navigation/backDispatcher.spec.ts
+src/hyper/navigation/context.spec.ts
+src/hyper/navigation/titleResolver.spec.ts
+src/hyper/runtime.spec.ts
+src/hyper/scroll/continuousList.spec.ts
+src/hyper/scroll/pullToRefresh.spec.ts
+src/hyper/update/deploySeq.spec.ts
+src/hyper/update/useDeploySeqUpdate.spec.ts
+src/i18n/dictParserParity.spec.ts
+src/i18n/dynamicKeys.spec.ts
+src/i18n/orphanKeys.spec.ts
+src/stores/auth.spec.ts
+src/styles/barNameTailFirst.spec.ts
+src/styles/formControlFont.spec.ts
+src/styles/keyNameWrap.spec.ts
+src/styles/safeArea.spec.ts
+src/styles/statCardValueFit.spec.ts
+src/styles/theme.spec.ts
+src/utils/availableModels.spec.ts
+src/utils/errors.spec.ts
+src/utils/suppressSelectKeyboard.spec.ts
+src/views/RestrictedPageTitle.spec.ts
