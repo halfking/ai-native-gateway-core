@@ -769,7 +769,7 @@ describe('迁移 run · 失败细节 (5)', () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe('迁移状态 · 上游 run_id 关联', () => {
-  it('latest 的 run_id 命中上游 migration_run_id 时关联成功（storage_config.go:346）', () => {
+  it('latest 的 run_id 命中上游 migration_run_id 时关联成功（admin/storage_config.go:346）', () => {
     const s = unwrapMigrationState(stateWithLatest())
     expect(migrationStateContainsRunId(s, 'migration-1759897200111111111')).toBe(true)
   })
