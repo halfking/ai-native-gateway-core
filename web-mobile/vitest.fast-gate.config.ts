@@ -2,9 +2,9 @@
 //
 // ★★ **它是审计档 §6.3 三件套里的第 ③ 件 ★★：
 //
-//	★ ① 生成：★ 由脚本从**规则**生成 include 清单（★ `internal/vitestsubset` ★）
+//	★ ① 生成：★ 由脚本从**规则**生成 include 清单（★ `internal/vitestfastguard` ★）
 //	★ ② 守清单：★ 一道门断言「清单 == 规则当前算出的集合」
-//	  （★ `scripts/ursmcheck/vitest_fast_gate_list_test.go` ★）
+//	  （★ `internal/vitestfastguard/gate_test.go` ★）
 //	★ ③ **跑**：★ 本文件 ★
 //
 // ★★ **为什么要有独立 config（★ 而不是改主 config 的 include ★）★★：
@@ -24,7 +24,7 @@
 // ★★ **清单从哪来（★ 关键：★ 不是手写的 ★）★★：
 //
 //	★ 本文件**读** `vitest.fast-gate.include.txt`（★ 与本文件同目录 ★）
-//	★ ⇒ ⇒ 清单由 `internal/vitestsubset` 的**规则**生成 ★
+//	★ ⇒ ⇒ 清单由 `internal/vitestfastguard` 的**规则**生成 ★
 //	★ ⇒ ⇒ 且有门断言「清单 == 规则当前算出的集合」★
 //	★ ⇒ ⇒ **清单腐化会被当场抓住** ★
 //
@@ -91,9 +91,60 @@ const merged = mergeConfig(resolvedBase as never, defineConfig({}) as never) as 
 //	★ ⇒ ⇒ 所以：**清单行数必须与「实际收集到的文件数」一致** ★
 //	★ ⇒ ⇒ 不一致 ⇒ **直接抛错** ⇒ ⇒ **快门当场失败** ★
 //
-//	★ 口径：★ vitest 在收集阶段会打印「Test Files  N passed | M failed」★
-//	★ ⇒ ★ 用它与清单行数对拍（★ 允许「清单里的文件被 vitest 判为不需要跑」为 0 偏差 ★）
+//	★ 口径：★ vitest 的 `onTestRunEnd` 钩子收到的是**文件级模块数组** ★
+//	★ ⇒ ★ 它的 `length` 就是「实际跑了几个文件」★
+//	★ ⇒ ★ 与清单行数对拍（★ 允许「清单里的文件被 vitest 判为不需要跑」为 0 偏差 ★）
 const EXPECTED_FILE_COUNT = include.length
+
+// ★★★ ★★ 「实际跑了几个文件」的自证 reporter（★ ★ 本轮 L239 轮**重写** ★ ★）★★：
+//
+//	★★ ★★ **上一版是一枚【恒绿门】、★ 而它自己看起来完全正常 ★★ ★★
+//
+//	★ ★★ **上一版长什么样（★ 已删除、★ 记在这里当反面教材 ★）★★：
+//	  ★ 把 `test:finished` 挂在 **plugin** 上、★ 判据读 `results.numTotalTestSuites` ★
+//	★ ⇒ ★ **它从来没触发过**——★ 因为 **vitest 5 的 plugin 上根本没有这个钩子** ★
+//	★ ⇒ ★ ⇒ ★ **恒绿**：★ 期望数改成 202、★ 实际跑 203 个文件、★ 退出码**仍然是 0** ★
+//	★ ⇒ ★ ⇒ ★ 而它长得像一道正常的门、★ 有完整的报错文案、★ 有 fail-safe 分支 ★
+//	★ ⇒ ★ ⇒ ★ **这比没有门更坏**：★ 它让人以为「跑错批次会被抓住」 ★
+//
+//	★★ ★★ **本轮实测把真相挖出来了（★ 方法：★ 运行时探针、★ 不是读文档 ★）★★：
+//	  ★ ① **plugin 上**：★ 27 个候选钩子名里、★ **只有 `configureVitest` 真被调用** ★
+//	     ⇒ ★ `onTestRunEnd`／`onFinished`／`onCollected` 等在 plugin 上**全是哑火** ★
+//	  ★ ② **reporter 上**：★ `onTestRunEnd(testModules)` **真被调用**、★ 且 `testModules.length`
+//	     **就是文件数**（★ 实测：单文件探针 ⇒ `onTestRunEnd len=1` ★）★
+//	  ★ ③ vitest 5 运行时里 **`test:finished` 字面量 0 命中**（★ grep 全部 dist ★）★
+//
+//	★ ⇒ ⇒ **所以修法是：★ 钩子从 plugin 挪到 reporter、★ 钩子名改成 `onTestRunEnd`、
+//	  ★ 判据改成读 `testModules.length`** ★
+//	★ ⇒ ⇒ **并且必须做变异负控**：★ 把期望数改错 ⇒ ★ **必须红** ★
+//	  ★（★ 否则又是一枚恒绿门 ★）
+//
+//	★★ ★★ **为什么「抛错」而不是「打印告警」★★：
+//	★ 抛错 ⇒ vitest 退出码非 0 ⇒ ★ **CI 看得到** ★
+//	★ 打印告警 ⇒ 退出码仍是 0 ⇒ ★ **CI 看不到** ★ ⇒ ★ 那就还是恒绿门 ★
+const fastGateFileCountReporter = {
+  name: 'llmgw-fast-gate-file-count-assertion',
+  onTestRunEnd(testModules: unknown) {
+    // ★ 口径：★ `testModules` 是**文件级**模块数组（★ 实测 `len=1` 对单文件探针 ★）
+    const mods = testModules as unknown[] | undefined
+    const actual = Array.isArray(mods) ? mods.length : undefined
+    if (typeof actual !== 'number') {
+      // ★ 取不到计数 ⇒ **不静默放过**（★ 抛错 ⇒ 退出码非 0 ★）
+      throw new Error(
+        `[fast-gate] ★★ 无法取得 vitest 的文件计数（★ onTestRunEnd 未拿到模块数组 ★）` +
+          `⇒ ★ **快门的文件数判据无法自证** ⇒ ★ **必须红**（★ 不许退化成恒绿门 ★）`,
+      )
+    }
+    if (actual !== EXPECTED_FILE_COUNT) {
+      throw new Error(
+        `[fast-gate] ★★ 快门跑的文件数与清单不一致 ★★：` +
+          `清单 ${EXPECTED_FILE_COUNT} 个、★ 实际跑了 ${actual} 个 ★` +
+          `⇒ ★ **多半是主 config 的 include glob 混进来了**（★ mergeConfig 对数组是拼接 ★）` +
+          `⇒ ★ **此时跑的不是子集、是全量** ⇒ ★ **预算判断完全失效** ⇒ ★ 必须红`,
+      )
+    }
+  },
+}
 
 export default {
   ...merged,
@@ -114,36 +165,25 @@ export default {
       // ★ 避免「清单顺序」影响结果可复现性 ★
       shuffle: false,
     },
+    // ★★★ ★★ **接上自证 reporter（★ 关键：★ 必须在 `reporters` 里、★ 不是 `plugins` ★）★★
+    // ★ ⇒ ★ 保留主 config 的 reporter、★ **并把自证 reporter 放在前面** ★
+    // ★ ⇒ ★ 放前面 ⇒ ★ 它的异常**先于**主 reporter 的汇总抛出 ⇒ ★ 退出码非 0 ★
+    //
+    // ★★★ ★★ **一条本轮实测踩出来的坑（★ 不许回退 ★）★★：
+    //
+    //	★ ★ **主 config 压根没有 `reporters` 字段**（★ 实测 `grep reporters vite.config.ts` 0 命中 ★）★
+    //	★ ⇒ ★ 若只写 `[自证reporter, ...(merged.test?.reporters ?? [])]` ⇒ ⇒ ★ **得到 `[自证reporter]`** ★
+    //	★ ⇒ ★ ⇒ ★ **vitest 的 `default` reporter 被丢掉了** ⇒ ⇒ ★ **整个测试过程没有任何输出** ★
+    //	★ ⇒ ★ ⇒ ★ **实测读数：★ 退出码 0、★ 但日志 0 行 ★**（★ 连「跑了几个文件」都看不到 ★）
+    //	★ ⇒ ★ ⇒ ★ ⇒ **这是「自证闸把自己的对照物也弄没了」** ⇒ ★ 比不写更坏 ★
+    //	★ ⇒ ⇒ ★ **修法：★ 主 config 没给 reporters 时、★ 显式回落成 `'default'`** ★
+    reporters: [
+      fastGateFileCountReporter as never,
+      ...(merged.test?.reporters
+        ? typeof merged.test.reporters === 'string'
+          ? [merged.test.reporters]
+          : merged.test.reporters
+        : ['default']),
+    ],
   },
-  // ★ ★ **把「实际跑了几个文件」变成硬闸（★ 本轮的核心修复 ★）★★
-  plugins: [
-    ...(((merged as { plugins?: unknown[] }).plugins as unknown[]) ?? []),
-    {
-      name: 'llmgw-fast-gate-file-count-assertion',
-      // ★ ★ **`test:finished` 钩子**（★ vitest 5 有 ★）
-      // ★ ⇒ ★ 拿到 vitest 自己统计的「跑了几个文件」★
-      // ★ ⇒ ★ 与清单行数对拍 ⇒ ★ 不一致 ⇒ **抛错 ⇒ 退出码非 0** ★
-      'test:finished'(_files: unknown, _results?: unknown) {
-        // ★ 说明：★ vitest 的 reporter 汇总里 `numTotalTestSuites` 即文件数 ★
-        // ★ ⇒ ★ 这里取不到时的处置＝**不静默放过**（★ 打印告警 ★）
-        const results = _results as { numTotalTestSuites?: number } | undefined
-        const actual = results?.numTotalTestSuites
-        if (typeof actual !== 'number') {
-          console.error(
-            `[fast-gate] ★ 无法取得 vitest 的文件计数（★ 本钩子拿不到 numTotalTestSuites ★）` +
-              `⇒ ★ **快门的文件数判据本轮无法自证** ⇒ ★ 记为「不可判定」`,
-          )
-          return
-        }
-        if (actual !== EXPECTED_FILE_COUNT) {
-          throw new Error(
-            `[fast-gate] ★★ 快门跑的文件数与清单不一致 ★★：` +
-              `清单 ${EXPECTED_FILE_COUNT} 个、★ 实际跑了 ${actual} 个 ★` +
-              `⇒ ★ **多半是主 config 的 include glob 混进来了**（★ mergeConfig 对数组是拼接 ★）` +
-              `⇒ ★ **此时跑的不是子集、是全量** ⇒ ★ **预算判断完全失效** ⇒ ★ 必须红`,
-          )
-        }
-      },
-    },
-  ],
 }
