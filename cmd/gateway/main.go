@@ -259,6 +259,11 @@ var (
 	piErrorAnalyzerGlobal  *promptinjection.ErrorAnalyzer
 	piSQLDBGlobal          *sql.DB
 
+	// analysisFallbackKeyProviderShared 分析 key 回退的共享 provider（main()
+	// 装配一次；session summary 链（V2 块与独立闭链）经它取得备选 key）。
+	// db 未启用时保持 nil ⇒ 回退自然关闭。
+	analysisFallbackKeyProviderShared *analysisFallbackKeyProvider
+
 	// piDetectionChainWired 报告 PI **检测链**是否接线。
 	//
 	// ★ 2026-11-18 审计轮 P1：采集队列的**唯一生产者**是
@@ -8054,6 +8059,11 @@ func main() {
 	//	  collector.enabled=false ⇒ Collect 是空操作（不落攻击者原文）。
 	if dbConn != nil && dbConn.Enabled() && dbConn.Pool() != nil {
 		piSQLDB := stdlib.OpenDB(*dbConn.Pool().Config().ConnConfig)
+		// ★ 2026-12-01 分析 key 回退共享 provider：PI 分析链（initPIAgent 内部
+		//   另建）与 session summary 链共用同一个实例——同一把备选 key、同一份
+		//   consumed 集（坏 key 两侧都防重）、同一份 5 分钟 TTL 缓存。nil 材料时
+		//   provider 仍安全空转（FallbackAnalysisKey 恒 ""）。
+		analysisFallbackKeyProviderShared = newAnalysisFallbackKeyProvider(piSQLDB, keyring, fernetKey)
 		// ★ 2026-11-18 审计轮 P1：有界关闭。
 		//
 		//	★ 2026-11-18 审计轮订正（假根因）：本注释此前断言
@@ -8262,7 +8272,7 @@ func main() {
 	//   StopSessionAnalyticsCloseChain（shutdown 序列）。
 	var sessionLifecycleWorker *bg.SessionLifecycleWorker
 	if dbConn != nil && dbConn.Enabled() {
-		sessionLifecycleWorker = StartSessionAnalyticsCloseChain(dbConn.Pool(), fpSlotRedis, v2SumChainStarted)
+		sessionLifecycleWorker = StartSessionAnalyticsCloseChain(dbConn.Pool(), fpSlotRedis, v2SumChainStarted, analysisFallbackKeyProviderShared)
 	}
 
 	// 2026-10-18: 实时拓扑「在用插件」清单。v2 管线开启时读治理注册中心；
