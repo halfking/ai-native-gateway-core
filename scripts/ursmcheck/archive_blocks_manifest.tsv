@@ -1,4 +1,4 @@
-# ★ 台账归档块真源清单（L253 轮新增）★
+# ★ 台账归档块真源清单（L253 轮新增；★ L254 轮随归档重生成 ★）★
 # ★ 列：block／positions／lines／sha256s／verified／note ★
 # ★ positions＝该块段头在归档档里的全部 §行（★ 逗号分隔；★ 历史上有号撞车 ⇒ 可能多于一个 ★）
 # ★ lines／sha256s 与 positions **一一对应**（★ 逗号分隔 ★）
@@ -158,4 +158,5 @@ L221	23049	8	2bb5abf498955727a813e42527ad08bb580b1c236db581fbbb58d6e26eacca47	au
 L222	23062	11	a473f062cf1aa265ce3168675fabec5e715680f776184a8225b7018cc4d4fb3c	audit	★ 本轮从 a1587553b6 逐字补回 ⑧⑨（★ 归档动作曾把块劈成两半 ★）
 L223	23073	9	f5029e6a73d948cd96ae9b68e8b46a5164c27f4bbc79eb01d312b2a8910bcb04	audit	本轮逐字对拍 git 历史（7d771cbea2）
 L224	23085	9	7e18a30ee2e6c7e3a3485617251ca4d64e79d07251c0c6f263741df3c4864d53	audit	★ 原始块本身即无 ⑦（★ 上游编辑痕迹、★ 非归档造成 ★）
-L226	23096	11	00579ba7d01d4a213f4f148201d3e43baa9fd1444a8fb0b9562877b482c29ef5	tool	★ 本轮用仓内工具 `scripts/tools/archive_block.py` 归档（★ 块边界按「下一个段头／批次段头／【归档指针】行」判定、★ 不再用空行 ★）★ 搬运前后 sha256 实测一致 ★
+L226	23096	11	00579ba7d01d4a213f4f148201d3e43baa9fd1444a8fb0b9562877b482c29ef5	tool	★ 由仓内工具 `scripts/tools/archive_block.py` 归档（★ 搬运前后 sha256 实测一致 ★）
+L227	23109	6	e28f4a583bb771c917e9e4da237d359254b1aedde298e931b3177af5eaef1982	tool	★ 本轮由仓内工具归档（★ 搬运前后 sha256 实测一致：★ e28f4a58… ★）
