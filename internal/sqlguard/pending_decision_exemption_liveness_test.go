@@ -259,6 +259,12 @@ func pdExemptionCorpora(t *testing.T, text string) ([]pdExemption, []string, []p
 //	                  ⇒ direction B must fire;
 //	                    direction A must stay green, because a key that is
 //	                    ABSENT is not a key that is DEAD.
+//	dead-migration-exemption — adds a migration filename that is not a real
+//	                  gap (round 240) ⇒ the migration list's reverse
+//	                  criterion must fire, and the registry gate itself must
+//	                  stay green (the two directions are independent).
+//	dead-env-claim-exemption — adds an env-file claim nobody mentions
+//	                  (round 240) ⇒ the env-claim reverse criterion must fire.
 //
 // The env var is read by the tests that own the corresponding assertion, so
 // each negative control runs the REAL gate (with -run selecting it) instead
@@ -274,9 +280,19 @@ func pdGateFaultInjection(t *testing.T) {
 	t.Helper()
 	savedNumberless := append([]string{}, knownNumberlessRegistrations...)
 	savedContradictory := append([]string{}, knownContradictoryLines...)
+	savedUnregistered := map[string]string{}
+	for k, v := range knownUnregistered {
+		savedUnregistered[k] = v
+	}
+	savedEnvClaims := map[string]string{}
+	for k, v := range knownUnreadEnvFileClaims {
+		savedEnvClaims[k] = v
+	}
 	t.Cleanup(func() {
 		knownNumberlessRegistrations = savedNumberless
 		knownContradictoryLines = savedContradictory
+		knownUnregistered = savedUnregistered
+		knownUnreadEnvFileClaims = savedEnvClaims
 	})
 
 	switch os.Getenv("PD_GATE_FAULT") {
@@ -300,6 +316,12 @@ func pdGateFaultInjection(t *testing.T) {
 		}
 		knownNumberlessRegistrations = kept
 		t.Logf("⚠️ 负控注入：从 knownNumberlessRegistrations 删掉唯一覆盖一处子句的键 %q", drop)
+	case "dead-migration-exemption":
+		knownUnregistered["999_zzz_not_a_real_migration.sql"] = "负控注入：这不是一个真实缺口"
+		t.Logf("⚠️ 负控注入：往 knownUnregistered 追加一条不存在的迁移")
+	case "dead-env-claim-exemption":
+		knownUnreadEnvFileClaims["config/zzz-not-mentioned.env"] = "负控注入：没有人提到它"
+		t.Logf("⚠️ 负控注入：往 knownUnreadEnvFileClaims 追加一条没人提到的 claim")
 	}
 }
 

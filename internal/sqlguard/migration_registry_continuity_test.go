@@ -95,26 +95,77 @@ type migFile struct {
 // 与 billguard 的 knownMissing 同理：显式登记 + t.Log 打印，
 // 而不是让门一直红（一个红的门会让 make guards 永久失败，
 // 于是所有守卫一起失去可读性）。
-// 豁免可自我失效：一旦台账补上登记行，上面的匹配成立、豁免不再被打印。
+//
+// ⚠️ 2026-12-01（L240 轮）：本表曾经只有**打印**、没有**反向判据** ——
+// 「豁免可自我失效」只意味着「缺口被补上后豁免不再被打印」，
+// **条目本身会永远留在表里**。⇒ 一张只进不出的清单会**自动积累死条目**，
+// 而每一条死条目都是一张**给未来同形状缺口预留的免罪牌**
+// （没人复审过，却会在缺口复发时静默生效）。
+//
+// ⇒ 本表从 L240 轮起是**双向棘轮**：
+//
+//	正向：台账缺登记行 ⇒ 红（要豁免就登记进来，并写明理由）
+//	反向：豁免的前提不再成立 ⇒ 红（请删掉这条豁免）
+//
+//	反向判据在 exemption_liveness_test.go（TestKnownUnregisteredExemptionsAreLive）。
+//
+// ★ ★ 为什么「理由」不留在表里、而是留在注释里 ★ ★
+//
+// 一条豁免的**理由**是历史事实（「它当时为什么不登记」），
+// 而**豁免本身是当下的承诺**（「它现在仍然可以不登记」）。
+// 两者都会过期，但过期的后果不同：理由过期 ⇒ 只是注释过时（无害）；
+// 豁免过期 ⇒ 变成免罪牌（有害）。⇒ **理由搬进注释，豁免留在表里**，
+// 两者各归其位；这样「将来放宽编号口径 ⇒ 这两条豁免即刻重新生效」
+// 变成了一件**必须由人显式重做**的事，而不是一件**自动发生**的事。
+//
+// ★ 下面两条 2026-07-19 的文件曾在本表里（2026-10-06 加），L240 轮已删除 ★
+//
+//	20260719_add_volcano_glm52.sql —— 非 schema 迁移：火山引擎 glm-5.2 的
+//	  一次性数据订正脚本（2026-07-19），刻意不进台账。删它的理由是**它
+//	  根本不在扫描面内**：文件名不匹配 `^[0-9]{3}_` ⇒ 本门与权威脚本都
+//	  不会扫它 ⇒ 它从来就不可能触发豁免分支。
+//	20260719_verify_config.sql —— 非 schema 迁移：智谱/火山引擎配置的只读
+//	  排障验证脚本（2026-07-19），刻意不进台账。理由同上。
+//
+// ⚠️ 2026-10-14（D-F2，删条目的真正原因）：编号解析收窄为 `^[0-9]{3}_` 后，
+// 这两个文件不再是「编号迁移」，**根本不会被扫描**，因此豁免分支不会被命中。
+// 当时处置是「保留条目仅为记录历史事实」⇒ 那正是 L233 轮立过规要治的病
+// （**清数据 ≠ 清理由；理由要搬到能保住的地方**）。L240 轮把理由搬进了
+// 这段注释、把条目删掉。
+//
+// ★ 另一条已删：`820_audio_modality_backfill.sql`（2026-10-03 合入，台账无登记行）——
+// L240 轮实测：台账**已有**它的登记行（docs/db-changelog.md 的
+// `| 820 | \`820_audio_modality_backfill.sql\` | \`866f110d…\` | applied+verified |`）
+// ⇒ **缺口早已被补上** ⇒ 豁免失效 ⇒ 删除。
+//
+// ⇒ 若将来编号口径放宽、或台账的登记行被回退，这两条/三条会**重新变成缺口**
+// ⇒ 那时门会当场红 ⇒ **由人显式重新登记并写明新的理由** ⇒ 这才是正解：
+// 一个自动生效的免罪牌，恰恰是最不该存在的东西。
 var knownUnregistered = map[string]string{
+	// ★ 活的豁免（★ L240 轮实测：文件在磁盘上 ＋ 在扫描面内 ＋ 台账确实无登记行 ★）：
+	// ★ 802 于 2026-10-01 合入（907d67b85），台账至今无登记行；本仓惯例是 800+ 连续登记，
+	// ★ 它是这一段里唯一的断档（224 号实测：800–899 段 21 个文件里 2 个未登记，它是其一）。
 	"802_session_turn_details_gw_task_id_index.sql": "2026-10-01 合入（907d67b85），台账无登记行。",
-	"820_audio_modality_backfill.sql":               "2026-10-03 并发会话合入（21e1d66cf），台账无登记行。",
-	// 2026-10-06：本门自此也扫 sql/migrations/manual/（830 移进去之后），
-	// 这两个 2026-07-19 的文件因此进入近邻窗口。刻意不登记的理由是**它们不是
-	// schema 迁移**：前者头部自称「验证脚本」，内容是对配置/错误响应的只读
-	// SELECT，用于排障定位；后者是给火山引擎提供商补 glm-5.2 模型的一次性数据
-	// 订正。docs/db-changelog.md 是 schema 迁移的 sha 台账，把它们登记进去
-	// 会让「有登记 = 有待部署的 schema 变更」这个含义失效。
-	//
-	// ⚠️ 2026-10-14（D-F2）：这两条豁免现已**不在窗口作用域内**——编号解析
-	// 收窄为 `^[0-9]{3}_` 后，它们不再是「编号迁移」，根本不会被扫描，
-	// 因此豁免分支不会被命中。保留条目仅为记录「它们确实没有登记行」这一
-	// 历史事实与不登记的理由；若将来放宽编号口径，这两条豁免即刻重新生效。
-	"20260719_add_volcano_glm52.sql": "非 schema 迁移：火山引擎 glm-5.2 的一次性数据订正脚本（2026-07-19），刻意不进台账。",
-	"20260719_verify_config.sql":     "非 schema 迁移：智谱/火山引擎配置的只读排障验证脚本（2026-07-19），刻意不进台账。",
 }
 
-func TestMigrationRegistryStaysContinuous(t *testing.T) {
+// migrationScanFacts 是本门的**扫描事实**：磁盘上的编号迁移、台账里已登记的
+// 文件名、窗口锚点、以及磁盘上存在过的所有文件。
+//
+// ★ L240 轮抽出它，是为了让「门」与「反向判据（死豁免 ⇒ 红）」**用同一份实现**
+// ★ —— L239 轮的病根恰恰是「普查用一套实现、豁免语料用另一套实现」，
+// ★ 而如果这里再写第二份扫描口径，两份就会各自漂移。
+type migrationScanFacts struct {
+	migs            []migFile
+	registeredNames map[string]bool
+	maxRegistered   int
+	onDisk          map[string]bool
+}
+
+// scanMigrationFacts 复刻**权威规则**（scripts/verify-migration-checksums.sh:53）
+// 的口径，逐字照抄，不放宽也不收紧（§168）。
+func scanMigrationFacts(t *testing.T) migrationScanFacts {
+	t.Helper()
+
 	regBytes, err := os.ReadFile(registryPath)
 	if err != nil {
 		t.Fatalf("读台账 %s：%v", registryPath, err)
@@ -156,7 +207,9 @@ func TestMigrationRegistryStaysContinuous(t *testing.T) {
 	// 一个非迁移文件就能把整段检查顶飞。仓库规范是三位迁移号（NNN_*.sql），
 	// 按此限定即可。
 	var migs []migFile
+	onDisk := map[string]bool{}
 	for _, f := range files {
+		onDisk[f.Name()] = true
 		if f.IsDir() || !strings.HasSuffix(f.Name(), ".sql") ||
 			strings.HasSuffix(f.Name(), ".down.sql") {
 			continue
@@ -197,6 +250,20 @@ func TestMigrationRegistryStaysContinuous(t *testing.T) {
 	for _, m := range rowRe.FindAllStringSubmatch(string(regBytes), -1) {
 		registeredNames[m[1]] = true
 	}
+
+	return migrationScanFacts{
+		migs:            migs,
+		registeredNames: registeredNames,
+		maxRegistered:   maxRegistered,
+		onDisk:          onDisk,
+	}
+}
+
+func TestMigrationRegistryStaysContinuous(t *testing.T) {
+	facts := scanMigrationFacts(t)
+	migs := facts.migs
+	maxRegistered := facts.maxRegistered
+	registeredNames := facts.registeredNames
 
 	// 窗口内逐个表态
 	found := 0
