@@ -33,9 +33,11 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/kaixuan/llm-gateway-go/domains/streaming/executors"
 	"github.com/kaixuan/llm-gateway-go/errorsx"
+	"github.com/kaixuan/llm-gateway-go/provider"
 )
 
 const (
@@ -65,6 +67,62 @@ type providerCircuitOpenSurface struct {
 	Code string
 	// RetryAfter 是客户端该等多久再重试（秒）。
 	RetryAfter int
+	// Candidates 是「被熔断拒掉的候选数」——真实条数。
+	//
+	// ★ 为什么单独一个字段：Tried 是**上游出站次数**，而熔断预检拒**不出站**
+	// ⇒ Tried 恒 0 ⇒ 客户端曾长期看到 "All 0 candidate(s) ..."，与真实被拒
+	// 的候选数矛盾（211 实测：真实 3 条候选被拒，日志里 31 → 99036 → 59）。
+	Candidates int
+	// Cause 是「触发这次熔断的上游错误」的机器可读令牌；空 = 无归因。
+	//
+	// ★ 词表与 no_candidate 的 cause **同一套**（provider.ClientCause*）⇒
+	// 客户端在「候选为空」与「候选被熔断」两种失败里读到的是同一套词。
+	Cause string
+}
+
+// providerCircuitOpenCauseToken 把「触发熔断的上游错误 kind」映射成客户端
+// 可读的 cause 令牌。
+//
+// ★ 只映射**有确切处置语义**的那一族：配额族（上游说额度/余额不够）⇒
+// provider.ClientCauseQuota（"upstream_quota_exhausted"）——与「候选为空」
+// 面同词 ⇒ 客户端一套词表读两种失败。
+//
+// ★ 其余 kind **不编词**：映射不出就返回空 ⇒ 客户端只拿到
+// kind=circuit_open + retryable=true（仍是完整可用的契约），不会拿到一个
+// 编出来的原因。
+func providerCircuitOpenCauseToken(kind string) string {
+	if kind == "" {
+		return ""
+	}
+	switch errorsx.ErrorKind(kind) {
+	case errorsx.KindQuota, errorsx.KindQuotaBalance, errorsx.KindQuotaPermanent, errorsx.KindQuotaPeriodic:
+		return provider.ClientCauseQuota
+	}
+	return ""
+}
+
+// providerCircuitOpenMessage 是熔断耗尽时给客户端的**人读**句子。
+//
+// ★ 候选数为 0 时**不带数字**：「All 0 candidate(s) ...」是一个**假陈述**
+// （熔断预检拒不出站 ⇒ 上游行数恒 0，而真实被拒候选数可能 > 0）。
+// 算不出真实条数时说「All candidates」——宁可少说，不可说错。
+//
+// ★ 带 cause 时把原因**写进句子**：客户端不必去猜「circuit-open 到底是
+// 上游挂了还是上游没钱了」（2026-11-22 事故确立的「如实返回」范式）。
+func providerCircuitOpenMessage(candidates int, clientModel, cause string) string {
+	var b strings.Builder
+	if candidates > 0 {
+		fmt.Fprintf(&b, "All %d candidate(s) for model '%s' are temporarily circuit-open", candidates, clientModel)
+	} else {
+		fmt.Fprintf(&b, "All candidates for model '%s' are temporarily circuit-open", clientModel)
+	}
+	if cause != "" {
+		b.WriteString(" (cause: ")
+		b.WriteString(cause)
+		b.WriteString(")")
+	}
+	b.WriteString("; retry after backoff.")
+	return b.String()
 }
 
 // providerCircuitOpenRejection 判定「这次失败是熔断把候选打空」，并给出
@@ -83,13 +141,38 @@ func providerCircuitOpenRejection(ee *executors.ExecuteError, clientModel string
 		// ⇒ 给一个保守的缺省值，而不是让客户端立刻重试再撞一次。
 		retryAfter = providerCircuitOpenDefaultRetryAfter
 	}
+	candidates := ee.CircuitOpenCandidates
+	cause := providerCircuitOpenCauseToken(ee.CircuitOpenCause)
 	return providerCircuitOpenSurface{
 		Status:  http.StatusServiceUnavailable,
-		Message: fmt.Sprintf("All %d candidate(s) for model '%s' are temporarily circuit-open; retry after backoff.", ee.Tried, clientModel),
+		Message: providerCircuitOpenMessage(candidates, clientModel, cause),
 		Code:    ProviderCircuitOpenCode,
 		// 至少 1 秒：Retry-After: 0 会让客户端立即重试再撞一次熔断。
 		RetryAfter: max(retryAfter, 1),
+		Candidates: candidates,
+		Cause:      cause,
 	}, true
+}
+
+// extras 是并入错误对象**顶层**的旁键（与 no_candidate 面同一范式）。
+//
+// ★ 为什么必须是顶层而不是只进 gateway_debug：客户端 SDK 读的是错误对象的
+// 顶层键。211 实证：ZCode 读到的是 retryable=false / reason=unknown ⇒ 它
+// 读不到嵌在 gateway_debug 里的 retryable ⇒ 直接放弃了退避重试。
+//
+// ★ retryable 恒为 true：EffectiveRetryable(circuit_open)=false 的口径是
+// 「网关内部不要再重试这个节点」（会撞同一个开路熔断），而这里是**客户端**
+// 该退避后重试 ⇒ 两者是不同受众，不能混用。
+func (s providerCircuitOpenSurface) extras() map[string]any {
+	extras := map[string]any{
+		"kind":        string(errorsx.KindCircuitOpen),
+		"retryable":   true,
+		"retry_after": s.RetryAfter,
+	}
+	if s.Cause != "" {
+		extras["cause"] = s.Cause
+	}
+	return extras
 }
 
 // setCircuitOpenHeaders 写出熔断耗尽的两个响应头。

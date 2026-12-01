@@ -67,22 +67,31 @@ func dispatchExhaustedByCircuitOpen(err error) bool {
 	return errors.Is(err, errDispatchCircuitOpen)
 }
 
-// circuitOpenRetryAfterSeconds 算出客户端在熔断恢复前该等多久（秒）。
+// circuitOpenBreakerInfo 是「熔断打空」这一笔在**熔断器侧**的全部可回传事实：
+// 客户端该等多久（RetryAfterSeconds）＋ 触发熔断的是什么上游错误（CauseKind）。
 //
-// 数据源是熔断器**自己**的冷却截止时刻（Breaker.CoolingUntil）——这是唯一
-// 权威来源：退避窗口写死在代码里会和实际熔断时长对不上（熔断退避是指数的，
-// breaker.go 的 exponentialCooling）。
+// ★ 为什么两个事实必须来自**同一把 breaker**：冷却截止与失败原因是同一把
+// breaker 的两份记忆；跨 breaker 各取一个会让客户端拿到「等 A 的时间、
+// 归因 B 的错」。
+type circuitOpenBreakerInfo struct {
+	// RetryAfterSeconds 是客户端该等多久（秒）；0 = 算不出来。
+	RetryAfterSeconds int
+	// CauseKind 是「触发熔断的那个上游错误 kind」（errorsx.ErrorKind 字符串）；
+	// 空 = 熔断器里没有这个 key / 冷却截止是零值 ⇒ 无归因。
+	CauseKind string
+}
+
+// circuitOpenBreakerInfoOf 走一遍候选，读**每把**熔断器，取「最早冷却截止」
+// 那一把的冷却剩余与它的失败原因。
 //
-// ★ 取**最早**的那个冷却截止：客户端只要等到最早恢复的那个节点就能重试，
-// 等更久没有意义。
-//
-// 返回 0 表示算不出来（没有候选 / 熔断器里没这个 key / 冷却截止是零值）
-// ⇒ 调用方按缺省值处理。
-func circuitOpenRetryAfterSeconds(mgr *credential.Manager, candidates []provider.Candidate) int {
+// ★ 权威来源是熔断器自己（Breaker.CoolingUntil / Breaker.LastErrorKind）——
+// 这是唯一知道「为什么开路、多久恢复」的地方；写死常数会与实际不符。
+func circuitOpenBreakerInfoOf(mgr *credential.Manager, candidates []provider.Candidate) circuitOpenBreakerInfo {
 	if mgr == nil || len(candidates) == 0 {
-		return 0
+		return circuitOpenBreakerInfo{}
 	}
 	var earliest time.Time
+	var causeKind string
 	for _, c := range candidates {
 		// ★ P0-a (2026-11-19 审计轮): 读准入所查的同一把 breaker——原实现读
 		// legacy 凭据作用域，而熔断状态写在 per-model 作用域 ⇒ 客户端拿不到
@@ -103,12 +112,31 @@ func circuitOpenRetryAfterSeconds(mgr *credential.Manager, candidates []provider
 		}
 		if earliest.IsZero() || cu.Before(earliest) {
 			earliest = cu
+			causeKind = string(b.LastErrorKind())
 		}
 	}
 	if earliest.IsZero() {
-		return 0
+		return circuitOpenBreakerInfo{}
 	}
-	return circuitOpenRetrySeconds(earliest, time.Now())
+	return circuitOpenBreakerInfo{
+		RetryAfterSeconds: circuitOpenRetrySeconds(earliest, time.Now()),
+		CauseKind:         causeKind,
+	}
+}
+
+// circuitOpenRetryAfterSeconds 算出客户端在熔断恢复前该等多久（秒）。
+//
+// 数据源是熔断器**自己**的冷却截止时刻（Breaker.CoolingUntil）——这是唯一
+// 权威来源：退避窗口写死在代码里会和实际熔断时长对不上（熔断退避是指数的，
+// breaker.go 的 exponentialCooling）。
+//
+// ★ 取**最早**的那个冷却截止：客户端只要等到最早恢复的那个节点就能重试，
+// 等更久没有意义。
+//
+// 返回 0 表示算不出来（没有候选 / 熔断器里没这个 key / 冷却截止是零值）
+// ⇒ 调用方按缺省值处理。
+func circuitOpenRetryAfterSeconds(mgr *credential.Manager, candidates []provider.Candidate) int {
+	return circuitOpenBreakerInfoOf(mgr, candidates).RetryAfterSeconds
 }
 
 // circuitOpenRetrySeconds 把「冷却截止时刻」换算成客户端该等多少秒。
