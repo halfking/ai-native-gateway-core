@@ -164,8 +164,18 @@ func newSyntheticShellRepo(t *testing.T, tracked, untracked map[string]string) s
 // runShellGate 在指定仓里跑 shell 门，返回退出码与 stdout。
 func runShellGate(t *testing.T, dir string) (int, string) {
 	t.Helper()
+	return runShellGateEnv(t, dir, nil)
+}
+
+// runShellGateEnv 是 runShellGate 的可注入环境变量版本（★ 供「不适用」分支的
+// 确定性造法用 ★：★ 覆盖口的 env 只有一个（★ 探针解释器列表 ★）★）。
+func runShellGateEnv(t *testing.T, dir string, env []string) (int, string) {
+	t.Helper()
 	cmd := exec.Command("bash", filepath.Join(dir, shellFullwidthGatePath))
 	cmd.Dir = dir
+	if len(env) > 0 {
+		cmd.Env = append(os.Environ(), env...)
+	}
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		return 0, string(out)
@@ -459,4 +469,140 @@ func sortedKeys(m map[int]bool) []int {
 	}
 	sort.Ints(out)
 	return out
+}
+
+// shellGateNotApplicableMarker 是门在「本机不适用」时打印的标记（★ 与门脚本同款 ★）。
+const shellGateNotApplicableMarker = "NOT APPLICABLE"
+
+// skipIfNotApplicable 处理 shell 门的退出码 3（★ 「本机不适用」 ★）。
+//
+// ★★★ 2026-12-01 L228 轮新增：★ shell 门现在有**三种**结论：
+//
+//	0 绿 ／ 1 红 ／ 2 门自己不可信（ABORT）／ **3 本机不适用**
+//
+// ★ 而「不适用」是**第四种语义**（★ 既不是「通过」、★ 也不是「失败」 ★）：
+//
+//	① 它**不许**被读成绿 ⇒ ⇒ 必须显式 skip、★ 不许悄悄变成 PASS
+//	   （★ 否则就退化成「恒绿门」的老形态 ★）；
+//	② 它必须**带理由** ⇒ 输出里没有标记就判「门坏了」（★ 而不是放过 ★）；
+//	③ skip 的理由要进测试输出 ⇒ 读数的人能看出「这条没跑」而不是「这条过了」。
+func skipIfNotApplicable(t *testing.T, rc int, out string) {
+	t.Helper()
+	if rc != 3 {
+		return
+	}
+	if !strings.Contains(out, shellGateNotApplicableMarker) {
+		t.Fatalf("★ shell 门以退出码 3（不适用）结束、★ 但输出里没有 %q 标记 ⇒ ★ 它的结论不可读 ⇒ 本门按「坏了」处理\n%s",
+			shellGateNotApplicableMarker, out)
+	}
+	t.Skipf("★ shell 门在本机**不适用**（★ 不是「通过」 ★）：%s", strings.TrimSpace(out))
+}
+
+// writeShellGateRegistry 在合成仓里写登记册（★ 与 Go 门同一份事实源的格式 ★）。
+func writeShellGateRegistry(t *testing.T, dir string, body string) {
+	t.Helper()
+	p := filepath.Join(dir, "scripts", "ursmcheck", "cjk_var_sites.tsv")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatalf("建目录失败: %v", err)
+	}
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatalf("写登记册失败: %v", err)
+	}
+}
+
+// TestShellFullwidthVarGateExemptsRegisteredSites 是 L228 轮新增判据：
+// ★ shell 门必须与 Go 门**认同一份登记册**（★ 棘轮口径 ★）。
+//
+// ★ 为什么要有这条（本轮实测的起因）：★ L228 轮把 shell 门的探针修活之后
+//
+//	（★ 原来它在本机恒 ABORT ⇒ 结论随 PATH 漂移 ★）⇒ ★ **本机实测扫出 11 处**站点
+//	⇒ ⇒ ★ 而 Go 门（cjk_var_expansion_test.go）**是绿的**
+//	⇒ ⇒ ★ 根因：**Go 门以登记册 `scripts/ursmcheck/cjk_var_sites.tsv` 为事实源**
+//	  （★ R85 轮登记、★ 棘轮上界 ★）⇒ ★★ **而 shell 门不认这份登记册** ★★
+//	⇒ ⇒ ★★ 两门「自称判据一致、实际不一致」★★（★ 本仓反复出现的形态 ★）
+//	⇒ ⇒ ★ 修法：**shell 门读同一份登记册** ⇒ 口径逐字同源 ★
+//
+// ★ 断言三段：
+//
+//	① 登记值 ＝ 站点数 ⇒ 豁免 ⇒ **绿**（★ 且输出要写明「已登记豁免」★）；
+//	② 登记值 < 站点数 ⇒ **红**（★ 棘轮：有人在加坑 ★）；
+//	③ 登记值 > 站点数（有人修好了）⇒ **绿**（★ 少算不是罪 ★）。
+func TestShellFullwidthVarGateExemptsRegisteredSites(t *testing.T) {
+	hazard := "#!/bin/bash\necho \"值=$v中\"\n"
+
+	// ① 登记值 ＝ 站点数 ⇒ 豁免 ⇒ 绿
+	dir := newSyntheticShellRepo(t, map[string]string{
+		"scripts/ops/demo.sh": hazard,
+	}, nil)
+	writeShellGateRegistry(t, dir, "# 登记册\nscripts/ops/demo.sh\t1\t第 1 行等 1 处\n")
+	rc, out := runShellGate(t, dir)
+	skipIfNotApplicable(t, rc, out)
+	if rc != 0 {
+		t.Fatalf("★ 站点数与登记值相同（1＝1）⇒ 应当豁免、★ 门却红了（rc=%d）⇒ ★ 两门口径不同源\n%s", rc, out)
+	}
+	if !strings.Contains(out, "已登记豁免") {
+		t.Fatalf("★ 门豁免了已登记站点、★ 但输出里没有「已登记豁免」⇒ ★ 读者看不出它为什么绿\n%s", out)
+	}
+
+	// ② 登记值 < 站点数 ⇒ 红（棘轮：加坑）
+	dir2 := newSyntheticShellRepo(t, map[string]string{
+		"scripts/ops/demo.sh": hazard,
+	}, nil)
+	writeShellGateRegistry(t, dir2, "# 登记册\nscripts/ops/demo.sh\t0\t第 1 行等 1 处\n")
+	rc2, out2 := runShellGate(t, dir2)
+	skipIfNotApplicable(t, rc2, out2)
+	if rc2 != 1 {
+		t.Fatalf("★ 站点数（1）超过登记值（0）⇒ 棘轮应当判红、★ 门却没红（rc=%d）⇒ ★ 棘轮没接线\n%s", rc2, out2)
+	}
+
+	// ③ 登记值 > 站点数（有人修好了）⇒ 绿
+	dir3 := newSyntheticShellRepo(t, map[string]string{
+		"scripts/ops/demo.sh": hazard,
+	}, nil)
+	writeShellGateRegistry(t, dir3, "# 登记册\nscripts/ops/demo.sh\t3\t第 1 行等 3 处\n")
+	rc3, out3 := runShellGate(t, dir3)
+	skipIfNotApplicable(t, rc3, out3)
+	if rc3 != 0 {
+		t.Fatalf("★ 站点数（1）少于登记值（3）⇒ 说明有人修好了、★ 应当绿、★ 门却红了（rc=%d）\n%s", rc3, out3)
+	}
+}
+
+// TestShellFullwidthVarGateNotApplicableIsNotGreen 是 L228 轮新增判据：
+// ★ 「不适用」必须**可判定**、★ 且**绝不许被读成绿** ★。
+//
+// ★ 为什么要这条（本轮实测的起因）：★ 「哪种全角标点会被并入变量名」
+//
+//	**取决于 bash 版本 × locale**（★ L228 轮实测矩阵 ★）⇒ ★ 在只有 bash 5 的
+//	机器上、★ 这道门**没有适用对象** ⇒ ★ 那时的正确结论是「**不适用**」
+//	⇒ ⇒ ★ 而「不适用」如果被当成「绿」⇒ ★★ 那就是恒绿门 ⇒ ★★ 更糟的是
+//	**读者以为它跑过了** ★★ ⇒ ⇒ ★ 所以必须把它做成**独立退出码 ＋ 带理由的
+//	skip**、★ 并用本条断言「它绝不等价于 rc=0」 ★
+//
+// ★ 造法（★ 确定性 ★）：★ 用覆盖口把探针指向一个**不会复现**的解释器
+//
+//	（★ 一个只会 `exit 0` 的假 shell ★）⇒ ★ 「不适用」分支**当场可造** ★
+//	⇒ ★ 而不用「换台机器」⇒ ★ 不测就等于没有 ★。
+func TestShellFullwidthVarGateNotApplicableIsNotGreen(t *testing.T) {
+	dir := t.TempDir()
+	fake := filepath.Join(dir, "fake-bash")
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatalf("写假解释器失败: %v", err)
+	}
+	repo := newSyntheticShellRepo(t, nil, nil)
+	rc, out := runShellGateEnv(t, repo, []string{
+		"SHELL_FULLWIDTH_GATE_PROBE_INTERPRETERS=" + fake,
+	})
+	if rc == 0 {
+		t.Fatalf("★ 「不适用」被当成了绿（rc=0）⇒ ★★ 那就是恒绿门 ★★\n%s", out)
+	}
+	if rc != 3 {
+		t.Fatalf("★ 探针指向不会复现的解释器 ⇒ 期望退出码 3（本机不适用）、★ 实得 rc=%d\n%s", rc, out)
+	}
+	if !strings.Contains(out, shellGateNotApplicableMarker) {
+		t.Fatalf("★ 「不适用」的输出里没有 %q 标记 ⇒ ★ 结论不可读 ⇒ 按「坏了」处理\n%s",
+			shellGateNotApplicableMarker, out)
+	}
+	if !strings.Contains(out, "不适用") {
+		t.Fatalf("★ 「不适用」的输出里没有中文说明 ⇒ ★ 读者可能把它读成「通过」\n%s", out)
+	}
 }
