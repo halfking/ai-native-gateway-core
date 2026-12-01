@@ -208,7 +208,7 @@
           "pluginScope": "*"
         },
         {
-          "path": "https://freellm.itestu.cn",
+          "path": "/api/auth/app-entry?app=freellmapi",
           "labelKey": "nav.item.freellm",
           "icon": "🎁",
           "super": true,
@@ -721,5 +721,5 @@
       "pluginScope": "*"
     }
   ],
-  "exported_fingerprint": "sha256:3baeee8ebba40c4f"
+  "exported_fingerprint": "sha256:0ac55d7e45f08d5f"
 }

@@ -3,8 +3,9 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -43,14 +44,24 @@ type appAudience struct {
 	// URLEnv names the env var holding the service's public base URL. When
 	// it is set, the response also carries a ready-to-open landing URL.
 	URLEnv string
+	// HostLabel is the sibling's host label under the site's registrable
+	// domain: registrable domain "kxpms.cn" + label "freellm" ⇒
+	// "freellm.kxpms.cn".
+	//
+	// ★ 为什么需要它（而不是在代码里写死整条 URL）：
+	//	兄弟服务的地址是**部署方的事实** —— 网关跑在 llm.kxpms.cn 时，
+	//	免费节点就该在 freellm.kxpms.cn；跑在 llm.itestu.cn 时就该在
+	//	freellm.itestu.cn。⇒ 代码只认「标签」，域由部署期的站点域决定。
+	HostLabel string
 }
 
 var appAudiences = map[string]appAudience{
 	"freellmapi": {
-		Code:     "freellmapi",
-		Audience: "freellmapi-api",
-		Label:    "FreeLLM API",
-		URLEnv:   "FREELLMAPI_PUBLIC_URL",
+		Code:      "freellmapi",
+		Audience:  "freellmapi-api",
+		Label:     "FreeLLM API",
+		URLEnv:    "FREELLMAPI_PUBLIC_URL",
+		HostLabel: "freellm",
 	},
 }
 
@@ -95,15 +106,48 @@ func (h *Handler) handleAppToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	token, expiresAt, err := h.mintAppToken(r, auth, app)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+
+	// A minted ticket is a credential the sibling service will exchange for
+	// an identity, so every successful issuance leaves a settings_audit row
+	// (F-6). The failure paths above are read-only rejections and are not
+	// recorded. Best-effort, like every settings.WriteAudit caller: an audit
+	// failure must never block the sign-on it is describing.
+	appTokenAuditWriter(r.Context(), h.db, appTokenAuditEntry(r, auth, app))
+
+	payload := map[string]any{
+		"app":        app.Code,
+		"label":      app.Label,
+		"audience":   app.Audience,
+		"token":      token,
+		"expires_at": expiresAt.UTC().Format(time.RFC3339),
+	}
+	if landing := appLandingURL(r, app, token); landing != "" {
+		payload["url"] = landing
+	}
+
+	// Header copy for the nginx auth_request path.
+	w.Header().Set("X-LLMGW-App-Token", token)
+	w.Header().Set("X-LLMGW-App-Audience", app.Audience)
+	writeJSON(w, http.StatusOK, payload)
+}
+
+// mintAppToken signs the audience-scoped ticket for one sibling service.
+//
+// It is the shared core of the two entry points: the JSON API
+// (/api/auth/app-token) and the browser landing (/api/auth/app-entry).
+func (h *Handler) mintAppToken(r *http.Request, auth *AuthContext, app appAudience) (string, time.Time, error) {
 	// Fail closed: without the shared secret this gateway is not a member of
 	// the identity mesh, so it must not pretend to be able to mint a ticket.
 	// There is no fallback to the legacy single-issuer path here — a sibling
 	// service verifies the multi-issuer contract, so a legacy token would be
 	// rejected by the peer anyway.
 	if !identity.HasSharedSecret() {
-		writeError(w, http.StatusServiceUnavailable,
-			"single sign-on is not configured: "+identity.EnvSharedSecret+" is unset")
-		return
+		return "", time.Time{}, errors.New("single sign-on is not configured: " + identity.EnvSharedSecret + " is unset")
 	}
 
 	// The email is what the sibling service maps onto a local account, so it
@@ -143,33 +187,91 @@ func (h *Handler) handleAppToken(w http.ResponseWriter, r *http.Request) {
 		Extra:    extra,
 	})
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "could not mint application token: "+err.Error())
+		return "", time.Time{}, fmt.Errorf("could not mint application token: %w", err)
+	}
+	return token, time.Now().Add(appTokenTTL), nil
+}
+
+// appLandingURL builds the ready-to-open landing URL for a sibling service.
+//
+// Precedence:
+//  1. the service's explicit base URL env (FREELLMAPI_PUBLIC_URL)
+//  2. the deployment's site domain (LLM_GATEWAY_SITE_DOMAIN)
+//  3. the request Host's registrable domain
+//
+// Returns "" when nothing can be determined — the caller must then not
+// offer a link (a wrong link is worse than no link).
+func appLandingURL(r *http.Request, app appAudience, token string) string {
+	base := siblingServiceURL(r, app.URLEnv, app.HostLabel)
+	if base == "" {
+		return ""
+	}
+	return base + "/sso?token=" + token
+}
+
+// handleAppEntry is the **browser landing** for a sibling service.
+//
+// GET /api/auth/app-entry?app=freellmapi
+//
+// It mints the same audience-scoped ticket as /api/auth/app-token and then
+// redirects the browser to the sibling's /sso endpoint with that ticket.
+//
+// ★ 为什么要有这个端点（2026-12-02 FreeLLM 入口域可配置化轮）：
+//
+//	原来的菜单项是一个**编译期写死的绝对 URL**（https://freellm.itestu.cn）
+//	⇒ ① 换域必须改前端源码并重新构建；② 免登靠浏览器先拿到会话 cookie，
+//	再由兄弟服务的 nginx auth_request 反查网关 —— 而共享 cookie 要求两者
+//	同属一个注册域 ⇒ 部署到用户自己的域（kxpms.cn）时，那条共享前提不成立。
+//
+//	★ 现在这条链路是**自洽**的：
+//	浏览器 →（同源）网关 /api/auth/app-entry → 网关签票 → 302 到
+//	兄弟服务 /sso?token=… → 兄弟服务用共享密钥验票 → 落本地会话。
+//	⇒ 兄弟服务的地址由**部署期配置**决定，不再由前端编译期写死；
+//	⇒ 而且这条路径**不依赖共享 cookie**，所以两边的域不必相同注册域。
+func (h *Handler) handleAppEntry(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 
-	// A minted ticket is a credential the sibling service will exchange for
-	// an identity, so every successful issuance leaves a settings_audit row
-	// (F-6). The failure paths above are read-only rejections and are not
-	// recorded. Best-effort, like every settings.WriteAudit caller: an audit
-	// failure must never block the sign-on it is describing.
+	appCode := strings.TrimSpace(r.URL.Query().Get("app"))
+	if appCode == "" {
+		writeError(w, http.StatusBadRequest, "app is required")
+		return
+	}
+	app, ok := appAudiences[appCode]
+	if !ok {
+		writeError(w, http.StatusNotFound, "unknown app: "+appCode)
+		return
+	}
+
+	auth := GetAuthContext(r)
+	if auth == nil {
+		writeError(w, http.StatusUnauthorized, "not authenticated")
+		return
+	}
+
+	// The sibling's address must be resolvable **before** minting a ticket:
+	// minting a ticket we then have nowhere to deliver is a wasted credential
+	// and a misleading audit row.
+	base := siblingServiceURL(r, app.URLEnv, app.HostLabel)
+	if base == "" {
+		writeError(w, http.StatusServiceUnavailable,
+			"sibling service address is not configured: set "+app.URLEnv+" or "+EnvSiteDomain)
+		return
+	}
+
+	token, _, err := h.mintAppToken(r, auth, app)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+
 	appTokenAuditWriter(r.Context(), h.db, appTokenAuditEntry(r, auth, app))
 
-	expiresAt := time.Now().Add(appTokenTTL)
-	payload := map[string]any{
-		"app":        app.Code,
-		"label":      app.Label,
-		"audience":   app.Audience,
-		"token":      token,
-		"expires_at": expiresAt.UTC().Format(time.RFC3339),
-	}
-	if base := strings.TrimSpace(os.Getenv(app.URLEnv)); base != "" {
-		payload["url"] = strings.TrimRight(base, "/") + "/sso?token=" + token
-	}
-
-	// Header copy for the nginx auth_request path.
-	w.Header().Set("X-LLMGW-App-Token", token)
-	w.Header().Set("X-LLMGW-App-Audience", app.Audience)
-	writeJSON(w, http.StatusOK, payload)
+	// 302 (not 307/308): the landing is a GET page, and a 302 keeps the
+	// method GET for the redirect target even if a client used HEAD.
+	http.Redirect(w, r, base+"/sso?token="+token, http.StatusFound)
 }
 
 // appTokenAuditWriter is the test seam for mint audit rows; production uses
