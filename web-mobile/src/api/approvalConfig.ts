@@ -59,7 +59,7 @@
 //     ⇒ 本族**没有** `count` 这种「派生值」问题在 config 上，但 stats 那边有（见下）。
 //
 // ★★★★★ 第二个头号发现：`/approvers` 与 `/approval-rules` 的 SQL **都带
-//     `AND enabled = true`**（store.go:389 / :431）：
+//     `AND enabled = true`**（domains/approval/store.go:389 / :431）：
 //         WHERE tenant_id = $1 AND enabled = true
 //     ⇒ ★★★ **被停用的审批人 / 规则根本不在这两个列表里。**
 //     ⇒ ★★ 而它们读的是 **`approval_approvers` / `approval_rules` 表**；
@@ -70,7 +70,7 @@
 //        **必须**标注口径不同，否则读起来像数据不一致。
 //
 // ★★★★ 第三个：空列表序列化成 **`null`**，不是 `[]`。
-//     `store.go:390` 是 `var approvers []Approver`（**nil 切片**，不是 `make([]T,0)`），
+//     `domains/approval/store.go:390` 是 `var approvers []Approver`（**nil 切片**，不是 `make([]T,0)`），
 //     `GetRules` 同理 ⇒ 无行时 `writeJSON` 把 nil 切片写成 **`null`**，
 //     而 `count` 是 `len(nil)` = **0**。
 //     ⇒ `{"approvers": null, "count": 0}` 是**合法成功响应**，
