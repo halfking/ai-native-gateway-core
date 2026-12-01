@@ -71,14 +71,14 @@ import { req, type RequestOptions } from './client'
  *     stats := credentialhealth.ComputeStats(entries)          // :845 再统计
  *     … "total_returned": len(entries),                        // :853
  *     ```
- *     而 `ComputeStats` 第一行就是 `Total: len(entries)`（`recorder.go:157`）
+ *     而 `ComputeStats` 第一行就是 `Total: len(entries)`（`credentialhealth/recorder.go:157`）
  *     ⇒ ⇒ **`total_returned === entries.length === stats.total`**
  *     ⇒ 且 `ComputeStats` 用 `if e.Success { Success++ } else { Failed++ }`
  *       （`:162-165`，**完备二分**）⇒ ⇒ **`stats.success + stats.failed === stats.total`**
  *     ⇒ ⇒ 四个数字锁在一起，任何一个错都会被另外三个抓住。
  *
  * (4) ★★★★★ **`error_kinds` 的求和「小于等于」`failed`，而不是相等**：
- *     `if e.ErrorKind != "" { stats.ErrorKinds[e.ErrorKind]++ }`（`recorder.go:166-168`）
+ *     `if e.ErrorKind != "" { stats.ErrorKinds[e.ErrorKind]++ }`（`credentialhealth/recorder.go:166-168`）
  *     ⇒ ★★★ **失败的条目若 `err` 是空串，就完全不进 `error_kinds`**
  *     ⇒ ⇒ `sum(error_kinds) <= failed`；等号成立**当且仅当**每个失败条目都有非空 `err`。
  *     ⇒ ★★ 「失败原因分布」与「失败数」对不上时，**不是 bug，是那些失败没有归类**。
@@ -140,7 +140,7 @@ import { req, type RequestOptions } from './client'
  *
  * (13) ★★★★ **`CallEntry` 的 json tag 是缩写，与 Go 字段名完全不同**：
  *     `RequestID→rid`、`Timestamp→ts`、`Success→ok`、`LatencyMs→lat`、`ErrorKind→err`
- *     （`recorder.go:16-22`）⇒ ★★★ **照 Go 字段名写客户端必然全错**。
+ *     （`credentialhealth/recorder.go:16-22`）⇒ ★★★ **照 Go 字段名写客户端必然全错**。
  *     - `rid` 是**恒在键但可能为空串**（`COALESCE(request_id,'')`，`:892`）
  *     - `ts` 是 **unix 毫秒**（`EXTRACT(EPOCH FROM ts)::bigint * 1000`）
  *     - `err` 是**唯一带 `omitempty`** 的键 ⇒ 成功条目里**键消失**
@@ -361,7 +361,7 @@ export function slidingWindowErrorKindSum(s: WindowStats): number {
 
 /**
  * ★★★★★ (4) **`sum(error_kinds) ≤ failed`**，而不是相等 ——
- * 失败的条目若 `err` 是空串就**完全不进** `error_kinds`（`recorder.go:166-168`）。
+ * 失败的条目若 `err` 是空串就**完全不进** `error_kinds`（`credentialhealth/recorder.go:166-168`）。
  * ⇒ ⇒ 「失败原因分布」条数少于「失败数」是**正常的**，差值就是没归类的那些。
  */
 export function slidingWindowErrorKindsAtMostFailed(s: WindowStats): boolean {

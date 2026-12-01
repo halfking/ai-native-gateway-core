@@ -135,7 +135,7 @@ export const ADMIN_CONFIG_ERROR_DETAILS = {
 export const CONFIG_SOURCES = ['default', 'env', 'db'] as const
 
 /**
- * ★★ `switch resp.StorageType` 的三个**分支**（`storage_config.go:162/195/207`）。
+ * ★★ `switch resp.StorageType` 的三个**分支**（`admin/storage_config.go:162/195/207`）。
  * ★★★ **这不是 `storage_type` 的取值域** —— 它可被 `readStringSetting("storage.type")`
  *   改成任意字符串（`:135-138`），第四种值会让 switch 三个 case 都不进。
  *   见下方「删掉的判据①」的解释。
