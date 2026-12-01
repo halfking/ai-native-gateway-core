@@ -137,7 +137,11 @@ func normalizeAnalysisModelAlias(model string) string {
 // newAnalysisLLMClient 构造分析端点客户端 + stage 配置（auto 透传 resolver）。
 // 返回 (nil, nil) 的条件：settings 总闸关 / env 缺失 / 端点校验失败。
 // V2 块（SetV2DispatchAnalysisResources）与独立闭链共用这一个入口。
-func newAnalysisLLMClient() (*sessionanalytics.OpenAIClient, *sessionanalytics.LLMStageConfig) {
+// fallbackProvider 为分析 key 回退提供者（可 nil＝不回退）：主 key（env）被端点
+// 拒（401/403）时换库里 default 租户有效 key 重试。★ 2026-12-01 接线：PI 分析链
+// 当天已接同款回退，而 session summary 链漏接 ⇒ env key 失效后
+// session_summary_worker 每小时数千次 401（211 实测 8037 条/3.5h）。
+func newAnalysisLLMClient(fallbackProvider sessionanalytics.FallbackKeyProvider) (*sessionanalytics.OpenAIClient, *sessionanalytics.LLMStageConfig) {
 	if !sessionanalytics.NewLLMStageConfig(nil).Enabled() {
 		return nil, nil
 	}
@@ -154,16 +158,17 @@ func newAnalysisLLMClient() (*sessionanalytics.OpenAIClient, *sessionanalytics.L
 	}
 	slog.Info("session analytics model client enabled", "base_url", validatedURL)
 	client := sessionanalytics.NewOpenAIClientWithNetworkPolicy(validatedURL, analysisAPIKey, 30*time.Second, allowInsecureLocal)
+	client.SetFallbackKeyProvider(fallbackProvider)
 	return client, sessionanalytics.NewLLMStageConfig(sessionAnalyticsAutoResolver{})
 }
 
 // buildSessionSummarizer 构造会话总结器（V2 块与独立闭链共用）。
 // 返回 nil = 摘要层降级关闭（元数据/归属/关闭三层不依赖 LLM，照常工作）。
-func buildSessionSummarizer(pool *pgxpool.Pool, redisClient *redis.Client) workers.SessionSummarizer {
+func buildSessionSummarizer(pool *pgxpool.Pool, redisClient *redis.Client, fallbackProvider sessionanalytics.FallbackKeyProvider) workers.SessionSummarizer {
 	if pool == nil {
 		return nil
 	}
-	analysisClient, cfg := newAnalysisLLMClient()
+	analysisClient, cfg := newAnalysisLLMClient(fallbackProvider)
 	if analysisClient == nil {
 		return nil
 	}
@@ -262,7 +267,7 @@ func parseDurationSetting(key string, def time.Duration) time.Duration {
 // V2 块已启动同款 session.closed 消费循环（不双跑，只补挂 lifecycle worker）。
 //
 // 返回 lifecycle worker 供优雅停机 Stop；未启动时返回 nil。
-func StartSessionAnalyticsCloseChain(pool *pgxpool.Pool, redisClient *redis.Client, v2ChainStarted bool) *bg.SessionLifecycleWorker {
+func StartSessionAnalyticsCloseChain(pool *pgxpool.Pool, redisClient *redis.Client, v2ChainStarted bool, fallbackProvider sessionanalytics.FallbackKeyProvider) *bg.SessionLifecycleWorker {
 	if pool == nil {
 		return nil
 	}
@@ -274,7 +279,7 @@ func StartSessionAnalyticsCloseChain(pool *pgxpool.Pool, redisClient *redis.Clie
 	ctx, cancel := context.WithCancel(context.Background())
 
 	if !v2ChainStarted {
-		summarizer := buildSessionSummarizer(pool, redisClient)
+		summarizer := buildSessionSummarizer(pool, redisClient, fallbackProvider)
 		if summarizer == nil {
 			slog.Info("session analytics close chain: summary layer disabled (no analysis LLM endpoint); metadata/attribution layers stay active")
 		}

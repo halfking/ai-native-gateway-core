@@ -1895,7 +1895,7 @@ func SetV2DispatchAnalysisResources(
 	// DefaultModelResolver 返回 "summary-fast"/"intent-fast" 等内置别名，
 	// 而全仓不存在这些别名的解析表 ⇒ 别名被原样发往分析端点必失败。
 	if pool != nil && sessionanalytics.NewLLMStageConfig(nil).Enabled() {
-		analysisClient, cfg := newAnalysisLLMClient()
+		analysisClient, cfg := newAnalysisLLMClient(analysisFallbackKeyProviderShared)
 		if analysisClient != nil && deps.SessionSummarizer == nil {
 			// 2026-08-06: pass *pgxpool.Pool directly to NewSummarizer
 			// instead of bridging to *sql.DB. The summarizer now
