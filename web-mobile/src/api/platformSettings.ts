@@ -94,13 +94,13 @@ import { req, type RequestOptions } from './client'
  *
  * (5) ★★★★★ **`items` 的 nil 编码在同一族里是**相反**的**：
  *     - 列表：`items := []map[string]any{}`（`:160`）⇒ **恒为数组**，无设置时是 `[]`
- *     - 历史：`settings.ListAudit` 里 `var out []AuditEntry`（`audit.go:92`），
+ *     - 历史：`settings.ListAudit` 里 `var out []AuditEntry`（`settings/audit.go:92`），
  *       无行时 `out` 保持 nil ⇒ `{"items": null}`
  *     ⇒ ★★★ **同一族两个端点，一个恒 `[]`、一个可能是 `null`**
  *     ⇒ ⇒ 解包器**不能共用解包器**。
  *
  * (6) ★★★★★ **历史只有 7 天窗口，且响应里没有任何字段说明这件事** ——
- *     `created_at > now() - INTERVAL '7 days'` 硬编码在 SQL 里（`audit.go:72` / `:83`），
+ *     `created_at > now() - INTERVAL '7 days'` 硬编码在 SQL 里（`settings/audit.go:72` / `:83`），
  *     没有查询参数、没有分页、没有游标
  *     ⇒ ★★ **7 天前的变更在响应里「不存在」，与「从未变更过」不可区分**。
  *
@@ -116,14 +116,14 @@ import { req, type RequestOptions } from './client'
  *     SQL 用 `COALESCE(tenant_id,'')`、`COALESCE(client_ip,'')`
  *     ⇒ 空串 ⇒ **键消失** ⇒ `AuditEntry` 恒在的只有 5 个键。
  *
- * (9) ★★★★ **历史的 `Scan` 失败是裸 `continue`**（`audit.go:97-100`），
+ * (9) ★★★★ **历史的 `Scan` 失败是裸 `continue`**（`settings/audit.go:97-100`），
  *     **没有任何日志** ⇒ 又一处**静默跳行**（与批 88 的 `usage-summary` 同族）
  *     ⇒ ⇒ `items.length` 不能被当成「窗口内的变更条数」。
  *
  * (10) ★★★★ **`ORDER BY created_at DESC LIMIT 50`，且无 tiebreak** ⇒ 同秒行顺序未定义
  *     ⇒ ★★ 与批 88 的 items 排序同族：**只能断言「非升序」，不能断言「严格降序」**。
  *     ⇒ `limit` 是写死的 50（`admin/settings.go:321`），`ListAudit` 另有 `limit<1||>500 ⇒ 50`
- *     的钳制（`audit.go:54-56`）—— 两者一致，所以永远取不到别的值。
+ *     的钳制（`settings/audit.go:54-56`）—— 两者一致，所以永远取不到别的值。
  *
  * (11) ★★★★★ **单键端点的 `spec` 是 **PascalCase**，而列表项是 snake_case** ——
  *     `Spec` 结构体**一个 json tag 都没有**（`spec.go:92-116`）
@@ -173,9 +173,9 @@ export const SETTINGS_UNKNOWN_SETTING_PREFIX = 'unknown setting '
 
 /** `admin/settings.go:321` 的历史条数上限。 */
 export const SETTINGS_HISTORY_LIMIT = 50
-/** `audit.go:72` / `:83` 的硬编码窗口（天）。见 (6)。 */
+/** `settings/audit.go:72` / `:83` 的硬编码窗口（天）。见 (6)。 */
 export const SETTINGS_HISTORY_WINDOW_DAYS = 7
-/** `audit.go:54-56` 的钳制下界/上界（外加默认 50）。 */
+/** `settings/audit.go:54-56` 的钳制下界/上界（外加默认 50）。 */
 export const SETTINGS_AUDIT_LIMIT_MIN = 1
 export const SETTINGS_AUDIT_LIMIT_MAX = 500
 
@@ -207,7 +207,7 @@ export const SETTINGS_DANGER_LEVELS = ['safe', 'warning', 'dangerous', 'breaking
 /** `Dangerous` 的数值下界 —— 达到即需 super_admin 才能 PUT。 */
 export const SETTINGS_DANGER_SUPER_ADMIN_THRESHOLD = 2
 
-/** `audit.go:17` 注释里的三种 action（后端未强制）。 */
+/** `settings/audit.go:17` 注释里的三种 action（后端未强制）。 */
 export const SETTINGS_AUDIT_ACTIONS = ['update', 'rollback', 'delete'] as const
 
 /** `settingsList` 造的 15 个 snake_case 键。★ 与 `spec` 的 PascalCase **相反**，见 (11)。 */
