@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/kaixuan/llm-gateway-go/provider"
 	providercatalog "github.com/kaixuan/llm-gateway-go/provider/catalog"
 	"github.com/jackc/pgx/v5"
 )
@@ -223,12 +224,41 @@ func (h *Handler) repairLocalProvider(ctx context.Context, code, renderedBaseURL
 			} else {
 				slog.Info("local provider: repaired template base_url",
 					"provider_id", id, "code", code, "base_url", fixed)
+				// ★ 端点行是 base_url 的派生副本 ⇒ 一起对齐，否则端点选择器
+				//   仍会拿陈旧副本的地址发请求（容器里 127.0.0.1 = 容器自己）。
+				h.syncLocalProviderEndpoint(ctx, id, fixed)
 			}
 		}
 	}
 
 	credID := h.ensureLocalCredential(ctx, id, code)
 	return id, credID, true
+}
+
+// syncLocalProviderEndpoint 把本地供应商的**端点行副本**对齐到它的 base_url。
+//
+// ★ 判据在 provider.SyncLocalEndpointBaseURL 的 SQL 里（kind='local'）⇒
+//   这里不必自己判 kind；非本地供应商调用它是无操作。
+//
+// ★ best-effort：对齐失败不阻断调用方的成功返回（改地址本身已落库）—— 但留日志。
+func (h *Handler) syncLocalProviderEndpoint(ctx context.Context, providerID int, baseURL string) {
+	var protocol string
+	if err := h.db.QueryRow(ctx,
+		`SELECT COALESCE(protocol, '') FROM providers WHERE id = $1`, providerID).Scan(&protocol); err != nil {
+		slog.Warn("local provider: read protocol for endpoint sync failed",
+			"provider_id", providerID, "error", err)
+		return
+	}
+	changed, err := provider.SyncLocalEndpointBaseURL(ctx, h.db, providerID, protocol, baseURL)
+	if err != nil {
+		slog.Warn("local provider: sync endpoint base_url failed",
+			"provider_id", providerID, "protocol", protocol, "error", err)
+		return
+	}
+	if changed {
+		slog.Info("local provider: synced endpoint base_url",
+			"provider_id", providerID, "protocol", protocol, "base_url", baseURL)
+	}
 }
 
 // defaultLocalBaseURLForCode 返回本地托管类型的回环默认端点（与 migration 671
