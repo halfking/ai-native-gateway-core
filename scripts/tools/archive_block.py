@@ -56,11 +56,24 @@ import argparse
 import hashlib
 import os
 import re
+import subprocess
 import sys
 
 BLOCK_HEAD_RE = re.compile(r'^> ★★★★ \*\*★ (L\d+)（')
 BATCH_HEAD_RE = re.compile(r'^# 追加：')
 POINTER_ROW_RE = re.compile(r'^> 【归档指针】')
+
+# ★ ★★ **★ 宽松段头正则（★ L258 轮：★ 独立复审判出的第 2 条缺陷 ★）★★
+# ★ 仓内归档档里**实际有三种**段头写法（★ 实测 ★）：
+# ★   ① `> ★★★★ **★ L72（`  （162 份、★ 标准形态 ★）
+# ★   ② `> ★ **L21（`       （2 份、★ 另一种形态 ★）
+# ★   ③ `> ★★★ **★ L201（`  （1 份、★ 3 星变体 ★）
+# ★ 而**严格正则只认 ①** ⇒ ★ ⇒ ②③ 那 **3 份块**对工具**完全不可见** ★
+# ★ ⇒ ★ 而 Go 侧门的正则（★ `agents_md_archive_block_test.go:72` ★）**与本处严格正则同形** ★
+# ★ ⇒ ★ ⇒ 「这 3 份块既不在真源清单、★ 也不被任何门判」★ ⇒ ★ **登记为待裁决、★ 不代改** ★
+# ★ ⇒ ★ 而**护栏①（跨车道查重）必须看得见它们** ⇒ ★ 否则它拦不住「上游已归档 L201」这种撞车 ★
+# ★ ⇒ ★ ⇒ ★ 故：★ **检测**用宽松口径、★ **计块边界**仍用严格口径（★ 与门同源 ★）★★
+LOOSE_BLOCK_HEAD_RE = re.compile(r'^> ★+\s*\**\s*(?:★\s*)?(L\d+)（')
 
 
 def read_text(path):
@@ -85,9 +98,19 @@ def write_text_atomic(path, text):
     ★ ⇒ ★ 代价只有「同目录多一个临时文件」⇒ ★ 换「失败时原文件毫发无损」 ★★ ★★
     """
     tmp = path + '.tmp'
-    with open(tmp, 'w', encoding='utf-8', errors='surrogateescape') as f:
-        f.write(text)
-    os.replace(tmp, path)
+    try:
+        with open(tmp, 'w', encoding='utf-8', errors='surrogateescape') as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        # ★ ★★ **★ 失败时**清掉临时文件**（★ L258 轮：★ 独立复审抓到的残留 ★）★★：
+        # ★ 否则一次写失败 ⇒ ★ 工作树里留下一个 `AGENTS.md.tmp` ⇒ ★
+        # ★ ⇒ ★ 而它会被「冲突标记门」之类的扫到、★ 也会污染提交 ★★
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def split_lines(text):
@@ -95,11 +118,17 @@ def split_lines(text):
     return text.split('\n')
 
 
-def block_span(lines, tag):
-    """返回 (起止 0-based 区间, 正文行数)。（★ 找不到或段头不唯一 ⇒ (None, 0) ★）"""
+def block_span(lines, tag, head_re=BLOCK_HEAD_RE):
+    """返回 (起止 0-based 区间, 正文行数)。（★ 找不到或段头不唯一 ⇒ (None, 0) ★）
+
+    ★ ★★ **★ 为什么参数化正则（★ L258 轮 ★）★★：
+    ★ **计块边界**必须与 Go 侧门**同口径**（★ 严格形态 ★）⇒ ★ 默认 `BLOCK_HEAD_RE` ★
+    ★ 而**检测「这一块在不在」**要看得见**非标准写法** ⇒ ★ 传 `LOOSE_BLOCK_HEAD_RE` ★
+    ★ ⇒ ★ **一份实现、两种口径**（★ 不造第二份 ★）★★
+    """
     idx = -1
     for i, l in enumerate(lines):
-        m = BLOCK_HEAD_RE.match(l)
+        m = head_re.match(l)
         if m and m.group(1) == tag:
             if idx >= 0:
                 return None, 0  # ★ 段头不唯一 ⇒ 交给门判红 ★
@@ -108,7 +137,7 @@ def block_span(lines, tag):
         return None, 0
     end = len(lines)
     for j in range(idx + 1, len(lines)):
-        if (BLOCK_HEAD_RE.match(lines[j]) or BATCH_HEAD_RE.match(lines[j])
+        if (head_re.match(lines[j]) or BATCH_HEAD_RE.match(lines[j])
                 or POINTER_ROW_RE.match(lines[j])):
             end = j
             break
@@ -148,6 +177,145 @@ def list_blocks(path):
     return out
 
 
+def block_tags(lines):
+    """返回档里全部块段头的标签集合（★ 同一标签有两份也只算一份 ★）。
+
+    ★ ★★ **★ 为什么用**宽松**口径（★ L258 轮 ★）★★：
+    ★ 严格口径下、★ 归档档里 `> ★ **L21（` 那种写法的块**根本不被计入** ⇒ ★
+    ★ ⇒ ★ 「不许丢块」的不变量就**覆盖不到它们** ⇒ ★ ⇒ ★ 用宽松口径 ★
+    """
+    out = set()
+    for l in lines:
+        m = LOOSE_BLOCK_HEAD_RE.match(l)
+        if m:
+            out.add(m.group(1))
+    return out
+
+
+def loose_head_count(lines, tag):
+    """数「某标签的段头在档里出现几次」（★ 宽松口径、★ 含非标准写法 ★）。"""
+    n = 0
+    for l in lines:
+        m = LOOSE_BLOCK_HEAD_RE.match(l)
+        if m and m.group(1) == tag:
+            n += 1
+    return n
+
+
+def archived_body_is(lines, tag, body):
+    """档里该块的正文是否与 `body` **逐字相同**（★ 落位判据 ★）。
+
+    ★ ★★ **★ 为什么要有它（★ L258 轮：★ 独立复审判出的第 3 条缺陷 ★）★★：
+    ★ 护栏②原先只看得见「**段头还在不在**」⇒ ★ ⇒ 下面两种丢法它**全放行** ★
+    ★   ① **正文被截断**（★ L222 的尾部小节形态 ★）⇒ ★ 两边都少内容、★ 段头还在 ★
+    ★   ② **整块没进档** ⇒ ★ 段头也不在 ⇒ ★ 护栏②原先**也不报**（★ 它只比标签集合 ★）★★
+    ★ ⇒ ★ ⇒ ★ 故：★ 归档档里该块必须**恰好一份段头**、★ 且正文**逐字相同** ★★
+    """
+    span, _ = block_span(lines, tag)
+    if span is None:
+        return False
+    return block_body(lines, span) == body
+
+
+def lost_blocks(old_lines, new_lines, allowed=()):
+    """返回「旧档里有、★ 新档里没了」的块标签（★ `allowed` 里的除外 ★）。
+
+    ★ ★★ **★ 这是「归档不许丢块」的不变量（★ L258 轮 ★）★★：
+    ★ 归档动作**只允许追加**（★ 把主档的一块搬进归档档 ★）⇒ ★ 归档档里**既有的块一个都不许消失** ★
+    ★ ⇒ ★ 而主档那边**只允许**消失「正在归档的那一块」⇒ ★ 其余块一个都不许消失 ★
+    ★ ⇒ ★ ★ **为什么这比「备份」更强（★ 本轮的取舍 ★）**：★
+    ★   备份只能让你**事后恢复**；★ 而不变量让损失**根本不发生** ⇒ ★ ⇒ ★ **首选** ★
+    """
+    old = block_tags(old_lines)
+    new = block_tags(new_lines)
+    return sorted((old - new) - set(allowed))
+
+
+def build_archive_content(arc_lines, body, batch_title, date):
+    """算出归档档的**新内容**（★ 纯函数、★ 只算不写 ★）。
+
+    ★ ★★ **★ 为什么要把它提成纯函数（★ L258 轮 ★）★★：
+    ★ 归档要改**两个文件**（★ 归档档 ＋ 主档 ★）⇒ ★ 若第一步算错 ⇒ ★
+    ★ ⇒ ★ **两份都算完、★ 都校验过、★ 才落盘** ⇒ ★ ⇒ ★ 不会留「搬了一半」的状态 ★
+    ★ ⇒ ★ 而「算」这一步**必须能被单独测**（★ 负控要能注入一个「会丢块」的算错 ★）★
+    """
+    batch_lines = [f"# 追加：**{date} {batch_title}**", ""]
+    arc_base = arc_lines[:-1] if arc_lines and arc_lines[-1] == '' else arc_lines[:]
+    # ★ 块段头落在归档档里的 1-based 行号：★ 批段头 ＋ 空行 ＋ 正文首行 ★
+    # ★ ⚠️ 注意：★ arc_new 末尾那个 '' 对应【最后一行】、★ 不多算一行 ★
+    # ★   （★ L256 轮当场踩到过一次：★ 工具自己报 23097、★ 而 blocks 口径实测是 23096 ★）★★
+    body_start = len(arc_base) + len(batch_lines) + 1
+    return arc_base + batch_lines + body + [''], body_start
+
+
+def build_main_content(main_lines, span, tag, date, count, body_start):
+    """算出主档的**新内容**（★ 纯函数、★ 只算不写 ★）。
+
+    ★ ★★ **★ 为什么要把它提成纯函数（★ L258 轮 ★）★★：
+    ★ 与 `build_archive_content` **同款** ⇒ ★ 两份内容都**可被单独测** ★
+    ★ ⇒ ★ 负控才能对**两侧**各注入一次「会丢块」的算错 ⇒ ★ ⇒ ★ 不变量**两侧都有牙齿** ★
+    """
+    ptr = (f"> 【归档指针】{tag} 块（{date} 轮，{count} 行正文）已逐字归档于 "
+           f"`AGENTS-archive-20261031.md`（其 §行 {body_start} 起）"
+           "—— 主档不再重复正文。")
+    # ★ 找指针区末尾（★ 最后一个【归档指针】行 ★）；★ 没有指针行 ⇒ 落在原位 ★
+    # ★ ⚠️ 注意：★ 必须在**删掉原块之后**的主档里找 ★
+    # ★   否则下标会因删除而前移 ⇒ ★ 指针行会插到指针区**外面** ★
+    # ★   （★ L256 轮当场踩到过一次：★ 指针行被插到 §行 255、★ 而指针区在 §行 238–243 ★）★★
+    main_new = main_lines[:span[0]] + main_lines[span[1]:]
+    ins = None
+    for i, l in enumerate(main_new):
+        if l.startswith('> 【归档指针】'):
+            ins = i + 1
+    if ins is None:
+        ins = span[0]
+    return main_new[:ins] + [ptr] + main_new[ins:]
+
+
+def upstream_fetch(archive_path):
+    """把 `origin/main` **取最新**（★ 返回 (ok, 说明) ★）。
+
+    ★ ★★ **★ 为什么必须先 fetch（★ L258 轮：★ 独立复审判出的第 1 条缺陷 ★）★★：
+    ★ 原实现直接读**本地那份** `origin/main` 引用 ⇒ ★ ★ **从不 fetch** ⇒ ★
+    ★ ⇒ ★ 而它**恰恰是跨车道撞车的唯一防线** ⇒ ★ ⇒ ★ **陈旧引用下它静默放行** ★
+    ★ ⇒ ★ ⇒ ★ 而「陈旧引用」在真实工作流里是**最常见的时序**（★ 上游刚推、本地还没 fetch ★）★★
+    ★ ⇒ ★ ⇒ ★ 故：★ **先 fetch、★ 再比**；★ fetch 失败 ⇒ ★ **拒绝**（★ 而不是放行 ★）★★
+    """
+    root = os.path.dirname(os.path.abspath(archive_path))
+    try:
+        out = subprocess.run(['git', '-C', root, 'fetch', '--quiet', 'origin', 'main'],
+                             capture_output=True, timeout=180)
+    except (OSError, subprocess.SubprocessError) as e:
+        return False, f'fetch origin main 失败（★ {e} ★）'
+    if out.returncode != 0:
+        err = out.stderr.decode('utf-8', 'replace').strip().replace('\n', ' ')
+        return False, f'fetch origin main 失败（★ {err} ★）'
+    return True, '已 fetch origin main'
+
+
+def upstream_archive_text(archive_path):
+    """取「上游 `origin/main` 那份归档档」的内容（★ 取不到 ⇒ 返回 None ★）。
+
+    ★ ★★ **★ 为什么需要它（★ L256/L257 轮实测撞到 ★）★★：
+    ★ 两车道并行归档同一块 ⇒ ★ 各看各的树 ⇒ ★ **各自的归档档里都还没有** ⇒ ★
+    ★ ⇒ ★ 两边都通过「归档档里没有 ⇒ 可以搬」的检查 ⇒ ★ ⇒ ★ **合并后两份都在** ★
+    ★ ⇒ ⇒ ★ 而指针行门要求「归档档里某块的段头**唯一**」⇒ ★ ⇒ ★ **合并后必红** ★
+    ★ ⇒ ⇒ ★ ⇒ ★ 所以搬之前必须**看一眼上游那份** ★★
+    ★ ★★ **★ 而检测必须用**宽松**口径（★ L258 轮 ★）★★：
+    ★ 上游那份里若有 `> ★★★ **★ L201（` 这种写法 ⇒ ★ 严格口径看不见 ⇒ ★ **假绿** ★
+    """
+    root = os.path.dirname(os.path.abspath(archive_path))
+    rel = os.path.basename(archive_path)
+    try:
+        out = subprocess.run(['git', '-C', root, 'show', f'origin/main:{rel}'],
+                             capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    return out.stdout.decode('utf-8', errors='surrogateescape')
+
+
 def cmd_blocks(args):
     for tag, s, e, count, sha in list_blocks(args.file):
         print(f"{tag}\t§{s}-{e}\t{count} 行\t{sha}")
@@ -175,6 +343,14 @@ def cmd_manifest(args):
 
 
 def cmd_archive(args):
+    """把主档里的一块搬进归档档（★ 并在主档留一行【归档指针】 ★）。
+
+    ★ ★★ **★ 三道护栏（★ L258 轮：★ 把本轮撞到的两种形态变成工具自己的步骤 ★）★★：
+    ★ ① **跨车道查重**：★ 搬之前先看一眼 `origin/main` 的归档档 ⇒ ★
+    ★   ★ 若上游**已经有**这一块 ⇒ ★ **拒绝**并指向 `adopt`（★ 两车道各搬一次 ⇒ 合并后必红 ★）★
+    ★ ② **不丢块不变量**：★ 归档档里**既有的块一个都不许消失**、★ 主档里除正在归档的那块外一个都不许消失 ★
+    ★ ③ **先算后写**：★ **两份内容都算完、★ 都校验过、★ 才落盘** ⇒ ★ 不会留「搬了一半」的状态 ★
+    """
     main_lines = split_lines(read_text(args.main))
     span, count = block_span(main_lines, args.tag)
     if span is None:
@@ -182,38 +358,93 @@ def cmd_archive(args):
         return 1
     body = block_body(main_lines, span)
     arc_lines = split_lines(read_text(args.archive))
-    if any(BLOCK_HEAD_RE.match(l) and BLOCK_HEAD_RE.match(l).group(1) == args.tag
-           for l in arc_lines):
+    if loose_head_count(arc_lines, args.tag):
         print(f"★ 归档档里已经有 {args.tag} 块 ⇒ 不重复搬", file=sys.stderr)
         return 1
 
-    # ★ ① 归档档：批段头 ＋ 空行 ＋ 块正文（★ 逐字 ★）★★
-    batch_lines = [f"# 追加：**{args.date} {args.batch_title}**", ""]
-    arc_base = arc_lines[:-1] if arc_lines and arc_lines[-1] == '' else arc_lines[:]
-    # ★ 块段头落在归档档里的 1-based 行号：★ 批段头 ＋ 空行 ＋ 正文首行 ★
-    # ★ ⚠️ 注意：★ arc_new 末尾那个 '' 对应【最后一行】、★ 不多算一行 ★
-    # ★   （★ 本轮当场踩到过一次：★ 工具自己报 23097、★ 而 blocks 口径实测是 23096 ★）★★
-    body_start = len(arc_base) + len(batch_lines) + 1
-    arc_new = arc_base + batch_lines + body + ['']
-    write_text_atomic(args.archive, '\n'.join(arc_new))
+    # ★ ★★ **★ 护栏①：★ 跨车道查重（★ L256/L257 轮实测撞到 ★）★★
+    #   ★ ★★ **★ 第 1 步：★ **先 fetch**（★ 复审判出的第 1 条缺陷 ★）★★
+    #   ★ 不 fetch ⇒ ★ 拿的是**陈旧引用** ⇒ ★ ⇒ ★ 上游刚归档的那块看不见 ⇒ ★ ⇒ ★ **静默放行** ★
+    ok, why = upstream_fetch(args.archive)
+    if not ok:
+        if os.environ.get('ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM') == '1':
+            print(f"★ ★★ {why} ⇒ ★ **显式豁免**（★ `ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM=1` ★）"
+                  f"⇒ ★ 跨车道查重基于**陈旧**引用 ★★", file=sys.stderr)
+        else:
+            print(f"★ ★★ {why} ⇒ ★ **拒绝归档**（★ 跨车道查错不可信 ⇒ ★ 宁可停下 ★）★★\n"
+                  f"★   ★ 若确实没有可用上游（★ 非 git 仓／离线 ★）⇒ ★ "
+                  f"设 `ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM=1` **显式**豁免 ★★",
+                  file=sys.stderr)
+            return 1
+    up = upstream_archive_text(args.archive)
+    if up is None:
+        print(f"★ 未取到 origin/main 的归档档 ⇒ ★ **跳过跨车道查重**（★ 合并后仍可能撞车 ★）",
+              file=sys.stderr)
+    else:
+        up_lines = split_lines(up)
+        # ★ ⚠️ 用**宽松**口径（★ 复审判出的第 2 条缺陷 ★）：★ 上游那份里若有
+        # ★ `> ★★★ **★ L201（` 这种写法 ⇒ ★ 严格口径看不见 ⇒ ★ **假绿** ★
+        if loose_head_count(up_lines, args.tag):
+            print(f"★ 上游（origin/main）的归档档里**已经有** {args.tag} 块 ⇒ "
+                  f"★ 这是**两车道各归档一次**的撞车 ⇒ ★ 请改用 `adopt`"
+                  f"（★ 只删主档正文 ＋ 补指针行 ★）★", file=sys.stderr)
+            return 1
 
-    # ★ ② 主档：留【归档指针】行（★ 按本车道惯例【集中到指针区末尾】★）★★
-    ptr = (f"> 【归档指针】{args.tag} 块（{args.date} 轮，{count} 行正文）已逐字归档于 "
-           f"`AGENTS-archive-20261031.md`（其 §行 {body_start} 起）"
-           "—— 主档不再重复正文。")
-    # ★ 找指针区末尾（★ 最后一个【归档指针】行 ★）；★ 没有指针行 ⇒ 落在原位 ★
-    # ★ ⚠️ 注意：★ 必须在**删掉原块之后**的主档里找 ★
-    # ★   否则下标会因删除而前移 ⇒ ★ 指针行会插到指针区**外面** ★
-    # ★   （★ 本轮当场踩到过一次：★ 指针行被插到 §行 255、★ 而指针区在 §行 238–243 ★）★★
-    main_new = main_lines[:span[0]] + main_lines[span[1]:]
-    ins = None
-    for i, l in enumerate(main_new):
-        if l.startswith('> 【归档指针】'):
-            ins = i + 1
-    if ins is None:
-        ins = span[0]
-    main_new = main_new[:ins] + [ptr] + main_new[ins:]
-    write_text_atomic(args.main, '\n'.join(main_new))
+    # ★ ---- 先把两份新内容都算出来（★ 还不写 ★）★★
+    arc_new, body_start = build_archive_content(arc_lines, body, args.batch_title, args.date)
+
+    # ★ ★★ **★ 主档侧：★ 删正文 ＋ 在指针区末尾补一行【归档指针】★（★ 纯函数、★ 可测 ★）★★
+    main_new = build_main_content(main_lines, span, args.tag, args.date, count, body_start)
+
+    # ★ ★★ **★ 护栏②：★ 不丢块不变量（★ 先算后写、★ 两份都过了才落盘 ★）★★
+    lost_arc = lost_blocks(arc_lines, arc_new)
+    if lost_arc:
+        print(f"★ 归档档里这些块**会消失**（★ {lost_arc} ★）⇒ ⇒ **拒绝归档**"
+              f"（★ 归档只许追加、★ 一个都不许丢 ★）", file=sys.stderr)
+        return 1
+    lost_main = lost_blocks(main_lines, main_new, allowed={args.tag})
+    if lost_main:
+        print(f"★ 主档里这些块**会消失**（★ {lost_main} ★）⇒ ⇒ **拒绝归档**"
+              f"（★ 除正在归档的那一块外、★ 一个都不许丢 ★）", file=sys.stderr)
+        return 1
+
+    # ★ ★★ **★ 护栏②的落位判据（★ 复审判出的第 3 条缺陷 ★）★★
+    #   ★ 原先的护栏②只比「标签集合」⇒ ★ ⇒ 下面两种丢法它**全放行** ★
+    #   ★   ① 正文被截断（★ L222 的尾部小节形态 ★）★ ② **整块没进归档档** ★
+    #   ★ ⇒ ★ ⇒ ★ 故：★ 归档档里该块必须**恰好一份段头**、★ 且正文**逐字相同** ★★
+    n_head = loose_head_count(arc_new, args.tag)
+    if n_head != 1:
+        print(f"★ 归档档新内容里 {args.tag} 块有 **{n_head} 份段头**（★ 应恰好 1 份 ★）"
+              f"⇒ ⇒ **拒绝归档**（★ 这一块**没落到**归档档里 ★）", file=sys.stderr)
+        return 1
+    if not archived_body_is(arc_new, args.tag, body):
+        print(f"★ 归档档新内容里 {args.tag} 块的正文**与主档那份不一致**"
+              f"（★ 截断／丢失 ★）⇒ ⇒ **拒绝归档**", file=sys.stderr)
+        return 1
+
+    # ★ ★★ **★ 护栏③：★ 两份都校验过 ⇒ 才落盘；★ 且**跨文件原子** ★★
+    #   ★ ★★ **★ 为什么改成跨文件原子（★ 复审判出的第 4 条缺陷 ★）★★：
+    #   ★ 原实现是「写归档档 ⇒ 再写主档」⇒ ★ 若第二次写失败 ⇒ ★ **归档档已写、★ 主档没写** ★
+    #   ★ ⇒ ★ ⇒ ★ 正好落在「**同一块两处都在**」那个状态（★ 门会红、★ 而正文并不丢 ★）★★
+    #   ★ ⇒ ★ ⇒ ★ 故：★ **主档写失败 ⇒ 把归档档回滚**（★ 原内容就在内存里 ★）⇒ ★ 两文件要么都写、★ 要么都没写 ★★
+    arc_old = read_text(args.archive)
+    try:
+        write_text_atomic(args.archive, '\n'.join(arc_new))
+    except OSError as e:
+        print(f"★ 写归档档失败（★ {e} ★）⇒ ★ 主档**未动**（★ 两文件要么都写、★ 要么都没写 ★）",
+              file=sys.stderr)
+        return 1
+    try:
+        write_text_atomic(args.main, '\n'.join(main_new))
+    except OSError as e:
+        try:
+            write_text_atomic(args.archive, arc_old)
+        except OSError as e2:
+            print(f"★ ★★ 写主档失败（★ {e} ★）且**回滚归档档也失败**（★ {e2} ★）★★\n"
+                  f"★   ★ ⇒ 归档档可能停在中间态 ⇒ ★ **必须手工核对** ★★", file=sys.stderr)
+            return 1
+        print(f"★ 写主档失败（★ {e} ★）⇒ ★ 已**回滚归档档**（★ 两文件都没变 ★）", file=sys.stderr)
+        return 1
     print(f"★ 已归档 {args.tag}（{count} 行）⇒ 归档档 §行 {body_start} 起")
     return 0
 
@@ -235,25 +466,35 @@ def cmd_adopt(args):
     if span is None:
         print(f"★ 主档里找不到（或不唯一）块 {args.tag}", file=sys.stderr)
         return 1
+    # ★ ★★ **★ 宽松口径找段头（★ 上游那份可能是非标准写法 ★）★★
     arc_idx = [i for i, l in enumerate(arc_lines)
-               if BLOCK_HEAD_RE.match(l) and BLOCK_HEAD_RE.match(l).group(1) == args.tag]
+               if LOOSE_BLOCK_HEAD_RE.match(l) and LOOSE_BLOCK_HEAD_RE.match(l).group(1) == args.tag]
     if not arc_idx:
         print(f"★ 归档档里没有 {args.tag} 块 ⇒ ★ 请先用 `archive` 搬过去", file=sys.stderr)
         return 1
     body_start = arc_idx[0] + 1
 
-    ptr = (f"> 【归档指针】{args.tag} 块（{args.date} 轮，{count} 行正文）已逐字归档于 "
-           f"`AGENTS-archive-20261031.md`（其 §行 {body_start} 起）"
-           "—— 主档不再重复正文。")
-    # ★ 与 archive 同款：★ **先删正文**、★ 再在（删后的）主档里找指针区末尾 ★
-    main_new = main_lines[:span[0]] + main_lines[span[1]:]
-    ins = None
-    for i, l in enumerate(main_new):
-        if l.startswith('> 【归档指针】'):
-            ins = i + 1
-    if ins is None:
-        ins = span[0]
-    main_new = main_new[:ins] + [ptr] + main_new[ins:]
+    # ★ ★★ **★ 一致性校验（★ 复审判出的第 5 条缺陷 ★）★★
+    #   ★ 原实现**不看两份内容是否一致**就删主档正文 ⇒ ★ ⇒ ★ 两车道版本不同 ⇒ ★
+    #   ★ ⇒ ★ 「只存在于本地车道的那几行」被**静默丢弃** ⇒ ★ ⇒ ★ 指针行声称的行数还与归档档对不上 ★★
+    #   ★ ⇒ ★ ⇒ ★ 故：★ 两份**必须逐字相同**（★ 这是 L256 轮撞车处置的前提 ★）★ ★ 不一致 ⇒ ★ **拒绝**（★ 人工裁决 ★）★★
+    arc_span, _ = block_span(arc_lines, args.tag, LOOSE_BLOCK_HEAD_RE)
+    if arc_span is None:
+        print(f"★ 归档档里 {args.tag} 块的段头**不唯一** ⇒ ⇒ **拒绝**（★ 需人工裁决 ★）", file=sys.stderr)
+        return 1
+    if block_body(arc_lines, arc_span) != block_body(main_lines, span):
+        print(f"★ 归档档那份与主档那份**内容不一致** ⇒ ⇒ **拒绝**"
+              f"（★ 两车道版本不同 ⇒ ★ 需人工裁决、★ 不能静默丢弃一份 ★）", file=sys.stderr)
+        return 1
+
+    # ★ ★★ **★ 复用 `build_main_content`（★ 不造第二份实现 ★）★★
+    main_new = build_main_content(main_lines, span, args.tag, args.date, count, body_start)
+    # ★ ★★ **★ 也过护栏②（★ 不丢块不变量 ★）★★
+    lost = lost_blocks(main_lines, main_new, allowed={args.tag})
+    if lost:
+        print(f"★ 主档里这些块**会消失**（★ {lost} ★）⇒ ⇒ **拒绝**"
+              f"（★ 除正在收编的那一块外、★ 一个都不许丢 ★）", file=sys.stderr)
+        return 1
     write_text_atomic(args.main, '\n'.join(main_new))
     print(f"★ 已收编 {args.tag}（{count} 行）⇒ 主档正文已删、★ 指针行已留（其 §行 {body_start} 起）")
     return 0
@@ -261,6 +502,26 @@ def cmd_adopt(args):
 
 def selftest(args=None):
     """自测（★ 含本轮真缺陷的复现样例 ★）。"""
+    bad = []
+
+    # ★ ★★ **★ 关键：★ 显式豁免「先 fetch」这一步（★ L258 轮 ★）★★
+    # ★ 否则临时目录里**没有可用上游** ⇒ ★ 护栏①会在**入口**就拒绝 ⇒ ★
+    # ★ ⇒ ★ 而样例⑨／⑨'／⑩ 期望的「拒绝」**照样发生** ⇒ ★ ⇒ ★ **负控打错了护栏** ⇒ ★
+    # ★ ⇒ ★ ⇒ ★ **那是一条假绿**（★ 沿 L228 轮「量具也有盲区」的教训 ★）★★
+    # ★ ⇒ ★ ⇒ ★ 故：★ 自测**统一显式豁免**、★ 让每个负控**精确**落在它要验的护栏上 ★★
+    _old_allow = os.environ.get('ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM')
+    os.environ['ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM'] = '1'
+    try:
+        return _selftest_body(args)
+    finally:
+        if _old_allow is None:
+            os.environ.pop('ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM', None)
+        else:
+            os.environ['ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM'] = _old_allow
+
+
+def _selftest_body(args):
+    """自测主体（★ 被 `selftest` 包一层、★ 只为统一豁免 fetch ★）。"""
     bad = []
 
     # ★ 样例①：★ 块内有空行 ＋ 空行之后还有尾部小节（★ L222 的真形态 ★）★★
@@ -428,8 +689,407 @@ def selftest(args=None):
             return 1
         print("★ 样例⑧通过：★ adopt 删掉主档正文 ＋ 留【归档指针】行（★ 段头行号回读归档档 ★）")
 
-    print("★ selftest 全绿（★ 8 个样例、★ 含本轮真缺陷的复现与 archive 回读 ＋ 非法字节往返 ＋ 原子写 ＋ adopt ★）")
+    # ★ ★★ **★ 样例⑨：★ 不丢块不变量（★ 负控 ＋ 变异自证 ★）★★
+    #   ★ 负控：★ 把「算新内容」这一步**注入一个会丢块的算错** ⇒ ★ 门必须**拒绝** ⇒ ★ 且**两个文件都一字未动** ★
+    #   ★ ⇒ ★ 这才是「不变量有牙齿」的证明（★ 光测纯函数不够 ★）
+    with _tf.TemporaryDirectory() as td:
+        main_p = os.path.join(td, 'AGENTS.md')
+        arc_p = os.path.join(td, 'AGENTS-archive-20261031.md')
+        write_text_atomic(main_p, '\n'.join([
+            "> ★★★★ **★ L907（★ 段头 ★）",
+            "> ★★★★★ **① ★★ 【★ 小节一 ★】★★**：★★ 甲 ★★",
+            "",
+        ]))
+        write_text_atomic(arc_p, '\n'.join([
+            "> ★★★★ **★ L906（★ 段头 ★）",
+            "> ★★★★★ **① ★★ 【★ 小节一 ★】★★**：★★ 乙 ★★",
+            "",
+        ]))
+        before_main = open(main_p, 'rb').read()
+        before_arc = open(arc_p, 'rb').read()
+
+        # ★ 纯函数本身：★ 旧档有 L906、★ 新档没有 ⇒ ★ 应当报出来 ★
+        lost = lost_blocks(split_lines(read_text(arc_p)),
+                           split_lines(read_text(arc_p))[:0])
+        if lost != ['L906']:
+            print(f"★ 样例⑨失败：★ `lost_blocks` 应当报出 ['L906']、★ 实测 {lost}")
+            return 1
+
+        # ★ ★★ **★ 变异自证：★ 注入一个「会丢 L906」的算错 ★★ ★
+        orig_build = globals()['build_archive_content']
+
+        def buggy_build(arc_lines, body, batch_title, date):
+            new, start = orig_build(arc_lines, body, batch_title, date)
+            return [l for l in new if '★ L906（' not in l], start
+
+        globals()['build_archive_content'] = buggy_build
+        try:
+            rc = cmd_archive(argparse.Namespace(
+                main=main_p, archive=arc_p, tag='L907',
+                batch_title='自测批次', date='2026-12-01'))
+        finally:
+            globals()['build_archive_content'] = orig_build
+        if rc == 0:
+            print("★ 样例⑨失败：★ 注入「会丢块」的算错后、★ 归档**居然成功了**")
+            return 1
+        if open(main_p, 'rb').read() != before_main or open(arc_p, 'rb').read() != before_arc:
+            print("★ 样例⑨失败：★ 拒绝归档后、★ **文件还是被改了**（★ 不变量没守住 ★）")
+            return 1
+        print("★ 样例⑨通过：★ 注入「会丢块」的算错 ⇒ ★ 归档**被拒** ＋ **两个文件都一字未动** ★")
+
+        # ★ ★★ **★ 样例⑨'：★ **主档侧**也要有牙齿（★ 负控 ＋ 变异自证 ★）★★
+        #   ★ 注入一个「把主档里**另一块**也删掉」的算错 ⇒ ★ 门必须**拒绝** ★
+        with _tf.TemporaryDirectory() as td2:
+            main_p2 = os.path.join(td2, 'AGENTS.md')
+            arc_p2 = os.path.join(td2, 'AGENTS-archive-20261031.md')
+            write_text_atomic(main_p2, '\n'.join([
+                "> ★★★★ **★ L911（★ 段头 ★）",
+                "> ★★★★★ **① ★★ 【★ 小节一 ★】★★**：★★ 甲 ★★",
+                "> ★★★★ **★ L912（★ 段头 ★）",
+                "> ★★★★★ **① ★★ 【★ 小节二 ★】★★**：★★ 乙 ★★",
+                "",
+            ]))
+            write_text_atomic(arc_p2, '\n'.join([
+                "> ★★★★ **★ L906（★ 段头 ★）",
+                "> ★★★★★ **① ★★ 【★ 小节一 ★】★★**：★★ 乙 ★★",
+                "",
+            ]))
+            before_main2 = open(main_p2, 'rb').read()
+            before_arc2 = open(arc_p2, 'rb').read()
+            orig_main = globals()['build_main_content']
+
+            def buggy_main(main_lines, span, tag, date, count, body_start):
+                out = orig_main(main_lines, span, tag, date, count, body_start)
+                return [l for l in out if '★ L912（' not in l]
+
+            globals()['build_main_content'] = buggy_main
+            try:
+                rc = cmd_archive(argparse.Namespace(
+                    main=main_p2, archive=arc_p2, tag='L911',
+                    batch_title='自测批次', date='2026-12-01'))
+            finally:
+                globals()['build_main_content'] = orig_main
+            if rc == 0:
+                print("★ 样例⑨'失败：★ 注入「主档侧会丢块」的算错后、★ 归档**居然成功了**")
+                return 1
+            if open(main_p2, 'rb').read() != before_main2 or open(arc_p2, 'rb').read() != before_arc2:
+                print("★ 样例⑨'失败：★ 拒绝归档后、★ **文件还是被改了**")
+                return 1
+            print("★ 样例⑨'通过：★ 主档侧注入「会丢块」的算错 ⇒ ★ 归档**被拒** ＋ **两个文件都一字未动** ★")
+
+    # ★ ★★ **★ 样例⑩：★ 跨车道查重（★ 两车道各归档一次 ⇒ 合并后必红 ★）★★
+    with _tf.TemporaryDirectory() as td:
+        main_p = os.path.join(td, 'AGENTS.md')
+        arc_p = os.path.join(td, 'AGENTS-archive-20261031.md')
+        # ★ 上游那份（origin/main）：★ **已经有** L908 ⇒ ★ 而**本地**那份**还没有** ⇒ ★ 正是撞车形态 ★
+        # ★ ⚠️ 注意：★ L908 **只能**出现在「上游那份」里（★ 提交进 git 的那份 ★）★
+        # ★   若它也出现在本地文件里 ⇒ ★ 触发的是「本地已有 ⇒ 不重复搬」⇒ ★ **跨车道检查根本没跑到** ★
+        # ★   ⇒ ★ **那是一条假绿**（★ 本轮当场踩到过一次 ★）★★
+        arc_up = '\n'.join([
+            "> ★★★★ **★ L908（★ 段头 ★）",
+            "> ★★★★★ **① ★★ 【★ 小节一 ★】★★**：★★ 丙 ★★",
+            "",
+        ])
+        arc_local = '\n'.join([
+            "> ★★★★ **★ L906（★ 段头 ★）",
+            "> ★★★★★ **① ★★ 【★ 小节一 ★】★★**：★★ 乙 ★★",
+            "",
+        ])
+        write_text_atomic(arc_p, arc_up)
+        write_text_atomic(main_p, '\n'.join([
+            "> ★★★★ **★ L908（★ 段头 ★）",
+            "> ★★★★★ **① ★★ 【★ 小节一 ★】★★**：★★ 丙 ★★",
+            "",
+        ]))
+        # ★ 造一个假的「上游」：★ refs/remotes/origin/main 指向当前提交 ★
+        for cmd in (['git', 'init', '-q'],
+                    ['git', '-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '-A'],
+                    ['git', '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'x'],
+                    ['git', 'update-ref', 'refs/remotes/origin/main', 'HEAD']):
+            r = subprocess.run(cmd, cwd=td, capture_output=True)
+            if r.returncode != 0:
+                print(f"★ 样例⑩失败：★ 造不出假上游（★ {cmd} ★）：{r.stderr!r}")
+                return 1
+        # ★ ★★ **★ 关键一步：★ 把本地那份换成「**没有** L908」的版本 ★★ ★
+        #   （★ 这才是真实形态：★ 上游已归档、★ 本车道的工作树还没归档 ★）
+        write_text_atomic(arc_p, arc_local)
+        if '★ L908（' in read_text(arc_p):
+            print("★ 样例⑩失败：★ 本地那份里**还有** L908 ⇒ ★ 测的就不是跨车道检查了")
+            return 1
+        before_main = open(main_p, 'rb').read()
+        before_arc = open(arc_p, 'rb').read()
+        rc = cmd_archive(argparse.Namespace(
+            main=main_p, archive=arc_p, tag='L908',
+            batch_title='自测批次', date='2026-12-01'))
+        if rc == 0:
+            print("★ 样例⑩失败：★ 上游**已有**该块时、★ 归档**居然成功了**")
+            return 1
+        if open(main_p, 'rb').read() != before_main or open(arc_p, 'rb').read() != before_arc:
+            print("★ 样例⑩失败：★ 拒绝归档后、★ **文件还是被改了**")
+            return 1
+        print("★ 样例⑩通过：★ 上游已有该块 ⇒ ★ 归档**被拒** ＋ **两个文件都一字未动** ★")
+
+    # ★ ★★ **★ L258 轮新增的 ⑪–⑯（★ 逐条钉死独立复审判出的 5 条缺陷 ★）★★
+    if not selftest_v2():
+        return 1
+
+    print("★ selftest 全绿（★ 16 个样例、★ 含本轮真缺陷的复现与 archive 回读 ＋ 非法字节往返 ＋ 原子写 ＋ adopt ＋ 不丢块不变量 ＋ 跨车道查重 ＋ **陈旧引用 ＋ 正文截断 ＋ 整块丢失 ＋ 写失败回滚 ＋ adopt 不一致 ＋ 非标准写法 ★）")
     return 0
+
+
+# -*- coding: utf-8 -*-
+"""L258 轮 · 新增负控（★ 逐条钉死独立复审判出的 5 条缺陷 ★）。
+
+★ ★★ **★ 为什么要新增这些样例（★ 本轮最要紧的一件事 ★）★★：
+★ 独立复审（★ verifier ★）判本轮实现 **FAIL** ⇒ ★ 给出 **5 条可复现的缺陷** ★
+★ ⇒ ★ ⇒ ★ 而其中 **4 条是「假绿 / 静默放行 / 数据丢失」** ⇒ ★
+★ ⇒ ★ ⇒ ★ 故：★ 每条缺陷都必须有**一个会失败在它上面**的负控 ⇒ ★
+★ ⇒ ★ ⇒ ★ **不然下一轮就没人知道它被修过**（★ 沿 L228 轮「量具也有盲区」的教训 ★）★★
+"""
+
+
+def _git(args, cwd):
+    """跑一条 git 命令（★ 返回 (rc, stdout, stderr) ★）。"""
+    r = subprocess.run(['git'] + args, cwd=cwd, capture_output=True)
+    return (r.returncode,
+            r.stdout.decode('utf-8', 'replace'),
+            r.stderr.decode('utf-8', 'replace'))
+
+
+def _block_lines(tag, tail='丙'):
+    """造一个「标准写法」的块（★ 段头 ＋ 两行正文 ★）。"""
+    return [
+        f"> ★★★★ **★ {tag}（★ 段头 ★）",
+        f"> ★★★★★ **① ★★ 【★ 小节一 ★】★★**：★★ 甲 ★★",
+        f"> ★★★★★ **② ★★ 【★ 小节二 ★】★★**：★★ {tail} ★★",
+        "",
+    ]
+
+
+def selftest_v2():
+    """L258 轮新增负控（★ ⑪–⑯ ★）。返回 True＝全绿。"""
+    import tempfile as _tf
+    ok = True
+
+    def fail(msg):
+        nonlocal ok
+        ok = False
+        print(f"★ ★★ 失败：★ {msg} ★★")
+
+    # ═══ ★ ★★ **★ 样例⑪：★ 陈旧 `origin/main` ⇒ ★ 旧行为**放行**、★ fetch 后**拒绝** ★★ ★★★
+    # ★ ★★ **★ 这是复审的**头号缺陷**（★ 护栏①读陈旧引用、★ 从不 fetch ★）★★
+    with _tf.TemporaryDirectory() as td:
+        origin = os.path.join(td, 'origin.git')
+        laneB = os.path.join(td, 'laneB')
+        laneA = os.path.join(td, 'laneA')
+        if _git(['init', '--bare', '-q', origin], td)[0] != 0:
+            fail('样例⑪：造不出裸 origin 仓')
+            return False
+        os.makedirs(laneB)
+        _git(['init', '-q'], laneB)
+        _git(['config', 'user.email', 't@t'], laneB)
+        _git(['config', 'user.name', 't'], laneB)
+        write_text_atomic(os.path.join(laneB, 'AGENTS.md'), '\n'.join(_block_lines('L900')))
+        write_text_atomic(os.path.join(laneB, 'AGENTS-archive-20261031.md'),
+                          '\n'.join(_block_lines('L906', '乙')))
+        _git(['add', '-A'], laneB)
+        _git(['commit', '-q', '-m', 'init'], laneB)
+        _git(['remote', 'add', 'origin', origin], laneB)
+        _git(['push', '-q', 'origin', 'HEAD:main'], laneB)
+        # ★ laneA：★ clone ⇒ 此刻它的 `origin/main` 停在 init 提交 ★
+        if _git(['clone', '-q', origin, laneA], td)[0] != 0:
+            fail('样例⑪：clone 失败')
+            return False
+        # ★ laneB 把 L900 归档并推上去 ⇒ ★ 而 laneA **不 fetch** ⇒ ★ 它的引用是**陈旧的** ★
+        rc = cmd_archive(argparse.Namespace(
+            main=os.path.join(laneB, 'AGENTS.md'),
+            archive=os.path.join(laneB, 'AGENTS-archive-20261031.md'),
+            tag='L900', batch_title='自测批次', date='2026-12-01'))
+        if rc != 0:
+            fail(f'样例⑪：laneB 归档 L900 应当成功（★ 实测 rc={rc} ★）')
+            return False
+        _git(['add', '-A'], laneB)
+        _git(['commit', '-q', '-m', 'archive L900'], laneB)
+        _git(['push', '-q', 'origin', 'HEAD:main'], laneB)
+        # ★ ★★ **★ 变体 1：★ **不 fetch**（★ 模拟修复前的行为 ★）⇒ ★ 应当**放行** ★★
+        orig_fetch = globals()['upstream_fetch']
+
+        def no_fetch(archive_path):
+            return True, '★ 假装 fetch 过（★ 其实没动 ref ★）'
+
+        globals()['upstream_fetch'] = no_fetch
+        try:
+            rc_stale = cmd_archive(argparse.Namespace(
+                main=os.path.join(laneA, 'AGENTS.md'),
+                archive=os.path.join(laneA, 'AGENTS-archive-20261031.md'),
+                tag='L900', batch_title='自测批次', date='2026-12-01'))
+        finally:
+            globals()['upstream_fetch'] = orig_fetch
+        if rc_stale != 0:
+            fail(f'样例⑪：**不 fetch** 时应当**放行**（★ 陈旧引用的旧行为 ★）、★ 实测 rc={rc_stale}')
+            return False
+        print("★ 样例⑪（前半）：★ 陈旧引用下**旧行为确实放行**（★ 复审说的假绿、★ 已复现 ★）")
+        # ★ 恢复 laneA 的工作树（★ 上面那次放行真的写了文件 ★）
+        _git(['checkout', '--', '.'], laneA)
+        # ★ ★★ **★ 变体 2：★ **真 fetch** ⇒ ★ 应当**拒绝**（★ 这就是本轮修掉的那条 ★）★★
+        before_main = open(os.path.join(laneA, 'AGENTS.md'), 'rb').read()
+        before_arc = open(os.path.join(laneA, 'AGENTS-archive-20261031.md'), 'rb').read()
+        rc_fresh = cmd_archive(argparse.Namespace(
+            main=os.path.join(laneA, 'AGENTS.md'),
+            archive=os.path.join(laneA, 'AGENTS-archive-20261031.md'),
+            tag='L900', batch_title='自测批次', date='2026-12-01'))
+        if rc_fresh == 0:
+            fail('样例⑪：fetch 之后、上游已有该块 ⇒ ★ 归档**居然成功了**（★ 假绿 ★）')
+            return False
+        if (open(os.path.join(laneA, 'AGENTS.md'), 'rb').read() != before_main
+                or open(os.path.join(laneA, 'AGENTS-archive-20261031.md'), 'rb').read() != before_arc):
+            fail('样例⑪：拒绝归档后、★ **文件还是被改了**')
+            return False
+        print("★ 样例⑪通过：★ fetch 后**拒绝**跨车道撞车 ＋ **两个文件都一字未动** ★")
+
+    # ═══ ★ ★★ **★ 样例⑫：★ 正文被截断 ⇒ ★ 护栏②的内容不变量必须拒绝 ★★ ★★★
+    with _tf.TemporaryDirectory() as td:
+        main_p = os.path.join(td, 'AGENTS.md')
+        arc_p = os.path.join(td, 'AGENTS-archive-20261031.md')
+        write_text_atomic(main_p, '\n'.join(_block_lines('L920')))
+        write_text_atomic(arc_p, '\n'.join(_block_lines('L906', '乙')))
+        before_main = open(main_p, 'rb').read()
+        before_arc = open(arc_p, 'rb').read()
+        orig = globals()['build_archive_content']
+
+        def truncate(arc_lines, body, batch_title, date):
+            new, start = orig(arc_lines, body, batch_title, date)
+            return new[:-2] + [''], start  # ★ 砍掉正文最后一行（★ L222 的尾部小节形态 ★）
+
+        globals()['build_archive_content'] = truncate
+        try:
+            rc = cmd_archive(argparse.Namespace(
+                main=main_p, archive=arc_p, tag='L920',
+                batch_title='自测批次', date='2026-12-01'))
+        finally:
+            globals()['build_archive_content'] = orig
+        if rc == 0:
+            fail('样例⑫：正文被截断时、★ 归档**居然成功了**（★ 尾部小节会永久丢失 ★）')
+            return False
+        if open(main_p, 'rb').read() != before_main or open(arc_p, 'rb').read() != before_arc:
+            fail('样例⑫：拒绝归档后、★ **文件还是被改了**')
+            return False
+        print("★ 样例⑫通过：★ 正文被截断 ⇒ ★ 归档**被拒** ＋ **两个文件都一字未动** ★")
+
+    # ═══ ★ ★★ **★ 样例⑬：★ 整块没进归档档 ⇒ ★ 落位判据必须拒绝 ★★ ★★★
+    with _tf.TemporaryDirectory() as td:
+        main_p = os.path.join(td, 'AGENTS.md')
+        arc_p = os.path.join(td, 'AGENTS-archive-20261031.md')
+        write_text_atomic(main_p, '\n'.join(_block_lines('L921')))
+        write_text_atomic(arc_p, '\n'.join(_block_lines('L906', '乙')))
+        before_main = open(main_p, 'rb').read()
+        before_arc = open(arc_p, 'rb').read()
+        orig = globals()['build_archive_content']
+
+        def drop_all(arc_lines, body, batch_title, date):
+            batch_lines = [f"# 追加：**{date} {batch_title}**", ""]
+            arc_base = arc_lines[:-1] if arc_lines and arc_lines[-1] == '' else arc_lines[:]
+            return arc_base + batch_lines + [''], len(arc_base) + len(batch_lines) + 1
+
+        globals()['build_archive_content'] = drop_all
+        try:
+            rc = cmd_archive(argparse.Namespace(
+                main=main_p, archive=arc_p, tag='L921',
+                batch_title='自测批次', date='2026-12-01'))
+        finally:
+            globals()['build_archive_content'] = orig
+        if rc == 0:
+            fail('样例⑬：整块没进归档档时、★ 归档**居然成功了**（★ 该块会彻底消失 ★）')
+            return False
+        if open(main_p, 'rb').read() != before_main or open(arc_p, 'rb').read() != before_arc:
+            fail('样例⑬：拒绝归档后、★ **文件还是被改了**')
+            return False
+        print("★ 样例⑬通过：★ 整块没落进归档档 ⇒ ★ 归档**被拒** ＋ **两个文件都一字未动** ★")
+
+    # ═══ ★ ★★ **★ 样例⑭：★ 主档写失败 ⇒ ★ 归档档必须**回滚**（★ 两文件要么都写、★ 要么都没写 ★）★★ ★★★
+    with _tf.TemporaryDirectory() as td:
+        main_dir = os.path.join(td, 'main')
+        arc_dir = os.path.join(td, 'arc')
+        os.makedirs(main_dir)
+        os.makedirs(arc_dir)
+        main_p = os.path.join(main_dir, 'AGENTS.md')
+        arc_p = os.path.join(arc_dir, 'AGENTS-archive-20261031.md')
+        write_text_atomic(main_p, '\n'.join(_block_lines('L922')))
+        write_text_atomic(arc_p, '\n'.join(_block_lines('L906', '乙')))
+        before_main = open(main_p, 'rb').read()
+        before_arc = open(arc_p, 'rb').read()
+        # ★ 让主档所在目录**不可写** ⇒ ★ 第二次写必然失败 ★
+        os.chmod(main_dir, 0o500)
+        try:
+            rc = cmd_archive(argparse.Namespace(
+                main=main_p, archive=arc_p, tag='L922',
+                batch_title='自测批次', date='2026-12-01'))
+        finally:
+            os.chmod(main_dir, 0o700)
+        if rc == 0:
+            fail('样例⑭：主档写失败时、★ 归档**居然报成功**')
+            return False
+        if open(arc_p, 'rb').read() != before_arc:
+            fail('样例⑭：主档写失败后、★ **归档档没回滚**（★ 停在中间态 ★）')
+            return False
+        if open(main_p, 'rb').read() != before_main:
+            fail('样例⑭：主档写失败后、★ 主档**还是被改了**')
+            return False
+        print("★ 样例⑭通过：★ 主档写失败 ⇒ ★ 归档档**已回滚** ＋ 两文件**都没变** ★")
+
+    # ═══ ★ ★★ **★ 样例⑮：★ `adopt` 两份内容不一致 ⇒ ★ 必须拒绝（★ 不许静默丢弃一份 ★）★★ ★★★
+    with _tf.TemporaryDirectory() as td:
+        main_p = os.path.join(td, 'AGENTS.md')
+        arc_p = os.path.join(td, 'AGENTS-archive-20261031.md')
+        write_text_atomic(main_p, '\n'.join(_block_lines('L923', '丁')))
+        write_text_atomic(arc_p, '\n'.join(_block_lines('L923', '戊')))
+        before_main = open(main_p, 'rb').read()
+        rc = cmd_adopt(argparse.Namespace(
+            main=main_p, archive=arc_p, tag='L923', date='2026-12-01'))
+        if rc == 0:
+            fail('样例⑮：两份内容不一致时、★ `adopt` **居然成功了**（★ 静默丢弃一份 ★）')
+            return False
+        if open(main_p, 'rb').read() != before_main:
+            fail('样例⑮：拒绝后、★ 主档**还是被改了**')
+            return False
+        print("★ 样例⑮通过：★ `adopt` 两份不一致 ⇒ ★ **被拒** ＋ 主档**一字未动** ★")
+
+    # ═══ ★ ★★ **★ 样例⑯：★ 上游那份用**非标准写法**（★ 3 星变体 ★）⇒ ★ 护栏①必须检出 ★★ ★★★
+    with _tf.TemporaryDirectory() as td:
+        main_p = os.path.join(td, 'AGENTS.md')
+        arc_p = os.path.join(td, 'AGENTS-archive-20261031.md')
+        # ★ 上游那份里 L908 的段头是 `> ★★★ **★ L908（`（★ 仓内真实先例：★ L201 ★）★★
+        arc_up = '\n'.join([
+            "> ★★★ **★ L908（★ 段头 ★）",
+            "> ★★★★★ **① ★★ 【★ 小节一 ★】★★**：★★ 丙 ★★",
+            "",
+        ])
+        arc_local = '\n'.join(_block_lines('L906', '乙'))
+        write_text_atomic(arc_p, arc_up)
+        write_text_atomic(main_p, '\n'.join(_block_lines('L908', '丙')))
+        for cmd in (['git', 'init', '-q'],
+                    ['git', '-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '-A'],
+                    ['git', '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'x'],
+                    ['git', 'update-ref', 'refs/remotes/origin/main', 'HEAD']):
+            if subprocess.run(cmd, cwd=td, capture_output=True).returncode != 0:
+                fail(f'样例⑯：造不出假上游（★ {cmd} ★）')
+                return False
+        # ★ 本地那份换成「**没有** L908」的版本（★ 上游已归档、★ 本车道还没 ★）
+        write_text_atomic(arc_p, arc_local)
+        before_main = open(main_p, 'rb').read()
+        before_arc = open(arc_p, 'rb').read()
+        rc = cmd_archive(argparse.Namespace(
+            main=main_p, archive=arc_p, tag='L908',
+            batch_title='自测批次', date='2026-12-01'))
+        if rc == 0:
+            fail('样例⑯：上游那份用**非标准写法**时、★ 归档**居然成功了**（★ 假绿 ★）')
+            return False
+        if open(main_p, 'rb').read() != before_main or open(arc_p, 'rb').read() != before_arc:
+            fail('样例⑯：拒绝归档后、★ **文件还是被改了**')
+            return False
+        print("★ 样例⑯通过：★ 上游用**非标准写法** ⇒ ★ 护栏①**照样检出** ＋ 两文件**一字未动** ★")
+
+    return ok
 
 
 def main(argv):
