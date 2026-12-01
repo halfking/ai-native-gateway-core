@@ -61,7 +61,7 @@ function audit_usage_ledger() {
     log_section "表 1: $table 审计"
     write_report "## 1. usage_ledger 审计\n\n"
     
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     # 清理旧测试数据
     psql_exec "DELETE FROM $table WHERE request_id LIKE 'audit-test-%';" > /dev/null 2>&1
@@ -72,7 +72,7 @@ function audit_usage_ledger() {
         local req_id="audit-test-ul-$(date +%s)-$i"
         if psql_exec "INSERT INTO $table (request_id, ts, tenant_id, total_tokens, cost_usd, success, prompt_tokens, completion_tokens) 
                       VALUES ('$req_id', NOW(), 'default', $((i*100)), $((i))::numeric/1000, true, $((i*60)), $((i*40)));" > /dev/null 2>&1; then
-            ((inserted++))
+            inserted=$((inserted + 1))
         fi
     done
     
@@ -87,11 +87,11 @@ function audit_usage_ledger() {
         if echo "$updated" | grep -q "0.999"; then
             log_info "✅ UPDATE 测试通过"
             write_report "- UPDATE 测试: ✅ 通过\n"
-            ((PASSED_TESTS++))
+            PASSED_TESTS=$((PASSED_TESTS + 1))
         else
             log_error "❌ UPDATE 测试失败"
             write_report "- UPDATE 测试: ❌ 失败\n"
-            ((FAILED_TESTS++))
+            FAILED_TESTS=$((FAILED_TESTS + 1))
             ALL_ISSUES+=("usage_ledger: UPDATE失败")
         fi
     fi
@@ -132,7 +132,7 @@ function audit_credit_ledger() {
     log_section "表 2: $table 审计"
     write_report "## 2. credit_ledger 审计\n\n"
     
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     # 检查表是否存在
     local exists=$(psql_exec "SELECT EXISTS (SELECT 1 FROM pg_tables WHERE tablename = '$table');" | xargs)
@@ -148,7 +148,7 @@ function audit_credit_ledger() {
     for i in {1..5}; do
         if psql_exec "INSERT INTO $table (tenant_id, entry_type, amount, balance_after, pool) 
                       VALUES ('default', 'test', $((i*100))::numeric, $((i*1000))::numeric, 'main');" > /dev/null 2>&1; then
-            ((inserted++))
+            inserted=$((inserted + 1))
         fi
     done
     
@@ -166,11 +166,11 @@ function audit_credit_ledger() {
     if [[ "$null_count" -eq 0 ]]; then
         log_info "✅ 必填字段完整"
         write_report "- 必填字段: ✅ 完整\n"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_warn "⚠️  发现 $null_count 条记录缺少必填字段"
         write_report "- 必填字段: ⚠️ $null_count 条缺失\n"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         ALL_ISSUES+=("credit_ledger: $null_count 条必填字段缺失")
     fi
     
@@ -188,7 +188,7 @@ function audit_tool_usage_stats() {
     log_section "表 3: $table 审计"
     write_report "## 3. tool_usage_stats 审计\n\n"
     
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     local exists=$(psql_exec "SELECT EXISTS (SELECT 1 FROM pg_tables WHERE tablename = '$table');" | xargs)
     
@@ -203,7 +203,7 @@ function audit_tool_usage_stats() {
     for i in {1..5}; do
         if psql_exec "INSERT INTO $table (tool_id, tenant_id, usage_date, call_count, success_count, error_count) 
                       VALUES ('test-tool-$i', 'default', CURRENT_DATE, $((i*10)), $((i*8)), $((i*2)));" > /dev/null 2>&1; then
-            ((inserted++))
+            inserted=$((inserted + 1))
         fi
     done
     
@@ -215,11 +215,11 @@ function audit_tool_usage_stats() {
     if [[ "$inconsistent" -eq 0 ]]; then
         log_info "✅ 计数逻辑一致"
         write_report "- 计数逻辑: ✅ 一致\n"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_warn "⚠️  发现 $inconsistent 条计数不一致"
         write_report "- 计数逻辑: ⚠️ $inconsistent 条不一致\n"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         ALL_ISSUES+=("tool_usage_stats: $inconsistent 条计数不一致")
     fi
     
@@ -237,7 +237,7 @@ function audit_request_wal() {
     log_section "表 4: $table 审计"
     write_report "## 4. request_wal 审计\n\n"
     
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     local exists=$(psql_exec "SELECT EXISTS (SELECT 1 FROM pg_tables WHERE tablename = '$table');" | xargs)
     
@@ -253,7 +253,7 @@ function audit_request_wal() {
         local req_id="audit-test-wal-$(date +%s)-$i"
         if psql_exec "INSERT INTO $table (request_id, created_at, tenant_id, status, stage, client_model) 
                       VALUES ('$req_id', NOW(), 'default', 'pending', 0, 'gpt-4');" > /dev/null 2>&1; then
-            ((inserted++))
+            inserted=$((inserted + 1))
         fi
     done
     
@@ -268,11 +268,11 @@ function audit_request_wal() {
         if echo "$updated" | grep -q "completed"; then
             log_info "✅ UPDATE 测试通过"
             write_report "- UPDATE 测试: ✅ 通过\n"
-            ((PASSED_TESTS++))
+            PASSED_TESTS=$((PASSED_TESTS + 1))
         else
             log_error "❌ UPDATE 测试失败"
             write_report "- UPDATE 测试: ❌ 失败\n"
-            ((FAILED_TESTS++))
+            FAILED_TESTS=$((FAILED_TESTS + 1))
             ALL_ISSUES+=("request_wal: UPDATE失败")
         fi
     fi
@@ -291,7 +291,7 @@ function audit_routing_decision_log() {
     log_section "表 5: $table 审计"
     write_report "## 5. routing_decision_log 审计\n\n"
     
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     local exists=$(psql_exec "SELECT EXISTS (SELECT 1 FROM pg_tables WHERE tablename = '$table');" | xargs)
     
@@ -307,7 +307,7 @@ function audit_routing_decision_log() {
         local req_id=$(uuidgen)
         if psql_exec "INSERT INTO $table (ts, request_id, model, success) 
                       VALUES (NOW(), '$req_id', 'audit-model-gpt4', true);" > /dev/null 2>&1; then
-            ((inserted++))
+            inserted=$((inserted + 1))
         fi
     done
     
@@ -315,11 +315,11 @@ function audit_routing_decision_log() {
     write_report "- 插入测试数据: $inserted/5\n"
     
     if [[ "$inserted" -ge 3 ]]; then
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
         log_info "✅ 插入测试通过"
         write_report "- 插入测试: ✅ 通过\n"
     else
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         log_error "❌ 插入测试失败"
         write_report "- 插入测试: ❌ 失败\n"
         ALL_ISSUES+=("routing_decision_log: 插入失败")
@@ -339,7 +339,7 @@ function audit_credential_model_index() {
     log_section "表 6: $table 审计"
     write_report "## 6. credential_model_index 审计\n\n"
     
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     local exists=$(psql_exec "SELECT EXISTS (SELECT 1 FROM pg_tables WHERE tablename = '$table');" | xargs)
     
@@ -354,11 +354,11 @@ function audit_credential_model_index() {
     if [[ "$invalid_rate" -eq 0 ]]; then
         log_info "✅ success_rate 范围正确"
         write_report "- success_rate 范围: ✅ 正确\n"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_warn "⚠️  发现 $invalid_rate 条 success_rate 超出范围"
         write_report "- success_rate 范围: ⚠️ $invalid_rate 条超出\n"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         ALL_ISSUES+=("credential_model_index: $invalid_rate 条 success_rate 超出 [0,1]")
     fi
     
@@ -373,14 +373,14 @@ function audit_request_logs_bodies() {
     log_section "表 7: $table 审计"
     write_report "## 7. _request_logs_bodies 审计\n\n"
     
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     local exists=$(psql_exec "SELECT EXISTS (SELECT 1 FROM pg_tables WHERE tablename = '$table');" | xargs)
     
     if [[ "$exists" != "t" ]]; then
         log_warn "⚠️  $table 表不存在，跳过"
         write_report "- 状态: ⚠️ 表不存在\n\n"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
         return
     fi
     
@@ -390,7 +390,7 @@ function audit_request_logs_bodies() {
         local req_id="audit-test-bodies-$(date +%s)-$i"
         if psql_exec "INSERT INTO $table (request_id, ts, request_body) 
                       VALUES ('$req_id', NOW(), '{\"test\": true}'::jsonb);" > /dev/null 2>&1; then
-            ((inserted++))
+            inserted=$((inserted + 1))
         fi
     done
     
@@ -398,11 +398,11 @@ function audit_request_logs_bodies() {
     write_report "- 插入测试数据: $inserted/3\n"
     
     if [[ "$inserted" -ge 2 ]]; then
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
         log_info "✅ JSONB 插入正常"
         write_report "- JSONB 插入: ✅ 正常\n"
     else
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         log_error "❌ JSONB 插入失败"
         write_report "- JSONB 插入: ❌ 失败\n"
         ALL_ISSUES+=("_request_logs_bodies: JSONB插入失败")
@@ -422,8 +422,8 @@ function audit_request_logs() {
     write_report "## 8. _request_logs 审计\n\n"
     write_report "- 状态: ✅ 已在单独测试中完成\n"
     write_report "- 详细报告: docs/request-logs-data-audit-report.md\n\n"
-    ((TOTAL_TESTS++))
-    ((PASSED_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
+    PASSED_TESTS=$((PASSED_TESTS + 1))
 }
 
 # ============================================================

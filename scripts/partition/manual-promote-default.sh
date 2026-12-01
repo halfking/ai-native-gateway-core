@@ -234,7 +234,7 @@ promote_table() {
   local batch_num=0
   
   while true; do
-    ((batch_num++))
+    batch_num=$((batch_num + 1))
     
     local moved
     if [[ "$table_name" == "tool_usage_stats" ]]; then

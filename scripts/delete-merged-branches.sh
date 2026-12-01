@@ -138,14 +138,14 @@ elif [[ "$MODE" == "--execute" ]]; then
   for branch in "${BRANCHES_TO_DELETE[@]}"; do
     if ! git rev-parse "origin/$branch" >/dev/null 2>&1; then
       echo "  ⊘ $branch (不存在，跳过)"
-      ((SKIPPED_COUNT++))
+      SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
       continue
     fi
     
     echo "  → 删除 $branch..."
     if git push origin --delete "$branch" 2>&1; then
       echo "  ✓ $branch 已删除"
-      ((DELETED_COUNT++))
+      DELETED_COUNT=$((DELETED_COUNT + 1))
     else
       echo "  ✗ $branch 删除失败"
     fi

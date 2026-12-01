@@ -82,12 +82,12 @@ pass() {
 
 fail() {
   echo -e "${RED}❌ $*${NC}"
-  ((ERRORS++))
+  ERRORS=$((ERRORS + 1))
 }
 
 warn() {
   echo -e "${YELLOW}⚠️  $*${NC}"
-  ((WARNINGS++))
+  WARNINGS=$((WARNINGS + 1))
 }
 
 info() {
@@ -252,7 +252,7 @@ for view in "${VIEWS[@]}"; do
   
   if [[ "$exists" == "1" ]]; then
     pass "$view 存在"
-    ((VIEW_COUNT++))
+    VIEW_COUNT=$((VIEW_COUNT + 1))
   else
     warn "$view 不存在（可选，但推荐）"
   fi

@@ -17,70 +17,70 @@ echo "▶️  [1/7] 健康检查"
 if curl -sf "$BASE_URL/healthz" > /dev/null; then
     VERSION=$(curl -s "$BASE_URL/healthz" | jq -r '.version')
     echo "   ✅ 通过 - 版本: $VERSION"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 else
     echo "   ❌ 失败"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 fi
 
 # 2. 版本验证（确认包含我们的提交）
 echo "▶️  [2/7] 版本验证（包含2ae6b26d提交）"
 if curl -s "$BASE_URL/healthz" | grep -q "2ae6b26d"; then
     echo "   ✅ 通过 - 包含analytics模块提交"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 else
     echo "   ❌ 失败 - 未找到目标提交"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 fi
 
 # 3. 前端资源可达性
 echo "▶️  [3/7] 前端SPA可达性"
 if curl -sf "$BASE_URL/" -H "Accept: text/html" | grep -q "<!DOCTYPE html>"; then
     echo "   ✅ 通过 - SPA入口正常"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 else
     echo "   ❌ 失败"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 fi
 
 # 4. Dashboard路由存在
 echo "▶️  [4/7] Dashboard路由"
 if curl -sf "$BASE_URL/dashboard" -H "Accept: text/html" | grep -q "<!DOCTYPE html>"; then
     echo "   ✅ 通过 - /dashboard可达"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 else
     echo "   ❌ 失败"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 fi
 
 # 5. Live Topology路由
 echo "▶️  [5/7] Live Topology路由"
 if curl -sf "$BASE_URL/live" -H "Accept: text/html" | grep -q "<!DOCTYPE html>"; then
     echo "   ✅ 通过 - /live可达"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 else
     echo "   ❌ 失败"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 fi
 
 # 6. Session Analytics路由
 echo "▶️  [6/7] Session Analytics路由"
 if curl -sf "$BASE_URL/admin/session-analytics" -H "Accept: text/html" | grep -q "<!DOCTYPE html>"; then
     echo "   ✅ 通过 - /admin/session-analytics可达"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 else
     echo "   ❌ 失败"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 fi
 
 # 7. Reconciliation路由
 echo "▶️  [7/7] Reconciliation路由"
 if curl -sf "$BASE_URL/admin/reconciliation" -H "Accept: text/html" | grep -q "<!DOCTYPE html>"; then
     echo "   ✅ 通过 - /admin/reconciliation可达"
-    ((PASSED++))
+    PASSED=$((PASSED + 1))
 else
     echo "   ❌ 失败"
-    ((FAILED++))
+    FAILED=$((FAILED + 1))
 fi
 
 echo ""

@@ -237,7 +237,7 @@ test_security() {
     for vector in "${ATTACK_VECTORS[@]}"; do
         # 使用 Go 测试代码验证
         if go test ./admin/... -run "TestValidateBackupFilename" -count=1 2>&1 | grep -q "PASS"; then
-            ((BLOCKED++))
+            BLOCKED=$((BLOCKED + 1))
         fi
     done
     

@@ -46,10 +46,10 @@ for flow_info in "${FLOWS[@]}"; do
     
     if maestro test "$flow_file" -e BASE_URL="$BASE_URL" > "$result_file" 2>&1; then
         echo "   ✅ 通过"
-        ((PASSED++))
+        PASSED=$((PASSED + 1))
     else
         echo "   ❌ 失败 (详见: $result_file)"
-        ((FAILED++))
+        FAILED=$((FAILED + 1))
         # 显示失败详情的最后20行
         echo "   --- 失败详情 ---"
         tail -20 "$result_file" | sed 's/^/   /'

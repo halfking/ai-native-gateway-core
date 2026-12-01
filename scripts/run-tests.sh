@@ -96,7 +96,7 @@ run_quick_check() {
             log_success "$flow 完成"
         else
             log_error "$flow 失败"
-            ((failed++))
+            failed=$((failed + 1))
         fi
     done
     
@@ -135,7 +135,7 @@ run_performance_test() {
             log_success "$script 完成"
         else
             log_error "$script 失败"
-            ((failed++))
+            failed=$((failed + 1))
         fi
     done
     
