@@ -115,3 +115,17 @@ func resetProtocolNegativeMemoryForTest() {
 	protocolNegativeMemory.entries = make(map[string]protocolNegativeEntry)
 	protocolNegativeMemory.mu.Unlock()
 }
+
+// IsProtocolUnsupportedForTest exposes the negative-memory probe for
+// cross-package tests (executors integration tests assert the memory was
+// recorded by the anthropic-leg protocol fallback). Production callers keep
+// using isProtocolUnsupported via resolveAdaptiveProtocols.
+func IsProtocolUnsupportedForTest(providerID int, modelName, protocol string) bool {
+	return isProtocolUnsupported(providerID, modelName, protocol)
+}
+
+// ResetProtocolNegativeMemoryForTest is the exported form of
+// resetProtocolNegativeMemoryForTest for cross-package tests.
+func ResetProtocolNegativeMemoryForTest() {
+	resetProtocolNegativeMemoryForTest()
+}
