@@ -88,6 +88,11 @@ func ApplyReported(body []byte, dialect paramreg.Dialect) ([]byte, []Report) {
 		modified = fixAdaptiveOnlyThinking(obj, dialect, rep) || modified
 		modified = removeSamplingIfThinking(obj, rep) || modified
 		modified = fixAnthropicBudgetCap(obj, rep) || modified
+		// 2026-11-29（claude-sonnet-5-5 forced tool_choice 事故轮）：该模型
+		// 拒绝 forced tool_choice（{"type":"tool"}/{"type":"any"}，211 活体
+		// 400 "does not support forced tool_choice; use auto or none"）。
+		// 与 adaptive-thinking 同款模型门控（见 forced_toolchoice_models.go）。
+		modified = fixForcedToolChoice(obj, dialect, rep) || modified
 	}
 
 	// Temperature cap per dialect applies only when the field survives the
