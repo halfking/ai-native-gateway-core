@@ -39,6 +39,45 @@ import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { NAV_GROUPS, NAV_PRIMARY_ITEMS } from './appNav'
 import navLocale from '../locales/zh-CN/nav'
+import navLock from './navCounts.lock.json'
+
+/**
+ * 口径的**机器可解析真源**：`navCounts.lock.json`。
+ *
+ * ★ 为什么期望值不住在本文件里（★ 2026-12-01 L249 轮）：
+ *   这道门原先把「锁定常量 + 判据正则 + 文档清单」全部写死在本文件，
+ *   而 `scripts/scan-nav-count-mismatch.mjs` 为了能脱离 vitest 单跑，
+ *   **又复刻了一份**同样的常量与规则（连「复刻」二字都写在它的文件头上）。
+ *   ⇒ 两份实现、只有一个活门 ⇒ 副本那份必然先漂：
+ *   实测那份副本锁在 67/66/53，而本门已锁到 71/70/57 ⇒ **副本报 18 处不匹配**，
+ *   而那 18 处全是**副本自己的过期常量**造成的假警报（稿子是对的）。
+ *   ⇒ 并且它**永远退出 0** ⇒ 它不是恒绿门，是**恒响的哑弹**：
+ *      报了一屏「✗」，退出码还是 0，谁跑它都会被假警报训练成「忽略输出」。
+ *   ⇒ 现在两处都从同一份 JSON 读 ⇒ **判据只有一份实现**，
+ *      副本与本门不可能再分叉（改 JSON ⇒ 两边同时变）。
+ *
+ * 期望值**仍然是硬编码的**（不从 appNav.ts 派生）—— 本轮只是把「硬编码的地方」
+ * 从「一个 .ts 文件」换成一个**机器可解析的文件**，那条纪律一字未改。
+ */
+const LOCK = navLock as unknown as {
+  items: number
+  paths: number
+  groups: number
+  primary: number
+  exposed: number
+  folded: number
+  visiblePages: number
+  groupItems: number
+  docs: { file: string; label: string }[]
+  countRules: { label: string; pattern: string; key: string }[]
+  decomposition: {
+    pattern: string
+    groupItems: number
+  }
+}
+
+/** 真源常量表（供按 key 取期望值用）。 */
+const LOCK_CONSTANTS = LOCK as unknown as Record<string, number>
 
 const here = dirname(fileURLToPath(import.meta.url))
 const REPO = resolve(here, '../../..')
@@ -48,18 +87,19 @@ const DOC_DIR = join(REPO, 'docs/03-design/02-feature-design')
 // 锁定的口径（硬编码常量 —— 不从任何被断言对象派生）
 // ─────────────────────────────────────────────────────────────
 
-/** 专家面菜单条目总数。2026-11-26 数据权限审计 P2：+2（/my/sessions、/my/usage）⇒ 68→70；
+/** 专家面菜单条目总数。★ 值在 `navCounts.lock.json`（机器可解析真源）★、变更史见该文件的 `_history`。
+ *  2026-11-26 数据权限审计 P2：+2（/my/sessions、/my/usage）⇒ 68→70；
  *  2026-11-27 三级配额制轮：+1（/orgs 组织管理入口）⇒ 70→71。 */
-const EXPECTED_ITEMS =71
+const EXPECTED_ITEMS = LOCK.items
 /** 落地路径数。比条目少 1：「自动更新」跨两组重复挂载，算两条目一条路径。
  *  2026-11-27 三级配额制轮：/orgs 新路径 ⇒ 69→70。 */
-const EXPECTED_PATHS =70
+const EXPECTED_PATHS = LOCK.paths
 /** 顶栏分组数。 */
-const EXPECTED_GROUPS = 8
+const EXPECTED_GROUPS = LOCK.groups
 /** 顶层主链接数（不进分组，直接挂顶栏）。 */
-const EXPECTED_PRIMARY = 3
+const EXPECTED_PRIMARY = LOCK.primary
 /** 简易模式直接露出的既有入口数（4 直链 + 10 分组下拉；2026-11-17 F-07 后「请求」组含 /tenant/usage）。 */
-const EXPECTED_EXPOSED = 14
+const EXPECTED_EXPOSED = LOCK.exposed
 /** 收进「高级」折叠组的条数（2026-11-17 F-07 把 /tenant/usage 提升进「请求」组后 50→49；
  *  2026-11-17 PI 轮 /admin/pi-analysis 落地后 49→50；
  *  2026-11-20 会话分析轮 4 项（总览/人员/智能体/模型排行）落地后 50→53；
@@ -71,9 +111,9 @@ const EXPECTED_EXPOSED = 14
  *    （requests-sessions 组头部，全员可见；简易模式规格未收 ⇒ 落「高级折叠」）后 54→56。
  *  ★ 2026-11-27 三级配额制轮：/orgs 组织管理入口落「高级折叠」（简易模式规格未收）后 56→57。
  *  ★ 口径：FOLDED = ITEMS − EXPOSED（落在「高级折叠」桶的条目数）。 */
-const EXPECTED_FOLDED =57
+const EXPECTED_FOLDED = LOCK.folded
 /** 简易模式可见页面数（13 个既有入口 + 1 个新建简化页 `/usage`）。 */
-const EXPECTED_VISIBLE_PAGES = 14
+const EXPECTED_VISIBLE_PAGES = LOCK.visiblePages
 
 /**
  * 专家面分组 id → 简易模式下的分组名。
@@ -294,11 +334,7 @@ describe('C 台账生成器与本门同口径', () => {
 // D · 文档层
 // ─────────────────────────────────────────────────────────────
 
-const DOCS = [
-  { file: 'simple-mode-concept.html', label: '整页与菜单概念稿' },
-  { file: 'simple-mode-ui-mockup.html', label: '控制台效果稿' },
-  { file: 'simple-expert-mode-design.html', label: '设计方案' },
-]
+const DOCS = LOCK.docs
 
 /** 去掉样式、脚本与图形，只留正文文字 —— 数字口径只看正文。 */
 function docText(file: string): string {
@@ -320,23 +356,11 @@ const strip = (s: string) => s.replace(/<[^>]+>/g, '').trim()
  * 「折叠/收进」这类词），不认裸数字 —— 稿子里还有 463 个设置项、
  * 93 个后台 worker、31 条孤儿白名单、47 项 supervisor 等与菜单无关的数。
  */
-const COUNT_RULES: { label: string; re: RegExp; expected: number }[] = [
-  { label: '专家面条目数', re: /(\d+)\s*个(?:导航入口|专家面入口|入口)/g, expected: EXPECTED_ITEMS },
-  { label: '专家面条目数（数在后）', re: /(?:导航入口|专家面入口|入口)\s*(\d+)\s*个/g, expected: EXPECTED_ITEMS },
-  { label: '专家面条目数（项形态）', re: /专家面\s*(\d+)\s*项/g, expected: EXPECTED_ITEMS },
-  { label: '专家面条目数（导航 N 项）', re: /导航\s*(\d+)\s*项/g, expected: EXPECTED_ITEMS },
-  { label: '专家面条目数（各算一个入口，共 N 项）', re: /各算一个入口，共\s*(\d+)\s*项/g, expected: EXPECTED_ITEMS },
-  { label: '专家面条目数（收到 N 项）', re: /(\d+)\s*项\s*收到/g, expected: EXPECTED_ITEMS },
-  { label: '专家面条目数（· N 项）', re: /·\s*(\d+)\s*项(?!\s*设置)/g, expected: EXPECTED_ITEMS },
-  { label: '落地路径数', re: /(\d+)\s*个落地路径/g, expected: EXPECTED_PATHS },
-  { label: '落地路径数（数在后）', re: /落地路径\s*(\d+)\s*个/g, expected: EXPECTED_PATHS },
-  {
-    label: '折叠条数',
-    re: /(\d+)\s*条\s*(?:收进|收在|按专家面|专家面收进|折叠|进「高级」|收进高级折叠|·\s*展开后按专家面)/g,
-    expected: EXPECTED_FOLDED,
-  },
-  { label: '可见页面数', re: /(\d+)\s*个(?:可见)?页面/g, expected: EXPECTED_VISIBLE_PAGES },
-]
+const COUNT_RULES: { label: string; re: RegExp; expected: number }[] = LOCK.countRules.map((r) => ({
+  label: r.label,
+  re: new RegExp(r.pattern, 'g'),
+  expected: LOCK_CONSTANTS[r.key],
+}))
 
 /**
  * 「8 组 N 项 + 顶层 M 项」这种**分解式**写法：把各部分数一起锁住。
@@ -347,9 +371,9 @@ const COUNT_RULES: { label: string; re: RegExp; expected: number }[] = [
 const DECOMPOSITION_RULE = {
   // 「8 个分组 64 项 + 顶层 3 项」与「8 组 64 项 + 顶层 3 项 = 67」两种写法都要认，
   // 「= 总数」可有可无（文档头不带、页脚带）。
-  re: /(\d+)\s*(?:个分组|组)\s*(\d+)\s*项\s*\+\s*顶层\s*(\d+)\s*项(?:\s*=\s*(\d+))?/g,
+  re: new RegExp(LOCK.decomposition.pattern, 'g'),
   groups: EXPECTED_GROUPS,
-  groupItems: 68, // 2026-11-26 P2：+2（/my/sessions、/my/usage）⇒ 65→67；2026-11-27 三级配额制轮：+1（/orgs）⇒ 67→68
+  groupItems: LOCK.decomposition.groupItems, // 2026-11-26 P2：+2（/my/sessions、/my/usage）⇒ 65→67；2026-11-27 三级配额制轮：+1（/orgs）⇒ 67→68
   primaryItems: EXPECTED_PRIMARY,
   total: EXPECTED_ITEMS,
 }
