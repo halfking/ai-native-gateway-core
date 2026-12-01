@@ -42,7 +42,7 @@ import {
  *
  * ★ 本族最该被钉住的一条：
  *   **降级响应的 data 与「真的全是零」逐字段相同。**
- *   `writeDegraded`（errors.go:319-334）返回 **HTTP 200 + success:true**，
+ *   `writeDegraded`（admin/dashboardapi/errors.go:319-334）返回 **HTTP 200 + success:true**，
  *   把 data 填成零值/空数组，只在 metadata 上打 degraded/missing_view/hint。
  *   ⇒ 唯一区分信号是 `metadata.degraded`，而它**带 omitempty**（正常时键不存在）。
  */
@@ -148,7 +148,7 @@ const MODULE_DATA = {
   period_end: '2026-10-08T00:00:00Z',
 }
 
-/** ★ Go 字段叫 `Trend`，JSON 键是 `recent_errors`（errors.go:31）。 */
+/** ★ Go 字段叫 `Trend`，JSON 键是 `recent_errors`（admin/dashboardapi/errors.go:31）。 */
 const ERRORS_DATA = {
   summary: { total_errors: 12, error_rate: 0.02, total_requests: 600, avg_error_latency_ms: 830 },
   distribution: [{ status: 500, count: 12 }],
@@ -238,7 +238,7 @@ describe('dashboard / 降级三联', () => {
   })
 
   it('★★ 降级与真零值的 data 逐字段相同 —— 唯一区别就是 metadata', () => {
-    // ★ 降级时 errors.go:323-329 填的就是零值
+    // ★ 降级时 admin/dashboardapi/errors.go:323-329 填的就是零值
     const zeroed = {
       summary: { total_errors: 0, error_rate: 0, total_requests: 0, avg_error_latency_ms: 0 },
       distribution: [],
