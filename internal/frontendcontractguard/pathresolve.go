@@ -1010,6 +1010,13 @@ func (e *pathEnv) evalGuard(expr ast.Expr, req pathRequest) tri {
 //	★ ⇒ ★ **它之后的语句不可达** ⇒ ★ 若不裁掉 ⇒ ★ 那些语句里的
 //	★   ★ `writeJSON`（★ 属于**别的**分支 ★）会被算进形状 ⇒ ★ **形状污染** ★
 //	★ ⇒ ★ 所以裁剪必须**传播终止状态** ★
+//
+// ★★★ **★ 保真原则（★ L238 轮 ★）★★★：
+//
+//	★ **判不了的分支不许被拍平**（★ 拍平 ⇒ ★ 条件写变成必然写 ⇒ ★ **假绿** ★）★
+//	★ ⇒ ★ `if` 判不了 ⇒ ★ **保留 if 节点**（★ 两臂都在、★ 但结构保留 ★）★
+//	★ ⇒ ★ `switch` 判不了 ⇒ ★ **保留 switch 节点**（★ 全部 clause 都在 ★）★
+//	★ ⇒ ★ `for`／`range` ⇒ ★ **保留循环节点**（★ 拍成块 ⇒ ★ 循环写变成必然写 ★）★
 func pruneStmts(stmts []ast.Stmt, env *pathEnv, req pathRequest) []ast.Stmt {
 	out, _ := pruneStmtsFlow(stmts, env, req)
 	return out
@@ -1065,6 +1072,7 @@ func pruneStmtFlow(stmt ast.Stmt, env *pathEnv, req pathRequest) ([]ast.Stmt, bo
 		}
 		switch env.evalGuard(s.Cond, req) {
 		case triTrue:
+			// ★ 条件**确定为真** ⇒ ★ 只留 then 臂（★ 拍平是安全的：★ 条件已确定 ★）★
 			return pruneStmtsFlow(s.Body.List, env, req)
 		case triFalse:
 			if s.Else == nil {
@@ -1072,13 +1080,15 @@ func pruneStmtFlow(stmt ast.Stmt, env *pathEnv, req pathRequest) ([]ast.Stmt, bo
 			}
 			return pruneElseFlow(s.Else, env, req)
 		default:
-			// ★ 判不了 ⇒ ★ 两臂都留（★ 不猜 ★）★ ⇒ ★ 终止性也判不了 ★
-			kept, _ := pruneStmtsFlow(s.Body.List, env, req)
-			if s.Else != nil {
-				elseKept, _ := pruneElseFlow(s.Else, env, req)
-				kept = append(kept, elseKept...)
-			}
-			return kept, false
+			// ★★★ **★ 判不了 ⇒ ★ **保留 if 结构**（★ 不许拍平 ★）★★ ★
+			//
+			//	★ **拍平会把「条件写」变成「必然写」**（★ 这是本轮抓到的真缺陷 ★）★★
+			//	★ `if h.client != nil { resp["last_error"] = … }` ★
+			//	★ ⇒ ★ 拍平后 `resp["last_error"]` 变成**无条件写入** ★
+			//	★ ⇒ ★ 动态分析把它归成「**必然返回**」⇒ ★ **假绿**（★ 门说「Go 一定返回它」★
+			//	  ★ 而它其实是**条件返回** ★）★★
+			//	★ ⇒ ⇒ ★ 判不了时**必须保留 if 节点** ⇒ ★ 条件结构原样交给动态分析 ★★
+			return []ast.Stmt{pruneIfStmt(s, env, req)}, false
 		}
 
 	case *ast.SwitchStmt:
@@ -1088,17 +1098,32 @@ func pruneStmtFlow(stmt ast.Stmt, env *pathEnv, req pathRequest) ([]ast.Stmt, bo
 		return pruneStmtsFlow(s.List, env, req)
 
 	case *ast.ForStmt:
+		// ★★★ **★ 必须保留循环节点（★ 不许拍平成块 ★）★★★**
+		//
+		//	★ 拍平成 `*ast.BlockStmt` ⇒ ★ 循环体里的写入变成**无条件写入** ★
+		//	★ ⇒ ★ 动态分析把它归成「**必然返回**」⇒ ★ **假绿** ★
+		//	★ ⇒ ⇒ ★ 保留 `*ast.ForStmt` ⇒ ★ 动态分析走「合并循环」⇒ ★ 归「不确定」★
 		if s.Init != nil {
 			if as, ok := s.Init.(*ast.AssignStmt); ok {
 				env.recordAssign(as, req)
 			}
 		}
 		kept, _ := pruneStmtsFlow(s.Body.List, env, req)
-		return []ast.Stmt{&ast.BlockStmt{List: kept}}, false
+		return []ast.Stmt{&ast.ForStmt{
+			Init: s.Init, Cond: s.Cond, Post: s.Post,
+			Body: &ast.BlockStmt{List: kept},
+		}}, false
 
 	case *ast.RangeStmt:
+		// ★★★ **★ 同样必须保留 range 节点 ★★★**
+		//
+		//	★ 除了「循环写变必然写」这个假绿源、★ 拍平还会**丢掉「穷尽 range」的判据** ★
+		//	★ （★ 判据要看 `s.X` 是不是 map 字面量 ★）⇒ ★ 精度白丢 ★
 		kept, _ := pruneStmtsFlow(s.Body.List, env, req)
-		return []ast.Stmt{&ast.BlockStmt{List: kept}}, false
+		return []ast.Stmt{&ast.RangeStmt{
+			Key: s.Key, Value: s.Value, Tok: s.Tok, X: s.X,
+			Body: &ast.BlockStmt{List: kept},
+		}}, false
 
 	case *ast.LabeledStmt:
 		return pruneStmtFlow(s.Stmt, env, req)
@@ -1117,110 +1142,261 @@ func pruneElseFlow(elseStmt ast.Stmt, env *pathEnv, req pathRequest) ([]ast.Stmt
 	return nil, false
 }
 
+// pruneIfStmt 保留 **if 节点** 的裁剪（★ 条件判不了时用 ★）。
+//
+// ★★★ **★ 为什么必须保留节点（★ L238 轮抓到的假绿源 ★）★★★：
+//
+//	★ 判不了的 `if` 被拍平 ⇒ ★ **条件写变成必然写** ★
+//	★ ⇒ ★ 动态分析归成「**必然返回**」⇒ ★ **假绿**（★ 门说「Go 一定返回它」★）
+//	★ ⇒ ⇒ ★ 保留节点 ⇒ ★ 条件结构原样交给动态分析 ⇒ ★ 归「**条件返回**」★
+func pruneIfStmt(s *ast.IfStmt, env *pathEnv, req pathRequest) ast.Stmt {
+	bodyKept, _ := pruneStmtsFlow(s.Body.List, env, req)
+	var elseStmt ast.Stmt
+	if s.Else != nil {
+		elseStmt = pruneElseStmt(s.Else, env, req)
+	}
+	return &ast.IfStmt{
+		Init: s.Init, Cond: s.Cond,
+		Body: &ast.BlockStmt{List: bodyKept}, Else: elseStmt,
+	}
+}
+
+// pruneElseStmt 裁剪一个 else 臂（★ 返回**单条**语句 ★）。
+//
+// ★ 与 `pruneElseFlow` 的区别：★ 前者用于「条件已确定为假」⇒ ★ **else 臂必然执行** ★
+// ⇒ ★ 可以拍平；★ 本函数用于「条件判不了」⇒ ★ else 臂**只是可能执行** ★
+// ⇒ ★ **必须保留它自己的结构**（★ else-if 链要一层层保住 ★）
+func pruneElseStmt(elseStmt ast.Stmt, env *pathEnv, req pathRequest) ast.Stmt {
+	switch e := elseStmt.(type) {
+	case *ast.BlockStmt:
+		kept, _ := pruneStmtsFlow(e.List, env, req)
+		return &ast.BlockStmt{List: kept}
+
+	case *ast.IfStmt:
+		// ★ else-if 链的一环 ⇒ ★ 它自己也是一个「可能不命中」的分支 ★
+		if e.Init != nil {
+			if as, ok := e.Init.(*ast.AssignStmt); ok {
+				env.recordAssign(as, req)
+			}
+		}
+		switch env.evalGuard(e.Cond, req) {
+		case triTrue:
+			// ★ 条件**确定为真** ⇒ ★ 只留 then 臂（★ 拍平是安全的：★ 条件已确定 ★）★
+			kept, _ := pruneStmtsFlow(e.Body.List, env, req)
+			return &ast.BlockStmt{List: kept}
+		case triFalse:
+			// ★ 条件**确定为假** ⇒ ★ 走它自己的 else（★ 没有 else ⇒ ★ 空臂 ★）★
+			if e.Else == nil {
+				return &ast.BlockStmt{}
+			}
+			return pruneElseStmt(e.Else, env, req)
+		default:
+			// ★ 判不了 ⇒ ★ 保留 if 结构（★ 不许拍平 ★）★
+			return pruneIfStmt(e, env, req)
+		}
+	}
+	return elseStmt
+}
+
 // pruneSwitch 裁剪一个 switch（★ 按 tag 值选 case ★）。
 //
-// ★★★ **★ 口径（★ 三条 ★）★★★：
+// ★★★ **★ 口径（★ L238 轮修订 ★）★★★：
 //
-//	★ ① tag **能求值** ⇒ ★ 逐个 case 比对 ★
-//	★   ★ **恰好一个 case 确定为真** ⇒ ★ 只留它 ★
-//	★   ★ **其余全确定为假** ⇒ ★ 留 default（★ 没有 default ⇒ ★ 什么都不留 ★）★
-//	★   ★ **有 case 判不了** ⇒ ★ **全留**（★ 不猜 ★）★
-//	★ ② tag **判不了**、★ 而 case 条件**能求值** ⇒ ★ 留**第一个为真**的 case ★
-//	★ ③ 都判不了 ⇒ ★ **全部 case 都留**（★ 不猜 ★）★
+//	★ ① **tag switch**（★ `switch x { case "a": … }` ★）：★
+//	   ★ tag **能求值** ⇒ ★ 逐 case 比对 ★
+//	     ★ **恰好一个 case 确定为真** ⇒ ★ 只留它（★ 条件已确定 ⇒ ★ 拍平安全 ★）★
+//	     ★ **其余全确定为假** ⇒ ★ 留 default（★ 没有 default ⇒ ★ 什么都不留 ★）★
+//	     ★ **有 case 判不了** ⇒ ★ **保留 switch 节点**（★ 只留「可能命中」的 clause ＋ default ★）★
+//	   ★ tag **判不了** ⇒ ★ **全部 clause 可达**（★ 含 default ★）★
+//	     ★ ⇒ ★ **保留 switch 节点**（★ **case 字面量不是独立 guard** ★）★
+//	★ ② **表达式 switch**（★ `switch { case cond: … }` ★）：★
+//	   ★ **每个 case 都是独立 guard** ⇒ ★ 逐 case 求值 ★
+//	     ★ **第一个为真** ⇒ ★ 它前面没有判不了的 clause 时只留它 ★
+//	     ★ **它前面有判不了的 clause** ⇒ ★ **保留 switch 节点**（★ 不猜谁先命中 ★）★
+//	     ★ **全为假** ⇒ ★ 只留 default（★ 没有 default ⇒ ★ 什么都不留 ★）★
+//	     ★ **有判不了的** ⇒ ★ **保留 switch 节点**（★ 含 default ★）★
 func pruneSwitch(sw *ast.SwitchStmt, env *pathEnv, req pathRequest) ([]ast.Stmt, bool) {
 	if sw.Init != nil {
 		if as, ok := sw.Init.(*ast.AssignStmt); ok {
 			env.recordAssign(as, req)
 		}
 	}
-	type caseClause struct {
-		body      []ast.Stmt
-		isDefault bool
-		verdict   tri
+	clauses := switchClausesOf(sw)
+	if len(clauses) == 0 {
+		return []ast.Stmt{sw}, false
 	}
-	var clauses []caseClause
+
+	// ══ ① tag switch（★ `switch x { … }` ★）══
+	if sw.Tag != nil {
+		v, ok := env.evalExpr(sw.Tag, req)
+		if !ok || v.kind != valStr {
+			// ★★★ **★ tag 判不了 ⇒ ★ 全部 clause 可达（★ 含 default ★）★★★**
+			//
+			//	★ **case 字面量不是独立 guard** ⇒ ★ 不能按「case 条件」去求值 ★
+			//	★ ⇒ ★ 保留 switch 节点（★ 拍平会把「分支写」变成「必然写」⇒ ★ 假绿 ★）★
+			return []ast.Stmt{pruneSwitchKeep(sw, clauses, nil, true, env, req)}, false
+		}
+		// ★ tag 能求值 ⇒ ★ 逐 case 比对 ★
+		trueCount := 0
+		unknown := false
+		for i := range clauses {
+			if clauses[i].isDefault {
+				// ★ default 恒可达 ⇒ ★ 它是「兜底」而不是「命中」★
+				clauses[i].verdict = triFalse
+				continue
+			}
+			verdict := cmpCaseLiterals(sw, i, v.str, env, req)
+			clauses[i].verdict = verdict
+			switch verdict {
+			case triTrue:
+				trueCount++
+			case triUnknown:
+				unknown = true
+			}
+		}
+		if unknown {
+			// ★ 有判不了的 ⇒ ★ 保留 switch 节点（★ 只留「可能命中」的 clause ＋ default ★）★
+			keep := map[int]bool{}
+			for i := range clauses {
+				if !clauses[i].isDefault && clauses[i].verdict != triFalse {
+					keep[i] = true
+				}
+			}
+			return []ast.Stmt{pruneSwitchKeep(sw, clauses, keep, true, env, req)}, false
+		}
+		if trueCount == 1 {
+			for i := range clauses {
+				if clauses[i].verdict == triTrue {
+					return pruneStmtsFlow(clauses[i].body, env, req)
+				}
+			}
+		}
+		// ★ 没有 case 命中 ⇒ ★ 留 default（★ 没有 default ⇒ ★ 什么都不留 ★）★
+		for i := range clauses {
+			if clauses[i].isDefault {
+				return pruneStmtsFlow(clauses[i].body, env, req)
+			}
+		}
+		return nil, false
+	}
+
+	// ══ ② 表达式 switch（★ `switch { case cond: … }` ★）══
+	for i := range clauses {
+		if clauses[i].isDefault {
+			clauses[i].verdict = triFalse
+			continue
+		}
+		clauses[i].verdict = caseConditionVerdict(sw, i, env, req)
+	}
+	firstTrue := -1
+	for i := range clauses {
+		if !clauses[i].isDefault && clauses[i].verdict == triTrue {
+			firstTrue = i
+			break
+		}
+	}
+	if firstTrue >= 0 {
+		// ★ 存在「确定为真」的 clause ★
+		priorUnknown := false
+		for j := 0; j < firstTrue; j++ {
+			if !clauses[j].isDefault && clauses[j].verdict == triUnknown {
+				priorUnknown = true
+				break
+			}
+		}
+		if !priorUnknown {
+			// ★ 前面全确定为假 ⇒ ★ 命中的一定是它 ⇒ ★ 拍平是安全的 ★
+			return pruneStmtsFlow(clauses[firstTrue].body, env, req)
+		}
+		// ★ 前面有判不了的 ⇒ ★ 不猜谁先命中 ⇒ ★ 保留 switch 节点 ★
+		// ★ （★ default 不可达：★ 命中的一定是某个 case ★）★
+		keep := map[int]bool{}
+		for j := 0; j <= firstTrue; j++ {
+			if !clauses[j].isDefault && clauses[j].verdict != triFalse {
+				keep[j] = true
+			}
+		}
+		return []ast.Stmt{pruneSwitchKeep(sw, clauses, keep, false, env, req)}, false
+	}
+	// ★ 没有 clause 确定为真 ★
+	hasUnknown := false
+	for i := range clauses {
+		if !clauses[i].isDefault && clauses[i].verdict == triUnknown {
+			hasUnknown = true
+			break
+		}
+	}
+	if hasUnknown {
+		// ★ 有判不了的 ⇒ ★ 保留 switch 节点（★ 含 default ★）★
+		keep := map[int]bool{}
+		for i := range clauses {
+			if !clauses[i].isDefault && clauses[i].verdict != triFalse {
+				keep[i] = true
+			}
+		}
+		return []ast.Stmt{pruneSwitchKeep(sw, clauses, keep, true, env, req)}, false
+	}
+	// ★ 所有 case 都确定为假 ⇒ ★ 只留 default（★ 没有 default ⇒ ★ 什么都不留 ★）★
+	for i := range clauses {
+		if clauses[i].isDefault {
+			return pruneStmtsFlow(clauses[i].body, env, req)
+		}
+	}
+	return nil, false
+}
+
+// switchClause 一个 switch clause 的裁剪用信息。
+type switchClause struct {
+	list      []ast.Expr
+	body      []ast.Stmt
+	isDefault bool
+	verdict   tri
+}
+
+// switchClausesOf 按原顺序取出一个 switch 的全部 clause。
+func switchClausesOf(sw *ast.SwitchStmt) []switchClause {
+	var out []switchClause
 	for _, stmt := range sw.Body.List {
 		cc, ok := stmt.(*ast.CaseClause)
 		if !ok {
 			continue
 		}
-		clauses = append(clauses, caseClause{body: cc.Body, isDefault: cc.List == nil})
+		out = append(out, switchClause{
+			list:      cc.List,
+			body:      cc.Body,
+			isDefault: cc.List == nil,
+		})
 	}
-	if len(clauses) == 0 {
-		return []ast.Stmt{sw}, false
-	}
+	return out
+}
 
-	// ★ ① tag 能求值 ⇒ ★ 逐 case 比对 ★
-	if sw.Tag != nil {
-		if v, ok := env.evalExpr(sw.Tag, req); ok && v.kind == valStr {
-			trueCount := 0
-			unknown := false
-			for i := range clauses {
-				if clauses[i].isDefault {
-					// ★ default 恒可达 ⇒ ★ 它是「兜底」而不是「命中」★
-					clauses[i].verdict = triFalse
-					continue
-				}
-				verdict := cmpCaseLiterals(sw, i, v.str, env, req)
-				clauses[i].verdict = verdict
-				switch verdict {
-				case triTrue:
-					trueCount++
-				case triUnknown:
-					unknown = true
-				}
-			}
-			if unknown {
-				// ★ 有判不了的 ⇒ ★ 全留（★ 不猜 ★）★ ⇒ ★ 终止性也判不了 ★
-				var all []ast.Stmt
-				for _, cl := range clauses {
-					kept, _ := pruneStmtsFlow(cl.body, env, req)
-					all = append(all, kept...)
-				}
-				return all, false
-			}
-			if trueCount == 1 {
-				for _, cl := range clauses {
-					if cl.verdict == triTrue {
-						return pruneStmtsFlow(cl.body, env, req)
-					}
-				}
-			}
-			// ★ 没有 case 为真 ⇒ ★ 留 default（★ 没有 default ⇒ ★ 什么都不留 ★）★
-			for _, cl := range clauses {
-				if cl.isDefault {
-					return pruneStmtsFlow(cl.body, env, req)
-				}
-			}
-			return nil, false
-		}
-	}
-
-	// ★ ② tag 判不了 ⇒ ★ 试着用 case 条件求值 ★
-	kept := []ast.Stmt{}
+// pruneSwitchKeep 保留 **switch 节点**（★ 只留指定 clause ★）。
+//
+// ★★★ **★ 为什么必须保留节点（★ L238 轮 ★）★★★：
+//
+//	★ 把各 clause 的正文拍平成一串语句 ⇒ ★ **分支写变成必然写** ★
+//	★ ⇒ ★ 动态分析归成「**必然返回**」⇒ ★ **假绿** ★
+//	★ ⇒ ⇒ ★ 保留 switch 节点 ⇒ ★ 动态分析走「合并 switch」⇒ ★ 归「不确定」★
+//
+// ★ `keep` 为 nil ⇒ ★ **全部 clause 都留**；★ 否则 ⇒ ★ 只留索引命中的 clause ★
+// ★ `withDefault` 决定 **default 分支**留不留（★ default 是「兜底」★）
+func pruneSwitchKeep(sw *ast.SwitchStmt, clauses []switchClause, keep map[int]bool, withDefault bool, env *pathEnv, req pathRequest) ast.Stmt {
+	var body []ast.Stmt
 	for i := range clauses {
 		if clauses[i].isDefault {
+			if !withDefault {
+				continue
+			}
+		} else if keep != nil && !keep[i] {
 			continue
 		}
-		verdict := caseConditionVerdict(sw, i, env, req)
-		switch verdict {
-		case triTrue:
-			return pruneStmtsFlow(clauses[i].body, env, req)
-		case triUnknown:
-			body, _ := pruneStmtsFlow(clauses[i].body, env, req)
-			kept = append(kept, body...)
-		}
+		kept, _ := pruneStmtsFlow(clauses[i].body, env, req)
+		body = append(body, &ast.CaseClause{List: clauses[i].list, Body: kept})
 	}
-	if len(kept) > 0 {
-		return kept, false
+	return &ast.SwitchStmt{
+		Init: sw.Init, Tag: sw.Tag,
+		Body: &ast.BlockStmt{List: body},
 	}
-	// ★ ③ 全判不了 ⇒ ★ 全部 case 都留 ★
-	var all []ast.Stmt
-	for _, cl := range clauses {
-		body, _ := pruneStmtsFlow(cl.body, env, req)
-		all = append(all, body...)
-	}
-	return all, false
 }
 
 // caseExprs 取第 i 个 case 的条件表达式列表。
