@@ -44,7 +44,7 @@ import { req, type RequestOptions } from './client'
  *     `Database not available`（本端点） ←→ `db not available`（§11.133 session-analytics）
  *     ←→ `database not configured`（§11.132 turns） ⇒ ★★ **文案不可跨端点套用，也不该用来判档位。**
  *
- * (3) ★★★★★ **顶层是手写的 `map[string]any`，恒 4 个键**（`handler.go:174-179`）：
+ * (3) ★★★★★ **顶层是手写的 `map[string]any`，恒 4 个键**（`taskprofile/handler.go:174-179`）：
  *     ```go
  *     writeJSON(w, map[string]any{
  *         "registry_version": version, "schema_version": SchemaVersion,
@@ -73,14 +73,14 @@ import { req, type RequestOptions } from './client'
  *     ⇒ ⇒ 顶层每个 profile 对象是 **5 + 1 + 1 = 最多 7 个键**，而不是嵌套一层。
  *
  * (7) ★★★★★ **★ 同一个键 `correction_stats` 在两个层级各出现一次**：
- *     profile 级（`handler.go:157`）与 `suggestion` 级（`suggest.go:40`）。
+ *     profile 级（`taskprofile/handler.go:157`）与 `suggestion` 级（`suggest.go:40`）。
  *     两者**出现条件看起来不同**（profile 级只要 map 里有键；suggestion 级还要 `Total > 0`），
  *     ⇒ ★★★ 但 `Stats` 的 SQL 是 `GROUP BY auto_task_type` 配 `COUNT(*)`
  *       （`corrections.go:137-142`）⇒ **每个分组 `Total ≥ 1`** ⇒ **零值行不可达**
  *       ⇒ ⇒ **两种出现条件在真实数据上恒等价** ⇒ **不提供判据，契约由注释承担**
  *       （`Suggest` 里那个 `stat.Total > 0` 守卫在真实数据上是冗余的）。
  *
- * (8) ★★★★★ **★★ `suggestion` 是在 `confidence = 1.0` 下算出来的**（`handler.go:170`
+ * (8) ★★★★★ **★★ `suggestion` 是在 `confidence = 1.0` 下算出来的**（`taskprofile/handler.go:170`
  *     `Suggest(p.TaskType, 1.0, stats)`），而 `minConf` 在升级分支里被 **cap 到 1**（`suggest.go:72-73`）
  *     ⇒ ⇒ `if confidence < minConf`（`:77`）要求 `minConf > 1.0` ⇒ **永不成立**
  *     ⇒ ⇒ ★★★ **`tier_source` 的 `confidence_escalation` 在本响应里是死值** ——

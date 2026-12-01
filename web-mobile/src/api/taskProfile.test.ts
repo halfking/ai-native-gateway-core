@@ -124,7 +124,7 @@ function statOf(taskType: string, total: number, agrees: number, corrected: numb
   }
 }
 
-/** ★ 完整的一份：键序照抄 `writeJSON(w, map[string]any{…})`（handler.go:174-179）。 */
+/** ★ 完整的一份：键序照抄 `writeJSON(w, map[string]any{…})`（taskprofile/handler.go:174-179）。 */
 function populated(): Record<string, unknown> {
   return {
     registry_version: '2026-10-08-overlay-3',
@@ -167,12 +167,12 @@ describe('任务档案 · 常量与路径', () => {
     expect(TASK_PROFILE_PATH).toBe('/api/admin/task-profile')
   })
 
-  it('顶层是手写 map 的 4 个键（handler.go:174-179）', () => {
+  it('顶层是手写 map 的 4 个键（taskprofile/handler.go:174-179）', () => {
     expect(TASK_PROFILE_ENVELOPE_KEYS).toHaveLength(4)
     expect(TASK_PROFILE_ENVELOPE_KEYS).toEqual(['registry_version', 'schema_version', 'task_types', 'profiles'])
   })
 
-  it('profile 是 6 个恒在键（★ 匿名内嵌 ⇒ 扁平，见 handler.go:155-159）', () => {
+  it('profile 是 6 个恒在键（★ 匿名内嵌 ⇒ 扁平，见 taskprofile/handler.go:155-159）', () => {
     expect(TASK_PROFILE_ENTRY_KEYS).toHaveLength(6)
     expect(TASK_PROFILE_ENTRY_KEYS).toEqual([
       'task_type',
@@ -247,14 +247,14 @@ describe('任务档案 · 顶层形状', () => {
     expect(() => unwrapTaskProfile('')).toThrow(/响应形状不符：期望裸对象，实得 string/)
   })
 
-  it('完整的一份通过（handler.go:174-179）', () => {
+  it('完整的一份通过（taskprofile/handler.go:174-179）', () => {
     const r = unwrapTaskProfile(populated())
     expect(r.schema_version).toBe(1)
     expect(r.profiles).toHaveLength(2)
   })
 
   // ★ (4) 与 §11.133 那个「零行即 null」正好相反。
-  it('★ 空档案集是 [] 不是 null（handler.go:160 的 make 强制非 nil）', () => {
+  it('★ 空档案集是 [] 不是 null（taskprofile/handler.go:160 的 make 强制非 nil）', () => {
     const r = unwrapTaskProfile(emptyProfiles())
     expect(r.profiles).toEqual([])
     expect(r.task_types).toEqual([])
@@ -386,7 +386,7 @@ describe('任务档案 · profile 的恒在键', () => {
     )
   })
 
-  it('★ correction_stats 缺席时通过（omitempty，见 handler.go:157）', () => {
+  it('★ correction_stats 缺席时通过（omitempty，见 taskprofile/handler.go:157）', () => {
     expect(() => unwrapTaskProfileEntry(debuggingEntryOf(), 'r')).not.toThrow()
   })
 
