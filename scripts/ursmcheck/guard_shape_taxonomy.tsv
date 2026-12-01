@@ -1,0 +1,155 @@
+# guard_shape_taxonomy.tsv —— 「哑弹普查」定性台账（★ L259 轮建 ★）
+#
+# ★ 语义：★ 每个「像门又会报问题」的脚本、★ 都要在这里有一行、★ 写清它属于哪一类 ★
+# ★ ⇒ ★ 「它到底该不该红」有事实源、★ 而不是靠人眼 ★
+#
+# ★ 列（★ TSV、★ 制表符分隔 ★）：
+#   path          相对仓根的路径（★ 斜杠分隔 ★）
+#   class         gate / census / library / mutator
+#   has_red_exit  实测：脚本有没有非零退出机制（★ true/false ★）
+#                 （★ 口径：★ 显式 `exit <非0>` / `exit $VAR` / `exit $?` / `return <非0>`
+#                 ★ 或 node 的 `process.exit` / python 的 `sys.exit` ★）
+#   reason        为什么是这一类（★ 必填、★ 不许空 ★）
+#
+# ★ class 语义：
+#   gate     自己就是一道门 ⇒ ★ **必须有**非零退出机制（★ 缺了就是哑弹 ★）
+#   census   只出事实/报告、★ 不判成败 ⇒ 无红出口是**正确**的
+#   library  被别的测试或脚本 import 的判据模块 ⇒ 红出口由**调用方**承担
+#   mutator  变异注入器（★ 故意把树改坏、★ 让别的门红 ★）⇒ 自己的红出口 ≠ 判据语义
+#
+# ★ 这份台账由 scripts/ursmcheck/guard_shape_taxonomy_test.go 的门看守（★ 四条判据 ★）：
+#   L1 台账不许腐坏（★ 存在、★ 4 列、★ path 不重复、★ class 合法、★ reason 非空 ★）
+#   L2 覆盖完整（★ 每个候选都必须有行 ★）
+#   L3 哑弹判据（★ class=gate 的行、★ 必须真的有非零退出机制 ★）
+#   L4 无死行（★ 台账里的 path 必须在候选集合里 ★）
+#
+# ★ 而「候选集合为空 ⇒ 恒绿」由同一文件里的量具自检单独拦（★ TestGuardShapeTaxonomyHasCandidates ★）。
+scripts/.mutate-839-handoff-guard.sh	mutator	true	变异注入器：★ 故意把树改坏、★ 让**别的**门红 ⇒ 它自己的红出口只表示「变异没生效」⇒ ≠ 判据语义
+scripts/.mutate-goal-client-signal-guard.sh	mutator	true	变异注入器：★ 故意把树改坏、★ 让**别的**门红 ⇒ 它自己的红出口只表示「变异没生效」⇒ ≠ 判据语义
+scripts/.mutate-maas-request-logs-guard.sh	mutator	true	变异注入器：★ 故意把树改坏、★ 让**别的**门红 ⇒ 它自己的红出口只表示「变异没生效」⇒ ≠ 判据语义
+scripts/.mutate-partition-autovacuum-guard.sh	mutator	true	变异注入器：★ 故意把树改坏、★ 让**别的**门红 ⇒ 它自己的红出口只表示「变异没生效」⇒ ≠ 判据语义
+scripts/.mutate-proactive-cleanup-guard.sh	mutator	true	变异注入器：★ 故意把树改坏、★ 让**别的**门红 ⇒ 它自己的红出口只表示「变异没生效」⇒ ≠ 判据语义
+scripts/.mutate-provider-models-canonical-guard.sh	mutator	true	变异注入器：★ 故意把树改坏、★ 让**别的**门红 ⇒ 它自己的红出口只表示「变异没生效」⇒ ≠ 判据语义
+scripts/.mutate-provider-soft-delete-guard.sh	mutator	true	变异注入器：★ 故意把树改坏、★ 让**别的**门红 ⇒ 它自己的红出口只表示「变异没生效」⇒ ≠ 判据语义
+scripts/.mutate-quality-fix-mode-guard.sh	mutator	true	变异注入器：★ 故意把树改坏、★ 让**别的**门红 ⇒ 它自己的红出口只表示「变异没生效」⇒ ≠ 判据语义
+scripts/.mutate-worktype-request-logs-guard.sh	mutator	true	变异注入器：★ 故意把树改坏、★ 让**别的**门红 ⇒ 它自己的红出口只表示「变异没生效」⇒ ≠ 判据语义
+scripts/.verify-839-handoff-behavior.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/.verify-analyze-838-behavior.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/.verify-autovac-handoff-mechanism.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/.verify-startup-guard-behavior.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/audit-all-tables.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/audit-partition-architecture.sh	gate	true	自判成败的分区架构审计：★ **本轮修的哑弹** —— 之前 `((FAILED_CHECKS++))` 在 `set -e` 下第一次失败就中止（★ 表达式值 0 ⇒ 退出码 1 ★）⇒ ★ 计数根本走不到汇总 ⇒ ★ 现在改成赋值式计数 ＋ 末尾 `exit $?` ⇒ ★ 退出码由失败计数决定 ★
+scripts/check-and-fix-missing-tables.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/check-body-storage-schema.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/check-build-tags.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/check-domain-drift.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/check-frontend-lockfiles.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/check-skills-package.py	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/checks/guards-sync.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/checks/session-analytics-checklist-gate.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/deploy-seamless-dd_unq_guard_test.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/diagnose_selfcheck.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/dual-remote-check.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/guards/check-shell-fullwidth-var.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/guards/check-shell-mktemp-template.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/guards/check-shell-syntax-sweep.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/guards/check-shell-vacuous-assertion.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/guards/check-win-test-baseline.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/health-check-154.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/migration-precheck.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/monitoring/passive-fingerprint-check.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/mutate-14336-board-single-scan-gate.py	mutator	true	变异注入器：★ 故意把树改坏、★ 让**别的**门红 ⇒ 它自己的红出口只表示「变异没生效」⇒ ≠ 判据语义
+scripts/partition/check-partition-health.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/partition/verify-columnar-fix.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/partition/verify-partition-alignment.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/pre-commit-check.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/pre-deploy-check.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/quick-verify-211.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/scan-nav-count-mismatch.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/scan-screenshots.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/scan-secrets.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/task-audit-report.sh	census	false	只出事实报告（★ 「环境里缺哪个工具」是**环境事实**、★ 不是判据失败 ★）⇒ 无红出口是**正确**的、★ 不该改
+scripts/test-pg-instance-sync-guardrails.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/test-verify-ursm-v2-rollout.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-211-deployment.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-245-per-model.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-bodies-hot-schema-offline.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-bodies-hot-schema.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-build-contents.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-client-cancel-fix.sh	gate	true	自判成败的运维验证：★ **本轮修的哑弹** —— 之前只 `echo "✗"`、★ 末尾是 `echo "验证完成"` ⇒ ★ 永远退出 0 ⇒ ★ 现在失败计数 ＋ 末尾 `exit 1` ★
+scripts/verify-columnar-sync.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-config.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-data-init-execute-contract.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-data-permissions.sh	gate	true	自判成败的权限验证：★ **本轮修的哑弹** —— 之前只 `echo "❌"`、★ 末尾是几句建议 ⇒ ★ 永远退出 0 ⇒ ★ 现在失败计数 ＋ 末尾 `exit 1` ★
+scripts/verify-deployment-switch.sh	gate	true	自判成败的部署切换验证：★ **本轮修的哑弹** —— 之前 `((errors++))` 在 `set -e` 下第一次失败就中止（★ 计数器自己撞了 set -e ★）⇒ ★ 末尾的失败汇总分支是**死代码** ⇒ ★ 现在改成赋值式计数 ＋ 末尾 `exit $?` ★
+scripts/verify-deployment.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-f3-quota-attribution.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-first-activation-reset.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-fpslot-fix.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-gzip-sse.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-llm-kxpms-nps.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-loadtest-env.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-local-deployment.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-migrations.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-partition-query-fix.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-per-model-breaker.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-pricing-audit-fixes.sh	gate	true	自判成败的**生产环境**验证：★ **本轮修的哑弹** —— 之前只 `echo "❌"` ⇒ ★ 永远退出 0 ⇒ ★ 而它验的是生产 ⇒ ★ 最不该「验不过却绿」⇒ ★ 现在失败计数 ＋ 末尾 `exit 1` ★
+scripts/verify-pricing-management-211.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-privacy-compliance.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-statistics-api-endpoints.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-statistics-pages.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-ursm-v2-rollout.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify_partition_architecture.sh	gate	true	自判成败的分区架构验证：★ 原本就**对**（★ `check_xxx … || local_ok=false` 把失败吸收成计数、★ main 按计数 return ★）⇒ ★ 本轮只把 `exit $?` 写成**显式**形态、★ 让机械口径能认出来 ★
+scripts/verify_sanitize_optimization.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web-mobile/scripts/anchor-check.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web-mobile/scripts/anchor-check.selftest.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web-mobile/scripts/interaction-audit.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web-mobile/scripts/layout-audit-selftest.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web-mobile/scripts/mobile-audit.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web-mobile/scripts/verify-comment-boundaries.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web-mobile/scripts/verify-comment-boundaries.selftest.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web-mobile/scripts/verify-css-media-syntax.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web-mobile/scripts/verify-css-media-syntax.selftest.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web-mobile/scripts/verify-i18n-parity.selftest.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web-mobile/scripts/verify-touch-targets.selftest.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/color-blindspot-audit.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/copy-clarity-guard.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/copy-clarity-locale-guard.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/copy-quality-audit.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/design-action-density-guard.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/design-action-density-runtime-check.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/design-ai-smell-guard.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/design-elevation-guard.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/design-elevation-runtime-check.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/design-glyph-icon-locale-guard.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/design-hero-metric-runtime-check.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/design-icon-size-runtime-check.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/design-metric-skeleton-runtime-check.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/design-motion-guard.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/design-motion-runtime-check.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/design-nested-card-runtime-check.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/design-primary-clarity-guard.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/design-primary-clarity-runtime-check.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/design-primary-focus-guard.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/design-primary-focus-runtime-check.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/design-semantic-color-guard.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/design-semantic-color-runtime-check.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/design-spacing-scale-guard.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/design-spacing-scale-runtime-check.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/design-type-scale-guard.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/design-type-scale-runtime-check.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/device-fit-audit.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/gesture-host-audit.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/html-table-semantics-audit.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/i18n-array-key-guard.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/i18n-audit.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/i18n-dead-key-guard.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/i18n-empty-state-guard.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/i18n-error-clarity-guard.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/i18n-error-outlet-guard.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/i18n-hidden-key-guard.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/i18n-internal-jargon-guard.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/i18n-jargon-runtime-check.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/public-render-check.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/responsive-audit.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+web/scripts/ui-audit.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义

@@ -97,12 +97,12 @@ function test_hot_tables() {
             else
                 log_error "✗ $hot_table 存储引擎错误: $storage (期望 heap)"
                 write_report "- ❌ **${hot_table}**: 存储引擎=$storage (期望 heap)\n"
-                ((FAILED_CHECKS++))
+                FAILED_CHECKS=$((FAILED_CHECKS + 1))
             fi
         else
             log_error "✗ $hot_table 不存在"
             write_report "- ❌ **${hot_table}**: 表不存在\n"
-            ((FAILED_CHECKS++))
+            FAILED_CHECKS=$((FAILED_CHECKS + 1))
         fi
     done
     write_report "\n"
@@ -132,7 +132,7 @@ function test_parent_tables() {
         else
             log_error "✗ $table 不是分区表或不存在"
             write_report "- ❌ **${table}**: 不是分区表\n"
-            ((FAILED_CHECKS++))
+            FAILED_CHECKS=$((FAILED_CHECKS + 1))
         fi
     done
     write_report "\n"
@@ -158,7 +158,7 @@ function test_views() {
         else
             log_warn "⚠ $view_name 不存在"
             write_report "- ⚠️  **${view_name}**: 不存在（建议创建）\n"
-            ((WARNINGS++))
+            WARNINGS=$((WARNINGS + 1))
         fi
     done
     write_report "\n"
@@ -184,7 +184,7 @@ function test_promote_functions() {
         else
             log_warn "⚠ $fn_name 不存在"
             write_report "- ⚠️  **${fn_name}**: 不存在（建议创建）\n"
-            ((WARNINGS++))
+            WARNINGS=$((WARNINGS + 1))
         fi
     done
     write_report "\n"
@@ -214,7 +214,7 @@ function test_indexes() {
         else
             log_warn "⚠ $hot_table 没有索引"
             write_report "- ⚠️  **${hot_table}**: 没有索引\n"
-            ((WARNINGS++))
+            WARNINGS=$((WARNINGS + 1))
         fi
     done
     write_report "\n"
@@ -240,7 +240,7 @@ function test_default_partitions_removed() {
         else
             log_warn "⚠ $default_table 仍然存在（应该迁移到 ${table}_hot）"
             write_report "- ⚠️  **${default_table}**: 仍然存在（建议迁移）\n"
-            ((WARNINGS++))
+            WARNINGS=$((WARNINGS + 1))
         fi
     done
     write_report "\n"
@@ -266,7 +266,7 @@ function test_code_write_operations() {
             if [[ "$parent_insert" -gt 0 ]]; then
                 log_error "✗ ${table}: ${parent_insert} 个 INSERT 指向父表（应该指向 ${hot_table}）"
                 write_report "- ❌ **${table}**: ${parent_insert} 个 INSERT → 父表（应改为 ${hot_table}）\n"
-                ((FAILED_CHECKS++))
+                FAILED_CHECKS=$((FAILED_CHECKS + 1))
             else
                 log_warn "⚠ ${table}: 未找到 INSERT 操作"
                 write_report "- ⚠️  **${table}**: 未找到 INSERT 操作\n"
@@ -287,7 +287,7 @@ function test_code_write_operations() {
             if [[ "$parent_update" -gt 0 ]]; then
                 log_warn "⚠ ${table}: ${parent_update} 个 UPDATE 指向父表（可能需要改为 ${hot_table}）"
                 write_report "- ⚠️  **${table}**: ${parent_update} 个 UPDATE → 父表（检查是否需要改为 ${hot_table}）\n"
-                ((WARNINGS++))
+                WARNINGS=$((WARNINGS + 1))
             fi
         fi
     done
@@ -388,6 +388,13 @@ function main() {
     fi
     
     log_info "详细报告已保存到: $REPORT_FILE"
+    # ★ L259 轮（★ 哑弹普查 ★）：★ 退出码由**失败计数**决定 ⇒ ★
+    # ★ 之前这里既没有 `exit`、★ 而 `((FAILED_CHECKS++))` 在 `set -e` 下第一次
+    # ★ 失败就中止脚本（★ 表达式值 0 ⇒ 退出码 1 ★）⇒ ★ ⇒ ★ 于是「跑完全部检查、
+    # ★ 再按失败数退出」这件事从来没发生过 ⇒ ★ 脚本要么**第一个失败就中止**、
+    # ★ 要么**永远退出 0** ⇒ ★ 两者都不是判据语义。
+    return $FAILED_CHECKS
 }
 
 main
+exit $?

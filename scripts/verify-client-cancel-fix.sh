@@ -5,6 +5,11 @@
 
 set -e
 
+# ★ L259 轮（★ 哑弹普查 ★）：★ 失败计数 ⇒ 退出码由判据决定 ⇒
+# ★ 之前本脚本只 `echo "✗"`，★ 末尾是 `echo "验证完成"` ⇒ ★ **永远退出 0** ⇒
+# ★ ★ 它是一枚「恒响的哑弹」：★ 报一屏问题、★ 退出码却是绿的 ★
+FAIL_COUNT=0
+
 echo "=========================================="
 echo "客户端取消问题修复验证脚本"
 echo "=========================================="
@@ -24,6 +29,7 @@ if [ "$NPS_TIMEOUT" = "8640" ]; then
     echo -e "${GREEN}✓${NC} NPS disconnect_timeout = 8640 (12小时)"
 else
     echo -e "${RED}✗${NC} NPS disconnect_timeout 配置异常: $NPS_TIMEOUT"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
 fi
 
 NPS_STATUS=$(ssh 252 "sudo systemctl is-active nps")
@@ -33,6 +39,7 @@ if [ "$NPS_STATUS" = "active" ]; then
     echo "  PID: $NPS_PID"
 else
     echo -e "${RED}✗${NC} NPS 服务状态异常: $NPS_STATUS"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
 fi
 echo ""
 
@@ -51,6 +58,7 @@ if [ "$NGINX_STATUS" = "active" ]; then
     echo -e "${GREEN}✓${NC} Nginx 服务运行正常"
 else
     echo -e "${RED}✗${NC} Nginx 服务状态异常: $NGINX_STATUS"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
 fi
 echo ""
 
@@ -101,6 +109,7 @@ if git log --oneline | head -20 | grep -q "$FIX_COMMIT"; then
     echo "  当前提交: $CURRENT_COMMIT"
 else
     echo -e "${RED}✗${NC} 未找到修复提交 $FIX_COMMIT"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
 fi
 echo ""
 
@@ -123,3 +132,10 @@ echo ""
 echo "=========================================="
 echo "验证完成"
 echo "=========================================="
+
+# ★ 退出码：★ 有失败 ⇒ 非 0（★ 让人和 CI 都能看见 ★）
+if [ "$FAIL_COUNT" -gt 0 ]; then
+    echo ""
+    echo -e "${RED}✗${NC} 验证失败：${FAIL_COUNT} 项检查不通过（★ 退出码 1 ★）"
+    exit 1
+fi
