@@ -3195,6 +3195,9 @@ dd_identity_env() {
   IDENTITY_SHARED_SECRET="${IDENTITY_SHARED_SECRET:-}"
   IDENTITY_ISSUER_ALLOWLIST="${IDENTITY_ISSUER_ALLOWLIST:-}"
   FREELLMAPI_PUBLIC_URL="${FREELLMAPI_PUBLIC_URL:-}"
+  # ★ 2026-12-02（FreeLLM 入口域可配置化轮）：站点域也要跨部署保留 ⇒
+  # ★ 否则每次部署都要人肉重填，换域时又得改回来。
+  LLM_GATEWAY_SITE_DOMAIN="${LLM_GATEWAY_SITE_DOMAIN:-}"
   if [[ -f "$env_file" ]]; then
     if [[ -z "$IDENTITY_SHARED_SECRET" ]]; then
       IDENTITY_SHARED_SECRET="$(sed -nE 's/^(export )?IDENTITY_SHARED_SECRET=(.*)$/\2/p' "$env_file" | tail -1)"
@@ -3205,10 +3208,14 @@ dd_identity_env() {
     if [[ -z "$FREELLMAPI_PUBLIC_URL" ]]; then
       FREELLMAPI_PUBLIC_URL="$(sed -nE 's/^(export )?FREELLMAPI_PUBLIC_URL=(.*)$/\2/p' "$env_file" | tail -1)"
     fi
+    if [[ -z "$LLM_GATEWAY_SITE_DOMAIN" ]]; then
+      LLM_GATEWAY_SITE_DOMAIN="$(sed -nE 's/^(export )?LLM_GATEWAY_SITE_DOMAIN=(.*)$/\2/p' "$env_file" | tail -1)"
+    fi
     # ★ 2026-11-07：先做 %q 定点解码（存量值可能积了 N 层），再剥残余引号。
     IDENTITY_SHARED_SECRET="$(_dd_unq "$IDENTITY_SHARED_SECRET")"
     IDENTITY_ISSUER_ALLOWLIST="$(_dd_unq "$IDENTITY_ISSUER_ALLOWLIST")"
     FREELLMAPI_PUBLIC_URL="$(_dd_unq "$FREELLMAPI_PUBLIC_URL")"
+    LLM_GATEWAY_SITE_DOMAIN="$(_dd_unq "$LLM_GATEWAY_SITE_DOMAIN")"
     # 去掉 shell 引号形态（bash %q 对空串会写成 ''，对含空格的值会加反斜杠）。
     IDENTITY_SHARED_SECRET="${IDENTITY_SHARED_SECRET%\'}"; IDENTITY_SHARED_SECRET="${IDENTITY_SHARED_SECRET#\'}"
     IDENTITY_SHARED_SECRET="${IDENTITY_SHARED_SECRET%\"}"; IDENTITY_SHARED_SECRET="${IDENTITY_SHARED_SECRET#\"}"
@@ -3216,6 +3223,8 @@ dd_identity_env() {
     IDENTITY_ISSUER_ALLOWLIST="${IDENTITY_ISSUER_ALLOWLIST%\"}"; IDENTITY_ISSUER_ALLOWLIST="${IDENTITY_ISSUER_ALLOWLIST#\"}"
     FREELLMAPI_PUBLIC_URL="${FREELLMAPI_PUBLIC_URL%\'}"; FREELLMAPI_PUBLIC_URL="${FREELLMAPI_PUBLIC_URL#\'}"
     FREELLMAPI_PUBLIC_URL="${FREELLMAPI_PUBLIC_URL%\"}"; FREELLMAPI_PUBLIC_URL="${FREELLMAPI_PUBLIC_URL#\"}"
+    LLM_GATEWAY_SITE_DOMAIN="${LLM_GATEWAY_SITE_DOMAIN%\'}"; LLM_GATEWAY_SITE_DOMAIN="${LLM_GATEWAY_SITE_DOMAIN#\'}"
+    LLM_GATEWAY_SITE_DOMAIN="${LLM_GATEWAY_SITE_DOMAIN%\"}"; LLM_GATEWAY_SITE_DOMAIN="${LLM_GATEWAY_SITE_DOMAIN#\"}"
   fi
 }
 # ── IDENTITY-ENV-BLOCK:END ──
@@ -3388,6 +3397,9 @@ dd_maintain_env "$ENV_FILE"
   if [[ -n "${FREELLMAPI_PUBLIC_URL:-}" ]]; then
     printf 'export FREELLMAPI_PUBLIC_URL=%q\n' "$FREELLMAPI_PUBLIC_URL"
   fi
+  if [[ -n "${LLM_GATEWAY_SITE_DOMAIN:-}" ]]; then
+    printf 'export LLM_GATEWAY_SITE_DOMAIN=%q\n' "$LLM_GATEWAY_SITE_DOMAIN"
+  fi
 } > "$ENV_FILE"
 chmod 600 "$ENV_FILE"
 # ── GATEWAY-ENV-WRITE:END ──
@@ -3512,6 +3524,9 @@ if [[ -n "${IDENTITY_SHARED_SECRET:-}" ]]; then
   fi
   if [[ -n "${FREELLMAPI_PUBLIC_URL:-}" ]]; then
     GW_ENV+=( -e "FREELLMAPI_PUBLIC_URL=${FREELLMAPI_PUBLIC_URL}" )
+  fi
+  if [[ -n "${LLM_GATEWAY_SITE_DOMAIN:-}" ]]; then
+    GW_ENV+=( -e "LLM_GATEWAY_SITE_DOMAIN=${LLM_GATEWAY_SITE_DOMAIN}" )
   fi
   log "身份网共享密钥已配置 → 网关可签发兄弟服务单点登录票据（值不打印）"
 else

@@ -118,9 +118,7 @@ export const NAV_PRIMARY_ITEMS: NavItem[] = [
   //     拿它当「以后还能临时藏一下」的正式开关 —— 而 2026-11-17 那次「暂时隐藏」
   //     正是这么来的（藏了一天 ⇒ 就要再藏 ⇒ 又要恢复）。⇒ 没有第二消费者的
   //     布尔闸门不是资产，是负债：它把「一次决定」伪装成「一个机制」。
-  // ★ 2026-12-02 菜单权限修正：/live2 是 /live 的改进版本，应与 /live 权限一致，
-  //   对所有已登录用户开放（userFacing）。
-  { path: '/live2', labelKey: 'nav.item.liveStageTree', icon: '🌲', platformOps: true, userFacing: true, exact: true },
+  { path: '/live2', labelKey: 'nav.item.liveStageTree', icon: '🌲', platformOps: true, exact: true },
 ]
 
 /**
@@ -229,10 +227,8 @@ export const NAV_GROUPS: NavGroup[] = [
       //     数据面放开是 owner 决策项，本轮先收菜单形态（只读面板可渲染部分）。
       //   ② 其余管理工具（凭据监控/自动路由闭环/供应商控制台/用量趋势/FreeLLM）
       //     加 management 或维持原有闸。
-      //   ★ 2026-12-02 菜单权限修正：移除 userFacing 项的 super 冲突标记。
-      //     userFacing 分支会跳过 super 检查，同时标记会导致逻辑混乱。
       { path: '/models', labelKey: 'nav.item.models', icon: '🏷️', platformOps: true, hideForTenant: true, userFacing: true },
-      { path: '/routing-v2', labelKey: 'nav.item.routingOverview', icon: '🗺️', hideForTenant: true, exact: true, userFacing: true },
+      { path: '/routing-v2', labelKey: 'nav.item.routingOverview', icon: '🗺️', super: true, hideForTenant: true, exact: true, userFacing: true },
       { path: '/routing-v2/credentials', labelKey: 'nav.item.credentialMonitor', icon: '📊', management: true },
       // 2026-10-02 整合轮：原四项（人工标注/标注统计/任务档案/路由调参）收敛
       // 为 AUTO 路由闭环统一工作台。标注两页签全员可用；任务档案/调参审批
@@ -250,14 +246,23 @@ export const NAV_GROUPS: NavGroup[] = [
       // ★ 2026-11-27：用量趋势对非管理员放开（owner 指令）；核心数据链
       //   /api/usage/v2/* 走 requestStatsV2Scope 三档收窄（user=本人），
       //   零后端改动。侧栏供应商/密钥下拉 403 时前端容错隐藏（本轮补）。
-      // ★ 2026-12-02 菜单权限修正：移除 super 标记（与 userFacing 冲突）。
-      { path: '/admin/usage-trends', labelKey: 'nav.item.usageTrends', icon: '📈', hideForTenant: true, userFacing: true },
+      { path: '/admin/usage-trends', labelKey: 'nav.item.usageTrends', icon: '📈', super: true, hideForTenant: true, userFacing: true },
       // 2026-11-04 W1-T1：/pricing、/model-pricing、/admin/reconciliation 迁入
       // 「运营管理」组（operations，见上）—— path 不变，仅组归属变化。
-      // 2026-11-02 S0：免费资源/免费发现归档 → 外链 freellm.itestu.cn（统一走网关会话 auth_request）
+      // 2026-11-02 S0：免费资源/免费发现归档 → 外链免费节点（统一走网关会话 auth_request）
       // ★ 2026-11-27：FreeLLM 免费模型对非管理员放开（owner 指令）。
-      // ★ 2026-12-02 菜单权限修正：移除 super 标记（与 userFacing 冲突）。
-      { path: 'https://freellm.itestu.cn', labelKey: 'nav.item.freellm', icon: '🎁', hideForTenant: true, external: true, userFacing: true },
+      // ★★ 2026-12-02（FreeLLM 入口域可配置化轮）：**path 不再是写死的
+      //   `https://freellm.itestu.cn`** ⇒ ★ ① 换部署域不必改前端源码并重新
+      //   构建；★ ② 一套构建可服务多个部署；★ ③ 编译期产物（menu-config.json）
+      //   里不再带任何具体域名。
+      //   ⇒ 改成**同源落地面**：网关 /api/auth/app-entry 解析出兄弟服务地址、
+      //   签一张 audience-scoped 票据、再 302 过去（免登）。
+      //   ★ 为什么落地面必须是**同源**：兄弟服务的地址只有网关知道（部署期
+      //   配置 + 请求 Host 推导），前端编译期无从得知 ⇒ 落地面必须由网关
+      //   自己解析 ⇒ 前端只负责「指向网关的落地面」。
+      //   ★ 为什么仍然标 external：落地面是**整页跳转**（不是 vue-router
+      //   路由）⇒ 必须渲染成 <a href> 而非 router-link。
+      { path: '/api/auth/app-entry?app=freellmapi', labelKey: 'nav.item.freellm', icon: '🎁', super: true, hideForTenant: true, external: true, userFacing: true },
     ],
   },
   {
@@ -267,10 +272,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { path: '/tenants', labelKey: 'nav.item.tenants', icon: '🏢', super: true, hideForTenant: true },
       // 三级配额制（2026-11-27）：组织管理入口（列表 /orgs；详情 /orgs/:id 不挂菜单）。
       { path: '/orgs', labelKey: 'nav.item.orgs', icon: '🏛️', super: true, hideForTenant: true },
-      // ★ 2026-12-02 菜单权限修正：/users 是平台用户管理功能，应标记为 management。
-      //   后端路由无特殊权限限制，但这是管理职责（查看/管理所有用户），
-      //   普通用户不应该看到此菜单项。如未来需要团队成员查看功能，应另建路由。
-      { path: '/users', labelKey: 'nav.item.users', icon: '👤', management: true },
+      { path: '/users', labelKey: 'nav.item.users', icon: '👤' },
       { path: '/keys', labelKey: 'nav.item.keys', icon: '🔑' },
       { path: '/key-applications', labelKey: 'nav.item.keyApplications', icon: '📬', super: true, hideForTenant: true },
       { path: '/audit-logs', labelKey: 'nav.item.auditLogs', icon: '📋', super: true, hideForTenant: true },
@@ -283,15 +285,16 @@ export const NAV_GROUPS: NavGroup[] = [
     id: 'requests-sessions',
     labelKey: 'nav.group.requestsSessions',
     items: [
-      // ★ 2026-12-02 菜单权限修正：/my/sessions 和 /my/usage 是用户自己的数据，
-      //   应该对所有已登录用户可见（userFacing），后端已按角色收窄数据范围。
-      //   错误地标记为 management 会导致普通用户无法查看自己的会话和用量。
-      { path: '/my/sessions', labelKey: 'nav.item.mySessions', icon: '🗂️', userFacing: true },
-      { path: '/my/usage', labelKey: 'nav.item.myUsage', icon: '📈', userFacing: true },
-      // ★ 2026-12-02 菜单权限修正：/request-logs 明确为用户查看自己请求日志的功能。
-      //   标记为 userFacing，假设后端已按角色收窄数据范围（user→本人请求）。
-      //   如后端实际返回全平台请求，应改为 management 并需要后端权限收窄。
-      { path: '/request-logs', labelKey: 'nav.item.requestLogs', icon: '📋', userFacing: true },
+      // ★ 2026-11-27 非管理员菜单重构轮（owner 指令）：
+      //   「请求与会话」不再暴露 我的会话(/my/sessions)、我的用量(/my/usage)、
+      //   会话分析中心(/admin/session-analytics/users) 等子菜单；
+      //   「用户会话分析」(/admin/session-analytics/users/overview) 更名
+      //   「我的会话」（i18n 键 nav.item.sessionAnalyticsUsers 的值本轮更新）。
+      //   数据面三档收窄已就绪（v2/users、overview 排行卡 user 档 403 是
+      //   后端既有闸；本轮 overview 对 user 放开属 owner 决策项，先收菜单）。
+      { path: '/my/sessions', labelKey: 'nav.item.mySessions', icon: '🗂️', management: true },
+      { path: '/my/usage', labelKey: 'nav.item.myUsage', icon: '📈', management: true },
+      { path: '/request-logs', labelKey: 'nav.item.requestLogs', icon: '📋' },
       { path: '/dispatch/waterfall', labelKey: 'nav.item.dispatchWaterfall', icon: '📊', platformOps: true, hideForTenant: true, management: true },
       { path: '/admin/turns', labelKey: 'nav.item.turns', icon: '🔄', super: true, hideForTenant: true, management: true },
       // 2026-10-01 R85-C P1：会话聚合观测「可交付未交付」——
