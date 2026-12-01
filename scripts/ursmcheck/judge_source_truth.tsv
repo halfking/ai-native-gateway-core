@@ -1,0 +1,30 @@
+# judge_source_truth.tsv —— 「机器可解析真源 ↔ 消费者」登记册（L262 轮建）
+#
+# ★ 语义：★ 本仓开始出现【机器可解析的判据真源】（★ 例：`web/src/config/navCounts.lock.json` ★）
+# ★ ⇒ ★ 「同一判据的两份实现」这个病灶就有了一个【可核查的锚点】：★ 只要消费者真的读那份真源 ⇒
+# ★ ⇒ ★ 它就不是副本、★ 而是同源的第二个实现 ★★ ⇒ ★ 而本册子记的就是「谁读哪份真源」★★
+#
+# ★ ★ 为什么这件事需要登记册（★ 而不是让门自己去猜 ★）★★：
+# ★ 「消费者读了真源」这件事**可以**机械判（★ 源码里出现真源的文件名 ★），
+# ★ 但「**哪些文件是该真源的合法消费者**」是**业务口径**、★ 不是形态 ⇒ ⇒ ★ 必须人工登记 ★★
+#
+# ★ 列（★ TSV、★ 制表符分隔 ★）：
+#   source    真源文件（★ 相对仓根 ★）
+#   consumer  消费者文件（★ 相对仓根 ★）★ 一行一个消费者
+#   role      authority（★ 判据本体：★ 判定成败 ★）／tool（★ 工具：★ 只报不判 ★）／
+#             negcontrol（★ 负控夹具：★ **允许**硬编码真源里的常量 ★）／doc（★ 文档提及 ★）
+#   note      为什么是这个角色（★ 必填、★ 不许空 ★）
+#
+# ★ ★ 这份册子由 scripts/ursmcheck/judge_source_truth_test.go 的门看守（★ 五条判据 ★）：
+#   C1 册子不许腐坏（★ source／consumer 必须存在、★ role 合法、★ note 非空 ★）
+#   C2 消费者必须真的读那份真源（★ 源码里出现真源的 basename ★）
+#   C3 真源不许是孤儿（★ 每个被发现的真源都至少有一个消费者 ★）
+#   C4 新真源必须当场登记（★ 自动发现的面 ＝ 册子里登记的 source 集合 ★）
+#   C5 authority 类消费者必须引用真源的每个顶层 key（★ 读了真源却不用 ⇒ 不许 ★）
+#
+# ★ ★ 而「自动发现真源」的口径：★ `*.lock.json` ／ `*.rules.json`（★ 排除 package-lock／yarn.lock／pnpm-lock ★）★★
+
+web/src/config/navCounts.lock.json	web/src/config/navCounts.test.ts	authority	★ TS 侧活门：★ 它守三份对外设计稿的菜单口径、★ 判定成败 ⇒ ★ 权威实现 ★
+web/src/config/navCounts.lock.json	internal/navcountguard/lock.go	authority	★ Go 侧载体门（★ codeup 载体上没有 node ⇒ ★ 这道门是唯一能在载体上跑的 ★）⇒ ★ 权威实现 ★
+web/src/config/navCounts.lock.json	scripts/scan-nav-count-mismatch.mjs	tool	★ 只报行号与上下文、★ 命中集跟着文档走 ⇒ ★ **不是门**（★ 做成快照就是摩擦 ★）★ ⇒ ★ 但它必须与活门同口径 ⇒ ★ 所以它读同一份真源 ★
+web/src/config/navCounts.lock.json	internal/navcountguard/gate_test.go	negcontrol	★ 包内负控夹具：★ 它**故意**把「71 个导航入口」写成 70 来证门有牙 ⇒ ★ **允许**在这里硬编码真源里的常量 ★
