@@ -617,6 +617,21 @@ func (b *Breaker) RecordModelScopedFailure(kind ErrorKind, model string) {
 	)
 }
 
+// LastErrorKind returns the error kind of the most recent failure recorded on
+// this breaker ("" when the breaker has never failed).
+//
+// ★ 用途：客户端可见归因。熔断把候选打空时，客户端拿到的不该只是
+// 「circuit_open」这个**状态**，还该知道**触发熔断的是什么上游错误**
+// （如上游余额耗尽）。该 kind 是熔断器自己的记忆 ⇒ 唯一权威来源。
+func (b *Breaker) LastErrorKind() ErrorKind {
+	if b == nil {
+		return ""
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.lastErrorKind
+}
+
 // RecordFailure records a failure and transitions the circuit state.
 // CoolingUntil returns when the current OPEN/QUARANTINE cooling ends.
 // Zero when not cooling. Used by P0-D probeOne CoolUntil enrichment.
@@ -630,6 +645,47 @@ func (b *Breaker) CoolingUntil() time.Time {
 }
 
 func (b *Breaker) RecordFailure(kind ErrorKind) {
+	b.recordFailure(kind, 0)
+}
+
+// RecordFailureWithCreditRest 记录「上游说账户没钱、但**没有**给出重置时刻」
+// 的配额失败（errorsx.QuotaRestCredit）。
+//
+// ★ 为什么它不能走 RecordFailureWithReset 的「已对齐上游重置 ⇒ 立即开路」
+//
+//	那条路的语义前提是「上游**声明**了额度窗的重置时刻」⇒ 上游的声明本身
+//	就是确认 ⇒ 无需等 2 次失败阈值。而 credit 平面**没有**这个声明：
+//	errorsx.GradeQuotaRest 的 money-word 分支是**网关自己**按
+//	「now + errorsx.CreditExhaustedCooling（30 分钟）」**合成**了一个重置
+//	时刻（Source="credit_word"），上游正文里根本没有时间。
+//
+//	⇒ 把合成值当声明用，会产生一个**硬事实外观**的假证据：
+//	日志写「aligned to upstream reset」，实际没有任何上游声明；
+//	且该路径**绕过 2 次确认阈值**⇒ 上游**一次**噪声 403 就把
+//	(凭据, 模型) 硬封 30 分钟。
+//
+//	211 实证（2026-12-01 claude-sonnet-5-5 事故）：同一副本、同一凭据(31)、
+//	同一上游(apiclaude.cc)、同一模型，15:49:06Z **200**、15:49:29Z
+//	**403 insufficient balance**（相隔 23 秒）⇒ 这个 403 不是账户状态，
+//	是上游噪声；而它让该副本上 5 条凭据 × 该模型被硬封 30 分钟。
+//
+// ⇒ 修法：credit 平面走**普通失败路径**——尊重 2 次连续失败阈值，
+//
+//	达标后按 credit 节奏（30 分钟平铺重探测）开路，不豁免阈值、
+//	不再自称「对齐上游重置」。上游**真的**给了重置时刻时（periodic 类）
+//	仍然走 RecordFailureWithReset 的立即开路（那是硬事实，不动）。
+func (b *Breaker) RecordFailureWithCreditRest(kind ErrorKind) {
+	b.recordFailure(kind, errorsx.CreditExhaustedCooling)
+}
+
+// recordFailure 是失败记账的**唯一**实现；coolingOverride > 0 时表示
+// 「这条失败族有自己的固定重探测节奏」（credit 平面：30 分钟平铺）。
+//
+// ★ coolingOverride 的作用范围被刻意限制在**开路时长**上：
+// 阈值判定、连续计数、族变化重置、成功复位一律**不变** ⇒
+// credit 失败与其它失败族共用同一套「要不要开路」的判据，
+// 只是开路后的冷却窗口按 credit 节奏走。
+func (b *Breaker) recordFailure(kind ErrorKind, coolingOverride time.Duration) {
 	// P0-C：PenaltyOf 是 breaker 前置——PenaltyNone（client_bug / shape /
 	// context_length / content_filter / …）永不冷却节点。取代仅 IsClientBug
 	// 的窄集，与 Writer 短路同矩阵。
@@ -730,8 +786,35 @@ func (b *Breaker) RecordFailure(kind ErrorKind) {
 		return
 	}
 
-	switch policy.RecoveryType {
-	case RecoveryPermanent:
+	switch {
+	case coolingOverride > 0:
+		// ★ credit 平面（上游只说「没钱」、**没有**给重置时刻）：固定节奏
+		// 开路（30 分钟平铺重探测）。
+		//
+		// 三条纪律：
+		// ① **不豁免**失败确认阈值（阈值判定在上面已经做过 ⇒ 只有连续 2 次
+		//    同族失败才走到这里）——上游一次噪声 403 不得硬封 30 分钟；
+		// ② **不**按 RecoveryPermanent 隔离——「钱不够」要的是「等充值后
+		//    重探测」，不是「永久摘掉」；
+		// ③ 日志**不**写「aligned to upstream reset」——上游没声明过任何
+		//    重置时刻，那个措辞会让运维以为上游给过窗口。
+		b.state.Store(int32(StateOpen))
+		b.halfOpenProbes.Store(0)
+		b.openSince = now
+		b.recoveredAtUnix.Store(0) // P0-A: 翻红即作废旧恢复证据
+		b.coolingCycle = 0
+		coolingDuration := coolingOverride
+		b.coolingExpires = now.Add(coolingOverride)
+		slog.Warn("circuit opened (credit rest cadence; upstream declared no reset time)",
+			"key", b.key,
+			"previous_state", previous.String(),
+			"new_state", StateOpen.String(),
+			"error_kind", kind,
+			"cooling_duration_ms", coolingDuration.Milliseconds(),
+			"cooling_until", b.coolingExpires.Format(time.RFC3339),
+			"cycle", b.coolingCycle,
+		)
+	case policy.RecoveryType == RecoveryPermanent:
 		b.state.Store(int32(StateQuarantined))
 		b.coolingCycle = 0
 		b.recoveredAtUnix.Store(0) // P0-A: 翻红即作废旧恢复证据（同 OPEN 分支）
@@ -743,7 +826,8 @@ func (b *Breaker) RecordFailure(kind ErrorKind) {
 			"cooling_duration_ms", int64(0),
 		)
 
-	case RecoveryAuto, RecoveryExponential:
+	default:
+		// RecoveryAuto / RecoveryExponential：走策略自己的冷却档。
 		b.state.Store(int32(StateOpen))
 		b.halfOpenProbes.Store(0)
 		b.openSince = now
@@ -1209,6 +1293,13 @@ func (m *Manager) RecordFailureWithBillingMode(providerID, credentialID int, mod
 func (m *Manager) RecordFailureWithReset(providerID, credentialID int, model string, kind ErrorKind, resetAt time.Time, ok bool) {
 	b := m.GetOrCreatePerModel(providerID, credentialID, model)
 	b.RecordFailureWithReset(kind, resetAt, ok)
+}
+
+// RecordFailureWithCreditRest 是 Manager 侧的 credit 平面记账入口
+// （见 Breaker.RecordFailureWithCreditRest 的口径说明）。
+func (m *Manager) RecordFailureWithCreditRest(providerID, credentialID int, model string, kind ErrorKind) {
+	b := m.GetOrCreatePerModel(providerID, credentialID, model)
+	b.RecordFailureWithCreditRest(kind)
 }
 
 // RecordModelScopedFailure is the Manager wrapper for the P0-4 model-level

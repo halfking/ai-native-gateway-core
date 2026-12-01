@@ -1,12 +1,12 @@
 package streaming
 
 import (
-	"github.com/kaixuan/llm-gateway-go/settings"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kaixuan/llm-gateway-go/settings"
 	"log/slog"
 	"net/http"
 	"os"
@@ -1343,13 +1343,18 @@ func (h *MessagesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request)
 			if surf, circuitOpen := providerCircuitOpenRejection(execErr, clientModel); circuitOpen {
 				setCircuitOpenHeaders(w, surf.RetryAfter)
 				if preStreamPrepared {
-					writeAnthropicStreamError(w, "overloaded_error", surf.Message)
+					writeAnthropicStreamError(w, "overloaded_error", surf.Message, surf.extras())
 				} else {
 					// Anthropic 信封没有顶层 code 字段（writeAnthropicError 只
 					// 写 type/message）⇒ code 走 extras 注入，保证客户端在
 					// 两种协议下拿到的是同一个判别依据。
+					//
+					// ★ 2026-12-02：kind / retryable / retry_after / cause 同样
+					// 走 extras ⇒ 进错误对象**顶层**。修前本面只有 code +
+					// retry_after，客户端**拿不到**「该不该退避重试」这个
+					// 机器可读信号（211 实证：ZCode retryable=false ⇒ 放弃）。
 					writeAnthropicError(w, surf.Status, "overloaded_error", surf.Message,
-						map[string]any{"code": surf.Code, "retry_after": surf.RetryAfter})
+						map[string]any{"code": surf.Code}, surf.extras())
 				}
 				return
 			}
