@@ -161,3 +161,8 @@ L224	23085	9	7e18a30ee2e6c7e3a3485617251ca4d64e79d07251c0c6f263741df3c4864d53	au
 L226	23096	11	00579ba7d01d4a213f4f148201d3e43baa9fd1444a8fb0b9562877b482c29ef5	tool	★ 由仓内工具归档（★ 搬运前后 sha256 实测一致 ★）
 L227	23109	6	e28f4a583bb771c917e9e4da237d359254b1aedde298e931b3177af5eaef1982	tool	★ 由仓内工具归档（★ 搬运前后 sha256 实测一致 ★）
 L228	23117	8	1abc8486cd4651f8eeca729d3feb49fe2d8cc3d3d2346ea4d22f4e11ad029de4	tool	★ 本轮由仓内工具归档（★ 搬运前后 sha256 实测一致 ★）
+
+L229	23127	7	7944262c4738410b2abe780460f3b989d4f2021076499be335d14aa15f2b4dc6	tool	★ 本轮用仓内工具 `scripts/tools/archive_block.py` 归档（★ 块边界按「下一个段头／批次段头／【归档指针】行」判定、★ 不再用空行 ★）★ 搬运前后 sha256 实测一致（★ 与主档内原块同哈希 ★）★
+L230	23136	10	2e9ba09d2e1b306e47a2a4c655ed3ecf77a463debc81851a4f5b380f7a71f6da	tool	★ 本轮用仓内工具 `scripts/tools/archive_block.py` 归档（★ 块边界按「下一个段头／批次段头／【归档指针】行」判定、★ 不再用空行 ★）★ 搬运前后 sha256 实测一致（★ 与主档内原块同哈希 ★）★
+L231	23148	8	a9e550714fffc0ce7cf652deb1819f41768dcc7c2ce03037f5830f2e6170b739	tool	★ 本轮用仓内工具 `scripts/tools/archive_block.py` 归档（★ 块边界按「下一个段头／批次段头／【归档指针】行」判定、★ 不再用空行 ★）★ 搬运前后 sha256 实测一致（★ 与主档内原块同哈希 ★）★
+L232	23158	6	36779b17b68f17d125163f32da5fc87ef1d6dc1e5f908389586b7f5c971a7552	tool	★ 本轮用仓内工具 `scripts/tools/archive_block.py` 归档（★ 块边界按「下一个段头／批次段头／【归档指针】行」判定、★ 不再用空行 ★）★ 搬运前后 sha256 实测一致（★ 与主档内原块同哈希 ★）★
