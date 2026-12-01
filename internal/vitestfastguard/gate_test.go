@@ -64,7 +64,7 @@ func repoRootFastGate(t *testing.T) string {
 
 // listPathFor 返回某个包的清单路径（★ 相对仓根 ★）。
 func listPathFor(root, pkg string) string {
-	return filepath.Join(root, filepath.FromSlash(pkg), "vitest.fast-gate.include.txt")
+	return filepath.Join(root, filepath.FromSlash(pkg), vitestfastguard.ListFileName)
 }
 
 // readList 读清单里被注释以外的有效行。
