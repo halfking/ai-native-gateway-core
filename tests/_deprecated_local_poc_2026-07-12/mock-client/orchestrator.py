@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env python3
 # tests/local/mock-client/orchestrator.py
 #
 # N 个客户端持续并发 — 每 client 启动一个进程（so torch）
