@@ -117,7 +117,7 @@ function config(over: Record<string, unknown> = {}): ApprovalConfig {
   } as ApprovalConfig
 }
 
-/** 抄自 store.go:401-414 的**合成默认**：无配置行时后端返回的东西。 */
+/** 抄自 domains/approval/store.go:401-414 的**合成默认**：无配置行时后端返回的东西。 */
 function synthesizedConfig(): ApprovalConfig {
   return {
     tenant_id: 'acme',

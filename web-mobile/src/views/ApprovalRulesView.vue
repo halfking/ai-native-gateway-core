@@ -15,7 +15,7 @@
 //     ⇒ **两个数据源**，条数可以不一致，**这不是数据错**。
 //
 // ★★★★ 第二个陷阱：空时序列化成 **`null`**，不是 `[]`
-//   （`store.go:390` 是 `var approvers []Approver`，nil 切片）
+//   （`domains/approval/store.go:390` 是 `var approvers []Approver`，nil 切片）
 //   ⇒ 页面**必须**把 null 渲染成「0 条」，不能当错误、也不能崩。
 //
 // ★★ 第三个：邮箱 / 手机是 `COALESCE(…, '')` 再被 `omitempty` 省掉
