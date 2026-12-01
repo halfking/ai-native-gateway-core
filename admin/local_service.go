@@ -1,0 +1,303 @@
+package admin
+
+// local_service.go —— 本地推理服务（ollama 等）的「感知 / 注册 / 启动」端点。
+//
+// # 这条线补的是哪块缺口
+//
+// 仓库里 kind='local' 的供应商通路早就齐了（catalog 条目、admin 创建、
+// discovery 上下文回填、ollama-native 协议执行器），但**没有任何一段代码
+// 主动去问「本机有没有推理服务在跑」** —— 过去只能靠
+// scripts/local-models/register-local-provider.sh 手工敲一条命令。
+//
+// ⇒ 本文件把「感知」变成网关的常驻能力：扫描 ⇒ 认出运行时 ⇒ 幂等注册 ⇒
+//   触发既有的模型发现管线 ⇒ 本地模型直接进供应商、可路由。
+//
+// ★ **不重写既有实现**：模型清单落库仍走 modelcatalog/discovery 这条唯一通路；
+//   这里只负责「认出」与「触发」。
+// ★ **不新增数据库表**：provider_catalog 的 kind='local' 条目（migration 671）
+//   就是目录真源；凭据走既有的占位凭据约定（label='local'）。
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/kaixuan/llm-gateway-go/localservice"
+	"github.com/kaixuan/llm-gateway-go/settings"
+)
+
+// localServiceDB 是「本地推理服务」端点的 DB 面。
+//
+// ★ 与 localservice.Querier **同形**（⇒ 可直接喂给它）。
+// ★ h.db 是具体类型 *pgxpool.Pool ⇒ 单测注不进 pgxmock ⇒ 按仓内既有
+//
+//	「窄注入面」范式（usersDB / keyCreateDB / teamPolicyDB）开这个口。
+type localServiceDB interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+// localServiceScanTimeout 是单次扫描端点的超时（探测本身有短超时，
+// 这里兜的是「端点很多」的总时长）。
+const localServiceScanTimeout = 20 * time.Second
+
+// handleLocalServicesScan —— GET /api/admin/local-services
+//
+// 只读：扫一遍候选端点，把「认出了什么 / 每个端点为什么没认出来」
+// 连同「DB 里现有的本地供应商」一起报出来。
+func (h *Handler) handleLocalServicesScan(w http.ResponseWriter, r *http.Request) {
+	if h.localServiceQuerier() == nil {
+		writeError(w, http.StatusServiceUnavailable, "database not available")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), localServiceScanTimeout)
+	defer cancel()
+
+	cat, err := h.loadLocalCatalog(ctx)
+	if err != nil {
+		// ★ W-4 收口：**读侧**不许直写 500（★ 读超时被记成 500 ⇒ W-4 在这一片是空的 ★）
+		// ⇒ 改调统一读 helper（★ 形状不变：★ 仍是 writeError 的嵌套 {"error":{"detail":op}} ★
+		// ⇒ ★ 只换状态码（★ 取消⇒499／读超时⇒503／其余⇒500 ★）★）
+		writeInternalErr(w, "load local catalog failed", err)
+		return
+	}
+	report := h.scanLocalServices(ctx, cat)
+	providers := h.listLocalProviders(ctx)
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"services":  localServiceReportItems(report),
+		"attempts":  report.Attempts,
+		"providers": providers,
+	})
+}
+
+// handleLocalServicesRegister —— POST /api/admin/local-services/register
+//
+// 扫 ⇒ 把认出来的服务幂等注册成供应商 ⇒ 触发模型发现。
+func (h *Handler) handleLocalServicesRegister(w http.ResponseWriter, r *http.Request) {
+	if h.localServiceQuerier() == nil {
+		writeError(w, http.StatusServiceUnavailable, "database not available")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+
+	cat, err := h.loadLocalCatalog(ctx)
+	if err != nil {
+		// ★ 同上：**读侧**（★ 读 provider_catalog ★）⇒ 走统一读 helper ★
+		writeInternalErr(w, "load local catalog failed", err)
+		return
+	}
+	report := h.scanLocalServices(ctx, cat)
+	results, err := h.registerLocalServices(ctx, cat, report.Services)
+	if err != nil {
+		// ★ **写侧**（★ upsert providers／credentials ★）⇒ ★ 走**写** helper ★
+		// ⇒ ★ 写超时**不承诺可重试**（★ 503 会诱导重复写 ★）⇒ ★ 落 500 ★
+		writeInternalWriteErr(w, "register local services failed", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"registered": results,
+		"services":   localServiceReportItems(report),
+	})
+}
+
+// handleLocalServicesStart —— POST /api/admin/local-services/start
+//
+// 拉起一个本地推理运行时并等它就绪。
+//
+// ★ 只有「可机器化启动」的运行时能这么起（目前是 ollama）；其余的
+//
+//	（vLLM / llama.cpp / LM Studio）依赖具体模型路径或 GUI ⇒ 明确报错，
+//	并把 catalog 的 start_hint 回给操作者（**不假装能自动起**）。
+func (h *Handler) handleLocalServicesStart(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Kind string `json:"kind"`
+		Port int    `json:"port"`
+		Host string `json:"host"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid body")
+		return
+	}
+	kind := strings.TrimSpace(strings.ToLower(req.Kind))
+	if kind == "" {
+		writeError(w, http.StatusBadRequest, "kind required (e.g. ollama)")
+		return
+	}
+	rt, ok := localservice.RuntimeByKind(kind)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "unknown local runtime kind: "+kind)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+
+	res, err := localservice.Start(ctx, rt, localservice.StartOptions{
+		Host: req.Host,
+		Port: req.Port,
+	})
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"runtime":         rt.Kind,
+		"started":         res.Started,
+		"already_running": res.AlreadyRunning,
+		"ready":           res.Ready,
+		"pid":             res.PID,
+		"log":             res.LogPath,
+		"root_url":        res.RootURL,
+		"version":         res.Version,
+	})
+}
+
+// loadLocalCatalog 读本地目录快照（provider_catalog 的 kind='local' 条目）。
+func (h *Handler) loadLocalCatalog(ctx context.Context) (*localservice.Catalog, error) {
+	return localservice.LoadCatalog(ctx, h.localServiceQuerier())
+}
+
+// scanLocalServices 跑一次扫描（候选主机取自 settings，端口取自 DB 目录）。
+func (h *Handler) scanLocalServices(ctx context.Context, cat *localservice.Catalog) localservice.ScanReport {
+	opts := localservice.Options{}
+	if hosts := strings.TrimSpace(settings.GetPlatformString("local_service.hosts", "")); hosts != "" {
+		for _, host := range strings.Split(hosts, ",") {
+			if host = strings.TrimSpace(host); host != "" {
+				opts.Hosts = append(opts.Hosts, host)
+			}
+		}
+	}
+	// 端口取自 provider_catalog（DB 真源）⇒ 目录里新增一个本地运行时，
+	// 扫描端口自动跟上，不需要改 Go 代码。
+	if cat != nil {
+		opts.Ports = cat.Ports()
+	}
+	// 单测注入面：假扫描器 ⇒ handler 编排逻辑可被钉住（不依赖本机跑着 ollama）。
+	if h.localServiceScan != nil {
+		return h.localServiceScan(ctx, opts.Hosts, opts.Ports)
+	}
+	scanner := localservice.NewScanner(opts)
+	report := scanner.Scan(ctx)
+	slog.Info("admin: local services scanned",
+		"services", len(report.Services),
+		"attempts", len(report.Attempts))
+	return report
+}
+
+// registerLocalServices 把扫到的服务注册成供应商（幂等）。
+func (h *Handler) registerLocalServices(ctx context.Context, cat *localservice.Catalog, services []localservice.Service) ([]map[string]any, error) {
+	db := h.localServiceQuerier()
+	reg := &localservice.Registrar{
+		DB:      db,
+		Catalog: cat,
+		Encrypt: h.encryptCred,
+	}
+	if h.discSvc != nil {
+		reg.Trigger = func(ctx context.Context, providerID int) error {
+			return h.discSvc.RunOnce(ctx, providerID)
+		}
+	}
+	out := make([]map[string]any, 0, len(services))
+	for _, svc := range services {
+		res, err := reg.Register(ctx, svc)
+		if err != nil {
+			slog.Warn("admin: register local service failed", "kind", svc.Kind, "error", err)
+			out = append(out, map[string]any{
+				"kind":  svc.Kind,
+				"error": err.Error(),
+			})
+			continue
+		}
+		item := map[string]any{
+			"kind":             svc.Kind,
+			"root_url":         svc.RootURL,
+			"base_url":         svc.BaseURL,
+			"models":           len(svc.Models),
+			"provider_id":      res.ProviderID,
+			"credential_id":    res.CredentialID,
+			"created":          res.Created,
+			"base_url_changed": res.BaseURLChanged,
+		}
+		if res.Skipped != "" {
+			item["skipped"] = res.Skipped
+		}
+		out = append(out, item)
+		slog.Info("admin: local service registered",
+			"kind", svc.Kind, "provider_id", res.ProviderID,
+			"created", res.Created, "changed", res.BaseURLChanged, "skipped", res.Skipped)
+	}
+	return out, nil
+}
+
+// listLocalProviders 读 DB 里现有的本地供应商（报告用）。
+func (h *Handler) listLocalProviders(ctx context.Context) []map[string]any {
+	rows, err := h.localServiceQuerier().Query(ctx, `
+		SELECT id, code, COALESCE(base_url, ''), enabled, manual_disabled, (deleted_at IS NOT NULL)
+		FROM providers
+		WHERE tenant_id = 'default' AND kind = 'local'
+		ORDER BY id
+	`)
+	if err != nil {
+		slog.Warn("admin: list local providers failed", "error", err)
+		return []map[string]any{}
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var id int
+		var code, baseURL string
+		var enabled, manualDisabled, deleted bool
+		if err := rows.Scan(&id, &code, &baseURL, &enabled, &manualDisabled, &deleted); err != nil {
+			continue
+		}
+		out = append(out, map[string]any{
+			"id":              id,
+			"code":            code,
+			"base_url":        baseURL,
+			"enabled":         enabled,
+			"manual_disabled": manualDisabled,
+			"deleted":         deleted,
+		})
+	}
+	return out
+}
+
+// localServiceReportItems 把扫描结论转成 JSON 友好的形态。
+func localServiceReportItems(report localservice.ScanReport) []map[string]any {
+	out := make([]map[string]any, 0, len(report.Services))
+	for _, svc := range report.Services {
+		out = append(out, map[string]any{
+			"kind":         svc.Kind,
+			"display_name": svc.DisplayName,
+			"root_url":     svc.RootURL,
+			"base_url":     svc.BaseURL,
+			"host":         svc.Host,
+			"port":         svc.Port,
+			"models":       svc.Models,
+			"version":      svc.Version,
+		})
+	}
+	return out
+}
+
+// localServiceQuerier 返回本地服务端点用的 DB 面（注入面优先，nil ⇒ h.db）。
+func (h *Handler) localServiceQuerier() localServiceDB {
+	if h == nil {
+		return nil
+	}
+	if h.localServiceDB != nil {
+		return h.localServiceDB
+	}
+	return h.db
+}
+
+// SetLocalServiceDB 注入本地服务端点的 DB 面（单测用 pgxmock）。
+func (h *Handler) SetLocalServiceDB(db localServiceDB) {
+	h.localServiceDB = db
+}

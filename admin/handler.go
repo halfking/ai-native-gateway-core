@@ -46,6 +46,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/securitypattern"
 	"github.com/kaixuan/llm-gateway-go/internal/summarystore" //nolint:depguard // 2026-08-06 auto summary persistence
 	"github.com/kaixuan/llm-gateway-go/internal/titlestore"   //nolint:depguard // durable title fencing/tombstone state
+	"github.com/kaixuan/llm-gateway-go/localservice"
 	"github.com/kaixuan/llm-gateway-go/pending"
 	"github.com/kaixuan/llm-gateway-go/pkg/authplugin"
 	"github.com/kaixuan/llm-gateway-go/proxy"
@@ -170,6 +171,23 @@ type Handler struct {
 	envCleaner          *bg.EnvelopeCleaner
 	stickyClean         *bg.StickyCleaner
 	taxSync             *bg.TaxonomySync
+
+	// localServiceDB（★ 2026-12-01 L268 轮 ★）是「本地推理服务」端点的
+	// 读/写面。★ nil ⇒ 用 h.db（pgxpool.Pool）。按 usersDB / keyCreateDB /
+	// teamPolicyDB 的同款窄注入面范式：h.db 是具体类型 ⇒ 单测注不进 pgxmock
+	// ⇒ 没有这个口，新端点在单测里就**一条 DB 语句都跑不到**。
+	//
+	// ★ ★ ★ **★ 为什么放在 `taxSync` 之后、★ 而不是紧挨着 `scanSchedulerStatus` ★ ★ ★**：★
+	// 上游那几个字段与 `scanSchedulerStatus`（★ 20 字符 ★）**同属一个 gofmt 对齐组** ★
+	// ⇒ ★ **在它们中间插一个字段、★ 就会把那个对齐组切成两段** ★
+	// ⇒ ★ **⇒ 那一段的列宽会变、★ 而上游那段就跟着变成 gofmt 噪声** ★
+	// ⇒ ★★ **⇒ 所以本轮把新字段放在这一组**之后**、★ 上游那一段保持逐字不动 ★★（★
+	// ★ 顺带是本仓「不给上游添噪音」那条纪律的一个小实例 ★）★★
+	localServiceDB localServiceDB
+	// localServiceScan（★ 2026-12-01 L268 轮 ★）是扫描器的注入面：nil ⇒ 真扫描
+	// （探真实端点）。★ 单测注入假扫描结果 ⇒ handler 的**编排逻辑**（报告 ⇒ JSON、
+	// 跳过语义、错误码）可被钉住，而不必依赖本机跑着 ollama。
+	localServiceScan func(ctx context.Context, hosts []string, ports []int) localservice.ScanReport
 	// 2026-08-26 hot-reload: in-process sticky cache for clear-for-credential
 	// on PATCH binding/credential. Cleared by HandleRoutingCandidateBindingUpdate
 	// and updateCredential so new sessions can re-enter load balancing
@@ -1632,6 +1650,16 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	// 路径中的 {id} 由 Go 1.22+ ServeMux 解析，handler 用 r.PathValue("id")。
 	mux.HandleFunc("/api/admin/providers/{id}/test-now", h.handleNodeTestNow)
 	mux.HandleFunc("/api/admin/providers/{id}/enable", h.handleNodeToggle)
+
+	// 2026-12-01 本地推理服务自动感知轮（L267）：
+	//   scan    —— 只读：探本机可达的候选端点，报出「认出了什么 / 为什么没认出来」；
+	//   register—— 写：把认出来的服务幂等注册成 kind='local' 供应商并触发模型发现；
+	//   start   —— 写：拉起可机器化启动的运行时（当前只有 ollama）。
+	// ★ 读写分级：scan 用 admin（JWT 或 admin key），register/start 用 superAdmin
+	//   （注册与拉起会改平台状态）。
+	mux.HandleFunc("GET /api/admin/local-services", h.admin(h.handleLocalServicesScan))
+	mux.HandleFunc("POST /api/admin/local-services/register", h.superAdmin(h.handleLocalServicesRegister))
+	mux.HandleFunc("POST /api/admin/local-services/start", h.superAdmin(h.handleLocalServicesStart))
 	mux.HandleFunc("/api/admin/credentials/{id}/session-ping", h.superAdmin(h.handleCredentialSessionPing))
 
 	// 2026-06-23 Phase 2 (P1) + Phase 3 (P2): candidate_failure_logs query

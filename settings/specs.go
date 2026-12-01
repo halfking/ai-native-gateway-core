@@ -15,6 +15,8 @@ func PlatformSpecs() []*Spec {
 	out = append(out, SessionAuditSpecs()...)
 	out = append(out, ProbeSpecs()...)
 	out = append(out, SelfCheckSpecs()...)
+	// 2026-12-01: 本地推理服务（ollama 等）自动感知轮 —— 周期扫描 + 幂等注册。
+	out = append(out, LocalServiceSpecs()...)
 	// 2026-07-13: 错误触发的主动探测（连续失败立即直连上游探测）
 	out = append(out, ErrorProbeSpecs()...)
 	// 2026-07-15: shadow-only routing state, probe, and capability coordinators.

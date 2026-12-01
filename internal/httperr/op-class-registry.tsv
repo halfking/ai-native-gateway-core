@@ -327,6 +327,7 @@ list tiers failed	read	licensing/module_api.go:67
 lite sessions list	read	admin/lite_sessions.go:45
 load credential failed	write	admin/provider_credential.go:567
 load dashboard stats failed	write	fault/admin_api.go:196
+load local catalog failed	read	admin/local_service.go:66,admin/local_service.go:93
 load provider failed	read	admin/providers.go:1082,admin/providers.go:1266
 load reorder scope failed	read	admin/routing.go:1728,admin/routing.go:1744
 load tag	read	admin/session_panorama_handler.go:342
@@ -416,6 +417,7 @@ record heartbeat failed	write	licensing/center_api.go:69
 recover failed	read	admin/session_state_handlers.go:330
 recycle failed	write	admin/session_health_api.go:461
 region stats	read	admin/proxy.go:1022
+register local services failed	write	admin/local_service.go:101
 reject offline request failed	write	licensing/admin_api.go:320
 release failed	read	admin/provider_credential.go:1092
 reload cache	read	admin/proxy.go:1057,admin/proxy.go:489,admin/proxy.go:555,admin/proxy.go:711,admin/proxy.go:747
