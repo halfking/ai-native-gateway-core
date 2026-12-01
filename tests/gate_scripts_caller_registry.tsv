@@ -55,3 +55,4 @@ tests/migration_ledger_gate_test.sh	需 ssh（台账在目标机上）
 tests/rotate_credentials_test.sh	在宿主上编译 Go（缓存 846MB 量级）⇒ 分钟级，不进 CI 快门预算
 tests/unified_probe_status_views_test.sh	需真 PG（读视图的实时数据）
 tests/ursm_root_migration_runner_test.sh	需真 PG（跑迁移）
+scripts/checks/navcount-crosslang-compare.sh	★ 脚本**自述**「它不是门、★ 而是维护期工具」（★ 命中集跟着文档走、★ 做成门每次改稿都要重生成 ★★）＋ ★ 需本机 node（★ 载体上没有 ★★）⇒ ★ 只作**人工触发** ★★
