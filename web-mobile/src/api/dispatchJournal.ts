@@ -62,23 +62,23 @@ import { req, type RequestOptions } from './client'
  * (5) ★★★★★ **截断是**两段式**的，而只有第二段被报告**：
  *     - 第一段（环形，`domains/dispatch/journal.go:137-140`）：每请求的 ring 上限 `journalCapacity = 128`，
  *       满了从**头部**丢最旧的 ⇒ ★★★ **这个丢弃没有任何标记**，响应里看不出来
- *     - 第二段（快照，`pipeline.go:1874-1879`）：`len(entries) > maxJournalSnapshotEvents(50)`
+ *     - 第二段（快照，`domains/dispatch/pipeline.go:1874-1879`）：`len(entries) > maxJournalSnapshotEvents(50)`
  *       ⇒ 保留**最近** 50 条，`truncated = true`，`truncated_count = 原长度 - 50`
  *     ⇒ ★★★ **「`truncated === false`」不等于「轨迹完整」** —— 第一段的丢弃是隐形的
  *       ⇒ 这是本族最锋利的「二义」：`truncated` 只覆盖两段里的一段。
  *
- * (6) ★★★★ **`truncated === true` ⇒ `entries.length === 50`**（`pipeline.go:1876-1879`
+ * (6) ★★★★ **`truncated === true` ⇒ `entries.length === 50`**（`domains/dispatch/pipeline.go:1876-1879`
  *     是精确切片 `entries = entries[truncatedCount:]`）
  *     ⇒ 等价地 **`truncated_count === 0` ⟺ `!truncated`** ⇒ 这条可自验。
  *
  * (7) ★★★★ **末尾条目恒为终态** —— `emitJournalSnapshot` 只在 `complete()`
- *     的终态路径被调（`pipeline.go:1784`），而终态条目由 `complete()` 写、
+ *     的终态路径被调（`domains/dispatch/pipeline.go:1784`），而终态条目由 `complete()` 写、
  *     「no journal entry follows a terminal one」（`notice.go:63-64`）
  *     ⇒ ⇒ 客户端**可自验**：最后一条 `action ∈ {completed, failed, canceled}`。
  *     ★ 而截断从**头部**丢，终态条目恒在最末 ⇒ 截断不影响这条不变量。
  *
  * (8) ★★★★ **`snapshot_version === 最后一条的 seq`** ——
- *     `SnapshotVersion = int64(qr.journalSeq)`（`pipeline.go:1880`），
+ *     `SnapshotVersion = int64(qr.journalSeq)`（`domains/dispatch/pipeline.go:1880`），
  *     而 `journalSeq` 的最后一次自增就发生在写终态条目时（`domains/dispatch/journal.go:118-119`）
  *     ⇒ ⇒ 又一条可自验的强不变量。
  *
@@ -163,7 +163,7 @@ export const DISPATCH_JOURNAL_PRIVILEGED_ROLES = ['super_admin', 'admin_key'] as
 /** 租户档：只能读自己租户。 */
 export const DISPATCH_JOURNAL_TENANT_ROLE = 'tenant_admin'
 
-/** `pipeline.go:1874` 的 `maxJournalSnapshotEvents`。见 (6)。 */
+/** `domains/dispatch/pipeline.go:1874` 的 `maxJournalSnapshotEvents`。见 (6)。 */
 export const DISPATCH_JOURNAL_SNAPSHOT_MAX_ENTRIES = 50
 /** `domains/dispatch/journal.go:74` 的 `journalCapacity` —— 环形上限，**它的丢弃不会被报告**。见 (5)。 */
 export const DISPATCH_JOURNAL_RING_CAPACITY = 128
@@ -363,7 +363,7 @@ function requireKeys(obj: object, keys: readonly string[], where: string): void 
 
 /**
  * ★★★★ 见 (6)：`truncated === true` ⇒ `entries.length === 50`
- * （`pipeline.go:1876-1879` 是精确切片）。⇒ 这条判据把「截断计数」与「窗口长度」互锁。
+ * （`domains/dispatch/pipeline.go:1876-1879` 是精确切片）。⇒ 这条判据把「截断计数」与「窗口长度」互锁。
  */
 export function dispatchJournalTruncatedFillsWindow(r: DispatchJournalSnapshot): boolean {
   return !r.truncated || r.entries.length === DISPATCH_JOURNAL_SNAPSHOT_MAX_ENTRIES
