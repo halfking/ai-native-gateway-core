@@ -288,6 +288,36 @@ func extractHooks(src string) []string {
 	return out
 }
 
+// ★ ★★ **清单文件名（★ config 必须读的那一份 ★）★★ ★★
+//
+// ★ ★ **为什么必须是常量（★ 而不是各处各写一份字面量 ★）★★
+//
+//	★ 清单的路径同时出现在三个地方：★ ① config 里读它 ★ ② 守清单门算它的路径 ★
+//	  ③ 本门断言「config 读的就是它」★
+//	★ ⇒ ★ ⇒ ★ **若三处各写一份字面量 ⇒ 它们会漂 ★** ⇒ ★ ⇒ ★
+//	  **⇒ 就会出现「config 读的是 A、★ 而门守的是 B」⇒ ★ 两道门都绿、★ 而快门跑的不是子集** ★
+//	★ ⇒ ★ ⇒ ★ ⇒ **所以：★ 抽成常量、★ 三处共用** ★
+const fastGateListFileName = vitestfastguard.ListFileName
+
+// listFileRefRe 抓 config 里**读清单**的那处引用（★ `resolve(here, '…')` 形态 ★）。
+var listFileRefRe = regexp.MustCompile(`resolve\(\s*here\s*,\s*['"]([^'"]+)['"]\s*\)`)
+
+// extractListFileRefs 抽出 config 里所有「按 `here` 解析的仓内文件名」引用。
+func extractListFileRefs(src string) []string {
+	stripped := tssource.StripComments(src)
+	seen := map[string]bool{}
+	var out []string
+	for _, m := range listFileRefRe.FindAllStringSubmatch(stripped, -1) {
+		name := m[1]
+		if !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // ★★★ ★★ ★★★ 主判据 ★★★ ★★ ★★★
 
 // TestVitestHookNamesAreRegistered 是本轮的门：
@@ -337,6 +367,24 @@ func TestVitestHookNamesAreRegistered(t *testing.T) {
 			t.Fatalf("★ %s 里**抽不到任何 vitest 钩子名** ⇒ ★ "+
 				"★ 本门此刻判定的是空集 ⇒ ★ 门失去意义 ⇒ ★ **必须红**（★ 不许恒绿 ★）",
 				fastGateConfigRel(pkg))
+		}
+
+		// ★ ★★ **C2 的前半：★ config 读的清单必须【就是】守清单门守的那一份 ★★ ★★
+		// ★ ⇒ ★ 否则「清单与 config 脱钩」⇒ ★ 两道门都绿、★ 而快门跑的根本不是子集 ★
+		listRefs := extractListFileRefs(string(raw))
+		// ★ ★ 与端到端负控【共用同一个判定函数】（★ 不是影子实现 ★）
+		if reason := judgeListBinding(fastGateConfigRel(pkg), listRefs, fastGateListFileName); reason != "" {
+			t.Fatalf("★ %s 的清单绑定判定不通过：★ %s ⇒ ⇒ ★ "+
+				"★ **清单与 config 脱钩** ⇒ ★ ★ 两道门都会绿、★ ★ 而快门跑的**根本不是子集** ⇒ ★ **必须红**\n"+
+				"★ 修法：★ 把 config 读的文件名改回 `%s`（★ 与守清单门同一份 ★）",
+				fastGateConfigRel(pkg), reason, fastGateListFileName)
+		}
+		// ★ ★ 而且那份清单**必须真的存在**（★ 不许读一个不存在的文件 ★）
+		listPath := filepath.Join(root, filepath.FromSlash(pkg), fastGateListFileName)
+		if _, err := os.Stat(listPath); err != nil {
+			t.Fatalf("★ %s 读的清单文件 `%s` **不存在** ⇒ ★ "+
+				"★ config 会启动即失败、★ 而门是绿的 ⇒ ★ **必须红**（★ 不许放过 ★）：%v",
+				fastGateConfigRel(pkg), fastGateListFileName, err)
 		}
 
 		// ★ ★★ **主判据必须调用【与端到端负控同一个】judgeHooks ★★ ★★

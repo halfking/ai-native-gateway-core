@@ -53,6 +53,26 @@ type judgeHookJudgment struct {
 	configLabel string
 }
 
+// judgeListBinding 判「config 读的清单 == 门守的那份清单」（★ 返回空串＝绿 ★）。
+//
+// ★ ★★ **为什么要抽成独立函数（★ 本轮踩到 ★）★★ ★★
+//
+//	★ ★ **主判据与端到端负控必须共用它** ★
+//	★ ⇒ ★ ⇒ ★ ⇒ **否则负控守的是一份影子实现、★ 主判据烂了它照样绿** ★
+//	★ ⇒ ★ ⇒ ★ ⇒ ★ **（★ 这正是本轮 N4 那条负控最初写成空壳的原因、★ 也是要避开的坑 ★）** ★
+func judgeListBinding(configLabel string, refs []string, listName string) string {
+	if len(refs) == 0 {
+		return "抽不到任何「按 here 解析的清单文件」引用（★ 判不出 config 读的是哪份清单 ★）"
+	}
+	for _, ref := range refs {
+		if ref != listName {
+			return "清单与 config 脱钩：★ config 读的是 `" + ref +
+				"`、★ 而门守的是 `" + listName + "`"
+		}
+	}
+	return ""
+}
+
 // judgeHooks 跑一遍判据（★ 返回空串＝绿；★ 非空＝红 ＋ 错因文案 ★）。
 //
 // ★ ★★ **口径：★ 判定逻辑与主判据【同源】★（★ 不是另写一份 ★）★★ ★★
@@ -381,6 +401,62 @@ func TestHookRegistryMustNotBeEmptyOrDuplicated(t *testing.T) {
 				e.SourceLine, e.Hook)
 		}
 	}
+}
+
+// ★★★ ★★ N4：★ 清单与 config 脱钩 ⇒ 必须红 ★★★ ★★
+
+// TestHookNameGateRejectsDecoupledListFile 是 **N4** 的端到端负控。
+//
+// ★ ★★ **这条负控守的是本轮实测撞到的第四处真缺口 ★★★ ★★
+//
+//	★ ★ **负控④实测：★ 把 config 里读的清单文件名改错（★ 甚至改成一个不存在的文件 ★）★★
+//	★ ⇒ ★ **第一次跑：★ 门【没红】** ★ ⇒ ⇒ ★ **⇒ 第四处真缺口** ★
+//	★ ⇒ ★ ⇒ ★ **⇒ 危害：★ 「清单与 config 脱钩」⇒ ★ ★ **两道门都绿** ★ ★
+//	  （★ 守清单门守的是 A、★ 而 config 读的是 B ★）⇒ ★ ⇒ ★ ★ **而快门跑的**
+//	  **根本不是子集** ★ ⇒ ⇒ ★ ⇒ **⇒ 这比「钩子名写错」更隐蔽**（★ 连报错都没有 ★）★
+//	★ ⇒ ★ ⇒ ★ ⇒ ★ **⇒ 所以必须补上「config 读的清单 == 门守的清单」这条判据** ★
+func TestHookNameGateRejectsDecoupledListFile(t *testing.T) {
+	root := repoRootFastGate(t)
+
+	// ★ 合成 config：★ 读一个【错】的清单文件名 ★
+	wrong := synthConfig("reporters")
+	wrong = strings.Replace(wrong,
+		"readIncludeList(resolve(here, '"+fastGateListFileName+"'))",
+		"readIncludeList(resolve(here, 'vitest.fast-gate.WRONG-LIST.txt'))", 1)
+	if wrong == synthConfig("reporters") {
+		// ★ 合成 config 里没有那处引用 ⇒ 换一种合成形态 ★
+		wrong = strings.Replace(wrong,
+			"const synthReporter = {",
+			"const include = readIncludeList(resolve(here, 'vitest.fast-gate.WRONG-LIST.txt'))\nconst synthReporter = {", 1)
+	}
+	refs := extractListFileRefs(wrong)
+	if len(refs) == 0 {
+		t.Fatal("★ 负控自身失效：★ 合成 config 里抽不到清单引用")
+	}
+	if refs[0] == fastGateListFileName {
+		t.Fatal("★ 负控自身失效：★ 合成 config 的清单引用没被改错")
+	}
+
+	// ★ ★★ **判定（★ 与主判据【同一个函数】、★ 不是影子实现 ★）★★ ★★
+	if reason := judgeListBinding("synth", refs, fastGateListFileName); reason == "" {
+		t.Fatal("★ 负控失败：★ 清单文件名脱钩被放过了 ⇒ ★ 门没有牙齿 ⇒ ★ 必须红")
+	} else if !strings.Contains(reason, "脱钩") {
+		t.Fatalf("★ 负控失败：★ 红的理由不对（★ 实得 %q ★）", reason)
+	}
+
+	// ★ ★★ **对照腿：★ 正确形态必须通过 ★★ ★★
+	okSrc := synthConfigWithList(root, "reporters", fastGateListFileName)
+	okRefs := extractListFileRefs(okSrc)
+	if reason := judgeListBinding("synth", okRefs, fastGateListFileName); reason != "" {
+		t.Fatalf("★ 对照腿失败：★ 正确形态竟然也红了（★ %q ★）", reason)
+	}
+}
+
+// synthConfigWithList 造一份【带清单读取】的合成 config。
+func synthConfigWithList(root, carrier, listName string) string {
+	_ = root
+	return "const include = readIncludeList(resolve(here, '" + listName + "'))\n" +
+		synthConfig(carrier)
 }
 
 // ★ ★ 编译期引用（★ 保证本文件用到的路径常量被链接 ★）
