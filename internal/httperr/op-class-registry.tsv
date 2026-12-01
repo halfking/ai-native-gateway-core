@@ -109,7 +109,7 @@ batch operation failed	write	admin/bill_payment_handlers.go:263
 batch reset model rates failed	write	admin/maas_handlers.go:326
 batch upsert model rates failed	write	admin/maas_handlers.go:295
 begin apply transaction failed	read	admin/pi_analysis_fix_apply.go:409
-begin delete provider failed	read	admin/providers.go:1245
+begin delete provider failed	read	admin/providers.go:1255
 begin revert transaction failed	read	admin/pi_analysis_fix_apply.go:516
 begin tx	read	admin/credential_monitor.go:1518,admin/pricing.go:1067
 begin tx failed	read	admin/routing.go:2029,admin/routing.go:2109
@@ -129,9 +129,9 @@ by-provider query failed	read	admin/usage.go:557
 cache-economics query failed	read	admin/usage_enhanced.go:783
 cancel failed	read	admin/probe_dashboard.go:1692
 cascade credential model bindings failed	write	admin/provider_credential.go:730
-cascade delete credentials failed	write	admin/providers.go:1311
-cascade delete iterate failed	read	admin/providers.go:1326
-cascade delete scan failed	read	admin/providers.go:1319
+cascade delete credentials failed	write	admin/providers.go:1321
+cascade delete iterate failed	read	admin/providers.go:1336
+cascade delete scan failed	read	admin/providers.go:1329
 check failed	read	admin/credential_monitor.go:2168,admin/credential_monitor.go:2290
 clear applied marks failed	write	admin/pi_analysis_fix_apply.go:583
 clear bodies failed	write	admin/recording_consent.go:118,admin/recording_consent.go:88
@@ -142,7 +142,7 @@ clear failed	write	admin/credential_models.go:93,admin/provider_models.go:160
 cluster run failed	read	admin/session_clusters_handler.go:222
 commit	write	admin/pricing.go:1120,admin/provider_credential.go:709,admin/provider_credential.go:772
 commit apply transaction failed	write	admin/pi_analysis_fix_apply.go:451
-commit delete provider failed	write	admin/providers.go:1331
+commit delete provider failed	write	admin/providers.go:1341
 commit failed	write	admin/credential_monitor.go:1665,admin/model_policies.go:302,admin/model_policies.go:386,admin/model_policies.go:450,admin/model_policies.go:518,admin/org_model_policies.go:323,admin/org_model_policies.go:412,admin/routing.go:2062,admin/routing.go:2141
 commit reorder failed	write	admin/routing.go:1805
 commit revert transaction failed	write	admin/pi_analysis_fix_apply.go:587
@@ -192,7 +192,7 @@ delete license module failed	read	licensing/module_api.go:167
 delete model rate failed	write	admin/maas_handlers.go:263
 delete org failed	write	admin/orgs.go:419
 delete policy failed	read	admin/org_model_policies.go:434
-delete provider failed	write	admin/providers.go:1291
+delete provider failed	write	admin/providers.go:1301
 delete rule failed	write	fault/admin_api.go:119
 delete title	write	admin/session_title.go:588
 demote competing aliases failed	write	admin/models.go:1049
@@ -328,7 +328,7 @@ lite sessions list	read	admin/lite_sessions.go:45
 load credential failed	write	admin/provider_credential.go:567
 load dashboard stats failed	write	fault/admin_api.go:196
 load local catalog failed	read	admin/local_service.go:66,admin/local_service.go:93
-load provider failed	read	admin/providers.go:1082,admin/providers.go:1266
+load provider failed	read	admin/providers.go:1082,admin/providers.go:1276
 load reorder scope failed	read	admin/routing.go:1728,admin/routing.go:1744
 load tag	read	admin/session_panorama_handler.go:342
 lookup failed	read	admin/aggregate_read_guard.go:202,admin/keys.go:1136,admin/keys.go:1198,admin/model_policies.go:584
@@ -464,7 +464,7 @@ scan failed	read	admin/channels.go:138,admin/channels.go:331,admin/credential_ke
 scan session failed	read	admin/turns_sessions.go:324
 scan turn body failed	read	admin/session_turns_v2.go:655
 scan turn failed	read	admin/session_turns_v2.go:166,admin/turns_list.go:167
-seed failed	read	admin/providers.go:1412
+seed failed	read	admin/providers.go:1422
 session analytics detail failed	read	admin/session_analytics_handler.go:516
 session analytics list failed	read	admin/session_analytics_handler.go:366
 session dimension statistics unavailable	read	admin/session_dimensions_v2.go:74,admin/session_dimensions_v2.go:92

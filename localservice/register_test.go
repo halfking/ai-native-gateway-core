@@ -210,6 +210,57 @@ func TestRegistrarRejectsPublicBaseURL(t *testing.T) {
 	}
 }
 
+// TestRegistrarSyncsStaleEndpointCopy —— 注册时把**端点行副本**对齐到 provider 的
+// base_url。
+//
+// ★ 背景（2026-12-02 第 148 轮实测）：provider_endpoint_protocols 是
+// providers.base_url 的**派生副本**；副本停在旧地址（网关原生跑在宿主时的
+// `http://127.0.0.1:11434/v1`），而 provider 已被漂移修正成
+// `http://host.docker.internal:11434/v1` ⇒ 端点选择器按**副本**地址发请求 ⇒
+// 容器里 127.0.0.1 = 容器自己 ⇒ 本地模型必然连不上。
+//
+// ★ 关键：即便 provider.base_url **没变**（幂等路径）也要对齐 —— 分叉恰恰发生在
+// 「provider 已修好、副本没修」的时刻；只在 base_url 变化时对齐会正好漏掉它。
+func TestRegistrarSyncsStaleEndpointCopy(t *testing.T) {
+	mock, err := pgxmock.NewPool()
+	if err != nil {
+		t.Fatalf("pgxmock.NewPool: %v", err)
+	}
+	defer mock.Close()
+
+	// provider.base_url 与扫描值一致 ⇒ 不写 providers（走幂等路径）。
+	mock.ExpectQuery("SELECT id, COALESCE").
+		WithArgs("ollama").
+		WillReturnRows(pgxmock.NewRows([]string{"id", "base_url", "deleted"}).
+			AddRow(19, "http://host.docker.internal:11434/v1", false))
+	// 但端点行副本**无条件**被对齐。
+	mock.ExpectExec("UPDATE provider_endpoint_protocols pep").
+		WithArgs(19, "openai-completions", "http://host.docker.internal:11434/v1").
+		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+	mock.ExpectQuery("INSERT INTO credentials").
+		WithArgs(19, []byte(localPlaceholderSecret)).
+		WillReturnError(pgx.ErrNoRows) // 已存在
+	mock.ExpectQuery("SELECT id FROM credentials").
+		WithArgs(19).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(24))
+
+	reg := &Registrar{DB: mock, Catalog: testCatalog()}
+	res, err := reg.Register(context.Background(), Service{
+		Kind:    KindOllama,
+		RootURL: "http://host.docker.internal:11434",
+		BaseURL: "http://host.docker.internal:11434/v1",
+	})
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if res.BaseURLChanged {
+		t.Error("BaseURLChanged = true，want false（provider 侧没变）")
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("未满足的期望：%v", err)
+	}
+}
+
 // TestRegistrarSurfacesDBError —— DB 报错必须冒泡（不能静默跳过）。
 func TestRegistrarSurfacesDBError(t *testing.T) {
 	mock, err := pgxmock.NewPool()

@@ -1163,6 +1163,16 @@ func (h *Handler) updateProvider(w http.ResponseWriter, r *http.Request, id int)
 		}
 	}
 
+	// ★ 端点行副本对齐（2026-12-02 第 148 轮实测）：provider_endpoint_protocols
+	//   是 providers.base_url 的派生副本；副本陈旧时，端点选择器会在协议匹配
+	//   命中它之后**直接用副本的地址发请求** ⇒ 本地供应商在容器里必然连不上
+	//   （127.0.0.1 指的是容器自己）。判据（kind='local'）在 SQL 里 ⇒ 非本地
+	//   供应商调用它是无操作。
+	//   ★ 放在 protocol / kind 两处更新**之后** ⇒ 用的是生效后的协议。
+	if req.BaseURL != nil {
+		h.syncLocalProviderEndpoint(ctx, id, *req.BaseURL)
+	}
+
 	// ── Auto reprobe on base_url/protocol change ──
 	if needsReprobe {
 		ctx2, cancel2 := context.WithTimeout(context.Background(), 5*time.Second)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/url"
 	"sort"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/kaixuan/llm-gateway-go/provider"
 	providercatalog "github.com/kaixuan/llm-gateway-go/provider/catalog"
 )
 
@@ -303,17 +305,47 @@ func (r *Registrar) upsertProvider(ctx context.Context, entry CatalogEntry, base
 	}
 
 	// ② / ③ 既有行。
+	//
+	// ★ 拆成「先对齐、再判是否变更」两步：端点行副本的对齐**必须无条件做**
+	//   （分叉恰恰发生在「provider 已修好、副本没修」的时刻 ⇒ 只在 base_url
+	//   变化时对齐，恰好漏掉这种情况）。
+	if existingBase != baseURL || softDeleted {
+		if _, err := r.DB.Exec(ctx, `
+			UPDATE providers
+			SET base_url = $1, deleted_at = NULL, manual_disabled = FALSE, updated_at = NOW()
+			WHERE id = $2
+		`, baseURL, existingID); err != nil {
+			return 0, false, false, fmt.Errorf("localservice: update provider %s: %w", entry.Code, err)
+		}
+	}
+	r.syncLocalEndpointBaseURL(ctx, existingID, protocol, baseURL)
 	if existingBase == baseURL && !softDeleted {
 		return existingID, false, false, nil
 	}
-	if _, err := r.DB.Exec(ctx, `
-		UPDATE providers
-		SET base_url = $1, deleted_at = NULL, manual_disabled = FALSE, updated_at = NOW()
-		WHERE id = $2
-	`, baseURL, existingID); err != nil {
-		return 0, false, false, fmt.Errorf("localservice: update provider %s: %w", entry.Code, err)
-	}
 	return existingID, false, true, nil
+}
+
+// syncLocalEndpointBaseURL 把本地供应商的**端点行副本**对齐到 provider 的 base_url。
+//
+// ★ 为什么必须做（2026-12-02 第 148 轮实测）：provider_endpoint_protocols 是
+//   providers.base_url 的派生副本；副本陈旧时，端点选择器会在协议匹配命中它
+//   之后**直接用副本的地址发请求**（internal/endpointselect 的 stage1a/1b/1c
+//   都是 `BaseURL: ep.BaseURL`）⇒ 容器里 127.0.0.1 指的是容器自己 ⇒ 本地模型
+//   必然连不上。
+//
+// ★ best-effort：对齐失败**不**让注册失败（端点行陈旧只会让路由打错地址，
+//   而注册本身已经成功）—— 但必须留日志，不能静默。
+func (r *Registrar) syncLocalEndpointBaseURL(ctx context.Context, providerID int, protocol, baseURL string) {
+	changed, err := provider.SyncLocalEndpointBaseURL(ctx, r.DB, providerID, protocol, baseURL)
+	if err != nil {
+		slog.Warn("localservice: sync provider endpoint base_url failed",
+			"provider_id", providerID, "protocol", protocol, "error", err)
+		return
+	}
+	if changed {
+		slog.Info("localservice: synced provider endpoint base_url",
+			"provider_id", providerID, "protocol", protocol, "base_url", baseURL)
+	}
 }
 
 // providerID 读供应商 id。
