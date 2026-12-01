@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/internal/upstreamurl"
@@ -25,6 +27,41 @@ type OpenAIClient struct {
 	apiKey     string
 	httpClient *http.Client
 	dimensions int
+
+	// ★ 2026-12-01（211 会话摘要 401 事故轮）：分析 key 回退。env 主 key 被端点
+	//   拒绝（401/403＝认证面失败）时，换 FallbackKeyProvider 给出的备选 key
+	//   重试一次；成功 ⇒ 粘性切换到备选；备选也被拒 ⇒ 回主 key 态并登记坏 key。
+	//   与 domains/promptinjection.GatewayLLMClient 的同名机制同款语义——
+	//   那边修的是 PI 分析链，这条链（session summary / sessionanalytics）
+	//   当时没接 ⇒ session_summary_worker 在坏 key 下每小时数千次 401。
+	//   动机同一行：一行配置错误不应打死整条分析链。
+	fallbackProvider FallbackKeyProvider
+	fallbackMu       sync.Mutex
+	useFallback      bool // true ⇒ 当前粘性走备选 key
+}
+
+// FallbackKeyProvider 提供备选分析 key。
+//
+// 契约与 domains/promptinjection.FallbackKeyProvider 一致：
+//   - 返回空串 ⇒ 没有备选（接线处取不到/解不开都算没有），客户端跳过回退；
+//   - 实现方应自行缓存（客户端只在主 key 被拒时调用，频次天然有界）；
+//   - 实现方不得 panic（客户端不 recover）。
+//
+// 独立接口而非复用 PI 包的：两条分析链互不依赖，接线方（cmd/gateway）用
+// 同一个 provider 对象分别注入两侧。
+type FallbackKeyProvider interface {
+	FallbackAnalysisKey() string
+}
+
+// SetFallbackKeyProvider 注入备选 key 提供者；nil ⇒ 关闭回退（默认）。
+func (c *OpenAIClient) SetFallbackKeyProvider(p FallbackKeyProvider) {
+	if c == nil {
+		return
+	}
+	c.fallbackMu.Lock()
+	defer c.fallbackMu.Unlock()
+	c.fallbackProvider = p
+	c.useFallback = false
 }
 
 // CompletionRequest configures one non-streaming analysis completion.
@@ -182,26 +219,118 @@ func (c *OpenAIClient) postJSON(ctx context.Context, url string, payload, result
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
+	respBody, err := c.postJSONWithKey(ctx, c.currentKey(), url, body)
+	if err == nil {
+		return json.Unmarshal(respBody, result)
+	}
+	if !isAuthStatus(err) {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	// 认证面失败（401/403）⇒ 尝试备选 key 重试一次。
+	c.fallbackMu.Lock()
+	provider := c.fallbackProvider
+	c.fallbackMu.Unlock()
+	if provider == nil {
+		return err
+	}
+	fb := strings.TrimSpace(provider.FallbackAnalysisKey())
+	if fb == "" || fb == c.apiKey {
+		return err
+	}
+	slog.Warn("analysis client: primary key rejected by endpoint; falling back to db key", "status", authStatusOf(err))
+	respBody2, err2 := c.postJSONWithKey(ctx, fb, url, body)
+	if err2 == nil {
+		if uerr := json.Unmarshal(respBody2, result); uerr != nil {
+			return fmt.Errorf("decode analysis response: %w", uerr)
+		}
+		// 粘性切换：后续调用直接走备选。
+		c.fallbackMu.Lock()
+		c.useFallback = true
+		c.fallbackMu.Unlock()
+		return nil
+	}
+	if isAuthStatus(err2) {
+		// 备选也被拒 ⇒ 回主 key 态（主 key 可能已被修复），并登记坏备选。
+		c.fallbackMu.Lock()
+		c.useFallback = false
+		c.fallbackMu.Unlock()
+		if m, ok := provider.(interface{ MarkFallbackRejected(string) }); ok {
+			m.MarkFallbackRejected(fb)
+		}
+		slog.Warn("analysis client: fallback key also rejected; un-sticking to primary",
+			"primary_status", authStatusOf(err), "fallback_status", authStatusOf(err2))
+	}
+	return fmt.Errorf("analysis failed with primary and fallback keys: primary: %v; fallback: %v", err, err2)
+}
+
+// currentKey 返回当前应使用的 key：粘性备选态下返回备选（无备选 ⇒ 回主 key）。
+func (c *OpenAIClient) currentKey() string {
+	c.fallbackMu.Lock()
+	defer c.fallbackMu.Unlock()
+	if c.useFallback && c.fallbackProvider != nil {
+		if fb := strings.TrimSpace(c.fallbackProvider.FallbackAnalysisKey()); fb != "" {
+			return fb
+		}
+	}
+	return c.apiKey
+}
+
+// postJSONWithKey 以指定 key 发一次 POST，成功时返回响应体（已读干）。
+// 非 2xx ⇒ 返回「analysis upstream HTTP %d」形态的错误（与既有契约一致，
+// summary worker 等调用方的错误串不变）。
+func (c *OpenAIClient) postJSONWithKey(ctx context.Context, apiKey, url string, body []byte) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Gateway-Internal-Purpose", "session-analysis")
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	responseBody, bodyErr := httputil.ReadPrefixAndDrain(resp.Body, maxAnalysisResponseBodyBytes)
 	if bodyErr != nil {
-		return fmt.Errorf("read analysis response: %w", bodyErr)
+		return nil, fmt.Errorf("read analysis response: %w", bodyErr)
 	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return fmt.Errorf("analysis upstream HTTP %d", resp.StatusCode)
+		return nil, authStatusError(resp.StatusCode)
 	}
-	if err := json.Unmarshal(responseBody, result); err != nil {
-		return fmt.Errorf("decode analysis response: %w", err)
+	return responseBody, nil
+}
+
+// authStatusError 把非 2xx 状态码包装成既有形态的错误串。
+// 401/403 额外带上可识别前缀供 isAuthStatus 判定（同串仍含原形态，调用方可见文本不变）。
+func authStatusError(status int) error {
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return fmt.Errorf("analysis upstream HTTP %d (auth)", status)
 	}
-	return nil
+	return fmt.Errorf("analysis upstream HTTP %d", status)
+}
+
+// isAuthStatus 判定 err 是否为端点认证面失败（401/403）。
+// 同时兼容带 (auth) 标记的新形态与既有「analysis upstream HTTP 401/403」裸形态。
+func isAuthStatus(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := err.Error()
+	return strings.Contains(s, "analysis upstream HTTP 401") ||
+		strings.Contains(s, "analysis upstream HTTP 403")
+}
+
+// authStatusOf 从错误串里取状态码用于日志（取不到 ⇒ 0）。
+func authStatusOf(err error) int {
+	if err == nil {
+		return 0
+	}
+	s := err.Error()
+	if strings.Contains(s, "HTTP 401") {
+		return 401
+	}
+	if strings.Contains(s, "HTTP 403") {
+		return 403
+	}
+	return 0
 }

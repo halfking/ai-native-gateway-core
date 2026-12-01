@@ -18,7 +18,7 @@
 //   | 子端点 | 分发 | role 检查 |
 //   |---|---|---|
 //   | GET {key}        | :104 | ★★ **零** |
-//   | PUT {key}        | :106 | ★ `settings.go:236` 仅当 DangerLevel >= Dangerous |
+//   | PUT {key}        | :106 | ★ `admin/settings.go:236` 仅当 DangerLevel >= Dangerous |
 //   | GET {key}/history| :108 | ★★ **零** |
 //   | POST {key}/rollback | :110 | ★★★ **零**（连那道 DangerLevel 门都没有）|
 //

@@ -38,12 +38,12 @@ import {
  *   ⇒ ★★★★ `mux.HandleFunc(prefix, h.admin(h.someRouter))` 这种形态，
  *     **权限必须逐个子端点读**；`h.admin` 与 URL 前缀**都推不出来**。
  *
- *   逐字读完 `settingsRouter`（`settings.go:96-114`）与四个 handler 的结果：
+ *   逐字读完 `settingsRouter`（`admin/settings.go:96-114`）与四个 handler 的结果：
  *
  *   | 子端点 | 分发 | handler 里的 role 检查 |
  *   |---|---|---|
  *   | GET {key}            | :104 | ★★ **零** |
- *   | PUT {key}            | :106 | ★ `settings.go:236` 仅当 `DangerLevel >= Dangerous` |
+ *   | PUT {key}            | :106 | ★ `admin/settings.go:236` 仅当 `DangerLevel >= Dangerous` |
  *   | GET {key}/history    | :108 | ★★ **零** |
  *   | POST {key}/rollback  | :110 | ★★★ **零**（连那道 DangerLevel 门都没有）|
  *
