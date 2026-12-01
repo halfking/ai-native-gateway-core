@@ -1559,6 +1559,42 @@ var endpointContracts = []endpointContract{
 			"★ 两份声明的键集**逐字相同**（★ `[proposals, count, filter]` ★）、★ Go 真源**同一个**（★ `handleProposals` ★）★\n" +
 			"★ ⇒ ★ 两个端点 ID、★ 两份登记（★ **不是重复登记**、★ 是**两份前端声明各自被覆盖** ★）★",
 	},
+	{
+		ID:         "usage-trend-models",
+		FrontFile:  "web/src/api/usage.ts",
+		FrontIface: "UsageTrendModelsResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/usage/v2/trend-models", Method: "GET"},
+		},
+		GoSources: []goSource{{
+			File: "admin/usage_trend_v2.go",
+			Func: "handleUsageTrendV2",
+			Note: "★ 按路径裁剪后 必然[degraded end models source start]；条件[degraded_reason hint missing_view] ★",
+		}},
+		Note: "★ L242 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★\n" +
+			"★ ★★ **本条是「门侧按路径裁剪」的第一个**受益者** ★★：★\n" +
+			"★ Go 侧 `handleUsageTrendV2` 是**路径分发器**（★ 按 URL 后缀分派 trend-models／trend-series ★）★\n" +
+			"★ ⇒ ★ **全量函数体的形状是两条路径的并集** ⇒ ★ 用它判本端点 ⇒ ★ 形状**过宽** ★\n" +
+			"★ ⇒ ★ ⇒ ★ 上一条端点（★ `usage-trend-series` ★）独有的键会被算成「Go 也返回」★\n" +
+			"★ ⇒ ★ ⇒ ★ **「死声明」判不出来**（★ 假阴 ★）⇒ ★ **必须按路径裁剪** ★★",
+	},
+	{
+		ID:         "usage-trend-series",
+		FrontFile:  "web/src/api/usage.ts",
+		FrontIface: "UsageTrendSeriesResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/usage/v2/trend-series", Method: "GET"},
+		},
+		GoSources: []goSource{{
+			File: "admin/usage_trend_v2.go",
+			Func: "handleUsageTrendV2",
+			Note: "★ 按路径裁剪后 必然[bucket_minutes degraded end series source start top]；条件[degraded_reason hint missing_view summary] ★",
+		}},
+		Note: "★ L242 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★\n" +
+			"★ ★★ **与上一条**共用**同一个分发器**、★ 但**形状不同** ★★：★\n" +
+			"★ ⇒ ★ 这正是「**按路径裁剪**」存在的理由（★ 全量口径下两条端点的形状**一样宽** ★）★\n" +
+			"★ ⇒ ★ **C9 负控**就落在这一对端点上（★ 往 models 的声明里塞一个 series 才有的键 ★）★",
+	},
 }
 
 // endpointContractFloor 是端点契约登记的**覆盖下限**（★ 棘轮 ★）。
@@ -1571,7 +1607,9 @@ var endpointContracts = []endpointContract{
 //	★ ⇒ ⇒ ★ 加登记时**要顺手把下限抬上去**（★ 否则棘轮名存实亡 ★）★★
 //
 // ★ ★★ **L238 轮：★ 95 → 96 ★**（★ 桌面端 `web/src/api/tuning.ts::TuningProposalsResponse` ★）★★
-const endpointContractFloor = 96
+//
+// ★ ★★ **L242 轮：★ 96 → 98 ★**（★ 桌面端两条 usage-trend 端点 ★）★★
+const endpointContractFloor = 98
 
 // tsFieldRE 匹配 TS 接口字段（★ 捕获「是否可选」★）。
 //
@@ -1701,32 +1739,113 @@ func topLevelLines(body string) []string {
 	return out
 }
 
-// contractShapes 取一个契约各 Go 来源的响应形状（★ 包级索引、★ 按目录缓存 ★）。
+// contractSourceShape 是「**一个来源 × 一条路由**」的响应形状（★ L242 轮 ★）。
+type contractSourceShape struct {
+	// Source 是这条形状对应的 Go 来源（★ `文件#函数名` ★）。
+	Source goSource
+	// Route 是这条形状对应的端点路由。
+	Route routeRef
+	// Shape 是按 Route 的路径**裁剪后**的形状。
+	Shape goResponseShape
+}
+
+// contractSourceShapes 取一条契约在**各条路由**下、**每个来源**的形状（★ 逐（路由 × 来源）★）。
+//
+// ★★★ **★ 为什么把它单独抽出来（★ L242 轮 ★）★★★：
+//
+//	★ 门侧（C9）与**对拍测试**都需要「一个来源在某条路由下的形状」★
+//	★ ⇒ ★ 若两边各写一份 ⇒ ★ **口径迟早分叉**（★ L233 轮那条教训 ★）★
+//	★ ⇒ ⇒ ★ 这里是**唯一实现**：★ 门与测试都走它 ★★
+func (r *Repo) contractSourceShapes(c endpointContract) ([]contractSourceShape, error) {
+	var out []contractSourceShape
+	for _, rt := range c.Routes {
+		for _, s := range c.GoSources {
+			idx, err := r.pkgIndex(dirOf(s.File))
+			if err != nil {
+				return nil, err
+			}
+			// ★ **声明文件优先**（★ L231 轮：★ 同名方法必须落到登记的那个文件 ★）★
+			// ★ ⇒ ★ 只按名字找 ⇒ ★ 取到别的文件的同名方法 ⇒ ★ 形状张冠李戴 ⇒ ★ **假红** ★
+			// ★ **按路径裁剪**（★ L242 轮 ★）：★ 只留该路径下真会执行的语句 ★
+			shape, err := goResponseShapeOfPathIn(idx.list(), idx.fileOf(s.File), s.Func, pathRequest{
+				path:   stripQueryTemplate(rt.Path),
+				method: rt.Method,
+			})
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, contractSourceShape{Source: s, Route: rt, Shape: shape})
+		}
+	}
+	return out, nil
+}
+
+// contractShapes 取一个契约**各条路由**下的响应形状（★ 包级索引、★ 按目录缓存 ★）。
 //
 // ★★★ **★ 为什么改成「包级」（★ L227 轮 ★）★★★：
 //
 //	★ 之前是「读**一个文件**、★ 提一个函数」⇒ ★ **struct 定义在别的文件就取不到键** ★
 //	★ ⇒ ★ 派生出**空形状** ⇒ ★ 前端声明的键全被算成「死声明」⇒ ★ **假阳** ★
 //	★ ⇒ ⇒ ★ 现在按**包**建索引（★ `gopkg.go` ★）⇒ ★ 跨文件的类型与委托都能解析 ★
+//
+// ★★★ **★ 为什么改成「按路径裁剪」（★ L242 轮 ★）★★★：
+//
+//	★ 一个 handler **按 URL 路径分派** ⇒ ★ 不同路径**各有各的**响应形状 ★
+//	★ ⇒ ★ 用「**全量函数体**」算出来的形状 ⇒ ★ 是**所有分支的并集** ★
+//	★ ⇒ ★ 拿它比某个端点的声明 ⇒ ★ **别的端点独有的键**也被算成「Go 也返回」★
+//	★ ⇒ ★ ⇒ ★ **「死声明」判不出来**（★ 假阴 ★）★★
+//	★ ⇒ ⇒ ★ 而**路径裁剪**给出的形状**只含这条路径真会写的键** ⇒ ★ 死声明**抓得到** ★★
+//
+// ★★★ **★ 口径（★ 三条 ★）★★★：
+//
+//	★ ① **逐路由求形状**：★ 每条路由 ⇒ ★ 用它的路径裁剪 ⇒ ★ 每个来源一份形状 ★
+//	★ ② **必然返回 ＝ 各（路由 × 来源）形状的交集** ★
+//	★   （★ 交集**可重复** ⇒ ★ 所以「同一来源在多条路由下形状相同」时、★ 结论与旧口径**逐字相同** ★）★
+//	★ ③ **可能返回 ＝ 各（路由 × 来源）形状的并集**（★ 并集同理 ★）★★
+//
+// ★★★ **★ 零影响性（★ 本轮的前置条件、★ 已实测 ★）★★★：
+//
+//	★ L240 轮逐条对拍过**全部登记 × 全部来源 × 全部路由**（★ **114 组合** ★）★
+//	★ ⇒ ★ 实测「裁剪口径」与「全量口径」在这 114 组合上**逐条相同** ★
+//	★ ⇒ ★ ⇒ ★ **所以这次改造对既有 96 条登记是**可证零影响**的**（★ 而非「实测看起来没变」 ★）★★
 func (r *Repo) contractShapes(c endpointContract) ([]goResponseShape, error) {
-	var out []goResponseShape
-	for _, s := range c.GoSources {
-		idx, err := r.pkgIndex(dirOf(s.File))
-		if err != nil {
-			return nil, err
+	ss, err := r.contractSourceShapes(c)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]goResponseShape, 0, len(ss))
+	for _, s := range ss {
+		out = append(out, s.Shape)
+	}
+	// ★ **没有任何路由** ⇒ ★ 无从裁剪 ⇒ ★ 退回「全量口径」（★ 不猜 ★）★★
+	if len(out) == 0 {
+		for _, s := range c.GoSources {
+			idx, err := r.pkgIndex(dirOf(s.File))
+			if err != nil {
+				return nil, err
+			}
+			shape, err := goResponseShapeOfFilesIn(idx.list(), idx.fileOf(s.File), s.Func)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, shape)
 		}
-		// ★ **声明文件优先**（★ L231 轮：★ 同名方法必须落到登记的那个文件 ★）★
-		// ★ ⇒ ★ 只按名字找 ⇒ ★ 取到别的文件的同名方法 ⇒ ★ 形状张冠李戴 ⇒ ★ **假红** ★
-		shape, err := goResponseShapeOfFilesIn(idx.list(), idx.fileOf(s.File), s.Func)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, shape)
 	}
 	return out, nil
 }
 
-// alwaysKeys 取契约的「必然返回」键集（★ 多来源取交集 ★）。
+// alwaysKeys 取契约的「必然返回」键集（★ 各（路由 × 来源）形状取交集 ★）。
+//
+// ★ ★★ **★ 语义口径（★ L242 轮 ★）★★★：
+//
+//	★ 一条登记的「必然返回」＝ **它承诺的每个端点都保证的键** ★
+//	★ ⇒ ★ 形状是**逐（路由 × 来源）**算出来的（★ 每条路由按自己的路径裁剪 ★）★
+//	★ ⇒ ★ 交集**可重复** ⇒ ★ 同一来源在多条路由下形状相同时、★ 结论与旧口径**逐字相同** ★★
+//
+//	★ ★★ **为什么交集是**保守**方向（★ 不会假红 ★）★★★：
+//
+//	★ 交集**越小** ⇒ ★ 「必填 ⊆ 必然返回」这条**越容易红** ★
+//	★ ⇒ ★ 所以「按路径裁剪」后**必须实测既有登记的交集没变**（★ L240 轮 114 组合实测 ★）★★
 func alwaysKeys(shapes []goResponseShape) []string {
 	if len(shapes) == 0 {
 		return nil
@@ -1747,7 +1866,18 @@ func alwaysKeys(shapes []goResponseShape) []string {
 	return sortedKeys(set)
 }
 
-// allKeys 取契约的「可能返回」键集（★ 多来源取并集 ★）。
+// allKeys 取契约的「可能返回」键集（★ 各（路由 × 来源）形状取并集 ★）。
+//
+// ★ ★★ **★ 语义口径（★ L242 轮 ★）★★★：
+//
+//	★ 「可能返回」＝ **任一端点会给的键** ⇒ ★ 并集 ★
+//	★ ⇒ ★ 形状**逐（路由 × 来源）**算 ⇒ ★ 路径分发器**各分支独有的键不再混进来** ★
+//	★ ⇒ ★ ⇒ ★ **「死声明」这条因此**抓得到**了**（★ 那是本轮改造的**全部价值** ★）★★
+//
+//	★ ★★ **★ 为什么并集是**宽松**方向（★ 不会假红 ★）★★★：
+//
+//	★ 并集**越大** ⇒ ★ 「声明 ⊆ 可能返回」这条**越不容易红** ★
+//	★ ⇒ ★ 「按路径裁剪」让并集**变小** ⇒ ★ **可能**冒出新的「死声明」 ⇒ ★ **必须实测** ★
 func allKeys(shapes []goResponseShape) []string {
 	set := map[string]bool{}
 	for _, s := range shapes {
