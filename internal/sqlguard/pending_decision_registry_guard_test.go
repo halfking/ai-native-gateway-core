@@ -63,6 +63,50 @@
 // The fix for v4 is what this guard pins: split the line into clauses on
 // ；/。 and test the negative form against the clause that actually contains
 // the registration verb.
+//
+// ★ Round 239 (2026-12-01) — what changed, and what it found ★
+//
+// Measured on this tree, before the change:
+//
+//   - The ledger holds TWO self-contradictory registrations (:1456 and
+//     :1595). This guard's own header said "2 lines are self-contradictory
+//     registrations" — but the detector saw ONE. The second one writes its
+//     registration in the classification spelling 「归 A/B 待裁决」, which is
+//     not R5 「登记待裁决」 and not R6 「登记「需确认是否接线」」, so the
+//     negation+registration test never fired on it.
+//
+//   - The consequence was worse than a blind spot. knownContradictoryLines
+//     carries a key for that very line, and it has NEVER matched anything —
+//     because the detector never emitted the clause it was written for. A
+//     dead key in an allowlist is a waiver for a future gap of that shape:
+//     the day a clause of that shape comes back, the stale key silently
+//     covers it, and nobody re-reviewed that waiver.
+//
+//   - The stale-exemption check that DID exist (for the other list) was
+//     REPORT-ONLY, on the theory that §157 forbids failing on an absence.
+//     That theory does not apply: a dead key is a disagreement between a
+//     hand-maintained list and the tree, exactly like drift_ledger.tsv's
+//     契约② and measured_margins.tsv's bidirectional equality.
+//
+// Three changes, all in this file and its sibling:
+//
+//  1. The contradiction detector learned the classification spelling
+//     (pdClassRegistration), so :1595 is visible and the guard's own header
+//     claim is true again. The marker is deliberately narrow — a loose
+//     version matched 4 prose clauses on this tree (L3515 / L5343 / L5384
+//     / the verb 归并), and those four are pinned as negative probes.
+//  2. The detector was extracted into pdContradictoryClauses so that the
+//     census and the exemption-liveness corpus are the SAME implementation.
+//     The round-239 finding WAS that mismatch, so a second implementation
+//     would have been a second thing to drift.
+//  3. A dead exemption is now RED (pending_decision_exemption_liveness_test.go).
+//
+// The two directions are independent and both are real — measured on the
+// real gate with fault injection:
+//
+// 正常态 ⇒ 死豁免绿 / 未登记绿
+// 注入死豁免 ⇒ 死豁免红 / 未登记绿
+// 注入少一条豁免 ⇒ 死豁免绿 / 未登记红
 package sqlguard
 
 import (
@@ -569,6 +613,8 @@ var knownContradictoryLines = []string{
 // can only apply it to items it can enumerate. A numberless registration is an
 // item that silently drops out of the queue.
 func TestPendingDecisionRegistrationsCarryNumber(t *testing.T) {
+	pdGateFaultInjection(t)
+
 	text := readLedger(t)
 	hits := scanLedger(t, text)
 
@@ -614,22 +660,17 @@ func TestPendingDecisionRegistrationsCarryNumber(t *testing.T) {
 		unexpected = append(unexpected, h)
 	}
 
-	// Forward check: an exemption that no longer matches anything is stale.
-	// Reported, not fatal (§157).
-	for _, k := range knownNumberlessRegistrations {
-		mk := exemptKey(k)
-		stillThere := false
-		for _, h := range numberless {
-			if strings.Contains(h.clause, mk) {
-				stillThere = true
-				break
-			}
-		}
-		if !stillThere {
-			t.Logf("豁免已失效（该子句可能已补上编号，不再是无编号登记）：%q —— "+
-				"请人工确认后从 knownNumberlessRegistrations 移除", k)
-		}
-	}
+	// Forward check (dead exemption ⇒ RED) lives in
+	// pending_decision_exemption_liveness_test.go since round 239. It used to
+	// be a REPORT-ONLY loop right here, which is why this guard was the one
+	// hold-out among the repo's "fact source" registries: a stale key was
+	// printed and the gate stayed green.
+	//
+	// The two directions are independent and must stay that way:
+	//   · this test  — a hit that EXISTS and is unexempted ⇒ red.
+	//   · that test  — a key that matches NOTHING ⇒ red.
+	// Neither one implies the other (negative controls prove it on the real
+	// gate, with fault injection).
 
 	if len(unexpected) > 0 {
 		sort.Slice(unexpected, func(i, j int) bool { return unexpected[i].line < unexpected[j].line })
@@ -659,34 +700,19 @@ func TestPendingDecisionRegistrationsCarryNumber(t *testing.T) {
 func TestSelfContradictoryRegistrationsAreKnown(t *testing.T) {
 	text := readLedger(t)
 
-	lines := strings.Split(text, "\n")
-	found := []string{}
-	for i, raw := range lines {
-		rawLine := strings.TrimSuffix(raw, "\r")
-		scanLine := maskInlineCode(rawLine)
-		// Detect on the masked clause (a quoted shape is a citation, not a
-		// registration) but KEY on the raw clause. Masking erases exactly the
-		// backticked identifier that makes a known line distinguishable, so
-		// keying on the masked text would collapse 「`remotecontrol` 归 B 类并
-		// 登记待裁决」 and 「`anything-else` 归 B 类并登记待裁决」 into one key
-		// and make the exemption swallow the new line.
-		rawClauses := pdClauseSplit.Split(rawLine, -1)
-		scanClauses := pdClauseSplit.Split(scanLine, -1)
-		for k := range scanClauses {
-			clause := strings.TrimSpace(scanClauses[k])
-			if !pdNegClause.MatchString(clause) {
-				continue
-			}
-			if !pdForms[4].re.MatchString(clause) && !pdForms[5].re.MatchString(clause) {
-				continue
-			}
-			key := ""
-			if k < len(rawClauses) {
-				key = strings.TrimSpace(rawClauses[k])
-			}
-			found = append(found, fmt.Sprintf("L%d: %s", i+1, key))
-		}
-	}
+	// The detector is shared with the exemption-liveness criterion
+	// (pending_decision_exemption_liveness_test.go): a ruler that differs
+	// from the thing it measures proves nothing, and the round-239 finding
+	// was exactly that mismatch — the corpus was built from a detector that
+	// could not see one of the two contradictory lines the ledger holds.
+	//
+	// Detect on the masked clause (a quoted shape is a citation, not a
+	// registration) but KEY on the raw clause. Masking erases exactly the
+	// backticked identifier that makes a known line distinguishable, so
+	// keying on the masked text would collapse 「`remotecontrol` 归 B 类并
+	// 登记待裁决」 and 「`anything-else` 归 B 类并登记待裁决」 into one key
+	// and make the exemption swallow the new line.
+	found := pdContradictoryClauses(text)
 
 	if len(found) == 0 {
 		t.Fatal("判据失效：未扫到任何「同子句既否定又登记」的行 —— " +
