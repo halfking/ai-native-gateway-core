@@ -1162,6 +1162,11 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	// gateway owns the identity, so it mints a short-lived, audience-scoped
 	// JWT the peer verifies with the shared identity secret.
 	mux.HandleFunc("/api/auth/app-token", admin(h.handleAppToken))
+	// Browser landing for a sibling service: same ticket, then a 302 to the
+	// peer's /sso endpoint. The peer's address is resolved at request time
+	// from the deployment's site domain (never hardcoded in the front end),
+	// so one build serves every deployment.
+	mux.HandleFunc("/api/auth/app-entry", admin(h.handleAppEntry))
 	mux.HandleFunc("/api/auth/change-password", admin(h.handleChangePassword))
 	mux.HandleFunc("/api/users", admin(h.handleUsers))
 	
