@@ -63,6 +63,33 @@ BATCH_HEAD_RE = re.compile(r'^# 追加：')
 POINTER_ROW_RE = re.compile(r'^> 【归档指针】')
 
 
+def read_text(path):
+    """读文本（★ 非法 UTF-8 字节用 `surrogateescape` 保留、★ 往返**逐字一致** ★）。
+
+    ★ ★★ **为什么要它（★ 本轮真踩到 ★）★★：
+    ★ 默认的 `errors='strict'` ⇒ ★ 档里**一个**非法字节 ⇒ ★ 整个读操作抛异常 ★
+    ★ ⇒ ★ 而**抛异常的那一步之后**、★ 若代码已经 `open(path, 'w')` ⇒ ★ **原文件已被截断** ★
+    ★ ⇒ ★ 本轮就因此把 **6MB 的归档档清成了 0 字节** ⇒ ⇒ ★ 所以「读」也必须**不抛** ★★
+    """
+    with open(path, encoding='utf-8', errors='surrogateescape') as f:
+        return f.read()
+
+
+def write_text_atomic(path, text):
+    """原子写（★ 先写临时文件、★ **成功之后**才替换目标 ★）。
+
+    ★ ★★ **为什么必须原子（★ 本轮真踩到 ★）★★：
+    ★ 直接 `open(path, 'w')` ⇒ ★ **先把目标截断**、★ 再写 ⇒ ★ 写失败（★ 例：★
+    ★   遇到一个编不出去的字符 ★）⇒ ★ **原文件已经没了** ★★
+    ★ ⇒ ★ 本轮真的把 **6MB 的归档档清成 0 字节** ⇒ ⇒ ★ 所以这条是**数据丢失防线** ★★
+    ★ ⇒ ★ 代价只有「同目录多一个临时文件」⇒ ★ 换「失败时原文件毫发无损」 ★★ ★★
+    """
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8', errors='surrogateescape') as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
 def split_lines(text):
     """按行切开（★ 保留末尾换行产生的空串、★ 与 Go 侧 strings.Split 同构 ★）。"""
     return text.split('\n')
@@ -106,7 +133,7 @@ def body_sha256(lines, span):
 
 
 def list_blocks(path):
-    lines = split_lines(open(path, encoding='utf-8').read())
+    lines = split_lines(read_text(path))
     out = []
     for i, l in enumerate(lines):
         m = BLOCK_HEAD_RE.match(l)
@@ -128,7 +155,7 @@ def cmd_blocks(args):
 
 
 def cmd_extract(args):
-    lines = split_lines(open(args.file, encoding='utf-8').read())
+    lines = split_lines(read_text(args.file))
     span, _ = block_span(lines, args.tag)
     if span is None:
         print(f"★ 找不到（或不唯一）块 {args.tag}", file=sys.stderr)
@@ -148,13 +175,13 @@ def cmd_manifest(args):
 
 
 def cmd_archive(args):
-    main_lines = split_lines(open(args.main, encoding='utf-8').read())
+    main_lines = split_lines(read_text(args.main))
     span, count = block_span(main_lines, args.tag)
     if span is None:
         print(f"★ 主档里找不到（或不唯一）块 {args.tag}", file=sys.stderr)
         return 1
     body = block_body(main_lines, span)
-    arc_lines = split_lines(open(args.archive, encoding='utf-8').read())
+    arc_lines = split_lines(read_text(args.archive))
     if any(BLOCK_HEAD_RE.match(l) and BLOCK_HEAD_RE.match(l).group(1) == args.tag
            for l in arc_lines):
         print(f"★ 归档档里已经有 {args.tag} 块 ⇒ 不重复搬", file=sys.stderr)
@@ -168,8 +195,7 @@ def cmd_archive(args):
     # ★   （★ 本轮当场踩到过一次：★ 工具自己报 23097、★ 而 blocks 口径实测是 23096 ★）★★
     body_start = len(arc_base) + len(batch_lines) + 1
     arc_new = arc_base + batch_lines + body + ['']
-    with open(args.archive, 'w', encoding='utf-8') as f:
-        f.write('\n'.join(arc_new))
+    write_text_atomic(args.archive, '\n'.join(arc_new))
 
     # ★ ② 主档：留【归档指针】行（★ 按本车道惯例【集中到指针区末尾】★）★★
     ptr = (f"> 【归档指针】{args.tag} 块（{args.date} 轮，{count} 行正文）已逐字归档于 "
@@ -187,9 +213,49 @@ def cmd_archive(args):
     if ins is None:
         ins = span[0]
     main_new = main_new[:ins] + [ptr] + main_new[ins:]
-    with open(args.main, 'w', encoding='utf-8') as f:
-        f.write('\n'.join(main_new))
+    write_text_atomic(args.main, '\n'.join(main_new))
     print(f"★ 已归档 {args.tag}（{count} 行）⇒ 归档档 §行 {body_start} 起")
+    return 0
+
+
+def cmd_adopt(args):
+    """★ 「收编」：★ 归档档里**已有**该块、★ 而主档里还留着它的正文 ★
+    ⇒ ★ 删掉主档正文、★ 按工具的格式补一行【归档指针】 ★
+
+    ★ ★★ **★ 为什么要有这个子命令（★ L256 轮实测撞到 ★）★★：
+    ★ 两车道并行归档同一块时 ⇒ ★ 一边把块搬进归档档、★ 另一边**把块留在主档里** ★
+    ★ ⇒ ★ 结果是「**同一块正文两处都在**」（★ 内容同哈希、★ 结构是两份 ★）★
+    ★ ⇒ ★ 而现有门**全绿**（★ 因为它们只对拍「清单 ↔ 归档档」与「指针行 ↔ 清单」★）★
+    ★ ⇒ ★ ⇒ 「归档档里有、主档里也有」这个状态**没人抓** ⇒ ★ **本子命令就是它的处置手段** ★
+    """
+    main_lines = split_lines(read_text(args.main))
+    arc_lines = split_lines(read_text(args.archive))
+
+    span, count = block_span(main_lines, args.tag)
+    if span is None:
+        print(f"★ 主档里找不到（或不唯一）块 {args.tag}", file=sys.stderr)
+        return 1
+    arc_idx = [i for i, l in enumerate(arc_lines)
+               if BLOCK_HEAD_RE.match(l) and BLOCK_HEAD_RE.match(l).group(1) == args.tag]
+    if not arc_idx:
+        print(f"★ 归档档里没有 {args.tag} 块 ⇒ ★ 请先用 `archive` 搬过去", file=sys.stderr)
+        return 1
+    body_start = arc_idx[0] + 1
+
+    ptr = (f"> 【归档指针】{args.tag} 块（{args.date} 轮，{count} 行正文）已逐字归档于 "
+           f"`AGENTS-archive-20261031.md`（其 §行 {body_start} 起）"
+           "—— 主档不再重复正文。")
+    # ★ 与 archive 同款：★ **先删正文**、★ 再在（删后的）主档里找指针区末尾 ★
+    main_new = main_lines[:span[0]] + main_lines[span[1]:]
+    ins = None
+    for i, l in enumerate(main_new):
+        if l.startswith('> 【归档指针】'):
+            ins = i + 1
+    if ins is None:
+        ins = span[0]
+    main_new = main_new[:ins] + [ptr] + main_new[ins:]
+    write_text_atomic(args.main, '\n'.join(main_new))
+    print(f"★ 已收编 {args.tag}（{count} 行）⇒ 主档正文已删、★ 指针行已留（其 §行 {body_start} 起）")
     return 0
 
 
@@ -254,25 +320,23 @@ def selftest(args=None):
     with tempfile.TemporaryDirectory() as td:
         main_p = os.path.join(td, 'AGENTS.md')
         arc_p = os.path.join(td, 'AGENTS-archive-20261031.md')
-        with open(main_p, 'w', encoding='utf-8') as f:
-            f.write('\n'.join([
-                "> ★★★★ **★ L903（★ 段头 ★）",
-                "> ★★★★★ **① ★★ 【★ 小节一 ★】★★**：★★ 甲 ★★",
-                "> 【归档指针】L900 块（2026-12-01 轮，4 行正文）已逐字归档于 "
-                "`AGENTS-archive-20261031.md`（其 §行 1 起）—— 主档不再重复正文。",
-                "",
-            ]))
-        with open(arc_p, 'w', encoding='utf-8') as f:
-            f.write('\n'.join([
-                "> ★★★★ **★ L900（★ 段头 ★）",
-                "> ★★★★★ **① ★★ 【★ 小节一 ★】★★**：★★ 甲 ★★",
-                "",
-            ]))
+        write_text_atomic(main_p, '\n'.join([
+            "> ★★★★ **★ L903（★ 段头 ★）",
+            "> ★★★★★ **① ★★ 【★ 小节一 ★】★★**：★★ 甲 ★★",
+            "> 【归档指针】L900 块（2026-12-01 轮，4 行正文）已逐字归档于 "
+            "`AGENTS-archive-20261031.md`（其 §行 1 起）—— 主档不再重复正文。",
+            "",
+        ]))
+        write_text_atomic(arc_p, '\n'.join([
+            "> ★★★★ **★ L900（★ 段头 ★）",
+            "> ★★★★★ **① ★★ 【★ 小节一 ★】★★**：★★ 甲 ★★",
+            "",
+        ]))
         cmd_archive(argparse.Namespace(
             main=main_p, archive=arc_p, tag='L903',
             batch_title='自测批次', date='2026-12-01'))
-        arc5 = split_lines(open(arc_p, encoding='utf-8').read())
-        md5 = split_lines(open(main_p, encoding='utf-8').read())
+        arc5 = split_lines(read_text(arc_p))
+        md5 = split_lines(read_text(main_p))
         span5, _ = block_span(arc5, 'L903')
         s5 = span5[0] if span5 else None
         if s5 is None:
@@ -295,7 +359,76 @@ def selftest(args=None):
         print(b)
     if bad:
         return 1
-    print("★ selftest 全绿（★ 5 个样例、★ 含本轮真缺陷的复现与 archive 回读 ★）")
+    # ★ ★★ 样例⑥：★ 非法 UTF-8 字节**逐字往返**（★ 本轮真踩到 ★）★★
+    # ★ 起因：★ shell 变量展开把非 ASCII 字节变成 surrogate ⇒ ★ 读档时抛异常 ★
+    # ★ ⇒ ★ 而写档用 `open(path, 'w')` ⇒ ★ **先截断** ⇒ ★ **6MB 归档档清成 0 字节** ★
+    import tempfile as _tf
+    with _tf.TemporaryDirectory() as td:
+        p = os.path.join(td, 'bad.md')
+        raw = b'# head\n\xbc\x9a tail\n'
+        with open(p, 'wb') as f:
+            f.write(raw)
+        text = read_text(p)
+        out = os.path.join(td, 'out.md')
+        write_text_atomic(out, text)
+        with open(out, 'rb') as f:
+            got = f.read()
+        if got != raw:
+            print(f"★ 样例⑥失败：★ 非法字节**没有逐字往返**（★ 原 {raw!r} ／ ★ 实得 {got!r} ★）")
+            return 1
+        print("★ 样例⑥通过：★ 非法 UTF-8 字节**逐字往返**（★ 不抛异常、★ 不丢字节 ★）")
+
+    # ★ ★★ 样例⑦：★ 原子写：★ **写失败时原文件毫发无损**（★ 数据丢失防线 ★）★★
+    with _tf.TemporaryDirectory() as td:
+        p = os.path.join(td, 'keep.md')
+        with open(p, 'w', encoding='utf-8') as f:
+            f.write('原内容\n')
+        before = open(p, 'rb').read()
+        # ★ 造一个「写不进去」的目标：★ 目录不存在 ⇒ ★ `open(tmp, 'w')` 直接抛 ★
+        bad = os.path.join(td, 'no-such-dir', 'x.md')
+        try:
+            write_text_atomic(bad, '新内容\n')
+            print("★ 样例⑦失败：★ 写失败时**居然没抛异常**")
+            return 1
+        except OSError:
+            pass
+        after = open(p, 'rb').read()
+        if after != before:
+            print("★ 样例⑦失败：★ 写失败后**别的文件被改了**（★ 原子性没守住 ★）")
+            return 1
+        print("★ 样例⑦通过：★ 写失败时**原文件毫发无损**（★ 原子写守住 ★）")
+
+    # ★ ★★ 样例⑧：★ `adopt`：★ 归档档已有该块、★ 主档里还有正文 ⇒ ★ 删主档正文 ＋ 补指针行 ★★
+    with _tf.TemporaryDirectory() as td:
+        main_p = os.path.join(td, 'AGENTS.md')
+        arc_p = os.path.join(td, 'AGENTS-archive-20261031.md')
+        write_text_atomic(main_p, '\n'.join([
+            "> ★★★★ **★ L905（★ 段头 ★）",
+            "> ★★★★★ **① ★★ 【★ 小节一 ★】★★**：★★ 甲 ★★",
+            "> 【归档指针】L900 块（2026-12-01 轮，2 行正文）已逐字归档于 "
+            "`AGENTS-archive-20261031.md`（其 §行 1 起）—— 主档不再重复正文。",
+            "",
+        ]))
+        write_text_atomic(arc_p, '\n'.join([
+            "> ★★★★ **★ L905（★ 段头 ★）",
+            "> ★★★★★ **① ★★ 【★ 小节一 ★】★★**：★★ 甲 ★★",
+            "",
+        ]))
+        rc = cmd_adopt(argparse.Namespace(main=main_p, archive=arc_p, tag='L905',
+                                           date='2026-12-01'))
+        if rc != 0:
+            print("★ 样例⑧失败：★ adopt 退出码非 0")
+            return 1
+        got = read_text(main_p)
+        if '★ L905（' in got:
+            print("★ 样例⑧失败：★ adopt 之后**主档里还有那段正文**")
+            return 1
+        if '【归档指针】L905 块' not in got:
+            print("★ 样例⑧失败：★ adopt 之后**没留指针行**")
+            return 1
+        print("★ 样例⑧通过：★ adopt 删掉主档正文 ＋ 留【归档指针】行（★ 段头行号回读归档档 ★）")
+
+    print("★ selftest 全绿（★ 8 个样例、★ 含本轮真缺陷的复现与 archive 回读 ＋ 非法字节往返 ＋ 原子写 ＋ adopt ★）")
     return 0
 
 
@@ -323,6 +456,13 @@ def main(argv):
     p.add_argument('batch_title')
     p.add_argument('date')
     p.set_defaults(func=cmd_archive)
+
+    p = sub.add_parser('adopt', help='★ 归档档里已有该块、★ 主档里还留着正文 ⇒ 删主档正文 ＋ 补指针行 ★')
+    p.add_argument('main')
+    p.add_argument('archive')
+    p.add_argument('tag')
+    p.add_argument('date')
+    p.set_defaults(func=cmd_adopt)
 
     p = sub.add_parser('selftest', help='自测')
     p.set_defaults(func=selftest)
