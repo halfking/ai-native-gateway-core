@@ -19,8 +19,11 @@ package ursm_test
 //
 // # ★★ 判据（★ 6 条 ★）
 //
-//	C1 ★ **抽取器不许空转（防假绿）**：★ 主档里带锚的引用必须 **≥ 20 处**
-//	   （★ 当前 **27** 处 ★）⇒ ⇒ 抽取器退化成「抽不到东西」时红。
+//	C1 ★ **抽取器不许空转（防假绿）**：★ **累计**带锚的引用（★ 主档 ＋ 归档档 ★）
+//	   必须 **≥ 27 处**（★ 当前 **27** 处 ★）⇒ ⇒ 抽取器退化成「抽不到东西」时红。
+//	   ★ 口径是**累计**而不是「只看主档」：★ **归档会把引用搬出主档**
+//	   （★ 本轮归档 L221 ⇒ 主档受扫引用 27 ⇒ 17 ★）⇒ ⇒ 固定的主档下限每归档一轮就误报一次 ★
+//	   ⇒ ⇒ 累计口径下：★ 归档**搬得走**引用、★ 但搬不走**锚** ★ ★
 //	C2 ★ **路径必须可解析**：★ 完整路径必须命中仓库里的文件；
 //	   ★ **裸文件名**（★ 仓里有同名文件时 ★）必须**唯一命中**⇒ ★ 多命中 ⇒ **歧义 ⇒ 红**
 //	   （★ 这条直接抓「裸文件名消歧选错」——★ 仓里 `handler.go` 有 **11** 个同名 ★）。
@@ -63,8 +66,18 @@ import (
 	"testing"
 )
 
-// agentsMdLineRefMinRefs 是带锚引用的数量下限（★ 当前 27 处 ★）。
-const agentsMdLineRefMinRefs = 20
+// agentsMdLineRefMinAnchored 是**累计**带锚引用的下限（★ 当前 27 处 ★）。
+//
+// ★ 为什么不用「主档里带锚引用数」当下限：★
+// ★ **归档会把引用搬出主档**（★ 本轮归档 L221 ⇒ 主档受扫引用 **27 ⇒ 17** ★）★
+// ⇒ ⇒ ★ 一个**固定的主档下限** ⇒ ★ 每归档一轮就会误报一次（★ 本轮就误报了一次 ★）★
+// ⇒ ⇒ ★ 改成「**主档 ＋ 归档档**里带锚引用的**累计数**」★
+// ⇒ ⇒ ★ 归档**搬得走**引用、★ 但搬不走**锚** ★ ★
+// ⇒ ⇒ ★ 这才是「本车道补的锚不许随归档消失」的可判定形式 ★ ★
+//
+// ★ 而「每处引用都必须带锚」（★ C4 ★）**仍然只对主档生效** ★
+// ⇒ 归档档里那些**历史快照**的老引用（★ 大多没锚 ★）**不受** C4 约束 ★
+const agentsMdLineRefMinAnchored = 27
 
 // agentsMdLineRefPattern 抽「行号锚」（★ 有没有 `#锚` 都抽 ★）。
 //
@@ -356,8 +369,21 @@ func TestAgentsMdLineRefsAreCompositeAnchored(t *testing.T) {
 		}
 	}
 	t.Logf("台账行号引用读数：共 %d 处、**带复合锚** %d 处", len(refs), anchored)
-	if anchored < agentsMdLineRefMinRefs {
-		t.Errorf("带复合锚的引用只有 %d 处（下限 %d）⇒ ★ 抽取器退化了 ★", anchored, agentsMdLineRefMinRefs)
+	// ★ C1：抽取器不许退化（★ 口径是**累计**的：★ 主档 ＋ 归档档 ★）★
+	arcAnchored := 0
+	if ab, err := os.ReadFile(filepath.Join(root, "AGENTS-archive-20261031.md")); err == nil {
+		for _, r := range extractAgentsMdLineRefs(string(ab)) {
+			if r.Anchor != "" {
+				arcAnchored++
+			}
+		}
+	}
+	total := anchored + arcAnchored
+	t.Logf("★ 累计带锚引用：主档 %d ＋ 归档档 %d ＝ **%d**（★ 下限 %d ★）",
+		anchored, arcAnchored, total, agentsMdLineRefMinAnchored)
+	if total < agentsMdLineRefMinAnchored {
+		t.Errorf("累计带锚引用只有 %d 处（主档 %d ＋ 归档档 %d、★ 下限 %d）⇒ ★ 抽取器退化了 ★",
+			total, anchored, arcAnchored, agentsMdLineRefMinAnchored)
 	}
 	for _, v := range agentsMdLineRefJudge(refs, root) {
 		t.Errorf("台账行号引用违例：%s", v)
