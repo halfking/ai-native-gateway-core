@@ -6727,6 +6727,33 @@ func main() {
 			sessionProjectBackfillWorker.Start(context.Background())
 			defer sessionProjectBackfillWorker.Stop()
 
+			// 2026-12-01（L267）：本地推理服务自动感知 worker ——
+			// 周期扫描本机（本容器）可达的候选端点，认出跑着的是哪种本地
+			// 推理运行时（ollama / llama.cpp / LM Studio / vLLM / MLX），
+			// 把认出来的**幂等**注册成 kind='local' 供应商，并触发既有的
+			// 模型发现管线 ⇒ 本地模型直接进供应商、可路由。
+			//
+			// ★ 为什么放在 bg 而不是 discovery：discovery 扫的是**已有供应商**
+			//   的模型清单；「有没有供应商」这件事此前**没人管**。
+			// ★ 加密用 admin handler 的同一把尺子（EncryptCredentialBytes），
+			//   不另立一份加密实现。
+			if settings.GetPlatformBool("local_service.autoscan_enabled", true) {
+				var localEnc func([]byte) (string, error)
+				if adminHandler != nil {
+					localEnc = adminHandler.EncryptCredentialBytes
+				}
+				var localTrigger func(context.Context, int) error
+				if discoverySvc != nil {
+					localTrigger = func(ctx context.Context, providerID int) error {
+						return discoverySvc.RunOnce(ctx, providerID)
+					}
+				}
+				localServiceWorker := bg.NewLocalServiceWorker(dbConn.Pool(),
+					bg.LocalServiceOptionsFromSettings(localEnc, localTrigger))
+				localServiceWorker.Start(context.Background())
+				defer localServiceWorker.Stop()
+			}
+
 			// v2.1: FeedbackAnalyzer — daily worker that generates
 			// tuning_proposals from tuning_signals. Skipped in data-plane
 			// mode to avoid write load on the secondary instance.
