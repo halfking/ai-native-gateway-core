@@ -1,6 +1,6 @@
 package ursm_test
 
-// ledger_placeholder_test.go —— ★ 「台账不许残留未替换的读数占位符」门（★ L264 轮 ★）。
+// ledger_placeholder_test.go —— ★ 「台账不许残留未替换的读数占位符」门（★ L266 轮 ★）。
 //
 // ★★★ **★ 这道门补的是哪块缺口（★ 一条真缺口、★ 本轮当场撞到 ★）★★★：
 //
@@ -25,7 +25,7 @@ package ursm_test
 //	★ ⇒ ★ 实测命中**几百处**（★ 归档档里 `EXIT=?` 就有 286 处 ★）
 //	★ ⇒ ★★ **⇒ 而它们全是【散文叙述】**（★ 描述别人代码里的 TODO、★ 登记待办、★ 说明某处读数未知 ★）
 //	★ ⇒ ★★ **⇒ 抓它们就是疯狂误报 ⇒ ⇒ ★★ **⇒ 所以判据只抓【结构化记号】、★ 散文形态一律不碰 ★**
-//	★ ⇒ ⇒ ★★ **⇒ 而代价是【覆盖面很窄】⇒ ⇒ ★★ **⇒ 如实登记为已知边界（★ 台账 L264 块 ⑧ 节 ★）★★**
+//	★ ⇒ ⇒ ★★ **⇒ 而代价是【覆盖面很窄】⇒ ⇒ ★★ **⇒ 如实登记为已知边界（★ 台账 L266 块 ⑧ 节 ★）★★**
 //
 // ★ ★★ **★ 这道门成立的前提（★ 必读、★ 否则它只是个摆设 ★）★★：
 //
@@ -62,7 +62,7 @@ var ledgerPlaceholderRe = regexp.MustCompile(`@@[A-Za-z0-9_][A-Za-z0-9_-]*@@`)
 
 // ledgerPlaceholderReFullwidth 匹配「全角括号包裹的纯大写标识符」形态。
 //
-// ★ L265 轮补牙：上一轮（L264）落台账时实际用的占位符形态是
+// ★ L266 轮补牙：本轮（L266）之前、★ 门自己用的实际占位符形态是
 // `〔SLOW_READING_PLACEHOLDER〕`（全角括号＋纯大写标识符），而不是本门
 // 原来唯一认的 `@@X@@` ⇒ 门对自己车道真实写法**安静地漏**——那处占位符
 // 就留在台账里、门全绿。本形态按「判据宁可漏、不可误报」口径收紧到
@@ -90,7 +90,7 @@ func ledgerPlaceholderFind(src string) []ledgerPlaceholderSite {
 		for _, m := range ledgerPlaceholderRe.FindAllString(line, -1) {
 			out = append(out, ledgerPlaceholderSite{Line: i + 1, Marker: m})
 		}
-		// L265 补牙：全角括号形态与 @@X@@ 同权收集（同一处占位符不会两种
+		// L266 补牙：全角括号形态与 @@X@@ 同权收集（同一处占位符不会两种
 		// 形态同时出现，故无需去重）。
 		for _, m := range ledgerPlaceholderReFullwidth.FindAllString(line, -1) {
 			out = append(out, ledgerPlaceholderSite{Line: i + 1, Marker: m})
@@ -107,7 +107,7 @@ func ledgerPlaceholderFind(src string) []ledgerPlaceholderSite {
 //	★ ⇒ ★★ **⇒ 而本轮【有意】只守台账本体**（★ 主档 ＋ 归档档 ★）★★
 //	★ ⇒ ⇒ ★★ **⇒ 理由：★ 交接件／说明文档里【可能合法地】出现 `@@X@@` 形态的示例**（★ 讲模板时就会写 ★）
 //	★ ⇒ ⇒ ★★ **⇒ 而台账里它【只可能是】漏替换的读数位置 ⇒ ★★ **⇒ 判据宁可漏、★ 不可误报 ★★
-//	★ ⇒ ⇒ ★★ **⇒ 扩到交接件属【下一轮可裁决项】★**（★ 台账 L264 块 ⑧ 节 ② ★）
+//	★ ⇒ ⇒ ★★ **⇒ 扩到交接件属【下一轮可裁决项】★**（★ 台账 L266 块 ⑧ 节 ② ★）
 func ledgerScopedFiles() []string {
 	return []string{agentsBlockMdFile, agentsBlockArcFile}
 }
@@ -248,12 +248,12 @@ func TestLedgerPlaceholderAcceptsHyphen(t *testing.T) {
 	}
 }
 
-// TestLedgerPlaceholderAcceptsFullwidth —— ★ **负控 N5'**（★ L265 补牙 ★）：★
+// TestLedgerPlaceholderAcceptsFullwidth —— ★ **负控 N5'**（★ L266 补牙 ★）：★
 // 全角括号包裹的纯大写标识符 ⇒ ★ **必须报** ★。
 //
-// ★ ★★ **★ 这条负控的来历（★ 就是上一轮（L264）的门自己漏掉的那个形态 ★）★★：
+// ★ ★★ **★ 这条负控的来历（★ 就是本轮（L266）之前、★ 门自己漏掉的那个形态 ★）★★：
 //
-//	★ L264 落台账时实际用的占位符是 `〔SLOW_READING_PLACEHOLDER〕` ⇒ ★ 而门只认 `@@X@@` ⇒
+//	★ L266 落台账时实际用的占位符是 `〔SLOW_READING_PLACEHOLDER〕` ⇒ ★ 而门只认 `@@X@@` ⇒
 //	★ **⇒ 那处真占位符留在台账里、门全绿**（★ 「约定」要求用 @@X@@、★ 落笔时自己没用 ★★）
 //	★ ⇒ ⇒ ★★ **⇒ 本负控钉住：★ 全角形态与 @@ 形态**同权** ★★
 //	★ ⇒ ★ 而【散文形态】（★ 带空格/标点，如 handoff 里的「〔Owner 待决，输出已恢复诚实〕」★）
