@@ -135,7 +135,7 @@ function suggestion(over: Partial<TaskProfileSuggestion> = {}): TaskProfileSugge
 }
 
 /**
- * handler.go:293-298 的四键信封。
+ * taskprofile/handler.go:293-298 的四键信封。
  * ★ 默认这份 stat 是**未达阈值**的（total 10 但 rate 0.20），
  *   因此默认的 `suggestion()`（tier-b / registry / 0.75）与它**自洽** ——
  *   ★ 夹具必须自身可信，否则「解包通过」证明不了任何事。
@@ -180,7 +180,7 @@ function retype(obj: Record<string, unknown>, key: string, value: unknown): Reco
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe('修正统计 · 常量', () => {
-  it('路径是 corrections/stats（handler.go:131）', () => {
+  it('路径是 corrections/stats（taskprofile/handler.go:131）', () => {
     expect(TASK_TYPE_CORRECTION_STATS_PATH).toBe('/api/admin/task-profile/corrections/stats')
   })
 
@@ -216,31 +216,31 @@ describe('修正统计 · 常量', () => {
     for (const k of TASK_TYPE_CORRECTION_NULLABLE_KEYS) expect(TASK_TYPE_CORRECTION_KEYS).toContain(k)
   })
 
-  it('建议置信度是 0.75（handler.go:290）', () => {
+  it('建议置信度是 0.75（taskprofile/handler.go:290）', () => {
     expect(CORRECTION_STATS_SUGGEST_CONFIDENCE).toBe(0.75)
   })
 
-  it('since_days 下界是 1（handler.go:258）', () => {
+  it('since_days 下界是 1（taskprofile/handler.go:258）', () => {
     expect(CORRECTION_STATS_SINCE_DAYS_MIN).toBe(1)
   })
 
-  it('since_days 上界是 365（handler.go:258）', () => {
+  it('since_days 上界是 365（taskprofile/handler.go:258）', () => {
     expect(CORRECTION_STATS_SINCE_DAYS_MAX).toBe(365)
   })
 
-  it('recent_limit 下界是 1（handler.go:267）', () => {
+  it('recent_limit 下界是 1（taskprofile/handler.go:267）', () => {
     expect(CORRECTION_STATS_RECENT_LIMIT_MIN).toBe(1)
   })
 
-  it('recent_limit 上界是 500（handler.go:267）', () => {
+  it('recent_limit 上界是 500（taskprofile/handler.go:267）', () => {
     expect(CORRECTION_STATS_RECENT_LIMIT_MAX).toBe(500)
   })
 
-  it('缺省 since_days 是 30（handler.go:254）', () => {
+  it('缺省 since_days 是 30（taskprofile/handler.go:254）', () => {
     expect(CORRECTION_STATS_DEFAULT_SINCE_DAYS).toBe(30)
   })
 
-  it('缺省 recent_limit 是 100（handler.go:263）', () => {
+  it('缺省 recent_limit 是 100（taskprofile/handler.go:263）', () => {
     expect(CORRECTION_STATS_DEFAULT_RECENT_LIMIT).toBe(100)
   })
 
