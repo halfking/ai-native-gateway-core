@@ -175,7 +175,7 @@ export const ACTION_OPTIONAL_KEYS = [
 export const REQUEST_ACTIONS_KEYS = ['request_id', 'actions', 'count'] as const
 
 /**
- * `internal/liveactions/liveactions.go:48-74` 里已知的 Action 取值（**仅供展示分组**）。
+ * `internal/liveactions/liveactions.go:48-74` 里已知的 `Action` 取值（**仅供展示分组**）。
  * ★★ 绝**不是**封闭枚举：后端 `decodeStoredAction` 只判 `!= ""`。
  */
 export const KNOWN_ACTIONS = [

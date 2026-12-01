@@ -39,7 +39,7 @@ import {
 //       ⇒ 为什么没被发现：本文件**一个判据文件都没有**，而那个 27 KB 的判据在孤儿模块上。
 //
 //   (2) ★★★ **`events` 被声明成 `NodeRecoveryEvent[] | null`。**
-//       后端 `admin/node_health.go:167-169` 显式 `if events == nil { events = []nodeRecoveryEvent{} }`
+//       后端 `admin/node_health.go:167-169` 显式 `if events == nil { events = []`nodeRecoveryEvent`{} }`
 //       ⇒ **恒为数组，0 条是 `[]` 不是 `null`** ⇒ 旧的 `resp.events ?? []` 是对不存在情况的防御。
 //
 // ⇒ ⇒ ★★★ **本批的处理不是「把孤儿接上」，也不是「删掉其中一份」**，

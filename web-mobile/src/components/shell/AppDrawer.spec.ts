@@ -382,7 +382,7 @@ describe('navItemsFor', () => {
       //     也没有泄漏面。
       'sliding-window',
       // ★★ 2026-10-14 第一百二十批：订阅档
-      //   （`licensing/admin_api.go:33` `func RegisterModuleRoutes`，
+      //   （`licensing/admin_api.go:33` `func `RegisterModuleRoutes``，
       //   走 **echo group**：`cmd/gateway/main.go:7188`
       //   `adminGroup := e.Group("/api/admin", requireSuperAdmin)`）
       //   ★★★★ **权限档第四类**：前三席的超管限制各有各的理由

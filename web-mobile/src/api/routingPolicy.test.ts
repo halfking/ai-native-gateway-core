@@ -84,7 +84,7 @@ function scoringWeights(
   }
 }
 
-/** featuredModel（`admin/routing.go:4075-4080`）。 */
+/** `featuredModel`（`admin/routing.go:4075-4080`）。 */
 function featuredModel(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     name: 'gpt-4o',

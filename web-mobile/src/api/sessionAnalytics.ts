@@ -142,7 +142,7 @@ export function fetchAnalyticsClients(
 }
 
 /**
- * ★ 后端 `writeJSON(w, 200, &ClientAnalyticsListResponse{…})`（session_analytics_clients.go:203-208）
+ * ★ 后端 `writeJSON(w, 200, &`ClientAnalyticsListResponse`{…})`（session_analytics_clients.go:203-208）
  * ⇒ 响应键是 **`clients`**，另有 `total/limit/offset/refreshed_at`。
  * 形状不符**抛错**，绝不当成空清单返回。
  */
@@ -174,7 +174,7 @@ export function fetchAnalyticsTasks(
 }
 
 /**
- * ★ 后端 `writeJSON(w, 200, &TaskAnalyticsListResponse{…})`（session_analytics_tasks.go:191-197）
+ * ★ 后端 `writeJSON(w, 200, &`TaskAnalyticsListResponse`{…})`（session_analytics_tasks.go:191-197）
  * ⇒ 响应键是 **`tasks`**。
  * ★★ 与 clients 的键**不同名**（`clients` vs `tasks`），且默认值也不同（cost vs sessions）。
  */

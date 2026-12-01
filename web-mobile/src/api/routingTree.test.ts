@@ -52,7 +52,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** ★ 逐字照抄 admin/routing.go:2297-2313 的 credentialEntry。 */
+/** ★ 逐字照抄 admin/routing.go:2297-2313 的 `credentialEntry`。 */
 function cred(over: Record<string, unknown> = {}) {
   return {
     credential_id: 9,

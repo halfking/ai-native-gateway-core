@@ -42,14 +42,14 @@ import {
  *    不是库里的值。不复刻就没有任何办法判断一个数字的来源。
  *
  * 后端逐条对应：
- *   maas/model_rates.go:11-36   AdminModelRateRow（指针字段**无** omitempty）
- *   maas/model_rates.go:39-42   AdminModelRatesResponse = {settings, items}
- *   maas/model_rates.go:69-154  ListAdminModelRates（**无 LIMIT**、只列 active）
- *   maas/rates.go:28-33         normalizeDiscount（`d<=0 || d>1 ⇒ 1`）
- *   maas/rates.go:36-41         applyDiscount（`ceil(base*disc)`）
- *   maas/rates.go:42-70         globalEffective（**七维回落链不同**）
- *   maas/rates.go:96-102        effectiveModelRates 的 pick（`manual && val!=nil && *val>0`）
- *   maas/rates.go:119-122       storedIsManual（七个 manual 的**或**）
+ *   maas/model_rates.go:11-36   `AdminModelRateRow`（指针字段**无** omitempty）
+ *   maas/model_rates.go:39-42   `AdminModelRatesResponse` = {settings, items}
+ *   maas/model_rates.go:69-154  `ListAdminModelRates`（**无 LIMIT**、只列 active）
+ *   maas/rates.go:28-33         `normalizeDiscount`（`d<=0 || d>1 ⇒ 1`）
+ *   maas/rates.go:36-41         `applyDiscount`（`ceil(base*disc)`）
+ *   maas/rates.go:42-70         `globalEffective`（**七维回落链不同**）
+ *   maas/rates.go:96-102        `effectiveModelRates` 的 pick（`manual && val!=nil && *val>0`）
+ *   maas/rates.go:119-122       `storedIsManual`（七个 manual 的**或**）
  *   maas_handlers.go:96         writeJSON(w, 200, resp)
  */
 

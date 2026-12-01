@@ -42,13 +42,13 @@ import {
  *   admin/handler.go:926-927      两条注册都是 h.superAdmin(...)
  *   admin/tenants.go:145          sub = SplitN(path,"/",2) 的尾部
  *   admin/tenants.go:145-176      路由分派 + unknown sub-resource 404
- *   admin/tenants.go:213-215      isModelPoliciesSubResource（2026-06-23 修）
+ *   admin/tenants.go:213-215      `isModelPoliciesSubResource`（2026-06-23 修）
  *   admin/tenants.go:288-296      usageCtx 独立 1.5s 预算（主查询 5s）
- *   admin/tenants.go:305-338      attachTenantUsage7d 失败只 slog 然后 return
+ *   admin/tenants.go:305-338      `attachTenantUsage7d` 失败只 slog 然后 return
  *   admin/tenants.go:~40          tenantInfo（7 个 omitempty 聚合键）
  *   admin/tenants.go:~79-110      stats totals：usage_ledger vs logsTable 双源
  *   admin/tenants.go:~198-215     daily 用 generate_series 补零 + Asia/Shanghai
- *   admin/users.go:21-32          userInfo（last_login_at 无 omitempty）
+ *   admin/users.go:21-32          `userInfo`（last_login_at 无 omitempty）
  */
 
 const fetchMock = vi.fn()
