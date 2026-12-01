@@ -2068,6 +2068,12 @@ var vapeurClaudeStreamUnblock1009 []byte
 //go:embed embeddata/startup/1009_vapeur_claude_stream_unblock.down.sql
 var vapeurClaudeStreamUnblock1009Down []byte
 
+//go:embed embeddata/startup/1010_vapeur_gemini_protocol.sql
+var vapeurGeminiProtocol1010 []byte
+
+//go:embed embeddata/startup/1010_vapeur_gemini_protocol.down.sql
+var vapeurGeminiProtocol1010Down []byte
+
 //go:embed embeddata/startup/983_request_metrics.sql
 var requestMetrics983 []byte
 
@@ -2960,6 +2966,10 @@ var embeddedSQLFiles = map[string][]byte{
 	//   ④ StartupFiles 上游已做、⑤ 清单上游已做、⑥ 通道腿本轮补。
 	"startup/1009_vapeur_claude_stream_unblock.sql":      vapeurClaudeStreamUnblock1009,
 	"startup/1009_vapeur_claude_stream_unblock.down.sql": vapeurClaudeStreamUnblock1009Down,
+	// ★ 2026-12-01 迁移 1010：vapeur gemini 协议支持
+	//   为 vapeur adaptive_allowed 添加 gemini-generate，修复 gemini 模型协议适配
+	"startup/1010_vapeur_gemini_protocol.sql":      vapeurGeminiProtocol1010,
+	"startup/1010_vapeur_gemini_protocol.down.sql": vapeurGeminiProtocol1010Down,
 	// ★ 2026-11-28 42P01 根残留清理轮代上游收口：1357e62917（W4.3 渠道商车道轮）
 	//   为 492 加了 go:embed 变量与 StartupFiles 条目，但漏了本 map 条目
 	//   （五点同步的第 2 点半缺）⇒ setupSQLDir 物化不出 492 ⇒

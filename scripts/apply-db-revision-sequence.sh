@@ -3080,6 +3080,10 @@ files=(
   #   ★ 本迁移是多语句（UPDATE ＋ COMMENT）★ ⇒ L253 轮按 1007／1008 同款补了事务包裹
   #     （BEGIN; … COMMIT; ＋ 锁守卫）★ 与本通道腿同笔落盘 ★
   "$ROOT_DIR/sql/migrations/startup/1009_vapeur_claude_stream_unblock.sql"
+  # ★ 2026-12-01 迁移 1010：vapeur gemini 协议支持
+  #   vapeur adaptive_allowed 配置缺少 gemini-generate，导致 gemini 模型回退到
+  #   openai-completions（不兼容）。本迁移添加 gemini-generate 到允许列表。
+  "$ROOT_DIR/sql/migrations/startup/1010_vapeur_gemini_protocol.sql"
 )
 
 
