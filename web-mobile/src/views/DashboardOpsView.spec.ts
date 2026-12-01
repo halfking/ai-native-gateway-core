@@ -237,7 +237,7 @@ const DRILL_FULL = {
   items: [{ key: 'gpt-4o', requests: 8, tokens: 1200, credits: 40, cost_usd: 1.25 }],
 }
 
-/** ★ 命中缓存：多了 source:"redis"（board.go:187）。 */
+/** ★ 命中缓存：多了 source:"redis"（admin/dashboard_board.go:187）。 */
 const DRILL_CACHED = { ...DRILL_FULL, source: 'redis' }
 
 beforeEach(() => {
@@ -523,7 +523,7 @@ describe('DashboardOpsView ④⑤ drill 的条件键与 days 口径', () => {
     expect(drillMock).not.toHaveBeenCalled()
   })
 
-  it('board.go:198-202 现算路径无 source 键 ⇒ 说「现算」而不是「来源未知」', async () => {
+  it('admin/dashboard_board.go:198-202 现算路径无 source 键 ⇒ 说「现算」而不是「来源未知」', async () => {
     drillMock.mockResolvedValue(DRILL_FULL)
     const w = await mountView()
     await loadDrill(w)
@@ -536,7 +536,7 @@ describe('DashboardOpsView ④⑤ drill 的条件键与 days 口径', () => {
     expect(sec.text()).not.toContain('来自看板缓存')
   })
 
-  it('board.go:187 命中缓存 ⇒ 说来自缓存', async () => {
+  it('admin/dashboard_board.go:187 命中缓存 ⇒ 说来自缓存', async () => {
     drillMock.mockResolvedValue(DRILL_CACHED)
     const w = await mountView()
     await loadDrill(w)
@@ -553,7 +553,7 @@ describe('DashboardOpsView ④⑤ drill 的条件键与 days 口径', () => {
 
   it('★ drill 的 days 是**独立**输入框，越界回显钳位到 90（不是回落）', async () => {
     // ⚠️ drillDays 与顶部 days 是两个独立 ref：board/error-drill 走 clamp 口径
-    //   （board.go:204-213），信封族走静默回落（types.go:119-148）。
+    //   （admin/dashboard_board.go:204-213），信封族走静默回落（types.go:119-148）。
     //   两者**不可**联动，也不可共用一个回显。
     const w = await mountView()
     // drill 段内三个输入：kind / dimension / days（第 3 个）
