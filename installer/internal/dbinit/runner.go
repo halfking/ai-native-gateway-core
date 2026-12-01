@@ -2245,6 +2245,13 @@ func NewRunner(citusContainer, dbUser, dbName, sqlDir string) *Runner {
 			//   ON CONFLICT 目标逐字配对；全部 IF NOT EXISTS 幂等（真库
 			//   连跑两遍实测绿）。外键依赖 api_keys（既有表）。
 			"1008_billing_system_tables.sql",
+			// 1009 (2026-12-01): vapeur claude stream_mode 解封。迁移 868
+			//   (2026-10-03) 曾将 vapeur claude 绑定置为 non_stream_only
+			//   (依据「上游拒绝流式」)。2026-12-01 211 生产实测 vapeur
+			//   claude-sonnet-5-5 + stream:true ⇒ 200 且 SSE 正常 ⇒ 868
+			//   限制已过期（上游语义升级，与 adaptive-thinking 翻转同族）。
+			//   本迁移将 vapeur claude 绑定改回 both（幂等 IS DISTINCT FROM）。
+			"1009_vapeur_claude_stream_unblock.sql",
 		},
 	}
 }
