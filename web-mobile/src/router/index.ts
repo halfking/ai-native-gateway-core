@@ -931,7 +931,7 @@ const routes: RouteRecordRaw[] = [
     //   ★★★ 'admin' 档，**两条独立理由**：
     //   （甲）**不过度限制到 super_admin**：载荷是纯平台基础设施事实
     //         （data_lifecycle_storage.go 整个文件零 tenant 命中）⇒ 不含任何租户数据；
-    //   （乙）**但需要 admin**：`admin(...)` 是 handler.go:925 的局部别名 `admin := h.admin`，
+    //   （乙）**但需要 admin**：`admin(...)` 是 admin/handler.go:925 的局部别名 `admin := h.admin`，
     //         而 h.admin = AdminMiddleware **无角色下限** + supportedRole 接受 "user"
     //         ⇒ 任何已认证的普通用户都能调 ⇒ 客户端要补的正是**角色下限**。
     path: '/data-lifecycle-storage',
