@@ -12,8 +12,10 @@
      ⇒ ★ body 末尾**自带**换行与**不带**换行**长得不一样** ⇒ ★ 解析必须**无条件**
      在 body 之后多消费一个字节 ★★
 
-★ 本探针用 `git ls-tree` ＋ `git cat-file --batch`（**一次性喂全部、读全量**）⇒ ★ 慢但**零竞态** ★
-  （★ 全量约 10 分钟 ⇒ ★ 属**本地工具**、★ 不是 CI 门 ★）
+★ 本探针用 `git cat-file --batch-check`（★ 判存在 ★）＋ `git cat-file --batch`
+  （★ 取行数、★ **一次性喂全部、读全量** ★）⇒ ★ **零竞态** ★
+  （★ L254 轮那版用 `ls-tree` ⇒ ★ 全量约 **10 分钟** ★；★ 换成 batch-check ⇒ ★ 全量约 **26 秒** ★
+   ★ ⇒ ★ **快 23 倍** ⇒ ★ 这就是「它能进 CI 快门预算」的**前置** ★）
 
 
 目标：在 **docs 每份文件的快照树**（= 它最后一次被改的那笔提交）上，
@@ -102,21 +104,32 @@ def main():
 
     print(f"★ 文档 {len(rows)} 份 ／ 引用 {total_refs} 处 ／ 唯一快照树 {len(per_sha)} 棵", file=sys.stderr)
 
-    # ② 每棵树一次 ls-tree 拿候选路径的 blob
+    # ② 判存在：`git cat-file --batch-check`（★ 只认 **blob** ★）
+    #
+    # ★ ★★ 为什么不用 `git ls-tree`（★ L254 轮那版 ★）★★
+    #   `ls-tree` 要**每棵树跑一次**（★ 1,050 棵 ⇒ ★ 全量约 10 分钟 ★）
+    #   ⇒ ★ 换成 `batch-check` 一次批量问完 ⇒ ★ **全量约 26 秒（★ 快 23 倍 ★）** ★★
+    # ★ ⇒ ★ 这就是「它能进 CI 快门预算」的**前置**（★ 而 Go 侧的门化是下一步 ★）★★
+    #
+    # ★ ⚠️ **两条硬约束**（★ 踩过、★ 写死在这里 ★）★★
+    #   ① **只认 `blob`**：★ 目录路径在 batch-check 里回的是 **tree** ★
+    #      ⇒ ★ 若把 tree 当「文件存在」⇒ ★ 候选路径命中目录后就**不再试后面的候选** ★
+    #      ⇒ ★ 目录的 size（★ 字节数 ★）被当成行数 ⇒ ★ **大批假越界** ★★
+    #   ② **只向 `--batch` 问【已判存在】的 pair**：★ git 对**不存在的路径**
+    #      在 `--batch` 下的输出**不可预期** ⇒ ★ 混进去会让**后面所有 pair 错位** ★★
     blob_of = {}      # (sha, path) -> blob sha
-    for i, (sha, paths) in enumerate(sorted(per_sha.items())):
-        plist = sorted(paths)
-        for j in range(0, len(plist), 200):
-            chunk = plist[j:j + 200]
-            r = git('ls-tree', sha, '--', *chunk)
-            for line in r.stdout.split('\n'):
-                if not line.strip():
-                    continue
-                meta, path = line.split('\t', 1)
-                _mode, _type, blob = meta.split()
-                blob_of[(sha, path)] = blob
-        if (i + 1) % 100 == 0:
-            print(f"  ★ ls-tree 进度 {i+1}/{len(per_sha)}", file=sys.stderr)
+    all_pairs = sorted({(sha, p) for sha, ps in per_sha.items() for p in ps})
+    for i in range(0, len(all_pairs), 2000):
+        chunk = all_pairs[i:i + 2000]
+        payload = ''.join(f'{sha}:{path}\n' for sha, path in chunk).encode()
+        r = subprocess.run(['git', 'cat-file', '--batch-check'], cwd=REPO,
+                           input=payload, capture_output=True)
+        for (sha, path), line in zip(chunk, r.stdout.decode('utf-8', 'replace').split('\n')):
+            f = line.split()
+            if len(f) >= 3 and f[1] == 'blob':     # ★ 只认 blob、★ 目录（tree）不算 ★
+                blob_of[(sha, path)] = f[0]
+        if (i // 2000) % 5 == 0:
+            print(f"  ★ batch-check 进度 {i}/{len(all_pairs)}", file=sys.stderr)
 
     # ③ 批量取 blob 内容算行数（★ 分批 communicate：★ 一次性写满管道会死锁 ★）
     need = sorted({(d['sha'], c) for d in docs_refs for c in d['cands']
