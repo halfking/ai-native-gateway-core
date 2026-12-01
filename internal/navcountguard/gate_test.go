@@ -31,6 +31,7 @@ package navcountguard_test
 //	★ 另有一道包内负控（★ `selfcheck_test.go` ★）证明「跨口径对拍自证」有牙齿 ★。
 
 import (
+	"flag"
 	"os"
 	"path/filepath"
 	"strings"
@@ -117,15 +118,30 @@ func TestNavCountGateFailsClosedOnMissingLock(t *testing.T) {
 	t.Logf("★ 负控②命中：%v", err)
 }
 
+// navcountDumpFile 是【跨语言对拍】的输出路径（★ 用命令行 flag、★ 不用 env ★）。
+//
+// ★★ **为什么不用 env（★ 本轮实测撞到的一条纪律 ★）★★
+//
+//	★ 仓内有一道 env 登记门（★ `scripts/ursmcheck/pg_test_env_registry.tsv` ★）
+//	  ⇒ ★ 它要求「测试文件里读到的每个 env」都要被登记、★ 还要说清它属于哪一类 ★
+//	  （★ 整体 DSN／专用 DSN／隔离／危险／拼装 ★）★
+//	★ 而本文件读的那个 env **压根不是 DSN**（★ 它是一个 dump 文件的路径 ★）
+//	  ⇒ ★ 要么去登记册里给它编一个类（★ 骗人 ★）、★ 要么【换个形态】 ★
+//	★ ⇒ ⇒ 【换形态】：★ 改成 `go test -navcount-dump=<路径>` 的**命令行 flag** ★
+//	  ⇒ ★ ⇒ **一个 env 都不读** ⇒ ⇒ ⇒ 连登记都不需要 ⇒ ⇒ ⇒ 少一个 env、★ 少一道登记 ★
+//	  （★ 而 Go 的 testing 包允许在测试里注册自定义 flag ★）
+var navcountDumpFile = flag.String("navcount-dump", "",
+	"★ 把命中集 dump 写到该文件（★ 供 scripts/checks/navcount-crosslang-compare.sh 对拍 ★）")
+
 // TestNavCountCrossLangDump —— 维护期工具：★ 把 Go 侧的命中集写到文件 ★
 //
-// ★ 它**不是门**（★ 设了环境变量才跑 ★）★ —— 它的用途是给
+// ★ 它**不是门**（★ 给了 `-navcount-dump` 才跑 ★）★ —— 它的用途是给
 // ★ `scripts/checks/navcount-crosslang-compare.sh` 提供**对拍的另一半** ★
 // ★ ⇒ ★ 办法：`bash scripts/checks/navcount-crosslang-compare.sh` ★
 func TestNavCountCrossLangDump(t *testing.T) {
-	out := os.Getenv("NAVCOUNT_DUMP_FILE")
+	out := *navcountDumpFile
 	if out == "" {
-		t.Skip("未设置 NAVCOUNT_DUMP_FILE ⇒ 跳过（★ 这是维护期工具、★ 不是门 ★）")
+		t.Skip("未给 -navcount-dump ⇒ 跳过（★ 这是维护期工具、★ 不是门 ★）")
 	}
 	root := repoRoot(t)
 	lock, err := navcountguard.LoadLock(root)
