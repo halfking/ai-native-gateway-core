@@ -29,7 +29,16 @@ func FernetKeyFromSecret(secretKey, explicit string) ([]byte, error) {
 		raw, err = base64.RawURLEncoding.DecodeString(key)
 	}
 	if err != nil {
-		return nil, err
+		// 2026-12-01 本地排查轮：运营者粘贴标准 base64（含 '+'/'/'）的 32 字节
+		// 密钥时，上面两步 URL-safe 解码双双失败，fernet 分支从此静默失效——
+		// 网关照常启动、legacy-Fernet 凭据全部 decrypt unknown format，只有一条
+		// 启动 WARN 可循。标准字母表兜底一步：URL-safe 与标准字母表解码到同一
+		// 32 字节时结果二进制相同，不会引入歧义（'+'/'-' 与 '/'/'_' 不会同时
+		// 出现在一个合法串里）。
+		raw, err = base64.StdEncoding.DecodeString(key)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if len(raw) != 32 {
 		return nil, fmt.Errorf("invalid fernet key length %d", len(raw))

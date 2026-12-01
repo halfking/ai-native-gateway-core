@@ -959,6 +959,8 @@ func (e *Executor) executeAnthropic(
 	// compressed body is actually sent even when maxRetries==0. Mirrors the
 	// executor_chat.go ctxLenRecoveryRetry mechanism.
 	ctxLenRecoveryRetry := false
+	// A3 闸门 2（2026-12-01）：anthropic 腿的协议回退预算（每请求至多一次）。
+	protocolFallbackDone := false
 	var lastErr error // 2026-07-03 (Bug #N extension): preserve last error for "exhausted retries"
 	for attempt := 0; attempt <= maxRetries; attempt++ {
 		// 2026-09-01 fix: if the previous iteration succeeded in context-length
@@ -1028,6 +1030,27 @@ func (e *Executor) executeAnthropic(
 			}
 		}
 		lastErr = tryErr // 2026-07-03 (Bug #N extension): save for "exhausted retries"
+		// A3 闸门 2（2026-12-01）：Once 已判定「上游拒绝该协议」并记了负向记忆。
+		// 在这里把候选改写到基协议，把客户端原始请求体交回 chat 腿重试一次。
+		// 与 chat 腿同款守门：每请求至多一次；重试耗的准入桶由
+		// meterExtraUpstreamCall 补记。基协议腿的响应形状由 executeOpenAI 的
+		// 既有转换器兜住（ClientProtocol==anthropic-messages 的 Q3/SSE 转换）。
+		if _, ok := tryErr.(*anthropicProtocolFallbackError); ok {
+			if protocolFallbackDone || len(sourceBody) == 0 {
+				return nil, tryErr
+			}
+			protocolFallbackDone = true
+			cand.Protocol = providercatalog.ProtocolOpenAICompletions
+			slog.Warn("anthropic leg handing off to base protocol executor",
+				"request_id", params.RequestID,
+				"provider_id", cand.ProviderID,
+				"credential_id", cand.CredentialID,
+				"raw_model", cand.RawModel,
+				"base_protocol", providercatalog.ProtocolOpenAICompletions,
+			)
+			meterExtraUpstreamCall(params)
+			return e.executeOpenAI(params, cand, maxRetries, tTotal, fpLease)
+		}
 		if _, ok := tryErr.(*retryableError); !ok {
 			return nil, tryErr
 		}
@@ -1332,6 +1355,53 @@ func (e *Executor) executeAnthropicOnce(
 		e.logUpstreamResponse(params, diagnosticProtocol(cand.Protocol, "anthropic-messages"), body)
 		e.recordAttemptUsage(callAttempt, reconciliation.ParseUsageEvidence(body, cand.Protocol), body, reconciliation.ResponseEndpoint(resp))
 		errKind := errorsx.ClassifyErrorWithBody(resp.StatusCode, body)
+
+		// A3 闸门 2（2026-12-01）：anthropic 腿的协议回退。chat 腿在
+		// executor_chat.go 已有同款（负向记忆 + 基协议重试），但 adaptive
+		// 候选被消解成 anthropic-messages 后打在不暴露 /v1/messages 的聚合
+		// 中转上时，这条腿既不记负向记忆也不回退——每个请求都会在同一个
+		// 404 上终态失败，且 resolveAdaptiveProtocols 的前置降级永远学不到
+		// 这个 (provider, model, protocol) 组合。守门四条与 chat 腿同口径
+		// （缺一不可）：
+		//  · cand.Protocol != 基协议 —— 基协议无回退空间
+		//  · isProtocolUnsupportedError —— 上游明确拒绝该协议（404/400/405
+		//    + unsupported/not found 关键词；参数形状错误被显式排除）
+		//  · 流式或客户端可被 chat 腿转回 —— 与 chat 腿 ClientProtocol
+		//    守门同款；非流式 openai-responses 客户端不做协议回退（同一
+		//    安全条件的同族结论）
+		//  · 回退必须在 modelNotFound 判定之前 —— 否则 404 "unknown
+		//    endpoint" 会被误读成 model_not_found 换凭据，回退永不发生
+		//
+		// 判定命中：记负向记忆（TTL 24h），返回 typed 信号，由外层
+		// executeAnthropic 换基协议并转 chat 腿重试。
+		// 排除面：分类器已识别出的具体业务 kind（tool_call_id_mismatch、
+		// content_filter 等）不是协议问题——Anthropic 协议直连上游（MiniMax
+		// messages 路径）的业务 400 会带 "not found" 字样，放行会误回退并
+		// 撕掉 4xx 原样透传契约（钉测 TestAnthropicExecutor_4xxPassthrough_
+		// NotTruncated）。关键词表本身与 chat 腿同源，这层排除是 anthropic
+		// 直连形态特有的收紧。
+		if cand.Protocol != providercatalog.ProtocolOpenAICompletions &&
+			(params.IsStream || params.ClientProtocol != providercatalog.ProtocolOpenAIResponses || params.SuppressSuccessWrite) &&
+			errKind != errorsx.KindToolCallIdMismatch &&
+			errKind != errorsx.KindContentFilter &&
+			errKind != errorsx.KindModelNotFound &&
+			errKind != errorsx.KindModelDeprecated &&
+			isProtocolUnsupportedError(cand.Protocol, resp.StatusCode, string(body)) {
+			provider.RecordProtocolUnsupported(cand.ProviderID, cand.RawModel, cand.Protocol, 24*time.Hour)
+			slog.Warn("anthropic upstream protocol unsupported: falling back to base protocol",
+				"request_id", params.RequestID,
+				"provider_id", cand.ProviderID,
+				"credential_id", cand.CredentialID,
+				"raw_model", cand.RawModel,
+				"rejected_protocol", cand.Protocol,
+				"base_protocol", providercatalog.ProtocolOpenAICompletions,
+				"status", resp.StatusCode,
+			)
+			return nil, &anthropicProtocolFallbackError{
+				status: resp.StatusCode,
+				body:   append([]byte(nil), body...),
+			}
+		}
 
 		// 2026-11-09: streaming 路径 400+ 错误专用日志，与 non-streaming 对齐
 		slog.Warn("anthropic streaming upstream error",
