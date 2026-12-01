@@ -27,7 +27,8 @@ export interface LoginResponse {
 
   api_key?: string
   key_prefix?: string
-  message?: string
+  // ★ L227 轮删除了 `message`（★ Go 的成功路径**从不**返回顶层 `message` ★
+  // ★ ⇒ ★ 它是**死声明**；★ 且桌面端**零消费**（★ `LoginModal.vue` 只读 access_token/user/api_key ★）★★
 }
 
 export function getCaptcha() {

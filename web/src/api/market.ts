@@ -79,8 +79,11 @@ export interface MarketCompareRow {
 export interface MarketCompareResp {
   available: boolean
   reason?: string
-  items: MarketCompareRow[]
-  summary: Record<string, number>
+  // ★ L227 轮改可选：★ Go 的 fail-closed 分支（★ `admin/market_compare.go` ★
+  // ★ summary 行迭代失败时 ★）只返回 {available, reason, error}、★ **没有** items/summary ★
+  // ★ ⇒ ★ 声明成必填 ⇒ ★ 运行时**恒 undefined** ★（★ 消费侧已有 `|| []` ／ `|| {}` 防御 ★）★★
+  items?: MarketCompareRow[]
+  summary?: Record<string, number>
 }
 
 export function getAdminMarketCompare(q = '', confidence = '', limit = 200) {

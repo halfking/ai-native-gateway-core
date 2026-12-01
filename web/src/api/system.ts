@@ -5,7 +5,7 @@ import { req } from './_core'
 //
 //  - /api/system/background-tasks — liveness for the discovery, probe,
 //    cycler, recovery, and telemetry background loops
-//  - /api/routing/score-details + /scoring-weights + /manual-priority +
+//  - /api/routing/scoring-weights + /manual-priority +
 //    /featured-models — the model-routing scoring subsystem
 //  - /healthz — liveness/readiness for the proxy itself
 //
@@ -43,31 +43,11 @@ export function getBackgroundTasksStatus() {
   return req<BackgroundTasksStatus>('GET', '/api/system/background-tasks')
 }
 
-// ── Routing: Score Details & Manual Priority ──────────────────────────────
-
-export interface ScoreDetail {
-  credential_id: number
-  provider_id: number
-  provider_name: string
-  raw_model: string
-  manual_priority: number
-  price_in: number
-  price_out: number
-  blended_cost: number
-  active_sessions: number
-  consecutive_failures: number
-  concurrency_limit: number | null
-  currency: string
-  normalized_cost: number
-  session_load: number
-  composite_score: number
-}
-
-export interface ScoreDetailsResponse {
-  model: string
-  weights: ScoringWeights
-  candidates: ScoreDetail[]
-}
+// ── Routing: Manual Priority & Scoring Weights ────────────────────────────
+//
+// ★ L227 轮删除了 `ScoreDetailsResponse`／`ScoreDetail`／`getScoreDetails` ★
+//   （★ 打 `GET /api/routing/score-details`、★ 但**全仓零消费** ★
+//   ★ ⇒ ★ 与移动端同族（★ 已在 L226 轮删除 ★）★ ⇒ ★ 死导出直接删 ★）★
 
 export interface ScoringWeights {
   price: number
@@ -75,10 +55,6 @@ export interface ScoringWeights {
   failure_penalty: number
   default_price_cny: number
   default_price_usd: number
-}
-
-export function getScoreDetails(model: string) {
-  return req<ScoreDetailsResponse>('GET', `/api/routing/score-details?model=${encodeURIComponent(model)}`)
 }
 
 export function updateManualPriority(credentialId: number, modelName: string, priority: number) {

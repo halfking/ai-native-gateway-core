@@ -500,6 +500,18 @@ export interface TableMaintenanceRequest {
   table: string   // 必填
 }
 
+/**
+ * `POST /api/admin/data-lifecycle/storage/tables/{reindex,vacuum,vacuum-full}[-async]` 的回执。
+ *
+ * ★ **一条声明服务六个端点**（★ 三个操作 × 同步/异步两族路由 ★）★
+ * ⇒ ★ 因为 Go 侧**同步路由与异步路由指向同一个 handler**（★ `admin/handler.go` ★
+ *   ★ `/tables/vacuum` 与 `/tables/vacuum-async` 都注册 `handleDataLifecycleTableVacuum` ★）★
+ *   ★ ⇒ ★ 两者返回**同一个** `tableMaintenanceResponse` ★ ⇒ ★ 前端**不该有两份声明** ★
+ *   ★ ⇒ ★ L227 轮把原来的两份（★ `TableMaintenanceResponse` ＋ `TableMaintenanceAsyncResponse` ★）★
+ *   ★   ★ **合并成这一份**（★ Single Source of Truth ★）★★
+ *
+ * `run_id`／`async`／`polling_url` 三个键在 Go 侧带 `omitempty` ⇒ ★ 运行时**可能缺席** ⇒ ★ 声明成可选 ★。
+ */
 export interface TableMaintenanceResponse {
   schema: string
   table: string
@@ -513,6 +525,9 @@ export interface TableMaintenanceResponse {
   reclaimed_pct: number
   started_at: string
   finished_at: string
+  run_id?: string
+  async?: boolean
+  polling_url?: string
 }
 
 export function dataLifecycleTableVacuum(body: TableMaintenanceRequest) {
@@ -529,6 +544,14 @@ export function dataLifecycleTableReindex(body: TableMaintenanceRequest) {
 
 // ── Async maintenance job types (2026-07-13) ──────────────────────
 
+// ★ L227 轮拆分：★ 原来**一份** `AsyncJobResponse` 被**四个**端点共用 ★
+//   （★ `/partitions/drop-async` ＋ 三条 `/tables/*-async` ★）★
+// ⇒ ★ 但它们**返回的形状不同**：★ drop-async 返回 {run_id,status,async,polling_url,message} ★
+//   ★ 而三条 tables-async 返回 `tableMaintenanceResponse`（★ Go 侧 `admin/data_lifecycle_storage.go` ★）★
+//   ★   ★ **它没有 `status` 字段** ⇒ ★ 共用一份声明 ⇒ ★ `status` 对 tables-async **恒 undefined** ★
+// ⇒ ⇒ ★ 一族端点一份声明（★ Canonical ★）⇒ ★ **拆成两份** ★
+
+/** `POST /api/admin/data-lifecycle/partitions/drop-async` 的回执。 */
 export interface AsyncJobResponse {
   run_id: string
   status: string
@@ -547,15 +570,15 @@ export function dataLifecycleDropPartitionAsync(body: { partition_name: string; 
 }
 
 export function dataLifecycleVacuumAsync(body: TableMaintenanceRequest) {
-  return req<AsyncJobResponse>('POST', '/api/admin/data-lifecycle/storage/tables/vacuum-async', body)
+  return req<TableMaintenanceResponse>('POST', '/api/admin/data-lifecycle/storage/tables/vacuum-async', body)
 }
 
 export function dataLifecycleVacuumFullAsync(body: TableMaintenanceRequest) {
-  return req<AsyncJobResponse>('POST', '/api/admin/data-lifecycle/storage/tables/vacuum-full-async', body)
+  return req<TableMaintenanceResponse>('POST', '/api/admin/data-lifecycle/storage/tables/vacuum-full-async', body)
 }
 
 export function dataLifecycleReindexAsync(body: TableMaintenanceRequest) {
-  return req<AsyncJobResponse>('POST', '/api/admin/data-lifecycle/storage/tables/reindex-async', body)
+  return req<TableMaintenanceResponse>('POST', '/api/admin/data-lifecycle/storage/tables/reindex-async', body)
 }
 
 export function dataLifecycleJob(jobId: string) {

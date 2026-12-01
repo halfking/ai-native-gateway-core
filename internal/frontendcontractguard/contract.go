@@ -95,10 +95,31 @@ type Repo struct {
 	//	★ 全局缓存会让**负控的临时仓**读到**上一个仓的路由表** ⇒ ★ 变异看不见 ⇒ ★ 负控失灵 ★
 	//	★ ⇒ ⇒ ★ 缓存在实例上：★ 不同仓根互不干扰、★ 同一实例内只建一次 ★
 	routes *goRouteIndex
+	// pkgs 是**包级源码索引**缓存（★ 目录 ⇒ 索引 ★）。
+	//
+	// ★ **按目录缓存的理由**：★ 同一个包的多个端点共用一份索引 ⇒ ★
+	//   ★ 避免每个端点都重读全包（★ admin 包有几十个文件 ★）★
+	pkgs map[string]*goPkgIndex
 }
 
 // NewRepo 返回以 root 为仓根的门实例。
 func NewRepo(root string) *Repo { return &Repo{Root: root} }
+
+// pkgIndex 取一个包的源码索引（★ 按目录缓存、★ 每个 Repo 实例内只建一次 ★）。
+func (r *Repo) pkgIndex(dir string) (*goPkgIndex, error) {
+	if r.pkgs == nil {
+		r.pkgs = map[string]*goPkgIndex{}
+	}
+	if idx, ok := r.pkgs[dir]; ok {
+		return idx, nil
+	}
+	idx, err := newGoPkgIndex(r.Root, dir)
+	if err != nil {
+		return nil, err
+	}
+	r.pkgs[dir] = idx
+	return idx, nil
+}
 
 // routeIdx 取全仓的路由注册表（★ 每个 Repo 实例只构建一次 ★）。
 func (r *Repo) routeIdx() (*goRouteIndex, error) {

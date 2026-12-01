@@ -8,7 +8,9 @@ import { req } from './_core'
 //  - executeHandoff: "compress + summarize + start a new session" —
 //    used when a session gets too long and the user wants to keep
 //    going without resetting context.
-//  - getSessionList: browse sessions with filter (tenant, q, hours).
+// ★ L227 轮删除了 `getSessionList`（★ 它照着**已废弃的 v1** 契约声明 ★
+//   ★ `page/size/pages`、★ 而活的 `handleListSessions` 只返回 `sessions/total` ★
+//   ★ ⇒ ★ 前端声明**恒越界**、★ 且该函数**全仓零消费** ★ ⇒ ★ 死代码直接删 ★）。
 
 export interface MessageView {
   index: number
@@ -123,45 +125,6 @@ export async function getSessionCompare(
 /** Execute session handoff. */
 export async function executeHandoff(reqData: HandoffRequest): Promise<HandoffResponse> {
   return req<HandoffResponse>('POST', '/api/admin/session-handoff', reqData)
-}
-
-export interface SessionSummary {
-  session_id: string
-  tenant_id: string
-  msg_count: number
-  request_count: number
-  token_total: number
-  model_used: string
-  time_start: string
-  time_end: string
-  duration: string
-  is_compressed: boolean
-  compression_strategy?: string
-  first_user_msg?: string
-  last_response?: string
-  error_count: number
-  success_rate: number
-}
-
-export interface SessionListResponse {
-  sessions: SessionSummary[]
-  total: number
-  page: number
-  size: number
-  pages: number
-}
-
-/** Get session list. */
-export async function getSessionList(params: {
-  tenant_id?: string; page?: number; size?: number; hours?: number; q?: string
-}): Promise<SessionListResponse> {
-  const q = new URLSearchParams()
-  if (params.tenant_id) q.set('tenant_id', params.tenant_id)
-  if (params.page) q.set('page', String(params.page))
-  if (params.size) q.set('size', String(params.size))
-  if (params.hours) q.set('hours', String(params.hours))
-  if (params.q) q.set('q', params.q)
-  return req<SessionListResponse>('GET', '/api/admin/sessions?' + q.toString())
 }
 
 /** Production GET /api/admin/sessions (session manager), not the deprecated v1 aggregator. */
