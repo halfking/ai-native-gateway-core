@@ -1,0 +1,26 @@
+# pipefail 普查量具「扫描面差异」登记册（L270 轮新建）
+#
+# ★ 本文件登记：**量具的扫描面（os.walk 工作树）比 git 追踪树宽出来的那些文件**。
+#
+# ★ 背景（★ L270 轮实测、★ 逐条可复核 ★）：
+#   普查量具 scripts/audit/measure-pipefail-race-surface.py 的 collect_scripts()
+#   用 `os.walk(root)` 遍历【工作树】⇒ ⇒ 未跟踪 / 被 .gitignore 覆盖的文件
+#   **会进候选集** ⇒ ⇒ 而门侧读的是【候选集】vs【已提交的静态台账】
+#   ⇒ ⇒ 两者不一致时门红 ⇒ ⇒ 这就是「整包跑红 / 单跑绿」的机制一
+#   （★ 已实测：★ 注入一份未跟踪的 .sh（含 pipefail 形态）⇒ 门当场红 ★）。
+#
+# ★ 登记规则（★ 门逐条校验 ★）：
+#   ① 每行 ＝ 路径 ＋ TAB ＋ 理由 ⇒ 理由不许为空
+#   ② 登记的路径必须【当前真的存在于工作树】⇒ 否则是过期登记（必须删）
+#   ③ 每条登记必须说明【为什么它不含 pipefail 形态 / 为什么不影响候选集】
+#
+# ★ 为什么本轮【不直接修量具】（★ owner 拍板项 ★）：
+#   修法是把 collect_scripts() 改成 `git ls-files -z`（★ 与 cjk_var_expansion_test.go 同款 ★）
+#   ⇒ 但量具是【人工裁决 SSOT 的产生源】⇒ 改它的口径 ⇒ 台账 575 行要重新对拍
+#   ⇒ ⇒ 那个动作的代价与风险必须由 owner 拍板、★ 本车道不代改 ★★
+#
+# ★ 当前状态：★ 3 条（★ 实测两口径差：★ 工作树 935 份 ／ 追踪树 932 份 ★）
+#
+.env.local.deploy	★ 本机开发残留（★ mtime 2026-09-06 ★）⇒ 已被 .gitignore 的 `.env.*` 覆盖 ⇒ 实测其对 pipefail 候选集贡献 0 行 ★
+deploy-local.sh.heatmap.bak	★ 本机开发残留（★ mtime 2026-09-07 ★）⇒ 已被 .gitignore 的 `*.bak` 覆盖 ⇒ 实测其对 pipefail 候选集贡献 0 行 ★
+test-history-demo.sh	★ 本机开发残留（★ mtime 2026-08-06 ★）⇒ 已被 .gitignore 显式覆盖 ⇒ 实测其对 pipefail 候选集贡献 0 行 ★
