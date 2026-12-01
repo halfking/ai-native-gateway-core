@@ -126,17 +126,17 @@ const KNOWN_DEAD_EXPORTS: { key: string; class: 'A' | 'B' | 'C'; note: string }[
   {
     key: 'logsAdmin.ts::logsAdminPath',
     class: 'A',
-    note: '本文件 :318/:334/:350 三处在用（拼 body-cache-stats / files / stats），只是没必要的 export',
+    note: '★ **符号锚**（★ L234 轮把行号指针换成符号：★ 行号会漂、★ 符号不会 ★）：本文件内三处在用 —— `fetchBodyCacheStats` 里的 `logsAdminPath(「body-cache-stats」)` ／ `fetchLogFiles` 里的 `logsAdminPath(「files」)` ／ `fetchLogStats` 里的 `logsAdminPath(「stats」)`；只是没必要的 export',
   },
   {
     key: 'modules.ts::modulesPath',
     class: 'A',
-    note: '本文件 :187/:203/:230 三处在用（列表 / 单模块 / config），只是没必要的 export',
+    note: '★ **符号锚**（★ L234 轮把行号指针换成符号：★ 行号会漂、★ 符号不会 ★）：本文件内三处在用 —— `fetchModules` 里的 `modulesPath()`（列表）／ `fetchModule` 里的 `modulesPath(key)`（单模块）／ `fetchModuleConfig` 里的 `modulesPath(key, 「config」)`（config）；只是没必要的 export。★★ **旧 note 的 :187/:203/:230 三个行号指针已全部漂移**（★ 实测：符号实际出现在 179/189/205/232 ★）',
   },
   {
     key: 'pendingResponses.ts::unwrapPendingStats',
     class: 'A',
-    note: '本文件 :203 的 `.then(unwrapPendingStats)` 在用 —— 定义写在 :207，调用在它上面',
+    note: '★ **符号锚**（★ L234 轮把行号指针换成符号：★ 行号会漂、★ 符号不会 ★）：本文件内 `fetchPendingStats` 的 `.then(unwrapPendingStats)` 在用 —— 定义 `unwrapPendingStats` 写在**该 `.then` 下面**（★ 用的是定义、不是行号 ★）',
   },
   {
     key: 'models.ts::fetchFeaturedModelSuggestions',

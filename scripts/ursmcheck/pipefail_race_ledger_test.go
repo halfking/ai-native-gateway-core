@@ -450,6 +450,155 @@ func TestPipefailRaceLedgerRiskRowsHaveEvidence(t *testing.T) {
 	}
 }
 
+// ★★★★ **L234 轮再收紧一格：★ 证据列不许是「占位符」** ★★★★
+//
+// ★ 背景（★ 实测 ★）：★ 全表 **574 行**里、★ 有 **11 行**的 evidence 列写着「**待裁决**」★
+//   ⇒ ⇒ 而**现有两道判据都拦不住它** ★
+//   ⇒ ⇒ ① `TestPipefailRaceLedgerHasNoPending` 查的是 **verdict 列**（那 11 行的 verdict **已裁决**）★
+//   ⇒ ⇒ ② `TestPipefailRaceLedgerRiskRowsHaveEvidence` 查的是 **evidence 是否为空**（★ 而「待裁决」**不是空** ★）★
+//   ⇒ ⇒ ★★ **⇒ 「空口断言」穿了件「非空」的外衣、★ 从门缝里溜了过去** ★★
+//
+// ★ 这 11 行的来历（★ `git log -S` 实测 ★）：★ 写入于 R140 轮 era
+//   （★ `9f87ce96c3` ／ `4cf7861092` ★）⇒ ⇒ 之后一直被 carry-over **原样**带过来
+//   ⇒ ⇒ ★★ **⇒ 没人复核、也没人补** ★★
+//   ⇒ ⇒ ★★ **这正是 L231／L233 轮那条纪律的第四例**：★ 登记册里的东西**带着「当时」的理由**，
+//     而**没人复核它是否还成立** ⇒ ⇒ 这次落在「**证据本身没写**」这一档 ★★
+//
+// ★ 为什么「非空」不等于「有证据」：★ **占位符是最省力的空口断言** ★
+//   ⇒ 它满足「非空」⇒ 过得了「不许空证据」那道门 ⇒ ⇒ **门绿 ≠ 这一行有证据** ★
+
+// r97PlaceholderEvidence = 台账 evidence 列里**不允许**出现的占位符。
+//
+// ★ 口径收得**很窄**（★ 宁可漏判、不可误伤 ★）：
+//
+//	★ 实测全表 574 行的 evidence 取值里、★ **占位符只有「待裁决」这一个** ★
+//	⇒ ⇒ 所以本集合只收**明确是占位符**的写法；
+//	  ★ **不收任何「短证据」** ——★ 例：「用途判据（与体量无关）」这类**类别标签是合法的**，
+//	    ★ 因为它**指明了判据轴**（★ 而「轴」本身就是依据 ★）
+var r97PlaceholderEvidence = map[string]bool{
+	"待裁决":     true,
+	"pending": true,
+	"待补":      true,
+	"待定":      true,
+	"tbd":     true,
+	"n/a":     true,
+	"na":      true,
+	"-":       true,
+	"—":       true,
+	"?":       true,
+	"？":       true,
+}
+
+// r97IsPlaceholderEvidence 判定一个 evidence 取值是不是占位符。
+// ★ 归一化：★ 去首尾空白 ＋ 转小写（★ 免得「 待裁决 」这种写法溜过去 ★）。
+func r97IsPlaceholderEvidence(s string) bool {
+	return r97PlaceholderEvidence[strings.ToLower(strings.TrimSpace(s))]
+}
+
+// TestPipefailRaceLedgerEvidenceNotPlaceholder：**证据列不许是占位符**（★ L234 轮新增 ★）。
+//
+// ★ 与「不许空证据」那条**不是同一件事**：★ 空 ⇒ 一眼能看出是缺东西；
+//
+//	★ 占位符 ⇒ **看起来有东西、实际上还是没有** ⇒ ⇒ 更隐蔽 ⇒ ⇒ 单独一道门 ★
+//
+// r97PlaceholderEvidenceRows 把台账里**证据列是占位符**的行挑出来（★ 纯函数 ★）。
+//
+// ★ 抽成纯函数是为了让**列位**能被合成输入钉住（★ 见 TestPipefailRaceLedgerPlaceholderJudgmentHasTeeth ★）：
+//
+//	★★ 若判据误取了 **reason 列**（cols[9]）而不是 **evidence 列**（cols[10]）★★
+//	⇒ ⇒ **探测器那条单测照样全绿**（★ 它只测分类器、不测取哪一列 ★）
+//	⇒ ⇒ **所以必须有一条专门钉列位的负控** ⇒ 否则「判据空转」读不出来 ★
+func r97PlaceholderEvidenceRows(ledger map[string][]string) []string {
+	var bad []string
+	for k, cols := range ledger {
+		if len(cols) < 11 {
+			continue
+		}
+		evid := cols[10]
+		if r97IsPlaceholderEvidence(evid) {
+			bad = append(bad, fmt.Sprintf("%s 的证据列是占位符 %q", k, evid))
+		}
+	}
+	sort.Strings(bad)
+	return bad
+}
+
+func TestPipefailRaceLedgerEvidenceNotPlaceholder(t *testing.T) {
+	ledger := r97Ledger(t)
+	bad := r97PlaceholderEvidenceRows(ledger)
+	if len(bad) > 0 {
+		t.Errorf("★ 台账有 %d 行的证据列是**占位符**（★ 满足「非空」、但**并没有证据** ★）：\n%s\n"+
+			"★ 修法：★ 把该行的 evidence 写成**可核的读码/实测陈述**（★ 含日期与平台 ★）★\n"+
+			"★ ★ 这**不涉及重新裁决**：★ 裁决（verdict）已经做完了、★ 这里只是把**已写好的理由**\n"+
+			"        转写进证据列、★ 让它从「占位」变成「可核」 ★",
+			len(bad), strings.Join(bad, "\n"))
+	}
+}
+
+// TestPipefailRaceLedgerPlaceholderJudgmentHasTeeth：★ 判据本身有牙、★ **且取对了列** ★。
+//
+// ★ 为什么要单独钉「取哪一列」：★ 台账有 13 列、★ verdict/reason/evidence 三列都是文字 ★
+//
+//	⇒ ⇒ 判据一旦误取 **reason 列**（cols[9]）⇒ **探测器那条单测照样全绿** ★
+//	⇒ ⇒ **而真正被检查的列根本没被检查** ⇒ ⇒ 「门绿」读不出来「它在看哪一列」★★
+//	⇒ ⇒ 所以这里用**两条方向相反**的合成台账把列位钉死 ★
+func TestPipefailRaceLedgerPlaceholderJudgmentHasTeeth(t *testing.T) {
+	// 造两行：★ 一行占位符只在 **reason 列**（cols[9]）、★ 一行占位符在 **evidence 列**（cols[10]）★
+	row := func(reason, evidence string) []string {
+		cols := make([]string, 13)
+		cols[0] = "some/file.sh"
+		cols[2] = "1"
+		cols[5] = "judgment"
+		cols[8] = "benign-bare"
+		cols[9] = reason
+		cols[10] = evidence
+		cols[12] = "fp0000"
+		return cols
+	}
+	realEvidence := "读码（2026-12-01）：全仓执行链零引用 ⇒ 永不执行 ⇒ 无 SIGPIPE 实害"
+	fake := map[string][]string{
+		"k1": row("待裁决", realEvidence), // ★ 占位符只在 reason 列 ⇒ **不该**被报出来 ★
+		"k2": row("理由是实质的", "待裁决"),     // ★ 占位符在 evidence 列 ⇒ **该**被报出来 ★
+	}
+	bad := r97PlaceholderEvidenceRows(fake)
+	if len(bad) != 1 {
+		t.Fatalf("合成台账应恰好报出 1 行（只有 evidence 列是占位符的那行），实际报出 %d 行：%v", len(bad), bad)
+	}
+	if !strings.Contains(bad[0], "k2") {
+		t.Fatalf("报出的应是 k2（evidence 列是占位符），实际是：%v", bad)
+	}
+}
+
+// TestPipefailRaceLedgerPlaceholderDetectorHasTeeth：**占位符探测器本身有牙**。
+//
+// ★ 没有这道自检 ⇒ 「新增了判据但没人测过」与「判据是空转」在读数上完全一样
+//
+//	（★ §157 家族：缺失看起来像事实 ★）⇒ ⇒ 必须用合成输入钉住 ★
+func TestPipefailRaceLedgerPlaceholderDetectorHasTeeth(t *testing.T) {
+	cases := []struct {
+		in   string
+		want bool
+	}{
+		{"待裁决", true},
+		{"待裁决\n", true},
+		{"  待裁决  ", true},
+		{"PENDING", true},
+		{"TBD", true},
+		{"N/A", true},
+		{"-", true},
+		{"读码（2026-12-01）：全仓执行链零引用 ⇒ 永不执行 ⇒ 无 SIGPIPE 实害", false},
+		{"用途判据（与体量无关）", false},
+		{"实测写端输出=1035 B @8893c906c darwin25.6.0", false},
+		{"", false}, // ★ 空证据由「不许空口断言」那条判据管（★ 职责不重叠 ★）
+	}
+	for _, tc := range cases {
+		if got := r97IsPlaceholderEvidence(tc.in); got != tc.want {
+			t.Errorf("r97IsPlaceholderEvidence(%q) = %v，期望 %v\n"+
+				"★ 探测器没有牙 ⇒ 那道新判据会**恒绿**（等于没有门）", tc.in, got, tc.want)
+		}
+	}
+}
+
 // TestPipefailRaceLedgerCarryOverPreservesVerdicts：**carry-over 不得改动人工裁决**。
 //
 // ★★ R98 轮新增（★ 补的是 R97 轮的门**根本没覆盖**的那条路径）：
