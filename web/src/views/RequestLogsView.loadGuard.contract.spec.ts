@@ -193,23 +193,30 @@ describe('getRequestLogs 的中止信号（行为层）', () => {
     vi.unstubAllGlobals()
   })
 
-  it('传入的 signal 原样透传给 fetch', async () => {
+  it('调用方取消时，fetch 拿到的信号会被取消（★ 取消真的透传到 fetch ★）', async () => {
     const { getRequestLogs } = await import('../api/logs')
-    const seenSignals: unknown[] = []
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-        seenSignals.push(init?.signal)
-        return new Response(JSON.stringify({ items: [], count: 0 }), {
-          status: 200,
-          headers: { 'content-type': 'application/json' },
-        })
+    // ★ 忠实于真实 fetch：★ 信号**已取消**时立即 reject（★ 不是等事件 ★）。
+    const fetchMock = vi.fn((_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        const abort = () => reject(new DOMException('The operation was aborted', 'AbortError'))
+        if (init?.signal?.aborted) {
+          abort()
+          return
+        }
+        init?.signal?.addEventListener('abort', abort)
       }),
     )
+    vi.stubGlobal('fetch', fetchMock)
+
     const controller = new AbortController()
-    await getRequestLogs({ page: 1 }, { signal: controller.signal })
-    expect(seenSignals).toHaveLength(1)
-    expect(seenSignals[0]).toBe(controller.signal)
+    const pending = getRequestLogs({ page: 1 }, { signal: controller.signal })
+    // ★ 等 fetch **真的被调用**（★ 否则取消可能发生在调用之前 ★）
+    await vi.waitFor(() => {
+      expect(fetchMock).toHaveBeenCalled()
+    })
+    controller.abort()
+    // ★ **取消必须真的落到 fetch 上**（★ ⇒ 请求以 AbortError 收场 ★）
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
   })
 
   it('不传 signal 时请求照常发出（其它调用方不受影响）', async () => {
@@ -225,9 +232,15 @@ describe('getRequestLogs 的中止信号（行为层）', () => {
         })
       }),
     )
-    await getRequestLogs({ page: 1 })
+    await expect(getRequestLogs({ page: 1 })).resolves.toBeTruthy()
     expect(seenSignals).toHaveLength(1)
-    expect(seenSignals[0]).toBeUndefined()
+    // ★★ **2026-12-01 F1 之后**：★ `req()` 给每个请求都装上「截止装置」
+    //   （★ 外部取消 ＋ 超时**合并**成一个信号 ★）⇒ ★ **fetch 拿到的信号
+    //   必定存在**（★ 原先「不传 ⇒ fetch 拿到 undefined」的断言已随 F1 过期 ★）
+    // ★ ⇒ ★ 但本门真正要钉的是：★ **它不会被误取消**（★ 否则其它调用方全被取消 ★）
+    const seen = seenSignals[0] as AbortSignal | undefined
+    expect(seen).toBeDefined()
+    expect(seen?.aborted).toBe(false)
   })
 
   it('源码上：req() 的第四个参数确实带了 signal（不是只在类型上声明）', () => {

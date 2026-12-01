@@ -253,7 +253,19 @@ test-short: ## 短模式，跳过 -short=false 的测试（scripts/ursmcheck 静
 #       必须真的跑阶段 ②」★）**若不登记** ⇒ ★ 它们只在本地跑 ⇒ ★ **在载体上是空转** ★。
 #   ★ **成本**：★ 本地实测该包 **0.4s** 全绿 ⇒ ★ 远在快门 120s/包的预算内 ⇒ ★ **净收益**。
 #   ★ **无副作用**：★ 判据全部用 `t.TempDir()` 造夹具 ⇒ ★ **不写仓内任何文件** ★。
-GUARD_PACKAGES := ./internal/lineanchorguard ./internal/frontendcacheguard ./internal/frontendcontractguard ./internal/frontendrequestguard ./internal/frontendinflightguard ./internal/sessionid ./internal/rowsguard ./internal/errdiscard ./internal/dbrows ./internal/jsoncol ./internal/paramguard ./internal/sqlguard ./internal/sqlreadguard ./internal/metricguard ./internal/partguard ./internal/routeguard ./internal/ingressguard ./internal/healthstateguard ./internal/billguard ./internal/jsonbguard ./internal/clockguard ./internal/stopguard ./internal/testguard ./sql/schema ./sql/migrations/startup ./internal/rewrite ./internal/routeorder ./internal/requestobserver ./domains/credential ./domains/authentication ./internal/extpointledger ./domains/hooks/response ./middleware ./cmd/tools/anchor-backfill
+# ★★ 2026-12-01 L235 轮：★ 补登记 `./internal/vitestfastguard`（★ 前端 vitest 快门子集 ★）
+#
+#   ★ 这道门管的是**审计档 §6.3 三件套的第 ② 件**：「守清单」——
+#     断言 `web/vitest.fast-gate.include.txt` ＋ `web-mobile/vitest.fast-gate.include.txt`
+#     **== 规则（`internal/vitestfastguard`）当前算出的集合** ★
+#   ★ 为什么它必须在**快门**（★ 而不是慢门 `scripts/ursmcheck` ★）：
+#     ★ 本仓唯一在跑的载体 `.workflow/main-verify.yml` 跑的是 **`make guards-fast`** ★
+#     ⇒ ⇒ 门若只落在慢门 ⇒ ⇒ **载体上永远跑不到** ⇒ ⇒ 清单腐化无人知 ★
+#     ⇒ ⇒ 「门写了却没人跑」＝「门是文档，不是门」⇒ ⇒ 进快门 ★
+#   ★ 成本：★ 实测 **0.9–5.1s**（★ 扫 649 个测试文件 + 读清单 + 比对 ★）⇒ 远在快门预算内 ★
+#   ★ 无副作用：★ 判据只读扫描；★ 只有 `-vitest-fast-gate-update` 才写清单 ★
+#
+GUARD_PACKAGES := ./internal/lineanchorguard ./internal/frontendcacheguard ./internal/frontendcontractguard ./internal/frontendrequestguard ./internal/frontendinflightguard ./internal/sessionid ./internal/rowsguard ./internal/errdiscard ./internal/dbrows ./internal/jsoncol ./internal/paramguard ./internal/sqlguard ./internal/sqlreadguard ./internal/metricguard ./internal/partguard ./internal/routeguard ./internal/ingressguard ./internal/healthstateguard ./internal/billguard ./internal/jsonbguard ./internal/clockguard ./internal/stopguard ./internal/testguard ./sql/schema ./sql/migrations/startup ./internal/rewrite ./internal/routeorder ./internal/requestobserver ./domains/credential ./domains/authentication ./internal/extpointledger ./domains/hooks/response ./middleware ./cmd/tools/anchor-backfill ./internal/vitestfastguard
 
 # ★★★ 2026-10-22 12h 审计轮：./scripts/ursmcheck 此前**不在任何强制执行路径**上。
 #
