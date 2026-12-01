@@ -306,12 +306,18 @@ func guardShapeRepoRoot(t *testing.T) string {
 // ★ ⇒ ★ 两条路径等价。
 func guardShapeTrackedFiles(t *testing.T, root string) []string {
 	t.Helper()
-	out, err := exec.Command("git", "-C", root, "ls-files").Output()
+	// ★★★ 2026-12-01 订正（★ 本轮实测撞出来的 ★★★）：
+	//   ★ 旧版 `git ls-files`（★ **不带 `-z`** ★★）⇒ ★★ git 对**含非 ASCII 字符的路径**
+	//   ★ **加引号并转义成八进制** ⇒ ★★ 下面按行切出来的路径**打不开那个文件**
+	//   ★ ⇒ ★★ 那些文件被**静默跳过** ⇒ ★★ 本门对它们**完全隐形** ★★
+	//   ★ ⇒ ★★ 正解：★ `-z`（★ NUL 分隔、★ 路径原样 ★★）＋ ★ 按 NUL 切 ★★
+	//   ★ ⇒ ★★ 与本仓那条「枚举面调用点必须带 -z」的契约门**同口径** ★★
+	out, err := exec.Command("git", "-C", root, "ls-files", "-z").Output()
 	if err != nil {
 		t.Fatalf("git ls-files 失败：%v", err)
 	}
 	var files []string
-	for _, l := range strings.Split(string(out), "\n") {
+	for _, l := range strings.Split(string(out), "\x00") {
 		l = strings.TrimSpace(l)
 		if l != "" {
 			files = append(files, filepath.ToSlash(l))
