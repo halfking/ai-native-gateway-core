@@ -32,7 +32,7 @@ import { req, type RequestOptions } from './client'
 //     （网关做了模型重写）。⇒ 两个模型**必须都显示**，否则会以为筛错了。
 //
 // (3) ★★★★ **同一类错误每天一行。**
-//     `Fingerprint`（`types.go:160-176`）把 `Day` 算进 sha1
+//     `Fingerprint`（`internal/anomaly/types.go:160-176`）把 `Day` 算进 sha1
 //     ⇒ 同一个问题**每天**产生一条新记录。
 //     所以 `occurrences` 只是**今天**的次数（注释自陈），
 //     想看「这个错误总共出现过几次」必须自己跨天累加。
@@ -48,7 +48,7 @@ import { req, type RequestOptions } from './client'
 //       除非带 `unresolved_only=true`。这不是 bug，但必须说明，否则用户
 //       会以为「计数错了」。
 //
-// (6) ★★★ `trigger` **只有三个**取值（`types.go:48-61`）：
+// (6) ★★★ `trigger` **只有三个**取值（`internal/anomaly/types.go:48-61`）：
 //     `param_rejected` / `mode_mismatch` / `upstream_error`。
 //     其中 `mode_mismatch` 不参与参数学习（协议切换是每请求的廉价回退）。
 //
@@ -76,7 +76,7 @@ import { req, type RequestOptions } from './client'
 //     `api/client.ts` 的 `errorMessage` 三种都兜得住（`:100-117`）。
 //     503 = store 未接线（Full/lite 都没起来）；500 = 查询失败。
 
-/** ★ 后端 `Trigger` 常量的**全部**取值（`types.go:48-61`），照抄而非推断。 */
+/** ★ 后端 `Trigger` 常量的**全部**取值（`internal/anomaly/types.go:48-61`），照抄而非推断。 */
 export const ANOMALY_TRIGGERS = ['param_rejected', 'mode_mismatch', 'upstream_error'] as const
 export type AnomalyTrigger = (typeof ANOMALY_TRIGGERS)[number]
 
