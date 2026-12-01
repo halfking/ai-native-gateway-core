@@ -14,7 +14,7 @@
 //   （`admin/handler.go:1134`，平台聚合 8 表全无 tenant_id ⇒ 档位本身就是门）。
 //   ⇒ 后端**现在有真门**（SuperAdminMiddleware 逐字比 role）；本页的抽屉隐藏
 //   + 兜底从「唯一的门」降级为**纵深防御**。历史记录保留在 ①-③：
-//   ① 注册处曾传 `admin(...)`（AdminMiddleware 不检 role，auth.go:85-140）；
+//   ① 注册处曾传 `admin(...)`（AdminMiddleware 不检 role，admin/auth.go:85-140）；
 //   ② `ops_overview.go` 全文没有 `AuthContext`/`IsTenantAdmin`/`Role`；
 //   ③ 11 条子查询全是全局表，`grep tenant` 打不到是设计上就没有。
 //
