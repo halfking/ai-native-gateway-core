@@ -35,3 +35,4 @@ TestHeavyDDLModernMigrationsDeclareMeasuredBudget	AI会话-权限审计	2026-11-
 #   TestNoCandidateCause_BehaviouralWiring（＋3 子测试）
 #   TestNoCandidateCause_FailureDetailCode_AllFaces（＋3 子测试）
 TestAdminSQLDoesNotReferenceUndeliveredSchema	huangxt-211部署轮(claude-sonnet-5-5熔断排查)	2026-12-15	上游reseller车道(admin/reseller_handler.go)引用未投递的resellers表(startup/999e定义未进投递通道)，12-01起红在origin/main基线；与本轮analysis key回退无关，归上游owner；豁免至reseller迁移投递或回退
+github.com/kaixuan/llm-gateway-go/admin	huangxt-211部署轮(claude-sonnet-5-5熔断排查)	2026-12-15	同TestAdminSQLDoesNotReferenceUndeliveredSchema的包级FAIL行(red_names并集口径)：上游reseller引用未投递resellers表所致，与测试行同源；豁免至reseller迁移投递或回退
