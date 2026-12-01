@@ -72,13 +72,13 @@ done
 # ── 干跑：只打印将要发生的替换 ──
 if [ "$MODE" = "dry-run" ]; then
   say "【干跑】以下改动**尚未执行**（加 --apply 才动手）："
-  say "  A1 $DISK_SH：在 LOG 定义后插入 flock 防重叠（同一时刻只允许一个实例）"
-  say "  A2 $DISK_SH：find 加 \`-xdev\` 与 \`timeout 120\`（单轮时长有上界）"
-  say "  A3 $DISK_SH：归档删除脱离 \`TRIGGER\`（打断「只增不减 ⇒ find 变慢」的正反馈环）"
-  say "  B1 $JUNK_SH：第 51 行 \`find /\` 加 \`timeout 120\`"
-  say "  B2 $JUNK_SH：第 69 行 \`find /\` 加 \`timeout 120\`"
-  say "  C1 $CRON_DISK：\`17 * * * *\` ⇒ \`17 */3 * * *\`"
-  say "  C2 $CRON_JUNK：\`*/30 * * * *\` ⇒ \`17,47 * * * *\`（与 disk-check 错峰）"
+  say "  A1 ${DISK_SH}：在 LOG 定义后插入 flock 防重叠（同一时刻只允许一个实例）"
+  say "  A2 ${DISK_SH}：find 加 \`-xdev\` 与 \`timeout 120\`（单轮时长有上界）"
+  say "  A3 ${DISK_SH}：归档删除脱离 \`TRIGGER\`（打断「只增不减 ⇒ find 变慢」的正反馈环）"
+  say "  B1 ${JUNK_SH}：第 51 行 \`find /\` 加 \`timeout 120\`"
+  say "  B2 ${JUNK_SH}：第 69 行 \`find /\` 加 \`timeout 120\`"
+  say "  C1 ${CRON_DISK}：\`17 * * * *\` ⇒ \`17 */3 * * *\`"
+  say "  C2 ${CRON_JUNK}：\`*/30 * * * *\` ⇒ \`17,47 * * * *\`（与 disk-check 错峰）"
   hr; say "干跑结束：**机器未被改动**。"
   exit 0
 fi
@@ -183,8 +183,8 @@ for f in "$DISK_SH" "$JUNK_SH"; do
 done
 
 hr
-say "已改文件（备份 *.bak.$TS）："
-for f in "$DISK_SH" "$JUNK_SH" "$CRON_DISK" "$CRON_JUNK"; do say "  $f   （备份：$f.bak.$TS）"; done
+say "已改文件（备份 *.bak.${TS}）："
+for f in "$DISK_SH" "$JUNK_SH" "$CRON_DISK" "$CRON_JUNK"; do say "  $f   （备份：$f.bak.${TS}）"; done
 say "回滚：逐个执行  cp -p <file>.bak.$TS <file>"
 hr
 say "建议下一步（★ 观察一轮 ★）："

@@ -73,7 +73,7 @@ fi
 export JAVA_HOME="${JAVA_HOME_CANDIDATE}"
 export PATH="${JAVA_HOME}/bin:${PATH}"
 
-command -v "$MAESTRO_BIN" >/dev/null 2>&1 || { echo "!! 找不到 maestro（$MAESTRO_BIN）⇒ 量具失效"; exit 2; }
+command -v "$MAESTRO_BIN" >/dev/null 2>&1 || { echo "!! 找不到 maestro（${MAESTRO_BIN}）⇒ 量具失效"; exit 2; }
 command -v node >/dev/null 2>&1 || { echo "!! 找不到 node ⇒ 量具失效"; exit 2; }
 
 # ── 2. 凭据 ────────────────────────────────────────────────────────────────

@@ -85,7 +85,7 @@ for file in admin/*.go; do
         if [ $has_check -eq 0 ]; then
             echo -e "  ${RED}❌ $(basename $file): DELETE=$has_delete, UPDATE=$has_update, 无权限检查${NC}"
         else
-            echo -e "  ${GREEN}✓ $(basename $file): DELETE=$has_delete, UPDATE=$has_update, 已有检查$has_check处${NC}"
+            echo -e "  ${GREEN}✓ $(basename $file): DELETE=$has_delete, UPDATE=$has_update, 已有检查${has_check}处${NC}"
         fi
     fi
 done
