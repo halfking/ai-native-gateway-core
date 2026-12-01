@@ -4,7 +4,7 @@
 // 数据源：GET /api/admin/routing/overrides/audit
 //
 // ⚠️★ **superAdmin 档**：handler.go:1381 `RegisterAutoRouteRoutes(mux, h.superAdmin)`，
-//   auth.go:353-357 对非 super_admin 直接 403。
+//   admin/auth.go:353-357 对非 super_admin 直接 403。
 //   ⇒ 导航项必须 `requiresRole: 'super_admin'`（见 appNav.ts）。
 //   这也是排障线里唯一一条只有超管能看的——符合直觉：审计「谁改了配置」
 //   本身就是管理动作，普通租户管理员看不到别人的操作。

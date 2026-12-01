@@ -18,7 +18,7 @@
 //     ⇒ 各租户互相隔离 ⇒ **不是**第三类（没有「载荷含别人的东西」的判定权）。
 //
 //   ★★★★★ **但 `h.admin` 没有任何角色下限**：
-//     `h.admin` = `AdminMiddleware`（`handler.go:901` → `auth.go:85`）全文只有
+//     `h.admin` = `AdminMiddleware`（`handler.go:901` → `admin/auth.go:85`）全文只有
 //     「验 JWT」+「强制改密码」；而 `pkg/identity/verifier.go` 的 `supportedRole`
 //     —— **`supportedRole("user")` 返回 `true`** —— 它校验「角色**是已知的**」，
 //     **不是**「角色**够高**」。
