@@ -61,6 +61,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -325,6 +326,45 @@ var knownNonCanonicalModelChains = map[string]struct {
 // TestModelResolutionChainsFoldPlaceholderAndEmpty is the core assertion:
 // every model-resolution chain must fold both the empty string and the
 // "<unknown>" placeholder into the single 'unknown' bucket.
+// TestKnownNonCanonicalModelChainsFilesStillExist closes the ONE blind spot
+// the count ratchet above cannot see.
+//
+// The ratchet compares the REGISTERED count against the MEASURED count. For
+// a file that no longer exists, the measured count is 0 (the walk never sees
+// it) — and 42 of the 49 registered entries say `chains: 0` ⇒ ⇒ the
+// comparison matches ⇒ ⇒ **the gate stays green while the entry is dead**.
+//
+// A dead entry here is not cosmetic: it says "this file was inspected and
+// needed no fold". If the file is gone, the next person reading the
+// registry will believe a file was reviewed that does not exist.
+//
+// ⇒ The forward direction (a file with chains > 0 disappearing) IS caught by
+// the count ratchet; only the `chains: 0` entries were invisible.
+func TestKnownNonCanonicalModelChainsFilesStillExist(t *testing.T) {
+	root := repoRoot(t)
+	paths := make([]string, 0, len(knownNonCanonicalModelChains))
+	for path := range knownNonCanonicalModelChains {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+
+	// ⚠️ 负控注入（★ 只可能让门更红、★ 不可能让它更绿 ★）：
+	// MODELCHAIN_GATE_FAULT=dead-registry-entry 追加一条指向不存在文件的登记。
+	if os.Getenv("MODELCHAIN_GATE_FAULT") == "dead-registry-entry" {
+		paths = append(paths, "admin/zzz_not_a_real_file.go")
+		t.Logf("⚠️ 负控注入：往登记簿追加一条指向不存在文件的条目")
+	}
+
+	for _, path := range paths {
+		if _, err := os.Stat(filepath.Join(root, path)); err != nil {
+			t.Errorf("knownNonCanonicalModelChains 登记了 %q，但该文件不存在：%v\n"+
+				"★ 文件没了 ⇒ 这条登记已失效（★ 而**数量棘轮看不见它**：★ 实测数恒为 0、★ 与登记的 chains: 0 恰好相等 ★）。\n"+
+				"★ 处置：删掉这条登记（★ 理由若要保留、★ 请写进注释 —— 注释不会重新生效、★ 登记会 ★）。",
+				path, err)
+		}
+	}
+}
+
 func TestModelResolutionChainsFoldPlaceholderAndEmpty(t *testing.T) {
 	files := scanSQLFiles(t)
 	for _, spec := range modelChainFiles {
