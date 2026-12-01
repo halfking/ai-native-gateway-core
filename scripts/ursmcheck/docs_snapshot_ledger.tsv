@@ -1412,6 +1412,7 @@ docs/handoff/2026-11-26-p0.2-pipeline-integration-complete.md	91ce148753b67d037e
 docs/handoff/2026-11-26-session-completion-report.md	12d241b3b9dd394162cf8dcce059fee7095c75b6	2026-11-26	1	0	
 docs/handoff/2026-11-28-session-handoff.md	4570c490caaed9784fcc745066f37d7433990695	2026-11-28	4	0	
 docs/handoff/2026-11-29-pricing-billing-reconciliation-handoff.md	7cda469321c7705826610a1f35413735354a38e4	2026-11-29	7	0	
+docs/handoff/2026-12-01-lineanchor-relay-zero-error-backfill-handoff.md	ab44311e32b0914801b0d86cc36ed2ee838b6d40	2026-12-01	2	0	
 docs/handoff/20260825-043000-backend-concurrency-architecture/README.md	d1f2fbb3d926556df0b489e96e8b2eeba6313349	2026-08-25	20	0	
 docs/handoff/20260825-090000-json-deserialization-audit/README.md	04de341c01d83bb51294fce30e0933172c60aaaf	2026-08-26	46	0	
 docs/handoff/20260827-073000-phase-b-audit-closeout/README.md	2d29f3cb4c9038e0d4d0442c968d348a923023f4	2026-08-27	3	0	
@@ -1771,6 +1772,7 @@ docs/全面审计v3/2026-11-28/01-48h修正面审计执行报告.md	5fc295e596cd
 docs/全面审计v3/2026-11-29/01-48h修正面审计执行报告-晚轮.md	e669d0fb02147013ae6f6f741f47a426650ee09a	2026-11-29	7	0	
 docs/全面审计v3/README.md	ebe22a9d9481b7caa94e0f270f94c149b469ae31	2026-11-22	659	0	
 docs/全面测试/history/T1-2026-09-23-round.md	5d3bf72bead53c3c6a3f68eeb0c6cdcf3ba0026d	2026-09-24	4	0	
+docs/历史零值cost回填迁移方案-2026-12-01.md	7127241d94bcb256396a60a4b468e44b0ea228b9	2026-12-01	6	0	
 docs/审计/P0-B_被动指纹断链修复_2026-11-10.md	796d9884cfc53d00ffe5a6b7e53f87687e5992e2	2026-11-11	9	0	
 docs/审计/R76-3-candidate-diag-归因变更被冷却窗吞掉_2026-11-17.md	7fa2505772208cff6f706ce21e739f389ae371a3	2026-11-17	4	0	
 docs/架构优化v6/02-code-vs-design-deltas.md	9516c244e1e97038d18a6b1313f2d1faa7fa058e	2026-08-25	12	0	
