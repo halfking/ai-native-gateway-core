@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -30,6 +31,17 @@ const (
 type StartOptions struct {
 	// Host 是监听地址（空 ⇒ 127.0.0.1）。
 	Host string
+	// Hosts 是「已经在跑吗」的候选主机（★ 空 ⇒ DefaultHosts() ★）。
+	//
+	// ★ 为什么需要它（2026-12-02 第 148 轮实测）：★ 调用方没给 Host 时，★
+	//   **不能只探回环** —— ★ 容器里 127.0.0.1 指的是**容器自己**（★ 而用户的
+	//   服务跑在**宿主**上 ★）⇒ ⇒ 探不到 ⇒ ★ 于是把「服务其实已经在跑」误报成
+	//   「binary not found in PATH」★ ⇒ ★ 用户看到的结论与事实相反 ★★
+	//   ⇒ ★ 而 DefaultHosts() 在容器内**含 host.docker.internal** ⇒ 那一栏才是
+	//   「宿主上的服务」的真实地址 ★
+	//
+	// ★ 语义与扫描器同款：★ **显式即排他**（★ 见 startProbeHosts ★）。
+	Hosts []string
 	// Port 是监听端口（<=0 ⇒ 运行时的默认端口）。
 	Port int
 	// LogDir 是日志目录（空 ⇒ <tmp>/llmgw-local-services）。
@@ -58,6 +70,37 @@ type StartResult struct {
 	Version string
 	// Hint 是给操作者的启动提示（不可机器启动时回填）。
 	Hint string
+}
+
+// startProbeHosts 组出「已经在跑吗」的候选主机清单。
+//
+// ★ **显式即排他**（★ 沿扫描器那条同款口径 ★：★ `localservice/scan.go` 的
+//
+//	「给了显式端点就只扫那些」★）：★ 调用方显式给了 Host ⇒ **只探那一个**
+//	（★ 否则会出现「我说起 A、★ 结果报了 B 已经在跑」★ ⇒ 结论指错地方 ★）；
+//	★ 没给 ⇒ ★ 按 **StartOptions.Hosts ＋ DefaultHosts()** 探一遍（★ 容器内
+//	DefaultHosts 含 host.docker.internal ⇒ 那是「宿主上的服务」的真实地址 ★）。
+func startProbeHosts(opts StartOptions) []string {
+	if h := strings.TrimSpace(opts.Host); h != "" {
+		return []string{h}
+	}
+	var out []string
+	seen := map[string]bool{}
+	add := func(h string) {
+		h = strings.TrimSpace(h)
+		if h == "" || seen[h] {
+			return
+		}
+		seen[h] = true
+		out = append(out, h)
+	}
+	for _, h := range opts.Hosts {
+		add(h)
+	}
+	for _, h := range DefaultHosts() {
+		add(h)
+	}
+	return out
 }
 
 // Start 拉起一个本地推理运行时并等它就绪。
@@ -91,19 +134,31 @@ func Start(ctx context.Context, rt Runtime, opts StartOptions) (StartResult, err
 	client := &http.Client{Timeout: DefaultProbeTimeout}
 
 	// ① 已经在跑？⇒ 什么都不做（幂等）。
-	if pr := Probe(ctx, client, root); pr.Recognized {
-		res.AlreadyRunning = true
-		res.Ready = true
-		res.Version = pr.Service.Version
-		return res, nil
+	//
+	// ★ **探哪些地址**：★ 见 startProbeHosts —— ★ 容器里只探回环会探不到「跑在
+	//   宿主上的服务」⇒ ⇒ 于是把「已经在跑」误报成「起不来」★★
+	probed := make([]string, 0, 4)
+	for _, h := range startProbeHosts(opts) {
+		root := "http://" + net.JoinHostPort(h, strconv.Itoa(port))
+		probed = append(probed, root)
+		if pr := Probe(ctx, client, root); pr.Recognized {
+			res.AlreadyRunning = true
+			res.Ready = true
+			res.Version = pr.Service.Version
+			// ★ 报**它真正在的那个地址**（★ 容器场景下通常不是 127.0.0.1 ★）。
+			res.RootURL = root
+			slog.Info("localservice: runtime already running",
+				"runtime", rt.Kind, "root", root, "version", res.Version)
+			return res, nil
+		}
 	}
 
 	// ② 找二进制。
 	bin, err := exec.LookPath(rt.StartCommand[0])
 	if err != nil {
 		res.Hint = rt.StartHint
-		return res, fmt.Errorf("localservice: %s binary %q not found in PATH (start hint: %s): %w",
-			rt.DisplayName, rt.StartCommand[0], rt.StartHint, err)
+		return res, fmt.Errorf("localservice: %s binary %q not found in PATH (start hint: %s; probed: %s): %w",
+			rt.DisplayName, rt.StartCommand[0], rt.StartHint, strings.Join(probed, ", "), err)
 	}
 
 	// ③ 日志文件。
