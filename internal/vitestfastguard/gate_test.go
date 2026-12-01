@@ -182,6 +182,22 @@ func TestVitestFastGateIncludeListMatchesRule(t *testing.T) {
 			continue
 		}
 
+		// ★ ★ **★ 头部出处自证（★ 本轮实测补上的盲区 ★）★★ ★
+		// ★ 只比「有效行」会漏掉【头部注释】⇒ ★ 本轮真的漏过一次：
+		//   清单头部一度写着门**搬家前**的旧路径 ⇒ ★ 那条命令当时已不存在 ★
+		//   ⇒ ★ 「照着头部执行」的人会直接失败 ★ ⇒ ⇒ 头部的出处也要被门盯住 ★
+		raw, rerr := os.ReadFile(path)
+		if rerr != nil {
+			t.Fatalf("读清单失败 %s: %v", path, rerr)
+		}
+		if !strings.Contains(string(raw), vitestfastguard.GenerateCommand) {
+			t.Fatalf("★ 清单头部的「生成方式」与本包的标准命令不一致（★ 包 %s ★）：\n"+
+				"★ 头部应当写着：`%s`\n"+
+				"★ ★ **这说明清单头部的出处已经过期**（★ 比如门搬过家 ★）⇒ ★ "+
+				"★ 「照着头部执行」的人会直接失败 ★ ⇒ ★ 修法＝`-vitest-fast-gate-update` 重算清单 ★",
+				pkg, vitestfastguard.GenerateCommand)
+		}
+
 		got := readList(t, path)
 		if diff := setDiff(want, got); diff != "" {
 			t.Fatalf("★ 清单与规则算出的集合不一致（★ 包 %s ★）\n%s\n"+
