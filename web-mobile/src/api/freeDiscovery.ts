@@ -49,7 +49,7 @@
 //   ⇒ ★★★ 「空列表」在本族有**两种表示**：另外三条恒为 `[]`，`presets` 为 **`null`**。
 //
 // ★★★★★★★★ 头号缺陷三：**同一个 handler、同一条路径，按方法分档**。
-//   `handler.go:1302-1309`：GET 注册为 `h.admin(...)`；POST/PUT/PATCH/DELETE 注册为
+//   `admin/handler.go:1302-1309`：GET 注册为 `h.admin(...)`；POST/PUT/PATCH/DELETE 注册为
 //   同一个 handler，但 handler 内每个写分支开头都有 `RequireSuperAdminForWrite(w, r)`
 //   （`admin/free_discovery.go:127 / 170 / 186`）。
 //   ⇒ **读面 admin 档** ⇒ 抽屉席**不设** `requiresRole`；
