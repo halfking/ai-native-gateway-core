@@ -1649,6 +1649,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	// 勾选项）。与 /api/admin/capabilities（功能开关位）、/api/v2/capabilities
 	// （平台成熟度）词表不相交，见 admin/capability_catalog.go 头注。
 	mux.HandleFunc("/api/capabilities", admin(h.handleCapabilityCatalog))
+	// W4.3 渠道商门户（前端）：渠道商 CRUD（内存存储，生产需建 resellers 表）
+	mux.HandleFunc("/api/resellers", admin(h.handleResellers))
+	mux.HandleFunc("/api/resellers/", admin(h.handleResellerDetail))
 	mux.HandleFunc("/api/key-applications", admin(h.handleKeyApplicationsList))
 	mux.HandleFunc("/api/key-applications/", admin(h.handleKeyApplications))
 	mux.HandleFunc("/api/models", admin(h.handleModelsRoot))
