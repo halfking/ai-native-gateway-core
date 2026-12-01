@@ -553,6 +553,636 @@ var endpointContracts = []endpointContract{
 			Note: "★ 机器挑的候选（★ 精确路由 ＋ 零差异 ★）",
 		}},
 	},
+
+	// ★★★★ **L227 轮扩面：★ 机器挑的 47 条（★ 精确路由 ＋ 零差异 ＋ 非分发器 ＋ 非多形状 ★）** ★★★★
+	//
+	//	★ **筛选条件全在量具里**（★ `probe_fieldlayer_test.go` ★）：★
+	//	★   ① **精确路由匹配**（★ 前端路径 ＝ Go 注册路径、★ 不是前缀挂载 ★）★
+	//	★   ② **Go 形状可提取 ＋ 前端声明可提取**（★ 两边都有键集才可比 ★）★
+	//	★   ③ **零差异**（★ 必填 ⊆ 必然、★ 必填∪可选 ⊆ 可能 ★）★
+	//	★   ④ **不是路径分发器**（★ `dispatch.go` 判据 ★）★
+	//	★   ⑤ **不是多形状端点**（★ 一个 handler 有互斥的多种成功形状 ★）★
+	//
+	//	★ **为什么「零差异」就能直接登记（★ 门自证 ★）**：★
+	//	★ 登记之后、★ 门会拿 **Go 真源** 与 **前端声明** 再比一遍 ★
+	//	★ ⇒ ★ 登记得对 ⇒ ★ 门绿；★ 登记错了 ⇒ ★ **当场红** ★
+	//	★ ⇒ ⇒ ★ 这批登记**不需要逐条人工核对形状**（★ 门自己会核对 ★）★
+	//	★ ⇒ ⇒ ★ 人工只需核对「★ 这个 handler 是不是这个端点的真源 ★」（★ 已由④⑤兜住 ★）★★
+	{
+		ID:         "mobile-candidate-failures-alerts",
+		FrontFile:  "web-mobile/src/api/alerts.ts",
+		FrontIface: "AlertsResponse",
+		Routes: []routeRef{
+			{Path: "/api/candidate-failures/alerts"},
+		},
+		GoSources: []goSource{{
+			File: "admin/candidate_failure_handlers.go",
+			Func: "listRecentAlerts",
+			Note: "★ 必然[count data] ★",
+		}},
+	},
+	{
+		ID:         "mobile-auth-captcha",
+		FrontFile:  "web-mobile/src/api/auth.ts",
+		FrontIface: "CaptchaResponse",
+		Routes: []routeRef{
+			{Path: "/api/auth/captcha"},
+		},
+		GoSources: []goSource{{
+			File: "admin/auth_captcha.go",
+			Func: "handleCaptcha",
+			Note: "★ 必然[captcha_id expires_at image required ttl_seconds] ★",
+		}},
+	},
+	{
+		ID:         "mobile-credentials-heatmap",
+		FrontFile:  "web-mobile/src/api/credentialHeatmap.ts",
+		FrontIface: "HeatmapResponse",
+		Routes: []routeRef{
+			{Path: "/api/credentials/heatmap"},
+		},
+		GoSources: []goSource{{
+			File: "admin/credential_monitor_heatmap.go",
+			Func: "handleCredentialHeatmap",
+			Note: "★ 必然[credentials meta] ★",
+		}},
+	},
+	{
+		ID:         "mobile-credentials-model-toggle",
+		FrontFile:  "web-mobile/src/api/credentialWriteOps.ts",
+		FrontIface: "ModelToggleResult",
+		Routes: []routeRef{
+			{Path: "/api/credentials/model-toggle"},
+		},
+		GoSources: []goSource{{
+			File: "admin/credential_monitor.go",
+			Func: "handleModelToggle",
+			Note: "★ 必然[action available prev_available success]；条件[prev_reason unavailable_reason] ★",
+		}},
+	},
+	{
+		ID:         "mobile-credentials-demote",
+		FrontFile:  "web-mobile/src/api/credentialWriteOps.ts",
+		FrontIface: "SimpleWriteResult",
+		Routes: []routeRef{
+			{Path: "/api/credentials/demote"},
+		},
+		GoSources: []goSource{{
+			File: "admin/credential_monitor.go",
+			Func: "handleDemote",
+			Note: "★ 必然[message recover_at success] ★",
+		}},
+	},
+	{
+		ID:         "mobile-credentials-promote",
+		FrontFile:  "web-mobile/src/api/credentialWriteOps.ts",
+		FrontIface: "SimpleWriteResult",
+		Routes: []routeRef{
+			{Path: "/api/credentials/promote"},
+		},
+		GoSources: []goSource{{
+			File: "admin/credential_monitor.go",
+			Func: "handlePromote",
+			Note: "★ 必然[message success] ★",
+		}},
+	},
+	{
+		ID:         "mobile-credentials-set-concurrency-auto",
+		FrontFile:  "web-mobile/src/api/credentialWriteOps.ts",
+		FrontIface: "SimpleWriteResult",
+		Routes: []routeRef{
+			{Path: "/api/credentials/set-concurrency-auto"},
+		},
+		GoSources: []goSource{{
+			File: "admin/credential_monitor.go",
+			Func: "handleSetConcurrencyAuto",
+			Note: "★ 必然[message success] ★",
+		}},
+	},
+	{
+		ID:         "mobile-admin-diagnostics-credential-force-recover",
+		FrontFile:  "web-mobile/src/api/credentialsOps.ts",
+		FrontIface: "ForceRecoverResult",
+		Routes: []routeRef{
+			{Path: "/api/admin/diagnostics/credential/force-recover"},
+		},
+		GoSources: []goSource{{
+			File: "admin/diagnostics_credential.go",
+			Func: "handleForceRecoverSingle",
+			Note: "★ 必然[credential_id key_cache_invalidated key_rotator_reset message steps timestamp triggered] ★",
+		}},
+	},
+	{
+		ID:         "mobile-routing-resolve",
+		FrontFile:  "web-mobile/src/api/credentialsOps.ts",
+		FrontIface: "RoutingResolveResponse",
+		Routes: []routeRef{
+			{Path: "/api/routing/resolve"},
+		},
+		GoSources: []goSource{{
+			File: "admin/routing.go",
+			Func: "handleRoutingResolve",
+			Note: "★ 必然[candidates canonical_id canonical_name client_model plan_order raw_models resolution_path]；条件[order_debug plan_order_source reorder_canonical_id reorder_raw_model reorder_revision] ★",
+		}},
+	},
+	{
+		ID:         "mobile-credentials-clear-manual-disabled",
+		FrontFile:  "web-mobile/src/api/credentialsOps.ts",
+		FrontIface: "SetManualDisabledResult",
+		Routes: []routeRef{
+			{Path: "/api/credentials/clear-manual-disabled"},
+		},
+		GoSources: []goSource{{
+			File: "admin/credential_monitor.go",
+			Func: "handleClearManualDisabled",
+			Note: "★ 必然[message success] ★",
+		}},
+	},
+	{
+		ID:         "mobile-credentials-set-manual-disabled",
+		FrontFile:  "web-mobile/src/api/credentialsOps.ts",
+		FrontIface: "SetManualDisabledResult",
+		Routes: []routeRef{
+			{Path: "/api/credentials/set-manual-disabled"},
+		},
+		GoSources: []goSource{{
+			File: "admin/credential_monitor.go",
+			Func: "handleSetManualDisabled",
+			Note: "★ 必然[message success] ★",
+		}},
+	},
+	{
+		ID:         "mobile-admin-system-monitor-stats",
+		FrontFile:  "web-mobile/src/api/systemMonitor.ts",
+		FrontIface: "SystemMonitorStats",
+		Routes: []routeRef{
+			{Path: "/api/admin/system-monitor/stats"},
+		},
+		GoSources: []goSource{{
+			File: "admin/systemmonitor_handlers.go",
+			Func: "handleSystemMonitorStats",
+			Note: "★ 必然[completed_total_1h failed_total_1h in_fallback monitor_concurrency queue_size running_size skipped_total_1h snapshot_at total_tokens_1h] ★",
+		}},
+	},
+	{
+		ID:         "admin-users-v2-stats",
+		FrontFile:  "web/src/api/admin.ts",
+		FrontIface: "UserStats",
+		Routes: []routeRef{
+			{Path: "/api/admin/users/v2/{id}/stats"},
+		},
+		GoSources: []goSource{{
+			File: "admin/user_usage_stats_v2.go",
+			Func: "handleUserStatsV2",
+			Note: "★ 必然[daily days degraded key_count kpi pending_since recent_requests source tenant_id top_apps top_keys top_models updated_at user_id username window_end window_start] ★",
+		}},
+	},
+	{
+		ID:         "admin-users-v2-usage-summary",
+		FrontFile:  "web/src/api/admin.ts",
+		FrontIface: "UserUsageSummary",
+		Routes: []routeRef{
+			{Path: "/api/admin/users/v2/usage-summary"},
+		},
+		GoSources: []goSource{{
+			File: "admin/user_usage_stats_v2.go",
+			Func: "handleUserUsageSummaryV2",
+			Note: "★ 必然[days degraded items pending_since source updated_at window_end window_start] ★",
+		}},
+	},
+	{
+		ID:         "auth-captcha",
+		FrontFile:  "web/src/api/auth.ts",
+		FrontIface: "CaptchaResponse",
+		Routes: []routeRef{
+			{Path: "/api/auth/captcha"},
+		},
+		GoSources: []goSource{{
+			File: "admin/auth_captcha.go",
+			Func: "handleCaptcha",
+			Note: "★ 必然[captcha_id expires_at image required ttl_seconds] ★",
+		}},
+	},
+	{
+		ID:         "admin-connection-registry",
+		FrontFile:  "web/src/api/connection-registry.ts",
+		FrontIface: "ConnectionRegistryListResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/connection-registry"},
+		},
+		GoSources: []goSource{{
+			File: "admin/connection_registry.go",
+			Func: "handleConnectionRegistryList",
+			Note: "★ 必然[capacity closed live live_count] ★",
+		}},
+	},
+	{
+		ID:         "credentials-heatmap",
+		FrontFile:  "web/src/api/credential-monitor.ts",
+		FrontIface: "HeatmapResponse",
+		Routes: []routeRef{
+			{Path: "/api/credentials/heatmap"},
+		},
+		GoSources: []goSource{{
+			File: "admin/credential_monitor_heatmap.go",
+			Func: "handleCredentialHeatmap",
+			Note: "★ 必然[credentials meta] ★",
+		}},
+	},
+	{
+		ID:         "credentials-model-toggle",
+		FrontFile:  "web/src/api/credential-monitor.ts",
+		FrontIface: "ModelToggleResponse",
+		Routes: []routeRef{
+			{Path: "/api/credentials/model-toggle"},
+		},
+		GoSources: []goSource{{
+			File: "admin/credential_monitor.go",
+			Func: "handleModelToggle",
+			Note: "★ 必然[action available prev_available success]；条件[prev_reason unavailable_reason] ★",
+		}},
+	},
+	{
+		ID:         "admin-data-horizon",
+		FrontFile:  "web/src/api/dataHorizon.ts",
+		FrontIface: "DataHorizonResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/data-horizon"},
+		},
+		GoSources: []goSource{{
+			File: "admin/data_horizon.go",
+			Func: "handleDataHorizon",
+			Note: "★ 必然[// data_horizon] ★",
+		}},
+	},
+	{
+		ID:         "free-pool-signup-hub",
+		FrontFile:  "web/src/api/free-pool.ts",
+		FrontIface: "SignupHubResponse",
+		Routes: []routeRef{
+			{Path: "/api/free-pool/signup-hub"},
+		},
+		GoSources: []goSource{{
+			File: "admin/free_pool_extra.go",
+			Func: "handleFreePoolSignupHub",
+			Note: "★ 必然[categories platforms tools workflow] ★",
+		}},
+	},
+	{
+		ID:         "admin-logs-body-cache-stats",
+		FrontFile:  "web/src/api/logs.ts",
+		FrontIface: "BodyCacheStats",
+		Routes: []routeRef{
+			{Path: "/api/admin/logs/body-cache-stats"},
+		},
+		GoSources: []goSource{{
+			File: "admin/logs_body_cache.go",
+			Func: "handleBodyFetchCacheStats",
+			Note: "★ 必然[cap evictions hit_rate hits misses size] ★",
+		}},
+	},
+	{
+		ID:         "admin-market-compare",
+		FrontFile:  "web/src/api/market.ts",
+		FrontIface: "MarketCompareResp",
+		Routes: []routeRef{
+			{Path: "/api/admin/market/compare", Method: "GET"},
+		},
+		GoSources: []goSource{{
+			File: "admin/market_compare.go",
+			Func: "handleMarketCompare",
+			Note: "★ 必然[available]；条件[error items reason summary] ★",
+		}},
+	},
+	{
+		ID:         "admin-market-model-platforms",
+		FrontFile:  "web/src/api/market.ts",
+		FrontIface: "MarketModelPlatformsResp",
+		Routes: []routeRef{
+			{Path: "/api/admin/market/model-platforms", Method: "GET"},
+		},
+		GoSources: []goSource{{
+			File: "admin/market_model_platforms.go",
+			Func: "handleMarketModelPlatforms",
+			Note: "★ 必然[available items]；条件[dimension directory is_dir model reason scope] ★",
+		}},
+	},
+	{
+		ID:         "admin-requests-actions",
+		FrontFile:  "web/src/api/requestActions.ts",
+		FrontIface: "RequestActionsResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/requests/{id}/actions"},
+		},
+		GoSources: []goSource{{
+			File: "admin/request_actions.go",
+			Func: "handleRequestActions",
+			Note: "★ 必然[actions count request_id] ★",
+		}},
+	},
+	{
+		ID:         "routing-emergency-repair",
+		FrontFile:  "web/src/api/routing.ts",
+		FrontIface: "EmergencyRepairResponse",
+		Routes: []routeRef{
+			{Path: "/api/routing/emergency-repair"},
+		},
+		GoSources: []goSource{{
+			File: "admin/routing.go",
+			Func: "handleEmergencyRepair",
+			Note: "★ 必然[action actor cmb_available cmb_rows_updated credential_id message node_probe_rows_updated ursm_v2_admin_applied ursm_v2_cleared] ★",
+		}},
+	},
+	{
+		ID:         "routing-resolve",
+		FrontFile:  "web/src/api/routing.ts",
+		FrontIface: "RoutingResolveResponse",
+		Routes: []routeRef{
+			{Path: "/api/routing/resolve"},
+		},
+		GoSources: []goSource{{
+			File: "admin/routing.go",
+			Func: "handleRoutingResolve",
+			Note: "★ 必然[candidates canonical_id canonical_name client_model plan_order raw_models resolution_path]；条件[order_debug plan_order_source reorder_canonical_id reorder_raw_model reorder_revision] ★",
+		}},
+	},
+	{
+		ID:         "admin-attachments-cleanup-execute",
+		FrontFile:  "web/src/api/tuning.ts",
+		FrontIface: "AttachmentCleanupExecuteResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/attachments/cleanup/execute"},
+		},
+		GoSources: []goSource{{
+			File: "admin/data_lifecycle_attachments.go",
+			Func: "handleDataLifecycleAttachmentCleanupExecute",
+			Note: "★ 必然[action cleanup_run_id duration_ms filesystem_files older_than_days rows_affected skipped_count triggered_by] ★",
+		}},
+	},
+	{
+		ID:         "admin-attachments-cleanup-preview",
+		FrontFile:  "web/src/api/tuning.ts",
+		FrontIface: "AttachmentCleanupPreviewResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/attachments/cleanup/preview"},
+		},
+		GoSources: []goSource{{
+			File: "admin/data_lifecycle_attachments.go",
+			Func: "handleDataLifecycleAttachmentCleanupPreview",
+			Note: "★ 必然[action affected_records dry_run older_than_days total_bytes] ★",
+		}},
+	},
+	{
+		ID:         "admin-attachments-filesystem-cleanup",
+		FrontFile:  "web/src/api/tuning.ts",
+		FrontIface: "AttachmentFilesystemCleanupResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/attachments/filesystem/cleanup"},
+		},
+		GoSources: []goSource{{
+			File: "admin/data_lifecycle_attachments_filesystem.go",
+			Func: "handleAttachmentFilesystemCleanup",
+			Note: "★ 必然[audit_rows bytes_freed bytes_freed_human cleanup_run_id dry_run files_deleted]；条件[deleted_paths error] ★",
+		}},
+	},
+	{
+		ID:         "admin-attachments-filesystem-stats",
+		FrontFile:  "web/src/api/tuning.ts",
+		FrontIface: "AttachmentFilesystemStats",
+		Routes: []routeRef{
+			{Path: "/api/admin/attachments/filesystem/stats"},
+		},
+		GoSources: []goSource{{
+			File: "admin/data_lifecycle_attachments_filesystem.go",
+			Func: "handleAttachmentFilesystemStats",
+			Note: "★ 必然[attachment_dir disk_avail_bytes disk_total_bytes disk_usage_percent disk_used_bytes disk_warning_level oldest_file_time total_files total_size_bytes total_size_human] ★",
+		}},
+	},
+	{
+		ID:         "admin-attachments-policy",
+		FrontFile:  "web/src/api/tuning.ts",
+		FrontIface: "AttachmentPolicyResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/attachments/policy"},
+		},
+		GoSources: []goSource{{
+			File: "admin/data_lifecycle_attachments.go",
+			Func: "handleDataLifecycleAttachmentPolicy",
+			Note: "★ 必然[note policy] ★",
+		}},
+	},
+	{
+		ID:         "admin-attachments-stats",
+		FrontFile:  "web/src/api/tuning.ts",
+		FrontIface: "AttachmentStatsResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/attachments/stats"},
+		},
+		GoSources: []goSource{{
+			File: "admin/data_lifecycle_attachments.go",
+			Func: "handleDataLifecycleAttachmentStats",
+			Note: "★ 必然[breakdown total_bytes total_count] ★",
+		}},
+	},
+	{
+		ID:         "admin-data-lifecycle-blobs-cleanup-execute",
+		FrontFile:  "web/src/api/tuning.ts",
+		FrontIface: "BlobCleanupResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/data-lifecycle/blobs/cleanup/execute"},
+		},
+		GoSources: []goSource{{
+			File: "admin/data_lifecycle_blobs.go",
+			Func: "handleDataLifecycleBlobCleanupExecute",
+			Note: "★ 必然[affected_rows estimated_freed_bytes estimated_freed_human executed outbound_affected request_body_affected started_at]；条件[finished_at warning_message] ★",
+		}},
+	},
+	{
+		ID:         "admin-data-lifecycle-blobs-cleanup-preview",
+		FrontFile:  "web/src/api/tuning.ts",
+		FrontIface: "BlobCleanupResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/data-lifecycle/blobs/cleanup/preview"},
+		},
+		GoSources: []goSource{{
+			File: "admin/data_lifecycle_blobs.go",
+			Func: "handleDataLifecycleBlobCleanupPreview",
+			Note: "★ 必然[affected_rows estimated_freed_bytes estimated_freed_human executed outbound_affected request_body_affected started_at]；条件[finished_at warning_message] ★",
+		}},
+	},
+	{
+		ID:         "admin-data-lifecycle-blobs-top",
+		FrontFile:  "web/src/api/tuning.ts",
+		FrontIface: "BlobTopResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/data-lifecycle/blobs/top"},
+		},
+		GoSources: []goSource{{
+			File: "admin/data_lifecycle_blobs.go",
+			Func: "handleDataLifecycleBlobTop",
+			Note: "★ 必然[collected_at rows total_bytes total_human] ★",
+		}},
+	},
+	{
+		ID:         "admin-auto-route-tuning-proposals-generate",
+		FrontFile:  "web/src/api/tuning.ts",
+		FrontIface: "GenerateProposalsResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/auto-route/tuning/proposals/generate", Method: "POST"},
+		},
+		GoSources: []goSource{{
+			File: "admin/auto_route_tuning.go",
+			Func: "handleProposalsGenerate",
+			Note: "★ 必然[days generated proposals] ★",
+		}},
+	},
+	{
+		ID:         "admin-logs-files",
+		FrontFile:  "web/src/api/tuning.ts",
+		FrontIface: "LogFilesList",
+		Routes: []routeRef{
+			{Path: "/api/admin/logs/files"},
+		},
+		GoSources: []goSource{{
+			File: "admin/log_management.go",
+			Func: "handleLogFiles",
+			Note: "★ 必然[dir files total] ★",
+		}},
+	},
+	{
+		ID:         "admin-logs-archive",
+		FrontFile:  "web/src/api/tuning.ts",
+		FrontIface: "LogOpResult",
+		Routes: []routeRef{
+			{Path: "/api/admin/logs/archive"},
+		},
+		GoSources: []goSource{{
+			File: "admin/log_management.go",
+			Func: "handleLogArchive",
+			Note: "★ 必然[bytes_freed bytes_freed_human dry_run files_affected]；条件[affected_paths archive_file error] ★",
+		}},
+	},
+	{
+		ID:         "admin-logs-cleanup",
+		FrontFile:  "web/src/api/tuning.ts",
+		FrontIface: "LogOpResult",
+		Routes: []routeRef{
+			{Path: "/api/admin/logs/cleanup"},
+		},
+		GoSources: []goSource{{
+			File: "admin/log_management.go",
+			Func: "handleLogCleanup",
+			Note: "★ 必然[bytes_freed bytes_freed_human dry_run files_affected]；条件[affected_paths archive_file error] ★",
+		}},
+	},
+	{
+		ID:         "admin-logs-stats",
+		FrontFile:  "web/src/api/tuning.ts",
+		FrontIface: "LogStats",
+		Routes: []routeRef{
+			{Path: "/api/admin/logs/stats"},
+		},
+		GoSources: []goSource{{
+			File: "admin/log_management.go",
+			Func: "handleLogStats",
+			Note: "★ 必然[archive_files archive_size disk_usage_pct exists log_dir newest_mtime oldest_mtime total_files total_size_bytes total_size_human] ★",
+		}},
+	},
+	{
+		ID:         "admin-storage-migration-state",
+		FrontFile:  "web/src/api/tuning.ts",
+		FrontIface: "MigrationStateResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/storage/migration-state"},
+		},
+		GoSources: []goSource{{
+			File: "admin/storage_migration.go",
+			Func: "handleMigrationState",
+			Note: "★ 必然[latest running] ★",
+		}},
+	},
+	{
+		ID:         "admin-storage-config-test-path",
+		FrontFile:  "web/src/api/tuning.ts",
+		FrontIface: "StorageTestPathResult",
+		Routes: []routeRef{
+			{Path: "/api/admin/storage/config/test-path"},
+		},
+		GoSources: []goSource{{
+			File: "admin/storage_config.go",
+			Func: "handleStorageTestPath",
+			Note: "★ 必然[abs_path can_create disk_free_bytes disk_total_bytes disk_usage_pct exists message ok path writable] ★",
+		}},
+	},
+	{
+		ID:         "admin-data-lifecycle-storage-tables-reindex",
+		FrontFile:  "web/src/api/tuning.ts",
+		FrontIface: "TableMaintenanceResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/data-lifecycle/storage/tables/reindex"},
+			{Path: "/api/admin/data-lifecycle/storage/tables/reindex-async"},
+		},
+		GoSources: []goSource{{
+			File: "admin/data_lifecycle_storage.go",
+			Func: "handleDataLifecycleTableReindex",
+			Note: "★ 必然[duration_ms finished_at message operation reclaimed_pct schema size_after_bytes size_before_bytes size_saved_bytes started_at success table]；条件[async polling_url run_id] ★" +
+				"；★ **同步路由与异步路由指向同一个 handler**（★ `admin/handler.go` ★）⇒ ★ 同一份声明服务两条路由 ★",
+		}},
+	},
+	{
+		ID:         "admin-data-lifecycle-storage-tables-vacuum",
+		FrontFile:  "web/src/api/tuning.ts",
+		FrontIface: "TableMaintenanceResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/data-lifecycle/storage/tables/vacuum"},
+			{Path: "/api/admin/data-lifecycle/storage/tables/vacuum-async"},
+		},
+		GoSources: []goSource{{
+			File: "admin/data_lifecycle_storage.go",
+			Func: "handleDataLifecycleTableVacuum",
+			Note: "★ 必然[duration_ms finished_at message operation reclaimed_pct schema size_after_bytes size_before_bytes size_saved_bytes started_at success table]；条件[async polling_url run_id] ★",
+		}},
+	},
+	{
+		ID:         "admin-data-lifecycle-storage-tables-vacuum-full",
+		FrontFile:  "web/src/api/tuning.ts",
+		FrontIface: "TableMaintenanceResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/data-lifecycle/storage/tables/vacuum-full"},
+			{Path: "/api/admin/data-lifecycle/storage/tables/vacuum-full-async"},
+		},
+		GoSources: []goSource{{
+			File: "admin/data_lifecycle_storage.go",
+			Func: "handleDataLifecycleTableVacuumFull",
+			Note: "★ 必然[duration_ms finished_at message operation reclaimed_pct schema size_after_bytes size_before_bytes size_saved_bytes started_at success table]；条件[async polling_url run_id] ★",
+		}},
+	},
+	{
+		ID:         "admin-auto-route-tuning-accuracy",
+		FrontFile:  "web/src/api/tuning.ts",
+		FrontIface: "TuningAccuracyResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/auto-route/tuning/accuracy"},
+		},
+		GoSources: []goSource{{
+			File: "admin/auto_route_tuning.go",
+			Func: "handleAccuracy",
+			Note: "★ 必然[breakdown generated_at window_days] ★",
+		}},
+	},
+	{
+		ID:         "vendors-credentials-error-detail",
+		FrontFile:  "web/src/api/vendor-credential-error.ts",
+		FrontIface: "VendorCredentialErrorDetail",
+		Routes: []routeRef{
+			{Path: "/api/vendors/credentials/{id}/error-detail"},
+		},
+		GoSources: []goSource{{
+			File: "admin/vendor_credential_error_handlers.go",
+			Func: "getVendorCredentialErrorDetail",
+			Note: "★ 必然[credential credential_id credential_label error_summary hours quality_scores_7d recent_failures since] ★",
+		}},
+	},
 }
 
 // endpointContractFloor 是端点契约登记的**覆盖下限**（★ 棘轮 ★）。
@@ -563,7 +1193,7 @@ var endpointContracts = []endpointContract{
 //	★ ⇒ ★ 而「少一条登记」**不会让任何现有判据红** ⇒ ★ 覆盖静默退化 ★
 //	★ ⇒ ⇒ ★ 用一条**只增不减**的下限把它钉住 ★
 //	★ ⇒ ⇒ ★ 加登记时**要顺手把下限抬上去**（★ 否则棘轮名存实亡 ★）★★
-const endpointContractFloor = 26
+const endpointContractFloor = 73
 
 // tsFieldRE 匹配 TS 接口字段（★ 捕获「是否可选」★）。
 //
@@ -693,15 +1323,21 @@ func topLevelLines(body string) []string {
 	return out
 }
 
-// contractShapes 取一个契约各 Go 来源的响应形状（★ 源码现读、★ 不缓存 ★）。
+// contractShapes 取一个契约各 Go 来源的响应形状（★ 包级索引、★ 按目录缓存 ★）。
+//
+// ★★★ **★ 为什么改成「包级」（★ L227 轮 ★）★★★：
+//
+//	★ 之前是「读**一个文件**、★ 提一个函数」⇒ ★ **struct 定义在别的文件就取不到键** ★
+//	★ ⇒ ★ 派生出**空形状** ⇒ ★ 前端声明的键全被算成「死声明」⇒ ★ **假阳** ★
+//	★ ⇒ ⇒ ★ 现在按**包**建索引（★ `gopkg.go` ★）⇒ ★ 跨文件的类型与委托都能解析 ★
 func (r *Repo) contractShapes(c endpointContract) ([]goResponseShape, error) {
 	var out []goResponseShape
 	for _, s := range c.GoSources {
-		src, err := r.read(s.File)
+		idx, err := r.pkgIndex(dirOf(s.File))
 		if err != nil {
 			return nil, err
 		}
-		shape, err := goResponseShapeOf(src, s.Func)
+		shape, err := goResponseShapeOfFiles(idx.list(), s.Func)
 		if err != nil {
 			return nil, err
 		}
@@ -836,12 +1472,25 @@ func (r *Repo) checkEndpointContracts() ([]Violation, error) {
 //	★ ③ **双向不漏**：★ 每个端点至少有一个来源、★ 每个来源至少归属一个端点 ★
 //	  ★ ⇒ ★ 防止「登记了一个谁也不用的来源」或「端点没有真源」★★
 func (r *Repo) checkEndpointAttribution() ([]Violation, error) {
+	return r.checkEndpointAttributionOf(endpointContracts)
+}
+
+// checkEndpointAttributionOf 是 C11 的可注入实现（★ 登记表仍是包级真源 ★）。
+//
+// ★★★ **★ 为什么把登记表做成参数（★ L227 轮 ★）★★★：
+//
+//	★ 新增的子判据「★ 登记的文件必须真的声明这个函数 ★」**没法用「改文件」来测** ★
+//	★ ⇒ ★ 因为改 Go 源码会**连带**弄坏 C9（★ 提取失败 ★）与其它 C11 子判据 ★
+//	★ ⇒ ★ 负控就**没法断言「恰好红这一条」** ⇒ ★ 负控失灵 ★
+//	★ ⇒ ⇒ ★ 所以把「检查哪份登记」做成参数 ⇒ ★ 测试可以喂一份**故意写错文件的登记** ★
+//	★   ⇒ ★ 只错在**文件**这一处 ⇒ ★ **恰好红新子判据这一条** ★★（★ 可精确断言 ★）
+func (r *Repo) checkEndpointAttributionOf(cs []endpointContract) ([]Violation, error) {
 	idx, err := r.routeIdx()
 	if err != nil {
 		return nil, err
 	}
 	var out []Violation
-	for _, c := range endpointContracts {
+	for _, c := range cs {
 		// ★ 每个来源归属到哪些端点（★ 用于双向不漏 ★）
 		attributed := map[string]bool{}
 		for _, route := range c.Routes {
@@ -874,6 +1523,15 @@ func (r *Repo) checkEndpointAttribution() ([]Violation, error) {
 			}
 		}
 		for _, s := range c.GoSources {
+			// ★★ **登记的文件必须真的声明这个函数**（★ L227 轮补上 ★）★★
+			// ★ 不补这条 ⇒ ★ 登记把函数名写对、★ 文件写错 ⇒ ★ 没人发现 ★
+			if idx, err := r.pkgIndex(dirOf(s.File)); err == nil {
+				if !idx.declaresFunc(s.File, s.Func) {
+					out = append(out, Violation{CheckEndpointAttribution, s.File,
+						fmt.Sprintf("端点 %s：登记的 Go 来源 %s#%s **在 %s 里没有声明这个函数**"+
+							"（★ 登记的文件写错了、★ 或函数搬了家 ★）", c.ID, s.File, s.Func, s.File)})
+				}
+			}
 			if !attributed[s.File+"#"+s.Func] {
 				out = append(out, Violation{CheckEndpointAttribution, s.File,
 					fmt.Sprintf("端点 %s：登记的 Go 来源 %s#%s **没有归属到任何端点**"+

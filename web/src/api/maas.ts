@@ -15,18 +15,22 @@ import { req } from './_core'
 // The trailing constants (MAAS_LEDGER_TYPE_LABELS etc.) are static UI
 // label maps; keeping them here avoids a separate strings file.
 
+// ★ L227 轮修正：★ 租户面**只返回三个键**（★ `admin/maas_handlers.go` 的 `handleMaasPublicSettings` ★
+//   ★ 注释明写「tenants see conversion knobs only, not internal cost data」★）★
+// ⇒ ★ 原来把五个 **admin-only** 键塞进了租户形状 ⇒ ★ 那是**死声明** ★
+// ⇒ ★ 移动端早已是正确形态（★ 租户形状只有三键 ＋ 显式投影 ★）⇒ ★ 本轮与移动端对齐 ★
 export interface MaasPublicSettings {
   cents_per_credit: number
   base_credits_per_1m: number
+  currency_display: string
+}
+
+export interface MaasAdminSettings extends MaasPublicSettings {
   base_credits_per_1m_in?: number
   base_credits_per_1m_out?: number
   base_credits_per_1m_cache_in?: number
   base_credits_per_1m_cache_out?: number
   global_discount?: number
-  currency_display: string
-}
-
-export interface MaasAdminSettings extends MaasPublicSettings {
   alipay_account?: string
   wechat_mch_id?: string
   stub_alipay_qr_url?: string

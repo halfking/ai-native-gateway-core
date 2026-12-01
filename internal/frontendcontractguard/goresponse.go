@@ -82,6 +82,30 @@ type goResponseShape struct {
 	//	★ ⇒ ⇒ ★ 而**循环／switch** 里的写入**判不了**（★ 循环可能零次 ★）
 	//	  ⇒ ★ 单列第三态 ⇒ ★ **C9 规则①不拿它判红**（★ 宁可漏判、★ 不可假红 ★）
 	Uncertain []string
+	// Variants 是**各个 2xx 调用点各自的「必然返回」键集**（★ 去重、★ 稳定排序 ★）。
+	//
+	// ★★★ **★ 为什么要有它（★ L227 轮实测撞到的通用假阳源 ★）★★★：
+	//
+	//	★ 一个 handler 可以有**互斥的多条成功分支**、★ 且**每条分支的形状不同** ★
+	//	★ 实测锚点：★ `admin/auth.go#handleLogin`（★ JWT 登录 ／ legacy admin-key 兜底 ★）
+	//	  ★ JWT 分支返回 {access_token,token_type,expires_at,token_source,user} ★
+	//	  ★ legacy 分支返回 {api_key,key_prefix} ★
+	//	★ ⇒ ★ 两组键**互不相交** ⇒ ★ 「必然返回」＝ **交集** ＝ **空集** ★
+	//	★ ⇒ ★ 前端把 `access_token` 声明成必填 ⇒ ★ **必然被判成「必填越界」** ★
+	//	★ ⇒ ★ 但那是**假阳**：★ 前端声明的是「**我走的那条分支**上它必然有」 ★
+	//	★ ⇒ ⇒ ★ 所以要**保留每个分支各自的形状** ⇒ ★ 让人能看清「★ 是哪一组 ★」★★
+	//
+	// ★ **门（C9）的口径不变**（★ 仍是「必填 ⊆ 交集」★）★★
+	//	★ ⇒ ★ 因为门要**零假阳**、★ 且「一个端点有两种形状」本身**就该被拆成两个端点** ★
+	//	★ ⇒ ★ Variants 是给**量具／人工**看清全貌用的 ★
+	Variants [][]string
+}
+
+// MultiShape 判断一个端点是不是「多个互斥形状」（★ 交集为空、★ 但并集非空 ★）。
+//
+// ★ ★ **判据：★ 交集为空 ＋ 并集非空 ★**（★ 也就是「分支之间的键完全不相交」 ★）
+func (s goResponseShape) MultiShape() bool {
+	return len(s.Always) == 0 && len(s.Variants) >= 2
 }
 
 // All 返回全部顶层键（★ 必然 ＋ 条件 ＋ 不确定 ★）。
@@ -103,21 +127,43 @@ func goResponseShapeOf(src, funcName string) (goResponseShape, error) {
 	if err != nil {
 		return goResponseShape{}, fmt.Errorf("解析 Go 源码失败（%s）：%w", funcName, err)
 	}
-	return goResponseShapeOfFile(file, funcName, map[string]bool{})
+	return goResponseShapeOfFile([]*ast.File{file}, funcName, map[string]bool{})
+}
+
+// goResponseShapeOfFiles 是**包级**入口（★ L227 轮 ★）。
+//
+// ★★★ **★ 为什么要有它（★ 两个同族缺口的共同修法 ★）★★：
+//
+//	★ ① **struct 定义在别的文件** ⇒ ★ 单文件查找**必然查不到** ⇒ ★ 形状**空** ★
+//	  ★ 实测锚点：★ `admin/usage_trend_v2.go#handleUsageTrendV2` 用的
+//	  ★ `usageTrendModelsResponse`／`usageTrendSeriesResponse` **定义在
+//	  ★ `admin/usage_trend_series.go`** ⇒ ★ 单文件查找查不到 ⇒ ★ 形状空 ★
+//	★ ② **委托目标在别的文件** ⇒ ★ `soleDelegate` 同样只看单文件 ⇒ ★ 跟不到 ★
+//	★ ⇒ ⇒ ★ 两者的根因**同族**：★ 「结构信息不在本文件」 ★
+//	★ ⇒ ⇒ ★ 本函数把**查找面**从单文件换成**整个包** ★
+//	  ★ ★★ 语义（★ omitempty／嵌入内联／`json:"-"` ★）**完全沿用上游实现**、★ 不重写 ★★
+func goResponseShapeOfFiles(files []*ast.File, funcName string) (goResponseShape, error) {
+	return goResponseShapeOfFile(files, funcName, map[string]bool{})
 }
 
 // goResponseShapeOfFile 是可跟随委托的入口（★ seen 防环 ★）。
-func goResponseShapeOfFile(file *ast.File, funcName string, seen map[string]bool) (goResponseShape, error) {
+func goResponseShapeOfFile(files []*ast.File, funcName string, seen map[string]bool) (goResponseShape, error) {
 	if seen[funcName] {
 		return goResponseShape{}, fmt.Errorf("函数 %s 委托成环（★ 别让它无限跟下去 ★）", funcName)
 	}
 	seen[funcName] = true
 	defer delete(seen, funcName)
 
+	// ★ 跨文件找函数（★ L227 轮：★ 单文件找 ⇒ ★ 跨文件的 handler 永远找不到 ★）★★
 	var fn *ast.FuncDecl
-	for _, decl := range file.Decls {
-		if d, ok := decl.(*ast.FuncDecl); ok && d.Name.Name == funcName && d.Body != nil {
-			fn = d
+	for _, file := range files {
+		for _, decl := range file.Decls {
+			if d, ok := decl.(*ast.FuncDecl); ok && d.Name.Name == funcName && d.Body != nil {
+				fn = d
+				break
+			}
+		}
+		if fn != nil {
 			break
 		}
 	}
@@ -161,8 +207,8 @@ func goResponseShapeOfFile(file *ast.File, funcName string, seen map[string]bool
 	allCalls := writeJSONCalls(fn)
 	if len(allCalls) == 0 {
 		// ★ 本函数不写响应 ⇒ ★ 跟随唯一的一跳委托（★ `/api/logs` 的形态 ★）
-		if target, ok := soleDelegate(fn, file); ok {
-			return goResponseShapeOfFile(file, target, seen)
+		if target, ok := soleDelegate(fn, files); ok {
+			return goResponseShapeOfFile(files, target, seen)
 		}
 		return goResponseShape{}, fmt.Errorf("%s：函数体内没有 writeJSON、★ 且找不到唯一的一跳委托", funcName)
 	}
@@ -186,7 +232,7 @@ func goResponseShapeOfFile(file *ast.File, funcName string, seen map[string]bool
 			// ★ 4xx/5xx 的响应**不是成功响应形状** ⇒ ★ 完全不参与（★ F2 修 ★）
 			continue
 		}
-		sf, err := siteFactsOf(file, call, dyn, mapLits, structLits, kind)
+		sf, err := siteFactsOf(files, call, dyn, mapLits, structLits, kind)
 		if err != nil {
 			return goResponseShape{}, fmt.Errorf("%s：%w", funcName, err)
 		}
@@ -248,7 +294,32 @@ func goResponseShapeOfFile(file *ast.File, funcName string, seen map[string]bool
 	sort.Strings(shape.Always)
 	sort.Strings(shape.Conditional)
 	sort.Strings(shape.Uncertain)
+	// ★ **各调用点各自的必然键集**（★ 去重、★ 稳定排序 ★）★。
+	shape.Variants = shapeVariants(sites)
 	return shape, nil
+}
+
+// shapeVariants 取各 2xx 调用点各自的「必然返回」键集（★ 去重、★ 稳定排序 ★）。
+func shapeVariants(sites []*siteFacts) [][]string {
+	seen := map[string]bool{}
+	var out [][]string
+	for _, sf := range sites {
+		keys := make([]string, 0, len(sf.always))
+		for k := range sf.always {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		id := strings.Join(keys, ",")
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, keys)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return strings.Join(out[i], ",") < strings.Join(out[j], ",")
+	})
+	return out
 }
 
 // siteFacts 是**某一个 writeJSON 调用点**上的键集三态。
@@ -283,7 +354,7 @@ type siteFacts struct {
 //	★ 成功 ⇒ ★ 键照常归类 ★
 //	★ 错误 ⇒ ★ **不建调用点**（★ 由调用方跳过 ★）
 //	★ 判不了 ⇒ ★ 键**全部归「不确定」**（★ 保守：★ 不进「必然」★）
-func siteFactsOf(file *ast.File, call *ast.CallExpr, dyn *dynFacts,
+func siteFactsOf(files []*ast.File, call *ast.CallExpr, dyn *dynFacts,
 	mapLits map[string]*ast.CompositeLit, structLits map[string]string,
 	kind respKind) (*siteFacts, error) {
 
@@ -320,7 +391,17 @@ func siteFactsOf(file *ast.File, call *ast.CallExpr, dyn *dynFacts,
 	case *ast.CompositeLit:
 		if typeName, ok := e.Type.(*ast.Ident); ok {
 			// ★ struct 字面量 ⇒ ★ 取该 struct 的 json tag ★
-			a, c := goJSONTagsOfStruct(file, typeName.Name)
+			a, c := goJSONTagsOfStruct(files, typeName.Name)
+			put(a)
+			putCond(c)
+			return sf, nil
+		}
+		if st, ok := e.Type.(*ast.StructType); ok {
+			// ★★ **匿名 struct 响应**（★ L227 轮新增 ★）★★
+			// ★ 实测锚点：★ `admin/user_usage_stats_v2.go#handleUserUsageSummaryV2`
+			// ★   的 `writeJSON(w, 200, struct { … }{…})` ★
+			// ★ ⇒ ★ 之前 Type 不是 Ident ⇒ ★ **被当成 map 字面量** ⇒ ★ 键集取错 ⇒ ★ **假阳** ★
+			a, c := goJSONTagsOfStructType(files, st, map[string]bool{})
 			put(a)
 			putCond(c)
 			return sf, nil
@@ -332,7 +413,7 @@ func siteFactsOf(file *ast.File, call *ast.CallExpr, dyn *dynFacts,
 		if lit == nil || typeName == "" {
 			return nil, fmt.Errorf("writeJSON 的响应实参是取址表达式、★ 但不是 struct 字面量 ★")
 		}
-		a, c := goJSONTagsOfStruct(file, typeName)
+		a, c := goJSONTagsOfStruct(files, typeName)
 		put(a)
 		putCond(c)
 	case *ast.Ident:
@@ -342,7 +423,7 @@ func siteFactsOf(file *ast.File, call *ast.CallExpr, dyn *dynFacts,
 		}
 		typeName, isStruct := structLits[e.Name]
 		if isStruct {
-			a, c := goJSONTagsOfStruct(file, typeName)
+			a, c := goJSONTagsOfStruct(files, typeName)
 			put(a)
 			putCond(c)
 		}
@@ -507,13 +588,39 @@ type dynFacts struct {
 	cond map[string]map[string]bool
 	// loop 是**判不了**的键（★ 只在循环／switch 里写 ★）。
 	loop map[string]map[string]bool
+	// scope 是「★ range 键变量 ⇒ 它穷尽遍历到的键集合 ★」（★ 只对**穷尽**的 range 有效 ★）。
+	//
+	// ★★★ **★ 为什么需要它（★ L227 轮实测撞到的通用缺口 ★）★★★：
+	//
+	//	★ `for key, value := range map[string]any{ "user_id": …, … } { fields[key] = … }` ★
+	//	★ ⇒ ★ 写入的下标是 **range 变量**、★ 不是字符串字面量 ★
+	//	★ ⇒ ★ 旧实现只看「下标是字面量」⇒ ★ **整条写入被丢弃** ★
+	//	★ ⇒ ★ 于是 `fields` 只剩种子 map 的那几个键 ⇒ ★ 前端声明的必填字段全成「越界」 ★
+	//	★ 实测锚点：★ `admin/user_usage_stats_v2.go#handleUserStatsV2` ★
+	scope rangeScope
+}
+
+// rangeScope 是「range 键变量 ⇒ 穷尽遍历到的键集合」。
+type rangeScope map[string][]string
+
+// with 返回一个**追加了绑定**的新作用域（★ 不改原作用域 ★）。
+func (sc rangeScope) with(keyVar string, keys []string) rangeScope {
+	out := rangeScope{}
+	for k, v := range sc {
+		out[k] = v
+	}
+	if keyVar != "" {
+		out[keyVar] = keys
+	}
+	return out
 }
 
 func newDynFacts() *dynFacts {
 	return &dynFacts{
-		must: map[string]map[string]bool{},
-		cond: map[string]map[string]bool{},
-		loop: map[string]map[string]bool{},
+		must:  map[string]map[string]bool{},
+		cond:  map[string]map[string]bool{},
+		loop:  map[string]map[string]bool{},
+		scope: rangeScope{},
 	}
 }
 
@@ -538,7 +645,20 @@ func (d *dynFacts) add(bucket map[string]map[string]bool, varName, key string) {
 //	  ★ 前端把它声明成必填就会被**误判为漂移** ⇒ ★ **假红** ★
 //	★ ⇒ ⇒ ★ 这就是本轮把提取器从「两值」升级成「三态」的动因 ★
 func analyzeStmts(stmts []ast.Stmt) *dynFacts {
+	return analyzeStmtsWith(stmts, nil)
+}
+
+// analyzeStmtsWith 带**外层 range 作用域**地分析一段语句。
+//
+// ★ **为什么要传作用域**：★
+//
+//	★ 嵌套在穷尽 range 体内的写入（★ `fields[key] = v` ★）★
+//	★ 必须知道「★ `key` 这个变量对应哪些键 ★」⇒ ★ 才能把键集合算进去 ★
+func analyzeStmtsWith(stmts []ast.Stmt, scope rangeScope) *dynFacts {
 	d := newDynFacts()
+	if scope != nil {
+		d.scope = scope
+	}
 	analyzeStmtList(d, stmts)
 	return d
 }
@@ -550,20 +670,29 @@ func analyzeStmtList(d *dynFacts, stmts []ast.Stmt) {
 		case *ast.AssignStmt:
 			analyzeAssign(d, s)
 		case *ast.IfStmt:
-			thenSet := analyzeStmts(s.Body.List)
+			thenSet := analyzeStmtsWith(s.Body.List, d.scope)
 			var elseSet *dynFacts
 			if s.Else != nil {
-				elseSet = analyzeElse(s.Else)
+				elseSet = analyzeElse(s.Else, d.scope)
 			} else {
 				elseSet = newDynFacts()
+				elseSet.scope = d.scope
 			}
 			mergeBranches(d, thenSet, elseSet)
 		case *ast.ForStmt:
-			mergeLoop(d, analyzeStmts(s.Body.List))
+			mergeLoop(d, analyzeStmtsWith(s.Body.List, d.scope))
 		case *ast.RangeStmt:
-			mergeLoop(d, analyzeStmts(s.Body.List))
+			// ★★★ **穷尽 range**（★ `for k, v := range <map 字面量> { … }` ★）★★
+			// ★ 遍历的是**字面量** ⇒ ★ 每个键**一定**被访问到 ⇒ ★ 循环体里的写入**必然发生** ★
+			// ★ ⇒ ★ 不再归「不确定」（★ 旧实现把 range 一律当「可能零次」★）★
+			if keyVar, keys, ok := exhaustiveRangeKeys(s); ok {
+				inner := analyzeStmtsWith(s.Body.List, d.scope.with(keyVar, keys))
+				mergeExhaustive(d, inner)
+				break
+			}
+			mergeLoop(d, analyzeStmtsWith(s.Body.List, d.scope))
 		case *ast.SwitchStmt:
-			mergeSwitch(d, s)
+			mergeSwitch(d, s, d.scope)
 		case *ast.BlockStmt:
 			analyzeStmtList(d, s.List)
 		case *ast.SelectStmt:
@@ -572,24 +701,24 @@ func analyzeStmtList(d *dynFacts, stmts []ast.Stmt) {
 				if !ok {
 					continue
 				}
-				mergeLoop(d, analyzeStmts(cc.Body))
+				mergeLoop(d, analyzeStmtsWith(cc.Body, d.scope))
 			}
 		}
 	}
 }
 
 // analyzeElse 处理 else 分支（★ 可能是块、★ 也可能是 else-if 链 ★）。
-func analyzeElse(elseStmt ast.Stmt) *dynFacts {
+func analyzeElse(elseStmt ast.Stmt, scope rangeScope) *dynFacts {
 	switch e := elseStmt.(type) {
 	case *ast.BlockStmt:
-		return analyzeStmts(e.List)
+		return analyzeStmtsWith(e.List, scope)
 	case *ast.IfStmt:
 		// ★ else-if ⇒ ★ 视作「这一侧的条件分支」★★
 		d := newDynFacts()
-		thenSet := analyzeStmts(e.Body.List)
+		thenSet := analyzeStmtsWith(e.Body.List, scope)
 		var elseSet *dynFacts
 		if e.Else != nil {
-			elseSet = analyzeElse(e.Else)
+			elseSet = analyzeElse(e.Else, scope)
 		} else {
 			elseSet = newDynFacts()
 		}
@@ -645,7 +774,7 @@ func mergeBranches(d *dynFacts, thenSet, elseSet *dynFacts) {
 //	★ ⇒ ★ 若一律归「不确定」⇒ ★ 精度白丢（★ 虽不假红、★ 但抓不到漂移 ★）★★
 //
 // ★★ **判据**：★ **有 default 且每个 case 都写** ⇒ ★ 必然 ★；★ 否则 ⇒ ★ 不确定 ★
-func mergeSwitch(d *dynFacts, sw *ast.SwitchStmt) {
+func mergeSwitch(d *dynFacts, sw *ast.SwitchStmt, scope rangeScope) {
 	type clauseFacts struct {
 		set *dynFacts
 	}
@@ -660,7 +789,7 @@ func mergeSwitch(d *dynFacts, sw *ast.SwitchStmt) {
 			// ★ default 分支（★ CaseClause.List 为 nil ★）★★
 			hasDefault = true
 		}
-		clauses = append(clauses, clauseFacts{set: analyzeStmts(cc.Body)})
+		clauses = append(clauses, clauseFacts{set: analyzeStmtsWith(cc.Body, scope)})
 	}
 	if len(clauses) == 0 {
 		return
@@ -697,6 +826,75 @@ func mergeSwitch(d *dynFacts, sw *ast.SwitchStmt) {
 	}
 }
 
+// exhaustiveRangeKeys 判断一个 range 语句是不是「★ 遍历一个 map 字面量 ★」。
+//
+// ★★★ **★ 为什么这类 range 是「穷尽」的（★ 语义依据 ★）★★★：
+//
+//	★ `for key, value := range map[string]any{ "a": …, "b": … } { … }` ★
+//	★ ⇒ ★ 遍历的是**字面量** ⇒ ★ 它的每个键**一定**被访问到 ★
+//	★ ⇒ ★ 循环体里的 `base[key] = …` ⇒ ★ **base 一定拿到全部这些键** ★
+//	★ ⇒ ⇒ ★ 所以这些写入是「★ 必然 ★」而不是「★ 判不了 ★」★★
+//
+// ★ **判据**：★ `s.X` 是 **map 类型的复合字面量** ★（★ 不是变量、★ 不是 channel ★）★★
+func exhaustiveRangeKeys(s *ast.RangeStmt) (string, []string, bool) {
+	lit, ok := s.X.(*ast.CompositeLit)
+	if !ok || lit.Type == nil {
+		return "", nil, false
+	}
+	// ★ 必须是 map 类型（★ `map[string]any` ／ `map[string]json.RawMessage` … ★）★★
+	switch lit.Type.(type) {
+	case *ast.MapType:
+	default:
+		return "", nil, false
+	}
+	var keys []string
+	for _, elt := range lit.Elts {
+		kv, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		key, ok := stringLitOf(kv.Key)
+		if !ok {
+			continue
+		}
+		keys = append(keys, key)
+	}
+	if len(keys) == 0 {
+		return "", nil, false
+	}
+	// ★ range 的键变量（★ `for key, value := range …` ★）★。
+	keyVar := ""
+	if s.Key != nil {
+		if id, ok := s.Key.(*ast.Ident); ok {
+			keyVar = id.Name
+		}
+	}
+	if keyVar == "" {
+		// ★ `for range mapLit { … }` ⇒ ★ 没有键变量 ⇒ ★ 写不进 `base[k]` ⇒ ★ 用不上 ★
+		return "", nil, false
+	}
+	return keyVar, keys, true
+}
+
+// mergeExhaustive 合并「穷尽 range」的循环体结论（★ 不再归「不确定」★）。
+func mergeExhaustive(d *dynFacts, inner *dynFacts) {
+	for varName, keys := range inner.must {
+		for k := range keys {
+			d.add(d.must, varName, k)
+		}
+	}
+	for varName, keys := range inner.cond {
+		for k := range keys {
+			d.add(d.cond, varName, k)
+		}
+	}
+	for varName, keys := range inner.loop {
+		for k := range keys {
+			d.add(d.loop, varName, k)
+		}
+	}
+}
+
 // mergeLoop 合并循环／switch 里的结论（★ 循环可能零次 ⇒ ★ 全部归「不确定」★）。
 func mergeLoop(d *dynFacts, inner *dynFacts) {
 	for varName, keys := range inner.must {
@@ -728,10 +926,19 @@ func analyzeAssign(d *dynFacts, st *ast.AssignStmt) {
 			continue
 		}
 		key, ok := stringLitOf(idx.Index)
+		if ok {
+			d.add(d.must, base.Name, key)
+			continue
+		}
+		// ★★★ **穷尽 range 的键变量**（★ `fields[key] = v` ★）★★
+		// ★ `key` 是 range 变量 ⇒ ★ 它对应**字面量的全部键** ⇒ ★ 全部必然写入 ★
+		id, ok := idx.Index.(*ast.Ident)
 		if !ok {
 			continue
 		}
-		d.add(d.must, base.Name, key)
+		for _, k := range d.scope[id.Name] {
+			d.add(d.must, base.Name, k)
+		}
 	}
 }
 
@@ -742,7 +949,7 @@ func analyzeAssign(d *dynFacts, st *ast.AssignStmt) {
 //	★ `handleLogsRoot`（★ `/api/logs` 的路由 handler ★）**自己不写响应** ★
 //	★ 它把活儿交给 `h.listLogs(w, r)` ★
 //	★ ⇒ ★ 只看路由 handler ⇒ ★ 提取出**空键集** ⇒ ★ **看起来像「后端不返回任何字段」** ★
-func soleDelegate(fn *ast.FuncDecl, file *ast.File) (string, bool) {
+func soleDelegate(fn *ast.FuncDecl, files []*ast.File) (string, bool) {
 	// ★ 同文件里、★ 同接收者类型的方法名集合 ★
 	recvType := ""
 	if fn.Recv != nil && len(fn.Recv.List) > 0 {
@@ -751,17 +958,19 @@ func soleDelegate(fn *ast.FuncDecl, file *ast.File) (string, bool) {
 		}
 	}
 	methods := map[string]bool{}
-	for _, decl := range file.Decls {
-		d, ok := decl.(*ast.FuncDecl)
-		if !ok || d.Recv == nil || len(d.Recv.List) == 0 {
-			continue
-		}
-		if recvType != "" {
-			if id, ok := d.Recv.List[0].Type.(*ast.Ident); !ok || id.Name != recvType {
+	for _, file := range files {
+		for _, decl := range file.Decls {
+			d, ok := decl.(*ast.FuncDecl)
+			if !ok || d.Recv == nil || len(d.Recv.List) == 0 {
 				continue
 			}
+			if recvType != "" {
+				if id, ok := d.Recv.List[0].Type.(*ast.Ident); !ok || id.Name != recvType {
+					continue
+				}
+			}
+			methods[d.Name.Name] = true
 		}
-		methods[d.Name.Name] = true
 	}
 	var candidates []string
 	seen := map[string]bool{}
@@ -880,12 +1089,12 @@ func stringLitOf(expr ast.Expr) (string, bool) {
 //	★ ⇒ ★ 若按「匿名字段没有 json tag ⇒ 跳过」处理 ⇒ ★ **整组内联键全丢** ★
 //	★ ⇒ ★ 后果是**假红**（★ 门说 Go 不返回、★ 其实返回 ★）★
 //	★ ⇒ ⇒ ★ 嵌入字段必须**递归取其键集** ★
-func goJSONTagsOfStruct(file *ast.File, typeName string) (always, conditional []string) {
-	return goJSONTagsOfStructSeen(file, typeName, map[string]bool{})
+func goJSONTagsOfStruct(files []*ast.File, typeName string) (always, conditional []string) {
+	return goJSONTagsOfStructSeen(files, typeName, map[string]bool{})
 }
 
 // goJSONTagsOfStructSeen 是 goJSONTagsOfStruct 的递归实现（★ seen 防嵌入成环 ★）。
-func goJSONTagsOfStructSeen(file *ast.File, typeName string, seen map[string]bool) (always, conditional []string) {
+func goJSONTagsOfStructSeen(files []*ast.File, typeName string, seen map[string]bool) (always, conditional []string) {
 	if typeName == "" || seen[typeName] {
 		// ★ 嵌入成环 ⇒ ★ 保守不取（★ 宁可少取、★ 不可死循环 ★）
 		return nil, nil
@@ -893,74 +1102,95 @@ func goJSONTagsOfStructSeen(file *ast.File, typeName string, seen map[string]boo
 	seen[typeName] = true
 	defer delete(seen, typeName)
 
-	for _, decl := range file.Decls {
-		gd, ok := decl.(*ast.GenDecl)
-		if !ok || gd.Tok != token.TYPE {
-			continue
-		}
-		for _, spec := range gd.Specs {
-			ts, ok := spec.(*ast.TypeSpec)
-			if !ok || ts.Name.Name != typeName {
+	// ★★ **跨文件找类型**（★ L227 轮的核心改动 ★）★★
+	// ★ 之前只看**一个** `*ast.File` ⇒ ★ 类型定义在别的文件就**必然查不到** ★
+	for _, file := range files {
+		for _, decl := range file.Decls {
+			gd, ok := decl.(*ast.GenDecl)
+			if !ok || gd.Tok != token.TYPE {
 				continue
 			}
-			st, ok := ts.Type.(*ast.StructType)
-			if !ok {
-				continue
-			}
-			for _, f := range st.Fields.List {
-				tagRaw := ""
-				hasTag := false
-				if f.Tag != nil {
-					if raw, err := strconv.Unquote(f.Tag.Value); err == nil {
-						tagRaw = raw
-						hasTag = true
-					}
-				}
-				tagName, omitEmpty := jsonTagParts(tagRaw)
-				tagged := hasTag && tagName != ""
-
-				if len(f.Names) > 0 {
-					// ── 具名字段 ──
-					name := tagName
-					if name == "" {
-						name = f.Names[0].Name
-					}
-					if name == "-" {
-						continue
-					}
-					if omitEmpty {
-						conditional = append(conditional, name)
-					} else {
-						always = append(always, name)
-					}
+			for _, spec := range gd.Specs {
+				ts, ok := spec.(*ast.TypeSpec)
+				if !ok || ts.Name.Name != typeName {
 					continue
 				}
-
-				// ── 嵌入字段（★ 匿名字段 ★）──
-				if tagged {
-					// ★ 带 json tag ⇒ ★ 按**具名**处理（★ 不是内联 ★）
-					if tagName == "-" {
-						continue
-					}
-					if omitEmpty {
-						conditional = append(conditional, tagName)
-					} else {
-						always = append(always, tagName)
-					}
+				st, ok := ts.Type.(*ast.StructType)
+				if !ok {
 					continue
 				}
-				// ★ 无 tag 的匿名字段 ⇒ ★ encoding/json **内联**它 ⇒ ★ 递归取其键集 ★
-				embedded := embeddedTypeName(f.Type)
-				if embedded == "" {
-					// ★ 跨包类型（★ 本文件里查不到 ★）⇒ ★ 保守不取 ★
-					continue
-				}
-				a, c := goJSONTagsOfStructSeen(file, embedded, seen)
+				a, c := goJSONTagsOfStructType(files, st, seen)
 				always = append(always, a...)
 				conditional = append(conditional, c...)
+				return always, conditional
 			}
 		}
 	}
+	return always, conditional
+}
+
+// goJSONTagsOfStructType 取一个 struct 类型的 json 键集（★ 字段遍历逻辑的唯一出处 ★）。
+//
+// ★★ **★ 为什么把它从 goJSONTagsOfStructSeen 里拆出来（★ L227 轮 ★）★★★：
+//
+//	★ **匿名 struct 响应**（★ `writeJSON(w, 200, struct { … }{…})` ★）的字段**没有类型名** ★
+//	★ ⇒ ★ 它进不了「按名字找类型」那条路 ⇒ ★ 必须能**直接遍历一个 `*ast.StructType`** ★
+//	★ ⇒ ★ 两条路（★ 按名字找 ／★ 直接给类型 ★）**共用同一套字段遍历语义** ★
+//	  ★ ★★ ⇒ ★ omitempty／嵌入内联／`json:"-"` 的处理**只有一份实现** ★★
+func goJSONTagsOfStructType(files []*ast.File, st *ast.StructType, seen map[string]bool) (always, conditional []string) {
+	for _, f := range st.Fields.List {
+		tagRaw := ""
+		hasTag := false
+		if f.Tag != nil {
+			if raw, err := strconv.Unquote(f.Tag.Value); err == nil {
+				tagRaw = raw
+				hasTag = true
+			}
+		}
+		tagName, omitEmpty := jsonTagParts(tagRaw)
+		tagged := hasTag && tagName != ""
+
+		if len(f.Names) > 0 {
+			// ── 具名字段 ──
+			name := tagName
+			if name == "" {
+				name = f.Names[0].Name
+			}
+			if name == "-" {
+				continue
+			}
+			if omitEmpty {
+				conditional = append(conditional, name)
+			} else {
+				always = append(always, name)
+			}
+			continue
+		}
+
+		// ── 嵌入字段（★ 匿名字段 ★）──
+		if tagged {
+			// ★ 带 json tag ⇒ ★ 按**具名**处理（★ 不是内联 ★）
+			if tagName == "-" {
+				continue
+			}
+			if omitEmpty {
+				conditional = append(conditional, tagName)
+			} else {
+				always = append(always, tagName)
+			}
+			continue
+		}
+		// ★ 无 tag 的匿名字段 ⇒ ★ encoding/json **内联**它 ⇒ ★ 递归取其键集 ★
+		embedded := embeddedTypeName(f.Type)
+		if embedded == "" {
+			// ★ 跨包类型（★ 本文件里查不到 ★）⇒ ★ 保守不取 ★
+			continue
+		}
+		a, c := goJSONTagsOfStructSeen(files, embedded, seen)
+		always = append(always, a...)
+		conditional = append(conditional, c...)
+	}
+
 	return always, conditional
 }
 
