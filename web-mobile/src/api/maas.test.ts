@@ -69,7 +69,7 @@ function lastUrl(): string {
   return String(fetchMock.mock.calls.at(-1)![0])
 }
 
-/** 抄自 `Settings`（service.go:60-73）。 */
+/** 抄自 `Settings`（maas/service.go:60-73）。 */
 function settings(over: Record<string, unknown> = {}): MaasSettings {
   return {
     cents_per_credit: 0.1,
