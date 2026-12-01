@@ -35,7 +35,7 @@
 //      用 `'degraded' in metadata` 判会全判成正常，`=== true` 才是对的。
 //
 // (2) ★★★★ **「从未运行过」被后端算成 `degraded`**
-//      （`queryBoardBackgroundTasks`，aux.go:66 拿原始 err 算，而
+//      （`queryBoardBackgroundTasks`，admin/dashboard_board_aux.go:66 拿原始 err 算，而
 //      `ORDER BY started_at DESC LIMIT 1` 无行时返 `pgx.ErrNoRows`）。
 //      ⇒ 一套没跑过 discovery 的新网关会一直挂红。措辞只能说「状态未知」，
 //      **不能**说「降级」—— 见 `operationalDiscoveryNeverRan`。
@@ -923,8 +923,8 @@ onBeforeUnmount(() => {
             <dt>{{ t('dashboardOps.operational.discovery') }}</dt>
             <dd>{{ operational.background_tasks.discovery.status ?? NO_DATA }}</dd>
           </div>
-          <!-- ★ `running` 只存在于 discovery（aux.go:41-44）。
-               probe_loop 恒是单键 map（aux.go:61），没有 running 字段 ——
+          <!-- ★ `running` 只存在于 discovery（admin/dashboard_board_aux.go:41-44）。
+               probe_loop 恒是单键 map（admin/dashboard_board_aux.go:61），没有 running 字段 ——
                把它渲染成「运行中/已停止」会凭空造出一个后端从没说过的状态。 -->
           <div class="do__kv-row">
             <dt>{{ t('dashboardOps.operational.discoveryRunning') }}</dt>
@@ -935,7 +935,7 @@ onBeforeUnmount(() => {
           <div class="do__kv-row">
             <dt>{{ t('dashboardOps.operational.checks10m') }}</dt>
             <!-- ★ Go 侧是 `var checksLast10m int`：查询失败时 Scan 不写，
-                 零值 0 原样下发（aux.go:53-58 只 slog，不置错）。
+                 零值 0 原样下发（admin/dashboard_board_aux.go:53-58 只 slog，不置错）。
                  ⇒ 这个键**恒是数字**，判 `=== null` 恒 false，是条恒真判据。
                  真正可用的信号是同级的 `probe_degraded`（仅 checksErr != nil 时出现），
                  所以用「是否 probe_degraded」决定渲染「无数据」还是 0。 -->
@@ -957,7 +957,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="do__kv-row">
             <dt>{{ t('dashboardOps.operational.successRate') }}</dt>
-            <!-- ★ 同样是 float64 零值：`total > 0` 才算，否则留 0（aux.go:90-93）。
+            <!-- ★ 同样是 float64 零值：`total > 0` 才算，否则留 0（admin/dashboard_board_aux.go:90-93）。
                  判 `=== null` 恒 false；分母为 0 时这个比值本身无意义。 -->
             <dd :class="{ 'do__nodata': selfCheckMeaningless }">
               {{ selfCheckMeaningless
