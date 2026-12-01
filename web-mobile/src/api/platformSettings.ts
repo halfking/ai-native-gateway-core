@@ -45,7 +45,7 @@ import { req, type RequestOptions } from './client'
  *     | `GET {key}/history` | `settings.go:108` | ★★ **零**（`settingsHistory` 全文无任何 role 判定）|
  *     | `POST {key}/rollback` | `settings.go:110` | ★★★ **零**（连 `settingsPut` 那道 DangerLevel 门都没有）|
  *
- *     ⇒ ★★★★★ **`h.admin` = `AdminMiddleware`（`handler.go:894` → `auth.go:85`）只认证、
+ *     ⇒ ★★★★★ **`h.admin` = `AdminMiddleware`（`handler.go:894` → `admin/auth.go:85`）只认证、
  *       不检 role** —— 它的函数体内唯一的 403 是强制改密码
  *       （`auth.go` 的 `errPasswordChangeRequired`），**没有任何 `super_admin` 比对**。
  *     ⇒ ⇒ ★★★★★ **三个 GET 端点后端确实零 role 门**，所以「admin 档」这半句对 GET 是对的；

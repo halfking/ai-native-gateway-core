@@ -25,7 +25,7 @@ import { setLocale, locale } from '@/i18n'
  *   ② **「从未运行过」不是降级**（admin/dashboard_board_aux.go:66 拿原始 err 算，ErrNoRows 也算 degraded）
  *      ⇒ 措辞必须更弱，且**不能**出现「降级」二字。
  *   ③ **tenant_id 筛选框只给 super_admin / admin_key**
- *      （auth.go:39-45 会把 tenant_admin 填的值静默改写）。
+ *      （admin/auth.go:39-45 会把 tenant_admin 填的值静默改写）。
  *   ④ **drill 的 `source` 是条件键**：缺失 = 现算，不是「来源未知」。
  *   ⑤ **days 四种口径**：信封族静默回落 7，drill clamp [1,90]。
  *   ⑥ **session-active 分页在 data 与 metadata 各有一份** ⇒ 不一致要报警。
@@ -443,7 +443,7 @@ describe('DashboardOpsView ③ tenant 筛选按角色', () => {
     expect(labels).toContain('租户筛选')
   })
 
-  it('admin_key ⇒ 也给筛选框（auth.go:39-45 同时放行）', async () => {
+  it('admin_key ⇒ 也给筛选框（admin/auth.go:39-45 同时放行）', async () => {
     const w = await mountView('admin_key')
     const labels = w.findAll('.do__field-label').map((l) => l.text())
     expect(labels).toContain('租户筛选')
@@ -471,7 +471,7 @@ describe('DashboardOpsView ③ tenant 筛选按角色', () => {
     //   把 `tenantFilterVisible.value &&` 整个去掉也照样全绿。
     //   真实可达路径：先以 super_admin 登录填了租户号，token 过期后
     //   服务端把角色降级，页面上的 ref 仍留着旧值 —— 这时若还照发，
-    //   后端会静默改写（auth.go:39-45），用户看到的是**别的租户**的数据
+    //   后端会静默改写（admin/auth.go:39-45），用户看到的是**别的租户**的数据
     //   却以为自己在筛选。
     overviewMock.mockResolvedValue(envelope(OVERVIEW_FULL))
     const w = await mountView('super_admin')
