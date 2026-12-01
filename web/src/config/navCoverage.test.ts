@@ -176,6 +176,31 @@ const navPaths = [...new Set([...navSrc.matchAll(/path:\s*'([^']+)'/g)].map(m =>
  */
 const ABSOLUTE_URL_RE = /^https?:\/\//i
 
+/**
+ * 菜单项里的**后端落地面**形态（`/api/...` 开头）。
+ *
+ * ★ 2026-12-02（FreeLLM 入口域可配置化轮）：菜单项可以是**网关后端的
+ *   API 端点** —— 它是「整页跳转的落地面」，不是 vue-router 路由。
+ *   ★ 典型例子：FreeLLM 免费模型入口 `/api/auth/app-entry?app=freellmapi`
+ *   （网关在此签票并 302 到兄弟服务）。
+ *   ★⇒ 它落不到 vue-router 是**设计**，不是死链 ⇒ 本门必须分出去。
+ *
+ * ★★★ **判据必须是形态、不是具体某条路径** ★★★
+ *   ★ 写成「豁免 `/api/auth/app-entry`」⇒ 任何人往 /api/ 下放一条拼错的
+ *   ★ 路径，这扇门都会放过它 ⇒ 门的牙齿被磨掉了。
+ *   ★ 写成「豁免 `/api/` 前缀」⇒ 同理，`/api/typo-xyz` 这种真死链
+ *   ★ 会被放过 ⇒ 一样是假绿。
+ *   ★★ 而「形态」本身也必须**有牙**：★ `/api/...` 是后端端点前缀，
+ *   ★★ 但**光靠前缀**仍挡不住「拼错的后端路径」。
+ *   ★★ ⇒ 所以真正的牙齿在**另一条腿**：★ 下面那条「后端落地面端点必须
+ *   ★★ 真的在 Go 侧注册」的门（见 appEntryEndpointGate.test.ts）——
+ *   ★★ 落地面路径必须与 Go 侧 mux 注册的端点逐字对上 ⇒ 拼错即红。
+ *
+ * ★⇒ 本门只负责「站内 vue-router 死链」；★ 后端落地面的存在性由那条
+ * ★   跨语言门负责。★★ 两扇门合起来才有牙 ★★。
+ */
+const BACKEND_LANDING_RE = /^\/api\//i
+
 /** 路径字面量 → 路由模式。分级：精确 > 参数归一 > 前缀（取最长）。 */
 function resolveRoute(literal: string): string | undefined {
   const b = base(literal)
@@ -264,16 +289,21 @@ describe('菜单可达性守卫（R85-C）', () => {
 
   it('菜单项无死链：每个 nav path 都能落到某个 router 路径', () => {
     // ★★ 2026-11-02：本条要判的是**站内**死链。★★ 菜单里可以有**绝对 URL 外链**
-    //   （★ 2026-11-02 S0 归档：免费资源/免费发现 → https://freellm.itestu.cn，
-    //   ★ appNav.ts:157 的 path 字段直接放外链 URL）⇒ ★★ 而 vue-router 的 path
+    //   （★ appNav.ts 的 path 字段直接放外链 URL）⇒ ★★ 而 vue-router 的 path
     //   ★★ **恒以「/」开头** ⇒ ★★ 绝对 URL **按定义**不可能是站内路由 ⇒ ★★ 对它
     //   ★★ 「落不到 router」**不是死链**，而是「它本来就不在站内」⇒ ★★ 不参与本条。
-    //   ★★ **排除条件是形态判据（scheme 前缀），不是具体某条 URL** ⇒ ★★ 站内死链
-    //   ★★ 仍会被判红（★ 变异验证：把该外链改回站内假路径 ⇒ ★ 本条立即红）。
-    //   ★★ **诚实边界**：外链的**可达性**（URL 是否有效）**不归本门管** ——
-    //   ★★ 单元测试做网络检查既慢又不稳 ⇒ ★★ 那需要另一道门 / 另一类工具。
+    //   ★★★ 2026-12-02 追加第三类：**后端落地面**（`/api/...`）⇒ ★★★ 它是
+    //   ★★★ 网关后端端点（整页跳转落地面），同样按定义不是 vue-router 路由
+    //   ★★★ ⇒ 同样分出去。★★
+    //   ★★ **排除条件是形态判据（scheme 前缀 / /api/ 前缀），不是具体某条 URL**
+    //   ★★ ⇒ ★★ 站内死链仍会被判红（★ 变异验证：把该外链改回站内假路径 ⇒
+    //   ★★ 本条立即红）。
+    //   ★★ **诚实边界**：外链与后端落地面的**可达性**（端点是否存在）**不归本门管**
+    //   —— ★★ 单元测试做网络检查既慢又不稳 ⇒ ★★ 那由跨语言门
+    //   ★★ （appEntryEndpointGate.test.ts：落地面必须与 Go 侧注册端点逐字对上）负责。
     const dead = navPaths.filter(p => {
       if (ABSOLUTE_URL_RE.test(p)) return false
+      if (BACKEND_LANDING_RE.test(p)) return false
       const b = base(p)
       return !routerPaths.some(r => {
         const rb = base(r)
