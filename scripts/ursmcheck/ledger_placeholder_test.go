@@ -60,6 +60,18 @@ import (
 //	★ ④ 记号里**可以带连字符**（★ `@@SOME-NAME@@` ★）⇒ ★ 因为那也是常见的模板位写法、★ 而误报风险极低 ★
 var ledgerPlaceholderRe = regexp.MustCompile(`@@[A-Za-z0-9_][A-Za-z0-9_-]*@@`)
 
+// ledgerPlaceholderReFullwidth 匹配「全角括号包裹的纯大写标识符」形态。
+//
+// ★ L265 轮补牙：上一轮（L264）落台账时实际用的占位符形态是
+// `〔SLOW_READING_PLACEHOLDER〕`（全角括号＋纯大写标识符），而不是本门
+// 原来唯一认的 `@@X@@` ⇒ 门对自己车道真实写法**安静地漏**——那处占位符
+// 就留在台账里、门全绿。本形态按「判据宁可漏、不可误报」口径收紧到
+// 纯标识符（大写字母/数字/下划线/连字符，≥3 字符）：带空格的散文形态
+// （如「〔Owner 待决，输出已恢复诚实〕」）不命中——实测仓内该散文形态
+// 仅 docs/handoff/ 一处、不匹配；纯标识符形态全仓仅台账 1 处（即那处
+// 真占位符）。两形态都交给 ledgerPlaceholderFind 统一收集，负控共用。
+var ledgerPlaceholderReFullwidth = regexp.MustCompile(`〔[A-Z][A-Z0-9_-]{2,}〕`)
+
 // ledgerPlaceholderSite 是命中的一处未替换占位符。
 type ledgerPlaceholderSite struct {
 	Line   int
@@ -76,6 +88,11 @@ func ledgerPlaceholderFind(src string) []ledgerPlaceholderSite {
 	var out []ledgerPlaceholderSite
 	for i, line := range strings.Split(src, "\n") {
 		for _, m := range ledgerPlaceholderRe.FindAllString(line, -1) {
+			out = append(out, ledgerPlaceholderSite{Line: i + 1, Marker: m})
+		}
+		// L265 补牙：全角括号形态与 @@X@@ 同权收集（同一处占位符不会两种
+		// 形态同时出现，故无需去重）。
+		for _, m := range ledgerPlaceholderReFullwidth.FindAllString(line, -1) {
 			out = append(out, ledgerPlaceholderSite{Line: i + 1, Marker: m})
 		}
 	}
@@ -228,6 +245,39 @@ func TestLedgerPlaceholderAcceptsHyphen(t *testing.T) {
 	}
 	if sites[0].Marker != "@@SOME-NAME@@" {
 		t.Fatalf("★ 负控失灵：★ 记号读错：★ 期望 **@@SOME-NAME@@**、★ 实得 **%s**", sites[0].Marker)
+	}
+}
+
+// TestLedgerPlaceholderAcceptsFullwidth —— ★ **负控 N5'**（★ L265 补牙 ★）：★
+// 全角括号包裹的纯大写标识符 ⇒ ★ **必须报** ★。
+//
+// ★ ★★ **★ 这条负控的来历（★ 就是上一轮（L264）的门自己漏掉的那个形态 ★）★★：
+//
+//	★ L264 落台账时实际用的占位符是 `〔SLOW_READING_PLACEHOLDER〕` ⇒ ★ 而门只认 `@@X@@` ⇒
+//	★ **⇒ 那处真占位符留在台账里、门全绿**（★ 「约定」要求用 @@X@@、★ 落笔时自己没用 ★★）
+//	★ ⇒ ⇒ ★★ **⇒ 本负控钉住：★ 全角形态与 @@ 形态**同权** ★★
+//	★ ⇒ ★ 而【散文形态】（★ 带空格/标点，如 handoff 里的「〔Owner 待决，输出已恢复诚实〕」★）
+//	★ **必须不报**（★ 对照臂、★ 判据宁可漏不可误报 ★★）
+func TestLedgerPlaceholderAcceptsFullwidth(t *testing.T) {
+	// 正向臂：纯大写标识符 ⇒ 必须报，且记号读对。
+	sites := ledgerPlaceholderFind("慢门读数：〔SLOW_READING_PLACEHOLDER〕待回填\n")
+	if len(sites) != 1 {
+		t.Fatalf("★ 负控失灵：★ 期望报 **1** 处、★ 实得 %d 处", len(sites))
+	}
+	if sites[0].Marker != "〔SLOW_READING_PLACEHOLDER〕" {
+		t.Fatalf("★ 负控失灵：★ 记号读错：★ 实得 **%s**", sites[0].Marker)
+	}
+
+	// 对照臂 1：带空格的散文形态（仓内 handoff 真实先例）⇒ 必须不报。
+	for _, prose := range []string{
+		"唯一红=829〔Owner 待决，输出已恢复诚实〕",
+		"〔小写形态〕",
+		"〔ab〕", // 不足 3 字符
+		"〔TOO SHORT〕",
+	} {
+		if sites := ledgerPlaceholderFind(prose); len(sites) != 0 {
+			t.Fatalf("★ 负控失灵：★ 散文形态 %q 被误报了 %d 处、★ 期望 0 处", prose, len(sites))
+		}
 	}
 }
 
