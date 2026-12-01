@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """docs_snapshot_line_probe.py —— docs 快照树上的行号真错探针（L254 轮落仓）。
 
-★★ ★★ 三条实现坑（★ 本轮逐条踩过、★ 写在这里免得下一个人再踩 ★★）★★
+★★ ★★ 四条实现坑（★ L254／L255／L257 三轮逐条踩过、★ 写在这里免得下一个人再踩 ★★）★★
   ① `git cat-file --batch-check` 的输出第一列是 **blob SHA**（★ 不是输入原文 ★）
      ⇒ ★ **不能靠回显输入来配对**（★ 只有 missing 时才回显 ★）★★
   ② **流式管道的写入竞态**：★ 一边写请求、★ 一边按序读响应 ⇒ ★ 读端不知道
@@ -11,11 +11,31 @@
   ③ `--batch` 的输出是「header ＋ 原样 body（size 字节）＋ **额外一个换行**」
      ⇒ ★ body 末尾**自带**换行与**不带**换行**长得不一样** ⇒ ★ 解析必须**无条件**
      在 body 之后多消费一个字节 ★★
+  ④ ★★ **候选路径必须先归一化**（★ **L257 轮踩到、★ 且是最贵的一条** ★★）
+     ⇒ ★ 文档里有 `../admin/logs_summary.go` 这类引用（★ 实测 **5 处** ★）
+     ⇒ ★ **不归一化**的话 `git cat-file` 直接 **fatal: is outside repository**（★ **exit 128** ★）
+     ⇒ ★ **那一批的**全部 pair 存在性**一起丢** ⇒ ★ **大量假越界** ★★
+     ⇒ ★ 且它与「只认 blob」那条坑**表现一模一样**（★ 都是假越界 ★）⇒ ★ **极易误判成同一条** ★
+     ⇒ ★★ **正解**：★ `..` **按路径语义折叠**（★ `posixpath.normpath` ★）
+       ＋ 折叠后**逃出仓根**的一律丢弃 ★★
+     ⇒ ★ ★★ **而本文件原先写的是 `raw.lstrip('./')` ⇒ ★ 那是「字符集剥离」**
+       ⇒ ★ `'../x'` 被提前剥成 `'x'』⇒ ★ **恰好**躲过了 fatal（★ 但那是**巧合**、不是设计 ★）
+       ⇒ ★ 换一套读法（★ 如 Go 侧的 `TrimPrefix("./")` ⇒ ★ **只去一次** ★）
+         ⇒ ★ `../` **被保留** ⇒ ★ **fatal** ★ ⇒ ★ **两侧给出两个数** ★★
+       ⇒ ★ ⇒ ★★ **本轮最该被记住的一条**：★★
+         ★ **两个实现给出两个数时、★ 差的不是「算法」⇒ ★ 差的是「**输入规范化**」★**
+         ★ ⇒ ★ **量具的输入口径必须写死并两侧共用** ★★
 
 ★ 本探针用 `git cat-file --batch-check`（★ 判存在 ★）＋ `git cat-file --batch`
   （★ 取行数、★ **一次性喂全部、读全量** ★）⇒ ★ **零竞态** ★
   （★ L254 轮那版用 `ls-tree` ⇒ ★ 全量约 **10 分钟** ★；★ 换成 batch-check ⇒ ★ 全量约 **26 秒** ★
    ★ ⇒ ★ **快 23 倍** ⇒ ★ 这就是「它能进 CI 快门预算」的**前置** ★）
+
+★ **L257 轮**：★ 修完 ④ 之后、★ 本探针与 Go 侧的门（★ `scripts/ursmcheck/docs_snapshot_line_gate_test.go` ★）
+  ★ **逐条对拍：★ 58 == 58、零差异 ★** ★ ⇒ ★ **两个独立实现收敛** ★
+  ★ ⇒ ★ **可定位 11,696（★ 修前 11,658、★ +38 ★）** ／ **不可解析 12,059（★ 修前 12,097 ★）**
+  ★ ／ **起点越界 38** ／ **终点越界 14** ／ **引用超前 9** ⇒ ⇒ ★ **真错仍是 61 行（去重 58 条）** ★
+  ★ ⇒ ★ **那 +38 条是**被 `../` 引用而**原本被误判成「不可解析」**的引用** ⇒ ★ **真错数一条没变** ★★
 
 
 目标：在 **docs 每份文件的快照树**（= 它最后一次被改的那笔提交）上，
@@ -28,6 +48,7 @@
 """
 
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -56,10 +77,35 @@ def load_ledger():
     return rows
 
 
+def norm_path(c):
+    """★ 把候选路径归一化（★ L257 轮补 ★）。
+
+    ★ **为什么必须有这一步**（★ 本轮实测抓到的真缺陷 ★）：★★
+      文档里存在 `../admin/logs_summary.go` 这类**带 `../` 前缀**的引用（★ 实测 5 处 ★）
+      ⇒ ★ 原实现用 `raw.lstrip('./')`（★ **字符集剥离** ★）⇒ ★ `'../x'` 被剥成 `'x'`
+        ⇒ ★ **恰好**躲过了 git 的 fatal（★ 但那是**巧合**、不是设计 ★）
+      ⇒ ★ 换一套读法（★ 如 Go 侧的 `TrimPrefix("./")` ★ ⇒ ★ **只去一次** ★）
+        ⇒ ★ `../` **被保留** ⇒ ★ `git cat-file` 直接 **fatal: is outside repository**
+        ⇒ ★ **exit 128** ⇒ ★ 那一批的**全部 pair 存在性全丢** ⇒ ★ **大批假越界** ★★
+
+    ★ 本函数把 `..` **按路径语义折叠**（★ `docs/../admin/x.go` → `admin/x.go` ★），
+      折叠后**逃出仓根**的（★ 以 `..` 开头 ★）一律丢弃（★ 那种引用**本来就不可判** ★）。
+    ★ ⇒ ★ **两侧（Python／Go）用同一条归一化口径** ⇒ ★ 才可能逐条对拍 ★★
+    """
+    n = posixpath.normpath(c)
+    if n == '.' or n.startswith('..') or n.startswith('/'):
+        return ''
+    return n
+
+
 def candidate_paths(doc, raw):
     """一个引用在仓里的候选路径（★ 按可判定顺序 ★）。"""
     out = []
-    r = raw.lstrip('./')
+    # ★ `lstrip('./')` 是**字符集剥离**（★ 会把 '../' 也吃掉 ★）⇒ ★ 改成
+    #   **只剥前导的 './'**（★ 保留 `../` 交给 norm_path 按语义折叠 ★）★★
+    r = raw
+    while r.startswith('./'):
+        r = r[2:]
     if r.startswith('docs/'):
         out.append(r)
     else:
@@ -70,9 +116,10 @@ def candidate_paths(doc, raw):
             out.append(f'{d}/{r}')                      # 同目录相对
     seen, uniq = set(), []
     for p in out:
-        if p and p not in seen:
-            seen.add(p)
-            uniq.append(p)
+        q = norm_path(p)
+        if q and q not in seen:
+            seen.add(q)
+            uniq.append(q)
     return uniq
 
 
