@@ -166,7 +166,6 @@
           "path": "/routing-v2",
           "labelKey": "nav.item.routingOverview",
           "icon": "🗺️",
-          "super": true,
           "hideForTenant": true,
           "exact": true,
           "userFacing": true,
@@ -201,7 +200,6 @@
           "path": "/admin/usage-trends",
           "labelKey": "nav.item.usageTrends",
           "icon": "📈",
-          "super": true,
           "hideForTenant": true,
           "userFacing": true,
           "tenantScope": "default",
@@ -248,6 +246,7 @@
           "path": "/users",
           "labelKey": "nav.item.users",
           "icon": "👤",
+          "management": true,
           "tenantScope": "*",
           "pluginScope": "*"
         },
@@ -288,7 +287,7 @@
           "path": "/my/sessions",
           "labelKey": "nav.item.mySessions",
           "icon": "🗂️",
-          "management": true,
+          "userFacing": true,
           "tenantScope": "*",
           "pluginScope": "*"
         },
@@ -296,7 +295,7 @@
           "path": "/my/usage",
           "labelKey": "nav.item.myUsage",
           "icon": "📈",
-          "management": true,
+          "userFacing": true,
           "tenantScope": "*",
           "pluginScope": "*"
         },
@@ -304,6 +303,7 @@
           "path": "/request-logs",
           "labelKey": "nav.item.requestLogs",
           "icon": "📋",
+          "userFacing": true,
           "tenantScope": "*",
           "pluginScope": "*"
         },
@@ -721,5 +721,5 @@
       "pluginScope": "*"
     }
   ],
-  "exported_fingerprint": "sha256:0ac55d7e45f08d5f"
+  "exported_fingerprint": "sha256:fe8c8b477871ba52"
 }
