@@ -268,7 +268,15 @@ func decodeBase64URLKey(s string) ([32]byte, error) {
 		}
 		raw, err = base64.URLEncoding.DecodeString(s)
 		if err != nil {
-			return [32]byte{}, fmt.Errorf("invalid base64url: %w", err)
+			// 2026-12-01 本地排查轮：标准 base64（含 '+'/'/'）的密钥在这里
+			// 被整体拒掉，keyring 回退 SECRET_KEY 派生——AES-GCM 凭据随后
+			// 全部 tag mismatch（与 FernetKeyFromSecret 的同族缺口，同轮修）。
+			// URL-safe 与标准字母表解码到同一 32 字节时结果二进制相同。
+			var stdErr error
+			raw, stdErr = base64.StdEncoding.DecodeString(strings.TrimRight(s, "="))
+			if stdErr != nil {
+				return [32]byte{}, fmt.Errorf("invalid base64url: %w", err)
+			}
 		}
 	}
 	if len(raw) != 32 {

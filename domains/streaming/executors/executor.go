@@ -3974,6 +3974,37 @@ func (e *contextLengthHTTPError) Unwrap() error {
 	}
 }
 
+// anthropicProtocolFallbackError signals that the anthropic-messages leg was
+// rejected as "protocol/endpoint unsupported" by the upstream (A3 gate 2,
+// 2026-12-01). executeAnthropicOnce returns it after it has already recorded
+// the negative memory — the outer executeAnthropic loop then rewrites the
+// candidate onto the base protocol and re-dispatches through executeOpenAI
+// with the client's original request body, exactly as the chat leg's
+// protocol fallback does (executor_chat.go). Without it, an adaptive
+// candidate resolved onto anthropic-messages against an aggregator that only
+// exposes /chat/completions would fail terminally on every request: the
+// chat leg records negative memory and falls back, this leg did neither.
+type anthropicProtocolFallbackError struct {
+	status int
+	body   []byte
+}
+
+func (e *anthropicProtocolFallbackError) Error() string {
+	return fmt.Sprintf("upstream %d protocol unsupported; base protocol fallback", e.status)
+}
+
+func (e *anthropicProtocolFallbackError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return &upstreampkg.Error{
+		Kind:       errorsx.KindRequestRejected,
+		Body:       append([]byte(nil), e.body...),
+		StatusCode: e.status,
+		Message:    e.Error(),
+	}
+}
+
 // gave up after both phases (mechanical trim + LLM summary fallback
 // chain). Carries the credential that was the last to fail so the outer
 // Execute loop can decide which kind of failover to attempt next
