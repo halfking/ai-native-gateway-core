@@ -26,6 +26,8 @@
 #	C3' ★ ★ **同一条 recipe 里还跑着本门自己** ★ ⇒ ★ ⇒ ★ **于是「工具的 selftest 在 CI 上跑」
 #	      与「★ 本门自己在 CI 上跑 ★」互相担保** ⇒ ★ ⇒ ★ **任一处被摘 ⇒ ★ 本门当场红** ★★★
 #	C4 ★ 量具自检：★ 归档工具与它的 selftest 入口都在
+#	C5 ★ ★ 「归档车道可用性门」**也在**这条 recipe 里（★ L273 轮新增 ★）
+#	    ⇒ ★ 否则那道门**在 CI 上永远轮不到跑**（★ 正是本门自己判的那个病 ★）★★
 #
 # # 为什么值得单独做一道门（★ 与既有判据的关系 ★）
 #
@@ -117,6 +119,16 @@ elif ! grep -q 'def selftest' "$TOOL_REL"; then
   bad "C4：★ $TOOL_REL 里**没有** selftest ⇒ ★ 门跑的那个入口**不存在** ★"
 else
   ok "C4：★ 量具自检：★ 归档工具与它的 selftest 入口**都在** ★"
+fi
+
+# ── C5：★ 「归档车道可用性门」**也在**这条 recipe 里（★ L273 轮新增 ★）──
+# ★ ⇒ ★ 否则那道门**在 CI 上永远轮不到跑**（★ 沿本门自己判的 C2 那个病 ★）★★
+if [[ -z "$RECIPE" ]]; then
+  bad "C5：★ Makefile 里**读不到** $TARGET 的 recipe ⇒ ★ 量具失效 ★"
+elif printf '%s' "$RECIPE" | grep -q "archive_tool_liveness_test\.sh"; then
+  ok "C5：★ $TARGET 的 recipe 里**确实跑着** 归档车道可用性门 ★"
+else
+  bad "C5：★ $TARGET 的 recipe 里**没有**跑 归档车道可用性门 ⇒ ★ ⇒ ★ 那道门在 CI 上**永远轮不到跑** ★"
 fi
 
 printf '\n★ 归档工具 CI 接线门：PASS=%d FAIL=%d\n' "$PASS" "$FAIL"

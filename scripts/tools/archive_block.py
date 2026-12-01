@@ -231,6 +231,61 @@ def lost_blocks(old_lines, new_lines, allowed=()):
     return sorted((old - new) - set(allowed))
 
 
+def neighbour_forms(lines, tags):
+    """返回「这些块的段头实际长什么样」（★ 逐字、★ 供诊断打印用 ★）。"""
+    forms = {}
+    for l in lines:
+        m = LOOSE_BLOCK_HEAD_RE.match(l)
+        if m and m.group(1) in tags and m.group(1) not in forms:
+            forms[m.group(1)] = l
+    return forms
+
+
+def swallowed_neighbours(lines, span, tag):
+    """返回「落在目标块的严格区间里、★ 而属于别的块」的标签（★ 会被一起搬走 ★）。
+
+    ★ ★★ **★ 为什么要有它（★ L273 轮 ★）★★：
+    ★ 归档的块边界按**严格口径**算（★ 与 Go 侧门同源 ★）⇒ ★ 而非标准写法（★ `> ★★★★ **L264（` ★）
+    ★ 对严格口径**不可见** ⇒ ★ ⇒ 目标块后面若紧跟这样一个块 ⇒ ★ **严格口径算不到它** ⇒ ★
+    ★ ⇒ **归档目标块会把它并进来** ⇒ ★ ⇒ ★ **护栏②会挡住**（★ 没有数据丢失 ★）⇒ ★ ⇒
+    ★ ⇒ ★ **坏消息：★ 归档车道在那一段上整块卡住**、★ 而「卡住」这件事没有任何门知道 ★★
+    """
+    out = []
+    for j in range(span[0] + 1, span[1]):
+        m = LOOSE_BLOCK_HEAD_RE.match(lines[j])
+        if m and m.group(1) != tag and m.group(1) not in out:
+            out.append(m.group(1))
+    return out
+
+
+def unarchivable_blocks(lines):
+    """返回「默认搬不动的块」清单（★ 每项：★ 目标块 ＋ 它会吞掉哪些块 ★）。
+
+    ★ ★★ **★ 为什么要有它（★ L273 轮 ★）★★：
+    ★ 「归档车道可用」这件事原先**没有任何门在看** ⇒ ★ ⇒ 它静默恶化时没人知道 ★
+    ★ ⇒ ★ ⇒ 本函数把「卡住」变成**可列举、可登记、可回归**的事实 ★
+    ★ ⇒ ★ ★ 而判据**只用工具自己的实现**（★ 不造第二份 ★）★★
+    """
+    out = []
+    seen = set()
+    for l in lines:
+        m = BLOCK_HEAD_RE.match(l)
+        if not m:
+            continue
+        tag = m.group(1)
+        if tag in seen:
+            continue
+        seen.add(tag)
+        span, _count = block_span(lines, tag)
+        if span is None:
+            out.append({'tag': tag, 'swallowed': [], 'note': '段头不唯一'})
+            continue
+        sw = swallowed_neighbours(lines, span, tag)
+        if sw:
+            out.append({'tag': tag, 'swallowed': sw, 'note': ''})
+    return out
+
+
 def build_archive_content(arc_lines, body, batch_title, date):
     """算出归档档的**新内容**（★ 纯函数、★ 只算不写 ★）。
 
@@ -357,6 +412,34 @@ def cmd_archive(args):
         print(f"★ 主档里找不到（或不唯一）块 {args.tag}", file=sys.stderr)
         return 1
     body = block_body(main_lines, span)
+
+    # ★ ★★ **★ L273 轮：★ 「严格边界会吞掉邻居块」的处置 ★★
+    #   ★ 默认：**拒绝**（★ 行为不变 ★）＋ ★ **说清根因与下一步** ⇒ ★ 不再是「天书式拒绝」 ★
+    #   ★ 显式豁免口：`ARCHIVE_BLOCK_ALLOW_NONSTANDARD_NEIGHBOUR=1` ⇒ ★ **改用宽松口径算后继边界**
+    #     ⇒ ★ 只影响「目标块往后到哪儿为止」、★ **不放宽任何校验**（★ 护栏①②③ 全照旧 ★）★★
+    swallowed = swallowed_neighbours(main_lines, span, args.tag)
+    if swallowed:
+        if os.environ.get('ARCHIVE_BLOCK_ALLOW_NONSTANDARD_NEIGHBOUR') == '1':
+            loose_span, loose_count = block_span(main_lines, args.tag, head_re=LOOSE_BLOCK_HEAD_RE)
+            if loose_span is not None:
+                span, count = loose_span, loose_count
+                body = block_body(main_lines, span)
+                swallowed = []
+                print("★ ★★ 已**显式豁免**（★ `ARCHIVE_BLOCK_ALLOW_NONSTANDARD_NEIGHBOUR=1` ★）"
+                      "⇒ ★ 本次**用宽松口径**算块边界（★ 只影响目标块的后继边界、★ 不放宽任何校验 ★）★",
+                      file=sys.stderr)
+        if swallowed:
+            forms = neighbour_forms(main_lines, swallowed)
+            print(f"★ 块 {args.tag} 的**严格边界**会吞掉这些块（★ {swallowed} ★）⇒ ⇒ **拒绝归档**"
+                  f"（★ 归档不许把别的块一起搬走 ★）", file=sys.stderr)
+            for t, f in forms.items():
+                print(f"★   ⇒ ★ 被吞的块 {t} 的段头形态是 {f[:100]!r} ⇒ ★ **严格口径看不见它**"
+                      f"（★ 标准形态是 `> ★★★★ **★ {t}（` ★）", file=sys.stderr)
+            print("★   ⇒ ★ **下一步（★ 两条路、★ 任选 ★）**：★ ① 把那个块的段头改成**标准形态**"
+                  "（★ 本轮不代改 ★）；★ ② 设 `ARCHIVE_BLOCK_ALLOW_NONSTANDARD_NEIGHBOUR=1`"
+                  "**显式豁免**（★ 改用宽松口径算后继边界、★ 不放宽任何校验 ★）★", file=sys.stderr)
+            return 1
+
     arc_lines = split_lines(read_text(args.archive))
     if loose_head_count(arc_lines, args.tag):
         print(f"★ 归档档里已经有 {args.tag} 块 ⇒ 不重复搬", file=sys.stderr)
@@ -447,6 +530,34 @@ def cmd_archive(args):
         return 1
     print(f"★ 已归档 {args.tag}（{count} 行）⇒ 归档档 §行 {body_start} 起")
     return 0
+
+
+def cmd_liveness(args):
+    """★ 「归档车道可用性」：★ 报告主档里**默认搬不动**的块 ★
+
+    ★ ★★ **★ 为什么要有这个子命令（★ L273 轮 ★）★★：
+    ★ 「归档车道可用」这件事原先**没有任何门在看** ⇒ ★ ⇒ 它静默恶化时没人知道 ★
+    ★ ⇒ ★ ⇒ 本子命令把「卡住」变成**可列举、可登记、可回归**的事实 ★
+    ★ ⇒ ★ ★ 而判据**只用工具自己的实现**（★ 不造第二份 ★）★★
+    """
+    lines = split_lines(read_text(args.main))
+    strict = []
+    for l in lines:
+        m = BLOCK_HEAD_RE.match(l)
+        if m and m.group(1) not in strict:
+            strict.append(m.group(1))
+    if not strict:
+        print("★ 主档里一个**严格可见**的块都没有 ⇒ ★ 量具失效（★ 门会据此判红 ★）", file=sys.stderr)
+        return 2
+    bad = unarchivable_blocks(lines)
+    print(f"★ liveness：★ 严格可见块 {len(strict)} 个、★ 默认搬不动的 {len(bad)} 个")
+    for b in bad:
+        print(f"UNARCHIVABLE\t{b['tag']}\t{','.join(b['swallowed'])}")
+    for b in bad:
+        forms = neighbour_forms(lines, b['swallowed'])
+        for t, f in forms.items():
+            print(f"FORM\t{b['tag']}\t{t}\t{f[:100]}")
+    return 1 if bad else 0
 
 
 def cmd_adopt(args):
@@ -833,7 +944,7 @@ def _selftest_body(args):
     if not selftest_v2():
         return 1
 
-    print("★ selftest 全绿（★ 16 个样例、★ 含本轮真缺陷的复现与 archive 回读 ＋ 非法字节往返 ＋ 原子写 ＋ adopt ＋ 不丢块不变量 ＋ 跨车道查重 ＋ **陈旧引用 ＋ 正文截断 ＋ 整块丢失 ＋ 写失败回滚 ＋ adopt 不一致 ＋ 非标准写法 ★）")
+    print("★ selftest 全绿（★ 17 个样例、★ 含本轮真缺陷的复现与 archive 回读 ＋ 非法字节往返 ＋ 原子写 ＋ adopt ＋ 不丢块不变量 ＋ 跨车道查重 ＋ **陈旧引用 ＋ 正文截断 ＋ 整块丢失 ＋ 写失败回滚 ＋ adopt 不一致 ＋ 非标准写法 ＋ **非标准段头邻居块**（★ 默认拒绝 ＋ 诊断 ＋ 显式豁免口 ★）★★）")
     return 0
 
 
@@ -1101,6 +1212,80 @@ def selftest_v2():
             return False
         print("★ 样例⑯通过：★ 上游用**非标准写法** ⇒ ★ 护栏①**照样检出** ＋ 两文件**一字未动** ★")
 
+    # ═══ ★ ★★ **★ 样例⑰：★ 严格边界会吞掉「非标准段头」的邻居块 ⇒ ★ 默认拒绝 ＋ 说清根因 ＋ 显式豁免口可用 ★★ ★★★
+    # ★ ★★ **★ 这是 L273 轮实测到的真形态（★ 上游的 2 星段头块 ★）★★
+    with _tf.TemporaryDirectory() as td:
+        main_p = os.path.join(td, 'AGENTS.md')
+        arc_p = os.path.join(td, 'AGENTS-archive-20261031.md')
+        # ★ 目标块 L930（★ 标准写法 ★）后面紧跟一个 **2 星形态** 的块 L931（★ 非标准 ★）★★
+        main_lines = _block_lines('L930') + [
+            "> ★★★★ **L931（★ 段头 ★）",
+            "> ★★★★★ **① ★★ 【★ 小节一 ★】★★**：★★ 乙 ★★",
+            "",
+        ]
+        write_text_atomic(main_p, '\n'.join(main_lines))
+        write_text_atomic(arc_p, '')
+        before_main = open(main_p, 'rb').read()
+        before_arc = open(arc_p, 'rb').read()
+
+        # ── ★ ① 默认：★ 拒绝 ＋ 两文件一字未动 ＋ **诊断要说清根因与下一步** ★
+        rc = cmd_archive(argparse.Namespace(
+            main=main_p, archive=arc_p, tag='L930',
+            batch_title='自测批次', date='2026-12-01'))
+        if rc == 0:
+            fail('样例⑰：严格边界会吞掉邻居块时、★ 归档**居然成功了**（★ 会丢块 ★）')
+            return False
+        if open(main_p, 'rb').read() != before_main or open(arc_p, 'rb').read() != before_arc:
+            fail('样例⑰：拒绝归档后、★ **文件还是被改了**')
+            return False
+        # ★ 诊断必须**指名**被吞的块、★ 并给出**下一步**（★ 不然操作者无从下手 ★）
+        import io as _io
+        import contextlib as _ctx
+        buf = _io.StringIO()
+        with _ctx.redirect_stderr(buf):
+            cmd_archive(argparse.Namespace(
+                main=main_p, archive=arc_p, tag='L930',
+                batch_title='自测批次', date='2026-12-01'))
+        diag = buf.getvalue()
+        if 'L931' not in diag:
+            fail(f'样例⑰：诊断里**没有**指名被吞的块 L931（★ 实测诊断：{diag.strip()[:200]} ★）')
+            return False
+        if 'ARCHIVE_BLOCK_ALLOW_NONSTANDARD_NEIGHBOUR' not in diag:
+            fail('样例⑰：诊断里**没有**给出显式豁免口（★ 操作者无从下手 ★）')
+            return False
+
+        # ── ★ ② 量具有牙：★ `unarchivable_blocks` 必须**指名**那个搬不动的块 ★
+        bad = unarchivable_blocks(split_lines(read_text(main_p)))
+        if not bad or bad[0]['tag'] != 'L930' or 'L931' not in bad[0]['swallowed']:
+            fail(f'样例⑰：`unarchivable_blocks` 没指出 L930 会被 L931 吞（★ 实测 {bad} ★）')
+            return False
+
+        # ── ★ ③ 显式豁免口：★ 改用宽松口径 ⇒ ★ 搬成功 ＋ **邻居块仍在主档**（★ 没被吞 ★）★★
+        os.environ['ARCHIVE_BLOCK_ALLOW_NONSTANDARD_NEIGHBOUR'] = '1'
+        try:
+            rc = cmd_archive(argparse.Namespace(
+                main=main_p, archive=arc_p, tag='L930',
+                batch_title='自测批次', date='2026-12-01'))
+        finally:
+            os.environ.pop('ARCHIVE_BLOCK_ALLOW_NONSTANDARD_NEIGHBOUR', None)
+        if rc != 0:
+            fail(f'样例⑰：显式豁免后归档**应当成功**（★ 实测 rc={rc} ★）')
+            return False
+        main_after = split_lines(read_text(main_p))
+        if not any('L931（' in l for l in main_after):
+            fail('样例⑰：豁免后、★ 邻居块 L931 **从主档消失了**（★ 还是被吞了 ★）')
+            return False
+        arc_after = split_lines(read_text(arc_p))
+        span, count = block_span(arc_after, 'L930')
+        if span is None or count != 3:
+            fail(f'样例⑰：豁免后、★ 归档档里 L930 的正文**不对**（★ 实测行数 {count} ★）')
+            return False
+        if any('L931（' in l for l in arc_after):
+            fail('样例⑰：豁免后、★ 邻居块 L931 **被搬进了归档档**（★ 还是被吞了 ★）')
+            return False
+        print("★ 样例⑰通过：★ 严格边界会吞邻居块 ⇒ ★ 默认**拒绝** ＋ 两文件一字未动 ＋ 诊断指名 L931 并给出豁免口 ＋ "
+              "豁免后搬成功且 **L931 仍在主档**（★ 没被吞 ★）★")
+
     return ok
 
 
@@ -1135,6 +1320,10 @@ def main(argv):
     p.add_argument('tag')
     p.add_argument('date')
     p.set_defaults(func=cmd_adopt)
+
+    p = sub.add_parser('liveness', help='★ 「归档车道可用性」：★ 报告主档里默认搬不动的块 ★')
+    p.add_argument('main')
+    p.set_defaults(func=cmd_liveness)
 
     p = sub.add_parser('selftest', help='自测')
     p.set_defaults(func=selftest)
