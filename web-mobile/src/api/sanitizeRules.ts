@@ -4,7 +4,7 @@ import { req, type RequestOptions } from './client'
 // 权限依据：admin/sanitize_rules_handler.go:32-38；验证仅管理员，tenant_admin 有租户时可读/复核事件。
 // 验证依据：admin/sanitize_rules_handler.go:54-67、284-301；RE2/规则语义交给服务端 Compile。
 // 复核依据：admin/sanitize_rules_handler.go:201-238、284-301；tenant/reviewer 由服务端决定，禁止透传。
-// 发布/回滚依据：admin/sanitize_rules_handler.go:68-91、131-173、260-270；manager.go:164-199；仅 super_admin/admin_key。
+// 发布/回滚依据：admin/sanitize_rules_handler.go:68-91、131-173、260-270；domains/sanitizerules/manager.go:164-199；仅 super_admin/admin_key。
 // publish: base_version>0、comment非空≤2000字节、review_event_ids正整数且≤100去重；rollback: target>0、comment非空≤2000字节。
 // 两种 Store 的列表均初始化为 []；Compile 拒绝 nil/empty rules，不能把坏响应伪装成空集。
 // current/实例可能仍用本地 fallback 的版本 0，历史记录的 id 则必须为正值。
@@ -220,7 +220,7 @@ export async function validateSanitizeRules(
 }
 
 // 仅 publish/rollback 请求体严格限定 JSON 键；GET 响应的扩展字段行为保持不变。
-// domains/sanitizerules/types.go:18-41、manager.go:164-199
+// domains/sanitizerules/types.go:18-41、domains/sanitizerules/manager.go:164-199
 const isString: Check = (value) => typeof value === 'string'
 const isComment: Check = (value) => isString(value) && (value as string).trim() !== '' && new TextEncoder().encode(value as string).length <= 2000
 const isPublishBody: Check = (value) => {

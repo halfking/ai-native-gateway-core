@@ -25,7 +25,7 @@
 //   ⇒ ★★★ 本仓 admin 包里 `http.Error` 出现 **165 处**、横跨 20+ 文件 ⇒ 不是孤例。
 //
 // ★★★★★★★★★★ 头号陷阱二：`state` **可以是 `null`** —— 三层缓存全 miss。
-//   `manager.go:738-765`：
+//   `domains/credentialstate/manager.go:738-765`：
 //       L1 内存 → L2 Redis → L3 DB；L3 返回 `(nil, nil)` 时**不报错**，
 //       `GetState` 直接 `return state, nil`（state 是 nil）
 //   handler `:152-167` 只判 `err != nil`，`state == nil` 时照样序列化：
@@ -63,7 +63,7 @@
 //     其余情况**保持 Go 零值空串** ⇒ ★★ **`health_status === ''` 不等于「健康」**。
 //
 // ★★★★ 静默降级两处：
-//   · `manager.go:748` `if state, err := m.getFromRedis(...); err == nil && state != nil`
+//   · `domains/credentialstate/manager.go:748` `if state, err := m.getFromRedis(...); err == nil && state != nil`
 //     ⇒ ★★★ **Redis 挂掉/超时/反序列化失败全部被吞掉**，直接落到 DB，无任何信号。
 //   · `domains/credentialstate/cache.go:138` `isUndefinedTable(nodeErr)`（PG 错误码 42P01，表不存在）
 //     ⇒ ★★★ **表不存在被当作「这一支没数据」**，静默落到 legacy 分支。
@@ -341,7 +341,7 @@ export function credStateSourceSaysStorageLayer(s: CredState): boolean {
 }
 
 /**
- * ★★ 缓存层**不可见**：Redis 挂掉被静默吞掉（`manager.go:748`）、表不存在也静默回退
+ * ★★ 缓存层**不可见**：Redis 挂掉被静默吞掉（`domains/credentialstate/manager.go:748`）、表不存在也静默回退
  *   （`domains/credentialstate/cache.go:138`）⇒ 响应里**没有任何字段**记录命中了内存/Redis/DB 哪一层。
  *   这里**不提供**谓词：能表达这件事的谓词必然是恒真或恒假，两者是假判据。
  *   要表达「答案来自哪一层不可判」，只能在页面上写死一条说明文案。
@@ -462,7 +462,7 @@ export function credStateErrorKind(
 
 /** ★ Redis 挂掉与「这一层没数据」**报文完全一样** ⇒ 分不开。 */
 export function credStateRedisFailureIsInvisible(msg: string): boolean {
-  // `manager.go:748` 吞掉 Redis 错误，所以「500 failed to get state」**不会**由 Redis 挂掉引起，
+  // `domains/credentialstate/manager.go:748` 吞掉 Redis 错误，所以「500 failed to get state」**不会**由 Redis 挂掉引起，
   // 而客户端看到的是一次成功的 DB 查询结果。
   return !stateServiceMissingMessage(msg) && !getStateFailedMessage(msg)
 }
