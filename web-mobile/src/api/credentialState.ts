@@ -45,7 +45,7 @@
 //       两次都是 200，**没有任何字段说明差异来自哪一层**。
 //
 // ★★★★★★★★ 头号陷阱四：`source` 记的是「**谁写的**」，不是「从哪读的」。
-//   `state.go:27` 的注释列了 5 个取值：
+//   `domains/credentialstate/state.go:27` 的注释列了 5 个取值：
 //       request, probe_v2, model_probe, passive, manual
 //   但两条 DB 分支写进去的是：
 //       domains/credentialstate/cache.go:133  Source: "node_probe_db"
@@ -55,7 +55,7 @@
 //     **客户端无法判断命中了哪一层**。
 //
 // ★★★★★★★★ 头号陷阱五：`health_status` 的实际取值也超出注释。
-//   `state.go:15` 注释：`healthy, warning, degraded, unreachable`
+//   `domains/credentialstate/state.go:15` 注释：`healthy, warning, degraded, unreachable`
 //   但 legacy 分支 `domains/credentialstate/cache.go:184-192` 只在下列取值时把 `Available` 置 true：
 //       healthy_confirmed / probing / available / healthy
 //   ⇒ ★★★★ 至少多出 `healthy_confirmed` / `probing` / `available` 三种。
@@ -94,7 +94,7 @@ import { req } from './client'
 
 // ── 枚举（★ 两组都要给：注释集合 ⊂ 实际集合）─────────────────────────
 
-/** `state.go:27` **注释**里列的 source 取值。 */
+/** `domains/credentialstate/state.go:27` **注释**里列的 source 取值。 */
 export const CRED_STATE_SOURCE_DOCUMENTED = ['request', 'probe_v2', 'model_probe', 'passive', 'manual'] as const
 
 /** ★ 两条 DB 分支实际写入的另两个值（`domains/credentialstate/cache.go:133` / `domains/credentialstate/cache.go:199`）。 */
@@ -106,7 +106,7 @@ export const CRED_STATE_SOURCE_OBSERVED = [
   ...CRED_STATE_SOURCE_FROM_DB,
 ] as const
 
-/** `state.go:15` **注释**里列的 health_status 取值。 */
+/** `domains/credentialstate/state.go:15` **注释**里列的 health_status 取值。 */
 export const CRED_STATE_HEALTH_DOCUMENTED = ['healthy', 'warning', 'degraded', 'unreachable'] as const
 
 /**
@@ -122,7 +122,7 @@ export const CRED_STATE_HEALTH_OBSERVED = [
 
 // ── 键集合 ────────────────────────────────────────────────────────────
 
-/** ★ 12 个**恒存在**键（`state.go:12-27`，无 omitempty）。 */
+/** ★ 12 个**恒存在**键（`domains/credentialstate/state.go:12-27`，无 omitempty）。 */
 export const CRED_STATE_REQUIRED_KEYS = [
   'credential_id',
   'model',
@@ -325,7 +325,7 @@ export function credStateHealthUnset(s: CredState): boolean {
   return s.health_status === ''
 }
 
-/** ★★ 实际取值超出 `state.go:15` 注释的那些（客户端不能按注释建枚举）。 */
+/** ★★ 实际取值超出 `domains/credentialstate/state.go:15` 注释的那些（客户端不能按注释建枚举）。 */
 export function credStateHealthUndocumented(s: CredState): boolean {
   return !(CRED_STATE_HEALTH_DOCUMENTED as readonly string[]).includes(s.health_status)
 }
