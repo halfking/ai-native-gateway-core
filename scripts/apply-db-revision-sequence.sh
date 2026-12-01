@@ -3072,6 +3072,14 @@ files=(
   #   安装器 TSV）同笔补齐——本行是第五点（L137「登记≠投递」教训：
   #   1000-1002 与 1007 各缺过一次通道行）。
   "$ROOT_DIR/sql/migrations/startup/1008_billing_system_tables.sql"
+  # ★ 1009（2026-12-01 vapeur claude 流式解封，211 生产活体复放后上游实测放开）：
+  #   把 vapeur × claude 的绑定从 non_stream_only 翻回 both（幂等 IS DISTINCT FROM），
+  #   修的是「apiclaude 502 故障窗 ⇒ 仅剩 vapeur ⇒ 流式请求被 stream-mode 门清零」
+  #   这条客户端硬失败链。★ 上游 7e4faa4807 只做了五点同步里的四点（★ 缺本通道腿 ★
+  #   ⇒ 存量库 211／252 永远拿不到这个解封 ★）⇒ 本行补第六点。
+  #   ★ 本迁移是多语句（UPDATE ＋ COMMENT）★ ⇒ L253 轮按 1007／1008 同款补了事务包裹
+  #     （BEGIN; … COMMIT; ＋ 锁守卫）★ 与本通道腿同笔落盘 ★
+  "$ROOT_DIR/sql/migrations/startup/1009_vapeur_claude_stream_unblock.sql"
 )
 
 
