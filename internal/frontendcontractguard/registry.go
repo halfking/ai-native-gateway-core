@@ -74,6 +74,39 @@ type routeRef struct {
 	Method string
 }
 
+// routeSource 是「**一条路由 ⇒ 服务它的来源集合**」的显式配对（★ L256 轮 ★）。
+//
+// ★★★ **★ 为什么配对要显式写出来（★ 而不能靠「路由 × 来源」笛卡尔积 ★）★★★：
+//
+//	★ **笛卡尔积**（★ 旧口径 ★）⇒ ★ 每条路由都拿**每个来源**算一遍形状 ★
+//	★ ⇒ ⇒ ★ 「**这个来源并不服务这条路由**」的形状**也混了进来** ★
+//	★ ⇒ ⇒ ★ 而实测「现状 98 条登记逐条相同」（★ L256 轮 98 条对拍 0 DIFF ★）★
+//	★   **不是因为笛卡尔积是对的、★ 而是因为现状恰好是「每个来源都服务至少一条路由」** ★
+//	★ ⇒ ⇒ ★ 那是**碰巧对**、★ 不是**结构性对** ★
+//	★ ⇒ ⇒ ★ 一旦出现「来源 A 服务 R1／★ 来源 B 只服务 R2」的登记 ⇒ ★
+//	★   R1 的形状会混进 B 的键 ⇒ ★ **死声明抓不到**（★ 假阴 ★）★
+//
+// ★★★ **★ 配对是「声明」、★ 归属是「真源」、★ 机器核对两者（★ 本轮的核心 ★）★★★：
+//
+//	★ 配对手写（★ 登记层 ★）⇒ ★ 但**不新增第二份真源** ★
+//	★ ⇒ ★ 因为它**必须被机器核对**（★ C11 新子判据：★ 声明的配对 ＝ 真实归属 ★）★
+//	★ ⇒ ⇒ ★ 「配对写错」当场红、★ 「Go 侧归属变了」当场红 ★
+//	★ ⇒ ⇒ ★ 而「**漏配**」的后果也**从静默变显性**（★ 见下 ★）★★
+//
+// ★★★ **★ 漏配为什么从「静默污染」变成「显性假红」（★ 重要 ★）★★★：
+//
+//	★ 笛卡尔积下 ⇒ ★ 漏配一个来源 ⇒ ★ 别的来源**顶替**它算形状 ⇒ ★ 形状**看着正常** ★
+//	★ ⇒ ⇒ ★ 漏配**静默**（★ 可能假红、★ 也可能假绿 ★）★
+//	★ 配对口径下 ⇒ ★ 漏配 ⇒ ★ 那条路由只由**已配对**的来源算形状 ⇒ ★ 形状**变窄** ★
+//	★ ⇒ ⇒ ★ 前端的必填字段若只由漏掉的那个来源保证 ⇒ ★ **C9 当场红** ★★
+//	★ ⇒ ⇒ ★ 漏配不再静默、★ 而是被**显性暴露**（★ 假红方向、★ 宁可漏判不可假绿 ★）★★
+type routeSource struct {
+	// Route 是这条配对对应的端点路由（★ 必须出现在同一登记的 Routes 里 ★）。
+	Route routeRef
+	// Sources 是服务这条路由的 Go 来源（★ 集合必须与真实归属**完全相等** ★）。
+	Sources []goSource
+}
+
 // deadField 是**已登记的死字段**（★ 前端声明了、★ 但 Go 从不返回 ★）。
 //
 // ★★★ **为什么要留这个口子（★ 而不是让门直接红 ★）★★★：
@@ -121,6 +154,21 @@ type endpointContract struct {
 	//	★ ⇒ ⇒ ★ 但「它是不是这个端点的真源」**由 C11 机器核对** ★
 	//	  （★ 要求它是路由 handler 本身、★ 或被它**直接调用** ★）★★
 	GoSources []goSource
+	// RouteSources 是「路由 ↔ 来源」的**显式配对**（★ L256 轮 ★）。
+	//
+	// ★ ★★ **缺省规则（★ 只有一条路由 ⇒ 免填 ★）★★：
+	//
+	//	★ `len(Routes) == 1` ⇒ ★ 缺省＝该路由 ⇒ ★ 全部 `GoSources` ★
+	//	★ `len(Routes) >  1` ⇒ ★ **必须**显式列出（★ 由 C11 新子判据核对 ★）
+	//	  ⇒ ★ 否则门当场红（★ 提示补配对 ★）
+	//
+	// ★ ★★ **为什么多路由必须显式（★ 而不能默认笛卡尔积 ★）★★：
+	//
+	//	★ 笛卡尔积在现状下**碰巧**与配对口径逐字相同（★ 98 条对拍 0 DIFF ★）★
+	//	★ ⇒ ⇒ ★ 但那是「每个来源都服务至少一条路由」这个**偶然事实**撑着的 ★
+	//	★ ⇒ ⇒ ★ 一旦漏配／错配 ⇒ ★ 笛卡尔积会**静默**用别的来源顶替 ★
+	//	★ ⇒ ⇒ ★ 显式配对把这件事变成**机器可核对**的 ★★
+	RouteSources []routeSource
 	// DeadFields 是已登记的死字段豁免（★ 棘轮：Go 一旦返回它、★ 豁免即失效 ★）。
 	DeadFields []deadField
 	// Note 是这条契约的说明（★ 供人工复核 ★）。
@@ -206,6 +254,20 @@ var endpointContracts = []endpointContract{
 				File: "admin/proxy.go",
 				Func: "handleProxyHealthCheckAll",
 				Note: "单个 map 字面量",
+			},
+		},
+		RouteSources: []routeSource{
+			{
+				Route:   routeRef{Path: "/api/proxy/nodes/{id}/health-check", Method: "POST"},
+				Sources: []goSource{{File: "admin/proxy.go", Func: "healthCheckProxyNode"}},
+			},
+			{
+				Route:   routeRef{Path: "/api/proxy/health-check-all", Method: "POST"},
+				Sources: []goSource{{File: "admin/proxy.go", Func: "handleProxyHealthCheckAll"}},
+			},
+			{
+				Route:   routeRef{Path: "/api/proxy/subscriptions/{id}/health-check", Method: "POST"},
+				Sources: []goSource{{File: "admin/proxy.go", Func: "healthCheckProxySubscription"}},
 			},
 		},
 		Note: "★ **一份前端声明服务三个端点** ⇒ ★ 「必然」取交集（★ 只有 ok ★）★",
@@ -342,6 +404,20 @@ var endpointContracts = []endpointContract{
 				File: "admin/topology_clients_today.go",
 				Func: "handleTopologyClientsToday",
 				Note: "★ clients-today：与 models-today 相同、★ 多 window_start_utc；★ 必然 6 个 ★",
+			},
+		},
+		RouteSources: []routeSource{
+			{
+				Route:   routeRef{Path: "/api/admin/topology/providers-today", Method: "GET"},
+				Sources: []goSource{{File: "admin/topology_providers_today.go", Func: "handleTopologyProvidersToday"}},
+			},
+			{
+				Route:   routeRef{Path: "/api/admin/topology/models-today", Method: "GET"},
+				Sources: []goSource{{File: "admin/topology_models_today.go", Func: "handleTopologyModelsToday"}},
+			},
+			{
+				Route:   routeRef{Path: "/api/admin/topology/clients-today", Method: "GET"},
+				Sources: []goSource{{File: "admin/topology_clients_today.go", Func: "handleTopologyClientsToday"}},
 			},
 		},
 		Note: "★ **一份前端声明服务三个端点** ⇒ ★ 必然取交集（**三个**：day_utc/generated_at/items ★）、★ " +
@@ -1128,6 +1204,16 @@ var endpointContracts = []endpointContract{
 			Note: "★ 必然[duration_ms finished_at message operation reclaimed_pct schema size_after_bytes size_before_bytes size_saved_bytes started_at success table]；条件[async polling_url run_id] ★" +
 				"；★ **同步路由与异步路由指向同一个 handler**（★ `admin/handler.go` ★）⇒ ★ 同一份声明服务两条路由 ★",
 		}},
+		RouteSources: []routeSource{
+			{
+				Route:   routeRef{Path: "/api/admin/data-lifecycle/storage/tables/reindex"},
+				Sources: []goSource{{File: "admin/data_lifecycle_storage.go", Func: "handleDataLifecycleTableReindex"}},
+			},
+			{
+				Route:   routeRef{Path: "/api/admin/data-lifecycle/storage/tables/reindex-async"},
+				Sources: []goSource{{File: "admin/data_lifecycle_storage.go", Func: "handleDataLifecycleTableReindex"}},
+			},
+		},
 	},
 	{
 		ID:         "admin-data-lifecycle-storage-tables-vacuum",
@@ -1142,6 +1228,16 @@ var endpointContracts = []endpointContract{
 			Func: "handleDataLifecycleTableVacuum",
 			Note: "★ 必然[duration_ms finished_at message operation reclaimed_pct schema size_after_bytes size_before_bytes size_saved_bytes started_at success table]；条件[async polling_url run_id] ★",
 		}},
+		RouteSources: []routeSource{
+			{
+				Route:   routeRef{Path: "/api/admin/data-lifecycle/storage/tables/vacuum"},
+				Sources: []goSource{{File: "admin/data_lifecycle_storage.go", Func: "handleDataLifecycleTableVacuum"}},
+			},
+			{
+				Route:   routeRef{Path: "/api/admin/data-lifecycle/storage/tables/vacuum-async"},
+				Sources: []goSource{{File: "admin/data_lifecycle_storage.go", Func: "handleDataLifecycleTableVacuum"}},
+			},
+		},
 	},
 	{
 		ID:         "admin-data-lifecycle-storage-tables-vacuum-full",
@@ -1156,6 +1252,16 @@ var endpointContracts = []endpointContract{
 			Func: "handleDataLifecycleTableVacuumFull",
 			Note: "★ 必然[duration_ms finished_at message operation reclaimed_pct schema size_after_bytes size_before_bytes size_saved_bytes started_at success table]；条件[async polling_url run_id] ★",
 		}},
+		RouteSources: []routeSource{
+			{
+				Route:   routeRef{Path: "/api/admin/data-lifecycle/storage/tables/vacuum-full"},
+				Sources: []goSource{{File: "admin/data_lifecycle_storage.go", Func: "handleDataLifecycleTableVacuumFull"}},
+			},
+			{
+				Route:   routeRef{Path: "/api/admin/data-lifecycle/storage/tables/vacuum-full-async"},
+				Sources: []goSource{{File: "admin/data_lifecycle_storage.go", Func: "handleDataLifecycleTableVacuumFull"}},
+			},
+		},
 	},
 	{
 		ID:         "admin-auto-route-tuning-accuracy",
@@ -1749,6 +1855,24 @@ type contractSourceShape struct {
 	Shape goResponseShape
 }
 
+// routeSourcePairs 返回一条登记的「路由 → 来源」配对（★ L256 轮 ★）。
+//
+// ★ ★★ **缺省规则（★ 与登记字段的注释同源 ★）★★：
+//
+//	★ 单路由登记 ⇒ ★ 缺省＝该路由 ⇒ ★ 全部 `GoSources` ★
+//	★ 多路由登记 ⇒ ★ **必须**显式（★ 没写 ⇒ 报错、★ 由门侧变成一条红 ★）★★
+func (c endpointContract) routeSourcePairs() ([]routeSource, error) {
+	if len(c.RouteSources) > 0 {
+		return c.RouteSources, nil
+	}
+	if len(c.Routes) == 1 {
+		return []routeSource{{Route: c.Routes[0], Sources: c.GoSources}}, nil
+	}
+	return nil, fmt.Errorf("端点 %s：★ %d 条路由却没有显式配对（★ RouteSources ★）★"+
+		"⇒ ⇒ 请按「每条路由 ⇒ 服务它的来源」逐条列出（★ 笛卡尔积会静默顶替、★ 漏配会变假红 ★）",
+		c.ID, len(c.Routes))
+}
+
 // contractSourceShapes 取一条契约在**各条路由**下、**每个来源**的形状（★ 逐（路由 × 来源）★）。
 //
 // ★★★ **★ 为什么把它单独抽出来（★ L242 轮 ★）★★★：
@@ -1757,9 +1881,13 @@ type contractSourceShape struct {
 //	★ ⇒ ★ 若两边各写一份 ⇒ ★ **口径迟早分叉**（★ L233 轮那条教训 ★）★
 //	★ ⇒ ⇒ ★ 这里是**唯一实现**：★ 门与测试都走它 ★★
 func (r *Repo) contractSourceShapes(c endpointContract) ([]contractSourceShape, error) {
+	pairs, err := c.routeSourcePairs()
+	if err != nil {
+		return nil, err
+	}
 	var out []contractSourceShape
-	for _, rt := range c.Routes {
-		for _, s := range c.GoSources {
+	for _, p := range pairs {
+		for _, s := range p.Sources {
 			idx, err := r.pkgIndex(dirOf(s.File))
 			if err != nil {
 				return nil, err
@@ -1768,13 +1896,13 @@ func (r *Repo) contractSourceShapes(c endpointContract) ([]contractSourceShape, 
 			// ★ ⇒ ★ 只按名字找 ⇒ ★ 取到别的文件的同名方法 ⇒ ★ 形状张冠李戴 ⇒ ★ **假红** ★
 			// ★ **按路径裁剪**（★ L242 轮 ★）：★ 只留该路径下真会执行的语句 ★
 			shape, err := goResponseShapeOfPathIn(idx.list(), idx.fileOf(s.File), s.Func, pathRequest{
-				path:   stripQueryTemplate(rt.Path),
-				method: rt.Method,
+				path:   stripQueryTemplate(p.Route.Path),
+				method: p.Route.Method,
 			})
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, contractSourceShape{Source: s, Route: rt, Shape: shape})
+			out = append(out, contractSourceShape{Source: s, Route: p.Route, Shape: shape})
 		}
 	}
 	return out, nil
@@ -2001,6 +2129,30 @@ func (r *Repo) checkEndpointAttributionOf(cs []endpointContract) ([]Violation, e
 	}
 	var out []Violation
 	for _, c := range cs {
+		// ★ ★★ **C11 新子判据（★ L256 轮 ★）：★ 声明的配对 ＝ 真实归属（★ 完全相等 ★）★★
+		//
+		// ★ 旧口径只判「**至少一个**来源归属」（★ 子判据③ ★）⇒ ★ **错配抓不到** ★
+		// ★ ⇒ ★ 「A 声明服务 R1、★ 实际服务 R2」这种错 ⇒ ★ 旧口径**照样绿** ★
+		// ★ ⇒ ⇒ ★ 本子判据把「配对」变成**机器可核对的事实** ★
+		pairs, pairErr := c.routeSourcePairs()
+		if pairErr != nil {
+			out = append(out, Violation{CheckEndpointAttribution, c.FrontFile,
+				fmt.Sprintf("端点 %s：%v", c.ID, pairErr)})
+		}
+		for _, p := range pairs {
+			if !c.hasRoute(p.Route) {
+				out = append(out, Violation{CheckEndpointAttribution, c.FrontFile,
+					fmt.Sprintf("端点 %s：配对里有一条**不在登记路由里**的路径 %s"+
+						"（★ 配对与路由清单脱节 ★）", c.ID, p.Route.Path)})
+			}
+			for _, s := range p.Sources {
+				if !c.hasSource(s) {
+					out = append(out, Violation{CheckEndpointAttribution, s.File,
+						fmt.Sprintf("端点 %s：配对里有一条**不在来源清单里**的来源 %s#%s"+
+							"（★ 配对与来源清单脱节 ★）", c.ID, s.File, s.Func)})
+				}
+			}
+		}
 		// ★ 每个来源归属到哪些端点（★ 用于双向不漏 ★）
 		attributed := map[string]bool{}
 		for _, route := range c.Routes {
@@ -2013,6 +2165,7 @@ func (r *Repo) checkEndpointAttributionOf(cs []endpointContract) ([]Violation, e
 				continue
 			}
 			hit := 0
+			var actual []goSource
 			for _, s := range c.GoSources {
 				ok, err := r.sourceServesRoute(idx, s, matches)
 				if err != nil {
@@ -2022,6 +2175,7 @@ func (r *Repo) checkEndpointAttributionOf(cs []endpointContract) ([]Violation, e
 				}
 				if ok {
 					hit++
+					actual = append(actual, s)
 					attributed[s.File+"#"+s.Func] = true
 				}
 			}
@@ -2030,6 +2184,16 @@ func (r *Repo) checkEndpointAttributionOf(cs []endpointContract) ([]Violation, e
 					fmt.Sprintf("端点 %s：路径 %s 的路由 handler 是 %s、★ 但登记的 Go 来源"+
 						"（%s）**没有一个归属**给它 ⇒ ⇒ 登记与真实路由脱节",
 						c.ID, route.Path, idx.handlerNames(route.Path), c.sourceLabel())})
+			}
+			// ★ ★★ **配对必须与真实归属**完全相等**（★ L256 轮 ★）★★
+			if len(pairs) > 0 {
+				declared := declaredSourcesOf(pairs, route)
+				if !sameSourceSet(declared, actual) {
+					out = append(out, Violation{CheckEndpointAttribution, c.FrontFile,
+						fmt.Sprintf("端点 %s：路径 %s 的**配对与真实归属不一致**"+
+							"（★ 声明配对 %v ／ 真实归属 %v ★）⇒ ⇒ 配对写错、★ 或 Go 侧归属已变",
+							c.ID, route.Path, sourceLabelOf(declared), sourceLabelOf(actual))})
+				}
 			}
 		}
 		for _, s := range c.GoSources {
@@ -2093,6 +2257,79 @@ func (c endpointContract) sourceLabel() string {
 		parts = append(parts, s.File+"#"+s.Func)
 	}
 	return strings.Join(parts, "、")
+}
+
+// hasRoute 判断登记的路由清单里有没有这条路由（★ L256 轮 ★）。
+func (c endpointContract) hasRoute(r routeRef) bool {
+	for _, x := range c.Routes {
+		if x.Path == r.Path {
+			return true
+		}
+	}
+	return false
+}
+
+// hasSource 判断登记的来源清单里有没有这个来源（★ L256 轮 ★）。
+func (c endpointContract) hasSource(s goSource) bool {
+	for _, x := range c.GoSources {
+		if x.File == s.File && x.Func == s.Func {
+			return true
+		}
+	}
+	return false
+}
+
+// declaredSourcesOf 取配对里声明给这条路由的来源（★ L256 轮 ★）。
+func declaredSourcesOf(pairs []routeSource, r routeRef) []goSource {
+	for _, p := range pairs {
+		if p.Route.Path == r.Path {
+			return p.Sources
+		}
+	}
+	return nil
+}
+
+// sourceLabelOf 列出来源集合的稳定键（★ 供违规消息用 ★）。
+func sourceLabelOf(ss []goSource) string {
+	parts := make([]string, 0, len(ss))
+	for _, s := range ss {
+		parts = append(parts, s.File+"#"+s.Func)
+	}
+	sort.Strings(parts)
+	if len(parts) == 0 {
+		return "（无）"
+	}
+	return strings.Join(parts, "、")
+}
+
+// sameSourceSet 判断两个来源集合是否**完全相等**（★ L256 轮 ★）。
+//
+// ★ ★★ **为什么用「完全相等」而不是「包含」（★ 重要 ★）★★：
+//
+//	★ 「包含」只能抓「**多配了**」（★ 声明了不归属的来源 ★）★
+//	★ ⇒ ★ 而「**少配了**」（★ 漏配 ⇒ ★ 那条路由的真实来源没被算进形状 ★）★
+//	★   **恰恰是更危险的那个**（★ 漏配 ⇒ 形状变窄 ⇒ ★ 前端必填字段被误判 ⇒ ★ 假红 ★）★
+//	★ ⇒ ⇒ ★ 所以必须**双向相等**：★ 少一个、多一个都红 ★★
+func sameSourceSet(a, b []goSource) bool {
+	ka := make([]string, 0, len(a))
+	for _, s := range a {
+		ka = append(ka, s.File+"#"+s.Func)
+	}
+	kb := make([]string, 0, len(b))
+	for _, s := range b {
+		kb = append(kb, s.File+"#"+s.Func)
+	}
+	sort.Strings(ka)
+	sort.Strings(kb)
+	if len(ka) != len(kb) {
+		return false
+	}
+	for i := range ka {
+		if ka[i] != kb[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // contains 判断集合里有没有该元素。

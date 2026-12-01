@@ -65,8 +65,11 @@ func TestC11RegisteredFileMustDeclareFunc(t *testing.T) {
 	}
 
 	// ★ 造一份「只错在文件」的登记 ★。
-	doctored := make([]endpointContract, len(endpointContracts))
-	copy(doctored, endpointContracts)
+	// ★ ★★ **深拷贝（★ 而非浅拷贝 ★）**：★ 浅拷贝会让**嵌套切片的底层数组**仍是全局那块 ★
+	// ★ ⇒ ★ 负控一改、★ 全局登记表就被改掉 ⇒ ★ **后面的测试读到脏登记** ★
+	// ★ ⇒ ⇒ ★ **本轮真的踩到过这个坑**（★ 首跑红、★ 次跑绿 ★）⇒ ★ 这里也换成深拷贝 ★
+	snapshot := cloneContracts(endpointContracts)
+	doctored := cloneContracts(endpointContracts)
 	patched := 0
 	for i := range doctored {
 		if doctored[i].ID != "memora-status" {
@@ -97,9 +100,11 @@ func TestC11RegisteredFileMustDeclareFunc(t *testing.T) {
 	}
 	t.Logf("★ 负控命中：%s", vs[0])
 
+	// ★ ★★ 守门：★ 负控**不许污染全局登记表**（★ 浅拷贝共享底层数组 ★）★★
+	assertRegistryIntact(t, snapshot)
+
 	// ★ 还原：★ 改回正确的文件 ⇒ ★ 必须**重新变绿**（★ 证明红是「改动引起」的 ★）。
-	doctored2 := make([]endpointContract, len(endpointContracts))
-	copy(doctored2, endpointContracts)
+	doctored2 := cloneContracts(endpointContracts)
 	for i := range doctored2 {
 		if doctored2[i].ID == "memora-status" {
 			doctored2[i].GoSources = []goSource{{
