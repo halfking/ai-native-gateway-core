@@ -86,7 +86,7 @@ function del(obj: Record<string, unknown>, key: string): Record<string, unknown>
   return c
 }
 
-// ── 夹具：逐字照抄 `settings/spec.go` 与 `settings.go:176-192` ──
+// ── 夹具：逐字照抄 `settings/spec.go` 与 `admin/settings.go:176-192` ──
 
 function specOf(over: Partial<SettingsSpec> = {}): SettingsSpec {
   return {
