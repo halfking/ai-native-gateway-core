@@ -47,7 +47,7 @@ import {
  *   | GET {key}/history    | :108 | ★★ **零** |
  *   | POST {key}/rollback  | :110 | ★★★ **零**（连那道 DangerLevel 门都没有）|
  *
- *   `h.admin` = `AdminMiddleware`（`handler.go:894` → `auth.go:85`）**只认证不检 role**
+ *   `h.admin` = `AdminMiddleware`（`handler.go:894` → `admin/auth.go:85`）**只认证不检 role**
  *   ⇒ 「三个 GET 后端零 role 门」这半句是对的；**错的是「所以抽屉席不设 requiresRole」。**
  *
  * ★★★★★ **过度限制到 `super_admin` 的两条独立理由**（都不是「有没有 tenant 条件」）：
