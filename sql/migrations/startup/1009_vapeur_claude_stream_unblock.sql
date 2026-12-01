@@ -22,6 +22,14 @@
 --   幂等（IS DISTINCT FROM）；其余供应商/模型的绑定零触碰。
 -- 回滚：1009 down 还原为 non_stream_only（同 868 种子口径）。
 
+-- ★ 2026-12-01 L253 轮补事务包裹（★ 门 `TestMultiStatementStartupMigrationsAreTransactionWrapped`
+--   指出本迁移是【多语句且未包裹】、★ 且不在基线 pin 里 ⇒ ★ 不能靠豁免台账糊过去 ★
+--   ⇒ ★ 按 1007／1008 同款形态补 BEGIN/COMMIT ＋ 锁守卫（★ 机械补全、★ 不改语义 ★）★★
+BEGIN;
+
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '10min';
+
 UPDATE public.credential_model_bindings cmb
 SET stream_mode = 'both',
     updated_at = NOW()
@@ -40,3 +48,5 @@ WHERE cmb.credential_id = c.id
 
 COMMENT ON COLUMN public.credential_model_bindings.stream_mode IS
     'Allowed client transport for this credential-model binding: both (default), stream_only, or non_stream_only. 1009 (2026-12-01) re-opened vapeur claude to streaming after live verification showed the upstream accepts it (868 restriction obsolete).';
+
+COMMIT;
