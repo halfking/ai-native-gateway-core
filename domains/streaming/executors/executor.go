@@ -1946,6 +1946,18 @@ type ExecuteError struct {
 	// earliest candidate CoolUntil/resetAt. 0 → handler falls back to 30s.
 	RetryAfterSeconds int
 
+	// CircuitOpenCandidates 是「被熔断预检拒掉的候选数」——**真实条数**。
+	//
+	// ★ 为什么不能复用 Tried：Tried 取的是**上游出站次数**
+	//（UpstreamAttempts.Used()），而熔断预检拒**不出站** ⇒ Tried 恒 0
+	// ⇒ 客户端文案曾长期是 "All 0 candidate(s) ... circuit-open"
+	//（211 实证：真实被拒 3 条候选，日志里 31 → 99036 → 59 三跳全被熔断拒）。
+	CircuitOpenCandidates int
+
+	// CircuitOpenCause 是「触发这次熔断的上游错误 kind」（errorsx 字符串）。
+	// 空 = 熔断器没有可归因的失败记录。
+	CircuitOpenCause string
+
 	// V3.1 dispatch queue timestamps when the failure went through Pipeline.Submit.
 	// Handler copies these onto RequestLogContext so failure rows also persist T0–T9.
 	T0ArrivedAt       *time.Time

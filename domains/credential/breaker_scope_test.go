@@ -235,6 +235,7 @@ func TestBreakerScopeManagerExposesNoModelLessAPI(t *testing.T) {
 		"RecordFailurePerModel":        true,
 		"RecordFailureWithBillingMode": true,
 		"RecordFailureWithReset":       true,
+		"RecordFailureWithCreditRest":  true,
 		"RecordSuccessPerModel":        true,
 		"RecordModelScopedFailure":     true,
 		"RecoveredAt":                  true,

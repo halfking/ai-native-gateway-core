@@ -1,7 +1,6 @@
 package streaming
 
 import (
-	"github.com/kaixuan/llm-gateway-go/settings"
 	"bytes"
 	"context"
 	"crypto/subtle"
@@ -11,6 +10,7 @@ import (
 	"fmt"
 	"github.com/kaixuan/llm-gateway-go/internal/modelattr"
 	"github.com/kaixuan/llm-gateway-go/internal/sessioncontext"
+	"github.com/kaixuan/llm-gateway-go/settings"
 	"io"
 	"log/slog"
 	"math/rand"
@@ -1338,8 +1338,8 @@ type ChatHandler struct {
 	// 方法与 handler_billing_test.go 一并清退（生产数据面只走 SetBilling-
 	// EngineGate 闸，避免双计费路径），孤儿字段随之删除，billing import 不
 	// 再被本文件需要（billing_gate.go 自行 import）。
-	billingGate billingEngineGate
-	sessionGetter    interface {
+	billingGate   billingEngineGate
+	sessionGetter interface {
 		Get(ctx context.Context, id string) (*session.Session, error)
 		Touch(ctx context.Context, id string) error
 		CreateV2(ctx context.Context, apiKeyID int, tenantID, deviceSeed, taskID string) (*session.Session, error)
@@ -6924,9 +6924,14 @@ goalRetryLoopDone:
 				// ★ retryable 显式为 true：EffectiveRetryable(circuit_open)=false
 				// 的口径是「网关内部不要再重试这个节点」（会撞同一个开路熔断），
 				// 而这里是**客户端**该退避后重试 ⇒ 两者是不同受众，不能混用。
+				//
+				// ★ 2026-12-02：retryable/retry_after/cause 提到**错误对象顶层**
+				// （与 no_candidate 面同一范式）——客户端 SDK 读的是顶层键，
+				// 只塞进 gateway_debug 等于没给（211 实证：ZCode 读到
+				// retryable=false / reason=unknown，直接放弃退避重试）。
 				if preStreamPrepared {
 					writePrewarmedStreamErrorFull(w, surf.Message, "server_error", surf.Code, string(errorsx.KindCircuitOpen),
-						map[string]any{"retryable": true, "retry_after": surf.RetryAfter})
+						surf.extras())
 					return
 				}
 				writeErrorJSONWithKindProto(proto, w, surf.Status, requestID, surf.Message,
@@ -6934,11 +6939,12 @@ goalRetryLoopDone:
 					map[string]any{
 						"stage":       "execution",
 						"kind":        string(errorsx.KindCircuitOpen),
+						"candidates":  surf.Candidates,
 						"tried":       execErrTyped.Tried,
 						"attempts":    execErrTyped.Attempts,
 						"retryable":   true,
 						"retry_after": surf.RetryAfter,
-					})
+					}, surf.extras())
 				return
 			}
 
@@ -8467,8 +8473,8 @@ func (h *ChatHandler) emitTelemetry(evt audit.Event, result *executors.ExecuteRe
 				//   （与旧路径 ledgerDetailJSON 同形）随扣减流水落
 				//   credit_ledger.detail——「我为什么被扣这些积分」可对到行。
 				detail, derr := json.Marshal(map[string]any{
-					"rate_in":         result.RateIn,
-					"rate_out":        result.RateOut,
+					"rate_in":  result.RateIn,
+					"rate_out": result.RateOut,
 					"tokens": map[string]int{
 						"prompt":      pt,
 						"completion":  ct,
@@ -10751,7 +10757,7 @@ func writeErrorJSONWithDebug(w http.ResponseWriter, status int, requestID, msg, 
 // Backward compat: the legacy "code" field is unchanged ("model_not_found"
 // is still surfaced there even when the real kind is "rate_limit"). New
 // clients should read "kind"; old clients keep working.
-func writeErrorJSONWithKind(w http.ResponseWriter, status int, requestID, msg, errType, code, kind string, debug map[string]any) {
+func writeErrorJSONWithKind(w http.ResponseWriter, status int, requestID, msg, errType, code, kind string, debug map[string]any, extras ...map[string]any) {
 	w.Header().Set("Content-Type", "application/json")
 	if requestID != "" {
 		w.Header().Set("X-Request-Id", requestID)
@@ -10763,6 +10769,16 @@ func writeErrorJSONWithKind(w http.ResponseWriter, status int, requestID, msg, e
 		"code":       code,
 		"request_id": requestID,
 		"kind":       kind,
+	}
+	// ★ 2026-12-02：顶层旁键（熔断耗尽面的 kind/retryable/retry_after/cause）。
+	// 客户端 SDK 读的是错误对象的**顶层**键 ⇒ 只进 gateway_debug 等于没给。
+	for _, extra := range extras {
+		for k, v := range extra {
+			if v == nil || v == "" {
+				continue
+			}
+			errObj[k] = v
+		}
 	}
 	if debug != nil {
 		errObj["gateway_debug"] = debug
@@ -11321,7 +11337,7 @@ func anthropicErrorType(errType, code string) string {
 //
 // request_id is surfaced via the X-Request-Id response header (set by the
 // caller / middleware) rather than in the body, matching Anthropic's own API.
-func writeErrorAnthropic(w http.ResponseWriter, status int, requestID, msg, errType, code string, debug map[string]any) {
+func writeErrorAnthropic(w http.ResponseWriter, status int, requestID, msg, errType, code string, debug map[string]any, extras ...map[string]any) {
 	w.Header().Set("Content-Type", "application/json")
 	if requestID != "" {
 		w.Header().Set("X-Request-Id", requestID)
@@ -11330,6 +11346,17 @@ func writeErrorAnthropic(w http.ResponseWriter, status int, requestID, msg, errT
 	errObj := map[string]any{
 		"type":    anthropicErrorType(errType, code),
 		"message": msg,
+	}
+	// ★ 2026-12-02：顶层旁键（熔断耗尽面的 kind/retryable/retry_after/cause）。
+	// Anthropic 信封此前**只有** type/message ⇒ 客户端拿不到任何机器可读的
+	// 重试信号（211 实证：ZCode 读到 retryable=false / reason=unknown）。
+	for _, extra := range extras {
+		for k, v := range extra {
+			if v == nil || v == "" {
+				continue
+			}
+			errObj[k] = v
+		}
 	}
 	if debug != nil {
 		// Preserve gateway_debug for operator diagnostics (Anthropic clients
@@ -11348,12 +11375,12 @@ func writeErrorAnthropic(w http.ResponseWriter, status int, requestID, msg, errT
 // This is the protocol-aware entry point for the execution-failure path
 // (Exhausted branch) where the gateway has already committed to a request
 // and the SDK error-parsing behavior matters most.
-func writeErrorJSONWithKindProto(proto string, w http.ResponseWriter, status int, requestID, msg, errType, code, kind string, debug map[string]any) {
+func writeErrorJSONWithKindProto(proto string, w http.ResponseWriter, status int, requestID, msg, errType, code, kind string, debug map[string]any, extras ...map[string]any) {
 	if proto == "anthropic" {
-		writeErrorAnthropic(w, status, requestID, msg, errType, code, debug)
+		writeErrorAnthropic(w, status, requestID, msg, errType, code, debug, extras...)
 		return
 	}
-	writeErrorJSONWithKind(w, status, requestID, msg, errType, code, kind, debug)
+	writeErrorJSONWithKind(w, status, requestID, msg, errType, code, kind, debug, extras...)
 }
 
 // writeErrorJSONWithDebugProto is the protocol-aware variant of

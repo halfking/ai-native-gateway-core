@@ -619,7 +619,11 @@ func (e *Executor) executeViaDispatch(
 		// 数据源是熔断器自己的冷却截止（唯一权威），不是写死的常数 ——
 		// 熔断退避是指数的，写死必然与实际不符。
 		if ee.LastKind == errorsx.KindCircuitOpen {
-			ee.RetryAfterSeconds = circuitOpenRetryAfterSeconds(e.Circuit, candidates)
+			// ★ 2026-12-02：一次读完熔断器侧的两份事实（等多久 + 什么错触发），
+			// 且必须来自**同一把** breaker（见 circuitOpenBreakerInfoOf）。
+			info := circuitOpenBreakerInfoOf(e.Circuit, candidates)
+			ee.RetryAfterSeconds = info.RetryAfterSeconds
+			ee.CircuitOpenCause = info.CauseKind
 		}
 		copyDispatchAttemptMetadata(ee, qr)
 		copyQueueTimestampsToError(ee, qr)
@@ -753,7 +757,29 @@ func dispatchErrToExecuteError(err error) *ExecuteError {
 		//
 		// ★ 判定看的是尝试摘要（每一条尝试都是 circuit_open 才算），
 		// 详见 executor_circuit_open.go 的口径说明。
-		return &ExecuteError{LastErr: err, Exhausted: true, LastKind: errorsx.KindCircuitOpen}
+		//
+		// ★ 2026-12-02（211 claude-sonnet-5-5 事故轮）：把「被熔断拒掉的候选」
+		//   的**真实条数**与明细带上（Attempts 此前恒空）。
+		//   根因：客户端文案用的 Tried 是**上游出站次数**，而熔断预检拒
+		//   **不出站** ⇒ 恒 0 ⇒ 客户端长期看到 "All 0 candidate(s)"，
+		//   与真实被拒的候选数（211 实测 3 条）矛盾。
+		ee := &ExecuteError{LastErr: err, Exhausted: true, LastKind: errorsx.KindCircuitOpen}
+		if ex, ok := dispatch.AsExhaustedError(err); ok {
+			for _, a := range ex.Attempts {
+				if a.Reason != string(errorsx.KindCircuitOpen) {
+					continue
+				}
+				ee.CircuitOpenCandidates++
+				ee.Attempts = append(ee.Attempts, AttemptRecord{
+					ProviderID:   int(a.ProviderID),
+					CredentialID: int(a.CredentialID),
+					RawModel:     a.Model,
+					Kind:         errorsx.KindCircuitOpen,
+					Reason:       a.Reason,
+				})
+			}
+		}
+		return ee
 	default:
 		// 2026-09-07 (mock system test §5.3): the exhaustion cause chain
 		// (ExhaustedError.Unwrap) preserves the last concrete upstream error.

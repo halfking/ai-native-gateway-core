@@ -188,6 +188,35 @@ func flashBlipEligible(decision nodehealth.Decision, confirm NodeProbeConfirmFun
 	}
 }
 
+// creditClassFirstFailure 判断「这一笔是『上游说没钱、但没给重置时刻』的
+// 配额失败，且是本节点的**第一次**连续失败」。
+//
+// ★ 判据的每一项都要能被证据顶住：
+//
+//	① kind ∈ 配额族（IsQuotaExhaustion）——其它族不适用；
+//	② 正文里有 money word（GradeQuotaRest ⇒ QuotaRestCredit）——**上游真的
+//	   声明了额度窗重置时刻时（periodic）不适用**：那是硬事实，照旧立即隔离；
+//	③ decision.ConsecutiveFailures < 2——「第一次」的定义与 reducer 的
+//	   circuitFailureThreshold 同源（阈值 = 2 ⇒ 第 2 次才升级）。
+//
+// ★ 为什么第 ③ 项必须用**节点的连续失败数**而不是「本次是不是第一次」：
+// 连续数会被**成功**复位 ⇒ 上游噪声 403 之后只要有一次成功，计数就回到 0
+// ⇒ 下一次噪声 403 又从 1 开始 ⇒ 这正是 211 事故的形态（该凭据当时正被
+// 正常服务着，200 与 403 交替出现）。
+func creditClassFirstFailure(decision nodehealth.Decision, kind errorsx.ErrorKind) bool {
+	if !errorsx.IsQuotaExhaustion(kind) {
+		return false
+	}
+	if strings.TrimSpace(decision.ErrorDetail) == "" {
+		return false
+	}
+	hint := errorsx.GradeQuotaRest([]byte(decision.ErrorDetail), time.Now())
+	if hint.Class != errorsx.QuotaRestCredit {
+		return false
+	}
+	return decision.ConsecutiveFailures < 2
+}
+
 func (a executorNodeHealthAdapter) ApplyNodeHealthDecision(ctx context.Context, decision nodehealth.Decision) error {
 	e := a.executor
 	if e == nil {
@@ -231,7 +260,21 @@ func (a executorNodeHealthAdapter) ApplyNodeHealthDecision(ctx context.Context, 
 								brk.MarkFreeTier()
 							}
 						}
-						e.Circuit.RecordFailureWithReset(providerID, credentialID, scopeModel, kind, hint.ResetAt, true)
+						switch hint.Class {
+						case errorsx.QuotaRestCredit:
+							// ★ 2026-12-02（211 claude-sonnet-5-5 事故轮）：
+							//   credit 类 = 上游只说「没钱」、**没有**给重置时刻
+							//   ⇒ GradeQuotaRest 的 ResetAt 是**网关自己**合成的
+							//   （now + 30min）⇒ 不得当「上游声明的重置」用：
+							//   那条路会**豁免 2 次失败确认阈值** ⇒ 上游一次噪声
+							//   403 就把 (凭据,模型) 硬封 30 分钟。
+							//   ⇒ 改走 credit 节奏（尊重阈值 + 30 分钟平铺重探测）。
+							e.Circuit.RecordFailureWithCreditRest(providerID, credentialID, scopeModel, kind)
+						default:
+							// 上游**真的**给了重置时刻（periodic 类）⇒ 硬事实 ⇒
+							//   立即开路并对齐该时刻（既有行为，不动）。
+							e.Circuit.RecordFailureWithReset(providerID, credentialID, scopeModel, kind, hint.ResetAt, true)
+						}
 						continue
 					}
 				}
@@ -258,8 +301,30 @@ func (a executorNodeHealthAdapter) ApplyNodeHealthDecision(ctx context.Context, 
 			} else {
 				e.applyNodeHealthPersist(ctx, decision, &errs)
 			}
-		case nodehealth.EffectSetBindingUnavailable, nodehealth.EffectSetCredentialUnavailable,
-			nodehealth.EffectUpdateURSM, nodehealth.EffectInvalidateCandidateCache:
+		case nodehealth.EffectSetBindingUnavailable, nodehealth.EffectSetCredentialUnavailable:
+			// ★ 2026-12-02（211 claude-sonnet-5-5 事故轮 · 第二处）：「上游说
+			//   没钱、但**没给**重置时刻」的配额失败，**第一次**不摘凭据/绑定。
+			//
+			//   依据（211 实证）：同一副本、同一凭据(31)、同一上游(apiclaude.cc)、
+			//   同一模型，15:49:06Z **200**、15:49:29Z **403 insufficient
+			//   balance**（相隔 23 秒）⇒ 这类 403 可能是**上游噪声**，不是账户
+			//   状态。而 reducer 的 isPermanent(ErrorKindQuota) 让这类失败
+			//   **第一次**就发出凭据级 + 绑定级效果 ⇒ 凭据被写
+			//   quota_state='permanently_exhausted' + availability_state='suspended'
+			//   （**两者都没有 recover_at**）⇒ 该凭据跨副本、全模型下线，
+			//   直到人工或探针恢复 ⇒ 一次噪声 403 换来一次跨副本长时间中断。
+			//
+			//   ⇒ 第一次只记 breaker（上面那条臂）+ URSM，不摘路由；
+			//   连续第 2 次仍然按既有语义摘（真·余额耗尽照旧隔离）。
+			if creditClassFirstFailure(decision, kind) {
+				continue
+			}
+			if deferDegrade {
+				deferred = append(deferred, effect)
+			} else {
+				e.applyNodeHealthDegradeEffect(ctx, decision, effect, &errs)
+			}
+		case nodehealth.EffectUpdateURSM, nodehealth.EffectInvalidateCandidateCache:
 			if deferDegrade {
 				deferred = append(deferred, effect)
 			} else {

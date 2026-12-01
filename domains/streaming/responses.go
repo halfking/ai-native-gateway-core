@@ -1,12 +1,12 @@
 package streaming
 
 import (
-	"github.com/kaixuan/llm-gateway-go/settings"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kaixuan/llm-gateway-go/settings"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -1338,9 +1338,12 @@ func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request
 			if surf, circuitOpen := providerCircuitOpenRejection(execErr, clientModel); circuitOpen {
 				setCircuitOpenHeaders(w, surf.RetryAfter)
 				if preStreamPrepared {
-					writeResponsesStreamError(w, surf.Message, surf.Code)
+					writeResponsesStreamError(w, surf.Message, surf.Code, surf.extras())
 				} else {
-					writeResponsesError(w, surf.Status, surf.Message, "server_error", surf.Code)
+					// ★ 2026-12-02：kind / retryable / retry_after / cause 提到
+					// 错误对象**顶层**——修前本面只有 code，客户端拿不到任何
+					// 机器可读的重试信号（三面里最薄的一面）。
+					writeResponsesError(w, surf.Status, surf.Message, "server_error", surf.Code, surf.extras())
 				}
 				return
 			}
