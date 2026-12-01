@@ -18,7 +18,7 @@ import { req, type RequestOptions } from './client'
  *   直接强转，**不做任何校验** ⇒ 全部校验由本模块补上。
  * - **不在** `cmd/gateway/maintain_proxy.go` 的 `maintainCompatPrefixes` ⇒ 本进程提供。
  * - **上游**：`PUT /api/admin/storage/config` 改附件目录后触发迁移，
- *   并在响应里附带 `migration_run_id`（`storage_config.go:344-347`）引导前端来轮询本端点。
+ *   并在响应里附带 `migration_run_id`（`admin/storage_config.go:344-347`）引导前端来轮询本端点。
  *
  * ══════════════════════════════════════════════════════════════════════════
  * ## ★★★★★ 本族最要紧的十一件事
@@ -364,7 +364,7 @@ export function migrationRunHasErrorDetail(run: MigrationRun): boolean {
 
 /**
  * ★★★ 与 `PUT /api/admin/storage/config` 响应里的 `migration_run_id`
- * （`storage_config.go:344-347`）关联：state 里**任一槽位**的 `run_id` 命中即为同一次迁移。
+ * （`admin/storage_config.go:344-347`）关联：state 里**任一槽位**的 `run_id` 命中即为同一次迁移。
  * ⇒ ★★ 注意上游那个 id 存在**跨请求共享的 `atomic.Value`** 里、`:349` 用完即清空，
  *   两次并发 PUT 之间可能被对方读到 ⇒ **关联不上不等于「没迁移过」，先看本端点自己的槽位。**
  */
