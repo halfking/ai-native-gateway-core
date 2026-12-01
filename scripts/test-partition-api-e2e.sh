@@ -54,16 +54,16 @@ FAILED_TESTS=0
 # ============================================================
 function test_service_health() {
     log_info "测试 1: 验证服务健康状态"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     if curl -s -f "${API_BASE}/health" > /dev/null 2>&1; then
         log_info "✓ 服务健康检查通过"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
         return 0
     else
         log_error "✗ 服务未运行或健康检查失败"
         log_warn "请先启动服务: go run cmd/gateway/main.go"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         return 1
     fi
 }
@@ -73,7 +73,7 @@ function test_service_health() {
 # ============================================================
 function test_request_logs_via_api() {
     log_info "测试 2: 验证 _request_logs_hot 数据保存"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     local test_id="api-test-$(date +%s)"
     
@@ -104,10 +104,10 @@ function test_request_logs_via_api() {
     
     if [[ "$count" -gt 0 ]]; then
         log_info "✓ _request_logs_hot 有 $count 条最近记录"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_error "✗ _request_logs_hot 没有找到最近的记录"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
     fi
 }
 
@@ -116,7 +116,7 @@ function test_request_logs_via_api() {
 # ============================================================
 function test_usage_ledger_via_db() {
     log_info "测试 3: 验证 usage_ledger_hot 数据保存"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     # 直接插入测试数据
     psql_exec "INSERT INTO usage_ledger_hot (request_id, ts, tenant_id, total_tokens, cost_usd, success) VALUES ('test-$(date +%s)', NOW(), 'default', 100, 0.001, true) ON CONFLICT (request_id, ts) DO NOTHING;"
@@ -127,10 +127,10 @@ function test_usage_ledger_via_db() {
     
     if [[ "$count" -gt 0 ]]; then
         log_info "✓ usage_ledger_hot 插入成功，包含 $count 条最近记录"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_error "✗ usage_ledger_hot 插入失败"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
     fi
 }
 
@@ -139,7 +139,7 @@ function test_usage_ledger_via_db() {
 # ============================================================
 function test_view_aggregation() {
     log_info "测试 4: 验证视图聚合查询"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     # 查询 hot 表
     local hot_count=$(psql_exec "SELECT COUNT(*) FROM _request_logs_hot;")
@@ -161,10 +161,10 @@ function test_view_aggregation() {
     local expected=$((hot_count + parent_count))
     if [[ "$view_count" -eq "$expected" ]]; then
         log_info "✓ 视图聚合正确 (hot + parent = view)"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_error "✗ 视图聚合错误: 期望 $expected 行，实际 $view_count 行"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
     fi
 }
 
@@ -173,17 +173,17 @@ function test_view_aggregation() {
 # ============================================================
 function test_budget_check_with_view() {
     log_info "测试 5: 验证 API Key 配额检查使用视图"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     # 检查代码是否使用视图
     local uses_view=$(grep -r "usage_ledger_with_current_month" domains/authentication/verifier.go | wc -l)
     
     if [[ "$uses_view" -gt 0 ]]; then
         log_info "✓ verifier.go 正确使用 usage_ledger_with_current_month 视图"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_error "✗ verifier.go 未使用视图（可能遗漏最近数据）"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
     fi
 }
 
@@ -192,17 +192,17 @@ function test_budget_check_with_view() {
 # ============================================================
 function test_attachments_with_view() {
     log_info "测试 6: 验证 attachments 查询使用视图"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     # 检查代码是否使用视图
     local uses_view=$(grep -r "request_logs_with_current_month" domains/attachments/handler.go | wc -l)
     
     if [[ "$uses_view" -gt 0 ]]; then
         log_info "✓ attachments/handler.go 正确使用 request_logs_with_current_month 视图"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_error "✗ attachments/handler.go 未使用视图（可能遗漏最近数据）"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
     fi
 }
 
@@ -224,7 +224,7 @@ function test_hot_tables_data_freshness() {
     )
     
     for table in "${tables[@]}"; do
-        ((TOTAL_TESTS++))
+        TOTAL_TESTS=$((TOTAL_TESTS + 1))
         
         local total_count=$(psql_exec "SELECT COUNT(*) FROM $table;")
         total_count=$(echo "$total_count" | xargs)
@@ -245,10 +245,10 @@ function test_hot_tables_data_freshness() {
             fi
             
             log_info "✓ $table: 总计 $total_count 行（最近7天 $recent_count 行）"
-            ((PASSED_TESTS++))
+            PASSED_TESTS=$((PASSED_TESTS + 1))
         else
             log_info "○ $table: 无数据（正常，取决于流量）"
-            ((PASSED_TESTS++))
+            PASSED_TESTS=$((PASSED_TESTS + 1))
         fi
     done
 }
@@ -258,7 +258,7 @@ function test_hot_tables_data_freshness() {
 # ============================================================
 function test_update_operations() {
     log_info "测试 8: 验证 UPDATE 操作"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     # 插入测试数据
     local test_id="update-test-$(date +%s)"
@@ -273,10 +273,10 @@ function test_update_operations() {
     
     if [[ "$updated_tokens" == "200" ]]; then
         log_info "✓ UPDATE 操作成功"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_error "✗ UPDATE 操作失败（期望 200，实际 ${updated_tokens}）"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
     fi
     
     # 清理测试数据

@@ -57,20 +57,20 @@ FAILED_TESTS=0
 # ============================================================
 function check_service() {
     log_section "步骤 1: 检查服务状态"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     log_info "检查服务健康状态: $API_BASE/health"
     
     if curl -s -f "${API_BASE}/health" > /dev/null 2>&1; then
         log_info "✅ 服务运行正常"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
         return 0
     else
         log_error "❌ 服务未运行"
         log_error "请先启动服务："
         log_error "  cd /Users/xutaohuang/workspace/official-deploy/services/llm-gateway-go"
         log_error "  go run cmd/gateway/main.go"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         exit 1
     fi
 }
@@ -111,7 +111,7 @@ function check_current_data() {
 # ============================================================
 function send_api_request() {
     log_section "步骤 4: 通过 API 发送测试请求"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     # 生成唯一的测试 ID
     TEST_REQUEST_ID="api-test-$(date +%s)-$$"
@@ -147,12 +147,12 @@ function send_api_request() {
             log_info "提取到 Request ID: $TEST_REQUEST_ID"
         fi
         
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_warn "⚠️  API 响应异常（可能是服务未完全配置）"
         log_warn "响应内容: $(echo "$response" | head -c 200)"
         log_warn "将继续测试数据库直接写入..."
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     fi
 }
 
@@ -171,7 +171,7 @@ function wait_for_data() {
 # ============================================================
 function verify_hot_table_insert() {
     log_section "步骤 6: 验证 _request_logs_hot 表数据插入"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     log_info "查询最近 30 秒内的记录..."
     
@@ -190,14 +190,14 @@ function verify_hot_table_insert() {
                    WHERE ts > NOW() - INTERVAL '30 seconds' 
                    ORDER BY ts DESC LIMIT 1;" | head -3
         
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_error "❌ _request_logs_hot 表没有新数据"
         log_error "可能原因："
         log_error "  1. API 请求失败"
         log_error "  2. 写入逻辑有问题"
         log_error "  3. 数据写入到了其他表"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
     fi
 }
 
@@ -206,7 +206,7 @@ function verify_hot_table_insert() {
 # ============================================================
 function verify_hot_table_update() {
     log_section "步骤 7: 验证 _request_logs_hot 表数据更新"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     log_info "检查最新记录的 tokens 数据..."
     
@@ -220,11 +220,11 @@ function verify_hot_table_update() {
     # 检查是否有非空的 tokens 数据
     if echo "$tokens_result" | grep -qE "[0-9]+"; then
         log_info "✅ 数据包含 tokens 信息（已更新）"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_warn "⚠️  Tokens 数据为空（可能是异步更新还未完成）"
         log_warn "这是正常的，tokens 通常在流式响应完成后异步更新"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     fi
 }
 
@@ -233,7 +233,7 @@ function verify_hot_table_update() {
 # ============================================================
 function verify_view_aggregation() {
     log_section "步骤 8: 验证视图聚合查询"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     log_info "对比 hot 表和视图的数据量..."
     
@@ -254,10 +254,10 @@ function verify_view_aggregation() {
     
     if [[ "$view_count" -eq "$expected" ]]; then
         log_info "✅ 视图聚合正确 ($hot_count + $parent_count = $view_count)"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_error "❌ 视图聚合错误: 期望 $expected 行，实际 $view_count 行"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
     fi
 }
 
@@ -266,7 +266,7 @@ function verify_view_aggregation() {
 # ============================================================
 function test_manual_update() {
     log_section "步骤 9: 手动测试 UPDATE 操作"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     log_info "手动插入测试记录..."
     
@@ -289,10 +289,10 @@ function test_manual_update() {
     
     if echo "$updated" | grep -q "100.*200.*300"; then
         log_info "✅ UPDATE 操作成功"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_error "❌ UPDATE 操作失败"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
     fi
     
     log_info "清理测试数据..."

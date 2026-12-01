@@ -289,6 +289,70 @@ func guardShapeInScope(rel string) bool {
 	return true
 }
 
+// ★ ★ ★ B 族（★ 「意外红」★）的机械判据 ★ ★ ★
+//
+// ★ ★ 这一族是 L259 轮修完「永远绿」之后剩下的那一族 ★ ★：
+// ★ 脚本**会红**、★ 但它红得莫名其妙 —— ★ 不是因为判据失败、★ 而是因为
+// ★ **计数器自己撞了 `set -e`** ★。
+//
+// ★ 机制（★ bash 语义 ★）：★ `((VAR++))` 这条命令的**退出码是表达式的值**、
+// ★ 而 `((VAR++))` 的表达式值是**自增之前**的值 ⇒ ⇒ ★ 当 `VAR` 还是 0 时
+// ★ 退出码是 **1** ⇒ ⇒ ★ 在 `set -e` 下**当场中止脚本** ⇒ ⇒ ★ 于是
+// ★ 「跑完全部检查、★ 再按失败计数退出」这件事**从来没发生过**：
+// ★ 脚本要么**第一个计数就死**、★ 要么**永远退出 0** ★★。
+//
+// ★ ★ 修法：★ 改成**赋值式** `VAR=$((VAR + 1))` —— ★ 语义等价（★ 同样是加一 ★）、
+// ★ 而**赋值命令的退出码恒为 0** ⇒ ⇒ ★ 计数能一路走到汇总 ★★。
+//
+// ★ ★ 而本判据的价值有一半来自它**抓到了本车道上一轮自己漏掉的两处**（★
+// ★ `scripts/audit-partition-architecture.sh` 的 `((TOTAL_CHECKS++))` 与
+// ★ `((PASSED_CHECKS++))` ★）—— ★ 上一轮只改了 `FAILED_CHECKS` 与 `WARNINGS`
+// ★ ⇒ ⇒ ★ **人眼逐个读会漏、★ 而这一条机械口径不会 ★** ★★。
+
+// guardShapeSetERe 匹配「启用 `set -e`」的形态（★ 含 `set -euo pipefail` ★）。
+//
+// ★ ★ 注意：**不**匹配 `set +e`（★ 那恰恰是**关掉**这个行为 ★）★★。
+var guardShapeSetERe = regexp.MustCompile(`(?m)^[ \t]*set\s+-[a-zA-Z]*e`)
+
+// guardShapeArithTrapRE 匹配「**独立语句**」形态的 `((VAR++))` / `((VAR--))`。
+//
+// ★ ★ 为什么要求「独立语句」（★ 整行只有这一条命令 ★）★★：
+// ★ 写在 `if`/`while` 条件里、或跟在 `&&`／`||`／`!` 后面的 `((...))`，
+// ★ 它的非零退出码**被条件上下文吸收了** ⇒ ⇒ ★ 不会触发 `set -e` ⇒
+// ★ ⇒ ★ 那种形态**不是**陷阱、★ 不该报。
+var guardShapeArithTrapRE = regexp.MustCompile(`(?m)^[ \t]*\(\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*(\+\+|--)\s*\)\)[ \t]*$`)
+
+// guardShapeArithTrapSite 是「B 族陷阱」的一处位置。
+type guardShapeArithTrapSite struct {
+	Path string
+	Line int
+	Var  string
+	Op   string
+}
+
+// guardShapeFindSetEArithTraps 是 B 族判据的**唯一实现**（★ 门与负控共用 ★）。
+//
+// ★ 返回空列表 ＝ 该脚本没有 B 族陷阱 ★。
+func guardShapeFindSetEArithTraps(rel string, src string) []guardShapeArithTrapSite {
+	if !guardShapeSetERe.MatchString(src) {
+		return nil
+	}
+	var out []guardShapeArithTrapSite
+	for i, line := range strings.Split(src, "\n") {
+		m := guardShapeArithTrapRE.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		out = append(out, guardShapeArithTrapSite{
+			Path: rel,
+			Line: i + 1,
+			Var:  m[1],
+			Op:   m[2],
+		})
+	}
+	return out
+}
+
 // guardShapeRepoRoot 返回仓根。
 func guardShapeRepoRoot(t *testing.T) string {
 	t.Helper()
@@ -458,6 +522,48 @@ func TestGuardShapeTaxonomyNoDudScripts(t *testing.T) {
 		t.Errorf("[%s] %s", v.Code, v.Msg)
 	}
 	t.Logf("候选 %d 个、★ 台账 %d 行、★ 违例 %d 条", len(cands), len(rows), len(violations))
+}
+
+// TestGuardShapeNoSetEArithTrap 是【B 族形态判据】：★ 作用域内的 shell 脚本
+// ★ 不许同时出现「启用 `set -e`」与「独立语句 `((VAR++))`」。
+//
+// ★ ★ 为什么它独立成一条、★ 而不是塞进 L1–L4 ★★：
+// ★ L1–L4 审的是「**门有没有牙齿**」（★ 退出码、★ 覆盖、★ 台账 ★）；
+// ★ 而这一条审的是「**脚本的失败语义对不对**」（★ 它会不会在第一个计数处就死 ★）★
+// ★ ⇒ ★ 两个问题、★ 两个判据 ⇒ ★ 不混在一起 ★★。
+//
+// ★ ★ 而它的作用域比「129 个候选」**宽**（★ 不要求文件名像门、★ 也不要求会报问题 ★）★
+// ★ ⇒ ★ 因为「撞上 `set -e` 就中途死」这件事、★ 与它是不是判据无关 ★★。
+func TestGuardShapeNoSetEArithTrap(t *testing.T) {
+	root := guardShapeRepoRoot(t)
+	files := guardShapeTrackedFiles(t, root)
+	var hits []guardShapeArithTrapSite
+	checked := 0
+	for _, rel := range files {
+		if !guardShapeInScope(rel) {
+			continue
+		}
+		ext := strings.ToLower(filepath.Ext(rel))
+		if ext != ".sh" && ext != ".bash" {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			continue
+		}
+		checked++
+		hits = append(hits, guardShapeFindSetEArithTraps(rel, string(b))...)
+	}
+	t.Logf("作用域内 shell 脚本 %d 个、★ B 族陷阱 %d 处", checked, len(hits))
+	if len(hits) != 0 {
+		for _, h := range hits {
+			t.Errorf("★ B 族陷阱：%s 第 %d 行的 `((%s%s))` 是**独立语句** ⇒ ★ "+
+				"它的退出码是表达式值（★ 自增前的值 ★）⇒ ★ 当该变量还是 0 时退出码为 1 ⇒ ★ "+
+				"★ 在 `set -e` 下**当场中止脚本** ⇒ ★ ⇒ ★ 计数走不到汇总 ⇒ ★ "+
+				"★ 修法：★ 改成赋值式 `VAR=$((VAR + 1))`（★ 退出码恒 0 ★）",
+				h.Path, h.Line, h.Var, h.Op)
+		}
+	}
 }
 
 // guardShapeNoExitPaths 返回无红出口的候选路径列表（★ 给日志用 ★）。
@@ -678,5 +784,36 @@ fi
 	}
 	if !cands[0].HasRedExit {
 		t.Fatalf("★ 有 `exit 1` 的样本被误判成「无红出口」⇒ 扫描器口径漂了")
+	}
+}
+
+// TestGuardShapeNegativeSetEArithTrapIsCaught N8：★ 「`set -e` ∧ 独立 `((VAR++))`」
+// ★ 必须被抓住；★ 而它的两个对照腿（★ 改成赋值式 ／ 去掉 `set -e` ★）必须不报。
+func TestGuardShapeNegativeSetEArithTrapIsCaught(t *testing.T) {
+	bad := "#!/usr/bin/env bash\nset -e\nFAILED=0\necho \"x\"\n((FAILED++))\n"
+	hits := guardShapeFindSetEArithTraps("scripts/synthetic-trap.sh", bad)
+	if len(hits) != 1 {
+		t.Fatalf("★ B 族陷阱没被抓住 ⇒ 判据无牙：★ hits=%v", hits)
+	}
+	if hits[0].Var != "FAILED" || hits[0].Op != "++" {
+		t.Fatalf("★ 变量名或运算符没读对：%+v", hits[0])
+	}
+
+	// ★ 对照腿 1：★ 改成赋值式 ⇒ ★ 退出码恒 0 ⇒ ⇒ ★ 不该报 ★
+	fixed := "#!/usr/bin/env bash\nset -e\nFAILED=0\necho \"x\"\nFAILED=$((FAILED + 1))\n"
+	if got := guardShapeFindSetEArithTraps("scripts/synthetic-ok.sh", fixed); len(got) != 0 {
+		t.Fatalf("★ 赋值式形态被误报 ⇒ 判据过宽：★ %v", got)
+	}
+
+	// ★ 对照腿 2：★ 没有 `set -e` ⇒ ★ `((VAR++))` 不会中止任何东西 ⇒ ⇒ ★ 不该报 ★
+	noSetE := "#!/usr/bin/env bash\nFAILED=0\necho \"x\"\n((FAILED++))\n"
+	if got := guardShapeFindSetEArithTraps("scripts/synthetic-nosete.sh", noSetE); len(got) != 0 {
+		t.Fatalf("★ 无 set -e 的形态被误报 ⇒ 判据过宽：★ %v", got)
+	}
+
+	// ★ 对照腿 3：★ `((VAR++))` 写在**条件里** ⇒ ★ 非零退出码被条件吸收 ⇒ ⇒ ★ 不该报 ★
+	inCond := "#!/usr/bin/env bash\nset -e\nFAILED=0\nif ((FAILED++)); then echo x; fi\n"
+	if got := guardShapeFindSetEArithTraps("scripts/synthetic-cond.sh", inCond); len(got) != 0 {
+		t.Fatalf("★ 条件里的形态被误报 ⇒ 判据过宽：★ %v", got)
 	}
 }

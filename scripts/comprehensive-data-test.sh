@@ -38,7 +38,7 @@ ISSUES=()
 # ============================================================
 function check_environment() {
     log_section "步骤 0: 环境检查"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     log_info "检查目标数据库: $DB_HOST:$DB_PORT/$DB_NAME"
     
@@ -47,7 +47,7 @@ function check_environment() {
     
     if [[ "$hot_exists" == "t" ]]; then
         log_info "✅ _request_logs_hot 表存在"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_error "❌ _request_logs_hot 表不存在"
         log_error "当前数据库不是 hot 表架构，无法继续测试"
@@ -85,7 +85,7 @@ function cleanup_test_data() {
 # ============================================================
 function generate_test_data() {
     log_section "步骤 2: 生成多样化测试数据"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     log_info "生成 20 条测试数据，涵盖多种场景..."
     
@@ -189,10 +189,10 @@ function generate_test_data() {
     log_info "✅ 成功插入 $inserted 条测试数据"
     
     if [[ "$inserted" -eq 20 ]]; then
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_error "❌ 期望插入 20 条，实际插入 $inserted 条"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         ISSUES+=("数据插入不完整")
     fi
 }
@@ -202,7 +202,7 @@ function generate_test_data() {
 # ============================================================
 function verify_insert() {
     log_section "步骤 3: 验证数据插入"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     local count=$(psql_exec "SELECT COUNT(*) FROM _request_logs_hot WHERE request_id LIKE 'test-%';" | xargs)
     
@@ -210,10 +210,10 @@ function verify_insert() {
     
     if [[ "$count" -ge 20 ]]; then
         log_info "✅ 数据插入验证通过"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_error "❌ 数据插入不足 (期望 ≥20, 实际 $count)"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         ISSUES+=("数据插入数量不足")
     fi
     
@@ -243,7 +243,7 @@ function verify_insert() {
 # ============================================================
 function test_update() {
     log_section "步骤 4: 测试 UPDATE 操作"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     log_info "场景 A: 更新 tokens (模拟流式响应完成后更新)"
     
@@ -252,7 +252,7 @@ function test_update() {
     
     if [[ -z "$test_id" ]]; then
         log_error "❌ 找不到测试记录"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         ISSUES+=("UPDATE测试: 找不到测试记录")
         return
     fi
@@ -272,10 +272,10 @@ function test_update() {
     
     if echo "$after" | grep -q "999.*888.*1887"; then
         log_info "✅ UPDATE 操作成功"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_error "❌ UPDATE 操作失败"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         ISSUES+=("UPDATE操作失败")
     fi
     
@@ -300,7 +300,7 @@ function test_update() {
 # ============================================================
 function test_queries() {
     log_section "步骤 5: 测试复杂查询"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     log_info "查询 1: 按模型统计成功率"
     psql_exec "
@@ -344,7 +344,7 @@ function test_queries() {
         ORDER BY avg_latency;
     "
     
-    ((PASSED_TESTS++))
+    PASSED_TESTS=$((PASSED_TESTS + 1))
 }
 
 # ============================================================
@@ -352,7 +352,7 @@ function test_queries() {
 # ============================================================
 function test_view_aggregation() {
     log_section "步骤 6: 测试视图聚合"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     local hot_count=$(psql_exec "SELECT COUNT(*) FROM _request_logs_hot WHERE request_id LIKE 'test-%';" | xargs)
     local parent_count=$(psql_exec "SELECT COUNT(*) FROM _request_logs WHERE request_id LIKE 'test-%';" | xargs)
@@ -366,10 +366,10 @@ function test_view_aggregation() {
     
     if [[ "$view_count" -eq "$expected" ]]; then
         log_info "✅ 视图聚合正确 ($hot_count + $parent_count = $view_count)"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_error "❌ 视图聚合错误 (期望 $expected, 实际 $view_count)"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         ISSUES+=("视图聚合不正确")
     fi
 }
@@ -379,7 +379,7 @@ function test_view_aggregation() {
 # ============================================================
 function test_delete() {
     log_section "步骤 7: 测试 DELETE 操作"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     log_info "场景 A: 单条删除"
     
@@ -393,15 +393,15 @@ function test_delete() {
         
         if [[ "$exists" -eq 0 ]]; then
             log_info "✅ 单条 DELETE 成功"
-            ((PASSED_TESTS++))
+            PASSED_TESTS=$((PASSED_TESTS + 1))
         else
             log_error "❌ 单条 DELETE 失败"
-            ((FAILED_TESTS++))
+            FAILED_TESTS=$((FAILED_TESTS + 1))
             ISSUES+=("单条DELETE失败")
         fi
     else
         log_warn "⚠️  找不到测试记录，跳过删除测试"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     fi
     
     log_info "\n场景 B: 批量删除（清理所有测试数据）"
@@ -427,7 +427,7 @@ function test_delete() {
 # ============================================================
 function check_data_integrity() {
     log_section "步骤 8: 数据完整性检查"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     log_info "检查 1: 必填字段完整性"
     
@@ -441,10 +441,10 @@ function check_data_integrity() {
     
     if [[ "$null_count" -eq 0 ]]; then
         log_info "✅ 必填字段完整"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_error "❌ 发现 $null_count 条记录缺少必填字段"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         ISSUES+=("必填字段不完整")
     fi
     

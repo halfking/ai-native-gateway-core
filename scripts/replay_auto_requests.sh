@@ -71,11 +71,11 @@ EOF
     # 提取实际路由的模型
     actual_model=$(echo "$body" | jq -r '.model // "unknown"')
     echo "  ✓ 成功 (HTTP $http_code, routed to: $actual_model)" | tee -a "$LOG_FILE"
-    ((success_count++))
+    success_count=$((success_count + 1))
   else
     echo "  ✗ 失败 (HTTP $http_code)" | tee -a "$LOG_FILE"
     echo "  响应: $body" >> "$LOG_FILE"
-    ((error_count++))
+    error_count=$((error_count + 1))
   fi
   
   # 控制请求频率

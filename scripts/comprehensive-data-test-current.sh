@@ -38,7 +38,7 @@ ISSUES=()
 # ============================================================
 function check_environment() {
     log_section "步骤 0: 环境检查"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     log_info "检查目标数据库: $DB_HOST:$DB_PORT/$DB_NAME"
     
@@ -47,7 +47,7 @@ function check_environment() {
     
     if [[ "$table_exists" == "t" ]]; then
         log_info "✅ _request_logs 表存在"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_error "❌ _request_logs 表不存在"
         exit 1
@@ -87,7 +87,7 @@ function cleanup_test_data() {
 # ============================================================
 function generate_test_data() {
     log_section "步骤 2: 生成多样化测试数据（直接插入分区表）"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     log_info "生成 25 条测试数据，涵盖多种场景..."
     
@@ -110,9 +110,9 @@ function generate_test_data() {
             $((100 + i * 10)), $((50 + i * 5)), $((150 + i * 15)),
             $((3 + i))::numeric / 1000, $((200 + i * 50))
         );" > /dev/null 2>&1; then
-            ((inserted++))
+            inserted=$((inserted + 1))
         else
-            ((failed++))
+            failed=$((failed + 1))
             log_warn "  插入失败: $req_id"
         fi
     done
@@ -132,9 +132,9 @@ function generate_test_data() {
             $((200 + i * 20)), $((100 + i * 10)), $((300 + i * 30)),
             $((15 + i))::numeric / 1000, $((300 + i * 100))
         );" > /dev/null 2>&1; then
-            ((inserted++))
+            inserted=$((inserted + 1))
         else
-            ((failed++))
+            failed=$((failed + 1))
         fi
     done
     
@@ -151,9 +151,9 @@ function generate_test_data() {
             'gpt-3.5-turbo', 'rate_limit',
             $((50 + i * 10))
         );" > /dev/null 2>&1; then
-            ((inserted++))
+            inserted=$((inserted + 1))
         else
-            ((failed++))
+            failed=$((failed + 1))
         fi
     done
     
@@ -170,9 +170,9 @@ function generate_test_data() {
             'gpt-4', 'timeout',
             30000
         );" > /dev/null 2>&1; then
-            ((inserted++))
+            inserted=$((inserted + 1))
         else
-            ((failed++))
+            failed=$((failed + 1))
         fi
     done
     
@@ -193,9 +193,9 @@ function generate_test_data() {
             $((100 + i * 20)), $((10 + i * 5)),
             true, $((500 + i * 100))
         );" > /dev/null 2>&1; then
-            ((inserted++))
+            inserted=$((inserted + 1))
         else
-            ((failed++))
+            failed=$((failed + 1))
         fi
     done
     
@@ -214,9 +214,9 @@ function generate_test_data() {
             $((50 + i * 10)), $((30 + i * 5)),
             $((50 + i * 10))
         );" > /dev/null 2>&1; then
-            ((inserted++))
+            inserted=$((inserted + 1))
         else
-            ((failed++))
+            failed=$((failed + 1))
         fi
     done
     
@@ -228,10 +228,10 @@ function generate_test_data() {
     fi
     
     if [[ "$inserted" -ge 20 ]]; then
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_error "❌ 插入数据不足 (期望 25, 实际 $inserted)"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         ISSUES+=("数据插入不完整")
     fi
 }
@@ -241,7 +241,7 @@ function generate_test_data() {
 # ============================================================
 function verify_insert() {
     log_section "步骤 3: 验证数据插入"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     local count=$(psql_exec "SELECT COUNT(*) FROM _request_logs WHERE request_id LIKE 'test-data-validation-%';" | xargs)
     
@@ -249,10 +249,10 @@ function verify_insert() {
     
     if [[ "$count" -ge 20 ]]; then
         log_info "✅ 数据插入验证通过"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_error "❌ 数据插入不足 (期望 ≥20, 实际 $count)"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         ISSUES+=("数据插入数量不足")
     fi
     
@@ -282,7 +282,7 @@ function verify_insert() {
 # ============================================================
 function test_update() {
     log_section "步骤 4: 测试 UPDATE 操作"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     log_info "场景 A: 单条 UPDATE (模拟流式响应完成后更新 tokens)"
     
@@ -290,7 +290,7 @@ function test_update() {
     
     if [[ -z "$test_id" ]]; then
         log_error "❌ 找不到测试记录"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         ISSUES+=("UPDATE测试: 找不到测试记录")
         return
     fi
@@ -306,7 +306,7 @@ function test_update() {
     
     if echo "$update_result" | grep -qi "error"; then
         log_error "❌ UPDATE 执行出错: $update_result"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         ISSUES+=("UPDATE操作报错")
         return
     fi
@@ -317,10 +317,10 @@ function test_update() {
     
     if echo "$after" | grep -q "999.*888.*1887"; then
         log_info "✅ UPDATE 操作成功"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_error "❌ UPDATE 操作失败 (数据未更新)"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         ISSUES+=("UPDATE操作失败")
     fi
     
@@ -345,7 +345,7 @@ function test_update() {
 # ============================================================
 function test_queries() {
     log_section "步骤 5: 测试复杂查询"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     log_info "查询 1: 按模型统计成功率"
     psql_exec "
@@ -389,7 +389,7 @@ function test_queries() {
         ORDER BY avg_latency;
     "
     
-    ((PASSED_TESTS++))
+    PASSED_TESTS=$((PASSED_TESTS + 1))
 }
 
 # ============================================================
@@ -397,7 +397,7 @@ function test_queries() {
 # ============================================================
 function test_delete() {
     log_section "步骤 6: 测试 DELETE 操作"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     log_info "场景 A: 单条 DELETE"
     
@@ -411,15 +411,15 @@ function test_delete() {
         
         if [[ "$exists" -eq 0 ]]; then
             log_info "✅ 单条 DELETE 成功"
-            ((PASSED_TESTS++))
+            PASSED_TESTS=$((PASSED_TESTS + 1))
         else
             log_error "❌ 单条 DELETE 失败"
-            ((FAILED_TESTS++))
+            FAILED_TESTS=$((FAILED_TESTS + 1))
             ISSUES+=("单条DELETE失败")
         fi
     else
         log_warn "⚠️  找不到测试记录，跳过删除测试"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     fi
     
     log_info "\n场景 B: 批量 DELETE (清理所有测试数据)"
@@ -445,7 +445,7 @@ function test_delete() {
 # ============================================================
 function check_data_integrity() {
     log_section "步骤 7: 数据完整性检查（使用真实数据）"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     log_info "检查 1: 必填字段完整性"
     
@@ -460,10 +460,10 @@ function check_data_integrity() {
     
     if [[ "$null_count" -eq 0 ]]; then
         log_info "✅ 必填字段完整"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         log_error "❌ 发现 $null_count 条记录缺少必填字段"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         ISSUES+=("必填字段不完整")
     fi
     
@@ -509,7 +509,7 @@ function check_data_integrity() {
 # ============================================================
 function check_partitions() {
     log_section "步骤 8: 分区状态检查"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     log_info "分区详情:"
     psql_exec "
@@ -523,7 +523,7 @@ function check_partitions() {
         ORDER BY c.relname;
     "
     
-    ((PASSED_TESTS++))
+    PASSED_TESTS=$((PASSED_TESTS + 1))
 }
 
 # ============================================================

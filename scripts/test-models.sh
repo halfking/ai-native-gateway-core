@@ -36,7 +36,7 @@ log_success() {
 
 log_error() {
     echo -e "${RED}[FAIL]${NC} $1"
-    ((FAILED_TESTS++))
+    FAILED_TESTS=$((FAILED_TESTS + 1))
 }
 
 # 测试单个模型
@@ -106,7 +106,7 @@ sleep 2
 
 # 测试 4: 自动路由（使用 auto 模型）
 log_info "测试 #$((TOTAL_TESTS + 1)): 自动路由 (model: auto)"
-((TOTAL_TESTS++))
+TOTAL_TESTS=$((TOTAL_TESTS + 1))
 
 request_id="test-${TIMESTAMP}-auto"
 response=$(timeout 15 curl -s -D "$AUTO_HEADERS" -w "\n%{http_code}" -X POST "$GATEWAY_URL/v1/chat/completions" \
@@ -144,7 +144,7 @@ sleep 2
 
 # 测试 5: 流式响应
 log_info "测试 #$((TOTAL_TESTS + 1)): 流式响应 (glm-4-flash)"
-((TOTAL_TESTS++))
+TOTAL_TESTS=$((TOTAL_TESTS + 1))
 
 request_id="test-${TIMESTAMP}-stream"
 response=$(timeout 15 curl -s -w "\n%{http_code}" -X POST "$GATEWAY_URL/v1/chat/completions" \

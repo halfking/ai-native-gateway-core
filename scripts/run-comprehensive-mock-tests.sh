@@ -65,17 +65,17 @@ EOF
 # ====================================================================
 check_environment() {
     section "步骤 1: 环境检查"
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     
     # 检查网关
     local health_status=$(curl -s "$GATEWAY_URL/healthz" 2>/dev/null | jq -r '.status' 2>/dev/null || echo "error")
     if [[ "$health_status" == "ok" ]]; then
         local version=$(curl -s "$GATEWAY_URL/version" 2>/dev/null | jq -r '.version' 2>/dev/null || echo "unknown")
         ok "网关可达: $GATEWAY_URL (版本: $version)"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         err "网关不可达: $GATEWAY_URL"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         exit 1
     fi
     
@@ -111,7 +111,7 @@ start_mock_providers() {
         # 检查是否已运行
         if curl -sf --max-time 1 "http://localhost:$port/healthz" >/dev/null 2>&1; then
             log "  $token (port $port) 已在运行"
-            ((already_running++))
+            already_running=$((already_running + 1))
             continue
         fi
         
@@ -124,7 +124,7 @@ start_mock_providers() {
         local pid=$!
         echo $pid > "/tmp/mock-$port.pid"
         ok "  启动 $token (port $port, PID $pid)"
-        ((started++))
+        started=$((started + 1))
     done
     
     # 等待启动
@@ -135,7 +135,7 @@ start_mock_providers() {
     for i in $(seq 0 $((NUM_MOCKS - 1))); do
         local port=$((MOCK_START_PORT + i))
         if curl -sf --max-time 2 "http://localhost:$port/healthz" >/dev/null 2>&1; then
-            ((healthy++))
+            healthy=$((healthy + 1))
         fi
     done
     
@@ -157,20 +157,20 @@ test_mock_state_control() {
     local base="http://localhost:$port"
     
     # 测试 3.1: 获取当前状态
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     log "测试 3.1: 获取 mock 状态"
     local state=$(curl -sf "$base/admin/state" | jq -r '.mode' 2>/dev/null || echo "error")
     if [[ "$state" != "error" ]]; then
         ok "  当前状态: $state"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         err "  无法获取状态"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         BUGS_FOUND+=("Mock provider 状态 API 不可用")
     fi
     
     # 测试 3.2: 切换到 slow 模式
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     log "测试 3.2: 切换到 slow 模式 (2-5秒延迟)"
     local result=$(curl -sf -X POST "$base/admin/state" \
         -H "Content-Type: application/json" \
@@ -179,15 +179,15 @@ test_mock_state_control() {
     
     if [[ "$result" == "slow" ]]; then
         ok "  切换成功: slow"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         err "  切换失败"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         BUGS_FOUND+=("Mock provider 状态切换失败")
     fi
     
     # 测试 3.3: 验证 slow 模式生效
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     log "测试 3.3: 验证 slow 模式响应时间"
     local start=$(date +%s%3N)
     curl -sf -X POST "$base/v1/chat/completions" \
@@ -199,10 +199,10 @@ test_mock_state_control() {
     
     if [[ $latency -ge 2000 ]]; then
         ok "  延迟验证通过: ${latency}ms (>= 2000ms)"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         warn "  延迟低于预期: ${latency}ms (预期 >= 2000ms)"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         BUGS_FOUND+=("Mock slow 模式延迟未生效: ${latency}ms < 2000ms")
     fi
     
@@ -239,7 +239,7 @@ test_concurrent_load() {
     
     log "启动 $concurrency 并发客户端，每客户端 $requests_per_client 请求"
     
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     local success=0
     local errors=0
     local total=$((concurrency * requests_per_client))
@@ -273,10 +273,10 @@ test_concurrent_load() {
     
     if [[ $success_rate -ge 95 ]]; then
         ok "并发测试通过: $success/$total 成功 (${success_rate}%)"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         warn "并发测试部分失败: $success/$total 成功 (${success_rate}%), $errors 失败"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         BUGS_FOUND+=("并发测试成功率低: ${success_rate}% (< 95%)")
     fi
 }
@@ -291,7 +291,7 @@ test_failure_scenarios() {
     local base="http://localhost:$port"
     
     # 测试 6.1: rate_limited 模式
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     log "测试 6.1: rate_limited 场景"
     curl -sf -X POST "$base/admin/state" \
         -H "Content-Type: application/json" \
@@ -306,15 +306,15 @@ test_failure_scenarios() {
     
     if [[ "$error_type" == "rate_limit_exceeded" ]]; then
         ok "  rate_limited 响应正确"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         warn "  rate_limited 响应异常: $error_type"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         BUGS_FOUND+=("Mock rate_limited 模式返回错误类型: $error_type")
     fi
     
     # 测试 6.2: server_error 模式
-    ((TOTAL_TESTS++))
+    TOTAL_TESTS=$((TOTAL_TESTS + 1))
     log "测试 6.2: server_error 场景"
     curl -sf -X POST "$base/admin/state" \
         -H "Content-Type: application/json" \
@@ -327,10 +327,10 @@ test_failure_scenarios() {
     
     if [[ "$status" == "500" || "$status" == "503" ]]; then
         ok "  server_error 返回 $status"
-        ((PASSED_TESTS++))
+        PASSED_TESTS=$((PASSED_TESTS + 1))
     else
         warn "  server_error 返回异常状态码: $status"
-        ((FAILED_TESTS++))
+        FAILED_TESTS=$((FAILED_TESTS + 1))
         BUGS_FOUND+=("Mock server_error 模式返回状态码异常: $status")
     fi
     
@@ -380,7 +380,7 @@ EOF
         local i=1
         for bug in "${BUGS_FOUND[@]}"; do
             echo "$i. **$bug**" >> "$REPORT_FILE"
-            ((i++))
+            i=$((i + 1))
         done
         echo "" >> "$REPORT_FILE"
     fi

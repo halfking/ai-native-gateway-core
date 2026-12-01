@@ -56,17 +56,17 @@ log_info() {
 
 log_success() {
     echo -e "${GREEN}[✓ PASS]${NC} $*"
-    ((CHECKS_PASSED++))
+    CHECKS_PASSED=$((CHECKS_PASSED + 1))
 }
 
 log_warning() {
     echo -e "${YELLOW}[⚠ WARN]${NC} $*"
-    ((CHECKS_WARNING++))
+    CHECKS_WARNING=$((CHECKS_WARNING + 1))
 }
 
 log_error() {
     echo -e "${RED}[✗ FAIL]${NC} $*"
-    ((CHECKS_FAILED++))
+    CHECKS_FAILED=$((CHECKS_FAILED + 1))
 }
 
 log_section() {

@@ -45,7 +45,7 @@ function test_hot_view_consistency() {
     log_section "测试 1: hot 表与视图数据一致性"
     
     for table in "_request_logs" "usage_ledger" "credit_ledger" "tool_usage_stats"; do
-        ((TOTAL_CHECKS++))
+        TOTAL_CHECKS=$((TOTAL_CHECKS + 1))
         
         local hot_table="${table}_hot"
         local view_table="${table}_with_current_month"
@@ -68,25 +68,25 @@ function test_hot_view_consistency() {
         # 验证：视图行数 >= hot表行数（视图 = hot + 历史分区）
         if [ "$view_count" -ge "$hot_count" ]; then
             log_info "  ✓ 视图包含 hot 表数据"
-            ((PASSED_CHECKS++))
+            PASSED_CHECKS=$((PASSED_CHECKS + 1))
         else
             log_error "  ✗ 视图行数 ($view_count) < hot表行数 ($hot_count)"
-            ((FAILED_CHECKS++))
+            FAILED_CHECKS=$((FAILED_CHECKS + 1))
         fi
         
         # 如果 hot 表有数据，验证最新记录在视图中可见
         if [ "$hot_count" -gt 0 ]; then
-            ((TOTAL_CHECKS++))
+            TOTAL_CHECKS=$((TOTAL_CHECKS + 1))
             
             local hot_latest=$(psql_exec "SELECT ts FROM $hot_table ORDER BY ts DESC LIMIT 1;" | xargs)
             local view_latest=$(psql_exec "SELECT ts FROM $view_table ORDER BY ts DESC LIMIT 1;" | xargs)
             
             if [ "$hot_latest" == "$view_latest" ]; then
                 log_info "  ✓ 视图包含 hot 表最新记录 ($hot_latest)"
-                ((PASSED_CHECKS++))
+                PASSED_CHECKS=$((PASSED_CHECKS + 1))
             else
                 log_error "  ✗ 视图最新记录 ($view_latest) != hot表最新记录 ($hot_latest)"
-                ((FAILED_CHECKS++))
+                FAILED_CHECKS=$((FAILED_CHECKS + 1))
             fi
         fi
         
@@ -103,7 +103,7 @@ function test_indexes() {
     for table in "_request_logs" "usage_ledger" "credit_ledger" "tool_usage_stats"; do
         local hot_table="${table}_hot"
         
-        ((TOTAL_CHECKS++))
+        TOTAL_CHECKS=$((TOTAL_CHECKS + 1))
         
         log_info "检查 $hot_table 索引..."
         
@@ -112,7 +112,7 @@ function test_indexes() {
         
         if [ "$index_count" -gt 0 ]; then
             log_info "  ✓ $hot_table 有 $index_count 个索引"
-            ((PASSED_CHECKS++))
+            PASSED_CHECKS=$((PASSED_CHECKS + 1))
             
             # 列出索引
             psql_exec "SELECT indexname FROM pg_indexes WHERE tablename = '$hot_table' ORDER BY indexname;" | while read idx; do
@@ -121,7 +121,7 @@ function test_indexes() {
             done
         else
             log_error "  ✗ $hot_table 没有索引"
-            ((FAILED_CHECKS++))
+            FAILED_CHECKS=$((FAILED_CHECKS + 1))
         fi
         
         echo ""
@@ -134,7 +134,7 @@ function test_indexes() {
 function test_code_queries() {
     log_section "测试 3: 代码查询审计"
     
-    ((TOTAL_CHECKS++))
+    TOTAL_CHECKS=$((TOTAL_CHECKS + 1))
     
     log_info "检查 admin/logs.go 是否使用视图..."
     
@@ -142,10 +142,10 @@ function test_code_queries() {
     
     if [ "$bad_queries" -eq 0 ]; then
         log_info "  ✓ admin/logs.go 所有查询都使用视图或 hot 表"
-        ((PASSED_CHECKS++))
+        PASSED_CHECKS=$((PASSED_CHECKS + 1))
     else
         log_error "  ✗ admin/logs.go 有 $bad_queries 处直接查询父表"
-        ((FAILED_CHECKS++))
+        FAILED_CHECKS=$((FAILED_CHECKS + 1))
     fi
     
     echo ""
@@ -157,7 +157,7 @@ function test_code_queries() {
 function test_insert_query() {
     log_section "测试 4: 插入查询验证"
     
-    ((TOTAL_CHECKS++))
+    TOTAL_CHECKS=$((TOTAL_CHECKS + 1))
     
     log_info "测试插入到 hot 表并从视图查询..."
     
@@ -179,10 +179,10 @@ function test_insert_query() {
     
     if [ "$found" -eq 1 ]; then
         log_info "  ✓ 插入到 hot 表的数据可从视图查询到"
-        ((PASSED_CHECKS++))
+        PASSED_CHECKS=$((PASSED_CHECKS + 1))
     else
         log_error "  ✗ 插入到 hot 表的数据在视图中找不到"
-        ((FAILED_CHECKS++))
+        FAILED_CHECKS=$((FAILED_CHECKS + 1))
     fi
     
     # 清理测试数据
