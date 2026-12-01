@@ -63,7 +63,7 @@ export interface NodeHealthTimelineParams {
   /**
    * Go duration 字符串（"24h"）或 `Nd`（"7d"）。
    * 超过 7d 会被后端**静默 clamp**（`node_health.go:64-66`），所以这里先夹到上限再发。
-   * ⚠️ 与热力图相反：热力图超 7d 是 **400**（`credential_heatmap.go:136-139`），
+   * ⚠️ 与热力图相反：热力图超 7d 是 **400**（`admin/credential_monitor_heatmap.go:136-139`），
    *   这里是无提示 clamp ⇒ 前端必须自己夹，且界面要显示**实际生效**的范围。
    */
   since?: string
