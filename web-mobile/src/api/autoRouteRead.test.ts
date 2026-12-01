@@ -79,7 +79,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/* ── 夹具：逐字照抄 auto_route.go:352-399 的 entry map（全部 17 个键都非 NULL） ── */
+/* ── 夹具：逐字照抄 admin/auto_route.go:352-399 的 entry map（全部 17 个键都非 NULL） ── */
 function indexRowFull() {
   return {
     bucket: '2026-10-08T03:00:00Z',
@@ -113,7 +113,7 @@ function indexRowSparse() {
   }
 }
 
-/** ★ 逐字照抄 auto_route.go:296 的空索引哨兵。 */
+/** ★ 逐字照抄 admin/auto_route.go:296 的空索引哨兵。 */
 function indexSentinel() {
   return {
     warning:
@@ -133,7 +133,7 @@ function outcomeSourceFresh() {
   }
 }
 
-/** ★ 逐字照抄 auto_route.go:571-578 + :761 的 5 个无条件键 + 3 个条件键。 */
+/** ★ 逐字照抄 admin/auto_route.go:571-578 + :761 的 5 个无条件键 + 3 个条件键。 */
 function auditFull() {
   return {
     total_requests: 1200,
@@ -166,7 +166,7 @@ function auditAllBlocksMissing() {
   }
 }
 
-/** ★ 逐字照抄 auto_route.go:914-947 的 customer cost 行（全键）。 */
+/** ★ 逐字照抄 admin/auto_route.go:914-947 的 customer cost 行（全键）。 */
 function customerCostRowFull() {
   return {
     api_key_id: 501,
@@ -192,7 +192,7 @@ function customerCostRowSparse() {
   return { api_key_id: 502 }
 }
 
-/** ★ 逐字照抄 auto_route.go:1006-1026 的 model cost 行（全键）。 */
+/** ★ 逐字照抄 admin/auto_route.go:1006-1026 的 model cost 行（全键）。 */
 function modelCostRowFull() {
   return {
     raw_model: 'gpt-4o-2024-11-20',
@@ -226,7 +226,7 @@ function accuracyRow() {
   }
 }
 
-/** ★ 逐字照抄 auto_route.go:817-841 的决策回放顶层（无 l2）。 */
+/** ★ 逐字照抄 admin/auto_route.go:817-841 的决策回放顶层（无 l2）。 */
 function decisionNoL2() {
   return {
     request_id: 'a1b2c3d4e5f60718293a4b5c6d7e8f90',

@@ -29,7 +29,7 @@ import { req, type RequestOptions } from './client'
  *       并同步 `src/components/shell/AppDrawer.spec.ts` 白名单
  *     ⇒ ★ 与批 90（settings，`h.admin`）**同前缀邻域、不同档位**。
  *
- * (2) ★★★★★ **错误体是本仓第四种形状**：`writeJSONErrCtx`（`auto_route.go:1089-1099`）
+ * (2) ★★★★★ **错误体是本仓第四种形状**：`writeJSONErrCtx`（`admin/auto_route.go:1089-1099`）
  *     ```go
  *     "error": map[string]string{"message": msg, "code": messageKey, "type": "admin_error"}
  *     ```
@@ -130,7 +130,7 @@ import { req, type RequestOptions } from './client'
  *      `l1-task-types` 是 **5s**（`:163`）⇒ 移动端的请求超时**不能统一**。
  *
  * (19) ★★ 四个端点都走 `writeJSONOk`，而它内部调 `applyV1FreezeNotice(w)`
- *      （`auto_route.go:1060`）⇒ ⇒ **这些端点也带 v1 数据冻结告示响应头**
+ *      （`admin/auto_route.go:1060`）⇒ ⇒ **这些端点也带 v1 数据冻结告示响应头**
  *      （与批 86 同源）⇒ 移动端若统一处理该头，这几个端点自动受益。
  *
  * ★★ **本模块明确声明的校验边界**：

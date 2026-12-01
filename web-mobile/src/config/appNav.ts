@@ -256,7 +256,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       // 与 /overrides 配对闭环：那页答「现在生效的规则是什么」，这两页答
       // 「规则对不对、该怎么调」。
       // ★ 两条都是 superAdmin 档：funnel 走 handler.go:1430 的 h.superAdmin，
-      //   proposals 走 handler.go:1381 的 h.superAdmin（auto_route.go:116 的
+      //   proposals 走 handler.go:1381 的 h.superAdmin（admin/auto_route.go:116 的
       //   adminWrap 是它传进去的）。tenant_admin 必 403 ⇒ 这里必须挡。
       { key: 'funnel', to: '/funnel', icon: 'chart', titleKey: 'nav.funnel', requiresRole: 'super_admin' },
       { key: 'proposals', to: '/proposals', icon: 'check', titleKey: 'nav.proposals', requiresRole: 'super_admin' },
