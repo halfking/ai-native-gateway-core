@@ -89,7 +89,7 @@ function totals(over: Partial<ReportTotals> = {}): ReportTotals {
   return {
     request_count: 100,
     success_count: 97,
-    // ★ 97 成功 ⇒ 3 失败（`ErrorCount = RequestCount − SuccessCount`，report.go:40）
+    // ★ 97 成功 ⇒ 3 失败（`ErrorCount = RequestCount − SuccessCount`，domains/reportrollup/report.go:40）
     error_count: 3,
     error_rate: 0.03,
     input_tokens: 1000,
@@ -1167,7 +1167,7 @@ describe('常量取值', () => {
     expect(REPORT_ROLLUP_DB_UNAVAILABLE_MESSAGE).not.toContain('is not configured')
   })
 
-  it('★ REPORT_ROLLUP_VIEWS 四值与 report.go:27-33 一致', () => {
+  it('★ REPORT_ROLLUP_VIEWS 四值与 domains/reportrollup/report.go:27-33 一致', () => {
     expect([...REPORT_ROLLUP_VIEWS]).toEqual(['provider', 'internal', 'credential', 'key'])
   })
 

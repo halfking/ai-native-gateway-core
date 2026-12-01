@@ -38,7 +38,7 @@ import {
  *  ② ★★★★★ `source` **不是独立字段，而是从 `coverage` 两个数组派生**
  *      （`grainreport.go:945-951`）⇒ 不一致就是违例。
  *      ★★ 推论：`source === "grain"` **不蕴含** `grain_dates` 非空（两个都空也走 default）。
- *  ③ ★★★★ 四条**可自算的派生列**（`report.go:210-231` 的 `finalize()`）：
+ *  ③ ★★★★ 四条**可自算的派生列**（`domains/reportrollup/report.go:210-231` 的 `finalize()`）：
  *      · `error_count === request_count − success_count`（无条件）
  *      · `total_tokens === input + output + cache_read + cache_write`（★ 把 cache 也算进去）
  *      · ★★ `request_count === 0` ⇒ `error_rate` 是 **0**，不是 `null`、不是 `NaN`
@@ -691,7 +691,7 @@ describe('⑥ 回显与不回显', () => {
   })
 
   it('⑥-3 ★★ 单日区间合法（start === end），上界是 366 天', async () => {
-    // ★ `report.go:143-145` 判的是 `end.Sub(start) > 366*24h` ⇒ 单日不算超长
+    // ★ `domains/reportrollup/report.go:143-145` 判的是 `end.Sub(start) > 366*24h` ⇒ 单日不算超长
     expect(REPORT_ROLLUP_MAX_RANGE_DAYS).toBe(366)
     const w = await mountView()
     expect(hasId(w, 'rr-window-366')).toBe(true)
