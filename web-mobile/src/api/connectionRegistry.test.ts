@@ -44,7 +44,7 @@ import type { ConnectionSnapshot, ConnectionRegistryListResponse } from '@/api/c
  *   ② ★★★★★ **4 个 omitempty 条件键 + 1 个恒发布尔** —— 与第七十/七十一批
  *      那两条端点的 `degraded` 恒发**恰好相反** ⇒ 判据不能跨族照抄。
  *   ③ ★★★★★ **注释与实现矛盾**：`SetConnectionRegistry(nil)` 直接 `return`
- *      （connection_registry.go:32-37）⇒ 装配后无法退回 503。
+ *      （admin/connection_registry.go:32-37）⇒ 装配后无法退回 503。
  *   ④ ★★★★ **`Lookup` 只查活跃表** ⇒ `closed` 里的条目用详情端点必然 404。
  *   ⑤ ★★★★ **Go 零值时间会真的出现**：`last_frame_at` 对未发帧连接是
  *      `"0001-01-01T00:00:00Z"` ⇒ 不能当有效时间渲染。
@@ -120,7 +120,7 @@ function snapMinimal(requestId: string, closed: boolean): Record<string, unknown
   }
 }
 
-/** `connection_registry.go:54-59` 有注销历史时的形状（`closed` 非空数组）。 */
+/** `admin/connection_registry.go:54-59` 有注销历史时的形状（`closed` 非空数组）。 */
 function listWithClosed(over: Partial<ConnectionRegistryListResponse> = {}): Record<string, unknown> {
   return {
     live: [snap('req-live-1', 5, 512, false)],
@@ -148,7 +148,7 @@ function listNoHistory(over: Partial<ConnectionRegistryListResponse> = {}): Reco
 
 describe('常量对齐后端字面量', () => {
   it('注销历史上限是 50', () => {
-    // connection_registry.go:58 `reg.ClosedHistory(50)` 写死
+    // admin/connection_registry.go:58 `reg.ClosedHistory(50)` 写死
     expect(CLOSED_HISTORY_LIMIT).toBe(50)
   })
 
