@@ -27,7 +27,7 @@ import {
  * 看板两条裸 JSON 端点（2026-10-08，第五十九批）。
  *
  * ★ 本族最该被钉住的两条：
- *   ① **「从未运行过」被后端算成 `degraded`**（aux.go:66 用了原始 err，
+ *   ① **「从未运行过」被后端算成 `degraded`**（admin/dashboard_board_aux.go:66 用了原始 err，
  *      而 `… ORDER BY started_at DESC LIMIT 1` 一行都没有时返 pgx.ErrNoRows）
  *      ⇒ 一套从未跑过 discovery 的新网关会永远挂着一个红的降级提示。
  *   ② **`source` 是条件键**：命中缓存才有（= "redis"），现算时整个键不存在。
@@ -172,7 +172,7 @@ describe('dashboardBoard / operational 形状', () => {
  *
  * 缺陷 2：原先**只校键、完全不校类型**。
  *   区分格取在 `strPtrVal` 那两个字段上：后端 `strPtrVal(nil)` 合法产出 `null`
- *   （aux.go:196-201），所以 **`null` 必须过、别的类型必须抛** ——
+ *   （admin/dashboard_board_aux.go:196-201），所以 **`null` 必须过、别的类型必须抛** ——
  *   一条只断言「null 通过」的判据恒真，锚点得落在「null 之外的那个格」。
  */
 describe('dashboardBoard / operational 子对象不是对象时给契约错误（第一百零四批）', () => {
