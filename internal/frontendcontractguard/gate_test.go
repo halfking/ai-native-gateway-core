@@ -162,6 +162,15 @@ var contractFiles = []string{
 	"web-mobile/src/api/modelIntegrity.ts",
 	"web-mobile/src/api/probeTimelineCache.ts",
 	"web-mobile/src/api/routingLog.ts",
+	// ★ L242 轮扩面涉及的文件（★ 负控的临时仓也要能读到它们 ★）
+	// ★ ★★ **为什么这三份都要 ★**：★
+	//	★ `web/src/api/usage.ts` ＝ 前端声明（★ 两条 usage-trend 端点 ★）★
+	//	★ `admin/usage_trend_v2.go` ＝ Go 侧**路径分发器**（★ 被裁剪的那个 ★）★
+	//	★ `admin/usage_trend_series.go` ＝ 响应类型的**声明文件**（★ `usageTrendModelsResponse` ★）
+	//	★   （★ 结构体类型不在分发器本文件 ⇒ ★ 不复制它 ⇒ ★ 形状提不出来 ⇒ ★ **假红** ★）★
+	"admin/usage_trend_v2.go",
+	"admin/usage_trend_series.go",
+	"web/src/api/usage.ts",
 	"web-mobile/src/api/sessions.ts",
 	"web-mobile/src/api/turnsSessions.ts",
 	"web/src/api/approval.ts",
@@ -358,6 +367,32 @@ func TestEachCheckDetectsDrift(t *testing.T) {
 			file:   frontendcontractguard.FileGoTurnsFilterOptions,
 			old:    "\tStatusCodes []string `json:\"status_codes\"`\n",
 			new:    "\tStatusCodes []string `json:\"status_codes\"`\n\tAPIKeys    []string `json:\"api_keys\"`\n",
+		},
+		{
+			// ★★★ **L242 轮负控：★ 「按路径裁剪」多抓得到的那一类漂移 ★★★**
+			//
+			// ★★★ **★ 这条负控证明的是「**能力差**」（★ 而不是「接线没接上」★）★★★**：
+			//
+			//	★ `UsageTrendModelsResponse`（★ `/api/admin/usage/v2/trend-models` ★）与
+			//	  `UsageTrendSeriesResponse`（★ `/api/admin/usage/v2/trend-series` ★）
+			//	  ★ **共用同一个分发器** `handleUsageTrendV2` ★
+			//	★ ⇒ ★ **全量口径**下两条端点的形状**一样宽**（★ 都是两条分支的并集 ★）★
+			//	★ ⇒ ★ 往 models 的声明里塞一个**只有 series 才返回**的键（★ `series` ★）★
+			//	★   ★ **全量口径下抓不到**（★ 并集里有它 ⇒ ★ 不算死声明 ★）★ ★★
+			//	★   ★ **按路径裁剪后抓得到**（★ models 的形状里没有它 ⇒ ★ 死声明 ★）★★
+			//
+			// ★★★ **★ 而「接线有没有接上」由**另一条证据**钉（★ 别混为一谈 ★）★★★：
+			//
+			//	★ **那 2 条新登记本身**就是活证据：★ 不接裁剪 ⇒ ★ 它们的必填字段
+			//	  （★ `models`／★ `series`／★ `bucket_minutes`／★ `top` ★）**不在**「必然返回」里 ★
+			//	  ⇒ ★ **门当场红**（★ 实测：★ 变异后报「必填越界」★）★★
+			//	★ ⇒ ★ 本负控守的是**另一件事**：★ 「跨端点的死声明**抓得到**」★
+			//	  ⇒ ★ 它的「死声明」信号在**去掉裁剪后消失**（★ 实测 ★）⇒ ★ 它**有牙齿** ★★
+			name:   "L242：usage-trend 的 models 端点声明了只有 series 才返回的键（死声明）",
+			expect: []string{frontendcontractguard.CheckEndpointContracts},
+			file:   "web/src/api/usage.ts",
+			old:    "export interface UsageTrendModelsResponse {\n  start: string\n",
+			new:    "export interface UsageTrendModelsResponse {\n  start: string\n  series: UsageTrendSeriesEntry[]\n",
 		},
 		{
 			// ★★★ **L224 轮新语义 ①：★ Go 侧新增一个**前端没声明**的键 ⇒ ★ **不得红** ★★★
