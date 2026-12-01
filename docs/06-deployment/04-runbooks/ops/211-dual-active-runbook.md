@@ -1,6 +1,6 @@
 # 211 多节点（双活 + 副节点）Runbook
 
-> 最后核对：2026-12-01（211 真机双活恢复轮）。
+> 最后核对：2026-12-02（211 双主处置轮：旧槽停用复核 + 本节补写）。
 > 本文描述 211 的**现役多节点形态**：蓝绿双槽（a/b）＋ 双活副节点（-s），
 > 三者共用 252 的 PG17（`acc-pg17` 库 `llm_gateway`）与 Redis（`wm-acc-chain-redis` db5）。
 > 蓝绿单活的切流语义见 [BLUE-GREEN-2S.md](BLUE-GREEN-2S.md)（154/245 同族）；
@@ -56,6 +56,82 @@ bash scripts/deploy-211.sh                     # 常规蓝绿部署（双活常�
 - **症状：日志搜索结果缺另一节点的记录**
   首查：确认请求落在哪个节点（两节点 logs 各 grep request_id）。
   修正：属形态限制非故障；跨节点合并搜索是已登记缺口（P1），当前人工两侧查询。
+- **症状：`docker ps` 看到三个 `llm-gateway-211-*` 容器 / 两槽 `/version` 都是 `active`**
+  首查：双主形态（旧槽被手工 `docker start` 复活成第二个 `active`）。
+  修正：见「异常形态：双主（三容器并存）的识别与处置」——停掉不在 upstream 的旧槽并复核四项。
+
+## 异常形态：双主（三容器并存）的识别与处置
+
+2026-12-01 22:39 复查在 211 真实出现过一次，成因与处置如下。
+
+### 成因
+
+蓝绿部署会把旧槽停掉并在日志里留下回滚提示（形如「b 已停，可 docker start 回滚」）。
+**手工 `docker start` 旧槽会复用旧容器**：容器不重建、镜像层不刷新、`env` 不重派生，
+于是它跑的是**上一次的二进制**、且**没有 `LLM_GATEWAY_RUNTIME_ROLE` 键** ⇒ 角色回落成 `active`
+⇒ 与在役主槽形成**两个 active**（双主）。
+
+> **坑：`docker ps` 看着三容器镜像一样，代码却不一样。** 三个槽的 image tag 都是
+> `llm-gateway-211`，但 `docker inspect` 的 image id 相同**不代表容器内二进制相同**。
+> 判定版本要看槽自己的 `/version`（`git_sha` / `build_seq`），不要看 `docker ps` 的 IMAGE 列。
+
+### 识别（三条判定，任一成立即双主）
+
+1. **容器数**：`docker ps --filter 'name=llm-gateway-211-'` 出三个（`-a` / `-b` / `-s`）。
+2. **角色数**：逐槽读 `/version` 的 `runtime_role`。规范态**恰好一个 `active`**（在役主槽）
+   + 一个 `traffic-only`（副节点）；**出现两个 `active` 即双主**。
+   ```bash
+   for p in 8781 8783 8784; do
+     printf '%s -> ' "$p"
+     curl -s -m 5 "http://127.0.0.1:$p/version" \
+       | python3 -c "import sys,json;d=json.load(sys.stdin);print(d.get('runtime_role'),d.get('git_sha'),'seq='+str(d.get('build_seq')))"
+   done
+   ```
+3. **PG 客户端数**：双活规范态是**两**个客户端 IP（旧槽的 IP 会消失）：
+   ```bash
+   docker exec acc-pg17 psql -U postgres -d llm_gateway -tAc \
+     "select client_addr::text||' = '||count(*) from pg_stat_activity where datname='llm_gateway' group by client_addr"
+   ```
+   槽 IP 对照：`docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' llm-gateway-211-<slot>`
+
+### 处置
+
+停掉**不在 upstream 里**的那个旧槽（容器保留、`docker start` 可回滚）：
+
+```bash
+docker stop llm-gateway-211-b
+```
+
+停完必须复核四项，任一不符说明没收干净：
+
+| 复核项 | 期望 |
+| --- | --- |
+| `docker ps -a --filter 'name=llm-gateway-211-'` | 旧槽 `Exited (0)`，在役槽仍 `healthy` |
+| `grep -A4 'upstream ns_llm_gateway_upstream' /etc/nginx/conf.d/ns-gateway-211.conf` | **仍是双行**（8781 主行 + 8784 副行），旧槽端口不在其中 |
+| 两槽 `/readyz` | 均为 `{"status":"ready"}`（database + redis connected） |
+| PG 客户端来源 | 收敛为**两**个 IP（旧槽 IP 消失） |
+
+### 禁忌
+
+- **不要 `docker start` 旧槽**（除非明确要走蓝绿回滚）——它会复活一份旧二进制并成为第二个 `active`。
+- **不要往 upstream 加第三个端口**——双活的语义就是「一 active + 一 traffic-only」。
+- **不要 `docker rm` 旧槽**——停掉即可，保留回滚路径；删容器连回滚路径一起没了。
+
+### 双主期间的实际影响（2026-12-01 实测）
+
+旧槽不在 upstream ⇒ **无公网流量**，影响面限于后台独占循环：实测两侧同时在跑
+`active` 独占循环（在役槽 `GenerateSummary failed` 461 条、旧槽 `summary generated` 74 条），
+`ursm.v2` persist 两侧各 committed 10 次 ⇒ **PG 存在双写**。压力面：PG 连接被第三客户端分食，
+后台写被放大。处置优先级：高于任何新功能，低于回滚与切流操作。
+
+## 排查时的三个环境坑（2026-12-01 实测）
+
+- **SSH 别名**：`ssh 211` = `192.168.31.211`（内网直连）；`ssh 211-mesh` = `100.106.67.198`（mesh 侧）。
+  用错地址会超时，别据此判断「211 不可达」。
+- **nginx Host 头**：直连 mesh 入口 `http://100.106.67.198:8000/...` 会命中 `server_name _` 默认块
+  ⇒ 被 SSO 302 到登录页。**带 `Host: gateway.msgw-internal.itestu.cn`** 才命中网关 server 块
+  （该块 `location /` 全量直通 `ns_llm_gateway_upstream`，无 `auth_request`）。
+- **公网入口**：`https://gateway.msgw-internal.itestu.cn/`（HTTP 会 301 跳 HTTPS）。
 
 ## 容量口径
 
