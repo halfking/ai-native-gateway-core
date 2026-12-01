@@ -61,7 +61,7 @@ import { req, type RequestOptions } from './client'
  *
  * (7) ★★★★ `view` 是**四值枚举**，但**大小写与空格都不敏感**。
  *      `:157-163`：`strings.ToLower(strings.TrimSpace(q.Get("view")))`，
- *      空则缺省 `provider`，再 `view.Valid()`（`report.go:35-37`）。
+ *      空则缺省 `provider`，再 `view.Valid()`（`domains/reportrollup/report.go:35-37`）。
  *      ⇒ ★★★ 可达值 `provider` / `internal` / `credential` / `key`
  *        ⇒ ★ **规范化之后可以严格校验取值**（响应里的 `report.view` 已是小写规范化值）。
  *
@@ -170,7 +170,7 @@ export const REPORT_ROLLUP_DEGRADED_CODE = 'REPORT_SNAPSHOTS_NOT_MIGRATED'
 /** `:99` 503 文案 —— 本仓第三种措辞。见 (2)。 */
 export const REPORT_ROLLUP_DB_UNAVAILABLE_MESSAGE = 'database not available'
 
-/** `report.go:27-33` 的四个视角值（已 `ToLower(TrimSpace())` 规范化）。见 (7)。 */
+/** `domains/reportrollup/report.go:27-33` 的四个视角值（已 `ToLower(TrimSpace())` 规范化）。见 (7)。 */
 export const REPORT_ROLLUP_VIEWS = ['provider', 'internal', 'credential', 'key'] as const
 
 /** `:159` 的缺省视角。 */
@@ -735,7 +735,7 @@ export function reportTotalsErrorCountMatches(t: ReportTotals): boolean {
 }
 
 /**
- * ★★★ `total_tokens` 是**可自算的派生列**（`report.go:216`）：
+ * ★★★ `total_tokens` 是**可自算的派生列**（`domains/reportrollup/report.go:216`）：
  *
  * ```go
  * t.TotalTokens = t.InputTokens + t.OutputTokens + t.CacheReadTokens + t.CacheWriteTokens
@@ -755,7 +755,7 @@ export function reportTotalsTotalTokensMatches(t: ReportTotals): boolean {
 /**
  * ★★★★ `request_count === 0` ⇒ **`error_rate` 是 0，不是 `null`、也不是 `NaN`。**
  *
- * `report.go:212-215`：
+ * `domains/reportrollup/report.go:212-215`：
  *
  * ```go
  * t.ErrorCount = t.RequestCount - t.SuccessCount
