@@ -1,0 +1,108 @@
+# 登记册语义台账（★ L245 轮建立 ★）
+#
+# ★ 这本台账回答的是哪一个问题
+#   ⇒ 「仓里那张登记了『已知缺口 / 已豁免违规 / 已知欠账』的表，**过期了会怎样**？」
+#   ⇒ 以及「**它有没有人在盯**」（★ 即：有没有反向/活性判据会替它报红 ★）
+#
+# ★ 为什么需要这本台账（★ L239–L244 六轮实测出来的 ★）
+#   L239：待裁决台账的豁免清单里有一条**从未生效过**的「死豁免」⇒ 门的自述比它的能力宽。
+#   L241：迁移登记册的 4 条豁免里 **3 条已死**（缺口早修好 / 文件名根本不在扫描面内）。
+#   L243：模型链登记簿的**数量棘轮看不见「文件消失」**（42/49 条恰好是 0 条 ⇒ 相等 ⇒ 门绿）。
+#   ⇒ ⇒ 三轮抓到的都是**同一族**：★「登记册里的一条，带着**当时**的理由；理由会过期」★
+#   ⇒ ⇒ 而「过期那条必须删」这条纪律，**一直靠人记着** ⇒ ★ 本轮把它变成**可复跑的门** ★
+#
+# 列（★ tab 分隔 ★）：
+#   file          登记表的定义文件（★ 相对仓库根 ★）
+#   var           登记表变量名（★ 包级集合变量 ★）
+#   semantics     语义分类（★ 决定「过期了会怎样」★）：
+#                     exempt-gap   豁免缺口型 —— 条目是「**当前被豁免的违规**」或「已知欠账」
+#                                   ⇒ ★ **过期危害不为零**（它是一张给未来缺口预留的免罪牌）
+#                     truth-table  真值表型 —— 条目是「完整且应当完整的事实集」
+#                                   ⇒ ★ 条目消失 = 事实变了 ⇒ 也要有人盯
+#                     empty-table  空表型 —— ★ 空表即终态 ★（非空即红）
+#                     expect-set   期望集合型 —— 条目是「应该存在的东西」
+#                                   ⇒ ★ 缺项由该表自己的判据覆盖 ⇒ **不需要**活性判据
+#                     allow-set    允许集合型 —— 条目是白名单里的「允许」
+#                                   ⇒ ★ **过期无害**（允许集合多一条少一条不产生免罪牌）
+#   reverse_test  ★ **反向/活性判据** ★（★ 格式 `file::Func` ★；★ 跨文件时写另一个文件 ★）
+#                 ★ `-` 表示**没有**反向判据 ⇒ ★ 此时 note 必须写清「为什么不需要」★
+#   found_by      这张表是被哪个口径发现的（★ 入口清单的出处，★ 不是结论 ★）：
+#                     L241措辞grep   L241 轮的措辞 grep 入口清单（★ 已被 L243 证伪有假阴 ★）
+#                     L243逐本读     L243 轮逐本读 11 本时读过
+#                     L245词根扫描   L245 轮「测试文件 + 登记语义词根 + 包级集合」机械扫描
+#                     L245导出扫描   L245 轮「导出（首字母大写）+ 包级集合」机械扫描
+#   note          一句话说明（★ **人工口径**：★ 工具不会改写它 ★）
+#
+# ★★ 门：scripts/ursmcheck/registry_semantics_test.go
+#   C1 台账非空、行数下限、列齐全、键不重复（★ 防假绿 ★）
+#   C2 每行的 file / var / reverse_test 都必须**真实存在** ⇒ 死行红
+#   C3 reverse_test 所在文件里必须**有函数在 AST 层面引用该 var** ⇒ 配错红
+#      （★ 用 AST 而不是文本匹配：★ 文本匹配会把**注释里**的变量名算成引用 ★
+#        —— ★ 那正是 L243 轮「代理测量只能当入口清单」的同族假阳 ★）
+#   C4 语义分类 ⇒ 决定要求：★ exempt-gap / truth-table / empty-table 必须有反向判据 ★；
+#      ★ expect-set / allow-set 可以没有，★ 但**必须带 note** ★
+#   C5 empty-table 类的表**必须实际为空** ⇒ 分类写错 ⇒ 红
+#
+# ★★ 诚实的边界（★ 本轮实测出来的，★ 别把它读成「覆盖全仓」★）：
+#   ★ **「登记册的全集」不可机械判定** ★ —— 本轮试过两种机械口径，★ 都不可靠 ★：
+#     ① 「测试文件 + 登记语义词根 + 包级集合」⇒ 命中 38 个（★ 全部是真登记册 ★）
+#        ⇒ 但它**只覆盖测试文件**⇒ **漏掉生产文件里的登记册** ★
+#        ⇒ ★ 漏掉的实例：`internal/schemadelivery/known_undelivered.go::KnownUndelivered`
+#          （★ **生产文件**里的登记册 ★ ⇒ 且**自带 stale 红判据** ★）
+#     ② 「导出（首字母大写）+ 包级集合」⇒ 命中 73 个 ⇒ ★ 其中绝大多数是**产品语义常量**
+#        （`ValidKinds` / `Protocols` / `Tiers` / `ToolNames` …）⇒ ★ **假阳一片** ★
+#   ⇒ ⇒ ★★ **所以本台账是「逐本读 + 三种入口口径」的并集，★ 不保证是全集 ★★
+#   ⇒ ⇒ ★★ **且「逐本读的清单本身会漏」已被实测三次** ★：
+#     L243 证伪了 L241 的那份（★ 假阴 7 个 ★）；
+#     ★ **L245 轮又证伪了 L243 的那份**：★ L243 那 30 张里，本轮又找出 **9 张没被登记** ★
+#       （★ 8 张来自词根扫描 ＋ 1 张来自导出扫描 ★）⇒ ★ **L243 那份也漏了 21%** ★
+#   ⇒ ⇒ ★★ **结论：任何一份「登记表清单」都不许被当成全集 ★**
+#     ⇒ ⇒ 下一个人想补完它，★ 请按「三种入口口径 + 逐本读」继续，★ 并在本台账里加行 ★
+#
+# ★★ 「为什么不给「漏登记 ⇒ 红」这条判据」
+#   ⇒ 因为它**没有可靠的全集口径** ⇒ ⇒ 门会变成**恒红或恒绿** ⇒ ★ **「只打印不报红」的
+#     失效循环已被 L239 轮删掉**（★ 那是「死豁免」的镜像病 ★）⇒ ⇒ **不做比做更好** ★
+#   ⇒ ⇒ 本门只做**能判定的那一半**：★ 台账自己不许腐坏（★ C1–C5 ★）
+#
+# ★★ 存量来源：★ L239–L244 六轮逐本读 + L245 轮三种机械入口口径的并集 ★
+#   ★ 本台账**不含**任何产品语义常量（★ `ValidKinds` / `Protocols` / `Tiers` … ★）
+#     ⇒ 它们不是「登记册」，★ 它们是**产品本身的一部分** ★ ⇒ ★ 过期无害、★ 不进本册 ★
+internal/metricguard/guard_test.go	knownUnwired	exempt-gap	internal/metricguard/guard_test.go::TestKnownUnwiredHasNoStaleEntries	L241措辞grep+L243逐本读	★ 已声明但无消费者的指标键 ⇒ 条目过期＝键已接线而登记没删 ⇒ 免罪牌
+internal/rowsguard/rowsguard_test.go	exemptions	exempt-gap	internal/rowsguard/rowsguard_test.go::TestExemptionsStillResolve	L241措辞grep+L243逐本读	★ 键是 file:line~内容锚 ⇒ 行号漂移会失配（安全方向）★ TestExemptionsStillResolve 把对不上的键报成 stale
+internal/jsonbguard/jsonbguard_test.go	exempt	exempt-gap	internal/jsonbguard/jsonbguard_test.go::TestExemptEntriesStillExist	L241措辞grep+L243逐本读	★ 豁免的 JSON 写入形态 ⇒ 条目指向的形态没了就是死豁免
+internal/errdiscard/errdiscard_test.go	knownCandidates	exempt-gap	internal/errdiscard/errdiscard_test.go::TestErrDiscard_NoNewDiscardingCallSites	L241措辞grep+L243逐本读	★ 判据内含「登记了却不再被命中 ⇒ 红」⇒ 活性判据齐
+internal/partguard/guard_test.go	allowedParentDML	allow-set	internal/partguard/guard_test.go::TestNoParentTableDMLBeyondKnown	L241措辞grep+L243逐本读	★ 允许集合 ⇒ 过期无害（多允许一条不构成免罪牌）⇒ 不需要活性判据
+internal/partguard/guard_test.go	allowedDynamicDML	allow-set	internal/partguard/guard_test.go::TestNoUnregisteredDynamicDML	L241措辞grep+L243逐本读	★ 允许集合 ⇒ 过期无害 ⇒ 不需要活性判据
+internal/sqlguard/migration_registry_continuity_test.go	knownUnregistered	exempt-gap	internal/sqlguard/exemption_liveness_test.go::TestKnownUnregisteredExemptionsAreLive	L241措辞grep+L243逐本读	★ ★ 反向判据**住在另一个文件** ★（L241 轮新增）★ L241 轮已清掉 3 条死豁免 ★
+internal/sqlguard/operator_env_claim_test.go	knownUnreadEnvFileClaims	exempt-gap	internal/sqlguard/exemption_liveness_test.go::TestKnownUnreadEnvFileClaimsAreLive	L241措辞grep+L243逐本读	★ 反向判据跨文件（exemption_liveness_test.go）★
+internal/sqlguard/pending_decision_registry_guard_test.go	knownNumberlessRegistrations	exempt-gap	internal/sqlguard/pending_decision_exemption_liveness_test.go::TestPendingDecisionExemptionsAreLive	L241措辞grep+L243逐本读	★ 反向判据跨文件 ★ L239 轮立 ★
+internal/sqlguard/pending_decision_registry_guard_test.go	knownContradictoryLines	exempt-gap	internal/sqlguard/pending_decision_exemption_liveness_test.go::TestPendingDecisionExemptionsAreLive	L241措辞grep+L243逐本读	★ L239 轮实测：2 条键只有 1 条活 ⇒ 那条是死豁免 ⇒ 已按「先修检测面」处置 ★
+internal/modelattribution/model_chain_gate_test.go	knownNonCanonicalModelChains	exempt-gap	internal/modelattribution/model_chain_gate_test.go::TestKnownNonCanonicalModelChainsFilesStillExist	L241措辞grep+L243逐本读	★ L243 轮新增：数量棘轮看不见「文件消失」★ 49 条中 42 条是 0 条 ★
+scripts/ursmcheck/dangling_relation_gate_test.go	exemptedDanglingRefs	exempt-gap	scripts/ursmcheck/dangling_relation_gate_test.go::TestDanglingRelationExemptionTableIsNotInflated	L241措辞grep+L243逐本读	★ 另有 TestDanglingRelationExemptionsMustHaveReason 守「理由必须可 grep」★
+scripts/ursmcheck/fk_target_key_gate_test.go	exemptedFkTargetGaps	exempt-gap	scripts/ursmcheck/fk_target_key_gate_test.go::TestFkTargetsHaveKeyableConstraint	L241措辞grep+L243逐本读	★ 条目是复合 FK 描述 ⇒ 机械抽键会假阳（L244 轮探针实测）★
+scripts/ursmcheck/section_numbering_uniqueness_test.go	exemptedSectionCounts	exempt-gap	scripts/ursmcheck/section_numbering_uniqueness_test.go::TestSectionNumberDuplicatePairCountIsPinned	L241措辞grep+L243逐本读	★ 计数棘轮 ★
+sql/migrations/startup/down_migration_write_path_test.go	knownWritePathLandmines	exempt-gap	sql/migrations/startup/down_migration_write_path_test.go::TestLandmineRegistryHasNoStaleEntries	L241措辞grep+L243逐本读	★ 迁移写路径地雷 ★
+sql/migrations/startup/up_migration_replay_test.go	knownUpReplayLandmines	exempt-gap	sql/migrations/startup/up_migration_replay_test.go::TestUpLandmineRegistryHasNoStaleEntries	L241措辞grep+L243逐本读	★ up 回放地雷 ★
+sql/migrations/startup/soft_early_exit_shape_contract_test.go	knownIneffectiveToRegclassGuards	exempt-gap	sql/migrations/startup/soft_early_exit_shape_contract_test.go::TestToRegclassGuardIsNotFooledBySiblingDoBlock	L241措辞grep+L243逐本读	★ 表当前为空 ★ 判据双向：命中报缺陷 ＋ 登记失效报 stale ★
+installer/cmd/llm-gw-installer/startup_concurrency_gate_test.go	knownStartupChainConcurrencyViolations	exempt-gap	installer/cmd/llm-gw-installer/startup_concurrency_gate_test.go::TestKnownStartupChainConcurrencyViolationsStayAccurate	L241措辞grep+L243逐本读	★ 值是并发违规数 ⇒ 计数型 ★
+installer/cmd/llm-gw-installer/startup_chain_gate_test.go	knownStartupChainGaps	empty-table	installer/cmd/llm-gw-installer/startup_chain_gate_test.go::TestStartupChainGapsMatchReviewedSet	L241措辞grep+L243逐本读	★ 空表即终态 ★
+cmd/tools/propose-baseline-prices/rejection_families_test.go	expectedRejectionFamilies	expect-set	cmd/tools/propose-baseline-prices/rejection_families_test.go::TestRejectionReasonFamiliesCoverRealFixtures	L241措辞grep+L243逐本读	★ 期望集合 ⇒ 缺项由该表自己的判据覆盖 ⇒ 不需要活性判据 ★
+db/session_family_column_availability_test.go	knownStructuralGaps	exempt-gap	db/session_family_column_availability_test.go::TestSessionFamilyColumnAvailability_StructuralGaps	L241措辞grep+L243逐本读	★ 会话族列可用性缺口 ★
+domains/reportrollup/grouping_audit_test.go	expectedGroupKinds	expect-set	domains/reportrollup/grouping_audit_test.go::TestGrainGroupSets_CoverAllKinds	L241措辞grep+L243逐本读	★ 期望集合（grain kind 全集）⇒ 不需要活性判据 ★
+tests/48h-audit/D07-hot-columnar/data/retention_trim_index_test.go	knownRetentionDefects	exempt-gap	tests/48h-audit/D07-hot-columnar/data/retention_trim_index_test.go::TestData_RetentionTrim_PredicateColumnHasLeadingIndex	L241措辞grep+L243逐本读	★ 保留清理的索引缺口 ★
+tests/48h-audit/D07-hot-columnar/data/promote_batch_cursor_index_test.go	knownUnindexedCursors	exempt-gap	tests/48h-audit/D07-hot-columnar/data/promote_batch_cursor_index_test.go::TestData_PromoteBatchCursor_HasLeadingIndex	L241措辞grep+L243逐本读	★ 游标列缺索引 ★
+tests/48h-audit/D07-hot-columnar/data/promote_batch_cursor_index_test.go	knownMissingTableFunctions	exempt-gap	tests/48h-audit/D07-hot-columnar/data/promote_batch_cursor_index_test.go::TestData_PromoteFunction_ReferencedTableExists	L241措辞grep+L243逐本读	★ 引用了不存在的表 ★
+tests/48h-audit/D17-code-hygiene/hygiene/settings_wiring_test.go	knownUnwiredSettings	exempt-gap	tests/48h-audit/D17-code-hygiene/hygiene/settings_wiring_test.go::TestData_SettingsSpec_EveryKeyHasAConsumer	L241措辞grep+L243逐本读	★ 设置键无消费者 ★
+tests/48h-audit/gates/vacuous_gate_test.go	knownVacuousGates	empty-table	tests/48h-audit/gates/vacuous_gate_test.go::TestVacuousGateAllowlistIsMinimal	L241措辞grep+L243逐本读	★ 空表即终态 ★ 另有 TestVacuousGateDebtIsReported ★
+tests/48h-audit/D07-hot-columnar/data/partitioned_parent_ctid_form_test.go	knownBareCTIDDefects	empty-table	tests/48h-audit/D07-hot-columnar/data/partitioned_parent_ctid_form_test.go::TestData_RetentionDelete_NoBareCTIDOnPartitionedParent	L241措辞grep+L243逐本读	★ 空表 ＋ 数量棘轮 expectedBareCTIDDefects = 0 ★
+bg/ursm_snapshot_orphan_realdb_test.go	knownURSMSnapshotOrphans	exempt-gap	bg/ursm_snapshot_orphan_realdb_test.go::TestURSMSnapshotCatalogHasNoUnregisteredOrphan	L241措辞grep+L243逐本读	★ ★ 真库环境项 ★ ⇒ 需要真库才能判定 ⇒ 不在跑不到的地方新增门（L243 轮定）★
+domains/streaming/executors/executor_circuit_scope_guard_test.go	allowedScopeExprs	allow-set	domains/streaming/executors/executor_circuit_scope_guard_test.go::TestCircuitScopeGuardProductionCallSitesUseSameScopeSource	L241措辞grep+L243逐本读	★ 允许集合 ⇒ 过期无害（L243 轮定：危害为零）★
+admin/request_logs_stop_write_classification_test.go	legacySessionArmNullPaddedColumns710	truth-table	admin/request_logs_stop_write_classification_test.go::TestPaddedAndDetailsSuppliedSetsAreDisjointAndComplete	L245词根扫描	★ 710 形态下的 30 列清单 ⇒ 真值表 ⇒ 条目消失＝事实变了 ★
+bg/batch_limit_guard_ratchet_test.go	allowRawBatchLimitInSQL	empty-table	bg/batch_limit_guard_ratchet_test.go::TestSqlLimitIsNotBoundToARawBatchLimit	L245词根扫描	★ 空表即终态 ★
+bg/batch_limit_guard_ratchet_test.go	allowBatchFieldInSQL	exempt-gap	bg/batch_limit_guard_ratchet_test.go::TestBatchFieldExemptionSitesStillExist	L245词根扫描	★ ★ 行号锚豁免（file:line）★ ★ L245 轮新增「登记与现实脱节 ⇒ 红」判据 ★ ★ 并据此退役 3 条脱节条目（★ 5 条 ⇒ 2 条 ★）★
+domains/promptinjection/projection_columns_exist_test.go	legacyProjections	truth-table	domains/promptinjection/projection_columns_exist_test.go::TestLegacyProjectionColumnsExistInSchema	L245词根扫描	★ 降级读投影（表⇒列）⇒ 真值表 ★
+sql/migrations/startup/hot_surface_select_star_contract_test.go	legacyCrossSurfaceSelectStar	exempt-gap	sql/migrations/startup/hot_surface_select_star_contract_test.go::TestLegacyCrossSurfaceSelectStarRegistryIsExact	L245词根扫描	★ 语句级登记表（历史写法钉死）★
+db/view_schema_v2_contract_test.go	registeredProjectionAppends	expect-set	db/view_schema_v2_contract_test.go::TestViewV2ProjectionContractSync	L245词根扫描	★ 期望集合（列追加顺序）⇒ 不需要活性判据 ★
+db/view_schema_v2_contract_test.go	registeredExpressionOverrides	expect-set	db/view_schema_v2_contract_test.go::TestViewV2ProjectionContractSync	L245词根扫描	★ 期望集合（冻结列的表达式覆盖）⇒ 不需要活性判据 ★
+db/view_schema_v2_contract_test.go	registeredColumnAppends	expect-set	db/view_schema_v2_contract_test.go::TestViewV2ProjectionContractSync	L245词根扫描	★ 期望集合（增列清单）⇒ 不需要活性判据 ★
+internal/schemadelivery/known_undelivered.go	KnownUndelivered	exempt-gap	internal/schemadelivery/known_undelivered.go::knownEntry	L245导出扫描	★ ★ **生产文件**里的登记册 ★（★ L243 那份清单因此漏了它 ★）★ 键是「文件⇒表⇒列」不含行号 ★ stale 红在同包 staleKnown/Check 链路 ★
