@@ -42,6 +42,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/bg"
 	"github.com/kaixuan/llm-gateway-go/domains/promptinjection"
+	"github.com/kaixuan/llm-gateway-go/secret"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -154,6 +155,8 @@ func initPIAgent(
 	ctx context.Context,
 	sqlDB *sql.DB,
 	cfg piAgentConfig,
+	keyring *secret.Keyring,
+	fernetKey []byte,
 ) (*promptinjection.ErrorCollector, *promptinjection.ErrorAnalyzer, *promptinjection.ErrorAnalysisWorker) {
 	if sqlDB == nil {
 		return nil, nil, nil
@@ -209,6 +212,12 @@ func initPIAgent(
 	// ★ 2026-11-18 根修：分析超时落到 client（此前 60s 硬编码，推理模型
 	// 大提示词必超时——245 实测 glm-5.3-flash 59s 贴线、生产即灭）。
 	llmClient.SetTimeout(time.Duration(cfg.timeoutSec) * time.Second)
+	// ★ 2026-12-01 分析 key 回退（211 生产事故：env key 失效 ⇒ 4 天 100% 失败）：
+	//   主 key 被端点拒（401/403）时，从库里取 default 租户的有效 key 解密后重试
+	//   一次；成功即粘性切到备选。keyring/fernetKey 与判官端点解析器同源
+	//   （cmd/gateway/pi_engine_resolver.go 的 decryptAPIKey 同款解密路径）。
+	//   keyring/fernet 双缺 ⇒ provider 仍是安全空转（FallbackAnalysisKey 恒 ""）。
+	llmClient.SetFallbackKeyProvider(newAnalysisFallbackKeyProvider(sqlDB, keyring, fernetKey))
 	analyzer := promptinjection.NewErrorAnalyzer(sqlDB, collector, llmClient, model, true)
 	// ★ 单批条数：真正落到实现（此前配置项形同虚设）。
 	analyzer.SetBatchSize(cfg.batchSize)

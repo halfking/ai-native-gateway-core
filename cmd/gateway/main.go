@@ -8078,7 +8078,7 @@ func main() {
 		//   ⇒ 派生可取消 ctx + 保留 worker，停机段先 Stop 再 cancel
 		//   （piAgentStopForShutdown，在 DB 关闭前执行）。
 		piAgentCtx, piAgentCancel := context.WithCancel(context.Background())
-		piCollector, piAnalyzer, piWorker := initPIAgent(piAgentCtx, piSQLDB, loadPIAgentConfig())
+		piCollector, piAnalyzer, piWorker := initPIAgent(piAgentCtx, piSQLDB, loadPIAgentConfig(), keyring, fernetKey)
 		piAgentStopForShutdown = func() {
 			if piWorker != nil {
 				piWorker.Stop()
