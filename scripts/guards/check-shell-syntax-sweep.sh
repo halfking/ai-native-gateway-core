@@ -59,7 +59,11 @@ cd "$REPO_ROOT"
 # ── 跳过集（★ 与本族其它门同源 ★★）─────────────────────────────────────
 # ★ `vendor/` = 第三方镜像（★ 不是我们的活代码 ★★）／★ `node_modules/`、`dist/`、
 # ★ `build/`、`.venv/`、`__pycache__/` = 生成物与依赖 ★★
-SCAN_SKIP_DIRS='^\.git/|^node_modules/|^vendor/|^dist/|^build/|^\.venv/|__pycache__/'
+# ★★★ 2026-12-01 订正（★ 跨仓审计器那边先踩到 ★★★）：★
+#   ★ 旧版写成 `^vendor/`（★ 锚定在**行首** ★★）⇒ ★★ 只对**顶层**的 vendor 生效 ★★
+#   ⇒ ★★ **中间层**的 vendor（★ 例 `scripts/deploy-lib/vendor/…` ★★）**不会被跳过** ★★
+#   ⇒ ★★ ⇒ 改成**任意层级**（★ `(^|/)vendor/` ★★）
+SCAN_SKIP_DIRS='(^|/)(\.git|node_modules|vendor|dist|build|\.venv)/|__pycache__/'
 
 # ── 枚举面（★ 两个口径的**并集** ★★）────────────────────────────────────
 # ★★★ 本轮实测踩到的两个坑（★ 都造成**静默漏扫** ★★）：
