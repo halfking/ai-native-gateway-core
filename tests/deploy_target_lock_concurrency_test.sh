@@ -50,7 +50,24 @@ cat > "$ISO/bin/ssh" <<'SHIM'
 #!/usr/bin/env bash
 set -u
 LOG="${ISO_SSH_LOG:?}"
-host="$1"; shift
+# ★★★ 2026-12-01 订正（★ 本轮实测撞出来的真缺陷 ★★★）：
+#   ★ 旧版 `host="$1"; shift` ⇒ ★★ **假定主机名一定是第 1 个参数** ★★
+#   ⇒ ★★ 而引擎在「部署那一步」用的是 `ssh -T <host> "<cmd>"`（★ `-T` = 不分配伪终端 ★★）
+#   ⇒ ★★ 垫片把 **`-T` 当成主机名**、★ 把 `<host>` 当成远端命令的一部分 ★★
+#   ⇒ ★★ ⇒ ★★ 远端命令变成「`fake-target cd … && bash scripts/deploy-seamless-docker.sh`」
+#   ⇒ ★★ ⇒ ★★ bash 报 **`fake-target: command not found`** ⇒ ★★ 部署**根本没发生** ★★
+#   ⇒ ★★★ 后果：★ 变异臂③「锁被摘掉后部署照样发生」**永远判红** ⇒ ★★ **这条门长期是红的** ★★★
+#   ⇒ ★★ 正解：★ **先把选项扫掉**、★ 再取主机名 ★★
+host=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -T|-t|-q|-n|-A|-v) shift ;;                    # ★ 无参数选项 ★
+    -o|-p|-i|-l|-F|-c|-m|-b|-e|-L|-R|-D|-S|-W) shift 2 ;;  # ★ 带参数选项 ★
+    -*) shift ;;                                   # ★ 其余选项一律丢掉 ★
+    *) host="$1"; shift; break ;;                   # ★ 第一个非选项就是主机名 ★
+  esac
+done
+[ -n "$host" ] || { echo "ssh shim: 没拿到主机名" >&2; exit 64; }
 printf '[ssh] host=%s cmd<<<%s>>>\n' "$host" "$*" >> "$LOG"
 exec env -i PATH="${ISO_REMOTE_BIN:?}:/usr/bin:/bin:/usr/sbin:/sbin" HOME="${HOME:-/var/root}" bash -c "$*"
 SHIM

@@ -564,6 +564,14 @@ KNOWN_EXEMPT_CRED=(
   # ★ 2026-11-25 第 28 轮（代上游收口）：上游新增的请求日志 runner 与上面三条同形
   #   （凭据位是变量 ${ADMIN_PASSWORD}、不是字面量）⇒ 登记进已知清单，棘轮继续守住。
   'maestro/run-request-logs-time-ranges.sh	${ADMIN_PASSWORD}	ASSIGN	\$\{[A-Z_][A-Z0-9_]*\}'
+  # ★ 2026-12-01（本轮实测）：★ 上游新增的两个文件进入了扫描器的豁免面、★ 已知清单没跟上
+  #   ⇒ ★★ 「豁免面 == 已知清单」这条棘轮判红（★ 实测 30 条 vs 已知 26 条 ★★）★★
+  #   ⇒ ★★ 凭据位全是**变量/占位符**形态（★ ${ADMIN_PASSWORD}／${CLIENT_SECRET}／${PG_PASSWORD} ★★）
+  #   ⇒ ★★ **不是真凭据** ⇒ ★★ 登记进已知清单（★ 棘轮继续守住「不许静默变大」★★）
+  'localtest/casdoor-e2e/start-e2e.sh	${ADMIN_PASSWORD}	ASSIGN	\$\{[A-Z_][A-Z0-9_]*\}'
+  'localtest/casdoor-e2e/start-e2e.sh	${CLIENT_SECRET}	ASSIGN	\$\{[A-Z_][A-Z0-9_]*\}'
+  'localtest/casdoor-e2e/start-e2e.sh	${PG_PASSWORD}	DSN	127\.0\.0\.1'
+  'maestro/run-users-usage.sh	${ADMIN_PASSWORD}	ASSIGN	\$\{[A-Z_][A-Z0-9_]*\}'
 )
 
 KNOWN_SORTED="$(printf '%s\n' "${KNOWN_EXEMPT_CRED[@]}" | grep -v '^__FILL__$' | sort -u)"
@@ -657,7 +665,10 @@ KNOWN_EXEMPT_ADDR=(
   'sql/migrations/startup/363_security_detector_config.sql	example\.com'
   'web-mobile/scripts/serve-current-build.mjs	127\.0\.0\.1'
   'web-mobile/src/api/gatewaySites.ts	["'\''][a-z0-9_]+(\.[a-z0-9_]+)+["'\'']'
-  'domains/streaming/handler.go	0\.0\.0\.0'
+  # ★ 2026-12-01（本轮实测）：★ 上游 commit 4862080643（★ 11-30 审计轮 ★★）已把
+  #   ★ `domains/streaming/handler.go` 里的硬编码 `0.0.0.0` **删掉** ⇒ ★★ 豁免面少了一条
+  #   ⇒ ★★ 但已知清单还留着 ⇒ ★★ 棘轮判红（★ 实测 21 条 vs 已知 22 条 ★★）★★
+  #   ⇒ ★★★ **「上游修好」＝「台账该删这一条」** ⇒ ★★ 删掉（★ 棘轮正是要这么转 ★★★）
   'maestro/tools/probe-f1-legend.mjs	127\.0\.0\.1'
 )
 

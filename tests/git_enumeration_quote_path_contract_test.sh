@@ -59,13 +59,21 @@ SELF_REL="tests/git_enumeration_quote_path_contract_test.sh"
 # ★ ★ 而【★ `git` 与动词之间【★ 允许出现任意参数 ★】—— ★ 而【★ 不能只写「★ `-flag` 组 ★」★★ ★
 #   ⇒ ★ 因为【★ `git -C "$ROOT" ls-files` 里那个 `-C` 的【★ 参数是独立的 ★】⇒ ★ 而那种写法【★ 会漏匹配 ★】
 #   ⇒ ★ ★ 这正是本门【★ 第一版抽取器 ★】的真实缺陷、★ 也是【★ 「★ 阴性断言【★ 看着成立、★ 而其实漏了 ★】★★ ★
+# ★★★ 2026-12-01 扩充（★ 本轮实测撞出来的 ★★★）：
+#   ★ 原版【★ 只认 ls-files ／ --name-only ／ status --porcelain ★★】⇒ ★★ **不认 git grep ★★
+#   ⇒ ★★ 而 `git grep -l`（★ ★ **输出就是路径清单** ★★）在**不加 -z** 时
+#   ⇒ ★★ 同样给**非 ASCII 路径**加引号 ⇒ ★★ 消费方按行切 ⇒ ★★ **静默漏扫** ★★
+#   ⇒ ★★★ 实测本仓【★ 唯一一处 git grep -l 调用点 ★★（★ scripts/guards/check-shell-syntax-sweep.sh ★★）
+#   ⇒ ★★ **恰好就是本门原先漏过去的那一处** ⇒ ★★ ⇒ ★★ **本门必须认它** ⇒ ★★ 才有兜底 ★★★
+#   ⇒ ★★ 只认【★ 输出即路径清单 ★】的形态（★ -l ／ --files-with-matches ／ --name-only ★★）
+#     ⇒ ★★ 而 `git grep -n`（★ 输出是「路径:行:内容」★★）的路径只是**可读前缀**、★ 不是清单 ⇒ ★★ 不在范围内 ★★
 #   · 注释：★ 行首 `#` ／ `//` ★
 #   · JSON 常量：★ 行内含 `\"`（★ 转义引号 ★）★ ⇒ ★ 那处 `git` 前一个字符是字母 ⇒ 也不匹配 ★★★ ★
 extract_raw() {
   grep -rnE \
     --include='*.sh' --include='*.bash' \
     --include='*.go' --include='*.py' --include='*.mjs' \
-    '[^A-Za-z0-9_-]git[^|;]*ls-files|[^A-Za-z0-9_-]git[^|;]*--name-only|[^A-Za-z0-9_-]git[^|;]*status --porcelain' \
+    '[^A-Za-z0-9_-]git[^|;]*ls-files|[^A-Za-z0-9_-]git[^|;]*--name-only|[^A-Za-z0-9_-]git[^|;]*status --porcelain|[^A-Za-z0-9_-]git[^|;]*grep[^|;]*(-l|--files-with-matches|--name-only)' \
     . 2>/dev/null \
   | grep -vE '^\./(docs|vendor|node_modules|\.git|build|dist|out|coverage)/' \
   | grep -vE ':[[:space:]]*(#|//)' \
