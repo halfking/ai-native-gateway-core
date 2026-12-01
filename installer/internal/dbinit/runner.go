@@ -2252,6 +2252,11 @@ func NewRunner(citusContainer, dbUser, dbName, sqlDir string) *Runner {
 			//   限制已过期（上游语义升级，与 adaptive-thinking 翻转同族）。
 			//   本迁移将 vapeur claude 绑定改回 both（幂等 IS DISTINCT FROM）。
 			"1009_vapeur_claude_stream_unblock.sql",
+			// ★ 2026-12-01 迁移 1010：vapeur gemini 协议支持
+			//   vapeur adaptive_allowed 配置缺少 gemini-generate，导致 gemini 
+			//   模型回退到 openai-completions（不兼容）。本迁移添加 gemini-generate
+			//   到允许列表，修复 17 个 gemini 模型的协议适配。
+			"1010_vapeur_gemini_protocol.sql",
 		},
 	}
 }
