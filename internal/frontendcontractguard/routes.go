@@ -51,6 +51,7 @@ import (
 )
 
 // goRoute 是一条路由注册（★ 机器提取、★ 非手写 ★）。
+// goRoute 是条路由。
 type goRoute struct {
 	// Method 是 HTTP 方法（★ 如 "GET" ★）；★ 空串＝不限方法 ★。
 	Method string
@@ -60,6 +61,16 @@ type goRoute struct {
 	Handler string
 	// File 是注册发生的文件（★ 相对仓根 ★）。
 	File string
+	// RecvType 是 handler 的**接收者类型名**（★ L231 轮新增 ★）。
+	//
+	// ★★★ **★ 为什么需要它（★ 同名方法消歧 ★）★★★：
+	//
+	//	★ `ServeHTTP` 在仓内 **12+ 处**重名 ⇒ ★ 只按名字找声明**必然取错** ★
+	//	★ ⇒ ★ 实测锚点：★ `/api/admin/sessions/list` ⇒ ★ 路由 handler 是
+	//	★   ★ `sessionListV2API.ServeHTTP`（★ `*admin.SessionListV2API` ★）★
+	//	★   ★ 而 `ServeHTTP` 在仓内另有 12 处声明 ⇒ ★ 按名字找会取到**别的** ★
+	//	★ ⇒ ★ 所以登记**接收者类型名** ⇒ ★ 归属核对时用它筛掉同名异型 ★
+	RecvType string
 }
 
 // goDecl 是一个函数／方法的声明处（★ 供归属核对用 ★）。
@@ -427,7 +438,7 @@ func (idx *goRouteIndex) parseRoutes(rel string, src []byte) {
 				return true
 			}
 			method, path := splitMethodPath(raw)
-			idx.addRoute(method, path, handler, rel)
+			idx.addRouteWithRecv(method, path, handler, rel, idx.recvTypeOfHandler(call.Args[1], src))
 		case "GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS":
 			if len(call.Args) < 2 {
 				return true
@@ -446,7 +457,7 @@ func (idx *goRouteIndex) parseRoutes(rel string, src []byte) {
 				return true
 			}
 			method, path := splitMethodPath(raw)
-			idx.addRoute(method, path, handler, rel)
+			idx.addRouteWithRecv(method, path, handler, rel, idx.recvTypeOfHandler(call.Args[1], src))
 		}
 		return true
 	})
@@ -454,6 +465,11 @@ func (idx *goRouteIndex) parseRoutes(rel string, src []byte) {
 
 // addRoute 把一条路由登记进表（★ 同路径同 handler 只留一条 ★）。
 func (idx *goRouteIndex) addRoute(method, path, handler, file string) {
+	idx.addRouteWithRecv(method, path, handler, file, "")
+}
+
+// addRouteWithRecv 把一条路由登记进表（★ 额外记下接收者类型名 ★）。
+func (idx *goRouteIndex) addRouteWithRecv(method, path, handler, file, recvType string) {
 	if path == "" || handler == "" {
 		return
 	}
@@ -462,7 +478,119 @@ func (idx *goRouteIndex) addRoute(method, path, handler, file string) {
 			return
 		}
 	}
-	idx.routes = append(idx.routes, goRoute{Method: method, Path: path, Handler: handler, File: file})
+	idx.routes = append(idx.routes, goRoute{
+		Method: method, Path: path, Handler: handler, File: file, RecvType: recvType,
+	})
+}
+
+// recvTypeOfHandler 从 handler 表达式里推出接收者类型名（★ 取最深选择器的接收者 ★）。
+//
+// ★ ★★ **为什么取「最深」的（★ 与 `resolveHandler` 同规则 ★）★★：
+//
+//	★ `wrapAdmin(sessionListV2API.ServeHTTP)` ⇒ ★ 真正的 handler 是 `ServeHTTP` ★
+//	★ ⇒ ★ 它的接收者是 `sessionListV2API` ★
+//	★ ⇒ ★ 而不是中间件 `wrapAdmin` ★
+func (idx *goRouteIndex) recvTypeOfHandler(e ast.Expr, src []byte) string {
+	cands := collectHandlerCandidates(e)
+	if len(cands) == 0 {
+		return ""
+	}
+	best := -1
+	var chosen *ast.SelectorExpr
+	var walk func(x ast.Expr, depth int)
+	walk = func(x ast.Expr, depth int) {
+		switch v := x.(type) {
+		case *ast.CallExpr:
+			walk(v.Fun, depth)
+			for _, a := range v.Args {
+				walk(a, depth+1)
+			}
+		case *ast.SelectorExpr:
+			if depth >= best {
+				best = depth
+				chosen = v
+			}
+			walk(v.X, depth)
+		case *ast.ParenExpr:
+			walk(v.X, depth)
+		case *ast.IndexExpr:
+			walk(v.X, depth)
+			walk(v.Index, depth)
+		}
+	}
+	walk(e, 0)
+	if chosen == nil {
+		return ""
+	}
+	return recvTypeOfExpr(chosen, src)
+}
+
+// recvTypeOfExpr 从 handler 表达式里推出**接收者的类型名**。
+//
+// ★★★ **★ 怎么推（★ 三步 ★）★★★：
+//
+//	★ ① handler 表达式是 `X.Method` ⇒ ★ 取 X ★
+//	★ ② X 是**变量**（★ `sessionListV2API` ★）⇒ ★ 找它的**构造调用** ★
+//	★   ★ `sessionListV2API := admin.NewSessionListV2API(dbConn.Pool())` ★
+//	★   ★ ⇒ ★ 构造器名 `NewSessionListV2API` ⇒ ★ 去掉 `New` 前缀 ⇒ ★ `SessionListV2API` ★
+//	★ ③ X 是**类型转换**（★ `(*SessionListV2API)(x)` ★）或**指针** ⇒ ★ 直接取类型名 ★
+//
+// ★ **推不出来 ⇒ 返回空串**（★ 不猜 ★）⇒ ★ 归属核对退回到「同目录优先」口径 ★
+func recvTypeOfExpr(e ast.Expr, src []byte) string {
+	sel, ok := e.(*ast.SelectorExpr)
+	if !ok {
+		return ""
+	}
+	switch x := sel.X.(type) {
+	case *ast.Ident:
+		// ★ 变量 ⇒ ★ 找它的构造调用 ★
+		return recvTypeOfVar(x.Name, src)
+	case *ast.StarExpr:
+		if id, ok := x.X.(*ast.Ident); ok {
+			return id.Name
+		}
+	case *ast.CallExpr:
+		// ★ 类型转换 `(*T)(v)` ⇒ ★ 取 T ★
+		if id, ok := x.Fun.(*ast.Ident); ok {
+			return id.Name
+		}
+	}
+	return ""
+}
+
+// recvTypeOfVar 从变量的构造调用推出类型名。
+func recvTypeOfVar(varName string, src []byte) string {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "", src, parser.SkipObjectResolution)
+	if err != nil {
+		return ""
+	}
+	found := ""
+	ast.Inspect(file, func(n ast.Node) bool {
+		if found != "" {
+			return false
+		}
+		st, ok := n.(*ast.AssignStmt)
+		if !ok || len(st.Lhs) != 1 || len(st.Rhs) != 1 {
+			return true
+		}
+		id, ok := st.Lhs[0].(*ast.Ident)
+		if !ok || id.Name != varName {
+			return true
+		}
+		call, ok := st.Rhs[0].(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		switch f := call.Fun.(type) {
+		case *ast.Ident:
+			found = strings.TrimPrefix(f.Name, "New")
+		case *ast.SelectorExpr:
+			found = strings.TrimPrefix(f.Sel.Name, "New")
+		}
+		return true
+	})
+	return found
 }
 
 // resolvePath 解析一个路径表达式（★ 字面量／常量／常量拼接 ★）。
@@ -543,6 +671,14 @@ func collectHandlerCandidates(e ast.Expr) []handlerCandidate {
 //
 //	★ `h.admin(h.handleXxx)` ⇒ ★ 深度 0 是 admin（★ 中间件 ★）、★ 深度 1 才是 handleXxx ★
 //	★ ⇒ ★ **这正是 L221 轮探针取错的地方**（★ 它取「第一个 `h.xxx(`」⇒ 得到 admin ★）★★
+//
+// ★★★ **★ 同名方法消歧（★ L231 轮 ★）★★★：
+//
+//	★ `ServeHTTP` 在仓内 **12+ 处**重名（★ 各种 `*Handler` 都实现了它 ★）★
+//	★ ⇒ ★ 只按**名字**找声明 ⇒ ★ **必然取错文件** ⇒ ★ 形状取自**别的** handler ★
+//	★   ⇒ ★ **假阳** ★（★ 实测锚点：★ `/api/admin/sessions/list` ★）
+//	★ ⇒ ⇒ ★ 所以这里**额外**解析出接收者的**类型名**（★ 见 `recvTypeOfExpr` ★）★
+//	★   ★ 与它一起登记进路由表 ⇒ ★ 归属核对时用它**筛掉**同名但接收者不同的声明 ★
 func (idx *goRouteIndex) resolveHandler(e ast.Expr) (string, bool) {
 	cands := collectHandlerCandidates(e)
 	if len(cands) == 0 {
@@ -595,7 +731,17 @@ func splitMethodPath(s string) (method, path string) {
 //
 // ★ Go 的 `{id}` 通配与前端的 `${id}` 模板**都归一为 `*`** ⇒ ★ 两边才能对上 ★。
 // ★ **查询串要剥掉**（★ 前端常把 `?a=b` 拼在模板里 ★）⇒ ★ 否则前缀匹配会失配 ★。
+//
+// ★★★ **★ 查询串剥离复用 `stripQueryTemplate`（★ L231 轮 ★）★★★：
+//
+//	★ 旧写法只认**字面 "?"** ⇒ ★ 而前端常把查询串**整个包在插值里** ★
+//	★   （★ `/api/admin/sessions/online${s ? '?' + s : ''}` ★）★
+//	★ ⇒ ★ 那条路径**剥不掉查询串** ⇒ ★ **精确路由匹配失效** ★
+//	★   ⇒ ★ 落到**前缀路由** ⇒ ★ 拿到**分发器**而不是真正的 handler ★
+//	★   ⇒ ★ 探针于是拿**分发器的形状**去比端点声明 ⇒ ★ **假阳** ★
+//	★ ⇒ ⇒ ★ 归一必须与裁剪器**逐字同源**（★ 否则「匹配的路由」与「裁剪的路径」会不一致 ★）★
 func normalizeRoutePath(p string) string {
+	p = stripQueryTemplate(p)
 	if q := strings.IndexByte(p, '?'); q >= 0 {
 		p = p[:q]
 	}
@@ -702,9 +848,32 @@ func (idx *goRouteIndex) declFilesOf(name string) []string {
 //	★ ⇒ ★ 取错了 ⇒ ★ 归属核对会用错文件 ⇒ ★ **假红** ★
 //	★ ⇒ ⇒ ★ 同目录优先、★ 仍重名 ⇒ ★ 判「归属不明」（★ 不猜 ★）
 func (idx *goRouteIndex) declFileOf(name, preferDir string) (string, bool) {
+	return idx.declFileOfRecv(name, preferDir, "")
+}
+
+// declFileOfRecv 取某个函数／方法名的声明文件（★ 优先取与 preferDir 同目录的那个 ★）。
+//
+// ★★★ **★ 接收者类型消歧（★ L231 轮 ★）★★★：
+//
+//	★ `recvType` 非空 ⇒ ★ **只接受接收者类型名相同**的声明 ★
+//	★ ⇒ ★ 这是「同名方法跨包」的唯一可靠解法（★ 实测锚点：★ `ServeHTTP` 12+ 处重名 ★）★
+//	★ ⇒ ★ 收窄后若**仍不唯一** ⇒ ★ 判「归属不明」（★ 不猜 ★）★
+func (idx *goRouteIndex) declFileOfRecv(name, preferDir, recvType string) (string, bool) {
 	decls := idx.decls[name]
 	if len(decls) == 0 {
 		return "", false
+	}
+	// ★ 先按接收者类型收窄（★ 跨包同名方法的主消歧手段 ★）★★
+	if recvType != "" {
+		var sameRecv []goDecl
+		for _, d := range decls {
+			if d.Recv == recvType {
+				sameRecv = append(sameRecv, d)
+			}
+		}
+		if len(sameRecv) > 0 {
+			decls = sameRecv
+		}
 	}
 	if preferDir != "" {
 		var same []string
@@ -721,6 +890,11 @@ func (idx *goRouteIndex) declFileOf(name, preferDir string) (string, bool) {
 		return decls[0].File, true
 	}
 	return "", false
+}
+
+// declFileOfRoute 按**一条路由**取 handler 的声明文件（★ 用路由记下的接收者类型消歧 ★）。
+func (idx *goRouteIndex) declFileOfRoute(r goRoute, preferDir string) (string, bool) {
+	return idx.declFileOfRecv(r.Handler, preferDir, r.RecvType)
 }
 
 // dirOf 取路径所在目录（★ 仓根下的目录名、★ 空串表示仓根 ★）。

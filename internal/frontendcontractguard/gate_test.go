@@ -141,6 +141,36 @@ var contractFiles = []string{
 	"web/src/api/routing.ts",
 	"web/src/api/tuning.ts",
 	"web/src/api/vendor-credential-error.ts",
+	// ★ L231 轮扩面涉及的文件（★ 负控的临时仓也要能读到它们 ★）
+	"admin/compression_sessions.go",
+	"admin/compression_stats.go",
+	"admin/maas_handlers.go",
+	"admin/model_integrity.go",
+	"admin/model_name_mapping.go",
+	"admin/node_health.go",
+	"admin/probe_dashboard.go",
+	"admin/session_online.go",
+	"admin/session_state_handlers.go",
+	"admin/turns_sessions.go",
+	"admin/usage.go",
+	"api/approval_handler.go",
+	// ★ `/api/admin/approvals` 的**路由注册**在网关装配里（★ `cmd/gateway/main.go` ★）
+	// ★ ⇒ ★ 不复制它 ⇒ ★ 临时仓的路由表里**没有这条** ⇒ ★ C11「路径不存在」假红 ★
+	// ★ ⇒ ★ 实测：★ 加上它之后、★ 93 条登记路径里**只有这一条**的解析结果改变 ★
+	"cmd/gateway/main.go",
+	"web-mobile/src/api/autoRouteInsights.ts",
+	"web-mobile/src/api/modelIntegrity.ts",
+	"web-mobile/src/api/probeTimelineCache.ts",
+	"web-mobile/src/api/routingLog.ts",
+	"web-mobile/src/api/sessions.ts",
+	"web-mobile/src/api/turnsSessions.ts",
+	"web/src/api/approval.ts",
+	"web/src/api/compression.ts",
+	"web/src/api/maas.ts",
+	"web/src/api/models.ts",
+	"web/src/api/node-health.ts",
+	"web/src/api/session.ts",
+	"web/src/api/tenants.ts",
 }
 
 // tempRepo 造一个只含本门所需文件的临时仓（★ 供负控改坏 ★）。
