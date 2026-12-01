@@ -161,6 +161,13 @@ const (
 	CheckEndpointContracts   = "C9-endpoint-contracts"
 	CheckEndpointAttribution = "C11-endpoint-attribution"
 	CheckContractCoverage    = "C12-contract-coverage-ratchet"
+	// ★ C13 是「★ Go 侧形状判不出来 ★」的**覆盖缺口告警**（★ L231 轮 ★）★★
+	//
+	//	★ Go 侧存在**键名动态写入**（★ `fields[key] = v`／★ `resp["p_"+x] = v` ★）★
+	//	★ ⇒ ★ 形状的键集**不完整** ⇒ ★ C9 的两条规则**都不适用** ★
+	//	★ ⇒ ⇒ ★ 所以这类端点**必须在登记册里被看见** ⇒ ★ 单独一条判据告警 ★
+	//	★ ⇒ ★ **不是「端点有漂移」**、★ 而是「★ 这条端点机器判不了 ★」★★
+	CheckEndpointShapeUndecidable = "C13-endpoint-shape-undecidable"
 )
 
 // 判据涉及的文件（★ 相对仓根 ★）。

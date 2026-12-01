@@ -1171,6 +1171,363 @@ var endpointContracts = []endpointContract{
 		}},
 	},
 	{
+		ID:         "mobile-auto-route-tuning-proposals",
+		FrontFile:  "web-mobile/src/api/autoRouteInsights.ts",
+		FrontIface: "TuningProposalsResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/auto-route/tuning/proposals", Method: "GET"},
+		},
+		GoSources: []goSource{
+			{
+				File: "admin/auto_route_tuning.go",
+				Func: "handleProposals",
+				Note: "★ 必然[count filter proposals] ★",
+			},
+		},
+		Note: "★ L231 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★",
+	},
+	{
+		ID:         "mobile-probe-cache-state",
+		FrontFile:  "web-mobile/src/api/probeTimelineCache.ts",
+		FrontIface: "CacheStateResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/probe/cache-state", Method: "GET"},
+		},
+		GoSources: []goSource{
+			{
+				File: "admin/probe_dashboard.go",
+				Func: "handleProbeCacheState",
+				Note: "★ 必然[count credential_id entries key_prefix model reader] ★",
+			},
+		},
+		Note: "★ L231 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★",
+	},
+	{
+		ID:         "mobile-credentials-routing-log",
+		FrontFile:  "web-mobile/src/api/routingLog.ts",
+		FrontIface: "RoutingLogResponse",
+		Routes: []routeRef{
+			{Path: "/api/credentials/routing-log", Method: "GET"},
+		},
+		GoSources: []goSource{
+			{
+				File: "admin/credential_routing_log.go",
+				Func: "handleCredentialRoutingLog",
+				Note: "★ 必然[entries meta total] ★",
+			},
+		},
+		Note: "★ L231 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★",
+	},
+	{
+		ID:         "mobile-sessions-online",
+		FrontFile:  "web-mobile/src/api/sessions.ts",
+		FrontIface: "OnlineSessionsResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/sessions/online", Method: "GET"},
+		},
+		GoSources: []goSource{
+			{
+				File: "admin/session_online.go",
+				Func: "handleSessionsOnline",
+				Note: "★ 必然[count has_more next_cursor sessions] ★",
+			},
+		},
+		Note: "★ L231 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★",
+	},
+	{
+		ID:         "mobile-system-monitor-recent-runs",
+		FrontFile:  "web-mobile/src/api/systemMonitor.ts",
+		FrontIface: "RecentRunsResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/system-monitor/recent-runs", Method: "GET"},
+		},
+		GoSources: []goSource{
+			{
+				File: "admin/systemmonitor_handlers.go",
+				Func: "handleSystemMonitorRecentRuns",
+				Note: "★ 必然[limit runs total] ★",
+			},
+		},
+		Note: "★ L231 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★",
+	},
+	{
+		ID:         "mobile-turns-sessions",
+		FrontFile:  "web-mobile/src/api/turnsSessions.ts",
+		FrontIface: "TurnsSessionsResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/turns/sessions", Method: "GET"},
+		},
+		GoSources: []goSource{
+			{
+				File: "admin/turns_sessions.go",
+				Func: "handleTurnsSessions",
+				Note: "★ 必然[has_more items next_cursor] ★",
+			},
+		},
+		Note: "★ L231 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★",
+	},
+	{
+		ID:         "admin-approvals-list",
+		FrontFile:  "web/src/api/approval.ts",
+		FrontIface: "ApprovalListResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/approvals", Method: "GET"},
+		},
+		GoSources: []goSource{
+			{
+				File: "api/approval_handler.go",
+				Func: "ListApprovals",
+				Note: "★ 必然[items page page_size total total_pages] ★",
+			},
+		},
+		Note: "★ L231 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★",
+	},
+	{
+		ID:         "admin-compression-sessions",
+		FrontFile:  "web/src/api/compression.ts",
+		FrontIface: "CompressionSessionsResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/compression/sessions", Method: "GET"},
+		},
+		GoSources: []goSource{
+			{
+				File: "admin/compression_sessions.go",
+				Func: "handleCompressionSessions",
+				Note: "★ 必然[count items] ★",
+			},
+		},
+		Note: "★ L231 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★",
+	},
+	{
+		ID:         "admin-compression-stats",
+		FrontFile:  "web/src/api/compression.ts",
+		FrontIface: "CompressionStats",
+		Routes: []routeRef{
+			{Path: "/api/admin/compression/stats", Method: "GET"},
+		},
+		GoSources: []goSource{
+			{
+				File: "admin/compression_stats.go",
+				Func: "handleCompressionStats",
+				Note: "★ 必然[compressed_total compression_rate degraded hourly_series strategy_distribution total_requests] ★",
+			},
+		},
+		Note: "★ L231 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★",
+	},
+	{
+		ID:         "maas-public-settings",
+		FrontFile:  "web/src/api/maas.ts",
+		FrontIface: "MaasPublicSettings",
+		Routes: []routeRef{
+			{Path: "/api/maas/settings", Method: "GET"},
+		},
+		GoSources: []goSource{
+			{
+				File: "admin/maas_handlers.go",
+				Func: "handleMaasPublicSettings",
+				Note: "★ 必然[base_credits_per_1m cents_per_credit currency_display] ★",
+			},
+		},
+		Note: "★ L231 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★",
+	},
+	{
+		ID:         "memora-sessions",
+		FrontFile:  "web/src/api/memora.ts",
+		FrontIface: "MemoraSessionsResponse",
+		Routes: []routeRef{
+			{Path: "/api/system/memora-sessions", Method: "GET"},
+		},
+		GoSources: []goSource{
+			{
+				File: "admin/memora_handlers.go",
+				Func: "handleMemoraSessions",
+				Note: "★ 必然[hours no_topic_count no_topic_window sessions topic_count] ★",
+			},
+		},
+		Note: "★ L231 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★",
+	},
+	{
+		ID:         "models-name-mapping-list",
+		FrontFile:  "web/src/api/models.ts",
+		FrontIface: "ModelNameMappingListResponse",
+		Routes: []routeRef{
+			{Path: "/api/models/name-mapping", Method: "GET"},
+		},
+		GoSources: []goSource{
+			{
+				File: "admin/model_name_mapping.go",
+				Func: "listModelNameMappings",
+				Note: "★ 必然[items page page_count page_size total] ★\n★ ★★ **登记的是**叶子**（★ `listModelNameMappings` ★）而不是分发器 ★★：★\n★ 路由 handler 是 `handleModelNameMapping`（★ **路径分发器** ★）⇒ ★ 它自己不写响应 ★\n★ ⇒ ★ 若登记它 ⇒ ★ 门侧取形状**取不到**（★ 「函数体内没有 writeJSON」★）⇒ ★ 假红 ★\n★ ⇒ ★ 登记**真正写响应的那一层** ⇒ ★ C11 的「被直接调用」子判据正好覆盖 ★\n★ ★★ **本条同时验证了「失败信封不参与必然集」这条新判据 ★★：★\n★ 该叶子另有**两处 200 ＋ `error` 键**的失败信封（★ count／list 查询失败 ★）★\n★ ⇒ ★ 若把它们算进「必然返回」的交集 ⇒ ★ 必然集被拉成 `[items total]` ★\n★ ⇒ ★ 前端声明的 `page`／`page_size`／`page_count` 全被误判成「必填越界」⇒ ★ **假阳** ★",
+			},
+		},
+		Note: "★ L231 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★",
+	},
+	{
+		ID:         "admin-node-health-timeline",
+		FrontFile:  "web/src/api/node-health.ts",
+		FrontIface: "NodeRecoveryTimelineResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/node-health/{credential_id}/timeline", Method: "GET"},
+		},
+		GoSources: []goSource{
+			{
+				File: "admin/node_health.go",
+				Func: "handleNodeHealthTimeline",
+				Note: "★ 必然[credential_id events observation_status] ★",
+			},
+		},
+		Note: "★ L231 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★",
+	},
+	{
+		ID:         "routing-decisions",
+		FrontFile:  "web/src/api/routing.ts",
+		FrontIface: "DecisionsResponse",
+		Routes: []routeRef{
+			{Path: "/api/routing/decisions", Method: "GET"},
+		},
+		GoSources: []goSource{
+			{
+				File: "admin/routing.go",
+				Func: "handleRoutingDecisions",
+				Note: "★ 必然[decisions limit offset total] ★",
+			},
+		},
+		Note: "★ L231 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★",
+	},
+	{
+		ID:         "routing-model-tree",
+		FrontFile:  "web/src/api/routing.ts",
+		FrontIface: "RoutingModelTreeResponse",
+		Routes: []routeRef{
+			{Path: "/api/routing/model-tree", Method: "GET"},
+		},
+		GoSources: []goSource{
+			{
+				File: "admin/routing.go",
+				Func: "handleRoutingModelTree",
+				Note: "★ 必然[featured series unmapped] ★",
+			},
+		},
+		Note: "★ L231 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★",
+	},
+	{
+		ID:         "routing-overview",
+		FrontFile:  "web/src/api/routing.ts",
+		FrontIface: "RoutingOverviewResponse",
+		Routes: []routeRef{
+			{Path: "/api/routing/overview", Method: "GET"},
+		},
+		GoSources: []goSource{
+			{
+				File: "admin/routing.go",
+				Func: "handleRoutingOverview",
+				Note: "★ 必然[featured rows] ★",
+			},
+		},
+		Note: "★ L231 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★",
+	},
+	{
+		ID:         "admin-sessions-catalog",
+		FrontFile:  "web/src/api/session.ts",
+		FrontIface: "CatalogSessionsResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/sessions", Method: "GET"},
+		},
+		GoSources: []goSource{
+			{
+				File: "admin/session_state_handlers.go",
+				Func: "handleListSessions",
+				Note: "★ 必然[sessions total] ★",
+			},
+		},
+		Note: "★ L231 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★",
+	},
+	{
+		ID:         "topology-clients-today",
+		FrontFile:  "web/src/api/topology.ts",
+		FrontIface: "TopologyClientsToday",
+		Routes: []routeRef{
+			{Path: "/api/admin/topology/clients-today", Method: "GET"},
+		},
+		GoSources: []goSource{
+			{
+				File: "admin/topology_clients_today.go",
+				Func: "handleTopologyClientsToday",
+				Note: "★ 必然[day_utc degraded generated_at items total_requests truncated] ★",
+			},
+		},
+		Note: "★ L231 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★",
+	},
+	{
+		ID:         "topology-models-today",
+		FrontFile:  "web/src/api/topology.ts",
+		FrontIface: "TopologyModelsToday",
+		Routes: []routeRef{
+			{Path: "/api/admin/topology/models-today", Method: "GET"},
+		},
+		GoSources: []goSource{
+			{
+				File: "admin/topology_models_today.go",
+				Func: "handleTopologyModelsToday",
+				Note: "★ 必然[day_utc degraded generated_at items total_requests truncated] ★",
+			},
+		},
+		Note: "★ L231 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★",
+	},
+	{
+		ID:         "attachments-list",
+		FrontFile:  "web/src/api/tuning.ts",
+		FrontIface: "AttachmentListResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/attachments", Method: "GET"},
+		},
+		GoSources: []goSource{
+			{
+				File: "admin/data_lifecycle_attachments.go",
+				Func: "handleDataLifecycleAttachments",
+				Note: "★ 必然[count items limit offset] ★",
+			},
+		},
+		Note: "★ L231 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★",
+	},
+	{
+		ID:         "usage-by-tenant",
+		FrontFile:  "web/src/api/tenants.ts",
+		FrontIface: "TenantUsage",
+		Routes: []routeRef{
+			{Path: "/api/usage/by-tenant", Method: "GET"},
+		},
+		GoSources: []goSource{
+			{
+				File: "admin/usage.go",
+				Func: "usageByTenant",
+				Note: "★ 必然[tenant_id total_completion_tokens total_cost_usd total_prompt_tokens total_requests unique_applications unique_keys unique_models] ★\n★ ★★ **本条是「局部 struct 类型」那条修复的产物（★ L231 轮 ★）★★：★\n★ Go 侧的响应类型是**函数体内声明**的 `type tenantUsage struct{…}` ★\n★ ⇒ ★ 既有提取器只在**包里**找类型 ⇒ ★ **取不到** ⇒ ★ 形状空 ★\n★ ⇒ ★ 前端 8 个必填字段全被误判成「必填越界 ＋ 死声明」⇒ ★ **假阳** ★",
+			},
+		},
+		Note: "★ L231 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★",
+	},
+	{
+		ID:         "model-integrity-resolve",
+		FrontFile:  "web-mobile/src/api/modelIntegrity.ts",
+		FrontIface: "ResolveResult",
+		Routes: []routeRef{
+			{Path: "/api/admin/model-integrity/events/{id}/resolve", Method: "POST"},
+		},
+		GoSources: []goSource{
+			{
+				File: "admin/model_integrity.go",
+				Func: "handleModelIntegrityResolve",
+				Note: "★ 必然[message success] ★\n★ ★★ **本条是**真漂移**（★ 不是假阳 ★）★★：★\n★ Go 侧 `handleModelIntegrityResolve` 返回 `{success, message}` ★\n★ 而前端声明了 `ok?`／`id?`／`resolved?` 三个**永不返回**的键 ★\n★ ⇒ ★ 登记**死字段豁免**（★ 棘轮：★ Go 一旦返回它、★ 豁免即失效 ★）★",
+			},
+		},
+		DeadFields: []deadField{
+			{Name: "ok", Reason: "★ 后端只返回 `success`／`message`（★ 不返回 `ok` ★）★ ⇒ ★ 前端**全仓零消费**（★ `IntegrityView.vue` 只 await ★）★ ⇒ ★ 「后端补字段 / 前端删声明」是 **owner 决策项** ★"},
+			{Name: "id", Reason: "★ 后端不返回 `id`（★ 端点路径里已有 ★）★ ⇒ ★ 前端**零消费** ★ ⇒ ★ 「后端补字段 / 前端删声明」是 **owner 决策项** ★"},
+			{Name: "resolved", Reason: "★ 后端不返回 `resolved`（★ 只返回 `success` ★）★ ⇒ ★ 前端**零消费** ★ ⇒ ★ 「后端补字段 / 前端删声明」是 **owner 决策项** ★"},
+		},
+		Note: "★ L231 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★",
+	},
+	{
 		ID:         "vendors-credentials-error-detail",
 		FrontFile:  "web/src/api/vendor-credential-error.ts",
 		FrontIface: "VendorCredentialErrorDetail",
@@ -1193,7 +1550,7 @@ var endpointContracts = []endpointContract{
 //	★ ⇒ ★ 而「少一条登记」**不会让任何现有判据红** ⇒ ★ 覆盖静默退化 ★
 //	★ ⇒ ⇒ ★ 用一条**只增不减**的下限把它钉住 ★
 //	★ ⇒ ⇒ ★ 加登记时**要顺手把下限抬上去**（★ 否则棘轮名存实亡 ★）★★
-const endpointContractFloor = 73
+const endpointContractFloor = 95
 
 // tsFieldRE 匹配 TS 接口字段（★ 捕获「是否可选」★）。
 //
@@ -1337,7 +1694,9 @@ func (r *Repo) contractShapes(c endpointContract) ([]goResponseShape, error) {
 		if err != nil {
 			return nil, err
 		}
-		shape, err := goResponseShapeOfFiles(idx.list(), s.Func)
+		// ★ **声明文件优先**（★ L231 轮：★ 同名方法必须落到登记的那个文件 ★）★
+		// ★ ⇒ ★ 只按名字找 ⇒ ★ 取到别的文件的同名方法 ⇒ ★ 形状张冠李戴 ⇒ ★ **假红** ★
+		shape, err := goResponseShapeOfFilesIn(idx.list(), idx.fileOf(s.File), s.Func)
 		if err != nil {
 			return nil, err
 		}
