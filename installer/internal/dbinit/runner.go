@@ -2257,6 +2257,14 @@ func NewRunner(citusContainer, dbUser, dbName, sqlDir string) *Runner {
 			//   模型回退到 openai-completions（不兼容）。本迁移添加 gemini-generate
 			//   到允许列表，修复 17 个 gemini 模型的协议适配。
 			"1010_vapeur_gemini_protocol.sql",
+			// ★ 999e（2026-12-02 12h 修订审计轮 · 安装器五点补全）：resellers 表。
+			//   ★ W4.3 渠道商门户的 CRUD 读 public.resellers，而创建它的迁移此前
+			//   ★ **只在 apply 通道**（scripts/apply-db-revision-sequence.sh）里登记
+			//   ★ ⇒ ★ **全新安装链路没有建表来源** ⇒ ★ 新装库缺表 ⇒ 42P01。
+			//   ★ 幂等 DDL（CREATE TABLE/INDEX IF NOT EXISTS）⇒ 补接线零重复应用风险；
+			//     999e 从未在任何环境应用过（schema_migrations 无 '999e' 行）⇒ 零已应用字节变更。
+			//   ★ 排**末尾**：tsv 首列是序号，中间插行会把后面所有序号整体 +1。
+			"999e_resellers_table.sql",
 		},
 	}
 }

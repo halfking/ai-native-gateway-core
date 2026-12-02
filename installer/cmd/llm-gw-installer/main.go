@@ -2074,6 +2074,20 @@ var vapeurGeminiProtocol1010 []byte
 //go:embed embeddata/startup/1010_vapeur_gemini_protocol.down.sql
 var vapeurGeminiProtocol1010Down []byte
 
+// ★ 999e（2026-12-02 12h 修订审计轮 · 安装器五点补全）：resellers 表。
+//
+//	W4.3 渠道商门户的 CRUD 读 public.resellers，而创建它的迁移此前
+//	**只在 apply 通道**（scripts/apply-db-revision-sequence.sh）里登记
+//	⇒ **全新安装链路没有建表来源** ⇒ 新装库缺表 ⇒ 42P01。
+//	幂等 DDL（CREATE TABLE/INDEX IF NOT EXISTS）⇒ 补接线零重复应用风险；
+//	999e 从未在任何环境应用过（schema_migrations 无 '999e' 行）⇒ 零已应用字节变更。
+//
+//go:embed embeddata/startup/999e_resellers_table.sql
+var resellersTable999e []byte
+
+//go:embed embeddata/startup/999e_resellers_table.down.sql
+var resellersTable999eDown []byte
+
 //go:embed embeddata/startup/983_request_metrics.sql
 var requestMetrics983 []byte
 
@@ -2970,6 +2984,8 @@ var embeddedSQLFiles = map[string][]byte{
 	//   为 vapeur adaptive_allowed 添加 gemini-generate，修复 gemini 模型协议适配
 	"startup/1010_vapeur_gemini_protocol.sql":      vapeurGeminiProtocol1010,
 	"startup/1010_vapeur_gemini_protocol.down.sql": vapeurGeminiProtocol1010Down,
+	"startup/999e_resellers_table.sql":             resellersTable999e,
+	"startup/999e_resellers_table.down.sql":        resellersTable999eDown,
 	// ★ 2026-11-28 42P01 根残留清理轮代上游收口：1357e62917（W4.3 渠道商车道轮）
 	//   为 492 加了 go:embed 变量与 StartupFiles 条目，但漏了本 map 条目
 	//   （五点同步的第 2 点半缺）⇒ setupSQLDir 物化不出 492 ⇒
