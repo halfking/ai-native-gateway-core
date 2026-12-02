@@ -599,6 +599,104 @@ def parse_declare_ledger(text):
 
 
 # ★ ★★ **★ 护栏①的扩展：★ 远端有没有【别人对这一块的声明】 ★★ ★★
+# ★ ★★ **★ 本车道标识（★ L305 轮新增 ★）★★ ★★
+#
+# ★ ★★ **★ 为什么需要它 ★★：
+# ★   「自己的声明不算撞车」这条判据 ⇒ ★ ⇒ **必须能认出「自己」是谁** ⇒ ★ ⇒ 需要一个
+# ★   【车道标识】。而【若没有它】⇒ ★ ⇒ **空字符串会匹配任何一条声明的 lane** ⇒ ★ ⇒
+# ★   ⇒ **自己的声明也会被当成别人的** ⇒ ★ ⇒ **正常流程被自己拦住** ★★
+# ★ ⇒ ⇒ **⇒ 所以必须有【一个稳定的、本车道唯一的】标识** ★★
+#
+# ★ ★★ **★ 标识从哪来（★ 优先级 ★）★★：
+# ★   ① 环境变量 `ARCHIVE_BLOCK_LANE`（★ 显式指定、★ 优先级最高 ★）
+# ★   ② `git config user.email`（★ 本机默认身份、★ 天然区分车道 ★）
+# ★   ③ 退化：`local`（★ ★ **不推荐**：★ 它【不是】车道唯一的 ★ ⇒ ★
+# ★      ⇒ ★ 而【两台机器都叫 local】⇒ ★ ⇒ **彼此看不见对方的声明** ⇒ ★ ⇒ 缺口仍在 ★★）
+def current_lane(root, override=''):
+    """取本车道标识（★ override ＞ 环境变量 ＞ git config user.email ＞ local ★）。"""
+    if override:
+        return override
+    env = os.environ.get('ARCHIVE_BLOCK_LANE', '')
+    if env:
+        return env
+    # ★ ★★ **★ 为什么【显式分作用域读】（★ 本轮实测踩到的 ★）★★：
+    #	★ `git config user.email`（★ **不带作用域** ★）读的是【任意一层】⇒ ★ ⇒
+    #	  ★ **读到的可能是全局的、★ 而全局那份在所有机器上都一样** ⇒ ★ ⇒
+    #	  ★ ⇒ **不区分车道** ⇒ ★ ⇒ **而【本地那份】才是【本机专属】的** ★★
+    #	★ ⇒ ⇒ **⇒ 所以【先读本地、★ 再读全局】**（★ 顺序有意义：★ 本地优先 ★）
+    for scope in ('--local', '--global'):
+        try:
+            out = subprocess.run(['git', '-C', root, 'config', scope, 'user.email'],
+                                 capture_output=True, text=True, timeout=30)
+            em = out.stdout.strip()
+            if out.returncode == 0 and em:
+                return em
+        except (OSError, subprocess.SubprocessError):
+            pass
+    # ★ ★★ **★ 而【退化到 `local`】意味着「★ 不区分车道 ★」⇒ ★ ⇒ **必须明说** ★★
+    #   ★ （★ 两台机器都叫 local ⇒ ★ ⇒ 彼此看不见对方的声明 ⇒ ★ ⇒ 缺口仍在 ★）
+    print('★ ★★ 警告：★ 本车道标识退到了 `local`（★ 环境变量与 git config user.email 都没有 ★）'
+          '⇒ ★ ★ **这【不区分车道】** ⇒ ★ ⇒ **两台机器都叫 local 时、★ 彼此看不见对方的声明** ★★',
+          file=sys.stderr)
+    return 'local'
+
+
+# ★ ★★ **★ 查【本车道自己】的声明（★ L305 轮新增 ★）★★ ★★
+def own_claim_rows(root, tag, lane):
+    """远端声明册里、★ 【本车道】对 `tag` 的声明（★ 返回 [(lane, at, base, note)] ★）。
+
+    ★ ★★ **★ 为什么要单独一个函数（★ 而不是复用 `remote_claims_for`）★★：
+    ★   `remote_claims_for` 会**过滤掉自己的**（★ 它判的是「别人的」★）⇒ ★ ⇒
+    ★   ⇒ **而这里要的恰恰是「自己的」** ⇒ ★ ⇒ 必须另写一条 ★★
+    """
+    text = upstream_declare_ledger(root)
+    if text is None:
+        return []
+    out = []
+    for (blk, ln, at, base, note) in parse_declare_ledger(text):
+        if blk != tag:
+            continue
+        if lane and ln != lane:
+            continue
+        out.append((ln, at, base, note))
+    return out
+
+
+# ★ ★★ **★ 写【本车道】的声明（★ L305 轮新增 ★）★★ ★★
+def write_own_claim(root, tag, lane, note):
+    """把一条声明写进**本地**声明册（★ 返回该行的位置描述 ★）。
+
+    ★ ★★ **★ 为什么【只写本地】而不直接推远端 ★★：
+    ★   归档工具是**纯文件操作**（★ 它不碰 git、★ 不提交、不推送 ★）⇒ ★ ⇒
+    ★   ⇒ **替车道提交与推送**是【越权】⇒ ★ ⇒ **⇒ 本工具只负责【把声明写出来】★★**
+    ★   ⇒ ★ ⇒ **⇒ 而【推上远端】必须由车道自己做**（★ 这是本轮登记的【诚实边界】 ★）
+    """
+    path = os.path.join(root, DECLARE_LEDGER_REL)
+    rows = parse_declare_ledger(read_text(path) if os.path.exists(path) else '')
+    for (blk, ln, _at, _base, _note) in rows:
+        if blk == tag and ln == lane:
+            return f'{DECLARE_LEDGER_REL}（★ 已有、★ 未重复追加 ★）'
+    base = ''
+    try:
+        base = subprocess.run(['git', '-C', root, 'rev-parse', 'origin/main'],
+                              capture_output=True, text=True, timeout=30).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    at = subprocess.run(['date', '+%Y-%m-%dT%H:%M:%S'],
+                        capture_output=True, text=True).stdout.strip()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    header = ''
+    if not os.path.exists(path):
+        header = ('# archive_declare_ledger.tsv —— ★ 归档声明册（★ L300 轮新增 ★）★\n'
+                  '# ★ 记录「哪条车道声明要归档哪一块」⇒ ★ 让跨车道查重从【时间窗】变成【先后】★★\n'
+                  '# ★ 列：block／lane／declared_at／base／note ★\n')
+    with open(path, 'a', encoding='utf-8') as f:
+        if header:
+            f.write(header)
+        f.write(f'{tag}\t{lane}\t{at}\t{base}\t{note}\n')
+    return f'{DECLARE_LEDGER_REL}（★ 第 {len(rows)+1} 条 ★）'
+
+
 def remote_claims_for(root, tag, lane):
     """远端声明册里、★ 【别人】对 `tag` 的**未过期**声明（★ 返回 [(lane, at, base, note)] ★）。
 
@@ -747,7 +845,45 @@ def _cmd_archive_locked(args):
     #	★ 声明是一次**单独的提交** ⇒ ★ 它**先于**归档那一笔到达远端 ⇒ ★ ★
     #	★ ⇒ 而【双方都还没落笔】的窗口里、★ **至少有一方已经落了声明** ⇒ ★ ⇒ **缺口被补上** ★★
     root = repo_root()
-    claims = remote_claims_for(root, args.tag, os.environ.get('ARCHIVE_BLOCK_LANE', ''))
+    lane = current_lane(root, os.environ.get('ARCHIVE_BLOCK_LANE', ''))
+    claims = remote_claims_for(root, args.tag, lane)
+    # ★ ★★ **★ 护栏①的扩展之二（★ L305 轮新增 ★）：★ 「本车道没有声明」⇒ ★ 自动写一份 ＋ 拒绝归档 ★★★
+    #
+    # ★ ★★ **★ 为什么【必须这样】（★ 本轮实测的读数 ★）★★：
+    #
+    #	★ L300 轮把声明机制做出来了、★ 但它是【车道手动跑的一条命令】⇒ ★ ⇒
+    #	  ★ **「忘声明」这个洞还在** ⇒ ★ ⇒ **而那正是这道护栏失效的根因** ★★
+    #	★ ⇒ ⇒ **⇒ 所以本轮把「声明」变成【默认动作】：★ 归档时若【远端没有本车道的声明】★**
+    #	  ★ ⇒ **工具当场自动写一份声明、★ 并拒绝归档** ★★
+    #	  ★ ⇒ **⇒ 「忘声明」从【可能发生】变成【当场失败】** ★★
+    #
+    # ★ ★★ **★ 而【为什么不能「自动写完就继续归档」】★★：
+    #	★ 声明必须**先于**归档到达远端、★ 对方才看得见 ⇒ ★ ⇒ **同一笔提交里的声明对方看不见**
+    #	  ★ ⇒ ★ ⇒ **⇒ 所以必须【分成两笔】：★ 第一笔声明（先推）、★ 第二笔归档 ★★
+    #	  ★ ⇒ ★ ★ **而工具只能保证【第一笔被写出来】⇒ ★ ⇒ 剩下的【提交与推送】必须由车道做** ★★
+    #	  ★ ⇒ ★ ⇒ **★ 而这正是本轮要登记的【诚实边界】：★ 工具能保证【声明被写出来】、
+    #	    ★ **保证不了【它被推上远端】⇒ ★ ⇒ 而【那一步只有车道能做】 ★★ ★★
+    #
+    # ★ ★★ **★ 而【为什么不能【硬性前置】（★ 即「没有声明就不许归档」、★ 连自动写都不要 ★）★★：
+    #	★ 实测：★ 历史上归档了 **216 块**、★ 而声明册【今天零条】⇒ ★ ⇒
+    #	  ★ ⇒ **硬性前置会立刻挡住全部历史用法** ⇒ ★ ⇒ **⇒ 不可行** ★★
+    #	★ ⇒ ⇒ **⇒ 而【自动写 ＋ 拒绝】这条：★ 它【不要求历史有声明】、★ 只要求【以后每一次有】 ★★
+    #
+    # ★ ★★ **★ 而【豁免口】★★：★ `ARCHIVE_BLOCK_ALLOW_MISSING_CLAIM=1` ⇒ ★ 跳过这一步
+    #   （★ 沿既有 `ARCHIVE_BLOCK_ALLOW_REMOTE_CLAIM` 的同款形态 ★）
+    own_claims = own_claim_rows(root, args.tag, lane)
+    if not own_claims and os.environ.get('ARCHIVE_BLOCK_ALLOW_MISSING_CLAIM') != '1':
+        written = write_own_claim(root, args.tag, lane,
+ f'★ 自动登记（★ 归档前发现远端没有本车道的声明 ★）★')
+        print(f"★ ★★ 远端声明册里**没有本车道（★ {lane} ★）对 {args.tag} 的声明** ⇒ ★ "
+              f"★ ⇒ ★ **【忘声明】这个洞从【可能发生】变成【当场失败】** ★★", file=sys.stderr)
+        print(f"★   已自动写好声明：★ {written} ⇒ ★ **请先把它提交并推送、★ 再重跑归档** ★★",
+              file=sys.stderr)
+        print(f"★   （★ 声明必须**先于**归档到达远端、★ 对方才看得见 ⇒ ★ ⇒ **同一笔提交里的声明对方看不见** ★）",
+              file=sys.stderr)
+        print(f"★   ⇒ ★ 若确实不需要声明（★ 例：★ 单车道、★ 无并行归档风险 ★）⇒ ★ "
+              f"★ 设 `ARCHIVE_BLOCK_ALLOW_MISSING_CLAIM=1` **显式**豁免 ★★", file=sys.stderr)
+        return 1
     if claims:
         lanes = ', '.join(sorted({c[0] for c in claims}))
         print(f"★ ★★ 远端声明册里**有别车道对 {args.tag} 的声明**（★ {lanes} ★）⇒ ★ "
