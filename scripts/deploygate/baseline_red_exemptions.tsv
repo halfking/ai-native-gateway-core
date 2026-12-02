@@ -34,3 +34,11 @@ TestHeavyDDLModernMigrationsDeclareMeasuredBudget	AI会话-权限审计	2026-11-
 #   TestDiagnoseNoCandidateCause_SpeaksTheActualCause
 #   TestNoCandidateCause_BehaviouralWiring（＋3 子测试）
 #   TestNoCandidateCause_FailureDetailCode_AllFaces（＋3 子测试）
+# ★ 2026-12-02 12h 修订审计轮按「豁免只许收窄」纪律删除 2 条已修复条目：
+#   2026-12-02 12h 审计轮把 999e_resellers_table.sql 补进投递通道
+#   （scripts/apply-db-revision-sequence.sh）⇒ resellers 表在部署与新装时**会被建**
+#   ⇒ TestAdminSQLDoesNotReferenceUndeliveredSchema 与其包级 FAIL 行**已转绿**
+#   ⇒ 而这两条豁免的过期条件原文写的就是「豁免至 reseller 迁移投递或回退」
+#   ⇒ 迁移已投递 ⇒ 豁免条件不再成立 ⇒ 留着就是失效豁免（★ 明令不许「一次认领、永久静音」★）：
+#   TestAdminSQLDoesNotReferenceUndeliveredSchema
+#   github.com/kaixuan/llm-gateway-go/admin

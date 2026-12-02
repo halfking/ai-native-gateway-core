@@ -140,6 +140,78 @@ func TestProbeRecognizesMLX(t *testing.T) {
 	}
 }
 
+// TestProbeRecognizesMacosSayByPayloadOwner —— macOS say TTS 垫片靠**载荷自报**
+// 认出（★ 2026-12-02 第 155 轮实测 ★）。
+//
+// ★ 载荷逐字取自真机（★ 宿主 :8086 ★）：
+//
+//	{"object":"list","data":[{"id":"tts-macos-say","object":"model",
+//	 "owned_by":"macos-say","capabilities":{"audio_output":true}}]}
+//
+// ★ 而它 /props、/version、/api/v0/models、/api/tags **全 404**（★ 路径一条都
+//
+//	判不出来 ★）⇒ ★ 唯一能认出它的就是载荷自报 ⇒ ★ 而它 /health 回 200 ⇒
+//	⇒ 若没有这条判据、★ 它会被「/health ⇒ MLX」抢走 ⇒ ⇒ **TTS 被认成 MLX**
+func TestProbeRecognizesMacosSayByPayloadOwner(t *testing.T) {
+	srv := fakeRuntimeServer(t, map[string]any{
+		"/v1/models": map[string]any{
+			"object": "list",
+			"data": []any{
+				map[string]any{
+					"id":       "tts-macos-say",
+					"object":   "model",
+					"owned_by": "macos-say",
+					"capabilities": map[string]any{
+						"audio_output": true,
+					},
+				},
+			},
+		},
+		"/health": map[string]any{
+			"status":  "ok",
+			"model":   "tts-macos-say",
+			"formats": []any{"aac", "m4a", "wav"},
+		},
+	})
+	res := Probe(context.Background(), srv.Client(), serverRoot(t, srv))
+	if !res.Recognized {
+		t.Fatalf("Probe 未认出 macOS say 垫片：%s", res.Reason)
+	}
+	if res.Service.Kind != KindMacosSay {
+		t.Errorf("Kind = %q，want %q（★ 载荷自报 owned_by=macos-say ⇒ 不该落进 MLX ★）",
+			res.Service.Kind, KindMacosSay)
+	}
+	if len(res.Service.Models) != 1 || res.Service.Models[0] != "tts-macos-say" {
+		t.Errorf("模型清单 = %v，want [tts-macos-say]", res.Service.Models)
+	}
+}
+
+// TestProbeHealthOnlyServiceIsNotMacosSay —— **负控**：★ 只回 200 的 /health、
+// 载荷里没有 macos-say 标记 ⇒ ⇒ **绝不能**判成 macos-say ★。
+//
+// ★ 这条守住「载荷自报」的判据强度：★ owned_by 对不上就当没有 ★
+func TestProbeHealthOnlyServiceIsNotMacosSay(t *testing.T) {
+	srv := fakeRuntimeServer(t, map[string]any{
+		"/v1/models": map[string]any{
+			"object": "list",
+			"data": []any{
+				map[string]any{"id": "some-model", "owned_by": "somebody-else"},
+			},
+		},
+		"/health": map[string]any{"status": "ok"},
+	})
+	res := Probe(context.Background(), srv.Client(), serverRoot(t, srv))
+	if !res.Recognized {
+		t.Fatalf("Probe 未认出 OpenAI 兼容服务：%s", res.Reason)
+	}
+	if res.Service.Kind == KindMacosSay {
+		t.Errorf("Kind = %q，★ 载荷里没有 macos-say 标记 ⇒ 不该判成它 ★", res.Service.Kind)
+	}
+	if res.Service.Kind != KindMLXLM {
+		t.Errorf("Kind = %q，want %q（★ 既有 MLX 路径不许回归 ★）", res.Service.Kind, KindMLXLM)
+	}
+}
+
 // TestProbeGenericOpenAICompatible —— 认得出「是本地推理服务」但认不出家数时，
 // 必须落到 openai-compatible（**不是失败**）—— 这样它还能被报告。
 func TestProbeGenericOpenAICompatible(t *testing.T) {

@@ -116,7 +116,7 @@
 //     ⇒ `''` **唯一**对应 SQL NULL ⇒ 反而是确定的「推断不出」。
 //
 // ★★★ `ProviderTemplate.APIKeyEncrypted` 是 `json:"-"` ⇒ 密文**从不下发**；
-//   而 `HasCredential()`（`types.go:111-113`）看的是
+//   而 `HasCredential()`（`domains/freediscovery/types.go:111-113`）看的是
 //   `APIKeyEnv != "" || len(APIKeyEncrypted) > 0`
 //   ⇒ ★★★ **客户端算不出这个谓词**：`api_key_env === ''` 同时意味着
 //     「无认证」和「有密文但没有 env 引用」。
@@ -274,7 +274,7 @@ export const FD_SCHEDULER_OPTIONAL_KEYS = ['last_error'] as const
 
 // ── 类型 ───────────────────────────────────────────────────────────────
 
-/** `types.go:85-107` 逐字段照抄。 */
+/** `domains/freediscovery/types.go:85-107` 逐字段照抄。 */
 export interface FdTemplate {
   id: number
   tenant_id: string
@@ -322,7 +322,7 @@ export interface FdTemplatesEnvelope {
   templates: FdTemplate[]
 }
 
-/** `types.go:149-164` 逐字段照抄。 */
+/** `domains/freediscovery/types.go:149-164` 逐字段照抄。 */
 export interface FdTask {
   id: number
   tenant_id: string
@@ -346,7 +346,7 @@ export interface FdTasksEnvelope {
   tasks: FdTask[]
 }
 
-/** `types.go:191-209` 逐字段照抄。 */
+/** `domains/freediscovery/types.go:191-209` 逐字段照抄。 */
 export interface FdResult {
   id: number
   task_id: number

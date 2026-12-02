@@ -42,8 +42,13 @@ export default {
 
   dialog: {
     title: '新增禁用模型',
-    hint: '在下方輸入 canonical_name（必須匹配 models_canonical 表）。',
-    canonicalName: 'canonical_name',
+    hint: '從模型目錄多選批次新增；目錄裡沒有的模型可在下方手動輸入 canonical_name（必須匹配 models_canonical 表）。',
+    pickModels: '選擇模型',
+    pickPlaceholder: '點此從模型目錄選擇（可多選）…',
+    pickTitle: '選擇要禁用的模型',
+    pickedCount: '已選 {count} 個待新增',
+    pickedAllCovered: '所選模型均已在管控中，不會重複新增',
+    canonicalName: '手動輸入',
     canonicalNamePlaceholder: '例如 minimax-m3',
     checkButton: '校驗',
     checkSuccess: '✓ 找到於 models_canonical（family={family}, modality={modality}）',
@@ -57,14 +62,24 @@ export default {
 
   confirm: {
     softDelete: '確認軟刪除策略 {name}？(可復原)',
+    batchDeleteCount: '已選 {count} 個模型',
+  },
+
+  batch: {
+    selectedCount: '已選 {count} 條策略',
+    deleteSelected: '批次刪除所選',
+    clearSelection: '取消選擇',
+    selectAll: '全選（不含已刪除）',
+    deleting: '刪除中…',
   },
 
   error: {
     loadFailed: '租戶模型策略沒能載入出來，請重試',
     checkFailed: '校驗沒能完成，請重試',
-    canonicalNameRequired: 'canonical_name 必填',
+    canonicalNameRequired: '請先在上方選擇模型，或手動輸入 canonical_name',
     createFailed: '租戶模型策略沒能建立起來，請重試',
     deleteFailed: '租戶模型策略沒能刪除，請重試',
     restoreFailed: '租戶模型策略沒能復原，請重試',
+    batchPartialFailed: '部分操作失敗：{detail}',
   },
 }

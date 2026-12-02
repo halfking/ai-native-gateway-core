@@ -8,9 +8,10 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/kaixuan/llm-gateway-go/localservice"
 	"github.com/kaixuan/llm-gateway-go/provider"
 	providercatalog "github.com/kaixuan/llm-gateway-go/provider/catalog"
-	"github.com/jackc/pgx/v5"
 )
 
 // local.go — 本地托管模型供应商（kind='local'）的共享辅助逻辑。
@@ -235,61 +236,94 @@ func (h *Handler) repairLocalProvider(ctx context.Context, code, renderedBaseURL
 	return id, credID, true
 }
 
+// providerWriteFace 返回供应商写路径的 DB 面（★ 窄注入面；nil ⇒ h.db ★）。
+//
+// ★ 2026-12-02 12h 修订审计轮 P1-3：★ 让「真源写失败必须报错」能被单测钉住 ★
+// （★ 按 policyDB / usersDB 的同款范式 ★）。
+func (h *Handler) providerWriteFace() providerWriteDB {
+	if h.providerWriteDB != nil {
+		return h.providerWriteDB
+	}
+	return h.db
+}
+
 // syncLocalProviderEndpoint 把本地供应商的**端点行副本**对齐到它的 base_url。
 //
 // ★ 判据在 provider.SyncLocalEndpointBaseURL 的 SQL 里（kind='local'）⇒
 //   这里不必自己判 kind；非本地供应商调用它是无操作。
 //
+// ★ ★★ 2026-12-02 12h 修订审计轮 P1-4：★ **不再读 protocol、也不再传它** ★★
+//
+//	★ 原实现先 `SELECT COALESCE(protocol,'') FROM providers` 再把该值当
+//	  「端点行的协议键」传下去 ⇒ ★ 两把尺子不同源（★ 这边是供应商行、★
+//	  localservice 那边是目录表 ★）⇒ ★ 且 'adaptive' 永远匹配不上端点行 ★
+//	★ ⇒ ★ 现在协议键**不由调用方给**（★ SQL 按 kind='local' 取该供应商的
+//	  **全部**端点行 ★）⇒ ★ 这条读查询**整个删掉** ⇒ ★ 少一次往返、★
+//	  且少一个「读失败就静默跳过对齐」的失败面 ★
+//
 // ★ best-effort：对齐失败不阻断调用方的成功返回（改地址本身已落库）—— 但留日志。
 func (h *Handler) syncLocalProviderEndpoint(ctx context.Context, providerID int, baseURL string) {
-	var protocol string
-	if err := h.db.QueryRow(ctx,
-		`SELECT COALESCE(protocol, '') FROM providers WHERE id = $1`, providerID).Scan(&protocol); err != nil {
-		slog.Warn("local provider: read protocol for endpoint sync failed",
+	res, err := provider.SyncLocalEndpointBaseURL(ctx, h.db, providerID, baseURL)
+	if err != nil {
+		slog.Warn("local provider: sync endpoint base_url failed",
 			"provider_id", providerID, "error", err)
 		return
 	}
-	changed, err := provider.SyncLocalEndpointBaseURL(ctx, h.db, providerID, protocol, baseURL)
-	if err != nil {
-		slog.Warn("local provider: sync endpoint base_url failed",
-			"provider_id", providerID, "protocol", protocol, "error", err)
-		return
-	}
-	if changed {
+	if res.Changed {
 		slog.Info("local provider: synced endpoint base_url",
-			"provider_id", providerID, "protocol", protocol, "base_url", baseURL)
+			"provider_id", providerID, "base_url", baseURL,
+			"rows_changed", res.ChangedProtocols)
 	}
 }
 
-// defaultLocalBaseURLForCode 返回本地托管类型的回环默认端点（与 migration 671
+// defaultLocalBaseURLForCode 返回本地托管类型的默认端点（与 migration 671
 // capabilities.default_port 一致）。
+//
+// ★ 主机**不再写死回环**：★ 走「本部署的首选本地主机」（★ `localservice.PrimaryHost` ★
+//   —— ★ 容器内是 host.docker.internal、★ 原生是 127.0.0.1 ★）⇒ ★ 容器化部署下
+//   写出的地址**指向宿主上的服务**、★ 而不是**容器自己** ★
 // code 形态在仓库里有两种来源：migration 671 用短 code（ollama/mlx/...），
 // scripts/local-models/register-local-provider.sh 用 local- 前缀 catalog code
 // （local-ollama / local-mlx-lm / local-mlx-dspark / ...）。这里两种都接受：
 // 剥掉 local- 前缀后匹配，mlx 的变体后缀一并归一——否则 repair 回退默认
 // 端口的分支对其中一种命名永远失效（2026-09-07 审计 P2）。
 func defaultLocalBaseURLForCode(catalogCode string) string {
+	return defaultLocalBaseURLForHost(catalogCode, localservice.PrimaryHost())
+}
+
+// defaultLocalBaseURLForHost 是上面那个函数的**可测内核**（★ 主机作为参数 ★）。
+//
+// ★ 为什么把主机做成参数：★ 「容器内是 host.docker.internal、★ 原生是 127.0.0.1」
+//   这件事**由部署形态决定**、★ 不是函数的常量 ⇒ ★ 单测要能钉住**两种**形态 ⇒
+//   ★ 于是把主机提成参数、★ 由 `defaultLocalBaseURLForCode` 注入真实口径 ★
+func defaultLocalBaseURLForHost(catalogCode, host string) string {
 	code := strings.ToLower(strings.TrimSpace(catalogCode))
 	code = strings.TrimPrefix(code, "local-")
+	if host = strings.TrimSpace(host); host == "" {
+		host = "127.0.0.1"
+	}
+	base := func(port, suffix string) string {
+		return "http://" + net.JoinHostPort(host, port) + suffix
+	}
 	switch code {
 	case "ollama":
-		return "http://127.0.0.1:11434/v1"
+		return base("11434", "/v1")
 	case "mlx", "mlx-lm", "mlx-dspark":
-		return "http://127.0.0.1:8080/v1"
+		return base("8080", "/v1")
 	case "llamacpp":
-		return "http://127.0.0.1:8082/v1"
+		return base("8082", "/v1")
 	case "lmstudio":
-		return "http://127.0.0.1:1234/v1"
+		return base("1234", "/v1")
 	case "vllm":
-		return "http://127.0.0.1:8000/v1"
+		return base("8000", "/v1")
 	case "whisper-cpp":
 		// whisper.cpp 端点全在根路径（/inference），base 不带 /v1
 		// （migration 910，2026-10-26 多模态标准接口轮）。
-		return "http://127.0.0.1:8081"
+		return base("8081", "")
 	case "whisper-cpp-large":
-		return "http://127.0.0.1:8082"
+		return base("8082", "")
 	case "macos-say":
-		return "http://127.0.0.1:8086/v1"
+		return base("8086", "/v1")
 	default:
 		return ""
 	}

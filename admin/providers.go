@@ -17,6 +17,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/modelresponse"
 	"github.com/kaixuan/llm-gateway-go/internal/providercap"
 	"github.com/kaixuan/llm-gateway-go/internal/providers/mock"
+	"github.com/kaixuan/llm-gateway-go/localservice"
 	"github.com/kaixuan/llm-gateway-go/provider"
 	providercatalog "github.com/kaixuan/llm-gateway-go/provider/catalog"
 )
@@ -950,11 +951,12 @@ func (h *Handler) createProvider(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// ── Catalog-based provider ──
-	var catProtocol, catBaseURL, catHeaderProfile, catKind string
+	var catProtocol, catBaseURL, catHeaderProfile, catKind, catCapabilities string
 	err := h.db.QueryRow(ctx, `
-		SELECT protocol, base_url_template, COALESCE(header_profile_code,''), COALESCE(kind,'cloud')
+		SELECT protocol, base_url_template, COALESCE(header_profile_code,''), COALESCE(kind,'cloud'),
+		       COALESCE(capabilities::text, '{}')
 		FROM provider_catalog WHERE code = $1
-	`, catalogCode).Scan(&catProtocol, &catBaseURL, &catHeaderProfile, &catKind)
+	`, catalogCode).Scan(&catProtocol, &catBaseURL, &catHeaderProfile, &catKind, &catCapabilities)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "unknown catalog code: "+catalogCode)
 		return
@@ -977,6 +979,19 @@ func (h *Handler) createProvider(w http.ResponseWriter, r *http.Request) {
 		baseURL = *req.BaseURL
 	}
 	if localKind {
+		// ★ 目录模板带**字面占位符**（★ `provider_catalog.base_url_template`
+		//   的本地条目形如 "http://{host}:{port}/v1" ★）⇒ ★ 而前端（★
+		//   `web/src/views/SimpleProvidersView.vue` ★）**原样**把它当 base_url 提交
+		//   ⇒ ⇒ ★ `url.Parse` 直接报 `invalid port ":{port}" after host` ★
+		//   ⇒ ⇒ ★ UI 建本地供应商**必然 400** ★★
+		//
+		// ★ 所以这里**先渲染再校验**：★ 主机用**本部署的首选本地主机**
+		//   （★ `localservice.PrimaryHost` ★：★ 容器内 host.docker.internal、
+		//   ★ 原生 127.0.0.1 ★）＋ 端口用目录的 `capabilities.default_port`
+		//   ⇒ ★ 与扫描／启动／注册**同一把尺子** ★
+		//   （★ 已经是具体地址的 ⇒ 逐字原样保留、★ 不覆盖运营的显式配置 ★）
+		caps := localservice.ParseCapabilities(catCapabilities)
+		baseURL = localservice.RenderLocalBaseURL(baseURL, localservice.PrimaryHost(), caps.DefaultPort)
 		if msg := validateLocalBaseURL(baseURL); msg != "" {
 			writeError(w, http.StatusBadRequest, msg)
 			return
@@ -1113,17 +1128,29 @@ func (h *Handler) updateProvider(w http.ResponseWriter, r *http.Request, id int)
 		h.db.Exec(ctx, `UPDATE providers SET display_name = $1, updated_at = now() WHERE id = $2`, *req.Name, id)
 	}
 	if req.BaseURL != nil {
-		// ★ ★★ **写侧失败 ⇒ 不许再动端点行副本**（★ 2026-12-02 审计轮真缺陷 ★★）：
-		//   旧实现：providers 的 UPDATE 是 best-effort（**错误被吞掉**）⇒
-		//   而紧接着的 `syncLocalProviderEndpoint` **无条件**执行 ⇒
-		//   ⇒ ★ 若那条 UPDATE 失败（瞬时 DB 错误）★ ⇒
-		//   **providers.base_url 还是旧地址，而端点行副本已被写成新地址**
-		//   ⇒ ⇒ ★★ 恰好制造出「派生副本与真源分叉」的那个状态 ★★
-		//   ⇒ ⇒ ★★ 而这条改动存在的**全部意义**就是消灭这个分叉 ★★
-		//   ⇒ ⇒ ★ 且它**静默**发生（错误被吞）★★
-		//   ⇒ ★★ 故：真源写成功 ⇒ 才对齐副本；写失败 ⇒ **副本原样不动** ★★
-		if _, err := h.db.Exec(ctx, `UPDATE providers SET base_url = $1, updated_at = now() WHERE id = $2`, *req.BaseURL, id); err != nil {
-			writeError(w, http.StatusBadRequest, "base_url update failed: "+err.Error())
+		// ★★★ 2026-12-02 12h 修订审计轮 P1-3（★ 真源写失败不得被吞 ★★★）：
+		//
+		//	★ 原实现是 `//nolint:errcheck` 的 best-effort exec ⇒ ★ **写失败无感知** ★
+		//	★ 而 base_url 是**真源**（★ provider_endpoint_protocols 是它的派生副本 ★）
+		//	★ ⇒ ★ 真源写失败时、★ **下游的副本同步仍按【请求值】写** ★
+		//	★ ⇒ ★ 两份副本就此**分叉**：★ 真源仍是旧址、★ 副本是新址 ★
+		//	★ ⇒ ★ 而端点选择器在协议匹配命中端点行时**一律取副本地址**
+		//	  （★ internal/endpointselect 的 stage1a/1b/1c 全是 `BaseURL: ep.BaseURL` ★）
+		//	★ ⇒ ★ **副本赢了真源** ⇒ ★ 生效地址与真源不一致 ★
+		//	★ ⇒ ★ 而操作者收到的是 **200 OK** ⇒ ★ 毫无线索 ★
+		//	★ ⇒ ★ 且「副本 ≡ 真源」这条刚被 08dc28dc2 恢复的不变式**再次破裂** ★
+		//
+		//	★ ⇒ ★ 修法：★ **真源写失败 ⇒ 立即报错返回（★ 500 ★）** ★
+		//	  ⇒ ★ 且**不**再继续写副本（★ 副本必须以真源写成功为前提 ★）
+		//	  ⇒ ★ 操作者立刻知道「这次没改成」⇒ ★ 而不是「显示改成了、实际生效在别处」★
+		//
+		// ★ ★★ 为什么只有 base_url 升级为「必须成功」★★：
+		//
+		//	★ 其余字段（★ display_name / notes / discount_rate … ★）是**展示/策略面** ★
+		//	★ ⇒ ★ 写失败不改变路由行为 ⇒ ★ best-effort 是合理的 ★
+		//	★ 而 base_url **直接决定请求发往哪里** ⇒ ★ 静默失败是不可接受的 ★
+		if _, err := h.providerWriteFace().Exec(ctx, `UPDATE providers SET base_url = $1, updated_at = now() WHERE id = $2`, *req.BaseURL, id); err != nil {
+			writeInternalWriteErr(w, "providers.update.baseURL", err)
 			return
 		}
 		needsReprobe = true

@@ -5,8 +5,8 @@
 # ★   ★★ retired-by-column-drop = ★ 索引的键列在本环境已被 DROP COLUMN 删掉
 # ★   ★★ ⇒ PG 自动删掉了那个索引 ⇒ ⇒ 它【不是】缺口（★ 假缺口的第三种来源）
 # ★ verdict：complete | gap　　severity：none | prod-full-gap | prod-partial-gap | local-only-gap | fresh-only-gap | new-install-gap
-# ★ generated_at=2026-11-29T08:10:59+00:00
-# ★ expected=1028 envs=local,fresh,252,211 gaps_by_env={"211": 41, "252": 41, "fresh": 49, "local": 49} production_gaps=41
+# ★ generated_at=2026-12-02T00:11:50+00:00
+# ★ expected=1030 envs=local,fresh,252,211 gaps_by_env={"211": 41, "252": 41, "fresh": 49, "local": 49} production_gaps=41
 999d	idx_licenses_tenant_created	licenses	present	present	present	present	complete	none
 395b	idx_provider_models_canonical_raw_name	provider_models	present	present	present	present	complete	none
 999d	idx_releases_tenant_published	releases	present	present	present	present	complete	none
@@ -20,6 +20,8 @@
 983b	idx_request_metrics_raw_model	request_metrics	present	present	present	present	complete	none
 983j	idx_request_metrics_refresh_pending_age	request_metrics_refresh_pending	present	present	present	present	complete	none
 983j	idx_request_metrics_refresh_pending_time	request_metrics_refresh_pending	present	present	present	present	complete	none
+999e	idx_resellers_created_at	resellers	retired	retired	retired	retired	complete	none
+999e	idx_resellers_status	resellers	retired	retired	retired	retired	complete	none
 0	idx_request_logs_session	request_logs	retired	retired	retired	retired	complete	none
 1	idx_users_tenant	users	present	present	present	present	complete	none
 1	idx_users_username	users	present	present	present	present	complete	none

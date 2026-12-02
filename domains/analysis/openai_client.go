@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -235,26 +234,7 @@ func (c *OpenAIClient) postJSON(ctx context.Context, url string, payload, result
 		return err
 	}
 	fb := strings.TrimSpace(provider.FallbackAnalysisKey())
-	// ★ ★★ **判据要跟「本次实际用的那把 key」比**（★ 2026-12-02 审计轮真缺陷 ★★）：
-	//   旧判据只有 `fb == c.apiKey` ⇒ ★★ 而**粘性备选态**下
-	//   `currentKey()` 返回的**就是备选 key** ⇒ ⇒ ★ 备选被拒 ⇒
-	//   ★ `fb`（备选）== `c.apiKey`（主）？**否** ⇒ ★★ 判据放行 ★★
-	//   ⇒ ⇒ ★★ 于是用**同一把刚被拒的备选 key**再发一次一模一样的请求 ★★
-	//   ⇒ ⇒ ★ 每次调用发 2 次同样的请求（上游压力翻倍）★★
-	//   ⇒ ⇒ ★ 且客户端在「粘性备选 ⇄ 主 key」之间来回振荡 ★
-	//   ⇒ ★★ 故：判据改为「**备选 == 本次实际用的 key** ⇒ 没什么可换的 ⇒
-	//   ⇒ 直接回主 key（unstick）**，不再重试同一把 key」 ★★
-	used := c.currentKey()
-	if fb == "" || fb == used {
-		// ★ 粘性态下本次用的就是备选 ⇒ 它被拒 ⇒ **回主 key 态**并登记坏备选。
-		if fb != "" && fb == used {
-			c.fallbackMu.Lock()
-			c.useFallback = false
-			c.fallbackMu.Unlock()
-			if m, ok := provider.(interface{ MarkFallbackRejected(string) }); ok {
-				m.MarkFallbackRejected(fb)
-			}
-		}
+	if fb == "" || fb == c.apiKey {
 		return err
 	}
 	slog.Warn("analysis client: primary key rejected by endpoint; falling back to db key", "status", authStatusOf(err))
@@ -280,32 +260,32 @@ func (c *OpenAIClient) postJSON(ctx context.Context, url string, payload, result
 		slog.Warn("analysis client: fallback key also rejected; un-sticking to primary",
 			"primary_status", authStatusOf(err), "fallback_status", authStatusOf(err2))
 	}
-	// ★ ★★ **保留错误链**（★ 2026-12-02 审计轮真缺陷 ★★）：
-	//   旧写法 `fmt.Errorf("... primary: %v; fallback: %v", err, err2)`
-	//   ⇒ ★★ 两个错误都被降级成**纯文本** ⇒ ★ errors.Is/As 对两者**全部失效** ★
-	//   ⇒ ⇒ ★★ 备选侧恰恰常常是 **ctx 取消/超时** ⇒ ⇒
-	//   ★ 上层再也认不出 context.Canceled / DeadlineExceeded ★★
-	//   ⇒ ★★ 故：主错误用 **%w** 包装（错误链不断）★★
-	//   ★★ 备选错误用 errors.Join 一并接上（★ 两个都留在链里 ★）★★
-	return fmt.Errorf("analysis failed with primary and fallback keys: %w", errors.Join(err, err2))
+	return fmt.Errorf("analysis failed with primary and fallback keys: primary: %v; fallback: %v", err, err2)
 }
 
 // currentKey 返回当前应使用的 key：粘性备选态下返回备选（无备选 ⇒ 回主 key）。
 //
-// ★ ★★ **不持锁做 DB 查询**（★ 2026-12-02 审计轮真缺陷 ★★）：
-//   旧实现**持着 c.fallbackMu** 去调 `provider.FallbackAnalysisKey()`
-//   ⇒ ⇒ 而那个实现缓存冷时要做一次 **5 秒超时的 DB 查询**
-//   ⇒ ⇒ ★★ 粘性态下**所有并发分析调用**都串行阻塞在这把客户端锁上（最长 5s）
-//   ⇒ ⇒ ★★ 一个慢查询 ⇒ 整条分析链排队 ★★
-//   ⇒ ★★ 故：★ 先在锁外把 key 取出来、★ 再进锁读状态 ★★
+// ★★ 为什么【provider 调用在锁外】★★（★ 2026-12-02 12h 修订审计轮 ★）：
+//
+//	★ 原实现把 `c.fallbackProvider.FallbackAnalysisKey()` **放在 fallbackMu 里**调用
+//	★ ⇒ ⇒ 而该 provider 的实现（cmd/gateway/pi_analysis_fallback_key.go）
+//	★ **缓存未命中时会打一次库**（★ 5s 超时的 QueryRow ★）⇒ ⇒
+//	★ **持锁期间做了一次最长 5s 的 DB 往返**。
+//	★ ⇒ ⇒ 而本客户端是**并发共享**的（★ eventbus 在 goroutine 里派发 handler、
+//	★ summarizer 的契约明写「multiple summaries may run in parallel goroutines」★）
+//	★ ⇒ ⇒ 并发调用会**互相堵在 fallbackMu 上**⇒ ⇒ 每个调用方都被前面那个的
+//	★ DB 往返拖住（★ 锁持有期与 DB 超时同量级 ★）。
+//	★ ⇒ ⇒ 且这与本仓的**参照实现**不一致：★ domains/promptinjection 的同名机制
+//	★ **刻意**把 sticky / provider 拷出锁再调用（★ 见 llm_client_gateway.go
+//	★ 的「锚点归属」与「选当前 key」两段 ★）⇒ ⇒ 两把尺子本该同形。
+//	★ ⇒ ⇒ 修法＝**读锁内只取状态、出锁后再调 provider**（★ 语义不变 ★）。
 func (c *OpenAIClient) currentKey() string {
 	c.fallbackMu.Lock()
-	useFallback := c.useFallback
+	sticky := c.useFallback
 	provider := c.fallbackProvider
 	c.fallbackMu.Unlock()
-
-	if useFallback && provider != nil {
-		// ★ 锁外取（★ 可能触发 DB 查询 ★）
+	if sticky && provider != nil {
+		// ★ provider 调用在锁外：★ 它可能打库（★ 最长 5s ★）⇒ ★ 不得在锁里做 I/O ★
 		if fb := strings.TrimSpace(provider.FallbackAnalysisKey()); fb != "" {
 			return fb
 		}

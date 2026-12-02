@@ -2253,25 +2253,17 @@ func NewRunner(citusContainer, dbUser, dbName, sqlDir string) *Runner {
 			//   本迁移将 vapeur claude 绑定改回 both（幂等 IS DISTINCT FROM）。
 			"1009_vapeur_claude_stream_unblock.sql",
 			// ★ 2026-12-01 迁移 1010：vapeur gemini 协议支持
-			//   vapeur adaptive_allowed 配置缺少 gemini-generate，导致 gemini
+			//   vapeur adaptive_allowed 配置缺少 gemini-generate，导致 gemini 
 			//   模型回退到 openai-completions（不兼容）。本迁移添加 gemini-generate
 			//   到允许列表，修复 17 个 gemini 模型的协议适配。
 			"1010_vapeur_gemini_protocol.sql",
-			// ★ 999e（2026-12-01 W4.3 渠道商门户投递收口轮）：resellers 表
-			//   —— 渠道商主体信息（名称/联系邮箱/佣金比例/状态）的持久化表。
-			//   ★ 缘起：admin/reseller_handler.go 的 CRUD 读端/写端引用它，而
-			//     999e 那份件只躺在 sql/migrations/startup/ ⇒ **不在任何投递通道**
-			//     ⇒ 升级库与新装库**都建不出这张表** ⇒ 每个渠道商接口
-			//     42P01（表不存在）/ 42703（列不存在）。
-			//   ★ 五点同步的第 ④ 点（本行）＋ 第 ① 点（安装器 TSV 清单）
-			//     ＋ 第 ②③ 点（embeddata 副本 / go:embed / embeddedSQLFiles）
-			//     ＋ 第 ⑤ 点（部署通道 files=()）。
-			//   ★ 排在清单末尾（tsv 首列是序号，中间插行会把后面所有序号整体 +1）。
-			//   ★ 幂等 DDL（CREATE TABLE/INDEX IF NOT EXISTS）＋ 自带 BEGIN/COMMIT
-			//     ＋ 5s lock_timeout / 10min statement_timeout 守卫（999a/999d 口径）。
-			//   ★ 编号取字母后缀（999e）⇒ 文件名解析不出纯三位数字前缀 ⇒ 对
-			//     「强制 embed 门」与「投递路径契约门」隐形 ⇒ 另需在
-			//     sql/schema/startup_migration_nonplain.tsv 登记（canonical/embeddata 双键）。
+			// ★ 999e（2026-12-02 12h 修订审计轮 · 安装器五点补全）：resellers 表。
+			//   ★ W4.3 渠道商门户的 CRUD 读 public.resellers，而创建它的迁移此前
+			//   ★ **只在 apply 通道**（scripts/apply-db-revision-sequence.sh）里登记
+			//   ★ ⇒ ★ **全新安装链路没有建表来源** ⇒ ★ 新装库缺表 ⇒ 42P01。
+			//   ★ 幂等 DDL（CREATE TABLE/INDEX IF NOT EXISTS）⇒ 补接线零重复应用风险；
+			//     999e 从未在任何环境应用过（schema_migrations 无 '999e' 行）⇒ 零已应用字节变更。
+			//   ★ 排**末尾**：tsv 首列是序号，中间插行会把后面所有序号整体 +1。
 			"999e_resellers_table.sql",
 		},
 	}

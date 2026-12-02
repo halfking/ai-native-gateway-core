@@ -31,6 +31,7 @@ import {
 import { isSuperAdmin, isTenantAdmin } from '../store'
 import StatCard from './ui/StatCard.vue'
 import AppDrawer from './ui/AppDrawer.vue'
+import SubjectModelPolicyPanel from './SubjectModelPolicyPanel.vue'
 import { chartColors, createComboChartConfig, useChart } from '../composables/useChart'
 import { useRaceGuard } from '../composables/useRaceGuard'
 
@@ -60,7 +61,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
-const activeTab = ref<'stats' | 'keys'>('stats')
+const activeTab = ref<'stats' | 'keys' | 'policies'>('stats')
 const days = ref(30)
 const stats = ref<UserStats | null>(null)
 const loading = ref(false)
@@ -156,10 +157,11 @@ watch(
   },
 )
 
-function switchTab(tab: 'stats' | 'keys') {
+function switchTab(tab: 'stats' | 'keys' | 'policies') {
   activeTab.value = tab
   if (tab === 'stats' && !stats.value) void load()
   if (tab === 'keys' && keys.value.length === 0) void loadKeys()
+  // policies 标签页的加载由 SubjectModelPolicyPanel onMounted/load 自理。
 }
 
 // F2：v-model（不用 .number）⇒ 空输入是 ''；.number 在 Vue 3 里 looseToNumber
@@ -368,6 +370,9 @@ const keysHref = computed(() => {
 const canDrillKeys = computed(() => isSuperAdmin())
 // F8：能管理密钥的角色 = 超管 + 租户管理员（legacy api_key 走 isSuperAdmin 分支）。
 const canManageKeys = computed(() => isSuperAdmin() || isTenantAdmin())
+// 模型管控标签页：后端 /api/admin/users/{id}/model-policies 子树挂 superAdmin
+// 硬门槛（admin/users.go handleUsers 分发），租户管理员调它必 403 ⇒ 前端同门。
+const canManagePolicies = computed(() => isSuperAdmin())
 
 // ── 密钥状态（真 status 优先，enabled 只作为辅证） ──────────────
 // api_keys.status 的权威取值域来自表约束（sql/objects/tables/api_keys.sql）：
@@ -461,6 +466,13 @@ function isSystemKey(k: ApiKey): boolean {
           {{ t('users.detail.keysTab') }}
           <span v-if="keys.length > 0" class="udd-tab-badge">{{ keys.length }}</span>
         </button>
+        <button
+          v-if="canManagePolicies"
+          class="udd-tab"
+          :class="{ active: activeTab === 'policies' }"
+          type="button"
+          @click="switchTab('policies')"
+        >{{ t('users.detail.policiesTab') }}</button>
       </div>
 
       <!-- ══ 统计标签页 ══ -->
@@ -741,6 +753,16 @@ function isSystemKey(k: ApiKey): boolean {
             <button class="btn btn-primary" type="button" @click="copySecret">{{ t('common.copy') }}</button>
           </template>
         </el-dialog>
+      </div>
+
+      <!-- ══ 模型管控标签页（2026-12-02：接线 /api/admin/users/{id}/model-policies） ══ -->
+      <div v-if="activeTab === 'policies' && canManagePolicies && user" class="udd-tab-content">
+        <SubjectModelPolicyPanel
+          :key="user.id"
+          scope="user"
+          :subject-id="user.id"
+          :label="user.username"
+        />
       </div>
     </div>
   </AppDrawer>

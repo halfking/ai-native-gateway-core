@@ -234,9 +234,16 @@ func TestRegistrarSyncsStaleEndpointCopy(t *testing.T) {
 		WillReturnRows(pgxmock.NewRows([]string{"id", "base_url", "deleted"}).
 			AddRow(19, "http://host.docker.internal:11434/v1", false))
 	// 但端点行副本**无条件**被对齐。
-	mock.ExpectExec("UPDATE provider_endpoint_protocols pep").
-		WithArgs(19, "openai-completions", "http://host.docker.internal:11434/v1").
-		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
+	//
+	// ★★★ 2026-12-02 12h 修订审计轮 P1-4 改写 ★★★：
+	//
+	//	★ 同步改成**单次往返**返回三组读数（★ changed / changed_protocols /
+	//	  local_rows ★）⇒ ★ 因此从 Exec 变成 Query、★ 参数从 3 个变成 2 个
+	//	  （★ **协议键不再由调用方传** ★）★
+	mock.ExpectQuery("WITH tgt AS").
+		WithArgs(19, "http://host.docker.internal:11434/v1").
+		WillReturnRows(pgxmock.NewRows([]string{"changed", "changed_protocols", "local_rows"}).
+			AddRow(int64(1), "openai-completions", int64(1)))
 	mock.ExpectQuery("INSERT INTO credentials").
 		WithArgs(19, []byte(localPlaceholderSecret)).
 		WillReturnError(pgx.ErrNoRows) // 已存在
@@ -312,4 +319,29 @@ func indexOf(haystack, needle string) int {
 		}
 	}
 	return -1
+}
+
+// TestParseCapabilities 钉住目录 capabilities 的解析口径。
+//
+// ★ 为什么这条要存在：★ `default_port` 现在有**两个读者**（★ 目录加载 ★ 与
+// ★ admin 建本地供应商 ★）⇒ ★ 解析必须**一份实现**（★ `ParseCapabilities` ★）
+// ⇒ ★ 否则两边会各自长出一套字段映射、★ 迟早分叉 ★
+//
+// ★ 而负控也重要：★ 坏 JSON ⇒ **零值**（★ 不 panic、★ 不猜端口 ★）。
+func TestParseCapabilities(t *testing.T) {
+	caps := ParseCapabilities(`{"hosting_type":"Ollama","default_port":11434,"start_hint":"ollama serve"}`)
+	if caps.HostingType != "ollama" {
+		t.Fatalf("hosting_type = %q, want %q", caps.HostingType, "ollama")
+	}
+	if caps.DefaultPort != 11434 {
+		t.Fatalf("default_port = %d, want 11434", caps.DefaultPort)
+	}
+	if caps.StartHint != "ollama serve" {
+		t.Fatalf("start_hint = %q, want %q", caps.StartHint, "ollama serve")
+	}
+	for _, raw := range []string{"", "   ", "not-json", "{"} {
+		if got := ParseCapabilities(raw); got != (Capabilities{}) {
+			t.Fatalf("ParseCapabilities(%q) = %+v, want zero value", raw, got)
+		}
+	}
 }

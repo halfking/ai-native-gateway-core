@@ -116,7 +116,7 @@ function countOccurrences(haystack: string, needle: string): number {
 
 /* ── 夹具：逐字照抄后端 ─────────────────────────────────────────────── */
 
-/** 正常信封（types.go:42-72 的 Response + Metadata）。★ 不带 degraded 键（omitempty）。 */
+/** 正常信封（admin/dashboardapi/types.go:42-72 的 Response + Metadata）。★ 不带 degraded 键（omitempty）。 */
 function envelope(data: unknown, metadata: Record<string, unknown> = {}) {
   return {
     success: true,
@@ -553,7 +553,7 @@ describe('DashboardOpsView ④⑤ drill 的条件键与 days 口径', () => {
 
   it('★ drill 的 days 是**独立**输入框，越界回显钳位到 90（不是回落）', async () => {
     // ⚠️ drillDays 与顶部 days 是两个独立 ref：board/error-drill 走 clamp 口径
-    //   （admin/dashboard_board.go:204-213），信封族走静默回落（types.go:119-148）。
+    //   （admin/dashboard_board.go:204-213），信封族走静默回落（admin/dashboardapi/types.go:119-148）。
     //   两者**不可**联动，也不可共用一个回显。
     const w = await mountView()
     // drill 段内三个输入：kind / dimension / days（第 3 个）
