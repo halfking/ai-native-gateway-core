@@ -1,0 +1,29 @@
+# ★ 分发器叶子登记册（★ C15 ★）★★
+# ★ 格式：★ dispatcher<TAB>leafA<TAB>leafB<TAB>path ★★★
+# ★ 每一行登记一对「★ 能被某条路径**区分开**」的兄弟叶子 ★★★
+# ★ path 是「★ 见证路径 ★」（★ 在它下面 leafA 被调到、★ leafB 没被调到 ★）★★
+# ★ 键**不含行号**（★ L177 纪律 ★）⇒ ★ 别的改动**不会**让本表过期 ★★
+# ★ ★ 少了一行 ⇒ 门红（★ 请补上、★ 或确认这对叶子已不再可区分 ★）★
+#
+# ★ ★★ **★ 登记口径（★ L303 轮实测 ★）★★ ★：
+# ★ ★ 每一行都对应**全仓 24 个多叶子分发器**里的一个、★ 且**实测**可区分 ★
+# ★ ★ （★ 实测可区分的分发器 **12** 个、★ 另 **12** 个的分支按 **method** 而非 path 分 ★
+# ★ ★   ⇒ ★ 它们在「★ 只给路径 ★」的口径下**分不开**、★ **刻意不登记** ★）★★
+# ★ ★ 见证路径都是**前端真实调用的路径**（★ 或 Go 的注册路径 ★）★★
+# ★ ★ ★ **★ 关于路径里的 `${id}`（★ 重要 ★）★★ ★：
+# ★ ★ ★   ★ 前端用 **TS 模板字符串** ⇒ ★ 源码里写的是 `` `/api/proxy/nodes/${id}` `` ★
+# ★ ★ ★   ★ ⇒ ★ 登记册**逐字抄前端形态**（★ `${id}`、★ **不是** `$${id}` ★）★★
+# ★ ★ ★   ★ （★ `$${id}` 是「★ 字面美元号 ＋ 插值 ★」的合写、★ **前端全仓没有这种形态** ★）★★
+# ★ ★ ★   ★ ⇒ ★ 而 `$${id}` 会被 `stripQueryTemplate` **误切**成「★ 字面 `$` ★」（★ L303 轮修掉的真缺陷 ★）★★
+HandleDefaultRoutingItem	listDefaultRoutingAudit	updateDefaultRouting	/api/admin/auto-route/defaults/audit
+handleLogs	handleSessionSummary	handleSessionSummaryToMemora	/api/logs/session-summary
+handleModelIntegrity	handleModelIntegrityFingerprintDrift	handleModelIntegrityList	/api/admin/model-integrity/fingerprint-drift
+handleModelNameMapping	createModelNameMapping	deleteModelNameMapping	/api/models/name-mapping
+handleModulesRouter	handleModulesConfig	handleModulesGet	/api/admin/modules/${key}/config
+handleProviders	createProvider	deleteProvider	/api/providers/
+handleProxyNodes	deleteProxyNode	handleProxyNodeRegionBan	/api/proxy/nodes/${id}
+handleProxySubscriptions	deleteProxySubscription	handleProxySubscriptionsRoot	/api/proxy/subscriptions/1
+handleRoutingOverrideItem	deleteRoutingOverride	handleRoutingOverridesAudit	/api/admin/routing/overrides/7
+handleSub	deleteWorkType	listL1TaskTypes	/api/admin/work-types/a
+handleTenants	createTenant	getTenant	/api/admin/tenants
+handleUsers	createUser	deleteUser	/api/users

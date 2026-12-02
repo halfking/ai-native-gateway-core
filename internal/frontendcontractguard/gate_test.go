@@ -181,6 +181,13 @@ var contractFiles = []string{
 	"web/src/api/node-health.ts",
 	"web/src/api/session.ts",
 	"web/src/api/tenants.ts",
+	// ★ L303 轮扩面涉及的文件（★ 负控的临时仓也要能读到它们 ★）
+	// ★ ★★ **为什么这一条要 ★**：★
+	//	★ `web/src/api/integrity.ts` ＝ 桌面端的**三条** model-integrity 声明 ★
+	//	  ★ （★ `GetModelIntegrityResponse`／★ `GetModelIntegritySummaryResponse`／★ `GetModelIntegrityDriftResponse` ★）★
+	//	★ ⇒ ★ 而它们的 Go 侧**四叶子分发器**（★ `admin/model_integrity.go` ★）**已在 L231 轮那组里** ★
+	//	★ ⇒ ★ ⇒ ★ 缺这一条 ⇒ ★ 负控的临时仓里**读不到前端声明** ⇒ ★ **假红** ★
+	"web/src/api/integrity.ts",
 }
 
 // tempRepo 造一个只含本门所需文件的临时仓（★ 供负控改坏 ★）。
