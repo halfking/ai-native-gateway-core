@@ -307,8 +307,9 @@ func TestUpdateUser_TenantAdminCannotGrantSuperAdmin(t *testing.T) {
 }
 
 // ★ 2026-11-28 审计轮回归：只改 roles 数组（不改 role）也必须先查目标用户的
-//   租户与当前主角色（修复前 super_admin 只改 roles 时 targetRole 恒空 ⇒
-//   归一化没有主角色可前置、成员校验没有租户可判）。
+//
+//	租户与当前主角色（修复前 super_admin 只改 roles 时 targetRole 恒空 ⇒
+//	归一化没有主角色可前置、成员校验没有租户可判）。
 func TestUpdateUser_RolesOnlyPerformsTargetLookup(t *testing.T) {
 	h, mock := newUsersHandler(t)
 	defer mock.Close()
@@ -343,9 +344,10 @@ func TestUpdateUser_RolesOnlyPerformsTargetLookup(t *testing.T) {
 }
 
 // ★ 2026-11-28 审计轮回归：同请求改 role + roles 时归一化必须用**新**主角色
-//   前置（修复前用旧主角色 ⇒ roles[0]=旧主角色、旧角色残留数组，违反
-//   Roles[0]=主角色 契约）。当前主角色 user，请求 role=tenant_admin +
-//   roles=["user","tenant_admin"] ⇒ 期望库中 roles=["tenant_admin","user"]。
+//
+//	前置（修复前用旧主角色 ⇒ roles[0]=旧主角色、旧角色残留数组，违反
+//	Roles[0]=主角色 契约）。当前主角色 user，请求 role=tenant_admin +
+//	roles=["user","tenant_admin"] ⇒ 期望库中 roles=["tenant_admin","user"]。
 func TestUpdateUser_RoleAndRolesUsesNewPrimaryFirst(t *testing.T) {
 	h, mock := newUsersHandler(t)
 	defer mock.Close()
