@@ -524,6 +524,14 @@ func TestIntegration_OrgSharedByMultipleUsers(t *testing.T) {
 	}
 
 	assert.False(t, shouldAllow, "org precheck should reject user2 (org balance=400, estimated=500, limit=0, policy=block)")
+
+	// ★ ★★ **★ 而【用户层是【按用户】记的】★★（★ 这一条原本【没断言】、★ 而 `user2ID` 也因此
+	//   ★ 变成【声明了却没用】⇒ ★ ⇒ **`go vet` 报「declared and not used」⇒ ★ ⇒ 整个 maas 包的
+	//   ★ 测试【编译不过】**（★ 而那正是上一轮「完整交付」的真实状态 ★）★★
+	//   ★ ⇒ ★ ⇒ **⇒ 补上这条断言：★ 用户1的消耗**不许**动用户2的钱包 ★★（★ 层级隔离 ★）
+	user2Balance := env.GetBalance(t, "user", user2ID)
+	assert.Equal(t, int64(10000), user2Balance,
+		"user2 wallet must be untouched by user1's spend (★ 用户层按用户记 ★)")
 }
 
 // ═════════════════════════════════════════════════════════════

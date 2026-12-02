@@ -150,7 +150,13 @@ func TestTokenPlanEngine_Calculate(t *testing.T) {
 			assert.Equal(t, "base_fee", result.Breakdown[0].Category)
 
 			if tt.wantOverageAmount > 0 {
-				assert.Equal(t, 3, len(result.Breakdown), "should have overage line item")
+				// ★ ★★ **★ 而【这里用 `require` 而不是 `assert`】★★
+				//   ★ 根因：★ 原来用 `assert.Equal(t, 3, len(...))` ⇒ ★ ⇒ **断言失败【不中断】** ★
+				//   ★ ⇒ ★ ⇒ 下一行直接 `result.Breakdown[2]` ⇒ ★ ⇒ **越界 panic** ★
+				//   ★ ⇒ ★ ⇒ 而【一个 panic 会把【整个包】的测试结果全部吞掉】⇒ ★ ⇒
+				//   ★ ⇒ ★ ⇒ **后面那些测试根本没跑、★ 而报告上只看到一句 panic** ★
+				//   ★ ⇒ ★ ⇒ **⇒ 故：★ 用 `require.Len`（★ 失败即停在这个用例 ★）★★
+				require.Len(t, result.Breakdown, 3, "should have overage line item")
 				assert.Equal(t, "overage", result.Breakdown[2].Category)
 			}
 		})

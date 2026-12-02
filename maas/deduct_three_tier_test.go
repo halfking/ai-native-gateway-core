@@ -386,6 +386,13 @@ func TestDeductThreeTier_Idempotency(t *testing.T) {
 	orgBal1 := getWalletBalance(t, pool, "org", orgID)
 	userBal1 := getWalletBalance(t, pool, "user", userID)
 
+	// ★ ★★ **★ 而【这三个读数原本【只读不断言】】★★（★ ⇒ ★ ⇒ `go vet` 报「declared and not
+	//   ★ used」⇒ ★ ⇒ **整个 maas 包的测试【编译不过】** ★）⇒ ★ ⇒ **⇒ 补上断言** ★★
+	//   ★ 语义：★ 一次 200 的扣费 ⇒ ★ 三级【各减 200】（★ 初始 10000／5000／1000 ★）★★
+	assert.Equal(t, int64(9800), tenantBal1, "tenant wallet deducted by credits")
+	assert.Equal(t, int64(4800), orgBal1, "org wallet deducted by credits")
+	assert.Equal(t, int64(800), userBal1, "user wallet deducted by credits")
+
 	// 第二次扣费（相同 request_id）
 	// 注意：实际的幂等性检查在 DeductCreditsWithDetail 中
 	// 这里测试的是如果重复扣费，余额不应该再次减少
@@ -492,8 +499,17 @@ func TestDeductThreeTier_ConcurrentSameUser(t *testing.T) {
 
 	// 验证用户余额正确
 	userBalance := getWalletBalance(t, pool, "user", userID)
-	expectedBalance := 10000 - (concurrency * creditsPerReq)
+	expectedBalance := int64(10000) - (int64(concurrency) * creditsPerReq)
 	assert.Equal(t, expectedBalance, userBalance, "user balance should reflect all concurrent deductions")
+
+	// ★ ★★ **★ 而【组织层也要一起验】★★（★ 原来 `orgID` 只声明没用 ⇒ ★ ⇒ `go vet` 报
+	//   ★ 「declared and not used」⇒ ★ ⇒ **整个 maas 包的测试编译不过** ★）
+	//   ★ 语义：★ **并发扣费不许丢更新** ⇒ ★ ⇒ 组织层余额必须【恰好】少 10×100（★ 不是"少了一些" ★）★★
+	//   ★ ⇒ ★ ⇒ 这条断言正是【并发安全】的真正证据（★ 少扣/多扣/丢更新都会红 ★）★★
+	orgBalance := getWalletBalance(t, pool, "org", orgID)
+	expectedOrgBalance := int64(50000) - (int64(concurrency) * creditsPerReq)
+	assert.Equal(t, expectedOrgBalance, orgBalance,
+		"org balance must reflect ALL concurrent deductions (★ 不许丢更新 ★)")
 }
 
 // ═════════════════════════════════════════════════════════════
@@ -570,8 +586,18 @@ func TestDeductThreeTier_ConcurrentSameOrg(t *testing.T) {
 
 	// 验证组织余额正确（两个用户共享）
 	orgBalance := getWalletBalance(t, pool, "org", orgID)
-	expectedOrgBalance := 50000 - (concurrency * 2 * creditsPerReq)
+	expectedOrgBalance := int64(50000) - (int64(concurrency) * 2 * creditsPerReq)
 	assert.Equal(t, expectedOrgBalance, orgBalance, "org balance should reflect both users' deductions")
+
+	// ★ ★★ **★ 而【两个用户各自的用户层也要验】★★（★ 原来 `user1ID` 只声明没用 ⇒ ★ ⇒
+	//   ★ `go vet` 报「declared and not used」⇒ ★ ⇒ **整个 maas 包的测试编译不过** ★）
+	//   ★ 语义：★ **组织层共享、★ 用户层各算各的** ⇒ ★ ⇒ 用户1 只被自己那 5 笔扣、
+	//   ★ ⇒ 用户2 也只被自己那 5 笔扣 ⇒ ★ ⇒ **两边都应当是 10000 − 5×100** ★★
+	user1Balance := getWalletBalance(t, pool, "user", user1ID)
+	user2Balance := getWalletBalance(t, pool, "user", user2ID)
+	expectedUserBalance := int64(10000) - (int64(concurrency) * creditsPerReq)
+	assert.Equal(t, expectedUserBalance, user1Balance, "user1 wallet reflects only user1's deductions")
+	assert.Equal(t, expectedUserBalance, user2Balance, "user2 wallet reflects only user2's deductions")
 }
 
 // ═════════════════════════════════════════════════════════════
@@ -643,4 +669,16 @@ func TestDeductThreeTier_LockOrdering(t *testing.T) {
 
 	// 如果没有超时，说明没有死锁
 	assert.Equal(t, concurrency*2, completed, "all operations completed without deadlock")
+
+	// ★ ★★ **★ 而【没死锁之后、★ 还得看【余额对不对】】★★（★ 原来 `user1ID` 只声明没用 ⇒ ★ ⇒
+	//   ★ `go vet` 报「declared and not used」⇒ ★ ⇒ **整个 maas 包的测试编译不过** ★）
+	//   ★ 语义：★ 【没死锁】只说明【没有互相等死】、★ **不说明【扣对了】** ⇒ ★ ⇒
+	//   ★ ⇒ ★ 所以补上余额断言：★ 两个用户【各自】只被自己那 5 笔扣（★ 10000 − 5×100 ★）★★
+	user1Balance := getWalletBalance(t, pool, "user", user1ID)
+	user2Balance := getWalletBalance(t, pool, "user", user2ID)
+	expectedUserBalance := int64(10000) - (int64(concurrency) * 100)
+	assert.Equal(t, expectedUserBalance, user1Balance,
+		"user1 wallet reflects exactly user1's 5 deductions (★ 没死锁 ≠ 扣对了 ★)")
+	assert.Equal(t, expectedUserBalance, user2Balance,
+		"user2 wallet reflects exactly user2's 5 deductions (★ 没死锁 ≠ 扣对了 ★)")
 }
