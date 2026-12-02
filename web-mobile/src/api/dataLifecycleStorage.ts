@@ -189,7 +189,7 @@ import { STORAGE_TABLES_LIMIT_DEFAULT, STORAGE_TABLES_LIMIT_MAX } from './dataLi
  *      ⇒ ★★ 两条子路径（`Query` 失败 `:432-434` / `rows.Err()` `:455-457`）**文案逐字相同**
  *        ⇒ 客户端**不可区分**。
  *      ⇒ ★ 方法不是 GET ⇒ 405 `{"error":{"detail":"method not allowed"}}`（`:132-135` / `:201-204`）。
- *      ⇒ ★ `writeJSON` 的 marshal 兜底体（`handler.go:1487`）也是同一嵌套形状
+ *      ⇒ ★ `writeJSON` 的 marshal 兜底体（`admin/handler.go:1487`）也是同一嵌套形状
  *        （`{"error":{"detail":"json marshal failed"}}`）。
  *
  * (13) ★★★★ `tables` 是恒数组；**行扫描失败静默跳过** ⇒ `total_bytes` 恒等于**留存行之和**。
@@ -464,7 +464,7 @@ export function humanBytesGo(n: number): string {
 
 // ── fetch ───────────────────────────────────────────────────────────────────
 
-/** GET `/api/admin/data-lifecycle/storage`（`handler.go:982`，admin 档）。 */
+/** GET `/api/admin/data-lifecycle/storage`（`admin/handler.go:982`，admin 档）。 */
 export function fetchStorageOverview(options?: RequestOptions): Promise<StorageOverview> {
   return req<unknown>('GET', '/api/admin/data-lifecycle/storage', undefined, options).then(
     unwrapStorageOverview,
@@ -472,7 +472,7 @@ export function fetchStorageOverview(options?: RequestOptions): Promise<StorageO
 }
 
 /**
- * GET `/api/admin/data-lifecycle/storage/tables`（`handler.go:983`，admin 档）的**强校验**版。
+ * GET `/api/admin/data-lifecycle/storage/tables`（`admin/handler.go:983`，admin 档）的**强校验**版。
  *
  * ★ 既有 `dataLifecycle.ts` 的 `fetchStorageTableSizes` 走 `req<T>` 直接信任响应；
  *   本函数额外做形状校验（十键逐项 + 类型），形状不符**抛错**而不是把坏数据交给 UI。

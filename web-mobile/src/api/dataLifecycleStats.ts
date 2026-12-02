@@ -4,10 +4,10 @@ import { req, type RequestOptions } from './client'
  * dataLifecycleStats.ts — 数据生命周期面的四条**只读**端点
  * （2026-10-08，第六十六批）。
  *
- * GET /api/admin/data-lifecycle/stats       （handler.go:960，admin 档）
- * GET /api/admin/data-lifecycle/metrics     （handler.go:962，admin 档）
- * GET /api/admin/data-lifecycle/jobs        （handler.go:979，admin 档）
- * GET /api/admin/data-lifecycle/blobs/top   （handler.go:994，admin 档）
+ * GET /api/admin/data-lifecycle/stats       （admin/handler.go:960，admin 档）
+ * GET /api/admin/data-lifecycle/metrics     （admin/handler.go:962，admin 档）
+ * GET /api/admin/data-lifecycle/jobs        （admin/handler.go:979，admin 档）
+ * GET /api/admin/data-lifecycle/blobs/top   （admin/handler.go:994，admin 档）
  *
  * ★ 与既有 `api/dataLifecycle.ts` **不重叠**：那个模块只覆盖
  * `storage/tables` 与 `partitions` 两条，本模块是另外四条。
@@ -17,7 +17,7 @@ import { req, type RequestOptions } from './client'
  * `action ∈ {trim, archive, delete}` 且走 POST）、`POST /blobs/cleanup/*`、
  * `/partitions/*`、`/hot/promote` 全部不碰。同族里
  * `partitions/archive` 起、`hot/*`、`storage/tables/vacuum*|reindex` 是
- * `h.superAdmin` 档（handler.go:963-978），而本模块这四条是 `admin` 档 ——
+ * `h.superAdmin` 档（admin/handler.go:963-978），而本模块这四条是 `admin` 档 ——
  * **同前缀下混着两档，不能按前缀判权限**。
  *
  * ## ★★★★★ 本族最要紧的五件事
@@ -25,7 +25,7 @@ import { req, type RequestOptions } from './client'
  * (1) ★★★★ **`metrics` 完全不做租户隔离，而注册是 `admin` 档。**
  *      `data_lifecycle_metrics.go:3-11` 的文件头注释写着
  *      「Currently the endpoint is super-admin only and the SQL is left unscoped」，
- *      但注册处是 `admin(...)`（handler.go:962）⇒ **tenant_admin 实际能调**，
+ *      但注册处是 `admin(...)`（admin/handler.go:962）⇒ **tenant_admin 实际能调**，
  *      而 SQL 是 `FROM request_logs` **无 WHERE**（:63）
  *      ⇒ 它讲的是**整表**，不是本租户。
  *      与此同时 `stats`（:57-63）和 `blobs/top`（:91-97）都做了

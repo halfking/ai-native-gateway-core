@@ -12,12 +12,12 @@ import { req, type RequestOptions } from './client'
  *   ⇒ ★★ **注释与代码不符会直接误导下一个人去查不存在的路由** ★★
  *   ⇒ ★★ 且 legacy 那套是一代旧实现（★ 取数源是 `usage_ledger` 直查 ★，
  *      v2 走 `request_metrics_projection` 投影 ★）⇒ ★★ **两代形状不可混用** ★★
- *   ⇒ ★★ 顺带去掉原文的行号锚 `handler.go:1332`（★ 行号会漂 ★）★★。
+ *   ⇒ ★★ 顺带去掉原文的行号锚 `admin/handler.go:1332`（★ 行号会漂 ★）★★。
  *
  * ⚠️⚠️⚠️ ★★★★★★ **本条已于 2026-10-14（第一百二十二批）整体订正。**
  *
  *   **原文（两处错）**：
- *   ① 行号写 `handler.go:1267` ⇒ 实为 `:1297`（批 153 收口），12h-audit 20261017 轮再漂至 **`:1332`**（
+ *   ① 行号写 `admin/handler.go:1267` ⇒ 实为 `:1297`（批 153 收口），12h-audit 20261017 轮再漂至 **`:1332`**（
  *      `:1267` 其实是 `if h.errorsTrendHandlers == nil {`，与本族毫无关系）；
  *   ② 「三条都挂在 `h.admin(h.HandleUsageAdmin)` 这个前缀子路由上
  *      ⇒ tenant_admin 可用 ⇒ **抽屉席不设 `requiresRole`**」。
