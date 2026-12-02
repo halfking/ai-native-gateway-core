@@ -3,6 +3,7 @@ package localservice
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -303,7 +304,7 @@ func testCatalog() *Catalog {
 	}
 	return &Catalog{
 		entries:       []CatalogEntry{entry},
-		byHostingType: map[string]CatalogEntry{KindOllama: entry},
+		byHostingType: map[string][]CatalogEntry{KindOllama: {entry}},
 		byCode:        map[string]CatalogEntry{"ollama": entry},
 	}
 }
@@ -343,5 +344,110 @@ func TestParseCapabilities(t *testing.T) {
 		if got := ParseCapabilities(raw); got != (Capabilities{}) {
 			t.Fatalf("ParseCapabilities(%q) = %+v, want zero value", raw, got)
 		}
+	}
+}
+
+// TestCatalogByKindAndPortPicksWhisperTier —— ★ 同一 hosting_type 的**多档**
+// 必须**按端口**区分 ★
+//
+// ★ 为什么需要它（★ 2026-12-02 第 159 轮实测 ★）：★ 目录里 whisper.cpp 有
+//
+//	两档（★ whisper-cpp 快速档 8081 ＋ whisper-cpp-large 高精档 8082 ★）
+//	⇒ ★ 只按 kind 匹配会**分不清是哪一档** ⇒ ★ 而 whisper.cpp 自己**不报**
+//	它加载了哪个模型 ⇒ ★ **端口就是唯一的档位线索** ★
+//
+// ★ 口径三档：★ ① 端口对上 ⇒ 取那档 ｜ ② 端口对不上、但该 kind 只有一档 ⇒
+//
+//	取那一档 ｜ ③ 端口对不上、且多档 ⇒ **认不出来**（★ 不瞎选 ★ ——
+//	否则会把「跑在 9999 的 whisper.cpp」登记成快速档、★ 而它的模型清单是
+//	目录里写死的 ⇒ ★ **那是在撒谎** ★）★★
+func TestCatalogByKindAndPortPicksWhisperTier(t *testing.T) {
+	fast := CatalogEntry{
+		Code:            "whisper-cpp",
+		HostingType:     "whisper.cpp",
+		DefaultPort:     8081,
+		BaseURLTemplate: "http://{host}:{port}",
+	}
+	large := CatalogEntry{
+		Code:            "whisper-cpp-large",
+		HostingType:     "whisper.cpp",
+		DefaultPort:     8082,
+		BaseURLTemplate: "http://{host}:{port}",
+	}
+	cat := &Catalog{
+		entries:       []CatalogEntry{fast, large},
+		byHostingType: map[string][]CatalogEntry{"whisper.cpp": {fast, large}},
+		byCode:        map[string]CatalogEntry{"whisper-cpp": fast, "whisper-cpp-large": large},
+	}
+
+	if e, ok := cat.ByKindAndPort("whisper.cpp", 8081); !ok || e.Code != "whisper-cpp" {
+		t.Errorf("端口 8081 ⇒ 取到 %q（ok=%v），want whisper-cpp", e.Code, ok)
+	}
+	if e, ok := cat.ByKindAndPort("whisper.cpp", 8082); !ok || e.Code != "whisper-cpp-large" {
+		t.Errorf("端口 8082 ⇒ 取到 %q（ok=%v），want whisper-cpp-large", e.Code, ok)
+	}
+	if e, ok := cat.ByKindAndPort("whisper.cpp", 9999); ok {
+		t.Errorf("端口 9999 ⇒ 取到 %q，★ 多档时端口对不上**必须认不出来** ★", e.Code)
+	}
+
+	// 单档运行时跑在非默认端口上 ⇒ 仍应取到那一档（★ 口径② ★）。
+	single := CatalogEntry{Code: "ollama", HostingType: "ollama", DefaultPort: 11434}
+	cat1 := &Catalog{
+		entries:       []CatalogEntry{single},
+		byHostingType: map[string][]CatalogEntry{"ollama": {single}},
+		byCode:        map[string]CatalogEntry{"ollama": single},
+	}
+	if e, ok := cat1.ByKindAndPort("ollama", 11435); !ok || e.Code != "ollama" {
+		t.Errorf("单档 + 端口 11435 ⇒ 取到 %q（ok=%v），want ollama", e.Code, ok)
+	}
+}
+
+// TestLocalBaseURLForUsesCatalogTemplate —— ★ base_url 一律**按目录模板**渲染 ★
+//
+// ★ 为什么需要它（★ 2026-12-02 第 159 轮实测 ★）：★ whisper.cpp 的端点是
+//
+//	`/inference`（★ **不带 /v1** ★）⇒ ★ 若按「root + /v1」拼、★ 会造出一个
+//	它**根本不说**的地址（★ 同 L275／L276 轮那个 `{host}:{port}` 模板残留是
+//	同一类病 ★）⇒ ★ ⇒ ★ 目录是**真源** ★
+func TestLocalBaseURLForUsesCatalogTemplate(t *testing.T) {
+	whisper := CatalogEntry{
+		Code:            "whisper-cpp-large",
+		BaseURLTemplate: "http://{host}:{port}",
+	}
+	got := localBaseURLFor(whisper, Service{
+		Kind:    "whisper.cpp",
+		RootURL: "http://host.docker.internal:8082",
+		Host:    "host.docker.internal",
+		Port:    8082,
+	})
+	if got != "http://host.docker.internal:8082" {
+		t.Errorf("whisper.cpp 的 base_url = %q，want http://host.docker.internal:8082（★ 不带 /v1 ★）", got)
+	}
+	if strings.Contains(got, "/v1") {
+		t.Errorf("base_url = %q，★ whisper.cpp 不说 OpenAI 兼容面 ⇒ 不许带 /v1 ★", got)
+	}
+
+	ollama := CatalogEntry{
+		Code:            "ollama",
+		BaseURLTemplate: "http://{host}:{port}/v1",
+	}
+	got = localBaseURLFor(ollama, Service{
+		Kind:    "ollama",
+		RootURL: "http://host.docker.internal:11434",
+		Host:    "host.docker.internal",
+		Port:    11434,
+	})
+	if got != "http://host.docker.internal:11434/v1" {
+		t.Errorf("ollama 的 base_url = %q，want http://host.docker.internal:11434/v1", got)
+	}
+
+	// 目录没给模板 ⇒ 退回探测面的 base_url（★ 老口径不回归 ★）。
+	got = localBaseURLFor(CatalogEntry{Code: "x"}, Service{
+		Kind:    "x",
+		RootURL: "http://127.0.0.1:1234",
+		BaseURL: "http://127.0.0.1:1234/v1",
+	})
+	if got != "http://127.0.0.1:1234/v1" {
+		t.Errorf("无模板时的 base_url = %q，want http://127.0.0.1:1234/v1", got)
 	}
 }

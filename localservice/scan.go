@@ -49,6 +49,17 @@ type Options struct {
 	Ports []int
 	// Endpoints 是显式候选端点（追加，不替换）。
 	Endpoints []Endpoint
+	// Tiers 是「同一 kind 的多档端口」（★ key＝hosting_type、★ value＝该档位的
+	// 端口列表 ★）—— ★ 来自 provider_catalog ★
+	//
+	// ★ 为什么需要它（★ 2026-12-02 第 159 轮实测 ★）：★ 宿主机上 **8081 与
+	//   8082 各跑着一个 whisper.cpp server**（★ 正好是目录里的快速档与高精档 ★）
+	//   ⇒ ★ 若按 kind 归并（★ 老口径 ★）⇒ **高精档那台会被整个丢掉** ⇒ ★
+	//   而两档是**两个供应商**（★ whisper-cpp ＋ whisper-cpp-large ★）⇒ ★
+	//   ⇒ ★ 归并键必须细到**档位** ★
+	//
+	// ★ nil ⇒ 退回「按 kind 归并」（★ 老行为 ★）
+	Tiers map[string][]int
 	// MaxConcurrent 限制并发探测数（0 ⇒ 默认 8）。
 	MaxConcurrent int
 }
@@ -125,7 +136,14 @@ func (s *Scanner) Scan(ctx context.Context) ScanReport {
 			}
 			svc := res.Service
 			svc.Host, svc.Port = ep.Host, ep.Port
-			svc.BaseURL = root + "/v1"
+			// ★ BaseURL **由 Probe 决定**（★ 谁的 Service 谁填 ★）：
+			//
+			//	有 OpenAI 兼容面的服务 ⇒ root + "/v1"（★ Probe 已填 ★）
+			//	没有的（★ whisper.cpp：/inference 方言 ★）⇒ **留空**
+			//	  ⇒ ★ 它的 base_url 由目录模板给（★ register.go ★）
+			//
+			// ★ 以前这里是**无条件** root + "/v1" ⇒ ★ 会给 whisper.cpp 造出
+			//   一个它**根本不说**的 OpenAI 兼容地址（★ 带 /v1 ★）★★
 			results[i] = result{
 				attempt: ProbeAttempt{Root: root, Recognized: true, Kind: svc.Kind, Models: len(svc.Models)},
 				service: svc,
@@ -135,6 +153,9 @@ func (s *Scanner) Scan(ctx context.Context) ScanReport {
 	wg.Wait()
 
 	// 归并：同一 kind 只保留优先级最高的一个端点。
+	//
+	// ★ 但**多档运行时**（★ whisper.cpp 的 8081／8082 ★）必须**按档位**归并：
+	//   两档是**两个供应商** ⇒ ★ 合成一个就等于**丢掉一档** ★
 	best := map[string]int{}
 	for i, r := range results {
 		report.Attempts = append(report.Attempts, r.attempt)
@@ -142,9 +163,10 @@ func (s *Scanner) Scan(ctx context.Context) ScanReport {
 			continue
 		}
 		kind := r.service.Kind
-		cur, ok := best[kind]
+		key := tierKey(kind, r.service.Port, s.opts.Tiers)
+		cur, ok := best[key]
 		if !ok || betterEndpoint(r.service, results[cur].service) {
-			best[kind] = i
+			best[key] = i
 		}
 	}
 	for _, idx := range best {
@@ -156,6 +178,28 @@ func (s *Scanner) Scan(ctx context.Context) ScanReport {
 	}
 	sortServices(report.Services)
 	return report
+}
+
+// tierKey 给扫描结果算归并键。
+//
+// ★ 口径：★ 该 kind 在目录里登记了**多档**、★ 且这个端口**正是某一档** ★
+//
+//	⇒ ⇒ 键细到「kind｜端口」（★ 两档各留各的 ★）
+//
+// 　　否则 ⇒ 键就是 kind（★ 老行为：★ 同一 kind 的多个端口**合成一个** ★
+// 　　　—— ★ 那是单档运行时的既有语义（★ 防止两个 ollama 实例互相覆盖
+// 　　　 base_url ★）★）
+//
+// ★ 为什么不用「端口一定不是默认端口就合并」这种推断（★ 不用猜 ★）：
+//
+//	档位信息**来自目录**（★ provider_catalog ★）⇒ ★ 有就是有、★ 没有就没有 ★
+func tierKey(kind string, port int, tiers map[string][]int) string {
+	for _, p := range tiers[kind] {
+		if p == port {
+			return kind + "|" + strconv.Itoa(port)
+		}
+	}
+	return kind
 }
 
 // betterEndpoint 判断 a 是否比 b 更该被选中（主机优先级优先，其次端口小者）。

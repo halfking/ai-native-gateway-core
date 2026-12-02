@@ -59,6 +59,16 @@ const (
 	// ★ 它**没有**独有的原生路径（★ 实测 /props、/version、/api/v0/models、
 	//   /api/tags 全 404 ★）⇒ ★ 靠载荷自报认出（★ 见 `Runtime.PayloadOwner` ★）。
 	KindMacosSay = "macos-say"
+	// KindWhisperCPP —— whisper.cpp 的内置 server（★ 根页自报身份 ★）。
+	//
+	// ★ 它**既没有** OpenAI 兼容面（★ 实测 /v1/models、/models 全 404 ★）
+	//   **也没有**独有的原生路径（★ 它的 /health 谁都有、★ 不能当判据 ★）
+	//   ⇒ ★ 唯一的身份来源是**它自己的根页**：★ HTML `<title>` 写着
+	//   「Whisper.cpp Server」（★ 载荷自报级 ★）⇒ ★ 见 `Runtime.RootTitleMarker` ★。
+	//
+	// ★ 它的方言是 `/inference`（★ 不是 OpenAI 的 /v1/audio/transcriptions ★）
+	//   ⇒ ★ base_url **不带 /v1** ⇒ ★ 由目录模板给（★ 见 register.go ★）。
+	KindWhisperCPP = "whisper.cpp"
 	// KindOpenAICompat —— 认出是「OpenAI 兼容的本地推理服务」，但认不出具体家数。
 	//
 	// ★ 它**不参与注册**：provider_catalog 里没有对应的 kind='local' 条目 ⇒
@@ -95,6 +105,18 @@ type Runtime struct {
 	//   （★ 路径存在只说明「服务有这条路径」★）⇒ ★ 用它做判据、★
 	//   且排在路径判据**之前**（★ 见 probe.go 的 refineKind ★）
 	PayloadOwner string
+	// RootTitleMarker 是该运行时在**服务根页**的 HTML <title> 里自报的名字
+	// （★ 空 ⇒ 该运行时不靠根页自报 ★）。
+	//
+	// ★ 为什么要这一维（★ 2026-12-02 第 159 轮实测 ★）：★ 有些本地服务
+	//   **既没有** OpenAI 兼容面（★ whisper.cpp 的 /v1/models 404 ★）
+	//   **也没有**独有的原生路径（★ 它的 /health 谁都有、★ 不能当判据 ★）
+	//   ⇒ ★ 路径判据一条都判不出来 ★ ⇒ ★ 但它的根页**自报**「Whisper.cpp Server」
+	//   ⇒ ★ 标题自报是**载荷自报**级判据（★ 与 owned_by 同级 ★）
+	//
+	// ★ 只在「OpenAI 兼容面不可用」时启用（★ 见 probe.go 的 probeRootSelfReport ★）
+	//   ⇒ ★ 兼容面可用时**已经认得出家数**、★ 顺带还能拿到模型清单 ⇒ ★ 不抢戏 ★
+	RootTitleMarker string
 	// VersionPath 是取版本号的路径（可空）。
 	VersionPath string
 	// StartCommand 是**可机器化**的启动命令（可空 ⇒ 该运行时需人工启动）。
@@ -168,6 +190,30 @@ var runtimes = []Runtime{
 		DefaultPort:  8086,
 		PayloadOwner: "macos-say",
 		StartHint:    "python3 modelhub-tts-server.py --host 0.0.0.0 --port 8086",
+	},
+	{
+		// ★ whisper.cpp 内置 server（★ 排在本表末尾：★ 它的判据是**根页标题
+		//   自报**、★ 不靠路径 ⇒ ★ 只在「OpenAI 兼容面不可用」时启用 ★）。
+		//
+		// ★ 为什么必须有它（★ 2026-12-02 第 159 轮实测 ★）：★ 宿主机 :8082 上
+		//   **确实跑着**一个 whisper.cpp server（★ 根页逐字回
+		//   `<title>Whisper.cpp Server</title>` ★）⇒ ★ 而它的 /v1/models、
+		//   /models、/props、/slots、/api/tags、/api/v0/models **全 404** ★
+		//   ⇒ ★ 旧口径下扫描器把它判成「未识别的端口」⇒ ⇒ **正在跑的本地模型
+		//   服务在感知面上是隐形的** ★
+		//
+		// ★ 端口取 8081（★ 目录里 whisper-cpp 快速档的 default_port ★）；
+		//   同一 hosting_type 还有 8082（★ whisper-cpp-large 高精档 ★）
+		//   ⇒ ★ 两档**按端口**区分（★ 见 register.go 的 ByKindAndPort ★）。
+		//
+		// ★ StartCommand 留空：★ whisper-server 依赖**具体模型文件路径** ★
+		//   ⇒ ★ 写死一条命令就是**假自动化** ⇒ ★ 走「不可自动启动」分支、
+		//   并把目录里的 start_hint 回给操作者（★ 同 vLLM / llama.cpp 的处理 ★）。
+		Kind:            KindWhisperCPP,
+		DisplayName:     "whisper.cpp Server",
+		DefaultPort:     8081,
+		RootTitleMarker: "Whisper.cpp Server",
+		StartHint:       "whisper-server -m ggml-large-v3-turbo.bin --host 0.0.0.0 --port 8081 --language auto",
 	},
 }
 

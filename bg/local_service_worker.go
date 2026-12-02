@@ -230,7 +230,14 @@ func (w *LocalServiceWorker) runOnce(ctx context.Context) (found, registered, sk
 		return 0, 0, 0, err
 	}
 
-	opts := localservice.Options{Hosts: w.hosts, Ports: cat.Ports()}
+	opts := localservice.Options{
+		Hosts: w.hosts,
+		Ports: cat.Ports(),
+		// ★ 档位（★ 同一 kind 的多档端口 ★）⇒ ★ 扫描结果的归并键才细得到
+		// 「档」⇒ ★ 否则**高精档那台 whisper.cpp 会被整个丢掉**（★ 实测：
+		// 宿主机 8081／8082 各跑着一个 whisper.cpp ★）
+		Tiers: cat.Tiers(),
+	}
 	var report localservice.ScanReport
 	if w.scan != nil {
 		report = w.scan(ctx, opts.Hosts, opts.Ports)

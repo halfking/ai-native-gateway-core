@@ -197,6 +197,9 @@ func (h *Handler) scanLocalServices(ctx context.Context, cat *localservice.Catal
 	// 扫描端口自动跟上，不需要改 Go 代码。
 	if cat != nil {
 		opts.Ports = cat.Ports()
+		// ★ 档位（★ 同一 kind 的多档端口 ★）⇒ ★ 扫描结果按档位归并 ⇒
+		// ★ **多档本地服务不会被合并掉**（★ whisper.cpp 的 8081／8082 ★）
+		opts.Tiers = cat.Tiers()
 	}
 	// 单测注入面：假扫描器 ⇒ handler 编排逻辑可被钉住（不依赖本机跑着 ollama）。
 	if h.localServiceScan != nil {
