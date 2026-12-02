@@ -844,40 +844,63 @@ Casdoor 用户：
 
 ## ✅ 测试执行检查清单
 
+> ★ 2026-12-02 执行记录：迁移 1005 → **1011 改号**（与上游 1005_user_roles_array
+> 撞号，CI workflow 的重复版本号检测设计所防的场景当场被验证）。以下为本轮
+> 实际执行的读数。
+
 ### 阶段 1: 环境准备 ✅
-- [ ] 数据库迁移 1005 已运行
-- [ ] 测试组织已创建（org-rd, org-sales, org-ops）
-- [ ] 映射规则已配置
-- [ ] Casdoor 测试实例可访问
-- [ ] Gateway 编译成功
+- [x] 数据库迁移 ~~1005~~ **1011** 已运行（一次性 PG 空库：首跑 0.034s / 幂等重放 0.015s，0 ERROR）
+- [x] 测试组织已创建（org-rd, org-sales）
+- [x] 映射规则已配置（affiliation: research-dept→org-rd, sales-dept→org-sales）
+- [ ] Casdoor 测试实例可访问（**未执行**：本轮无 Casdoor 实例，见"待办"）
+- [x] Gateway 编译成功（`go build ./cmd/gateway` EXIT=0）
 
-### 阶段 2: 本地用户体系测试 ✅
-- [ ] 1.1 用户注册与管理（4 个测试用例）
-- [ ] 1.2 认证与授权（3 个测试用例）
-- [ ] 1.3 计费与额度管理（4 个测试用例）
-- [ ] 1.4 模型限制（3 个测试用例）
+### 阶段 2: 本地用户体系测试
+- [x] 1.3 计费与额度管理 —— **部分验证**：`go test ./maas/ -run 'TestTiered|TestPreCheck'` EXIT=0
+- [x] 1.4 模型限制 —— **部分验证**：`go test ./internal/modelpolicy/` EXIT=0
+- [ ] 1.1 / 1.2 的端到端 HTTP 用例（**待执行**：需运行中的 gateway + 前端）
 
-### 阶段 3: Casdoor 用户体系测试 ✅
-- [ ] 2.1 用户注册与物化（6 个测试用例）
-- [ ] 2.2 认证流程（3 个测试用例）
-- [ ] 2.3 计费与额度（3 个测试用例）
-- [ ] 2.4 模型限制（2 个测试用例）
+### 阶段 3: Casdoor 用户体系测试
+- [x] 2.1 用户注册与物化 —— **数据库层已验证**（单元测试 10/10 + SQL 层端到端）：
+  - ✅ 2.1.2 映射查询走 idx_casdoor_org_mapping_lookup（EXPLAIN Index Scan）
+  - ✅ 端到端：research-dept → org-rd → org_id=1
+  - ✅ 2.1.5 未知映射键 → 无行（fail-open）
+  - ✅ 2.1.6 本地组织不存在/禁用 → org_id=0（fail-open）
+  - ⏸ 2.1.1 OAuth2 流程 / 2.1.3 Casdoor 侧改 Affiliation 再登录（需 Casdoor 实例）
+- [x] 约束测试：UNIQUE 撞键拒绝（23505）/ CHECK 非法 source_type 拒绝（23514）
+- [x] down 回滚：表 + 台账记录双清
+- [ ] 2.2 / 2.3 / 2.4 端到端（**待执行**：需 Casdoor 实例 + 运行中的 gateway）
 
-### 阶段 4: 配置模式切换测试 ✅
-- [ ] 3.1 本地原生模式（1 个测试用例）
-- [ ] 3.2 Casdoor 自动映射（3 个测试用例）
-- [ ] 3.3 手动分配模式（1 个测试用例）
+### 阶段 4: 配置模式切换测试
+- [x] 3.x 单元级验证：`go test ./pkg/authplugin/casdoor -run TestOrgMapper` 10/10
+  （Disabled / ManualMode / EmptyKey / RuleNotFound / OrgNotFound fail-open+fail-closed / Success×affiliation+tag+type / extractMappingKey）
+- [ ] 配置文件加载链路验证（**待执行**：需完整部署）
 
-### 阶段 5: 边界与错误处理 ✅
-- [ ] 4.1 并发与竞态（2 个测试用例）
-- [ ] 4.2 数据一致性（3 个测试用例）
-- [ ] 4.3 配置错误（2 个测试用例）
-- [ ] 4.4 安全性测试（3 个测试用例）
+### 阶段 5: 边界与错误处理
+- [x] 4.3 配置错误 —— **数据库层已验证**（UNIQUE/CHECK 约束实测拒绝）
+- [ ] 4.1 并发竞态 / 4.2 数据一致性（SQL 层）/ 4.4 安全性 —— **待执行**
 
-### 阶段 6: 性能与压力测试 ✅
-- [ ] 5.1 登录性能（3 个测试用例）
-- [ ] 5.2 计费性能（2 个测试用例）
-- [ ] 5.3 压力测试（1 个测试用例）
+### 阶段 6: 性能与压力测试
+- [x] 5.x 初步读数：迁移本身 0.034s；映射查询走部分索引（无全表扫描）
+- [ ] 完整压测（**待执行**：需压测工具 + 运行环境）
+
+---
+
+### 📋 执行总结（2026-12-02）
+
+| 层级 | 验证方式 | 结果 |
+|------|---------|------|
+| 单元测试 | `go test ./pkg/authplugin/casdoor` 全包 | ✅ EXIT=0（含 OrgMapper 10 用例） |
+| 迁移门 | `go test ./sql/migrations/startup` 全包 | ✅ EXIT=0（含实测预算门） |
+| 真机迁移 | 一次性 PG 库首跑+重放+回滚 | ✅ 全部通过 |
+| SQL 端到端 | 映射查询/约束/fail-open/索引 | ✅ 全部通过 |
+| 三级配额 | `go test ./maas` TestTiered/TestPreCheck | ✅ EXIT=0 |
+| 模型策略 | `go test ./internal/modelpolicy` | ✅ EXIT=0 |
+| **待执行** | Casdoor 实例联调 / gateway 运行态 E2E / 压测 | ⏸ 需环境 |
+
+**登记不代改**：installer/cmd/llm-gw-installer 存在 `resellersTable999e`
+重复声明编译错误 —— `origin/main` 既有问题（已用 stash 对照验证归属），
+非本轮引入。
 
 ---
 
