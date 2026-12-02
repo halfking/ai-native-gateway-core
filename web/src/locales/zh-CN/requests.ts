@@ -56,7 +56,10 @@ export default {
       tokenSourceEstimated: '本地估算',
       // 2026-11-23: 用量趋势页六张排行卡片「点击 → 请求日志」的深链筛选标签。
       deepLink: {
-        clientModel: '客户端',
+        // ★ 2026-12-02: clientName = 客户端**身份**（zcode/go-client/pi/…）；
+        //   clientModel = 客户端请求的**模型名**（claude-sonnet-5-5/…）⇒ 两个维度。
+        clientName: '客户端',
+        clientModel: '客户端请求的模型',
         endUser: '终端用户',
         org: '组织',
         apiKey: 'API 密钥',

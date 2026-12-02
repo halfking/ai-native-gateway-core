@@ -92,10 +92,17 @@ const gwTaskFilter = ref('')
 //   ⇒ 「点击进去可以看到该维度的请求」此前**一次都没成立过**
 //   （后端当时也只有 model 一维真正实现了过滤 ⇒ 两头都缺）。
 //
-// ★ 用一个对象而不是五个 ref：增删维度只改一处，且「转发 / 计数 / chip / 清除」
+// ★ 用一个对象而不是若干 ref：增删维度只改一处，且「转发 / 计数 / chip / 清除」
 //   四处共用同一份状态 ⇒ 不会出现「chip 显示了但请求没带」这种半吊子。
 // ★ model 不在这里：它已有 ModelPicker 控件（可见、可清）⇒ 复用它。
+//
+// ★★ 2026-12-02 轮：新增 `client_name`（客户端**身份**）维度。
+//   缺陷：「Top 5 客户端」卡片点过来带的是 `client_model` ⇒ 而那列存的是
+//   **模型名** ⇒ ⇒ 点进来看到的是「按模型筛的请求」，与卡片语义**错位**。
+//   ⇒ 现在 `client_name` = 客户端身份（zcode / go-client / pi / …），
+//     `client_model` 保留（老链接 + 「按模型过滤请求」仍需要它）。
 const deepLinkFilters = ref<Record<string, string>>({
+  client_name: '',
   client_model: '',
   end_user_id: '',
   api_key_prefix: '',
@@ -342,6 +349,8 @@ const activeFilterCount = computed(() => {
 //   否则新键会被「死键」门判成没人用）。
 function deepLinkLabel(key: string): string {
   switch (key) {
+    case 'client_name':
+      return t('requests.list.filter.deepLink.clientName')
     case 'client_model':
       return t('requests.list.filter.deepLink.clientModel')
     case 'end_user_id':

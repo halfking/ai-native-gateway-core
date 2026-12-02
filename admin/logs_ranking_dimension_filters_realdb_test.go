@@ -66,27 +66,36 @@ func TestRankingDimensionFiltersOnRealDB(t *testing.T) {
 		  client_model     text,
 		  api_key_prefix   text,
 		  application_code text,
-		  task_type        text
+		  task_type        text,
+		  agent_name       text,
+		  client_profile   text,
+		  identity_hash    text
 		);
 		-- ① JSON 形态：两个**不同 session**、**同一 device_id**（现网真实形态）
 		INSERT INTO public.rl VALUES
-		  (1, now(), '{"device_id":"dev-A","account_uuid":"","session_id":"s1"}', 'cli-1', 'sk-aaa****', 'app-1', 'chat'),
-		  (2, now(), '{"device_id":"dev-A","account_uuid":"","session_id":"s2"}', 'cli-1', 'sk-aaa****', 'app-1', 'chat'),
-		  (3, now(), '{"device_id":"dev-B","account_uuid":"","session_id":"s3"}', 'cli-2', 'sk-bbb****', 'app-2', 'code'),
+		  (1, now(), '{"device_id":"dev-A","account_uuid":"","session_id":"s1"}', 'cli-1', 'sk-aaa****', 'app-1', 'chat', 'zcode', 'default', 'aaaabbbb'),
+		  (2, now(), '{"device_id":"dev-A","account_uuid":"","session_id":"s2"}', 'cli-1', 'sk-aaa****', 'app-1', 'chat', 'zcode', 'default', 'aaaabbbb'),
+		  (3, now(), '{"device_id":"dev-B","account_uuid":"","session_id":"s3"}', 'cli-2', 'sk-bbb****', 'app-2', 'code', 'go-client', NULL, 'ccccdddd'),
 		  -- ② anonymous 兜底
-		  (4, now(), 'anonymous', 'cli-1', 'sk-ccc****', 'app-1', 'chat'),
+		  (4, now(), 'anonymous', 'cli-1', 'sk-ccc****', 'app-1', 'chat', 'zcode', 'default', 'aaaabbbb'),
 		  -- ③ 纯 id
-		  (5, now(), 'user-admin', 'cli-3', 'sk-ddd****', 'app-3', 'agent'),
+		  (5, now(), 'user-admin', 'cli-3', 'sk-ddd****', 'app-3', 'agent', 'pi', NULL, 'eeeeffff'),
 		  -- ④ NULL（end_user_id / api_key_prefix）
-		  (6, now(), NULL, 'cli-3', NULL, 'app-3', 'agent'),
+		  (6, now(), NULL, 'cli-3', NULL, 'app-3', 'agent', 'pi', NULL, 'eeeeffff'),
 		  -- ⑤ 空串
-		  (7, now(), '', 'cli-3', 'sk-eee****', 'app-3', 'agent'),
+		  (7, now(), '', 'cli-3', 'sk-eee****', 'app-3', 'agent', 'pi', NULL, 'eeeeffff'),
 		  -- ⑥ JSON 但**没有 device_id** ⇒ 同样归 'unknown'
-		  (8, now(), '{"session_id":"s9"}', 'cli-4', 'sk-fff****', 'app-4', 'code'),
+		  (8, now(), '{"session_id":"s9"}', 'cli-4', 'sk-fff****', 'app-4', 'code', 'curl', NULL, '9999aaaa'),
 		  -- ⑦ 三个普通维度**全空串** ⇒ 归 'unknown'
-		  (9, now(), 'plain-user', '', '', '', ''),
+		  (9, now(), 'plain-user', '', '', '', '', NULL, 'default', NULL),
 		  -- ⑧ 三个普通维度**全 NULL** ⇒ 归 'unknown'
-		  (10, now(), 'plain-user2', NULL, NULL, NULL, NULL);
+		  (10, now(), 'plain-user2', NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+		  -- ⑨ ★ 客户端身份：agent_name 缺失 ⇒ 退到 client_profile（211 实测存在这种行）
+		  (11, now(), 'plain-user3', 'cli-5', 'sk-ggg****', 'app-5', 'code', NULL, 'default', NULL),
+		  -- ⑩ ★ 客户端身份：agent_name 与 client_profile 都缺 ⇒ 退到 identity_hash 前 8 位
+		  (12, now(), 'plain-user4', 'cli-6', 'sk-hhh****', 'app-6', 'code', NULL, NULL, 'bbbbcccc'),
+		  -- ⑪ ★ 三个都缺 ⇒ 归 'unknown'
+		  (13, now(), 'plain-user5', 'cli-7', 'sk-iii****', 'app-7', 'code', NULL, NULL, NULL);
 		ANALYZE public.rl;
 	`); err != nil {
 		t.Fatalf("建夹具失败: %v", err)
@@ -156,6 +165,9 @@ func TestRankingDimensionFiltersOnRealDB(t *testing.T) {
 		expr  string
 	}{
 		{"end_user_id", "end_user_id", userIdentityExpr},
+		// ★ 客户端**身份**（2026-12-02 轮）：排行侧按它分组、过滤侧按它匹配
+		//   ⇒ 「卡片上的条数 == 点进去看到的条数」这条不变式对它同样成立。
+		{"client_name", "client_name", clientIdentityExpr()},
 		{"client_model", "client_model", dimensionIdentityExpr("client_model")},
 		{"application_code", "application_code", dimensionIdentityExpr("application_code")},
 		{"task_type", "task_type", dimensionIdentityExpr("task_type")},
@@ -191,6 +203,49 @@ func TestRankingDimensionFiltersOnRealDB(t *testing.T) {
 	if got := rlIdentityGroups(t, pool, ctx, userIdentityExpr)["dev-A"]; got != 2 {
 		t.Errorf("排行侧按 device_id 分组后 dev-A 应有 2 行（两个 session 归一个设备），实得 %d —— "+
 			"若这是 1，说明还在按 session 分组", got)
+	}
+
+	// ── 客户端身份的**兜底链**具体形状（2026-12-02 轮）───────────────
+	//
+	// ★ 取值顺序：agent_name → client_profile → identity_hash 前 8 位 → 'unknown'
+	//   （与实时拓扑页 liveTopology 的 clientKeyOf 同款）
+	// ★ 每一档都必须**真的**能接住行 ⇒ 少一档 ⇒ 那类行会塌成 unknown
+	//   ⇒ 卡片上就看不到它们 ⇒ 排行**少算**（用户可见：某个客户端凭空消失）。
+	clientGroups := rlIdentityGroups(t, pool, ctx, clientIdentityExpr())
+	if got := clientGroups["zcode"]; got != 3 {
+		t.Errorf("agent_name='zcode' 应有 3 行，实得 %d", got)
+	}
+	if got := clientGroups["go-client"]; got != 1 {
+		t.Errorf("agent_name='go-client' 应有 1 行，实得 %d", got)
+	}
+	if got := clientGroups["pi"]; got != 3 {
+		t.Errorf("agent_name='pi' 应有 3 行，实得 %d", got)
+	}
+	if got := clientGroups["curl"]; got != 1 {
+		t.Errorf("agent_name='curl' 应有 1 行，实得 %d", got)
+	}
+	// ★ agent_name 缺 ⇒ 退到 client_profile（211 实测存在这种行）
+	//   （夹具：id 11 是 agent_name NULL + client_profile='default'；
+	//     id 9 是 agent_name NULL + client_profile='default' ⇒ 共 2 行）
+	if got := clientGroups["default"]; got != 2 {
+		t.Errorf("agent_name 缺失时退到 client_profile='default' 应有 2 行（夹具 id 9 + id 11），实得 %d —— "+
+			"缺了 client_profile 那一档 ⇒ 这行会塌成 unknown（卡片上看不到它）", got)
+	}
+	// ★ agent_name 与 client_profile 都缺 ⇒ 退到 identity_hash 前 8 位
+	if got := clientGroups["bbbbcccc"]; got != 1 {
+		t.Errorf("agent_name/client_profile 都缺时退到 identity_hash 前 8 位应有 1 行，实得 %d —— "+
+			"缺了 identity_hash 那一档 ⇒ 这行会塌成 unknown", got)
+	}
+	// ★ 三档全缺 ⇒ 归 'unknown'（夹具：id 10 与 id 13 两行 ——
+	//   ★ id 9 的 client_profile 是 'default' ⇒ 它落在 default 组、不在 unknown）
+	if got := clientGroups["unknown"]; got != 2 {
+		t.Errorf("客户端身份三档全缺的行应归 'unknown'（夹具 id 10 + id 13 = 2 行），实得 %d", got)
+	}
+	// ★★ 关键不变式：**客户端身份分组不得按 client_model 拆**
+	//   （那是模型名 ⇒ 「Top 5 客户端」会显示成「Top 5 模型」⇒ 本轮要修的缺陷）
+	modelGroups := rlIdentityGroups(t, pool, ctx, dimensionIdentityExpr("client_model"))
+	if len(clientGroups) == len(modelGroups) && modelGroups["cli-1"] == clientGroups["zcode"] {
+		t.Error("客户端身份分组与 client_model 分组形状相同 —— 客户端身份仍在按模型名拆（★ 本轮要修的缺陷）")
 	}
 }
 

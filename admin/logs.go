@@ -514,21 +514,39 @@ type rankingDimensionFilters struct {
 	apiKeyPrefix    string
 	applicationCode string
 	taskType        string
+	// clientName 是「**客户端身份**」过滤值（agent_name / client_profile /
+	// identity_hash 前 8 位 ⇒ 见 internal/clientidentity）。
+	//
+	// ★★ 为什么**另起**一维而不复用 clientModel（2026-12-02 轮）：
+	//
+	//	client_model 列存的是**客户端请求的那个模型名**（不是客户端身份）
+	//	⇒ 「Top 5 客户端」按它分组 ⇒ 卡片显示的其实是「Top 5 模型」
+	//	⇒ 实测（211 现役，top-rankings v2）：top_clients 与 top_models
+	//	  **几乎逐条一样**（claude-sonnet-5-5 / claude-opus-5-5 / …）
+	//	⇒ ⇒ 「按客户端筛选」必须有一个**真的按客户端身份**的口径。
+	//
+	// ★ 两者的关系：**不是**改名的关系，是**两个维度**：
+	//   · client_model = 客户端请求的模型（模型维度的一个来源）
+	//   · client_name  = 客户端身份（zcode / go-client / pi / …）
+	// ⇒ ⇒ 两个过滤值**都**保留：老链接（?client_model=…）继续按模型过滤，
+	//   新链接（?client_name=…）按客户端身份过滤。
+	clientName string
 }
 
-// empty —— 五维是否**一个都没设**。
+// empty —— 六维是否**一个都没设**。
 //
-// ★ 用处（用量趋势端点）：五维只在**明细档**（会话族原生源）才有这些列 ⇒
+// ★ 用处（用量趋势端点）：六维只在**明细档**（会话族原生源）才有这些列 ⇒
 //
 //	设了任意一维就必须换读面，否则筛选要么报错、要么被静默忽略。
 func (f rankingDimensionFilters) empty() bool {
-	return f.clientModel == "" && f.endUserID == "" && f.apiKeyPrefix == "" &&
-		f.applicationCode == "" && f.taskType == ""
+	return f.clientName == "" && f.clientModel == "" && f.endUserID == "" &&
+		f.apiKeyPrefix == "" && f.applicationCode == "" && f.taskType == ""
 }
 
-// rankingDimensionFiltersFromRequest 从请求 query 读五维过滤值。
+// rankingDimensionFiltersFromRequest 从请求 query 读六维过滤值。
 func rankingDimensionFiltersFromRequest(r *http.Request) rankingDimensionFilters {
 	return rankingDimensionFilters{
+		clientName:      strings.TrimSpace(queryString(r, "client_name")),
 		clientModel:     strings.TrimSpace(queryString(r, "client_model")),
 		endUserID:       strings.TrimSpace(queryString(r, "end_user_id")),
 		apiKeyPrefix:    strings.TrimSpace(queryString(r, "api_key_prefix")),
@@ -581,6 +599,14 @@ func rankingDimensionFiltersFromRequest(r *http.Request) rankingDimensionFilters
 // 返回值里的 nextArgIdx 让调用方继续往后排占位符。
 func buildRankingDimensionClausesFor(f rankingDimensionFilters, alias string, argIdx int) (clauses []string, args []any, nextArgIdx int) {
 	nextArgIdx = argIdx
+	// ★ 客户端身份（2026-12-02 轮）：与排行侧分组键**同一个表达式**
+	//   （clientIdentityExprFor）⇒ 卡片上的 request_count 与点进去看到的条数
+	//   逐条对得上 ⇒ 改一处必须想到另一处。
+	if v := f.clientName; v != "" {
+		clauses = append(clauses, fmt.Sprintf("%s = $%d", clientIdentityExprFor(alias), nextArgIdx))
+		args = append(args, v)
+		nextArgIdx++
+	}
 	if v := f.clientModel; v != "" {
 		clauses = append(clauses, fmt.Sprintf("%s = $%d", dimensionIdentityExprFor(alias, "client_model"), nextArgIdx))
 		args = append(args, v)

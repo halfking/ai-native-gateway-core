@@ -605,6 +605,29 @@ var canonicalReadPointRegistry = map[string]canonicalReadPointFile{
 		ExemptReason: exemptNoReadPoint,
 		Note:         "排行侧分组键与过滤侧谓词共用的**身份表达式常量**文件（dimensionIdentityExpr / userIdentityExpr）：视图名只出现在一条注释里（记录现网 end_user_id 的数据形态）⇒ 本文件不含任何 SQL 读点",
 	},
+	// ── 2026-12-02 轮：「客户端身份」口径的单一真相（internal/clientidentity）──
+	//
+	// ★ 背景（登记理由）：「Top 5 客户端」卡片此前按 `client_model` 分组 ⇒ 而那列
+	//   存的是**客户端请求的那个模型名** ⇒ ⇒ 卡片显示的其实是「Top 5 模型」
+	//   （实测 211 现役：top_clients 与 top_models 几乎逐条一样）
+	//   ⇒ ⇒ 客户端身份改由 agent_name 口径给出（分完整档 / 精简档两档）。
+	//
+	// ★ 这两个文件**只产出表达式常量**（不含任何 FROM 子句 / SQL 读点）
+	//   ⇒ canonical 视图名只出现在**注释**里（记录各读面的可用列差异）⇒ 豁免。
+	"admin/ranking_client_identity.go": {
+		Form:         formCommentOrStringOnly,
+		Class:        classNoRead,
+		Exempt:       true,
+		ExemptReason: exemptNoReadPoint,
+		Note:         "「客户端身份」表达式在 admin 侧的**薄封装**（转调 internal/clientidentity）：canonical 视图名只出现在注释里（记录 canonical / 会话族原生源两个读面的别名形态）⇒ 本文件不含任何 SQL 读点",
+	},
+	"internal/clientidentity/clientidentity.go": {
+		Form:         formCommentOrStringOnly,
+		Class:        classNoRead,
+		Exempt:       true,
+		ExemptReason: exemptNoReadPoint,
+		Note:         "「客户端身份」口径的**跨包单一真相**（Expr 完整档 / ExprSlim 精简档）：canonical 视图名只出现在注释里（记录三个读面的可用列差异）⇒ 本文件只产出表达式常量、不含任何 FROM 子句 ⇒ 无 SQL 读点",
+	},
 	"admin/request_trace.go": {
 		Form:  formDirectLiteralSQL,
 		Class: classNeedsDetailsLeg,

@@ -1678,10 +1678,17 @@ func (h *Handler) usageTopRankings(w http.ResponseWriter, r *http.Request) {
 
 	// Top 客户端
 	//
-	// ★ 与过滤侧共用 dimensionIdentityExpr（见 admin/ranking_identity.go）：
+	// ★★ 2026-12-02 轮修正：**分组键此前是 client_model** ⇒ 而那一列存的是
+	//   **客户端请求的那个模型名**（不是客户端身份）⇒ ⇒ 「Top 5 客户端」显示的
+	//   其实是「Top 5 模型」（实测 211 现役 top-rankings v2：top_clients 与
+	//   top_models 几乎逐条一样：claude-sonnet-5-5 / claude-opus-5-5 / …）。
+	//   ⇒ 改按**客户端身份**分组（agent_name → client_profile → identity_hash
+	//   前 8 位 → 'unknown'；口径见 internal/clientidentity）。
+	//
+	// ★ 与过滤侧共用 clientIdentityExpr（见 admin/ranking_client_identity.go）：
 	//   空串/NULL 归 'unknown' ⇒ 排行显示 'unknown'、过滤按 'unknown' 也能命中
 	//   ⇒ 卡片条数与点进去的条数一致。
-	if entries, err := queryTopN("clients", dimensionIdentityExpr("client_model"), defaultLimit); err == nil {
+	if entries, err := queryTopN("clients", clientIdentityExpr(), defaultLimit); err == nil {
 		response.TopClients = entries
 	} else {
 		slog.Warn("usageTopRankings: top clients query failed", "error", err)

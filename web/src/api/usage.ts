@@ -493,17 +493,30 @@ export interface UsageTrendModelsResponse {
 }
 
 /**
- * ★ 五维排行过滤（client_model / end_user_id / api_key_prefix /
+ * ★ 六维排行过滤（client_name / client_model / end_user_id / api_key_prefix /
  *   application_code / task_type）。
  *
- * ★ 为什么用量趋势端点也要认这五维（2026-11-23 深链轮实测取证）：
- *   六张排行卡片跳请求日志页带的就是这五个参数 ⇒ **同一个链接在两页必须同义**；
+ * ★ 为什么用量趋势端点也要认这六维（2026-11-23 深链轮实测取证）：
+ *   六张排行卡片跳请求日志页带的就是这些参数 ⇒ **同一个链接在两页必须同义**；
  *   而实测 `/admin/usage-trends?end_user_id=anonymous` 落地后条件被**完全忽略**
  *   （排行与图表都是全站）⇒ URL 承诺的条件与页面呈现的数据不一致。
  *
  * ★ 参数名与请求日志页**逐字相同**（不是另发明一套）⇒ 两页可互相粘贴链接。
+ *
+ * ★★ `client_name` vs `client_model`（2026-12-02 轮新增 `client_name`）：
+ *
+ *   · `client_name`  = **客户端身份**（zcode / go-client / pi / minimax-code / …）
+ *     ⇒ 「Top 5 客户端」卡片按它分组 ⇒ 卡片显示的才是客户端。
+ *   · `client_model` = 客户端请求的**模型名**（claude-sonnet-5-5 / glm-5.3-flash / …）
+ *     ⇒ 这是**模型**维度的一个来源，不是客户端身份。
+ *
+ *   ★ 两者**不是**改名关系、是**两个维度** ⇒ 两个过滤值都保留：
+ *     老链接（?client_model=…）继续按模型过滤；
+ *     新链接（?client_name=…）按客户端身份过滤。
  */
 export interface RankingDimensionFilters {
+  /** ★ 客户端**身份**（2026-12-02 轮新增）。 */
+  client_name?: string
   client_model?: string
   end_user_id?: string
   api_key_prefix?: string
@@ -511,8 +524,9 @@ export interface RankingDimensionFilters {
   task_type?: string
 }
 
-/** ★ 把五维过滤写进 query（truthy 才写 ⇒ 空值不进 URL）。 */
+/** ★ 把六维过滤写进 query（truthy 才写 ⇒ 空值不进 URL）。 */
 export function applyRankingDimensionQs(qs: URLSearchParams, f: RankingDimensionFilters): URLSearchParams {
+  if (f.client_name) qs.set('client_name', f.client_name)
   if (f.client_model) qs.set('client_model', f.client_model)
   if (f.end_user_id) qs.set('end_user_id', f.end_user_id)
   if (f.api_key_prefix) qs.set('api_key_prefix', f.api_key_prefix)

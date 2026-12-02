@@ -94,31 +94,32 @@ describe('用量趋势：深链钉住的维度', () => {
     expect(src).toContain('hiddenRankingArms(pinned.value)')
   })
 
-  it('③ ★ 五维排行条件在条件区以只读徽标呈现（页面上没有这些选择器）', async () => {
+  it('③ ★ 六维排行条件在条件区以只读徽标呈现（页面上没有这些选择器）', async () => {
     const src = await read('views/admin/UsageTrendExplorer.vue')
     expect(src).toContain('v-for="dim in chipDims"')
     expect(src).toContain('ute-pinned-${dim}')
     expect(src).toContain('function releaseDimension(')
-    // 五个维度都要从深链读出来
-    for (const dim of ['client', 'user', 'project', 'task', 'apikeyPrefix']) {
+    // 六个维度都要从深链读出来
+    for (const dim of ['client', 'clientModel', 'user', 'project', 'task', 'apikeyPrefix']) {
       expect(src).toContain(`readDeepLinkValue(route.query, '${dim}')`)
     }
   })
 
-  it('④ ★ 五维条件**真的下发**给后端（图表 + 排行都要）', async () => {
+  it('④ ★ 六维条件**真的下发**给后端（图表 + 排行都要）', async () => {
     const src = stripComments(await read('views/admin/UsageTrendExplorer.vue'))
     // 图表（trend-series）与排行（top-rankings）两处都要带 dims
     const dimsUsages = src.split('dims: rankingDims.value').length - 1
-    expect(dimsUsages, '图表与排行两个取数都必须带五维过滤').toBeGreaterThanOrEqual(2)
-    // 五个维度都要出现在下发值里
-    for (const key of ['client_model', 'end_user_id', 'api_key_prefix', 'application_code', 'task_type']) {
+    expect(dimsUsages, '图表与排行两个取数都必须带六维过滤').toBeGreaterThanOrEqual(2)
+    // 六个维度都要出现在下发值里
+    for (const key of ['client_name', 'client_model', 'end_user_id', 'api_key_prefix', 'application_code', 'task_type']) {
       expect(src).toContain(`${key}: `)
     }
   })
 
-  it('⑤ ★ 五维条件必须**写回 URL**（否则会被 syncQuery 的全量重建悄悄抹掉）', async () => {
+  it('⑤ ★ 六维条件必须**写回 URL**（否则会被 syncQuery 的全量重建悄悄抹掉）', async () => {
     const src = stripComments(await read('views/admin/UsageTrendExplorer.vue'))
     for (const [key, val] of [
+      ['client_name', 'clientName.value'],
       ['client_model', 'clientModel.value'],
       ['end_user_id', 'endUserId.value'],
       ['api_key_prefix', 'apiKeyPrefix.value'],
@@ -129,10 +130,10 @@ describe('用量趋势：深链钉住的维度', () => {
     }
   })
 
-  it('⑥ ★ 「清除全部」也要清掉五维条件（否则条件与 URL 都还在）', async () => {
+  it('⑥ ★ 「清除全部」也要清掉六维条件（否则条件与 URL 都还在）', async () => {
     const src = stripComments(await read('views/admin/UsageTrendExplorer.vue'))
-    const clearAll = src.slice(src.indexOf('function clearAllFilters('), src.indexOf('function clearAllFilters(') + 700)
-    for (const v of ['clientModel', 'endUserId', 'applicationCode', 'taskType', 'apiKeyPrefix']) {
+    const clearAll = src.slice(src.indexOf('function clearAllFilters('), src.indexOf('function clearAllFilters(') + 900)
+    for (const v of ['clientName', 'clientModel', 'endUserId', 'applicationCode', 'taskType', 'apiKeyPrefix']) {
       expect(clearAll).toContain(`${v}.value = ''`)
     }
   })

@@ -39,7 +39,11 @@ func (h *Handler) handleUsageTrendV2(w http.ResponseWriter, r *http.Request) {
 		MetricsFilter: metrics.MetricsFilter{TenantID: tenant, StartTime: tr.Start, EndTime: tr.End},
 		Group:         "trend-bucket", BucketMinutes: tr.trendBucketMinutes(), Timezone: "UTC", Models: f.models,
 		ClientModel: f.dims.clientModel, EndUser: f.dims.endUserID, KeyPrefix: f.dims.apiKeyPrefix,
-		AppCode: f.dims.applicationCode, TaskType: f.dims.taskType, Owner: owner,
+		// ★ 客户端身份过滤（2026-12-02 轮）：与「Top 5 客户端」卡片的分组键
+		//   **同一个表达式**（metrics 侧 requestClientKey = clientidentity.ExprSlim）
+		//   ⇒ 卡片数字与筛选后的数字逐条对得上。
+		ClientName: f.dims.clientName,
+		AppCode:    f.dims.applicationCode, TaskType: f.dims.taskType, Owner: owner,
 	}
 	// 三级配额制维度（2026-11-27）：org/user 深链过滤直达 request_metrics 投影列。
 	if f.orgID != "" {

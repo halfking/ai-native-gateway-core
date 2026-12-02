@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/kaixuan/llm-gateway-go/internal/clientidentity"
 )
 
 // RequestStatsQuery describes a read from the request projection.
@@ -31,6 +33,14 @@ type RequestStatsQuery struct {
 	AppCode       string
 	TaskType      string
 	BucketMinutes int
+	// ClientName 是「客户端身份」过滤值（agent_name / client_profile /
+	// identity_hash 前 8 位 ⇒ 见 requestClientKey）。
+	//
+	// ★ 为什么**另起**一个字段而不复用 ClientModel：ClientModel 的语义是
+	//   「客户端请求的**模型名**」⇒ 两者不是一回事 ⇒ 复用会让「按客户端过滤」
+	//   静默变成「按模型过滤」（用户可见：筛 zcode 却只看到某个模型的请求）。
+	// ★ 2026-12-02 轮新增。
+	ClientName string
 }
 
 type RequestStats struct {
@@ -50,6 +60,60 @@ type requestStatsDB interface {
 }
 
 const requestModelKey = "coalesce(nullif(outbound_model,''), nullif(client_model,''), '__unknown__')"
+
+// requestClientKey 是「客户端身份」在**本包读面**（request_metrics_projection）
+// 上的分组键。
+//
+// ★★ 为什么客户端身份**不是** client_model（2026-12-02 轮实测取证）：
+//
+//	client_model 列存的是**客户端请求的那个模型名**，不是客户端身份
+//	⇒ ⇒ 排行「Top 5 客户端」按它分组 ⇒ 显示的其实是「Top 5 模型」
+//	⇒ ⇒ 实测（211 现役，top-rankings v2，2026-11-26 ~ 12-02）：
+//	   top_clients 与 top_models **几乎逐条一样**（claude-sonnet-5-5 /
+//	   claude-opus-5-5 / claude-sonnet-5 / glm-5.3-flash / minimax-m3）
+//	⇒ ⇒ 卡片标题与数据语义不符（用户可见缺陷）。
+//
+// ★ 客户端身份在 `agent_name`（zcode / go-client / minimax-code / pi / curl / …）
+//
+//	—— 与仓内 internal/clienttype 的规范词表同款，也与实时拓扑页
+//	liveTopology 的 clientKeyOf **优先**取的那一列同款 ⇒ 两页口径一致。
+//
+// ★ 兜底顺序：agent_name → identity_hash 前 8 位 → 'unknown'
+//
+//	（identity_hash 只做兜底：它是**实例**指纹，前 8 位对用户无意义；
+//	  而 agent_name 是**类型**级身份，正是「谁在用我」的可读答案）。
+//
+// ★ 为什么**不用** client_ip / client_protocol：
+//
+//	· client_ip 会随网络环境变化（NAT / 移动网络）⇒ 同一个客户端在不同时间
+//	  是不同的「客户端」⇒ 排行会自我分裂；
+//	· client_protocol 是**协议**（openai-chat / anthropic-messages / …）
+//	  实测只有三种 ⇒ 当身份用会把「所有用 OpenAI 协议的客户端」塌成一行。
+//
+// ★ 为什么**不用** client_profile 兜底：本读面（request_metrics_projection）
+//
+//	**没有** client_profile 列（211 实测 information_schema：只有
+//	agent_name / client_id / client_ip / client_model / identity_hash）
+//	⇒ 引用它会 42703（column does not exist）⇒ 整个排行端点 500。
+//	⇒ 而 client_id 在本读面实测**恒为空**（agent_name 为空的 125,771 行里
+//	client_id 也全空）⇒ 用它兜底等于没有。
+//
+// ★ 与 admin 包共用同一份真相（internal/clientidentity）—— 本包读的是
+//
+//	request_metrics_projection（**没有** client_profile 列）⇒ 用**精简档**。
+//	⇒ 两档对「有 agent_name 的行」口径完全一致（agent_name 命中即短路）。
+//
+// ★ ★ 为什么它是 var 而不是 const：clientidentity.ExprSlim 是**函数**
+//
+//	（要渲染别名）⇒ Go 不允许 const 初始化一个函数调用 ⇒ 只能 var。
+//	⇒ ★ 代价：它不是编译期常量 ⇒ 门必须钉住**它的值**（而不是「它是 const」）。
+//
+// ★ 与 admin 包的 ranking_client_identity.go **同款但分档**：
+//
+//	admin 侧（canonical 视图 / 会话族原生源）多一段 client_profile 兜底；
+//	本包（request_metrics 投影）没有那一列 ⇒ 精简档。
+//	⇒ 两档对「有 agent_name 的行」口径完全一致（agent_name 命中即短路）。
+var requestClientKey = clientidentity.ExprSlim("")
 
 const (
 	uniqueModelAggregate   = `count(DISTINCT nullif(` + requestModelKey + `,'__unknown__'))`
@@ -176,6 +240,10 @@ func buildRequestStatsQuery(query RequestStatsQuery) (string, []any, error) {
 		column, value string
 	}{
 		{"coalesce(client_model,'unknown')", query.ClientModel},
+		// ★ 客户端身份过滤（2026-12-02 轮）：与排行侧的分组键**同一个表达式**
+		//   （requestClientKey）⇒ 卡片上的 request_count 与点进去看到的条数
+		//   逐条对得上 ⇒ 改一处必须想到另一处。
+		{requestClientKey, query.ClientName},
 		{"coalesce(application_code,'unknown')", query.AppCode},
 		{"coalesce(task_type,'unknown')", query.TaskType},
 		{"owner_user", query.Owner},
@@ -228,7 +296,7 @@ func buildRequestStatsQuery(query RequestStatsQuery) (string, []any, error) {
 	case "top-models", "top-clients", "top-users", "top-keys", "top-projects", "top-tasks":
 		keys := map[string]string{
 			"top-models":   trendModel,
-			"top-clients":  "coalesce(client_model,'unknown')",
+			"top-clients":  requestClientKey,
 			"top-users":    "coalesce(person_key,'unknown')",
 			"top-keys":     "coalesce(api_key_prefix || '...' || coalesce(owner_user,''),'unknown')",
 			"top-projects": "coalesce(application_code,'unknown')",

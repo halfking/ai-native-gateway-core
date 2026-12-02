@@ -54,7 +54,10 @@ export default {
       tokenSourceEstimated: '本機估算',
       // 2026-11-23: 用量趨勢頁六張排行卡片「點擊 → 請求日誌」的深鏈篩選標籤。
       deepLink: {
-        clientModel: '客戶端',
+        // ★ 2026-12-02: clientName = 客户端**身份**（zcode/go-client/pi/…）；
+        //   clientModel = 客户端请求的**模型名**（claude-sonnet-5-5/…）⇒ 两个维度。
+        clientName: '客戶端',
+        clientModel: '客戶端請求的模型',
         endUser: '終端使用者',
         org: '組織',
         apiKey: 'API 金鑰',

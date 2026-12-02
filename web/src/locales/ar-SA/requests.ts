@@ -53,7 +53,10 @@ export default {
       tokenSourceEstimated: 'تقدير محلي',
       // 2026-11-23: تسميات مرشّحات الرابط العميق لبطاقات الترتيب الست في صفحة اتجاهات الاستخدام.
       deepLink: {
-        clientModel: 'العميل',
+        // ★ 2026-12-02: clientName = 客户端**身份**（zcode/go-client/pi/…）；
+        //   clientModel = 客户端请求的**模型名**（claude-sonnet-5-5/…）⇒ 两个维度。
+        clientName: 'العميل',
+        clientModel: 'ال modelo المطلوب',
         endUser: 'المستخدم النهائي',
         org: 'المؤسسة',
         apiKey: 'مفتاح API',

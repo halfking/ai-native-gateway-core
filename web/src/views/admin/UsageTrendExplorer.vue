@@ -74,13 +74,22 @@ const apiKeyId = ref<number | null>(readNumFromQuery('apikey'))
 const models = ref<string[]>(readModelsFromQuery())
 const metric = ref<UsageTrendMetric>(readMetricFromQuery())
 
-// ── 五维排行条件（chip 形态：页面上**没有**选择器 ⇒ 只由深链驱动 + ✕ 解除）──
+// ── 六维排行条件（chip 形态：页面上**没有**选择器 ⇒ 只由深链驱动 + ✕ 解除）──
 //
 // ★ 2026-11-23 实测取证：`?end_user_id=anonymous` 落地用量趋势页时，
 //   条件区全是「全部」、排行与图表都是全站 ⇒ URL 承诺的条件被**完全忽略**
-//   ⇒ ★ 现在这五维与请求日志页**同名同义**（客户端 / 终端用户 / API Key 前缀 /
-//   项目 / 任务），深链带过来 ⇒ 条件区显示它、数据真的按它过滤。
-const clientModel = ref(readDeepLinkValue(route.query, 'client'))
+//   ⇒ ★ 现在这六维与请求日志页**同名同义**（客户端 / 客户端请求的模型 /
+//   终端用户 / API Key 前缀 / 项目 / 任务），深链带过来 ⇒ 条件区显示它、
+//   数据真的按它过滤。
+//
+// ★★ 2026-12-02 轮：`client`（客户端**身份**）与 `clientModel`（客户端请求的
+//   **模型名**）拆成**两个维度**。
+//   缺陷：「Top 5 客户端」卡片此前按 `client_model` 分组 ⇒ 而那列存的是
+//   **模型名** ⇒ ⇒ 卡片显示的其实是「Top 5 模型」（实测 211 现役：
+//   top_clients 与 top_models 几乎逐条一样）⇒ ⇒ 卡片与数据语义不符。
+//   ⇒ 现在：client = agent_name 口径（zcode / go-client / pi / …）。
+const clientName = ref(readDeepLinkValue(route.query, 'client'))
+const clientModel = ref(readDeepLinkValue(route.query, 'clientModel'))
 const endUserId = ref(readDeepLinkValue(route.query, 'user'))
 const applicationCode = ref(readDeepLinkValue(route.query, 'project'))
 const taskType = ref(readDeepLinkValue(route.query, 'task'))
@@ -88,8 +97,9 @@ const apiKeyPrefix = ref(readDeepLinkValue(route.query, 'apikeyPrefix'))
 // ★ org 深链（三级配额制轮 2026-11-28）：request_metrics.org_id（owner→users→org 归因）。
 const orgId = ref(readDeepLinkValue(route.query, 'org'))
 
-/** ★ 五维过滤值（发给后端；★ 参数名与请求日志页逐字相同）。 */
+/** ★ 六维过滤值（发给后端；★ 参数名与请求日志页逐字相同）。 */
 const rankingDims = computed(() => ({
+  client_name: clientName.value || undefined,
   client_model: clientModel.value || undefined,
   end_user_id: endUserId.value || undefined,
   api_key_prefix: apiKeyPrefix.value || undefined,
@@ -102,7 +112,8 @@ const rankingDims = computed(() => ({
 /** ★ 当前有值的 chip 维度（条件区据此渲染只读徽标）。 */
 const chipValues = computed<Partial<Record<PinnedDimension, string>>>(() => {
   const out: Partial<Record<PinnedDimension, string>> = {}
-  if (clientModel.value) out.client = clientModel.value
+  if (clientName.value) out.client = clientName.value
+  if (clientModel.value) out.clientModel = clientModel.value
   if (endUserId.value) out.user = endUserId.value
   if (applicationCode.value) out.project = applicationCode.value
   if (taskType.value) out.task = taskType.value
@@ -116,7 +127,8 @@ const chipDims = computed<PinnedDimension[]>(() => Object.keys(chipValues.value)
 /** ★ 解除某个 chip 维度（清值 ⇒ watch 触发 ⇒ syncQuery 把该参数从 URL 摘掉）。 */
 function releaseDimension(dim: PinnedDimension) {
   switch (dim) {
-    case 'client': clientModel.value = ''; break
+    case 'client': clientName.value = ''; break
+    case 'clientModel': clientModel.value = ''; break
     case 'user': endUserId.value = ''; break
     case 'project': applicationCode.value = ''; break
     case 'task': taskType.value = ''; break
@@ -443,7 +455,7 @@ async function loadRankings() {
 }
 
 watch(
-  [effectiveRange, providerId, tenantId, apiKeyId, models, clientModel, endUserId, applicationCode, taskType, apiKeyPrefix, orgId],
+  [effectiveRange, providerId, tenantId, apiKeyId, models, clientName, clientModel, endUserId, applicationCode, taskType, apiKeyPrefix, orgId],
   () => {
     void loadSeries()
     void loadRankings()
@@ -468,8 +480,9 @@ function syncQuery() {
   // 单选传 string、多选传数组（序列化为重复 model 参数）；与后端多选解析对称。
   if (models.value.length === 1) next.model = models.value[0]
   else if (models.value.length > 1) next.model = models.value
-  // ★ 五维排行条件：必须**写回** URL —— 否则深链带来的条件会被这一次全量
+  // ★ 六维排行条件：必须**写回** URL —— 否则深链带来的条件会被这一次全量
   //   重建 query 悄悄抹掉（用户刷新一下，条件就没了）。
+  if (clientName.value) next.client_name = clientName.value
   if (clientModel.value) next.client_model = clientModel.value
   if (endUserId.value) next.end_user_id = endUserId.value
   if (apiKeyPrefix.value) next.api_key_prefix = apiKeyPrefix.value
@@ -497,6 +510,7 @@ const hasActiveFilters = computed(() =>
   || (showTenantFilter && !!tenantId.value)
   || !!apiKeyId.value
   || models.value.length > 0
+  || !!clientName.value
   || !!clientModel.value
   || !!endUserId.value
   || !!orgId.value
@@ -513,7 +527,8 @@ function clearAllFilters() {
   apiKeyId.value = null
   models.value = []
   metric.value = 'requests'
-  // ★ 五维排行条件也要一起清（否则「清除全部」之后条件还在，URL 里也还在）。
+  // ★ 六维排行条件也要一起清（否则「清除全部」之后条件还在，URL 里也还在）。
+  clientName.value = ''
   clientModel.value = ''
   endUserId.value = ''
   orgId.value = ''
@@ -655,7 +670,11 @@ function navigateToRequests(dimension: string, value: string) {
       query.model = value
       break
     case 'client':
-      query.client_model = value
+      // ★ 2026-12-02 轮：客户端维度带的是**客户端身份**（zcode / go-client / …）
+      //   ⇒ 过滤参数必须是 `client_name`（与卡片分组键同一个口径）
+      //   ⇒ 此前带的是 `client_model`（**模型名**）⇒ 点进去看到的是按模型筛的请求
+      //   ⇒ 与卡片语义**错位**。
+      query.client_name = value
       break
     case 'user':
       query.end_user_id = value
