@@ -187,7 +187,7 @@ function handleAction(action: Action, item: any) {
             type="text"
             :placeholder="filter.placeholder || filter.label"
             class="filter-input"
-            @input="onFilterChange(filter.key, $event.target.value)"
+            @input="onFilterChange(filter.key, ($event.target as HTMLInputElement).value)"
           />
 
           <!-- 下拉选择 -->
@@ -195,7 +195,7 @@ function handleAction(action: Action, item: any) {
             v-else-if="filter.type === 'select'"
             v-model="filterValues[filter.key]"
             class="filter-select"
-            @change="onFilterChange(filter.key, $event.target.value)"
+            @change="onFilterChange(filter.key, ($event.target as HTMLSelectElement).value)"
           >
             <option value="">{{ filter.placeholder || `全部${filter.label}` }}</option>
             <option
@@ -212,7 +212,7 @@ function handleAction(action: Action, item: any) {
             <input
               v-model="filterValues[filter.key]"
               type="checkbox"
-              @change="onFilterChange(filter.key, $event.target.checked)"
+              @change="onFilterChange(filter.key, ($event.target as HTMLInputElement).checked)"
             />
             {{ filter.label }}
           </label>
