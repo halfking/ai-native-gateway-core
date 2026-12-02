@@ -1,6 +1,6 @@
 -- ============================================================
--- 迁移 1005 回滚: 删除 Casdoor 组织映射表
--- 目的：回滚 1005_casdoor_org_mapping.sql
+-- 迁移 1011 回滚: 删除 Casdoor 组织映射表
+-- 目的：回滚 1011_casdoor_org_mapping.sql
 -- 日期：2026-12-02
 -- ============================================================
 
@@ -13,6 +13,6 @@ BEGIN;
 DROP TABLE IF EXISTS casdoor_org_mapping CASCADE;
 
 -- 从台账删除迁移记录
-DELETE FROM public.schema_migrations WHERE version = '1005';
+DELETE FROM public.schema_migrations WHERE version = '1011';
 
 COMMIT;

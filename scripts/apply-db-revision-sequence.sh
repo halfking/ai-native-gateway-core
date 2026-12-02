@@ -3096,6 +3096,14 @@ files=(
   #   vapeur adaptive_allowed 配置缺少 gemini-generate，导致 gemini 模型回退到
   #   openai-completions（不兼容）。本迁移添加 gemini-generate 到允许列表。
   "$ROOT_DIR/sql/migrations/startup/1010_vapeur_gemini_protocol.sql"
+  # ★ 1011（2026-12-02 Casdoor 组织映射轮）：casdoor_org_mapping 表。
+  #   配置驱动的组织自动分配：Casdoor 用户字段（Affiliation/Tag/Type）→
+  #   本地业务组织。配合 pkg/authplugin/casdoor/org_mapper.go 登录时
+  #   自动设置 users.org_id。
+  #   ★ 改号说明：原 1005 与上游 1005_user_roles_array 撞号 ⇒ 顺延 1011。
+  #   ★ 自带 BEGIN/COMMIT ＋ 5s lock_timeout / 10min statement_timeout 守卫；
+  #     CREATE TABLE/INDEX IF NOT EXISTS 幂等（重放无害）。
+  "$ROOT_DIR/sql/migrations/startup/1011_casdoor_org_mapping.sql"
   # ★ 999e（2026-12-01 W4.3 渠道商门户投递收口轮）：resellers 表
   #   —— 渠道商主体信息（名称/联系邮箱/佣金比例/状态）的持久化表。
   #   ★ 缘起：admin/reseller_handler.go 的 CRUD 读端/写端引用它，而 999e
