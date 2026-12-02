@@ -101,6 +101,28 @@ LOOSE_BLOCK_HEAD_RE = re.compile(r'^> ★+\s*\**\s*(?:★\s*)?(L\d+)（')
 # ★     ⇒ ★ 它**不再参与任何判据**（★ 否则散文误认 ⇒ ★ 数据分裂 ★）★★
 CANONICAL_BLOCK_HEAD_RE = re.compile(r'^> ★{3,} \*\*★?\s*(L\d+)（')
 
+# ★ ★★ **★ 归档声明册（★ L300 轮新增 ★）★★ ★★
+#
+# ★ ★★ **为什么需要它（★ 跨车道查重的【时间窗缺口】 ★）★★：
+#
+#	★ 护栏①（★ 跨车道查重 ★）查的是 **`origin/main` 的归档档** ⇒ ★ 它只看得见
+#	  【**已经落地**】的那份 ⇒ ⇒ **两车道从同一基线并行、★ 谁都还没落笔时**
+#	  ⇒ ⇒ **双方都查不到对方** ⇒ ⇒ **双双通过** ⇒ ⇒ **撞车只在【合并时】暴露** ★★
+# ⇒ ⇒ ★★ **⇒ 而【声明】把查重从【时间窗】变成【先后】★★**：
+#	  ★ 车道 A 先把「我要归档 L277」写成一份**入库的声明**并推上去 ⇒ ★
+#	  ★ 车道 B 归档前**先 fetch＋ 看声明册** ⇒ ★ **看得见 A 的声明** ⇒ ★ ⇒ **让路** ★★
+# ⇒ ⇒ ★★ **⇒ 所以声明必须是【仓内的、纳入版本控制的】★** ⇒ ★ 否则它自己也要靠 push 传播、
+#	  ★ 而【推了但还没合并】的窗口照样存在 ★★
+#
+# ★ 声明册的列（★ 5 列、★ TAB 分隔 ★）：
+#	★ `block`（★ 要归档的块号 ★）／ `lane`（★ 声明方标识 ★）／ `declared_at`（★ ISO 时间 ★）
+#	★ `base`（★ 声明时的 `origin/main` SHA、★ 用于判【声明是否已过期】 ★）／ `note`（★ 理由 ★）
+DECLARE_LEDGER_REL = 'scripts/ursmcheck/archive_declare_ledger.tsv'
+
+# ★ 声明行正则（★ 严格形态 ★）：★ `L277	lane	2026-12-02T17:00:00	sha	理由 ★`
+DECLARE_ROW_RE = re.compile(
+    r'^(L\d+)\t([^\t]+)\t([^\t]+)\t([^\t]+)\t([^\t]*)$')
+
 
 def read_text(path):
     """读文本（★ 非法 UTF-8 字节用 `surrogateescape` 保留、★ 往返**逐字一致** ★）。
@@ -457,6 +479,21 @@ def upstream_fetch(archive_path):
     return True, '已 fetch origin main'
 
 
+def repo_root():
+    """取仓根目录（★ `git rev-parse --show-toplevel` ★）。"""
+    try:
+        out = subprocess.run(['git', 'rev-parse', '--show-toplevel'],
+                             capture_output=True, timeout=30)
+        if out.returncode == 0:
+            t = out.stdout.decode('utf-8', 'replace').strip()
+            if t:
+                return t
+    except (OSError, subprocess.SubprocessError):
+        pass
+    # ★ 兜底：★ 脚本自己在 `scripts/tools/` 下 ⇒ ★ 往上三层就是仓根 ★
+    return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
 def repo_relative_path(root, path):
     """算「`path` 相对**仓根**」的路径（★ 供 `git show <rev>:<path>` 用 ★）。
 
@@ -529,6 +566,98 @@ def cmd_manifest(args):
         if count < 0:
             continue
         print(f"{tag}\t{count}\t{sha}")
+    return 0
+
+
+# ★ ★★ **★ 远端声明册读取（★ L300 轮新增 ★）★★ ★★
+def upstream_declare_ledger(root):
+    """取 `origin/main` 上那份**归档声明册**的内容（★ 取不到 ⇒ 返回 None ★）。"""
+    rel = DECLARE_LEDGER_REL
+    out = subprocess.run(['git', '-C', root, 'show', f'origin/main:{rel}'],
+                         capture_output=True, text=True, timeout=60)
+    if out.returncode != 0:
+        return None
+    return out.stdout
+
+
+# ★ ★★ **★ 声明册解析（★ 纯函数 ★）★★ ★★
+def parse_declare_ledger(text):
+    """解析声明册（★ 返回 [(block, lane, at, base, note), ...] ★）。
+
+    ★ ★★ **★口径：★ 跳过 `#` 注释行与空行 ★★★
+    ★ 而【同一块的多条声明】全部保留（★ 谁先谁后由声明时间决定 ★）
+    """
+    rows = []
+    for ln in split_lines(text or ''):
+        if not ln.strip() or ln.startswith('#'):
+            continue
+        m = DECLARE_ROW_RE.match(ln)
+        if not m:
+            continue
+        rows.append((m.group(1), m.group(2), m.group(3), m.group(4), m.group(5)))
+    return rows
+
+
+# ★ ★★ **★ 护栏①的扩展：★ 远端有没有【别人对这一块的声明】 ★★ ★★
+def remote_claims_for(root, tag, lane):
+    """远端声明册里、★ 【别人】对 `tag` 的声明（★ 返回 [(lane, at, base, note)] ★）。
+
+    ★ ★★ **★ 为什么【自己的声明】不算撞车 ★★**：
+    ★   本车道自己声明了 L277、★ 然后自己归档 L277 ⇒ ★ 这是**正常流程**
+    ★   ⇒ ★ ⇒ 护栏不能把自己的声明当撞车 ★★
+    """
+    text = upstream_declare_ledger(root)
+    if text is None:
+        return []
+    out = []
+    for (blk, ln, at, base, note) in parse_declare_ledger(text):
+        if blk != tag:
+            continue
+        if lane and ln == lane:
+            continue
+        out.append((ln, at, base, note))
+    return out
+
+
+# ★ ★★ **★ declare 子命令（★ L300 轮新增 ★）★★ ★★
+def cmd_declare(args):
+    """登记一条「本车道将归档哪一块」的声明（★ 追加进声明册 ★）。
+
+    ★ ★★ **★ 为什么声明要【入库】而不是【写在 /tmp】 ★★**：
+    ★   写在 /tmp ⇒ ★ 对方看不见 ⇒ ★ ⇒ **缺口原封不动** ★★
+    ★   ⇒ ★ 写进仓内、★ 提交并推上去 ⇒ ★ ⇒ 对方 **fetch 就能看见** ★★
+    """
+    root = repo_root()
+    path = os.path.join(root, args.ledger)
+    rows = parse_declare_ledger(open(path, encoding='utf-8').read()
+ if os.path.exists(path) else '')
+    # ★ 幂等：★ 同一车道对同一块的重复声明不追加（★ 避免声明册自己膨胀 ★）
+    for (blk, ln, _at, _base, _note) in rows:
+        if blk == args.tag and ln == args.lane:
+            print(f'★ 声明册里已有 {args.lane} 对 {args.tag} 的声明 ⇒ 不重复追加', file=sys.stderr)
+            return 0
+    base = ''
+    try:
+        base = subprocess.run(['git', '-C', root, 'rev-parse', 'origin/main'],
+                              capture_output=True, text=True, timeout=30).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    at = args.at or ''
+    if not at:
+        at = subprocess.run(['date', '+%Y-%m-%dT%H:%M:%S'],
+ capture_output=True, text=True).stdout.strip()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    header = ''
+    if not os.path.exists(path):
+        header = ('# archive_declare_ledger.tsv —— ★ 归档声明册（★ L300 轮新增 ★）★\n'
+                  '# ★ 记录「哪条车道声明要归档哪一块」⇒ ★ 让跨车道查重从【时间窗】变成【先后】★★\n'
+                  '# ★ 列：block／lane／declared_at／base／note ★\n')
+    with open(path, 'a', encoding='utf-8') as f:
+        if header:
+            f.write(header)
+        f.write(f'{args.tag}\t{args.lane}\t{at}\t{base}\t{args.note}\n')
+    print(f'★ 已登记声明：★ {args.lane} 声明要归档 {args.tag}（★ base={base[:12]} ★）⇒ '
+          f'★ **请提交并推送这份声明**、★ 否则对方看不见 ★★', file=sys.stderr)
     return 0
 
 
@@ -641,6 +770,37 @@ def _cmd_archive_locked(args):
             print(f"★ 上游（origin/main）的归档档里**已经有** {args.tag} 块 ⇒ "
                   f"★ 这是**两车道各归档一次**的撞车 ⇒ ★ 请改用 `adopt`"
                   f"（★ 只删主档正文 ＋ 补指针行 ★）★", file=sys.stderr)
+            return 1
+
+    # ★ ★★ **★ 护栏①的扩展（★ L300 轮新增 ★）：★ 查远端的【声明】 ★★★
+    #
+    # ★ ★★ **★ 为什么这一步【不可省】（★ 实测三次撞车的共同形态 ★）★★：
+    #
+    #	★ 上面的查重读的是 **`origin/main` 的归档档** ⇒ ★ 它只看得见【已落地的】★
+    #	  ⇒ ⇒ **两车道从同一基线并行、★ 谁都还没落笔时** ⇒ ★ **双方都查不到对方** ★★
+    #	⇒ ⇒ ⇒ **双双通过** ⇒ ⇒ ⇒ **撞车只在【合并时】暴露** ⇒ ⇒ ⇒ **本轮实测撞过三次** ★★
+    #
+    # ★ ⇒ ⇒ **⇒ 而【声明】把查重从【时间窗】变成【先后】★★**：
+    #	★ 车道 A 先把声明**提交并推送** ⇒ ★ 车道 B 归档前 fetch ⇒ ★ **看得见 A 的声明** ★
+    #	⇒ ⇒ ⇒ **B 让路**（★ 或与 A 协商 ★）⇒ ⇒ ⇒ **撞车不再发生** ★★
+    #
+    # ★ ★★ **★ 为什么【声明】能看见、★ 而【归档档】看不见 ★**：
+    #	★ 声明是一次**单独的提交** ⇒ ★ 它**先于**归档那一笔到达远端 ⇒ ★ ★
+    #	★ ⇒ 而【双方都还没落笔】的窗口里、★ **至少有一方已经落了声明** ⇒ ★ ⇒ **缺口被补上** ★★
+    root = repo_root()
+    claims = remote_claims_for(root, args.tag, os.environ.get('ARCHIVE_BLOCK_LANE', ''))
+    if claims:
+        lanes = ', '.join(sorted({c[0] for c in claims}))
+        print(f"★ ★★ 远端声明册里**有别车道对 {args.tag} 的声明**（★ {lanes} ★）⇒ ★ "
+              f"★ 这是**两车道并行归档同一块**的撞车（★ 而归档档里还看不见它 ⇒ ★ "
+              f"★ 那正是【时间窗缺口】★）⇒ ⇒ ★ **请让给对方**（★ 或改归档另一块 ★）★★",
+              file=sys.stderr)
+        for (ln, at, base, note) in claims:
+            print(f"★   声明：★ lane={ln} at={at} base={base[:12]} note={note}", file=sys.stderr)
+        if os.environ.get('ARCHIVE_BLOCK_ALLOW_REMOTE_CLAIM') == '1':
+            print(f"★ ★★ **显式豁免**（★ `ARCHIVE_BLOCK_ALLOW_REMOTE_CLAIM=1` ★）⇒ ★ 继续归档 ★★",
+                  file=sys.stderr)
+        else:
             return 1
 
     # ★ ---- 先把两份新内容都算出来（★ 还不写 ★）★★
@@ -1682,6 +1842,14 @@ def main(argv):
     p.add_argument('tag')
     p.add_argument('date')
     p.set_defaults(func=cmd_adopt)
+
+    p = sub.add_parser('declare', help='★ 登记「本车道将归档哪一块」的声明（★ L300 轮新增 ★）')
+    p.add_argument('tag', help='★ 要归档的块号（★ 例：L277 ★）')
+    p.add_argument('lane', help='★ 声明方标识（★ 例：lane-a ★）')
+    p.add_argument('--ledger', default=DECLARE_LEDGER_REL, help='★ 声明册路径（★ 相对仓根 ★）')
+    p.add_argument('--at', default='', help='★ 声明时间（★ ISO格式 ★；★ 默认取当前时间 ★）')
+    p.add_argument('--note', default='', help='★ 理由（★ 可空 ★）')
+    p.set_defaults(func=cmd_declare)
 
     p = sub.add_parser('liveness', help='★ 「归档车道可用性」：★ 报告主档里默认搬不动的块 ★')
     p.add_argument('main')
