@@ -600,11 +600,18 @@ def parse_declare_ledger(text):
 
 # ★ ★★ **★ 护栏①的扩展：★ 远端有没有【别人对这一块的声明】 ★★ ★★
 def remote_claims_for(root, tag, lane):
-    """远端声明册里、★ 【别人】对 `tag` 的声明（★ 返回 [(lane, at, base, note)] ★）。
+    """远端声明册里、★ 【别人】对 `tag` 的**未过期**声明（★ 返回 [(lane, at, base, note)] ★）。
 
     ★ ★★ **★ 为什么【自己的声明】不算撞车 ★★**：
     ★   本车道自己声明了 L277、★ 然后自己归档 L277 ⇒ ★ 这是**正常流程**
     ★   ⇒ ★ ⇒ 护栏不能把自己的声明当撞车 ★★
+
+    ★ ★★ **★ 为什么【过期声明】不算撞车（★ 本轮实测逼出来的 ★）★★**：
+    ★  声明册是**追加型**的 ⇒ ★ 一条声明一旦写下就**永远在那儿** ⇒ ★
+    ★   ⇒ ★ **若没有过期语义、★ 那条声明会永久拦住【所有后续车道】归档那一块** ⇒ ★ ⇒ **而那一块
+    ★   可能早就被别人归档完了** ⇒ ★ ⇒ **⇒ 声明必须能过期** ★★
+    ★   ⇒ ★ 过期判据（★ 机械可判 ★）：★ **声明时的 `base`（★ origin/main 的 SHA ★）
+    ★    已经是当前 `origin/main` 的祖先 ⇒ ★ 说明【那块在那之后已经被处理过了】⇒ ★ 声明过期 ★★
     """
     text = upstream_declare_ledger(root)
     if text is None:
@@ -616,7 +623,23 @@ def remote_claims_for(root, tag, lane):
         if lane and ln == lane:
             continue
         out.append((ln, at, base, note))
-    return out
+    # ★ 过滤掉已过期的声明（★ base 已是当前 origin/main 的祖先 ⇒ 那一块已被处理过 ★）
+    cur = ''
+    try:
+        cur = subprocess.run(['git', '-C', root, 'rev-parse', 'origin/main'],
+                              capture_output=True, text=True, timeout=30).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    live = []
+    for (ln, at, base, note) in out:
+        if cur and base and len(base) == 40 and len(cur) == 40:
+            r = subprocess.run(['git', '-C', root, 'merge-base', '--is-ancestor', base, cur],
+                               capture_output=True)
+            if r.returncode == 0:
+                # ★ base 是当前 origin/main 的祖先 ⇒ ★ 声明已过期（★ 那块已被处理 ★）
+                continue
+        live.append((ln, at, base, note))
+    return live
 
 
 # ★ ★★ **★ declare 子命令（★ L300 轮新增 ★）★★ ★★
