@@ -1475,7 +1475,7 @@ docs/research/2026-10-30-magpie四域对比刷新与优化方案.md	80a3a2289ba2
 docs/security/routing-v2-full-implementation-report.md	92c17716f1235cccde51943df7f198ac8ac613fd	2026-11-26	4	0	
 docs/security/routing-v2-implementation-complete.md	a80ba15537b330a756867ac7111f3b24c065068e	2026-11-27	15	0	
 docs/security/routing-v2-implementation-plan.md	952d41afc7b4b25bc0d1d16e7686e293229961d5	2026-11-26	2	0	
-docs/session-completion-report-2026-12-02.md	3104f47c1bc120fb42c887265ed9cd5fbb0534ad	2026-12-02	2	0	
+docs/session-completion-report-2026-12-02.md	bddae4a6470a86c66090abeb058050848579400d	2026-12-02	2	0	
 docs/session-lifecycle.md	187ec7ead1a87443a3630b46d466b97657aa1a47	2026-11-02	44	0	
 docs/session-logs/2026/08/2026-08-18-audit-cleanup-tasks-abc-d.md	f01cc6f2f5ac92448ba5b886e02b64151fb83b6d	2026-09-07	3	0	
 docs/session-logs/2026/08/2026-08-18-g1-restore-g4-evidence.md	156eed006ec0ab3eead7f204d89d0f699d409c26	2026-08-18	1	0	
@@ -1490,7 +1490,7 @@ docs/storage/2026-09-24-hotzone-dual-mode-plan.md	80aa469d952f8156caf8caae035ba6
 docs/storage/deployment-guide.md	d2af305a01a9e6d437e4d53e8351238ef78dc871	2026-10-01	1	0	
 docs/subsystems/request-surface.md	d38ea4b35495bbe4df7766570b49da4a7f7834f8	2026-12-02	1	0	
 docs/task-audit-and-revised-plan.md	274cf86f554068d24b86e6791d23ac4c92f44e72	2026-11-23	1	0	
-docs/test-results-analysis-2026-12-02.md			2	0	★ 最后修改提交不可寻址（★ 需人工核 ★）
+docs/test-results-analysis-2026-12-02.md	bddae4a6470a86c66090abeb058050848579400d	2026-12-02	2	0	
 docs/testing/mobile-audit-report-2026-11-11.md	774bf062e82d4f0274d477bd7b994c3781291354	2026-11-11	1	0	
 docs/troubleshooting/FILTER_OPTIONS_FINAL_REPORT.md	67442e4bb08611d60f627a94da3808a6cd85339b	2026-08-30	3	0	
 docs/troubleshooting/LIVE_STREAM_FILTER_ANALYSIS.md	f01cc6f2f5ac92448ba5b886e02b64151fb83b6d	2026-09-07	3	0	
