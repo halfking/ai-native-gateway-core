@@ -19,7 +19,7 @@
 //
 // ## ⚠️ 权限档位
 //
-// handler.go:1052-1069 九条注册**全部**是 `admin(...)` ⇒ tenant_admin 可用。
+// admin/handler.go:1052-1069 九条注册**全部**是 `admin(...)` ⇒ tenant_admin 可用。
 // ⇒ 抽屉席**不设** `requiresRole`。
 //
 // ★ 这与 `/auto-route` 相反（那条线整族是 `h.superAdmin`）：
