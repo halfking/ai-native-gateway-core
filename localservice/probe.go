@@ -107,19 +107,33 @@ func Probe(ctx context.Context, client *http.Client, root string) ProbeResult {
 		RootURL:     root,
 		Models:      modelIDsFromOpenAI(modelsBody),
 	}
-	svc.Kind, svc.DisplayName = refineKind(ctx, client, root)
+	svc.Kind, svc.DisplayName = refineKind(ctx, client, root, modelsBody)
 	return ProbeResult{Recognized: true, Service: svc}
 }
 
 // refineKind 在「已确认是 OpenAI 兼容服务」之后细分家数。
 //
-// ★ 判据顺序 = 家数互斥性从强到弱：/props（llama.cpp 独有字段）→
+// ★ 判据强度排序（★ 强 → 弱 ★）：
 //
-//	/api/v0/models（LM Studio 独有）→ /version（vLLM 回 JSON）→ /health（mlx）。
+//	① 载荷自报 owned_by（★ 服务**自己声明**自己是谁 ★）
+//	② /props（llama.cpp 独有字段）→ /api/v0/models（LM Studio 独有）
+//	→ /version（vLLM 回 JSON）→ /health（★ 最松：★ 任何回 200 的 /health
+//	  都会被当成 MLX ★）
+//
+// ★ ①② 的顺序**不能反**（★ 2026-12-02 第 155 轮实测 ★）：★ macOS say 垫片
+//
+//	的 /props、/version、/api/v0/models、/api/tags **全 404** ⇒ ★ 路径一条
+//	都判不出来 ★ ⇒ ★ 而它的 /health 回 200 ⇒ ⇒ **落进 ② 的最后一条**
+//	⇒ ⇒ **TTS 服务被认成 MLX LM** ⇒ ⇒ 载荷自报 owned_by="macos-say" 是
+//	**决定性**的 ⇒ ★ 必须排在 /health 那条松判据之前 ★
 //
 // ★ 细分失败**不是失败**：退回 KindOpenAICompat（可报告、不可注册）。
-func refineKind(ctx context.Context, client *http.Client, root string) (kind, display string) {
-	// llama.cpp：/props 的 JSON 里有 model_path / model_type。
+func refineKind(ctx context.Context, client *http.Client, root string, modelsBody map[string]any) (kind, display string) {
+	// ① 载荷自报身份（★ 比「路径存在」更强 ★）。
+	if rt, ok := runtimeByPayloadOwner(modelsBody); ok {
+		return rt.Kind, rt.DisplayName
+	}
+	// ② llama.cpp：/props 的 JSON 里有 model_path / model_type。
 	if body, ok := getJSON(ctx, client, root+"/props"); ok {
 		if _, hasPath := body["model_path"]; hasPath {
 			return KindLlamaCPP, "llama.cpp"
@@ -143,6 +157,51 @@ func refineKind(ctx context.Context, client *http.Client, root string) (kind, di
 		return KindMLXLM, "MLX LM"
 	}
 	return KindOpenAICompat, "OpenAI-compatible local service"
+}
+
+// runtimeByPayloadOwner 按 /v1/models 载荷里自报的 owned_by 认运行时。
+//
+// ★ 口径：★ 遍历指纹表（★ 同一把尺子 ★）⇒ ★ 谁声明的 owned_by 对得上、
+//
+//	就是谁 ⇒ ★ 表里没有声明 ⇒ 认不出（★ 不猜 ★）
+//
+// ★ 判据强度：★ 「某个路径存在」只能说明「服务有这条路径」（★ 弱 ★）；
+//
+//	而 owned_by 是服务**自己声明**自己是谁（★ 强 ★）⇒ ★ 所以它排在
+//	路径判据之前（★ 见 refineKind ★）
+func runtimeByPayloadOwner(body map[string]any) (Runtime, bool) {
+	owners := payloadOwners(body)
+	if len(owners) == 0 {
+		return Runtime{}, false
+	}
+	for _, rt := range runtimes {
+		if rt.PayloadOwner == "" {
+			continue
+		}
+		if owners[strings.ToLower(rt.PayloadOwner)] {
+			return rt, true
+		}
+	}
+	return Runtime{}, false
+}
+
+// payloadOwners 收集 /v1/models 载荷里各模型自报的 owned_by（小写、去重）。
+func payloadOwners(body map[string]any) map[string]bool {
+	out := map[string]bool{}
+	data, _ := body["data"].([]any)
+	for _, item := range data {
+		m, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		owner, _ := m["owned_by"].(string)
+		owner = strings.ToLower(strings.TrimSpace(owner))
+		if owner == "" {
+			continue
+		}
+		out[owner] = true
+	}
+	return out
 }
 
 // normalizeRoot 把候选端点归一成「服务根」形态：去掉尾斜杠与 /v1 后缀。
