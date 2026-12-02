@@ -28,10 +28,10 @@ import {
  *     （`http.StatusOK` 恒等于 200）。
  *
  * 后端逐条对应：
- *   types.go:12-18   Source 5 值
- *   types.go:21-24   Persistence 2 值
- *   types.go:38-71   Meta（全部指针字段带 omitempty ⇒ 键可能整个不存在）
- *   types.go:74-80   Detail（**顶层无包装键**）
+ *   domains/requestdetail/types.go:12-18   Source 5 值
+ *   domains/requestdetail/types.go:21-24   Persistence 2 值
+ *   domains/requestdetail/types.go:38-71   Meta（全部指针字段带 omitempty ⇒ 键可能整个不存在）
+ *   domains/requestdetail/types.go:74-80   Detail（**顶层无包装键**）
  *   domains/requestdetail/store.go:43-45   safeRequestIDPattern（三形态）
  *   domains/requestdetail/store.go:440-451 ValidateRequestID（长度 8..128）
  *   unified_detail.go:406/410/415/420/432/439/444/459  八个状态码点
@@ -56,7 +56,7 @@ function lastUrl(): string {
   return String(fetchMock.mock.calls.at(-1)![0])
 }
 
-/** 抄自 `Meta`（types.go:65-74）——**全部指针字段都是 omitempty**。 */
+/** 抄自 `Meta`（domains/requestdetail/types.go:65-74）——**全部指针字段都是 omitempty**。 */
 function meta(over: Record<string, unknown> = {}) {
   return {
     request_id: 'req-abcdef12',
@@ -73,7 +73,7 @@ function meta(over: Record<string, unknown> = {}) {
   }
 }
 
-/** 抄自 `Detail`（types.go:74-80）——顶层**没有**包装键。 */
+/** 抄自 `Detail`（domains/requestdetail/types.go:74-80）——顶层**没有**包装键。 */
 function detailBody(over: Record<string, unknown> = {}) {
   return {
     source: 'request_logs',
