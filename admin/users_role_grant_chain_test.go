@@ -203,8 +203,8 @@ func TestUpdateUser_SuperAdminPromotesToTenantAdmin(t *testing.T) {
 		WithArgs(RoleTenantAdmin, 42).
 		WillReturnRows(mock.NewRows([]string{
 			"id", "tenant_id", "username", "display_name", "email", "role", "roles",
-			"enabled", "must_change_password", "last_login_at", "created_at",
-		}).AddRow(42, DefaultTenantCode, "worker", "", "", RoleTenantAdmin, []string{RoleTenantAdmin}, true, false, nil, time.Now()))
+			"enabled", "must_change_password", "last_login_at", "created_at", "org_id",
+		}).AddRow(42, DefaultTenantCode, "worker", "", "", RoleTenantAdmin, []string{RoleTenantAdmin}, true, false, nil, time.Now(), nil))
 
 	req := superAdminRequest(http.MethodPut, "/api/users/42", `{"role":"tenant_admin"}`)
 	rec := httptest.NewRecorder()
