@@ -60,6 +60,13 @@ func LoadConfigFromEnv() (*PluginConfig, error) {
 			Application:   os.Getenv("CASDOOR_APPLICATION"),
 			TLSSkipVerify: getEnvBool("CASDOOR_TLS_SKIP_VERIFY", false),
 			Certificate:   os.Getenv("CASDOOR_CERTIFICATE"),
+
+			// ★ 2026-12-02 Casdoor 组织映射（1011 配套）：环境变量装配。
+			//   缺这三行 ⇒ 部署侧永远拿不到映射配置 ⇒ OrgMapper 恒 nil
+			//   ⇒ 代码再全也不生效（「登记≠接线」教训）。
+			OrgMappingEnabled:  getEnvBool("CASDOOR_ORG_MAPPING_ENABLED", false),
+			OrgMappingSource:   getEnvOrDefault("CASDOOR_ORG_MAPPING_SOURCE", "disabled"),
+			OrgMappingFailOpen: getEnvBool("CASDOOR_ORG_MAPPING_FAIL_OPEN", true),
 		}
 
 		if err := validateCasdoorConfig(cfg.Casdoor); err != nil {
