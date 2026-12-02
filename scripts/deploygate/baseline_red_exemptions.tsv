@@ -34,5 +34,11 @@ TestHeavyDDLModernMigrationsDeclareMeasuredBudget	AI会话-权限审计	2026-11-
 #   TestDiagnoseNoCandidateCause_SpeaksTheActualCause
 #   TestNoCandidateCause_BehaviouralWiring（＋3 子测试）
 #   TestNoCandidateCause_FailureDetailCode_AllFaces（＋3 子测试）
-TestAdminSQLDoesNotReferenceUndeliveredSchema	huangxt-211部署轮(claude-sonnet-5-5熔断排查)	2026-12-15	上游reseller车道(admin/reseller_handler.go)引用未投递的resellers表(startup/999e定义未进投递通道)，12-01起红在origin/main基线；与本轮analysis key回退无关，归上游owner；豁免至reseller迁移投递或回退
-github.com/kaixuan/llm-gateway-go/admin	huangxt-211部署轮(claude-sonnet-5-5熔断排查)	2026-12-15	同TestAdminSQLDoesNotReferenceUndeliveredSchema的包级FAIL行(red_names并集口径)：上游reseller引用未投递resellers表所致，与测试行同源；豁免至reseller迁移投递或回退
+# ★ 2026-12-02 12h 修订审计轮按「豁免只许收窄」纪律删除 2 条已修复条目：
+#   2026-12-02 12h 审计轮把 999e_resellers_table.sql 补进投递通道
+#   （scripts/apply-db-revision-sequence.sh）⇒ resellers 表在部署与新装时**会被建**
+#   ⇒ TestAdminSQLDoesNotReferenceUndeliveredSchema 与其包级 FAIL 行**已转绿**
+#   ⇒ 而这两条豁免的过期条件原文写的就是「豁免至 reseller 迁移投递或回退」
+#   ⇒ 迁移已投递 ⇒ 豁免条件不再成立 ⇒ 留着就是失效豁免（★ 明令不许「一次认领、永久静音」★）：
+#   TestAdminSQLDoesNotReferenceUndeliveredSchema
+#   github.com/kaixuan/llm-gateway-go/admin
