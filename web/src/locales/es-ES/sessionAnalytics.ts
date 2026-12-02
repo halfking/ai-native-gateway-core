@@ -50,6 +50,16 @@ export default {
     tenantLocked: 'Este inquilino',
     ownerPlaceholder: 'Introducir nombre de usuario (owner_user)…',
     summarySite: 'Todo el sitio (todos los inquilinos)',
+    pickerTitle: 'Seleccionar ámbito del tablero',
+    pickerHint: 'Elija organización y usuario paso a paso; tras confirmar, el tablero filtra según el ámbito elegido.',
+    ownerSearchPlaceholder: 'Buscar nombre de usuario / nombre visible / correo…',
+    allUsers: 'Todos los usuarios',
+    noOrgs: 'Sin organizaciones en este inquilino',
+    noUsers: 'No hay usuarios que coincidan',
+    loadFailed: 'Error al cargar la lista, se puede reintentar',
+    scopeOrgLabel: 'Organización',
+    scopeUserLabel: 'Usuario',
+    backfill: 'Confirmar',
   },
   // Barra de acciones de la vista de usuario: trío «información completa».
   ownerBar: {

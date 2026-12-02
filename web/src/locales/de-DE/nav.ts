@@ -74,7 +74,7 @@ export default {
     modelCredibility: "Modellglaubwürdigkeit",
     modules: "Modulverwaltung",
     sessionAnalytics: "Sitzungsanalyse-Zentrum",
-    sessionAnalyticsUsers: 'Meine Sitzungen',
+    sessionAnalyticsUsers: 'Sitzungsanalyse',
     sessionAnalyticsFilterOptions: "Sitzungsanalyse-Filter",
     usageEnhanced: 'Erweiterte Nutzungsanalyse',
     boardOperational: 'Betriebsübersicht',

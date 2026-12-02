@@ -103,6 +103,17 @@ const KNOWN_ORPHANS: Record<string, string> = {
   //   只识别路径字面量，识别不到命名路由）⇒ 按本门判据它是孤儿路由 ⇒ 登记，
   //   菜单归属待产品确认后挂载（与 /admin/plugin-settings 同族口径）。
   '/admin/teams': 'W2-Q2 团队层级管理列表页（2026-11-23 接入 router.ts，路由名 team-list，视图 TeamListView）：appNav.ts 本轮由并发会话在改、未挂菜单入口；详情页返回按钮用命名路由 team-list 指回本页（navCoverage 判据只识别路径字面量）⇒ 判为孤儿路由，菜单归属待产品确认后挂载',
+  // ── 2026-12-02 会话分析弹窗选择器轮（owner 指令）──
+  //   事实：owner 指令「原菜单中的『会话分析中心』需要移除，对应的页面没有意义」
+  //   ⇒ appNav 删掉 /admin/session-analytics/users 菜单项（唯一入口归一为
+  //   /admin/session-analytics/users/overview 整合页，本轮同名「会话分析」）。
+  //   路由与 UserProfileListView 页面**保留**（直链可达：用户画像列表能力
+  //   未下线，SessionStatsPanel.vue:191 的「查看更多」仍在链入）⇒ 按本门
+  //   判据（菜单 ∪ 其它视图导航）它本不算孤儿 —— 但菜单项删除后 navCovers
+  //   不再覆盖该前缀，恰因 SessionStatsPanel 的链接兜底才判可达；
+  //   本条登记是**双保险**：若将来该视图链接也消失，门仍指向这里的处置口径
+  //   （菜单归一整合页，不回加列表页菜单项），防止有人「顺手」把菜单加回来。
+  '/admin/session-analytics/users': '2026-12-02 会话分析弹窗选择器轮（owner 指令）：「会话分析中心」菜单项移除（对应页面没有意义），唯一入口归一整合页 /admin/session-analytics/users/overview；路由与用户画像列表页保留（直链/SessionStatsPanel 链接可达），只删菜单宣传；登记防止菜单项被顺手加回',
 }
 
 /** 扫描器不得腐化：路由数掉到这个量级说明解析正则坏了（沿用 metricguard「声明数<100 即红」）。 */

@@ -83,7 +83,7 @@ export default {
     modelCredibility: 'Model Credibility',
     modules: 'Module Management',
     sessionAnalytics: 'Session Analytics',
-    sessionAnalyticsUsers: 'My Sessions',
+    sessionAnalyticsUsers: 'Session Analytics',
     sessionAnalyticsFilterOptions: 'Session Analytics Filters',
     sessionPlugin: 'Session operations',
     approvalCenter: 'Unified approval center',

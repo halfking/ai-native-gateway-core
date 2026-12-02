@@ -74,7 +74,7 @@ export default {
     modelCredibility: "Fiabilité des modèles",
     modules: "Gestion des modules",
     sessionAnalytics: "Centre d'analyse des sessions",
-    sessionAnalyticsUsers: 'Mes sessions',
+    sessionAnalyticsUsers: 'Analyse de session',
     sessionAnalyticsFilterOptions: "Filtres d’analyse de sessions",
     usageEnhanced: 'Analyse d’utilisation avancée',
     boardOperational: 'Tableau opérationnel',
