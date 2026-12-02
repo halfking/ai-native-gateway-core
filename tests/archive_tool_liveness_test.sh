@@ -22,8 +22,13 @@
 #	    ⇒ ★ **门红** ⇒ ★ ⇒ ★ 「可用性」**不会静默恶化** ★★★
 #	    ★ 登记行必须**写理由**（★ 空理由 ⇒ 红 ★）
 #	C2 ★ 基线里登记的块若**已能默认搬** ⇒ ★ 那行**过期了** ⇒ ★ 门红（★ 提示删行 ★）
-#	C3 ★ 量具自检：★ 把主档副本里**最后一份标准段头**改成非标准形态 ⇒ ★ 必有块变得搬不动
+#	C3 ★ 量具自检：★ 把主档副本里**一份标准段头**改成非标准形态 ⇒ ★ 必有块变得搬不动
 #	    ⇒ ★ **门能看见** ⇒ ★ ⇒ ★ 证明本门**不是恒绿门** ★★★
+#	    ★ ★★ **★ 选点规则（★ L287 轮修订 ★）★★**：★ 挑一对**相邻**的标准块、★
+#	      ★ 两块**当前都搬得动** ⇒ ★ ⇒ ★ 把后一块改成非标准形态 ⇒ ★ ⇒ ★ 前一块**必定**
+#	      ★ 吞它 ⇒ ★ ⇒ ★ 前一块**必定**变成搬不动 ⇒ ★ ⇒ ★ **与尾部布局无关** ★★
+#	      ★ ⇒ ★ ⇒ ★ 而原选点（「最后一份标准段头」）**依赖尾部布局** ⇒ ★ ⇒ ★ 一旦归档
+#	      ★ 搬走尾部那块 ⇒ ★ ⇒ ★ 前驱变成**已经搬不动**的块 ⇒ ★ ⇒ ★ 假红 ★★
 #
 # # 诚实边界（★ 不许把「不判」读成「对」 ★）
 #
@@ -113,30 +118,71 @@ else
 fi
 
 # ── C3：量具自检（★ 证明本门**不是恒绿门** ★）────────────────────────
+# ★ ★★ **★ L287 轮：★ 修掉了 C3 选点逻辑对【尾部布局】的依赖 ★★**：
+# ★   原选点：「把**最后一份**标准段头改成非标准形态」⇒ ★ ⇒ ★ 判据成立的前提是
+# ★   「那份块的前驱**当前搬得动**」⇒ ★ ⇒ ★ 一旦归档搬走了尾部那块 ⇒ ★ ⇒ ★
+# ★   前驱变成**已经搬不动**的块 ⇒ ★ ⇒ ★ 新增数 ＝ 0 ⇒ ★ ⇒ ★ **假红** ★★
+# ★   （★ 本轮实测：★ 上游树同门 3 → 4 绿、★ 本树 3 → 3 红 ⇒ ★ 差别只在尾部构成 ★）
+# ★   ⇒ ★ ⇒ ★ 新选点：**挑一对相邻的标准块**、★ 两块**当前都搬得动** ⇒ ★ ⇒ ★
+# ★   把后一块改成非标准形态 ⇒ ★ ⇒ ★ 前一块**必定**会吞它 ⇒ ★ ⇒ ★ 前一块**必定**
+# ★   变成搬不动 ⇒ ★ ⇒ ★ **与尾部布局无关** ★★
 TMPD="$(mktemp -d)"
 trap 'rm -rf "$TMPD"' EXIT
-if ! python3 -c '
-import io, re, sys
+# ★ 探针走**工具自己的 Python API**（★ 判据与实现同源 ★ ★ L242 口径 ★）
+PROBE_INFO="$(python3 -c '
+import importlib.util, io, sys
+spec = importlib.util.spec_from_file_location("ab", "scripts/tools/archive_block.py")
+ab = importlib.util.module_from_spec(spec); spec.loader.exec_module(ab)
 src, dst = sys.argv[1], sys.argv[2]
 star = chr(0x2605)
-pat = re.compile("^> " + star * 4 + r" \*\*" + star + r" L")
-lines = io.open(src, encoding="utf-8").read().split("\n")
-idx = [i for i, l in enumerate(lines) if pat.match(l)]
-if not idx:
-    sys.exit(3)
-i = idx[-1]
-lines[i] = lines[i].replace("**" + star + " ", "** ")
-io.open(dst, "w", encoding="utf-8").write("\n".join(lines))
-' "$MAIN" "$TMPD/probe.md"; then
-  bad "C3：★ 量具自检：★ 主档里**找不到**一份标准段头可改 ⇒ ★ 本门**读不到东西** ⇒ ★ 量具失效 ★"
+lines = ab.split_lines(ab.read_text(src))
+# ★ 严格可见的块、★ 按**文件顺序** ★
+heads = []
+for i, l in enumerate(lines):
+    m = ab.BLOCK_HEAD_RE.match(l)
+    if m:
+        heads.append((i, m.group(1)))
+if len(heads) < 2:
+    print("NOPICK"); raise SystemExit(0)
+un = set(u["tag"] for u in ab.unarchivable_blocks(lines))
+# ★ 挑一对相邻标准块、★ 两块**当前都搬得动** ★
+pick = None
+for k in range(1, len(heads)):
+    a_tag = heads[k - 1][1]
+    b_idx, b_tag = heads[k]
+    if a_tag in un or b_tag in un:
+        continue
+    pick = (b_idx, b_tag, a_tag)
+    break
+if pick is None:
+    print("NOPICK"); raise SystemExit(0)
+b_idx, b_tag, a_tag = pick
+probe = list(lines)
+old = probe[b_idx]
+probe[b_idx] = old.replace("**" + star + " ", "** ", 1)
+if probe[b_idx] == old:
+    print("NOCHANGE"); raise SystemExit(0)
+io.open(dst, "w", encoding="utf-8").write("\n".join(probe))
+new_un = set(u["tag"] for u in ab.unarchivable_blocks(probe))
+gained = sorted(new_un - un)
+print("PICK\t%s\t%s\t%s" % (a_tag, b_tag, ",".join(gained)))
+' "$MAIN" "$TMPD/probe.md" 2>/dev/null || true)"
+
+if [[ "${PROBE_INFO}" == NOPICK* ]]; then
+  bad "C3：★ 量具自检：★ 主档里**找不到**一对「相邻且当前都搬得动」的标准块 ⇒ ★ 本门**读不到东西** ⇒ ★ 量具失效 ★"
+elif [[ "${PROBE_INFO}" == NOCHANGE* ]]; then
+  bad "C3：★ 量具自检：★ 探针没能把选中的标准段头改成非标准形态 ⇒ ★ 量具失效 ★"
 else
+  PICK_A="$(printf '%s' "$PROBE_INFO" | cut -f2)"
+  PICK_B="$(printf '%s' "$PROBE_INFO" | cut -f3)"
+  GAINED="$(printf '%s' "$PROBE_INFO" | cut -f4)"
   PROBE_N="$(python3 "$TOOL" liveness "$TMPD/probe.md" 2>/dev/null | LC_ALL=C grep -cE '^UNARCHIVABLE' || true)"
   REAL_N="$(printf '%s\n' "$UNARCH" | LC_ALL=C grep -cE '^UNARCHIVABLE' || true)"
   REAL_N="${REAL_N:-0}"
-  if [[ "${PROBE_N:-0}" -gt "$REAL_N" ]]; then
-    ok "C3：★ 量具自检：★ 把最后一份标准段头改成非标准形态 ⇒ ★ **新增**了搬不动的块（★ ${REAL_N} → ${PROBE_N} 个 ★）⇒ ★ 证明本门**不是恒绿门** ★"
+  if [[ -n "$GAINED" ]]; then
+    ok "C3：★ 量具自检：★ 把 $PICK_B 的标准段头改成非标准形态 ⇒ ★ $PICK_A **新增**为搬不动（★ ${REAL_N} → ${PROBE_N} 个 · 新增 $GAINED ★）⇒ ★ 证明本门**不是恒绿门** ★"
   else
-    bad "C3：★ 量具自检：★ 改成非标准形态后 ★ 搬不动的块**没有增加**（★ ${REAL_N} → ${PROBE_N} ★）⇒ ★ ⇒ ★ 本门**恒绿** ⇒ ★ 判据没有牙 ★"
+    bad "C3：★ 量具自检：★ 改成非标准形态后 ★ 搬不动的块**没有新增**（★ ${REAL_N} → ${PROBE_N} ★）⇒ ★ ⇒ ★ 本门**恒绿** ⇒ ★ 判据没有牙 ★"
   fi
 fi
 
