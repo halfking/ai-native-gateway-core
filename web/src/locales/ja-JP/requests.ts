@@ -54,7 +54,10 @@ export default {
       tokenSourceEstimated: 'ローカル推定',
       // 2026-11-23: 使用量トレンドページの6枚のランキングカードの深層リンクフィルター名。
       deepLink: {
-        clientModel: 'クライアント',
+        // ★ 2026-12-02: clientName = 客户端**身份**（zcode/go-client/pi/…）；
+        //   clientModel = 客户端请求的**模型名**（claude-sonnet-5-5/…）⇒ 两个维度。
+        clientName: 'クライアント',
+        clientModel: 'クライアントが要求したモデル',
         endUser: 'エンドユーザー',
         org: '組織',
         apiKey: 'API キー',

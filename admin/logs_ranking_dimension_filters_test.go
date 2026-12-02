@@ -66,6 +66,9 @@ func TestRankingDimensionFilterClausesExist(t *testing.T) {
 		// 谓词必须命中这个片段（缺它 ⇒ 该维度的过滤没作用在行上）
 		predicate string
 	}{
+		// ★ 客户端**身份**（2026-12-02 轮）：排行卡片跳过来带的参数。
+		{"client_name", `clientIdentityExprFor(alias)`},
+		// ★ 客户端请求的**模型名**（保留：老链接 + 「按模型过滤请求」仍用它）。
 		{"client_model", `dimensionIdentityExprFor(alias, "client_model")`},
 		{"end_user_id", "buildEndUserFilterClauseAs(alias, v, nextArgIdx)"},
 		{"api_key_prefix", "starts_with(%s.api_key_prefix, $"},
@@ -178,6 +181,98 @@ func TestDimensionIdentityExprIsSafeToSprintf(t *testing.T) {
 	}
 }
 
+// TestClientIdentityExprShape 钉住「客户端身份」表达式的**形状**（2026-12-02 轮）。
+//
+// ★ 为什么这条重要：「Top 5 客户端」此前按 `client_model` 分组 ⇒ 而那列存的是
+//
+//	**客户端请求的那个模型名** ⇒ ⇒ 卡片显示的其实是「Top 5 模型」
+//	（实测 211 现役：top_clients 与 top_models 几乎逐条一样）
+//	⇒ ⇒ 客户端身份必须取自 **agent_name**（仓内规范客户端标识）。
+//
+// ★ 四条子判据：
+//
+//	① **必须**用 agent_name（客户端类型：zcode / go-client / pi / …）。
+//	② **不得**用 client_model（模型名）当客户端身份。
+//	③ **不得**用 client_protocol（协议：openai-chat / anthropic-messages / …
+//	   实测只有三种 ⇒ 当身份用会把「所有用 OpenAI 协议的客户端」塌成一行）。
+//	④ 必须有 'unknown' 兜底（且**不得**含 '%' ⇒ 它会被拼进 Sprintf 的格式串）。
+func TestClientIdentityExprShape(t *testing.T) {
+	for _, alias := range []string{"rl", "r"} {
+		expr := clientIdentityExprFor(alias)
+		if !strings.Contains(expr, alias+".agent_name") {
+			t.Errorf("客户端身份表达式必须取 agent_name（客户端类型），alias=%s 实际：%s", alias, expr)
+		}
+		if strings.Contains(expr, "client_model") {
+			t.Errorf("客户端身份表达式不得含 client_model（那是模型名），alias=%s 实际：%s", alias, expr)
+		}
+		if strings.Contains(expr, "client_protocol") {
+			t.Errorf("客户端身份表达式不得含 client_protocol（那是协议不是客户端），alias=%s 实际：%s", alias, expr)
+		}
+		if !strings.Contains(expr, "'unknown'") {
+			t.Errorf("客户端身份表达式必须有 'unknown' 兜底，alias=%s 实际：%s", alias, expr)
+		}
+		if strings.Contains(expr, "%") {
+			t.Errorf("客户端身份表达式不得含 '%%'（它会被拼进 Sprintf 的格式串），alias=%s 实际：%s", alias, expr)
+		}
+	}
+	// ★ 完整档（canonical 视图 / 会话族原生源）**有** client_profile 兜底
+	//   （211 实测：agent_name 为空的 170 行里 client_profile 非空 28 行
+	//   ⇒ 没有这一段，那 28 行会塌成 unknown）。
+	if !strings.Contains(clientIdentityExprFor("rl"), "client_profile") {
+		t.Error("完整档客户端身份表达式必须有 client_profile 兜底" +
+			"（211 实测：agent_name 为空的行里有 client_profile 非空的 ⇒ 缺了它会漏归位）")
+	}
+	// ★ 精简档（request_metrics 投影）**没有** client_profile 列
+	//   （211 实测 information_schema）⇒ 引用它会 42703 ⇒ 端点 500。
+	if strings.Contains(clientIdentityExprSlimAs(""), "client_profile") {
+		t.Error("精简档客户端身份表达式不得含 client_profile" +
+			"（request_metrics_projection 没有这一列 ⇒ 引用它会 42703）")
+	}
+	if !strings.Contains(clientIdentityExprSlimAs(""), "agent_name") {
+		t.Error("精简档客户端身份表达式必须仍以 agent_name 为主")
+	}
+}
+
+// TestClientIdentityExprIsSharedAcrossPackages 钉住客户端身份口径**跨包同源**。
+//
+// ★ 为什么这条重要：客户端身份要出现在**三个读面**上（canonical 视图 /
+//
+//	会话族原生源 / request_metrics 投影），而它们的可用列**不同**
+//	⇒ ⇒ 两档模板必须住在**同一个包**里（internal/clientidentity）
+//	⇒ ⇒ 各写一份 = 各写一份就会漂移。
+func TestClientIdentityExprIsSharedAcrossPackages(t *testing.T) {
+	metricsSrc := readRankingFilterSrc(t, "../domains/metrics/request_stats.go")
+	if !strings.Contains(metricsSrc, "internal/clientidentity") {
+		t.Error("domains/metrics/request_stats.go 必须引用 internal/clientidentity" +
+			"（客户端身份口径必须跨包同源 ⇒ 各自写一份 = 会漂移）")
+	}
+	if !strings.Contains(metricsSrc, "clientidentity.ExprSlim(\"\")") {
+		t.Error("domains/metrics 的客户端分组键必须用 clientidentity.ExprSlim(\"\")" +
+			"（request_metrics 投影没有 client_profile 列 ⇒ 必须用精简档）")
+	}
+	// ★★ 而那个表达式必须**真的**是「Top 5 客户端」的分组键
+	//   （★ 只断言「定义了 ExprSlim」不够：★ 变异实测 —— 把分组键改回
+	//   `coalesce(client_model,'unknown')` 而 ExprSlim 仍留在文件里
+	//   ⇒ 上面那条断言照样绿 ⇒ ⇒ 门会漏掉「退回缺陷」这个变异 ★）
+	// ⇒ ⇒ 必须断言 `keys` map 里 `"top-clients"` 那一项**逐字**是 requestClientKey。
+	if !strings.Contains(metricsSrc, `"top-clients":  requestClientKey,`) &&
+		!strings.Contains(metricsSrc, `"top-clients": requestClientKey,`) {
+		t.Error("domains/metrics 的 \"top-clients\" 分组键必须**逐字**是 requestClientKey" +
+			"（★ 那是客户端身份口径；★ 改回 client_model ⇒「Top 5 客户端」显示的其实是「Top 5 模型」）")
+	}
+	// ★ 而 requestClientKey 本身必须绑定到那个精简档表达式（不得被换成别的）
+	if !strings.Contains(metricsSrc, "var requestClientKey = clientidentity.ExprSlim(\"\")") {
+		t.Error("domains/metrics 的 requestClientKey 必须绑定到 clientidentity.ExprSlim(\"\")" +
+			"（客户端身份口径必须跨包同源 ⇒ 各自写一份 = 会漂移）")
+	}
+	// ★ 而 admin 侧的完整档也必须来自同一个包
+	adminSrc := readRankingFilterSrc(t, "ranking_client_identity.go")
+	if !strings.Contains(adminSrc, "internal/clientidentity") {
+		t.Error("admin/ranking_client_identity.go 必须引用 internal/clientidentity" +
+			"（客户端身份口径必须跨包同源 ⇒ 各自写一份 = 会漂移）")
+	}
+}
+
 // TestRankingDimensionFilterClausesAreWiredToListLogs 钉住纯函数**真的被端点调用**
 // （不是死代码 —— 单元里存在但端点没接，是这类修复最常见的假绿）。
 func TestRankingDimensionFilterClausesAreWiredToListLogs(t *testing.T) {
@@ -207,20 +302,27 @@ func TestUsageTopUsersSharesIdentityExprWithFilter(t *testing.T) {
 }
 
 // TestUsagePlainDimensionsShareIdentityExpr 钉住排行侧与过滤侧对
-// **普通维度**（client_model / application_code / task_type）也共用身份表达式。
+// **普通维度**（application_code / task_type）也共用身份表达式，
+// 以及**客户端**维度用**客户端身份**表达式（2026-12-02 轮）。
 //
 // ★ 为什么这条重要：★ 实测现网 task_type 的**最大一组原值就是空串**
 //
 //	（211：66,638 行）⇒ 排行侧若仍按原值分组 ⇒ 卡片第一行渲染成**空白**、
 //	点过去过滤值为空被后端忽略 ⇒ 落点是**未筛选的全量**
 //	⇒ ⇒ 排行侧与过滤侧必须都走 dimensionIdentityExpr。
+//
+// ★★ 2026-12-02 轮：**clients 维度换了口径**。
+//
+//	缺陷：「Top 5 客户端」此前按 `client_model` 分组 ⇒ 而那列存的是**客户端
+//	请求的那个模型名**（不是客户端身份）⇒ ⇒ 卡片显示的其实是「Top 5 模型」
+//	（实测 211 现役：top_clients 与 top_models 几乎逐条一样）
+//	⇒ ⇒ 改按**客户端身份**（clientIdentityExpr）分组。
 func TestUsagePlainDimensionsShareIdentityExpr(t *testing.T) {
 	src := readRankingFilterSrc(t, "usage.go")
 	for _, tc := range []struct {
 		dim string
 		col string
 	}{
-		{"clients", "client_model"},
 		{"projects", "application_code"},
 		{"tasks", "task_type"},
 	} {
@@ -234,12 +336,19 @@ func TestUsagePlainDimensionsShareIdentityExpr(t *testing.T) {
 		dim string
 		col string
 	}{
-		{"clients", "client_model"},
 		{"projects", "application_code"},
 		{"tasks", "task_type"},
 	} {
 		if strings.Contains(src, `queryTopN("`+tc.dim+`", "rl.`+tc.col+`"`) {
 			t.Errorf("admin/usage.go 不得按原始列 rl.%s 分组（空值组会渲染成空白、点过去过滤不生效）", tc.col)
 		}
+	}
+	// ★★★ 客户端维度：必须用**客户端身份**表达式（2026-12-02 轮）★★
+	if !strings.Contains(src, `queryTopN("clients", clientIdentityExpr(), defaultLimit)`) {
+		t.Error("admin/usage.go 的 Top clients 必须用 clientIdentityExpr() 作分组键" +
+			"（★ client_model 存的是**模型名** ⇒ 按它分组 ⇒ 「Top 5 客户端」显示的其实是「Top 5 模型」）")
+	}
+	if strings.Contains(src, `queryTopN("clients", dimensionIdentityExpr("client_model")`) {
+		t.Error("admin/usage.go 的 Top clients 不得再按 client_model 分组（那是模型名，不是客户端身份）")
 	}
 }

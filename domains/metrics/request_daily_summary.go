@@ -66,7 +66,13 @@ func canUseRequestDailySummary(q RequestStatsQuery) bool {
 	return canUseRequestDailyScope(f) && !start.IsZero() && end.After(start) &&
 		q.Credential == nil && q.Canonical == nil && q.APIKey == nil && q.Application == nil &&
 		q.Model == "" && len(q.Models) == 0 && q.ClientModel == "" && q.EndUser == "" &&
-		q.Owner == "" && q.KeyPrefix == "" && q.AppCode == "" && q.TaskType == ""
+		q.Owner == "" && q.KeyPrefix == "" && q.AppCode == "" && q.TaskType == "" &&
+		// ★ 客户端身份过滤必须排除日桶读面（2026-12-02 轮）：
+		//   request_metrics_daily_summary 的列里**没有**客户端身份列
+		//   （实测 DDL：只有 day/tenant/traffic_class/models/各类计数）
+		//   ⇒ 带着这个过滤走日桶 ⇒ 过滤被**静默忽略**（筛 zcode 却拿到全量）
+		//   ⇒ 与 ClientModel / EndUser 等维度**同款** ⇒ 一并排除。
+		q.ClientName == ""
 }
 
 func canUseRequestDailyScope(f MetricsFilter) bool {

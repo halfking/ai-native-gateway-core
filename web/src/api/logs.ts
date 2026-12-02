@@ -280,11 +280,19 @@ export function getRequestLogs(params: {
    *   （后端当时也只有 model 一维真正实现了过滤 ⇒ 两头都缺。）
    *
    * ★ 语义与后端一致（admin/logs.go 的 buildRankingDimensionFilterClauses）：
-   *   · client_model / application_code / task_type：按**身份表达式**等值匹配
+   *   · client_name / application_code / task_type：按**身份表达式**等值匹配
    *     （空串/NULL 归 'unknown' ⇒ 排行侧显示 'unknown'，这里也能按 'unknown' 命中）；
    *   · end_user_id：原值精确命中 **或** 按 JSON 里的 device_id 命中；
    *   · api_key_prefix：**前缀**匹配（库里存的是掩码值，等值匹配不上）。
+   *
+   * ★★ `client_name` vs `client_model`（2026-12-02 轮新增 `client_name`）：
+   *   · `client_name`  = **客户端身份**（zcode / go-client / pi / …）
+   *     ⇒ 「Top 5 客户端」卡片按它分组 ⇒ 点进来看到的是**该客户端**的请求。
+   *   · `client_model` = 客户端请求的**模型名**（claude-sonnet-5-5 / …）
+   *     ⇒ 这是**模型**维度的一个来源，不是客户端身份。
+   *   ⇒ 两个都保留：老链接（?client_model=…）继续按模型过滤。
    */
+  client_name?: string
   client_model?: string
   end_user_id?: string
   api_key_prefix?: string
@@ -324,6 +332,7 @@ export function getRequestLogs(params: {
   if (params.gw_task_id) qs.set('gw_task_id', params.gw_task_id)
   if (params.owner_user) qs.set('owner_user', params.owner_user)
   // ★ 排行六维深链参数（见上方注释）：**不能漏**——漏了就是「点了卡片却看到全量」。
+  if (params.client_name) qs.set('client_name', params.client_name)
   if (params.client_model) qs.set('client_model', params.client_model)
   if (params.end_user_id) qs.set('end_user_id', params.end_user_id)
   if (params.api_key_prefix) qs.set('api_key_prefix', params.api_key_prefix)

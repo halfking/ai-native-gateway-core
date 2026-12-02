@@ -47,6 +47,7 @@ export type PinnedDimension =
   | 'apikey'
   | 'model'
   | 'client'
+  | 'clientModel'
   | 'user'
   | 'org'
   | 'project'
@@ -77,19 +78,34 @@ export interface DimensionSpec {
 }
 
 /**
- * ★ 维度表：九个维度的**唯一真相**（参数名 / 排行臂 / 标签 / 控件形态）。
+ * ★ 维度表：十个维度的**唯一真相**（参数名 / 排行臂 / 标签 / 控件形态）。
  *
  * ★ 排行臂那一列就是「被钉住时要收起哪张卡片」的依据：
  *   model ⇒ Top 5 模型；client ⇒ Top 5 客户端；user ⇒ Top 10 用户；
  *   apikey / apikeyPrefix ⇒ Top 5 API Keys；project ⇒ Top 5 项目；task ⇒ Top 5 任务。
  *   provider / tenant ⇒ **没有对应卡片**（页面不按这两维排行）⇒ 不收起任何卡片。
+ *
+ * ★★ `client` 与 `clientModel` 的分工（2026-12-02 轮）：
+ *
+ *   · `client`（param `client_name`）= **客户端身份**（zcode / go-client / pi / …）
+ *     ⇒ ★ **对应**「Top 5 客户端」卡片 ⇒ 钉住它就收起那张卡片。
+ *   · `clientModel`（param `client_model`）= 客户端请求的**模型名**
+ *     ⇒ 这是**模型**维度的一个来源，**不是**客户端身份
+ *     ⇒ ⇒ 它**不对应**任何排行卡片（模型卡片排的是 outbound_model 口径）
+ *     ⇒ ⇒ 钉住它**不收**任何卡片（它是「按某个模型过滤请求」而不是「按客户端排行」）。
+ *
+ *   ★ 此前 `client` 的 param 就是 `client_model` ⇒ 「Top 5 客户端」点进去带的
+ *     是**模型名**、筛选也是按模型 ⇒ 卡片与列表**语义错位**（2026-12-02 轮修正）。
  */
 export const DIMENSION_SPECS: Record<PinnedDimension, DimensionSpec> = {
   provider: { param: 'provider', arm: null, labelKey: 'usageTrend.filterProvider', control: 'picker' },
   tenant: { param: 'tenant', arm: null, labelKey: 'usageTrend.filterTenant', control: 'picker' },
   apikey: { param: 'apikey', arm: 'apiKeys', labelKey: 'usageTrend.filterApiKey', control: 'picker' },
   model: { param: 'model', arm: 'models', labelKey: 'usageTrend.filterModel', control: 'picker' },
-  client: { param: 'client_model', arm: 'clients', labelKey: 'requests.list.filter.deepLink.clientModel', control: 'chip' },
+  // ★ 客户端**身份**（2026-12-02 轮）：param 从 client_model 改成 client_name。
+  client: { param: 'client_name', arm: 'clients', labelKey: 'requests.list.filter.deepLink.clientName', control: 'chip' },
+  // ★ 客户端请求的**模型名**（保留：老链接与「按模型过滤请求」仍用它）。
+  clientModel: { param: 'client_model', arm: null, labelKey: 'requests.list.filter.deepLink.clientModel', control: 'chip' },
   user: { param: 'end_user_id', arm: 'users', labelKey: 'requests.list.filter.deepLink.endUser', control: 'chip' },
   // ★ org（三级配额制轮 2026-11-28）：request_metrics.org_id（owner→users→org 投影归因）。
   //   没有对应排行卡片（页面不按组织排行）⇒ 钉住时不收卡片。
