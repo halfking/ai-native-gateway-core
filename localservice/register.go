@@ -326,7 +326,7 @@ func (r *Registrar) upsertProvider(ctx context.Context, entry CatalogEntry, base
 		//   ⇒ ⇒ 「端点行副本跟随真源」这条纪律在新建路径上是**断的**
 		//   ⇒ ⇒ 读端按端点行取地址时会把新供应商**读成没有地址** ★
 		//   ⇒ ★★ 故：与既有行走同一个对齐动作 ★★
-		r.syncLocalEndpointBaseURL(ctx, id, protocol, baseURL)
+		r.syncLocalEndpointBaseURL(ctx, id, baseURL)
 		return id, true, false, nil
 	case err != nil:
 		return 0, false, false, fmt.Errorf("localservice: read provider %s: %w", entry.Code, err)
