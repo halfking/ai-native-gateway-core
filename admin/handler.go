@@ -104,6 +104,19 @@ type usersDB interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 }
 
+// providerWriteDB 是**供应商写路径**（PATCH 改属性）的窄注入面。
+// nil ⇒ h.db（生产路径零变化）。
+//
+// ★ 2026-12-02 12h 修订审计轮 P1-3：★ 「真源写失败不得被吞」这条判据
+// 必须能被单测钉住（★ 而 db 字段是具体 *pgxpool.Pool、★ 注入不了 pgxmock ★）
+// ⇒ ★ 按 usersDB / keyCreateDB 的同款范式开这个窄口。
+//
+// ★ 刻意保持**极窄**（★ 只有 Exec ★）：★ 它只服务于「写失败要报错」这条判据 ★
+// ⇒ ★ 不给它开读面（★ 免得变成第二个万能 DB 口 ★）。
+type providerWriteDB interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
 type Handler struct {
 	db       *pgxpool.Pool
 	registry *authplugin.Registry // Phase 2: plugin registry for auth/user/tenant operations
@@ -134,6 +147,10 @@ type Handler struct {
 	// 按 usersDB / keyCreateDB 同款窄注入面范式开，让 resellers 表的 CRUD
 	// 操作能在单测里用 pgxmock 钉住（reseller_handler.go）。
 	resellerDB resellerDB
+	// providerWriteDB 是**供应商 PATCH 写路径**的窄注入面（★ 2026-12-02 12h
+	// 修订审计轮 P1-3 ★）：nil ⇒ h.db。让「真源写失败必须报错、且不得继续写
+	// 派生副本」这条判据能被单测钉住。
+	providerWriteDB providerWriteDB
 	// blockReviewCandidateReader 是「审核单候选规则」的读面（★ 2026-10-31
 	// 拦截归因轮 ★）。★ nil ⇒ 用默认实现（sanitizerules 的逐单窗口读面）★
 	// ⇒ ★ 单测可注入（★ 这个读面的**口径**是本轮的关键：逐单窗口 vs
@@ -1686,7 +1703,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	// 勾选项）。与 /api/admin/capabilities（功能开关位）、/api/v2/capabilities
 	// （平台成熟度）词表不相交，见 admin/capability_catalog.go 头注。
 	mux.HandleFunc("/api/capabilities", admin(h.handleCapabilityCatalog))
-	// W4.3 渠道商门户（前端）：渠道商 CRUD（内存存储，生产需建 resellers 表）
+	// W4.3 渠道商门户（前端）：渠道商 CRUD（持久化到 public.resellers；
+	// 迁移件 sql/migrations/startup/999e_resellers_table.sql 已于 2026-12-02
+	// 补进投递通道 scripts/apply-db-revision-sequence.sh ⇒ 部署与新装都会建表）
 	mux.HandleFunc("/api/resellers", admin(h.handleResellers))
 	mux.HandleFunc("/api/resellers/", admin(h.handleResellerDetail))
 	mux.HandleFunc("/api/key-applications", admin(h.handleKeyApplicationsList))

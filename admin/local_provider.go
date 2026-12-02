@@ -235,29 +235,43 @@ func (h *Handler) repairLocalProvider(ctx context.Context, code, renderedBaseURL
 	return id, credID, true
 }
 
+// providerWriteFace 返回供应商写路径的 DB 面（★ 窄注入面；nil ⇒ h.db ★）。
+//
+// ★ 2026-12-02 12h 修订审计轮 P1-3：★ 让「真源写失败必须报错」能被单测钉住 ★
+// （★ 按 policyDB / usersDB 的同款范式 ★）。
+func (h *Handler) providerWriteFace() providerWriteDB {
+	if h.providerWriteDB != nil {
+		return h.providerWriteDB
+	}
+	return h.db
+}
+
 // syncLocalProviderEndpoint 把本地供应商的**端点行副本**对齐到它的 base_url。
 //
 // ★ 判据在 provider.SyncLocalEndpointBaseURL 的 SQL 里（kind='local'）⇒
 //   这里不必自己判 kind；非本地供应商调用它是无操作。
 //
+// ★ ★★ 2026-12-02 12h 修订审计轮 P1-4：★ **不再读 protocol、也不再传它** ★★
+//
+//	★ 原实现先 `SELECT COALESCE(protocol,'') FROM providers` 再把该值当
+//	  「端点行的协议键」传下去 ⇒ ★ 两把尺子不同源（★ 这边是供应商行、★
+//	  localservice 那边是目录表 ★）⇒ ★ 且 'adaptive' 永远匹配不上端点行 ★
+//	★ ⇒ ★ 现在协议键**不由调用方给**（★ SQL 按 kind='local' 取该供应商的
+//	  **全部**端点行 ★）⇒ ★ 这条读查询**整个删掉** ⇒ ★ 少一次往返、★
+//	  且少一个「读失败就静默跳过对齐」的失败面 ★
+//
 // ★ best-effort：对齐失败不阻断调用方的成功返回（改地址本身已落库）—— 但留日志。
 func (h *Handler) syncLocalProviderEndpoint(ctx context.Context, providerID int, baseURL string) {
-	var protocol string
-	if err := h.db.QueryRow(ctx,
-		`SELECT COALESCE(protocol, '') FROM providers WHERE id = $1`, providerID).Scan(&protocol); err != nil {
-		slog.Warn("local provider: read protocol for endpoint sync failed",
+	res, err := provider.SyncLocalEndpointBaseURL(ctx, h.db, providerID, baseURL)
+	if err != nil {
+		slog.Warn("local provider: sync endpoint base_url failed",
 			"provider_id", providerID, "error", err)
 		return
 	}
-	changed, err := provider.SyncLocalEndpointBaseURL(ctx, h.db, providerID, protocol, baseURL)
-	if err != nil {
-		slog.Warn("local provider: sync endpoint base_url failed",
-			"provider_id", providerID, "protocol", protocol, "error", err)
-		return
-	}
-	if changed {
+	if res.Changed {
 		slog.Info("local provider: synced endpoint base_url",
-			"provider_id", providerID, "protocol", protocol, "base_url", baseURL)
+			"provider_id", providerID, "base_url", baseURL,
+			"rows_changed", res.ChangedProtocols)
 	}
 }
 
