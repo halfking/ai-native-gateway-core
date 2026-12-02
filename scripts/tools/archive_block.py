@@ -53,11 +53,14 @@
 """
 
 import argparse
+import fcntl
 import hashlib
 import os
 import re
+import stat
 import subprocess
 import sys
+import tempfile
 
 BLOCK_HEAD_RE = re.compile(r'^> ★★★★ \*\*★ (L\d+)（')
 BATCH_HEAD_RE = re.compile(r'^# 追加：')
@@ -83,8 +86,11 @@ def read_text(path):
     ★ 默认的 `errors='strict'` ⇒ ★ 档里**一个**非法字节 ⇒ ★ 整个读操作抛异常 ★
     ★ ⇒ ★ 而**抛异常的那一步之后**、★ 若代码已经 `open(path, 'w')` ⇒ ★ **原文件已被截断** ★
     ★ ⇒ ★ 本轮就因此把 **6MB 的归档档清成了 0 字节** ⇒ ⇒ ★ 所以「读」也必须**不抛** ★★
+    ★ ★★ **★ 追加：★ `newline=''`（★ 逐字搬运的前提 ★）★★：
+    ★ 默认的通用换行（★ `newline=None` ★）会把**读**到的 CRLF **改成 LF** ⇒ ★ ⇒ 写回去时
+    ★ ⇒ 文件的换行**被悄悄改掉** ⇒ ★ ⇒ 「逐字搬运」的承诺**破掉** ⇒ ★ ⇒ 故：★ 读也**不翻译** ★★
     """
-    with open(path, encoding='utf-8', errors='surrogateescape') as f:
+    with open(path, encoding='utf-8', errors='surrogateescape', newline='') as f:
         return f.read()
 
 
@@ -96,11 +102,27 @@ def write_text_atomic(path, text):
     ★   遇到一个编不出去的字符 ★）⇒ ★ **原文件已经没了** ★★
     ★ ⇒ ★ 本轮真的把 **6MB 的归档档清成 0 字节** ⇒ ⇒ ★ 所以这条是**数据丢失防线** ★★
     ★ ⇒ ★ 代价只有「同目录多一个临时文件」⇒ ★ 换「失败时原文件毫发无损」 ★★ ★★
+    ★ ★★ **★ 本轮补的三条（★ 都是「并发／逐字」层面的 ★）★★：
+    ★ ① **临时文件名必须唯一**（★ `tempfile.mkstemp` ★）⇒ ★ ⇒ 两个写者**不会共用**一个临时文件 ★
+    ★    （★ 原实现用固定的 `<path>.tmp` ⇒ ★ ⇒ 一个进程 `os.replace` 把它挪走之后、★ 另一个进程
+    ★      的 `os.replace` 就报「No such file or directory」★ ⇒ ★ ⇒ **那条车道白干** ★）★★
+    ★ ② **权限位必须原样保留**（★ `chmod` ★）⇒ ★ ⇒ `mkstemp` 造的是 0600 ⇒ ★ ⇒ 不 chmod 的话
+    ★    目标文件的权限**被悄悄改掉**（★ 实测 0664 → 0600 ★）★★
+    ★ ③ **换行必须逐字保留**（★ `newline=''` ★）⇒ ★ ⇒ 默认的通用换行会把 CRLF **改成 LF** ★★
     """
-    tmp = path + '.tmp'
+    d = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=os.path.basename(path) + '.', suffix='.tmp')
     try:
-        with open(tmp, 'w', encoding='utf-8', errors='surrogateescape') as f:
+        with os.fdopen(fd, 'w', encoding='utf-8', errors='surrogateescape', newline='') as f:
             f.write(text)
+        # ★ 权限位：★ 目标存在 ⇒ ★ **原样保留**；★ 不存在 ⇒ ★ 按「新建文件」的默认口径 ★
+        try:
+            mode = stat.S_IMODE(os.stat(path).st_mode)
+        except OSError:
+            umask = os.umask(0)
+            os.umask(umask)
+            mode = 0o666 & ~umask
+        os.chmod(tmp, mode)
         os.replace(tmp, path)
     except BaseException:
         # ★ ★★ **★ 失败时**清掉临时文件**（★ L258 轮：★ 独立复审抓到的残留 ★）★★：
@@ -111,6 +133,38 @@ def write_text_atomic(path, text):
         except OSError:
             pass
         raise
+
+
+def acquire_archive_lock(archive_path):
+    """拿归档档的**排他互斥锁**（★ 返回 fd ★）。
+
+    ★ ★★ **★ 为什么必须互斥（★ 本轮真撞到 ★）★★：
+    ★ 归档是「读主档 → 读归档档 → 算 → 写归档档 → 写主档」的**读改写** ⇒ ★
+    ★ ⇒ 两个进程**各搬一块**时**必然交错** ⇒ ★ ⇒ 后写的那个把先写的**整份覆盖** ★
+    ★ ⇒ ★ 而主档那边**同时**被两个进程各改一次 ⇒ ★ ⇒ 【归档指针】行与正文**对不上** ★
+    ★ ⇒ ★ ⇒ 「指针行说已归档、★ 而正文**哪儿都没有**」★★（★ 这就是丢块 ★）★★
+    ★ ⇒ ★ ⇒ 故：★ 用**排他 advisory 锁**（★ `fcntl.flock` ★）把整个
+    ★ 「读 → 校验 → 写 → 回滚」临界区**串行化** ★★ ★★
+    ★ ★★ **★ 锁文件放在归档档旁边（★ `<archive>.lock` ★）★★：
+    ★ 锁必须**双方都认**同一个文件 ⇒ ★ ⇒ 放同目录最省心（★ 同一文件系统、★ 路径唯一 ★）
+    ★ ⇒ ★ 而**不能删**（★ 删了就会出现「两个进程各锁一个 inode」的经典漏洞 ★）★★
+    """
+    lock_path = os.path.abspath(archive_path) + '.lock'
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def release_archive_lock(fd):
+    """释放归档档的互斥锁（★ 异常路径也必须走到 ★）。"""
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
 
 
 def split_lines(text):
@@ -155,9 +209,16 @@ def block_body(lines, span):
 
 
 def body_sha256(lines, span):
-    """块正文的 sha256（★ 口径：正文行逐行 '\n' 连接、★ 末尾补一个 '\n' ★）。"""
+    """块正文的 sha256（★ 口径：正文行逐行 '\n' 连接、★ 末尾补一个 '\n' ★）。
+
+    ★ ★★ **★ 追加：★ 编码必须带 `surrogateescape`（★ 本轮修 ★）★★：
+    ★ `read_text` 用 `errors='surrogateescape'` 读 ⇒ ★ ⇒ 档里的非法字节在**内存里**是
+    ★ U+DC80–U+DCFF 这些**代理字符** ⇒ ★ ⇒ 而默认的 `.encode('utf-8')` **编不出去**
+    ★ ⇒ ★ ⇒ **抛 `UnicodeEncodeError`** ⇒ ★ ⇒ `blocks`／`manifest` 直接崩 ★
+    ★ ⇒ ★ ⇒ 故：★ 编码也用 `surrogateescape` ⇒ ★ ⇒ 那些字节**原样编回去** ★★
+    """
     body = block_body(lines, span)
-    payload = ''.join(l + '\n' for l in body).encode('utf-8')
+    payload = ''.join(l + '\n' for l in body).encode('utf-8', 'surrogateescape')
     return hashlib.sha256(payload).hexdigest()
 
 
@@ -348,6 +409,27 @@ def upstream_fetch(archive_path):
     return True, '已 fetch origin main'
 
 
+def repo_relative_path(root, path):
+    """算「`path` 相对**仓根**」的路径（★ 供 `git show <rev>:<path>` 用 ★）。
+
+    ★ ★★ **★ 为什么不能用 `os.path.basename`（★ 本轮修 ★）★★：
+    ★ `git show <rev>:<path>` 里的 `<path>` 是**相对仓根**的（★ 不是相对 cwd ★）⇒ ★
+    ★ ⇒ 归档档若在**子目录**里 ⇒ ★ ⇒ 只给 basename ⇒ ★ ⇒ 那个对象**根本不存在** ⇒ ★
+    ★ ⇒ ⇒ 上游那份**取不到** ⇒ ★ ⇒ 跨车道查重**静默失效**（★ 护栏①形同虚设 ★）★★
+    ★ ⇒ ★ ⇒ 故：★ 用 `git rev-parse --show-prefix` 拿「当前目录相对仓根的前缀」★★
+    """
+    try:
+        out = subprocess.run(['git', '-C', root, 'rev-parse', '--show-prefix'],
+                             capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    prefix = out.stdout.decode('utf-8', 'replace').strip()
+    base = os.path.basename(path)
+    return os.path.join(prefix, base) if prefix else base
+
+
 def upstream_archive_text(archive_path):
     """取「上游 `origin/main` 那份归档档」的内容（★ 取不到 ⇒ 返回 None ★）。
 
@@ -358,9 +440,14 @@ def upstream_archive_text(archive_path):
     ★ ⇒ ⇒ ★ ⇒ ★ 所以搬之前必须**看一眼上游那份** ★★
     ★ ★★ **★ 而检测必须用**宽松**口径（★ L258 轮 ★）★★：
     ★ 上游那份里若有 `> ★★★ **★ L201（` 这种写法 ⇒ ★ 严格口径看不见 ⇒ ★ **假绿** ★
+    ★ ★★ **★ 路径必须**相对仓根**（★ 本轮修 ★）★★：
+    ★ 原实现用 `os.path.basename` ⇒ ★ ⇒ 归档档在子目录时**取不到**上游那份 ⇒ ★
+    ★ ⇒ ⇒ 护栏①**静默失效** ⇒ ★ ⇒ 故：★ 改用 `repo_relative_path` ★★
     """
     root = os.path.dirname(os.path.abspath(archive_path))
-    rel = os.path.basename(archive_path)
+    rel = repo_relative_path(root, archive_path)
+    if rel is None:
+        return None
     try:
         out = subprocess.run(['git', '-C', root, 'show', f'origin/main:{rel}'],
                              capture_output=True, timeout=30)
@@ -399,6 +486,26 @@ def cmd_manifest(args):
 
 def cmd_archive(args):
     """把主档里的一块搬进归档档（★ 并在主档留一行【归档指针】 ★）。
+
+    ★ ★★ **★ 互斥（★ 本轮修 ★）★★：
+    ★ 归档是**读改写** ⇒ ★ ⇒ 并发的两条车道**必然交错** ⇒ ★ ⇒ 后写的**覆盖**先写的 ★
+    ★ ⇒ ★ ⇒ 丢块（★ 指针行说已归档、★ 而正文哪儿都没有 ★）★★
+    ★ ⇒ ★ ⇒ 故：★ 整个「读 → 校验 → 写 → 回滚」临界区**持排他锁** ★★
+    """
+    try:
+        lock_fd = acquire_archive_lock(args.archive)
+    except OSError as e:
+        print(f"★ 拿不到归档档的互斥锁（★ {e} ★）⇒ ★ **拒绝归档**"
+              f"（★ 并发归档会丢块 ★）", file=sys.stderr)
+        return 1
+    try:
+        return _cmd_archive_locked(args)
+    finally:
+        release_archive_lock(lock_fd)
+
+
+def _cmd_archive_locked(args):
+    """★ `cmd_archive` 的**临界区本体**（★ 调用方必须**已持锁** ★）。
 
     ★ ★★ **★ 三道护栏（★ L258 轮：★ 把本轮撞到的两种形态变成工具自己的步骤 ★）★★：
     ★ ① **跨车道查重**：★ 搬之前先看一眼 `origin/main` 的归档档 ⇒ ★
@@ -461,8 +568,22 @@ def cmd_archive(args):
             return 1
     up = upstream_archive_text(args.archive)
     if up is None:
-        print(f"★ 未取到 origin/main 的归档档 ⇒ ★ **跳过跨车道查重**（★ 合并后仍可能撞车 ★）",
-              file=sys.stderr)
+        # ★ ★★ **★ 本轮修：★ 这里原先只**警告**然后**放行** ⇒ ★ ⇒ **fail open** ★
+        #   ★ ★★ 护栏①自己的政策是「取不到上游 ⇒ **拒绝**」（★ 见上面的 fetch 失败分支 ★）
+        #   ★ ⇒ ★ ⇒ 这里也必须**一致**：★ 取不到上游那份 ⇒ ★ ⇒ **拒绝归档** ★★
+        #   ★ ⇒ ★ ⇒ 否则「护栏①形同虚设」⇒ ★ ⇒ 两车道各搬一次 ⇒ ★ ⇒ 合并后必红 ★
+        #   ★ ⇒ ★ ⇒ 显式豁免口与 fetch 失败那条**同一个**（★ `ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM` ★）★★
+        if os.environ.get('ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM') == '1':
+            print(f"★ ★★ 未取到 origin/main 的归档档 ⇒ ★ **显式豁免**"
+                  f"（★ `ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM=1` ★）⇒ ★ 跳过跨车道查重 ★★",
+                  file=sys.stderr)
+        else:
+            print(f"★ ★★ 未取到 origin/main 的归档档 ⇒ ★ **拒绝归档**"
+                  f"（★ 跨车道查重不可信 ⇒ ★ 宁可停下 ★）★★\n"
+                  f"★   ★ 若确实没有可用上游（★ 非 git 仓／离线 ★）⇒ ★ "
+                  f"设 `ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM=1` **显式**豁免 ★★",
+                  file=sys.stderr)
+            return 1
     else:
         up_lines = split_lines(up)
         # ★ ⚠️ 用**宽松**口径（★ 复审判出的第 2 条缺陷 ★）：★ 上游那份里若有
@@ -511,8 +632,9 @@ def cmd_archive(args):
     #   ★ ⇒ ★ ⇒ ★ 正好落在「**同一块两处都在**」那个状态（★ 门会红、★ 而正文并不丢 ★）★★
     #   ★ ⇒ ★ ⇒ ★ 故：★ **主档写失败 ⇒ 把归档档回滚**（★ 原内容就在内存里 ★）⇒ ★ 两文件要么都写、★ 要么都没写 ★★
     arc_old = read_text(args.archive)
+    arc_written = '\n'.join(arc_new)
     try:
-        write_text_atomic(args.archive, '\n'.join(arc_new))
+        write_text_atomic(args.archive, arc_written)
     except OSError as e:
         print(f"★ 写归档档失败（★ {e} ★）⇒ ★ 主档**未动**（★ 两文件要么都写、★ 要么都没写 ★）",
               file=sys.stderr)
@@ -520,6 +642,24 @@ def cmd_archive(args):
     try:
         write_text_atomic(args.main, '\n'.join(main_new))
     except OSError as e:
+        # ★ ★★ **★ 本轮修：★ 回滚必须是**有条件**的 ★★
+        #   ★ 原实现**无条件**把内存里那份旧快照写回去 ⇒ ★ ⇒ 若此刻**别的车道**
+        #   ★   已经往归档档里**追加**了自己的块 ⇒ ★ ⇒ 这一下把**人家的块回滚没了** ★
+        #   ★ ⇒ ★ ⇒ 又是丢块（★ 而且是「看不见的丢」★）★★
+        #   ★ ⇒ ★ ⇒ 故：★ **先回读**、★ 只有当归档档**仍是我写的那些字节**时才回滚 ★
+        #   ★ ⇒ ★ ⇒ 期间被改过 ⇒ ★ ⇒ **不**覆盖（★ 无脑覆盖＝删别人的数据 ★）★★
+        try:
+            arc_now = read_text(args.archive)
+        except OSError as e2:
+            print(f"★ ★★ 写主档失败（★ {e} ★）且**回读归档档也失败**（★ {e2} ★）★★\n"
+                  f"★   ★ ⇒ 归档档可能停在中间态 ⇒ ★ **必须手工核对** ★★", file=sys.stderr)
+            return 1
+        if arc_now != arc_written:
+            print(f"★ ★★ 写主档失败（★ {e} ★）⇒ ★ 而归档档**已被别的车道改过**"
+                  f"（★ 现在那份不是我写的 ★）★★\n"
+                  f"★   ★ ⇒ **不**回滚（★ 无脑回滚会把人家的块**回滚掉** ★）⇒ ★ "
+                  f"**必须手工核对**（★ 归档档此刻可能停在中间态 ★）★★", file=sys.stderr)
+            return 1
         try:
             write_text_atomic(args.archive, arc_old)
         except OSError as e2:
@@ -569,7 +709,24 @@ def cmd_adopt(args):
     ★ ⇒ ★ 结果是「**同一块正文两处都在**」（★ 内容同哈希、★ 结构是两份 ★）★
     ★ ⇒ ★ 而现有门**全绿**（★ 因为它们只对拍「清单 ↔ 归档档」与「指针行 ↔ 清单」★）★
     ★ ⇒ ★ ⇒ 「归档档里有、主档里也有」这个状态**没人抓** ⇒ ★ **本子命令就是它的处置手段** ★
+    ★ ★★ **★ 互斥（★ 本轮修 ★）★★：
+    ★ 它也是「读主档 → 改 → 写主档」的**读改写** ⇒ ★ ⇒ 与 `archive` 并发时**互相覆盖** ★
+    ★ ⇒ ★ ⇒ 故：★ 与 `archive` **共用同一把锁**（★ 同一个 `<archive>.lock` ★）★★
     """
+    try:
+        lock_fd = acquire_archive_lock(args.archive)
+    except OSError as e:
+        print(f"★ 拿不到归档档的互斥锁（★ {e} ★）⇒ ★ **拒绝收编**"
+              f"（★ 并发改主档会丢块 ★）", file=sys.stderr)
+        return 1
+    try:
+        return _cmd_adopt_locked(args)
+    finally:
+        release_archive_lock(lock_fd)
+
+
+def _cmd_adopt_locked(args):
+    """★ `cmd_adopt` 的**临界区本体**（★ 调用方必须**已持锁** ★）。"""
     main_lines = split_lines(read_text(args.main))
     arc_lines = split_lines(read_text(args.archive))
 

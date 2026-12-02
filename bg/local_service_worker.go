@@ -16,6 +16,8 @@ package bg
 // ★ **默认只读感知**：autostart 默认关（拉进程是有副作用的动作）。
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"os/exec"
@@ -131,18 +133,63 @@ func (w *LocalServiceWorker) Start(ctx context.Context) {
 }
 
 // run 是监督循环体（BaseWorker 负责 panic 自愈与退避重启）。
+//
+// ★ ★★ **每轮重读开关**（★ 2026-12-02 审计轮实锤的真缺陷 ★★）：
+//
+//	四个 `local_service.*` 设置都声明了 `HotReload: true`
+//	（settings/spec_local_service.go）⇒ ⇒ 而 worker 自己的注释也写着
+//	「间隔与开关走 settings（HotReload）⇒ 运维不用重启网关就能调周期」
+//	⇒ ★★ 但旧实现**只在 boot 时读一次**（main.go:6752 调
+//	LocalServiceOptionsFromSettings 一次 ⇒ 结果被冻进 w.interval/w.autoStart/
+//	w.hosts）⇒ ⇒ ★★ **`autoscan_enabled=false` 这个「关」根本关不掉**
+//	（worker 照扫照写库）★★
+//	⇒ ★★ 故：★ 每轮**重新读**开关与周期 ★★ ⇒ 运维改设置后**下一轮生效**
+//	（默认 300s ⇒ 最长 5 分钟内生效）⇒ ★ 与 HotReload 的承诺对齐 ★
 func (w *LocalServiceWorker) run(ctx context.Context) {
 	w.RunOnce(ctx)
-	ticker := time.NewTicker(w.interval)
-	defer ticker.Stop()
 	for {
+		// ★ 周期可能已被运维改过 ⇒ 每轮重读 ⇒ 且**变更时重建 ticker**
+		//   （旧 ticker 的周期已经冻结 ⇒ 不重建的话改设置依然不生效）。
+		interval := w.currentInterval()
+		timer := time.NewTimer(interval)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return
-		case <-ticker.C:
-			w.RunOnce(ctx)
+		case <-timer.C:
 		}
+		w.RunOnce(ctx)
 	}
+}
+
+// currentInterval 读当前的扫描周期（★ 每轮重读 settings ⇒ 热生效 ★）。
+//
+// ★ 与构造时的 w.interval 一致作为**兜底**（settings 读不到时用启动值）
+// ★ ⇒ 且**下限保护**（<=0 ⇒ 不扫描；settings 的 Min 已是 30s）。
+func (w *LocalServiceWorker) currentInterval() time.Duration {
+	if w == nil {
+		return 0
+	}
+	if d := time.Duration(settings.GetPlatformInt("local_service.autoscan_interval_seconds", 0)) * time.Second; d > 0 {
+		return d
+	}
+	return w.interval
+}
+
+// autoscanEnabled 读当前的「是否周期扫描」开关（★ 每轮重读 ⇒ 热生效 ★）。
+func (w *LocalServiceWorker) autoscanEnabled() bool {
+	if w == nil {
+		return false
+	}
+	return settings.GetPlatformBool("local_service.autoscan_enabled", true)
+}
+
+// autostartEnabled 读当前的「是否自动拉起」开关（★ 每轮重读 ⇒ 热生效 ★）。
+func (w *LocalServiceWorker) autostartEnabled() bool {
+	if w == nil {
+		return false
+	}
+	return settings.GetPlatformBool("local_service.autostart_enabled", false)
 }
 
 // RunOnce 跑一轮「感知 ⇒ 注册」。
@@ -171,6 +218,13 @@ func (w *LocalServiceWorker) RunOnce(ctx context.Context) error {
 
 // runOnce 是实际的一轮（返回值便于单测断言）。
 func (w *LocalServiceWorker) runOnce(ctx context.Context) (found, registered, skipped int, err error) {
+	// ★ 「周期扫描」的开关**每轮重读**（★ 热生效 ★）—— 运维关掉它，
+	//   下一轮就真的不再扫描、不再写库（★ 旧实现只读一次 ⇒ 关不掉 ★）。
+	if !w.autoscanEnabled() {
+		slog.Info("local service worker: autoscan disabled by settings")
+		return 0, 0, 0, nil
+	}
+
 	cat, err := localservice.LoadCatalog(ctx, w.pool)
 	if err != nil {
 		return 0, 0, 0, err
@@ -186,7 +240,8 @@ func (w *LocalServiceWorker) runOnce(ctx context.Context) (found, registered, sk
 	found = len(report.Services)
 
 	// 可选：把「装了但没跑」的运行时拉起来（默认关）。
-	if w.autoStart {
+	// ★ 开关**每轮重读**（★ 热生效 ★）。
+	if w.autostartEnabled() {
 		w.startMissingRuntimes(ctx, cat)
 	}
 
@@ -196,11 +251,19 @@ func (w *LocalServiceWorker) runOnce(ctx context.Context) (found, registered, sk
 		Encrypt: w.encrypt,
 		Trigger: w.trigger,
 	}
+	// ★ 登记失败**不再被洗成「skipped」**（★ 2026-12-02 审计轮真缺陷 ★）：
+	//   旧实现每个失败只 log + skipped++，而 runOnce 恒返回 nil error
+	//   ⇒ ⇒ Status() 报「健康」，last_error 为空
+	//   ⇒ ⇒ ★★ 即使**每一个**登记都失败（例：credentials 局部唯一索引缺失
+	//   ⇒ 每个 ensureCredential 插入都失败）★★ ★ 运维看到的仍是「一切正常」★★
+	//   ⇒ ★★ 故：收集各服务的错误、汇总返回 ★★（逐条细节仍留在日志里）。
+	var regErrs []error
 	for _, svc := range report.Services {
 		res, rerr := reg.Register(ctx, svc)
 		if rerr != nil {
 			slog.Warn("local service worker: register failed", "kind", svc.Kind, "error", rerr)
 			skipped++
+			regErrs = append(regErrs, fmt.Errorf("%s: %w", svc.Kind, rerr))
 			continue
 		}
 		if res.Skipped != "" {
@@ -212,6 +275,10 @@ func (w *LocalServiceWorker) runOnce(ctx context.Context) (found, registered, sk
 		slog.Info("local service worker: registered",
 			"kind", svc.Kind, "provider_id", res.ProviderID,
 			"created", res.Created, "base_url_changed", res.BaseURLChanged)
+	}
+	if len(regErrs) > 0 {
+		return found, registered, skipped, fmt.Errorf("localservice worker: %d/%d register failed: %w",
+			len(regErrs), found, errors.Join(regErrs...))
 	}
 	return found, registered, skipped, nil
 }

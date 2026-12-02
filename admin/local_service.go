@@ -265,6 +265,16 @@ func (h *Handler) listLocalProviders(ctx context.Context) []map[string]any {
 			"deleted":         deleted,
 		})
 	}
+	// ★ ★★ **补 rows.Err() 检查**（★ 2026-12-02 审计轮真缺陷 ★★）：
+	//   `for rows.Next()` 正常跑完 **不代表没有出错** ⇒ 迭代中途的 DB 错误
+	//   （连接断了/服务端报错）会让 Next() 直接返回 false ⇒ ⇒ ★ 列表被**静默截断**
+	//   ⇒ ⇒ ★ 而端点仍回 **200 OK** + 一个**残缺的** providers 数组
+	//   ⇒ ⇒ ★ 运维看到的是「就这几个本地供应商」，而真源其实更多 ★
+	//   ⇒ ★★ 故：循环后**必须**查 rows.Err() ★★
+	//   （同款纪律：localservice/register.go:117 的 LoadCatalog 就是这么写的）
+	if err := rows.Err(); err != nil {
+		slog.Warn("admin: list local providers iteration failed", "error", err)
+	}
 	return out
 }
 
@@ -293,6 +303,17 @@ func (h *Handler) localServiceQuerier() localServiceDB {
 	}
 	if h.localServiceDB != nil {
 		return h.localServiceDB
+	}
+	// ★ ★★ **typed-nil 陷阱**（★ 2026-12-02 审计轮实锤的真缺陷 ★★）：
+	//   `return h.db`（h.db 是 *pgxpool.Pool）⇒ ★ h.db == nil 时返回的是
+	//   「**装着 nil 指针的非 nil 接口**」⇒ ⇒ ★ 调用方的 `querier == nil` 判据
+	//   **恒为 false** ⇒ ⇒ ★ 那道「数据库不可用 ⇒ 503」的守卫**是死代码**
+	//   ⇒ ⇒ ★ 处理器继续往下走 ⇒ localservice.LoadCatalog(ctx, h.db)
+	//   ⇒ ⇒ pgxpool.(*Pool).Query → Acquire → **解引用 nil 接收者 ⇒ panic** ★
+	//   （cmd/gateway/main.go 在 DB 不可达时确实把 adminDB 置 nil ⇒ 该形态可达）
+	//   ⇒ ★★ 故：这里**显式判 h.db == nil ⇒ 返回真正的 nil 接口** ★★
+	if h.db == nil {
+		return nil
 	}
 	return h.db
 }
