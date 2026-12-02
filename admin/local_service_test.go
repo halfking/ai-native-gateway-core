@@ -43,9 +43,14 @@ func fakeScan(services ...localservice.Service) func(context.Context, []string, 
 }
 
 // ollamaCatalogRows 是 LoadCatalog 会读到的一行（kind='local' 的 ollama 条目）。
+//
+// ★ 列与 `localservice.LoadCatalog` 的 SELECT **逐字对齐**（★ 本轮给 SELECT 加了一列
+// base_url_template ★）⇒ ★ 少一列 ⇒ ★ pgxmock 直接报「incorrect argument number 6 for
+// columns 5」★ ⇒ ★ 而那会让本文件的三条用例**假红**（★ 红的不是实现、★ 是夹具与
+// `LoadCatalog` 脱节 ★）★★
 func ollamaCatalogRows() *pgxmock.Rows {
-	return pgxmock.NewRows([]string{"code", "display_name", "protocol", "models_endpoint_template", "capabilities"}).
-		AddRow("ollama", "Ollama", "openai-completions", "/models",
+	return pgxmock.NewRows([]string{"code", "display_name", "protocol", "models_endpoint_template", "base_url_template", "capabilities"}).
+		AddRow("ollama", "Ollama", "openai-completions", "/models", "http://{host}:{port}/v1",
 			`{"hosting_type":"ollama","default_port":11434,"start_hint":"ollama serve"}`)
 }
 

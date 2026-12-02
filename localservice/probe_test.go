@@ -256,3 +256,103 @@ func TestProbeAcceptsBaseURLWithV1Suffix(t *testing.T) {
 		t.Fatalf("带 /v1 后缀的 base_url 不该被拒：%s", res.Reason)
 	}
 }
+
+// TestProbeRecognizesWhisperCPPByRootTitle —— ★ whisper.cpp 的根页**自报身份** ★
+//
+// ★ 为什么需要这条（★ 2026-12-02 第 159 轮实测 ★）：★ 宿主机 :8082 上**确实**
+//
+//	跑着一个 whisper.cpp server（★ 根页逐字回 `<title>Whisper.cpp Server</title>` ★）
+//	⇒ ★ 而它的 /v1/models、/models、/props、/slots、/api/tags、/api/v0/models
+//	**全 404** ⇒ ★ 旧口径下扫描器把它判成「未识别的端口」⇒ ⇒ **正在跑的本地
+//	模型服务在感知面上是隐形的** ★
+//
+// ★ 判据强度：★ 标题自报是**载荷自报**级（★ 服务自己声明自己是谁 ★）
+//
+//	⇒ ★ 与 owned_by 同级 ⇒ ★ 比「/health 回 200」强得多（★ 那个谁都有 ★）
+func TestProbeRecognizesWhisperCPPByRootTitle(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte("File Not Found"))
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte("<html>\n<head>\n<title>Whisper.cpp Server</title>\n</head>\n<body>upload</body>\n</html>"))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	res := Probe(context.Background(), srv.Client(), serverRoot(t, srv))
+	if !res.Recognized {
+		t.Fatalf("Probe 未认出 whisper.cpp：%s", res.Reason)
+	}
+	if res.Service.Kind != KindWhisperCPP {
+		t.Errorf("Kind = %q，want %q", res.Service.Kind, KindWhisperCPP)
+	}
+	if res.Service.BaseURL != "" {
+		t.Errorf("BaseURL = %q，★ whisper.cpp **没有** OpenAI 兼容面 ⇒ 必须留空（★ 由目录模板给地址 ★）",
+			res.Service.BaseURL)
+	}
+}
+
+// TestProbeHealthOnlyServiceIsNotWhisperCPP —— ★ **负控** ★
+//
+// ★ 只有 /health 回 200、★ 根页没有 whisper.cpp 标题 ⇒ ⇒ **绝不能**判成
+//
+//	whisper.cpp ★（★ 也绝不能顺带判成别的家数 ★）
+//
+// ★ 这条守住第 159 轮那条纪律：★ 「载荷自报」对不上就当没有 ★
+//
+//	⇒ ★ 绝不能退化回「/health ⇒ MLX」那条**松判据**（★ 那正是第 155 轮
+//	修掉的错 ★）
+func TestProbeHealthOnlyServiceIsNotWhisperCPP(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte("File Not Found"))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	res := Probe(context.Background(), srv.Client(), serverRoot(t, srv))
+	if res.Recognized {
+		t.Fatalf("Probe 认出了服务（kind=%q）⇒ ★ 只有 /health 的端口不该被认成任何本地运行时 ★",
+			res.Service.Kind)
+	}
+}
+
+// TestProbeOpenAICompatWinsOverRootTitle —— ★ **负控②**：★ 根页自报**不得抢戏** ★
+//
+// ★ 服务**既有** OpenAI 兼容面（★ /v1/models 正常 ★）**又**在根页标题里写着
+//
+//	「Whisper.cpp Server」⇒ ⇒ 判据应走 OpenAI 面（★ 有模型清单、有家数细分 ★）
+//	⇒ ★ **不得**判成 whisper.cpp ★
+func TestProbeOpenAICompatWinsOverRootTitle(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/models", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"m1","owned_by":"somebody-else"}]}`))
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte("<html><head><title>Whisper.cpp Server</title></head></html>"))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	res := Probe(context.Background(), srv.Client(), serverRoot(t, srv))
+	if !res.Recognized {
+		t.Fatalf("Probe 未认出 OpenAI 兼容服务：%s", res.Reason)
+	}
+	if res.Service.Kind == KindWhisperCPP {
+		t.Errorf("Kind = %q，★ OpenAI 兼容面可用时根页判据**不得抢戏** ★", res.Service.Kind)
+	}
+	if res.Service.BaseURL == "" {
+		t.Error("★ 有 OpenAI 兼容面的服务 ⇒ BaseURL 必须有值（★ root + /v1 ★）")
+	}
+}

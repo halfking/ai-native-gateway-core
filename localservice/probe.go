@@ -82,6 +82,8 @@ func Probe(ctx context.Context, client *http.Client, root string) ProbeResult {
 				Kind:        KindOllama,
 				DisplayName: "Ollama",
 				RootURL:     root,
+				// ★ 有 OpenAI 兼容面（★ ollama 两面都有 ★）⇒ ★ base_url 带 /v1 ★
+				BaseURL: root + "/v1",
 			}
 			svc.Models = openAIModelIDs(ctx, client, root)
 			if len(svc.Models) == 0 {
@@ -95,6 +97,13 @@ func Probe(ctx context.Context, client *http.Client, root string) ProbeResult {
 	// ② OpenAI 兼容面：/v1/models 返回 {"object":"list","data":[...]}。
 	modelsBody, ok := getJSON(ctx, client, root+"/v1/models")
 	if !ok {
+		// ★ ②' 根页自报（★ 只在 OpenAI 兼容面**不可用**时启用 ★）：
+		//
+		//   有些本地服务根本不说 OpenAI 方言（★ whisper.cpp：/v1/models 404 ★）
+		//   ⇒ ★ 路径判据一条都判不出来 ⇒ ★ 唯一的身份来源是**它自己的根页** ★
+		if svc, hit := probeRootSelfReport(ctx, client, root); hit {
+			return ProbeResult{Recognized: true, Service: svc}
+		}
 		return ProbeResult{Reason: "no OpenAI-compatible /v1/models on this endpoint"}
 	}
 	if _, hasData := modelsBody["data"]; !hasData {
@@ -105,10 +114,52 @@ func Probe(ctx context.Context, client *http.Client, root string) ProbeResult {
 		Kind:        KindOpenAICompat,
 		DisplayName: "OpenAI-compatible local service",
 		RootURL:     root,
-		Models:      modelIDsFromOpenAI(modelsBody),
+		// ★ 有 OpenAI 兼容面 ⇒ ★ base_url 带 /v1 ★
+		BaseURL: root + "/v1",
+		Models:  modelIDsFromOpenAI(modelsBody),
 	}
 	svc.Kind, svc.DisplayName = refineKind(ctx, client, root, modelsBody)
 	return ProbeResult{Recognized: true, Service: svc}
+}
+
+// probeRootSelfReport 按**服务根页的自报**认运行时。
+//
+// ★ 口径：★ 遍历指纹表（★ 同一把尺子 ★）⇒ ★ 谁的 RootTitleMarker 逐字出现在
+//
+//	根页 HTML 里 ⇒ 就是谁（★ 表里没有声明 ⇒ 认不出、★ 不猜 ★）
+//
+// ★ 为什么只在「OpenAI 兼容面不可用」时启用（★ 不在 refineKind 里 ★）：
+//
+//	★ 兼容面可用时**已经认得出家数**（★ 有载荷自报、有路径判据 ★）
+//	⇒ ★ 先走兼容面（★ 顺带拿到模型清单 ★）⇒ ★ 兼容面不可用时才落到这里 ★
+//	⇒ ★ 也因此**不会**给每个本地服务都多发一次根页请求 ★
+//
+// ★ 为什么标题自报够格当判据（★ 与 owned_by 同级 ★）：★ 它是服务**自己
+//
+//	声明**自己是谁（★ 而「/health 回 200」只说明「服务有这条路径」★）
+//
+// ★ 而 BaseURL **留空**：★ 这个服务**没有** OpenAI 兼容面 ⇒ ★ 它的 base_url
+//
+//	由目录模板给（★ whisper.cpp 的端点是 /inference、★ 不带 /v1 ★）
+func probeRootSelfReport(ctx context.Context, client *http.Client, root string) (*Service, bool) {
+	body, ok := getText(ctx, client, root+"/")
+	if !ok {
+		return nil, false
+	}
+	for _, rt := range runtimes {
+		if rt.RootTitleMarker == "" {
+			continue
+		}
+		if !strings.Contains(body, rt.RootTitleMarker) {
+			continue
+		}
+		return &Service{
+			Kind:        rt.Kind,
+			DisplayName: rt.DisplayName,
+			RootURL:     root,
+		}, true
+	}
+	return nil, false
 }
 
 // refineKind 在「已确认是 OpenAI 兼容服务」之后细分家数。
@@ -242,6 +293,31 @@ func getJSON(ctx context.Context, client *http.Client, url string) (map[string]a
 		return nil, false
 	}
 	return out, true
+}
+
+// getText 发一次 GET 并取回**文本**响应体（给根页 HTML 这种非 JSON 路径用）。
+//
+// ★ 只对 200 判定 ok=true —— 与 getJSON 同一口径（★ 404/500 = 「这条路径
+//
+//	不成立」★，不是错误）。
+func getText(ctx context.Context, client *http.Client, url string) (string, bool) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return "", false
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", false
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return "", false
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, probeMaxBodyBytes))
+	if err != nil {
+		return "", false
+	}
+	return string(raw), true
 }
 
 // getStatusOK 只看状态码（给 /health 这种非 JSON 路径用）。

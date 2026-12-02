@@ -10,9 +10,14 @@ import (
 )
 
 // localCatalogRows 是「本地目录里的一条 kind='local' 条目」（ollama）。
+//
+// ★ 列与 `localservice.LoadCatalog` 的 SELECT **逐字对齐**（★ 本轮给 SELECT 加了一列
+// base_url_template ★）⇒ ★ 少一列 ⇒ ★ pgxmock 直接报「incorrect argument number 6 for
+// columns 5」★ ⇒ ★ 而那会让本文件的两条用例**假红**（★ 红的不是实现、★ 是夹具与
+// `LoadCatalog` 脱节 ★）★★
 func localCatalogRows() *pgxmock.Rows {
-	return pgxmock.NewRows([]string{"code", "display_name", "protocol", "models_endpoint_template", "capabilities"}).
-		AddRow("ollama", "Ollama", "openai-completions", "/models",
+	return pgxmock.NewRows([]string{"code", "display_name", "protocol", "models_endpoint_template", "base_url_template", "capabilities"}).
+		AddRow("ollama", "Ollama", "openai-completions", "/models", "http://{host}:{port}/v1",
 			`{"hosting_type":"ollama","default_port":11434,"start_hint":"ollama serve"}`)
 }
 
