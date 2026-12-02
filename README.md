@@ -114,11 +114,11 @@ HTTP/SSE → middleware chain → protocol/IR normalization → session assignme
 | `bg/` | Background workers — probing, lifecycle cleanup, stats aggregation, partition maintenance |
 | `storage/` | Dual-mode storage factory (`full`: PG+Redis / `lite`: SQLite+files+in-proc KV) |
 | `internal/` | Cross-cutting infra — IR, vendor strip, session mirror, outbox, telemetry… |
-| `sql/migrations/` + `db/migrations/` | Idempotent migrations (startup series currently at 999) |
+| `sql/migrations/` + `db/migrations/` | Idempotent migrations (startup series currently at 1011) |
 | `installer/` | Standalone cross-platform installer / upgrader module |
 | `scripts/`, `deploy/` | Build, deploy, mirror, and verification tooling |
 
-Scale snapshot (2026-10-31 code scan @495a1c758): **~6,468 Go files · 3,870 test files · 1,236 migration SQLs · 69 domain packages · 51 binaries** under `cmd/` (file counts exclude `vendor/` and `installer/`; migration SQLs = full `sql/migrations/` tree; binaries = main packages per `go list`; the stale "34" was R48-B4, and `go list ./cmd/...`'s 51 includes 2 non-`main` helper packages — define the criterion before comparing numbers).
+Scale snapshot (2026-12-03 code scan @d1b425423f): **7,814 Go files · 4,676 test files · 1,394 migration SQLs · 83 domain packages · 69 binaries** under `cmd/` (file counts exclude `vendor/` and `installer/`; migration SQLs = full `sql/migrations/` tree; binaries = packages under `cmd/` per `go list`, of which 67 have a `main.go`; the previous snapshot `@495a1c758` claimed ~6,468 / 3,870 / 1,236 and only reproduced 69 / 51 under these criteria, so it was replaced rather than patched — define the criterion before comparing numbers).
 
 **Deeper reading**
 

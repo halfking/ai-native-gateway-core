@@ -113,35 +113,35 @@ jobs:
             fi
           fi
 
-      - name: Verify migration 1005 (Casdoor org mapping)
+      - name: Verify migration 1011 (Casdoor org mapping)
         run: |
-          echo "🔍 验证迁移 1005（Casdoor 组织映射）..."
+          echo "🔍 验证迁移 1011（Casdoor 组织映射）..."
           
-          if [ -f "sql/migrations/startup/1005_casdoor_org_mapping.sql" ]; then
-            echo "✅ 迁移 1005 文件存在"
+          if [ -f "sql/migrations/startup/1011_casdoor_org_mapping.sql" ]; then
+            echo "✅ 迁移 1011 文件存在"
             
             # 验证关键内容
-            if grep -q "CREATE TABLE.*casdoor_org_mapping" sql/migrations/startup/1005_casdoor_org_mapping.sql; then
+            if grep -q "CREATE TABLE.*casdoor_org_mapping" sql/migrations/startup/1011_casdoor_org_mapping.sql; then
               echo "✅ 包含 casdoor_org_mapping 表定义"
             else
               echo "❌ 缺少 casdoor_org_mapping 表定义"
               exit 1
             fi
             
-            if grep -q "INSERT INTO public.schema_migrations.*1005" sql/migrations/startup/1005_casdoor_org_mapping.sql; then
+            if grep -q "INSERT INTO public.schema_migrations.*1011" sql/migrations/startup/1011_casdoor_org_mapping.sql; then
               echo "✅ 包含 schema_migrations 自登记"
             else
               echo "⚠️  缺少 schema_migrations 自登记（双账本纪律）"
             fi
             
             # 检查回滚文件
-            if [ -f "sql/migrations/startup/1005_casdoor_org_mapping.down.sql" ]; then
+            if [ -f "sql/migrations/startup/1011_casdoor_org_mapping.down.sql" ]; then
               echo "✅ 存在对应的 down 迁移"
             else
               echo "⚠️  缺少 down 迁移文件"
             fi
           else
-            echo "ℹ️  迁移 1005 尚未创建（这是正常的如果还未合并）"
+            echo "ℹ️  迁移 1011 尚未创建（这是正常的如果还未合并）"
           fi
 
       - name: Run migration tests (if available)
