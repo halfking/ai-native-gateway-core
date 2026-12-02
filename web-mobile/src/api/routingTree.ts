@@ -3,7 +3,7 @@ import { req, type RequestOptions } from './client'
 /**
  * routingTree.ts — 模型路由树 / 可用模型原始名单 / 熔断健康（2026-10-08）。
  *
- * 三条 admin 档只读端点（注册处 handler.go:931 / :1202-1205，tenant_admin 可用）。
+ * 三条 admin 档只读端点（注册处 admin/handler.go:931 / :1202-1205，tenant_admin 可用）。
  *
  * ⚠️ `model-tree` 是本批最需要小心的端点：**同一个 URL，按调用者角色返回两种
  * 形状不同的响应**（`admin/routing.go:2261` `hideCredentialDetails := IsTenantAdmin(r)`）。

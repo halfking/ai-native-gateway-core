@@ -12,12 +12,12 @@ import { req, type RequestOptions } from './client'
  * | `GET /api/routing/decisions` | admin（tenant_admin 限本租户）| **信封** `{total, offset, limit, decisions}` |
  * | `GET /api/routing/audit`     | **superAdmin**            | **裸数组** `[]` |
  *
- * ⚠️ 注册处：handler.go:930 / :1204 / :1206。
+ * ⚠️ 注册处：admin/handler.go:930 / :1204 / :1206。
  *   同一族里 admin 档与 superAdmin 档混排，**不能按路径前缀判权限**。
  */
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * A. GET /api/routing/overview（admin 档，handler.go:930 → routing.go:2075）
+ * A. GET /api/routing/overview（admin 档，admin/handler.go:930 → routing.go:2075）
  * ═════════════════════════════════════════════════════════════════════════ */
 
 /**
@@ -172,7 +172,7 @@ export function overviewFeaturedFilterInert(resp: RoutingOverviewResponse): bool
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * B. GET /api/routing/decisions（admin 档，handler.go:1204 → routing.go:3215）
+ * B. GET /api/routing/decisions（admin 档，admin/handler.go:1204 → routing.go:3215）
  * ═════════════════════════════════════════════════════════════════════════ */
 
 /** 一条路由决策。33 个键，与 admin/routing.go:3375-3407 的 map 字面量逐字对应。 */
@@ -291,7 +291,7 @@ export function routingDecisionsTotalUnreliable(resp: RoutingDecisionsResponse):
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * C. GET /api/routing/audit（superAdmin 档，handler.go:1206 → routing.go:3443）
+ * C. GET /api/routing/audit（superAdmin 档，admin/handler.go:1206 → routing.go:3443）
  * ═════════════════════════════════════════════════════════════════════════ */
 
 export interface RoutingAuditRow {

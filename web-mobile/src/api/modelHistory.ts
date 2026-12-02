@@ -26,7 +26,7 @@ import { req, type RequestOptions } from './client'
  * ## ★★★★★ 本族最要紧的十四件事
  * ══════════════════════════════════════════════════════════════════════════
  *
- * (1) ★★★★★ **整族是 `h.admin` 档**（`handler.go:1475` 传 `h.admin`）
+ * (1) ★★★★★ **整族是 `h.admin` 档**（`admin/handler.go:1475` 传 `h.admin`）
  *     ⇒ tenant_admin **可用**。
  *     ⇒★★ **但抽屉席要设 `requiresRole: 'admin'`，不是缺省** ——
  *       这与本条原先写的「不设 requiresRole」相反，推导见下面 (1b)。
@@ -158,7 +158,7 @@ import { req, type RequestOptions } from './client'
  *
  * (12) ★★★ **超时 5s**（`:1461` `context.WithTimeout(r.Context(), 5*time.Second)`）。
  *
- * (13) ★★★ **错误体是 `{"error":{"detail"}}`**（`writeError`，`handler.go:1517-1523`）
+ * (13) ★★★ **错误体是 `{"error":{"detail"}}`**（`writeError`，`admin/handler.go:1517-1523`）
  *      ⇒ 与批 91 的 `writeJSONErrCtx`（`{message, code, type}`）**不是同一种**
  *      ⇒ ★★ 同一个 admin 包里至少有三种错误体（`detail` / `message+code+type` /
  *        `code+detail`），**按「写出层」分支，不按包**。
