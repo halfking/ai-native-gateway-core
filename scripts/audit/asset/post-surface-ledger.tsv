@@ -49,6 +49,10 @@
 #gen_append	2026-10-29 审计轮 —— 补 39 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 758 行逐字保留，含人工改判）
 #gen_prune	2026-11-28 L141 协议自适应轮 —— 删 1 条重复行（/api/admin/session-analytics/v2/filter-options GET，被删行 file:line=cmd/gateway/main.go:8837，保留行 =8763）：★ 上游 22ea8071ff（04:00，删 session-analytics/v2/filter-options 重复注册 + ServeMux 启动 panic 判据）把该路由的注册点从 2 处减为 1 处（现 main.go:8839 为唯一注册点）⇒ admin-routes.txt 797→796，★ 而台账未同步 ⇒ TestPostSurfaceLedgerCoversEveryRoute 红（797≠796）；★ 收口只删这 1 条重复行、不改既有裁决（不重跑生成器：重跑会把 16 处人工改判静默改回机器盲区）；★ 路由残留清单已复核：按路径比对 routes 753 / ledger 753、净缺口 0、陈旧 0、同路径重复仅此 1 处
 #gen_append	2026-10-29 审计轮 —— 补 1 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 796 行逐字保留，含人工改判）
+#gen_append	2026-12-01 L268 轮（★ 本地推理服务自动感知轮 ★）—— 补 3 条新增路由（/api/admin/local-services|…/register|…/start，★ 2026-12-01 L268 轮注册于 admin/handler.go:1655-1657 ★）；★ 无探测观测（★ 本轮新增路由尚未上线、★ 线上跑的仍是旧镜像 ★）⇒ ★ 裁决按静态分级 ＋ 源码复核推导；★ 既有 805 行**逐字保留**（★ 含人工改判 ★）★★；★ ★ 其中 register 一条按 handler 源码**改判 class=write**（★ `handleLocalServicesRegister` **不读 `r.Body`** ⇒ ★ 空 body 的 POST ⇒ ★★ **它真的改了库** ★★ ⇒ ★ **已同步登记进排除清单 `unsafe-post-routes.txt`** ★ ⇒ ★ 裁决 excluded-observed-writer ★）★★；★ 另两条（local-services=GET 只读扫描 / start=POST 体校验 400-guard）源码复核维持 read ★
+#gen_append	2026-12-01 L268 轮 —— 连带补 2 条上游漏登的路由（/api/resellers|/api/resellers/，★ **上游加了这两条路由却没重生成 `admin-routes.txt`（★ 实测：★ 基线 `ab44311e32` 的快照门已红、★ 生成器 807 行 vs 快照 805 行 ★）★）⇒ ★ 本轮重生成路由快照（★ 807→810、★ 含本轮新增的 3 条 ★）⇒ ★ 而 post-surface 台账要「一行覆盖一条路由」⇒ ★ 连带补这 2 行 ★；★ 无探测观测 ⇒ ★ 裁决按静态分级推导；★ ★ 源码复核：★ `createReseller` 的 `json.NewDecoder(r.Body).Decode` 对空 body 返 io.EOF ⇒ 400 ⇒ ★★ **零副作用** ★★ ⇒ ★ 无需进排除清单 ★★ ★）
+#gen_append	2026-12-01 L268 轮 —— 补 1 条【上游加了路由但没重生成快照、★ 于是本轮重生成后才暴露】的路由（/api/auth/app-entry，★ 上游 FreeLLM「app-entry 同源落地」那批新增 ★）；★ 无探测观测 ⇒ ★ 裁决按静态分级推导 ★
+#gen_append	2026-10-29 审计轮 —— 补 1 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 811 行逐字保留，含人工改判）
 /	ANY	cmd/gateway/main.go:7193	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /	ANY	cmd/gateway/main.go:7196	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /.well-known/oauth-protected-resource	GET	mcp/http.go:46	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
@@ -126,6 +130,12 @@
 /api/admin/backups/{filename}/recover	ANY	admin/handler.go:1278	read	400-guard	400	validated	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/backups/{filename}/validate	ANY	admin/handler.go:1275	read	400-guard	400	validated	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/basic-config	ANY	admin/basic_config.go:63	read	json-decode			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/api/admin/billing/booster-packs	ANY	admin/billing_handlers.go:57	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：POST 购买增值包（super_admin；组件未装配 503）——post-surface 探针未覆盖（管理面低频，逐 API 验证属增量）
+/api/admin/billing/booster-packs/	ANY	admin/billing_handlers.go:58	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET 租户增值包列表（super_admin）
+/api/admin/billing/configs/	ANY	admin/billing_handlers.go:53	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET/PUT 计费配置（super_admin；PUT 走 ON CONFLICT upsert → billing_configs 表，迁移 1008）
+/api/admin/billing/modes	ANY	admin/billing_handlers.go:54	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET 可用计费模式（super_admin）
+/api/admin/billing/plans	ANY	admin/billing_handlers.go:55	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET/POST 套餐（super_admin）
+/api/admin/billing/quotas/	ANY	admin/billing_handlers.go:56	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET 配额使用（super_admin；读 Redis 配额视图，未装配 503）
 /api/admin/bills	GET	admin/handler.go:1891	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/admin/bills/batch-mark-paid	POST	admin/handler.go:1890	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/admin/bills/{id}	GET	admin/handler.go:1892	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
@@ -227,6 +237,9 @@
 /api/admin/live-stream	ANY	admin/handler.go:1117	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/admin/live-stream/stats	ANY	admin/handler.go:1118	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/live-stream/trigger-snapshot	ANY	admin/handler.go:1120	unknown				not-probed-unresolved	★ 静态分级：解析不出
+/api/admin/local-services	GET	admin/handler.go:1660	read				not-probed-not-reached	★ 2026-12-01 L268 轮新增：GET 扫本机本地推理服务（★ **只读**面：★ 探候选端点 ＋ 读 provider_catalog ＋ 列本地供应商 ★）⇒ ★ 空 body 的 POST 也会执行这个只读扫描（★ Go 的 ServeMux 收任意方法 ★）⇒ ★★ **零写库副作用** ★★（★ 但仍无探测观测 ★）★
+/api/admin/local-services/register	POST	admin/handler.go:1661	write				excluded-observed-writer	★ 2026-12-01 L268 轮新增：POST 幂等注册本地推理服务为供应商（★ upsert providers／credentials ＋ 触发发现 ★）；★ ★ 按 handler 源码**改判 class=write**（★ `handleLocalServicesRegister` **不读 `r.Body`** ⇒ ★ 空 body 的 POST ⇒ ★★ **它真的改了库** ★★）★；★ ★ 静态分级器判 `read`（★ 词法级看不穿调用链 ★）⇒ ★ **单靠分级拦不住** ⇒ ★★ **已登记进排除清单 `unsafe-post-routes.txt`** ★★ ⇒ ★ 裁决 excluded-observed-writer ★★
+/api/admin/local-services/start	POST	admin/handler.go:1662	read	400-guard			not-probed-not-reached	★ 2026-12-01 L268 轮新增：POST 拉起本地推理运行时（★ **体校验前置** ⇒ ★ 空 body ⇒ 400 ⇒ ★★ **零副作用** ★★）；★ 分级器 body_check=400-guard（★ `readJSON` 失败即 400 ★）⇒ ★ 源码复核维持 class=read ★
 /api/admin/logs/archive	ANY	admin/handler.go:1247	write	400-guard			not-probed-writes	★ 静态分级：写库
 /api/admin/logs/archive/list	ANY	admin/handler.go:1249	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/logs/body-cache-stats	ANY	admin/handler.go:1062	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
@@ -518,6 +531,7 @@
 /api/agents/health	ANY	cmd/gateway/main.go:7832	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/agents/stats	ANY	cmd/gateway/main.go:7831	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/attachments/	ANY	admin/handler.go:1414	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
+/api/auth/app-entry	ANY	admin/handler.go:1187	read	400-guard			not-probed-not-reached	★ 2026-12-01 L268 轮补登（★ **这条路由是【上游加了、★ 但没重生成 `admin-routes.txt`】** ⇒ ★★ **⇒ 本轮重生成快照后它才出现在清单里、★ 而台账里没有它 ⇒ ★★ **⇒ 台账行数 810 ≠ 路由 811 ⇒ 覆盖门当场红** ★★ ⇒ ★ 补这一行 ★）；★ 静态分级器判 class=unknown（★ 内联注册、★ 解析不出 handler ★）⇒ ★ 裁决 not-probed-unresolved ★
 /api/auth/app-token	ANY	admin/handler.go:1012	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/auth/captcha	ANY	admin/handler.go:1000	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /api/auth/change-password	ANY	admin/handler.go:1009	write	400-guard			not-probed-writes	★ 静态分级：写库
@@ -528,6 +542,7 @@
 /api/candidate-failures/alerts	ANY	admin/handler.go:1383	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/candidate-failures/credential/{id}	ANY	admin/handler.go:1382	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/candidate-failures/stats	ANY	admin/handler.go:1381	unknown				not-probed-unresolved	★ 静态分级：解析不出
+/api/capabilities	ANY	admin/handler.go:1651	read		200	not-executed	not-probed-not-reached	★ 2026-11-30 W4.2 能力绑 Key 新增：GET 可售卖会话能力词表（requireUserManager；只读枚举，无写面）
 /api/catalog	ANY	admin/handler.go:1415	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/catalog/	ANY	admin/handler.go:1416	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/channels/{id}/customers	GET	admin/handler.go:1429	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
@@ -631,6 +646,7 @@
 /api/models/	ANY	admin/handler.go:1390	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/models/name-mapping	ANY	admin/handler.go:1391	read		400	validated	post-verified-no-side-effect	★ 可证明零副作用
 /api/models/name-mapping/	ANY	admin/handler.go:1392	read		404	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
+/api/my/profile	ANY	admin/handler.go:1218	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/pricing/	ANY	admin/handler.go:1487	read		404	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/providers	ANY	admin/handler.go:1354	read		400	validated	post-verified-no-side-effect	★ 可证明零副作用
 /api/providers/	ANY	admin/handler.go:1355	read	400-guard	400	validated	post-verified-no-side-effect	★ 可证明零副作用
@@ -648,6 +664,8 @@
 /api/proxy/swap	ANY	admin/handler.go:1478	read		502	error	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /api/public/quote/	ANY	admin/sales_public_handler.go:23	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/quality/	ANY	cmd/gateway/main.go:7577	unknown				not-probed-unresolved	★ 静态分级：解析不出
+/api/resellers	ANY	admin/handler.go:1690	read				not-probed-not-reached	★ 2026-12-01 L268 轮连带补登（★ 上游漏重生成快照 ⇒ ★ 本轮重生成后路由清单多了这 2 条 ★）：GET 列表 ＋ POST 创建（★ 方法分发见 admin/reseller_handler.go 的 handleResellers ★）；★ 源码复核：★ POST 走 `createReseller` ⇒ 空 body ⇒ `json.NewDecoder(r.Body).Decode` 返 io.EOF ⇒ **400** ⇒ ★★ 零副作用 ★★ ⇒ ★ 无需进排除清单 ★
+/api/resellers/	ANY	admin/handler.go:1691	read	400-guard			not-probed-not-reached	★ 2026-12-01 L268 轮连带补登（★ 上游漏重生成快照 ⇒ ★ 本轮重生成后路由清单多了这 2 条 ★）：渠道商明细（★ 分级器 body_check=400-guard ★）；★ 源码复核维持 class=read（★ 体校验前置 ⇒ ★ 空 body ⇒ 400 ⇒ 零副作用 ★）★
 /api/routing/audit	ANY	admin/handler.go:1336	read	decode	405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/routing/available-models	ANY	admin/handler.go:1332	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/routing/available-models/raw	ANY	admin/handler.go:1333	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
@@ -724,8 +742,8 @@
 /api/v1/plugins/install	POST	cmd/gateway/main.go:6813	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/v1/plugins/{id}/activate	POST	cmd/gateway/main.go:6824	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/v1/plugins/{id}/deactivate	POST	cmd/gateway/main.go:6828	unknown				not-probed-unresolved	★ 静态分级：解析不出
-/api/v1/plugins/{id}/uninstall	POST	cmd/gateway/main.go:6832	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/v1/plugins/{id}/settings	PUT	cmd/gateway/main.go:7690	unknown				not-probed-unresolved	★ 2026-11-30 12h 审计轮 D-1：W2.4 设置保存写路由（a9ceabcc09 交付写侧全链但从未挂载 ⇒ 恒 405，本轮补挂载）。★ 静态分级：解析不出（func-not-indexed），与同族 activate/deactivate/install 同款待真探测；class 取官方分类器 post-surface-classify.py 现算值 unknown ⇒ 裁决 not-probed-unresolved（随输入推导）
+/api/v1/plugins/{id}/uninstall	POST	cmd/gateway/main.go:6832	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/v1/prompts/optimize	ANY	cmd/prompt-optimizer/main.go:285	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查；★ 本条属【独立服务进程】cmd/prompt-optimizer（不接网关公网面，见 docs/hooks/prompt-optimization.md）
 /api/v2/capabilities	ANY	cmd/gateway/main.go:6633	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/vendors/credentials/{id}/error-detail	ANY	admin/handler.go:1384	unknown				not-probed-unresolved	★ 静态分级：解析不出
@@ -847,19 +865,3 @@
 /v2/chat/completions	ANY	cmd/gateway/main_v2_pipeline.go:369	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /v2/healthz	ANY	cmd/gateway/main_v2_pipeline.go:412	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /version	ANY	cmd/gateway/main.go:6609	unknown				not-probed-unresolved	★ 静态分级：解析不出
-/api/admin/billing/booster-packs	ANY	admin/billing_handlers.go:57	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：POST 购买增值包（super_admin；组件未装配 503）——post-surface 探针未覆盖（管理面低频，逐 API 验证属增量）
-/api/admin/billing/booster-packs/	ANY	admin/billing_handlers.go:58	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET 租户增值包列表（super_admin）
-/api/admin/billing/configs/	ANY	admin/billing_handlers.go:53	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET/PUT 计费配置（super_admin；PUT 走 ON CONFLICT upsert → billing_configs 表，迁移 1008）
-/api/admin/billing/modes	ANY	admin/billing_handlers.go:54	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET 可用计费模式（super_admin）
-/api/admin/billing/plans	ANY	admin/billing_handlers.go:55	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET/POST 套餐（super_admin）
-/api/admin/billing/quotas/	ANY	admin/billing_handlers.go:56	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET 配额使用（super_admin；读 Redis 配额视图，未装配 503）
-/api/capabilities	ANY	admin/handler.go:1651	read		200	not-executed	not-probed-not-reached	★ 2026-11-30 W4.2 能力绑 Key 新增：GET 可售卖会话能力词表（requireUserManager；只读枚举，无写面）
-#gen_append	2026-12-01 L268 轮（★ 本地推理服务自动感知轮 ★）—— 补 3 条新增路由（/api/admin/local-services|…/register|…/start，★ 2026-12-01 L268 轮注册于 admin/handler.go:1655-1657 ★）；★ 无探测观测（★ 本轮新增路由尚未上线、★ 线上跑的仍是旧镜像 ★）⇒ ★ 裁决按静态分级 ＋ 源码复核推导；★ 既有 805 行**逐字保留**（★ 含人工改判 ★）★★；★ ★ 其中 register 一条按 handler 源码**改判 class=write**（★ `handleLocalServicesRegister` **不读 `r.Body`** ⇒ ★ 空 body 的 POST ⇒ ★★ **它真的改了库** ★★ ⇒ ★ **已同步登记进排除清单 `unsafe-post-routes.txt`** ★ ⇒ ★ 裁决 excluded-observed-writer ★）★★；★ 另两条（local-services=GET 只读扫描 / start=POST 体校验 400-guard）源码复核维持 read ★
-/api/admin/local-services	GET	admin/handler.go:1660	read				not-probed-not-reached	★ 2026-12-01 L268 轮新增：GET 扫本机本地推理服务（★ **只读**面：★ 探候选端点 ＋ 读 provider_catalog ＋ 列本地供应商 ★）⇒ ★ 空 body 的 POST 也会执行这个只读扫描（★ Go 的 ServeMux 收任意方法 ★）⇒ ★★ **零写库副作用** ★★（★ 但仍无探测观测 ★）★
-/api/admin/local-services/register	POST	admin/handler.go:1661	write				excluded-observed-writer	★ 2026-12-01 L268 轮新增：POST 幂等注册本地推理服务为供应商（★ upsert providers／credentials ＋ 触发发现 ★）；★ ★ 按 handler 源码**改判 class=write**（★ `handleLocalServicesRegister` **不读 `r.Body`** ⇒ ★ 空 body 的 POST ⇒ ★★ **它真的改了库** ★★）★；★ ★ 静态分级器判 `read`（★ 词法级看不穿调用链 ★）⇒ ★ **单靠分级拦不住** ⇒ ★★ **已登记进排除清单 `unsafe-post-routes.txt`** ★★ ⇒ ★ 裁决 excluded-observed-writer ★★
-/api/admin/local-services/start	POST	admin/handler.go:1662	read	400-guard			not-probed-not-reached	★ 2026-12-01 L268 轮新增：POST 拉起本地推理运行时（★ **体校验前置** ⇒ ★ 空 body ⇒ 400 ⇒ ★★ **零副作用** ★★）；★ 分级器 body_check=400-guard（★ `readJSON` 失败即 400 ★）⇒ ★ 源码复核维持 class=read ★
-#gen_append	2026-12-01 L268 轮 —— 连带补 2 条上游漏登的路由（/api/resellers|/api/resellers/，★ **上游加了这两条路由却没重生成 `admin-routes.txt`（★ 实测：★ 基线 `ab44311e32` 的快照门已红、★ 生成器 807 行 vs 快照 805 行 ★）★）⇒ ★ 本轮重生成路由快照（★ 807→810、★ 含本轮新增的 3 条 ★）⇒ ★ 而 post-surface 台账要「一行覆盖一条路由」⇒ ★ 连带补这 2 行 ★；★ 无探测观测 ⇒ ★ 裁决按静态分级推导；★ ★ 源码复核：★ `createReseller` 的 `json.NewDecoder(r.Body).Decode` 对空 body 返 io.EOF ⇒ 400 ⇒ ★★ **零副作用** ★★ ⇒ ★ 无需进排除清单 ★★ ★）
-/api/resellers	ANY	admin/handler.go:1690	read				not-probed-not-reached	★ 2026-12-01 L268 轮连带补登（★ 上游漏重生成快照 ⇒ ★ 本轮重生成后路由清单多了这 2 条 ★）：GET 列表 ＋ POST 创建（★ 方法分发见 admin/reseller_handler.go 的 handleResellers ★）；★ 源码复核：★ POST 走 `createReseller` ⇒ 空 body ⇒ `json.NewDecoder(r.Body).Decode` 返 io.EOF ⇒ **400** ⇒ ★★ 零副作用 ★★ ⇒ ★ 无需进排除清单 ★
-/api/resellers/	ANY	admin/handler.go:1691	read	400-guard			not-probed-not-reached	★ 2026-12-01 L268 轮连带补登（★ 上游漏重生成快照 ⇒ ★ 本轮重生成后路由清单多了这 2 条 ★）：渠道商明细（★ 分级器 body_check=400-guard ★）；★ 源码复核维持 class=read（★ 体校验前置 ⇒ ★ 空 body ⇒ 400 ⇒ 零副作用 ★）★
-#gen_append	2026-12-01 L268 轮 —— 补 1 条【上游加了路由但没重生成快照、★ 于是本轮重生成后才暴露】的路由（/api/auth/app-entry，★ 上游 FreeLLM「app-entry 同源落地」那批新增 ★）；★ 无探测观测 ⇒ ★ 裁决按静态分级推导 ★
-/api/auth/app-entry	ANY	admin/handler.go:1187	read	400-guard			not-probed-not-reached	★ 2026-12-01 L268 轮补登（★ **这条路由是【上游加了、★ 但没重生成 `admin-routes.txt`】** ⇒ ★★ **⇒ 本轮重生成快照后它才出现在清单里、★ 而台账里没有它 ⇒ ★★ **⇒ 台账行数 810 ≠ 路由 811 ⇒ 覆盖门当场红** ★★ ⇒ ★ 补这一行 ★）；★ 静态分级器判 class=unknown（★ 内联注册、★ 解析不出 handler ★）⇒ ★ 裁决 not-probed-unresolved ★
