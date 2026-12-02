@@ -117,6 +117,29 @@ type Repo struct {
 	//   ★ 因为每次问都要**重新解析一遍 AST** ⇒ ★ 8,645 次解析 ⇒ ★ 还是慢 ★
 	//   ★ ⇒ ★ 把「一次解析、多次复用」的结果缓存下来 ⇒ ★ 才有亚秒级 ★
 	callees map[string]map[string]bool
+	// calleesScoped 是「**文件 × 被调函数 × 请求路径** ⇒ 该路径下真会执行的直接调用」缓存。
+	//
+	// ★ **为什么要这一层（★ L303 轮 ★）**：★ 路径敏感的归属判定（★ `sourceServesRouteScoped` ★）
+	//   ★ 要问「★ handler 在**这条路径下**调了谁 ★」⇒ ★ 而这问的是「★ 裁剪后的函数体 ★」
+	//   ★ ⇒ ★ 每次问都要**重新解析一遍 AST ＋ 重新裁剪一遍** ⇒ ★ **慢** ★
+	//   ★ ⇒ ★ 把「一次解析 ＋ 一次裁剪、多次复用」的结果缓存下来 ★
+	//
+	// ★ **为什么键里要带路径（★ 不能只按「文件 × 函数」★）**：★
+	//	★ 同一个 handler 在**不同路径**下裁剪出的 callee 集合**不同** ★
+	//	★ ⇒ ★ 只按「文件 × 函数」缓存 ⇒ ★ 后一条路径会读到**前一条路径**的结果 ★
+	//	★ ⇒ ★ ⇒ ★ **归属判定会用错分支** ⇒ ★ ⇒ ★ **假绿／假红** ★
+	//	★ ⇒ ⇒ ★ 键＝**文件 × 函数 × 路径** ★
+	//
+	// ★ **为什么空路径要另设键（★ 不复用原键 ★）**：★
+	//	★ 空路径＝**路径盲**口径（★ 全函数体 ★）★ 它与任何**具体路径**的口径**都不同** ★
+	//	★ ⇒ ★ 若复用同一个键 ⇒ ★ 会互相覆盖 ⇒ ★ ⇒ ★ **口径串味** ★
+	calleesScoped map[string]map[string]bool
+	// fePaths 是「★ 前端 API 目录里出现的全部路径字面量 ★」缓存（★ 按实例 ★）。
+	//
+	// ★ **为什么要缓存这一层（★ L303 轮 ★）**：★ C15 的棘轮子判据要**枚举候选见证路径** ★
+	//   ★ ⇒ ★ 而候选来自前端源码 ⇒ ★ 每次都重扫目录就是**重复 IO** ★
+	//   ★ ⇒ ★ 缓存到实例上 ⇒ ★ 一次扫描、多次复用 ★
+	fePaths []string
 	// serving 是「**来源宇宙签名 × 路径** ⇒ 真服务这条路径的全部来源」缓存。
 	//
 	// ★ **为什么要缓存这一层（★ L257 轮实测 ★）**：★ 一次 C11 判定要问
@@ -317,6 +340,33 @@ func (r *Repo) calleesOfFile(file, caller string) (map[string]bool, error) {
 		r.callees = map[string]map[string]bool{}
 	}
 	r.callees[key] = m
+	return m, nil
+}
+
+// calleesOfFileScoped 是「**路径敏感**」的直接调用集合（★ L303 轮 ★）。
+//
+// ★★★ **★ 口径（★ 与 `calleesOfFile` 的关系 ★）★★★：
+//
+//	★ `reqPath` 为**空串** ⇒ ★ 走**路径盲**口径（★ 全函数体 ★）★
+//	★ `reqPath` **非空** ⇒ ★ 走**路径敏感**口径（★ 按路径裁剪函数体 ★）★
+//	★ ⇒ ★ 两者**共用同一个缓存**、★ 但**键不同**（★ 口径不串味 ★）★★
+func (r *Repo) calleesOfFileScoped(file, caller, reqPath string) (map[string]bool, error) {
+	if reqPath == "" {
+		return r.calleesOfFile(file, caller)
+	}
+	key := file + "\x00" + caller + "\x00" + reqPath
+	if m, ok := r.calleesScoped[key]; ok {
+		return m, nil
+	}
+	src, err := r.read(file)
+	if err != nil {
+		return nil, err
+	}
+	m := calleesOfScoped(src, caller, pathRequest{path: stripQueryTemplate(reqPath)})
+	if r.calleesScoped == nil {
+		r.calleesScoped = map[string]map[string]bool{}
+	}
+	r.calleesScoped[key] = m
 	return m, nil
 }
 
@@ -616,6 +666,7 @@ func (r *Repo) Check() ([]Violation, error) {
 		r.checkEndpointAttribution,
 		r.checkContractCoverageRatchet,
 		r.checkRouteIndexBlindSpots,
+		r.checkPathSensitiveAttribution,
 	} {
 		vs, err := fn()
 		if err != nil {
