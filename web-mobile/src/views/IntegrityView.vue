@@ -24,7 +24,7 @@ import { relativeTime } from '@/utils/format'
 useHyperPage({ title: () => t('integrity.title') })
 const auth = useAuthStore()
 
-/** 后端整段 superAdmin（admin/handler.go:924-925）⇒ 非 super_admin 不该进来。 */
+/** 后端整段 `superAdmin`（admin/handler.go:924-925）⇒ 非 super_admin 不该进来。 */
 const isSuperAdmin = computed(() => auth.role === 'super_admin')
 
 const PAGE_SIZE = 20

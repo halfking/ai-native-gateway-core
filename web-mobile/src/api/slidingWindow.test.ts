@@ -315,7 +315,7 @@ describe('(4) 失败原因分布与失败数不等', () => {
   })
 
   it('★ ★★★★ 求和小于 failed ⇒ 成立（★ 有一个失败没归类）', () => {
-    // ★ 后端只为 ErrorKind != "" 的失败计数（credentialhealth/recorder.go:166-168）
+    // ★ 后端只为 `ErrorKind` != "" 的失败计数（credentialhealth/recorder.go:166-168）
     const entries = [failedEntryOf('timeout'), { rid: 'req-9', ts: 1, ok: false, lat: 5 } as CallEntry]
     const s = computeStatsOf(entries)
     expect(s.failed).toBe(2)
