@@ -264,11 +264,29 @@ func (c *OpenAIClient) postJSON(ctx context.Context, url string, payload, result
 }
 
 // currentKey 返回当前应使用的 key：粘性备选态下返回备选（无备选 ⇒ 回主 key）。
+//
+// ★★ 为什么【provider 调用在锁外】★★（★ 2026-12-02 12h 修订审计轮 ★）：
+//
+//	★ 原实现把 `c.fallbackProvider.FallbackAnalysisKey()` **放在 fallbackMu 里**调用
+//	★ ⇒ ⇒ 而该 provider 的实现（cmd/gateway/pi_analysis_fallback_key.go）
+//	★ **缓存未命中时会打一次库**（★ 5s 超时的 QueryRow ★）⇒ ⇒
+//	★ **持锁期间做了一次最长 5s 的 DB 往返**。
+//	★ ⇒ ⇒ 而本客户端是**并发共享**的（★ eventbus 在 goroutine 里派发 handler、
+//	★ summarizer 的契约明写「multiple summaries may run in parallel goroutines」★）
+//	★ ⇒ ⇒ 并发调用会**互相堵在 fallbackMu 上**⇒ ⇒ 每个调用方都被前面那个的
+//	★ DB 往返拖住（★ 锁持有期与 DB 超时同量级 ★）。
+//	★ ⇒ ⇒ 且这与本仓的**参照实现**不一致：★ domains/promptinjection 的同名机制
+//	★ **刻意**把 sticky / provider 拷出锁再调用（★ 见 llm_client_gateway.go
+//	★ 的「锚点归属」与「选当前 key」两段 ★）⇒ ⇒ 两把尺子本该同形。
+//	★ ⇒ ⇒ 修法＝**读锁内只取状态、出锁后再调 provider**（★ 语义不变 ★）。
 func (c *OpenAIClient) currentKey() string {
 	c.fallbackMu.Lock()
-	defer c.fallbackMu.Unlock()
-	if c.useFallback && c.fallbackProvider != nil {
-		if fb := strings.TrimSpace(c.fallbackProvider.FallbackAnalysisKey()); fb != "" {
+	sticky := c.useFallback
+	provider := c.fallbackProvider
+	c.fallbackMu.Unlock()
+	if sticky && provider != nil {
+		// ★ provider 调用在锁外：★ 它可能打库（★ 最长 5s ★）⇒ ★ 不得在锁里做 I/O ★
+		if fb := strings.TrimSpace(provider.FallbackAnalysisKey()); fb != "" {
 			return fb
 		}
 	}
