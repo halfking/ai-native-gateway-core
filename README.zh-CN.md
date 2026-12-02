@@ -118,7 +118,7 @@ HTTP/SSE → middleware chain → protocol/IR normalization → session assignme
 | `installer/` | 独立跨平台安装器 / 升级器模块 |
 | `scripts/`、`deploy/` | 构建、部署、镜像与校验工具 |
 
-规模快照（2026-10-31 代码扫描 @495a1c758）：`cmd/` 下共 **~6,468 Go files · 3,870 test files · 1,236 migration SQLs · 69 domain packages · 51 binaries**（文件数不含 `vendor/` 与 `installer/`；迁移 SQL 为 `sql/migrations/` 全量；二进制按 `go list` 的 main 包计）。
+规模快照（2026-12-03 代码扫描 @d1b425423f）：`cmd/` 下共 **7,814 Go files · 4,676 test files · 1,394 migration SQLs · 83 domain packages · 69 binaries**（文件数不含 `vendor/` 与 `installer/`；迁移 SQL 为 `sql/migrations/` 全量；二进制按 `go list` 的 `cmd/` 包计，其中 67 个带 `main.go`；上一版快照 `@495a1c758` 的 ~6,468 / 3,870 / 1,236 在同一判据下复算不出，故整体替换而非局部修补）。
 
 **延伸阅读**
 

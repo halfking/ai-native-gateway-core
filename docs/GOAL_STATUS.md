@@ -23,14 +23,14 @@
 
 **交付物清单**:
 ```
-✅ pkg/authplugin/casdoor/org_mapper.go (220 行)
-✅ pkg/authplugin/casdoor/org_mapper_test.go (318 行, 10/10 测试通过)
+✅ pkg/authplugin/casdoor/org_mapper.go (209 行)
+✅ pkg/authplugin/casdoor/org_mapper_test.go (385 行, 10/10 测试通过)
 ✅ pkg/authplugin/casdoor/user_provisioner.go (已集成组织映射)
 ✅ pkg/authplugin/casdoor/user_provisioner_test.go (已更新所有测试)
 ✅ pkg/authplugin/casdoor/auth_provider.go (已初始化 OrgMapper)
 ✅ pkg/authplugin/registry.go (已扩展 CasdoorConfig)
-✅ sql/migrations/startup/1005_casdoor_org_mapping.sql (新表 + 索引)
-✅ sql/migrations/startup/1005_casdoor_org_mapping.down.sql (回滚)
+✅ sql/migrations/startup/1011_casdoor_org_mapping.sql (新表 + 索引)
+✅ sql/migrations/startup/1011_casdoor_org_mapping.down.sql (回滚)
 ✅ docs/handoff-two-week-audit-2026-12-02.md (更新，含完整部署指南)
 ```
 
@@ -85,14 +85,14 @@
 
 ---
 
-### 任务 5: P2-1 迁移台账对账自动化 ❌
+### 任务 5: P2-1 迁移台账对账自动化 ✅
 **估算**: "0.5 天" (按目标文档)  
-**状态**: 未开始
+**状态**: 已完成（`.github/workflows/migration-checksum.yml`，随 `d0df00443` 入库）
 
 **所需工作**:
-1. 创建 `.github/workflows/migration-checksum.yml`
-2. 配置每天凌晨 2 点自动运行
-3. 设置通知机制
+1. ✅ 创建 `.github/workflows/migration-checksum.yml`
+2. ✅ 配置每天凌晨 2 点自动运行（`cron: '0 2 * * *'`）
+3. ✅ 设置通知机制（失败时用 `actions/github-script` 建 issue）
 
 **预计工时**: 0.5 天（CI/CD 配置）
 
@@ -149,7 +149,7 @@
 1. **部署 Casdoor 映射到测试环境**
    ```bash
    # 运行迁移
-   psql -U postgres -d llmgateway < sql/migrations/startup/1005_casdoor_org_mapping.sql
+   psql -U postgres -d llmgateway < sql/migrations/startup/1011_casdoor_org_mapping.sql
    
    # 配置映射规则
    INSERT INTO casdoor_org_mapping (tenant_id, source_type, mapping_key, local_org_code, description, enabled)

@@ -4,6 +4,8 @@
 **日期：** 2026-12-02  
 **修复人：** ZCode (批判式审计后修复)
 
+> ⚠ **开关现状（2026-12-03 实测）**：本文的灰度 / 回滚都建立在 `MAAS_THREE_TIER_ENABLED` 上，但**全仓没有任何 `.go` 文件读它**（`git grep -l MAAS_THREE_TIER -- '*.go'` 命中 0）——§方式2 的 `DeductCreditsWithAutoTier` **只是待落地的配方，代码里并不存在**（全仓 0 命中）；`DeductCreditsThreeTier` 本身**也没有生产调用点**（`maas/deduct_three_tier.go:459` 定义处之外仅测试调用）⇒ **在把方式2 的包装层真正写进 `maas/service.go` 之前，本文 §方式3 与 §故障排查·场景1 的环境变量开关都是空转的**（改了也不会改变任何行为）。
+
 ---
 
 ## 📋 修复摘要
@@ -89,7 +91,7 @@ deducted, err := maasService.DeductCreditsThreeTier(
 
 ### 方式2：通过包装层（推荐用于生产环境）
 
-在 `maas/service.go` 中添加：
+在 `maas/service.go` 中添加（⚠ **当前未落地**：`maas/service.go` 里没有 `DeductCreditsWithAutoTier`，全仓 0 命中）：
 
 ```go
 // DeductCreditsWithAutoTier 自动选择单级或三级扣费
@@ -127,6 +129,8 @@ func (s *Service) DeductCreditsWithAutoTier(
 # 在211上启用（1%流量）
 export MAAS_THREE_TIER_ENABLED=true
 export MAAS_THREE_TIER_SAMPLE_RATE=0.01
+
+> ⚠ `MAAS_THREE_TIER_SAMPLE_RATE` **全仓只在本节出现这一次**（连方式2 的示例包装层也没读它）⇒ 现状**做不出 1% 采样灰度**；真要做需先在包装层里补采样判断。
 ```
 
 **阶段3：** 全量切换
@@ -246,6 +250,8 @@ WHERE org_id IS NULL;
 # 1. 部署到211测试环境
 ./scripts/deploy-three-tier.sh 211
 
+> ⚠ 该脚本**不解析目标主机参数**（无 `getopts` / 无 `--help`；`main "$@"` 透传，但 6 个 `stepN_*` 函数都不读 `$1`，唯一的 `$1` 用法在 `check_command()` 辅助函数里）⇒ **传 `211` 会被静默忽略**；且它的 `step5_deploy_code` **只做 `go build`，不部署任何东西**（脚本自述「请根据实际部署方式调整此步骤」）⇒ 真正上 211 仍需走 `scripts/deploy-211.sh`。
+
 # 2. 触发一次真实请求
 curl -X POST https://llm-211.example.com/v1/chat/completions \
   -H "Authorization: Bearer xxx" \
@@ -275,6 +281,9 @@ ORDER BY created_at;
 - **必需：** 1004A（默认组织机制）
 - **可选：** 1004B（org_id NOT NULL约束）
 - **预留：** 1005（组织层级支持）
+
+> ⚠ **投递通道缺口（2026-12-03 实测）**：三份 SQL 在 `sql/migrations/startup/` 里且各自向 `public.schema_migrations` 自登记，但**都不在标准投递通道**——`installer/internal/dbinit/runner.go` 的 `StartupFiles`、`sql/schema/installed_startup_migrations.tsv`、`installer/cmd/llm-gw-installer/embeddata/startup/`、`scripts/apply-db-revision-sequence.sh` 四处均为 0 命中 ⇒ **只有手动 `psql`（本脚本 step3）会应用**，安装 / 升级通道不会。
+> ⚠ **版本号撞车**：`1005_org_hierarchy_support.sql:261` 与已登记进安装器清单的 `1005_user_roles_array.sql:32` **自登记同一个版本号 `'1005'`**（仓库在 `1c787817a` 正是为同类撞号把 Casdoor 迁移改号为 1011）⇒ 接入前需把 `1005_org_hierarchy_support` 改到 1005 之后的空号。
 
 ### 3. 性能考虑
 - 三级扣费比单级多2次UPDATE + 2次INSERT
@@ -331,6 +340,8 @@ unset MAAS_THREE_TIER_ENABLED
 # 或
 export MAAS_THREE_TIER_ENABLED=false
 
+> ⚠ 该开关**当前未被任何代码读取**（见文首「开关现状」）⇒ 现状下「最快回滚」**无需回滚**（三级扣费没有生产调用点）；待 §方式2 的包装层落地后此路径才生效。
+
 # 重启服务
 systemctl restart llm-gateway
 ```
@@ -343,9 +354,11 @@ git revert <commit-sha>
 git push origin main
 
 # 2. 重新部署
-./scripts/deploy.sh 211
-./scripts/deploy.sh 154
-./scripts/deploy.sh 245
+./scripts/deploy-211.sh
+./scripts/deploy-154.sh
+./scripts/deploy-245.sh
+
+> ⚠ 仓内**没有** `scripts/deploy.sh`：`scripts/deploy` 是一个**目录**，实际部署脚本是 `scripts/deploy-{211,154,245}.sh` ⇒ 原稿这三条命令全都执行不了。
 ```
 
 ### 场景3：数据修复（如果三级ledger有问题）
@@ -367,9 +380,9 @@ LIMIT 100;
 
 ## 📚 相关文档
 
-- [三级钱包扣费设计文档](../design/three-tier-wallet-deduction-design-v2.md)
+- 三级钱包扣费设计文档（`docs/design/three-tier-wallet-deduction-design-v2.md`）—— ⚠ **未入库**：该文件从未提交到本仓（引入本文的 `a51d996e34` 时也不存在）
 - [迁移SQL详解](../../sql/migrations/startup/1004A_default_org_support.sql)
-- [测试用例文档](../testing/quota-integration-test-plan.md)
+- 测试用例文档（`docs/testing/quota-integration-test-plan.md`）—— ⚠ **未入库**：该文件从未提交到本仓
 - [部署脚本](../../scripts/deploy-three-tier.sh)
 
 ---
