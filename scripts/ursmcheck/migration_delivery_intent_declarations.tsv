@@ -1,0 +1,193 @@
+# migration_delivery_intent_declarations.tsv —— startup「**投递意图声明**」登记册
+#
+# ★ 本文件是什么（★ 2026-12-02 L290 轮 ★）
+#
+# ★ 仓内 `sql/migrations/startup/` 下有 **9 个**带「投递意图后缀」的件（★ 本轮实测 ★）：
+#
+#	★ `.sql.skip`（6 条）／ `.sql.bak.skip`（1 条）／ `.sql.retired`（2 条）★
+#
+# ★ 它们**不是迁移**（★ 按文件名不进 installer 自动序列 ★）⇒ ★ 而是
+# ★ 「**这条迁移为什么不自动投递**」的**留痕** ★
+#
+# ── 为什么需要这份册子（★ 三条缺口、★ 逐条实测、★ 不是推断 ★）────────────
+#
+# ★ ★★ 缺口 ①：★ **这些声明件的字节不在仓内字节真源里** ★★
+#
+# ★ 仓内字节真源 `scripts/audit/asset/migration-sha-ledger.tsv`（★ L284 轮建立 ★）
+#   扫的是 **全部 `*.sql`**（★ 实测 1239 行 ★）⇒ ⇒ ★ **`.sql.skip` / `.sql.retired`
+#   天然不在其中** ★
+# ⇒ ⇒ ★ **这 9 个声明件的字节、★ 至今没有任何一份真源钉住** ★
+# ⇒ ⇒ ★ ★ **而它们是【为什么这条迁移不投递】的唯一仓内证据** ⇒ ⇒ ★
+# ★ **改了它们、★ 没有任何门会响** ★★
+#
+# ★ ★★ 缺口 ②：★ **「后缀形态」与「真实语义」脱节、★ 而仓内没有任何册子写下来** ★★
+#
+# ★ 在役 SSOT（★ `scripts/deploy-lib` ⇒ ★ **软链** ⇒ ★ 指向**仓外** ★）的
+#   `_deploy_migration_retirement_declarations()` 把**三种后缀一视同仁**收成「退役声明」：
+#
+#	for f in "$repo_root"/sql/migrations/startup/"${ver}"_*.sql.skip \
+#	         "$repo_root"/sql/migrations/startup/"${ver}"_*.sql.bak.skip \
+#	         "$repo_root"/sql/migrations/startup/"${ver}"_*.sql.retired; do
+#
+# ⇒ ⇒ ★ **而本仓这 9 条的真实语义是四种**（★ 见下表 semantic 列 ★）：
+#   ① `retired` —— ★ **已应用过、后来退役** ⇒ ★ **对账闸的退役分支认它** ★
+#   ② `withdrawn` —— ★ **迁移被撤销、从未应用** ⇒ ★ 形态上被当退役声明收走、★ 语义上不是 ★
+#   ③ `manual-only` —— ★ **有意不自动投递、★ 需人工执行** ⇒ ★ 形态上被当退役声明收走 ★
+#   ④ `never-in-repo` —— ★ **从未入仓、★ 在库直执行** ⇒ ★ checksum 台账登记为占位值 ★
+# ⇒ ⇒ ★ **⇒ 「形态」与「语义」脱节、★ 而仓内没有任何一份册子把这层区分写下来** ★★
+#
+# ★ ★★ 缺口 ③：★ **在役退役分支的实际触发面、★ 比形态看上去窄得多 ★★
+#
+# ★ 在役退役分支的**账本循环源**（★ `_deploy_migration_checksum_reconcile` ★）是：
+#
+#	SELECT version || '|' || COALESCE(description,'') FROM schema_migrations
+#	 WHERE version ~ '^[0-9]+$' AND version::int >= $ledger_reconcile_from
+#
+# ⇒ ⇒ ★ **两层过滤、★ 逐条实测 ★**
+#   ① 账本层：★ `version ~ '^[0-9]+$'` ⇒ ★ **字母后缀版本永不进入退役分支** ★
+#     （★ 实测 211 上有 **17** 个字母后缀版本：★ 361b／983b–983r／999a–999e ★）
+#     ｜★ 且地板是 412（★ `DB_LEDGER_RECONCILE_FROM:-412` ★）★★
+#   ② glob 层：★ `"${ver}"_*.sql.skip` ⇒ ★ **要求 canonical 名的数字前缀之后紧跟下划线** ★
+#     ⇒ ★ `318b_...` 的第一段是 `318b`、★ **不是纯数字** ⇒ ⇒ **匹配不上** ★
+# ⇒ ⇒ ★ **⇒ 实测结论（★ 本轮逐环境查库 ★）★★**
+#   · **211**：★ `schema_migrations` 与 `llm_gateway_migration_checksums` 里
+#     **只有 641 与 830** 有行 ★（★ 619／336／338／350／318／318b 全无 ★）
+#   · **252**：★ 同上（★ 612–650 段**跳过 619** ⇒ 618 → 620 ★）★
+#   · ⇒ ⇒ ★ **退役分支在 211／252 上真正会处理的、★ 只有 641 与 830** ★
+#   · ⇒ ⇒ ★ **而【641 是 never-in-repo】、【830 是 manual-only】——** ★
+#     ★ **⇒ 形态与语义【不一致】的那几条、★ 恰好就是真正在跑的那几条** ★★
+#   · ⇒ ⇒ ★ **⇒ 而唯一语义对齐的一条（★ 619 retired ★）、★ 反而在任何已知环境账本里
+#     都没有行 ⇒ ★ 它的退役声明【从未被触发过】** ★
+#
+# ── ★★ 缺口 ③ 的实测里还查出一处「声明与事实脱节」★★
+#
+# ★ `619_session_turns_unified_view.sql.retired` 的**自述**里写着：
+#   「★ 619 **已经在环境里应用过**（★ **154 / 245 / 252** ★ 的 schema_migrations 与
+#   llm_gateway_migration_checksums 里都有它 ★）」
+# ⇒ ⇒ ★ **实测 252：★ 两张表里 619 都是 0 行**（★ 612–650 段跳过它 ★）
+# ⇒ ⇒ ★ **⇒ 它的自述在 252 上已不成立**（★ 可能是环境后来清过、★ 也可能是当初写错 ★）
+# ⇒ ⇒ ★ **⇒ 这正是本册子要防的那类事：★ 【声明】与【事实】各说各话、★ 而没人对账 ★**
+#
+# ── 格式（★ TSV、★ 10 列 ★）────────────────────────────────────────────────
+#
+#   <声明件> <TAB> <canonical 名> <TAB> <version 键> <TAB> <后缀形态> <TAB>
+#   <内容性质> <TAB> <语义分类> <TAB> <形态命中> <TAB> <账本实测环境> <TAB>
+#   <sha256> <TAB> <理由>
+#
+#   · 后缀形态：★ skip / bak_skip / retired（★ **必须与文件名后缀逐字一致** ★）
+#   · 内容性质：★ body / notice
+#     —— ★ `body` ＝ ★ **文件内容就是迁移 SQL 本体**（★ 含 DDL ★）★
+#     —— ★ `notice` ＝ ★ **文件内容是说明文本**（★ 不是 SQL ★）★
+#     ★ ★ 为什么要这一轴（★ 本轮实测 ★）：★
+#     ★ **7 条是 body**（★ 318b／336×3／338／350／830 ★）★
+#     ★ ⇒ ★ **它们的迁移本体【就在仓内】**（★ 只是文件名带后缀、★
+#     ★   所以既不被 `*.sql` 扫进字节真源、★ 也不被 installer 自动投递 ★）★
+#     ★ **2 条是 notice**（★ 619／641 ★）⇒ ★ **迁移本体不在仓内** ★
+#     ★ ⇒ ★ **⇒ 「canonical 不在仓内」这句话、★ 对 9 条不能一概而论** ★
+#   · 语义分类：★ retired / withdrawn / manual-only / never-in-repo（★ 词表封闭 ★）
+#   · 形态命中：★ yes / no（★ **按在役 glob 的口径判定** ★）
+#     —— ★ yes ＝ ★ **该 canonical 能被在役 glob 收走**（★ 数字前缀 ＋ 下划线 ★）★
+#     —— ★ no  ＝ ★ **收不走**（★ 如 318b：★ 第一段非纯数字 ★）
+#   · 账本实测环境：★ `-`（★ 没有任何环境有行 ★）或 `211,252`（★ 逗号分隔 ★）
+#     —— ★ ★★ **这一列是【人工实测读数】、★ 不进门判据的真值 ★★ ★
+#     —— ★ 门的职责是保证「**格式**与**自洽**」（★ 环境名白名单 ＋ 同 version 键一致 ★）
+#     —— ★ 而**真值**靠人工查库、★ 复测方法写在下面 ★
+#   · sha256：★ 声明件**磁盘实测**的 sha256（★ 门逐条重算比对 ★）
+#   · 理由：★ **必填、★ 不许留空**（★ 基线不是白名单、★ 是已认领的债 ★）
+#
+# ── ★★ 账本实测的复测方法（★ 本轮实际执行过的命令 ★）★★
+#
+# ★ ★★ 211 ★★：`ssh 211` ⇒ source `/opt/llm-gateway-go-211/env/gateway.env` ⇒
+#   取 `$LLM_GATEWAY_DATABASE_URL` ⇒ `docker exec -e PGPASSWORD=… acc-pg17 psql -U … -d … -tAc "…"`
+#   ⇒ 查 `schema_migrations` 与 `llm_gateway_migration_checksums` 两张表 ★
+# ★ ★★ 252 ★★：`ssh 252` ⇒ source `/opt/llm-gateway-go/.env.dev` ⇒
+#   取 `$LLM_GATEWAY_DATABASE_URL` ⇒ `docker exec -e PGPASSWORD=… pg-252-pg17 psql …` ★
+# ★ ★★ 154 ★★：★ **本轮未测**（★ `/opt/llm-gateway-go/env` 目录为空、★ 拿不到库连接 ★）
+# ★ ★★ 245 ★★：★ **本轮未测**（★ `/opt/llm-gateway-go-245/.env` 里的 URL 角色不存在、★ 连接被拒 ★）
+# ★ ★★ local ★★：★ **本轮未测**（★ 仓内快照 `db-changelog-ledger-snapshot.tsv` 采集于 2026-10-25、★
+#   ★ 且其口径是 `gateway_db_revision_sequences`、★ 不是这两张表 ★）★
+#
+# ── 本轮实测读数（★ 2026-12-02、★ 树 ＝ 上游 `354e2e1a90` ＋ 本轮改动 ★）──
+#
+# ★ 声明件 **9** 条（★ skip 6 ＋ bak_skip 1 ＋ retired 2 ★）
+# ★ 内容性质：★ body **7** ／ notice **2** ★
+# ★ 语义分布：★ retired 1 ／ withdrawn 6 ／ manual-only 1 ／ never-in-repo 1 ★
+# ★ 形态命中：★ yes **8** ／ no **1**（★ `318b_...` ★）
+# ★ 账本实测：★ 命中 **2** 条（★ 641、830、★ 211 与 252 都有 ★）／ 未命中 **7** 条 ★
+# ★ ⇒ ⇒ ★ **⇒ 退役分支在生产上真正会碰到的、★ 只有 641 与 830 ★**
+# ★ ⇒ ⇒ ★ **⇒ 而这两条恰好是【形态与语义不一致】的两条** ★
+#
+# ── 逐条理由（★ 本轮逐条读过声明件自身头部 ★）──────────────────────────
+#
+# ★ `318b_request_logs_archive_heap.sql.skip`（★ 形态命中 no ★）
+#   ★ 该迁移被放弃（★ 从未应用 ★）⇒ ★ 形态是 `.skip` ⇒ ★ 而在役退役声明 glob
+#     （★ `"${ver}"_*.sql.skip` ★）**收不到字母后缀件**（★ 第一段 `318b` 非纯数字 ★）
+#     ⇒ ★ ⇒ **它在生产侧不参与任何对账分支** ⇒ ★ ★ **登记在此、★ 以免「它不在任何门里」
+#     这件事被忘掉** ★★
+#
+# ★ `336_promote_default_to_partition_functions.down.sql.skip`（★ withdrawn ★）
+#   ★ 336 的 **down（回滚）件**的撤销留痕 ⇒ ★ canonical 带 `.down.sql` ⇒ ★
+#     而 down 件从来不上迁移序列 ⇒ ★ ⇒ **它不参与对账闸**（★ 账本里不会有它的记名 ★）
+#     ★ ★ 而在役 candidates glob（★ `"${ver}"_*.sql` ★）虽然**会**收它、★
+#     ★   但紧接着 `[[ "$base" != *.down.sql … ]] || continue` ★ **把它排除** ★
+#
+# ★ `336_promote_default_to_partition_functions.sql.bak.skip`（★ withdrawn ★）
+#   ★ 这是 336 的**改写前备份**（★ canonical 与下一条同名 ★）⇒ ★ 对账闸的**候选**里
+#     `*.bak.skip` 被排除、★ 但**退役声明分支会收它** ⇒ ★ ⇒
+#   ★ ⇒ **两条声明指向同一个 canonical** ⇒ ★ 登记以示「★ 它们是同一件的两个留痕 ★」
+#
+# ★ `336_promote_default_to_partition_functions.sql.skip`（★ withdrawn ★）
+#   ★ 迁移被撤销、★ canonical 文件已删（★ 但**本体就在这个 `.skip` 里** ★）⇒ ★
+#     对账闸的退役分支会把它当「已应用但已退役」收走 ⇒ ★ 而它从未应用 ⇒ ★ ⇒
+#     ★ **形态与语义不符、★ 但无害**（★ 211／252 账本里都没有 336 的行 ⇒ 分支走不到 ★）★★
+#
+# ★ `338_fix_routing_decision_log_default_heap.sql.skip`（★ withdrawn ★）
+#   ★ 迁移被撤销、★ canonical 文件已删；★ 其头部**没有任何退役自述**（★ 逐行读过 ★）
+#   ★ ⇒ ⇒ ★ **它是「被跳过」而不是「被取代」** ⇒ ★ **登记在此、★ 以免将来被当成退役留痕引用** ★★
+#
+# ★ `350_request_logs_bodies_hot_independence.sql.skip`（★ withdrawn ★）
+#   ★ 同款形态（★ 迁移被撤销、★ canonical 已删、★ 头部无退役自述 ★）
+#
+# ★ `619_session_turns_unified_view.sql.retired`（★ retired ★）
+#   ★ 头里明写「★ **已退役**（retired）声明 …… ★ 它是「迁移台账对账门」用的退役留痕 ★」
+#   ★ ⇒ ★ **这是 9 条里唯一一条语义与形态对齐的声明** ★
+#   ★ ★ ★ **但实测（★ 2026-12-02 ★）：★ 211 与 252 两张账本表里 619 都是 0 行** ★
+#   ★ ⇒ ★ **⇒ 它的退役声明【从未被触发过】** ★
+#   ★ ⇒ ★ **⇒ 而它的自述说「154／245／252 都有它」⇒ ★ 与 252 实测矛盾** ★
+#   ★ ⇒ ★ **⇒ 登记在此、★ 以免「这条声明自述与事实脱节」继续挂着** ★★
+#
+# ★ `641_local_shared_platform_schema_fixup.sql.retired`（★ never-in-repo ★）
+#   ★ 该迁移**从未入仓**（★ 声明件自述「★ git 全历史无 641 号文件 ★」★）⇒ ★ 它是 2026-10-12
+#     由 RedClaw/ACC 观察者车道在共享库（★ 211 acc-pg17 ★）**直接执行**的 ⇒ ★
+#   ★ ★ **而它在 checksum 台账里登记的是**占位值**（★ 实测 211／252 两库都是
+#     `retired-placeholder-no-checksum-verification` ★）⇒ ★ ⇒ ★ **它的字节本就不做校验** ★
+#   ★ ⇒ ★ **被对账闸按退役分支处理时、★ 只核记名、★ 不核字节** ★
+#   ★ ⇒ ★ **实测**：★ **211 与 252 都有 641 的行** ⇒ ★ **退役分支在生产上真的会处理它** ★
+#
+# ★ `830_ursm_node_snapshot_min_partitioned.sql.skip`（★ manual-only ★）
+#   ★ 头里明写「★ **手工执行迁移、★ 不在 installer 自动启动序列里** ★」⇒ ★
+#   ★ ★ **它不是「退役」** ★ ⇒ ★ 而在役对账闸的退役声明分支**形态上会收它** ⇒ ★ ⇒
+#   ★ ★ **⇒ 语义与形态不符** ★ ⇒ ★ ★ **而 830 ≥ 412 ⇒ 它在 checksum 对账范围内** ⇒ ★ ⇒
+#   ★ ★ **⇒ 若某库的账本里有 830 的行、★ 对账闸会拿 canonical 名去核对记名** ★ ⇒ ★
+#   ★ ★ **⇒ 这是本轮最该被显式登记的一条** ★★
+#   ★ ★ ★ **实测**：★ **211 与 252 都有 830 的行**、★ 且 211 账本的 description 明写
+#     `… MANUAL migration, not in the installer startup sequence` ★
+#   ★ ⇒ ★ **⇒ 账本自己写着「这是手工迁移」⇒ ★ 而退役分支把它当「已退役」放行 ★**
+#   ★ ⇒ ★ ★ **⇒ 两条事实对撞：★ 【语义】说「手工执行」、★ 【形态】说「已退役」** ★★
+#   ★ ★ ★ **附一条实测**：★ 对象底账（★ 采集于 2026-11-28 ★）显示 211 上
+#     `ursm_node_snapshot_min` 对象与其按月分区仍在 ⇒ ★ **而它已被手工应用过** ★
+#   ★ ⇒ ★ **⇒ 「它被手工应用过」与「它已退役」在生产上无法从仓内区分** ⇒ ★
+#   ★ ⇒ ★ **⇒ 这正是它必须被显式登记、而不能只靠后缀被猜出来的原因** ★★
+#   ★ ★ ★ **另附**：★ 830 的 checksum 台账值也是**占位值**、★ 而它的**本体就在这个
+#     `.skip` 文件里**（★ 16,890B、★ 含完整 DDL ★）⇒ ★ ⇒ ★ **它其实【是可以】核字节的**、
+#     ★ ★ **而占位值是「手工执行不写 checksum」的历史偶然** ★（★ 对照 641：★ 那个是真的没有字节 ★）★★
+#
+318b_request_logs_archive_heap.sql.skip	318b_request_logs_archive_heap.sql	318b	skip	body	withdrawn	no	-	30f1722cd5d1bdc60d0278b35e47d0fad8ca6e83f16561165d614774fc4b1f9c	该迁移被放弃（从未应用）⇒ 形态是 .skip ⇒ 而在役退役声明 glob（"${ver}"_*.sql.skip）收不到字母后缀件（第一段 318b 非纯数字）⇒ ⇒ 它在生产侧不参与任何对账分支 ⇒ 登记在此、以免「它不在任何门里」这件事被忘掉
+336_promote_default_to_partition_functions.down.sql.skip	336_promote_default_to_partition_functions.down.sql	336	skip	body	withdrawn	yes	-	7e449b10376599a4eb15a7bedac662c73dfbec69f1dd66396b94c9d47d5c7a91	336 的 down（回滚）件的撤销留痕 ⇒ canonical 带 .down.sql ⇒ 而 down 件从来不上迁移序列 ⇒ ⇒ 它不参与对账闸（账本里不会有它的记名）★ 而在役 candidates glob（"${ver}"_*.sql）虽然会收它、但紧接着 *.down.sql 排除把它排除
+336_promote_default_to_partition_functions.sql.bak.skip	336_promote_default_to_partition_functions.sql	336	bak_skip	body	withdrawn	yes	-	17a4b22b9727ec4c2b9648eee5d0382a7a3315ff00092fa3a16ae2a5bf5c1800	336 的改写前备份 ⇒ 对账闸的候选里 *.bak.skip 被排除、但退役声明分支会收它 ⇒ ⇒ 两条声明指向同一个 canonical ⇒ 登记以示它们是同一件的两个留痕
+336_promote_default_to_partition_functions.sql.skip	336_promote_default_to_partition_functions.sql	336	skip	body	withdrawn	yes	-	5871c79fb0ac090e13a3a3f550478704474e45348a032d5972ceb73da7e2cec0	迁移被撤销、canonical 文件已删（但本体就在这个 .skip 里）⇒ 对账闸的退役分支会把它当「已应用但已退役」收走 ⇒ 而它从未应用 ⇒ ⇒ 形态与语义不符、但无害（211／252 账本里都没有 336 的行 ⇒ 分支走不到）
+338_fix_routing_decision_log_default_heap.sql.skip	338_fix_routing_decision_log_default_heap.sql	338	skip	body	withdrawn	yes	-	2085319c800f414a660d3fde5890168d95b46cb4f49fa361cd433fb2dbe5ea25	迁移被撤销、canonical 文件已删；其头部没有任何退役自述（逐行读过）⇒ ⇒ 它是「被跳过」而不是「被取代」⇒ 登记在此、以免将来被当成退役留痕引用
+350_request_logs_bodies_hot_independence.sql.skip	350_request_logs_bodies_hot_independence.sql	350	skip	body	withdrawn	yes	-	0c13447e61a6a2c400d369f52a207ffb330747924150fd20424e9d6072ab3e82	同款形态（迁移被撤销、canonical 已删、头部无退役自述）
+619_session_turns_unified_view.sql.retired	619_session_turns_unified_view.sql	619	retired	notice	retired	yes	-	84dd73ee25946c50505aa7b88b5cba5432651d4133a3417b40811e370a60417c	头里明写「已退役（retired）声明……它是「迁移台账对账门」用的退役留痕」⇒ ⇒ 这是 9 条里唯一一条语义与形态对齐的声明 ★★★ 但实测（2026-12-02）：211 与 252 两张账本表里 619 都是 0 行 ⇒ ⇒ 它的退役声明从未被触发过 ⇒ ⇒ 而它的自述说「154／245／252 都有它」⇒ 与 252 实测矛盾 ⇒ ⇒ 登记在此、以免「这条声明自述与事实脱节」继续挂着
+641_local_shared_platform_schema_fixup.sql.retired	641_local_shared_platform_schema_fixup.sql	641	retired	notice	never-in-repo	yes	211,252	519e8351f7ea39ac2bdde6824a1c268357a82962973f6d2d6aea92e76dd0139c	该迁移从未入仓（声明件自述「git 全历史无 641 号文件」）⇒ 它是 2026-10-12 由 RedClaw/ACC 观察者车道在共享库（211 acc-pg17）直接执行的 ⇒ 而它在 checksum 台账里登记的是占位值（实测 211／252 两库都是 retired-placeholder-no-checksum-verification）⇒ ⇒ 它的字节本就不做校验 ⇒ 被对账闸按退役分支处理时、只核记名、不核字节 ⇒ 实测：211 与 252 都有 641 的行 ⇒ 退役分支在生产上真的会处理它
+830_ursm_node_snapshot_min_partitioned.sql.skip	830_ursm_node_snapshot_min_partitioned.sql	830	skip	body	manual-only	yes	211,252	86f3018e98b6238af52ffde98f28b88107fc6084655ff20f73c939eb44f8391b	头里明写「手工执行迁移、不在 installer 自动启动序列里」⇒ ⇒ 它不是「退役」⇒ 而在役对账闸的退役声明分支形态上会收它 ⇒ ⇒ 语义与形态不符 ⇒ 而 830 ≥ 412 ⇒ 它在 checksum 对账范围内 ⇒ ⇒ 若某库的账本里有 830 的行、对账闸会拿 canonical 名去核对记名 ⇒ ⇒ 这是本轮最该被显式登记的一条 ★★★ 实测：211 与 252 都有 830 的行、且 211 账本的 description 明写「… MANUAL migration, not in the installer startup sequence」⇒ ⇒ 账本自己写着「这是手工迁移」⇒ 而退役分支把它当「已退役」放行 ⇒ ⇒ 两条事实对撞：语义说「手工执行」、形态说「已退役」★ 附：对象底账（采集于 2026-11-28）显示 211 上 ursm_node_snapshot_min 对象与其按月分区仍在 ⇒ ⇒ 它已被手工应用过 ⇒ ⇒ 「它被手工应用过」与「它已退役」在生产上无法从仓内区分 ★ 另附：830 的 checksum 台账值也是占位值、而它的本体就在这个 .skip 文件里（16,890B、含完整 DDL）⇒ ⇒ 它其实【是可以】核字节的、而占位值是「手工执行不写 checksum」的历史偶然（对照 641：那个是真的没有字节）
