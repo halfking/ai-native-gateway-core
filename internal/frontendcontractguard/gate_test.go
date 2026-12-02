@@ -117,6 +117,7 @@ var contractFiles = []string{
 	"admin/market_compare.go",
 	"admin/market_model_platforms.go",
 	"admin/request_actions.go",
+	"admin/auth.go",
 	"admin/routing.go",
 	"admin/storage_config.go",
 	"admin/storage_migration.go",

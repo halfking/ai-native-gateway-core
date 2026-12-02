@@ -85,6 +85,14 @@ type goDecl struct {
 type goRouteIndex struct {
 	// routes 是全部路由（★ 按路径排序、★ 便于稳定输出 ★）。
 	routes []goRoute
+	// blind 是「★ 路由注册调用点、★ 但 handler 解析不出来 ★」的盲区清单（★ L292 轮 ★）。
+	//
+	// ★★★ **★ 为什么它必须与 routes **同源**（★ 而不是另写一遍扫描 ★）★★★：
+	//
+	//	★ 盲区的定义就是「★ 索引**没能**收下它 ★」⇒ ★ 两者是同一件事的两面 ★
+	//	★ ⇒ ⇒ 若另写一遍扫描 ⇒ ★ 两边口径迟早分叉 ⇒ ★ **假绿** ★
+	//	★ ⇒ ⇒ ★ 所以盲区在**收路由的同一个地方**记录（★ `parseRoutes` ★）★★
+	blind []routeBlind
 	// consts 是**字符串常量表**（★ 全仓合并 ★）。
 	//
 	// ★ 键：★ 包级常量用裸名（★ `usageV2Path` ★）、★ 跨包常量用 `pkg.Name` ★。
@@ -96,6 +104,42 @@ type goRouteIndex struct {
 	decls map[string][]goDecl
 	// packageOf 是**文件 ⇒ 包名**（★ 供跨包常量解析 ★）。
 	packageOf map[string]string
+}
+
+// routeBlind 是一条「★ 路由注册调用点、★ 但 handler 解析不出来 ★」的盲区（★ L292 轮 ★）。
+//
+// ★★★ **★ 盲区为什么是**真问题**（★ 而不只是「没收录」 ★）★★★：
+//
+//	★ 路由索引是 **C11 归属核对**的输入 ⇒ ★ 索引里没有的路由 ⇒ ★ **核对不了** ★
+//	★ ⇒ ★ 前端在调的端点若落在盲区 ⇒ ★ **它的响应形状从来没被核对过** ⇒ ★ **假绿** ★
+//	★ ⇒ ⇒ ★ 所以盲区必须**可枚举**（★ 否则连「有多少条看不见」都不知道 ★）★
+type routeBlind struct {
+	// Method 是 HTTP 方法（★ 空串＝不限方法 ★）。
+	Method string
+	// Path 是注册路径（★ 常量已解析 ★）。
+	Path string
+	// File 是注册发生的文件（★ 相对仓根 ★）。
+	File string
+	// Shape 是 handler 表达式的**形态类别**（★ 稳定键 ★、★ 不用行号 ★）。
+	//
+	// ★ 取值：★ `func-lit`（★ 内联闭包 ★）／★ `bare-ident`（★ 裸标识符 ★）／
+	// ★ `call`（★ 调用表达式 ★）／★ `other`（★ 其它 ★）★★
+	Shape string
+	// Named 标记「★ handler 表达式里有**实参位置的裸标识符**、★ 且它是**仓内声明的包级函数** ★」。
+	//
+	// ★★★ **★ 这一类**本不该存在**（★ L292 轮的核心 ★）★★★：
+	//
+	//	★ 它意味着「★ 有一个具名 handler 被包装器包着、★ 却被索引漏掉了 ★」★★
+	//	★ ⇒ ⇒ ★ 这类盲区必须**归零**（★ 由 C14 的绝对判据守住 ★）★★
+	Named bool
+	// BareNames 是「★ 实参位置的裸标识符 ★」的名字清单（★ 供口径对拍用 ★）。
+	//
+	// ★ ★★ **★ 为什么存名单而不只存布尔值 ★★：
+	//
+	//	★ 口径对拍要**逐个名字**比对（★ 独立走法 vs 被测实现 ★）★★
+	//	★ ⇒ ★ 只存布尔值就只能比「★ 有没有 ★」⇒ ★ 比不出**名字对不对** ★
+	//	★ ⇒ ⇒ ★ 多带这一个字段、★ 换来一条**能发现口径分叉**的对拍 ★★
+	BareNames []string
 }
 
 var (
@@ -435,6 +479,11 @@ func (idx *goRouteIndex) parseRoutes(rel string, src []byte) {
 			handler, ok := idx.resolveHandler(call.Args[1])
 			if !ok {
 				// ★ handler 表达式里**没有选择器** ⇒ ★ 这是**子树挂载点**、★ 不是路由 ★
+				// ★★★ **★ L292 轮：★ 记下这条盲区（★ ★ 不是路由 **不等于** ★ 不需要看见 ★）★★★：
+				//	★ 「子树挂载点」也是**一条真实注册**（★ 它把一整棵子路由挂上去 ★）★★
+				//	★ ⇒ ★ 前端若打它 ⇒ ★ **归属核对不到** ⇒ ★ 所以它**必须被看见** ★★
+				method, path := splitMethodPath(raw)
+				idx.recordBlind(method, path, rel, call.Args[1])
 				return true
 			}
 			method, path := splitMethodPath(raw)
@@ -454,6 +503,8 @@ func (idx *goRouteIndex) parseRoutes(rel string, src []byte) {
 			}
 			handler, ok := idx.resolveHandler(call.Args[1])
 			if !ok {
+				method, path := splitMethodPath(raw)
+				idx.recordBlind(method, path, rel, call.Args[1])
 				return true
 			}
 			method, path := splitMethodPath(raw)
@@ -461,6 +512,93 @@ func (idx *goRouteIndex) parseRoutes(rel string, src []byte) {
 		}
 		return true
 	})
+}
+
+// recordBlind 记下一条「★ 路由注册调用点、★ 但 handler 解析不出来 ★」的盲区。
+//
+// ★★★ **★ 形态分类（★ 稳定键 ★）★★★：
+//
+//	★ `func-lit` —— ★ 内联闭包（★ `mux.HandleFunc(p, func(w,r){…})` ★）★
+//	★ `bare-ident` —— ★ 裸标识符（★ `mux.HandleFunc(p, handlerVar)` ★）★
+//	★ `call` —— ★ 调用表达式（★ `mux.HandleFunc(p, wrapAdmin(h))` ★）★
+//	★ `other` —— ★ 其它形态 ★
+func (idx *goRouteIndex) recordBlind(method, path, rel string, e ast.Expr) {
+	if path == "" {
+		return
+	}
+	shape := "other"
+	switch e.(type) {
+	case *ast.FuncLit:
+		shape = "func-lit"
+	case *ast.Ident:
+		shape = "bare-ident"
+	case *ast.CallExpr:
+		shape = "call"
+	}
+	idx.blind = append(idx.blind, routeBlind{
+		Method: method, Path: path, File: rel, Shape: shape,
+		Named:     idx.hasNamedBareArg(e),
+		BareNames: namedBareIdents(e),
+	})
+}
+
+// hasNamedBareArg 判断 handler 表达式里有没有「★ 实参位置的裸标识符、★ 且它是**仓内声明的包级函数** ★」。
+//
+// ★★★★ **★ 为什么这里**自己走一遍 AST**、★ 而不调用 `collectHandlerCandidates`（★ L292 轮 ★）★★★★：
+//
+//	★ **门必须能发现「★ 自己被改坏 ★」** ★
+//	★ ⇒ ★ 若这里与被测实现**共用**候选收集 ⇒ ★ 把那个实现改坏 ⇒ ★ **两边一起坏** ★
+//	★   ⇒ ★ 门就**看不见**这次退化 ⇒ ★ **假绿** ★
+//	★ ⇒ ⇒ ★ 所以这里**独立走一遍**（★ 语义与 `collectHandlerCandidates` **逐条相同** ★）★
+//	★ ⇒ ⇒ ★ 两者的一致性由**口径对拍测试**守住（★ 见 `routeblind_test.go` ★）★★
+//
+//	★ ★★ **★ 语义（★ 与 `collectHandlerCandidates` **完全一致** ★）★★：
+//
+//	★ ★ **实参位置**（★ 某个调用的参数 ★）的**裸标识符** ★
+//	★ ⇒ ★ 调用者位置（★ `wrapAdmin` ★）与根位置（★ `handleX` ★）**都不算** ★
+//	★ ⇒ ★ 且必须是**仓内声明的包级函数**（★ 接收者为空 ★）★
+func (idx *goRouteIndex) hasNamedBareArg(e ast.Expr) bool {
+	for _, n := range namedBareIdents(e) {
+		if idx.isPackageFunc(n) {
+			return true
+		}
+	}
+	return false
+}
+
+// namedBareIdents 独立地找出「★ 实参位置的裸标识符 ★」（★ 不看它是不是函数 ★）。
+//
+// ★ ★★ **★ 深度规则（★ 必须与 `collectHandlerCandidates` **逐条相同** ★）★★：
+//
+//	★ ★ 根位置（★ depth 0 ★）**不算** ★
+//	★ ★ 调用表达式的**被调用者**（★ `wrapAdmin` ★）**不算** ★
+//	★ ★ 调用表达式的**实参**（★ depth+1 ★）**算** ★
+func namedBareIdents(e ast.Expr) []string {
+	var out []string
+	var walk func(x ast.Expr, depth int, arg bool)
+	walk = func(x ast.Expr, depth int, arg bool) {
+		switch v := x.(type) {
+		case *ast.CallExpr:
+			walk(v.Fun, depth, false)
+			for _, a := range v.Args {
+				walk(a, depth+1, true)
+			}
+		case *ast.SelectorExpr:
+			walk(v.X, depth, arg)
+		case *ast.ParenExpr:
+			walk(v.X, depth, arg)
+		case *ast.IndexExpr:
+			walk(v.X, depth, arg)
+			walk(v.Index, depth, arg)
+		case *ast.Ident:
+			if arg {
+				out = append(out, v.Name)
+			}
+		case *ast.FuncLit:
+		}
+	}
+	walk(e, 0, false)
+	return out
 }
 
 // addRoute 把一条路由登记进表（★ 同路径同 handler 只留一条 ★）。
@@ -636,32 +774,61 @@ type handlerCandidate struct {
 	name string
 	// depth 是它在表达式树里的**嵌套深度**（★ 越大越靠近真正的 handler ★）。
 	depth int
+	// bare 标记「这个候选来自**实参位置**的**裸标识符**」（★ L292 轮新增 ★）。
+	//
+	// ★★★ **★ 为什么要有这一项（★ 而不直接把所有标识符都收进来 ★）★★★：
+	//
+	//	★ 裸标识符在 Go 里有**三种**完全不同的身份 ★：
+	//	  ★ ① **被包装的 handler**（★ `wrapAdmin(handleDispatchQueues)` ★）⇒ ★ **是** handler ★
+	//	  ★ ② **包装器自身**（★ `wrapAdmin` ★）⇒ ★ **不是** handler ★
+	//	  ★ ③ **局部变量**（★ `audioSpeechHandler` ★）⇒ ★ **不是** handler ★
+	//	★ ⇒ ⇒ 「是不是 handler」**不能靠位置判断** ⇒ ★ 只能靠「**仓内有没有这个函数**」判断 ★
+	//	★ ⇒ ★ 而「是不是包装器」可以靠位置判断：★ **实参位置**才是被包装的那个 ★
+	//	★ ⇒ ★ 所以：★ **实参位置**的裸标识符 **且** **仓内声明为包级函数** ⇒ ★ 才是真 handler ★
+	bare bool
 }
 
-// collectHandlerCandidates 收集 handler 表达式里的全部选择器（★ 附深度 ★）。
+// collectHandlerCandidates 收集 handler 表达式里的全部候选（★ 附深度 ★）。
+//
+// ★★★ **★ L292 轮：★ 增「★ 实参位置的裸标识符 ★」这一类候选 ★★★★：
+//
+//	★ 旧口径只收「★ 选择器 ★」（★ `h.handleX` ⇒ `handleX` ★）★
+//	★ ⇒ ★ 而 `wrapAdmin(handleDispatchQueues)` 里**没有任何选择器** ★
+//	★   （★ `handleDispatchQueues` 是**裸标识符** ★）⇒ ★ 旧口径**整类看不见** ★
+//	★ ⇒ ★ 实测：★ 1064 个路由注册调用点里 **115 个**解析不出 handler ★
+//	★   其中 **5 个是前端真实在调的 `/api/admin/dispatch/*`** ★
+//	★ ⇒ ⇒ **这些路由对 C11 的归属核对完全不存在** ⇒ ★ **假绿** ★★
 func collectHandlerCandidates(e ast.Expr) []handlerCandidate {
 	var out []handlerCandidate
-	var walk func(x ast.Expr, depth int)
-	walk = func(x ast.Expr, depth int) {
+	// ★ arg 标记「当前节点处在**实参位置**」（★ 即：★ 它是某个调用的参数 ★）★★
+	// ★ ⇒ ★ 调用者位置（★ `wrapAdmin` ★）与根位置（★ `handleX` ★）**都不是**实参位置 ★
+	var walk func(x ast.Expr, depth int, arg bool)
+	walk = func(x ast.Expr, depth int, arg bool) {
 		switch v := x.(type) {
 		case *ast.CallExpr:
-			walk(v.Fun, depth)
+			walk(v.Fun, depth, false)
 			for _, a := range v.Args {
-				walk(a, depth+1)
+				walk(a, depth+1, true)
 			}
 		case *ast.SelectorExpr:
 			out = append(out, handlerCandidate{name: v.Sel.Name, depth: depth})
-			walk(v.X, depth)
+			walk(v.X, depth, arg)
 		case *ast.ParenExpr:
-			walk(v.X, depth)
+			walk(v.X, depth, arg)
 		case *ast.IndexExpr:
-			walk(v.X, depth)
-			walk(v.Index, depth)
+			walk(v.X, depth, arg)
+			walk(v.Index, depth, arg)
+		case *ast.Ident:
+			// ★ **实参位置**的裸标识符 ⇒ ★ 才可能是「被包装的 handler」 ★
+			// ★ （★ 是不是真 handler 由 resolveHandler 按「仓内声明」判定 ★）★★
+			if arg {
+				out = append(out, handlerCandidate{name: v.Name, depth: depth, bare: true})
+			}
 		case *ast.FuncLit:
 			// ★ 函数字面量内部**不算候选**（★ 它不是 handler ★）
 		}
 	}
-	walk(e, 0)
+	walk(e, 0, false)
 	return out
 }
 
@@ -681,6 +848,15 @@ func collectHandlerCandidates(e ast.Expr) []handlerCandidate {
 //	★   ★ 与它一起登记进路由表 ⇒ ★ 归属核对时用它**筛掉**同名但接收者不同的声明 ★
 func (idx *goRouteIndex) resolveHandler(e ast.Expr) (string, bool) {
 	cands := collectHandlerCandidates(e)
+	if len(cands) == 0 {
+		return "", false
+	}
+	// ★★★ **★ L292 轮：★ 裸标识符候选必须「★ 仓内声明为**包级函数** ★」才被接受 ★★★★：
+	//
+	//	★ 实参位置的裸标识符有三种身份（★ 见 handlerCandidate.bare 的注释 ★）★★
+	//	★ ⇒ ★ 「是不是被包装的 handler」**只能靠「仓内有没有这个包级函数」判定** ★
+	//	★ ⇒ ★ 这一条同时把「**子树挂载点**」挡在外面（★ 局部变量不在 decls 里 ★）★★
+	cands = idx.dropUndeclaredBare(cands)
 	if len(cands) == 0 {
 		return "", false
 	}
@@ -715,6 +891,35 @@ func (idx *goRouteIndex) resolveHandler(e ast.Expr) (string, bool) {
 		return declared[0], true
 	}
 	return "", false
+}
+
+// dropUndeclaredBare 剔掉「★ 实参位置的裸标识符、★ 但仓内**没有**同名**包级函数** ★」的候选。
+//
+// ★★★ **★ 为什么必须是「★ 包级函数 ★」而不是「★ 有同名声明 ★」★★★：
+//
+//	★ 仓里有 `func (h *Handler) admin(fn http.HandlerFunc) http.HandlerFunc`（★ admin/handler.go ★）★
+//	★ ⇒ ★ 若按「有同名声明」判定 ⇒ ★ `mux.Handle(path, admin)` 这种
+//	★   **子树挂载点**会被当成路由 ⇒ ★ **索引里会多出一条不存在的路由** ★
+//	★ ⇒ ⇒ 「包级函数」这一条把**方法**与**子树挂载点**一并挡在外面 ★★
+func (idx *goRouteIndex) dropUndeclaredBare(cands []handlerCandidate) []handlerCandidate {
+	out := cands[:0:0]
+	for _, c := range cands {
+		if c.bare && !idx.isPackageFunc(c.name) {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// isPackageFunc 判断仓内有没有**包级函数**（★ 接收者为空 ★）叫这个名字。
+func (idx *goRouteIndex) isPackageFunc(name string) bool {
+	for _, d := range idx.decls[name] {
+		if d.Recv == "" {
+			return true
+		}
+	}
+	return false
 }
 
 // splitMethodPath 剥掉 Go 1.22 的方法前缀（★ `"GET /api/x"` ⇒ ★ ("GET", "/api/x") ★）。
