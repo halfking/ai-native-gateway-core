@@ -1,3 +1,1 @@
-# archive_declare_ledger.tsv —— ★ 归档声明册（★ L300 轮新增 ★）★
-# ★ 记录「哪条车道声明要归档哪一块」⇒ ★ 让跨车道查重从【时间窗】变成【先后】★★
-# ★ 列：block／lane／declared_at／base／note ★
+L299	test-lane	2026-12-02T00:00:00	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	★ 测试用声明 ★
