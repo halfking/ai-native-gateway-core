@@ -1,0 +1,47 @@
+# ledger_deliverable_paths.tsv —— 「台账点名的交付物」的**路径真源清单**（★ 2026-12-02 L307 轮新增 ★）
+#
+# ★ 本文件是什么（★ 一句话 ★）：★ 台账里那些「**被写成交付物**」的仓内路径 ★
+#   ★ ⇒ ★ 它们在树上到底还在不在 ⇒ ★ 由 `ledger_deliverable_path_gate_test.go` 逐条判 ★★
+#
+# ★★★ **★★ 而【为什么要有它】★★ ★★★：
+#
+# ★ **L301 轮实测到的那道裂缝**：★ 上游合并 `5e84ba20ad` 把本车道上一轮（L298）的**四份交付物**
+#   ★ **整段吞掉了**（★ `anchor_fill_gate_test.go`／`anchor_fill_probe_test.go`／
+#   ★ `anchorless_ledger.tsv`／`cmd/tools/anchor-backfill/anchorless_ledger_gate_test.go` ★）
+#   ★ ⇒ ★ 而**上游主档的 L298 块至今仍把它们写成「交付物」** ⇒ ★ ⇒ ★
+#   ★ ⇒ ★ **⇒ 台账说有、★ 树上没有 ⇒ ★ 而当时【没有任何一道门】会红** ★★
+#   ⇒ ★ ⇒ ★ **⇒ 所以本轮把「台账点名的交付物、★ 树上必须存在」写成门** ★★
+#
+# ★★ **★★ 列（★ 三列有判据、★ 一列是说明 ★★★）★★**：
+#
+# ★ `round`  —— ★ 该交付物是**哪一轮**登记的（★ 必须能在台账里找到那个块 ★）
+# ★ `path`   —— ★ 仓内相对路径（★ 斜杠分隔 ★）
+# ★ `status` —— ★ `active`（★ 当前**必须**在树上 ★）／★ `retired`（★ 已退役、★ 当前**必须不在**树上 ★）
+# ★ `note`   —— ★ 人读的理由（★ 不参与判据 ★）
+#
+# ★★ **★ 而【作用域只管本车道自己交付的文件】★★**：★ ★ **不覆盖他人交付物** ★
+#   ⇒ ★ 理由：★ 别人的块归别人处置、★ 本车道【不代裁、★ 也不抢别人的红项】 ★★
+#   ⇒ ★ ⇒ **⇒ 而【上游交付物消失这件事、★ 归上游自己管】** ★★
+#
+# ★★ **★★ 而【两条方向都要判】★★ ★★：
+#
+# ★ **① `active` 行** ⇒ ★ 路径**必须在树上** ⇒ ★ 不在 ⇒ **红**（★ 台账说有、树上没有 ★）
+# ★ **② `retired` 行** ⇒ ★ 路径**必须不在树上** ⇒ ★ 还在 ⇒ **红**（★ 退役登记与树不一致 ★）
+#   ⇒ ★ ⇒ ★ **⇒ 两个方向都要判、★ 否则「退役」会成为一张免死金牌** ★★
+#
+# 轮次	路径	状态	理由
+L292	internal/lineanchorguard/basename_ambiguous_ledger.tsv	active	★ L292 轮「裸文件名消歧」族的基线 ★
+L292	internal/lineanchorguard/basename_fill_gate_test.go	active	★ L292 轮「裸文件名消歧」族的棘轮门 ★
+L292	internal/lineanchorguard/basename_disambig_probe_test.go	active	★ L292 轮「裸文件名消歧」族的证据探针 ★
+L298	internal/lineanchorguard/anchorless_ledger.tsv	active	★ L298 轮「无复合锚」族的桶口径基线（★ L301 轮退役为诊断、★ 但文件仍在树上 ★）★
+L298	internal/lineanchorguard/anchor_fill_gate_test.go	active	★ L298 轮「无复合锚」族的门（★ L301 轮根修后补回 ★）★
+L298	internal/lineanchorguard/anchor_fill_probe_test.go	active	★ L298 轮「无复合锚」族的分类探针（★ L301 轮逐字补回 ★）★
+L298	cmd/tools/anchor-backfill/anchorless_ledger_gate_test.go	retired	★ L298 轮的工具侧对拍（★ 核对的是已证假红的桶口径 ★）⇒ ★ **L301 轮退役、★ 不补回** ★ ★★ 而【它【必须不在树上】★ ——★ 否则「退役」就成了一张免死金牌 ★
+L301	internal/lineanchorguard/frontend_anchor_ledger.tsv	active	★ L301 轮「前端侧人口」口径的新基线 ★
+L301	internal/lineanchorguard/frontend_anchor_gate_test.go	active	★ L301 轮的新门（★ C1–C4 ★）★
+L301	internal/lineanchorguard/frontend_anchor_probe_test.go	active	★ L301 轮的读数探针（★ 前端侧人口 ＋ 扫描器桶逐条对账 ★）★
+L301	internal/lineanchorguard/void_family_probe_test.go	active	★ L301 轮的 void 族证据档案（★ 181 条 ★）★
+L301	cmd/tools/anchor-backfill/frontend_anchor_ledger_gate_test.go	active	★ L301 轮的工具侧跨包对拍（★ 用工具自己的 commentSpans ★）★
+L307	scripts/ursmcheck/ledger_deliverable_paths.tsv	active	★ L307 轮的新清单（★ **本文件** ★）★
+L307	scripts/ursmcheck/ledger_deliverable_path_gate_test.go	active	★ L307 轮的新门（★ 存在性 ＋ 对账 ＋ 自证有牙 ★）★
+L307	scripts/ursmcheck/ledger_deliverable_path_guard_presence_test.go	active	★ L307 轮的对偶门（★ 核「上一门还在、★ 且有断言」★）★
