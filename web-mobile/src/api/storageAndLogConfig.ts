@@ -110,7 +110,7 @@ import { req, type RequestOptions } from './client'
  * (16) ★★★ **方法不匹配返回 405**（`:123`、`:133`，`writeError` ⇒ `{"error":{"detail"}}`）
  *      ⇒ ★ **与批 91 的 work-types（不匹配返 404）相反**。
  *      ⇒ ★★ **`writeJSON` 是中央出口且内部统一调 `applyV1FreezeNotice`**
- *        （`handler.go:1481-1483`）⇒ ★★★ **判「这端点带不带 v1 冻结告示」不必逐端点查**：
+ *        （`admin/handler.go:1481-1483`）⇒ ★★★ **判「这端点带不带 v1 冻结告示」不必逐端点查**：
  *        看它最终走哪个写出层即可（`writeJSON` / `writeJSONOk` 都带，
  *        手写 `w.Write` 的才不带）。
  *

@@ -9,7 +9,7 @@ import { req, type RequestOptions } from './client'
  *   ```go
  *   mux.HandleFunc("/api/admin/storage/migration-state", admin(h.handleMigrationState))
  *   ```
- *   ⇒ ★★ **admin 档**（`h.admin` = `AdminMiddleware`，`handler.go:901`）
+ *   ⇒ ★★ **admin 档**（`h.admin` = `AdminMiddleware`，`admin/handler.go:901`）
  *   ⇒ ★★★ **与批 93 的 `storage/config`（`:1137`，**superAdmin** 档）同前缀、
  *     相邻两行、两种档位** ⇒ 再次印证「不能按前缀推权限」。
  * - **实现**：`admin/storage_migration.go:401-421`（handler）· `:425-427`（分发入口）·
@@ -102,7 +102,7 @@ import { req, type RequestOptions } from './client'
  *       `status` 仍是 `running`、计数不再变，**没有「卡住」信号**。
  *
  * (11) ★★★★★ **第 129 批整条重写**：上一版说「告示挂在 `writeJSON` 中央出口
- *     （`applyV1FreezeNotice`，`handler.go:1483`），所以本端点的响应里可能出现
+ *     （`applyV1FreezeNotice`，`admin/handler.go:1483`），所以本端点的响应里可能出现
  *     响应头 `X-LLM-Gateway-V1-Data-Frozen`」。**那个前提已经不存在了** ——
  *     r1033 把告示判据从「v1 停写门」换成「session_turns 新鲜度」，
  *     而新判据**要查 DB**，所以后端明确不再挂中央出口：
