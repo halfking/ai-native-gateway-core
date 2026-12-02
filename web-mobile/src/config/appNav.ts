@@ -91,7 +91,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
     id: 'primary',
     labelKey: 'nav.group.primary',
     items: [
-      // 看板读面（dashboard 九条）。★ admin 档（handler.go:1052-1069 全部 `admin(...)`）
+      // 看板读面（dashboard 九条）。★ admin 档（admin/handler.go:1052-1069 全部 `admin(...)`）
       // ⇒ **不设** requiresRole。
       // ★ 与「模型与路由」组的 /auto-route（super_admin 档）相反 —— 这是本仓最容易
       //   照抄错的一处：两条都叫「路由/看板面」，权限档却完全相反。
@@ -204,7 +204,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       //   `if role != "super_admin" { 403 }` ⇒ **真门**。
       // ⇒ 前四席的超管限制分别是「后端不一致/载荷含别人的数据/全局事实」三种理由，
       //   本席的理由是「**服务端自己就是那道门**」⇒ 不必再为它补第四种过度限制论证。
-      // ⚠️ 第三种注册机制：它在 echo group 上（`main.go:7027` → `licensing.RegisterModuleRoutes`），
+      // ⚠️ 第三种注册机制：它在 echo group 上（`cmd/gateway/main.go:7027` → `licensing.RegisterModuleRoutes`），
       //   **不在** `admin/handler.go` 的 mux 里 ⇒ 只 grep mux 会误判成死端点。
       {
         key: 'subscription-tiers',
@@ -227,13 +227,13 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       // 2026-10-06：路由检查（只读 explain）从 desktopOnly 收进移动端，抽屉席位。
       // 不占底栏（02 §4 底栏 ≤5 席已满）。admin 档。
       { key: 'routing', to: '/routing', icon: 'search', titleKey: 'nav.routing' },
-      // ★ 排障线里**唯一**的 superAdmin 档：handler.go:1381
+      // ★ 排障线里**唯一**的 superAdmin 档：admin/handler.go:1381
       //   `RegisterAutoRouteRoutes(mux, h.superAdmin)`，admin/auth.go:353-357 对非超管 403。
       //   ⇒ 这里必须挡。理由与 /integrity 同：「按 role 分档渲染，不是一律显示再吃后端 403」。
       { key: 'routing-audit', to: '/routing-audit', icon: 'check', titleKey: 'nav.routingAudit', requiresRole: 'super_admin' },
       // 路由覆盖规则：与 /routing-audit 配对（那一页答「谁改的」，这一页答
       // 「现在生效的是什么」）。★ 整条 auto-route 线是 superAdmin
-      //（handler.go:1381 RegisterAutoRouteRoutes(mux, h.superAdmin)），必挡。
+      //（admin/handler.go:1381 RegisterAutoRouteRoutes(mux, h.superAdmin)），必挡。
       { key: 'overrides', to: '/overrides', icon: 'expand', titleKey: 'nav.overrides', requiresRole: 'super_admin' },
       // ★ 加这一席**必须**同步 `src/components/shell/AppDrawer.spec.ts` 的白名单。
       //
@@ -263,15 +263,15 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       { key: 'proposals', to: '/proposals', icon: 'check', titleKey: 'nav.proposals', requiresRole: 'super_admin' },
       // 自动路由读面：/proposals 答「系统认为该怎么调」，本页答「现在跑得怎么样、
       // 花了多少钱」—— 建议与效果之间缺的就是这一页。
-      // ★ superAdmin 档：整条 auto-route 线由 handler.go:1381 / :1430 的
+      // ★ superAdmin 档：整条 auto-route 线由 admin/handler.go:1381 / :1430 的
       //   h.superAdmin 挂载（形参名 adminWrap 是假名，值在调用处才定）⇒ 必挡。
       { key: 'auto-route', to: '/auto-route', icon: 'chart', titleKey: 'nav.autoRoute', requiresRole: 'super_admin' },
       // 全局横向对比面：/funnel 是单模型纵深，这两条是全体模型的横向对比。
       // ★ superAdmin 档：admin/analytics.go:55-58 的 matrix/flow，
-      //   而 RegisterAnalyticsRoutes 由 handler.go:1430 用 h.superAdmin 挂载。
+      //   而 RegisterAnalyticsRoutes 由 admin/handler.go:1430 用 h.superAdmin 挂载。
       { key: 'matrix', to: '/matrix', icon: 'grid', titleKey: 'nav.matrix', requiresRole: 'super_admin' },
       { key: 'flow', to: '/flow', icon: 'share', titleKey: 'nav.flow', requiresRole: 'super_admin' },
-      // ★ superAdmin 档：auto-route 整线由 h.superAdmin 挂载（handler.go:1430），
+      // ★ superAdmin 档：auto-route 整线由 h.superAdmin 挂载（admin/handler.go:1430），
       //   tenant_admin 进去必然 403 ⇒ 抽屉层就要挡住。
       {
         key: 'task-index',
@@ -280,7 +280,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
         titleKey: 'nav.taskIndex',
         requiresRole: 'super_admin',
       },
-      // 人工标注工作台。★ admin 档（handler.go:1386/1389/1390 全是 admin(...)）
+      // 人工标注工作台。★ admin 档（admin/handler.go:1386/1389/1390 全是 admin(...)）
       // ⇒ **不设** requiresRole。
       // ★ PC 端 2026-10-02 整合轮把「人工标注/标注统计/任务档案/路由调参」收编进
       //   /routing-v2/auto-ops（AUTO 路由闭环统一工作台）⇒ 移动端这几个观察席
@@ -403,7 +403,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       },
       // 2026-10-06：模型完整性异常。表现为「请求失败/结果诡异」但不落在节点健康上
       // ——移动端此前完全没这个面，排查只能开电脑。
-      // ★ requiresRole: 后端整段 h.superAdmin（handler.go:924-925），tenant_admin 403。
+      // ★ requiresRole: 后端整段 h.superAdmin（admin/handler.go:924-925），tenant_admin 403。
       { key: 'integrity', to: '/integrity', icon: 'alert', titleKey: 'nav.integrity', requiresRole: 'super_admin' },
       // ★ 2026-10-14 第一百一十批：指纹漂移。`admin/handler.go:942-943` 两条都是
       //   `h.superAdmin`（整个 `/api/admin/model-integrity/` 前缀都是 superAdmin 档）
@@ -484,7 +484,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
         icon: 'check',
         titleKey: 'nav.approvalConfig',
       },
-      // 审批队列（运行中的审批实例）。★ **admin 档**（main.go:7384-7385 两条
+      // 审批队列（运行中的审批实例）。★ **admin 档**（cmd/gateway/main.go:7384-7385 两条
       // 都是 wrapAdmin）⇒ tenant_admin 可用 ⇒ **故意不设** requiresRole；
       // 设成 super_admin 必须让判据红。
       // ★ 不碰 /api/v1/approvals/* 的 approve/reject/resume（真的改审批状态）。
@@ -696,7 +696,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       // 数据生命周期**记录级**（stats/metrics/jobs/blobs/top，2026-10-08）。
       // 与 /data-lifecycle 按「答什么」划界：那页答「表级存储与保留」（分区 + 体积榜），
       // 本页答「记录怎么分布 / 有没有在清理 / 大字段占多少」。粒度不同，不合并。
-      // ★ 四条注册（handler.go:960/962/979/994）全部是 `admin(...)`
+      // ★ 四条注册（admin/handler.go:960/962/979/994）全部是 `admin(...)`
       //   ⇒ tenant_admin 可用 ⇒ **不设** requiresRole。
       // ⚠️ 但本页的 `metrics` 是**全表口径**（SQL 无 WHERE，data_lifecycle_metrics.go:63），
       //   而文件头注释写着「super-admin only」—— **与注册矛盾，以注册为准**。
@@ -750,7 +750,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
         titleKey: 'nav.storageMigrationState',
         requiresRole: 'admin',
       },
-      // 附件留存清单。**admin 档**（handler.go:998-1008 六条全是 admin(...)）
+      // 附件留存清单。**admin 档**（admin/handler.go:998-1008 六条全是 admin(...)）
       // ⇒ **故意不设** requiresRole；设成 super_admin 必须让判据红。
       // ★ 同一前缀下混着两条 superAdmin（cleanup/execute、filesystem/cleanup），本页两个都不碰。
       {
@@ -759,13 +759,13 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
         icon: 'copy',
         titleKey: 'nav.attachments',
       },
-      // 日志运维面。★ admin 档（handler.go:959/1115/1116 三条都是 admin(...)）
+      // 日志运维面。★ admin 档（admin/handler.go:959/1115/1116 三条都是 admin(...)）
       // ⇒ **不设** requiresRole。
       // ⚠️ 同前缀下 config / archive / cleanup 是 h.superAdmin ——
       //   那是**前缀级的巧合**，不是整族的档位；按前缀判权限会判错。
       // 图标用 clock（时间轴语义）：IconName 里没有 file，类型门会红。
       { key: 'log-ops', to: '/log-ops', icon: 'clock', titleKey: 'nav.logOps' },
-      // 日志管理读面。四条只读**全是 admin 档**（handler.go:959,1115,1116,1119）
+      // 日志管理读面。四条只读**全是 admin 档**（admin/handler.go:959,1115,1116,1119）
       // ⇒ **故意不设** requiresRole；设成 super_admin 必须让判据红。
       // ★ 同一前缀下混着三条 superAdmin（config/archive/cleanup）⇒ 不能按前缀判权限。
       {
@@ -784,9 +784,9 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
         icon: 'cube',
         titleKey: 'nav.modules',
       },
-      // 免费资源自动发现读面。六条只读**全是 h.admin(...)**（handler.go:1302-1313）
+      // 免费资源自动发现读面。六条只读**全是 h.admin(...)**（admin/handler.go:1302-1313）
       // ⇒ **故意不设** requiresRole；设成 super_admin 必须让判据红。
-      // ★★ 第七条 scan-scheduler/status 是 **h.superAdmin(...)**（handler.go:1316）
+      // ★★ 第七条 scan-scheduler/status 是 **h.superAdmin(...)**（admin/handler.go:1316）
       //   —— 它**不占**抽屉席（否则 admin 档页面被 superAdmin 门挡住），
       //   由本页面内单独探测并单列 403 态。
       // ★★★★★★ 同一个 handler、同一条路径**按方法分档**：GET=admin、
@@ -802,7 +802,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       // ★ 平台设置（2026-10-14 第一百二十一批）——
       //   ★★★★ 第三类（过度限制），但**理由与批 115/117/118 三席都不同**，且更硬：
       //   ① 那三席是「载荷含别人的数据」；本族**注册处包的是一个 router**，
-      //      `h.admin` 只是 `AdminMiddleware`（handler.go:894 → admin/auth.go:85，只认证不检 role），
+      //      `h.admin` 只是 `AdminMiddleware`（admin/handler.go:894 → admin/auth.go:85，只认证不检 role），
       //      `settingsGet` / `settingsHistory` **全文零 role 检查**
       //      ⇒ 按注册处读会读出「admin 档」，那是**错的**（模块头 (1) 已订正）。
       //   ② 过度限制的**两条独立理由**：
@@ -827,7 +827,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       { key: 'self-check', to: '/self-check', icon: 'check', titleKey: 'nav.selfCheck' },
       // ★ 错误处理手册（2026-11-25 菜单 PC 对齐轮；PC 端 2026-11-21 落地）。
       //   ★★★★ 权限档**第三类（过度限制）**，与 ops-overview / platform-settings 同理由：
-      //   注册处 wrap = AdminMiddleware（admin/error_playbook_handler.go:72-74，
+      //   注册处 wrap = AdminMiddleware（admin/error_playbook_admin/handler.go:72-74，
       //   `wrap := func(fn) { return AdminMiddleware(fn, h.pool, h.secret) }`，
       //   **只认证不检 role**）⇒ 后端 tenant_admin 可读；但 entries / executions
       //   两表**没有 tenant_id 列**（sql/migrations/startup/995_error_playbook.sql:66/:100
