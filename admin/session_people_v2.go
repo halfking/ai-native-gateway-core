@@ -17,7 +17,7 @@ func (h *Handler) sessionPeopleV2(section string) http.HandlerFunc {
 }
 
 func (h *Handler) handleSessionPeopleV2(w http.ResponseWriter, r *http.Request, section string) {
-	scope, ok := prepareSessionRankingScope(w, r)
+	scope, ok := prepareSessionRankingScope(w, r, h.db)
 	if !ok {
 		return
 	}
@@ -40,6 +40,9 @@ func (h *Handler) handleSessionPeopleV2(w http.ResponseWriter, r *http.Request, 
 		Owner: windowOwner, Timezone: settings.SystemTimezoneName(),
 		Section: section, SortBy: q.Get("sort_by"), Order: q.Get("order"),
 		Limit: queryInt(r, "limit", 50), Offset: queryInt(r, "offset", 0),
+		// 组织收窄（2026-12-02 用户综合信息轮）：scope.org 已过角色闸
+		// （user 档恒空 / tenant_admin 本租户 / super_admin 任意）。
+		Org: scope.org,
 	}
 	switch window.SortBy {
 	case "", "sessions", "tokens", "cost", "last_active":
@@ -83,6 +86,8 @@ func (h *Handler) handleSessionPeopleV2(w http.ResponseWriter, r *http.Request, 
 		result, err = metrics.ReadSessionAnalyticsOverview(ctx, tx, metrics.SessionAnalyticsOverviewQuery{
 			Start: window.Start, End: window.End, PreviousStart: window.PreviousStart,
 			Tenant: window.Tenant, Timezone: window.Timezone,
+			// 组织收窄（2026-12-02 用户综合信息轮）：scope.org 已过角色闸。
+			Org: scope.org,
 		})
 	} else {
 		var people metrics.SessionPeopleResult

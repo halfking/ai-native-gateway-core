@@ -19,12 +19,12 @@ import (
 )
 
 type userInfo struct {
-	ID                 int        `json:"id"`
-	TenantID           string     `json:"tenant_id"`
-	Username           string     `json:"username"`
-	DisplayName        string     `json:"display_name"`
-	Email              string     `json:"email"`
-	Role               string     `json:"role"`
+	ID          int    `json:"id"`
+	TenantID    string `json:"tenant_id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+	Email       string `json:"email"`
+	Role        string `json:"role"`
 	// Roles 多角色有效集（三级配额制 P1-b）：nil/空 = 回落 [Role]（存量兼容）。
 	Roles              []string   `json:"roles,omitempty"`
 	Enabled            bool       `json:"enabled"`
@@ -46,25 +46,25 @@ type orgRef struct {
 }
 
 type createUserRequest struct {
-	Username    string   `json:"username"`
-	Password    string   `json:"password"`
-	TenantID    string   `json:"tenant_id"`
-	DisplayName string   `json:"display_name"`
-	Email       string   `json:"email"`
-	Role        string   `json:"role"`
+	Username    string `json:"username"`
+	Password    string `json:"password"`
+	TenantID    string `json:"tenant_id"`
+	DisplayName string `json:"display_name"`
+	Email       string `json:"email"`
+	Role        string `json:"role"`
 	// Roles 多角色数组（P1-b）：可选；主角色自动前置。
-	Roles       []string `json:"roles,omitempty"`
+	Roles []string `json:"roles,omitempty"`
 }
 
 type updateUserRequest struct {
-	DisplayName *string   `json:"display_name"`
-	Email       *string   `json:"email"`
-	Role        *string   `json:"role"`
+	DisplayName *string `json:"display_name"`
+	Email       *string `json:"email"`
+	Role        *string `json:"role"`
 	// Roles 多角色数组（三级配额制 P1-b）：nil = 不改；空数组 = 清空（有效集
 	// 回落 [Role]）；非空 = 覆盖（必须含 Role 主角色，校验见 updateUser）。
-	Roles       *[]string `json:"roles,omitempty"`
-	Enabled     *bool     `json:"enabled"`
-	Password    *string   `json:"password"`
+	Roles    *[]string `json:"roles,omitempty"`
+	Enabled  *bool     `json:"enabled"`
+	Password *string   `json:"password"`
 }
 
 // ── 角色口径（2026-11-26 角色治理轮）────────────────────────────────
@@ -76,13 +76,15 @@ type updateUserRequest struct {
 //	RoleUser        普通用户       —— 只用密钥调网关，不进管理台
 //
 // ★ 不变量：**非 default 租户内不得存在 super_admin**。
-//   理由：super_admin 是**平台级**身份（能看全部租户、能改全局配置），
-//   把它挂在某个业务租户下 = 该租户拿到了平台权限 ⇒ 租户边界失效。
-//   ⇒ 判据只在这里一份（roleAllowedInTenant），创建与变更角色两条写路径同源调用。
-//   ⇒ 前端下拉只是提示层，真正的闸门在服务端（前端可被绕过）。
+//
+//	理由：super_admin 是**平台级**身份（能看全部租户、能改全局配置），
+//	把它挂在某个业务租户下 = 该租户拿到了平台权限 ⇒ 租户边界失效。
+//	⇒ 判据只在这里一份（roleAllowedInTenant），创建与变更角色两条写路径同源调用。
+//	⇒ 前端下拉只是提示层，真正的闸门在服务端（前端可被绕过）。
 //
 // ★ 口径来源：live 211 实测（2026-11-26）租户 chenb 下存在 super_admin 账号，
-//   且 POST /api/users 对任意租户都接受 role=super_admin ⇒ 本轮收口。
+//
+//	且 POST /api/users 对任意租户都接受 role=super_admin ⇒ 本轮收口。
 const (
 	RoleSuperAdmin  = "super_admin"
 	RoleTenantAdmin = "tenant_admin"
@@ -119,10 +121,61 @@ func roleOptionsForTenant(tenantID string) []string {
 	return []string{RoleTenantAdmin, RoleUser}
 }
 
+// roleLevel 是授予层级链的秩（2026-12-02 用户综合信息轮，owner 诉求②：
+// 「只能给用户授予它之下的角色，如 系统管理员→租户管理→组织主管→用户」）。
+// 数值越大权限越大；同秩不可授（改同角色=无操作，不会走到校验）。
+// admin_key 是机器凭据档，不在人账号授予链里（assignableRoles 已排除）。
+var roleLevel = map[string]int{
+	RoleUser:        1,
+	RoleTenantAdmin: 2,
+	RoleSuperAdmin:  3,
+}
+
+// ValidateRoleGrant 判「actor 能否把 targetRole 授给某个账号」。
+// 层级不变量：只能授予**严格低于自己**的角色 —— tenant_admin 不能造另一个
+// tenant_admin（同级横向扩权），更不能造 super_admin；super_admin 可以授
+// tenant_admin / user。目标账号的原角色不影响该校验（降级自己以上的人
+// 也按同一链判：降 tenant_admin→user 需要操作者已是 tenant_admin 以上，
+// 但把同级 tenant_admin 降级也属于「操作同级账号」⇒ 同样拒绝）。
+//
+// ★ 与 roleAllowedInTenant（租户不变量）是两条独立的闸：先层级、后租户。
+// ★ 前端下拉是同口径的提示层（UsersView grantableRolesForActor）；
+//
+//	真闸在这里（前端可被绕过）。
+func ValidateRoleGrant(actorRole, targetRole string) error {
+	actorLvl, ok := roleLevel[actorRole]
+	if !ok {
+		return fmt.Errorf("actor role is not on the grant chain")
+	}
+	targetLvl, ok := roleLevel[targetRole]
+	if !ok {
+		return fmt.Errorf("role must be one of: super_admin, tenant_admin, user")
+	}
+	if targetLvl >= actorLvl {
+		return fmt.Errorf("cannot grant a role at or above your own level (actor=%s target=%s)", actorRole, targetRole)
+	}
+	return nil
+}
+
+// grantableRolesForActor 返回 actor 可授予的角色集合（前端下拉同源口径，
+// 与 ValidateRoleGrant 一条判据两个出口）。admin_key 不在人账号授予链里。
+func grantableRolesForActor(actorRole string) []string {
+	switch actorRole {
+	case RoleSuperAdmin:
+		return []string{RoleTenantAdmin, RoleUser}
+	case RoleTenantAdmin:
+		return []string{RoleUser}
+	default:
+		return []string{}
+	}
+}
+
 // ValidateAssignableRole 校验「角色能否落在这个租户」，越界时返回可回给调用方的文案。
 //
 // ★ 这一份是**唯一口径**：admin 内部两条写路径（createUser / updateUser）与
-//   pkg/authplugin/native 共用它 ⇒ 不会因为多一条入口就漏掉规则。
+//
+//	pkg/authplugin/native 共用它 ⇒ 不会因为多一条入口就漏掉规则。
+//
 // normalizeUserRoles（P1-b，2026-11-27）：主角色前置 + 去重保序。
 //
 // 主角色（users.role）必须出现在数组首位——SignTokenWithRoles 的 Roles[0]=主角色
@@ -467,6 +520,21 @@ func requireUserManager(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
+// actorGrantRole 返回调用方在授予链上的角色（super_admin / tenant_admin）。
+// admin_key 与其它非人档角色返回 ""（不参与层级校验，保持既有语义）。
+func actorGrantRole(r *http.Request) string {
+	auth := GetAuthContext(r)
+	if auth == nil {
+		return ""
+	}
+	switch auth.Role {
+	case RoleSuperAdmin, RoleTenantAdmin:
+		return auth.Role
+	default:
+		return ""
+	}
+}
+
 // updateUserWalletRequest 镜像 updateOrgWalletRequest（limit 三态用
 // RawMessage + parseCreditLimit：**int64 双指针在 encoding/json 下是死的
 // —— JSON null 与缺省都把外层指针置 nil）。
@@ -477,7 +545,7 @@ type updateUserWalletRequest struct {
 }
 
 // updateUserWallet: PATCH /api/users/{id}/wallet —— 用户钱包调整
-//（三级配额制 2026-11-27；语义与 updateOrgWallet 逐字对齐；
+// （三级配额制 2026-11-27；语义与 updateOrgWallet 逐字对齐；
 // limit 三态：缺省=保持 / 数值=设值 / "unlimited"=设 NULL）。
 func (h *Handler) updateUserWallet(w http.ResponseWriter, r *http.Request, id int) {
 	var req updateUserWalletRequest
@@ -638,6 +706,16 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	// ★ 授予层级链（2026-12-02 用户综合信息轮）：只能授**低于自己**的角色。
+	//   tenant_admin 建号只能造 user（此前已挡 super_admin，本轮补齐同级
+	//   tenant_admin 这一格）；super_admin 不受限（除租户不变量外）。
+	grantChainRole := actorGrantRole(r)
+	if grantChainRole != "" {
+		if err := ValidateRoleGrant(grantChainRole, req.Role); err != nil {
+			writeError(w, http.StatusForbidden, err.Error())
+			return
+		}
+	}
 	// Roles 多角色（P1-b）：可选；归一化（主角色前置+去重）后逐成员走同一份
 	// 闭集 + 租户不变量校验。
 	createRoles := effectiveLoginRoles(req.Role, req.Roles)
@@ -645,6 +723,12 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 		if err := ValidateAssignableRole(r, req.TenantID); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
+		}
+		if grantChainRole != "" {
+			if err := ValidateRoleGrant(grantChainRole, r); err != nil {
+				writeError(w, http.StatusForbidden, err.Error())
+				return
+			}
 		}
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
@@ -714,6 +798,15 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		// ⑤ 授予层级链（2026-12-02 用户综合信息轮）：只能授**低于自己**的角色
+		//   （tenant_admin 不能造同级 tenant_admin / 更高；super_admin 不受限）。
+		//   与租户不变量是两条独立闸：先层级、后租户。
+		if actorRole := actorGrantRole(r); actorRole != "" {
+			if err := ValidateRoleGrant(actorRole, *req.Role); err != nil {
+				writeError(w, http.StatusForbidden, err.Error())
+				return
+			}
+		}
 		// ④ 不能把最后一个（启用的）平台超管降级 ⇒ 等于关掉管理台唯一入口。
 		if targetRole == RoleSuperAdmin && *req.Role != RoleSuperAdmin {
 			ctxOthers, cancelOthers := context.WithTimeout(r.Context(), 3*time.Second)
@@ -738,10 +831,18 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 			primaryForRoles = *req.Role
 		}
 		normalized := normalizeUserRoles(primaryForRoles, *req.Roles)
+		grantChainRole := actorGrantRole(r)
 		for _, r := range normalized {
 			if err := ValidateAssignableRole(r, targetTenant); err != nil {
 				writeError(w, http.StatusBadRequest, err.Error())
 				return
+			}
+			// 授予层级链（同主角色口径）：逐成员判「授低于自己」。
+			if grantChainRole != "" {
+				if err := ValidateRoleGrant(grantChainRole, r); err != nil {
+					writeError(w, http.StatusForbidden, err.Error())
+					return
+				}
 			}
 		}
 		req.Roles = &normalized

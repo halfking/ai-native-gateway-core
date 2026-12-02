@@ -9,6 +9,12 @@ import (
 type SessionAnalyticsOverviewQuery struct {
 	Start, End, PreviousStart time.Time
 	Tenant, Timezone          string
+	// Org 非空时按 request_metrics_projection.org_id 收窄（2026-12-02 用户
+	// 综合信息轮：多级看板「组织」层）。角色闸在 admin 侧。空串 = 不收窄。
+	// 注：session_dim 侧的 touched 分支（按 first_request_at/closed_at 命中
+	// 的会话）没有 org 列可过滤 ⇒ org 收窄时该分支剔除（org 视角的会话集合
+	// 由投影行定义，口径自洽且不放大）。
+	Org string
 }
 
 const sessionAnalyticsOverviewSQL = `
@@ -30,13 +36,14 @@ WITH projection AS (
 	FROM public.request_metrics_projection m
 	LEFT JOIN public.session_dim d ON d.tenant_id=m.tenant_id AND d.gw_session_id=m.session_id
 	WHERE m.occurred_at >= $3 AND m.occurred_at < $2 AND ($4='' OR m.tenant_id=$4)
+		AND ($6='' OR m.org_id=$6)
 		AND m.traffic_class='business' AND m.source_fact_id IS NOT NULL AND (SELECT backfill_complete FROM projection)
 ), touched AS (
 	SELECT current,tenant_id,session_id FROM observed WHERE session_id IS NOT NULL
 	UNION
 	SELECT p.current,d.tenant_id,d.gw_session_id FROM periods p JOIN public.session_dim d
 	  ON (d.first_request_at >= p.lo AND d.first_request_at < p.hi) OR (d.closed_at >= p.lo AND d.closed_at < p.hi)
-	WHERE ($4='' OR d.tenant_id=$4) AND (SELECT backfill_complete FROM projection)
+	WHERE ($4='' OR d.tenant_id=$4) AND ($6='') AND (SELECT backfill_complete FROM projection)
 	  AND EXISTS (SELECT 1 FROM public.request_metrics_projection r WHERE r.tenant_id=d.tenant_id AND r.session_id=d.gw_session_id
 		AND r.occurred_at<p.hi AND r.traffic_class='business' AND r.source_fact_id IS NOT NULL)
 ), summary_sessions AS (
@@ -111,7 +118,7 @@ func ReadSessionAnalyticsOverview(ctx context.Context, db requestStatsDB, query 
 	if !query.End.After(query.Start) || !query.Start.After(query.PreviousStart) {
 		return result, fmt.Errorf("invalid session analytics comparison window")
 	}
-	err := db.QueryRow(ctx, sessionAnalyticsOverviewSQL, query.Start, query.End, query.PreviousStart, query.Tenant, query.Timezone).
+	err := db.QueryRow(ctx, sessionAnalyticsOverviewSQL, query.Start, query.End, query.PreviousStart, query.Tenant, query.Timezone, query.Org).
 		Scan(&result.Ready, &result.UpdatedAt, &result.PendingSince, &result.Payload)
 	return result, err
 }

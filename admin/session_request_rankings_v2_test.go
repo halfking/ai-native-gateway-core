@@ -51,7 +51,7 @@ func TestSessionRankingScopeUserTier(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/api/admin/session-analytics/v2/user-ranking?start_date=2026-11-23&end_date=2026-11-23", nil)
 	r = SetAuthContext(r, u)
 	w := httptest.NewRecorder()
-	scope, ok := prepareSessionRankingScope(w, r)
+	scope, ok := prepareSessionRankingScope(w, r, nil)
 	if !ok {
 		t.Fatalf("prepareSessionRankingScope not ok: %s", w.Body)
 	}
@@ -71,7 +71,7 @@ func TestSessionRankingScopeUserTier(t *testing.T) {
 	// 变异守卫：管理员档 owner 恒空（否则管理员 detail 页被人档收窄）。
 	ta := &AuthContext{TenantID: "tenant-a", Role: "tenant_admin", IsJWT: true}
 	r2 := SetAuthContext(httptest.NewRequest(http.MethodGet, "/api/admin/session-analytics/v2/user-ranking?start_date=2026-11-23&end_date=2026-11-23", nil), ta)
-	scope2, ok2 := prepareSessionRankingScope(httptest.NewRecorder(), r2)
+	scope2, ok2 := prepareSessionRankingScope(httptest.NewRecorder(), r2, nil)
 	if !ok2 || scope2.owner != "" || scope2.ownerIsUser {
 		t.Fatalf("admin tier owner scoping wrong: ok=%v owner=%q isUser=%v", ok2, scope2.owner, scope2.ownerIsUser)
 	}
@@ -92,7 +92,7 @@ func TestSessionRankingScopeUserTier(t *testing.T) {
 func TestSessionRankingQueryCarriesOwner(t *testing.T) {
 	u := SetAuthContext(httptest.NewRequest(http.MethodGet, "/api/admin/session-analytics/v2/model-ranking?start_date=2026-11-23&end_date=2026-11-23", nil),
 		&AuthContext{TenantID: "tenant-a", Role: "user", Username: "e2e-user", IsJWT: true})
-	scope, ok := prepareSessionRankingScope(httptest.NewRecorder(), u)
+	scope, ok := prepareSessionRankingScope(httptest.NewRecorder(), u, nil)
 	if !ok {
 		t.Fatal("scope not ok")
 	}
@@ -102,7 +102,7 @@ func TestSessionRankingQueryCarriesOwner(t *testing.T) {
 	}
 	ta := SetAuthContext(httptest.NewRequest(http.MethodGet, "/api/admin/session-analytics/v2/model-ranking?start_date=2026-11-23&end_date=2026-11-23", nil),
 		&AuthContext{TenantID: "tenant-a", Role: "tenant_admin", IsJWT: true})
-	scope2, _ := prepareSessionRankingScope(httptest.NewRecorder(), ta)
+	scope2, _ := prepareSessionRankingScope(httptest.NewRecorder(), ta, nil)
 	if q2 := buildSessionRankingQuery(scope2, "models", "", ""); q2.Owner != "" {
 		t.Fatalf("admin tier must not be owner-scoped, got %q", q2.Owner)
 	}
