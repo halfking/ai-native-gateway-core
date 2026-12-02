@@ -96,11 +96,20 @@ func (p *analysisFallbackKeyProvider) MarkFallbackRejected(key string) {
 	}
 }
 
+// queryKey 取一条**当前可用且未被登记为坏 key**的备选 key。
+//
+// ★ ★★ **必须跳过已登记为坏的 key**（★ 2026-12-02 审计轮实锤的真缺陷 ★★）：
+//   `MarkFallbackRejected` 只把明文 key 记进 `consumed` 集、★ **库里没有任何标记**
+//   ⇒ ★ 而旧实现的 SQL `ORDER BY created_at DESC LIMIT 1` **完全不查 consumed**
+//   ⇒ ⇒ ★★ 刚被标记"已拒绝"的那条 key **立刻又被查出来返回** ★★
+//   ⇒ ⇒ ★ 一条坏 key 会被**无限重试**（本提交想消灭的形态）★★
+//   ⇒ ★★ 故：★ 取**多行**候选、★ 逐条解密、★ **跳过 consumed 集里的** ★★
+//   ⇒ ★★ 且候选窗口有界（防「全库都是坏 key」时无界扫描）★★
 func (p *analysisFallbackKeyProvider) queryKey() string {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	var cipher string
-	err := p.db.QueryRowContext(ctx, `
+	// ★ 取多条候选（★ 而非 LIMIT 1 ★）⇒ 才能跳过已登记为坏的那条。
+	rows, err := p.db.QueryContext(ctx, `
 		SELECT key_ciphertext FROM api_keys
 		WHERE tenant_id = 'default'
 		  AND enabled = TRUE
@@ -108,22 +117,53 @@ func (p *analysisFallbackKeyProvider) queryKey() string {
 		  AND (expires_at IS NULL OR expires_at > NOW())
 		  AND key_ciphertext IS NOT NULL AND key_ciphertext <> ''
 		ORDER BY created_at DESC
-		LIMIT 1
-	`).Scan(&cipher)
+		LIMIT 20
+	`)
 	if err != nil {
-		if err != sql.ErrNoRows {
-			slog.Warn("pi analysis fallback key: query failed", "error", err)
-		}
+		slog.Warn("pi analysis fallback key: query failed", "error", err)
 		return ""
 	}
+	defer rows.Close()
+
 	if p.keyring == nil && len(p.fernetKey) == 0 {
 		slog.Warn("pi analysis fallback key: no decryption material (keyring/fernet both absent)")
 		return ""
 	}
-	pt, _, err := secret.DecryptAny(cipher, p.keyring, p.fernetKey)
-	if err != nil {
-		slog.Warn("pi analysis fallback key: decrypt failed", "error", err)
-		return ""
+
+	for rows.Next() {
+		var cipher string
+		if err := rows.Scan(&cipher); err != nil {
+			continue
+		}
+		pt, _, derr := secret.DecryptAny(cipher, p.keyring, p.fernetKey)
+		if derr != nil {
+			slog.Warn("pi analysis fallback key: decrypt failed", "error", derr)
+			continue
+		}
+		k := strings.TrimSpace(string(pt))
+		if k == "" {
+			continue
+		}
+		// ★★ 跳过已登记为坏的 key（★ 本次修复的核心 ★）★★
+		if p.isConsumed(k) {
+			slog.Info("pi analysis fallback key: skipping previously rejected key")
+			continue
+		}
+		return k
 	}
-	return strings.TrimSpace(string(pt))
+	// ★ 候选扫完仍没有可用的 ⇒ 如实返回空（客户端跳过回退）★。
+	if err := rows.Err(); err != nil {
+		slog.Warn("pi analysis fallback key: rows iteration failed", "error", err)
+	}
+	return ""
+}
+
+// isConsumed 查某把明文 key 是否已被登记为「被端点拒绝」（★ 读 consumed 集 ★）。
+func (p *analysisFallbackKeyProvider) isConsumed(key string) bool {
+	if p == nil || key == "" {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.consumed[key]
 }
