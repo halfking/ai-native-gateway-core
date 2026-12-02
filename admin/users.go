@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	crypto_rand "crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -65,6 +66,10 @@ type updateUserRequest struct {
 	Roles    *[]string `json:"roles,omitempty"`
 	Enabled  *bool     `json:"enabled"`
 	Password *string   `json:"password"`
+	// OrgID 组织归属（2026-12-02 Casdoor 组织映射轮配套）：nil = 不改；
+	// 0 = 清除组织归属（置 NULL）；>0 = 分配到该组织（必须同租户且 enabled）。
+	// Casdoor 自动映射禁用/手动模式时，管理员经此字段分配组织。
+	OrgID *int `json:"org_id"`
 }
 
 // ── 角色口径（2026-11-26 角色治理轮）────────────────────────────────
@@ -773,7 +778,8 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 	//   也需要 targetRole/targetTenant（Roles 归一化主角色前置 + 成员租户闭集校验
 	//   都依赖它们）——此前 super_admin 只改 roles 时 targetRole 恒空串。
 	var targetTenant, targetRole string
-	if req.Role != nil || req.Roles != nil || IsTenantAdmin(r) {
+	// org_id 分配也需要 targetTenant（组织必须与用户同租户）⇒ 补 req.OrgID != nil 条件。
+	if req.Role != nil || req.Roles != nil || req.OrgID != nil || IsTenantAdmin(r) {
 		ctxLookup, cancelLookup := context.WithTimeout(r.Context(), 3*time.Second)
 		err := h.userDB().QueryRow(ctxLookup, `SELECT tenant_id, role FROM users WHERE id = $1`, id).Scan(&targetTenant, &targetRole)
 		cancelLookup()
@@ -878,6 +884,36 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 		args = append(args, *req.Enabled)
 		argIdx++
 	}
+	// OrgID 组织归属（2026-12-02 Casdoor 组织映射轮配套）：0=清除 / >0=分配。
+	// >0 时校验目标组织必须同租户且 enabled（跨租户分配会破坏租户边界——
+	// 组织的钱包/模型策略全按 tenant_id 隔离，跨租户 org_id 等于租户逃逸通道）。
+	if req.OrgID != nil {
+		if *req.OrgID < 0 {
+			writeError(w, http.StatusBadRequest, "org_id must be >= 0 (0 = clear org membership)")
+			return
+		}
+		if *req.OrgID > 0 {
+			var ok bool
+			if err := h.policyDB().QueryRow(ctx,
+				`SELECT EXISTS(SELECT 1 FROM organizations WHERE id = $1 AND tenant_id = $2 AND enabled = TRUE)`,
+				*req.OrgID, targetTenant).Scan(&ok); err != nil {
+				writeInternalErr(w, "check org failed", err)
+				return
+			}
+			if !ok {
+				writeError(w, http.StatusBadRequest,
+					"org not found in user's tenant or disabled (org_id must reference an enabled organization in the same tenant)")
+				return
+			}
+		}
+		if *req.OrgID == 0 {
+			sets = append(sets, "org_id = NULL")
+		} else {
+			sets = append(sets, "org_id = $"+strconv.Itoa(argIdx))
+			args = append(args, *req.OrgID)
+			argIdx++
+		}
+	}
 	if req.Password != nil {
 		if len(*req.Password) < 8 {
 			writeError(w, http.StatusBadRequest, "password must be at least 8 characters")
@@ -905,15 +941,30 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 	// roles 进 RETURNING（2026-11-30 L143⑦ 收口）：roles 列 NOT NULL DEFAULT '{}'
 	// （迁移 1005），与 createUser 的 INSERT RETURNING 同款无 COALESCE；缺它的
 	// 期间，只改 roles 数组的请求响应里 roles 恒 null，调用方误读成「角色被清空」。
+	// org_id 进 RETURNING（2026-12-02 Casdoor 组织映射轮配套）：改组织后响应
+	// 必须带新归属，调用方（前端/OrgMapper 排查）不用再发一次 GET。
 	query := "UPDATE users SET " + strings.Join(sets, ", ") + " WHERE id = $" + strconv.Itoa(argIdx) +
-		" RETURNING id, tenant_id, username, display_name, email, role, roles, enabled, must_change_password, last_login_at, created_at"
+		" RETURNING id, tenant_id, username, display_name, email, role, roles, enabled, must_change_password, last_login_at, created_at, org_id"
 	var u userInfo
+	// orgID 用 sql.NullInt32（pgx/pgxmock 对裸 *int 目标的 Scan 支持不一致——
+	// pgxmock 报 "destination kind 'ptr' not supported"；NullInt32 两侧通吃）。
+	var orgIDNull sql.NullInt32
 	err := h.userDB().QueryRow(ctx, query, args...).Scan(
-		&u.ID, &u.TenantID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.Roles, &u.Enabled, &u.MustChangePassword, &u.LastLoginAt, &u.CreatedAt,
+		&u.ID, &u.TenantID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.Roles, &u.Enabled, &u.MustChangePassword, &u.LastLoginAt, &u.CreatedAt, &orgIDNull,
 	)
 	if err != nil {
+		slog.Warn("admin updateUser: update scan failed", "user_id", id, "error", err)
 		writeError(w, http.StatusNotFound, "user not found")
 		return
+	}
+	// org_id → org 精简引用（与 listOrgMembers 的 orgRef 同形状；NULL = 无组织）。
+	if orgIDNull.Valid && orgIDNull.Int32 > 0 {
+		orgID := int(orgIDNull.Int32)
+		var orgCode, orgName string
+		if err := h.policyDB().QueryRow(ctx,
+			`SELECT code, name FROM organizations WHERE id = $1`, orgID).Scan(&orgCode, &orgName); err == nil {
+			u.Org = &orgRef{ID: orgID, Code: orgCode, Name: orgName}
+		}
 	}
 	// Enrich audit: distinguish enable/disable/role/password changes
 	auditDetail := fmt.Sprintf("username=%s", u.Username)
