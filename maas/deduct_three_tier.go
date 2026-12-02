@@ -526,16 +526,76 @@ func (s *Service) DeductCreditsThreeTier(
 		"org_id", orgID)
 
 	// ═════════════════════════════════════════════════════════════
-	// 步骤3：扣减租户钱包（现有逻辑）
+	// 步骤3~5：三级扣费本体（★ 走【事务内】那一步 ★ ⇒ ★ 事务边界只有这一处 ★）
 	// ═════════════════════════════════════════════════════════════
 
-	tenantDeducted, err := s.deductTenantWalletInTx(ctx, tx, tenantID, ownerUser, requestID, credits, detail)
-	if err != nil {
+	// ★ ★★ **★ 而【三层都在事务内那一步里扣】★★（★ 单一实现、★ 不两处各写一遍 ★）
+	//   ★ ⇒ ★ ⇒ 公共接口与测试走【同一段代码】⇒ ★ ⇒ **测出来的行为就是线上行为** ★★
+	//   ★ ★★ **★ 而【绝不能在外面再扣一次租户层】★★（★ 否则【租户钱包被扣两遍】★★
+	//   ★   ⇒ ★ ⇒ **⇒ 所以这里【只调这一次】、★ 不在事务外重复扣 ★** ★★
+	if _, err := s.deductThreeTier(ctx, tx, tenantID, orgID, userID,
+		ownerUser, requestID, credits, detail); err != nil {
+		return 0, err
+	}
+
+	// 6. 提交事务
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
+
+	slog.Info("three-tier deduction completed",
+		"request_id", requestID,
+		"tenant_id", tenantID,
+		"total_credits", credits,
+		"tenant_deducted", credits)
+
+	return credits, nil
+}
+
+// ═════════════════════════════════════════════════════════════
+// 事务内的三级扣费（★ 租户 → 组织 → 用户 ★）
+// ═════════════════════════════════════════════════════════════
+
+// deductThreeTier 在【调用方给定的事务】里做三级钱包扣费。
+//
+// ★ ★★ **★ 为什么要有这个【内部】入口】★★：
+//
+//	★ 公共接口 `DeductCreditsThreeTier` 自己开事务、★ 而测试要【在同一个事务里】观察
+//	  「组织/用户钱包被扣了没有」与「回滚之后有没有复原」⇒ ★ ⇒ **必须能拿到【事务内】那一步** ★
+//	★ ⇒ ★ ⇒ **⇒ 所以把【事务内的那几步】抽成本函数、★ 公共接口调它 ★** ★★
+//
+// ★ ★★ **★ 而【幂等性检查【不在】这里】★★（★ 与公共接口一致 ★）★★：
+//
+//	★ 幂等检查要开【事务级 advisory lock】、★ 而它的语义属于【整笔扣费】⇒ ★ ⇒
+//	★ ⇒ ★ 留在公共接口那一层（★ 而测试里也明说了这一点 ★）★★
+//
+// ★ ★★ **★ 而【降级策略】★★：
+//
+//	★ · 组织钱包扣不动 ⇒ ★ **整体回滚**（★ 返回 error ★）★★
+//	★ · 用户钱包**不存在** ⇒ ★ **优雅降级**（★ 跳过用户层、★ 记 Warn、★ **不失败** ★）★★
+//	★ · 用户钱包存在但扣不动 ⇒ ★ **整体回滚**（★ 返回 error ★）★★
+//
+// ★ ★★ **★ 而【返回值的含义】★★：★ 是【本次请求的扣减额度】（★ 不是各层之和 ★）⇒ ★ ⇒
+//   ★ 公共接口与测试都按它断言（★ `assert.Equal(t, credits, deducted)` ★）★★
+func (s *Service) deductThreeTier(
+	ctx context.Context,
+	tx pgx.Tx,
+	tenantID string,
+	orgID, userID int,
+	ownerUser, requestID string,
+	credits int64,
+	detail []byte,
+) (int64, error) {
+	// ═════════════════════════════════════════════════════════════
+	// 步骤1：扣减租户钱包（现有逻辑）
+	// ═════════════════════════════════════════════════════════════
+
+	if _, err := s.deductTenantWalletInTx(ctx, tx, tenantID, ownerUser, requestID, credits, detail); err != nil {
 		return 0, fmt.Errorf("deduct tenant wallet: %w", err)
 	}
 
 	// ═════════════════════════════════════════════════════════════
-	// 步骤4：扣减组织钱包（新增）
+	// 步骤2：扣减组织钱包（新增）
 	// ═════════════════════════════════════════════════════════════
 
 	if orgID > 0 {
@@ -563,7 +623,7 @@ func (s *Service) DeductCreditsThreeTier(
 	}
 
 	// ═════════════════════════════════════════════════════════════
-	// 步骤5：扣减用户钱包（新增）
+	// 步骤3：扣减用户钱包（新增）
 	// ═════════════════════════════════════════════════════════════
 
 	if userID > 0 {
@@ -591,17 +651,6 @@ func (s *Service) DeductCreditsThreeTier(
 			"tenant_id", tenantID,
 			"owner_user", ownerUser)
 	}
-
-	// 6. 提交事务
-	if err := tx.Commit(ctx); err != nil {
-		return 0, err
-	}
-
-	slog.Info("three-tier deduction completed",
-		"request_id", requestID,
-		"tenant_id", tenantID,
-		"total_credits", credits,
-		"tenant_deducted", tenantDeducted)
 
 	return credits, nil
 }
