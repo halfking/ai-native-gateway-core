@@ -1980,6 +1980,18 @@ var tenantOpsScope999d []byte
 //go:embed embeddata/startup/999d_tenant_ops_scope.down.sql
 var tenantOpsScope999dDown []byte
 
+// ★ 999e（2026-12-01 W4.3 渠道商门户投递收口轮）：resellers 表
+//	—— admin/reseller_handler.go 的 CRUD 读端/写端引用它，而 999e 那份件
+//	只躺在 sql/migrations/startup/ ⇒ 不在任何投递通道 ⇒ 升级库与新装库
+//	**都建不出这张表** ⇒ 每个渠道商接口 42P01 / 42703。
+//	★ 五点同步的第 ② 点（embeddata 副本 up+down 两件）＋ 第 ③ 点
+//	（go:embed 变量 ＋ 下面 embeddedSQLFiles 的两条 map 条目）。
+//go:embed embeddata/startup/999e_resellers_table.sql
+var resellersTable999e []byte
+
+//go:embed embeddata/startup/999e_resellers_table.down.sql
+var resellersTable999eDown []byte
+
 // ★ 633（2026-11-27 一周审计轮投递收口的安装器五点补全）：tenant_attachment_quotas。
 //   ★ 幂等 DDL（CREATE TABLE/INDEX IF NOT EXISTS）⇒ 重放无害；633 从未在任何
 //   ★ 环境应用过（schema_migrations 无 '633' 行）⇒ 零已应用字节变更。
@@ -2955,6 +2967,11 @@ var embeddedSQLFiles = map[string][]byte{
 	"startup/999c_tool_usage_stats_columns.down.sql": toolUsageStatsColumns999cDown,
 	"startup/999d_tenant_ops_scope.sql":              tenantOpsScope999d,
 	"startup/999d_tenant_ops_scope.down.sql":         tenantOpsScope999dDown,
+	// ★ 999e（2026-12-01 W4.3 渠道商门户投递收口轮）：resellers 表
+	//   —— admin/reseller_handler.go 的 CRUD 引用它；五点同步的第 ③ 点
+	//   （go:embed 变量 ＋ 本 map 的两条条目）。
+	"startup/999e_resellers_table.sql":      resellersTable999e,
+	"startup/999e_resellers_table.down.sql": resellersTable999eDown,
 	"startup/633_tenant_attachment_quotas.sql":       tenantAttachmentQuotas633,
 	"startup/633_tenant_attachment_quotas.down.sql":  tenantAttachmentQuotas633Down,
 	"startup/1000_billing_status_and_credit_limit.sql":      billingStatusCreditLimit1000,
