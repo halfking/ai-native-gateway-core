@@ -17,7 +17,7 @@ import { req, type RequestOptions } from './client'
  *     `requiresRole: 'super_admin'` ⇒ **现在**服务端也有真门，两边一致）。
  *   ⇒ 同族 `views/OpsOverviewView.spec.ts` 已把这条钉成契约（逐字含 `h.superAdmin(...)`、
  *     且逐字**不含** `admin(`）。
- * ★★ 2026-10-14 第一百一十七批订正（历史）：这一行原先写的是 `handler.go:1070`（**漂移 21 行**），
+ * ★★ 2026-10-14 第一百一十七批订正（历史）：这一行原先写的是 `admin/handler.go:1070`（**漂移 21 行**），
  *   且结论「抽屉席**不设** `requiresRole`」与同文件末尾那句「不按租户隔离」**自相矛盾** ——
  *   不隔离还放行给 tenant_admin，等于把全平台机队拓扑与别人的
  *   `license_key` / `hardware_hash` / `activation_code` 递出去。
@@ -624,7 +624,7 @@ export function opsRuntimeHasMetrics(row: OpsRuntimeMetric): boolean {
 
 /**
  * ★★★★★★ 权限档（第一百一十七批逐字核过四处）：
- *   ① 注册处 `admin/handler.go:1099` 传的是 `admin(...)` = `h.admin`（`handler.go:901`）
+ *   ① 注册处 `admin/handler.go:1099` 传的是 `admin(...)` = `h.admin`（`admin/handler.go:901`）
  *      → `AdminMiddleware`（`admin/auth.go:85-140`）—— **只认证，不检 role**；
  *   ② 该中间件全文**没有** `claims.Role` 比较（对比 `SuperAdminMiddleware` `auth.go:376-409`）；
  *   ③ `admin/ops_overview.go` 全文**没有** `AuthContext` / `IsTenantAdmin` / `Role`；
