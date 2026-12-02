@@ -10,7 +10,7 @@ import { setLocale, locale } from '@/i18n'
  *
  * ★ 钉住的四处「不能都渲染成同一个东西」：
  *   ① **稀疏键**：`FirstTurnSample` 5 个标注字段带 `omitempty`
- *      （handler.go:113-120）⇒ 未标注时后端**根本不写这些键**。
+ *      （admin/handler.go:113-120）⇒ 未标注时后端**根本不写这些键**。
  *      缺键 ⇒ 「未标注」，不是 0、不是空串、也不是「标注正确」。
  *   ② **零标注时 stats 整条 500** ⇒ 不能渲染成「统计为零」。
  *   ③ **`accuracy_percent` 的 0 与「无意义」不可分** ⇒ 看 `total_annotations`。

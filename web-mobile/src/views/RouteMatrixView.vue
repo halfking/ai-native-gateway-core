@@ -40,7 +40,7 @@
 // (5) **本端点没有降级字段。** meta 里没有 approximate/degraded
 //     ⇒ 与 funnel 不同，这里不存在「近似但没说」的形态。唯一的非精确是 (2)。
 //
-// 整条 analytics 线是 superAdmin（handler.go:1430），导航已按 requiresRole 挡住。
+// 整条 analytics 线是 superAdmin（admin/handler.go:1430），导航已按 requiresRole 挡住。
 
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useHyperPage } from '@/hyper'
