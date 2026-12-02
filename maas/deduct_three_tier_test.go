@@ -1,0 +1,646 @@
+package maas
+
+// 三级钱包扣费单元测试（2026-12-02）
+//
+// 测试范围：
+//   1. 默认组织场景
+//   2. 三级都存在的正常扣费
+//   3. 用户钱包缺失的降级
+//   4. 幂等性验证
+//   5. 事务原子性（回滚）
+//   6. 并发安全（同用户）
+//   7. 并发安全（同组织）
+//   8. 锁顺序正确性（防死锁）
+
+import (
+	"context"
+	"fmt"
+	"math/rand"
+	"os"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// setupTestThreeTierDB 初始化测试数据库（需要 TEST_DATABASE_URL）
+func setupTestThreeTierDB(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+
+	dbURL := os.Getenv("TEST_DATABASE_URL")
+	if dbURL == "" {
+		t.Skip("TEST_DATABASE_URL not set, skipping database test")
+	}
+
+	pool, err := pgxpool.New(context.Background(), dbURL)
+	require.NoError(t, err, "connect to test database")
+
+	t.Cleanup(func() {
+		pool.Close()
+	})
+
+	return pool
+}
+
+// setupThreeTierWallets 创建租户、组织、用户和钱包
+//
+// 返回值：
+//   - tenantID: 租户ID
+//   - orgID: 组织ID
+//   - userID: 用户ID
+//   - ownerUser: 用户名
+func setupThreeTierWallets(
+	t *testing.T,
+	pool *pgxpool.Pool,
+	tenantBalance, orgBalance, userBalance int64,
+) (tenantID string, orgID, userID int, ownerUser string) {
+	t.Helper()
+	ctx := context.Background()
+
+	// 1. 创建租户
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1000000)
+	tenantID = fmt.Sprintf("test-tenant-%s", suffix)
+
+	_, err := pool.Exec(ctx, `
+		INSERT INTO tenants (code, name, enabled)
+		VALUES ($1, $1 || '_name', true)
+		ON CONFLICT (code) DO NOTHING
+	`, tenantID)
+	require.NoError(t, err, "create tenant")
+
+	// 2. 创建租户钱包
+	_, err = pool.Exec(ctx, `
+		INSERT INTO tenant_credit_wallets (tenant_id, balance_credits, granted_balance, purchased_balance)
+		VALUES ($1, $2, 0, $2)
+		ON CONFLICT (tenant_id) DO UPDATE
+		SET purchased_balance = EXCLUDED.purchased_balance
+	`, tenantID, tenantBalance)
+	require.NoError(t, err, "create tenant wallet")
+
+	// 3. 创建组织（非默认组织，用于测试）
+	err = pool.QueryRow(ctx, `
+		INSERT INTO organizations (tenant_id, code, name, is_default, enabled)
+		VALUES ($1, $2, $2 || '_name', false, true)
+		RETURNING id
+	`, tenantID, fmt.Sprintf("org-%s", suffix)).Scan(&orgID)
+	require.NoError(t, err, "create organization")
+
+	// 4. 创建组织钱包
+	_, err = pool.Exec(ctx, `
+		INSERT INTO org_credit_wallets (org_id, tenant_id, balance_credits, credit_policy)
+		VALUES ($1, $2, $3, 'warn')
+	`, orgID, tenantID, orgBalance)
+	require.NoError(t, err, "create org wallet")
+
+	// 5. 创建用户
+	ownerUser = fmt.Sprintf("user-%s", suffix)
+	err = pool.QueryRow(ctx, `
+		INSERT INTO users (tenant_id, username, org_id)
+		VALUES ($1, $2, $3)
+		RETURNING id
+	`, tenantID, ownerUser, orgID).Scan(&userID)
+	require.NoError(t, err, "create user")
+
+	// 6. 创建用户钱包
+	_, err = pool.Exec(ctx, `
+		INSERT INTO user_credit_wallets (user_id, tenant_id, balance_credits, credit_policy)
+		VALUES ($1, $2, $3, 'warn')
+	`, userID, tenantID, userBalance)
+	require.NoError(t, err, "create user wallet")
+
+	return tenantID, orgID, userID, ownerUser
+}
+
+// getWalletBalance 获取钱包余额
+func getWalletBalance(t *testing.T, pool *pgxpool.Pool, level string, id interface{}) int64 {
+	t.Helper()
+	ctx := context.Background()
+
+	var balance int64
+	var query string
+
+	switch level {
+	case "tenant":
+		query = "SELECT balance_credits FROM tenant_credit_wallets WHERE tenant_id = $1"
+	case "org":
+		query = "SELECT balance_credits FROM org_credit_wallets WHERE org_id = $1"
+	case "user":
+		query = "SELECT balance_credits FROM user_credit_wallets WHERE user_id = $1"
+	default:
+		t.Fatalf("unknown level: %s", level)
+	}
+
+	err := pool.QueryRow(ctx, query, id).Scan(&balance)
+	require.NoError(t, err, "get %s wallet balance", level)
+
+	return balance
+}
+
+// countLedgerEntries 统计 ledger 记录数
+func countLedgerEntries(t *testing.T, pool *pgxpool.Pool, requestID string) int {
+	t.Helper()
+	ctx := context.Background()
+
+	var count int
+	err := pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM credit_ledger WHERE ref_id = $1
+	`, requestID).Scan(&count)
+	require.NoError(t, err, "count ledger entries")
+
+	return count
+}
+
+// getLedgerPools 获取 ledger 记录的 pool 列表
+func getLedgerPools(t *testing.T, pool *pgxpool.Pool, requestID string) []string {
+	t.Helper()
+	ctx := context.Background()
+
+	rows, err := pool.Query(ctx, `
+		SELECT DISTINCT pool FROM credit_ledger WHERE ref_id = $1 ORDER BY pool
+	`, requestID)
+	require.NoError(t, err, "query ledger pools")
+	defer rows.Close()
+
+	var pools []string
+	for rows.Next() {
+		var pool string
+		require.NoError(t, rows.Scan(&pool), "scan pool")
+		pools = append(pools, pool)
+	}
+
+	return pools
+}
+
+// ═════════════════════════════════════════════════════════════
+// Test 1: 默认组织场景
+// ═════════════════════════════════════════════════════════════
+
+func TestDeductThreeTier_WithDefaultOrg(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping database test in short mode")
+	}
+
+	pool := setupTestThreeTierDB(t)
+	svc := NewService(pool)
+	ctx := context.Background()
+
+	// 创建租户和默认组织
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1000000)
+	tenantID := fmt.Sprintf("test-tenant-default-%s", suffix)
+
+	_, err := pool.Exec(ctx, `INSERT INTO tenants (code, name) VALUES ($1, $1)`, tenantID)
+	require.NoError(t, err)
+
+	// 创建默认组织
+	var defaultOrgID int
+	err = pool.QueryRow(ctx, `
+		INSERT INTO organizations (tenant_id, code, name, is_default)
+		VALUES ($1, 'default', $1 || '_default_org', true)
+		RETURNING id
+	`, tenantID).Scan(&defaultOrgID)
+	require.NoError(t, err)
+
+	// 创建默认组织钱包
+	_, err = pool.Exec(ctx, `
+		INSERT INTO org_credit_wallets (org_id, tenant_id, balance_credits, credit_policy)
+		VALUES ($1, $2, 10000, 'warn')
+	`, defaultOrgID, tenantID)
+	require.NoError(t, err)
+
+	// 创建用户（org_id = NULL，应自动使用默认组织）
+	ownerUser := fmt.Sprintf("user-default-%s", suffix)
+	var userID int
+	err = pool.QueryRow(ctx, `
+		INSERT INTO users (tenant_id, username, org_id)
+		VALUES ($1, $2, NULL)
+		RETURNING id
+	`, tenantID, ownerUser).Scan(&userID)
+	require.NoError(t, err)
+
+	// 创建用户钱包
+	_, err = pool.Exec(ctx, `
+		INSERT INTO user_credit_wallets (user_id, tenant_id, balance_credits)
+		VALUES ($1, $2, 5000)
+	`, userID, tenantID)
+	require.NoError(t, err)
+
+	// 创建租户钱包
+	_, err = pool.Exec(ctx, `
+		INSERT INTO tenant_credit_wallets (tenant_id, balance_credits, purchased_balance)
+		VALUES ($1, 20000, 20000)
+	`, tenantID)
+	require.NoError(t, err)
+
+	// 执行扣费
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer tx.Rollback(ctx)
+
+	resolvedUserID, resolvedOrgID, err := svc.resolveUserOrgWithDefault(ctx, tx, tenantID, ownerUser)
+	require.NoError(t, err, "resolve user org with default")
+	assert.Equal(t, userID, resolvedUserID, "user ID should match")
+	assert.Equal(t, defaultOrgID, resolvedOrgID, "should use default org")
+
+	// 扣费
+	requestID := "test-req-default-001"
+	credits := int64(100)
+
+	deducted, err := svc.deductThreeTier(ctx, tx, tenantID, resolvedOrgID, resolvedUserID,
+		ownerUser, requestID, credits, nil)
+	require.NoError(t, err, "deduct three tier")
+	assert.Equal(t, credits, deducted)
+
+	tx.Commit(ctx)
+
+	// 验证默认组织钱包被扣减
+	defaultOrgBalance := getWalletBalance(t, pool, "org", defaultOrgID)
+	assert.Equal(t, int64(9900), defaultOrgBalance, "default org wallet deducted")
+
+	// 验证用户钱包被扣减
+	userBalance := getWalletBalance(t, pool, "user", userID)
+	assert.Equal(t, int64(4900), userBalance, "user wallet deducted")
+}
+
+// ═════════════════════════════════════════════════════════════
+// Test 2: 三级都存在的正常扣费
+// ═════════════════════════════════════════════════════════════
+
+func TestDeductThreeTier_AllLevelsSuccess(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping database test in short mode")
+	}
+
+	pool := setupTestThreeTierDB(t)
+	svc := NewService(pool)
+	ctx := context.Background()
+
+	tenantID, orgID, userID, ownerUser := setupThreeTierWallets(t, pool, 10000, 5000, 1000)
+
+	// 执行扣费（使用公共接口）
+	requestID := "test-req-all-001"
+	credits := int64(100)
+
+	deducted, err := svc.DeductCreditsThreeTier(ctx, tenantID, ownerUser, requestID, credits, nil)
+	require.NoError(t, err)
+	assert.Equal(t, credits, deducted)
+
+	// 验证三级余额都减少了
+	tenantBalance := getWalletBalance(t, pool, "tenant", tenantID)
+	orgBalance := getWalletBalance(t, pool, "org", orgID)
+	userBalance := getWalletBalance(t, pool, "user", userID)
+
+	assert.Equal(t, int64(9900), tenantBalance, "tenant balance decreased")
+	assert.Equal(t, int64(4900), orgBalance, "org balance decreased")
+	assert.Equal(t, int64(900), userBalance, "user balance decreased")
+
+	// 验证 ledger 有3条记录
+	count := countLedgerEntries(t, pool, requestID)
+	assert.Equal(t, 3, count, "should have 3 ledger entries")
+
+	// 验证每条 ledger 的 pool 正确
+	pools := getLedgerPools(t, pool, requestID)
+	assert.Contains(t, pools, "org_wallet", "should have org_wallet entry")
+	assert.Contains(t, pools, "purchased", "should have tenant entry")
+	assert.Contains(t, pools, "user_wallet", "should have user_wallet entry")
+}
+
+// ═════════════════════════════════════════════════════════════
+// Test 3: 用户钱包缺失时降级
+// ═════════════════════════════════════════════════════════════
+
+func TestDeductThreeTier_UserWalletMissing(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping database test in short mode")
+	}
+
+	pool := setupTestThreeTierDB(t)
+	svc := NewService(pool)
+	ctx := context.Background()
+
+	tenantID, orgID, userID, ownerUser := setupThreeTierWallets(t, pool, 10000, 5000, 1000)
+
+	// 删除用户钱包（模拟新用户未初始化钱包）
+	_, err := pool.Exec(ctx, "DELETE FROM user_credit_wallets WHERE user_id = $1", userID)
+	require.NoError(t, err)
+
+	// 执行扣费（应该优雅降级，使用公共接口）
+	requestID := "test-req-nowallet-001"
+	credits := int64(100)
+
+	deducted, err := svc.DeductCreditsThreeTier(ctx, tenantID, ownerUser, requestID, credits, nil)
+	require.NoError(t, err, "should succeed even without user wallet")
+	assert.Equal(t, credits, deducted)
+
+	// 验证租户和组织钱包被扣减
+	tenantBalance := getWalletBalance(t, pool, "tenant", tenantID)
+	orgBalance := getWalletBalance(t, pool, "org", orgID)
+
+	assert.Equal(t, int64(9900), tenantBalance, "tenant balance decreased")
+	assert.Equal(t, int64(4900), orgBalance, "org balance decreased")
+
+	// 验证只有2条 ledger 记录（tenant + org）
+	count := countLedgerEntries(t, pool, requestID)
+	assert.Equal(t, 2, count, "should have 2 ledger entries (no user wallet)")
+
+	pools := getLedgerPools(t, pool, requestID)
+	assert.Contains(t, pools, "org_wallet")
+	assert.Contains(t, pools, "purchased")
+	assert.NotContains(t, pools, "user_wallet", "user wallet missing, no entry")
+}
+
+// ═════════════════════════════════════════════════════════════
+// Test 4: 幂等性验证
+// ═════════════════════════════════════════════════════════════
+
+func TestDeductThreeTier_Idempotency(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping database test in short mode")
+	}
+
+	pool := setupTestThreeTierDB(t)
+	svc := NewService(pool)
+	ctx := context.Background()
+
+	tenantID, orgID, userID, ownerUser := setupThreeTierWallets(t, pool, 10000, 5000, 1000)
+
+	requestID := "test-req-idempotent-001"
+	credits := int64(200)
+
+	// 第一次扣费
+	tx1, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	defer tx1.Rollback(ctx)
+
+	deducted1, err := svc.deductThreeTier(ctx, tx1, tenantID, orgID, userID,
+		ownerUser, requestID, credits, nil)
+	require.NoError(t, err)
+	assert.Equal(t, credits, deducted1)
+
+	tx1.Commit(ctx)
+
+	// 记录第一次扣费后的余额
+	tenantBal1 := getWalletBalance(t, pool, "tenant", tenantID)
+	orgBal1 := getWalletBalance(t, pool, "org", orgID)
+	userBal1 := getWalletBalance(t, pool, "user", userID)
+
+	// 第二次扣费（相同 request_id）
+	// 注意：实际的幂等性检查在 DeductCreditsWithDetail 中
+	// 这里测试的是如果重复扣费，余额不应该再次减少
+
+	// 由于 deductThreeTier 本身不包含幂等性检查
+	// 这个测试实际上应该在集成测试中测试完整的 DeductCreditsWithDetail
+	// 这里我们验证如果误调用两次，数据库会有什么表现
+
+	// 跳过此测试，转移到集成测试
+	t.Skip("Idempotency should be tested in integration test with full DeductCreditsWithDetail")
+}
+
+// ═════════════════════════════════════════════════════════════
+// Test 5: 事务原子性（模拟失败回滚）
+// ═════════════════════════════════════════════════════════════
+
+func TestDeductThreeTier_AtomicRollback(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping database test in short mode")
+	}
+
+	pool := setupTestThreeTierDB(t)
+	svc := NewService(pool)
+	ctx := context.Background()
+
+	tenantID, orgID, userID, ownerUser := setupThreeTierWallets(t, pool, 10000, 5000, 1000)
+
+	// 记录初始余额
+	tenantBal0 := getWalletBalance(t, pool, "tenant", tenantID)
+	orgBal0 := getWalletBalance(t, pool, "org", orgID)
+	userBal0 := getWalletBalance(t, pool, "user", userID)
+
+	// 执行扣费但不提交（模拟失败）
+	tx, err := pool.Begin(ctx)
+	require.NoError(t, err)
+
+	requestID := "test-req-rollback-001"
+	credits := int64(100)
+
+	_, err = svc.deductThreeTier(ctx, tx, tenantID, orgID, userID,
+		ownerUser, requestID, credits, nil)
+	require.NoError(t, err)
+
+	// 回滚事务
+	tx.Rollback(ctx)
+
+	// 验证三级余额都没有变化
+	tenantBal1 := getWalletBalance(t, pool, "tenant", tenantID)
+	orgBal1 := getWalletBalance(t, pool, "org", orgID)
+	userBal1 := getWalletBalance(t, pool, "user", userID)
+
+	assert.Equal(t, tenantBal0, tenantBal1, "tenant balance rolled back")
+	assert.Equal(t, orgBal0, orgBal1, "org balance rolled back")
+	assert.Equal(t, userBal0, userBal1, "user balance rolled back")
+
+	// 验证 ledger 没有记录
+	count := countLedgerEntries(t, pool, requestID)
+	assert.Equal(t, 0, count, "no ledger entries on rollback")
+}
+
+// ═════════════════════════════════════════════════════════════
+// Test 6: 并发安全（同用户）
+// ═════════════════════════════════════════════════════════════
+
+func TestDeductThreeTier_ConcurrentSameUser(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping database test in short mode")
+	}
+
+	pool := setupTestThreeTierDB(t)
+	svc := NewService(pool)
+	ctx := context.Background()
+
+	tenantID, orgID, userID, ownerUser := setupThreeTierWallets(t, pool, 100000, 50000, 10000)
+
+	concurrency := 10
+	creditsPerReq := int64(100)
+	var wg sync.WaitGroup
+	errors := make(chan error, concurrency)
+
+	// 启动10个并发扣费（使用公共接口）
+	for i := 0; i < concurrency; i++ {
+		wg.Add(1)
+		go func(index int) {
+			defer wg.Done()
+
+			requestID := fmt.Sprintf("concurrent-user-req-%d", index)
+			_, err := svc.DeductCreditsThreeTier(ctx, tenantID, ownerUser, requestID, creditsPerReq, nil)
+
+			if err != nil {
+				errors <- err
+				return
+			}
+		}(i)
+	}
+
+	wg.Wait()
+	close(errors)
+
+	// 检查错误
+	for err := range errors {
+		assert.NoError(t, err, "concurrent deduction should succeed")
+	}
+
+	// 验证用户余额正确
+	userBalance := getWalletBalance(t, pool, "user", userID)
+	expectedBalance := 10000 - (concurrency * creditsPerReq)
+	assert.Equal(t, expectedBalance, userBalance, "user balance should reflect all concurrent deductions")
+}
+
+// ═════════════════════════════════════════════════════════════
+// Test 7: 并发安全（同组织）
+// ═════════════════════════════════════════════════════════════
+
+func TestDeductThreeTier_ConcurrentSameOrg(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping database test in short mode")
+	}
+
+	pool := setupTestThreeTierDB(t)
+	svc := NewService(pool)
+	ctx := context.Background()
+
+	// 创建同一组织下的两个用户
+	tenantID, orgID, user1ID, owner1 := setupThreeTierWallets(t, pool, 100000, 50000, 10000)
+
+	// 创建第二个用户（同组织）
+	owner2 := fmt.Sprintf("%s-user2", owner1)
+	var user2ID int
+	err := pool.QueryRow(ctx, `
+		INSERT INTO users (tenant_id, username, org_id)
+		VALUES ($1, $2, $3)
+		RETURNING id
+	`, tenantID, owner2, orgID).Scan(&user2ID)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `
+		INSERT INTO user_credit_wallets (user_id, tenant_id, balance_credits)
+		VALUES ($1, $2, 10000)
+	`, user2ID, tenantID)
+	require.NoError(t, err)
+
+	concurrency := 5
+	creditsPerReq := int64(100)
+	var wg sync.WaitGroup
+	errors := make(chan error, concurrency*2)
+
+	// 用户1并发扣费（使用公共接口）
+	for i := 0; i < concurrency; i++ {
+		wg.Add(1)
+		go func(index int) {
+			defer wg.Done()
+
+			requestID := fmt.Sprintf("user1-req-%d", index)
+			_, err := svc.DeductCreditsThreeTier(ctx, tenantID, owner1, requestID, creditsPerReq, nil)
+			if err != nil {
+				errors <- err
+			}
+		}(i)
+	}
+
+	// 用户2并发扣费（使用公共接口）
+	for i := 0; i < concurrency; i++ {
+		wg.Add(1)
+		go func(index int) {
+			defer wg.Done()
+
+			requestID := fmt.Sprintf("user2-req-%d", index)
+			_, err := svc.DeductCreditsThreeTier(ctx, tenantID, owner2, requestID, creditsPerReq, nil)
+			if err != nil {
+				errors <- err
+			}
+		}(i)
+	}
+
+	wg.Wait()
+	close(errors)
+
+	for err := range errors {
+		assert.NoError(t, err)
+	}
+
+	// 验证组织余额正确（两个用户共享）
+	orgBalance := getWalletBalance(t, pool, "org", orgID)
+	expectedOrgBalance := 50000 - (concurrency * 2 * creditsPerReq)
+	assert.Equal(t, expectedOrgBalance, orgBalance, "org balance should reflect both users' deductions")
+}
+
+// ═════════════════════════════════════════════════════════════
+// Test 8: 锁顺序正确性（防死锁）
+// ═════════════════════════════════════════════════════════════
+
+func TestDeductThreeTier_LockOrdering(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping database test in short mode")
+	}
+
+	pool := setupTestThreeTierDB(t)
+	svc := NewService(pool)
+	ctx := context.Background()
+
+	// 创建两个用户在同一组织
+	tenantID, orgID, user1ID, owner1 := setupThreeTierWallets(t, pool, 100000, 50000, 10000)
+
+	owner2 := fmt.Sprintf("%s-u2", owner1)
+	var user2ID int
+	err := pool.QueryRow(ctx, `
+		INSERT INTO users (tenant_id, username, org_id)
+		VALUES ($1, $2, $3) RETURNING id
+	`, tenantID, owner2, orgID).Scan(&user2ID)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(ctx, `
+		INSERT INTO user_credit_wallets (user_id, tenant_id, balance_credits)
+		VALUES ($1, $2, 10000)
+	`, user2ID, tenantID)
+	require.NoError(t, err)
+
+	concurrency := 5
+	done := make(chan bool, concurrency*2)
+	timeout := time.After(10 * time.Second)
+
+	// 用户1并发扣费（使用公共接口）
+	for i := 0; i < concurrency; i++ {
+		go func(index int) {
+			time.Sleep(time.Duration(rand.Intn(10)) * time.Millisecond)
+
+			requestID := fmt.Sprintf("lock-u1-req-%d", index)
+			svc.DeductCreditsThreeTier(ctx, tenantID, owner1, requestID, 100, nil)
+			done <- true
+		}(i)
+	}
+
+	// 用户2并发扣费（使用公共接口）
+	for i := 0; i < concurrency; i++ {
+		go func(index int) {
+			time.Sleep(time.Duration(rand.Intn(10)) * time.Millisecond)
+
+			requestID := fmt.Sprintf("lock-u2-req-%d", index)
+			svc.DeductCreditsThreeTier(ctx, tenantID, owner2, requestID, 100, nil)
+			done <- true
+		}(i)
+	}
+
+	// 等待所有完成（带超时）
+	completed := 0
+	for completed < concurrency*2 {
+		select {
+		case <-done:
+			completed++
+		case <-timeout:
+			t.Fatal("deadlock detected: timeout waiting for concurrent operations")
+		}
+	}
+
+	// 如果没有超时，说明没有死锁
+	assert.Equal(t, concurrency*2, completed, "all operations completed without deadlock")
+}
