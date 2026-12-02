@@ -47,6 +47,12 @@ type CasdoorConfig struct {
 	Application   string // Casdoor application name
 	TLSSkipVerify bool   // Skip TLS verification (only for testing)
 	Certificate   string // Optional: TLS certificate for verification
+
+	// ★ 组织映射配置（2026-12-02 新增）
+	// 控制是否将 Casdoor 用户自动映射到本地业务组织（organizations 表）。
+	OrgMappingEnabled  bool   // 是否启用组织映射（false = 使用本地原生组织管理）
+	OrgMappingSource   string // 映射数据源：affiliation/tag/type/manual/disabled（默认 disabled）
+	OrgMappingFailOpen bool   // 映射失败时是否放行登录（true = 放行不设置 org_id；false = 拒绝登录）
 }
 
 // NewRegistry creates a new plugin registry with the given configuration.
