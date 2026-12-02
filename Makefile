@@ -314,7 +314,7 @@ GUARD_PACKAGES := ./internal/lineanchorguard ./internal/frontendcacheguard ./int
 GUARD_PACKAGES_SLOW := ./scripts/ursmcheck ./admin
 
 .PHONY: guards
-guards: guards-archive-tool guards-installer guards-ursmcheck guards-hollowout guards-shell guards-deploy guards-deploy-state-machine guards-fresh-install guards-deploy-ledger guards-select-star-order guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-maestro-flow-anchor guards-sa-front-end-contracts ## 运行全部审计守卫（快速、无外部依赖；含 **Maestro flow 锚点存在性门**；含 installer 跨模块门 + ursmcheck 全量门 + 掏空门专用通道 + shell 全角变量门 + 切流锁两门 + 切流状态机慢门 + **空库新装烟测慢门** + **部署通道投递面↔权威账覆盖慢门（方案 C）** + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 18 个 selftest 样例 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门）
+guards: guards-archive-tool guards-installer guards-ursmcheck guards-hollowout guards-shell guards-deploy guards-deploy-state-machine guards-fresh-install guards-deploy-ledger guards-select-star-order guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-maestro-flow-anchor guards-sa-front-end-contracts ## 运行全部审计守卫（快速、无外部依赖；含 **Maestro flow 锚点存在性门**；含 installer 跨模块门 + ursmcheck 全量门 + 掏空门专用通道 + shell 全角变量门 + 切流锁两门 + 切流状态机慢门 + **空库新装烟测慢门** + **部署通道投递面↔权威账覆盖慢门（方案 C）** + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门）
 	$(GO) test $(GUARD_PACKAGES) -count=1 -timeout=600s
 
 # ★★ 2026-11-09 r1050 轮复核：**快门预算由 120s 提到 600s**（★ `guards` 与
@@ -856,13 +856,13 @@ guards-win-baseline: ## Windows 全量测试基线门（bash scripts/guards/chec
 #   ⇒ ⇒ ★ ⇒ ★ ⇒ ★ ⇒ ⇒ **★ 本门在 `guards-fast` 里 ⇒ ★ 所以它**进载体** ★（★ 沿 L199 轮那条教训：★
 #   ⇒ ⇒ ★ ⇒ ★ ⇒ ★ ⇒ ⇒ 「★ 新加的步永远轮不到跑 ★」★）★★
 .PHONY: guards-archive-tool
-guards-archive-tool: ## 归档工具自测门（快门 · 跑 `scripts/tools/archive_block.py selftest` 的 18 个样例 ＋ **归档车道可用性门** ＋ **段头形态归属门** ＋ **本门自己的 CI 接线自证**）
+guards-archive-tool: ## 归档工具自测门（快门 · 跑 `scripts/tools/archive_block.py selftest` 的全量样例（★ 条数运行时数出 ★）＋ **归档车道可用性门** ＋ **段头形态归属门** ＋ **本门自己的 CI 接线自证**）
 	@python3 $(CURDIR)/scripts/tools/archive_block.py selftest
 	@bash $(CURDIR)/tests/archive_tool_liveness_test.sh
 	@bash $(CURDIR)/tests/archive_tool_forms_test.sh
 	@bash $(CURDIR)/tests/archive_tool_ci_wiring_test.sh
 
-guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-deploy-ledger-selftest guards-select-star-order-selftest guards-maestro-flow-anchor ## 运行**CI 预算内**的审计守卫（快门 + **Maestro flow 锚点存在性门** + installer 跨模块门 + shell 门 + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 18 个 selftest 样例 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门 + **部署通道覆盖门的夹具测试（方案 C · 七臂 · 纯 shell 零依赖）**；不含 ursmcheck 慢门）
+guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-deploy-ledger-selftest guards-select-star-order-selftest guards-maestro-flow-anchor ## 运行**CI 预算内**的审计守卫（快门 + **Maestro flow 锚点存在性门** + installer 跨模块门 + shell 门 + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门 + **部署通道覆盖门的夹具测试（方案 C · 七臂 · 纯 shell 零依赖）**；不含 ursmcheck 慢门）
 	$(GO) test $(GUARD_PACKAGES) -count=1 -timeout=600s
 
 # scripts/guards/check-shell-fullwidth-var.sh —— 「裸 $VAR 紧跟非 ASCII 字节」门。

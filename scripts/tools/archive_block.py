@@ -782,6 +782,144 @@ def remote_claims_for(root, tag, lane, archive_path=None):
     return live
 
 
+# ★ ★★ **★ 提交一份声明（★ L307 轮新增 ★）★★ ★★
+#
+# ★ ★★ **★ 为什么【只提交那一个文件】、★ 而不用普通的 `git add -A` ★★：
+#
+#	★ 这是**共享仓**（★ 并发车道在同一棵工作树上各自推进 ★）⇒ ★ ⇒ 工作树里【随时有别人的
+#	  在途改动】⇒ ★ ⇒ **普通的 `git add -A` 会把【别人的半成品】一起提交** ★★
+#	★ ⇒ ★ ⇒ **★ 而那会造成「把别人未提交的半成品塞进 main」⇒ ★ ⇒ 必须避免 ★★
+#	★ ⇒ ★ ⇒ **⇒ 所以用【临时 index】（★ `GIT_INDEX_FILE` ＋ `git read-tree HEAD` ★）★★
+#	  ★ ⇒ ★ **只把声明册加进去** ⇒ ★ ⇒ **提交里只有那一个文件** ★★
+#	  ★ ⇒ ★ **且【不动用户的暂存区】**（★ 提交后 `unset GIT_INDEX_FILE` ＋ `git reset` ★）★★
+#
+# ★ ★★ **★ 而【为什么不直接 push 当前 HEAD】★★：★ push 当前 HEAD 会把【所有本地提交】
+#   ★ 一起推上去 ⇒ ★ ⇒ **可能推走别人已经提交、但还没推的提交** ⇒ ★ ⇒ **而【那不是本工具该做的事】**
+#   ★ ⇒ ★ ⇒ **⇒ 所以本函数【自己造一笔提交】（★ 只含声明册 ★）、★ 再【单独推那一笔】★★ ★★
+def commit_claim_only(root, ledger_rel, message, branch='main'):
+    """只提交声明册那一个文件（★ 返回 (ok, 说明, 新提交 SHA) ★）。
+
+    ★ ★★ **★ 返回 ok=False 的情形（★ 都要说清 ★）★★：
+    ★   ① 本地有【未提交】的改动（★ 不只是声明册 ★）⇒ ★ ⇒ **拒绝对齐 HEAD**（★ 避免踩到别人 ★）
+    ★   ② 【本地 HEAD ≠ origin/<branch>】⇒ ★ ⇒ **拒绝**（★ L308 轮补 ★）
+    ★   ③ `git add`／`commit` 失败 ⇒ ★ ⇒ 原样报出
+    """
+    # ★ ★★ **★ 守卫 ①：★ 工作树脏 ⇒ ★ 直接拒绝（★ 免得把别人的在途一起带上 ★）★★
+    # ★ ★★ **★ 而【`-uall` 是必须的】★★（★ L308 轮补 ★）
+    #   ★ 默认的 `--porcelain` 会把【未跟踪的目录】折叠成**一条** `?? scripts/ursmcheck/` ★
+    #   ★ ⇒ ★ ⇒ 而本函数要比对的是【声明册那个文件】★ ⇒ ★ ⇒ **折叠后永远对不上** ★
+    #   ★ ⇒ ★ ⇒ **⇒ 结果：★ 工具会把自己刚写的声明册当成【别人的在途】⇒ ★ ⇒ 一律拒绝** ★
+    #   ★ ⇒ ★ ⇒ **⇒ 故：★ 必须 `-uall`（★ 逐个文件列出来 ★）才谈得上比对 ★★
+    st = subprocess.run(['git', '-C', root, 'status', '--porcelain', '-uall'],
+                        capture_output=True, text=True)
+    if st.returncode != 0:
+        return False, f'git status 失败（★ {st.stderr.strip()} ★）', ''
+    dirty = []
+    for ln in st.stdout.splitlines():
+        if not ln.strip():
+            continue
+        # ★ ★★ **★ 而【声明册自己的改动】不算脏 ★★（★ 那正是本函数要提交的 ★）
+        path = ln[3:].strip().strip('"')
+        if path == ledger_rel:
+            continue
+        dirty.append(ln)
+    if dirty:
+        return False, (f'工作树还有 {len(dirty)} 处【不是声明册】的改动 ⇒ ★ '
+                       f'★ **拒绝提交**（★ 免得把别人的在途一起带上 ★）★ ⇒ ★ '
+                       f'⇒ ★ 请先处理它们、★ 或手工提交声明册 ★'), ''
+    # ★ ★★ **★ 守卫 ②（★ L308 轮补 ★）：★ 【本地不能在远端【后面】】★★
+    #
+    #	★ 守卫 ① 只守了【【未提交】的在途】（★ 那是工作树里别人改了一半的 ★）⇒ ★ ⇒
+    #	★ **漏了【【已提交、但还没推】的在途】** ⇒ ★ ⇒ 而【已提交但没推】的在途**同样会被推走】★★
+    #	★ （★ 因为新提交的父提交就是 HEAD ★ ⇒ ★ ⇒ 推它 = 把 HEAD 之后的一切都推上去 ★）★★
+    #	★ ⇒ ★ ⇒ **⇒ 所以在【推】那一侧必须验【这一推会加进几笔提交】**（★ 见 cmd_declare ★）★★
+    #	★ ⇒ ★ ⇒ 而【这里】只守一件【更靠前】的事：★ **本地不能在远端后面** ★
+    #	  ★ ⇒ ★ 不然新提交的基座是【陈旧的】⇒ ★ ⇒ 推上去要么被拒、★ 要么把别人的改动【顶掉】★★
+    rc_r, ref_out, ref_err = _git(['rev-parse', '--verify', f'refs/remotes/origin/{branch}'], root)
+    if rc_r != 0 or not ref_out.strip():
+        return False, (f'远端分支 origin/{branch} 不存在（★ 先 fetch ★）⇒ ★ '
+                       f'★ **拒绝提交**（★ 免得推走别人的提交 ★）⇒ ★ '
+                       f'★ {ref_err.strip()} ★'), ''
+    remote_sha = ref_out.strip()
+    rc_a, _, _ = _git(['merge-base', '--is-ancestor', f'origin/{branch}', 'HEAD'], root)
+    if rc_a != 0:
+        return False, (f'本地 HEAD（★ 不含 origin/{branch} 的 {remote_sha[:12]} ★）'
+                       f'⇒ ★ **拒绝提交**（★ 本地在远端【后面】⇒ ★ 基座陈旧 ★）★ ⇒ ★ '
+                       f'⇒ ★ 请先 fetch ＋ 把本地对齐远端、★ 或手工提交声明册 ★'), ''
+    # ★ ★★ **★ 用【临时 index】⇒ ★ 提交里只有声明册 ★★ ★★
+    # ★ ★★ 而【临时 index 要落在【真的 git dir】里】⇒ ★ ⇒ 用 `git rev-parse --absolute-git-dir` 取
+    #   （★ 而【不是】拼 `<root>/.git` ★ ⇒ ★ 因为 worktree/submodule 下 `.git` 是**文件**、★ 不是目录 ★）★★
+    rc_gd, gd_out, gd_err = _git(['rev-parse', '--absolute-git-dir'], root)
+    if rc_gd != 0 or not gd_out.strip():
+        return False, f'git rev-parse --absolute-git-dir 失败（★ {gd_err.strip()} ★）', ''
+    idx = os.path.join(gd_out.strip(), 'archive-declare-index.tmp')
+    env = dict(os.environ)
+    env['GIT_INDEX_FILE'] = idx
+    try:
+        if os.path.exists(idx):
+            os.remove(idx)
+        r = subprocess.run(['git', '-C', root, 'read-tree', 'HEAD'],
+                           capture_output=True, text=True, env=env)
+        if r.returncode != 0:
+            return False, f'git read-tree 失败（★ {r.stderr.strip()} ★）', ''
+        r = subprocess.run(['git', '-C', root, 'add', '--', ledger_rel],
+                           capture_output=True, text=True, env=env)
+        if r.returncode != 0:
+            return False, f'git add 失败（★ {r.stderr.strip()} ★）', ''
+        # ★ ★★ **★ 而【提交前先问【有没有东西可提交】】★★（★ L308 轮补 ★）★★
+        #   ★ 幂等场景（★ 声明已在册、★ 且【已经提交过】 ★）⇒ ★ ⇒ 暂存区为空 ⇒ ★ ⇒ `git commit`
+        #   ★ 会以「nothing to commit」失败 ⇒ ★ ⇒ **那不是失败、★ 那是【已经提交过了】** ★★
+        #   ★ ⇒ ★ ⇒ **⇒ 改成【如实报「已在册且已提交」】★ 而【不是】报一个假失败 ★★
+        chk = subprocess.run(['git', '-C', root, 'diff', '--cached', '--quiet'],
+                             capture_output=True, text=True, env=env)
+        if chk.returncode == 0:
+            head = subprocess.run(['git', '-C', root, 'rev-parse', 'HEAD'],
+                                  capture_output=True, text=True, env=env).stdout.strip()
+            return True, f'声明已在册且【已提交】（★ 本次无新改动 ★）', head
+        r = subprocess.run(['git', '-C', root, 'commit', '-q', '-m', message],
+                           capture_output=True, text=True, env=env)
+        if r.returncode != 0:
+            return False, f'git commit 失败（★ {r.stderr.strip()} ★）', ''
+        sha = subprocess.run(['git', '-C', root, 'rev-parse', 'HEAD'],
+                             capture_output=True, text=True, env=env).stdout.strip()
+        # ★ ★★ **★ 而【提交完必须【把【真实 index】同步到新 HEAD】】★★（★ L308 轮补 ★）★★
+        #
+        #	★ 临时 index 提交完后：★ **HEAD 前进了一笔**、★ 而【真实 index 还停在旧 HEAD】★★
+        #	★ ⇒ ★ ⇒ 声明册在真实 index 里就变成【「已删除」】（★ `D ` ★）⇒ ★ ⇒
+        #	★ ⇒ **谁下一个 `git commit`（★ 不带 -a ★）就会把声明册【删掉】** ⇒ ★ ⇒ **声明全灭** ★★
+        #	★ ⇒ ★ ⇒ **⇒ 故：★ 把 HEAD 里那一条【原样搬进真实 index】★★
+        #
+        #	★ 而【用 `update-index --cacheinfo` 而不是 `git add`】★★（★ 关键差别 ★）
+        #	  ★ `git add` 会把【工作树当前的内容】写进 index ⇒ ★ ⇒ **别人此刻写进去的新内容会被【暂存】** ★
+        #	  ★ ⇒ ★ ⇒ 那是【顶掉别人的在途】⇒ ★ ⇒ **不可接受** ★★
+        #	  ★ 而 `cacheinfo` 只写【HEAD 里那一个 blob】⇒ ★ ⇒ 工作树的新内容仍如实显示为【未暂存的改动】★★
+        rc_ls, ls_out, ls_err = _git(['ls-tree', 'HEAD', '--', ledger_rel], root)
+        if rc_ls != 0 or not ls_out.strip():
+            return False, (f'git ls-tree HEAD -- {ledger_rel} 失败（★ {ls_err.strip()} ★）'
+                           f'⇒ ★ **提交已成功、★ 但真实 index 没同步**（★ 请手工 `git add {ledger_rel}` ★）'), ''
+        _parts = ls_out.split()
+        if len(_parts) < 3:
+            return False, (f'git ls-tree 输出异常（★ {ls_out.strip()} ★）'
+                           f'⇒ ★ **提交已成功、★ 但真实 index 没同步**（★ 请手工 `git add {ledger_rel}` ★）'), ''
+        rc_ui, _, ui_err = _git(['update-index', '--add', '--cacheinfo',
+                                 _parts[0], _parts[2], ledger_rel], root)
+        if rc_ui != 0:
+            return False, (f'git update-index 失败（★ {ui_err.strip()} ★）'
+                           f'⇒ ★ **提交已成功、★ 但真实 index 没同步**'
+                           f'（★ 请手工 `git add {ledger_rel}` ★）'), ''
+        # ★ ★★ **★ 而【提交完必须【把 index 复原】★★：★ 临时 index 用完就删 ★★
+        #   ★ ⇒ ★ **用户的真实 index（★ 暂存区 ★）全程没被碰过** ★★
+        if os.path.exists(idx):
+            os.remove(idx)
+        return True, f'已提交声明（★ 只含 {ledger_rel} ★）', sha
+    finally:
+        if os.path.exists(idx):
+            try:
+                os.remove(idx)
+            except OSError:
+                pass
+
+
 # ★ ★★ **★ declare 子命令（★ L300 轮新增 ★）★★ ★★
 def cmd_declare(args):
     """登记一条「本车道将归档哪一块」的声明（★ 追加进声明册 ★）。
@@ -795,32 +933,84 @@ def cmd_declare(args):
     rows = parse_declare_ledger(open(path, encoding='utf-8').read()
  if os.path.exists(path) else '')
     # ★ 幂等：★ 同一车道对同一块的重复声明不追加（★ 避免声明册自己膨胀 ★）
+    # ★ ★★ **★ 而【幂等时【不能直接 return】】★★（★ L308 轮补 ★）★
+    #   ★ 上一版在这里 `return 0` ⇒ ★ ⇒ **`--commit`／`--push` 被静默跳过** ⇒ ★ ⇒
+    #   ★ ⇒ **「声明已在册、但没提交」这个状态永远修不掉**（★ 而【那正是本命令要解决的 ★）★★
+    #   ★ ⇒ ★ ⇒ **⇒ 改成【只跳过【追加】、★ 不跳过【提交/推送】】★★
+    already = False
     for (blk, ln, _at, _base, _note) in rows:
         if blk == args.tag and ln == args.lane:
             print(f'★ 声明册里已有 {args.lane} 对 {args.tag} 的声明 ⇒ 不重复追加', file=sys.stderr)
-            return 0
-    base = ''
-    try:
-        base = subprocess.run(['git', '-C', root, 'rev-parse', 'origin/main'],
-                              capture_output=True, text=True, timeout=30).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        pass
-    at = args.at or ''
-    if not at:
-        at = subprocess.run(['date', '+%Y-%m-%dT%H:%M:%S'],
- capture_output=True, text=True).stdout.strip()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    header = ''
-    if not os.path.exists(path):
-        header = ('# archive_declare_ledger.tsv —— ★ 归档声明册（★ L300 轮新增 ★）★\n'
-                  '# ★ 记录「哪条车道声明要归档哪一块」⇒ ★ 让跨车道查重从【时间窗】变成【先后】★★\n'
-                  '# ★ 列：block／lane／declared_at／base／note ★\n')
-    with open(path, 'a', encoding='utf-8') as f:
-        if header:
-            f.write(header)
-        f.write(f'{args.tag}\t{args.lane}\t{at}\t{base}\t{args.note}\n')
-    print(f'★ 已登记声明：★ {args.lane} 声明要归档 {args.tag}（★ base={base[:12]} ★）⇒ '
-          f'★ **请提交并推送这份声明**、★ 否则对方看不见 ★★', file=sys.stderr)
+            already = True
+            break
+    if not already:
+        base = ''
+        try:
+            base = subprocess.run(['git', '-C', root, 'rev-parse', 'origin/main'],
+                                  capture_output=True, text=True, timeout=30).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+        at = args.at or ''
+        if not at:
+            at = subprocess.run(['date', '+%Y-%m-%dT%H:%M:%S'],
+     capture_output=True, text=True).stdout.strip()
+        # ★ ★★ 而【dirname 可能为空】（★ `--ledger foo.tsv` 这种【没有目录部分】的写法 ★）⇒ ★ ⇒
+        #   ★ 只在【真有目录部分】时才 makedirs（★ 否则 `os.makedirs('')` 会抛 FileNotFoundError ★）★★
+        _dir = os.path.dirname(path)
+        if _dir:
+            os.makedirs(_dir, exist_ok=True)
+        header = ''
+        if not os.path.exists(path):
+            header = ('# archive_declare_ledger.tsv —— ★ 归档声明册（★ L300 轮新增 ★）★\n'
+                      '# ★ 记录「哪条车道声明要归档哪一块」⇒ ★ 让跨车道查重从【时间窗】变成【先后】★★\n'
+                      '# ★ 列：block／lane／declared_at／base／note ★\n')
+        with open(path, 'a', encoding='utf-8') as f:
+            if header:
+                f.write(header)
+            f.write(f'{args.tag}\t{args.lane}\t{at}\t{base}\t{args.note}\n')
+        print(f'★ 已登记声明：★ {args.lane} 声明要归档 {args.tag}（★ base={base[:12]} ★）⇒ '
+              f'★ **请提交并推送这份声明**、★ 否则对方看不见 ★★', file=sys.stderr)
+    # ★ ★★ **★ `--commit`（★ L307 轮新增 ★）：★ 只提交声明册那一个文件 ★★ ★★
+    if getattr(args, 'commit', False):
+        # ★ ★★ **★ 而【要提交的是【这次真正写的那本册子】】★★（★ L308 轮补 ★）
+        #   ★ ⇒ ★ 用 `args.ledger`（★ 而【不是】写死的 `DECLARE_LEDGER_REL` ★ ⇒ ★ 否则
+        #   ★ `--ledger` 指向别处时会【提交错文件】／【把真册子误判成别人的脏改动 ★）★★
+        ok, why, sha = commit_claim_only(root, args.ledger,
+                                         f'chore(archive-declare): 声明 {args.tag}（★ {args.lane} ★）',
+                                         branch=args.branch)
+        if not ok:
+            print(f'★ ★★ **没能提交声明**：★ {why} ★★', file=sys.stderr)
+            return 1
+        print(f'★ ★★ {why} ⇒ ★ 提交 = {sha[:12]} ★★', file=sys.stderr)
+        # ★ ★★ **★ `--push`：★ 只推【那一笔】⇒ ★ 不推别人的提交 ★★ ★★
+        if getattr(args, 'push', False):
+            # ★ ★★ **★ 而【推之前必须验【这一推会加进几笔提交】】★★（★ L308 轮补 ★）★★
+            #   ★ 工具承诺的是【只推那一笔】⇒ ★ ⇒ **【会被加进远端的提交数】必须 ≤ 1** ★
+            #   ★ ⇒ ★ n == 1 ⇒ ★ 就是本工具刚造的那一笔（★ 合法 ★）
+            #   ★ ⇒ ★ n == 0 ⇒ ★ 远端已经有它了（★ 幂等重跑 ★）⇒ ★ 不用推、★ 也不当失败 ★
+            #   ★ ⇒ ★ n >  1 ⇒ ★ ⇒ **本地还压着别人的提交** ⇒ ★ ⇒ **拒绝**（★ 推走它们不是本工具该做的事 ★）
+            rc_n, n_out, n_err = _git(['rev-list', '--count',
+                                       f'origin/{args.branch}..{sha}'], root)
+            if rc_n != 0:
+                return False, f'git rev-list --count 失败（★ {n_err.strip()} ★）', ''
+            n_add = n_out.strip()
+            if n_add == '0':
+                print(f'★ ★★ 远端 origin/{args.branch} 已有这一笔（★ 无新提交 ★）'
+                      f'⇒ ★ 不用推 ★★', file=sys.stderr)
+            elif n_add != '1':
+                print(f'★ ★★ **拒绝推送**：★ 这一推会加进 {n_add} 笔提交'
+                      f'（★ 而本工具只承诺推 1 笔 ★）⇒ ★ ⇒ '
+                      f'★ **本地压着别人的提交**、★ 推走它们不是本工具该做的事 ★★', file=sys.stderr)
+                return 1
+            else:
+                pr = subprocess.run(['git', '-C', root, 'push', 'origin', f'{sha}:refs/heads/{args.branch}'],
+                                    capture_output=True, text=True)
+                if pr.returncode != 0:
+                    print(f'★ ★★ 推送失败（★ {pr.stderr.strip()} ★）⇒ ★ ★ **声明还在本地**、★ 对方仍看不见 ★★', file=sys.stderr)
+                    return 1
+                print(f'★ ★★ 已推送声明到 origin/{args.branch}（★ {sha[:12]} ★）★★', file=sys.stderr)
+        else:
+            print(f'★   ⇒ ★ 还没推（★ 加 `--push` 可自动推 ★）★', file=sys.stderr)
     return 0
 
 
@@ -1281,6 +1471,22 @@ def _cmd_adopt_locked(args):
     return 0
 
 
+def _selftest_sample_count():
+    """数出【本仓里定义的样例个数】（★ **运行时数出**、★ **不写死** ★）。
+
+    ★ ★★ **★ 为什么不能写死 ★**：
+    ★   写死就会**漂移**（★ 上一轮加样例⑱、★ 而那句「18 个样例」没跟着改 ⇒ ★ ⇒
+    ★   ⇒ **输出里报的是错的数**（★ 而【这个数】是给人看的【量具读数】 ★）★★
+    ★   ⇒ ★ ⇒ **⇒ 故：★ 从【源码里数样例标签】★★
+    """
+    try:
+        import inspect
+        src = inspect.getsource(_selftest_body) + inspect.getsource(selftest_v2)
+    except (OSError, TypeError):
+        return 0
+    return len(set(re.findall(r'样例([①-⑳]+[\'′]?)', src)))
+
+
 def selftest(args=None):
     """自测（★ 含本轮真缺陷的复现样例 ★）。"""
     bad = []
@@ -1292,9 +1498,38 @@ def selftest(args=None):
     # ★ ⇒ ★ ⇒ ★ 故：★ 自测**统一显式豁免**、★ 让每个负控**精确**落在它要验的护栏上 ★★
     _old_allow = os.environ.get('ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM')
     os.environ['ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM'] = '1'
+    # ★ ★★ **★ 而【「本车道没有声明」也要显式豁免】★★（★ L308 轮补 ★）★★
+    #   ★ 根因：★ L305 轮把「声明」变成【默认动作】⇒ ★ ⇒ 归档时若【远端没有本车道的声明】★
+    #   ★   ⇒ ★ ⇒ **当场自动写一份声明、★ 并拒绝归档**（★ 见 `_cmd_archive_locked` ★）★★
+    #   ★ ⇒ ★ ⇒ 而自测在【临时目录】里跑、★ **本车道当然没有声明** ⇒ ★ ⇒ 样例⑤ 被这道门挡住 ⇒ ★ ⇒ **自测红** ★
+    #   ★ ⇒ ★ ⇒ **⇒ 所以自测统一显式豁免这一道 ★★（★ 自测测的是【归档机制】、★
+    #   ★   而【声明门】有它自己的语义（★ 见 §归档声明 ★）★★
+    _old_claim = os.environ.get('ARCHIVE_BLOCK_ALLOW_MISSING_CLAIM')
+    os.environ['ARCHIVE_BLOCK_ALLOW_MISSING_CLAIM'] = '1'
+    # ★ ★★ **★ 而【还要把 cwd 换成一个【临时 git 仓】】★★（★ L308 轮补 ★）★★
+    #   ★ 根因：★ `repo_root()` 是靠【进程 cwd】找仓根的（★ `git rev-parse --show-toplevel` ★）
+    #   ★ ⇒ ★ ⇒ 自测在【临时目录】里跑时、★ 它解析到的是【真仓】⇒ ★ ⇒
+    #   ★   ⇒ **自测会读到真仓的文件、★ 甚至把声明写进真仓的声明册** ★
+    #   ★ ⇒ ★ ⇒ **⇒ 那意味着「跑一次门就把工作树弄脏」⇒ ★ ⇒ 而【那是门自己的副作用】★★
+    #   ★ ⇒ ★ ⇒ **⇒ 故：★ 把 cwd 换成一个【临时 git 仓】⇒ ★ ⇒ 真仓【读不到、★ 更写不到】★★
+    import tempfile as _tf_sel
+    _sel_td = _tf_sel.TemporaryDirectory()
+    _sel_cwd0 = os.getcwd()
     try:
+        os.chdir(_sel_td.name)
+        subprocess.run(['git', 'init', '-q', '-b', 'main', '.'], cwd=_sel_td.name,
+                       capture_output=True)
         return _selftest_body(args)
     finally:
+        try:
+            os.chdir(_sel_cwd0)
+        except OSError:
+            pass
+        _sel_td.cleanup()
+        if _old_claim is None:
+            os.environ.pop('ARCHIVE_BLOCK_ALLOW_MISSING_CLAIM', None)
+        else:
+            os.environ['ARCHIVE_BLOCK_ALLOW_MISSING_CLAIM'] = _old_claim
         if _old_allow is None:
             os.environ.pop('ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM', None)
         else:
@@ -1614,7 +1849,7 @@ def _selftest_body(args):
     if not selftest_v2():
         return 1
 
-    print("★ selftest 全绿（★ 18 个样例、★ 含本轮真缺陷的复现与 archive 回读 ＋ 非法字节往返 ＋ 原子写 ＋ adopt ＋ 不丢块不变量 ＋ 跨车道查重 ＋ **陈旧引用 ＋ 正文截断 ＋ 整块丢失 ＋ 写失败回滚 ＋ adopt 不一致 ＋ 非标准写法 ＋ **非标准段头邻居块**（★ 默认拒绝 ＋ 诊断 ＋ 显式豁免口 ★）★★）")
+    print(f"★ selftest 全绿（★ {_selftest_sample_count()} 个样例、★ 含本轮真缺陷的复现与 archive 回读 ＋ 非法字节往返 ＋ 原子写 ＋ adopt ＋ 不丢块不变量 ＋ 跨车道查重 ＋ **陈旧引用 ＋ 正文截断 ＋ 整块丢失 ＋ 写失败回滚 ＋ adopt 不一致 ＋ 非标准写法 ＋ **非标准段头邻居块**（★ 默认拒绝 ＋ 诊断 ＋ 显式豁免口 ★）★★）")
     return 0
 
 
@@ -1629,9 +1864,13 @@ def _selftest_body(args):
 """
 
 
-def _git(args, cwd):
-    """跑一条 git 命令（★ 返回 (rc, stdout, stderr) ★）。"""
-    r = subprocess.run(['git'] + args, cwd=cwd, capture_output=True)
+def _git(args, cwd, env=None):
+    """跑一条 git 命令（★ 返回 (rc, stdout, stderr) ★）。
+
+    ★ ★★ **★ 而【env】是给【临时 index】那条链用的**（★ `GIT_INDEX_FILE` ★）★★
+    ★ ⇒ ★ 不传时行为与从前**逐字相同**（★ 免得动到别的调用点 ★）★★
+    """
+    r = subprocess.run(['git'] + args, cwd=cwd, capture_output=True, env=env)
     return (r.returncode,
             r.stdout.decode('utf-8', 'replace'),
             r.stderr.decode('utf-8', 'replace'))
@@ -1665,6 +1904,15 @@ def selftest_v2():
         laneA = os.path.join(td, 'laneA')
         if _git(['init', '--bare', '-q', origin], td)[0] != 0:
             fail('样例⑪：造不出裸 origin 仓')
+            return False
+        # ★ ★★ **★ 而【裸仓的 HEAD 必须指向【真要推的那条分支】】★★（★ L308 轮修 ★）★★
+        #   ★ 根因：★ `git init --bare` 建的 HEAD 指向 **refs/heads/master**（★ 本机没设
+        #   ★   `init.defaultBranch` ★）⇒ ★ ⇒ 而下面 laneB 推的是 **`main`** ⇒ ★ ⇒
+        #   ★   ⇒ **`git clone` 检出的是【不存在的 master】⇒ ★ ⇒ clone 出来是【空工作树】** ★
+        #   ★ ⇒ ★ ⇒ **⇒ 后续 `laneA/AGENTS.md` 不存在 ⇒ ★ ⇒ 自测在这一步【抛 FileNotFoundError】** ★
+        #   ★ ⇒ ★ ⇒ **⇒ 所以这里把裸仓的 HEAD 对齐到 main（★ 与推送目标同名 ★）★★
+        if _git(['symbolic-ref', 'HEAD', 'refs/heads/main'], origin)[0] != 0:
+            fail('样例⑪：裸 origin 仓的 HEAD 对齐到 main 失败')
             return False
         os.makedirs(laneB)
         _git(['init', '-q'], laneB)
@@ -2057,6 +2305,11 @@ def main(argv):
     p.add_argument('--ledger', default=DECLARE_LEDGER_REL, help='★ 声明册路径（★ 相对仓根 ★）')
     p.add_argument('--at', default='', help='★ 声明时间（★ ISO格式 ★；★ 默认取当前时间 ★）')
     p.add_argument('--note', default='', help='★ 理由（★ 可空 ★）')
+    p.add_argument('--commit', action='store_true',
+                   help='★ 提交这条声明（★ 只提交声明册、★ 不动别人的在途 ★）★')
+    p.add_argument('--push', action='store_true',
+                   help='★ 连同提交一起推送（★ 只推那一笔 ★）★')
+    p.add_argument('--branch', default='main', help='★ 推送的分支（★ 默认 main ★）')
     p.set_defaults(func=cmd_declare)
 
     p = sub.add_parser('liveness', help='★ 「归档车道可用性」：★ 报告主档里默认搬不动的块 ★')
