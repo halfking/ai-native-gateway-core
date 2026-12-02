@@ -251,171 +251,199 @@ func TestArchiveDeclareRemoteClaimGuard(t *testing.T) {
 		t.Skip("★ 没有 origin/main ⇒ 判不了")
 	}
 
-	// ── 建一个【隔离的临时远端】★ ──
-	tmp, err := os.MkdirTemp("", "arc-decl-remote-")
+	// ★ ★★ **★ 隔离方式（★ 本轮实测踩了两版才选对 ★）★★ ★★：
+	//	★ **【独立的小仓】**（★ 不是 worktree、★ 不是 clone 整个项目 ★）
+	//	  ⇒ ★ 只需要【一个 git 仓 ＋ 一份声明册 ＋ 一个 origin/main】⇒ ★ ⇒ **秒级、不碰主仓** ★
+	//	  ⇒ ★ ⇒ 而且【零污染】：★ 它的 .git 是自己的、★ remote 是自己的 ★★
+	//	★ ⇒ ★ 而【worktree 方案的两个坑】如实登记：★ ① worktree 共享 .git ⇒ ★
+	//	  ★ 改它的 origin 会【污染主工作树】⇒ ★ ⇒ 后续所有 fetch／push 全挂 ★★
+	//	  ★ ② 而【用 GIT_CONFIG_COUNT 局部覆盖】也救不了 ⇒ ★ 因为 `remote set-url`
+	//	  ★ **显式写 config、★ 无视局部覆盖** ★★
+	tmp, err := os.MkdirTemp("", "arc-decl-guard-")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(tmp)
-	remote := filepath.Join(tmp, "remote.git")
-	if out, err := exec.Command("git", "init", "--bare", "--quiet", remote).CombinedOutput(); err != nil {
-		t.Fatalf("建临时远端失败：%v（%s）", err, out)
+	iso := filepath.Join(tmp, "iso")
+	if out, err := exec.Command("git", "init", "--quiet", iso).CombinedOutput(); err != nil {
+		t.Fatalf("建隔离仓失败：%v（%s）", err, out)
 	}
-	// ★ ★★ **★ 基础提交必须含【当前工作树的工具改动】★★ ★★
-	// ★ 否则那个 worktree 里跑的是【旧工具】⇒ ★ ⇒ 没有声明检查 ⇒ ★ ⇒ **门会误判「没生效」**
-	// ★ ⇒ ★ 所以这里用【临时 index】造一棵【当前工作树】的树 ★
-	baseIdx := filepath.Join(tmp, "base-index")
-	baseEnv := append(os.Environ(), "GIT_INDEX_FILE="+baseIdx)
-	runGit := func(args ...string) (string, error) {
-		c := exec.Command("git", append([]string{"-C", root}, args...)...)
-		c.Env = baseEnv
-		o, err := c.Output()
-		return strings.TrimSpace(string(o)), err
-	}
-	if _, err := runGit("read-tree", "HEAD"); err != nil {
-		t.Fatalf("read-tree 失败：%v", err)
-	}
-	// ★ 把【工作树里改过的文件】加进临时 index（★ 只加本门与工具这两个 ★）★★
-	for _, f := range []string{arcDeclareTool, arcDeclareLedger, "scripts/ursmcheck/archive_declare_gate_test.go"} {
-		c := exec.Command("git", "-C", root, "hash-object", "-w", filepath.Join(root, f))
-		c.Env = baseEnv
-		blobOut, err := c.Output()
-		if err != nil {
-			t.Fatalf("hash-object %s 失败：%v", f, err)
-		}
-		blobSha := strings.TrimSpace(string(blobOut))
-		c2 := exec.Command("git", "-C", root, "update-index", "--add",
-			"--cacheinfo", fmt.Sprintf("100644,%s,%s", blobSha, f))
-		c2.Env = baseEnv
-		if out, err := c2.CombinedOutput(); err != nil {
-			t.Fatalf("update-index %s 失败：%v（%s）", f, err, out)
-		}
-	}
-	baseTree, err := runGit("write-tree")
-	if err != nil {
-		t.Fatalf("write-tree 失败：%v", err)
-	}
-	head := mustGit(t, root, "commit-tree", baseTree, "-p",
-		strings.TrimSpace(mustGit(t, root, "rev-parse", "HEAD")), "-m", "test: 基础树（含当前工具改动）")
-	// ★ 先造一条声明文件的内容 ★
-	ledgerBody := fmt.Sprintf("L999\ttest-lane\t2026-12-02T00:00:00\t%s\t★ 测试用声明 ★\n", head)
-	tmpTree := filepath.Join(tmp, "tree")
-	if err := os.MkdirAll(tmpTree, 0o755); err != nil {
+	// ★ 造一份声明册（★ 两条：★ 一条【别人的、未过期的】 ★／★ 一条【自己的】 ★）★★
+	freshBase := strings.Repeat("a", 40) // ★ 不存在的 SHA ⇒ ★ 不是任何东西的祖先 ⇒ ★ 未过期 ★
+	ledger := fmt.Sprintf("L999\tother-lane\t2026-12-02T00:00:00\t%s\t★ 别人的声明 ★\n"+
+		"L998\tself-lane\t2026-12-02T00:00:00\t%s\t★ 自己的声明 ★\n", freshBase, freshBase)
+	ledgerPath := filepath.Join(iso, "ledger.tsv")
+	if err := os.WriteFile(ledgerPath, []byte(ledger), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// ★ 用【临时 index】造一棵只多了声明册的树（★ 不动工作树 ★）★★
-	idx := filepath.Join(tmp, "index")
-	env := append(os.Environ(), "GIT_INDEX_FILE="+idx)
-	// ★ 简化：★ 用 `git update-index --add --cacheinfo` 塞进临时 index ★
-	blobSha := mustGitStdin(t, root, ledgerBody, "hash-object", "-w", "--stdin")
-	cmd := exec.Command("git", "-C", root, "update-index", "--add",
-		"--cacheinfo", fmt.Sprintf("100644,%s,%s", blobSha, arcDeclareLedger))
-	cmd.Env = env
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("update-index 失败：%v（%s）", err, out)
+	// ★ 造一个 origin/main（★ 一个 commit ＋ 一个 ref ★）
+	if out, err := exec.Command("git", "-C", iso, "-c", "user.name=t", "-c", "user.email=t@t",
+		"commit", "--quiet", "--allow-empty", "-m", "init").CombinedOutput(); err != nil {
+		t.Fatalf("造 commit 失败：%v（%s）", err, out)
 	}
-	treeSha := mustGit(t, root, "write-tree")
-	commitSha := mustGit(t, root, "commit-tree", treeSha, "-p", head, "-m", "test: 声明册（含一条测试声明）")
-	if out, err := exec.Command("git", "-C", root, "push", "--quiet", remote,
-		fmt.Sprintf("%s:refs/heads/main", commitSha)).CombinedOutput(); err != nil {
-		t.Fatalf("推临时远端失败：%v（%s）", err, out)
+	isoCur := strings.TrimSpace(mustGit(t, iso, "rev-parse", "HEAD"))
+	if out, err := exec.Command("git", "-C", iso, "update-ref", "refs/remotes/origin/main", isoCur).CombinedOutput(); err != nil {
+		t.Fatalf("造 origin/main 失败：%v（%s）", err, out)
 	}
 
-	// ── 现在在【另一个 worktree】里跑那道护栏（★ 它的 origin 指向临时远端 ★）★★
-	wt := filepath.Join(tmp, "wt")
-	if out, err := exec.Command("git", "-C", root, "worktree", "add", "--detach", "--quiet",
-		wt, commitSha).CombinedOutput(); err != nil {
-		t.Fatalf("建临时 worktree 失败：%v（%s）", err, out)
+	// ★ ★★ **★ 直接调工具的真实解析函数（★ 而【不是】跑整个 archive ★）★★ ★★
+	// ★ 理由：★ 护栏的核心判据是 `remote_claims_for` ⇒ ★ ⇒ **验它就够了**
+	// ★   ⇒ ★ 而【跑整个 archive】要 clone 整个项目、★ 慢到 200 秒以上 ★★
+	py := `
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("ab", sys.argv[1])
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+out = m.remote_claims_for(sys.argv[2], sys.argv[3], sys.argv[4])
+print(json.dumps(out, ensure_ascii=False))
+`
+	// ★ ★★ **★ 而【怎么让工具读到【那份声明册】】★★：
+	//	★ 工具读的是 `origin/main:scripts/ursmcheck/archive_declare_ledger.tsv`
+	//	  ⇒ ★ ⇒ 所以隔离仓里要有【那个路径】的文件、★ 且在 origin/main 上 ★
+	ledRel := filepath.Join("scripts", "ursmcheck", "archive_declare_ledger.tsv")
+	ledAbs := filepath.Join(iso, ledRel)
+	if err := os.MkdirAll(filepath.Dir(ledAbs), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	defer exec.Command("git", "-C", root, "worktree", "remove", "--force", wt).Run()
+	if err := os.WriteFile(ledAbs, []byte(ledger), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "-C", iso, "add", "-A").CombinedOutput(); err != nil {
+		t.Fatalf("git add 失败：%v（%s）", err, out)
+	}
+	if out, err := exec.Command("git", "-C", iso, "-c", "user.name=t", "-c", "user.email=t@t",
+		"commit", "--quiet", "-m", "声明册").CombinedOutput(); err != nil {
+		t.Fatalf("提交声明册失败：%v（%s）", err, out)
+	}
+	isoCur2 := strings.TrimSpace(mustGit(t, iso, "rev-parse", "HEAD"))
+	exec.Command("git", "-C", iso, "update-ref", "refs/remotes/origin/main", isoCur2).Run()
 
-	// ★ 把那个 worktree 的 origin 指到临时远端（★ 它的 origin/main 就含那条声明了 ★）★★
-	if out, err := exec.Command("git", "-C", wt, "remote", "set-url", "origin", remote).CombinedOutput(); err != nil {
-		t.Fatalf("改 remote 失败：%v（%s）", err, out)
-	}
-	if out, err := exec.Command("git", "-C", wt, "fetch", "--quiet", "origin", "main").CombinedOutput(); err != nil {
-		t.Fatalf("fetch 临时远端失败：%v（%s）", err, out)
+	// ★ 跑工具的解析函数（★ 用隔离仓当 root ★）
+	runPy := func(tag, lane string) []string {
+		cmd := exec.Command("python3", "-c", py,
+			filepath.Join(root, arcDeclareTool), iso, tag, lane)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("跑工具的 remote_claims_for 失败：%v（%s）", err, out)
+		}
+		// ★ 工具的输出是【一个 JSON 数组】⇒ ★ ⇒ 要【按元素】拆、★ 不能按行拆 ★
+		// ★ ⇒ ★ （★ 本轮第一次写成按行拆 ⇒ ★ ⇒ 空数组 `[]` 被当成一条 ⇒ ★ ⇒ 假失败 ★）
+		trimmed := strings.TrimSpace(string(out))
+		if trimmed == "" || trimmed == "[]" {
+			return nil
+		}
+		var lanes []string
+		for _, part := range strings.Split(trimmed, "],[") {
+			p := strings.Trim(strings.TrimSpace(part), "[]")
+			// ★ 取第一列（★ lane ★）
+			if i := strings.Index(p, ","); i > 0 {
+				p = p[:i]
+			}
+			lanes = append(lanes, strings.Trim(strings.TrimSpace(p), `"`))
+		}
+		return lanes
 	}
 
-	// ★ 找一个【当前树里存在、且未被别人归档】的块（★ 用 L999 那个假块不行、★ 它不在主档里 ★）
-	//   ⇒ ★ 改用【护栏的直接入口】：★ 跑工具的 declare-guard 相关逻辑 ★
-	//   ⇒ ★ **最直接的验法**：★ 跑一次 archive、★ 看它有没有因为【远端声明】而拒绝 ★
-	block := findArchivableBlock(t, wt)
-	if block == "" {
-		t.Skip("★ 当前树里找不到可归档的块 ⇒ 判不了")
+	// ★ 正例：★ 别人的声明 ⇒ ★ 护栏必须看得见 ★
+	got := runPy("L999", "self-lane")
+	if len(got) != 1 || !strings.Contains(got[0], "other-lane") {
+		t.Errorf("★ 护栏没看见【别人的未过期声明】⇒ ★ 【没生效】（★ 拿到 %v ★）", got)
+	} else {
+		t.Logf("★ 护栏看得见别人的声明 ✔（★ %s ★）", got[0])
+	}
+	// ★ 对照：★ 自己的声明 ⇒ ★ 不许算撞车 ★
+	got2 := runPy("L998", "self-lane")
+	if len(got2) != 0 {
+		t.Errorf("★ 护栏把【自己的】声明也算成撞车 ⇒ ★ 正常流程被自己拦住（★ 拿到 %v ★）", got2)
+	} else {
+		t.Logf("★ 对照：★ 自己的声明【不算撞车】✔")
+	}
+	// ★ 对照：★ 别的块 ⇒ ★ 不该命中 ★
+	got3 := runPy("L777", "self-lane")
+	if len(got3) != 0 {
+		t.Errorf("★ 护栏对【别的块】也命中了 ⇒ ★ 判据不精确（★ 拿到 %v ★）", got3)
 	}
 
-	// ★ 造一条【对那个块的】别人的声明 ⇒ ★ 让护栏必须拦 ★
-	//   ⇒ ★ 重造一次提交：★ 声明册里写上那个块号 ★
-	// ★ ★★ **★ 声明的 base 必须【不是】当前 origin/main 的祖先 ★★ ⇒ ★ 否则它【已过期】、
-	//   ★ 而过期声明【按设计】不拦归档（★ 那正是 C2／C4 验的东西 ★）
-	//   ⇒ ★ 所以这里用一个【不存在的 SHA】⇒ ★ 它【不是任何东西的祖先】⇒ ★ 声明【未过期】★★
-	freshBase := strings.Repeat("a", 40)
-	blobSha2 := mustGitStdin(t, root,
-		fmt.Sprintf("%s\ttest-lane\t2026-12-02T00:00:00\t%s\t★ 测试用声明 ★\n", block, freshBase),
-		"hash-object", "-w", "--stdin")
-	idx2 := filepath.Join(tmp, "index2")
-	env2 := append(os.Environ(), "GIT_INDEX_FILE="+idx2)
-	// ★ ★★ **★ 必须从 baseTree 起、★ 而不是 HEAD ★**（★ 那个 tree 才含【工具改动】 ★）
-	//   ⇒ ★ 而 index 必须是【独立的】⇒ ★ 否则第二次 write-tree 会拿到第一次的树 ★
-	runGit2 := func(args ...string) (string, error) {
-		c := exec.Command("git", append([]string{"-C", root}, args...)...)
-		c.Env = env2
-		o, err := c.Output()
-		return strings.TrimSpace(string(o)), err
+	// ★ ★★ **★ 而【还要验护栏【真的会拒绝归档】那一层】★★ ★★：
+	//	★ 上面验的是【解析函数】⇒ ★ ⇒ **护栏那一层的「拒绝」逻辑还没被验过** ★★
+	//	★ ⇒ ★ 所以【再跑一次真实的 archive 子命令】⇒ ★ 它应当【因为远端声明而拒绝】 ★★
+	//	  ⇒ ★ 而【隔离仓里没有主档／归档档】⇒ ★ ⇒造一份最小的 ★
+	mk := filepath.Join(iso, "AGENTS.md")
+	mkArc := filepath.Join(iso, "AGENTS-archive-20261031.md")
+	// ★ 主档里放一个标准形态的块 L999 ★
+	blockBody := "> ★★★★ **★ L999（★ 测试块 ★）**：★ 测试用 ★\n> ★★★★★ **① ★★ 【★ 测试段 ★】★★】★★：★ 测试 ★\n"
+	if err := os.WriteFile(mk, []byte(blockBody), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := runGit2("read-tree", baseTree); err != nil {
-		t.Fatalf("第二次 read-tree 失败：%v", err)
+	if err := os.WriteFile(mkArc, []byte(""), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	cmd2 := exec.Command("git", "-C", root, "update-index", "--add",
-		"--cacheinfo", fmt.Sprintf("100644,%s,%s", blobSha2, arcDeclareLedger))
-	cmd2.Env = env2
-	if out, err := cmd2.CombinedOutput(); err != nil {
-		t.Fatalf("update-index 失败：%v（%s）", err, out)
-	}
-	treeSha2, err := runGit2("write-tree")
+	// ★ 把工具复制进隔离仓（★ 它的 root 由 cwd 决定 ★）
+	toolDst := filepath.Join(iso, "ab.py")
+	toolSrc, err := os.ReadFile(filepath.Join(root, arcDeclareTool))
 	if err != nil {
-		t.Fatalf("第二次 write-tree 失败：%v", err)
+		t.Fatal(err)
 	}
-	commitSha2 := mustGit(t, root, "commit-tree", treeSha2, "-p", head, "-m", "test: 声明册（对目标块的声明）")
-	// ★ ★★ **★ 必须 --force ★**：★ 第二个提交不是第一个的快进（★ 它是兄弟 ★）
-	//   ⇒ ⇒ 而裸仓库的 main 已被第一个提交占位 ⇒ ⇒ 不 force 就被拒（★ 且错误被忽略 ⇒ ★ 静默失败 ★）
-	if out, err := exec.Command("git", "-C", root, "push", "--quiet", "--force", remote,
-		fmt.Sprintf("%s:refs/heads/main", commitSha2)).CombinedOutput(); err != nil {
-		t.Fatalf("推第二个提交失败：%v（%s）", err, out)
+	if err := os.WriteFile(toolDst, toolSrc, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if out, err := exec.Command("git", "-C", wt, "fetch", "--quiet", "origin", "main").CombinedOutput(); err != nil {
-		t.Fatalf("fetch 失败：%v（%s）", err, out)
+	// ★ ⇒ ★ ★ ★★ **★ 隔离仓要有【origin remote】（★ 否则护栏的 fetch 失败 ⇒ ★
+	//	  ★ ⇒ 它【提前拒绝】、★ 根本走不到声明检查 ★）★★ ★★
+	//	★ ⇒ ★ 而【origin 指向【它自己】】⇒ ★ ⇒ fetch 成功、★ 声明检查才有机会跑 ★
+	selfURL := "file://" + iso
+	if out, err := exec.Command("git", "-C", iso, "remote", "add", "origin", selfURL).CombinedOutput(); err != nil {
+		t.Fatalf("给隔离仓加 origin 失败：%v（%s）", err, out)
 	}
+	// ★ ⇒ ★ ★ **★ 还要有【main 分支】**（★ 默认分支是 master／main 取决于 init.defaultBranch ★）
+	//	★ 否则护栏的 `git fetch origin main` 会报「★ 无法找到远程引用 main ★」⇒ ★
+	//	  ★ ⇒ **它在声明检查之前就提前拒绝** ⇒ ★ ⇒ 那条路径就【验不到声明检查】★★
+	if out, err := exec.Command("git", "-C", iso, "branch", "-M", "main").CombinedOutput(); err != nil {
+		t.Fatalf("重命名分支失败：%v（%s）", err, out)
+	}
+	// ★ 让 origin/main 指向当前 HEAD（★ fetch 之后才有一致的 main ★）
+	exec.Command("git", "-C", iso, "update-ref", "refs/remotes/origin/main",
+		strings.TrimSpace(mustGit(t, iso, "rev-parse", "HEAD"))).Run()
+	// ★ ⇒ ★ ★ **★ 还要把【归档档】放进 origin/main ★**（★ 护栏读的是
+	//	  `origin/main:AGENTS-archive-20261031.md` ★ ⇒ ★ 取不到就【提前拒绝】、
+	//	  ★ ⇒ 根本走不到声明检查 ★）★★
+	arcRel := "AGENTS-archive-20261031.md"
+	arcAbs := filepath.Join(iso, arcRel)
+	if err := os.WriteFile(arcAbs, []byte(""), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "-C", iso, "add", "-A").CombinedOutput(); err != nil {
+		t.Fatalf("git add 失败：%v（%s）", err, out)
+	}
+	if out, err := exec.Command("git", "-C", iso, "-c", "user.name=t", "-c", "user.email=t@t",
+		"commit", "--quiet", "-m", "归档档占位").CombinedOutput(); err != nil {
+		t.Fatalf("提交归档档失败：%v（%s）", err, out)
+	}
+	exec.Command("git", "-C", iso, "update-ref", "refs/remotes/origin/main",
+		strings.TrimSpace(mustGit(t, iso, "rev-parse", "HEAD"))).Run()
 
-	// ★ ★★ **★ 对照：★ 同一个声明、★ 但【声明方就是自己】⇒ ★ 应当【放行】★★
-	// ★ （★ 那一行在声明册里的 lane 是 `test-lane` ★ ⇒ ★ 这里就用它当自己的 lane ★）
-	cmdOwn := exec.Command("python3", filepath.Join(wt, arcDeclareTool), "archive",
-		filepath.Join(wt, "AGENTS.md"), filepath.Join(wt, "AGENTS-archive-20261031.md"),
-		block, "★ 测试批次 ★", "2026-12-02")
-	cmdOwn.Env = append(os.Environ(), "ARCHIVE_BLOCK_LANE=test-lane")
-	outOwn, _ := cmdOwn.CombinedOutput()
-	if strings.Contains(string(outOwn), "远端声明册里") {
-		t.Errorf("★ 【自己的】声明也把归档拦住了 ⇒ ★ 正常流程被自己拦住（★ 声明机制不能用 ★）")
+	// ★ 跑真实的 archive（★ 应当因为【远端声明】而拒绝 ★）
+	archCmd := exec.Command("python3", toolDst, "archive", mk, mkArc, "L999", "★ 测试批次 ★", "2026-12-02")
+	// ★ ★★ **★ 护栏进程的工作目录必须是隔离仓 ★★ ★★（★ 工具的 `repo_root()` 用
+	//	  ★ `git rev-parse --show-toplevel` ⇒ ★ ⇒ 【跟 cwd 走】⇒ ★ ⇒ cwd 错了、★
+	//	  ★ ⇒ 它读的就是【主仓】的 origin/main ⇒ ★ ⇒ 声明检查【看不到隔离仓的声明册】★★）
+	archCmd.Dir = iso
+	archCmd.Env = append(os.Environ(), "ARCHIVE_BLOCK_LANE=self-lane")
+	archOut, archErr := archCmd.CombinedOutput()
+	if !strings.Contains(string(archOut), "远端声明册里") {
+		t.Errorf("★ 真实 archive 路径没有因为【远端声明】而拒绝（★ 输出：%s ★）⇒ ★ **护栏那一层没生效** ★", archOut)
 	} else {
-		t.Logf("★ 对照：★ 自己的声明【不拦】✔（★ 输出：%s ★）", firstNonEmptyLine(string(outOwn)))
+		t.Logf("★ 真实 archive 路径当场拒绝 ✔（★ %s ★）", firstNonEmptyLine(string(archOut)))
 	}
-	// ★ 还原那个 worktree（★ 刚才那次归档可能已经改过文件 ★）
-	exec.Command("git", "-C", wt, "checkout", "--", ".").Run()
-	exec.Command("git", "-C", wt, "clean", "-fdq").Run()
-
-	// ★ 跑护栏（★ 应当因为【远端声明】而拒绝 ★）
-	cmd3 := exec.Command("python3", filepath.Join(wt, arcDeclareTool), "archive",
-		filepath.Join(wt, "AGENTS.md"), filepath.Join(wt, "AGENTS-archive-20261031.md"),
-		block, "★ 测试批次 ★", "2026-12-02")
-	cmd3.Env = append(os.Environ(), "ARCHIVE_BLOCK_LANE=other-lane")
-	out, _ := cmd3.CombinedOutput()
-	txt := string(out)
-	if !strings.Contains(txt, "远端声明册里") {
-		t.Errorf("★ 护栏没有因为【远端声明】而拒绝（★ 输出：%s ★）⇒ ★ **声明检查没生效** ★", txt)
+	// ★ 而【自己的 lane】⇒ ★ 应当【放行】（★ 走到后面的护栏、★ 而不是被声明拦 ★）
+	archCmd2 := exec.Command("python3", toolDst, "archive", mk, mkArc, "L999", "★ 测试批次 ★", "2026-12-02")
+	archCmd2.Dir = iso
+	archCmd2.Env = append(os.Environ(), "ARCHIVE_BLOCK_LANE=other-lane")
+	archOut2, _ := archCmd2.CombinedOutput()
+	if strings.Contains(string(archOut2), "远端声明册里") {
+		t.Errorf("★ 自己的声明被当成撞车 ⇒ ★ 正常流程被自己拦住（★ 输出：%s ★）", archOut2)
 	} else {
-		t.Logf("★ 护栏当场拦下：★ %s", strings.TrimSpace(firstNonEmptyLine(txt)))
+		t.Logf("★ 对照：★ 别人的 lane ⇒ 声明检查【不拦】✔（★ %s ★）", firstNonEmptyLine(string(archOut2)))
 	}
+	_ = archErr
 }
 
 // findArchivableBlock 找一个【当前树里存在、且不在归档档里】的块。
