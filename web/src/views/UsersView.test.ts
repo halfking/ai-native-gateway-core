@@ -2,8 +2,18 @@ import { flushPromises, mount, enableAutoUnmount } from '@vue/test-utils'
 import type { DOMWrapper, VueWrapper } from '@vue/test-utils'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
+import { createRouter, createMemoryHistory } from 'vue-router'
 import UsersView from './UsersView.vue'
 import usersMessages from '../locales/zh-CN/users'
+
+// 「全量信息」按钮（2026-12-02 用户综合信息轮）走 router.push ⇒ 挂内存路由。
+const router = createRouter({
+  history: createMemoryHistory(),
+  routes: [
+    { path: '/users', component: { template: '<div/>' } },
+    { path: '/admin/session-analytics/users/overview', component: { template: '<div/>' } },
+  ],
+})
 
 // 详情抽屉 Teleport 到 body：每个用例后卸载，避免上个用例的抽屉残留在
 // document.body 干扰后续对抽屉内容的断言。
@@ -36,6 +46,10 @@ const getUserStatsMock = vi.fn()
 let readOnlyMode = true
 let tenantAdminMode = true
 let superAdminMode = true
+// 授予层级链（2026-12-02 用户综合信息轮）判据的调用方角色：变更角色下拉的
+// 可选集按它收敛（不能授 ≥ 自己的角色）。默认 tenant_admin；角色层级块里
+// 用例可改 super_admin。
+let actorRole = 'tenant_admin'
 
 vi.mock('../api', () => ({
   getUsers: (...args: any[]) => getUsersMock(...args),
@@ -50,7 +64,9 @@ vi.mock('../api', () => ({
 
 vi.mock('../store', () => ({
   store: {
-    userInfo: { id: 7, tenant_id: 'tenant-a', username: 'tenantadmin', display_name: 'Tenant Admin', email: '', role: 'tenant_admin', enabled: true },
+    get userInfo() {
+      return { id: 7, tenant_id: 'default', username: 'actor', display_name: 'Actor', email: '', role: actorRole, enabled: true }
+    },
   },
   isReadOnlyMode: () => readOnlyMode,
   isTenantAdmin: () => tenantAdminMode,
@@ -88,7 +104,7 @@ describe('UsersView tenant admin permissions', { timeout: 20_000 }, () => {
   })
 
   it('shows reset password but hides create and delete in read-only tenant mode', async () => {
-    const wrapper = mount(UsersView, { global: { plugins: [i18n] } })
+    const wrapper = mount(UsersView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
     expect(wrapper.text()).toContain('当前仅开放查看和重置本租户用户密码')
@@ -99,7 +115,7 @@ describe('UsersView tenant admin permissions', { timeout: 20_000 }, () => {
   })
 
   it('shows live password policy feedback in reset dialog', async () => {
-    const wrapper = mount(UsersView, { global: { plugins: [i18n] } })
+    const wrapper = mount(UsersView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
     const resetButton = wrapper.findAll('button').find((node) => node.text().includes('重置密码'))
@@ -126,7 +142,7 @@ describe('UsersView tenant admin permissions', { timeout: 20_000 }, () => {
     tenantAdminMode = false
     createUserMock.mockResolvedValue({ id: 99 })
 
-    const wrapper = mount(UsersView, { global: { plugins: [i18n] } })
+    const wrapper = mount(UsersView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
     const openButton = wrapper.findAll('button').find((node) => node.text().includes('新建用户'))
@@ -180,7 +196,7 @@ describe('UsersView 统计 UI 优化轮（2026-09-30）', { timeout: 20_000 }, (
   })
 
   it('顶部统计条：总用户/活跃/管理员/禁用 + 用量汇总', async () => {
-    const wrapper = mount(UsersView, { global: { plugins: [i18n] } })
+    const wrapper = mount(UsersView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
     const bar = wrapper.find('[data-testid="user-stats-bar"]')
@@ -193,7 +209,7 @@ describe('UsersView 统计 UI 优化轮（2026-09-30）', { timeout: 20_000 }, (
   })
 
   it('用量列：有用量用户显示数值，无用量显示 —', async () => {
-    const wrapper = mount(UsersView, { global: { plugins: [i18n] } })
+    const wrapper = mount(UsersView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
     const rows = wrapper.findAll('tbody tr')
@@ -216,7 +232,7 @@ describe('UsersView 统计 UI 优化轮（2026-09-30）', { timeout: 20_000 }, (
         { ts: '2026-09-30T02:07:30Z', model: 'claude-opus-5', first_chunk_ms: 15060, total_ms: 33100, credits: 412, status: 'rate_limited' },
       ],
     })
-    const wrapper = mount(UsersView, { global: { plugins: [i18n] } })
+    const wrapper = mount(UsersView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
     const row = wrapper.findAll('tbody tr')[0]
@@ -246,7 +262,7 @@ describe('UsersView 统计 UI 优化轮（2026-09-30）', { timeout: 20_000 }, (
       key_count: 42, recent_requests: [],
     })
     superAdminMode = false
-    const wrapper = mount(UsersView, { global: { plugins: [i18n] } })
+    const wrapper = mount(UsersView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
     const row = wrapper.findAll('tbody tr')[0]
@@ -261,7 +277,7 @@ describe('UsersView 统计 UI 优化轮（2026-09-30）', { timeout: 20_000 }, (
   })
 
   it('搜索过滤：无匹配时显示空态行', async () => {
-    const wrapper = mount(UsersView, { global: { plugins: [i18n] } })
+    const wrapper = mount(UsersView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
     const search = wrapper.find('.search-input')
@@ -293,6 +309,9 @@ describe('UsersView 变更角色（角色治理轮）', { timeout: 20_000 }, () 
     readOnlyMode = false
     tenantAdminMode = false
     superAdminMode = true
+    // 授予层级链块：调用方 = super_admin（可授 tenant_admin / user，不可授
+    // 同级 super_admin —— 层级链「只能授低于自己」）。
+    actorRole = 'super_admin'
     getUsersMock.mockReset()
     getTenantsAdminMock.mockReset()
     updateUserMock.mockReset()
@@ -319,20 +338,20 @@ describe('UsersView 变更角色（角色治理轮）', { timeout: 20_000 }, () 
   })
 
   it('超级管理员能看到「变更角色」入口；租户管理员只读时看不到', async () => {
-    const wrapper = mount(UsersView, { global: { plugins: [i18n] } })
+    const wrapper = mount(UsersView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
     expect(wrapper.findAll('button').some((n) => n.text().includes('变更角色'))).toBe(true)
 
     readOnlyMode = true
     tenantAdminMode = true
-    const readonlyWrapper = mount(UsersView, { global: { plugins: [i18n] } })
+    const readonlyWrapper = mount(UsersView, { global: { plugins: [i18n, router] } })
     await flushPromises()
     expect(readonlyWrapper.findAll('button').some((n) => n.text().includes('变更角色'))).toBe(false)
   })
 
   it('非 default 租户的用户：角色下拉只有租户管理员与普通用户，没有超级管理员', async () => {
-    const wrapper = mount(UsersView, { global: { plugins: [i18n] } })
+    const wrapper = mount(UsersView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
     const row = rowByUsername(wrapper, 'chenb')
@@ -342,14 +361,16 @@ describe('UsersView 变更角色（角色治理轮）', { timeout: 20_000 }, () 
 
     const modal = wrapper.find('.modal-card')
     const options = modal.findAll('option').map((o) => (o.element as HTMLOptionElement).value)
+    // 授予层级链（2026-12-02）：super_admin 可授 tenant_admin / user；
+    // 非 default 租户闭集本来就排除 super_admin ⇒ 交集 = 两档。
     expect(options).toEqual(['tenant_admin', 'user'])
     expect(options).not.toContain('super_admin')
     // 说明文案要说清「为什么没有超级管理员」
     expect(modal.text()).toContain('非 default 租户只能是租户管理员或普通用户')
   })
 
-  it('default 租户的用户：角色下拉三档齐全', async () => {
-    const wrapper = mount(UsersView, { global: { plugins: [i18n] } })
+  it('default 租户的用户：角色下拉 = 授予层级链（tenant_admin/user），同级 super_admin 不可授', async () => {
+    const wrapper = mount(UsersView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
     const row = rowByUsername(wrapper, 'admin')
@@ -359,11 +380,28 @@ describe('UsersView 变更角色（角色治理轮）', { timeout: 20_000 }, () 
 
     const modal = wrapper.find('.modal-card')
     const options = modal.findAll('option').map((o) => (o.element as HTMLOptionElement).value)
-    expect(options).toEqual(['super_admin', 'tenant_admin', 'user'])
+    // 「只能授予它之下的角色」：super_admin 调用方 ⇒ tenant_admin / user；
+    // 同级 super_admin 不在下拉（层级链拒绝横向扩权）。
+    expect(options).toEqual(['tenant_admin', 'user'])
+  })
+
+  it('tenant_admin 调用方：default 租户用户只能被授 user（同级 tenant_admin 不可授）', async () => {
+    actorRole = 'tenant_admin'
+    const wrapper = mount(UsersView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+
+    const row = rowByUsername(wrapper, 'admin')
+    const btn = row.findAll('button').find((n) => n.text().includes('变更角色'))
+    await btn!.trigger('click')
+    await flushPromises()
+
+    const modal = wrapper.find('.modal-card')
+    const options = modal.findAll('option').map((o) => (o.element as HTMLOptionElement).value)
+    expect(options).toEqual(['user'])
   })
 
   it('提交变更角色 → PUT /api/users/:id { role }', async () => {
-    const wrapper = mount(UsersView, { global: { plugins: [i18n] } })
+    const wrapper = mount(UsersView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
     const row = rowByUsername(wrapper, 'chenb')
@@ -384,7 +422,7 @@ describe('UsersView 变更角色（角色治理轮）', { timeout: 20_000 }, () 
   })
 
   it('新建用户：选中非 default 租户后，角色下拉收敛（不留超级管理员）', async () => {
-    const wrapper = mount(UsersView, { global: { plugins: [i18n] } })
+    const wrapper = mount(UsersView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
     const openButton = wrapper.findAll('button').find((n) => n.text().includes('新建用户'))
@@ -399,6 +437,7 @@ describe('UsersView 变更角色（角色治理轮）', { timeout: 20_000 }, () 
 
     const roleSelect = modal.findAll('select')[1]
     const options = roleSelect.findAll('option').map((o) => (o.element as HTMLOptionElement).value)
+    // 层级链（super_admin ⇒ tenant_admin/user）∩ 非 default 租户闭集 ⇒ 两档。
     expect(options).toEqual(['tenant_admin', 'user'])
     expect(modal.text()).toContain('非 default 租户不能拥有超级管理员')
   })
@@ -411,11 +450,62 @@ describe('UsersView 变更角色（角色治理轮）', { timeout: 20_000 }, () 
         must_change_password: false, last_login_at: null, created_at: '2026-11-01T00:00:00Z',
       },
     ])
-    const wrapper = mount(UsersView, { global: { plugins: [i18n] } })
+    const wrapper = mount(UsersView, { global: { plugins: [i18n, router] } })
     await flushPromises()
 
     const rowText = wrapper.findAll('tbody tr')[0].text()
     expect(rowText).toContain('普通用户')
     expect(rowText).not.toContain('租户管理员')
+  })
+})
+
+describe('UsersView 全量信息入口（用户综合信息轮 2026-12-02）', { timeout: 20_000 }, () => {
+  beforeEach(() => {
+    readOnlyMode = false
+    tenantAdminMode = false
+    superAdminMode = true
+    actorRole = 'super_admin'
+    getUsersMock.mockReset()
+    getTenantsAdminMock.mockReset()
+    updateUserMock.mockReset()
+    getUserUsageSummaryMock.mockReset()
+    getUserStatsMock.mockReset()
+    getUsersMock.mockResolvedValue([
+      {
+        id: 90, tenant_id: 'chenb', username: 'worker', display_name: '工人',
+        email: '', role: 'user', enabled: true,
+        must_change_password: false, last_login_at: null, created_at: '2026-11-01T00:00:00Z',
+      },
+    ])
+    getTenantsAdminMock.mockResolvedValue([])
+    getUserUsageSummaryMock.mockResolvedValue({ days: 30, items: [] })
+  })
+
+  it('每行都有「全量信息」按钮；点击跳多级看板用户级视图（owner=username + tenant_id）', async () => {
+    const wrapper = mount(UsersView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+
+    const btn = wrapper.find('[data-testid="user-full-profile-btn"]')
+    expect(btn.exists()).toBe(true)
+    expect(btn.text()).toBe('全量信息')
+
+    await btn.trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.path).toBe('/admin/session-analytics/users/overview')
+    expect(router.currentRoute.value.query.owner).toBe('worker')
+    expect(router.currentRoute.value.query.tenant_id).toBe('chenb')
+  })
+
+  it('点击「全量信息」不冒触发行点击（打开详情抽屉的是另一个按钮）', async () => {
+    const wrapper = mount(UsersView, { global: { plugins: [i18n, router] } })
+    await flushPromises()
+
+    await wrapper.find('[data-testid="user-full-profile-btn"]').trigger('click')
+    await flushPromises()
+
+    // 抽屉未打开（按钮单元格有 @click.stop；跳转发生在 router.push）
+    expect(document.querySelector('.udd')).toBeNull()
+    expect(router.currentRoute.value.path).toBe('/admin/session-analytics/users/overview')
   })
 })

@@ -284,22 +284,6 @@
       "labelKey": "nav.group.requestsSessions",
       "items": [
         {
-          "path": "/my/sessions",
-          "labelKey": "nav.item.mySessions",
-          "icon": "🗂️",
-          "userFacing": true,
-          "tenantScope": "*",
-          "pluginScope": "*"
-        },
-        {
-          "path": "/my/usage",
-          "labelKey": "nav.item.myUsage",
-          "icon": "📈",
-          "userFacing": true,
-          "tenantScope": "*",
-          "pluginScope": "*"
-        },
-        {
           "path": "/request-logs",
           "labelKey": "nav.item.requestLogs",
           "icon": "📋",
@@ -721,5 +705,5 @@
       "pluginScope": "*"
     }
   ],
-  "exported_fingerprint": "sha256:fe8c8b477871ba52"
+  "exported_fingerprint": "sha256:57c0a03470d5dca3"
 }

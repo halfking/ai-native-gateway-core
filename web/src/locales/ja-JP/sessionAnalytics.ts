@@ -38,6 +38,26 @@ export default {
     viewAllUsers: 'すべてのユーザーを表示',
     viewAllModels: "すべてのモデルを表示",
   },
+  // マルチレベルボード範囲セレクター（2026-12-02 ユーザー統合情報ラウンド）。
+  scope: {
+    label: 'ボード範囲',
+    site: 'サイト全体',
+    tenant: 'テナント',
+    org: '組織',
+    user: 'ユーザー',
+    allTenants: 'すべてのテナント',
+    allOrgs: 'すべての組織',
+    tenantLocked: '自テナント',
+    ownerPlaceholder: 'ユーザー名（owner_user）を入力…',
+    summarySite: 'サイト全体（全テナント）',
+  },
+  // ユーザーレベルビューのアクションバー：「全量情報」三入口。
+  ownerBar: {
+    target: '対象ユーザー',
+    profile: '利用プロファイル',
+    requests: 'リクエスト一覧',
+    config: '設定管理',
+  },
   metric: {
     totalSessions: 'セッション総数',
     avgTokens: '平均トークン数',

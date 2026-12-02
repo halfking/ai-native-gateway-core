@@ -38,6 +38,26 @@ export default {
     viewAllUsers: 'Alle Benutzer anzeigen',
     viewAllModels: "Alle Modelle anzeigen",
   },
+  // Mehrstufiger Board-Bereichswähler (Runde 2026-12-02, Nutzerprofil).
+  scope: {
+    label: 'Board-Bereich',
+    site: 'Ganzes System',
+    tenant: 'Mandant',
+    org: 'Organisation',
+    user: 'Benutzer',
+    allTenants: 'Alle Mandanten',
+    allOrgs: 'Alle Organisationen',
+    tenantLocked: 'Dieser Mandant',
+    ownerPlaceholder: 'Benutzernamen eingeben (owner_user)…',
+    summarySite: 'Ganzes System (alle Mandanten)',
+  },
+  // Aktionsleiste der Benutzersicht: „Vollständige Info" (drei Einträge).
+  ownerBar: {
+    target: 'Zielbenutzer',
+    profile: 'Nutzungsprofil',
+    requests: 'Anfragenliste',
+    config: 'Konfiguration',
+  },
   metric: {
     totalSessions: 'Sitzungen gesamt',
     avgTokens: 'Durchschnittliche Token-Anzahl',

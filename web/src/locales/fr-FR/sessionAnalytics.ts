@@ -38,6 +38,26 @@ export default {
     viewAllUsers: 'Voir tous les utilisateurs',
     viewAllModels: "Voir tous les modèles",
   },
+  // Sélecteur de portée du tableau multi-niveaux (cycle 2026-12-02).
+  scope: {
+    label: 'Portée du tableau',
+    site: 'Tout le site',
+    tenant: 'Client',
+    org: 'Organisation',
+    user: 'Utilisateur',
+    allTenants: 'Tous les clients',
+    allOrgs: 'Toutes les organisations',
+    tenantLocked: 'Ce client',
+    ownerPlaceholder: "Saisir le nom d'utilisateur (owner_user)…",
+    summarySite: 'Tout le site (tous les clients)',
+  },
+  // Barre d'actions de la vue utilisateur : trio « profil complet ».
+  ownerBar: {
+    target: 'Utilisateur cible',
+    profile: "Profil d'utilisation",
+    requests: 'Liste des requêtes',
+    config: 'Paramétrage',
+  },
   metric: {
     totalSessions: 'Nombre total de sessions',
     avgTokens: 'Nombre moyen de tokens',

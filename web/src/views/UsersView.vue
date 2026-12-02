@@ -22,8 +22,19 @@ import DataTable from '../components/ui/DataTable.vue'
 import BarCell from '../components/ui/BarCell.vue'
 import UserDetailDrawer from '../components/UserDetailDrawer.vue'
 import type { DrawerUser } from '../components/UserDetailDrawer.vue'
+import { useRouter } from 'vue-router'
 
 const { t } = useI18n()
+const router = useRouter()
+
+/** 用户全量信息入口（2026-12-02 用户综合信息轮）：跳多级看板的用户级视图
+ *  （用量 + 会话分析 + 配置入口一体）。owner 用 username（会话/画像域的键）。 */
+function openFullProfile(u: Pick<User, 'username' | 'tenant_id'>) {
+  void router.push({
+    path: '/admin/session-analytics/users/overview',
+    query: { owner: u.username, tenant_id: u.tenant_id },
+  })
+}
 
 
 const readOnly = computed(() => isReadOnlyMode())
@@ -48,6 +59,26 @@ function roleOptionsForTenant(tenantId: string): string[] {
   return tenantId === DEFAULT_TENANT_CODE
     ? [ROLE_SUPER_ADMIN, ROLE_TENANT_ADMIN, ROLE_USER]
     : [ROLE_TENANT_ADMIN, ROLE_USER]
+}
+
+// ── 授予层级链（2026-12-02 用户综合信息轮，owner 诉求②）──────────────
+// 「只能给用户授予它之下的角色」：super_admin→可授 tenant_admin/user；
+// tenant_admin→只可授 user。与后端 ValidateRoleGrant / grantableRolesForActor
+// （admin/users.go）一条判据两个出口 —— 这里是提示层，真闸在服务端。
+const ACTOR = store.userInfo
+function grantableRolesForActor(actorRole: string | undefined): string[] {
+  switch (actorRole) {
+    case ROLE_SUPER_ADMIN: return [ROLE_TENANT_ADMIN, ROLE_USER]
+    case ROLE_TENANT_ADMIN: return [ROLE_USER]
+    default: return []
+  }
+}
+const actorGrantable = computed(() => grantableRolesForActor(ACTOR?.role))
+
+/** 租户闭集 ∩ 授予层级链（变更角色下拉同口径）。 */
+function grantableOptionsForTarget(target: { tenant_id: string; role: string }): string[] {
+  const tenantSet = roleOptionsForTenant(target.tenant_id)
+  return tenantSet.filter((r) => r !== target.role && actorGrantable.value.includes(r))
 }
 
 interface User {
@@ -242,13 +273,17 @@ const form = ref({
   role: 'tenant_admin',
 })
 
-// 建号时的角色下拉：按**所选租户**收敛（非 default 租户不给「超级管理员」）。
-const createRoleOptions = computed(() => roleOptionsForTenant(form.value.tenant_id))
+// 建号时的角色下拉：按**所选租户**收敛（非 default 租户不给「超级管理员」）
+// ∧ 授予层级链收敛（不能建 ≥ 自己的角色 —— tenant_admin 只能建 user）。
+const createRoleOptions = computed(() =>
+  roleOptionsForTenant(form.value.tenant_id).filter((r) => actorGrantable.value.includes(r)),
+)
 // 切租户后若当前角色在新租户不可用 ⇒ 立刻回落，
 // 否则表单会带着一个后端必然拒绝的角色提交。
 watch(() => form.value.tenant_id, () => {
   if (!createRoleOptions.value.includes(form.value.role)) {
-    form.value.role = ROLE_TENANT_ADMIN
+    // 层级链内可用的最高档回落：super_admin→tenant_admin；tenant_admin→user。
+    form.value.role = actorGrantable.value.includes(ROLE_TENANT_ADMIN) ? ROLE_TENANT_ADMIN : ROLE_USER
   }
 })
 
@@ -259,11 +294,16 @@ const showRoleModal = ref(false)
 const roleTarget = ref<User | null>(null)
 const roleDraft = ref<string>(ROLE_TENANT_ADMIN)
 const roleSaving = ref(false)
-const roleOptions = computed(() => roleOptionsForTenant(roleTarget.value?.tenant_id ?? DEFAULT_TENANT_CODE))
+// 变更角色下拉：租户闭集 ∩ 授予层级链（不能授 ≥ 自己的角色，同请求 2026-12-02）。
+const roleOptions = computed(() => grantableOptionsForTarget(roleTarget.value ?? { tenant_id: DEFAULT_TENANT_CODE, role: '' }))
 
 function openRoleModal(u: User) {
   roleTarget.value = u
-  roleDraft.value = u.role
+  // 草稿初值 = 目标当前角色；若它不在（层级链 ∩ 租户闭集）下拉里
+  //（例如 tenant_admin 打开另一个 tenant_admin 的变更框，同级不可授）
+  // ⇒ 回落到下拉首档，避免「打开就带着一个必被后端 403 的值」。
+  const options = grantableOptionsForTarget(u)
+  roleDraft.value = options.includes(u.role) ? u.role : (options[0] ?? u.role)
   showRoleModal.value = true
 }
 
@@ -524,6 +564,8 @@ onMounted(() => { load(); loadTenants() })
           </td>
           <td @click.stop>
             <button class="btn btn-ghost btn-sm" @click="openDetail(u)">{{ t('users.action.detail', $t('common.button.detail')) }}</button>
+            <!-- 用户全量信息（2026-12-02 用户综合信息轮）：跳多级看板用户级视图。 -->
+            <button class="btn btn-ghost btn-sm" data-testid="user-full-profile-btn" @click="openFullProfile(u)">{{ t('users.action.fullProfile') }}</button>
             <button v-if="canChangeRoles" class="btn btn-ghost btn-sm" data-testid="user-change-role-btn" @click="openRoleModal(u)">{{ t('users.action.changeRole') }}</button>
             <button v-if="canResetPasswords" class="btn btn-ghost btn-sm" @click="resetPwdUser = u; newPwd = ''; resetConfirmPwd = ''">{{ t('users.action.resetPassword') }}</button>
             <button v-if="canDeleteUsers && u.id !== store.userInfo?.id" class="btn btn-ghost btn-sm" style="color:var(--danger)" @click="handleDelete(u)">{{ t('users.action.delete') }}</button>

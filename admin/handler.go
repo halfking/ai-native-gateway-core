@@ -134,6 +134,10 @@ type Handler struct {
 	// orgPolicyDB 是 org/user 级模型策略 + org/user 钱包读写路径的窄注入面
 	//（2026-11-27 三级配额制轮）：nil ⇒ h.db。作用见 orgPolicyDB 注释。
 	orgPolicyDB orgPolicyDB
+	// myProfileDB 是「用户综合信息只读自查」端点（GET /api/my/profile，
+	// 2026-12-02 用户综合信息轮）的窄注入面：nil ⇒ h.db。
+	// 作用：让「载荷三段俱全」与「无写路径」两条判据能在单测里被钉住。
+	myProfileDB myProfileDB
 	// keyCreateDB 是 createKey 的落库查询面（★ 2026-11-23 211 建 key 全量 500 回归
 	// 根修 ★）：nil ⇒ h.db（keyCreateQuerier）。db 字段是具体 *pgxpool.Pool，单测里
 	// 注入不了 pgxmock ⇒ 此前建 key 的测试都停在 DB 面之前 ⇒ 「落库语句引用了未应用
@@ -1204,12 +1208,15 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/auth/app-entry", admin(h.handleAppEntry))
 	mux.HandleFunc("/api/auth/change-password", admin(h.handleChangePassword))
 	mux.HandleFunc("/api/users", admin(h.handleUsers))
-	
+
 	// 用户级端点（2026-11-26 数据权限审计轮实施）
 	// 普通用户可访问自己的数据，admin 可看本租户/全平台
 	mux.HandleFunc("/api/sessions/my", admin(h.handleMySessions))
 	mux.HandleFunc("/api/usage/my", admin(h.handleMyUsage))
-	
+	// 用户综合信息只读自查（2026-12-02 用户综合信息轮）：钱包 + 模型策略 +
+	// 用量摘要 + 组织归属，本人一行；无写路径（配置变更走 /users 管理面）。
+	mux.HandleFunc("/api/my/profile", admin(h.handleMyProfile))
+
 	mux.HandleFunc("/api/admin/audit-logs", h.superAdmin(h.handleListAuditLogs))
 	mux.HandleFunc("/api/admin/format-anomaly-summary", h.superAdmin(h.handleFormatAnomalySummary))
 	// P1-4：ASM 影子对账报表转发（internal/shadow report；ASM_INTERNAL_ENDPOINT 未配 ⇒ 503）。

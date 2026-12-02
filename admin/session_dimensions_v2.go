@@ -39,7 +39,7 @@ func (h *Handler) handleSessionDimensionV2(w http.ResponseWriter, r *http.Reques
 	now := time.Now()
 	r = sessionAnalyticsWithDefaultDates(r, now)
 	q := r.URL.Query()
-	scope, ok := prepareSessionRankingScope(w, r)
+	scope, ok := prepareSessionRankingScope(w, r, h.db)
 	if !ok {
 		return
 	}
