@@ -260,7 +260,7 @@ const routes: RouteRecordRaw[] = [
     meta: { titleKey: 'annotations.title', requiresAuth: true },
   },
   // 审批队列（运行中的审批**实例**，只读）。
-  // ★ admin 档：cmd/gateway/main.go:7384-7385 两条注册都是 wrapAdmin(...)
+  // ★ admin 档：cmd/gateway/main.go:7384-7385 两条注册都是 `wrapAdmin`(...)
   //   ⇒ tenant_admin 可用 ⇒ 抽屉席**不设** requiresRole。
   // ★ 与 /approval-config（配置）、/approval-rules（审批人与规则）不重叠：
   //   那两页答「该问谁 / 什么条件下拦」，本页答「现在有几条在等」。

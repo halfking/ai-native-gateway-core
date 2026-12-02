@@ -243,7 +243,7 @@ export function fetchRoutingFeatured(
   )
 }
 
-/** ★ **superAdmin 档**（`admin/handler.go:1215`）。 */
+/** ★ **`superAdmin` 档**（`admin/handler.go:1215`）。 */
 export function fetchRoutingScoringWeights(
   options?: RequestOptions,
 ): Promise<RoutingScoringWeights> {
