@@ -28,6 +28,8 @@
 #	C4 ★ 量具自检：★ 归档工具与它的 selftest 入口都在
 #	C5 ★ ★ 「归档车道可用性门」**也在**这条 recipe 里（★ L273 轮新增 ★）
 #	    ⇒ ★ 否则那道门**在 CI 上永远轮不到跑**（★ 正是本门自己判的那个病 ★）★★
+#	C6 ★ ★ 「段头形态归属门」**也在**这条 recipe 里（★ L287 轮新增 ★）
+#	    ⇒ ★ 同理 ★ ⇒ ★ 那道门**也在**载体链路上 ★★
 #
 # # 为什么值得单独做一道门（★ 与既有判据的关系 ★）
 #
@@ -129,6 +131,16 @@ elif printf '%s' "$RECIPE" | grep -q "archive_tool_liveness_test\.sh"; then
   ok "C5：★ $TARGET 的 recipe 里**确实跑着** 归档车道可用性门 ★"
 else
   bad "C5：★ $TARGET 的 recipe 里**没有**跑 归档车道可用性门 ⇒ ★ ⇒ ★ 那道门在 CI 上**永远轮不到跑** ★"
+fi
+
+# ── C6：★ 「段头形态归属门」**也在**这条 recipe 里（★ L287 轮新增 ★）──
+# ★ ⇒ ★ 否则那道门**在 CI 上永远轮不到跑**（★ 沿本门自己判的 C2 那个病 ★）★★
+if [[ -z "$RECIPE" ]]; then
+  bad "C6：★ Makefile 里**读不到** $TARGET 的 recipe ⇒ ★ 量具失效 ★"
+elif printf '%s' "$RECIPE" | grep -q "archive_tool_forms_test\.sh"; then
+  ok "C6：★ $TARGET 的 recipe 里**确实跑着** 段头形态归属门 ★"
+else
+  bad "C6：★ $TARGET 的 recipe 里**没有**跑 段头形态归属门 ⇒ ⇒ ★ 那道门在 CI 上**永远轮不到跑** ★"
 fi
 
 printf '\n★ 归档工具 CI 接线门：PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
