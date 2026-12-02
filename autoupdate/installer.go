@@ -691,10 +691,18 @@ func (i *Installer) verifyServiceUnitExists(ctx context.Context, serviceName str
 	cmd := exec.CommandContext(ctx, "systemctl", "show", "-p", "LoadState", "--value", serviceName)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("cannot verify systemd unit %s: %w, output: %s",
-			serviceName, err, string(output))
+		// systemd <231（如 CentOS 7 的 219）不支持 --value ⇒ 回退老语法：
+		// `systemctl show -p LoadState` 输出形如 "LoadState=loaded"。
+		// 回退仅针对「systemctl 认识 --value 与否」——其他错误照常报故障。
+		fallback := exec.CommandContext(ctx, "systemctl", "show", "-p", "LoadState", serviceName)
+		out2, err2 := fallback.CombinedOutput()
+		if err2 != nil {
+			return fmt.Errorf("cannot verify systemd unit %s: %w, output: %s",
+				serviceName, err, string(output))
+		}
+		output = out2
 	}
-	state := strings.TrimSpace(string(output))
+	state := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(output)), "LoadState="))
 	if state != "loaded" {
 		return fmt.Errorf("systemd unit %s is not loaded (LoadState=%q) — refusing to report a restart that cannot happen",
 			serviceName, state)
