@@ -297,15 +297,15 @@ export const NAV_GROUPS: NavGroup[] = [
       { path: '/request-logs', labelKey: 'nav.item.requestLogs', icon: '📋', userFacing: true },
       { path: '/dispatch/waterfall', labelKey: 'nav.item.dispatchWaterfall', icon: '📊', platformOps: true, hideForTenant: true, management: true },
       { path: '/admin/turns', labelKey: 'nav.item.turns', icon: '🔄', super: true, hideForTenant: true, management: true },
-      // 2026-10-01 R85-C P1：会话聚合观测「可交付未交付」——
-      // cmd/gateway/main.go:6901-6906 的 /api/admin/session-analytics 三端点
-      // 与真库 session_dim（121 万行）均已就绪，但本组原先没有任何入口挂载，
-      // 导致 router.ts:257-258 的 /admin/session-analytics/users 与
-      // /users/:owner 成为硬孤儿路由（只能手敲 URL）。
-      // 挂载列表页即让整族可达：/clients/:id 与 /tasks/:id 是其子路由，
-      // 由 UserProfileListView / UserProfileView 内部跳转。
-      // ★ 2026-11-27：本项（会话分析中心）从非管理员菜单隐藏（management）。
-      { path: '/admin/session-analytics/users', labelKey: 'nav.item.sessionAnalytics', icon: '📊', management: true },
+      // ★ 2026-12-02 会话分析弹窗选择器轮（owner 指令）：「会话分析中心」
+      //   (/admin/session-analytics/users，列表页) 菜单项**移除** —— 对应页面
+      //   没有意义（owner 原话），整合页是唯一入口；路由与页面保留（直链可达，
+      //   用户画像列表页能力未下线），只删菜单宣传。⇒ navCounts 71→70（本轮
+      //   同步锁文件）；/admin/session-analytics/users 成为「无菜单孤儿」，
+      //   navCoverage 的 KNOWN_ORPHANS 已登记（理由：路由保留、入口归一）。
+      // 2026-10-01 R85-C P1 历史注（保留）：cmd/gateway/main.go 的
+      // /api/admin/session-analytics 三端点与真库 session_dim 就绪后，列表页
+      // 曾由本项挂载让整族可达 —— 该使命 2026-11-23 起由整合页承担。
       // ★ 2026-11-23 L14 轮：★ 整合页（★ 上游 95e44dc15 新增的「Dashboard 会话统计
       // ＋ Top10 用户排行」）另立菜单项 ⇒ ★ 它原先**没有**任何菜单入口
       // （★ 上游只把本 URL 从列表页改指过去 ⇒ ★ 导航能到、★ 但代价是列表页能力消失）。
@@ -313,6 +313,10 @@ export const NAV_GROUPS: NavGroup[] = [
       // ⇒ ★ **不新增任何 i18n 键**。
       // ★ 2026-11-27（owner 指令）：本项对非管理员**保留**且更名「我的会话」
       //   （zh-CN 词条本轮更新；其余语种同键同步）。
+      // ★ 2026-12-02 会话分析弹窗选择器轮（owner 指令）：本项更名「会话分析」
+      //   —— 菜单名 = 页面名（页面标题 sessionAnalytics.title 本就是「会话分析」
+      //   一族）；组织与用户的选择交互走弹窗控件（SaScopePickerDialog），
+      //   确认后回填过滤。
       { path: '/admin/session-analytics/users/overview', labelKey: 'nav.item.sessionAnalyticsUsers', icon: '📈' },
       // T9 — 请求注册表 + 连接注册台（mock stage）
       { path: '/admin/request-registry', labelKey: 'nav.item.requestRegistry', icon: '📑', super: true, hideForTenant: true, management: true },

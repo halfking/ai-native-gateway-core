@@ -36,6 +36,12 @@ export interface SessionAnalyticsScope {
    * user 传了会被 403（后端 prepareSessionRankingScope 三档闸）。空/缺省 = 不收窄。
    */
   org_id?: string
+  /**
+   * 用户收窄（2026-12-02 会话分析弹窗选择器轮）：owner_user。仅管理员可传
+   * （弹窗选人回填）—— user 档传了会被 403（它的 owner 恒由 JWT 注入本人）。
+   * 四个排行端点都按 $4 谓词收窄。空/缺省 = 不收窄（租户全量）。
+   */
+  owner?: string
 }
 
 export type SortOrder = 'asc' | 'desc'
@@ -459,6 +465,7 @@ export function getUserRanking(
     `${BASE}/v2/user-ranking${query({
       tenant_id: params.tenant_id,
       org_id: params.org_id,
+      owner: params.owner,
       start_date: params.start_date,
       end_date: params.end_date,
       project: params.project,
@@ -546,6 +553,8 @@ export function getAgentRanking(
     'GET',
     `${BASE}/v2/agent-ranking${query({
       tenant_id: params.tenant_id,
+      org_id: params.org_id,
+      owner: params.owner,
       start_date: params.start_date,
       end_date: params.end_date,
       sort_by: params.sort_by,
@@ -565,6 +574,8 @@ export function getModelRanking(
     'GET',
     `${BASE}/v2/model-ranking${query({
       tenant_id: params.tenant_id,
+      org_id: params.org_id,
+      owner: params.owner,
       start_date: params.start_date,
       end_date: params.end_date,
       sort_by: params.sort_by,
@@ -586,6 +597,8 @@ export function getProviderRanking(
     'GET',
     `${BASE}/v2/provider-ranking${query({
       tenant_id: params.tenant_id,
+      org_id: params.org_id,
+      owner: params.owner,
       start_date: params.start_date,
       end_date: params.end_date,
       sort_by: params.sort_by,
@@ -605,6 +618,8 @@ export function getTaskRanking(
     'GET',
     `${BASE}/v2/task-ranking${query({
       tenant_id: params.tenant_id,
+      org_id: params.org_id,
+      owner: params.owner,
       start_date: params.start_date,
       end_date: params.end_date,
       sort_by: params.sort_by,

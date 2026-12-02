@@ -51,6 +51,16 @@ export default {
     tenantLocked: '本租戶',
     ownerPlaceholder: '輸入使用者名稱（owner_user）…',
     summarySite: '全站（所有租戶）',
+    pickerTitle: '選擇看板範圍',
+    pickerHint: '逐層選擇組織與使用者，確認後按所選範圍過濾看板資料。',
+    ownerSearchPlaceholder: '搜尋使用者名稱 / 顯示名稱 / 信箱…',
+    allUsers: '全部使用者',
+    noOrgs: '該租戶下暫無組織',
+    noUsers: '沒有符合的使用者',
+    loadFailed: '清單載入失敗，可重試',
+    scopeOrgLabel: '組織',
+    scopeUserLabel: '使用者',
+    backfill: '確認',
   },
   // 使用者級視圖操作條：「全量資訊」三入口。
   ownerBar: {

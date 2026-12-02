@@ -50,6 +50,16 @@ export default {
     tenantLocked: '自テナント',
     ownerPlaceholder: 'ユーザー名（owner_user）を入力…',
     summarySite: 'サイト全体（全テナント）',
+    pickerTitle: 'ボード範囲を選択',
+    pickerHint: '組織とユーザーを段階的に選択し、確定後に選択範囲でボードを絞り込みます。',
+    ownerSearchPlaceholder: 'ユーザー名 / 表示名 / メールで検索…',
+    allUsers: 'すべてのユーザー',
+    noOrgs: 'このテナントに組織がありません',
+    noUsers: '一致するユーザーがいません',
+    loadFailed: '一覧の読み込みに失敗しました。再試行できます',
+    scopeOrgLabel: '組織',
+    scopeUserLabel: 'ユーザー',
+    backfill: '確定',
   },
   // ユーザーレベルビューのアクションバー：「全量情報」三入口。
   ownerBar: {
