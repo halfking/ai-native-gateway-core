@@ -31,7 +31,7 @@
 // (3) ★★★ **`accuracy_percent` 的 0 与「无意义」在值上不可分**
 //      ⇒ `total_annotations === 0` 时那个百分数不算数。
 //
-// (4) ★★★ **`strategy` 是条件键**：只在非 recent 时下发（admin/handler.go:225-227）
+// (4) ★★★ **`strategy` 是条件键**：只在非 recent 时下发（admin/annotation_handler.go:225-227）
 //      ⇒ 键缺失 = recent，不是「策略未知」。
 //      而 **first-turn 端点根本没有 strategy 键** —— 两个端点别串。
 
