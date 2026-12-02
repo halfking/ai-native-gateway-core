@@ -53,6 +53,36 @@ type CatalogEntry struct {
 	ModelsEndpointTemplate string
 }
 
+// Capabilities 是 `provider_catalog.capabilities` 的结构化形态。
+//
+// ★ 一份实现（★ `ParseCapabilities` ★）⇒ ★ 目录加载（★ `LoadCatalog` ★）与
+// admin 建本地供应商（★ `admin/providers.go` ★）读 `default_port` 的口径
+// **不会分叉** ★
+type Capabilities struct {
+	// HostingType 是运行时种类（★ 与探测结果对接的键 ★）。
+	HostingType string `json:"hosting_type"`
+	// DefaultPort 是该本地类型的默认端口。
+	DefaultPort int `json:"default_port"`
+	// StartHint 是人读的启动提示。
+	StartHint string `json:"start_hint"`
+}
+
+// ParseCapabilities 解析 `provider_catalog.capabilities` 的 JSON 文本。
+//
+// ★ 解析失败 ⇒ 返回**零值**（★ 不 panic、★ 不猜 ★）⇒ ★ 调用方据此拒绝而不是写入
+// 一个来路不明的地址 ★
+func ParseCapabilities(raw string) Capabilities {
+	var c Capabilities
+	if strings.TrimSpace(raw) == "" {
+		return c
+	}
+	if err := json.Unmarshal([]byte(raw), &c); err != nil {
+		return Capabilities{}
+	}
+	c.HostingType = strings.TrimSpace(strings.ToLower(c.HostingType))
+	return c
+}
+
 // Catalog 是本地目录的一个快照。
 type Catalog struct {
 	entries       []CatalogEntry
@@ -93,18 +123,10 @@ func LoadCatalog(ctx context.Context, db Querier) (*Catalog, error) {
 		if err := rows.Scan(&e.Code, &e.DisplayName, &e.Protocol, &e.ModelsEndpointTemplate, &capsRaw); err != nil {
 			return nil, fmt.Errorf("localservice: scan local catalog: %w", err)
 		}
-		var caps struct {
-			HostingType string `json:"hosting_type"`
-			DefaultPort int    `json:"default_port"`
-			StartHint   string `json:"start_hint"`
-		}
-		if capsRaw != "" {
-			if err := json.Unmarshal([]byte(capsRaw), &caps); err == nil {
-				e.HostingType = strings.TrimSpace(strings.ToLower(caps.HostingType))
-				e.DefaultPort = caps.DefaultPort
-				e.StartHint = caps.StartHint
-			}
-		}
+		caps := ParseCapabilities(capsRaw)
+		e.HostingType = caps.HostingType
+		e.DefaultPort = caps.DefaultPort
+		e.StartHint = caps.StartHint
 		if e.ModelsEndpointTemplate == "" {
 			continue
 		}
