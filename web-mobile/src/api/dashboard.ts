@@ -31,17 +31,17 @@ import { req, type RequestOptions } from './client'
  */
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * 共用信封（types.go:42-72，逐字照抄 struct tag）
+ * 共用信封（admin/dashboardapi/types.go:42-72，逐字照抄 struct tag）
  * ═════════════════════════════════════════════════════════════════════════ */
 
-/** error（types.go:52-56）。`details` 有 omitempty。 */
+/** error（admin/dashboardapi/types.go:52-56）。`details` 有 omitempty。 */
 export interface DashboardErrorInfo {
   code: string
   message: string
   details?: string
 }
 
-/** metadata（types.go:59-72）。★ `generated_at` **没有** omitempty ⇒ 必在。 */
+/** metadata（admin/dashboardapi/types.go:59-72）。★ `generated_at` **没有** omitempty ⇒ 必在。 */
 export interface DashboardMetadata {
   total?: number
   page?: number
@@ -145,7 +145,7 @@ export function dashboardDegradedWithoutMissingView(env: DashboardEnvelope<unkno
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * 查询参数（types.go:119-148，逐字照抄 ParseQueryParams）
+ * 查询参数（admin/dashboardapi/types.go:119-148，逐字照抄 ParseQueryParams）
  * ═════════════════════════════════════════════════════════════════════════ */
 
 /** ★★ 全部越界都是**静默回落**，没有一条会 400。 */
