@@ -141,27 +141,23 @@ func runScan(args []string) {
 
 // runStart 拉起一个本地运行时（宿主侧执行）。
 func runStart(args []string) {
-	fs := flag.NewFlagSet("start", flag.ExitOnError)
-	port := fs.Int("port", 0, "监听端口（0＝运行时默认端口）")
-	host := fs.String("host", "127.0.0.1", "监听地址")
-	_ = fs.Parse(args)
-
-	kind := ""
-	if fs.NArg() > 0 {
-		kind = strings.TrimSpace(fs.Arg(0))
-	}
-	if kind == "" {
-		fmt.Fprintln(os.Stderr, "用法：localctl start <kind> [--port N]")
+	// ★ 用 parseStartArgs（★ 而不是就地 fs.Parse ★）：★ flag 包在遇到第一个
+	//   位置参数处就停止解析 ⇒ ★ 「子命令名在前、flag 在后」会**静默丢掉**
+	//   所有 flag（★ 2026-12-02 第 168 轮实测：★ `--port 11435` 没生效 ★）★
+	sa, perr := parseStartArgs(args)
+	if perr != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", perr)
 		os.Exit(2)
 	}
+	kind := sa.Kind
 	rt, ok := localservice.RuntimeByKind(kind)
 	if !ok {
 		fmt.Fprintf(os.Stderr, "未知运行时 %q（已知：%s）\n", kind, knownKinds())
 		os.Exit(2)
 	}
 	res, err := localservice.Start(context.Background(), rt, localservice.StartOptions{
-		Host: *host,
-		Port: *port,
+		Host: sa.Host,
+		Port: sa.Port,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "启动失败：%v\n", err)
