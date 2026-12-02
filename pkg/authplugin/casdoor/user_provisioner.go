@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	casdoorsdk "github.com/casdoor/casdoor-go-sdk/casdoorsdk"
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -35,12 +36,21 @@ import (
 //
 //	撞上存量 native 用户时**报错拒登**而不是静默改名——静默改名会让审计
 //	主体与 casdoor 侧对不上，且两次登录可能物化出两行。
+//
+// ★ 组织映射（2026-12-02 新增）：通过 OrgMapper 将 Casdoor 用户字段
+//
+//	（Affiliation/Tag/Type）映射到本地业务组织（organizations），登录时
+//	自动设置 users.org_id。映射失败时 fail-open（放行登录但不设置 org_id）。
 type userProvisioner struct {
-	idMapper *IDMapper
+	idMapper  *IDMapper
+	orgMapper *OrgMapper // nil = 禁用组织映射
 }
 
-func newUserProvisioner(idMapper *IDMapper) *userProvisioner {
-	return &userProvisioner{idMapper: idMapper}
+func newUserProvisioner(idMapper *IDMapper, orgMapper *OrgMapper) *userProvisioner {
+	return &userProvisioner{
+		idMapper:  idMapper,
+		orgMapper: orgMapper,
+	}
 }
 
 // ErrUsernameConflict 表示 casdoor 用户名与存量本地用户名冲突，拒绝物化。
@@ -50,12 +60,16 @@ var ErrUsernameConflict = errors.New("casdoor: username already exists in local 
 //
 // 流程：
 //  1. MapOrCreate 落/取 auth_id_mapping 行（provider=casdoor）；
-//  2. 读 metadata.users_id —— 已物化 ⇒ 直接返回（并顺带同步展示名/邮箱进
+//  2. 读 metadata.users_id —— 已物化 ⇒ 直接返回（并顺带同步展示名/邮箱/组织进
 //     users 行，保持两边基本信息不漂）；
-//  3. 未物化 ⇒ INSERT users（随机 bcrypt 串）+ 回写 metadata.users_id。
+//  3. 未物化 ⇒ INSERT users（随机 bcrypt 串 + 组织映射）+ 回写 metadata.users_id。
+//
+// ★ 组织映射（2026-12-02）：若 orgMapper 已配置，调用 MapUserToOrg 获取
+//   org_id 并设置到 users 行。映射失败时 fail-open（不设置 org_id，不阻登录）。
 func (p *userProvisioner) ensureLocalUser(
 	ctx context.Context,
 	db DB,
+	casdoorUser interface{}, // *casdoorsdk.User，用于组织映射
 	externalID, tenantID, username, displayName, email string,
 ) (int, error) {
 	if db == nil {
@@ -77,7 +91,9 @@ func (p *userProvisioner) ensureLocalUser(
 	}
 	if ok {
 		// 已物化：同步基本信息（best-effort，失败不挡登录）。
-		syncProvisionedUserProfile(ctx, db, localID, displayName, email)
+		// 同时同步组织映射（如果启用）。
+		orgID := p.resolveOrgID(ctx, db, casdoorUser, tenantID)
+		syncProvisionedUserProfile(ctx, db, localID, displayName, email, orgID)
 		return localID, nil
 	}
 
@@ -93,12 +109,15 @@ func (p *userProvisioner) ensureLocalUser(
 		return 0, fmt.Errorf("casdoor provision: bcrypt: %w", err)
 	}
 
+	// ── 组织映射（如果启用）──────────────────────────────────────
+	orgID := p.resolveOrgID(ctx, db, casdoorUser, tenantID)
+
 	var newID int
 	err = db.QueryRow(ctx, `
-		INSERT INTO users (tenant_id, username, password_hash, display_name, email, role, enabled, must_change_password)
-		VALUES ($1, $2, $3, $4, $5, 'user', TRUE, FALSE)
+		INSERT INTO users (tenant_id, username, password_hash, display_name, email, role, enabled, must_change_password, org_id)
+		VALUES ($1, $2, $3, $4, $5, 'user', TRUE, FALSE, $6)
 		RETURNING id
-	`, tenantID, username, string(hash), displayName, email).Scan(&newID)
+	`, tenantID, username, string(hash), displayName, email, nullableInt(orgID)).Scan(&newID)
 	if err != nil {
 		// 23505 = unique_violation：users.username UNIQUE 撞上存量行。
 		// fail-closed：让登录失败并留下可判读的错误，而不是静默改名。
@@ -200,13 +219,23 @@ func writeProvisionedUserID(ctx context.Context, db DB, mappingID, userID int) e
 	return nil
 }
 
-// syncProvisionedUserProfile 同步展示名/邮箱到已物化的 users 行。
+// syncProvisionedUserProfile 同步展示名/邮箱/组织到已物化的 users 行。
 // best-effort：失败只记日志（基本信息滞后一拍可接受，不该挡登录）。
-func syncProvisionedUserProfile(ctx context.Context, db DB, localID int, displayName, email string) {
+//
+// ★ 2026-12-02：新增 org_id 同步（组织映射启用时，每次登录都会重新解析
+//   并同步最新的组织归属，确保 Casdoor 侧的变更能同步到本地）。
+func syncProvisionedUserProfile(ctx context.Context, db DB, localID int, displayName, email string, orgID int) {
 	_, err := db.Exec(ctx, `
-		UPDATE users SET display_name = $2, email = $3, updated_at = now()
-		WHERE id = $1 AND (display_name IS DISTINCT FROM $2 OR email IS DISTINCT FROM $3)
-	`, localID, displayName, email)
+		UPDATE users 
+		SET display_name = $2, 
+		    email = $3, 
+		    org_id = $4,
+		    updated_at = now()
+		WHERE id = $1 
+		  AND (display_name IS DISTINCT FROM $2 
+		       OR email IS DISTINCT FROM $3 
+		       OR org_id IS DISTINCT FROM $4)
+	`, localID, displayName, email, nullableInt(orgID))
 	if err != nil {
 		slog.Warn("casdoor: profile sync failed (non-fatal)", "users_id", localID, "error", err)
 	}
@@ -230,3 +259,45 @@ func isUniqueViolation(err error) bool {
 	}
 	return false
 }
+
+// resolveOrgID 解析 Casdoor 用户的组织 ID（如果启用了组织映射）。
+//
+// 返回：
+//   - orgID > 0：映射成功
+//   - orgID = 0：未启用映射 / 映射失败（fail-open）
+func (p *userProvisioner) resolveOrgID(ctx context.Context, db DB, casdoorUser interface{}, tenantID string) int {
+	// 未启用组织映射
+	if p.orgMapper == nil {
+		return 0
+	}
+
+	// 类型断言：casdoorUser 必须是 *casdoorsdk.User
+	user, ok := casdoorUser.(*casdoorsdk.User)
+	if !ok || user == nil {
+		slog.Warn("casdoor: cannot resolve org_id, casdoorUser is not *casdoorsdk.User",
+			"type", fmt.Sprintf("%T", casdoorUser))
+		return 0
+	}
+
+	// 调用 OrgMapper
+	orgID, err := p.orgMapper.MapUserToOrg(ctx, user, tenantID)
+	if err != nil {
+		// 映射失败：fail-open（已在 OrgMapper 内部记日志）
+		slog.Warn("casdoor: org mapping failed (fail-open)",
+			"username", user.Name,
+			"tenant_id", tenantID,
+			"error", err)
+		return 0
+	}
+
+	return orgID
+}
+
+// nullableInt 将 int 转换为可空数据库值（0 → NULL）。
+func nullableInt(v int) interface{} {
+	if v == 0 {
+		return nil
+	}
+	return v
+}
+

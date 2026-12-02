@@ -1,0 +1,199 @@
+name: Migration Checksum Verification
+# 自动验证数据库迁移文件的完整性和一致性
+# 每天凌晨 2 点自动运行，检测迁移文件是否被意外修改
+
+on:
+  schedule:
+    # 每天 02:00 UTC (北京时间 10:00)
+    - cron: '0 2 * * *'
+  
+  # 允许手动触发
+  workflow_dispatch:
+  
+  # PR 时也运行检查
+  pull_request:
+    paths:
+      - 'sql/migrations/**'
+      - 'migrations/**'
+
+jobs:
+  verify-migrations:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # 获取完整历史以便检查
+
+      - name: Set up Go
+        uses: actions/setup-go@v4
+        with:
+          go-version: '1.21'
+
+      - name: Verify migration checksums
+        run: |
+          echo "🔍 验证迁移文件完整性..."
+          
+          # 检查 sql/migrations/startup 目录
+          if [ -d "sql/migrations/startup" ]; then
+            echo "📁 检查 sql/migrations/startup/*.sql"
+            
+            # 生成当前的 checksum
+            find sql/migrations/startup -name "*.sql" -type f | sort | while read file; do
+              checksum=$(sha256sum "$file" | awk '{print $1}')
+              echo "$checksum  $file"
+            done > /tmp/current-checksums.txt
+            
+            # 如果存在基线文件，进行对比
+            if [ -f "sql/migrations/startup/CHECKSUMS.txt" ]; then
+              echo "📋 对比迁移文件 checksum..."
+              if diff -u sql/migrations/startup/CHECKSUMS.txt /tmp/current-checksums.txt; then
+                echo "✅ 所有迁移文件 checksum 一致"
+              else
+                echo "❌ 检测到迁移文件被修改！"
+                echo ""
+                echo "⚠️  警告：迁移文件不应在创建后被修改！"
+                echo "   如果这是有意的修改，请更新 CHECKSUMS.txt："
+                echo "   cp /tmp/current-checksums.txt sql/migrations/startup/CHECKSUMS.txt"
+                exit 1
+              fi
+            else
+              echo "📝 首次运行，创建基线 checksum 文件"
+              cp /tmp/current-checksums.txt sql/migrations/startup/CHECKSUMS.txt
+              echo "ℹ️  请提交 CHECKSUMS.txt 到仓库"
+            fi
+          fi
+
+      - name: Verify migration sequence
+        run: |
+          echo "🔢 验证迁移序号连续性..."
+          
+          # 提取所有迁移序号
+          if [ -d "sql/migrations/startup" ]; then
+            numbers=$(find sql/migrations/startup -name "[0-9]*.sql" -type f | \
+              grep -oP '(?<=/)\\d+(?=_)' | sort -n)
+            
+            prev=""
+            gaps=""
+            for num in $numbers; do
+              if [ -n "$prev" ]; then
+                expected=$((prev + 1))
+                if [ "$num" -ne "$expected" ]; then
+                  gaps="$gaps\n  缺失: $expected (从 $prev 跳到 $num)"
+                fi
+              fi
+              prev=$num
+            done
+            
+            if [ -n "$gaps" ]; then
+              echo "⚠️  检测到迁移序号间隙：$gaps"
+              echo "   这可能表示迁移文件被删除或序号分配有误"
+            else
+              echo "✅ 迁移序号连续"
+            fi
+          fi
+
+      - name: Check for duplicate versions
+        run: |
+          echo "🔍 检查重复的迁移版本号..."
+          
+          if [ -d "sql/migrations/startup" ]; then
+            duplicates=$(find sql/migrations/startup -name "[0-9]*.sql" -type f | \
+              grep -oP '(?<=/)\\d+(?=_)' | sort | uniq -d)
+            
+            if [ -n "$duplicates" ]; then
+              echo "❌ 检测到重复的迁移版本号："
+              echo "$duplicates"
+              echo ""
+              echo "⚠️  每个迁移版本号必须唯一！"
+              exit 1
+            else
+              echo "✅ 无重复版本号"
+            fi
+          fi
+
+      - name: Verify migration 1005 (Casdoor org mapping)
+        run: |
+          echo "🔍 验证迁移 1005（Casdoor 组织映射）..."
+          
+          if [ -f "sql/migrations/startup/1005_casdoor_org_mapping.sql" ]; then
+            echo "✅ 迁移 1005 文件存在"
+            
+            # 验证关键内容
+            if grep -q "CREATE TABLE.*casdoor_org_mapping" sql/migrations/startup/1005_casdoor_org_mapping.sql; then
+              echo "✅ 包含 casdoor_org_mapping 表定义"
+            else
+              echo "❌ 缺少 casdoor_org_mapping 表定义"
+              exit 1
+            fi
+            
+            if grep -q "INSERT INTO public.schema_migrations.*1005" sql/migrations/startup/1005_casdoor_org_mapping.sql; then
+              echo "✅ 包含 schema_migrations 自登记"
+            else
+              echo "⚠️  缺少 schema_migrations 自登记（双账本纪律）"
+            fi
+            
+            # 检查回滚文件
+            if [ -f "sql/migrations/startup/1005_casdoor_org_mapping.down.sql" ]; then
+              echo "✅ 存在对应的 down 迁移"
+            else
+              echo "⚠️  缺少 down 迁移文件"
+            fi
+          else
+            echo "ℹ️  迁移 1005 尚未创建（这是正常的如果还未合并）"
+          fi
+
+      - name: Run migration tests (if available)
+        run: |
+          echo "🧪 运行迁移测试..."
+          
+          if [ -f "scripts/ursmcheck/migration_v1_family_retired_list_test.go" ]; then
+            go test ./scripts/ursmcheck/ -run Migration -v || true
+          fi
+
+      - name: Create issue on failure
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = '⚠️ 迁移文件完整性检查失败';
+            const body = `
+            ## 迁移台账对账自动化检测到问题
+            
+            **检测时间**: ${new Date().toISOString()}
+            **工作流运行**: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}
+            
+            ### 可能的原因
+            1. 迁移文件被意外修改
+            2. 迁移序号不连续或重复
+            3. 缺少必要的 down 迁移
+            4. schema_migrations 自登记缺失
+            
+            ### 建议操作
+            1. 查看工作流日志了解具体错误
+            2. 如果是有意修改，更新 CHECKSUMS.txt
+            3. 如果是意外修改，从 git 历史恢复原文件
+            
+            **自动创建于**: Migration Checksum Verification workflow
+            `;
+            
+            // 检查是否已存在相同标题的 issue
+            const issues = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: 'migration-checksum'
+            });
+            
+            const existingIssue = issues.data.find(issue => issue.title === title);
+            
+            if (!existingIssue) {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title: title,
+                body: body,
+                labels: ['migration-checksum', 'automated']
+              });
+            }

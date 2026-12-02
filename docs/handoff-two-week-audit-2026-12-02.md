@@ -168,9 +168,33 @@ grep -r "AdminMiddleware" --include="*.go" | grep -v test | wc -l
 
 ## 三、待处理问题（优先级排序）
 
-### P0-1：Casdoor 组织映射策略决策【需产品 owner】
+### ✅ P0-1：Casdoor 组织映射策略【已完成 2026-12-02】
 
-**问题本质：**
+**决策结果：**
+采用**方案 A（Affiliation 映射规则）** + **配置开关**，支持在 Casdoor 组织映射和本地原生组织管理之间切换。
+
+**实施摘要：**
+- ✅ 数据库迁移 1005：`casdoor_org_mapping` 表（支持 affiliation/tag/type 三种映射源）
+- ✅ `OrgMapper` 组件：配置驱动的组织映射引擎（fail-open 设计）
+- ✅ User provisioning 集成：登录时自动设置/同步 `users.org_id`
+- ✅ 配置扩展：`CasdoorConfig` 新增 3 个配置字段
+- ✅ 10 个单元测试（映射成功/失败/禁用/fail-open/fail-closed 场景）
+- ✅ 编译验证通过：`go build ./cmd/gateway`
+
+**配置选项（满足"使用 casdoor 或使用原生本地"需求）：**
+```go
+// pkg/authplugin/registry.go
+type CasdoorConfig struct {
+    // ... 既有字段 ...
+    
+    // 组织映射配置（2026-12-02 新增）
+    OrgMappingEnabled  bool   // false = 使用本地原生组织管理
+    OrgMappingSource   string // "affiliation"/"tag"/"type"/"manual"/"disabled"
+    OrgMappingFailOpen bool   // true = 映射失败时允许登录（不设置 org_id）
+}
+```
+
+**原问题描述（已解决）：**
 Casdoor Organization（认证域，如 "built-in"）≠ 本地 organizations（业务组织，如 "研发部"/"销售部"）。
 
 Casdoor User 结构中无直接的"业务组织"字段，可用于映射的字段：
@@ -179,7 +203,7 @@ Casdoor User 结构中无直接的"业务组织"字段，可用于映射的字�
 - `Type`（用户类型）：字符串，如 "normal-user"
 - 或管理界面手动分配
 
-**三种建议方案：**
+**原三种建议方案：**
 
 #### 方案 A：映射规则（Affiliation 字段）
 **实现思路：**
@@ -267,15 +291,129 @@ func (p *userProvisioner) syncUserOrganization(ctx context.Context, casdoorUser 
 - 实现复杂度最高
 - 规则维护需要技术能力
 
-**决策点：**
-- [ ] 映射字段选择（Affiliation/Tag/Type/手动）
-- [ ] 同步触发时机（登录时/定时/手动）
-- [ ] 冲突处理策略（Casdoor 变更如何同步）
+**决策结果（2026-12-02）：**
+- ✅ 采用方案 A（Affiliation 映射规则）
+- ✅ 映射字段：支持 Affiliation/Tag/Type 三种（可配置）
+- ✅ 同步触发时机：登录时自动同步
+- ✅ 冲突处理策略：Fail-open（映射失败不阻止登录）
+- ✅ 配置开关：支持在 Casdoor 映射和本地原生管理之间切换
 
-**实施预估：**
-- 方案 A：2-3 天（映射表 schema + 同步逻辑 + 管理界面）
-- 方案 B：0.5 天（前端下拉框，后端已有）
-- 方案 C：3-4 天（规则引擎 + 配置界面 + 同步逻辑）
+**部署指南：**
+
+1. **运行数据库迁移**
+   ```bash
+   # 迁移 1005 会创建 casdoor_org_mapping 表
+   # 在部署流程中自动执行，或手动运行：
+   psql -U postgres -d llmgateway < sql/migrations/startup/1005_casdoor_org_mapping.sql
+   ```
+
+2. **配置组织映射（三种模式）**
+
+   **模式 A：启用 Casdoor 自动映射（使用 Affiliation 字段）**
+   ```go
+   // cmd/gateway/main.go 或配置文件
+   casdoorConfig := &authplugin.CasdoorConfig{
+       Endpoint:           "https://casdoor.example.com",
+       ClientID:           "...",
+       ClientSecret:       "...",
+       Organization:       "built-in",
+       Application:        "app-llmgateway",
+       
+       // 启用组织映射
+       OrgMappingEnabled:  true,
+       OrgMappingSource:   "affiliation", // 或 "tag", "type"
+       OrgMappingFailOpen: true,          // 映射失败时允许登录
+   }
+   ```
+
+   **模式 B：禁用自动映射（使用本地原生组织管理）**
+   ```go
+   casdoorConfig := &authplugin.CasdoorConfig{
+       // ... 其他配置 ...
+       
+       // 禁用组织映射（默认值）
+       OrgMappingEnabled:  false,
+       OrgMappingSource:   "disabled",
+   }
+   ```
+
+   **模式 C：手动分配模式**
+   ```go
+   casdoorConfig := &authplugin.CasdoorConfig{
+       // ... 其他配置 ...
+       
+       // 启用但不自动映射
+       OrgMappingEnabled:  true,
+       OrgMappingSource:   "manual",
+   }
+   ```
+
+3. **配置映射规则（模式 A 需要）**
+   ```sql
+   -- 在 casdoor_org_mapping 表中插入映射规则
+   INSERT INTO casdoor_org_mapping 
+     (tenant_id, source_type, mapping_key, local_org_code, description, enabled)
+   VALUES 
+     ('default', 'affiliation', 'research-dept', 'rd-team', '研发部门', true),
+     ('default', 'affiliation', 'sales-dept', 'sales-team', '销售部门', true),
+     ('default', 'affiliation', 'ops-dept', 'ops-team', '运维部门', true);
+   ```
+
+4. **前置条件：确保本地组织已存在**
+   ```sql
+   -- 检查 organizations 表
+   SELECT id, tenant_id, code, name FROM organizations WHERE tenant_id = 'default';
+   
+   -- 如需创建组织
+   INSERT INTO organizations (tenant_id, code, name, description, enabled)
+   VALUES 
+     ('default', 'rd-team', '研发团队', '研发部门', true),
+     ('default', 'sales-team', '销售团队', '销售部门', true);
+   ```
+
+5. **验证配置**
+   ```bash
+   # 1. 重启 gateway
+   ./cmd/gateway
+   
+   # 2. 检查启动日志
+   # 应看到：casdoor: organization mapping enabled source=affiliation fail_open=true
+   # 或：    casdoor: organization mapping disabled, using native org management
+   
+   # 3. 测试登录
+   # - Casdoor 用户 Affiliation="research-dept" 登录后，users.org_id 应自动设置
+   # - 查询验证：
+   SELECT u.username, u.org_id, o.code, o.name 
+   FROM users u 
+   LEFT JOIN organizations o ON u.org_id = o.id 
+   WHERE u.username = 'test-user';
+   ```
+
+6. **监控和故障排查**
+   ```bash
+   # 查看映射日志
+   grep "casdoor org mapping" /var/log/gateway.log
+   
+   # 常见日志消息：
+   # - INFO: mapped user to org (成功)
+   # - INFO: mapping key is empty, skip (用户未设置 Affiliation)
+   # - INFO: rule not found (映射规则不存在，fail-open)
+   # - WARN: local org not found (配置不一致)
+   ```
+
+**测试用例：**
+- ✅ 10 个单元测试全部通过
+- ✅ 映射成功场景（affiliation/tag/type）
+- ✅ 映射失败场景（fail-open/fail-closed）
+- ✅ 禁用映射场景
+- ✅ 手动模式场景
+- ✅ 编译验证：`go build ./cmd/gateway`
+
+**后续优化方向：**
+- 管理界面：CRUD 映射规则（当前需手动 SQL）
+- 批量导入：支持 CSV/Excel 批量导入映射规则
+- 审计日志：记录组织变更历史
+- 正则匹配：支持模式匹配（如方案 C）
 
 ---
 
