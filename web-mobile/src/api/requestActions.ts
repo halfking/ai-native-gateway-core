@@ -8,7 +8,7 @@ import { req, type RequestOptions } from './client'
  * 注册在 `admin/handler.go:1045` 的 `admin(...)` ⇒ **注册处确实是 admin 档**
  * （`AdminMiddleware` 只认证不检 role ⇒ tenant_admin 后端**能**读）。
  * ★★ 2026-10-14 第一百一十八批订正两件事：
- *   ① 这一行原先写的是 `handler.go:1026`（**漂移 19 行**）；
+ *   ① 这一行原先写的是 `admin/handler.go:1026`（**漂移 19 行**）；
  *   ② 结论「抽屉席**不设** `requiresRole`」**反了** —— 理由见新增的第 (8) 条：
  *      本端点**完全没有租户维度**，而它读的那个 store 的**姊妹端点有**。
  *   ⇒ 抽屉席改设 **`requiresRole: 'super_admin'`**（第三类，与批 115/117 同处置）。
@@ -95,7 +95,7 @@ import { req, type RequestOptions } from './client'
  *          （★ 本端点**不调用**它 ⇒ ★ 这就是「服务端完全没有租户维度」的根因）。
  *      · ★★ 那个 `request_id` 由 `middleware/requestid_mw.go:83-89` 生成：
  *        **16 字节 crypto/rand 的 hex**（32 字符、全局唯一）⇒ **不含任何租户信息**。
- *      · ★★★ 姊妹端点 `GET /api/admin/live-stream`（`handler.go:1033`，**同一个**
+ *      · ★★★ 姊妹端点 `GET /api/admin/live-stream`（`admin/handler.go:1033`，**同一个**
  *        `admin(...)` 包装、**同一个** `llmgw:live:actions` store）在 hub 内部算租户作用域
  *        （`live_stream_sse.go:2263-2268`：`IsTenantAdmin` ⇒ `tenantID = GetTenantID(r)`、
  *        `isSuper = false`），并在扇出时逐帧过滤（`:1875-1882`：

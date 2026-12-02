@@ -80,7 +80,7 @@ import { req, type RequestOptions } from './client'
  *      limit := queryInt(r, "limit", 200)
  *      if limit <= 0 || limit > 500 { limit = 200 }
  *      ```
- *      而 `queryInt`（`handler.go:1557-1566`）用 `strconv.Atoi`，**解析失败直接返回缺省**。
+ *      而 `queryInt`（`admin/handler.go:1557-1566`）用 `strconv.Atoi`，**解析失败直接返回缺省**。
  *      ⇒ `days=31` / `days=0` / `days=abc` / `days=" 7"` **四种写法都拿到 `days=7` 的数据**。
  *      ⇒ ★ 与批八十批的 `/storage/tables` 静默回落同款；
  *        与批七十八批 `/api/admin/probe/tasks` 的 **400** 仍是同仓两种风格。
@@ -214,7 +214,7 @@ export interface ModelIntegrityDriftParams {
 // ── fetch ───────────────────────────────────────────────────────────────────
 
 /**
- * GET `/api/admin/model-integrity/fingerprint-drift`（`handler.go:924-925` → **superAdmin 档**）。
+ * GET `/api/admin/model-integrity/fingerprint-drift`（`admin/handler.go:924-925` → **superAdmin 档**）。
  *
  * ★ `days` / `limit` 只在合法区间内才发得出去（见 (6)）⇒ 越界干脆不发，
  *   交给后端静默回落，省掉「发了才知道被改写」的一层不确定性。

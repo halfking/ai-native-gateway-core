@@ -23,7 +23,7 @@
 //     reason），也没有「合法值列表」端点 ⇒ 候选值只能从**现有规则**里取。
 //     自由输入仍允许，但 UI 优先给候选。
 //
-// 整条线是 superAdmin（handler.go:1381），导航已按 requiresRole 挡住。
+// 整条线是 superAdmin（admin/handler.go:1381），导航已按 requiresRole 挡住。
 
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useHyperPage } from '@/hyper'
