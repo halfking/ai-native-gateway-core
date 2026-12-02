@@ -76,12 +76,27 @@ func usage() {
 }
 
 // runScan 扫本机（宿主视角）并打印结果。
+//
+// ★ ★★ **档位用仓内静态真源（★ 2026-12-02 第 165 轮实测 ★）★★：
+//
+// ★ 扫描在**宿主侧**做（★ 那是本 CLI 的独立价值：★ 容器看不见本机的端口 ★）
+// ⇒ ★ 而「同一 kind 的多档」必须按**档位**归并（★ whisper.cpp 的 8081／8082
+//   是**两个供应商** ★）⇒ ★ 而档位**只能来自目录**（★ 本包不猜 ★）★★
+//
+// ★ 而本 CLI **既没有 DB 连接、★ 也没有管理面凭据** ⇒ ★ ⇒ **⇒ 它用的是**
+// **★ `localservice.StaticRuntimeTiers()`（★ 仓内静态真源 ＋ 门守着它与迁移
+// 逐条一致 ★）★★ ⇒ ⇒ ★ **⇒ 宿主侧零凭据、★ 也能按档位归并** ★★★
+//
+// ★ 而**实测**：★ 不带档位时 whisper.cpp 的 8081／8082 只报一个（★ 归并掉了
+// 高精档 ★）⇒ ★ 带档位后**两档都在** ★★
 func runScan(args []string) {
 	fs := flag.NewFlagSet("scan", flag.ExitOnError)
 	asJSON := fs.Bool("json", false, "以 JSON 输出")
 	_ = fs.Parse(args)
 
-	scanner := localservice.NewScanner(localservice.Options{})
+	scanner := localservice.NewScanner(localservice.Options{
+		Tiers: localservice.StaticRuntimeTiers(),
+	})
 	report := scanner.Scan(context.Background())
 
 	if *asJSON {
@@ -126,27 +141,23 @@ func runScan(args []string) {
 
 // runStart 拉起一个本地运行时（宿主侧执行）。
 func runStart(args []string) {
-	fs := flag.NewFlagSet("start", flag.ExitOnError)
-	port := fs.Int("port", 0, "监听端口（0＝运行时默认端口）")
-	host := fs.String("host", "127.0.0.1", "监听地址")
-	_ = fs.Parse(args)
-
-	kind := ""
-	if fs.NArg() > 0 {
-		kind = strings.TrimSpace(fs.Arg(0))
-	}
-	if kind == "" {
-		fmt.Fprintln(os.Stderr, "用法：localctl start <kind> [--port N]")
+	// ★ 用 parseStartArgs（★ 而不是就地 fs.Parse ★）：★ flag 包在遇到第一个
+	//   位置参数处就停止解析 ⇒ ★ 「子命令名在前、flag 在后」会**静默丢掉**
+	//   所有 flag（★ 2026-12-02 第 168 轮实测：★ `--port 11435` 没生效 ★）★
+	sa, perr := parseStartArgs(args)
+	if perr != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", perr)
 		os.Exit(2)
 	}
+	kind := sa.Kind
 	rt, ok := localservice.RuntimeByKind(kind)
 	if !ok {
 		fmt.Fprintf(os.Stderr, "未知运行时 %q（已知：%s）\n", kind, knownKinds())
 		os.Exit(2)
 	}
 	res, err := localservice.Start(context.Background(), rt, localservice.StartOptions{
-		Host: *host,
-		Port: *port,
+		Host: sa.Host,
+		Port: sa.Port,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "启动失败：%v\n", err)

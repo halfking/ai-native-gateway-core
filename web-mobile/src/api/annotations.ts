@@ -21,7 +21,7 @@ import { req, type RequestOptions } from './client'
  * `GetOverallStats`（annotation/stats.go:31-59）是一条**无聚合子句**的
  * `SELECT ... FROM annotation_stats`（单行汇总表）。
  * ⇒ **表里没有行时返回 `pgx.ErrNoRows`**
- * ⇒ admin/handler.go:1136-1139 直接 `writeInternalTextErr` ⇒ **HTTP 500**。
+ * ⇒ admin/annotation_handler.go:1136-1139 直接 `writeInternalTextErr` ⇒ **HTTP 500**。
  *
  * 且四个块（overall / by_provider / by_annotator / by_reason）是**串联早退**的：
  * 任一块出错整条端点就 500，客户端拿不到「部分可用」。
@@ -79,7 +79,7 @@ export interface ReasonDistribution {
   percentage: number
 }
 
-/** admin/handler.go:130-135，四个键**全部无 omitempty**。 */
+/** admin/annotation_handler.go:130-135，四个键**全部无 omitempty**。 */
 export interface AnnotationStatsResponse {
   /**
    * ★★ **指针字段**：Go 侧 `*annotation.AnnotationStats`。
@@ -174,13 +174,13 @@ export function providerAccuracyContradicts(p: ProviderAccuracy): boolean {
  * B. GET /api/admin/annotations/samples
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-/** admin/handler.go:54-62。★ `strategy` 带 omitempty ⇒ 条件键。 */
+/** admin/annotation_handler.go:54-62。★ `strategy` 带 omitempty ⇒ 条件键。 */
 export interface SamplesResponse {
   samples: AnnotationSample[]
   total: number
   /**
    * ★★ **条件键**：`resp.Strategy = strategy` 只在 `strategy != "recent"` 时写
-   * （admin/handler.go:225-227），而 recent 是默认值
+   * （admin/annotation_handler.go:225-227），而 recent 是默认值
    * ⇒ 键缺失 = recent，**不是**「策略未知」。
    */
   strategy?: string
@@ -216,7 +216,7 @@ export interface SamplesQuery {
   minConfidence?: number
   /**
    * ★ 后端是 `if maxConfidence == 0 { maxConfidence = 1.0 }`
-   *   （admin/handler.go:168-170）⇒ 填 0 会被改成 1.0。
+   *   （admin/annotation_handler.go:168-170）⇒ 填 0 会被改成 1.0。
    */
   maxConfidence?: number
   /** ★ 条件参数：`query.Has("annotated")` 才解析，`== "true"` 为真。 */
@@ -282,7 +282,7 @@ export function fetchSamples(
   options?: RequestOptions,
 ): Promise<SamplesResponse> {
   if (q?.strategy !== undefined && !samplesStrategyValid(q.strategy)) {
-    // ★ 前端先拦一道：后端会 400（admin/handler.go:198-200），
+    // ★ 前端先拦一道：后端会 400（admin/annotation_handler.go:198-200），
     //   而一个 400 的往返对用户毫无价值。
     return Promise.reject(new Error(`采样策略非法：${String(q.strategy)}`))
   }
@@ -318,7 +318,7 @@ export function samplesHasNextPage(r: SamplesResponse, size: number): boolean {
  * C. GET /api/admin/annotations/first-turn-samples
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-/** admin/handler.go:124-127。★ **没有** strategy 键。 */
+/** admin/annotation_handler.go:124-127。★ **没有** strategy 键。 */
 export interface FirstTurnSamplesResponse {
   samples: AnnotationSample[]
   total: number
