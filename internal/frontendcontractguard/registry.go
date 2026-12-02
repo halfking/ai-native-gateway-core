@@ -1635,6 +1635,98 @@ var endpointContracts = []endpointContract{
 		},
 		Note: "★ L231 轮扩面登记（★ 探针零差异 ⇒ ★ 机器判据已过 ★）★",
 	},
+	// ★★★★ **★ L303 轮扩面登记（★ 3 条 · ★ 同一分发器下的三个兄弟叶子 ★）★★★★：
+	//
+	//	★ 这三条的来历：★ L292 轮把「★ C11 的归属核对是路径盲的 ★」登记为**扩面天花板** ★
+	//	  ★ ⇒ ★ 「★ 一个多叶子分发器、★ 最多只能登记一个叶子 ★」★
+	//	  ★ ⇒ ★ 而 `handleModelIntegrity` 恰好是**四叶子**分发器 ★
+	//	  ★ ⇒ ★ 桌面端 `web/src/api/integrity.ts` 的**三条**声明因此**一直没人登记** ★
+	//
+	//	★ ★★ **★ 为什么这三条是「★ 天花板解除的实测证明 ★」★★★：
+	//
+	//	★ 这三条的 Go 来源**全部是 `handleModelIntegrity` 的兄弟叶子** ★
+	//	  ★ ⇒ ★ 而它们的路由**同属一个前缀**（★ `/api/admin/model-integrity/` ★）★
+	//	  ★ ⇒ ★ **路径盲口径**下、★ 每个叶子都被判为「★ 服务该分发器的每一条路由 ★」★
+	//	  ★ ⇒ ★ ⇒ ★ 三条**互相把对方打成假红** ⇒ ★ **实测必红** ★
+	//	  ★ ⇒ ★ ⇒ ★ 而【路径敏感口径】下、★ 每条只在自己的那条路径上被调到 ⇒ ★ 0 违规 ★★
+	//
+	//	★ ⇒ ★ **这就是「★ 扩面天花板被解除 ★」的机器读数**（★ 而不只是「★ 门还绿 ★」 ★）★★
+	//
+	//	★ ★★ **零漂移核对（★ 逐条回读 Go 源码 ★）★★：
+	//
+	//	★ **①** `handleModelIntegrityList` → `{events, count, limit, offset}`
+	//	  ★ ↔ 前端 `GetModelIntegrityResponse` ＝ `{events, count, limit, offset}` ⇒ ★ **逐字一致** ★
+	//	★ **②** `handleModelIntegritySummary` → `{summaries, count, hours}`
+	//	  ★ ↔ 前端 `GetModelIntegritySummaryResponse` ＝ `{summaries, count, hours}` ⇒ ★ **逐字一致** ★
+	//	★ **③** `handleModelIntegrityFingerprintDrift` → `{events, count, days}`
+	//	  ★ ↔ 前端 `GetModelIntegrityDriftResponse` ＝ `{events, count, days}` ⇒ ★ **逐字一致** ★
+	//
+	//	★ ⇒ ★ 而**嵌套层**（★ `ModelIntegrityRecord`／★ `ModelIntegritySummary` ★）的 json tag
+	//	  ★ 也与前端 interface **逐字一致**（★ 本轮**逐字段**核过 ★）★★
+	//
+	//	★ ★★ **★ 诚实边界（★ 三条 ★）★★：
+	//
+	//	★ **①** C9 只判**顶层键** ⇒ ★ 嵌套结构的字段漂移**门抓不到**（★ 既有局限、★ 本轮未改 ★）
+	//	★ **②** 路由是**前缀注册**（★ `mux.HandleFunc("/api/admin/model-integrity/", …)` ★）
+	//	  ★ ⇒ ★ 路由表里**没有**这三条的精确条目 ⇒ ★ C11 靠**前缀匹配**找到分发器 ★
+	//	★ **③** 桌面端第 **4** 个调用点（★ `resolveModelIntegrity` ★）用**内联类型**
+	//	  ★ `{ success: boolean; message: string }` ⇒ ★ 现有 TS 提取器只认 `export interface` ⇒ ★ **不可判定** ★
+	//	  ★ ⇒ ★ **不登记**（★ 登记它就得先把提取器扩到内联类型 ⇒ ★ 那是另一件事 ★）★★
+	{
+		ID:         "desktop-model-integrity-events",
+		FrontFile:  "web/src/api/integrity.ts",
+		FrontIface: "GetModelIntegrityResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/model-integrity/events", Method: "GET"},
+		},
+		GoSources: []goSource{{
+			File: "admin/model_integrity.go",
+			Func: "handleModelIntegrityList",
+			Note: "★ 必然[count events limit offset] ★\n" +
+				"★ ★★ **★ 本条是「★ 扩面天花板被解除 ★」的实测之一 ★★★★：★\n" +
+				"★ Go 侧它是 `handleModelIntegrity`（★ **四叶子分发器** ★）的一个叶子 ★\n" +
+				"★ ⇒ ★ 而同一分发器下的**另两个叶子**（★ summary／★ fingerprint-drift ★）也各自登记了一条 ★\n" +
+				"★ ⇒ ★ **三条同属一个分发器** ⇒ ★ 路径盲口径下**必然互相打成假红** ★\n" +
+				"★ ⇒ ★ ⇒ ★ 而路径敏感口径下**实测 0 违规** ⇒ ★ **天花板确已解除** ★★",
+		}},
+		Note: "★ L303 轮扩面登记（★ 逐条回读 Go 源码核对 ⇒ ★ **零漂移** ★）★",
+	},
+	{
+		ID:         "desktop-model-integrity-summary",
+		FrontFile:  "web/src/api/integrity.ts",
+		FrontIface: "GetModelIntegritySummaryResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/model-integrity/summary", Method: "GET"},
+		},
+		GoSources: []goSource{{
+			File: "admin/model_integrity.go",
+			Func: "handleModelIntegritySummary",
+			Note: "★ 必然[count hours summaries] ★\n" +
+				"★ ★★ **★ 本条是「★ 扩面天花板被解除 ★」的实测之二 ★★★★：★\n" +
+				"★ Go 侧它是 `handleModelIntegrity`（★ **四叶子分发器** ★）的另一个叶子 ★\n" +
+				"★ ⇒ ★ 与上一条**同属一个分发器** ⇒ ★ 路径盲口径下**必然互相打成假红** ★\n" +
+				"★ ⇒ ★ ⇒ ★ 而路径敏感口径下**实测 0 违规** ⇒ ★ **天花板确已解除** ★★",
+		}},
+		Note: "★ L303 轮扩面登记（★ 逐条回读 Go 源码核对 ⇒ ★ **零漂移** ★）★",
+	},
+	{
+		ID:         "desktop-model-integrity-drift",
+		FrontFile:  "web/src/api/integrity.ts",
+		FrontIface: "GetModelIntegrityDriftResponse",
+		Routes: []routeRef{
+			{Path: "/api/admin/model-integrity/fingerprint-drift", Method: "GET"},
+		},
+		GoSources: []goSource{{
+			File: "admin/model_integrity.go",
+			Func: "handleModelIntegrityFingerprintDrift",
+			Note: "★ 必然[count days events] ★\n" +
+				"★ ★★ **★ 本条是「★ 扩面天花板被解除 ★」的实测之三 ★★★★：★\n" +
+				"★ Go 侧它是 `handleModelIntegrity`（★ **四叶子分发器** ★）的第三个叶子 ★\n" +
+				"★ ⇒ ★ 与前两条**同属一个分发器** ⇒ ★ 路径盲口径下**必然互相打成假红** ★\n" +
+				"★ ⇒ ★ ⇒ ★ 而路径敏感口径下**实测 0 违规** ⇒ ★ **天花板确已解除** ★★",
+		}},
+		Note: "★ L303 轮扩面登记（★ 逐条回读 Go 源码核对 ⇒ ★ **零漂移** ★）★",
+	},
 	{
 		ID:         "vendors-credentials-error-detail",
 		FrontFile:  "web/src/api/vendor-credential-error.ts",
@@ -1723,6 +1815,19 @@ var endpointContracts = []endpointContract{
 	//	★   （★ 实测：★ `models-name-mapping-list` 与 `model-integrity-resolve` **当场红** ★）★★
 	//	★ ⇒ ⇒ ★ 也就是说：★ **一个多叶子分发器、★ 最多只能登记一个叶子** ★
 	//	★ ⇒ ⇒ ★ 扩面的天花板是**结构性的**、★ 而**不是偶然的** ⇒ ★ 登记为下一轮入口（★ 路径敏感归属 ★）★★
+	//
+	//	★ ★★ **★ L303 轮：★ 那个「★ 下一轮入口 ★」已兑现（★ 本段保留为撞车实录 ★）★★★：
+	//
+	//	★ **①** 修法已做：★ C11 的归属判定改成**路径敏感**（★ `sourceServesRouteScoped` ★）
+	//	  ★ ⇒ ★ 而它**复用** C9 形状层那条 `pruneFuncForPath` 裁剪机 ⇒ ★ 两条判据**同源** ★
+	//	★ **②** 扩面已做：★ `handleModelIntegrity` 下的**三个兄弟叶子**已同时登记（★ 99 → 102 ★）
+	//	  ★ ⇒ ★ 实测：★ 路径敏感口径下 **0 违规**、★ 而路径盲口径下**三条必互相打成假红** ★
+	//	  ★ ⇒ ★ ⇒ ★ **扩面天花板确已解除**（★ 机器读数、★ 而不只是「★ 门还绿 ★」 ★）★★
+	//	★ **③** 而【其余的候选】**仍未登记**（★ 如实登记为**诚实边界** ★）：
+	//	  ★ 覆盖量具实测的 **86 条**候选**已全部登记**（★ 逐条差集 0 ★）
+	//	  ★ ⇒ ★ 而剩下那些前端声明**全部**卡在**别的**结构性限制上 ★
+	//	  ★   （★ 「★ 调用点没解析全 ★」5 条／★ 「★ Go 侧键名动态写入 ★」2 条／★ 移动端 `LoginResponse` 待裁决 1 条 ★）
+	//	  ★ ⇒ ★ **它们不是「★ 路径盲 ★」造成的** ⇒ ★ **不属本轮入口** ⇒ ★ 登记为后续入口 ★★
 	{
 		ID:         "auth-login",
 		FrontFile:  "web/src/api/auth.ts",
@@ -1760,6 +1865,15 @@ var endpointContracts = []endpointContract{
 //
 // ★ ★★ **L292 轮：★ 98 → 99 ★**（★ 1 条扩面 ★）★★
 //
+// ★ ★★ **L303 轮：★ 99 → 102 ★**（★ **3 条扩面** ★）★★
+//
+//	★ 这三条的来历：★ L292 轮把「★ C11 的归属核对是路径盲的 ★」登记为**扩面天花板** ★
+//	  ★ ⇒ ★ 「★ 一个多叶子分发器、★ 最多只能登记一个叶子 ★」★
+//	  ★ ⇒ ★ 而 `handleModelIntegrity` 是**四叶子**分发器 ⇒ ★ 桌面端 `integrity.ts` 的三条声明一直没人登记 ★
+//	  ★ ⇒ ★ ⇒ ★ **路径敏感归属修好后**（★ 本轮 ★）⇒ ★ **三条同属一个分发器、★ 可同时登记** ★
+//	  ★ ⇒ ★ ⇒ ★ 实测：★ 路径敏感口径下** 0 违规**、★ 而路径盲口径下**三条必互相打成假红** ★
+//	★ ⇒ ★ **这就是「★ 扩面天花板被解除 ★」的机器读数**（★ 而不只是「★ 门还绿 ★」 ★）★★
+//
 //	★ 这条的来历：★ 路由索引的「**包装盲区**」修好之后 ★
 //	★ ⇒ ★ 仓库里那台覆盖量具（★ `probe_fieldlayer_test.go` ★）实测出
 //	★   「★ **机器判得了、★ 但没人登记** ★」的前端声明 ★
@@ -1772,7 +1886,7 @@ var endpointContracts = []endpointContract{
 //	★ ⇒ ★ **C11 的归属核对是路径盲的** ⇒ ★ 一个多叶子分发器**最多只能登记一个叶子** ★
 //	★ ⇒ ⇒ ★ 那 15 条**不登记**（★ 登记它们会把兄弟登记**打成假红** ★）★
 //	★ ⇒ ⇒ ★ 修法（★ 路径敏感归属 ★）登记为**下一轮入口** ★
-const endpointContractFloor = 99
+const endpointContractFloor = 102
 
 // tsFieldRE 匹配 TS 接口字段（★ 捕获「是否可选」★）。
 //
@@ -2238,7 +2352,7 @@ func (r *Repo) checkEndpointAttributionOfWith(cs []endpointContract, universe []
 			}
 			hit := 0
 			for _, s := range c.GoSources {
-				ok, err := r.sourceServesRoute(idx, s, matches)
+				ok, err := r.sourceServesRouteScoped(idx, s, matches, route.Path)
 				if err != nil {
 					out = append(out, Violation{CheckEndpointAttribution, s.File,
 						fmt.Sprintf("端点 %s（%s#%s）：归属核对失败：%v", c.ID, s.File, s.Func, err)})
@@ -2262,7 +2376,7 @@ func (r *Repo) checkEndpointAttributionOfWith(cs []endpointContract, universe []
 			//	★ ⇒ ⇒ ★ 而漏登记 ⇒ 形状变窄 ⇒ 前端字段判据**假阴** ★
 			//	★ ⇒ ⇒ ★ 现在按宇宙算 ⇒ ★ 漏登记的来源**会进入** `actual` ★
 			//	★ ⇒ ⇒ ★ ⇒ ★ 于是被**下面那条既有的配对判据**抓住（★ 不新增判据 ★）★★
-			actual := r.realSourcesFor(idx, universe, matches)
+			actual := r.realSourcesFor(idx, universe, matches, route.Path)
 			// ★ ★★ **配对必须与真实归属**完全相等**（★ L256 轮 ★）★★
 			if len(pairs) > 0 {
 				declared := declaredSourcesOf(pairs, route)
@@ -2350,17 +2464,18 @@ func universeSignature(universe []goSource) string {
 //
 //	★ 漏登记的来源**不在本端点的清单里** ⇒ ★ 只按清单算 ⇒ ★ **看不见** ★
 //	★ ⇒ ⇒ ★ 按宇宙全量算 ⇒ ★ 漏登记的来源**会出现在结果里** ⇒ ★ ⇒ ★ 才抓得到 ★
-func (r *Repo) realSourcesFor(idx *goRouteIndex, universe []goSource, matches []goRoute) []goSource {
+func (r *Repo) realSourcesFor(idx *goRouteIndex, universe []goSource, matches []goRoute,
+	reqPath string) []goSource {
 	if len(matches) == 0 {
 		return nil
 	}
-	key := universeSignature(universe) + "\x00" + matches[0].Path
+	key := universeSignature(universe) + "\x00" + matches[0].Path + "\x00" + reqPath
 	if out, ok := r.serving[key]; ok {
 		return out
 	}
 	var out []goSource
 	for _, s := range universe {
-		ok, err := r.sourceServesRoute(idx, s, matches)
+		ok, err := r.sourceServesRouteScoped(idx, s, matches, reqPath)
 		if err != nil || !ok {
 			continue
 		}
@@ -2374,7 +2489,43 @@ func (r *Repo) realSourcesFor(idx *goRouteIndex, universe []goSource, matches []
 }
 
 // sourceServesRoute 判断某个 Go 来源是否服务某条路由（★ 相等或被直接调用 ★）。
+//
+// ★★★ **★ L303 轮：★ 归属判定改为「★ 路径敏感 ★」★★★：
+//
+//	★ 旧口径只看「★ handler 的**整个函数体**里有没有调到你 ★」★
+//	★ ⇒ ★ 一个按路径分派的 handler（★ 多叶子分发器 ★）★
+//	  ★ 会把**所有分支**的 callee 都算成「服务这条路由」★
+//	★ ⇒ ⇒ ★ 归属变成**路径盲**的 ★
+//	★ ⇒ ⇒ ★ 而这正是「★ 一个多叶子分发器最多只能登记一个叶子 ★」的根因 ★
+//	★   （★ 登记第二个叶子 ⇒ ★ 它进入来源宇宙 ⇒ ★ 被判为服务**每一条**路由 ★
+//	★     ⇒ ★ 兄弟登记的「配对 ≠ 真实归属」当场变红 ★）★★
+//
+// ★★★ **★ 为什么用「★ 前端契约路径 ★」裁剪（★ 而不是 Go 的注册路径 ★）★★★：
+//
+//	★ Go 的注册路径对分发器而言是**子树前缀**（★ 如 `/api/admin/model-integrity/` ★）
+//	★ ⇒ ★ 拿它裁剪**判不出分支**（★ 前缀覆盖全部子路径 ★）★
+//	★ ⇒ ★ 而 C9 的形状层**已经**在用「★ 前端契约路径 ★」裁剪（★ `contractSourceShapes` ★）★
+//	★ ⇒ ⇒ ★ 这里**必须**用**同一个**路径、★ **同一条**裁剪机 ★
+//	★   ⇒ ★ 否则两条判据对同一个 handler 会给出**不同**的分支结论（★ 同源破口 ★）★★
+//
+// ★★★ **★ 保守方向（★ 不会假红 ★）★★★：
+//
+//	★ 裁剪机对「★ 判不了 ★」的条件**保留 if／switch 节点**（★ 两臂都留 ★）★
+//	★ ⇒ ★ 路径敏感口径的 callee 集合**偏宽** ⇒ ★ 归属判定**偏保守** ★
+//	★ ⇒ ★ 不会把真归属**判没** ⇒ ★ ⇒ ★ **不会假红** ★★
 func (r *Repo) sourceServesRoute(idx *goRouteIndex, s goSource, matches []goRoute) (bool, error) {
+	return r.sourceServesRouteScoped(idx, s, matches, "")
+}
+
+// sourceServesRouteScoped 是路径敏感的归属判定（★ L303 轮 ★）。
+//
+// ★★★ **★ `reqPath` 的语义（★ 关键 ★）★★★：
+//
+//	★ **空串** ⇒ ★ 退回**路径盲**口径（★ 全函数体 ★）★
+//	  （★ 用于「★ 这条路由没有前端路径模板 ★」的情形 ★）★
+//	★ **非空** ⇒ ★ 用它裁剪 handler 的函数体（★ 只看该路径下真会执行的分支 ★）★★
+func (r *Repo) sourceServesRouteScoped(idx *goRouteIndex, s goSource, matches []goRoute,
+	reqPath string) (bool, error) {
 	for _, m := range matches {
 		if m.Handler == s.Func {
 			return true, nil
@@ -2384,8 +2535,8 @@ func (r *Repo) sourceServesRoute(idx *goRouteIndex, s goSource, matches []goRout
 		if !ok {
 			continue
 		}
-		// ★ 解析结果按（文件 × 函数）缓存（★ L257 轮 ★）⇒ ★ 亚秒级 ★
-		callees, err := r.calleesOfFile(file, m.Handler)
+		// ★ 解析结果按（文件 × 函数 × 路径）缓存（★ L257/L303 轮 ★）⇒ ★ 亚秒级 ★
+		callees, err := r.calleesOfFileScoped(file, m.Handler, reqPath)
 		if err != nil {
 			return false, err
 		}

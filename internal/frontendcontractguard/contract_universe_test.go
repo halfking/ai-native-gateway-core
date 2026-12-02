@@ -152,13 +152,13 @@ func TestC11UniverseChangeIsZeroImpact(t *testing.T) {
 			// ★ 旧口径：★ 只在本端点声明的来源里筛 ★
 			var old []goSource
 			for _, s := range c.GoSources {
-				ok, err := r.sourceServesRoute(idx, s, matches)
+				ok, err := r.sourceServesRouteScoped(idx, s, matches, route.Path)
 				if err == nil && ok {
 					old = append(old, s)
 				}
 			}
 			// ★ 新口径：★ 在来源宇宙里筛 ★
-			newActual := r.realSourcesFor(idx, universe, matches)
+			newActual := r.realSourcesFor(idx, universe, matches, route.Path)
 			if !sameSourceSet(old, newActual) {
 				diff++
 				t.Logf("★ 端点 %s 路径 %s ⇒ 旧口径 %v ／ 新口径 %v",
