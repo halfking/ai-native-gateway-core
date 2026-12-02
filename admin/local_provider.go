@@ -8,9 +8,10 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/kaixuan/llm-gateway-go/localservice"
 	"github.com/kaixuan/llm-gateway-go/provider"
 	providercatalog "github.com/kaixuan/llm-gateway-go/provider/catalog"
-	"github.com/jackc/pgx/v5"
 )
 
 // local.go — 本地托管模型供应商（kind='local'）的共享辅助逻辑。
@@ -275,35 +276,54 @@ func (h *Handler) syncLocalProviderEndpoint(ctx context.Context, providerID int,
 	}
 }
 
-// defaultLocalBaseURLForCode 返回本地托管类型的回环默认端点（与 migration 671
+// defaultLocalBaseURLForCode 返回本地托管类型的默认端点（与 migration 671
 // capabilities.default_port 一致）。
+//
+// ★ 主机**不再写死回环**：★ 走「本部署的首选本地主机」（★ `localservice.PrimaryHost` ★
+//   —— ★ 容器内是 host.docker.internal、★ 原生是 127.0.0.1 ★）⇒ ★ 容器化部署下
+//   写出的地址**指向宿主上的服务**、★ 而不是**容器自己** ★
 // code 形态在仓库里有两种来源：migration 671 用短 code（ollama/mlx/...），
 // scripts/local-models/register-local-provider.sh 用 local- 前缀 catalog code
 // （local-ollama / local-mlx-lm / local-mlx-dspark / ...）。这里两种都接受：
 // 剥掉 local- 前缀后匹配，mlx 的变体后缀一并归一——否则 repair 回退默认
 // 端口的分支对其中一种命名永远失效（2026-09-07 审计 P2）。
 func defaultLocalBaseURLForCode(catalogCode string) string {
+	return defaultLocalBaseURLForHost(catalogCode, localservice.PrimaryHost())
+}
+
+// defaultLocalBaseURLForHost 是上面那个函数的**可测内核**（★ 主机作为参数 ★）。
+//
+// ★ 为什么把主机做成参数：★ 「容器内是 host.docker.internal、★ 原生是 127.0.0.1」
+//   这件事**由部署形态决定**、★ 不是函数的常量 ⇒ ★ 单测要能钉住**两种**形态 ⇒
+//   ★ 于是把主机提成参数、★ 由 `defaultLocalBaseURLForCode` 注入真实口径 ★
+func defaultLocalBaseURLForHost(catalogCode, host string) string {
 	code := strings.ToLower(strings.TrimSpace(catalogCode))
 	code = strings.TrimPrefix(code, "local-")
+	if host = strings.TrimSpace(host); host == "" {
+		host = "127.0.0.1"
+	}
+	base := func(port, suffix string) string {
+		return "http://" + net.JoinHostPort(host, port) + suffix
+	}
 	switch code {
 	case "ollama":
-		return "http://127.0.0.1:11434/v1"
+		return base("11434", "/v1")
 	case "mlx", "mlx-lm", "mlx-dspark":
-		return "http://127.0.0.1:8080/v1"
+		return base("8080", "/v1")
 	case "llamacpp":
-		return "http://127.0.0.1:8082/v1"
+		return base("8082", "/v1")
 	case "lmstudio":
-		return "http://127.0.0.1:1234/v1"
+		return base("1234", "/v1")
 	case "vllm":
-		return "http://127.0.0.1:8000/v1"
+		return base("8000", "/v1")
 	case "whisper-cpp":
 		// whisper.cpp 端点全在根路径（/inference），base 不带 /v1
 		// （migration 910，2026-10-26 多模态标准接口轮）。
-		return "http://127.0.0.1:8081"
+		return base("8081", "")
 	case "whisper-cpp-large":
-		return "http://127.0.0.1:8082"
+		return base("8082", "")
 	case "macos-say":
-		return "http://127.0.0.1:8086/v1"
+		return base("8086", "/v1")
 	default:
 		return ""
 	}
