@@ -1,0 +1,4 @@
+# archive_declare_ledger.tsv —— ★ 归档声明册（★ L300 轮新增 ★）★
+# ★ 记录「哪条车道声明要归档哪一块」⇒ ★ 让跨车道查重从【时间窗】变成【先后】★★
+# ★ 列：block／lane／declared_at／base／note ★
+L286	lane-A	2026-12-02T18:12:15	1564d161cada2ded4f46a3aad624417ee432bc2f	★ L300 轮机制验证：车道 A 声明归档 L286 ★
