@@ -34,7 +34,7 @@
 //   因为 top 是客户端自己发的，`items.length === top` 是**精确**的截断信号
 //   （不像时间线的写死 500 / 缓存的 4096）。
 //
-// 整条 auto-route 线是 superAdmin（handler.go:1430），导航已按 requiresRole 挡住。
+// 整条 auto-route 线是 superAdmin（admin/handler.go:1430），导航已按 requiresRole 挡住。
 
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useHyperPage } from '@/hyper'

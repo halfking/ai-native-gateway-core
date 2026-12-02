@@ -229,12 +229,12 @@ export interface RoutingFeaturedModelsResponse {
  * 取数
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-/** ★ **superAdmin 档**（`handler.go:1200`）：tenant_admin 会拿到 403。 */
+/** ★ **superAdmin 档**（`admin/handler.go:1200`）：tenant_admin 会拿到 403。 */
 export function fetchRoutingPolicy(options?: RequestOptions): Promise<RoutingPolicyRow | null> {
   return req<unknown>('GET', '/api/routing/policy', undefined, options).then(unwrapRoutingPolicy)
 }
 
-/** ★ **superAdmin 档**（`handler.go:1201`）。 */
+/** ★ **superAdmin 档**（`admin/handler.go:1201`）。 */
 export function fetchRoutingFeatured(
   options?: RequestOptions,
 ): Promise<RoutingFeaturedResponse> {
@@ -243,7 +243,7 @@ export function fetchRoutingFeatured(
   )
 }
 
-/** ★ **superAdmin 档**（`handler.go:1215`）。 */
+/** ★ **superAdmin 档**（`admin/handler.go:1215`）。 */
 export function fetchRoutingScoringWeights(
   options?: RequestOptions,
 ): Promise<RoutingScoringWeights> {
@@ -252,7 +252,7 @@ export function fetchRoutingScoringWeights(
   )
 }
 
-/** **admin 档**（`handler.go:1216`）：tenant_admin 可用。 */
+/** **admin 档**（`admin/handler.go:1216`）：tenant_admin 可用。 */
 export function fetchRoutingFeaturedModels(
   options?: RequestOptions,
 ): Promise<RoutingFeaturedModelsResponse> {

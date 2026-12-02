@@ -44,7 +44,7 @@ import { req, type RequestOptions } from './client'
  * (3) ★★★★★ **两种错误体形状并存，且取决于「哪一层写的」**：
  *     - handler 层 `writeRequestJourneyError`（`request_journey.go:287-291`）：
  *       `{"error":{"message":msg,"type":"admin_error"}}`
- *     - 中间件层 `writeError`（`handler.go:1517-1523`）：`{"error":{"detail":msg}}`
+ *     - 中间件层 `writeError`（`admin/handler.go:1517-1523`）：`{"error":{"detail":msg}}`
  *       （401 `authentication required`、403 `password change required` 走这条）
  *     ⇒ ★★ **同一个 admin 包里就有两种**，键名互斥（`message` vs `detail`）
  *     ⇒ ⇒ 错误映射必须按（**写出层**）分支，不能只按包分支。
@@ -167,7 +167,7 @@ export const DISPATCH_JOURNAL_TENANT_ROLE = 'tenant_admin'
 export const DISPATCH_JOURNAL_SNAPSHOT_MAX_ENTRIES = 50
 /** `domains/dispatch/journal.go:74` 的 `journalCapacity` —— 环形上限，**它的丢弃不会被报告**。见 (5)。 */
 export const DISPATCH_JOURNAL_RING_CAPACITY = 128
-/** `main.go:1080` 的 LRU 容量 —— 满了就淘汰 ⇒ 404。见 (4)。 */
+/** `cmd/gateway/main.go:1080` 的 LRU 容量 —— 满了就淘汰 ⇒ 404。见 (4)。 */
 export const DISPATCH_JOURNAL_STORE_CAPACITY = 10000
 
 /** `journalSnapshotResponse` 的 6 键（都无 omitempty）。 */

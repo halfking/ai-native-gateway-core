@@ -34,7 +34,7 @@
 //     **window 只有 24h / 7d**，`12h`/`30d` 一律 400 `window must be 24h or 7d`
 //     ⇒ 本页只给这两个 chip，不提供自由输入。
 //
-// 整条 auto-route 线是 superAdmin（handler.go:1381 / :1430），导航已按 requiresRole 挡住。
+// 整条 auto-route 线是 superAdmin（admin/handler.go:1381 / :1430），导航已按 requiresRole 挡住。
 
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useHyperPage } from '@/hyper'

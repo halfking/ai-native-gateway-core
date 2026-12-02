@@ -23,7 +23,7 @@
 //         return c.JSON(http.StatusForbidden, map[string]string{"error": "super_admin required"})
 //     }
 //     ```
-//     ⚠️ `requireSuperAdmin` 是 `main.go:7120` 的**局部变量名**，
+//     ⚠️ `requireSuperAdmin` 是 `cmd/gateway/main.go:7120` 的**局部变量名**，
 //        按变量名去那个文件里找定义**找不到** —— 定义用的是工厂函数名。
 //   ⇒ **档位本身就是那道门**（与批 116 `modelIQ` 同款），
 //     所以抽屉席设 `requiresRole` 即是安全意义上的完整处置。

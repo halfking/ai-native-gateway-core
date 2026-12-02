@@ -297,7 +297,7 @@ describe('navItemsFor', () => {
     //   避免依赖 DRAWER_NAV 的书写顺序（顺序不是契约）。
     //   加新 superAdmin 档页面时这条会红 —— 那正是它该做的。
     expect(dropped.map((d) => d.key).sort()).toEqual([
-      // ★ 2026-10-08：自动路由读面（整条 auto-route 线由 handler.go:1381 / :1430
+      // ★ 2026-10-08：自动路由读面（整条 auto-route 线由 admin/handler.go:1381 / :1430
       //   的 h.superAdmin 挂载）。注意形参名 `adminWrap` 是假名 ——
       //   权限得读到调用处实际传的那个值。
       'auto-route',
@@ -305,7 +305,7 @@ describe('navItemsFor', () => {
       //   `wrap := h.superAdmin`）—— 这一条**要** super_admin，与前几批 admin 档页面相反。
       'credential-model-state',
       // ★ 2026-11-25 菜单 PC 对齐轮：错误处理手册（PC 端 11-21 落地）。
-      //   注册处 wrap = AdminMiddleware（admin/error_playbook_handler.go:72-74，
+      //   注册处 wrap = AdminMiddleware（admin/handler.go:72-74，
       //   只认证不检 role）⇒ 后端 tenant_admin 可读，但 entries/executions
       //   两表没有 tenant_id 列 ⇒ 平台级全局事实 ⇒ 与 ops-overview 同第三类
       //   过度限制到 super_admin（PC 端菜单同档 super+hideForTenant）。

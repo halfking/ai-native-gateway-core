@@ -6,10 +6,10 @@ import { req, type RequestOptions } from './client'
 //
 // 鉴权：两条都是 **superAdmin**。
 //   · funnel 走 `analyticsH.RegisterAnalyticsRoutes(mux, h.superAdmin)`
-//     （handler.go:1430）
+//     （admin/handler.go:1430）
 //   · proposals 走 `tuning.RegisterTuningRoutes(mux, adminWrap)`
 //     （admin/auto_route.go:116），而 `RegisterAutoRouteRoutes` 本身在
-//     handler.go:1381 是用 `h.superAdmin` 调用的 ⇒ 里面的 adminWrap 就是 superAdmin。
+//     admin/handler.go:1381 是用 `h.superAdmin` 调用的 ⇒ 里面的 adminWrap 就是 superAdmin。
 //   ⇒ tenant_admin 必 403，导航要挡。这是第四条超管线。
 //
 // 它们与 /overrides 的关系：那一页答「**现在生效的规则**」，
