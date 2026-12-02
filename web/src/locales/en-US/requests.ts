@@ -53,7 +53,10 @@ export default {
       tokenSourceEstimated: 'Local estimate',
       // 2026-11-23: deep-link filter labels for the six usage-trend ranking cards.
       deepLink: {
-        clientModel: 'Client model',
+        // ★ 2026-12-02: clientName = 客户端**身份**（zcode/go-client/pi/…）；
+        //   clientModel = 客户端请求的**模型名**（claude-sonnet-5-5/…）⇒ 两个维度。
+        clientName: 'Client',
+        clientModel: 'Requested model',
         endUser: 'End user',
         org: 'Org',
         apiKey: 'API Key',

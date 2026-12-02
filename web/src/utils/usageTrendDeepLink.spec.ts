@@ -142,12 +142,13 @@ describe('深链钉住维度', () => {
   //   ② `?end_user_id=anonymous` ⇒ 页面**根本不认这个条件**（条件区全是「全部」、
   //      Top 10 用户仍是全站 3 个用户）⇒ URL 承诺的条件与页面呈现的数据不一致。
 
-  it('⑦ 九个维度都能被深链钉住（含排行六维里页面原本不认识的五个）', () => {
+  it('⑦ 十个维度都能被深链钉住（含排行六维里页面原本不认识的六个）', () => {
     const pinned = readPinnedDimensions({
       provider: 'apiclaude',
       tenant: 't1',
       apikey: '12',
       model: 'gpt-5',
+      client_name: 'zcode',
       client_model: 'claude-opus-5-5',
       end_user_id: 'anonymous',
       api_key_prefix: 'sk-jybFTc1****',
@@ -156,7 +157,7 @@ describe('深链钉住维度', () => {
     })
     for (const dim of [
       'provider', 'tenant', 'apikey', 'model',
-      'client', 'user', 'project', 'task', 'apikeyPrefix',
+      'client', 'clientModel', 'user', 'project', 'task', 'apikeyPrefix',
     ] as const) {
       expect(pinned[dim], `维度 ${dim} 应当被钉住`).toBe(true)
     }
@@ -166,7 +167,7 @@ describe('深链钉住维度', () => {
 
   it('⑧ ★ 被钉住的维度 ⇒ 收起它对应的那张排行卡片（其余保留为下钻拆解）', () => {
     expect(hiddenRankingArms(readPinnedDimensions({ model: 'gpt-5' }))).toEqual(['models'])
-    expect(hiddenRankingArms(readPinnedDimensions({ client_model: 'x' }))).toEqual(['clients'])
+    expect(hiddenRankingArms(readPinnedDimensions({ client_name: 'zcode' }))).toEqual(['clients'])
     expect(hiddenRankingArms(readPinnedDimensions({ end_user_id: 'anonymous' }))).toEqual(['users'])
     expect(hiddenRankingArms(readPinnedDimensions({ apikey: '12' }))).toEqual(['apiKeys'])
     expect(hiddenRankingArms(readPinnedDimensions({ api_key_prefix: 'sk-x' }))).toEqual(['apiKeys'])
@@ -175,20 +176,24 @@ describe('深链钉住维度', () => {
     // ★ 供应商/租户**没有**对应卡片 ⇒ 不收起任何卡片（它们是 breakdowns，不是冗余）
     expect(hiddenRankingArms(readPinnedDimensions({ provider: 'x' }))).toEqual([])
     expect(hiddenRankingArms(readPinnedDimensions({ tenant: 't1' }))).toEqual([])
+    // ★★ client_model（客户端请求的**模型名**）**没有**对应卡片（2026-12-02 轮）：
+    //   它是「按某个模型过滤请求」，而「Top 5 客户端」排的是**客户端身份**
+    //   ⇒ 钉住它**不收**任何卡片（否则会把一张仍然有意义的卡片误收）。
+    expect(hiddenRankingArms(readPinnedDimensions({ client_model: 'claude-opus-5-5' }))).toEqual([])
     // 无条件 ⇒ 六张卡全保留
     expect(hiddenRankingArms(readPinnedDimensions({ start: '2026-11-17' }))).toEqual([])
     // 两个维度指向同一张卡（apikey / api_key_prefix）⇒ 只列一次
     expect(hiddenRankingArms(readPinnedDimensions({ apikey: '1', api_key_prefix: 'sk-x' }))).toEqual(['apiKeys'])
   })
 
-  it('⑨ ★ 五维参数名与请求日志页逐字相同（两页可互贴链接 ⇒ 同一套维度词汇）', async () => {
+  it('⑨ ★ 六维参数名与请求日志页逐字相同（两页可互贴链接 ⇒ 同一套维度词汇）', async () => {
     // ★ 这是**跨文件契约**：用量趋势页与请求日志页必须认同一批 query 参数名，
     //   否则「从排行卡片点过去」与「把链接贴回用量趋势页」会得到两种含义。
     const logsSrc = await readFile(
       resolve(process.cwd(), 'src/api/logs.ts'),
       'utf8',
     )
-    for (const dim of ['client', 'user', 'project', 'task', 'apikeyPrefix'] as const) {
+    for (const dim of ['client', 'clientModel', 'user', 'project', 'task', 'apikeyPrefix'] as const) {
       const param = DIMENSION_SPECS[dim].param
       expect(
         logsSrc.includes(`qs.set('${param}',`),
@@ -196,7 +201,11 @@ describe('深链钉住维度', () => {
       ).toBe(true)
     }
     // ★ 维度表自身的参数名（防手滑改名）
-    expect(DIMENSION_SPECS.client.param).toBe('client_model')
+    // ★★ client ⇒ client_name（**客户端身份**，2026-12-02 轮）：此前是
+    //   client_model ⇒ 而那列存的是**模型名** ⇒ 「Top 5 客户端」点进去带的
+    //   是模型名、筛选也是按模型 ⇒ 卡片与列表语义错位。
+    expect(DIMENSION_SPECS.client.param).toBe('client_name')
+    expect(DIMENSION_SPECS.clientModel.param).toBe('client_model')
     expect(DIMENSION_SPECS.user.param).toBe('end_user_id')
     expect(DIMENSION_SPECS.project.param).toBe('application_code')
     expect(DIMENSION_SPECS.task.param).toBe('task_type')
@@ -208,15 +217,16 @@ describe('深链钉住维度', () => {
     for (const dim of ['provider', 'tenant', 'apikey', 'model'] as const) {
       expect(DIMENSION_SPECS[dim].control, `维度 ${dim} 应当有选择器`).toBe('picker')
     }
-    // 页面上没有选择器的五个 ⇒ chip（只读徽标 + ✕ 解除）
-    for (const dim of ['client', 'user', 'project', 'task', 'apikeyPrefix'] as const) {
+    // 页面上没有选择器的六个 ⇒ chip（只读徽标 + ✕ 解除）
+    for (const dim of ['client', 'clientModel', 'user', 'project', 'task', 'apikeyPrefix'] as const) {
       expect(DIMENSION_SPECS[dim].control, `维度 ${dim} 只能用只读徽标`).toBe('chip')
     }
   })
 
   it('⑪ readDeepLinkValue 取该维度的值（chip 徽标要显示它）', () => {
     expect(readDeepLinkValue({ end_user_id: 'anonymous' }, 'user')).toBe('anonymous')
-    expect(readDeepLinkValue({ client_model: '  claude-opus-5-5  ' }, 'client')).toBe('claude-opus-5-5')
+    expect(readDeepLinkValue({ client_name: '  zcode  ' }, 'client')).toBe('zcode')
+    expect(readDeepLinkValue({ client_model: '  claude-opus-5-5  ' }, 'clientModel')).toBe('claude-opus-5-5')
     expect(readDeepLinkValue({}, 'user')).toBe('')
   })
 
@@ -240,9 +250,9 @@ describe('深链钉住维度', () => {
 
   it('⑬ ★ chip 维度的 labelKey 与请求日志页实际使用的键同源', async () => {
     // ★ 两个页面共用同一套维度词汇 ⇒ 标签也必须是同一批键 ⇒
-    //   请求日志页源码里出现过的 deepLink 键，必须覆盖本表的 5 个 chip 维度。
+    //   请求日志页源码里出现过的 deepLink 键，必须覆盖本表的 6 个 chip 维度。
     const src = await readFile(resolve(__dirname, '../views/RequestLogsView.vue'), 'utf8')
-    for (const dim of ['client', 'user', 'project', 'task', 'apikeyPrefix'] as const) {
+    for (const dim of ['client', 'clientModel', 'user', 'project', 'task', 'apikeyPrefix'] as const) {
       const labelKey = DIMENSION_SPECS[dim].labelKey
       expect(
         src.includes(`'${labelKey}'`),

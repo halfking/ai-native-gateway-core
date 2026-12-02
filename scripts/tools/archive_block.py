@@ -690,6 +690,55 @@ def _cmd_archive_locked(args):
     ★ ② **不丢块不变量**：★ 归档档里**既有的块一个都不许消失**、★ 主档里除正在归档的那块外一个都不许消失 ★
     ★ ③ **先算后写**：★ **两份内容都算完、★ 都校验过、★ 才落盘** ⇒ ★ 不会留「搬了一半」的状态 ★
     """
+    ok, why = upstream_fetch(args.archive)
+    if not ok:
+        if os.environ.get('ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM') == '1':
+            print(f"★ ★★ {why} ⇒ ★ **显式豁免**（★ `ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM=1` ★）"
+                  f"⇒ ★ 跨车道查重基于**陈旧**引用 ★★", file=sys.stderr)
+        else:
+            print(f"★ ★★ {why} ⇒ ★ **拒绝归档**（★ 跨车道查错不可信 ⇒ ★ 宁可停下 ★）★★\n"
+                  f"★   ★ 若确实没有可用上游（★ 非 git 仓／离线 ★）⇒ ★ "
+                  f"设 `ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM=1` **显式**豁免 ★★",
+                  file=sys.stderr)
+            return 1
+    # ★ ★★ **★ 护栏①的扩展（★ L300 轮新增 ★）：★ 查远端的【声明】 ★★★
+    # ★ ★★ **★ 为什么【放在 block_span 之前】（★ 本轮实测 ★）★★：
+    # ★   声明检查必须【先于任何块边界判定】⇒ ★ 否则【更早的护栏】会先以【别的理由】拒绝 ⇒
+    # ★   ⇒ ★ **调用方看到的会是「严格边界吞邻居」而不是「远端已有人声明」** ⇒ ★ ⇒ **信息误导** ★★
+    # ★ ⇒ ★★ **⇒ 而【块存在性】不能被它掩盖 ⇒ ★ ⇒ 先确认块在主档里、★ 再查声明 ★★
+    # ★ ★★ **★ 为什么【放在这里】（★ 本轮实测踩出来的 ★）★★：★
+    # ★   声明检查必须【先于】任何块边界计算 ⇒ ★ 否则【更早的护栏】会先以【别的理由】拒绝 ⇒
+    # ★   ⇒ ★ **调用方看到的会是「严格边界吞邻居」而不是「远端已有人声明」** ⇒ ★ ⇒ **信息误导** ★★
+    #
+    # ★ ★★ **★ 为什么这一步【不可省】（★ 实测三次撞车的共同形态 ★）★★：
+    #
+    #	★ 上面的查重读的是 **`origin/main` 的归档档** ⇒ ★ 它只看得见【已落地的】★
+    #	  ⇒ ⇒ **两车道从同一基线并行、★ 谁都还没落笔时** ⇒ ★ **双方都查不到对方** ★★
+    #	⇒ ⇒ ⇒ **双双通过** ⇒ ⇒ ⇒ **撞车只在【合并时】暴露** ⇒ ⇒ ⇒ **本轮实测撞过三次** ★★
+    #
+    # ★ ⇒ ⇒ **⇒ 而【声明】把查重从【时间窗】变成【先后】★★**：
+    #	★ 车道 A 先把声明**提交并推送** ⇒ ★ 车道 B 归档前 fetch ⇒ ★ **看得见 A 的声明** ★
+    #	⇒ ⇒ ⇒ **B 让路**（★ 或与 A 协商 ★）⇒ ⇒ ⇒ **撞车不再发生** ★★
+    #
+    # ★ ★★ **★ 为什么【声明】能看见、★ 而【归档档】看不见 ★**：
+    #	★ 声明是一次**单独的提交** ⇒ ★ 它**先于**归档那一笔到达远端 ⇒ ★ ★
+    #	★ ⇒ 而【双方都还没落笔】的窗口里、★ **至少有一方已经落了声明** ⇒ ★ ⇒ **缺口被补上** ★★
+    root = repo_root()
+    claims = remote_claims_for(root, args.tag, os.environ.get('ARCHIVE_BLOCK_LANE', ''))
+    if claims:
+        lanes = ', '.join(sorted({c[0] for c in claims}))
+        print(f"★ ★★ 远端声明册里**有别车道对 {args.tag} 的声明**（★ {lanes} ★）⇒ ★ "
+              f"★ 这是**两车道并行归档同一块**的撞车（★ 而归档档里还看不见它 ⇒ ★ "
+              f"★ 那正是【时间窗缺口】★）⇒ ⇒ ★ **请让给对方**（★ 或改归档另一块 ★）★★",
+              file=sys.stderr)
+        for (ln, at, base, note) in claims:
+            print(f"★   声明：★ lane={ln} at={at} base={base[:12]} note={note}", file=sys.stderr)
+        if os.environ.get('ARCHIVE_BLOCK_ALLOW_REMOTE_CLAIM') == '1':
+            print(f"★ ★★ **显式豁免**（★ `ARCHIVE_BLOCK_ALLOW_REMOTE_CLAIM=1` ★）⇒ ★ 继续归档 ★★",
+                  file=sys.stderr)
+        else:
+            return 1
+
     main_lines = split_lines(read_text(args.main))
     span, count = block_span(main_lines, args.tag)
     if span is None:
@@ -733,51 +782,6 @@ def _cmd_archive_locked(args):
     # ★ ★★ **★ 护栏①：★ 跨车道查重（★ L256/L257 轮实测撞到 ★）★★
     #   ★ ★★ **★ 第 1 步：★ **先 fetch**（★ 复审判出的第 1 条缺陷 ★）★★
     #   ★ 不 fetch ⇒ ★ 拿的是**陈旧引用** ⇒ ★ ⇒ ★ 上游刚归档的那块看不见 ⇒ ★ ⇒ ★ **静默放行** ★
-    ok, why = upstream_fetch(args.archive)
-    if not ok:
-        if os.environ.get('ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM') == '1':
-            print(f"★ ★★ {why} ⇒ ★ **显式豁免**（★ `ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM=1` ★）"
-                  f"⇒ ★ 跨车道查重基于**陈旧**引用 ★★", file=sys.stderr)
-        else:
-            print(f"★ ★★ {why} ⇒ ★ **拒绝归档**（★ 跨车道查错不可信 ⇒ ★ 宁可停下 ★）★★\n"
-                  f"★   ★ 若确实没有可用上游（★ 非 git 仓／离线 ★）⇒ ★ "
-                  f"设 `ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM=1` **显式**豁免 ★★",
-                  file=sys.stderr)
-            return 1
-    # ★ ★★ **★ 护栏①的扩展（★ L300 轮新增 ★）：★ 查远端的【声明】 ★★★
-    # ★ ★★ **★ 为什么【放在这里】（★ 本轮实测踩出来的 ★）★★：★
-    # ★   声明检查必须【先于】任何块边界计算 ⇒ ★ 否则【更早的护栏】会先以【别的理由】拒绝 ⇒
-    # ★   ⇒ ★ **调用方看到的会是「严格边界吞邻居」而不是「远端已有人声明」** ⇒ ★ ⇒ **信息误导** ★★
-    #
-    # ★ ★★ **★ 为什么这一步【不可省】（★ 实测三次撞车的共同形态 ★）★★：
-    #
-    #	★ 上面的查重读的是 **`origin/main` 的归档档** ⇒ ★ 它只看得见【已落地的】★
-    #	  ⇒ ⇒ **两车道从同一基线并行、★ 谁都还没落笔时** ⇒ ★ **双方都查不到对方** ★★
-    #	⇒ ⇒ ⇒ **双双通过** ⇒ ⇒ ⇒ **撞车只在【合并时】暴露** ⇒ ⇒ ⇒ **本轮实测撞过三次** ★★
-    #
-    # ★ ⇒ ⇒ **⇒ 而【声明】把查重从【时间窗】变成【先后】★★**：
-    #	★ 车道 A 先把声明**提交并推送** ⇒ ★ 车道 B 归档前 fetch ⇒ ★ **看得见 A 的声明** ★
-    #	⇒ ⇒ ⇒ **B 让路**（★ 或与 A 协商 ★）⇒ ⇒ ⇒ **撞车不再发生** ★★
-    #
-    # ★ ★★ **★ 为什么【声明】能看见、★ 而【归档档】看不见 ★**：
-    #	★ 声明是一次**单独的提交** ⇒ ★ 它**先于**归档那一笔到达远端 ⇒ ★ ★
-    #	★ ⇒ 而【双方都还没落笔】的窗口里、★ **至少有一方已经落了声明** ⇒ ★ ⇒ **缺口被补上** ★★
-    root = repo_root()
-    claims = remote_claims_for(root, args.tag, os.environ.get('ARCHIVE_BLOCK_LANE', ''))
-    if claims:
-        lanes = ', '.join(sorted({c[0] for c in claims}))
-        print(f"★ ★★ 远端声明册里**有别车道对 {args.tag} 的声明**（★ {lanes} ★）⇒ ★ "
-              f"★ 这是**两车道并行归档同一块**的撞车（★ 而归档档里还看不见它 ⇒ ★ "
-              f"★ 那正是【时间窗缺口】★）⇒ ⇒ ★ **请让给对方**（★ 或改归档另一块 ★）★★",
-              file=sys.stderr)
-        for (ln, at, base, note) in claims:
-            print(f"★   声明：★ lane={ln} at={at} base={base[:12]} note={note}", file=sys.stderr)
-        if os.environ.get('ARCHIVE_BLOCK_ALLOW_REMOTE_CLAIM') == '1':
-            print(f"★ ★★ **显式豁免**（★ `ARCHIVE_BLOCK_ALLOW_REMOTE_CLAIM=1` ★）⇒ ★ 继续归档 ★★",
-                  file=sys.stderr)
-        else:
-            return 1
-
     up = upstream_archive_text(args.archive)
     if up is None:
         # ★ ★★ **★ 本轮修：★ 这里原先只**警告**然后**放行** ⇒ ★ ⇒ **fail open** ★
