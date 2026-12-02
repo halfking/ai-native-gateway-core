@@ -130,6 +130,31 @@ func loadPIAgentConfig() piAgentConfig {
 	return cfg
 }
 
+// resolveAnalysisFallbackProvider 决定 PI 分析链用**哪个**分析 key 回退 provider。
+//
+// ★★★ 2026-12-02 12h 修订审计轮 P1-2（★ 消除 provider 实例分裂 ★★★）：
+//
+//	★ 共享实例存在 ⇒ ★ **原样返回它**（★ 同一把备选 key、同一份 consumed 集、
+//	  同一份 5 分钟 TTL 缓存 ⇒ ★ summary 链拒掉的坏 key ★ PI 链也拿不到 ★）
+//	★ 共享实例为 nil（★ DB 未启用 ★）⇒ ★ 自建一个（★ 保持 PI 链独立可用 ★）
+//
+// ★ ★★ 抽成函数（而不是内联在 initPIAgent 里）★★：
+//
+//	★ 门要钉的是「**用的是同一个实例**」⇒ ★ 而那正是**身份**问题 ★
+//	★ ⇒ ★ 抽出来就能被**白盒断言**（★ 指针同一性 ★）★
+//	★ ⇒ ★ 内联在装配流程里就只能靠「跑起来看行为」★ 间接推断 ⇒ ★ 脆 ★
+func resolveAnalysisFallbackProvider(
+	shared *analysisFallbackKeyProvider,
+	sqlDB *sql.DB,
+	keyring *secret.Keyring,
+	fernetKey []byte,
+) *analysisFallbackKeyProvider {
+	if shared != nil {
+		return shared
+	}
+	return newAnalysisFallbackKeyProvider(sqlDB, keyring, fernetKey)
+}
+
 // initPIAgent 构造 PI 智能体的三个组件。
 //
 // ★ 2026-11-17 审计轮（与并行列车的 Phase 1 装配合并后的最终形态）：
@@ -151,12 +176,32 @@ func loadPIAgentConfig() piAgentConfig {
 //   - collector 为 nil ⇒ 没有 DB（整个链不可用）。
 //   - analyzer 为 nil ⇒ 未开启分析（错误仍然入队，可在管理面查看）。
 //   - worker 为 nil ⇒ 同上。
+//
+// ★★★ 2026-12-02 12h 修订审计轮 P1-2（★ 消除 provider 实例分裂 ★★★）：
+//
+//	★ 此前本函数**自己** `newAnalysisFallbackKeyProvider(...)` 造一个实例，
+//	  而 main() 的 `analysisFallbackKeyProviderShared` 是**另一个**实例 ⇒
+//	  ★ 两条分析链各有**一份 consumed 集、各一份 5 分钟缓存** ⇒
+//	  ★ main.go 那段注释宣称的「同一把备选 key、同一份 consumed 集
+//	    （坏 key 两侧都防重）」**是假的** ★
+//
+//	★ ★★ 为什么要修（★ 与 P1-1 叠加才有杀伤力 ★）★★：
+//
+//	★ P1-1 修好后，consumed 集**真的**能挡住坏 key ⇒ ★ 但只挡**自己那条链** ★
+//	★ ⇒ ★ summary 链拒掉的坏 key，★ PI 链**照样拿得到**（★ 两份集互不相通 ★）
+//	★ ⇒ ★ 而这正是原注释承诺要防的「坏 key 两侧都防重」★
+//
+//	★ ⇒ ★ 修法＝**把同一个实例注入两条链**（★ 一把尺子一份实现 ★）。
+//
+//	★ sharedFallback 为 nil 时（★ DB 未启用 / 调用方未提供 ★）⇒ ★ 本函数**自建**
+//	  一个（★ 保持既有行为、★ 不让 PI 链因接线变化而失去回退能力 ★）。
 func initPIAgent(
 	ctx context.Context,
 	sqlDB *sql.DB,
 	cfg piAgentConfig,
 	keyring *secret.Keyring,
 	fernetKey []byte,
+	sharedFallback *analysisFallbackKeyProvider,
 ) (*promptinjection.ErrorCollector, *promptinjection.ErrorAnalyzer, *promptinjection.ErrorAnalysisWorker) {
 	if sqlDB == nil {
 		return nil, nil, nil
@@ -217,7 +262,7 @@ func initPIAgent(
 	//   一次；成功即粘性切到备选。keyring/fernetKey 与判官端点解析器同源
 	//   （cmd/gateway/pi_engine_resolver.go 的 decryptAPIKey 同款解密路径）。
 	//   keyring/fernet 双缺 ⇒ provider 仍是安全空转（FallbackAnalysisKey 恒 ""）。
-	llmClient.SetFallbackKeyProvider(newAnalysisFallbackKeyProvider(sqlDB, keyring, fernetKey))
+	llmClient.SetFallbackKeyProvider(resolveAnalysisFallbackProvider(sharedFallback, sqlDB, keyring, fernetKey))
 	analyzer := promptinjection.NewErrorAnalyzer(sqlDB, collector, llmClient, model, true)
 	// ★ 单批条数：真正落到实现（此前配置项形同虚设）。
 	analyzer.SetBatchSize(cfg.batchSize)

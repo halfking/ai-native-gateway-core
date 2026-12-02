@@ -8086,10 +8086,17 @@ func main() {
 	//	  collector.enabled=false ⇒ Collect 是空操作（不落攻击者原文）。
 	if dbConn != nil && dbConn.Enabled() && dbConn.Pool() != nil {
 		piSQLDB := stdlib.OpenDB(*dbConn.Pool().Config().ConnConfig)
-		// ★ 2026-12-01 分析 key 回退共享 provider：PI 分析链（initPIAgent 内部
-		//   另建）与 session summary 链共用同一个实例——同一把备选 key、同一份
-		//   consumed 集（坏 key 两侧都防重）、同一份 5 分钟 TTL 缓存。nil 材料时
-		//   provider 仍安全空转（FallbackAnalysisKey 恒 ""）。
+		// ★ 2026-12-01 分析 key 回退共享 provider：PI 分析链与 session summary 链
+		//   **共用同一个实例**——同一把备选 key、同一份 consumed 集（坏 key 两侧都
+		//   防重）、同一份 5 分钟 TTL 缓存。nil 材料时 provider 仍安全空转
+		//   （FallbackAnalysisKey 恒 ""）。
+		//
+		// ★★ 2026-12-02 12h 修订审计轮 P1-2 订正：★★
+		//   此前本注释宣称「PI 分析链（initPIAgent 内部另建）与 session summary 链
+		//   共用同一个实例」——**这是假的**：initPIAgent 当时**自己另建**了一个
+		//   ⇒ 两份 consumed 集、两份缓存 ⇒ 「坏 key 两侧都防重」并未成立。
+		//   ⇒ 现已把**本实例注入 initPIAgent**（★ 见 pi_agent_init.go 的
+		//   sharedFallback 参数 ★）⇒ 注释与实现终于一致。
 		analysisFallbackKeyProviderShared = newAnalysisFallbackKeyProvider(piSQLDB, keyring, fernetKey)
 		// ★ 2026-11-18 审计轮 P1：有界关闭。
 		//
@@ -8115,7 +8122,7 @@ func main() {
 		//   ⇒ 派生可取消 ctx + 保留 worker，停机段先 Stop 再 cancel
 		//   （piAgentStopForShutdown，在 DB 关闭前执行）。
 		piAgentCtx, piAgentCancel := context.WithCancel(context.Background())
-		piCollector, piAnalyzer, piWorker := initPIAgent(piAgentCtx, piSQLDB, loadPIAgentConfig(), keyring, fernetKey)
+		piCollector, piAnalyzer, piWorker := initPIAgent(piAgentCtx, piSQLDB, loadPIAgentConfig(), keyring, fernetKey, analysisFallbackKeyProviderShared)
 		piAgentStopForShutdown = func() {
 			if piWorker != nil {
 				piWorker.Stop()
