@@ -78,6 +78,29 @@ POINTER_ROW_RE = re.compile(r'^> 【归档指针】')
 # ★ ⇒ ★ ⇒ ★ 故：★ **检测**用宽松口径、★ **计块边界**仍用严格口径（★ 与门同源 ★）★★
 LOOSE_BLOCK_HEAD_RE = re.compile(r'^> ★+\s*\**\s*(?:★\s*)?(L\d+)（')
 
+# ★ ★★ **★ 第三档段头正则（★ L287 轮：★ 「段头形态归属」轮 ★）★★
+# ★ ★★ **★ 为什么要有第三档（★ 实测出来的、★ 不是设计出来的 ★）★★
+# ★ 上面那个宽松口径有个**致命缺陷**：★ 它把「**正文里一行散文**」也当成块段头 ★
+# ★   （★ 判据是「行首有 ★ ＋ 后面跟着 `L\d+（`」★ ⇒ ★ 而散文行**恰好长这样** ★）
+# ★ ★★ **★ 本轮实测到的真缺陷（四条危害里最硬的一条）★★**：
+# ★   ★ 宽松口径命中一行散文 ⇒ ★ 那行成为「块边界」⇒ ★ ★ **归档把一个块劈成两半** ★
+# ★   ★ ⇒ ★ 前半截进归档档、★ 后半截留在主档 ⇒ ★ 而护栏**全绿**（★ 两边拿【同一个被截断的 body】去比 ★）★
+# ★   ★ ⇒ ★ **数据静默分裂**、★ 且没有任何门能看见 ★★
+# ★ ★★ **★ 第三档的判据（★ 实测：★ 212 处宽松命中里**零误差** ★）★★**：
+# ★   ★ 「**≥3 颗星** ＋ `**` 加粗 ＋ `L\d+（`」★ ⇒ ★
+# ★   ★ · 真块段头（★ 2 星形态 `> ★★★★ **L280（` ／ 3 星形态 `> ★★★ **★ L201（` ★）**全部命中** ★
+# ★   ★ · 散文行（★ `> ★ **L21（待 owner 拍板）：…` ★）**全部不命中** ★
+# ★ ★★ **★ 为什么用「星数」而不是「括号里有日期」★★**：
+# ★   ★ 两个判据在**当前 212 处**上**完全一致**（★ 实测交叉表零分歧 ★）⇒ ★ 但
+# ★   ★ 「括号里有日期」是**内容**判据 ⇒ ★ 上游哪天把段头写成「L300（某轮，…）」（★ 无日期 ★）
+# ★   ★ ⇒ ★ 那个真块就**不可见**了 ⇒ ★ ⇒ ★ **星数是结构判据、★ 更抗内容漂移** ★
+# ★ ★★ **★ 口径分工（三档、★ 各司其职 ★）★★**：
+# ★   ★ **严格档**（`BLOCK_HEAD_RE`）⇒ ★ **计块边界**（★ 与 Go 侧门**同源** ★）⇒ ★ **一字不动** ★
+# ★   ★ **第三档**（`CANONICAL_BLOCK_HEAD_RE`）⇒ ★ **判「这是不是一块」**（★ 检测／查重／不丢块／豁免口 ★）
+# ★   ★ **宽松档**（`LOOSE_BLOCK_HEAD_RE`）⇒ ★ **只做诊断超集**（★ `forms` 普查子命令用 ★）
+# ★     ⇒ ★ 它**不再参与任何判据**（★ 否则散文误认 ⇒ ★ 数据分裂 ★）★★
+CANONICAL_BLOCK_HEAD_RE = re.compile(r'^> ★{3,} \*\*★?\s*(L\d+)（')
+
 
 def read_text(path):
     """读文本（★ 非法 UTF-8 字节用 `surrogateescape` 保留、★ 往返**逐字一致** ★）。
@@ -177,8 +200,12 @@ def block_span(lines, tag, head_re=BLOCK_HEAD_RE):
 
     ★ ★★ **★ 为什么参数化正则（★ L258 轮 ★）★★：
     ★ **计块边界**必须与 Go 侧门**同口径**（★ 严格形态 ★）⇒ ★ 默认 `BLOCK_HEAD_RE` ★
-    ★ 而**检测「这一块在不在」**要看得见**非标准写法** ⇒ ★ 传 `LOOSE_BLOCK_HEAD_RE` ★
-    ★ ⇒ ★ **一份实现、两种口径**（★ 不造第二份 ★）★★
+    ★ 而**检测「这一块在不在」**要看得见**非标准写法** ⇒ ★ 传 `CANONICAL_BLOCK_HEAD_RE`（★ L287 轮 ★）
+    ★ ⇒ ★ **一份实现、多种口径**（★ 不造第二份 ★）★★
+    ★ ★★ **★ L287 轮：★ 这里原本传的是宽松口径 ★★★
+    ★ ⇒ ★ 而宽松口径**连散文都算段头** ⇒ ★ ⇒ ★ 用它算后继边界 ⇒ ★ ⇒
+    ★ ⇒ ★ **归档把一个块劈成两半**（★ 实测：★ 前半截进归档档、★ 后半截留在主档 ★）
+    ★ ⇒ ★ ⇒ ★ 而护栏**全绿** ⇒ ★ ⇒ ★ **数据静默分裂** ⇒ ★ ⇒ ★ 故改成第三档 ★★
     """
     idx = -1
     for i, l in enumerate(lines):
@@ -241,23 +268,35 @@ def list_blocks(path):
 def block_tags(lines):
     """返回档里全部块段头的标签集合（★ 同一标签有两份也只算一份 ★）。
 
-    ★ ★★ **★ 为什么用**宽松**口径（★ L258 轮 ★）★★：
-    ★ 严格口径下、★ 归档档里 `> ★ **L21（` 那种写法的块**根本不被计入** ⇒ ★
-    ★ ⇒ ★ 「不许丢块」的不变量就**覆盖不到它们** ⇒ ★ ⇒ ★ 用宽松口径 ★
+    ★ ★★ **★ 为什么用**第三档**口径（★ L287 轮 ★）★★：
+    ★ 严格口径下、★ 归档档里 `> ★★★ **★ L201（` 那种写法的块**根本不被计入** ⇒ ★
+    ★ ⇒ ★ 「不许丢块」的不变量就**覆盖不到它们** ⇒ ★ ⇒ ★ 用第三档 ★
+    ★ ★★ **★ 而为什么**不用**更宽的宽松口径（★ 本轮实测的教训 ★）★★**：
+    ★ 宽松口径会把「**正文里一行散文**」也当成段头 ⇒ ★ ⇒ 「不许丢块」的不变量
+    ★ **保护了一个根本不存在的块**、★ 且那行散文会成为「块边界」⇒ ★ ⇒
+    ★ ★ **归档把一个块劈成两半**（★ 实测：★ 前半截进归档档、★ 后半截留在主档 ★）
+    ★ ⇒ ★ 而护栏**全绿**（★ 两边拿【同一个被截断的 body】去比 ★）⇒ ★ ⇒ **数据静默分裂** ★★
+    ★ ⇒ ★ 所以第三档的口径是：**结构判据**（★ ≥3 颗星 ＋ `**` ＋ `L\d+（` ★）★★
     """
     out = set()
     for l in lines:
-        m = LOOSE_BLOCK_HEAD_RE.match(l)
+        m = CANONICAL_BLOCK_HEAD_RE.match(l)
         if m:
             out.add(m.group(1))
     return out
 
 
-def loose_head_count(lines, tag):
-    """数「某标签的段头在档里出现几次」（★ 宽松口径、★ 含非标准写法 ★）。"""
+def canonical_head_count(lines, tag):
+    """数「某标签的段头在档里出现几次」（★ 第三档口径、★ 含非标准写法 ★）。
+
+    ★ ★★ **★ 为什么第三档要数「**恰好一份**」（★ L287 轮 ★）★★**：
+    ★ 落位判据问的是「**这个标签的块**在归档档里**落到位了没有**」⇒ ★ ⇒ ★
+    ★ 若宽松口径把一行散文也算进来 ⇒ ★ 份数变成 2 ⇒ ★ ⇒ ★ **假拒绝**（★ 真块已落位、★
+    ★ 却被判成「没落位」★）⇒ ★ ⇒ ★ 而这正是本轮实测到的**数据分裂**的另一半 ★★
+    """
     n = 0
     for l in lines:
-        m = LOOSE_BLOCK_HEAD_RE.match(l)
+        m = CANONICAL_BLOCK_HEAD_RE.match(l)
         if m and m.group(1) == tag:
             n += 1
     return n
@@ -293,10 +332,15 @@ def lost_blocks(old_lines, new_lines, allowed=()):
 
 
 def neighbour_forms(lines, tags):
-    """返回「这些块的段头实际长什么样」（★ 逐字、★ 供诊断打印用 ★）。"""
+    """返回「这些块的段头实际长什么样」（★ 逐字、★ 供诊断打印用 ★）。
+
+    ★ ★★ **★ 为什么用第三档而不是宽松口径（★ L287 轮 ★）★★**：
+    ★ 它列的是「**真块**的段头长什么样」⇒ ★ ⇒ ★ 若用宽松口径 ⇒ ★ 一行散文也会被列进来
+    ★ ⇒ ★ ⇒ ★ **诊断会把散文说成块** ⇒ ★ ⇒ ★ 而本轮实测：★ 那正是**数据分裂**的源头 ★★
+    """
     forms = {}
     for l in lines:
-        m = LOOSE_BLOCK_HEAD_RE.match(l)
+        m = CANONICAL_BLOCK_HEAD_RE.match(l)
         if m and m.group(1) in tags and m.group(1) not in forms:
             forms[m.group(1)] = l
     return forms
@@ -310,10 +354,14 @@ def swallowed_neighbours(lines, span, tag):
     ★ 对严格口径**不可见** ⇒ ★ ⇒ 目标块后面若紧跟这样一个块 ⇒ ★ **严格口径算不到它** ⇒ ★
     ★ ⇒ **归档目标块会把它并进来** ⇒ ★ ⇒ ★ **护栏②会挡住**（★ 没有数据丢失 ★）⇒ ★ ⇒
     ★ ⇒ ★ **坏消息：★ 归档车道在那一段上整块卡住**、★ 而「卡住」这件事没有任何门知道 ★★
+    ★ ★★ **★ L287 轮：★ 判据从「宽松」换成「第三档」（★ 原因见上面 `block_tags` 的注释 ★）★★：
+    ★ 宽松口径**连散文都算块** ⇒ ★ ⇒ ★ 「会吞掉哪些块」这个答案里混着**根本不是块的东西**
+    ★ ⇒ ★ ⇒ ★ 而它会**真的把块边界截断在那一行** ⇒ ★ ⇒ ★ **数据静默分裂** ★★
+    ★ ⇒ ★ 第三档只看**真块**（★ 结构判据 ★）⇒ ★ ⇒ ★ 答案里没有散文 ⇒ ★ ⇒ ★ 边界不被散文截断 ★★
     """
     out = []
     for j in range(span[0] + 1, span[1]):
-        m = LOOSE_BLOCK_HEAD_RE.match(lines[j])
+        m = CANONICAL_BLOCK_HEAD_RE.match(lines[j])
         if m and m.group(1) != tag and m.group(1) not in out:
             out.append(m.group(1))
     return out
@@ -527,13 +575,14 @@ def _cmd_archive_locked(args):
     swallowed = swallowed_neighbours(main_lines, span, args.tag)
     if swallowed:
         if os.environ.get('ARCHIVE_BLOCK_ALLOW_NONSTANDARD_NEIGHBOUR') == '1':
-            loose_span, loose_count = block_span(main_lines, args.tag, head_re=LOOSE_BLOCK_HEAD_RE)
-            if loose_span is not None:
-                span, count = loose_span, loose_count
+            canon_span, canon_count = block_span(main_lines, args.tag,
+                                                head_re=CANONICAL_BLOCK_HEAD_RE)
+            if canon_span is not None:
+                span, count = canon_span, canon_count
                 body = block_body(main_lines, span)
                 swallowed = []
                 print("★ ★★ 已**显式豁免**（★ `ARCHIVE_BLOCK_ALLOW_NONSTANDARD_NEIGHBOUR=1` ★）"
-                      "⇒ ★ 本次**用宽松口径**算块边界（★ 只影响目标块的后继边界、★ 不放宽任何校验 ★）★",
+                      "⇒ ★ 本次**用第三档口径**算块边界（★ 只影响目标块的后继边界、★ 不放宽任何校验 ★）★",
                       file=sys.stderr)
         if swallowed:
             forms = neighbour_forms(main_lines, swallowed)
@@ -548,7 +597,7 @@ def _cmd_archive_locked(args):
             return 1
 
     arc_lines = split_lines(read_text(args.archive))
-    if loose_head_count(arc_lines, args.tag):
+    if canonical_head_count(arc_lines, args.tag):
         print(f"★ 归档档里已经有 {args.tag} 块 ⇒ 不重复搬", file=sys.stderr)
         return 1
 
@@ -588,7 +637,7 @@ def _cmd_archive_locked(args):
         up_lines = split_lines(up)
         # ★ ⚠️ 用**宽松**口径（★ 复审判出的第 2 条缺陷 ★）：★ 上游那份里若有
         # ★ `> ★★★ **★ L201（` 这种写法 ⇒ ★ 严格口径看不见 ⇒ ★ **假绿** ★
-        if loose_head_count(up_lines, args.tag):
+        if canonical_head_count(up_lines, args.tag):
             print(f"★ 上游（origin/main）的归档档里**已经有** {args.tag} 块 ⇒ "
                   f"★ 这是**两车道各归档一次**的撞车 ⇒ ★ 请改用 `adopt`"
                   f"（★ 只删主档正文 ＋ 补指针行 ★）★", file=sys.stderr)
@@ -616,7 +665,7 @@ def _cmd_archive_locked(args):
     #   ★ 原先的护栏②只比「标签集合」⇒ ★ ⇒ 下面两种丢法它**全放行** ★
     #   ★   ① 正文被截断（★ L222 的尾部小节形态 ★）★ ② **整块没进归档档** ★
     #   ★ ⇒ ★ ⇒ ★ 故：★ 归档档里该块必须**恰好一份段头**、★ 且正文**逐字相同** ★★
-    n_head = loose_head_count(arc_new, args.tag)
+    n_head = canonical_head_count(arc_new, args.tag)
     if n_head != 1:
         print(f"★ 归档档新内容里 {args.tag} 块有 **{n_head} 份段头**（★ 应恰好 1 份 ★）"
               f"⇒ ⇒ **拒绝归档**（★ 这一块**没落到**归档档里 ★）", file=sys.stderr)
@@ -700,6 +749,98 @@ def cmd_liveness(args):
     return 1 if bad else 0
 
 
+def form_census(lines):
+    """返回「这段文字里每一处段头候选」的分类清单（★ 纯函数、★ 只算不写 ★）。
+
+    ★ ★★ **★ 这就是「段头形态归属」的可枚举形式（★ L287 轮 ★）★★
+    ★ ★★ **★ 为什么要有它（★ 逐条实测出来的 ★）★★：
+    ★ 仓内两份台账里、★ 「宽松口径命中但严格口径不命中」的行**共 8 处** ⇒ ★ 而它们
+    ★ **分属两种完全不同的东西**（★ 不分清 ⇒ ★ 就没法处置 ★）：
+    ★   ① **真块的非标准形态**（★ 6 处：★ 主档 L280／L270／L269／L267／L264 ＋ 归档档 L201 ★）
+    ★      ⇒ ★ 它们**是块**、★ 只是段头写法不标准 ⇒ ★ ⇒ ★ 归谁管、★ 怎么迁、★ 归错因时怎么定位 ★
+    ★   ② **散文里的行内提及**（★ 2 处：★ 归档档 §20174／§20769 的 `> ★ **L21（待 owner 拍板）：…` ★）
+    ★      ⇒ ★ 它们**根本不是块**、★ 只是正文里提到某个 L 号 ⇒ ★ ⇒ ★ **不该被任何块边界算进去** ★
+    ★ ⇒ ★ ⇒ ★ 混在一起的后果（★ 实测 ★）：★ ② 被当成块边界 ⇒ ★ ⇒ ★ **归档把块劈成两半** ★
+    ★ ★★ **★ 三档分类（★ 判据与本文件的 `CANONICAL_BLOCK_HEAD_RE` 同源 ★）★★**：
+    ★   · `standard`  ⇒ ★ 严格口径命中（★ `> ★★★★ **★ LNNN（` ★）⇒ ★ Go 侧门看得见 ★
+    ★   · `variant`   ⇒ ★ 第三档命中、★ 严格口径不命中（★ **真块、★ 非标准形态** ★）
+    ★   · `mention`   ⇒ ★ 宽松口径命中、★ 第三档不命中（★ **散文行、★ 不是块** ★）
+    ★ ⇒ ★ ⇒ ★ **每一处都给出它的「归属」**：★ 它落在**哪个严格块**的区间里 ★
+    ★ ⇒ ★ ⇒ ★ 归属不清的（★ 不在任何严格块区间里 ★）单独标出 ⇒ ★ ★ 这就是「归错因」的定位依据 ★★
+    """
+    strict_spans = []
+    for i, l in enumerate(lines):
+        m = BLOCK_HEAD_RE.match(l)
+        if not m:
+            continue
+        span, _ = block_span(lines, m.group(1), BLOCK_HEAD_RE)
+        if span is not None and m.group(1) not in [t for t, _, _ in strict_spans]:
+            strict_spans.append((m.group(1), span[0], span[1]))
+
+    def owner_of(idx):
+        """返回「第 idx 行落在哪个严格块里」（★ 没有 ⇒ None ★）。"""
+        best = None
+        for tag, s, e in strict_spans:
+            if s <= idx < e:
+                if best is None or s > best[1]:
+                    best = (tag, s, e)
+        return best
+
+    out = []
+    for i, l in enumerate(lines):
+        m = LOOSE_BLOCK_HEAD_RE.match(l)
+        if not m:
+            continue
+        if BLOCK_HEAD_RE.match(l):
+            kind = 'standard'
+        elif CANONICAL_BLOCK_HEAD_RE.match(l):
+            kind = 'variant'
+        else:
+            kind = 'mention'
+        own = owner_of(i)
+        out.append({
+            'line': i + 1,
+            'tag': m.group(1),
+            'kind': kind,
+            'owner': own[0] if own else '',
+            'form': l[:120],
+        })
+    return out
+
+
+def cmd_forms(args):
+    """★ 「段头形态普查」：★ 把每一处段头候选**分类 + 归属** ★
+
+    ★ ★★ **★ 为什么要有这个子命令（★ L287 轮 ★）★★
+    ★ 「非标准段头」这条债的真实成本**不只是「对门不可见」**（★ 逐条实测 ★）：
+    ★   ① **归错因**：★ 门红时说的是「L200 块被改」、★ 而真因是 **L201**（★ 它被并进了 L200 的 blob ★）
+    ★   ② **清单把两块焊在一起**：★ 真源清单里 L200 那行的行数／sha **覆盖两块** ★
+    ★   ③ **修正段头形态有隐藏迁移成本**：★ 上游一旦把 L201 改成标准形态、★ 清单当场失配 ★
+    ★   ④ ★★ **归档把块劈成两半**（★ 本轮新发现、★ 最硬的一条 ★）：★
+    ★      宽松口径把一行散文当段头 ⇒ ★ 那行成为块边界 ⇒ ★ **前半截进归档档、★ 后半截留在主档** ★
+    ★      ⇒ ★ 而护栏**全绿**（★ 两边拿【同一个被截断的 body】去比 ★）⇒ ★ ⇒ **数据静默分裂** ★★
+    ★ ⇒ ★ ⇒ ★ 所以「形态归属」必须变成**可枚举、可登记、可回归**的事实 ⇒ ★ ⇒ ★ **本子命令** ★★
+    ★ ★★ **★ 输出格式（★ TSV、★ 机器可读 ★）★★**：
+    ★   `kind <TAB> line <TAB> tag <TAB> owner <TAB> form` ★
+    ★   · `kind`  ＝ `standard` ／ `variant` ／ `mention` ★
+    ★   · `owner` ＝ 落进去的那个**严格块**的 L 号（★ 没有 ⇒ 空 ★）★★
+    """
+    lines = split_lines(read_text(args.file))
+    rows = form_census(lines)
+    print("kind	line	tag	owner	form")
+    for r in rows:
+        print(f"{r['kind']}\t{r['line']}\t{r['tag']}\t{r['owner']}\t{r['form']}")
+    n_std = sum(1 for r in rows if r['kind'] == 'standard')
+    n_var = sum(1 for r in rows if r['kind'] == 'variant')
+    n_men = sum(1 for r in rows if r['kind'] == 'mention')
+    print(f"★ 形态普查：★ {args.file} ⇒ ★ 标准 {n_std} 处、★ **非标准形态真块 {n_var} 处**、★ "
+          f"★ **散文提及 {n_men} 处** ★", file=sys.stderr)
+    if n_std == 0:
+        print("★ 这份档里一份标准段头都匹配不到 ⇒ ★ 量具失效（★ 别按本读数下结论 ★）", file=sys.stderr)
+        return 2
+    return 0
+
+
 def cmd_adopt(args):
     """★ 「收编」：★ 归档档里**已有**该块、★ 而主档里还留着它的正文 ★
     ⇒ ★ 删掉主档正文、★ 按工具的格式补一行【归档指针】 ★
@@ -734,9 +875,13 @@ def _cmd_adopt_locked(args):
     if span is None:
         print(f"★ 主档里找不到（或不唯一）块 {args.tag}", file=sys.stderr)
         return 1
-    # ★ ★★ **★ 宽松口径找段头（★ 上游那份可能是非标准写法 ★）★★
+    # ★ ★★ **★ 第三档口径找段头（★ 上游那份可能是非标准写法 ★）★★
+    # ★ ★★ **★ 为什么不是宽松口径（★ L287 轮 ★）★★**：
+    # ★ 宽松口径会把「**正文里一行散文**」也算成段头 ⇒ ★ ⇒ ★ 于是 `arc_idx` 里
+    # ★ 可能**多出一行散文** ⇒ ★ ⇒ ★ `body_start` 指错位置 ⇒ ★ ⇒ ★ **指针行声称的 §行与实测不符**
+    # ★ ⇒ ★ ⇒ ★ 而护栏**看不出来**（★ 它比的是「两份内容逐字相同」、★ 而两份都取自同一个错边界 ★）★★
     arc_idx = [i for i, l in enumerate(arc_lines)
-               if LOOSE_BLOCK_HEAD_RE.match(l) and LOOSE_BLOCK_HEAD_RE.match(l).group(1) == args.tag]
+               if CANONICAL_BLOCK_HEAD_RE.match(l) and CANONICAL_BLOCK_HEAD_RE.match(l).group(1) == args.tag]
     if not arc_idx:
         print(f"★ 归档档里没有 {args.tag} 块 ⇒ ★ 请先用 `archive` 搬过去", file=sys.stderr)
         return 1
@@ -746,7 +891,7 @@ def _cmd_adopt_locked(args):
     #   ★ 原实现**不看两份内容是否一致**就删主档正文 ⇒ ★ ⇒ ★ 两车道版本不同 ⇒ ★
     #   ★ ⇒ ★ 「只存在于本地车道的那几行」被**静默丢弃** ⇒ ★ ⇒ ★ 指针行声称的行数还与归档档对不上 ★★
     #   ★ ⇒ ★ ⇒ ★ 故：★ 两份**必须逐字相同**（★ 这是 L256 轮撞车处置的前提 ★）★ ★ 不一致 ⇒ ★ **拒绝**（★ 人工裁决 ★）★★
-    arc_span, _ = block_span(arc_lines, args.tag, LOOSE_BLOCK_HEAD_RE)
+    arc_span, _ = block_span(arc_lines, args.tag, CANONICAL_BLOCK_HEAD_RE)
     if arc_span is None:
         print(f"★ 归档档里 {args.tag} 块的段头**不唯一** ⇒ ⇒ **拒绝**（★ 需人工裁决 ★）", file=sys.stderr)
         return 1
@@ -1101,7 +1246,7 @@ def _selftest_body(args):
     if not selftest_v2():
         return 1
 
-    print("★ selftest 全绿（★ 17 个样例、★ 含本轮真缺陷的复现与 archive 回读 ＋ 非法字节往返 ＋ 原子写 ＋ adopt ＋ 不丢块不变量 ＋ 跨车道查重 ＋ **陈旧引用 ＋ 正文截断 ＋ 整块丢失 ＋ 写失败回滚 ＋ adopt 不一致 ＋ 非标准写法 ＋ **非标准段头邻居块**（★ 默认拒绝 ＋ 诊断 ＋ 显式豁免口 ★）★★）")
+    print("★ selftest 全绿（★ 18 个样例、★ 含本轮真缺陷的复现与 archive 回读 ＋ 非法字节往返 ＋ 原子写 ＋ adopt ＋ 不丢块不变量 ＋ 跨车道查重 ＋ **陈旧引用 ＋ 正文截断 ＋ 整块丢失 ＋ 写失败回滚 ＋ adopt 不一致 ＋ 非标准写法 ＋ **非标准段头邻居块**（★ 默认拒绝 ＋ 诊断 ＋ 显式豁免口 ★）★★）")
     return 0
 
 
@@ -1443,6 +1588,66 @@ def selftest_v2():
         print("★ 样例⑰通过：★ 严格边界会吞邻居块 ⇒ ★ 默认**拒绝** ＋ 两文件一字未动 ＋ 诊断指名 L931 并给出豁免口 ＋ "
               "豁免后搬成功且 **L931 仍在主档**（★ 没被吞 ★）★")
 
+    # ═══ ★ ★★ **★ 样例⑱：★ 「段头形态归属」三分类判据（★ L287 轮 ★）★★ ★★★
+    # ★ ★★ **★ 这是本轮的核心判据（★ 它决定归档会不会把块劈成两半 ★）★★
+    star = chr(0x2605)
+    # ★ 造一份**四种行**的档：★ 标准段头 ／ 2 星变体 ／ 3 星变体 ／ 散文提及 ★
+    census_lines = [
+        '> ' + star * 4 + ' **' + star + ' L900（★ 标准形态 ★）',
+        '> ' + star * 5 + ' **① ★★ 正文一 ★★',
+        '> ' + star * 4 + ' **L901（★ 2 星变体 ★）',
+        '> ' + star * 5 + ' **② ★★ 正文二 ★★',
+        '> ' + star * 3 + ' **' + star + ' L902（★ 3 星变体 ★）',
+        '> ' + star * 5 + ' **③ ★★ 正文三 ★★',
+        '> ' + star + ' **L903（待 owner 拍板）**：★ 行内散文提及 ★',
+        '> ' + star * 5 + ' **④ ★★ 正文四 ★★',
+        '',
+    ]
+    census = form_census(census_lines)
+    by_tag = {}
+    for r in census:
+        by_tag.setdefault(r['tag'], []).append(r)
+
+    # ── ① 标准段头 ⇒ `standard`（★ Go 侧门看得见 ★）──
+    if not by_tag.get('L900') or by_tag['L900'][0]['kind'] != 'standard':
+        fail('样例⑱：★ 标准形态的段头**没有**被判成 standard（★ 实测 %s ★）'
+             % (by_tag.get('L900'),))
+        return False
+    # ── ② 2 星变体 ⇒ `variant`（★ 真块、★ 非标准形态 ★）──
+    if not by_tag.get('L901') or by_tag['L901'][0]['kind'] != 'variant':
+        fail('样例⑱：★ 2 星形态的段头**没有**被判成 variant（★ 实测 %s ★）'
+             % (by_tag.get('L901'),))
+        return False
+    # ── ③ 3 星变体 ⇒ `variant`（★ 同上 ★）──
+    if not by_tag.get('L902') or by_tag['L902'][0]['kind'] != 'variant':
+        fail('样例⑱：★ 3 星形态的段头**没有**被判成 variant（★ 实测 %s ★）'
+             % (by_tag.get('L902'),))
+        return False
+    # ── ④ 散文提及 ⇒ `mention`（★ **不是块** ★）──
+    if not by_tag.get('L903') or by_tag['L903'][0]['kind'] != 'mention':
+        fail('样例⑱：★ 散文里的行内提及**没有**被判成 mention（★ 实测 %s ★）'
+             % (by_tag.get('L903'),))
+        return False
+    # ── ⑤ 块标签集合**不得**包含散文提及的那个号（★ 那是「不丢块」不变量的保护对象 ★）──
+    if 'L903' in block_tags(census_lines):
+        fail('样例⑱：★ 散文提及 L903 **被算成了一个块**（★ 实测标签集合 %s ★）'
+             % (sorted(block_tags(census_lines)),))
+        return False
+    # ── ⑥ 但**真块变体必须在里面**（★ 否则「不丢块」就覆盖不到它们 ★）──
+    tags = block_tags(census_lines)
+    if 'L901' not in tags or 'L902' not in tags:
+        fail('样例⑱：★ 真块变体 L901／L902 **不在**标签集合里（★ 实测 %s ★）'
+             % (sorted(tags),))
+        return False
+    # ── ⑦ 归属：★ 两个变体都落在 L900 的严格区间里（★ 这就是「归错因」的定位依据 ★）──
+    for t in ('L901', 'L902'):
+        own = by_tag[t][0]['owner']
+        if own != 'L900':
+            fail('样例⑱：★ 变体 %s 的归属**不是** L900（★ 实测 %r ★）' % (t, own))
+            return False
+    print('★ 样例⑱通过：★ 三分类判据（★ standard／variant／mention ★）★ 与归属（★ 变体归到 L900 ★）★ '
+          '全部正确、★ 且散文提及**不算块**、★ 真块变体**仍被保护** ★')
+
     return ok
 
 
@@ -1481,6 +1686,10 @@ def main(argv):
     p = sub.add_parser('liveness', help='★ 「归档车道可用性」：★ 报告主档里默认搬不动的块 ★')
     p.add_argument('main')
     p.set_defaults(func=cmd_liveness)
+
+    p = sub.add_parser('forms', help='★ 「段头形态普查」：★ 分类 ＋ 归属 ★')
+    p.add_argument('file')
+    p.set_defaults(func=cmd_forms)
 
     p = sub.add_parser('selftest', help='自测')
     p.set_defaults(func=selftest)
