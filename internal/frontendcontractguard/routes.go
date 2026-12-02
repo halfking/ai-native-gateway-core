@@ -1111,6 +1111,70 @@ func dirOf(p string) string {
 	return p[:i]
 }
 
+// calleesOfScoped 解析一份 Go 源码、★ 返回某个函数在**指定请求路径下**、
+// ★ **该路径下真会执行到的**直接调用（★ 含方法调用 ★）。
+//
+// ★★★ **★ 为什么要有这个「路径敏感」变体（★ L303 轮 ★）★★★：
+//
+//	★ `calleesOf` 看的是**整个函数体** ⇒ ★ 一个「★ 按路径分派 ★」的 handler
+//	  ★ 会把**所有分支**的 callee 都算进去 ★
+//	★ ⇒ ★ 于是「★ 归属核对 ★」变成**路径盲**的 ⇒ ★
+//	  ★ 「★ 这个来源服务哪条路由 ★」的答案**与路径无关** ★
+//	★ ⇒ ⇒ ★ 而多叶子分发器（★ `handleModelIntegrity` 有 4 个叶子 ★）★
+//	  ★ ⇒ ★ 它的**每个**叶子都被判为服务**每一条**路由 ★
+//	★ ⇒ ⇒ ★ 于是「★ 一个多叶子分发器最多只能登记一个叶子 ★」★
+//	  （★ 登记第二个叶子 ⇒ ★ 它进入来源宇宙 ⇒ ★ 兄弟登记全部当场变红 ★）★
+//
+// ★★★ **★ 为什么复用 `pruneFuncForPath`（★ 而不另写一套 ★）★★★：
+//
+//	★ C9 的**形状**判定**已经**用这条裁剪机按路径裁剪（★ `contractSourceShapes` ★）★
+//	★ ⇒ ★ 若归属判定**另写一套**分支感知 ⇒ ★ 两条判据对**同一个 handler**
+//	  ★ 会给出**不同**的分支结论 ⇒ ★ **同源破口** ★
+//	★ ⇒ ⇒ ★ 所以这里**必须**走同一条裁剪机（★ 「Single Source of Truth」★）
+//
+// ★★★ **★ 口径：★ 判不了的分支**两臂都留**（★ 与形状层逐字一致 ★）★★★：
+//
+//	★ 裁剪机对「★ 判不了 ★」的条件**保留 if／switch 节点**（★ 不拍平 ★）★
+//	★ ⇒ ★ 这里看到的 callee 集合会**偏宽** ⇒ ★ 归属判定**偏保守** ★
+//	★ ⇒ ★ 偏保守的方向是「★ 多算归属 ★」⇒ ★ 不会把真归属**判没** ★
+//	★ ⇒ ★ ⇒ ★ 不会产生**假红** ★★（★ 假红会让人无理由地改登记 ★）
+func calleesOfScoped(src, caller string, scope pathRequest) map[string]bool {
+	out := map[string]bool{}
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "", src, parser.SkipObjectResolution)
+	if err != nil {
+		return out
+	}
+	var fn *ast.FuncDecl
+	for _, decl := range file.Decls {
+		if d, ok := decl.(*ast.FuncDecl); ok && d.Name.Name == caller && d.Body != nil {
+			fn = d
+			break
+		}
+	}
+	if fn == nil {
+		return out
+	}
+	// ★ **按路径裁剪函数体**（★ 与形状层同一条裁剪机 ★）★★
+	kept := pruneFuncForPath(fn, scope)
+	ast.Inspect(&ast.BlockStmt{List: kept}, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		switch f := call.Fun.(type) {
+		case *ast.SelectorExpr:
+			if f.Sel != nil {
+				out[f.Sel.Name] = true
+			}
+		case *ast.Ident:
+			out[f.Name] = true
+		}
+		return true
+	})
+	return out
+}
+
 // calleesOf 解析一份 Go 源码、★ 返回某个函数**直接调用到**的函数名集合（★ 含方法调用 ★）。
 //
 // ★★★ **★ 为什么要有这个集合版（★ L257 轮 ★）★★★：
