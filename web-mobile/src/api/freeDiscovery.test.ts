@@ -152,9 +152,9 @@ function wire<T>(v: T): T {
 
 /**
  * ★ `scanTemplate` 的 21 个扫描位里，`api_key_encrypted` 是 `json:"-"`
- *   ⇒ 序列化后**没有**这个键（types.go:93）。
+ *   ⇒ 序列化后**没有**这个键（domains/freediscovery/types.go:93）。
  * ★ `last_scan_failure_at` / `auto_disabled_at` 是 `*time.Time` + `omitempty`
- *   ⇒ SQL NULL 时**整个键缺失**（types.go:105-106）。
+ *   ⇒ SQL NULL 时**整个键缺失**（domains/freediscovery/types.go:105-106）。
  */
 function template(over: Record<string, unknown> = {}): FdTemplate {
   return wire({
