@@ -51,6 +51,14 @@ type CatalogEntry struct {
 	StartHint string
 	// ModelsEndpointTemplate 是 models_endpoint_template（空 ⇒ 不是模型服务）。
 	ModelsEndpointTemplate string
+	// BaseURLTemplate 是 provider_catalog.base_url_template（★ 可能带
+	// `{host}`／`{port}` 占位符 ★）——**注册时 base_url 的真源**。
+	//
+	// ★ 为什么必须用它（★ 2026-12-02 第 159 轮实测 ★）：★ whisper.cpp 的
+	//   端点是 `/inference`（★ **不带 /v1** ★）⇒ ★ 若按「root + /v1」拼，
+	//   会造出一个它**根本不说**的地址（★ 同 L275／L276 轮那个 `{host}:{port}`
+	//   模板残留是同一类病 ★）⇒ ★ ⇒ ★ base_url 一律**按目录模板渲染** ★
+	BaseURLTemplate string
 }
 
 // Capabilities 是 `provider_catalog.capabilities` 的结构化形态。
@@ -85,16 +93,26 @@ func ParseCapabilities(raw string) Capabilities {
 
 // Catalog 是本地目录的一个快照。
 type Catalog struct {
-	entries       []CatalogEntry
-	byHostingType map[string]CatalogEntry
+	entries []CatalogEntry
+	// byHostingType 按 hosting_type 归并（★ **一个 hosting_type 可以有多档** ★
+	//   —— 如 whisper.cpp 的快速档 8081 与高精档 8082 ★ ⇒ ★ 必须是切片 ★）。
+	byHostingType map[string][]CatalogEntry
 	byCode        map[string]CatalogEntry
 }
 
 // LoadCatalog 读出 kind='local' 的目录条目。
 //
-// ★ 只取**有 models_endpoint_template** 的条目：没有模型清单端点的条目
+// ★ **全部**本地条目都读（★ 2026-12-02 第 159 轮改 ★）：★ 以前只取**有
+// models_endpoint_template** 的条目 ⇒ ★ whisper.cpp 那两条（★ 只说 /inference
+// 方言、★ 没有模型清单端点 ★）被整条丢掉 ⇒ ⇒ **它们的端口也不进候选端口**
+// ⇒ ⇒ **宿主机上正在跑的 whisper.cpp 服务根本不会被探到** ★
 //
-//	（whisper-cpp 那种音频服务）不参与「自动感知模型」的流程。
+// ★ 「参与自动感知模型」与「进入扫描候选端口」**是两件事**（★ 别再混 ★）：
+//
+//	· 有 models_endpoint_template ⇒ 该条目能**自己报模型清单**
+//	· 有 default_port              ⇒ 该条目对应的端口**会被探**
+//
+// ★ 所以口径是：**条目全读、端口全收、模型清单只对有端点的生效** ★
 func LoadCatalog(ctx context.Context, db Querier) (*Catalog, error) {
 	if db == nil {
 		return nil, errors.New("localservice: nil db")
@@ -104,6 +122,7 @@ func LoadCatalog(ctx context.Context, db Querier) (*Catalog, error) {
 		       COALESCE(display_name, ''),
 		       COALESCE(protocol, ''),
 		       COALESCE(models_endpoint_template, ''),
+		       COALESCE(base_url_template, ''),
 		       COALESCE(capabilities::text, '{}')
 		FROM provider_catalog
 		WHERE kind = 'local'
@@ -114,26 +133,23 @@ func LoadCatalog(ctx context.Context, db Querier) (*Catalog, error) {
 	defer rows.Close()
 
 	cat := &Catalog{
-		byHostingType: map[string]CatalogEntry{},
+		byHostingType: map[string][]CatalogEntry{},
 		byCode:        map[string]CatalogEntry{},
 	}
 	for rows.Next() {
 		var e CatalogEntry
 		var capsRaw string
-		if err := rows.Scan(&e.Code, &e.DisplayName, &e.Protocol, &e.ModelsEndpointTemplate, &capsRaw); err != nil {
+		if err := rows.Scan(&e.Code, &e.DisplayName, &e.Protocol, &e.ModelsEndpointTemplate, &e.BaseURLTemplate, &capsRaw); err != nil {
 			return nil, fmt.Errorf("localservice: scan local catalog: %w", err)
 		}
 		caps := ParseCapabilities(capsRaw)
 		e.HostingType = caps.HostingType
 		e.DefaultPort = caps.DefaultPort
 		e.StartHint = caps.StartHint
-		if e.ModelsEndpointTemplate == "" {
-			continue
-		}
 		cat.entries = append(cat.entries, e)
 		cat.byCode[e.Code] = e
 		if e.HostingType != "" {
-			cat.byHostingType[e.HostingType] = e
+			cat.byHostingType[e.HostingType] = append(cat.byHostingType[e.HostingType], e)
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -143,12 +159,56 @@ func LoadCatalog(ctx context.Context, db Querier) (*Catalog, error) {
 }
 
 // ByKind 按运行时种类取目录条目（认不出来 ⇒ false）。
+//
+// ★ 只在**该 hosting_type 恰好一档**时可靠（★ 多档时端口才是区分键 ★
+//
+//	⇒ ★ 登记路径请用 ByKindAndPort ★）。
 func (c *Catalog) ByKind(kind string) (CatalogEntry, bool) {
 	if c == nil {
 		return CatalogEntry{}, false
 	}
-	e, ok := c.byHostingType[strings.TrimSpace(strings.ToLower(kind))]
-	return e, ok
+	kind = strings.TrimSpace(strings.ToLower(kind))
+	list := c.byHostingType[kind]
+	if len(list) == 0 {
+		return CatalogEntry{}, false
+	}
+	return list[0], true
+}
+
+// ByKindAndPort 按（运行时种类 ＋ 端口）取目录条目。
+//
+// ★ 为什么需要它（★ 2026-12-02 第 159 轮实测 ★）：★ 同一 hosting_type 可以
+//
+//	登记**多档**（★ whisper.cpp：whisper-cpp 快速档 8081 ＋ whisper-cpp-large
+//	高精档 8082 ★）⇒ ★ 只按 kind 匹配会**分不清是哪一档** ⇒ ★ 端口才是档位
+//	身份（★ whisper.cpp 自己**不报**它加载了哪个模型 ⇒ ★ 没有别的线索 ★）
+//
+// ★ 口径：
+//
+//	① 端口精确匹配 ⇒ 取那条（★ 正常路径 ★）
+//	② 端口对不上、但该 kind **只有一档** ⇒ 取那一档（★ 单档运行时跑在
+//	   非默认端口上、★ 仍应被登记 ★）
+//	③ 端口对不上、且该 kind **有多档** ⇒ **认不出来**（★ 不瞎选档 ★）
+//	   —— ★ 否则会把「跑在 9999 的 whisper.cpp」登记成快速档、★ 而它的模型
+//	   清单是目录里写死的（★ whisper-large-v3-turbo ★）⇒ ★ **那是在撒谎** ★
+func (c *Catalog) ByKindAndPort(kind string, port int) (CatalogEntry, bool) {
+	if c == nil {
+		return CatalogEntry{}, false
+	}
+	kind = strings.TrimSpace(strings.ToLower(kind))
+	list := c.byHostingType[kind]
+	if len(list) == 0 {
+		return CatalogEntry{}, false
+	}
+	for _, e := range list {
+		if e.DefaultPort == port {
+			return e, true
+		}
+	}
+	if len(list) == 1 {
+		return list[0], true
+	}
+	return CatalogEntry{}, false
 }
 
 // ByCode 按供应商 code 取目录条目。
@@ -185,6 +245,32 @@ func (c *Catalog) Ports() []int {
 		out = append(out, e.DefaultPort)
 	}
 	sort.Ints(out)
+	return out
+}
+
+// Tiers 返回「每个 hosting_type 的档位端口」（★ kind → 端口列表 ★）。
+//
+// ★ 为什么需要它（★ 2026-12-02 第 159 轮实测 ★）：★ 宿主机上 **8081 与 8082
+//
+//	各跑着一个 whisper.cpp server**（★ 正好是目录里的快速档与高精档 ★）
+//	⇒ ★ 扫描结果若按 kind 归并（★ 老口径 ★）⇒ **高精档那台会被丢掉** ★
+//	⇒ ★ ⇒ ★ 归并键必须细到**档位** ⇒ ★ 而档位信息**只有目录有**（★ 本包
+//	不猜、★ 不从端口大小推断 ★）★★
+//
+// ★ 口径：★ **只有一个端口的 kind 也登记进来**（★ 那一档的端口就是它 ★）
+//
+//	⇒ ★ 调用方拿到的是「kind → 它登记过的全部端口」 ★
+func (c *Catalog) Tiers() map[string][]int {
+	if c == nil {
+		return nil
+	}
+	out := map[string][]int{}
+	for _, e := range c.entries {
+		if e.HostingType == "" || e.DefaultPort <= 0 {
+			continue
+		}
+		out[e.HostingType] = append(out[e.HostingType], e.DefaultPort)
+	}
 	return out
 }
 
@@ -235,14 +321,15 @@ func (r *Registrar) Register(ctx context.Context, svc Service) (RegisterResult, 
 		res.Skipped = "unknown runtime kind"
 		return res, nil
 	}
-	entry, ok := r.Catalog.ByKind(svc.Kind)
+	entry, ok := r.Catalog.ByKindAndPort(svc.Kind, svc.Port)
 	if !ok {
-		res.Skipped = fmt.Sprintf("no local provider_catalog entry for hosting_type %q", svc.Kind)
+		res.Skipped = fmt.Sprintf("no local provider_catalog entry for hosting_type %q at port %d", svc.Kind, svc.Port)
 		return res, nil
 	}
-	baseURL := svc.BaseURL
+	baseURL := localBaseURLFor(entry, svc)
 	if baseURL == "" {
-		baseURL = svc.RootURL + "/v1"
+		res.Skipped = fmt.Sprintf("local provider_catalog entry %q has no usable base_url", entry.Code)
+		return res, nil
 	}
 	// ★ 本地供应商的 base_url 必须指向回环/私网（admin 侧同款规则，
 	//   这里是**同一份实现**——避免两把尺子漂移）。
@@ -273,6 +360,35 @@ func (r *Registrar) Register(ctx context.Context, svc Service) (RegisterResult, 
 		}
 	}
 	return res, nil
+}
+
+// localBaseURLFor 算出这个本地服务该登记的 base_url。
+//
+// ★ 口径（★ 同一把尺子：★ admin 建本地供应商也用 RenderLocalBaseURL ★）：
+//
+//	① 目录条目有 base_url_template ⇒ **按模板渲染**（★ host/port 用**探测到的**
+//	   那一组、★ 不是目录里的默认端口 ★）—— ★ whisper.cpp 靠这条拿到
+//	   **不带 /v1** 的地址（★ 它的端点是 /inference ★）
+//	② 目录条目没有模板 ⇒ 用探测面的 base_url（★ OpenAI 兼容面 = root + /v1 ★）
+//	③ 还没有 ⇒ 退回 root + "/v1"（★ 老口径、★ 只在目录没给模板时用 ★）
+//
+// ★ 为什么①要优先（★ 2026-12-02 第 159 轮实测 ★）：★ 目录是**真源** ★
+//
+//	—— ★ 它知道这个运行时的端点方言（★ whisper.cpp 不带 /v1、★ 其余带 ★）★
+//	⇒ ★ 探测面**不知道**这件事（★ 它只知道自己有没有 OpenAI 兼容面 ★）★★
+func localBaseURLFor(entry CatalogEntry, svc Service) string {
+	if tpl := strings.TrimSpace(entry.BaseURLTemplate); tpl != "" {
+		// ★ 只有**渲染得出来**才用它（★ host/port 缺失 ⇒ 模板里还剩占位符 ★
+		//   ⇒ ★ 那就退回探测面的 base_url ★ —— ★ 不拿一个带占位符的地址去写库 ★）
+		rendered := RenderLocalBaseURL(tpl, svc.Host, svc.Port)
+		if !strings.Contains(rendered, "{host}") && !strings.Contains(rendered, "{port}") {
+			return rendered
+		}
+	}
+	if svc.BaseURL != "" {
+		return svc.BaseURL
+	}
+	return svc.RootURL + "/v1"
 }
 
 // upsertProvider 幂等地写供应商行。
@@ -366,10 +482,11 @@ func (r *Registrar) upsertProvider(ctx context.Context, entry CatalogEntry, base
 // syncLocalEndpointBaseURL 把本地供应商的**端点行副本**对齐到 provider 的 base_url。
 //
 // ★ 为什么必须做（2026-12-02 第 148 轮实测）：provider_endpoint_protocols 是
-//   providers.base_url 的派生副本；副本陈旧时，端点选择器会在协议匹配命中它
-//   之后**直接用副本的地址发请求**（internal/endpointselect 的 stage1a/1b/1c
-//   都是 `BaseURL: ep.BaseURL`）⇒ 容器里 127.0.0.1 指的是容器自己 ⇒ 本地模型
-//   必然连不上。
+//
+//	providers.base_url 的派生副本；副本陈旧时，端点选择器会在协议匹配命中它
+//	之后**直接用副本的地址发请求**（internal/endpointselect 的 stage1a/1b/1c
+//	都是 `BaseURL: ep.BaseURL`）⇒ 容器里 127.0.0.1 指的是容器自己 ⇒ 本地模型
+//	必然连不上。
 //
 // ★ ★★ 2026-12-02 12h 修订审计轮 P1-4：★ **不再传 protocol** ★★
 //
@@ -383,7 +500,8 @@ func (r *Registrar) upsertProvider(ctx context.Context, entry CatalogEntry, base
 //	  **全部**端点行 ★）⇒ ★ 这条分歧**结构性消失** ★
 //
 // ★ best-effort：对齐失败**不**让注册失败（端点行陈旧只会让路由打错地址，
-//   而注册本身已经成功）—— 但必须留日志，不能静默。
+//
+//	而注册本身已经成功）—— 但必须留日志，不能静默。
 func (r *Registrar) syncLocalEndpointBaseURL(ctx context.Context, providerID int, baseURL string) {
 	res, err := provider.SyncLocalEndpointBaseURL(ctx, r.DB, providerID, baseURL)
 	if err != nil {

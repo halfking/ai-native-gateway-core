@@ -39,15 +39,29 @@ func TestRealDBLocalCatalogMatchesGoFingerprints(t *testing.T) {
 	if len(entries) == 0 {
 		t.Fatal("真库里没有 kind='local' 的目录条目 ⇒ 门失效（口径漂了？）")
 	}
+	// ★ 端口口径（★ 第 159 轮改 ★）：★ 一个 hosting_type 可以有**多档**
+	//   （★ whisper.cpp：8081 ＋ 8082 ★）⇒ ★ Go 兜底端口必须是**其中一档**
+	tiers := cat.Tiers()
 	for _, rt := range KnownRuntimes() {
-		entry, ok := cat.ByKind(rt.Kind)
+		ports, ok := tiers[rt.Kind]
 		if !ok {
 			t.Errorf("真库里没有 hosting_type=%q 的本地条目 ⇒ Go 指纹认出来的服务注册不进去", rt.Kind)
 			continue
 		}
-		if entry.DefaultPort != rt.DefaultPort {
-			t.Errorf("hosting_type=%q 的真库端口 = %d，Go 兜底表 = %d ⇒ 两份真源漂了",
-				rt.Kind, entry.DefaultPort, rt.DefaultPort)
+		hit := false
+		for _, p := range ports {
+			if p == rt.DefaultPort {
+				hit = true
+			}
+		}
+		if !hit {
+			t.Errorf("hosting_type=%q 的真库端口 = %v，Go 兜底表 = %d ⇒ 两份真源漂了",
+				rt.Kind, ports, rt.DefaultPort)
+		}
+		entry, ok := cat.ByKind(rt.Kind)
+		if !ok {
+			t.Errorf("真库里没有 hosting_type=%q 的本地条目 ⇒ Go 指纹认出来的服务注册不进去", rt.Kind)
+			continue
 		}
 		if entry.Code == "" || entry.Protocol == "" {
 			t.Errorf("hosting_type=%q 的目录条目缺 code/protocol：%+v", rt.Kind, entry)
@@ -105,6 +119,9 @@ func TestRealDBRegisterIsIdempotentAndRollsBack(t *testing.T) {
 		Kind:    KindOllama,
 		RootURL: "http://127.0.0.1:11434",
 		BaseURL: "http://127.0.0.1:11434/v1",
+		// ★ Host/Port 由扫描器填（★ base_url 渲染要靠它们 ★）
+		Host: "127.0.0.1",
+		Port: 11434,
 	}
 	res, err := reg.Register(ctx, svc)
 	if err != nil {

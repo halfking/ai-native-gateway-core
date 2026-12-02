@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -49,6 +50,11 @@ func TestDefaultPortsMatchCatalogMigration(t *testing.T) {
 	}
 
 	// 正向：Go 指纹表里的每种运行时，目录里都要有对应条目、端口要对上。
+	//
+	// ★ 端口口径（★ 2026-12-02 第 159 轮改 ★）：★ 一个 hosting_type 可以有
+	//   **多档**（★ whisper.cpp：whisper-cpp 快速档 8081 ＋ whisper-cpp-large
+	//   高精档 8082 ★）⇒ ★ Go 表的兜底端口必须是**其中一档**
+	//   （★ 而不再是「逐条相等」——★ 那样多档就永远对不上 ★）
 	for _, rt := range KnownRuntimes() {
 		got := byHosting[rt.Kind]
 		if len(got) == 0 {
@@ -56,51 +62,74 @@ func TestDefaultPortsMatchCatalogMigration(t *testing.T) {
 				"要么删掉这个指纹，要么在迁移里补上 catalog 条目（别让两处各说各话）", rt.Kind)
 			continue
 		}
+		ports := map[int]bool{}
 		for _, e := range got {
-			if !e.Participates {
-				continue
-			}
-			if e.Port != rt.DefaultPort {
-				t.Errorf("运行 %q（code=%q）的兜底端口 = %d，迁移登记的是 %d ⇒ "+
-					"两份真源漂了（DB 是权威，Go 表必须跟上）", rt.Kind, e.Code, rt.DefaultPort, e.Port)
-			}
+			ports[e.Port] = true
+		}
+		if !ports[rt.DefaultPort] {
+			t.Errorf("运行 %q 的兜底端口 = %d，迁移登记的是 %v ⇒ "+
+				"两份真源漂了（DB 是权威，Go 表必须跟上）", rt.Kind, rt.DefaultPort, portSetKeys(ports))
 		}
 	}
 
-	// 反向：迁移里登记的本地运行时，Go 侧必须有指纹（否则它永远认不出来）。
+	// 反向：**进入扫描候选端口**的本地条目，Go 侧必须有指纹（否则它永远认不出来）。
 	//
-	// ★ 只对**参与**的条目生效（★ = 有非空 models_endpoint_template ★）：
+	// ★ 口径（★ 2026-12-02 第 159 轮改 ★）：★ 「进入扫描候选端口」＝
+	//   **有 default_port**（★ 端口进 `cat.Ports()` ★）⇒ ★ **不再**按
+	//   「有没有 models_endpoint_template」豁免 ★
 	//
-	//	★ whisper.cpp 两条的 models_endpoint_template 是 NULL（★ 它们只说
-	//	  /inference 方言 ★）⇒ ★ 它们**不在扫描器的射程内**（★ 端口不进
-	//	  cat.Ports() ★）⇒ ⇒ 不能拿「Go 侧缺指纹」去红它们 ⇒ ★ 否则门会
-	//	  逼着人写一条**永远认不出**的指纹 ★
+	// ★ 为什么必须改（★ 同一把尺子 ★）：★ 以前 `LoadCatalog` 把无
+	//   models_endpoint_template 的条目**整条丢掉** ⇒ ★ whisper.cpp 那两条的
+	//   端口**不进**候选端口 ⇒ ★ 它们确实「不在射程内」⇒ ★ 那时豁免是
+	//   **有依据**的 ★；★★ 而本轮 `LoadCatalog` **全读**（★ 端口全收 ★）
+	//   ⇒ ★ 它们**进了射程** ⇒ ★ 豁免的前提**已经不存在** ⇒ ★ ⇒ ★
+	//   豁免必须撤掉、★ 否则门就在放水（★ 门永远绿、★ 而扫描器其实认不出
+	//   正在跑的 whisper.cpp ★）★★
 	for hostingType, list := range byHosting {
 		for _, e := range list {
-			if !e.Participates {
-				continue
+			if e.Port <= 0 {
+				continue // 没有端口 ⇒ 不进候选端口 ⇒ 与探测无关
 			}
 			if _, ok := RuntimeByKind(hostingType); !ok {
-				t.Errorf("迁移登记了 hosting_type=%q（code=%q），但 Go 侧没有对应指纹 ⇒ "+
-					"这个本地运行时会被扫到却认不出 ⇒ 补一条指纹", hostingType, e.Code)
+				t.Errorf("迁移登记了 hosting_type=%q（code=%q、端口 %d ⇒ 会被扫描探到），"+
+					"但 Go 侧没有对应指纹 ⇒ 这个本地运行时会被扫到却认不出 ⇒ 补一条指纹",
+					hostingType, e.Code, e.Port)
 			}
 		}
 	}
 
-	// 自相矛盾：同一 hosting_type 下**参与**的条目出现两个不同端口。
+	// 自相矛盾：同一 hosting_type 下的**多档**必须与 code 一一对应。
+	//
+	// ★ 口径（★ 第 159 轮改 ★）：★ 「多档」是合法设计（★ whisper.cpp 两档 ★）
+	//   ⇒ ★ 判据不是「端口不能有两个」（★ 那会逼着人把合法多档判成错 ★）
+	//   ⇒ ★ 而是「**端口与 code 一一对应**」（★ 两档必须各有各的 code、
+	//   各有各的端口 ★）⇒ ★ 同一 code 挂两个端口才是漂移 ★
 	for hostingType, list := range byHosting {
 		ports := map[int]bool{}
+		codes := map[string]bool{}
 		for _, e := range list {
-			if !e.Participates {
+			if e.Port <= 0 {
 				continue
 			}
 			ports[e.Port] = true
+			codes[e.Code] = true
 		}
-		if len(ports) > 1 {
-			t.Errorf("hosting_type=%q 在迁移里出现 %d 个不同端口 ⇒ "+
-				"迁移之间自相矛盾", hostingType, len(ports))
+		if len(ports) > 1 && len(ports) != len(codes) {
+			t.Errorf("hosting_type=%q 在迁移里出现 %d 个端口但只有 %d 个 code ⇒ "+
+				"端口与档位不是一一对应（★ 多档必须各有各的 code ★）",
+				hostingType, len(ports), len(codes))
 		}
 	}
+}
+
+// portSetKeys 把端口集合排序后转成可读切片（★ 给报错信息用 ★）。
+func portSetKeys(ports map[int]bool) []int {
+	out := make([]int, 0, len(ports))
+	for p := range ports {
+		out = append(out, p)
+	}
+	sort.Ints(out)
+	return out
 }
 
 // TestCatalogScanSeesInsertFormEntries —— 门**必须看得见 INSERT 形态**的条目。
@@ -132,7 +161,7 @@ func TestCatalogScanSeesInsertFormEntries(t *testing.T) {
 		t.Error("macos-say 有 models_endpoint_template ⇒ 该参与自动感知 ⇒ Participating 应为 true")
 	}
 
-	// 正例：whisper.cpp 两条看得见（★ 但**不参与** ★）。
+	// 正例：whisper.cpp 两条看得见（★ 但**不参与「自动感知模型」** ★）。
 	for _, code := range []string{"whisper-cpp", "whisper-cpp-large"} {
 		e, ok := got[code]
 		if !ok {
@@ -143,6 +172,21 @@ func TestCatalogScanSeesInsertFormEntries(t *testing.T) {
 		}
 		if e.Participates {
 			t.Errorf("%s 的 models_endpoint_template 是 NULL ⇒ 不该参与自动感知", code)
+		}
+	}
+
+	// ★ 第 159 轮新增：★ whisper.cpp 两条**进了扫描候选端口**（★ 端口 > 0 ★）
+	//   ⇒ ★ Go 侧**必须有指纹**（★ 以前那条豁免的前提已不成立 ★）★★
+	rt, ok := RuntimeByKind("whisper.cpp")
+	if !ok {
+		t.Fatal("Go 侧没有 whisper.cpp 的指纹 ⇒ 它的端口会被探到却认不出 ⇒ 补一条指纹")
+	}
+	if rt.RootTitleMarker == "" {
+		t.Error("whisper.cpp 的指纹必须带 RootTitleMarker（★ 它的唯一身份来源是根页自报 ★）")
+	}
+	for _, code := range []string{"whisper-cpp", "whisper-cpp-large"} {
+		if got[code].Port <= 0 {
+			t.Errorf("%s 的 default_port = 0 ⇒ 它的端口不进候选端口 ⇒ 扫描器永远碰不到它", code)
 		}
 	}
 }
@@ -157,12 +201,17 @@ type catalogLocalEntry struct {
 	Port int
 	// Participates 表示这条条目**参与**「自动感知模型」的流程。
 	//
-	// ★ 口径 = **有非空 models_endpoint_template** ⇒ ★ 与
+	// ★ 口径 = **有非空 models_endpoint_template** ⇒ ★ 即「这条服务能自己
+	//   报出模型清单」 ★
 	//
-	//	`localservice.LoadCatalog` 的过滤口径**逐字一致**（★ 同一把尺子 ★）
+	// ★ ★★ **但它**不等于**「进入扫描候选端口」** ★★（★ 第 159 轮起 ★）：
 	//
-	// ★ 这道豁免不是放水：★ 不参与的条目**不在扫描器的射程内**（★ 它的端口
-	//   不进 `Catalog.Ports()` ★）⇒ ⇒ 「Go 侧缺指纹」对它们**不是缺陷** ★
+	//	· 有 models_endpoint_template ⇒ 该条目能**自己报模型清单**
+	//	· 有 default_port              ⇒ 该条目对应的端口**会被探**
+	//
+	// ★ whisper.cpp 两条是**前者没有、后者有**：★ 它们不参与「自动感知模型」，
+	//   但**进**扫描候选端口（★ 端口 8081／8082 ★）⇒ ★ 所以「Go 侧缺指纹」
+	//   对它们**是缺陷**（★ 与以前那个「不在射程内」的豁免不同 ★）★★
 	Participates bool
 }
 
@@ -355,9 +404,10 @@ func TestStartLaunchesButNeverReady(t *testing.T) {
 // ★ 且报**它真正在的那个地址**。
 //
 // ★ 为什么这条重要（2026-12-02 第 148 轮实测）：★ 旧实现只探 `opts.Host`
-//   （默认 127.0.0.1）⇒ ★ 容器里那是**容器自己** ⇒ ⇒ 探不到 ⇒ ⇒ 于是把
-//   「服务其实已经在跑」误报成「binary not found in PATH」★ ⇒ ★ 用户看到的
-//   结论与事实相反 ★★
+//
+//	（默认 127.0.0.1）⇒ ★ 容器里那是**容器自己** ⇒ ⇒ 探不到 ⇒ ⇒ 于是把
+//	「服务其实已经在跑」误报成「binary not found in PATH」★ ⇒ ★ 用户看到的
+//	结论与事实相反 ★★
 func TestStartFindsAlreadyRunningOnNonLoopbackHost(t *testing.T) {
 	srv := fakeRuntimeServer(t, map[string]any{
 		"/api/tags":    map[string]any{"models": []any{map[string]any{"name": "m"}}},
@@ -399,11 +449,12 @@ func TestStartFindsAlreadyRunningOnNonLoopbackHost(t *testing.T) {
 // TestStartExplicitHostIsExclusive —— **显式即排他**（★ 沿扫描器那条同款口径 ★）。
 //
 // ★ 调用方显式给了 Host ⇒ 只探那一个 ⇒ ★ 否则会出现「我说起 A、★ 结果报了
-//   B 已经在跑」★ ⇒ 结论指错地方 ★
+//
+//	B 已经在跑」★ ⇒ 结论指错地方 ★
 func TestStartExplicitHostIsExclusive(t *testing.T) {
 	srv := fakeRuntimeServer(t, map[string]any{
-		"/api/tags":    map[string]any{"models": []any{map[string]any{"name": "m"}}},
-		"/v1/models":   map[string]any{"object": "list", "data": []any{map[string]any{"id": "m"}}},
+		"/api/tags":  map[string]any{"models": []any{map[string]any{"name": "m"}}},
+		"/v1/models": map[string]any{"object": "list", "data": []any{map[string]any{"id": "m"}}},
 	})
 	hostport := strings.TrimPrefix(serverRoot(t, srv), "http://")
 	_, portStr, _ := strings.Cut(hostport, ":")
