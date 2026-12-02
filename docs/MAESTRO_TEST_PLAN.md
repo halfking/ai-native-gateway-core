@@ -904,6 +904,57 @@ Casdoor 用户：
 
 ---
 
+### 📋 第二轮执行：211 真机部署验证（2026-12-03）
+
+**部署终态**：211 在役 `2.6.4-89ea59fe`（build 3380，干净 detached
+worktree 部署，版本戳无 -dirty），槽 b 接管（8783），双活健康。
+
+**部署期间闸门真实拦截并修复的三个缺口**（闸门 fail-closed 生效实证）：
+
+| # | 缺口 | 拦截者 | 修复 |
+|---|------|--------|------|
+| 1 | 迁移撞号：本车道 1005 与上游 1005_user_roles_array 冲突 | 手工侦察（远端清单比对） | 改号 1011 + installer 五点 + apply 通道行 |
+| 2 | Env 装配缺失：CasdoorConfig 三字段从未在 LoadConfigFromEnv 装配（代码链全绿但部署侧恒 nil） | 部署前配置审查 | +3 行 getEnv 装配 + 装配钉测 |
+| 3 | 前端类型错误：EntityCrudTable $event.target 6 处 TS18047/TS2399 | **部署闸门**（vue-tsc） | as HTML*Element 断言 |
+
+**211 真机验证读数（全部实测）**：
+
+迁移 1011：
+- ✅ schema_migrations 登记行 '1011'
+- ✅ 表 + 5 索引（含部分索引 idx_casdoor_org_mapping_lookup）+ CHECK + FK
+- ✅ 测试数据：chenb 租户 2 组织 + 2 映射规则 + 2 组织钱包
+- ✅ EXPLAIN：映射查询走 Index Scan
+
+org_id 分配 API（211 HTTP 实测，maestro-org-test 用户 id=65）：
+- ✅ 分配 org_id=5 → 200，响应带 `org:{"id":5,"code":"org-rd","name":"研发团队"}`
+- ✅ 跨租户拒绝（default 组织 → chenb 用户）→ 400 + 明确文案
+- ✅ 负参 org_id=-1 → 400
+- ✅ 清除 org_id=0 → 200，org 字段消失，DB org_id=NULL
+- ✅ DB 终态核对：users.org_id=5
+
+三级配额链路（读路径）：
+- ✅ GET /api/admin/tenants/chenb/users：org + wallet(0/null/warn) + org_wallet(1000000/500000/warn) 全带出
+- ✅ GET /api/admin/orgs/5/members：成员 + 双钱包逐行
+
+核心冒烟（部署后）：
+- ✅ /api/users 200 ／ /api/admin/orgs 200 ／ /api/admin/tenants 200
+- ✅ /api/admin/tenants/chenb/users 200 ／ /api/models 200
+- ✅ 租户级 + 组织级模型策略端点 200
+
+**暴露的功能缺口（已修复并重新部署）**：
+- updateUser 无 org_id 字段 ⇒ 手动模式（OrgMapping 禁用时）无组织分配
+  写路径 ⇒ 已补（admin/users.go + 5 钉测），第二轮部署后 211 实测通过。
+
+**仍待执行（需 Casdoor 实例）**：
+- 211 无 CASDOOR_* 环境变量（native 形态）⇒ Casdoor 登录链路/OAuth2
+  流程/Affiliation 变更再登录（2.1.1/2.1.3/2.2.x）需先部署 Casdoor 实例
+  并配置环境变量才能验证。映射表、规则、组织侧已就绪。
+
+**清理**：测试用户已删（保留组织/映射/钱包供 Casdoor 联调）；
+部署 worktree 已回收（status 干净 + is-ancestor 实证）。
+
+---
+
 ## 📝 测试报告模板
 
 ```markdown
