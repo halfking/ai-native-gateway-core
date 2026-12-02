@@ -2257,6 +2257,13 @@ func NewRunner(citusContainer, dbUser, dbName, sqlDir string) *Runner {
 			//   模型回退到 openai-completions（不兼容）。本迁移添加 gemini-generate
 			//   到允许列表，修复 17 个 gemini 模型的协议适配。
 			"1010_vapeur_gemini_protocol.sql",
+			// ★ 2026-12-02 迁移 1011：Casdoor 组织映射表
+			//   配置驱动的组织自动分配：将 Casdoor 用户字段（Affiliation/Tag/Type）
+			//   映射到本地业务组织（organizations）。配合 OrgMapper（pkg/authplugin/
+			//   casdoor/org_mapper.go）实现登录时自动设置 users.org_id。
+			//   ★ 改号说明：原 1005 与上游 1005_user_roles_array 撞号 ⇒ 按
+			//     清单最高版本顺延改号 1011（见迁移文件头注释）。
+			"1011_casdoor_org_mapping.sql",
 			// ★ 999e（2026-12-02 12h 修订审计轮 · 安装器五点补全）：resellers 表。
 			//   ★ W4.3 渠道商门户的 CRUD 读 public.resellers，而创建它的迁移此前
 			//   ★ **只在 apply 通道**（scripts/apply-db-revision-sequence.sh）里登记

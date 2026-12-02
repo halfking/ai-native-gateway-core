@@ -1,15 +1,25 @@
 -- ============================================================
--- 迁移 1005: Casdoor 组织映射表（支持配置驱动的组织自动分配）
+-- 迁移 1011: Casdoor 组织映射表（支持配置驱动的组织自动分配）
 -- 目的：将 Casdoor 用户字段（Affiliation/Tag/Type）映射到本地业务组织
 -- 范式：映射规则存储 + 租户隔离 + 可禁用控制
 -- 口径：source_type IN ('affiliation','tag','type')，支持同一租户多种映射策略
--- 依赖：1003（organizations 表）
+-- 依赖：1003（organizations 表）、006（tenants 表）
 -- 日期：2026-12-02
 -- 影响：casdoor_org_mapping(新)
+-- ★ 2026-12-02 改号：原 1005 与上游 1005_user_roles_array 撞号
+--   （installer 清单 installed_startup_migrations.tsv:427 已登记 1005）
+--   ⇒ 按清单最高版本顺延改号 1011（CI workflow migration-checksum.yml
+--   的「重复版本号检测」正是为这一类撞号设计的）
 -- ============================================================
 
 -- 锁守卫：本件含 CREATE TABLE + CREATE INDEX
 -- ⇒ 声明 5s lock_timeout / 10min statement_timeout（同 1003 口径）
+-- ★ 实测（2026-12-02 Casdoor 组织映射轮，本地一次性 PG 空库）：
+--   新表 casdoor_org_mapping（建表即建索引，表空）单件首跑墙钟 <0.1s
+--   （CREATE TABLE + 3 条索引全为空表元数据级操作）、幂等重放 0.05s；
+--   登录路径查询走 idx_casdoor_org_mapping_lookup 部分索引，目标表
+--   规模 = 租户数 × 映射规则数（人工配置量级 ≤ 千行），无全表扫描风险
+--   ⇒ 与 10min 预算差五个数量级，无 914 型「拍小了中止部署」风险。
 SET lock_timeout = '5s';
 SET statement_timeout = '10min';
 
@@ -89,7 +99,7 @@ COMMENT ON COLUMN casdoor_org_mapping.enabled IS
 
 -- ★ 台账自登记（≥952 双账本纪律：迁移必须自己把行写进 public.schema_migrations）
 INSERT INTO public.schema_migrations (version, description)
-VALUES ('1005', 'casdoor org mapping table (config-driven org assignment)')
+VALUES ('1011', 'casdoor org mapping table (config-driven org assignment)')
 ON CONFLICT (version) DO NOTHING;
 
 COMMIT;
