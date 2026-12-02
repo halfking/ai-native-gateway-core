@@ -17,6 +17,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/modelresponse"
 	"github.com/kaixuan/llm-gateway-go/internal/providercap"
 	"github.com/kaixuan/llm-gateway-go/internal/providers/mock"
+	"github.com/kaixuan/llm-gateway-go/localservice"
 	"github.com/kaixuan/llm-gateway-go/provider"
 	providercatalog "github.com/kaixuan/llm-gateway-go/provider/catalog"
 )
@@ -950,11 +951,12 @@ func (h *Handler) createProvider(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// ── Catalog-based provider ──
-	var catProtocol, catBaseURL, catHeaderProfile, catKind string
+	var catProtocol, catBaseURL, catHeaderProfile, catKind, catCapabilities string
 	err := h.db.QueryRow(ctx, `
-		SELECT protocol, base_url_template, COALESCE(header_profile_code,''), COALESCE(kind,'cloud')
+		SELECT protocol, base_url_template, COALESCE(header_profile_code,''), COALESCE(kind,'cloud'),
+		       COALESCE(capabilities::text, '{}')
 		FROM provider_catalog WHERE code = $1
-	`, catalogCode).Scan(&catProtocol, &catBaseURL, &catHeaderProfile, &catKind)
+	`, catalogCode).Scan(&catProtocol, &catBaseURL, &catHeaderProfile, &catKind, &catCapabilities)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "unknown catalog code: "+catalogCode)
 		return
@@ -977,6 +979,19 @@ func (h *Handler) createProvider(w http.ResponseWriter, r *http.Request) {
 		baseURL = *req.BaseURL
 	}
 	if localKind {
+		// ★ 目录模板带**字面占位符**（★ `provider_catalog.base_url_template`
+		//   的本地条目形如 "http://{host}:{port}/v1" ★）⇒ ★ 而前端（★
+		//   `web/src/views/SimpleProvidersView.vue` ★）**原样**把它当 base_url 提交
+		//   ⇒ ⇒ ★ `url.Parse` 直接报 `invalid port ":{port}" after host` ★
+		//   ⇒ ⇒ ★ UI 建本地供应商**必然 400** ★★
+		//
+		// ★ 所以这里**先渲染再校验**：★ 主机用**本部署的首选本地主机**
+		//   （★ `localservice.PrimaryHost` ★：★ 容器内 host.docker.internal、
+		//   ★ 原生 127.0.0.1 ★）＋ 端口用目录的 `capabilities.default_port`
+		//   ⇒ ★ 与扫描／启动／注册**同一把尺子** ★
+		//   （★ 已经是具体地址的 ⇒ 逐字原样保留、★ 不覆盖运营的显式配置 ★）
+		caps := localservice.ParseCapabilities(catCapabilities)
+		baseURL = localservice.RenderLocalBaseURL(baseURL, localservice.PrimaryHost(), caps.DefaultPort)
 		if msg := validateLocalBaseURL(baseURL); msg != "" {
 			writeError(w, http.StatusBadRequest, msg)
 			return

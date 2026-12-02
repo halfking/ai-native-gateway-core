@@ -269,6 +269,25 @@ func DefaultHosts() []string {
 	return hosts
 }
 
+// PrimaryHost 返回本部署下本地服务的**首选主机**。
+//
+// ★ 与扫描（★ `Scanner.candidates` ★）／启动（★ `startProbeHosts` ★）**同一把尺子**：
+// ★ 三者都以 `DefaultHosts()` 为底 ⇒ ★ 容器内首选 `host.docker.internal`
+// （★ 容器里的 127.0.0.1 指的是**容器自己** ★）⇒ ★ 原生部署仍是 `127.0.0.1`
+// （★ 行为逐字不变 ★）。
+//
+// ★ 为什么要单独给一个「首选」：★ 凡是**要写死一个本地服务地址**的地方
+// （★ 如本地供应商默认 base_url ★），★ 都必须问这一句而不是自己写回环 ——
+// ★ 否则就会在容器化部署下写出一个**指向容器自己**的地址 ★
+func PrimaryHost() string {
+	for _, h := range DefaultHosts() {
+		if h = strings.TrimSpace(h); h != "" {
+			return h
+		}
+	}
+	return "127.0.0.1"
+}
+
 // envEndpoints 读 LLM_GATEWAY_LOCAL_ENDPOINTS（host:port 列表）。
 func envEndpoints() []Endpoint {
 	env := strings.TrimSpace(os.Getenv(EnvLocalEndpoints))
