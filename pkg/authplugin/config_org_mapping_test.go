@@ -7,10 +7,11 @@ import (
 // ── 2026-12-02 Casdoor 组织映射轮：环境变量装配钉测 ──
 //
 // ★ 为什么必须有这个钉测：OrgMapper 的代码链（OrgMapper → provisioner →
-//   auth_provider）每一环都有测试，唯独「部署侧环境变量 → CasdoorConfig
-//   三字段」这一环是裸的——config.go 的 LoadConfigFromEnv 漏装配这三行时
-//   （第一版真实漏了），其余测试全绿、部署后 OrgMapper 恒 nil、功能静默
-//   不生效。这就是「登记≠接线」：装配点必须有可红判据。
+//
+//	auth_provider）每一环都有测试，唯独「部署侧环境变量 → CasdoorConfig
+//	三字段」这一环是裸的——config.go 的 LoadConfigFromEnv 漏装配这三行时
+//	（第一版真实漏了），其余测试全绿、部署后 OrgMapper 恒 nil、功能静默
+//	不生效。这就是「登记≠接线」：装配点必须有可红判据。
 //
 // 变异守卫：把 LoadConfigFromEnv 里的三个 getEnv* 行删掉，本测试当场红。
 func TestLoadConfigFromEnv_CasdoorOrgMappingWiring(t *testing.T) {
