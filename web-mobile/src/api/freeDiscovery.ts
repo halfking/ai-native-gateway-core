@@ -402,7 +402,7 @@ export interface FdScanSchedulerStatus {
 export const FD_TEMPLATES_PATH = '/api/free-discovery/templates'
 export const FD_PRESETS_PATH = '/api/free-discovery/templates/presets'
 export const FD_TASKS_PATH = '/api/free-discovery/tasks'
-/** ★★ **superAdmin** 档（`admin/handler.go:1316`）：tenant_admin ⇒ 403。 */
+/** ★★ **`superAdmin`** 档（`admin/handler.go:1316`）：tenant_admin ⇒ 403。 */
 export const FD_SCAN_SCHEDULER_PATH = '/api/free-discovery/scan-scheduler/status'
 
 export function fdTemplateByIdPath(id: string | number): string {
@@ -653,7 +653,7 @@ export function fetchTaskResults(
   return req<unknown>('GET', fdTaskResultsPath(id, opts), undefined, options).then(unwrapResultsList)
 }
 
-/** ★★ **superAdmin 档**（`admin/handler.go:1316`）⇒ tenant_admin 403。 */
+/** ★★ **`superAdmin` 档**（`admin/handler.go:1316`）⇒ tenant_admin 403。 */
 export function fetchScanSchedulerStatus(options?: RequestOptions): Promise<FdScanSchedulerStatus> {
   return req<unknown>('GET', FD_SCAN_SCHEDULER_PATH, undefined, options).then(unwrapScanSchedulerStatus)
 }

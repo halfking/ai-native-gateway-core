@@ -66,7 +66,7 @@ afterEach(() => {
 
 /* ── 夹具：逐字照抄 dashboardapi 各 struct 的 json tag ──────────── */
 
-/** writeSuccessJSON（admin/dashboardapi/types.go:186-192）产出的成功信封。 */
+/** `writeSuccessJSON`（admin/dashboardapi/types.go:186-192）产出的成功信封。 */
 function okEnv(data: unknown, metadata: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     success: true,
@@ -76,7 +76,7 @@ function okEnv(data: unknown, metadata: Record<string, unknown> = {}): Record<st
   }
 }
 
-/** writeErrorJSON（admin/dashboardapi/types.go:194-216）产出的错误信封：**没有 data / metadata**。 */
+/** `writeErrorJSON`（admin/dashboardapi/types.go:194-216）产出的错误信封：**没有 data / metadata**。 */
 function errEnv(): Record<string, unknown> {
   return {
     success: false,
