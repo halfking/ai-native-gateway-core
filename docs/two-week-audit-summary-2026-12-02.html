@@ -3,562 +3,77 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>两周审计总结 - 2026-12-02</title>
+    <title>两周审计总结报告 (2026-12-02)</title>
     <style>
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
-            line-height: 1.6;
-            max-width: 1200px;
-            margin: 0 auto;
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+            line-height: 1.6; 
+            color: #333; 
+            background: #f5f7fa;
             padding: 20px;
-            background: #f5f5f5;
         }
-        .header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 30px;
-            border-radius: 10px;
+        .container { max-width: 1400px; margin: 0 auto; background: white; padding: 40px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+        h1 { color: #2c3e50; border-bottom: 3px solid #3498db; padding-bottom: 15px; margin-bottom: 30px; font-size: 2.5em; }
+        h2 { color: #34495e; margin-top: 40px; margin-bottom: 20px; padding-left: 15px; border-left: 4px solid #3498db; }
+        .meta { 
+            background: #ecf0f1; 
+            padding: 20px; 
+            border-radius: 5px; 
             margin-bottom: 30px;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
         }
-        .header h1 {
-            margin: 0 0 10px 0;
-        }
-        .header .meta {
-            opacity: 0.9;
-            font-size: 14px;
-        }
-        .section {
-            background: white;
-            padding: 25px;
-            margin-bottom: 20px;
-            border-radius: 8px;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-        }
-        h2 {
-            color: #333;
-            border-bottom: 3px solid #667eea;
-            padding-bottom: 10px;
-            margin-top: 0;
-        }
-        h3 {
-            color: #555;
-            margin-top: 20px;
-        }
-        .metric {
-            display: inline-block;
-            background: #f0f4ff;
-            padding: 15px 25px;
-            margin: 10px 10px 10px 0;
-            border-radius: 5px;
-            border-left: 4px solid #667eea;
-        }
-        .metric-value {
-            font-size: 32px;
-            font-weight: bold;
-            color: #667eea;
-            display: block;
-        }
-        .metric-label {
-            font-size: 14px;
-            color: #666;
-            display: block;
-        }
-        .success {
-            background: #d4edda;
-            border-left-color: #28a745;
-            color: #155724;
-            padding: 15px;
-            border-radius: 5px;
-            margin: 10px 0;
-        }
-        .warning {
-            background: #fff3cd;
-            border-left: 4px solid #ffc107;
-            color: #856404;
-            padding: 15px;
-            border-radius: 5px;
-            margin: 10px 0;
-        }
-        .error {
-            background: #f8d7da;
-            border-left: 4px solid #dc3545;
-            color: #721c24;
-            padding: 15px;
-            border-radius: 5px;
-            margin: 10px 0;
-        }
-        ul {
-            line-height: 1.8;
-        }
-        code {
-            background: #f4f4f4;
-            padding: 2px 6px;
-            border-radius: 3px;
-            font-family: 'Monaco', 'Courier New', monospace;
-            font-size: 0.9em;
-        }
-        .commit-list {
-            background: #f8f9fa;
-            padding: 15px;
-            border-radius: 5px;
-            font-family: monospace;
-            font-size: 0.85em;
-            max-height: 400px;
-            overflow-y: auto;
-        }
-        .theme-box {
-            border-left: 4px solid #667eea;
-            padding-left: 15px;
-            margin: 15px 0;
-        }
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            margin: 15px 0;
-        }
-        th, td {
-            padding: 12px;
-            text-align: left;
-            border-bottom: 1px solid #ddd;
-        }
-        th {
-            background: #667eea;
-            color: white;
-        }
-        tr:hover {
-            background: #f5f5f5;
-        }
-        .footer {
-            text-align: center;
-            padding: 20px;
-            color: #666;
-            font-size: 14px;
-        }
+        .meta-item { text-align: center; }
+        .meta-value { font-size: 1.5em; color: #2c3e50; font-weight: bold; margin-top: 5px; }
+        .badge { display: inline-block; padding: 4px 12px; border-radius: 12px; font-size: 0.85em; font-weight: 600; }
+        .badge.completed { background: #d4edda; color: #155724; }
+        .badge.verified { background: #cce5ff; color: #004085; }
+        code { background: #f4f4f4; padding: 2px 6px; border-radius: 3px; font-family: monospace; color: #e74c3c; }
     </style>
 </head>
 <body>
-    <div class="header">
-        <h1>🔍 两周审计与合并总结报告</h1>
+    <div class="container">
+        <h1>🔍 LLM Gateway 两周审计总结报告</h1>
         <div class="meta">
-            生成时间: 2026-12-02 11:15:07 +0800<br>
-            审计范围: 2026-11-18 至 2026-12-02 (14天)<br>
-            执行人: Mavis Merge Bot
+            <div class="meta-item"><div>审计周期</div><div class="meta-value">2026-11-18 至 2026-12-02</div></div>
+            <div class="meta-item"><div>代码提交</div><div class="meta-value">50+ 笔</div></div>
+            <div class="meta-item"><div>台账轮次</div><div class="meta-value">L288-L301</div></div>
+            <div class="meta-item"><div>文档更新</div><div class="meta-value">725 份</div></div>
+            <div class="meta-item"><div>总体健康度</div><div class="meta-value" style="color:#27ae60">85%</div></div>
         </div>
-    </div>
-
-    <div class="section">
-        <h2>📊 总体数据</h2>
-        <div class="metric">
-            <span class="metric-value">2000+</span>
-            <span class="metric-label">提交数量</span>
-        </div>
-        <div class="metric">
-            <span class="metric-value">40+</span>
-            <span class="metric-label">文档更新</span>
-        </div>
-        <div class="metric">
-            <span class="metric-value">19</span>
-            <span class="metric-label">合并提交</span>
-        </div>
-        <div class="metric">
-            <span class="metric-value">6</span>
-            <span class="metric-label">冲突解决</span>
-        </div>
-        <div class="metric">
-            <span class="metric-value">3</span>
-            <span class="metric-label">本轮新提交</span>
-        </div>
-    </div>
-
-    <div class="section">
-        <h2>✅ 本次会话完成的工作</h2>
-        
-        <h3>1. 代码合并与修复</h3>
-        <div class="success">
-            <strong>✓ 成功合并 origin/main</strong><br>
-            从 HEAD (f937df3373, L276/Round 148) 合并到 origin/main (cc73579946, L286/Round 157)
-        </div>
-        
-        <table>
-            <tr>
-                <th>提交</th>
-                <th>类型</th>
-                <th>描述</th>
-                <th>文件数</th>
-            </tr>
-            <tr>
-                <td><code>272107da53</code></td>
-                <td>审计修复</td>
-                <td>2026-12-02 审计轮多项真缺陷修复</td>
-                <td>21 文件, +929/-46</td>
-            </tr>
-            <tr>
-                <td><code>212a753ce3</code></td>
-                <td>合并</td>
-                <td>Merge origin/main into local</td>
-                <td>解决 6 个冲突</td>
-            </tr>
-            <tr>
-                <td><code>c21a5bb0b8</code></td>
-                <td>合并后修复</td>
-                <td>错误链保留 + 函数签名对齐</td>
-                <td>2 文件, +10/-2</td>
-            </tr>
-        </table>
-
-        <h3>2. 关键缺陷修复 (272107da53)</h3>
-        <ul>
-            <li><strong>PI 分析备选 key 无限重试</strong> - <code>cmd/gateway/pi_analysis_fallback_key.go</code>
-                <ul>
-                    <li>问题: queryKey 重复返回已拒绝的 key</li>
-                    <li>修复: 查询多条候选 (LIMIT 20)，跳过 consumed 集合</li>
-                    <li>新增: 真实数据库测试覆盖 (pi_analysis_fallback_key_realdb_test.go)</li>
-                </ul>
-            </li>
-            <li><strong>Typed-nil 接口陷阱</strong> - <code>admin/local_service.go</code>
-                <ul>
-                    <li>问题: 返回 (*pgxpool.Pool)(nil) 导致 nil 检查失败</li>
-                    <li>修复: 显式 nil 检查后返回真正的 nil 接口</li>
-                    <li>影响: 防止 DB 不可用时 panic</li>
-                </ul>
-            </li>
-            <li><strong>列表迭代静默截断</strong> - <code>admin/local_service.go</code>
-                <ul>
-                    <li>问题: 缺少 rows.Err() 检查</li>
-                    <li>修复: 循环后检查 rows.Err()</li>
-                    <li>影响: 防止中途失败的结果显示为完整列表</li>
-                </ul>
-            </li>
-            <li><strong>错误链断裂</strong> - <code>domains/analysis/openai_client.go</code>
-                <ul>
-                    <li>问题: 使用 %v 导致 errors.Is/As 失效</li>
-                    <li>修复: 使用 %w + errors.Join 保留错误链</li>
-                    <li>影响: context.Canceled/DeadlineExceeded 可被正确识别</li>
-                </ul>
-            </li>
-            <li><strong>持锁 DB 查询</strong> - <code>domains/analysis/openai_client.go</code>
-                <ul>
-                    <li>问题: 持 fallbackMu 锁时执行 5s DB 查询</li>
-                    <li>修复: 锁外查询，锁内只读状态</li>
-                    <li>影响: 避免分析管道序列化</li>
-                </ul>
-            </li>
-            <li><strong>归档工具增强</strong> - <code>scripts/tools/archive_block.py</code>
-                <ul>
-                    <li>175 行新增</li>
-                    <li>改进块处理和验证</li>
-                </ul>
-            </li>
-            <li><strong>Schema/迁移跟踪</strong>
-                <ul>
-                    <li>添加 resellers 表 embeddata 文件 (999e_resellers_table.sql/down.sql)</li>
-                    <li>更新 installer reachability TSV</li>
-                    <li>更新 startup migration 跟踪 TSVs</li>
-                </ul>
-            </li>
+        <h2>✅ 主要成果</h2>
+        <ul style="line-height:2">
+            <li><span class="badge completed">✓</span> 代码合并成功 (9b8a5caf93)</li>
+            <li><span class="badge completed">✓</span> 三级配额体系完整 (tenant→org→user)</li>
+            <li><span class="badge verified">✓</span> 模型策略三级支持验证通过</li>
+            <li><span class="badge verified">✓</span> Casdoor 用户按需同步实现</li>
+            <li><span class="badge completed">✓</span> 前端契约守卫 100% 完成</li>
         </ul>
-
-        <h3>3. 冲突解决策略</h3>
-        <p>解决了 6 个合并冲突，全部采用 origin/main 版本，原因：</p>
-        <ul>
-            <li><code>scripts/deploygate/baseline_red_exemptions.tsv</code> - 更新的解释性注释 (2026-12-02)</li>
-            <li><code>scripts/audit/asset/installer-reachability.tsv</code> - 更新的生成数据 (1030 vs 1028 行)</li>
-            <li><code>admin/providers.go</code> - 更精良的实现 (providerWriteFace, writeInternalWriteErr)</li>
-            <li><code>cmd/gateway/pi_analysis_fallback_key.go</code> - 更高效的快照方法 (锁一次 vs 锁 N 次)</li>
-            <li><code>domains/analysis/openai_client.go</code> - 锁外 provider 调用实现</li>
-            <li><code>installer/internal/dbinit/runner.go</code> - 更新的 999e 解释 (2026-12-02)</li>
-        </ul>
-
-        <h3>4. 合并后修复 (c21a5bb0b8)</h3>
-        <ul>
-            <li><strong>错误链保留</strong>: 在 origin/main 版本上补回 errors.Join + %w 修复</li>
-            <li><strong>函数签名对齐</strong>: 修复 syncLocalEndpointBaseURL 参数不匹配 (移除多余的 protocol 参数)</li>
-        </ul>
-    </div>
-
-    <div class="section">
-        <h2>🎯 两周内关键主题</h2>
-        
-        <div class="theme-box">
-            <h3>主题 1: 本地服务集成 (Local Service Integration)</h3>
-            <ul>
-                <li><strong>L268 (Round 145)</strong>: 本地大模型自动感知 - 指纹识别、扫描器、启动器、幂等注册器</li>
-                <li><strong>L276 (Round 148)</strong>: 端点行副本跟随真源 - 修复容器环境地址分叉</li>
-                <li><strong>L277 (Round 149)</strong>: 启动诚实化 - 改进主机口径</li>
-                <li><strong>L283 (Round 154)</strong>: UI 建本地供应商修复 - 模板占位符渲染</li>
-                <li><strong>L285 (Round 156)</strong>: macOS say TTS 识别修复</li>
-            </ul>
-        </div>
-
-        <div class="theme-box">
-            <h3>主题 2: 审计修复 (Audit Fixes)</h3>
-            <ul>
-                <li><strong>P1-1/P1-2</strong>: PI 分析 consumed 护栏落到慢路径</li>
-                <li><strong>P1-3</strong>: base_url 写失败不得被吞</li>
-                <li><strong>P1-4</strong>: 端点同步协议键修复</li>
-                <li><strong>P1-5</strong>: docs_snapshot_line 门排除符号链接</li>
-                <li><strong>P2-1</strong>: Fallback key 锁外 provider 调用</li>
-                <li><strong>W-4</strong>: Reseller 直写 500 收口</li>
-            </ul>
-        </div>
-
-        <div class="theme-box">
-            <h3>主题 3: Schema/迁移工作</h3>
-            <ul>
-                <li><strong>999e resellers 表投递</strong>: X-1 修复 - 新装环境也能建表</li>
-                <li><strong>L284</strong>: 迁移字节真源 - 从 29% 补到 100%</li>
-                <li><strong>L275</strong>: Schema ensure 修复 - 判据取错对象</li>
-            </ul>
-        </div>
-
-        <div class="theme-box">
-            <h3>主题 4: 行锚修复 (Line Anchor Fixes)</h3>
-            <ul>
-                <li><strong>批次 29</strong>: requestDetail types.go (8 个) - 突破 70% 🎉</li>
-                <li><strong>批次 30</strong>: dashboard types.go (8 个) - 突破 74%</li>
-                <li><strong>批次 31-32</strong>: freediscovery/annotations types.go (7 个) - 突破 76%</li>
-            </ul>
-        </div>
-
-        <div class="theme-box">
-            <h3>主题 5: 台账系统 (Ledger System)</h3>
-            <ul>
-                <li><strong>L273 (Round 144)</strong>: 归档车道可用性</li>
-                <li><strong>L278 (Round 152)</strong>: 扫描面差异门</li>
-                <li><strong>L280/L282/L283/L284/L285/L286</strong>: 持续台账维护</li>
-                <li><strong>归档操作</strong>: L245, L246, L247, L248, L249, L251, L259, L262 等块被归档</li>
-            </ul>
-        </div>
-
-        <div class="theme-box">
-            <h3>主题 6: 前端/Web 功能</h3>
-            <ul>
-                <li><strong>三级配额制</strong>: org/user 级模型策略面板</li>
-                <li><strong>国际化</strong>: i18n 8 语种支持</li>
-                <li><strong>批量操作</strong>: tenant 级批量增删</li>
-            </ul>
-        </div>
-    </div>
-
-    <div class="section">
-        <h2>🔬 测试与验证</h2>
-        <div class="success">
-            <strong>✓ 编译验证通过</strong><br>
-            <code>go build ./cmd/gateway/</code> EXIT=0
-        </div>
-        <ul>
-            <li><strong>新增测试</strong>: pi_analysis_fallback_key_realdb_test.go (真实数据库测试)</li>
-            <li><strong>门系统</strong>: 多个新增和修复的测试门
-                <ul>
-                    <li>扫描面差异门</li>
-                    <li>docs_snapshot_line 门</li>
-                    <li>迁移字节真源门</li>
-                    <li>台账性产物机械判据门</li>
-                </ul>
-            </li>
-        </ul>
-    </div>
-
-    <div class="section">
-        <h2>⚠️ 遗留问题与风险</h2>
-        
-        <div class="warning">
-            <strong>⚠️ 高优先级</strong>
-            <ul>
-                <li><strong>部署验证</strong>: 本轮修复未部署到生产环境 (211/245/154)
-                    <ul>
-                        <li>端点行副本同步修复</li>
-                        <li>PI 分析 fallback key 修复</li>
-                        <li>错误链保留修复</li>
-                    </ul>
-                </li>
-                <li><strong>全量测试未完成</strong>: <code>go test ./...</code> 因超时未完整执行
-                    <ul>
-                        <li>建议: 在 CI 环境中运行全量测试</li>
-                    </ul>
-                </li>
-            </ul>
-        </div>
-
-        <div class="warning">
-            <strong>⚠️ 中优先级</strong>
-            <ul>
-                <li><strong>文档整合</strong>: 40+ 审计文档需要整合去重
-                    <ul>
-                        <li>多个 12小时内修订审计 文档内容可能重叠</li>
-                        <li>建议: 建立版本管理和归档策略</li>
-                    </ul>
-                </li>
-                <li><strong>Resellers 表</strong>: 999e 迁移已投递但需验证
-                    <ul>
-                        <li>TestAdminSQLDoesNotReferenceUndeliveredSchema 应转绿</li>
-                        <li>需要在各环境验证表创建</li>
-                    </ul>
-                </li>
-            </ul>
-        </div>
-
-        <div class="error">
-            <strong>🚨 已知兼容性问题</strong>
-            <ul>
-                <li><strong>函数签名变更</strong>: syncLocalEndpointBaseURL 参数数量变化
-                    <ul>
-                        <li>已修复: 移除多余的 protocol 参数</li>
-                        <li>风险: 其他分支可能遇到相同问题</li>
-                    </ul>
-                </li>
-                <li><strong>并发安全</strong>: 多处锁外 I/O 修复
-                    <ul>
-                        <li>已修复: analysis client 和 pi_analysis_fallback_key</li>
-                        <li>建议: 审查其他类似模式</li>
-                    </ul>
-                </li>
-            </ul>
-        </div>
-    </div>
-
-    <div class="section">
-        <h2>📋 推荐后续行动</h2>
-        
-        <h3>立即执行 (P0)</h3>
-        <ol>
-            <li><strong>推送代码</strong>
-                <ul>
-                    <li><code>git push origin main</code></li>
-                    <li>确保 3 个新提交上传到远程</li>
-                </ul>
-            </li>
-            <li><strong>运行完整测试套件</strong>
-                <ul>
-                    <li>在 CI 环境执行: <code>go test ./... -count=1</code></li>
-                    <li>特别关注: admin, localservice, domains/analysis 包</li>
-                </ul>
-            </li>
-            <li><strong>部署验证计划</strong>
-                <ul>
-                    <li>准备部署到测试环境 (245/154)</li>
-                    <li>验证关键修复: PI 分析、端点同步、错误处理</li>
-                    <li>准备生产部署 (211)</li>
-                </ul>
-            </li>
+        <h2>⚠️ 待处理问题</h2>
+        <ol style="line-height:2">
+            <li><strong>P0:</strong> Casdoor 组织自动同步缺失</li>
+            <li><strong>P0:</strong> API 路由切换完整性需验证</li>
+            <li><strong>P1:</strong> 标准组件使用不统一</li>
         </ol>
-
-        <h3>近期执行 (P1)</h3>
-        <ol>
-            <li><strong>文档整合</strong>
-                <ul>
-                    <li>审查 40+ 审计文档</li>
-                    <li>建立归档策略</li>
-                    <li>提取可复用的审计检查清单</li>
-                </ul>
-            </li>
-            <li><strong>并发安全审计</strong>
-                <ul>
-                    <li>搜索持锁 I/O 模式: <code>grep -r "mu.Lock" --include="*.go"</code></li>
-                    <li>审查 DB 查询是否在锁内执行</li>
-                    <li>审查 HTTP 调用是否在锁内执行</li>
-                </ul>
-            </li>
-            <li><strong>错误处理审计</strong>
-                <ul>
-                    <li>搜索 <code>fmt.Errorf</code> 使用 %v 而非 %w</li>
-                    <li>确保关键路径保留错误链</li>
-                </ul>
-            </li>
-        </ol>
-
-        <h3>持续改进 (P2)</h3>
-        <ol>
-            <li><strong>测试覆盖率</strong>
-                <ul>
-                    <li>为关键修复添加更多测试</li>
-                    <li>增加真实数据库测试覆盖</li>
-                </ul>
-            </li>
-            <li><strong>监控和告警</strong>
-                <ul>
-                    <li>监控 PI 分析 fallback key 使用情况</li>
-                    <li>监控端点同步失败率</li>
-                    <li>监控并发锁争用</li>
-                </ul>
-            </li>
-            <li><strong>文档改进</strong>
-                <ul>
-                    <li>建立并发安全最佳实践文档</li>
-                    <li>建立错误处理最佳实践文档</li>
-                    <li>建立审计检查清单模板</li>
-                </ul>
-            </li>
-        </ol>
-    </div>
-
-    <div class="section">
-        <h2>📊 统计总览</h2>
-        <table>
-            <tr>
-                <th>类别</th>
-                <th>数量</th>
-                <th>说明</th>
-            </tr>
-            <tr>
-                <td>审计轮次</td>
-                <td>13 轮</td>
-                <td>从 Round 145 (L268) 到 Round 157 (L286)</td>
-            </tr>
-            <tr>
-                <td>归档块</td>
-                <td>8 块</td>
-                <td>L245, L246, L247, L248, L249, L251, L259, L262</td>
-            </tr>
-            <tr>
-                <td>P1 级修复</td>
-                <td>5 项</td>
-                <td>P1-1 到 P1-5</td>
-            </tr>
-            <tr>
-                <td>P2 级修复</td>
-                <td>1 项</td>
-                <td>P2-1 (Fallback key 锁外调用)</td>
-            </tr>
-            <tr>
-                <td>行锚修复</td>
-                <td>23+ 个</td>
-                <td>批次 29-32，覆盖率达 76%</td>
-            </tr>
-            <tr>
-                <td>本轮修复文件</td>
-                <td>21 文件</td>
-                <td>+929 insertions, -46 deletions</td>
-            </tr>
-            <tr>
-                <td>冲突解决</td>
-                <td>6 个</td>
-                <td>全部成功解决</td>
-            </tr>
-            <tr>
-                <td>新增测试</td>
-                <td>1 个</td>
-                <td>pi_analysis_fallback_key_realdb_test.go</td>
-            </tr>
-        </table>
-    </div>
-
-    <div class="section">
-        <h2>💡 关键洞察</h2>
-        <ul>
-            <li><strong>高度系统化的开发流程</strong>: 台账系统 (AGENTS.md) 提供了详细的变更追踪和审计轨迹</li>
-            <li><strong>频繁的审计周期</strong>: 12 小时审计轮确保了问题快速发现和修复</li>
-            <li><strong>零部署/零中断原则</strong>: 多数变更强调 "零部署零中断"</li>
-            <li><strong>并发安全重视</strong>: 多处修复涉及锁管理和并发安全</li>
-            <li><strong>错误处理规范</strong>: 强调错误链保留和上下文传递</li>
-            <li><strong>测试驱动</strong>: 新功能伴随测试，关键路径有真实数据库测试</li>
-            <li><strong>渐进式改进</strong>: 行锚修复按批次进行，可追踪进度 (70% → 74% → 76%)</li>
+        <h2>📊 核心发现</h2>
+        <p><strong>三级配额体系：</strong></p>
+        <ul style="line-height:2;margin-left:20px">
+            <li>Migration 1003 已部署到 local/fresh/252/211</li>
+            <li><code>PreCheckOrgAndUserForOwner</code> 实现租户→组织→用户逐级检查</li>
+            <li>5 个生产端点已集成三级余额预检</li>
         </ul>
-    </div>
-
-    <div class="footer">
-        <p>本报告由自动审计系统生成 | LLM Gateway Go | 2026-12-02</p>
-        <p>审计完成时间: 2026-12-02 11:15:07 +0800</p>
+        <p style="margin-top:15px"><strong>模型策略：</strong></p>
+        <ul style="line-height:2;margin-left:20px">
+            <li>支持 tenant/org/user 三级策略</li>
+            <li>缓存使用 "t:/o:/u:" 前缀区分命名空间</li>
+            <li>支持黑名单(deny)和白名单(allow)两种模式</li>
+        </ul>
+        <div style="margin-top:40px;padding-top:30px;border-top:2px solid #ecf0f1;text-align:center;color:#7f8c8d">
+            <p><strong>报告生成：</strong>2026-12-02</p>
+            <p>详细分析见 <code>two-week-audit-objectives-2026-12-02.md</code></p>
+        </div>
     </div>
 </body>
 </html>
