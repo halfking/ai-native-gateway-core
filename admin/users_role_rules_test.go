@@ -230,8 +230,8 @@ func TestUpdateUser_DemotesSuperAdminInNonDefaultTenant(t *testing.T) {
 		WithArgs(RoleTenantAdmin, 49).
 		WillReturnRows(mock.NewRows([]string{
 			"id", "tenant_id", "username", "display_name", "email", "role", "roles",
-			"enabled", "must_change_password", "last_login_at", "created_at",
-		}).AddRow(49, "chenb", "chenb", "", "", RoleTenantAdmin, []string{RoleTenantAdmin}, true, false, nil, time.Now()))
+			"enabled", "must_change_password", "last_login_at", "created_at", "org_id",
+		}).AddRow(49, "chenb", "chenb", "", "", RoleTenantAdmin, []string{RoleTenantAdmin}, true, false, nil, time.Now(), nil))
 
 	req := superAdminRequest(http.MethodPut, "/api/users/49", `{"role":"tenant_admin"}`)
 	rec := httptest.NewRecorder()
@@ -320,8 +320,8 @@ func TestUpdateUser_RolesOnlyPerformsTargetLookup(t *testing.T) {
 		WithArgs([]string{RoleUser, RoleTenantAdmin}, 77).
 		WillReturnRows(mock.NewRows([]string{
 			"id", "tenant_id", "username", "display_name", "email", "role", "roles",
-			"enabled", "must_change_password", "last_login_at", "created_at",
-		}).AddRow(77, "default", "u77", "", "", RoleUser, []string{RoleUser, RoleTenantAdmin}, true, false, nil, time.Now()))
+			"enabled", "must_change_password", "last_login_at", "created_at", "org_id",
+		}).AddRow(77, "default", "u77", "", "", RoleUser, []string{RoleUser, RoleTenantAdmin}, true, false, nil, time.Now(), nil))
 
 	req := superAdminRequest(http.MethodPut, "/api/users/77", `{"roles":["tenant_admin"]}`)
 	rec := httptest.NewRecorder()
@@ -357,8 +357,8 @@ func TestUpdateUser_RoleAndRolesUsesNewPrimaryFirst(t *testing.T) {
 		WithArgs(RoleTenantAdmin, []string{RoleTenantAdmin, RoleUser}, 88).
 		WillReturnRows(mock.NewRows([]string{
 			"id", "tenant_id", "username", "display_name", "email", "role", "roles",
-			"enabled", "must_change_password", "last_login_at", "created_at",
-		}).AddRow(88, "default", "u88", "", "", RoleTenantAdmin, []string{RoleTenantAdmin, RoleUser}, true, false, nil, time.Now()))
+			"enabled", "must_change_password", "last_login_at", "created_at", "org_id",
+		}).AddRow(88, "default", "u88", "", "", RoleTenantAdmin, []string{RoleTenantAdmin, RoleUser}, true, false, nil, time.Now(), nil))
 
 	req := superAdminRequest(http.MethodPut, "/api/users/88", `{"role":"tenant_admin","roles":["user","tenant_admin"]}`)
 	rec := httptest.NewRecorder()
