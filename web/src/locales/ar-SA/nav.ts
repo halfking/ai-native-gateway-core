@@ -72,7 +72,7 @@ export default {
     modelCredibility: "موثوقية النماذج",
     modules: "إدارة الوحدات",
     sessionAnalytics: "مركز تحليل الجلسات",
-    sessionAnalyticsUsers: 'جلساتي',
+    sessionAnalyticsUsers: 'تحليل الجلسات',
     sessionAnalyticsFilterOptions: "مرشحات تحليل الجلسات",
     usageEnhanced: 'تحليلات الاستخدام المطوّر',
     boardOperational: 'لوحة التشغيل',

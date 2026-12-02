@@ -48,9 +48,22 @@
 
       <!-- 多级看板范围选择器（2026-12-02 用户综合信息轮）：全站/租户/组织/用户
            四级，按当前角色自动收敛；选择器只是提示层，数据面真闸在后端
-           （prepareSessionRankingScope 三档 + org 归属校验）。 -->
+           （prepareSessionRankingScope 三档 + org 归属校验）。
+           ★ 2026-12-02 会话分析弹窗选择器轮：组织与用户的**选择交互**改为
+             弹窗控件（SaScopePickerDialog）—— 点「选择范围」打开、逐层选、
+             确认后回填 scope ⇒ 下面的 watch 重拉四个面板（回填后过滤）。 -->
       <div class="sa-scope-row" data-testid="sa-scope-row">
         <SaScopeSelector v-model="scope" :preset-owner="presetOwner" />
+        <button
+          v-if="!isRegular"
+          type="button"
+          class="sa-btn sa-scope-pick-btn"
+          data-testid="sa-scope-pick-btn"
+          @click="pickerOpen = true"
+        >
+          {{ t('sessionAnalytics.scope.pickerTitle') }}
+        </button>
+        <SaScopePickerDialog v-model:open="pickerOpen" :scope="scope" @apply="onScopePicked" />
       </div>
     </PageHeader>
 
@@ -234,6 +247,9 @@ import SaRangeHint from './components/SaRangeHint.vue'
 import SaTop5Rankings from './components/SaTop5Rankings.vue'
 // 多级看板范围选择器（2026-12-02 用户综合信息轮）：全站/租户/组织/用户。
 import SaScopeSelector, { type SaScope } from './components/SaScopeSelector.vue'
+// 看板范围弹窗（2026-12-02 会话分析弹窗选择器轮）：组织与用户弹窗选择、
+// 确认后回填 scope ⇒ 本页 watch 重拉四个面板（回填后过滤）。
+import SaScopePickerDialog from './components/SaScopePickerDialog.vue'
 // 快捷配置入口：用户级视图（owner 已定）时的「模型管控」面板入口。
 import { store, isSuperAdmin } from '../../../store'
 // ★ N9：成本列走 SaCostCell（内部成本美元 / 外部成本积分分列）——
@@ -290,12 +306,16 @@ const scope = ref<SaScope>({
   owner: presetOwner.value || undefined,
 })
 
-/** scope → 端点参数（直接展开进 v2 query；user 档 owner 交后端 JWT 收窄）。 */
-function scopeParams(): { tenant_id?: string; org_id?: string } {
-  const out: { tenant_id?: string; org_id?: string } = {}
+/** scope → 端点参数（直接展开进 v2 query；user 档 owner 交后端 JWT 收窄）。
+ *  ★ 2026-12-02 会话分析弹窗选择器轮：owner 也随 scope 下发 —— 后端本轮
+ *    已为管理员档放行 ?owner=（prepareSessionRankingScope 角色闸 + SQL
+ *    $4 谓词收窄），弹窗选人回填后四个排行面板才会真的收窄到该用户。 */
+function scopeParams(): { tenant_id?: string; org_id?: string; owner?: string } {
+  const out: { tenant_id?: string; org_id?: string; owner?: string } = {}
   if (scope.value.level === 'site') return out
   if (scope.value.tenant_id) out.tenant_id = scope.value.tenant_id
-  if (scope.value.level === 'org' && scope.value.org_id) out.org_id = scope.value.org_id
+  if (scope.value.org_id) out.org_id = scope.value.org_id
+  if (scope.value.owner) out.owner = scope.value.owner
   return out
 }
 
@@ -304,6 +324,13 @@ watch(() => [scope.value.level, scope.value.tenant_id, scope.value.org_id, scope
   void loadTopUsers()
   void loadTop5()
 })
+
+// ── 弹窗选择器（2026-12-02 会话分析弹窗选择器轮）──────────────────────
+const pickerOpen = ref(false)
+/** 弹窗确认回填：整体替换 scope（层级 + 租户 + 组织 + 用户一次落位）。 */
+function onScopePicked(next: SaScope) {
+  scope.value = next
+}
 
 /** 用户级操作条的下钻 query（画像/请求列表共用同一时间窗）。 */
 const ownerBarQuery = computed(() => ({
@@ -651,6 +678,16 @@ onMounted(() => {
   margin-top: 10px;
   padding-top: 10px;
   border-top: 1px dashed var(--border);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* 弹窗触发按钮（2026-12-02 会话分析弹窗选择器轮）：与选择器同行、小号。 */
+.sa-scope-pick-btn {
+  padding: 4px 12px;
+  font-size: 12px;
 }
 
 /* ── 用户级操作条（全量信息三入口） ───────────────────────────────── */

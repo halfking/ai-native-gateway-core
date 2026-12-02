@@ -108,6 +108,51 @@ func TestSessionRankingQueryCarriesOwner(t *testing.T) {
 	}
 }
 
+// ★ 2026-12-02 会话分析弹窗选择器轮：管理员档 URL ?owner= 收窄判据。
+// 弹窗选人回填 ⇒ 四个排行面板按 owner_user 收窄 —— 此前管理员档 scope.owner
+// 恒空（owner 只由 user 档 JWT 注入）⇒ 选人回填只是摆设、面板仍租户全量。
+// 三面：
+//
+//	① tenant_admin 传 owner ⇒ scope.owner 落进查询（q.Owner = 弹窗值）；
+//	② user 档传 owner ⇒ 403（它的 owner 恒 JWT 本人，URL 传值=越权收窄）；
+//	③ 不传 owner ⇒ 管理员档不收窄（租户全量，行为与从前一致）。
+func TestSessionRankingScopeAdminOwnerParam(t *testing.T) {
+	ta := &AuthContext{TenantID: "tenant-a", Role: "tenant_admin", IsJWT: true}
+	r := SetAuthContext(httptest.NewRequest(http.MethodGet,
+		"/api/admin/session-analytics/v2/model-ranking?start_date=2026-12-01&end_date=2026-12-02&owner=alice", nil), ta)
+	w := httptest.NewRecorder()
+	scope, ok := prepareSessionRankingScope(w, r, nil)
+	if !ok {
+		t.Fatalf("prepareSessionRankingScope not ok: %s", w.Body)
+	}
+	if scope.owner != "alice" {
+		t.Fatalf("admin tier owner = %q, want URL owner=alice (dialog backfill scoping)", scope.owner)
+	}
+	if scope.ownerIsUser {
+		t.Fatal("ownerIsUser must stay false for admin tier (URL owner is a view filter, not identity)")
+	}
+	if q := buildSessionRankingQuery(scope, "models", "", ""); q.Owner != "alice" {
+		t.Fatalf("query owner = %q, want alice (missing ⇒ dialog filter is a no-op)", q.Owner)
+	}
+
+	// user 档 URL owner = 越权收窄 ⇒ 403（恒本人，不给看别人）。
+	u := SetAuthContext(httptest.NewRequest(http.MethodGet,
+		"/api/admin/session-analytics/v2/model-ranking?start_date=2026-12-01&end_date=2026-12-02&owner=bob", nil),
+		&AuthContext{TenantID: "tenant-a", Role: "user", Username: "e2e-user", IsJWT: true})
+	w2 := httptest.NewRecorder()
+	if _, ok := prepareSessionRankingScope(w2, u, nil); ok || w2.Code != http.StatusForbidden {
+		t.Fatalf("user tier with owner param: ok=%v code=%d, want false/403", ok, w2.Code)
+	}
+
+	// 不传 owner：管理员档不收窄（回归守卫：不能因为本轮改动把默认全量打没）。
+	r3 := SetAuthContext(httptest.NewRequest(http.MethodGet,
+		"/api/admin/session-analytics/v2/model-ranking?start_date=2026-12-01&end_date=2026-12-02", nil), ta)
+	scope3, ok3 := prepareSessionRankingScope(httptest.NewRecorder(), r3, nil)
+	if !ok3 || scope3.owner != "" {
+		t.Fatalf("admin tier default owner = %q, want empty (tenant-wide)", scope3.owner)
+	}
+}
+
 // handler 必须经 buildSessionRankingQuery 构造查询（防绕开该函数直接手写 struct 再漏 Owner）。
 func TestSessionRankingHandlerUsesQueryBuilder(t *testing.T) {
 	src, err := os.ReadFile("session_request_rankings_v2.go")

@@ -50,6 +50,16 @@ export default {
     tenantLocked: 'Ce client',
     ownerPlaceholder: "Saisir le nom d'utilisateur (owner_user)…",
     summarySite: 'Tout le site (tous les clients)',
+    pickerTitle: 'Choisir la portée du tableau',
+    pickerHint: "Choisissez l'organisation et l'utilisateur étape par étape ; après confirmation, le tableau filtre selon la portée choisie.",
+    ownerSearchPlaceholder: "Rechercher nom d'utilisateur / nom affiché / e-mail…",
+    allUsers: 'Tous les utilisateurs',
+    noOrgs: 'Aucune organisation dans ce client',
+    noUsers: 'Aucun utilisateur correspondant',
+    loadFailed: 'Échec du chargement de la liste, réessai possible',
+    scopeOrgLabel: 'Organisation',
+    scopeUserLabel: 'Utilisateur',
+    backfill: 'Confirmer',
   },
   // Barre d'actions de la vue utilisateur : trio « profil complet ».
   ownerBar: {

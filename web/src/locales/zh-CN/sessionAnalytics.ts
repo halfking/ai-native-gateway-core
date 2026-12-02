@@ -54,6 +54,16 @@ export default {
     tenantLocked: '本租户',
     ownerPlaceholder: '输入用户名（owner_user）…',
     summarySite: '全站（所有租户）',
+    pickerTitle: '选择看板范围',
+    pickerHint: '逐层选择组织与用户，确认后按所选范围过滤看板数据。',
+    ownerSearchPlaceholder: '搜索用户名 / 显示名 / 邮箱…',
+    allUsers: '全部用户',
+    noOrgs: '该租户下暂无组织',
+    noUsers: '没有匹配的用户',
+    loadFailed: '列表加载失败，可重试',
+    scopeOrgLabel: '组织',
+    scopeUserLabel: '用户',
+    backfill: '确认',
   },
   // 用户级视图操作条：「全量信息」三入口。
   ownerBar: {

@@ -53,6 +53,16 @@ export default {
     tenantLocked: 'This tenant',
     ownerPlaceholder: 'Enter username (owner_user)…',
     summarySite: 'Site (all tenants)',
+    pickerTitle: 'Select board scope',
+    pickerHint: 'Pick organization and user step by step; the board filters by the selected scope after confirm.',
+    ownerSearchPlaceholder: 'Search username / display name / email…',
+    allUsers: 'All users',
+    noOrgs: 'No organizations in this tenant',
+    noUsers: 'No matching users',
+    loadFailed: 'Failed to load list, retry available',
+    scopeOrgLabel: 'Organization',
+    scopeUserLabel: 'User',
+    backfill: 'Confirm',
   },
   // User-level action bar: "full profile" trio.
   ownerBar: {

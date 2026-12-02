@@ -86,6 +86,18 @@ func prepareSessionRankingScope(w http.ResponseWriter, r *http.Request, db *pgxp
 		writeError(w, http.StatusBadRequest, "date range cannot exceed 366 days")
 		return scope, false
 	}
+	// 用户收窄（2026-12-02 会话分析弹窗选择器轮）：管理员档可传 owner
+	// （看板「用户」层由弹窗选人回填 ⇒ 四个排行面板按 owner_user 收窄）。
+	// user 档恒拒 —— 它的 owner 已由 JWT 注入本人（上面分支），URL 再传
+	// owner 是越权收窄（看别人）⇒ 403 而不是静默采纳。
+	ownerParam := ""
+	if auth.Role == "user" && strings.TrimSpace(q.Get("owner")) != "" {
+		writeError(w, http.StatusForbidden, "owner scope requires an administrator role")
+		return scope, false
+	}
+	if auth.Role != "user" {
+		ownerParam = strings.TrimSpace(q.Get("owner"))
+	}
 	// 组织收窄（2026-12-02 用户综合信息轮）：管理员档可传 org_id（投影
 	// org_id 列是 text 形态的 organizations.id）。校验分三档：
 	//   super_admin —— 任意值（存在性校验在 SQL：org 不存在 = 空结果，无害）；
@@ -112,6 +124,11 @@ func prepareSessionRankingScope(w http.ResponseWriter, r *http.Request, db *pgxp
 			writeError(w, http.StatusForbidden, "org scope requires an administrator role")
 			return scope, false
 		}
+	}
+	// owner 取值优先级：user 档恒 JWT 注入的本人（不可被 URL 覆盖）；
+	// 管理员档 URL ?owner= 弹窗回填值（空 = 不收窄，租户全量）。
+	if owner == "" {
+		owner = ownerParam
 	}
 	return sessionRankingScope{tenant: tenant, role: role, bypass: bypass, start: start, end: end, owner: owner, ownerIsUser: ownerIsUser, org: org}, true
 }

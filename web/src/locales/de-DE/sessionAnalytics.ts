@@ -50,6 +50,16 @@ export default {
     tenantLocked: 'Dieser Mandant',
     ownerPlaceholder: 'Benutzernamen eingeben (owner_user)…',
     summarySite: 'Ganzes System (alle Mandanten)',
+    pickerTitle: 'Board-Bereich wählen',
+    pickerHint: 'Organisation und Benutzer schrittweise wählen; nach Bestätigung filtert das Board nach dem gewählten Bereich.',
+    ownerSearchPlaceholder: 'Benutzername / Anzeigename / E-Mail suchen…',
+    allUsers: 'Alle Benutzer',
+    noOrgs: 'Keine Organisationen in diesem Mandanten',
+    noUsers: 'Keine passenden Benutzer',
+    loadFailed: 'Liste konnte nicht geladen werden, Wiederholung möglich',
+    scopeOrgLabel: 'Organisation',
+    scopeUserLabel: 'Benutzer',
+    backfill: 'Bestätigen',
   },
   // Aktionsleiste der Benutzersicht: „Vollständige Info" (drei Einträge).
   ownerBar: {
