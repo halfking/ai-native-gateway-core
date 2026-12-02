@@ -17,7 +17,7 @@
 //
 // (1) ★★★★★ **稀疏键**：`FirstTurnSample` 有 9 个指针字段，其中
 //      **5 个带 `omitempty`**（human_task_type / human_model / human_provider /
-//      is_correct / reason / annotator / annotated_at，handler.go:113-120）
+//      is_correct / reason / annotator / annotated_at，admin/handler.go:113-120）
 //      ⇒ **未标注时这些键根本不存在**。
 //      ⇒ 缺键必须渲染成「未标注」，**绝不能**渲染成 0 或空串
 //      ——「没标过」与「标了但判错」是两件事。
@@ -31,7 +31,7 @@
 // (3) ★★★ **`accuracy_percent` 的 0 与「无意义」在值上不可分**
 //      ⇒ `total_annotations === 0` 时那个百分数不算数。
 //
-// (4) ★★★ **`strategy` 是条件键**：只在非 recent 时下发（handler.go:225-227）
+// (4) ★★★ **`strategy` 是条件键**：只在非 recent 时下发（admin/handler.go:225-227）
 //      ⇒ 键缺失 = recent，不是「策略未知」。
 //      而 **first-turn 端点根本没有 strategy 键** —— 两个端点别串。
 
@@ -81,7 +81,7 @@ const error = ref<Record<SectionKey, string | null>>({ stats: null, samples: nul
 
 const samplesPage = ref(1)
 const samplesSize = ref(SAMPLES_SIZE_DEFAULT)
-/** ★ 非法值后端会 400（handler.go:198-200）⇒ 输入框不允许产生非法值。 */
+/** ★ 非法值后端会 400（admin/handler.go:198-200）⇒ 输入框不允许产生非法值。 */
 const samplesStrategy = ref<'recent' | 'disagreement' | 'stratified'>('recent')
 const samplesPerStrata = ref(5)
 

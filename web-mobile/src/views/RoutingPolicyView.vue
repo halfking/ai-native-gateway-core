@@ -7,7 +7,7 @@
 // GET /api/routing/featured-models   （admin）
 //
 // ⚠️★ 同族**三档一档**：`featured-models` 是 admin 档（tenant_admin 可用），
-//   其余三个是 superAdmin 档（tenant_admin 403，`handler.go:1200 :1201 :1215`）。
+//   其余三个是 superAdmin 档（tenant_admin 403，`admin/handler.go:1200 :1201 :1215`）。
 //   ⇒ 抽屉席设 `requiresRole: 'super_admin'`，并同步 AppDrawer.spec.ts 的白名单。
 //   ⇒ ★ 后果：**`featured-models` 在移动端被顺带收严成 superAdmin**（前端严于后端）。
 //   这是刻意的取舍 —— 同一页混档会让「谁能看哪块」变得不可解释；记在此处备查。

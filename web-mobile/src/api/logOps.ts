@@ -3,20 +3,20 @@ import { req, type RequestOptions } from './client'
 /**
  * logOps.ts — 日志运维面的三条只读端点（2026-10-08，第六十二批）。
  *
- * GET /api/admin/logs/body-cache-stats   （handler.go:959，  **admin** 档）
- * GET /api/admin/logs/files              （handler.go:1115， **admin** 档）
- * GET /api/admin/logs/stats              （handler.go:1116， **admin** 档）
+ * GET /api/admin/logs/body-cache-stats   （admin/handler.go:959，  **admin** 档）
+ * GET /api/admin/logs/files              （admin/handler.go:1115， **admin** 档）
+ * GET /api/admin/logs/stats              （admin/handler.go:1116， **admin** 档）
  *
  * ## ★★★ 同一个 `/api/admin/logs/*` 前缀下有**两种权限档**
  *
  * ```
- * handler.go:959   body-cache-stats   admin(...)         ← 本批
- * handler.go:1114  config             h.superAdmin(...)  ← 有 PUT 写操作，不碰
- * handler.go:1115  files              admin(...)         ← 本批
- * handler.go:1116  stats              admin(...)         ← 本批
- * handler.go:1117  archive            h.superAdmin(...)  ← 归档（写），不碰
- * handler.go:1118  cleanup            h.superAdmin(...)  ← 删除（写），不碰
- * handler.go:1119  archive/list       admin(...)
+ * admin/handler.go:959   body-cache-stats   admin(...)         ← 本批
+ * admin/handler.go:1114  config             h.superAdmin(...)  ← 有 PUT 写操作，不碰
+ * admin/handler.go:1115  files              admin(...)         ← 本批
+ * admin/handler.go:1116  stats              admin(...)         ← 本批
+ * admin/handler.go:1117  archive            h.superAdmin(...)  ← 归档（写），不碰
+ * admin/handler.go:1118  cleanup            h.superAdmin(...)  ← 删除（写），不碰
+ * admin/handler.go:1119  archive/list       admin(...)
  * ```
  *
  * ⇒ **按前缀判权限会判错**。本批三条都是 admin 档 ⇒ 抽屉席不设 `requiresRole`；

@@ -85,7 +85,7 @@ function bothEmptyArrays(): Record<string, unknown> {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe('会话筛选项 · 常量与路径', () => {
-  it('路径是 /api/admin/session-analytics/filter-options（main.go:7286 前缀 catch-all）', () => {
+  it('路径是 /api/admin/session-analytics/filter-options（cmd/gateway/main.go:7286 前缀 catch-all）', () => {
     expect(SESSION_ANALYTICS_FILTER_OPTIONS_PATH).toBe('/api/admin/session-analytics/v2/filter-options')
   })
 

@@ -3,7 +3,7 @@
 //
 // 数据源：GET /api/credentials/routing-log
 //   ★ 路径前缀是 /api/credentials/，**不是** /api/admin/ ——
-//     它注册在 monitor handler 下（admin/credential_monitor.go:171 → handler.go:1453），
+//     它注册在 monitor handler 下（admin/credential_monitor.go:171 → admin/handler.go:1453），
 //     写成 /api/admin/... 会 404，而 404 与「时间窗超限」的 400 长得像，
 //     很容易被误读成「这个功能没有数据」。
 //

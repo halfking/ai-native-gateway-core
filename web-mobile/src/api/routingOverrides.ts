@@ -6,7 +6,7 @@ import { req, type RequestOptions } from './client'
 //   DELETE /api/admin/routing/overrides/{id}     停用（软删）
 //   PATCH  /api/admin/routing/overrides/{id}/extend  延长有效期
 //
-// ⚠️★ 整条线是 **superAdmin**：`handler.go:1381` 把
+// ⚠️★ 整条线是 **superAdmin**：`admin/handler.go:1381` 把
 //   `RegisterAutoRouteRoutes(mux, h.superAdmin)`，且内部所有路由又套一层
 //   `adminWrap` ⇒ 非 super_admin 一律 403。
 //   ⇒ 移动端导航必须 `requiresRole: 'super_admin'`（与 /integrity、/routing-audit 同）。

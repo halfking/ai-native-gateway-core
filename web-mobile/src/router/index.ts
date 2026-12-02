@@ -175,7 +175,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/ProbeView.vue'),
     meta: { titleKey: 'probe.title', requiresAuth: true },
   },
-  // 路由覆盖规则（2026-10-07）。★ superAdmin 档：handler.go:1381 把
+  // 路由覆盖规则（2026-10-07）。★ superAdmin 档：admin/handler.go:1381 把
   // RegisterAutoRouteRoutes 挂在 h.superAdmin 下 ⇒ tenant_admin 必 403。
   {
     path: '/overrides',
@@ -188,9 +188,9 @@ const routes: RouteRecordRaw[] = [
   // /funnel 答「请求进来后被筛掉了多少、这数可不可信」，
   // /proposals 答「系统认为规则该怎么调、哪些已经落地」。
   // 只看规则不知道规则对不对；只看漏斗不知道该怎么改；只看建议不知道哪些已生效。
-  // ★ funnel 走 admin/analytics.go:58 的 adminWrap（handler.go:1430 用 h.superAdmin
+  // ★ funnel 走 admin/analytics.go:58 的 adminWrap（admin/handler.go:1430 用 h.superAdmin
   //   调 RegisterAnalyticsRoutes）；proposals 走 admin/auto_route.go:116 的 adminWrap，
-  //   而 RegisterAutoRouteRoutes 本身在 handler.go:1381 就是 h.superAdmin
+  //   而 RegisterAutoRouteRoutes 本身在 admin/handler.go:1381 就是 h.superAdmin
   //   ⇒ 两条都必挡。
   {
     path: '/funnel',
@@ -207,7 +207,7 @@ const routes: RouteRecordRaw[] = [
   // 自动路由读面：答「现在跑得怎么样、花了多少钱」——
   // /proposals 答建议，本页答建议落地后的效果。两者之间缺的就是这一页。
   // 五段：audit 聚合 / 凭据×模型索引 / 客户成本 / 模型成本 / 调优准确率。
-  // ★ 整条 auto-route 线是 superAdmin（handler.go:1381 与 :1430 都是
+  // ★ 整条 auto-route 线是 superAdmin（admin/handler.go:1381 与 :1430 都是
   //   h.superAdmin；注意形参名 adminWrap 是假名，值在调用处才定）
   //   ⇒ 抽屉席必须挡，tenant_admin 进去必然 403。
   {
@@ -227,7 +227,7 @@ const routes: RouteRecordRaw[] = [
     meta: { titleKey: 'autoRouteDecision.title', requiresAuth: true },
   },
   // 看板读面（第九条 dashboard 端点线的 UI 入口）。
-  // ★ admin 档：handler.go:1052-1069 九条注册全部是 `admin(...)`
+  // ★ admin 档：admin/handler.go:1052-1069 九条注册全部是 `admin(...)`
   //   ⇒ tenant_admin 可用 ⇒ 抽屉席**不设** requiresRole。
   // ★ 与 /auto-route 相反（那条整族是 h.superAdmin）—— 别照抄它。
   {
@@ -248,7 +248,7 @@ const routes: RouteRecordRaw[] = [
     meta: { titleKey: 'logOps.title', requiresAuth: true },
   },
   // 人工标注工作台（三条**只读**端点；写操作三条一律不碰）。
-  // ★ admin 档：handler.go:1386/1389/1390 三条注册全是 admin(...)
+  // ★ admin 档：admin/handler.go:1386/1389/1390 三条注册全是 admin(...)
   //   ⇒ tenant_admin 可用 ⇒ 抽屉席**不设** requiresRole。
   // ⚠️ 同前缀的 batch / annotations/{id}(DELETE) / annotations(POST)
   //   也都是 admin 档，但它们**改标注事实**（删一条会改变 accuracy 口径），
@@ -273,7 +273,7 @@ const routes: RouteRecordRaw[] = [
   // ── 全局横向对比面（2026-10-07）──────────────────────────────────────
   // 与 /funnel 配对：漏斗是单模型纵深，矩阵/流量是全体模型横向对比。
   // ★ 两条都是 superAdmin：matrix/flow 在 RegisterAnalyticsRoutes 里
-  //   （admin/analytics.go:55-58），而该注册由 handler.go:1430 用 h.superAdmin 调。
+  //   （admin/analytics.go:55-58），而该注册由 admin/handler.go:1430 用 h.superAdmin 调。
   {
     path: '/matrix',
     name: 'matrix',
@@ -578,7 +578,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/ApprovalRulesView.vue'),
     meta: { titleKey: 'acfgRules.title', requiresAuth: true },
   },
-  // 附件留存清单（**admin 档**，2026-10-08：handler.go:998-1008 六条全是 admin(...)）。
+  // 附件留存清单（**admin 档**，2026-10-08：admin/handler.go:998-1008 六条全是 admin(...)）。
   // ★ 但**同一前缀下混着两条 superAdmin**（cleanup/execute、filesystem/cleanup）
   //   ⇒ 移动端不能按前缀判权限。
   // ★★ 同一个 `attachments` 字段，list 侧无 COALESCE（可为 JSON 标量 null，18k+ 行），
@@ -611,7 +611,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/ModuleDetailView.vue'),
     meta: { titleKey: 'modsDetail.title', requiresAuth: true },
   },
-  // 日志管理读面（**admin 档**，2026-10-08：handler.go:959,1115,1116,1119 四条只读
+  // 日志管理读面（**admin 档**，2026-10-08：admin/handler.go:959,1115,1116,1119 四条只读
   //   全是 `admin(...)`）。★ 但**同一前缀下混着三条 superAdmin**
   //   （config/archive/cleanup）⇒ 移动端不能按前缀判权限。
   // ★★ 同一个「文件日志没启用」在三个端点上是三个判据：
@@ -624,7 +624,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/LogAdminView.vue'),
     meta: { titleKey: 'logsAdmin.title', requiresAuth: true },
   },
-  // 会话上下文读面（**admin 档**，2026-10-07：handler.go:1296 两条只读）。
+  // 会话上下文读面（**admin 档**，2026-10-07：admin/handler.go:1296 两条只读）。
   // ⚠️★ 前缀是 **`/api/system/session-context/`**，**不是** `/api/admin/`。
   // ★★★★★★ extraction-status 是**异形端点**：未抽取只有 2 个键、已抽取 8 个键。
   // ★★★★★★ `extracted:false` 三种成因（不属于你的租户 / 没抽过 / **DB 查询出错**）
@@ -637,9 +637,9 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/SessionContextView.vue'),
     meta: { titleKey: 'sctx.title', requiresAuth: true },
   },
-  // 免费资源自动发现读面（**admin 档**，2026-10-07：handler.go:1302-1313 六条只读）。
+  // 免费资源自动发现读面（**admin 档**，2026-10-07：admin/handler.go:1302-1313 六条只读）。
   // ⚠️★ 抽屉席是 **admin 档**（不设 requiresRole），但同族第七条
-  //   `scan-scheduler/status` 是 **h.superAdmin(...)**（handler.go:1316）
+  //   `scan-scheduler/status` 是 **h.superAdmin(...)**（admin/handler.go:1316）
   //   ⇒ 由页面内单独探测、单列 403 态，不占抽屉席。
   // ★★★★★★★★★★ `ListTasks` 的 SELECT **漏了 `updated_at`**（discovery_engine.go:460-464）
   //   ⇒ `GET /tasks` 里每个任务的 `updated_at` 恒为 `"0001-01-01T00:00:00Z"`，
@@ -692,7 +692,7 @@ const routes: RouteRecordRaw[] = [
   {
     // ★ 错误处理手册（2026-11-25 菜单 PC 对齐轮；PC 端 2026-11-21 落地同款读面）。
     //   权限档**第三类（过度限制）**：注册处 wrap = AdminMiddleware
-    //   （admin/error_playbook_handler.go:72-74，只认证不检 role），
+    //   （admin/handler.go:72-74，只认证不检 role），
     //   但 entries/executions 两表**没有 tenant_id 列** ⇒ 平台级全局事实
     //   ⇒ 抽屉席与 meta 都按 super_admin 挡（与 ops-overview 同理由）。
     //   ⚠️ meta.requiresRole 由 hyper-wiring.ts:59 的 routeAllowedFor 消费
@@ -977,7 +977,7 @@ const routes: RouteRecordRaw[] = [
     //   GET /api/admin/session-analytics/filter-options
     //
     //   ⚠️ 注册形态是**第六种：前缀 catch-all + 方法内分发器**
-    //     （`cmd/gateway/main.go:7286` → `admin/session_analytics_handler.go:728-729`）
+    //     （`cmd/gateway/main.go:7286` → `admin/handler.go:728-729`）
     //     ⇒ 只查 `admin/handler.go` 的 `mux.HandleFunc` 会判「端点不存在」。
     //
     //   权限 `requiresRole: 'admin'`：
