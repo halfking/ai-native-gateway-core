@@ -692,7 +692,7 @@ const routes: RouteRecordRaw[] = [
   {
     // ★ 错误处理手册（2026-11-25 菜单 PC 对齐轮；PC 端 2026-11-21 落地同款读面）。
     //   权限档**第三类（过度限制）**：注册处 wrap = AdminMiddleware
-    //   （admin/handler.go:72-74，只认证不检 role），
+    //   （admin/error_playbook_handler.go:72-74，只认证不检 role），
     //   但 entries/executions 两表**没有 tenant_id 列** ⇒ 平台级全局事实
     //   ⇒ 抽屉席与 meta 都按 super_admin 挡（与 ops-overview 同理由）。
     //   ⚠️ meta.requiresRole 由 hyper-wiring.ts:59 的 routeAllowedFor 消费
@@ -977,7 +977,7 @@ const routes: RouteRecordRaw[] = [
     //   GET /api/admin/session-analytics/filter-options
     //
     //   ⚠️ 注册形态是**第六种：前缀 catch-all + 方法内分发器**
-    //     （`cmd/gateway/main.go:7286` → `admin/handler.go:728-729`）
+    //     （`cmd/gateway/main.go:7286` → `admin/session_analytics_handler.go:728-729`）
     //     ⇒ 只查 `admin/handler.go` 的 `mux.HandleFunc` 会判「端点不存在」。
     //
     //   权限 `requiresRole: 'admin'`：
