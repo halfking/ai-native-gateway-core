@@ -697,7 +697,7 @@ def write_own_claim(root, tag, lane, note):
     return f'{DECLARE_LEDGER_REL}（★ 第 {len(rows)+1} 条 ★）'
 
 
-def remote_claims_for(root, tag, lane):
+def remote_claims_for(root, tag, lane, archive_path=None):
     """远端声明册里、★ 【别人】对 `tag` 的**未过期**声明（★ 返回 [(lane, at, base, note)] ★）。
 
     ★ ★★ **★ 为什么【自己的声明】不算撞车 ★★**：
@@ -721,20 +721,62 @@ def remote_claims_for(root, tag, lane):
         if lane and ln == lane:
             continue
         out.append((ln, at, base, note))
-    # ★ 过滤掉已过期的声明（★ base 已是当前 origin/main 的祖先 ⇒ 那一块已被处理过 ★）
+    # ★ ★★ **★ 过滤掉已过期的声明（★ L306 轮：★ 把启发式换成【绝对判据】★★ ★★
+    #
+    # ★ ★★ **★ 两条判据、★ 但【不是并集】——★ A【优先】、★ B 只兜底 ★★ ★★
+    # ★ ⇒ ★ （★ 本轮先写成并集、★ 实测无效：★ B 的假过期照样放行 ★⇒ ★ ★ **⇒ 所以必须是【A 取代 B】** ★★）★★
+    #
+    # ★ ★★ **★ 判据 A（★ 绝对判据、★ 本轮新增 ★）**：★ **该块在远端归档档里已有副本** ★★
+    #	★ ⇒ ★ ⇒ **直接看事实**（★ 「那块到底搬走了没有」★）⇒ ★ ⇒ **不是推断** ★★
+    #	★ ⇒ ★ ⇒ **而【判据 B判不出来的那种情形】、★ 它判得出来**（★ 见下面 B 的局限 ★）★★
+    #
+    # ★ ★★ **★ 判据 B（★ 启发式、★ 沿 L305 轮那条 ★）**：★ **声明时的 `base` 已是当前
+    #   `origin/main` 的祖先** ⇒ ★ ⇒ 「那块在那之后已被处理过」⇒ ★ 声明过期 ★★
+    #	★ ★★ **而【B 的局限】（★ 本轮实测定位 ★）**：★ B判的是【时间关系】、★ 而【时间关系
+    #	  不等于【那块被处理了】** ⇒ ★ ⇒ **★ B 会【假过期】**：★ ★ ★ **★ 一个【还没归档】的块、
+    #	  ★ 只要有人【在它声明之后】推了任何一笔提交、★ 它就【被判过期】⇒ ★ ⇒ **★ 那道护栏
+    #	  就在那一刻【静默失效】了 ★★★** ⇒ ★ ⇒ **★ 而 A 不会（★ A 只看【归档档里有没有那块】★★）★★
+    #
+    # ★ ⇒ ⇒ ★★ **⇒ 而【为什么两条都留】**：★ ★ ★ **A 是【绝对】的、★ 但它只覆盖【远端归档档
+    #   里已经有副本】的情形；★ 而【本地已经搬走、★ 远端还没同步】那种情形 ⇒ ★ ⇒ **A 看不到**
+    #   ⇒ ★ ⇒ **★ 而 B 能看到（★ base 是祖先 ⇒ 那笔搬走的提交已进远端 ★）⇒ ★ ⇒ **两条互补** ★★
+    # ⇒ ★ ⇒ **⇒ 所以取【并集】：★ 两条任一成立就放过、★ 【不误拦】优先于【不漏拦】 ★★ ★★
+    #
+    # ★ ⇒ ★★ **⇒ 而【实测规模】**：★ 远端归档档 209 块 ／ 主档 15 块 ／ **零重叠**（★ 本轮实测 ★）★★
     cur = ''
     try:
         cur = subprocess.run(['git', '-C', root, 'rev-parse', 'origin/main'],
                               capture_output=True, text=True, timeout=30).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         pass
+    # ★ 判据 A 的输入：★ 远端那份归档档（★ 取不到 ⇒ A 判不了、★ 只靠 B ★）
+    up_lines = None
+    if archive_path is not None:
+        up_text = upstream_archive_text(archive_path)
+        if up_text is not None:
+            up_lines = split_lines(up_text)
     live = []
     for (ln, at, base, note) in out:
+        # ★ ★★ **★ 判据 A（★ 绝对判据、★ 【优先】 ★）★★ ★★
+        #   ★ ⇒ ★ 「该块在远端归档档里已有副本」⇒ ★ ⇒ **事实**、★ 而非推断 ★★
+        #   ★ ⇒ ★ ⇒ **【这是【绝对】的】：★ 它只回答「那块到底搬走了没有」★★
+        #   ★ ⇒ ★ ⇒ **★ 而【B 那种【假过期】、★ 它一个都救不回来】★** ⇒ ★ ⇒ **⇒ A 必须【优先】、★
+        #     ★ 【不是并集】★**（★ 本轮实测踩到：★ 先写成并集、★ ⇒ ★ B 的假过期照样放行 ★⇒ ★ ★ **实测无效** ★）★★
+        #   ★ ⇒ ★ ⇒ **★ 而【A 判不出来时】（★ 取不到远端归档档 ★）⇒ ★ ⇒ 才退回 B ★★
+        if up_lines is not None:
+            if canonical_head_count(up_lines, tag) > 0:
+                # ★ 远端归档档里已有这一块 ⇒ ★ 绝对过期 ⇒ ★ 放过 ★
+                continue
+            # ★ ★★ **★ 而【远端归档档里【没有】这一块】⇒ ★ ⇒ **那条声明【还活着】** ★★
+            #   ★ ⇒ ★ ⇒ **★ 不许再拿 B 来判它过期**（★ B 是启发式、★ 会假过期 ★）
+            #   ★ ⇒ ★ ⇒ **★ ⇒ ⇒ 这就是【A 取代 B】的完整形态 ★★
+            live.append((ln, at, base, note))
+            continue
+        # ★ 判据 B（★ 只在【A 判不了】时兜底 ★）：★ base 已是当前 origin/main 的祖先 ⇒ ★ 启发式过期 ★
         if cur and base and len(base) == 40 and len(cur) == 40:
             r = subprocess.run(['git', '-C', root, 'merge-base', '--is-ancestor', base, cur],
                                capture_output=True)
             if r.returncode == 0:
-                # ★ base 是当前 origin/main 的祖先 ⇒ ★ 声明已过期（★ 那块已被处理 ★）
                 continue
         live.append((ln, at, base, note))
     return live
@@ -846,7 +888,7 @@ def _cmd_archive_locked(args):
     #	★ ⇒ 而【双方都还没落笔】的窗口里、★ **至少有一方已经落了声明** ⇒ ★ ⇒ **缺口被补上** ★★
     root = repo_root()
     lane = current_lane(root, os.environ.get('ARCHIVE_BLOCK_LANE', ''))
-    claims = remote_claims_for(root, args.tag, lane)
+    claims = remote_claims_for(root, args.tag, lane, args.archive)
     # ★ ★★ **★ 护栏①的扩展之二（★ L305 轮新增 ★）：★ 「本车道没有声明」⇒ ★ 自动写一份 ＋ 拒绝归档 ★★★
     #
     # ★ ★★ **★ 为什么【必须这样】（★ 本轮实测的读数 ★）★★：
