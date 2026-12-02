@@ -1540,17 +1540,86 @@ func stripQueryTemplate(tpl string) string {
 		}
 	}
 	// ★ 规则②：尾部整段插值（★ 前面不是 "/" ★）★★
-	if idx := strings.LastIndex(tpl, "${"); idx > 0 {
-		if tpl[idx-1] != '/' {
-			// ★ 确认它一路通到末尾（★ 没有更靠后的 "}" ★）★★
-			if !strings.Contains(tpl[idx:], "}") {
+	//
+	// ★ ★★ **★ 「★ 判据要精确到「★ 配对的 `}` 之后还有没有非插值内容 ★」★★ ★
+	//
+	//	★ 旧口径用 `last := LastIndex(tpl, "}")`（★ **最后一个** `}` ★）★ + 「★ `last > idx` ★」
+	//	★ ⇒ ★ 那判的是「★ 后面还有没有**别的** `}` ★」★ ⇒ ★ **不是**「★ 插值是否延伸到末尾 ★」★★
+	//	★ ⇒ ★ ⇒ ★ 于是「★ `/api/proxy/nodes/$${id}/region-ban` ★」被**误切**成
+	//	  ★ `/api/proxy/nodes/$`（★ 通配段丢了、★ 连区分性后缀一起被吞 ★）★★
+	//	★ ⇒ ★ ⇒ ★ 裁剪机**判不出分支** ⇒ ★ **真归属被剔掉** ⇒ ★ **假红** ★★
+	//
+	//	★ ⇒ ⇒ ★ 所以这里改成：★ 找 `${` 的**配对** `}`（★ 跳过嵌套 ★）★
+	//	★ ⇒ ★ 判「★ 它之后**只剩**别的插值、★ 或**什么都没有** ★」⇒ ★ 那才是尾部插值 ★★ |★★ ★ **而「★ `$${…}` ★」这一形态（★ L303 轮 ★）**：★★
+	//
+	//	★ `$${id}` 是「★ 字面美元号 ＋ 插值 ★」的**合写**（★ TS 模板字符串里 ★
+	//	  ★ 想输出一个**字面** `$` 时就要写 `$$` ★）★★
+	//	★ ⇒ ★ 而 `strings.LastIndex(tpl, "${")` 命中的是**第二个** `$` 后的 `${` ★
+	//	★ ⇒ ★ 旧口径切完只剩**一个字面 `$`**（★ `/api/proxy/nodes/$` ★）★★
+	//	★ ⇒ ★ ⇒ ★ **通配段丢了、★ 尾段也被吞了** ⇒ ★ **错误收窄** ⇒ ★ **假红** ★★
+	//	★ ⇒ ⇒ ★ 所以下面先扫 `$${`：★ 它是「★ 一个字面 `$` ＋ 一个插值 ★」★★
+	//	★ ⇒ ★ **切点要落在**第一个** `$` 之前（★ 否则那个字面 `$` 会留在路径里 ★）★★
+	if idx := strings.Index(tpl, "$${"); idx > 0 {
+		// ★ 找这个 `$${` 的配对 `}`（★ 跳过嵌套 ★）★★
+		if end, ok := matchBrace(tpl, idx+2); ok {
+			// ★ 配对的 `}` **紧邻末尾** ⇒ ★ 这就是尾部插值 ⇒ ★ 切到 `$$` 之前 ★
+			if end == len(tpl)-1 {
 				return tpl[:idx]
 			}
-			last := strings.LastIndex(tpl, "}")
-			if last > idx {
+			// ★ 配对的 `}` 之后**只剩别的插值** ⇒ ★ 也是尾部插值（★ 一起切 ★）★★
+			if rest := tpl[end+1:]; rest != "" && !strings.Contains(rest, "/") &&
+				strings.Contains(rest, "${") && !strings.Contains(rest, "}") {
+				return tpl[:idx]
+			}
+		}
+	}
+	if idx := strings.LastIndex(tpl, "${"); idx > 0 {
+		if tpl[idx-1] != '/' {
+			// ★ 找配对的 `}`（★ 跳过嵌套 ★）★★
+			if end, ok := matchBrace(tpl, idx+2); ok {
+				// ★ 配对的 `}` **紧邻末尾** ⇒ ★ 这就是尾部整段插值 ⇒ ★ 切 ★
+				if end == len(tpl)-1 {
+					return tpl[:idx]
+				}
+				// ★ 配对的 `}` 之后**只剩别的插值** ⇒ ★ 也是尾部插值（★ 一起切 ★）★★
+				if rest := tpl[end+1:]; rest != "" && !strings.Contains(rest, "/") &&
+					strings.Contains(rest, "${") && !strings.Contains(rest, "}") {
+					return tpl[:idx]
+				}
+			} else {
+				// ★ 没闭合 ⇒ ★ 切到这里（★ 旧口径的同一处理 ★）★★
 				return tpl[:idx]
 			}
 		}
 	}
 	return tpl
+}
+
+// matchBrace 找「★ `tpl` 里从 `from` 开始的**那个 `{` ★」的配对 `}` 的**下标**（★ 跳过嵌套 ★）。
+//
+// ★★★ **★ 口径（★ 为什么不能只找「★ 最后一个 `}` ★」）★★★：
+//
+//	★ 「★ 最后一个 `}` ★」把**别的**插值的 `}` 也算进来了 ⇒ ★ 判不准「★ 自己配对的那个 ★」★
+//	★ ⇒ ★ 而「★ 配对的那个 ★」才是「★ 这一段插值到哪儿结束 ★」的真答案 ★★
+//
+// ★★★ **★ `from` 的约定（★ 关键 ★）★★★：
+//
+//	★ `from` ＝ **`{` 紧跟其后那个字符**的下标（★ 即 `{` 的位置 ＋ 1 ★）★
+//	★ ⇒ ★ 函数内部从 **depth=1** 起算（★ 因为 `{` 本身已被调用方计入 ★）★★
+//
+// ★ 返回 (下标, 是否找到配对) ★。
+func matchBrace(tpl string, from int) (int, bool) {
+	depth := 1
+	for i := from; i < len(tpl); i++ {
+		switch tpl[i] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return i, true
+			}
+		}
+	}
+	return 0, false
 }
