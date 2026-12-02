@@ -76,12 +76,27 @@ func usage() {
 }
 
 // runScan 扫本机（宿主视角）并打印结果。
+//
+// ★ ★★ **档位用仓内静态真源（★ 2026-12-02 第 165 轮实测 ★）★★：
+//
+// ★ 扫描在**宿主侧**做（★ 那是本 CLI 的独立价值：★ 容器看不见本机的端口 ★）
+// ⇒ ★ 而「同一 kind 的多档」必须按**档位**归并（★ whisper.cpp 的 8081／8082
+//   是**两个供应商** ★）⇒ ★ 而档位**只能来自目录**（★ 本包不猜 ★）★★
+//
+// ★ 而本 CLI **既没有 DB 连接、★ 也没有管理面凭据** ⇒ ★ ⇒ **⇒ 它用的是**
+// **★ `localservice.StaticRuntimeTiers()`（★ 仓内静态真源 ＋ 门守着它与迁移
+// 逐条一致 ★）★★ ⇒ ⇒ ★ **⇒ 宿主侧零凭据、★ 也能按档位归并** ★★★
+//
+// ★ 而**实测**：★ 不带档位时 whisper.cpp 的 8081／8082 只报一个（★ 归并掉了
+// 高精档 ★）⇒ ★ 带档位后**两档都在** ★★
 func runScan(args []string) {
 	fs := flag.NewFlagSet("scan", flag.ExitOnError)
 	asJSON := fs.Bool("json", false, "以 JSON 输出")
 	_ = fs.Parse(args)
 
-	scanner := localservice.NewScanner(localservice.Options{})
+	scanner := localservice.NewScanner(localservice.Options{
+		Tiers: localservice.StaticRuntimeTiers(),
+	})
 	report := scanner.Scan(context.Background())
 
 	if *asJSON {

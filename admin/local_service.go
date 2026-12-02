@@ -73,7 +73,36 @@ func (h *Handler) handleLocalServicesScan(w http.ResponseWriter, r *http.Request
 		"services":  localServiceReportItems(report),
 		"attempts":  report.Attempts,
 		"providers": providers,
+		// ★ ★★ **档位（★ 2026-12-02 第 165 轮实测 ★）**：★★
+		//
+		// ★ 为什么必须把它**暴露出来**：★ 宿主侧 CLI（★ `cmd/localctl` ★）自己
+		//   扫（★ 那是它的独立价值：★ 容器看不见本机端口 ★）⇒ ★ 而它**没有
+		//   DB 连接** ⇒ ★ 拿不到目录里的档位 ⇒ ★ ⇒ **同一 kind 的多档会被
+		//   归并掉一个**（★ 实测：★ whisper.cpp 的 8081／8082 只报 8081 ★）★★
+		//
+		// ★ 而档位**只能来自目录**（★ 本包不猜、★ 不从端口大小推断 ★）⇒ ⇒ ★
+		// **⇒ 由网关把这份真源带给 CLI** ⇒ ★⇒ ★ **⇒ 两边用同一把尺子**
+		// ★⇒ ★⇒ ★ **⇒ 而 CLI 侧只需一次 HTTP 调用、★ 不必自己连库** ★★
+		"tiers": localServiceTiers(cat),
 	})
+}
+
+// localServiceTiers 把目录里的档位整理成可 JSON 化的形态。
+//
+// ★ 键＝hosting_type（＝探测结果里的 kind ★）、★ 值＝该 kind 登记过的端口列表。
+// ★ 空目录 ⇒ 返回空 map（★ 而**不是** nil ⇒ ★ JSON 序列化成 `{}` 而不是 `null` ★）。
+func localServiceTiers(cat *localservice.Catalog) map[string][]int {
+	out := map[string][]int{}
+	if cat == nil {
+		return out
+	}
+	for kind, ports := range cat.Tiers() {
+		if kind == "" || len(ports) == 0 {
+			continue
+		}
+		out[kind] = append([]int(nil), ports...)
+	}
+	return out
 }
 
 // handleLocalServicesRegister —— POST /api/admin/local-services/register
