@@ -109,7 +109,7 @@ func (h *Handler) listResellers(w http.ResponseWriter, r *http.Request) {
 		ORDER BY created_at DESC
 	`)
 	if err != nil {
-		http.Error(w, "Failed to query resellers", http.StatusInternalServerError)
+		writeInternalErrStr(w, "Failed to query resellers", err)
 		return
 	}
 	defer rows.Close()
@@ -126,14 +126,14 @@ func (h *Handler) listResellers(w http.ResponseWriter, r *http.Request) {
 			&rs.CreatedAt,
 			&rs.UpdatedAt,
 		); err != nil {
-			http.Error(w, "Failed to scan reseller row", http.StatusInternalServerError)
+			writeInternalErrStr(w, "Failed to scan reseller row", err)
 			return
 		}
 		list = append(list, &rs)
 	}
 
 	if err := rows.Err(); err != nil {
-		http.Error(w, "Failed to iterate reseller rows", http.StatusInternalServerError)
+		writeInternalErrStr(w, "Failed to iterate reseller rows", err)
 		return
 	}
 
@@ -213,7 +213,10 @@ func (h *Handler) createReseller(w http.ResponseWriter, r *http.Request) {
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
 	`, id, name, email, req.CommissionRate, req.Status, now, now)
 	if err != nil {
-		http.Error(w, "Failed to create reseller", http.StatusInternalServerError)
+		// ★ 写路径 ⇒ 写形态 helper（★ 形状与 writeInternalErr 逐字相同：★ 都是
+		// ★ 嵌套 JSON ★）⇒ ★ 只换状态码语义：★ 写超时不得标成 503「可重试」
+		// ★ ⇒ 503 会诱导客户端重试一次可能已提交的非幂等写。
+		writeInternalWriteErr(w, "Failed to create reseller", err)
 		return
 	}
 
@@ -258,7 +261,7 @@ func (h *Handler) getResellerDetail(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 	if err != nil {
-		http.Error(w, "Failed to query reseller", http.StatusInternalServerError)
+		writeInternalErrStr(w, "Failed to query reseller", err)
 		return
 	}
 
@@ -317,7 +320,9 @@ func (h *Handler) updateReseller(w http.ResponseWriter, r *http.Request, id stri
 	`, id, name, email, req.CommissionRate, req.Status, now)
 
 	if err != nil {
-		http.Error(w, "Failed to update reseller", http.StatusInternalServerError)
+		// ★ 写路径 ⇒ 写形态 helper（★ 形状逐字不变 ★）⇒ ★ 写超时落 500、
+		// ★ 不承诺可重试 ⇒ ★ 不诱导客户端重试已提交的非幂等写。
+		writeInternalWriteErr(w, "Failed to update reseller", err)
 		return
 	}
 
@@ -342,7 +347,7 @@ func (h *Handler) updateReseller(w http.ResponseWriter, r *http.Request, id stri
 		&rs.UpdatedAt,
 	)
 	if err != nil {
-		http.Error(w, "Failed to query updated reseller", http.StatusInternalServerError)
+		writeInternalErrStr(w, "Failed to query updated reseller", err)
 		return
 	}
 

@@ -401,10 +401,17 @@ func (p *dbFallbackKeyProvider) FallbackAnalysisKey() string {
 	}
 	p.mu.Unlock()
 
+	// ★ 慢路径：★ 取候选时**跳过已拒的 key**（★ 护栏在慢路径也生效 ★）。
 	k := p.queryKey()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if k == "" {
+		p.cached = ""
+		return ""
+	}
+	// ★★ 竞态自愈：★ 若这条 key 在查库期间被别的 goroutine 登记为已拒 ⇒ ★
+	//   **不缓存、不交出**（★ 否则下一轮又会把它交出去 ★）。
+	if p.consumed[k] {
 		p.cached = ""
 		return ""
 	}
@@ -430,13 +437,28 @@ func (p *dbFallbackKeyProvider) MarkFallbackRejected(key string) {
 	}
 }
 
+// queryKey 取一条**可用**的备选 key（★ 已被端点拒过的跳过 ★）。
+//
+// ★★★ 2026-12-02 12h 审计轮 P1-1（★ 护栏落到慢路径 ★★★）：
+//
+//	★ 原实现 `LIMIT 1` ⇒ ★ 只能拿到**最新那一条** ⇒ ★ 若它已被拒，★
+//	  **没有第二条可试** ⇒ ★ 护栏要么失效（把坏 key 再交出去）、★
+//	  要么直接空转（返回 "" ⇒ 回退功能整体失效）★ ⇒ ★ **两条都是错的** ★
+//
+//	★ ⇒ ★ 现在取**多行候选**、★ 逐条解密、★ **跳过 consumed 集里的**、
+//	  ★ 返回第一条可用的 ⇒ ★ ★★ 「换一条备选」这件事第一次真的做得到 ★★。
+//
+// ★ ★★ 与 cmd/gateway 侧那份实现（pi_analysis_fallback_key.go）**同款口径** ★★：
+//
+//	★ ★★ 两份实现此前是「照抄」关系（★ 同名机制、★ 同款缺陷 ★）⇒ ★
+//	  ★ 修一处必须修另一处 ⇒ ★ 否则两条分析链的回退行为分叉 ★
+//	★ ⇒ ★ 本仓的纪律：★ **同一把尺子只留一份实现、同款修正** ★。
 func (p *dbFallbackKeyProvider) queryKey() string {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	var cipher string
-	// 选取口径：default 租户、enabled、非 revoked、未过期、有密文 ⇒ 最新一条。
+	// 选取口径：default 租户、enabled、非 revoked、未过期、有密文 ⇒ 最新在前。
 	// key_hash 只能验证不能还原 ⇒ 必须有 key_ciphertext 才能解出明文。
-	err := p.db.QueryRowContext(ctx, `
+	rows, err := p.db.QueryContext(ctx, `
 		SELECT key_ciphertext FROM api_keys
 		WHERE tenant_id = 'default'
 		  AND enabled = TRUE
@@ -444,28 +466,54 @@ func (p *dbFallbackKeyProvider) queryKey() string {
 		  AND (expires_at IS NULL OR expires_at > NOW())
 		  AND key_ciphertext IS NOT NULL AND key_ciphertext <> ''
 		ORDER BY created_at DESC
-		LIMIT 1
-	`).Scan(&cipher)
+		LIMIT 8
+	`)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			slog.Warn("pi analysis fallback key: query failed", "error", err)
 		}
 		return ""
 	}
+	defer rows.Close()
+
 	if p.keyring == nil && len(p.fernetKey) == 0 {
 		slog.Warn("pi analysis fallback key: no decryption material (keyring/fernet absent)")
 		return ""
 	}
-	pt, _, err := secret.DecryptAny(cipher, p.keyring, p.fernetKey)
-	if err != nil {
-		slog.Warn("pi analysis fallback key: decrypt failed", "error", err)
-		return ""
+
+	// ★ 快照 consumed 集：★ 查库在锁外（★ 不持锁做 I/O ★）⇒ ★ 这里读一次快照 ★。
+	p.mu.Lock()
+	consumed := make(map[string]bool, len(p.consumed))
+	for k, v := range p.consumed {
+		consumed[k] = v
 	}
-	k := strings.TrimSpace(string(pt))
-	if k == "" {
-		return ""
+	p.mu.Unlock()
+
+	for rows.Next() {
+		var cipher string
+		if err := rows.Scan(&cipher); err != nil {
+			slog.Warn("pi analysis fallback key: scan failed", "error", err)
+			continue
+		}
+		pt, _, err := secret.DecryptAny(cipher, p.keyring, p.fernetKey)
+		if err != nil {
+			slog.Warn("pi analysis fallback key: decrypt failed", "error", err)
+			continue
+		}
+		k := strings.TrimSpace(string(pt))
+		if k == "" {
+			continue
+		}
+		// ★★ 护栏在慢路径生效：★ 这条被拒过 ⇒ **跳过、试下一条** ★★。
+		if consumed[k] {
+			continue
+		}
+		return k
 	}
-	return k
+	if err := rows.Err(); err != nil {
+		slog.Warn("pi analysis fallback key: rows iteration failed", "error", err)
+	}
+	return ""
 }
 
 // FinishReasonForCall 返回某次调用（按提示词）得到的结束原因；没有记录 ⇒ 空串。

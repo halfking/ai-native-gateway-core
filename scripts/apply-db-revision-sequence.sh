@@ -2940,6 +2940,18 @@ files=(
   "$ROOT_DIR/sql/migrations/startup/999b_system_probe_run_tokens.sql"
   "$ROOT_DIR/sql/migrations/startup/999c_tool_usage_stats_columns.sql"
   "$ROOT_DIR/sql/migrations/startup/999d_tenant_ops_scope.sql"
+  # ★ 999e（2026-12-02 12h 修订审计轮投递收口）：resellers ——
+  #   W4.3 渠道商门户写的表，使用方 admin/reseller_handler.go
+  #   （INSERT/SELECT/UPDATE 全打它；端点 /api/resellers[/] 已在 admin/handler.go
+  #   注册 ⇒ 路由是活的）。缺口本体：该迁移**从未进过任何通道** ⇒
+  #   部署与新装都不建表 ⇒ 渠道商 CRUD 恒 42703／42P01（实测：
+  #   admin 包的 schema_delivery_tripwire 门报 17 处未投递引用）。
+  #   ★ 修法＝通道补条目即闭环：迁移件本身已自带 BEGIN/COMMIT ＋
+  #   lock_timeout/statement_timeout ＋ schema_migrations 自登记（999b/c/d 同型）
+  #   ＋ .down.sql 对称回滚件 ⇒ 本轮**零改动迁移内容**。
+  #   ★ 幂等：CREATE TABLE/INDEX IF NOT EXISTS ⇒ 重放无害；999e 号段双账本空闲
+  #   （schema_migrations 无 '999e' 行 ⇒ 从未在任何环境应用过 ⇒ 零已应用字节变更）。
+  "$ROOT_DIR/sql/migrations/startup/999e_resellers_table.sql"
   # ★ 633（2026-11-27 一周审计轮投递收口）：tenant_attachment_quotas ——
   #   P0.2 附件管线轮（2026-11-26）写的配额表，使用方 domains/attachments/quota.go
   #   （INSERT/SELECT 全打它）。缺口本体：该迁移最初落在 sql/migrations/startup/up/

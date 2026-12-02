@@ -67,8 +67,8 @@ import { req, type RequestOptions } from './client'
  *     ⇒ ★★★ **「`truncated === false`」不等于「轨迹完整」** —— 第一段的丢弃是隐形的
  *       ⇒ 这是本族最锋利的「二义」：`truncated` 只覆盖两段里的一段。
  *
- * (6) ★★★★ **`truncated === true` ⇒ `entries.length === 50`**（`domains/dispatch/pipeline.go:1876-1879`
- *     是精确切片 `entries = entries[truncatedCount:]`）
+ * (6) ★★★★ **`truncated === true` ⇒ `entries.length === 50`**（`domains/dispatch/pipeline.go:1876-1879` ⇒ 精确切片 `truncatedCount`）
+ *     ⇒ 具体切片语句是 `entries = entries[truncatedCount:]`（★ 被引行区间 1876-1879 ★）
  *     ⇒ 等价地 **`truncated_count === 0` ⟺ `!truncated`** ⇒ 这条可自验。
  *
  * (7) ★★★★ **末尾条目恒为终态** —— `emitJournalSnapshot` 只在 `complete()`

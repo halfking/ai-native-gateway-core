@@ -149,6 +149,7 @@ export default {
     loadStatsFailed: 'Benutzerstatistik konnte nicht geladen werden. Bitte erneut versuchen.',
     statsTab: 'Statistik',
     keysTab: 'API-Schlüssel',
+    policiesTab: 'Modellkontrolle',
     keysCount: '{count} Schlüssel insgesamt',
     createKey: 'Schlüssel ausstellen',
     createKeyTitle: 'Schlüssel für diesen Benutzer ausstellen',

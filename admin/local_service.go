@@ -138,10 +138,7 @@ func (h *Handler) handleLocalServicesStart(w http.ResponseWriter, r *http.Reques
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
 
-	res, err := localservice.Start(ctx, rt, localservice.StartOptions{
-		Host: req.Host,
-		Port: req.Port,
-	})
+	res, err := localservice.Start(ctx, rt, h.localServiceStartOptions(req.Host, req.Port))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -156,6 +153,29 @@ func (h *Handler) handleLocalServicesStart(w http.ResponseWriter, r *http.Reques
 		"root_url":        res.RootURL,
 		"version":         res.Version,
 	})
+}
+
+// localServiceStartOptions 组「启动」的参数。
+//
+// ★ **与扫描那套主机口径保持一致**（★ 同一把尺子 ★）：★ 扫描用
+// `local_service.hosts` 设置 ＋ 默认候选（★ 容器内含 host.docker.internal ★）⇒
+// ★ 启动也用同一套 ⇒ ★★ 否则会出现「扫描认得出它、★ 启动却说它没在跑」★★
+//   —— 两句话互相打架、★ 而事实只有一句 ★★
+//
+// ★ 显式给了 host ⇒ **只探那一个**（★ 沿扫描器「显式即排他」那条口径 ★）。
+func (h *Handler) localServiceStartOptions(host string, port int) localservice.StartOptions {
+	opts := localservice.StartOptions{Host: strings.TrimSpace(host), Port: port}
+	if opts.Host != "" {
+		return opts
+	}
+	if hosts := strings.TrimSpace(settings.GetPlatformString("local_service.hosts", "")); hosts != "" {
+		for _, one := range strings.Split(hosts, ",") {
+			if one = strings.TrimSpace(one); one != "" {
+				opts.Hosts = append(opts.Hosts, one)
+			}
+		}
+	}
+	return opts
 }
 
 // loadLocalCatalog 读本地目录快照（provider_catalog 的 kind='local' 条目）。

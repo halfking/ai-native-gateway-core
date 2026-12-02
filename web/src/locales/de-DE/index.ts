@@ -51,6 +51,7 @@ import errorVocab from './errorVocab'
 import sessionTimeline from './sessionTimeline'
 import correlations from './correlations'
 import tenantModelPolicyPanel from './tenantModelPolicyPanel'
+import subjectModelPolicyPanel from './subjectModelPolicyPanel'
 import clientConfigDialog from './clientConfigDialog'
 import memoraStatusButton from './memoraStatusButton'
 import slotInfoCard from './slotInfoCard'
@@ -157,6 +158,7 @@ export default {
   sessionTimeline,
   correlations,
   tenantModelPolicyPanel,
+  subjectModelPolicyPanel,
   clientConfigDialog,
   memoraStatusButton,
   slotInfoCard,

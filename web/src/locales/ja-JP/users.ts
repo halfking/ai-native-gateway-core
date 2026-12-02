@@ -149,6 +149,7 @@ export default {
     loadStatsFailed: 'ユーザー統計の読み込みに失敗しました。再試行してください。',
     statsTab: '統計',
     keysTab: 'API キー',
+    policiesTab: 'モデル制御',
     keysCount: '合計 {count} 件のキー',
     createKey: 'キーを発行',
     createKeyTitle: 'このユーザーにキーを発行',

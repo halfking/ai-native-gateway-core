@@ -123,6 +123,49 @@ def candidate_paths(doc, raw):
     return uniq
 
 
+# ★★ 仓外符号链接路径的排除（★ 2026-12-02 12h 修订审计轮 ★）★★
+#
+# ★ **为什么需要这一步**（★ 实测 14 条假真错 ★）：★★
+#
+#   ★ 本仓的 `scripts/deploy-lib` 是**指向仓外独立仓**的符号链接
+#     （★ git 里 mode 120000、★ 内容是 19 字节的链接目标串 ★）
+#   ★ ⇒ ★ 在**任何快照树**里、★ `scripts/deploy-lib/xxx.sh` 都**不存在**
+#     （★ `git cat-file` 回 `missing` ★）⇒ ★ 判据落到「引用超前（pre）」
+#   ★ ⇒ ★ 而**当前工作树**里 `os.path.exists` **跟穿符号链接**能命中那个
+#     **仓外**的文件 ⇒ ★ 于是被判成「当前树有、快照树当时没有」★ ⇒ ★ **假真错** ★
+#
+#   ★ ★★ 关键：★ 这些文件**从来就不在这个仓的 git 里** ★
+#     ⇒ ★ 它们**不是**「行号漂移」、★ 也**不是**「引用超前」★
+#     ⇒ ★ 它们**根本不可判**（★ 判据面压根够不着 ★）★★
+#
+# ★ ★★ 为什么是「排除」而不是「登记进基线」★★：
+#
+#   ★ 基线契约 C2 要求「每一条都必须**仍然越界**」⇒ ★ 登记进去就必须**永远**越界 ★
+#   ★ 而 `scripts/deploy-lib` 是**独立仓**（★ deploy-lib/ ★）⇒ ★ 它**会持续漂移** ★
+#   ★ ⇒ ★ 登记法要么长期挂着一批**判不了**的条目、★ 要么每次漂移都要重登 ★
+#   ★ ⇒ ★ **结构性排除**才是稳的（★ 且与基线创建时那份探针的口径一致 ★）★★
+#
+# ★ ★★ 两侧（Python／Go）必须**同款** ★★：★ 否则「独立实现互为对拍」会
+#   对拍出一堆假差（★ 这正是本文件头 ④ 那条教训的同型 ★）★★
+def is_out_of_repo_symlink_path(rel):
+    """★ 候选路径是否**穿过**一个**指向仓外**的符号链接 ⇒ ★ 不可判 ★。
+
+    ★ 判据：★ 逐段解析路径、★ 任一段是符号链接且其**解析结果不在仓根内** ⇒ ★ True ★
+    ★ ⇒ ★ 仓内符号链接（★ 指向仓内 ★）**照常判**（★ 不误伤 ★）★★
+    """
+    cur = REPO
+    parts = rel.split('/')
+    for i, part in enumerate(parts):
+        if part in ('', '.'):
+            continue
+        cur = os.path.join(cur, part)
+        if os.path.islink(cur):
+            target = os.path.realpath(cur)
+            if not (target == REPO or target.startswith(REPO + os.sep)):
+                return True
+    return False
+
+
 def main():
     limit = int(sys.argv[1]) if len(sys.argv) > 1 else 0
     rows = load_ledger()
@@ -133,6 +176,8 @@ def main():
     per_sha = defaultdict(set)
     docs_refs = []
     total_refs = 0
+    # ★ ★★ 跳过计数（★ 仓外符号链接路径：★ 不可判 ★）★★
+    stat_skip = defaultdict(int)
     for row in rows:
         try:
             with open(f"{REPO}/{row['file']}", encoding='utf-8') as f:
@@ -144,6 +189,12 @@ def main():
             line = int(m.group(2))
             end = int(m.group(3)) if m.group(3) else None
             cands = candidate_paths(row['file'], m.group(1))
+            # ★★ 仓外符号链接路径 ⇒ ★ **不可判**（★ 判据面够不着 ★）★★
+            #   ⇒ ★ 整条引用**不参与真错判定**（★ 既不算真错、★ 也不算「不可解析」★）
+            #   ⇒ ★ 与 Go 侧的门**同款**（★ 否则两侧对拍会分叉 ★）
+            if any(is_out_of_repo_symlink_path(c) for c in cands):
+                stat_skip['out_of_repo_symlink'] += 1
+                continue
             docs_refs.append({'doc': row['file'], 'sha': row['sha'], 'raw': m.group(1),
                               'line': line, 'end': end, 'cands': cands})
             for c in cands:
@@ -245,6 +296,8 @@ def main():
     print(f"★ 行号在范围内    = {stat['in_range']}")
     print(f"★ 起点越界        = {stat['oob_start']}")
     print(f"★ 终点越界        = {stat['oob_end']}")
+    # ★ ★★ 跳过项必须**显式报数**（★ 不许悄悄少判 ★）★★
+    print(f"★ 跳过（★ 仓外符号链接路径、★ 不可判 ★）= {stat_skip['out_of_repo_symlink']}")
     out_path = sys.argv[2] if len(sys.argv) > 2 else '/tmp/l254/probe_details.tsv'
     with open(out_path, 'w', encoding='utf-8') as f:
         f.write('kind\tdoc\tsha\traw\tresolved\tline\tend\tfile_lines\n')

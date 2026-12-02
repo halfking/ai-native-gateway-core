@@ -106,9 +106,38 @@ func TestDefaultLocalBaseURLForCode(t *testing.T) {
 		"local-vllm":       "http://127.0.0.1:8000/v1",
 		"unknown":          "",
 	}
+	// ★ 用**显式主机**的可测内核（★ 而不是 defaultLocalBaseURLForCode ★）：
+	// ★ 后者取「本部署的首选本地主机」（★ 容器内是 host.docker.internal ★）⇒
+	// ★ 若把期望值写死回环、★ 这条用例就会**随 CI 是否在容器里而红绿不定** ★
+	// ★ ⇒ ★ 这里钉的是「code ⇒ 端口/后缀」的映射（★ 与部署形态无关 ★）★ ★
 	for code, want := range cases {
-		if got := defaultLocalBaseURLForCode(code); got != want {
-			t.Errorf("defaultLocalBaseURLForCode(%q) = %q, want %q", code, got, want)
+		if got := defaultLocalBaseURLForHost(code, "127.0.0.1"); got != want {
+			t.Errorf("defaultLocalBaseURLForHost(%q, \"127.0.0.1\") = %q, want %q", code, got, want)
+		}
+	}
+}
+
+// TestDefaultLocalBaseURLForHostUsesGivenHost 钉住「主机由部署形态决定」。
+//
+// ★ 容器化部署下默认地址**必须**指向宿主（★ host.docker.internal ★）⇒ ★ 否则
+// ★ 容器里的 127.0.0.1 指的是**容器自己** ⇒ ★ 本地供应商连不上 ★
+func TestDefaultLocalBaseURLForHostUsesGivenHost(t *testing.T) {
+	cases := []struct {
+		code string
+		host string
+		want string
+	}{
+		{"ollama", "host.docker.internal", "http://host.docker.internal:11434/v1"},
+		{"local-ollama", "host.docker.internal", "http://host.docker.internal:11434/v1"},
+		{"llamacpp", "host.docker.internal", "http://host.docker.internal:8082/v1"},
+		{"whisper-cpp", "host.docker.internal", "http://host.docker.internal:8081"},
+		{"whisper-cpp-large", "host.docker.internal", "http://host.docker.internal:8082"},
+		{"macos-say", "host.docker.internal", "http://host.docker.internal:8086/v1"},
+		{"ollama", "127.0.0.1", "http://127.0.0.1:11434/v1"},
+	}
+	for _, tc := range cases {
+		if got := defaultLocalBaseURLForHost(tc.code, tc.host); got != tc.want {
+			t.Errorf("defaultLocalBaseURLForHost(%q, %q) = %q, want %q", tc.code, tc.host, got, tc.want)
 		}
 	}
 }
