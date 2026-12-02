@@ -6422,16 +6422,34 @@ func main() {
 					analysisModel = "text-embedding-3-small"
 				}
 				allowInsecureLocal := os.Getenv("LLM_GATEWAY_ANALYSIS_ALLOW_INSECURE_LOCAL") == "true"
+				// 2026-12-03: embedding 维度从硬编码 1024 改为 LLM_GATEWAY_EMBEDDING_DIM 可配。
+				// 背景：DB 列是 vector(1024)（task_type_centroids.centroid），而
+				// validateVector 会按构造时传入的 dim 校验 embedding 返回长度 ——
+				// 硬编码 1024 意味着「换 8b(4096 维) 等高维模型」时向量永远校验失败、
+				// 分类器静默降级 lowConfidence，且没有任何 env 出口能修。
+				// 未配置时仍取 1024（与建库 DDL 一致，行为字节不变）。
+				// 注意：改这个值不改 DB 列 ⇒ 新旧向量无法共存，需要先 ALTER
+				// vector 列 + 全量重嵌（见 autoroute/embedding_classifier.go 的
+				// task_type_centroids 读写）。
+				embeddingDim := 1024
+				if rawDim := strings.TrimSpace(os.Getenv("LLM_GATEWAY_EMBEDDING_DIM")); rawDim != "" {
+					parsedDim, convErr := strconv.Atoi(rawDim)
+					if convErr != nil || parsedDim <= 0 {
+						slog.Warn("autoroute: invalid LLM_GATEWAY_EMBEDDING_DIM, falling back to 1024", "value", rawDim)
+					} else {
+						embeddingDim = parsedDim
+					}
+				}
 				if analysisBaseURL == "" || analysisAPIKey == "" {
 					slog.Warn("autoroute: embedding shadow disabled, analysis client is not configured")
 				} else if validatedURL, validateErr := validateAnalysisEndpoint(analysisBaseURL, allowInsecureLocal); validateErr != nil {
 					slog.Warn("autoroute: embedding shadow disabled, analysis endpoint rejected", "error", validateErr)
 				} else {
 					oc := analysis.NewOpenAIClientWithNetworkPolicy(validatedURL, analysisAPIKey, 10*time.Second, allowInsecureLocal)
-					embedClf := autoroute.NewEmbeddingClassifier(dbConn.Pool(), &embedAdapter{oc: oc, model: analysisModel}, analysisModel, 1024)
+					embedClf := autoroute.NewEmbeddingClassifier(dbConn.Pool(), &embedAdapter{oc: oc, model: analysisModel}, analysisModel, embeddingDim)
 					decider.SetShadowClassifier(embedClf)
 					decider.SetShadowSampleRate(0.01)
-					slog.Info("autoroute: embedding shadow enabled", "sample_rate", 0.01, "model", analysisModel, "base_url", validatedURL)
+					slog.Info("autoroute: embedding shadow enabled", "sample_rate", 0.01, "model", analysisModel, "dim", embeddingDim, "base_url", validatedURL)
 				}
 			}
 			// v2.1: Score() also reads profile weights from tuningStore.
