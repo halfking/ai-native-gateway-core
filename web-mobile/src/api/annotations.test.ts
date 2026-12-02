@@ -232,7 +232,7 @@ describe('annotations stats（admin/handler.go:1390）', () => {
   })
 
   it('by_reason 缺 percentage（写成 percent）⇒ 抛错', () => {
-    // ★ Go 字段名是 Percent，JSON 键是 percentage（types.go:97）
+    // ★ Go 字段名是 Percent，JSON 键是 percentage（domains/freediscovery/types.go:97）
     expect(() => unwrapAnnotationStats({
       ...STATS_FULL,
       by_reason: [{ reason: 'x', count: 1, percent: 50 }],
