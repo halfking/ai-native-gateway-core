@@ -210,9 +210,14 @@ func TestArchiveDeclareStaleSemantics(t *testing.T) {
 		t.Skip("★ 没有 origin/main ⇒判不了")
 	}
 	// ★ 取一个【真的祖先】当过期声明的 base ★
-	out, err := exec.Command("git", "-C", root, "rev-parse", "HEAD~1").Output()
+	// ★ ★★ **★ 为什么用【origin/main~1】而不是【HEAD~1】★★ ★★：
+	//	★ 过期判据比的是【声明的 base】与【当前 origin/main】的关系 ⇒ ★ ⇒参照物必须是
+	//	  【origin/main 自己的历史】⇒ ★ ⇒ **【本地 HEAD 与远端分叉时也不会误判】** ★★
+	//	  ★ ⇒ ★ （★ 本轮实测踩到：★ 门跑的时候本地还没合并上游 ⇒ ★ HEAD~1 不是 origin/main 的祖先
+	//	    ⇒ ★ ⇒ 门误报「判据恒假」 ★）
+	out, err := exec.Command("git", "-C", root, "rev-parse", "origin/main~1").Output()
 	if err != nil {
-		t.Skip("★ 取不到 HEAD~1 ⇒ 判不了")
+		t.Skip("★ 取不到 origin/main~1 ⇒ 判不了")
 	}
 	ancestor := strings.TrimSpace(string(out))
 	if ancestor == "" || ancestor == cur {
@@ -227,7 +232,7 @@ func TestArchiveDeclareStaleSemantics(t *testing.T) {
 	if !arcDeclareIsStale(t, root, ancestor, cur) {
 		t.Fatalf("★ 真祖先 %s 没被判成过期 ⇒ 判据恒假（★ 无牙）", ancestor[:12])
 	}
-	t.Logf("★ 过期语义有牙：★ base=%s（★ HEAD~1 ★）⇒ 过期 ✔ ／ base=000…0 ⇒ 不过期 ✔",
+	t.Logf("★ 过期语义有牙：★ base=%s（★ origin/main~1 ★）⇒ 过期 ✔ ／ base=000…0 ⇒ 不过期 ✔",
 		ancestor[:12])
 }
 
