@@ -35,7 +35,7 @@ import {
  *
  * ★★★★★★ **本批的第二个要点：第三种注册机制。**
  *   这个端点**不在** `admin/handler.go` 的 `mux.HandleFunc` 里，而在 **echo 的 group** 上
- *   （`main.go:7027` → `:7029` → `licensing/module_api.go:22`）
+ *   （`cmd/gateway/main.go:7027` → `:7029` → `licensing/module_api.go:22`）
  *   ⇒ 只 grep mux 会把「已注册」误判成「死端点」。判据里直接读 Go 源码钉这条链。
  *
  * ★★★★★ **第三个要点，也是最容易写成恒绿的：`module_keys` 的顺序未定义。**
