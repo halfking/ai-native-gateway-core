@@ -78,7 +78,7 @@ func (h *Handler) listResellers(w http.ResponseWriter, r *http.Request) {
 		ORDER BY created_at DESC
 	`)
 	if err != nil {
-		http.Error(w, "Failed to query resellers", http.StatusInternalServerError)
+		writeInternalErrStr(w, "Failed to query resellers", err)
 		return
 	}
 	defer rows.Close()
@@ -95,14 +95,14 @@ func (h *Handler) listResellers(w http.ResponseWriter, r *http.Request) {
 			&rs.CreatedAt,
 			&rs.UpdatedAt,
 		); err != nil {
-			http.Error(w, "Failed to scan reseller row", http.StatusInternalServerError)
+			writeInternalErrStr(w, "Failed to scan reseller row", err)
 			return
 		}
 		list = append(list, &rs)
 	}
 
 	if err := rows.Err(); err != nil {
-		http.Error(w, "Failed to iterate reseller rows", http.StatusInternalServerError)
+		writeInternalErrStr(w, "Failed to iterate reseller rows", err)
 		return
 	}
 
@@ -164,7 +164,7 @@ func (h *Handler) createReseller(w http.ResponseWriter, r *http.Request) {
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
 	`, id, name, email, req.CommissionRate, req.Status, now, now)
 	if err != nil {
-		http.Error(w, "Failed to create reseller", http.StatusInternalServerError)
+		writeInternalErr(w, "Failed to create reseller", err)
 		return
 	}
 
@@ -206,7 +206,7 @@ func (h *Handler) getResellerDetail(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 	if err != nil {
-		http.Error(w, "Failed to query reseller", http.StatusInternalServerError)
+		writeInternalErrStr(w, "Failed to query reseller", err)
 		return
 	}
 
@@ -258,7 +258,7 @@ func (h *Handler) updateReseller(w http.ResponseWriter, r *http.Request, id stri
 	`, id, name, email, req.CommissionRate, req.Status, now)
 
 	if err != nil {
-		http.Error(w, "Failed to update reseller", http.StatusInternalServerError)
+		writeInternalErr(w, "Failed to update reseller", err)
 		return
 	}
 
@@ -283,7 +283,7 @@ func (h *Handler) updateReseller(w http.ResponseWriter, r *http.Request, id stri
 		&rs.UpdatedAt,
 	)
 	if err != nil {
-		http.Error(w, "Failed to query updated reseller", http.StatusInternalServerError)
+		writeInternalErrStr(w, "Failed to query updated reseller", err)
 		return
 	}
 
