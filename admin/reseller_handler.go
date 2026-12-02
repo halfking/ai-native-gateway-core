@@ -2,7 +2,6 @@ package admin
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
@@ -38,6 +37,18 @@ type resellerDB interface {
 var emailRegex = regexp.MustCompile(`^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$`)
 
 func (h *Handler) handleResellers(w http.ResponseWriter, r *http.Request) {
+	// ★ ★★ **角色闸门**（★ 2026-12-02 审计轮实锤的真缺陷 ★★）：
+	//   `admin(...)` 包装**只做认证**、**不做角色判定**
+	//   （admin/auth.go 的 AdminMiddleware 明文如此 ⇒ admin/users.go:456 也有
+	//   同款明文）⇒ ★★ 而渠道商是**平台级**对象（resellers 表**没有 tenant_id**
+	//   ⇒ 列表返回**全平台**每一行；含 commission_rate 等财务字段）
+	//   ⇒ ⇒ ★★ 若不加角色闸门 ⇒ **任何登录用户**（role=user）都能
+	//   读/写全平台渠道商与佣金率 ★★ ⇒ ★ 这是越权（水平+垂直）★★
+	//   ⇒ ★★ 故：与同类管理面同款 ⇒ 走 requireUserManager ★★
+	//   （admin/users.go:372 / admin/keys.go:222 同款纪律）
+	if !requireUserManager(w, r) {
+		return
+	}
 	switch r.Method {
 	case http.MethodGet:
 		h.listResellers(w, r)
@@ -49,6 +60,10 @@ func (h *Handler) handleResellers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleResellerDetail(w http.ResponseWriter, r *http.Request) {
+	// ★ 同上：平台级对象的详情面**同样要角色闸门** ★
+	if !requireUserManager(w, r) {
+		return
+	}
 	// /api/resellers/:id
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/resellers/"), "/")
 	if len(parts) == 0 || parts[0] == "" {
@@ -67,10 +82,26 @@ func (h *Handler) handleResellerDetail(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// resellerDBOr503 取 DB 面；**没有 DB 时回 503 并返回 false**。
+//
+// ★ 与仓内既有纪律同款：admin/keys.go:1475 遇 db==nil ⇒ 回 503
+//   「database not configured」⇒ ★ 不 panic、不假装成功 ★
+func (h *Handler) resellerDBOr503(w http.ResponseWriter) (resellerDB, bool) {
+	db := h.getResellerDB()
+	if db == nil {
+		http.Error(w, "database not configured", http.StatusServiceUnavailable)
+		return nil, false
+	}
+	return db, true
+}
+
 // GET /api/resellers：列出所有渠道商。
 func (h *Handler) listResellers(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	db := h.getResellerDB()
+	db, ok := h.resellerDBOr503(w)
+	if !ok {
+		return
+	}
 
 	rows, err := db.Query(ctx, `
 		SELECT id, name, contact_email, commission_rate, status, created_at, updated_at
@@ -114,6 +145,17 @@ func (h *Handler) getResellerDB() resellerDB {
 	if h.resellerDB != nil {
 		return h.resellerDB
 	}
+	// ★ ★★ **typed-nil 陷阱**（★ 2026-12-02 审计轮实锤的真缺陷 ★★）：
+	//   `return h.db`（h.db 是 *pgxpool.Pool）⇒ ★ h.db == nil 时返回的是
+	//   「**装着 nil 指针的非 nil 接口**」⇒ ⇒ ★ 调用方的 `db == nil` 判据
+	//   **恒为 false** ⇒ ⇒ ★ pgxpool.(*Pool).Query → Acquire → **解引用 nil
+	//   接收者 ⇒ panic** ★（cmd/gateway/main.go 在 DB 不可达时把 adminDB
+	//   置 nil ⇒ 该形态**可达**；且 legacy session JWT 在 db==nil 时仍能认证
+	//   ⇒ admin/auth.go:105 ⇒ ⇒ **这条路径真的能被外部打进来**）
+	//   ⇒ ★★ 故：显式判 h.db == nil ⇒ 返回真正的 nil 接口 ★★
+	if h.db == nil {
+		return nil
+	}
 	return h.db
 }
 
@@ -125,7 +167,11 @@ func (h *Handler) createReseller(w http.ResponseWriter, r *http.Request) {
 		CommissionRate float64 `json:"commission_rate"`
 		Status         string  `json:"status"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	// ★ 走仓内统一的 readJSON（★ 2026-12-02 审计轮真缺陷 ★）：
+	//   裸 json.NewDecoder(r.Body) **不限体积** ⇒ 大包会被整个读进内存
+	//   ⇒ ★ 而 readJSON 带 2 MiB 上限（admin/handler.go 的 maxAdminBodySize）
+	//   ⇒ ★★ 全仓 25+ 个 admin 处理器都用它 ⇒ 本面不该是例外 ★★
+	if err := readJSON(r, &req); err != nil {
 		http.Error(w, "Invalid JSON", http.StatusBadRequest)
 		return
 	}
@@ -152,7 +198,10 @@ func (h *Handler) createReseller(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	db := h.getResellerDB()
+	db, ok := h.resellerDBOr503(w)
+	if !ok {
+		return
+	}
 
 	now := time.Now()
 	id := uuid.New().String()
@@ -184,7 +233,10 @@ func (h *Handler) createReseller(w http.ResponseWriter, r *http.Request) {
 // GET /api/resellers/:id：获取渠道商详情。
 func (h *Handler) getResellerDetail(w http.ResponseWriter, r *http.Request, id string) {
 	ctx := r.Context()
-	db := h.getResellerDB()
+	db, ok := h.resellerDBOr503(w)
+	if !ok {
+		return
+	}
 
 	var rs Reseller
 	err := db.QueryRow(ctx, `
@@ -216,7 +268,10 @@ func (h *Handler) getResellerDetail(w http.ResponseWriter, r *http.Request, id s
 // PUT /api/resellers/:id：更新渠道商（整单替换）。
 func (h *Handler) updateReseller(w http.ResponseWriter, r *http.Request, id string) {
 	ctx := r.Context()
-	db := h.getResellerDB()
+	db, ok := h.resellerDBOr503(w)
+	if !ok {
+		return
+	}
 
 	var req struct {
 		Name           string  `json:"name"`
@@ -224,7 +279,11 @@ func (h *Handler) updateReseller(w http.ResponseWriter, r *http.Request, id stri
 		CommissionRate float64 `json:"commission_rate"`
 		Status         string  `json:"status"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	// ★ 走仓内统一的 readJSON（★ 2026-12-02 审计轮真缺陷 ★）：
+	//   裸 json.NewDecoder(r.Body) **不限体积** ⇒ 大包会被整个读进内存
+	//   ⇒ ★ 而 readJSON 带 2 MiB 上限（admin/handler.go 的 maxAdminBodySize）
+	//   ⇒ ★★ 全仓 25+ 个 admin 处理器都用它 ⇒ 本面不该是例外 ★★
+	if err := readJSON(r, &req); err != nil {
 		http.Error(w, "Invalid JSON", http.StatusBadRequest)
 		return
 	}

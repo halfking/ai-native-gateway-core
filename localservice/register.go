@@ -299,6 +299,12 @@ func (r *Registrar) upsertProvider(ctx context.Context, entry CatalogEntry, base
 		if err != nil {
 			return 0, false, false, fmt.Errorf("localservice: insert provider %s: %w", entry.Code, err)
 		}
+		// ★ 新建路径**也要对齐端点行副本**（★ 2026-12-02 审计轮真缺陷 ★）：
+		//   旧实现在这里直接 return ⇒ ⇒ 新建的本地供应商**永远没有**端点行
+		//   ⇒ ⇒ 「端点行副本跟随真源」这条纪律在新建路径上是**断的**
+		//   ⇒ ⇒ 读端按端点行取地址时会把新供应商**读成没有地址** ★
+		//   ⇒ ★★ 故：与既有行走同一个对齐动作 ★★
+		r.syncLocalEndpointBaseURL(ctx, id, protocol, baseURL)
 		return id, true, false, nil
 	case err != nil:
 		return 0, false, false, fmt.Errorf("localservice: read provider %s: %w", entry.Code, err)
@@ -309,10 +315,20 @@ func (r *Registrar) upsertProvider(ctx context.Context, entry CatalogEntry, base
 	// ★ 拆成「先对齐、再判是否变更」两步：端点行副本的对齐**必须无条件做**
 	//   （分叉恰恰发生在「provider 已修好、副本没修」的时刻 ⇒ 只在 base_url
 	//   变化时对齐，恰好漏掉这种情况）。
+	//
+	// ★ ★★ **不动 manual_disabled**（★ 2026-12-02 审计轮实锤的真缺陷 ★★）：
+	//   `manual_disabled` 是**运维显式的下线开关**
+	//   （admin/providers.go 的 PATCH /api/admin/providers/{id}/enable 置 TRUE；
+	//   cmd/gateway/main.go 的候选过滤按 `manual_disabled = FALSE` 选人）⇒
+	//   而本 worker 是**自动写侧** ⇒ 仓内既有纪律是「自动写侧只置 TRUE、
+	//   **从不置 FALSE**」（见 domains/credential/auto_revoke.go:27 同款纪律）。
+	//   ⇒ ★ 若这里置 FALSE ⇒ **运维刚下线的本地供应商会被周期 worker 悄悄
+	//   重新拉回路由候选集** ⇒ ★ 运维的开关形同虚设 ★
+	//   ⇒ ★★ 故：base_url 与软删照修，**manual_disabled 一律不碰** ★★
 	if existingBase != baseURL || softDeleted {
 		if _, err := r.DB.Exec(ctx, `
 			UPDATE providers
-			SET base_url = $1, deleted_at = NULL, manual_disabled = FALSE, updated_at = NOW()
+			SET base_url = $1, deleted_at = NULL, updated_at = NOW()
 			WHERE id = $2
 		`, baseURL, existingID); err != nil {
 			return 0, false, false, fmt.Errorf("localservice: update provider %s: %w", entry.Code, err)

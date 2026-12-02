@@ -20,3 +20,17 @@ func configureDetachedProcess(cmd *exec.Cmd) {
 	}
 	cmd.SysProcAttr.HideWindow = true
 }
+
+// killProcessGroup 在 Windows 上杀主进程。
+//
+// ★ **与 Unix 语义不同、如实记录**（★ 不假装等价 ★）：
+//   Windows 没有 POSIX 意义上的「进程组」⇒ 杀整组需要 job object
+//   （需要 golang.org/x/sys/windows 的额外依赖 ⇒ 此处不引）
+//   ⇒ ⇒ 故：只杀主进程 ⇒ ★ 其 fork 出来的子孙**可能留下** ★
+//   ⇒ ⇒ 后果（与 Unix 版的差距）如实记在此处，不隐藏。
+func killProcessGroup(cmd *exec.Cmd) {
+	if cmd == nil || cmd.Process == nil {
+		return
+	}
+	_ = cmd.Process.Kill()
+}

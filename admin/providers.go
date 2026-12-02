@@ -1113,8 +1113,19 @@ func (h *Handler) updateProvider(w http.ResponseWriter, r *http.Request, id int)
 		h.db.Exec(ctx, `UPDATE providers SET display_name = $1, updated_at = now() WHERE id = $2`, *req.Name, id)
 	}
 	if req.BaseURL != nil {
-		//nolint:errcheck // best-effort exec, non-critical
-		h.db.Exec(ctx, `UPDATE providers SET base_url = $1, updated_at = now() WHERE id = $2`, *req.BaseURL, id)
+		// ★ ★★ **写侧失败 ⇒ 不许再动端点行副本**（★ 2026-12-02 审计轮真缺陷 ★★）：
+		//   旧实现：providers 的 UPDATE 是 best-effort（**错误被吞掉**）⇒
+		//   而紧接着的 `syncLocalProviderEndpoint` **无条件**执行 ⇒
+		//   ⇒ ★ 若那条 UPDATE 失败（瞬时 DB 错误）★ ⇒
+		//   **providers.base_url 还是旧地址，而端点行副本已被写成新地址**
+		//   ⇒ ⇒ ★★ 恰好制造出「派生副本与真源分叉」的那个状态 ★★
+		//   ⇒ ⇒ ★★ 而这条改动存在的**全部意义**就是消灭这个分叉 ★★
+		//   ⇒ ⇒ ★ 且它**静默**发生（错误被吞）★★
+		//   ⇒ ★★ 故：真源写成功 ⇒ 才对齐副本；写失败 ⇒ **副本原样不动** ★★
+		if _, err := h.db.Exec(ctx, `UPDATE providers SET base_url = $1, updated_at = now() WHERE id = $2`, *req.BaseURL, id); err != nil {
+			writeError(w, http.StatusBadRequest, "base_url update failed: "+err.Error())
+			return
+		}
 		needsReprobe = true
 	}
 	if req.Protocol != nil {
