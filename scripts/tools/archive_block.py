@@ -744,35 +744,10 @@ def _cmd_archive_locked(args):
                   f"设 `ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM=1` **显式**豁免 ★★",
                   file=sys.stderr)
             return 1
-    up = upstream_archive_text(args.archive)
-    if up is None:
-        # ★ ★★ **★ 本轮修：★ 这里原先只**警告**然后**放行** ⇒ ★ ⇒ **fail open** ★
-        #   ★ ★★ 护栏①自己的政策是「取不到上游 ⇒ **拒绝**」（★ 见上面的 fetch 失败分支 ★）
-        #   ★ ⇒ ★ ⇒ 这里也必须**一致**：★ 取不到上游那份 ⇒ ★ ⇒ **拒绝归档** ★★
-        #   ★ ⇒ ★ ⇒ 否则「护栏①形同虚设」⇒ ★ ⇒ 两车道各搬一次 ⇒ ★ ⇒ 合并后必红 ★
-        #   ★ ⇒ ★ ⇒ 显式豁免口与 fetch 失败那条**同一个**（★ `ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM` ★）★★
-        if os.environ.get('ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM') == '1':
-            print(f"★ ★★ 未取到 origin/main 的归档档 ⇒ ★ **显式豁免**"
-                  f"（★ `ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM=1` ★）⇒ ★ 跳过跨车道查重 ★★",
-                  file=sys.stderr)
-        else:
-            print(f"★ ★★ 未取到 origin/main 的归档档 ⇒ ★ **拒绝归档**"
-                  f"（★ 跨车道查重不可信 ⇒ ★ 宁可停下 ★）★★\n"
-                  f"★   ★ 若确实没有可用上游（★ 非 git 仓／离线 ★）⇒ ★ "
-                  f"设 `ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM=1` **显式**豁免 ★★",
-                  file=sys.stderr)
-            return 1
-    else:
-        up_lines = split_lines(up)
-        # ★ ⚠️ 用**宽松**口径（★ 复审判出的第 2 条缺陷 ★）：★ 上游那份里若有
-        # ★ `> ★★★ **★ L201（` 这种写法 ⇒ ★ 严格口径看不见 ⇒ ★ **假绿** ★
-        if canonical_head_count(up_lines, args.tag):
-            print(f"★ 上游（origin/main）的归档档里**已经有** {args.tag} 块 ⇒ "
-                  f"★ 这是**两车道各归档一次**的撞车 ⇒ ★ 请改用 `adopt`"
-                  f"（★ 只删主档正文 ＋ 补指针行 ★）★", file=sys.stderr)
-            return 1
-
     # ★ ★★ **★ 护栏①的扩展（★ L300 轮新增 ★）：★ 查远端的【声明】 ★★★
+    # ★ ★★ **★ 为什么【放在这里】（★ 本轮实测踩出来的 ★）★★：★
+    # ★   声明检查必须【先于】任何块边界计算 ⇒ ★ 否则【更早的护栏】会先以【别的理由】拒绝 ⇒
+    # ★   ⇒ ★ **调用方看到的会是「严格边界吞邻居」而不是「远端已有人声明」** ⇒ ★ ⇒ **信息误导** ★★
     #
     # ★ ★★ **★ 为什么这一步【不可省】（★ 实测三次撞车的共同形态 ★）★★：
     #
@@ -801,6 +776,34 @@ def _cmd_archive_locked(args):
             print(f"★ ★★ **显式豁免**（★ `ARCHIVE_BLOCK_ALLOW_REMOTE_CLAIM=1` ★）⇒ ★ 继续归档 ★★",
                   file=sys.stderr)
         else:
+            return 1
+
+    up = upstream_archive_text(args.archive)
+    if up is None:
+        # ★ ★★ **★ 本轮修：★ 这里原先只**警告**然后**放行** ⇒ ★ ⇒ **fail open** ★
+        #   ★ ★★ 护栏①自己的政策是「取不到上游 ⇒ **拒绝**」（★ 见上面的 fetch 失败分支 ★）
+        #   ★ ⇒ ★ ⇒ 这里也必须**一致**：★ 取不到上游那份 ⇒ ★ ⇒ **拒绝归档** ★★
+        #   ★ ⇒ ★ ⇒ 否则「护栏①形同虚设」⇒ ★ ⇒ 两车道各搬一次 ⇒ ★ ⇒ 合并后必红 ★
+        #   ★ ⇒ ★ ⇒ 显式豁免口与 fetch 失败那条**同一个**（★ `ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM` ★）★★
+        if os.environ.get('ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM') == '1':
+            print(f"★ ★★ 未取到 origin/main 的归档档 ⇒ ★ **显式豁免**"
+                  f"（★ `ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM=1` ★）⇒ ★ 跳过跨车道查重 ★★",
+                  file=sys.stderr)
+        else:
+            print(f"★ ★★ 未取到 origin/main 的归档档 ⇒ ★ **拒绝归档**"
+                  f"（★ 跨车道查重不可信 ⇒ ★ 宁可停下 ★）★★\n"
+                  f"★   ★ 若确实没有可用上游（★ 非 git 仓／离线 ★）⇒ ★ "
+                  f"设 `ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM=1` **显式**豁免 ★★",
+                  file=sys.stderr)
+            return 1
+    else:
+        up_lines = split_lines(up)
+        # ★ ⚠️ 用**宽松**口径（★ 复审判出的第 2 条缺陷 ★）：★ 上游那份里若有
+        # ★ `> ★★★ **★ L201（` 这种写法 ⇒ ★ 严格口径看不见 ⇒ ★ **假绿** ★
+        if canonical_head_count(up_lines, args.tag):
+            print(f"★ 上游（origin/main）的归档档里**已经有** {args.tag} 块 ⇒ "
+                  f"★ 这是**两车道各归档一次**的撞车 ⇒ ★ 请改用 `adopt`"
+                  f"（★ 只删主档正文 ＋ 补指针行 ★）★", file=sys.stderr)
             return 1
 
     # ★ ---- 先把两份新内容都算出来（★ 还不写 ★）★★
