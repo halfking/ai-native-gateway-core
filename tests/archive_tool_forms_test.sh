@@ -185,8 +185,16 @@ else
   # ★ ★★ **★ 为什么用**豁免口**（★ `ARCHIVE_BLOCK_ALLOW_NONSTANDARD_NEIGHBOUR=1` ★）★★：
   # ★ 主档里本来就有非标准形态的邻居块（★ L280 等 ★）⇒ ★ 不豁免则归档**默认拒绝**（★ 那是对的 ★）
   # ★ ⇒ ★ 而本门要量的是「**散文行会不会截断块边界**」⇒ ★ ⇒ ★ 必须走到豁免那条路上 ★★
+  # ★ ★★ **★ 而【还要豁免「本车道没有声明」】★★（★ L308 轮补 ★）★★
+  #   ★ 根因：★ L305 轮把「声明」变成【默认动作】⇒ ★ ⇒ 探针归档若【远端没有本车道的声明】★
+  #   ★   ⇒ ★ ⇒ **当场自动写一份声明、★ 并拒绝归档** ⇒ ★ ⇒ 探针拿到 rc=1、★ **什么都没归档** ★
+  #   ★   ⇒ ★ ⇒ 而本门的判据只认「归档档里那个块有几行」⇒ ★ ⇒ **量不到本门要量的东西** ★
+  #   ★ ⇒ ★ ⇒ **⇒ 故：★ 探针统一豁免这一道 ★★（★ 本门量的是【散文行会不会截断块边界】★★
+  #   ★   ★ 而【声明门】有它自己的语义（★ 见 §归档声明 ★）★★
+  #   ★ ★★ **★ 而【豁免了它、★ 也就不会再往【真仓的声明册】里写一行】★★（★ 副作用一并消掉 ★）
   SPLIT="$(ARCHIVE_BLOCK_ALLOW_NONSTANDARD_NEIGHBOUR=1 \
             ARCHIVE_BLOCK_ALLOW_STALE_UPSTREAM=1 \
+            ARCHIVE_BLOCK_ALLOW_MISSING_CLAIM=1 \
             python3 -c '
 import io, os, re, sys
 sys.path.insert(0, "scripts/tools")
@@ -219,7 +227,7 @@ if span is None:
 # ★ ★★ **★ 只输出**纯数字**（★ 本轮实测踩到：★ 工具自己会往 stdout 打「已归档 L282（13 行）…」
 # ★   ⇒ ★ 而门要拿这个值做算术比较 ⇒ ★ ⇒ ★ 必须把工具的输出**吞掉** ★）★★
 print(cnt)
-' "$TMPD/probe.md" "$TMPD/probe-arc.md" 2>/dev/null | grep -E '^[0-9]+$' | tail -1)"
+' "$TMPD/probe.md" "$TMPD/probe-arc.md" 2>/dev/null | grep -E '^[0-9]+$|^RC[0-9]+$|^NOTAG$|^MISSING$' | tail -1)"
   if [[ "$SPLIT" == "NOTAG" ]]; then
     bad "C4：★ 量具自检：★ 主档里**找不到**一份标准段头可插 ⇒ ★ 本门**读不到东西** ⇒ ★ 量具失效 ★"
   elif [[ "$SPLIT" == MISSING ]]; then
