@@ -24,7 +24,7 @@ import (
 
 // provisionFixture 组装 idMapper（真实现，走 pgxmock）与 provisioner。
 func provisionFixture(mock pgxmock.PgxPoolIface) *userProvisioner {
-	return newUserProvisioner(NewIDMapper(mock))
+	return newUserProvisioner(NewIDMapper(mock), nil) // nil = 禁用组织映射（2026-12-02 更新）
 }
 
 // stubAlreadyMapped 让 MapOrCreate 直接命中既有映射（existing 分支：
@@ -57,10 +57,10 @@ func TestEnsureLocalUser_AlreadyProvisioned(t *testing.T) {
 	// profile 同步（best-effort；display_name/email 与既有值相同 ⇒ 无更新发生
 	// 也无妨 —— Exec 期望保留以证明它确实走了同步路径）
 	mock.ExpectExec(`UPDATE users SET display_name`).
-		WithArgs(777, "显示名", "u@example.com").
+		WithArgs(777, "显示名", "u@example.com", nil).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 0))
 
-	localID, err := p.ensureLocalUser(context.Background(), mock, "uuid-123", "default", "testuser", "显示名", "u@example.com")
+	localID, err := p.ensureLocalUser(context.Background(), mock, nil, "uuid-123", "default", "testuser", "显示名", "u@example.com")
 	require.NoError(t, err)
 	assert.Equal(t, 777, localID)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -82,10 +82,10 @@ func TestEnsureLocalUser_AlreadyProvisioned_VariantIsCatchable(t *testing.T) {
 		WillReturnRows(pgxmock.NewRows([]string{"users_id"}).AddRow("999"))
 
 	mock.ExpectExec(`UPDATE users SET display_name`).
-		WithArgs(999, "显示名", "u@example.com").
+		WithArgs(999, "显示名", "u@example.com", nil).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 0))
 
-	localID, err := p.ensureLocalUser(context.Background(), mock, "uuid-123", "default", "testuser", "显示名", "u@example.com")
+	localID, err := p.ensureLocalUser(context.Background(), mock, nil, "uuid-123", "default", "testuser", "显示名", "u@example.com")
 	require.NoError(t, err)
 	assert.Equal(t, 999, localID, "returned id must follow metadata.users_id, not a fixed value")
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -108,7 +108,7 @@ func TestEnsureLocalUser_ProvisionsNewUser(t *testing.T) {
 
 	// INSERT users 返回新 id=501
 	mock.ExpectQuery(`INSERT INTO users`).
-		WithArgs("default", "testuser", pgxmock.AnyArg(), "显示名", "u@example.com").
+		WithArgs("default", "testuser", pgxmock.AnyArg(), "显示名", "u@example.com", nil).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(501))
 
 	// 回写 metadata.users_id
@@ -116,7 +116,7 @@ func TestEnsureLocalUser_ProvisionsNewUser(t *testing.T) {
 		WithArgs(42, 501).
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 
-	localID, err := p.ensureLocalUser(context.Background(), mock, "uuid-123", "default", "testuser", "显示名", "u@example.com")
+	localID, err := p.ensureLocalUser(context.Background(), mock, nil, "uuid-123", "default", "testuser", "显示名", "u@example.com")
 	require.NoError(t, err)
 	assert.Equal(t, 501, localID)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -142,10 +142,10 @@ func TestEnsureLocalUser_UsernameConflictFailClosed(t *testing.T) {
 	conflict := &pgConflict{msg: "duplicate key value violates unique constraint \"users_username_key\""}
 
 	mock.ExpectQuery(`INSERT INTO users`).
-		WithArgs("default", "testuser", pgxmock.AnyArg(), "显示名", "u@example.com").
+		WithArgs("default", "testuser", pgxmock.AnyArg(), "显示名", "u@example.com", nil).
 		WillReturnError(conflict)
 
-	_, err = p.ensureLocalUser(context.Background(), mock, "uuid-123", "default", "testuser", "显示名", "u@example.com")
+	_, err = p.ensureLocalUser(context.Background(), mock, nil, "uuid-123", "default", "testuser", "显示名", "u@example.com")
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, ErrUsernameConflict), "error must wrap ErrUsernameConflict, got: %v", err)
 }
@@ -165,7 +165,7 @@ func TestEnsureLocalUser_LinkFailureRollsBackUser(t *testing.T) {
 		WillReturnRows(pgxmock.NewRows([]string{"users_id"}).AddRow(nil))
 
 	mock.ExpectQuery(`INSERT INTO users`).
-		WithArgs("default", "testuser", pgxmock.AnyArg(), "显示名", "u@example.com").
+		WithArgs("default", "testuser", pgxmock.AnyArg(), "显示名", "u@example.com", nil).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(502))
 
 	// 回写失败（0 行受影响 = mapping 消失）
@@ -178,7 +178,7 @@ func TestEnsureLocalUser_LinkFailureRollsBackUser(t *testing.T) {
 		WithArgs(502).
 		WillReturnResult(pgxmock.NewResult("DELETE", 1))
 
-	_, err = p.ensureLocalUser(context.Background(), mock, "uuid-123", "default", "testuser", "显示名", "u@example.com")
+	_, err = p.ensureLocalUser(context.Background(), mock, nil, "uuid-123", "default", "testuser", "显示名", "u@example.com")
 	require.Error(t, err, "link failure must fail the login")
 	assert.Contains(t, err.Error(), "link mapping")
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -188,7 +188,7 @@ func TestEnsureLocalUser_LinkFailureRollsBackUser(t *testing.T) {
 // 而不是 panic —— auth_provider.go 里 `p.idMapper.db != nil` 的门就是靠它兜底。
 func TestEnsureLocalUser_NilDBRejected(t *testing.T) {
 	p := provisionFixture(nil)
-	_, err := p.ensureLocalUser(context.Background(), nil, "uuid-123", "default", "testuser", "显示名", "u@example.com")
+	_, err := p.ensureLocalUser(context.Background(), nil, nil, "uuid-123", "default", "testuser", "显示名", "u@example.com")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no database handle")
 }

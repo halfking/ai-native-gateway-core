@@ -94,11 +94,28 @@ func NewCasdoorAuthProvider(config *authplugin.CasdoorConfig, db *pgxpool.Pool) 
 
 	client := casdoorsdk.NewClientWithConf(authConfig)
 
+	// ── 初始化组织映射器（2026-12-02）────────────────────────────
+	// 根据配置决定是否启用 Casdoor → 本地组织的自动映射。
+	var orgMapper *OrgMapper
+	if config.OrgMappingEnabled && config.OrgMappingSource != "" && config.OrgMappingSource != "disabled" {
+		orgMapperConfig := &OrgMapperConfig{
+			Enabled:  true,
+			Source:   OrgMappingSource(config.OrgMappingSource),
+			FailOpen: config.OrgMappingFailOpen,
+		}
+		orgMapper = NewOrgMapper(db, orgMapperConfig)
+		slog.Info("casdoor: organization mapping enabled",
+			"source", config.OrgMappingSource,
+			"fail_open", config.OrgMappingFailOpen)
+	} else {
+		slog.Info("casdoor: organization mapping disabled, using native org management")
+	}
+
 	return &CasdoorAuthProvider{
 		client:       client,
 		config:       config,
 		idMapper:     NewIDMapperFromPool(db),
-		provisioner:  newUserProvisioner(NewIDMapperFromPool(db)),
+		provisioner:  newUserProvisioner(NewIDMapperFromPool(db), orgMapper),
 		organization: config.Organization,
 		application:  config.Application,
 	}, nil
@@ -206,9 +223,11 @@ func (p *CasdoorAuthProvider) Authenticate(ctx context.Context, req *authplugin.
 	//   同号 native 用户的撤销纪元/审计/profile 语义）。
 	//   db 未装配（单测）时跳过物化、保持旧行为（返回映射 ID），登录面调用方
 	//   （admin/handleLogin）在无 DB 时本来就 503。
+	//
+	// ★ 2026-12-02：传递完整 user 对象给 provisioner，支持组织映射。
 	localID := mappingID
 	if p.idMapper.db != nil {
-		localID, err = p.provisioner.ensureLocalUser(ctx, p.idMapper.db, user.Id, user.Owner, user.Name, user.DisplayName, user.Email)
+		localID, err = p.provisioner.ensureLocalUser(ctx, p.idMapper.db, user, user.Id, user.Owner, user.Name, user.DisplayName, user.Email)
 		if err != nil {
 			if errors.Is(err, ErrUsernameConflict) {
 				// 用户名撞存量本地用户：fail-closed，可判读的错误。
