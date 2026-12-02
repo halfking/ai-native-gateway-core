@@ -180,6 +180,62 @@ func docsSnapLineCandidates(doc, raw string) []string {
 	return uniq
 }
 
+// docsSnapLineOutOfRepoSymlink 判断候选路径是否**穿过**一个**指向仓外**的
+// **符号链接** ⇒ ★ 那类路径**根本不可判** ★
+//
+// ★ ★★ 为什么需要这一步（★ 2026-12-02 12h 修订审计轮实测 ★）★★：
+//
+//	★ 本仓的 `scripts/deploy-lib` 是**指向仓外独立仓**的符号链接
+//	  （★ git 里 mode 120000、★ 内容是 19 字节的链接目标串 ★）
+//	★ ⇒ ★ 在**任何快照树**里、★ `scripts/deploy-lib/xxx.sh` 都**不存在**
+//	  （★ `git cat-file` 回 `missing` ★）⇒ ★ 判据落到「引用超前（pre）」
+//	★ ⇒ ★ 而**当前工作树**里 `os.Stat` **跟穿符号链接**能命中那个**仓外**的
+//	  文件 ⇒ ★ 于是被判成「当前树有、快照树当时没有」★ ⇒ ★ **14 条假真错** ★
+//
+//	★ ★★ 关键：★ 这些文件**从来就不在这个仓的 git 里** ★
+//	  ⇒ ★ 它们**不是**「行号漂移」、★ 也**不是**「引用超前」★
+//	  ⇒ ★ 它们**根本不可判**（★ 判据面压根够不着 ★）★★
+//
+//	★ ★★ 为什么是「排除」而不是「登记进基线」★★：
+//
+//	★ 基线契约 C2 要求「每一条都必须**仍然越界**」⇒ ★ 登记进去就必须**永远**越界 ★
+//	★ 而 `scripts/deploy-lib` 是**独立仓**（★ deploy-lib/ ★）⇒ ★ 它**会持续漂移** ★
+//	★ ⇒ ★ 登记法要么长期挂着一批**判不了**的条目、★ 要么每次漂移都要重登 ★
+//	★ ⇒ ★ **结构性排除**才是稳的（★ 且与基线创建时那份探针的口径一致 ★）★★
+//
+//	★ ★★ 两侧（Go／Python）必须**同款** ★★：★ 否则「独立实现互为对拍」会
+//	  对拍出一堆假差（★ 这正是本门头「输入口径必须两侧共用」那条教训的同型 ★）★★
+func docsSnapLineOutOfRepoSymlink(root, rel string) bool {
+	cur := root
+	for _, part := range strings.Split(rel, "/") {
+		if part == "" || part == "." {
+			continue
+		}
+		cur = filepath.Join(cur, part)
+		fi, err := os.Lstat(cur)
+		if err != nil {
+			// ★ 路径不存在 ⇒ 后续段无从判断 ⇒ 不算仓外符号链接 ★
+			return false
+		}
+		if fi.Mode()&os.ModeSymlink == 0 {
+			continue
+		}
+		target, err := filepath.EvalSymlinks(cur)
+		if err != nil {
+			// ★ 解析不出来（★ 例如断链 ★）⇒ ★ 同样**不可判** ⇒ ★ 当作仓外处理 ★
+			return true
+		}
+		absRoot, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			absRoot = root
+		}
+		if target != absRoot && !strings.HasPrefix(target, absRoot+string(os.PathSeparator)) {
+			return true
+		}
+	}
+	return false
+}
+
 // docsSnapLineBaselineRow 是基线的一行。
 type docsSnapLineBaselineRow struct {
 	Doc  string
@@ -272,6 +328,7 @@ func docsSnapLineMeasure(t *testing.T, root string, ledger map[string]string) []
 	var recs []rec
 	perSHA := map[string]map[string]bool{}
 	total := 0
+	skippedSymlink := 0
 	for doc, sha := range ledger {
 		b, err := os.ReadFile(filepath.Join(root, doc))
 		if err != nil {
@@ -285,6 +342,20 @@ func docsSnapLineMeasure(t *testing.T, root string, ledger map[string]string) []
 				end, _ = strconv.Atoi(m[3])
 			}
 			cands := docsSnapLineCandidates(doc, m[1])
+			// ★★ 仓外符号链接路径 ⇒ ★ **不可判**（★ 判据面够不着 ★）★★
+			//   ⇒ ★ 整条引用**不参与真错判定**（★ 既不算真错、★ 也不算「不可解析」★）
+			//   ⇒ ★ 与 Python 侧探针**同款**（★ 否则两侧对拍会分叉 ★）
+			outOfRepo := false
+			for _, c := range cands {
+				if docsSnapLineOutOfRepoSymlink(root, c) {
+					outOfRepo = true
+					break
+				}
+			}
+			if outOfRepo {
+				skippedSymlink++
+				continue
+			}
 			recs = append(recs, rec{doc: doc, sha: sha, raw: m[1], line: line, end: end, cands: cands})
 			if perSHA[sha] == nil {
 				perSHA[sha] = map[string]bool{}
@@ -295,6 +366,8 @@ func docsSnapLineMeasure(t *testing.T, root string, ledger map[string]string) []
 		}
 	}
 	t.Logf("★ 实测：%d 处引用 ／ %d 份文档 ／ %d 棵快照树", total, len(ledger), len(perSHA))
+	// ★ ★★ 跳过项必须**显式报数**（★ 不许悄悄少判 ★）★★
+	t.Logf("★ 跳过（★ 仓外符号链接路径、★ 不可判 ★）= %d", skippedSymlink)
 
 	// ② 判存在（★ --batch-check、★ 只认 blob ★）
 	var pairs []docsSnapLinePair
