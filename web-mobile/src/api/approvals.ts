@@ -10,7 +10,7 @@ import { req, type RequestOptions } from './client'
  *
  * ## 不碰写操作
  * `/api/v1/approvals/*` 下有 approve / reject / resume 三条
- * （main.go:7375-7381），它们**真的改变审批状态**（会导致超时、影响会话），
+ * （cmd/gateway/main.go:7375-7381），它们**真的改变审批状态**（会导致超时、影响会话），
  * 本批不碰。
  *
  * ## ★★★★ 本族最刺眼的一处：`total` 不是真实总数

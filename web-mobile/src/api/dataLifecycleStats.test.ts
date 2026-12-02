@@ -63,7 +63,7 @@ import {
  *      「刚重启没起过任务」是常态 ⇒ **`running: null` 是高频合法响应**。
  *   ③ ★★★★ **`metrics` 不做租户隔离但注册是 `admin` 档** ——
  *      SQL 是 `FROM request_logs`（:63）无 WHERE；文件头注释
- *      「super-admin only」（:9）与注册（handler.go:962）矛盾 ⇒ **以注册为准**。
+ *      「super-admin only」（:9）与注册（admin/handler.go:962）矛盾 ⇒ **以注册为准**。
  *   ④ ★★★★ **`stats` 的四个分段可为 `null`** ——
  *      逐行 `Scan` 出错走 `warnRowSkip` 后 `continue`
  *      （data_lifecycle.go:146-149）⇒ 该段整个是 `null`，不是 0。

@@ -3,7 +3,7 @@ import { req, type RequestOptions } from './client'
 // routingAudit.ts — 路由**覆盖规则**的变更审计（谁、什么时候、改了什么）。
 //   GET /api/admin/routing/overrides/audit
 //
-// ⚠️★ 这是排障线里**唯一的 superAdmin 档**：handler.go:1381
+// ⚠️★ 这是排障线里**唯一的 superAdmin 档**：admin/handler.go:1381
 //   `autoH.RegisterAutoRouteRoutes(mux, h.superAdmin)`，auth.go:353-357 对
 //   `claims.Role != "super_admin"` 直接 403。
 //   ⇒ 移动端导航必须 `requiresRole: 'super_admin'`，否则等于给 tenant_admin 一个

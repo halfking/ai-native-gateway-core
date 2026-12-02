@@ -38,7 +38,7 @@ import {
  * ★ 本族最该被钉住的：
  *   ① **零标注 ⇒ stats 整条 500**（`annotation_stats` 是无聚合的单行汇总表，
  *      空表返 `pgx.ErrNoRows`，
- *      `admin/annotation_handler.go:1124` 的 `handleAnnotationStats` 直接 500）
+ *      `admin/handler.go:1124` 的 `handleAnnotationStats` 直接 500）
  *      ⇒ 客户端**不能**把失败读成「统计为零」。
  *   ② **`overall` 是指针** ⇒ 唯一可能为 `null` 的块，null 时不得要求子键。
  *   ③ **字段名 ≠ JSON 键**：`ReasonDistribution.Percent` 的 tag 是 `percentage`。
@@ -133,7 +133,7 @@ const SAMPLES_FULL = {
   total: 2,
 }
 
-/** ★ `strategy` 条件键：只在非 recent 时出现（handler.go:225-227）。 */
+/** ★ `strategy` 条件键：只在非 recent 时出现（admin/handler.go:225-227）。 */
 const SAMPLES_DISAGREEMENT = { ...SAMPLES_FULL, strategy: 'disagreement' }
 
 const FIRST_TURN_FULL = {
@@ -161,7 +161,7 @@ describe('annotations stats（admin/handler.go:1390）', () => {
   })
 
   it('★★ overall 为 null 时不得要求它的子键', () => {
-    // handler.go:131 是 `*AnnotationStats` ⇒ 序列化成 null
+    // admin/handler.go:131 是 `*AnnotationStats` ⇒ 序列化成 null
     const r = unwrapAnnotationStats(STATS_NULL_OVERALL)
     expect(r.overall).toBeNull()
     expect(annotationOverallUnavailable(r)).toBe(true)
