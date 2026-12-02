@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -260,7 +261,14 @@ func (c *OpenAIClient) postJSON(ctx context.Context, url string, payload, result
 		slog.Warn("analysis client: fallback key also rejected; un-sticking to primary",
 			"primary_status", authStatusOf(err), "fallback_status", authStatusOf(err2))
 	}
-	return fmt.Errorf("analysis failed with primary and fallback keys: primary: %v; fallback: %v", err, err2)
+	// ★ ★★ **保留错误链**（★ 2026-12-02 审计轮真缺陷 ★★）：
+	//   旧写法 `fmt.Errorf("... primary: %v; fallback: %v", err, err2)`
+	//   ⇒ ★★ 两个错误都被降级成**纯文本** ⇒ ★ errors.Is/As 对两者**全部失效** ★
+	//   ⇒ ⇒ ★★ 备选侧恰恰常常是 **ctx 取消/超时** ⇒ ⇒
+	//   ★ 上层再也认不出 context.Canceled / DeadlineExceeded ★★
+	//   ⇒ ★★ 故：主错误用 **%w** 包装（错误链不断）★★
+	//   ★★ 备选错误用 errors.Join 一并接上（★ 两个都留在链里 ★）★★
+	return fmt.Errorf("analysis failed with primary and fallback keys: %w", errors.Join(err, err2))
 }
 
 // currentKey 返回当前应使用的 key：粘性备选态下返回备选（无备选 ⇒ 回主 key）。

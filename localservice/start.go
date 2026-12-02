@@ -215,12 +215,37 @@ func Start(ctx context.Context, rt Runtime, opts StartOptions) (StartResult, err
 			return res, nil
 		}
 		if time.Now().After(deadline) {
+			// ★ ★★ **拉起失败 ⇒ 把进程收掉**（★ 2026-12-02 审计轮真缺陷 ★★）：
+			//   进程被 detach（进程组已分离）⇒ 网关退出不影响它 ⇒ **它会一直活着**
+			//   ⇒ ⇒ 而 worker 的 `startMissingRuntimes` 只在**拉起前**探「在不在跑」
+			//   ⇒ ⇒ 下一轮它**仍然探不到**（半死不活的服务不答话）
+			//   ⇒ ⇒ **又拉起第二个** ⇒ ★ 两个实例抢同一份模型目录、各占一个端口 ★
+			//   ⇒ ⇒ 且每轮泄一个 `cmd.Wait()` goroutine ⇒ ★ 进程/句柄泄漏 ★
+			//   ⇒ ★★ 故：未就绪 ⇒ **杀掉刚拉起的进程组**、再返回错误 ★★
+			killStartedProcess(cmd)
 			return res, fmt.Errorf("localservice: %s not ready within %s (log: %s)", rt.DisplayName, wait, logPath)
 		}
 		select {
 		case <-ctx.Done():
+			// ★ 同理：调用方取消（超时/断开）⇒ 收掉刚拉起的进程 ⇒
+			//   否则它留在后台占着端口（★ 与上面同一类泄漏 ★）。
+			killStartedProcess(cmd)
 			return res, ctx.Err()
 		case <-time.After(startPollInterval):
 		}
 	}
+}
+
+// killStartedProcess 收掉刚拉起但**没就绪**的子进程。
+//
+// ★ 平台相关的「杀整个进程组」在 start_unix.go / start_windows.go 里
+//   （Unix 有进程组、Windows 没有 ⇒ 两边语义**如实不同**）。
+// ★ ★ 杀完**不**再 Wait：⑤ 已经起了一个 `cmd.Wait()` 的回收 goroutine
+//   ⇒ ★ 两个 Wait 抢同一个进程 ⇒ 其中一个必报 "waitid: no child processes"
+//   ⇒ ★ 故：只发信号，回收交给那个 goroutine ★
+func killStartedProcess(cmd *exec.Cmd) {
+	if cmd == nil || cmd.Process == nil {
+		return
+	}
+	killProcessGroup(cmd)
 }
