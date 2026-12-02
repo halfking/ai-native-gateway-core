@@ -615,6 +615,7 @@ func (r *Repo) Check() ([]Violation, error) {
 		r.checkEndpointContracts,
 		r.checkEndpointAttribution,
 		r.checkContractCoverageRatchet,
+		r.checkRouteIndexBlindSpots,
 	} {
 		vs, err := fn()
 		if err != nil {
