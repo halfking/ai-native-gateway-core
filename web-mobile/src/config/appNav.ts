@@ -827,7 +827,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       { key: 'self-check', to: '/self-check', icon: 'check', titleKey: 'nav.selfCheck' },
       // ★ 错误处理手册（2026-11-25 菜单 PC 对齐轮；PC 端 2026-11-21 落地）。
       //   ★★★★ 权限档**第三类（过度限制）**，与 ops-overview / platform-settings 同理由：
-      //   注册处 wrap = AdminMiddleware（admin/error_playbook_admin/handler.go:72-74，
+      //   注册处 wrap = AdminMiddleware（admin/handler.go:72-74，
       //   `wrap := func(fn) { return AdminMiddleware(fn, h.pool, h.secret) }`，
       //   **只认证不检 role**）⇒ 后端 tenant_admin 可读；但 entries / executions
       //   两表**没有 tenant_id 列**（sql/migrations/startup/995_error_playbook.sql:66/:100

@@ -22,13 +22,13 @@
 //       （approval_config_handler.go:452-490），两者都额外放行 `admin_key`
 //       角色，中间件那道 `requiresRole` 没有建模。
 //
-// ⚠️⚠️⚠️ **整族挂载是有条件的**（main.go:7358）：
+// ⚠️⚠️⚠️ **整族挂载是有条件的**（cmd/gateway/main.go:7358）：
 //     `if dbConn != nil && dbConn.Enabled() && redisClientForCache != nil { … }`
 //     ★ **Redis 没起 ⇒ 这整个前缀根本没有注册** ⇒ 请求走 Go mux 的默认行为。
 //     页面必须能区分「这个租户没有审批配置」与「这族压根没开」——
 //     前者 200 + 合成默认值，后者是**路由层**的 404。
 //
-// ★★ 派发是 `strings.Contains` **逐条 case**（main.go:7369-7396），不是路径解析：
+// ★★ 派发是 `strings.Contains` **逐条 case**（cmd/gateway/main.go:7369-7396），不是路径解析：
 //     `case strings.Contains(path, "/approval-config/stats")` 在最前，
 //     然后 `/approval-config` + GET/PUT，再 `/approvers/` + PUT/DELETE，
 //     `/approvers` + GET/POST，`/approval-rules/` + DELETE，
