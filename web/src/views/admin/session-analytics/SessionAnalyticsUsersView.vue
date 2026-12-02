@@ -45,7 +45,37 @@
            （操作区只留控件本身 ⇒ 头部不被长文本撑开；控件显示的可能是草稿值，
            这一行才是**真正生效**的区间）。 -->
       <SaRangeHint :start="range.start" :end="range.end" />
+
+      <!-- 多级看板范围选择器（2026-12-02 用户综合信息轮）：全站/租户/组织/用户
+           四级，按当前角色自动收敛；选择器只是提示层，数据面真闸在后端
+           （prepareSessionRankingScope 三档 + org 归属校验）。 -->
+      <div class="sa-scope-row" data-testid="sa-scope-row">
+        <SaScopeSelector v-model="scope" :preset-owner="presetOwner" />
+      </div>
     </PageHeader>
+
+    <!-- 用户级视图的操作条（2026-12-02 用户综合信息轮）：scope 落在具体用户时
+         给出「全量信息」三入口 —— 用量画像（含 Top 模型/趋势）、请求列表
+         （按 owner 预筛）、配置管理（/users 行内模型管控与钱包）。
+         普通用户档（无选择器）不渲染 —— 它看到的就是自己的统计，无管理动作。 -->
+    <div v-if="scope.level === 'user' && scope.owner && !isRegular" class="sa-owner-bar" data-testid="sa-owner-bar">
+      <span class="sa-owner-bar__label">{{ t('sessionAnalytics.ownerBar.target') }}: <strong>{{ scope.owner }}</strong></span>
+      <router-link
+        class="sa-btn"
+        data-testid="sa-owner-profile-link"
+        :to="{ path: `/admin/session-analytics/users/${encodeURIComponent(scope.owner)}`, query: ownerBarQuery }"
+      >{{ t('sessionAnalytics.ownerBar.profile') }}</router-link>
+      <router-link
+        class="sa-btn"
+        data-testid="sa-owner-requests-link"
+        :to="{ path: '/request-logs', query: { owner_user: scope.owner } }"
+      >{{ t('sessionAnalytics.ownerBar.requests') }}</router-link>
+      <router-link
+        class="sa-btn"
+        data-testid="sa-owner-config-link"
+        :to="{ path: '/users', query: { search: scope.owner } }"
+      >{{ t('sessionAnalytics.ownerBar.config') }}</router-link>
+    </div>
 
     <!-- 会话统计面板 (来自 Dashboard) -->
     <div class="stats-panel-wrapper">
@@ -188,7 +218,7 @@
 // SessionAnalyticsUsersView.vue — 会话分析用户页面
 // 整合 Dashboard 的"会话与统计"内容 + Top10 用户排行
 
-import { computed, onMounted, ref, type Ref } from 'vue'
+import { computed, onMounted, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '../../../components/ui/PageHeader.vue'
@@ -202,6 +232,10 @@ import type { KxDateRange } from '../../../components/ui/kx-date-types'
 import SaStateBanner from './components/SaStateBanner.vue'
 import SaRangeHint from './components/SaRangeHint.vue'
 import SaTop5Rankings from './components/SaTop5Rankings.vue'
+// 多级看板范围选择器（2026-12-02 用户综合信息轮）：全站/租户/组织/用户。
+import SaScopeSelector, { type SaScope } from './components/SaScopeSelector.vue'
+// 快捷配置入口：用户级视图（owner 已定）时的「模型管控」面板入口。
+import { store, isSuperAdmin } from '../../../store'
 // ★ N9：成本列走 SaCostCell（内部成本美元 / 外部成本积分分列）——
 //   total_cost 是**跨单位合计**，渲染成一个带 $ 的数等于凭空造出美元金额。
 import SaCostCell from './components/SaCostCell.vue'
@@ -242,6 +276,41 @@ const draftRange = ref<KxDateRange>(range.value)
 //   ⇒ 这里消费它：无参数时行为与从前**完全一致**（不过滤、不显示 chip）。
 const taskFilter = ref(taskFilterFromQuery(route.query))
 const topUsers = ref<UserRankingRow[]>([])
+
+// ── 多级看板范围（2026-12-02 用户综合信息轮）──────────────────────────
+// 深链参数：?owner=<username>（/users「全量信息」入口跳过来）⇒ 用户级视图；
+// ?tenant_id / ?org_id 同样被消费（管理员分享视图链接用）。
+// user 档（普通用户登录）无选择器，scope 固定本人（后端按 JWT owner 收窄）。
+const presetOwner = computed(() => typeof route.query.owner === 'string' ? route.query.owner : '')
+const isRegular = computed(() => !isSuperAdmin() && store.userInfo?.role !== 'tenant_admin')
+const scope = ref<SaScope>({
+  level: presetOwner.value ? 'user' : (isRegular.value ? 'user' : (store.userInfo?.role === 'tenant_admin' ? 'tenant' : 'tenant')),
+  tenant_id: typeof route.query.tenant_id === 'string' ? route.query.tenant_id : undefined,
+  org_id: typeof route.query.org_id === 'string' ? route.query.org_id : undefined,
+  owner: presetOwner.value || undefined,
+})
+
+/** scope → 端点参数（直接展开进 v2 query；user 档 owner 交后端 JWT 收窄）。 */
+function scopeParams(): { tenant_id?: string; org_id?: string } {
+  const out: { tenant_id?: string; org_id?: string } = {}
+  if (scope.value.level === 'site') return out
+  if (scope.value.tenant_id) out.tenant_id = scope.value.tenant_id
+  if (scope.value.level === 'org' && scope.value.org_id) out.org_id = scope.value.org_id
+  return out
+}
+
+// scope 变化 ⇒ 重拉 Top10 与 Top5（统计面板由自己的 watch 消费 range）。
+watch(() => [scope.value.level, scope.value.tenant_id, scope.value.org_id, scope.value.owner] as const, () => {
+  void loadTopUsers()
+  void loadTop5()
+})
+
+/** 用户级操作条的下钻 query（画像/请求列表共用同一时间窗）。 */
+const ownerBarQuery = computed(() => ({
+  tenant_id: scope.value.tenant_id,
+  start_date: range.value.start,
+  end_date: range.value.end,
+}))
 
 // ★ 2026-11-24 统一轮：本页不再自持一套预设（原先只有「近 7 天 / 近 30 天」
 //   两个档位，且与看板/会话统计页形态不同）⇒ 改用全站统一的
@@ -284,6 +353,7 @@ async function loadTop5() {
   const params = {
     start_date: range.value.start,
     end_date: range.value.end,
+    ...scopeParams(),
   }
   const results = await Promise.allSettled([
     getModelRanking({ ...params, sort_by: 'requests', order: 'desc' }),
@@ -345,6 +415,7 @@ async function loadTopUsers() {
       await getUserRanking({
         start_date: range.value.start,
         end_date: range.value.end,
+        ...scopeParams(),
         sort_by: 'tokens',
         order: 'desc',
         limit: 10,
@@ -574,4 +645,25 @@ onMounted(() => {
   font-size: 14px;
   color: var(--kx-text-secondary, #606266);
 }
+
+/* ── 多级看板范围行（2026-12-02 用户综合信息轮） ─────────────────── */
+.sa-scope-row {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+
+/* ── 用户级操作条（全量信息三入口） ───────────────────────────────── */
+.sa-owner-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+}
+.sa-owner-bar__label { font-size: 13px; color: var(--muted); }
 </style>

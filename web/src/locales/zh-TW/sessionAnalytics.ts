@@ -39,6 +39,26 @@ export default {
     viewAllUsers: '查看所有用戶',
     viewAllModels: "檢視所有模型",
   },
+  // ── 多級看板範圍選擇器（2026-12-02 用戶綜合資訊輪）────────────────
+  scope: {
+    label: '看板範圍',
+    site: '全站（含所有租戶）',
+    tenant: '租戶',
+    org: '組織',
+    user: '使用者',
+    allTenants: '全部租戶',
+    allOrgs: '全部組織',
+    tenantLocked: '本租戶',
+    ownerPlaceholder: '輸入使用者名稱（owner_user）…',
+    summarySite: '全站（所有租戶）',
+  },
+  // 使用者級視圖操作條：「全量資訊」三入口。
+  ownerBar: {
+    target: '目標使用者',
+    profile: '用量畫像',
+    requests: '請求清單',
+    config: '設定管理',
+  },
   metric: {
     totalSessions: '會話總數',
     avgTokens: '平均 Token 數',

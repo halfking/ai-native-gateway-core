@@ -489,11 +489,61 @@ export function getMySessions() {
 
 /**
  * Get current user's usage statistics (last 30 days)
- * 
+ *
  * Permission model: same as getMySessions
  */
 export function getMyUsage() {
   return req<MyUsageResponse>('GET', '/api/usage/my')
+}
+
+// ── 用户综合信息只读自查（2026-12-02 用户综合信息轮）────────────────────
+
+export interface MyWalletInfo {
+  balance_credits: number | null
+  credit_limit_credits: number | null
+  credit_policy: 'warn' | 'block' | string
+  updated_at?: string | null
+}
+
+export interface MyModelPolicy {
+  id: number
+  mode: 'deny' | 'allow' | string
+  canonical_name: string
+  reason: string
+  updated_at: string
+}
+
+export interface MyUsageSummary {
+  request_count: number
+  total_cost_usd: number
+  total_prompt_tokens: number
+  total_completion_tokens: number
+  window_days: number
+  currency_scope: string
+}
+
+export interface MyProfile {
+  user_id: number
+  username: string
+  display_name: string
+  tenant_id: string
+  role: string
+  org_id?: number
+  org_name?: string
+  wallet: MyWalletInfo | null
+  org_wallet?: MyWalletInfo | null
+  model_policies: MyModelPolicy[]
+  usage: MyUsageSummary
+  /** 恒 true：本端点只读；配置变更走 /users 管理面（super_admin 闸）。 */
+  read_only: boolean
+}
+
+/**
+ * GET /api/my/profile —— 当前用户综合信息（钱包 + 模型策略 + 用量摘要 +
+ * 组织归属），本人一行只读。用户自查入口；管理员视角走 /users 的全量信息。
+ */
+export function getMyProfile() {
+  return req<MyProfile>('GET', '/api/my/profile')
 }
 
 // ── Audit Logs (super_admin only) ──────────────────────────────────────────

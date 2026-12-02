@@ -11,7 +11,10 @@ type SessionRequestRankingQuery struct {
 	Tenant     string
 	// Owner 非空时按 owner_user 收窄（2026-11-27 非管理员菜单重构轮：
 	// user 档恒注入本人 username ⇒ 五面板只算自己的行）。
-	Owner         string
+	Owner string
+	// Org 非空时按 request_metrics_projection.org_id 收窄（2026-12-02 用户
+	// 综合信息轮：多级看板「组织」层）。角色闸在 admin 侧（prepareSessionRankingScope）。
+	Org           string
 	SortBy, Order string
 	Dimension     string
 }
@@ -36,6 +39,7 @@ WITH projection AS (
 	FROM public.request_metrics_projection
 	WHERE occurred_at >= $1 AND occurred_at < $2 AND ($3='' OR tenant_id=$3)
 	  AND ($4='' OR owner_user=$4)
+	  AND ($5='' OR org_id=$5)
 	  AND traffic_class='business' AND source_fact_id IS NOT NULL AND (SELECT backfill_complete FROM projection)
 )
 `
@@ -132,7 +136,7 @@ func ReadSessionRequestRanking(ctx context.Context, db requestStatsDB, query Ses
 		group, ties = sessionTaskRankings, "task"
 	}
 	statement := sessionRequestRankingBase + group + fmt.Sprintf(sessionRequestRankingResult, orderColumn, orderDirection, ties)
-	err := db.QueryRow(ctx, statement, query.Start, query.End, query.Tenant, query.Owner).
+	err := db.QueryRow(ctx, statement, query.Start, query.End, query.Tenant, query.Owner, query.Org).
 		Scan(&result.Ready, &result.UpdatedAt, &result.PendingSince, &result.Payload)
 	return result, err
 }

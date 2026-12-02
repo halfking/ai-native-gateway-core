@@ -41,6 +41,26 @@ export default {
     viewAllUsers: 'View all users',
     viewAllModels: "View all models",
   },
+  // Multi-level board scope selector (2026-12-02 unified user profile round).
+  scope: {
+    label: 'Board scope',
+    site: 'Site',
+    tenant: 'Tenant',
+    org: 'Organization',
+    user: 'User',
+    allTenants: 'All tenants',
+    allOrgs: 'All organizations',
+    tenantLocked: 'This tenant',
+    ownerPlaceholder: 'Enter username (owner_user)…',
+    summarySite: 'Site (all tenants)',
+  },
+  // User-level action bar: "full profile" trio.
+  ownerBar: {
+    target: 'Target user',
+    profile: 'Usage profile',
+    requests: 'Request list',
+    config: 'Configuration',
+  },
   metric: {
     totalSessions: 'Total sessions',
     avgTokens: 'Average tokens',

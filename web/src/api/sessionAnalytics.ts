@@ -30,6 +30,12 @@ export interface SessionAnalyticsRange {
 /** Optional tenant scope; only super admins may pass one. */
 export interface SessionAnalyticsScope {
   tenant_id?: string
+  /**
+   * 组织收窄（2026-12-02 用户综合信息轮）：投影 org_id（organizations.id 的
+   * 文本形态）。仅管理员可传 —— super_admin 任意值、tenant_admin 本租户组织、
+   * user 传了会被 403（后端 prepareSessionRankingScope 三档闸）。空/缺省 = 不收窄。
+   */
+  org_id?: string
 }
 
 export type SortOrder = 'asc' | 'desc'
@@ -434,6 +440,7 @@ export function getOverview(
     'GET',
     `${BASE}/v2/overview${query({
       tenant_id: params.tenant_id,
+      org_id: params.org_id,
       start_date: params.start_date,
       end_date: params.end_date,
     })}`,
@@ -451,6 +458,7 @@ export function getUserRanking(
     'GET',
     `${BASE}/v2/user-ranking${query({
       tenant_id: params.tenant_id,
+      org_id: params.org_id,
       start_date: params.start_date,
       end_date: params.end_date,
       project: params.project,

@@ -70,6 +70,18 @@ export const HIDDEN_NAV_PATHS: readonly string[] = [
   // 走本清单而不是从真源删除的理由同上：真源不动 ⇒ navCounts 口径门、
   // menu-config.json 构建产物零漂移。
   '/tenant/pricing',         // 套餐与充值（租户门户组，tenantOnly）
+
+  // 2026-12-02 用户综合信息轮（owner 指令）：两个「我的」页退出菜单。
+  //   ① /my/sessions —— 「我的会话」不应单独出现：会话数据入口并入
+  //     会话分析整合页（/admin/session-analytics/users/overview，user 档
+  //     后端已按本人收窄）与请求列表（owner_user 维度），独立列表页由
+  //     直链保留（路由 + MySessionsView 页面不动）。
+  //   ② /my/usage —— 「我的用量」并入用户综合信息的统计部分（同看板
+  //     用户级视图 / 抽屉综合信息区），独立页由直链保留。
+  // 隐藏 ≠ 删除：两条路由与两个视图原样保留，收藏/书签不受影响；
+  // 真源不动 ⇒ navCounts 口径门、menu-config.json 构建产物零漂移。
+  '/my/sessions',
+  '/my/usage',
 ]
 
 /** 该路径的菜单项是否隐藏（本地与远端同尺）。 */

@@ -38,6 +38,26 @@ export default {
     viewAllUsers: 'Ver todos los usuarios',
     viewAllModels: "Ver todos los modelos",
   },
+  // Selector de ámbito del tablero multinivel (ronda 2026-12-02).
+  scope: {
+    label: 'Ámbito del tablero',
+    site: 'Todo el sitio',
+    tenant: 'Inquilino',
+    org: 'Organización',
+    user: 'Usuario',
+    allTenants: 'Todos los inquilinos',
+    allOrgs: 'Todas las organizaciones',
+    tenantLocked: 'Este inquilino',
+    ownerPlaceholder: 'Introducir nombre de usuario (owner_user)…',
+    summarySite: 'Todo el sitio (todos los inquilinos)',
+  },
+  // Barra de acciones de la vista de usuario: trío «información completa».
+  ownerBar: {
+    target: 'Usuario objetivo',
+    profile: 'Perfil de uso',
+    requests: 'Lista de solicitudes',
+    config: 'Configuración',
+  },
   metric: {
     totalSessions: 'Total de sesiones',
     avgTokens: 'Media de tokens',

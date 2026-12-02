@@ -21,9 +21,14 @@ type sessionRankingScope struct {
 	// JWT owner 分支同语义），ownerIsUser 供 rankings 维聚合按 owner 收窄。
 	owner       string
 	ownerIsUser bool
+	// org 非空 = 按 request_metrics_projection.org_id 收窄（2026-12-02 用户
+	// 综合信息轮：多级看板「组织」层）。仅管理员档可传：super_admin 任意值；
+	// tenant_admin 必须属于本租户（组织行存在且 tenant_id 匹配）⇒ 越租户
+	// 的 org_id 一律 403；user 档恒空（本人收窄已由 owner 承担）。
+	org string
 }
 
-func prepareSessionRankingScope(w http.ResponseWriter, r *http.Request) (sessionRankingScope, bool) {
+func prepareSessionRankingScope(w http.ResponseWriter, r *http.Request, db *pgxpool.Pool) (sessionRankingScope, bool) {
 	var scope sessionRankingScope
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
@@ -81,7 +86,34 @@ func prepareSessionRankingScope(w http.ResponseWriter, r *http.Request) (session
 		writeError(w, http.StatusBadRequest, "date range cannot exceed 366 days")
 		return scope, false
 	}
-	return sessionRankingScope{tenant: tenant, role: role, bypass: bypass, start: start, end: end, owner: owner, ownerIsUser: ownerIsUser}, true
+	// 组织收窄（2026-12-02 用户综合信息轮）：管理员档可传 org_id（投影
+	// org_id 列是 text 形态的 organizations.id）。校验分三档：
+	//   super_admin —— 任意值（存在性校验在 SQL：org 不存在 = 空结果，无害）；
+	//   tenant_admin —— 必须是本租户的组织（组织行 tenant_id 不匹配 ⇒ 403）；
+	//   user —— 恒拒（本人收窄已由 owner 承担，org 参数对它无意义）。
+	// db 为 nil（调用方无库）时按「无 org 参数」处理 —— 随后的查询路径本来
+	// 也会因 db==nil 而 503，不在这里重复报错。
+	org := ""
+	if db != nil {
+		org = strings.TrimSpace(q.Get("org_id"))
+	}
+	if org != "" {
+		switch {
+		case role == "super_admin":
+		case auth.Role == "tenant_admin":
+			var orgTenant string
+			err := db.QueryRow(r.Context(),
+				`SELECT tenant_id FROM organizations WHERE id::text = $1`, org).Scan(&orgTenant)
+			if err != nil || orgTenant != auth.TenantID {
+				writeError(w, http.StatusForbidden, "org scope is outside the tenant")
+				return scope, false
+			}
+		default:
+			writeError(w, http.StatusForbidden, "org scope requires an administrator role")
+			return scope, false
+		}
+	}
+	return sessionRankingScope{tenant: tenant, role: role, bypass: bypass, start: start, end: end, owner: owner, ownerIsUser: ownerIsUser, org: org}, true
 }
 
 func beginSessionRankingRead(ctx context.Context, db *pgxpool.Pool, scope sessionRankingScope) (pgx.Tx, error) {
@@ -101,15 +133,19 @@ func beginSessionRankingRead(ctx context.Context, db *pgxpool.Pool, scope sessio
 // buildSessionRankingQuery 把 scope 全部收窄字段落进查询。
 // ★ Owner 必须随 scope.owner 传入：user 档靠它把四个聚合面板收窄到本人，
 // 漏传 ⇒ SQL 的 owner 条件恒真 ⇒ 租户内全员聚合数据泄露。
+// ★ Org 同理（2026-12-02 用户综合信息轮）：scope.org 已过角色闸
+// （user 档恒空 / tenant_admin 本租户 / super_admin 任意）；漏传 ⇒
+// 组织层看板退化为租户全量（口径被伪装）。
 func buildSessionRankingQuery(scope sessionRankingScope, dimension, sortBy, order string) metrics.SessionRequestRankingQuery {
 	return metrics.SessionRequestRankingQuery{
 		Start: scope.start, End: scope.end, Tenant: scope.tenant, Owner: scope.owner,
+		Org:    scope.org,
 		SortBy: sortBy, Order: order, Dimension: dimension,
 	}
 }
 
 func (h *Handler) handleSessionRequestRankingV2(w http.ResponseWriter, r *http.Request) {
-	scope, ok := prepareSessionRankingScope(w, r)
+	scope, ok := prepareSessionRankingScope(w, r, h.db)
 	if !ok {
 		return
 	}

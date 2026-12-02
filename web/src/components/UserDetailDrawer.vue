@@ -26,9 +26,10 @@ import { fmtDateTime24h } from '../i18n/useFormat'
 import {
   getUserStats, type UserStats,
   getKeys, createKey, revokeKey, disableKey, enableKey, revealKey,
+  getMyProfile, type MyProfile,
   type ApiKey,
 } from '../api'
-import { isSuperAdmin, isTenantAdmin } from '../store'
+import { isSuperAdmin, isTenantAdmin, store } from '../store'
 import StatCard from './ui/StatCard.vue'
 import AppDrawer from './ui/AppDrawer.vue'
 import SubjectModelPolicyPanel from './SubjectModelPolicyPanel.vue'
@@ -374,6 +375,36 @@ const canManageKeys = computed(() => isSuperAdmin() || isTenantAdmin())
 // 硬门槛（admin/users.go handleUsers 分发），租户管理员调它必 403 ⇒ 前端同门。
 const canManagePolicies = computed(() => isSuperAdmin())
 
+// ── 综合信息（2026-12-02 用户综合信息轮，只读自查区）────────────────
+// 数据面 GET /api/my/profile —— 恒返回**当前登录人**的钱包/策略/用量摘要。
+// 只有「抽屉目标 = 登录人本人」时才加载展示（管理员查看别人的综合信息
+// 走「全量信息」按钮跳多级看板，不走这个自查端点）。
+const myProfile = ref<MyProfile | null>(null)
+const myProfileError = ref('')
+const isSelf = computed(() => !!props.user && props.user.id === store.userInfo?.id)
+
+async function loadMyProfile() {
+  myProfile.value = null
+  myProfileError.value = ''
+  try {
+    myProfile.value = await getMyProfile()
+  } catch (e: unknown) {
+    myProfileError.value = surfaceError(e, { key: 'users.detail.loadStatsFailed' })
+  }
+}
+
+watch(
+  () => [props.modelValue, isSelf.value] as const,
+  ([open, self]) => {
+    if (open && self && !myProfile.value) void loadMyProfile()
+  },
+  { immediate: true },
+)
+
+function fmtCredits(v: number | null | undefined): string {
+  return (v ?? 0).toLocaleString('en-US')
+}
+
 // ── 密钥状态（真 status 优先，enabled 只作为辅证） ──────────────
 // api_keys.status 的权威取值域来自表约束（sql/objects/tables/api_keys.sql）：
 //   CHECK (status IN ('active','pending','disabled','throttled','revoked'))
@@ -489,6 +520,43 @@ function isSystemKey(k: ApiKey): boolean {
               @click="days = d"
             >{{ t('users.detail.days') }} {{ d }} {{ t('users.detail.daysUnit') }}</button>
           </div>
+        </div>
+
+        <!-- 综合信息只读自查区（登录人本人才有；配置变更走管理面） -->
+        <div v-if="isSelf" class="udd-self-profile" data-testid="udd-self-profile">
+          <div class="udd-self-profile__title">{{ t('users.detail.selfProfile') }}</div>
+          <div v-if="myProfileError" class="udd-empty udd-error">{{ myProfileError }}</div>
+          <template v-else-if="myProfile">
+            <div class="udd-self-profile__grid">
+              <div class="udd-self-profile__cell">
+                <span class="udd-self-profile__k">{{ t('users.detail.selfWallet') }}</span>
+                <span class="udd-self-profile__v">
+                  {{ myProfile.wallet ? fmtCredits(myProfile.wallet.balance_credits) : '—' }}
+                  <template v-if="myProfile.wallet"> / {{ myProfile.wallet.credit_limit_credits == null ? '∞' : fmtCredits(myProfile.wallet.credit_limit_credits) }} {{ t('users.detail.selfCredits') }}</template>
+                </span>
+              </div>
+              <div class="udd-self-profile__cell">
+                <span class="udd-self-profile__k">{{ t('users.detail.selfOrg') }}</span>
+                <span class="udd-self-profile__v">{{ myProfile.org_name || myProfile.org_id || t('users.detail.selfNoOrg') }}</span>
+              </div>
+              <div class="udd-self-profile__cell">
+                <span class="udd-self-profile__k">{{ t('users.detail.selfUsage30d') }}</span>
+                <span class="udd-self-profile__v">{{ fmtCredits(myProfile.usage.request_count) }} {{ t('users.detail.selfRequests') }} · ${{ myProfile.usage.total_cost_usd.toFixed(4) }}</span>
+              </div>
+              <div class="udd-self-profile__cell">
+                <span class="udd-self-profile__k">{{ t('users.detail.selfPolicies') }}</span>
+                <span class="udd-self-profile__v">
+                  <template v-if="myProfile.model_policies.length === 0">{{ t('users.detail.selfNoPolicies') }}</template>
+                  <template v-else>
+                    <span v-for="p in myProfile.model_policies.slice(0, 4)" :key="p.id" class="badge" :class="p.mode === 'allow' ? 'badge-green' : 'badge-red'" style="margin-right:4px">{{ p.canonical_name }}</span>
+                    <span v-if="myProfile.model_policies.length > 4">+{{ myProfile.model_policies.length - 4 }}</span>
+                  </template>
+                </span>
+              </div>
+            </div>
+            <div class="udd-self-profile__note">{{ t('users.detail.selfReadOnlyNote') }}</div>
+          </template>
+          <div v-else class="udd-empty">{{ t('users.detail.loading') }}</div>
         </div>
 
         <div v-if="loading" class="udd-empty">{{ t('users.detail.loading') }}</div>
@@ -1010,5 +1078,32 @@ function isSystemKey(k: ApiKey): boolean {
 .mono {
   font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-variant-numeric: tabular-nums;
+}
+
+/* ── 综合信息只读自查区（2026-12-02 用户综合信息轮） ─────────────── */
+.udd-self-profile {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: color-mix(in srgb, var(--card) 70%, transparent);
+}
+.udd-self-profile__title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.udd-self-profile__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px 16px;
+}
+.udd-self-profile__k { display: block; font-size: 11px; color: var(--muted); }
+.udd-self-profile__v { font-size: 13px; font-variant-numeric: tabular-nums; }
+.udd-self-profile__note {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--muted);
 }
 </style>

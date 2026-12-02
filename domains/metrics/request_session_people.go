@@ -9,9 +9,15 @@ import (
 type SessionPeopleQuery struct {
 	Start, End, PreviousStart time.Time
 	Tenant, Owner, Project    string
-	Timezone, Section         string
-	SortBy, Order             string
-	Limit, Offset             int
+	// Org 非空时按 request_metrics_projection.org_id 收窄（2026-12-02 用户
+	// 综合信息轮：多级看板「组织」层）——投影列由 owner→users→org 归因写入
+	// （internal/metricsstore/projection.go 归因 JOIN）。空串 = 不收窄。
+	// owner 与 org 同给时两者叠加（org 内的该 owner，用于看板用户级视图
+	// 校验归属）；前后端的角色闸保证 org 只能收窄不能放大。
+	Org               string
+	Timezone, Section string
+	SortBy, Order     string
+	Limit, Offset     int
 }
 
 type SessionPeopleResult struct {
@@ -23,7 +29,8 @@ const sessionPeopleBase = `
 WITH params AS (
 	SELECT $1::timestamptz AS start_at,$2::timestamptz AS end_at,$3::timestamptz AS previous_start,
 		$4::text AS tenant,$5::text AS owner,$6::text AS project,$7::text AS zone,
-		$8::integer AS page_size,$9::integer AS page_offset,$10::boolean AS rank_peers
+		$8::integer AS page_size,$9::integer AS page_offset,$10::boolean AS rank_peers,
+		$11::text AS org
 ), projection AS (
 	SELECT s.backfill_complete,s.updated_at,
 		(SELECT min(q.enqueued_at) FROM public.request_metrics_pending_events q
@@ -59,6 +66,7 @@ WITH params AS (
 	  AND m.source_fact_id IS NOT NULL AND m.traffic_class='business' AND nullif(m.owner_user,'') IS NOT NULL
 	  AND (p.tenant='' OR m.tenant_id=p.tenant)
 	  AND (p.owner='' OR (i.matching_tenants=1 AND m.tenant_id=i.tenant AND (p.rank_peers OR m.owner_user=p.owner)))
+	  AND (p.org='' OR m.org_id=p.org)
 	  AND (SELECT backfill_complete FROM projection)
 ), current_rows AS (
 	SELECT o.* FROM observed o CROSS JOIN params p
@@ -216,7 +224,8 @@ func ReadSessionPeople(ctx context.Context, db requestStatsDB, query SessionPeop
 		return result, fmt.Errorf("unknown personnel statistics section")
 	}
 	err := db.QueryRow(ctx, sessionPeopleBase+statement, query.Start, query.End, query.PreviousStart,
-		query.Tenant, query.Owner, query.Project, query.Timezone, query.Limit, query.Offset, query.Section == "detail").
+		query.Tenant, query.Owner, query.Project, query.Timezone, query.Limit, query.Offset, query.Section == "detail",
+		query.Org).
 		Scan(&result.Ready, &result.UpdatedAt, &result.PendingSince, &result.MatchingTenants, &result.Payload)
 	return result, err
 }
