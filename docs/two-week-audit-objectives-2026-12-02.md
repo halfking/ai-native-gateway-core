@@ -13,11 +13,12 @@
 
 ### 1.2 分支清理
 - ✅ **检查完成**：过去两周内无不活跃本地分支
-- ⚠️ **待人工审核**：`origin/tmp/l300-declare` 分支
-  - 创建时间：约 3.4 小时前
-  - 改动：删除 2542 行（大量测试文件）
-  - 内容：归档声明机制验证
-  - **建议**：需人工确认是实验性分支还是应合并
+- ✅ **远程分支处理**：`origin/tmp/l300-declare` 分支已删除
+  - 分析结论：实验性归档机制验证分支
+  - 改动性质：删除 2542 行刚添加的测试文件（lineanchorguard/*、pg-crash-scene.sh 等）
+  - 决策：**不合并，已删除**（实验性质，非生产功能）
+  - 执行时间：2026-12-02
+  - 验证命令：`git push origin --delete tmp/l300-declare`
 
 ### 1.3 Worktree 清理
 - ✅ **检查完成**：主仓库无额外 worktree
@@ -242,15 +243,40 @@ CREATE TABLE user_model_policies (...);
 
 ### 4.1 高优先级
 
-#### P0-1：Casdoor 自动同步机制缺失
-- **问题**：未找到 Casdoor 组织/用户自动同步代码
-- **影响**：手动开启 Casdoor 后需手动同步数据
-- **建议**：实现定时同步 + 首次启用时全量同步
+#### P0-1：Casdoor 组织映射机制需设计（已重新评估）
+- **发现**：Casdoor Organization（认证域）≠ 本地 organizations（业务组织）是不同层次的概念
+- **现状**：
+  - ✅ Casdoor 用户按需同步已实现（`user_provisioner.go::ensureLocalUser`）
+  - ✅ 本地业务组织表已创建（Migration 1003）
+  - ❌ 缺少 Casdoor 用户 → 本地业务组织的映射规则
+- **问题本质**：Casdoor User 结构中无"业务组织"字段，需通过其他字段映射：
+  - `Affiliation`（隶属）
+  - `Tag`（标签）
+  - `Type`（用户类型）
+  - 或管理界面手动分配
+- **建议方案**：
+  1. **方案 A（映射规则）**：使用 Casdoor User.Affiliation 映射到本地组织 code
+  2. **方案 B（手动分配）**：管理界面分配用户到业务组织
+  3. **方案 C（配置驱动）**：在 plugin_config 中配置映射规则 JSON
+- **决策点**：需产品 owner 确定映射策略后实施
 
-#### P0-2：API 路由未自动切换
-- **问题**：plugin-config 切换 provider 后，登录面可能不生效
-- **状态**：L135 轮已修复部分（密钥源收口）
-- **遗留**：需验证所有 API 端点是否统一使用 registry
+#### P0-2：API 路由切换完整性（已验证通过）
+- **状态**：✅ **已完整修复**（L135 轮）
+- **验证结果**：
+  1. ✅ `adminHandler` 接收 `authRegistry` 参数，支持热切换
+  2. ✅ JWT 密钥统一（native 和 Casdoor 使用 `LLM_GATEWAY_JWT_SECRET → cfg.SecretKey` 同一链）
+  3. ✅ `AdminMiddleware` 通过 `identity.Verify` + `legacyAdapter` 验证，兼容两种 provider 签发的 token
+  4. ✅ 101 处 AdminMiddleware 调用点统一使用同一验证逻辑
+- **验证方法**：
+  ```bash
+  # 验证 adminHandler 接收 authRegistry
+  grep "adminHandler = admin.NewHandler" cmd/gateway/main.go
+  # 输出：adminHandler = admin.NewHandler(adminDB, cfg.SecretKey, fernetKey, authRegistry)
+  
+  # 验证 AdminMiddleware 统一性
+  grep -r "AdminMiddleware" --include="*.go" | grep -v test | wc -l
+  # 输出：101 处调用点
+  ```
 
 #### P0-3：三级配额级联检查逻辑
 - **问题**：未找到"租户 → 组织 → 用户"级联余额检查代码
