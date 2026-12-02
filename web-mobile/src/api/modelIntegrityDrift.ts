@@ -214,7 +214,7 @@ export interface ModelIntegrityDriftParams {
 // ── fetch ───────────────────────────────────────────────────────────────────
 
 /**
- * GET `/api/admin/model-integrity/fingerprint-drift`（`admin/handler.go:924-925` → **superAdmin 档**）。
+ * GET `/api/admin/model-integrity/fingerprint-drift`（`handler.go:924-925` → **superAdmin 档**）。
  *
  * ★ `days` / `limit` 只在合法区间内才发得出去（见 (6)）⇒ 越界干脆不发，
  *   交给后端静默回落，省掉「发了才知道被改写」的一层不确定性。
