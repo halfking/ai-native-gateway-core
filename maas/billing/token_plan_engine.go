@@ -3,6 +3,7 @@ package billing
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 )
 
@@ -171,8 +172,23 @@ func (e *TokenPlanEngine) Calculate(ctx context.Context, consumption *Consumptio
 			// Consumption 是「本计费批」时（批窗口 ≤ 账单周期），把本批用量
 			// 合并进整周期累计，防止 GetUsage 里恰好没记到本批的窗口错位。
 			if isSubPeriod(period, billCycle) && consumption.CreditsCharged > usage.UsedQuota {
-				totalUsed = usage.UsedQuota
-				usageSource = "quota_manager"
+				// ★ ★★ **★ 而【这里原来写的是 `totalUsed = usage.UsedQuota`】★★
+				//   ★ ⇒ ★ ⇒ **那是个【空操作】**（★ 它本来就是这个值 ★）⇒ ★ ⇒
+				//   ★ ⇒ ★ **本批用量被【整个丢掉】** ⇒ ★ ⇒ **超额永远算不出来** ★
+				//   ★ ⇒ ★ ⇒ 而【丢批】的直接后果是【少收钱】（★ 用量没进累计 ⇒ ★ ⇒ 不算超额 ★）★★
+				//   ★ ⇒ ★ ⇒ **⇒ 故：★ 按注释的语义【真的合并】＝ ★ 累计 ＋ 本批 ★** ★★
+				//   ★   · 触发条件 `本批 > 累计` ⇒ ★ ⇒ **累计里必然没记到本批**（★ 否则本批不会更大 ★）★★
+				//   ★   · ⇒ ★ ⇒ 相加【不会重复计】、★ 而【漏计】被补上 ⇒ ★ ⇒ **不多收、★ 不少收** ★★
+				totalUsed = usage.UsedQuota + consumption.CreditsCharged
+				// ★ ★★ **★ 而【`usage_source` 这个标签【不能改】】★★（★ L308 轮实测 ★）
+				//   ★ 根因：★ 它是【两值判别式】（★ `quota_manager` ／ `fallback_batch` ★）★★
+				//   ★ ⇒ ★ ⇒ 而下游【按这个标签分流】（★ 测试 A-7 就断言它是 `quota_manager` ★）★★
+				//   ★ ⇒ ★ ⇒ **⇒ 所以这里【保持 `quota_manager`】★★（★ 合并的细节走日志 ★）
+				slog.Info("billing: merged batch usage into bill-cycle total",
+					"tenant_id", consumption.TenantID,
+					"bill_cycle_used", usage.UsedQuota,
+					"batch_credits", consumption.CreditsCharged,
+					"total_used", totalUsed)
 			}
 		}
 	} else {
