@@ -4,7 +4,7 @@
 // 数据源：
 //   GET /api/admin/turns/sessions      会话列表（**游标**分页）
 //   GET /api/admin/sessions/{id}/turns  单会话轮次树（展开时按需拉）
-// 鉴权：两条都 AdminMiddleware（handler.go:1187 / :1275）⇒ tenant_admin 可用。
+// 鉴权：两条都 AdminMiddleware（admin/handler.go:1187 / :1275）⇒ tenant_admin 可用。
 //
 // 它在排障链上的位置：会话 =「一次对话」。用户报「结果不对」时，
 // 一轮里可能有 3 次尝试、2 次压缩、1 次注入拦截——这些只有这一层看得到。
