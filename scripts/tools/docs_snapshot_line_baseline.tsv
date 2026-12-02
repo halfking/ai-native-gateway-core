@@ -10,13 +10,8 @@ docs/03-design/01-architecture/domains/DOMAIN_REGISTRY.md	cmd/gateway/logging_in
 docs/03-design/02-feature-design/simple-mode-v2-magpie-comparison.md	sql/objects/tables/provider_catalog.sql	1	40	oob_end	a9bc2380b33c734455eeba0f4e6f4a5a101d1b9a
 docs/06-deployment/04-runbooks/runbooks/2026-10-04-ursm-write-amplification-measurement.md	domains/hooks/observability/telemetry/client.go	2792	2796	oob_end	cfd273243d191a0a237d43aa14d550a29bad8541
 docs/06-deployment/04-runbooks/runbooks/2026-10-04-ursm-write-amplification-measurement.md	domains/hooks/observability/telemetry/client.go	3118	3127	oob_start	cfd273243d191a0a237d43aa14d550a29bad8541
-docs/12小时内修订审计-2026-10-24-0344.md	scripts/mut-nginx-realip-patch.sh	185	0	oob_start	48f163dbf221964accc8a165d7a4af65dfbd73a6
-docs/12小时内修订审计-2026-11-23-0707.md	web/src/composables/usePagination.ts	28	58	oob_end	64e46ff73a28571cca048664f087f3891ad8f980
 docs/12小时内修订审计-20260925-2215.md	autoroute/scoring.go	495	0	oob_start	d3012408d91fd0014a12aa960e3330ba1d6db204
 docs/12小时内修订审计-20260928-1030.md	bg/metrics.go	390	411	oob_end	1e5cf26658a160981a0371876a621a440ad99e16
-docs/12小时内修订审计-20261003-0015.md	deploy-local.sh	956	995	oob_start	4b77d1e5df3fcbb25a63c047a724febea70a3789
-docs/12小时内修订审计-20261003-0131.md	deploy-local.sh	956	995	oob_start	402cdc44f0f7eb05a04a1dc835b05851c5b4e969
-docs/12小时内修订审计-20261114-0730.md	internal/largebody/codec.go	43	0	pre	bf7f18f52c234e944dc4231f9f68f511787968d7
 docs/UI规范/17-网关移动前端Hyper应用.md	internal/jsoncol/jsoncol.go	57	79	oob_end	a3fa241f44ddec96aa2835dc3097c90d1b834b5a
 docs/archive/process/changelogs/2026-07/2026-07-18-probe-direct-timeout-fix.md	bg/active_probe_worker_test.go	489	528	oob_end	55a6e6c059953631516edffee07756f3367c4df0
 docs/archive/process/session-optimization-v2/60-业务核实报告-20260813.md	domains/hooks/goal/store.go	197	0	oob_start	55a6e6c059953631516edffee07756f3367c4df0
@@ -64,3 +59,16 @@ docs/全面审计v3/2026-10-01/172-R89CH-F4闭环-NULL不等于0-自检key静默
 docs/全面审计v3/2026-10-01/74-R88G-cc-gateway与9router跨项目借鉴.md	README.md	1290	1296	oob_start	783781d447f26a21bd3a7a148daa6f46a39947f9
 docs/全面审计v3/README.md	ARCHITECTURE.md	120	0	pre	ebe22a9d9481b7caa94e0f270f94c149b469ae31
 docs/全面审计v3/README.md	README.md	1290	1296	oob_start	ebe22a9d9481b7caa94e0f270f94c149b469ae31
+# ★★★ 2026-12-02 增补（9 条）：上游 0ca6973e0「实施文档整合与归档方案-阶段1」把 110 份审计文档
+# ★ R100 平移进 docs/audit-archives/{2026-10,2026-11} ⇒ 引用锚点（快照树）跟着文档走，
+# ★ 原本按旧路径登记的真错在**新路径**下重新显形 ⇒ 按活豁免纪律补登（§ 每条仍须逐条越界）。
+# ★ snapshot_sha=0ca6973e0c884f4af11d657451663f2ac99aebf2（R100 平移、内容零字节变更 ⇒ 文档自身快照即该笔）。
+docs/audit-archives/2026-11/12小时内修订审计-2026-11-23-0707.md	web/src/composables/usePagination.ts	28	58	oob_end	0ca6973e0c884f4af11d657451663f2ac99aebf2
+docs/audit-archives/2026-10/12小时内修订审计-2026-10-24-0344.md	scripts/mut-nginx-realip-patch.sh	185	0	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2
+docs/audit-archives/2026-10/12小时内修订审计-20261003-0015.md	deploy-local.sh	956	995	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2
+docs/audit-archives/2026-10/12小时内修订审计-20261003-0131.md	deploy-local.sh	956	995	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2
+docs/audit-archives/2026-10/12小时内修订审计-20261005-0034.md	cmd/tools/validate_sessions_v2/loader.go	551	0	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2
+docs/audit-archives/2026-10/12小时内修订审计-20261005-0400.md	cmd/tools/validate_sessions_v2/loader.go	551	0	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2
+docs/audit-archives/2026-10/12小时内修订审计-20261027-0709.md	AGENTS.md	1981	0	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2
+docs/audit-archives/2026-11/12小时内修订审计-2026-11-10-0658.md	AGENTS.md	1097	0	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2
+docs/audit-archives/2026-11/12小时内修订审计-2026-11-11-0707.md	AGENTS.md	1097	0	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2
