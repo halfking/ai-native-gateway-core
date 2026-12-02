@@ -53,6 +53,36 @@ type CatalogEntry struct {
 	ModelsEndpointTemplate string
 }
 
+// Capabilities 是 `provider_catalog.capabilities` 的结构化形态。
+//
+// ★ 一份实现（★ `ParseCapabilities` ★）⇒ ★ 目录加载（★ `LoadCatalog` ★）与
+// admin 建本地供应商（★ `admin/providers.go` ★）读 `default_port` 的口径
+// **不会分叉** ★
+type Capabilities struct {
+	// HostingType 是运行时种类（★ 与探测结果对接的键 ★）。
+	HostingType string `json:"hosting_type"`
+	// DefaultPort 是该本地类型的默认端口。
+	DefaultPort int `json:"default_port"`
+	// StartHint 是人读的启动提示。
+	StartHint string `json:"start_hint"`
+}
+
+// ParseCapabilities 解析 `provider_catalog.capabilities` 的 JSON 文本。
+//
+// ★ 解析失败 ⇒ 返回**零值**（★ 不 panic、★ 不猜 ★）⇒ ★ 调用方据此拒绝而不是写入
+// 一个来路不明的地址 ★
+func ParseCapabilities(raw string) Capabilities {
+	var c Capabilities
+	if strings.TrimSpace(raw) == "" {
+		return c
+	}
+	if err := json.Unmarshal([]byte(raw), &c); err != nil {
+		return Capabilities{}
+	}
+	c.HostingType = strings.TrimSpace(strings.ToLower(c.HostingType))
+	return c
+}
+
 // Catalog 是本地目录的一个快照。
 type Catalog struct {
 	entries       []CatalogEntry
@@ -93,18 +123,10 @@ func LoadCatalog(ctx context.Context, db Querier) (*Catalog, error) {
 		if err := rows.Scan(&e.Code, &e.DisplayName, &e.Protocol, &e.ModelsEndpointTemplate, &capsRaw); err != nil {
 			return nil, fmt.Errorf("localservice: scan local catalog: %w", err)
 		}
-		var caps struct {
-			HostingType string `json:"hosting_type"`
-			DefaultPort int    `json:"default_port"`
-			StartHint   string `json:"start_hint"`
-		}
-		if capsRaw != "" {
-			if err := json.Unmarshal([]byte(capsRaw), &caps); err == nil {
-				e.HostingType = strings.TrimSpace(strings.ToLower(caps.HostingType))
-				e.DefaultPort = caps.DefaultPort
-				e.StartHint = caps.StartHint
-			}
-		}
+		caps := ParseCapabilities(capsRaw)
+		e.HostingType = caps.HostingType
+		e.DefaultPort = caps.DefaultPort
+		e.StartHint = caps.StartHint
 		if e.ModelsEndpointTemplate == "" {
 			continue
 		}
@@ -334,7 +356,7 @@ func (r *Registrar) upsertProvider(ctx context.Context, entry CatalogEntry, base
 			return 0, false, false, fmt.Errorf("localservice: update provider %s: %w", entry.Code, err)
 		}
 	}
-	r.syncLocalEndpointBaseURL(ctx, existingID, protocol, baseURL)
+	r.syncLocalEndpointBaseURL(ctx, existingID, baseURL)
 	if existingBase == baseURL && !softDeleted {
 		return existingID, false, false, nil
 	}
@@ -349,18 +371,30 @@ func (r *Registrar) upsertProvider(ctx context.Context, entry CatalogEntry, base
 //   都是 `BaseURL: ep.BaseURL`）⇒ 容器里 127.0.0.1 指的是容器自己 ⇒ 本地模型
 //   必然连不上。
 //
+// ★ ★★ 2026-12-02 12h 修订审计轮 P1-4：★ **不再传 protocol** ★★
+//
+//	★ 原实现把 **catalog 的 protocol**（★ entry.Protocol ★）当「端点行的协议键」
+//	  传下去 ⇒ ★ 而 admin/local_provider.go 传的是 **providers 行的 protocol**
+//	  ⇒ ★ **两把尺子不同源** ★
+//	★ ⇒ ★ 且 catalog 的 protocol 对本地服务**恒为 openai-completions**（★ 目录表
+//	  里本地一族都登记成这个 ★）⇒ ★ 一旦供应商行的 protocol 被 PATCH 改成别的
+//	  （★ 含 'adaptive' ★）⇒ ★ 两边就会**指向不同的端点行** ★
+//	★ ⇒ ★ 现在协议键**不由调用方给**（★ SQL 按 kind='local' 取该供应商的
+//	  **全部**端点行 ★）⇒ ★ 这条分歧**结构性消失** ★
+//
 // ★ best-effort：对齐失败**不**让注册失败（端点行陈旧只会让路由打错地址，
 //   而注册本身已经成功）—— 但必须留日志，不能静默。
-func (r *Registrar) syncLocalEndpointBaseURL(ctx context.Context, providerID int, protocol, baseURL string) {
-	changed, err := provider.SyncLocalEndpointBaseURL(ctx, r.DB, providerID, protocol, baseURL)
+func (r *Registrar) syncLocalEndpointBaseURL(ctx context.Context, providerID int, baseURL string) {
+	res, err := provider.SyncLocalEndpointBaseURL(ctx, r.DB, providerID, baseURL)
 	if err != nil {
 		slog.Warn("localservice: sync provider endpoint base_url failed",
-			"provider_id", providerID, "protocol", protocol, "error", err)
+			"provider_id", providerID, "error", err)
 		return
 	}
-	if changed {
+	if res.Changed {
 		slog.Info("localservice: synced provider endpoint base_url",
-			"provider_id", providerID, "protocol", protocol, "base_url", baseURL)
+			"provider_id", providerID, "base_url", baseURL,
+			"rows_changed", res.ChangedProtocols)
 	}
 }
 

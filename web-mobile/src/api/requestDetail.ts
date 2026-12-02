@@ -38,7 +38,7 @@
 //       `request_logs` 是已落库的真相。页面必须显示 source。
 //
 // (6) ★★★★ `body_status` 是**两态**契约（available / unavailable），
-//     而且口径反直觉（types.go:38-56 自陈 R73 订正）：
+//     而且口径反直觉（domains/requestdetail/types.go:38-56 自陈 R73 订正）：
 //     · `available`   —— request/response/outbound 三者**至少一个**带真实载荷；
 //                       **空容器（`[]` / `{}`）也算载荷**。
 //     · `unavailable` —— 三者**全是** SQL NULL / JSON null 字面量 / 纯空白。
@@ -98,7 +98,7 @@ export const REQUEST_DETAIL_SOURCES = [
 ] as const
 export type RequestDetailSource = (typeof REQUEST_DETAIL_SOURCES)[number]
 
-/** ★ `Persistence` 的两个值（types.go:21-24）。 */
+/** ★ `Persistence` 的两个值（domains/requestdetail/types.go:21-24）。 */
 export const REQUEST_DETAIL_PERSISTENCE = ['in_flight', 'persisted'] as const
 export type RequestDetailPersistence = (typeof REQUEST_DETAIL_PERSISTENCE)[number]
 

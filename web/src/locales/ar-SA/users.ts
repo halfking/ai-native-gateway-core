@@ -149,6 +149,7 @@ export default {
     loadStatsFailed: 'تعذّر تحميل إحصائيات المستخدمين. أعد المحاولة.',
     statsTab: 'الإحصائيات',
     keysTab: 'مفاتيح API',
+    policiesTab: 'التحكم بالنماذج',
     keysCount: 'إجمالي {count} مفتاح',
     createKey: 'إصدار مفتاح',
     createKeyTitle: 'إصدار مفتاح لهذا المستخدم',

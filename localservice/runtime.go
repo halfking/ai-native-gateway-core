@@ -54,6 +54,11 @@ const (
 	KindVLLM = "vllm"
 	// KindMLXLM —— mlx_lm.server（/health）。
 	KindMLXLM = "mlx-lm"
+	// KindMacosSay —— macOS say+afconvert 的 OpenAI 兼容 TTS 垫片。
+	//
+	// ★ 它**没有**独有的原生路径（★ 实测 /props、/version、/api/v0/models、
+	//   /api/tags 全 404 ★）⇒ ★ 靠载荷自报认出（★ 见 `Runtime.PayloadOwner` ★）。
+	KindMacosSay = "macos-say"
 	// KindOpenAICompat —— 认出是「OpenAI 兼容的本地推理服务」，但认不出具体家数。
 	//
 	// ★ 它**不参与注册**：provider_catalog 里没有对应的 kind='local' 条目 ⇒
@@ -80,6 +85,16 @@ type Runtime struct {
 	// ★ 只在「已确认是 OpenAI 兼容服务」之后才用来细分家数 ⇒ 它 404 只说明
 	//   「不是这一家」，不说明「服务坏了」。
 	NativeProbePath string
+	// PayloadOwner 是该运行时在 OpenAI 兼容面 /v1/models 里**自报**的 owned_by
+	// （★ 空 ⇒ 该运行时的指纹不靠载荷自报 ★）。
+	//
+	// ★ 为什么要这一维（★ 2026-12-02 第 155 轮实测 ★）：★ 有些本地服务
+	//   **没有**独有的原生路径（★ macOS say 垫片的 /props、/version、
+	//   /api/v0/models 全 404 ⇒ 路径一条都判不出来 ★）⇒ ★ 但它在 /v1/models
+	//   里自报 owned_by ⇒ ★ 载荷自报是**比「路径存在」更强**的身份声明
+	//   （★ 路径存在只说明「服务有这条路径」★）⇒ ★ 用它做判据、★
+	//   且排在路径判据**之前**（★ 见 probe.go 的 refineKind ★）
+	PayloadOwner string
 	// VersionPath 是取版本号的路径（可空）。
 	VersionPath string
 	// StartCommand 是**可机器化**的启动命令（可空 ⇒ 该运行时需人工启动）。
@@ -135,6 +150,24 @@ var runtimes = []Runtime{
 		DefaultPort:     8080,
 		NativeProbePath: "/health",
 		StartHint:       "mlx_lm.server --model <path> --port 8080",
+	},
+	{
+		// ★ macOS say TTS 垫片（★ 排在本表末尾：★ 它的判据是**载荷自报**、
+		//   不靠路径 ⇒ ★ 在 refineKind 里**先于**路径判据生效 ★）。
+		//
+		// ★ 为什么必须有它（★ 2026-12-02 第 155 轮实测 ★）：★ 该垫片的
+		//   /props、/version、/api/v0/models、/api/tags **全 404** ★
+		//   ⇒ ★ 路径一条都判不出来 ★；★★ 而它的 /health 回 200 ⇒ ⇒
+		//   ⇒ 落进「/health ⇒ MLX」那条**松判据** ⇒ ⇒ **TTS 服务被认成
+		//   MLX LM** ⇒ ⇒ 顺带把一个 TTS 服务注册成了 `mlx` 供应商 ★★
+		//   ⇒ ⇒ 载荷自报 owned_by="macos-say" 是**决定性**的（★ 实测
+		//   /v1/models 回 {"id":"tts-macos-say","owned_by":"macos-say",
+		//   "capabilities":{"audio_output":true}} ★）
+		Kind:         KindMacosSay,
+		DisplayName:  "macOS say TTS",
+		DefaultPort:  8086,
+		PayloadOwner: "macos-say",
+		StartHint:    "python3 modelhub-tts-server.py --host 0.0.0.0 --port 8086",
 	},
 }
 
