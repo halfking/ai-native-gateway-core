@@ -1,7 +1,7 @@
 package ursm_test
 
 // deploy_channel_dual_source_parity_gate_test.go —— 仓内「**deploy 通道双副本投递决策面逐字对拍**」的门
-// （★ 2026-12-02 L286 轮 ★）
+// （★ 2026-12-02 L289 轮 ★）
 //
 // AUDIT-GUARD: scripts/ursmcheck 属 GUARD_PACKAGES_SLOW ⇒ 本门在 `make guards-ursmcheck` 上真跑。
 //

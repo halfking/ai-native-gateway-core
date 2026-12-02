@@ -1,6 +1,6 @@
 # deploy_channel_drift_baseline.tsv —— deploy 通道「双副本投递决策面漂移」的基线台账
 #
-# ★ 本文件是什么（★ 2026-12-02 L286 轮 ★）
+# ★ 本文件是什么（★ 2026-12-02 L289 轮 ★）
 #
 # ★ 仓内关于 deploy 通道有**两份实现** ★：
 #   ① 在役 SSOT：scripts/deploy-lib ⇒ ★ 软链 ⇒ 指向仓外
@@ -15,7 +15,7 @@
 #
 # ★★★ 本台账的用途（★ 棘轮型、★ 只许收窄不许新增 ★）★★
 #
-# ★ L286 轮新增的门（scripts/ursmcheck/deploy_channel_dual_source_parity_gate_test.go）
+# ★ L289 轮新增的门（scripts/ursmcheck/deploy_channel_dual_source_parity_gate_test.go）
 #   逐字对拍**整个投递决策面**（12 个函数）★ ⇒ ⇒ **首次把 10 条漂移摆到明面上** ★
 # ★ ★★ 而本台账把这些已知漂移**逐条登记** ★：
 #   · 台账里的漂移 ⇒ ★ **允许存在**（★ 已被本轮实测、★ 且已记明理由 ★）
