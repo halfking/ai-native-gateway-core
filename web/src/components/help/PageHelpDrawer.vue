@@ -42,6 +42,21 @@ const props = defineProps<{
 
 const open = ref(false)
 
+// ★ append-to-body 必须开着（2026-12-02 遮盖轮）：element-plus 2.14.3 的
+//   ElDrawer appendToBody 默认 false ⇒ 遮罩（position:fixed; z-index:2000+）
+//   原地渲染在本组件所在 DOM 里。而三处入口的宿主都在**会创建层叠上下文 /
+//   改变 fixed 包含块**的容器里：
+//   · AppTopbar 的 <header> 是 position:sticky + z-index:30 + backdrop-filter
+//     ⇒ backdrop-filter 非 none 让 header 成为 fixed 后代的包含块，
+//       inset:0 不再相对视口而是相对那条 64px 高的顶栏 ⇒ 遮罩被压进顶栏条、
+//       页面内容盖在上面（用户报的「弹出说明被 div 层盖住」就是这个）；
+//       sticky+z-index 还把 z-2000 锁进 z-30 层，页内任何 z-index>30 的
+//       定位元素都压在整棵 header 子树之上。
+//   · 看板筛选条 / 页头内嵌形态的宿主虽无 backdrop-filter，但同样吃亏于
+//     原地渲染的层叠不确定性。
+//   ⇒ teleport 到 body 与仓内既有弹层惯例一致（StatsDrawer 手写
+//     <Teleport to="body">、AppTopbar 二级下拉同样挂 body）。
+
 const { t, locale } = useI18n()
 
 const entry = computed(() =>
@@ -173,6 +188,7 @@ watch(
     direction="rtl"
     size="520px"
     class="page-help-drawer"
+    append-to-body
   >
     <template #header>
       <div class="page-help-header">

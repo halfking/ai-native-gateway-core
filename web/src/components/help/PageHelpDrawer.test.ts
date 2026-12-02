@@ -13,6 +13,8 @@ import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { h, nextTick } from 'vue'
+import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import PageHelpDrawer from './PageHelpDrawer.vue'
 
 // jsdom 无真实弹出层 ⇒ ElDrawer 用桩件：按 modelValue 决定是否渲染 header/default
@@ -277,5 +279,24 @@ describe('PageHelpDrawer', () => {
     })
     await openBody(w)
     expect(w.text()).toContain('还没有配置数据说明')
+  })
+
+  // ── 2026-12-02 遮盖轮：抽屉必须 teleport 到 body ──────────────────────
+  // 根因：element-plus 2.14.3 的 ElDrawer appendToBody 默认 false ⇒ 遮罩原地
+  // 渲染在宿主 DOM 里；topbar 那份的宿主 <header> 是 sticky+z-index+backdrop-
+  // filter ⇒ backdrop-filter 让 header 成为 fixed 后代的包含块（inset:0 相对
+  // 64px 顶栏而非视口），遮罩被压进顶栏条、被页面内容盖住（owner 报的缺陷）。
+  // jsdom 用例走的是 ElDrawer 桩件 ⇒ 真实 prop 只能以**源码契约**钉（同
+  // StatsStandardsHelpWiring.test.ts ③④ 的先例）：抽掉 append-to-body 即红。
+  it('★ 遮盖修复钉测：ElDrawer 必须带 append-to-body（遮罩挂 body，不被宿主层叠上下文吞掉）', async () => {
+    const src = await readFile(
+      resolve(process.cwd(), 'web/src/components/help/PageHelpDrawer.vue'),
+      'utf8',
+    ).catch(() =>
+      readFile(resolve(process.cwd(), 'src/components/help/PageHelpDrawer.vue'), 'utf8'),
+    )
+    expect(src).toContain('<ElDrawer')
+    // 只认独立出现的布尔属性写法（append-to-body 或 :append-to-body="true"）
+    expect(src).toMatch(/<ElDrawer[\s\S]*?(append-to-body(?![-\w])|:append-to-body="true")/)
   })
 })
