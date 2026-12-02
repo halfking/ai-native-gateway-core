@@ -1,8 +1,26 @@
 # 本地模型服务启动检查清单
 
-**版本**: 1.0  
-**生成时间**: 2026-12-02  
+**版本**: 1.1  
+**生成时间**: 2026-12-02（v1.1 同日订正：端口撞车根因实测）  
 **适用场景**: 网关启动前/部署后验证本地推理服务可用性
+
+---
+
+## 🚨 v1.1 订正总览（2026-12-02 23:2x 复核实锤）
+
+v1.0 把 8082/8086 记为"服务未启动/配置疑似不一致"；复核证明是 **catalog 级端口撞车**，启动服务解决不了：
+
+| 端口 | providers 表里的 code | 实际占用者（实测） | 结论 |
+|---|---|---|---|
+| 8082 | `llamacpp`（migration 671 默认端口） | whisper-server（`whisper-cpp-large`，migration 911 默认端口，PID 实测在跑） | **两个 catalog 条目撞同一端口**；且 `llama-server` 二进制本机不存在 |
+| 8086 | `mlx`（当前 base_url 指向） | modelhub-tts-server.py（`macos-say` TTS 垫片，migration 911 登记） | **mlx 配置撞 TTS 端口**；MLX 真实默认端口是 8080（migration 671），`mlx_lm.server` 在 `~/.local/bin/` 但未运行 |
+| 1234 | `lmstudio` | 无监听 | **LM Studio 应用未安装**（/Applications 无），无法"打开应用启动" |
+| 8000 | `vllm` | 无监听 | **vllm 二进制不存在**（v1.0 未收录该条） |
+
+**最小可逆处置**（不动在途进程、不动 whisper/macos-say 这两个**有意登记**的服务）：
+```sql
+UPDATE providers SET enabled = false WHERE code IN ('llamacpp','lmstudio','mlx','vllm');
+```
 
 ---
 
@@ -36,24 +54,22 @@ SELECT code, base_url, enabled FROM providers WHERE code = 'ollama';
 curl -s -m 3 http://localhost:8082/v1/models 2>&1
 ```
 
-**已知问题**: 实测返回 `File Not Found (/v1/models)` → **服务未正确启动**  
-**根因**: llama.cpp server 未在后台运行，或未加载模型  
+**已知问题**: 实测返回 `File Not Found (/v1/models)`  
+**v1.1 根因订正（实测）**: 端口 8082 被 **whisper-server（whisper-cpp-large）占用**——`whisper-server -m ~/.cache/whisper/ggml-large-v3.bin --host 0.0.0.0 --port 8082`（migration 911 给 whisper-cpp-large 的默认端口同样是 8082，两个 catalog 条目撞端口）。且本机 **`llama-server` 二进制不存在**，处置方案 A（启动服务）当前不可行。  
 **处置**:
-1. 检查进程: `ps aux | grep llama-server`
-2. 手动启动:
-   ```bash
-   # 假设模型在 ~/models/llama2.gguf
-   llama-server -m ~/models/llama2.gguf --port 8082 &
-   ```
-3. 验证: `curl http://localhost:8082/v1/models`
+1. 确认占用: `lsof -nP -iTCP:8082 -sTCP:LISTEN`
+2. **不要杀 whisper 进程**——它是 migration 911 有意登记的音频服务
+3. 可行路径二选一:
+   - 给 llamacpp 换端口: 安装 llama.cpp 后用 `--port <新端口>` 启动，再 `UPDATE providers SET base_url='http://127.0.0.1:<新端口>/v1' WHERE code='llamacpp';`
+   - 暂时禁用: `UPDATE providers SET enabled = false WHERE code = 'llamacpp';`
 
 **数据库配置**:
 ```sql
 SELECT code, base_url, enabled FROM providers WHERE code = 'llamacpp';
--- 预期: llamacpp | http://127.0.0.1:8082/v1 | t
+-- 当前: llamacpp | http://127.0.0.1:8082/v1 | t  ← 8082 实际是 whisper 的
 ```
 
-**风险**: 数据库已启用但服务未启动 → 路由失败 → **用户请求 500**
+**风险**: 数据库已启用但端口被占 → 路由打到 whisper 的非 LLM 端点 → **用户请求失败**
 
 ---
 
@@ -64,52 +80,79 @@ SELECT code, base_url, enabled FROM providers WHERE code = 'llamacpp';
 curl -s -m 3 http://localhost:1234/v1/models 2>&1
 ```
 
-**已知问题**: 实测无响应（连接超时） → **服务未启动**  
-**根因**: LM Studio GUI 未打开，或未启动本地服务器  
+**已知问题**: 实测无响应（连接超时）  
+**v1.1 根因订正（实测）**: **LM Studio 应用未安装**（/Applications 下无 LM Studio.app），v1.0 的"打开 GUI → Start Server"处置不可行。  
 **处置**:
-1. 打开 LM Studio 应用
-2. 在 GUI 里点击 "Start Server"，确认端口 1234
-3. 验证: `curl http://localhost:1234/v1/models`
+1. 确认: `ls /Applications | grep -i "lm studio"`；`lsof -nP -iTCP:1234 -sTCP:LISTEN`
+2. 可行路径二选一:
+   - 安装 LM Studio 并启动本地服务器（GUI → Developer → Start Server，确认端口 1234）
+   - 暂时禁用: `UPDATE providers SET enabled = false WHERE code = 'lmstudio';`
 
 **数据库配置**:
 ```sql
 SELECT code, base_url, enabled FROM providers WHERE code = 'lmstudio';
--- 预期: lmstudio | http://127.0.0.1:1234/v1 | t
+-- 当前: lmstudio | http://127.0.0.1:1234/v1 | t
 ```
 
 **风险**: 数据库已启用但服务未启动 → 路由失败 → **用户请求 500**
 
 ---
 
-### ⚠️ MLX (端口 8086)
+### ⚠️ MLX (端口 8086 → 应为 8080)
 
 **状态检查**:
 ```bash
 curl -s -m 3 http://localhost:8086/v1/models | jq '.data[].id' 2>/dev/null
 ```
 
-**实测输出**: `"tts-macos-say"` → **不是预期的 LLM 模型**  
-**疑似问题**: 配置指向了 TTS 服务而非 MLX LLM 服务  
+**实测输出**: `"tts-macos-say"` → 不是 LLM  
+**v1.1 根因订正（实测）**: 8086 被 **modelhub-tts-server.py（macos-say TTS 垫片）占用**——`/Users/niuer/bin/modelhub-tts-server.py --host 0.0.0.0 --port 8086`，这是 migration 911 有意登记的 TTS 服务，**不要杀它**。mlx 的 base_url 配错端口撞上了它；MLX 自己的默认端口是 **8080**（migration 671 `default_port`），且 `mlx_lm.server` 在 `~/.local/bin/mlx_lm.server` 已存在但未运行。  
 **处置**:
-1. 确认 MLX LLM 服务实际端口:
+1. 确认占用: `lsof -nP -iTCP:8086 -sTCP:LISTEN`（预期看到 TTS Python 进程）
+2. 启动 MLX LLM 服务（注意端口用 8080）:
    ```bash
-   lsof -i :8086
-   # 如果是别的服务，找到 MLX 的真实端口
+   ~/.local/bin/mlx_lm.server --model <模型路径> --port 8080
    ```
-2. 更新数据库配置:
+3. 改数据库指向真实端口:
    ```sql
-   UPDATE providers SET base_url = 'http://host.docker.internal:<真实端口>/v1' WHERE code = 'mlx';
+   UPDATE providers SET base_url = 'http://host.docker.internal:8080/v1' WHERE code = 'mlx';
    ```
-3. 验证模型列表包含 LLM（如 `mlx-llama-3.1-8B`）
+4. 验证模型列表包含 LLM（如 `mlx-llama-3.1-8B`）
+5. 或暂时禁用: `UPDATE providers SET enabled = false WHERE code = 'mlx';`
 
 **数据库配置**:
 ```sql
 SELECT code, base_url, enabled FROM providers WHERE code = 'mlx';
--- 当前: mlx | http://host.docker.internal:8086/v1 | t
--- 需确认: 8086 是否为正确的 MLX LLM 端口
+-- 当前: mlx | http://host.docker.internal:8086/v1 | t  ← 8086 是 TTS 的
+-- 应为: http://host.docker.internal:8080/v1（migration 671 默认端口）
 ```
 
-**风险**: 路由到错误的服务类型 → TTS 返回格式不符合 LLM API → **解析失败**
+**风险**: 路由到 TTS 服务 → 返回格式不符合 LLM API → **解析失败**
+
+---
+
+### ⚠️ vLLM (端口 8000) —— v1.1 新增
+
+**状态检查**:
+```bash
+curl -s -m 3 http://localhost:8000/v1/models 2>&1
+```
+
+**已知问题**: 实测无监听；本机 **`vllm` 二进制不存在**  
+**处置**:
+1. 确认: `command -v vllm`；`lsof -nP -iTCP:8000 -sTCP:LISTEN`
+2. 可行路径二选一: 安装 vLLM 后 `vllm serve <model> --port 8000`（migration 671 start_hint），或禁用:
+   ```sql
+   UPDATE providers SET enabled = false WHERE code = 'vllm';
+   ```
+
+**数据库配置**:
+```sql
+SELECT code, base_url, enabled FROM providers WHERE code = 'vllm';
+-- 当前: vllm | http://127.0.0.1:8000/v1 | t
+```
+
+**风险**: 数据库已启用但服务未启动 → 路由失败 → **用户请求 500**
 
 ---
 
@@ -175,10 +218,10 @@ chmod +x scripts/monitoring/check-local-providers.sh
 ## 🚨 部署前强制检查
 
 **部署 211/154/245 前必须执行**:
-1. 在目标机器运行批量检查脚本
+1. **在目标机器**运行批量检查脚本（注意: 8082/8086/1234/8000 这几个本地服务都是**部署目标机自己的**，本机检查通过不代表目标机通过）
 2. 确认所有 enabled=true 的 provider 对应服务**已启动且返回正确格式**
 3. 对于未启动的服务:
-   - **方案 A**: 启动服务（推荐）
+   - **方案 A**: 启动服务（推荐；注意 llamacpp:8082 与 whisper-cpp-large 撞端口、mlx 应改指 8080，见上文 v1.1 订正）
    - **方案 B**: 在数据库禁用该 provider:
      ```sql
      UPDATE providers SET enabled = false WHERE code = '<provider_code>';
@@ -214,3 +257,4 @@ chmod +x scripts/monitoring/check-local-providers.sh
 | 日期 | 版本 | 变更内容 | 作者 |
 |------|------|----------|------|
 | 2026-12-02 | 1.0 | 初版，基于 2026-12-02 批判审计发现 | 网关运维团队 |
+| 2026-12-02 | 1.1 | 根因订正: 8082=whisper 占用（撞端口）、8086=macos-say TTS 占用、LM Studio 未安装、新增 vllm 条目；订正后处置方案 A/B 均给出可执行路径；明确"不杀在途 whisper/TTS 进程" | MCode 审计会话 |
