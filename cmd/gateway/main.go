@@ -133,7 +133,6 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/paramledger"
 	"github.com/kaixuan/llm-gateway-go/internal/probelane"
 	"github.com/kaixuan/llm-gateway-go/internal/providers/mock"
-	"github.com/kaixuan/llm-gateway-go/internal/quality"
 	"github.com/kaixuan/llm-gateway-go/internal/registration"
 	"github.com/kaixuan/llm-gateway-go/internal/reqprobe"
 	"github.com/kaixuan/llm-gateway-go/internal/sanitizejudge" //nolint:depguard
@@ -8669,65 +8668,13 @@ func main() {
 	}
 
 	srv := setupHTTPServer(cfg.Listen, finalHandler)
-	var pprofSrv *http.Server
-	if pprofAddr := strings.TrimSpace(os.Getenv("LLM_GATEWAY_PPROF_LISTEN")); pprofAddr != "" {
-		var enabled bool
-		pprofSrv, enabled = newPprofServer(pprofAddr)
-		if !enabled {
-			slog.Error("LLM_GATEWAY_PPROF_LISTEN must be a loopback address", "listen", pprofAddr)
-			if resourceMonitor != nil {
-				_ = resourceMonitor.Stop()
-			}
-			if persistentLogger != nil {
-				persistentLogger.LogAbnormalExit("config_error", "LLM_GATEWAY_PPROF_LISTEN must be a loopback address: "+pprofAddr)
-				_ = persistentLogger.Close()
-			}
-			os.Exit(2)
-		}
-		go func() {
-			slog.Info("pprof diagnostic server listening", "listen", pprofAddr)
-			if err := pprofSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-				slog.Error("pprof diagnostic server failed", "error", err)
-			}
-		}()
-	}
+	pprofSrv := setupPprofServer(resourceMonitor, persistentLogger)
 
 	// ── 启动质量指标采集器 ───────────────────────────────────────────────
-	if dbConn != nil && dbConn.Enabled() {
-		qualityCollectorEnabled := os.Getenv("QUALITY_COLLECTOR_ENABLED")
-		if qualityCollectorEnabled == "" || qualityCollectorEnabled == "true" {
-			slog.Info("启动质量指标采集器")
-			qualityCollector := quality.New(
-				dbConn.Stdlib(),
-				quality.WithMinuteInterval(1*time.Minute),
-				quality.WithHourInterval(1*time.Hour),
-				quality.WithTimeout(30*time.Second),
-			)
-			go func() {
-				if err := qualityCollector.Start(context.Background()); err != nil {
-					slog.Error("质量采集器退出", "error", err)
-				}
-			}()
-		} else {
-			slog.Info("质量指标采集器已禁用", "QUALITY_COLLECTOR_ENABLED", qualityCollectorEnabled)
-		}
-	}
+	startQualityCollector(dbConn)
 
 	// ── 启动质量画像更新器 ───────────────────────────────────────────────
-	if profileUpdater != nil {
-		profileUpdaterEnabled := os.Getenv("PROFILE_UPDATER_ENABLED")
-		if profileUpdaterEnabled == "" || profileUpdaterEnabled == "true" {
-			slog.Info("启动质量画像更新器")
-
-			go func() {
-				if err := profileUpdater.Start(context.Background()); err != nil {
-					slog.Error("质量画像更新器退出", "error", err)
-				}
-			}()
-		} else {
-			slog.Info("质量画像更新器已禁用", "PROFILE_UPDATER_ENABLED", profileUpdaterEnabled)
-		}
-	}
+	startProfileUpdater(profileUpdater)
 
 	slog.Info("CHECKPOINT: HTTP server configured, about to start", "listen", cfg.Listen)
 
