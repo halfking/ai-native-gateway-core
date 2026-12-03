@@ -1,7 +1,6 @@
 package db
 
 import (
-	"os"
 	"strings"
 	"testing"
 )
@@ -12,11 +11,7 @@ import (
 // statement_timeout (SQLSTATE 57014) killed both under active traffic and
 // latched "postgres disabled" → readyz 503 on every canary boot (2026-09-11).
 func TestEnsureSessionSummariesArchivalLockSafe(t *testing.T) {
-	source, err := os.ReadFile("db.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(source)
+	text := readDBSources(t)
 
 	for _, want := range []string{
 		"func (d *DB) ensureSessionSummariesArchivalSchema",

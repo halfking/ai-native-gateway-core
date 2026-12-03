@@ -52,20 +52,30 @@ func TestStatementCacheEnabledFromEnv(t *testing.T) {
 	}
 }
 
-// TestStatementCacheIsWiredIntoThePoolConfig 是**接线门**：db.go 必须真的把
+// TestStatementCacheIsWiredIntoThePoolConfig 是**接线门**：pool_config.go 必须真的把
 // 执行模式设成 CacheStatement。
 //
 // ★ 为什么需要它：开关门的输入是环境变量，**没人保证** `Open()` 真的用了它
 // ★ —— 一行注释就能把整件事悄悄改回旧行为（★ 而门仍然全绿：环境变量语义
 // ★ 没变，只是没人读它了）。
+//
+// ★ 2026-12-03: pool config 提取到 pool_config.go 后，接线在该文件中。
 func TestStatementCacheIsWiredIntoThePoolConfig(t *testing.T) {
-	src, err := os.ReadFile("db.go")
+	// 检查 pool_config.go：语句缓存的实际配置
+	poolConfigSrc, err := os.ReadFile("pool_config.go")
 	require.NoError(t, err)
-	text := string(src)
-	require.Contains(t, text, "pgx.QueryExecModeCacheStatement",
-		"db.go 必须把语句缓存接进连接池配置")
-	require.Contains(t, text, "statementCacheEnabledFromEnv()",
-		"db.go 必须通过开关读取执行模式（★ 留一条不改代码就能退回去的路）")
+	poolConfigText := string(poolConfigSrc)
+	require.Contains(t, poolConfigText, "pgx.QueryExecModeCacheStatement",
+		"pool_config.go 必须把语句缓存接进连接池配置")
+	require.Contains(t, poolConfigText, "statementCacheEnabledFromEnv()",
+		"pool_config.go 必须通过开关读取执行模式（★ 留一条不改代码就能退回去的路）")
+
+	// 检查 db.go：确保 Open() 调用 newPoolConfig()
+	dbSrc, err := os.ReadFile("db.go")
+	require.NoError(t, err)
+	dbText := string(dbSrc)
+	require.Contains(t, dbText, "newPoolConfig(databaseURL)",
+		"db.go 的 Open() 必须调用 newPoolConfig 以应用语句缓存配置")
 }
 
 // ── 真库门 ─────────────────────────────────────────────────────────────────

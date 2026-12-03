@@ -66,6 +66,16 @@ func (s *Service) DeductCreditsWithDetail(ctx context.Context, tenantID, ownerUs
 			return 0, err
 		}
 
+		// ★★★ 【2026-12-04 12h 修订审计轮补】幂等口径与三层路径对齐 ★★★
+		// ★ 三层扣费（deduct_three_tier.go）为同一 request_id 写 **3 行** consume：
+		//   租户层 pool=NULL、组织层 pool='org_wallet'、用户层 pool='user_wallet'。
+		// ★ 而本查询原先【不限 pool】⇒ 同一个 request_id 先后走过三层路径与单层路径时，
+		//   alreadyCharged 会被多算成 3 倍（600 而不是 200）
+		//   ⇒ 返回给调用方的「已扣额」被放大 ⇒ 写进对账流水后口径偏差 3 倍。
+		// ★ 故排除**三层专属**的两个 pool 取值。
+		// ★ ⚠ 不能照抄三层路径的 `pool IS NULL`：★ 本路径自己的消费行 pool 取值域是
+		//   NULL / 'purchased' / 'granted' / 'token_plan' ⇒ 照抄会让幂等恒为 0
+		//   ⇒ **每次都重新扣费**（更糟）。故取「排除三层专属值」而非「只留 NULL」。
 		var alreadyCharged int64
 		if err := tx.QueryRow(ctx, `
 			SELECT COALESCE(SUM(-amount), 0)::bigint
@@ -73,6 +83,7 @@ func (s *Service) DeductCreditsWithDetail(ctx context.Context, tenantID, ownerUs
 				SELECT DISTINCT ON (id) amount FROM credit_ledger_with_current_month
 				WHERE tenant_id = $1 AND ref_type = 'request' AND ref_id = $2
 				  AND entry_type = 'consume' AND amount < 0
+				  AND (pool IS NULL OR pool NOT IN ('org_wallet','user_wallet'))
 				ORDER BY id, created_at DESC
 			) posted
 		`, tenantID, requestID).Scan(&alreadyCharged); err != nil {

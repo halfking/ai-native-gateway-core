@@ -18,7 +18,7 @@ import (
 // comments. Keeping the gates inline avoids changing the production SQL contract.
 func routingAnalyticsSourceGateQueries(t *testing.T) []string {
 	t.Helper()
-	file, err := parser.ParseFile(token.NewFileSet(), "db.go", nil, 0)
+	file, err := parser.ParseFile(token.NewFileSet(), "routing_migrations.go", nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

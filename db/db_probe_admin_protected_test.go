@@ -1,7 +1,6 @@
 package db
 
 import (
-	"os"
 	"strings"
 	"testing"
 )
@@ -20,11 +19,7 @@ import (
 // bindings. The SQL is embedded inline in db.go, so this test reads the
 // source and counts the guard per function body (struct contract, no DB).
 func TestProbeMarkFunctions_AdminProtectedGuard(t *testing.T) {
-	src, err := os.ReadFile("db.go")
-	if err != nil {
-		t.Skipf("cannot read db.go: %v", err)
-	}
-	s := string(src)
+	s := readDBSources(t)
 
 	funcNames := []string{
 		"model_probe_mark_available",
@@ -58,11 +53,7 @@ func TestProbeMarkFunctions_AdminProtectedGuard(t *testing.T) {
 // admin_protected guard per probe function across the whole embedded SQL
 // block (no accidental guard drift/duplication).
 func TestProbeMarkFunctions_GuardCount(t *testing.T) {
-	src, err := os.ReadFile("db.go")
-	if err != nil {
-		t.Skipf("cannot read db.go: %v", err)
-	}
-	s := string(src)
+	s := readDBSources(t)
 
 	start := strings.Index(s, "func (d *DB) ensureProbeStateFunctionFixes")
 	if start < 0 {

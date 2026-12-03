@@ -180,7 +180,7 @@ function retype(obj: Record<string, unknown>, key: string, value: unknown): Reco
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe('修正统计 · 常量', () => {
-  it('路径是 corrections/stats（taskprofile/handler.go:131）', () => {
+  it('路径是 corrections/stats（taskprofile/handler.go:131 `stats`）', () => {
     expect(TASK_TYPE_CORRECTION_STATS_PATH).toBe('/api/admin/task-profile/corrections/stats')
   })
 

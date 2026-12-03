@@ -61,7 +61,7 @@ describe('readCostTrend 三态', () => {
   })
 
   it('★ 降级 → degraded，且 total_cost 0 **不可**当真实零花费', () => {
-    // 这就是后端 IsMissingRelationError 分支的返回（admin/usage_enhanced.go:211-229）
+    // 这就是后端 IsMissingRelationError 分支的返回（admin/usage_enhanced.go:211-229 `IsMissingRelationError`）
     const r = readCostTrend(
       trend({ degraded: true, degraded_reason: 'relation "usage_cost_daily" does not exist', total_cost: 0 }),
     )
