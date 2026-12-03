@@ -36,7 +36,7 @@ docker run --rm \
 ```
 Go 版本: go version go1.27.4 linux/amd64
 工作目录: /src
-数据库: postgres://acc_super:jecEyOy4cHhr3orztkGz10qOGI3gteNx@***
+数据库: postgres://acc_super:<redacted>@***
 ```
 
 ---
