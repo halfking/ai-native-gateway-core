@@ -67,7 +67,7 @@ FNS="dd_web_dist_newer_source dd_check_web_dist dd_preflight_web_dist
      dd_stop_container dd_upstream_port dd_switch_upstream dd_ready_state dd_restore_old_upstream dd_abort_deploy dd_fail
      dd_public_version dd_version_identity dd_switch_and_verify dd_verify_public_entry
      dd_upstream_servers dd_single_slot_port dd_slot_identity dd_slot_has_port dd_wait_public_identity dd_wait_ready_identity
-     dd_slot_can_retire dd_remove_inactive_slot"
+     dd_slot_can_retire dd_remove_inactive_slot dd_rollback"
 # 引擎按**自身所在目录**解析 upstream 端口判定脚本（scripts/ops/…）；
 # 本门把函数抽到 $TMP/lib.sh 里 source ⇒ 解析到 $TMP/ops/ ⇒ 把**真脚本**放那。
 # ★ 放真脚本（不是复制品/替身）⇒ 门测的仍是仓里那段判定逻辑。
@@ -632,6 +632,94 @@ out="$(run_stub '
 ')"
 rc=$?
 check "提交相同但仍是旧构建号 ⇒ 切流复验失败" "1" "$rc"
+
+echo "== 手动回滚和在役槽保护 =="
+rollback_fixture() {
+  setup_docker_state
+  make_nginx_conf 8781
+  mkdir -p "$TMP/data/run"
+  printf 'a\n' > "$TMP/data/run/active-slot"
+  printf 'running\n' > "$TMP/docker/llm-gateway-211-a"
+  printf 'stopped\n' > "$TMP/docker/llm-gateway-211-b"
+}
+
+rollback_fixture
+out="$(run_stub 'MODE=rollback; DD_SWITCH_VERIFY_TRIES=1; dd_rollback b')"
+check "回滚成功" "0" "$?"
+check "公网上游已切到回滚槽" "8782" "$(cat "$TMP/docker/.loaded-port")"
+check "回滚后更新在役槽账本" "b" "$(cat "$TMP/data/run/active-slot")"
+check "原在役槽排空后保留容器" "stopped" "$(container_state llm-gateway-211-a)"
+check "切流并复验入口后才停旧槽" \
+  $'start llm-gateway-211-b\nnginx -t\nnginx -s reload\npublic 8782\npublic 8782\nstop --time 45 llm-gateway-211-a' \
+  "$(grep -E '^(start |stop |rm |nginx |public 8782)' "$TMP/docker/.calls")"
+out="$(run_stub 'MODE=rollback; dd_rollback b')"
+check "重试同一回滚槽为幂等操作" "0" "$?"
+check "幂等重试无容器或上游操作" "" "$(grep -E '^(start |stop |rm |nginx )' "$TMP/docker/.calls")"
+
+rollback_fixture
+rm "$TMP/docker/llm-gateway-211-b"
+out="$(run_stub 'MODE=rollback; dd_rollback b')"
+check "缺少备用槽时回滚失败" "1" "$?"
+check "缺少备用槽时没有停槽或改 Nginx" "" "$(grep -E '^(stop |rm |nginx )' "$TMP/docker/.calls")"
+
+rollback_fixture
+rm "$TMP/docker/llm-gateway-211-a"
+out="$(run_stub 'MODE=rollback; DD_SWITCH_VERIFY_TRIES=1; dd_rollback b')"
+check "主槽已丢失时可以从就绪备用槽恢复" "0" "$?"
+check "主槽已丢失时切到备用槽并更新账本" "8782/b" \
+  "$(cat "$TMP/docker/.loaded-port")/$(cat "$TMP/data/run/active-slot")"
+
+rollback_fixture
+python3 "$TMP/ops/nginx-upstream-port.py" --conf "$TMP/nginx/ns-gateway-test.conf" \
+  --upstream ns_llm_gateway_upstream --add-server 8784 >/dev/null
+out="$(run_stub 'MODE=rollback; dd_rollback b')"
+check "双活状态下拒绝回滚" "1" "$?"
+check "双活状态下不启动、停槽或改 Nginx" "" "$(grep -E '^(start |stop |rm |nginx )' "$TMP/docker/.calls")"
+
+rollback_fixture
+out="$(run_stub 'MODE=rollback; DD_SWITCH_VERIFY_TRIES=1; DD_STUB_NEW_READY="{\"status\":\"ready\",\"mode\":\"lite\"}"; dd_rollback b')"
+check "备用槽未就绪时回滚失败" "1" "$?"
+check "备用槽未就绪时保持旧 upstream" "8781" "$(upstream_port_now)"
+check "备用槽未就绪时保留旧槽和备用容器" "running/running" \
+  "$(container_state llm-gateway-211-a)/$(container_state llm-gateway-211-b)"
+
+rollback_fixture
+out="$(run_stub 'MODE=rollback; DD_SWITCH_VERIFY_TRIES=1; DD_STUB_NGINX_KEEP_OLD=1; dd_rollback b')"
+check "reload 未生效时回滚失败" "1" "$?"
+check "未证实新入口时恢复磁盘配置" "8781" "$(upstream_port_now)"
+check "未证实新入口时两槽都保留" "running/running" \
+  "$(container_state llm-gateway-211-a)/$(container_state llm-gateway-211-b)"
+check "未证实新入口时不更新账本" "a" "$(cat "$TMP/data/run/active-slot")"
+
+rollback_fixture
+out="$(run_stub 'MODE=rollback; DD_SWITCH_VERIFY_TRIES=1; DD_STUB_DASHBOARD_CODE=502; dd_rollback b')"
+check "入口页面 502 时回滚失败" "1" "$?"
+check "即使入口版本已经切换，页面失败也恢复原入口" "8781" "$(cat "$TMP/docker/.loaded-port")"
+check "页面失败时不停止或删除容器" "" "$(grep -E '^(stop |rm )' "$TMP/docker/.calls")"
+
+rollback_fixture
+out="$(run_stub 'MODE=rollback; DD_SWITCH_VERIFY_TRIES=1; DD_STUB_REGISTRY_FAIL=1; dd_rollback b')"
+check "注册表更新失败时报告回滚未完整完成" "1" "$?"
+check "Nginx 已切换但注册表失败时保留原槽" "8782/running" \
+  "$(cat "$TMP/docker/.loaded-port")/$(container_state llm-gateway-211-a)"
+
+rollback_fixture
+printf 'running\n' > "$TMP/docker/llm-gateway-211-b"
+printf '8782\n' > "$TMP/docker/.loaded-port"
+out="$(run_stub 'dd_remove_inactive_slot "$DD_CANDIDATE_CONTAINER" "$DD_CANDIDATE_PORT"')"
+check "磁盘与运行态分叉时拒绝清理实际在役槽" "1" "$?"
+check "仍接流的 b 槽未被停止或删除" "running" "$(container_state llm-gateway-211-b)"
+check "保护路径未发出 stop 或 rm" "" "$(grep -E '^(stop|rm) ' "$TMP/docker/.calls")"
+
+rollback_fixture
+printf 'running\n' > "$TMP/docker/llm-gateway-211-b"
+out="$(run_stub 'DD_STUB_B_PUBLISHED_PORT=8781; dd_remove_inactive_slot "$DD_CANDIDATE_CONTAINER" "$DD_CANDIDATE_PORT"')"
+check "要清理的容器实际绑定在役端口时拒绝操作" "1" "$?"
+check "绑定不符时没有 stop 或 rm" "" "$(grep -E '^(stop|rm) ' "$TMP/docker/.calls")"
+
+rollback_fixture
+out="$(run_stub 'DD_CANDIDATE_CREATED=0; dd_fail "候选替换前失败"')"
+check "候选启动前失败时保留上个可回滚容器" "stopped" "$(container_state llm-gateway-211-b)"
 
 echo "== ⑨ 结构不变量（顺序 / 切流 / 失败点走 abort）=="# ⚠ 顺序锚点必须落在**代码**上，不能落在注释/日志文案上 ——
 #   2026-10-20 变异验证实测：首版锚在 `ANCHOR: d211-preflight-guard` 注释与
