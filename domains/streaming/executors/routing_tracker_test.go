@@ -213,43 +213,25 @@ func TestRoutingAttemptsTracker_NilSafety(t *testing.T) {
 	assert.Empty(t, tracker.Summary())
 }
 
-// TestClassifyResult_TypedNilUpstreamError_2026_07_20 guards against
-// the panic that crashed minimax-m3 / gpt-5.6-luna chat requests on
-// 2026-07-19/20. The trigger was a typed-nil *upstream.Error wrapped
-// in a non-nil error interface:
-//
-//	var uErr *upstream.Error = nil
-//	var iface error = uErr             // iface != nil (type tag)
-//	iface.Error()                      // would dereference nil
-//
-// Previously ClassifyResult wrapped err.Error() in defer-recover().
-// After the upstream-side nil-receiver fix in (*Error).Error() the
-// recover is redundant and must stay removed: this test fails (panics)
-// if a future refactor reintroduces the band-aid and silently swallows
-// the bug. To verify the regression test itself, comment out the
-// nil-check in upstream/client.go and re-run.
-func TestClassifyResult_TypedNilUpstreamError_2026_07_20(t *testing.T) {
+func TestClassifyResultTypedNilUpstreamError(t *testing.T) {
 	var nilUErr *upstreampkg.Error
 	var iface error = nilUErr
-	// Sanity: typed-nil wrapped in error interface is non-nil at the
-	// interface level (Go's classic gotcha). assert.NotNil cannot
-	// detect this — it uses reflect.ValueOf().IsNil() which sees the
-	// underlying nil pointer and reports nil — so we compare with
-	// == nil directly.
 	if iface == nil {
-		t.Fatalf("typed-nil wrapped in interface must be non-nil; test setup is wrong")
+		t.Fatal("expected a typed nil error interface")
 	}
-	if nilUErr != nil {
-		t.Fatalf("sanity: nilUErr must be a nil pointer")
+	for _, test := range []struct {
+		status int
+		want   string
+	}{
+		{200, "success"},
+		{204, "success"},
+		{401, "unauthorized"},
+		{429, "rate_limit"},
+		{500, "error"},
+	} {
+		assert.Equal(t, test.want, ClassifyResult(iface, test.status))
 	}
-
-	// This call must NOT panic and must return a deterministic bucket.
-	// Pre-fix: panic. Post-fix (with safe (*Error).Error()): "error".
-	var got string
-	assert.NotPanics(t, func() {
-		got = ClassifyResult(iface, 500)
-	}, "ClassifyResult must not panic on typed-nil *upstream.Error")
-	assert.NotEmpty(t, got, "ClassifyResult must return a bucket string")
+	assert.Equal(t, "error", ClassifyResult(errors.New("invalid upstream response"), 200))
 }
 
 func TestClassifyResult_PopulatedUpstreamError_2026_07_20(t *testing.T) {
