@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WIP修改评估与决策指导 (2026-12-03)</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 20px;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 10px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+            overflow: hidden;
+        }
+        header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 40px 30px;
+            text-align: center;
+        }
+        header h1 {
+            font-size: 32px;
+            margin-bottom: 10px;
+        }
+        header p {
+            opacity: 0.9;
+            font-size: 14px;
+        }
+        .content {
+            padding: 40px 30px;
+        }
+        .section {
+            margin-bottom: 40px;
+        }
+        .section h2 {
+            color: #667eea;
+            font-size: 24px;
+            margin-bottom: 20px;
+            border-bottom: 3px solid #667eea;
+            padding-bottom: 10px;
+        }
+        .section h3 {
+            color: #764ba2;
+            font-size: 18px;
+            margin-top: 20px;
+            margin-bottom: 10px;
+        }
+        .summary-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+            font-size: 14px;
+        }
+        .summary-table th, .summary-table td {
+            border: 1px solid #ddd;
+            padding: 12px;
+            text-align: left;
+        }
+        .summary-table th {
+            background: #f5f5f5;
+            font-weight: bold;
+            color: #333;
+        }
+        .summary-table tr:nth-child(even) {
+            background: #fafafa;
+        }
+        .category {
+            border-left: 4px solid #667eea;
+            padding: 20px;
+            margin: 15px 0;
+            background: #f9f9f9;
+            border-radius: 5px;
+        }
+        .category.a { border-left-color: #28a745; }
+        .category.b { border-left-color: #ffc107; }
+        .category.c { border-left-color: #dc3545; }
+        .category.d { border-left-color: #6c757d; }
+        .category h4 {
+            font-size: 16px;
+            margin-bottom: 10px;
+        }
+        .badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: bold;
+            margin-right: 8px;
+            margin-bottom: 8px;
+        }
+        .badge.success { background: #d4edda; color: #155724; }
+        .badge.warning { background: #fff3cd; color: #856404; }
+        .badge.danger { background: #f8d7da; color: #721c24; }
+        .badge.info { background: #d1ecf1; color: #0c5460; }
+        .chart-container {
+            position: relative;
+            height: 400px;
+            margin: 30px 0;
+        }
+        .decision-box {
+            background: #e7f3ff;
+            border-left: 4px solid #2196F3;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 5px;
+        }
+        .decision-box h4 {
+            color: #1976D2;
+            margin-bottom: 10px;
+        }
+        .decision-box ul {
+            margin-left: 20px;
+        }
+        .decision-box li {
+            margin: 8px 0;
+        }
+        .action-box {
+            background: #f0f7f4;
+            border-left: 4px solid #27ae60;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 5px;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            overflow-x: auto;
+        }
+        .action-box h4 {
+            color: #27ae60;
+            font-family: Arial;
+            margin-bottom: 10px;
+        }
+        .footer {
+            background: #f5f5f5;
+            padding: 20px 30px;
+            text-align: center;
+            color: #666;
+            border-top: 1px solid #ddd;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>📋 WIP修改评估与决策指导</h1>
+            <p>审计完成后，33个未提交修改的分类与建议 • 2026-12-03</p>
+        </header>
+
+        <div class="content">
+            <!-- 执行摘要 -->
+            <div class="section">
+                <h2>🎯 执行摘要</h2>
+                <table class="summary-table">
+                    <tr>
+                        <th>指标</th>
+                        <th>数值</th>
+                        <th>说明</th>
+                    </tr>
+                    <tr>
+                        <td>总代码行数</td>
+                        <td>~8,428行</td>
+                        <td>21个tracked修改 + 20个新文件</td>
+                    </tr>
+                    <tr>
+                        <td>Tracked修改</td>
+                        <td>21文件, 503增/197删</td>
+                        <td>净+306行</td>
+                    </tr>
+                    <tr>
+                        <td>新增文件</td>
+                        <td>~20文件, ~8,122行</td>
+                        <td>含9个test文件</td>
+                    </tr>
+                    <tr>
+                        <td>功能分类</td>
+                        <td>4类</td>
+                        <td>Pricing / Routing / Core / Docs</td>
+                    </tr>
+                    <tr>
+                        <td>编译状态</td>
+                        <td>✅ 通过</td>
+                        <td>go build ./... 验证通过</td>
+                    </tr>
+                </table>
+            </div>
+
+            <!-- 功能分类 -->
+            <div class="section">
+                <h2>🏷️ 功能分类与评估</h2>
+
+                <div class="category a">
+                    <h4>✅ A类：Pricing Tools（价格工具系统）</h4>
+                    <p><strong>代码量</strong>: ~900行 | <strong>文件</strong>: 7个 | <strong>测试</strong>: 2个test文件</p>
+                    <div style="margin: 10px 0;">
+                        <span class="badge success">完整性高</span>
+                        <span class="badge success">有测试</span>
+                        <span class="badge success">风险低</span>
+                        <span class="badge success">可提交</span>
+                    </div>
+                    <p><strong>评估</strong>: 自动化价格建议系统（baseline + supplier）。作为独立工具，不影响主系统。</p>
+                    <p><strong>建议</strong>: <strong style="color: #28a745;">立即提交到 feat/pricing-tools 分支</strong></p>
+                </div>
+
+                <div class="category b">
+                    <h4>⏸️ B类：Routing Economics（路由经济学）</h4>
+                    <p><strong>代码量</strong>: ~1,000行 | <strong>文件</strong>: 10个 | <strong>测试</strong>: 2个test文件</p>
+                    <div style="margin: 10px 0;">
+                        <span class="badge warning">完整性中</span>
+                        <span class="badge warning">有部分测试</span>
+                        <span class="badge warning">风险中</span>
+                        <span class="badge warning">暂缓</span>
+                    </div>
+                    <p><strong>评估</strong>: 路由成本分析与优先级决策。与executor深度集成。</p>
+                    <p><strong>阻塞因素</strong>:</p>
+                    <ul style="margin: 10px 0 10px 20px;">
+                        <li>❌ 缺少数据库迁移文件（部署会失败）</li>
+                        <li>⚠️ 修改影响核心路由逻辑（6个executor文件）</li>
+                        <li>⚠️ 与现有router_scoring的交互未验证</li>
+                    </ul>
+                    <p><strong>建议</strong>: <strong style="color: #ffc107;">创建tracking issue，暂缓提交，待完整迁移+测试</strong></p>
+                </div>
+
+                <div class="category c">
+                    <h4>🔴 C类：Core System Changes（核心系统修改）</h4>
+                    <p><strong>代码量</strong>: ~5,500行 | <strong>文件</strong>: 13个 | <strong>测试</strong>: 部分有test</p>
+                    <div style="margin: 10px 0;">
+                        <span class="badge danger">完整性中</span>
+                        <span class="badge danger">有部分测试</span>
+                        <span class="badge danger">风险高</span>
+                        <span class="badge danger">暂缓</span>
+                    </div>
+                    <p><strong>评估</strong>: executor/router/reconciliation的深度修改。影响所有请求路由。</p>
+                    <p><strong>风险分析</strong>:</p>
+                    <ul style="margin: 10px 0 10px 20px;">
+                        <li>🔴 executor/router修改影响所有请求派发逻辑</li>
+                        <li>🔴 11个现有测试失败，新修改可能引入更多回归</li>
+                        <li>🔴 未运行完整 go test ./... 验证</li>
+                        <li>⚠️ 与B类功能的交互复杂</li>
+                    </ul>
+                    <p><strong>建议</strong>: <strong style="color: #dc3545;">严格暂缓，需要完整的集成测试和code review</strong></p>
+                </div>
+
+                <div class="category d">
+                    <h4>🗑️ D类：Planning Docs（规划文档）</h4>
+                    <p><strong>代码量</strong>: 50行 | <strong>文件</strong>: 2个 | <strong>性质</strong>: 临时</p>
+                    <div style="margin: 10px 0;">
+                        <span class="badge info">完整性高</span>
+                        <span class="badge info">可删除</span>
+                    </div>
+                    <p><strong>评估</strong>: tasks/plan.md + tasks/todo.md。临时规划文档。</p>
+                    <p><strong>建议</strong>: <strong style="color: #6c757d;">移至 docs/planning/ 或删除</strong></p>
+                </div>
+            </div>
+
+            <!-- 决策矩阵 -->
+            <div class="section">
+                <h2>📊 决策矩阵</h2>
+                <table class="summary-table">
+                    <tr>
+                        <th>功能</th>
+                        <th>完整性</th>
+                        <th>测试</th>
+                        <th>风险</th>
+                        <th>建议</th>
+                        <th>理由</th>
+                    </tr>
+                    <tr>
+                        <td><strong>Pricing Tools</strong></td>
+                        <td>✅ 高</td>
+                        <td>✅ 有</td>
+                        <td>🟢 低</td>
+                        <td><strong style="color: #28a745;">提交</strong></td>
+                        <td>独立工具，不影响主系统</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Routing Econ</strong></td>
+                        <td>⚠️ 中</td>
+                        <td>⚠️ 部分</td>
+                        <td>🟡 中</td>
+                        <td><strong style="color: #ffc107;">暂缓</strong></td>
+                        <td>缺迁移，影响大</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Core Changes</strong></td>
+                        <td>⚠️ 中</td>
+                        <td>⚠️ 部分</td>
+                        <td>🔴 高</td>
+                        <td><strong style="color: #dc3545;">严格暂缓</strong></td>
+                        <td>影响路由系统，高风险</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Planning Docs</strong></td>
+                        <td>✅ 完整</td>
+                        <td>N/A</td>
+                        <td>🟢 低</td>
+                        <td><strong style="color: #6c757d;">归档</strong></td>
+                        <td>临时文档</td>
+                    </tr>
+                </table>
+            </div>
+
+            <!-- 决策与行动 -->
+            <div class="section">
+                <h2>✅ 建议决策与立即行动</h2>
+
+                <div class="decision-box">
+                    <h4>🎯 推荐方案：分类处理</h4>
+                    <ul>
+                        <li><strong>✅ A类（Pricing Tools）</strong> → 提交到 feat/pricing-tools 分支</li>
+                        <li><strong>⏸️ B+C类（Routing系统）</strong> → 创建GitHub issue，暂缓提交</li>
+                        <li><strong>🗑️ D类（Planning Docs）</strong> → 移至 docs/planning/ 或删除</li>
+                    </ul>
+                </div>
+
+                <div class="action-box">
+                    <h4>📌 立即可执行的命令</h4>
+                    <pre>
+# 1. 提交A类到新分支
+git checkout -b feat/pricing-tools
+git reset HEAD  # 重置暂存区
+git add cmd/tools/propose-baseline-prices/ cmd/tools/propose-supplier-prices/ cmd/tools/model-costs/
+git commit -m "feat(pricing): 自动化价格建议系统（Baseline+Supplier+ModelCosts）"
+
+# 2. 创建tracking issue for B+C
+# 标题: "Routing Economics & Core System Integration - Needs Migration & Testing"
+# 标签: enhancement, routing-system, requires-database-migration
+# 优先级: P1
+
+# 3. 归档D类文档
+git checkout main
+mkdir -p docs/planning/
+mv tasks/plan.md tasks/todo.md docs/planning/
+git commit -m "docs: 移动规划文档到 docs/planning/"
+
+# 4. 保存B+C类为独立分支备份
+git checkout -b backup/routing-economics-wip
+# 保留所有B+C修改用于后续开发
+                    </pre>
+                </div>
+
+                <div class="decision-box">
+                    <h4>❓ 需要用户决策的问题</h4>
+                    <ul>
+                        <li><strong>B+C类的优先级</strong>: 是否计划在本周/本月内完成？</li>
+                        <li><strong>所有权确认</strong>: 由谁负责后续开发和维护？</li>
+                        <li><strong>测试环境</strong>: 是否有staging环境可用于集成测试？</li>
+                        <li><strong>部署计划</strong>: 完成后是否需要金丝雀部署？</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- 参考文档 -->
+            <div class="section">
+                <h2>📚 参考文档</h2>
+                <ul style="margin-left: 20px;">
+                    <li><strong>WIP-EVALUATION-2026-12-03.md</strong> - 完整评估报告（详细分析）</li>
+                    <li><strong>HANDOFF-AUDIT-2026-12-03.md</strong> - 审计工作交接文档</li>
+                    <li><strong>TEST-FAILURE-ANALYSIS.md</strong> - 11个现有测试失败分析</li>
+                </ul>
+            </div>
+
+            <!-- 风险提示 -->
+            <div class="section">
+                <h2>⚠️ 重要风险提示</h2>
+                <div style="background: #fff3cd; border-left: 4px solid #ffc107; padding: 15px; border-radius: 5px;">
+                    <p><strong>如果提交B+C类而未添加数据库迁移</strong>，部署会失败。</p>
+                    <p><strong>如果提交B+C类而未运行完整测试</strong>，可能引入生产故障。</p>
+                    <p><strong>如果提交C类而未充分验证</strong>，所有请求路由可能受影响。</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="footer">
+            <p>生成时间: 2026-12-03 • 编译状态: ✅ 通过 • 评估完成: ✅ 已完成</p>
+            <p>审计方法: 格赖斯合作原则（充分、事实、相关、清晰）</p>
+        </div>
+    </div>
+</body>
+</html>
