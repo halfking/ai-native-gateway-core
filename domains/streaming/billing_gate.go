@@ -53,6 +53,15 @@ type billingEngineGate interface {
 	BuildEngineForConfig(config *billing.BillingConfig) (billing.BillingEngine, error)
 	// RecordQuotaUsage 记套餐配额使用（quotaManager nil 时实现为 no-op）。
 	RecordQuotaUsage(ctx context.Context, tenantID string, credits int64) error
+
+	// WindowQuotas 读租户窗口限额配置（token_plan 窗口判定用）。
+	// 返回 nil = 未配置窗口 = 全部不限；error = 配置解析失败（调用方
+	// fail-open 放行 + Warn）。2026-12-03 套餐窗口轮。
+	WindowQuotas(ctx context.Context, tenantID string) (*billing.WindowQuotasConfig, error)
+	// WindowUsage 读指定窗口已用量；WindowQuotaReader nil 时实现返回 0。
+	WindowUsage(ctx context.Context, tenantID string, kind billing.WindowKind, period billing.TimePeriod) (int64, error)
+	// RecordWindowUsage 完成侧窗口记账（窗口读面缺席时 no-op）。
+	RecordWindowUsage(ctx context.Context, tenantID string, kind billing.WindowKind, period billing.TimePeriod, credits int64) error
 }
 
 // BillingStackGate billing.Stack → billingEngineGate 适配器（main.go 装配用）。
@@ -61,6 +70,44 @@ type BillingStackGate struct {
 	Factory *billing.BillingEngineFactory
 	Packs   billing.PackManager
 	Quota   billing.QuotaManager
+	// Windows 窗口配额管理器（2026-12-03 套餐窗口轮；nil = 窗口判定/记账
+	// 降级：判定恒不超、记账 no-op——与 Quota nil 的降级纪律同源，但**不**
+	// 走 A-3 的显式 error 路径：窗口限额是新增可选面，缺席 = 不限，不是故障）。
+	Windows interface {
+		billing.WindowQuotaReader
+		billing.WindowQuotaWriter
+	}
+}
+
+// WindowQuotas 从 loader 配置解析窗口限额；nil 配置行/解析失败各有语义。
+func (g *BillingStackGate) WindowQuotas(ctx context.Context, tenantID string) (*billing.WindowQuotasConfig, error) {
+	if g.Loader == nil {
+		return nil, nil
+	}
+	config, err := g.Loader.LoadByTenantID(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	if config == nil {
+		return nil, nil
+	}
+	return billing.ParseWindowQuotas(config.EngineConfig)
+}
+
+// WindowUsage 读窗口用量（Windows 缺席 = 0 = 不超）。
+func (g *BillingStackGate) WindowUsage(ctx context.Context, tenantID string, kind billing.WindowKind, period billing.TimePeriod) (int64, error) {
+	if g.Windows == nil {
+		return 0, nil
+	}
+	return g.Windows.GetWindowUsage(ctx, tenantID, kind, period)
+}
+
+// RecordWindowUsage 窗口记账（Windows 缺席 = no-op）。
+func (g *BillingStackGate) RecordWindowUsage(ctx context.Context, tenantID string, kind billing.WindowKind, period billing.TimePeriod, credits int64) error {
+	if g.Windows == nil {
+		return nil
+	}
+	return g.Windows.RecordWindowUsage(ctx, tenantID, kind, period, credits)
 }
 
 func (g *BillingStackGate) LoadConfigForTenant(ctx context.Context, tenantID string) (*billing.BillingConfig, error) {
@@ -228,7 +275,123 @@ func (h *ChatHandler) applyBillingEngineGate(ctx context.Context, tenantID strin
 
 	// token_plan：预检阶段只算账不记账——配额记账在完成侧
 	//（ObserveBillingConsumption，与请求后实际用量同口径）。
+	//
+	// ── 窗口限额判定（2026-12-03 套餐窗口轮）─────────────────────────
+	// 仅 token_plan 参与窗口判定（PAYG 无配额概念、booster_pack 有自己的
+	// 库存语义）。窗口判定独立于引擎算账：算账失败不影响窗口判定
+	//（两条互不遮蔽的拒绝理由面）。
+	if config.BillingMode == billing.ModeTokenPlan {
+		if verdict := h.applyWindowQuotaGate(ctx, h.billingGate, tenantID, estimatedCredits); verdict.Block {
+			return verdict
+		}
+	}
 	return billingGateVerdict{Mode: config.BillingMode}
+}
+
+// applyWindowQuotaGate token_plan 窗口限额判定（five_hour → weekly 逐窗判，
+// 任一 block 态超限窗口 ⇒ Block=true）。
+//
+// fail-open 纪律（与主闸同源）：配置解析失败 / 窗口读失败一律放行 + Warn
+// ——窗口限额是增量能力，它的故障不挡存量流量。warn 态超限放行但响亮记
+// 日志（与租户预算门 warn 模式同语义）。
+func (h *ChatHandler) applyWindowQuotaGate(ctx context.Context, gate billingEngineGate, tenantID string, estimatedCredits int64) billingGateVerdict {
+	wcfg, err := gate.WindowQuotas(ctx, tenantID)
+	if err != nil {
+		slog.Warn("billing window gate: config parse failed, allowing (fail-open)",
+			"tenant_id", tenantID, "error", err)
+		billing.RecordBillingGateFailure("window_config")
+		return billingGateVerdict{}
+	}
+	if wcfg == nil {
+		return billingGateVerdict{} // 未配置窗口 = 全部不限
+	}
+
+	now := time.Now()
+	type windowJob struct {
+		kind  billing.WindowKind
+		spec  *billing.WindowSpec
+		start bool // 是否参与判定（monthly 只观测不阻断）
+	}
+	jobs := []windowJob{
+		{kind: billing.WindowFiveHour, spec: wcfg.FiveHour, start: true},
+		{kind: billing.WindowWeekly, spec: wcfg.Weekly, start: true},
+	}
+
+	verdicts := make([]billing.WindowVerdict, 0, len(jobs))
+	for _, j := range jobs {
+		if j.spec == nil {
+			continue
+		}
+		period := billing.WindowPeriod(j.kind, now)
+		used, err := gate.WindowUsage(ctx, tenantID, j.kind, period)
+		if err != nil {
+			// 读失败 = 不知道超没超 = fail-open（与租户预算门「适用性未知
+			// ⇒ 不承重」同纪律——但窗口限额的适用性已经确认（配置在场），
+			// 这里选 fail-open 而非 fail-closed：窗口限额是**增量**控制面，
+			// misfire 的代价（误伤付费流量）大于漏拦的代价）。
+			slog.Warn("billing window gate: usage read failed, allowing (fail-open)",
+				"tenant_id", tenantID, "window", string(j.kind), "error", err)
+			billing.RecordBillingGateFailure("window_read")
+			continue
+		}
+		verdicts = append(verdicts, billing.EvaluateWindowVerdict(j.kind, j.spec, used, estimatedCredits, period))
+	}
+
+	if blocker := billing.FirstBlockingWindow(verdicts); blocker != nil {
+		slog.Warn("billing window gate: window quota exceeded, blocking",
+			"tenant_id", tenantID,
+			"window", string(blocker.Kind),
+			"used", blocker.Used,
+			"estimated", blocker.Estimated,
+			"limit", blocker.Limit,
+			"window_end", blocker.PeriodEnd.Format(time.RFC3339))
+		billing.RecordBillingGateRequest("window_blocked")
+		return billingGateVerdict{Block: true, Reason: blocker.Reason, Mode: billing.ModeTokenPlan}
+	}
+	if billing.HasWarnWindow(verdicts) {
+		for _, v := range verdicts {
+			if v.Over && v.Policy == billing.WindowPolicyWarn {
+				slog.Warn("billing window gate: window quota exceeded (warn mode, allowing)",
+					"tenant_id", tenantID,
+					"window", string(v.Kind),
+					"used", v.Used,
+					"estimated", v.Estimated,
+					"limit", v.Limit)
+			}
+		}
+	}
+	return billingGateVerdict{Mode: billing.ModeTokenPlan}
+}
+
+// recordWindowUsageCompletion 完成侧窗口记账：token_plan 且配置了窗口 ⇒
+// 把本笔消耗记进所在窗口（five_hour + weekly + monthly 三键同记——
+// monthly 键仅供观测/预算对照，月度超额合同仍由 overage_rate 承载）。
+// best-effort：失败 Warn + 记错计数，不影响请求完成路径。
+func (h *ChatHandler) recordWindowUsageCompletion(ctx context.Context, tenantID string, credits int64) {
+	if h.billingGate == nil || tenantID == "" || credits <= 0 {
+		return
+	}
+	wcfg, err := h.billingGate.WindowQuotas(ctx, tenantID)
+	if err != nil || wcfg == nil {
+		return // 未配置窗口 = 无处记账（正常形态，不刷日志）
+	}
+	now := time.Now()
+	for kind, spec := range map[billing.WindowKind]*billing.WindowSpec{
+		billing.WindowFiveHour: wcfg.FiveHour,
+		billing.WindowWeekly:   wcfg.Weekly,
+		billing.WindowMonthly:  wcfg.Monthly,
+	} {
+		if spec == nil {
+			continue
+		}
+		period := billing.WindowPeriod(kind, now)
+		if err := h.billingGate.RecordWindowUsage(ctx, tenantID, kind, period, credits); err != nil {
+			slog.Warn("billing completion: window usage record failed",
+				"tenant_id", tenantID, "window", string(kind), "credits", credits, "error", err)
+			billing.RecordUsageRecordError(string(billing.ModeTokenPlan))
+			billing.RecordBillingGateFailure("window_record")
+		}
+	}
 }
 
 // isInsufficientPackBalance 识别 booster_pack stop 模式的余额不足错误。
@@ -277,6 +440,10 @@ func (h *ChatHandler) ObserveBillingConsumption(ctx context.Context, tenantID st
 			billing.RecordUsageRecordError(string(billing.ModeTokenPlan))
 			billing.RecordBillingGateFailure("quota_record")
 		}
+		// 窗口记账（2026-12-03 套餐窗口轮）：配置了 window_quotas ⇒ 同一笔
+		// 消耗记进所在窗口（five_hour/weekly/monthly 三键）。best-effort，
+		// 失败 Warn + 记错计数（recordWindowUsageCompletion 内处理）。
+		h.recordWindowUsageCompletion(ctx, tenantID, chargedCredits)
 	case billing.ModeBoosterPack:
 		engine, err := h.billingGate.BuildEngineForConfig(config)
 		if err != nil {
