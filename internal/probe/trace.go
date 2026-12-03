@@ -17,10 +17,10 @@ package probe
 
 import (
 	"bytes"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -84,14 +84,14 @@ type ResponseSummary struct {
 // Finish panics on double-finish so a caller bug (e.g. defer inside a
 // loop) surfaces immediately instead of silently corrupting latency_ms.
 type Step struct {
-	Name      string          `json:"name"`
-	Status    StepStatus      `json:"status"`
-	StartedAt string          `json:"started_at"`	// RFC3339Nano, server time
-	LatencyMs int             `json:"latency_ms"`
-	Request   *RequestSummary `json:"request,omitempty"`
+	Name      string           `json:"name"`
+	Status    StepStatus       `json:"status"`
+	StartedAt string           `json:"started_at"` // RFC3339Nano, server time
+	LatencyMs int              `json:"latency_ms"`
+	Request   *RequestSummary  `json:"request,omitempty"`
 	Response  *ResponseSummary `json:"response,omitempty"`
-	ErrorKind string          `json:"error_kind,omitempty"`
-	ErrorText string          `json:"error_text,omitempty"`
+	ErrorKind string           `json:"error_kind,omitempty"`
+	ErrorText string           `json:"error_text,omitempty"`
 	// Notes is a free-form short string the caller can attach to give
 	// the operator a one-line hint per step (e.g. "candidate 2/3",
 	// "source=api+manifest", "upserted=12 failed=0").
@@ -244,7 +244,7 @@ func (r *Recorder) Finish(step *Step, status StepStatus, err error, opts ...Fini
 		}
 		// Stable correlation keys come first so log shippers can index them.
 		if r.meta != nil {
-			for _, k := range []string{"task_id","provider_id","credential_id","model"} {
+			for _, k := range []string{"task_id", "provider_id", "credential_id", "model"} {
 				if v, ok := r.meta[k]; ok {
 					attrs = append(attrs, k, v)
 				}
@@ -348,7 +348,7 @@ func ResponseFromHTTP(resp *http.Response) *ResponseSummary {
 		bodyBytes = len(buf)
 		if bodyBytes > maxBodyPreviewBytes {
 			buf = buf[:maxBodyPreviewBytes]
-			preview = string(buf) + "\n…(truncated, total " + itoa(bodyBytes) + " bytes)"
+			preview = string(buf) + "\n…(truncated, total " + strconv.Itoa(bodyBytes) + " bytes)"
 		} else {
 			preview = string(buf)
 		}
@@ -372,7 +372,7 @@ func ResponseFromHTTP(resp *http.Response) *ResponseSummary {
 func BodyPreviewFromBytes(body []byte) (preview string, total int) {
 	total = len(body)
 	if total > maxBodyPreviewBytes {
-		preview = string(body[:maxBodyPreviewBytes]) + "\n…(truncated, total " + itoa(total) + " bytes)"
+		preview = string(body[:maxBodyPreviewBytes]) + "\n…(truncated, total " + strconv.Itoa(total) + " bytes)"
 		return
 	}
 	preview = string(body)
@@ -435,7 +435,6 @@ func parseRFC3339Nano(s string) time.Time {
 // itoa formats int without dragging in strconv at the call path — small
 // helper kept local so callers don't need to import strconv just to
 // format the truncated-bytes annotation.
-func itoa(n int) string { return fmt.Sprintf("%d", n) }
 
 // nowFn is the wall clock. Indirected so tests can swap to a fixed clock.
 var nowFn = func() time.Time { return time.Now() }

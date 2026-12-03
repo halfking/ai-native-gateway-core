@@ -622,7 +622,7 @@ func (s *pgStore) Neighbors(ctx context.Context, tenantID string, k Kind, refID 
 				return err
 			}
 
-			ak := string(a.Kind) + "|" + itoa64(a.RefID)
+			ak := string(a.Kind) + "|" + strconv.FormatInt(a.RefID, 10)
 			if !seen[ak] {
 				seen[ak] = true
 				if err := unmarshalStringMap(tagsRaw, &a.Tags); err != nil {
@@ -907,29 +907,6 @@ func nullable(s string) any {
 		return nil
 	}
 	return s
-}
-
-func itoa64(i int64) string {
-	// Avoid pulling strconv just for this — simple path is fine here.
-	if i == 0 {
-		return "0"
-	}
-	neg := i < 0
-	if neg {
-		i = -i
-	}
-	var buf [20]byte
-	pos := len(buf)
-	for i > 0 {
-		pos--
-		buf[pos] = byte('0' + i%10)
-		i /= 10
-	}
-	if neg {
-		pos--
-		buf[pos] = '-'
-	}
-	return string(buf[pos:])
 }
 
 // ErrNoDB is returned by PGStore methods when no connection pool is

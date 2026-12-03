@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -363,7 +364,7 @@ func (u *FakeUpstream) Run(ctx context.Context) error {
 			return nil
 		case <-t.C:
 			if u.buf != nil {
-				chunk := []byte(u.chunkPref + " " + itoa(i) + "\n\n")
+				chunk := []byte(u.chunkPref + " " + strconv.Itoa(i) + "\n\n")
 				_, _ = u.buf.Write(chunk)
 			}
 		}
@@ -375,25 +376,3 @@ func (u *FakeUpstream) Run(ctx context.Context) error {
 func (u *FakeUpstream) Wait() { u.wg.Wait() }
 
 // itoa is a tiny strconv-free integer formatter for the upstream fake.
-func itoa(i int) string {
-	if i == 0 {
-		return "0"
-	}
-	neg := false
-	if i < 0 {
-		neg = true
-		i = -i
-	}
-	var buf [20]byte
-	pos := len(buf)
-	for i > 0 {
-		pos--
-		buf[pos] = byte('0' + i%10)
-		i /= 10
-	}
-	if neg {
-		pos--
-		buf[pos] = '-'
-	}
-	return string(buf[pos:])
-}
