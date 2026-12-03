@@ -150,7 +150,7 @@ func getTestDBPool(t *testing.T) *pgxpool.Pool {
 
 // newDistLockForTest spins up an in-memory miniredis-backed distlock.Manager
 // so the token-bucket coordination path can be exercised without a real
-// Redis or Postgres — mirrors admin/distlock's own test helper.
+// Redis or Postgres — mirrors internal/distlock's own test helper.
 func newDistLockForTest(t *testing.T) distlock.Manager {
 	t.Helper()
 	mr := miniredis.RunT(t)
