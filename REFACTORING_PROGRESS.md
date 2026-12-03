@@ -1,5 +1,78 @@
 # 架构降熵进度报告
 
+## 跨维度扫描（2026-12-04 06:20）：前后端分离 + 包管理器真源
+
+> Phase 5 微提取五轮后，收益已边际（R6 候选仅 5 行）。本轮按 Goal 的 12 个治理维度
+> 做跨维度扫描，定位下一批高价值目标。**两项发现：一项是真实缺口，一项是对我方假设的证伪。**
+
+### 代码库规模实测（此前文档无此数据）
+
+| 顶层目录 | Go 文件数 | 总行数 |
+|---|---|---|
+| `domains/` | 2,658 | 671,594 |
+| `admin/` | 1,014 | 313,797 |
+| `internal/` | 958 | 246,733 |
+| `bg/` | 514 | 144,571 |
+| `cmd/` | 479 | 121,887 |
+| `scripts/` | 251 | 99,755 |
+| `sql/` | 203 | 44,686 |
+| `security/` | 181 | 42,698 |
+
+（`vendor/` 6,270 文件 / 2,192,160 行，不计入治理范围）
+
+### 🔴 真实缺口：前端**可独立构建但不可独立部署**（违反 Goal 明确要求）
+
+Goal 要求「前端能够独立部署，通过 API 来获取数据」。实测现状：
+
+- ✅ **独立构建已具备**：`web/` 是独立 vite SPA（`package.json` / `vite.config.ts` /
+  `pnpm-workspace.yaml` 齐备），构建产物 `web/dist` 由 Go 侧 `streaming.StaticHandler` 静态托管
+- ✅ **数据获取走 API**：SPA 通过 `fetch`/`axios` 调用 `/api`、`/v1`、`/maintain-api`
+- 🔴 **部署强耦合于同源**——关键证据 `web/src/api/_core.ts:15`：
+  ```ts
+  export const BASE = '' // same origin in prod; proxied in dev
+  ```
+  **主 API 基址硬编码为空字符串**，即强制同源。构建期 env 变量全仓仅 3 个
+  （`VITE_MAINTAIN_API_BASE` / `VITE_SESSION_TURNS_UNIFIED` / `VITE_SHOW_OPS_PLATFORM`），
+  其中只有 maintain API 的基址可配，且默认仍是相对路径 `/maintain-api`。
+  无运行时注入机制（`window.__*` / `globalThis.__APP_CONFIG` 零命中，仅 1 处无关的
+  `globalThis.__llmgwLiveStreamIdentityInvalidator`）。
+- 🔴 **认证进一步锁死同源**：dev proxy 用 `cookieDomainRewrite` 表明是 Cookie 认证；
+  跨源部署需要 CORS + Cookie `SameSite`/`Domain` 调整，可能还需 token 认证替代方案
+
+**处置：登记为待确认，不单方面实施。** 使前端脱离同源需要：
+① 可配置 API 基址（构建期或运行时）② Go 侧 CORS 配置 ③ Cookie SameSite/Domain 改造
+④ 可能引入 token 认证。这属**重大架构变更 + 破坏性迁移**，按 Goal「遇到需要产品决策、
+重大架构变更或破坏性迁移的事项，记录为待确认并继续其他独立任务」处理。
+
+### ✅ 证伪：前端双 lockfile **不是**熵（我方假设错误）
+
+- **初始假设**：`web/package-lock.json`（152KB，npm）与 `web/pnpm-lock.yaml`（92KB，pnpm）并存
+  ⇒ 违反 Single Source of Truth，应删 npm 侧
+- **实测证伪**——这是**有意设计且有真实调用方**：
+  - `web/package.json:5` 声明 `"packageManager": "pnpm@10.29.2"`（pnpm 为官方主路径）
+  - `scripts/lib/node-pm.sh`（7,419B）提供 `pm_resolve`/`pm_install`/`pm_run` **单点决策**，
+    支持 `WEB_PM=pnpm|npm` 强制
+  - `scripts/check-frontend-lockfiles.sh`（9,069B）是**双 lockfile 同步门**：比对
+    `package.json` / `package-lock.json` / `pnpm-lock.yaml` 三方对每个声明依赖的区间是否逐字相同，
+    并实跑 `npm ci --dry-run` 与 `pnpm install --frozen-lockfile --lockfile-only`
+  - `CHANGELOG.md:96` 完整记录该设计（2026-10-02 上线，上线即抓到既存漂移：
+    `package.json` 钉死 `vitest 5.0.2` 而 `package-lock.json` 仍是 `^5.0.2`）
+  - `scripts/deploy-kaixuan1.sh:137` 注释明确历史问题已被修：「过去这里硬编码 `npm ci`，
+    而官方路径是 pnpm，两套并存且没有任何机制保证两个 lockfile 同步」
+- **结论**：符合 Goal「保留有真实调用方或明确契约要求的兼容能力」。**禁止删除**
+  `package-lock.json`。**本条登记以防后续轮次重复误判。**
+
+### ⚠️ 搁置：注释密度治理
+
+Goal 要求「将不必的注释去除，减少业务的 token 量」。扫描发现注释密度最高的文件达 40-66%
+（如 `errorsx/classify.go` 64% = 1,429/2,212 行）。但：
+- 「注释掉的死代码」启发式正则**误判严重**——`cmd/gateway/main.go` 的 22 处命中经逐条查看
+  **全部是正常说明性散文**（如 `// for offline analysis.`、`// for up to 5h. The reconciler...`）
+- 高注释密度 ≠ 该删：解释 WHY 的设计注释是资产，删除会损害可读性，与 Goal
+  「禁止为了减少代码行数而牺牲可读性」冲突
+- **处置**：搁置。注释治理需逐条语义判断 + 人工复核，自动化收益低、风险高；
+  后续若做，应只针对**客观可判**的子类（注释掉的死代码块、过期注释）并逐条复核。
+
 ## 最新状态（2026-12-04 06:45）
 
 **🎯 main.go Micro-extraction Round 2 / 3 / 4 / 5 完成**
