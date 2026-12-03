@@ -65,7 +65,7 @@ extract_fn() {
 FNS="dd_web_dist_newer_source dd_check_web_dist dd_preflight_web_dist
      dd_slot_port dd_container_name dd_active_slot dd_write_active_slot
      dd_stop_container dd_upstream_port dd_switch_upstream dd_ready_state dd_restore_old_upstream dd_abort_deploy dd_fail
-     dd_public_version dd_switch_and_verify"
+     dd_public_version dd_version_identity dd_switch_and_verify"
 # 引擎按**自身所在目录**解析 upstream 端口判定脚本（scripts/ops/…）；
 # 本门把函数抽到 $TMP/lib.sh 里 source ⇒ 解析到 $TMP/ops/ ⇒ 把**真脚本**放那。
 # ★ 放真脚本（不是复制品/替身）⇒ 门测的仍是仓里那段判定逻辑。
@@ -197,6 +197,7 @@ run_stub() {
     DD_CANDIDATE_CONTAINER="llm-gateway-211-b"
     DD_ACTIVE_CONTAINER="llm-gateway-211-a"
     DD_SWITCHED=0
+    ver_body='{"git_sha":"abc12345","build_seq":3395}'
     DD_OLD_STOPPED=0
     DD_STOP_TIMEOUT=45
     log()  { printf '[log] %s\n' "$*" >&2; }
@@ -300,6 +301,16 @@ check "abort 后旧槽仍在服务" "running" "$(container_state llm-gateway-211
 check "abort 后 upstream 仍指旧槽" "8781" "$(upstream_port_now)"
 if grep -q '回退本次部署' <<<"$out"; then ok "abort 动作有明确日志"
 else bad "看不到 abort 日志：$out"; fi
+
+echo "== ②b 旧槽不存在时，切流前失败不得写入在役槽账本 =="
+make_web_fixture fresh no
+setup_docker_state
+printf 'running\n' > "$TMP/docker/llm-gateway-211-b"
+make_nginx_conf 8781
+out="$(run_stub 'dd_fail "验收失败"')"
+rc=$?
+check "候选验收失败仍以非零退出" "9" "$rc"
+check "候选失败不把不存在的旧槽写为在役" "missing" "$(cat "$TMP/data/run/active-slot" 2>/dev/null || printf missing)"
 
 echo "== ③ 切流后失败：abort 必须把 upstream 切回并把旧槽拉回 =="
 make_web_fixture fresh no
@@ -546,7 +557,7 @@ out="$(run_stub '
     if [[ "$_c" -le 3 ]]; then
       printf "{\"git_sha\":\"old-old-old\",\"version\":\"2.5.8-old-20261020-211\"}"
     else
-      printf "{\"git_sha\":\"abc12345\",\"version\":\"2.5.8-abc12345-20261020-211\"}"
+      printf "{\"git_sha\":\"abc12345\",\"build_seq\":3395}"
     fi
   }
   dd_switch_and_verify
@@ -568,6 +579,19 @@ out="$(run_stub '
 rc=$?
 if [[ "$rc" != "0" ]]; then ok "公网始终是旧版本 ⇒ 判失败（轮询不会放过真半切换态）"
 else bad "公网始终是旧版本却判成功 —— 半切换态被放过"; fi
+
+
+# 同一提交可以重复发布。公网仍应答旧 seq 时，必须等待新槽。
+make_nginx_conf 8781
+out="$(run_stub '
+  DD_BUILD_SHA="abc12345"
+  DD_SWITCH_VERIFY_TRIES=2
+  ver_body="{\"git_sha\":\"abc12345\",\"build_seq\":3395}"
+  dd_public_version() { printf "{\"git_sha\":\"abc12345\",\"build_seq\":3394}"; }
+  dd_switch_and_verify
+')"
+rc=$?
+check "提交相同但仍是旧构建号 ⇒ 切流复验失败" "1" "$rc"
 
 echo "== ⑨ 结构不变量（顺序 / 切流 / 失败点走 abort）=="# ⚠ 顺序锚点必须落在**代码**上，不能落在注释/日志文案上 ——
 #   2026-10-20 变异验证实测：首版锚在 `ANCHOR: d211-preflight-guard` 注释与
