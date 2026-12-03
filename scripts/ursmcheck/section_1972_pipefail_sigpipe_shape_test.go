@@ -76,7 +76,7 @@ const (
 	//     +66 行 9.6 收敛语义重写）：`verify_nginx_identity_samples` 新增 1 处
 	//     `grep -q "invalid JSON"` 管道站点 ⇒ 候选清单 +1 行（107→108）；判据⑤
 	//     （清单 ↔ 生成器逐字一致）已随本轮重跑转绿。
-	sc1972ListRowsBaseline = 108
+	sc1972ListRowsBaseline = sc1975ListRowsBaseline
 	// ★ 2026-11-18 12h 审计轮：106 → 110（并行提交新增 4 处 shell 站点 ⇒
 	//   生成器重跑；口径不变、绝对值随树变 ⇒ 按**实测**重钉绝对值，
 	//   ★ 不得从清单抄（那等于自证）⇒ 真正的牙仍是判据⑤（清单 ↔ 生成器逐字一致）。
