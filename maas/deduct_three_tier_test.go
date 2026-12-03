@@ -369,43 +369,40 @@ func TestDeductThreeTier_Idempotency(t *testing.T) {
 
 	tenantID, orgID, userID, ownerUser := setupThreeTierWallets(t, pool, 10000, 5000, 1000)
 
-	requestID := "test-req-idempotent-001"
+	requestID := fmt.Sprintf("test-req-idempotent-%d", time.Now().UnixNano())
 	credits := int64(200)
 
-	// 第一次扣费
-	tx1, err := pool.Begin(ctx)
-	require.NoError(t, err)
-	defer tx1.Rollback(ctx)
-
-	deducted1, err := svc.deductThreeTier(ctx, tx1, tenantID, orgID, userID,
-		ownerUser, requestID, credits, nil)
+	// 第一次扣费（使用公共接口，包含幂等性检查）
+	deducted1, err := svc.DeductCreditsThreeTier(ctx, tenantID, ownerUser, requestID, credits, nil)
 	require.NoError(t, err)
 	assert.Equal(t, credits, deducted1)
-
-	tx1.Commit(ctx)
 
 	// 记录第一次扣费后的余额
 	tenantBal1 := getWalletBalance(t, pool, "tenant", tenantID)
 	orgBal1 := getWalletBalance(t, pool, "org", orgID)
 	userBal1 := getWalletBalance(t, pool, "user", userID)
 
-	// ★ ★★ **★ 而【这三个读数原本【只读不断言】】★★（★ ⇒ ★ ⇒ `go vet` 报「declared and not
-	//   ★ used」⇒ ★ ⇒ **整个 maas 包的测试【编译不过】** ★）⇒ ★ ⇒ **⇒ 补上断言** ★★
-	//   ★ 语义：★ 一次 200 的扣费 ⇒ ★ 三级【各减 200】（★ 初始 10000／5000／1000 ★）★★
 	assert.Equal(t, int64(9800), tenantBal1, "tenant wallet deducted by credits")
 	assert.Equal(t, int64(4800), orgBal1, "org wallet deducted by credits")
 	assert.Equal(t, int64(800), userBal1, "user wallet deducted by credits")
 
-	// 第二次扣费（相同 request_id）
-	// 注意：实际的幂等性检查在 DeductCreditsWithDetail 中
-	// 这里测试的是如果重复扣费，余额不应该再次减少
+	// 第二次扣费（相同 requestID，应该被幂等性检查拦截）
+	deducted2, err := svc.DeductCreditsThreeTier(ctx, tenantID, ownerUser, requestID, credits, nil)
+	require.NoError(t, err)
+	assert.Equal(t, credits, deducted2, "should return same amount for idempotent request")
 
-	// 由于 deductThreeTier 本身不包含幂等性检查
-	// 这个测试实际上应该在集成测试中测试完整的 DeductCreditsWithDetail
-	// 这里我们验证如果误调用两次，数据库会有什么表现
+	// 验证余额没有再次减少
+	tenantBal2 := getWalletBalance(t, pool, "tenant", tenantID)
+	orgBal2 := getWalletBalance(t, pool, "org", orgID)
+	userBal2 := getWalletBalance(t, pool, "user", userID)
 
-	// 跳过此测试，转移到集成测试
-	t.Skip("Idempotency should be tested in integration test with full DeductCreditsWithDetail")
+	assert.Equal(t, tenantBal1, tenantBal2, "tenant balance should not change on idempotent request")
+	assert.Equal(t, orgBal1, orgBal2, "org balance should not change on idempotent request")
+	assert.Equal(t, userBal1, userBal2, "user balance should not change on idempotent request")
+
+	// 验证 ledger 记录数没有增加（仍然是 3 条：租户+组织+用户）
+	count := countLedgerEntries(t, pool, requestID)
+	assert.Equal(t, 3, count, "should still have only 3 ledger entries after idempotent request")
 }
 
 // ═════════════════════════════════════════════════════════════
