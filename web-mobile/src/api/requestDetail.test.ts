@@ -28,7 +28,7 @@ import {
  *     （`http.StatusOK` 恒等于 200）。
  *
  * 后端逐条对应：
- *   domains/requestdetail/types.go:12-18   Source 5 值
+ *   domains/requestdetail/types.go:12-18 `Source`   Source 5 值
  *   domains/requestdetail/types.go:21-24   Persistence 2 值
  *   domains/requestdetail/types.go:38-71   Meta（全部指针字段带 omitempty ⇒ 键可能整个不存在）
  *   domains/requestdetail/types.go:74-80   Detail（**顶层无包装键**）

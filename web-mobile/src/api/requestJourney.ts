@@ -252,7 +252,7 @@ export function fetchJourneyDetail(
   params?: { tenant?: string },
   options?: RequestOptions,
 ): Promise<JourneyDetailResponse> {
-  // 后端对空 / 含 / 的 request_id 返回 400（admin/request_journey.go:257-260），必须转义。
+  // 后端对空 / 含 / 的 request_id 返回 400（admin/request_journey.go:257-260 `request_id`），必须转义。
   const id = encodeURIComponent(requestId ?? '')
   const qs = new URLSearchParams()
   if (params?.tenant) qs.set('tenant', params.tenant)

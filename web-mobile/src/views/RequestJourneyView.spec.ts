@@ -175,7 +175,7 @@ describe('RequestJourneyDetailView 三态', () => {
     events: [],
   }
 
-  // ★★ admin/request_journey.go:265-268：降级且无 journey 时后端返回 200。
+  // ★★ admin/request_journey.go:265-268 `journey`：降级且无 journey 时后端返回 200。
   //   若视图把它显示成「查不到这条请求的链路」，就是断言了一个没有依据的结论。
   it('降级 + 200 无 journey ⇒ 显示「看不到」而不是「查不到」', async () => {
     detailed.mockResolvedValueOnce({ observation_status: 'observation_degraded' })

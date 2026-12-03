@@ -99,7 +99,7 @@ describe('classifyJourneyDetail —— 三态不能二元化', () => {
     }
   })
 
-  // ★★ admin/request_journey.go:265-268：只有 journey==nil **且**非降级才 404。
+  // ★★ admin/request_journey.go:265-268 `journey`：只有 journey==nil **且**非降级才 404。
   //   ⇒ 降级且无数据时后端给的是 200 + 没有 journey。若判成 not_found，
   //   UI 会告诉用户「这个请求不存在」—— 那是一个我们没有依据的结论。
   it('降级 + 无 journey ⇒ observation_degraded，不是 not_found', () => {

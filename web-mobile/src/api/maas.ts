@@ -2,7 +2,7 @@
 //   GET /api/admin/maas/model-rates   每个 canonical 模型的**生效**积分价
 //
 // 鉴权：`admin/maas_handlers.go:18` 是 `h.superAdmin(...)` ⇒ **superAdmin 档**。
-//   ★ 这一族**全部 11 条**注册都是 superAdmin（admin/maas_handlers.go:14-24），
+//   ★ 这一族**全部 11 条**注册都是 superAdmin（admin/maas_handlers.go:14-24 `superAdmin`），
 //     其中已有一条 superAdmin 抽屉席在先。
 //
 // ⚠️⚠️⚠️⚠️ 本端点的字段名**全部**会骗人。响应里 7 个 `credits_per_1m_*`
