@@ -19,12 +19,15 @@
 
 ### 3. 管理 API ✅
 - ✅ `admin/pi_analysis_handler.go` - REST API Handler
-- ✅ 5 个 API 端点：
+- ✅ API 端点（★ 2026-12-04 订正：原写「5 个」，实测 `admin/pi_analysis_handler.go` 注册 **7 个**前缀路由，
+  另有 `/results/{id}/` 下 5 个子动作与 `/queue/{id}/` 下 3 个子动作 ⇒ 本清单**非穷举**）：
   - `GET  /api/admin/pi-analysis/queue` - 错误队列查询
   - `GET  /api/admin/pi-analysis/results` - 分析结果列表
   - `GET  /api/admin/pi-analysis/results/{queue_id}` - 结果详情
   - `POST /api/admin/pi-analysis/trigger` - 手动触发分析
   - `GET  /api/admin/pi-analysis/stats` - 统计信息
+  - `POST /api/admin/pi-analysis/results/{id}/apply` · `/revert` · `/apply-ops` · `/revert-ops` · `/reparse`
+  - `POST /api/admin/pi-analysis/queue/{id}/evidence` · `/analyze` · `/verify`
 
 ### 4. 前端管理页面 ✅
 - ✅ `web/src/views/admin/PIAnalysisView.vue` - 完整的管理界面
@@ -206,7 +209,8 @@ error_analysis_results (分析结果)
 ## ✅ 完整性验证
 
 ```bash
-# 1) 路由可达性（仓内有契约测试，逐条断言 5 个端点真的注册且带鉴权）
+# 1) 路由可达性（仓内有契约测试，逐条断言 13 个端点真的注册且带鉴权）★ 2026-12-04 订正：原写 5 个；
+#    实测 `cmd/gateway/pi_analysis_routes_reachable_test.go` 内 `http.Method` 断言共 13 处
 go test ./cmd/gateway/ -run TestPIAnalysisRoutes -v
 
 # 2) PI 域包测试（检测器 / 采集器 / 分析器 / worker）

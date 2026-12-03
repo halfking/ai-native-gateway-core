@@ -6,8 +6,8 @@
 
 **状态**：
 - 路由注册已从 main.go 移除（上游某次提交）
-- 实现代码仍在 `domains/context/prepare.go`（186 行）
-- 测试文件 `prepare_test.go`（288 行）
+- ~~实现代码仍在 `domains/context/prepare.go`~~ **已删除**（原 185 行；`git show 21884d5fa --numstat` = `0 185 domains/context/prepare.go`）
+- ~~测试文件 `prepare_test.go`~~ **已删除**（原 336 行；`git show 21884d5fa --numstat` = `0 336 domains/context/prepare_test.go`）
 
 ## 依赖检查（2026-12-04）
 
@@ -38,16 +38,17 @@ go list -f '{{range .Imports}}{{.}} {{end}}' ./domains/context
 git rm -r domains/context/
 git commit -m "refactor(domains): 移除 W5.1 context 端点死代码
 
-/v1/context/prepare 路由注册已移除，实现代码（prepare.go 186 行 + 
-prepare_test.go 288 行）无任何引用，属死代码。
+/v1/context/prepare 路由注册已移除，实现代码（prepare.go 185 行 + 
+prepare_test.go 336 行）无任何引用，属死代码。★ 2026-12-04 订正：原写 186 / 288 / 总计 −474；
+实际删除量为 185 + 336 = **521 行**（该提交自身的 commit message 亦写明「185 行 + 336 行，共 521 行」）。
 
 守卫台账已在 L314 轮清理该端点记录。"
 ```
 
 **删除内容**：
-- `domains/context/prepare.go`（186 行）
-- `domains/context/prepare_test.go`（288 行）
-- 总计 −474 行
+- `domains/context/prepare.go`（185 行）
+- `domains/context/prepare_test.go`（336 行）
+- 总计 **−521 行**（185 + 336）★ 2026-12-04 订正：原写 −474
 
 ---
 
