@@ -35,57 +35,22 @@
           </template>
         </el-alert>
 
-        <!-- 分组设置 -->
+        <!-- 分组设置（按后端返回的 category 动态分组，不写死分组白名单） -->
         <el-tabs v-model="activeTab" class="settings-tabs">
-          <!-- 基础设置 -->
-          <el-tab-pane label="基础设置" name="basic">
+          <el-tab-pane
+            v-for="group in groupedSettings"
+            :key="group.category"
+            :label="group.label"
+            :name="group.category"
+          >
             <div class="settings-group">
               <SettingItem
-                v-for="key in basicSettingKeys"
-                :key="key"
-                :setting="settings[key]"
-                @update="handleUpdateSetting"
-                @validate="handleValidateSetting"
-              />
-            </div>
-          </el-tab-pane>
-
-          <!-- 存储配置 -->
-          <el-tab-pane label="存储配置" name="storage">
-            <div class="settings-group">
-              <SettingItem
-                v-for="key in storageSettingKeys"
+                v-for="key in group.keys"
                 :key="key"
                 :setting="settings[key]"
                 @update="handleUpdateSetting"
                 @validate="handleValidateSetting"
                 @browse="handleBrowsePath"
-              />
-            </div>
-          </el-tab-pane>
-
-          <!-- 数据库与缓存 -->
-          <el-tab-pane label="数据库与缓存" name="database">
-            <div class="settings-group">
-              <SettingItem
-                v-for="key in databaseSettingKeys"
-                :key="key"
-                :setting="settings[key]"
-                @update="handleUpdateSetting"
-                @validate="handleValidateSetting"
-              />
-            </div>
-          </el-tab-pane>
-
-          <!-- 高级设置 -->
-          <el-tab-pane label="高级设置" name="advanced">
-            <div class="settings-group">
-              <SettingItem
-                v-for="key in advancedSettingKeys"
-                :key="key"
-                :setting="settings[key]"
-                @update="handleUpdateSetting"
-                @validate="handleValidateSetting"
               />
             </div>
           </el-tab-pane>
@@ -131,7 +96,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { ElAlert, ElButton, ElDialog, ElDivider, ElIcon, ElMessage, ElMessageBox, ElTabPane, ElTabs } from 'element-plus'
 import { Loading, Document, RefreshLeft, Check } from '@element-plus/icons-vue'
 import SettingItem from './SettingItem.vue'
@@ -149,6 +114,8 @@ interface SystemSetting {
   required: boolean
   restart_needed: boolean
   enum_values?: string[]
+  // 后端按规范设置注册表返回时携带的分组键；旧后端不返回 ⇒ 保持可选
+  category?: string
 }
 
 const props = defineProps<{
@@ -168,7 +135,7 @@ const visible = computed({
 const loading = ref(false)
 const saving = ref(false)
 const testing = ref(false)
-const activeTab = ref('basic')
+const activeTab = ref('')
 const settings = ref<Record<string, SystemSetting>>({})
 const originalSettings = ref<Record<string, SystemSetting>>({})
 const hasChanges = ref(false)
@@ -178,32 +145,55 @@ const directoryBrowserVisible = ref(false)
 const currentBrowsePath = ref('/')
 const currentBrowseSettingKey = ref('')
 
-// 配置分组
-const basicSettingKeys = computed(() => 
-  Object.keys(settings.value).filter(key => 
-    ['log_level', 'timezone', 'session_ttl_hours'].includes(key)
-  )
-)
+// 配置分组：按后端返回的 category 动态分组（不写死键名白名单）
+// 字典只给常见 category 提供中文名；字典里没有的 category 原样显示，不隐藏未知分类
+const CATEGORY_LABELS: Record<string, string> = {
+  general: '常规',
+  storage: '存储',
+  bootstrap: '引导配置',
+  network: '网络',
+  security: '安全',
+  observability: '可观测',
+  dispatch: '调度',
+  compression: '压缩',
+  rate: '限流',
+  session: '会话'
+}
 
-const storageSettingKeys = computed(() => 
-  Object.keys(settings.value).filter(key => 
-    ['attachment_storage_mode', 'attachment_local_path'].includes(key)
-  )
-)
+interface SettingGroup {
+  category: string
+  label: string
+  keys: string[]
+}
 
-const databaseSettingKeys = computed(() => 
-  Object.keys(settings.value).filter(key => 
-    ['database_url', 'redis_addr'].includes(key)
-  )
-)
+const groupedSettings = computed<SettingGroup[]>(() => {
+  const buckets = new Map<string, string[]>()
+  for (const key of Object.keys(settings.value)) {
+    const category = settings.value[key]?.category || 'other'
+    const bucket = buckets.get(category)
+    if (bucket) {
+      bucket.push(key)
+    } else {
+      buckets.set(category, [key])
+    }
+  }
+  // 按 category 名字典序排序，保证标签页渲染顺序稳定
+  return [...buckets.entries()]
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    .map(([category, keys]) => ({
+      category,
+      label: CATEGORY_LABELS[category] || category,
+      keys
+    }))
+})
 
-const advancedSettingKeys = computed(() => 
-  Object.keys(settings.value).filter(key => 
-    !basicSettingKeys.value.includes(key) &&
-    !storageSettingKeys.value.includes(key) &&
-    !databaseSettingKeys.value.includes(key)
-  )
-)
+// 数据加载后：当前 activeTab 不在分组里（初值 / 后端分组变化）⇒ 回落到第一个分组
+watch(groupedSettings, (groups) => {
+  if (groups.length === 0) return
+  if (!groups.some(group => group.category === activeTab.value)) {
+    activeTab.value = groups[0].category
+  }
+}, { immediate: true })
 
 // 加载配置
 const loadSettings = async () => {

@@ -112,6 +112,14 @@
         </template>
       </el-input>
       
+      <!-- 其他类型（float / url / duration / 后端新增的未知 type）按字符串兜底渲染，不抛错 -->
+      <el-input
+        v-else-if="setting.editable"
+        v-model="localValue"
+        :placeholder="getPlaceholder()"
+        @change="handleChange"
+      />
+
       <!-- 只读显示 -->
       <div v-else class="readonly-value">
         <el-tag type="info" size="large">{{ displayValue }}</el-tag>
