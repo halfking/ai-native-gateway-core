@@ -8663,34 +8663,9 @@ func main() {
 	// Pipeline 长生命周期；adapters 在请求时惰性读取 routingExec 字段，
 	// 因此只要在 srv 接受请求前注入即可。dispatch_v2.enabled 的 atomic 缓存
 	// 已在 syncDispatchGateFromSettings 同步；此处仅构造与启动 worker 池。
-	pipeline := wireDispatchPipeline(routingExec, executorHotConfig)
-	// Wire every dependency that affects lazily-created forwarders before
-	// starting the worker pool. This guarantees the first credential lane
-	// observes Redis/local Governor policy and the optional snapshot observer.
-	if pipeline != nil {
-		if sched := pipeline.NewDefaultRetryScheduler(); sched != nil {
-			pipeline.SetRetryScheduler(sched)
-			defer sched.Close()
-		}
-		if redisClientForCache != nil {
-			pipeline.SetQueueMirror(dispatch.NewQueueMirror(redisClientForCache.Client()))
-		}
-		var queueBackendRedis *redis.Client
-		if redisClientForCache != nil {
-			queueBackendRedis = redisClientForCache.Client()
-		}
-		wireDispatchQueueBackend(pipeline, queueBackendRedis, stableGatewayInstanceID())
-		wireDispatchGovernorBackend(pipeline, queueBackendRedis, stableGatewayInstanceID())
-		wireDispatchCapacityAwareSort(routingExec, pipeline)
-		pipeline.Start()
-		routingExec.SetDispatchPipeline(pipeline)
-		slog.Info("dispatch_v2 pipeline wired (only execute path, AUDIT_24H B2b)",
-			"allow_model_change", dispatch.IsModelChangeEnabled())
-	}
-	if liveStreamHub != nil {
-		projection := gatewayQueueProjection.Load()
-		liveStreamHub.SetQueueSnapshotProvider(wireQueueSnapshotProvider(projection))
-		slog.Info("live stream: queue snapshot provider wired", "wired", projection != nil)
+	pipeline, cleanupRetryScheduler := setupDispatchPipeline(routingExec, executorHotConfig, redisClientForCache, liveStreamHub, &gatewayQueueProjection)
+	if cleanupRetryScheduler != nil {
+		defer cleanupRetryScheduler()
 	}
 
 	srv := setupHTTPServer(cfg.Listen, finalHandler)
