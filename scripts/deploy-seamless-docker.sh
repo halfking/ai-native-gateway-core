@@ -2069,6 +2069,91 @@ else:
 ' 2>/dev/null || printf '%s\n' parse_error
 }
 
+# ── 公网入口（**切流之后**才验）──────────────────────────────────────
+# ⚠ 顺序是硬要求：切流前 upstream 还指着旧槽，这时验到的不是本次发布。
+# 探不通（连不上）时只告警不阻断（nginx 腿可能绑在别的 IP 上，不是本次部署
+# 的责任）；探得通但不是 200（502/5xx）则是真故障 ⇒ 阻断并 abort。
+dd_verify_public_entry() {
+  local probe_ip="${DD_PUBLIC_PROBE_IP:-$DD_HOST}" code
+  code="$(curl -k -sSL --max-time 10 --resolve "${DD_DOMAIN}:443:${probe_ip}" \
+      -H 'Accept: text/html' -o /dev/null -w '%{http_code}' \
+      "https://${DD_DOMAIN}/dashboard" 2>/dev/null)" || {
+    if [[ "${1:-}" == "strict" ]]; then
+      warn "公网入口不可达（${probe_ip}:443）"
+      return 1
+    fi
+    warn "公网入口不可达（${probe_ip}:443）——跳过公网校验，不阻断部署"
+    return 0
+  }
+  if [[ "$code" != "200" ]]; then
+    warn "公网入口 ${DD_DOMAIN} 返回 ${code}（期望 200）"
+    return 1
+  fi
+  log "公网入口 OK（${DD_DOMAIN} → ${probe_ip}:443 → ${code}）"
+  return 0
+}
+
+# dd_public_version —— 从**公网**读 /version（切流后的身份复验用）。
+# 探不通返回空串（不 die，调用方决定）。
+# 独立成函数是为了能**单独驱动**（判据门可以替身化它，做「reload 异步」的
+# 竞态回归）。
+dd_public_version() {
+  local _probe_ip="${DD_PUBLIC_PROBE_IP:-$DD_HOST}"
+  [[ -n "$DD_DOMAIN" ]] || { printf ''; return 0; }
+  curl -k -fsSL --max-time 10 --resolve "${DD_DOMAIN}:443:${_probe_ip}" \
+    "https://${DD_DOMAIN}/version" 2>/dev/null || printf ''
+}
+
+# A repeated deployment of one commit still gets a new build sequence.
+dd_version_identity() {
+  python3 -c '
+import json
+import sys
+
+data = json.load(sys.stdin)
+if not isinstance(data, dict):
+    sys.exit(1)
+sha, seq = data.get("git_sha"), data.get("build_seq")
+if not isinstance(sha, str) or not sha or type(seq) is not int or seq < 1:
+    sys.exit(1)
+if len(sys.argv) > 1 and sha != sys.argv[1]:
+    sys.exit(1)
+print(json.dumps([sha, seq]))
+' "$@" 2>/dev/null
+}
+
+dd_slot_identity() {
+  curl -fsS --max-time 2 "http://127.0.0.1:$1/version" 2>/dev/null | dd_version_identity
+}
+
+dd_wait_public_identity() {
+  local _expected="$1" _tries="${DD_SWITCH_VERIFY_TRIES:-10}" _actual _i
+  for ((_i=1; _i<=_tries; _i++)); do
+    _actual="$(dd_public_version | dd_version_identity || true)"
+    if [[ "$_actual" == "$_expected" ]]; then
+      log "公网版本身份 OK（${_expected}，第 ${_i} 次探到）"
+      return 0
+    fi
+    (( _i == _tries )) || sleep 1
+  done
+  warn "公网 /version 未证实目标构建：期望=${_expected}，实得=${_actual:-不可读}"
+  return 1
+}
+
+dd_wait_ready_identity() {
+  local _port="$1" _deadline=$((SECONDS + $2)) _ready _identity
+  while :; do
+    if _ready="$(curl -fsS --max-time 2 "http://127.0.0.1:${_port}/readyz" 2>/dev/null)" \
+      && [[ "$(dd_ready_state <<<"$_ready")" == "ok" ]] \
+      && _identity="$(dd_slot_identity "$_port")"; then
+      printf '%s' "$_identity"
+      return 0
+    fi
+    (( SECONDS < _deadline )) || return 1
+    sleep 1
+  done
+}
+
 # nginx reload 是异步的。切回后先从入口确认旧槽身份，再允许停候选。
 dd_restore_old_upstream() {
   local _port="$1" _tries="${DD_SWITCH_VERIFY_TRIES:-10}" _old="" _candidate="" _public _i
@@ -4236,55 +4321,6 @@ dd_verify_web_surface() {
   esac
 }
 
-# ── 公网入口（**切流之后**才验）──────────────────────────────────────
-# ⚠ 顺序是硬要求：切流前 upstream 还指着旧槽，这时验到的不是本次发布。
-# 探不通（连不上）时只告警不阻断（nginx 腿可能绑在别的 IP 上，不是本次部署
-# 的责任）；探得通但不是 200（502/5xx）则是真故障 ⇒ 阻断并 abort。
-dd_verify_public_entry() {
-  local probe_ip="${DD_PUBLIC_PROBE_IP:-$DD_HOST}" code
-  code="$(curl -k -sSL --max-time 10 --resolve "${DD_DOMAIN}:443:${probe_ip}" \
-      -H 'Accept: text/html' -o /dev/null -w '%{http_code}' \
-      "https://${DD_DOMAIN}/dashboard" 2>/dev/null)" || {
-    warn "公网入口不可达（${probe_ip}:443）——跳过公网校验，不阻断部署"
-    return 0
-  }
-  if [[ "$code" != "200" ]]; then
-    warn "公网入口 ${DD_DOMAIN} 返回 ${code}（期望 200）"
-    return 1
-  fi
-  log "公网入口 OK（${DD_DOMAIN} → ${probe_ip}:443 → ${code}）"
-  return 0
-}
-
-# dd_public_version —— 从**公网**读 /version（切流后的身份复验用）。
-# 探不通返回空串（不 die，调用方决定）。
-# 独立成函数是为了能**单独驱动**（判据门可以替身化它，做「reload 异步」的
-# 竞态回归）。
-dd_public_version() {
-  local _probe_ip="${DD_PUBLIC_PROBE_IP:-$DD_HOST}"
-  [[ -n "$DD_DOMAIN" ]] || { printf ''; return 0; }
-  curl -k -fsSL --max-time 10 --resolve "${DD_DOMAIN}:443:${_probe_ip}" \
-    "https://${DD_DOMAIN}/version" 2>/dev/null || printf ''
-}
-
-# A repeated deployment of one commit still gets a new build sequence.
-dd_version_identity() {
-  python3 -c '
-import json
-import sys
-
-data = json.load(sys.stdin)
-if not isinstance(data, dict):
-    sys.exit(1)
-sha, seq = data.get("git_sha"), data.get("build_seq")
-if not isinstance(sha, str) or not sha or type(seq) is not int or seq < 1:
-    sys.exit(1)
-if len(sys.argv) > 1 and sha != sys.argv[1]:
-    sys.exit(1)
-print(json.dumps([sha, seq]))
-' "$@" 2>/dev/null
-}
-
 # ── 切流 + 公网版本身份复验 ──────────────────────────────────────────
 # 切流：把 nginx upstream 的主 server 行从旧槽端口改到候选槽端口并 reload。
 # 复验：公网 /version 的 git_sha 和 build_seq 必须与候选槽直连结果一致。
@@ -4297,7 +4333,7 @@ print(json.dumps([sha, seq]))
 #   但判据太急，把一次成功的部署判成失败）。
 #   ⇒ 改成轮询（默认 10 次 × 1s）：拿到新 sha 才算过；始终拿不到才判失败。
 dd_switch_and_verify() {
-  local _before _after _candidate="" _i _ok=0
+  local _before _candidate=""
   if [[ -n "${DD_BUILD_SHA:-}" ]]; then
     if ! _candidate="$(dd_version_identity "$DD_BUILD_SHA" <<<"${ver_body:-}")"; then
       warn "候选槽 /version 未返回本次构建 ${DD_BUILD_SHA} 的有效 git_sha 和 build_seq"
@@ -4309,22 +4345,7 @@ dd_switch_and_verify() {
   # reload 返回失败也可能已经写入候选 upstream，交由 abort 恢复配置和入口。
   DD_SWITCHED=1
   dd_switch_upstream "$DD_CANDIDATE_PORT" || return 1
-  if [[ -n "$_candidate" ]]; then
-    for _i in $(seq 1 "${DD_SWITCH_VERIFY_TRIES:-10}"); do
-      _after="$(dd_public_version | dd_version_identity || true)"
-      if [[ "$_after" == "$_candidate" ]]; then
-        _ok=1
-        break
-      fi
-      (( _i == 1 )) || sleep 1
-    done
-    if [[ "$_ok" != "1" ]]; then
-      warn "切流后公网 /version 未证实候选构建：期望=${_candidate}，实得=${_after:-不可读}"
-      return 1
-    fi
-    log "公网版本身份 OK（${_candidate}，第 ${_i} 次探到）"
-  fi
-  return 0
+  [[ -z "$_candidate" ]] || dd_wait_public_identity "$_candidate"
 }
 
 if [[ "${GW_WEB_DIST_OK:-0}" == "1" ]]; then
