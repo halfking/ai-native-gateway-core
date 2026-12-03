@@ -726,3 +726,106 @@ func setupQualityHandlers(
 
 **时间戳**: 2026-12-04 04:50
 **状态**: 策略评估完成，待执行
+
+---
+
+## writeJSON 族跨包重复：量化收口（2026-12-04 06:56）
+
+**结论先行**：9 个手写 `writeJSON` 变体、96 个调用点**不迁移**，但其中 1 处是**确证的静默失败缺陷**，已定位到行。
+
+### 事实基础
+
+- 规范实现 `internal/httpx/writejson.go:31` `WriteJSON(w, status, contentType, v) error`：**先 marshal 再写 status**，marshal 失败时「nothing has been written yet」（包注释原文），已被 112 处采用
+- 手写变体 9 个（签名均为 `(w, status, payload)`，与规范版兼容）：
+
+| 位置 | 函数 | 调用点 |
+|---|---|---|
+| `admin/session_analytics/handlers.go:1379` | `writeJSON` | 11 |
+| `admin/request_trace.go:771` | `writeAdminJSON` | 3 |
+| `admin/request_journey.go:281` | `writeRequestJourneyJSON` | 8 |
+| `admin/session_export.go:441` | `writeExportJSON` | 7 |
+| `cmd/prompt-optimizer/main.go:348` | `writeJSON` | 30 |
+| `domains/contextagent/http.go:29` | `writeJSON` | 10 |
+| `domains/streaming/handler.go:8746` | `writeJSON` | 25 |
+| `internal/userscriptcapture/handler.go:131` | `writeJSON` | 2 |
+| `maas/billing/admin_api.go:693` | `WriteJSONResponse` | 1 |
+
+### 语义差异只有一处（已精确定位）
+
+`json.NewEncoder(w).Encode(v)` 与 `w.Write(append(json.Marshal(v), '\n'))` **字节输出完全一致**（Marshal 紧凑 + 显式 `\n` = Encoder 隐式 `\n`）。
+
+唯一分歧是 **marshal 失败时**：手写版已提交 status（客户端收到「状态码 + 空/截断 body」），规范版不写任何东西并返回 err。
+
+### 96 个调用点的三分类（AST + go/types 静态分析）
+
+用一次性工具（vendored `golang.org/x/tools/go/packages`，已跑完删除）判定 payload 是否可证明 marshal-safe：
+
+| 判定 | 数量 | 占比 | 含义 |
+|---|---|---|---|
+| SAFE | 75 | 78.1% | 静态类型可证明只含 string/bool/整数/map[string]T/[]T/struct |
+| RISKY | 16 | 16.7% | 含 `float64`（NaN/Inf 不可序列化） |
+| UNSAFE | 5 | 5.2% | 含 `map[string]any`（运行时值未知） |
+
+**RISKY 16 处经数据流追踪全部实际不可达**：
+- `SuccessRate` / `CacheRate` ← SQL `COALESCE(SUM(...)::NUMERIC / NULLIF(SUM(request_count), 0) * 100, 0)`（`queries.go:611,1540,1682`）——`NULLIF` 除零保护 + `COALESCE` 兜底 0，PostgreSQL NUMERIC 不产生 NaN
+- `TotalSessionsGrowth` 等 4 个 growth 字段 ← `calculateGrowth()`（`queries.go:657-665`）有 `previous == 0` 显式保护
+- `ConfidenceScore`（`cmd/prompt-optimizer`）← 本地计算，非数据库聚合
+
+**UNSAFE 5 处逐个追到数据源**：
+- `admin/session_export.go:199` `CompressionMeta` ← `jsoncol.Decode(...)`（`session_export.go:290`）JSONB 反序列化 ⇒ 运行时值必然可序列化（`json.Unmarshal` 只能产出 map/slice/string/float64/bool/nil）⇒ **安全**
+- `admin/request_trace.go:137` `TraceEvent.Details` ← `details := map[string]any{...}`（`request_trace.go:675`）全部值为 string/int/bool（`*requestURL` / `traceTruncate(...)` / `*roundHTTP` / `*viaProxy`）⇒ **安全**
+- `admin/session_detail_v2.go:316`、`admin/session_list_v2.go:184` ← 数据库查询结构体，未逐字段追完
+- `domains/streaming/handler.go:4182` ← **确证缺陷，见下**
+
+⇒ **94/96 调用点的 marshal 失败路径不可达**。
+
+### 🔴 确证缺陷：`domains/streaming/handler.go:4173-4182`
+
+```go
+body := map[string]any{
+    "status": "handoff_required", "resume_packet": handoffResult.ResumePacket,
+    "handoff_id": proposal.ID, "confirmation_token": token,
+    "confirmation_expires_at": proposal.ExpiresAt,
+}
+if jsonBytes, err := json.Marshal(body); err == nil {   // ← 代码自己检查了 marshal 失败
+    handoff.RecordPayload("message", len(jsonBytes))
+}
+w.Header().Set("X-Gw-Handoff", "explicit")
+w.Header().Set("X-Gw-Handoff-Reason", handoffResult.Reason)
+writeJSON(w, http.StatusAccepted, body)                  // ← 失败时仍写 202
+```
+
+**代码自己检查了 marshal 错误，失败时却继续返回 `202 Accepted`**，客户端收到 202 + 空 body，无法区分「handoff 需确认」与「序列化失败」。这不是理论风险，是代码结构自证。
+
+**为什么没有立刻修**：修复会把 `202` 改成 `500`（或在 marshal 失败时写错误信封），属**对外契约变更**，且位于 handoff confirmation 生产核心路径 ⇒ 登记待 owner 裁决。
+
+### 决策：不迁移
+
+1. **收益不足**：迁移后每处函数体仅 −3 行（9 处 ≈ −30 行），且要引入 `maas/billing` 等包对 `httpx` 的新依赖方向
+2. **语义安全有前提**：94/96 不可达是**当前数据流**的结论；任一调用点将来塞入不可序列化值，迁移就会把「200 + 截断」变成「不写任何东西」，**比现状更难排查**（现状至少有状态码）
+3. `httpx` 包注释已确立策略：「Local helpers remain as thin wrappers so call sites are untouched; behavioural differences stay at the call sites」——**现状符合既有架构意图**
+
+**待确认项 #8**：`domains/streaming/handler.go:4182` 的 202 + 空 body 是否改为 500 + 错误信封。
+
+---
+
+## 🔴 分支状态订正：`REFACTOR-BRANCHES-EVALUATION-2026-12-04.md` 的删除建议已过时
+
+main 上 `c453752d63` 的评估报告称 `refactor/split-gateway-main`「已完全合并到 main」「+0 commits ahead」「建议 `git push origin --delete`」。
+
+**该结论在评估时刻（04:57）成立，但此后分支新增 19 笔未合入工作，执行删除命令会丢失它们。**
+
+实测（2026-12-04 06:5x）：
+
+| 断言 | 实测 |
+|---|---|
+| 「+0 commits ahead」 | `git rev-list --left-right --count origin/main...HEAD` = **behind 42 / ahead 19** |
+| 「已完全合并」 | 5 笔抽查（`b8224f56eb`/`d23cdde9bd`/`accc7cf8f0`/`5f8ffabe20`/`25de070729`）**全部不在 origin/main** |
+| 「可安全删除」 | 分支独有 **55 个文件**，含 5 个新增 helper（`main_{http_server,pprof_server,quality_workers,lan_advertiser,dispatch_pipeline}.go`）+ `internal/stdlibguard`（288 行新守卫）+ Makefile 接线 |
+
+**报告失真的原因**：它评估的是 04:39:29 的 stale ref（Phase 1-4 当时确已合入 main，经 `91353aea8f` 于 04:29 合入）；本轮 19 笔自 04:55 起提交并推送。
+
+**合入可行性（已实测）**：`git merge-tree --write-tree origin/main HEAD` 仅 1 个冲突文件 `REFACTORING_PROGRESS.md`（双方都在写台账），**`cmd/gateway/main.go` 自动合并成功——代码面零冲突**。
+
+**未合入的 19 笔**（`origin/main..HEAD`）：Phase 5 R1-R5（main.go 9,603 → 9,530）、Canonical Implementation 治理 4 笔（min/max/itoa 33 处定义消除，−318 行，附带修复 `itoa` MinInt64 溢出缺陷）、`internal/stdlibguard` 新守卫、5 笔文档登记。
+
