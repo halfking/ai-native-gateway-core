@@ -23,7 +23,8 @@ func TestReconciliationShadowDecision(t *testing.T) {
 		wantReason string
 	}{
 		{name: "enabled", env: "true", poolReady: true, wantEnable: true, wantReason: ""},
-		{name: "switch off by unset", env: "", poolReady: true, wantEnable: false, wantReason: "switch_not_enabled"},
+		{name: "default enabled with database", env: "", poolReady: true, wantEnable: true},
+		{name: "default disabled without database", env: "", poolReady: false, wantReason: "database_pool_unavailable"},
 		{name: "switch off by false", env: "false", poolReady: true, wantEnable: false, wantReason: "switch_not_enabled"},
 		{name: "switch off by one", env: "1", poolReady: true, wantEnable: false, wantReason: "switch_not_enabled"},
 		{name: "switch off by other case", env: "TRUE", poolReady: true, wantEnable: false, wantReason: "switch_not_enabled"},
