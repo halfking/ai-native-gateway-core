@@ -83,7 +83,7 @@ func setupThreeTierWallets(
 	// 3. 创建组织（非默认组织，用于测试）
 	err = pool.QueryRow(ctx, `
 		INSERT INTO organizations (tenant_id, code, name, is_default, enabled)
-		VALUES ($1, $2, $2 || '_name', false, true)
+		VALUES ($1, $2::VARCHAR, $2::VARCHAR || '_name', false, true)
 		RETURNING id
 	`, tenantID, fmt.Sprintf("org-%s", suffix)).Scan(&orgID)
 	require.NoError(t, err, "create organization")
@@ -191,14 +191,14 @@ func TestDeductThreeTier_WithDefaultOrg(t *testing.T) {
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1000000)
 	tenantID := fmt.Sprintf("test-tenant-default-%s", suffix)
 
-	_, err := pool.Exec(ctx, `INSERT INTO tenants (code, name) VALUES ($1, $1)`, tenantID)
+	_, err := pool.Exec(ctx, `INSERT INTO tenants (code, name) VALUES ($1::VARCHAR, $1::VARCHAR)`, tenantID)
 	require.NoError(t, err)
 
 	// 创建默认组织
 	var defaultOrgID int
 	err = pool.QueryRow(ctx, `
 		INSERT INTO organizations (tenant_id, code, name, is_default)
-		VALUES ($1, 'default', $1 || '_default_org', true)
+		VALUES ($1, 'default', $1::VARCHAR || '_default_org', true)
 		RETURNING id
 	`, tenantID).Scan(&defaultOrgID)
 	require.NoError(t, err)
