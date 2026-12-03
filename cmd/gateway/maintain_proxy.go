@@ -64,6 +64,13 @@ func maintainReverseProxy(target *url.URL, perPath bool) *httputil.ReverseProxy 
 	originalDirector := proxy.Director
 	proxy.Director = func(r *http.Request) {
 		originalDirector(r)
+		// NewSingleHostReverseProxy 只改 req.URL.Host，不改 req.Host（HTTP/1.1
+		// 实际路由用的 Host 头）。原始 Host（如 127.0.0.1:8784）原样透传时，
+		// 上游 nginx 按虚拟主机匹配不到 target 的 vhost，会 302 到默认站
+		// （2026-12-03 实测：/maintain-api/distribution/versions → 302
+		// Location: https://llmgo.kxpms.cn/download）。标准反代语义是
+		// Host: <target host>，这里补上。
+		r.Host = target.Host
 		// Tenant scope must come from the authenticated session, never from
 		// a client header. Drop any client-supplied X-Tenant-ID before
 		// forwarding.

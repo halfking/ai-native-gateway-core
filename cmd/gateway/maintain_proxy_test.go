@@ -3,9 +3,21 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
+
+// serverHostOf extracts host:port from an httptest server URL.
+func serverHostOf(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	return u.Host
+}
 
 func TestParseMaintainServiceURLRejectsUnsafeValues(t *testing.T) {
 	for _, raw := range []string{"", "maintain.example", "ftp://maintain.example", "https://user:pass@maintain.example", "https://maintain.example/?token=x"} {
@@ -174,5 +186,88 @@ func TestMaintainRoutes503WhenNotConfigured(t *testing.T) {
 		if response.Code != http.StatusServiceUnavailable {
 			t.Fatalf("path %s should answer 503, got %d", path, response.Code)
 		}
+	}
+}
+
+// The reverse proxy must send Host: <target host> to the upstream.
+// NewSingleHostReverseProxy rewrites req.URL.Host but NOT req.Host (the
+// HTTP/1.1 routing header). Forwarding the client's original Host
+// (e.g. 127.0.0.1:8784) makes name-based vhost upstreams (nginx) fail the
+// match and bounce the request to their default site — observed live
+// 2026-12-03: /maintain-api/distribution/versions came back as a 302 to
+// https://llmgo.kxpms.cn/download instead of the API response.
+//
+// Both tests below must point the proxy at a REAL httptest upstream (the
+// director rewrites req.URL.Host, so the proxy dials that literal host —
+// fake names would fail DNS before any Host header is sent).
+func TestMaintainProxySendsTargetHostHeader(t *testing.T) {
+	receivedHosts := make(chan string, 4)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedHosts <- r.Host
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer upstream.Close()
+	upstreamTarget, err := url.Parse(upstream.URL)
+	if err != nil {
+		t.Fatalf("parse upstream URL: %v", err)
+	}
+
+	t.Setenv("MAINTAIN_SERVICE_URL", upstream.URL)
+	handler := newMaintainCompatHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }))
+	// Simulate the real failure shape: the incoming request carries a
+	// client-facing Host that differs from the upstream target.
+	wantHost := upstreamTarget.Host
+	for _, path := range []string{"/maintain-api/distribution/versions", "/api/downloads/catalog"} {
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		request.Host = "127.0.0.1:8784"
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusNoContent {
+			t.Fatalf("path %s status = %d, want 204", path, response.Code)
+		}
+	}
+	// Both paths must have carried the TARGET host upstream, never the
+	// client-facing origin 127.0.0.1:8784.
+	close(receivedHosts)
+	seen := 0
+	for got := range receivedHosts {
+		seen++
+		if got != wantHost {
+			t.Errorf("upstream received Host = %q, want target host %q", got, wantHost)
+		}
+	}
+	if seen != 2 {
+		t.Errorf("upstream saw %d requests, want 2", seen)
+	}
+}
+
+// Negative control: a proxy with the pre-fix director (no r.Host rewrite) must
+// deliver the CLIENT-ORIGIN Host to the same fixture — proving the test above
+// discriminates on the Host header rather than passing trivially.
+func TestMaintainProxyHostTestDiscriminatesOnHostHeader(t *testing.T) {
+	receivedHosts := make(chan string, 1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		receivedHosts <- r.Host
+	}))
+	defer upstream.Close()
+	upstreamTarget, err := url.Parse(upstream.URL)
+	if err != nil {
+		t.Fatalf("parse upstream URL: %v", err)
+	}
+
+	// Pre-fix shape: single-host proxy WITHOUT r.Host = target.Host.
+	proxy := httputil.NewSingleHostReverseProxy(upstreamTarget)
+	request := httptest.NewRequest(http.MethodGet, "/maintain-api/distribution/versions", nil)
+	request.Host = "127.0.0.1:8784"
+	recorder := httptest.NewRecorder()
+	proxy.ServeHTTP(recorder, request)
+
+	select {
+	case got := <-receivedHosts:
+		if got != "127.0.0.1:8784" {
+			t.Fatalf("pre-fix proxy sent Host %q, want the client origin 127.0.0.1:8784 (fixture lost discriminating power)", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("upstream never received the request")
 	}
 }
