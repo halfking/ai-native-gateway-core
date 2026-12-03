@@ -17,6 +17,10 @@ type handshake struct {
 }
 
 func main() {
+	if len(os.Args) != 2 {
+		log.Fatal("expected a handshake marker path")
+	}
+	marker := os.Args[1]
 	manifest, err := os.ReadFile(os.Getenv("AI_SESSION_MANAGER_MANIFEST"))
 	if err != nil {
 		log.Fatal(err)
@@ -45,7 +49,7 @@ func main() {
 		switch r.URL.Path {
 		case "/handshake":
 			markerOnce.Do(func() {
-				if err := os.WriteFile(os.Getenv("GATEWAY_CONTROLLER_TEST_HANDSHAKE"), payload, 0600); err != nil {
+				if err := os.WriteFile(marker, payload, 0600); err != nil {
 					log.Fatal(err)
 				}
 			})
