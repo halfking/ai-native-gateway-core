@@ -66,7 +66,7 @@ FNS="dd_web_dist_newer_source dd_check_web_dist dd_preflight_web_dist
      dd_slot_port dd_container_name dd_active_slot dd_write_active_slot
      dd_stop_container dd_upstream_port dd_switch_upstream dd_ready_state dd_restore_old_upstream dd_abort_deploy dd_fail
      dd_public_version dd_version_identity dd_switch_and_verify dd_verify_public_entry
-     dd_upstream_servers dd_single_slot_port dd_slot_identity dd_slot_has_port dd_wait_public_identity
+     dd_upstream_servers dd_single_slot_port dd_slot_identity dd_slot_has_port dd_wait_public_identity dd_wait_ready_identity
      dd_slot_can_retire dd_remove_inactive_slot"
 # 引擎按**自身所在目录**解析 upstream 端口判定脚本（scripts/ops/…）；
 # 本门把函数抽到 $TMP/lib.sh 里 source ⇒ 解析到 $TMP/ops/ ⇒ 把**真脚本**放那。
