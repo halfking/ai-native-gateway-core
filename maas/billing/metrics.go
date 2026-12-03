@@ -1,6 +1,7 @@
 package billing
 
 // 2026-11-29 P1 Task 5: 分层计费 Prometheus 监控指标（billing-next-steps 任务 5）。
+// 2026-12-03 L310+1: 窗口配额监控指标（billing_window_quota_*）。
 //
 // 本模块提供以下指标：
 //   1. billing_config_cache_hits_total{layer="l1|l2|l3"} - 缓存命中计数
@@ -10,12 +11,15 @@ package billing
 //   5. billing_pack_total_remaining{tenant_id} - 增值包总剩余量
 //   6. billing_config_load_duration_seconds{layer} - 配置加载耗时
 //   7. billing_usage_record_errors_total{mode} - 使用量记录失败计数
+//   8. billing_window_quota_usage_ratio{tenant_id,window,overage_policy} - 窗口配额使用率 (0.0-1.0)
+//   9. billing_window_quota_remaining_tokens{tenant_id,window,overage_policy} - 窗口配额剩余量
 //
 // 使用方式：
 //   - Loader/Cache 在每次查询时调用 RecordCacheHit/Miss
 //   - QuotaManager 在 RecordUsage 时调用 ObserveQuotaUsage
 //   - PackManager 在扣减时调用 ObservePackUsage
 //   - 定期（如每分钟）调用 CollectQuotaMetrics 更新 gauge
+//   - 定期（如每分钟）调用 CollectWindowQuotaMetrics 更新窗口配额 gauge
 
 import (
 	"context"
@@ -69,6 +73,26 @@ var (
 			Help: "Total remaining tokens across all active booster packs",
 		},
 		[]string{"tenant_id"},
+	)
+
+	// ★ 2026-12-03 L310: 窗口配额使用率 gauge（需要定期更新）
+	// 用途：监控租户在各个时间窗口（5小时/周/月）的配额使用情况
+	// 标签：tenant_id, window(five_hour|weekly|monthly), overage_policy(bill|warn|block)
+	windowQuotaUsageRatio = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Name: "billing_window_quota_usage_ratio",
+			Help: "Window quota usage ratio (0.0-1.0) for token_plan tenants by window type",
+		},
+		[]string{"tenant_id", "window", "overage_policy"},
+	)
+
+	// 窗口配额剩余量 gauge
+	windowQuotaRemainingTokens = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Name: "billing_window_quota_remaining_tokens",
+			Help: "Remaining window quota tokens for token_plan tenants by window type",
+		},
+		[]string{"tenant_id", "window", "overage_policy"},
 	)
 
 	// 配置加载耗时直方图
@@ -195,6 +219,39 @@ func ObservePackRemaining(tenantID string, remaining int64) {
 	packTotalRemaining.WithLabelValues(tenantID).Set(float64(remaining))
 }
 
+// ObserveWindowQuotaUsage 更新窗口配额使用率和剩余量 gauge（由定期采集器调用）。
+// ★ 2026-12-03 L310: 窗口配额监控指标
+//
+// 参数：
+//   - tenantID: 租户ID
+//   - window: 窗口类型 "five_hour", "weekly", "monthly"
+//   - overagePolicy: 超额策略 "bill", "warn", "block"
+//   - used: 已使用配额
+//   - limit: 配额上限
+//
+// 用途：Grafana 告警规则可基于此指标配置"租户接近窗口限额"告警。
+func ObserveWindowQuotaUsage(tenantID, window, overagePolicy string, used, limit int64) {
+	if limit <= 0 {
+		// 未配置限额或不限，使用率为0（避免除零）
+		windowQuotaUsageRatio.WithLabelValues(tenantID, window, overagePolicy).Set(0)
+		windowQuotaRemainingTokens.WithLabelValues(tenantID, window, overagePolicy).Set(0)
+		return
+	}
+
+	ratio := float64(used) / float64(limit)
+	if ratio > 1.0 {
+		ratio = 1.0 // 超额时截断为1.0
+	}
+
+	remaining := limit - used
+	if remaining < 0 {
+		remaining = 0
+	}
+
+	windowQuotaUsageRatio.WithLabelValues(tenantID, window, overagePolicy).Set(ratio)
+	windowQuotaRemainingTokens.WithLabelValues(tenantID, window, overagePolicy).Set(float64(remaining))
+}
+
 // CollectQuotaMetrics 定期采集配额指标（由定时任务调用，如每分钟）。
 //
 // 参数：
@@ -260,5 +317,66 @@ func CollectPackMetrics(ctx context.Context, packManager PackManager, tenantIDs 
 		}
 
 		ObservePackRemaining(tenantID, remaining)
+	}
+}
+
+// CollectWindowQuotaMetrics 定期采集窗口配额指标（由定时任务调用）。
+// ★ 2026-12-03 L310: 窗口配额监控采集器
+//
+// 参数：
+//   - windowQuotaReader: 窗口配额读取器（实现 WindowQuotaReader 接口）
+//   - tenantWindows: 租户窗口配置列表，每项包含租户ID、窗口类型和配置
+//
+// 用途：每分钟调用一次，更新所有token_plan租户的窗口配额使用率指标。
+//
+// 注意：
+//   - 只采集已配置window_quotas的租户
+//   - 对每个租户的每个配置的窗口类型调用GetUsage
+//   - 失败时记录warn日志但不中断其他租户的采集
+//
+// 使用示例：
+//   tenantWindows := []TenantWindowSpec{
+//     {TenantID: "tenant1", Window: WindowFiveHour, Spec: &WindowSpec{LimitCredits: 1000, OveragePolicy: "block"}},
+//   }
+//   CollectWindowQuotaMetrics(ctx, stack.Windows, tenantWindows)
+type TenantWindowSpec struct {
+	TenantID string
+	Window   WindowKind
+	Spec     *WindowSpec
+}
+
+func CollectWindowQuotaMetrics(ctx context.Context, windowQuotaReader WindowQuotaReader, tenantWindows []TenantWindowSpec) {
+	if windowQuotaReader == nil {
+		return
+	}
+
+	now := time.Now()
+
+	for _, tw := range tenantWindows {
+		if tw.Spec == nil {
+			continue
+		}
+
+		// 计算当前窗口的时间范围
+		period := WindowPeriod(tw.Window, now)
+
+		// 获取当前窗口用量
+		usage, err := windowQuotaReader.GetWindowUsage(ctx, tw.TenantID, tw.Window, period)
+		if err != nil {
+			slog.Warn("billing metrics: failed to collect window quota usage",
+				"tenant_id", tw.TenantID,
+				"window", tw.Window,
+				"error", err)
+			continue
+		}
+
+		// 更新指标
+		ObserveWindowQuotaUsage(
+			tw.TenantID,
+			string(tw.Window),
+			tw.Spec.OveragePolicy,
+			usage,
+			tw.Spec.LimitCredits,
+		)
 	}
 }
