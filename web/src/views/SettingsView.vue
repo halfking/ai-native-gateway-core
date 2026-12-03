@@ -4,7 +4,7 @@ import { ref, computed, onMounted, watch } from 'vue'
 import {
   listSettings,
   getSetting,
-  updateSetting,
+  updateSpecSetting,
   rollbackSetting,
   getBasicConfig,
   type SettingItem,
@@ -72,7 +72,7 @@ function categoryLabel(category: string): string {
 }
 
 // ② 基础设置面板：GET /api/admin/basic-config 的分组聚合展示，
-//    保存仍走既有 updateSetting 通道（校验+审计+热应用不复制）。
+//    保存仍走既有 updateSpecSetting 通道（校验+审计+热应用不复制）。
 const showBasicConfig = ref(false)
 const basicConfig = ref<BasicConfigResp | null>(null)
 const basicLoading = ref(false)
@@ -134,7 +134,7 @@ async function saveBasicSetting(entry: BasicSettingEntry) {
   basicSavingKey.value = entry.key
   error.value = null
   try {
-    await updateSetting(entry.key, { value: parsed })
+    await updateSpecSetting(entry.key, { value: parsed })
     // 重拉面板拿到新 source/value；同时刷新左侧列表的现值列。
     await Promise.all([loadBasicConfig(), loadList()])
   } catch (e: any) {
@@ -364,7 +364,7 @@ async function save() {
       parsed = JSON.parse(editBuffer.value)
     }
 
-    await updateSetting(selectedKey.value, { value: parsed })
+    await updateSpecSetting(selectedKey.value, { value: parsed })
     await loadList()
     await selectKey(selectedKey.value)
     // 时区轮（2026-11-20）：保存 system.timezone 后即时刷新全局时区状态，
