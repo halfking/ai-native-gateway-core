@@ -818,6 +818,11 @@ def commit_claim_only(root, ledger_rel, message, branch='main'):
     for ln in st.stdout.splitlines():
         if not ln.strip():
             continue
+        # ★ ★★ **★ 而【未跟踪文件（`??`）不算脏】★★（★ L307 轮补 ★）
+        #   ★ 未跟踪文件不会被 `git commit` 带上（★ 只有 `M`／`A` 会被带上 ★）★
+        #   ★ ⇒ ★ ⇒ **只守【已修改】与【已暂存】**、★ 不守未跟踪 ★★
+        if ln.startswith('??'):
+            continue
         # ★ ★★ **★ 而【声明册自己的改动】不算脏 ★★（★ 那正是本函数要提交的 ★）
         path = ln[3:].strip().strip('"')
         if path == ledger_rel:
