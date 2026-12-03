@@ -1934,3 +1934,93 @@ requestarchive,rewrite,routemount,smartretry}` `pool/scheduler` `security/multil
 ★ **教训**：本轮我先手工读日期表做分类，再手工加总——**两次手算都出了错**
 （第一次漏了 3 个日期档位、第二次重复计数）。**涉及计数的结论必须用命令产出并复核**，
 不能依赖对输出的人工转录。
+
+---
+
+## 业务逻辑与领域模型扫描（2026-12-04 10:5x）——第 12 个治理维度
+
+补齐 12 维中最后一个未覆盖维度。入口：本会话顺带发现**同一条业务规则（租户隔离）有两套实现**，
+遂量化。
+
+### 一、🔴 租户隔离：一条关键业务规则，**至少 4 套实现**
+
+| 实现 | 调用数 | 位置 |
+|---|---|---|
+| `GetTenantID(r)` + `IsSuperAdminOrLegacy(r)` | 162 + 107 | `admin/context.go:60,75` |
+| `EffectiveTenantID(r)` | 21 | `admin/context.go:92` |
+| `EffectiveTenantIDAll(r)` | 未测 | `admin/context.go:101` |
+| **直接读 URL** `r.URL.Query().Get("tenant_id")` | **36 处生产点** | 散落各 handler |
+| `GetTenantIDFromContext(ctx)` | 未测 | `domains/session/middleware.go:61` |
+
+⇒ 同一个「本次请求属于哪个租户」的判定，有 4 套以上写法；**36 处绕过全部中央 helper**。
+
+### 二、🔴 根因：租户隔离靠**约定**而非**构造**
+
+`wrapAdmin` = `admin.AdminMiddleware`（`cmd/gateway/main_admin_wrappers.go:26-30`）。
+**实读 `admin/auth.go` 的 `AdminMiddleware` 函数体**，它做的是：
+
+- token 提取（Bearer header / cookie / `?token=`）
+- JWT 校验（`identity.Verify` + 多签发者解析）
+- 密码变更撤销（`authRevocationProbe`）
+- `MustChangePassword` 强制
+- **填充 `AuthContext{UserID, TenantID, Username, Role, Roles}`**
+
+★ **它不强制租户范围**——`AuthContext` 里的 `TenantID` 只是**提供**给 handler，
+**用不用、怎么用，是每个 handler 自己负责**。
+
+⇒ 这是典型的「业务规则靠约定执行」：新增一个 handler 时，**作者必须自己记得**做租户过滤。
+漏了不会编译失败、不会有测试变红、不会有 lint 报错——**只能在代码评审时靠人眼发现**。
+这与 Goal 的「Enforceable Architecture」直接冲突。
+
+### 三、已实读核实的 3 个点（含 1 个启发式假阳性）
+
+**★ 重要：我先写的自动分类启发式（检查所在函数体内是否出现守卫函数名）产生了假阳性**，
+因此**不能**用它上报漏洞。逐点实读结果：
+
+| 位置 | 启发式判定 | **实读结论** |
+|---|---|---|
+| `admin/session_state_handlers.go:61` `handleListSessions` | 有 helper | ✅ **安全**：`:66-68` `if !IsSuperAdminOrLegacy(r) { tenantID = GetTenantID(r) }` 强制覆盖 + `:100` 逐条兜底过滤 |
+| `admin/orgs.go:176` `listOrgs` | **★ 无可见校验** | ✅ **安全（假阳性）**：守卫在**调用方** `handleOrgs`（`orgs.go:96-99`）——`if auth := GetAuthContext(r); auth != nil && auth.Role != "super_admin" && auth.Role != "admin_key" { 403 }`。仅超管可达 |
+| `admin/cache_metrics_handler.go:50` `handleSummary` | ★ 无可见校验 | ⚠️ **确证缺口**（见下） |
+
+### 四、⚠️ 确证的一处租户隔离缺口：`/api/admin/cache-metrics/*`
+
+**证据链**（全部实读）：
+
+1. 路由注册：`admin/cache_metrics_handler.go:23-26` — `RegisterRoutes(mux, adminWrap)`，
+   `mux.HandleFunc("/api/admin/cache-metrics/summary", adminWrap(h.handleSummary))`；
+   `cmd/gateway/main.go:8281-8282` 传入 `wrapAdmin`（= `AdminMiddleware`）。
+   ⇒ **唯一包装是 `AdminMiddleware`，而它只认证不授权**（见二）。
+2. `handleSummary`（`:50`）函数体**无角色检查**。
+3. `tenantID := r.URL.Query().Get("tenant_id")`（`:51`）——URL 直读。
+4. 查询构造（`:70-79`）：`WHERE recorded_at >= $1`，**仅当 `tenantID != ""` 才追加**
+   `AND tenant_id = $2`。
+5. 文档注释自述 `tenant_id (optional): filter by tenant`（`:31`）。
+
+⇒ **任何已认证用户（含 `tenant_admin`）**：
+- 省略 `tenant_id` ⇒ 得到**跨全部租户**的聚合缓存指标；
+- 传他租户 ID ⇒ 得到**该特定租户**的缓存指标。
+
+**严重度评估：低**。泄露的是运维聚合指标（hits / misses / tokens_saved / hit_rate），
+不含 PII、凭据或请求内容。但它是一处**真实的跨租户信息暴露**，且成因正是「租户隔离靠约定」。
+
+**同族的 `handleTimeline`（`:170`）在启发式里同样标为「无可见校验」，本轮未实读，不做断言。**
+
+### 五、结论
+
+1. **架构发现（事实）**：租户隔离这一关键业务规则有 4+ 套实现、36 处绕过中央 helper，
+   且**执行靠约定而非构造**——`AdminMiddleware` 只提供 `TenantID`，不强制范围。
+2. **确证缺口 1 处（事实）**：`/api/admin/cache-metrics/*` 的 `handleSummary`。
+3. **不能断言的部分**：启发式标出的 13 处「无可见校验」中，已实读 3 处，
+   **其中 1 处是假阳性**（守卫在调用方）。⇒ 其余 10 处**需逐点实读「调用方 + 中间件」**
+   才能定性，**本轮不做任何漏洞断言**。
+
+### 六、待确认项 23
+
+23. **租户隔离收敛为构造性约束**——把「handler 拿到的租户范围」从 handler 各自负责，
+    改为由中间件注入且不可绕过（例如：非超管请求直接改写/移除 `tenant_id` 查询参数，
+    或注入一个只能取本租户的 accessor）。这是**架构变更**，需拍板；
+    收益是消除「新增 handler 忘记过滤 ⇒ 静默跨租户泄露」这一类缺陷的**根因**，
+    而不只是修掉已发现的 1 处。
+    ★ 注意与已登记的 `TestSessionList_NoURLTenantID` 假绿守卫（待确认项 15）**同源**——
+    两者都是「租户隔离靠约定」的不同表现，建议**合并拍板**。
