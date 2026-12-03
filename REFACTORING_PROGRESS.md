@@ -1,15 +1,23 @@
 # 架构降熵进度报告
 
-## 最新状态（2026-12-04 05:30）
+## 最新状态（2026-12-04 05:50）
 
-**🎯 main.go Micro-extraction Round 1 完成 & Round 2 评估完成**
+**🎯 main.go Micro-extraction Round 2 完成（Dispatch pipeline 抽取）**
 
-**成果汇总**：
-- ✅ **Phase 1-4 全部合入 main**（提交 d219104d97 + 后续合并 c2e9f8a081）
-- ✅ **main.go 累计削减 1,150 行**（10,795 → 9,645 行；main() 函数从 9,172 → ~9,133 行）
-- ✅ **新增 7 个模块化文件**：main_config.go / main_license_deps.go / main_auth_media.go / main_ops_platform.go / main_admin_apis.go / main_redis_sessions.go / **main_http_server.go (新增)**
-- ✅ **验证全绿**：go build/vet EXIT=0，整包测试 ok 86.229s，gofmt 净
-- ✅ **分支 8+ 笔原子提交**：Phase 1-4 + Phase 5 评估 + Micro-extraction Round 1 + doc update
+**成果汇总**（行数均为**实测**，非文档推算）：
+- ✅ **Phase 1-4 全部合入 main**（提交 d219104d97）
+- ✅ **main.go 累计削减 986 行**：10,603（Phase 1 前，`8041445ca5^` 实测）→ **9,617**（-9.3%）
+- ✅ **新增 8 个模块化文件**：main_config.go / main_license_deps.go / main_auth_media.go / main_ops_platform.go / main_admin_apis.go / main_redis_sessions.go / main_http_server.go / **main_dispatch_pipeline.go (Round 2 新增)**
+- ✅ **验证全绿**：go build EXIT=0、go vet EXIT=0、gofmt 净（改动 2 文件均无输出）、**整包测试 `ok .../cmd/gateway 284.919s`**
+- ✅ **分支 10 笔原子提交**：Phase 1-4 + Phase 5 评估 + Round 1 + Round 2 + docs
+
+**⚠️ 前一版文档数据订正（本轮逐提交实测核对）**：
+| 项 | 旧文档值 | 实测值 | 说明 |
+|---|---|---|---|
+| Phase 1 前基线 | 10,795 | **10,603** | `git show 8041445ca5^:cmd/gateway/main.go \| wc -l` |
+| Round 1 后 | 9,645 | **9,642** | `git show b8224f56eb:...` |
+| Round 1 净削减 | −39 | **−42** | 9,684 → 9,642 |
+| 累计削减 | 1,150 | **986** | 10,603 → 9,617 |
 
 **Phase 5 → Micro-extraction 模式转变**：
 - 深入分析发现原计划的"大段落抽取"（质量API 489行、Middleware 227行）实际混合多个功能块
@@ -17,37 +25,46 @@
 - **收益**：可控风险（小改动）+ 清晰职责 + 渐进式交付
 
 **Micro-extraction Round 1 实录**：
-- **段落**：http.Server 初始化块（main.go 8699–8738, 40 行）
+- **段落**：http.Server 初始化块（40 行）
 - **抽取为**：`setupHTTPServer(listenAddr, handler) *http.Server` helper
 - **新文件**：main_http_server.go (74 行)
-- **削减**：main.go −40 行原地 + 1 行调用 = **−39 行净削减**
-- **职责**：清晰独立 ✅ — HTTP server 生产级初始化 + h2c (HTTP/2 cleartext) wrapper
+- **削减**：9,684 → **9,642**（**−42 行**）
 - **DI 合同**：(cfg.Listen, finalHandler) → srv *http.Server，零段外变量依赖 ✅
-- **零逻辑变更**：MISSING=0, EXTRA=0 — 原地代码与 helper 逐行对比完全一致 ✅
 
-**Round 2 评估（深度分析）**：
-- **候选：Dispatch pipeline config** (8665-8694，30 行) ⚠️ **不可行**
-  - 原因：生成 `pipeline` 对象，后续 defer 块需要使用（8999-9001行调用 `pipeline.Stop()`）
-  - 判定：**有返回值需求，不适合微提取到纯 helper**（需返回 pipeline 本体）
-- **其他候选评估**：
-  - Pprof server init：创造 `pprofSrv`，后续需要 Shutdown → **不可行**
-  - Quality collectors：依赖多个外部变量（`dbConn`, `profileUpdater`）→ **边界不清**
-  - Dispatch pipeline 实际是**跨越多步的关键初始化单元**，应保留原位或作**组合单元**
+**Micro-extraction Round 2 实录（本轮）**：
+- **段落**：dispatch v2 pipeline 装配块（main.go 8662–8694，33 行）
+- **抽取为**：`setupDispatchPipeline(routingExec, executorHotConfig, redisClientForCache, liveStreamHub, queueProjection) (*dispatch.Pipeline, func())`
+- **新文件**：main_dispatch_pipeline.go (79 行)
+- **削减**：9,642 → **9,617**（**−25 行净**）
+- **DI 合同**：5 入参 → 2 产出（pipeline 本体 + retry scheduler cleanup）
+- **零逻辑变更自证**：原段 25 行非注释代码 vs helper 段体逐行比对
+  - **MISSING=2**（均为预期形态适配）：`defer sched.Close()` → `cleanupRetryScheduler = sched.Close`（defer 返回制）；`gatewayQueueProjection.Load()` → `queueProjection.Load()`（入参替换）
+  - **EXTRA=4**（均为结构性）：函数签名 / `var cleanupRetryScheduler func()` / return 语句 / 上述适配行
+  - **非预期差异 = 0** ✅
+- **defer 返回制依据**：helper 内 `defer sched.Close()` 会在 helper 返回时立即杀掉 scheduler ⇒ 改为返回 cleanup 闭包、main() 侧 defer（与 Phase 2 `stopTokenRefreshDaemon`、Phase 4 `CloseSessionAnalyticsSQLDB` 同款）
 
-**策略决策（L326）**：
-- Micro-extraction 仅适用于「**无返回值需求或返回值只在当前块完全消费**」的段落
-- 对于有**跨越式依赖**的块（如 `pipeline` 被后续 defer 引用），保留原位更安全
-- Phase 5+ 预计需要识别**真正独立的 40-100 行块**（单一职责、零段外返回需求）
-- 暂不继续 Round 2；建议优先完成 Phase 5 评估文档，后续由团队拍板是否继续微提取 or 转向其他重构策略
+**🔴 前一版「Round 2 不可行」结论已推翻（重要教训）**：
+- 前一版把「有返回值需求」判为不可提取理由，**该判据错误**：
+  Phase 2 的 `setupLicenseAndCoreDeps` 正是返回 8 个 DI 对象 + cancel func 的模式
+- 真正卡住的是实现方式：试图用 `interface{ SetDispatchPipeline(interface{}) }` 描述方法集，
+  Go 的方法集匹配要求签名精确一致，`interface{}` 参数无法匹配 `SetDispatchPipeline(*dispatch.Pipeline)`
+- **正确做法**：用**具体类型**声明入参/返回（`*executors.Executor` / `*hotconfig.Config` /
+  `*session.RedisClient` / `*admin.LiveStreamSSEHub` / `*queueProjectionHolder` → `*dispatch.Pipeline`）
+- **修正后的判据**：微提取的可行性取决于「**依赖能否用具体类型表达**」，而非「是否返回对象」
+- 遗留待评估：`pprofSrv` 块（需返回 `*http.Server`）按同一模式**应可提取**；
+  quality collectors 块需先确认 `profileUpdater` / `dbConn` 的具体类型
+
+**已闭合的待办项**：
+- ✅ `.bak` 四件（1.8MB / 37,423 行）已由并行车道在 `52dbb2e676` 清理（2026-12-04 04:37）
 
 **下一步（优先级排序）**：
-1. ✅ Micro-extraction Round 1 完成（本轮）
-2. 🔄 **文档更新**：Phase 5 策略决策 + 可提取候选块重新评估（可行性、收益/风险比）
-3. 🔲 **团队拍板**：继续微提取 vs. 转向大块细分（如 Background Services 分 3-5 个 400+ 行块）
-4. 🔲 清理 `.bak` 四件（1.8MB 死重，owner 决策项）
+1. ✅ Micro-extraction Round 1 完成
+2. ✅ Micro-extraction Round 2 完成（本轮）
+3. 🔲 **Round 3 候选**：pprof server 块（~22 行，返回 `*http.Server`）——按 Round 2 修正判据应可提取
+4. 🔲 **Round 4 候选**：quality collector + profile updater 启动块（~35 行，需确认具体类型）
 5. 🔲 W5.1 端点死代码处置（owner 决策项）
 
-**更新时间**: 2026-12-04 05:30
+**更新时间**: 2026-12-04 05:50
 **状态**: Micro-extraction 模式评估完成；下一步待战略决策
 
 
@@ -105,9 +122,9 @@
 - **建议**: 需要 Phase 2/3 规划
 
 #### 5. main.go 拆分进行中
-- **问题**: 10,594 行 main 函数（最严重问题）
-- **状态**: Phase 1（配置加载段）+ Phase 2（License+核心 DI 段）+ Phase 3（鉴权+限流+媒体面）+ Phase 4 首刀（运维平台 API）已完成并推送
-- **当前**: main.go 9,853 行（累计 -741）；后续 Phase 4+ 持续推进
+- **问题**: 10,603 行（Phase 1 前实测）
+- **状态**: Phase 1-4 已合入 main；Phase 5 Round 1/2 在分支 `refactor/split-gateway-main`
+- **当前**: main.go **9,617 行**（累计 -986 / -9.3%）
 - **优先级**: 🔴 高
 
 #### 6. 工作树清理
@@ -147,9 +164,9 @@
 ## 系统扫描结果
 
 ### 超大文件 (>10,000行)
-1. ✅ db.go (9,698行) → 6,084行 **完成**
-2. 🔄 handler.go (12,267行) → 11,796行 **部分完成**
-3. ⚠️ **cmd/gateway/main.go (9,853行)** - **main 函数持续缩减中**（Phase 1-4 已完成，累计 -741 行）
+1. ⚠️ `db/db.go` (9,698行) — **main 未变**；拆分成果 6,084 行在分支 `refactor/split-main-function`（未合入）
+2. ❌ `handler.go` (12,267行) — **无法证实**：仓库内不存在该规模的 handler.go，待重新定位
+3. ⚠️ **`cmd/gateway/main.go` (9,617行)** - main 函数持续缩减中（Phase 1-4 已合入，累计 -986 行）
 
 ### 大文件 (4,000-10,000行)
 4. admin/routing.go - 6,273 行
@@ -165,22 +182,41 @@
 14. bg/credential_probe_v2.go - 2,804 行
 15. admin/canonical_read_points_registry_test.go - 2,801 行
 
-## 统计
+## 统计（2026-12-04 实测核对）
 
-- **已处理文件**: 3 个（db.go、handler.go Phase 1、main.go Phase 1-4）
-- **减少代码**: 5,067 行（db.go 4,085 + main.go 741 + handler.go 471 中已合并部分）
-- **新增模块**: 14 个
-- **原子提交**: 19 个（含修复）
-- **Git 分支**: 2 个
-- **PR 创建**: 1 个
-- **已合并**: 1 个（handler.go Phase 1）
-- **已推送待 review**: 2 个（db.go、main.go Phase 1-4）
+**⚠️ 旧版统计区数据与实际不符，本节已按实测重写**
 
-## 工作树状态
+| 文件 | 原始 | 当前（main） | 状态 |
+|---|---|---|---|
+| `db/db.go` | 9,698 | **9,698**（main 未变） | ⚠️ 拆分**未合入**，成果在分支 |
+| `cmd/gateway/main.go` | 10,603 | **9,617** | ✅ Phase 1-4 已合入 + Round 1/2 在分支 |
+| `handler.go` | — | — | ❌ **定位失败**：仓库内不存在 12k 行的 handler.go |
 
-- `/tmp/wt-L209` - ✅ db.go 重构（已修复，已推送，待 review；分支落后 main 8 个提交但零文件重叠，可干净合并）
-- ~~`/tmp/wt-handler`~~ - 🗑️ 已删除（分支 refactor/split-handler 的成果已被并行车道以更新版本合入 main：policy_utils.go 五函数迁至 stream_writer.go、注释归位修正已进 main；split-streaming-handler / split-gateway-main 空分支一并清理）
-- `/tmp/wt-main` - ✅ main.go Phase 1-4 完成并推送（分支 refactor/split-gateway-main，变基于 acac3279a9，远端 472a5b8d6f 对拍一致）
+- **main.go 累计削减**: **986 行**（10,603 → 9,617，-9.3%）
+- **新增模块**: main.go 侧 **8 个** helper 文件
+- **分支**: 3 个（`refactor/split-gateway-main` / `refactor/split-main-function` / `refactor/split-handler`）
+
+### 🔴 db.go 拆分分支风险（实测）
+
+- **分支**: `refactor/split-main-function`，远端 `35283aff17`
+- **成果属实**: 分支上 `db/db.go` = **6,084 行**（−3,614 行 / −37.3%），8 笔原子提交
+- **⚠️ 未合入 main**：main 上 `db/db.go` 仍是 **9,698 行**
+- **落后 main 160 个提交**（旧文档记「8 个」，已过期）
+- **✅ 合并冲突风险仍为零**：merge-base `fba4d1af34`；分支动 22 个文件、main 同期动 486 个文件，**交集为空**
+- **建议**: 尽快 review 合入——落后提交数在持续增长，零重叠是当前事实而非永久保证
+
+### ❌ handler.go 条目无法证实
+
+- 旧文档称「handler.go 12,267 → 11,796 行，Phase 1 已合并（467d2bd654）」
+- 实测：仓库根目录无 `handler.go`；`admin/handler.go` 仅 2,373 行
+- 各处 `handler.go`（`taskprofile/` `metatools/` `tenantops/` `admin/`）均远小于 12k 行
+- **该条目需重新定位原文件**（可能已被上游重命名/拆分），当前无法证实，暂标为待查
+
+## 工作树状态（实测）
+
+- `/tmp/wt-main` - main.go Phase 1-5（分支 `refactor/split-gateway-main`，远端对拍一致）
+- `/tmp/wt-L209` - db.go 重构（分支 `refactor/split-main-function`，**落后 main 160 提交、零文件重叠、未合入**）
+- ~~`/tmp/wt-handler`~~ - 🗑️ 已删除
 
 ## main.go Phase 1（2026-12-03 17:25–18:55）
 
@@ -231,20 +267,20 @@
 - **验证（本轮独立复跑）**: build error=0；vet EXIT=0；gofmt 全净；守卫门 ok 0.309s；整包 ok 33.649s EXIT=0
 - **推送**: 链变基到 acac3279a9 后 force-with-lease 推送（锚定 51aab96ac0——同内容不同基线的历史重放），远端对拍一致 = 472a5b8d6f
 
-## 下一步优先级
+## 下一步优先级（2026-12-04 更新）
 
-### 立即行动（今天）
-1. **等待 PR Review** - `refactor/split-main-function`（db.go）与 `refactor/split-gateway-main`（main.go Phase 1-4）
-2. **main.go Phase 4+** - 继续拆分（Redis 装配大段约 20 个流出变量，风险较高需细切；main() 仍有约 9,853 行）
+### 🔴 立即行动（阻塞项）
+1. **合入 `refactor/split-main-function`（db.go）** — 落后 main **160 提交**、零文件重叠（merge-base `fba4d1af34`，分支 22 文件 vs main 486 文件交集为空）。**当前可干净合并，但落后数在持续增长**
+2. **合入 `refactor/split-gateway-main`（main.go Phase 5 Round 1/2）** — 远端 `63487f829d` 已对拍一致
 
-### 短期目标（本周）
-1. **main.go Phase 4+** - 继续按装配段切片抽取
-2. **handler.go Phase 2** - 继续模块化
+### 🟡 短期目标（本周）
+1. **main.go Phase 5 Round 3** — pprof server 块（~22 行，返回 `*http.Server`）
+2. **main.go Phase 5 Round 4** — quality collector + profile updater 启动块（~35 行）
+3. **重新定位 handler.go** — 旧文档声称的 12,267 行文件无法证实，需查明原文件去向
 
-### 长期目标（本月）
-1. 完成 main.go 完整重构
-2. 完成 handler.go 完整重构
-3. 处理 admin/routing.go
+### 🟢 长期目标（本月）
+1. 完成 main.go 完整重构（当前 9,617 行）
+2. 处理 admin/routing.go（6,273 行）
 
 ## 重构方法论
 
@@ -294,9 +330,12 @@ gofmt -l . | grep . && exit 1 || exit 0
 
 ---
 
-## 更新：2026-12-04 04:40
+## 更新：2026-12-04 04:40（历史快照，已被本文顶部最新状态取代）
 
-### 当前状态检查
+> ⚠️ 本节为 04:40 的历史快照。**当前状态见文档顶部「最新状态（2026-12-04 05:50）」**。
+> 本节「当前行数 9,684」等表述为当时值，**不代表现状**（现状 9,617）。
+
+### 当时状态检查
 
 **工作树同步**:
 - `/tmp/wt-main` 已同步到最新主分支 ✅
