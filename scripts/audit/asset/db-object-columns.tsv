@@ -4,8 +4,8 @@
 # ★ 这层事实此前**不存在** ⇒ ⇒ 「列没了 ⇒ 索引被 PG 级联删掉」在仓内不可见
 # ★   ⇒ ⇒ 假缺口的第三种来源一直躺着（★ idx_sessions_last_full_at 实测命中）
 # ★ scope=expected-index-key-columns
-# ★ bundled_at=2026-12-03T05:02:34+00:00
-# ★ 211 rows=14652 sha256=2369c02df9a51bf01471ae19183c2a16679d54fb79e3655cefd028d9fb9ff62b collected_at=2026-12-03T05:01:08+00:00 | 252 rows=14329 sha256=38a8332072c18d9d518c2ee17872f040b0d925bba74b8195c71a3dc980622191 collected_at=2026-12-03T05:01:08+00:00 | fresh rows=1128 sha256=1e565bced7df370d8439e25b56a8686d24b4454159934cf13c594e6f976733c2 collected_at=unknown | local rows=10019 sha256=a66794b667d487a6a1de4163d3a2cd82f4699e1beca7900ffa852ac7cfc270c2 collected_at=unknown
+# ★ bundled_at=2026-12-03T19:58:04+00:00
+# ★ 211 rows=14652 sha256=2369c02df9a51bf01471ae19183c2a16679d54fb79e3655cefd028d9fb9ff62b collected_at=2026-12-03T05:01:08+00:00 | 252 rows=14329 sha256=38a8332072c18d9d518c2ee17872f040b0d925bba74b8195c71a3dc980622191 collected_at=2026-12-03T05:01:08+00:00 | fresh rows=1150 sha256=ca8e748eabdf56db1d72aed3c54217fff994c53387e6609ebc06e0b5c1ade8e0 collected_at=2026-12-03T19:56:38+00:00 | local rows=10019 sha256=a66794b667d487a6a1de4163d3a2cd82f4699e1beca7900ffa852ac7cfc270c2 collected_at=2026-11-28T17:13:37+00:00
 local	columnar_internal	chunk	attr_num
 local	columnar_internal	chunk	chunk_group_num
 local	columnar_internal	chunk	exists_stream_length
@@ -10037,6 +10037,9 @@ fresh	public	analysis_events	occurred_at
 fresh	public	analysis_events	session_id
 fresh	public	analysis_events	tenant_id
 fresh	public	analysis_events	type
+fresh	public	api_key_billing_map	billing_config_id
+fresh	public	api_key_billing_map	last_used_at
+fresh	public	api_key_billing_map	request_count_1h
 fresh	public	api_key_concurrency_minute	api_key_id
 fresh	public	api_key_concurrency_minute	minute_ts
 fresh	public	api_keys	team_id
@@ -10103,9 +10106,14 @@ fresh	public	auto_route_selections_hot	request_id
 fresh	public	auto_route_selections_hot	session_id
 fresh	public	auto_route_selections_hot	task_type
 fresh	public	auto_route_selections_hot	ts
+fresh	public	billing_configs	billing_mode
+fresh	public	billing_configs	preload_hint
+fresh	public	billing_configs	tenant_id
 fresh	public	billing_orders	created_at
 fresh	public	billing_orders	status
 fresh	public	billing_orders	tenant_id
+fresh	public	billing_plans	is_active
+fresh	public	billing_plans	plan_name
 fresh	public	billing_precheck_log	created_at
 fresh	public	billing_precheck_log	decision
 fresh	public	billing_precheck_log	tenant_id
@@ -10114,6 +10122,9 @@ fresh	public	billing_retry_queue	next_retry_at
 fresh	public	billing_retry_queue	request_id
 fresh	public	billing_retry_queue	status
 fresh	public	billing_retry_queue	tenant_id
+fresh	public	booster_packs	expires_at
+fresh	public	booster_packs	status
+fresh	public	booster_packs	tenant_id
 fresh	public	cache_metrics	cache_layer
 fresh	public	cache_metrics	event_type
 fresh	public	cache_metrics	recorded_at
@@ -10138,6 +10149,10 @@ fresh	public	capture_messages	batch_id
 fresh	public	capture_messages	sequence_no
 fresh	public	capture_messages	source_conversation_id
 fresh	public	capture_messages	tenant_id
+fresh	public	casdoor_org_mapping	local_org_code
+fresh	public	casdoor_org_mapping	mapping_key
+fresh	public	casdoor_org_mapping	source_type
+fresh	public	casdoor_org_mapping	tenant_id
 fresh	public	client_behavior_events	event_time
 fresh	public	client_behavior_events	event_type
 fresh	public	client_behavior_events	identity_hash
@@ -10454,6 +10469,10 @@ fresh	public	orchestration_runtime_instances	tenant_id
 fresh	public	org_credit_wallets	tenant_id
 fresh	public	org_model_policies	canonical_name
 fresh	public	org_model_policies	org_id
+fresh	public	organizations	hierarchy_level
+fresh	public	organizations	is_default
+fresh	public	organizations	parent_org_id
+fresh	public	organizations	path
 fresh	public	organizations	tenant_id
 fresh	public	outbox_events	next_retry_at
 fresh	public	outbox_events	status
@@ -10653,6 +10672,8 @@ fresh	public	request_wal	status
 fresh	public	request_wal	tenant_id
 fresh	public	request_wal_hot	created_at
 fresh	public	request_wal_hot	tenant_id
+fresh	public	resellers	created_at
+fresh	public	resellers	status
 fresh	public	response_format_anomalies	anomaly_type
 fresh	public	response_format_anomalies	client_model
 fresh	public	response_format_anomalies	detected_at
@@ -10970,6 +10991,7 @@ fresh	public	session_turns_probe_hot	origin_stage
 fresh	public	session_turns_probe_hot	tenant_id
 fresh	public	session_turns_probe_hot	ts
 fresh	public	sessions	agent_role
+fresh	public	sessions	auto_title
 fresh	public	sessions	created_at
 fresh	public	sessions	is_probe
 fresh	public	sessions	parent_session_id
