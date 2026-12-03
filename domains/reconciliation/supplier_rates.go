@@ -247,10 +247,10 @@ func supplierAmount(terms SupplierTerms, use UsageEvidence) *string {
 
 // projectSupplierEstimate runs after a transport or usage event while its attempt row is locked.
 func projectSupplierEstimate(ctx context.Context, tx pgx.Tx, attemptID string) error {
-	var snapshot []byte
+	var contract, snapshot []byte
 	var quantity UsageEvidence
-	err := tx.QueryRow(ctx, `SELECT COALESCE(a.rate_snapshot->'supplier_contract', applicable.document),
-		a.input_tokens, a.output_tokens, a.cache_read_tokens, a.cache_write_tokens,
+	err := tx.QueryRow(ctx, `SELECT COALESCE(a.rate_snapshot->'supplier_contract', applicable.document), a.rate_snapshot,
+		a.input_tokens, a.output_tokens, a.cache_read_tokens, a.cache_write_tokens, COALESCE(a.usage_source, ''),
 		a.audio_input_duration_us, a.audio_billed_duration_us, a.audio_output_duration_us, a.generated_images, a.video_output_duration_us
 		FROM public.provider_call_attempts a
 		LEFT JOIN LATERAL (
@@ -267,17 +267,29 @@ func projectSupplierEstimate(ctx context.Context, tx pgx.Tx, attemptID string) e
 		) applicable ON true
 		WHERE a.attempt_id=$1 AND a.delivery='sent' AND a.sent_at IS NOT NULL
 		  AND a.provider_id IS NOT NULL AND a.credential_id IS NOT NULL AND NULLIF(a.model,'') IS NOT NULL`,
-		attemptID).Scan(&snapshot, &quantity.InputTokens, &quantity.OutputTokens, &quantity.CacheReadTokens, &quantity.CacheWriteTokens,
+		attemptID).Scan(&contract, &snapshot, &quantity.InputTokens, &quantity.OutputTokens, &quantity.CacheReadTokens, &quantity.CacheWriteTokens, &quantity.Source,
 		&quantity.Media.AudioInputDurationUS, &quantity.Media.AudioBilledDurationUS, &quantity.Media.AudioOutputDurationUS,
 		&quantity.Media.GeneratedImages, &quantity.Media.VideoOutputDurationUS)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && len(snapshot) == 0 {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
+	if len(contract) == 0 {
+		amount, currency, ok := routingReferenceAmount(quantity, snapshot)
+		if !ok {
+			return nil
+		}
+		_, err = tx.Exec(ctx, `UPDATE public.provider_call_attempts
+			SET estimated_amount=$2::numeric, estimated_currency=$3,
+			    rate_snapshot=rate_snapshot || '{"routing_reference_estimated":true}'::jsonb
+			WHERE attempt_id=$1`, attemptID, amount, currency)
+		return err
+	}
+
 	var rate SupplierRateInput
-	if err := json.Unmarshal(snapshot, &rate); err != nil {
+	if err := json.Unmarshal(contract, &rate); err != nil {
 		return err
 	}
 	rate, err = normalizeSupplierRate(rate)
@@ -286,8 +298,24 @@ func projectSupplierEstimate(ctx context.Context, tx pgx.Tx, attemptID string) e
 	}
 	amount := supplierAmount(rate.Terms, quantity)
 	_, err = tx.Exec(ctx, `UPDATE public.provider_call_attempts
-		SET rate_snapshot=COALESCE(rate_snapshot,'{}'::jsonb) || jsonb_build_object('supplier_contract',$2::jsonb),
+		SET rate_snapshot=(COALESCE(rate_snapshot,'{}'::jsonb) - 'routing_reference_estimated') || jsonb_build_object('supplier_contract',$2::jsonb),
 		    estimated_amount=$3::numeric, estimated_currency=CASE WHEN $3::numeric IS NOT NULL THEN $4::text END
-		WHERE attempt_id=$1`, attemptID, string(snapshot), amount, rate.Currency)
+		WHERE attempt_id=$1`, attemptID, string(contract), amount, rate.Currency)
 	return err
+}
+
+// routingReferenceAmount uses the prices captured at send time for a metered
+// attempt when no applicable supplier contract is available.
+func routingReferenceAmount(usage UsageEvidence, snapshot []byte) (string, string, bool) {
+	var rates map[string]any
+	if len(snapshot) == 0 || json.Unmarshal(snapshot, &rates) != nil || rates["source"] != "routing_reference" {
+		return "", "", false
+	}
+	mode, _ := rates["billing_mode"].(string)
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "per_token", "token", "api", "pay_as_you_go":
+		return EstimateAmount(usage, rates)
+	default:
+		return "", "", false
+	}
 }

@@ -43,6 +43,38 @@ func defaultGoalRetryPolicy() GoalRetryPolicy {
 	}
 }
 
+// TransientChatRetryPolicy 是普通流式 chat（非 Goal 会话）的**内建保守瞬态
+// 重试档**（2026-12-03 211 在役取证轮交付）。
+//
+// 背景：goal retry 循环此前只对 Goal 会话启用（goalRetryActive 门），普通
+// 流式请求遇上游瞬态失败（429 候选全耗尽 / 上游 200 后 0-chunk 断流——
+// executor 已判 retryable=true）时，恢复通道为零：候选间 failover 耗尽后
+// 终态错误直接抛给客户端（在役实录：goal_retry_exhausted 6 次、
+// "all 5 candidates failed: 429"）。mux 层 streamretry 包装器因 pre-stream
+// keepalive 已把 200 + SSE 注释 commit（errorRecorder.committed=true）而
+// 对流式请求不触发，也救不了这一层。
+//
+// 语义合同：
+//   - 只吃 isRetriableError 判真的瞬态类（network/timeout/upstream_down/
+//     rate_limit/concurrent/circuit_open/model_not_found）；4xx 永久类照旧
+//     立即呈现，不消耗退避预算；
+//   - retryWriter.wrote（语义首帧已上线）后重试照旧被压制
+//     （goal_retry_suppressed_after_stream_commit）——keepalive 注释不算
+//     语义帧，是 retryCommitWriter 刻意不覆盖的形态；
+//   - 有界：≤2 次、总预算 ≤40s（客户端典型读超时 50-60s 之内）；
+//   - 不读租户设置、不受 cost_mode 影响——它是网关的基础恢复能力，
+//     与 Goal 会话的租户可调策略是两回事。
+func TransientChatRetryPolicy() GoalRetryPolicy {
+	return GoalRetryPolicy{
+		CostMode:     "transient",
+		Enabled:      true,
+		MaxRetries:   2,
+		TotalTimeout: 40 * time.Second,
+		BaseDelay:    1 * time.Second,
+		MaxDelay:     8 * time.Second,
+	}
+}
+
 // Normalize ensures policy values are safe and consistent.
 // Clamps illegal values to safe bounds rather than failing the request.
 //

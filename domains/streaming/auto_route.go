@@ -37,6 +37,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/autoroute"
 	"github.com/kaixuan/llm-gateway-go/domains/hooks/observability/telemetry"
+	"github.com/kaixuan/llm-gateway-go/domains/streaming/executors"
 )
 
 // autoFallbackModel returns the model used when decider fails or is
@@ -881,12 +882,8 @@ func writeAutoDecisionHeader(w http.ResponseWriter, wire *autoRouteDecision) {
 	w.Header().Set(autoHeaderName, string(b))
 }
 
-// autoDecisionTrace renders a compact decision_trace projection of the
-// auto-route decision wire, for routing_decision_log.decision_trace on
-// auto-route successes (the executor Trace is only built on routing
-// failures, which left the column an empty object in production and made
-// fallback_used/task_type unobservable via SQL — 2026-09-14 audit O2).
-// Returns nil when the wire JSON does not parse; the column then stays NULL.
+// autoDecisionTrace projects the auto-route classifier and model selection
+// into the routing decision log. It returns nil for invalid wire JSON.
 func autoDecisionTrace(wireJSON []byte) json.RawMessage {
 	var wire autoRouteDecision
 	if err := json.Unmarshal(wireJSON, &wire); err != nil {
@@ -1279,4 +1276,22 @@ func writeMockResponsesStream(w http.ResponseWriter, mode TestMode, requestID, m
 	if f, ok := w.(http.Flusher); ok {
 		f.Flush()
 	}
+}
+
+// Keep existing auto-route fields while adding the actual dispatch evaluation.
+func mergeExecutionTrace(trace *executors.Trace, autoTrace json.RawMessage) json.RawMessage {
+	execution, _ := json.Marshal(trace)
+	if len(autoTrace) == 0 {
+		return execution
+	}
+	var fields, executionFields map[string]json.RawMessage
+	if json.Unmarshal(autoTrace, &fields) != nil || fields == nil ||
+		json.Unmarshal(execution, &executionFields) != nil {
+		return execution
+	}
+	for key, value := range executionFields {
+		fields[key] = value
+	}
+	merged, _ := json.Marshal(fields)
+	return merged
 }
