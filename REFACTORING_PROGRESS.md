@@ -1096,3 +1096,53 @@ return (j && typeof j.error === 'string') ? j.error :
 ### 附带的 gofmt 债发现（未修，属他人改动面）
 
 `maas/billing` 有 6 个文件在 HEAD 本就 gofmt 不净：`cache_test.go` / `loader_list_test.go` / `metrics.go` / `pay_as_you_go_engine.go` / `window_quota_metrics_test.go` / `window_quota_test.go`。本轮改动未触及这些文件，按「不单方面修改他人改动面」仅登记。
+
+---
+
+## 日志与可观测性扫描（2026-12-04 08:2x）
+
+### 🟡 Prometheus 指标命名前缀碎片化
+
+**561 个指标**，命名**风格本身完全规范**（0 个含大写/连字符/点，符合 Prometheus 约定）。
+
+但**前缀高度碎片化**：
+
+| 首段 | 数量 |
+|---|---|
+| `llmgw_` | 163 |
+| `llm_gateway_` | 118 |
+| `dispatch_` | 45 |
+| `gateway_` | 39 |
+| `mcp_` | 20 |
+| `request_` | 13 |
+| `omnifree_` | 12 |
+| `billing_` | 12 |
+| 其余 42 种首段 | 280 |
+
+**`llmgw_` 与 `llm_gateway_` 是同一概念的两种写法**，合计 281 个（占 50.1%）。**最强证据：3 个目录内两种前缀并存**——`./metrics`（专门的指标包，28 个 `llmgw_` + 55 个 `llm_gateway_`）、`./bg`、`./domains/streaming`。
+
+另：**543/561（96.8%）指标无 `Namespace` 字段**，仅 18 个有（orchestration 10 / llm_gateway 4 / maas 3 / gateway 1）。
+
+**未修改**：Prometheus 指标改名是**破坏性的**——会打断所有 dashboard / alert / recording rule，且这些规则很可能在仓库外。规范做法需双写过渡期（新旧指标同时暴露）后下线旧名。属运维契约变更，需 owner 裁决。
+
+**待确认项 #12**：是否统一指标前缀为 `llm_gateway_`（需双写过渡 + 同步仓库外 dashboard/alert）。
+
+### ✅ 日志 API 混用基本健康
+
+| API | 生产调用数 | 分布 |
+|---|---|---|
+| `slog.*` | 5,749 | 主流 |
+| `fmt.Printf` | 756 | cmd 403 / scripts 88 / installer 82 / plugin-runtime 80 / tests 26 / 其余 |
+| `log.Printf` | 306 | tests 108 / cmd 103 / plugin-runtime 28 / internal 22 / scripts 16 / bg 11 |
+
+**`fmt.Printf` 的 95% 集中在 CLI 与脚本**（cmd/scripts/installer/plugin-runtime）——这些是用户界面输出，用 `fmt` 是正确的。
+
+**服务端业务域仅 11 处 `fmt.Printf`**：`domains/freeresource` 4 / `domains/sessionsummary` 3 / `domains/session` 2 / `domains/outputcompliance` 1 / `domains/layeredsummary` 1。另有 `bg` 11 处 + `internal` 22 处 `log.Printf`。
+
+规模小（44 处）且需逐个判断上下文（是日志还是用户输出），**未改**；若要收口，方向是把服务端这 44 处统一到 `slog`。
+
+### 日志配置入口
+
+`slog.SetDefault` 12 处，各服务 main 各自调用。`internal/logging` 提供统一工厂（`NewServiceLogger` / `NewServiceStderrLogger`），多数服务走它。
+
+例外：`cmd/quality-service/main.go:157` 用自己的 `levelSplitHandler`——代码注释说明了原因（本服务需写独立 quality-service.log 且此前从未调用 SetDefault），属有意偏离。
