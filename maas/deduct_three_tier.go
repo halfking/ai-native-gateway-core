@@ -304,12 +304,14 @@ func (s *Service) deductTenantWalletInTx(
 		remaining -= consume
 
 		if subConsumed > 0 {
+			// 订阅消费不影响钱包余额，balance_after = granted + purchased（扣费前的值）
+			balanceAfter := granted + purchased
 			// 写入订阅消费记录
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO credit_ledger
-				(tenant_id, owner_user, entry_type, amount, ref_type, ref_id, subscription_id, detail, created_at)
-				VALUES ($1, $2, 'consume', $3, 'request', $4, $5, $6, NOW())
-			`, tenantID, ownerUser, -subConsumed, requestID, subID, detail); err != nil {
+				(tenant_id, owner_user, entry_type, amount, balance_after, ref_type, ref_id, subscription_id, detail, created_at)
+				VALUES ($1, $2, 'consume', $3, $4, 'request', $5, $6, $7, NOW())
+			`, tenantID, ownerUser, -subConsumed, balanceAfter, requestID, subID, detail); err != nil {
 				return 0, err
 			}
 		}
@@ -324,21 +326,23 @@ func (s *Service) deductTenantWalletInTx(
 		grantedConsumed = consume
 		remaining -= consume
 
-		// 写入赠送消费记录
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO credit_ledger 
-			(tenant_id, owner_user, entry_type, amount, ref_type, ref_id, detail, created_at)
-			VALUES ($1, $2, 'consume', $3, 'request', $4, $5, NOW())
-		`, tenantID, ownerUser, -grantedConsumed, requestID, detail); err != nil {
-			return 0, err
-		}
-
 		// 更新赠送余额
 		if _, err := tx.Exec(ctx, `
 			UPDATE tenant_credit_wallets
 			SET granted_balance = granted_balance - $1
 			WHERE tenant_id = $2
 		`, grantedConsumed, tenantID); err != nil {
+			return 0, err
+		}
+
+		// balance_after = (granted - grantedConsumed) + purchased
+		balanceAfter := (granted - grantedConsumed) + purchased
+		// 写入赠送消费记录
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO credit_ledger 
+			(tenant_id, owner_user, entry_type, amount, balance_after, ref_type, ref_id, detail, created_at)
+			VALUES ($1, $2, 'consume', $3, $4, 'request', $5, $6, NOW())
+		`, tenantID, ownerUser, -grantedConsumed, balanceAfter, requestID, detail); err != nil {
 			return 0, err
 		}
 	}
@@ -352,15 +356,6 @@ func (s *Service) deductTenantWalletInTx(
 		purchasedConsumed = consume
 		remaining -= consume
 
-		// 写入购买消费记录
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO credit_ledger 
-			(tenant_id, owner_user, entry_type, amount, ref_type, ref_id, detail, created_at)
-			VALUES ($1, $2, 'consume', $3, 'request', $4, $5, NOW())
-		`, tenantID, ownerUser, -purchasedConsumed, requestID, detail); err != nil {
-			return 0, err
-		}
-
 		// 更新购买余额
 		if _, err := tx.Exec(ctx, `
 			UPDATE tenant_credit_wallets
@@ -369,20 +364,22 @@ func (s *Service) deductTenantWalletInTx(
 		`, purchasedConsumed, tenantID); err != nil {
 			return 0, err
 		}
+
+		// balance_after = granted + (purchased - purchasedConsumed)
+		balanceAfter := granted + (purchased - purchasedConsumed)
+		// 写入购买消费记录
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO credit_ledger 
+			(tenant_id, owner_user, entry_type, amount, balance_after, ref_type, ref_id, detail, created_at)
+			VALUES ($1, $2, 'consume', $3, $4, 'request', $5, $6, NOW())
+		`, tenantID, ownerUser, -purchasedConsumed, balanceAfter, requestID, detail); err != nil {
+			return 0, err
+		}
 	}
 
 	// 4.4 如果余额不足（允许负债），记录到购买余额
 	if remaining > 0 {
 		purchasedConsumed += remaining
-
-		// 写入消费记录（进入负债）
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO credit_ledger 
-			(tenant_id, owner_user, entry_type, amount, ref_type, ref_id, detail, created_at)
-			VALUES ($1, $2, 'consume', $3, 'request', $4, $5, NOW())
-		`, tenantID, ownerUser, -remaining, requestID, detail); err != nil {
-			return 0, err
-		}
 
 		// 更新购买余额（变为负数）
 		if _, err := tx.Exec(ctx, `
@@ -390,6 +387,17 @@ func (s *Service) deductTenantWalletInTx(
 			SET purchased_balance = purchased_balance - $1
 			WHERE tenant_id = $2
 		`, remaining, tenantID); err != nil {
+			return 0, err
+		}
+
+		// balance_after = granted + (purchased - remaining)（可能为负）
+		balanceAfter := granted + (purchased - remaining)
+		// 写入消费记录（进入负债）
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO credit_ledger 
+			(tenant_id, owner_user, entry_type, amount, balance_after, ref_type, ref_id, detail, created_at)
+			VALUES ($1, $2, 'consume', $3, $4, 'request', $5, $6, NOW())
+		`, tenantID, ownerUser, -remaining, balanceAfter, requestID, detail); err != nil {
 			return 0, err
 		}
 	}
