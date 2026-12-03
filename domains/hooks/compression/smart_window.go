@@ -26,6 +26,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 )
 
@@ -499,10 +500,10 @@ func buildCutReason(cutIdx, summariseCount, retainCount int, firstUserKept bool)
 		"smart_window_cut",
 	}
 	if summariseCount > 0 {
-		parts = append(parts, "summarise="+itoa(summariseCount))
+		parts = append(parts, "summarise="+strconv.Itoa(summariseCount))
 	}
 	if retainCount > 0 {
-		parts = append(parts, "retain="+itoa(retainCount))
+		parts = append(parts, "retain="+strconv.Itoa(retainCount))
 	}
 	if !firstUserKept {
 		parts = append(parts, "first_user_in_summary")
@@ -510,28 +511,6 @@ func buildCutReason(cutIdx, summariseCount, retainCount int, firstUserKept bool)
 		parts = append(parts, "first_user_retained")
 	}
 	return strings.Join(parts, " ")
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var buf [20]byte
-	i := len(buf)
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
 }
 
 // (All shared helpers — rawMsg, extractMessages, min512, spliceBodyMessages,
