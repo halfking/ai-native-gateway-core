@@ -30,7 +30,7 @@ import (
 //            守卫后并发读下 ensure 立即成功）。无 TEST_DATABASE_URL 时真库腿跳过。
 
 func TestBootEnsureHotTableGuards_Static(t *testing.T) {
-	text := readDBGo(t)
+	text := readDBSources(t)
 
 	t.Run("models_canonical_standard_iq", func(t *testing.T) {
 		body := functionBody(t, text, "func (d *DB) ensureModelsCanonicalStandardIQ(")
