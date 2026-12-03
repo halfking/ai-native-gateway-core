@@ -171,19 +171,30 @@ func (e *TokenPlanEngine) Calculate(ctx context.Context, consumption *Consumptio
 			totalUsed = usage.UsedQuota
 			// Consumption 是「本计费批」时（批窗口 ≤ 账单周期），把本批用量
 			// 合并进整周期累计，防止 GetUsage 里恰好没记到本批的窗口错位。
+			//
+			// ★★ L309 修正轮（2026-12-03）终审：★【保留 `本批 > 累计` 触发条件】、
+			//    ★ 推翻同轮早前的「恒合并」草案 ★★
+			//
+			//	★ 恒合并草案被三条实测证伪：
+			//	  ① TestTokenPlanEngine_RealWorldScenario 构造了【月底批结算】
+			//	    形态——先记账 600 万再 Calculate 全周期批 ⇒ 累计已含本批 ⇒
+			//	    恒合并 = 重复计（totalUsed 翻倍、假超额 720 元）。这不是测试
+			//	    假象：它是 Calculate 作为「批结算器」的合法用法。
+			//	  ② booster_pack stop 模式的预检 Block 直接以 Calculate 结果为准
+			//	    ⇒ 假超额 = 误阻断生产流量（资金面相反方向的伤害）。
+			//	  ③ A-7 的 usage_source 分流锚也建立在条件语义之上。
+			//	★ 场景 3（预检请求粒度 + 并发窗口：累计含其它请求记账、本批没进
+			//	  累计 ⇒ 本批 ≤ 累计 ⇒ 不合并 ⇒ 预判漏计单批）在【保守方向】：
+			//	  预检是【超额预判】不是最终账单——完成侧 RecordUsage 按实际
+			//	  用量记账，账单面不受影响；漏计只让预判晚一个批次触发。
+			//	  ⇒ 登记为【已知精度局限】（预判保守、无资金损失、与 A-7 兼容），
+			//	    不再向「恒合并」方向修。
+			//	★ L308 的修复【本条件内的真合并】（原来是空操作）继续承重：
+			//	  变异（合并臂退化回空操作）→ overage 臂红（L309 实测）。
 			if isSubPeriod(period, billCycle) && consumption.CreditsCharged > usage.UsedQuota {
-				// ★ ★★ **★ 而【这里原来写的是 `totalUsed = usage.UsedQuota`】★★
-				//   ★ ⇒ ★ ⇒ **那是个【空操作】**（★ 它本来就是这个值 ★）⇒ ★ ⇒
-				//   ★ ⇒ ★ **本批用量被【整个丢掉】** ⇒ ★ ⇒ **超额永远算不出来** ★
-				//   ★ ⇒ ★ ⇒ 而【丢批】的直接后果是【少收钱】（★ 用量没进累计 ⇒ ★ ⇒ 不算超额 ★）★★
-				//   ★ ⇒ ★ ⇒ **⇒ 故：★ 按注释的语义【真的合并】＝ ★ 累计 ＋ 本批 ★** ★★
-				//   ★   · 触发条件 `本批 > 累计` ⇒ ★ ⇒ **累计里必然没记到本批**（★ 否则本批不会更大 ★）★★
-				//   ★   · ⇒ ★ ⇒ 相加【不会重复计】、★ 而【漏计】被补上 ⇒ ★ ⇒ **不多收、★ 不少收** ★★
+				// ★ `usage_source` 标签【保持 quota_manager】：它是两值判别式，
+				//   下游按它分流（测试 A-7 断言）⇒ 合并细节走日志。
 				totalUsed = usage.UsedQuota + consumption.CreditsCharged
-				// ★ ★★ **★ 而【`usage_source` 这个标签【不能改】】★★（★ L308 轮实测 ★）
-				//   ★ 根因：★ 它是【两值判别式】（★ `quota_manager` ／ `fallback_batch` ★）★★
-				//   ★ ⇒ ★ ⇒ 而下游【按这个标签分流】（★ 测试 A-7 就断言它是 `quota_manager` ★）★★
-				//   ★ ⇒ ★ ⇒ **⇒ 所以这里【保持 `quota_manager`】★★（★ 合并的细节走日志 ★）
 				slog.Info("billing: merged batch usage into bill-cycle total",
 					"tenant_id", consumption.TenantID,
 					"bill_cycle_used", usage.UsedQuota,
