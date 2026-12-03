@@ -62,7 +62,10 @@ var (
 	startupLedgerInsertRe = regexp.MustCompile(
 		`(?i)INSERT\s+INTO\s+(?:public\.)?schema_migrations\s*\([^)]*\)\s*VALUES\s*\(\s*'([^']+)'`)
 	// startupLedgerFileVersionRe 取文件名 "_" 之前的整串（★ 不折叠字母后缀）。
-	startupLedgerFileVersionRe = regexp.MustCompile(`^([0-9]+[a-z]*)_`)
+	// ★ 2026-12-03 L309 轮：字母后缀不区分大小写（[a-zA-Z]）——大写后缀
+	// （1004A_/1004B_）此前匹配不了 ⇒ fallback 到完整 stem ⇒ 与 installer
+	// dbinit 门的「version 段」口径分裂成两个互相矛盾的期望值。
+	startupLedgerFileVersionRe = regexp.MustCompile(`^([0-9]+[a-zA-Z]*)_`)
 )
 
 // startupLedgerExpectedVersion 算出一条迁移**应当**自登记的版本号（★ 纯函数，★ 便于变异自证）。
