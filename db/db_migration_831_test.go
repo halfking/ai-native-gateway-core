@@ -34,30 +34,6 @@ import (
 	"testing"
 )
 
-func readDBGo(t *testing.T) string {
-	t.Helper()
-	source, err := os.ReadFile("db.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(source)
-}
-
-// functionBody returns the body of the first function in text whose
-// signature starts with sig, up to the next top-level func.
-func functionBody(t *testing.T, text, sig string) string {
-	t.Helper()
-	start := strings.Index(text, sig)
-	if start < 0 {
-		t.Fatalf("db.go missing %s", sig)
-	}
-	nextFn := strings.Index(text[start+1:], "\nfunc ")
-	if nextFn < 0 {
-		t.Fatalf("db.go malformed: no function after %s", sig)
-	}
-	return text[start : start+nextFn]
-}
-
 // TestMigration831EnsureWiredAndMirrorsSQL pins that the ownership column
 // actually gets created in a binary deployment.
 //
@@ -67,7 +43,7 @@ func functionBody(t *testing.T, text, sig string) string {
 // fix working (nothing gets deleted) while actually meaning the sync has
 // silently stopped managing its own routes.
 func TestMigration831EnsureWiredAndMirrorsSQL(t *testing.T) {
-	text := readDBGo(t)
+	text := readDBSources(t)
 
 	callIdx := strings.Index(text, "ensureWorkTypeRouteSource(migCtx)")
 	if callIdx < 0 {
