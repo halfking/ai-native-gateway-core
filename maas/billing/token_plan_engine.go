@@ -46,6 +46,12 @@ type TokenPlanEngine struct {
 
 	// 配额管理器（用于跟踪实时使用量）
 	quotaManager QuotaManager
+
+	// WindowQuotas 窗口限额配置（five_hour/weekly，engine_config.window_quotas；
+	// nil = 未配置 = 全部不限）。判定面在数据面预检（billing_gate.go 的
+	// applyWindowQuotaGate），本引擎只在 FromConfigTokenPlan 时携带配置。
+	// 2026-12-03 套餐窗口轮。
+	WindowQuotas *WindowQuotasConfig
 }
 
 // QuotaManager 配额管理接口
@@ -355,6 +361,18 @@ func (e *TokenPlanEngine) Validate(config *BillingConfig) error {
 		}
 	}
 
+	// 验证窗口配置（2026-12-03 套餐窗口轮）：window_quotas 在场 ⇒ 形状
+	// 必须合法（管理面写配置时当场报错，而不是等数据面 fail-open 静默
+	// 放行）。解析成功即合法（limit/policy 闭集校验都在 ParseWindowQuotas）。
+	if _, ok := config.EngineConfig["window_quotas"]; ok {
+		if _, err := ParseWindowQuotas(config.EngineConfig); err != nil {
+			return &ValidationError{
+				Field:   "window_quotas",
+				Message: err.Error(),
+			}
+		}
+	}
+
 	return nil
 }
 
@@ -413,6 +431,16 @@ func FromConfigTokenPlan(config *BillingConfig, quotaManager QuotaManager) (*Tok
 	if err := engine.Validate(config); err != nil {
 		return nil, fmt.Errorf("invalid config: %w", err)
 	}
+
+	// 窗口限额（five_hour / weekly，2026-12-03 套餐窗口轮）：
+	// engine_config.window_quotas；未配置 = nil = 全部不限（零行为变化面）。
+	// 坏配置返回显式 error（调用方 fail-open 放行）——与上面 A-6 的
+	// ok-check 防御同纪律：配置错误不 panic、不静默。
+	windows, err := ParseWindowQuotas(config.EngineConfig)
+	if err != nil {
+		return nil, fmt.Errorf("invalid config: %w", err)
+	}
+	engine.WindowQuotas = windows
 
 	return engine, nil
 }

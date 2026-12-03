@@ -183,6 +183,17 @@ func (h *Handler) handleBillingQuota(w http.ResponseWriter, r *http.Request) {
 	if period == "" {
 		period = "current"
 	}
+	// ?window=five_hour|weekly|monthly（2026-12-03 套餐窗口轮）：窗口读数
+	// 形态——与月度读数同端点分流，租户的窗口限额/已用/策略一次看全。
+	if windowParam := r.URL.Query().Get("window"); windowParam != "" {
+		resp, err := api.GetWindowQuotaUsage(r.Context(), tenantID, windowParam)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "get window quota usage: "+err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, resp)
+		return
+	}
 	resp, err := api.GetQuotaUsage(r.Context(), tenantID, period)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "get quota usage: "+err.Error())
