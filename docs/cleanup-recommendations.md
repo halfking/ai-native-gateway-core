@@ -1,12 +1,16 @@
 # 代码清理建议
 
-## 1. .bak 文件清理（优先级：高）
+## 1. .bak 文件清理（✅ **已完成** — `52dbb2e67`）
+
+> ★ 2026-12-04 订正：本节原写「优先级：高 / 建议操作 git rm …」，但该清理**已由 `52dbb2e67`
+> （`chore(gateway): 移除过时的 .bak 文件`）执行完毕** ⇒ 实测 `git ls-files | grep -E '\.bak(10|11|12|8)?$'`
+> = **0 条已跟踪**，下面的 `git rm` 命令现在会失败（文件不在索引里）。历史记录见 `docs/w51-context-removal-record.md`。
 
 **问题**：
 - 4 个 `.bak` 文件占用 1.8MB
 - 来自 2 个月前提交（a5cc6d7fe4，2026-11-14）
 - bak8 有语法错误（missing ','）
-- 当前 main.go 已重构（9,760 行 vs bak 的 9,352-9,364 行）
+- 当前 main.go 已重构（**9,690 行** ★ 2026-12-04 订正：原写 9,760；实测 `git show HEAD:cmd/gateway/main.go | wc -l` = 9,690 vs bak 的 9,352-9,364 行）
 
 **建议操作**：
 ```bash
@@ -21,11 +25,14 @@ git commit -m "chore(gateway): 移除过时的 .bak 文件
 
 ---
 
-## 2. W5.1 端点死代码（优先级：中）
+## 2. W5.1 端点死代码（✅ **已完成** — `21884d5fa`）
+
+> ★ 2026-12-04 订正：本节原写「优先级：中 / **需要 Owner 决策**」，但该处置**已由 `21884d5fa`
+> （`refactor(domains): 移除 W5.1 context 端点死代码`）执行完毕** ⇒ 实测 `ls domains/context/` = **不存在**。
 
 **问题**：
 - `/v1/context/prepare` 注册已从 main.go 移除
-- 实现代码仍在 `domains/context/prepare.go`
+- 实现代码原在 `domains/context/prepare.go`，**已随 `21884d5fa` 删除**（`ls domains/context/` 实测不存在）
 - 测试文件存在但端点不可达
 
 **建议操作**：
