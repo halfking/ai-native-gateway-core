@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -48,7 +47,6 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/kaixuan/llm-gateway-go/admin"
 	"github.com/kaixuan/llm-gateway-go/admin/distlock" // 2026-08-19 title-gen per-session distributed lock
-	sessionanalytics "github.com/kaixuan/llm-gateway-go/admin/session_analytics"
 	"github.com/kaixuan/llm-gateway-go/api"
 	"github.com/kaixuan/llm-gateway-go/apihub"
 	"github.com/kaixuan/llm-gateway-go/autoroute"
@@ -56,7 +54,6 @@ import (
 	"github.com/kaixuan/llm-gateway-go/bg/freequotacleanup"
 	"github.com/kaixuan/llm-gateway-go/bg/freequotareset"
 	"github.com/kaixuan/llm-gateway-go/bg/systemmonitor"
-	"github.com/kaixuan/llm-gateway-go/center"
 	"github.com/kaixuan/llm-gateway-go/cmd/gateway/webhooks" //nolint:depguard // 充值回调 webhook 模块 (落点 B, 2026-08-26)
 	"github.com/kaixuan/llm-gateway-go/config"
 	"github.com/kaixuan/llm-gateway-go/credentialfpslot"
@@ -116,13 +113,10 @@ import (
 	ursmstore "github.com/kaixuan/llm-gateway-go/domains/ursm/v2/store" //nolint:depguard // Lua script preload (2026-08-27 P1)
 	"github.com/kaixuan/llm-gateway-go/durable"
 	"github.com/kaixuan/llm-gateway-go/eventbus"
-	"github.com/kaixuan/llm-gateway-go/fault"
 	"github.com/kaixuan/llm-gateway-go/hotconfig"
 	"github.com/kaixuan/llm-gateway-go/internal/anomaly"
 	"github.com/kaixuan/llm-gateway-go/internal/attachmentmirror"
 	"github.com/kaixuan/llm-gateway-go/internal/auth"
-	"github.com/kaixuan/llm-gateway-go/internal/centeragent"
-	"github.com/kaixuan/llm-gateway-go/internal/collector"
 	"github.com/kaixuan/llm-gateway-go/internal/dbx"
 	"github.com/kaixuan/llm-gateway-go/internal/handlers"
 	"github.com/kaixuan/llm-gateway-go/internal/handlers/pluginapi"
@@ -157,7 +151,6 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/tooloffer"
 	gwtrace "github.com/kaixuan/llm-gateway-go/internal/trace"
 	"github.com/kaixuan/llm-gateway-go/internal/userscriptcapture" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
-	"github.com/kaixuan/llm-gateway-go/licensing"
 	"github.com/kaixuan/llm-gateway-go/maas"
 	"github.com/kaixuan/llm-gateway-go/maas/billing"
 	"github.com/kaixuan/llm-gateway-go/mcp"
@@ -165,17 +158,13 @@ import (
 	"github.com/kaixuan/llm-gateway-go/metrics"
 	"github.com/kaixuan/llm-gateway-go/middleware"
 	"github.com/kaixuan/llm-gateway-go/pending"
-	"github.com/kaixuan/llm-gateway-go/pkg/logger"
 	"github.com/kaixuan/llm-gateway-go/pkg/monitor"
 	"github.com/kaixuan/llm-gateway-go/plugin-runtime"
 	"github.com/kaixuan/llm-gateway-go/plugin-runtime/controller"
 	pluginruntimeeventbus "github.com/kaixuan/llm-gateway-go/plugin-runtime/eventbus"
-	"github.com/kaixuan/llm-gateway-go/pool"
 	"github.com/kaixuan/llm-gateway-go/provider"
 	"github.com/kaixuan/llm-gateway-go/proxy"
-	"github.com/kaixuan/llm-gateway-go/ratelimit"
 	"github.com/kaixuan/llm-gateway-go/registry"
-	"github.com/kaixuan/llm-gateway-go/resolve"
 	"github.com/kaixuan/llm-gateway-go/routingopt"
 	"github.com/kaixuan/llm-gateway-go/secret"
 	"github.com/kaixuan/llm-gateway-go/security/armor"
@@ -184,10 +173,6 @@ import (
 	"github.com/kaixuan/llm-gateway-go/security/sensitive"
 	"github.com/kaixuan/llm-gateway-go/settings"
 	"github.com/kaixuan/llm-gateway-go/storage"
-	"github.com/kaixuan/llm-gateway-go/tenantops"
-	upstream "github.com/kaixuan/llm-gateway-go/upstream"
-	"github.com/kaixuan/llm-gateway-go/vibecoding"
-	"github.com/labstack/echo/v5"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -408,280 +393,22 @@ func main() {
 	// 2026-09-04: Initialize persistent logger for critical events (startup,
 	// shutdown, panics, errors) that must survive restarts, and resource
 	// monitor to track memory/goroutine/FD usage for leak detection.
-	var persistentLogger *logger.PersistentLogger
 	var resourceMonitor *monitor.ResourceMonitor
 
-	// ── Logging ───────────────────────────────────────────────────────────
-	cfg := config.Load()
-	// ★★ 会话 hash 的 TTL（**唯一真值**，2026-11-04 12h 审计轮 B-2）：
-	//   ① session.Manager 的心跳续期（domains/session/session.go Touch）
-	//   ② memoraprewarm 旁路写的 EXPIRE（internal/memoraprewarm）
-	//   两边写的是**同一个 key**（session:{id}）⇒ Redis 的 EXPIRE 是 key 级
-	//   ⇒ ⇒ 两个值只要不一致，**后写的那个就赢** ⇒ ⇒ 会话保留期被静默截短。
-	//   ⇒ 只算一次、两个地方用同一个值 ⇒ 竞态自动消失。
-	sessionTTL := time.Duration(cfg.SessionTTLHours) * time.Hour
-	if sessionTTL == 0 {
-		sessionTTL = session.DefaultTTL // 与 session.NewManager 的兜底一致
-	}
-	// Request survival (docs/修订0811/18+19): normalize knobs after load and
-	// enforce the single-outer-retry-owner invariant at startup. Survival and
-	// the mux streamretry wrapper are mutually exclusive; survival wins and
-	// the wrapper is skipped with an error log so the misconfiguration is
-	// visible instead of doubling retries silently.
-	cfg.NormalizeRequestSurvival()
-	if cfg.RequestSurvivalEnabled && cfg.StreamRetryEnabled {
-		slog.Error("request_survival and stream_retry are both enabled; " +
-			"disabling stream_retry wrapper (request_survival is the exclusive outer retry owner)")
-		cfg.StreamRetryEnabled = false
-	}
-
-	level := slog.LevelInfo
-	switch cfg.LogLevel {
-	case "debug":
-		level = slog.LevelDebug
-	case "warn":
-		level = slog.LevelWarn
-	case "error":
-		level = slog.LevelError
-	}
-
-	// File-based rotation. When LLM_GATEWAY_LOG_FILE is set, slog's
-	// default handler is replaced with one that writes JSON to the
-	// rotated log file (and mirrors to stderr for safety). When the
-	// env var is empty, logging.Init is a no-op and slog stays on
-	// stderr. See internal/logging for the rotation policy and
-	// config/config.go for the operator-spec defaults.
-	logging.SetLevel(level)
-	logCfg := logging.DefaultConfig()
-	logCfg.File = cfg.LogFile
-	logCfg.MaxSizeMB = cfg.LogMaxSizeMB
-	logCfg.MaxBackups = cfg.LogMaxBackups
-	logCfg.MaxAgeDays = cfg.LogMaxAgeDays
-	logCfg.Compress = cfg.LogCompress
-	if _, err := logging.Init(logCfg, level); err != nil {
-		// Fall back to stderr so the service still starts and the
-		// operator sees the misconfiguration in the log.
-		fmt.Fprintf(os.Stderr, "logging: file rotation disabled: %v\n", err)
-		// 2026-11-10 审计 C1：降级路径同样过 rule 71 规范层（必填字段 +
-		// 脱敏）。此前裸 JSONHandler 会把早装规范层顶掉 ⇒ 降级窗口的行
-		// 既缺 service/version/env 必填字段也不过脱敏。
-		slog.SetDefault(logging.NewServiceStderrLogger(level))
-	}
-
-	// ── Initialize Persistent Logger ──────────────────────────────────────
-	// 2026-09-04: Initialize persistent logger early so critical startup
-	// errors and abnormal exits are captured to dedicated log files that
-	// survive restarts. Log directory defaults to ./logs or can be overridden
-	// via LLM_GATEWAY_PERSISTENT_LOG_DIR.
-	persistentLogDir := os.Getenv("LLM_GATEWAY_PERSISTENT_LOG_DIR")
-	if persistentLogDir == "" {
-		persistentLogDir = "./logs"
-	}
-	// rule 71：instance_id 必须是**进程级常量**（能升为 Loki 标签的前提）。
-	//
-	// 取自 internal/logging 的进程级缓存，而不是自己再算一份——
-	// 规范层（早装/全装/热加载）写入的 instance_id 与这里必须是同一个值，
-	// 否则主日志与持久化日志的 instance_id 对不上，
-	// 「按 instance_id 聚合一个实例的全部日志」就失效了。
+	// ── Logging / config phase (moved to main_config.go, P1 main.go split) ─
+	// The former inline block (config.Load → logging init → persistent
+	// logger → panic-recovery defer → YAML overlay → auth fail-closed →
+	// storage mode → config store) is now four functions in main_config.go,
+	// called by loadGatewayConfig in the exact original execution order,
+	// including the panic-recovery defer between logging init and config
+	// validation — that ordering is a contract, see loadGatewayConfig's
+	// doc comment. persistentLogDir/instanceID flow back out because the
+	// resource-monitor config and the key-concurrency stats writer below
+	// consume them (both were locals of the former inline block).
+	cfg, sessionTTL, configFile, storageRt, persistentLogger, cfgStore, persistentLogDir := loadGatewayConfig()
+	// rule 71：instance_id 是进程级常量；这里取同一个进程级缓存，
+	// 与持久化日志/主日志写入的值同源（原内联块的同名局部变量）。
 	instanceID := logging.InstanceID()
-
-	persistentLoggerCfg := logger.PersistentLoggerConfig{
-		LogDir:     persistentLogDir,
-		MaxSize:    100, // 100MB per file
-		MaxBackups: 10,
-		MaxAge:     30, // 30 days
-		Compress:   true,
-		InstanceID: instanceID,
-		// rule 71：持久化日志（critical/error/panic/shutdown/audit）
-		// 与主日志同一套规范字段——事故复盘时读这些文件的正是人和 AI。
-		//
-		// 工厂在**这里**构造而不是 pkg/logger 直接 import internal/logging：
-		// internal/logging → metrics → pkg/logger ⇒ 反向 import 会成环。
-		HandlerFactory: func(w io.Writer, level slog.Level) slog.Handler {
-			h, err := logging.NewStandardHandler(w, logging.StandardOptions{
-				Service: logging.ServiceName(),
-				Version: logging.ServiceVersion(),
-				Env:     logging.ServiceEnv(),
-				Level:   level,
-				// 与主日志同一个 instance_id：保留名优先，
-				// 规范层注入的值会覆盖业务侧传的同名属性。
-				InstanceID: instanceID,
-			})
-			if err != nil {
-				// 规范层起不来不能拖垮持久化日志——退回裸 JSON handler。
-				fmt.Fprintf(os.Stderr, "logging: standard layer init failed for persistent log: %v\n", err)
-				return slog.NewJSONHandler(w, &slog.HandlerOptions{Level: level})
-			}
-			return h
-		},
-	}
-
-	var err error
-	persistentLogger, err = logger.InitPersistentLogger(persistentLoggerCfg)
-	if err != nil {
-		slog.Error("failed to initialize persistent logger", "error", err)
-		// Non-fatal: continue without persistent logging
-	} else {
-		slog.Info("persistent logger initialized", "log_dir", persistentLogDir)
-	}
-	// Panic 兜底必须无条件安装：后续的 cfg.ValidateRuntimeRole / auth
-	// fail-closed panic 都发生在 dbConn defer 之前，若只在初始化成功分支
-	// 安装，初始化失败时这些 panic 将没有持久化记录。
-	defer func() {
-		if r := recover(); r != nil {
-			stackTrace := string(debug.Stack())
-			if persistentLogger != nil {
-				persistentLogger.LogPanic(fmt.Sprintf("panic recovered in main: %v", r), stackTrace)
-				_ = persistentLogger.Close()
-			}
-			slog.Error("panic in main", "panic", r, "stack", stackTrace)
-			panic(r) // re-panic after logging
-		}
-	}()
-
-	// ── Optional YAML config file ─────────────────────────────────────────
-	configFile := os.Getenv("LLM_GATEWAY_CONFIG_FILE")
-	if configFile == "" {
-		if _, err := os.Stat("./config.yml"); err == nil {
-			configFile = "./config.yml"
-		}
-	}
-	if configFile != "" {
-		if err := cfg.LoadFile(configFile); err != nil {
-			slog.Warn("config: failed to load YAML file, using env-only", "path", configFile, "error", err)
-		} else {
-			slog.Info("config: loaded YAML file", "path", configFile)
-		}
-	}
-	// YAML is merged after Load(), so apply survival invariants again to the
-	// final effective configuration before any retry owner is constructed.
-	cfg.NormalizeRequestSurvival()
-	if cfg.RequestSurvivalEnabled && cfg.StreamRetryEnabled {
-		slog.Error("request_survival and stream_retry are both enabled; disabling stream_retry wrapper")
-		cfg.StreamRetryEnabled = false
-	}
-	if err := cfg.ValidateRuntimeRole(); err != nil {
-		panic(fmt.Sprintf("runtime role validation failed: %v", err))
-	}
-
-	// V2-P8: 主读切换标记 — only the banner, the routing switch itself is
-	// a follow-up PR so this commit stays a pure observable change.
-	v2Primary := os.Getenv("SESSIONS_V2_PRIMARY_READ") == "true"
-	if v2Primary {
-		slog.Info("V2 PRIMARY READ ENABLED — V1 read-only compatibility layer")
-	} else {
-		slog.Info("V2 SHADOW WRITE — V1 remains primary (read + write)")
-	}
-
-	// ── Auth fail-closed guard (rule 20 §8) ───────────────────────────────
-	// In production, the three auth secrets must be set; otherwise the
-	// process refuses to start rather than running fail-open. dev/local
-	// keeps fail-open but logs a prominent warning.
-	if cfg.IsProduction() {
-		if missing := cfg.ValidateAuthSecrets(); missing != "" {
-			panic(fmt.Sprintf("auth fail-closed (LLM_GATEWAY_ENV=production): missing required secret %s", missing))
-		}
-		slog.Info("auth: production fail-closed mode active, all auth secrets present")
-	} else if missing := cfg.ValidateAuthSecrets(); missing != "" {
-		slog.Warn("auth: INSECURE fail-open mode — missing secret in non-production env", "missing", missing,
-			"hint", "set LLM_GATEWAY_ENV=production to enforce fail-closed")
-	}
-
-	// 三十七轮审计 §三#6 (2026-09-30): SK==CEK 冲突在一切 env 都是确定性故障
-	// （09-28 §7.1 全网 503 事故形态），shell 门（deploy-local-lib + load-env
-	// 两变体）只护 operator shell，systemd env 等装载通道此前零防护——这里
-	// 对齐 shell 门语义：硬失败，不随 LLM_GATEWAY_ENV 降级为告警。
-	if violation := cfg.ValidateSecretKeyDistinct(); violation != "" {
-		panic("auth fail-closed: " + violation)
-	}
-
-	// Rule 20 §3: ops token SHOULD carry the ops_ prefix (soft check, non-blocking)
-	if cfg.AdminAPIKey != "" && !strings.HasPrefix(cfg.AdminAPIKey, "ops_") {
-		slog.Warn("auth: ops token should use ops_ prefix per rule 20 §3",
-			"hint", "rotate to ops_-prefixed value at next maintenance window")
-	}
-
-	// ── 双模式存储装配（Task 4.2 + 2026-09-24 方案 H2/P3）───────────────────
-	// LLM_GATEWAY_STORAGE_MODE 未设置/非法时 storageRt 为 nil；显式 full 且
-	// 热区关闭（config 通道）时同样为 nil——两者都走既有装配路径（行为零变化）。
-	// lite 模式在此初始化存储工厂、L1.5 文件缓存与后台清理任务；full+热区
-	// 装配 hotZoneOnly runtime（非 nil 但 liteMode()==false）。⚠ 一切「lite
-	// 语义」判据必须用 storageRt.liteMode()，不得直接判 storageRt != nil。
-	// Shutdown 挂在优雅关闭段末尾。
-	storageCfg := loadStorageConfig(configFile)
-	storageRt, storageInitErr := initStorageMode(cfg, storageCfg)
-	if storageInitErr != nil {
-		slog.Error("storage mode init failed", "error", storageInitErr)
-		os.Exit(1)
-	}
-
-	// ── lite 模式 Redis env 收口（audit 2026-09-14 R28 #16）──────────────
-	// lite 按策略禁用 Redis：在下游装配与 mode-blind 消费者（domains 侧直读
-	// os.Getenv 的 credential fp slot / RPM 限流等）读取之前，把 Redis 相关
-	// env 从进程环境摘除；先记 Warn（只记 key 与原值长度，不落明文）再 Unset。
-	// nil-safe：full/未启用模式为 no-op。
-	storageRt.disableRedisEnv()
-
-	// ── LLM_GATEWAY_STORAGE_MAX_CONNECTIONS 误导护栏（2026-09-18 PG 池配置澄清）──
-	// 非 lite 模式（生产 full / 未启用双模式）下，业务 PG 池由 db.Open 构造，
-	// 上限旋钮是 LLM_GATEWAY_DB_MAX_CONNS。R43 注释纠偏（2026-09-18）：
-	// 该 env 当前在**两种模式下都是死配置**——initStorageMode 从不把
-	// MaxConnections 传给 factory（applyEnvOverrides 只填 Full 段，full
-	// factory 是桩），lite 路径同样不消费；保留它仅作未来接线旋钮。
-	// 曾因混淆把该 env 当生效旋钮并以连接计数"证实"（2026-09-18 假阳性
-	// 复盘），此处启动期显式告警，验证一律以
-	// "postgres connected max_conns=N" 日志为准。
-	// （已知噪音：deploy-252-gateway.sh / start-full.sh 会无条件 export 该
-	// env，full 模式下每次启动一条 Warn——脚本侧待清理，见 R43 轮文档遗留。）
-	if !storageRt.liteMode() {
-		if v := strings.TrimSpace(os.Getenv("LLM_GATEWAY_STORAGE_MAX_CONNECTIONS")); v != "" {
-			slog.Warn("LLM_GATEWAY_STORAGE_MAX_CONNECTIONS set but does NOT cap the full-mode gateway PG pool",
-				"effective_knob", "LLM_GATEWAY_DB_MAX_CONNS",
-				"scope", "storage factory only (lite SQLite / future full wiring)",
-				"value", v)
-		}
-	}
-
-	// ── FF_OLLAMA_NATIVE 防呆护栏（R72 审计 §3.1，2026-10-01）──
-	// 该开关当前不可开启：IR 模式下 ExecParams.ClientProtocol 由
-	// ir.DetectProtocol 打标，产出的是 IR 词表（"openai-chat"），而 ollama
-	// executor 的门禁（finalizeOllamaUpstreamBody）只认 catalog 词表
-	// （"openai-completions"）——永不相等，开关一开所有 Ollama 出站全量 501。
-	// 显式开启时在此打一条显眼的启动 Warn（GetP4Flags 的默认值是 false，
-	// 值为 true 必然来自显式设置）；501 门禁行为不动，待四步接线
-	// （usage 拆分 → ollama.* 命名空间 → tool_calls 解析 → 开开关）完成后
-	// 本护栏随开关一起退役。
-	if settings.GetP4Flags().OllamaNativeEnabled {
-		slog.Warn("FF_OLLAMA_NATIVE is explicitly enabled but the ollama-native path is NOT wired: "+
-			"IR protocol vocabulary (e.g. openai-chat) never matches the ollama executor gate's catalog vocabulary (openai-completions), "+
-			"so ALL Ollama outbound traffic will fail with 501. Keep the flag false until the four-step wiring lands",
-			"flag", "FF_OLLAMA_NATIVE",
-			"audit_ref", "docs/全面审计v3/2026-10-01/42-R72 §3.1")
-	}
-
-	// ── full_storage.postgres_url ↔ DATABASE_URL 双向对齐（audit 2026-09-14 R28 #17）──
-	// full_storage.postgres_url 此前是"假字段"（main 建池只读 DATABASE_URL）：
-	// 只配 YAML 段会静默落入 no-DB 降级。full 模式下双向补齐——段有 env 无 →
-	// 提升为 DATABASE_URL；env 有段无 → 回填 YAML 段；双设且不同 → WARN 声明
-	// DATABASE_URL env 优先（历史行为不变）。对齐后补跑 Validate，full 段缺
-	// 关键字段只告警不 fail-start（避免存量部署被卡）。
-	if storageCfg != nil && storageCfg.NormalizeMode() == config.StorageModeFull {
-		switch storageCfg.AlignFullPostgresURL(&cfg.DatabaseURL) {
-		case config.PostgresURLPromoted:
-			slog.Info("full_storage.postgres_url promoted to DATABASE_URL")
-		case config.PostgresURLBackfilled:
-			slog.Info("DATABASE_URL backfilled into full_storage.postgres_url")
-		case config.PostgresURLConflict:
-			slog.Warn("full_storage.postgres_url and DATABASE_URL both set and differ; DATABASE_URL env takes precedence (historical behavior unchanged)")
-		}
-		if err := storageCfg.Validate(); err != nil {
-			slog.Warn("storage: full mode config validation failed (non-fatal, continuing legacy assembly)", "error", err)
-		}
-	}
-
-	cfgStore := config.NewStore(cfg)
-	streaming.SetConfigStore(cfgStore)
-	slog.Info("gateway starting", "listen", cfg.Listen, "log_level", cfg.LogLevel, "runtime_role", cfg.RuntimeRole)
 
 	// ── Dependencies ──────────────────────────────────────────────────────
 	// 2026-09-04 availability: an unreachable DB at boot is retried within a
@@ -750,7 +477,7 @@ func main() {
 		LeakWindow:         leakWindow,
 	}
 
-	resourceMonitor, err = monitor.InitResourceMonitor(resourceMonitorCfg)
+	resourceMonitor, err := monitor.InitResourceMonitor(resourceMonitorCfg)
 	if err != nil {
 		slog.Error("failed to initialize resource monitor", "error", err)
 		if persistentLogger != nil {
@@ -842,174 +569,22 @@ func main() {
 		}
 	}
 
-	// ── License enforcement (2026-07-12) ─────────────────────────────
-	// Verify license at startup. Failure enters restricted mode (warn only).
-	//
-	// LICENSE_MODE controls offline vs online verification:
-	//   - "offline" (M1): runs OfflineVerificationDaemon (6h cron), no heartbeat
-	//   - "online" (default): runs StartTokenRefreshDaemon for token refresh
-
-	licenseMode := os.Getenv("LICENSE_MODE")
-	if licenseMode == "" {
-		licenseMode = "online"
-	}
-
-	if licenseMode == "offline" {
-		// M1 offline mode: verify license.dat locally, no network calls
-		slog.Info("license mode: offline (M1)", "interval", "6h", "heartbeat", "disabled")
-
-		// Initial verification at startup
-		if err := licensing.EnforceAtStartup(
-			"/var/lib/kx-gateway/license.dat",
-			"/var/lib/kx-gateway/server.pub",
-			"/var/lib/kx-gateway",
-		); err != nil {
-			slog.Warn("license verification failed, entering community mode", "error", err)
-			if enterErr := licensing.EnterCommunityMode(); enterErr != nil {
-				slog.Error("failed to enter community mode", "error", enterErr)
-			}
-		} else {
-			slog.Info("license verification successful")
-		}
-
-		// Start offline verification daemon (6h interval)
-		go licensing.OfflineVerificationDaemon(
-			context.Background(),
-			licensing.DefaultOfflineVerificationInterval,
-			"/var/lib/kx-gateway/license.dat",
-			"/var/lib/kx-gateway/server.pub",
-			"/var/lib/kx-gateway",
-		)
-		slog.Info("offline verification daemon started", "interval", "6h")
-	} else {
-		// Online mode: verify and start token refresh daemon
-		// 2026-08-28: In online mode, if offline license.dat verification fails,
-		// we do NOT enter restricted mode because the license is managed through
-		// the database and license API. The offline file is optional in this mode.
-		//
-		// audit-24h-20260828-r4 P3 doc (2026-08-28): The previous "license
-		// verification successful" log was ambiguous — it printed the same
-		// message whether the license came from the DB / license API (the
-		// authoritative source in online mode) OR from the offline file
-		// (which is OPTIONAL in online mode and ignored for authorization
-		// decisions). After the r4 patch below, the operator sees:
-		//   - offline file PRESENT and verifies  → "offline license file
-		//       detected and verified; ignored in online mode (DB is
-		//       authoritative)"
-		//   - offline file PRESENT but FAILS     → already handled by the
-		//       Warn branch above
-		//   - offline file ABSENT                 → "offline license file
-		//       absent; online mode (DB authoritative)" — common case for
-		//       fresh installs
-		// Either way the success log now tells the operator that the offline
-		// file is informational, not gating.
-		offlinePath := "/var/lib/kx-gateway/license.dat"
-		if _, statErr := os.Stat(offlinePath); statErr == nil {
-			if err := licensing.EnforceAtStartup(
-				"/var/lib/kx-gateway/license.dat",
-				"/var/lib/kx-gateway/server.pub",
-				"/var/lib/kx-gateway",
-			); err != nil {
-				slog.Warn("offline license file verification failed (expected in online mode with DB license)", "error", err)
-			} else {
-				slog.Info("offline license file detected and verified; ignored in online mode (DB / license API is authoritative)")
-			}
-		} else {
-			slog.Info("offline license file absent; online mode (DB / license API authoritative)")
-		}
-
-		// Token refresh daemon (online mode only)
-		if masterURL := os.Getenv("LICENSE_AUTHORITY_URL"); masterURL != "" {
-			homeDir, _ := os.UserHomeDir()
-			tokenDir := filepath.Join(homeDir, ".kx-gateway")
-			_ = tokenDir // 保留以兼容后续逻辑
-
-			// 2026-07-21: 启用 token 自动续期守护进程。
-			// - 首次延迟 1 小时（避免启动风暴）
-			// - 之后每 6 天执行一次刷新
-			// - 失败不中断，自动按 BackoffConfig 退避
-			// - 守护进程使用独立 context，与主进程生命周期解耦
-			//   （关闭时由 daemon 内部的 ticker.Stop 自动回收）。
-			refreshTokenPath := filepath.Join(tokenDir, "refresh_token")
-			instanceTokenPath := filepath.Join(tokenDir, "instance_token")
-			daemonCtx, daemonCancel := context.WithCancel(context.Background())
-			defer daemonCancel() // 进程退出时通知守护进程退出
-			go licensing.StartTokenRefreshDaemon(
-				daemonCtx,
-				masterURL,
-				refreshTokenPath,
-				instanceTokenPath,
-				6*24*time.Hour, // 518400 秒 = 6 天
-			)
-			slog.Info("token refresh daemon started",
-				"master_url", masterURL,
-				"interval", "6d",
-				"initial_delay", "1h")
-		} else {
-			slog.Info("token refresh daemon disabled (LICENSE_AUTHORITY_URL not set)")
-		}
-	}
-
-	if dbConn != nil && dbConn.Enabled() {
-		collector.MaybeStart(context.Background(), collector.StartupConfig{
-			Pool:         dbConn.Pool(),
-			DataDir:      "/var/lib/kx-gateway",
-			AuthorityURL: os.Getenv("LICENSE_AUTHORITY_URL"),
-			Version:      Version(),
-			StartTime:    processStartedAt,
-		})
-		centeragent.MaybeStart(context.Background(), centeragent.StartupConfig{
-			Pool:         dbConn.Pool(),
-			Version:      Version(),
-			BuildSeq:     BuildSeqInt(),
-			StartTime:    processStartedAt,
-			Region:       os.Getenv("OPS_NODE_REGION"),
-			DataDir:      strings.TrimSpace(os.Getenv("OPS_DATA_DIR")),
-			AuthorityURL: os.Getenv("LICENSE_AUTHORITY_URL"),
-		})
-		go center.MonitorInstances(context.Background(), center.NewPgxStore(dbConn.Pool()), 30*time.Second)
-	}
-
-	// Check if community mode is active
-	if licensing.IsCommunityMode() {
-		slog.Warn("running in community mode",
-			"max_tenants", licensing.MaxCommunityTenants,
-			"features", "basic_api_only",
-			"restrictions", licensing.GetCommunityModeRestrictions()["restrictions"])
-		// 2026-07-21: 社区模式的租户数量限制通过 admin API 主动检查
-		// （创建租户时校验），不在 middleware 层强制（middleware 难以
-		// 高效查询租户总数）。完整方案见 docs/TODO_COMMUNITY_MODE.md。
-		// 短期先暴露状态供 ops 仪表盘告警。
-		_ = licensing.GetCommunityModeRestrictions
-	}
-
-	cm := credential.NewManager()
-	lim := credential.NewLimiter()
-
-	matrixPath := transformation.DefaultMatrixPath()
-	matrix := transformation.New(matrixPath)
-
-	resolver := resolve.NewResolver("", 120*time.Second)
-
-	auditSink := audit.NewMultiSink(
-		&audit.LogSink{},
-		audit.NewJSONSink(10000),
-	)
-
-	// OPT-4 (2026-07-12): use 0 internal retries so retry decisions are
-	// owned entirely by the routing executor (which can switch credentials,
-	// skip client-bug kinds, and update health state). The previous default
-	// of 2 inner retries × N candidate retries could amplify a single
-	// failure to 6×N upstream dials.
-	upClient := upstream.NewWithRetries(0)
-	slog.Info("upstream proxy resolver initialised",
-		"proxy_configured", upClient.ProxyStatus()["proxy"] != "",
-		"domestic_hosts", len(upClient.ProxyStatus()["domestic"].([]string)),
-	)
-
-	pools := pool.NewPoolManager(upClient.Proxy().ProxyFunc())
-
-	chatHandler := streaming.NewChatHandler(cm, lim, matrix, pools, resolver, auditSink)
+	// ── License enforcement + core DI objects (moved to main_license_deps.go,
+	// P2 main.go split) ────────────────────────────────────────────────────
+	// The former inline block (license verification offline/online +
+	// collector/center-agent daemons + community-mode banner + the core
+	// object farm cm/lim/matrix/resolver/auditSink/upClient/pools/
+	// chatHandler) is now setupLicenseAndCoreDeps in main_license_deps.go,
+	// statements verbatim. Two structural adaptations are documented there:
+	// the token-refresh daemon's cancel func is returned and deferred HERE
+	// (a defer inside the helper would kill the daemon when the helper
+	// returns; deferring in main keeps the original process-lifetime
+	// semantics), and processStartedAt is passed in as a parameter.
+	// matrix 在原内联块里只被 chatHandler 的构造消费（span 内部），
+	// 下游零真实使用 ⇒ 这里以 _ 接住，保持辅助函数返回完整装配面。
+	// matrix 完整对象仍由 helper 内部传给 NewChatHandler，无行为差异。
+	cm, lim, _, resolver, auditSink, upClient, pools, chatHandler, stopTokenRefreshDaemon := setupLicenseAndCoreDeps(dbConn, processStartedAt)
+	defer stopTokenRefreshDaemon() // 进程退出时通知 token 刷新守护进程退出（原内联块的同名 defer）
 
 	// ── 2026-11-14: Anomaly Detection (kimi-k3 incident defense) ────────────
 	// 异常检测管理器：拦截附件重发循环、请求频率风暴、媒体/文本失衡
@@ -2784,153 +2359,18 @@ func main() {
 	}
 
 	// ── Auth + Rate Limiting ──────────────────────────────────────────────
-	keyVerifier := authentication.NewKeyVerifier()
-	if dbConn != nil && dbConn.Enabled() {
-		keyVerifier.SetDB(dbConn.Pool(), cfg.SecretKey)
-		// 2026-09-04 availability: full api_keys replica in memory. Startup
-		// full load + 5-minute delta sync (last_used_at watermark + invalid
-		// set); a DB outage freezes the replica at its last state and
-		// keeps authorizing instead of 503-ing. The periodic local snapshot
-		// additionally lets a future cold boot authorize while the DB is
-		// unreachable. LLM_GATEWAY_KEYSTORE_SYNC_INTERVAL=0 disables (pure
-		// lazy verification as before). The deferred cancel is
-		// function-scoped and runs before the dbConn close deferred earlier
-		// in main (LIFO), so the sync never races pool shutdown.
-		keyVerifier.SetSnapshotDir(keyStoreSnapshotDirFromEnv())
-		if syncInterval := keyStoreSyncIntervalFromEnv(); syncInterval > 0 {
-			keyStoreSyncCtx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			keyVerifier.StartKeyStoreSync(keyStoreSyncCtx, syncInterval)
-			slog.Info("api key store sync enabled", "interval", syncInterval.String())
-		}
-	} else if snapshotDir := keyStoreSnapshotDirFromEnv(); snapshotDir != "" {
-		// 2026-09-04 cold-start gear: database unreachable at boot. The
-		// local snapshot (HMAC hashes + metadata, no key material) lets
-		// authentication keep working until the database returns.
-		keyVerifier.SetSecretKey(cfg.SecretKey)
-		if n, err := keyVerifier.LoadSnapshot(snapshotDir); err != nil {
-			slog.Warn("api key auth: no usable local snapshot, authentication store unavailable",
-				"error", err, "snapshot_dir", snapshotDir)
-		} else {
-			slog.Warn("api key auth: database unavailable at boot, serving from local snapshot",
-				"keys", n, "snapshot_dir", snapshotDir)
-		}
-	}
-	if keyVerifier.Enabled() {
-		// ★ 2026-11-23（211 配置优化 · §七 WARN #2）：★ 限流器的 Redis 来源改成
-		// **三级选择**（★ 见 ratelimit.NewRedisLimiterPreferEnvOrClient）：
-		//	① RATE_LIMIT_REDIS_URL / REDIS_URL（★ 运维显式指定，★ 优先）；
-		//	② **网关已经装配好的 Redis 客户端**（★ redisClientForCache）；
-		//	③ 都没有 ⇒ in-process（★ 既有降级）。
-		//
-		// ★ 为什么必须给 ②：★ 部署的 Redis 走 **Config 装配路径**
-		// （★ LLM_GATEWAY_REDIS_ADDR 等），★ 而限流器原先只认
-		// RATE_LIMIT_REDIS_URL / REDIS_URL ⇒ ★ **两者从不对上** ⇒ ★ 限流器一直
-		// 静默退化成 **in-process** ⇒ ★ 211 是蓝绿双槽 ⇒ ★ 每个实例各有一份
-		// 计数 ⇒ ★ **RPM/TPM 配额被放大到实例数倍** ⇒ ★ **成本保护被稀释**。
-		// ★ key 空间独立（rl:rpm:* / rl:tpm:*）⇒ ★ 与 session/URSM 不撞。
-		var sharedRLClient *redis.Client
-		if redisClientForCache != nil {
-			sharedRLClient = redisClientForCache.Client()
-		}
-		slidingRL := ratelimit.NewRedisLimiterPreferEnvOrClient(sharedRLClient)
-		chatHandler.SetAuth(keyVerifier, slidingRL)
-		// 2026-10-11: /v1/models 此前从未接上 KeyVerifier，而 AuthMiddleware 对
-		// sk-* 故意放行（Rule 20 §2），于是任意 sk- 开头的字符串都能拉到全量
-		// 模型清单。补上这一节委托链，详见 streaming/models.go 的 SetAuth。
-		modelsHandler.SetAuth(keyVerifier)
-		// /v1/embeddings handler (22 章 §22.2). providerClient + upClient
-		// are both ready by this point.
-		embeddingsHandler = streaming.NewEmbeddingsHandler(providerClient, upClient)
-		embeddingsHandler.SetAuth(keyVerifier, slidingRL)
-		if supplierAttemptRecorder != nil {
-			embeddingsHandler.SetAttemptRecorder(supplierAttemptRecorder)
-		}
-		// 2026-09-14 audit #8: failed embedding candidates feed the shared
-		// candidate_failure_logs / supplier_errors ledger, same as chat —
-		// keeps credential quality views complete across all data planes.
-		candidateFailureLedger := executors.NewCandidateFailureWriter(dbConn.Pool())
-		embeddingsHandler.SetFailureLogger(candidateFailureLedger)
-		// 2026-10-03 音频端点轮：转写/合成/MCP 三个面共享 AudioService。
-		audioService = streaming.NewAudioService(providerClient, upClient)
-		audioService.SetAuth(keyVerifier, slidingRL)
-		if supplierAttemptRecorder != nil {
-			audioService.SetAttemptRecorder(supplierAttemptRecorder)
-		}
-		// R40（R39 §七.3 移交收口）：音频候选失败与 chat/embeddings 同进
-		// 共享台账——音频面此前在 credential quality 视图上不可见。
-		audioService.SetFailureLogger(candidateFailureLedger)
-		// ★ 模型策略（2026-11-27 三级配额制轮）：embeddings/音频三面此前
-		//   不检查租户/组织/用户模型策略（审计发现：gemini 经 chat 间接
-		//   继承、直连面零检查）⇒ 与 chat 面共享同一 Checker 单例接入。
-		//   modelPolicy 在 main 前段构造（:1116 起），此处已就位；nil 时
-		//   SetModelPolicy 仍安全（面内 nil 判定跳过 = 既有行为）。
-		embeddingsHandler.SetModelPolicy(modelPolicy, resolver)
-		audioService.SetModelPolicy(modelPolicy, resolver)
-		audioTranscriptionsHandler = streaming.NewAudioTranscriptionsHandler(audioService)
-		audioSpeechHandler = streaming.NewAudioSpeechHandler(audioService)
-		audioMCPHandler = streaming.NewAudioMCPHandler(audioService)
-		// 2026-10-06 ASR 多模型轮：refine（精细化转写）+ analyze（实时
-		// 总结分析）共享鉴权；MCP 面同步暴露 refine_transcription /
-		// analyze_transcription 两个工具。
-		transformSvc := streaming.NewAudioTransformService(audioService)
-		audioTransformHandler = streaming.NewAudioTransformHandler(transformSvc)
-		audioMCPHandler.SetTransformService(transformSvc)
-		// 2026-11-26 语音流式轮：级联语音会话编排（复用 audioService 的
-		// ASR/TTS/鉴权，LLM 步走环回 chat 面）。
-		audioConverseHandler = streaming.NewConverseHandler(streaming.NewConverseService(audioService))
-		// 2026-10-26 多模态标准接口轮：文本三件套（标题/总结/分类）。
-		// 只接鉴权不接 RPM limiter——环回 chat 步携带调用方 key 已计
-		// 一次限流（authenticateNoRPM 的口径，见 summarize.go）。
-		summarizeSvc := streaming.NewSummarizeService()
-		summarizeSvc.SetAuth(keyVerifier)
-		// 2026-10-27：asm 在线优先委托——长文本总结在 ai-session-manager
-		// 在线时交给它的智能体端点（grounded 纪要；其 LLM 上游同样指向
-		// 本地模型），离线/失败回退本服务的 map-reduce。LLM_GATEWAY_ASM_
-		// BASE_URL 为空 = 关闭（恒走网关管线）。
-		if asmBase := strings.TrimSpace(os.Getenv("LLM_GATEWAY_ASM_BASE_URL")); asmBase != "" {
-			asmPluginID := strings.TrimSpace(os.Getenv("LLM_GATEWAY_ASM_PLUGIN_ID"))
-			if asmPluginID == "" {
-				asmPluginID = "ai-session-manager"
-			}
-			summarizeSvc.SetASMDelegate(asmBase, asmPluginID, "default", []byte(cfg.SecretKey))
-			slog.Info("summarize asm delegate enabled", "base_url", asmBase, "plugin_id", asmPluginID)
-		}
-		summarizeHandler = streaming.NewSummarizeHandler(summarizeSvc)
-		// 2026-10-08 Phase C：图/视频统一出口骨架（media 路由域）。
-		imagesGenerationsHandler = streaming.NewImagesGenerationsHandler(providerClient, upClient)
-		imagesGenerationsHandler.SetAuth(keyVerifier, slidingRL)
-		if supplierAttemptRecorder != nil {
-			imagesGenerationsHandler.SetAttemptRecorder(supplierAttemptRecorder)
-		}
-		videosGenerationsHandler = streaming.NewVideosGenerationsHandler(providerClient, upClient)
-		videosGenerationsHandler.SetAuth(keyVerifier, slidingRL)
-		if supplierAttemptRecorder != nil {
-			videosGenerationsHandler.SetAttemptRecorder(supplierAttemptRecorder)
-		}
-		slog.Info("API key authentication + RPM rate limiting enabled")
-	} else if cfg.SecretKey != "" {
-		// 2026-09-14 audit H-P0-1: DB verifier unavailable (lite mode /
-		// no-DB degraded boot). The middleware sk-* passthrough previously
-		// left the data plane fully open. With a static key deployed, arm
-		// the handler-side fallback so every data-plane request must present
-		// exactly this key.
-		chatHandler.SetStaticDataPlaneKey(cfg.SecretKey)
-		slog.Warn("API key authentication: DB verifier unavailable — static secret-key-only auth enforced for all data-plane requests (sk-* keys rejected)")
-	} else {
-		exposed := storageRt.liteMode() // lite 模式即常态开放；full 降级态为临时暴露（full 热区装配 P3 的 runtime 非 nil 但非 lite）
-		if exposed && os.Getenv("LLM_GATEWAY_LITE_ALLOW_UNAUTHENTICATED") != "1" {
-			// R28-S-3 (2026-09-30 round 31): lite is a deliberate deployment
-			// mode, not a transient degradation — shipping its data plane with
-			// zero auth is a configuration hole. Refuse to start unless the
-			// operator explicitly opts in to an open data plane. The full-mode
-			// degraded boot below keeps the historical warn-and-continue.
-			slog.Error("lite mode requires data-plane authentication: set LLM_GATEWAY_SECRET_KEY (static-key fallback), LLM_GATEWAY_KEYSTORE_SNAPSHOT_DIR (snapshot auth), or LLM_GATEWAY_LITE_ALLOW_UNAUTHENTICATED=1 to explicitly accept an unauthenticated data plane")
-			os.Exit(1)
-		}
-		slog.Error("DATA PLANE UNAUTHENTICATED: api key verification unavailable and no static key configured — any bearer token is accepted. Set LLM_GATEWAY_SECRET_KEY (static-key fallback) or LLM_GATEWAY_KEYSTORE_SNAPSHOT_DIR (snapshot auth) to close this.",
-			"lite_mode", exposed)
-	}
+	// （原内联块已抽取到 main_auth_media.go 的 setupAuthAndMediaHandlers，
+	//  P3 main.go split。两处结构适配见该文件头注：keyStoreSync 的 cancel
+	//  func 返回制（同 P2 stopTokenRefreshDaemon 先例）＋ 产出面 var 重建。
+	//  os.Exit(1)（lite fail-closed）在 helper 内行为等价：os.Exit 绕过
+	//  defer 直接终止进程。）
+	keyVerifier, stopKeyStoreSync, embeddingsHandler, audioService,
+		audioTranscriptionsHandler, audioSpeechHandler, audioMCPHandler,
+		audioTransformHandler, audioConverseHandler, summarizeHandler,
+		imagesGenerationsHandler, videosGenerationsHandler := setupAuthAndMediaHandlers(
+		dbConn, cfg, providerClient, upClient, supplierAttemptRecorder,
+		modelPolicy, resolver, redisClientForCache, storageRt, chatHandler, modelsHandler)
+	defer stopKeyStoreSync() // 进程退出时停 keyStoreSync（原 defer cancel() 的 main 侧承接，见 helper 头注 1）
 
 	// ── Telemetry ─────────────────────────────────────────────────────────
 	telemetryClient := telemetry.NewClient()
@@ -8655,305 +8095,22 @@ func main() {
 		slog.Info("CHECKPOINT: after admin RegisterRoutes - admin API enabled")
 	}
 
-	// ── 运维平台 API (Phase 1-8) ───────────────────────────────────────
-	// Licensing, Fault Management, Auto-update, Center Ops, VibeCoding
-	if dbConn != nil && dbConn.Enabled() {
-		// 创建 Echo 实例用于运维平台路由
-		e := echo.New()
-		e.Logger = slog.Default()
-
-		// Customer-facing routes must use a separate Echo instance. Echo's
-		// e.Use middleware applies to every route in the instance, so mounting
-		// public customer routes on the admin instance would still require JWT.
-		customerEcho := echo.New()
-		customerEcho.Logger = slog.Default()
-
-		jwtSecret := resolveJWTSecret(os.Getenv("LLM_GATEWAY_JWT_SECRET"), cfg.SecretKey)
-		// ★ 2026-10-27（r1039 后续轮，§8 第 9 条）：把连接池交给中间件，
-		// 让 Echo 侧也能做「改密即吊销」探测（此前只有 ServeMux 侧有）。
-		// pool 为 nil 时探测 fail-open（放行），不会把管理面锁死。
-		jwtMiddleware := newJWTMiddleware(jwtSecret, dbConn.Pool())
-		e.Use(jwtMiddleware)
-
-		// 2026-07-21: 受限模式中间件必须在 jwtMiddleware 之前注册，
-		// 这样受限请求会先被白名单检查拦截，避免无效的 JWT 校验。
-		// 中间件内部已经包含 /api/healthz 等健康检查的放行逻辑。
-		if gRestrictedMode {
-			slog.Warn("enabling restricted mode middleware — only license/health/public endpoints are reachable")
-			e.Pre(licensing.RestrictedModeMiddleware())
-		}
-
-		requireSuperAdmin := newRequireSuperAdminMiddleware()
-
-		if jwtSecret == "" {
-			slog.Warn("JWT secret not configured — admin Echo routes will reject requests")
-		}
-
-		pool := dbConn.Pool()
-
-		// Phase 2: Licensing (License管理)
-		licensingStore := licensing.NewPgxStore(pool)
-
-		// Where the v2 grace-period FailureMarker lives. We use the
-		// same path the offline / token-refresh enforcement path uses
-		// so the grace and the daemon agree on where state is rooted.
-		// Default path mirrors the offline license check; can be
-		// overridden via LLM_GATEWAY_LICENSE_DATA_DIR for tests.
-		licenseDataDir := os.Getenv("LLM_GATEWAY_LICENSE_DATA_DIR")
-		if licenseDataDir == "" {
-			licenseDataDir = "/var/lib/kx-gateway"
-		}
-
-		// 从配置加载 License 加密密钥
-		licensingCrypto := &licensing.CryptoConfig{
-			JWTSecret:     []byte(jwtSecret),
-			DefaultExpiry: 24 * time.Hour,
-		}
-		if cfg.LicensePrivateKey != "" {
-			key, err := licensing.LoadPrivateKeyFromPEM(cfg.LicensePrivateKey)
-			if err != nil {
-				slog.Error("failed to load license RSA private key", "error", err)
-			} else {
-				licensingCrypto.PrivateKey = key
-				slog.Info("license RSA private key loaded")
-			}
-		} else {
-			slog.Warn("LLM_GATEWAY_LICENSE_PRIVATE_KEY not set — license signing disabled")
-		}
-		publicKeyConfigured := false
-		if cfg.LicensePublicKey != "" {
-			key, err := licensing.LoadPublicKeyFromPEM(cfg.LicensePublicKey)
-			if err != nil {
-				slog.Error("failed to load license RSA public key", "error", err)
-			} else {
-				licensingCrypto.PublicKey = key
-				publicKeyConfigured = true
-				slog.Info("license RSA public key loaded")
-			}
-		} else {
-			slog.Warn("LLM_GATEWAY_LICENSE_PUBLIC_KEY not set — license verification disabled")
-		}
-		if cfg.LicenseAESKey != "" {
-			licensingCrypto.AESKey = []byte(cfg.LicenseAESKey)
-			slog.Info("license AES key loaded")
-		} else {
-			slog.Warn("LLM_GATEWAY_LICENSE_AES_KEY not set — offline activation encryption disabled")
-		}
-		licensingValidator := licensing.NewValidator(licensingCrypto, licensingStore)
-		licensingDeviceManager := licensing.NewDeviceManager(licensingStore, licensingValidator)
-		licensingActivator := licensing.NewActivator(licensingCrypto, licensingStore, licensingDeviceManager)
-		licensingOffline := licensing.NewOfflineManager(licensingCrypto, licensingStore)
-		licensingHandler := licensing.NewAdminHandler(licensingStore, licensingCrypto, licensingActivator, licensingOffline, licensingValidator)
-		adminGroup := e.Group("/api/admin", requireSuperAdmin)
-		licensingHandler.RegisterRoutes(adminGroup)
-		licensing.RegisterModuleRoutes(adminGroup, licensingStore)
-		registerRoutingOptMLRoutes(adminGroup) // P2.5: GET /api/admin/routing-opt/ml
-		slog.Info("Phase 2: Licensing API enabled (/api/admin/licenses, /api/admin/modules)")
-
-		// 2026-07-13: Customer-facing license endpoints. Unauthenticated by
-		// design — the customer must query status & activate before any
-		// admin login. Mounted under /api/system/license/ on the same mux.
-		licensingCustomerAPI := licensing.NewCustomerAPI(licensingStore, licensingActivator, licensingOffline)
-		licensingCustomerAPI.SetTrialAuthorityURL(os.Getenv("LICENSE_AUTHORITY_URL"))
-		customerLicenseGroup := customerEcho.Group("/api/system/license")
-		customerLicenseGroup.Use(noAuthCustomerMiddleware())
-		licensingCustomerAPI.RegisterRoutes(customerLicenseGroup)
-		licensingCustomerAPI.RegisterTelemetryPreferenceRoutes(e.Group("/api/tenant/telemetry-preference"))
-
-		// First-boot bootstrap: status / fingerprint / activate / activate-quick (issue+import).
-		licensingBootstrap := licensing.NewBootstrapHandler(licensingValidator, licensingActivator, licensingOffline, licensingStore, publicKeyConfigured)
-		customerBootstrapGroup := customerEcho.Group("/api/system/bootstrap")
-		customerBootstrapGroup.Use(noAuthCustomerMiddleware())
-		licensingBootstrap.RegisterRoutes(customerBootstrapGroup)
-		slog.Info("Bootstrap API enabled (/api/system/bootstrap/*)")
-
-		// v2 Phase 3B-1: License health endpoints for ops dashboards
-		// (DaemonHealth snapshot + grace state). No auth — these
-		// expose only metadata about the licensing subsystem itself.
-		licensing.NewLicenseHealthHandler(licenseDataDir, licensing.DefaultGracePeriod).RegisterHealthRoutes(customerLicenseGroup)
-		slog.Info("Phase 3B-1: License health endpoints enabled (/api/system/license/health, /api/system/license/status)")
-
-		// Phase 3: Fault Management (故障自愈)
-		faultStore := fault.NewPgxStore(pool)
-		faultActionExecutor := fault.NewActionExecutor()
-		faultRuleEngine := fault.NewRuleEngine(faultStore, faultActionExecutor)
-		faultDetector := fault.NewDetector(faultStore, faultRuleEngine)
-		faultHandler := fault.NewAdminHandler(faultStore, faultDetector, faultRuleEngine)
-		faultHandler.RegisterRoutes(adminGroup.Group("/faults"))
-		slog.Info("Phase 3: Fault Management API enabled (/api/admin/faults/*)")
-
-		// Phase 4: Auto-update (自动升级)
-		//
-		// ★ 2026-11-16 自更新链路补全：
-		//   旧实现在这里硬编码 /usr/local/bin + /var/backups + /var/lib，
-		//   与本仓真实部署布局（/opt/llm-gateway-go）完全不符；且 AdminAPI 从未
-		//   调用过 downloader/installer ⇒ 「点击安装升级」根本没有入口。
-		//   现在：路径/服务名/迁移命令全部可配置（默认对齐真实部署），
-		//   安装执行器 + 远端版本检索器（自动提醒）一并接线。
-		autoupdateRuntime := setupAutoupdate(pool, adminGroup, currentGatewayVersionProvider())
-		if autoupdateRuntime != nil {
-			autoupdateRuntime.api.RegisterRoutes(adminGroup.Group("/releases"))
-			slog.Info("Phase 4: Auto-update API enabled (/api/admin/releases/*)",
-				"config", describeAutoupdateEnv(loadAutoupdateConfig()))
-			startAutoupdateChecker(context.Background(), autoupdateRuntime)
-		}
-
-		// 2026-07-13: Customer-facing upgrade endpoints. Read-only — actual
-		// upgrade execution stays on /api/admin/releases/*. These allow the
-		// customer's browser to see "an update is available" before login.
-		//
-		// ★ 2026-11-16：原先另有 `/api/admin/autoupdate/*` 一套重复注册（同一组
-		//   handler 挂在两个前缀下 = 双真源路由；前端只用 /api/admin/releases）。
-		//   已删除重复注册，保留单一权威路径。
-		if autoupdateRuntime != nil && autoupdateRuntime.customerAPI != nil {
-			customerUpgradeGroup := customerEcho.Group("/api/system/upgrade")
-			customerUpgradeGroup.Use(noAuthCustomerMiddleware())
-			autoupdateRuntime.customerAPI.RegisterRoutes(customerUpgradeGroup)
-			slog.Info("Phase 4: Customer upgrade API enabled (/api/system/upgrade/*)")
-		}
-		slog.Info("Phase 4: Customer upgrade API enabled (/api/system/upgrade/*)")
-
-		// Phase 5: Center Ops (中心运维)
-		centerStore := center.NewPgxStore(pool)
-		centerServer := center.NewServer(centerStore)
-		centerAPI := center.NewAdminAPI(centerServer, centerStore)
-		centerAPI.RegisterRoutes(adminGroup.Group("/center"))
-		slog.Info("Phase 5: Center Ops API enabled (/api/admin/center/*)")
-
-		// Phase 7: VibeCoding
-		vibecodingStore := vibecoding.NewPgxStore(pool)
-		vibecodingProjectManager := vibecoding.NewProjectManager(vibecodingStore)
-		vibecodingSessionManager := vibecoding.NewSessionManager(vibecodingStore)
-		vibecodingReviewManager := vibecoding.NewReviewManager(vibecodingStore)
-		vibecodingAPI := vibecoding.NewAdminAPI(vibecodingProjectManager, vibecodingSessionManager, vibecodingReviewManager)
-		vibecodingAPI.RegisterRoutes(adminGroup.Group("/vibecoding"))
-		tenantops.NewHandler(pool).RegisterRoutes(e.Group("/api/tenant", jwtMiddleware))
-		slog.Info("Phase 7: VibeCoding API enabled (/api/admin/vibecoding/*)")
-
-		// Phase 8: Distribution was here. The whole distribution/ package has
-		// been retired to _to_be_deleted/distribution-v1/ (B1 of the maintain
-		// migration). The /api/downloads/*, /api/donations/*,
-		// /api/public/offline-activation/* and /llm-gateway-go/* (artifact)
-		// paths are now served by ai-native-maintain via the
-		// newMaintainGatewayHandler reverse proxy registered in B0, which also
-		// tags those legacy prefixes with a Deprecation header.
-		slog.Info("Phase 8: Distribution retired to maintain (see _to_be_deleted/distribution-v1/)")
-
-		// 将 Echo 挂载到 http.ServeMux
-		mux.Handle("/api/admin/", e)
-		mux.Handle("/api/tenant/", e)
-		// Customer-facing endpoints use an Echo instance without the admin JWT
-		// middleware. Keep this mount separate from the admin instance so public
-		// activation and status checks remain reachable before login.
-		mux.Handle("/api/system/license/", customerEcho)
-		mux.Handle("/api/system/upgrade/", customerEcho)
-		mux.Handle("/api/system/bootstrap/", customerEcho)
-		slog.Info("运维平台 API 已注册 (4 modules via Echo bridge; distribution → maintain)")
-	}
+	// （原内联块已抽取到 main_ops_platform.go 的 setupOpsPlatformAPI，P4 main.go split。
+	//  零产出／零 defer／零 goroutine：段内 e / customerEcho 段外无引用 ⇒ helper 无返回值；
+	//  gRestrictedMode 为包级 var、currentGatewayVersionProvider 等为包级函数 ⇒ 仅 3 个入参。）
+	setupOpsPlatformAPI(mux, dbConn, cfg)
 
 	slog.Info("CHECKPOINT: before middleware chain")
-	// wrapAdmin wraps a handler with admin JWT/API-key authentication.
-	// Used for Phase 2/3 admin endpoints registered outside RegisterRoutes.
-	var wrapAdmin func(http.HandlerFunc) http.HandlerFunc
-	var adminPool *pgxpool.Pool
-	if dbConn != nil {
-		adminPool = dbConn.Pool()
-		wrapAdmin = newWrapAdmin(adminPool, cfg.SecretKey)
-	}
-	requestJourneyWrapAdmin := newWrapAdmin(adminPool, cfg.SecretKey)
-	requestJourneyAPI := admin.NewRequestJourneyAPI(journeyQueryService)
-	mux.HandleFunc("/api/admin/request-journeys/queues", requestJourneyWrapAdmin(requestJourneyAPI.ServeHTTP))
-	mux.HandleFunc("/api/admin/request-journeys/", requestJourneyWrapAdmin(requestJourneyAPI.ServeHTTP))
-	// A2 量具出库（2026-10-11）：自禁用位与永久拒绝计数此前只活在 Stats()
-	// 里且无生产读方；未启用报告器时端点回 {"enabled":false}。lite（无 db）
-	// 模式 wrapAdmin 为 nil，与其他 admin 注册点同口径跳过。
-	if wrapAdmin != nil {
-		mux.HandleFunc("/api/admin/anomaly-reporter/stats", wrapAdmin(handleAnomalyReporterStats(anomalyReporter)))
-	}
-	journalSnapshotAPI := admin.NewJournalSnapshotAPI(journalSnapshotStore)
-	journalSnapshotAPI.RegisterRoutes(mux, requestJourneyWrapAdmin)
-	slog.Info("request journey admin API enabled",
-		"routes", []string{"GET /api/admin/request-journeys/queues", "GET /api/admin/request-journeys/{id}", "GET /api/admin/dispatch/journal/{tenant}/{request_id}"})
-	if dbConn != nil && dbConn.Enabled() {
-		attemptQualityAPI := admin.NewAttemptQualityAPIWithPool(dbConn.Pool())
-		mux.HandleFunc("/api/admin/quality/attempts", requestJourneyWrapAdmin(attemptQualityAPI.ServeHTTP))
-		slog.Info("attempt quality admin API enabled", "route", "GET /api/admin/quality/attempts")
-	}
-
-	var wrapSessionAnalytics func(http.HandlerFunc) http.HandlerFunc
-	if dbConn != nil {
-		pool := dbConn.Pool()
-		secret := cfg.SecretKey
-		wrapSessionAnalytics = newWrapSessionAnalytics(pool, secret)
-	}
-
-	// ── 会话分析系统（981 物化视图族）───────────────────────────────────
-	//
-	// ★ 这个包此前**从未被任何地方 import** ⇒ RegisterRoutes 从未被调用
-	//   ⇒ /api/admin/session-analytics/{overview,user-ranking} 在网关里根本不存在。
-	//   也就是说：Phase 2 的后端代码是**死代码**——单测全绿、代码齐备，
-	//   但线上没有任何一条路径能走到它（仓内教训：单测打不穿"从未接线"）。
-	//   本次把路由真正接到 mux 上。
-	//
-	// ★ 为什么用 stdlib.OpenDB 而不是直接用 pgxpool：本包的查询层用
-	//   database/sql（*sql.DB），与仓内 pi_analysis 线的做法一致
-	//   （piSQLDB := stdlib.OpenDB(*pool.Config().ConnConfig)）。
-	//
-	// ★ 与 Echo 挂载共存：mux.Handle("/api/admin/", e) 是**子树**模式，
-	//   而 /api/admin/session-analytics/overview 是**精确**模式 ⇒ Go 的
-	//   ServeMux 里精确模式优先 ⇒ 请求不会被 Echo 抢走，也不会 panic
-	//   （ServeMux 只禁止**同一**模式重复注册）。
-	//
-	// ★★★ 2026-11-20 211 部署事故（真·生产日志）：上面那句"不会 panic"
-	//   **只对 Echo 子树成立**，对本 mux 上**已存在的精确模式**不成立：
-	//
-	//	旧族（2026-07-07 用户画像）早就注册了
-	//	  /api/admin/session-analytics/users （admin/handler.go:1334）
-	//	而本包首版按设计文档也注册了同名路径
-	//	⇒ 同一 ServeMux 上重复注册 ⇒ panic("conflicts with pattern")
-	//	⇒ main.go 的 panic 兜底 ⇒ 进程退出(1)
-	//	⇒ 蓝绿候选槽起不来 ⇒ 部署 120s 就绪探测失败 ⇒ 回退
-	//	⇒ 新端点永远上不了线（且旧槽零影响 ⇒ 现场看起来"只是没发上去"）
-	//
-	//	⇒ 路径清单是 SSOT（sessionanalytics.RoutePaths），
-	//	  且由 cmd/gateway/session_analytics_routes_guard_test.go
-	//	  在**生产同形的 mux**上钉死（扫全仓已注册路径 ⇒ 撞车即红）。
-	//	⇒ 通用式：★ 路由冲突的后果不是"某个端点 404"，是**整个网关起不来**；
-	//	  可达性钉测必须在"生产同形的 mux"上做，空 mux 上的钉测等于没钉。
-	if dbConn != nil && dbConn.Enabled() && dbConn.Pool() != nil {
-		saSQLDB := stdlib.OpenDB(*dbConn.Pool().Config().ConnConfig)
-		defer closeAnalysisSQLDBBounded(saSQLDB, analysisSQLDBCloseTimeout)
-		sessionanalytics.RegisterRoutes(mux, saSQLDB, wrapAdmin)
-		slog.Info("session analytics admin API enabled",
-			"routes", sessionanalytics.RoutePaths)
-	}
-
-	// ── 质量画像更新器（先创建，后续启动和注册 API）───────────────────
-	var profileUpdater *quality.ProfileUpdater
-	if dbConn != nil && dbConn.Enabled() {
-		profileUpdater = quality.NewProfileUpdater(
-			dbConn.Stdlib(),
-			quality.WithUpdateInterval(1*time.Hour),
-			quality.WithUpdateTimeout(5*time.Minute),
-		)
-	}
-
-	// Phase 2: Meta-tools API routes
-	if dbConn != nil && dbConn.Enabled() {
-		metaHandler := metatools.NewHandler(dbConn.Pool())
-		metaAPI := admin.NewMetaToolsHandler(metaHandler)
-		mux.HandleFunc("/api/meta-tools/definitions", wrapAdmin(metaAPI.GetMetaToolDefinitions))
-		mux.HandleFunc("/api/meta-tools/categories", wrapAdmin(metaAPI.ListCategories))
-		mux.HandleFunc("/api/meta-tools/load", wrapAdmin(metaAPI.LoadTools))
-		slog.Info("Phase 2 meta-tools API enabled (/api/meta-tools/*)")
-	}
-
-	// Phase 3: Tool Registry Admin API routes
-	if toolRegistryAPI != nil && wrapAdmin != nil {
-		mux.HandleFunc("/api/admin/tools/reload", wrapAdmin(toolRegistryAPI.HandleReload))
-		mux.HandleFunc("/api/admin/tools/list", wrapAdmin(toolRegistryAPI.HandleList))
-		mux.HandleFunc("/api/admin/tools/get", wrapAdmin(toolRegistryAPI.HandleGet))
-		slog.Info("Phase 3 tool registry admin API enabled (/api/admin/tools/*)")
+	// （原内联块已抽取到 main_admin_apis.go 的 setupAdminAPIs，P4 第二刀 main.go split。
+	//  产出 wrapAdmin / wrapSessionAnalytics / profileUpdater 作返回值承接；
+	//  adminPool / requestJourneyWrapAdmin 段外零引用 ⇒ 内部化；
+	//  defer closeAnalysisSQLDBBounded 改返回制 ⇒ result.CloseSessionAnalyticsSQLDB。）
+	adminAPIs := setupAdminAPIs(mux, dbConn, cfg, journeyQueryService, anomalyReporter, journalSnapshotStore, toolRegistryAPI)
+	wrapAdmin := adminAPIs.WrapAdmin
+	wrapSessionAnalytics := adminAPIs.WrapSessionAnalytics
+	profileUpdater := adminAPIs.ProfileUpdater
+	if adminAPIs.CloseSessionAnalyticsSQLDB != nil {
+		defer adminAPIs.CloseSessionAnalyticsSQLDB()
 	}
 
 	// ── 质量画像 API ───────────────────────────────────────────────────
