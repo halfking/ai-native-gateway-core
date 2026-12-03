@@ -36,7 +36,7 @@ import { req, type RequestOptions } from './client'
  * ═════════════════════════════════════════════════════════════════════════ */
 
 /**
- * ★★★★★★ **稀疏键**：只有 4 个键无条件存在（admin/auto_route.go:352-356 + :399），
+ * ★★★★★★ **稀疏键**：只有 4 个键无条件存在（admin/auto_route.go:352-356 `admin` + :399），
  * 其余 13 个都在 `if xxx != nil` 里（:357-398）—— DB 里是 NULL 就不写这个键。
  *
  * ⇒ `success_rate` 缺失和 `success_rate: 0` 是**两件事**，UI 不得都渲染成 0%。

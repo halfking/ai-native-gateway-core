@@ -3,7 +3,7 @@ import { req, type RequestOptions } from './client'
 // providers.ts — /api/providers（供应商列表，桌面 web/src/api/providers.ts 的
 // 移动端裁剪面）。
 //
-// ⚠️ 形状事实（2026-10-06 实读后端 admin/handler.go:1224-1225 + 桌面
+// ⚠️ 形状事实（2026-10-06 实读后端 admin/handler.go:1224-1225 `admin` + 桌面
 // web/src/api/providers.ts:130 `req<Provider[]>`）：该端点返回**裸数组**，
 // 不是 {data,count} 信封 —— 与 alerts / monitor-summary 恰好相反。
 // 这不是 bug，是三个端点三种形态；故每处都必须**显式**解包而不是套同一个

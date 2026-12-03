@@ -99,6 +99,19 @@ func main() {
 		return
 	}
 
+	// ★★★ **★ R7（★ 「小写符号唯一候选补锚」路线 ★）独立于两阶段编排 ★★★ ★★★
+	//
+	// ★ 而【为什么【它【与 R6 分开】】】★★：★ R7 的候选筛选【多一条条件】——
+	// ★ ★ ★那个符号【在前端那一行里【以裸词形态出现过】】 ★
+	// ⇒ ★ ⇒ **⇒ 而【那正是 L317 轮实测出的【那 629 条】的形态】** ⇒ ★ ⇒ **⇒ 所以【R7 才够得着它们】** ★
+	if *route == "R7" {
+		if err := runLowerAnchorRoute(*apply); err != nil {
+			fmt.Fprintf(os.Stderr, "anchor-backfill: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	plan, err := buildPlan(*route)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "anchor-backfill: %v\n", err)

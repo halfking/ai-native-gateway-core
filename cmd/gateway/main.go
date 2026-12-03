@@ -73,7 +73,6 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/domains/authentication"
 	"github.com/kaixuan/llm-gateway-go/domains/autocombo"                                  //nolint:depguard // OmniFree virtual auto/* routing
-	contextpkg "github.com/kaixuan/llm-gateway-go/domains/context"                         //nolint:depguard // W5.1: memory recall endpoint (aliased to avoid stdlib conflict)
 	"github.com/kaixuan/llm-gateway-go/domains/credential"                                 //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/domains/credentialstate"                            //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/domains/dbdegradation"                              //nolint:depguard // 数据库降级模块
@@ -8053,17 +8052,10 @@ func main() {
 	// ASR/TTS 步走 audioService 自身的 8 路并发闸，LLM 步经环回 chat 面
 	// 携带同一把调用方 key 已计一次并发；外层再包=双计（refine/analyze
 	// 同款装配论证，见 audio_converse.go 头注）。
-		if audioConverseHandler != nil {
-			mux.Handle("/v1/audio/converse", observeModality(audioConverseHandler))
-		}
-		// W5.1 (2026-12-03): 记忆召回端点 /v1/context/prepare（对标 mem0/cognee）。
-		// 包装现有的 domains/memory.Reader（Memora 集成），fail-open 语义：
-		// Memora 故障不阻塞主请求路径，返回空列表。
-		if memorySvc != nil {
-			contextPrepareHandler := contextpkg.NewPrepareHandler(memorySvc.Reader())
-			mux.Handle("/v1/context/prepare", keyConcurrentGate.Wrap(contextPrepareHandler))
-		}
-		// 2026-10-26 多模态标准接口轮：文本加工三件套（LLM 编排经环回 chat 面）。
+	if audioConverseHandler != nil {
+		mux.Handle("/v1/audio/converse", observeModality(audioConverseHandler))
+	}
+	// 2026-10-26 多模态标准接口轮：文本加工三件套（LLM 编排经环回 chat 面）。
 	if summarizeHandler != nil {
 		mux.Handle("/v1/summarize", observeModality(summarizeHandler))
 		mux.Handle("/v1/summarize/title", observeModality(summarizeHandler))
@@ -9409,8 +9401,22 @@ func main() {
 			// Phase 4 (2026-11-15): Plugin Configuration API
 			// Provides REST API for managing plugin provider selection (Native vs Casdoor).
 			// Enables super admins to switch between authentication providers at runtime.
+			//
+			// ★ 2026-12-03（Casdoor 参数可配置化轮）：装配参数热切换的两条腿：
+			//   ① SetPluginConfigKeyring —— client_secret 落库加密面（keyring 与
+			//      adminHandler 凭据加密同源，nil ⇒ 带新 secret 的 PUT 被 400 拒存）。
+			//   ② SetCasdoorRebuilder —— PUT 携带参数时重建 casdoor 四 provider
+			//      实例并重注册（rebuildCasdoorProvidersInRegistry，下方具名函数）。
+			//      nil ⇒ 参数 PUT 落库成功但热切换如实报「no rebuilder wired」。
+			//   ③ test-connection 路由 —— 三态探针（B 桶），无副作用只读探活。
 			if pluginRegistry != nil {
 				pluginConfigHandler := admin.NewPluginConfigHandler(pluginRegistry, dbConn.Pool())
+				if keyring != nil {
+					pluginConfigHandler.SetPluginConfigKeyring(keyring)
+				}
+				pluginConfigHandler.SetCasdoorRebuilder(func(cfg *authplugin.CasdoorConfig) error {
+					return rebuildCasdoorProvidersInRegistry(pluginRegistry, dbConn.Pool(), cfg)
+				})
 
 				mux.HandleFunc("/api/admin/plugin-config", func(w http.ResponseWriter, r *http.Request) {
 					switch r.Method {
@@ -9423,6 +9429,14 @@ func main() {
 					}
 				})
 
+				mux.HandleFunc("/api/admin/plugin-config/casdoor/test-connection", func(w http.ResponseWriter, r *http.Request) {
+					if r.Method == http.MethodPost {
+						wrapAdmin(pluginConfigHandler.HandleCasdoorTestConnection)(w, r)
+					} else {
+						http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+					}
+				})
+
 				mux.HandleFunc("/api/admin/plugin-providers", func(w http.ResponseWriter, r *http.Request) {
 					if r.Method == http.MethodGet {
 						wrapAdmin(pluginConfigHandler.GetProviderStatus)(w, r)
@@ -9431,7 +9445,8 @@ func main() {
 					}
 				})
 
-				slog.Info("Phase 4 plugin configuration API enabled (/api/admin/plugin-config, /api/admin/plugin-providers)")
+				slog.Info("Phase 4 plugin configuration API enabled (/api/admin/plugin-config, /api/admin/plugin-config/casdoor/test-connection, /api/admin/plugin-providers)",
+					"keyring_wired", keyring != nil)
 			}
 		}
 	}
