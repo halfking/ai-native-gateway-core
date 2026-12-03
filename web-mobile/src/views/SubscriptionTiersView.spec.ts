@@ -35,7 +35,7 @@ import {
  *
  * ★★★★★★ **本批的第二个要点：第三种注册机制。**
  *   这个端点**不在** `admin/handler.go` 的 `mux.HandleFunc` 里，而在 **echo 的 group** 上
- *   （`cmd/gateway/main.go:7027` → `:7029` → `licensing/module_api.go:22`）
+ *   （`cmd/gateway/main_ops_platform.go#setupOpsPlatformAPI` → `licensing/module_api.go:22`）
  *   ⇒ 只 grep mux 会把「已注册」误判成「死端点」。判据里直接读 Go 源码钉这条链。
  *
  * ★★★★★ **第三个要点，也是最容易写成恒绿的：`module_keys` 的顺序未定义。**
@@ -157,7 +157,9 @@ describe('① 权限档 super_admin（与批 115/117/118 相反：不是第三�
   })
 
   it('①-3 ★★★★★★ 读 Go 源码：注册链是 **echo group**，不是 mux（第三种注册机制）', () => {
-    const src = goSrc('cmd/gateway/main.go')
+    const entrypoint = goSrc('cmd/gateway/main.go')
+    expect(entrypoint).toMatch(/setupOpsPlatformAPI\(mux, dbConn, cfg\)/)
+    const src = goSrc('cmd/gateway/main_ops_platform.go')
     const group = src.match(/adminGroup := e\.Group\("\/api\/admin", (requireSuperAdmin)\)/)
     expect(group, '没找到 echo group 声明（正则失配会让这条恒绿）').toBeTruthy()
     expect(group![1]).toBe('requireSuperAdmin')
