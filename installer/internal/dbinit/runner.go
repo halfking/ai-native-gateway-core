@@ -2264,6 +2264,19 @@ func NewRunner(citusContainer, dbUser, dbName, sqlDir string) *Runner {
 			//   ★ 改号说明：原 1005 与上游 1005_user_roles_array 撞号 ⇒ 按
 			//     清单最高版本顺延改号 1011（见迁移文件头注释）。
 			"1011_casdoor_org_mapping.sql",
+			// ★ 2026-12-03 L309 轮改号 1012：组织层级支持预留件（parent_org_id）。
+			//   原 1005_org_hierarchy_support.sql（09641a5fc 引入）与上游
+			//   1005_user_roles_array 撞号 ⇒ 顺延 1012（沿 1011 同款先例）。
+			//   预留设计件（文件头自述⏳待业务确认）；ADD COLUMN IF NOT EXISTS 幂等；
+			//   无 down 件（沿 canonical 现状）。
+			"1012_org_hierarchy_support.sql",
+			// ★ 2026-12-03 L309 轮补投递腿：1004A/1004B（默认组织支持 + 强制
+			//   组织归属）。09641a5fc 引入但全通道未登记 ⇒ is_default 列在
+			//   升级库/新装库都缺失 ⇒ deduct_three_tier.go 的
+			//   `default_org.is_default = true` JOIN 直接 42P01。
+			//   幂等 DDL ＋ 自带 BEGIN/COMMIT ＋ SET LOCAL 锁守卫；无 down 件。
+			"1004A_default_org_support.sql",
+			"1004B_enforce_org_not_null.sql",
 			// ★ 999e（2026-12-02 12h 修订审计轮 · 安装器五点补全）：resellers 表。
 			//   ★ W4.3 渠道商门户的 CRUD 读 public.resellers，而创建它的迁移此前
 			//   ★ **只在 apply 通道**（scripts/apply-db-revision-sequence.sh）里登记
@@ -2271,6 +2284,8 @@ func NewRunner(citusContainer, dbUser, dbName, sqlDir string) *Runner {
 			//   ★ 幂等 DDL（CREATE TABLE/INDEX IF NOT EXISTS）⇒ 补接线零重复应用风险；
 			//     999e 从未在任何环境应用过（schema_migrations 无 '999e' 行）⇒ 零已应用字节变更。
 			//   ★ 排**末尾**：tsv 首列是序号，中间插行会把后面所有序号整体 +1。
+			//   ★ L309 轮：1004A/B 补登时把清单序排成 1011→1012→1004A→1004B→999e，
+			//     本清单随 runner.go StartupFiles 同序对齐（manifest 门逐位对拍）。
 			"999e_resellers_table.sql",
 		},
 	}

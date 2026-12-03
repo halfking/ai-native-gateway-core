@@ -4,8 +4,10 @@
 # ★ 口径：建了 ∧ 没被后来的迁移删掉 ∧ 不是中间产物（USING INDEX 消费）
 # ★ declared_columns = ★ 建索引时的【直接键列】（★ 表达式索引保守取空）
 # ★   ⇒ ★★ 「列被 DROP ⇒ PG 级联删索引」的判据要用它
-# ★ generated_at=2026-12-02T00:09:12+00:00
-# stats={"column_retired_indexes": 1, "created_then_dropped": 52, "drop_column_events": 15, "expected_final": 1030, "indexes_created": 1082, "indexes_dropped_somewhere": 93, "migration_files": 703, "non_numeric_prefix_files": 29, "transient_indexes": 1, "transient_names": ["stats_event_dedup_pkey_include_tmp"]}
+# ★ generated_at=2026-12-03T02:36:35+00:00
+# stats={"column_retired_indexes": 1, "created_then_dropped": 52, "drop_column_events": 15, "expected_final": 1038, "indexes_created": 1090, "indexes_dropped_somewhere": 93, "migration_files": 707, "non_numeric_prefix_files": 31, "transient_indexes": 1, "transient_names": ["stats_event_dedup_pkey_include_tmp"]}
+1004A	idx_orgs_is_default	organizations	1004A_default_org_support.sql	is_default	
+1004A	idx_orgs_tenant_default_unique	organizations	1004A_default_org_support.sql	tenant_id	
 0	idx_request_logs_session	request_logs	000_base_tables.sql	session_id,ts	
 1	idx_users_tenant	users	001_users_table.sql	tenant_id	
 1	idx_users_username	users	001_users_table.sql	username	
@@ -1036,3 +1038,9 @@
 1008	idx_plans_name	billing_plans	1008_billing_system_tables.sql	plan_name	
 1008	idx_tenant_packs	booster_packs	1008_billing_system_tables.sql	tenant_id,status	
 1008	uq_billing_configs_tenant_user	billing_configs	1008_billing_system_tables.sql	tenant_id	
+1011	idx_casdoor_org_mapping_lookup	casdoor_org_mapping	1011_casdoor_org_mapping.sql	tenant_id,source_type,mapping_key	
+1011	idx_casdoor_org_mapping_org_code	casdoor_org_mapping	1011_casdoor_org_mapping.sql	tenant_id,local_org_code	
+1011	idx_casdoor_org_mapping_tenant	casdoor_org_mapping	1011_casdoor_org_mapping.sql	tenant_id	
+1012	idx_orgs_hierarchy_level	organizations	1012_org_hierarchy_support.sql	hierarchy_level	
+1012	idx_orgs_parent_org_id	organizations	1012_org_hierarchy_support.sql	parent_org_id	
+1012	idx_orgs_path	organizations	1012_org_hierarchy_support.sql	path	
