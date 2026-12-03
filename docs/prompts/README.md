@@ -3,25 +3,25 @@
 ## 推荐执行顺序
 
 ### 第0阶段：建立基线（先执行）
-- [总控执行协议与基线任务](prompts/master-execution-and-baseline.md)
+- [总控执行协议与基线任务](master-execution-and-baseline.md)
 - 目标：确认真实代码、测试、CI、性能和数据生命周期基线，不盲目改造。
 
 ### 第1阶段：测试与质量门禁
-1. [IR层测试覆盖](prompts/task1-ir-testing.md)
+1. [IR层测试覆盖](task1-ir-testing.md)
    - Fuzzing、属性测试、跨协议 round-trip、IR生命周期文档
-2. [CI流水线强化](prompts/task2-ci-enhancement.md)
+2. [CI流水线强化](task2-ci-enhancement.md)
    - race detector、静态分析、goleak
-3. [IR测试增强](prompts/task4-ir-testing-enhancement.md)
+3. [IR测试增强](task4-ir-testing-enhancement.md)
    - 持续 fuzzing、属性不变量和协议兼容性测试
 
 ### 第2阶段：可观测性与运维
-4. [错误展示优化](prompts/task3-error-display-optimization.md)
+4. [错误展示优化](task3-error-display-optimization.md)
    - 错误趋势、异常告警、错误格式标准化
-5. [文档与API完善](prompts/task5-documentation-enhancement.md)
+5. [文档与API完善](task5-documentation-enhancement.md)
    - 架构图、数据流、OpenAPI和Swagger
 
 ### 第3阶段：性能与系统演进
-6. [性能、追踪、兼容性、迁移与容量](prompts/tasks6-10-long-term-optimization.md)
+6. [性能、追踪、兼容性、迁移与容量](tasks6-10-long-term-optimization.md)
    - 性能基线与优化
    - OpenTelemetry和指标治理
    - 持续 fuzzing

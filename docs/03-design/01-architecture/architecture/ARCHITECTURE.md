@@ -219,7 +219,7 @@ old fact retirement: DONE（迁移 890，2026-10-20：v1 族整体 DROP）
 
 - Maintain 负责 license/distribution/activation/upgrade 控制面；Gateway 保留 compatibility proxy（`/maintain-api/*` 反代）与回退。
 - h2c 最终 handler 必须覆盖 Maintain proxy 包装（回归测试保护的 wiring 约束）。
-- installer 独立 module；M1-M4 部署模式见 [`../../../../06-deployment/README.md`](../../../../06-deployment/README.md)。
+- installer 独立 module；M1-M4 部署模式见 [`../../../06-deployment/README.md`](../../../06-deployment/README.md)。
 
 ---
 
@@ -297,10 +297,10 @@ OmniRoute 的公开能力与本项目 ADOPT / CONSUME / REJECT 边界见 [`omnir
 - [OmniRoute 集成边界](omniroute-integration-boundary.md)
 - [新旧并行实现对比（重点标注）](../parallel-implementations-comparison.md)
 - [统一优化提示词方案](../unified-optimization-prompts.md)
-- [系统需求规格](../../../../01-requirements/SYSTEM_REQUIREMENTS.md) · [功能特性目录](../../../../01-requirements/functional/FEATURES_CATALOG.md)
-- [仓库布局](REPO_LAYOUT.md) · [包布局 ADR](../../../../../adr/ADR-0002-target-go-package-layout.md)
-- [测试矩阵](../../../../../05-testing/01-strategy/test-matrix.md)
-- [部署入口](../../../../../06-deployment/README.md)
+- [系统需求规格](../../../01-requirements/SYSTEM_REQUIREMENTS.md) · [功能特性目录](../../../01-requirements/functional/FEATURES_CATALOG.md)
+- [仓库布局](REPO_LAYOUT.md) · [包布局 ADR](../../../adr/ADR-0002-target-go-package-layout.md)
+- [测试矩阵](../../../05-testing/01-strategy/test-matrix.md)
+- [部署入口](../../../06-deployment/README.md)
 - [父仓拆分与 ownership 门禁](../../../../../../../docs/拆分/README.md)
 
 ---
