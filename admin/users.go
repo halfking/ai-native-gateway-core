@@ -540,6 +540,37 @@ func actorGrantRole(r *http.Request) string {
 	}
 }
 
+// ValidateActorOverTarget 判「actor 能否**操作**这个账号」（2026-12-04 审计轮，
+// 补授予链的对偶面）：
+//
+//	① super_admin 可以操作任何账号（降级/启停/改密/删除）；
+//	② tenant_admin 只能操作**严格低于自己**的账号（role=user）——
+//	   不能动另一个 tenant_admin、更不能动 super_admin（哪怕只是
+//	   「禁用」或「重置密码」，对上级账号的任何写动作都是越权面）。
+//
+// ★ 与 ValidateRoleGrant（授新角色 vs actor）是两条独立闸：
+//
+//	授予闸判「给出去的角色」，本闸判「被操作的账号」——只判前者时，
+//	tenant_admin 把 super_admin 账号「降级成 user」会因新角色 user 低于
+//	自己而放行（等于 tenant_admin 降级了上级，2026-12-04 审计实锤的漏洞）。
+func ValidateActorOverTarget(actorRole, targetRole string) error {
+	if actorRole == RoleSuperAdmin {
+		return nil
+	}
+	actorLvl, ok := roleLevel[actorRole]
+	if !ok {
+		return fmt.Errorf("actor role is not on the grant chain")
+	}
+	targetLvl, ok := roleLevel[targetRole]
+	if !ok {
+		return fmt.Errorf("target account role is not on the grant chain")
+	}
+	if targetLvl >= actorLvl {
+		return fmt.Errorf("cannot modify an account at or above your own level (actor=%s target=%s)", actorRole, targetRole)
+	}
+	return nil
+}
+
 // updateUserWalletRequest 镜像 updateOrgWalletRequest（limit 三态用
 // RawMessage + parseCreditLimit：**int64 双指针在 encoding/json 下是死的
 // —— JSON null 与缺省都把外层指针置 nil）。
@@ -817,6 +848,16 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 		writeError(w, http.StatusForbidden, "tenant_admin can only update users in own tenant")
 		return
 	}
+	// ⑥ 操作对象层级闸（2026-12-04 审计轮，授予链的对偶面）：tenant_admin
+	//   不能操作 ≥ 自己的账号（禁用/改密/降级上级账号都是越权面）。
+	//   有 targetRole 才能判；未触发 lookup 的请求（只改 display_name/email 的
+	//   super_admin）不受影响。
+	if actorRole := actorGrantRole(r); actorRole != "" && targetRole != "" {
+		if err := ValidateActorOverTarget(actorRole, targetRole); err != nil {
+			writeError(w, http.StatusForbidden, err.Error())
+			return
+		}
+	}
 	if req.Role != nil {
 		// ② tenant_admin 永远不能授予 super_admin（与租户无关）。
 		if *req.Role == RoleSuperAdmin && IsTenantAdmin(r) {
@@ -1015,11 +1056,12 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 }
 
 func (h *Handler) deleteUser(w http.ResponseWriter, r *http.Request, id int) {
-	// tenant_admin can only delete users in their own tenant
+	// tenant_admin can only delete users in own tenant, and only accounts
+	// below its own level（2026-12-04 审计轮：删掉上级账号 = 越权面）。
 	if IsTenantAdmin(r) {
 		ctxCheck, cancelCheck := context.WithTimeout(r.Context(), 3*time.Second)
-		var userTenant string
-		err := h.userDB().QueryRow(ctxCheck, `SELECT tenant_id FROM users WHERE id = $1`, id).Scan(&userTenant)
+		var userTenant, userRole string
+		err := h.userDB().QueryRow(ctxCheck, `SELECT tenant_id, role FROM users WHERE id = $1`, id).Scan(&userTenant, &userRole)
 		cancelCheck()
 		if err != nil {
 			writeLookupErr(w, "user not found", err)
@@ -1027,6 +1069,10 @@ func (h *Handler) deleteUser(w http.ResponseWriter, r *http.Request, id int) {
 		}
 		if userTenant != GetTenantID(r) {
 			writeError(w, http.StatusForbidden, "tenant_admin can only delete users in own tenant")
+			return
+		}
+		if err := ValidateActorOverTarget(RoleTenantAdmin, userRole); err != nil {
+			writeError(w, http.StatusForbidden, err.Error())
 			return
 		}
 	}
@@ -1046,11 +1092,12 @@ func (h *Handler) deleteUser(w http.ResponseWriter, r *http.Request, id int) {
 }
 
 func (h *Handler) resetUserPassword(w http.ResponseWriter, r *http.Request, id int) {
-	// tenant_admin can only reset passwords for users in their own tenant
+	// tenant_admin can only reset passwords for users in own tenant, and only
+	// accounts below its own level（2026-12-04 审计轮：重置上级密码 = 账号接管面）。
 	if IsTenantAdmin(r) {
 		ctxCheck, cancelCheck := context.WithTimeout(r.Context(), 3*time.Second)
-		var userTenant string
-		err := h.userDB().QueryRow(ctxCheck, `SELECT tenant_id FROM users WHERE id = $1`, id).Scan(&userTenant)
+		var userTenant, userRole string
+		err := h.userDB().QueryRow(ctxCheck, `SELECT tenant_id, role FROM users WHERE id = $1`, id).Scan(&userTenant, &userRole)
 		cancelCheck()
 		if err != nil {
 			writeLookupErr(w, "user not found", err)
@@ -1058,6 +1105,10 @@ func (h *Handler) resetUserPassword(w http.ResponseWriter, r *http.Request, id i
 		}
 		if userTenant != GetTenantID(r) {
 			writeError(w, http.StatusForbidden, "tenant_admin can only reset passwords for users in own tenant")
+			return
+		}
+		if err := ValidateActorOverTarget(RoleTenantAdmin, userRole); err != nil {
+			writeError(w, http.StatusForbidden, err.Error())
 			return
 		}
 	}

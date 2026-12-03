@@ -2,6 +2,36 @@
 // Updated to include settings.compression.* for Headroom modes (2026-07-02).
 // settings.ts — Vista de ajustes.
 export default {
+  envVars: {
+    category: {
+      infrastructure: 'Infraestructura',
+      security: 'Seguridad',
+      server: 'Servidor',
+      logging: 'Registro',
+      upstream: 'Origen',
+      timeout: 'Tiempo límite',
+      session: 'Sesión',
+      authentication: 'Autenticación',
+      config: 'Configuración',
+      network: 'Red',
+      features: 'Funciones',
+      other: 'Otras',
+    },
+    categoryAll: 'Todas',
+    loadFailed: 'Error al cargar variables de entorno',
+    title: 'Variables de entorno',
+    hint: 'Variables de entorno en tiempo de ejecución del proceso de la puerta de enlace (CASDOOR_*/LLM_GATEWAY_* etc.; valores sensibles enmascarados)',
+    colKey: 'Nombre de variable',
+    colValue: 'Valor',
+    colCategory: 'Categoría',
+    colDescription: 'Descripción',
+    sensitive: 'Sensible',
+    notSet: '(sin establecer)',
+    configFile: 'Archivo de configuración',
+    fileExists: 'existe',
+    fileNotExists: 'no existe',
+    collectedAt: 'Recogido a las',
+  },
   category: {
     all: 'Todos',
     compression: 'Compresión',

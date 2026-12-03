@@ -12,7 +12,11 @@ type SessionDimensionQuery struct {
 	Tenant, Timezone        string
 	// Owner 非空时按 owner_user 收窄（user 档只看本人；管理员档恒空）。
 	// ★ 漏传 ⇒ $8 恒空 ⇒ 租户内全员的 clients/tasks 聚合泄露给 user 档。
-	Owner                string
+	Owner string
+	// Org 非空时按 request_metrics_projection.org_id 收窄（2026-12-04 审计轮：
+	// 多级看板「组织」层 — clients/tasks 维度此前漏收窄，组织层看板的维度
+	// 面板仍显示租户全量）。角色闸在 admin 侧（prepareSessionRankingScope）。
+	Org                  string
 	Dimension, ID, Order string
 	Limit, Offset        int
 	IncludeProbes        bool
@@ -20,6 +24,9 @@ type SessionDimensionQuery struct {
 
 // SessionDimensionOwnerWhereForTest 供判据钉住 owner 收窄行（生产查询不消费它）。
 const SessionDimensionOwnerWhereForTest = `($8='' OR d.owner_user=$8)`
+
+// SessionDimensionOrgWhereForTest 同上，钉 org 收窄行。
+const SessionDimensionOrgWhereForTest = `($9='' OR m.org_id=$9)`
 
 const sessionDimensionBase = `
 WITH projection AS (
@@ -41,6 +48,7 @@ WITH projection AS (
 	WHERE m.occurred_at >= $1 AND m.occurred_at < $2 AND ($3='' OR m.tenant_id=$3)
 	  AND ($5='' OR d.%PRIMARY%=$5) AND d.%PRIMARY% IS NOT NULL
 	  AND ($8='' OR d.owner_user=$8)
+	  AND ($9='' OR m.org_id=$9)
 	  AND ($7::boolean OR m.traffic_class='business') AND m.source_fact_id IS NOT NULL
 	  AND (SELECT backfill_complete FROM projection)
 ), session_usage AS (
@@ -83,10 +91,10 @@ WITH projection AS (
 
 const sessionDimensionList = `,
 paged AS (
-	SELECT * FROM summary ORDER BY %ORDER% DESC NULLS LAST,%PRIMARY% LIMIT $9::int OFFSET $10::int
+	SELECT * FROM summary ORDER BY %ORDER% DESC NULLS LAST,%PRIMARY% LIMIT $10::int OFFSET $11::int
 )
 SELECT backfill_complete,updated_at,pending_since,
-	jsonb_build_object('total',(SELECT count(*) FROM summary),'limit',$9::int,'offset',$10::int,
+	jsonb_build_object('total',(SELECT count(*) FROM summary),'limit',$10::int,'offset',$11::int,
 		'%COLLECTION%',coalesce((SELECT jsonb_agg(to_jsonb(paged) ORDER BY %ORDER% DESC NULLS LAST,%PRIMARY%) FROM paged),'[]'))
 FROM projection`
 
@@ -168,7 +176,7 @@ func ReadSessionDimensions(ctx context.Context, db requestStatsDB, query Session
 	case "health":
 		order = "avg_health_score"
 	}
-	args := []any{query.Start, query.End, query.Tenant, query.Timezone, query.ID, query.ActiveSince, query.IncludeProbes, query.Owner}
+	args := []any{query.Start, query.End, query.Tenant, query.Timezone, query.ID, query.ActiveSince, query.IncludeProbes, query.Owner, query.Org}
 	statement := sessionDimensionBase
 	if query.ID == "" {
 		statement += sessionDimensionList

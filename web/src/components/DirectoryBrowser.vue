@@ -3,10 +3,11 @@
     v-model="visible"
     title="选择目录"
     width="700px"
+    class="directory-browser-dialog"
     :close-on-click-modal="false"
     @close="handleClose"
   >
-    <div class="directory-browser">
+    <div class="directory-browser" style="max-height:60vh; overflow-y:auto;">
       <!-- 当前路径 -->
       <div class="current-path">
         <el-breadcrumb separator="/">
@@ -148,7 +149,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElBreadcrumb, ElBreadcrumbItem, ElButton, ElDialog, ElDivider, ElEmpty, ElIcon, ElInput, ElMessage, ElProgress, ElScrollbar, ElTag } from 'element-plus'
 import {
   Loading,
   Folder,
@@ -503,5 +504,9 @@ watch(visible, (val) => {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+.directory-browser-dialog .el-dialog__body {
+  max-height: 60vh;
+  overflow-y: auto;
 }
 </style>

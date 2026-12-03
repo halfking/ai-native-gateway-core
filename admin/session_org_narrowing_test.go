@@ -57,7 +57,7 @@ func TestPrepareSessionRankingScopeValidatesOrgTenant(t *testing.T) {
 	}
 }
 
-// SQL 侧：三个查询族的 org 谓词必须真的在位（谓词被删 ⇒ 组织层收窄失效）。
+// SQL 侧：四个查询族的 org 谓词必须真的在位（谓词被删 ⇒ 组织层收窄失效）。
 func TestSessionOrgNarrowingSQLPredicates(t *testing.T) {
 	cases := []struct {
 		file string
@@ -66,6 +66,9 @@ func TestSessionOrgNarrowingSQLPredicates(t *testing.T) {
 		{"../domains/metrics/request_session_rankings.go", "($5='' OR org_id=$5)"},
 		{"../domains/metrics/request_session_people.go", "(p.org='' OR m.org_id=p.org)"},
 		{"../domains/metrics/request_session_overview.go", "($6='' OR m.org_id=$6)"},
+		// clients/tasks 维度（2026-12-04 审计轮补：此前漏收窄，组织层看板的
+		// 维度面板仍显示租户全量）。
+		{"../domains/metrics/request_session_dimensions.go", "($9='' OR m.org_id=$9)"},
 	}
 	for _, tc := range cases {
 		src, err := os.ReadFile(tc.file)
@@ -75,5 +78,18 @@ func TestSessionOrgNarrowingSQLPredicates(t *testing.T) {
 		if !strings.Contains(string(src), tc.frag) {
 			t.Fatalf("%s 缺少 org 收窄谓词 %q（组织层收窄失效 = 越权放大）", tc.file, tc.frag)
 		}
+	}
+}
+
+// 维度 handler 必须把 scope.org 传进 SessionDimensionQuery（对偶钉测，
+// 沿 TestSessionDimensionHandlerCarriesOwner 范式；变异：删掉 Org: scope.org ⇒ 红）。
+func TestSessionDimensionHandlerCarriesOrg(t *testing.T) {
+	src, err := os.ReadFile("session_dimensions_v2.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	flat := strings.Join(strings.Fields(string(src)), " ")
+	if !strings.Contains(flat, "Org: scope.org") {
+		t.Fatal("handleSessionDimensionV2 未把 scope.org 传入 SessionDimensionQuery（组织层维度面板退化为租户全量）")
 	}
 }

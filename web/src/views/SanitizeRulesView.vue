@@ -3,7 +3,7 @@ import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import { surfaceError } from '../i18n/errorSurface'
 import { useI18n } from "vue-i18n";
 import { isSuperAdmin, isTenantAdmin, isRegularUser } from "../store";
-import { getSetting, updateSetting } from "../api/settings";
+import { getSetting, updateSpecSetting } from "../api/settings";
 import {
   RULE_TYPES,
   RULE_KINDS,
@@ -833,7 +833,7 @@ async function saveParams() {
   parameterError.value = "";
   const values = [params.value.refresh, params.value.audit, params.value.limit];
   const result = await Promise.allSettled(
-    keys.map((key, index) => updateSetting(key, { value: values[index] })),
+    keys.map((key, index) => updateSpecSetting(key, { value: values[index] })),
   );
   if (result.some((x) => x.status === "rejected"))
     parameterError.value = t("sanitizeRules.parametersPartial");
