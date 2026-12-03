@@ -41,18 +41,21 @@ func main() {
 	}
 
 	var markerOnce sync.Once
-	mux := http.NewServeMux()
-	mux.HandleFunc("/handshake", func(w http.ResponseWriter, r *http.Request) {
-		markerOnce.Do(func() {
-			if err := os.WriteFile(os.Getenv("GATEWAY_CONTROLLER_TEST_HANDSHAKE"), payload, 0600); err != nil {
-				log.Fatal(err)
-			}
-		})
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(payload)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/handshake":
+			markerOnce.Do(func() {
+				if err := os.WriteFile(os.Getenv("GATEWAY_CONTROLLER_TEST_HANDSHAKE"), payload, 0600); err != nil {
+					log.Fatal(err)
+				}
+			})
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(payload)
+		case "/healthz":
+			w.WriteHeader(http.StatusOK)
+		default:
+			http.NotFound(w, r)
+		}
 	})
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
-	log.Fatal(http.Serve(listener, mux))
+	log.Fatal(http.Serve(listener, handler))
 }
