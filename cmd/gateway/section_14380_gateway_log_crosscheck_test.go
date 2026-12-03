@@ -244,14 +244,25 @@ func TestSection14380FifthLegMissReasonsScriptExists(t *testing.T) {
 //
 // ★ 这道门钉的是：★ 那条分支守卫【必须还在】，且【必须还带分支会话的语义注释】。
 func TestSection14380BranchSessionsHaveNoBodiesIsCodeProvable(t *testing.T) {
-	f := parseGo14380(t, "domains/streaming/handler.go")
-
-	// ① `isBranchSessionID` 必须存在，且必须以 gt_ / gs_ 两个前缀为判据
+	// 2026-12-03：isBranchSessionID 的定义从 handler.go 搬到了
+	// request_identity.go（e72c07123a「提取 RequestIdentity 到独立文件」，
+	// 同包移动）⇒ 本门跟着指向新家；两个文件都查，谁有定义用谁，
+	// 都没有才报「自证点没了」。
+	f := parseGo14380(t, "domains/streaming/request_identity.go")
 	var fn *ast.FuncDecl
 	for _, d := range f.Decls {
 		if fd, ok := d.(*ast.FuncDecl); ok && fd.Name.Name == "isBranchSessionID" {
 			fn = fd
 			break
+		}
+	}
+	if fn == nil {
+		f = parseGo14380(t, "domains/streaming/handler.go")
+		for _, d := range f.Decls {
+			if fd, ok := d.(*ast.FuncDecl); ok && fd.Name.Name == "isBranchSessionID" {
+				fn = fd
+				break
+			}
 		}
 	}
 	if fn == nil {
@@ -283,9 +294,12 @@ func TestSection14380BranchSessionsHaveNoBodiesIsCodeProvable(t *testing.T) {
 	}
 
 	// ② ★ 必须在 serveWithExecutor 里【真的用上】这个守卫（★ ★ 不是「函数存在」）
-	//   ⇒ ⇒ 查调用点
+	//   ⇒ ⇒ 查调用点（2026-12-03：调用点仍以 handler.go 为主场，守卫函数本体
+	//   在 request_identity.go——所以这里查的是 handler.go 这棵 AST，fn 查的
+	//   是新家；两个面分开，互不遮蔽）
 	calls := 0
-	ast.Inspect(f, func(n ast.Node) bool {
+	callSiteAST := parseGo14380(t, "domains/streaming/handler.go")
+	ast.Inspect(callSiteAST, func(n ast.Node) bool {
 		if ce, ok := n.(*ast.CallExpr); ok {
 			if id, ok := ce.Fun.(*ast.Ident); ok && id.Name == "isBranchSessionID" {
 				calls++
