@@ -331,6 +331,25 @@ func applyCredentialDemote(ctx context.Context, tx *sql.Tx, act OpsAction, appli
 		return AppliedOpsRecord{}, fmt.Errorf("query credential %d failed: %w", act.CredentialID, err)
 	}
 
+	// ★★★ 【2026-12-04 12h 修订审计轮补】跨建议的快照污染闸 ★★★
+	//
+	// ★ **形态**：★ 两条**不同的** queue_id 都建议降级同一个凭据 ★
+	//   ① A 应用：★ 快照 old=ready、★ 置 cooling ★
+	//   ② B 应用：★ 凭据行的 FOR UPDATE 让 B 排队 ⇒ B 拿到锁时读到的是**A 改过的 cooling**
+	//      ⇒ B 的快照 old=cooling ⇒ ★ B 的 revert 把凭据恢复成 cooling
+	//      ⇒ 而 A 的 revert 恢复成 ready ⇒ **两条都 revert 之后、凭据却卡在 cooling**
+	//      ⇒ ★ 即「revert 不收敛」 ★
+	//
+	// ★ **处置**：★ 已被本通道降级过（state_reason_code = 'pi_auto_demote'）的凭据
+	//   **拒绝再次降级** ⇒ 让运维先 revert 那一条 ⇒ 快照链保持单写者、不自我污染 ★
+	//   ★ 注意：★ 正常自愈到期后 availability_state 会被改回、★ 且 revert 会把
+	//     state_reason_code 一并还原 ⇒ 故本闸不会误伤「已自愈、可以重新降级」的形态 ★
+	if oldState == "cooling" && oldCode.Valid && oldCode.String == "pi_auto_demote" {
+		return AppliedOpsRecord{}, &piOpsBusinessError{msg: fmt.Sprintf(
+			"credential %d is already demoted by another ops action; revert that one first",
+			act.CredentialID)}
+	}
+
 	recoverAt := time.Now().Add(time.Duration(act.RecoverAfterHours * float64(time.Hour)))
 	reason := truncateRunes(piOpsReasonWithActor(act.Reason, appliedBy), piOpsMaxReasonRunes)
 
