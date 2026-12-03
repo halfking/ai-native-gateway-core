@@ -18,7 +18,7 @@
 #   `internal/vitestfastguard/gate_test.go`
 #   ⇒ ★ 清单与规则算出的集合不一致 ⇒ **门红** ★
 #
-# ★ 规则 A ｜ 命中 203 文件 ｜ 用例 1885 ｜ 扫描 649 文件
+# ★ 规则 A ｜ 命中 206 文件 ｜ 用例 1913 ｜ 扫描 658 文件
 # ★ ★ **数字会漂**（★ 仓库一变就过期 ★）⇒ ★ **别拿它当事实源** ★
 # ★ ★ 事实源 = 规则当前算出的集合 ★（★ 由门断言 ★）★
 src/App.route-transition.spec.ts
@@ -68,6 +68,7 @@ src/components/ui/dateInputUnification.test.ts
 src/components/ui/kxDatePresets.test.ts
 src/components/ui/mobileListUx.spec.ts
 src/components/userDetailKeys.contract.test.ts
+src/components/userDetailPolicies.contract.test.ts
 src/composables/boardLiveMerge.test.ts
 src/composables/liveStreamDisplay.test.ts
 src/composables/liveStreamPreferences.test.ts
@@ -106,6 +107,7 @@ src/composables/useSwimLane.test.ts
 src/composables/useTurnTitleSummary.test.ts
 src/composables/useWorkMode.test.ts
 src/composables/useWorkTypes.test.ts
+src/config/appEntryEndpointGate.test.ts
 src/config/appNav.test.ts
 src/config/menuConfigSync.test.ts
 src/config/navCounts.test.ts
@@ -166,6 +168,7 @@ src/theme.dark-skin.test.ts
 src/theme.logoAssets.test.ts
 src/utils/availableModels.test.ts
 src/utils/boardTimeRange.test.ts
+src/utils/clientIdentityDimension.spec.ts
 src/utils/credentialStatus.test.ts
 src/utils/datetime.test.ts
 src/utils/errorVocab.test.ts

@@ -204,7 +204,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       //   `if role != "super_admin" { 403 }` ⇒ **真门**。
       // ⇒ 前四席的超管限制分别是「后端不一致/载荷含别人的数据/全局事实」三种理由，
       //   本席的理由是「**服务端自己就是那道门**」⇒ 不必再为它补第四种过度限制论证。
-      // ⚠️ 第三种注册机制：它在 echo group 上（`cmd/gateway/main.go:7027` → `licensing.RegisterModuleRoutes`），
+      // ⚠️ 第三种注册机制：它在 echo group 上（`cmd/gateway/main_ops_platform.go#setupOpsPlatformAPI` → `licensing.RegisterModuleRoutes`），
       //   **不在** `admin/handler.go` 的 mux 里 ⇒ 只 grep mux 会误判成死端点。
       {
         key: 'subscription-tiers',

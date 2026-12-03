@@ -7,7 +7,7 @@
 // ★★★★★★ 权限档：**`requiresRole: 'super_admin'`**，而且这是**真门**（与批 115/117/118 相反）。
 //   ★★★ **第三种注册机制**：它**不在** `admin/handler.go` 的 `mux.HandleFunc` 里，
 //   而在 **echo 的 group** 上：
-//     `cmd/gateway/main.go:7188` `adminGroup := e.Group("/api/admin", requireSuperAdmin)`
+//     `cmd/gateway/main_ops_platform.go:120#setupOpsPlatformAPI` `adminGroup := e.Group("/api/admin", requireSuperAdmin)`
 //     → `:7183` `licensing.RegisterModuleRoutes(adminGroup, licensingStore)`
 //     → `licensing/module_api.go:22` `g.GET("/tiers", h.ListTiers)`
 //   ⇒ ★★★ **只 grep mux 会把「已注册」误判成「死端点」** —— 本批取证时差点就这么判。
@@ -23,7 +23,7 @@
 //         return c.JSON(http.StatusForbidden, map[string]string{"error": "super_admin required"})
 //     }
 //     ```
-//     ⚠️ `requireSuperAdmin` 是 `cmd/gateway/main.go:7120` 的**局部变量名**，
+//     ⚠️ `requireSuperAdmin` 是 `cmd/gateway/main_ops_platform.go#setupOpsPlatformAPI` 的**局部变量名**，
 //        按变量名去那个文件里找定义**找不到** —— 定义用的是工厂函数名。
 //   ⇒ **档位本身就是那道门**（与批 116 `modelIQ` 同款），
 //     所以抽屉席设 `requiresRole` 即是安全意义上的完整处置。
