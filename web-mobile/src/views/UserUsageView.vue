@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useHyperPage } from '@/hyper'
 import { ApiError } from '@/api/client'
 import { fetchUserStats, fetchUserUsageSummary, type UserStatsResponse, type UserUsageRow } from '@/api/userUsageStats'
-import { fetchManagedUsers, setManagedUserEnabled, type ManagedUser } from '@/api/users'
+import { fetchManagedUsers, setManagedUserEnabled, updateUserWallet, type ManagedUser, type UserWalletPatch } from '@/api/users'
 import { fetchTenants, fetchTenantUsers, fetchTenantStats, type TenantInfo, type TenantStats, type TenantUser } from '@/api/tenants'
 import { createKey } from '@/api/keys'
 import { useAuthStore } from '@/stores/auth'
@@ -81,6 +81,75 @@ const creating = ref(false)
 const createdSecret = ref<string | null>(null)
 const createError = ref<string | null>(null)
 const copied = ref(false)
+
+// ── 用户钱包（配额）卡（2026-12-03；后端 PATCH /api/users/{id}/wallet）──
+// 读写都靠 users.value（loadDetail 每次刷新）＋ 提交成功后就地回填响应，
+// 不再拉一遍全列表。表单三值：余额 / 限额（'' 保持 · 'none' 不限 · 数值）/
+// 策略；提交体只带**改过的键**（后端缺省键 = 保持不变）。
+const walletSaving = ref(false)
+const walletMsg = ref('')
+const walletForm = ref({ balance: '', limit: '', policy: 'warn' as 'warn' | 'block' })
+
+const selectedWallet = computed(() => selectedUser.value?.wallet ?? null)
+const walletDirty = computed(() => {
+  const w = selectedWallet.value
+  if (!w) return false
+  const balance = walletForm.value.balance.trim()
+  const limit = walletForm.value.limit.trim()
+  return (balance !== '' && Number(balance) !== w.balance_credits)
+    || (limit !== '' && (limit === 'none' ? w.credit_limit_credits != null : Number(limit) !== w.credit_limit_credits))
+    || walletForm.value.policy !== w.credit_policy
+})
+
+function syncWalletForm(): void {
+  const w = selectedWallet.value
+  if (!w) return
+  walletForm.value = {
+    balance: String(w.balance_credits),
+    limit: w.credit_limit_credits == null ? 'none' : String(w.credit_limit_credits),
+    policy: w.credit_policy,
+  }
+  walletMsg.value = ''
+}
+watch(selectedId, () => { syncWalletForm() })
+watch(selectedWallet, () => { syncWalletForm() })
+
+async function submitWallet(): Promise<void> {
+  const user = selectedUser.value
+  const w = selectedWallet.value
+  if (!user || !w || walletSaving.value) return
+  const balanceRaw = walletForm.value.balance.trim()
+  const limitRaw = walletForm.value.limit.trim()
+  const patch: UserWalletPatch = {}
+  if (balanceRaw !== '' && Number(balanceRaw) !== w.balance_credits) {
+    const balance = Number(balanceRaw)
+    if (!Number.isSafeInteger(balance) || balance < 0) { walletMsg.value = t('users.wallet.invalidBalance'); return }
+    patch.balance_credits = balance
+  }
+  if (limitRaw === 'none') {
+    if (w.credit_limit_credits != null) patch.credit_limit_credits = null
+  } else if (limitRaw !== '' && Number(limitRaw) !== w.credit_limit_credits) {
+    const limit = Number(limitRaw)
+    if (!Number.isSafeInteger(limit) || limit < 0) { walletMsg.value = t('users.wallet.invalidLimit'); return }
+    patch.credit_limit_credits = limit
+  }
+  if (walletForm.value.policy !== w.credit_policy) patch.credit_policy = walletForm.value.policy
+  if (Object.keys(patch).length === 0) { walletMsg.value = t('users.wallet.noChange'); return }
+  walletSaving.value = true
+  walletMsg.value = ''
+  try {
+    const updated = await updateUserWallet(user.id, patch)
+    if (user === selectedUser.value && users.value.includes(user)) {
+      const next = { ...user, wallet: updated }
+      users.value = users.value.map((item) => (item === user ? next : item))
+    }
+    walletMsg.value = t('users.wallet.saved')
+  } catch (cause) {
+    walletMsg.value = formatApiError(cause)
+  } finally {
+    walletSaving.value = false
+  }
+}
 
 async function loadList(): Promise<void> {
   if (disposed) return
@@ -421,6 +490,38 @@ onBeforeUnmount(() => { disposed = true; listAborter?.abort(); detailAborter?.ab
           <StatCard :label="t('users.p95')" :value="detail.kpi.latency_p95_ms == null ? '—' : `${fmtInt(detail.kpi.latency_p95_ms)}ms`" />
           <StatCard :label="t('users.keys')" :value="fmtInt(detail.key_count)" />
         </div>
+        <!-- 配额钱包卡（2026-12-03）：读写 PATCH /api/users/{id}/wallet。
+             无钱包行（后端 omitempty）时只显示说明，不造默认值（与后端 my_profile 同纪律）。 -->
+        <section v-if="selectedWallet" class="user-usage__section user-usage__wallet">
+          <h2>{{ t('users.wallet.title') }}</h2>
+          <div class="user-usage__wallet-grid">
+            <label>
+              <span>{{ t('users.wallet.balance') }}</span>
+              <input v-model="walletForm.balance" type="number" min="0" step="1" inputmode="numeric">
+            </label>
+            <label>
+              <span>{{ t('users.wallet.limit') }}</span>
+              <select v-model="walletForm.limit">
+                <option value="none">{{ t('users.wallet.unlimited') }}</option>
+                <option v-for="n in [0, 100, 500, 1000, 5000, 10000]" :key="n" :value="String(n)">{{ fmtInt(n) }}</option>
+                <option v-if="selectedWallet.credit_limit_credits != null && ![0, 100, 500, 1000, 5000, 10000].includes(selectedWallet.credit_limit_credits)" :value="String(selectedWallet.credit_limit_credits)">{{ fmtInt(selectedWallet.credit_limit_credits) }}</option>
+              </select>
+            </label>
+            <label>
+              <span>{{ t('users.wallet.policy') }}</span>
+              <select v-model="walletForm.policy">
+                <option value="warn">{{ t('users.wallet.warn') }}</option>
+                <option value="block">{{ t('users.wallet.block') }}</option>
+              </select>
+            </label>
+          </div>
+          <p v-if="walletMsg" class="user-usage__wallet-msg" role="status">{{ walletMsg }}</p>
+          <button type="button" class="btn btn--primary" :disabled="walletSaving || !walletDirty" @click="submitWallet">{{ walletSaving ? t('users.wallet.saving') : t('users.wallet.save') }}</button>
+        </section>
+        <section v-else class="user-usage__section">
+          <h2>{{ t('users.wallet.title') }}</h2>
+          <p class="user-usage__wallet-msg">{{ t('users.wallet.none') }}</p>
+        </section>
         <DataTableFocus :title="t('users.daily')">
           <div class="user-usage__table-scroll"><table class="table">
             <thead><tr><th>{{ t('users.date') }}</th><th>{{ t('users.requests') }}</th><th>{{ t('users.tokens') }}</th><th>{{ t('users.credits') }}</th><th>{{ t('users.cost') }}</th></tr></thead>
@@ -526,6 +627,11 @@ onBeforeUnmount(() => { disposed = true; listAborter?.abort(); detailAborter?.ab
 .user-usage__section h2 { margin: 0 0 10px; font-size: 14px; }
 .user-usage__bucket { min-height: 48px; border-top: 1px solid var(--app-border); overflow-wrap: anywhere; }
 .user-usage__bucket b { font-size: 0.75rem; text-align: end; }
+/* 配额钱包卡（2026-12-03）：三列自适应，输入件 ≥48px 触达高度（verify-touch-targets 门），窄屏折单列。 */
+.user-usage__wallet-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.user-usage__wallet-grid label { display: flex; flex-direction: column; gap: 6px; font-size: 0.8rem; color: var(--app-text-muted); }
+.user-usage__wallet-grid input, .user-usage__wallet-grid select { min-height: 48px; padding: 0 10px; border: 1px solid var(--app-border); border-radius: 10px; background: var(--app-surface-raised); color: var(--app-text); font: inherit; }
+.user-usage__wallet-msg { margin: 0 0 10px; font-size: 0.8rem; color: var(--app-text-muted); }
 @media (min-width: 700px) { .user-usage__list { grid-template-columns: 1fr; } .user-usage__kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .user-usage__tenant-kpis { grid-template-columns: repeat(4,minmax(0,1fr)); } }
 
 /* 「在用户名下添加 apikey」抽屉内排版（2026-10-10） */

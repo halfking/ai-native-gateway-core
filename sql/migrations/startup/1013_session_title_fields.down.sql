@@ -3,7 +3,7 @@
 -- Date: 2026-12-02
 -- Author: llm-gateway-ops
 --
--- Purpose: Rollback migration 1011 - remove title generation fields
+-- Purpose: Rollback migration 1013 - remove title generation fields
 --
 -- ⚠️  WARNING: This will permanently delete all session titles
 -- ─────────────────────────────────────────────────────────────────────────────
