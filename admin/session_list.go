@@ -1,8 +1,27 @@
 // Deprecated（R73 审计 E-7 登记的清理候选，暂不删除）：
 // v1 SessionListAPI（NewSessionListAPI）全仓已无生产构造点，路由由
-// NewSessionListV2API 接管（cmd/gateway/main.go）。文件保留仅为测试
-// fixture（loadSessions/loadSessionDetail 仍被 *_test 引用）与下一清理
-// 轮的对照。删除前跑全量 build+test 确认；同族多轨现状见轮文档 D17 节。
+// NewSessionListV2API 接管（cmd/gateway/main.go）。删除前跑全量 build+test 确认；
+// 同族多轨现状见轮文档 D17 节。
+//
+// ★ 2026-12-04 订正本注释原先的两处错误陈述（逐符号 grep -w 核实）：
+//
+//	① 原文写「文件保留仅为测试 fixture（loadSessions/loadSessionDetail 仍被
+//	   *_test 引用）」——**不成立**。这两个方法各只被同文件的死链调用
+//	   （loadSessions ← HandleList:107；loadSessionDetail ← HandleDetail:347），
+//	   **零 *_test 引用**。（仓内其他 loadSessions 命中是 cmd/sessionmeta-bench
+//	   与 domains/analysis 的同名不同函数，非本符号。）
+//	② 原文写「唯一调用方是本包测试」——**不成立**，本族零调用方（生产与测试皆无）。
+//
+//	真正有 *_test 引用的是 buildSessionListCountSQL / buildSessionListRowsSQL，
+//	且仅在 admin/session_list_native_source_integration_test.go——该文件带
+//	//go:build integration，常规 go test 不编译；它守的是已死的 v1 loadSessions
+//	读源迁移（15,088 → 13,660 会话），应随本族一并处置。
+//
+// ★ **本文件删不掉的真实原因**（原注释未提）：parseIntParam（:284）是**活**函数，
+//
+//	被 admin/credential_monitor_heatmap.go:181、admin/credential_routing_log.go:132,139,155
+//	生产调用。删除本族前须先把它迁出（admin/helpers.go 已有 formatDuration
+//	迁入的先例，见 admin/session_approval.go:393 注释）。
 package admin
 
 import (
@@ -59,7 +78,8 @@ type SessionListResponse struct {
 // SessionListAPI handles session list endpoints.
 //
 // R69 清理候选标注（勿新增消费方）：本类型全家族（HandleList/HandleDetail/
-// loadSessions/loadSessionDetail）在生产零构造点——唯一调用方是本包测试；
+// loadSessions/loadSessionDetail）在生产零构造点——★ 2026-12-04 订正：原文写
+// 「唯一调用方是本包测试」，实测**零调用方**（生产与测试皆无，见文件头订正说明）；
 // 生产路由 /api/admin/sessions 与 /api/admin/sessions/ 子树走的是
 // Handler.handleListSessions / handleSessionSubrouter（session_state_handlers.go），
 // V2 形态见 session_list_v2.go。删除性重构单独立项，动手前先迁移
@@ -68,7 +88,8 @@ type SessionListAPI struct {
 	db *pgxpool.Pool
 }
 
-// Deprecated: 生产零构造点（R69 核验），仅测试可达；新代码用 session_list_v2.go
+// Deprecated: 生产零构造点（R69 核验），★ 2026-12-04 订正：原文写「仅测试可达」，
+// 实测**连测试调用方都没有**（全仓零调用点）；新代码用 session_list_v2.go
 // 的 SessionListV2API 或 Handler.handleListSessions。
 func NewSessionListAPI(db *pgxpool.Pool) *SessionListAPI {
 	return &SessionListAPI{db: db}
