@@ -4696,7 +4696,21 @@ func (h *ChatHandler) serveWithExecutor(
 	}
 
 	if !goalRetryActive {
-		retryPolicy.Enabled = false
+		// 2026-12-03 211 在役取证轮：普通**流式** chat 不再零重试——上游瞬态
+		// 失败（429 候选全耗尽 / 200 后 0-chunk 断流，executor 均已判
+		// retryable=true）改用内建保守档走同一个循环（退避 + writeThinking
+		// 提示 + 取消传播 + 语义首帧后压制，全部现成）。非流式请求维持零
+		// 重试：终态错误直接呈现（客户端 SDK 自带重试面，网关不代管）。
+		// Goal 会话不受影响：走上面 resolver 的租户策略。
+		if isStream {
+			retryPolicy = TransientChatRetryPolicy()
+			policySource = "transient_chat_builtin"
+			if keyInfo != nil {
+				recordGoalRetryPolicyResolution(keyInfo.TenantID, retryPolicy.CostMode, policySource)
+			}
+		} else {
+			retryPolicy.Enabled = false
+		}
 	}
 
 	// Extract values from policy. 2026-07-24 审计修复：通过 EffectiveMaxRetries()
