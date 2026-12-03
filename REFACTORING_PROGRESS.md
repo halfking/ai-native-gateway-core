@@ -109,6 +109,35 @@ Goal 要求「前端能够独立部署，通过 API 来获取数据」。实测�
 - **处置：登记为待确认，不单方面统一。** 统一算法会**改变现有路由/压缩行为**
   （不同估算 ⇒ 不同决策），属行为变更而非纯重构，需产品确认目标算法与迁移影响
 
+**🔴 待决策：`envOr` 11 处实现、TrimSpace 语义分歧**
+
+| 行为 | 数量 | 位置 |
+|---|---|---|
+| **不 trim** | 7 | `cmd/bleve-backfill`、`cmd/mcp-gateway`、`cmd/prompt-optimizer`、`cmd/prompt-optimizer-experiment`、`internal/observability/tracer.go`、`tests/local/gateway`、`tests/local/mocks` |
+| **trim** | 4 | `cmd/k2-migrate-ursm`、`cmd/localctl`、`cmd/migrate-ursm-v2`、`cmd/ursm-k2-preflight` |
+
+- **事实**：两组对 `FOO="   "`（纯空白）的行为不同——trim 组回退到默认值，
+  非 trim 组返回 `"   "`
+- **影响面**：多数在 `cmd/` 工具与 `tests/`，生产热路径仅 `internal/observability/tracer.go` 一处
+- **处置：登记为待确认。** 统一会改变现有行为（哪一侧是「正确」语义需确认），
+  且涉及 11 个包的行为变更
+
+**⚠️ `truncate` 是语义家族而非简单重复（22 处，不宜机械合并）**
+
+实测存在至少 5 种不同语义：
+1. 字节截断无省略号：`s[:max]`（`cmd/context-layering-bench`、`cmd/tools/query_plan_form`）
+2. 字节截断 + `"..."`：`s[:n-3] + "..."`（`cmd/traffic-replay`）
+3. rune 截断 + `"..."`：`string([]rune(s)[:maxLen]) + "..."`（`cmd/gateway-v2`）
+4. rune 安全边界：`truncateRuneSafe`（`cmd/gateway/user_content_extract.go`）
+5. 中间截断：`s[:80] + " … " + s[len(s)-60:]`（`truncateForCell`）
+
+- **事实**：第 1/2 类按字节切 UTF-8 CJK 会**切断多字节 rune 产出非法 UTF-8**；
+  `truncateRuneSafe` 的存在说明该风险在仓内已被认知
+- **不确定（未验证）**：未逐一核查第 1/2 类的实际调用点是否真会传入 CJK 文本，
+  因此**未断言存在实际 bug**
+- **处置：不合并。** 各调用点需求不同（有的要字节上限用于日志、有的要 rune 上限用于显示），
+  强行统一会牺牲语义正确性，违反「禁止为了形式统一而合并语义不同的概念」
+
 ### 🔴 缓存生命周期扫描（2026-12-04 06:35）：一处无界增长
 
 Goal 要求「所有的缓存都需要生命周期，不要长期占用空间」。本轮对 go-redis 写入路径
