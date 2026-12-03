@@ -5,7 +5,7 @@ import { req, type RequestOptions } from './client'
  *
  * GET /api/admin/model-integrity/fingerprint-drift?days=7&limit=200
  *
- * - **注册**：`admin/handler.go:924-925`
+ * - **注册**：`admin/handler.go:924-925 `StickyCacheClearer``
  *   ```go
  *   mux.HandleFunc("/api/admin/model-integrity", h.superAdmin(h.handleModelIntegrity))
  *   mux.HandleFunc("/api/admin/model-integrity/", h.superAdmin(h.handleModelIntegrity))

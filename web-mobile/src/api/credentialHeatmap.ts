@@ -126,7 +126,7 @@ export interface HeatmapParams {
   /** 逗号分隔；后端统一转小写比较 */
   models?: string[]
   /**
-   * ⚠️ 缺省 **true**。后端特意改成默认 true（credential_monitor_heatmap.go:106-111），
+   * ⚠️ 缺省 **true**。后端特意改成默认 true（credential_monitor_heatmap.go:106-111 `handleCredentialHeatmap`），
    * 因为此前 queryBool 缺省返回 false，会把自检流量算进服务质量。
    * ⇒ 移动端不传这个参数，跟着默认走；只有用户显式要看自检时才发 false。
    */

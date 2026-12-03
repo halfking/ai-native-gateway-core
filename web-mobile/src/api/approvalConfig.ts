@@ -14,7 +14,7 @@
 //     （2026-07-03 改前缀就是为了避开 ServeMux 冲突，两条曾同时注册导致启动 panic。）
 //
 // ⚠️ 档位是 **admin**（不是 superAdmin）：这一族的 handler 走
-//     `wrapAdmin(...)`，而 `cmd/gateway/main_admin_wrappers.go:26-30` 里
+//     `wrapAdmin(...)`，而 `cmd/gateway/main_admin_wrappers.go:26-30 `newWrapAdmin`` 里
 //         newWrapAdmin = func(fn) { return admin.AdminMiddleware(fn, pool, secret) }
 //     ⇒ `h.admin` 语义：**tenant_admin 可用**。
 //     ⇒ 抽屉席**不设** `requiresRole`（与 model-policies 那族正好相反）。

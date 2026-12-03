@@ -54,9 +54,9 @@ import {
  *   admin/credential_state_handlers.go:136-168  四条路径都是 http.Error ⇒ **text/plain**
  *   admin/credential_state_handlers.go:182-189  `parseCredentialID`：Atoi 失败**或** <= 0
  *   domains/credentialstate/manager.go:738-765  `GetState`：三层 miss ⇒ (nil, nil)
- *   domains/credentialstate/cache.go:105-142    node_probe_state 支（只填 7 个字段）
- *   domains/credentialstate/cache.go:144-202    model_probe_state 支（只填 5 个字段）
- *   domains/credentialstate/state.go:11-28      State：12 恒存在 + 4 omitempty
+ *   domains/credentialstate/cache.go:105-142 `getFromDB`    node_probe_state 支（只填 7 个字段）
+ *   domains/credentialstate/cache.go:144-202 `getLegacyStateFromDB`    model_probe_state 支（只填 5 个字段）
+ *   domains/credentialstate/state.go:11-28 `State`      State：12 恒存在 + 4 omitempty
  */
 
 const fetchMock = vi.fn()

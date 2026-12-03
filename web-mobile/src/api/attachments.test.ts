@@ -66,11 +66,11 @@ import {
  *   admin/data_lifecycle_attachments.go:310-314  {breakdown, total_count, total_bytes}
  *   admin/data_lifecycle_attachments.go:319-332  policy 是**硬编码常量**且无 h.db 检查
  *   admin/data_lifecycle_attachments.go:337-382  preview **无方法门**（GET 也能调）
- *   admin/data_lifecycle_attachments.go:375-381  {older_than_days, affected_records, total_bytes, dry_run, action}
+ *   admin/data_lifecycle_attachments.go:375-381 `handleDataLifecycleAttachmentPolicy`  {older_than_days, affected_records, total_bytes, dry_run, action}
  *   admin/data_lifecycle_attachments.go:609-647  item：COALESCE(attachments::text,'[]')
  *   admin/data_lifecycle_attachments.go:631-633  ORDER BY ts DESC LIMIT 1 + 跨租户 404
  *   admin/data_lifecycle_attachments.go:650-662  `clampInt`（空/失败⇒def，两端 clamp）
- *   admin/data_lifecycle_attachments_filesystem.go:21-32  10 键，oldest_file_time 是无 omitempty 的指针
+ *   admin/data_lifecycle_attachments_filesystem.go:21-32 `AttachmentFilesystemStatsResponse`  10 键，oldest_file_time 是无 omitempty 的指针
  *   admin/data_lifecycle_attachments_filesystem.go:117-122 75/90 分档
  */
 

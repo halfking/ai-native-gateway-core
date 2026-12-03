@@ -670,7 +670,7 @@ describe('孤儿棘轮', () => {
 
   it('★★ 已接线的哨兵：connectionRegistry 不在孤儿里（第一百零七批）', () => {
     // ★ 流式连接注册台接上了抽屉席与路由 ⇒ 棘轮清单同步删掉那一行。
-    //   该族是 **admin 档**（admin/handler.go:1024-1025 两条都是 `admin(...)`），
+    //   该族是 **admin 档**（admin/handler.go:1024-1025 `SetURSMv2` 两条都是 `admin(...)`），
     //   所以席**不设** requiresRole ⇒ AppDrawer.spec.ts 的白名单里
     //   **不该**出现 connection-registry（与 probe-queue 同一条纪律）。
     // ★ 这条负断言有牙的前提是上面那条 `toEqual([...KNOWN_ORPHANS])` 仍在把守：

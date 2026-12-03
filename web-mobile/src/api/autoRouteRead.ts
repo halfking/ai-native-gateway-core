@@ -166,7 +166,7 @@ export interface AutoRouteAuditResponse {
   top_chosen_models?: Array<{ model: string; count: number }>
 }
 
-/** admin/auto_route_outcome_freshness.go:70-76，struct tag 逐字照抄。 */
+/** admin/auto_route_outcome_freshness.go:70-76 `outcomeSourceFreshness`，struct tag 逐字照抄。 */
 export interface AutoRouteOutcomeSource {
   available: boolean
   /** ★ omitempty：不可用时**没有**这个键 */

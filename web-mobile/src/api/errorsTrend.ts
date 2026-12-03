@@ -24,7 +24,7 @@ import { req, type RequestOptions } from './client'
  * - `getErrorsTrend`（`admin/errors_trend.go:75-146`）自己**也不检查 role**：
  *   它只查 `h == nil || h.db == nil`、`hours`、`granularity`、`credential_id`。
  * - 租户范围取 `EffectiveTenantIDAll(r)`（`:112`），而
- *   `admin/context.go:69-74` 的实现是
+ *   `admin/context.go:69-74 `IsTenantAdmin`` 的实现是
  *   `IsTenantAdmin(r) ? GetTenantID(r) : ""` —— **非 tenant_admin 一律拿空串**，
  *   而空串在三处 SQL 里都命中 `AND ($7 = '' OR …)` ⇒ **查全租户**。
  * - ⇒★ 于是「admin 档」在本族**不等于**「管理员可用」。**effective role 既不是

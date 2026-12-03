@@ -72,7 +72,7 @@ function lastUrl(): string {
   return String(fetchMock.mock.calls[0]![0])
 }
 
-// ── 夹具：七恒在键 + 若干条件键（逐字照抄 admin/format_anomalies.go:14-35） ──
+// ── 夹具：七恒在键 + 若干条件键（逐字照抄 admin/format_anomalies.go:14-35 `FormatAnomalyRecord`） ──
 
 function row(over: Partial<FormatAnomalyRecord> = {}): FormatAnomalyRecord {
   return {

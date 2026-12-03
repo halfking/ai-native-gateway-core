@@ -168,7 +168,7 @@ export const CORRECTION_STATS_SINCE_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d
 // ── 类型 ─────────────────────────────────────────────────────────────────────
 
 /**
- * ★★ (13) 一条人工修正记录 —— `corrections.go:28-39` 的 10 键扁平结构。
+ * ★★ (13) 一条人工修正记录 —— `corrections.go:28-39 `Correction`` 的 10 键扁平结构。
  * ★★ `classifier_confidence` 与 `profile` 是**键恒在、值可 `null`**。
  */
 export interface TaskTypeCorrection {

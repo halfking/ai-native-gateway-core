@@ -167,7 +167,7 @@ export const DISPATCH_JOURNAL_TENANT_ROLE = 'tenant_admin'
 export const DISPATCH_JOURNAL_SNAPSHOT_MAX_ENTRIES = 50
 /** `domains/dispatch/journal.go:74` 的 `journalCapacity` —— 环形上限，**它的丢弃不会被报告**。见 (5)。 */
 export const DISPATCH_JOURNAL_RING_CAPACITY = 128
-/** `cmd/gateway/main.go:1080` 的 LRU 容量 —— 满了就淘汰 ⇒ 404。见 (4)。 */
+/** `cmd/gateway/main.go:1080 `dbPinger`` 的 LRU 容量 —— 满了就淘汰 ⇒ 404。见 (4)。 */
 export const DISPATCH_JOURNAL_STORE_CAPACITY = 10000
 
 /** `journalSnapshotResponse` 的 6 键（都无 omitempty）。 */

@@ -35,7 +35,7 @@ import { req, type RequestOptions } from './client'
  * (1b) ⚠️⚠️⚠️⚠️ **「admin 档」在本族不等于「管理员可用」**（2026-10-14 第一百一十四批
  *     用批 113 的四步链条重推了一遍，结论与批 113 逐字相同）：
  *     1. `RegisterMonitorRoutes(mux, h.admin)` ⇒ 包的是 `admin.AdminMiddleware`
- *        （`admin/auth.go:85-138`），它**只认证、不检 role** ——
+ *        （`admin/auth.go:85-138 `AdminMiddleware``），它**只认证、不检 role** ——
  *        而且这是**显式设计**，`users.go:307-309` 的注释原话：
  *        「AdminMiddleware authenticates but intentionally does not enforce an
  *        administrative role.」
@@ -446,7 +446,7 @@ export function modelHistoryCredentialIdIsRejected(credentialId: number): boolea
 /**
  * ★★★ (1b) 第 3 步里唯一拿到**自己** tenant_id 的那个角色。
  * 与 `EffectiveTenantIDAll` 的 `IsTenantAdmin` 判的是**同一个字面量**
- * （`admin/context.go:45-48`）。
+ * （`admin/context.go:45-48 `SetAuthContext``）。
  */
 export const MODEL_HISTORY_TENANT_ROLE = 'tenant_admin'
 

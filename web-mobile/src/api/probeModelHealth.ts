@@ -5,7 +5,7 @@ import { req, type RequestOptions } from './client'
 //   GET /api/admin/probe/node-tasks    节点探测队列（queue-tasks 的姊妹端点）
 //
 // 鉴权：两条都在 `RegisterProbeDashboardRoutes(mux, wrapAdmin)`
-// （admin/probe_dashboard.go:1900-1909）⇒ **admin 档**，不设 requiresRole。
+// （admin/probe_dashboard.go:1900-1909 `RegisterProbeDashboardRoutes`）⇒ **admin 档**，不设 requiresRole。
 //
 // 它与已上移的页面分工：
 //   /probe            = 具体哪个**任务**在跑、供应商直连多快

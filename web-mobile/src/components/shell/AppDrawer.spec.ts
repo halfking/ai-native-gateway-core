@@ -11,7 +11,7 @@ import { useCapabilitiesStore } from '@/stores/capabilities'
  * 导航权限门控（2026-10-06）。
  *
  * ★ 这条是被**自查**发现的，不是用户报的：`/integrity` 整段是 h.superAdmin
- *   （后端 admin/handler.go:924-925），而 AppDrawer 此前 `v-for="item in DRAWER_NAV"`
+ *   （后端 admin/handler.go:924-925 `StickyCacheClearer`），而 AppDrawer 此前 `v-for="item in DRAWER_NAV"`
  *   **无条件渲染全量** ⇒ tenant_admin 抽屉里躺着一个点进去必然 403 的入口。
  *   这与 17 §11.1 对凭据操作区定的规矩是同一个问题的上下游两端：
  *   「按 role 分档渲染，不是一律显示再吃后端 403」。导航是最上游那一端。

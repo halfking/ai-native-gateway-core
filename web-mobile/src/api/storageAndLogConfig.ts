@@ -47,7 +47,7 @@ import { req, type RequestOptions } from './client'
  *     ⇒ ⇒ **「键存在」等价于「已启用」**，`false` 与「没配 S3」在响应上不可区分。
  *     ⇒ ★ 与批 91 的 `model_routes`（键消失 / null / 数组三态）、
  *       批 92 的「键恒在但值为裸 `null`」并列为本仓第三种**可选键编码**。
- * (3) ★★★★★ **`log_config` 的 15 个键一个 `omitempty` 都没有**（`log_management.go:41-62`）
+ * (3) ★★★★★ **`log_config` 的 15 个键一个 `omitempty` 都没有**（`log_management.go:41-62 `LogConfigResponse``）
  *     ⇒ **恒在 15**。★ 与 (2) 恰好相反：同一个 admin 包、同一种「配置读取」语义，
  *       两个端点对「可选」的表达方式完全不同 ⇒ **解包器不能共用**。
  * (4) ★★★★★ **`config_source` 是「泄漏某一个键的来源」，不是整个响应的来源**。

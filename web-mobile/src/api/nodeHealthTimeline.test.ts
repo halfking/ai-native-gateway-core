@@ -154,7 +154,7 @@ describe('常量对齐后端字面量', () => {
   })
 
   it('事件类型只有三个取值', () => {
-    // admin/node_health.go:82-90
+    // admin/node_health.go:82-90 `mapProbeRunToEvent`
     expect([...NODE_TIMELINE_EVENT_TYPES]).toEqual(['failed', 'recovered', 'reconnected'])
   })
 

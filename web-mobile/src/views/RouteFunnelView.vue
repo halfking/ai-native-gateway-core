@@ -25,7 +25,7 @@
 //     ⇒ 「近似 + blocked=0」= **没算过**，不是「一个都没被拦」。
 //     见 `blockedIsInconclusive`。显示成 0 就是在编造一个我们并不知道的结论。
 //
-// (3) ★ **funnel 有 2 分钟服务端缓存**（admin/funnel_cache.go:21-24，key=scope|model|window）。
+// (3) ★ **funnel 有 2 分钟服务端缓存**（admin/funnel_cache.go:21-24 `globalFunnelCache`，key=scope|model|window）。
 //     用户刚在 /overrides 改完规则就过来刷新，会看到**没变化的旧数**。
 //     ⇒ 必须自曝「最多滞后 2 分钟」，否则用户会认定「我刚写的规则没生效」
 //     并去重复提交 —— 而重复提交必然撞 409，越急越错。

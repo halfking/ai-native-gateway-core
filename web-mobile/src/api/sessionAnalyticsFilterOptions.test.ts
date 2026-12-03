@@ -15,10 +15,10 @@ import {
 /**
  * 会话分析页模型/提供商筛选项的契约测试（2026-10-08，第九十七批）。
  *
- * 后端：`admin/session_analytics_top.go:190-272`（handler）+ `:47-50`（响应结构体）
+ * 后端：`admin/session_analytics_top.go:190-272 `HandleFilterOptions``（handler）+ `:47-50`（响应结构体）
  * + `admin/session_tenant.go:189-195`（`effectiveScopeTenant`）
  * + `admin/session_analytics_handler.go:728-729`（分发器 case）
- * + `cmd/gateway/main.go:7286`（前缀 catch-all 注册）+ `main_admin_wrappers.go:42-64`（双模式鉴权）。
+ * + `cmd/gateway/main.go:7286`（前缀 catch-all 注册）+ `main_admin_wrappers.go:42-64 `newWrapSessionAnalytics``（双模式鉴权）。
  *
  * ★ 本批的价值在于**与批 96 的同叶名兄弟端点的六处相反**，逐条钉在用例里。
  * ⚠️ 全部用例标题**字面量**写（不用 `it.each`）—— 变异 harness 靠标题取锚点。
@@ -89,7 +89,7 @@ describe('会话筛选项 · 常量与路径', () => {
     expect(SESSION_ANALYTICS_FILTER_OPTIONS_PATH).toBe('/api/admin/session-analytics/v2/filter-options')
   })
 
-  it('响应只有 2 个键（session_analytics_top.go:48-49）', () => {
+  it('响应只有 2 个键（session_analytics_top.go:48-49 `FilterOptionsResponse`）', () => {
     expect(SESSION_ANALYTICS_FILTER_OPTION_KEYS).toHaveLength(2)
     expect(SESSION_ANALYTICS_FILTER_OPTION_KEYS).toEqual(['models', 'providers'])
   })

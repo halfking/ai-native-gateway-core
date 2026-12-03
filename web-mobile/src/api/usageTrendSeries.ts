@@ -177,7 +177,7 @@ export function trendBucketMinutesForDays(days?: number): number {
 }
 
 /**
- * admin/board_time_range.go:48-57 —— **自定义档**：按 `End - Start` 的**实际跨度**选桶。
+ * admin/board_time_range.go:48-57 `trendBucketMinutes` —— **自定义档**：按 `End - Start` 的**实际跨度**选桶。
  *
  * ★★ 与 `trendBucketMinutesForDays` 是**两套规则**（一个按 days、一个按 span）
  *   ⇒ 同一个实际跨度可能落在不同档位：`start`/`end` 恰好 24 小时 ⇒ 5 分钟；
@@ -524,7 +524,7 @@ export function unwrapTrendSeries(resp: unknown): TrendSeriesResponse {
  * B. GET /api/admin/usage/v2/trend-models
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-/** admin/usage_trend_series.go:83-89。 */
+/** admin/usage_trend_series.go:83-89 `usageTrendSeries`。 */
 export interface TrendModelEntry {
   model: string
   requests: number
@@ -533,7 +533,7 @@ export interface TrendModelEntry {
   cost_usd: number
 }
 
-/** admin/usage_trend_series.go:91-101。 */
+/** admin/usage_trend_series.go:91-101 `usageTrendSeriesResponse`。 */
 export interface TrendModelsResponse {
   start: string
   /** 同 trend-series：预设是 `now`，自定义是次日 UTC 零点。 */
