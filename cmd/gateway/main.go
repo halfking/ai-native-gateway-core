@@ -43,7 +43,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/kaixuan/llm-gateway-go/admin"
-	"github.com/kaixuan/llm-gateway-go/admin/distlock" // 2026-08-19 title-gen per-session distributed lock
 	"github.com/kaixuan/llm-gateway-go/api"
 	"github.com/kaixuan/llm-gateway-go/apihub"
 	"github.com/kaixuan/llm-gateway-go/autoroute"
@@ -63,6 +62,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domains/assets"        //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/domains/attachments"   //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/domains/freediscovery" //nolint:depguard // 2026-11-09 运营审计轮项5：扫描成功自动导入
+	"github.com/kaixuan/llm-gateway-go/internal/distlock"     // 2026-08-19 title-gen per-session distributed lock
 	"github.com/kaixuan/llm-gateway-go/pkg/authplugin"
 
 	"github.com/kaixuan/llm-gateway-go/domains/authentication"
