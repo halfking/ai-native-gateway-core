@@ -1,0 +1,71 @@
+# Claude Sonnet 5.5 协议自适应监控告警规则
+# 部署位置: Prometheus配置目录 (需要owner确认具体路径)
+# 生效条件: Prometheus已配置抓取网关 /metrics 端点
+
+groups:
+  - name: claude_sonnet_protocol_adaptive
+    interval: 60s
+    rules:
+      # 告警1: Credential Probe健康状态变化
+      # 目的: 监控vapeur等credential的健康检查结果变化
+      - alert: CredentialProbeUnhealthy
+        expr: |
+          increase(llmgw_availability_cache_writes_total{source="credential_probe", state=~"unhealthy|suspended|permanently_failed"}[5m]) > 0
+        for: 2m
+        labels:
+          severity: warning
+          component: credential_probe
+        annotations:
+          summary: "检测到credential健康检查失败"
+          description: "过去5分钟内有credential被标记为不健康状态，可能触发协议回退机制"
+          
+      # 告警2: Credential Probe停止工作
+      # 目的: 检测probe系统本身是否正常运行
+      - alert: CredentialProbeStalled
+        expr: |
+          rate(llmgw_availability_cache_writes_total{source="credential_probe"}[10m]) == 0
+        for: 15m
+        labels:
+          severity: critical
+          component: credential_probe
+        annotations:
+          summary: "Credential probe系统停止写入"
+          description: "过去15分钟credential_probe未产生任何cache写入，probe系统可能停止运行"
+
+      # 告警3: Probe租约频繁丢失
+      # 目的: 检测probe系统的稳定性
+      - alert: ProbeLeaseFrequentLoss
+        expr: |
+          rate(llmgw_node_probe_lease_lost_total[5m]) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+          component: probe_service
+        annotations:
+          summary: "Probe租约频繁丢失"
+          description: "Probe任务频繁失去租约，可能存在并发问题或数据库性能问题"
+
+      # 信息性指标: Credential健康状态恢复
+      # 目的: 跟踪健康恢复事件（非告警，仅记录）
+      - record: credential_probe_healthy_rate_5m
+        expr: |
+          rate(llmgw_availability_cache_writes_total{source="credential_probe", state="healthy"}[5m]) 
+          /
+          rate(llmgw_availability_cache_writes_total{source="credential_probe"}[5m])
+
+# 使用说明:
+# 1. 将此文件部署到Prometheus告警规则目录
+# 2. 重载Prometheus配置: curl -X POST http://prometheus:9090/-/reload
+# 3. 在Alertmanager中配置接收者（如Slack、钉钉、PagerDuty等）
+# 
+# 查询示例（Prometheus UI或Grafana）:
+# - 过去1小时credential_probe活动: 
+#   sum by (state) (increase(llmgw_availability_cache_writes_total{source="credential_probe"}[1h]))
+# 
+# - 实时健康率:
+#   credential_probe_healthy_rate_5m
+#
+# 注意: 
+# - vapeur (provider_id=36) 的健康状态包含在 credential_probe 整体指标中
+# - 现有指标无credential_id维度，无法细分到单个credential
+# - 更细粒度监控需要代码修改（见 protocol-adaptive-metrics-enhancement.go）
