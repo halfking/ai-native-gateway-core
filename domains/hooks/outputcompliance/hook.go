@@ -12,6 +12,7 @@ package outputcompliance
 import (
 	"context"
 	"errors"
+	"strconv"
 
 	"github.com/kaixuan/llm-gateway-go/domain"            //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/domain/governance" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
@@ -144,7 +145,7 @@ func toGovernanceVerdict(r *ComplianceResult) *governance.Verdict {
 	gv := &governance.Verdict{
 		PluginName: "output_compliance",
 		Allow:      !r.Blocked,
-		Reason:     "issues=" + itoa(len(r.Issues)),
+		Reason:     "issues=" + strconv.Itoa(len(r.Issues)),
 		Evidence: map[string]any{
 			"issue_types": issueTypes,
 			"compliant":   r.Compliant,
@@ -173,26 +174,5 @@ func toGovernanceVerdict(r *ComplianceResult) *governance.Verdict {
 }
 
 // itoa 极简实现，避免引入 strconv（减少依赖噪音）。
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var buf [20]byte
-	i := len(buf)
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
-}
 
 var _ pipeline.Hook = (*Hook)(nil)
