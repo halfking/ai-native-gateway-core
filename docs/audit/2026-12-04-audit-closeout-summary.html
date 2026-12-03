@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>2026-12-04 批判式审计收口 + 三机部署总结</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --border:#334155; --text:#e2e8f0; --muted:#94a3b8;
+          --ok:#34d399; --warn:#fbbf24; --err:#f87171; --accent:#60a5fa; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--text); font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; padding:24px; line-height:1.6; }
+  h1 { font-size:22px; margin-bottom:4px; }
+  h2 { font-size:17px; margin:28px 0 12px; padding-bottom:6px; border-bottom:1px solid var(--border); color:var(--accent); }
+  .meta { color:var(--muted); font-size:13px; margin-bottom:18px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin:14px 0; }
+  .stat { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px; }
+  .stat .v { font-size:24px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .stat .l { font-size:12px; color:var(--muted); margin-top:2px; }
+  .v.ok { color:var(--ok); } .v.warn { color:var(--warn); } .v.err { color:var(--err); }
+  table { width:100%; border-collapse:collapse; margin:10px 0; font-size:13px; }
+  th,td { border:1px solid var(--border); padding:8px 10px; text-align:left; vertical-align:top; }
+  th { background:#243247; font-weight:600; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; font-weight:600; }
+  .p0 { background:#7f1d1d; color:#fecaca; } .p1 { background:#78350f; color:#fde68a; }
+  .p2 { background:#1e3a5f; color:#bfdbfe; } .p3 { background:#374151; color:#d1d5db; }
+  .ok-pill { background:#064e3b; color:#a7f3d0; }
+  code { background:#0b1220; padding:1px 5px; border-radius:4px; font-size:12px; color:#93c5fd; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px 16px; margin:10px 0; }
+  .section-note { color:var(--muted); font-size:12.5px; margin:6px 0 12px; }
+  ul { padding-left:20px; } li { margin:3px 0; }
+  .bar-row { display:flex; align-items:center; gap:8px; margin:6px 0; font-size:13px; }
+  .bar-label { width:230px; flex-shrink:0; }
+  .bar-track { flex:1; background:#0b1220; border-radius:6px; height:18px; overflow:hidden; }
+  .bar-fill { height:100%; border-radius:6px; }
+  .footer { margin-top:30px; color:var(--muted); font-size:12px; border-top:1px solid var(--border); padding-top:12px; }
+</style>
+</head>
+<body>
+<h1>2026-12-04 批判式审计收口 + 三机部署总结</h1>
+<div class="meta">审计对象：用户综合信息轮 <code>5c497e46f</code> ＋ 并行车道续建 <code>5ffdcd81e</code>｜审计收口笔：<code>166a3ee72</code>（已推 origin/main）</div>
+
+
+<h2>一、结论</h2>
+<div class="grid">
+  <div class="stat"><div class="v ok">4</div><div class="l">审计实锤问题（P1×1 / P2×1 / P3×2）</div></div>
+  <div class="stat"><div class="v ok">4</div><div class="l">上游构建缺陷修复（部署闸红）</div></div>
+  <div class="stat"><div class="v ok">3</div><div class="l">三机部署（211/154/245）</div></div>
+  <div class="stat"><div class="v ok">16</div><div class="l">新增回归判据（Go）</div></div>
+</div>
+<div class="card">
+<strong>结论：</strong>审计在 2026-12-02 用户综合信息轮（<code>5c497e46f</code>）与并行车道续建（<code>5ffdcd81e</code>）之上实锤 4 处问题并全部收口（提交 <code>166a3ee72</code>）；
+上游系统设置轮交付物在仓内未过构建闸（el-* 未显式 import、updateSetting 重名声明、el-tag 类型越界、弹层缺限高）⇒ 部署闸当场红 ⇒ 机械收口（提交 <code>0a58d7c3b</code>）；
+随后按 211 → 154 → 245 顺序三机部署。
+</div>
+
+<h2>二、根因（逐条归因，双树对照定性）</h2>
+<table>
+<tr><th>#</th><th>问题</th><th>根因</th><th>严重度</th><th>归属</th></tr>
+<tr><td>1</td><td>tenant_admin 可降级/禁用/重置/删除同租户 super_admin 账号</td>
+    <td>授予闸 <code>ValidateRoleGrant</code> 只判「新角色 vs 操作者」，无人判「目标账号当前角色 vs 操作者」——授予链缺对偶面</td>
+    <td><span class="pill p1">P1</span></td><td>本功能轮引入（2026-12-02）</td></tr>
+<tr><td>2</td><td>多级看板「组织」层下 clients/tasks 维度面板仍显示租户全量</td>
+    <td><code>SessionDimensionQuery</code> 无 Org 字段、handler 未传 <code>scope.org</code>（rankings/people/overview 三族已收窄，维度族漏）</td>
+    <td><span class="pill p2">P2</span></td><td>本功能轮引入（2026-12-02）</td></tr>
+<tr><td>3</td><td>两处 500 响应体回显内部错误（目录路径）</td>
+    <td>上游 system-settings 轮直接 <code>err.Error()</code> 拼 500，未走 <code>writeInternalErr</code> 契约</td>
+    <td><span class="pill p3">P3</span></td><td>上游 <code>0d63042fd</code>（双树对照：父提交已红）</td></tr>
+<tr><td>4</td><td>canonical 读点登记簿缺 <code>history_sql.go</code>（两道门红）</td>
+    <td>上游 costs-from-history 轮新增读点未登记</td>
+    <td><span class="pill p3">P3</span></td><td>上游 <code>e9fb85106</code></td></tr>
+<tr><td>5</td><td>211 部署第一次被前端构建闸拒绝（el-* import ×3 文件 / TS2393 重名 / TS2322 类型 / 弹层缺限高 ×2）</td>
+    <td>上游三组件（DirectoryBrowser/SettingItem/SystemSettingsModal）交付时未过 element-import-audit 与 vue-tsc/ui-audit</td>
+    <td><span class="pill p2">P2</span></td><td>上游 <code>0d63042fd</code> 族（部署闸实锤）</td></tr>
+<tr><td>6</td><td>维度 SQL org 收窄首版把 LIMIT 占位符撞成 $9（自伤，当场被 arity 钉测抓住）</td>
+    <td>追加式参数扩展需顺延既有 LIMIT/OFFSET 占位符</td>
+    <td><span class="pill p3">P3</span></td><td>本轮自纠（零外溢）</td></tr>
+</table>
+
+<h2>三、改动文件与关键行为</h2>
+<table>
+<tr><th>文件</th><th>行为变化</th></tr>
+<tr><td><code>admin/users.go</code></td><td>新增 <code>ValidateActorOverTarget</code>（操作对象层级闸：tenant_admin 不能操作 ≥ 自己的账号）；updateUser / deleteUser / resetUserPassword 三条写路径接线</td></tr>
+<tr><td><code>admin/session_dimensions_v2.go</code> + <code>domains/metrics/request_session_dimensions.go</code></td><td>SessionDimensionQuery 加 Org（$9），SQL 加 <code>($9='' OR m.org_id=$9)</code> 谓词；LIMIT/OFFSET 占位符顺延 $10/$11；handler 传 scope.org（已过三档角色闸）</td></tr>
+<tr><td><code>admin/users_actor_over_target_test.go</code>（新）</td><td>矩阵 7 条 + 写路径回归 4 条（降级上级/禁用同级/删上级/重置上级密码 ⇒ 403 不落库）+ 正路 1 条</td></tr>
+<tr><td><code>admin/session_org_narrowing_test.go</code></td><td>org 收窄钉测扩到维度 SQL 谓词与 handler</td></tr>
+<tr><td><code>admin/canonical_read_points_registry_test.go</code></td><td>补登 internal/routeeconomics/history_sql.go（19 列形态由权威投影实测钉住，details 腿 ⇒ classNeedsDetailsLeg，双簿）</td></tr>
+<tr><td><code>admin/system_settings.go</code></td><td>两处 500 回显改 writeInternalErr（路径进结构化日志、响应只给操作名）</td></tr>
+<tr><td><code>web/src/api/settings.ts</code></td><td>第二个 updateSetting 改名 updateSystemSetting（TS2393 收口，唯一调用方同步）</td></tr>
+<tr><td><code>web/src/components/{DirectoryBrowser,SettingItem,SystemSettingsModal}.vue</code></td><td>el-* 显式 import；getSourceTagType 落型；两 dialog 补 class CSS max-height+滚动</td></tr>
+</table>
+
+<h2>四、测试命令与结果（树 = origin/main + 两笔收口）</h2>
+<div class="card">
+<table>
+<tr><th>命令</th><th>结果</th></tr>
+<tr><td><code>go test ./admin/ ./domains/metrics/ -count=1</code></td><td><span class="pill ok-pill">ok</span> 80.5s / 1.0s（含新判据 16 条）</td></tr>
+<tr><td>变异自证：摘除操作对象闸 → 复跑</td><td><span class="pill ok-pill">当场红</span> → 还原复绿（闸有牙）</td></tr>
+<tr><td><code>go vet ./admin/ ./domains/metrics/</code> + <code>go build ./...</code></td><td><span class="pill ok-pill">EXIT=0</span></td></tr>
+<tr><td><code>node scripts/element-import-audit.mjs</code></td><td><span class="pill ok-pill">OK</span> 369 .vue 全绿</td></tr>
+<tr><td><code>node scripts/ui-audit.mjs --strict</code> + <code>html-table-semantics-audit --strict</code></td><td><span class="pill ok-pill">0 违规</span></td></tr>
+<tr><td><code>npx vue-tsc --noEmit</code> / <code>npx vite build</code></td><td><span class="pill ok-pill">EXIT=0</span></td></tr>
+<tr><td>web 门族（navCounts/navLabelCollision/navCoverage/navHidden/menuConfigSync）</td><td><span class="pill ok-pill">102 绿</span></td></tr>
+<tr><td>CGO_ENABLED=0 GOOS=linux GOARCH=amd64 交叉编译（154/245 前置）</td><td><span class="pill ok-pill">ok</span> 125MB ELF amd64</td></tr>
+</table>
+</div>
+
+
+<h2>五、三机部署读数（逐台实测）</h2>
+<table>
+<tr><th>目标机</th><th>方式</th><th>部署前</th><th>部署后（现役）</th><th>验收</th></tr>
+<tr>
+  <td><strong>211</strong>（llm.itestu.cn）</td><td>蓝绿（a=8781/b=8783）</td>
+  <td>b 槽 8783<br><code>2.6.20-be45cc64</code> seq 3388</td>
+  <td><strong>a 槽 8781<br><code>2.6.20-0a58d7c3</code> seq 3389</strong></td>
+  <td><span class="pill ok-pill">全绿</span> readyz ready（PG 79µs / Redis 9ms）；公网 <code>https://llm.itestu.cn/api/system/bootstrap/status</code> 200；前端 bundle 部署代 <code>llmgw:deploy-seq=0a58d7c3</code>；<code>/api/my/profile</code> 与 session-analytics v2/overview 未认证 <strong>401</strong>（鉴权闸正常）；旧槽 b 干净退出（可回滚）</td>
+</tr>
+<tr>
+  <td><strong>154</strong>（llm.kxpms.cn）</td><td>无缝换防（systemd，8781/8782）</td>
+  <td><code>2.6.20-8c3e26bd</code> seq 3213</td>
+  <td><strong><code>2.6.20-0a58d7c3</code> seq 3214（8781）</strong></td>
+  <td><span class="pill ok-pill">全绿</span> nginx 路由身份仲裁通过（尾部连续 20 次新身份）；DB 就绪 2s；凭据解密冒烟 providers=14 家 / creds=48 <strong>failed=0</strong>；admin 密码同步登录 200；release 标记 verified</td>
+</tr>
+<tr>
+  <td><strong>245</strong></td><td>无缝换防（systemd）</td>
+  <td><code>2.6.20-fba4d1af</code> seq 3212</td>
+  <td><strong><code>2.6.20-0a58d7c3</code> seq 3215（8782）</strong></td>
+  <td><span class="pill ok-pill">全绿</span> 蓝绿 handoff 完成（总 297s / 切换 34s，old=3212-fba4d1af）；凭据解密冒烟 providers=14 家 / creds=48 <strong>failed=0</strong>；readyz ready（PG 4.7ms / Redis 3.3ms）；upstream 切 8782 后旧槽 8781 已停；release 标记 verified。runtime_role=traffic-only 为该机候选槽 2026-08-31 起的既定单元合同（候选只接流量、不与旧实例争后台任务），非本轮异常</td>
+</tr>
+</table>
+<div class="section-note">★ 部署纪律：三次部署全部从 origin/main 干净 worktree（/tmp/llmgw-deploy-1204）发起 —— 共享 checkout 已被并行车道切到其它分支，直接在共享树跑 deploy = 部署错树（第一次误启动在 web 构建早期主动中止，远端零状态残留）。</div>
+
+<h2>六、遗留风险与后续入口</h2>
+<table>
+<tr><th>#</th><th>事项</th><th>定性</th><th>建议</th></tr>
+<tr><td>1</td><td>授予链补丁收窄了 <strong>default 租户</strong> tenant_admin 的越权面，但 <strong>org 主管层</strong>（系统管理员→租户管理→组织主管→用户 的中段）在平台角色闭集里尚无独立角色 —— 组织级操作者语义目前由 org_admin 承担但不在人账号角色闭集</td>
+    <td>产品口径</td><td>owner 拍板是否引入 org_leader 角色档（users_role 闭集 + 授予链 + 组织归属绑定）</td></tr>
+<tr><td>2</td><td>多级看板的「会话统计面板」（dashboard v2/session-overview）只支持 tenant_id 收窄 —— org/user 层已做显式披露但数字仍是租户/全站口径</td>
+    <td>功能缺口（已披露非隐瞒）</td><td>后续轮给 SessionDashboardQuery 补 org/owner 维度（投影 org_id 列已在位）</td></tr>
+<tr><td>3</td><td>shared checkout 被并行车道切到 <code>fix/three-tier-wallet-idempotency</code> 且带着该车道未提交改动（maas/deduct_three_tier.go）—— 本轮未触碰</td>
+    <td>共享树常态</td><td>该车道自行收口；任何人后续在该树跑 deploy 前先核对 HEAD（本轮新坑已写进 handoff）</td></tr>
+<tr><td>4</td><td><code>admin/system_settings.go</code> 结构体区 gofmt 不净（上游带入；本轮只修 handler 两行，不代整上游格式）</td><td>P3 格式</td><td>上游下一笔顺手 gofmt</td></tr>
+<tr><td>5</td><td>用户综合信息轮的「快捷配置修正」目前是三入口跳转（画像/请求列表/配置管理），看板内还没有内嵌的模型策略/钱包编辑面板</td>
+    <td>功能缺口（有意分步）</td><td>后续轮把 SubjectModelPolicyPanel + 钱包 PATCH 内嵌进看板用户级视图（super_admin 可见）</td></tr>
+<tr><td>6</td><td>211 副节点 llm-gateway-211-s（8784）处于 Exited 状态（40h+，本轮部署前即如此）</td>
+    <td>环境现状</td><td>如需恢复双活：<code>bash scripts/deploy-211.sh --start-secondary</code>（owner 口径）</td></tr>
+</table>
+
+<h2>七、提交与部署谱系</h2>
+<div class="card">
+<ul>
+<li><code>166a3ee72</code> — 审计收口（操作对象层级闸 + org 收窄补漏 + 500 回显 + canonical 登记簿）→ 推 origin/main</li>
+<li><code>0a58d7c3b</code> — 上游三组件构建闸收口（el-* import / updateSetting 重名 / el-tag 类型 / 弹层限高）→ 推 origin/main</li>
+<li>211：<code>2.6.20-0a58d7c3-20261204-211</code> seq 3389（蓝绿 b→a）</li>
+<li>154：<code>3214-0a58d7c3</code>（无缝换防 8782→8781）</li>
+<li>245：<code>3215-0a58d7c3</code>（无缝换防 8781→8782，总 297s）</li>
+<li>三机同版本 <code>0a58d7c3</code>，origin/main 尖端与在役一致</li>
+</ul>
+</div>
+
+<div class="footer">生成于 2026-12-04 · 审计收口 + 三机部署轮 · 量具读数全部来自实机实测（211/154/245 ssh + 公网 curl）</div>
+</body>
+</html>
