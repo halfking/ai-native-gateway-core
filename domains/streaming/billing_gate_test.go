@@ -37,6 +37,13 @@ type fakeBillingGate struct {
 	loadErr   error
 	engines   map[billing.BillingMode]billing.BillingEngine
 	quotaUsed map[string]int64
+	// 窗口面（2026-12-03 套餐窗口轮）：windows nil = 未配置（判定体走
+	// 「全部不限」路径）；windowUsage 注入指定窗口的读数；windowReadErr
+	// 注入读失败形态；windowRecorded 收集完成侧记账（窗口→credits）。
+	windows        *billing.WindowQuotasConfig
+	windowUsage    map[billing.WindowKind]int64
+	windowReadErr  error
+	windowRecorded map[billing.WindowKind]int64
 }
 
 func (f *fakeBillingGate) LoadConfigForTenant(ctx context.Context, tenantID string) (*billing.BillingConfig, error) {
@@ -44,6 +51,25 @@ func (f *fakeBillingGate) LoadConfigForTenant(ctx context.Context, tenantID stri
 		return nil, f.loadErr
 	}
 	return f.config, nil
+}
+
+func (f *fakeBillingGate) WindowQuotas(ctx context.Context, tenantID string) (*billing.WindowQuotasConfig, error) {
+	return f.windows, nil
+}
+
+func (f *fakeBillingGate) WindowUsage(ctx context.Context, tenantID string, kind billing.WindowKind, period billing.TimePeriod) (int64, error) {
+	if f.windowReadErr != nil {
+		return 0, f.windowReadErr
+	}
+	return f.windowUsage[kind], nil
+}
+
+func (f *fakeBillingGate) RecordWindowUsage(ctx context.Context, tenantID string, kind billing.WindowKind, period billing.TimePeriod, credits int64) error {
+	if f.windowRecorded == nil {
+		f.windowRecorded = map[billing.WindowKind]int64{}
+	}
+	f.windowRecorded[kind] += credits
+	return nil
 }
 
 func (f *fakeBillingGate) EngineForMode(mode billing.BillingMode) (billing.BillingEngine, error) {
@@ -472,6 +498,173 @@ func TestBillingStackGateAdapter_QuotaZeroCredits_Noop(t *testing.T) {
 	gate := &BillingStackGate{Quota: billing.NewInMemoryQuotaManager()}
 	err := gate.RecordQuotaUsage(context.Background(), "t", 0)
 	assert.NoError(t, err, "credits<=0 是正常无用量，不该报错")
+}
+
+// ─────────────────────────────────────────────────────────────
+// 窗口限额闸（2026-12-03 套餐窗口轮）
+// ─────────────────────────────────────────────────────────────
+
+// tokenPlanGateWithWindows 造一个带窗口配置的 token_plan 配置的 fake gate。
+func tokenPlanGateWithWindows(windows *billing.WindowQuotasConfig, usage map[billing.WindowKind]int64) *fakeBillingGate {
+	return &fakeBillingGate{
+		config: &billing.BillingConfig{
+			TenantID:    "tenant-x",
+			BillingMode: billing.ModeTokenPlan,
+			PlanID:      int64Ptr(1),
+			EngineConfig: map[string]interface{}{
+				"monthly_quota": 1000000.0, "base_price": 100000.0, "overage_rate": 0.015,
+			},
+		},
+		engines: map[billing.BillingMode]billing.BillingEngine{
+			billing.ModeTokenPlan: billing.NewTokenPlanEngine(1, "Standard", 1000000, 100000, 0.015, "CNY", billing.NewInMemoryQuotaManager()),
+		},
+		windows:     windows,
+		windowUsage: usage,
+	}
+}
+
+// TestApplyBillingEngineGate_WindowBlock_Blocks：5 小时窗 block 态超限
+// ⇒ 402 阻断（窗口限额有牙的最小证明）。
+func TestApplyBillingEngineGate_WindowBlock_Blocks(t *testing.T) {
+	f := tokenPlanGateWithWindows(
+		&billing.WindowQuotasConfig{
+			FiveHour: &billing.WindowSpec{LimitCredits: 100, OveragePolicy: billing.WindowPolicyBlock},
+		},
+		map[billing.WindowKind]int64{billing.WindowFiveHour: 95},
+	)
+	h := gateHandler(f)
+	v := h.applyBillingEngineGate(context.Background(), "tenant-x", 10)
+	assert.True(t, v.Block, "block 态窗口超限必须阻断")
+	assert.Equal(t, billing.ModeTokenPlan, v.Mode)
+	assert.Contains(t, v.Reason, "five_hour")
+}
+
+// TestApplyBillingEngineGate_WindowWarn_Allows：warn 态超限 ⇒ 放行
+// （告警但不拦截——与租户预算门 warn 模式同语义）。
+func TestApplyBillingEngineGate_WindowWarn_Allows(t *testing.T) {
+	f := tokenPlanGateWithWindows(
+		&billing.WindowQuotasConfig{
+			Weekly: &billing.WindowSpec{LimitCredits: 100, OveragePolicy: billing.WindowPolicyWarn},
+		},
+		map[billing.WindowKind]int64{billing.WindowWeekly: 200},
+	)
+	h := gateHandler(f)
+	v := h.applyBillingEngineGate(context.Background(), "tenant-x", 10)
+	assert.False(t, v.Block, "warn 态窗口超限必须放行（只告警）")
+	assert.Equal(t, billing.ModeTokenPlan, v.Mode)
+}
+
+// TestApplyBillingEngineGate_WindowCriticalWithinLimit_Allows：used+estimated
+// == limit 临界 ⇒ 放行（「窗口耗尽的最后一单不该被拒」合同）。
+func TestApplyBillingEngineGate_WindowCriticalWithinLimit_Allows(t *testing.T) {
+	f := tokenPlanGateWithWindows(
+		&billing.WindowQuotasConfig{
+			FiveHour: &billing.WindowSpec{LimitCredits: 100, OveragePolicy: billing.WindowPolicyBlock},
+		},
+		map[billing.WindowKind]int64{billing.WindowFiveHour: 90},
+	)
+	h := gateHandler(f)
+	v := h.applyBillingEngineGate(context.Background(), "tenant-x", 10)
+	assert.False(t, v.Block, "临界（不越限）必须放行")
+}
+
+// TestApplyBillingEngineGate_WindowPayAsYouGo_NoWindowGate：PAYG 模式不参与
+// 窗口判定（窗口是 token_plan 的配额语义）。
+func TestApplyBillingEngineGate_WindowPayAsYouGo_NoWindowGate(t *testing.T) {
+	f := &fakeBillingGate{
+		config: &billing.BillingConfig{
+			TenantID:     "tenant-x",
+			BillingMode:  billing.ModePayAsYouGo,
+			EngineConfig: map[string]interface{}{"cents_per_credit": 2.5},
+		},
+		engines: map[billing.BillingMode]billing.BillingEngine{
+			billing.ModePayAsYouGo: billing.NewPayAsYouGoEngine(2.5, "CNY"),
+		},
+		windows: &billing.WindowQuotasConfig{
+			FiveHour: &billing.WindowSpec{LimitCredits: 1, OveragePolicy: billing.WindowPolicyBlock},
+		},
+		windowUsage: map[billing.WindowKind]int64{billing.WindowFiveHour: 9999},
+	}
+	h := gateHandler(f)
+	v := h.applyBillingEngineGate(context.Background(), "tenant-x", 100)
+	assert.False(t, v.Block, "PAYG 不进窗口判定（即便窗口配置在场且已超限）")
+}
+
+// TestApplyBillingEngineGate_WindowReadFail_FailOpen：窗口读数失败 ⇒ 放行
+// （fail-open：窗口限额是增量控制面，misfire 代价大于漏拦）。
+func TestApplyBillingEngineGate_WindowReadFail_FailOpen(t *testing.T) {
+	f := tokenPlanGateWithWindows(
+		&billing.WindowQuotasConfig{
+			FiveHour: &billing.WindowSpec{LimitCredits: 100, OveragePolicy: billing.WindowPolicyBlock},
+		},
+		nil,
+	)
+	f.windowReadErr = fmt.Errorf("redis down")
+	h := gateHandler(f)
+	v := h.applyBillingEngineGate(context.Background(), "tenant-x", 10)
+	assert.False(t, v.Block, "窗口读失败必须 fail-open 放行")
+}
+
+// TestApplyBillingEngineGate_WindowUnconfigured_Allows：未配置窗口 ⇒ 行为
+// 与本轮之前逐字一致（零行为变化面）。
+func TestApplyBillingEngineGate_WindowUnconfigured_Allows(t *testing.T) {
+	f := tokenPlanGateWithWindows(nil, nil)
+	h := gateHandler(f)
+	v := h.applyBillingEngineGate(context.Background(), "tenant-x", 500)
+	assert.False(t, v.Block)
+	assert.Empty(t, f.windowRecorded)
+}
+
+// TestObserveBillingConsumption_WindowRecorded：完成侧记账 ⇒ 配置的窗口
+// （five_hour/weekly/monthly）各记一笔；未配置的窗口不记。
+func TestObserveBillingConsumption_WindowRecorded(t *testing.T) {
+	f := tokenPlanGateWithWindows(
+		&billing.WindowQuotasConfig{
+			FiveHour: &billing.WindowSpec{LimitCredits: 100, OveragePolicy: billing.WindowPolicyBlock},
+			Weekly:   &billing.WindowSpec{LimitCredits: 1000, OveragePolicy: billing.WindowPolicyWarn},
+			// monthly 不配置 ⇒ 不该有月键记账。
+		},
+		nil,
+	)
+	h := gateHandler(f)
+	h.ObserveBillingConsumption(context.Background(), "tenant-x", 42)
+	require.NotNil(t, f.windowRecorded)
+	assert.Equal(t, int64(42), f.windowRecorded[billing.WindowFiveHour])
+	assert.Equal(t, int64(42), f.windowRecorded[billing.WindowWeekly])
+	assert.Equal(t, int64(0), f.windowRecorded[billing.WindowMonthly], "未配置的窗口不得记账")
+	// 月配额主键仍照常记账。
+	assert.Equal(t, int64(42), f.quotaUsed["tenant-x"])
+}
+
+// TestApplyBillingEngineGate_WindowBlockedReason_NotOverageRate：block 拒绝
+// 的 reason 必须指向窗口（与 booster_pack 的库存拒绝、token_plan 的超额
+// 照单计费三种语义互不冒充）。
+func TestApplyBillingEngineGate_WindowBlockedReason_NotOverageRate(t *testing.T) {
+	f := tokenPlanGateWithWindows(
+		&billing.WindowQuotasConfig{
+			FiveHour: &billing.WindowSpec{LimitCredits: 100, OveragePolicy: billing.WindowPolicyBlock},
+		},
+		map[billing.WindowKind]int64{billing.WindowFiveHour: 95},
+	)
+	h := gateHandler(f)
+	v := h.applyBillingEngineGate(context.Background(), "tenant-x", 10)
+	require.True(t, v.Block)
+	assert.Contains(t, v.Reason, "window five_hour quota exceeded")
+	assert.Contains(t, v.Reason, "policy=block")
+}
+
+// TestBillingStackGateAdapter_WindowsNil_Inert：Windows 缺席 ⇒ 判定读数恒 0、
+// 记账 no-op（窗口面整体降级，不报错）。
+func TestBillingStackGateAdapter_WindowsNil_Inert(t *testing.T) {
+	gate := &BillingStackGate{}
+	used, err := gate.WindowUsage(context.Background(), "t", billing.WindowFiveHour, billing.TimePeriod{})
+	require.NoError(t, err)
+	assert.Equal(t, int64(0), used)
+	err = gate.RecordWindowUsage(context.Background(), "t", billing.WindowFiveHour, billing.TimePeriod{}, 100)
+	assert.NoError(t, err)
+	wcfg, err := gate.WindowQuotas(context.Background(), "t")
+	require.NoError(t, err)
+	assert.Nil(t, wcfg, "nil Loader ⇒ 无配置 ⇒ 无窗口")
 }
 
 // ─────────────────────────────────────────────────────────────

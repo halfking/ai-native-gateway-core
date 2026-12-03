@@ -34,6 +34,12 @@ type Stack struct {
 	Loader *DatabaseConfigLoader
 	// QuotaManager Redis 配额管理器（nil = Redis 未装配，套餐配额面降级）。
 	QuotaManager QuotaManager
+	// Windows 窗口配额管理器（2026-12-03 套餐窗口轮；nil = Redis 未装配，
+	// 窗口判定降级恒不超、窗口记账 no-op——窗口限额是增量可选面）。
+	Windows interface {
+		WindowQuotaReader
+		WindowQuotaWriter
+	}
 	// PackManager DB 增值包管理器（表权威源）。
 	PackManager PackManager
 	// Redis 计费域 Redis 原生客户端（nil = 未装配）。
@@ -120,7 +126,16 @@ func SetupStack(pool *pgxpool.Pool, redisClient *redis.Client, l1Capacity int) (
 		Cache:        cache,
 		Loader:       loader,
 		QuotaManager: quota,
-		PackManager:  packs,
-		Redis:        redisClient,
+		Windows: func() interface {
+			WindowQuotaReader
+			WindowQuotaWriter
+		} {
+			if redisClient != nil {
+				return NewRedisWindowQuotaManager(redisClient)
+			}
+			return nil
+		}(),
+		PackManager: packs,
+		Redis:       redisClient,
 	}, nil
 }

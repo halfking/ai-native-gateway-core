@@ -3670,6 +3670,11 @@ func main() {
 			if billingStack, stackErr := billing.SetupStack(adminDB, billingRedisRaw, 10000); stackErr == nil {
 				billingAPI := billing.NewAdminAPI(adminDB, billingStack.Loader, billingStack.Cache,
 					billingStack.QuotaManager, billingStack.PackManager, billingStack.Factory)
+				// 窗口配额读面（2026-12-03 套餐窗口轮）：管理面 quotas 端点的
+				// ?window= 形态读数源；nil = 降级（读数 0、配置面照常透出）。
+				if billingStack.Windows != nil {
+					billingAPI.SetWindowQuotaManager(billingStack.Windows)
+				}
 				adminHandler.SetBillingAdmin(billingAPI)
 				// 2026-11-29 P0 任务 3：数据面接线——分层计费栈进 chat/messages/
 				// responses 三面（判定体 fail-open，billing_gate.go；settings
@@ -3680,6 +3685,10 @@ func main() {
 						Factory: billingStack.Factory,
 						Packs:   billingStack.PackManager,
 						Quota:   billingStack.QuotaManager,
+						// 窗口配额管理器（2026-12-03 套餐窗口轮）：与月配额同源
+						//（Redis 在场 ⇒ Redis 窗口实现；缺席 ⇒ nil = 窗口判定
+						// 降级恒不超 + 记账 no-op）。
+						Windows: billingStack.Windows,
 					})
 					// ★ 2026-11-30 12h 审计轮 A-6/A-20：闸「是否在位」变成可观测
 					//   事实。此前 SetupStack 失败 ⇒ 整个数据面闸**静默失活**

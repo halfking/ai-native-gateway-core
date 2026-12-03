@@ -26,6 +26,14 @@ type AdminAPI struct {
 	quotaManager QuotaManager
 	packManager  PackManager
 	factory      *BillingEngineFactory
+	// windowQuota 窗口配额读面（2026-12-03 套餐窗口轮；SetWindowQuotaManager
+	// 注入；nil 时回退探测 quotaManager 是否同时实现了窗口读接口）。
+	windowQuota WindowQuotaReader
+}
+
+// SetWindowQuotaManager 注入窗口配额读面（main.go 装配点；nil = 读面降级）。
+func (api *AdminAPI) SetWindowQuotaManager(r WindowQuotaReader) {
+	api.windowQuota = r
 }
 
 // NewAdminAPI 创建管理API实例
@@ -440,6 +448,106 @@ func (api *AdminAPI) GetQuotaUsage(ctx context.Context, tenantID string, period 
 		RemainingQuota: remaining,
 		Utilization:    utilization,
 	}, nil
+}
+
+// GetWindowQuotaUsageResponse 单窗口使用读数（管理面 quotas 端点的
+// ?window= 形态，2026-12-03 套餐窗口轮）。
+type GetWindowQuotaUsageResponse struct {
+	TenantID      string  `json:"tenant_id"`
+	Window        string  `json:"window"`
+	Limit         int64   `json:"limit"` // 0 = 不限
+	Used          int64   `json:"used"`
+	Remaining     int64   `json:"remaining"`   // -1 = 不限（limit=0 时的哨兵）
+	Utilization   float64 `json:"utilization"` // 百分比；limit=0 时恒 0
+	OveragePolicy string  `json:"overage_policy"`
+	PeriodStart   string  `json:"period_start"`
+	PeriodEnd     string  `json:"period_end"`
+}
+
+// GetWindowQuotaUsage 读租户指定窗口的使用情况。
+//
+// window ∈ {five_hour, weekly, monthly}（WindowKind 闭集）。配置面从
+// billing_configs.engine_config.window_quotas 读（窗口未配置 = 不限），
+// 使用面从窗口配额管理器读（nil 管理器 = 读数 0 —— 管理面不能假装
+// 「没超」，返回 used=0 但 limit 照配置如实透出）。
+func (api *AdminAPI) GetWindowQuotaUsage(ctx context.Context, tenantID, window string) (*GetWindowQuotaUsageResponse, error) {
+	kind := WindowKind(window)
+	switch kind {
+	case WindowFiveHour, WindowWeekly, WindowMonthly:
+	default:
+		return nil, fmt.Errorf("invalid window: %s (expected five_hour|weekly|monthly)", window)
+	}
+
+	period := WindowPeriod(kind, time.Now())
+
+	// 配置面：窗口限额与策略（未配置 = 不限）。
+	var spec *WindowSpec
+	if api.configLoader != nil {
+		cfg, err := api.configLoader.LoadByTenantID(ctx, tenantID)
+		if err == nil && cfg != nil {
+			wcfg, perr := ParseWindowQuotas(cfg.EngineConfig)
+			if perr != nil {
+				return nil, fmt.Errorf("parse window_quotas: %w", perr)
+			}
+			if wcfg != nil {
+				switch kind {
+				case WindowFiveHour:
+					spec = wcfg.FiveHour
+				case WindowWeekly:
+					spec = wcfg.Weekly
+				case WindowMonthly:
+					spec = wcfg.Monthly
+				}
+			}
+		}
+	}
+
+	// 使用面：窗口管理器读数（nil = 降级读 0，limit 照配置如实透出）。
+	var used int64
+	if r, ok := api.windowReader(); ok {
+		v, err := r.GetWindowUsage(ctx, tenantID, kind, period)
+		if err != nil {
+			return nil, fmt.Errorf("get window usage: %w", err)
+		}
+		used = v
+	}
+
+	resp := &GetWindowQuotaUsageResponse{
+		TenantID:    tenantID,
+		Window:      window,
+		Used:        used,
+		PeriodStart: period.Start.Format(time.RFC3339),
+		PeriodEnd:   period.End.Format(time.RFC3339),
+	}
+	if spec != nil {
+		resp.Limit = spec.LimitCredits
+		resp.OveragePolicy = spec.OveragePolicy
+	}
+	if resp.OveragePolicy == "" {
+		resp.OveragePolicy = WindowPolicyBill
+	}
+	if spec != nil && spec.LimitCredits > 0 {
+		resp.Remaining = spec.LimitCredits - used
+		if resp.Remaining < 0 {
+			resp.Remaining = 0
+		}
+		resp.Utilization = float64(used) / float64(spec.LimitCredits) * 100
+	} else {
+		resp.Remaining = -1 // 不限哨兵
+	}
+	return resp, nil
+}
+
+// windowReader 取窗口读面（quotaManager 若同时实现了窗口读接口则复用；
+// 独立窗口管理器形态经 SetWindowQuotaManager 注入）。
+func (api *AdminAPI) windowReader() (WindowQuotaReader, bool) {
+	if api.windowQuota != nil {
+		return api.windowQuota, true
+	}
+	if r, ok := api.quotaManager.(WindowQuotaReader); ok {
+		return r, true
+	}
+	return nil, false
 }
 
 // ============================================================================
