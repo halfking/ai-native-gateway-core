@@ -98,8 +98,8 @@ func setupThreeTierWallets(
 	// 5. 创建用户
 	ownerUser = fmt.Sprintf("user-%s", suffix)
 	err = pool.QueryRow(ctx, `
-		INSERT INTO users (tenant_id, username, org_id)
-		VALUES ($1, $2, $3)
+		INSERT INTO users (tenant_id, username, org_id, password_hash)
+		VALUES ($1, $2, $3, 'test-password-hash')
 		RETURNING id
 	`, tenantID, ownerUser, orgID).Scan(&userID)
 	require.NoError(t, err, "create user")
@@ -214,8 +214,8 @@ func TestDeductThreeTier_WithDefaultOrg(t *testing.T) {
 	ownerUser := fmt.Sprintf("user-default-%s", suffix)
 	var userID int
 	err = pool.QueryRow(ctx, `
-		INSERT INTO users (tenant_id, username, org_id)
-		VALUES ($1, $2, NULL)
+		INSERT INTO users (tenant_id, username, org_id, password_hash)
+		VALUES ($1, $2, NULL, 'test-password-hash')
 		RETURNING id
 	`, tenantID, ownerUser).Scan(&userID)
 	require.NoError(t, err)
