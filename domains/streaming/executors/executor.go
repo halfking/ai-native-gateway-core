@@ -1873,6 +1873,7 @@ type ExecuteResult struct {
 	// logical response a second time during request-log finalization.
 	IntegrityObserved bool
 	Trace             *Trace
+	UpstreamCalls     *int
 	// Round 47 compression v7 T-NEW-2: optional compression event captured
 	// by handleContextLengthRecovery. Populated when a 4xx recovery rewrote
 	// the body (mechanical trim / memora L1 / LLM summary). nil otherwise.
@@ -1977,6 +1978,9 @@ type ExecuteError struct {
 // so the admin UI can show planned candidates, blocked candidates, and the
 // final chosen credential.
 type Trace struct {
+	ExecutionSource   string           `json:"execution_source,omitempty"`
+	PlannedModel      string           `json:"planned_model,omitempty"`
+	RerouteRounds     []TraceRound     `json:"reroute_rounds,omitempty"`
 	PlannedCandidates []TraceCandidate `json:"planned_candidates,omitempty"`
 	BlockedCandidates []TraceCandidate `json:"blocked_candidates,omitempty"`
 	Chosen            *TraceCandidate  `json:"chosen,omitempty"`
@@ -1987,15 +1991,24 @@ type Trace struct {
 	FallbackFromModel string `json:"fallback_from_model,omitempty"`
 }
 
+type TraceRound struct {
+	Model      string           `json:"model"`
+	Candidates []TraceCandidate `json:"candidates"`
+}
+
 type TraceCandidate struct {
-	ProviderID         int    `json:"provider_id"`
-	CredentialID       int    `json:"credential_id"`
-	ProviderName       string `json:"provider_name,omitempty"`
-	RawModel           string `json:"raw_model,omitempty"`
-	Tier               int    `json:"tier,omitempty"`
-	Reason             string `json:"reason,omitempty"`
-	PredictedAvgTTFBMs int64  `json:"predicted_avg_ttfb_ms,omitempty"`
-	PredictedSamples   int    `json:"predicted_samples,omitempty"`
+	BindingModel       string   `json:"binding_model,omitempty"`
+	BillingMode        string   `json:"billing_mode,omitempty"`
+	ConfiguredWeight   int      `json:"configured_weight,omitempty"`
+	DynamicPriority    *float64 `json:"dynamic_priority,omitempty"`
+	ProviderID         int      `json:"provider_id"`
+	CredentialID       int      `json:"credential_id"`
+	ProviderName       string   `json:"provider_name,omitempty"`
+	RawModel           string   `json:"raw_model,omitempty"`
+	Tier               int      `json:"tier,omitempty"`
+	Reason             string   `json:"reason,omitempty"`
+	PredictedAvgTTFBMs int64    `json:"predicted_avg_ttfb_ms,omitempty"`
+	PredictedSamples   int      `json:"predicted_samples,omitempty"`
 }
 
 func (e *ExecuteError) Error() string {
