@@ -431,7 +431,7 @@ In non-TTY (CI / `--skip-prompt`) without `--config`, the default is `full`.
 | 5. Directory layout | full | full (db/data and redis/data dirs created but unused) |
 | 6. `compose.yml` | 3 services | **`kx-citus` + `kx-redis` stripped**; gateway loses `depends_on` + PG/Redis env |
 | 7. Start containers | 3 containers | **`kx-llm-gateway-go` only** |
-| 8. DB initialization | Wait for PG ready + `InitSchema` (431 startup migrations) | **Skipped** (SQLite auto-creates) |
+| 8. DB initialization | Wait for PG ready + `InitSchema` (434 startup migrations) | **Skipped** (SQLite auto-creates) |
 | 9. Health check | 5-item full check | container + `/healthz` only; PG/Redis/Schema forced ✅ in report |
 
 **New install flags**

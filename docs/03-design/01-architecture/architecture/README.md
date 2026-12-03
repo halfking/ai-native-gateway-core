@@ -22,10 +22,10 @@
 
 ## 相关入口
 
-- [包布局 ADR](../../../../../adr/ADR-0002-target-go-package-layout.md)
-- [领域内核文档](../../../../../../domain/ARCHITECTURE.md)
-- [测试矩阵](../../../../../05-testing/01-strategy/test-matrix.md)
-- [部署入口](../../../../../06-deployment/README.md)
+- [包布局 ADR](../../../adr/ADR-0002-target-go-package-layout.md)
+- [领域内核文档](../../../../domain/ARCHITECTURE.md)
+- [测试矩阵](../../../05-testing/01-strategy/test-matrix.md)
+- [部署入口](../../../06-deployment/README.md)
 - [安全设计](../../../../../05-security-design/README.md)
 - [父仓拆分/ownership 门禁](../../../../../../../docs/拆分/README.md)
 
