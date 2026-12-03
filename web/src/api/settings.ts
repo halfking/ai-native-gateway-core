@@ -255,14 +255,14 @@ export interface FileSystemBrowseResponse {
  * 获取所有系统设置
  */
 export function getSystemSettings() {
-  return req<SystemSettingsResponse>('GET', '/api/admin/settings/all')
+  return req<SystemSettingsResponse>('GET', '/api/admin/system-settings/all')
 }
 
 /**
  * 验证配置项
  */
 export function validateSetting(setting: string, config: Record<string, any>) {
-  return req<ValidationResult>('POST', '/api/admin/settings/validate', {
+  return req<ValidationResult>('POST', '/api/admin/system-settings/validate', {
     setting,
     config
   })
@@ -274,7 +274,7 @@ export function validateSetting(setting: string, config: Record<string, any>) {
 export function updateSetting(key: string, value: any) {
   return req<{ success: boolean; message: string; key: string; value: any }>(
     'PUT',
-    `/api/admin/settings/${key}`,
+    `/api/admin/system-settings/${key}`,
     { value }
   )
 }
