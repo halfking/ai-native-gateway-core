@@ -240,6 +240,20 @@ func (h *PIAnalysisHandler) handleResults(w http.ResponseWriter, r *http.Request
 			return
 		}
 		h.RevertFix(w, r, queueID)
+	// ★ 2026-12-04 运维自动化轮：运维面动作（凭据降级 / 节点禁用）的应用与回滚。
+	//	与 apply / revert **分开**子动作：两者指向不同的表（credentials / providers
+	//	vs prompt_injection_rules）、不同的置信度门（0.90 vs 0.80）。
+	//	同样过超级管理员闸 —— 摘生产通道比改检测规则重得多。
+	case "apply-ops":
+		if piRequireSuperAdminForWrite(w, r) {
+			return
+		}
+		h.ApplyOpsFix(w, r, queueID)
+	case "revert-ops":
+		if piRequireSuperAdminForWrite(w, r) {
+			return
+		}
+		h.RevertOpsFix(w, r, queueID)
 	// ★ 2026-11-25 取证轮：用当前解析器重读这条结果的原始响应（不调模型）。
 	case "reparse":
 		if piRequireSuperAdminForWrite(w, r) {
