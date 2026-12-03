@@ -5,7 +5,7 @@ import { req, type RequestOptions } from './client'
  *
  * `GET /api/admin/diagnostics/routing-blocked?provider_id=X`
  * 注册 admin/handler.go:1464 = **`h.superAdmin`**（tenant_admin 直接 403）。
- * handler admin/diagnostics_routing.go:60。
+ * handler admin/diagnostics_routing.go:60 `handleRoutingBlockedDiagnostic`。
  *
  * 存在的理由（后端注释原话）：*"credentials look healthy but routing can't find
  * them"* —— 凭据看起来健康，但路由池里找不到它。**这是移动端「凭据节点检查」

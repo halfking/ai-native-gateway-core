@@ -253,14 +253,14 @@ describe('常量对齐后端字面量', () => {
   })
 
   it('分桶档位只有 5 / 15 / 60', () => {
-    // admin/board_time_range.go:47-67
+    // admin/board_time_range.go:47-67 `trendBucketMinutes`
     expect(TREND_BUCKET_5M).toBe(5)
     expect(TREND_BUCKET_15M).toBe(15)
     expect(TREND_BUCKET_60M).toBe(60)
   })
 
   it('对外 source 包含新版投影和旧版名称', () => {
-    // admin/usage_trend_series.go:155-164 —— 对外少一个后缀
+    // admin/usage_trend_series.go:155-164 `usageTrendFilters` —— 对外少一个后缀
     expect(TREND_SOURCES).toEqual([
       'request_metrics',
       'request_logs_with_current_month',

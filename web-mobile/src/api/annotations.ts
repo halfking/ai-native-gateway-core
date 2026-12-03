@@ -34,7 +34,7 @@ import { req, type RequestOptions } from './client'
  * A. GET /api/admin/annotations/stats
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-/** annotation/types.go:60-68，逐字照抄。 */
+/** annotation/types.go:60-68 `AnnotationStats`，逐字照抄。 */
 export interface AnnotationStats {
   total_annotations: number
   correct_count: number
@@ -46,7 +46,7 @@ export interface AnnotationStats {
   last_annotation_at: string | null
 }
 
-/** annotation/types.go:71-78。 */
+/** annotation/types.go:71-78 `ProviderAccuracy`。 */
 export interface ProviderAccuracy {
   provider: string
   total_predictions: number
@@ -79,7 +79,7 @@ export interface ReasonDistribution {
   percentage: number
 }
 
-/** admin/annotation_handler.go:130-135，四个键**全部无 omitempty**。 */
+/** admin/annotation_handler.go:130-135 `AnnotationStatsResponse`，四个键**全部无 omitempty**。 */
 export interface AnnotationStatsResponse {
   /**
    * ★★ **指针字段**：Go 侧 `*annotation.AnnotationStats`。
@@ -318,7 +318,7 @@ export function samplesHasNextPage(r: SamplesResponse, size: number): boolean {
  * C. GET /api/admin/annotations/first-turn-samples
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-/** admin/annotation_handler.go:124-127。★ **没有** strategy 键。 */
+/** admin/annotation_handler.go:124-127 `FirstTurnSamplesResponse`。★ **没有** strategy 键。 */
 export interface FirstTurnSamplesResponse {
   samples: AnnotationSample[]
   total: number

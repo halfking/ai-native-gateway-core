@@ -7,7 +7,7 @@
 // GET  /api/admin/attachments/cleanup/preview
 // GET  /api/admin/attachments/{request_id}
 //
-// ★★ 档位：六条**全是 admin 档**（`admin/handler.go:998-1008` 的 `admin(...)`），
+// ★★ 档位：六条**全是 admin 档**（`admin/handler.go:998-1008 `SetAutoIndexRefresher`` 的 `admin(...)`），
 //   ⇒ tenant_admin 可用 ⇒ 抽屉席**不设** `requiresRole`。
 //   但**同一前缀下混着两条 superAdmin**（`cleanup/execute`、`filesystem/cleanup`），
 //   本页两个都不碰。

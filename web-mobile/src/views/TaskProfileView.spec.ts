@@ -65,7 +65,7 @@ function profileEnvelope() {
   }
 }
 
-/** taskprofile/corrections.go:28-39 —— ★ 这两键**键恒在、值可为 null** */
+/** taskprofile/corrections.go:28-39 `Correction` —— ★ 这两键**键恒在、值可为 null** */
 function correctionRow(over: Record<string, unknown> = {}) {
   return {
     id: 412,

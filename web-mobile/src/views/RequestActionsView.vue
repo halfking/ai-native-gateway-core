@@ -12,13 +12,13 @@
 //   与批 115 `sliding-window`、批 117 `opsOverview` 同处置。
 //   四处 + 一处**对照**（本批逐字核过）：
 //   ① 注册处 `admin/handler.go:1045` 的 `admin(...)` = `AdminMiddleware`
-//      （`admin/auth.go:85-140`，**只认证不检 role**）；
+//      （`admin/auth.go:85-140 `AdminMiddleware``，**只认证不检 role**）；
 //   ② `admin/request_actions.go` 全文**没有** `AuthContext` / `claims.Role` / `IsTenantAdmin`；
 //   ③ 唯一的过滤是 `:62` 的 `ev.RequestID != requestID` 精确比较，而 `request_id`
 //      来自 **URL 路径段**（`:35`），由 `middleware/requestid_mw.go:83-89` 生成
 //      —— **16 字节 crypto/rand 的 hex**，全局唯一、**不含租户信息**；
 //   ④ ★★ **对照**（决定性）：读**同一个** store 的姊妹端点 `/api/admin/live-stream`
-//      在 hub 内部**算了租户作用域**（`admin/live_stream_sse.go:2263-2268`）并逐帧过滤
+//      在 hub 内部**算了租户作用域**（`admin/live_stream_sse.go:2263-2268 `firstN``）并逐帧过滤
 //      （`:1875-1882`，非超管客户端只在 `env.Request.TenantID == c.tenantID` 时收帧）。
 //      ⇒ 同一份数据、同一个注册包装，**一边过滤一边不过滤** ⇒ 这是**后端不一致**。
 // ⇒ ⚠️ 前端严于后端是**兜底不是修复**：真修复在服务端（要么给本端点加租户条件，

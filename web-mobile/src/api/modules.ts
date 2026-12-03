@@ -3,7 +3,7 @@
 //   GET /api/admin/modules/{key}
 //   GET /api/admin/modules/{key}/config
 //
-// ⚠️ 注册**不在** `admin/handler.go`，而在 `admin/modules.go:1129-1134` 的
+// ⚠️ 注册**不在** `admin/handler.go`，而在 `admin/modules.go:1129-1134 `registerModuleRoutes`` 的
 //   `registerModuleRoutes` 里：
 //       mux.HandleFunc("/api/admin/modules",  h.admin(h.handleModulesList))
 //       mux.HandleFunc("/api/admin/modules/", h.admin(h.handleModulesRouter))
@@ -25,7 +25,7 @@
 //     客户端**分辨不出** ⇒ 不许把 `enabled:true + source:"default"`
 //     渲染成「已按配置启用」。
 //
-// ★★★★★★ 复核 `settings/spec.go:284-317` 又查出**第六条**同形来源：
+// ★★★★★★ 复核 `settings/spec.go:284-317 `EffectiveValue`` 又查出**第六条**同形来源：
 //   `EffectiveValue` 的优先级链是 **DB > env > default**，第 3 步直接
 //   `return b, "default", nil`（把 spec 自己的 `Default` marshal 出来）。
 //   ⇒ `source==="default"` 实际有**三种**成因，客户端**都分辨不出**：
@@ -362,7 +362,7 @@ export function moduleRequiredDepNames(m: ModuleWithStatus): string[] {
 
 /**
  * `danger_level` 的色调（★ 后端是 `settings.DangerLevel` **int**，
- * settings/spec.go:81-88：0=Safe / 1=Warning / 2=Dangerous / 3=Breaking）。
+ * settings/spec.go:81-88 `DangerLevel`：0=Safe / 1=Warning / 2=Dangerous / 3=Breaking）。
  * ★ 档位名复用 `platformSettings.ts` 的 `SETTINGS_DANGER_LEVELS`（★ 同仓唯一真源 ★）
  *   ⇒ 免得「数值 → 名字」「数值 → 色调」各写一份映射。
  * ★ 枚举外的值按未知渲染（muted）。

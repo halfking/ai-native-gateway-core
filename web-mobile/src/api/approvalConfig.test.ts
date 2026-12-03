@@ -49,13 +49,13 @@ import {
  *   admin/approval_config_handler.go:294-297 rules ⇒ {rules, count}
  *   admin/approval_config_handler.go:403   stats ⇒ writeJSON(200, stats)     **裸对象**
  *   admin/approval_config_handler.go:413-424 `extractTenantID` 按**段**匹配两个前缀
- *   admin/approval_config_handler.go:452-490 canAccessTenant/canModifyTenant 额外放行 admin_key
+ *   admin/approval_config_handler.go:452-490 `GetConfigStats` canAccessTenant/canModifyTenant 额外放行 admin_key
  *   domains/approval/store.go:401-414      无配置行 ⇒ **合成默认配置**（含假 3600）
  *   domains/approval/store.go:389,431      `approvers`/rules 的 SQL **AND enabled = true**
  *   domains/approval/store.go:390,433      var x []T 是 **nil 切片** ⇒ 空时序列化成 null
  *   domains/approval/store.go:386,428      ORDER BY priority ASC / DESC（方向相反）
  *   domains/approval/store.go:392-393      COALESCE(email,'') + omitempty ⇒ 键不存在
- *   domains/approval/config_manager.go:435-472 stats 是 config 的**纯函数**
+ *   domains/approval/config_manager.go:435-472 `GetConfigStats` stats 是 config 的**纯函数**
  *   domains/approval/types.go:104-176     线格式
  *   domains/approval/types.go:65-68        `RiskLevel` 四值
  */

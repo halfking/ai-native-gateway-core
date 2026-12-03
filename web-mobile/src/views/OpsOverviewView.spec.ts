@@ -46,7 +46,7 @@ import {
  *
  * ★★★★ **本族「零调用方」不是缺陷**：桌面把 `/ops` 页面 `externalMaintainRedirect`
  *   到独立 maintain 服务（`api/opsOverview.ts` 模块头 (2)），但**这个 API 仍由本进程
- *   的 admin mux 提供**（`ops` 不在 `cmd/gateway/maintain_proxy.go:37-54` 的
+ *   的 admin mux 提供**（`ops` 不在 `cmd/gateway/maintain_proxy.go:37-54 `maintainCompatPrefixes`` 的
  *   `maintainCompatPrefixes` 里）⇒ 移动端这一页是**唯一**能读到它的 UI。
  *
  * 判据钉十二组不变量：

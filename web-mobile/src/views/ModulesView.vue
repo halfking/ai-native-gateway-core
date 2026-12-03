@@ -3,7 +3,7 @@
 //
 // GET /api/admin/modules
 //
-// ⚠️★ 注册**不在** `admin/handler.go`，而在 `admin/modules.go:1129-1134` 的
+// ⚠️★ 注册**不在** `admin/handler.go`，而在 `admin/modules.go:1129-1134 `registerModuleRoutes`` 的
 //   `registerModuleRoutes`：
 //       mux.HandleFunc("/api/admin/modules",   h.admin(h.handleModulesList))
 //       mux.HandleFunc("/api/admin/modules/",  h.admin(h.handleModulesRouter))
@@ -30,7 +30,7 @@
 // ★★ 不碰的两个端点（**都不是只读**）：
 //   · `PUT /{key}/toggle`  —— 写开关
 //   · `POST /{key}/test`   —— ★ 它名字叫 test，但后端对 feishu_bot
-//     **真发一条消息到 webhook_url**（`admin/modules.go:1169-1180`）
+//     **真发一条消息到 webhook_url**（`admin/modules.go:1169-1180 `handleModulesTest``）
 //     ⇒ 有**外部副作用**，本页绝不调用。
 
 import { computed, onBeforeUnmount, ref } from 'vue'

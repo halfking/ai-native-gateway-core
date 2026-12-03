@@ -273,7 +273,7 @@ const routes: RouteRecordRaw[] = [
   // ── 全局横向对比面（2026-10-07）──────────────────────────────────────
   // 与 /funnel 配对：漏斗是单模型纵深，矩阵/流量是全体模型横向对比。
   // ★ 两条都是 superAdmin：matrix/flow 在 RegisterAnalyticsRoutes 里
-  //   （admin/analytics.go:55-58），而该注册由 admin/handler.go:1430 用 h.superAdmin 调。
+  //   （admin/analytics.go:55-58 `RegisterAnalyticsRoutes`），而该注册由 admin/handler.go:1430 用 h.superAdmin 调。
   {
     path: '/matrix',
     name: 'matrix',
@@ -578,7 +578,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/ApprovalRulesView.vue'),
     meta: { titleKey: 'acfgRules.title', requiresAuth: true },
   },
-  // 附件留存清单（**admin 档**，2026-10-08：admin/handler.go:998-1008 六条全是 admin(...)）。
+  // 附件留存清单（**admin 档**，2026-10-08：admin/handler.go:998-1008 `SetAutoIndexRefresher` 六条全是 admin(...)）。
   // ★ 但**同一前缀下混着两条 superAdmin**（cleanup/execute、filesystem/cleanup）
   //   ⇒ 移动端不能按前缀判权限。
   // ★★ 同一个 `attachments` 字段，list 侧无 COALESCE（可为 JSON 标量 null，18k+ 行），
@@ -590,7 +590,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/AttachmentsView.vue'),
     meta: { titleKey: 'att.title', requiresAuth: true },
   },
-  // 功能模块面（**admin 档**，2026-10-08：注册在 `admin/modules.go:1129-1134`
+  // 功能模块面（**admin 档**，2026-10-08：注册在 `admin/modules.go:1129-1134 `registerModuleRoutes``
   //   的 `registerModuleRoutes` 里，**不在** handler.go —— grep 路由必须限全仓）。
   // ★★★★★★ `enabled:true` 可能是 `resolveModuleEnabled` 五条失败路径的兜底，
   //   而且 `EffectiveValue` 回落 spec 默认值时**也**返回 `source:"default"`
@@ -855,7 +855,7 @@ const routes: RouteRecordRaw[] = [
     //   唯一的过滤是 `:62` 的 `ev.RequestID != requestID`，而那个 `request_id` 来自 **URL 路径段**，
     //   由 `middleware/requestid_mw.go:83-89` 生成（16 字节 crypto/rand hex，**不含租户信息**）。
     // ★★★ 决定性对照：读**同一个** `llmgw:live:actions` store 的 `/api/admin/live-stream`
-    //   在 hub 内**算了租户作用域**（`admin/live_stream_sse.go:2263-2268`）并逐帧过滤（`:1875-1882`）
+    //   在 hub 内**算了租户作用域**（`admin/live_stream_sse.go:2263-2268 `firstN``）并逐帧过滤（`:1875-1882`）
     //   ⇒ 同一份数据、同一个注册包装，**一边过滤一边不过滤** ⇒ 这是**后端不一致**，不是设计。
     // ⇒ 归第三类 ⇒ **过度限制**到 'super_admin'（与批 115 / 117 同处置）。
     // ⚠️ `meta.requiresRole` 目前**全仓无人消费**（守卫只查 requiresAuth 与登录态）

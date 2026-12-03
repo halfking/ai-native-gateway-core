@@ -90,7 +90,7 @@ function stub(payload: unknown): void {
   reqMock.mockResolvedValue(payload)
 }
 
-/* ── 夹具：admin/compression_stats.go:113-130 ─────────────────────────────── */
+/* ── 夹具：admin/compression_stats.go:113-130 `compressionStatsRunSteps` ─────────────────────────────── */
 
 /**
  * 全字段版本：七个 token 字段全部出现（都达阈值）。
@@ -249,7 +249,7 @@ describe('compression / 时间窗参数', () => {
  * ═══════════════════════════════════════════════════════════════════════ */
 
 describe('compression / stats 解包', () => {
-  it('compression_stats.go:113-130 全字段响应正常解包', () => {
+  it('compression_stats.go:113-130 `compressionStatsRunSteps` 全字段响应正常解包', () => {
     const m = unwrapCompressionStats(statsFixture())
     expect(m.total_requests).toBe(1000)
     expect(m.compression_rate).toBe(0.6)

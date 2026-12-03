@@ -8,7 +8,7 @@
 //   ★ 这是本批与前几批相反的方向：free-discovery / logs / modules 的抽屉席都**故意不设**。
 //
 // ★★★★★★★★★★ `state` **可以是 `null`** —— 三层缓存（内存 → Redis → DB）全 miss。
-//   `domains/credentialstate/manager.go:738-765` 在 L3 返回 `(nil, nil)` 时**不报错**，handler 只判 `err != nil`
+//   `domains/credentialstate/manager.go:738-765 `GetState`` 在 L3 返回 `(nil, nil)` 时**不报错**，handler 只判 `err != nil`
 //   ⇒ **200 + {"credential_id":N,"model":"M","state":null}**，**不是 404**。
 //   ⇒ 页面必须把「没探测过」单独渲染，绝不显示成「可用」。
 //

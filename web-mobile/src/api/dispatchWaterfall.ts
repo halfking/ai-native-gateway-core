@@ -6,7 +6,7 @@ import { req, type RequestOptions } from './client'
 //   GET /api/admin/dispatch/queues                         队列深度
 //
 // 鉴权：三条都是 `wrapAdmin` = `AdminMiddleware`（cmd/gateway/main.go:7520-7522
-// → cmd/gateway/main_admin_wrappers.go:26-30），只做认证 ⇒ tenant_admin 可用。
+// → cmd/gateway/main_admin_wrappers.go:26-30 `newWrapAdmin`），只做认证 ⇒ tenant_admin 可用。
 //
 // 为什么这条线值得单独一页：journey 回答「发生了什么事件」，waterfall 回答
 // 「每一段各花了多久」。排障时最常见的现象是「不报错但很慢」，只有瀑布能把它
@@ -14,7 +14,7 @@ import { req, type RequestOptions } from './client'
 //
 // ⚠️★ 降级语义与其他面**完全不同**，不要照抄 `degraded` 判据：
 //   本端点**没有** degraded 布尔字段。降级由两个字段表达：
-//     · wired: false  → 队列投影根本没接上（cmd/gateway/main_dispatch_projection.go:66-75），
+//     · wired: false  → 队列投影根本没接上（cmd/gateway/main_dispatch_projection.go:66-75 `unwiredQueueWaterfallSnapshot`），
 //       此时 bottleneck_diagnosis.message = "dispatch queue projection not wired"
 //     · source: 'none' → 没有可用数据源（cmd/gateway/waterfall_db.go:90-96, 245-247）
 //   source 另有 'memory' | 'memory+db' | 'db'。
@@ -39,7 +39,7 @@ export interface WaterfallRequest {
   total_dequeued_at?: string
   model_enqueued_at?: string
   model_dequeued_at?: string
-  // ⚠️ 缩写是 cred_ 不是 credential_（domains/dispatch/waterfall.go:14-46）
+  // ⚠️ 缩写是 cred_ 不是 credential_（domains/dispatch/waterfall.go:14-46 `WaterfallRequest`）
   cred_enqueued_at?: string
   cred_dequeued_at?: string
   forward_start_at?: string

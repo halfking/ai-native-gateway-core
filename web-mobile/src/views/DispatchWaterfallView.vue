@@ -7,7 +7,7 @@
 // 鉴权：两条都是 wrapAdmin = AdminMiddleware ⇒ tenant_admin 可用。
 //
 // ⚠️★ 本面**没有 degraded 字段**。不可观测由两个信号表达：
-//   · wired === false        → 队列投影没接上（cmd/gateway/main_dispatch_projection.go:66-75）
+//   · wired === false        → 队列投影没接上（cmd/gateway/main_dispatch_projection.go:66-75 `unwiredQueueWaterfallSnapshot`）
 //   · source === 'none'      → 没有数据源（cmd/gateway/waterfall_db.go:90-96）
 //   这两种都不是「当前没有请求」。把它们显示成空列表，等于告诉运维
 //   「一切正常」——而真相是**这个观测面根本没在工作**，恰恰是排障最需要的信号。

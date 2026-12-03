@@ -112,7 +112,7 @@ function treeFull(over: Record<string, unknown> = {}) {
   } as unknown as ModelTreeFullResponse
 }
 
-/** ★ 逐字照抄 admin/routing.go:2462-2471 的裁剪树 + readonly 标记。 */
+/** ★ 逐字照抄 admin/routing.go:2462-2471 `routingBlockReason` 的裁剪树 + readonly 标记。 */
 function treeSimple(over: Record<string, unknown> = {}) {
   return {
     featured: ['gpt-4o'],

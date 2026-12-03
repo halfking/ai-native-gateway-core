@@ -19,13 +19,13 @@ import { setLocale, locale } from '@/i18n'
  * DashboardOpsView 的不变量（2026-10-08，第六十批）。
  *
  * ★ 本批钉住的是**九条端点接上 UI 后最容易糊掉的六处**：
- *   ① **降级 = HTTP 200 + success:true + data 全零**（admin/dashboardapi/errors.go:319-334）
+ *   ① **降级 = HTTP 200 + success:true + data 全零**（admin/dashboardapi/errors.go:319-334 `item`）
  *      ⇒ 数字必须渲染成「无数据」而不是 0，且必须挂免责句。
  *      ⚠️ `degraded` 带 omitempty ⇒ 正常时是**键缺失**而非 false。
  *   ② **「从未运行过」不是降级**（admin/dashboard_board_aux.go:66 拿原始 err 算，ErrNoRows 也算 degraded）
  *      ⇒ 措辞必须更弱，且**不能**出现「降级」二字。
  *   ③ **tenant_id 筛选框只给 super_admin / admin_key**
- *      （admin/auth.go:39-45 会把 tenant_admin 填的值静默改写）。
+ *      （admin/auth.go:39-45 `keyCreatedResponse` 会把 tenant_admin 填的值静默改写）。
  *   ④ **drill 的 `source` 是条件键**：缺失 = 现算，不是「来源未知」。
  *   ⑤ **days 四种口径**：信封族静默回落 7，drill clamp [1,90]。
  *   ⑥ **session-active 分页在 data 与 metadata 各有一份** ⇒ 不一致要报警。
@@ -265,7 +265,7 @@ afterEach(() => {
  * ═══════════════════════════════════════════════════════════════════════ */
 
 describe('DashboardOpsView ① 降级免责', () => {
-  it('dashboardapi admin/dashboardapi/errors.go:319-334 降级响应不得把编造的 0 渲染成业务归零', async () => {
+  it('dashboardapi admin/dashboardapi/errors.go:319-334 `item` 降级响应不得把编造的 0 渲染成业务归零', async () => {
     overviewMock.mockResolvedValue(envelope(OVERVIEW_DEGRADED, { degraded: true, missing_view: 'request_stats_hourly' }))
     const w = await mountView()
     await clickLoad(w, 0)
@@ -443,7 +443,7 @@ describe('DashboardOpsView ③ tenant 筛选按角色', () => {
     expect(labels).toContain('租户筛选')
   })
 
-  it('admin_key ⇒ 也给筛选框（admin/auth.go:39-45 同时放行）', async () => {
+  it('admin_key ⇒ 也给筛选框（admin/auth.go:39-45 `keyCreatedResponse` 同时放行）', async () => {
     const w = await mountView('admin_key')
     const labels = w.findAll('.do__field-label').map((l) => l.text())
     expect(labels).toContain('租户筛选')
@@ -471,7 +471,7 @@ describe('DashboardOpsView ③ tenant 筛选按角色', () => {
     //   把 `tenantFilterVisible.value &&` 整个去掉也照样全绿。
     //   真实可达路径：先以 super_admin 登录填了租户号，token 过期后
     //   服务端把角色降级，页面上的 ref 仍留着旧值 —— 这时若还照发，
-    //   后端会静默改写（admin/auth.go:39-45），用户看到的是**别的租户**的数据
+    //   后端会静默改写（admin/auth.go:39-45 `keyCreatedResponse`），用户看到的是**别的租户**的数据
     //   却以为自己在筛选。
     overviewMock.mockResolvedValue(envelope(OVERVIEW_FULL))
     const w = await mountView('super_admin')
@@ -553,7 +553,7 @@ describe('DashboardOpsView ④⑤ drill 的条件键与 days 口径', () => {
 
   it('★ drill 的 days 是**独立**输入框，越界回显钳位到 90（不是回落）', async () => {
     // ⚠️ drillDays 与顶部 days 是两个独立 ref：board/error-drill 走 clamp 口径
-    //   （admin/dashboard_board.go:204-213），信封族走静默回落（admin/dashboardapi/types.go:119-148）。
+    //   （admin/dashboard_board.go:204-213），信封族走静默回落（admin/dashboardapi/types.go:119-148 `ParseQueryParams`）。
     //   两者**不可**联动，也不可共用一个回显。
     const w = await mountView()
     // drill 段内三个输入：kind / dimension / days（第 3 个）

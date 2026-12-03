@@ -48,7 +48,7 @@ import { req, type RequestOptions } from './client'
  */
 export type DetectResult = Record<string, unknown> | null
 
-/** api/approval_handler.go:87-102，逐字照抄。 */
+/** api/approval_handler.go:87-102 `ApprovalItem`，逐字照抄。 */
 export interface ApprovalItem {
   id: string
   session_id: string
@@ -80,7 +80,7 @@ export const APPROVAL_ITEM_KEYS = [
   'risk_level', 'trigger_type', 'created_at', 'expires_at',
 ] as const
 
-/** api/approval_handler.go:78-84。★ 五个键全部无 omitempty。 */
+/** api/approval_handler.go:78-84 `ApprovalListResponse`。★ 五个键全部无 omitempty。 */
 export interface ApprovalListResponse {
   items: ApprovalItem[]
   /** ★★ **本页条数**，不是真实总数（见文件头）。 */
@@ -214,7 +214,7 @@ export function approvalDecided(item: ApprovalItem): boolean {
  * B. GET /api/admin/approvals/stats
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-/** api/approval_handler.go:51-62，逐字照抄。 */
+/** api/approval_handler.go:51-62 `ApprovalStats`，逐字照抄。 */
 export interface ApprovalStats {
   total: number
   pending: number

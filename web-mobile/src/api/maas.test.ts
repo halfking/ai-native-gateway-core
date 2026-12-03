@@ -179,7 +179,7 @@ describe('★★★★★★ 路径与响应键（逐字对 writeJSON）', () =>
 // ────────────────────────────────────────────────────────────────────────
 describe('★★★★★ normalizeDiscount：`0` 不是「全免」而是「不打折」', () => {
   it('★★★★★ `global_discount = 0` ⇒ 归一成 **1**（不打折）', () => {
-    // ★★ maas/rates.go:28-33：`d <= 0 || d > 1 ⇒ return 1`
+    // ★★ maas/rates.go:28-33 `normalizeDiscount`：`d <= 0 || d > 1 ⇒ return 1`
     //   配 0 的人以为「全免」，实际是**原价**。
     expect(maasEffectiveDiscount(settings({ global_discount: 0 }))).toBe(1)
     expect(maasEffectiveDiscount(settings({ global_discount: -0.5 }))).toBe(1)

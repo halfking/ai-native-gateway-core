@@ -25,7 +25,7 @@ import {
 /**
  * 附件存储目录迁移进度的契约测试（2026-10-08，第九十五批）。
  *
- * 后端：`admin/storage_migration.go:401-421`（handler）+ `:425-427`（分发入口）
+ * 后端：`admin/storage_migration.go:401-421 `getStorageMigrationState``（handler）+ `:425-427`（分发入口）
  * + `:99-112`（getMigration）+ `:48-64`（migrationRun）+ `:40-45`（状态枚举），
  * 由 `admin/handler.go:1111` 用 **`admin(...)`** 挂载（★ **admin 档** ——
  * 与批 93 的 `storage/config`（`:1108`，superAdmin 档）**同前缀、相邻两行、两种档位**）。

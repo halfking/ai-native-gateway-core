@@ -71,7 +71,7 @@ export interface RoutingLogMeta {
   [k: string]: unknown
 }
 
-/** 响应信封（admin/credential_routing_log.go:48-52）。 */
+/** 响应信封（admin/credential_routing_log.go:48-52 `RoutingLogResponse`）。 */
 export interface RoutingLogResponse {
   meta: RoutingLogMeta
   entries: RoutingLogEntry[]

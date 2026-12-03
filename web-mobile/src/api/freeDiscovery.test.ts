@@ -99,12 +99,12 @@ import {
  *   admin/free_discovery.go:83-89                       scheduler 探针（★唯一不查 `fdDeps`）
  *   admin/free_discovery.go:92-98                       `fdDeps` ⇒ 503
  *   admin/free_discovery.go:100-103                     `fdTenant` = EffectiveTenantID
- *   admin/free_discovery.go:108-146                     templates（nil-guard 在 :121-123）
- *   admin/free_discovery.go:149-198                     templates/{id}（ParseInt ⇒ 400）
+ *   admin/free_discovery.go:108-146 `handleFreeDiscoveryTemplates`                     templates（nil-guard 在 :121-123）
+ *   admin/free_discovery.go:149-198 `handleFreeDiscoveryTemplateByID`                     templates/{id}（ParseInt ⇒ 400）
  *   admin/free_discovery.go:201-235                     presets（★var out 无 nil-guard）
- *   admin/free_discovery.go:366-387                     tasks（★Atoi 的 error 被丢弃）
- *   admin/free_discovery.go:392-412                     tasks/{id}（404 带 id）
- *   admin/free_discovery.go:415-443                     tasks/{id}/results
+ *   admin/free_discovery.go:366-387 `handleFreeDiscoveryTasks`                     tasks（★Atoi 的 error 被丢弃）
+ *   admin/free_discovery.go:392-412 `handleFreeDiscoveryTask`                     tasks/{id}（404 带 id）
+ *   admin/free_discovery.go:415-443 `handleFreeDiscoveryTaskResults`                     tasks/{id}/results
  *   domains/freediscovery/types.go:85-107               `ProviderTemplate`（★2 个 omitempty）
  *   domains/freediscovery/types.go:149-164              `DiscoveryTask`（template_id 可空）
  *   domains/freediscovery/types.go:191-209              `DiscoveryResult`

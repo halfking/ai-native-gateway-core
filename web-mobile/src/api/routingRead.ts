@@ -12,7 +12,7 @@ import { req, type RequestOptions } from './client'
  * | `GET /api/routing/decisions` | admin（tenant_admin 限本租户）| **信封** `{total, offset, limit, decisions}` |
  * | `GET /api/routing/audit`     | **superAdmin**            | **裸数组** `[]` |
  *
- * ⚠️ 注册处：admin/handler.go:930 / :1204 / :1206。
+ * ⚠️ 注册处：admin/handler.go:930 `LimiterCapacitySetter` / :1204 / :1206。
  *   同一族里 admin 档与 superAdmin 档混排，**不能按路径前缀判权限**。
  */
 
@@ -70,7 +70,7 @@ export interface RoutingOverviewRow {
    */
   routable: boolean
   /**
-   * ★ **条件存在**：只在 `!runtime_routable` 时写入（routing.go:2202-2205）。
+   * ★ **条件存在**：只在 `!runtime_routable` 时写入（routing.go:2202-2205 `resetInMemoryNodeState`）。
    * ⇒ 不能写 `row.runtime_block_reason === ''` 当「可路由」的判据。
    */
   runtime_block_reason?: string

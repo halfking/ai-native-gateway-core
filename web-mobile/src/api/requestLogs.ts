@@ -64,7 +64,7 @@ export interface RequestLogsResponse {
   aggregate?: RequestLogsAggregate
 }
 
-/** 后端 page_size 硬上限（admin/logs.go:486-488），超了静默 clamp 到 500。 */
+/** 后端 page_size 硬上限（admin/logs.go:486-488 `buildEndUserFilterClause`），超了静默 clamp 到 500。 */
 export const REQUEST_LOG_MAX_PAGE_SIZE = 500
 
 export type RequestLogStatus = 'in_progress' | 'success' | 'failure' | 'rate_limited'

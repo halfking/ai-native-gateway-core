@@ -70,7 +70,7 @@ afterEach(() => {
 
 /* ── 夹具：逐字照抄后端 ─────────────────────────────────────────────── */
 
-/** annotation/types.go:60-68 + 71-78 + 81-91 + 94-98。 */
+/** annotation/types.go:60-68 `AnnotationStats` + 71-78 + 81-91 + 94-98。 */
 const STATS_FULL = {
   overall: {
     total_annotations: 120,

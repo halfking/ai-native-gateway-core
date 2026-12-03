@@ -59,7 +59,7 @@ function del(obj: Record<string, unknown>, key: string): Record<string, unknown>
   return c
 }
 
-// ── 夹具：逐字照抄 `admin/credential_monitor.go:1332-1372` 两段 CTE ──
+// ── 夹具：逐字照抄 `admin/credential_monitor.go:1332-1372 `handleSetConcurrencyAuto`` 两段 CTE ──
 
 /** auto 段（`auto_events` CTE）：actor / reason 写死 `NULL::text`。 */
 function autoEventOf(over: Partial<ModelHistoryEvent> = {}): ModelHistoryEvent {

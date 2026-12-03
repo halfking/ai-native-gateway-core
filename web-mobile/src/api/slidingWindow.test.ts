@@ -37,7 +37,7 @@ import {
  *
  * 后端：`admin/credential_monitor.go:156`（`mux.HandleFunc` 在 RegisterMonitorRoutes
  * 方法里，第五种注册形态）+ `:697-788`（handler）+ `:790-809`（回退查询）
- * + `credentialhealth/recorder.go:16-22`（CallEntry）+ `:155-177`（ComputeStats），
+ * + `credentialhealth/recorder.go:16-22 `CallEntry``（CallEntry）+ `:155-177`（ComputeStats），
  * 由 `admin/handler.go:1453` 用 **`h.admin`** 挂载（★ 与批 92 同一注册处、同一档位）。
  *
  * 重点是源文件头写明的十四件事 (1)…(14)。带 ★ 的自校验判据都能被变异打掉。
@@ -66,7 +66,7 @@ function del(obj: Record<string, unknown>, key: string): Record<string, unknown>
   return c
 }
 
-// ── 夹具：逐字照抄 `credentialhealth/recorder.go:16-22`（★ json tag 是缩写）──
+// ── 夹具：逐字照抄 `credentialhealth/recorder.go:16-22 `CallEntry``（★ json tag 是缩写）──
 
 function entryOf(over: Partial<CallEntry> = {}): CallEntry {
   return { rid: 'req-0001', ts: 1767225600000, ok: true, lat: 420, ...over }
