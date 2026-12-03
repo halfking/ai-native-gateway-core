@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // ConfigSource represents where a configuration value comes from.
@@ -440,8 +442,8 @@ func (h *Handler) handleUpdateSetting(w http.ResponseWriter, r *http.Request, ke
 	err = h.db.QueryRow(ctx, `
 		SELECT value FROM settings_kv WHERE key = $1
 	`, key).Scan(&oldValue)
-	if err != nil && err.Error() != "no rows in result set" {
-		writeError(w, http.StatusInternalServerError, "failed to query old value")
+	if err != nil && err != pgx.ErrNoRows {
+		writeInternalErr(w, "failed to query old value", err)
 		return
 	}
 
@@ -477,7 +479,7 @@ func (h *Handler) handleUpdateSetting(w http.ResponseWriter, r *http.Request, ke
 			prev_updated_at = settings_kv.updated_at
 	`, key, valueJSON, valueType, operatorUser)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to save setting: "+err.Error())
+		writeInternalErr(w, "failed to save setting", err)
 		return
 	}
 
