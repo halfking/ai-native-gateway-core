@@ -1033,3 +1033,66 @@ domain-zero-deps:
 **未单方面修改**：规则 1 的真实意图（`domain/` vs `domains/`、叶子包定义）需 owner 确认后再改；规则 3/2 的清理虽安全，但属他人维护的配置文件，且 CI 正在用 ratchet 治理。
 
 **待确认项 #11**：是否修正 depguard 规则 1 的 files/deny 角色颠倒，并扩展覆盖到 `domains/`。
+
+---
+
+## 错误处理与重试机制扫描（2026-12-04 08:0x）
+
+### 错误信封格式全景：语义家族，不应强制统一
+
+| 位置 | 格式 | 受众 |
+|---|---|---|
+| `domains/streaming` / `domains/session` | `{"error":{"message","type","code","request_id"}}` | 客户端 API（OpenAI 兼容） |
+| `admin/handler.go` `writeError` | `{"error":{"detail":msg}}` | 管理 API |
+| `admin/handler.go` `writeErrorWithCode` | `{"error":{"code","detail"}}` | 管理 API（V3.2 契约） |
+| `admin/dashboardapi` `writeErrorJSON` | `{"error":{"code","message","details"}}` | dashboard API |
+| `maas/billing` `WriteErrorResponse` | `{"error":"message"}`（**字符串**） | 计费 API |
+| `internal/jsonbody` `WriteErrorWithCode` | `{"error":{"code",...}}` | 请求体解析 |
+
+**不是缺陷**：`web/src/api/_core.ts:412-414` 显式兼容 3 种形状：
+
+```ts
+return (j && typeof j.error === 'string') ? j.error :
+  (j && j.error && typeof j.error.message === 'string') ? j.error.message :
+  (j && j.error && typeof j.error.detail === 'string') ? j.error.detail :
+```
+
+客户端 API 必须用 OpenAI 兼容格式（SDK 依赖）；管理 API 的 3 个变体是渐进增强（`detail` → `+code` → `+message+details`）；`maas/billing` 的字符串形状前端也能处理。**按 API 受众分层是有意设计**。
+
+### `writeErrorJSON` 跨包重复：实现相同但合并收益不足
+
+`domains/session/handler.go:364` 与 `domains/streaming/handler.go:9424`（`writeErrorJSONWithDebug`，debug=nil 时）**输出完全等价**：
+
+- 相同 header 顺序（`Content-Type` → 条件 `X-Request-Id` → `WriteHeader`）
+- 相同 4 字段信封（`message`/`type`/`code`/`request_id`）
+- `map[string]string` 与 `map[string]any` 序列化结果一致
+
+属「实现相同的重复」（三分类第一类），但合并需新建跨 domains 共享抽象，收益仅 ~17 行 ⇒ **不做**（同 `abs` 判断标准）。记录于此，若将来要统一错误信封，这是明确的合并点。
+
+`domains/streaming` 另有 6 个变体（`WithKind` / `WithKindProto` / `WithDebugProto` / `Ctx` / `Anthropic` / `Enhanced`）——同一信封家族的渐进扩展，合理。
+
+### 🔴 死代码：`maas/billing` 9 个零调用方导出符号
+
+两级引用分析（跨包 `go list` + 包内单次标识符计数）后逐个人工复核，确认每个只有「注释 + 定义」两处命中，全仓（含 `_test.go`）零调用：
+
+| 符号 | 位置 | 形态 |
+|---|---|---|
+| `BatchGetUsage` | `quota_manager.go:164` | 方法 |
+| `CheckQuotaExceeded` | `quota_manager.go:127` | 方法 |
+| `ConfigValidation` | `config.go:212` | 接口（**零实现**） |
+| `GetBillingConfigRequest` | `admin_api.go:63` | 类型 |
+| `GetBillingConfigResponse` | `admin_api.go:68` | 类型 |
+| `GetQuotaUsageRequest` | `admin_api.go:371` | 类型 |
+| `ResetHourlyStats` | `loader.go:376` | 方法 |
+| `UpdateRequestStats` | `loader.go:359` | 方法 |
+| `WriteErrorResponse` | `admin_api.go:700` | 函数 |
+
+已按「旧代码不直接删除，加待删除标记」处理（`de9e5e70d5`），未删除。
+
+**`WriteJSONResponse` 刻意未标记**：它的唯一调用方是 `WriteErrorResponse`，同为死代码；但两者都标 Deprecated 会让 `WriteErrorResponse` 调用 deprecated 标识符触发 staticcheck SA1019 **新 finding**，而 CI 用 `--new-from-rev` ratchet 只拦新增 ⇒ 会让 lint 门变红。已在注释中说明连带关系。
+
+**排除的误报**：`metrics.go` 的 `Hel` / `Nam` 是正则把 `prometheus.CounterOpts` 的 `Help:` / `Name:` 字段误判为声明。
+
+### 附带的 gofmt 债发现（未修，属他人改动面）
+
+`maas/billing` 有 6 个文件在 HEAD 本就 gofmt 不净：`cache_test.go` / `loader_list_test.go` / `metrics.go` / `pay_as_you_go_engine.go` / `window_quota_metrics_test.go` / `window_quota_test.go`。本轮改动未触及这些文件，按「不单方面修改他人改动面」仅登记。
