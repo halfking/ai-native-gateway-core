@@ -3128,6 +3128,18 @@ files=(
   #   ★ 自带 BEGIN/COMMIT ＋ 5s lock_timeout / 10min statement_timeout 守卫；
   #     CREATE TABLE/INDEX IF NOT EXISTS 幂等（重放无害）。
   "$ROOT_DIR/sql/migrations/startup/999e_resellers_table.sql"
+  # ★ 1013（2026-12-03 会话标题生成投递轮）：sessions 表标题字段
+  #   —— 添加 auto_title/title_version/is_manual_title/title_generated_at 四列
+  #   支持 LLM 自动生成会话标题功能（提升用户体验和会话可搜索性）。
+  #   ★ 缘起：admin/session_title_handler.go 的 SQL 引用这些列，而 1013
+  #     那份件只躺在 sql/migrations/startup/ ⇒ **不在任何投递通道** ⇒
+  #     升级库与新装库**都建不出这些列** ⇒ 标题生成 API 42703（列不存在）。
+  #   ★ 本行是部署通道投递腿 —— schema_delivery_tripwire_test.go 检测到
+  #     9 处未投递对象引用并阻止上线（4a24233e82 基线红）。
+  #   ★ 自带 BEGIN/COMMIT；ALTER TABLE ADD COLUMN IF NOT EXISTS 幂等（重放无害）；
+  #     包含索引创建（idx_sessions_auto_title / idx_sessions_title_generation_status）
+  #     和长度约束（auto_title ≤ 50 chars）；有配套 down 迁移可回滚。
+  "$ROOT_DIR/sql/migrations/startup/1013_session_title_fields.sql"
 )
 
 
