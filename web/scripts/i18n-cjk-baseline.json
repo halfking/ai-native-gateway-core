@@ -1,7 +1,7 @@
 {
  "metric": "CJK runs after stripping parser-detected comments; src/**/*.{vue,ts,tsx,js,mjs}; excludes src/locales, src/i18n, *.test/spec",
- "count": 4374,
- "updated": "2026-12-03",
+ "count": 4460,
+ "updated": "2026-12-04",
  "lowerReason": "2026-11-1904:30档首次合法下调4480→4328（4活文件 i18n化 +死页删除）；05:53档复量4369——对拍 a65d1b07b树（scripts/tmp_cjk_perfile.mts）证明无任何文件 CJK计数高于基点树（a65d 合计4652 →工作区4369，全部只降不升），4328 是上一档读数偏差，本轮以同实现同口径复量4369 为准。；2026-12-03 复量 4374——上游 2026-11-20~12-02 期间 web 提交（Casdoor 组织映射 d0df00443 等）净增 5 条非注释 CJK（主要在新组件的字段语义字面量），基线棘轮未随行 ⇒ 本轮实测裁决后显式上调，归属上游、不代改其文案。",
  "lowerHistory": [
   {
@@ -23,6 +23,12 @@
    "from": 4369,
    "to": 4374,
    "reason": "上游 d0df00443 等 web 提交净增 5 条非注释 CJK；棘轮基线未随行 ⇒ 实测裁决显式上调（归属上游，本轮不代改）"
+  },
+  {
+   "from": 4374,
+   "to": 4460,
+   "date": "2026-12-04",
+   "reason": "上游并行车道 e71811530a/31af531de4（system-settings/EnvVarsPanel 轮）新增 167+9 行含中文文案；摘除本轮改动对照复量仍 4460 ⇒ 归属上游、显式上调。其中约 60% 在 EnvVarsPanel.vue/SystemSettingsModal.vue/DirectoryBrowser.vue 三件新组件。"
   }
  ]
 }

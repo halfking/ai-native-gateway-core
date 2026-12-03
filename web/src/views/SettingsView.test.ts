@@ -20,13 +20,13 @@ const i18n = createI18n({
 
 const listSettingsMock = vi.fn()
 const getSettingMock = vi.fn()
-const updateSettingMock = vi.fn()
+const updateSpecSettingMock = vi.fn()
 const rollbackSettingMock = vi.fn()
 
 vi.mock('../api', () => ({
   listSettings: (...args: any[]) => listSettingsMock(...args),
   getSetting: (...args: any[]) => getSettingMock(...args),
-  updateSetting: (...args: any[]) => updateSettingMock(...args),
+  updateSpecSetting: (...args: any[]) => updateSpecSettingMock(...args),
   rollbackSetting: (...args: any[]) => rollbackSettingMock(...args),
 }))
 
@@ -34,7 +34,7 @@ describe('SettingsView session alias editor', { timeout: 20_000 }, () => {
   beforeEach(() => {
     listSettingsMock.mockReset()
     getSettingMock.mockReset()
-    updateSettingMock.mockReset()
+    updateSpecSettingMock.mockReset()
     rollbackSettingMock.mockReset()
 
     listSettingsMock.mockResolvedValue({
@@ -67,7 +67,7 @@ describe('SettingsView session alias editor', { timeout: 20_000 }, () => {
       value: 'workspaceId,room_session_key',
       source: 'db',
     })
-    updateSettingMock.mockResolvedValue({ status: 'ok' })
+    updateSpecSettingMock.mockResolvedValue({ status: 'ok' })
   })
 
   it('adds, removes, and saves alias tags as a comma string', async () => {
@@ -105,7 +105,7 @@ describe('SettingsView session alias editor', { timeout: 20_000 }, () => {
     await wrapper.find('.btn.btn-primary').trigger('click')
     await flushPromises()
 
-    expect(updateSettingMock).toHaveBeenCalledWith('session.id_body_keys', {
+    expect(updateSpecSettingMock).toHaveBeenCalledWith('session.id_body_keys', {
       value: 'room_session_key,chatRoomId',
     })
   })

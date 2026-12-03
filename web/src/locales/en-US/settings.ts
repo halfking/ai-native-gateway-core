@@ -1,6 +1,36 @@
 // settings.ts — SettingsView copy. Namespace: category / list / detail / editor / docs / errors.
 // Technical field names (JSON / RPM / TPM / WebSocket) remain untranslated.
 export default {
+  envVars: {
+    category: {
+      infrastructure: 'Infrastructure',
+      security: 'Security',
+      server: 'Server',
+      logging: 'Logging',
+      upstream: 'Upstream',
+      timeout: 'Timeout',
+      session: 'Session',
+      authentication: 'Authentication',
+      config: 'Config',
+      network: 'Network',
+      features: 'Features',
+      other: 'Other',
+    },
+    categoryAll: 'All',
+    loadFailed: 'Failed to load environment variables',
+    title: 'Environment Variables',
+    hint: 'Runtime environment variables of the gateway process (CASDOOR_*/LLM_GATEWAY_* etc.; sensitive values masked)',
+    colKey: 'Variable',
+    colValue: 'Value',
+    colCategory: 'Category',
+    colDescription: 'Description',
+    sensitive: 'Sensitive',
+    notSet: '(not set)',
+    configFile: 'Config file',
+    fileExists: 'exists',
+    fileNotExists: 'missing',
+    collectedAt: 'Collected at',
+  },
   category: {
     all: 'All',
     compression: 'Compression',

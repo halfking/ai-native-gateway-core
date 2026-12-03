@@ -3,6 +3,36 @@
 // settings.ts — SettingsView 文案。名前空間:category / list / detail / editor / docs / errors。
 // 技術フィールド名 (JSON / RPM / TPM / WebSocket など) は翻訳しません。
 export default {
+  envVars: {
+    category: {
+      infrastructure: 'インフラ',
+      security: 'セキュリティ',
+      server: 'サーバー',
+      logging: 'ログ',
+      upstream: '上流',
+      timeout: 'タイムアウト',
+      session: 'セッション',
+      authentication: '認証',
+      config: '設定',
+      network: 'ネットワーク',
+      features: '機能',
+      other: 'その他',
+    },
+    categoryAll: 'すべて',
+    loadFailed: '環境変数の読み込みに失敗しました',
+    title: '環境変数',
+    hint: 'ゲートウェイプロセスの実行時環境変数（CASDOOR_*/LLM_GATEWAY_* など、機密値はマスク）',
+    colKey: '変数名',
+    colValue: '値',
+    colCategory: 'カテゴリ',
+    colDescription: '説明',
+    sensitive: '機密',
+    notSet: '（未設定）',
+    configFile: '設定ファイル',
+    fileExists: 'あります',
+    fileNotExists: '不在',
+    collectedAt: '収集時刻',
+  },
   category: {
     all: 'すべて',
     compression: '圧縮',
