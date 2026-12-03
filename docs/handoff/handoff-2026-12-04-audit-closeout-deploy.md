@@ -40,10 +40,23 @@
 - `go vet` / `go build ./...` / gofmt（本轮文件）⇒ 净
 - web 门族（navCounts/navLabelCollision/navCoverage/navHidden/menuConfigSync）⇒ 102 绿
 
-## 四、部署计划
+## 四、部署读数（已执行完毕，部署轮实测回填）
 
-1. 211 蓝绿：active=b(8783) be45cc64@3388 → 候选 a(8781) 上 166a3ee72
-2. 154、245：211 验收绿后跟进（`scripts/deploy-154.sh` / `deploy-245.sh`）
+1. 211 蓝绿：active b(8783) be45cc64@3388 → 候选 a(8781) 上 166a3ee72+
+   ⇒ **在役 `2.6.20-0a58d7c3-20261204-211`，build_seq 3389**，槽 a
+   healthy，槽 b Exited(0) 平稳让位（docker ps 实测）。
+2. 154：无缝换防 ⇒ **在役 `2.6.20-0a58d7c3-20261203-3214`**（port 8781，
+   healthz ready=true；凭据冒烟 48/0 failed）。
+3. 245：无缝换防 ⇒ **在役 `2.6.20-0a58d7c3-20261203-3215`**（port 8782
+   healthz ok，总耗时 297s）。
+
+**三机同版 `0a58d7c3`（含审计收口笔 166a3ee72 ＋ 上游构建闸修复笔
+0a58d7c3b），全部 healthz ready=true。** 复核取证（2026-12-04，三机 SSH 实测）：
+211 `curl 127.0.0.1:8781/healthz` ⇒ `{"status":"ok",…,"git_sha":"0a58d7c3",
+"build_seq":3389}`；154 port 8781 同口径 seq 3214；245 port 8782 同口径
+seq 3215。245/154 候选槽 systemd unit 内置
+`LLM_GATEWAY_RUNTIME_ROLE=traffic-only` 为 2026-08-31 起既定合同（候选只接
+流量不抢后台任务），非异常。
 
 ### ★ 部署树纪律（本轮实测新坑）
 
@@ -57,8 +70,11 @@
 
 ## 五、下一轮入口
 
-- 211/154/245 部署读数回填（本 handoff 由部署轮续写）
+- ~~211/154/245 部署读数回填~~（本节已由部署轮回填，见 §四）
 - 审计遗留 P3：`system_settings.go` 结构体区 gofmt 不净（上游带入，本轮不代整）
 - 普通用户档打开 /users 列表：后端 requireUserManager 拦（403）——前端按钮
   对普通用户不可见即够，无需额外闸（已核对 router meta 无 requiresSuper，
   后端闸是真源）
+- 211 副节点 `-s`(8784) Exited 40h+：待 owner 决策是否 `--start-secondary`
+- 组织主管层无独立角色档（owner 口径）；dashboard v2 session-overview 只支持
+  tenant 收窄（org/user 已显式披露）；看板内嵌配置编辑面板未做（三入口跳转）
