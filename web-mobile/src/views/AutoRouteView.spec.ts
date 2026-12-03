@@ -149,7 +149,7 @@ const AUDIT_STALE = {
   },
 }
 
-/** admin/auto_route.go:352-399 全键行 + :352-356 稀疏行。 */
+/** admin/auto_route.go:352-399 `admin` 全键行 + :352-356 稀疏行。 */
 const INDEX_FULL = {
   bucket: '2026-10-08T03:00:00Z',
   credential_id: 42,
