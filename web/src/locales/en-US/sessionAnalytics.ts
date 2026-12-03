@@ -42,6 +42,11 @@ export default {
     viewAllModels: "View all models",
   },
   // Multi-level board scope selector (2026-12-02 unified user profile round).
+  // 统计面板口径披露（2026-12-03 审计收口轮）：org/user 两层 dashboard v2 暂不支持收窄。
+  statsCaliber: {
+    orgNotApplied: 'The stats panel does not narrow by organization yet (it shows the tenant/site-wide caliber); the Top5 cards are filtered by the selected organization.',
+    userNotApplied: 'The stats panel does not narrow by user yet (it shows the tenant/site-wide caliber); the Top5 cards are filtered by the selected user.',
+  },
   scope: {
     label: 'Board scope',
     site: 'Site',

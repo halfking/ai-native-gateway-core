@@ -98,14 +98,20 @@
       </div>
       <!-- ★ 2026-11-23 日期范围对齐轮：把本页的时间窗交给面板（受控）⇒
            面板的会话统计与本页的 Top5 卡片**同一个区间**（此前面板自持
-           一个 days 滚动窗口，与本页的日历日窗口是两把尺）。 -->
+           一个 days 滚动窗口，与本页的日历日窗口是两把尺）。
+           ★ 2026-12-03 审计收口轮：把看板范围的**租户层**也交给面板
+             （tenant_id → dashboard v2 的 $4 谓词）⇒ 修掉「Top5 已收窄、
+             统计面板仍是全站」的口径错位。org/user 两层 dashboard v2 暂
+             不支持 ⇒ 由 statsCaliberNote 显式披露，不假装已收窄。 -->
       <SessionStatsPanel
         ref="statsPanelRef"
         :range="range"
+        :tenant-id="statsPanelTenantId"
         :show-standards-help="false"
         style="margin-bottom: 24px;"
         @update:range="onApplyRange"
       />
+      <p v-if="statsCaliberNote" class="sa-note" data-testid="sa-stats-caliber-note">{{ statsCaliberNote }}</p>
     </div>
 
     <!-- 模型、供应商和任务的请求用量来自请求投影。 -->
@@ -331,6 +337,30 @@ const pickerOpen = ref(false)
 function onScopePicked(next: SaScope) {
   scope.value = next
 }
+
+// ── 统计面板口径（2026-12-03 审计收口轮）──────────────────────────────
+// dashboard v2/session-overview 只支持 tenant_id 收窄（org/owner 不支持）。
+//   · tenant 层 ⇒ 把 tenant_id 传下去（面板真收窄，与 Top5 同口径）；
+//   · org/user 层 ⇒ 面板仍是租户/全站口径 ⇒ 显式披露，不假装已收窄。
+// scope 变化的 watch（上方）只重拉 Top10/Top5；面板靠 props.tenantId 触发
+// extraParams 重算 + 下面的 watch 立即 refresh。
+const statsPanelTenantId = computed(() =>
+  scope.value.level === 'site' ? '' : (scope.value.tenant_id ?? ''),
+)
+const statsCaliberNote = computed(() => {
+  if (scope.value.level === 'org' && scope.value.org_id) {
+    return t('sessionAnalytics.statsCaliber.orgNotApplied')
+  }
+  if (scope.value.level === 'user' && scope.value.owner) {
+    return t('sessionAnalytics.statsCaliber.userNotApplied')
+  }
+  return ''
+})
+
+// 面板的租户收窄变化 ⇒ 立即重拉（不等 5 分钟自动刷新）。
+watch(statsPanelTenantId, () => {
+  void statsPanelRef.value?.refresh()
+})
 
 /** 用户级操作条的下钻 query（画像/请求列表共用同一时间窗）。 */
 const ownerBarQuery = computed(() => ({

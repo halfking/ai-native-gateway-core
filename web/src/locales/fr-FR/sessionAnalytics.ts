@@ -39,6 +39,11 @@ export default {
     viewAllModels: "Voir tous les modèles",
   },
   // Sélecteur de portée du tableau multi-niveaux (cycle 2026-12-02).
+  // 统计面板口径披露（2026-12-03 审计收口轮）：org/user 两层 dashboard v2 暂不支持收窄。
+  statsCaliber: {
+    orgNotApplied: "Le panneau de statistiques ne prend pas encore en charge le filtrage par organisation (il affiche la vue tenant/site) ; les cartes Top5 sont filtrées selon l'organisation choisie.",
+    userNotApplied: "Le panneau de statistiques ne prend pas encore en charge le filtrage par utilisateur (il affiche la vue tenant/site) ; les cartes Top5 sont filtrées selon l'utilisateur choisi.",
+  },
   scope: {
     label: 'Portée du tableau',
     site: 'Tout le site',
