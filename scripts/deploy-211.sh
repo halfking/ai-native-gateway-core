@@ -44,9 +44,8 @@
 #   bash scripts/deploy-211.sh --dry-run       # 打印目标合同 JSON
 #   bash scripts/deploy-211.sh --force         # 转交引擎：目标机锁恢复（陈旧锁判定后抢回；引擎 deploy_lib lock_recover_remote）
 #
-#   部署凭据：DD_ADMIN_PASSWORD 自动从 ${HOME}/.llm-gateway-211.env 装载
-#   （见下方 _dd_load_admin_credentials；DD_ADMIN_CREDENTIALS_FILE 可指他处；
-#   调用方显式 export 优先，值不回显也不入仓）。
+#   发布凭据优先使用调用方设置的 DD_ADMIN_PASSWORD 或 DD_ADMIN_CREDENTIALS_FILE。
+#   默认从 SSH 目标的 ~/.llm-gateway-211.env 读取，缺失时回退到本机同名文件。
 #
 # ── 双通道 ssh（2026-11-12 内外网双位置轮）──────────────────────────────
 #   211 有两条 ssh 通道（~/.ssh/config）：
@@ -157,41 +156,41 @@ export DD_HOST="${DD_HOST:-192.168.31.211}"
 # deployment or leak into child processes.
 unset SSHPASS
 
-# ── 部署凭据自动装载（2026-11-27）────────────────────────────────────
-#   830af07c42 把候选槽 V2 日对账验收设为 cutover 硬门后，没有
-#   DD_ADMIN_PASSWORD ⇒ 验收段登录 stdin 为空 ⇒ 部署失败自动回滚
-#   （2026-11-27 第三次部署实测）。本块从操作员本机的私有凭据文件自动
-#   装载，让 `bash scripts/deploy-211.sh` 无需每次手工前缀。
-#   · 文件：${HOME}/.llm-gateway-211.env（DD_ADMIN_CREDENTIALS_FILE 可覆盖）
-#   · 形状：KEY=value 每行一条，# 注释；**绝不 source**——值里出现 shell
-#     元字符（如口令中的 &）时 source 会截断值并把余段当命令执行
-#     （deploy-local-lib.sh dl_load_env_file:1021 记录的 2026-09-07 §5.5
-#     事故）；这里用同款逐行 `export "KEY=value"`：bash 把该词按赋值
-#     处理，元字符只是字面量。
-#   · 优先级：调用方已设置（非空）的键**不覆盖**——显式传递保持权威
-#     （与 dl_load_project_env 的 caller-provided-wins 同语义）。
-#   · 文件缺失或无键 ⇒ 静默跳过，行为与改动前逐字一致；值永不回显，
-#     装载成功只报键数；键名必须匹配 [A-Za-z_][A-Za-z0-9_]*。
+# Parse literal KEY=value records. Sourcing the file would interpret shell
+# metacharacters in the credential and let unrelated keys change deployment.
 _dd_load_admin_credentials() {
-  local file="${DD_ADMIN_CREDENTIALS_FILE:-${HOME}/.llm-gateway-211.env}"
-  [[ -f "$file" ]] || return 0
-  local line key imported=0
+  local line key
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line%$'\r'}"
-    [[ -z "$line" || "$line" == \#* || "$line" != *=* ]] && continue
+    [[ "$line" == *=* ]] || continue
     key="${line%%=*}"
-    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    case "$key" in DD_ADMIN_USER|DD_ADMIN_PASSWORD) ;; *) continue ;; esac
     if [[ -z "${!key:-}" ]]; then
       export "$line"
-      imported=$((imported + 1))
     fi
-  done < "$file"
-  if (( imported > 0 )); then
-    echo "[deploy-211] 已从 ${file} 装载部署凭据 ${imported} 项（值不回显；调用方已设置的键未覆盖）" >&2
+  done
+}
+
+_dd_resolve_admin_credentials() {
+  local file="${DD_ADMIN_CREDENTIALS_FILE:-$HOME/.llm-gateway-211.env}" credentials
+  if [[ -z "${DD_ADMIN_PASSWORD:-}${DD_ADMIN_CREDENTIALS_FILE:-}" ]] &&
+    credentials="$(ssh -o BatchMode=yes -n -o PreferredAuthentications=publickey -o ConnectTimeout=20 "$DD_SSH_TARGET" '
+      file="$HOME/.llm-gateway-211.env"
+      [ -f "$file" ] && [ ! -L "$file" ] &&
+        [ "$(stat -c "%u:%a" "$file")" = "$(id -u):600" ] &&
+        grep -q "^DD_ADMIN_PASSWORD=." "$file" &&
+        sed -n "/^DD_ADMIN_USER=/p; /^DD_ADMIN_PASSWORD=/p" "$file"
+    ')"; then
+    _dd_load_admin_credentials <<<"$credentials"
+    echo "[deploy-211] 已读取 211 上的部署凭据（SSH 公钥认证）" >&2
+  elif [[ -f "$file" ]]; then
+    _dd_load_admin_credentials <"$file"
+  fi
+  if [[ -z "${DD_ADMIN_PASSWORD:-}" ]]; then
+    echo "[deploy-211] 缺少 V2 对账验收凭据，请核对 211 的 ~/.llm-gateway-211.env 或 DD_ADMIN_CREDENTIALS_FILE" >&2
+    return 1
   fi
 }
-_dd_load_admin_credentials
-unset -f _dd_load_admin_credentials
 
 # scripts/deploy-lib is a repo-relative symlink that dangles in temporary
 # worktrees (/private/tmp/lgw-merge-*); resolve the SSOT robustly instead of
@@ -438,6 +437,7 @@ for _dd_arg in ${ARGS[@]+"${ARGS[@]}"}; do
   esac
 done
 if [[ "$_DD_IS_DEPLOY" == "1" ]]; then
+  _dd_resolve_admin_credentials
 # ★ 2026-11-23（12h 修订审计轮）：D3 部署前置门禁（deploy-pre-gate.sh）此前
 #   **零调用方**（`grep -rln "deploy-pre-gate" scripts/ deploy/` 只命中它自己）
 #   ⇒ 它自述的「失败时阻止部署继续」**从来不会发生**。
