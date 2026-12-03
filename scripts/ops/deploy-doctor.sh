@@ -17,7 +17,7 @@
 # 而 nginx 的 upstream **仍指向 8782** ⇒ 网关的流量被送到**别的产品**的端口
 # ⇒ llm.itestu.cn 502。
 #
-# ★ 本脚本**只读**：ssh + `cat` + `docker ps` + 读 nginx conf。
+# ★ 本脚本**只读**：读取 nginx 配置、容器状态并请求本机 upstream 的 /readyz。
 #   不写任何文件、不 reload、不重启、不动容器。
 # ★ 端口判定**复用引擎的同一份逻辑**（scripts/ops/nginx-upstream-port.py，
 #   掩码后定位 ⇒ 注释里的旧端口不算数）⇒ 体检结论与部署时的判定**同口径**。
@@ -32,8 +32,8 @@
 #
 # 退出码
 # ------
-#   0  绑定正常（upstream 端口属于某个配置槽位）
-#   2  ★ 绑定脱节（upstream 端口不属于任何槽位）—— 需要人工处置
+#   0  upstream 绑定到配置槽位且 /readyz 返回 HTTP 200
+#   2  绑定脱节或 upstream 未就绪
 #   3  取不到现场事实（连不上 / 缺工具）—— 体检没做成，**不是「正常」**
 # =============================================================================
 set -uo pipefail
@@ -80,13 +80,14 @@ fi
 # ── 分析（离线可测：--facts-file 走这里）────────────────────────────
 analyze() {
   local facts="$1"
-  local upstream_port="" state_slot="" no_conf="0" port_owner=""
+  local upstream_port="" upstream_readyz="" state_slot="" no_conf="0" port_owner=""
   local -a containers=()
   local line name ports st rest
 
   while IFS= read -r line; do
     case "$line" in
       UPSTREAM_PORT=*) upstream_port="${line#UPSTREAM_PORT=}" ;;
+      UPSTREAM_READYZ=*) upstream_readyz="${line#UPSTREAM_READYZ=}" ;;
       STATE_SLOT=*)   state_slot="${line#STATE_SLOT=}" ;;
       PORT_OWNER=*)   port_owner="${line#PORT_OWNER=}" ;;
       NO_NGINX_CONF=*) no_conf="${line#NO_NGINX_CONF=}" ;;
@@ -125,6 +126,7 @@ analyze() {
       cn="${c%%|*}"
       crext="${c#*|}"
       cp="${crext%%|*}"
+      [[ "${crext#*|}" == "running" ]] || continue
       if [[ "$cp" == *":${upstream_port}->"* || "$cp" == *":${upstream_port}/tcp"* ]]; then
         owner="${cn}"
         break
@@ -148,7 +150,7 @@ analyze() {
   #
   #   现在：端口虽然落在某个槽位上，但**占用者不是网关自己的容器** ⇒
   #   ⇒ 判据不成立 ⇒ 明确报「被别的容器占用」并以 **2**（需人工处置）退出。
-  #   ★ 占用者**未知**（没有容器发布该端口）时不判死：证据不足 ⇒ 只提示。
+  #   没有运行中的容器发布端口时，仍用 readiness 判定实际可用性。
   #
   # ★★ **判据顺序**（本轮实测踩到并修正）：先判「端口不属于任何槽位」
   #   （更根本的违规），**再**判「端口落在槽位上但被别的容器占用」。
@@ -204,12 +206,20 @@ EOF
     echo "结论            : ★ upstream 在槽位端口上，但**不知道**占用者是不是网关自己的容器"
     echo "                  （未提供 --container-prefix）⇒ 无法判定「被别的产品占用」这一形态。"
   fi
-  if [[ "$_port_in_slot" == "a" ]]; then
-    echo "结论            : OK（upstream 在槽 a 上，绑定正常）"
-  else
-    echo "结论            : OK（upstream 在槽 b 上，绑定正常）"
-  fi
-  return 0
+  case "$upstream_readyz" in
+    200)
+      echo "结论            : OK（upstream 在槽 ${_port_in_slot} 上，/readyz HTTP 200）"
+      return 0
+      ;;
+    unreachable|timeout|[1-5][0-9][0-9])
+      echo "结论            : upstream 槽 ${_port_in_slot} 未就绪（/readyz：${upstream_readyz}）"
+      return 2
+      ;;
+    *)
+      echo "结论            : 取不到 upstream 槽 ${_port_in_slot} 的 /readyz 状态"
+      return 3
+      ;;
+  esac
 }
 
 # ── ssh 出口（可被替身替换，门用来模拟「连不上」）──────────────────────
@@ -263,11 +273,22 @@ collect_facts() {
   fi
   echo "UPSTREAM_PORT=${port:-}"
   # ③ 该端口由哪个容器发布（docker 的 publish 过滤是**精确**匹配，比字符串匹配可靠）
-  if [[ -n "$port" ]]; then
-    local owner
+  if [[ "$port" =~ ^[0-9]{1,5}$ ]]; then
+    local owner readyz
     owner="$(dd_ssh "$target" \
-      "docker ps -a --filter publish=$port --format '{{.Names}}' 2>/dev/null | paste -sd, -" 2>/dev/null || true)"
+      "docker ps --filter publish=$port --format '{{.Names}}' 2>/dev/null | paste -sd, -" 2>/dev/null || true)"
     echo "PORT_OWNER=${owner:-}"
+    # A slot number and Docker port mapping are configuration evidence. Probe
+    # the upstream with the same HTTP transport used by nginx.
+    readyz="$(dd_ssh "$target" "
+      code=\$(curl -q --noproxy '*' -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 4 'http://127.0.0.1:$port/readyz')
+      rc=\$?
+      case \"\$rc\" in
+        0) printf '%s' \"\$code\" ;;
+        7) printf 'unreachable' ;;
+        28) printf 'timeout' ;;
+      esac" 2>/dev/null || true)"
+    echo "UPSTREAM_READYZ=${readyz:-}"
   fi
   # ④ 容器 → 端口映射（谁占了哪个端口）
   dd_ssh "$target" \
