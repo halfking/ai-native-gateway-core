@@ -223,7 +223,7 @@ describe('★★★★★ globalEffective 的**七维回落链各不相同**', (
     const b = maasGlobalBaseIn(allZero)
     // ★★★ 断言用**字面量 10000**，不是 `MAAS_HARDCODED_BASE_IN`。
     //   拿被测常量比自己 = 自引用 = 判据无牙（M3 变异曾因此全绿）。
-    //   字面量来自 maas/rates.go:48。
+    //   字面量来自 maas/rates.go:48 `baseIn`。
     expect(b.value).toBe(10000)
     expect(b.source).toBe('hardcoded')
     // ★ 顺带把常量本身也钉住（这次是**反向**钉：常量必须等于那个字面量）

@@ -144,7 +144,7 @@ function stats(over: Record<string, unknown> = {}): Record<string, unknown> {
 
 describe('常量对齐后端字面量', () => {
   it('默认 limit 是 50', () => {
-    // admin/self_check_handlers.go:119
+    // admin/self_check_handlers.go:119 `limit`
     expect(api.SELF_CHECK_RUNS_DEFAULT_LIMIT).toBe(50)
   })
 

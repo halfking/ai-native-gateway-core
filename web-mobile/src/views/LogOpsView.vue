@@ -24,7 +24,7 @@
 //      三者若都渲染成「没有数据」，运维会去查一个根本不存在的目录问题。
 //
 // (2) ★★★ **`disk_usage_pct` 的 0 是 Go 零值**：
-//      `if pct, …, err := diskUsageAt(dir); err == nil { … }`（admin/log_management.go:367）
+//      `if pct, …, err := diskUsageAt(dir); err == nil { … }`（admin/log_management.go:367 `diskUsageAt`）
 //      查失败时只是不赋值 ⇒ 与「真的 0%」不可分。
 //      ⇒ 页面**不**把 0% 渲染成「磁盘没有被日志占」，而是照原样回显并标注口径。
 //

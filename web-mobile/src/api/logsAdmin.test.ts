@@ -41,7 +41,7 @@ import {
  *
  * 后端逐条对应：
  *   admin/handler.go:959,1115,1116,1119   四条只读全是 admin(...)
- *   admin/handler.go:1114,1117,1118        config/archive/cleanup 是 superAdmin（不碰）
+ *   admin/handler.go:1114 `cache`,1117,1118        config/archive/cleanup 是 superAdmin（不碰）
  *   admin/log_management.go:293-315 `handleLogFiles`        files
  *   admin/log_management.go:320-368 `oldest`        stats（三态同一形状）
  *   admin/log_management.go:567-615        archive/list（**异形端点**，dir/exists 条件存在）

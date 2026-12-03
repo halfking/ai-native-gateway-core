@@ -67,7 +67,7 @@ import (
 
 func main() {
 	apply := flag.Bool("apply", false, "执行改写（★ 不带此参数即为 dry-run ★）")
-	route := flag.String("route", "", "只跑某条路线（★ R1 / R2 / R3 / R4 / R5 ★；★ 空 ＝ 全跑 ★）")
+	route := flag.String("route", "", "只跑某条路线（★ R1 / R2 / R3 / R4 / R5 / R6 ★；★ 空 ＝ 全跑 ★）")
 	flag.Parse()
 
 	// ★ dry-run 模式下**不许落盘**（★ 阶段 ① 的结果也不能落 ★ ⇒ ★ 阶段 ② 看不到它 ★）。
@@ -81,6 +81,18 @@ func main() {
 	//   ⇒ ★ ⇒ **⇒ 而【不能塞进两阶段】★**（★ 塞进去、★ 阶段② 的重扫会看到阶段① 的改动、★ 顺序就乱了 ★）★★
 	if *route == "R5" {
 		if err := runUniqueAnchorRoute(*apply); err != nil {
+			fmt.Fprintf(os.Stderr, "anchor-backfill: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	// ★★★ **★ R6（★ 「宽判据唯一候选补锚」路线 ★）独立于两阶段编排 ★★★ ★★★
+	//
+	// ★ 而【为什么【也要独立】】★★：★ 与 R5 同款理由（★ 追加新词会改变行、★ 从而改变扫描结果 ★）
+	// ⇒ ★ ⇒ **⇒ 而【它【与 R5 的效果差异本身【就是读数】】⇒ ★ ⇒ **⇒ 所以【两条路线【都要自己扫、自己落】】** ★★
+	if *route == "R6" {
+		if err := runWideAnchorRoute(*apply); err != nil {
 			fmt.Fprintf(os.Stderr, "anchor-backfill: %v\n", err)
 			os.Exit(1)
 		}

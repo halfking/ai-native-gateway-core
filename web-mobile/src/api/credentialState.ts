@@ -69,7 +69,7 @@
 //     ⇒ ★★★ **表不存在被当作「这一支没数据」**，静默落到 legacy 分支。
 //
 // ★★★ `LastUpdatedAt` 的两种来源：
-//   · node_probe 支：`LastUpdatedAt: time.Now()`（domains/credentialstate/cache.go:128）⇒ **是查询时刻，不是探测时刻**
+//   · node_probe 支：`LastUpdatedAt: time.Now()`（domains/credentialstate/cache.go:128 `Source`）⇒ **是查询时刻，不是探测时刻**
 //   · legacy 支：`lastAttemptAt` 为 NULL 时**保持 Go 零值**
 //     ⇒ ★★★ `last_updated_at` 可能是 `"0001-01-01T00:00:00Z"`
 //       （本仓第 **2** 处 Go 零值时间；第 1 处是 free-discovery `ListTasks` 的 `updated_at`）

@@ -82,7 +82,7 @@ export interface RequestLogParams {
   to?: string
 }
 
-/** 非 default 租户的最大查询跨度（后端 admin/logs.go:1322）。 */
+/** 非 default 租户的最大查询跨度（后端 admin/logs.go:1322 `pageSize`）。 */
 export const TENANT_MAX_WINDOW_HOURS = 72
 /** default 租户 / super_admin 的最大跨度。 */
 export const DEFAULT_MAX_WINDOW_DAYS = 366

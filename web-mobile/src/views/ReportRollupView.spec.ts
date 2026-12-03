@@ -22,7 +22,7 @@ import {
 /**
  * 对账报表面回归护栏（2026-10-14，第一百一十一批）。
  *
- * ★★ 权限：**superAdmin 档**（`admin/handler.go:1086`
+ * ★★ 权限：**superAdmin 档**（`admin/handler.go:1086 `Pause``
  *   `h.superAdmin(h.handleReportRollup)`，且**整个前缀带尾斜杠**都是这一档）
  *   ⇒ 抽屉席须设 `requiresRole: 'super_admin'`（同步 `AppDrawer.spec.ts` 白名单）。
  *   ⇒ 视图内部**不应有任何角色分支**（档位已挡住）。

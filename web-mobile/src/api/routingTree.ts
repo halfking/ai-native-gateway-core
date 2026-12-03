@@ -23,7 +23,7 @@ import { req, type RequestOptions } from './client'
  * | variant 级 | 只有 `credentials[]`（逐个凭据详情） | `available` + `credential_count`，**无 credentials** |
  * | `available` 含义 | `credentials[].available` = **该单个凭据**是否可用 | `variants[].available` = **全部**凭据都可用（`allAvailable` 遇任一 false 即 break） |
  *
- * ★ `readonly: true` 是**唯一**能区分两侧的标记（routing.go:2516）。
+ * ★ `readonly: true` 是**唯一**能区分两侧的标记（routing.go:2516 `raw_model_name`）。
  * ★★ `available` 这个名字在两侧**层级不同、语义也不同**：一个是单凭据，
  *   一个是全称判断。把它当同一个指标读会得到相反的结论。
  */

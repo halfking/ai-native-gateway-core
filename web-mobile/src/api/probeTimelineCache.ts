@@ -22,7 +22,7 @@ import { req, type RequestOptions } from './client'
 //        见 `timelineAtCap`。
 //
 // (2) ★★ `cache-state` 的枚举被 `ScanKeys` 截断在 **4096 个 key**
-//     （bg/model_availability_reader.go:150-153，注释明写
+//     （bg/model_availability_reader.go:150-153 `iter`，注释明写
 //     「Cap admin enumeration to keep the endpoint cheap」）。
 //     handler 的注释还提到 per-model / per-credential 的 256 上限。
 //     同样**没有**截断标记。⇒ 同样只能靠 `count === 4096` 推导。

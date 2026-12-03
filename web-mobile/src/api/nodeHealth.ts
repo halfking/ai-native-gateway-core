@@ -54,7 +54,7 @@ import {
 /** 后端默认 / 上限（admin/node_health.go:20-22）。 */
 export const NODE_HEALTH_DEFAULT_SINCE_HOURS = 24
 export const NODE_HEALTH_MAX_SINCE_HOURS = 7 * 24
-/** 单次返回上限（admin/node_health.go:22），SQL 里 LIMIT 200。 */
+/** 单次返回上限（admin/node_health.go:22 `nodeHealthTimelineCap`），SQL 里 LIMIT 200。 */
 export const NODE_HEALTH_EVENT_CAP = 200
 
 export type { NodeRecoveryEvent, NodeRecoveryTimelineResponse }
@@ -62,7 +62,7 @@ export type { NodeRecoveryEvent, NodeRecoveryTimelineResponse }
 export interface NodeHealthTimelineParams {
   /**
    * Go duration 字符串（"24h"）或 `Nd`（"7d"）。
-   * 超过 7d 会被后端**静默 clamp**（`node_health.go:64-66`），所以这里先夹到上限再发。
+   * 超过 7d 会被后端**静默 clamp**（`node_health.go:64-66 `nodeHealthMaxSince``），所以这里先夹到上限再发。
    * ⚠️ 与热力图相反：热力图超 7d 是 **400**（`admin/credential_monitor_heatmap.go:136-139`），
    *   这里是无提示 clamp ⇒ 前端必须自己夹，且界面要显示**实际生效**的范围。
    */

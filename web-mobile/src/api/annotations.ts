@@ -331,7 +331,7 @@ export interface FirstTurnQuery {
   size?: number
   /**
    * ★★ 格式是 **YYYY-MM-DD**（`time.Parse("2006-01-02", …)`），
-   * 格式错 **400**（resolveFirstTurnDateRange，admin/handler.go:635-637）。
+   * 格式错 **400**（resolveFirstTurnDateRange，admin/handler.go:635-637 `attachmentHandler`）。
    * ★ 缺省不是「不限」而是**今天（UTC）**（:628-633）—— 与 samples 的
    *   缺省不限窗口语义相反。
    */

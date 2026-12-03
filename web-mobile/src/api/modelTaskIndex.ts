@@ -35,7 +35,7 @@ import { taskLabel } from './autoRouteMatrix'
 //     生产者是 `AVG(CASE WHEN rl.success THEN 1.0 ELSE 0.0 END)`
 //     ⇒ **0..1 的比率**，显示成百分比要 ×100。
 //     ⚠️ 同一份刷新器里另一个表用 `0.9::numeric(5,4)` 作
-//       **冷启动默认**（bg/auto_index_refresher.go:625），注释里也写
+//       **冷启动默认**（bg/auto_index_refresher.go:625 `context_window`），注释里也写
 //       `success_rate=0.9` 是「默认分」。
 //       ⇒ **0.9 在这个家族里既是「90% 成功率」又是「默认值」**
 //         （不同表）。本表它是真实比率，但正因为长得像默认值，

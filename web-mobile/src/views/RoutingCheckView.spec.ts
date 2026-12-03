@@ -134,7 +134,7 @@ describe('RoutingCheckView 路由检查', () => {
 })
 
 /**
- * 全量可路由性总览（2026-10-08，admin/routing.go:2075）。
+ * 全量可路由性总览（2026-10-08，admin/routing.go:2075 `beforeAfter`）。
  *
  * ★ 这组用例守三件**后端事实导致的行为**：
  *   ① 按需加载 —— overview 是全网笛卡尔积，不能随 explain 的输入框自动拉。

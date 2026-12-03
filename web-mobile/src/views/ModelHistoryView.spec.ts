@@ -296,7 +296,7 @@ describe('②③ 参数守卫', () => {
 
   it('③-1 ★★★ ★★ 负数 credential_id **不拦**（后端只判 === 0，前端不替它加规则）', () => {
     // ★★ 这条是「前端不该默默改后端语义」的判据。
-    //   `admin/credential_monitor.go:1690` 判的是 `credentialID == 0`（**不是** `< 1`）
+    //   `admin/credential_monitor.go:1690 `Success`` 判的是 `credentialID == 0`（**不是** `< 1`）
     //   ⇒ 负数能过后端那一关 ⇒ 前端若拦掉就是**加了后端没有的规则**。
     expect(modelHistoryParamsAreAcceptable({ credentialId: -1, rawModelName: 'm', limit: 50 })).toBe(true)
   })

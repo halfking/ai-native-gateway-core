@@ -405,7 +405,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       // ——移动端此前完全没这个面，排查只能开电脑。
       // ★ requiresRole: 后端整段 h.superAdmin（admin/handler.go:924-925），tenant_admin 403。
       { key: 'integrity', to: '/integrity', icon: 'alert', titleKey: 'nav.integrity', requiresRole: 'super_admin' },
-      // ★ 2026-10-14 第一百一十批：指纹漂移。`admin/handler.go:942-943` 两条都是
+      // ★ 2026-10-14 第一百一十批：指纹漂移。`admin/handler.go:942-943 `limiter`` 两条都是
       //   `h.superAdmin`（整个 `/api/admin/model-integrity/` 前缀都是 superAdmin 档）
       //   ⇒ 这一席**要** `requiresRole: 'super_admin'`。
       //   ★ 读路径租户语义（批 157 后）：super_admin/admin_key 经

@@ -69,7 +69,7 @@ import { req, type RequestOptions } from './client'
  *        已见「恒数组 / 键缺失 / 裸 null / omitempty 条件键 / 恒发布尔 / **指针+omitempty**」。
  *
  * (5) ★★★★ **查询失败是 503，不是 500。**
- *      `admin/node_health.go:165-167`：
+ *      `admin/node_health.go:165-167 `events``：
  *      ```go
  *      writeError(w, http.StatusServiceUnavailable, "node-health timeline unavailable")
  *      ```

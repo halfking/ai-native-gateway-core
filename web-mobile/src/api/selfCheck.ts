@@ -100,7 +100,7 @@ import { req, type RequestOptions } from './client'
 
 export const SELF_CHECK_LABEL_PREFIX = 'cred-'
 
-/** admin/self_check_handlers.go:119 `limit := 50`（非法值回落到的默认值）。 */
+/** admin/self_check_handlers.go:119 `limit` `limit := 50`（非法值回落到的默认值）。 */
 export const SELF_CHECK_RUNS_DEFAULT_LIMIT = 50
 /** :121 `n <= 500`。 */
 export const SELF_CHECK_RUNS_MAX_LIMIT = 500

@@ -5,7 +5,7 @@
 // 真源是 node_probe_runs（探测完成后落库的审计行），不返回 body/headers。
 //
 // ⚠️ 与热力图相邻但语义相反的一条约束：这里 `since` 超 7d 是**静默 clamp**
-//   （admin/node_health.go:64-66），不像热力图那样 400。
+//   （admin/node_health.go:64-66 `nodeHealthMaxSince`），不像热力图那样 400。
 //   ⇒ 若无其事地显示「30 天」而实际只取到 7 天，用户会以为看全了。
 //   所以 buildSince 在前端夹住，界面也只提供 ≤7 天的选项。
 //

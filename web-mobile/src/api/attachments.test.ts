@@ -57,7 +57,7 @@ import {
  *   admin/data_lifecycle_attachments.go:51-58   attachmentRow（attachments 是 json.RawMessage）
  *   admin/data_lifecycle_attachments.go:154-155 limit/offset 走 `clampInt`
  *   admin/data_lifecycle_attachments.go:170      list  只要 attachments IS NOT NULL
- *   admin/data_lifecycle_attachments.go:182      list  的 attachments 无 COALESCE
+ *   admin/data_lifecycle_attachments.go:182 `Done`      list  的 attachments 无 COALESCE
  *   admin/data_lifecycle_attachments.go:202-205  scan 失败 warnRowSkip + continue
  *   admin/data_lifecycle_attachments.go:212      rows.Err() ⇒ 整个 500
  *   admin/data_lifecycle_attachments.go:216-221  {items, limit, offset, count}

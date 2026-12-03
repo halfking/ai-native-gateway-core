@@ -51,7 +51,7 @@
 // ★★★★★★★★ 头号缺陷三：**同一个 handler、同一条路径，按方法分档**。
 //   `admin/handler.go:1302-1309`：GET 注册为 `h.admin(...)`；POST/PUT/PATCH/DELETE 注册为
 //   同一个 handler，但 handler 内每个写分支开头都有 `RequireSuperAdminForWrite(w, r)`
-//   （`admin/free_discovery.go:127 / 170 / 186`）。
+//   （`admin/free_discovery.go:127 `RequireSuperAdminForWrite` / 170 / 186`）。
 //   ⇒ **读面 admin 档** ⇒ 抽屉席**不设** `requiresRole`；
 //     但同一路径的写操作 tenant_admin 会拿到 **403**
 //     `tenant_admin has read-only access; write operations require super_admin`。
@@ -87,7 +87,7 @@
 //   只有 `tos_verdict` + `tos_notes`。
 //
 // ★★★★ `tasks` 的 limit 是**回落 50，不是 clamp 到 200**：
-//   `domains/freediscovery/discovery_engine.go:447-449`：`if limit <= 0 || limit > 200 { limit = 50 }`
+//   `domains/freediscovery/discovery_engine.go:447-449 `limit``：`if limit <= 0 || limit > 200 { limit = 50 }`
 //   · 注释写的是「limit capped at 200」——**注释与实现不符**
 //   · `200` **合法**（就是 200）；**`201` ⇒ 50**（不是 200）
 //   · `limit, _ := strconv.Atoi(...)`（`free_discovery.go:375`）**丢弃 error**
@@ -96,7 +96,7 @@
 //
 // ★★★★ `results` 的 `?status=` 未知取值**不被拒**：
 //   `admin/free_discovery.go:429-432` 空 ⇒ 默认 `"pending"`；
-//   `domains/freediscovery/discovery_engine.go:519` `status != "" && status != "all"` ⇒ 加 `AND import_status=$2`
+//   `domains/freediscovery/discovery_engine.go:519 `importStatus`` `status != "" && status != "all"` ⇒ 加 `AND import_status=$2`
 //   ⇒ `?status=bogus` ⇒ **200 + 空数组**，与「没有 pending 结果」**分不开**。
 //
 // ★★★ `DiscoveryTask.template_id` 是 `*int64` 且**没有 `omitempty`**
@@ -668,7 +668,7 @@ export function templatesEnabledFilterApplies(raw: string | undefined): boolean 
 /** ★ 只有 `"true"` 才算「要过滤」——`"1"`/`"TRUE"` 一律返回全部。 */
 export const TEMPLATES_ENABLED_PARAM = 'true'
 
-/** ★★ 回落默认（**不是** clamp 到 200）：`domains/freediscovery/discovery_engine.go:447-449`。 */
+/** ★★ 回落默认（**不是** clamp 到 200）：`domains/freediscovery/discovery_engine.go:447-449 `limit``。 */
 export const FD_TASK_LIMIT_DEFAULT = 50
 /** ★ 200 **合法**（就是 200）；201 ⇒ 回落 50。 */
 export const FD_TASK_LIMIT_MAX_LEGAL = 200
@@ -704,7 +704,7 @@ export function resultsStatusParam(raw?: string): string {
   return raw === undefined || raw === '' ? 'pending' : raw
 }
 
-/** ★ `"all"` = 不加过滤（`domains/freediscovery/discovery_engine.go:519`）；`""` 不可达（handler 已回落）。 */
+/** ★ `"all"` = 不加过滤（`domains/freediscovery/discovery_engine.go:519 `importStatus``）；`""` 不可达（handler 已回落）。 */
 export function resultsStatusIsUnfiltered(status: string): boolean {
   return status === '' || status === 'all'
 }
