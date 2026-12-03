@@ -58,8 +58,8 @@
 
 #### 5. main.go 拆分进行中
 - **问题**: 10,594 行 main 函数（最严重问题）
-- **状态**: Phase 1（配置加载段）+ Phase 2（License+核心 DI 段）已完成并推送
-- **当前**: main.go 10,185 行；后续 Phase 3+ 持续推进
+- **状态**: Phase 1（配置加载段）+ Phase 2（License+核心 DI 段）+ Phase 3（鉴权+限流+媒体面）+ Phase 4 首刀（运维平台 API）已完成并推送
+- **当前**: main.go 9,853 行（累计 -741）；后续 Phase 4+ 持续推进
 - **优先级**: 🔴 高
 
 #### 6. 工作树清理
@@ -101,7 +101,7 @@
 ### 超大文件 (>10,000行)
 1. ✅ db.go (9,698行) → 6,084行 **完成**
 2. 🔄 handler.go (12,267行) → 11,796行 **部分完成**
-3. ⚠️ **cmd/gateway/main.go (10,185行)** - **main 函数持续缩减中**（Phase 1+2 已完成，累计 -409 行）
+3. ⚠️ **cmd/gateway/main.go (9,853行)** - **main 函数持续缩减中**（Phase 1-4 已完成，累计 -741 行）
 
 ### 大文件 (4,000-10,000行)
 4. admin/routing.go - 6,273 行
@@ -119,20 +119,20 @@
 
 ## 统计
 
-- **已处理文件**: 3 个（db.go、handler.go Phase 1、main.go Phase 1+2）
-- **减少代码**: 4,586 行（db.go 4,085 + main.go 409 + handler.go 471 中已合并部分）
-- **新增模块**: 12 个
-- **原子提交**: 15 个（含修复）
+- **已处理文件**: 3 个（db.go、handler.go Phase 1、main.go Phase 1-4）
+- **减少代码**: 5,067 行（db.go 4,085 + main.go 741 + handler.go 471 中已合并部分）
+- **新增模块**: 14 个
+- **原子提交**: 19 个（含修复）
 - **Git 分支**: 2 个
 - **PR 创建**: 1 个
 - **已合并**: 1 个（handler.go Phase 1）
-- **已推送待 review**: 2 个（db.go、main.go Phase 1+2）
+- **已推送待 review**: 2 个（db.go、main.go Phase 1-4）
 
 ## 工作树状态
 
 - `/tmp/wt-L209` - ✅ db.go 重构（已修复，已推送，待 review；分支落后 main 8 个提交但零文件重叠，可干净合并）
 - ~~`/tmp/wt-handler`~~ - 🗑️ 已删除（分支 refactor/split-handler 的成果已被并行车道以更新版本合入 main：policy_utils.go 五函数迁至 stream_writer.go、注释归位修正已进 main；split-streaming-handler / split-gateway-main 空分支一并清理）
-- `/tmp/wt-main` - ✅ main.go Phase 1+2 完成并推送（分支 refactor/split-gateway-main，变基于 dda356a5b9；L314 轮守卫台账修复 5587669c41 已并入同分支，远端 7ea6661c16 对拍一致）
+- `/tmp/wt-main` - ✅ main.go Phase 1-4 完成并推送（分支 refactor/split-gateway-main，变基于 acac3279a9，远端 472a5b8d6f 对拍一致）
 
 ## main.go Phase 1（2026-12-03 17:25–18:55）
 
@@ -162,14 +162,35 @@
 - **验证**: go build error=0（本机退出码受 vendor 警告污染，以 error 计数为准）；go vet EXIT=0；gofmt 改动文件全净；cmd/gateway 整包 ok 18.589s EXIT=0（变基后复跑）
 - **分支**: refactor/split-gateway-main 已变基到 dda356a5b9 并推送（7ea6661c16，force-with-lease 锚定旧值防并发覆盖），远端 ls-remote 对拍一致，待 review
 
+### W5.1 死台账事故与修复（2026-12-04 00:30–00:50，与并行会话协作）
+
+- **事故链**: 并行会话把分支变基到 0132b24965 时，Phase 2 笔与上游 e71811530a（移除 W5.1 /v1/context/prepare 路由注册连 import）冲突；第一轮重写产物 `b70aa7a09c` 把 `<<<<<<< HEAD` 冲突标记原样提交进树 ⇒ **分支尖不编译**（main.go:7641 syntax error）且已推远端；同时路由没了，routeLedger 里 Phase 2 轮补登的 `contextpkg.NewPrepareHandler` 键触发守卫门第二向「死台账」红
+- **发现路径**: 本轮接手做 Phase 3 验证时 build 报 unexpected `<<` ⇒ 全仓冲突标记扫描当场定位；事实链逐环核实（上游 e71811530a 是移除方；domains/context/prepare.go 本体仍在但路由面零引用）
+- **修复（并行会话两轮重写收口）**: 冲突标记清除（HEAD 侧空胜出＝跟随上游移除）＋ 死台账条目干净移除；本轮独立验证：build error=0、守卫门 TestDataplaneGuardSurfaceParity ok、cmd/gateway 整包 ok 57.868s、重写未篡改已核对内容（main_license_deps.go 与逐行核对版逐字一致）
+- **协作纪律（实证）**: 双会话共用 worktree，本轮在并行会话写工作树期间停止一切写操作（rebase 被 unstaged changes 挡下时先查状态再动作，确认是 Phase 4 在途后静默观察 90 秒让其提交完成），避免互相踩踏
+
+## main.go Phase 3（2026-12-03 22:50–2026-12-04 00:35，并行会话主导，本轮验证）
+
+- **成果**: 「── Auth + Rate Limiting ──」装配段（原 main() L2365-2512）抽取到 `cmd/gateway/main_auth_media.go`（212 行），main.go 10,186 → 10,049 行
+- **结构**: `setupAuthAndMediaHandlers(...)`（入参 11、产出 12：keyVerifier + 停机 cancel func + 10 个直连面 handler/service）
+- **合同注意点**: defer cancel()（keyStoreSync ctx）不搬进 helper ⇒ 返回 stopKeyStoreSync、main() 侧 defer（同 Phase 2 stopTokenRefreshDaemon 先例）；os.Exit(1)（lite fail-closed）留在 helper 内
+- **验证（本轮独立复跑）**: build error=0；vet EXIT=0；gofmt 改动面全净；守卫门 ok；整包 ok 57.868s EXIT=0（含死台账修复后）
+
+## main.go Phase 4 首刀（2026-12-04 00:49，并行会话主导，本轮验证）
+
+- **成果**: 「── 运维平台 API (Phase 1-8) ──」内联块（195 行）逐字搬进 `cmd/gateway/main_ops_platform.go`（226 行），main() 10,049 → 9,853 行（较原始 10,594 累计 -741）
+- **结构**: `setupOpsPlatformAPI(mux, dbConn, cfg)`——零结构适配：0 产出变量、0 defer、0 goroutine
+- **验证（本轮独立复跑）**: build error=0；vet EXIT=0；gofmt 全净；守卫门 ok 0.309s；整包 ok 33.649s EXIT=0
+- **推送**: 链变基到 acac3279a9 后 force-with-lease 推送（锚定 51aab96ac0——同内容不同基线的历史重放），远端对拍一致 = 472a5b8d6f
+
 ## 下一步优先级
 
 ### 立即行动（今天）
-1. **等待 PR Review** - `refactor/split-main-function`（db.go）与 `refactor/split-gateway-main`（main.go Phase 1+2）
-2. **main.go Phase 3** - 继续拆分装配段（Redis 装配大段约 20 个流出变量，风险较高需细切；main() 仍有约 10,185 行）
+1. **等待 PR Review** - `refactor/split-main-function`（db.go）与 `refactor/split-gateway-main`（main.go Phase 1-4）
+2. **main.go Phase 4+** - 继续拆分（Redis 装配大段约 20 个流出变量，风险较高需细切；main() 仍有约 9,853 行）
 
 ### 短期目标（本周）
-1. **main.go Phase 3+** - 继续按装配段切片抽取
+1. **main.go Phase 4+** - 继续按装配段切片抽取
 2. **handler.go Phase 2** - 继续模块化
 
 ### 长期目标（本月）
@@ -220,5 +241,5 @@ gofmt -l . | grep . && exit 1 || exit 0
 - **交接清单收口**: wt-handler 已删（prune 完成）；Phase 1+2 状态与文档对齐；`.bak` 四件（1.8MB，bak8 语法已坏）登记为 owner 裁决项、未代删
 - **台账**: AGENTS.md L314 块（第 185 轮）已推 main（7dac77db22）；归档 L294（声明先推 0baac68438，逐字对拍零差异）
 
-**最后更新**: 2026-12-03 22:2x
-**下次审计**: main.go Phase 3 完成后
+**最后更新**: 2026-12-04 00:55
+**下次审计**: main.go Phase 4 后续刀次完成后
