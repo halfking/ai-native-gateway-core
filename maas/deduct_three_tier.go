@@ -146,7 +146,7 @@ func (s *Service) deductUserWallet(
 		// 3. 租户和组织层的扣费仍会执行
 		slog.Warn("user wallet not found, skip user-level deduction (graceful degradation)",
 			"user_id", userID, "credits", credits)
-		return 0, nil // 返回 nil error 表示"跳过但不失败"
+		return 0, pgx.ErrNoRows // 返回 ErrNoRows 让调用方知道钱包不存在
 	}
 
 	if err != nil {
@@ -641,7 +641,10 @@ func (s *Service) deductThreeTier(
 
 	if userID > 0 {
 		userBalance, err := s.deductUserWallet(ctx, tx, userID, credits)
-		if err == nil {
+		if err == pgx.ErrNoRows {
+			// 用户钱包不存在：已在 deductUserWallet 中记录 Warn，这里跳过写 ledger
+			// 不返回错误，优雅降级
+		} else if err == nil {
 			// 用户钱包扣费成功：写 ledger
 			if err := s.writeUserLedger(ctx, tx, tenantID, ownerUser, userID, requestID,
 				-credits, userBalance); err != nil {
@@ -653,9 +656,7 @@ func (s *Service) deductThreeTier(
 				"credits", credits,
 				"balance_after", userBalance)
 		} else {
-			// 用户钱包扣费失败（可能是钱包不存在）
-			// 注意：deductUserWallet 在钱包不存在时返回 nil error
-			// 所以这里的 err != nil 表示真正的数据库错误
+			// 真正的数据库错误（非钱包不存在）
 			return 0, fmt.Errorf("deduct user wallet (user_id=%d): %w", userID, err)
 		}
 	} else {
