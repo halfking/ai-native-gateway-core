@@ -110,7 +110,7 @@ export interface PlaybookStats {
   /**
    * 待分析未知错误：**按错误类型分桶**的累计计数。
    * ★ 后端 `engine.PendingCount()` 返回 `map[string]int`（domains/errorplaybook/engine.go:558），
-   *   由 admin/error_playbook_handler.go:527 原样塞进 stats ⇒ **不是数字**。
+   *   由 admin/error_playbook_handler.go:527 `stats` 原样塞进 stats ⇒ **不是数字**。
    */
   pending_unknown?: Record<string, number>
   last_run_at?: string

@@ -391,7 +391,7 @@ const confirmMeta = computed(() => {
     case 'recover':
       return { title: t('nodes.confirmRecoverTitle'), body: t('nodes.confirmRecoverBody', { name: detailName.value }), label: t('nodes.forceRecover'), danger: true }
     case 'resetState':
-      // ★ 后端 admin/routing_reset.go:69-72 要求 reason 是**审计留痕**，不是备注；
+      // ★ 后端 admin/routing_reset.go:69-72 `reason` 要求 reason 是**审计留痕**，不是备注；
       //   且 :110-119 存在「DB 已改但请求以 5xx 结束」这一支 ⇒ 危险档。
       return { title: t('nodes.confirmResetStateTitle'), body: t('nodes.confirmResetStateBody', { name: detailName.value }), label: t('nodes.resetState'), danger: true }
     default:

@@ -135,7 +135,7 @@ describe('routing audit 越界是 400，必须在发出前夹住', () => {
     filter: { action: '', actor: '', override_id: '', days: '7' },
   }
 
-  // ★ 与本仓库另一处语义相反：admin/audit_operations.go:95-103 的 limit
+  // ★ 与本仓库另一处语义相反：admin/audit_operations.go:95-103 的 `limit`
   //   越界是**静默 clamp**。两处不能互相照抄 —— 照抄会让这里直接 400。
   it('days 超 90 被夹到 90', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(RESP))

@@ -202,7 +202,7 @@ describe('任务档案 · 常量与路径', () => {
     expect(CORRECTION_STAT_KEYS).toEqual(['task_type', 'total', 'agrees', 'corrected', 'correction_rate'])
   })
 
-  it('三档 tier（taskprofile/types.go:24-26）', () => {
+  it('三档 tier（taskprofile/types.go:24-26 `tier`）', () => {
     expect(TASK_PROFILE_TIERS).toEqual(['tier-a', 'tier-b', 'tier-c'])
   })
 

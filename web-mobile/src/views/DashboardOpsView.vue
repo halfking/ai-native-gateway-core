@@ -935,7 +935,7 @@ onBeforeUnmount(() => {
           <div class="do__kv-row">
             <dt>{{ t('dashboardOps.operational.checks10m') }}</dt>
             <!-- ★ Go 侧是 `var checksLast10m int`：查询失败时 Scan 不写，
-                 零值 0 原样下发（admin/dashboard_board_aux.go:53-58 只 slog，不置错）。
+                 零值 0 原样下发（admin/dashboard_board_aux.go:53-58 `slog` 只 slog，不置错）。
                  ⇒ 这个键**恒是数字**，判 `=== null` 恒 false，是条恒真判据。
                  真正可用的信号是同级的 `probe_degraded`（仅 checksErr != nil 时出现），
                  所以用「是否 probe_degraded」决定渲染「无数据」还是 0。 -->
