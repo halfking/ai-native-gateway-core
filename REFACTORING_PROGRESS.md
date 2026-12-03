@@ -1254,3 +1254,337 @@ return (j && typeof j.error === 'string') ? j.error :
 **未改**：把 `log.Printf("[FreeQuotaReset] tenant=%s error: %v", tenant, err)` 改成 `slog.Error(..., "tenant", tenant, "error", err)` 会**改变日志格式**——若运维侧用正则提取 `[FreeQuotaReset]` 前缀或 `tenant=` 字段，改动会破坏解析。属运维契约变更。
 
 **可做的低风险部分**：给 `internal/observability/tracer.go` 补上「为什么用 log 而非 slog」的注释（与 `bleve_fanout.go` 对齐）——消除「看起来像疏漏」的不确定性。未做（属他人改动面）。
+
+---
+
+## 数据结构与 ER 范式扫描（2026-12-04 09:0x）
+
+对应 Goal 明确要求「检查所有的数据结构，在系统内部是统一的和完备的，重复的数据结构需要进行对比分析，
+数据一般有基于列表的简化结构和基于详情及处理的全量结构，尽可能地进行范式优化」。
+
+### 一、先说结论：数据层**不是**治理空白（与预期相反）
+
+本轮原计划从零扫描 ER 范式，实测发现**两层都已有重度治理**：
+
+| 层 | 治理设施 | 规模 |
+|---|---|---|
+| SQL schema | `sql/schema/` 下 **22 个守卫测试** + 4 份棘轮台账 | `baseline_drift` / `fk_target_unique_constraint_gate` / `objects_registry` / `rls_table_count` / `session_family_canonical_ddl` / `storage_reclaim_guard` / `fresh_install_column_gaps` 等 |
+| Go↔TS 契约 | `internal/frontendcontractguard`（C1–C11） | `registry.go` 114KB + `goresponse.go` 65KB + `pathresolve.go` 53KB + `routes.go` 44KB |
+
+schema 规模：`sql/objects/tables/` **287** 表 · `indexes/` 604 · `constraints/` 260 · `policies/` 119 ·
+`sequences/` 281 · `functions/` 97 · `triggers/` 32 · `views/` 52。
+
+⇒ **真正的空白不在 SQL 层，也不在 Go↔TS 边界，而在 Go 内部的结构命名与投影一致性。**
+
+### 二、🔴 订正一处我自己的误判：`CREATE TABLE IF NOT EXISTS` 的丢列机制
+
+`sql/schema/fresh_install_column_gaps.tsv` 登记 **20 条**「全新安装缺列」，全部标 `benign`。
+台账理由写「以 CREATE TABLE ...（表已存在 ⇒ 整段是静默空操作）形状声明」。
+
+我第一反应是「裸 `CREATE TABLE`（无 IF NOT EXISTS）」，并据此统计出 218 处裸写法——**这个归因是错的**。
+实测 `sql/migrations/startup/549_goal_run_ledger.sql:5,52,75,98` 用的是 `CREATE TABLE IF NOT EXISTS`。
+
+★ **真正机制**：`IF NOT EXISTS` 在表已存在时**整句跳过（含列清单）** ⇒ 后续往该 CREATE 语句里
+新增的列**从未生效**。547 处 `IF NOT EXISTS` 本身是迁移幂等的通行写法，**不是缺陷**；
+只有「表已存在且列更少」时才丢列。20 条缺列已由 `fresh_install_column_gaps_test.go` 棘轮化，
+且逐条核过生产（`390_routing_audit_log` / `549_goal_run_ledger` / `434_request_stage_events_table` /
+`330_usage_ledger_partition` 四个迁移、8 张表）。
+
+⇒ **结论：无需动作**，但记下机制以免后人重复误判。
+
+### 三、🔴 假绿 P0 安全守卫：`TestSessionList_NoURLTenantID` 守的是死文件
+
+**事实链**（全部实测）：
+
+1. `admin/session_list.go` 的 `SessionListAPI` 全家族**生产与测试均零调用点**：
+   `NewSessionListAPI` 全仓仅自身定义（`:73`）与一行注释；`SessionListAPI` / `SessionSummary` /
+   `SessionListResponse` / `SessionDetail` / `RequestLogBrief` / `HandleList` / `loadSessions` /
+   `HandleDetail` / `loadSessionDetail` 全部无外部引用。
+2. 该文件**唯一的活符号**是 `parseIntParam`（`:284`），被 `credential_monitor_heatmap.go:181`、
+   `credential_routing_log.go:132,139,155` 生产调用。
+3. 活 session list handler 是 `admin/session_state_handlers.go:51` 的 `Handler.handleListSessions`。
+4. `admin/session_list_test.go:103` 的 `TestSessionList_NoURLTenantID` 是 **P0 安全回归守卫**，
+   但它是**源码文本断言**：读 `session_list.go` 断言不含 `r.URL.Query().Get("tenant_id")` 且含 `EffectiveTenantID(r)`。
+   ⇒ **它盯的是死文件 ⇒ 对活路径零覆盖。**
+
+**⚠️ 活代码经核实是安全的（我一度误判为漏洞，此处订正）**：
+`handleListSessions` 虽然 `:61` 读 `r.URL.Query().Get("tenant_id")`，但 `:66-68` 有
+`if !IsSuperAdminOrLegacy(r) { tenantID = GetTenantID(r) }` 强制覆盖为已认证租户，
+`:100` 另有逐条兜底 `if tenantID != "" && sess.TenantID != tenantID { continue }`。
+⇒ 非超管无法越权读他租户会话。**无漏洞。**
+
+⇒ **缺陷是「守卫覆盖」而非「安全」**：一道 P0 守卫恒绿但不保护任何活代码。
+更糟的是它**反向**：若有人把活 handler 改成 `EffectiveTenantID(r)` 风格，这道门**不会响**。
+删 `session_list.go` 死代码会让它转红——正好暴露缺口。
+
+**修法需设计**（非机械重构）：活实现用 `GetTenantID(r)` + `IsSuperAdminOrLegacy(r)`，
+与守卫断言的 `EffectiveTenantID(r)` 是**两套不同机制** ⇒ 简单改指向会立刻红。
+正确做法是把它改成**行为测试**（构造非超管请求带 `?tenant_id=hacker`，断言结果只含本租户），
+而非源码文本 grep。**登记为待确认项。**
+
+### 四、`admin/session_list.go` 死代码族：删除候选（483 / 497 行）
+
+| 符号 | 行 | 状态 |
+|---|---|---|
+| `SessionSummary` | 26-50 | 死（零引用） |
+| `SessionListResponse` | 51-58 | 死（仅 guard 测试注释提及） |
+| `SessionListAPI` / `NewSessionListAPI` | 67-76 | 死（**零调用点**） |
+| `HandleList` | 78-133 | 死 |
+| `buildSessionListCountSQL` / `buildSessionListRowsSQL` | 135-175 | 仅 `-tags=integration` 测试可达 |
+| `loadSessions` | 177-282 | 死（仅 `HandleList` 内部） |
+| **`parseIntParam`** | **284-296** | **活（3 处生产 + 1 处测试）** |
+| `SessionDetail` / `RequestLogBrief` | 302-322 | 死 |
+| `HandleDetail` / `loadSessionDetail` | 324-497 | 死 |
+
+**已标 Deprecated**，但注释**低估了死透程度**：写「唯一调用方是本包测试」，
+实测**连测试调用方都没有**。注释另写「删除性重构单独立项，动手前先迁移 `parseIntParam`」。
+
+**前置条件已满足**：`formatDuration` 已被提取到 `admin/helpers.go`
+（`admin/session_approval.go:393` 注释证实）⇒ `parseIntParam` 有现成去处。
+
+**测试处置**：
+- `session_list_test.go` 5 个测试中，`TestParseIntParam` / `TestFormatDuration` /
+  `TestFormatDuration_Negative` / `TestSessionList_EffectiveTenantID_FromJWT` 测的是活符号 ⇒ 保留；
+  `TestSessionList_NoURLTenantID` 见上（需重新设计）。
+- `session_list_native_source_integration_test.go`（`//go:build integration`）守的是
+  v1 `loadSessions` 的读源迁移（15,088 → 13,660 会话）⇒ **守的是死 SQL** ⇒ 随死代码一并处置。
+
+**未执行删除**：涉及删除一道 P0 安全守卫，需先定守卫新形态（见三）。登记为待确认项。
+
+### 五、同名 struct 跨包碰撞：量化与分类
+
+全仓（排除 `vendor/`、`node_modules/`）**19,931** 个 `type X struct`。同名跨 ≥3 包的 Top：
+
+```
+47 Config   18 Message   16 Store/Result/Handler/Client   15 Event
+14 Service  13 Registry/Options/Manager   12 Stats   11 fakeStore/cacheEntry/Candidate
+ 8 Policy/Decision   7 Snapshot/Session/Request/Report/PgxStore/Finding
+ 6 Violation/Task/SessionSummary/Plan/Metadata
+ 5 SessionStats/KeyInfo/Observation/Rule/Response/Metrics/Writer/Spec
+```
+
+★ **通用基础设施名不是发现**：`Config` / `Store` / `Handler` / `Client` / `Service` / `Manager` /
+`Options` / `Registry` / `Result` / `Writer` / `Response` / `Metrics` / `Stats` / `Metadata` /
+`Event` / `Message` / `Request` / `Task` / `Rule` / `Plan` / `Spec` —— 每包一份是 Go 惯例，
+包名限定消歧（`foo.Config` vs `bar.Config`）。**不必治理。**
+
+★ **真问题是领域实体名被复用为同一实体的不同投影且无区分限定词**：
+`SessionSummary`(6) · `Session`(7) · `SessionStats`(5) · `KeyInfo`(5) · `Candidate`(11) ·
+`Finding`(7) · `Violation`(6) · `Observation`(5) · `Decision`(8) · `Policy`(8) ·
+`Snapshot`(7) · `Report`(7) · `PgxStore`(7)。
+
+**`SessionSummary` 六份已逐字段核实**（**语义各不相同，是 6 个投影而非简单重复**）：
+
+| 包 | 语义 | 字段 | json tag |
+|---|---|---|---|
+| `domains/intentconfig:343` | 意图分布分析 | 8 | ❌ |
+| `domains/sessionsummary:89` | LLM 摘要（带 `ContentHash`/`Version`，疑似持久化正典） | 11 | ✅ |
+| `domains/taskaggregator:91` | 任务聚合 SQL 扫描行（+`RequestCount`/`CostUSD`） | 8 | ❌ |
+| `domains/approval:93` | 审批风险评估 | 7 | ✅ |
+| `admin/session_list:26` | 管理面列表行（**已死**，见四） | 18 | ✅ |
+| `domain/analysis:8` | 聚类质量分析 | 9 | ❌ |
+
+★ **我修正自己的一个判断**：先前认为 `taskaggregator.SessionSummary` 应嵌入
+`sessionsummary.SessionSummary`（前者 5 字段是后者严格子集，且其 SQL 正是从摘要表读这 5 列）。
+**读完使用面后否掉**：`taskaggregator` 版本**仅包内使用**（6 处，零跨包），
+`sessionsummary` 版本跨包仅 1 处（`domains/sessionforensics/summarize.go:79`）。
+嵌入会 ① 引入 `taskaggregator → sessionsummary` 新依赖 ② 让 5 个字段恒为零值**误导读者**
+（读者会以为 `UserIntent`/`ContentHash` 已填充）③ 打乱 SQL 位置扫描语义。
+⇒ **5 个字段的投影式重复是 Go 正常惯例，不是债。** 真问题是**名字不区分**。
+
+⇒ **命名碰撞本身不修**（6 个形状都合法，改名是跨包大范围动作，属「形式统一」，
+Goal 明令禁止）。**价值在于登记**：对新人与 AI Agent，`SessionSummary` 是 1/6 概率的陷阱。
+
+### 六、`domain/`（单数）与 `domains/`（复数）两棵并行目录树
+
+- `domains/`：**84** 个包（2,658 文件）
+- `domain/`：**29** 个文件，仅 2 个子包：`domain/analysis`、`domain/governance`
+
+与此前 depguard 发现吻合：`.golangci.yml` 的 `domain-zero-deps` 规则 files/deny 角色写反，
+**只覆盖 `domain/` 29 文件而非 `domains/` 2,658**。⇒ 两棵树并存是护栏失效的**根因之一**。
+**未动**（合并目录树属「无价值的目录搬迁」风险区 + 他人改动面）。
+
+### 七、本轮新增待确认项（累计 13 → 16）
+
+14. **`admin/session_list.go` 死代码族删除**（483/497 行，零调用点已证）——
+    前置：`parseIntParam` 迁至 `admin/helpers.go`（`formatDuration` 已有先例）；
+    连带处置 `session_list_native_source_integration_test.go`（守死 SQL）。
+15. **`TestSessionList_NoURLTenantID` 改为行为测试**——当前源码文本断言盯死文件，
+    对活 handler 零覆盖（假绿）。活代码经核实**安全**（`IsSuperAdminOrLegacy` 强制覆盖 +
+    逐条兜底过滤），故这是覆盖缺陷而非安全漏洞。改法需设计：断言「非超管带
+    `?tenant_id=hacker` 只拿到本租户」的行为，而非 grep 源码。
+16. **领域实体名碰撞登记**（`SessionSummary` 6 / `Session` 7 / `Candidate` 11 / `Decision` 8 等）——
+    各形状均合法，**不建议改名**；若要治理，正确方向是给投影加限定词
+    （如 `IntentDistributionSummary` / `ApprovalRiskSummary`），属跨包大范围动作。
+
+---
+
+## 数据结构扫描（续）：投影族实测 + 订正（2026-12-04 09:2x）
+
+本节**订正**上一节三处判断，并补两个并行探索任务的实测结论。
+
+### 一、订正上一节的三处判断
+
+| 上一节说法 | 实测 | 证据 |
+|---|---|---|
+| `domains/sessionsummary.SessionSummary` 疑似持久化正典 | ❌ **它只是写侧 DTO**。`ContentHash`/`Version` **不落库**（`summarystore.Summary` 字段表 `summarizer.go:799-810` 不含二者；`summary_version` 由 SQL 侧 `COALESCE(...)+1` 自增 `store.go:198`）⇒ **`session_summaries` 的权威模型是 `internal/summarystore`** | 探索任务实测 |
+| `domain/analysis.SessionSummary` 是「聚类质量分析」活投影 | ❌ **零引用**（`grep -w SessionSummary domain/` 仅命中自身定义 `summary.go:5,8`）。但 **`domain/analysis` 包本身是活的**（30+ importer）⇒ 死的是包内一个 struct，不是包 | 本轮实测 |
+| `domains/taskaggregator` 重复 5 字段属正常投影 | ✅ 重复无害，但**更关键的事实是它是孤儿包**：`NewTaskAggregator` 零调用点，**零外部 import**（唯一提及是 `admin/canonical_read_points_registry_test.go:867` 的**字符串字面量**）⇒ 删除需同步该守卫台账 | 本轮实测 |
+
+另：`domains/intentconfig` 的 `NewAnalyzer` 仅 `examples/intent_analysis_demo/main.go:46` + 测试调用 ⇒ **非网关生产路径**。
+
+### 二、🔴 `domain/` 与 `domains/` 不是「两棵平行的树」，是「零依赖内核 + 业务树」
+
+上一节把它记为「两棵并行目录树」——**这个描述不准**。实测：
+
+```
+domain/analysis    本仓依赖 = 0（第三方 import 2 个）
+domain/governance  本仓依赖 = 0（第三方 import 1 个）
+```
+
+`domain/governance/state.go:3` 自述「本包只放决策对象、状态机、工具执行计划等；与 `domain/analysis`
+同样无外部依赖」——**该意图成立**。
+
+而 `domains/`（84 包）经 **30+ 处 import** 依赖这两个内核包，**每处都带**
+`//nolint:depguard // historical violation, B1 routing.go CQRS will fix`。
+
+⇒ 架构是**有意**的（内核零依赖 + 业务树依赖内核），**问题在两处**：
+1. **命名**：`domain` 与 `domains` 只差一个字母，对新人与 AI Agent 是陷阱。
+2. **护栏失效**（见下）。
+
+### 三、🔴 订正 depguard 规则 1 的失效原因（上一节记为「files/deny 角色写反」，不够准）
+
+`.golangci.yml` 规则 1 原文：
+
+```yaml
+domain-zero-deps:
+  files: ["domain/*.go"]                          # ① 作用域错
+  deny:  [{pkg: "github.com/kaixuan/llm-gateway-go/domain"}]   # ② 路径错
+```
+
+**两条独立原因导致该规则永不触发**：
+
+1. **files 作用域错**：`files` 指向**叶子包自身**而非业务包。且 `domain/*.go` 的单 `*` **不跨 `/`**，
+   匹配不到 `domain/analysis/*.go` / `domain/governance/*.go`——而真实被 import 的正是这两个子包。
+2. **deny 路径错**：deny 的是**裸 `domain` 包**，而全仓无人 import 裸 `domain`
+   （真实 import 是 `domain/analysis` 与 `domain/governance`）。
+
+★ **推论（重要）**：那 30+ 处 `//nolint:depguard // historical violation, B1 routing.go CQRS will fix`
+**是装饰性的——它们压制的是一条根本不会响的规则**。注释声称的「historical violation」在当前配置下
+**无法被检出**。同规则族的 `no-circular` deny 不存在的 `relay` 包，同样永不触发。
+
+⇒ 修法（未做，属配置改动面 + 需确认 B1 是否已落地）：`files` 改为 `domains/**/*.go` 等业务包，
+`deny.pkg` 改为 `.../domain/analysis` 与 `.../domain/governance`（或用前缀匹配）。
+**登记为待确认项 17。**
+
+### 四、会话域：不存在单一「列表/详情」对
+
+**4 个活列表端点 + 4 个活详情端点，跨 3 套主键语义**（`session_key` / `gw_session_id` / `session_id`）：
+
+| 结构 | 端点 | 主键 |
+|---|---|---|
+| `sessionListItem`（`session_state_handlers.go:14`） | `/api/admin/sessions` | `session.Session` |
+| `sessionDetailResponse`（`:45`） | `/api/admin/sessions/{id}` | 同上 |
+| `sessionforensics.SessionAudit`（`types.go:141`） | `/api/admin/sessions/list` | `gw_session_id` |
+| `SessionV2`（`session_detail_v2.go:77`） | `/api/admin/sessions/detail` | `session_id` |
+| `SessionManagementItem`（`session_management_api.go:28`） | `/api/sessions/list` | `session_key` |
+| `SessionDetailResponse`（`:60`） | `/api/sessions/detail/{key}` | `session_key` |
+| `AnalyticsSessionDetail`（`session_analytics_handler.go:112`） | `/session-analytics/<id>` **与** `/session-analytics/<id>/panorama` | `gw_session_id` |
+
+**🔴 V2 对（`/sessions/list` ↔ `/sessions/detail`）不自洽**：
+
+- ★ **同名 `session_id` 分属两个 ID 空间**：列表的实为 `_request_logs.gw_session_id`
+  （`session_list_v2.go:166-174` 自述），详情的是 `public.sessions.session_id`
+  （`session_detail_v2.go:301-303,372-374`）。**仅靠 `id_kind` 字段区分**（`"gw_session_id"` / `"session_id"`）。
+- **列表独有 9 个详情拿不到的字段**：`has_compression` `has_session_id` `missing_session_ids`
+  `has_title` `has_summary` `models_used` `earliest_at` `latest_at` `audit_at`
+- **同一响应内两个 `total_turns`**：`session.total_turns`（`session_detail_v2.go:88`）与顶层分页 `total_turns`（`:308`）
+- 同语义异名**且异类型**：列表 `earliest_at`/`latest_at` 为 `string`（`types.go:154-155`）vs
+  详情 `created_at`/`updated_at` 为 `time.Time`（`:84-85`）
+- 同语义异名：列表 `total_prompt_tokens`+`total_resp_tokens` vs 详情单一 `total_tokens`
+- 同名不同源：`total_cost_usd` 列表聚合 vs 详情落库列
+
+**✅ 正面样本（应推广的范式）**：`/api/sessions/list` ↔ `/api/sessions/detail/`
+**完全自洽**——详情 = `SessionManagementItem` **内嵌** + 4 个增量字段（`session_management_api.go:60-66`），
+零丢失零重命名。⇒ 「详情内嵌列表项 + 增量」是本仓已存在且正确的列表/详情范式。
+
+**未核实**：C 对（`/api/admin/sessions` ↔ `/api/admin/sessions/{id}`）的字段差异
+（未读 `domains/session.Session` / `SessionStats`）；`health_score`/`health_grade`/`outcome`
+（`session_state_handlers.go:35-37`）能否从详情 `stats` 拿到。
+
+### 五、🔴 `Candidate`：同一概念缺共享类型（本轮最硬的 ER 归一发现）
+
+**6 份路由候选投影，凭据标识用了 3 种类型 + 1 个不同字段名**（本轮逐行实测）：
+
+| 位置 | 凭据标识 |
+|---|---|
+| `domains/routing/types.go:20` | `CredentialID string` |
+| `domains/autocombo/types.go:64` | `CredentialID int64` |
+| `domains/ursm/v2/index/index.go:19` | `CredentialID int` |
+| `provider/client.go:109` | `CredentialID int`（+`ProviderID int`） |
+| `autoroute/scoring.go:18` | `CredentialID int64` |
+| `domain/credroute.go:16` | **`KeyID int`**（字段名都不同） |
+
+字段数跨 **3 → 59**。另 5 份 `Candidate` 是异概念（摘要选模型 / 完整性校验记录 / 改写目标 / 价格行 /
+`request_context` 死代码）。
+
+⇒ **这不是命名问题，是同一实体（credential）缺一个 canonical ID 类型**。
+`string` 与 `int` 之间必然存在转换点——**每一处都是潜在的 `strconv` 转换缺陷位**。
+属「数据结构在系统内部不统一」的直接证据。**登记为待确认项 18**（统一需跨 6 包改类型，
+且要确认 DB 侧 `credentials.id` 的真实类型）。
+
+### 六、`KeyInfo`：5 份全是「已验证 API key 身份」，其中 3 份注释自承同源
+
+| 位置 | 字段数 | ID 类型 | 备注 |
+|---|---|---|---|
+| `domains/session/handler.go:23` | 2 | `ID int` | `KeyVerifier` 返回值 |
+| `domains/hostedtask/handler.go:34` | 2 | `ID int64` | 注释自承「与 domains/session 的抽象同形」 |
+| `domains/authentication/verifier.go:84` | 20 | — | 完整 `api_keys` 记录 |
+| `domains/attachments/auth.go:56` | 5 | — | 注释自承「authentication.KeyInfo 的最小化版本」 |
+| `domains/streaming/state/request_context.go:10` | 3 | `ID string` | 注释自承「resolved identity of the API key that will be billed」；**死代码** |
+
+★ **ID 类型分裂成 `int` / `int64` / `string` 三种**，字段数 2→20，
+且**三份的代码注释自己承认同源**——「同形」「最小化版本」「will be billed」。
+
+### 七、命名碰撞分类结论（12 个领域名，90 份定义逐字段读）
+
+| 名字 | 份数 | 分类 | 判定 |
+|---|---|---|---|
+| `KeyInfo` | 5 | **A 真碰撞** | 全为「已验证 key 身份」，3 份注释自承同源，ID 类型 3 种 |
+| `Candidate` | 11 | **A 真碰撞** | 7 份路由投影，凭据标识 3 类型 + 1 改名，字段 3→59 |
+| `Decision` | 8 | **A 真碰撞** | 3 份路由决策投影（5/32/7 字段），另 5 份异概念 |
+| `Session` | 7 | **A（弱）** | `domains/session`(35) vs `storage`(6) 同实体两层，键名 `SessionID` vs `ID`；lite/full 运行期互斥（**推断未验**） |
+| `SessionStats` | 5 | B 名过泛 | token/成本账、idle 检测、压缩节省、会话计数×2 |
+| `Finding` | 7 | B | 6 份是 `internal/*guard` 各写各的扫描结果 |
+| `Violation` | 6 | B | 同上；其中 `frontendrequestguard:82` 与 `frontendinflightguard:64` **逐字同形**（`{Target, Reason}`） |
+| `Observation` | 5 | B | 价格观测 / 节点健康 / dispatch 事件 / 安全威胁 / socket 计时 |
+| `Policy` | 8 | B | 输出合规(51) / 凭据配额 / 压缩序 / 注入检测(27) / 路由覆盖 / armor / 重试 / smartretry |
+| `Snapshot` | 7 | B | 日报行 / 状态机 / 清洗规则版本 / 路由经济窗口 / 关停计数 / trace / durable 任务体 |
+| `Report` | 7 | B | 前缀稳定性 / bench 窗口 / 对账 / 迁移预检 / param 守卫 / 上下文裁剪 / 实验跑批 |
+| `PgxStore` | 7 | **C 非问题** | 7 个**不同实体**各自的 pgx 存储，形状全一致（1 字段 `*pgxpool.Pool`），6/7 构造器签名逐字相同 |
+
+⇒ **A 类 4 个 / B 类 7 个 / C 类 1 个**。`PgxStore` 虽非碰撞，但 6/7 构造器逐字相同——
+是否抽泛型 helper **未做**（判断：Go 泛型包装单字段属过度抽象，收益不足）。
+
+### 八、🔴 订正探索任务一处结论：`request_context.go` 是**部分**死代码
+
+探索任务称 `KeyInfo`/`Candidate`/`Policy` 三份全死——**`Policy` 部分是错的**。实测：
+
+| 符号 | 外部调用 | 状态 |
+|---|---|---|
+| `SetKeyInfo` / `KeyInfo()` | 0 / 0 | ✅ 死 |
+| `SetCandidates` / `Candidates()` | 0 / 0 | ✅ 死 |
+| **`SetPolicy` / `Policy()`** | **4 / 1** | ❌ **活** |
+
+⇒ `domains/streaming/state/request_context.go`（`KeyInfo` + `Candidate` 两个 struct 及其
+存取器）可删，`Policy` 必须保留。**登记为待确认项 19。**
+
+### 九、待确认项累计 16 → 19
+
+17. **修 depguard 规则 1 的 files/deny**（两条独立原因导致永不触发，见三）——
+    需先确认「B1 routing.go CQRS」是否已落地，否则改完会一次性放出 30+ 真实违反。
+18. **`Candidate` 凭据标识统一**（`string`/`int`/`int64`/`KeyID` 四种表示）——
+    需先确认 DB 侧 `credentials.id` 真实类型；跨 6 包改类型，属破坏性迁移。
+19. **`domains/streaming/state/request_context.go` 删 `KeyInfo`+`Candidate`**
+    （零调用点已证；`Policy` 保留）。同批可议 `domains/taskaggregator` 孤儿包
+    （零外部 import，但需同步 `admin/canonical_read_points_registry_test.go:867` 台账）。
