@@ -56,7 +56,7 @@ import {
  *   domains/approval/store.go:386,428      ORDER BY priority ASC / DESC（方向相反）
  *   domains/approval/store.go:392-393      COALESCE(email,'') + omitempty ⇒ 键不存在
  *   domains/approval/config_manager.go:435-472 `GetConfigStats` stats 是 config 的**纯函数**
- *   domains/approval/types.go:104-176     线格式
+ *   domains/approval/types.go:104-176 `approval`     线格式
  *   domains/approval/types.go:65-68        `RiskLevel` 四值
  */
 
