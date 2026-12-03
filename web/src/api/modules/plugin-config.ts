@@ -29,6 +29,8 @@ export interface PluginConfigResponse {
     approval_provider: ProviderStatus;
   };
   source: string;
+  /** ★ 1014 配套：Casdoor 参数面（masked）；未配置过 ⇒ 字段缺省。 */
+  casdoor_params?: CasdoorConnectionParams;
 }
 
 export interface PluginProviderStatusResponse {
@@ -46,6 +48,33 @@ export interface UpdatePluginConfigRequest {
   user_manager?: string;
   tenant_manager?: string;
   approval_provider?: string;
+  /**
+   * ★ 2026-12-03 Casdoor 参数可配置化轮（迁移 1014 配套）：
+   * 段缺省 = 不碰参数；client_secret 为 "******"（masked 回显）或空串 = 保持现状。
+   */
+  casdoor_params?: CasdoorConnectionParams;
+}
+
+/** Casdoor 连接参数（masked 回显形态）。secret 永远不会是明文/密文。 */
+export interface CasdoorConnectionParams {
+  endpoint?: string;
+  client_id?: string;
+  client_secret?: string;
+  organization?: string;
+  application?: string;
+  tls_skip_verify?: boolean;
+  certificate?: string;
+}
+
+/** 连接测试三态结果（验收口径：连通+凭据有效 / 凭据错 / 网络不可达）。 */
+export interface CasdoorConnectionTestResult {
+  status: 'ok' | 'auth_failed' | 'unreachable';
+  detail: string;
+  endpoint: string;
+  latency_ms: number;
+  http_status: number;
+  casdoor_msg: string;
+  param_source: 'request' | 'registry';
 }
 
 export interface UpdatePluginConfigResponse {
@@ -78,5 +107,13 @@ export const pluginConfigAPI = {
    */
   getProviderStatus(): Promise<PluginProviderStatusResponse> {
     return req<PluginProviderStatusResponse>('GET', '/api/admin/plugin-providers');
+  },
+
+  /**
+   * ★ 2026-12-03 B 桶：测试 Casdoor 连接（三态探针，无副作用）。
+   * params 缺省字段回落服务端 registry 当前合并参数。
+   */
+  testCasdoorConnection(params: CasdoorConnectionParams): Promise<CasdoorConnectionTestResult> {
+    return req<CasdoorConnectionTestResult>('POST', '/api/admin/plugin-config/casdoor/test-connection', params);
   },
 };

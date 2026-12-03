@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // DashboardOpsView — 看板读面（/dashboard-ops，**admin 档**）。
 //
-// 数据源（九条，全部 admin 档，见 admin/handler.go:1052-1069）：
+// 数据源（九条，全部 admin 档，见 admin/handler.go:1052-1069 `admin`）：
 //   GET /api/admin/dashboard/v2/session-overview   信封族（api/dashboard.ts）
 //   GET /api/admin/dashboard/v2/session-trend     信封族
 //   GET /api/admin/dashboard/session-health    信封族

@@ -133,17 +133,76 @@
         </div>
       </div>
 
+      <!-- Casdoor Connection Parameters (★ 2026-12-03 参数可配置化轮 · 迁移 1014 配套) -->
+      <div v-if="casdoorVisible" class="casdoor-params-section">
+        <div class="section-header">
+          <h2>{{ t('plugin.providerConfig.casdoorParamsTitle') }}</h2>
+          <p class="section-subtitle">{{ t('plugin.providerConfig.casdoorParamsSubtitle') }}</p>
+        </div>
+        <div class="casdoor-params-grid">
+          <div class="param-field">
+            <label>{{ t('plugin.providerConfig.paramEndpoint') }}</label>
+            <input v-model="casdoorForm.endpoint" type="text" :placeholder="'https://casdoor.example.com'" :disabled="saving" class="param-input" />
+          </div>
+          <div class="param-field">
+            <label>{{ t('plugin.providerConfig.paramClientId') }}</label>
+            <input v-model="casdoorForm.client_id" type="text" :disabled="saving" class="param-input" />
+          </div>
+          <div class="param-field">
+            <label>{{ t('plugin.providerConfig.paramClientSecret') }}</label>
+            <input v-model="casdoorForm.client_secret" type="password" :placeholder="casdoorSecretPlaceholder" :disabled="saving" class="param-input" />
+            <small class="param-hint">{{ t('plugin.providerConfig.paramSecretHint') }}</small>
+          </div>
+          <div class="param-field">
+            <label>{{ t('plugin.providerConfig.paramOrganization') }}</label>
+            <input v-model="casdoorForm.organization" type="text" :disabled="saving" class="param-input" />
+          </div>
+          <div class="param-field">
+            <label>{{ t('plugin.providerConfig.paramApplication') }}</label>
+            <input v-model="casdoorForm.application" type="text" :disabled="saving" class="param-input" />
+          </div>
+          <div class="param-field">
+            <label class="checkbox-label">
+              <input v-model="casdoorForm.tls_skip_verify" type="checkbox" :disabled="saving" />
+              {{ t('plugin.providerConfig.paramTlsSkipVerify') }}
+            </label>
+          </div>
+          <div class="param-field param-field-wide">
+            <label>{{ t('plugin.providerConfig.paramCertificate') }}</label>
+            <textarea v-model="casdoorForm.certificate" rows="3" :disabled="saving" class="param-input param-textarea" />
+          </div>
+        </div>
+        <div class="casdoor-actions">
+          <button @click="testConnection" class="test-button" :disabled="testing">
+            {{ testing ? t('plugin.providerConfig.testing') : t('plugin.providerConfig.testConnection') }}
+          </button>
+        </div>
+        <!-- 三态结果展示 -->
+        <div v-if="testResult" :class="['test-result-box', `test-${testResult.status}`]">
+          <div class="test-result-icon">
+            {{ testResult.status === 'ok' ? '✓' : testResult.status === 'auth_failed' ? '✗' : '⚠' }}
+          </div>
+          <div>
+            <strong>{{ t(`plugin.providerConfig.testStatus_${testResult.status}`) }}</strong>
+            <p class="test-detail">{{ testResult.detail }}</p>
+            <small class="test-meta">{{ testResult.endpoint }} · {{ testResult.latency_ms }}ms
+              <span v-if="testResult.http_status"> · HTTP {{ testResult.http_status }}</span>
+            </small>
+          </div>
+        </div>
+      </div>
+
       <!-- Action Buttons -->
       <div class="actions">
-        <button 
-          @click="applyConfig" 
+        <button
+          @click="applyConfig"
           class="apply-button"
           :disabled="!hasChanges || saving"
         >
           {{ saving ? t('plugin.providerConfig.saving') : t('plugin.providerConfig.apply') }}
         </button>
-        <button 
-          @click="resetConfig" 
+        <button
+          @click="resetConfig"
           class="reset-button"
           :disabled="!hasChanges || saving"
         >
@@ -176,7 +235,7 @@
 <script setup lang="ts">
 import { defineComponent, h, ref, computed, onMounted, type PropType } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { pluginConfigAPI, type PluginConfigResponse, type PluginConfig } from '@/api/modules/plugin-config';
+import { pluginConfigAPI, type PluginConfigResponse, type PluginConfig, type CasdoorConnectionParams, type CasdoorConnectionTestResult } from '@/api/modules/plugin-config';
 
 const { t } = useI18n();
 
@@ -235,15 +294,37 @@ const availableProviders = ref({
 const providerStatus = ref<any>({});
 const configSource = ref('');
 
+// ── Casdoor 参数面（★ 1014 配套）──────────────────────────────────────
+const maskedSecret = '******';
+const casdoorForm = ref<CasdoorConnectionParams>({});
+const casdoorSnapshot = ref<string>(''); // 加载时的参数序列化快照（hasChanges 用）
+const testing = ref(false);
+const testResult = ref<CasdoorConnectionTestResult | null>(null);
+
+// casdoor 在任一 provider 选择里出现 ⇒ 参数面可见。
+const casdoorVisible = computed(() => {
+  const c = configForm.value;
+  return c.auth_provider === 'casdoor' || c.user_manager === 'casdoor' ||
+    c.tenant_manager === 'casdoor' || c.approval_provider === 'casdoor';
+});
+
+const casdoorSecretPlaceholder = computed(() =>
+  casdoorForm.value.client_secret ? maskedSecret : '',
+);
+
+const serializeCasdoor = (p: CasdoorConnectionParams | undefined) =>
+  JSON.stringify(p ?? {});
+
 // Computed
 const hasChanges = computed(() => {
   if (!currentConfig.value) return false;
-  return (
+  const selectionChanged =
     configForm.value.auth_provider !== currentConfig.value.auth_provider ||
     configForm.value.user_manager !== currentConfig.value.user_manager ||
     configForm.value.tenant_manager !== currentConfig.value.tenant_manager ||
-    configForm.value.approval_provider !== currentConfig.value.approval_provider
-  );
+    configForm.value.approval_provider !== currentConfig.value.approval_provider;
+  const paramsChanged = casdoorVisible.value && serializeCasdoor(casdoorForm.value) !== casdoorSnapshot.value;
+  return selectionChanged || paramsChanged;
 });
 
 const configSourceText = computed(() => {
@@ -258,15 +339,20 @@ const loadConfig = async () => {
   try {
     loading.value = true;
     error.value = '';
-    
+
     const response = await pluginConfigAPI.getConfig();
-    
+
     currentConfig.value = response.current;
     configForm.value = { ...response.current };
     availableProviders.value = response.available;
     providerStatus.value = response.status;
     configSource.value = response.source;
-    
+
+    // ★ 1014 配套：参数面加载（未配置过 ⇒ 空表单）
+    casdoorForm.value = { ...(response.casdoor_params ?? {}) };
+    casdoorSnapshot.value = serializeCasdoor(response.casdoor_params);
+    testResult.value = null;
+
   } catch (err: any) {
     error.value = err.message || t('plugin.providerConfig.loadFailed');
   } finally {
@@ -276,24 +362,32 @@ const loadConfig = async () => {
 
 const applyConfig = async () => {
   if (!hasChanges.value) return;
-  
+
   try {
     saving.value = true;
     successMessage.value = '';
     error.value = '';
-    
-    const response = await pluginConfigAPI.updateConfig(configForm.value);
-    
+
+    // ★ 1014 配套：casdoor 可见时把参数段一并提交（masked secret = 服务端
+    // 「保持现状」语义，原样回传安全）。
+    const payload = { ...configForm.value } as typeof configForm.value & { casdoor_params?: CasdoorConnectionParams };
+    if (casdoorVisible.value) {
+      payload.casdoor_params = { ...casdoorForm.value };
+    }
+
+    const response = await pluginConfigAPI.updateConfig(payload);
+
     if (response.success) {
       currentConfig.value = { ...configForm.value };
+      casdoorSnapshot.value = serializeCasdoor(casdoorForm.value);
       successMessage.value = response.message;
-      
+
       // Auto-hide success message after 5 seconds
       setTimeout(() => {
         successMessage.value = '';
       }, 5000);
     }
-    
+
   } catch (err: any) {
     error.value = err.message || t('plugin.providerConfig.updateFailed');
   } finally {
@@ -305,8 +399,24 @@ const resetConfig = () => {
   if (currentConfig.value) {
     configForm.value = { ...currentConfig.value };
   }
+  casdoorForm.value = { ...(casdoorSnapshot.value ? JSON.parse(casdoorSnapshot.value) : {}) };
+  testResult.value = null;
   successMessage.value = '';
   error.value = '';
+};
+
+// ★ B 桶：三态连接测试（无副作用探针；表单当前值优先，空字段回落服务端）
+const testConnection = async () => {
+  try {
+    testing.value = true;
+    testResult.value = null;
+    error.value = '';
+    testResult.value = await pluginConfigAPI.testCasdoorConnection({ ...casdoorForm.value });
+  } catch (err: any) {
+    error.value = err.message || t('plugin.providerConfig.testFailed');
+  } finally {
+    testing.value = false;
+  }
 };
 
 const getProviderStatus = (providerType: string) => {
@@ -518,5 +628,142 @@ onMounted(() => {
 
 .warning-box li {
   margin-bottom: 4px;
+}
+
+/* ── Casdoor 参数面（★ 1014 配套）────────────────────────────── */
+.casdoor-params-section {
+  background: white;
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+  padding: 20px;
+  margin-bottom: 24px;
+}
+
+.section-header h2 {
+  font-size: 18px;
+  font-weight: 600;
+  color: #1a1a1a;
+  margin: 0 0 4px 0;
+}
+
+.section-subtitle {
+  font-size: 13px;
+  color: #666;
+  margin: 0 0 16px 0;
+}
+
+.casdoor-params-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.param-field {
+  display: flex;
+  flex-direction: column;
+}
+
+.param-field-wide {
+  grid-column: 1 / -1;
+}
+
+.param-field label {
+  font-size: 13px;
+  font-weight: 500;
+  color: #333;
+  margin-bottom: 6px;
+}
+
+.param-input {
+  padding: 8px 12px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 14px;
+  font-family: inherit;
+}
+
+.param-textarea {
+  resize: vertical;
+  font-family: monospace;
+  font-size: 12px;
+}
+
+.param-hint {
+  font-size: 12px;
+  color: #999;
+  margin-top: 4px;
+}
+
+.checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.casdoor-actions {
+  margin-top: 16px;
+  display: flex;
+  gap: 12px;
+}
+
+.test-button {
+  padding: 8px 24px;
+  background: #27ae60;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.test-button:hover:not(:disabled) {
+  background: #219a52;
+}
+
+.test-button:disabled {
+  background: #ccc;
+  cursor: not-allowed;
+}
+
+.test-result-box {
+  display: flex;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 8px;
+  margin-top: 16px;
+}
+
+.test-result-box.test-ok {
+  background: #d4edda;
+  border: 1px solid #28a745;
+}
+
+.test-result-box.test-auth_failed {
+  background: #f8d7da;
+  border: 1px solid #dc3545;
+}
+
+.test-result-box.test-unreachable {
+  background: #fff3cd;
+  border: 1px solid #ffc107;
+}
+
+.test-result-icon {
+  font-size: 20px;
+  font-weight: bold;
+}
+
+.test-detail {
+  margin: 4px 0;
+  font-size: 13px;
+  color: #333;
+}
+
+.test-meta {
+  font-size: 12px;
+  color: #666;
 }
 </style>
