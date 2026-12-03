@@ -485,6 +485,11 @@ func (api *AdminAPI) GetWindowQuotaUsage(ctx context.Context, tenantID, window s
 	if api.configLoader != nil {
 		cfg, err := api.configLoader.LoadByTenantID(ctx, tenantID)
 		if err == nil && cfg != nil {
+			// ★ PAYG 模式不适用窗口限额（窗口是 token_plan 的配额语义）
+			// ⇒ 返回友好错误而非 used=0 误导运营「以为没超实际是不适用」。
+			if cfg.BillingMode == ModePayAsYouGo {
+				return nil, fmt.Errorf("window quotas not applicable to billing_mode=%s (only token_plan supports window quotas)", cfg.BillingMode)
+			}
 			wcfg, perr := ParseWindowQuotas(cfg.EngineConfig)
 			if perr != nil {
 				return nil, fmt.Errorf("parse window_quotas: %w", perr)
