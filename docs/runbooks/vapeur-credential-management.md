@@ -256,7 +256,7 @@ DEL llmgw:protocol:unsupported:*
 
 - [协议自适应设计](../handoff/HANDOFF-claude-sonnet-5-5-fix-audit.md)
 - [告警规则配置](claude-sonnet-5-5-alerts.yml)
-- [Metrics增强方案](protocol-adaptive-metrics-enhancement.go)
+- [Metrics增强方案](../monitoring/protocol-adaptive-metrics-enhancement.go.example)
 - [部署后验证报告](本文件)
 
 ---

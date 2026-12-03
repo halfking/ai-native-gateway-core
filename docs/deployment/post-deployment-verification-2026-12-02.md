@@ -115,7 +115,7 @@ llmgw_node_probe_audit_persist_failed_total
 
 #### 未来增强方案（需代码变更+部署）
 3. **协议回退Metrics增强方案**  
-   位置: `docs/monitoring/protocol-adaptive-metrics-enhancement.go`  
+   位置: `docs/monitoring/protocol-adaptive-metrics-enhancement.go.example`
    内容:
    - `llmgw_protocol_adaptive_negative_memory_hit_total`: 协议回退计数
    - `llmgw_protocol_adaptive_resolution_total`: 协议解析决策
@@ -167,7 +167,7 @@ mv HANDOFF-claude-sonnet-5-5-fix-audit.md docs/handoff/
 ### 文档位置
 - ✅ `docs/handoff/HANDOFF-claude-sonnet-5-5-fix-audit.md` (13KB)
 - ✅ `docs/monitoring/claude-sonnet-5-5-alerts.yml` (告警规则)
-- ✅ `docs/monitoring/protocol-adaptive-metrics-enhancement.go` (增强方案)
+- ✅ `docs/monitoring/protocol-adaptive-metrics-enhancement.go.example` (增强方案)
 - ✅ `docs/runbooks/vapeur-credential-management.md` (运维指南)
 
 ### AGENTS.md更新
@@ -255,7 +255,7 @@ ssh 211 'docker exec wm-acc-chain-redis redis-cli -n 5 \
 ### 相关文档
 - [HANDOFF文档](../handoff/HANDOFF-claude-sonnet-5-5-fix-audit.md)
 - [告警规则](claude-sonnet-5-5-alerts.yml)
-- [Metrics增强方案](protocol-adaptive-metrics-enhancement.go)
+- [Metrics增强方案](../monitoring/protocol-adaptive-metrics-enhancement.go.example)
 - [vapeur管理指南](../runbooks/vapeur-credential-management.md)
 
 ---
