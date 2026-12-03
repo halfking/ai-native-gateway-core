@@ -2,7 +2,6 @@ package admin
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -437,29 +436,27 @@ func (h *Handler) handleUpdateSetting(w http.ResponseWriter, r *http.Request, ke
 	}
 
 	// Get old value for audit
-	var oldValue string
+	var oldValue []byte
 	err = h.db.QueryRow(ctx, `
 		SELECT value FROM settings_kv WHERE key = $1
 	`, key).Scan(&oldValue)
-	if err != nil && err != sql.ErrNoRows {
+	if err != nil && err.Error() != "no rows in result set" {
 		writeError(w, http.StatusInternalServerError, "failed to query old value")
 		return
 	}
 
-	// Upsert setting
-	_, err = h.db.Exec(ctx, `
-		INSERT INTO settings_kv (key, value, updated_at)
-		VALUES ($1, $2, NOW())
-		ON CONFLICT (key) DO UPDATE SET
-			value = EXCLUDED.value,
-			updated_at = EXCLUDED.updated_at
-	`, key, string(valueJSON))
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to save setting")
-		return
+	// Determine value_type based on the value
+	valueType := "string"
+	switch body.Value.(type) {
+	case bool:
+		valueType = "boolean"
+	case float64:
+		valueType = "number"
+	case map[string]interface{}, []interface{}:
+		valueType = "object"
 	}
 
-	// Log audit entry
+	// Get operator info
 	operatorUser := "(system)"
 	if u := ctx.Value("user"); u != nil {
 		if user, ok := u.(string); ok {
@@ -467,10 +464,34 @@ func (h *Handler) handleUpdateSetting(w http.ResponseWriter, r *http.Request, ke
 		}
 	}
 
+	// Upsert setting (adapt to existing table schema)
+	_, err = h.db.Exec(ctx, `
+		INSERT INTO settings_kv (key, value, value_type, scope, category, updated_at, updated_by)
+		VALUES ($1, $2, $3, 'platform', 'system', NOW(), $4)
+		ON CONFLICT (key) DO UPDATE SET
+			value = EXCLUDED.value,
+			value_type = EXCLUDED.value_type,
+			updated_at = EXCLUDED.updated_at,
+			updated_by = EXCLUDED.updated_by,
+			prev_value = settings_kv.value,
+			prev_updated_at = settings_kv.updated_at
+	`, key, valueJSON, valueType, operatorUser)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to save setting: "+err.Error())
+		return
+	}
+
+	// Get client IP
+	clientIP := r.RemoteAddr
+	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+		clientIP = forwarded
+	}
+
+	// Log audit entry (adapt to existing table schema)
 	_, _ = h.db.Exec(ctx, `
-		INSERT INTO settings_audit (setting_key, action, old_value, new_value, operator_user, created_at)
-		VALUES ($1, 'update', $2, $3, $4, NOW())
-	`, key, oldValue, string(valueJSON), operatorUser)
+		INSERT INTO settings_audit (setting_key, action, old_value, new_value, operator_user, operator_role, client_ip, created_at)
+		VALUES ($1, 'update', $2, $3, $4, 'admin', $5, NOW())
+	`, key, oldValue, valueJSON, operatorUser, clientIP)
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
