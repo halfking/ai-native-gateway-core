@@ -1199,3 +1199,58 @@ return (j && typeof j.error === 'string') ? j.error :
 守卫行为正确（登记表与代码一致），但**文件头注释描述的「待裁决 85」已过时**，会让读者误以为缺陷仍存在。未修改（属他人守卫包，且可能是刻意保留的历史记录）。
 
 **待确认项 #13**：是否更新 `healthstateguard` 文件头注释，把「待裁决 85」标为已修复（`diagnostics_routing.go:424`）。
+
+---
+
+## 前端状态管理与数据流扫描（2026-12-04 08:5x）
+
+### ✅ 整体健康
+
+**规模**：369 个 Vue 组件 + 1,521 个 TS 文件 = **403,015 行**。
+
+**目录按业务领域组织**（不是扁平）：`components/` 有 19 个子目录（reconciliation / ui / live-stage-tree / chat / board / shell / credential-monitor / live-topology / plugin / admin / lifecycle / detail / model / routing / turns / probe / help / analytics / session）；`views/` 有 13 个（tenant / provider-detail / bootstrap / admin / lifecycle / management / operations / data-lifecycle / ops / errors / probe / analytics）。
+
+**状态管理职责清晰**（无第三方库，用 Vue 3 `reactive` + composables）：
+
+| Store | 行数 | 职责 |
+|---|---|---|
+| `src/store.ts` | 335 | 认证 / 凭据 / locale |
+| `src/composables/liveStreamStore.ts` | 2,026 | 实时流 |
+| `src/composables/probeStreamStore.ts` | 225 | 探测流 |
+
+**设计系统有护栏**：`src/design/` 9 个 token 模块（actionDensity / aiSmells / elevation / motion / primaryClarity / primaryFocus / semanticColor / spacingScale / typeScale）+ 5 个守卫测试（`baseline-ratchet` / `color-audit-scan` / `style.token-resolution` / `theme.dark-skin` / `theme.logoAssets`）。
+
+### 🟡 唯一异味：globalThis 回调打破模块循环依赖
+
+`store.ts` 与 `api-autoroute.ts` 互相依赖（api-autoroute 已 import store），反向用 `globalThis` 注册同步回调绕过：
+
+- `api-autoroute.ts:59` 注册 `__llmgwRelayCacheInvalidator`
+- `liveStreamStore.ts:1861` 注册 `__llmgwLiveStreamIdentityInvalidator`
+- `store.ts:18,26` 在每次认证状态变更时调用
+
+`store.ts` 头部注释说明了原因（避免模块加载期循环）。**是有意的 workaround**，但用全局变量绕过模块系统属架构异味。彻底解法（事件总线 / 依赖注入）需架构决策，未改。
+
+### ⚠️ 我的启发式又误判一次（自我纠错）
+
+先看 `ls web/src/components | head -30` 全是文件，据此判「205 个组件扁平堆放」。实测 `find -maxdepth 1 -type d` 显示 **19 个子目录**，按业务领域组织。
+
+**教训**：`ls | head` 会隐藏子目录，判定目录组织必须用 `find -type d`。这与本轮守卫盘点「命名启发式不可靠」是同一类错误。
+
+---
+
+## 服务端非结构化日志盘点（2026-12-04 08:5x）
+
+服务端（domains/admin/bg/internal）共 **34 处** `log.Printf` / `log.Println`：
+
+| 位置 | 处数 | 判定 |
+|---|---|---|
+| `internal/logging/bleve_fanout.go` | 7 | ✅ **有意**：注释明写「logged to stderr (**NOT to slog, since slog itself is the pipeline we're protecting**)」——避免自引用递归 |
+| `internal/handlers/pluginapi/example/integration.go` | 4 | 示例代码，非生产路径 |
+| `internal/observability/tracer.go` | 4 | 🟡 理由**未文档化**（与 bleve_fanout 不同，注释没写为何不用 slog） |
+| `bg/freequotareset/worker.go` | 5 | 无理由说明 |
+| `bg/freequotacleanup/worker.go` | 6 | 无理由说明 |
+| `internal/metricsstore/processor.go` | 8 | 无理由说明 |
+
+**未改**：把 `log.Printf("[FreeQuotaReset] tenant=%s error: %v", tenant, err)` 改成 `slog.Error(..., "tenant", tenant, "error", err)` 会**改变日志格式**——若运维侧用正则提取 `[FreeQuotaReset]` 前缀或 `tenant=` 字段，改动会破坏解析。属运维契约变更。
+
+**可做的低风险部分**：给 `internal/observability/tracer.go` 补上「为什么用 log 而非 slog」的注释（与 `bleve_fanout.go` 对齐）——消除「看起来像疏漏」的不确定性。未做（属他人改动面）。
