@@ -23,7 +23,7 @@
 //   - Cross-instance coordination is a token-bucket: every RefreshInterval
 //     tick is one "token", and exactly one gateway instance should redeem
 //     it. Two lock backends implement that mutual exclusion:
-//     1. Redis (preferred) — admin/distlock SETNX-with-TTL leader
+//     1. Redis (preferred) — internal/distlock SETNX-with-TTL leader
 //     election (2026-09-01). Works across any number of instances
 //     without touching Postgres, and self-heals if a leader dies
 //     mid-refresh (TTL expiry, no manual unlock needed).
