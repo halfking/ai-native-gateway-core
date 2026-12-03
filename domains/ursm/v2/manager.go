@@ -349,6 +349,8 @@ type CandidateSeed struct {
 	BillingMode  string
 	Trust        float64
 	BaseURLMs    int
+
+	DynamicPriority *float64
 }
 
 // FilterAndScore resolves candidate seeds against the v2 store.
@@ -726,6 +728,9 @@ func scoreAndSort(views []api.NodeView, seeds []CandidateSeed, weights ScoringWe
 		}
 		successRate := safeSR5m(v.SR5m, v.Samples5m)
 		v.Score = weights.Price*price + weights.Latency*float64(lat) + weights.Stability*(1-successRate)*1000
+		if s.DynamicPriority != nil {
+			v.Score = *s.DynamicPriority
+		}
 	}
 	sort.SliceStable(views, func(i, j int) bool { return views[i].Score < views[j].Score })
 }

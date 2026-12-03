@@ -114,14 +114,16 @@ type ObservedPrice struct {
 	// information about.
 	CostAbsent bool
 
-	Input     *float64 `json:"input"`
-	Output    *float64 `json:"output"`
-	CacheRead *float64 `json:"cache_read"`
+	Input      *float64 `json:"input"`
+	Output     *float64 `json:"output"`
+	CacheRead  *float64 `json:"cache_read"`
+	CacheWrite *float64 `json:"cache_write,omitempty"`
 	// Conditional pricing: non-empty ⇒ refuse, do not flatten.
 	Tiers []Tier `json:"tiers"`
 	// ContextOver holds cost keys this tool does not model (e.g.
 	// context_over_200k). Any presence ⇒ refuse.
-	ContextOver map[string]json.RawMessage `json:"context_over_200k"`
+	ContextOver          map[string]json.RawMessage `json:"context_over_200k"`
+	ExtraPriceDimensions map[string]json.RawMessage `json:"extra_price_dimensions,omitempty"`
 }
 
 // Conditional explains, when set, why the price is not a single value.
@@ -129,6 +131,14 @@ func (p ObservedPrice) Conditional() string {
 	if n := len(p.Tiers); n > 0 {
 		return fmt.Sprintf("the source publishes %d conditional tier(s) (first condition: %s)",
 			n, p.Tiers[0].Condition())
+	}
+	if len(p.ExtraPriceDimensions) > 0 {
+		keys := make([]string, 0, len(p.ExtraPriceDimensions))
+		for key := range p.ExtraPriceDimensions {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		return "the source publishes additional or invalid rate dimensions (" + strings.Join(keys, ", ") + ")"
 	}
 	if len(p.ContextOver) > 0 {
 		keys := make([]string, 0, len(p.ContextOver))
@@ -228,9 +238,11 @@ type Line struct {
 	Accepted bool   `json:"accepted"`
 	Reason   string `json:"reason,omitempty"`
 
-	UnitPriceInPer1M    *float64 `json:"unit_price_in_per_1m,omitempty"`
-	UnitPriceOutPer1M   *float64 `json:"unit_price_out_per_1m,omitempty"`
-	CacheReadPricePer1M *float64 `json:"cache_read_price_per_1m,omitempty"`
+	UnitPriceInPer1M     *float64                   `json:"unit_price_in_per_1m,omitempty"`
+	UnitPriceOutPer1M    *float64                   `json:"unit_price_out_per_1m,omitempty"`
+	CacheReadPricePer1M  *float64                   `json:"cache_read_price_per_1m,omitempty"`
+	CacheWritePricePer1M *float64                   `json:"cache_write_price_per_1m,omitempty"`
+	ExtraPriceDimensions map[string]json.RawMessage `json:"extra_price_dimensions,omitempty"`
 
 	// Detail is the per-line evidence: what exactly the source said (or did
 	// not say) about THIS row. It is what turns a family key into something
@@ -278,6 +290,10 @@ func Resolve(offers []Offer, obs Observation, fetchedAt, currency string) Draft 
 		FamilyCounts: map[string]int{},
 		FamilyWhy:    map[string]string{},
 	}
+	officialOpenRouter := isOpenRouterPriceSource(obs.SourceURL)
+	if officialOpenRouter {
+		d.CurrencyNote = "OpenRouter publishes USD rates. Token rates are converted to USD per million tokens. Additional price dimensions retain the source units."
+	}
 	for k, f := range families {
 		d.FamilyWhy[k] = f.Why
 	}
@@ -312,6 +328,12 @@ func Resolve(offers []Offer, obs Observation, fetchedAt, currency string) Draft 
 		// the price would silently under-charge the long-context traffic.
 		if why := p.Conditional(); why != "" {
 			d.reject(o, "price_is_conditional", why)
+			if officialOpenRouter {
+				row := &d.Rejected[len(d.Rejected)-1]
+				row.UnitPriceInPer1M, row.UnitPriceOutPer1M = p.Input, p.Output
+				row.CacheReadPricePer1M, row.CacheWritePricePer1M = p.CacheRead, p.CacheWrite
+				row.ExtraPriceDimensions = p.ExtraPriceDimensions
+			}
 			continue
 		}
 		// Listed under the provider, but the source publishes no price list
@@ -325,14 +347,19 @@ func Resolve(offers []Offer, obs Observation, fetchedAt, currency string) Draft 
 			d.reject(o, fam, detail)
 			continue
 		}
+		if officialOpenRouter && (p.Input == nil || p.Output == nil) {
+			d.reject(o, "no_price_published", "OpenRouter did not publish both input and output price")
+			continue
+		}
 		d.Accepted = append(d.Accepted, Line{
-			OfferID:             o.OfferID,
-			Provider:            o.Provider,
-			Model:               o.Model,
-			Accepted:            true,
-			UnitPriceInPer1M:    p.Input,
-			UnitPriceOutPer1M:   p.Output,
-			CacheReadPricePer1M: p.CacheRead,
+			OfferID:              o.OfferID,
+			Provider:             o.Provider,
+			Model:                o.Model,
+			Accepted:             true,
+			UnitPriceInPer1M:     p.Input,
+			UnitPriceOutPer1M:    p.Output,
+			CacheReadPricePer1M:  p.CacheRead,
+			CacheWritePricePer1M: p.CacheWrite,
 		})
 	}
 
@@ -444,6 +471,10 @@ func main() {
 
 	if err := validateFlags(*offersFile, *fetchedAt, *currency); err != nil {
 		fail("%v", err)
+	}
+
+	if isOpenRouterPriceSource(*source) && *currency != "USD" {
+		fail("OpenRouter API rates are denominated in USD")
 	}
 
 	offers, err := readOffers(*offersFile)
@@ -591,22 +622,25 @@ func writeImportCSV(path string, d Draft) error {
 	}
 	defer f.Close()
 	w := csv.NewWriter(f)
-	defer w.Flush()
-	if err := w.Write([]string{"offer_id", "unit_price_in_per_1m", "unit_price_out_per_1m",
-		"cache_read_price_per_1m", "currency"}); err != nil {
+	columns := []string{"offer_id", "unit_price_in_per_1m", "unit_price_out_per_1m", "cache_read_price_per_1m", "currency"}
+	officialOpenRouter := isOpenRouterPriceSource(d.SourceURL)
+	if officialOpenRouter {
+		columns = append(columns, "cache_write_price_per_1m")
+	}
+	if err := w.Write(columns); err != nil {
 		return err
 	}
 	for _, l := range d.Accepted {
-		if err := w.Write([]string{
-			strconv.FormatInt(l.OfferID, 10),
-			f64(l.UnitPriceInPer1M),
-			f64(l.UnitPriceOutPer1M),
-			f64(l.CacheReadPricePer1M),
-			d.Currency,
-		}); err != nil {
+		record := []string{strconv.FormatInt(l.OfferID, 10), f64(l.UnitPriceInPer1M),
+			f64(l.UnitPriceOutPer1M), f64(l.CacheReadPricePer1M), d.Currency}
+		if officialOpenRouter {
+			record = append(record, f64(l.CacheWritePricePer1M))
+		}
+		if err := w.Write(record); err != nil {
 			return err
 		}
 	}
+	w.Flush()
 	return w.Error()
 }
 
@@ -635,6 +669,12 @@ func fetchObservation(url string) (Observation, error) {
 			lastErr = fmt.Errorf("status %s", resp.Status)
 			time.Sleep(2 * time.Second)
 			continue
+		}
+		if isOpenRouterPriceSource(url) {
+			if !isOpenRouterPriceSource(resp.Request.URL.String()) {
+				return Observation{}, fmt.Errorf("OpenRouter model catalog redirected outside its official endpoint")
+			}
+			return parseOpenRouterObservation(body, resp.Request.URL.String())
 		}
 		obs, perr := parseObservation(body, url)
 		if perr != nil {

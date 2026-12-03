@@ -181,11 +181,17 @@ func calculateLoadScore(c provider.Candidate, r *Router, ctx context.Context, we
 			headroomPenalty*headroomWeight + // 高 headroom → 低惩罚 → 更易被选中
 			capacityPenalty*capacityWeight
 
+	if c.DynamicPriority != nil {
+		// The rolling formula already includes latency, success and cost.
+		composite -= latencyPenalty*weights.LatencyWeight + qualityScore*weights.QualityWeight
+		composite += *c.DynamicPriority * (weights.LatencyWeight + weights.QualityWeight + weights.CostWeight)
+	}
+
 	// M2 RT-2 (2026-08-15): optional cost/IQ dimensions from the shadow
 	// strategies enter the effective score. Guarded so the default (weights
 	// zero / off) hot path stays byte-identical to the pre-RT-2 composite.
 	var costPenalty, iqPenalty float64
-	if weights.CostWeight > 0 {
+	if weights.CostWeight > 0 && c.DynamicPriority == nil {
 		costPenalty = calculateCostPenalty(c)
 		composite += costPenalty * weights.CostWeight
 	}
@@ -920,7 +926,7 @@ func firstHopLotteryWeights(cands []provider.Candidate, r *Router) []int {
 	if stickyWired {
 		sum += wSticky + wRecency
 	}
-	if sum <= 0 && recoveryOff {
+	if sum <= 0 && recoveryOff && cands[0].DynamicPriority == nil {
 		return nil
 	}
 
@@ -970,7 +976,11 @@ func firstHopLotteryWeights(cands []provider.Candidate, r *Router) []int {
 		}
 		// ★ 2026-11-09：容量份额因子同在份额层直接乘（与 ramp 同层）——
 		//   它是「该桶能接多少」的容量事实，不是健康惩罚。
-		w := int(float64(c.Weight) * (1.0 - 0.9*p) * rampFactor * capacity[i])
+		priorityFactor := 1.0
+		if c.DynamicPriority != nil {
+			priorityFactor -= 0.9 * *c.DynamicPriority
+		}
+		w := int(float64(c.Weight) * (1.0 - 0.9*p) * rampFactor * capacity[i] * priorityFactor)
 		if w < 1 {
 			w = 1
 		}

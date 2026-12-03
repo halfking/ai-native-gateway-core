@@ -20,6 +20,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domains/ursm/v2/shadow"
 	"github.com/kaixuan/llm-gateway-go/domains/ursm/v2/statesource"
 	"github.com/kaixuan/llm-gateway-go/errorsx"
+	"github.com/kaixuan/llm-gateway-go/internal/routeeconomics"
 	met "github.com/kaixuan/llm-gateway-go/metrics" //nolint:depguard // routing credential observability (2026-08-23 hzx-2 audit)
 	"github.com/kaixuan/llm-gateway-go/provider"
 	"github.com/kaixuan/llm-gateway-go/settings"
@@ -116,6 +117,9 @@ func (w *ursmShadowWorker) stopAndWait() {
 type Router struct {
 	Sticky  *StickyCache
 	Limiter *credential.Limiter
+
+	// RecentHistory is installed before the router starts serving.
+	RecentHistory func(time.Time) *routeeconomics.Snapshot
 	// LiveLoad returns the current in-flight count for a credential-model
 	// pair. This is the authoritative signal for load-aware P2C selection —
 	// the Limiter's credential semaphore is intentionally bypassed by the
@@ -618,6 +622,7 @@ func (r *Router) planCandidates(
 
 	// Round 1: token_plan / code_plan / agent_plan / free — always before PAYG.
 	// Round 2: token (按量). Executor skips saturated round-1 creds and falls through.
+	available = r.attachRecentPriority(available)
 	round1, round2 := splitByBillingRound(available)
 	// 2026-09-19: 触发 sticky 会话滑窗的跨实例快照刷新（TTL 节流 + 单飞，
 	// 纯内存模式 no-op）。放在可用性过滤之后，只刷新真正会参与评分的凭据。
@@ -895,7 +900,7 @@ func candidateSeed(c provider.Candidate, tenant, canonical string) ursmv2.Candid
 		ProviderID: c.ProviderID, CredentialID: c.CredentialID, RawModel: c.BindingRawModel(),
 		Canonical: firstNonEmpty(c.StandardizedName, canonical), TenantID: tenant,
 		PriceIn: derefPrice(c.PriceInPer1M), PriceOut: derefPrice(c.PriceOutPer1M),
-		BillingMode: c.BillingMode, BaseURLMs: c.P50LatencyMs,
+		BillingMode: c.BillingMode, BaseURLMs: c.P50LatencyMs, DynamicPriority: c.DynamicPriority,
 	}
 }
 
@@ -955,12 +960,7 @@ func (r *Router) planWithURSMv2Context(fallback []provider.Candidate, requestCtx
 	for _, c := range fallback {
 		key := seedLookupKey(c.ProviderID, c.CredentialID, c.BindingRawModel())
 		lookup[key] = c
-		seeds = append(seeds, ursmv2.CandidateSeed{
-			ProviderID: c.ProviderID, CredentialID: c.CredentialID, RawModel: c.BindingRawModel(),
-			Canonical: firstNonEmpty(c.StandardizedName, canonical), TenantID: tenant,
-			PriceIn: derefPrice(c.PriceInPer1M), PriceOut: derefPrice(c.PriceOutPer1M),
-			BillingMode: c.BillingMode, BaseURLMs: c.P50LatencyMs,
-		})
+		seeds = append(seeds, candidateSeed(c, tenant, canonical))
 	}
 	ctx, cancel := context.WithTimeout(requestCtx, 50*time.Millisecond)
 	defer cancel()
