@@ -254,6 +254,11 @@ func (s *Service) deductTenantWalletInTx(
 	credits int64,
 	detail []byte,
 ) (deducted int64, err error) {
+	// 0. 处理 nil detail：credit_ledger.detail 是 jsonb NOT NULL，nil 需转为 '{}'
+	if detail == nil {
+		detail = []byte("{}")
+	}
+
 	// 1. 确保钱包存在
 	if err := s.ensureWallet(ctx, tx, tenantID); err != nil {
 		return 0, err
