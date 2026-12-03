@@ -194,6 +194,15 @@ func lowerRealSymbolsInLine(repo *lineanchorguard.Repo, line string) []string {
 	// ⇒ ★ ⇒ **⇒ 而【那也解释了【为什么【R6 实测 0 处】——★ 它挑不出【正确的】候选】** ★★ ★
 	bases := map[string]bool{}
 	for _, m := range lowerRefRe.FindAllStringSubmatch(line, -1) {
+		// ★ ★★ **★★★ 而【为什么【要排除【路径的【每一段】】】★★★ ★★★：
+		//
+		// ★ ★★ **★ L319 轮实测：★ 而【只排除 basename 是不够的】——★ 因为【`admin` 是【目录段】、★
+		// ★ 而【它也是路径的一部分】、★ 而【它恰好是仓里的真符号名】】⇒ ★ ⇒ **⇒ 而【加反引号会【破坏路径
+		// ★   识别】】** ⇒ ★ ⇒ **⇒ 所以【必须【把路径的每一段】都排除】** ★★ ★
+		for _, seg := range strings.Split(m[1], "/") {
+			bases[seg] = true
+			bases[baseStemOf(seg)] = true
+		}
 		// ★ ★★ **★★★ 而【为什么【要去掉扩展名】】★★★ ★★★：
 		//
 		// ★ ★★ **★ 而【扫描器的 `baseStem` 就是【去扩展名】的】**（★ `handler.go` ⇒ `handler` ★）
