@@ -117,6 +117,9 @@ func PlatformSpecs() []*Spec {
 	// session_loop_guard.go 读方）——agent 宿主等待裁决期间整段上下文
 	// 固定节奏重发的空转循环：自动回退 + 超次数关闭。
 	out = append(out, LoopGuardSpecs()...)
+	// 2026-12-03: 认证体系配置（auth.mode / auth.casdoor.*）——
+	// 原生认证与 Casdoor 认证切换、配置持久化。
+	out = append(out, AuthSpecs()...)
 	return out
 }
 

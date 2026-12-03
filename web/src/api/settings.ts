@@ -115,3 +115,89 @@ export interface BasicConfigResp {
 export function getBasicConfig() {
   return req<BasicConfigResp>('GET', '/api/admin/basic-config')
 }
+
+// ── 环境变量展示（2026-12-03）──────────────────────────────────────────
+// GET /api/admin/env-vars：展示所有环境变量配置，敏感值已脱敏。
+
+export interface EnvVarItem {
+  key: string
+  value: string
+  category: string
+  description: string
+  sensitive: boolean
+  source: string
+}
+
+export interface EnvVarsResponse {
+  items: EnvVarItem[]
+  config_file_path: string
+  config_file_exists: boolean
+  collected_at: string
+}
+
+export function getEnvVars() {
+  return req<EnvVarsResponse>('GET', '/api/admin/env-vars')
+}
+
+// ── 认证配置管理（2026-12-03）────────────────────────────────────────
+// GET/PUT /api/admin/auth-config：认证体系配置（原生/Casdoor）。
+// POST /api/admin/auth-config/test：测试 Casdoor 连接。
+// POST /api/admin/auth-config/switch：切换认证模式。
+
+export interface NativeAuthStatus {
+  enabled: boolean
+  user_count: number
+}
+
+export interface CasdoorAuthConfig {
+  configured: boolean
+  endpoint: string
+  client_id: string
+  organization: string
+  application: string
+  test_status: 'untested' | 'testing' | 'success' | 'failed'
+  test_message: string
+  test_time?: string
+}
+
+export interface AuthConfigResponse {
+  mode: 'native' | 'casdoor'
+  native: NativeAuthStatus
+  casdoor: CasdoorAuthConfig
+}
+
+export interface CasdoorTestConfig {
+  endpoint: string
+  client_id: string
+  client_secret: string
+  organization: string
+  application: string
+}
+
+export interface CasdoorTestResponse {
+  success: boolean
+  message: string
+  details?: Record<string, any>
+}
+
+export function getAuthConfig() {
+  return req<AuthConfigResponse>('GET', '/api/admin/auth-config')
+}
+
+export function updateAuthConfig(body: { casdoor: CasdoorTestConfig }) {
+  return req<{ status: string; message: string }>('PUT', '/api/admin/auth-config', body)
+}
+
+export function testAuthConfig(body: { config: CasdoorTestConfig }) {
+  return req<CasdoorTestResponse>('POST', '/api/admin/auth-config/test', body)
+}
+
+export function switchAuthMode(body: { mode: 'native' | 'casdoor'; confirm_token: string }) {
+  return req<{
+    success: boolean
+    old_mode: string
+    new_mode: string
+    effective_at: string
+    note: string
+  }>('POST', '/api/admin/auth-config/switch', body)
+}

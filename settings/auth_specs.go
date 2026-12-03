@@ -1,0 +1,101 @@
+package settings
+
+// AuthSpecs returns authentication-related platform configuration specs.
+func AuthSpecs() []*Spec {
+	return []*Spec{
+		{
+			Key:         "auth.mode",
+			EnvName:     "LLM_GATEWAY_AUTH_MODE",
+			Type:        TypeString,
+			Scope:       ScopePlatform,
+			Category:    "authentication",
+			Default:     "native",
+			Options:     []string{"native", "casdoor"},
+			Description: "认证模式：native=原生认证（本地用户表），casdoor=Casdoor统一认证",
+			DangerLevel: Dangerous, // 切换认证模式是高危操作
+			HotReload:   false,     // 需要重启生效
+		},
+		{
+			Key:         "auth.casdoor.endpoint",
+			Type:        TypeString,
+			Scope:       ScopePlatform,
+			Category:    "authentication",
+			Default:     "",
+			Description: "Casdoor 服务端点地址（如 https://casdoor.example.com）",
+			DangerLevel: Warning,
+			HotReload:   false,
+		},
+		{
+			Key:         "auth.casdoor.client_id",
+			Type:        TypeString,
+			Scope:       ScopePlatform,
+			Category:    "authentication",
+			Default:     "",
+			Description: "Casdoor 应用客户端 ID",
+			DangerLevel: Warning,
+			HotReload:   false,
+		},
+		{
+			Key:         "auth.casdoor.client_secret",
+			Type:        TypeString,
+			Scope:       ScopePlatform,
+			Category:    "authentication",
+			Default:     "",
+			Description: "Casdoor 应用客户端密钥（加密存储）",
+			DangerLevel: Dangerous,
+			HotReload:   false,
+			Observability: "masked", // 读取时自动脱敏
+		},
+		{
+			Key:         "auth.casdoor.organization",
+			Type:        TypeString,
+			Scope:       ScopePlatform,
+			Category:    "authentication",
+			Default:     "",
+			Description: "Casdoor 组织名称",
+			DangerLevel: Warning,
+			HotReload:   false,
+		},
+		{
+			Key:         "auth.casdoor.application",
+			Type:        TypeString,
+			Scope:       ScopePlatform,
+			Category:    "authentication",
+			Default:     "",
+			Description: "Casdoor 应用名称",
+			DangerLevel: Warning,
+			HotReload:   false,
+		},
+		{
+			Key:         "auth.casdoor.test_status",
+			Type:        TypeString,
+			Scope:       ScopePlatform,
+			Category:    "authentication",
+			Default:     "untested",
+			Options:     []string{"untested", "testing", "success", "failed"},
+			Description: "Casdoor 连接测试状态",
+			DangerLevel: Safe,
+			HotReload:   true,
+		},
+		{
+			Key:         "auth.casdoor.test_message",
+			Type:        TypeString,
+			Scope:       ScopePlatform,
+			Category:    "authentication",
+			Default:     "",
+			Description: "Casdoor 测试结果消息",
+			DangerLevel: Safe,
+			HotReload:   true,
+		},
+		{
+			Key:         "auth.casdoor.test_time",
+			Type:        TypeString,
+			Scope:       ScopePlatform,
+			Category:    "authentication",
+			Default:     "",
+			Description: "Casdoor 最后测试时间（ISO8601 格式）",
+			DangerLevel: Safe,
+			HotReload:   true,
+		},
+	}
+}
