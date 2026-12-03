@@ -126,7 +126,7 @@ export function bodyCacheEvictionsArePlausible(s: BodyCacheStats): boolean {
   return s.evictions <= s.hits + s.misses
 }
 
-// ── files（`admin/log_management.go:293-315`）────────────────────────
+// ── files（`admin/log_management.go:293-315 `handleLogFiles``）────────────────────────
 
 /** 抄自 `logging.LogFileInfo`（`internal/logging/logging.go:399-406`）。 */
 export interface LogFileInfo {
@@ -161,7 +161,7 @@ export function logsAdminPath(sub: string): string {
   return `/api/admin/logs/${sub}`
 }
 
-// ── stats（`admin/log_management.go:320-368`）─────────────────────────
+// ── stats（`admin/log_management.go:320-368 `oldest``）─────────────────────────
 
 /** 抄自 `LogStatsResponse`（`admin/log_management.go:65-76`）。10 个键**全部恒存在**。 */
 export interface LogStats {

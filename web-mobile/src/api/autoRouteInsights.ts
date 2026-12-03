@@ -44,7 +44,7 @@ import { req, type RequestOptions } from './client'
 //     把它渲染成「0 个候选被阻断」，就是在编造一个我们并不知道的结论。
 //     见下方 `blockedIsInconclusive`。
 //
-// (5) ★ **funnel 有 2 分钟服务端缓存**（admin/funnel_cache.go:21-24，key = scope|model|window）。
+// (5) ★ **funnel 有 2 分钟服务端缓存**（admin/funnel_cache.go:21-24 `globalFunnelCache`，key = scope|model|window）。
 //     用户改完覆盖规则立刻回来刷新，会看到**没变化**的旧数。
 //     UI 必须自曝「数据最多滞后 2 分钟」，否则用户会认定「写入没生效」并重复提交。
 

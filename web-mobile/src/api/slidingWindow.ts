@@ -15,9 +15,9 @@ import { req, type RequestOptions } from './client'
  * ★★ **行号订正（2026-10-14，第一百一十五批 → 2026-10-26 行号漂移轮）**：
  *   挂载点原先写 `:1453`，再写 `:1475`，**均已过期**（现 `:1528`）。
  *   ⇒ 行号只是**定位提示**，判据不得依赖它。
- * - **实现**：`admin/credential_monitor.go:753-863`（handler）·
+ * - **实现**：`admin/credential_monitor.go:753-863 `handleSlidingWindow``（handler）·
  *   `admin/credential_monitor.go:890`（回退查询 `slidingWindowQuery`）·
- *   `credentialhealth/recorder.go:16-22`
+ *   `credentialhealth/recorder.go:16-22 `CallEntry``
  *   （`CallEntry`）· `credentialhealth/recorder.go:155-177`（`ComputeStats`）。
  * - **桌面调用方**：`web/src/api/credential-monitor.ts:149-168` —— `req<{…}>`
  *   直接强转，**不做任何校验** ⇒ 全部校验由本模块补上。
@@ -140,7 +140,7 @@ import { req, type RequestOptions } from './client'
  *
  * (13) ★★★★ **`CallEntry` 的 json tag 是缩写，与 Go 字段名完全不同**：
  *     `RequestID→rid`、`Timestamp→ts`、`Success→ok`、`LatencyMs→lat`、`ErrorKind→err`
- *     （`credentialhealth/recorder.go:16-22`）⇒ ★★★ **照 Go 字段名写客户端必然全错**。
+ *     （`credentialhealth/recorder.go:16-22 `CallEntry``）⇒ ★★★ **照 Go 字段名写客户端必然全错**。
  *     - `rid` 是**恒在键但可能为空串**（`COALESCE(request_id,'')`，`:892`）
  *     - `ts` 是 **unix 毫秒**（`EXTRACT(EPOCH FROM ts)::bigint * 1000`）
  *     - `err` 是**唯一带 `omitempty`** 的键 ⇒ 成功条目里**键消失**

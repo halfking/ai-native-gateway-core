@@ -244,7 +244,7 @@ export const MAAS_MANUAL_KEYS = {
 /**
  * ★★★ **这一维**到底有没有在用自定义价。
  *
- * 复刻 `pick()` 的三条件（rates.go:97-101）：`manual && val != nil && *val > 0`。
+ * 复刻 `pick()` 的三条件（rates.go:97-101 `effectiveModelRates`）：`manual && val != nil && *val > 0`。
  * ⇒ ★ `manual_` 为 true **仍可能返回 false**（没存值 / 存的是 0 或负数）。
  * ⇒ 页面据此显示「已开手动但实际没生效」，而不是笼统的「手动/自动」。
  */
@@ -270,7 +270,7 @@ export function maasRowHasNoRateRecord(row: MaasModelRateRow): boolean {
 }
 
 /**
- * ★★ 全局输入基价的三段回落（rates.go:42-49）**在客户端复算一遍**，
+ * ★★ 全局输入基价的三段回落（rates.go:42-49 `globalEffective`）**在客户端复算一遍**，
  * 让页面能说出「这个 10000 是配置来的还是硬编码兜底的」。
  * 注意 `out` 只回落到 `baseIn`（两级），不回落 `base_credits_per_1m`。
  */
@@ -365,7 +365,7 @@ export function maasEffectiveSource(
 //       发 `limit=200` 得到的是 **20 条**，不是 200 也不是 100。
 //
 // (12) ★★★★ admin 侧传的是 `ListOrders(ctx, "", limit)` ⇒ **tenantID 为空**
-//     ⇒ 走 else 分支（maas/orders.go:241-252），**不按租户过滤**。
+//     ⇒ 走 else 分支（maas/orders.go:241-252 `GetOrder`），**不按租户过滤**。
 //     超级管理员看到的是**全部租户**的订单 —— 这是设计如此，不是泄漏。
 //
 // (13) ★★★★★ `payment_hint` / `stub_mode` 在**列表里恒不出现**。

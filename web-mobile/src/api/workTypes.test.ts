@@ -87,7 +87,7 @@ function del(obj: Record<string, unknown>, key: string): Record<string, unknown>
   return c
 }
 
-// ── 夹具：逐字照抄 `admin/work_types.go:502-528` 与 `01-schema.sql` ──
+// ── 夹具：逐字照抄 `admin/work_types.go:502-528 `handleSyncFromACC`` 与 `01-schema.sql` ──
 
 function routeOf(over: Partial<ModelRoute> = {}): ModelRoute {
   return {

@@ -12,7 +12,7 @@ import { req, type RequestOptions } from './client'
  *   ⇒ ★★ **admin 档**（`h.admin` = `AdminMiddleware`，`admin/handler.go:901`）
  *   ⇒ ★★★ **与批 93 的 `storage/config`（`:1137`，**superAdmin** 档）同前缀、
  *     相邻两行、两种档位** ⇒ 再次印证「不能按前缀推权限」。
- * - **实现**：`admin/storage_migration.go:401-421`（handler）· `:425-427`（分发入口）·
+ * - **实现**：`admin/storage_migration.go:401-421 `getStorageMigrationState``（handler）· `:425-427`（分发入口）·
  *   `:99-112`（`getMigration`）· `:48-64`（`migrationRun`）· `:40-45`（状态枚举）。
  * - **桌面调用方**：`web/src/api/tuning.ts:838-840` —— `req<MigrationStateResponse>`
  *   直接强转，**不做任何校验** ⇒ 全部校验由本模块补上。

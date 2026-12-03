@@ -16,7 +16,7 @@ import { req, type RequestOptions } from './client'
 //
 // (1) ★★★★ `status` 过滤**是假的**（`admin/pending_handlers.go:166-188`）。
 //     底层的 `pending.Store.ListStaleInProgress`
-//     （`pending/pending.go:311-372`）在 `:355` 有：
+//     （`pending/pending.go:311-372 `ListStaleInProgress``）在 `:355` 有：
 //         if r == nil || r.Status != StatusInProgress { continue }
 //     ⇒ 它**只**返回 `in_progress`。而 adapter 里
 //         `Status: "in_progress"`（`admin/pending_handlers.go:95`）是**写死的字面量**，

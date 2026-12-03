@@ -17,7 +17,7 @@ import { useAuthStore } from '@/stores/auth'
  *   ② `total` 取 **resp.count**（后端 COUNT(*) 命中总数，:140/:202）而不是
  *      `resp.events.length`。后者会让「已加载 X / 总计 Y」两数永远相同，
  *      看起来像「已全部加载」。
- *   ③ 权限：整段 superAdmin（admin/handler.go:924-925）⇒ 非 super_admin 不该看到处置入口。
+ *   ③ 权限：整段 superAdmin（admin/handler.go:924-925 `StickyCacheClearer`）⇒ 非 super_admin 不该看到处置入口。
  */
 
 vi.mock('@/hyper', async (importOriginal) => {

@@ -13,7 +13,7 @@ import { req, type RequestOptions } from './client'
  * ★ 本族最要紧的四件事（与桌面 topology.ts 文件头同口径）：
  * (1) ★★★★ `?window=5m|1h` 走 request_logs 直查（实时无滞后）；
  *     缺省 = 当天日桶（stats_usage_daily，rollup ≤1h 滞后）。
- *     ⚠️ 乱写的 window 被后端**静默落回 day**（topology_window_stats.go:32-36
+ *     ⚠️ 乱写的 window 被后端**静默落回 day**（topology_window_stats.go:32-36 `topologyWindowParam`
  *     「其余一律走 day 日桶路径」）——但响应的 `window` 字段回显实际口径，
  *     调用方应以回显为准显示，而不是自己记发了什么。
  * (2) ★★★★ `degraded: true` = 聚合表未迁移/未装配 —— **必须渲染成「统计不可用」**，

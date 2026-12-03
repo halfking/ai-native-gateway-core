@@ -5,7 +5,7 @@ import { req, type RequestOptions } from './client'
 //   GET  /api/admin/probe/cache-state             Redis 可用性缓存快照
 //
 // 鉴权：都在 `RegisterProbeDashboardRoutes(mux, wrapAdmin)`
-//（admin/probe_dashboard.go:1900-1909）⇒ **admin 档**，不设 requiresRole。
+//（admin/probe_dashboard.go:1900-1909 `RegisterProbeDashboardRoutes`）⇒ **admin 档**，不设 requiresRole。
 //
 // ─────────────────────────────────────────────────────────────────────────
 // ⚠️⚠️ 两个端点各有一个**静默截断**，而响应里**没有任何字段说「被截断了」**。

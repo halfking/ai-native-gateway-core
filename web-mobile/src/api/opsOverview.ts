@@ -7,7 +7,7 @@ import { req, type RequestOptions } from './client'
  *
  * - **注册**：`admin/handler.go:1144` `mux.HandleFunc("/api/admin/ops/overview", h.superAdmin(h.handleOpsOverview))`
  *   ⇒ **superAdmin 档**（`SuperAdminMiddleware` 逐字比 role ⇒ tenant_admin 后端**读不到**，403）。
- * ★★★★★★ 2026-10-21 行号订正 + **档位订正**：这一行原先写 `admin/handler.go:1134`
+ * ★★★★★★ 2026-10-21 行号订正 + **档位订正**：这一行原先写 `admin/handler.go:1134 `SetSensitiveWordEngine``
  *   `mux.HandleFunc("/api/admin/ops/overview", admin(h.handleOpsOverview))`（**漂 7 行**），
  *   且断言「**admin 档** ⇒ tenant_admin 后端能读」——**该结论已不成立**：
  *   批 158e（eb0aee4ec，2026-10-17）把注册处**降级**为 `h.superAdmin(...)`

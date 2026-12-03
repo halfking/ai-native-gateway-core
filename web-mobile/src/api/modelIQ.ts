@@ -30,7 +30,7 @@ import { req, type RequestOptions } from './client'
  *   }
  *   ```
  *   ⇒ 与批 113/114 的 `admin(...)` **形态相反**：那两条走 `AdminMiddleware`
- *     （`admin/auth.go:85-138`）**只认证不检 role**（`users.go:307-309` 注释自陈
+ *     （`admin/auth.go:85-138 `AdminMiddleware``）**只认证不检 role**（`users.go:307-309` 注释自陈
  *     是显式设计）⇒ 本仓才被迫推出 `requiresRole: 'admin'` 这一档。
  *     本族走 `SuperAdminMiddleware` ⇒ **`claims.Role` 逐字比对**，
  *     所以抽屉席设 `requiresRole: 'super_admin'` 就是**完整处置**，

@@ -45,13 +45,13 @@ import {
  *   admin/modules.go:21-34       `ModuleDefinition`（integration/dependencies 带 omitempty）
  *   admin/modules.go:55-61       `ModuleWithStatus`（blocked_reason 带 omitempty）
  *   admin/modules.go:628-648     `resolveModuleEnabled`：**五条**失败路径都返回 (true,"default")
- *   admin/modules.go:731-738     can_toggle_enabled = (blocked_reason == "")
+ *   admin/modules.go:731-738 `moduleStatusMap`     can_toggle_enabled = (blocked_reason == "")
  *   admin/modules.go:739-746     dependencies 的 enabled 只在第二轮被填上
- *   admin/modules.go:776-789     list ⇒ {items}，items 永不为 null
+ *   admin/modules.go:776-789 `handleModulesList`     list ⇒ {items}，items 永不为 null
  *   admin/modules.go:793-840     get ⇒ {module, config}；两处 continue **静默丢配置键**
- *   admin/modules.go:1136-1161   子树分派，其余一律 404 unknown modules endpoint
- *   admin/modules.go:1272-1285   /config 只有 feishu_bot，其余 **501**
- *   admin/modules.go:1169-1180   POST /test 对 feishu_bot **真发一条消息**（有副作用）
+ *   admin/modules.go:1136-1161 `handleModulesRouter`   子树分派，其余一律 404 unknown modules endpoint
+ *   admin/modules.go:1272-1285 `handleModulesConfig`   /config 只有 feishu_bot，其余 **501**
+ *   admin/modules.go:1169-1180 `handleModulesTest`   POST /test 对 feishu_bot **真发一条消息**（有副作用）
  *   settings/spec_modules.go     setting_key / config_keys 的来源
  */
 

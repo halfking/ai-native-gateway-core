@@ -52,7 +52,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/* ── 夹具：逐字照抄 admin/dashboard_board_aux.go:40-73 / :99-112 ─────── */
+/* ── 夹具：逐字照抄 admin/dashboard_board_aux.go:40-73 `checksLast10m` / :99-112 ─────── */
 
 /** 一切正常的 payload。`degraded` 恒发。 */
 const OPERATIONAL_OK = {

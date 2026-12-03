@@ -9,7 +9,7 @@
 //   journalSnapshotAPI := admin.NewJournalSnapshotAPI(journalSnapshotStore)
 //   journalSnapshotAPI.RegisterRoutes(mux, requestJourneyWrapAdmin)   // newWrapAdmin → AdminMiddleware
 //   ```
-//   ⇒ `admin/journal_handlers.go:30-35` ⇒ 抽屉席**不设** `requiresRole`
+//   ⇒ `admin/journal_handlers.go:30-35 `RegisterRoutes`` ⇒ 抽屉席**不设** `requiresRole`
 //     （tenant_admin 也够用 ⇒ **不得**进 `AppDrawer.spec.ts` 的 superAdmin 白名单）。
 //   ⚠️ 这与批 109/110/111 连续三批的 superAdmin 相反 ⇒ 别照抄那一套。
 //

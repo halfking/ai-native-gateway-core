@@ -3,7 +3,7 @@ import { req, type RequestOptions } from './client'
 // 脱敏规则四 GET + 草稿验证/事件复核 POST；h.admin 只认证，操作权限由 handler 再判断。
 // 权限依据：admin/sanitize_rules_handler.go:32-38；验证仅管理员，tenant_admin 有租户时可读/复核事件。
 // 验证依据：admin/sanitize_rules_handler.go:54-67、284-301；RE2/规则语义交给服务端 Compile。
-// 复核依据：admin/sanitize_rules_handler.go:201-238、284-301；tenant/reviewer 由服务端决定，禁止透传。
+// 复核依据：admin/sanitize_rules_handler.go:201-238 `listSanitizeRuleEvents`、284-301；tenant/reviewer 由服务端决定，禁止透传。
 // 发布/回滚依据：admin/sanitize_rules_handler.go:68-91、131-173、260-270；domains/sanitizerules/manager.go:164-199；仅 super_admin/admin_key。
 // publish: base_version>0、comment非空≤2000字节、review_event_ids正整数且≤100去重；rollback: target>0、comment非空≤2000字节。
 // 两种 Store 的列表均初始化为 []；Compile 拒绝 nil/empty rules，不能把坏响应伪装成空集。
@@ -290,7 +290,7 @@ export async function reviewSanitizeRuleEvent(
     || !oneOf(['confirmed_sensitive', 'false_positive', 'ignored'])(body.status)
     || !string(body.comment)) throw new Error('sanitizeRules.invalidReview')
   // Go len(comment) 计 UTF-8 字节而非 JS UTF-16 长度；空评论合法。
-  // domains/sanitizerules/events.go:32-39
+  // domains/sanitizerules/events.go:32-39 `validReview`
   const { status, comment } = body
   if (new TextEncoder().encode(comment).length > 2000) throw new Error('sanitizeRules.invalidReview')
   let value: unknown

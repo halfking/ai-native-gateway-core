@@ -6,7 +6,7 @@ import { req, type RequestOptions } from './client'
  * session-overview / session-trend / session-health / session-active /
  * module-stats / errors / performance
  *
- * 注册处 `admin/handler.go:1053-1061`，全部 `admin(...)` 档 ⇒
+ * 注册处 `admin/handler.go:1053-1061 `SetAutoHealOneShot``，全部 `admin(...)` 档 ⇒
  * **tenant_admin 可用**，与 auto-route 线的 `h.superAdmin` 相反。
  *
  * ## ★★★★★★ 这七条共用一个信封，且降级**长得和真零值一模一样**
@@ -145,7 +145,7 @@ export function dashboardDegradedWithoutMissingView(env: DashboardEnvelope<unkno
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * 查询参数（admin/dashboardapi/types.go:119-148，逐字照抄 ParseQueryParams）
+ * 查询参数（admin/dashboardapi/types.go:119-148 `ParseQueryParams`，逐字照抄 ParseQueryParams）
  * ═════════════════════════════════════════════════════════════════════════ */
 
 /** ★★ 全部越界都是**静默回落**，没有一条会 400。 */

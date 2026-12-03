@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // SelfCheckView — 系统自检面（2026-10-08，第一百零六批）。
 //
-// 五个 GET 端点，全部注册在 `admin/self_check_handlers.go:60-68` 的 `admin(...)`：
+// 五个 GET 端点，全部注册在 `admin/self_check_handlers.go:60-68 `RegisterRoutes`` 的 `admin(...)`：
 //   GET /api/self-check/runs                  （:61）
 //   GET /api/self-check/settings              （:63）
 //   GET /api/self-check/trigger/availability  （:65）

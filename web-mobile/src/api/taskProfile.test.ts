@@ -32,7 +32,7 @@ import {
 /**
  * 任务类型档案 + 人工修正反馈闭环的契约测试（2026-10-08，第九十八批）。
  *
- * 后端：`taskprofile/handler.go:128-136`（**第七种注册形态：方法内嵌路由模式 + 跨包**）
+ * 后端：`taskprofile/handler.go:128-136 `RegisterTaskProfileRoutes``（**第七种注册形态：方法内嵌路由模式 + 跨包**）
  * + `:141-180`（handleProfile）+ `:155-159`（profileView 匿名内嵌 ⇒ JSON 扁平）
  * + `taskprofile/suggest.go:45-105`（Suggest / escalateTier）+ `corrections.go:131-163`（Stats）
  * + `taskprofile/`registry`.go:25 :98-106 :128-136`，由 `admin/handler.go:1842` 用 `admin` 挂载。
@@ -172,7 +172,7 @@ describe('任务档案 · 常量与路径', () => {
     expect(TASK_PROFILE_ENVELOPE_KEYS).toEqual(['registry_version', 'schema_version', 'task_types', 'profiles'])
   })
 
-  it('profile 是 6 个恒在键（★ 匿名内嵌 ⇒ 扁平，见 taskprofile/handler.go:155-159）', () => {
+  it('profile 是 6 个恒在键（★ 匿名内嵌 ⇒ 扁平，见 taskprofile/handler.go:155-159 `profileView`）', () => {
     expect(TASK_PROFILE_ENTRY_KEYS).toHaveLength(6)
     expect(TASK_PROFILE_ENTRY_KEYS).toEqual([
       'task_type',
@@ -212,7 +212,7 @@ describe('任务档案 · 常量与路径', () => {
     expect(TASK_PROFILE_ESCALATION_MIN_CONFIDENCE_BUMP).toBe(0.05)
   })
 
-  it('schema_version 是编译期常量 1（taskprofile/registry.go:25）', () => {
+  it('schema_version 是编译期常量 1（taskprofile/registry.go:25 `SchemaVersion`）', () => {
     expect(TASK_PROFILE_SCHEMA_VERSION).toBe(1)
   })
 })

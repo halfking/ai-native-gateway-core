@@ -25,7 +25,7 @@
 //   ⇒ ★★★ 本仓 admin 包里 `http.Error` 出现 **165 处**、横跨 20+ 文件 ⇒ 不是孤例。
 //
 // ★★★★★★★★★★ 头号陷阱二：`state` **可以是 `null`** —— 三层缓存全 miss。
-//   `domains/credentialstate/manager.go:738-765`：
+//   `domains/credentialstate/manager.go:738-765 `GetState``：
 //       L1 内存 → L2 Redis → L3 DB；L3 返回 `(nil, nil)` 时**不报错**，
 //       `GetState` 直接 `return state, nil`（state 是 nil）
 //   handler `:152-167` 只判 `err != nil`，`state == nil` 时照样序列化：
@@ -143,7 +143,7 @@ export const CRED_STATE_OPTIONAL_KEYS = ['last_success_at', 'last_failure_at', '
 
 // ── 类型 ───────────────────────────────────────────────────────────────
 
-/** `domains/credentialstate/state.go:11-28` 逐字段照抄。 */
+/** `domains/credentialstate/state.go:11-28 `State`` 逐字段照抄。 */
 export interface CredState {
   credential_id: number
   model: string

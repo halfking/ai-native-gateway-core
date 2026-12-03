@@ -183,7 +183,7 @@ export function fetchTurnsSessions(
   return req<TurnsSessionsResponse>('GET', `/api/admin/turns/sessions${s ? '?' + s : ''}`, undefined, options)
 }
 
-/** 轮次树条目（admin/session_turns_tree.go:44-57）。 */
+/** 轮次树条目（admin/session_turns_tree.go:44-57 `SessionTurnTreeItem`）。 */
 export interface SessionTurnChild {
   request_id: string
   /** title | summary | sensitive_word | compression | other */

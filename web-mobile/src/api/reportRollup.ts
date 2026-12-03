@@ -138,7 +138,7 @@ import { req, type RequestOptions } from './client'
  *        `time.ParseInLocation("2006-01-02", …)` 解析）⇒ 一进一出**两种形状**。
  *
  * (15) ★★★ `DimensionOption.Name` 是 **omitempty** 且 `fill()` 回查不到就**留空**。
- *      `dimensions.go:21-26` + `report_rollup.go:367-377`：
+ *      `dimensions.go:21-26` + `report_rollup.go:367-377 `fillReportDimensionNames``：
  *      `strconv.ParseInt(list[i].Key, 10, 64)` 回查名字表，**查不到就 `continue`（留空）**。
  *      ⇒ ★★★ `Name` 键**可能缺失**（键缺，而不是空串）。
  *      ⇒ ★ 而且候选**键统一成字符串**（`Key` 是 `string`，即使 provider/credential/apikey 是数值 id）
@@ -755,7 +755,7 @@ export function reportTotalsTotalTokensMatches(t: ReportTotals): boolean {
 /**
  * ★★★★ `request_count === 0` ⇒ **`error_rate` 是 0，不是 `null`、也不是 `NaN`。**
  *
- * `domains/reportrollup/report.go:212-215`：
+ * `domains/reportrollup/report.go:212-215 `addAcc``：
  *
  * ```go
  * t.ErrorCount = t.RequestCount - t.SuccessCount

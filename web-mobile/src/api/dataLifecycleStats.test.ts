@@ -63,7 +63,7 @@ import {
  *      「刚重启没起过任务」是常态 ⇒ **`running: null` 是高频合法响应**。
  *   ③ ★★★★ **`metrics` 不做租户隔离但注册是 `admin` 档** ——
  *      SQL 是 `FROM request_logs`（:63）无 WHERE；文件头注释
- *      「super-admin only」（:9）与注册（admin/handler.go:962）矛盾 ⇒ **以注册为准**。
+ *      「super-admin only」（:9）与注册（admin/handler.go:962 `SetBalanceQuotaProbe`）矛盾 ⇒ **以注册为准**。
  *   ④ ★★★★ **`stats` 的四个分段可为 `null`** ——
  *      逐行 `Scan` 出错走 `warnRowSkip` 后 `continue`
  *      （data_lifecycle.go:146-149）⇒ 该段整个是 `null`，不是 0。
@@ -495,7 +495,7 @@ describe('stats 失败编码：三种「查不出来」', () => {
     expect(listEmptyIsAmbiguous(unwrapDataLifecycleStats(statsFixture()))).toBe(false)
   })
 
-  it('data_lifecycle.go:280-282 compression_rate 被夹到 100：compressed>requests 且 rate=100 ⇒ 饱和', () => {
+  it('data_lifecycle.go:280-282 `dedupRow` compression_rate 被夹到 100：compressed>requests 且 rate=100 ⇒ 饱和', () => {
     expect(compressionRateSaturated({ date: '2026-10-08', requests: 10, compressed: 14, compression_rate: 100 })).toBe(true)
   })
 
@@ -601,7 +601,7 @@ describe('data-lifecycle / metrics：★ 恒不提供清理/归档时间', () =>
  * ═══════════════════════════════════════════════════════════════════════ */
 
 describe('data-lifecycle / jobs：★ running 空时是 null', () => {
-  it('data_lifecycle_jobs.go:237 running 是 nil 切片 ⇒ 编码为 null，必须被接受', () => {
+  it('data_lifecycle_jobs.go:237 `listJobs` running 是 nil 切片 ⇒ 编码为 null，必须被接受', () => {
     const r = unwrapLifecycleJobs({ running: null, history: [] })
     expect(r.running).toEqual([])
   })
@@ -663,7 +663,7 @@ describe('data-lifecycle / jobs：★ running 空时是 null', () => {
 })
 
 describe('jobs 任务状态语义', () => {
-  it('data_lifecycle_jobs.go:39-54 运行中任务无 finished_at ⇒ jobRunning 为真', () => {
+  it('data_lifecycle_jobs.go:39-54 `JobRun` 运行中任务无 finished_at ⇒ jobRunning 为真', () => {
     const r = unwrapLifecycleJobs({ running: [runningJobFixture()], history: [] })
     expect(jobRunning(r.running[0]!)).toBe(true)
   })
@@ -787,13 +787,13 @@ describe('data-lifecycle / blobs/top', () => {
     expect(blobModelUnknown(r.rows[0]!)).toBe(false)
   })
 
-  it('data_lifecycle_blobs.go:105-106 无 body 的行两个分量都是 0 ⇒ blobRowHasNoBody', () => {
+  it('data_lifecycle_blobs.go:105-106 `blobInboundSizeExpr` 无 body 的行两个分量都是 0 ⇒ blobRowHasNoBody', () => {
     const r = unwrapBlobTop(blobTopFixture())
     expect(blobRowHasNoBody(r.rows[2]!)).toBe(true)
     expect(blobRowHasNoBody(r.rows[0]!)).toBe(false)
   })
 
-  it('data_lifecycle_blobs.go:105-106 session_key/tenant_id 的 COALESCE 兜底是空串而非 null', () => {
+  it('data_lifecycle_blobs.go:105-106 `blobInboundSizeExpr` session_key/tenant_id 的 COALESCE 兜底是空串而非 null', () => {
     const r = unwrapBlobTop(blobTopFixture())
     expect(r.rows[1]!.session_key).toBe('')
     expect(r.rows[1]!.tenant_id).toBe('')

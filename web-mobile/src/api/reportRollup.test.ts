@@ -134,7 +134,7 @@ function summary(over: Partial<ReportGrainReport> = {}): Record<string, unknown>
   return { report: grain(over) }
 }
 
-/** `admin/report_rollup.go:318-319` 的降级信封 —— **主键整个消失**。 */
+/** `admin/report_rollup.go:318-319 `berr`` 的降级信封 —— **主键整个消失**。 */
 function degraded(): ReportRollupDegradedResponse {
   return { degraded: true, error_code: 'REPORT_SNAPSHOTS_NOT_MIGRATED' }
 }
@@ -1155,7 +1155,7 @@ describe('fetch 端到端', () => {
 // ══════════════════════════════════════════════════════════════════════════
 
 describe('常量取值', () => {
-  it('★ REPORT_ROLLUP_DEGRADED_CODE === report_rollup.go:319 的字面量', () => {
+  it('★ REPORT_ROLLUP_DEGRADED_CODE === report_rollup.go:319 `berr` 的字面量', () => {
     expect(REPORT_ROLLUP_DEGRADED_CODE).toBe('REPORT_SNAPSHOTS_NOT_MIGRATED')
   })
 

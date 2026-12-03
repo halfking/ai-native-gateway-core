@@ -25,7 +25,7 @@ import { req, type RequestOptions } from './client'
  * (1) ★★★★ **`metrics` 完全不做租户隔离，而注册是 `admin` 档。**
  *      `data_lifecycle_metrics.go:3-11` 的文件头注释写着
  *      「Currently the endpoint is super-admin only and the SQL is left unscoped」，
- *      但注册处是 `admin(...)`（admin/handler.go:962）⇒ **tenant_admin 实际能调**，
+ *      但注册处是 `admin(...)`（admin/handler.go:962 `SetBalanceQuotaProbe`）⇒ **tenant_admin 实际能调**，
  *      而 SQL 是 `FROM request_logs` **无 WHERE**（:63）
  *      ⇒ 它讲的是**整表**，不是本租户。
  *      与此同时 `stats`（:57-63）和 `blobs/top`（:91-97）都做了
@@ -351,7 +351,7 @@ export function metricsRowsDisagree(m: DataLifecycleMetrics): boolean {
  * C. GET /api/admin/data-lifecycle/jobs
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-/** admin/data_lifecycle_jobs.go:56-62。 */
+/** admin/data_lifecycle_jobs.go:56-62 `JobProgress`。 */
 export interface JobProgress {
   done: number
   total: number

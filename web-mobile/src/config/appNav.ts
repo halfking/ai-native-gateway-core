@@ -20,7 +20,7 @@ export interface NavItem {
    * 可见所需的最低角色。缺省 = 登录即可见（对应后端 h.admin 或纯 GET）。
    *
    * ★ 2026-10-06 新增。原因：`/integrity` 整段是 h.superAdmin
-   *   （admin/handler.go:924-925），tenant_admin 进去必然 403。
+   *   （admin/handler.go:924-925 `StickyCacheClearer`），tenant_admin 进去必然 403。
    *   而 AppDrawer 此前**无条件渲染** DRAWER_NAV ⇒ 等于给 tenant_admin 一个
    *   必然失败的入口 —— 这正是 17 §11.1 对凭据操作区定的规矩（「按 role 分档
    *   渲染，不是一律显示再吃后端 403」）。导航是同一个问题的上游，
@@ -267,7 +267,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       //   h.superAdmin 挂载（形参名 adminWrap 是假名，值在调用处才定）⇒ 必挡。
       { key: 'auto-route', to: '/auto-route', icon: 'chart', titleKey: 'nav.autoRoute', requiresRole: 'super_admin' },
       // 全局横向对比面：/funnel 是单模型纵深，这两条是全体模型的横向对比。
-      // ★ superAdmin 档：admin/analytics.go:55-58 的 matrix/flow，
+      // ★ superAdmin 档：admin/analytics.go:55-58 `RegisterAnalyticsRoutes` 的 matrix/flow，
       //   而 RegisterAnalyticsRoutes 由 admin/handler.go:1430 用 h.superAdmin 挂载。
       { key: 'matrix', to: '/matrix', icon: 'grid', titleKey: 'nav.matrix', requiresRole: 'super_admin' },
       { key: 'flow', to: '/flow', icon: 'share', titleKey: 'nav.flow', requiresRole: 'super_admin' },
@@ -617,7 +617,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
         requiresRole: 'admin',
       },
       // 流式连接注册台（live + 注销审计）。**admin 档**
-      // （admin/handler.go:1024-1025 两条都是 `admin(...)`）⇒ tenant_admin 可用
+      // （admin/handler.go:1024-1025 `SetURSMv2` 两条都是 `admin(...)`）⇒ tenant_admin 可用
       // ⇒ **不设** requiresRole。
       // ⚠️ 桌面把这条路由标成 `requiresSuper: true`（web/src/router.ts:284）/
       //   `super: true`（web/src/config/appNav.ts:195）—— **前端比后端严**，
@@ -646,7 +646,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       { key: 'alerts', to: '/alerts', icon: 'alert', titleKey: 'nav.alerts' },
       // ★ 运维总览（2026-10-14 第一百一十七批）——
       //   注册 `admin/handler.go:1091` 的 `admin(...)`，而 `AdminMiddleware`
-      //   （`admin/auth.go:85-140`）**只认证不检 role** ⇒ 后端 tenant_admin **能**读。
+      //   （`admin/auth.go:85-140 `AdminMiddleware``）**只认证不检 role** ⇒ 后端 tenant_admin **能**读。
       // ★★★★ 但 `handleOpsOverview` 自己不检 role，而 11 条子查询**全是全局表**
       //   （取租户键的代码不存在）⇒ 归第三类：**完全没有租户维度** ⇒ 过度限制。
       // ⇒ 本席**必须**设 `requiresRole: 'super_admin'`，并同步
@@ -750,7 +750,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
         titleKey: 'nav.storageMigrationState',
         requiresRole: 'admin',
       },
-      // 附件留存清单。**admin 档**（admin/handler.go:998-1008 六条全是 admin(...)）
+      // 附件留存清单。**admin 档**（admin/handler.go:998-1008 `SetAutoIndexRefresher` 六条全是 admin(...)）
       // ⇒ **故意不设** requiresRole；设成 super_admin 必须让判据红。
       // ★ 同一前缀下混着两条 superAdmin（cleanup/execute、filesystem/cleanup），本页两个都不碰。
       {
@@ -820,7 +820,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       },
       // 系统监控：答「监控器这层自己在不在干活」。admin 档（adminWrap）⇒ 不设 requiresRole。
       { key: 'system-monitor', to: '/system-monitor', icon: 'cpu', titleKey: 'nav.sysmon' },
-      // 系统自检面。⚠️ 后端六条全是 `admin(...)`（admin/self_check_handlers.go:60-68），
+      // 系统自检面。⚠️ 后端六条全是 `admin(...)`（admin/self_check_handlers.go:60-68 `RegisterRoutes`），
       //   **席本身不设 requiresRole**；但页面内部对**跨租户的三段**
       //   （runs / stats / models —— self_check_runs 有 tenant_id 列却从不引用）
       //   另按 super_admin 门控，settings 与 trigger/availability 保持 admin 档。

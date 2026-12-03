@@ -6,7 +6,7 @@ import { req, type RequestOptions } from './client'
  * GET /api/admin/task-profile
  *
  * - **注册**：**第七种注册形态 —— Go 1.22 方法内嵌路由模式 + 另一个包**，
- *   `taskprofile/handler.go:128-136`
+ *   `taskprofile/handler.go:128-136 `RegisterTaskProfileRoutes``
  *   ```go
  *   func (h *Handlers) RegisterTaskProfileRoutes(mux *http.ServeMux, wrap func(http.HandlerFunc) http.HandlerFunc) {
  *       mux.HandleFunc("GET  /api/admin/task-profile",                    wrap(h.handleProfile))
@@ -158,7 +158,7 @@ export const TASK_PROFILE_CORRECTION_ESCALATION_RATE = 0.3
 export const TASK_PROFILE_CORRECTION_MIN_SAMPLES = 5
 export const TASK_PROFILE_ESCALATION_MIN_CONFIDENCE_BUMP = 0.05
 
-/** ★★ (3) `SchemaVersion = 1`（`taskprofile/registry.go:25`），编译期常量。 */
+/** ★★ (3) `SchemaVersion = 1`（`taskprofile/registry.go:25 `SchemaVersion``），编译期常量。 */
 export const TASK_PROFILE_SCHEMA_VERSION = 1
 
 // ── 类型 ─────────────────────────────────────────────────────────────────────

@@ -6,7 +6,7 @@
 //   GET  /api/admin/attachments/{request_id}
 //   GET  /api/admin/attachments/filesystem/stats
 //
-// 鉴权：六条**全是 admin 档**（`admin/handler.go:998-1008` 的 `admin(...)`）
+// 鉴权：六条**全是 admin 档**（`admin/handler.go:998-1008 `SetAutoIndexRefresher`` 的 `admin(...)`）
 // ⇒ tenant_admin 可用 ⇒ 抽屉席**不设** `requiresRole`。
 // ★★ 但**同一前缀下混着 superAdmin**：
 //     /api/admin/attachments/cleanup/execute       → h.superAdmin

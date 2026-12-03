@@ -32,8 +32,8 @@ import {
  *   domains/requestdetail/types.go:21-24   Persistence 2 值
  *   domains/requestdetail/types.go:38-71   Meta（全部指针字段带 omitempty ⇒ 键可能整个不存在）
  *   domains/requestdetail/types.go:74-80   Detail（**顶层无包装键**）
- *   domains/requestdetail/store.go:43-45   safeRequestIDPattern（三形态）
- *   domains/requestdetail/store.go:440-451 ValidateRequestID（长度 8..128）
+ *   domains/requestdetail/store.go:43-45 `safeRequestIDPattern`   safeRequestIDPattern（三形态）
+ *   domains/requestdetail/store.go:440-451 `ValidateRequestID` ValidateRequestID（长度 8..128）
  *   unified_detail.go:406/410/415/420/432/439/444/459  八个状态码点
  *     （405/503/404/400/404/413/500/404；★ 原先写 `:433/447/455/468/472`
  *       「五个状态码」，而 :468/:472 **已越界**（文件只有 464 行）——

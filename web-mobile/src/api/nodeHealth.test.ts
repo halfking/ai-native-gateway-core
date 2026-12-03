@@ -16,7 +16,7 @@ import {
  * 于是第七十三批写好的那个 27 KB 判据（`nodeHealthTimeline.test.ts`）
  * 挂在一个**没人用**的模块上，而线上跑的这份是裸强转 + 一个错误的恢复判定。
  *
- * 本文件的头两条判据是**回归护栏**，钉的是 `admin/node_health.go:81-88`：
+ * 本文件的头两条判据是**回归护栏**，钉的是 `admin/node_health.go:81-88 `mapProbeRunToEvent``：
  *
  * ```go
  * eventType := "failed"

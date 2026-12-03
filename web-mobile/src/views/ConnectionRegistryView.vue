@@ -4,7 +4,7 @@
 // GET /api/admin/connection-registry            → 手写 4 键 map
 // GET /api/admin/connection-registry/{request_id} → 裸 snapshot（非信封）
 //
-// 权限：**admin 档**（`admin/handler.go:1024-1025` 注册是 `admin(...)`），
+// 权限：**admin 档**（`admin/handler.go:1024-1025 `SetURSMv2`` 注册是 `admin(...)`），
 //   tenant_admin 可用 ⇒ 抽屉席**不设** `requiresRole`。
 //   ⚠️ 桌面把这条路由标成 `requiresSuper: true`（`web/src/router.ts:284`）/
 //      `super: true`（`web/src/config/appNav.ts:195`）—— **前端比后端严**，

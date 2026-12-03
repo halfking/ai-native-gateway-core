@@ -130,7 +130,7 @@ import { req, type RequestOptions } from './client'
  *      `l1-task-types` 是 **5s**（`:163`）⇒ 移动端的请求超时**不能统一**。
  *
  * (19) ★★ 四个端点都走 `writeJSONOk`，而它内部调 `applyV1FreezeNotice(w)`
- *      （`admin/auto_route.go:1060`）⇒ ⇒ **这些端点也带 v1 数据冻结告示响应头**
+ *      （`admin/auto_route.go:1060 `handleModelCost``）⇒ ⇒ **这些端点也带 v1 数据冻结告示响应头**
  *      （与批 86 同源）⇒ 移动端若统一处理该头，这几个端点自动受益。
  *
  * ★★ **本模块明确声明的校验边界**：

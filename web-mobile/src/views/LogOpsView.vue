@@ -82,7 +82,7 @@ const error = ref<Record<SectionKey, string | null>>({ stats: null, files: null,
 function describeError(err: unknown): string {
   const statusCode = (err as { status?: number })?.status
   if (statusCode === 403) return t('logOps.errForbidden')
-  // ★ 503 在本族是有语义的：body cache 未初始化（admin/logs_body_cache.go:133-136）
+  // ★ 503 在本族是有语义的：body cache 未初始化（admin/logs_body_cache.go:133-136 `hitRate`）
   if (statusCode === 503) return t('logOps.bodyCache.notInitialized')
   return (err instanceof Error ? err.message : String(err)) || t('common.error')
 }

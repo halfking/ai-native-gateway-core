@@ -34,7 +34,7 @@ import {
  *   ③ 唯一过滤是 `:62` 的 `request_id` 精确比较，而它来自 **URL 路径段**，
  *      由 `middleware/requestid_mw.go:83-89` 生成（crypto/rand 16 字节 hex，不含租户信息）；
  *   ④ ★★ **对照**：读**同一个** store 的 `/api/admin/live-stream` 在 hub 内算了租户作用域
- *      （`live_stream_sse.go:2263-2268`）并逐帧过滤（`:1875-1882`）
+ *      （`live_stream_sse.go:2263-2268 `firstN``）并逐帧过滤（`:1875-1882`）
  *      ⇒ 同一份数据、同一个注册包装，**一边过滤一边不过滤** ⇒ 后端不一致，不是设计。
  *
  * ★★★★ **本页是移动端独有的入口**：这个模块全仓零调用方，

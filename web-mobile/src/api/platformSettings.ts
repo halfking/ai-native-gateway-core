@@ -10,7 +10,7 @@ import { req, type RequestOptions } from './client'
  * - **注册**：**本仓第五种注册形态** —— `mux.HandleFunc` 不在 `admin/handler.go` 里，
  *   而在**另一个文件的方法**中，由 `admin/handler.go:1123` 调用：
  *   ```go
- *   // admin/settings.go:22-30
+ *   // admin/settings.go:22-30 `registerSettingsRoutes`
  *   func (h *Handler) registerSettingsRoutes(mux *http.ServeMux) {
  *       mux.HandleFunc("/api/admin/settings", h.admin(h.settingsList))
  *       mux.HandleFunc("/api/admin/settings/", h.admin(h.settingsRouter))

@@ -52,7 +52,7 @@
 //   ★ 注意是 `>` 不是 `>=` ⇒ **正好 500 个是合法的**（本仓第 10 种限幅语义）。
 //
 // ★★ 分派器的两条「同名不同码」错误：
-//   （`admin/session_extract.go:33-55`）
+//   （`admin/session_extract.go:33-55 `handleSessionContextRoutes``）
 //     rest == ""            ⇒ **404** `task_id required`
 //     TrimSpace(parts[0])=="" ⇒ **400** `task_id required`   ← **同一句话，两个码**
 //   · `len(parts) == 1`（只有 taskId）⇒ 404 `unknown session-context route`

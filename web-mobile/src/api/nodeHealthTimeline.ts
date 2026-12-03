@@ -42,7 +42,7 @@ import { req, type RequestOptions } from './client'
  *      ★★ 解包器**只校验它是字符串，不校验取值** —— 校验 `"complete"` 是**恒真判据**。
  *
  * (3) ★★★★★ **`event_type` 是三态，且「恢复」有两个值。**
- *      `admin/node_health.go:82-90`：
+ *      `admin/node_health.go:82-90 `mapProbeRunToEvent``：
  *      ```go
  *      eventType := "failed"
  *      if row.Success {
@@ -57,7 +57,7 @@ import { req, type RequestOptions } from './client'
  *        —— 而 `credential_recovery` 正是**强制恢复**那条路径的触发来源。
  *
  * (4) ★★★★ **三个条件键全是「指针 + omitempty」，且填充条件各不相同。**
- *      `admin/node_health.go:26-32` + `:99-110`：
+ *      `admin/node_health.go:26-32 `nodeRecoveryEvent`` + `:99-110`：
  *      | 键 | 什么时候**有**键 |
  *      |---|---|
  *      | `duration_ms` | **仅 `> 0`**（`:100-102`）⇒ 0 毫秒 ⇒ **键缺失**，不是 `0` |
@@ -138,7 +138,7 @@ export const DB_NOT_CONFIGURED_MESSAGE = 'database not configured'
 /** :166 的 503 message（查询失败）。★ 与上面**同为 503**，靠 message 区分。 */
 export const TIMELINE_UNAVAILABLE_MESSAGE = 'node-health timeline unavailable'
 
-/** admin/node_health.go:82-90 的三个取值。 */
+/** admin/node_health.go:82-90 `mapProbeRunToEvent` 的三个取值。 */
 export const NODE_TIMELINE_EVENT_TYPES = ['failed', 'recovered', 'reconnected'] as const
 export type NodeTimelineEventType = (typeof NODE_TIMELINE_EVENT_TYPES)[number]
 

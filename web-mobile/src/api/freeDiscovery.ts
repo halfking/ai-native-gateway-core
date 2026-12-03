@@ -9,12 +9,12 @@
 //
 // 后端逐条对应：
 //   admin/handler.go:1302-1317                        7 条只读 GET 的注册（Go 1.22 方法限定路由）
-//   admin/free_discovery.go:108-146                   templates GET/POST
-//   admin/free_discovery.go:149-198                   templates/{id} GET/PUT/PATCH/DELETE
+//   admin/free_discovery.go:108-146 `handleFreeDiscoveryTemplates`                   templates GET/POST
+//   admin/free_discovery.go:149-198 `handleFreeDiscoveryTemplateByID`                   templates/{id} GET/PUT/PATCH/DELETE
 //   admin/free_discovery.go:201-235                   templates/presets（★405 在 503 之前）
-//   admin/free_discovery.go:366-387                   tasks
-//   admin/free_discovery.go:392-412                   tasks/{id}
-//   admin/free_discovery.go:415-443                   tasks/{id}/results
+//   admin/free_discovery.go:366-387 `handleFreeDiscoveryTasks`                   tasks
+//   admin/free_discovery.go:392-412 `handleFreeDiscoveryTask`                   tasks/{id}
+//   admin/free_discovery.go:415-443 `handleFreeDiscoveryTaskResults`                   tasks/{id}/results
 //   admin/free_discovery.go:83-89                     scan-scheduler/status（★不查 `fdDeps`）
 //   domains/freediscovery/types.go:85-107             `ProviderTemplate`（★2 个 omitempty 键）
 //   domains/freediscovery/types.go:149-164            `DiscoveryTask`（★template_id 可空但无 omitempty）
@@ -62,7 +62,7 @@
 //   ⇒ `"1"` / `"TRUE"` / `"yes"` / 带空格 ⇒ **过滤关闭，返回全部**。
 //
 // ★★★★★★★ 头号缺陷五：`fdTenant` = `EffectiveTenantID`
-//   （`admin/free_discovery.go:100-103` → `admin/context.go:60-65`）：
+//   （`admin/free_discovery.go:100-103 `fdTenant`` → `admin/context.go:60-65`）：
 //       tenant_admin                ⇒ 自己的租户
 //       super_admin / legacy key    ⇒ **"default"**
 //   ⇒ ★★★ **super_admin 看到的也只是 `default` 一个租户，不是全部租户。**
@@ -116,7 +116,7 @@
 //     ⇒ `''` **唯一**对应 SQL NULL ⇒ 反而是确定的「推断不出」。
 //
 // ★★★ `ProviderTemplate.APIKeyEncrypted` 是 `json:"-"` ⇒ 密文**从不下发**；
-//   而 `HasCredential()`（`domains/freediscovery/types.go:111-113`）看的是
+//   而 `HasCredential()`（`domains/freediscovery/types.go:111-113 `HasCredential``）看的是
 //   `APIKeyEnv != "" || len(APIKeyEncrypted) > 0`
 //   ⇒ ★★★ **客户端算不出这个谓词**：`api_key_env === ''` 同时意味着
 //     「无认证」和「有密文但没有 env 引用」。
@@ -138,7 +138,7 @@
 //   只在 Update / Import 路径产生。
 //
 // ★ 排序：templates `ORDER BY provider_code`；tasks `ORDER BY created_at DESC`；
-//   results `ORDER BY model_id`；presets 按 code 字母序（`domains/freediscovery/presets.go:110-117`）。
+//   results `ORDER BY model_id`；presets 按 code 字母序（`domains/freediscovery/presets.go:110-117 `ListPresetCodes``）。
 // ★ `presets` 里 `p == nil` 静默跳过（`:221-223`）——生产不可达
 //   （`ListPresetCodes` 与 `GetPreset` 枚举同一个 map），但它是唯一会让 presets 少项的分支。
 
@@ -274,7 +274,7 @@ export const FD_SCHEDULER_OPTIONAL_KEYS = ['last_error'] as const
 
 // ── 类型 ───────────────────────────────────────────────────────────────
 
-/** `domains/freediscovery/types.go:85-107` 逐字段照抄。 */
+/** `domains/freediscovery/types.go:85-107 `ProviderTemplate`` 逐字段照抄。 */
 export interface FdTemplate {
   id: number
   tenant_id: string
@@ -322,7 +322,7 @@ export interface FdTemplatesEnvelope {
   templates: FdTemplate[]
 }
 
-/** `domains/freediscovery/types.go:149-164` 逐字段照抄。 */
+/** `domains/freediscovery/types.go:149-164 `DiscoveryTask`` 逐字段照抄。 */
 export interface FdTask {
   id: number
   tenant_id: string
@@ -346,7 +346,7 @@ export interface FdTasksEnvelope {
   tasks: FdTask[]
 }
 
-/** `domains/freediscovery/types.go:191-209` 逐字段照抄。 */
+/** `domains/freediscovery/types.go:191-209 `DiscoveryResult`` 逐字段照抄。 */
 export interface FdResult {
   id: number
   task_id: number
@@ -864,7 +864,7 @@ export function schedulerEnabledButNotStarted(s: FdScanSchedulerStatus): boolean
 // 错误信封：`{"error": {"detail": msg}}`（`admin/handler.go:1517-1523`）
 // ⇒ `client.ts` 抛 `ApiError(status, detail)`，`e.message === detail`。
 
-/** ★★ 六条 deps 端点的 503（`admin/free_discovery.go:92-98`）。 */
+/** ★★ 六条 deps 端点的 503（`admin/free_discovery.go:92-98 `fdDeps``）。 */
 export function fdDepsMissingMessage(msg: string): boolean {
   return /free-discovery is not available \(database disabled\)/i.test(msg)
 }

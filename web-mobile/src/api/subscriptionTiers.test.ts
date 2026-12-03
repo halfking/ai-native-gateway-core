@@ -23,7 +23,7 @@ import {
  * 后端：**echo group**（不是 admin 的 mux！）
  * `cmd/gateway/main.go:7188` adminGroup := e.Group("/api/admin", requireSuperAdmin)
  * → `:7183` licensing.RegisterModuleRoutes
- * → `licensing/admin_api.go:33-36` → `licensing/module_api.go:22` g.GET("/tiers", …)
+ * → `licensing/admin_api.go:33-36 `RegisterModuleRoutes`` → `licensing/module_api.go:22` g.GET("/tiers", …)
  * → 实现 `licensing/module_api.go:64-98`
  *
  * 重点是源文件头写明的十三件事 (1)…(13)。带 ★ 的自校验判据都能被变异打掉。
@@ -50,7 +50,7 @@ function del(obj: Record<string, unknown>, key: string): Record<string, unknown>
   return c
 }
 
-// ── 夹具：逐字照抄 `licensing/types.go:149-155` + `licensing/module_api.go:80-83` ──
+// ── 夹具：逐字照抄 `licensing/types.go:149-155 `SubscriptionTier`` + `licensing/module_api.go:80-83` ──
 // ★ 内嵌已扁平 ⇒ 六个键同层。
 
 function tier(over: Partial<SubscriptionTierRow> = {}): SubscriptionTierRow {

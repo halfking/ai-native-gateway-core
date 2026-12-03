@@ -10,7 +10,7 @@
 //      （`admin/users.go:307-309` 的注释把这写成显式设计）；
 //   2. `getErrorsTrend`（`admin/errors_trend.go:75-146`）自己也不检 role；
 //   3. 租户范围取 `EffectiveTenantIDAll(r)`（`:112`）⇒
-//      `admin/context.go:69-74`：**非 tenant_admin 一律空串**，而空串命中
+//      `admin/context.go:69-74 `IsTenantAdmin``：**非 tenant_admin 一律空串**，而空串命中
 //      `AND ($7 = '' OR …)` ⇒ **查全租户**；
 //   4. ⇒★ effective role 为 `user` 的主体**能读到全租户**，而这个角色**可达**：
 //      `admin/shared_principal.go:42` 的 `roleRank` 含 `"user"`，

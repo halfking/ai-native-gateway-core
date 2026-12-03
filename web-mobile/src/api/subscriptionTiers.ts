@@ -33,8 +33,8 @@ import { req, type RequestOptions } from './client'
  *       本批的判据首轮就栽在这上面，红得很有价值。
  *     ⇒ ★★ `role` 由 `newJWTMiddleware` 注入（`:56` `c.Set("role", claims.Role)`），
  *       所以这一族是**真门**，权限由服务端给出，不靠前端推断。
- * - **实现**：`licensing/module_api.go:64-98`；类型 `licensing/types.go:149-155`；
- *   查询 `licensing/store_pgx.go:686-691` / `:708-711`。
+ * - **实现**：`licensing/module_api.go:64-98`；类型 `licensing/types.go:149-155 `SubscriptionTier``；
+ *   查询 `licensing/store_pgx.go:686-691 `ListSubscriptionTiers`` / `:708-711`。
  *
  * ══════════════════════════════════════════════════════════════════════════
  * ## ★★★★★ 本族最要紧的十三件事

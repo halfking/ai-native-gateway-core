@@ -29,7 +29,7 @@ import {
  *
  * 后端：`admin/handler.go:1108` 与 `:1114`（**两行相邻、同一 mux**，
  * 但 `:1111` 的 `storage/migration-state` 却是 `admin` 档 ⇒ 绝不能按前缀推权限）
- * + `admin/storage_config.go:119-227` + `admin/log_management.go:41-62,117-183`。
+ * + `admin/storage_config.go:119-227` + `admin/log_management.go:41-62 `LogConfigResponse`,117-183`。
  *
  * 重点是源文件头写明的十六件事 (1)…(16)。带 ★ 的自校验判据都能被变异打掉。
  * ⚠️ 全部用例标题**字面量**写（不用 `it.each`）—— 变异 harness 靠标题取锚点。
@@ -57,7 +57,7 @@ function del(obj: Record<string, unknown>, key: string): Record<string, unknown>
   return c
 }
 
-// ── 夹具：逐字照抄 `admin/storage_config.go:32-70` 的 13 个恒在键 ──
+// ── 夹具：逐字照抄 `admin/storage_config.go:32-70 `StorageConfigResponse`` 的 13 个恒在键 ──
 
 function storageLocalOf(over: Partial<StorageConfigResponse> = {}): StorageConfigResponse {
   return {
@@ -106,7 +106,7 @@ function storageS3Of(over: Partial<StorageConfigResponse> = {}): StorageConfigRe
   }
 }
 
-// ── 夹具：逐字照抄 `admin/log_management.go:41-62` 的 15 个恒在键 ──
+// ── 夹具：逐字照抄 `admin/log_management.go:41-62 `LogConfigResponse`` 的 15 个恒在键 ──
 
 function logConfigOf(over: Partial<LogConfigResponse> = {}): LogConfigResponse {
   return {

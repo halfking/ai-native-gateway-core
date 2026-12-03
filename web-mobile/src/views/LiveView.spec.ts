@@ -249,7 +249,7 @@ describe('live 实时页', () => {
 
   it('② day 口径显示水位；5m 口径不显示', async () => {
     // ★ 契约形态：短窗口口径响应**不带** watermark 键且 window 回显窗口；
-    //   day 口径带 watermark、无 window 键（admin/topology_window_stats.go:24-36）。
+    //   day 口径带 watermark、无 window 键（admin/topology_window_stats.go:24-36 `topologyWindowParam`）。
     const DAY_ENVELOPE = { ...OK_ENVELOPE, source_high_watermark: '2026-10-29T09:00:00Z' }
     mProviders.mockImplementation((_w: string | undefined) =>
       Promise.resolve(_w ? { ...OK_ENVELOPE, window: _w } : DAY_ENVELOPE))

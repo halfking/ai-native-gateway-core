@@ -6,7 +6,7 @@ import { req, type RequestOptions } from './client'
  * GET /api/admin/connection-registry           → admin/handler.go:1083
  * GET /api/admin/connection-registry/{id}      → admin/handler.go:1084
  *
- * 注册在 `admin(admin/connection_registry.go:47 / :65)` ⇒ **admin 档**，tenant_admin 可用
+ * 注册在 `admin(admin/connection_registry.go:47 `handleConnectionRegistryList` / :65)` ⇒ **admin 档**，tenant_admin 可用
  * ⇒ 抽屉席**不设** `requiresRole`。
  * ⚠️ 但桌面 `web/src/router.ts:284` 与 `web/src/config/appNav.ts:195` 把这条路由
  *   标成了 `requiresSuper: true` / `super: true` —— **前端比后端严**。
@@ -35,7 +35,7 @@ import { req, type RequestOptions } from './client'
  *        omitempty 条件键 / 恒发布尔），而且**同一份载荷里两个数组键的编码相反**。
  *
  * (2) ★★★★★ **snapshot 有 4 个 omitempty 条件键 + 1 个恒发布尔，恰好是本仓的反面写法。**
- *      `domains/streaming/connection_registry.go:151-163`：
+ *      `domains/streaming/connection_registry.go:151-163 `ConnectionSnapshot``：
  *      ```go
  *      RequestID     string    `json:"request_id"`              // 恒在
  *      Protocol      string    `json:"protocol,omitempty"`      // ★ 条件键
@@ -53,7 +53,7 @@ import { req, type RequestOptions } from './client'
  *      ⇒ `closed` 恒发布尔 ⇒ 客户端**能**判别 live vs closed（条件是恒真的）。
 
  * (3) ★★★★★ **注释与实现矛盾：`SetConnectionRegistry(nil)` 不能解绑。**
- *      `admin/connection_registry.go:32-37`：
+ *      `admin/connection_registry.go:32-37 `SetConnectionRegistry``：
  *      ```go
  *      // SetConnectionRegistry wires ... Pass nil to disable (endpoints return 503).
  *      func SetConnectionRegistry(reg *streaming.ConnectionRegistry) {
@@ -137,7 +137,7 @@ import { req, type RequestOptions } from './client'
  * · `capacity` 是配置上界，可能远大于 `live_count` ⇒ 两者之比是注册台水位。
  *   ★★ 2026-10-08（第一百零七批）补：`capacity` **恒 ≥ 4096，永不为 0** ——
  *     `NewConnectionRegistry(0, 0, 0)`（`cmd/gateway/main.go:818`）的三个 0
- *     都被默认值兜底（`domains/streaming/connection_registry.go:240-243`）⇒ 装配处写的 0 不会变成 0。
+ *     都被默认值兜底（`domains/streaming/connection_registry.go:240-243 `NewConnectionRegistry``）⇒ 装配处写的 0 不会变成 0。
  *     且 `r.capacity` 是构造期常量、进程内从不写 ⇒ 水位是有意义的。
  * · Get 端点的 `request_id` 来自 `r.PathValue`（`:71`）⇒ 路径段要 encodeURIComponent。
  *
@@ -249,7 +249,7 @@ export function fetchConnectionRegistryList(
 }
 
 /**
- * `admin/connection_registry.go:65-81`。
+ * `admin/connection_registry.go:65-81 `handleConnectionRegistryGet``。
  *
  * ★ `Lookup` 只查**活跃**表（`domains/streaming/connection_registry.go:454-465`）
  *   ⇒ 列表 `closed` 里的条目用这个端点**必然 404**。
@@ -324,7 +324,7 @@ export function unwrapConnectionSnapshot(resp: unknown): ConnectionSnapshot {
 
 /**
  * 恒在的 6 个键必须都在；4 个条件键**不在**必检里
- * —— 它们带 omitempty（`domains/streaming/connection_registry.go:151-163`），
+ * —— 它们带 omitempty（`domains/streaming/connection_registry.go:151-163 `ConnectionSnapshot``），
  * 「键缺失」就是「后端没这个值」，不是契约破坏。
  *
  * ★ 与第七十/七十一批那两条端点的处理**相反**：

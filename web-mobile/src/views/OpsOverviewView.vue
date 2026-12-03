@@ -11,7 +11,7 @@
 //   （服务端**完全没有租户维度** ⇒ 过度限制），与批 115/116 同处置。
 //   12h-audit 20261017 更新：批 158e（eb0aee4ec）已把注册处改为
 //   `mux.HandleFunc("/api/admin/ops/overview", h.superAdmin(h.handleOpsOverview))`
-//   （`admin/handler.go:1134`，平台聚合 8 表全无 tenant_id ⇒ 档位本身就是门）。
+//   （`admin/handler.go:1134 `SetSensitiveWordEngine``，平台聚合 8 表全无 tenant_id ⇒ 档位本身就是门）。
 //   ⇒ 后端**现在有真门**（SuperAdminMiddleware 逐字比 role）；本页的抽屉隐藏
 //   + 兜底从「唯一的门」降级为**纵深防御**。历史记录保留在 ①-③：
 //   ① 注册处曾传 `admin(...)`（`AdminMiddleware` 不检 role，admin/auth.go:85-140）；
@@ -20,7 +20,7 @@
 //
 // ★★★★ 为什么这族数据连 tenant_admin 都不该看（不是洁癖）：
 //   `offline_requests` 每一行带 `license_key` / `hardware_hash` / `activation_code`
-//   （`admin/ops_overview.go:299-337`）—— 那是**别的租户的**凭据与硬件指纹；
+//   （`admin/ops_overview.go:299-337 `items``）—— 那是**别的租户的**凭据与硬件指纹；
 //   `deployment_nodes` / `runtime_metrics_summary` 是**全平台机队**的 IP、版本与用量。
 //
 // ★★★★★ 本族最要紧的五件事（源文件头共 17 条，见 `api/opsOverview.ts`）：

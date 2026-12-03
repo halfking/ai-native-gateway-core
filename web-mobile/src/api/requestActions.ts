@@ -88,7 +88,7 @@ import { req, type RequestOptions } from './client'
  *
  * (8) ★★★★★★ **服务端**完全没有租户维度，而读**同一个 Redis store** 的姊妹端点有。
  *      这是本批权限判定的**决定性证据**，逐字核过两侧：
- *      · ★ 本端点（`request_actions.go:34-82`）：**不读认证上下文、不检 role、
+ *      · ★ 本端点（`request_actions.go:34-82 `handleRequestActions``）：**不读认证上下文、不检 role、
  *        不过滤租户**，唯一的过滤是 `:62` 的 `ev.RequestID != requestID`
  *        —— 而 `request_id` 来自 **URL 路径段**（`:35` `r.PathValue("id")`）。
  *        —— ★ 认证上下文本身由 `admin/context.go` 的 `GetAuthContext` 提供
@@ -404,13 +404,13 @@ export function requestActionsIsMissingId(status: number, message: string): bool
 /**
  * ★★★★★★ 权限档（第一百一十八批逐字核过四处 + 一处**对照**）：
  *   ① 注册处 `admin/handler.go:1045` 传 `admin(...)` = `h.admin` → `AdminMiddleware`
- *      （`admin/auth.go:85-140`，**只认证不检 role**）；
+ *      （`admin/auth.go:85-140 `AdminMiddleware``，**只认证不检 role**）；
  *   ② `admin/request_actions.go` 全文**没有** `AuthContext` / `claims.Role` / `IsTenantAdmin`；
  *   ③ 唯一的过滤是 `:62` 的 `request_id` 精确比较，而它来自 URL 路径段
  *      —— `middleware/requestid_mw.go:83-89` 的 crypto/rand 16 字节 hex，**不含租户信息**；
  *   ④ ★★ **对照**（决定性的一条）：读**同一个** `llmgw:live:actions` store 的
  *      `/api/admin/live-stream` 在 hub 内**算了租户作用域**并逐帧过滤
- *      （`live_stream_sse.go:2263-2268` 与 `:1875-1882`）。
+ *      （`live_stream_sse.go:2263-2268 `firstN`` 与 `:1875-1882`）。
  *      ⇒ 同一份数据、同一个注册包装，**一边过滤一边不过滤** ⇒ 后端不一致，不是设计。
  * ⇒ 归第三类：服务端**没有租户维度** ⇒ 过度限制到 `super_admin`（与批 115/117 同处置）。
  * ⚠️ 与批 113/114 那两席（`'admin'` 档）成因相反：那一族服务端**有**租户维度。

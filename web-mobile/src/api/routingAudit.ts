@@ -31,7 +31,7 @@ export const ROUTING_AUDIT_MAX_LIMIT = 1000
 export const ROUTING_AUDIT_DEFAULT_LIMIT = 200
 
 /**
- * 审计条目（routing_overrides.go:323-336）。
+ * 审计条目（routing_overrides.go:323-336 `AuditEntry`）。
  *
  * ⚠️ 除 id / ts / action 外**全部是指针 + omitempty** ⇒ 可能是「键不存在」
  *   或「值为 null」，渲染时都要当「没有」处理。

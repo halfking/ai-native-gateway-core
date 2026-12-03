@@ -7,7 +7,7 @@ import { req, type RequestOptions } from './client'
 //   POST /api/credentials/model-toggle             单个 (凭据, 模型) 绑定上/下线
 //
 // 鉴权：四条都在 `monitorH.RegisterMonitorRoutes(mux, h.admin)` 下
-//（admin/credential_monitor.go:158-162）⇒ tenant_admin 可用。
+//（admin/credential_monitor.go:158-162 `RegisterMonitorRoutes`）⇒ tenant_admin 可用。
 //
 // 与已有的 credentialsOps.ts 不重复：那边是 set/clear-manual-disabled
 // （整体停用/恢复）、probe 提交、force-recover、routing resolve；
@@ -17,7 +17,7 @@ import { req, type RequestOptions } from './client'
 // ★★ 本组端点最反直觉的一处：**reason 的强制性在各端点之间不一致**
 //
 //   model-toggle   reason **必填**且 ≤500 字（validateModelToggleRequest,
-//                 admin/credential_monitor.go:1069-1080），空串 400
+//                 admin/credential_monitor.go:1069-1080 `slidingWindowHotQuery`），空串 400
 //   promote        reason **不校验**（:857-890）—— 空串会被写进
 //                 state_reason_detail = "manual_promote: " + reason，
 //                 得到一个悬空的 "manual_promote: "

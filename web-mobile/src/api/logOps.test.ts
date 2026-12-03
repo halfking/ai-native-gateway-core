@@ -54,7 +54,7 @@ afterEach(() => {
 
 /* ── 夹具：逐字照抄后端 ─────────────────────────────────────────────── */
 
-/** admin/log_management.go:65-76，目录存在且有文件。 */
+/** admin/log_management.go:65-76 `LogStatsResponse`，目录存在且有文件。 */
 const STATS_NORMAL = {
   log_dir: '/var/log/llmgw',
   exists: true,
@@ -126,7 +126,7 @@ const BODY_CACHE_NO_SAMPLE = { size: 0, hits: 0, misses: 0, evictions: 0, hit_ra
  * A. logs/stats
  * ═══════════════════════════════════════════════════════════════════════ */
 
-describe('logOps logs/stats（admin/log_management.go:319）', () => {
+describe('logOps logs/stats（admin/log_management.go:319 `handleLogStats`）', () => {
   it('正常载荷逐键解包通过', () => {
     const r = unwrapLogStats(STATS_NORMAL)
     expect(r.log_dir).toBe('/var/log/llmgw')
@@ -216,7 +216,7 @@ describe('logOps logs/stats（admin/log_management.go:319）', () => {
  * B. logs/files
  * ═══════════════════════════════════════════════════════════════════════ */
 
-describe('logOps logs/files（admin/log_management.go:294）', () => {
+describe('logOps logs/files（admin/log_management.go:294 `handleLogFiles`）', () => {
   it('★ 内嵌结构被扁平化：六个内层字段与 size_human 平级', () => {
     const r = unwrapLogFiles(FILES_NORMAL)
     // ★ 没有 log_file_info 嵌套层

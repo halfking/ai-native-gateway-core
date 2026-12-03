@@ -135,7 +135,7 @@ vi.mock('@/api/routingBlocked', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/routingBlocked')>()
   return {
     ...actual,
-    // 逐字照抄 admin/diagnostics_routing.go:44-53
+    // 逐字照抄 admin/diagnostics_routing.go:44-53 `routingBlockedDiagnostic`
     fetchRoutingBlockedDiagnostic: vi.fn(async () => ({
       provider_id: 3,
       provider_name: '小米大模型',
@@ -259,7 +259,7 @@ describe('NodesView 凭据卡的模型计数', () => {
  *      （后端 admin/handler.go:896-904 注释明写 tenant_admin 对 /api/admin/** 403）
  *      ⇒ 非 super_admin 时**不该**看到这两个按钮，也不能只靠后端报错来兜。
  *   ② reason 必填：set/clear-manual-disabled 对空串直接 400
- *      （admin/credential_monitor.go:1838-1858）⇒ 提交必须带上非空 reason。
+ *      （admin/credential_monitor.go:1838-1858 `handleModelHistory`）⇒ 提交必须带上非空 reason。
  *   ③ 探测语义：后端 202 异步返回「已提交」不是「探测通过」
  *      （admin/credential_state_handlers.go:30-51）⇒ 文案不能说成通过。
  */

@@ -121,7 +121,7 @@ function indexSentinel() {
   }
 }
 
-/** ★ 逐字照抄 admin/auto_route_outcome_freshness.go:70-76（as_of / age_seconds 走 omitempty）。 */
+/** ★ 逐字照抄 admin/auto_route_outcome_freshness.go:70-76 `outcomeSourceFreshness`（as_of / age_seconds 走 omitempty）。 */
 function outcomeSourceFresh() {
   return {
     available: true,
@@ -166,7 +166,7 @@ function auditAllBlocksMissing() {
   }
 }
 
-/** ★ 逐字照抄 admin/auto_route.go:914-947 的 customer cost 行（全键）。 */
+/** ★ 逐字照抄 admin/auto_route.go:914-947 `handleCustomerCost` 的 customer cost 行（全键）。 */
 function customerCostRowFull() {
   return {
     api_key_id: 501,

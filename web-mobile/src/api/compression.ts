@@ -146,7 +146,7 @@ export interface HourBucket {
 }
 
 /**
- * compression_stats.go:113-130（匿名 struct）。
+ * compression_stats.go:113-130 `compressionStatsRunSteps`（匿名 struct）。
  *
  * 必检：五个。
  * ★ 后七个是 `*int64` + **omitempty** ⇒ 值不达阈值时**键不存在**。
@@ -305,7 +305,7 @@ export function bucketCountsDisagree(m: CompressionStatsResponse): boolean {
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 /**
- * compression_sessions.go:16-27。
+ * compression_sessions.go:16-27 `compressionSessionItem`。
  *
  * ★ 四个 `*int` 字段**没有 omitempty** ⇒ 键恒存在，**值可为 `null`**。
  * ★ `estimated_original_msgs` 由 SQL 侧 `COALESCE(latest.orig_msg_count, 0)`
@@ -343,7 +343,7 @@ export interface CompressionSessionItem {
 }
 
 /**
- * compression_sessions.go:29-32。
+ * compression_sessions.go:29-32 `compressionSessionsResponse`。
  *
  * ★★ `count` 是**真实总数**（`COUNT(DISTINCT gw_session_id)`，:106-107），
  * 与 approvals 的 `total`（本页条数）**正好相反** ⇒ 这里可以拿 count 翻页。

@@ -84,7 +84,7 @@ function countOccurrences(haystack: string, needle: string): number {
 
 /* ── 夹具：逐字照抄后端 ─────────────────────────────────────────── */
 
-/** admin/auto_route.go:571-578 + admin/auto_route_outcome_freshness.go:70-76。 */
+/** admin/auto_route.go:571-578 + admin/auto_route_outcome_freshness.go:70-76 `outcomeSourceFreshness`。 */
 const AUDIT_FULL = {
   total_requests: 1200,
   total_auto_requests: 900,
@@ -172,7 +172,7 @@ const INDEX_SENTINEL = [
   { warning: 'credential_model_index is empty; awaiting first bg worker refresh (within 5 minutes of gateway start)' },
 ]
 
-/** admin/auto_route.go:914-947 全键行 + :914-916 单键行。 */
+/** admin/auto_route.go:914-947 `handleCustomerCost` 全键行 + :914-916 单键行。 */
 const CUSTOMER_FULL = {
   api_key_id: 501,
   key_alias: 'prod-billing',
@@ -200,7 +200,7 @@ const MODEL_FULL = {
 const MODEL_ZERO_DENOM = { raw_model: 'zero-denom', total_cost_usd: 5, total_requests: 0 }
 const MODEL_NO_DENOM = { raw_model: 'no-denom', total_cost_usd: 5 }
 
-/** admin/auto_route_tuning.go:791-800 正常行 / 全 0 编造行。 */
+/** admin/auto_route_tuning.go:791-800 `accuracyRow` 正常行 / 全 0 编造行。 */
 const ACCURACY_ROW = {
   task_type: 'code',
   classifier: 'fuzzy_v2',

@@ -10,7 +10,7 @@ import { req, type RequestOptions } from './client'
 // 排障时「这条失败了」是日志给的，「它为什么失败 / 中途换了哪个节点」只有 journey 给。
 //
 // 鉴权：两条都是 `requestJourneyWrapAdmin` = `AdminMiddleware`
-//（cmd/gateway/main.go:7169-7172 → cmd/gateway/main_admin_wrappers.go:26-30）。
+//（cmd/gateway/main.go:7169-7172 → cmd/gateway/main_admin_wrappers.go:26-30 `newWrapAdmin`）。
 // ★ `AdminMiddleware` 只做认证（admin/auth.go:76），**不校验角色** ⇒ tenant_admin 可用。
 //   唯一例外是 queues 的 `scope=all`，它自己判 super_admin（admin/request_journey.go:41-44）。
 //
@@ -26,7 +26,7 @@ import { req, type RequestOptions } from './client'
 //     所以「找不到」和「看不到」是两种状态，UI 必须分开呈现。
 //
 // (3) 后端错误信封是 `{"error": {"message": "...", "type": "admin_error"}}`
-//     （admin/request_journey.go:287-291），**不是** `{"error": "..."}`。
+//     （admin/request_journey.go:287-291 `writeRequestJourneyError`），**不是** `{"error": "..."}`。
 
 /** 队列视图。后端对非法值直接 400（admin/request_journey.go:226），所以类型收窄到字面量。 */
 export type JourneyView = 'total' | 'models' | 'nodes'
@@ -201,7 +201,7 @@ export interface Journey {
   [k: string]: unknown
 }
 
-/** 分歧类型（domains/requestjourney/query.go:203-206, 211-221）。非空 = 两侧记录不一致，本身就是故障线索。 */
+/** 分歧类型（domains/requestjourney/query.go:203-206 `divergences`, 211-221）。非空 = 两侧记录不一致，本身就是故障线索。 */
 export type JourneyDivergence = 'content_conflict' | 'redis_divergence' | 'postgres_gap'
 
 /**

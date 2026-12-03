@@ -31,7 +31,7 @@ import { req, type RequestOptions } from './client'
  * A. GET /api/admin/logs/stats
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-/** admin/log_management.go:65-76，逐字照抄。 */
+/** admin/log_management.go:65-76 `LogStatsResponse`，逐字照抄。 */
 export interface LogStatsResponse {
   log_dir: string
   exists: boolean
@@ -133,7 +133,7 @@ export interface LogFileInfo {
   size_human: string
 }
 
-/** admin/log_management.go:79-83。 */
+/** admin/log_management.go:79-83 `LogFilesListResponse`。 */
 export interface LogFilesListResponse {
   files: LogFileInfo[]
   total: number
