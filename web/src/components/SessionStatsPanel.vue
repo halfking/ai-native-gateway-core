@@ -65,9 +65,19 @@ const attributionLabels = computed(() => ({
 //   · 会话分析用户页（SessionAnalyticsUsersView）—— 入口仍由本面板提供。
 // ⇒ 「统计标准」正文 id 两处必须一致（否则用户看到两份各自为政的说明），
 // 由 StatsStandardsHelpWiring.test.ts 钉住。
-const props = withDefaults(defineProps<{ showStandardsHelp?: boolean; range?: KxDateRange | null }>(), {
+const props = withDefaults(defineProps<{
+  showStandardsHelp?: boolean
+  range?: KxDateRange | null
+  /** 租户收窄（2026-12-03 审计收口轮）：会话分析页把看板范围的租户层传下来
+   *  ⇒ extraParams.tenant_id ⇒ dashboard v2/session-overview 的 SQL $4 谓词
+   *  真收窄（后端 CheckTenantAccess 已放行 super_admin 任意租户）。空/缺省 =
+   *  全站/本租户（与从前一致，仪表盘页不传）。org/user 两层 dashboard v2
+   *  暂不支持 ⇒ 页面侧披露口径（见 SessionAnalyticsUsersView 的 caliber 注）。 */
+  tenantId?: string
+}>(), {
   showStandardsHelp: true,
   range: null,
+  tenantId: '',
 })
 
 // 外部受控模式（会话分析页把本页的 Top5 时间窗交给本面板）。
@@ -135,6 +145,10 @@ const {
     days: rangeDays.value,
     start_date: effectiveRange.value.start,
     end_date: effectiveRange.value.end,
+    // 租户收窄（2026-12-03 审计收口轮）：props 变化 ⇒ 此 computed 重算 ⇒
+    // 下一次 loadAll（含自动刷新）带上 tenant_id；页面在 scope 变化时另行调
+    // refresh() 立即重拉。空串 = 不传（全站/本租户，行为与从前一致）。
+    tenant_id: props.tenantId || undefined,
   })),
 })
 

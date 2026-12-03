@@ -59,7 +59,7 @@ interface Props {
   
   // 表格配置
   columns: Column[]
-  titleKey?: string        // 卡片模式标题字段（默认 'name'）
+  titleField?: string      // 卡片模式标题**行字段名**（默认 'name'；非 i18n 键，故不用 titleKey 名——那会被 i18n scanner 误收）
   subtitleKeys?: string[]  // 卡片模式副标题字段
   
   // 筛选器
@@ -84,7 +84,7 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   loading: false,
-  titleKey: 'name',
+  titleField: 'name',
   subtitleKeys: () => [],
   filters: () => [],
   actions: () => [],
@@ -237,7 +237,7 @@ function handleAction(action: Action, item: any) {
     <ResponsiveDataView
       v-else
       :rows="filteredItems"
-      :title-key="titleKey"
+      :title-key="titleField"
       :subtitle-keys="subtitleKeys"
       :fields="cardFields"
       :table-min-width="tableMinWidth"

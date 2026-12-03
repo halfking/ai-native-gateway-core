@@ -43,6 +43,11 @@ export default {
     viewAllModels: "查看所有模型",
   },
   // ── 多级看板范围选择器（2026-12-02 用户综合信息轮）────────────────
+  // 统计面板口径披露（2026-12-03 审计收口轮）：org/user 两层 dashboard v2 暂不支持收窄。
+  statsCaliber: {
+    orgNotApplied: '会话统计面板暂不支持按组织收窄（显示的是[REDACTED:account]租户/全站口径），Top5 四卡已按所选组织过滤。',
+    userNotApplied: '会话统计面板暂不支持按用户收窄（显示的是[REDACTED:account]租户/全站口径），Top5 四卡已按所选用户过滤。',
+  },
   scope: {
     label: '看板范围',
     site: '全站',
