@@ -236,7 +236,14 @@ func funcBody143103(t *testing.T, src, name string) string {
 
 func TestSection143103_SysNamespaceIsGatewayOnly(t *testing.T) {
 	// ── (a) sanitizeGwSessionHeader：只放行 gw_ / gt_ / gs_ ──────────────
-	handlerSrc := stripComments143103(readRepoFile143103(t, filepath.Join("domains", "streaming", "handler.go")))
+	// 2026-12-03：sanitizeGwSessionHeader 的定义从 handler.go 搬到了
+	// request_identity.go（e72c07123a「提取 RequestIdentity 到独立文件」，
+	// 同包移动）⇒ 本门跟着指向新家；两个文件都查，谁有定义用谁，
+	// 都没有才报「符号没了」。
+	handlerSrc := stripComments143103(readRepoFile143103(t, filepath.Join("domains", "streaming", "request_identity.go")))
+	if !strings.Contains(handlerSrc, "func sanitizeGwSessionHeader(") {
+		handlerSrc = stripComments143103(readRepoFile143103(t, filepath.Join("domains", "streaming", "handler.go")))
+	}
 	body := funcBody143103(t, handlerSrc, "sanitizeGwSessionHeader")
 	for _, p := range []string{"gw_", "gt_", "gs_"} {
 		if !strings.Contains(body, "\""+p+"\"") {
