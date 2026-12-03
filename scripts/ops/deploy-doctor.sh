@@ -33,7 +33,7 @@
 # 退出码
 # ------
 #   0  绑定正常（upstream 端口属于某个配置槽位）
-#   2  ★ 绑定脱节（upstream 端口不属于任何槽位）—— 需要人工处置
+#   2  上游端口绑定异常或 /readyz 未通过
 #   3  取不到现场事实（连不上 / 缺工具）—— 体检没做成，**不是「正常」**
 # =============================================================================
 set -uo pipefail
@@ -80,7 +80,7 @@ fi
 # ── 分析（离线可测：--facts-file 走这里）────────────────────────────
 analyze() {
   local facts="$1"
-  local upstream_port="" state_slot="" no_conf="0" port_owner=""
+  local upstream_port="" state_slot="" no_conf="0" port_owner="" ready_http=""
   local -a containers=()
   local line name ports st rest
 
@@ -89,6 +89,7 @@ analyze() {
       UPSTREAM_PORT=*) upstream_port="${line#UPSTREAM_PORT=}" ;;
       STATE_SLOT=*)   state_slot="${line#STATE_SLOT=}" ;;
       PORT_OWNER=*)   port_owner="${line#PORT_OWNER=}" ;;
+      UPSTREAM_READY_HTTP=*) ready_http="${line#UPSTREAM_READY_HTTP=}" ;;
       NO_NGINX_CONF=*) no_conf="${line#NO_NGINX_CONF=}" ;;
       CONTAINER=*)
         rest="${line#CONTAINER=}"
@@ -200,6 +201,10 @@ EOF
 EOF
     return 2
   fi
+  if [[ -n "$ready_http" && "$ready_http" != "200" ]]; then
+    echo "结论            : 127.0.0.1:${upstream_port}/readyz 未通过（HTTP ${ready_http}）"
+    return 2
+  fi
   if [[ "$_owner_is_foreign" == "unknown" ]]; then
     echo "结论            : ★ upstream 在槽位端口上，但**不知道**占用者是不是网关自己的容器"
     echo "                  （未提供 --container-prefix）⇒ 无法判定「被别的产品占用」这一形态。"
@@ -268,6 +273,13 @@ collect_facts() {
     owner="$(dd_ssh "$target" \
       "docker ps -a --filter publish=$port --format '{{.Names}}' 2>/dev/null | paste -sd, -" 2>/dev/null || true)"
     echo "PORT_OWNER=${owner:-}"
+    local ready_http
+    if ! ready_http="$(dd_ssh "$target" \
+      "curl -s --max-time 4 -o /dev/null -w '%{http_code}' http://127.0.0.1:$port/readyz || true" 2>/dev/null)" \
+      || [[ ! "$ready_http" =~ ^[0-9]{3}$ ]]; then
+      dd_cleanup "$tmp"; return 1
+    fi
+    echo "UPSTREAM_READY_HTTP=$ready_http"
   fi
   # ④ 容器 → 端口映射（谁占了哪个端口）
   dd_ssh "$target" \

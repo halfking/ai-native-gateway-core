@@ -28,6 +28,38 @@ check(){ if [[ "$2" == "$3" ]]; then ok "$1"; else bad "$1 (期望=$2 实得=$3)
 
 [[ -f "$SCRIPT" ]] || { echo "找不到 $SCRIPT"; exit 1; }
 
+# Run the wrapper's credential resolver with an SSH fixture and a stale local file.
+sed -n '/^_dd_load_admin_credentials()/,/^}/p; /^_dd_resolve_admin_credentials()/,/^}/p' \
+  "$ROOT/scripts/deploy-211.sh" > "$TMP/admin-resolver.sh"
+mkdir -p "$TMP/admin-home"
+printf '%s\n' 'DD_ADMIN_USER=local-admin' 'DD_ADMIN_PASSWORD=local-fixture' > "$TMP/admin-home/.llm-gateway-211.env"
+
+resolve_admin_fixture() (
+  set -eu
+  export HOME="$TMP/admin-home" DD_SSH_TARGET=fixture-211
+  unset DD_ADMIN_USER DD_ADMIN_PASSWORD DD_ADMIN_CREDENTIALS_FILE
+  ssh() {
+    [[ "$*" == *fixture-211* ]] || return 99
+    [[ "$1" == -o && "$2" == BatchMode=yes && "$3" == -n ]] || return 99
+    [[ "$mode" == missing ]] && return 1
+    printf '%s\n' 'DD_ADMIN_USER=remote-admin' 'DD_ADMIN_PASSWORD=fixture&literal' 'DD_SLOT_A_PORT=1'
+  }
+  mode="$1"
+  if [[ "$mode" == explicit ]]; then
+    export DD_ADMIN_CREDENTIALS_FILE="$HOME/.llm-gateway-211.env"
+    ssh() { touch "$TMP/explicit-admin-ssh"; return 99; }
+  fi
+  export DD_SLOT_A_PORT=8781
+  source "$TMP/admin-resolver.sh"
+  _dd_resolve_admin_credentials
+  [[ ! -e "$TMP/explicit-admin-ssh" ]]
+  printf '%s %s %s\n' "$DD_ADMIN_USER" "$DD_ADMIN_PASSWORD" "$DD_SLOT_A_PORT"
+)
+check "部署凭据优先读 211，对值作字面解析" 'remote-admin fixture&literal 8781' "$(resolve_admin_fixture remote 2>/dev/null)"
+check "远端文件缺失时使用本机凭据" 'local-admin local-fixture 8781' "$(resolve_admin_fixture missing 2>/dev/null)"
+check "显式本机凭据文件优先，不请求 SSH" 'local-admin local-fixture 8781' "$(resolve_admin_fixture explicit 2>/dev/null)"
+
+
 # ── 从被测脚本里抽出纯逻辑片段执行（保证测的是真代码，不是复制品）──────
 # extract <起始正则> —— 把 allocate_redis_db 的函数体抠出来单独跑
 extract_fn() {
