@@ -1,5 +1,16 @@
 # 架构降熵进度报告
 
+## 最新状态（2026-12-04，覆盖下方历史快照）
+
+- Phase1–4（含 Admin API 第二刀）已通过 d219104d97 合入 main；下方“待 review”描述为历史记录。
+- Redis session 装配抽取已推送 refactor/split-gateway-main，提交7c862e0c4a，远端 SHA 与本地对拍一致，尚未合入 main。
+- 新增 cmd/gateway/main_redis_sessions.go（115 行），main.go 从9,761 行降至9,690 行（净减71 行）。
+- 抽取范围：Redis 门控、boot-ping、会话/指纹槽/pending 初始化、Lua预热及健康检查注入。6 个产出仍由 main 接收，后续消费者不变。
+- 保留原配置日志字段 SessionTTLHours；未配置、ping失败、成功三路径和副作用顺序已逐项对照。
+- 检查：gateway build/vet退出码均为0；gofmt、diff-check 干净；整包测试抽取后 ok27.959s、变基后 ok28.078s。最后一次变基仅新增主档台账，之后 build退出码为0。
+- 后续：评审 Redis 抽取提交；继续细分 RequestJourney/URSM 装配。W5.1 实现残留与 .bak 四件仍为 owner 裁决项，本轮未处置。
+
+
 **更新时间**: 2026-12-03 19:30
 **状态**: main.go Phase 2 完成（License+核心 DI 段），已推送待 review
 
