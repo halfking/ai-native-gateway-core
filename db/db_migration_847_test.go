@@ -10,11 +10,7 @@ import (
 // (2026-10-08): binary deploys only run the ensure chain; missing ensure
 // leaves candidate SQL reading c.routing_scope → 42703 on every chat route.
 func TestMigration847EnsureWiredAndMirrorsSQL(t *testing.T) {
-	source, err := os.ReadFile("db.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(source)
+	text := readDBSources(t)
 
 	callIdx := strings.Index(text, "ensureCredentialRoutingScope(migCtx)")
 	if callIdx < 0 {

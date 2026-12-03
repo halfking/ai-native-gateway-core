@@ -41,12 +41,12 @@ import (
 const sessionDimSessionKeyIndexName = "idx_session_dim_session_key"
 
 func TestSessionDimSessionKeyIndexEnsureIsWired(t *testing.T) {
-	src := readGuardedFile(t, "db.go")
+	src := readDBSources(t)
 
 	// ① ensure 函数存在，且 DDL 打在这张表的这对列上。
 	i := strings.Index(src, "func (d *DB) ensureSessionDimSessionKeyIndex")
 	if i < 0 {
-		t.Fatal("db/db.go 里没有 ensureSessionDimSessionKeyIndex —— 连接索引不再被自愈创建")
+		t.Fatal("db sources 里没有 ensureSessionDimSessionKeyIndex —— 连接索引不再被自愈创建")
 	}
 	body := src[i:]
 	if j := strings.Index(body[1:], "\nfunc "); j >= 0 {
