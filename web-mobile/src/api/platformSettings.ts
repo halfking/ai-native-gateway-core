@@ -207,7 +207,7 @@ export const SETTINGS_DANGER_LEVELS = ['safe', 'warning', 'dangerous', 'breaking
 /** `Dangerous` 的数值下界 —— 达到即需 super_admin 才能 PUT。 */
 export const SETTINGS_DANGER_SUPER_ADMIN_THRESHOLD = 2
 
-/** `settings/audit.go:17` 注释里的三种 action（后端未强制）。 */
+/** `settings/audit.go:17 `action`` 注释里的三种 action（后端未强制）。 */
 export const SETTINGS_AUDIT_ACTIONS = ['update', 'rollback', 'delete'] as const
 
 /** `settingsList` 造的 15 个 snake_case 键。★ 与 `spec` 的 PascalCase **相反**，见 (11)。 */
@@ -416,7 +416,7 @@ export function updateSetting(
 
 /** 仅平台范围：sanitize.rules.refresh_interval_seconds/audit_enabled/event_limit 三键并发保存。
  *  客户端拆分独立 PUT；任一失败抛首个错误；其它在途请求由 call 内的 signal 统一中断。
- *  文档：admin/settings.go:108-109 与 settings/spec_sanitize_rules.go:10-22。 */
+ *  文档：admin/settings.go:108-109 与 settings/spec_sanitize_rules.go:10-22 `admin`。 */
 export async function updateSanitizeRuleSettings(
   updates: { refresh_interval_seconds?: unknown; audit_enabled?: unknown; event_limit?: unknown },
   options?: RequestOptions,

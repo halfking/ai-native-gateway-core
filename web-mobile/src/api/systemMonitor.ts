@@ -47,7 +47,7 @@ import { req, type RequestOptions } from './client'
 //
 // (4) ★★ **`recent-runs` 只含**已结束**的运行。**
 //     两处写入方（`bg/credential_selfcheck.go:908`、
-//     `bg/systemmonitor/audit.go:122`）都在**运行结束后**才 INSERT，
+//     `bg/systemmonitor/audit.go:122 `INSERT``）都在**运行结束后**才 INSERT，
 //     且 `finished_at` 列是 `NOT NULL`、两处都传 `time.Now()`。
 //     ⇒ **进行中的探测根本不会出现在这张清单里**，
 //       `finished_at` 也永远是真实时间（不存在零值时间 `0001-01-01`）。

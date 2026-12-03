@@ -21,7 +21,7 @@ import {
 /**
  * 统一请求详情的契约测试（2026-10-08）。
  *
- * ★★ 夹具逐字抄自 `domains/requestdetail/types.go:12-80` 的 json tag
+ * ★★ 夹具逐字抄自 `domains/requestdetail/types.go:12-80 `json`` 的 json tag
  *   与 `admin/unified_detail.go:463` 的 `writeJSON(w, http.StatusOK, detail)`。
  *   ⚠️ 2026-10-21 行号订正：原先写 `:474` —— **越界**（该文件只有 464 行），
  *     实为 `:463`；引用的写法也从 `writeJSON(w, 200, detail)` 改成 Go 侧逐字

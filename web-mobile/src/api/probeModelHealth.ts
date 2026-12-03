@@ -18,7 +18,7 @@ import { req, type RequestOptions } from './client'
 //
 // (1) ★★★ **`nullFloat64` / `nullInt` 把 SQL NULL 变成 0**，
 //     而 JSON 字段是**普通 `float64` / `int`**（无指针、无 omitempty）
-//     —— admin/probe_dashboard.go:2336-2348。
+//     —— admin/probe_dashboard.go:2336-2348 `admin`。
 //     ⇒ `healthy_percentage: 0` 有两种完全不同的含义：
 //       「0% 的凭据健康」（真值）/「SQL 算出来是 NULL」（没数据）。
 //     **客户端拿不到区分依据** —— 信息在后端就丢了。

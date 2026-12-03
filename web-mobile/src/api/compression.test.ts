@@ -187,7 +187,7 @@ function sessionsFixture() {
  * ═══════════════════════════════════════════════════════════════════════ */
 
 describe('compression / 时间窗参数', () => {
-  it('admin/handler.go:1536-1542 空串或非整数 ⇒ 回落缺省 24', () => {
+  it('admin/handler.go:1536-1542 `admin` 空串或非整数 ⇒ 回落缺省 24', () => {
     expect(hoursParseEffective(undefined)).toBe(HOURS_DEFAULT)
     expect(hoursParseEffective('')).toBe(24)
     expect(hoursParseEffective('abc')).toBe(24)

@@ -8,7 +8,7 @@ import { fetchNodeAudit, operationLabel, isCredentialLevelOp } from '@/api/nodeA
  *
  * 钉的是**作用域诚实性**，这是这块最容易出事的地方：
  *   后端 audit_operations.go 的覆盖面**只有供应商级**两类操作
- *   （node_operations_audit.go:35 "test-now"、:63 "enable_toggle"），
+ *   （node_operations_audit.go:35 `test` "test-now"、:63 "enable_toggle"），
  *   而本专题 §11 上移的四个**凭据级**写操作（停用/恢复/检查/强制恢复）**不落这里**。
  *   ⇒ UI 必须显式说明这个缺口（coverageHint），否则用户会以为
  *     「我刚才在节点页做的那次停用应该能查到」而查不到，误判为系统故障。
