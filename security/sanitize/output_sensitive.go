@@ -315,16 +315,16 @@ func tryRepairToolJSON(text string, toolName string) (repaired string, ok bool) 
 		endTag := "</arg_value>"
 		start := strings.Index(text, startTag)
 		end := strings.Index(text, endTag)
-		
+
 		if start != -1 && end > start {
 			// 提取 <arg_value>...</arg_value> 之间的内容
 			extracted := text[start+len(startTag) : end]
-			
+
 			// 尝试1：提取的内容本身就是合法 JSON
 			if json.Valid([]byte(extracted)) {
 				return extracted, true
 			}
-			
+
 			// 尝试2：提取的内容是纯文本，构造一个简单的 JSON 对象
 			// 例如："查找项目目录" → {"value": "查找项目目录"}
 			wrapped := fmt.Sprintf(`{"value": %q}`, extracted)
@@ -333,30 +333,50 @@ func tryRepairToolJSON(text string, toolName string) (repaired string, ok bool) 
 			}
 		}
 	}
-	
+
+	// C. 补回首键的开引号（2026-12-03 211 生产事件，request a9e462c0…，
+	// rv-2089 同族）：上游 GLM 工具格式转 OpenAI JSON 时把**首键名的开引号**
+	// 吞掉 ⇒ 参数以 `command":"…` 开头（应为 `{"command":"…`）⇒ 而载荷里的
+	// 闭合 `}`（如 `"timeout":120000}`）多于开放 ⇒ 旧臂 B 判「闭合多于开放、
+	// 无法修复」⇒ fail-closed 拦截。
+	//
+	// ★ 本臂必须放在臂 B 的计数检查**之前**：残形的括号引号计数不对称
+	// （缺的是头不是尾），任何按「差值补尾」的判据都够不到它。
+	//
+	// 形态判据刻意收窄：文本以「合法键名形（字母/下划线开头，字母数字下划线）
+	// ＋ `":"`」开头才算「首键开引号被吞」——任意文本前置 `{"` 碰巧合法的
+	// 不许走本臂（负控钉住）。修复结果必须过 json.Valid 才算成功，
+	// 修不出合法落回下面的臂 B（保守合同与臂 A/B 一致）。
+	if leadingKeyShape(text) {
+		prefixed := `{"` + text
+		if json.Valid([]byte(prefixed)) {
+			return prefixed, true
+		}
+	}
+
 	// B. 补全截断的 JSON
 	// 策略：按需补全引号、方括号、大括号，并组合尝试
-	
+
 	openBraces := strings.Count(text, "{")
 	closeBraces := strings.Count(text, "}")
 	openBrackets := strings.Count(text, "[")
 	closeBrackets := strings.Count(text, "]")
 	quoteCount := strings.Count(text, `"`)
-	
+
 	needCloseBraces := openBraces - closeBraces
 	needCloseBrackets := openBrackets - closeBrackets
 	needCloseQuote := quoteCount % 2
-	
+
 	// 如果括号数量异常（闭合多于开放），无法通过简单补全修复
 	if needCloseBraces < 0 || needCloseBrackets < 0 {
 		return "", false
 	}
-	
+
 	// 如果所有括号和引号都平衡，说明已经是合法 JSON 或者无法通过简单补全修复
 	if needCloseBraces == 0 && needCloseBrackets == 0 && needCloseQuote == 0 {
 		return "", false
 	}
-	
+
 	// 尝试各种组合
 	attempts := []string{
 		// 只补引号
@@ -374,15 +394,41 @@ func tryRepairToolJSON(text string, toolName string) (repaired string, ok bool) 
 		// 引号 + 方括号 + 大括号
 		text + strings.Repeat(`"`, needCloseQuote) + strings.Repeat("]", needCloseBrackets) + strings.Repeat("}", needCloseBraces),
 	}
-	
+
 	for _, attempt := range attempts {
 		if json.Valid([]byte(attempt)) {
 			return attempt, true
 		}
 	}
-	
+
 	// 所有修补尝试都失败
 	return "", false
+}
+
+// leadingKeyShape 报告 text 是否以「合法键名形 ＋ `":"`」开头——即
+// `key":"` 形态（键名的开引号被上游吞掉后的残形，2026-12-03 211 生产事件）。
+// 键名合同与 JSON 规范的宽松子集对齐：字母/下划线开头、字母数字下划线组成
+// （中键名等非 ASCII 键不吃——本臂只救实测出现过的形态，不做通用 JSON 修复器）。
+func leadingKeyShape(text string) bool {
+	if len(text) < 4 { // 最短合法残形：k":"x（4 字节）
+		return false
+	}
+	i := 0
+	c := text[0]
+	if !(c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+		return false
+	}
+	i++
+	for i < len(text) {
+		c := text[i]
+		if c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+			i++
+			continue
+		}
+		break
+	}
+	// 键名后必须紧跟 `":"`（闭引号＋冒号＋值开引号）。
+	return i+3 <= len(text) && text[i] == '"' && text[i+1] == ':' && text[i+2] == '"'
 }
 
 // unsafeToolValue 深度遍历 tool 参数值，判定是否「不安全」。
