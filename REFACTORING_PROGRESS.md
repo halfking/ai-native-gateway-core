@@ -884,3 +884,50 @@ main 上 `c453752d63` 的评估报告称 `refactor/split-gateway-main`「已完�
 **算术闭合验证**：merge-base ≈ 9,684 ＋ main 侧 ＋6 − 我方 R1-R5 154 = **9,536** ✓
 
 **冲突解决方式**：4 个冲突块全部「保留双方」后订正数字——历史快照章节保留当时值，仅「当前/现状」类表述更新为合并后实测值。订正 8 处（含 1 处笔误：R1-R5 起点误写 9,603，实为 9,684）。
+
+---
+
+## 模块依赖方向扫描（2026-12-04 07:1x）
+
+**方法**：`go list -deps` + `go list -f '{{join .Imports}}'`，只读、零风险。
+
+### ✅ 正面结论：分层基本健康
+
+- **无任何 `domains` 包依赖 `internal/handlers`**（上层 handler 未被业务域反向依赖）
+- `domains` 依赖的 `internal` 包全部是基础设施类：`internal/redis`(11)、`internal/ir`(9)、`internal/jsoncol`(7)、`internal/upstreamurl`(6)、`internal/providercap`(5)、`internal/clienttype`(5)、`internal/sse`(3)、`internal/probekind`(3)、`internal/modelname`(3)、`internal/jsonbody`(3)、`internal/trace`(2) —— **正向分层正确**
+- `internal/clockguard` / `internal/dbx` 中出现的 `admin/distlock` 字样**全部在注释里**（路径文字提及、历史事故记录），**不是 import**（此前 `go list -deps` 的传递结果易被误读为真实依赖）
+
+### 🔴 发现 1：`domains` → `bg` 分层倒置（2 个包）
+
+| 包 | 引用位置 | 用途 |
+|---|---|---|
+| `domains/errorplaybook` | `worker.go:14` | 仅 `bg.SpawnLoop`（`worker.go:83`） |
+| `domains/promptinjection` | `error_analysis_worker.go:23` | 仅 `bg.SpawnLoop`（`error_analysis_worker.go:68`） |
+
+业务域（domains）依赖后台任务层（bg）——**层次倒置**。
+
+**传递链**：`domains/{errorplaybook,promptinjection}` → `bg` → `admin/distlock` ⇒ `domains` 的依赖树中出现 `admin` 包（`go list -deps ./domains/...` 命中）。
+
+### 🔴 发现 2：`admin/distlock` 目录位置错配
+
+`admin/distlock` 是**零业务依赖的纯基础设施**：import 仅 `context`/`crypto/rand`/`encoding/hex`/`errors`/`fmt`/`prometheus`/`go-redis`/`log/slog`/`strings`/`sync`/`sync/atomic`/`time`。
+
+但它被跨层依赖：真正 import 它的包 = `admin`（同层）、`bg`（跨层）、`cmd/gateway`（最上层，合法）。23 个文件提及，层分布 bg 13 / admin 5 / internal 4（均为注释）/ cmd 1。
+
+`internal/` 已是基础设施归属地（`internal/redis`、`internal/dbx`、`internal/jsoncol`），`admin/distlock` 放在 `admin/` 下属命名错配。
+
+### 为什么没有立刻修
+
+**`bg/spawn.go` 无法单独下沉**：它引用同包 `BaseWorker` 符号（`NewBaseWorker` / `Start` / `StartDoneChan` / `StartWG`），而 `SpawnLoop` 族有 **36 处调用跨 5 层**（domains 11 / cmd 9 / bg 7 / admin 7 / storage 2）——下沉涉及模块边界决策，不是纯目录搬迁。
+
+### 三个方案（待 owner 裁决）
+
+| 方案 | 内容 | 调用点改动 | 成本 |
+|---|---|---|---|
+| **A** | 新建 `internal/bgspawn`（含 spawn.go + BaseWorker + Prometheus 指标），`bg` 包 re-export 转发 | domains 11 处改 import | 中；零逻辑变更 |
+| **B** | 仅下沉 `spawn.go`，BaseWorker 留 bg，spawn 经接口回调 | 需重构 spawn↔BaseWorker 耦合 | 中高；有重构风险 |
+| **C** | 保持现状，文档登记分层例外 | 0 | 0；但倒置持续 |
+
+**方案 A 价值最高**：`bg` 包保留 re-export 使 bg/admin/cmd/storage 的 25 处调用点零改动，只改 domains 11 处，且完全消除 `domains → bg` 倒置。
+
+**待确认项 #9**：是否实施方案 A（含 BaseWorker 下沉到 `internal/bgspawn`）。
