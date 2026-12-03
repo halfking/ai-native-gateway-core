@@ -144,6 +144,7 @@ var reportSections = map[string]reportSection{
 			usage_source, estimated_amount::text, estimated_currency, rate_snapshot,
 			CASE WHEN rate_snapshot #>> '{supplier_contract,rate_id}' IS NOT NULL
 			     THEN CASE WHEN estimated_amount IS NULL THEN 'contract_missing_usage' ELSE 'supplier_contract' END
+			     WHEN estimated_amount IS NOT NULL AND rate_snapshot->>'routing_reference_estimated' = 'true' THEN 'routing_reference'
 			     WHEN estimated_amount IS NOT NULL THEN 'legacy_unverified' END AS estimate_basis,
 			rate_snapshot #>> '{supplier_contract,reference}' AS supplier_contract_reference,
 			reported_amount::text, reported_currency, reported_semantics
