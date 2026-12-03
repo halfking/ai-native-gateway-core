@@ -3056,6 +3056,15 @@ files=(
   #   org_model_policies / user_model_policies（024 范式：软删+视图+审计）。
   #   自带 BEGIN/COMMIT ＋ 5s lock_timeout 守卫；依赖 1003 organizations。
   "$ROOT_DIR/sql/migrations/startup/1004_three_tier_model_policies.sql"
+  # ★ 1004A/1004B（2026-12-03 L309 轮补投递腿）：默认组织支持 + 强制组织归属。
+  #   09641a5fc 引入（三级钱包扣费配套）但全投递通道未登记 ⇒ 升级库与新装库
+  #   都建不出 is_default 列 ⇒ maas/deduct_three_tier.go 的
+  #   `default_org.is_default = true` JOIN 直接 42P01。幂等 DDL ＋ 自带
+  #   BEGIN/COMMIT ＋ SET LOCAL 锁守卫；无 down 件。1004B（org_id NOT NULL）
+  #   沿文件头自述为「P1 可选」——登记投递腿 ≠ 立即执行。
+  #   ★ 修复（2026-12-03）：从 1012 之后移至此处，确保依赖顺序正确。
+  "$ROOT_DIR/sql/migrations/startup/1004A_default_org_support.sql"
+  "$ROOT_DIR/sql/migrations/startup/1004B_enforce_org_not_null.sql"
   # ★ 1005（2026-11-27 三级配额制 P1-b）：users.roles 多角色数组。
   #   role 保留为主角色（存量兼容）；roles 空 = 有效集回落 [role]。
   "$ROOT_DIR/sql/migrations/startup/1005_user_roles_array.sql"
@@ -3110,14 +3119,6 @@ files=(
   #   自带 BEGIN/COMMIT ＋ SET LOCAL lock_timeout/statement_timeout 守卫；
   #   ADD COLUMN IF NOT EXISTS 幂等（重放无害）。
   "$ROOT_DIR/sql/migrations/startup/1012_org_hierarchy_support.sql"
-  # ★ 1004A/1004B（2026-12-03 L309 轮补投递腿）：默认组织支持 + 强制组织归属。
-  #   09641a5fc 引入（三级钱包扣费配套）但全投递通道未登记 ⇒ 升级库与新装库
-  #   都建不出 is_default 列 ⇒ maas/deduct_three_tier.go 的
-  #   `default_org.is_default = true` JOIN 直接 42P01。幂等 DDL ＋ 自带
-  #   BEGIN/COMMIT ＋ SET LOCAL 锁守卫；无 down 件。1004B（org_id NOT NULL）
-  #   沿文件头自述为「P1 可选」——登记投递腿 ≠ 立即执行。
-  "$ROOT_DIR/sql/migrations/startup/1004A_default_org_support.sql"
-  "$ROOT_DIR/sql/migrations/startup/1004B_enforce_org_not_null.sql"
   # ★ 999e（2026-12-01 W4.3 渠道商门户投递收口轮）：resellers 表
   #   —— 渠道商主体信息（名称/联系邮箱/佣金比例/状态）的持久化表。
   #   ★ 缘起：admin/reseller_handler.go 的 CRUD 读端/写端引用它，而 999e
