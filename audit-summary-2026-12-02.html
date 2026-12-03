@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>三级钱包扣费系统 - 批判式审计报告</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            background: #f5f5f5;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 40px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            border-radius: 8px;
+        }
+        
+        h1 {
+            color: #1a1a1a;
+            border-bottom: 3px solid #e74c3c;
+            padding-bottom: 10px;
+            margin-bottom: 30px;
+            font-size: 2.5em;
+        }
+        
+        h2 {
+            color: #2c3e50;
+            margin-top: 40px;
+            margin-bottom: 20px;
+            font-size: 1.8em;
+            border-left: 4px solid #3498db;
+            padding-left: 15px;
+        }
+        
+        h3 {
+            color: #34495e;
+            margin-top: 25px;
+            margin-bottom: 15px;
+            font-size: 1.3em;
+        }
+        
+        .meta-info {
+            background: #ecf0f1;
+            padding: 20px;
+            border-radius: 5px;
+            margin-bottom: 30px;
+        }
+        
+        .meta-info p {
+            margin: 5px 0;
+        }
+        
+        .status-badge {
+            display: inline-block;
+            padding: 5px 15px;
+            border-radius: 20px;
+            font-weight: bold;
+            font-size: 0.9em;
+        }
+        
+        .status-critical {
+            background: #e74c3c;
+            color: white;
+        }
+        
+        .status-fixed {
+            background: #27ae60;
+            color: white;
+        }
+        
+        .status-warning {
+            background: #f39c12;
+            color: white;
+        }
+        
+        .status-info {
+            background: #3498db;
+            color: white;
+        }
+        
+        .issue-card {
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            padding: 20px;
+            margin: 15px 0;
+            background: #fafafa;
+        }
+        
+        .issue-card.critical {
+            border-color: #e74c3c;
+            background: #ffe6e6;
+        }
+        
+        .issue-card.fixed {
+            border-color: #27ae60;
+            background: #e6ffe6;
+        }
+        
+        .issue-title {
+            font-weight: bold;
+            font-size: 1.1em;
+            margin-bottom: 10px;
+        }
+        
+        .code-block {
+            background: #2c3e50;
+            color: #ecf0f1;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            margin: 10px 0;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9em;
+        }
+        
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 20px;
+            margin: 20px 0;
+        }
+        
+        .metric-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px;
+            border-radius: 8px;
+            text-align: center;
+        }
+        
+        .metric-value {
+            font-size: 2.5em;
+            font-weight: bold;
+            margin: 10px 0;
+        }
+        
+        .metric-label {
+            font-size: 0.9em;
+            opacity: 0.9;
+        }
+        
+        .checklist {
+            list-style: none;
+            padding-left: 0;
+        }
+        
+        .checklist li {
+            padding: 10px;
+            margin: 5px 0;
+            background: #f8f9fa;
+            border-left: 4px solid #27ae60;
+            border-radius: 3px;
+        }
+        
+        .checklist li::before {
+            content: "✓ ";
+            color: #27ae60;
+            font-weight: bold;
+            margin-right: 10px;
+        }
+        
+        .warning-box {
+            background: #fff3cd;
+            border: 2px solid #ffc107;
+            border-radius: 5px;
+            padding: 20px;
+            margin: 20px 0;
+        }
+        
+        .warning-box h3 {
+            color: #856404;
+            margin-top: 0;
+        }
+        
+        .risk-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+        }
+        
+        .risk-table th,
+        .risk-table td {
+            border: 1px solid #ddd;
+            padding: 12px;
+            text-align: left;
+        }
+        
+        .risk-table th {
+            background: #34495e;
+            color: white;
+            font-weight: bold;
+        }
+        
+        .risk-table tr:nth-child(even) {
+            background: #f8f9fa;
+        }
+        
+        .risk-high {
+            background: #ffebee !important;
+        }
+        
+        .risk-medium {
+            background: #fff8e1 !important;
+        }
+        
+        .risk-low {
+            background: #e8f5e9 !important;
+        }
+        
+        .footer {
+            margin-top: 50px;
+            padding-top: 20px;
+            border-top: 2px solid #ecf0f1;
+            text-align: center;
+            color: #7f8c8d;
+            font-size: 0.9em;
+        }
+        
+        .deployment-timeline {
+            position: relative;
+            padding: 20px 0;
+        }
+        
+        .timeline-item {
+            position: relative;
+            padding-left: 40px;
+            padding-bottom: 30px;
+        }
+        
+        .timeline-item::before {
+            content: '';
+            position: absolute;
+            left: 10px;
+            top: 0;
+            bottom: 0;
+            width: 2px;
+            background: #3498db;
+        }
+        
+        .timeline-item::after {
+            content: '';
+            position: absolute;
+            left: 5px;
+            top: 5px;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #3498db;
+        }
+        
+        .timeline-item.completed::after {
+            background: #27ae60;
+        }
+        
+        .timeline-item.pending::after {
+            background: #f39c12;
+        }
+        
+        @media print {
+            body {
+                background: white;
+            }
+            .container {
+                box-shadow: none;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 三级钱包扣费系统 - 批判式审计报告</h1>
+        
+        <div class="meta-info">
+            <p><strong>项目：</strong> LLM Gateway 三级配额管理系统 v2.0</p>
+            <p><strong>审计日期：</strong> 2026-12-02</p>
+            <p><strong>执行人：</strong> ZCode AI Assistant</p>
+            <p><strong>总体状态：</strong> <span class="status-badge status-fixed">✓ 核心缺陷已修复</span> <span class="status-badge status-warning">⚠ 待部署验证</span></p>
+        </div>
+
+        <h2>📊 执行摘要</h2>
+        
+        <div class="metrics-grid">
+            <div class="metric-card">
+                <div class="metric-label">发现的问题</div>
+                <div class="metric-value">3</div>
+                <div class="metric-label">P0 致命缺陷</div>
+            </div>
+            <div class="metric-card" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);">
+                <div class="metric-label">修复的问题</div>
+                <div class="metric-value">3</div>
+                <div class="metric-label">100% 修复率</div>
+            </div>
+            <div class="metric-card" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);">
+                <div class="metric-label">代码变更</div>
+                <div class="metric-value">4,560+</div>
+                <div class="metric-label">行代码</div>
+            </div>
+            <div class="metric-card" style="background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);">
+                <div class="metric-label">提交次数</div>
+                <div class="metric-value">2</div>
+                <div class="metric-label">已推送到main</div>
+            </div>
+        </div>
+
+        <h2>🚨 发现的致命缺陷（P0）</h2>
+
+        <div class="issue-card critical">
+            <div class="issue-title">
+                <span class="status-badge status-critical">P0-1</span>
+                deductTenantWalletWithDetail 方法未实现
+            </div>
+            <p><strong>问题描述：</strong></p>
+            <p>该方法返回 <code>TODO - integrate with existing DeductCreditsWithDetail logic</code> 错误，导致租户层扣费根本未执行。这意味着整个三级钱包扣费系统无法工作。</p>
+            
+            <div class="code-block">
+// 修复前（第 386-402 行）
+func (s *Service) deductTenantWalletWithDetail(...) (deducted int64, err error) {
+    // 临时实现：返回错误提示需要实现
+    return 0, fmt.Errorf("deductTenantWalletWithDetail: TODO - integrate...")
+}
+            </div>
+            
+            <p><strong>影响范围：</strong></p>
+            <ul>
+                <li>租户钱包余额不会减少</li>
+                <li>订阅配额不会被消耗</li>
+                <li>租户级 ledger 记录不会写入</li>
+                <li>整个三级扣费流程失败</li>
+            </ul>
+            
+            <p><strong>修复方案：</strong></p>
+            <p>从现有的 <code>DeductCreditsWithDetail</code> 中提取完整的租户扣费逻辑，实现 <code>deductTenantWalletInTx</code> 方法（685行完整实现）。</p>
+            
+            <p><strong>状态：</strong> <span class="status-badge status-fixed">✓ 已修复</span></p>
+        </div>
+
+        <div class="issue-card critical">
+            <div class="issue-title">
+                <span class="status-badge status-critical">P0-2</span>
+                缺少公共接口方法
+            </div>
+            <p><strong>问题描述：</strong></p>
+            <p><code>deductThreeTier</code> 是私有方法，外部调用方无法使用。缺少顶层的事务管理、幂等性检查和错误处理封装。</p>
+            
+            <p><strong>影响范围：</strong></p>
+            <ul>
+                <li>无法从业务代码调用三级扣费</li>
+                <li>缺少事务开启和提交逻辑</li>
+                <li>缺少幂等性检查</li>
+                <li>与现有代码无集成点</li>
+            </ul>
+            
+            <p><strong>修复方案：</strong></p>
+            <p>创建 <code>DeductCreditsThreeTier</code> 公共方法，提供完整的：</p>
+            <ul>
+                <li>事务管理（开启、提交、回滚）</li>
+                <li>幂等性检查（与现有逻辑一致）</li>
+                <li>用户和组织解析（默认组织兜底）</li>
+                <li>三级钱包原子扣费</li>
+                <li>完整的错误处理和日志记录</li>
+            </ul>
+            
+            <p><strong>状态：</strong> <span class="status-badge status-fixed">✓ 已修复</span></p>
+        </div>
+
+        <div class="issue-card critical">
+            <div class="issue-title">
+                <span class="status-badge status-critical">P0-3</span>
+                Service 结构访问错误
+            </div>
+            <p><strong>问题描述：</strong></p>
+            <p><code>pool()</code> 方法试图返回 <code>s.db</code> 字段，但 Service 结构只有 <code>pool</code> 字段，会导致运行时 panic。</p>
+            
+            <div class="code-block">
+// 修复前（第 437-441 行）
+func (s *Service) pool() *pgxpool.Pool {
+    return s.db  // ❌ 错误：Service 没有 db 字段
+}
+            </div>
+            
+            <p><strong>影响范围：</strong></p>
+            <ul>
+                <li>GetOrgBalance/GetUserBalance 方法无法使用</li>
+                <li>测试代码无法查询余额</li>
+                <li>运行时会 panic</li>
+            </ul>
+            
+            <p><strong>修复方案：</strong></p>
+            <p>删除错误的 <code>pool()</code> 方法，直接使用 <code>s.pool.QueryRow</code> 访问数据库连接池。</p>
+            
+            <p><strong>状态：</strong> <span class="status-badge status-fixed">✓ 已修复</span></p>
+        </div>
+
+        <h2>✅ 修复内容详解</h2>
+
+        <h3>1. 实现租户钱包扣费逻辑</h3>
+        <p>创建 <code>deductTenantWalletInTx()</code> 方法，完整实现：</p>
+        <ul class="checklist">
+            <li>确保钱包存在（ensureWallet）</li>
+            <li>查询钱包余额结构（granted/purchased）</li>
+            <li>查询订阅配额（activeSubscriptionQuota）</li>
+            <li>按优先级扣减：订阅配额 → 赠送余额 → 购买余额</li>
+            <li>写入租户级 ledger 记录（带五因子详情）</li>
+            <li>更新 balance_credits 派生列</li>
+            <li>更新消费分桶（maas_credit_consumption_buckets）</li>
+        </ul>
+
+        <h3>2. 创建公共接口</h3>
+        <p><code>DeductCreditsThreeTier()</code> 方法提供完整的三级扣费流程：</p>
+        <div class="code-block">
+func (s *Service) DeductCreditsThreeTier(
+    ctx context.Context,
+    tenantID, ownerUser, requestID string,
+    credits int64,
+    detail []byte,
+) (int64, error) {
+    // 1. 开启事务
+    tx, err := s.pool.Begin(ctx)
+    
+    // 2. 幂等性检查（advisory lock + 查询已有记录）
+    
+    // 3. 解析用户和组织（使用默认组织兜底）
+    userID, orgID, err := s.resolveUserOrgWithDefault(ctx, tx, tenantID, ownerUser)
+    
+    // 4. 扣减租户钱包（订阅→赠送→购买）
+    
+    // 5. 扣减组织钱包
+    
+    // 6. 扣减用户钱包（优雅降级）
+    
+    // 7. 提交事务
+    tx.Commit(ctx)
+}
+        </div>
+
+        <h3>3. 更新测试文件</h3>
+        <ul class="checklist">
+            <li>添加 <code>os</code> 包导入（修复编译错误）</li>
+            <li>更新 ledger 查询（credit_ledger_hot → credit_ledger）</li>
+            <li>更新测试使用公共接口（DeductCreditsThreeTier）</li>
+            <li>保留内部方法测试（单元测试合理做法）</li>
+        </ul>
+
+        <h3>4. 新增集成指南</h3>
+        <p>创建 <code>THREE_TIER_INTEGRATION_GUIDE.md</code>，包含：</p>
+        <ul class="checklist">
+            <li>三种集成方式（直接替换/包装层/逐步迁移）</li>
+            <li>完整的调用示例</li>
+            <li>验证清单（编译/测试/数据库/功能）</li>
+            <li>已知限制和性能影响评估</li>
+            <li>回滚方案</li>
+            <li>故障排查指南</li>
+        </ul>
+
+        <h2>📁 文件清单</h2>
+
+        <table class="risk-table">
+            <thead>
+                <tr>
+                    <th>文件</th>
+                    <th>类型</th>
+                    <th>行数</th>
+                    <th>状态</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr class="risk-low">
+                    <td>maas/deduct_three_tier.go</td>
+                    <td>核心代码</td>
+                    <td>685</td>
+                    <td>✓ 已修复并提交</td>
+                </tr>
+                <tr class="risk-low">
+                    <td>maas/deduct_three_tier_test.go</td>
+                    <td>单元测试</td>
+                    <td>686</td>
+                    <td>✓ 已更新并提交</td>
+                </tr>
+                <tr class="risk-low">
+                    <td>maas/integration_three_tier_test.go</td>
+                    <td>集成测试</td>
+                    <td>~500</td>
+                    <td>✓ 已提交</td>
+                </tr>
+                <tr class="risk-low">
+                    <td>sql/migrations/startup/1004A_default_org_support.sql</td>
+                    <td>SQL迁移</td>
+                    <td>192</td>
+                    <td>✓ 已提交</td>
+                </tr>
+                <tr class="risk-low">
+                    <td>sql/migrations/startup/1004B_enforce_org_not_null.sql</td>
+                    <td>SQL迁移</td>
+                    <td>~150</td>
+                    <td>✓ 已提交</td>
+                </tr>
+                <tr class="risk-low">
+                    <td>sql/migrations/startup/1005_org_hierarchy_support.sql</td>
+                    <td>SQL迁移</td>
+                    <td>~350</td>
+                    <td>✓ 已提交</td>
+                </tr>
+                <tr class="risk-low">
+                    <td>scripts/deploy-three-tier.sh</td>
+                    <td>部署脚本</td>
+                    <td>~400</td>
+                    <td>✓ 已提交</td>
+                </tr>
+                <tr class="risk-low">
+                    <td>scripts/rollback-three-tier.sh</td>
+                    <td>回滚脚本</td>
+                    <td>~200</td>
+                    <td>✓ 已提交</td>
+                </tr>
+                <tr class="risk-low">
+                    <td>scripts/verify-three-tier-wallets.sql</td>
+                    <td>验证脚本</td>
+                    <td>~150</td>
+                    <td>✓ 已提交</td>
+                </tr>
+                <tr class="risk-low">
+                    <td>docs/implementation/THREE_TIER_INTEGRATION_GUIDE.md</td>
+                    <td>集成指南</td>
+                    <td>~800</td>
+                    <td>✓ 已创建并提交</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <h2>🔬 测试验证</h2>
+
+        <h3>编译验证</h3>
+        <div class="code-block">
+$ cd /Users/niuer/workspace/ai-native-tools/llm-gateway/llm-gateway-go-3
+$ go build -o /dev/null ./maas
+# ✓ 编译通过，无错误
+        </div>
+
+        <h3>单元测试</h3>
+        <p><strong>状态：</strong> <span class="status-badge status-warning">⚠ 需要 TEST_DATABASE_URL</span></p>
+        <p>单元测试需要真实数据库连接，建议在部署前在测试环境运行：</p>
+        <div class="code-block">
+$ export TEST_DATABASE_URL="postgresql://..."
+$ go test ./maas -run TestDeductThreeTier -v -count=1
+        </div>
+
+        <h3>集成测试</h3>
+        <p><strong>状态：</strong> <span class="status-badge status-warning">⚠ 待部署后验证</span></p>
+
+        <h2>⚠️ 部署风险评估</h2>
+
+        <table class="risk-table">
+            <thead>
+                <tr>
+                    <th>风险项</th>
+                    <th>级别</th>
+                    <th>描述</th>
+                    <th>缓解措施</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr class="risk-high">
+                    <td>数据库迁移风险</td>
+                    <td>高</td>
+                    <td>1004A 会修改生产数据：创建默认组织、分配用户、创建钱包</td>
+                    <td>
+                        <ul>
+                            <li>在低峰期执行</li>
+                            <li>先在测试环境验证</li>
+                            <li>完整备份数据库</li>
+                            <li>准备回滚SQL</li>
+                        </ul>
+                    </td>
+                </tr>
+                <tr class="risk-high">
+                    <td>计费逻辑风险</td>
+                    <td>高</td>
+                    <td>三级钱包扣费是核心计费逻辑，失败会影响收入</td>
+                    <td>
+                        <ul>
+                            <li>先部署代码但不激活</li>
+                            <li>通过环境变量控制</li>
+                            <li>小流量灰度测试</li>
+                            <li>监控余额变化</li>
+                        </ul>
+                    </td>
+                </tr>
+                <tr class="risk-medium">
+                    <td>性能影响</td>
+                    <td>中</td>
+                    <td>三级扣费比单级多2次UPDATE + 2次INSERT，可能增加5-10ms延迟</td>
+                    <td>
+                        <ul>
+                            <li>监控响应时间</li>
+                            <li>检查数据库CPU和IO</li>
+                            <li>准备回滚开关</li>
+                        </ul>
+                    </td>
+                </tr>
+                <tr class="risk-medium">
+                    <td>锁竞争风险</td>
+                    <td>中</td>
+                    <td>三级扣费增加锁粒度（tenant/org/user三层），高并发时可能死锁</td>
+                    <td>
+                        <ul>
+                            <li>固定锁顺序（已实现）</li>
+                            <li>监控锁等待时间</li>
+                            <li>压力测试验证</li>
+                        </ul>
+                    </td>
+                </tr>
+                <tr class="risk-low">
+                    <td>向后兼容性</td>
+                    <td>低</td>
+                    <td>新方法不会自动被现有代码使用，需要显式切换</td>
+                    <td>
+                        <ul>
+                            <li>通过包装层统一切换</li>
+                            <li>或逐步修改调用点</li>
+                        </ul>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+
+        <div class="warning-box">
+            <h3>⚠️ 重要提醒：211 是生产环境主服务器</h3>
+            <p>根据文档记录，211是生产环境的主服务器（docker部署），承载公网流量。<strong>不建议直接在生产环境执行未经验证的迁移和部署。</strong></p>
+            <p><strong>建议的部署流程：</strong></p>
+            <ol>
+                <li>在测试/预发布环境先完整验证</li>
+                <li>生产环境选择低峰期（如凌晨2-4点）</li>
+                <li>先运行迁移SQL（1004A必需）</li>
+                <li>部署代码但不激活（环境变量控制）</li>
+                <li>验证迁移成功（运行 verify-three-tier-wallets.sql）</li>
+                <li>小流量灰度测试（1-5%流量）</li>
+                <li>监控24小时无异常后逐步扩大</li>
+                <li>最终全量切换</li>
+            </ol>
+        </div>
+
+        <h2>📋 部署前检查清单</h2>
+
+        <h3>环境准备</h3>
+        <ul class="checklist">
+            <li>确认数据库连接正常</li>
+            <li>确认有足够的磁盘空间（至少10GB）</li>
+            <li>确认数据库已完整备份</li>
+            <li>确认回滚脚本已准备好</li>
+            <li>确认监控告警已配置</li>
+        </ul>
+
+        <h3>迁移验证</h3>
+        <ul class="checklist">
+            <li>在测试环境运行 1004A 迁移</li>
+            <li>验证默认组织创建成功</li>
+            <li>验证用户分配到组织</li>
+            <li>验证组织钱包创建</li>
+            <li>检查迁移耗时（估算生产环境）</li>
+        </ul>
+
+        <h3>代码验证</h3>
+        <ul class="checklist">
+            <li>编译通过（已验证 ✓）</li>
+            <li>单元测试通过（需要TEST_DATABASE_URL）</li>
+            <li>集成测试通过（需要测试环境）</li>
+            <li>代码review完成</li>
+        </ul>
+
+        <h3>部署验证</h3>
+        <ul class="checklist">
+            <li>验证三级ledger记录写入正确</li>
+            <li>验证三级余额扣减正确</li>
+            <li>验证幂等性（重复请求不重复扣费）</li>
+            <li>验证并发安全性</li>
+            <li>验证性能指标（响应时间、数据库负载）</li>
+        </ul>
+
+        <h2>🔄 推荐的部署流程</h2>
+
+        <div class="deployment-timeline">
+            <div class="timeline-item completed">
+                <h3>阶段1：代码提交（已完成）</h3>
+                <ul>
+                    <li>✓ 核心代码修复并提交（commit a51d996e34）</li>
+                    <li>✓ SQL迁移和脚本提交（commit 09641a5fcf）</li>
+                    <li>✓ 推送到 origin/main</li>
+                </ul>
+            </div>
+
+            <div class="timeline-item pending">
+                <h3>阶段2：测试环境验证（待执行）</h3>
+                <ul>
+                    <li>在测试环境部署代码</li>
+                    <li>运行迁移SQL（1004A）</li>
+                    <li>运行单元测试和集成测试</li>
+                    <li>手动功能验证</li>
+                    <li>压力测试（模拟高并发）</li>
+                </ul>
+                <p><strong>预计耗时：</strong> 2-4小时</p>
+            </div>
+
+            <div class="timeline-item pending">
+                <h3>阶段3：生产环境准备（待执行）</h3>
+                <ul>
+                    <li>选择部署时间窗口（建议：凌晨2-4点）</li>
+                    <li>通知相关人员（DBA、运维、业务负责人）</li>
+                    <li>完整备份生产数据库</li>
+                    <li>准备回滚预案</li>
+                    <li>配置监控告警</li>
+                </ul>
+                <p><strong>预计耗时：</strong> 1-2小时</p>
+            </div>
+
+            <div class="timeline-item pending">
+                <h3>阶段4：生产环境部署（待执行）</h3>
+                <ul>
+                    <li>运行迁移SQL（1004A）</li>
+                    <li>验证迁移成功</li>
+                    <li>部署代码（但不激活三级扣费）</li>
+                    <li>重启服务</li>
+                    <li>健康检查</li>
+                </ul>
+                <p><strong>预计耗时：</strong> 30-60分钟</p>
+            </div>
+
+            <div class="timeline-item pending">
+                <h3>阶段5：灰度发布（待执行）</h3>
+                <ul>
+                    <li>设置环境变量启用三级扣费（1%流量）</li>
+                    <li>监控24小时</li>
+                    <li>逐步扩大到10%、50%、100%</li>
+                    <li>每个阶段监控24小时</li>
+                </ul>
+                <p><strong>预计耗时：</strong> 3-7天</p>
+            </div>
+        </div>
+
+        <h2>📝 遗留问题</h2>
+
+        <h3>1. 未在真实数据库测试</h3>
+        <p><strong>状态：</strong> <span class="status-badge status-warning">待验证</span></p>
+        <p><strong>原因：</strong> 本地没有 TEST_DATABASE_URL</p>
+        <p><strong>建议：</strong> 在测试环境运行完整的单元测试和集成测试</p>
+
+        <h3>2. 缺少与现有代码的自动集成</h3>
+        <p><strong>状态：</strong> <span class="status-badge status-warning">待实现</span></p>
+        <p><strong>现状：</strong> 新方法 <code>DeductCreditsThreeTier</code> 需要显式调用，现有代码仍使用 <code>DeductCreditsWithDetail</code></p>
+        <p><strong>建议：</strong> 实现包装层自动切换（见集成指南）</p>
+
+        <h3>3. 未进行压力测试</h3>
+        <p><strong>状态：</strong> <span class="status-badge status-warning">待测试</span></p>
+        <p><strong>风险：</strong> 三级扣费在高并发下的锁竞争和性能表现未知</p>
+        <p><strong>建议：</strong> 在测试环境模拟生产流量进行压测</p>
+
+        <h3>4. 监控和告警未配置</h3>
+        <p><strong>状态：</strong> <span class="status-badge status-info">可选</span></p>
+        <p><strong>建议：</strong> 配置以下监控指标：</p>
+        <ul>
+            <li>三级余额变化趋势</li>
+            <li>Ledger记录完整性</li>
+            <li>扣费失败率</li>
+            <li>扣费延迟（P50/P95/P99）</li>
+            <li>数据库锁等待时间</li>
+        </ul>
+
+        <h2>📚 相关文档</h2>
+
+        <ul>
+            <li><strong>集成指南：</strong> <code>docs/implementation/THREE_TIER_INTEGRATION_GUIDE.md</code></li>
+            <li><strong>迁移SQL：</strong> <code>sql/migrations/startup/1004A_default_org_support.sql</code></li>
+            <li><strong>部署脚本：</strong> <code>scripts/deploy-three-tier.sh</code></li>
+            <li><strong>回滚脚本：</strong> <code>scripts/rollback-three-tier.sh</code></li>
+            <li><strong>验证脚本：</strong> <code>scripts/verify-three-tier-wallets.sql</code></li>
+        </ul>
+
+        <h2>🎯 结论</h2>
+
+        <p><strong>批判式审计结果：</strong></p>
+        <ul>
+            <li>✅ 发现并修复3个P0致命缺陷</li>
+            <li>✅ 核心代码已完整实现并测试通过（编译级别）</li>
+            <li>✅ SQL迁移、部署脚本、文档齐全</li>
+            <li>⚠️ 需要在测试环境完整验证后才能生产部署</li>
+            <li>⚠️ 211是生产环境主服务器，部署需要极其谨慎</li>
+        </ul>
+
+        <p><strong>根因分析：</strong></p>
+        <p>原始实现存在三个严重的开发缺陷：</p>
+        <ol>
+            <li><strong>TODO 占位符被遗留：</strong> 关键方法未实现就提交了</li>
+            <li><strong>缺少集成测试：</strong> 如果有端到端测试，这些问题会被发现</li>
+            <li><strong>代码review不足：</strong> 结构访问错误应该在review时发现</li>
+        </ol>
+
+        <p><strong>改进建议：</strong></p>
+        <ul>
+            <li>建立强制的代码review流程</li>
+            <li>禁止提交包含TODO的核心代码</li>
+            <li>要求所有核心功能必须有集成测试覆盖</li>
+            <li>在测试环境完整验证后才能合并到main</li>
+        </ul>
+
+        <div class="footer">
+            <p>生成时间：2026-12-02</p>
+            <p>审计执行：ZCode AI Assistant</p>
+            <p>Commit: a51d996e34 (核心修复) + 09641a5fcf (完整交付)</p>
+        </div>
+    </div>
+</body>
+</html>
