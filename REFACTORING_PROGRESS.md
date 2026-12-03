@@ -1,15 +1,15 @@
 # 架构降熵进度报告
 
-## 最新状态（2026-12-04 05:17）
+## 最新状态（2026-12-04 05:30）
 
-**🎯 main.go Micro-extraction Round 1 完成**
+**🎯 main.go Micro-extraction Round 1 完成 & Round 2 评估完成**
 
 **成果汇总**：
 - ✅ **Phase 1-4 全部合入 main**（提交 d219104d97 + 后续合并 c2e9f8a081）
 - ✅ **main.go 累计削减 1,150 行**（10,795 → 9,645 行；main() 函数从 9,172 → ~9,133 行）
 - ✅ **新增 7 个模块化文件**：main_config.go / main_license_deps.go / main_auth_media.go / main_ops_platform.go / main_admin_apis.go / main_redis_sessions.go / **main_http_server.go (新增)**
-- ✅ **验证全绿**：go build/vet EXIT=0，整包测试 ok 17.967s，gofmt 净
-- ✅ **分支 8+ 笔原子提交**：Phase 1-4 + Phase 5 评估 + Micro-extraction Round 1
+- ✅ **验证全绿**：go build/vet EXIT=0，整包测试 ok 86.229s，gofmt 净
+- ✅ **分支 8+ 笔原子提交**：Phase 1-4 + Phase 5 评估 + Micro-extraction Round 1 + doc update
 
 **Phase 5 → Micro-extraction 模式转变**：
 - 深入分析发现原计划的"大段落抽取"（质量API 489行、Middleware 227行）实际混合多个功能块
@@ -25,16 +25,31 @@
 - **DI 合同**：(cfg.Listen, finalHandler) → srv *http.Server，零段外变量依赖 ✅
 - **零逻辑变更**：MISSING=0, EXTRA=0 — 原地代码与 helper 逐行对比完全一致 ✅
 
+**Round 2 评估（深度分析）**：
+- **候选：Dispatch pipeline config** (8665-8694，30 行) ⚠️ **不可行**
+  - 原因：生成 `pipeline` 对象，后续 defer 块需要使用（8999-9001行调用 `pipeline.Stop()`）
+  - 判定：**有返回值需求，不适合微提取到纯 helper**（需返回 pipeline 本体）
+- **其他候选评估**：
+  - Pprof server init：创造 `pprofSrv`，后续需要 Shutdown → **不可行**
+  - Quality collectors：依赖多个外部变量（`dbConn`, `profileUpdater`）→ **边界不清**
+  - Dispatch pipeline 实际是**跨越多步的关键初始化单元**，应保留原位或作**组合单元**
+
+**策略决策（L326）**：
+- Micro-extraction 仅适用于「**无返回值需求或返回值只在当前块完全消费**」的段落
+- 对于有**跨越式依赖**的块（如 `pipeline` 被后续 defer 引用），保留原位更安全
+- Phase 5+ 预计需要识别**真正独立的 40-100 行块**（单一职责、零段外返回需求）
+- 暂不继续 Round 2；建议优先完成 Phase 5 评估文档，后续由团队拍板是否继续微提取 or 转向其他重构策略
+
 **下一步（优先级排序）**：
 1. ✅ Micro-extraction Round 1 完成（本轮）
-2. 🔲 Micro-extraction Round 2：Dispatch pipeline 配置块 (~33 行)
-3. 🔲 Micro-extraction Round 3+：继续识别 40-100 行的独立候选块
-4. 🔲 目标：20-30 次微抽取，累计削减 1,000-2,000 行
-5. 🔲 清理 `.bak` 四件（1.8MB 死重，owner 决策项）
-6. 🔲 W5.1 端点死代码处置（owner 决策项）
+2. 🔄 **文档更新**：Phase 5 策略决策 + 可提取候选块重新评估（可行性、收益/风险比）
+3. 🔲 **团队拍板**：继续微提取 vs. 转向大块细分（如 Background Services 分 3-5 个 400+ 行块）
+4. 🔲 清理 `.bak` 四件（1.8MB 死重，owner 决策项）
+5. 🔲 W5.1 端点死代码处置（owner 决策项）
 
-**更新时间**: 2026-12-04 05:05
-**状态**: 策略调整完成，转向 micro-extraction 模式
+**更新时间**: 2026-12-04 05:30
+**状态**: Micro-extraction 模式评估完成；下一步待战略决策
+
 
 ## 已完成的重构
 
