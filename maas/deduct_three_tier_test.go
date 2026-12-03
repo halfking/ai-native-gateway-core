@@ -66,7 +66,7 @@ func setupThreeTierWallets(
 
 	_, err := pool.Exec(ctx, `
 		INSERT INTO tenants (code, name, status)
-		VALUES ($1, $1 || '_name', 'active')
+		VALUES ($1::VARCHAR, $1::VARCHAR || '_name', 'active')
 		ON CONFLICT (code) DO NOTHING
 	`, tenantID)
 	require.NoError(t, err, "create tenant")
