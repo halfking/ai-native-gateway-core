@@ -73,6 +73,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/domains/authentication"
 	"github.com/kaixuan/llm-gateway-go/domains/autocombo"                                  //nolint:depguard // OmniFree virtual auto/* routing
+	contextpkg "github.com/kaixuan/llm-gateway-go/domains/context"                         //nolint:depguard // W5.1: memory recall endpoint (aliased to avoid stdlib conflict)
 	"github.com/kaixuan/llm-gateway-go/domains/credential"                                 //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/domains/credentialstate"                            //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/domains/dbdegradation"                              //nolint:depguard // 数据库降级模块
@@ -8047,10 +8048,17 @@ func main() {
 	// ASR/TTS 步走 audioService 自身的 8 路并发闸，LLM 步经环回 chat 面
 	// 携带同一把调用方 key 已计一次并发；外层再包=双计（refine/analyze
 	// 同款装配论证，见 audio_converse.go 头注）。
-	if audioConverseHandler != nil {
-		mux.Handle("/v1/audio/converse", observeModality(audioConverseHandler))
-	}
-	// 2026-10-26 多模态标准接口轮：文本加工三件套（LLM 编排经环回 chat 面）。
+		if audioConverseHandler != nil {
+			mux.Handle("/v1/audio/converse", observeModality(audioConverseHandler))
+		}
+		// W5.1 (2026-12-03): 记忆召回端点 /v1/context/prepare（对标 mem0/cognee）。
+		// 包装现有的 domains/memory.Reader（Memora 集成），fail-open 语义：
+		// Memora 故障不阻塞主请求路径，返回空列表。
+		if memorySvc != nil {
+			contextPrepareHandler := contextpkg.NewPrepareHandler(memorySvc.Reader())
+			mux.Handle("/v1/context/prepare", keyConcurrentGate.Wrap(contextPrepareHandler))
+		}
+		// 2026-10-26 多模态标准接口轮：文本加工三件套（LLM 编排经环回 chat 面）。
 	if summarizeHandler != nil {
 		mux.Handle("/v1/summarize", observeModality(summarizeHandler))
 		mux.Handle("/v1/summarize/title", observeModality(summarizeHandler))
