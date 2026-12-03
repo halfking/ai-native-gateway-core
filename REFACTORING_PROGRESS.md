@@ -1588,3 +1588,115 @@ domain-zero-deps:
 19. **`domains/streaming/state/request_context.go` 删 `KeyInfo`+`Candidate`**
     （零调用点已证；`Policy` 保留）。同批可议 `domains/taskaggregator` 孤儿包
     （零外部 import，但需同步 `admin/canonical_read_points_registry_test.go:867` 台账）。
+
+---
+
+## 配置与环境变量扫描（2026-12-04 09:4x）
+
+补齐 12 治理维度中此前只有零散发现（`envOr` 分歧）的一维。
+
+### 一、规模与读取写法
+
+**691 个唯一环境变量名 / 1,020 个 `os.Getenv` 调用点**（排除 vendor 与 `_test.go`）。
+
+| 读取写法 | 处数 |
+|---|---|
+| `os.Getenv` | 1,020 |
+| `getEnv`（各包私有 helper） | 186 |
+| `envOr` | 46 |
+| **`os.LookupEnv`** | **11** |
+
+★ `os.Getenv` 无法区分「未设置」与「设为空串」，`LookupEnv` 才能。1020 : 11 的比例说明
+**本仓几乎不使用「未设置 vs 空」语义**。是否有害取决于是否存在「显式置空应不同于未设置」的分支——
+**未逐个判定**（需读 1020 个调用点的分支条件，收益不确定）。
+
+### 二、🔴 规范前缀未统一：至少 6 种写法并存
+
+`config.example.yaml` 声明约定：「provide all secrets through `LLM_GATEWAY_*` environment
+variables」。实测服从度：
+
+| 前缀 | 变量数 | 占比 |
+|---|---|---|
+| `LLM_GATEWAY_` | 360 | 52.1% |
+| **其余 331 个不服从** | 331 | **47.9%** |
+
+不服从者含 `TEST_`(27) `URSM_`(22) `LICENSE_`(12) `SANITIZE_`(11) `CASDOOR_`(9) `AUTO_`(8) `OPS_`(7) 等，
+以及两个**近义变体**：`GATEWAY_`(8) 与 `LLMGW_`(5)。另有 19 个无下划线的单词名。
+
+★ **这是一个跨切面问题**，与此前轮次的两处发现合流：
+
+| 载体 | 前缀写法 |
+|---|---|
+| 环境变量 | `LLM_GATEWAY_`（360）/ `GATEWAY_`（8）/ `LLMGW_`（5） |
+| Prometheus 指标 | `llmgw_`（163）vs `llm_gateway_`（118）——3 个目录并存 |
+| 缓存 key | `llmgw:monitor:tasks:{id}` |
+
+⇒ **产品的规范前缀从未定案**。这直接损害「Single Source of Truth」：
+一个新人或 Agent 无法从名字判断某个标识符属于哪个体系。
+
+### 三、🔴 具体歧义：`GATEWAY_NODE_ID` vs `LLMGW_NODE_ID`
+
+两个变量**都表达「本网关节点身份」**，但被不同子系统读取、只有一个有文档：
+
+| 变量 | 读取点 | 用途 | 文档 |
+|---|---|---|---|
+| `GATEWAY_NODE_ID` | `cmd/gateway/main.go:3979`、`internal/metricsstore/processor.go:32` | 指标/日志标签 `gateway_node` | **全仓零文档** |
+| `LLMGW_NODE_ID` | `admin/mobile_node.go:90`、`admin/mobile_node_netbird.go:143` | 移动节点 NetBird 策略身份，**必填**（缺失即 `errors.New`） | `docs/mobile-node-access.md:15,38` |
+
+⇒ **静默分叉**：运维照文档设 `LLMGW_NODE_ID`，指标里的 `gateway_node` 仍为空，
+且**没有任何报错**——因为读它的那一侧不校验。属低严重度但真实的运维陷阱。
+
+### 四、🔴 文档覆盖缺口：205 / 691（29.7%）
+
+**扫描面**（两轮，第二轮放宽后）：`docs/` + `config.example.yaml` + `configs/` + `installer/`
++ `deploy/` + `Dockerfile*` + `docker-compose*.yml` + `.env*` + `*.tf`。
+
+| 轮次 | 扫描面 | 未文档化 |
+|---|---|---|
+| 1 | docs/ + config.example.yaml + configs/*.sh | 244 / 691 |
+| 2 | + installer/ + deploy/ + Dockerfile + compose + .env* + *.tf | **205 / 691（29.7%）** |
+
+未文档化者前缀分布：`LLM_`(99) `TEST_`(8) `LICENSE_`(8) `CASDOOR_`(6) `GATEWAY_`(5)
+`REQUEST_`(4) `K2_`(4) `URSM_`(3) `SESSION_`(3) `SANITIZE_`(3) `AUTO_`(3) `ACC_`(3)。
+
+★ **命名约定与文档纪律无相关性**：`LLM_GATEWAY_` 遵守者中未文档化 27.5%（99/360），
+与整体 29.7% 基本持平 ⇒ **服从前缀约定并未带来文档纪律**。
+
+**口径限制（如实登记）**：本项测的是「在上述产物中零出现」，是「未文档化」的代理指标；
+变量可能只在 Go 注释里说明——那种情况本方法测不到。
+
+### 五、密钥形态变量：149 个（44 个未文档化），未发现同现泄漏
+
+`KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|DSN|PRIVATE` 形态：**149 / 691**，其中 **44 个未文档化**。
+
+对 `SECRET|PASSWORD|PASSWD|PRIVATE_KEY` 形态的 20 个变量做**行级**检查
+（`Getenv(...)` 与 `log.`/`slog.`/`Printf`/`Sprintf`/`fmt.Sprint` 出现在同一行）：**零命中**。
+
+★ **这是弱检测，不构成「无泄漏」证明**：变量可能先赋值给局部变量，再在别处打印。
+**未做**跨语句数据流追踪。
+
+### 六、配置目录散落：`configs/` 是大杂烩
+
+| 路径 | 内容 | 职责 |
+|---|---|---|
+| `config/` | `config.go`(58KB) + `approval.yaml` + `hooks.yaml` | 主配置 |
+| **`configs/`** | `env-252.sh` `env-kaixuan1.sh` `env-local.sh` `multi-db-sync.policy` `pg-sync-llm-ssot-allowlist.txt` `pg-sync-policy.conf` `prompt-optimizer.yaml` `seed/` `sensitive_patterns.yaml` `sensitive_words.json` | **大杂烩**：环境脚本 + 同步策略 + seed + 敏感词表 |
+| `hotconfig/` | `hotconfig.go` + 测试 | 热加载 |
+| `plugin-runtime/config` | — | 插件配置 |
+| 根 `config.example.yaml` | 4.9KB | 样例 |
+| `domains/intentconfig` / `examples/approvalconfig` | — | 领域/示例 |
+
+⇒ `configs/` 混合了 4 类不相关职责。**未动**（拆分目录属「无价值的目录搬迁」风险区）。
+
+**另**：`cmd/config-drift-plugin` 与环境变量**无关**——它是 plugin-runtime 的配置漂移补救插件
+（`remediation.DriftPluginID`，处理 `invalid_config`/`unapplied_config` 两种信号）。
+
+### 七、本轮新增待确认项（累计 19 → 21）
+
+20. **环境变量前缀定案**——`LLM_GATEWAY_` / `GATEWAY_` / `LLMGW_` / `llmgw_` / `llm_gateway_` /
+    `llmgw:` 六种写法并存。统一需双写过渡期，且与指标前缀统一（待确认项 11）**是同一决策**，
+    建议合并拍板。**本次不合并项 11 与 20**——两者证据独立，保留各自条目便于追溯。
+21. **`GATEWAY_NODE_ID` 与 `LLMGW_NODE_ID` 收敛**——同一概念两个变量、两个消费方、
+    仅一个有文档、静默无报错。修法三选一（需拍板）：① 统一为一个变量 ② 保留两者但补文档
+    说明各自用途 ③ 让 `GATEWAY_NODE_ID` 缺失时回退读 `LLMGW_NODE_ID`（消除静默分叉）。
+    **推荐 ③**——零破坏性且直接消除「设了没效果且不报错」这一实际危害。
