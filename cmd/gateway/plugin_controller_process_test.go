@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kaixuan/llm-gateway-go/internal/gocache"
 	pluginruntime "github.com/kaixuan/llm-gateway-go/plugin-runtime"
 )
 
@@ -18,7 +19,13 @@ func TestPluginControllerProductionReadiness(t *testing.T) {
 	// Build the fixture before starting the controller. Its readiness deadline
 	// should cover the plugin protocol without initializing the gateway twice.
 	exe := filepath.Join(t.TempDir(), "plugin-readiness-helper")
-	if output, err := exec.Command("go", "build", "-p", "1", "-o", exe, "./testdata/plugin-readiness-helper").CombinedOutput(); err != nil {
+	root, err := gocache.RepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("go", "build", "-p", "1", "-o", exe, "./testdata/plugin-readiness-helper")
+	cmd.Env = gocache.Env(root, "plugin-readiness-fixture")
+	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build plugin readiness helper: %v\n%s", err, output)
 	}
 
@@ -30,7 +37,7 @@ func TestPluginControllerProductionReadiness(t *testing.T) {
 				t.Fatal(err)
 			}
 			marker := filepath.Join(dir, "handshake.json")
-			script := fmt.Sprintf("#!/bin/sh\nexport GATEWAY_CONTROLLER_TEST_HANDSHAKE='%s'\nexec '%s'\n", strings.ReplaceAll(marker, "'", "'\\''"), strings.ReplaceAll(exe, "'", "'\\''"))
+			script := fmt.Sprintf("#!/bin/sh\nexec '%s' '%s'\n", strings.ReplaceAll(exe, "'", "'\\''"), strings.ReplaceAll(marker, "'", "'\\''"))
 			if err := os.WriteFile(filepath.Join(bundle, "run"), []byte(script), 0700); err != nil {
 				t.Fatal(err)
 			}
