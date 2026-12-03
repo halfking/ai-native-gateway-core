@@ -39,6 +39,7 @@
 #   bash scripts/deploy-211.sh --status        # 只看探测与槽位现状，不改动
 #   bash scripts/deploy-211.sh --start-secondary  # 起双活副节点（traffic-only，端口 8784）
 #   bash scripts/deploy-211.sh --stop-secondary   # 停副节点并收缩回单活（常规部署前必做）
+#   bash scripts/deploy-211.sh --rollback a    # 用已保留的 a 槽回滚，目标也可选 b
 #   bash scripts/deploy-211.sh --stop          # 停掉两个槽（容器保留可 start）
 #   bash scripts/deploy-211.sh --redis-db 9    # 引擎参数原样转发
 #   bash scripts/deploy-211.sh --dry-run       # 打印目标合同 JSON
@@ -266,7 +267,7 @@ _dd_resolve_ssh_channel() {
 
 if (( ${#ARGS[@]} > 0 )); then
   for arg in "${ARGS[@]}"; do
-    [[ "$arg" == --help || "$arg" == -h ]] && { sed -n '2,40p' "$0"; exit 0; }
+    [[ "$arg" == --help || "$arg" == -h ]] && { sed -n '2,47p' "$0"; exit 0; }
   done
   if [[ " ${ARGS[*]} " == *' --dry-run '* ]]; then
     # 211 是 Docker 形态的**蓝绿**部署：两个槽各绑一个固定端口，活跃槽由
@@ -433,7 +434,7 @@ for _dd_arg in ${ARGS[@]+"${ARGS[@]}"}; do
   case "$_dd_arg" in
     # ★ 双活副节点模式也是「只读探测/生命周期」类（不构建、不上线代码）⇒
     #   与 --status 同口径跳过测试闸门（副节点复用在役镜像，无新构建证据可言）。
-    --status|--probe-only|--stop|--start-secondary|--stop-secondary) _DD_IS_DEPLOY=0 ;;
+    --status|--probe-only|--stop|--start-secondary|--stop-secondary|--rollback) _DD_IS_DEPLOY=0 ;;
   esac
 done
 if [[ "$_DD_IS_DEPLOY" == "1" ]]; then
@@ -455,7 +456,7 @@ else
 fi
 "${BASH:-bash}" "$SCRIPT_DIR/deploy-test-gate.sh"
 else
-  echo "[deploy-211] 非部署模式（只读探测 / 停止）⇒ 跳过测试闸门（上线证据由真正部署的那次闸门负责）" >&2
+  echo "[deploy-211] 本次无需构建新版本，跳过构建测试闸门" >&2
 fi
 
 # bash 3.2 + set -u: the `${ARGS[@]+${ARGS[@]}}` guard keeps the no-arg path
