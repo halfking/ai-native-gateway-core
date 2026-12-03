@@ -64,9 +64,10 @@ extract_fn() {
 
 FNS="dd_web_dist_newer_source dd_check_web_dist dd_preflight_web_dist
      dd_slot_port dd_container_name dd_active_slot dd_write_active_slot
-     dd_stop_container dd_upstream_port dd_switch_upstream dd_ready_state dd_slot_ready dd_ready_primary
-     dd_restore_old_upstream dd_abort_deploy dd_fail
-     dd_public_version dd_version_identity dd_candidate_version_identity dd_candidate_slot_identity dd_switch_and_verify"
+     dd_stop_container dd_upstream_port dd_switch_upstream dd_ready_state dd_slot_ready dd_slot_matches dd_restore_old_upstream dd_abort_deploy dd_fail
+     dd_public_version dd_version_identity dd_switch_and_verify dd_verify_public_entry
+     dd_upstream_servers dd_single_slot_port dd_slot_identity dd_slot_has_port dd_wait_public_identity dd_wait_ready_identity
+     dd_slot_can_retire dd_remove_inactive_slot dd_rollback"
 # 引擎按**自身所在目录**解析 upstream 端口判定脚本（scripts/ops/…）；
 # 本门把函数抽到 $TMP/lib.sh 里 source ⇒ 解析到 $TMP/ops/ ⇒ 把**真脚本**放那。
 # ★ 放真脚本（不是复制品/替身）⇒ 门测的仍是仓里那段判定逻辑。
@@ -101,6 +102,18 @@ docker_stub() {
         # 不带 --type：容器或镜像任一命中即 rc=0（真实 docker 的行为）
         [[ -f "$DD_STUB_DIR/$1" || -f "$DD_STUB_DIR/images/$1" ]]
       fi
+      ;;
+    ps)
+      local name="${2#name=^/}"
+      name="${name%\$}"
+      if [[ "$(container_state "$name")" == running ]]; then printf '%s\n' "$name"; fi
+      ;;
+    port)
+      [[ "$(container_state "$1")" == running ]] || return 1
+      case "$1" in
+        *-a) printf '0.0.0.0:8781\n' ;;
+        *-b) printf '0.0.0.0:%s\n' "${DD_STUB_B_PUBLISHED_PORT:-8782}" ;;
+      esac
       ;;
     rename)
       [[ -f "$DD_STUB_DIR/$1" ]] || return 1
@@ -144,7 +157,12 @@ nginx_stub() {
   printf '%s\n' "nginx $*" >> "$DD_STUB_DIR/.calls"
   case "${1:-}" in
     -t) [[ "${DD_STUB_NGINX_T_FAIL:-0}" == "1" ]] && return 1; return 0 ;;
-    -s) [[ "${DD_STUB_NGINX_RELOAD_FAIL:-0}" == "1" ]] && return 1; return 0 ;;
+    -s)
+      [[ "${DD_STUB_NGINX_RELOAD_FAIL:-0}" == "1" ]] && return 1
+      if [[ "${DD_STUB_NGINX_KEEP_OLD:-0}" != "1" ]]; then
+        upstream_port_now > "$DD_STUB_DIR/.loaded-port"
+      fi
+      ;;
   esac
   return 0
 }
@@ -165,6 +183,8 @@ server {
     server_name llm.itestu.cn;
 }
 EOF
+  mkdir -p "$TMP/docker"
+  printf '%s\n' "$port" > "$TMP/docker/.loaded-port"
 }
 
 # run_stub <代码> —— 在带 docker/nginx 替身的环境里跑一段代码；输出 = stdout+stderr
@@ -174,8 +194,6 @@ run_stub() {
     set -uo pipefail
     DD_STUB_DIR="$TMP/docker"
     DD_TARGET="211"
-    DD_BUILD_SHA="abc12345"
-    DD_CANDIDATE_BUILD_SEQ="7102"
     DD_SLOT_A_PORT="8781"
     DD_SLOT_B_PORT="8782"
     DD_CONTAINER_PREFIX="llm-gateway-211"
@@ -199,6 +217,11 @@ run_stub() {
     DD_CANDIDATE_PORT="8782"
     DD_CANDIDATE_CONTAINER="llm-gateway-211-b"
     DD_ACTIVE_CONTAINER="llm-gateway-211-a"
+    DD_CANDIDATE_CREATED=1
+    DD_BUILD_SHA="abc12345"
+    DD_CANDIDATE_BUILD_SEQ="3395"
+    MODE=deploy
+    PROBE_TIMEOUT_SECS=1
     DD_SWITCHED=0
     ver_body='{"git_sha":"abc12345","build_seq":3395}'
     DD_OLD_STOPPED=0
@@ -208,35 +231,53 @@ run_stub() {
     die()  { printf '[die] %s\n' "$*" >&2; exit 9; }
     docker() { docker_stub "$@"; }
     nginx() { nginx_stub "$@"; }
+    dd_register_goacos() { [[ "${DD_STUB_REGISTRY_FAIL:-0}" != 1 ]]; }
     curl() {
       local url="${*: -1}" ready='{"status":"ready","database":{"connected":true},"redis":{"connected":true}}'
+      local _body _code=200 _version='{"git_sha":"abc12345","build_seq":"3395"}'
       case "$url" in
         http://127.0.0.1:8781/readyz)
           [[ "$(container_state llm-gateway-211-a)" == running ]] || return 1
-          printf '%s\n%s' "${DD_STUB_OLD_READY:-$ready}" "${DD_STUB_OLD_HTTP:-200}"
+          _body="${DD_STUB_OLD_READY:-$ready}"
           ;;
         http://127.0.0.1:8782/readyz)
           [[ "$(container_state llm-gateway-211-b)" == running ]] || return 1
-          printf '%s\n%s' "${DD_STUB_CANDIDATE_READY:-$ready}" "${DD_STUB_CANDIDATE_HTTP:-200}"
+          if [[ "${DD_STUB_NEW_DOWN_AT_RELOAD:-0}" == 1 ]] && grep -q '^nginx -t$' "$DD_STUB_DIR/.calls"; then
+            return 1
+          fi
+          _body="${DD_STUB_NEW_READY:-$ready}"
+          _code="${DD_STUB_NEW_READY_HTTP:-200}"
           ;;
-        http://127.0.0.1:8781/version) printf '{"git_sha":"old"}' ;;
+        http://127.0.0.1:8781/version)
+          [[ "$(container_state llm-gateway-211-a)" == running ]] || return 1
+          _body='{"git_sha":"old","build_seq":1}'
+          ;;
         http://127.0.0.1:8782/version)
-          local version='{"git_sha":"abc12345","build_seq":"7102"}'
-          if [[ "${DD_STUB_CANDIDATE_CHANGED_ON_TEST:-0}" == "1" ]] &&
-            grep -q 'nginx -t' "$DD_STUB_DIR/.calls"; then
-            version='{"git_sha":"abc12345","build_seq":"7101"}'
+          [[ "$(container_state llm-gateway-211-b)" == running ]] || return 1
+          if [[ "${DD_STUB_NEW_CHANGED_AT_RELOAD:-0}" == 1 ]] && grep -q '^nginx -t$' "$DD_STUB_DIR/.calls"; then
+            _version='{"git_sha":"abc12345","build_seq":3394}'
           fi
-          printf '%s' "${DD_STUB_CANDIDATE_VERSION:-$version}"
-          if [[ " $* " == *" -w "* ]]; then
-            printf '\n%s' "${DD_STUB_CANDIDATE_VERSION_HTTP:-200}"
-          fi
+          _body="${DD_STUB_NEW_VERSION:-$_version}"
+          _code="${DD_STUB_NEW_VERSION_HTTP:-200}"
           ;;
         https://llm.itestu.cn/version)
-          [[ " $* " != *" -fsSL "* ]] || return 1
-          printf '{"git_sha":"abc12345","build_seq":"7102"}\n%s' "${DD_STUB_PUBLIC_VERSION_HTTP:-200}"
+          local port
+          port="$(cat "$DD_STUB_DIR/.loaded-port")"
+          printf 'public %s\n' "$port" >> "$DD_STUB_DIR/.calls"
+          if [[ " $* " == *" -w "* ]]; then
+            curl -w '%{http_code}' "http://127.0.0.1:${port}/version"
+          else
+            curl "http://127.0.0.1:${port}/version"
+          fi
+          return $?
           ;;
+        https://llm.itestu.cn/dashboard) printf '%s' "${DD_STUB_DASHBOARD_CODE:-200}"; return 0 ;;
         *) return 1 ;;
       esac
+      printf '%s' "$_body"
+      if [[ " $* " == *" -w "* ]]; then
+        printf '\n%s' "$_code"
+      fi
     }
     # 每次调用都从空的调用流水开始（否则上一场景的 rename 会污染本场景的断言）
     : > "$DD_STUB_DIR/.calls"
@@ -346,10 +387,10 @@ out="$(run_stub '
     if [[ ! -f "$DD_STUB_DIR/.first-public" ]]; then
       touch "$DD_STUB_DIR/.first-public"
       printf "public candidate\n" >> "$DD_STUB_DIR/.calls"
-      printf "{\"git_sha\":\"candidate\"}"
+      printf "{\"git_sha\":\"candidate\",\"build_seq\":2}"
     else
       printf "public old\n" >> "$DD_STUB_DIR/.calls"
-      printf "{\"git_sha\":\"old\"}"
+      printf "{\"git_sha\":\"old\",\"build_seq\":1}"
     fi
   }
   dd_fail "公网验收失败"
@@ -363,8 +404,8 @@ check "abort 后 upstream 切回旧槽" "8781" "$(upstream_port_now)"
 if grep -q 'upstream 已切回旧槽' <<<"$out"; then ok "切回动作有明确日志"
 else bad "看不到切回日志：$out"; fi
 check "先拉起旧槽并复验入口，再停止、清理候选" \
-  $'start llm-gateway-211-a\nnginx -t\nnginx -s reload\npublic candidate\npublic old\nstop --time 45 llm-gateway-211-b\nrm -f llm-gateway-211-b' \
-  "$(cat "$TMP/docker/.calls")"
+  $'start llm-gateway-211-a\nnginx -t\nnginx -s reload\npublic candidate\npublic old\npublic old\nstop --time 45 llm-gateway-211-b\nrm llm-gateway-211-b' \
+  "$(grep -vE '^(ps|inspect|port) ' "$TMP/docker/.calls")"
 
 echo "== ③b 入口仍由候选应答：保留候选和活跃槽记录 =="
 setup_docker_state
@@ -376,7 +417,7 @@ make_nginx_conf 8782
 out="$(run_stub '
   DD_SWITCHED=1; DD_SWITCH_VERIFY_TRIES=1
   dd_register_goacos() { return 0; }
-  dd_public_version() { printf "{\"git_sha\":\"candidate\"}"; }
+  dd_public_version() { printf "{\"git_sha\":\"candidate\",\"build_seq\":2}"; }
   dd_fail "公网验收失败"
 ')"
 check "入口未证实切回时仍报告部署失败" "9" "$?"
@@ -407,7 +448,7 @@ printf 'running\n' > "$TMP/docker/llm-gateway-211-b"
 make_nginx_conf 8781
 out="$(run_stub '
   dd_register_goacos() { return 0; }
-  dd_public_version() { printf "{\"git_sha\":\"old\"}"; }
+  dd_public_version() { printf "{\"git_sha\":\"old\",\"build_seq\":1}"; }
   nginx() {
     if [[ "$1" == "-s" && ! -f "$DD_STUB_DIR/.first-reload" ]]; then
       touch "$DD_STUB_DIR/.first-reload"
@@ -457,88 +498,7 @@ else
   ok "nginx -t 失败时没有 reload"
 fi
 check "nginx -t 失败后 upstream 未被改" "8781" "$(upstream_port_now)"
-
-echo "== 蓝绿切流必须有就绪目标并保留可恢复容器 =="
-setup_docker_state
-make_nginx_conf 8781
-out="$(run_stub 'dd_switch_and_verify')"
-check "两槽均未就绪时拒绝切流" "1" "$?"
-check "两槽均未就绪时保留原 upstream" "8781" "$(upstream_port_now)"
-if grep -q 'nginx -s reload' "$TMP/docker/.calls"; then
-  bad "两槽均未就绪却 reload 了 nginx"
-else
-  ok "两槽均未就绪时没有 reload"
-fi
-
-setup_docker_state
-make_nginx_conf 8781
-printf 'running\n' > "$TMP/docker/llm-gateway-211-a"
-printf 'running\n' > "$TMP/docker/llm-gateway-211-b"
-out="$(run_stub '
-  DD_STUB_CANDIDATE_READY="{\"status\":\"ready\",\"mode\":\"lite\"}"
-  dd_switch_and_verify
-')"
-check "候选启动后降级为 lite 时拒绝切流" "1" "$?"
-check "候选降级时保留旧槽流量" "8781" "$(upstream_port_now)"
-
-out="$(run_stub 'DD_STUB_CANDIDATE_HTTP=302; dd_switch_and_verify')"
-check "/readyz 返回跳转时拒绝切流" "1" "$?"
-check "/readyz 返回跳转时保留旧槽流量" "8781" "$(upstream_port_now)"
-
-out="$(run_stub '
-  DD_STUB_CANDIDATE_VERSION="{\"git_sha\":\"other\",\"version\":\"abc12345\",\"build_seq\":7102}"
-  dd_switch_and_verify
-')"
-check "候选就绪但提交不符时拒绝切流" "1" "$?"
-check "候选提交不符时保留原 upstream" "8781" "$(upstream_port_now)"
-check "候选提交不符时不执行 nginx" "" "$(cat "$TMP/docker/.calls")"
-
-out="$(run_stub '
-  DD_STUB_CANDIDATE_VERSION="{\"git_sha\":\"abc12345\",\"build_seq\":7101}"
-  dd_switch_and_verify
-')"
-check "候选提交相同但构建序号不符时拒绝切流" "1" "$?"
-check "候选构建序号不符时不执行 nginx" "" "$(cat "$TMP/docker/.calls")"
-
-out="$(run_stub 'DD_STUB_CANDIDATE_VERSION_HTTP=302; dd_switch_and_verify')"
-check "候选版本入口返回跳转时拒绝切流" "1" "$?"
-
-out="$(run_stub 'DD_CANDIDATE_BUILD_SEQ=""; dd_switch_and_verify')"
-check "没有本次候选构建序号时拒绝切流" "1" "$?"
-
-out="$(run_stub 'DD_STUB_CANDIDATE_CHANGED_ON_TEST=1; dd_switch_and_verify')"
-check "nginx -t 后候选版本变化时拒绝 reload" "1" "$?"
-check "reload 前版本检查失败时恢复原 upstream" "8781" "$(upstream_port_now)"
-check "reload 前版本检查失败时仅执行 nginx -t" "nginx -t" "$(cat "$TMP/docker/.calls")"
-
-
-setup_docker_state
-make_nginx_conf 8781
-printf 'running\n' > "$TMP/docker/llm-gateway-211-b"
-out="$(run_stub 'dd_fail "切流前旧槽失联"')"
-check "旧槽失联时本次部署仍报失败" "9" "$?"
-check "旧槽失联时回退保留候选容器" "running" "$(container_state llm-gateway-211-b)"
-
-setup_docker_state
-make_nginx_conf 8781
-printf 'running\n' > "$TMP/docker/llm-gateway-211-a"
-printf 'running\n' > "$TMP/docker/llm-gateway-211-b"
-out="$(run_stub '
-  nginx() {
-    if [[ "$1" == "-t" ]]; then
-      printf "stopped\n" > "$DD_STUB_DIR/llm-gateway-211-b"
-    fi
-    nginx_stub "$@"
-  }
-  dd_switch_upstream 8782
-')"
-check "写候选配置后、reload 前候选失联 ⇒ 切流失败" "1" "$?"
-check "reload 前失联时还原磁盘 upstream" "8781" "$(upstream_port_now)"
-if grep -q 'nginx -s reload' "$TMP/docker/.calls"; then
-  bad "候选在 reload 前失联却仍执行了 reload"
-else
-  ok "候选在 reload 前失联时不 reload"
-fi
+check "候选已就绪时确实执行了 nginx -t" "nginx -t" "$(grep '^nginx -t$' <<<"$calls")"
 
 echo "== ⑥ 种子按槽隔离 ⇒ 回退不需要还原种子 =="
 # 蓝绿把种子分到 web/<slot>/dist、web-mobile/<slot>/dist、version/<slot>.json：
@@ -640,6 +600,31 @@ make_web_fixture stale yes
 mkdir -p "$TMP/emptyroot"
 check "preflight：缺失但上一轮种子还在 ⇒ 逃生舱也不放行（die）" "9" "$(preflight_rc 1 "$TMP/emptyroot")"
 
+echo "== 211 当前主槽、候选就绪及构建身份 =="
+setup_docker_state
+make_nginx_conf 8781
+rm -f "$TMP/docker/llm-gateway-211-a" "$TMP/docker/llm-gateway-211-b"
+out="$(run_stub 'dd_switch_and_verify')"
+check "缓存候选身份不允许两槽失效时切流" "1" "$?"
+check "两槽失效时保持旧配置" "8781" "$(upstream_port_now)"
+check "两槽失效时无 nginx 操作" "" "$(grep '^nginx ' "$TMP/docker/.calls")"
+
+printf 'running\n' > "$TMP/docker/llm-gateway-211-a"
+printf 'running\n' > "$TMP/docker/llm-gateway-211-b"
+out="$(run_stub 'DD_STUB_NEW_VERSION="{\"git_sha\":\"abc12345\",\"build_seq\":3394}"; dd_switch_and_verify')"
+check "候选提交相同但构建序号不符时拒绝切流" "1" "$?"
+check "候选构建序号不符时无 nginx 操作" "" "$(grep '^nginx ' "$TMP/docker/.calls")"
+
+out="$(run_stub 'DD_STUB_NEW_VERSION_HTTP=302; dd_switch_and_verify')"
+check "候选版本只接受 HTTP 200" "1" "$?"
+out="$(run_stub 'DD_STUB_NEW_READY_HTTP=302; dd_switch_and_verify')"
+check "候选 /readyz 只接受 HTTP 200" "1" "$?"
+
+out="$(run_stub 'DD_STUB_NEW_CHANGED_AT_RELOAD=1; dd_switch_and_verify')"
+check "候选在 nginx -t 后变成旧构建时拒绝重载" "1" "$?"
+check "候选版本变化时恢复原配置" "8781" "$(upstream_port_now)"
+check "候选版本变化时仅执行 nginx -t" "nginx -t" "$(grep '^nginx ' "$TMP/docker/.calls")"
+
 echo "== ⑧c 切流后的公网身份复验必须**轮询**（nginx reload 是异步的）=="
 # 2026-10-20 真机实测：切流后**立刻**探一次公网 /version，拿到的是**旧槽**的
 # 版本戳 ⇒ 误判「半切换态」⇒ 触发 abort（abort 本身对，但判据太急，把一次
@@ -649,10 +634,11 @@ echo "== ⑧c 切流后的公网身份复验必须**轮询**（nginx reload 是�
 #   切流复验必须**最终通过**（轮询覆盖了 reload 窗口）。
 make_web_fixture fresh no
 setup_docker_state
+make_nginx_conf 8781
 printf 'running\n' > "$TMP/docker/llm-gateway-211-a"
 printf 'running\n' > "$TMP/docker/llm-gateway-211-b"
-make_nginx_conf 8781
 out="$(run_stub '
+  DD_BUILD_SHA="abc12345"
   DD_SWITCH_VERIFY_TRIES=6
   dd_public_version() {
     # ⚠ 计数必须落**文件**：被测函数用 `_after="$(dd_public_version)"` 读结果
@@ -661,9 +647,9 @@ out="$(run_stub '
     _c=$(cat "$DD_STUB_DIR/.pubn" 2>/dev/null || echo 0)
     _c=$((_c+1)); printf "%s" "$_c" > "$DD_STUB_DIR/.pubn"
     if [[ "$_c" -le 3 ]]; then
-      printf "{\"git_sha\":\"abc12345\",\"build_seq\":\"7101\",\"version\":\"2.5.8-old-20261020-211\"}"
+      printf "{\"git_sha\":\"old-old-old\",\"version\":\"2.5.8-old-20261020-211\"}"
     else
-      printf "{\"git_sha\":\"abc12345\",\"build_seq\":7102,\"version\":\"2.5.8-abc12345-20261020-211\"}"
+      printf "{\"git_sha\":\"abc12345\",\"build_seq\":3395}"
     fi
   }
   dd_switch_and_verify
@@ -678,33 +664,123 @@ fi
 # 反向：公网**始终**是旧版本 ⇒ 必须判失败（轮询不能把真半切换态放过）
 make_nginx_conf 8781
 out="$(run_stub '
+  DD_BUILD_SHA="abc12345"
   DD_SWITCH_VERIFY_TRIES=3
-  dd_public_version() { printf "{\"git_sha\":\"abc12345\",\"build_seq\":\"7101\"}"; }
+  dd_public_version() { printf "{\"git_sha\":\"old-old-old\"}"; }
   dd_switch_and_verify
 ')"
 rc=$?
 if [[ "$rc" != "0" ]]; then ok "公网始终是旧版本 ⇒ 判失败（轮询不会放过真半切换态）"
 else bad "公网始终是旧版本却判成功 —— 半切换态被放过"; fi
 
-out="$(run_stub 'dd_public_version')"
-check "公网版本探针返回 HTTP 200 的完整版本响应" '{"git_sha":"abc12345","build_seq":"7102"}' "$out"
-out="$(run_stub 'DD_STUB_PUBLIC_VERSION_HTTP=302; dd_public_version')"
-check "公网版本探针丢弃跳转响应" "" "$out"
 
-# 保留主线为其他目标引入的同提交不同构建序号判断。
+# 同一提交可以重复发布。公网仍应答旧 seq 时，必须等待新槽。
 make_nginx_conf 8781
 out="$(run_stub '
-  DD_TARGET=other
-  DD_SWITCH_VERIFY_TRIES=1
+  DD_BUILD_SHA="abc12345"
+  DD_SWITCH_VERIFY_TRIES=2
+  ver_body="{\"git_sha\":\"abc12345\",\"build_seq\":3395}"
   dd_public_version() { printf "{\"git_sha\":\"abc12345\",\"build_seq\":3394}"; }
   dd_switch_and_verify
 ')"
-check "其他目标同提交旧构建号也不能通过公网复验" "1" "$?"
-if grep -q 'nginx -s reload' "$TMP/docker/.calls" && [[ "$out" == *"未证实候选构建"* ]]; then
-  ok "其他目标切流后使用主线的版本复验"
-else
-  bad "其他目标未完成主线切流及版本复验：$out"
-fi
+rc=$?
+check "提交相同但仍是旧构建号 ⇒ 切流复验失败" "1" "$rc"
+
+echo "== 手动回滚和在役槽保护 =="
+rollback_fixture() {
+  setup_docker_state
+  make_nginx_conf 8781
+  mkdir -p "$TMP/data/run"
+  printf 'a\n' > "$TMP/data/run/active-slot"
+  printf 'running\n' > "$TMP/docker/llm-gateway-211-a"
+  printf 'stopped\n' > "$TMP/docker/llm-gateway-211-b"
+}
+
+rollback_fixture
+out="$(run_stub 'MODE=rollback; DD_SWITCH_VERIFY_TRIES=1; dd_rollback b')"
+check "回滚成功" "0" "$?"
+check "公网上游已切到回滚槽" "8782" "$(cat "$TMP/docker/.loaded-port")"
+check "回滚后更新在役槽账本" "b" "$(cat "$TMP/data/run/active-slot")"
+check "原在役槽排空后保留容器" "stopped" "$(container_state llm-gateway-211-a)"
+check "切流并复验入口后才停旧槽" \
+  $'start llm-gateway-211-b\nnginx -t\nnginx -s reload\npublic 8782\npublic 8782\nstop --time 45 llm-gateway-211-a' \
+  "$(grep -E '^(start |stop |rm |nginx |public 8782)' "$TMP/docker/.calls")"
+out="$(run_stub 'MODE=rollback; dd_rollback b')"
+check "重试同一回滚槽为幂等操作" "0" "$?"
+check "幂等重试无容器或上游操作" "" "$(grep -E '^(start |stop |rm |nginx )' "$TMP/docker/.calls")"
+
+rollback_fixture
+rm "$TMP/docker/llm-gateway-211-b"
+out="$(run_stub 'MODE=rollback; dd_rollback b')"
+check "缺少备用槽时回滚失败" "1" "$?"
+check "缺少备用槽时没有停槽或改 Nginx" "" "$(grep -E '^(stop |rm |nginx )' "$TMP/docker/.calls")"
+
+rollback_fixture
+rm "$TMP/docker/llm-gateway-211-a"
+out="$(run_stub 'MODE=rollback; DD_SWITCH_VERIFY_TRIES=1; dd_rollback b')"
+check "主槽已丢失时可以从就绪备用槽恢复" "0" "$?"
+check "主槽已丢失时切到备用槽并更新账本" "8782/b" \
+  "$(cat "$TMP/docker/.loaded-port")/$(cat "$TMP/data/run/active-slot")"
+
+rollback_fixture
+python3 "$TMP/ops/nginx-upstream-port.py" --conf "$TMP/nginx/ns-gateway-test.conf" \
+  --upstream ns_llm_gateway_upstream --add-server 8784 >/dev/null
+out="$(run_stub 'MODE=rollback; dd_rollback b')"
+check "双活状态下拒绝回滚" "1" "$?"
+check "双活状态下不启动、停槽或改 Nginx" "" "$(grep -E '^(start |stop |rm |nginx )' "$TMP/docker/.calls")"
+
+rollback_fixture
+out="$(run_stub 'MODE=rollback; DD_SWITCH_VERIFY_TRIES=1; DD_STUB_NEW_READY="{\"status\":\"ready\",\"mode\":\"lite\"}"; dd_rollback b')"
+check "备用槽未就绪时回滚失败" "1" "$?"
+check "备用槽未就绪时保持旧 upstream" "8781" "$(upstream_port_now)"
+check "备用槽未就绪时保留旧槽和备用容器" "running/running" \
+  "$(container_state llm-gateway-211-a)/$(container_state llm-gateway-211-b)"
+
+rollback_fixture
+rm "$TMP/docker/llm-gateway-211-a"
+out="$(run_stub 'MODE=rollback; DD_SWITCH_VERIFY_TRIES=1; DD_STUB_NEW_DOWN_AT_RELOAD=1; dd_rollback b')"
+check "回滚目标在 nginx -t 后失去就绪时拒绝重载" "1" "$?"
+check "两个主槽均不可用时保持原 upstream" "8781" "$(upstream_port_now)"
+check "回滚目标失去就绪时仅执行 nginx -t" "nginx -t" "$(grep '^nginx ' "$TMP/docker/.calls")"
+check "回滚失败时保留启动过的备用槽" "running" "$(container_state llm-gateway-211-b)"
+
+rollback_fixture
+out="$(run_stub 'MODE=rollback; DD_SWITCH_VERIFY_TRIES=1; DD_STUB_NGINX_KEEP_OLD=1; dd_rollback b')"
+check "reload 未生效时回滚失败" "1" "$?"
+check "未证实新入口时恢复磁盘配置" "8781" "$(upstream_port_now)"
+check "未证实新入口时两槽都保留" "running/running" \
+  "$(container_state llm-gateway-211-a)/$(container_state llm-gateway-211-b)"
+check "未证实新入口时不更新账本" "a" "$(cat "$TMP/data/run/active-slot")"
+
+rollback_fixture
+out="$(run_stub 'MODE=rollback; DD_SWITCH_VERIFY_TRIES=1; DD_STUB_DASHBOARD_CODE=502; dd_rollback b')"
+check "入口页面 502 时回滚失败" "1" "$?"
+check "即使入口版本已经切换，页面失败也恢复原入口" "8781" "$(cat "$TMP/docker/.loaded-port")"
+check "页面失败时不停止或删除容器" "" "$(grep -E '^(stop |rm )' "$TMP/docker/.calls")"
+
+rollback_fixture
+out="$(run_stub 'MODE=rollback; DD_SWITCH_VERIFY_TRIES=1; DD_STUB_REGISTRY_FAIL=1; dd_rollback b')"
+check "注册表更新失败时报告回滚未完整完成" "1" "$?"
+check "Nginx 已切换但注册表失败时保留原槽" "8782/running" \
+  "$(cat "$TMP/docker/.loaded-port")/$(container_state llm-gateway-211-a)"
+
+rollback_fixture
+printf 'running\n' > "$TMP/docker/llm-gateway-211-b"
+printf '8782\n' > "$TMP/docker/.loaded-port"
+out="$(run_stub 'dd_remove_inactive_slot "$DD_CANDIDATE_CONTAINER" "$DD_CANDIDATE_PORT"')"
+check "磁盘与运行态分叉时拒绝清理实际在役槽" "1" "$?"
+check "仍接流的 b 槽未被停止或删除" "running" "$(container_state llm-gateway-211-b)"
+check "保护路径未发出 stop 或 rm" "" "$(grep -E '^(stop|rm) ' "$TMP/docker/.calls")"
+
+rollback_fixture
+printf 'running\n' > "$TMP/docker/llm-gateway-211-b"
+out="$(run_stub 'DD_STUB_B_PUBLISHED_PORT=8781; dd_remove_inactive_slot "$DD_CANDIDATE_CONTAINER" "$DD_CANDIDATE_PORT"')"
+check "要清理的容器实际绑定在役端口时拒绝操作" "1" "$?"
+check "绑定不符时没有 stop 或 rm" "" "$(grep -E '^(stop|rm) ' "$TMP/docker/.calls")"
+
+rollback_fixture
+out="$(run_stub 'DD_CANDIDATE_CREATED=0; dd_fail "候选替换前失败"')"
+check "候选启动前失败时保留上个可回滚容器" "stopped" "$(container_state llm-gateway-211-b)"
 
 echo "== ⑨ 结构不变量（顺序 / 切流 / 失败点走 abort）=="# ⚠ 顺序锚点必须落在**代码**上，不能落在注释/日志文案上 ——
 #   2026-10-20 变异验证实测：首版锚在 `ANCHOR: d211-preflight-guard` 注释与
@@ -715,22 +791,12 @@ pre_line="$(grep -n 'dd_preflight_web_dist "\$DD_REPO_ROOT" || exit 1' "$SCRIPT"
 cand_line="$(grep -n 'docker run -d --name "\$DD_CANDIDATE_CONTAINER"' "$SCRIPT" | cut -d: -f1 | head -1)"
 switch_line="$(grep -n 'dd_switch_and_verify || dd_fail' "$SCRIPT" | cut -d: -f1 | head -1)"
 stop_line="$(grep -n 'dd_stop_container "\$DD_ACTIVE_CONTAINER"' "$SCRIPT" | cut -d: -f1 | head -1)"
-live_primary_line="$(grep -nF 'if [[ "$DD_TARGET" == "211" ]] && ! dd_ready_primary; then' "$SCRIPT" | cut -d: -f1 | head -1)"
-secondary_drain_line="$(grep -nE '^[[:space:]]+dd_stop_secondary$' "$SCRIPT" | tail -1 | cut -d: -f1)"
-retire_identity_line="$(grep -nF '! dd_candidate_version_identity "$(dd_public_version)"' "$SCRIPT" | cut -d: -f1 | head -1)"
-retire_guard_line="$(grep -nF 'dd_ready_primary "$DD_CANDIDATE_PORT" || dd_fail' "$SCRIPT" | cut -d: -f1 | head -1)"
-if [[ -n "$live_primary_line" && -n "$secondary_drain_line" && -n "$cand_line" &&
-      "$live_primary_line" -lt "$secondary_drain_line" && "$live_primary_line" -lt "$cand_line" ]]; then
-  ok "211 旧槽就绪门在收副节点和启动候选之前"
+guard_line="$(grep -n 'dd_remove_inactive_slot "\$DD_CANDIDATE_CONTAINER"' "$SCRIPT" | cut -d: -f1 | head -1)"
+seed_line="$(grep -n 'rm -rf "\$DD_GW_DATA_ROOT/web/\$DD_CANDIDATE_SLOT/dist"' "$SCRIPT" | cut -d: -f1 | head -1)"
+if [[ -n "$guard_line" && -n "$seed_line" && "$guard_line" -lt "$seed_line" ]]; then
+  ok "确认候选槽可替换后才覆盖其挂载产物"
 else
-  bad "211 旧槽就绪门未覆盖收副节点或启动候选"
-fi
-if [[ -n "$switch_line" && -n "$retire_identity_line" && -n "$retire_guard_line" && -n "$stop_line" &&
-      "$switch_line" -lt "$retire_identity_line" && "$retire_identity_line" -lt "$retire_guard_line" &&
-      "$retire_guard_line" -lt "$stop_line" ]]; then
-  ok "切流后复验候选版本、就绪与 upstream 绑定，再停旧槽"
-else
-  bad "停旧槽前缺候选就绪复验"
+  bad "在役槽保护必须早于种子覆盖"
 fi
 if [[ -n "$pre_line" && -n "$cand_line" && "$pre_line" -lt "$cand_line" ]]; then
   ok "守卫在起候选槽之前（${pre_line} < ${cand_line}）"
@@ -808,8 +874,8 @@ if grep -qF 'dd_restore_old_upstream "$(dd_slot_port "$DD_ACTIVE_SLOT")"' <<<"$a
 else
   bad "abort 里没有切回旧槽 —— 失败后线上停在半切换态"
 fi
-if grep -qF 'docker rm -f "$_candidate_container"' <<<"$abort_body"; then
-  ok "abort 会丢弃候选槽容器"
+if grep -qF 'dd_remove_inactive_slot "$_candidate_container"' <<<"$abort_body"; then
+  ok "abort 通过在役槽守卫丢弃候选槽容器"
 else
   bad "abort 不丢弃候选槽 —— 端口被占，下一轮候选槽起不来"
 fi

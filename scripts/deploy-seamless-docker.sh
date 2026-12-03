@@ -34,7 +34,9 @@
 #   --force               ★ 恢复**陈旧**的每目标本地部署锁（默认**关**）
 #                         ★ 活着的持有者一律**不硬抢**；只处理已死的持有者
 #                         ★ 只在**部署机侧**生效（锁也在部署机侧）
-#   --status/--probe-only/--stop   非部署模式（不部署、不取锁）
+#   --status/--probe-only  只读探测
+#   --rollback a|b       启用指定槽已保留的容器并安全切流
+#   --stop               整机维护停服
 #   --redis-db N          固定 redis db
 #
 # ── 主机无关：所有主机信息由**薄外壳**用环境变量注入 ──────────────────────
@@ -459,6 +461,7 @@ REDIS_AUTH=()
 usage() { sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; }
 
 MODE=deploy
+DD_ROLLBACK_SLOT=""
 VIA=""
 FORCE_REDIS_DB=""
 # ★ 2026-11-02 第二十轮（F-21）：--force = 恢复**陈旧**的每目标本地锁。
@@ -476,6 +479,10 @@ while [[ $# -gt 0 ]]; do
     --status)     MODE=status; DD_ARGS+=(--status); shift ;;
     --probe-only) MODE=probe-only; DD_ARGS+=(--probe-only); shift ;;
     --stop)       MODE=stop; DD_ARGS+=(--stop); shift ;;
+    --rollback)
+      [[ "$MODE" == "deploy" ]] || die "--rollback 必须单独选择运行模式"
+      case "${2:-}" in a|b) DD_ROLLBACK_SLOT="$2" ;; *) die "用法：--rollback a 或 --rollback b" ;; esac
+      MODE=rollback; DD_ARGS+=(--rollback "$DD_ROLLBACK_SLOT"); shift 2 ;;
     # ★ 双活副节点生命周期（2026-11-27 多节点轮）：起/停在役主槽之外的
     #   第二个流量节点（traffic-only）。两个模式在远端引擎里独立分派，
     #   与常规蓝绿部署互斥（见各自实现段的守卫）。
@@ -493,6 +500,12 @@ while [[ $# -gt 0 ]]; do
     *) die "unknown argument: $1 (see --help)" ;;
   esac
 done
+[[ -z "$DD_ROLLBACK_SLOT" || "$MODE" == "rollback" ]] || die "--rollback 必须单独选择运行模式"
+
+DD_LOCK_SLOT_MUTATION=0
+case "$MODE:$DD_TARGET" in
+  rollback:*|stop:211|start-secondary:211|stop-secondary:211) DD_LOCK_SLOT_MUTATION=1 ;;
+esac
 
 CLAIM_FILE="$DD_STATE_DIR/redis-db.claim"
 ENV_FILE="$DD_STATE_DIR/env/gateway.env"
@@ -547,10 +560,12 @@ dd_auto_generator_env() {
 }
 # ── AUTO-GENERATOR-ENV:END ──
 # Validate before writes/SSH; a --via caller must not forward its local saved file.
-if [[ -n "$VIA" ]]; then
-  dd_auto_generator_env ''
-else
-  dd_auto_generator_env "$ENV_FILE"
+if [[ "$MODE" != "rollback" ]]; then
+  if [[ -n "$VIA" ]]; then
+    dd_auto_generator_env ''
+  else
+    dd_auto_generator_env "$ENV_FILE"
+  fi
 fi
 
 # ── 执行位置守卫（2026-10-15）────────────────────────────────────────
@@ -605,14 +620,13 @@ if [[ -n "$VIA" ]]; then
             LLMGatewayPIErrorAnalysisModel LLMGatewayPIErrorAnalysisTimeoutSec \
             LLM_GATEWAY_ANALYSIS_BASE_URL LLM_GATEWAY_ANALYSIS_API_KEY \
             DD_GOACOS_ADDR DD_GOACOS_IP DD_GOACOS_SERVICE DD_GOACOS_NAMESPACE \
-            DD_GOACOS_GROUP DD_GOACOS_ENV DD_REMOTE_LOCK_PATH DD_TEST_GO_BIN; do
+            DD_GOACOS_GROUP DD_GOACOS_ENV DD_REMOTE_LOCK_PATH DD_TEST_GO_BIN PROBE_TIMEOUT_SECS; do
     if [[ -n "${!_v+x}" ]]; then _dd_fwd+=" ${_v}='${!_v}'"; fi
   done
   _dd_fwd+="$DD_STATS_REMOTE_ENV"
   _dd_args="${DD_ARGS[@]+"${DD_ARGS[@]}"}"
 
-  # ── 非 deploy 模式（--status / --probe-only / --stop / --start-secondary /
-  #    --stop-secondary）───────────────────────────────────────────────
+  # ── 非 deploy 模式（含 --rollback）───────────────────────────────────
   # 这些模式只依赖 docker 与环境变量，**不需要仓库内容** ⇒ 不同步工作树
   # （同步会 rm -rf 目标树，对「只想看一眼状态」是过大的副作用）。
   # 做法：只把引擎单文件送到目标机临时路径跑，跑完即删。
@@ -624,7 +638,8 @@ if [[ -n "$VIA" ]]; then
     #   ⇒ 而状态文件可能与 nginx 实况脱节（2026-11-05 实测：状态文件说槽 a、
     #      upstream 实为槽 b）⇒ ⇒ 体检结论失真 ⇒ 「事实优先」的语义失效。
     #   ⇒ ⇒ 判定脚本必须随行（每次跑用**独立目录**，避免并发时互删对方的文件）。
-    _dd_tmpdir="/tmp/dd-engine-$$"
+    _dd_tmpdir="$(ssh "$VIA" 'mktemp -d /tmp/dd-engine.XXXXXX')" \
+      || die "在 ${VIA} 上准备临时目录失败"
     _dd_tmp="${_dd_tmpdir}/deploy-seamless-docker.sh"
     _dd_helper="${_dd_tmpdir}/ops/nginx-upstream-port.py"
     log "远程执行 ${MODE}（送引擎 + upstream 判定脚本，不同步仓库）..."
@@ -633,6 +648,15 @@ if [[ -n "$VIA" ]]; then
       || die "引擎单文件投递到 ${VIA} 失败"
     scp "$DD_REPO_ROOT/scripts/ops/nginx-upstream-port.py" "$VIA:$_dd_helper" \
       || die "upstream 判定脚本投递到 ${VIA} 失败（--status 会退化成「读不到 upstream」）"
+    if [[ "$DD_LOCK_SLOT_MUTATION" == "1" ]]; then
+      if [[ -z "${AIAN_DEPLOY_LIB:-}" ]]; then
+        # shellcheck source=deploy-lib-resolve.sh
+        source "$(dirname "${BASH_SOURCE[0]}")/deploy-lib-resolve.sh"
+      fi
+      scp "$AIAN_DEPLOY_LIB/lock.sh" "$VIA:$_dd_tmpdir/lock.sh" \
+        || die "部署锁脚本投递到 ${VIA} 失败"
+      _dd_fwd+=" AIAN_DEPLOY_LIB='$_dd_tmpdir'"
+    fi
     ssh "$VIA" "chmod +x '$_dd_tmp' && DD_BUILD_SHA=''${_dd_fwd} bash '$_dd_tmp' ${_dd_args}; rc=\$?; rm -rf '$_dd_tmpdir'; exit \$rc"
     exit $?
   fi
@@ -917,7 +941,8 @@ fi
 #   ★ --via 形态：父进程已在目标机上拿了锁（DD_TARGET_LOCK_HELD=1）⇒ 本进程不重复拿。
 #   ★ 这段必须在 dd_install_exit_guard **之前**：守卫的 EXIT trap 负责释放本进程
 #     自己拿到的锁 ⇒ 拿了却没放进 trap ⇒ 锁泄漏 ⇒ 后续部署全被挡住。
-if [[ "$MODE" == "deploy" && "${DD_TARGET_LOCK_HELD:-0}" != "1" && "${DD_TARGET_LOCK_SKIP:-0}" != "1" ]]; then
+if [[ "$DD_LOCK_SLOT_MUTATION" == "1" ]] || \
+   [[ "$MODE" == "deploy" && "${DD_TARGET_LOCK_HELD:-0}" != "1" && "${DD_TARGET_LOCK_SKIP:-0}" != "1" ]]; then
   _dd_lib_resolve="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/deploy-lib-resolve.sh"
   if [[ -f "$_dd_lib_resolve" ]]; then
     # shellcheck source=deploy-lib-resolve.sh
@@ -937,19 +962,22 @@ if [[ "$MODE" == "deploy" && "${DD_TARGET_LOCK_HELD:-0}" != "1" && "${DD_TARGET_
     #   ★   而且报错文案说的是「另一个部署正在进行」⇒ ⇒ 把运维引向错误方向。
     #   ⇒ ⇒ 这里显式用【目录形态】（与远端同形）⇒ ⇒ 两侧互认，释放即消失。
     lock_acquire_local_dir \
-      || die "另一个部署正在本机（目标机 ${DD_TARGET}）执行部署（锁 ${DD_TARGET_LOCK_PATH}）—— 拒绝并发部署。
+      || die "无法取得 ${DD_TARGET} 的目标机部署锁（${DD_TARGET_LOCK_PATH}）—— 拒绝并发操作。
       ★ 蓝绿两个槽位不能被两次部署同时操作（会互切流、互停对方的槽 ⇒ 502）。
-      ⇒ 等对方跑完再重试；若确认对方已死，可带 --force 重跑。"
+      ⇒ 等对方跑完再重试；陈旧锁按部署锁恢复手册处理。"
     DD_TARGET_LOCK_HELD=1
     DD_TARGET_LOCK_OWNED=1
     log "已取得目标机侧部署锁: ${DD_TARGET_LOCK_PATH}（本机直跑形态）"
   else
+    [[ "$DD_LOCK_SLOT_MUTATION" == "0" ]] || die "部署锁脚本不可用，拒绝 ${MODE}"
     warn "deploy-lib/lock.sh 不在场 ⇒ 目标机侧部署锁不可用（本次部署无跨机器互斥保护）"
   fi
 fi
 
-if [[ "$MODE" == "deploy" ]]; then
+if [[ "$MODE" == "deploy" || "$MODE" == "rollback" ]]; then
   dd_install_exit_guard
+elif [[ "$DD_LOCK_SLOT_MUTATION" == "1" ]]; then
+  trap 'rc=$?; dd_release_target_lock || true; exit "$rc"' EXIT
 fi
 
 # =============================================================================
@@ -1554,17 +1582,19 @@ allocate_redis_db() {
 # =============================================================================
 # 探测汇总 / status
 # =============================================================================
-PG_FOUND="$(find_pg_container || true)"
 # find_redis_container：**1 行** = 只有容器名（trust 模式，密码为空）；
 # **2 行** = 容器名 + 密码。命令替换的 $() 会剥掉尾部换行，故无密码时
 # 绝不能多打一个空行——否则 tail -1 会取回容器名自己（见函数内 P1 注释）。
-REDIS_RAW="$(find_redis_container || true)"
-REDIS_FOUND=""
-REDIS_PASSWORD=""
-if [[ -n "$REDIS_RAW" ]]; then
-  REDIS_FOUND="$(printf '%s\n' "$REDIS_RAW" | head -1)"
-  if [[ "$(printf '%s\n' "$REDIS_RAW" | wc -l | tr -d ' ')" -ge 2 ]]; then
-    REDIS_PASSWORD="$(printf '%s\n' "$REDIS_RAW" | tail -1)"
+if [[ "$MODE" != "rollback" ]]; then
+  PG_FOUND="$(find_pg_container || true)"
+  REDIS_RAW="$(find_redis_container || true)"
+  REDIS_FOUND=""
+  REDIS_PASSWORD=""
+  if [[ -n "$REDIS_RAW" ]]; then
+    REDIS_FOUND="$(printf '%s\n' "$REDIS_RAW" | head -1)"
+    if [[ "$(printf '%s\n' "$REDIS_RAW" | wc -l | tr -d ' ')" -ge 2 ]]; then
+      REDIS_PASSWORD="$(printf '%s\n' "$REDIS_RAW" | tail -1)"
+    fi
   fi
 fi
 
@@ -1640,6 +1670,7 @@ except Exception: print("不可达")' 2>/dev/null || echo 不可达)）"
 # 容器名 = <DD_CONTAINER_PREFIX>-<slot>。
 DD_ACTIVE_SLOT=""       # 本次开始前在服务的槽
 DD_CANDIDATE_SLOT=""    # 本次要发布的槽
+DD_CANDIDATE_CREATED=0   # 只有本次启动的容器才可在 abort 中清理
 DD_SWITCHED=0           # 是否已开始修改 nginx upstream（决定 abort 时要不要切回）
 DD_OLD_STOPPED=0        # 旧槽是否已被停（切流成功后才会停）
 
@@ -1698,6 +1729,13 @@ dd_upstream_servers() {
   python3 "$_helper" --conf "$_conf" --upstream "$DD_NGINX_UPSTREAM" --list-ports 2>/dev/null
 }
 
+dd_single_slot_port() {
+  local _port
+  _port="$(dd_upstream_servers)" || return 1
+  [[ "$_port" == "$DD_SLOT_A_PORT" || "$_port" == "$DD_SLOT_B_PORT" ]] || return 1
+  printf '%s' "$_port"
+}
+
 dd_dual_active_ports() {
   local _ports _a="${DD_SLOT_A_PORT:-}" _b="${DD_SLOT_B_PORT:-}" _extra=""
   _ports="$(dd_upstream_servers || true)" || true
@@ -1745,8 +1783,8 @@ dd_active_slot() {
 }
 
 dd_write_active_slot() {
-  mkdir -p "${DD_GW_DATA_ROOT}/run"
-  printf '%s\n' "$1" > "${DD_GW_DATA_ROOT}/run/active-slot"
+  mkdir -p "${DD_GW_DATA_ROOT}/run" || return 1
+  printf '%s\n' "$1" > "${DD_GW_DATA_ROOT}/run/active-slot" || return 1
   printf '%s\n' "$(dd_slot_port "$1")" > "${DD_GW_DATA_ROOT}/run/active-port"
 }
 
@@ -1987,7 +2025,7 @@ sys.exit(2)
 PY
 }
 
-# dd_switch_upstream <端口> [校验本次候选版本] —— 把 upstream 主 server 行改到 <端口> 并 reload。
+# dd_switch_upstream <端口> [已验证的版本身份] —— 把 upstream 主 server 行改到 <端口> 并 reload。
 # 幂等：已经是该端口时不动文件（仍会 reload，nginx 平滑重载不中断连接）。
 #
 # ★ 2026-10-20 修（判据门 deploy_211_teardown_order_test.sh 场景⑤抓到）：
@@ -1998,7 +2036,8 @@ PY
 #   ⇒ 改成：**先备份改前内容 → 改文件 → nginx -t → 失败则把文件还原**。
 #   还原后磁盘与运行态一致，不留半切换态。
 dd_switch_upstream() {
-  local _port="$1" _verify_candidate="${2:-0}" _conf="$DD_NGINX_CONF" _bak
+  local _port="$1" _expected="${2:-}" _conf="$DD_NGINX_CONF" _bak
+  DD_SWITCH_REGISTRY_OK=0
   [[ -f "$_conf" ]] || { warn "nginx conf 不在场（${_conf}），无法切流"; return 1; }
   if ! grep -q "upstream ${DD_NGINX_UPSTREAM}" "$_conf"; then
     warn "nginx conf 无 upstream ${DD_NGINX_UPSTREAM} 块，无法切流"
@@ -2009,15 +2048,11 @@ dd_switch_upstream() {
     warn "upstream 端口判定脚本不在场（${DD_UPSTREAM_PORT_HELPER}）⇒ 拒绝切流（不做半吊子改写）"
     return 1
   fi
-  if ! dd_slot_ready "$_port"; then
-    warn "目标端口 ${_port} 未就绪，拒绝改 upstream"
+  if [[ "$DD_TARGET" == "211" ]] && ! dd_slot_matches "$_port" "$_expected"; then
+    warn "目标槽 ${_port} 未通过就绪或版本校验，拒绝改 upstream"
     return 1
   fi
   local _sw_out
-  # ★ 同一段判定逻辑（掩码后定位 ⇒ 只改**活的上游行**，不会改到注释里那个旧端口；
-  #   旧实现会改注释并报 patched ⇒ nginx reload 后活的上游根本没变 ⇒
-  #   引擎以为「已切流」⇒ 随后停掉「旧槽」⇒ 流量落空 ⇒ 502）。
-  # ★ 退出码语义：0 = 已改/已是目标；2 = noop（块形态不认识）⇒ 走失败分支。
   if ! _sw_out="$(python3 "$DD_UPSTREAM_PORT_HELPER" \
                   --conf "$_conf" --upstream "$DD_NGINX_UPSTREAM" \
                   --switch "$_port" --backup "$_bak" 2>&1)"; then
@@ -2026,22 +2061,20 @@ dd_switch_upstream() {
   fi
   if ! nginx -t >/dev/null 2>&1; then
     warn "nginx -t 失败"
-  elif [[ "$_verify_candidate" == "1" ]] && ! dd_candidate_slot_identity "$_port" >/dev/null; then
-    warn "目标端口 ${_port} 在 reload 前版本身份不符"
-  elif ! dd_slot_ready "$_port"; then
-    warn "目标端口 ${_port} 在 reload 前失去就绪状态"
+  elif [[ "$DD_TARGET" == "211" ]] && ! dd_slot_matches "$_port" "$_expected"; then
+    warn "目标槽 ${_port} 在 reload 前失去就绪状态或版本身份不符"
   elif ! nginx -s reload >/dev/null 2>&1; then
     warn "nginx reload 失败"
   else
     log "nginx upstream ${DD_NGINX_UPSTREAM} → 127.0.0.1:${_port}（已 reload）"
     if dd_register_goacos "$_port"; then
+      DD_SWITCH_REGISTRY_OK=1
       log "goacos 注册表已指向 127.0.0.1:${_port}（${DD_GOACOS_SERVICE:-llm-gateway}）"
     else
       warn "goacos 注册表更新失败（端口 ${_port}）—— 消费方可能仍读到旧端口，需手工重登记"
     fi
     return 0
   fi
-  # Keep subsequent nginx reloads from loading a target that failed cutover.
   if cp -f "$_bak" "$_conf" 2>/dev/null; then
     warn "已还原 ${_conf}（备份 ${_bak}）"
   else
@@ -2073,58 +2106,182 @@ else:
 ' 2>/dev/null || printf '%s\n' parse_error
 }
 
-dd_slot_ready() {
-  local _port="$1" _ready
-  [[ "$_port" =~ ^[0-9]{1,5}$ ]] || return 1
-  _ready="$(curl -q --noproxy '*' -fsS --max-time 2 --write-out $'\n%{http_code}' \
-    "http://127.0.0.1:${_port}/readyz" 2>/dev/null)" || return 1
-  [[ "${_ready##*$'\n'}" == "200" && "$(dd_ready_state <<<"${_ready%$'\n'*}")" == "ok" ]]
+# ── 公网入口（**切流之后**才验）──────────────────────────────────────
+# ⚠ 顺序是硬要求：切流前 upstream 还指着旧槽，这时验到的不是本次发布。
+# 探不通（连不上）时只告警不阻断（nginx 腿可能绑在别的 IP 上，不是本次部署
+# 的责任）；探得通但不是 200（502/5xx）则是真故障 ⇒ 阻断并 abort。
+dd_verify_public_entry() {
+  local probe_ip="${DD_PUBLIC_PROBE_IP:-$DD_HOST}" code
+  code="$(curl -k -sSL --max-time 10 --resolve "${DD_DOMAIN}:443:${probe_ip}" \
+      -H 'Accept: text/html' -o /dev/null -w '%{http_code}' \
+      "https://${DD_DOMAIN}/dashboard" 2>/dev/null)" || {
+    if [[ "${1:-}" == "strict" ]]; then
+      warn "公网入口不可达（${probe_ip}:443）"
+      return 1
+    fi
+    warn "公网入口不可达（${probe_ip}:443）——跳过公网校验，不阻断部署"
+    return 0
+  }
+  if [[ "$code" != "200" ]]; then
+    warn "公网入口 ${DD_DOMAIN} 返回 ${code}（期望 200）"
+    return 1
+  fi
+  log "公网入口 OK（${DD_DOMAIN} → ${probe_ip}:443 → ${code}）"
+  return 0
 }
 
-dd_ready_primary() {
-  local _expected="${1:-}" _port
-  _port="$(dd_upstream_port)" || return 1
-  case "$_port" in
-    "$DD_SLOT_A_PORT"|"$DD_SLOT_B_PORT") ;;
-    *) return 1 ;;
-  esac
-  [[ -z "$_expected" || "$_port" == "$_expected" ]] && dd_slot_ready "$_port"
+# dd_public_version —— 从**公网**读 /version（切流后的身份复验用）。
+# 探不通返回空串（不 die，调用方决定）。
+# 独立成函数是为了能**单独驱动**（判据门可以替身化它，做「reload 异步」的
+# 竞态回归）。
+dd_public_version() {
+  local _probe_ip="${DD_PUBLIC_PROBE_IP:-$DD_HOST}" _response
+  [[ -n "$DD_DOMAIN" ]] || return 0
+  if [[ "$DD_TARGET" == "211" ]]; then
+    if _response="$(curl -q --noproxy '*' -k -fsS --max-time 10 --resolve "${DD_DOMAIN}:443:${_probe_ip}" \
+                       -w '\n%{http_code}' "https://${DD_DOMAIN}/version" 2>/dev/null)" &&
+      [[ "${_response##*$'\n'}" == "200" ]]; then
+      printf '%s' "${_response%$'\n'*}"
+    fi
+    return 0
+  fi
+  curl -k -fsSL --max-time 10 --resolve "${DD_DOMAIN}:443:${_probe_ip}" \
+    "https://${DD_DOMAIN}/version" 2>/dev/null || printf ''
+}
+
+# The API can return build_seq as a positive integer or a decimal string.
+dd_version_identity() {
+  python3 -c '
+import json
+import re
+import sys
+
+data = json.load(sys.stdin)
+if not isinstance(data, dict):
+    sys.exit(1)
+sha, seq = data.get("git_sha"), str(data.get("build_seq"))
+if not isinstance(sha, str) or not sha or not re.fullmatch(r"[1-9][0-9]*", seq):
+    sys.exit(1)
+identity = [sha, seq]
+expected = sys.argv[1:]
+if identity[:len(expected)] != expected:
+    sys.exit(1)
+print(json.dumps(identity))
+' "$@" 2>/dev/null
+}
+
+dd_slot_ready() {
+  local _port="$1" _response
+  [[ "$_port" =~ ^[0-9]{1,5}$ ]] || return 1
+  _response="$(curl -q --noproxy '*' -fsS --max-time 2 -w '\n%{http_code}' \
+    "http://127.0.0.1:${_port}/readyz" 2>/dev/null)" &&
+    [[ "${_response##*$'\n'}" == "200" && "$(dd_ready_state <<<"${_response%$'\n'*}")" == "ok" ]]
+}
+
+dd_slot_identity() {
+  local _port="$1" _response
+  shift
+  [[ "$_port" =~ ^[0-9]{1,5}$ ]] || return 1
+  _response="$(curl -q --noproxy '*' -fsS --max-time 2 -w '\n%{http_code}' \
+    "http://127.0.0.1:${_port}/version" 2>/dev/null)" &&
+    [[ "${_response##*$'\n'}" == "200" ]] &&
+    dd_version_identity "$@" <<<"${_response%$'\n'*}"
+}
+
+dd_slot_matches() {
+  local _port="$1" _expected="$2" _actual
+  if [[ -n "$_expected" ]]; then
+    _actual="$(dd_slot_identity "$_port")" && [[ "$_actual" == "$_expected" ]] || return 1
+  fi
+  dd_slot_ready "$_port"
+}
+
+dd_slot_has_port() {
+  local _port="$2" _bindings
+  _bindings="$(docker port "$1" 8781/tcp 2>/dev/null)" || return 1
+  grep -qxE "(127\.0\.0\.1|0\.0\.0\.0):${_port}" <<<"$_bindings" \
+    && ! grep -qvE ":${_port}$" <<<"$_bindings"
+}
+
+dd_wait_public_identity() {
+  local _expected="$1" _tries="${DD_SWITCH_VERIFY_TRIES:-10}" _actual _i
+  for ((_i=1; _i<=_tries; _i++)); do
+    _actual="$(dd_public_version | dd_version_identity || true)"
+    if [[ "$_actual" == "$_expected" ]]; then
+      log "公网版本身份 OK（${_expected}，第 ${_i} 次探到）"
+      return 0
+    fi
+    (( _i == _tries )) || sleep 1
+  done
+  warn "公网 /version 未证实目标构建：期望=${_expected}，实得=${_actual:-不可读}"
+  return 1
+}
+
+dd_wait_ready_identity() {
+  local _port="$1" _deadline=$((SECONDS + $2)) _identity
+  while :; do
+    if dd_slot_ready "$_port" && _identity="$(dd_slot_identity "$_port")"; then
+      printf '%s' "$_identity"
+      return 0
+    fi
+    (( SECONDS < _deadline )) || return 1
+    sleep 1
+  done
+}
+
+# 磁盘配置可能还没被 nginx 加载，运行中的容器须再核对入口的实际版本。
+dd_slot_can_retire() {
+  local _container="$1" _port="$2" _primary _running _serving _retiring _public
+  [[ "$DD_TARGET" == 211 || "$MODE" == rollback ]] || return 0
+  if ! _primary="$(dd_single_slot_port)" || [[ "$_primary" == "$_port" ]]; then
+    warn "在役槽保护：端口 ${_port} 仍在 upstream 中或主槽不明确，保留 ${_container}"
+    return 1
+  fi
+  _running="$(docker ps --filter "name=^/${_container}$" --format '{{.Names}}')" || return 1
+  [[ -n "$_running" ]] || return 0
+  if ! dd_slot_has_port "$_container" "$_port"; then
+    warn "在役槽保护：容器 ${_container} 的端口绑定不符，拒绝停止或删除"
+    return 1
+  fi
+  if ! dd_slot_ready "$_primary"; then
+    warn "在役槽保护：当前主槽 ${_primary} 未就绪，保留 ${_container}"
+    return 1
+  fi
+  _serving="$(dd_slot_identity "$_primary" || true)"
+  _retiring="$(dd_slot_identity "$_port" || true)"
+  _public="$(dd_public_version | dd_version_identity || true)"
+  if [[ -z "$_public" || "$_public" != "$_serving" || -z "$_retiring" || "$_retiring" == "$_public" \
+     || "$(dd_single_slot_port)" != "$_primary" ]]; then
+    warn "在役槽保护：入口未证实流量已离开端口 ${_port}，保留 ${_container}"
+    return 1
+  fi
+}
+
+dd_remove_inactive_slot() {
+  local _container="$1" _port="$2"
+  dd_slot_can_retire "$_container" "$_port" || return 1
+  if docker inspect --type container "$_container" >/dev/null 2>&1; then
+    dd_stop_container "$_container" >/dev/null && docker rm "$_container" >/dev/null
+  fi
 }
 
 # nginx reload 是异步的。切回后先从入口确认旧槽身份，再允许停候选。
 dd_restore_old_upstream() {
-  local _port="$1" _tries="${DD_SWITCH_VERIFY_TRIES:-10}" _old="" _candidate="" _public _i
-  for _i in $(seq 1 "$_tries"); do
-    if dd_slot_ready "$_port" \
-      && _old="$(curl -fsS --max-time 2 "http://127.0.0.1:${_port}/version" 2>/dev/null)" \
-      && [[ -n "$_old" ]]; then
-      break
-    fi
-    _old=""
-    (( _i == _tries )) || sleep 1
-  done
-  if [[ -z "$_old" ]]; then
-    warn "旧槽 ${DD_ACTIVE_SLOT}:${_port} 尚未就绪，保留候选槽"
+  local _port="$1" _candidate_port="$2" _old _candidate
+  if ! _old="$(dd_wait_ready_identity "$_port" "${DD_SWITCH_VERIFY_TRIES:-10}")"; then
+    warn "旧槽端口 ${_port} 尚未就绪，保留候选槽"
     return 1
   fi
-  if ! _candidate="$(curl -fsS --max-time 2 "http://127.0.0.1:${DD_CANDIDATE_PORT}/version" 2>/dev/null)"; then
-    _candidate=""
-  fi
-  if ! dd_switch_upstream "$_port"; then
+  _candidate="$(dd_slot_identity "$_candidate_port" || true)"
+  if ! dd_switch_upstream "$_port" "$_old"; then
     warn "upstream 切回失败，保留候选槽；请核对 ${DD_NGINX_CONF} 的 ${DD_NGINX_UPSTREAM} 块"
     return 1
   fi
-  if [[ -n "$_candidate" && "$_candidate" != "$_old" ]]; then
-    for _i in $(seq 1 "$_tries"); do
-      _public="$(dd_public_version)"
-      if [[ "$_public" == "$_old" ]] && dd_ready_primary "$_port"; then
-        log "upstream 已切回旧槽 ${DD_ACTIVE_SLOT}:${_port}（入口版本已复验）"
-        return 0
-      fi
-      (( _i == _tries )) || sleep 1
-    done
+  if [[ -n "$_candidate" && "$_candidate" != "$_old" ]] && dd_wait_public_identity "$_old"; then
+    log "upstream 已切回旧槽端口 ${_port}（入口版本已复验）"
+    return 0
   fi
-  warn "入口未证实切回旧槽 ${DD_ACTIVE_SLOT}:${_port}，保留候选槽"
+  warn "入口未证实切回旧槽端口 ${_port}，保留候选槽"
   return 1
 }
 
@@ -2142,25 +2299,14 @@ dd_abort_deploy() {
   fi
   if [[ "$DD_SWITCHED" == "1" ]]; then
     [[ -n "$DD_ACTIVE_SLOT" ]] || return 1
-    dd_restore_old_upstream "$(dd_slot_port "$DD_ACTIVE_SLOT")" || return 1
+    dd_restore_old_upstream "$(dd_slot_port "$DD_ACTIVE_SLOT")" "$DD_CANDIDATE_PORT" || return 1
     dd_write_active_slot "$DD_ACTIVE_SLOT" || true
-  elif [[ "$DD_TARGET" == "211" ]] && ! dd_ready_primary "$(dd_slot_port "$DD_ACTIVE_SLOT")"; then
-    warn "旧槽未能继续服务，保留候选槽供恢复与诊断"
-    return 1
+    [[ "$DD_TARGET" != 211 || "$DD_SWITCH_REGISTRY_OK" == 1 ]] || return 1
   fi
-  if [[ -n "$DD_CANDIDATE_SLOT" ]]; then
+  if [[ "$DD_CANDIDATE_CREATED" == "1" ]]; then
     _candidate_container="$(dd_container_name "$DD_CANDIDATE_SLOT")"
-    # 候选曾接流时先发停止信号，留出网关 23 秒 HTTP 排空及后台退出时间。
-    if [[ "$DD_SWITCHED" == "1" ]] && ! dd_stop_container "$_candidate_container" >/dev/null 2>&1; then
-      warn "候选槽停止失败，保留容器 ${_candidate_container}"
-      return 1
-    fi
-    if docker rm -f "$_candidate_container" >/dev/null 2>&1; then
-      log "候选槽 ${DD_CANDIDATE_SLOT} 已丢弃（容器 ${_candidate_container}）"
-    elif [[ "$DD_SWITCHED" == "1" ]]; then
-      warn "候选槽清理失败，容器 ${_candidate_container} 可能仍在"
-      return 1
-    fi
+    dd_remove_inactive_slot "$_candidate_container" "$DD_CANDIDATE_PORT" || return 1
+    log "候选槽 ${DD_CANDIDATE_SLOT} 已清理（容器 ${_candidate_container}）"
   fi
   return 0
 }
@@ -2173,6 +2319,74 @@ dd_fail() {
   fi
   die "$_reason"
 }
+
+dd_rollback() {
+  local _slot="$1" _port _container _from _from_slot _from_container _before _public _version
+  local _timeout="${PROBE_TIMEOUT_SECS:-240}"
+  [[ "$_timeout" =~ ^[1-9][0-9]*$ ]] || { warn "PROBE_TIMEOUT_SECS 必须是正整数"; return 1; }
+  _port="$(dd_slot_port "$_slot")" || return 1
+  _container="$(dd_container_name "$_slot")"
+  if ! _from="$(dd_single_slot_port)"; then
+    warn "回滚要求 Nginx 只有一个已知主槽；请先确认 upstream（双活时先收敛副节点）"
+    return 1
+  fi
+  if ! docker inspect --type container "$_container" >/dev/null 2>&1; then
+    warn "缺少可回滚容器 ${_container}"
+    return 1
+  fi
+  _before="$(dd_slot_identity "$_from" || true)"
+  _public="$(dd_public_version | dd_version_identity || true)"
+  if [[ -n "$_public" && "$_public" != "$_before" ]]; then
+    warn "入口版本与 Nginx 配置的主槽不一致，保留两槽"
+    return 1
+  fi
+  if [[ "$_from" == "$_port" ]]; then
+    [[ -n "$_public" && "$(dd_wait_ready_identity "$_port" "$_timeout")" == "$_public" ]] \
+      && dd_verify_public_entry strict && dd_write_active_slot "$_slot" || return 1
+    log "槽 ${_slot} 已在役（${_public}）"
+    return 0
+  fi
+  if ! docker start "$_container" >/dev/null; then
+    warn "无法启动回滚槽 ${_container}"
+    return 1
+  fi
+  if ! dd_slot_has_port "$_container" "$_port"; then
+    warn "回滚容器 ${_container} 未发布到槽位端口 ${_port}"
+    return 1
+  fi
+  if ! _version="$(dd_wait_ready_identity "$_port" "$_timeout")"; then
+    warn "回滚槽 ${_slot} 未通过 /readyz 和 /version，保留两槽"
+    return 1
+  fi
+  if [[ "$_version" == "$_before" || "$(dd_single_slot_port)" != "$_from" ]]; then
+    warn "回滚槽版本无法区分或 upstream 已变化，保留两槽"
+    return 1
+  fi
+  if ! dd_switch_upstream "$_port" "$_version" || ! dd_wait_public_identity "$_version" \
+     || ! dd_verify_public_entry strict || [[ "$(dd_single_slot_port)" != "$_port" ]]; then
+    dd_restore_old_upstream "$_from" "$_port" || warn "未证实恢复原入口，请核对 Nginx 和两槽状态"
+    return 1
+  fi
+  dd_write_active_slot "$_slot" || return 1
+  log "回滚已切流到槽 ${_slot}（${_version}）"
+  if [[ "$_from" == "$DD_SLOT_A_PORT" ]]; then _from_slot=a; else _from_slot=b; fi
+  _from_container="$(dd_container_name "$_from_slot")"
+  if docker inspect --type container "$_from_container" >/dev/null 2>&1; then
+    if [[ "$DD_SWITCH_REGISTRY_OK" != 1 ]] \
+       || ! dd_slot_can_retire "$_from_container" "$_from" \
+       || ! dd_stop_container "$_from_container" >/dev/null; then
+      warn "回滚入口已生效，原槽 ${_from_container} 保留运行，请核对流量和注册表"
+      return 1
+    fi
+    log "原槽 ${_from_container} 已排空并保留，可用于再次切换"
+  fi
+}
+
+if [[ "$MODE" == "rollback" ]]; then
+  dd_rollback "$DD_ROLLBACK_SLOT" || die "回滚未完整完成，请核对上方日志"
+  DD_DEPLOY_COMPLETED=1
+  exit 0
+fi
 
 if [[ "$MODE" == "status" ]]; then
   show_status
@@ -3629,8 +3843,8 @@ DD_GW_DATA_ROOT="${DD_GW_DATA_ROOT:-/opt/kaixuan/data/llm-gateway}"
 # ★ 槽位↔端口绑定体检：**先于一切写动作**（mkdir/chown/迁移/起容器/切流都在它后面）
 #   ⇒ 绑定已脱节的机器上，本轮部署**一个字节都不写**，只报出处置方法。
 dd_check_slot_binding
-if [[ "$DD_TARGET" == "211" ]] && ! dd_ready_primary; then
-  die "211 常规蓝绿部署要求当前主槽就绪；请先按现场恢复流程恢复 Gateway"
+if [[ "$DD_TARGET" == 211 ]] && ! dd_slot_ready "$(dd_upstream_port)"; then
+  die "当前主槽未就绪，拒绝常规蓝绿发布"
 fi
 
 # ★ 双活自动收挂（2026-11-28 轮，取代 2026-11-27 的 die 拦截形态）：
@@ -3811,9 +4025,7 @@ DD_ALLOW_STALE_WEB="${DD_ALLOW_STALE_WEB:-0}"
 #   1 陈旧且 DD_ALLOW_STALE_WEB=1  → 放行（仍会种子化这份旧产物）
 #   2 缺失且 DD_ALLOW_STALE_WEB=1  → 纯 API 形态（不挂载前端）
 #   3 缺失但上一轮种子还在            → 无逃生舱，直接拒绝
-# ⚠ 本函数在**退役旧容器之后**才被调用，所以它的拒绝路径必须走 dd_fail
-# （回滚旧容器）而不是裸 die —— 裸 die 会把「守卫失败」变成「服务下线」，
-# 这正是 2026-10-20 502 事故的成因。
+# 两个前端都通过校验后，才替换候选容器和它的挂载产物。
 seed_web_dist() {
   local _dist="$1" _src="$2" _label="$3" _code
   _code=0
@@ -3844,6 +4056,7 @@ seed_web_dist() {
 
 seed_web_dist "$DD_WEB_DIST_SRC" "$DD_REPO_ROOT/web/src" "web" && GW_WEB_DIST_OK=1 || GW_WEB_DIST_OK=0
 seed_web_dist "$DD_MOBILE_DIST_SRC" "$DD_REPO_ROOT/web-mobile/src" "web-mobile" && GW_MOBILE_DIST_OK=1 || GW_MOBILE_DIST_OK=0
+dd_remove_inactive_slot "$DD_CANDIDATE_CONTAINER" "$DD_CANDIDATE_PORT" || die "无法安全替换候选槽 ${DD_CANDIDATE_SLOT}"
 
 mkdir -p "$DD_GW_DATA_ROOT/web/$DD_CANDIDATE_SLOT" "$DD_GW_DATA_ROOT/web-mobile/$DD_CANDIDATE_SLOT"
 GW_MOUNTS=(
@@ -4030,13 +4243,13 @@ unset _e _e_len
 # ── 起候选槽容器（旧槽继续服务 ⇒ 零停机）────────────────────────────────
 # 候选槽占用的是**另一个端口**（槽位与端口绑定），所以两个容器可以并存；
 # 流量仍由 nginx upstream 指向旧槽，直到切流那一步。
-docker rm -f "$DD_CANDIDATE_CONTAINER" >/dev/null 2>&1 || true
 docker run -d --name "$DD_CANDIDATE_CONTAINER" --restart unless-stopped \
   --network "$DD_NETWORK" \
   -p "${DD_CANDIDATE_PORT}:8781" \
   "${GW_MOUNTS[@]}" \
   "${GW_ENV[@]}" \
   "$DD_GW_IMAGE" >/dev/null || dd_fail "候选槽容器启动失败（槽 ${DD_CANDIDATE_SLOT}，端口 ${DD_CANDIDATE_PORT}）"
+DD_CANDIDATE_CREATED=1
 log "候选槽已起：${DD_CANDIDATE_CONTAINER} @ ${DD_CANDIDATE_PORT}（Nginx 尚未切流）"
 
 # =============================================================================
@@ -4268,90 +4481,29 @@ dd_verify_web_surface() {
   esac
 }
 
-# ── 公网入口（**切流之后**才验）──────────────────────────────────────
-# ⚠ 顺序是硬要求：切流前 upstream 还指着旧槽，这时验到的不是本次发布。
-# 探不通（连不上）时只告警不阻断（nginx 腿可能绑在别的 IP 上，不是本次部署
-# 的责任）；探得通但不是 200（502/5xx）则是真故障 ⇒ 阻断并 abort。
-dd_verify_public_entry() {
-  local probe_ip="${DD_PUBLIC_PROBE_IP:-$DD_HOST}" code
-  code="$(curl -k -sSL --max-time 10 --resolve "${DD_DOMAIN}:443:${probe_ip}" \
-      -H 'Accept: text/html' -o /dev/null -w '%{http_code}' \
-      "https://${DD_DOMAIN}/dashboard" 2>/dev/null)" || {
-    warn "公网入口不可达（${probe_ip}:443）——跳过公网校验，不阻断部署"
-    return 0
-  }
-  if [[ "$code" != "200" ]]; then
-    warn "公网入口 ${DD_DOMAIN} 返回 ${code}（期望 200）"
-    return 1
-  fi
-  log "公网入口 OK（${DD_DOMAIN} → ${probe_ip}:443 → ${code}）"
-  return 0
-}
-
-# dd_public_version —— 从**公网**读 /version（切流后的身份复验用）。
-# 探不通返回空串（不 die，调用方决定）。
-# 独立成函数是为了能**单独驱动**（判据门可以替身化它，做「reload 异步」的
-# 竞态回归）。
-dd_public_version() {
-  local _probe_ip="${DD_PUBLIC_PROBE_IP:-$DD_HOST}" _response
-  [[ -n "$DD_DOMAIN" ]] || { printf ''; return 0; }
-  if [[ "$DD_TARGET" == "211" ]]; then
-    if _response="$(curl -k -fsS --max-time 10 --resolve "${DD_DOMAIN}:443:${_probe_ip}" \
-                       -w '\n%{http_code}' "https://${DD_DOMAIN}/version" 2>/dev/null)" &&
-      [[ "${_response##*$'\n'}" == "200" ]]; then
-      printf '%s' "${_response%$'\n'*}"
-    fi
-    return 0
-  fi
-  curl -k -fsSL --max-time 10 --resolve "${DD_DOMAIN}:443:${_probe_ip}" \
-    "https://${DD_DOMAIN}/version" 2>/dev/null || printf ''
-}
-
-# /version may encode build_seq as an integer or a decimal string.
-dd_version_identity() {
-  python3 -c '
-import json
-import re
-import sys
-
-data = json.load(sys.stdin)
-if not isinstance(data, dict):
-    sys.exit(1)
-sha, seq = data.get("git_sha"), str(data.get("build_seq"))
-if not isinstance(sha, str) or not sha or not re.fullmatch(r"[1-9][0-9]*", seq):
-    sys.exit(1)
-identity = [sha, seq]
-expected = sys.argv[1:]
-if identity[:len(expected)] != expected:
-    sys.exit(1)
-print(json.dumps(identity))
-' "$@" 2>/dev/null
-}
-
-dd_candidate_version_identity() {
-  dd_version_identity "${DD_BUILD_SHA:-}" "${DD_CANDIDATE_BUILD_SEQ:-}" <<<"$1"
-}
-
-dd_candidate_slot_identity() {
-  local _response
-  _response="$(curl -q --noproxy '*' -fsS --max-time 2 -w '\n%{http_code}' "http://127.0.0.1:$1/version" 2>/dev/null)" &&
-    [[ "${_response##*$'\n'}" == "200" ]] &&
-    dd_candidate_version_identity "${_response%$'\n'*}"
-}
-
-# Nginx reload 是异步的，公网 /version 可能短时间由旧 worker 应答。
+# ── 切流 + 公网版本身份复验 ──────────────────────────────────────────
+# 切流：把 nginx upstream 的主 server 行从旧槽端口改到候选槽端口并 reload。
+# 复验：公网 /version 的 git_sha 和 build_seq 必须与候选槽直连结果一致。
+#
+# ★★ 2026-10-20 真机实测（211）：复验必须**轮询等新配置生效**，不能探一次
+#   就下结论。`nginx -s reload` 是**异步**的 —— 它只给 master 发信号，
+#   新 worker 起来之前，**旧 worker 仍会用旧 upstream 应答新连接**。
+#   实测：切流后立刻探一次公网 /version ⇒ 拿到的是**旧槽**的版本戳
+#   （3eb2be91）⇒ 误判「半切换态」⇒ 触发 abort（abort 本身是对的，
+#   但判据太急，把一次成功的部署判成失败）。
+#   ⇒ 改成轮询（默认 10 次 × 1s）：拿到新 sha 才算过；始终拿不到才判失败。
 dd_switch_and_verify() {
-  local _before _after _candidate="" _i _ok=0 _verify_candidate=0
-  if [[ "$DD_TARGET" == "211" ]]; then
-    if ! dd_ready_primary "$(dd_slot_port "$DD_ACTIVE_SLOT")"; then
+  local _before _candidate=""
+  if [[ "$DD_TARGET" == 211 ]]; then
+    if [[ "$(dd_single_slot_port)" != "$(dd_slot_port "$DD_ACTIVE_SLOT")" ]] ||
+      ! dd_slot_ready "$(dd_slot_port "$DD_ACTIVE_SLOT")"; then
       warn "当前主槽已变更或未就绪，拒绝常规蓝绿切流"
       return 1
     fi
-    if ! _candidate="$(dd_candidate_slot_identity "$DD_CANDIDATE_PORT")"; then
-      warn "候选槽版本身份不符或不可读，拒绝切流（git_sha=${DD_BUILD_SHA:-?} build_seq=${DD_CANDIDATE_BUILD_SEQ:-?}）"
+    if ! _candidate="$(dd_slot_identity "$DD_CANDIDATE_PORT" "${DD_BUILD_SHA:-}" "${DD_CANDIDATE_BUILD_SEQ:-}")"; then
+      warn "候选槽未返回本次构建的 git_sha 和 build_seq，拒绝切流"
       return 1
     fi
-    _verify_candidate=1
   elif [[ -n "${DD_BUILD_SHA:-}" ]]; then
     if ! _candidate="$(dd_version_identity "$DD_BUILD_SHA" <<<"${ver_body:-}")"; then
       warn "候选槽 /version 未返回本次构建 ${DD_BUILD_SHA} 的有效 git_sha 和 build_seq"
@@ -4362,23 +4514,8 @@ dd_switch_and_verify() {
   log "切流：nginx upstream ${DD_NGINX_UPSTREAM} 由 127.0.0.1:${_before:-?} 切到 127.0.0.1:${DD_CANDIDATE_PORT}"
   # reload 返回失败也可能已经写入候选 upstream，交由 abort 恢复配置和入口。
   DD_SWITCHED=1
-  dd_switch_upstream "$DD_CANDIDATE_PORT" "$_verify_candidate" || return 1
-  if [[ -n "$_candidate" ]]; then
-    for _i in $(seq 1 "${DD_SWITCH_VERIFY_TRIES:-10}"); do
-      _after="$(dd_public_version | dd_version_identity || true)"
-      if [[ "$_after" == "$_candidate" ]]; then
-        _ok=1
-        break
-      fi
-      (( _i == 1 )) || sleep 1
-    done
-    if [[ "$_ok" != "1" ]]; then
-      warn "切流后公网 /version 未证实候选构建：期望=${_candidate}，实得=${_after:-不可读}"
-      return 1
-    fi
-    log "公网版本身份 OK（${_candidate}，第 ${_i} 次探到）"
-  fi
-  return 0
+  dd_switch_upstream "$DD_CANDIDATE_PORT" "$_candidate" || return 1
+  [[ -z "$_candidate" ]] || dd_wait_public_identity "$_candidate"
 }
 
 if [[ "${GW_WEB_DIST_OK:-0}" == "1" ]]; then
@@ -4445,16 +4582,17 @@ if [[ "${DD_SKIP_LOGIN_SMOKE:-0}" != "1" ]]; then
 fi
 
 # ── 切流成功：停旧槽 + 写活跃槽 + 清历史单机容器 ─────────────────────
-# 旧槽容器**停而不删**：容器对象与镜像都留着 ⇒ 人工回滚只要 docker start。
+# 旧槽容器**停而不删**，供 --rollback <槽> 恢复。
 # 停掉它是为了释放它的端口给下一轮的候选槽（槽位与端口是绑定的）。
 # 给旧槽留出与候选回退相同的时间，让网关在 23 秒 HTTP 关闭窗口内排空。
-if [[ "$DD_TARGET" == "211" ]] && {
-  ! dd_candidate_slot_identity "$DD_CANDIDATE_PORT" >/dev/null ||
-  ! dd_candidate_version_identity "$(dd_public_version)" >/dev/null
+if [[ "$DD_TARGET" == 211 ]] && {
+  [[ "$(dd_single_slot_port)" != "$DD_CANDIDATE_PORT" ]] ||
+  ! dd_slot_ready "$DD_CANDIDATE_PORT" ||
+  ! _dd_retire_identity="$(dd_slot_identity "$DD_CANDIDATE_PORT" "$DD_BUILD_SHA" "$DD_CANDIDATE_BUILD_SEQ")" ||
+  [[ "$(dd_public_version | dd_version_identity || true)" != "$_dd_retire_identity" ]]
 }; then
-  dd_fail "退役旧槽前候选槽或公网版本身份不符"
+  dd_fail "退役旧槽前候选未就绪、入口绑定已变更或版本身份不符"
 fi
-dd_ready_primary "$DD_CANDIDATE_PORT" || dd_fail "退役旧槽前候选未就绪或 upstream 已变更"
 if docker inspect --type container "$DD_ACTIVE_CONTAINER" >/dev/null 2>&1; then
   # ★★ 2026-11-17：必须经 dd_stop_container（带 --time 等待预算）。
   #   裸 `docker stop` 的默认 10 秒会**在网关排空完成前 SIGKILL**它 ⇒
@@ -4462,9 +4600,12 @@ if docker inspect --type container "$DD_ACTIVE_CONTAINER" >/dev/null 2>&1; then
   #   实测：211 / 2026-11-17 13:52 —— 旧槽 05:52:30Z 开始关停，
   #   05:52:40Z exit=137（SIGKILL），nginx 同一秒记 5 条 prematurely closed。
   #   ★ 切流后 nginx 已指向新槽 ⇒ 旧槽排空期间**零可用性代价** ⇒ 放心等。
-  if dd_stop_container "$DD_ACTIVE_CONTAINER" >/dev/null 2>&1; then
+  if [[ "$DD_TARGET" == 211 && "$DD_SWITCH_REGISTRY_OK" != 1 ]] \
+     || ! dd_slot_can_retire "$DD_ACTIVE_CONTAINER" "$DD_ACTIVE_PORT_NOW"; then
+    warn "新槽已切流，原槽保留运行（需确认入口和注册表）"
+  elif dd_stop_container "$DD_ACTIVE_CONTAINER" >/dev/null 2>&1; then
     DD_OLD_STOPPED=1
-    log "旧槽已停：${DD_ACTIVE_CONTAINER}（保留容器与镜像，可 docker start 回滚；排空等待预算 ${DD_STOP_TIMEOUT}s）"
+    log "旧槽已停：${DD_ACTIVE_CONTAINER}（保留供 --rollback ${DD_ACTIVE_SLOT}；排空等待预算 ${DD_STOP_TIMEOUT}s）"
   else
     warn "旧槽停止失败（${DD_ACTIVE_CONTAINER}）——它仍占着端口，下一轮候选槽可能起不来"
   fi
@@ -4474,9 +4615,12 @@ fi
 # ★ 停而不删：改名成 <prefix>-legacy 留着（容器 + 镜像都在），人工可
 #   `docker start` 回滚到蓝绿之前的那一版。与「停旧槽」同一口径。
 #   只有改名失败才退化为 rm -f（端口必须释放，端口不释放是硬故障）。
-if docker inspect --type container "$DD_CONTAINER_PREFIX" >/dev/null 2>&1; then
+if docker inspect --type container "$DD_CONTAINER_PREFIX" >/dev/null 2>&1 \
+   && [[ "$DD_TARGET" != 211 || "$DD_SWITCH_REGISTRY_OK" == 1 ]] \
+   && dd_slot_can_retire "$DD_CONTAINER_PREFIX" "$DD_SLOT_A_PORT"; then
   _dd_legacy="${DD_CONTAINER_PREFIX}-legacy"
-  if docker inspect --type container "$_dd_legacy" >/dev/null 2>&1; then
+  if docker inspect --type container "$_dd_legacy" >/dev/null 2>&1 \
+     && dd_slot_can_retire "$_dd_legacy" "$DD_SLOT_A_PORT"; then
     docker rm -f "$_dd_legacy" >/dev/null 2>&1 || true
   fi
   if docker rename "$DD_CONTAINER_PREFIX" "$_dd_legacy" >/dev/null 2>&1; then

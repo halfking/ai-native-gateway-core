@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>三级钱包幂等性修复 · 审计与三机部署收口（2026-12-04）</title>
+<style>
+  :root {
+    --bg: #0b1020; --panel: #131a2e; --panel-2: #1a2340; --line: #263152;
+    --text: #e7ecf7; --dim: #94a3c4; --accent: #5b8cff;
+    --ok: #2fbf71; --warn: #f5a524; --bad: #f05252; --info: #38bdf8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(1200px 600px at 10% -10%, #1b2550 0%, var(--bg) 60%);
+    color: var(--text); font: 15px/1.65 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    padding: 36px 20px 60px;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  h1 { font-size: 27px; font-weight: 700; letter-spacing: .3px; }
+  .sub { color: var(--dim); margin: 8px 0 26px; font-size: 14px; }
+  h2 { font-size: 18px; margin: 34px 0 14px; display: flex; align-items: center; gap: 10px; }
+  h2::before { content: ""; width: 4px; height: 18px; background: var(--accent); border-radius: 2px; }
+  .grid { display: grid; gap: 14px; }
+  .g4 { grid-template-columns: repeat(4, 1fr); }
+  .g3 { grid-template-columns: repeat(3, 1fr); }
+  .g2 { grid-template-columns: repeat(2, 1fr); }
+  @media (max-width: 900px) { .g4, .g3, .g2 { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .kpi .label { color: var(--dim); font-size: 12.5px; }
+  .kpi .val { font-size: 24px; font-weight: 700; margin-top: 4px; }
+  .kpi .note { color: var(--dim); font-size: 12px; margin-top: 4px; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); } .info { color: var(--info); }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .pill.ok { background: rgba(47,191,113,.16); border: 1px solid rgba(47,191,113,.45); }
+  .pill.warn { background: rgba(245,165,36,.16); border: 1px solid rgba(245,165,36,.45); }
+  .pill.bad { background: rgba(240,82,82,.16); border: 1px solid rgba(240,82,82,.45); }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { padding: 9px 11px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--dim); font-weight: 600; font-size: 12.5px; background: var(--panel-2); }
+  tr:last-child td { border-bottom: none; }
+  code { background: #0e1528; border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; font-size: 12.5px; color: #cfe0ff; }
+  pre { background: #0e1528; border: 1px solid var(--line); border-radius: 10px; padding: 13px 15px; overflow-x: auto; font-size: 12.5px; line-height: 1.6; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .bar-row { display: grid; grid-template-columns: 190px 1fr 78px; gap: 12px; align-items: center; margin: 9px 0; }
+  .bar { height: 24px; border-radius: 6px; position: relative; background: #0e1528; overflow: hidden; }
+  .bar > i { display: block; height: 100%; border-radius: 6px; }
+  .bar-label { font-size: 13px; color: var(--dim); }
+  .bar-val { font-size: 13px; text-align: right; font-weight: 600; }
+  .tl { position: relative; padding-left: 26px; }
+  .tl::before { content: ""; position: absolute; left: 7px; top: 6px; bottom: 6px; width: 2px; background: var(--line); }
+  .tl-item { position: relative; margin-bottom: 16px; }
+  .tl-item::before { content: ""; position: absolute; left: -23px; top: 5px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--accent); background: var(--bg); }
+  .tl-item.ok::before { border-color: var(--ok); }
+  .tl-item.bad::before { border-color: var(--bad); }
+  .tl-item.warn::before { border-color: var(--warn); }
+  .tl-time { color: var(--dim); font-size: 12px; font-family: ui-monospace, monospace; }
+  .tl-title { font-weight: 600; margin: 2px 0 3px; }
+  .tl-desc { color: var(--dim); font-size: 13px; }
+  .foot { color: var(--dim); font-size: 12px; margin-top: 34px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12.5px; color: var(--dim); margin-bottom: 10px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>三级钱包幂等性修复 · 审计与三机部署收口</h1>
+  <div class="sub">2026-12-04 · 审计范围：部署失败根因 / 修复正确性 / 三机（211 → 154 → 245）蓝绿部署</div>
+
+  <!-- KPI -->
+  <div class="grid g4">
+    <div class="card kpi">
+      <div class="label">幂等性修复正确性</div>
+      <div class="val ok">已实证</div>
+      <div class="note">生产数据 SQL 对拍 800 : 2400</div>
+    </div>
+    <div class="card kpi">
+      <div class="label">部署失败根因</div>
+      <div class="val warn">凭据漂移</div>
+      <div class="note">非代码缺陷 · 已定位到 auth.go:444</div>
+    </div>
+    <div class="card kpi">
+      <div class="label">三机部署</div>
+      <div class="val ok">3 / 3</div>
+      <div class="note">211 · 154 · 245 全部成功</div>
+    </div>
+    <div class="card kpi">
+      <div class="label">生产写 / schema 变更</div>
+      <div class="val ok">0</div>
+      <div class="note">仅诊断信息与文档改动</div>
+    </div>
+  </div>
+
+  <!-- 根因 -->
+  <h2>一、结论与根因</h2>
+  <div class="grid g2">
+    <div class="card">
+      <div style="font-weight:600;margin-bottom:8px">① 幂等性修复本身 <span class="pill ok">正确</span></div>
+      <div style="color:var(--dim);font-size:13.5px">
+        <code>maas/deduct_three_tier.go:511</code> 新增 <code>AND pool IS NULL</code>，把幂等检查收窄到<strong>租户层</strong>。<br><br>
+        代码 + 生产数据双向验证：租户层 INSERT 的列清单<strong>不含 pool</strong> ⇒ NULL；组织层写 <code>'org_wallet'</code>、用户层写 <code>'user_wallet'</code>。DB 侧 <code>pool</code> 列 <code>is_nullable=YES</code> 且无 default。
+      </div>
+    </div>
+    <div class="card">
+      <div style="font-weight:600;margin-bottom:8px">② 211 部署失败根因 <span class="pill warn">环境问题</span></div>
+      <div style="color:var(--dim);font-size:13.5px">
+        <strong>凭据漂移</strong>，非代码缺陷。登录<strong>只查 users 表 bcrypt 哈希、users 表有该用户时不回退 env</strong>（<code>admin/auth.go:444</code>）。<br><br>
+        04:07 部署时刻 <code>DD_ADMIN_PASSWORD</code> 与库内 admin 哈希不一致 ⇒ 401 ⇒ 验收失败 ⇒ 蓝绿回退（行为正确）。04:37 库内密码被同步后，实测 <strong>200 + super_admin</strong>。
+      </div>
+    </div>
+  </div>
+
+  <!-- 时间线 -->
+  <h2>二、事件时间线（实测读数）</h2>
+  <div class="card">
+    <div class="tl">
+      <div class="tl-item bad">
+        <div class="tl-time">04:07</div>
+        <div class="tl-title">第一轮 211 部署 · 验收 401 失败</div>
+        <div class="tl-desc">候选槽 a 起在 8781，readyz OK；但 <code>/api/auth/token</code> 返回 401 ⇒ <code>候选槽 V2 日对账验收失败</code> ⇒ 自动回退，候选槽丢弃、活跃槽 b（8783）持续服务，<strong>流量未中断、零生产写</strong>。</div>
+      </div>
+      <div class="tl-item warn">
+        <div class="tl-time">04:37:32</div>
+        <div class="tl-title">users 表 admin 行 updated_at 更新</div>
+        <div class="tl-desc">库内密码被同步。这是漂移收敛的时点；变更来源不在本会话记录中（见遗留风险）。</div>
+      </div>
+      <div class="tl-item ok">
+        <div class="tl-time">05:26</div>
+        <div class="tl-title">凭据有效性实测</div>
+        <div class="tl-desc">用 <code>~/.llm-gateway-211.env</code> 的口令对活跃槽 b 登录 ⇒ <strong>HTTP 200 + role=super_admin</strong>。密码经 stdin 传递，仅输出状态码。</div>
+      </div>
+      <div class="tl-item ok">
+        <div class="tl-time">05:3x</div>
+        <div class="tl-title">根因定位 + 修正 + 推送</div>
+        <div class="tl-desc">401 诊断可操作化（正控触发 / 负控 4 形态不误诊 / rc 不变）；文档落盘；修 detached HEAD 后 FF 推送 main，<code>ls-remote</code> 对拍一致 <code>c701329bb</code>。</div>
+      </div>
+      <div class="tl-item ok">
+        <div class="tl-time">05:40</div>
+        <div class="tl-title">第二轮 211 部署成功</div>
+        <div class="tl-desc"><code>V2 reconciliation ready: day=2026-12-03, coverage JSON/CSV and Excel verified</code> —— 上一轮失败的关卡已跨过。切流 8783 → 8781。</div>
+      </div>
+      <div class="tl-item ok">
+        <div class="tl-time">05:48</div>
+        <div class="tl-title">154 部署成功</div>
+        <div class="tl-desc">总 372s / 切换 53s。<code>old=3217-f8e5499f → new=3218-92a7b61e</code>。admin 密码自动同步并验证 200；凭据解密冒烟 creds=48 failed=0。</div>
+      </div>
+      <div class="tl-item ok">
+        <div class="tl-time">05:53</div>
+        <div class="tl-title">245 部署成功</div>
+        <div class="tl-desc">总 299s / 切换 56s。<code>old=3216-f8e5499f → new=3219-92a7b61e</code>，active_port=8782。凭据解密冒烟 creds=48 failed=0。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 修复效果图表 -->
+  <h2>三、修复效果：生产数据对拍</h2>
+  <div class="card">
+    <div class="legend">
+      <span><i class="dot" style="background:var(--bad)"></i>修复前：三级之和（幂等命中返回）</span>
+      <span><i class="dot" style="background:var(--ok)"></i>修复后：仅租户层（= 原始请求金额）</span>
+    </div>
+    <div class="bar-row">
+      <div class="bar-label">修复前 all_tiers</div>
+      <div class="bar"><i style="width:100%;background:linear-gradient(90deg,#f05252,#b83232)"></i></div>
+      <div class="bar-val bad">2400</div>
+    </div>
+    <div class="bar-row">
+      <div class="bar-label">修复后 pool IS NULL</div>
+      <div class="bar"><i style="width:33.3%;background:linear-gradient(90deg,#2fbf71,#1d8f52)"></i></div>
+      <div class="bar-val ok">800</div>
+    </div>
+    <div style="color:var(--dim);font-size:12.5px;margin-top:12px">
+      样本：真实 <code>request_id = concurrent-user-req-1</code>（3 层 / 24 行）。比值精确 <strong>1 : 3</strong>，
+      证明修复把返回值从「三级之和」收窄为「租户层 = 原始请求金额」，与 <code>deductThreeTier</code> 注释声明的语义
+      （<em>「是本次请求的扣减额度（不是各层之和）」</em>）一致。
+    </div>
+  </div>
+
+  <!-- 三级 pool 分布 -->
+  <h2>四、三级 ledger 的 pool 分布（生产近 7 天）</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>层级</th><th>pool 写入方式</th><th>行数</th><th>请求数</th><th>校验</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>租户层</td>
+          <td><code>deductTenantWalletInTx</code> 的 4 处 INSERT <strong>列清单不含 pool</strong></td>
+          <td class="mono">255</td><td class="mono">52</td>
+          <td><span class="pill ok">NULL 命中</span></td>
+        </tr>
+        <tr>
+          <td>组织层</td>
+          <td><code>writeOrgLedger</code> 写 <code>'org_wallet'</code></td>
+          <td class="mono">255</td><td class="mono">52</td>
+          <td><span class="pill ok">排除</span></td>
+        </tr>
+        <tr>
+          <td>用户层</td>
+          <td><code>writeUserLedger</code> 写 <code>'user_wallet'</code></td>
+          <td class="mono">251</td><td class="mono">48</td>
+          <td><span class="pill ok">排除</span></td>
+        </tr>
+      </tbody>
+    </table>
+    <div style="color:var(--dim);font-size:12.5px;margin-top:10px">
+      用户层 48 &lt; 52：对应「用户钱包不存在 ⇒ 优雅降级、跳过用户层」的设计（<code>deductThreeTier</code> 步骤 3），<strong>不是数据缺失</strong>。<br>
+      DB 侧确认：<code>credit_ledger.pool</code> 为 <code>character varying</code>、<code>is_nullable=YES</code>、<strong>无 column_default</strong> ⇒ 不写即 NULL。
+    </div>
+  </div>
+
+  <!-- 三机部署 -->
+  <h2>五、三机部署状态</h2>
+  <div class="grid g3">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <span style="font-weight:700">211（Docker 蓝绿）</span><span class="pill ok">成功</span>
+      </div>
+      <table>
+        <tr><td style="color:var(--dim)">git_sha</td><td class="mono">c701329b</td></tr>
+        <tr><td style="color:var(--dim)">build_seq</td><td class="mono">3400</td></tr>
+        <tr><td style="color:var(--dim)">role / 端口</td><td class="mono">active / 8781</td></tr>
+        <tr><td style="color:var(--dim)">切流</td><td class="mono">8783 → 8781</td></tr>
+        <tr><td style="color:var(--dim)">V2 验收</td><td class="ok">JSON/CSV/Excel 通过</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <span style="font-weight:700">154（生产 · systemd）</span><span class="pill ok">成功</span>
+      </div>
+      <table>
+        <tr><td style="color:var(--dim)">git_sha</td><td class="mono">92a7b61e</td></tr>
+        <tr><td style="color:var(--dim)">build_seq</td><td class="mono">3217 → 3218</td></tr>
+        <tr><td style="color:var(--dim)">role / 端口</td><td class="mono">active / 8781</td></tr>
+        <tr><td style="color:var(--dim)">耗时 / 切换</td><td class="mono">372s / 53s</td></tr>
+        <tr><td style="color:var(--dim)">冒烟</td><td class="ok">creds=48 failed=0</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <span style="font-weight:700">245（预生产）</span><span class="pill ok">成功</span>
+      </div>
+      <table>
+        <tr><td style="color:var(--dim)">git_sha</td><td class="mono">92a7b61e</td></tr>
+        <tr><td style="color:var(--dim)">build_seq</td><td class="mono">3216 → 3219</td></tr>
+        <tr><td style="color:var(--dim)">role / 端口</td><td class="mono">traffic-only / 8782</td></tr>
+        <tr><td style="color:var(--dim)">耗时 / 切换</td><td class="mono">299s / 56s</td></tr>
+        <tr><td style="color:var(--dim)">冒烟</td><td class="ok">creds=48 failed=0</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="card" style="margin-top:14px;border-color:rgba(56,189,248,.4)">
+    <div style="color:var(--info);font-weight:600;margin-bottom:6px">⚠ 一处必须说明的事实：154/245 的 SHA 不是我的提交</div>
+    <div style="color:var(--dim);font-size:13.5px">
+      154/245 部署的是 <code>92a7b61e</code>（并行会话在我推送后推的新提交 <em>fix(system-settings): 收口读面不读库/死写/UI保存被堵死/路径绕过四类根因</em>），而非 <code>c701329bb</code>。<br>
+      我做的是<strong>祖先验证而非假定</strong>：<code>git merge-base --is-ancestor c701329bb 92a7b61e</code> = 通过，且
+      <code>git show 92a7b61e:maas/deduct_three_tier.go</code> 第 511 行 <code>AND pool IS NULL</code> 在位 ⇒ <strong>三机均含修复</strong>。
+    </div>
+  </div>
+
+  <!-- 改动文件 -->
+  <h2>六、改动文件与关键行为</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>文件</th><th>改动</th><th>关键行为</th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="mono">maas/deduct_three_tier.go</td>
+          <td>第 511 行 <code>AND pool IS NULL</code><br><span class="pill ok">已合并 · 前序轮次</span></td>
+          <td>幂等检查只查租户层 ⇒ 幂等命中返回 <strong>原始请求金额（200）</strong>，而非三级之和（600）</td>
+        </tr>
+        <tr>
+          <td class="mono">scripts/ops/check-reconciliation-v2.py</td>
+          <td>+21 行：401 专属诊断<br><span class="pill ok">本轮新增</span></td>
+          <td>仅当 <code>path==/api/auth/token</code> 且 <code>status==401</code> 时输出可执行诊断（根因指向 auth.go:444 + 只读核对办法 + 处置动作）。<strong>判定逻辑 rc 不变</strong></td>
+        </tr>
+        <tr>
+          <td class="mono">docs/three-tier-wallet-deploy-audit-2026-12-04.md</td>
+          <td>+159 行<br><span class="pill ok">本轮新增</span></td>
+          <td>根因链 + 生产数据验证 + 边界审计 + 复现命令</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- 测试 -->
+  <h2>七、测试命令与结果</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>验证项</th><th>命令 / 方法</th><th>结果</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>三级钱包集成测试</td>
+          <td><code>go test ./maas -run TestDeductThreeTier -v -count=1</code>（211 生产库，容器内）</td>
+          <td><span class="pill ok">8/8 通过</span> 0.473s，幂等返回 <code>already_charged=200</code></td>
+        </tr>
+        <tr>
+          <td>生产数据 SQL 对拍</td>
+          <td>同 request_id 跑「仅租户层」vs「全部层」</td>
+          <td><span class="pill ok">800 vs 2400</span> 比值 1:3</td>
+        </tr>
+        <tr>
+          <td>401 诊断 · 正控</td>
+          <td>假 HTTP 服务返回 401 + 假凭据</td>
+          <td><span class="pill ok">触发</span> rc=1</td>
+        </tr>
+        <tr>
+          <td>401 诊断 · 负控矩阵</td>
+          <td>假服务分别返回 500 / 503 / 404 / 403</td>
+          <td><span class="pill ok">4/4 未误诊</span> rc 均=1</td>
+        </tr>
+        <tr>
+          <td>语法</td>
+          <td><code>python3 -m py_compile</code></td>
+          <td><span class="pill ok">通过</span></td>
+        </tr>
+        <tr>
+          <td>211 部署门（测试闸门）</td>
+          <td><code>deploy-test-gate.sh</code>（改动触及包）</td>
+          <td><span class="pill ok">通过</span></td>
+        </tr>
+        <tr>
+          <td>211 V2 日对账验收</td>
+          <td><code>check-reconciliation-v2.py</code></td>
+          <td><span class="pill ok">通过</span> day=2026-12-03 · JSON/CSV/Excel</td>
+        </tr>
+        <tr>
+          <td>154/245 凭据解密冒烟</td>
+          <td>admin 登录 → providers → credentials</td>
+          <td><span class="pill ok">creds=48 failed=0</span>（两机同）</td>
+        </tr>
+        <tr>
+          <td>推送对拍</td>
+          <td><code>git ls-remote origin refs/heads/main</code> vs <code>git rev-parse HEAD</code></td>
+          <td><span class="pill ok">一致</span> c701329bb</td>
+        </tr>
+      </tbody>
+    </table>
+    <div style="color:var(--dim);font-size:12.5px;margin-top:12px">
+      <strong>幂等性日志观测（如实）</strong>：211 切流后近 10 分钟 <code>request already charged</code> 命中 <strong>0 条</strong>，同期有 <strong>78 个真实请求</strong>。
+      ⇒ 生产未自然发生重复 <code>request_id</code>（幂等命中本属异常路径，<strong>不是缺陷</strong>）。修复正确性由「集成测试 8/8」+「生产 SQL 对拍 800:2400」两条独立证据支撑。
+    </div>
+  </div>
+
+  <!-- 遗留风险 -->
+  <h2>八、遗留风险</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>#</th><th>风险</th><th>性质</th><th>状态 / 建议</th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="mono">1</td>
+          <td><code>credit_ledger</code> 分区表实测仅覆盖 <strong>11-26 起</strong>（763 行）。更早分区若被 DROP，老 <code>request_id</code> 的幂等检查会返回 0 ⇒ <strong>可能重复扣费</strong></td>
+          <td><span class="pill warn">既有风险</span><br>非本轮引入</td>
+          <td>登记待裁决。需确认分区保留策略与幂等窗口的匹配关系</td>
+        </tr>
+        <tr>
+          <td class="mono">2</td>
+          <td>211 <strong>缺少 154/245 已有的 admin 密码同步步骤</strong>（<code>[9.1/9] 同步 admin 密码 (env → users)</code>）⇒ 凭据可漂移，部署门会 401 失败</td>
+          <td><span class="pill warn">环境风险</span><br>已有现成解法</td>
+          <td>本轮已加诊断。根治建议：把 154 的 pgcrypto 同步步骤移植到 211 引擎</td>
+        </tr>
+        <tr>
+          <td class="mono">3</td>
+          <td>04:37 <code>users.admin</code> 密码被更新的<strong>来源不在本会话记录中</strong></td>
+          <td><span class="pill warn">事实缺口</span></td>
+          <td>需运维确认（并行会话 / 人工操作）</td>
+        </tr>
+        <tr>
+          <td class="mono">4</td>
+          <td>未在 154/245 上跑 <code>TestDeductThreeTier</code> 集成测试（三机共用代码但库不同）</td>
+          <td><span class="pill info">未做</span></td>
+          <td>建议下一轮在 154/245 库各跑一遍</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="foot">
+    审计与部署记录 · 全部读数来自实测（SSH / psql / curl / git），未使用推断值充当结论。<br>
+    区分说明：<strong>事实</strong>＝实测读数；<strong>推断</strong>＝已标注；<strong>未做</strong>＝已列明。零 schema 变更 / 零生产写（部署流程本身除外）。
+  </div>
+
+</div>
+</body>
+</html>
