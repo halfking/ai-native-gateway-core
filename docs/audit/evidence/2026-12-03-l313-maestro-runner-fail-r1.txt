@@ -1,0 +1,14 @@
+20:46:19.483 [ INFO] maestro.cli.runner.MaestroCommandRunner.runCommands$lambda$0: Define variables RUNNING
+20:46:19.489 [ INFO] maestro.cli.runner.MaestroCommandRunner.runCommands$lambda$11: Define variables metadata CommandMetadata(numberOfRuns=null, evaluatedCommand=MaestroCommand(defineVariablesCommand=DefineVariablesCommand(env={BASE_URL=http://127.0.0.1:8784, MAESTRO_FILENAME=01-public-guest, MAESTRO_DEVICE_UDID=chromium, MAESTRO_SHARD_ID=1, MAESTRO_SHARD_INDEX=0}, label=null, optional=false)), logMessages=[], insight=Insight(message=, level=NONE), aiReasoning=null, labeledCommand=null)
+20:46:19.491 [ INFO] maestro.cli.runner.MaestroCommandRunner.runCommands$lambda$2: Define variables COMPLETED
+20:46:19.493 [ INFO] maestro.cli.runner.MaestroCommandRunner.runCommands$lambda$0: Apply configuration RUNNING
+20:46:21.019 [ INFO] maestro.cli.runner.MaestroCommandRunner.runCommands$lambda$11: Apply configuration metadata CommandMetadata(numberOfRuns=null, evaluatedCommand=MaestroCommand(applyConfigurationCommand=ApplyConfigurationCommand(config=MaestroConfig(appId=http://127.0.0.1:8784, name=null, tags=[], ext={}, onFlowStart=null, onFlowComplete=null, properties={}), label=null, optional=false)), logMessages=[], insight=Insight(message=, level=NONE), aiReasoning=null, labeledCommand=null)
+20:46:21.020 [ INFO] maestro.cli.runner.MaestroCommandRunner.runCommands$lambda$2: Apply configuration COMPLETED
+20:46:21.022 [ INFO] maestro.cli.runner.MaestroCommandRunner.runCommands$lambda$0: Launch app "${BASE_URL}" RUNNING
+20:46:21.036 [ INFO] maestro.cli.runner.MaestroCommandRunner.runCommands$lambda$11: Launch app "${BASE_URL}" metadata CommandMetadata(numberOfRuns=null, evaluatedCommand=MaestroCommand(launchAppCommand=LaunchAppCommand(appId=http://127.0.0.1:8784, clearState=null, clearKeychain=null, stopApp=null, permissions=null, launchArguments=null, label=null, optional=false)), logMessages=[], insight=Insight(message=, level=NONE), aiReasoning=null, labeledCommand=null)
+20:46:21.041 [ INFO] maestro.Maestro.launchApp$lambda$5: Launching app http://127.0.0.1:8784
+20:46:21.042 [ INFO] maestro.Maestro.launchApp$lambda$5: Stopping http://127.0.0.1:8784 app during launch
+20:46:21.061 [ERROR] maestro.orchestra.Orchestra.executeCommands: [Command execution] CommandFailed: 'java.lang.Object CdpClient.openUrl(java.lang.String, CdpTarget, kotlin.coroutines.Continuation)'
+20:46:21.363 [ INFO] maestro.drivers.CdpWebDriver.detectWindowChange: Detected a window change, switching to new window handle 4C319E47C690ED893B5594D69AEAD9E8
+20:46:21.854 [ INFO] maestro.Maestro.takeScreenshot: Taking screenshot
+20:46:21.857 [TRACE] maestro.utils.ScreenshotUtils.takeScreenshot: Taking screenshot to output sink

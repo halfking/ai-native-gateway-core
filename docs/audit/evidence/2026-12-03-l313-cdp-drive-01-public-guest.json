@@ -1,0 +1,118 @@
+{
+  "tool": "cdp-drive (flow 01 equivalent)",
+  "base_url": "http://127.0.0.1:8784",
+  "cdp": "http://127.0.0.1:9222",
+  "started": "2026-12-03T12:56:56.699Z",
+  "routes": [
+    {
+      "path": "/forbidden",
+      "url": "http://127.0.0.1:8784/forbidden",
+      "assertion": "403 - 访问被拒绝",
+      "matched": true,
+      "landing_href": "http://127.0.0.1:8784/forbidden",
+      "ms": 603,
+      "text_head": "AI Native 组织核心网关 🇨🇳 登录 403 - 访问被拒绝 此页面仅限超级管理员访问。您的租户管理员账户没有访问权限。 返回仪表盘 切换账户 AI-Native 组织核心网关 · Apache 2.0 开源内核 下载 安装后激活向导 支持我们"
+    },
+    {
+      "path": "/",
+      "url": "http://127.0.0.1:8784/",
+      "assertion": "登录控制台|把公司里所有大模型调用，收进一个能管、能查、能关的入口",
+      "matched": false,
+      "landing_href": "http://127.0.0.1:8784/maintain/home",
+      "ms": 20490,
+      "text_head": "运维平台暂时不可用 请稍后重试或联系支持。"
+    },
+    {
+      "path": "/bootstrap",
+      "url": "http://127.0.0.1:8784/bootstrap",
+      "assertion": "本地网关安装激活",
+      "matched": true,
+      "landing_href": "http://127.0.0.1:8784/bootstrap",
+      "ms": 618,
+      "text_head": "AI Native 组织核心网关 🇨🇳 登录 本地网关安装激活 本机通过 IP:端口访问即可激活；可完全离线完成。联网时将自动向中心注册，不阻塞本地使用。 高级激活页 稍后再说 1 用户协议 2 设备指纹 3 激活 License 4 注册中心 5 完成 无法确认本机激活状态：请求失败（HTTP 404）。请确"
+    },
+    {
+      "path": "/customer/update-activate",
+      "url": "http://127.0.0.1:8784/customer/update-activate",
+      "assertion": "License 管理|更新与激活",
+      "matched": true,
+      "landing_href": "http://127.0.0.1:8784/customer/update-activate",
+      "ms": 588,
+      "text_head": "AI Native 组织核心网关 🇨🇳 登录 更新与激活 AI Native 组织核心网关 · 站点信息、一键激活、版本升级与已开通模块。 离线激活 刷新 请求失败（HTTP 404） 站点信息 无法读取站点状态 激活效果 刷新 激活与用户协议 默认激活只需填写注册名称、点击\"同意协议并激活\"，系统将弹出"
+    },
+    {
+      "path": "/customer/site",
+      "url": "http://127.0.0.1:8784/customer/site",
+      "assertion": "License 管理|更新与激活",
+      "matched": true,
+      "landing_href": "http://127.0.0.1:8784/customer/update-activate",
+      "ms": 598,
+      "text_head": "AI Native 组织核心网关 🇨🇳 登录 更新与激活 AI Native 组织核心网关 · 站点信息、一键激活、版本升级与已开通模块。 离线激活 刷新 请求失败（HTTP 404） 站点信息 无法读取站点状态 激活效果 刷新 尚未从中心读取 License 状态（中心可能不可达，或尚未激活） 激活与"
+    },
+    {
+      "path": "/customer/activate",
+      "url": "http://127.0.0.1:8784/customer/activate",
+      "assertion": "License 管理|更新与激活",
+      "matched": true,
+      "landing_href": "http://127.0.0.1:8784/customer/update-activate",
+      "ms": 610,
+      "text_head": "AI Native 组织核心网关 🇨🇳 登录 更新与激活 AI Native 组织核心网关 · 站点信息、一键激活、版本升级与已开通模块。 离线激活 刷新 请求失败（HTTP 404） 站点信息 无法读取站点状态 激活效果 刷新 尚未从中心读取 License 状态（中心可能不可达，或尚未激活） 激活与"
+    },
+    {
+      "path": "/customer/license",
+      "url": "http://127.0.0.1:8784/customer/license",
+      "assertion": "License 管理|更新与激活",
+      "matched": true,
+      "landing_href": "http://127.0.0.1:8784/customer/update-activate",
+      "ms": 591,
+      "text_head": "AI Native 组织核心网关 🇨🇳 登录 更新与激活 AI Native 组织核心网关 · 站点信息、一键激活、版本升级与已开通模块。 离线激活 刷新 请求失败（HTTP 404） 站点信息 无法读取站点状态 激活效果 刷新 尚未从中心读取 License 状态（中心可能不可达，或尚未激活） 激活与"
+    },
+    {
+      "path": "/customer/agreement",
+      "url": "http://127.0.0.1:8784/customer/agreement",
+      "assertion": "License 管理|更新与激活",
+      "matched": true,
+      "landing_href": "http://127.0.0.1:8784/customer/update-activate",
+      "ms": 614,
+      "text_head": "AI Native 组织核心网关 🇨🇳 登录 更新与激活 AI Native 组织核心网关 · 站点信息、一键激活、版本升级与已开通模块。 离线激活 刷新 请求失败（HTTP 404） 站点信息 无法读取站点状态 激活效果 刷新 尚未从中心读取 License 状态（中心可能不可达，或尚未激活） 激活与"
+    },
+    {
+      "path": "/customer/offline-activation",
+      "url": "http://127.0.0.1:8784/customer/offline-activation",
+      "assertion": "离线激活",
+      "matched": true,
+      "landing_href": "http://127.0.0.1:8784/customer/offline-activation",
+      "ms": 664,
+      "text_head": "AI Native 组织核心网关 🇨🇳 登录 离线激活 本机无法联网访问中心时使用：复制实例 ID 到公网激活站点，生成激活码后粘贴回来即可。 返回更新与激活 1 本机：复制实例 ID 实例 ID 由本机自动生成（一机一实例），离线激活必须把此 ID 复制到公网激活站点。 实例 ID（一机一实例，自动锁定）"
+    },
+    {
+      "path": "/maintain",
+      "url": "http://127.0.0.1:8784/maintain",
+      "assertion": "登录控制台|运维平台暂时不可用|503 · 运维平台不可用",
+      "matched": true,
+      "landing_href": "http://127.0.0.1:8784/maintain",
+      "ms": 664,
+      "text_head": "运维平台暂时不可用 请稍后重试或联系支持。"
+    },
+    {
+      "path": "/maintain/ops/anything",
+      "url": "http://127.0.0.1:8784/maintain/ops/anything",
+      "assertion": "登录控制台|把公司里所有大模型调用，收进一个能管、能查、能关的入口|运维平台暂时不可用|503 · 运维平台不可用",
+      "matched": true,
+      "landing_href": "http://127.0.0.1:8784/maintain/ops/anything",
+      "ms": 784,
+      "text_head": "运维平台暂时不可用 请稍后重试或联系支持。"
+    },
+    {
+      "path": "/no-such-route-404-probe",
+      "url": "http://127.0.0.1:8784/no-such-route-404-probe",
+      "assertion": "登录控制台|把公司里所有大模型调用，收进一个能管、能查、能关的入口",
+      "matched": false,
+      "landing_href": "http://127.0.0.1:8784/maintain/home",
+      "ms": 20656,
+      "text_head": "运维平台暂时不可用 请稍后重试或联系支持。"
+    }
+  ],
+  "passed": 10,
+  "total": 12
+}
