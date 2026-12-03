@@ -1065,11 +1065,49 @@ var canonicalReadPointRegistry = map[string]canonicalReadPointFile{
 		Note:         "分区下界实测量具；视图名由 --canonical-view 传参，源码里只在注释里提到它 ⇒ 不是生产读点",
 	},
 	"db/db.go": {
+		// ★ 2026-12-04（12h 修订审计轮 · db.go 拆分轮）：★ 本文件的 canonical 视图
+		//   **探测语境**（pg_get_viewdef / to_regclass / POSITION）随 db.go 按域拆分
+		//   **整体搬到了 db/routing_migrations.go**（★ refactor/split-main-function ★）
+		//   ⇒ 本文件现在只在**注释/字符串**里提到 canonical 视图 ⇒ 形态随之改判。
+		//   ★ 而【原来那条登记的价值没丢】：★ 它仍在、只是换了文件指针 ⇒
+		//   db/routing_migrations.go 的登记见下一条 ★
+		Form:         formCommentOrStringOnly,
+		Class:        classNoRead,
+		Exempt:       true,
+		ExemptReason: exemptNoReadPoint,
+		Note:         "★ 2026-12-04 db.go 拆分后，本文件已无 canonical 视图的**探测语境**（那部分搬到了 db/routing_migrations.go）⇒ canonical 视图名只剩在注释/字符串里 ⇒ 本文件没有 canonical 读点",
+	},
+	"db/routing_migrations.go": {
+		// ★ 2026-12-04（12h 修订审计轮 · db.go 拆分轮）：★ 本文件是 db/db.go 里
+		//   那批 **canonical 视图定义探测**（pg_get_viewdef / to_regclass / POSITION）
+		//   按域拆分后的**新家** ⇒ 形态与豁免理由与拆分前的 db/db.go 条目**逐字同款**。
+		//
+		// ★ 人工核定（★ 门不校验分类对不对 ★）：
+		//   ★ Form：★ `POSITION('request_logs_with_current_month' IN COALESCE(pg_get_viewdef(to_regclass('public.routing_analytics_source'), true), ''))`
+		//     是**探测另一个视图的定义里有没有某个关系名** ⇒ 读的是**视图元数据**、不是数据 ★
+		//   ★ Class／豁免：★ 与拆分前同一处代码的判定一致 ⇒ view-definition-face ／ 豁免 ★
 		Form:         formViewDefinitionProbe,
 		Class:        classViewDefinitionFace,
 		Exempt:       true,
 		ExemptReason: exemptViewDefinitionFace,
-		Note:         "只在**探测视图定义**的语境里提到它（pg_get_viewdef / to_regclass / POSITION）⇒ 读的是视图**元数据**，不是它的数据",
+		Note:         "★ 2026-12-04 db.go 拆分后，canonical 视图的**定义探测**（pg_get_viewdef / to_regclass / POSITION）搬到了本文件 ⇒ 仍在**探测视图定义**的语境里提到 canonical 视图 ⇒ 读的是视图**元数据**，不是它的数据",
+	},
+	"db/session_migrations.go": {
+		// ★ 2026-12-04（12h 修订审计轮 · db.go 拆分轮）：★ 本文件是 db/db.go 里
+		//   那批 **会话族取数 / routing_analytics_source 定义**按域拆分后的新家。
+		//
+		// ★ 人工核定（★ 门不校验分类对不对 ★）：
+		//   ★ Form：★ `request_logs_with_current_month` 在本文件里**只出现在注释里**
+		//     （★ Go 注释：旧体 SELECT 15 列 FROM request_logs_with_current_month ★；
+		//       ★ SQL `--` 注释：890 把取数源换成 canonical 视图 ★）
+		//     ⇒ 本文件**没有**读 canonical 视图 ⇒ comment-or-string-only ★
+		//   ★ 真正的取数面是**会话族两腿 + LEFT JOIN LATERAL 回定位**
+		//     （session_turns_hot / session_turns ⇒ 不是 canonical 视图）★
+		Form:         formCommentOrStringOnly,
+		Class:        classNoRead,
+		Exempt:       true,
+		ExemptReason: exemptNoReadPoint,
+		Note:         "★ 2026-12-04 db.go 拆分后，routing_analytics_source 的取数形态搬到了本文件（★ 会话族两腿 + LEFT JOIN LATERAL 回定位 ★）⇒ canonical 视图名只剩在注释里 ⇒ 本文件没有 canonical 读点",
 	},
 	"db/probe_views_unified.go": {
 		Form:  formDirectLiteralSQL,
