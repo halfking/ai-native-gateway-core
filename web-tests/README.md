@@ -21,17 +21,21 @@
 ```bash
 cd web-tests
 npm install
-npx playwright install chromium
+npx playwright install chromium firefox webkit
 ```
 
 ### 2. 配置环境
 
-复制环境变量模板并填入实际值：
+在隔离 PostgreSQL 上应用网关的新装迁移，启动相应网关。配置 `BASE_URL` 和指向隔离库的 PostgreSQL 客户端连接变量，再导入模型和账号夹具。复用隔离库时沿用该库已有的夹具密码。
 
 ```bash
-cp .env.example .env
-# 编辑 .env 文件，设置 BASE_URL、TEST_USERNAME、TEST_PASSWORD
+export TEST_USERNAME=audit-e2e-tenant
+read -rs TEST_PASSWORD
+export TEST_PASSWORD
+psql -X -f fixtures/tenant-models-pricing.sql
 ```
+
+夹具包含两个模型 `e2e-gpt-text` 和 `e2e-audit-vision`。两者每百万输入及输出 Credits 分别为 1,250,000 和 2,500,000。浏览器套件会验证真实登录、API 响应及页面结果。
 
 ### 3. 运行测试
 
@@ -96,41 +100,13 @@ npm run test:pricing       # 只运行定价测试
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
 | `BASE_URL` | `http://localhost:8090` | 服务基础URL |
-| `TEST_USERNAME` | `admin` | 测试账号用户名 |
-| `TEST_PASSWORD` | - | 测试账号密码 |
+| `TEST_USERNAME` | 必填 | 隔离环境的测试租户账号 |
+| `TEST_PASSWORD` | 必填 | 隔离账号密码 |
 
-### 可选环境变量
-
-| 变量 | 默认值 | 说明 |
-|------|--------|------|
-| `MIN_MODELS_EXPECTED` | `5` | 期望最小模型数量 |
-| `TEST_TIMEOUT` | `10000` | 测试超时时间（毫秒）|
-| `BROWSER` | `chromium` | 测试浏览器 |
-
-### 配置方式
-
-#### 方式1: 环境变量文件
-
-创建 `.env` 文件：
+按快速开始步骤导出测试账号变量。运行时可指定隔离网关的本机端口。
 
 ```bash
-BASE_URL=http://localhost:8090
-TEST_USERNAME=admin
-TEST_PASSWORD=your_password_here
-```
-
-#### 方式2: 命令行导出
-
-```bash
-export BASE_URL=http://localhost:8090
-export TEST_USERNAME=admin
-export TEST_PASSWORD=your_password_here
-```
-
-#### 方式3: 内联设置
-
-```bash
-BASE_URL=http://example.com npm test
+BASE_URL=http://127.0.0.1:8090 npm test
 ```
 
 ---
@@ -290,7 +266,7 @@ timeout: 60 * 1000
 # 安装所有浏览器
 npx playwright install
 
-# 或只安装 chromium
+# 或只安装所需引擎
 npx playwright install chromium
 ```
 
