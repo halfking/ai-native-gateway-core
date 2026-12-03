@@ -1700,3 +1700,127 @@ variables」。实测服从度：
     仅一个有文档、静默无报错。修法三选一（需拍板）：① 统一为一个变量 ② 保留两者但补文档
     说明各自用途 ③ 让 `GATEWAY_NODE_ID` 缺失时回退读 `LLMGW_NODE_ID`（消除静默分叉）。
     **推荐 ③**——零破坏性且直接消除「设了没效果且不报错」这一实际危害。
+
+---
+
+## 🔴 孤儿包全量扫描：38 个包 / 34,105 行零引用（2026-12-04 10:0x）
+
+服务 Goal 的「Deletion over Accumulation」。本轮已零散发现 `domains/taskaggregator` 是孤儿，
+遂做全量系统化扫描。
+
+### 一、方法（三维度排除假阳性）
+
+`go list ./...` 默认构建上下文**只含非测试导入**，且**只含当前平台**——直接用它判孤儿会大量误报。
+本轮排除三类假阳性：
+
+1. **测试导入**：用 `{{.Imports}} + {{.TestImports}} + {{.XTestImports}}` 三者并集
+   ⇒ 把「仅被测试引用」与「真孤儿」分开。
+2. **构建标签**：分别用 `-tags=integration` / `linux` / `windows` / `cgo` 重算
+   ⇒ 本机是 darwin，**只被 `//go:build windows|linux|integration` 文件导入的包会漏**。
+   实测：**tag 变化救回 0 个**（38 个在 5 种上下文里全部零引用）。
+3. **独立 Go 模块**：本仓有 10 个 `go.mod`（`installer/`、`plugin-runtime/{eventbus,config,
+   discovery,ipc,reconciler,supervisor}`、`tests/local/gomapper`、`scripts/injection-test`）
+   ⇒ 它们对本模块的 import 不出现在 `go list ./...`。实测：**独立模块引用 0 个**。
+
+另按设计排除：`main` 包、`tests/**` `test/**`、`*/testutil` `testdb` `testschema`、
+`scripts` `tools/` `deploy/`、`*demo*` `*examples*`、`sql/**`、以及 22 个 `*guard` 包
+（经 `GUARD_PACKAGES` + `guards-sync.sh` 接线，**设计上就不被生产 import**）。
+
+**方法可靠性抽查**：`domains/tenant` / `internal/smartretry` / `internal/routemount`
+各用 `grep -rl` 直查，import 文件数均为 **0**，与扫描一致。
+
+### 二、结果：38 个包 / 生产 20,024 行 + 测试 14,081 行 / 157 个 .go 文件
+
+占 Go 代码库（约 169 万行）约 **2%**。最大者：
+
+| 包 | 生产行 | 测试行 | 文件 |
+|---|---|---|---|
+| `domains/session/preprocess` | 2,933 | 1,997 | 20 |
+| `domains/nodestatecache` | 1,695 | 1,629 | 23 |
+| `domains/remotecontrol` | 1,000 | 420 | 4 |
+| `internal/fsstore` | 976 | 396 | 7 |
+| `domains/promptinjection/enhanced` | 808 | 295 | 2 |
+| `adapter/unified` | 800 | 334 | 5 |
+| `domains/hooks/promptoptimization` | 789 | 587 | 6 |
+| `security/multilayer` | 782 | 335 | 3 |
+| `domains/credentialquota` | 782 | 223 | 8 |
+| `internal/bucket/ratelimit` | 760 | 568 | 3 |
+| `internal/requestarchive` | 758 | 781 | 4 |
+| `domains/hooks/memoraauto` | 700 | 893 | 7 |
+| `api/webhooks` | 687 | 944 | 5 |
+
+完整 38 个：`adapter/unified` `admin/logsearch` `api/webhooks` `db/dbxmanifest`
+`domains/{cachemetrics,credentialquota,hooks/intentanalysis,hooks/memoraauto,
+hooks/promptoptimization,layeredsummary,nodestatecache,orchestration/observ,
+promptinjection/enhanced,remotecontrol,session/preprocess,sessiondedup,
+streaming/executors/webcookie,summary,taskaggregator,tenant,ursm/v2/index,
+ursm/v2/integration}` `internal/{agent/wsclient,bucket/ratelimit,capabilitygate,
+capabilityscore,ctxpool,errdiscard,fsstore,modelattribution,orchestration,probe,
+requestarchive,rewrite,routemount,smartretry}` `pool/scheduler` `security/multilayer`
+
+### 三、★ 关键判别：不是全部废弃——10 个在活跃开发
+
+**「零引用」≠「死」**。按最后提交时间拆分（今天 2026-12-04）：
+
+**活跃（近 3 周内，10 个）——不应删除**：
+
+| 包 | 最后提交 | 首次加入 | 判读 |
+|---|---|---|---|
+| `security/multilayer` | **2026-12-04** | 2026-09-03 | 今天还在改 |
+| `internal/probe` | **2026-12-04** | 2026-09-03 | 今天还在改 |
+| `internal/modelattribution` | 2026-12-01 | 2026-11-24 | |
+| `admin/logsearch` | 2026-11-30 | **2026-11-30** | ★ **新增当天即最后修改**＝已写未接线 |
+| `internal/capabilitygate` | 2026-11-25 | **2026-11-25** | ★ **同上** |
+| `domains/taskaggregator` | 2026-11-22 | 2026-11-21 | |
+| `domains/sessiondedup` | 2026-11-22 | 2026-11-21 | |
+| `domains/layeredsummary` | 2026-11-22 | 2026-11-21 | |
+| `internal/bucket/ratelimit` | 2026-11-12 | 2026-11-11 | |
+| `internal/errdiscard` | 2026-11-12 | 2026-10-01 | 另属 GUARD_PACKAGES，见四 |
+
+**停滞（≥6 周，最早 2026-07-02，28 个）**：`internal/rewrite`(10-24) `internal/routemount`(10-21)
+`internal/fsstore`(10-14) `domains/nodestatecache`(10-14) `domains/hooks/promptoptimization`(10-05)
+`domains/credentialquota`(09-24) `internal/ctxpool`(09-23) `domains/session/preprocess`(09-10)
+`internal/smartretry`(09-04) `domains/tenant`(09-04) `adapter/unified`(08-31)
+`internal/requestarchive`(08-27) `db/dbxmanifest`(08-27) `api/webhooks`(08-27)
+`domains/orchestration/observ`(08-23) `domains/hooks/intentanalysis`(08-22)
+`domains/hooks/memoraauto`(08-22) `internal/orchestration`(08-20) `domains/ursm/v2/index`(08-18)
+`domains/ursm/v2/integration`(08-17) `domains/streaming/executors/webcookie`(08-10)
+`domains/cachemetrics`(08-07) `domains/summary`(07-24) `internal/agent/wsclient`(07-21)
+`pool/scheduler`(07-19) `internal/capabilityscore`(07-15)
+`domains/promptinjection/enhanced`(07-11) `domains/remotecontrol`(07-02)
+
+### 四、★ 2 个孤儿同时在 `GUARD_PACKAGES` 里——需单独判定
+
+`internal/errdiscard`（3 测试）与 `internal/rewrite`（9 测试）在 `Makefile:268` 的
+`GUARD_PACKAGES` 中 ⇒ `make guards` 会跑它们的契约门，但**生产零 importer**。
+
+两种可能，**本轮未能判定**：
+- (a) 设计上由 `make guards` 调用的**扫描器**（如 `internal/sqlguard` 那样扫别的包）——零 importer 属正常；
+- (b) **被测试养活的死代码**——契约门测的是包自身，而无人用它。
+
+`Makefile:143-147` 注释记载这两个包属「2026-10-24 magpie 对齐轮补登记」，当时发现
+「这五个包的契约门**原先一个都不在表里** ⇒ CI 的 `make guards` 从不执行它们 ⇒『门是绿的』在 CI 上是空转」。
+⇒ 它们是**被补登记进守卫体系**的，但补登记不等于有生产消费方。
+
+### 五、删除前还需注意的两类引用
+
+1. **`docs/audit/evidence/**` 大量提及**（`all-go-tests.txt`、`default-final.txt` 等）——
+   是历史审计证据（测试输出清单），**非活注册表，不阻塞删除**。按既定纪律**不改他人历史审计文档**。
+2. **文档提及次数**（可能是「规划中」而非废弃）：`adapter/unified` 46 篇 · `internal/orchestration` 17 ·
+   `pool/scheduler` 16 · `domains/ursm/v2/index` 14 · `internal/smartretry` 13。
+   ⇒ 名字像下一代实现（`unified` / `v2` / `orchestration` / `pipelinev2`）的包，
+   **可能是架构演进中待接线，而非废弃**。
+
+### 六、结论与待确认项 22
+
+★ **本轮不删除任何包**。理由：① 10 个在活跃开发（其中 2 个今天还在改、2 个新增当天即最后修改）；
+② 28 个停滞包中，多个有大量文档提及、名字像下一代实现，废弃 vs 待接线**需 owner 判读**；
+③ 2 个同时是 `GUARD_PACKAGES` 成员，判定需读它们的门到底扫什么。
+
+**登记为待确认项 22**：38 个孤儿包（34,105 行）的处置，需 owner 分三类拍板：
+- A. **确认废弃** → 按「旧代码加待删除标记」先标 Deprecated，再删
+- B. **待接线**（架构演进中）→ 补接线或明确记录「为何暂不接线」，避免长期零引用
+- C. **GUARD_PACKAGES 的 2 个** → 先读门扫什么，判定是扫描器还是死代码
+
+**可先做的零风险动作（未做）**：给 28 个停滞包统一加「零 importer 事实 + 最后提交日期」的
+登记注释，让「废弃 vs 待接线」这个悬而未决的状态**在代码里可见**，而不是只存在于本台账。
