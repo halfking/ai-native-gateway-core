@@ -1987,7 +1987,7 @@ sys.exit(2)
 PY
 }
 
-# dd_switch_upstream <端口> —— 把 upstream 主 server 行改到 <端口> 并 reload。
+# dd_switch_upstream <端口> [校验本次候选版本] —— 把 upstream 主 server 行改到 <端口> 并 reload。
 # 幂等：已经是该端口时不动文件（仍会 reload，nginx 平滑重载不中断连接）。
 #
 # ★ 2026-10-20 修（判据门 deploy_211_teardown_order_test.sh 场景⑤抓到）：
@@ -1998,7 +1998,7 @@ PY
 #   ⇒ 改成：**先备份改前内容 → 改文件 → nginx -t → 失败则把文件还原**。
 #   还原后磁盘与运行态一致，不留半切换态。
 dd_switch_upstream() {
-  local _port="$1" _conf="$DD_NGINX_CONF" _bak
+  local _port="$1" _verify_candidate="${2:-0}" _conf="$DD_NGINX_CONF" _bak
   [[ -f "$_conf" ]] || { warn "nginx conf 不在场（${_conf}），无法切流"; return 1; }
   if ! grep -q "upstream ${DD_NGINX_UPSTREAM}" "$_conf"; then
     warn "nginx conf 无 upstream ${DD_NGINX_UPSTREAM} 块，无法切流"
@@ -2026,6 +2026,8 @@ dd_switch_upstream() {
   fi
   if ! nginx -t >/dev/null 2>&1; then
     warn "nginx -t 失败"
+  elif [[ "$_verify_candidate" == "1" ]] && ! dd_candidate_slot_matches "$_port"; then
+    warn "目标端口 ${_port} 在 reload 前版本身份不符"
   elif ! dd_slot_ready "$_port"; then
     warn "目标端口 ${_port} 在 reload 前失去就绪状态"
   elif ! nginx -s reload >/dev/null 2>&1; then
@@ -3888,6 +3890,7 @@ if [[ "$GW_MOBILE_DIST_OK" == "1" ]]; then
   log "移动端 SPA 种子: web-mobile/dist → ${DD_GW_DATA_ROOT}/web-mobile/$DD_CANDIDATE_SLOT/dist（槽 ${DD_CANDIDATE_SLOT}）"
 fi
 mkdir -p "$DD_GW_DATA_ROOT/version"
+DD_CANDIDATE_BUILD_SEQ=""
 if [[ -f "$DD_REPO_ROOT/version.json" ]]; then
   cp -f "$DD_REPO_ROOT/version.json" "$DD_GW_DATA_ROOT/version/$DD_CANDIDATE_SLOT.json"
   # 仓库 version.json 的戳来自最近一次 154/245/本地部署（或提交时的旧值），
@@ -3913,10 +3916,9 @@ if [[ -f "$DD_REPO_ROOT/version.json" ]]; then
     #   build_seq 与 245/154 的不可比（2026-11-06 实录：211=2957 vs
     #   245/154=2938；差距自 10-31 build_seq 解冻（恒 2910）后随 211 更高的
     #   部署频次累积，非丢号非落后）。
-    python3 - "$DD_GW_DATA_ROOT/version/$DD_CANDIDATE_SLOT.json" "$DD_BUILD_SHA" "$DD_TARGET" \
+    if ! DD_CANDIDATE_BUILD_SEQ="$(python3 - "$DD_GW_DATA_ROOT/version/$DD_CANDIDATE_SLOT.json" "$DD_BUILD_SHA" "$DD_TARGET" \
       "$DD_GW_DATA_ROOT/version/$DD_ACTIVE_SLOT.json" \
-      "${LLM_GATEWAY_BUILD_SEQ_FLOOR_DIR:-$HOME/.llm-gateway-go}/build_seq.floor" <<'PY' \
-      || warn "version.json 改写失败，沿用仓库原戳"
+      "${LLM_GATEWAY_BUILD_SEQ_FLOOR_DIR:-$HOME/.llm-gateway-go}/build_seq.floor" <<'PY'
 import json, os, sys, time
 path, sha, target, other, floor_file = sys.argv[1:6]
 
@@ -3992,13 +3994,19 @@ date = time.strftime("%Y%m%d")
 v.update(git_sha=sha, build_date=date, target=target, build_seq=new_seq,
          version="%s-%s-%s-%s" % (v.get("git_tag", "dev"), sha, date, target))
 json.dump(v, open(path, "w"), indent=2)
-print("build_seq bumped: %d -> %d (base=seed/other-slot/floor max, floor=%s)" % (base, new_seq, "locked" if got_hold else "degraded"))
+print("build_seq bumped: %d -> %d (base=seed/other-slot/floor max, floor=%s)" % (base, new_seq, "locked" if got_hold else "degraded"), file=sys.stderr)
+print(new_seq)
 PY
+    )"; then
+      [[ "$DD_TARGET" != "211" ]] || dd_fail "候选槽版本种子改写失败"
+      warn "version.json 改写失败，沿用仓库原戳"
+    fi
   fi
   chown 65532:65532 "$DD_GW_DATA_ROOT/version/$DD_CANDIDATE_SLOT.json" 2>/dev/null || true
   GW_MOUNTS+=( -v "${DD_GW_DATA_ROOT}/version/$DD_CANDIDATE_SLOT.json:/app/version.json:ro" )
   log "版本元数据种子: version.json（$(python3 -c "import json;v=json.load(open('$DD_GW_DATA_ROOT/version/$DD_CANDIDATE_SLOT.json'));print(v.get('version','?'),'build_seq='+str(v.get('build_seq','?')))" 2>/dev/null || echo '?')）"
 else
+  [[ "$DD_TARGET" != "211" ]] || dd_fail "候选槽版本种子缺失（$DD_REPO_ROOT/version.json）"
   echo "warning: $DD_REPO_ROOT/version.json 缺失，/version 将显示 dev/unknown" >&2
 fi
 # ${arr[@]+…} 惯用法：GW_WEB_ENV 可能为空（dist 全缺），bash 3.2 在 set -u 下
@@ -4290,43 +4298,66 @@ dd_verify_public_entry() {
 # 独立成函数是为了能**单独驱动**（判据门可以替身化它，做「reload 异步」的
 # 竞态回归）。
 dd_public_version() {
-  local _probe_ip="${DD_PUBLIC_PROBE_IP:-$DD_HOST}"
+  local _probe_ip="${DD_PUBLIC_PROBE_IP:-$DD_HOST}" _response
   [[ -n "$DD_DOMAIN" ]] || { printf ''; return 0; }
+  if [[ "$DD_TARGET" == "211" ]]; then
+    if _response="$(curl -k -fsS --max-time 10 --resolve "${DD_DOMAIN}:443:${_probe_ip}" \
+                       -w '\n%{http_code}' "https://${DD_DOMAIN}/version" 2>/dev/null)" &&
+      [[ "${_response##*$'\n'}" == "200" ]]; then
+      printf '%s' "${_response%$'\n'*}"
+    fi
+    return 0
+  fi
   curl -k -fsSL --max-time 10 --resolve "${DD_DOMAIN}:443:${_probe_ip}" \
     "https://${DD_DOMAIN}/version" 2>/dev/null || printf ''
 }
 
-# ── 切流 + 公网版本身份复验 ──────────────────────────────────────────
-# 切流：把 nginx upstream 的主 server 行从旧槽端口改到候选槽端口并 reload。
-# 复验：切流后从**公网**读 /version，必须含本次构建 sha —— 这是「半切换态」
-# （文件已切、流量未切）的唯一判据；只看本机端口会误判（nginx 可能还在
-# 服务旧 upstream 的连接）。
-#
-# ★★ 2026-10-20 真机实测（211）：复验必须**轮询等新配置生效**，不能探一次
-#   就下结论。`nginx -s reload` 是**异步**的 —— 它只给 master 发信号，
-#   新 worker 起来之前，**旧 worker 仍会用旧 upstream 应答新连接**。
-#   实测：切流后立刻探一次公网 /version ⇒ 拿到的是**旧槽**的版本戳
-#   （3eb2be91）⇒ 误判「半切换态」⇒ 触发 abort（abort 本身是对的，
-#   但判据太急，把一次成功的部署判成失败）。
-#   ⇒ 改成轮询（默认 10 次 × 1s）：拿到新 sha 才算过；始终拿不到才判失败。
+# 版本种子给出本次构建序号，应用 /version 以字符串返回序号。
+dd_candidate_version_matches() {
+  local _version="$1"
+  [[ -n "${DD_BUILD_SHA:-}" && "${DD_CANDIDATE_BUILD_SEQ:-}" =~ ^[1-9][0-9]*$ ]] || return 1
+  python3 -c 'import json, sys
+try:
+    version = json.load(sys.stdin)
+    sha, seq = sys.argv[1:]
+    ok = version["git_sha"] == sha and str(version["build_seq"]) == seq
+except (ValueError, TypeError, KeyError):
+    ok = False
+sys.exit(0 if ok else 1)
+' "$DD_BUILD_SHA" "$DD_CANDIDATE_BUILD_SEQ" <<<"$_version"
+}
+
+dd_candidate_slot_matches() {
+  local _response
+  _response="$(curl -fsS --max-time 2 -w '\n%{http_code}' "http://127.0.0.1:$1/version" 2>/dev/null)" &&
+    [[ "${_response##*$'\n'}" == "200" ]] &&
+    dd_candidate_version_matches "${_response%$'\n'*}"
+}
+
+# Nginx reload 是异步的，公网 /version 可能短时间由旧 worker 应答。
 dd_switch_and_verify() {
-  local _before _after _i _ok=0
-  if [[ "$DD_TARGET" == "211" ]] && ! dd_ready_primary "$(dd_slot_port "$DD_ACTIVE_SLOT")"; then
-    warn "当前主槽已变更或未就绪，拒绝常规蓝绿切流"
-    return 1
+  local _before _after _i _ok=0 _verify_candidate=0
+  if [[ "$DD_TARGET" == "211" ]]; then
+    if ! dd_ready_primary "$(dd_slot_port "$DD_ACTIVE_SLOT")"; then
+      warn "当前主槽已变更或未就绪，拒绝常规蓝绿切流"
+      return 1
+    fi
+    if ! dd_candidate_slot_matches "$DD_CANDIDATE_PORT"; then
+      warn "候选槽版本身份不符或不可读，拒绝切流（git_sha=${DD_BUILD_SHA:-?} build_seq=${DD_CANDIDATE_BUILD_SEQ:-?}）"
+      return 1
+    fi
+    _verify_candidate=1
   fi
   _before="$(dd_upstream_port || true)"
   log "切流：nginx upstream ${DD_NGINX_UPSTREAM} 由 127.0.0.1:${_before:-?} 切到 127.0.0.1:${DD_CANDIDATE_PORT}"
   # reload 返回失败也可能已经写入候选 upstream，交由 abort 恢复配置和入口。
   DD_SWITCHED=1
-  dd_switch_upstream "$DD_CANDIDATE_PORT" || return 1
+  dd_switch_upstream "$DD_CANDIDATE_PORT" "$_verify_candidate" || return 1
   if [[ -n "${DD_BUILD_SHA:-}" ]]; then
     for _i in $(seq 1 "${DD_SWITCH_VERIFY_TRIES:-10}"); do
       _after="$(dd_public_version)"
-      # ⚠ 用 bash 原生模式匹配，**不要** `printf | grep -q`：
-      #   `grep -q` 命中即退 ⇒ 上游 printf 收 SIGPIPE(141) ⇒ pipefail 把整条
-      #   管道判成非零 ⇒ 「明明匹配却当没匹配」—— 本轮实测过一次（假阴性）。
-      if [[ -n "$_after" && "$_after" == *"${DD_BUILD_SHA%-dirty}"* ]]; then
+      if { [[ "$_verify_candidate" == "1" ]] && dd_candidate_version_matches "$_after"; } \
+        || { [[ "$_verify_candidate" == "0" && "$_after" == *"${DD_BUILD_SHA%-dirty}"* ]]; }; then
         _ok=1
         break
       fi
@@ -4336,11 +4367,11 @@ dd_switch_and_verify() {
       if [[ -z "$_after" ]]; then
         warn "切流后公网 /version 读不到（域名 ${DD_DOMAIN}，已重试 ${DD_SWITCH_VERIFY_TRIES:-10} 次）"
       else
-        warn "切流后公网版本身份不符：期望含 ${DD_BUILD_SHA%-dirty}，实得 ${_after:0:160}（已重试 ${DD_SWITCH_VERIFY_TRIES:-10} 次）"
+        warn "切流后公网版本身份不符：期望 git_sha=${DD_BUILD_SHA} build_seq=${DD_CANDIDATE_BUILD_SEQ:-?}，实得 ${_after:0:160}（已重试 ${DD_SWITCH_VERIFY_TRIES:-10} 次）"
       fi
       return 1
     fi
-    log "公网版本身份 OK（${DD_BUILD_SHA%-dirty}，第 ${_i} 次探到）"
+    log "公网版本身份 OK（git_sha=${DD_BUILD_SHA} build_seq=${DD_CANDIDATE_BUILD_SEQ:-?}，第 ${_i} 次探到）"
   fi
   return 0
 }
@@ -4412,6 +4443,12 @@ fi
 # 旧槽容器**停而不删**：容器对象与镜像都留着 ⇒ 人工回滚只要 docker start。
 # 停掉它是为了释放它的端口给下一轮的候选槽（槽位与端口是绑定的）。
 # 给旧槽留出与候选回退相同的时间，让网关在 23 秒 HTTP 关闭窗口内排空。
+if [[ "$DD_TARGET" == "211" ]] && {
+  ! dd_candidate_slot_matches "$DD_CANDIDATE_PORT" ||
+  ! dd_candidate_version_matches "$(dd_public_version)"
+}; then
+  dd_fail "退役旧槽前候选槽或公网版本身份不符"
+fi
 dd_ready_primary "$DD_CANDIDATE_PORT" || dd_fail "退役旧槽前候选未就绪或 upstream 已变更"
 if docker inspect --type container "$DD_ACTIVE_CONTAINER" >/dev/null 2>&1; then
   # ★★ 2026-11-17：必须经 dd_stop_container（带 --time 等待预算）。
