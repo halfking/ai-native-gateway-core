@@ -574,6 +574,12 @@ type Handler struct {
 	statsShadowExecutor *statsShadowExecutor
 	// auditLogger (V3.2-LP5, 2026-08-14) 节点操作审计：异步写入 request_state_transitions。
 	auditLogger *nodeOperationAuditLogger
+	
+	// titleGenerator (2026-12-02) generates session titles using LLM.
+	// Backs the /api/sessions/{id}/title/* endpoints. When nil, falls back
+	// to simple string truncation. Wired from cmd/gateway/main.go.
+	// See: domains/session/title_generator.go, Migration 1013.
+	titleGenerator *session.TitleGenerator
 }
 
 // refreshDB returns the pool used by catalog writes during an admin model
@@ -1573,6 +1579,21 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/sessions/update/", admin(h.HandleSessionManagementUpdate))
 	mux.HandleFunc("/api/sessions/task-flow/", admin(h.HandleTaskFlow))
 	mux.HandleFunc("/api/sessions/project-costs/", admin(h.HandleProjectCosts))
+	
+	// Session title management endpoints (2026-12-02, Migration 1013)
+	// Generate LLM-based titles for sessions to improve UX and searchability.
+	// All endpoints require authentication and enforce tenant isolation.
+	// 
+	// Routes handled:
+	//   POST   /api/sessions/{session_id}/title/regenerate
+	//   PUT    /api/sessions/{session_id}/title/update
+	//   GET    /api/sessions/{session_id}/title
+	//
+	// Implementation: Uses HandleSessionTitleRouter to dispatch requests
+	// based on path suffix, since Go's http.ServeMux doesn't support path parameters.
+	// This route is registered last among /api/sessions/ routes to allow more
+	// specific routes (like /api/sessions/list) to match first.
+	mux.HandleFunc("/api/sessions/", admin(h.HandleSessionTitleRouter))
 
 	// 2026-07-10: 数据库降级和备份恢复端点
 	if h.dbMonitor != nil {
@@ -2328,4 +2349,16 @@ func (h *Handler) SetProbeQueue(q *bg.ProbeQueue) {
 // events (免费资源 tab). Pass nil to disable (the page falls back to polling).
 func (h *Handler) SetFreePoolSSE(hub *FreePoolSSEHub) {
 	h.freePoolSSE = hub
+}
+
+// SetTitleGenerator wires the session title generator so the
+// /api/sessions/{id}/title/* endpoints can generate LLM-based titles.
+// Pass nil to fall back to simple string truncation (not recommended for production).
+//
+// Typical wiring from cmd/gateway/main.go:
+//   llmClient := promptinjection.NewGatewayLLMClient(...)
+//   titleGen := session.NewTitleGenerator(llmClient, "claude-haiku-3-5", "concise")
+//   adminHandler.SetTitleGenerator(titleGen)
+func (h *Handler) SetTitleGenerator(tg *session.TitleGenerator) {
+	h.titleGenerator = tg
 }
