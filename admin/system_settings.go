@@ -63,10 +63,16 @@ type FileSystemBrowseResponse struct {
 }
 
 // registerSystemSettingsRoutes installs the unified system settings endpoints.
+// Routes:
+// - GET /api/admin/system-settings/all
+// - POST /api/admin/system-settings/validate
+// - PUT /api/admin/system-settings/{key}
+// - GET /api/admin/fs/browse
+// - POST /api/admin/fs/mkdir
 func (h *Handler) registerSystemSettingsRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/admin/settings/all", h.admin(h.handleGetAllSettings))
-	mux.HandleFunc("/api/admin/settings/validate", h.admin(h.handleValidateSettings))
-	mux.HandleFunc("/api/admin/settings/", h.admin(h.handleSettingSubrouter))
+	mux.HandleFunc("/api/admin/system-settings/all", h.admin(h.handleGetAllSettings))
+	mux.HandleFunc("/api/admin/system-settings/validate", h.admin(h.handleValidateSettings))
+	mux.HandleFunc("/api/admin/system-settings/", h.admin(h.handleSystemSettingRouter))
 	mux.HandleFunc("/api/admin/fs/browse", h.admin(h.handleBrowseFileSystem))
 	mux.HandleFunc("/api/admin/fs/mkdir", h.admin(h.handleCreateDirectory))
 }
@@ -398,9 +404,12 @@ func nowUTC() string {
 // handleSettingSubrouter routes /api/admin/settings/{key} to PUT handler.
 //
 // PUT /api/admin/settings/{key}
-func (h *Handler) handleSettingSubrouter(w http.ResponseWriter, r *http.Request) {
-	// Extract key from path: /api/admin/settings/{key}
-	prefix := "/api/admin/settings/"
+// handleSystemSettingRouter routes /api/admin/system-settings/{key} requests.
+//
+// PUT /api/admin/system-settings/{key}
+func (h *Handler) handleSystemSettingRouter(w http.ResponseWriter, r *http.Request) {
+	// Extract key from path: /api/admin/system-settings/{key}
+	prefix := "/api/admin/system-settings/"
 	if !strings.HasPrefix(r.URL.Path, prefix) {
 		writeError(w, http.StatusNotFound, "not found")
 		return
@@ -421,8 +430,8 @@ func (h *Handler) handleSettingSubrouter(w http.ResponseWriter, r *http.Request)
 }
 
 // handleUpdateSetting updates a single setting in the database.
-//
-// PUT /api/admin/settings/{key}
+// 
+// PUT /api/admin/system-settings/{key}
 // Body: {"value":<any>}
 func (h *Handler) handleUpdateSetting(w http.ResponseWriter, r *http.Request, key string) {
 	ctx := r.Context()
