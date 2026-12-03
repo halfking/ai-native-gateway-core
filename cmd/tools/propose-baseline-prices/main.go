@@ -99,7 +99,8 @@ var livePages = map[string]struct{ Vendor, URL string }{
 // proposal 是输出文件。字段名与 bg.BaselinePrice 对齐，方便人把确认过的
 // 条目搬进 SSOT。
 type proposal struct {
-	GeneratedAt string `json:"generated_at"`
+	OfficialSources []officialSourceNote `json:"official_sources,omitempty"`
+	GeneratedAt     string               `json:"generated_at"`
 	// Notice 写进文件本身而不只是日志：提案会被拷到工单、聊天、issue 里，
 	// 脱离本工具的上下文。
 	Notice         string                  `json:"notice"`
@@ -637,7 +638,13 @@ func main() {
 			"dimension word is still recorded in the output either way")
 	corroborate := flag.Bool("corroborate", false,
 		"also fetch the machine-readable source and cross-check each price (network)")
+	official := flag.Bool("fetch-official", false, "read current first-party API and subscription pages")
+	vendors := flag.String("vendors", "", "comma-separated vendor filter for -fetch-official")
 	flag.Parse()
+	if *vendors != "" && !*official {
+		fmt.Fprintln(os.Stderr, "-vendors requires -fetch-official")
+		os.Exit(1)
+	}
 
 	vendorOptions := vendorprice.Options{}
 	if *proseFootnote {
@@ -659,19 +666,6 @@ func main() {
 		}
 	}
 
-	entries, err := os.ReadDir(*rawDir)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "read raw dir: %v\n", err)
-		os.Exit(1)
-	}
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".md") {
-			names = append(names, e.Name())
-		}
-	}
-	sort.Strings(names)
-
 	p := proposal{
 		GeneratedAt: time.Now().UTC().Format(time.RFC3339),
 		Notice: "未经人确认的价格不得进 SSOT。ready_to_review 里的条目仍需逐条对照 " +
@@ -685,50 +679,8 @@ func main() {
 		Counts:   map[string]int{},
 	}
 
-	// livePages 并进查找表：文件名冲突时以 vendorPage 为准。
-	pageOf := func(name string) (struct{ Vendor, URL string }, bool) {
-		if vp, ok := vendorPage[name]; ok {
-			return vp, true
-		}
-		vp, ok := livePages[name]
-		return vp, ok
-	}
-
-	for _, name := range names {
-		vp, known := pageOf(name)
-		if !known {
-			// 认识不了快照就不猜厂商与 URL：宁可不提，也不给一个错的出处。
-			fmt.Fprintf(os.Stderr,
-				"[skip] %s: not an originating vendor in the map — refusing to invent a "+
-					"source_url (an aggregator/relay price is a SUPPLIER price, not a baseline)\n", name)
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(*rawDir, name))
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "[skip] %s: %v\n", name, err)
-			continue
-		}
-		// ★ 快照新鲜度门（2026-10-06）。放在 Extract **之前**：内容过期的快照
-		//   解析得再对也是**错价**，而错价比「没有价」坏得多 —— 后者会触发
-		//   baseline_price_missing 去报，前者会安静地进账本。
-		if *maxSnapshotAge > 0 {
-			verdict, published, ageDays := judgeSnapshotAge(raw, assertedFetch, *maxSnapshotAge)
-			switch verdict {
-			case ageStale:
-				fmt.Fprintf(os.Stderr, "[stale] %s\n", describeSnapshotAge(verdict, published, ageDays, name))
-				p.StaleSnapshots = append(p.StaleSnapshots, snapshotNote{
-					File: name, Verdict: "stale", ContentAgeDays: round1(ageDays),
-					Published: fmtTime(published),
-				})
-				continue
-			case ageNoEvidence:
-				fmt.Fprintf(os.Stderr, "[no-evidence] %s\n", describeSnapshotAge(verdict, published, ageDays, name))
-				p.StaleSnapshots = append(p.StaleSnapshots, snapshotNote{
-					File: name, Verdict: "no_published_time",
-				})
-			}
-		}
-		for _, c := range vendorprice.ExtractWithOptions(vp.Vendor, vp.URL, raw, vendorOptions) {
+	addCandidates := func(candidates []vendorprice.Candidate) {
+		for _, c := range candidates {
 			c = applyUnitGate(c)
 			p.Counts[c.Confidence]++
 			switch c.Confidence {
@@ -738,6 +690,105 @@ func main() {
 				p.NeedsHumanEyes = append(p.NeedsHumanEyes, c)
 			}
 		}
+	}
+	noOfficialEvidence := false
+	if *official {
+		started := time.Now().UTC()
+		results := fetchOfficial(context.Background(), *vendors)
+		successful := 0
+		if len(results) == 0 {
+			fmt.Fprintln(os.Stderr, "no matching official pricing sources")
+			os.Exit(1)
+		}
+		for _, result := range results {
+			if result.Mode == "api" && result.note.Error == "" {
+				source := result.note.ResolvedURL
+				candidates := vendorprice.ExtractWithOptions(result.Vendor, source, result.body, vendorOptions)
+				if result.Vendor == "openai" {
+					labelOpenAIProductTiers(result.body, candidates)
+				}
+				candidates = append(candidates, supplementalOfficialPrices(result.Vendor, source, result.body)...)
+				result.note.ParsedRows = len(candidates)
+				addCandidates(candidates)
+				if len(candidates) == 0 {
+					result.note.Error = "pricing page did not yield a recognized rate table"
+				}
+			}
+			if result.note.Error == "" {
+				successful++
+			} else {
+				fmt.Fprintf(os.Stderr, "[official] %s: %s\n", result.File, result.note.Error)
+			}
+			p.OfficialSources = append(p.OfficialSources, result.note)
+		}
+		if successful == 0 {
+			noOfficialEvidence = true
+			fmt.Fprintln(os.Stderr, "no official pricing sources yielded data")
+		}
+		if *fetchedAt == "" {
+			*fetchedAt = started.Format(time.RFC3339)
+			assertedFetch = started
+		}
+	} else {
+		entries, err := os.ReadDir(*rawDir)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "read raw dir: %v\n", err)
+			os.Exit(1)
+		}
+		names := make([]string, 0, len(entries))
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".md") {
+				names = append(names, e.Name())
+			}
+		}
+		sort.Strings(names)
+
+		// livePages 并进查找表：文件名冲突时以 vendorPage 为准。
+		pageOf := func(name string) (struct{ Vendor, URL string }, bool) {
+			if vp, ok := vendorPage[name]; ok {
+				return vp, true
+			}
+			vp, ok := livePages[name]
+			return vp, ok
+		}
+
+		for _, name := range names {
+			vp, known := pageOf(name)
+			if !known {
+				// 认识不了快照就不猜厂商与 URL：宁可不提，也不给一个错的出处。
+				fmt.Fprintf(os.Stderr,
+					"[skip] %s: not an originating vendor in the map — refusing to invent a "+
+						"source_url (an aggregator/relay price is a SUPPLIER price, not a baseline)\n", name)
+				continue
+			}
+			raw, err := os.ReadFile(filepath.Join(*rawDir, name))
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "[skip] %s: %v\n", name, err)
+				continue
+			}
+			// ★ 快照新鲜度门（2026-10-06）。放在 Extract **之前**：内容过期的快照
+			//   解析得再对也是**错价**，而错价比「没有价」坏得多 —— 后者会触发
+			//   baseline_price_missing 去报，前者会安静地进账本。
+			if *maxSnapshotAge > 0 {
+				verdict, published, ageDays := judgeSnapshotAge(raw, assertedFetch, *maxSnapshotAge)
+				switch verdict {
+				case ageStale:
+					fmt.Fprintf(os.Stderr, "[stale] %s\n", describeSnapshotAge(verdict, published, ageDays, name))
+					p.StaleSnapshots = append(p.StaleSnapshots, snapshotNote{
+						File: name, Verdict: "stale", ContentAgeDays: round1(ageDays),
+						Published: fmtTime(published),
+					})
+					continue
+				case ageNoEvidence:
+					fmt.Fprintf(os.Stderr, "[no-evidence] %s\n", describeSnapshotAge(verdict, published, ageDays, name))
+					p.StaleSnapshots = append(p.StaleSnapshots, snapshotNote{
+						File: name, Verdict: "no_published_time",
+					})
+				}
+			}
+			addCandidates(vendorprice.ExtractWithOptions(vp.Vendor, vp.URL, raw, vendorOptions))
+		}
+
 	}
 
 	var canon canonicalList
@@ -869,6 +920,9 @@ func main() {
 	}
 	fmt.Fprintf(os.Stderr, "proposal written to %s\n", *out)
 	fmt.Fprintf(os.Stderr, "counts by confidence: %v\n", p.Counts)
+	if noOfficialEvidence {
+		os.Exit(1)
+	}
 }
 
 // applyUnitGate 在**消费侧**独立复核单位。
