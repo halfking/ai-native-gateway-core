@@ -1,5 +1,7 @@
 # 三级钱包集成测试运行结果报告
 
+> 第 2 版记录修复前的 schema 失败。 2026-12-03 该轮验收见[第 3 版最终结果](three-tier-wallet-test-final-result-2026-12-03.md)。
+
 **日期**: 2026-12-03 22:11  
 **环境**: 211 生产环境（Docker 容器内）  
 **数据库**: acc-pg17 容器（postgres://gateway_rls_test@127.0.0.1:5432/llm_gateway）  
