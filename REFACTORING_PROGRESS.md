@@ -62,6 +62,53 @@ Goal 要求「前端能够独立部署，通过 API 来获取数据」。实测�
 - **结论**：符合 Goal「保留有真实调用方或明确契约要求的兼容能力」。**禁止删除**
   `package-lock.json`。**本条登记以防后续轮次重复误判。**
 
+### 🔴 Canonical Implementation 治理（2026-12-04 06:40）
+
+扫描 13,730 个顶层函数，找出跨包重复实现。**已安全收敛 2 类，发现 1 类需决策。**
+
+**✅ 已完成：`min` 4 处 → 0**（提交 `8436f1ce79`）
+- `go.mod` 声明 go 1.27.4，内置 `min` 可用（需 ≥1.21）且无需 import
+- 4 处实现逐字相同、调用点全传 `int`，内置语义完全等价
+- 净 −28 行，调用点零改动
+
+**✅ 已完成：`itoa` 族 17 处生产定义 → 0**（提交 `0ef77ba8f7` + `114a913e13`）
+- `itoa(n int)` ×13 → `strconv.Itoa`；`itoa(n int64)` ×1 与 `itoa64(i int64)` ×2 → `strconv.FormatInt`
+- **顺带修复真实缺陷**：手写实现用 `n = -n` 取绝对值，对 MinInt64（-9223372036854775808）
+  溢出后仍为负、`for n > 0` 不执行，返回 `"-"` 而非正确值。`strconv` 无此问题
+- **删除 2 个失去标的的测试**：`api/maas` 与 `autoroute` 的 `TestItoa`——标的已不存在，保留即测标准库
+- **发现并删除死代码**：`bg/asset_health_probe.go` 的 `itoa64` 零调用方（20 行）
+- 移除孤儿注释：`autoroute/classifier.go` 指向已删 `itoa` 的两行说明
+- 净 −237 行（20 文件）
+
+**🔴 验证纪律教训（4 轮范围修正实证）**：
+1. 初次只改定义文件 → `go build` 暴露 `itoa` 是**包级函数**、同包其他文件也在调用
+2. `go build` EXIT=0 但 `go vet ./...` 失败 → **测试文件引用已删的包级 `itoa`**
+3. 追加导入后 `strconv`/`fmt` 失活 → 逐个清理
+4. 跨包测试文件仍有引用（autoroute / compression / maas）→ 逐个补齐
+
+⇒ **`go build` EXIT=0 不等于安全；`go vet ./...`（编译全部测试）才是完整门。**
+本仓此前多轮只跑 build 就声称验证通过，存在同类盲区。
+
+**🔴 待决策：`estimateTokens` 9 处实现、4 种不同算法**
+
+同一语义（token 估算）存在 4 种算法，直接影响路由与压缩决策：
+
+| 实现 | 算法 | CJK 处理 |
+|---|---|---|
+| `domains/streaming/auto_route.go:468` | asciiBytes + cjkRunes 分别计数 | ✅ 感知 |
+| `cmd/prompt-optimizer/hookapi.go:221` | `unicode.Han`/`Hiragana` 检测 | ✅ 感知 |
+| `admin/session_compare.go:837` | `len(s) / 3.5` | ❌ 字节均摊 |
+| `domains/hooks/compression/toolfocused/toolfocused.go:63` | `(len(s)+3) / 4` | ❌ 字节均摊 |
+
+（另有 `cmd/context-layering-bench/synth.go`、`cmd/autoroute-e2e-audit/main.go`、
+`domains/hooks/externalhost/examples/compliance_hook.go`、`domains/session/v2/outbound_builder.go`（消息列表版）、
+`admin/request_trace.go`（`estimateTokensAIPrompt`）、`internal/providers/mock/common.go`（按 rune 数））
+
+- **推断**：同一段中文文本经不同代码路径会得到**不同 token 估算**。UTF-8 下 CJK 占 3 字节/字符，
+  字节均摊法会显著高估；这直接影响 `auto_route` 路由决策与压缩触发判断
+- **处置：登记为待确认，不单方面统一。** 统一算法会**改变现有路由/压缩行为**
+  （不同估算 ⇒ 不同决策），属行为变更而非纯重构，需产品确认目标算法与迁移影响
+
 ### 🔴 缓存生命周期扫描（2026-12-04 06:35）：一处无界增长
 
 Goal 要求「所有的缓存都需要生命周期，不要长期占用空间」。本轮对 go-redis 写入路径
