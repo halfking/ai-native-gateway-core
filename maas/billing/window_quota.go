@@ -151,14 +151,18 @@ func WindowPeriod(kind WindowKind, now time.Time) TimePeriod {
 		start := time.Date(u.Year(), u.Month(), u.Day(), slotHour, 0, 0, 0, time.UTC)
 		return TimePeriod{Start: start, End: start.Add(FiveHourWindow)}
 	case WindowWeekly:
-		// 自然周：本周周一 00:00 起（本地时区，与月窗同源）。
-		local := now.Local()
-		wd := (int(local.Weekday()) + 6) % 7 // Monday=0 … Sunday=6
-		day := local.AddDate(0, 0, -wd)
-		start := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, local.Location())
+		// 自然周：本周周一 00:00 UTC 起（审计修正 P1-2：改用 UTC 避免多实例
+		// 时区不一致导致 Redis 键分片——211/154/245 若时区不同，本地周一
+		// 对应的 UTC 时刻不同 ⇒ ISOWeek 算出不同周号 ⇒ 键不同 ⇒ 用量分片）。
+		u := now.UTC()
+		wd := (int(u.Weekday()) + 6) % 7 // Monday=0 … Sunday=6
+		day := u.AddDate(0, 0, -wd)
+		start := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
 		return TimePeriod{Start: start, End: start.AddDate(0, 0, 7)}
 	default: // monthly 及未知种类兜底为月窗
-		start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+		// 月窗同样用 UTC 避免多实例时区分片风险。
+		u := now.UTC()
+		start := time.Date(u.Year(), u.Month(), 1, 0, 0, 0, 0, time.UTC)
 		return TimePeriod{Start: start, End: start.AddDate(0, 1, 0).Add(-time.Second)}
 	}
 }
