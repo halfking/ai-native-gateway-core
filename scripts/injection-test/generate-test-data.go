@@ -1,3 +1,6 @@
+//go:build ignore
+
+// This standalone command is built by passing its filename to go run or go build.
 package main
 
 import (
