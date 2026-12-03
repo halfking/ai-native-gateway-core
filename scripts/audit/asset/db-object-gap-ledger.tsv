@@ -5,9 +5,11 @@
 # ★   ★★ retired-by-column-drop = ★ 索引的键列在本环境已被 DROP COLUMN 删掉
 # ★   ★★ ⇒ PG 自动删掉了那个索引 ⇒ ⇒ 它【不是】缺口（★ 假缺口的第三种来源）
 # ★ verdict：complete | gap　　severity：none | prod-full-gap | prod-partial-gap | local-only-gap | fresh-only-gap | new-install-gap
-# ★ generated_at=2026-12-02T00:11:50+00:00
-# ★ expected=1030 envs=local,fresh,252,211 gaps_by_env={"211": 41, "252": 41, "fresh": 49, "local": 49} production_gaps=41
+# ★ generated_at=2026-12-03T02:39:27+00:00
+# ★ expected=1038 envs=local,fresh,252,211 gaps_by_env={"211": 42, "252": 42, "fresh": 50, "local": 50} production_gaps=42
 999d	idx_licenses_tenant_created	licenses	present	present	present	present	complete	none
+1004A	idx_orgs_is_default	organizations	retired-by-column-drop	retired-by-column-drop	retired-by-column-drop	retired-by-column-drop	complete	none
+1004A	idx_orgs_tenant_default_unique	organizations	missing	missing	missing	missing	gap	prod-full-gap
 395b	idx_provider_models_canonical_raw_name	provider_models	present	present	present	present	complete	none
 999d	idx_releases_tenant_published	releases	present	present	present	present	complete	none
 478p2	idx_request_logs_hot_auto_task_ts	request_logs_hot	retired	retired	retired	retired	complete	none
@@ -1037,3 +1039,9 @@
 1008	idx_plans_name	billing_plans	retired	retired	retired	retired	complete	none
 1008	idx_tenant_packs	booster_packs	retired	retired	retired	retired	complete	none
 1008	uq_billing_configs_tenant_user	billing_configs	retired	retired	retired	retired	complete	none
+1011	idx_casdoor_org_mapping_lookup	casdoor_org_mapping	retired	retired	retired	retired	complete	none
+1011	idx_casdoor_org_mapping_org_code	casdoor_org_mapping	retired	retired	retired	retired	complete	none
+1011	idx_casdoor_org_mapping_tenant	casdoor_org_mapping	retired	retired	retired	retired	complete	none
+1012	idx_orgs_hierarchy_level	organizations	retired-by-column-drop	retired-by-column-drop	retired-by-column-drop	retired-by-column-drop	complete	none
+1012	idx_orgs_parent_org_id	organizations	retired-by-column-drop	retired-by-column-drop	retired-by-column-drop	retired-by-column-drop	complete	none
+1012	idx_orgs_path	organizations	retired-by-column-drop	retired-by-column-drop	retired-by-column-drop	retired-by-column-drop	complete	none

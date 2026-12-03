@@ -2001,6 +2001,38 @@ var tenantAttachmentQuotas633 []byte
 //go:embed embeddata/startup/633_tenant_attachment_quotas.down.sql
 var tenantAttachmentQuotas633Down []byte
 
+// ★ 1012（2026-12-03 L309 轮改号 · 组织层级支持预留件）：organizations.parent_org_id。
+//   ★ 原 1005_org_hierarchy_support.sql 与上游 1005_user_roles_array 撞号 ⇒
+//   顺延 1012（沿 1c787817a 先例）；零环境应用过 ⇒ 改号零重放风险。
+//   预留设计件（文件头自述⏳待业务确认）；ADD COLUMN IF NOT EXISTS 幂等；
+//   自带 BEGIN/COMMIT ＋ SET LOCAL 锁守卫。无 down 件（沿 canonical 现状）。
+//go:embed embeddata/startup/1012_org_hierarchy_support.sql
+var orgHierarchySupport1012 []byte
+
+// ★ 1011（2026-12-02 Casdoor 组织映射轮 · L309 轮补安装器腿）：casdoor_org_mapping。
+//   ★ 1c787817a 改号笔只登记了 tsv 清单与 apply 通道 ⇒ 安装器腿（embeddata 副本
+//   ＋ go:embed 变量 ＋ map 条目 ＋ runner.go StartupFiles）四点全缺 ⇒ 新装库
+//   建不出 casdoor_org_mapping ⇒ OrgMapper 查询 42P01。幂等 DDL ＋ 自带
+//   BEGIN/COMMIT ＋ 5s lock_timeout / 10min statement_timeout 守卫 ⇒ 重放无害。
+//go:embed embeddata/startup/1011_casdoor_org_mapping.sql
+var casdoorOrgMapping1011 []byte
+
+//go:embed embeddata/startup/1011_casdoor_org_mapping.down.sql
+var casdoorOrgMapping1011Down []byte
+
+// ★ 1004A/1004B（2026-12-03 L309 轮补投递腿）：默认组织支持 + 强制组织归属。
+//   ★ 09641a5fc 引入（三级钱包扣费配套）但全投递通道未登记 ⇒ 升级库与新装库
+//   都建不出 is_default 列 ⇒ maas/deduct_three_tier.go:49 的
+//   `default_org.is_default = true` JOIN 直接 42P01。幂等 DDL ＋ 自带
+//   BEGIN/COMMIT ＋ SET LOCAL 锁守卫 ⇒ 重放无害。无 down 件（沿 canonical 现状）。
+//   1004B（org_id NOT NULL）沿文件头自述为「P1 可选」——登记投递腿 ≠ 立即执行，
+//   apply 时序仍受部署窗口控制。
+//go:embed embeddata/startup/1004A_default_org_support.sql
+var defaultOrgSupport1004A []byte
+
+//go:embed embeddata/startup/1004B_enforce_org_not_null.sql
+var enforceOrgNotNull1004B []byte
+
 // ★ 1000-1002（2026-11-26 上游计费 P0 轮）：计费状态追踪/账单付款追踪/重试队列。
 //   ★ 上游已把三条登记进安装器 TSV 清单（manifest 411 → 412）⇒ 五点同步补全：
 //   embeddata 副本 ＋ go:embed ＋ embeddedSQLFiles ＋ StartupFiles ＋ parity 豁免。
@@ -2087,19 +2119,11 @@ var vapeurGeminiProtocol1010 []byte
 var vapeurGeminiProtocol1010Down []byte
 
 // ★ 999e（2026-12-02 12h 修订审计轮 · 安装器五点补全）：resellers 表。
-//
-//	W4.3 渠道商门户的 CRUD 读 public.resellers，而创建它的迁移此前
-//	**只在 apply 通道**（scripts/apply-db-revision-sequence.sh）里登记
-//	⇒ **全新安装链路没有建表来源** ⇒ 新装库缺表 ⇒ 42P01。
-//	幂等 DDL（CREATE TABLE/INDEX IF NOT EXISTS）⇒ 补接线零重复应用风险；
-//	999e 从未在任何环境应用过（schema_migrations 无 '999e' 行）⇒ 零已应用字节变更。
-//
-//go:embed embeddata/startup/999e_resellers_table.sql
-var resellersTable999e []byte
-
-//go:embed embeddata/startup/999e_resellers_table.down.sql
-var resellersTable999eDown []byte
-
+//   ★ 去重说明（2026-12-03 L309 轮）：本套 go:embed 声明与 272107da5 引入的
+//   1990 行处那套【完全重复】（同变量名 + 同 map 条目 ⇒ redeclared 编译错、
+//   duplicate map key）⇒ 按先来后到保留 1990 行处那套（嵌在 999d 与 633 之间、
+//   按迁移号排序），本处只留这行注释防再犯——两笔引入提交（eaf7bab31 08:45 /
+//   272107da5 11:09）各自补接线时没有先 grep 变量名。
 //go:embed embeddata/startup/983_request_metrics.sql
 var requestMetrics983 []byte
 
@@ -3001,8 +3025,16 @@ var embeddedSQLFiles = map[string][]byte{
 	//   为 vapeur adaptive_allowed 添加 gemini-generate，修复 gemini 模型协议适配
 	"startup/1010_vapeur_gemini_protocol.sql":      vapeurGeminiProtocol1010,
 	"startup/1010_vapeur_gemini_protocol.down.sql": vapeurGeminiProtocol1010Down,
-	"startup/999e_resellers_table.sql":             resellersTable999e,
-	"startup/999e_resellers_table.down.sql":        resellersTable999eDown,
+	// ★ 1012（L309 轮改号 · 组织层级预留件）：无 down 件（沿 canonical 现状）。
+	"startup/1012_org_hierarchy_support.sql": orgHierarchySupport1012,
+	// ★ 1011（L309 轮补安装器腿）：Casdoor 组织映射表。
+	"startup/1011_casdoor_org_mapping.sql":      casdoorOrgMapping1011,
+	"startup/1011_casdoor_org_mapping.down.sql": casdoorOrgMapping1011Down,
+	// ★ 1004A/1004B（L309 轮补投递腿）：默认组织支持 + 强制组织归属（无 down 件）。
+	"startup/1004A_default_org_support.sql":   defaultOrgSupport1004A,
+	"startup/1004B_enforce_org_not_null.sql":  enforceOrgNotNull1004B,
+	// ★ 999e 的两条 map 条目在 2973 行区（999d 之后、按迁移号排序）——
+	//   此处那两条重复条目已删（duplicate key 编译错，L309 轮去重）。
 	// ★ 2026-11-28 42P01 根残留清理轮代上游收口：1357e62917（W4.3 渠道商车道轮）
 	//   为 492 加了 go:embed 变量与 StartupFiles 条目，但漏了本 map 条目
 	//   （五点同步的第 2 点半缺）⇒ setupSQLDir 物化不出 492 ⇒

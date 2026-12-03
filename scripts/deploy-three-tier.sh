@@ -8,6 +8,19 @@
 
 set -euo pipefail  # 错误时退出，未定义变量报错，管道错误传播
 
+# ★★ L309 轮（2026-12-03）：本脚本在【宿主】上编译 Go ⇒ 子进程会往 Go 的
+# ★★ 构建缓存里写产物 ⇒ 必须指向【专用缓存】（scripts/lib/gocache.sh 约定；
+# ★★ 实测单包 go test ./admin/ 就要 846 MB，见 internal/gocache 包注释）。
+# ★★ 【失败安全】：找不到共享入口 ⇒ 不设 GOCACHE（宁可漏隔离，不设垃圾值）。
+__gocache_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)" || __gocache_dir=""
+while [ -n "$__gocache_dir" ] && [ ! -f "$__gocache_dir/scripts/lib/gocache.sh" ] && [ "$__gocache_dir" != "/" ]; do
+  __gocache_dir="$(dirname "$__gocache_dir")"
+done
+if [ -n "$__gocache_dir" ] && [ -f "$__gocache_dir/scripts/lib/gocache.sh" ]; then
+  . "$__gocache_dir/scripts/lib/gocache.sh"
+  gocache_use script
+fi
+
 # ═════════════════════════════════════════════════════════════
 # 配置区域
 # ═════════════════════════════════════════════════════════════

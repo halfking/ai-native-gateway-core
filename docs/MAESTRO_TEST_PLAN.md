@@ -14,7 +14,7 @@
 **测试环境清单**:
 ```bash
 # 1. 本地开发环境
-- PostgreSQL 数据库（已运行迁移 1005）
+- PostgreSQL 数据库（已运行迁移 1011）
 - Gateway 服务（本地编译）
 - 测试用户数据（native + casdoor）
 
@@ -34,7 +34,7 @@
 **步骤 1: 运行迁移**
 ```bash
 cd /path/to/llm-gateway-go-cursor
-psql -U postgres -d llmgateway_test < sql/migrations/startup/1005_casdoor_org_mapping.sql
+psql -U postgres -d llmgateway_test < sql/migrations/startup/1011_casdoor_org_mapping.sql
 ```
 
 **步骤 2: 创建测试组织**

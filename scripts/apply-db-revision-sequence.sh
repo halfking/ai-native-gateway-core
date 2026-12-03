@@ -3104,6 +3104,20 @@ files=(
   #   ★ 自带 BEGIN/COMMIT ＋ 5s lock_timeout / 10min statement_timeout 守卫；
   #     CREATE TABLE/INDEX IF NOT EXISTS 幂等（重放无害）。
   "$ROOT_DIR/sql/migrations/startup/1011_casdoor_org_mapping.sql"
+  # ★ 1012（2026-12-03 L309 轮改号）：organizations 组织层级支持（parent_org_id）。
+  #   预留设计件（文件头自述⏳待业务确认），原 1005 与上游 1005_user_roles_array
+  #   撞号 ⇒ 顺延 1012（沿 1c787817a 先例）；零环境应用过 ⇒ 改号零重放风险。
+  #   自带 BEGIN/COMMIT ＋ SET LOCAL lock_timeout/statement_timeout 守卫；
+  #   ADD COLUMN IF NOT EXISTS 幂等（重放无害）。
+  "$ROOT_DIR/sql/migrations/startup/1012_org_hierarchy_support.sql"
+  # ★ 1004A/1004B（2026-12-03 L309 轮补投递腿）：默认组织支持 + 强制组织归属。
+  #   09641a5fc 引入（三级钱包扣费配套）但全投递通道未登记 ⇒ 升级库与新装库
+  #   都建不出 is_default 列 ⇒ maas/deduct_three_tier.go 的
+  #   `default_org.is_default = true` JOIN 直接 42P01。幂等 DDL ＋ 自带
+  #   BEGIN/COMMIT ＋ SET LOCAL 锁守卫；无 down 件。1004B（org_id NOT NULL）
+  #   沿文件头自述为「P1 可选」——登记投递腿 ≠ 立即执行。
+  "$ROOT_DIR/sql/migrations/startup/1004A_default_org_support.sql"
+  "$ROOT_DIR/sql/migrations/startup/1004B_enforce_org_not_null.sql"
   # ★ 999e（2026-12-01 W4.3 渠道商门户投递收口轮）：resellers 表
   #   —— 渠道商主体信息（名称/联系邮箱/佣金比例/状态）的持久化表。
   #   ★ 缘起：admin/reseller_handler.go 的 CRUD 读端/写端引用它，而 999e

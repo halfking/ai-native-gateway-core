@@ -1,8 +1,13 @@
 -- ============================================================
--- 迁移 1005: 组织层级支持（parent_org_id）
+-- 迁移 1012: 组织层级支持（parent_org_id）
+-- ★ 2026-12-03 L309 轮改号：原 1005 与上游 1005_user_roles_array 撞号
+--   （09641a5fc 引入时 1c787817a 的改号笔刚过去 2 小时、且该笔自称
+--   「完整交付」连编译都没过 ⇒ 撞号门与 embed 门都没拦住）⇒ 按清单
+--   最高版本顺延改号 1012（沿 1c787817a 同款先例）。零环境应用过
+--   （schema_migrations 无 '1005_org_hierarchy_support' 行）⇒ 改号零重放风险。
 -- 目的：支持多级组织结构（租户 → 组织A → 组织B → 组织C → 用户）
 -- 日期：2026-12-02（预留设计，根据业务需求决定是否实施）
--- 依赖：1003（organizations 表）、1004A（默认组织机制）
+-- 依赖：1003（organizations 表）、1004A（默认组织机制）、1011（通道号顺延基线）
 -- 影响：organizations.parent_org_id（新列）、path（新列）、循环检测触发器
 -- 优先级：P2（未来扩展，非当前必需）
 -- 状态：⏳ 预留（待业务需求确认后实施）
@@ -135,7 +140,7 @@ CREATE TRIGGER trg_check_org_hierarchy
     EXECUTE FUNCTION check_org_hierarchy_cycle();
 
 COMMENT ON FUNCTION check_org_hierarchy_cycle() IS
-  '组织层级循环检测触发器：防止 A→B→C→A 的循环引用；自动计算 hierarchy_level 和 path（migration 1005）';
+  '组织层级循环检测触发器：防止 A→B→C→A 的循环引用；自动计算 hierarchy_level 和 path（migration 1012）';
 
 -- ══════════════════════════════════════════════════════════
 -- 步骤5：添加业务约束（默认组织不能有父组织）
@@ -242,13 +247,13 @@ BEGIN
       );
     
     IF invalid_parents > 0 THEN
-        RAISE WARNING 'Migration 1005: % organizations have invalid parent_org_id', invalid_parents;
+        RAISE WARNING 'Migration 1012: % organizations have invalid parent_org_id', invalid_parents;
     END IF;
     
     -- 检查2：没有循环引用（通过触发器应该已保证）
     -- 这里只是额外验证
     
-    RAISE NOTICE 'Migration 1005 validation complete:';
+    RAISE NOTICE 'Migration 1012 validation complete:';
     RAISE NOTICE '  - Organizations with invalid parent: %', invalid_parents;
     RAISE NOTICE '  - Hierarchy triggers: ACTIVE';
 END $$;
@@ -258,7 +263,7 @@ END $$;
 -- ══════════════════════════════════════════════════════════
 
 INSERT INTO public.schema_migrations (version, description)
-VALUES ('1005', 'organization hierarchy support: parent_org_id + path + hierarchy_level + cycle detection trigger + ancestor/descendant functions (optional future feature)')
+VALUES ('1012', 'organization hierarchy support: parent_org_id + path + hierarchy_level + cycle detection trigger + ancestor/descendant functions (optional future feature)')
 ON CONFLICT (version) DO UPDATE 
 SET description = EXCLUDED.description,
     applied_at = now();

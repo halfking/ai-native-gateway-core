@@ -6,11 +6,13 @@
 # ★ ★ baseline-dependent = ★ 创建迁移【不在安装器清单】⇒ 新装能拥有它只因为基线是 dump
 # ★ ★ new-install-gap    = ★ 创建迁移不可达 ⇒ ★★ 任何新装环境【必然缺】
 # ★ ★ installer-bug      = ★ 创建迁移【可达】、新装却没有 ⇒ ★★ 安装器自己有 bug
-# ★ generated_at=2026-12-02T00:25:57+00:00
-# ★ envs=local,fresh,252,211 fresh_env=fresh manifest=434 package_up=434 rows=1030
+# ★ generated_at=2026-12-03T03:20:30+00:00
+# ★ envs=local,fresh,252,211 fresh_env=fresh manifest=438 package_up=438 rows=1038
 # ★ ★★ census_bundled_at=2026-11-28T17:15:41+00:00 census_env_sha256=local:cc511d308d278a9e0478278edf6c801b5ac869bdb4ba3538498a8e655cc2d43f,fresh:a757d4ebecf74539c05ab04b52a2c945fea7eb1eb7b2f2b3da1f0dc4376261dd,252:2e3b257ce81f0d6bfe644ff75c46f2d29d2e63f1b903807c9944a929c6053151,211:8fefb72f1958652f0938cb84469926411649558a2697e65eb5184db44325c3df
-# ★ counts={"baseline-dependent": 342, "reachable-and-legitimately-retired": 86, "reachable-and-present": 553, "unreachable-and-missing": 49}
+# ★ counts={"baseline-dependent": 342, "reachable-and-legitimately-retired": 93, "reachable-and-present": 553, "reachable-but-missing-in-fresh": 1, "unreachable-and-missing": 49}
 idx_licenses_tenant_created	licenses	999d	999d_tenant_ops_scope.sql	yes	local,fresh,252,211		reachable-and-present	none	
+idx_orgs_is_default	organizations	1004A	1004A_default_org_support.sql	yes			reachable-and-legitimately-retired	none	
+idx_orgs_tenant_default_unique	organizations	1004A	1004A_default_org_support.sql	yes		local,fresh,252,211	reachable-but-missing-in-fresh	installer-bug	
 idx_provider_models_canonical_raw_name	provider_models	395b	395b_dedup_provider_models_and_aliases.sql	no	local,fresh,252,211		baseline-dependent	baseline-dependent	
 idx_releases_tenant_published	releases	999d	999d_tenant_ops_scope.sql	yes	local,fresh,252,211		reachable-and-present	none	
 idx_request_logs_hot_auto_task_ts	request_logs_hot	478p2	478p2_affinity_indexes.sql	no			reachable-and-legitimately-retired	none	
@@ -1040,3 +1042,9 @@ idx_plans_active	billing_plans	1008	1008_billing_system_tables.sql	yes			reachab
 idx_plans_name	billing_plans	1008	1008_billing_system_tables.sql	yes			reachable-and-legitimately-retired	none	
 idx_tenant_packs	booster_packs	1008	1008_billing_system_tables.sql	yes			reachable-and-legitimately-retired	none	
 uq_billing_configs_tenant_user	billing_configs	1008	1008_billing_system_tables.sql	yes			reachable-and-legitimately-retired	none	
+idx_casdoor_org_mapping_lookup	casdoor_org_mapping	1011	1011_casdoor_org_mapping.sql	yes			reachable-and-legitimately-retired	none	
+idx_casdoor_org_mapping_org_code	casdoor_org_mapping	1011	1011_casdoor_org_mapping.sql	yes			reachable-and-legitimately-retired	none	
+idx_casdoor_org_mapping_tenant	casdoor_org_mapping	1011	1011_casdoor_org_mapping.sql	yes			reachable-and-legitimately-retired	none	
+idx_orgs_hierarchy_level	organizations	1012	1012_org_hierarchy_support.sql	yes			reachable-and-legitimately-retired	none	
+idx_orgs_parent_org_id	organizations	1012	1012_org_hierarchy_support.sql	yes			reachable-and-legitimately-retired	none	
+idx_orgs_path	organizations	1012	1012_org_hierarchy_support.sql	yes			reachable-and-legitimately-retired	none	

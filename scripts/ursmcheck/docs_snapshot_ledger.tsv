@@ -1,7 +1,7 @@
 file	snapshot_sha	snapshot_date	refs	anchored_refs	note
 docs/01-requirements/SYSTEM_REQUIREMENTS.md	100e6f83a205dc9269311cb7fa2c0ebdddfd2bc3	2026-10-25	4	0	
 docs/03-design/01-architecture/architecture/API.md	ccc28f2d338e59868d5250943d2ec067e8b5454c	2026-11-25	2	0	
-docs/03-design/01-architecture/architecture/ARCHITECTURE.md	25609f7269373634b3db4d2191532f076827a1d7	2026-11-02	17	0	
+docs/03-design/01-architecture/architecture/ARCHITECTURE.md	ecd920be2b2307fae34b6e8a37c1b7d1b1fde14f	2026-12-03	17	0	
 docs/03-design/01-architecture/architecture/node-probe-mechanism.md	4d8375032080a3a53465eefce479cba529c7a27f	2026-09-08	2	0	
 docs/03-design/01-architecture/architecture/optimization-roadmap.md	49924584c8c55812f811f3fad11d61e5258aa044	2026-08-23	1	0	
 docs/03-design/01-architecture/domains/DOMAIN_REGISTRY.md	ee2bd188b9b2301d81930a0e69f3450de215bb10	2026-08-18	12	0	
@@ -1785,3 +1785,4 @@ docs/架构优化v6/08-dispatch-executor-loop.md	362f2b88db6fc0540afe54c5b2092ca
 docs/架构优化v6/09-ir-class-journal-decoupling.md	362f2b88db6fc0540afe54c5b2092cab4b21f18a	2026-08-27	9	0	
 docs/架构优化v6/10-dual-backend-queue.md	362f2b88db6fc0540afe54c5b2092cab4b21f18a	2026-08-27	3	0	
 docs/测试/01-selfcheck-timely-recovery/cases.md	978a50d17bb7e92d29b98ce126df8ea2ce7e8a77	2026-09-09	2	0	
+docs/implementation/THREE_TIER_INTEGRATION_GUIDE.md	7a2e0c0eb77b6d0652512a19c55bf2a6da427719	2026-12-03	3	0	

@@ -155,7 +155,7 @@ END $$;
 -- ══════════════════════════════════════════════════════════
 
 INSERT INTO public.schema_migrations (version, description)
-VALUES ('1004A', 'default organization support: is_default flag + auto-create default org per tenant + auto-assign users + org wallets (three-tier quota integrity P0)')
+VALUES ('1004A_default_org_support', 'default organization support: is_default flag + auto-create default org per tenant + auto-assign users + org wallets (three-tier quota integrity P0)')
 ON CONFLICT (version) DO UPDATE 
 SET description = EXCLUDED.description,
     applied_at = now();

@@ -64,7 +64,10 @@ var lockTakingDDL = regexp.MustCompile(
 // 于是静默漏掉全部带后缀的迁移（实测 542 个可执行文件里漏掉 12 个）。
 // ★ 漏掉的形态恰好是「`871b_xxx.sql` 这类新迁移会整条绕过本门」——
 // 这是**假绿**：门看起来在工作，实际留着一个洞。字母后缀不能当噪声。
-var migrationVersionRE = regexp.MustCompile(`^([0-9]+[a-z]?[0-9]*)_`)
+// 2026-12-03 L309 轮修正：字母后缀**不区分大小写**（`[a-zA-Z]`）——
+// 09641a5fc 引入的 `1004A_` / `1004B_`（大写后缀）曾整条绕过本门
+// （枚举完整性臂 706 vs 704 的 2 条差就是它们）。
+var migrationVersionRE = regexp.MustCompile(`^([0-9]+[a-zA-Z]?[0-9]*)_`)
 
 // migrationLeadingDigitsRE 单独取迁移号的**前导数字**。
 //

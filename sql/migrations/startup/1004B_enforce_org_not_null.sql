@@ -139,7 +139,7 @@ END $$;
 -- ══════════════════════════════════════════════════════════
 
 INSERT INTO public.schema_migrations (version, description)
-VALUES ('1004B', 'enforce users.org_id NOT NULL constraint (three-tier integrity strong guarantee) + auto-assign trigger')
+VALUES ('1004B_enforce_org_not_null', 'enforce users.org_id NOT NULL constraint (three-tier integrity strong guarantee) + auto-assign trigger')
 ON CONFLICT (version) DO UPDATE 
 SET description = EXCLUDED.description,
     applied_at = now();
