@@ -3,6 +3,18 @@
 // settings.ts — SettingsView 文案。命名空間：category / list / detail / editor / docs / errors。
 // 技術欄位名（JSON / RPM / TPM / WebSocket 等）保持不譯。
 export default {
+  systemCategory: {
+    general: '一般',
+    storage: '儲存',
+    bootstrap: '引導設定',
+    network: '網路',
+    security: '安全',
+    observability: '可觀測性',
+    dispatch: '排程',
+    compression: '壓縮',
+    rate: '速率限制',
+    session: '工作階段',
+  },
   envVars: {
     category: {
       infrastructure: '基礎設施',
