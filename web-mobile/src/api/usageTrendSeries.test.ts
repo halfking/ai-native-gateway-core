@@ -1139,7 +1139,7 @@ describe('trend-models 上限与收敛', () => {
 
 describe('hint 本地推导', () => {
   it('view 为空时是固定文案', () => {
-    // admin/dashboard_degrade.go:84
+    // admin/dashboard_degrade.go:84 `view`
     expect(trendHintLocal(null)).toBe('数据视图尚未初始化，请先执行数据聚合迁移')
   })
 

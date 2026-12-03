@@ -50,7 +50,7 @@ import type {
  *      这是本仓第一次出现「载荷形状开放」的端点。
  *   ② ★★★★★ **`detail` 键永远不出现**（:108 delete 掉了）。
  *   ③ ★★★★★ **`action` 是开放字符串**：后端只判 `!= ""`，不校验枚举
- *      （request_actions.go:90-92）⇒ 解包器绝不能校验枚举。
+ *      （request_actions.go:90-92 `Action`）⇒ 解包器绝不能校验枚举。
  *   ④ ★★★★ **`count` 是去重后的条数**（按 seq 去重，:65-68），不是分页元信息。
  *   ⑤ ★★★★ **短期回放不是历史**：LRange 扫整个 LTRIM 5000 的队列。
  *   ⑥ ★★★★ **失败编码有 502**（Redis 读失败），本仓少见的网关错误码。
@@ -154,7 +154,7 @@ function actionsOk(
 
 describe('常量对齐后端字面量', () => {
   it('Redis 键名是 llmgw:live:actions', () => {
-    // internal/liveactions/liveactions.go:115
+    // internal/liveactions/liveactions.go:115 `ActionUpstreamRequest`
     expect(LIVE_ACTIONS_REDIS_KEY).toBe('llmgw:live:actions')
   })
 

@@ -123,7 +123,7 @@ import { req, type RequestOptions } from './client'
  * (10) ★★★★ **`ORDER BY created_at DESC LIMIT 50`，且无 tiebreak** ⇒ 同秒行顺序未定义
  *     ⇒ ★★ 与批 88 的 items 排序同族：**只能断言「非升序」，不能断言「严格降序」**。
  *     ⇒ `limit` 是写死的 50（`admin/settings.go:321`），`ListAudit` 另有 `limit<1||>500 ⇒ 50`
- *     的钳制（`settings/audit.go:54-56`）—— 两者一致，所以永远取不到别的值。
+ *     的钳制（`settings/audit.go:54-56 `limit``）—— 两者一致，所以永远取不到别的值。
  *
  * (11) ★★★★★ **单键端点的 `spec` 是 **PascalCase**，而列表项是 snake_case** ——
  *     `Spec` 结构体**一个 json tag 都没有**（`settings/spec.go:92-116`）
@@ -175,7 +175,7 @@ export const SETTINGS_UNKNOWN_SETTING_PREFIX = 'unknown setting '
 export const SETTINGS_HISTORY_LIMIT = 50
 /** `settings/audit.go:72` / `:83` 的硬编码窗口（天）。见 (6)。 */
 export const SETTINGS_HISTORY_WINDOW_DAYS = 7
-/** `settings/audit.go:54-56` 的钳制下界/上界（外加默认 50）。 */
+/** `settings/audit.go:54-56 `limit`` 的钳制下界/上界（外加默认 50）。 */
 export const SETTINGS_AUDIT_LIMIT_MIN = 1
 export const SETTINGS_AUDIT_LIMIT_MAX = 500
 

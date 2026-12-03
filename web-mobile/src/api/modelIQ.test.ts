@@ -856,7 +856,7 @@ describe('常量取值', () => {
     expect([...MODEL_IQ_CANONICAL_STATUS_DOMAIN]).toEqual(['active', 'disabled', 'deprecated', 'hidden'])
   })
 
-  it('★ MODEL_IQ_HISTORY_DEFAULT_LIMIT === model_iq.go:155 的 50', () => {
+  it('★ MODEL_IQ_HISTORY_DEFAULT_LIMIT === model_iq.go:155 `limit` 的 50', () => {
     expect(MODEL_IQ_HISTORY_DEFAULT_LIMIT).toBe(50)
   })
 

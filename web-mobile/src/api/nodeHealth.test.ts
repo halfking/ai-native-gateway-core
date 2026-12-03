@@ -203,7 +203,7 @@ describe('nodeHealth · buildSince', () => {
     expect(buildSince(NODE_HEALTH_MAX_SINCE_HOURS + 1)).toBe('7d')
   })
 
-  it('★ 事件上限常量是 200（node_health.go:22）', () => {
+  it('★ 事件上限常量是 200（node_health.go:22 `nodeHealthTimelineCap`）', () => {
     expect(NODE_HEALTH_EVENT_CAP).toBe(200)
   })
 })

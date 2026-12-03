@@ -240,7 +240,7 @@ describe('修正统计 · 常量', () => {
     expect(CORRECTION_STATS_DEFAULT_SINCE_DAYS).toBe(30)
   })
 
-  it('缺省 recent_limit 是 100（taskprofile/handler.go:263）', () => {
+  it('缺省 recent_limit 是 100（taskprofile/handler.go:263 `limit`）', () => {
     expect(CORRECTION_STATS_DEFAULT_RECENT_LIMIT).toBe(100)
   })
 

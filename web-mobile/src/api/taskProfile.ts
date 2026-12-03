@@ -153,7 +153,7 @@ export const CORRECTION_STAT_KEYS = ['task_type', 'total', 'agrees', 'corrected'
 /** ★★ (10) 三档 tier（`taskprofile/types.go:24-26`）。 */
 export const TASK_PROFILE_TIERS = ['tier-a', 'tier-b', 'tier-c'] as const
 
-/** ★★ (9) 升级阈值，抄自 `taskprofile/suggest.go:20 :22 :24`。 */
+/** ★★ (9) 升级阈值，抄自 `taskprofile/suggest.go:20 `correctionEscalationRate` :22 :24`。 */
 export const TASK_PROFILE_CORRECTION_ESCALATION_RATE = 0.3
 export const TASK_PROFILE_CORRECTION_MIN_SAMPLES = 5
 export const TASK_PROFILE_ESCALATION_MIN_CONFIDENCE_BUMP = 0.05
