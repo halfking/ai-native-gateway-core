@@ -201,3 +201,99 @@ export function switchAuthMode(body: { mode: 'native' | 'casdoor'; confirm_token
     note: string
   }>('POST', '/api/admin/auth-config/switch', body)
 }
+
+// 2026-12-03: 统一系统设置管理 API
+
+export interface SystemSetting {
+  key: string
+  value: any
+  source: 'env' | 'database' | 'config'
+  editable: boolean
+  description: string
+  type: 'string' | 'int' | 'bool' | 'path' | 'enum'
+  default_value?: any
+  required: boolean
+  restart_needed: boolean
+  enum_values?: string[]
+}
+
+export interface SystemSettingsResponse {
+  settings: Record<string, SystemSetting>
+  collected_at: string
+}
+
+export interface ValidationResult {
+  valid: boolean
+  message: string
+  details?: Record<string, any>
+}
+
+export interface FileSystemItem {
+  name: string
+  type: 'file' | 'dir'
+  size: number
+  mod_time: number
+  writable: boolean
+}
+
+export interface DiskSpaceInfo {
+  total: number
+  used: number
+  available: number
+  used_percent: number
+}
+
+export interface FileSystemBrowseResponse {
+  current_path: string
+  parent_path: string
+  items: FileSystemItem[]
+  disk_space: DiskSpaceInfo
+  writable: boolean
+}
+
+/**
+ * 获取所有系统设置
+ */
+export function getSystemSettings() {
+  return req<SystemSettingsResponse>('GET', '/api/admin/settings/all')
+}
+
+/**
+ * 验证配置项
+ */
+export function validateSetting(setting: string, config: Record<string, any>) {
+  return req<ValidationResult>('POST', '/api/admin/settings/validate', {
+    setting,
+    config
+  })
+}
+
+/**
+ * 更新配置项
+ */
+export function updateSetting(key: string, value: any) {
+  return req<{ success: boolean; message: string; key: string; value: any }>(
+    'PUT',
+    `/api/admin/settings/${key}`,
+    { value }
+  )
+}
+
+/**
+ * 浏览文件系统
+ */
+export function browseFileSystem(path: string) {
+  const qs = new URLSearchParams({ path })
+  return req<FileSystemBrowseResponse>('GET', `/api/admin/fs/browse?${qs}`)
+}
+
+/**
+ * 创建目录
+ */
+export function createDirectory(path: string, recursive: boolean = false) {
+  return req<{ success: boolean; message: string; path: string }>(
+    'POST',
+    '/api/admin/fs/mkdir',
+    { path, recursive }
+  )
+}
