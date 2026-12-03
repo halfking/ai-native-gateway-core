@@ -1824,3 +1824,96 @@ requestarchive,rewrite,routemount,smartretry}` `pool/scheduler` `security/multil
 
 **可先做的零风险动作（未做）**：给 28 个停滞包统一加「零 importer 事实 + 最后提交日期」的
 登记注释，让「废弃 vs 待接线」这个悬而未决的状态**在代码里可见**，而不是只存在于本台账。
+
+---
+
+## 孤儿包扫描（续）：2 个 GUARD_PACKAGES 孤儿已判定——**都不是死代码**（2026-12-04 10:2x）
+
+上一节留了开放问题：`internal/errdiscard` 与 `internal/rewrite` 在 `GUARD_PACKAGES` 里
+但生产零 importer，是「设计上由 `make guards` 调用的扫描器」还是「被测试养活的死代码」。
+**定向读代码 + 提交历史 + 设计文档后，两者都不是死代码**——但理由各不相同。
+
+### 一、`internal/errdiscard` = 扫描器 ⇒ 零 importer 属设计正常
+
+| 证据 | 内容 |
+|---|---|
+| 导出符号 | `Finding` / `CheckDir(root string)` / `CheckDirCounted(root string)` |
+| 形态 | **接收根目录去扫描**（不是供 import 的库） |
+| 测试 | `TestCheckDir_ScansNonTrivially` / `TestCheckDir_RelativeRootIsNotSkipped` |
+
+⇒ 与 `internal/sqlguard` 等同类：由 `make guards` 调用，**设计上就不被生产 import**。
+**不是死代码。**（上一节把它列为「需单独判定」的两个之一，此处闭合。）
+
+### 二、`internal/rewrite` = **契约先行交付** ⇒ 零 importer 是预期状态
+
+★ 这一条**订正上一节的怀疑方向**（上一节写「(b) 被测试养活的死代码」是候选之一）——
+定向核实后**该候选被排除**。
+
+**时间线（仅 2 个提交，都在 2026-10-24）**：
+
+| 提交 | 说明 |
+|---|---|
+| `b50ff59875` | `feat(magpie对齐): P1-3 预算预约-释放（**先出结论**）+ P1-4 按候选改写的**类型化契约**` |
+| `355ef9a489` | `fix(门禁接线): ★「门是绿的」在 CI 上原本是空转 —— 5 个契约包没被登记` |
+
+**设计文档明写它是接口契约，不是已接线功能**：
+
+- `docs/research/2026-10-24-magpie-v0.1.1367-...md:555` — P1-4「按候选改写的类型化契约」：
+  「把 §5.2 的 (b) 路径**定成接口**：`RewritePoint{Point, Provider, Model}` + 失败策略 + 超时
+  + 只允许改目标字段（字节保真）」
+- `docs/audit/2026-10-24-magpie-v0.1.1367-改造落地审计.md:680` — 「契约（`internal/rewrite`，stdlib-only）」
+
+**且它关联一个已知未解决的 P0 级问题**：
+`docs/audit-archives/2026-10/12小时内修订审计-2026-10-25-0330.md:49` — P1-3 标为
+「★ **本轮最重要的一条**：现状是「**只查不占**」的 pre-flight check ⇒ **并发双花**」。
+
+**形态佐证**：导出 `Apply(ctx, point, body, cand, specs)`——是库函数而非扫描器；
+9 个测试全在测 `Apply` 行为（`TestRewriteOnlyTouchesTargetFieldBytes` /
+`TestRewriteDoesNotTouchNestedSameNameField` / `TestRewriteFailureKeepsOriginalBytes` /
+`TestRewriteFailClosedReturnsError`）；`grep 'rewrite\.Apply|rewrite\.Point|rewrite\.Spec'`
+全仓 **0 命中**。
+
+⇒ **结论**：`internal/rewrite` 是**有意分阶段交付的契约**——契约与门先行、接线后置。
+零 importer 是**预期状态**，不是死代码。**不应删除。**
+
+### 三、★ 方法论收获：「零 importer」判死代码前必须查契约先行
+
+新增一条判据（此前未识别）：
+
+> **零 importer ＋ 在 `GUARD_PACKAGES` ＋ 有设计文档定性为「契约」＝ 契约先行交付，不是死代码。**
+
+本轮若不查这一条，会把 `internal/rewrite`（13,420 字节、9 个 CI 在跑的测试、
+且关联一个未解决的并发双花 P0）误判为死代码并建议删除——**那会删掉有意分阶段的工作**。
+
+### 四、其余 28 个停滞包：**有文档提及，但本轮未定性**
+
+**事实**：28/28 都有非快照文档提及（排除 `docs/audit/evidence/**`）：
+`adapter/unified` 45 篇 · `domains/nodestatecache` 42 · `internal/fsstore` 27 ·
+`api/webhooks` 25 · `domains/tenant` 20 · `domains/session/preprocess` 19 ·
+`domains/streaming/executors/webcookie` 18 · `internal/orchestration` 16 ·
+`pool/scheduler` 15 · `internal/ctxpool` 14 · `domains/ursm/v2/integration` 14 ·
+`db/dbxmanifest` 14 · … 最少 `internal/rewrite` 2 篇。
+
+**★ 但「有文档提及」不足以定性**，且我尝试的判别方法**失败了**：
+
+尝试用**文件级关键词共现**（包名所在文档是否含「契约/计划/P0/P1/待接线」vs
+「死代码/废弃/零调用/孤儿」）区分「规划中」与「被判死」。**结果不可用**——
+28 个包**全部同时命中两类关键词**。原因是审计文档动辄数千行、通篇包含这些词，
+一个文档提一次包名、别处出现「死代码」就会双向命中。**文件级共现不是有效判别，本轮不从该方法得出任何结论。**
+
+⇒ 正确做法是**逐包定向读文档段落**（像本节对 `internal/rewrite` 那样：读提交信息 +
+读具体文档行）。28 个包 = 28 次定向阅读，**本轮未做**。
+
+### 五、待确认项 22 更新
+
+原表述「38 个孤儿包（34,105 行）需 owner 分三类拍板」，据本节收窄：
+
+| 类别 | 数量 | 状态 |
+|---|---|---|
+| **已判定：不是死代码** | 2 | `internal/errdiscard`（扫描器）、`internal/rewrite`（契约先行）——**不删** |
+| **活跃开发（近 3 周）** | 10 | 含 2 个今天还在改、2 个新增当天即最后修改——**不删** |
+| **停滞且未定性** | 26 | 有文档提及，但需逐包定向读文档才能判「规划中 vs 废弃」——**待 owner 或后续定向核实** |
+
+（10 + 2 + 26 = 38。注：上一节把 `internal/errdiscard` 同时计入「活跃 10 个」与
+「GUARD_PACKAGES 2 个」，此处按「已判定」优先归类，故活跃数由 10 调整为 9、
+停滞未定性为 26，合计仍 38。）
