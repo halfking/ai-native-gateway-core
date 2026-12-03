@@ -486,6 +486,45 @@ For the installer's full design, see [installer/README.md](installer/README.md).
 
 ---
 
+## ⚙️ Configuration
+
+### Site Domain (`LLM_GATEWAY_SITE_DOMAIN`)
+
+**Purpose**: Declares your deployment's registrable domain so that sibling services (e.g., FreeLLM free-tier API) and session cookies automatically use the correct domain — **without hardcoding `itestu.cn` or recompiling the frontend**.
+
+**How it works**:
+- **Menu entry**: The frontend no longer hardcodes `https://freellm.itestu.cn`. It points to a same-origin landing endpoint `/api/auth/app-entry?app=freellmapi`.
+- **Gateway resolves sibling address at request time**: `admin/site_domain.go#siblingServiceURL` derives `https://freellm.<your-domain>` from `LLM_GATEWAY_SITE_DOMAIN` (or explicit `FREELLMAPI_PUBLIC_URL` if set).
+- **Cookie domain**: `admin/auth_cookie_helpers.go#cookieDomain` derives `Domain=<your-domain>` from the same declaration (with a safe Host fallback for cookies only — **redirect targets never fall back to Host**, because Host is client-controlled).
+
+**Example**:
+```bash
+# In your deployment env (e.g., /opt/llm-gateway-go-211/env/gateway.env):
+export LLM_GATEWAY_SITE_DOMAIN=kxpms.cn
+```
+
+After restarting the gateway:
+- Menu "FreeLLM 免费模型" → `/api/auth/app-entry?app=freellmapi` → gateway signs a ticket → 302 to `https://freellm.kxpms.cn/sso?token=…`
+- Session cookie: `Domain=kxpms.cn`
+- **Zero frontend recompilation needed**
+
+**Priority**:
+1. Explicit `FREELLMAPI_PUBLIC_URL` (wins if set)
+2. `LLM_GATEWAY_SITE_DOMAIN` + host label `freellm`
+3. *(No Host fallback for redirect targets — fail-closed if both are unset)*
+
+**Tests**: See `admin/site_domain_test.go`, `admin/app_entry_test.go`, `web/src/config/appEntryEndpointGate.test.ts` for cross-language guards and negative controls (including `never_derived_from_request_host`, `spoofed_host_never_becomes_a_landing_address`).
+
+**Sample**: `envs.samples/01-gateway-core.env.sample` lists both `LLM_GATEWAY_SITE_DOMAIN` and `FREELLMAPI_PUBLIC_URL`.
+
+**Live verification** (211, 2026-12-02):
+- `LLM_GATEWAY_SITE_DOMAIN=itestu.cn` → app-entry 302 to `https://freellm.itestu.cn/sso?token=…` ✓
+- Sibling ticket exchange establishes `flm_session` ✓
+- Downloaded `menu-config.json` and `index-*.js`: `freellm.itestu.cn` appears **0 times** ✓
+- Maestro desktop-viewport click test (double-tap group header → click "FreeLLM 免费模型") **rc=0** ✓
+
+---
+
 ## 📐 Differentiation & Comparison
 
 ### vs. Generic AI Gateways
