@@ -172,7 +172,7 @@ import pathlib, sys
 p = pathlib.Path(sys.argv[1]); s = p.read_text(encoding="utf-8")
 a_old = 'if ! lock_acquire_remote _dd_target_ssh "$DD_TARGET" "$DD_TARGET_LOCK_PATH"; then'
 a_new = 'if false; then  # MUTATION: 目标机侧锁被摘掉（父进程侧）'
-b_old = 'if [[ "$MODE" == "deploy" && "${DD_TARGET_LOCK_HELD:-0}" != "1" && "${DD_TARGET_LOCK_SKIP:-0}" != "1" ]]; then'
+b_old = 'if [[ "$DD_LOCK_SLOT_MUTATION" == "1" ]] || \\\n   [[ "$MODE" == "deploy" && "${DD_TARGET_LOCK_HELD:-0}" != "1" && "${DD_TARGET_LOCK_SKIP:-0}" != "1" ]]; then'
 b_new = 'if false; then  # MUTATION: 目标机侧锁被摘掉（目标机直跑侧）'
 assert s.count(a_old) == 1, "anchor A count=%d" % s.count(a_old)
 assert s.count(b_old) == 1, "anchor B count=%d" % s.count(b_old)
