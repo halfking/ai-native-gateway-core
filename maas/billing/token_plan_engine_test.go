@@ -630,3 +630,110 @@ func (failingQuotaManager) ResetQuota(ctx context.Context, tenantID string, peri
 func (failingQuotaManager) GetRemainingQuota(ctx context.Context, tenantID string, period TimePeriod) (int64, error) {
 	return 0, nil
 }
+
+// TestTokenPlanEngine_MergeArmTriggerCondition_C10b 钉住合并臂触发条件的【双向】
+// 语义（L309 修正轮终审，2026-12-03）。
+//
+// 触发条件 `本批 ⊆ 周期 且 本批 > 累计` 的两条腿各自承重：
+//
+//	① 「本批 > 累计」腿：区分【本批没进累计】（合并救场）与【累计已含本批】
+//	   （月底批结算形态，合并 = 重复计 + 假超额 ⇒ booster stop 模式误阻断）。
+//	② 「本批 ⊆ 周期」腿：跨月批不合并（累计读的是月键，跨窗合并没有意义）。
+//
+// 已知精度局限（有意保留，预判保守方向）：预检请求粒度 + 并发窗口下，
+// 累计含其它请求记账、本批没进累计且 本批 ≤ 累计 ⇒ 不合并 ⇒ 预判漏计单批。
+// 预检是【超额预判】不是最终账单（完成侧 RecordUsage 按实际用量记账）⇒
+// 漏计只让预判晚一个批次触发，无资金损失。不要「修」成恒合并——
+// 那会把 RealWorldScenario 的批结算形态翻倍（L309 实测 +720 元假超额）。
+func TestTokenPlanEngine_MergeArmTriggerCondition_C10b(t *testing.T) {
+	ctx := context.Background()
+	newEngine := func(qm QuotaManager) *TokenPlanEngine {
+		// 月配额 100 万、超额 0.015 分/token、基础月费 1000 元
+		return NewTokenPlanEngine(1, "Plan", 1000000, 100000, 0.015, "CNY", qm)
+	}
+	month := func(y int, m time.Month) TimePeriod {
+		start := time.Date(y, m, 1, 0, 0, 0, 0, time.UTC)
+		return TimePeriod{Start: start, End: start.AddDate(0, 1, 0).Add(-time.Second)}
+	}
+
+	t.Run("batch-settlement form must NOT double-count", func(t *testing.T) {
+		// 月底批结算：累计 60 万已含本批（本批 == 累计）⇒ 不合并 ⇒ 无假超额。
+		qm := NewInMemoryQuotaManager()
+		qm.RecordUsage(ctx, "tenant_c10b_a", 600000)
+		engine := newEngine(qm)
+		nov := month(2026, time.November)
+		r, err := engine.Calculate(ctx, &Consumption{
+			TenantID:       "tenant_c10b_a",
+			PeriodStart:    nov.Start,
+			PeriodEnd:      nov.End,
+			CreditsCharged: 600000,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, int64(600000), r.Metadata["total_used"],
+			"累计已含本批 ⇒ 合并 = 重复计（RealWorld 同型）")
+		assert.Equal(t, int64(0), r.Metadata["overage_amount"])
+	})
+
+	t.Run("unrecorded batch larger than cycle total must merge", func(t *testing.T) {
+		// 窗口错位：累计 30 万（其它批次记账）、本批 50 万没进累计 ⇒
+		// 本批 > 累计 ⇒ 合并 ⇒ totalUsed = 80 万。
+		// 键错位隔离：InMemory 的 RecordUsage 按当前真实月键写 ⇒
+		// 本批窗口取「本月内」让 GetUsage 与记账键对齐。
+		qm := NewInMemoryQuotaManager()
+		qm.RecordUsage(ctx, "tenant_c10b_b", 300000)
+		engine := newEngine(qm)
+		r, err := engine.Calculate(ctx, &Consumption{
+			TenantID:       "tenant_c10b_b",
+			PeriodStart:    time.Now().AddDate(0, 0, -1), // 本月内
+			PeriodEnd:      time.Now(),
+			CreditsCharged: 500000,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, int64(800000), r.Metadata["total_used"],
+			"本批 > 累计 ⇒ 累计没含本批 ⇒ 必须合并（L308 修复承重）")
+	})
+
+	t.Run("cross-month batch must not merge", func(t *testing.T) {
+		// 跨月批：本批窗口 ⊄ 月键窗口 ⇒ 不合并（腿②）。
+		// 本批窗口横跨 11-15 ~ 12-15；billCycle 按 PeriodStart 建 = 11 月键。
+		// 断言的要点是【没合并】（totalUsed = 周期键读数，不含本批 90 万）。
+		qm := NewInMemoryQuotaManager()
+		engine := newEngine(qm)
+		nov := month(2026, time.November)
+		r, err := engine.Calculate(ctx, &Consumption{
+			TenantID:       "tenant_c10b_c",
+			PeriodStart:    time.Date(2026, time.November, 15, 0, 0, 0, 0, time.UTC),
+			PeriodEnd:      time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC),
+			CreditsCharged: 900000, // 本批 > 累计，但跨窗 ⇒ 不合并
+		})
+		require.NoError(t, err)
+		cycleUsed := int64(0)
+		if u, guErr := qm.GetUsage(ctx, "tenant_c10b_c", nov); guErr == nil && u != nil {
+			cycleUsed = u.UsedQuota
+		}
+		assert.Equal(t, cycleUsed, r.Metadata["total_used"],
+			"跨月批 ⊄ 月键周期 ⇒ 不合并（腿②）⇒ totalUsed = 周期键读数、不含本批")
+		assert.NotEqual(t, cycleUsed+900000, r.Metadata["total_used"],
+			"跨窗批绝不允许被合并进月键累计")
+	})
+
+	t.Run("concurrent-window undercount is the documented conservative limit", func(t *testing.T) {
+		// 场景 3（已知精度局限，固化成断言防无意识改条件）：
+		// 累计 50 万（并发请求已记账）、本批 10 万没进累计且 本批 ≤ 累计
+		// ⇒ 不合并 ⇒ 预判 totalUsed = 50 万（漏本批 10 万）。
+		// 这是【保守方向】：预判晚一个批次触发，无资金损失。
+		qm := NewInMemoryQuotaManager()
+		qm.RecordUsage(ctx, "tenant_c10b_d", 500000)
+		engine := newEngine(qm)
+		now := time.Now()
+		r, err := engine.Calculate(ctx, &Consumption{
+			TenantID:       "tenant_c10b_d",
+			PeriodStart:    now.Add(-time.Minute),
+			PeriodEnd:      now,
+			CreditsCharged: 100000,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, int64(500000), r.Metadata["total_used"],
+			"本批 ≤ 累计 ⇒ 不合并（预判保守方向，勿改恒合并——见测试头注释）")
+	})
+}

@@ -9683,6 +9683,21 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 }
 
 //-----------------------------------------------------------------------------
+// insertRateLimitedPlaceholder ensures _request_logs_hot has a row before the
+// rate-limit UPDATE writes its terminal fields. Used by the rate-limit
+// early-return path (captureAndEmitRateLimited) which bypasses
+// recordInitialRequestLog. Idempotent: INSERT … ON CONFLICT (request_id)
+// DO UPDATE means a subsequent UPDATE still lands on the same row.
+//
+// 2026-08-26: introduced to plug the kimi-k3 / RPM queue blind spot —
+// when the queue budget was exceeded the request returned 429/200 bytes
+// but never landed in _request_logs_hot (only WAL + Redis trace did),
+// producing "request log row not found, retaining Redis trace" warnings
+// at FlushToPG. Mirrors the seed surface of recordInitialRequestLog
+// without pulling in its 14-arg signature.
+//
+// 2026-12-03（L309 轮 F-06）: 说明注释从 health_handler.go 尾部归位到本函数
+// 定义处（467d2bd65 搬移 HealthHandler 时注释被误带进新文件、与实现分离）。
 func (h *ChatHandler) insertRateLimitedPlaceholder(logCtx *RequestLogContext) {
 	if logCtx == nil || logCtx.IsLogged() {
 		return

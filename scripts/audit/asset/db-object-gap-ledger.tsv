@@ -5,7 +5,7 @@
 # ★   ★★ retired-by-column-drop = ★ 索引的键列在本环境已被 DROP COLUMN 删掉
 # ★   ★★ ⇒ PG 自动删掉了那个索引 ⇒ ⇒ 它【不是】缺口（★ 假缺口的第三种来源）
 # ★ verdict：complete | gap　　severity：none | prod-full-gap | prod-partial-gap | local-only-gap | fresh-only-gap | new-install-gap
-# ★ generated_at=2026-12-03T02:39:27+00:00
+# ★ generated_at=2026-12-03T05:05:02+00:00
 # ★ expected=1038 envs=local,fresh,252,211 gaps_by_env={"211": 42, "252": 42, "fresh": 50, "local": 50} production_gaps=42
 999d	idx_licenses_tenant_created	licenses	present	present	present	present	complete	none
 1004A	idx_orgs_is_default	organizations	retired-by-column-drop	retired-by-column-drop	retired-by-column-drop	retired-by-column-drop	complete	none
@@ -22,8 +22,8 @@
 983b	idx_request_metrics_raw_model	request_metrics	present	present	present	present	complete	none
 983j	idx_request_metrics_refresh_pending_age	request_metrics_refresh_pending	present	present	present	present	complete	none
 983j	idx_request_metrics_refresh_pending_time	request_metrics_refresh_pending	present	present	present	present	complete	none
-999e	idx_resellers_created_at	resellers	retired	retired	retired	retired	complete	none
-999e	idx_resellers_status	resellers	retired	retired	retired	retired	complete	none
+999e	idx_resellers_created_at	resellers	retired	retired	retired	present	complete	none
+999e	idx_resellers_status	resellers	retired	retired	retired	present	complete	none
 0	idx_request_logs_session	request_logs	retired	retired	retired	retired	complete	none
 1	idx_users_tenant	users	present	present	present	present	complete	none
 1	idx_users_username	users	present	present	present	present	complete	none
@@ -1029,19 +1029,19 @@
 1004	idx_omp_org_active	org_model_policies	present	present	present	present	complete	none
 1004	idx_ump_canonical	user_model_policies	present	present	present	present	complete	none
 1004	idx_ump_user_active	user_model_policies	present	present	present	present	complete	none
-1008	idx_billing_config	api_key_billing_map	retired	retired	retired	retired	complete	none
-1008	idx_billing_configs_mode	billing_configs	retired	retired	retired	retired	complete	none
-1008	idx_billing_configs_preload	billing_configs	retired	retired	retired	retired	complete	none
-1008	idx_billing_configs_tenant	billing_configs	retired	retired	retired	retired	complete	none
-1008	idx_hot_keys	api_key_billing_map	retired	retired	retired	retired	complete	none
-1008	idx_packs_expires	booster_packs	retired	retired	retired	retired	complete	none
-1008	idx_plans_active	billing_plans	retired	retired	retired	retired	complete	none
-1008	idx_plans_name	billing_plans	retired	retired	retired	retired	complete	none
-1008	idx_tenant_packs	booster_packs	retired	retired	retired	retired	complete	none
-1008	uq_billing_configs_tenant_user	billing_configs	retired	retired	retired	retired	complete	none
-1011	idx_casdoor_org_mapping_lookup	casdoor_org_mapping	retired	retired	retired	retired	complete	none
-1011	idx_casdoor_org_mapping_org_code	casdoor_org_mapping	retired	retired	retired	retired	complete	none
-1011	idx_casdoor_org_mapping_tenant	casdoor_org_mapping	retired	retired	retired	retired	complete	none
+1008	idx_billing_config	api_key_billing_map	retired	retired	retired	present	complete	none
+1008	idx_billing_configs_mode	billing_configs	retired	retired	retired	present	complete	none
+1008	idx_billing_configs_preload	billing_configs	retired	retired	retired	present	complete	none
+1008	idx_billing_configs_tenant	billing_configs	retired	retired	retired	present	complete	none
+1008	idx_hot_keys	api_key_billing_map	retired	retired	retired	present	complete	none
+1008	idx_packs_expires	booster_packs	retired	retired	retired	present	complete	none
+1008	idx_plans_active	billing_plans	retired	retired	retired	present	complete	none
+1008	idx_plans_name	billing_plans	retired	retired	retired	present	complete	none
+1008	idx_tenant_packs	booster_packs	retired	retired	retired	present	complete	none
+1008	uq_billing_configs_tenant_user	billing_configs	retired	retired	retired	present	complete	none
+1011	idx_casdoor_org_mapping_lookup	casdoor_org_mapping	retired	retired	retired	present	complete	none
+1011	idx_casdoor_org_mapping_org_code	casdoor_org_mapping	retired	retired	retired	present	complete	none
+1011	idx_casdoor_org_mapping_tenant	casdoor_org_mapping	retired	retired	retired	present	complete	none
 1012	idx_orgs_hierarchy_level	organizations	retired-by-column-drop	retired-by-column-drop	retired-by-column-drop	retired-by-column-drop	complete	none
 1012	idx_orgs_parent_org_id	organizations	retired-by-column-drop	retired-by-column-drop	retired-by-column-drop	retired-by-column-drop	complete	none
 1012	idx_orgs_path	organizations	retired-by-column-drop	retired-by-column-drop	retired-by-column-drop	retired-by-column-drop	complete	none
