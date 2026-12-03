@@ -94,8 +94,11 @@ const selectedWallet = computed(() => selectedUser.value?.wallet ?? null)
 const walletDirty = computed(() => {
   const w = selectedWallet.value
   if (!w) return false
-  const balance = walletForm.value.balance.trim()
-  const limit = walletForm.value.limit.trim()
+  // v-model on <input> 会随输入事件把值写成 string | number（历史 type=number 下
+  // 恒为 number ⇒ .trim() 抛 TypeError ⇒ 渲染期异常拆掉整棵路由组件树，2026-12-03）。
+  // 统一按字符串读：非字符串先 String() 归一。
+  const balance = String(walletForm.value.balance ?? '').trim()
+  const limit = String(walletForm.value.limit ?? '').trim()
   return (balance !== '' && Number(balance) !== w.balance_credits)
     || (limit !== '' && (limit === 'none' ? w.credit_limit_credits != null : Number(limit) !== w.credit_limit_credits))
     || walletForm.value.policy !== w.credit_policy
@@ -109,7 +112,10 @@ function syncWalletForm(): void {
     limit: w.credit_limit_credits == null ? 'none' : String(w.credit_limit_credits),
     policy: w.credit_policy,
   }
-  walletMsg.value = ''
+  // 不清 walletMsg：保存成功路径里 users.value 替换 ⇒ selectedWallet 引用变化
+  // ⇒ 本函数被同拍触发 ⇒ 若在此清空，「配额已更新。」提示会立即被抹掉
+  // （2026-12-03 flow 32 判据 extendedWaitUntil「配额已更新」会永超时）。
+  // 消息生命周期由设置方（submitWallet / loadDetail）管理。
 }
 watch(selectedId, () => { syncWalletForm() })
 watch(selectedWallet, () => { syncWalletForm() })
@@ -118,8 +124,8 @@ async function submitWallet(): Promise<void> {
   const user = selectedUser.value
   const w = selectedWallet.value
   if (!user || !w || walletSaving.value) return
-  const balanceRaw = walletForm.value.balance.trim()
-  const limitRaw = walletForm.value.limit.trim()
+  const balanceRaw = String(walletForm.value.balance ?? '').trim()
+  const limitRaw = String(walletForm.value.limit ?? '').trim()
   const patch: UserWalletPatch = {}
   if (balanceRaw !== '' && Number(balanceRaw) !== w.balance_credits) {
     const balance = Number(balanceRaw)
@@ -143,6 +149,9 @@ async function submitWallet(): Promise<void> {
       const next = { ...user, wallet: updated }
       users.value = users.value.map((item) => (item === user ? next : item))
     }
+    // 先回填表单（watch 触发的 syncWalletForm 同拍跑），再写成功提示，
+    // 保证「配额已更新。」不会被 syncWalletForm 的回填覆盖。
+    syncWalletForm()
     walletMsg.value = t('users.wallet.saved')
   } catch (cause) {
     walletMsg.value = formatApiError(cause)
@@ -497,7 +506,10 @@ onBeforeUnmount(() => { disposed = true; listAborter?.abort(); detailAborter?.ab
           <div class="user-usage__wallet-grid">
             <label>
               <span>{{ t('users.wallet.balance') }}</span>
-              <input v-model="walletForm.balance" type="number" min="0" step="1" inputmode="numeric">
+              <!-- type=text + inputmode=numeric：v-model 保持 string 契约（type=number
+                   会让 v-model 存 number，2026-12-03 曾致 balance.trim() 渲染期崩溃），
+                   移动端仍弹数字键盘。校验（isSafeInteger/≥0）在 submitWallet。 -->
+              <input v-model="walletForm.balance" type="text" min="0" step="1" inputmode="numeric">
             </label>
             <label>
               <span>{{ t('users.wallet.limit') }}</span>
