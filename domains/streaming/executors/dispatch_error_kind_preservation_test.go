@@ -128,6 +128,11 @@ func TestDispatchErrToExecuteError_NoUpstreamCauseStaysTransient(t *testing.T) {
 // ⚠ context_length / content_filter **不在**请求侧族（它们有各自的专门
 // 分支：context budget 在 dispatchErrToExecuteError 的第一个 case 里已被
 // 单独映射成 KindContextLength）⇒ 本断言按代码实际族写，不臆造成员。
+//
+// ★ 2026-12-03 auto 模型切换轮：model_not_found / model_deprecated 单独
+// 放行 —— 虽不属请求侧族，但 handler 的 isExhaustedByKind 依赖精确 kind
+// 识别以触发 auto 路由的候选切换。若被塌成 transient，auto 会在首次
+// model_not_found 后中断而非继续尝试其他可用模型。
 func TestUpstreamRequestSideKind_Boundary(t *testing.T) {
 	yes := []errorsx.ErrorKind{
 		errorsx.KindRequestRejected,
@@ -145,6 +150,12 @@ func TestUpstreamRequestSideKind_Boundary(t *testing.T) {
 		errorsx.KindQuotaPermanent,
 		errorsx.KindQuotaPeriodic,
 		errorsx.KindQuotaBalance,
+		// 2026-12-03 auto model switching: model_not_found / model_deprecated
+		// must pass through so handler's isExhaustedByKind can trigger fallback
+		// to untried alternative models. If collapsed to transient, auto routing
+		// terminates at first model_not_found instead of trying other candidates.
+		errorsx.KindModelNotFound,
+		errorsx.KindModelDeprecated,
 	}
 	for _, k := range yes {
 		err := &upstreampkg.Error{Kind: k, StatusCode: 400}
@@ -155,7 +166,6 @@ func TestUpstreamRequestSideKind_Boundary(t *testing.T) {
 	no := []errorsx.ErrorKind{
 		errorsx.KindTransient,
 		errorsx.KindNetwork,
-		errorsx.KindModelNotFound,
 		errorsx.KindContextLength,
 		errorsx.KindContentFilter,
 	}
