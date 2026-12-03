@@ -214,20 +214,6 @@ func TestPickWinner_Tiebreak(t *testing.T) {
 	}
 }
 
-func TestItoa(t *testing.T) {
-	cases := map[int]string{
-		0:   "0",
-		1:   "1",
-		42:  "42",
-		-7:  "-7",
-		100: "100",
-	}
-	for in, want := range cases {
-		if got := itoa(in); got != want {
-			t.Fatalf("itoa(%d)=%q, want %q", in, got, want)
-		}
-	}
-}
 func TestNormaliseForKeyword_LargeTruncation(t *testing.T) {
 	// 1 MB system prompt + small last user — should truncate but keep last user
 	largeSystem := strings.Repeat("x", 1024*1024)

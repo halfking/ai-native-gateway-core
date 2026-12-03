@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -41,7 +42,7 @@ func extractPreservedBlocks(text string, opts PreservationOptions) (string, []Pr
 	counter := 0
 
 	addBlock := func(content, kind string) string {
-		placeholder := sentinelPrefix + "_" + seed + "_" + itoa(counter) + "\u0000"
+		placeholder := sentinelPrefix + "_" + seed + "_" + strconv.Itoa(counter) + "\u0000"
 		blocks = append(blocks, PreservedBlock{Placeholder: placeholder, Content: content, Kind: kind})
 		counter++
 		return placeholder
@@ -246,24 +247,3 @@ func findFencedCodeBlocks(text string) []string {
 }
 
 // itoa 是不引入 strconv 的极简整数→字符串（占位符 counter 用）。
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var b [20]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		b[i] = '-'
-	}
-	return string(b[i:])
-}

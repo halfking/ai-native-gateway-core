@@ -2,6 +2,7 @@ package autoroute
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -55,7 +56,7 @@ func TestRecommendV2WithHints_AffinityEndToEnd(t *testing.T) {
 	// explore bucket at ratio 0.10 — find one.
 	var exploreID string
 	for i := 0; i < 2000; i++ {
-		id := "explore-req-" + itoa(i)
+		id := "explore-req-" + strconv.Itoa(i)
 		if ShouldExplore(id, 0.10) {
 			exploreID = id
 			break

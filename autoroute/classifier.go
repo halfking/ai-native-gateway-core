@@ -34,6 +34,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -861,35 +862,11 @@ func buildReasonEx(winner TaskType, reasoningHits, codeHits, creativeHits int, h
 }
 
 func fmtIntHits(channel string, hits int) string {
-	return "keyword hits in " + channel + ": " + itoa(hits)
+	return "keyword hits in " + channel + ": " + strconv.Itoa(hits)
 }
 
 func fmtTokens(est, threshold int) string {
-	return "estimated tokens (" + itoa(est) + ") > long_context threshold (" + itoa(threshold) + ")"
-}
-
-// itoa avoids importing strconv in this hot-path file (called per-request).
-// Negative or zero values render as "0".
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var buf [20]byte
-	i := len(buf)
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
+	return "estimated tokens (" + strconv.Itoa(est) + ") > long_context threshold (" + strconv.Itoa(threshold) + ")"
 }
 
 // min returns the smaller of two float64 values. Inlined here to avoid
