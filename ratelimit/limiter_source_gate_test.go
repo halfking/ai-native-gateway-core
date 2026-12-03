@@ -105,18 +105,19 @@ func TestLimiterFallsBackToInMemoryWhenNothingConfigured(t *testing.T) {
 
 // ── 门 4：装配点必须走三级选择（★ 静态：★ 防止有人改回只看 env）──────────
 func TestGatewayWiresLimiterThroughThreeStepChoice(t *testing.T) {
-	src, err := os.ReadFile("../cmd/gateway/main.go")
+	entrypoint, err := os.ReadFile("../cmd/gateway/main.go")
 	if err != nil {
-		t.Fatalf("读 main.go: %v", err)
+		t.Fatalf("read main.go: %v", err)
 	}
-	body := string(src)
-	if !contains(body, "NewRedisLimiterPreferEnvOrClient") {
-		t.Error("★ main.go 没有走 NewRedisLimiterPreferEnvOrClient ⇒ ★ " +
-			"★ 限流器又变回『只认 env』⇒ ★ 211 上会重新静默退化成 in-process")
+	if !contains(string(entrypoint), "setupAuthAndMediaHandlers(") {
+		t.Error("gateway must call setupAuthAndMediaHandlers")
 	}
-	// ★ 必须把共享客户端传进去（★ 只调函数但不传 client 没用）。
-	if !contains(body, "NewRedisLimiterPreferEnvOrClient(sharedRLClient)") {
-		t.Error("★ main.go 没有把共享客户端传给限流器（★ sharedRLClient）")
+	src, err := os.ReadFile("../cmd/gateway/main_auth_media.go")
+	if err != nil {
+		t.Fatalf("read main_auth_media.go: %v", err)
+	}
+	if !contains(string(src), "NewRedisLimiterPreferEnvOrClient(sharedRLClient)") {
+		t.Error("setupAuthAndMediaHandlers must pass the shared Redis client to the rate limiter")
 	}
 }
 
