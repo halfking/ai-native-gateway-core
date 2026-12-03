@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -233,7 +232,9 @@ func (h *Handler) handleBrowseFileSystem(w http.ResponseWriter, r *http.Request)
 
 	items, err := browseDirectory(pathParam)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to browse directory: "+err.Error())
+		// 2026-12-04 审计轮收口：目录路径不回显进 500 响应体（内部错误信息
+		// 走结构化日志；响应体只给操作名 —— internal_error_guard 门的契约）。
+		writeInternalErr(w, "failed to browse directory", err)
 		return
 	}
 
@@ -540,7 +541,8 @@ func (h *Handler) handleCreateDirectory(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, fmt.Sprintf("failed to create directory: %v", err))
+		// 同上：目标路径不回显进 500 响应体（writeInternalErr 契约）。
+		writeInternalErr(w, "failed to create directory", err)
 		return
 	}
 

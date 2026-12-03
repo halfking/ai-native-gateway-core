@@ -82,6 +82,9 @@ func (h *Handler) handleSessionDimensionV2(w http.ResponseWriter, r *http.Reques
 	result, err := metrics.ReadSessionDimensions(ctx, tx, metrics.SessionDimensionQuery{
 		Start: scope.start, End: scope.end, ActiveSince: activeEnd.Add(-24 * time.Hour),
 		Tenant: scope.tenant, Owner: scope.owner, Timezone: settings.SystemTimezoneName(), Dimension: dimension, ID: id,
+		// 组织收窄（2026-12-04 审计轮）：scope.org 已过角色闸 —— 此前漏传
+		// ⇒ 组织层看板的 clients/tasks 维度面板仍显示租户全量。
+		Org:   scope.org,
 		Order: q.Get("order_by"), Limit: limit, Offset: offset, IncludeProbes: queryBool(r, "include_probes"),
 	})
 	if err != nil {
