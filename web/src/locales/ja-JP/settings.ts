@@ -3,6 +3,18 @@
 // settings.ts — SettingsView 文案。名前空間:category / list / detail / editor / docs / errors。
 // 技術フィールド名 (JSON / RPM / TPM / WebSocket など) は翻訳しません。
 export default {
+  systemCategory: {
+    general: '一般',
+    storage: 'ストレージ',
+    bootstrap: '初期設定',
+    network: 'ネットワーク',
+    security: 'セキュリティ',
+    observability: '可観測性',
+    dispatch: '振り分け',
+    compression: '圧縮',
+    rate: 'レート制限',
+    session: 'セッション',
+  },
   envVars: {
     category: {
       infrastructure: 'インフラ',
