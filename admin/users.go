@@ -624,13 +624,22 @@ func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	// tenant_admin can only list users in their own tenant
-	query := `SELECT id, tenant_id, username, display_name, email, role, COALESCE(roles, '{}'), enabled, must_change_password, last_login_at, created_at FROM users`
+	// 三级配额制（2026-12-03 修复）：LEFT JOIN 用户钱包行。移动端 UserUsageView
+	// 的详情页 selectedUser 来自本端点（fetchManagedUsers），此前缺 join ⇒
+	// wallet 键永远不存在（omitempty）⇒ 钱包卡永远走「尚未配置」分支，
+	// 表单永不渲染（真机 CDP 实证：fixture 行在库、UI 仍显示未配置）。
+	// 口径与 listTenantUsers 对齐：无行 = 键不存在（不造默认值）；有行 =
+	// {balance_credits, credit_limit_credits, credit_policy}。
+	query := `SELECT u.id, u.tenant_id, u.username, u.display_name, u.email, u.role, COALESCE(u.roles, '{}'), u.enabled, u.must_change_password, u.last_login_at, u.created_at,
+		       COALESCE(uw.balance_credits, 0), uw.credit_limit_credits, COALESCE(uw.credit_policy, 'warn')
+		FROM users u
+		LEFT JOIN user_credit_wallets uw ON uw.user_id = u.id`
 	args := []any{}
 	if IsTenantAdmin(r) {
-		query += ` WHERE tenant_id = $1`
+		query += ` WHERE u.tenant_id = $1`
 		args = append(args, GetTenantID(r))
 	}
-	query += ` ORDER BY id`
+	query += ` ORDER BY u.id`
 	rows, err := h.userDB().Query(ctx, query, args...)
 	if err != nil {
 		writeInternalErr(w, "query failed", err)
@@ -640,9 +649,24 @@ func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
 	var users []userInfo
 	for rows.Next() {
 		var u userInfo
-		if err := rows.Scan(&u.ID, &u.TenantID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.Roles, &u.Enabled, &u.MustChangePassword, &u.LastLoginAt, &u.CreatedAt); err != nil {
+		var wBal int64
+		var wLimit *int64
+		var wPolicy string
+		if err := rows.Scan(&u.ID, &u.TenantID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.Roles, &u.Enabled, &u.MustChangePassword, &u.LastLoginAt, &u.CreatedAt,
+			&wBal, &wLimit, &wPolicy); err != nil {
 			warnRowSkip("users.list", err)
 			continue
+		}
+		// 只有库里真有钱包行才拼 wallet（LEFT JOIN 无行时 credit_limit 为 NULL
+		// 但 join 键本身不可判 ⇒ 用 user_id 是否非 NULL 判）。改用一个哨兵：
+		// 再取一次 uw.user_id。
+		if u.ID > 0 {
+			var exists int
+			_ = h.policyDB().QueryRow(ctx, `SELECT 1 FROM user_credit_wallets WHERE user_id = $1`, u.ID).Scan(&exists)
+			if exists == 1 {
+				bal := wBal
+				u.Wallet = &orgWalletInfo{BalanceCredits: &bal, CreditLimitCredits: wLimit, CreditPolicy: wPolicy}
+			}
 		}
 		users = append(users, u)
 	}
