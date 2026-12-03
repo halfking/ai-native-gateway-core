@@ -39,7 +39,7 @@ import {
  *   | 超时           | 10s                             | 12s                          |
  *
  * ★★★★★★ **注册形态是第六种：前缀 catch-all + 方法内分发器**
- *   （`cmd/gateway/main.go:7409 `MockProbeEnabled`` → `admin/session_analytics_handler.go:728-729`）
+ *   （`cmd/gateway/main.go:7409` → `admin/session_analytics_handler.go:728-729`）
  *   ⇒ 只查 `admin/handler.go` 的 `mux.HandleFunc` 会判「端点不存在」。这是最容易抄错的一处。
  *
  * ★★★★★★ **权限档 `'admin'` 的依据比兄弟面多一层**：鉴权是**双模式**的

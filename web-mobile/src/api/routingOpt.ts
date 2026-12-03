@@ -6,7 +6,7 @@ import { req, type RequestOptions } from './client'
 //   GET /api/admin/routing-opt/parameters   当前激活的参数版本
 //   GET /api/admin/routing-opt/metrics      5 分钟聚合表投影（hours/task_type/provider 可调）
 //
-// 鉴权：四条都挂 `admin(...)`（admin/handler.go:1421-1424）⇒ **admin 档**。
+// 鉴权：四条都挂 `admin(...)`（admin/handler.go:1421-1424 `admin`）⇒ **admin 档**。
 //
 // ★ 这一族补齐的是「**优化器自己调得怎么样**」，与已上移的
 //   `/overrides`（规则是什么）、`/routing-audit`（谁改的）、

@@ -47,7 +47,7 @@ import type {
  * 节点恢复时间线的不变量（2026-10-07，第七十三批）。
  *
  * ★ 本族最该被钉住的：
- *   ① ★★★★★ **完全没有租户过滤**（node_health.go:183-184 的 WHERE 只有两个条件）
+ *   ① ★★★★★ **完全没有租户过滤**（node_health.go:183-184 `WHERE` 的 WHERE 只有两个条件）
  *      而注册是 admin 档 ⇒ tenant_admin 能查任意 credential_id 的完整探测记录。
  *   ② ★★★★★ **`observation_status` 硬编码 "complete"**，查询失败走 503
  *      ⇒ 「部分观测」不可表达 ⇒ 解包器只校验类型不校验取值。

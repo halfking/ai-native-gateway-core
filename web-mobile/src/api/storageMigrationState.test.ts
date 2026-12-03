@@ -215,13 +215,13 @@ describe('迁移状态 · 顶层形状 (1)', () => {
     expect(s.latest).toBeNull()
   })
 
-  it('只有 running 有载荷时通过（storage_migration.go:414-415）', () => {
+  it('只有 running 有载荷时通过（storage_migration.go:414-415 `running`）', () => {
     const s = unwrapMigrationState(stateWithRunning())
     expect(s.running).not.toBeNull()
     expect(s.latest).toBeNull()
   })
 
-  it('只有 latest 有载荷时通过（storage_migration.go:416-418）', () => {
+  it('只有 latest 有载荷时通过（storage_migration.go:416-418 `latest`）', () => {
     const s = unwrapMigrationState(stateWithLatest())
     expect(s.latest).not.toBeNull()
     expect(s.running).toBeNull()
@@ -347,7 +347,7 @@ describe('迁移 run · 11 个恒在键 (4)', () => {
     expect(() => unwrapMigrationRun(bad, 'r')).toThrow(/r 缺 2 个键（status, to_dir）/)
   })
 
-  it('缺 finished_at 等 4 个 omitempty 键时仍通过（storage_migration.go:54-55 62-63）', () => {
+  it('缺 finished_at 等 4 个 omitempty 键时仍通过（storage_migration.go:54-55 `finished_at` 62-63）', () => {
     const bare = runningRunOf()
     for (const k of ['finished_at', 'heartbeat_at', 'errors', 'message']) delete bare[k]
     const r = unwrapMigrationRun(bare, 'r')
