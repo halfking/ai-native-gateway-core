@@ -1,7 +1,7 @@
 # 架构降熵进度报告
 
-**更新时间**: 2026-12-03 16:45
-**状态**: 批判式审计完成，问题已修复
+**更新时间**: 2026-12-03 19:30
+**状态**: main.go Phase 2 完成（License+核心 DI 段），已推送待 review
 
 ## 已完成的重构
 
@@ -56,9 +56,10 @@
 - **缺口**: ~5,000 行
 - **建议**: 需要 Phase 2/3 规划
 
-#### 5. main.go 未开始
-- **问题**: 10,046 行 main 函数（最严重问题）
-- **状态**: 工作树 `/tmp/wt-main` 已建立但未执行
+#### 5. main.go 拆分进行中
+- **问题**: 10,594 行 main 函数（最严重问题）
+- **状态**: Phase 1（配置加载段）+ Phase 2（License+核心 DI 段）已完成并推送
+- **当前**: main.go 10,185 行；后续 Phase 3+ 持续推进
 - **优先级**: 🔴 高
 
 #### 6. 工作树清理
@@ -100,7 +101,7 @@
 ### 超大文件 (>10,000行)
 1. ✅ db.go (9,698行) → 6,084行 **完成**
 2. 🔄 handler.go (12,267行) → 11,796行 **部分完成**
-3. ⚠️ **cmd/gateway/main.go (10,567行)** - **main函数 10,046 行！待处理**
+3. ⚠️ **cmd/gateway/main.go (10,185行)** - **main 函数持续缩减中**（Phase 1+2 已完成，累计 -409 行）
 
 ### 大文件 (4,000-10,000行)
 4. admin/routing.go - 6,273 行
@@ -118,20 +119,20 @@
 
 ## 统计
 
-- **已处理文件**: 3 个（db.go、handler.go Phase 1、main.go Phase 1）
-- **减少代码**: 4,345 行（db.go 4,085 + main.go 260）
-- **新增模块**: 10 个
-- **原子提交**: 13 个（含修复）
+- **已处理文件**: 3 个（db.go、handler.go Phase 1、main.go Phase 1+2）
+- **减少代码**: 4,586 行（db.go 4,085 + main.go 409 + handler.go 471 中已合并部分）
+- **新增模块**: 12 个
+- **原子提交**: 15 个（含修复）
 - **Git 分支**: 2 个
 - **PR 创建**: 1 个
 - **已合并**: 1 个（handler.go Phase 1）
-- **已推送待 review**: 2 个（db.go、main.go Phase 1）
+- **已推送待 review**: 2 个（db.go、main.go Phase 1+2）
 
 ## 工作树状态
 
 - `/tmp/wt-L209` - ✅ db.go 重构（已修复，已推送，待 review；分支落后 main 8 个提交但零文件重叠，可干净合并）
 - ~~`/tmp/wt-handler`~~ - 🗑️ 已删除（分支 refactor/split-handler 的成果已被并行车道以更新版本合入 main：policy_utils.go 五函数迁至 stream_writer.go、注释归位修正已进 main；split-streaming-handler / split-gateway-main 空分支一并清理）
-- `/tmp/wt-main` - ✅ main.go Phase 1 完成并推送（分支 refactor/split-gateway-main，基于 8c3e26bda8）
+- `/tmp/wt-main` - ✅ main.go Phase 1+2 完成并推送（分支 refactor/split-gateway-main，变基于 dda356a5b9）
 
 ## main.go Phase 1（2026-12-03 17:25–18:55）
 
@@ -149,14 +150,26 @@
 3. `TestSection143103_SysNamespaceIsGatewayOnly` —— sanitizeGwSessionHeader 随 e72c07123a 搬到 request_identity.go，门跟着指向新家（保留在分支）
 4. `TestSection14380BranchSessionsHaveNoBodiesIsCodeProvable` —— isBranchSessionID 同上；函数本体查新家、调用点计数仍查 handler.go，两个面分开互不遮蔽（保留在分支）
 
+## main.go Phase 2（2026-12-03 19:00–19:30）
+
+- **成果**: License 执行段 + 核心 DI 对象农场（原 main() L586-753）抽取到 `cmd/gateway/main_license_deps.go`（229 行），main.go 10,334 → 10,185 行（较原始 10,594 行累计 -409）
+- **结构**: `setupLicenseAndCoreDeps(dbConn, processStartedAt)` 返回 8 个 DI 对象（cm/lim/matrix/resolver/auditSink/upClient/pools/chatHandler）+ token 刷新守护进程 cancel func
+- **零逻辑变更自证**: 原 span 106 行非注释非空行逐行 grep 比对新代码，MISSING=9 全部为预期形态差异，逐项确认：8 处 `:=` → `=`（变量改为 helper 返回值赋给 main() 侧接收变量）+ 1 处 defer 搬迁
+- **合同注意点**: `defer daemonCancel()` 不搬进 helper（defer 只覆盖自己的函数，搬入会在 helper 返回时杀掉 token 刷新守护进程）⇒ 改为返回 cancel func、main() 侧 defer——活到进程退出，行为等价
+- **变量面收缩**: `matrix` 下游零真实使用（原 span 内仅被 NewChatHandler 消费）⇒ main() 侧以 `_` 接住并注释；`auditSink` 在 L1614 有一处真实使用，保留具名
+- **顺带一笔**: 上游 W5.1 新端点 `/v1/context/prepare` 补登 routeLedger 门（exempt 口径，归类依据逐条读 domains/context/prepare.go：PrepareHandler 只持 memory.Reader、无上游模型内容往返）
+- **gofmt 债处置**: 上游 546eb5b6de 的 main.go 自带 W5.1 路由块缩进债（字节级对照确认纯继承、无新增）⇒ 本轮真实改动 main.go，按机械订正先例 gofmt -w 修掉（仅格式零语义），提交信息注明
+- **验证**: go build error=0（本机退出码受 vendor 警告污染，以 error 计数为准）；go vet EXIT=0；gofmt 改动文件全净；cmd/gateway 整包 ok 18.589s EXIT=0（变基后复跑）
+- **分支**: refactor/split-gateway-main 已变基到 dda356a5b9 并推送（7ea6661c16，force-with-lease 锚定旧值防并发覆盖），远端 ls-remote 对拍一致，待 review
+
 ## 下一步优先级
 
 ### 立即行动（今天）
-1. **等待 PR Review** - `refactor/split-main-function`（db.go）与 `refactor/split-gateway-main`（main.go Phase 1）
-2. **main.go Phase 2** - 拆分依赖注入/装配段（main() 仍有约 10,300 行）
+1. **等待 PR Review** - `refactor/split-main-function`（db.go）与 `refactor/split-gateway-main`（main.go Phase 1+2）
+2. **main.go Phase 3** - 继续拆分装配段（Redis 装配大段约 20 个流出变量，风险较高需细切；main() 仍有约 10,185 行）
 
 ### 短期目标（本周）
-1. **main.go Phase 2** - 拆分出依赖注入模块
+1. **main.go Phase 3+** - 继续按装配段切片抽取
 2. **handler.go Phase 2** - 继续模块化
 
 ### 长期目标（本月）
@@ -199,5 +212,5 @@ gofmt -l . | grep . && exit 1 || exit 0
 
 ---
 
-**最后更新**: 2026-12-03 18:55
-**下次审计**: main.go Phase 2 完成后
+**最后更新**: 2026-12-03 19:30
+**下次审计**: main.go Phase 3 完成后
