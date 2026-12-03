@@ -4,10 +4,11 @@
     title="系统配置管理"
     width="85%"
     top="5vh"
+    class="system-settings-dialog"
     :close-on-click-modal="false"
     @close="handleClose"
   >
-    <div class="system-settings-container">
+    <div class="system-settings-container" style="max-height:72vh; overflow-y:auto;">
       <!-- 加载状态 -->
       <div v-if="loading" class="loading-wrapper">
         <el-icon class="is-loading"><Loading /></el-icon>
@@ -131,11 +132,11 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElAlert, ElButton, ElDialog, ElDivider, ElIcon, ElMessage, ElMessageBox, ElTabPane, ElTabs } from 'element-plus'
 import { Loading, Document, RefreshLeft, Check } from '@element-plus/icons-vue'
 import SettingItem from './SettingItem.vue'
 import DirectoryBrowser from './DirectoryBrowser.vue'
-import { getSystemSettings, validateSetting, updateSetting } from '@/api/settings'
+import { getSystemSettings, updateSystemSetting, validateSetting } from '@/api/settings'
 
 interface SystemSetting {
   key: string
@@ -352,7 +353,7 @@ const handleSave = async () => {
     
     // 保存配置
     for (const key of changedSettings) {
-      await updateSetting(key, settings.value[key].value)
+      await updateSystemSetting(key, settings.value[key].value)
     }
     
     ElMessage.success('配置保存成功')
@@ -457,5 +458,9 @@ onMounted(() => {
     display: flex;
     gap: 8px;
   }
+}
+.system-settings-dialog .el-dialog__body {
+  max-height: 78vh;
+  overflow-y: auto;
 }
 </style>

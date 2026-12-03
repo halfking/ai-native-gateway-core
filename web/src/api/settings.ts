@@ -271,7 +271,9 @@ export function validateSetting(setting: string, config: Record<string, any>) {
 /**
  * 更新配置项
  */
-export function updateSetting(key: string, value: any) {
+// 2026-12-04 部署闸收口：原名 updateSetting 与上方 /api/admin/settings/ 版本
+// 重复声明（TS2393 构建红）⇒ 改名；唯一调用方 SystemSettingsModal 同步。
+export function updateSystemSetting(key: string, value: any) {
   return req<{ success: boolean; message: string; key: string; value: any }>(
     'PUT',
     `/api/admin/system-settings/${key}`,
