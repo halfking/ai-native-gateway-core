@@ -80,7 +80,7 @@ fi
 # ── 分析（离线可测：--facts-file 走这里）────────────────────────────
 analyze() {
   local facts="$1"
-  local upstream_port="" upstream_readyz="" state_slot="" no_conf="0" port_owner=""
+  local upstream_port="" upstream_readyz="" ready_http="" state_slot="" no_conf="0" port_owner=""
   local -a containers=()
   local line name ports st rest
 
@@ -90,6 +90,7 @@ analyze() {
       UPSTREAM_READYZ=*) upstream_readyz="${line#UPSTREAM_READYZ=}" ;;
       STATE_SLOT=*)   state_slot="${line#STATE_SLOT=}" ;;
       PORT_OWNER=*)   port_owner="${line#PORT_OWNER=}" ;;
+      UPSTREAM_READY_HTTP=*) ready_http="${line#UPSTREAM_READY_HTTP=}" ;;
       NO_NGINX_CONF=*) no_conf="${line#NO_NGINX_CONF=}" ;;
       CONTAINER=*)
         rest="${line#CONTAINER=}"
@@ -206,13 +207,13 @@ EOF
     echo "结论            : ★ upstream 在槽位端口上，但**不知道**占用者是不是网关自己的容器"
     echo "                  （未提供 --container-prefix）⇒ 无法判定「被别的产品占用」这一形态。"
   fi
-  case "$upstream_readyz" in
+  case "${upstream_readyz:-$ready_http}" in
     200)
       echo "结论            : OK（upstream 在槽 ${_port_in_slot} 上，/readyz HTTP 200）"
       return 0
       ;;
-    unreachable|timeout|[1-5][0-9][0-9])
-      echo "结论            : upstream 槽 ${_port_in_slot} 未就绪（/readyz：${upstream_readyz}）"
+    unreachable|timeout|000|[1-5][0-9][0-9])
+      echo "结论            : upstream 槽 ${_port_in_slot} 未就绪（/readyz：${upstream_readyz:-$ready_http}）"
       return 2
       ;;
     *)

@@ -192,6 +192,15 @@ printf 'UPSTREAM_PORT=8781\nPORT_OWNER=llm-gateway-211-a\n' > "$d/fx-probe-unver
 out="$(bash "$DOCTOR" --facts-file "$d/fx-probe-unverified.txt" --slot-a 8781 --slot-b 8783 2>&1)"; rc=$?
 check "⑨ 取不到 readiness 状态 ⇒ 退出码 3" "3" "$rc"
 
+cat > "$d/fx-dead-slot.txt" <<'EOF'
+UPSTREAM_PORT=8783
+PORT_OWNER=
+STATE_SLOT=b
+UPSTREAM_READY_HTTP=000
+EOF
+out="$(bash "$DOCTOR" --facts-file "$d/fx-dead-slot.txt" --slot-a 8781 --slot-b 8783 2>&1)"; rc=$?
+check "槽位匹配但 /readyz 不可达 ⇒ 退出码 2" "2" "$rc"
+
 # ★ 2026-10-24 12h 审计轮（问题④）：**211 事故形态**的门。
 #   upstream 指向 8782，而 8782 恰好被配成了 b 槽端口，
 #   但**监听它的是另一个产品**（ai-session-manager-asm-1）⇒
