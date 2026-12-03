@@ -341,8 +341,8 @@ func (s *Service) deductTenantWalletInTx(
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO credit_ledger 
 			(tenant_id, owner_user, entry_type, amount, balance_after, ref_type, ref_id, detail, created_at)
-			VALUES ($1, $2, 'consume', $3, $4, 'request', $5, $6, NOW())
-		`, tenantID, ownerUser, -grantedConsumed, balanceAfter, requestID, detail); err != nil {
+			VALUES ($1, $2, 'consume', $3, $4, $5, $6, $7, NOW())
+		`, tenantID, ownerUser, -grantedConsumed, balanceAfter, "request", requestID, detail); err != nil {
 			return 0, err
 		}
 	}
@@ -371,8 +371,8 @@ func (s *Service) deductTenantWalletInTx(
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO credit_ledger 
 			(tenant_id, owner_user, entry_type, amount, balance_after, ref_type, ref_id, detail, created_at)
-			VALUES ($1, $2, 'consume', $3, $4, 'request', $5, $6, NOW())
-		`, tenantID, ownerUser, -purchasedConsumed, balanceAfter, requestID, detail); err != nil {
+			VALUES ($1, $2, 'consume', $3, $4, $5, $6, $7, NOW())
+		`, tenantID, ownerUser, -purchasedConsumed, balanceAfter, "request", requestID, detail); err != nil {
 			return 0, err
 		}
 	}
@@ -396,8 +396,8 @@ func (s *Service) deductTenantWalletInTx(
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO credit_ledger 
 			(tenant_id, owner_user, entry_type, amount, balance_after, ref_type, ref_id, detail, created_at)
-			VALUES ($1, $2, 'consume', $3, $4, 'request', $5, $6, NOW())
-		`, tenantID, ownerUser, -remaining, balanceAfter, requestID, detail); err != nil {
+			VALUES ($1, $2, 'consume', $3, $4, $5, $6, $7, NOW())
+		`, tenantID, ownerUser, -remaining, balanceAfter, "request", requestID, detail); err != nil {
 			return 0, err
 		}
 	}
