@@ -70,3 +70,11 @@
 - 所有归档文档均可追溯，不删除历史记录
 - 如需查看具体报告，可直接访问对应文件
 - 新报告应放在 docs/ 目录，完成后再归档到此目录
+
+## 2026-12-03 第二批归档（补充）
+- 归档原因：发现根目录仍有已完成的 HANDOFF 文档未归档
+- 归档数量：3 个文档
+- 归档清单：
+  - HANDOFF-migration-953-observation.md (2026-11-09)
+  - HANDOFF-recovery-detection.md (2026-11-11)
+  - HANDOFF-error-handling-2026-11-18.md (原 HANDOFF.md, 2026-11-19)
