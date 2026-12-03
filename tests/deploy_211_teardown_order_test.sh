@@ -66,7 +66,7 @@ FNS="dd_web_dist_newer_source dd_check_web_dist dd_preflight_web_dist
      dd_slot_port dd_container_name dd_active_slot dd_write_active_slot
      dd_stop_container dd_upstream_port dd_switch_upstream dd_ready_state dd_slot_ready dd_ready_primary
      dd_restore_old_upstream dd_abort_deploy dd_fail
-     dd_public_version dd_candidate_version_matches dd_candidate_slot_matches dd_switch_and_verify"
+     dd_public_version dd_version_identity dd_candidate_version_identity dd_candidate_slot_identity dd_switch_and_verify"
 # 引擎按**自身所在目录**解析 upstream 端口判定脚本（scripts/ops/…）；
 # 本门把函数抽到 $TMP/lib.sh 里 source ⇒ 解析到 $TMP/ops/ ⇒ 把**真脚本**放那。
 # ★ 放真脚本（不是复制品/替身）⇒ 门测的仍是仓里那段判定逻辑。
@@ -200,6 +200,7 @@ run_stub() {
     DD_CANDIDATE_CONTAINER="llm-gateway-211-b"
     DD_ACTIVE_CONTAINER="llm-gateway-211-a"
     DD_SWITCHED=0
+    ver_body='{"git_sha":"abc12345","build_seq":3395}'
     DD_OLD_STOPPED=0
     DD_STOP_TIMEOUT=45
     log()  { printf '[log] %s\n' "$*" >&2; }
@@ -321,6 +322,16 @@ check "abort 后旧槽仍在服务" "running" "$(container_state llm-gateway-211
 check "abort 后 upstream 仍指旧槽" "8781" "$(upstream_port_now)"
 if grep -q '回退本次部署' <<<"$out"; then ok "abort 动作有明确日志"
 else bad "看不到 abort 日志：$out"; fi
+
+echo "== ②b 旧槽不存在时，切流前失败不得写入在役槽账本 =="
+make_web_fixture fresh no
+setup_docker_state
+printf 'running\n' > "$TMP/docker/llm-gateway-211-b"
+make_nginx_conf 8781
+out="$(run_stub 'dd_fail "验收失败"')"
+rc=$?
+check "候选验收失败仍以非零退出" "9" "$rc"
+check "候选失败不把不存在的旧槽写为在役" "missing" "$(cat "$TMP/data/run/active-slot" 2>/dev/null || printf missing)"
 
 echo "== ③ 切流后失败：abort 必须把 upstream 切回并把旧槽拉回 =="
 make_web_fixture fresh no
@@ -680,6 +691,21 @@ check "公网版本探针返回 HTTP 200 的完整版本响应" '{"git_sha":"abc
 out="$(run_stub 'DD_STUB_PUBLIC_VERSION_HTTP=302; dd_public_version')"
 check "公网版本探针丢弃跳转响应" "" "$out"
 
+# 保留主线为其他目标引入的同提交不同构建序号判断。
+make_nginx_conf 8781
+out="$(run_stub '
+  DD_TARGET=other
+  DD_SWITCH_VERIFY_TRIES=1
+  dd_public_version() { printf "{\"git_sha\":\"abc12345\",\"build_seq\":3394}"; }
+  dd_switch_and_verify
+')"
+check "其他目标同提交旧构建号也不能通过公网复验" "1" "$?"
+if grep -q 'nginx -s reload' "$TMP/docker/.calls" && [[ "$out" == *"未证实候选构建"* ]]; then
+  ok "其他目标切流后使用主线的版本复验"
+else
+  bad "其他目标未完成主线切流及版本复验：$out"
+fi
+
 echo "== ⑨ 结构不变量（顺序 / 切流 / 失败点走 abort）=="# ⚠ 顺序锚点必须落在**代码**上，不能落在注释/日志文案上 ——
 #   2026-10-20 变异验证实测：首版锚在 `ANCHOR: d211-preflight-guard` 注释与
 #   「起候选槽容器」「旧槽已停」这两句**文案**上 ⇒ 变异把代码搬走、注释留在原地
@@ -691,7 +717,7 @@ switch_line="$(grep -n 'dd_switch_and_verify || dd_fail' "$SCRIPT" | cut -d: -f1
 stop_line="$(grep -n 'dd_stop_container "\$DD_ACTIVE_CONTAINER"' "$SCRIPT" | cut -d: -f1 | head -1)"
 live_primary_line="$(grep -nF 'if [[ "$DD_TARGET" == "211" ]] && ! dd_ready_primary; then' "$SCRIPT" | cut -d: -f1 | head -1)"
 secondary_drain_line="$(grep -nE '^[[:space:]]+dd_stop_secondary$' "$SCRIPT" | tail -1 | cut -d: -f1)"
-retire_identity_line="$(grep -nF '! dd_candidate_version_matches "$(dd_public_version)"' "$SCRIPT" | cut -d: -f1 | head -1)"
+retire_identity_line="$(grep -nF '! dd_candidate_version_identity "$(dd_public_version)"' "$SCRIPT" | cut -d: -f1 | head -1)"
 retire_guard_line="$(grep -nF 'dd_ready_primary "$DD_CANDIDATE_PORT" || dd_fail' "$SCRIPT" | cut -d: -f1 | head -1)"
 if [[ -n "$live_primary_line" && -n "$secondary_drain_line" && -n "$cand_line" &&
       "$live_primary_line" -lt "$secondary_drain_line" && "$live_primary_line" -lt "$cand_line" ]]; then

@@ -40,6 +40,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kaixuan/llm-gateway-go/admin"
 	"github.com/kaixuan/llm-gateway-go/bg"
 	"github.com/kaixuan/llm-gateway-go/domains/promptinjection"
 	"github.com/kaixuan/llm-gateway-go/secret"
@@ -335,6 +336,26 @@ func loadPIRequestDiscoveryConfig() promptinjection.DiscoveryConfig {
 	}
 	if v := settings.GetPlatformInt("pi_analysis.request_error_window_minutes", 0); v > 0 {
 		cfg.Window = time.Duration(v) * time.Minute
+	}
+	return cfg
+}
+
+// loadPIOpsRemediationConfig 每轮从设置项读出运维动作自动应用的配置（热生效）。
+//
+//	★ 四个键登记在 settings/pi_analysis_specs.go。
+//	★ MinConfidence **只能调高**：admin 侧的硬门是 0.90，worker 拿到更低的值
+//	  会被夹回硬门（设置是运维旋钮，不是绕过硬门的后门）。
+func loadPIOpsRemediationConfig() admin.OpsRemediationConfig {
+	cfg := admin.DefaultOpsRemediationConfig()
+	cfg.Enabled = settings.GetPlatformBool("pi_analysis.ops_auto_apply_enabled", cfg.Enabled)
+	if v := settings.GetPlatformFloat("pi_analysis.ops_auto_apply_min_confidence", 0); v > 0 {
+		cfg.MinConfidence = v
+	}
+	if v := settings.GetPlatformInt("pi_analysis.ops_auto_apply_max_per_round", 0); v > 0 {
+		cfg.MaxPerRound = v
+	}
+	if v := settings.GetPlatformInt("pi_analysis.ops_auto_apply_interval_minutes", 0); v > 0 {
+		cfg.Interval = time.Duration(v) * time.Minute
 	}
 	return cfg
 }
