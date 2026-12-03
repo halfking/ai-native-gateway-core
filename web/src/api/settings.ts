@@ -57,7 +57,12 @@ export function getSetting(key: string) {
   return req<{ spec: SettingSpec; value: any; source: string }>('GET', `/api/admin/settings/${key}`)
 }
 
-export function updateSetting(key: string, body: { value: any }) {
+// updateSpecSetting：老 settings_kv spec 链的 PUT（/api/admin/settings/{key}）。
+// ★ 2026-12-04 机械修并行车道 e71811530a 引入的「同文件双 export updateSetting」
+// vue-tsc 硬红（TS2323，双树对照证实纯净 HEAD 同红）：两处语义不同端点不同
+// （本函数 = settings_kv spec 链；274 行的 updateSetting = system-settings 新端点），
+// 各有消费者 ⇒ 改名共存而不是删一处。唯一调用方 OutputComplianceView 已同步改名。
+export function updateSpecSetting(key: string, body: { value: any }) {
   return req<{ status: string; old_value?: any; new_value: any; applied_at: string }>(
     'PUT', `/api/admin/settings/${key}`, body)
 }

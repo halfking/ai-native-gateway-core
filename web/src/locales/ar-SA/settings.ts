@@ -3,6 +3,36 @@
 // settings.ts — نصوص SettingsView. فضاء الأسماء: category / list / detail / editor / docs / errors.
 // أسماء الحقول التقنية (JSON / RPM / TPM / WebSocket، إلخ) تبقى كما هي.
 export default {
+  envVars: {
+    category: {
+      infrastructure: 'البنية التحتية',
+      security: 'الأمان',
+      server: 'الخادم',
+      logging: 'السجلات',
+      upstream: 'المصدر',
+      timeout: 'المهلة',
+      session: 'الجلسة',
+      authentication: 'المصادقة',
+      config: 'الإعدادات',
+      network: 'الشبكة',
+      features: 'الميزات',
+      other: 'أخرى',
+    },
+    categoryAll: 'الكل',
+    loadFailed: 'فشل تحميل متغيرات البيئة',
+    title: 'متغيرات البيئة',
+    hint: 'متغيرات بيئة وقت تشغيل عملية البوابة (CASDOOR_*/LLM_GATEWAY_* إلخ؛ القيم الحساسة مقنعة)',
+    colKey: 'اسم المتغير',
+    colValue: 'القيمة',
+    colCategory: 'الفئة',
+    colDescription: 'الوصف',
+    sensitive: 'حساس',
+    notSet: '(غير محدد)',
+    configFile: 'ملف الإعدادات',
+    fileExists: 'موجود',
+    fileNotExists: 'غير موجود',
+    collectedAt: 'وقت الجمع',
+  },
   category: {
     all: 'الكل',
     compression: 'الضغط',

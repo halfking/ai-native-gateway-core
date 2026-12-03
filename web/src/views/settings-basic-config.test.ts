@@ -20,14 +20,14 @@ const i18n = createI18n({
 
 const listSettingsMock = vi.fn()
 const getSettingMock = vi.fn()
-const updateSettingMock = vi.fn()
+const updateSpecSettingMock = vi.fn()
 const rollbackSettingMock = vi.fn()
 const getBasicConfigMock = vi.fn()
 
 vi.mock('../api', () => ({
   listSettings: (...args: any[]) => listSettingsMock(...args),
   getSetting: (...args: any[]) => getSettingMock(...args),
-  updateSetting: (...args: any[]) => updateSettingMock(...args),
+  updateSpecSetting: (...args: any[]) => updateSpecSettingMock(...args),
   rollbackSetting: (...args: any[]) => rollbackSettingMock(...args),
   getBasicConfig: (...args: any[]) => getBasicConfigMock(...args),
 }))
@@ -39,7 +39,7 @@ describe('SettingsView search + basic config panel', { timeout: 20_000 }, () => 
   beforeEach(() => {
     listSettingsMock.mockReset()
     getSettingMock.mockReset()
-    updateSettingMock.mockReset()
+    updateSpecSettingMock.mockReset()
     rollbackSettingMock.mockReset()
     getBasicConfigMock.mockReset()
 
@@ -79,7 +79,7 @@ describe('SettingsView search + basic config panel', { timeout: 20_000 }, () => 
       value: '2',
       source: 'default',
     })
-    updateSettingMock.mockResolvedValue({ status: 'ok' })
+    updateSpecSettingMock.mockResolvedValue({ status: 'ok' })
     getBasicConfigMock.mockResolvedValue({
       groups: [
         {
@@ -149,7 +149,7 @@ describe('SettingsView search + basic config panel', { timeout: 20_000 }, () => 
     expect(wrapper.findAll('tbody tr')).toHaveLength(2)
   })
 
-  it('renders basic config groups, saves via updateSetting, shows infra read-only', async () => {
+  it('renders basic config groups, saves via updateSpecSetting, shows infra read-only', async () => {
     const wrapper = mount(SettingsView, { global: { plugins: [i18n] } })
     await flushPromises()
 
@@ -170,7 +170,7 @@ describe('SettingsView search + basic config panel', { timeout: 20_000 }, () => 
     expect(wrapper.text()).toContain('127.0.0.1:6379')
     expect(wrapper.text()).toContain('db:5432/llmgw')
 
-    // 修改个性名称并保存 → 走既有 updateSetting 通道
+    // 修改个性名称并保存 → 走既有 updateSpecSetting 通道
     const nameInput = wrapper.findAll('.basic-entry input[type="text"]')[0]
     await nameInput.setValue('问学灵果网关')
     const saveBtns = wrapper.findAll('.basic-save-btn')
@@ -178,7 +178,7 @@ describe('SettingsView search + basic config panel', { timeout: 20_000 }, () => 
     await saveBtns[0].trigger('click')
     await flushPromises()
 
-    expect(updateSettingMock).toHaveBeenCalledWith('gateway.display_name', { value: '问学灵果网关' })
+    expect(updateSpecSettingMock).toHaveBeenCalledWith('gateway.display_name', { value: '问学灵果网关' })
     // 保存后面板与列表都刷新
     expect(getBasicConfigMock).toHaveBeenCalledTimes(2)
     expect(listSettingsMock).toHaveBeenCalledTimes(2)
@@ -198,6 +198,6 @@ describe('SettingsView search + basic config panel', { timeout: 20_000 }, () => 
     await saveBtns[saveBtns.length - 1].trigger('click')
     await flushPromises()
 
-    expect(updateSettingMock).toHaveBeenCalledWith('reports.daily_rollup.hour', { value: 3 })
+    expect(updateSpecSettingMock).toHaveBeenCalledWith('reports.daily_rollup.hour', { value: 3 })
   })
 })

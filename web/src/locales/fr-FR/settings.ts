@@ -3,6 +3,36 @@
 // settings.ts — Textes SettingsView. Namespace : category / list / detail / editor / docs / errors.
 // Les noms de champs techniques (JSON / RPM / TPM / WebSocket) restent non traduits.
 export default {
+  envVars: {
+    category: {
+      infrastructure: 'Infrastructure système',
+      security: 'Sécurité',
+      server: 'Serveur',
+      logging: 'Journalisation',
+      upstream: 'Amont (upstream)',
+      timeout: "Délai d'attente",
+      session: 'Session utilisateur',
+      authentication: 'Authentification',
+      config: 'Configuration',
+      network: 'Réseau',
+      features: 'Fonctionnalités',
+      other: 'Autres',
+    },
+    categoryAll: 'Toutes',
+    loadFailed: 'Échec du chargement des variables d\'environnement',
+    title: 'Variables d\'environnement',
+    hint: 'Variables d\'environnement d\'exécution du processus passerelle (CASDOOR_*/LLM_GATEWAY_* etc. ; valeurs sensibles masquées)',
+    colKey: 'Nom de variable',
+    colValue: 'Valeur',
+    colCategory: 'Catégorie',
+    colDescription: 'Libellé',
+    sensitive: 'Sensible',
+    notSet: '(non défini)',
+    configFile: 'Fichier de configuration',
+    fileExists: 'présent',
+    fileNotExists: 'absent',
+    collectedAt: 'Collecté à',
+  },
   category: {
     all: 'Tous',
     compression: 'Compression',

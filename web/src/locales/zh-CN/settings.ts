@@ -1,6 +1,36 @@
 // settings.ts — SettingsView 文案。命名空间：category / list / detail / editor / docs / errors。
 // 技术字段名（JSON / RPM / TPM / WebSocket 等）保持不译。
 export default {
+  envVars: {
+    category: {
+      infrastructure: '基础设施',
+      security: '安全',
+      server: '服务端',
+      logging: '日志',
+      upstream: '上游',
+      timeout: '超时',
+      session: '会话管理',
+      authentication: '认证',
+      config: '配置',
+      network: '网络',
+      features: '功能',
+      other: '其他',
+    },
+    categoryAll: '全部',
+    loadFailed: '加载环境变量失败',
+    title: '环境变量',
+    hint: '网关进程运行时的 CASDOOR_*/LLM_GATEWAY_* 等环境变量（敏感值打码）',
+    colKey: '变量名',
+    colValue: '值',
+    colCategory: '类别',
+    colDescription: '说明',
+    sensitive: '敏感',
+    notSet: '（未设置）',
+    configFile: '配置文件',
+    fileExists: '存在',
+    fileNotExists: '不存在',
+    collectedAt: '采集时间',
+  },
   category: {
     all: '全部',
     compression: '压缩',

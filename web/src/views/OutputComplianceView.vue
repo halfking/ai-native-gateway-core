@@ -2,7 +2,7 @@
 import { useI18n } from 'vue-i18n'
 import { surfaceError } from '../i18n/errorSurface'
 import { ref, onMounted, computed } from 'vue'
-import { listSettings, updateSetting, SettingItem } from '../api/settings'
+import { listSettings, updateSpecSetting, SettingItem } from '../api/settings'
 import { req } from '../api/_core'
 import { fmtDateTime24h } from '../i18n/useFormat'
 import { useActionMessage } from '../composables/useActionMessage'
@@ -297,7 +297,7 @@ async function saveConfig() {
     }
 
     for (const [key, settingKey] of Object.entries(mapping)) {
-      await updateSetting(settingKey, { value: (config.value as any)[key] })
+      await updateSpecSetting(settingKey, { value: (config.value as any)[key] })
     }
     notifySuccess(t('outputCompliance.config.saveSuccess'))
   } catch (e: unknown) {
