@@ -111,7 +111,7 @@
 #     推论：非幂等 CREATE POLICY 在本仓至少还有别的实例，
 #     「351 是最后一个」从未被验证过。
 #
-# [M4] 无守卫的 ADD CONSTRAINT —— 1 条（614）
+# [M4] 无守卫的 ADD CONSTRAINT —— 2 条（614/1013）
 #   CREATE TABLE IF NOT EXISTS 是幂等的，但它后面紧跟的
 #   ALTER TABLE … ADD CONSTRAINT / CREATE INDEX 全都没守卫，
 #   于是「建表幂等、约束不幂等」。首个报错是 multiple primary keys。
@@ -298,6 +298,7 @@
 #   **发布流程不得包含「对已有库重跑 installer」**。
 # ---------------------------------------------------------------------------
 
+1013_session_title_fields.sql	[M4] 第二次直接执行时 chk_sessions_title_length 已存在。隔离库验证首跑、回滚和回滚后再跑通过。保留已发布迁移的内容和校验和。
 520_durable_task_settlement_intents.sql	[M3] 死守卫：两条 DROP POLICY IF EXISTS 指向 durable_task_settlement_tenant_isolation / _super_admin_bypass，而全链无任何迁移创建这两个名字；真正创建的 durable_task_settlement_access 一条守卫都没有（§9.125.2 实测：1 条真实错误）
 562_fix_request_logs_bodies_partitions_heap.sql	[M7] 谓词过期（首遍改名遗留）：860 在**首遍**把带分区的父表改名为 _request_logs_bodies；R57 轮真库实测：request_logs_bodies_2026_07/08/09 三个分区的父表实测都是 _request_logs_bodies，而本文件的 VERIFY 仍按**旧名** request_logs_bodies 判「已附着」⇒ 读成「未附着」⇒ RAISE '562: VERIFY FAIL - partition not attached to request_logs_bodies'。★ 是谓词没跟首遍改名同步，不是本文件自身不可重跑
 568_credential_priority_flag.sql	[M1] CREATE OR REPLACE VIEW public.model_offers 把列 raw_model_name 改名为 canonical_raw_name；PG 不允许 CREATE OR REPLACE VIEW 改列名

@@ -51,6 +51,8 @@ var allowedParentDML = []struct {
 	// ★ ★ 本门要求**条数**相等（★ 若只比集合，第二处会被第一处吸收掉 ⇒ 重复项查不出来）
 	// ★ ★ ⇒ ⇒ ★★ 登记必须**一条**配一个**含条数**的 Count
 	// ★ ★ ⇒ ★★ 重复登记会让实际条数与期望对不上 ⇒ ⇒ 门报红。
+	{"admin/session_title_handler.go", "sessions", 1,
+		"显式编辑或重新生成标题，单条 UPDATE 以 tenant_id、session_id 和最新 partition_date 定位。历史会话也支持编辑，沿用标题存储的分区定位方式。"},
 	{"admin/session_turns_v2.go", "sessions", 1,
 		"会话摘要/标题回写。代码自带分区 pin 绕行（partition_date = MAX(...))，注释自认「Partitioned sessions table: UPDATE ... ORDER BY/LIMIT is invalid in PostgreSQL」；改 hot 需要先有 v2 摘要投影列，R78 登记为待裁决。"},
 	{"bg/opslog_trimmer.go", "candidate_failure_logs", 1,

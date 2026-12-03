@@ -14,9 +14,9 @@ import (
 
 // AuthConfigResponse represents the current authentication configuration.
 type AuthConfigResponse struct {
-	Mode    string              `json:"mode"`
-	Native  NativeAuthStatus    `json:"native"`
-	Casdoor CasdoorAuthConfig   `json:"casdoor"`
+	Mode    string            `json:"mode"`
+	Native  NativeAuthStatus  `json:"native"`
+	Casdoor CasdoorAuthConfig `json:"casdoor"`
 }
 
 // NativeAuthStatus represents the status of native authentication.
@@ -212,16 +212,20 @@ func (h *Handler) updateAuthConfig(w http.ResponseWriter, r *http.Request) {
 	for key, value := range updates {
 		_, err := store.Set(settings.ScopePlatform, key, value)
 		if err != nil {
-			writeInternalWriteErr(w, fmt.Sprintf("failed to update %s", key), err)
+			writeInternalWriteErr(w, fmt.Sprintf("failed to save authentication setting %s", key), err)
 			return
 		}
 
-		// Audit log.
+		var auditValue json.RawMessage
+		if key != "auth.casdoor.client_secret" {
+			auditValue = mustMarshalJSON(value)
+		}
+
 		user, role, ip := authIdentity(r)
 		settings.WriteAudit(ctx, h.db, settings.AuditEntry{
 			SettingKey:   key,
 			Action:       "update",
-			NewValue:     mustMarshalJSON(value),
+			NewValue:     auditValue,
 			OperatorUser: user,
 			OperatorRole: role,
 			ClientIP:     ip,
@@ -328,7 +332,7 @@ func (h *Handler) testCasdoorConnection(cfg CasdoorTestConfig) (bool, string, ma
 	defer cancel()
 
 	// Construct a test URL (try to get application info).
-	testURL := fmt.Sprintf("%s/api/get-app?id=%s/%s", 
+	testURL := fmt.Sprintf("%s/api/get-app?id=%s/%s",
 		strings.TrimSuffix(cfg.Endpoint, "/"),
 		cfg.Organization,
 		cfg.Application)
