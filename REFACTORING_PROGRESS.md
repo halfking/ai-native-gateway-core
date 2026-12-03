@@ -172,7 +172,7 @@
 #### 5. main.go 拆分进行中
 - **问题**: 10,603 行（Phase 1 前实测）
 - **状态**: Phase 1-4 已合入 main；Phase 5 Round 1/2 在分支 `refactor/split-gateway-main`
-- **当前**: main.go **9,617 行**（累计 -986 / -9.3%）
+- **当前**: main.go **9,530 行**（累计 -1,073 / -10.1%）
 - **优先级**: 🔴 高
 
 #### 6. 工作树清理
@@ -214,7 +214,7 @@
 ### 超大文件 (>10,000行)
 1. ⚠️ `db/db.go` (9,698行) — **main 未变**；拆分成果 6,084 行在分支 `refactor/split-main-function`（未合入）
 2. ❌ `handler.go` (12,267行) — **无法证实**：仓库内不存在该规模的 handler.go，待重新定位
-3. ⚠️ **`cmd/gateway/main.go` (9,617行)** - main 函数持续缩减中（Phase 1-4 已合入，累计 -986 行）
+3. ⚠️ **`cmd/gateway/main.go` (9,530行)** - main 函数持续缩减中（Phase 1-4 已合入，累计 -1,073 行）
 
 ### 大文件 (4,000-10,000行)
 4. admin/routing.go - 6,273 行
@@ -237,21 +237,51 @@
 | 文件 | 原始 | 当前（main） | 状态 |
 |---|---|---|---|
 | `db/db.go` | 9,698 | **9,698**（main 未变） | ⚠️ 拆分**未合入**，成果在分支 |
-| `cmd/gateway/main.go` | 10,603 | **9,617** | ✅ Phase 1-4 已合入 + Round 1/2 在分支 |
+| `cmd/gateway/main.go` | 10,603 | **9,530** | ✅ Phase 1-4 已合入 + Phase 5 R1-R5 在分支 |
 | `handler.go` | — | — | ❌ **定位失败**：仓库内不存在 12k 行的 handler.go |
 
-- **main.go 累计削减**: **986 行**（10,603 → 9,617，-9.3%）
-- **新增模块**: main.go 侧 **8 个** helper 文件
+- **main.go 累计削减**: **1,073 行**（10,603 → 9,530，-10.1%）
+- **新增模块**: main.go 侧 **11 个** helper 文件
 - **分支**: 3 个（`refactor/split-gateway-main` / `refactor/split-main-function` / `refactor/split-handler`）
 
-### 🔴 db.go 拆分分支风险（实测）
+### 🔴 db.go 拆分分支：合并可行性实测（2026-12-04 06:50）
 
-- **分支**: `refactor/split-main-function`，远端 `35283aff17`
-- **成果属实**: 分支上 `db/db.go` = **6,084 行**（−3,614 行 / −37.3%），8 笔原子提交
-- **⚠️ 未合入 main**：main 上 `db/db.go` 仍是 **9,698 行**
-- **落后 main 160 个提交**（旧文档记「8 个」，已过期）
-- **✅ 合并冲突风险仍为零**：merge-base `fba4d1af34`；分支动 22 个文件、main 同期动 486 个文件，**交集为空**
-- **建议**: 尽快 review 合入——落后提交数在持续增长，零重叠是当前事实而非永久保证
+> 旧文档仅有「零文件重叠」这一**推断**。本轮在隔离 worktree `/tmp/wt-dbcheck`
+> （基于 `origin/main` `20873be440`）做了**实测**，把推断升级为证据。
+
+**✅ 合并干净性已实测确认**（三层证据）：
+1. `git merge-tree --write-tree origin/main refactor/split-main-function` ⇒ **EXIT=0、无冲突标记**
+2. 隔离 worktree `git merge --no-commit --no-ff` ⇒ **EXIT=0**，「Automatic merge went well」，冲突文件列表为空
+3. main 侧对分支触及的 22 个文件 `git diff --name-status` ⇒ **空**（main 完全未动这些文件，无删除/重命名风险）
+   — merge-base `fba4d1af34`；分支动 22 文件 vs main 同期动 486 文件，**交集为空**
+
+**✅ 零逻辑删除已证实**（此前从未验证过）：
+- 方法：原 `db/db.go`（main 版）vs 拆分后 8 个文件（`db.go` + 7 个新文件），
+  去注释/空行/import/package 行后 `sort` 做集合差分
+- **MISSING = 0** —— 原 db.go 的 **7,236 行代码全部在位**，零逻辑删除
+- **EXTRA = 70**，逐条分类：35 条 import 路径重复（8 文件各自 import 块）、
+  6 条文件名引用（`test_helpers.go` 内的 `files := []string{...}` 清单）、
+  35 条来自 `db/test_helpers.go`（测试用 helper，非生产逻辑）
+
+**🔴 发现一处缺陷：`testing` 包被链入生产依赖图**
+- **事实**：`db/test_helpers.go` 第 6 行 `import "testing"`，但**文件名不以 `_test.go` 结尾**
+  ⇒ 该文件被编译进生产 `db` 包
+- **双树对照（判别力证据）**：
+  - 分支树 `go list -deps ./db` ⇒ **含 `testing`**
+  - main 树 `go list -deps ./db` ⇒ **不含 `testing`**（干净）
+  ⇒ 该回归由本分支引入，非既有状态
+- **影响**：任何 import `db` 的生产二进制（含 `cmd/gateway`）都会链入 `testing` 包
+- **修复方案（已完整验证）**：`git mv db/test_helpers.go db/test_helpers_test.go`
+  - 重命名后 `go list -deps ./db` ⇒ **`testing` 已移出生产依赖图** ✅
+  - 安全性：13 个使用方**全部**是 `db/*_test.go`（`package db` 同包，重命名后仍可见）；
+    唯一非 `_test.go` 的引用方就是 `test_helpers.go` 自身
+  - **测试回归已验证**：`go test ./db/ -count=1` ⇒ **EXIT=0，`ok .../db 86.855s`**
+- **⚠️ 本轮未推送到该分支**：分支处于待 review 状态且落后 160 提交，
+  修改他人待审分支属 owner 裁决范围；此处仅登记证据与已验证的修复方案
+
+**分支状态**：`refactor/split-main-function`，远端 `35283aff17`，
+成果属实（`db/db.go` 6,084 行，−3,614 / −37.3%），**未合入 main**（main 上仍 9,698 行），
+落后 main 160 提交
 
 ### ❌ handler.go 条目无法证实
 
@@ -327,7 +357,7 @@
 3. **重新定位 handler.go** — 旧文档声称的 12,267 行文件无法证实，需查明原文件去向
 
 ### 🟢 长期目标（本月）
-1. 完成 main.go 完整重构（当前 9,617 行）
+1. 完成 main.go 完整重构（当前 9,530 行）
 2. 处理 admin/routing.go（6,273 行）
 
 ## 重构方法论
@@ -381,7 +411,7 @@ gofmt -l . | grep . && exit 1 || exit 0
 ## 更新：2026-12-04 04:40（历史快照，已被本文顶部最新状态取代）
 
 > ⚠️ 本节为 04:40 的历史快照。**当前状态见文档顶部「最新状态（2026-12-04 05:50）」**。
-> 本节「当前行数 9,684」等表述为当时值，**不代表现状**（现状 9,617）。
+> 本节「当前行数 9,684」等表述为当时值，**不代表现状**（现状 9,530）。
 
 ### 当时状态检查
 
