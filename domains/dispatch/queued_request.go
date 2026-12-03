@@ -28,6 +28,15 @@ type CredentialRef struct {
 	MaxQueueDepth    int    // 0 = use global Config.MaxQueueDepth
 	MaxQueueWaitMS   int    // 0 = use global Config.MaxQueueWaitMS
 	Vendor           string // 原厂/供应商, for stats labels
+
+	// Routing metadata is carried through the final ordering and copied into
+	// the decision log. Governor admission uses the fields above.
+	RawModel        string
+	BindingModel    string
+	RoutingTier     int
+	BillingMode     string
+	RoutingWeight   int
+	DynamicPriority *float64
 }
 
 // ForwardOutcome is what ForwardFunc returns.

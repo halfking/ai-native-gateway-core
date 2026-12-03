@@ -588,3 +588,55 @@ func TestDispatchErrToExecuteErrorPreservesUpstreamRateLimit(t *testing.T) {
 		t.Fatalf("ErrNoRoute mapping = (Exhausted=%v, LastKind=%q), want exhausted concurrent", ee.Exhausted, ee.LastKind)
 	}
 }
+
+func TestExecuteDispatchRecordsBusinessCandidateOrder(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"test","object":"chat.completion","model":"sample","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1,"total_tokens":4}}`)
+	}))
+	defer upstream.Close()
+
+	limiter := newLimiterForTest()
+	defer limiter.Stop()
+	exec := NewExecutor(NewRouter(NewStickyCache(), limiter), newCircuitManagerForTest(), limiter,
+		pool.NewPoolManager(nil), nil, nil, nil, nil)
+	wireDispatchPipelineForTest(t, exec)
+
+	first := overloadTestCandidate(upstream.URL)
+	first.ProviderID, first.CredentialID, first.Tier = 1, 101, 1
+	first.RawModel, first.OfferRawModel, first.BillingMode = "vendor/sample", "binding/sample", "per_token"
+	first.Weight = 100
+	second := first
+	second.ProviderID, second.CredentialID, second.Tier = 2, 102, 2
+	traceTracker := NewRoutingAttemptsTracker()
+	budget := NewUpstreamAttemptBudget(4)
+	result, err := exec.Execute(&ExecParams{
+		W:                httptest.NewRecorder(),
+		R:                httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil),
+		BodyBytes:        []byte(`{"model":"sample","messages":[{"role":"user","content":"test"}]}`),
+		ClientProtocol:   "openai-completions",
+		ClientModel:      "sample",
+		Model:            "sample",
+		Policy:           &provider.Policy{TierFallbackMax: 3},
+		Candidates:       []provider.Candidate{second, first},
+		RoutingTracker:   traceTracker,
+		UpstreamAttempts: budget,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trace := result.Trace
+	if trace == nil || trace.ExecutionSource != "dispatch" || trace.PlannedModel != "sample" || len(trace.PlannedCandidates) != 2 ||
+		trace.PlannedCandidates[0].CredentialID != 101 || trace.PlannedCandidates[1].CredentialID != 102 ||
+		trace.PlannedCandidates[0].RawModel != "vendor/sample" || trace.PlannedCandidates[0].BindingModel != "binding/sample" ||
+		trace.Chosen == nil || trace.Chosen.CredentialID != 101 {
+		t.Fatalf("wrong business route order: %+v", trace)
+	}
+	if result.UpstreamCalls == nil || *result.UpstreamCalls != 1 {
+		t.Fatalf("candidate order was counted as upstream calls: %v", result.UpstreamCalls)
+	}
+	stored, err := traceTracker.ToJSONBytes()
+	if err != nil || traceTracker.Count() != 1 || stored != nil {
+		t.Fatalf("a sole HTTP success should compact away, tracker=%s count=%d err=%v", stored, traceTracker.Count(), err)
+	}
+}

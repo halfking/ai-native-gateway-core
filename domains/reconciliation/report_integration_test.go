@@ -176,6 +176,7 @@ func TestRequestReconciliationPostgres(t *testing.T) {
 	t.Run("attempt_outbox_replay", func(t *testing.T) { testAttemptOutboxReplay(t, ctx, pool) })
 	t.Run("invoice_evidence", func(t *testing.T) { testInvoiceEvidence(t, ctx, pool) })
 	t.Run("supplier_contract_rates", func(t *testing.T) { testSupplierContractRates(t, ctx, pool) })
+	t.Run("routing_reference_amount", func(t *testing.T) { testRoutingReferenceWithoutContract(t, ctx, pool) })
 	t.Run("supplier_media_rates", func(t *testing.T) { testSupplierMediaRates(t, ctx, pool) })
 	t.Run("monthly_coverage", func(t *testing.T) { testMonthlyCoverage(t, ctx, pool) })
 	t.Run("internal_monthly", func(t *testing.T) { testInternalMonthly(t, ctx, pool) })
