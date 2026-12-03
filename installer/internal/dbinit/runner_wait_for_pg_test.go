@@ -22,20 +22,39 @@ package dbinit
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 )
 
-// fakeDockerForWait 造一只假 `docker` 放进 PATH 最前（★ 并返回其目录 ★）。
+// fakeDockerForWait 造一只假 `docker` 放进 PATH 最前。
 //
-// ★ ★ 脚本体用 `exec sleep …` ⇒ ★ ★ 挂死时 **sleep 就是 docker 的直接子进程**
-// ★ ★ ⇒ ★ 我们超时 kill 掉它时**不留孤儿** ★★。
-func fakeDockerForWait(t *testing.T, body string) {
+// ★ shBody 是 POSIX sh 方言的脚本体；batBody 是 Windows cmd 方言的批处理体
+// ★ （★ 只传一个形态时另一个传空串 ★）。
+// ★★ **为什么 Windows 下不能沿用无扩展名 `docker` ＋ shebang**（★ 2026-12-04
+// ★★ PATHEXT 事故，★ 实测钉过）：★★ 无扩展名文件在 Windows 被 CreateProcess
+// ★ **静默假成功**（★ err=nil、脚本里的 `exit 1` 被吞成 exit 0 ★）⇒
+// ★ WaitForPG 恒判「docker 正常但 PG 没起来」⇒「挂死」「成功」两测必红。
+// ★ Windows 形态用 PATHEXT 原生的 `docker.bat`（cmd 方言）。
+//
+// ★★ **挂死形态为什么是「多条 1s ping 串行」而不是单条长 ping**：★★
+// ★ CommandContext kill 的是 cmd.exe，**ping 子进程孤儿会继续持有 stdout
+// ★ 管道写端** ⇒ `Output()` 等不到 EOF ⇒ 拖满 ping 全长（★ 单条 30s 实测
+// ★ 拖满 30.2s ★）；批内其余行随 cmd 死亡、只有**当前一条**孤儿 ping
+// ★ （★ ≤1s 自然结束放 EOF ★）⇒ 实测 3s 预算下 ~4s 返回，收口有效。
+func fakeDockerForWait(t *testing.T, shBody, batBody string) {
 	t.Helper()
 	dir := t.TempDir()
-	p := filepath.Join(dir, "docker")
-	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+	var p, content string
+	if runtime.GOOS == "windows" {
+		p = filepath.Join(dir, "docker.bat")
+		content = "@echo off\r\n" + batBody + "\r\n"
+	} else {
+		p = filepath.Join(dir, "docker")
+		content = "#!/bin/sh\n" + shBody + "\n"
+	}
+	if err := os.WriteFile(p, []byte(content), 0o755); err != nil {
 		t.Fatalf("写假 docker 失败: %v", err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -45,7 +64,9 @@ func fakeDockerForWait(t *testing.T, body string) {
 //
 // ★★ **Docker 僵死 ⇒ `WaitForPG` 必须到点返回错误**（★ 而不是无限挂 ★）★★。
 func TestWaitForPGReturnsWhenDockerHangs(t *testing.T) {
-	fakeDockerForWait(t, "exec sleep 30")
+	fakeDockerForWait(t,
+		"exec sleep 30",
+		strings.Repeat("ping -n 2 127.0.0.1 >nul\r\n", 16))
 	r := NewRunner("kx-citus", "kxuser", "llm_gateway", t.TempDir())
 	start := time.Now()
 	err := r.WaitForPG(3)
@@ -70,7 +91,9 @@ func TestWaitForPGReturnsWhenDockerHangs(t *testing.T) {
 // TestWaitForPGTimesOutWhenNotReady —— ★ docker 正常、★ 但 PG 还没起来
 // ⇒ ★ 保持**原口径**的错误文案（★ 不带「无响应」★）。
 func TestWaitForPGTimesOutWhenNotReady(t *testing.T) {
-	fakeDockerForWait(t, "exit 1")
+	fakeDockerForWait(t,
+		"exit 1",
+		"exit /b 1\r\n")
 	r := NewRunner("kx-citus", "kxuser", "llm_gateway", t.TempDir())
 	start := time.Now()
 	err := r.WaitForPG(2)
@@ -91,7 +114,9 @@ func TestWaitForPGTimesOutWhenNotReady(t *testing.T) {
 
 // TestWaitForPGSucceedsWhenReady —— 成功路径：docker 立刻返回 0 ⇒ 立刻 nil。
 func TestWaitForPGSucceedsWhenReady(t *testing.T) {
-	fakeDockerForWait(t, "exit 0")
+	fakeDockerForWait(t,
+		"exit 0",
+		"exit /b 0\r\n")
 	r := NewRunner("kx-citus", "kxuser", "llm_gateway", t.TempDir())
 	start := time.Now()
 	if err := r.WaitForPG(5); err != nil {

@@ -114,11 +114,11 @@ HTTP/SSE → middleware chain → protocol/IR normalization → session assignme
 | `bg/` | Background workers — probing, lifecycle cleanup, stats aggregation, partition maintenance |
 | `storage/` | Dual-mode storage factory (`full`: PG+Redis / `lite`: SQLite+files+in-proc KV) |
 | `internal/` | Cross-cutting infra — IR, vendor strip, session mirror, outbox, telemetry… |
-| `sql/migrations/` + `db/migrations/` | Idempotent migrations (startup series currently at 1011) |
+| `sql/migrations/` + `db/migrations/` | Idempotent migrations (startup series currently at 1014) |
 | `installer/` | Standalone cross-platform installer / upgrader module |
 | `scripts/`, `deploy/` | Build, deploy, mirror, and verification tooling |
 
-Scale snapshot (2026-12-03 code scan @d1b425423f): **7,814 Go files · 4,676 test files · 1,394 migration SQLs · 83 domain packages · 69 binaries** under `cmd/` (file counts exclude `vendor/` and `installer/`; migration SQLs = full `sql/migrations/` tree; binaries = packages under `cmd/` per `go list`, of which 67 have a `main.go`; the previous snapshot `@495a1c758` claimed ~6,468 / 3,870 / 1,236 and only reproduced 69 / 51 under these criteria, so it was replaced rather than patched — define the criterion before comparing numbers).
+Scale snapshot (2026-12-04 code scan @f8e5499f4): **7,879 Go files · 4,700 test files · 1,398 migration SQLs · 83 domain packages · 71 binaries** under `cmd/` (file counts exclude `vendor/` and `installer/`; migration SQLs = full `sql/migrations/` tree; binaries = packages under `cmd/` per `go list`, of which 69 have a `main.go`; the previous snapshot `@d1b425423f` claimed 7,814 / 4,676 / 1,394 / 83 / 69 and reproduced exactly under these criteria, so it was replaced rather than patched — define the criterion before comparing numbers).
 
 **Deeper reading**
 
@@ -431,7 +431,7 @@ In non-TTY (CI / `--skip-prompt`) without `--config`, the default is `full`.
 | 5. Directory layout | full | full (db/data and redis/data dirs created but unused) |
 | 6. `compose.yml` | 3 services | **`kx-citus` + `kx-redis` stripped**; gateway loses `depends_on` + PG/Redis env |
 | 7. Start containers | 3 containers | **`kx-llm-gateway-go` only** |
-| 8. DB initialization | Wait for PG ready + `InitSchema` (434 startup migrations) | **Skipped** (SQLite auto-creates) |
+| 8. DB initialization | Wait for PG ready + `InitSchema` (440 startup migrations) | **Skipped** (SQLite auto-creates) |
 | 9. Health check | 5-item full check | container + `/healthz` only; PG/Redis/Schema forced ✅ in report |
 
 **New install flags**
@@ -693,7 +693,15 @@ Built with ❤️ by the AI Native Gateway community
 
 ## 最近更新
 
+### 2026-12-04（24h 文档一致性审计轮自动登记）
 
+- **规模快照重钉**：基线由 `@d1b425423f` 改钉 `@f8e5499f4`（当前 `origin/main`）。口径沿用同一判据（先在旧基线上复现旧数字、确认判据无误，再在新基线上重算）：
+  - Go 文件 7,814 → **7,879**（排除 `vendor/`、`installer/`）
+  - test 文件 4,676 → **4,700**（同口径）
+  - `sql/migrations/` 全树 SQL 1,394 → **1,398**
+  - `domains/` 一级包 **83**（不变）
+  - `cmd/` 下包数 69 → **71**，其中带 `main.go` 的 67 → **69**（新增 `cmd/tools/model-costs`、`cmd/tools/unjudged-ledger`）
+- **startup 迁移口径**：安装器内嵌 startup 迁移 434 → **440**（判据 `git ls-files 'installer/cmd/llm-gw-installer/embeddata/startup/*.sql' | grep -vE '\.down\.sql$' | wc -l`）；编号序列当前到 **1014**（原 1011）。同步订正 `README.md` / `README.zh-CN.md` / `README.zh-TW.md` / `README.fr.md` / `README.de.md` / `installer/README.md` 共 6 份 README 的对应表述。
 
 ### 2026-11-28（24h 同步轮自动登记）
 

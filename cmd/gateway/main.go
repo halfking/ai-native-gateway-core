@@ -7901,6 +7901,12 @@ func main() {
 			if piErrorAnalyzerGlobal != nil {
 				piErrorAnalyzerGlobal.SetEvidenceProvider(piEvidenceGatherer)
 			}
+			// ★ 2026-12-04 运维自动化轮：运维面动作（凭据降级 / 节点禁用）的
+			//	后台自动应用 worker。**默认关**（pi_analysis.ops_auto_apply_enabled=false）
+			//	—— 自动摘生产通道是运营决策，由 owner 显式打开。
+			//	装配在 handler 之后：worker 要用 handler 的 db 与事务封装。
+			piOpsWorker := admin.NewOpsRemediationWorker(piAnalysisHandler, loadPIOpsRemediationConfig)
+			piOpsWorker.Start(context.Background())
 			slog.Info("pi-analysis API registered")
 		}
 		// /api/admin/error-playbook/* — 错误处理手册（2026-11-20）：
