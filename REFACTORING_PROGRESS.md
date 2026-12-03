@@ -62,6 +62,54 @@ Goal 要求「前端能够独立部署，通过 API 来获取数据」。实测�
 - **结论**：符合 Goal「保留有真实调用方或明确契约要求的兼容能力」。**禁止删除**
   `package-lock.json`。**本条登记以防后续轮次重复误判。**
 
+### 🔴 缓存生命周期扫描（2026-12-04 06:35）：一处无界增长
+
+Goal 要求「所有的缓存都需要生命周期，不要长期占用空间」。本轮对 go-redis 写入路径
+做了系统扫描（149 个文件导入 go-redis）。
+
+**方法**：先统计写入/过期调用比，再逐个核实 TTL=0 与「HSet 无 Expire」的命中
+——**多数命中经核实是误报**，逐条记录如下。
+
+| 命中 | 核实结论 |
+|---|---|
+| `Set` 4,618 次（全仓） | 含大量非 Redis 调用（atomic/sync.Map），收窄到 go-redis 文件后为 125 |
+| `TTL=0` 仅 2 处 | `disguise/pool.go:198` 是**固定常量名单键**（`llmgw:disguise:meta:last_rotate`）持久元数据，无 TTL 正确；`ursm/bootstrap.go:354` 是有 `defer Del` 兜底的短命 in-flight 标记，非无界增长 |
+| `HSet` 无 `Expire` 的 5 个文件 | 逐个核实：见下 |
+
+**HSet 无 Expire 的 5 个文件逐个核实**：
+- ✅ `internal/reqprobe/redis.go`（3 处）——**有完整生命周期**，非 TTL 而是惰性清理：
+  `HSet` + `ZAdd`(score=LastSeen) + `ZRangeByScore` 取过期 + `ZRem`/`HDel`。设计良好
+- ✅ `domains/ursm/v2/sync/config_sync.go`——**权威路由状态存储**（available/generation/
+  seed_source），非缓存，无 TTL 正确
+- ✅ `domains/ursm/v2/migration/copy.go`——同上，迁移写入权威状态
+- ⚠️ `provider/client.go:3061`（`llmgw:avail:%d:%s`）——无 TTL，但键空间被
+  credential×model 组合数限制（配置空间，非流量），**有界但已删凭据/模型的条目会永久残留**
+- 🔴 `bg/systemmonitor/redis_queue.go`——**见下**
+
+**🔴 确认发现：`llmgw:monitor:tasks:{id}` 无界增长**
+
+- **事实链**（逐环实测）：
+  1. `bg/systemmonitor/types.go:256` `HashKey()` = `fmt.Sprintf("llmgw:monitor:tasks:%d", t.ID)`；
+     `redis_queue.go:34` `RedisKeyTasksCnt = "llmgw:monitor:tasks:counter"`（自增计数器）
+  2. 任务提交时 `submit.lua` / `redis_queue.go:396` 以 `HSet` 写入该 hash
+  3. `complete.lua` 明确 `KEYS[1] = llmgw:monitor:tasks:{id} (HASH, 任务权威定义)`，
+     完成时只做：更新 status/finished_at/attempt、从 processing 列表 LREM、
+     从 running 集合 SREM、`DEL llmgw:monitor:lease:{id}`——**task hash 本身从不删除、无 TTL**
+  4. `reclaim.lua:51` 只 `HDEL ... lease_token` 字段，非整键删除
+  5. **全仓引用 `llmgw:monitor:tasks:` 仅 5 处**（types.go 定义、types_test.go、
+     redis_queue.go 键常量、4 个 Lua 脚本）——**无任何清理机制**
+  6. `bg/systemmonitor` 全包唯一的 `Expire` 在 `inflight_dedup.go:70`，属**另一组键**（inflight 去重令牌）
+- **推断**：每个任务永久留下一个 hash，ID 单调递增 ⇒ Redis 内存随历史任务总数单调增长，
+  直接违反 Goal「所有的缓存都需要生命周期，不要长期占用空间」
+- **不确定性（未验证，如实标注）**：
+  - 未测量实际任务创建速率，无法量化增长速率与运维影响面
+  - 未确认是否存在**仓库外**的清理（Redis 服务端 cron / 运维脚本 / 人工流程）
+- **处置：登记为待确认，不单方面修复。** 加 TTL 会让已完成任务记录消失，改变语义
+  （该 hash 被注释为「任务权威定义」），保留多久属**产品/运维决策**。
+
+**维度结论**：go-redis 写入路径整体**健康**——2 处 TTL=0 均有正当理由，reqprobe 有
+设计良好的惰性清理，ursm 是权威状态非缓存。**唯一真实缺口是 monitor task hash**。
+
 ### ⚠️ 搁置：注释密度治理
 
 Goal 要求「将不必的注释去除，减少业务的 token 量」。扫描发现注释密度最高的文件达 40-66%
