@@ -236,6 +236,7 @@ failed to create team	write	admin/team_handlers.go:110
 failed to delete annotation	write	admin/annotation_handler.go:1108
 failed to delete team	write	admin/team_handlers.go:330
 failed to encode setting	read	admin/system_settings.go:568
+failed to generate title	read	admin/session_title_handler.go:176
 failed to get agent ranking	read	admin/session_analytics/handlers.go:374
 failed to get annotator stats	read	admin/annotation_handler.go:1153
 failed to get approvers	read	admin/approval_config_handler.go:186
@@ -275,15 +276,16 @@ failed to query session	read	admin/session_management_api.go:354,admin/session_t
 failed to query sessions	read	admin/session_management_api.go:207
 failed to query task sessions	read	admin/session_task_project_api.go:142
 failed to query task summary	read	admin/session_task_project_api.go:127
-failed to query title	read	admin/session_title_handler.go:355
+failed to query title	read	admin/session_title_handler.go:352
 failed to remove member	write	admin/team_handlers.go:505
+failed to save configuration	write	admin/plugin_config_handler.go:247
 failed to save setting	write	admin/system_settings.go:562
 failed to scan session	read	admin/my_endpoints.go:100,admin/session_management_api.go:241
 failed to start transaction	read	admin/team_handlers.go:137,admin/team_handlers.go:205,admin/team_handlers.go:255,admin/team_handlers.go:308,admin/team_handlers.go:390,admin/team_handlers.go:479,admin/team_handlers.go:566,admin/team_handlers.go:636,admin/team_handlers.go:96,admin/team_middleware.go:41
 failed to switch auth mode	write	admin/auth_config.go:468
 failed to update session	write	admin/session_management_api.go:510
 failed to update team	write	admin/team_handlers.go:281
-failed to update title	write	admin/session_title_handler.go:148,admin/session_title_handler.go:193,admin/session_title_handler.go:288
+failed to update title	write	admin/session_title_handler.go:148,admin/session_title_handler.go:190,admin/session_title_handler.go:285
 failed to upsert budget	write	admin/team_handlers.go:664
 failed to void bill	write	admin/bill_payment_handlers.go:182
 featured models query failed	read	admin/client_configs_featured.go:61,admin/client_configs_featured.go:75
@@ -372,6 +374,7 @@ offline update failed	write	admin/credential_monitor.go:1556
 online update failed	write	admin/credential_monitor.go:1621
 org precheck failed	read	admin/orgs.go:454
 panorama load failed	read	admin/session_panorama_handler.go:133
+parameters saved but Casdoor provider rebuild failed. Selection unchanged. Restart required to apply	write	admin/plugin_config_handler.go:259
 password hash failed	read	admin/users.go:1243
 persist failed	write	admin/identity_pool.go:76
 persist policy	write	admin/proxy.go:997

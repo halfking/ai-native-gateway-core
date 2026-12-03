@@ -173,10 +173,7 @@ func (h *Handler) HandleSessionTitleRegenerate(w http.ResponseWriter, r *http.Re
 
 	result, err := h.titleGenerator.GenerateTitle(ctx, input)
 	if err != nil {
-		slog.Error("failed to generate title",
-			"error", err,
-			"session_id", sessionID)
-		writeError(w, http.StatusInternalServerError, "failed to generate title")
+		writeInternalErr(w, "failed to generate title", err)
 		return
 	}
 
