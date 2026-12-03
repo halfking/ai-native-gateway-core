@@ -80,6 +80,16 @@ var startupDependency = []struct {
 		after:  "988_provider_invoice_usage_buckets.sql",
 		why:    "988 在 987 创建的 provider_invoice_lines 上增加结构化汇总字段",
 	},
+	{
+		before: "1004A_default_org_support.sql",
+		after:  "1012_org_hierarchy_support.sql",
+		why:    "1012 的默认组织父级约束读取 1004A 添加的 organizations.is_default",
+	},
+	{
+		before: "1004A_default_org_support.sql",
+		after:  "1004B_enforce_org_not_null.sql",
+		why:    "1004B 在强制组织归属前检查 1004A 创建的默认组织和回填结果",
+	},
 }
 
 func TestStartupFilesHonourDeclaredDependencies(t *testing.T) {
