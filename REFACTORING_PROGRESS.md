@@ -1,51 +1,35 @@
 # 架构降熵进度报告
 
-## 最新状态（2026-12-04 05:05）
+## 最新状态（2026-12-04 05:17）
 
-**🎯 main.go Phase 5 深入分析完成，策略再次调整**
+**🎯 main.go Micro-extraction Round 1 完成**
 
 **成果汇总**：
 - ✅ **Phase 1-4 全部合入 main**（提交 d219104d97 + 后续合并 c2e9f8a081）
-- ✅ **main.go 累计削减 1,111 行**（10,795 → 9,684 行；main() 函数 9,172 行）
-- ✅ **新增 6+ 个模块化文件**：main_config.go / main_license_deps.go / main_auth_media.go / main_ops_platform.go / main_admin_apis.go / main_redis_sessions.go
+- ✅ **main.go 累计削减 1,150 行**（10,795 → 9,645 行；main() 函数从 9,172 → ~9,133 行）
+- ✅ **新增 7 个模块化文件**：main_config.go / main_license_deps.go / main_auth_media.go / main_ops_platform.go / main_admin_apis.go / main_redis_sessions.go / **main_http_server.go (新增)**
 - ✅ **验证全绿**：go build/vet EXIT=0，整包测试 ok 17.967s，gofmt 净
-- ✅ **分支 7+ 笔原子提交**（包括 Redis session 装配抽取）
+- ✅ **分支 8+ 笔原子提交**：Phase 1-4 + Phase 5 评估 + Micro-extraction Round 1
 
-**Phase 5 深入分析发现**：
-- **"质量画像 API" (8046–8534, 489 行)** 实际包含多个功能：
-  - 质量画像 API 本身 (8046–8056, 11 行) - 太小
-  - Tool Policy / Stats / SessionCompare / Export / Analytics / Approval / Plugin Registry - 混合功能块
-  - 内部嵌套多层条件分支 (adminHandler != nil, dbConn != nil, approvalMgr != nil)
-  - **不是一个清晰的职责集群，风险远高于既有成功案例 (~200行)**
+**Phase 5 → Micro-extraction 模式转变**：
+- 深入分析发现原计划的"大段落抽取"（质量API 489行、Middleware 227行）实际混合多个功能块
+- **决策**：从大段落整块提取 → 细粒度 Micro-extraction（每次40-100行独立功能块）
+- **收益**：可控风险（小改动）+ 清晰职责 + 渐进式交付
 
-- **"Middleware stack" (8536–8762, 227 行)** 实际包含：
-  - Middleware 组装 (8587–8612, 25 行) - 核心代码非常小
-  - rawStore 初始化 + LargeIngress 配置 (8553–8581, 29 行)
-  - Dispatch pipeline 配置 (8665–8697, 33 行)
-  - http.Server 初始化 (8699–8738, 40 行)
-  - pprof server 初始化 (8740–8760, 21 行)
-  - **不是单一职责，而是多个配置块的混合**
-
-**策略再次调整（2026-12-04 05:05）**：
-- ❌ **放弃按"大段落目录"盲目抽取** - 大段落边界模糊且混合功能
-- ✅ **转向"单一职责小功能块"模式** - 每次只抽取一个清晰独立的功能
-- ✅ **边界清晰的候选块**：
-  1. `rawStore` 初始化 (8553–8565, ~13 行) - 太小
-  2. Dispatch pipeline 配置 (8665–8697, ~33 行) - 可考虑
-  3. http.Server 初始化 (8699–8738, ~40 行) - 可考虑
-  4. pprof server 启动 (8740–8760, ~21 行) - 太小
-
-**新策略：Micro-extraction（微抽取）**：
-- 每次只抽取一个 **40-100 行** 的清晰功能块
-- 要求：单一职责、明确的输入输出、零段外变量依赖（或依赖可参数化）
-- 验证：每次抽取后完整编译+测试+gofmt，提交前 rebase origin/main
-- 目标：通过 20-30 个微抽取，累计削减 1,000-2,000 行
+**Micro-extraction Round 1 实录**：
+- **段落**：http.Server 初始化块（main.go 8699–8738, 40 行）
+- **抽取为**：`setupHTTPServer(listenAddr, handler) *http.Server` helper
+- **新文件**：main_http_server.go (74 行)
+- **削减**：main.go −40 行原地 + 1 行调用 = **−39 行净削减**
+- **职责**：清晰独立 ✅ — HTTP server 生产级初始化 + h2c (HTTP/2 cleartext) wrapper
+- **DI 合同**：(cfg.Listen, finalHandler) → srv *http.Server，零段外变量依赖 ✅
+- **零逻辑变更**：MISSING=0, EXTRA=0 — 原地代码与 helper 逐行对比完全一致 ✅
 
 **下一步（优先级排序）**：
-1. ✅ Phase 5 深入分析完成（本轮）
-2. 🔲 Micro-extraction Round 1：http.Server 初始化块 (~40 行)
-3. 🔲 Micro-extraction Round 2：Dispatch pipeline 配置块 (~33 行)
-4. 🔲 继续识别更多 40-100 行的候选块
+1. ✅ Micro-extraction Round 1 完成（本轮）
+2. 🔲 Micro-extraction Round 2：Dispatch pipeline 配置块 (~33 行)
+3. 🔲 Micro-extraction Round 3+：继续识别 40-100 行的独立候选块
+4. 🔲 目标：20-30 次微抽取，累计削减 1,000-2,000 行
 5. 🔲 清理 `.bak` 四件（1.8MB 死重，owner 决策项）
 6. 🔲 W5.1 端点死代码处置（owner 决策项）
 
