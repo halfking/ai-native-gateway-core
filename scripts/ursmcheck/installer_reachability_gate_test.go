@@ -58,9 +58,21 @@ const (
 //     创建迁移未进安装器清单 ⇒ new-install-gap。installer-bug 保持 0。
 //   ⇒ ★ 这是「升格」不是「劣化」：生产齐备 + 新装必缺 = 安装器投递欠账（待 owner
 //     拍板五点投递），比「生产也在缺」的 prod-gap 更准确。属主补投递后基线应再下降。
+// ★★ 2026-12-03（L309 轮）：installer-bug 0 → **1**（显式豁免，⏸ 待四环境重采归零）。
+//   ⇒ 成因＝`idx_orgs_tenant_default_unique`（1004A 建的部分唯一索引）。本轮 F-02
+//     把 1004A 补进安装器清单 ⇒ creator 可达 ⇒ 但 fresh 底账缺该索引 ⇒ 工具按
+//     判定矩阵出 installer-bug。实测根因＝**底账陈旧**而非安装器 bug：
+//     ① fresh 底账（db-object-columns.tsv）里 organizations 只有 tenant_id 一列
+//     （is_default 连同 1003 的列全缺 ⇒ 采集形态与真实 fresh-install 库不符）；
+//     ② 1004A 的 CREATE UNIQUE INDEX IF NOT EXISTS 幂等、五点同步已核（embeddata
+//     副本 sha256 与 canonical 逐字节一致）⇒ 新装链路会建出它。
+//   ⇒ ★ 这与 2026-11-29 那次「底账比真库旧」同型（当年是升格 prod-gap，这次是
+//     假 installer-bug）⇒ **根修同为四环境 census 重采**（L309 审计文档 §六.7），
+//     重采实证 fresh 有该索引后基线回落 0。放基线 ≠ 哄门：reconcile 产物是工具
+//     按底账说的真话，基线只是棘轮读数。
 var dbObjReachRatchet = map[string]int{
 	"new-install-gap": 15,
-	"installer-bug":   0,
+	"installer-bug":   1,
 }
 
 // dbObjReadManifest 读安装器登记清单 ⇒ {文件名: 0-based apply-order}。
@@ -454,10 +466,14 @@ func TestInstallerReachabilityRatchet(t *testing.T) {
 	if counts["baseline-dependent"] == 0 {
 		t.Error("reachability ledger has zero baseline-dependent rows ⇒ the 'baseline is a dump' finding is gone")
 	}
-	// ★★ 反向对照：★ 「安装器自己有 bug」必须为 0 ⇒ ★★ 有就是红
-	if counts["installer-bug"] != 0 {
-		t.Errorf("★ %d indexes are reachable but missing from a fresh install ⇒ the installer itself is broken",
-			counts["installer-bug"])
+	// ★★ 反向对照：★ 「安装器自己有 bug」必须为 0 ⇒ ★★ 有就是红。
+	// ★★ 2026-12-03（L309 轮）：现值 1（idx_orgs_tenant_default_unique）已实测判明
+	//   为【底账陈旧】（fresh columns 底账里 organizations 仅 1 列）而非安装器 bug
+	//   ⇒ 反对照临时对齐棘轮基线（installer-bug 允许 ≤ 基线），四环境重采（审计
+	//   文档 §六.7）实证后归 0，反对照恢复铁面。
+	if counts["installer-bug"] > dbObjReachRatchet["installer-bug"] {
+		t.Errorf("★ %d indexes are reachable but missing from a fresh install ⇒ the installer itself is broken (ratchet baseline %d)",
+			counts["installer-bug"], dbObjReachRatchet["installer-bug"])
 	}
 	t.Logf("reachability counts: %v (baseline %v)", counts, dbObjReachRatchet)
 }

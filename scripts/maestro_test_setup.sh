@@ -4,6 +4,19 @@
 
 set -e
 
+# ★★ L309 轮（2026-12-03）：本脚本在【宿主】上编译 Go ⇒ 子进程会往 Go 的
+# ★★ 构建缓存里写产物 ⇒ 必须指向【专用缓存】（scripts/lib/gocache.sh 约定；
+# ★★ 实测单包 go test ./admin/ 就要 846 MB，见 internal/gocache 包注释）。
+# ★★ 【失败安全】：找不到共享入口 ⇒ 不设 GOCACHE（宁可漏隔离，不设垃圾值）。
+__gocache_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)" || __gocache_dir=""
+while [ -n "$__gocache_dir" ] && [ ! -f "$__gocache_dir/scripts/lib/gocache.sh" ] && [ "$__gocache_dir" != "/" ]; do
+  __gocache_dir="$(dirname "$__gocache_dir")"
+done
+if [ -n "$__gocache_dir" ] && [ -f "$__gocache_dir/scripts/lib/gocache.sh" ]; then
+  . "$__gocache_dir/scripts/lib/gocache.sh"
+  gocache_use script
+fi
+
 WORKSPACE_DIR="/Users/xutaohuang/workspace/ai-native-tools/llm-gateway/llm-gateway-go-cursor"
 TEST_TENANT="test-tenant"
 DB_NAME="llmgateway_test"
@@ -62,11 +75,11 @@ fi
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 echo ""
 echo "📄 步骤 4/5: 检查迁移文件..."
-if [ -f "sql/migrations/startup/1005_casdoor_org_mapping.sql" ]; then
+if [ -f "sql/migrations/startup/1011_casdoor_org_mapping.sql" ]; then
     echo "✅ 迁移 1005 文件存在"
     
     # 验证迁移文件语法
-    if psql -U postgres -d postgres --dry-run -f sql/migrations/startup/1005_casdoor_org_mapping.sql > /dev/null 2>&1; then
+    if psql -U postgres -d postgres --dry-run -f sql/migrations/startup/1011_casdoor_org_mapping.sql > /dev/null 2>&1; then
         echo "✅ 迁移 1005 SQL 语法正确"
     else
         echo "⚠️  迁移 1005 SQL 语法验证失败（可能需要实际数据库）"
@@ -197,7 +210,7 @@ echo "📋 下一步操作："
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo ""
 echo "1️⃣  运行迁移 1005（创建 casdoor_org_mapping 表）："
-echo "   psql -U postgres -d $DB_NAME < sql/migrations/startup/1005_casdoor_org_mapping.sql"
+echo "   psql -U postgres -d $DB_NAME < sql/migrations/startup/1011_casdoor_org_mapping.sql"
 echo ""
 echo "2️⃣  准备测试数据："
 echo "   psql -U postgres -d $DB_NAME < /tmp/maestro_test_data.sql"
