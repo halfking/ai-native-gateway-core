@@ -118,31 +118,46 @@
 
 ## 统计
 
-- **已处理文件**: 2 个
-- **减少代码**: 4,085 行
-- **新增模块**: 9 个
-- **原子提交**: 10 个（含修复）
+- **已处理文件**: 3 个（db.go、handler.go Phase 1、main.go Phase 1）
+- **减少代码**: 4,345 行（db.go 4,085 + main.go 260）
+- **新增模块**: 10 个
+- **原子提交**: 13 个（含修复）
 - **Git 分支**: 2 个
 - **PR 创建**: 1 个
 - **已合并**: 1 个（handler.go Phase 1）
+- **已推送待 review**: 2 个（db.go、main.go Phase 1）
 
 ## 工作树状态
 
-- `/tmp/wt-L209` - ✅ db.go 重构（已修复，已推送，待 review）
-- `/tmp/wt-handler` - ✅ 已合并到 main，可删除
-- `/tmp/wt-main` - ⏸️ main.go 重构（已准备，未开始）
+- `/tmp/wt-L209` - ✅ db.go 重构（已修复，已推送，待 review；分支落后 main 8 个提交但零文件重叠，可干净合并）
+- ~~`/tmp/wt-handler`~~ - 🗑️ 已删除（分支 refactor/split-handler 的成果已被并行车道以更新版本合入 main：policy_utils.go 五函数迁至 stream_writer.go、注释归位修正已进 main；split-streaming-handler / split-gateway-main 空分支一并清理）
+- `/tmp/wt-main` - ✅ main.go Phase 1 完成并推送（分支 refactor/split-gateway-main，基于 8c3e26bda8）
+
+## main.go Phase 1（2026-12-03 17:25–18:55）
+
+- **成果**: main() 配置加载段（L414-685）抽取到 `cmd/gateway/main_config.go`（371 行），main.go 10,594 → 10,334 行
+- **结构**: 四个分段函数（loadBaseConfig / initGatewayLogging / applyConfigOverlay / initStorageAndConfigStore）+ 组合函数 loadGatewayConfig，按原执行顺序串联
+- **零逻辑变更自证**: 原 span 157 行非注释代码逐行比对，唯一形态差异 `var err` → `:=`
+- **合同注意点**: panic 兜底 defer 的位置就是合同（横跨「持久化日志就绪 → 配置校验 panic」窗口），随组合函数整体搬入，已注释钉住
+- **验证**: go build ./... EXIT=0；go vet EXIT=0；gofmt 净；cmd/gateway 整包 ok 18.4s
+- **分支**: refactor/split-gateway-main 已推送（ae8bdb177f），待 review
+
+### 本轮顺带修复的 main 既有测试红（4 个，均与重构无关）
+
+1. `unjudged_ledger.tsv` 台账漂移（i18n 文件前移 16 行）——机械再生成 966 条（后经上游 L311 轮同笔收口，本笔被取代并丢弃）
+2. `TestProbeAnchorFormMatters` 探针锚漂移 1115→1121（上游 L311 轮同笔收口）
+3. `TestSection143103_SysNamespaceIsGatewayOnly` —— sanitizeGwSessionHeader 随 e72c07123a 搬到 request_identity.go，门跟着指向新家（保留在分支）
+4. `TestSection14380BranchSessionsHaveNoBodiesIsCodeProvable` —— isBranchSessionID 同上；函数本体查新家、调用点计数仍查 handler.go，两个面分开互不遮蔽（保留在分支）
 
 ## 下一步优先级
 
 ### 立即行动（今天）
-1. **清理已合并工作树** - 删除 `/tmp/wt-handler`
-2. **等待 PR Review** - `refactor/split-main-function`
-3. **规划 main.go 拆分** - 创建详细计划
+1. **等待 PR Review** - `refactor/split-main-function`（db.go）与 `refactor/split-gateway-main`（main.go Phase 1）
+2. **main.go Phase 2** - 拆分依赖注入/装配段（main() 仍有约 10,300 行）
 
 ### 短期目标（本周）
-1. **main.go Phase 1** - 拆分出配置加载模块
-2. **main.go Phase 2** - 拆分出依赖注入模块
-3. **handler.go Phase 2** - 继续模块化
+1. **main.go Phase 2** - 拆分出依赖注入模块
+2. **handler.go Phase 2** - 继续模块化
 
 ### 长期目标（本月）
 1. 完成 main.go 完整重构
@@ -184,5 +199,5 @@ gofmt -l . | grep . && exit 1 || exit 0
 
 ---
 
-**最后更新**: 2026-12-03 16:45
-**下次审计**: 完成 main.go Phase 1 后
+**最后更新**: 2026-12-03 18:55
+**下次审计**: main.go Phase 2 完成后
