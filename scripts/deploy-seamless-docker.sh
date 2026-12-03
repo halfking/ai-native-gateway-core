@@ -2123,8 +2123,6 @@ dd_abort_deploy() {
   if [[ "$DD_SWITCHED" == "1" ]]; then
     [[ -n "$DD_ACTIVE_SLOT" ]] || return 1
     dd_restore_old_upstream "$(dd_slot_port "$DD_ACTIVE_SLOT")" || return 1
-  fi
-  if [[ -n "$DD_ACTIVE_SLOT" ]]; then
     dd_write_active_slot "$DD_ACTIVE_SLOT" || true
   fi
   if [[ -n "$DD_CANDIDATE_SLOT" ]]; then
@@ -4007,7 +4005,7 @@ docker run -d --name "$DD_CANDIDATE_CONTAINER" --restart unless-stopped \
   "${GW_MOUNTS[@]}" \
   "${GW_ENV[@]}" \
   "$DD_GW_IMAGE" >/dev/null || dd_fail "候选槽容器启动失败（槽 ${DD_CANDIDATE_SLOT}，端口 ${DD_CANDIDATE_PORT}）"
-log "候选槽已起：${DD_CANDIDATE_CONTAINER} @ ${DD_CANDIDATE_PORT}（旧槽 ${DD_ACTIVE_SLOT} @ ${DD_ACTIVE_PORT_NOW} 仍在服务）"
+log "候选槽已起：${DD_CANDIDATE_CONTAINER} @ ${DD_CANDIDATE_PORT}（Nginx 尚未切流）"
 
 # =============================================================================
 # 就绪验证
@@ -4078,9 +4076,6 @@ try:
   d=json.load(sys.stdin); print(d.get("version") or d)
 except Exception:
   print(sys.stdin.read()[:120])' 2>/dev/null || printf '%s' "$ver_body" | head -c 120)"
-  if [[ -n "${DD_BUILD_SHA:-}" ]] && ! printf '%s' "$ver_body" | grep -qF "${DD_BUILD_SHA%-dirty}"; then
-    warn "version 未包含构建提交 ${DD_BUILD_SHA}（可能种子失败）；继续但标黄"
-  fi
 fi
 if [[ "${GW_WEB_DIST_OK:-0}" == "1" ]]; then
   root_ct="$(curl -fsSI "http://127.0.0.1:${DD_CANDIDATE_PORT}/" 2>/dev/null | tr -d '\r' | awk -F': ' 'tolower($1)=="content-type"{print tolower($2); exit}')"
@@ -4272,11 +4267,27 @@ dd_public_version() {
     "https://${DD_DOMAIN}/version" 2>/dev/null || printf ''
 }
 
+# A repeated deployment of one commit still gets a new build sequence.
+dd_version_identity() {
+  python3 -c '
+import json
+import sys
+
+data = json.load(sys.stdin)
+if not isinstance(data, dict):
+    sys.exit(1)
+sha, seq = data.get("git_sha"), data.get("build_seq")
+if not isinstance(sha, str) or not sha or type(seq) is not int or seq < 1:
+    sys.exit(1)
+if len(sys.argv) > 1 and sha != sys.argv[1]:
+    sys.exit(1)
+print(json.dumps([sha, seq]))
+' "$@" 2>/dev/null
+}
+
 # ── 切流 + 公网版本身份复验 ──────────────────────────────────────────
 # 切流：把 nginx upstream 的主 server 行从旧槽端口改到候选槽端口并 reload。
-# 复验：切流后从**公网**读 /version，必须含本次构建 sha —— 这是「半切换态」
-# （文件已切、流量未切）的唯一判据；只看本机端口会误判（nginx 可能还在
-# 服务旧 upstream 的连接）。
+# 复验：公网 /version 的 git_sha 和 build_seq 必须与候选槽直连结果一致。
 #
 # ★★ 2026-10-20 真机实测（211）：复验必须**轮询等新配置生效**，不能探一次
 #   就下结论。`nginx -s reload` 是**异步**的 —— 它只给 master 发信号，
@@ -4286,33 +4297,32 @@ dd_public_version() {
 #   但判据太急，把一次成功的部署判成失败）。
 #   ⇒ 改成轮询（默认 10 次 × 1s）：拿到新 sha 才算过；始终拿不到才判失败。
 dd_switch_and_verify() {
-  local _before _after _i _ok=0
+  local _before _after _candidate="" _i _ok=0
+  if [[ -n "${DD_BUILD_SHA:-}" ]]; then
+    if ! _candidate="$(dd_version_identity "$DD_BUILD_SHA" <<<"${ver_body:-}")"; then
+      warn "候选槽 /version 未返回本次构建 ${DD_BUILD_SHA} 的有效 git_sha 和 build_seq"
+      return 1
+    fi
+  fi
   _before="$(dd_upstream_port || true)"
   log "切流：nginx upstream ${DD_NGINX_UPSTREAM} 由 127.0.0.1:${_before:-?} 切到 127.0.0.1:${DD_CANDIDATE_PORT}"
   # reload 返回失败也可能已经写入候选 upstream，交由 abort 恢复配置和入口。
   DD_SWITCHED=1
   dd_switch_upstream "$DD_CANDIDATE_PORT" || return 1
-  if [[ -n "${DD_BUILD_SHA:-}" ]]; then
+  if [[ -n "$_candidate" ]]; then
     for _i in $(seq 1 "${DD_SWITCH_VERIFY_TRIES:-10}"); do
-      _after="$(dd_public_version)"
-      # ⚠ 用 bash 原生模式匹配，**不要** `printf | grep -q`：
-      #   `grep -q` 命中即退 ⇒ 上游 printf 收 SIGPIPE(141) ⇒ pipefail 把整条
-      #   管道判成非零 ⇒ 「明明匹配却当没匹配」—— 本轮实测过一次（假阴性）。
-      if [[ -n "$_after" && "$_after" == *"${DD_BUILD_SHA%-dirty}"* ]]; then
+      _after="$(dd_public_version | dd_version_identity || true)"
+      if [[ "$_after" == "$_candidate" ]]; then
         _ok=1
         break
       fi
       (( _i == 1 )) || sleep 1
     done
     if [[ "$_ok" != "1" ]]; then
-      if [[ -z "$_after" ]]; then
-        warn "切流后公网 /version 读不到（域名 ${DD_DOMAIN}，已重试 ${DD_SWITCH_VERIFY_TRIES:-10} 次）"
-      else
-        warn "切流后公网版本身份不符：期望含 ${DD_BUILD_SHA%-dirty}，实得 ${_after:0:160}（已重试 ${DD_SWITCH_VERIFY_TRIES:-10} 次）"
-      fi
+      warn "切流后公网 /version 未证实候选构建：期望=${_candidate}，实得=${_after:-不可读}"
       return 1
     fi
-    log "公网版本身份 OK（${DD_BUILD_SHA%-dirty}，第 ${_i} 次探到）"
+    log "公网版本身份 OK（${_candidate}，第 ${_i} 次探到）"
   fi
   return 0
 }
@@ -4427,7 +4437,11 @@ dd_write_active_slot "$DD_CANDIDATE_SLOT"
 log "=========================================================="
 log "部署完成 @ ${DD_HOST:-本机}（槽 ${DD_CANDIDATE_SLOT} 接管）"
 log "  活跃槽  : ${DD_CANDIDATE_SLOT} → 容器 $(dd_container_name "$DD_CANDIDATE_SLOT") @ 127.0.0.1:${DD_CANDIDATE_PORT}"
-log "  旧槽    : ${DD_ACTIVE_SLOT} → 容器 $(dd_container_name "$DD_ACTIVE_SLOT")（已停，可 docker start 回滚）"
+if [[ "$DD_OLD_STOPPED" == "1" ]]; then
+  log "  旧槽    : ${DD_ACTIVE_CONTAINER}（已停，保留供回滚）"
+else
+  warn "旧槽未确认可回滚，请核对 ${DD_ACTIVE_CONTAINER} 状态"
+fi
 log "  网关    : http://${DD_HOST:-127.0.0.1}:${DD_CANDIDATE_PORT}"
 log "  镜像    : $DD_GW_IMAGE  builder=$DD_GO_BASE_IMAGE"
 log "  域名    : https://${DD_DOMAIN}/  (nginx ${DD_NGINX_UPSTREAM} → 127.0.0.1:${DD_CANDIDATE_PORT})"
