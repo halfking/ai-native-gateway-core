@@ -15,7 +15,7 @@
 //       那会让运维去查「凭据是不是没被探测」，而问题在部署配置。
 //
 // (2) ★★ **枚举被 `ScanKeys` 截断在 4096 个 key**，响应里**没有**截断标记
-//     （bg/model_availability_reader.go:150-153 的注释：
+//     （bg/model_availability_reader.go:150-153 `iter` 的注释：
 //     「Cap admin enumeration to keep the endpoint cheap」）。
 //     ⇒ `count === 4096` 只能说「至少这么多」。
 //

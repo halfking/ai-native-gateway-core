@@ -339,7 +339,7 @@ export function unwrapResetState(resp: unknown): ResetStateResult {
 
 /**
  * `GET /api/routing/resolve?model=X` —— 路由决策 explain。
- * 注册 admin/handler.go:929（h.admin），handler admin/routing.go:266。
+ * 注册 admin/handler.go:929（h.admin），handler admin/routing.go:266 `ActiveSessions`。
  *
  * 这是移动端**最有价值的新增只读面**：回答「这个模型现在会被路由到哪、为什么
  * 不是别的凭据」。后端特意**始终返回全部候选**并带上不可用原因

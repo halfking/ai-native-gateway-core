@@ -423,7 +423,7 @@ describe('stats 口径：分母、边界重复、截断', () => {
     expect(segmentRowsDisagree(s)).toBe(false)
   })
 
-  it('data_lifecycle.go:195 LIMIT 10 ⇒ by_tenant 满 10 条即视为截断', () => {
+  it('data_lifecycle.go:195 `dataLifecycleCanonicalSourceSQL` LIMIT 10 ⇒ by_tenant 满 10 条即视为截断', () => {
     // ⚠️ 夹具条数必须**硬写 10**（后端 SQL 的字面量），不能用 BY_TENANT_LIMIT 造 ——
     //   那样改常量会两边一起变，判据就成了自指的恒真（第六十六批变异 #22 实测漏网）。
     const f = statsFixture()
@@ -441,7 +441,7 @@ describe('stats 口径：分母、边界重复、截断', () => {
     expect(byTenantTruncated(unwrapDataLifecycleStats(statsFixture()))).toBe(false)
   })
 
-  it('data_lifecycle.go:246/259 LIMIT 7 ⇒ growth_trend 满 7 条即视为截断', () => {
+  it('data_lifecycle.go:246 `LIMIT`/259 LIMIT 7 ⇒ growth_trend 满 7 条即视为截断', () => {
     // ⚠️ 同上：硬写 7，不用 GROWTH_TREND_DAYS 造夹具（否则改常量测不出来）。
     const f = statsFixture()
     f.growth_trend = Array.from({ length: 7 }, (_, i) => ({

@@ -375,7 +375,7 @@ export function requestActionsSeqUnique(r: RequestActionsResponse): boolean {
 }
 
 /**
- * ★★ 这是**短期回放**不是历史：队列 `LTRIM 5000`（`liveactions.go:117`）
+ * ★★ 这是**短期回放**不是历史：队列 `LTRIM 5000`（`liveactions.go:117 `ActionReply``）
  *   ⇒ 更老的事件已被丢弃，响应里**没有任何字段**说明丢过。
  */
 export function requestActionsIsShortLivedReplay(): boolean {

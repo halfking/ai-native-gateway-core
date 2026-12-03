@@ -206,7 +206,7 @@ describe('任务档案 · 常量与路径', () => {
     expect(TASK_PROFILE_TIERS).toEqual(['tier-a', 'tier-b', 'tier-c'])
   })
 
-  it('升级阈值是 0.3 / 5 / +0.05（suggest.go:20 :22 :24）', () => {
+  it('升级阈值是 0.3 / 5 / +0.05（suggest.go:20 `correctionEscalationRate` :22 :24）', () => {
     expect(TASK_PROFILE_CORRECTION_ESCALATION_RATE).toBe(0.3)
     expect(TASK_PROFILE_CORRECTION_MIN_SAMPLES).toBe(5)
     expect(TASK_PROFILE_ESCALATION_MIN_CONFIDENCE_BUMP).toBe(0.05)
@@ -735,7 +735,7 @@ describe('任务档案 · tier 升级表 (10)', () => {
     expect(escalatedTier('tier-b')).toBe('tier-a')
   })
 
-  it('★ tier-a 原地不动（suggest.go:102-103 的 default 分支）', () => {
+  it('★ tier-a 原地不动（suggest.go:102-103 `TierA` 的 default 分支）', () => {
     expect(escalatedTier('tier-a')).toBe('tier-a')
   })
 
@@ -797,7 +797,7 @@ describe('任务档案 · 升级规则一致性 (9)', () => {
     expect(suggestionFollowsEscalationRule(e)).toBe(true)
   })
 
-  it('★ ★ 顶格的 tier-a 即使触发升级也留在 tier-a（suggest.go:102-103）', () => {
+  it('★ ★ 顶格的 tier-a 即使触发升级也留在 tier-a（suggest.go:102-103 `TierA`）', () => {
     const topTier = {
       ...debuggingEntryOf(),
       correction_stats: statOf('debugging', 10, 7, 3),

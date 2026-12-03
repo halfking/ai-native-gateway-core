@@ -24,7 +24,7 @@
 // ⇒ 五种形状互不包含 ⇒ 互喂判据写得出。
 //
 // ★★★★★★ 头号陷阱：**同一个 `attachments` 字段，两条端点的 nullability 不同**。
-//   · **list**（`admin/data_lifecycle_attachments.go:182`）是
+//   · **list**（`admin/data_lifecycle_attachments.go:182 `Done``）是
 //       `COALESCE(client_model,''), success, attachments::text`
 //     ⇒ `attachments` 是 **`json.RawMessage` 原样透传**，**可以是 JSON 标量 `null`**。
 //     源码注释：2026-09-14 起 `request_logs.attachments` 里有 **18k+ 行**存的是

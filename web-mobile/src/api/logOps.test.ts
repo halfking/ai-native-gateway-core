@@ -281,7 +281,7 @@ describe('logOps logs/files（admin/log_management.go:294 `handleLogFiles`）', 
  * C. logs/body-cache-stats
  * ═══════════════════════════════════════════════════════════════════════ */
 
-describe('logOps logs/body-cache-stats（admin/logs_body_cache.go:129）', () => {
+describe('logOps logs/body-cache-stats（admin/logs_body_cache.go:129 `bodyFetchCache`）', () => {
   it('正常载荷解包通过', () => {
     const r = unwrapBodyCacheStats(BODY_CACHE_NORMAL)
     expect(r.hits).toBe(1023)

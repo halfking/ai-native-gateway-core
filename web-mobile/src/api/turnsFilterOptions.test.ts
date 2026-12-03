@@ -151,7 +151,7 @@ describe('轮次筛选项 · 顶层形状', () => {
     ])
   })
 
-  it('每个维度的上限是 20（turns_filter_options.go:33）', () => {
+  it('每个维度的上限是 20（turns_filter_options.go:33 `turnsFilterOptionsLimit`）', () => {
     expect(TURNS_FILTER_OPTION_LIMIT).toBe(20)
   })
 
@@ -333,7 +333,7 @@ describe('轮次筛选项 · 维度元素类型', () => {
   })
 
   // ★★★ (7) 这一格就是整份契约的要害：后端给的是字符串 "200"。
-  it('★ status_codes 的第 0 项是数字 200 时抛错（turns_filter_options.go:122 ::text）', () => {
+  it('★ status_codes 的第 0 项是数字 200 时抛错（turns_filter_options.go:122 `tenantWhere` ::text）', () => {
     expect(() => unwrapTurnsFilterOptions({ ...populated(), status_codes: [200] })).toThrow(
       /轮次筛选项 的 status_codes 的第 0 项不是字符串/,
     )

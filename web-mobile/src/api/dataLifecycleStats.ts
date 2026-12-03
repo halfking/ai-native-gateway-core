@@ -146,9 +146,9 @@ export const SEGMENT_DAYS: Record<SegmentKey, number> = {
   expired_data: 999,
 }
 
-/** admin/data_lifecycle.go:195 `LIMIT 10`。 */
+/** admin/data_lifecycle.go:195 `dataLifecycleCanonicalSourceSQL` `LIMIT 10`。 */
 export const BY_TENANT_LIMIT = 10
-/** admin/data_lifecycle.go:246 / :259 `LIMIT 7`。 */
+/** admin/data_lifecycle.go:246 `LIMIT` / :259 `LIMIT 7`。 */
 export const GROWTH_TREND_DAYS = 7
 
 export function fetchDataLifecycleStats(options?: RequestOptions): Promise<DataLifecycleStats> {

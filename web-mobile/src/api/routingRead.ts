@@ -17,7 +17,7 @@ import { req, type RequestOptions } from './client'
  */
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * A. GET /api/routing/overview（admin 档，admin/handler.go:930 → routing.go:2075）
+ * A. GET /api/routing/overview（admin 档，admin/handler.go:930 → routing.go:2075 `beforeAfter`）
  * ═════════════════════════════════════════════════════════════════════════ */
 
 /**
@@ -79,7 +79,7 @@ export interface RoutingOverviewRow {
 export interface RoutingOverviewResponse {
   /**
    * ★★ `routing_policy` 查询的 error 被**丢弃**（`_ = h.db.QueryRow(...)`，
-   *   routing.go:2084）⇒ DB 出错时这里就是空数组，**没有信号**。
+   *   routing.go:2084 `beforeAfter`）⇒ DB 出错时这里就是空数组，**没有信号**。
    *   而 `featured_only=true` 且这里为空时，过滤条件**整个不加**（:2133）
    *   ⇒ 「只看精选」会退化成「看全部」，且用户看不到任何提示。
    */
@@ -164,7 +164,7 @@ export function overviewRoutableKeysDisagree(r: RoutingOverviewRow): boolean {
 
 /**
  * ★★ `featured_only=true` 但 `featured` 为空 ⇒ 过滤条件**整个不下发**
- * （routing.go:2133 `if featuredOnly && len(featured) > 0`）⇒ 返回全部行。
+ * （routing.go:2133 `provider_model_id` `if featuredOnly && len(featured) > 0`）⇒ 返回全部行。
  * 用户点了「只看精选」却看到全量，且没有任何提示。
  */
 export function overviewFeaturedFilterInert(resp: RoutingOverviewResponse): boolean {

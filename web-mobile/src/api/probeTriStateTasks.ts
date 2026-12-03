@@ -74,7 +74,7 @@ import { req, type RequestOptions } from './client'
  *      ⇒ ★ 「取满了吗」只能靠 `tasks.length < limit` 判断，`count` 没有额外信息。
  */
 
-/** `admin/probe_dashboard.go:1750-1751` 的 default 分支。 */
+/** `admin/probe_dashboard.go:1750-1751 `scheduled`` 的 default 分支。 */
 export const PROBE_TASK_ORIGIN_SCHEDULED = 'scheduled'
 export const PROBE_TASK_ORIGIN_ERROR = 'error'
 export const PROBE_TASK_ORIGIN_MANUAL = 'manual'

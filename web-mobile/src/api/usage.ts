@@ -48,7 +48,7 @@ export function unwrapModelUsage(payload: DegradedListEnvelope<ModelUsage> | Mod
 
 /**
  * `GET /api/admin/usage/v2/cost-trend?group_by=&days=`
- * ★ 路由注册 admin/handler.go:1681 → handler admin/usage_enhanced.go:130+。
+ * ★ 路由注册 admin/handler.go:1681 → handler admin/usage_enhanced.go:130 `costTrendPlan`+。
  * ★ 合法 `group_by` = model|provider|intent|work_type|api_key（:145-147，非法 ⇒ **400**）。
  *
  * ★★ **降级语义是这个端点的全部难点**（后端 usage_enhanced.go:48-52 原注释）：
