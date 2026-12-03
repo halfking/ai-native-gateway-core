@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kaixuan/llm-gateway-go/domains/session"
@@ -37,19 +38,20 @@ import (
 // 重新生成会话标题（使用 LLM）。
 //
 // 请求：
-//   POST /api/sessions/{session_id}/title/regenerate
-//   Body (可选): {"variant": "concise"|"descriptive"|"technical"}
+//
+//	POST /api/sessions/{session_id}/title/regenerate
+//	Body (可选): {"variant": "concise"|"descriptive"|"technical"}
 //
 // 响应：
 //   - 200: {
-//       "session_id": "...",
-//       "title": "...",
-//       "variant": "concise",
-//       "tokens_used": 150,
-//       "cost_usd": 0.000045,
-//       "from_cache": false,
-//       "generated_at": "2026-12-02T23:06:23Z",
-//       "title_version": 2
+//     "session_id": "...",
+//     "title": "...",
+//     "variant": "concise",
+//     "tokens_used": 150,
+//     "cost_usd": 0.000045,
+//     "from_cache": false,
+//     "generated_at": "2026-12-02T23:06:23Z",
+//     "title_version": 2
 //     }
 //   - 400: {"error": "invalid request"}
 //   - 401: {"error": "unauthorized"}
@@ -134,7 +136,12 @@ func (h *Handler) HandleSessionTitleRegenerate(w http.ResponseWriter, r *http.Re
 		// 临时方案：直接返回基于内容的简单标题
 		// TODO: 在实际部署时需要注入 TitleGenerator
 		simpleTitle := generateSimpleTitle(firstTurn.UserMessage)
-		if err := h.updateSessionTitle(ctx, tenantID, sessionID, simpleTitle, false, 1); err != nil {
+		newVersion, err := h.updateSessionTitle(ctx, tenantID, sessionID, simpleTitle, false)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				writeError(w, http.StatusNotFound, "session not found")
+				return
+			}
 			slog.Error("failed to update session title",
 				"error", err,
 				"session_id", sessionID)
@@ -151,7 +158,7 @@ func (h *Handler) HandleSessionTitleRegenerate(w http.ResponseWriter, r *http.Re
 			"cost_usd":      0.0,
 			"from_cache":    false,
 			"generated_at":  time.Now().Format(time.RFC3339),
-			"title_version": 1,
+			"title_version": newVersion,
 			"note":          "Using fallback title generation (LLM not configured)",
 		})
 		return
@@ -173,17 +180,13 @@ func (h *Handler) HandleSessionTitleRegenerate(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	// 4. 更新数据库
-	newVersion, err := h.incrementTitleVersion(ctx, tenantID, sessionID)
+	// 4. 保存标题与递增版本在同一条 SQL 中完成。
+	newVersion, err := h.updateSessionTitle(ctx, tenantID, sessionID, result.Title, false)
 	if err != nil {
-		slog.Error("failed to increment title version",
-			"error", err,
-			"session_id", sessionID)
-		// 不阻塞，使用版本 1
-		newVersion = 1
-	}
-
-	if err := h.updateSessionTitle(ctx, tenantID, sessionID, result.Title, false, newVersion); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "session not found")
+			return
+		}
 		slog.Error("failed to update session title",
 			"error", err,
 			"session_id", sessionID)
@@ -210,15 +213,16 @@ func (h *Handler) HandleSessionTitleRegenerate(w http.ResponseWriter, r *http.Re
 // 手动设置会话标题。
 //
 // 请求：
-//   PUT /api/sessions/{session_id}/title
-//   Body: {"title": "My Custom Title"}
+//
+//	PUT /api/sessions/{session_id}/title
+//	Body: {"title": "My Custom Title"}
 //
 // 响应：
 //   - 200: {
-//       "session_id": "...",
-//       "title": "My Custom Title",
-//       "is_manual": true,
-//       "updated_at": "..."
+//     "session_id": "...",
+//     "title": "My Custom Title",
+//     "is_manual": true,
+//     "updated_at": "..."
 //     }
 //   - 400: {"error": "invalid request"}
 //   - 401: {"error": "unauthorized"}
@@ -265,7 +269,7 @@ func (h *Handler) HandleSessionTitleUpdate(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusBadRequest, "title is required")
 		return
 	}
-	if len(title) > 50 {
+	if utf8.RuneCountInString(title) > 50 {
 		writeError(w, http.StatusBadRequest, "title too long (max 50 chars)")
 		return
 	}
@@ -273,7 +277,7 @@ func (h *Handler) HandleSessionTitleUpdate(w http.ResponseWriter, r *http.Reques
 	ctx := r.Context()
 
 	// 更新数据库（标记为手动设置）
-	if err := h.updateSessionTitle(ctx, tenantID, sessionID, title, true, 1); err != nil {
+	if _, err := h.updateSessionTitle(ctx, tenantID, sessionID, title, true); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "session not found")
 			return
@@ -301,11 +305,11 @@ func (h *Handler) HandleSessionTitleUpdate(w http.ResponseWriter, r *http.Reques
 //
 // 响应：
 //   - 200: {
-//       "session_id": "...",
-//       "title": "...",
-//       "is_manual": false,
-//       "title_version": 1,
-//       "generated_at": "..."
+//     "session_id": "...",
+//     "title": "...",
+//     "is_manual": false,
+//     "title_version": 1,
+//     "generated_at": "..."
 //     }
 //   - 401: {"error": "unauthorized"}
 //   - 404: {"error": "session not found" | "title not found"}
@@ -374,11 +378,11 @@ type SessionFirstTurn struct {
 
 // SessionTitleInfo 会话标题信息
 type SessionTitleInfo struct {
-	SessionID     string  `json:"session_id"`
-	Title         string  `json:"title"`
-	IsManual      bool    `json:"is_manual"`
-	TitleVersion  int     `json:"title_version"`
-	GeneratedAt   *string `json:"generated_at,omitempty"`
+	SessionID    string  `json:"session_id"`
+	Title        string  `json:"title"`
+	IsManual     bool    `json:"is_manual"`
+	TitleVersion int     `json:"title_version"`
+	GeneratedAt  *string `json:"generated_at,omitempty"`
 }
 
 // getSessionFirstTurn 获取会话的第一轮对话
@@ -412,43 +416,27 @@ func (h *Handler) getSessionFirstTurn(ctx context.Context, tenantID, sessionID s
 	return &turn, nil
 }
 
-// updateSessionTitle 更新会话标题
-func (h *Handler) updateSessionTitle(ctx context.Context, tenantID, sessionID, title string, isManual bool, version int) error {
+// updateSessionTitle updates the latest session partition and returns the saved version.
+func (h *Handler) updateSessionTitle(ctx context.Context, tenantID, sessionID, title string, isManual bool) (int, error) {
 	query := `
-		UPDATE sessions
-		SET 
-			auto_title = $3,
-			is_manual_title = $4,
-			title_version = $5,
-			title_generated_at = NOW(),
-			updated_at = NOW()
+		UPDATE public.sessions
+		SET auto_title = $3,
+		    is_manual_title = $4,
+		    title_version = CASE WHEN $4 THEN title_version ELSE title_version + 1 END,
+		    title_generated_at = NOW(),
+		    updated_at = NOW()
 		WHERE tenant_id = $1 AND session_id = $2
-	`
-
-	tag, err := h.db.Exec(ctx, query, tenantID, sessionID, title, isManual, version)
-	if err != nil {
-		return err
-	}
-
-	if tag.RowsAffected() == 0 {
-		return pgx.ErrNoRows
-	}
-
-	return nil
-}
-
-// incrementTitleVersion 递增标题版本号并返回新版本
-func (h *Handler) incrementTitleVersion(ctx context.Context, tenantID, sessionID string) (int, error) {
-	query := `
-		UPDATE sessions
-		SET title_version = title_version + 1
-		WHERE tenant_id = $1 AND session_id = $2
+		  AND partition_date = (
+		      SELECT MAX(partition_date)
+		      FROM public.sessions
+		      WHERE tenant_id = $1 AND session_id = $2
+		  )
 		RETURNING title_version
 	`
 
-	var newVersion int
-	err := h.db.QueryRow(ctx, query, tenantID, sessionID).Scan(&newVersion)
-	return newVersion, err
+	var version int
+	err := h.db.QueryRow(ctx, query, tenantID, sessionID, title, isManual).Scan(&version)
+	return version, err
 }
 
 // getSessionTitleInfo 获取会话标题信息
@@ -460,8 +448,10 @@ func (h *Handler) getSessionTitleInfo(ctx context.Context, tenantID, sessionID s
 			COALESCE(is_manual_title, false) as is_manual,
 			COALESCE(title_version, 1) as title_version,
 			title_generated_at
-		FROM sessions
+		FROM public.sessions
 		WHERE tenant_id = $1 AND session_id = $2
+		ORDER BY partition_date DESC
+		LIMIT 1
 	`
 
 	var info SessionTitleInfo
@@ -488,8 +478,9 @@ func (h *Handler) getSessionTitleInfo(ctx context.Context, tenantID, sessionID s
 // extractSessionIDFromPath 从路径中提取 session_id
 //
 // 示例：
-//   extractSessionIDFromPath("/api/sessions/abc123/title/regenerate", "/api/sessions/", "/title/regenerate")
-//   返回: "abc123"
+//
+//	extractSessionIDFromPath("/api/sessions/abc123/title/regenerate", "/api/sessions/", "/title/regenerate")
+//	返回: "abc123"
 //
 // 如果指定了 suffix 但在路径中找不到，返回空字符串（表示无效路径）。
 func extractSessionIDFromPath(path, prefix, suffix string) string {
@@ -497,7 +488,7 @@ func extractSessionIDFromPath(path, prefix, suffix string) string {
 		return ""
 	}
 	remaining := path[len(prefix):]
-	
+
 	if suffix != "" {
 		idx := strings.Index(remaining, suffix)
 		if idx > 0 {
@@ -506,7 +497,7 @@ func extractSessionIDFromPath(path, prefix, suffix string) string {
 		// suffix 指定了但找不到 → 无效路径
 		return ""
 	}
-	
+
 	// 如果没有 suffix，提取到第一个 / 或末尾
 	for i := 0; i < len(remaining); i++ {
 		if remaining[i] == '/' {
@@ -519,17 +510,18 @@ func extractSessionIDFromPath(path, prefix, suffix string) string {
 // extractFirstMessage 从 JSON 字符串中提取第一条消息
 //
 // ⚠️ 当前实现的限制：
-//   这是一个临时的简化实现，直接截断前 500 个字符。
-//   实际的 session_turns.request_summary->>'messages' 可能返回：
-//     1. JSON 数组：[{"role":"user","content":"..."},...]
-//     2. 已序列化的字符串
-//     3. 其他格式
+//
+//	这是一个临时的简化实现，直接截断前 500 个字符。
+//	实际的 session_turns.request_summary->>'messages' 可能返回：
+//	  1. JSON 数组：[{"role":"user","content":"..."},...]
+//	  2. 已序列化的字符串
+//	  3. 其他格式
 //
 // TODO: 实现完整的 JSON 解析
-//   1. 检测返回值的格式（JSON 数组 vs 字符串）
-//   2. 如果是 JSON 数组，解析并提取第一条 user 消息的 content
-//   3. 如果是字符串，智能提取关键内容（去除 JSON 结构字符）
-//   4. 添加单元测试覆盖各种可能的格式
+//  1. 检测返回值的格式（JSON 数组 vs 字符串）
+//  2. 如果是 JSON 数组，解析并提取第一条 user 消息的 content
+//  3. 如果是字符串，智能提取关键内容（去除 JSON 结构字符）
+//  4. 添加单元测试覆盖各种可能的格式
 //
 // 当前影响：
 //   - 生成的标题可能包含 JSON 语法字符（如 "[{", "role"等）
@@ -547,8 +539,9 @@ func extractFirstMessage(jsonStr string) string {
 func generateSimpleTitle(userMessage string) string {
 	// 简单策略：取前 50 个字符
 	msg := strings.TrimSpace(userMessage)
-	if len(msg) > 50 {
-		return msg[:47] + "..."
+	if utf8.RuneCountInString(msg) > 50 {
+		runes := []rune(msg)
+		return string(runes[:47]) + "..."
 	}
 	if msg == "" {
 		return "New Session"
@@ -565,13 +558,14 @@ func generateSimpleTitle(userMessage string) string {
 //   - .../title             → HandleSessionTitleGet
 //
 // 设计说明：
-//   由于 Go 标准库的 http.ServeMux 不支持路径参数（如 /{id}），
-//   我们使用这个路由分发器来处理包含 session_id 的路径。
-//   这个函数会被注册到 /api/sessions/ 路径，并利用 ServeMux 的
-//   "最长匹配优先"规则，只处理那些不匹配其他更具体路由的请求。
+//
+//	由于 Go 标准库的 http.ServeMux 不支持路径参数（如 /{id}），
+//	我们使用这个路由分发器来处理包含 session_id 的路径。
+//	这个函数会被注册到 /api/sessions/ 路径，并利用 ServeMux 的
+//	"最长匹配优先"规则，只处理那些不匹配其他更具体路由的请求。
 func (h *Handler) HandleSessionTitleRouter(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
-	
+
 	// 检查路径是否包含 /title，如果不包含，说明这不是 title 相关的请求
 	if !strings.Contains(path, "/title") {
 		// 不是 title 相关请求，返回 404
@@ -579,7 +573,7 @@ func (h *Handler) HandleSessionTitleRouter(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusNotFound, "endpoint not found")
 		return
 	}
-	
+
 	// 根据路径后缀分发到相应的处理函数
 	if strings.Contains(path, "/title/regenerate") {
 		h.HandleSessionTitleRegenerate(w, r)

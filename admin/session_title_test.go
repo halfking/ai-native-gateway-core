@@ -8,6 +8,16 @@ import (
 	"testing"
 )
 
+func TestGenerateSimpleTitleCountsCharacters(t *testing.T) {
+	fullTitle := strings.Repeat("会", 50)
+	if got := generateSimpleTitle(" " + fullTitle + " "); got != fullTitle {
+		t.Fatalf("50-character title was shortened: %q", got)
+	}
+	if got, want := generateSimpleTitle(fullTitle+"话"), strings.Repeat("会", 47)+"..."; got != want {
+		t.Fatalf("generateSimpleTitle() = %q, want %q", got, want)
+	}
+}
+
 func TestNormalizeSessionTitle(t *testing.T) {
 	cases := []struct {
 		in, want string
