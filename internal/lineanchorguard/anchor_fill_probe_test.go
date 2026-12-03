@@ -9,10 +9,10 @@ package lineanchorguard_test
 //
 // ★★ **★ 而本轮开工前、★ 先做了一个决定性实验（★ 见 `TestProbeAnchorFormMatters` ★）★★**：
 //
-//	★ 形态 A：`admin/handler.go:1115#fpSlotsDefaultLimit`（★ **井号形式** ★）
+//	★ 形态 A：`admin/handler.go:1121#fpSlotsDefaultLimit`（★ **井号形式** ★）
 //	  ⇒ ★ **落进「无复合锚」**（★ 与不写一模一样 ★）★
 //	  ⇒ ★ **★ 所以「补复合锚」在 web-mobile 侧的真形式是【同行反引号包住 Go 符号】★★ ★
-//	★ 形态 B：`admin/handler.go:1115` 的 `fpSlotsDefaultLimit`（★ **反引号形式** ★）
+//	★ 形态 B：`admin/handler.go:1121` 的 `fpSlotsDefaultLimit`（★ **反引号形式** ★）
 //	  ⇒ ★ 落进「精确命中」（★ 符号落在被引区间 ★）★
 //
 // ★⇒ ★ **⇒ 补锚不是「加个后缀」、★ 而是「把 Go 符号写进这一行」★** ★
@@ -390,19 +390,19 @@ func TestProbeAnchorFormMatters(t *testing.T) {
 	}
 
 	// ★ ① 井号形式 ⇒ **不被识别** ⇒ ★ 落进「无复合锚」★
-	if got := judge("// 见 admin/handler.go:1115#fpSlotsDefaultLimit\n"); got != lineanchorguard.BucketNoAnchor {
+	if got := judge("// 见 admin/handler.go:1121#fpSlotsDefaultLimit\n"); got != lineanchorguard.BucketNoAnchor {
 		t.Errorf("井号形式 ⇒ 桶 %q，want %q（★ 井号形式在扫描器眼里【不是锚点】★）", got, lineanchorguard.BucketNoAnchor)
 	}
 	// ★ ② 反引号形式 ⇒ **被识别** ⇒ ★ 落进可判定面 ★
-	if got := judge("// 见 admin/handler.go:1115 的 `fpSlotsDefaultLimit`\n"); got != lineanchorguard.BucketExact {
+	if got := judge("// 见 admin/handler.go:1121 的 `fpSlotsDefaultLimit`\n"); got != lineanchorguard.BucketExact {
 		t.Errorf("反引号形式 ⇒ 桶 %q，want %q", got, lineanchorguard.BucketExact)
 	}
 	// ★ ③ 光写不带反引号的标识符 ⇒ **也不被识别** ★
-	if got := judge("// 见 admin/handler.go:1115 的 fpSlotsDefaultLimit\n"); got != lineanchorguard.BucketNoAnchor {
+	if got := judge("// 见 admin/handler.go:1121 的 fpSlotsDefaultLimit\n"); got != lineanchorguard.BucketNoAnchor {
 		t.Errorf("裸标识符形式 ⇒ 桶 %q，want %q（★ 裸词不是锚点 ★）", got, lineanchorguard.BucketNoAnchor)
 	}
 	// ★ ④ 负控：★ 符号存在但**不在被引区间** ⇒ ★ 落「行号漂移(提示级)」★（★ 仍是可判定 ★）
-	if got := judge("// 见 admin/handler.go:1115 的 `handleModelIntegrity`\n"); got != lineanchorguard.BucketLineDrift {
+	if got := judge("// 见 admin/handler.go:1121 的 `SetIPBlocklist`\n"); got != lineanchorguard.BucketLineDrift {
 		t.Errorf("符号在文件内但不在区间 ⇒ 桶 %q，want %q", got, lineanchorguard.BucketLineDrift)
 	}
 }
