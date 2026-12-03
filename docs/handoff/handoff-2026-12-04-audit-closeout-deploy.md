@@ -71,10 +71,14 @@ seq 3215。245/154 候选槽 systemd unit 内置
 ## 五、下一轮入口
 
 - ~~211/154/245 部署读数回填~~（本节已由部署轮回填，见 §四）
-- 审计遗留 P3：`system_settings.go` 结构体区 gofmt 不净（上游带入，本轮不代整）
-- 普通用户档打开 /users 列表：后端 requireUserManager 拦（403）——前端按钮
-  对普通用户不可见即够，无需额外闸（已核对 router meta 无 requiresSuper，
-  后端闸是真源）
-- 211 副节点 `-s`(8784) Exited 40h+：待 owner 决策是否 `--start-secondary`
+- ~~审计遗留 P3：`system_settings.go` 结构体区 gofmt 不净~~（**已被上游收口**：
+  `414a75c94` Windows 修复轮顺手重排该文件，tip 实测 gofmt 净——e71811530a
+  引入时 238 行 diff、166a3ee72 时 247 行、tip 0 行，三树对照可复算）
+- ~~普通用户档打开 /users 列表~~（**复核为事实绿**：tip `admin/users.go:430`
+  handleUsers 入口即 `requireUserManager` 闸，:515 实现 403 语义正确；
+  该项无需任何后续动作）
+- 211 副节点 `-s` Exited(0)：**复核读数**＝挂 b 槽旧版 `2.6.4-6522a120`
+  （2026-12-02T01:46Z 优雅退出，约 63h），非本次 `0a58d7c3` 部署面成员；
+  是否 `--start-secondary` 仍待 owner 决策
 - 组织主管层无独立角色档（owner 口径）；dashboard v2 session-overview 只支持
   tenant 收窄（org/user 已显式披露）；看板内嵌配置编辑面板未做（三入口跳转）
