@@ -871,9 +871,3 @@ func fmtTokens(est, threshold int) string {
 
 // min returns the smaller of two float64 values. Inlined here to avoid
 // pulling math.Min for a single use site.
-func min(a, b float64) float64 {
-	if a < b {
-		return a
-	}
-	return b
-}

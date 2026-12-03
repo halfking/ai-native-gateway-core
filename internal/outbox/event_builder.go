@@ -91,13 +91,6 @@ func attachBodyRefs(payload map[string]any, tenantID, requestID string) {
 	}
 }
 
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
 // BuildRequestCompletedEventV2 constructs a request.completed.v1 event with separated IDs.
 // This version allows correlation_id and idempotency_key to differ from request_id.
 //
