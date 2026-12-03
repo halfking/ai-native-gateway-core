@@ -1,15 +1,16 @@
 package admin
 
 import (
-	"context"
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
 // ConfigSource represents where a configuration value comes from.
@@ -28,11 +29,17 @@ type SystemSetting struct {
 	Source        ConfigSource `json:"source"`
 	Editable      bool         `json:"editable"`
 	Description   string       `json:"description"`
-	Type          string       `json:"type"` // string, int, bool, path, enum
+	Type          string       `json:"type"` // enum, string, int, float, bool, url, duration
 	DefaultValue  interface{}  `json:"default_value,omitempty"`
 	Required      bool         `json:"required"`
 	RestartNeeded bool         `json:"restart_needed"`
 	EnumValues    []string     `json:"enum_values,omitempty"`
+
+	// ★ 2026-12-04 审计轮新增：分组与运维元数据（取自 settings.Spec）。
+	Category    string `json:"category,omitempty"`
+	EnvName     string `json:"env_name,omitempty"`
+	Unit        string `json:"unit,omitempty"`
+	DangerLevel string `json:"danger_level,omitempty"`
 }
 
 // DiskSpaceInfo represents disk space information for a path.
@@ -46,7 +53,7 @@ type DiskSpaceInfo struct {
 // FileSystemItem represents a file or directory.
 type FileSystemItem struct {
 	Name     string `json:"name"`
-	Type     string `json:"type"` // "file" or "dir"
+	Type     string `json:"type"` // "file", "dir" or "symlink"
 	Size     int64  `json:"size"`
 	ModTime  int64  `json:"mod_time"`
 	Writable bool   `json:"writable"`
@@ -63,10 +70,10 @@ type FileSystemBrowseResponse struct {
 
 // registerSystemSettingsRoutes installs the unified system settings endpoints.
 // Routes:
-// - GET /api/admin/system-settings/all
+// - GET  /api/admin/system-settings/all
 // - POST /api/admin/system-settings/validate
-// - PUT /api/admin/system-settings/{key}
-// - GET /api/admin/fs/browse
+// - PUT  /api/admin/system-settings/{key}
+// - GET  /api/admin/fs/browse?path=…
 // - POST /api/admin/fs/mkdir
 func (h *Handler) registerSystemSettingsRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/admin/system-settings/all", h.admin(h.handleGetAllSettings))
@@ -76,122 +83,163 @@ func (h *Handler) registerSystemSettingsRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/admin/fs/mkdir", h.admin(h.handleCreateDirectory))
 }
 
-// handleGetAllSettings returns all system settings with their sources.
+// bootstrapEnvSettings are process-bootstrap values that live only in the
+// environment / config file (the database connection itself must stay there —
+// it is what lets one image serve several environments). They are surfaced
+// read-only so operators can see what is actually deployed.
 //
-// GET /api/admin/settings/all
+// ★ 2026-12-04 审计轮：这两个键**不是** settings 注册表里的键，因此不可写，
+// 也不参与 validate（validate 只认注册表键）。
+func bootstrapEnvSettings() []SystemSetting {
+	return []SystemSetting{
+		{
+			Key:           "database_url",
+			Value:         maskSensitive(os.Getenv("LLM_GATEWAY_DATABASE_URL")),
+			Source:        getConfigSource("LLM_GATEWAY_DATABASE_URL", SourceConfig),
+			Editable:      false,
+			Description:   "数据库连接URL：仅环境变量/配置文件，修改需重启（它是多环境部署的锚点，不入库）",
+			Type:          "string",
+			Required:      true,
+			RestartNeeded: true,
+			Category:      "bootstrap",
+			EnvName:       "LLM_GATEWAY_DATABASE_URL",
+			DangerLevel:   "dangerous",
+		},
+		{
+			Key:           "redis_addr",
+			Value:         getEnvOrDefault("LLM_GATEWAY_REDIS_ADDR", "localhost:6379"),
+			Source:        getConfigSource("LLM_GATEWAY_REDIS_ADDR", SourceConfig),
+			Editable:      false,
+			Description:   "Redis地址：会话状态与缓存，仅环境变量/配置文件，修改需重启",
+			Type:          "string",
+			Required:      true,
+			RestartNeeded: true,
+			Category:      "bootstrap",
+			EnvName:       "LLM_GATEWAY_REDIS_ADDR",
+			DangerLevel:   "dangerous",
+		},
+	}
+}
+
+// handleGetAllSettings returns every platform-scoped setting with its real
+// source (database > env > default), plus the read-only bootstrap env values.
+//
+// GET /api/admin/system-settings/all
+//
+// ★ 2026-12-04 审计轮（根因修复）：本端点此前**硬编码 7 个键**，其中
+// timezone / attachment_storage_mode 标称 source=database，但取值来自
+// 「永远返回 Asia/Shanghai」的桩函数与 env —— 即读面从不读库。与此同时
+// PUT 端点把任意键写进 settings_kv，而运行时没有任何代码读那些键
+// （写面与读面脱节 = 死写）。现改为遍历 settings 注册表：
+//   - 取值与来源由 settings.Global.EffectiveValue 给出（它就是运行时读面）；
+//   - 只暴露 platform 作用域键（tenant 键由 /api/admin/settings 承载）。
 func (h *Handler) handleGetAllSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-
-	ctx := r.Context()
-	settingsMap := make(map[string]SystemSetting)
-
-	// Database settings
-	settingsMap["log_level"] = SystemSetting{
-		Key:           "log_level",
-		Value:         getEnvOrDefault("LLM_GATEWAY_LOG_LEVEL", "info"),
-		Source:        getConfigSource("LLM_GATEWAY_LOG_LEVEL", SourceDatabase),
-		Editable:      true,
-		Description:   "日志级别：控制系统日志的详细程度",
-		Type:          "enum",
-		DefaultValue:  "info",
-		Required:      false,
-		RestartNeeded: false,
-		EnumValues:    []string{"debug", "info", "warn", "error"},
+	if settings.Global == nil {
+		writeError(w, http.StatusServiceUnavailable, "settings registry not initialised")
+		return
 	}
 
-	settingsMap["timezone"] = SystemSetting{
-		Key:           "timezone",
-		Value:         getSystemTimezone(ctx, h.db),
-		Source:        SourceDatabase,
-		Editable:      true,
-		Description:   "系统时区：影响日志时间戳、统计报表的时间显示",
-		Type:          "enum",
-		DefaultValue:  "Asia/Shanghai",
-		Required:      true,
-		RestartNeeded: false,
-		EnumValues:    []string{"Asia/Shanghai", "UTC", "America/New_York", "Europe/London"},
-	}
-
-	// Environment variables (read-only)
-	settingsMap["database_url"] = SystemSetting{
-		Key:           "database_url",
-		Value:         maskSensitive(os.Getenv("LLM_GATEWAY_DATABASE_URL")),
-		Source:        SourceEnv,
-		Editable:      false,
-		Description:   "数据库连接URL：修改需要重启服务（配置文件或环境变量）",
-		Type:          "string",
-		Required:      true,
-		RestartNeeded: true,
-	}
-
-	settingsMap["redis_addr"] = SystemSetting{
-		Key:           "redis_addr",
-		Value:         getEnvOrDefault("LLM_GATEWAY_REDIS_ADDR", "localhost:6379"),
-		Source:        getConfigSource("LLM_GATEWAY_REDIS_ADDR", SourceConfig),
-		Editable:      false,
-		Description:   "Redis地址：用于会话状态、缓存等（配置文件或环境变量）",
-		Type:          "string",
-		Required:      true,
-		RestartNeeded: true,
-	}
-
-	// Storage settings
-	attachmentMode := getAttachmentStorageMode(ctx, h.db)
-	settingsMap["attachment_storage_mode"] = SystemSetting{
-		Key:           "attachment_storage_mode",
-		Value:         attachmentMode,
-		Source:        SourceDatabase,
-		Editable:      true,
-		Description:   "附件存储模式：filesystem（本地文件系统）或 oss（对象存储）",
-		Type:          "enum",
-		DefaultValue:  "filesystem",
-		Required:      true,
-		RestartNeeded: false,
-		EnumValues:    []string{"filesystem", "oss"},
-	}
-
-	if attachmentMode == "filesystem" {
-		settingsMap["attachment_local_path"] = SystemSetting{
-			Key:           "attachment_local_path",
-			Value:         getEnvOrDefault("LLM_GATEWAY_ATTACHMENT_PATH", "/tmp/attachments"),
-			Source:        getConfigSource("LLM_GATEWAY_ATTACHMENT_PATH", SourceConfig),
+	out := make(map[string]SystemSetting)
+	for _, sp := range settings.Global.AllSpecs() {
+		if sp.Scope != settings.ScopePlatform {
+			continue
+		}
+		raw, source, err := settings.Global.EffectiveValue(settings.ScopePlatform, sp.Key, "")
+		if err != nil {
+			// 取不到就**不谎报**：省略该键并落服务端日志（响应体不回显驱动错误）。
+			// 这类错误只会来自后端缺失/读失败，伪造一个 default 值会掩盖故障。
+			slog.Warn("system-settings: setting unavailable, omitted from response",
+				"key", sp.Key, "err", err)
+			continue
+		}
+		var val interface{}
+		if len(raw) > 0 {
+			if json.Unmarshal(raw, &val) != nil {
+				val = string(raw)
+			}
+		}
+		out[sp.Key] = SystemSetting{
+			Key:           sp.Key,
+			Value:         val,
+			Source:        mapSettingSource(source),
 			Editable:      true,
-			Description:   "本地附件存储路径：确保有足够的磁盘空间和写权限",
-			Type:          "path",
-			DefaultValue:  "/tmp/attachments",
-			Required:      true,
-			RestartNeeded: false,
+			Description:   sp.Description,
+			Type:          string(sp.Type),
+			DefaultValue:  sp.Default,
+			Required:      false, // 注册表无「必填」概念，如实置 false
+			RestartNeeded: !sp.HotReload,
+			EnumValues:    sp.Options,
+			Category:      string(sp.Category),
+			EnvName:       sp.EnvName,
+			Unit:          sp.Unit,
+			DangerLevel:   dangerLevelName(sp.DangerLevel),
 		}
 	}
 
-	// Session settings
-	settingsMap["session_ttl_hours"] = SystemSetting{
-		Key:           "session_ttl_hours",
-		Value:         getEnvOrDefault("LLM_GATEWAY_SESSION_TTL_HOURS", "24"),
-		Source:        getConfigSource("LLM_GATEWAY_SESSION_TTL_HOURS", SourceConfig),
-		Editable:      true,
-		Description:   "会话过期时间（小时）：超过此时间的会话将被清理",
-		Type:          "int",
-		DefaultValue:  24,
-		Required:      false,
-		RestartNeeded: false,
+	for _, s := range bootstrapEnvSettings() {
+		out[s.Key] = s
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"settings":     settingsMap,
+		"settings":     out,
 		"collected_at": nowUTC(),
 	})
 }
 
-// handleValidateSettings validates a configuration before applying it.
+// mapSettingSource maps the registry's source token to the wire vocabulary
+// the admin UI already speaks.
+func mapSettingSource(source string) ConfigSource {
+	switch source {
+	case "db":
+		return SourceDatabase
+	case "env":
+		return SourceEnv
+	default:
+		return SourceConfig
+	}
+}
+
+// dangerLevelName renders settings.DangerLevel as a stable wire token.
 //
-// POST /api/admin/settings/validate
+// ★ settings.DangerLevel 是 **int** 类型（Safe=0…Breaking=3）；直接
+// string(...) 会得到一个乱码 rune（go vet 已拦下），故显式映射。
+func dangerLevelName(l settings.DangerLevel) string {
+	switch l {
+	case settings.Safe:
+		return "safe"
+	case settings.Warning:
+		return "warning"
+	case settings.Dangerous:
+		return "dangerous"
+	case settings.Breaking:
+		return "breaking"
+	default:
+		return ""
+	}
+}
+
+// handleValidateSettings validates one setting value against its registered
+// spec, without writing anything.
+//
+// POST /api/admin/system-settings/validate
+// Body: {"setting":"<key>","config":{"<key>":<value>}}
+//
+// ★ 2026-12-04 审计轮（根因修复）：本端点此前只认 "database"/"redis"/
+// "storage" 三个**不存在的键**，对前端真实发来的键一律返回
+// valid=false「Unknown setting」。而前端保存流程是「先 validate，通过才
+// 保存」⇒ **UI 的保存路径被永久堵死**（直连 API 能写，界面永远写不了）。
+// 现改为按注册表 spec 真实校验。
 func (h *Handler) handleValidateSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if settings.Global == nil {
+		writeError(w, http.StatusServiceUnavailable, "settings registry not initialised")
 		return
 	}
 
@@ -199,15 +247,41 @@ func (h *Handler) handleValidateSettings(w http.ResponseWriter, r *http.Request)
 		Setting string                 `json:"setting"`
 		Config  map[string]interface{} `json:"config"`
 	}
-
+	// ★ 不回显解码错误原文（internal_error_guard 的意图是内部错误文本不达客户端；
+	// 该处在 400 上回显 err.Error()，而守卫门只扫 500 ⇒ 属门的盲区，本次一并收口）。
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
 
-	result := validateSetting(req.Setting, req.Config, h.db)
-
-	writeJSON(w, http.StatusOK, result)
+	sp := settings.Global.Spec(req.Setting)
+	if sp == nil {
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"valid":   false,
+			"message": "unknown setting: " + req.Setting,
+		})
+		return
+	}
+	val, ok := req.Config[req.Setting]
+	if !ok {
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"valid":   false,
+			"message": "config missing value for " + req.Setting,
+		})
+		return
+	}
+	if err := sp.Validate(val); err != nil {
+		// 校验类文案是给操作者看的（4xx 语义），不含驱动内部串。
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"valid":   false,
+			"message": err.Error(),
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"valid":   true,
+		"message": "validation passed",
+	})
 }
 
 // handleBrowseFileSystem browses the filesystem and returns directory contents.
@@ -224,34 +298,31 @@ func (h *Handler) handleBrowseFileSystem(w http.ResponseWriter, r *http.Request)
 		pathParam = "/"
 	}
 
-	// Security: only allow browsing under certain root paths
-	if !isAllowedPath(pathParam) {
+	// Security: resolve symlinks, then require the resolved path to stay
+	// inside a whitelisted root.
+	resolved, ok := resolveAllowedPath(pathParam)
+	if !ok {
 		writeError(w, http.StatusForbidden, "access to this path is not allowed")
 		return
 	}
 
-	items, err := browseDirectory(pathParam)
+	items, err := browseDirectory(resolved)
 	if err != nil {
-		// 2026-12-04 审计轮收口：目录路径不回显进 500 响应体（内部错误信息
-		// 走结构化日志；响应体只给操作名 —— internal_error_guard 门的契约）。
+		// 目录路径不回显进 500 响应体（内部错误走结构化日志）。
 		writeInternalErr(w, "failed to browse directory", err)
 		return
 	}
 
-	diskSpace := getDiskSpace(pathParam)
-	parentPath := filepath.Dir(pathParam)
-	writable := isWritable(pathParam)
-
 	writeJSON(w, http.StatusOK, FileSystemBrowseResponse{
-		CurrentPath: pathParam,
-		ParentPath:  parentPath,
+		CurrentPath: resolved,
+		ParentPath:  filepath.Dir(resolved),
 		Items:       items,
-		DiskSpace:   diskSpace,
-		Writable:    writable,
+		DiskSpace:   getDiskSpace(resolved),
+		Writable:    pathWritable(resolved),
 	})
 }
 
-// Helper functions
+// ── helpers ────────────────────────────────────────────────────────────────
 
 func getEnvOrDefault(key, defaultValue string) string {
 	if val := os.Getenv(key); val != "" {
@@ -267,51 +338,18 @@ func getConfigSource(envKey string, fallback ConfigSource) ConfigSource {
 	return fallback
 }
 
+// maskSensitive never returns any plaintext of a secret.
+//
+// ★ 2026-12-04 审计轮：旧实现返回 value[:5]+"***"+value[len-5:]，对 12 位
+// 的密钥会泄露 10/12 个字符。现只给「是否已设置」+（长度足够时）长度提示。
 func maskSensitive(value string) string {
-	if len(value) <= 10 {
-		return "***"
+	if value == "" {
+		return "(未设置)"
 	}
-	return value[:5] + "***" + value[len(value)-5:]
-}
-
-func getSystemTimezone(ctx context.Context, db interface{}) string {
-	// TODO: Query from settings_kv table
-	// For now, return default
-	return "Asia/Shanghai"
-}
-
-func getAttachmentStorageMode(ctx context.Context, db interface{}) string {
-	// TODO: Query from settings_kv table or check env
-	mode := os.Getenv("LLM_GATEWAY_ATTACHMENT_STORAGE_MODE")
-	if mode == "" {
-		mode = "filesystem"
+	if len(value) < 8 {
+		return "***（已设置）"
 	}
-	return mode
-}
-
-func validateSetting(setting string, config map[string]interface{}, db interface{}) map[string]interface{} {
-	// Basic validation framework
-	result := map[string]interface{}{
-		"valid":   true,
-		"message": "Validation passed",
-	}
-
-	switch setting {
-	case "database":
-		// TODO: Test database connection
-		result["message"] = "Database connection test not implemented yet"
-	case "redis":
-		// TODO: Test Redis connection
-		result["message"] = "Redis connection test not implemented yet"
-	case "storage":
-		// TODO: Test storage write permission
-		result["message"] = "Storage validation not implemented yet"
-	default:
-		result["valid"] = false
-		result["message"] = "Unknown setting: " + setting
-	}
-
-	return result
+	return fmt.Sprintf("***（已设置，长度 %d）", len(value))
 }
 
 func browseDirectory(path string) ([]FileSystemItem, error) {
@@ -327,8 +365,13 @@ func browseDirectory(path string) ([]FileSystemItem, error) {
 			continue
 		}
 
+		// ★ 符号链接单独标型：它指向的目标可能不在白名单内，UI 不应把它
+		// 当成可进入的目录（进入也由 resolveAllowedPath 再拦一次）。
 		itemType := "file"
-		if entry.IsDir() {
+		switch {
+		case entry.Type()&os.ModeSymlink != 0:
+			itemType = "symlink"
+		case entry.IsDir():
 			itemType = "dir"
 		}
 
@@ -337,7 +380,7 @@ func browseDirectory(path string) ([]FileSystemItem, error) {
 			Type:     itemType,
 			Size:     info.Size(),
 			ModTime:  info.ModTime().Unix(),
-			Writable: false, // TODO: Check actual write permission
+			Writable: pathWritable(filepath.Join(path, entry.Name())),
 		})
 	}
 
@@ -349,52 +392,97 @@ func browseDirectory(path string) ([]FileSystemItem, error) {
 // because syscall.Statfs does not exist on Windows and would break the whole
 // build there (regression introduced upstream on 2026-12-03, commit e71811530a).
 
-func isAllowedPath(path string) bool {
-	// Security: whitelist of allowed root paths
-	allowedRoots := []string{
-		"/data",
-		"/opt",
-		"/var",
-		"/tmp",
-	}
+// allowedBrowseRoots is the whitelist for filesystem browsing / mkdir.
+var allowedBrowseRoots = []string{"/data", "/opt", "/var", "/tmp"}
 
-	absPath, err := filepath.Abs(path)
+// allowedRootsResolved mirrors allowedBrowseRoots **after symlink resolution**.
+//
+// ★ 为什么需要：解析符号链接后，路径可能不再以原始 root 为前缀。macOS 上
+// /tmp → /private/tmp、/var → /private/var，若只拿原始 root 比对，
+// 合法的 /tmp/x 会被解析成 /private/tmp/x 然后被**误拒**。
+// ⇒ 白名单根自身也要解析一次，两个形态都接受。
+// ★ 安全性不退化：只追加「root 自身解析结果」，不追加 root 内部任意符号链接
+// 的目标 ⇒ /tmp/evil -> /etc 仍然解析成 /etc 并被拒。
+var allowedRootsResolved = func() []string {
+	out := make([]string, 0, len(allowedBrowseRoots)*2)
+	for _, root := range allowedBrowseRoots {
+		out = append(out, root)
+		if resolved, err := filepath.EvalSymlinks(root); err == nil && resolved != root {
+			out = append(out, resolved)
+		}
+	}
+	return out
+}()
+
+// resolveAllowedPath validates that path — **after symlink resolution** —
+// stays inside one of the whitelisted roots, and returns the resolved path.
+//
+// ★ 2026-12-04 审计轮（P0 安全修复）：旧 isAllowedPath 有两类绕过：
+//  1. 前缀匹配无边界：strings.HasPrefix("/tmpfoo","/tmp") 为真，
+//     ⇒ /tmpfoo、/varfoo、/opt-evil 这类**白名单外**路径全部放行；
+//  2. 不解析符号链接：/tmp 是全局可写目录，任何进程都能建
+//     /tmp/evil -> /etc，然后管理员浏览 /tmp/evil 就读到了 /etc
+//     ⇒ 白名单形同虚设。
+//
+// 现要求：abs 化 → 解析符号链接 → 必须等于某个 root 或位于 root/ 之下。
+// 目标尚不存在时（mkdir 场景），解析「最深的存在祖先」再拼回尾部，
+// 防止通过符号链接父目录把新目录建到白名单外。
+func resolveAllowedPath(path string) (string, bool) {
+	if path == "" {
+		return "", false
+	}
+	abs, err := filepath.Abs(path)
 	if err != nil {
-		return false
+		return "", false
 	}
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		return resolved, withinAllowedRoot(resolved)
+	}
+	return resolveAllowedNonexistent(abs)
+}
 
-	for _, root := range allowedRoots {
-		if strings.HasPrefix(absPath, root) {
+// withinAllowedRoot enforces a **boundary-aware** prefix check.
+func withinAllowedRoot(p string) bool {
+	for _, root := range allowedRootsResolved {
+		if p == root || strings.HasPrefix(p, root+string(filepath.Separator)) {
 			return true
 		}
 	}
-
 	return false
 }
 
-func isWritable(path string) bool {
-	testFile := filepath.Join(path, ".write_test")
-	f, err := os.Create(testFile)
-	if err != nil {
-		return false
+// resolveAllowedNonexistent handles paths that do not exist yet by resolving
+// the deepest existing ancestor (through symlinks) and re-appending the tail.
+func resolveAllowedNonexistent(abs string) (string, bool) {
+	cur := abs
+	var tail []string
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return "", false // 一路到根都没有可解析的祖先
+		}
+		tail = append([]string{filepath.Base(cur)}, tail...)
+		cur = parent
+		if _, err := os.Lstat(cur); err == nil {
+			break
+		}
 	}
-	f.Close()
-	os.Remove(testFile)
-	return true
+	resolvedAncestor, err := filepath.EvalSymlinks(cur)
+	if err != nil {
+		return "", false
+	}
+	full := filepath.Join(append([]string{resolvedAncestor}, tail...)...)
+	return full, withinAllowedRoot(full)
 }
 
 func nowUTC() string {
 	return time.Now().UTC().Format(time.RFC3339)
 }
 
-// handleSettingSubrouter routes /api/admin/settings/{key} to PUT handler.
-//
-// PUT /api/admin/settings/{key}
 // handleSystemSettingRouter routes /api/admin/system-settings/{key} requests.
 //
 // PUT /api/admin/system-settings/{key}
 func (h *Handler) handleSystemSettingRouter(w http.ResponseWriter, r *http.Request) {
-	// Extract key from path: /api/admin/system-settings/{key}
 	prefix := "/api/admin/system-settings/"
 	if !strings.HasPrefix(r.URL.Path, prefix) {
 		writeError(w, http.StatusNotFound, "not found")
@@ -415,12 +503,40 @@ func (h *Handler) handleSystemSettingRouter(w http.ResponseWriter, r *http.Reque
 	}
 }
 
-// handleUpdateSetting updates a single setting in the database.
+// handleUpdateSetting updates one registered platform setting through the
+// canonical settings store, so the write is actually read back by the runtime.
 //
 // PUT /api/admin/system-settings/{key}
 // Body: {"value":<any>}
+//
+// ★ 2026-12-04 审计轮（根因修复）：旧实现直接 INSERT settings_kv，绕过
+// spec 校验与运行时副作用：
+//   - 任意键可写（test.key 这类**无人消费的死键**就是这么做出来的）；
+//   - 不校验 enum/类型（attachment_storage_mode 标称枚举，实际收 "banana"）；
+//   - 不调 applyRuntimeSetting ⇒ 带副作用的键写了不生效（新的死写）；
+//   - 审计 operator_user 恒为 "(system)"：它读 ctx.Value("user")（字符串键），
+//     而仓内认证中间件用的是私有键 authContextKey{} + *AuthContext ⇒ 永远取不到；
+//   - client_ip 裸信 X-Forwarded-For（可伪造），未走 authIdentity。
 func (h *Handler) handleUpdateSetting(w http.ResponseWriter, r *http.Request, key string) {
-	ctx := r.Context()
+	// 平台级设置 + 文件系统操作：写操作只允许 super_admin / admin_key。
+	if RequireSuperAdminForWrite(w, r) {
+		return
+	}
+	if settings.Global == nil {
+		writeError(w, http.StatusServiceUnavailable, "settings registry not initialised")
+		return
+	}
+
+	sp := settings.Global.Spec(key)
+	if sp == nil {
+		// 不接受未注册键 ⇒ 从根上消灭「写进去没人读」的死配置。
+		writeError(w, http.StatusBadRequest, "unknown setting: "+key)
+		return
+	}
+	if sp.Scope != settings.ScopePlatform {
+		writeError(w, http.StatusBadRequest, "not a platform-scoped setting: "+key)
+		return
+	}
 
 	var body struct {
 		Value interface{} `json:"value"`
@@ -429,71 +545,46 @@ func (h *Handler) handleUpdateSetting(w http.ResponseWriter, r *http.Request, ke
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-
-	// Convert value to JSON string for storage
-	valueJSON, err := json.Marshal(body.Value)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalidvalue format")
+	if err := sp.Validate(body.Value); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "invalid value: "+err.Error())
 		return
 	}
 
-	// Get old value for audit
-	var oldValue []byte
-	err = h.db.QueryRow(ctx, `
-		SELECT value FROM settings_kv WHERE key = $1
-	`, key).Scan(&oldValue)
-	if err != nil && err != pgx.ErrNoRows {
-		writeInternalErr(w, "failed to query old value", err)
+	store, ok := h.dbSettingsStore()
+	if !ok {
+		writeError(w, http.StatusServiceUnavailable, "settings store unavailable")
 		return
 	}
 
-	// Determine value_type based on the value
-	valueType := "string"
-	switch body.Value.(type) {
-	case bool:
-		valueType = "boolean"
-	case float64:
-		valueType = "number"
-	case map[string]interface{}, []interface{}:
-		valueType = "object"
-	}
-
-	// Get operator info
-	operatorUser := "(system)"
-	if u := ctx.Value("user"); u != nil {
-		if user, ok := u.(string); ok {
-			operatorUser = user
-		}
-	}
-
-	// Upsert setting (adapt to existing table schema)
-	_, err = h.db.Exec(ctx, `
-		INSERT INTO settings_kv (key, value, value_type, scope, category, updated_at, updated_by)
-		VALUES ($1, $2, $3, 'platform', 'system', NOW(), $4)
-		ON CONFLICT (key) DO UPDATE SET
-			value = EXCLUDED.value,
-			value_type = EXCLUDED.value_type,
-			updated_at = EXCLUDED.updated_at,
-			updated_by = EXCLUDED.updated_by,
-			prev_value = settings_kv.value,
-			prev_updated_at = settings_kv.updated_at
-	`, key, valueJSON, valueType, operatorUser)
+	ctx := r.Context()
+	oldVal, err := store.Set(settings.ScopePlatform, key, body.Value)
 	if err != nil {
 		writeInternalErr(w, "failed to save setting", err)
 		return
 	}
 
-	// Get client IP
-	clientIP := r.RemoteAddr
-	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-		clientIP = forwarded
+	newRaw, mErr := json.Marshal(body.Value)
+	if mErr != nil {
+		writeInternalErr(w, "failed to encode setting", mErr)
+		return
+	}
+	// ★ 与 /api/admin/settings 的 PUT 同构：写后立刻热应用运行时副作用，
+	// 否则 ratelimit / dispatch / 附件公开 URL 这类键会「写成功但不生效」。
+	applyRuntimeSetting(key, json.RawMessage(newRaw))
+	if key == settings.SystemTimezoneKey {
+		settings.ResetSystemTimezoneCacheForAdminWrite()
 	}
 
-	// Log audit entry (adapt to existing table schema)
-	_, _ = h.db.Exec(ctx, `
-		INSERT INTO settings_audit (setting_key, action, old_value, new_value, operator_user, operator_role, client_ip, created_at)
-		VALUES ($1, 'update', $2, $3, $4, 'admin', $5, NOW())
-	`, key, oldValue, valueJSON, operatorUser, clientIP)
+	user, role, ip := authIdentity(r)
+	settings.WriteAudit(ctx, h.db, settings.AuditEntry{
+		SettingKey:   key,
+		Action:       "update",
+		OldValue:     json.RawMessage(oldVal),
+		NewValue:     json.RawMessage(newRaw),
+		OperatorUser: user,
+		OperatorRole: role,
+		ClientIP:     ip,
+	})
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
@@ -503,13 +594,16 @@ func (h *Handler) handleUpdateSetting(w http.ResponseWriter, r *http.Request, ke
 	})
 }
 
-// handleCreateDirectory creates a new directory.
+// handleCreateDirectory creates a new directory under a whitelisted root.
 //
 // POST /api/admin/fs/mkdir
 // Body: {"path": "/data/new_folder", "recursive": false}
 func (h *Handler) handleCreateDirectory(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if RequireSuperAdminForWrite(w, r) {
 		return
 	}
 
@@ -521,34 +615,30 @@ func (h *Handler) handleCreateDirectory(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-
 	if body.Path == "" {
 		writeError(w, http.StatusBadRequest, "path required")
 		return
 	}
 
-	// Security check
-	if !isAllowedPath(body.Path) {
+	// Security: 解析符号链接后仍须落在白名单根内（含「父目录是符号链接」的情形）。
+	resolved, ok := resolveAllowedPath(body.Path)
+	if !ok {
 		writeError(w, http.StatusForbidden, "path not allowed")
 		return
 	}
 
-	// Check if path already exists
-	if _, err := os.Stat(body.Path); err == nil {
+	if _, err := os.Stat(resolved); err == nil {
 		writeError(w, http.StatusConflict, "path already exists")
 		return
 	}
 
-	// Create directory
 	var err error
 	if body.Recursive {
-		err = os.MkdirAll(body.Path, 0755)
+		err = os.MkdirAll(resolved, 0o755)
 	} else {
-		err = os.Mkdir(body.Path, 0755)
+		err = os.Mkdir(resolved, 0o755)
 	}
-
 	if err != nil {
-		// 同上：目标路径不回显进 500 响应体（writeInternalErr 契约）。
 		writeInternalErr(w, "failed to create directory", err)
 		return
 	}
@@ -556,6 +646,6 @@ func (h *Handler) handleCreateDirectory(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "directory created successfully",
-		"path":    body.Path,
+		"path":    resolved,
 	})
 }
