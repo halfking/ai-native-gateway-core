@@ -17,7 +17,7 @@ package main
 //	   "CREATE INDEX CONCURRENTLY cannot run inside a transaction block"。
 //	③ ★★★★★★ 【899 的函数体必须逐字等于【生产现行体】】
 //	   —— ★ 「基线必须是生产现行体」这条纪律（§143.96 立）的可执行证据。
-//	   —— ★ 生产现行体 = db/db.go 的 ensureSessionBodiesPromoteDrain
+//	   —— ★ 生产现行体 = db/session_migrations.go 的 ensureSessionBodiesPromoteDrain
 //	   （裸 ON CONFLICT DO NOTHING + reconciled CTE + 形状守卫 + try-lock）。
 //	④ ★★★★★★ 【899 绝不许带仲裁目标】
 //	   —— ★ `ON CONFLICT (id, partition_date)` 不覆盖父表的
@@ -60,7 +60,7 @@ const (
 	section14397Runner        = "installer/internal/dbinit/runner.go"
 	section14397Manifest      = "sql/schema/installed_startup_migrations.tsv"
 	section14397Channel       = "scripts/apply-db-revision-sequence.sh"
-	section14397DBGo          = "db/db.go"
+	section14397DBGo          = "db/session_migrations.go"
 
 	section14397Runbook = "docs/06-deployment/04-runbooks/runbooks/2026-10-04-ursm-write-amplification-measurement.md"
 	section14397Lessons = "LESSONS.md"
@@ -126,7 +126,7 @@ func sqlBody14397(t *testing.T, rel string) string {
 	return raw[bodyStart : bodyStart+end]
 }
 
-// goEnsureBody14397 从 db/db.go 的 ensureSessionBodiesPromoteDrain 里
+// goEnsureBody14397 从 db/session_migrations.go 的 ensureSessionBodiesPromoteDrain 里
 // 截出同款函数体原文（★ 保留原始缩进 ⇒ ★ 可与 899 的函数体逐字比对）。
 func goEnsureBody14397(t *testing.T) string {
 	t.Helper()
@@ -267,7 +267,7 @@ func TestSection14397_899_BodyIsByteIdenticalToGoEnsure(t *testing.T) {
 	want := goEnsureBody14397(t)
 
 	if got != want {
-		t.Errorf("899 的函数体与 db/db.go 的 ensureSessionBodiesPromoteDrain **不是逐字相等**\n"+
+		t.Errorf("899 的函数体与 db/session_migrations.go 的 ensureSessionBodiesPromoteDrain **不是逐字相等**\n"+
 			"★ 这是「基线必须是生产现行体」纪律的可执行证据 ⇒ 语义零变更这条承诺就落空了\n"+
 			"★ 899 体长=%d 字符，Go ensure 体长=%d 字符", len(got), len(want))
 	}

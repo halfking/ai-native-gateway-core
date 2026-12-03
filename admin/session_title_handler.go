@@ -127,7 +127,7 @@ func (h *Handler) HandleSessionTitleRegenerate(w http.ResponseWriter, r *http.Re
 			"error", err,
 			"session_id", sessionID,
 			"tenant_id", tenantID)
-		writeError(w, http.StatusInternalServerError, "failed to query session")
+		writeInternalErr(w, "failed to query session", err)
 		return
 	}
 
@@ -145,7 +145,7 @@ func (h *Handler) HandleSessionTitleRegenerate(w http.ResponseWriter, r *http.Re
 			slog.Error("failed to update session title",
 				"error", err,
 				"session_id", sessionID)
-			writeError(w, http.StatusInternalServerError, "failed to update title")
+			writeInternalWriteErr(w, "failed to update title", err)
 			return
 		}
 
@@ -190,7 +190,7 @@ func (h *Handler) HandleSessionTitleRegenerate(w http.ResponseWriter, r *http.Re
 		slog.Error("failed to update session title",
 			"error", err,
 			"session_id", sessionID)
-		writeError(w, http.StatusInternalServerError, "failed to update title")
+		writeInternalWriteErr(w, "failed to update title", err)
 		return
 	}
 
@@ -285,7 +285,7 @@ func (h *Handler) HandleSessionTitleUpdate(w http.ResponseWriter, r *http.Reques
 		slog.Error("failed to update session title",
 			"error", err,
 			"session_id", sessionID)
-		writeError(w, http.StatusInternalServerError, "failed to update title")
+		writeInternalWriteErr(w, "failed to update title", err)
 		return
 	}
 
@@ -352,7 +352,7 @@ func (h *Handler) HandleSessionTitleGet(w http.ResponseWriter, r *http.Request) 
 		slog.Error("failed to query session title",
 			"error", err,
 			"session_id", sessionID)
-		writeError(w, http.StatusInternalServerError, "failed to query title")
+		writeInternalErr(w, "failed to query title", err)
 		return
 	}
 
