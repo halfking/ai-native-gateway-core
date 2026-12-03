@@ -899,14 +899,23 @@ func dispatchErrToExecuteError(err error) *ExecuteError {
 // 分类 → 必须在此放行，保证 LastKind 传递不失真。credential writer 的状态
 // 写入路径独立（executor 内已完成），本函数只负责 ExecuteError.LastKind 字段
 // 赋值 → 放行不改变凭据状态写入语义。
+//
+// ★ 2026-12-03：模型不可用错误（model_not_found / model_deprecated）单独放行。
+// 虽不属 IsRequestSideError，但 handler 的 isExhaustedByKind 依赖精确 kind
+// 识别以触发 auto 模型的候选切换逻辑。若被塌成 transient，auto 路由会在首次
+// model_not_found 后中断，而非继续尝试其他可用模型。
 func upstreamRequestSideKind(err error) errorsx.ErrorKind {
 	var ue *upstreampkg.Error
-	if !errors.As(err, &ue) || ue == nil || ue.Kind == "" {
+	if !errors.As(err, &ue) || ue == nil || ue.Kind =="" {
 		return ""
 	}
 	// 2026-11-13: 凭据级致命错误单独放行（虽不属 IsRequestSideError，但
 	// 换候选无意义 + handler 依赖精确分类）。
 	if errorsx.IsCredentialFatal(ue.Kind) {
+		return ue.Kind
+	}
+	// 2026-12-03: 模型不可用错误单独放行（handler 依赖精确分类触发 auto 切换）。
+	if ue.Kind ==errorsx.KindModelNotFound || ue.Kind == errorsx.KindModelDeprecated {
 		return ue.Kind
 	}
 	if !errorsx.IsRequestSideError(ue.Kind) {
