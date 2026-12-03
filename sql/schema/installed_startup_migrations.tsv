@@ -449,8 +449,8 @@
 431	1009_vapeur_claude_stream_unblock.sql
 432	1010_vapeur_gemini_protocol.sql
 433	1011_casdoor_org_mapping.sql
-434	1012_org_hierarchy_support.sql
-435	1004A_default_org_support.sql
+434	1004A_default_org_support.sql
+435	1012_org_hierarchy_support.sql
 436	1004B_enforce_org_not_null.sql
 437	999e_resellers_table.sql
 438	1013_session_title_fields.sql
