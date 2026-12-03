@@ -324,8 +324,8 @@ async function doTestConnection(key: string) {
 
 async function saveSetting(settingKey: string, value: any) {
   try {
-    const { updateSetting } = await import('../api')
-    await updateSetting(settingKey, { value })
+    const { updateSpecSetting } = await import('../api')
+    await updateSpecSetting(settingKey, { value })
     await selectModule(selectedKey.value!)
   } catch (e: any) {
     error.value = e.message || t('modulesView.error.saveFailed')

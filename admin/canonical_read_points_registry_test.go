@@ -314,6 +314,22 @@ type canonicalReadPointFile struct {
 // ⚠ 本表**不**按「每行 SQL」登记：一行可能只是拼接的碎片，一段可能是一整条
 // 读点。登记的粒度是**读点**（一条 SQL 字面量 / 一个 Go 持有点）。
 var canonicalReadPointRegistry = map[string]canonicalReadPointFile{
+	// 2026-12-04 审计轮补登（上游 e9fb85106「feat(costs): measure model and
+	// supplier costs from history」带入的 canonical 读点）：路由经济学历史
+	// 量测的 CTE（recentFactsSQL）——带 ts 范围谓词（ts >= $1 AND ts < $2）
+	// 直接读 canonical 视图；列形态由权威投影实测（scanner facts 逐列钉住）。
+	"internal/routeeconomics/history_sql.go": {
+		Form:  formDirectLiteralSQL,
+		Class: classNeedsDetailsLeg,
+		Note: "路由经济学历史量测（上游 costs-from-history 轮新增）：① recent CTE 取最近窗口事实" +
+			"（provider/credential/canonical 绑定解析的输入面）；★ 该文件有 ts 范围谓词且【直接读 canonical 视图】" +
+			"⇒ ⇒ 经该视图读时【无法】表达分区下界 ⇒ ⇒ 受本缺陷影响；" +
+			"★ 读 quality_flags / provider_id 两列（details 腿 d.*）⇒ 窄投影须带 details LEFT JOIN ⇒ classNeedsDetailsLeg；" +
+			"★ 另读 credential_id / request_status 两列（表达式列）⇒ 迁移须复刻表达式",
+		Points: []canonicalReadPoint{
+			{Kind: "read", Columns: []string{"cache_read_tokens:base", "cache_write_tokens:base", "canonical_id:base", "completion_tokens:base", "cost_usd:base", "credential_id:expr", "egress_protocol:base", "latency_ms:base", "origin_actor:base", "outbound_model:base", "prompt_tokens:base", "provider_id:detail", "quality_flags:detail", "request_id:base", "request_status:expr", "task_type:base", "tenant_id:base", "ts:base", "usage_source:base"}, Holder: "", Class: classNeedsDetailsLeg, Exempt: false, ExemptReason: "", Note: "recent CTE：绑定解析输入面（模型/凭据/供应商/成本/时延/用量 + 探针排除谓词）；本读点 19 列由权威投影实测（base 13 / detail 2 / expr 2 / 另 ts:base 计入 base）⇒ 引用 details 腿列 ⇒ 窄投影须带 details LEFT JOIN"},
+		},
+	},
 	"admin/attachments_routes.go": {
 		Form:  formDirectLiteralSQL,
 		Class: classNarrowMigratable,
@@ -2712,7 +2728,7 @@ func canonicalTimeWindowedReadPointFiles(t *testing.T, root string) map[string]b
 // ★   ⇒ 那是**登记错误**（★ 口径是文件级）⇒ ⇒ 要么改口径、要么把它移出清单 ⇒
 // ★   ⇒ ★★ **不许用「例外」把它藏起来**：★ 藏起来就等于门看不见它。★★
 var canonicalTimeWindowedReadPoints = map[string]string{
-	"admin/channels.go":                           "W4.3 渠道商/客户视角：① 客户维度 30 天聚合；② 渠道下全部客户汇总；③ 客户最近会话列表；★ 该文件有 ts 范围谓词且【直接读 canonical 视图】⇒ ⇒ 经该视图读时【无法】表达分区下界 ⇒ ⇒ 受本缺陷影响（★ 2026-11-26 审计轮代上游收口：★ 读点从已被 890 物理删除的 v1 底表改指到 canonical 视图 ⇒ ★ 本文件因此进入本簿 ★）",
+	"admin/channels.go":                          "W4.3 渠道商/客户视角：① 客户维度 30 天聚合；② 渠道下全部客户汇总；③ 客户最近会话列表；★ 该文件有 ts 范围谓词且【直接读 canonical 视图】⇒ ⇒ 经该视图读时【无法】表达分区下界 ⇒ ⇒ 受本缺陷影响（★ 2026-11-26 审计轮代上游收口：★ 读点从已被 890 物理删除的 v1 底表改指到 canonical 视图 ⇒ ★ 本文件因此进入本簿 ★）",
 	"admin/compression_stats.go":                 "压缩带统计（token_band / success / ts）；★ 该文件有 ts 范围谓词且【直接读 canonical 视图】⇒ ⇒ 经该视图读时【无法】表达分区下界 ⇒ ⇒ 受本缺陷影响",
 	"admin/credential_monitor.go":                "凭据监控：① live P95 回退；② 按凭据统计行数；③ 滑窗明细；★ 该文件有 ts 范围谓词且【直接读 canonical 视图】⇒ ⇒ 经该视图读时【无法】表达分区下界 ⇒ ⇒ 受本缺陷影响",
 	"admin/credential_monitor_heatmap.go":        "凭据 × 模型热力图；★ 该文件有 ts 范围谓词且【直接读 canonical 视图】⇒ ⇒ 经该视图读时【无法】表达分区下界 ⇒ ⇒ 受本缺陷影响",
@@ -2721,6 +2737,7 @@ var canonicalTimeWindowedReadPoints = map[string]string{
 	"admin/diagnostics_credential.go":            "凭据诊断明细；★ 该文件有 ts 范围谓词且【直接读 canonical 视图】⇒ ⇒ 经该视图读时【无法】表达分区下界 ⇒ ⇒ 受本缺陷影响",
 	"admin/live_stream_sse.go":                   "SSE 实时流：① 全量事件行；② 按 request_id 数组取状态；★ 该文件有 ts 范围谓词且【直接读 canonical 视图】⇒ ⇒ 经该视图读时【无法】表达分区下界 ⇒ ⇒ 受本缺陷影响",
 	"admin/memora_handlers.go":                   "memora 上下文：① 任务/会话头；② 最近一条模型；③ 计数；④ 轮次明细；★ 该文件有 ts 范围谓词且【直接读 canonical 视图】⇒ ⇒ 经该视图读时【无法】表达分区下界 ⇒ ⇒ 受本缺陷影响",
+	"internal/routeeconomics/history_sql.go":     "路由经济学历史量测（2026-12-04 审计轮补登，上游 costs-from-history 轮带入）：recent CTE 带 ts 范围谓词（ts >= $1 AND ts < $2）直接读 canonical 视图做绑定解析；★ 该文件有 ts 范围谓词且【直接读 canonical 视图】⇒ ⇒ 经该视图读时【无法】表达分区下界 ⇒ ⇒ 受本缺陷影响（读 quality_flags/provider_id 两列 details 腿 ⇒ 同册 classNeedsDetailsLeg）",
 	"internal/metricsstore/projection.go":        "V2 投影 INSERT 主 SQL（2026-11-27 V2 合并补登）：投影 SELECT 带 occurred_at ±1 天 LATERAL 窗口点查 canonical 视图；★ 该文件有 ts 范围谓词且【直接读 canonical 视图】⇒ ⇒ 受本缺陷影响（窗口谓词为绕开逐分区扫描的 ±1 天窄窗，逐 fact 点查走索引）",
 	"admin/model_routing_diagnostic.go":          "模型路由诊断的 24h 统计；★ 该文件有 ts 范围谓词且【直接读 canonical 视图】⇒ ⇒ 经该视图读时【无法】表达分区下界 ⇒ ⇒ 受本缺陷影响",
 	"admin/model_status.go":                      "模型状态统计；★ 该文件有 ts 范围谓词且【直接读 canonical 视图】⇒ ⇒ 经该视图读时【无法】表达分区下界 ⇒ ⇒ 受本缺陷影响",

@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   review: vi.fn(),
   rollback: vi.fn(),
   getSetting: vi.fn(),
-  updateSetting: vi.fn(),
+  updateSpecSetting: vi.fn(),
   super: vi.fn(() => true),
   tenant: vi.fn(() => false),
   regular: vi.fn(() => false),
@@ -29,7 +29,7 @@ vi.mock("../api/sanitize-rules", async (importOriginal) => ({
 }));
 vi.mock("../api/settings", () => ({
   getSetting: mocks.getSetting,
-  updateSetting: mocks.updateSetting,
+  updateSpecSetting: mocks.updateSpecSetting,
 }));
 vi.mock("../store", () => ({
   isSuperAdmin: mocks.super,
@@ -83,7 +83,7 @@ describe("managed rule workflows", () => {
     mocks.versions.mockResolvedValue({ versions: [] });
     mocks.instances.mockResolvedValue({ target_version: 1, instances: [] });
     mocks.getSetting.mockResolvedValue({ value: 5 });
-    mocks.updateSetting.mockResolvedValue({});
+    mocks.updateSpecSetting.mockResolvedValue({});
     mocks.validate.mockResolvedValue({
       valid: true,
       config_digest: "validated",
@@ -313,7 +313,7 @@ describe("editor and polling boundaries", () => {
             : 5,
       }),
     );
-    mocks.updateSetting.mockResolvedValue({});
+    mocks.updateSpecSetting.mockResolvedValue({});
   });
   afterEach(() => {
     wrapper?.unmount();
@@ -366,7 +366,7 @@ describe("editor and polling boundaries", () => {
     await w.get('[data-test="parameter-limit"]').setValue(345);
     await w.get("form.parameter-form").trigger("submit");
     await flushPromises();
-    expect(mocks.updateSetting.mock.calls).toEqual([
+    expect(mocks.updateSpecSetting.mock.calls).toEqual([
       ["sanitize.rules.refresh_interval_seconds", { value: 17 }],
       ["sanitize.rules.audit_enabled", { value: false }],
       ["sanitize.rules.event_limit", { value: 345 }],
@@ -564,7 +564,7 @@ describe("按模式启停矩阵（与运行期 Applies() 同源）", () => {
     mocks.versions.mockResolvedValue({ versions: [] });
     mocks.instances.mockResolvedValue({ target_version: 1, instances: [] });
     mocks.getSetting.mockResolvedValue({ value: 5 });
-    mocks.updateSetting.mockResolvedValue({});
+    mocks.updateSpecSetting.mockResolvedValue({});
     mocks.validate.mockResolvedValue({ valid: true, config_digest: "validated" });
     mocks.publish.mockResolvedValue({ id: 2, config: head.config });
     mocks.review.mockResolvedValue({});

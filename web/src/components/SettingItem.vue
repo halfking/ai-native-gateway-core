@@ -131,7 +131,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElButton, ElIcon, ElInput, ElInputNumber, ElMessage, ElOption, ElSelect, ElSwitch, ElTag } from 'element-plus'
 import {
   Document,
   RefreshLeft,
@@ -188,7 +188,8 @@ const getPlaceholder = () => {
 }
 
 // 获取来源标签类型
-const getSourceTagType = (source: string) => {
+// 2026-12-04 部署闸收口：el-tag 的 type 不收 ''（TS2322）⇒ 未知来源落 'info'。
+const getSourceTagType = (source: string): 'warning' | 'success' | 'info' => {
   switch (source) {
     case 'env':
       return 'warning'
@@ -197,7 +198,7 @@ const getSourceTagType = (source: string) => {
     case 'config':
       return 'info'
     default:
-      return ''
+      return 'info'
   }
 }
 
