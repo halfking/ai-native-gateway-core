@@ -3,6 +3,18 @@
 // settings.ts — SettingsView copy. Namespace: category / list / detail / editor / docs / errors.
 // Technical field names (JSON / RPM / TPM / WebSocket) remain untranslated.
 export default {
+  systemCategory: {
+    general: 'Allgemein',
+    storage: 'Speicher',
+    bootstrap: 'Ersteinrichtung',
+    network: 'Netzwerk',
+    security: 'Sicherheit',
+    observability: 'Beobachtbarkeit',
+    dispatch: 'Verteilung',
+    compression: 'Komprimierung',
+    rate: 'Ratenbegrenzung',
+    session: 'Sitzung',
+  },
   envVars: {
     category: {
       infrastructure: 'Infrastruktur',

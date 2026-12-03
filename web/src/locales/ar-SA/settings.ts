@@ -3,6 +3,18 @@
 // settings.ts — نصوص SettingsView. فضاء الأسماء: category / list / detail / editor / docs / errors.
 // أسماء الحقول التقنية (JSON / RPM / TPM / WebSocket، إلخ) تبقى كما هي.
 export default {
+  systemCategory: {
+    general: 'عام',
+    storage: 'التخزين',
+    bootstrap: 'الإعداد الأولي',
+    network: 'الشبكة',
+    security: 'الأمان',
+    observability: 'قابلية الرصد',
+    dispatch: 'توجيه الطلبات',
+    compression: 'الضغط',
+    rate: 'تحديد المعدل',
+    session: 'الجلسة',
+  },
   envVars: {
     category: {
       infrastructure: 'البنية التحتية',
