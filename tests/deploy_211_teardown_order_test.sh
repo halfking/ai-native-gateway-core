@@ -64,7 +64,8 @@ extract_fn() {
 
 FNS="dd_web_dist_newer_source dd_check_web_dist dd_preflight_web_dist
      dd_slot_port dd_container_name dd_active_slot dd_write_active_slot
-     dd_stop_container dd_upstream_port dd_switch_upstream dd_ready_state dd_restore_old_upstream dd_abort_deploy dd_fail
+     dd_stop_container dd_upstream_port dd_switch_upstream dd_ready_state dd_slot_ready dd_ready_primary
+     dd_restore_old_upstream dd_abort_deploy dd_fail
      dd_public_version dd_switch_and_verify"
 # 引擎按**自身所在目录**解析 upstream 端口判定脚本（scripts/ops/…）；
 # 本门把函数抽到 $TMP/lib.sh 里 source ⇒ 解析到 $TMP/ops/ ⇒ 把**真脚本**放那。
@@ -209,7 +210,11 @@ run_stub() {
       case "$url" in
         http://127.0.0.1:8781/readyz)
           [[ "$(container_state llm-gateway-211-a)" == running ]] || return 1
-          printf '%s' "${DD_STUB_OLD_READY:-$ready}"
+          printf '%s\n%s' "${DD_STUB_OLD_READY:-$ready}" "${DD_STUB_OLD_HTTP:-200}"
+          ;;
+        http://127.0.0.1:8782/readyz)
+          [[ "$(container_state llm-gateway-211-b)" == running ]] || return 1
+          printf '%s\n%s' "${DD_STUB_CANDIDATE_READY:-$ready}" "${DD_STUB_CANDIDATE_HTTP:-200}"
           ;;
         http://127.0.0.1:8781/version) printf '{"git_sha":"old"}' ;;
         http://127.0.0.1:8782/version) printf '{"git_sha":"candidate"}' ;;
@@ -392,6 +397,7 @@ check "入口证实是旧槽后才清理候选" "absent" "$(container_state llm-
 echo "== ④ 切流本身：改主 server 行，backup 行不动，且先 nginx -t =="
 make_web_fixture fresh no
 setup_docker_state
+printf 'running\n' > "$TMP/docker/llm-gateway-211-b"
 make_nginx_conf 8781
 out="$(run_stub 'dd_switch_upstream 8782')"
 rc=$?
@@ -411,6 +417,7 @@ else bad "切流没有 reload —— upstream 文件改了但流量没切"; fi
 echo "== ⑤ nginx -t 失败时不得 reload（配置坏了不能切流）=="
 make_web_fixture fresh no
 setup_docker_state
+printf 'running\n' > "$TMP/docker/llm-gateway-211-b"
 make_nginx_conf 8781
 out="$(run_stub 'DD_STUB_NGINX_T_FAIL=1; dd_switch_upstream 8782')"
 rc=$?
@@ -423,6 +430,62 @@ else
   ok "nginx -t 失败时没有 reload"
 fi
 check "nginx -t 失败后 upstream 未被改" "8781" "$(upstream_port_now)"
+
+echo "== 蓝绿切流必须有就绪目标并保留可恢复容器 =="
+setup_docker_state
+make_nginx_conf 8781
+out="$(run_stub 'DD_BUILD_SHA=""; dd_switch_and_verify')"
+check "两槽均未就绪时拒绝切流" "1" "$?"
+check "两槽均未就绪时保留原 upstream" "8781" "$(upstream_port_now)"
+if grep -q 'nginx -s reload' "$TMP/docker/.calls"; then
+  bad "两槽均未就绪却 reload 了 nginx"
+else
+  ok "两槽均未就绪时没有 reload"
+fi
+
+setup_docker_state
+make_nginx_conf 8781
+printf 'running\n' > "$TMP/docker/llm-gateway-211-a"
+printf 'running\n' > "$TMP/docker/llm-gateway-211-b"
+out="$(run_stub '
+  DD_BUILD_SHA=""
+  DD_STUB_CANDIDATE_READY="{\"status\":\"ready\",\"mode\":\"lite\"}"
+  dd_switch_and_verify
+')"
+check "候选启动后降级为 lite 时拒绝切流" "1" "$?"
+check "候选降级时保留旧槽流量" "8781" "$(upstream_port_now)"
+
+out="$(run_stub 'DD_BUILD_SHA=""; DD_STUB_CANDIDATE_HTTP=302; dd_switch_and_verify')"
+check "/readyz 返回跳转时拒绝切流" "1" "$?"
+check "/readyz 返回跳转时保留旧槽流量" "8781" "$(upstream_port_now)"
+
+setup_docker_state
+make_nginx_conf 8781
+printf 'running\n' > "$TMP/docker/llm-gateway-211-b"
+out="$(run_stub 'dd_fail "切流前旧槽失联"')"
+check "旧槽失联时本次部署仍报失败" "9" "$?"
+check "旧槽失联时回退保留候选容器" "running" "$(container_state llm-gateway-211-b)"
+
+setup_docker_state
+make_nginx_conf 8781
+printf 'running\n' > "$TMP/docker/llm-gateway-211-a"
+printf 'running\n' > "$TMP/docker/llm-gateway-211-b"
+out="$(run_stub '
+  nginx() {
+    if [[ "$1" == "-t" ]]; then
+      printf "stopped\n" > "$DD_STUB_DIR/llm-gateway-211-b"
+    fi
+    nginx_stub "$@"
+  }
+  dd_switch_upstream 8782
+')"
+check "写候选配置后、reload 前候选失联 ⇒ 切流失败" "1" "$?"
+check "reload 前失联时还原磁盘 upstream" "8781" "$(upstream_port_now)"
+if grep -q 'nginx -s reload' "$TMP/docker/.calls"; then
+  bad "候选在 reload 前失联却仍执行了 reload"
+else
+  ok "候选在 reload 前失联时不 reload"
+fi
 
 echo "== ⑥ 种子按槽隔离 ⇒ 回退不需要还原种子 =="
 # 蓝绿把种子分到 web/<slot>/dist、web-mobile/<slot>/dist、version/<slot>.json：
@@ -533,6 +596,8 @@ echo "== ⑧c 切流后的公网身份复验必须**轮询**（nginx reload 是�
 #   切流复验必须**最终通过**（轮询覆盖了 reload 窗口）。
 make_web_fixture fresh no
 setup_docker_state
+printf 'running\n' > "$TMP/docker/llm-gateway-211-a"
+printf 'running\n' > "$TMP/docker/llm-gateway-211-b"
 make_nginx_conf 8781
 out="$(run_stub '
   DD_BUILD_SHA="abc12345"
@@ -559,6 +624,7 @@ else
   printf '%s\n' "$out" | tail -4 | sed 's/^/      /'
 fi
 # 反向：公网**始终**是旧版本 ⇒ 必须判失败（轮询不能把真半切换态放过）
+make_nginx_conf 8781
 out="$(run_stub '
   DD_BUILD_SHA="abc12345"
   DD_SWITCH_VERIFY_TRIES=3
@@ -578,6 +644,21 @@ pre_line="$(grep -n 'dd_preflight_web_dist "\$DD_REPO_ROOT" || exit 1' "$SCRIPT"
 cand_line="$(grep -n 'docker run -d --name "\$DD_CANDIDATE_CONTAINER"' "$SCRIPT" | cut -d: -f1 | head -1)"
 switch_line="$(grep -n 'dd_switch_and_verify || dd_fail' "$SCRIPT" | cut -d: -f1 | head -1)"
 stop_line="$(grep -n 'dd_stop_container "\$DD_ACTIVE_CONTAINER"' "$SCRIPT" | cut -d: -f1 | head -1)"
+live_primary_line="$(grep -nF 'if [[ "$DD_TARGET" == "211" ]] && ! dd_ready_primary; then' "$SCRIPT" | cut -d: -f1 | head -1)"
+secondary_drain_line="$(grep -nE '^[[:space:]]+dd_stop_secondary$' "$SCRIPT" | tail -1 | cut -d: -f1)"
+retire_guard_line="$(grep -nF 'dd_ready_primary "$DD_CANDIDATE_PORT" || dd_fail' "$SCRIPT" | cut -d: -f1 | head -1)"
+if [[ -n "$live_primary_line" && -n "$secondary_drain_line" && -n "$cand_line" &&
+      "$live_primary_line" -lt "$secondary_drain_line" && "$live_primary_line" -lt "$cand_line" ]]; then
+  ok "211 旧槽就绪门在收副节点和启动候选之前"
+else
+  bad "211 旧槽就绪门未覆盖收副节点或启动候选"
+fi
+if [[ -n "$switch_line" && -n "$retire_guard_line" && -n "$stop_line" &&
+      "$switch_line" -lt "$retire_guard_line" && "$retire_guard_line" -lt "$stop_line" ]]; then
+  ok "切流后复验候选当前就绪与 upstream 绑定，再停旧槽"
+else
+  bad "停旧槽前缺候选就绪复验"
+fi
 if [[ -n "$pre_line" && -n "$cand_line" && "$pre_line" -lt "$cand_line" ]]; then
   ok "守卫在起候选槽之前（${pre_line} < ${cand_line}）"
 else

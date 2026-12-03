@@ -2009,41 +2009,43 @@ dd_switch_upstream() {
     warn "upstream 端口判定脚本不在场（${DD_UPSTREAM_PORT_HELPER}）⇒ 拒绝切流（不做半吊子改写）"
     return 1
   fi
+  if ! dd_slot_ready "$_port"; then
+    warn "目标端口 ${_port} 未就绪，拒绝改 upstream"
+    return 1
+  fi
   local _sw_out
   # ★ 同一段判定逻辑（掩码后定位 ⇒ 只改**活的上游行**，不会改到注释里那个旧端口；
   #   旧实现会改注释并报 patched ⇒ nginx reload 后活的上游根本没变 ⇒
   #   引擎以为「已切流」⇒ 随后停掉「旧槽」⇒ 流量落空 ⇒ 502）。
   # ★ 退出码语义：0 = 已改/已是目标；2 = noop（块形态不认识）⇒ 走失败分支。
-  if _sw_out="$(python3 "$DD_UPSTREAM_PORT_HELPER" \
+  if ! _sw_out="$(python3 "$DD_UPSTREAM_PORT_HELPER" \
                   --conf "$_conf" --upstream "$DD_NGINX_UPSTREAM" \
                   --switch "$_port" --backup "$_bak" 2>&1)"; then
-    if nginx -t >/dev/null 2>&1; then
-      if nginx -s reload >/dev/null 2>&1; then
-        log "nginx upstream ${DD_NGINX_UPSTREAM} → 127.0.0.1:${_port}（已 reload）"
-        # ★ **切流与注册表必须同进退**：注册表记的是「此刻发布在哪」，
-        #   切换后若留着旧槽的口，消费方（编排台）会把活着的服务读成不健康。
-        #   ⇒ 这里跟着 upstream 一起改；失败只 warn（nginx 已 reload，此刻回退更危险）。
-        if dd_register_goacos "$_port"; then
-          log "goacos 注册表已指向 127.0.0.1:${_port}（${DD_GOACOS_SERVICE:-llm-gateway}）"
-        else
-          warn "goacos 注册表更新失败（端口 ${_port}）—— 消费方可能仍读到旧端口，需手工重登记"
-        fi
-        return 0
-      fi
-      warn "nginx reload 失败（配置已改，需手工 reload）"
-      return 1
-    fi
-    # nginx -t 失败 ⇒ 把配置还原成改前内容：磁盘不得停在「已改未生效」状态
-    if cp -f "$_bak" "$_conf" 2>/dev/null; then
-      warn "nginx -t 失败，已还原 ${_conf}（备份 ${_bak}）；未 reload"
-    else
-      warn "nginx -t 失败且还原失败（${_conf}）—— 需手工确认 upstream 指向"
-    fi
-    return 1
-  else
     warn "切流补丁未应用（upstream 块形态变了？判定=${_sw_out:-empty}）"
     return 1
   fi
+  if ! nginx -t >/dev/null 2>&1; then
+    warn "nginx -t 失败"
+  elif ! dd_slot_ready "$_port"; then
+    warn "目标端口 ${_port} 在 reload 前失去就绪状态"
+  elif ! nginx -s reload >/dev/null 2>&1; then
+    warn "nginx reload 失败"
+  else
+    log "nginx upstream ${DD_NGINX_UPSTREAM} → 127.0.0.1:${_port}（已 reload）"
+    if dd_register_goacos "$_port"; then
+      log "goacos 注册表已指向 127.0.0.1:${_port}（${DD_GOACOS_SERVICE:-llm-gateway}）"
+    else
+      warn "goacos 注册表更新失败（端口 ${_port}）—— 消费方可能仍读到旧端口，需手工重登记"
+    fi
+    return 0
+  fi
+  # Keep subsequent nginx reloads from loading a target that failed cutover.
+  if cp -f "$_bak" "$_conf" 2>/dev/null; then
+    warn "已还原 ${_conf}（备份 ${_bak}）"
+  else
+    warn "还原配置失败（${_conf}），请核对 upstream"
+  fi
+  return 1
 }
 
 # 就绪探测需要排除 HTTP 200 的 lite 模式，并兼容旧版仅返回 status 的形态。
@@ -2069,13 +2071,29 @@ else:
 ' 2>/dev/null || printf '%s\n' parse_error
 }
 
+dd_slot_ready() {
+  local _port="$1" _ready
+  [[ "$_port" =~ ^[0-9]{1,5}$ ]] || return 1
+  _ready="$(curl -q --noproxy '*' -fsS --max-time 2 --write-out $'\n%{http_code}' \
+    "http://127.0.0.1:${_port}/readyz" 2>/dev/null)" || return 1
+  [[ "${_ready##*$'\n'}" == "200" && "$(dd_ready_state <<<"${_ready%$'\n'*}")" == "ok" ]]
+}
+
+dd_ready_primary() {
+  local _expected="${1:-}" _port
+  _port="$(dd_upstream_port)" || return 1
+  case "$_port" in
+    "$DD_SLOT_A_PORT"|"$DD_SLOT_B_PORT") ;;
+    *) return 1 ;;
+  esac
+  [[ -z "$_expected" || "$_port" == "$_expected" ]] && dd_slot_ready "$_port"
+}
+
 # nginx reload 是异步的。切回后先从入口确认旧槽身份，再允许停候选。
 dd_restore_old_upstream() {
   local _port="$1" _tries="${DD_SWITCH_VERIFY_TRIES:-10}" _old="" _candidate="" _public _i
-  local _ready
   for _i in $(seq 1 "$_tries"); do
-    if _ready="$(curl -fsS --max-time 2 "http://127.0.0.1:${_port}/readyz" 2>/dev/null)" \
-      && [[ "$(dd_ready_state <<<"$_ready")" == "ok" ]] \
+    if dd_slot_ready "$_port" \
       && _old="$(curl -fsS --max-time 2 "http://127.0.0.1:${_port}/version" 2>/dev/null)" \
       && [[ -n "$_old" ]]; then
       break
@@ -2097,7 +2115,7 @@ dd_restore_old_upstream() {
   if [[ -n "$_candidate" && "$_candidate" != "$_old" ]]; then
     for _i in $(seq 1 "$_tries"); do
       _public="$(dd_public_version)"
-      if [[ "$_public" == "$_old" ]]; then
+      if [[ "$_public" == "$_old" ]] && dd_ready_primary "$_port"; then
         log "upstream 已切回旧槽 ${DD_ACTIVE_SLOT}:${_port}（入口版本已复验）"
         return 0
       fi
@@ -2123,6 +2141,9 @@ dd_abort_deploy() {
   if [[ "$DD_SWITCHED" == "1" ]]; then
     [[ -n "$DD_ACTIVE_SLOT" ]] || return 1
     dd_restore_old_upstream "$(dd_slot_port "$DD_ACTIVE_SLOT")" || return 1
+  elif [[ "$DD_TARGET" == "211" ]] && ! dd_ready_primary "$(dd_slot_port "$DD_ACTIVE_SLOT")"; then
+    warn "旧槽未能继续服务，保留候选槽供恢复与诊断"
+    return 1
   fi
   if [[ -n "$DD_ACTIVE_SLOT" ]]; then
     dd_write_active_slot "$DD_ACTIVE_SLOT" || true
@@ -3608,6 +3629,9 @@ DD_GW_DATA_ROOT="${DD_GW_DATA_ROOT:-/opt/kaixuan/data/llm-gateway}"
 # ★ 槽位↔端口绑定体检：**先于一切写动作**（mkdir/chown/迁移/起容器/切流都在它后面）
 #   ⇒ 绑定已脱节的机器上，本轮部署**一个字节都不写**，只报出处置方法。
 dd_check_slot_binding
+if [[ "$DD_TARGET" == "211" ]] && ! dd_ready_primary; then
+  die "211 常规蓝绿部署要求当前主槽就绪；请先按现场恢复流程恢复 Gateway"
+fi
 
 # ★ 双活自动收挂（2026-11-28 轮，取代 2026-11-27 的 die 拦截形态）：
 #   常规蓝绿部署**不认识**双活 upstream——切流=改第一条主行端口，随后停「旧槽」
@@ -4287,6 +4311,10 @@ dd_public_version() {
 #   ⇒ 改成轮询（默认 10 次 × 1s）：拿到新 sha 才算过；始终拿不到才判失败。
 dd_switch_and_verify() {
   local _before _after _i _ok=0
+  if [[ "$DD_TARGET" == "211" ]] && ! dd_ready_primary "$(dd_slot_port "$DD_ACTIVE_SLOT")"; then
+    warn "当前主槽已变更或未就绪，拒绝常规蓝绿切流"
+    return 1
+  fi
   _before="$(dd_upstream_port || true)"
   log "切流：nginx upstream ${DD_NGINX_UPSTREAM} 由 127.0.0.1:${_before:-?} 切到 127.0.0.1:${DD_CANDIDATE_PORT}"
   # reload 返回失败也可能已经写入候选 upstream，交由 abort 恢复配置和入口。
@@ -4384,6 +4412,7 @@ fi
 # 旧槽容器**停而不删**：容器对象与镜像都留着 ⇒ 人工回滚只要 docker start。
 # 停掉它是为了释放它的端口给下一轮的候选槽（槽位与端口是绑定的）。
 # 给旧槽留出与候选回退相同的时间，让网关在 23 秒 HTTP 关闭窗口内排空。
+dd_ready_primary "$DD_CANDIDATE_PORT" || dd_fail "退役旧槽前候选未就绪或 upstream 已变更"
 if docker inspect --type container "$DD_ACTIVE_CONTAINER" >/dev/null 2>&1; then
   # ★★ 2026-11-17：必须经 dd_stop_container（带 --time 等待预算）。
   #   裸 `docker stop` 的默认 10 秒会**在网关排空完成前 SIGKILL**它 ⇒
