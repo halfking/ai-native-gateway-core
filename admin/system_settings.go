@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -23,23 +22,23 @@ const (
 
 // SystemSetting represents a single system configuration item.
 type SystemSetting struct {
-	Key          string       `json:"key"`
-	Value        interface{}  `json:"value"`
-	Source       ConfigSource `json:"source"`
-	Editable     bool         `json:"editable"`
-	Description  string       `json:"description"`
-	Type         string       `json:"type"` // string, int, bool, path, enum
-	DefaultValue interface{}  `json:"default_value,omitempty"`
-	Required     bool         `json:"required"`
-	RestartNeeded bool        `json:"restart_needed"`
-	EnumValues   []string     `json:"enum_values,omitempty"`
+	Key           string       `json:"key"`
+	Value         interface{}  `json:"value"`
+	Source        ConfigSource `json:"source"`
+	Editable      bool         `json:"editable"`
+	Description   string       `json:"description"`
+	Type          string       `json:"type"` // string, int, bool, path, enum
+	DefaultValue  interface{}  `json:"default_value,omitempty"`
+	Required      bool         `json:"required"`
+	RestartNeeded bool         `json:"restart_needed"`
+	EnumValues    []string     `json:"enum_values,omitempty"`
 }
 
 // DiskSpaceInfo represents disk space information for a path.
 type DiskSpaceInfo struct {
-	Total     uint64  `json:"total"`
-	Used      uint64  `json:"used"`
-	Available uint64  `json:"available"`
+	Total       uint64  `json:"total"`
+	Used        uint64  `json:"used"`
+	Available   uint64  `json:"available"`
 	UsedPercent float64 `json:"used_percent"`
 }
 
@@ -54,11 +53,11 @@ type FileSystemItem struct {
 
 // FileSystemBrowseResponse represents the response for filesystem browsing.
 type FileSystemBrowseResponse struct {
-	CurrentPath string            `json:"current_path"`
-	ParentPath  string            `json:"parent_path"`
-	Items       []FileSystemItem  `json:"items"`
-	DiskSpace   DiskSpaceInfo     `json:"disk_space"`
-	Writable    bool              `json:"writable"`
+	CurrentPath string           `json:"current_path"`
+	ParentPath  string           `json:"parent_path"`
+	Items       []FileSystemItem `json:"items"`
+	DiskSpace   DiskSpaceInfo    `json:"disk_space"`
+	Writable    bool             `json:"writable"`
 }
 
 // registerSystemSettingsRoutes installs the unified system settings endpoints.
@@ -90,93 +89,93 @@ func (h *Handler) handleGetAllSettings(w http.ResponseWriter, r *http.Request) {
 
 	// Database settings
 	settingsMap["log_level"] = SystemSetting{
-		Key:          "log_level",
-		Value:        getEnvOrDefault("LLM_GATEWAY_LOG_LEVEL", "info"),
-		Source:       getConfigSource("LLM_GATEWAY_LOG_LEVEL", SourceDatabase),
-		Editable:     true,
-		Description:  "日志级别：控制系统日志的详细程度",
-		Type:         "enum",
-		DefaultValue: "info",
-		Required:     false,
+		Key:           "log_level",
+		Value:         getEnvOrDefault("LLM_GATEWAY_LOG_LEVEL", "info"),
+		Source:        getConfigSource("LLM_GATEWAY_LOG_LEVEL", SourceDatabase),
+		Editable:      true,
+		Description:   "日志级别：控制系统日志的详细程度",
+		Type:          "enum",
+		DefaultValue:  "info",
+		Required:      false,
 		RestartNeeded: false,
-		EnumValues:   []string{"debug", "info", "warn", "error"},
+		EnumValues:    []string{"debug", "info", "warn", "error"},
 	}
 
 	settingsMap["timezone"] = SystemSetting{
-		Key:          "timezone",
-		Value:        getSystemTimezone(ctx, h.db),
-		Source:       SourceDatabase,
-		Editable:     true,
-		Description:  "系统时区：影响日志时间戳、统计报表的时间显示",
-		Type:         "enum",
-		DefaultValue: "Asia/Shanghai",
-		Required:     true,
+		Key:           "timezone",
+		Value:         getSystemTimezone(ctx, h.db),
+		Source:        SourceDatabase,
+		Editable:      true,
+		Description:   "系统时区：影响日志时间戳、统计报表的时间显示",
+		Type:          "enum",
+		DefaultValue:  "Asia/Shanghai",
+		Required:      true,
 		RestartNeeded: false,
-		EnumValues:   []string{"Asia/Shanghai", "UTC", "America/New_York", "Europe/London"},
+		EnumValues:    []string{"Asia/Shanghai", "UTC", "America/New_York", "Europe/London"},
 	}
 
 	// Environment variables (read-only)
 	settingsMap["database_url"] = SystemSetting{
-		Key:          "database_url",
-		Value:        maskSensitive(os.Getenv("LLM_GATEWAY_DATABASE_URL")),
-		Source:       SourceEnv,
-		Editable:     false,
-		Description:  "数据库连接URL：修改需要重启服务（配置文件或环境变量）",
-		Type:         "string",
-		Required:     true,
+		Key:           "database_url",
+		Value:         maskSensitive(os.Getenv("LLM_GATEWAY_DATABASE_URL")),
+		Source:        SourceEnv,
+		Editable:      false,
+		Description:   "数据库连接URL：修改需要重启服务（配置文件或环境变量）",
+		Type:          "string",
+		Required:      true,
 		RestartNeeded: true,
 	}
 
 	settingsMap["redis_addr"] = SystemSetting{
-		Key:          "redis_addr",
-		Value:        getEnvOrDefault("LLM_GATEWAY_REDIS_ADDR", "localhost:6379"),
-		Source:       getConfigSource("LLM_GATEWAY_REDIS_ADDR", SourceConfig),
-		Editable:     false,
-		Description:  "Redis地址：用于会话状态、缓存等（配置文件或环境变量）",
-		Type:         "string",
-		Required:     true,
+		Key:           "redis_addr",
+		Value:         getEnvOrDefault("LLM_GATEWAY_REDIS_ADDR", "localhost:6379"),
+		Source:        getConfigSource("LLM_GATEWAY_REDIS_ADDR", SourceConfig),
+		Editable:      false,
+		Description:   "Redis地址：用于会话状态、缓存等（配置文件或环境变量）",
+		Type:          "string",
+		Required:      true,
 		RestartNeeded: true,
 	}
 
 	// Storage settings
 	attachmentMode := getAttachmentStorageMode(ctx, h.db)
 	settingsMap["attachment_storage_mode"] = SystemSetting{
-		Key:          "attachment_storage_mode",
-		Value:        attachmentMode,
-		Source:       SourceDatabase,
-		Editable:     true,
-		Description:  "附件存储模式：filesystem（本地文件系统）或 oss（对象存储）",
-		Type:         "enum",
-		DefaultValue: "filesystem",
-		Required:     true,
+		Key:           "attachment_storage_mode",
+		Value:         attachmentMode,
+		Source:        SourceDatabase,
+		Editable:      true,
+		Description:   "附件存储模式：filesystem（本地文件系统）或 oss（对象存储）",
+		Type:          "enum",
+		DefaultValue:  "filesystem",
+		Required:      true,
 		RestartNeeded: false,
-		EnumValues:   []string{"filesystem", "oss"},
+		EnumValues:    []string{"filesystem", "oss"},
 	}
 
 	if attachmentMode == "filesystem" {
 		settingsMap["attachment_local_path"] = SystemSetting{
-			Key:          "attachment_local_path",
-			Value:        getEnvOrDefault("LLM_GATEWAY_ATTACHMENT_PATH", "/tmp/attachments"),
-			Source:       getConfigSource("LLM_GATEWAY_ATTACHMENT_PATH", SourceConfig),
-			Editable:     true,
-			Description:  "本地附件存储路径：确保有足够的磁盘空间和写权限",
-			Type:         "path",
-			DefaultValue: "/tmp/attachments",
-			Required:     true,
+			Key:           "attachment_local_path",
+			Value:         getEnvOrDefault("LLM_GATEWAY_ATTACHMENT_PATH", "/tmp/attachments"),
+			Source:        getConfigSource("LLM_GATEWAY_ATTACHMENT_PATH", SourceConfig),
+			Editable:      true,
+			Description:   "本地附件存储路径：确保有足够的磁盘空间和写权限",
+			Type:          "path",
+			DefaultValue:  "/tmp/attachments",
+			Required:      true,
 			RestartNeeded: false,
 		}
 	}
 
 	// Session settings
 	settingsMap["session_ttl_hours"] = SystemSetting{
-		Key:          "session_ttl_hours",
-		Value:        getEnvOrDefault("LLM_GATEWAY_SESSION_TTL_HOURS", "24"),
-		Source:       getConfigSource("LLM_GATEWAY_SESSION_TTL_HOURS", SourceConfig),
-		Editable:     true,
-		Description:  "会话过期时间（小时）：超过此时间的会话将被清理",
-		Type:         "int",
-		DefaultValue: 24,
-		Required:     false,
+		Key:           "session_ttl_hours",
+		Value:         getEnvOrDefault("LLM_GATEWAY_SESSION_TTL_HOURS", "24"),
+		Source:        getConfigSource("LLM_GATEWAY_SESSION_TTL_HOURS", SourceConfig),
+		Editable:      true,
+		Description:   "会话过期时间（小时）：超过此时间的会话将被清理",
+		Type:          "int",
+		DefaultValue:  24,
+		Required:      false,
 		RestartNeeded: false,
 	}
 
@@ -344,25 +343,10 @@ func browseDirectory(path string) ([]FileSystemItem, error) {
 	return items, nil
 }
 
-func getDiskSpace(path string) DiskSpaceInfo {
-	var stat syscall.Statfs_t
-	err := syscall.Statfs(path, &stat)
-	if err != nil {
-		return DiskSpaceInfo{}
-	}
-
-	total := stat.Blocks * uint64(stat.Bsize)
-	available := stat.Bavail * uint64(stat.Bsize)
-	used := total - available
-	usedPercent := float64(used) / float64(total) * 100
-
-	return DiskSpaceInfo{
-		Total:       total,
-		Used:        used,
-		Available:   available,
-		UsedPercent: usedPercent,
-	}
-}
+// getDiskSpace is implemented per-OS in system_settings_disk_unix.go
+// (syscall.Statfs) and system_settings_disk_windows.go (GetDiskFreeSpaceExW),
+// because syscall.Statfs does not exist on Windows and would break the whole
+// build there (regression introduced upstream on 2026-12-03, commit e71811530a).
 
 func isAllowedPath(path string) bool {
 	// Security: whitelist of allowed root paths
@@ -415,7 +399,7 @@ func (h *Handler) handleSystemSettingRouter(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
-	
+
 	key := strings.TrimPrefix(r.URL.Path, prefix)
 	if key == "" {
 		writeError(w, http.StatusBadRequest, "setting key required")
@@ -431,7 +415,7 @@ func (h *Handler) handleSystemSettingRouter(w http.ResponseWriter, r *http.Reque
 }
 
 // handleUpdateSetting updates a single setting in the database.
-// 
+//
 // PUT /api/admin/system-settings/{key}
 // Body: {"value":<any>}
 func (h *Handler) handleUpdateSetting(w http.ResponseWriter, r *http.Request, key string) {
@@ -491,8 +475,8 @@ func (h *Handler) handleUpdateSetting(w http.ResponseWriter, r *http.Request, ke
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "setting updated successfully",
-		"key":    key,
-		"value":  body.Value,
+		"key":     key,
+		"value":   body.Value,
 	})
 }
 
@@ -552,4 +536,3 @@ func (h *Handler) handleCreateDirectory(w http.ResponseWriter, r *http.Request) 
 		"path":    body.Path,
 	})
 }
-

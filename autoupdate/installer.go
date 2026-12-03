@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -298,7 +299,11 @@ func (i *Installer) verifyBinaryStructure(path string) error {
 	if info.Size() < minSize {
 		return fmt.Errorf("file too small: %d bytes (expected at least %d)", info.Size(), minSize)
 	}
-	if info.Mode().Perm()&0111 == 0 {
+	// 执行位检查仅 POSIX 有意义（2026-12-04）：Windows/NTFS 上 Go 只对
+	// .exe 扩展名置执行位，下载制品（无扩展名）恒判不可执行 ⇒ 自更新
+	// 在 Windows 上 100% 死在这里。结构合法性已由下面的魔数 + 最小体积
+	// 硬门承担，Windows 分支跳过执行位不放松任何真实校验。
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0111 == 0 {
 		return fmt.Errorf("file is not executable: mode %s", info.Mode().Perm())
 	}
 	magic, err := readMagic(path, 4)

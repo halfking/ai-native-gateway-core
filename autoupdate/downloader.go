@@ -133,6 +133,13 @@ func (d *Downloader) Download(ctx context.Context, url, expectedChecksum string)
 		return nil, fmt.Errorf("checksum mismatch: expected %s, got %s", expectedChecksum, checksum)
 	}
 
+	// ★ Rename 前显式关闭句柄（2026-12-04）：defer out.Close() 要到本函数
+	//   返回才释放，而 os.Rename 在句柄未关时执行——POSIX 允许，Windows
+	//   报 sharing violation（"being used by another process"）⇒ 自更新
+	//   安装链在 Windows 上 100% 死在这一步。显式关闭后 defer 成为幂等
+	//   兜底（os.File.Close 二次调用返回错误但被忽略，无害）。
+	_ = out.Close()
+
 	// 移动到最终位置
 	if err := os.Rename(tmpPath, finalPath); err != nil {
 		return nil, fmt.Errorf("move to final path: %w", err)
