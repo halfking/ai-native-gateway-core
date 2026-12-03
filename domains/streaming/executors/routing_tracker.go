@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+
+	"github.com/kaixuan/llm-gateway-go/upstream"
 )
 
 // RoutingAttempt 记录单次 upstream 尝试的详情
@@ -255,20 +257,20 @@ func translateResult(result string) string {
 	}
 }
 
-// ClassifyResult 根据错误信息分类结果
-//
-// 2026-07-20: previously wrapped err.Error() in a defer-recover() to
-// mask a nil-receiver panic on *upstream.Error. The root cause has
-// been fixed in upstream/client.go's (*Error).Error() method, which
-// now nil-checks the receiver. The recover is no longer needed and
-// has been removed; any future panic in err.Error() should be
-// investigated rather than silently swallowed.
+// ClassifyResult combines the upstream error with the HTTP status. The
+// transport returns a *upstream.Error, so a successful call can reach this
+// function as a typed nil inside an error interface.
 func ClassifyResult(err error, statusCode int) string {
-	if err == nil {
+	if upstreamErr, ok := err.(*upstream.Error); ok && upstreamErr == nil {
+		err = nil
+	}
+	if err == nil && statusCode >= 200 && statusCode < 300 {
 		return "success"
 	}
-
-	errMsg := err.Error()
+	var errMsg string
+	if err != nil {
+		errMsg = err.Error()
+	}
 
 	// 按优先级判断
 	if strings.Contains(errMsg, "context canceled") || strings.Contains(errMsg, "canceled") {
