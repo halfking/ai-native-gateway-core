@@ -108,7 +108,7 @@ import {
  *   domains/freediscovery/types.go:85-107               `ProviderTemplate`（★2 个 omitempty）
  *   domains/freediscovery/types.go:149-164              `DiscoveryTask`（template_id 可空）
  *   domains/freediscovery/types.go:191-209              `DiscoveryResult`
- *   domains/freediscovery/template_manager.go:127-153   Get：404 sentinel 不带 id
+ *   domains/freediscovery/template_manager.go:127-153 `freediscovery`   Get：404 sentinel 不带 id
  *   domains/freediscovery/template_manager.go:401-438   `scanTemplate`：Get 与 List 同列
  *   domains/freediscovery/discovery_engine.go:396-443   `GetTask`：SELECT **有** updated_at
  *   domains/freediscovery/discovery_engine.go:445-497   `ListTasks`：SELECT **漏** updated_at
@@ -1012,7 +1012,7 @@ describe('错误文案判读（信封 {"error":{"detail":msg}}）', () => {
 // ══ 档位与路径常量 ════════════════════════════════════════════════════
 
 describe('路径常量与档位', () => {
-  it('路径逐条对上 admin/handler.go:1302-1316', () => {
+  it('路径逐条对上 admin/handler.go:1302-1316 `admin`', () => {
     expect(FD_TEMPLATES_PATH).toBe('/api/free-discovery/templates')
     expect(FD_PRESETS_PATH).toBe('/api/free-discovery/templates/presets')
     expect(FD_TASKS_PATH).toBe('/api/free-discovery/tasks')

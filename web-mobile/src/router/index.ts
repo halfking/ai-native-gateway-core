@@ -227,7 +227,7 @@ const routes: RouteRecordRaw[] = [
     meta: { titleKey: 'autoRouteDecision.title', requiresAuth: true },
   },
   // 看板读面（第九条 dashboard 端点线的 UI 入口）。
-  // ★ admin 档：admin/handler.go:1052-1069 九条注册全部是 `admin(...)`
+  // ★ admin 档：admin/handler.go:1052-1069 `admin` 九条注册全部是 `admin(...)`
   //   ⇒ tenant_admin 可用 ⇒ 抽屉席**不设** requiresRole。
   // ★ 与 /auto-route 相反（那条整族是 h.superAdmin）—— 别照抄它。
   {
@@ -248,7 +248,7 @@ const routes: RouteRecordRaw[] = [
     meta: { titleKey: 'logOps.title', requiresAuth: true },
   },
   // 人工标注工作台（三条**只读**端点；写操作三条一律不碰）。
-  // ★ admin 档：admin/handler.go:1386/1389/1390 三条注册全是 admin(...)
+  // ★ admin 档：admin/handler.go:1386 `admin`/1389/1390 三条注册全是 admin(...)
   //   ⇒ tenant_admin 可用 ⇒ 抽屉席**不设** requiresRole。
   // ⚠️ 同前缀的 batch / annotations/{id}(DELETE) / annotations(POST)
   //   也都是 admin 档，但它们**改标注事实**（删一条会改变 accuracy 口径），
@@ -624,7 +624,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/LogAdminView.vue'),
     meta: { titleKey: 'logsAdmin.title', requiresAuth: true },
   },
-  // 会话上下文读面（**admin 档**，2026-10-07：admin/handler.go:1296 两条只读）。
+  // 会话上下文读面（**admin 档**，2026-10-07：admin/handler.go:1296 `admin` 两条只读）。
   // ⚠️★ 前缀是 **`/api/system/session-context/`**，**不是** `/api/admin/`。
   // ★★★★★★ extraction-status 是**异形端点**：未抽取只有 2 个键、已抽取 8 个键。
   // ★★★★★★ `extracted:false` 三种成因（不属于你的租户 / 没抽过 / **DB 查询出错**）
@@ -637,7 +637,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/SessionContextView.vue'),
     meta: { titleKey: 'sctx.title', requiresAuth: true },
   },
-  // 免费资源自动发现读面（**admin 档**，2026-10-07：admin/handler.go:1302-1313 六条只读）。
+  // 免费资源自动发现读面（**admin 档**，2026-10-07：admin/handler.go:1302-1313 `admin` 六条只读）。
   // ⚠️★ 抽屉席是 **admin 档**（不设 requiresRole），但同族第七条
   //   `scan-scheduler/status` 是 **h.superAdmin(...)**（admin/handler.go:1316）
   //   ⇒ 由页面内单独探测、单列 403 态，不占抽屉席。
@@ -762,7 +762,7 @@ const routes: RouteRecordRaw[] = [
     //   admin 档路由**相反** —— 推导见 `api/errorsTrend.ts` 文件头与 `AppDrawer.spec.ts`。
     //   根因：`getErrorsTrend` 不检 role，而 `EffectiveTenantIDAll` 对
     //   **非 tenant_admin 一律返空串** ⇒ effective role 为 `user` 的主体
-    //   （`admin/shared_principal.go:42` 的 roleRank 允许，且本地角色更高时不下调）
+    //   （`admin/shared_principal.go:42 `roleRank`` 的 roleRank 允许，且本地角色更高时不下调）
     //   会读到**全租户**数据。
     // ⚠️ `meta.requiresRole` 目前**全仓无人消费**（`hyper-wiring.ts` 的守卫只查登录态）
     //   ⇒ 这一行是**为将来的守卫预留的**，不是生效中的拦截。

@@ -6,9 +6,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
@@ -17,6 +19,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/pkg/authplugin"
 	"github.com/kaixuan/llm-gateway-go/pkg/authplugin/casdoor"
 	"github.com/kaixuan/llm-gateway-go/pkg/authplugin/native"
+	"github.com/kaixuan/llm-gateway-go/secret"
 )
 
 // initializePluginRegistry sets up the plugin registry with all available providers.
@@ -151,6 +154,18 @@ func loadPluginConfig(ctx context.Context, db *pgxpool.Pool, jwtSecretFallback s
 		}
 	}
 
+	// ★ 2026-12-03（Casdoor 参数可配置化轮 · 1014 配套）：连接参数链是
+	//   **表字段在场 > env 回退**（与 provider 选择的 env>表 相反）。
+	//   理由：管理面 UI 保存的参数若被 env 静默压住，运维会看到「保存成功
+	//   但连接测试/登录仍用旧参数」的口径分叉；参数是运行时运维面（PUT），
+	//   不是部署声明（env）⇒ 表优先。env 仍兜底「表从未配置（列 NULL）」。
+	//   解密失败 ⇒ Warn + 保持 env 值（fail-open 到既有行为，不阻启动）。
+	if db != nil {
+		if dbCasdoor := loadCasdoorParamsFromDatabase(ctx, db); dbCasdoor != nil {
+			config.Casdoor = dbCasdoor
+		}
+	}
+
 	return config
 }
 
@@ -185,6 +200,69 @@ func loadConfigFromDatabase(ctx context.Context, db *pgxpool.Pool) *authplugin.P
 	)
 
 	return &config
+}
+
+// loadCasdoorParamsFromDatabase reads plugin_config.casdoor_config (1014 列)
+// and decrypts the client_secret envelope into a usable CasdoorConfig.
+// Returns nil when the column is NULL / row missing / decrypt failed
+// （解密失败 Warn + nil ⇒ 调用方保持 env 值，fail-open 到既有行为）。
+func loadCasdoorParamsFromDatabase(ctx context.Context, db *pgxpool.Pool) *authplugin.CasdoorConfig {
+	var raw []byte
+	err := db.QueryRow(ctx, `SELECT casdoor_config FROM plugin_config WHERE id = 1 AND casdoor_config IS NOT NULL LIMIT 1`).Scan(&raw)
+	if err != nil {
+		return nil // 列 NULL / 行不存在 / 表不存在（未升级库）——全部等价于「无参数」
+	}
+
+	var stored struct {
+		Endpoint      string `json:"endpoint"`
+		ClientID      string `json:"client_id"`
+		ClientSecret  string `json:"client_secret"`
+		Organization  string `json:"organization"`
+		Application   string `json:"application"`
+		TLSSkipVerify bool   `json:"tls_skip_verify"`
+		Certificate   string `json:"certificate"`
+	}
+	if err := json.Unmarshal(raw, &stored); err != nil {
+		slog.Warn("plugin_config.casdoor_config is not valid JSON; ignoring stored casdoor params", "error", err)
+		return nil
+	}
+
+	plaintext, err := decryptStoredSecret(stored.ClientSecret)
+	if err != nil {
+		slog.Warn("plugin_config.casdoor_config client_secret decrypt failed; falling back to CASDOOR_* env", "error", err)
+		return nil
+	}
+
+	return &authplugin.CasdoorConfig{
+		Endpoint:      stored.Endpoint,
+		ClientID:      stored.ClientID,
+		ClientSecret:  plaintext,
+		Organization:  stored.Organization,
+		Application:   stored.Application,
+		TLSSkipVerify: stored.TLSSkipVerify,
+		Certificate:   stored.Certificate,
+	}
+}
+
+// decryptStoredSecret 解密信封密文（AES-256-GCM keyring 链，与 admin 面凭据
+// 加密同源：KEYRING_JSON → CREDENTIAL_ENCRYPTION_KEY → SECRET_KEY SHA-256）。
+// 信封格式不含 ":"（legacy/非信封值）⇒ 原样返回（兼容 1014 之前手写的列值）。
+func decryptStoredSecret(envelope string) (string, error) {
+	if envelope == "" {
+		return "", nil
+	}
+	if !strings.Contains(envelope, ":") {
+		return envelope, nil // 非信封值：按原样使用（明文直通，同 admin decryptCred 占位分支语义）
+	}
+	kr, err := secret.KeyringFromEnv(os.Getenv("SECRET_KEY"), os.Getenv("CREDENTIAL_ENCRYPTION_KEY"))
+	if err != nil {
+		return "", fmt.Errorf("keyring unavailable: %w", err)
+	}
+	plaintext, err := secret.DecryptAESGCM(envelope, kr)
+	if err != nil {
+		return "", err
+	}
+	return string(plaintext), nil
 }
 
 // registerNativeProviders registers all Native (PostgreSQL) providers.
@@ -318,6 +396,57 @@ func registerCasdoorProviders(
 	slog.Info("casdoor providers registered successfully",
 		"endpoint", config.Casdoor.Endpoint,
 		"organization", config.Casdoor.Organization,
+	)
+	return nil
+}
+
+// rebuildCasdoorProvidersInRegistry 用新参数重建 casdoor 四 provider 实例并
+// 原子替换 registry 里已注册的 casdoor 槽位（★ 2026-12-03 参数可配置化轮 ★）。
+//
+// Registry.Register*Provider 拒绝重名注册 ⇒ 热切换参数必须「先替换后选择」：
+// 本函数经 ReplaceCasdoorProviders（registry.go 同轮新增）原子换四个实例，
+// 任何一步失败 ⇒ registry 保持旧实例（err 返回，PUT 面如实报错不谎报成功）。
+//
+// db 为 nil ⇒ 无法重建（auth/user manager 需要 db）⇒ 返回错误。
+func rebuildCasdoorProvidersInRegistry(registry *authplugin.Registry, db *pgxpool.Pool, cfg *authplugin.CasdoorConfig) error {
+	if registry == nil || db == nil {
+		return fmt.Errorf("casdoor rebuild requires registry and db (got registry=%v db=%v)", registry != nil, db != nil)
+	}
+	if cfg == nil {
+		return fmt.Errorf("casdoor rebuild requires a non-nil config")
+	}
+
+	casdoorAuth, err := casdoor.NewCasdoorAuthProvider(cfg, db)
+	if err != nil {
+		return fmt.Errorf("rebuild casdoor auth provider: %w", err)
+	}
+	casdoorUser, err := casdoor.NewCasdoorUserManager(cfg, db)
+	if err != nil {
+		return fmt.Errorf("rebuild casdoor user manager: %w", err)
+	}
+	casdoorTenant, err := casdoor.NewCasdoorTenantManager(cfg)
+	if err != nil {
+		return fmt.Errorf("rebuild casdoor tenant manager: %w", err)
+	}
+	httpClient := casdoor.NewHTTPClientWithDefaults()
+	idMapper := casdoor.NewIDMapper(db)
+	casdoorApproval := casdoor.NewCasdoorApprovalProvider(
+		httpClient,
+		cfg.Endpoint,
+		cfg.ClientID,
+		cfg.ClientSecret,
+		idMapper,
+		cfg.Organization,
+		cfg.Application,
+	)
+
+	if err := registry.ReplaceCasdoorProviders(casdoorAuth, casdoorUser, casdoorTenant, casdoorApproval); err != nil {
+		return fmt.Errorf("swap casdoor providers in registry: %w", err)
+	}
+
+	slog.Info("casdoor providers rebuilt with new parameters (hot-swapped)",
+		"endpoint", cfg.Endpoint,
+		"organization", cfg.Organization,
 	)
 	return nil
 }

@@ -408,3 +408,64 @@ func (r *Registry) SwitchConfig(authProvider, userManager, tenantManager, approv
 	}
 	r.config = &next
 }
+
+// SwapCasdoorConfig atomically replaces the Casdoor connection sub-config and
+// (optionally) the provider selection in one step. It is the hot-swap entry
+// the plugin-config PUT handler uses when the request carries new Casdoor
+// connection parameters: provider instances are rebuilt by the caller
+// (cmd/gateway re-wiring) BEFORE this call, so the swap is pure state.
+//
+// ★ 2026-12-03（Casdoor 参数可配置化轮）：SwitchConfig 刻意不触达
+// Casdoor/Native 子配置（连接参数不是选择）；但「表字段在场 > env 回退」的
+// 参数链要求 PUT 面能把新参数写进 registry，否则 GET 读到的永远是启动时的
+// env 快照。nil casdoor 是 no-op（只换选择），空串选择字段同样保持现状。
+func (r *Registry) SwapCasdoorConfig(casdoor *CasdoorConfig, authProvider, userManager, tenantManager, approvalProvider string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	next := *r.config
+	if casdoor != nil {
+		next.Casdoor = casdoor
+	}
+	if authProvider != "" {
+		next.AuthProvider = authProvider
+	}
+	if userManager != "" {
+		next.UserManager = userManager
+	}
+	if tenantManager != "" {
+		next.TenantManager = tenantManager
+	}
+	if approvalProvider != "" {
+		next.ApprovalProvider = approvalProvider
+	}
+	r.config = &next
+}
+
+// ReplaceCasdoorProviders atomically swaps the registered casdoor provider
+// instances (auth / user manager / tenant manager / approval) with freshly
+// rebuilt ones. This is the other half of parameter hot-swap: provider
+// instances capture their casdoorsdk client at construction time, so new
+// connection parameters require NEW instances — Register* would reject the
+// duplicate name, hence this dedicated replace entry.
+//
+// 全部四个参数必须非 nil 且 Name()=="casdoor"（否则整体不换、返回错误）：
+// 「半新半旧」的 provider 集合比全旧更危险（登录面/审批面口径分叉）。
+func (r *Registry) ReplaceCasdoorProviders(auth AuthProvider, user UserManager, tenant TenantManager, approval ApprovalProvider) error {
+	if auth == nil || user == nil || tenant == nil || approval == nil {
+		return fmt.Errorf("authplugin: ReplaceCasdoorProviders requires all four providers (got auth=%v user=%v tenant=%v approval=%v)",
+			auth != nil, user != nil, tenant != nil, approval != nil)
+	}
+	if auth.Name() != "casdoor" || user.Name() != "casdoor" || tenant.Name() != "casdoor" || approval.Name() != "casdoor" {
+		return fmt.Errorf("authplugin: ReplaceCasdoorProviders expects providers named %q (got %q/%q/%q/%q)",
+			"casdoor", auth.Name(), user.Name(), tenant.Name(), approval.Name())
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.authProviders["casdoor"] = auth
+	r.userManagers["casdoor"] = user
+	r.tenantManagers["casdoor"] = tenant
+	r.approvalProviders["casdoor"] = approval
+	return nil
+}

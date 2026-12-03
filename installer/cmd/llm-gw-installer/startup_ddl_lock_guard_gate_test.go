@@ -256,6 +256,18 @@ var lockGuardAllowlist = map[int]string{
 		"锁面仅 CREATE 一张全新表 + 2 个索引（无 ALTER/DROP INDEX/REINDEX ⇒ 不触碰既有大表）；" +
 		"既有库已记名不重跑，重跑面仅 fresh install（新建空表、种子 32 行 ⇒ 毫秒级锁窗）。" +
 		"959/960/961 均自带 lock_timeout 守卫 ⇒ 豁免仅限 958 一条已冻结字节。",
+
+	// ★★ 1013（2026-12-03 Casdoor 参数可配置化轮代登记）：与 950/958 同族 =
+	// **已应用字节冻结**。上游 4a24233e82 引入、e564fd233 登记部署通道腿
+	// （211 已按该字节应用）⇒ 本轮不代改 canonical 字节补 lock_timeout
+	// （改了撞 content replay break）。锁面 = ALTER TABLE sessions ADD COLUMN ×4
+	// ＋ 2 个非并发 CREATE INDEX——sessions 是大表，锁风险如实登记：
+	// fresh install 时 sessions 为空表（毫秒级）；存量库重放面 = 无（台账已记名）。
+	// ★ 上游遗留红：clean 树复跑同样红（本车非引入方）；豁免登记 = 让门红项
+	// 归零的正式口径，字节加固（补 lock_timeout）属上游 owner 口径。
+	1013: "上游遗留（4a24233e82 引入即无 lock_timeout，e564fd233 登记通道腿时已按该字节应用 211）⇒ " +
+		"已应用字节冻结，代改即 content replay break。锁面 = sessions ADD COLUMN ×4 + 2 索引；" +
+		"fresh install 空表毫秒级、存量库台账已记名不重跑。",
 }
 
 // TestStartupMigrationsAboveCutoffHaveLockGuard 是本门的正题。

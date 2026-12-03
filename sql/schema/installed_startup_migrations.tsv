@@ -453,3 +453,5 @@
 435	1004A_default_org_support.sql
 436	1004B_enforce_org_not_null.sql
 437	999e_resellers_table.sql
+438	1013_session_title_fields.sql
+439	1014_plugin_config_casdoor_params.sql

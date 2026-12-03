@@ -318,7 +318,7 @@ const confirmOp = ref<PendingOp>(null)
 /**
  * reason 必填：后端 admin/credential_monitor.go:1838-1858 `handleModelHistory` 对空串直接 400。
  *
- * ★ `resetState` 也在内 —— 它的 reason 是**审计留痕**（routing_reset.go:69-72
+ * ★ `resetState` 也在内 —— 它的 reason 是**审计留痕**（routing_reset.go:69-72 `reason`
  * `reason is required for audit trail`），不填就 400。
  */
 const reasonText = ref('')

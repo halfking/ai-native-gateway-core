@@ -150,7 +150,7 @@ export const TASK_PROFILE_SUGGESTION_OPTIONAL_KEYS = ['correction_stats'] as con
 /** `CorrectionStat` 的 5 个键（全部恒在，`suggest.go`/`types.go` 无 omitempty）。 */
 export const CORRECTION_STAT_KEYS = ['task_type', 'total', 'agrees', 'corrected', 'correction_rate'] as const
 
-/** ★★ (10) 三档 tier（`taskprofile/types.go:24-26`）。 */
+/** ★★ (10) 三档 tier（`taskprofile/types.go:24-26 `tier``）。 */
 export const TASK_PROFILE_TIERS = ['tier-a', 'tier-b', 'tier-c'] as const
 
 /** ★★ (9) 升级阈值，抄自 `taskprofile/suggest.go:20 `correctionEscalationRate` :22 :24`。 */

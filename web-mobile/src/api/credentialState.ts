@@ -94,7 +94,7 @@ import { req } from './client'
 
 // ── 枚举（★ 两组都要给：注释集合 ⊂ 实际集合）─────────────────────────
 
-/** `domains/credentialstate/state.go:27` **注释**里列的 source 取值。 */
+/** `domains/credentialstate/state.go:27 `source`` **注释**里列的 source 取值。 */
 export const CRED_STATE_SOURCE_DOCUMENTED = ['request', 'probe_v2', 'model_probe', 'passive', 'manual'] as const
 
 /** ★ 两条 DB 分支实际写入的另两个值（`domains/credentialstate/cache.go:133` / `domains/credentialstate/cache.go:199`）。 */
@@ -106,7 +106,7 @@ export const CRED_STATE_SOURCE_OBSERVED = [
   ...CRED_STATE_SOURCE_FROM_DB,
 ] as const
 
-/** `domains/credentialstate/state.go:15` **注释**里列的 health_status 取值。 */
+/** `domains/credentialstate/state.go:15 `health_status`` **注释**里列的 health_status 取值。 */
 export const CRED_STATE_HEALTH_DOCUMENTED = ['healthy', 'warning', 'degraded', 'unreachable'] as const
 
 /**

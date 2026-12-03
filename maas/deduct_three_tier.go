@@ -508,6 +508,7 @@ func (s *Service) DeductCreditsThreeTier(
 				SELECT DISTINCT ON (id) amount FROM credit_ledger_with_current_month
 				WHERE tenant_id = $1 AND ref_type = 'request' AND ref_id = $2
 				  AND entry_type = 'consume' AND amount < 0
+				  AND pool IS NULL
 				ORDER BY id, created_at DESC
 			) posted
 		`, tenantID, requestID).Scan(&alreadyCharged); err != nil {
