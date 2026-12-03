@@ -931,3 +931,45 @@ main 上 `c453752d63` 的评估报告称 `refactor/split-gateway-main`「已完�
 **方案 A 价值最高**：`bg` 包保留 re-export 使 bg/admin/cmd/storage 的 25 处调用点零改动，只改 domains 11 处，且完全消除 `domains → bg` 倒置。
 
 **待确认项 #9**：是否实施方案 A（含 BaseWorker 下沉到 `internal/bgspawn`）。
+
+---
+
+## main.go 拆分收益递减判定（2026-12-04 07:2x）
+
+**结论**：main.go 物理提取已进入收益递减区，剩余大段落不适合按现有模式继续提取。
+
+### 候选段落评估：质量画像 API 段（8048–8538，490 行）
+
+这是 Phase 5 策略评估时列的「第一档（相对独立）」候选，本轮实测**否定**了当时的判断。
+
+**依赖全部可用具体类型表达**（符合可提取判据）：`toolRegistry *registry.ToolRegistry`、`adminHandler *admin.Handler`、`compareAPI *admin.SessionCompareAPI`，`profileUpdater`/`wrapAdmin` 已在 Phase 4 的 `adminAPIsResult` 中。
+
+**但参数/返回值规模超出可读性阈值**：
+
+| 项 | 数量 | 明细 |
+|---|---|---|
+| 参数 | **9** | `mux` / `dbConn` / `cfg` / `adminHandler` / `wrapAdmin` / `wrapSessionAnalytics` / `toolRegistry` / `profileUpdater` / `redisClientForCache` |
+| 返回值 | **4** | `anomalyHarvester` / `integrityDriftWorker` / `integrityHarvester` / `integrityProbePlanner`（段后各 2 处引用） |
+
+（`compareAPI`、`pluginRegistry` 段后零引用可内部化；`approvalConfigHandler`、`dingRedisClient` 声明在段内）
+
+**判定**：一个 9 参数 + 4 返回值的 helper 函数，可读性**不优于**带段落注释的 490 行内联（段内有 30+ 条子集群注释天然分段）。提取它等于用「一个长签名」换「行数减少」，属「为减少代码行数牺牲可读性」——**不做**。
+
+**段落名不副实**：标题「质量画像 API」下实际混合了 Tool Policy / Usage Stats / Session Compare & Handoff / Session Export / Session Analytics / Cache Metrics / Session Archive / Compression Preview / Sessions V2 / Agent Registry / Probe Health Dashboard 等 10+ 个独立 API 集群，真正的质量画像只有 10 行（8049–8058）。按子集群拆则每笔收益仅 10–140 行，且仍共享 `dbConn`/`adminHandler`/`wrapAdmin` 参数。
+
+### 分层结论
+
+| 段落 | 行数 | 状态 |
+|---|---|---|
+| Phase 1–4（配置/License/鉴权/运维平台/Admin API） | −1,073 | ✅ 已提取（依赖清晰） |
+| Phase 5 R1–R5（http.Server / dispatch pipeline / pprof / 质量 worker / mDNS） | −154 | ✅ 已提取（独立小块） |
+| **Background Services** | 2,782 | ❌ 高耦合（变量开头声明、初始化分散全段） |
+| **质量画像 API 段** | 490 | ❌ 9 参数 + 4 返回值（本文） |
+| Routing executor | 954 | 未评估 |
+| Admin API | 782 | 部分已由 Phase 4 覆盖 |
+
+**main() 现状 9,029 行**。继续物理提取的边际收益已低于其验证成本（490 行逐行零逻辑变更比对）。
+
+**若要继续推进 main()**，需要的是**架构级决策**（如何重构依赖注入以降低段内耦合），而非物理提取——这超出「零逻辑变更物理重构」的安全边界，属 owner 裁决范围。
+
+**待确认项 #10**：是否启动 main() 依赖注入重构（把 9 个散落参数收敛为结构化的 deps 对象），以解锁剩余 ~3,300 行可提取面。
