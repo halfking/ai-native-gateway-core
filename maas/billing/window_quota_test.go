@@ -21,6 +21,36 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// ── 测试桩 ───────────────────────────────────────────────────
+
+type fakeConfigLoader struct {
+	cfg *BillingConfig
+	err error
+}
+
+func (f *fakeConfigLoader) LoadByTenantID(ctx context.Context, tenantID string) (*BillingConfig, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.cfg, nil
+}
+
+func (f *fakeConfigLoader) LoadByAPIKey(ctx context.Context, apiKey string) (*BillingConfig, error) {
+	return nil, nil
+}
+
+func (f *fakeConfigLoader) LoadByUserID(ctx context.Context, userID string) (*BillingConfig, error) {
+	return nil, nil
+}
+
+func (f *fakeConfigLoader) PreloadHotConfigs(ctx context.Context, limit int) error {
+	return nil
+}
+
+func (f *fakeConfigLoader) InvalidateCache(ctx context.Context, tenantID string) error {
+	return nil
+}
+
 // ── ParseWindowQuotas ────────────────────────────────────────────
 
 func TestParseWindowQuotas_Absent_AllNil(t *testing.T) {
@@ -93,20 +123,19 @@ func TestWindowPeriod_FiveHourGrid(t *testing.T) {
 }
 
 func TestWindowPeriod_Weekly_AlignsMonday(t *testing.T) {
-	// 2026-12-03 是周四；周窗起点应是 2026-11-30（周一）。
-	// ★ 输入转 Local 再算：窗口栅格与月窗同用本地时区，直接喂 UTC 时刻
-	//   会在 UTC+8 机器上把「周几」算错（UTC 12-03T10 还是同一周，但
-	//   语义对齐必须按本地日历——测试对本机时区鲁棒，改用 Local 时刻）。
-	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.Local)
+	// 2026-12-03 是周四；周窗起点应是 2026-11-30（周一）00:00 UTC。
+	// ★ 审计修正 P1-2：改用 UTC 避免多实例时区分片（若本地时区不同，
+	//   周一 00:00 对应的 UTC 时刻不同 ⇒ ISOWeek 算出不同周号 ⇒ Redis 键不同）。
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 	p := WindowPeriod(WindowWeekly, now)
-	assert.Equal(t, time.Date(2026, 11, 30, 0, 0, 0, 0, time.Local), p.Start.Local())
+	assert.Equal(t, time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC), p.Start)
 	assert.Equal(t, 7*24*time.Hour, p.End.Sub(p.Start))
 	// 周日 12-06 仍属同一周窗。
-	p2 := WindowPeriod(WindowWeekly, time.Date(2026, 12, 6, 23, 0, 0, 0, time.Local))
-	assert.Equal(t, p.Start.Local(), p2.Start.Local())
+	p2 := WindowPeriod(WindowWeekly, time.Date(2026, 12, 6, 23, 0, 0, 0, time.UTC))
+	assert.Equal(t, p.Start, p2.Start)
 	// 周一 12-07 进入下一窗。
-	p3 := WindowPeriod(WindowWeekly, time.Date(2026, 12, 7, 0, 30, 0, 0, time.Local))
-	assert.Equal(t, time.Date(2026, 12, 7, 0, 0, 0, 0, time.Local), p3.Start.Local())
+	p3 := WindowPeriod(WindowWeekly, time.Date(2026, 12, 7, 0, 30, 0, 0, time.UTC))
+	assert.Equal(t, time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC), p3.Start)
 }
 
 func TestWindowPeriod_Monthly_MatchesLegacyMonthlyKey(t *testing.T) {
@@ -311,3 +340,22 @@ func TestAdminAPI_GetWindowQuotaUsage_Resolution(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "five_hour|weekly|monthly")
 }
+
+// TestAdminAPI_GetWindowQuotaUsage_PAYG_FriendlyError：PAYG 租户查窗口用量
+// ⇒ 友好错误而非 used=0 误导运营（审计修正 P1-1）。
+func TestAdminAPI_GetWindowQuotaUsage_PAYG_FriendlyError(t *testing.T) {
+	loader := &fakeConfigLoader{
+		cfg: &BillingConfig{
+			TenantID:    "payg-tenant",
+			BillingMode: ModePayAsYouGo,
+		},
+	}
+	api := NewAdminAPI(nil, loader, nil, nil, nil, nil)
+	api.SetWindowQuotaManager(NewInMemoryWindowQuotaManager())
+
+	_, err := api.GetWindowQuotaUsage(context.Background(), "payg-tenant", "five_hour")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not applicable to billing_mode=pay_as_you_go")
+	assert.Contains(t, err.Error(), "only token_plan supports window quotas")
+}
+
