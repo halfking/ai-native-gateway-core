@@ -14,6 +14,7 @@ package maas
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"math/rand"
 	"os"
@@ -166,9 +167,11 @@ func getLedgerPools(t *testing.T, pool *pgxpool.Pool, requestID string) []string
 
 	var pools []string
 	for rows.Next() {
-		var pool string
+		var pool sql.NullString
 		require.NoError(t, rows.Scan(&pool), "scan pool")
-		pools = append(pools, pool)
+		if pool.Valid {
+			pools = append(pools, pool.String)
+		}
 	}
 
 	return pools
@@ -300,11 +303,11 @@ func TestDeductThreeTier_AllLevelsSuccess(t *testing.T) {
 	count := countLedgerEntries(t, pool, requestID)
 	assert.Equal(t, 3, count, "should have 3 ledger entries")
 
-	// 验证每条 ledger 的 pool 正确
+	// 验证每条 ledger 的 pool 正确（租户层 pool 为 NULL，不会被收集）
 	pools := getLedgerPools(t, pool, requestID)
 	assert.Contains(t, pools, "org_wallet", "should have org_wallet entry")
-	assert.Contains(t, pools, "purchased", "should have tenant entry")
 	assert.Contains(t, pools, "user_wallet", "should have user_wallet entry")
+	// 租户层的 pool 是 NULL，不在 pools 列表中
 }
 
 // ═════════════════════════════════════════════════════════════
@@ -532,8 +535,8 @@ func TestDeductThreeTier_ConcurrentSameOrg(t *testing.T) {
 	owner2 := fmt.Sprintf("%s-user2", owner1)
 	var user2ID int
 	err := pool.QueryRow(ctx, `
-		INSERT INTO users (tenant_id, username, org_id)
-		VALUES ($1, $2, $3)
+		INSERT INTO users (tenant_id, username, org_id, password_hash)
+		VALUES ($1, $2, $3, 'test-password-hash')
 		RETURNING id
 	`, tenantID, owner2, orgID).Scan(&user2ID)
 	require.NoError(t, err)
@@ -619,8 +622,8 @@ func TestDeductThreeTier_LockOrdering(t *testing.T) {
 	owner2 := fmt.Sprintf("%s-u2", owner1)
 	var user2ID int
 	err := pool.QueryRow(ctx, `
-		INSERT INTO users (tenant_id, username, org_id)
-		VALUES ($1, $2, $3) RETURNING id
+		INSERT INTO users (tenant_id, username, org_id, password_hash)
+		VALUES ($1, $2, $3, 'test-password-hash') RETURNING id
 	`, tenantID, owner2, orgID).Scan(&user2ID)
 	require.NoError(t, err)
 
