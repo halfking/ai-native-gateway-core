@@ -298,6 +298,9 @@ func TestApplyOpsFix_HallucinatedCredentialRollsBack(t *testing.T) {
 	mock.ExpectQuery(`SELECT COALESCE\(r\.analysis_details`).
 		WillReturnRows(loadRow(`[{"action":"credential_demote","credential_id":999999}]`, 0.95, `{}`))
 	mock.ExpectBegin()
+	// ★ 并发闸（2026-12-04 12h 审计轮补）：★ 事务内先锁住结果行并复核「未应用」
+	mock.ExpectQuery(`SELECT COALESCE\(metadata->'ops_remediation'`).
+		WillReturnRows(sqlmock.NewRows([]string{"applied"}).AddRow(false))
 	// 目标不存在 ⇒ sql.ErrNoRows
 	mock.ExpectQuery(`SELECT availability_state.*FROM credentials WHERE id = \$1 FOR UPDATE`).
 		WillReturnRows(sqlmock.NewRows([]string{"availability_state", "availability_recover_at", "state_reason_code", "state_reason_detail"}))
@@ -327,6 +330,9 @@ func TestApplyOpsFix_HappyPathWritesSnapshotAndState(t *testing.T) {
 	mock.ExpectQuery(`SELECT COALESCE\(r\.analysis_details`).
 		WillReturnRows(loadRow(`[{"action":"credential_demote","credential_id":456,"recover_after_hours":3,"reason":"429 x68"}]`, 0.95, `{}`))
 	mock.ExpectBegin()
+	// ★ 并发闸（2026-12-04 12h 审计轮补）：★ 事务内先锁住结果行并复核「未应用」
+	mock.ExpectQuery(`SELECT COALESCE\(metadata->'ops_remediation'`).
+		WillReturnRows(sqlmock.NewRows([]string{"applied"}).AddRow(false))
 	mock.ExpectQuery(`SELECT availability_state.*FROM credentials WHERE id = \$1 FOR UPDATE`).
 		WillReturnRows(sqlmock.NewRows([]string{"availability_state", "availability_recover_at", "state_reason_code", "state_reason_detail"}).
 			AddRow("ready", nil, nil, nil))
@@ -375,6 +381,9 @@ func TestApplyOpsFix_StateWriteZeroRowsIsError(t *testing.T) {
 	mock.ExpectQuery(`SELECT COALESCE\(r\.analysis_details`).
 		WillReturnRows(loadRow(`[{"action":"credential_demote","credential_id":456}]`, 0.95, `{}`))
 	mock.ExpectBegin()
+	// ★ 并发闸（2026-12-04 12h 审计轮补）：★ 事务内先锁住结果行并复核「未应用」
+	mock.ExpectQuery(`SELECT COALESCE\(metadata->'ops_remediation'`).
+		WillReturnRows(sqlmock.NewRows([]string{"applied"}).AddRow(false))
 	mock.ExpectQuery(`SELECT availability_state.*FROM credentials WHERE id = \$1 FOR UPDATE`).
 		WillReturnRows(sqlmock.NewRows([]string{"availability_state", "availability_recover_at", "state_reason_code", "state_reason_detail"}).
 			AddRow("ready", nil, nil, nil))
@@ -756,6 +765,9 @@ func TestOpsWorker_AppliesCredentialDemote(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"queue_id", "confidence", "ops", "created_at"}).
 			AddRow(7, 0.95, `[{"action":"credential_demote","credential_id":456}]`, time.Now()))
 	mock.ExpectBegin()
+	// ★ 并发闸（2026-12-04 12h 审计轮补）：★ 事务内先锁住结果行并复核「未应用」
+	mock.ExpectQuery(`SELECT COALESCE\(metadata->'ops_remediation'`).
+		WillReturnRows(sqlmock.NewRows([]string{"applied"}).AddRow(false))
 	mock.ExpectQuery(`SELECT availability_state.*FROM credentials WHERE id = \$1 FOR UPDATE`).
 		WillReturnRows(sqlmock.NewRows([]string{"availability_state", "availability_recover_at", "state_reason_code", "state_reason_detail"}).
 			AddRow("ready", nil, nil, nil))
@@ -788,11 +800,17 @@ func TestOpsWorker_OneBadCandidateDoesNotBlockOthers(t *testing.T) {
 			AddRow(2, 0.95, `[{"action":"credential_demote","credential_id":456}]`, time.Now()))
 	// 候选 1：幻觉 id ⇒ 回滚。
 	mock.ExpectBegin()
+	// ★ 并发闸（2026-12-04 12h 审计轮补）：★ 事务内先锁住结果行并复核「未应用」
+	mock.ExpectQuery(`SELECT COALESCE\(metadata->'ops_remediation'`).
+		WillReturnRows(sqlmock.NewRows([]string{"applied"}).AddRow(false))
 	mock.ExpectQuery(`SELECT availability_state.*FROM credentials WHERE id = \$1 FOR UPDATE`).
 		WillReturnRows(sqlmock.NewRows([]string{"availability_state", "availability_recover_at", "state_reason_code", "state_reason_detail"}))
 	mock.ExpectRollback()
 	// 候选 2：照常执行。
 	mock.ExpectBegin()
+	// ★ 并发闸（2026-12-04 12h 审计轮补）：★ 事务内先锁住结果行并复核「未应用」
+	mock.ExpectQuery(`SELECT COALESCE\(metadata->'ops_remediation'`).
+		WillReturnRows(sqlmock.NewRows([]string{"applied"}).AddRow(false))
 	mock.ExpectQuery(`SELECT availability_state.*FROM credentials WHERE id = \$1 FOR UPDATE`).
 		WillReturnRows(sqlmock.NewRows([]string{"availability_state", "availability_recover_at", "state_reason_code", "state_reason_detail"}).
 			AddRow("ready", nil, nil, nil))
@@ -831,5 +849,121 @@ func TestOpsAutoApplyCandidatesSQL_ExcludesAppliedAndLowConfidence(t *testing.T)
 		if !strings.Contains(sql, frag) {
 			t.Errorf("candidate SQL missing predicate %q", frag)
 		}
+	}
+}
+
+// ── 门 10：并发闸（2026-12-04 12h 修订审计轮补）────────────────────────────
+
+// TestApplyOpsFix_ConcurrentApplyRejectedInTransaction 门 10 正控：
+//
+//	★ 形态：★ 「是否已应用」在【事务外】判定、★ 而「旧值快照」在【动作执行时】才取
+//	  ⇒ 判-写之间有窗口 ⇒ HTTP 端点与后台 worker 可同时通过「未应用」判定 ★
+//	★ 后果：★ 并发第二条在凭据 FOR UPDATE 处排队 ⇒ 读到的是**第一条已改过的状态**
+//	  ⇒ 旧值快照被污染 ⇒ revert 按污染快照恢复 ⇒ 凭据永远停在 cooling
+//	  ⇒ 而 revert 返回 Reverted:true ⇒ **对运维谎报「已恢复」** ★
+//
+//	★ 本门钉住：★ 事务内必须先锁住结果行并复核 ⇒ 第二个到达者被拒、且**一条凭据 UPDATE 都不许发** ★
+func TestApplyOpsFix_ConcurrentApplyRejectedInTransaction(t *testing.T) {
+	h, mock, done := newOpsTestHandler(t)
+	defer done()
+
+	mock.ExpectQuery(`SELECT COALESCE\(r\.analysis_details`).
+		WillReturnRows(loadRow(`[{"action":"credential_demote","credential_id":456}]`, 0.95, `{}`))
+	mock.ExpectBegin()
+	// ★ 事务内复核 ⇒ 读到「已被另一条 apply 落地」。
+	mock.ExpectQuery(`SELECT COALESCE\(metadata->'ops_remediation'`).
+		WillReturnRows(sqlmock.NewRows([]string{"applied"}).AddRow(true))
+	mock.ExpectRollback()
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/apply-ops", nil)
+	h.ApplyOpsFix(rec, req, 7)
+
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("want 422 for concurrent apply, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "already applied") {
+		t.Fatalf("response should say the actions are already applied: %s", rec.Body.String())
+	}
+	// ★ 关键：★ 被并发闸拦下时**一条凭据 UPDATE 都不许发**
+	//   （发了就等于把并发路径又打开一次 ⇒ 快照又被污染）。
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unexpected DB interaction after concurrent-apply guard: %v", err)
+	}
+}
+
+// TestApplyOpsFix_AlreadyDemotedByAnotherActionRejected 门 10 第二臂：
+//
+//	★ 形态（跨建议）：★ 两条**不同的** queue_id 都建议降级同一个凭据 ★
+//	  ① A 应用 ⇒ 快照 old=ready、置 cooling
+//	  ② B 应用 ⇒ 凭据行 FOR UPDATE 让 B 排队 ⇒ B 读到的是 A 改过的 cooling
+//	     ⇒ B 的快照 old=cooling ⇒ B 的 revert 把凭据恢复成 cooling
+//	     ⇒ 而 A 的 revert 恢复成 ready ⇒ **两条都 revert 之后、凭据却卡在 cooling**
+//	     ⇒ 即「revert 不收敛」 ★
+//
+//	★ 本门钉住：★ 已被本通道降级过（state_reason_code='pi_auto_demote'）的凭据
+//	  **拒绝再次降级** ⇒ 快照链保持单写者 ★
+func TestApplyOpsFix_AlreadyDemotedByAnotherActionRejected(t *testing.T) {
+	h, mock, done := newOpsTestHandler(t)
+	defer done()
+
+	mock.ExpectQuery(`SELECT COALESCE\(r\.analysis_details`).
+		WillReturnRows(loadRow(`[{"action":"credential_demote","credential_id":456}]`, 0.95, `{}`))
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT COALESCE\(metadata->'ops_remediation'`).
+		WillReturnRows(sqlmock.NewRows([]string{"applied"}).AddRow(false))
+	// ★ 已被本通道降级过 ⇒ 快照会被污染 ⇒ 必须拒。
+	mock.ExpectQuery(`SELECT availability_state.*FROM credentials WHERE id = \$1 FOR UPDATE`).
+		WillReturnRows(sqlmock.NewRows([]string{"availability_state", "availability_recover_at", "state_reason_code", "state_reason_detail"}).
+			AddRow("cooling", nil, "pi_auto_demote", nil))
+	mock.ExpectRollback()
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/apply-ops", nil)
+	h.ApplyOpsFix(rec, req, 7)
+
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("want 422 for already-demoted credential, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "already demoted") {
+		t.Fatalf("response should say the credential is already demoted: %s", rec.Body.String())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unexpected DB interaction after already-demoted guard: %v", err)
+	}
+}
+
+// TestApplyOpsFix_NotDemotedYetStillApplies 门 10 负控（防闸过紧）：
+//
+//	★ 闸只拦「已被本通道降级过」的形态；★ 正常形态（ready / 其它 reason code）
+//	  必须照常应用 ⇒ 否则这条闸会把功能整个堵死（而门自己看不出来） ★
+func TestApplyOpsFix_NotDemotedYetStillApplies(t *testing.T) {
+	h, mock, done := newOpsTestHandler(t)
+	defer done()
+
+	mock.ExpectQuery(`SELECT COALESCE\(r\.analysis_details`).
+		WillReturnRows(loadRow(`[{"action":"credential_demote","credential_id":456}]`, 0.95, `{}`))
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT COALESCE\(metadata->'ops_remediation'`).
+		WillReturnRows(sqlmock.NewRows([]string{"applied"}).AddRow(false))
+	// ★ 普通形态：ready + 无 reason code ⇒ 不得被拦。
+	mock.ExpectQuery(`SELECT availability_state.*FROM credentials WHERE id = \$1 FOR UPDATE`).
+		WillReturnRows(sqlmock.NewRows([]string{"availability_state", "availability_recover_at", "state_reason_code", "state_reason_detail"}).
+			AddRow("ready", nil, nil, nil))
+	mock.ExpectExec(`UPDATE credentials\s+SET availability_state = 'cooling'`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`UPDATE error_analysis_results\s+SET metadata = jsonb_set`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/apply-ops", nil)
+	h.ApplyOpsFix(rec, req, 7)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("want 200 for the normal path, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectations not met: %v", err)
 	}
 }
