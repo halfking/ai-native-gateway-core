@@ -181,6 +181,11 @@ curl -X POST "http://192.168.31.211:8783/api/admin/pi-analysis/results/<queue_id
 
 ### 3.4 自动应用（**默认关**，owner 显式打开）
 
+> **2026-12-04 状态更新**：owner 已授权打开。211 生产 `settings_kv` 现值
+> `pi_analysis.ops_auto_apply_enabled = true`（`updated_by='owner-authorized-via-zcode'`，
+> 审计行 settings_audit id=59）。worker 每 tick 热读该键（`StoreDB.Get` 无缓存
+> 直查 settings_kv），改值即生效、无需重启。要关回：同一键 UPDATE 为 `'false'`。
+
 后台 worker 每轮按 `confidence_score DESC` 取高置信度结果自动执行 `credential_demote`：
 - 开关：settings `pi_analysis.ops_auto_apply_enabled`（默认 **false**，Dangerous 级）
 - 置信度：`pi_analysis.ops_auto_apply_min_confidence`（默认 0.90，**只能调高不能调低**）
@@ -188,6 +193,10 @@ curl -X POST "http://192.168.31.211:8783/api/admin/pi-analysis/results/<queue_id
 - 轮询间隔：`pi_analysis.ops_auto_apply_interval_minutes`（默认 5）
 - `disable_node` 不会被自动执行（见 §3.2 ★）
 - `applied_by='auto'`，留痕与手工 apply-ops 同一位置（`metadata.ops_remediation`），revert-ops 同样可回滚
+- **只对带结构化 `ops_actions` 的结果生效**：2026-12-04 之前的历史结果建议都在
+  `suggested_fix` 散文里（`ops_actions` 从未存在）⇒ 自动执行器对存量 29 条
+  高置信度结果无事可做（设计正确：无结构化动作不执行）；部署后新产生的分析
+  才会带 `ops_actions`
 
 ---
 
