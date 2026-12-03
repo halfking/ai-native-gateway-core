@@ -4,63 +4,24 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
-	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	pluginruntime "github.com/kaixuan/llm-gateway-go/plugin-runtime"
 )
 
-// The production initializer must enforce the same readiness contract as the
-// controller. This helper is a real subprocess, with the supervisor's own env.
-func TestPluginControllerProductionHelper(t *testing.T) {
-	socket := os.Getenv("AI_SESSION_MANAGER_PLUGIN_SOCKET")
-	if socket == "" {
-		return
-	}
-	m, err := pluginruntime.LoadManifest(os.Getenv("AI_SESSION_MANAGER_MANIFEST"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	listener, err := net.Listen("unix", socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mux := http.NewServeMux()
-	var markerOnce sync.Once
-	mux.HandleFunc("/handshake", func(w http.ResponseWriter, r *http.Request) {
-		status, version := "ready", m.PluginVersion
-		if m.PluginID == "starting" {
-			status = "starting"
-		}
-		if m.PluginID == "empty" {
-			version = ""
-		}
-		response := map[string]string{"plugin_id": m.PluginID, "plugin_version": version, "api_contract": "gateway-plugin-v1", "status": status}
-		data, err := json.Marshal(response)
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		markerOnce.Do(func() {
-			if err := os.WriteFile(os.Getenv("GATEWAY_CONTROLLER_TEST_HANDSHAKE"), data, 0600); err != nil {
-				t.Error(err)
-			}
-		})
-		_, _ = w.Write(data)
-	})
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
-	if err := http.Serve(listener, mux); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestPluginControllerProductionReadiness(t *testing.T) {
+	// Build the fixture before starting the controller. Its readiness deadline
+	// should cover the plugin protocol without initializing the gateway twice.
+	exe := filepath.Join(t.TempDir(), "plugin-readiness-helper")
+	if output, err := exec.Command("go", "build", "-p", "1", "-o", exe, "./testdata/plugin-readiness-helper").CombinedOutput(); err != nil {
+		t.Fatalf("build plugin readiness helper: %v\n%s", err, output)
+	}
+
 	for _, id := range []string{"ready", "starting", "empty"} {
 		t.Run(id, func(t *testing.T) {
 			dir := t.TempDir()
@@ -68,12 +29,8 @@ func TestPluginControllerProductionReadiness(t *testing.T) {
 			if err := os.Mkdir(bundle, 0700); err != nil {
 				t.Fatal(err)
 			}
-			exe, err := os.Executable()
-			if err != nil {
-				t.Fatal(err)
-			}
 			marker := filepath.Join(dir, "handshake.json")
-			script := fmt.Sprintf("#!/bin/sh\nexport GATEWAY_CONTROLLER_TEST_HANDSHAKE='%s'\nexec '%s' -test.run='^TestPluginControllerProductionHelper$'\n", strings.ReplaceAll(marker, "'", "'\\''"), strings.ReplaceAll(exe, "'", "'\\''"))
+			script := fmt.Sprintf("#!/bin/sh\nexport GATEWAY_CONTROLLER_TEST_HANDSHAKE='%s'\nexec '%s'\n", strings.ReplaceAll(marker, "'", "'\\''"), strings.ReplaceAll(exe, "'", "'\\''"))
 			if err := os.WriteFile(filepath.Join(bundle, "run"), []byte(script), 0700); err != nil {
 				t.Fatal(err)
 			}

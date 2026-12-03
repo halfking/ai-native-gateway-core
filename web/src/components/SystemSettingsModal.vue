@@ -97,6 +97,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { ElAlert, ElButton, ElDialog, ElDivider, ElIcon, ElMessage, ElMessageBox, ElTabPane, ElTabs } from 'element-plus'
 import { Loading, Document, RefreshLeft, Check } from '@element-plus/icons-vue'
 import SettingItem from './SettingItem.vue'
@@ -146,19 +147,7 @@ const currentBrowsePath = ref('/')
 const currentBrowseSettingKey = ref('')
 
 // 配置分组：按后端返回的 category 动态分组（不写死键名白名单）
-// 字典只给常见 category 提供中文名；字典里没有的 category 原样显示，不隐藏未知分类
-const CATEGORY_LABELS: Record<string, string> = {
-  general: '常规',
-  storage: '存储',
-  bootstrap: '引导配置',
-  network: '网络',
-  security: '安全',
-  observability: '可观测',
-  dispatch: '调度',
-  compression: '压缩',
-  rate: '限流',
-  session: '会话'
-}
+const { t, te } = useI18n()
 
 interface SettingGroup {
   category: string
@@ -180,11 +169,10 @@ const groupedSettings = computed<SettingGroup[]>(() => {
   // 按 category 名字典序排序，保证标签页渲染顺序稳定
   return [...buckets.entries()]
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
-    .map(([category, keys]) => ({
-      category,
-      label: CATEGORY_LABELS[category] || category,
-      keys
-    }))
+    .map(([category, keys]) => {
+      const key = `settings.systemCategory.${category}`
+      return { category, label: te(key) ? t(key) : category, keys }
+    })
 })
 
 // 数据加载后：当前 activeTab 不在分组里（初值 / 后端分组变化）⇒ 回落到第一个分组
