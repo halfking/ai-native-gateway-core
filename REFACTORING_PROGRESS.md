@@ -973,3 +973,63 @@ main 上 `c453752d63` 的评估报告称 `refactor/split-gateway-main`「已完�
 **若要继续推进 main()**，需要的是**架构级决策**（如何重构依赖注入以降低段内耦合），而非物理提取——这超出「零逻辑变更物理重构」的安全边界，属 owner 裁决范围。
 
 **待确认项 #10**：是否启动 main() 依赖注入重构（把 9 个散落参数收敛为结构化的 deps 对象），以解锁剩余 ~3,300 行可提取面。
+
+---
+
+## 🔴 depguard 架构护栏有效性核实（2026-12-04 07:4x）
+
+**背景**：`.golangci.yml` 启用 depguard「依赖方向强制（架构护栏）」。按「守卫必须能红」判据逐条核实。
+
+### 4 条规则的实测覆盖与有效性
+
+| 规则 | files（受限方） | deny（禁止依赖） | 判定 |
+|---|---|---|---|
+| 1 `domain-zero-deps` | `domain/*.go` = **29 文件** | `.../domain` ✅ 存在 | ⚠️ 语义写反 + 覆盖 29/2,687 |
+| 2 `platform-no-app` | db 115 / auth **❌** / pool 7 / secret 7 | routing **❌** / maas ✅ / admin ✅ / cmd ✅ | ⚠️ 两个 glob 目标不存在 |
+| 3 `no-circular` | `$all` | `relay` **❌ 目录不存在** | ❌ **永远不可能触发** |
+| 4 `cqrs-separation` | `**/control/**` = **2 文件** | `query` ✅ | ⚠️ 覆盖率 2 文件 |
+
+### 规则 1 的语义写反（明确缺陷）
+
+```yaml
+domain-zero-deps:
+  files: ["domain/*.go"]        # 受限方 = domain 自身
+  deny:
+    - pkg: ".../domain"          # 禁止依赖 = domain 自身
+      desc: "domain/ 是叶子包，不应被业务包依赖（只能依赖接口）"
+```
+
+`files` × `deny` 实际表达的是「**domain 不能依赖 domain**」——自指，而 Go 编译器本就禁止包自引用，**该规则永不触发**。
+
+`desc` 描述的意图（「domain 不应被**业务包**依赖」）需要的是 `files: 全部其他包` + `deny: domain`——**files 与 deny 的角色写反了**。
+
+### 规则 3 是死规则
+
+`no-circular` 名为「禁止循环依赖关键路径」，实际 `deny` 一个**已不存在**的 `relay` 目录（`ls relay` = 不存在）⇒ **永远不会红**。真正的循环依赖 Go 编译器已禁止，depguard 也无循环检测能力——**名不副实**。
+
+### 豁免面
+
+全仓 **504 处 `nolint:depguard`**：domains 334 / cmd 138 / admin 21 / bg 8 / upstream 1 / db 1 / credentialfpslot 1。
+
+### CI 实际策略：ratchet（不是全量门）
+
+`.github/workflows/sessionforensics-ci.yml:172-222`：
+
+- 「The repo carries ~224+ legacy lint findings, so a plain `golangci-lint run` is **permanently red and gates nothing**」
+- 用 `--new-from-rev=<base>`：只对**推送提交引入的新问题**失败，历史存量 ratchets down
+- 记录了已修复缺陷：原 `golangci-lint-action@v6` + `version: v2.0` ⇒ v6 不支持 v2 ⇒ **lint 一次都没真正执行过，已坏 4.5 个月**（`ab04481629` 出生即坏），2026-11-30 双周审计轮 A2 升 v7 修复
+
+### 可执行建议（因 ratchet 模式而安全）
+
+**关键洞察**：CI 用 ratchet ⇒ **扩大 depguard 覆盖范围不会立刻红**（只拦新增违规），历史存量由 ratchet 逐步清理。
+
+| 动作 | 风险 | 价值 |
+|---|---|---|
+| 规则 1 修正为 `files: ["**/*.go"]` + `deny: domain`（或按真实意图扩展到 `domains/`） | 低（ratchet 只拦新增） | 恢复意图，覆盖 2,687 文件而非 29 |
+| 规则 3 删除或改名为「禁止引用废弃 relay 包」 | 极低（从未生效） | 消除「名不副实的死规则」 |
+| 规则 2 移除不存在的 `**/auth/**` glob 与 `routing` deny 项 | 极低 | 配置与现实对齐 |
+| 规则 4 确认 `control/`（2 文件）是否应扩到更多 CQRS 边界 | 需决策 | 待评估 |
+
+**未单方面修改**：规则 1 的真实意图（`domain/` vs `domains/`、叶子包定义）需 owner 确认后再改；规则 3/2 的清理虽安全，但属他人维护的配置文件，且 CI 正在用 ratchet 治理。
+
+**待确认项 #11**：是否修正 depguard 规则 1 的 files/deny 角色颠倒，并扩展覆盖到 `domains/`。
