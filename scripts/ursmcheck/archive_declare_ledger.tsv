@@ -4,3 +4,4 @@ L292	kimmy.huang@gmail.com	2026-12-03T10:16:39	d1b425423fdff2981a67fdff98c0f233c
 L293	kimmy.huang@gmail.com	2026-12-03T16:45:36	e72c07123aa72cbdf05824d0c694614bb4d950a1	L311 轮归档：给本块留体积余量（★ 落笔后主档超上限 ★）
 L294	kimmy.huang@gmail.com	2026-12-03T20:09:21	21259a07c02bb307ca5294474fc6c4f6034c10d7	L312 轮归档：给本块留体积余量（★ 落笔后主档超上限 ★）
 L295	kimmy.huang@gmail.com	2026-12-03T22:42:42	be45cc642d794037d973864d9f273014a612f508	L316 轮归档：给本块留体积余量（★ 落笔后主档超上限 ★）
+7→L271	kimmy.huang@gmail.com	2026-12-03T23:20:19	cfe2fc77a9	手工等价归档后补登；declare 晚于归档动作（archive_block.py 依赖 fcntl Windows 不可跑的缺口、已手工逐字对拍验证）
