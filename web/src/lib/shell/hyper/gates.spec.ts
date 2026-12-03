@@ -35,14 +35,19 @@ function collectFiles(dir: string, out: string[] = []): string[] {
 }
 
 const ALL_FILES = collectFiles(SRC)
-const ALL_TEXT = ALL_FILES.map((f) => readFileSync(f, 'utf8')).join('\n')
+const ALL_SOURCES = ALL_FILES.map((file) => ({ file, source: readFileSync(file, 'utf8') }))
+const ALL_TEXT = ALL_SOURCES.map(({ source }) => source).join('\n')
 
 /** 剥掉注释，避免把说明文字里的类名当成真实选择器。 */
 function stripComments(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
 }
 
-const hyperCss = stripComments(readFileSync(resolve(SRC, 'styles/hyper.css'), 'utf8'))
+const hyperCssPath = resolve(SRC, 'styles/hyper.css')
+const hyperCss = stripComments(readFileSync(hyperCssPath, 'utf8'))
+const selectorSources = ALL_SOURCES.filter(({ file }) => file !== hyperCssPath)
+  .map(({ source }) => stripComments(source))
+  .join('\n')
 
 /** 取出 hyper.css 里所有 class 选择器片段。 */
 function classSelectors(css: string): string[] {
@@ -63,11 +68,7 @@ describe('hyper.css：不存在死选择器', () => {
     // 用 `class="... cls ..."` 或 CSS/TS 里的 `.cls` 两种形态找。
     // 只搜类名 token 会出现同名子串误判，所以要求出现在类属性里或作为选择器。
     const inClassAttr = new RegExp(`class="[^"]*\\b${cls.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')}\\b`).test(ALL_TEXT)
-    const asSelector = new RegExp(`\\.${cls.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')}\\b`).test(
-      ALL_FILES.filter((f) => f !== resolve(SRC, 'styles/hyper.css'))
-        .map((f) => stripComments(readFileSync(f, 'utf8')))
-        .join('\n'),
-    )
+    const asSelector = new RegExp(`\\.${cls.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')}\\b`).test(selectorSources)
     expect(inClassAttr || asSelector, `选择器 .${cls} 在 src/ 里找不到对应定义 —— 规则会打空`).toBe(true)
   })
 
@@ -195,6 +196,10 @@ describe('单列收拢断点：900 / 960 已并入 768（2026-10-04）', () => {
   }
 
   const hitsOf = (rel: string) => extractWidthHits(stripComments(readFileSync(resolve(SRC, rel), 'utf8')))
+  const hitsByFile = ALL_SOURCES.map(({ file, source }) => ({
+    file,
+    hits: extractWidthHits(stripComments(source)),
+  }))
 
   it('量具自证：三个被钉文件都真的解析出了宽度断点（防空集恒真）', () => {
     for (const { file } of COLLAPSE_TO_768) {
@@ -203,7 +208,7 @@ describe('单列收拢断点：900 / 960 已并入 768（2026-10-04）', () => {
   })
 
   it('量具自证：全仓断点规模与生产审计同量级（防全仓提取整体失效）', () => {
-    const total = ALL_FILES.reduce((n, f) => n + extractWidthHits(stripComments(readFileSync(f, 'utf8'))).length, 0)
+    const total = hitsByFile.reduce((total, { hits }) => total + hits.length, 0)
     // 生产脚本实测 112 处（2026-10-04）。此处取下界而非等值：
     // 真实增减是正常的，取等值只会让门在某次正常改动后变成噪音。
     expect(total, '全仓断点数远低于生产审计规模，提取器多半没生效').toBeGreaterThan(80)
@@ -224,9 +229,9 @@ describe('单列收拢断点：900 / 960 已并入 768（2026-10-04）', () => {
     // 行号只进报错信息、不进断言：无关改动会让行号移位，
     // 把行号钉进期望值等于给门配一个必然过期的前提。
     const outside: { loc: string; line: number }[] = []
-    for (const f of ALL_FILES) {
-      const rel = f.slice(SRC.length + 1)
-      for (const h of extractWidthHits(stripComments(readFileSync(f, 'utf8')))) {
+    for (const { file, hits } of hitsByFile) {
+      const rel = file.slice(SRC.length + 1)
+      for (const h of hits) {
         if (!whitelist.has(h.value)) outside.push({ loc: `${rel}:${h.value}px`, line: h.line })
       }
     }
