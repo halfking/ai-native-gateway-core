@@ -1567,6 +1567,12 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	//（GET /api/admin/basic-config，分组键清单 + 只读基础设施实况）。
 	h.registerBasicConfigRoutes(mux)
 
+	// 2026-12-03：环境变量展示（GET /api/admin/env-vars，只读、脱敏）。
+	h.registerEnvVarsRoutes(mux)
+
+	// 2026-12-03：认证配置管理（GET/PUT /api/admin/auth-config，测试、切换）。
+	h.registerAuthConfigRoutes(mux)
+
 	// 2026-07-06: session state management endpoints.
 	mux.HandleFunc("/api/admin/sessions", admin(h.handleListSessions))
 	mux.HandleFunc("/api/admin/sessions/", admin(h.handleSessionSubrouter))
