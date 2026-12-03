@@ -104,7 +104,8 @@ curl -X POST http://192.168.31.211:8783/api/credentials/demote \
   -d '{"credential_id": 456, "reason": "PI 分析引用的原因", "recover_after_hours": 2}'
 ```
 
-**验证**（订正：`credentials` 表没有 `status/demoted_at/demotion_reason` 列）：
+**验证**（订正：`credentials` 表**没有** `demoted_at` / `demotion_reason` 两列；但**有** `status` 列，
+另有 `health_status` / `lifecycle_status`；demote 实际写的是 `availability_state`）：
 ```sql
 SELECT id, availability_state, availability_recover_at,
        state_reason_code, state_reason_detail, state_updated_at
@@ -142,12 +143,17 @@ curl -X PATCH http://192.168.31.211:8783/api/admin/providers/123/enable \
 
 **验证**（订正：禁用状态在 `credentials.manual_disabled`，不在 `providers.enabled`）：
 ```sql
-SELECT id, enabled, manual_disabled, last_probe_at, consecutive_failures
-FROM providers WHERE id = 123;
+SELECT id, enabled FROM providers WHERE id = 123;
 
-SELECT id, provider_id, manual_disabled, updated_at
+SELECT id, provider_id, manual_disabled, updated_at,
+       last_probe_at, consecutive_failures
 FROM credentials WHERE provider_id = 123 ORDER BY id;
 ```
+> ★ 2026-12-04 订正：原 `providers` 查询带 `manual_disabled, last_probe_at, consecutive_failures` 三列，
+> 但 `sql/objects/tables/providers.sql` 只有 `id`(:6) / `enabled`(:21) / `manual_disabled`(:27)，
+> **没有** `last_probe_at` / `consecutive_failures`（这两列在 `credentials.sql`:67 / :29）⇒ 原 SQL 会直接
+> 报 `column "last_probe_at" does not exist`。另：`admin/node_operations.go:456` 写的是
+> `UPDATE credentials SET manual_disabled = $1 …`，**从不写 `providers.manual_disabled`** ⇒ 已从查询中移除。
 
 > ★ 为什么 `disable_node` **不会被自动应用**（apply-ops 会跳过它并记日志）：
 > 完整禁用语义（全部凭据 + URSM v2 同步）只有上述手工端点才有；自动通道只写得到

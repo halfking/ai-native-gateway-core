@@ -36,7 +36,9 @@ PI 分析产出的高置信度运维动作可一键应用、可回滚、可自�
 
 | 文件 | 内容 |
 |------|------|
-| `admin/pi_ops_remediation.go` | 归一化（多形状识别、未识别计数）、白名单闭集、置信度硬门 0.90、目标存在性校验（幻觉 id ⇒ 整事务回滚）、旧值快照、revert 逐字段恢复、恢复时长夹取 1..72h、业务/驱动错误分流（422/500） |
+| `admin/pi_ops_remediation.go` | 归一化（多形状识别、未识别计数）、白名单闭集、置信度硬门 0.90、目标存在性校验（幻觉 id ⇒ 整事务回滚）、旧值快照、revert 逐字段恢复、恢复时长**上限** 72h；非正值（`<= 0`）回落默认 2h，区间 `(0,1)` 原样透传（**无下限夹取**）
+   ★ 2026-12-04 订正：原写「夹取 1..72h」—— 实测 `admin/pi_ops_remediation.go:244,247,250` 只有
+   `<= 0 → 2.0` 的回落与 `> 72 → 72` 的上限，**没有下限夹取**、业务/驱动错误分流（422/500） |
 | `admin/pi_ops_remediation_worker.go` | 状态存 `metadata->'ops_remediation'`（971 的 JSONB 列全仓零写入方 ⇒ **零迁移**；jsonb_set 只覆盖自己的键）、`apply-ops`/`revert-ops` HTTP 端点、自动应用 worker（默认关） |
 | `admin/pi_analysis_handler.go` | 路由分发表 ＋2 臂（apply-ops / revert-ops，均过超管闸） |
 
@@ -117,7 +119,9 @@ PI 分析产出的高置信度运维动作可一键应用、可回滚、可自�
 
 ## 六、下一轮入口
 
-1. **合入 review**：8 笔在 `feat/pi-ops-remediation`，未部署。
+1. **合入 review**：~~8 笔在 `feat/pi-ops-remediation`，未部署~~ → **已合入 main**（`ac31f480e`
+   `Merge feat/pi-ops-remediation: PI 分析运维动作自动执行器（默认关）`，11 files / +2446 / −102；
+   `git merge-base --is-ancestor ac31f480e HEAD` = YES）★ 2026-12-04 订正
 2. **211 实测**：部署后观察 `pi_ops_remediation: round completed` 日志 +
    新分析结果里 `ops_actions` 是否开始出现（需要新错误进来重新分析才会产出）。
 3. **是否打开自动应用**：owner 口径（`pi_analysis.ops_auto_apply_enabled`，默认关）。
