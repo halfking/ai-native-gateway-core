@@ -202,7 +202,7 @@ func scanDiscriminativeFile(root, path string) ([]DiscriminativeLowerBound, erro
 	//
 	//	① measured_margins.tsv 的对账键（margin_gate_test.go:
 	//	   b.File+"|"+b.Func vs 台账行首列）。台账是**提交进仓的数据文件**，
-	//	   行首列写的是正斜杠（admin/distlock/lock_test.go）⇒ 用
+	//	   行首列写的是正斜杠（internal/distlock/lock_test.go）⇒ 用
 	//	   filepath.Rel 的**本机分隔符**做键，在 Windows 上永远是
 	//	   admin\distlock\lock_test.go ⇒ **一条都对不上** ⇒ 门报出
 	//	   「台账漂移 ×8」+「不在实测台账里 ×N」——**整道门在 Windows 上
