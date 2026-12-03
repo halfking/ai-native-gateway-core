@@ -97,6 +97,14 @@ func TestProductionWiringPassesSessionTTL(t *testing.T) {
 		t.Fatalf("read main.go: %v", err)
 	}
 	src := string(b)
+	config, err := os.ReadFile("../../cmd/gateway/main_config.go")
+	if err != nil {
+		t.Fatalf("read main_config.go: %v", err)
+	}
+	if !strings.Contains(src, "cfg, sessionTTL, configFile") ||
+		!strings.Contains(src, "session.NewManager(redisClient, sessionTTL)") {
+		t.Error("gateway must pass the shared configuration TTL to session.Manager")
+	}
 	idx := strings.Index(src, "memoraprewarm.NewWiring(")
 	if idx < 0 {
 		t.Fatalf("main.go 里找不到 memoraprewarm.NewWiring( ⇒ 装配点被改名/删除 ⇒ 本门失效")
@@ -129,15 +137,15 @@ func TestProductionWiringPassesSessionTTL(t *testing.T) {
 			call)
 	}
 	// 顺带钉住：会话 TTL 在 main() 里**只算一次**（两个消费点共用同一个变量）。
-	if n := strings.Count(src, "time.Duration(cfg.SessionTTLHours) * time.Hour"); n != 1 {
-		t.Errorf("main.go 里 `time.Duration(cfg.SessionTTLHours) * time.Hour` 出现 %d 次，期望 1 次\n"+
+	if n := strings.Count(src+string(config), "time.Duration(cfg.SessionTTLHours) * time.Hour"); n != 1 {
+		t.Errorf("网关启动代码里 `time.Duration(cfg.SessionTTLHours) * time.Hour` 出现 %d 次，期望 1 次\n"+
 			"★ 会话 TTL 必须**只算一次**、两个消费点（session.Manager / memoraprewarm）共用同一个值，\n"+
 			"  否则两处各算一遍又可能分叉 ⇒ 同一个键上的两次 EXPIRE 又变成竞态。", n)
 	}
 	// 且它必须落在 sessionTTL 变量上（不是散落的内联表达式）。
 	re := regexp.MustCompile(`sessionTTL\s*:=\s*time\.Duration\(cfg\.SessionTTLHours\) \* time\.Hour`)
-	if !re.MatchString(src) {
-		t.Errorf("main.go 里找不到 `sessionTTL := time.Duration(cfg.SessionTTLHours) * time.Hour`\n"+
+	if !re.Match(config) {
+		t.Errorf("main_config.go 里找不到 `sessionTTL := time.Duration(cfg.SessionTTLHours) * time.Hour`\n" +
 			"★ 会话 TTL 必须有一个**具名**的真值变量，两个消费点都从它取。")
 	}
 }

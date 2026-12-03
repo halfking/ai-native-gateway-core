@@ -100,8 +100,8 @@ describe('useAppNav', () => {
     expect(ids).not.toContain('opsplatform') // 全部 super 项 → 组被过滤
     const tenantUsers = nav.navGroups.value.find((g) => g.id === 'tenant-users')
     expect(tenantUsers).toBeTruthy()
-    // 租户只留下无 super/hideForTenant 标记的项（users / keys）
-    expect(tenantUsers!.items.map(({ item }) => item.path)).toEqual(['/users', '/keys'])
+    // 用户管理标记为 management，租户门户只保留密钥入口。
+    expect(tenantUsers!.items.map(({ item }) => item.path)).toEqual(['/keys'])
   })
 
   it('远端运维菜单合并：本地 opsplatform 组被远端条目替换', async () => {
