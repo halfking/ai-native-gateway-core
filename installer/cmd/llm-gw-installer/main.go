@@ -2020,6 +2020,26 @@ var casdoorOrgMapping1011 []byte
 //go:embed embeddata/startup/1011_casdoor_org_mapping.down.sql
 var casdoorOrgMapping1011Down []byte
 
+// ★ 1013（2026-12-03 会话标题生成投递轮引入 · 本轮代上游补安装器腿）：
+//   上游 ed9285b639 只同步了 embeddata 副本，go:embed 变量与 map 条目缺失 ⇒
+//   setupSQLDir 物化不出 1013 ⇒ 新装库缺 sessions 标题列（TestStartupFilesAreAllEmbedded 红）。
+//   不碰 canonical SQL 字节（零已应用字节变更）。
+//go:embed embeddata/startup/1013_session_title_fields.sql
+var sessionTitleFields1013 []byte
+
+//go:embed embeddata/startup/1013_session_title_fields.down.sql
+var sessionTitleFields1013Down []byte
+
+// ★ 1014（2026-12-03 Casdoor 参数可配置化轮）：plugin_config.casdoor_config JSONB。
+//   管理面可持久化 Casdoor 连接参数（client_secret 为 AES-256-GCM 密文信封）。
+//   幂等 ALTER TABLE ADD COLUMN IF NOT EXISTS ＋ 自带 BEGIN/COMMIT ＋ SET LOCAL
+//   锁守卫 ＋ 自登记 schema_migrations。有配套 down 件。
+//go:embed embeddata/startup/1014_plugin_config_casdoor_params.sql
+var pluginConfigCasdoorParams1014 []byte
+
+//go:embed embeddata/startup/1014_plugin_config_casdoor_params.down.sql
+var pluginConfigCasdoorParams1014Down []byte
+
 // ★ 1004A/1004B（2026-12-03 L309 轮补投递腿）：默认组织支持 + 强制组织归属。
 //   ★ 09641a5fc 引入（三级钱包扣费配套）但全投递通道未登记 ⇒ 升级库与新装库
 //   都建不出 is_default 列 ⇒ maas/deduct_three_tier.go:49 的
@@ -3030,6 +3050,12 @@ var embeddedSQLFiles = map[string][]byte{
 	// ★ 1011（L309 轮补安装器腿）：Casdoor 组织映射表。
 	"startup/1011_casdoor_org_mapping.sql":      casdoorOrgMapping1011,
 	"startup/1011_casdoor_org_mapping.down.sql": casdoorOrgMapping1011Down,
+	// ★ 1013（会话标题投递轮 · 本轮代上游补安装器腿）：sessions 标题四列（有 down 件）。
+	"startup/1013_session_title_fields.sql":      sessionTitleFields1013,
+	"startup/1013_session_title_fields.down.sql": sessionTitleFields1013Down,
+	// ★ 1014（Casdoor 参数可配置化轮）：plugin_config.casdoor_config JSONB（有 down 件）。
+	"startup/1014_plugin_config_casdoor_params.sql":      pluginConfigCasdoorParams1014,
+	"startup/1014_plugin_config_casdoor_params.down.sql": pluginConfigCasdoorParams1014Down,
 	// ★ 1004A/1004B（L309 轮补投递腿）：默认组织支持 + 强制组织归属（无 down 件）。
 	"startup/1004A_default_org_support.sql":   defaultOrgSupport1004A,
 	"startup/1004B_enforce_org_not_null.sql":  enforceOrgNotNull1004B,
