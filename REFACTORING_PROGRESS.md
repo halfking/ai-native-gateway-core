@@ -1,14 +1,14 @@
 # 架构降熵进度报告
 
-## 最新状态（2026-12-04 05:50）
+## 最新状态（2026-12-04 06:30）
 
-**🎯 main.go Micro-extraction Round 2 完成（Dispatch pipeline 抽取）**
+**🎯 main.go Micro-extraction Round 2 / 3 / 4 完成**
 
 **成果汇总**（行数均为**实测**，非文档推算）：
 - ✅ **Phase 1-4 全部合入 main**（提交 d219104d97）
-- ✅ **main.go 累计削减 986 行**：10,603（Phase 1 前，`8041445ca5^` 实测）→ **9,617**（-9.3%）
-- ✅ **新增 8 个模块化文件**：main_config.go / main_license_deps.go / main_auth_media.go / main_ops_platform.go / main_admin_apis.go / main_redis_sessions.go / main_http_server.go / **main_dispatch_pipeline.go (Round 2 新增)**
-- ✅ **验证全绿**：go build EXIT=0、go vet EXIT=0、gofmt 净（改动 2 文件均无输出）、**整包测试 `ok .../cmd/gateway 284.919s`**
+- ✅ **main.go 累计削减 1,038 行**：10,603（Phase 1 前，`8041445ca5^` 实测）→ **9,565**（-9.8%）
+- ✅ **新增 10 个模块化文件**：main_config / main_license_deps / main_auth_media / main_ops_platform / main_admin_apis / main_redis_sessions / main_http_server / **main_dispatch_pipeline (R2)** / **main_pprof_server (R3)** / **main_quality_workers (R4)**
+- ✅ **验证**：R3+R4 合并验证全绿——go build EXIT=0、go vet EXIT=0、gofmt 净（改动 3 文件无输出）、**整包测试 `ok .../cmd/gateway 23.651s`**
 - ✅ **分支 10 笔原子提交**：Phase 1-4 + Phase 5 评估 + Round 1 + Round 2 + docs
 
 **⚠️ 前一版文档数据订正（本轮逐提交实测核对）**：
@@ -43,6 +43,31 @@
   - **非预期差异 = 0** ✅
 - **defer 返回制依据**：helper 内 `defer sched.Close()` 会在 helper 返回时立即杀掉 scheduler ⇒ 改为返回 cleanup 闭包、main() 侧 defer（与 Phase 2 `stopTokenRefreshDaemon`、Phase 4 `CloseSessionAnalyticsSQLDB` 同款）
 
+**Micro-extraction Round 4 实录（本轮）**：
+- **段落**：质量指标采集器 + 质量画像更新器启动块（main.go 32 行非注释）
+- **抽取为**：**两个**独立 helper（单一职责，零返回）
+  - `startQualityCollector(dbConn *db.DB)`
+  - `startProfileUpdater(profileUpdater *quality.ProfileUpdater)`
+- **新文件**：main_quality_workers.go（70 行）
+- **削减**：9,596 → **9,565**（**−31 行净**）
+- **DI 合同**：各 1 入参（均 nil-safe），**零产出**——两者都是纯副作用（启动 goroutine 或记录禁用日志），调用方不留句柄
+- **零逻辑变更自证**：原段 32 行非注释代码 vs 两个 helper 段体逐行比对
+  - **MISSING=0, EXTRA=0** — 32 行**逐字完全一致**（diff 空输出）
+  - **非预期差异 = 0** ✅
+- **两个块拆成两个 helper 而非合并**：各自有独立 env 开关（`QUALITY_COLLECTOR_ENABLED` / `PROFILE_UPDATER_ENABLED`）与独立 nil 守卫，合并会引入伪耦合
+- **import 连带**：抽取后 main.go 的 `internal/quality` 导入已无真实引用（grep `quality\.[A-Z]` 零命中，
+  残留 `quality.` 全为注释或 `model_quality.` 字符串）⇒ 移除该导入。
+  同 Round 1 的 http2/h2c 连带问题——**每次抽取后必须复跑 build 确认 import 面**
+
+**四轮微提取累计**（Phase 5）：
+| Round | 段落 | 削减 | 自证 |
+|---|---|---|---|
+| R1 | http.Server 初始化 | −42 | MISSING=0/EXTRA=0 |
+| R2 | dispatch v2 pipeline | −25 | MISSING=2/EXTRA=4（均预期形态适配） |
+| R3 | pprof 诊断服务器 | −21 | **MISSING=0**/EXTRA=2（结构性） |
+| R4 | 质量采集器 + 画像更新器 | −31 | **MISSING=0/EXTRA=0** |
+| **合计** | | **−119** | |
+
 **🔴 前一版「Round 2 不可行」结论已推翻（重要教训）**：
 - 前一版把「有返回值需求」判为不可提取理由，**该判据错误**：
   Phase 2 的 `setupLicenseAndCoreDeps` 正是返回 8 个 DI 对象 + cancel func 的模式
@@ -51,20 +76,21 @@
 - **正确做法**：用**具体类型**声明入参/返回（`*executors.Executor` / `*hotconfig.Config` /
   `*session.RedisClient` / `*admin.LiveStreamSSEHub` / `*queueProjectionHolder` → `*dispatch.Pipeline`）
 - **修正后的判据**：微提取的可行性取决于「**依赖能否用具体类型表达**」，而非「是否返回对象」
-- 遗留待评估：`pprofSrv` 块（需返回 `*http.Server`）按同一模式**应可提取**；
-  quality collectors 块需先确认 `profileUpdater` / `dbConn` 的具体类型
+- **判据已二次验证**：Round 3 的 `pprofSrv` 块在旧判据下同样被判「不可行」（需返回 `*http.Server`），
+  按修正判据一次做成，且 MISSING=0
 
 **已闭合的待办项**：
 - ✅ `.bak` 四件（1.8MB / 37,423 行）已由并行车道在 `52dbb2e676` 清理（2026-12-04 04:37）
 
 **下一步（优先级排序）**：
-1. ✅ Micro-extraction Round 1 完成
-2. ✅ Micro-extraction Round 2 完成（本轮）
-3. 🔲 **Round 3 候选**：pprof server 块（~22 行，返回 `*http.Server`）——按 Round 2 修正判据应可提取
-4. 🔲 **Round 4 候选**：quality collector + profile updater 启动块（~35 行，需确认具体类型）
-5. 🔲 W5.1 端点死代码处置（owner 决策项）
+1. ✅ Micro-extraction Round 1 完成（http.Server，−42 行）
+2. ✅ Micro-extraction Round 2 完成（dispatch pipeline，−25 行）
+3. ✅ Micro-extraction Round 3 完成（pprof server，−21 行）
+4. 🔲 **Round 4 候选**：quality collector + profile updater 启动块（~35 行，需先确认 `profileUpdater` 具体类型）
+5. 🔲 **Round 5 候选**：Mock Probe runner 装配块
+6. 🔲 W5.1 端点死代码处置（owner 决策项）
 
-**更新时间**: 2026-12-04 05:50
+**更新时间**: 2026-12-04 06:10
 **状态**: Micro-extraction 模式评估完成；下一步待战略决策
 
 
