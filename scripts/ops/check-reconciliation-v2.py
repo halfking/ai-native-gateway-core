@@ -29,6 +29,27 @@ def read_candidate(port, token, path, content_type, query=None, payload=None):
             connection.request("POST", target, payload, headers={"Content-Type": "application/json"})
         response = connection.getresponse()
         if response.status != 200:
+            # ★ 2026-12-04（211 部署 401 排障轮）：登录 401 的原因与「服务不可用」
+            #   完全不同，但旧报错只给「returned HTTP 401」⇒ 运维要自己从
+            #   「候选槽 V2 日对账验收失败」一路查到「users 表 hash 与
+            #   DD_ADMIN_PASSWORD 漂移」（本轮实测耗时约 1.5h）。
+            #   ⇒ 这里按端点分流给出可执行的下一步；判定逻辑（rc）不变。
+            if path == "/api/auth/token" and response.status == 401:
+                raise RuntimeError(
+                    "/api/auth/token returned HTTP 401 —— 管理员凭据被拒绝。\n"
+                    "  登录只查 users 表密码哈希，users 表有该用户时【不回退】env\n"
+                    "  （见 admin/auth.go:444 「密码错误 — users 表存在则不回退 env」）。\n"
+                    "  ⇒ 最可能的原因：DD_ADMIN_PASSWORD 与 users 表 admin 的哈希漂移\n"
+                    "    （例如库里密码被改过，而凭据文件还是旧值）。\n"
+                    "  核对办法（只读，不回显口令）：\n"
+                    "    · 查 DB：SELECT username, role, enabled, updated_at FROM users WHERE username='admin';\n"
+                    "    · 若 updated_at 晚于上次成功部署 ⇒ 库里密码在这之后被改过\n"
+                    "    · 用现值验证：curl -s -o /dev/null -w '%{http_code}' -X POST \\\n"
+                    "        http://127.0.0.1:<活跃槽端口>/api/auth/token \\\n"
+                    "        -H 'Content-Type: application/json' -d '{\"username\":\"admin\",\"password\":\"<口令>\"}'\n"
+                    "      ⇒ 200 = 凭据有效（那就要查候选槽为何不同）；401 = 凭据已漂移\n"
+                    "  处置：对齐凭据（更新 ~/.llm-gateway-211.env 或重置库内 admin 口令）后重跑部署。"
+                )
             raise RuntimeError(f"{path} returned HTTP {response.status}")
         if response.headers.get_content_type() != content_type:
             raise RuntimeError(f"{path} returned an unexpected content type")

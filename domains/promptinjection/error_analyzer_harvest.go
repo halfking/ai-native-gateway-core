@@ -140,8 +140,21 @@ var (
 	ruleAdjustKeys = newAlias("rule_adjustment", "rule_adjustments", "rule_change", "rule_changes", "规则调整", "规则修改")
 	codeChangeKeys = newAlias("code_changes", "code_change", "patch", "patches", "代码修改", "代码变更")
 	fixPlanKeys    = newAlias("fix_plan", "remediation_plan", "action_plan", "plan", "修复计划", "处置计划", "行动计划")
-	detailsKeys    = newAlias("analysis_details", "details", "分析详情", "详细分析")
-	summaryKeys    = newAlias(
+	// opsActionKeys 是「运维面动作」通道（2026-12-04 运维自动化轮）。
+	//
+	//	★ 为什么单开一条通道，而不是把运维动作塞进 rule_adjustment：
+	//	  rule_adjustment 的契约是「仅当确实要改 PI 检测规则时给出」，且
+	//	  admin.ApplyFix 的白名单**只认** disable_rule/adjust_severity/
+	//	  update_pattern —— 那三个动作指向 prompt_injection_rules 表。
+	//	  凭据降级与节点禁用指向的是 credentials / providers，**另一套表、
+	//	  另一套回滚语义**（manual_disabled 还牵连 URSM 与候选缓存）。
+	//	  混进同一个字段 ⇒ 两套白名单互相污染、且「改了 PI 规则」与
+	//	  「摘了生产通道」在审计上再也分不开。
+	//	★ 别名只收「运维动作」这一族，不收 ops / operation 这类泛词 ——
+	//	  泛词会命中模型随手写的 {"operation": "..."} 之类噪声。
+	opsActionKeys = newAlias("ops_actions", "ops_action", "operational_actions", "运维动作", "运维操作")
+	detailsKeys   = newAlias("analysis_details", "details", "分析详情", "详细分析")
+	summaryKeys   = newAlias(
 		"summary", "executive_summary", "conclusion", "overview", "结论", "总结", "概述", "小结",
 		"总体结论", "分析结论", "问题概述", "摘要", "执行摘要",
 	)
@@ -205,6 +218,10 @@ type harvested struct {
 	fixPlanRaw     any
 	detailsRaw     any
 	structuredFix  any
+	// opsActionsRaw 是运维面动作（凭据降级 / 节点禁用）的原始容器。
+	// 与 ruleAdjustment **分字段存**：两者指向不同的表、不同的白名单、
+	// 不同的回滚语义（见 opsActionKeys 的说明）。
+	opsActionsRaw any
 
 	rootCauseObjs []any
 	fixLists      []any
@@ -347,6 +364,13 @@ func (h *harvested) take(nk string, val any, owner *ordObj, depth int, queue *[]
 	case fixPlanKeys.has(nk):
 		if _, ok := val.(*ordObj); ok && h.fixPlanRaw == nil {
 			h.fixPlanRaw = val
+		}
+
+	case opsActionKeys.has(nk):
+		// ★ 只收容器：运维动作必须是对象/数组形状。标量（模型把 ops_actions
+		//   写成一句话）不进这条通道 —— 执行面要的是可判定的结构，不是散文。
+		if isContainer(val) && h.opsActionsRaw == nil {
+			h.opsActionsRaw = val
 		}
 
 	case detailsKeys.has(nk):
@@ -585,8 +609,12 @@ func rootCauseTextOf(v any) string {
 //	  · 其余全部是**给人看的**：人工步骤 / 配置变更 / 代码变更 / 部署与回滚。
 //	    系统不会去改代码、改配置或部署——那些由人按方案执行。
 type FixPlan struct {
-	Summary       string         `json:"summary,omitempty"`
-	AutoActions   []any          `json:"auto_actions,omitempty"`
+	Summary     string `json:"summary,omitempty"`
+	AutoActions []any  `json:"auto_actions,omitempty"`
+	// OpsActions 是**运维面**动作（凭据降级 / 节点禁用），与 AutoActions
+	// （PI 规则类）分字段：两者指向不同的表、不同的白名单、不同的回滚语义。
+	// 只落库供执行面读取；是否执行由 admin 侧的置信度门与开关决定。
+	OpsActions    []any          `json:"ops_actions,omitempty"`
 	ManualSteps   []FixStep      `json:"manual_steps,omitempty"`
 	ConfigChanges []ConfigChange `json:"config_changes,omitempty"`
 	CodeChanges   []CodeChange   `json:"code_changes,omitempty"`
@@ -859,6 +887,12 @@ func buildFixPlan(h *harvested) *FixPlan {
 	if len(plan.AutoActions) == 0 {
 		plan.AutoActions = autoActionsOf(h.ruleAdjustment)
 	}
+	// 运维动作：顶层 ops_actions 优先，其次 fix_plan.ops_actions。
+	// ★ 两条路都收，是因为契约把 ops_actions 写在 fix_plan 里，而模型
+	//   实测常把它提到顶层（与 rule_adjustment 同级的习惯）。
+	if len(plan.OpsActions) == 0 {
+		plan.OpsActions = autoActionsOf(h.opsActionsRaw)
+	}
 	if len(plan.CodeChanges) == 0 {
 		plan.CodeChanges = codeChangesOf(h.codeChanges)
 	}
@@ -893,7 +927,7 @@ func buildFixPlan(h *harvested) *FixPlan {
 }
 
 func isEmptyPlan(p *FixPlan) bool {
-	return p.Summary == "" && len(p.AutoActions) == 0 && len(p.ManualSteps) == 0 &&
+	return p.Summary == "" && len(p.AutoActions) == 0 && len(p.OpsActions) == 0 && len(p.ManualSteps) == 0 &&
 		len(p.ConfigChanges) == 0 && len(p.CodeChanges) == 0 && p.Deploy == nil
 }
 
@@ -917,6 +951,11 @@ func readFixPlan(o *ordObj, plan *FixPlan) {
 	if v, ok := pickRaw("auto_actions", "自动动作", "自动修正"); ok {
 		if arr, ok := v.([]any); ok {
 			plan.AutoActions = arr
+		}
+	}
+	if v, ok := pickRaw("ops_actions", "ops_action", "operational_actions", "运维动作", "运维操作"); ok {
+		if arr, ok := v.([]any); ok {
+			plan.OpsActions = arr
 		}
 	}
 	if v, ok := pickRaw("manual_steps", "steps", "人工步骤", "步骤"); ok {

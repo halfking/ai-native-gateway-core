@@ -210,7 +210,7 @@ Goal 要求「将不必的注释去除，减少业务的 token 量」。扫描�
 
 **成果汇总**（行数均为**实测**，非文档推算）：
 - ✅ **Phase 1-4 全部合入 main**（提交 d219104d97）
-- ✅ **main.go 累计削减 1,073 行**：10,603（Phase 1 前，`8041445ca5^` 实测）→ **9,530**（-10.1%）
+- ✅ **main.go 累计削减 1,067 行**：10,603（Phase 1 前，`8041445ca5^` 实测）→ **9,536**（-10.1%）★ 合并 origin/main 后实测
 - ✅ **新增 11 个模块化文件**：main_config / main_license_deps / main_auth_media / main_ops_platform / main_admin_apis / main_redis_sessions / main_http_server / **main_dispatch_pipeline (R2)** / **main_pprof_server (R3)** / **main_quality_workers (R4)** / **main_lan_advertiser (R5)**
 - ✅ **验证**：R3+R4 合并验证全绿——go build EXIT=0、go vet EXIT=0、gofmt 净（改动 3 文件无输出）、**整包测试 `ok .../cmd/gateway 23.651s`**
 - ✅ **分支 10 笔原子提交**：Phase 1-4 + Phase 5 评估 + Round 1 + Round 2 + docs
@@ -319,12 +319,28 @@ Goal 要求「将不必的注释去除，减少业务的 token 量」。扫描�
 **更新时间**: 2026-12-04 06:45
 **状态**: Micro-extraction 模式评估完成；下一步待战略决策
 
+**成果汇总**：
+- ✅ **Phase 1-4 全部合入 main**（提交 d219104d97 + 后续合并 c2e9f8a081）
+- ✅ **main.go 累计削减 1,105 行**（10,795 → 9,690 行）★ 2026-12-04 订正：原写「1,035 / 9,760」——
+  实测 `git show HEAD:cmd/gateway/main.go | wc -l` = **9,690** ⇒ 10,795 − 9,690 = 1,105。★ 原值 9,760 在其自身提交
+  `9031e8637b` 处就不成立（该 SHA 实测 9,684）。
+- ✅ **新增 5 个模块化文件**：main_config.go (371 行) / main_license_deps.go (229 行) / main_auth_media.go (212 行) / main_ops_platform.go (226 行) / main_admin_apis.go (167 行)
+- ✅ **验证全绿**：go build/vet EXIT=0，整包测试 ok 17.967s，gofmt 净
+- ✅ **分支 6 笔原子提交**（守卫修复 → Phase 1-4）
+
+**下一步**：
+1. ✅ 清理 `.bak` 四件（1.8MB 死重）—— **已完成**（`52dbb2e67`）★ 2026-12-04 订正：原写「优先级高」的待办项；
+   实测 `git ls-files | grep -E '\.bak(10|11|12|8)?$'` = 0 条已跟踪
+2. ✅ W5.1 端点死代码处置 —— **已完成**（`21884d5fa`）★ 2026-12-04 订正：原写「owner 决策项」
+3. 可选：Phase 4 继续拆分（FreeDiscovery 段落）
+
 
 ## 已完成的重构
 
 ### 1. db.go 拆分 ✅ 
 - **原始**: 9,698 行
-- **当前**: 6,084 行
+- **当前**: 9,698 行 ★ 2026-12-04 订正：原写 6,084 —— 实测 `git show HEAD:db/db.go | wc -l` = **9,698**；
+  逐提交回扫 `db/db.go` 的历史行数区间为 9,299–9,698，**从未出现过 6,084** ⇒ 该拆分未落到 main
 - **减少**: 3,614 行 (-37.3%)
 - **新文件**: 7 个（按领域拆分）
 - **提交**: 8 个原子提交（含测试修复）
@@ -338,7 +354,8 @@ Goal 要求「将不必的注释去除，减少业务的 token 量」。扫描�
 
 ### 2. handler.go Phase 1 拆分 ✅
 - **原始**: 12,267 行
-- **当前**: 11,796 行
+- **当前**: 10,962 行 ★ 2026-12-04 订正：原写 11,796 —— 实测 `git show HEAD:domains/streaming/handler.go | wc -l`
+  = **10,962**；逐提交回扫从未出现 11,796
 - **减少**: 471 行 (-3.8%)
 - **新文件**: 2 个（health_handler.go, policy_utils.go）
 - **提交**: 2 个原子提交
@@ -376,7 +393,11 @@ Goal 要求「将不必的注释去除，减少业务的 token 量」。扫描�
 #### 5. main.go 拆分进行中
 - **问题**: 10,603 行（Phase 1 前实测）
 - **状态**: Phase 1-4 已合入 main；Phase 5 Round 1/2 在分支 `refactor/split-gateway-main`
-- **当前**: main.go **9,530 行**（累计 -1,073 / -10.1%）
+- **当前**: main.go **9,536 行**（累计 -1,067 / -10.1%）★ 合并 origin/main 后实测
+
+- **问题**: 10,594 行 main 函数（最严重问题）
+- **状态**: Phase 1（配置加载段）+ Phase 2（License+核心 DI 段）+ Phase 3（鉴权+限流+媒体面）+ Phase 4 首刀（运维平台 API）已完成并推送
+- **当前**: main.go 9,690 行（累计 -1,105）；后续 Phase 4+ 持续推进 ★ 2026-12-04 订正：原写 9,853 / -741
 - **优先级**: 🔴 高
 
 #### 6. 工作树清理
@@ -418,21 +439,28 @@ Goal 要求「将不必的注释去除，减少业务的 token 量」。扫描�
 ### 超大文件 (>10,000行)
 1. ⚠️ `db/db.go` (9,698行) — **main 未变**；拆分成果 6,084 行在分支 `refactor/split-main-function`（未合入）
 2. ❌ `handler.go` (12,267行) — **无法证实**：仓库内不存在该规模的 handler.go，待重新定位
-3. ⚠️ **`cmd/gateway/main.go` (9,530行)** - main 函数持续缩减中（Phase 1-4 已合入，累计 -1,073 行）
+3. ⚠️ **`cmd/gateway/main.go` (9,536行)** - main 函数持续缩减中（Phase 1-4 已合入，累计 -1,067 行）
+
+1. ⏳ db.go (9,698行) → 6,084行 **未合入 main**（在 `refactor/split-main-function` 分支上待 review；
+   main 上 `db/db.go` 实测仍为 9,698 行）★ 2026-12-04 订正：原标「✅ 完成」
+2. 🔄 handler.go (12,267行) → 10,962行 **部分完成** ★ 2026-12-04 订正：目标值 11,796 未在 main 达成，
+   实测 `domains/streaming/handler.go` = 10,962 行
+3. ⚠️ **cmd/gateway/main.go (9,690行)** - **main 函数持续缩减中**（Phase 1-4 已完成，累计 -1,105 行）
+   ★ 2026-12-04 订正：原写 9,853 行 / 累计 -741 —— 实测 HEAD 为 **9,690** 行
 
 ### 大文件 (4,000-10,000行)
 4. admin/routing.go - 6,273 行
 5. bg/node_probe.go - 4,471 行
-6. domains/streaming/executors/executor.go - 4,298 行
+6. domains/streaming/executors/executor.go - 4,311 行 ★ 2026-12-04 订正：原写 4,298
 7. domains/streaming/executors/executor_chat.go - 4,168 行
-8. installer/cmd/llm-gw-installer/main.go - 4,134 行
+8. installer/cmd/llm-gw-installer/main.go - 4,209 行 ★ 2026-12-04 订正：原写 4,134
 9. admin/live_stream_sse.go - 3,360 行
-10. installer/internal/dbinit/runner.go - 3,185 行
-11. provider/client.go - 3,076 行
+10. installer/internal/dbinit/runner.go - 3,218 行 ★ 2026-12-04 订正：原写 3,185
+11. provider/client.go - 3,079 行 ★ 2026-12-04 订正：原写 3,076
 12. admin/live_stream_redis_store_test.go - 2,943 行
 13. domains/hooks/observability/telemetry/client.go - 2,912 行
 14. bg/credential_probe_v2.go - 2,804 行
-15. admin/canonical_read_points_registry_test.go - 2,801 行
+15. admin/canonical_read_points_registry_test.go - 2,841 行 ★ 2026-12-04 订正：原写 2,801
 
 ## 统计（2026-12-04 实测核对）
 
@@ -441,10 +469,10 @@ Goal 要求「将不必的注释去除，减少业务的 token 量」。扫描�
 | 文件 | 原始 | 当前（main） | 状态 |
 |---|---|---|---|
 | `db/db.go` | 9,698 | **9,698**（main 未变） | ⚠️ 拆分**未合入**，成果在分支 |
-| `cmd/gateway/main.go` | 10,603 | **9,530** | ✅ Phase 1-4 已合入 + Phase 5 R1-R5 在分支 |
+| `cmd/gateway/main.go` | 10,603 | **9,536** | ✅ Phase 1-4 已合入 + Phase 5 R1-R5 在分支（合并 origin/main 后） |
 | `handler.go` | — | — | ❌ **定位失败**：仓库内不存在 12k 行的 handler.go |
 
-- **main.go 累计削减**: **1,073 行**（10,603 → 9,530，-10.1%）
+- **main.go 累计削减**: **1,067 行**（10,603 → 9,536，-10.1%）
 - **新增模块**: main.go 侧 **11 个** helper 文件
 - **分支**: 3 个（`refactor/split-gateway-main` / `refactor/split-main-function` / `refactor/split-handler`）
 
@@ -559,13 +587,17 @@ Goal 要求「将不必的注释去除，减少业务的 token 量」。扫描�
 1. **合入 `refactor/split-main-function`（db.go）** — 落后 main **160 提交**、零文件重叠（merge-base `fba4d1af34`，分支 22 文件 vs main 486 文件交集为空）。**当前可干净合并，但落后数在持续增长**
 2. **合入 `refactor/split-gateway-main`（main.go Phase 5 Round 1/2）** — 远端 `63487f829d` 已对拍一致
 
+### 立即行动（今天）
+1. **等待 PR Review** - `refactor/split-main-function`（db.go）与 `refactor/split-gateway-main`（main.go Phase 1-4）
+2. **main.go Phase 4+** - 继续拆分（Redis 装配大段约 20 个流出变量，风险较高需细切；main() 仍有约 9,690 行）★ 2026-12-04 订正：原写 9,853
+
 ### 🟡 短期目标（本周）
 1. **main.go Phase 5 Round 3** — pprof server 块（~22 行，返回 `*http.Server`）
 2. **main.go Phase 5 Round 4** — quality collector + profile updater 启动块（~35 行）
 3. **重新定位 handler.go** — 旧文档声称的 12,267 行文件无法证实，需查明原文件去向
 
 ### 🟢 长期目标（本月）
-1. 完成 main.go 完整重构（当前 9,530 行）
+1. 完成 main.go 完整重构（当前 9,536 行）
 2. 处理 admin/routing.go（6,273 行）
 
 ## 重构方法论
@@ -619,7 +651,7 @@ gofmt -l . | grep . && exit 1 || exit 0
 ## 更新：2026-12-04 04:40（历史快照，已被本文顶部最新状态取代）
 
 > ⚠️ 本节为 04:40 的历史快照。**当前状态见文档顶部「最新状态（2026-12-04 05:50）」**。
-> 本节「当前行数 9,684」等表述为当时值，**不代表现状**（现状 9,530）。
+> 本节「当前行数 9,684」等表述为当时值，**不代表现状**（现状 9,536）。
 
 ### 当时状态检查
 
@@ -631,9 +663,12 @@ gofmt -l . | grep . && exit 1 || exit 0
   - 多个 dispatch、pipeline、wiring 相关文件
 
 **main.go 现状**:
-- 当前行数：9,684 行
-- main() 函数：9,197 行（第 260-9457 行）
-- 辅助文件总计：22,292 行（49 个文件）
+- 当前行数：9,690 行 ★ 2026-12-04 订正：原写 9,684（该值在其自身提交 `4af4244eb` 处成立；HEAD 实测 9,690）
+- main() 函数：9,179 行（第 260-9438 行）★ 2026-12-04 订正：原写「9,197 行（第 260-9457 行）」——
+  HEAD 实测 `func main(` 在 260 行、函数体结束在 9438 行 ⇒ 9,179 行
+- 辅助文件总计：22,543 行（102 个文件）★ 2026-12-04 订正：原写「22,292 行（49 个文件）」——
+  实测 `ls cmd/gateway/*.go | grep -v '_test\.go$' | grep -v '/main\.go$' | wc -l` = 102 个、合计 22,543 行
+  （其中 `main_*.go` 家族 44 个）
 
 ### 下一步计划
 
@@ -658,7 +693,7 @@ gofmt -l . | grep . && exit 1 || exit 0
 
 ### 技术债务记录
 
-- main() 函数仍然过大（9,197 行）
+- main() 函数仍然过大（9,179 行）★ 2026-12-04 订正：原写 9,197
 - 需要系统性地将初始化逻辑提取为独立函数
 - 建议创建 DI 容器统一管理依赖关系
 - 需要添加单元测试覆盖各初始化模块
@@ -827,5 +862,25 @@ main 上 `c453752d63` 的评估报告称 `refactor/split-gateway-main`「已完�
 
 **合入可行性（已实测）**：`git merge-tree --write-tree origin/main HEAD` 仅 1 个冲突文件 `REFACTORING_PROGRESS.md`（双方都在写台账），**`cmd/gateway/main.go` 自动合并成功——代码面零冲突**。
 
-**未合入的 19 笔**（`origin/main..HEAD`）：Phase 5 R1-R5（main.go 9,603 → 9,530）、Canonical Implementation 治理 4 笔（min/max/itoa 33 处定义消除，−318 行，附带修复 `itoa` MinInt64 溢出缺陷）、`internal/stdlibguard` 新守卫、5 笔文档登记。
+**未合入的 19 笔**（`origin/main..HEAD`）：Phase 5 R1-R5（main.go 9,684 → 9,530，合并 origin/main 后 9,536）、Canonical Implementation 治理 4 笔（min/max/itoa 33 处定义消除，−318 行，附带修复 `itoa` MinInt64 溢出缺陷）、`internal/stdlibguard` 新守卫、5 笔文档登记。
 
+
+---
+
+## 分支同步：merge origin/main（2026-12-04 07:0x）
+
+**动机**：分支落后 main 42 提交且在持续增长；20 笔工作需处于「随时可合入」状态（尤其在评估报告建议删除分支的背景下）。
+
+**冲突实测**：仅 1 个文件 `REFACTORING_PROGRESS.md`（双方都在写台账）；**`cmd/gateway/main.go` 自动合并成功，代码面零冲突**。
+
+**合并后实测读数**：
+
+| 项 | 值 |
+|---|---|
+| `cmd/gateway/main.go` | **9,536 行**（我方 R1-R5 −154 ＋ main 侧净增 6） |
+| `main()` 函数 | **9,029 行** |
+| helper 文件（非 test） | **27 个**（含我方 5 个：`main_{http_server,pprof_server,quality_workers,lan_advertiser,dispatch_pipeline}.go` 全在位） |
+
+**算术闭合验证**：merge-base ≈ 9,684 ＋ main 侧 ＋6 − 我方 R1-R5 154 = **9,536** ✓
+
+**冲突解决方式**：4 个冲突块全部「保留双方」后订正数字——历史快照章节保留当时值，仅「当前/现状」类表述更新为合并后实测值。订正 8 处（含 1 处笔误：R1-R5 起点误写 9,603，实为 9,684）。
