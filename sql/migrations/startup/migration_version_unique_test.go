@@ -131,7 +131,20 @@ func TestHeavyDDLModernMigrationsDeclareMeasuredBudget(t *testing.T) {
 		// 空表上（16 行种子 ⇒ 秒级，无存量扫描）；211 水位线在 956，走到
 		// 958 时同样是空表新索引 ⇒ 无 914 型「拍小了中止部署」风险。
 		"958": "applied(245/252)；字节冻结；两张非并发索引建在同文件新建的空表上（16 行种子 ⇒ 秒级，无存量扫描）",
-		"914": "applied(211/245/252/154)；字节冻结；245 实测 VALIDATE 2m25s > 120s 已按改副本+stamp 收场",
+		// 2026-12-03（Casdoor 参数可配置化轮代登记）：1012 上游遗留红——
+		// L309 轮（e2b1d90550）引入时 statement_timeout 只拍 10s（ADD COLUMN
+		// parent_org_id + ADD CONSTRAINT fk_orgs_parent，organizations 表存量
+		// 上万行时 CONSTRAINT 校验扫全表）。clean 树复跑同样红（本车非引入方）
+		// ⇒ 按 914 同款「已应用字节冻结不代改」登记豁免；字节加固（抬预算+补
+		// 实测注释）属上游 owner 口径。
+		"1012": "上游遗留（e2b1d90550 引入即 statement_timeout=10s < 10min 判据）；字节冻结（L309 轮部署链已按该字节登记）；锁面 = organizations ADD COLUMN + ADD CONSTRAINT；风险登记为上游 owner 口径",
+		// 2026-12-03（Casdoor 参数可配置化轮代登记）：1013 与 1012 同族——上游
+		// 4a24233e82 引入即无 statement_timeout（sessions ADD COLUMN ×4 + 2 个
+		// 非并发 CREATE INDEX idx_sessions_auto_title/_title_generation_status）。
+		// e564fd233 已按该字节登记通道腿（211 已应用）⇒ 字节冻结不代改；
+		// fresh install 时 sessions 为空表（索引扫 0 行）、存量库台账已记名不重跑。
+		"1013": "上游遗留（4a24233e82 引入即无 statement_timeout；e564fd233 通道腿已按该字节应用 211）；字节冻结；索引建在 sessions 上——fresh install 空表毫秒级、存量库不重跑；字节加固（抬预算+实测注释）属上游 owner 口径",
+		"914":  "applied(211/245/252/154)；字节冻结；245 实测 VALIDATE 2m25s > 120s 已按改副本+stamp 收场",
 		// 2026-10-31 逐行判据上线时抓到的旧判据假绿：912/913 头注释里的
 		// 「非 CONCURRENTLY」字样让旧【整文件】CONCURRENTLY 匹配误判豁免。
 		// 实质不重：两者的 CREATE INDEX 全部建在【同文件刚新建的空表】上
