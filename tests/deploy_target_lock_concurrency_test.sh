@@ -69,10 +69,16 @@ while [ "$#" -gt 0 ]; do
 done
 [ -n "$host" ] || { echo "ssh shim: 没拿到主机名" >&2; exit 64; }
 printf '[ssh] host=%s cmd<<<%s>>>\n' "$host" "$*" >> "$LOG"
+if [[ "$*" == 'mktemp -d /tmp/dd-engine.XXXXXX' ]]; then
+  exec mktemp -d "${ISO_REMOTE_TMP:?}/dd-engine.XXXXXX"
+fi
 exec env -i PATH="${ISO_REMOTE_BIN:?}:/usr/bin:/bin:/usr/sbin:/sbin" HOME="${HOME:-/var/root}" bash -c "$*"
 SHIM
 cat > "$ISO/bin/scp" <<'SHIM'
 #!/usr/bin/env bash
+if [[ $# == 2 && -n "${ISO_REMOTE_TMP:-}" && "$2" == "fake-target:${ISO_REMOTE_TMP}/dd-engine."* ]]; then
+  exec cp "$1" "${2#fake-target:}"
+fi
 echo "scp: isolated harness — not expected in deploy-mode --via run" >&2
 exit 64
 SHIM
@@ -172,7 +178,7 @@ import pathlib, sys
 p = pathlib.Path(sys.argv[1]); s = p.read_text(encoding="utf-8")
 a_old = 'if ! lock_acquire_remote _dd_target_ssh "$DD_TARGET" "$DD_TARGET_LOCK_PATH"; then'
 a_new = 'if false; then  # MUTATION: 目标机侧锁被摘掉（父进程侧）'
-b_old = 'if [[ "$MODE" == "deploy" && "${DD_TARGET_LOCK_HELD:-0}" != "1" && "${DD_TARGET_LOCK_SKIP:-0}" != "1" ]]; then'
+b_old = 'if [[ "$DD_LOCK_SLOT_MUTATION" == "1" ]] || \\\n   [[ "$MODE" == "deploy" && "${DD_TARGET_LOCK_HELD:-0}" != "1" && "${DD_TARGET_LOCK_SKIP:-0}" != "1" ]]; then'
 b_new = 'if false; then  # MUTATION: 目标机侧锁被摘掉（目标机直跑侧）'
 assert s.count(a_old) == 1, "anchor A count=%d" % s.count(a_old)
 assert s.count(b_old) == 1, "anchor B count=%d" % s.count(b_old)
@@ -224,6 +230,52 @@ if [[ "$(md5 -q "$ENGINE_SRC")" == "$(md5 -q "$TREE/scripts/deploy-seamless-dock
   ok "⑥ 隔离成立：仓内引擎文件未被本 harness 改动"
 else
   bad "⑥ 隔离成立：仓内引擎文件被本 harness 改动了"
+fi
+
+WRAPPER_BASH="$BASH"
+if (( BASH_VERSINFO[0] < 4 )); then
+  WRAPPER_BASH="$(PATH="/opt/homebrew/bin:/usr/local/bin:$PATH" command -v bash)"
+fi
+
+run_rollback() {
+  local tag="$1"
+  shift
+  : > "$ISO/logs/$tag.ssh.log"
+  (
+    export PATH="$ISO/bin:$PATH" DD_SSH_TARGET=fake-target DD_HOST=isolated-target
+    export DD_STATE_DIR="$ISO/state" DD_GW_DATA_ROOT="$ISO/gwdata"
+    export DD_REMOTE_LOCK_PATH="$LOCK_PATH"
+    export ISO_SSH_LOG="$ISO/logs/$tag.ssh.log" ISO_REMOTE_BIN="$ISO/remote-bin" ISO_REMOTE_TMP="$ISO/tmp"
+    "$WRAPPER_BASH" "$REPO_ROOT/scripts/deploy-211.sh" "$@"
+  ) > "$ISO/logs/$tag.out" 2>&1
+}
+
+# 目标机的 Docker 替身始终拒绝连接。空闲时证明脚本过了锁再探测 Docker，失败后释放锁。
+rm "$LOCK_PATH/metadata" && rmdir "$LOCK_PATH"
+if ! run_rollback rollback-free --rollback a \
+   && grep -q '已取得目标机侧部署锁' "$ISO/logs/rollback-free.out" \
+   && grep -qi 'docker 守护进程未运行' "$ISO/logs/rollback-free.out" \
+   && [[ ! -e "$LOCK_PATH" ]]; then
+  ok "⑦ wrapper 回滚转到目标机，取得部署锁，失败后释放"
+else
+  bad "⑦ wrapper 回滚未正确取锁或释放锁"
+fi
+mkdir -p "$LOCK_PATH"
+printf 'target=211\npid=999999\n' > "$LOCK_PATH/metadata"
+if ! run_rollback rollback-held --rollback b \
+   && grep -q '拒绝并发操作' "$ISO/logs/rollback-held.out" \
+   && ! grep -qi 'docker 守护进程未运行' "$ISO/logs/rollback-held.out" \
+   && [[ -f "$LOCK_PATH/metadata" ]]; then
+  ok "⑧ 回滚与部署共用目标锁，占锁时在 Docker 之前退出"
+else
+  bad "⑧ 回滚未被目标机已有部署锁保护"
+fi
+if ! run_rollback rollback-conflict --rollback a --stop \
+   && grep -q '必须单独选择运行模式' "$ISO/logs/rollback-conflict.out" \
+   && [[ ! -s "$ISO/logs/rollback-conflict.ssh.log" ]]; then
+  ok "⑨ 回滚和整机停服同时指定时拒绝 SSH"
+else
+  bad "⑨ 回滚参数冲突未在 SSH 前拒绝"
 fi
 
 echo "=========================================="
