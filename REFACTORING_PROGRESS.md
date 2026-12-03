@@ -1,23 +1,36 @@
 # 架构降熵进度报告
 
-## 最新状态（2026-12-04 03:50）
+## 最新状态（2026-12-04 04:50）
 
-**🎯 main.go Phase 1-4 重构全部完成并合入 main**
+**🎯 main.go Phase 1-4 重构完成，策略优化中**
 
 **成果汇总**：
 - ✅ **Phase 1-4 全部合入 main**（提交 d219104d97 + 后续合并 c2e9f8a081）
-- ✅ **main.go 累计削减 1,035 行**（10,795 → 9,760 行）
-- ✅ **新增 5 个模块化文件**：main_config.go (371 行) / main_license_deps.go (229 行) / main_auth_media.go (212 行) / main_ops_platform.go (226 行) / main_admin_apis.go (167 行)
+- ✅ **main.go 累计削减 1,111 行**（10,795 → 9,684 行；main() 函数 9,172 行）
+- ✅ **新增 6+ 个模块化文件**：main_config.go / main_license_deps.go / main_auth_media.go / main_ops_platform.go / main_admin_apis.go / main_redis_sessions.go
 - ✅ **验证全绿**：go build/vet EXIT=0，整包测试 ok 17.967s，gofmt 净
-- ✅ **分支 6 笔原子提交**（守卫修复 → Phase 1-4）
+- ✅ **分支 7+ 笔原子提交**（包括 Redis session 装配抽取）
 
-**下一步**：
-1. 清理 `.bak` 四件（1.8MB 死重，优先级高）
-2. W5.1 端点死代码处置（owner 决策项）
-3. 可选：Phase 4 继续拆分（FreeDiscovery 段落）
+**剩余主要段落分析**：
+- **Background Services** (3795-5880) - 2,086 行 ⚠️ 高复杂度，相互依赖
+- **质量画像 API** (8046-8536) - 491 行 ✅ 相对独立
+- **Middleware stack** (8536-8762) - 227 行 ✅ 相对独立
+- **Admin API 相关段落** - 分布式，已部分提取
 
-**更新时间**: 2026-12-04 03:50
-**状态**: main.go Phase 1-4 完成，待清理工作确认
+**策略调整**：
+- 鉴于 Background Services 段落的高复杂度和相互依赖，转向**更细粒度的 helper 函数提取**
+- 而非尝试整块搬迁，采用"按功能集群提取"策略
+- 目标：通过 10-15 个额外的 helper 函数，把 main() 控制在 2,000-3,000 行以内
+
+**下一步（优先级排序）**：
+1. ✅ 完成架构评估与拆分规划（本轮）
+2. 🔲 Phase 5：quality handler 初始化段落 helper 提取
+3. 🔲 Phase 6：middleware stack 组装 helper 提取
+4. 🔲 清理 `.bak` 四件（1.8MB 死重，owner 决策项）
+5. 🔲 W5.1 端点死代码处置（owner 决策项）
+
+**更新时间**: 2026-12-04 04:50
+**状态**: 阶段总结完成，详细拆分方案已评估
 
 ## 已完成的重构
 
@@ -314,3 +327,58 @@ gofmt -l . | grep . && exit 1 || exit 0
 - Phase 8 (Middleware): 2-3h
 - **总计**: 约 10-13h
 
+
+## Phase 5-∞ 策略评估（2026-12-04 04:50）
+
+**背景**：Phase 1-4 完成后，main() 函数仍有 9,172 行，需要继续拆分。
+
+**关键发现**：
+1. **Background Services 段落（2,086 行）**：
+   - 包含大量相互依赖的初始化逻辑
+   - 多数变量在开头声明，但在不同位置初始化
+   - 一次性整块提取风险高，不易验证
+
+2. **更细粒度的拆分路径**：
+   - 质量画像 API（491 行）- 相对独立 ✅
+   - Middleware stack（227 行）- 相对独立 ✅
+   - 其他多个小的可提取 helper 函数
+
+**策略调整**：
+- **不再尝试一次性提取超大块**（>1,000 行）
+- 转向**函数式抽取**：每次提取一个清晰的职责，作为 helper 函数
+- 参考已有模式：`setupRedisSessionDeps()` / `setupAdminAPIs()` 等
+- 目标：通过 10-15 个 helper 函数，把 main() 降到 2,000-3,000 行
+
+**验证标准**（每个 helper 函数）：
+1. 清晰的职责边界（单一功能集群）
+2. 明确的输入输出（依赖注入）
+3. 零逻辑变更（只做物理重构）
+4. 编译+测试全绿
+5. gofmt 净
+
+**下一步可提取的候选块**：
+1. 质量handler 初始化 (qualityHandler / qualityCollector / profileUpdater)
+2. Middleware stack 组装 (所有 middleware 的串联)
+3. 存储清理 worker (retentionWorker)
+4. 自动路由反馈循环 (affinityStore / feedback loop)
+5. 探测相关 workers (credRecovery / probeWorkers 等)
+
+**参考示例**：
+```go
+func setupQualityHandlers(
+   dbConn *db.Connection,
+    mux *http.ServeMux,
+    profileUpdater interface{},
+    wrapAdmin func(http.HandlerFunc) http.HandlerFunc,
+) {
+   // 质量画像 API 注册
+    if dbConn != nil && dbConn.Enabled() && profileUpdater != nil {
+        qualityHandler := handlers.NewQualityHandler(dbConn.Stdlib(), profileUpdater)
+ mux.Handle("/api/quality/", qualityHandler)
+ // ...
+    }
+}
+```
+
+**时间戳**: 2026-12-04 04:50
+**状态**: 策略评估完成，待执行
