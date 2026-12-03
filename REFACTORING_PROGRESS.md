@@ -1146,3 +1146,56 @@ return (j && typeof j.error === 'string') ? j.error :
 `slog.SetDefault` 12 处，各服务 main 各自调用。`internal/logging` 提供统一工厂（`NewServiceLogger` / `NewServiceStderrLogger`），多数服务走它。
 
 例外：`cmd/quality-service/main.go:157` 用自己的 `levelSplitHandler`——代码注释说明了原因（本服务需写独立 quality-service.log 且此前从未调用 SetDefault），属有意偏离。
+
+---
+
+## 守卫体系有效性盘点（2026-12-04 08:4x）
+
+### ✅ 结论：internal/*guard 体系健全（与 depguard 的失效是两件事）
+
+**22 个 `internal/*guard` 包全部登记进 GUARD_PACKAGES**，`scripts/checks/guards-sync.sh` EXIT=0（「22 个 *guard 目录与 GUARD_PACKAGES 的 30 个 internal 条目双向一致」）——「门写了没人跑」已由 guards-sync 解决。
+
+**自测能力实证**（逐个读测试内容确认，非命名启发式）：
+
+| 守卫 | 自测证据 |
+|---|---|
+| `partguard` | `scan_self_test.go`：`TestSelfTest_DetectsAndDoesNotOverreach`（正控+不过冲）/ `TestSelfTest_SQLitePathExcluded`（豁免验证）/ `TestSelfTest_MultilineSQL` / `TestSelfTest_DynamicDMLDetected` / `TestSelfTest_UnresolvedDynamicSiteIsStillVisible` / `TestSelfTest_DynamicAndLiteralDoNotDoubleCount` |
+| `stopguard` | `TestScannerHasTeeth`（自检）+ `TestScannerIgnoresNonStopMethods`（负控） |
+| `rowsguard` | `TestCollectSites_NotEmptyAndShapeMatchesSource`（非空转）+ `TestExemptionsStillResolve`（豁免仍有效）+ `TestHasTerminalCheck_DoesNotCrossFunctionBoundaries` |
+| `testguard` | `TestIsIsolated` 12 case accept/reject 表，含 4 条「看起来像放行、实际必须拒绝」的边界 |
+| `routeguard` | `TestScanContentFlagsForbiddenColumns` + `TestMigrationCoverageIsNotZero` |
+| `jsonbguard` | `TestExemptEntriesStillExist`（豁免有效性） |
+| `lineanchorguard` / `sqlguard` / `navcountguard` / `vitestfastguard` | 各 1–5 个 `HasTeeth` / `TestSelfTest` |
+
+`partguard/scan_self_test.go` 头部固化了方法论，与本轮 stdlibguard 的判据一致：
+
+> 本扫描器用 filepath.Walk **直接读磁盘**，因此 `go test -overlay` 对它无效——用 overlay 做变异验证会得到「变异后仍绿」的假结论（R77 在 metricguard 上已确认过同一件事）。故判别力必须固化成永久属性：用 t.TempDir() 造合成仓库，把每种形态都跑一遍，判据写死在测试里。
+>
+> 合成夹具的写法纪律：每个 case 都要有一条**反向对照**（negative control），否则「门对任何东西都绿」和「门只对正确的东西绿」在这个测试里长得一模一样。
+
+**豁免有效性**也有成熟模式（20 个测试）：`TestExemptEntriesStillExist` / `TestExemptionsStillResolve` / `TestKnownUnregisteredExemptionsAreLive` / `TestPendingDecisionExemptionsAreLive` / `TestRevisionSequenceExemptionsHaveReasons` / `TestSQLReadGuardWhitelistCurrent` / `TestSqlWriteGuardAllowlistCurrent` / `TestAllowlistReasonsHaveJustifiedShape`，以及豁免 liveness 判据自身的自检 `TestGapExemptionJudgeHasTeeth` / `TestPdExemptionLivenessJudgeHasTeeth`。
+
+### ⚠️ 纠正：depguard 的失效不代表守卫体系失效
+
+上一轮发现 depguard 4 条规则多数失效（`no-circular` deny 不存在的 `relay`、`domain-zero-deps` 的 files/deny 角色写反、504 处 `nolint:depguard`）。**那是外部 linter 配置的问题，与 22 个自建 `internal/*guard` 守卫无关**——后者方法论成熟、有自测与负控。不应把 depguard 的失效推广为「本仓守卫体系失效」。
+
+### 🔴 我的两次启发式漏判（自我纠错）
+
+盘点方法本身出过错，记录以免重犯：
+
+1. **第一次**按测试名关键词（`Detect|Violation|Self|Mutat|Synthetic|Negative|Inject`）→ 误判 9 个守卫「零自检信号」。实际 `stopguard` 有 `TestScannerHasTeeth`、`rowsguard` 有 `TestExemptionsStillResolve`。
+2. **第二次**改用 `self_test.go` / `TestSelfTest` / `HasTeeth` / 负控关键词 → 仍漏判 `rowsguard` 与 `stdlibguard`（后者自测名为 `TestScanDetectsViolations`）。
+
+**教训**：守卫有效性**必须逐个读测试内容判定**，命名启发式在本仓不可靠——自测命名有 `TestSelfTest_*` / `Test*HasTeeth` / `Test*_DetectsAndDoesNotOverreach` / `TestExemptionsStillResolve` 等多种风格。
+
+### 🟡 healthstateguard 注释过时（缺陷已修复但注释仍称缺口）
+
+`internal/healthstateguard/recovery_layer_parity_test.go` 文件头称：
+
+> 本轮坐实的缺口（待裁决 85）：`POST /api/admin/diagnostics/routing-blocked/fix`（`admin/diagnostics_routing.go:254 handleRoutingBlockedFix`）……**没有调用 resetInMemoryNodeState** …… 批量入口是**唯一没跟上的那一个**
+
+**实测该缺口已修复**：`admin/diagnostics_routing.go:424` 已调用 `h.resetInMemoryNodeState(ctx, cid, req.ProviderID, "", true)`；且登记表已同步——`go test ./internal/healthstateguard/` **PASS**，其中 `TestEveryRecoveryEntryIsRegistered` 输出显示 11 个已注册恢复入口**包含** `handleRoutingBlockedFix`。
+
+守卫行为正确（登记表与代码一致），但**文件头注释描述的「待裁决 85」已过时**，会让读者误以为缺陷仍存在。未修改（属他人守卫包，且可能是刻意保留的历史记录）。
+
+**待确认项 #13**：是否更新 `healthstateguard` 文件头注释，把「待裁决 85」标为已修复（`diagnostics_routing.go:424`）。
