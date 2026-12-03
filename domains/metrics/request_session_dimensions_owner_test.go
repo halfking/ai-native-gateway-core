@@ -15,7 +15,8 @@ func TestSessionDimensionBaseNarrowsByOwner(t *testing.T) {
 	}
 }
 
-// 占位符与 args 数量必须逐个对上：list 形态 args=7+owner+limit+offset=10，detail 形态=8。
+// 占位符与 args 数量必须逐个对上：list 形态 args=7+owner+org+limit+offset=11，detail 形态=9
+// （2026-12-04 审计轮：org 收窄 $9 追加在 owner $8 之后 —— 追加不重排，既有 $1-$8 语义零漂移）。
 func TestSessionDimensionPlaceholderArity(t *testing.T) {
 	maxIdx := func(s string) int {
 		m := 0
@@ -30,10 +31,10 @@ func TestSessionDimensionPlaceholderArity(t *testing.T) {
 		}
 		return m
 	}
-	if got := maxIdx(sessionDimensionBase + sessionDimensionDetail); got != 8 {
-		t.Fatalf("detail statement max placeholder = $%d, want $8 (7 原参数 + owner)", got)
+	if got := maxIdx(sessionDimensionBase + sessionDimensionDetail); got != 9 {
+		t.Fatalf("detail statement max placeholder = $%d, want $9 (7 原参数 + owner + org)", got)
 	}
-	if got := maxIdx(sessionDimensionBase + sessionDimensionList); got != 10 {
-		t.Fatalf("list statement max placeholder = $%d, want $10 (owner 之后 limit/offset 顺延)", got)
+	if got := maxIdx(sessionDimensionBase + sessionDimensionList); got != 11 {
+		t.Fatalf("list statement max placeholder = $%d, want $11 (org 之后 limit/offset 顺延)", got)
 	}
 }
