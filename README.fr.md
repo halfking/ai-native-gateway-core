@@ -110,7 +110,7 @@ HTTP/SSE → middleware chain → protocol/IR normalization → session assignme
 | `bg/` | Workers en arrière-plan — probing, nettoyage du cycle de vie, agrégation de stats, maintenance des partitions |
 | `storage/` | Factory de stockage double mode (`full` : PG+Redis / `lite` : SQLite+fichiers+KV en processus) |
 | `internal/` | Infra transverse — IR, strip des champs fournisseurs, miroir de session, outbox, télémétrie… |
-| `sql/migrations/` + `db/migrations/` | Migrations idempotentes (série de démarrage actuellement à 927) |
+| `sql/migrations/` + `db/migrations/` | Migrations idempotentes (série de démarrage actuellement à 1011) |
 | `installer/` | Module autonome d’installation / mise à niveau multiplateforme |
 | `scripts/`, `deploy/` | Outillage de build, déploiement, miroir et vérification |
 
@@ -298,7 +298,7 @@ En non-TTY (CI / `--skip-prompt`) sans `--config`, la valeur par défaut est `fu
 | 5. Arborescence | complète | complète (db/data et redis/data créés mais inutilisés) |
 | 6. `compose.yml` | 3 services | **`kx-citus` + `kx-redis` retirés** ; la gateway perd `depends_on` et l’env PG/Redis |
 | 7. Démarrage des conteneurs | 3 conteneurs | **`kx-llm-gateway-go` uniquement** |
-| 8. Initialisation de la base | attendre PG ready + `InitSchema` (431 migrations de démarrage) | **sauté** (SQLite auto-crée) |
+| 8. Initialisation de la base | attendre PG ready + `InitSchema` (434 migrations de démarrage) | **sauté** (SQLite auto-crée) |
 | 9. Vérification de santé | contrôle complet en 5 points | conteneur + `/healthz` uniquement ; PG/Redis/Schema forcés ✅ dans le rapport |
 
 **Nouveaux flags d’install**
