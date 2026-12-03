@@ -39,6 +39,11 @@ export default {
     viewAllModels: "Alle Modelle anzeigen",
   },
   // Mehrstufiger Board-Bereichswähler (Runde 2026-12-02, Nutzerprofil).
+  // 统计面板口径披露（2026-12-03 审计收口轮）：org/user 两层 dashboard v2 暂不支持收窄。
+  statsCaliber: {
+    orgNotApplied: 'Das Statistik-Panel unterstützt die Einschränkung nach Organisation noch nicht (es zeigt die Mandanten-/systemweite Sicht); die Top5-Karten sind nach der gewählten Organisation gefiltert.',
+    userNotApplied: 'Das Statistik-Panel unterstützt die Einschränkung nach Benutzer noch nicht (es zeigt die Mandanten-/systemweite Sicht); die Top5-Karten sind nach dem gewählten Benutzer gefiltert.',
+  },
   scope: {
     label: 'Board-Bereich',
     site: 'Ganzes System',

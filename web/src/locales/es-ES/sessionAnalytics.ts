@@ -39,6 +39,11 @@ export default {
     viewAllModels: "Ver todos los modelos",
   },
   // Selector de ámbito del tablero multinivel (ronda 2026-12-02).
+  // 统计面板口径披露（2026-12-03 审计收口轮）：org/user 两层 dashboard v2 暂不支持收窄。
+  statsCaliber: {
+    orgNotApplied: 'El panel de estadísticas aún no admite el filtrado por organización (muestra la vista de inquilino/todo el sitio); las tarjetas Top5 están filtradas por la organización seleccionada.',
+    userNotApplied: 'El panel de estadísticas aún no admite el filtrado por usuario (muestra la vista de inquilino/todo el sitio); las tarjetas Top5 están filtradas por el usuario seleccionado.',
+  },
   scope: {
     label: 'Ámbito del tablero',
     site: 'Todo el sitio',
