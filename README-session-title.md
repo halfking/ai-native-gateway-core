@@ -38,7 +38,9 @@ cd /opt/llm-gateway
 git pull origin main
 
 # 4. 执行部署脚本
-sudo ./scripts/deploy_title_gen_211.sh
+sudo bash scripts/deploy-211.sh   # ★ 2026-12-04 订正：仓内**没有** `scripts/deploy_title_gen_211.sh`
+                                  #（`git cat-file -e HEAD:scripts/deploy_title_gen_211.sh` 失败；
+                                  #  `git log --all --oneline -- scripts/deploy_title_gen_211.sh` 为空 ⇒ 从未入库）
 
 # 5. 验证
 curl http://localhost:8080/health
@@ -49,7 +51,7 @@ curl http://localhost:8080/health
 
 ### 详细指南
 
-- 📖 完整部署指南: `docs/211-deployment-execution-guide.md`
+- 📖 完整部署指南: `docs/archive/2026-12-03-audit/211-deployment-execution-guide.md`   # ★ 2026-12-04 订正：原路径已随 12-03 文档重组移入 archive/
 - ✅ 部署检查清单: `docs/session-title-deployment-checklist.md`
 - 🔧 故障排查: `docs/session-title-deployment-guide.md`
 
@@ -77,12 +79,13 @@ llm-gateway-go/
 │       └── session_title_e2e_test_data.sql     # 测试数据
 │
 ├── scripts/
-│   ├── deploy_title_gen_211.sh         # 部署脚本（650 行）
+│   ├── deploy-211.sh                    # 部署脚本 ★ 2026-12-04 订正：原写 `deploy_title_gen_211.sh`（650 行）——
+│   │                                     # 该脚本从未入库，实际存在的是 `scripts/deploy-211.sh`
 │   └── test_session_title_e2e.sh       # E2E 测试（650 行）
 │
 └── docs/
     ├── session-title-week1-progress-2026-12-02.md      # 进度报告
-    ├── 211-deployment-execution-guide.md               # 部署指南
+    ├── 211-deployment-execution-guide.md               # 部署指南（★ 2026-12-04：已移入 docs/archive/2026-12-03-audit/）
     ├── session-title-deployment-guide.md               # 技术文档
     ├── session-title-e2e-test-guide.md                 # 测试指南
     ├── deployment-integration-example.go                # 集成示例
@@ -327,15 +330,22 @@ ORDER BY titles_per_hour DESC;
 
 ```bash
 # 功能开关
-TITLE_GENERATION_ENABLED=true          # 默认: true
+LLM_GATEWAY_AUTO_TITLE_ENABLED=true    # ★ 2026-12-04 订正：原写 `TITLE_GENERATION_ENABLED` ——
+                                      # 该名全仓无任何 `.go` 读取；真实开关是 `LLM_GATEWAY_AUTO_TITLE_ENABLED`
+                                      #（`admin/auto_title_generator.go:67` `readAutoGeneratorEnabled("LLM_GATEWAY_AUTO_TITLE_ENABLED", true)`）
 
 # LLM 配置
-TITLE_LLM_MODEL=claude-haiku-3-5       # 默认: claude-haiku-3-5
-TITLE_LLM_ENDPOINT=https://api.anthropic.com  # 默认: Anthropic API
-TITLE_LLM_API_KEY=[REDACTED:secret]            # 必需（或使用 ANTHROPIC_API_KEY）
+LLM_GATEWAY_MODEL=claude-haiku-3-5      # ★ 2026-12-04 订正：原写 `TITLE_LLM_MODEL` —— 该名只出现在
+                                      # `docs/deployment-integration-example.go`（非编译示例）与文档里，
+                                      # **没有任何 `.go` 产品文件读取**；模型走通用 `LLM_GATEWAY_*` 配置
+LLM_GATEWAY_ENDPOINT=https://api.anthropic.com  # ★ 2026-12-04 订正：原写 `TITLE_LLM_ENDPOINT` ——
+                                      # 真实读点是 `admin/auto_title_generator.go:1212` `os.Getenv("LLM_GATEWAY_ENDPOINT")`
+LLM_GATEWAY_API_KEY=[REDACTED:secret]            # 必需 ★ 2026-12-04 订正：原写 `TITLE_LLM_API_KEY` ——
+                                      # 该名无任何 `.go` 读取；走通用 `LLM_GATEWAY_API_KEY` 路径
 
 # 提示词变体
-TITLE_VARIANT=concise                   # 默认: concise
+# ★ 2026-12-04 订正：原写 `TITLE_VARIANT=concise` —— 该名无任何 `.go` 读取；变体选择在
+# `domains/session/title_prompt_variants.md` 定义的 prompt 变体里改，不走环境变量。
                                         # 可选: descriptive, technical
 ```
 
@@ -361,20 +371,20 @@ chk_sessions_title_length              -- 长度 ≤50
 ## 📚 相关文档
 
 ### 核心文档
-- 📖 [Week 1 进度报告](./session-title-week1-progress-2026-12-02.md) - 完整实施记录
-- 🚀 [211 部署指南](./211-deployment-execution-guide.md) - 生产部署步骤
-- ✅ [部署检查清单](./session-title-deployment-checklist.md) - 部署验证
-- 🧪 [E2E 测试指南](./session-title-e2e-test-guide.md) - 测试流程
+- 📖 [Week 1 进度报告](docs/archive/2026-12-03-audit/session-title-week1-progress-2026-12-02.md) - 完整实施记录
+- 🚀 [211 部署指南](docs/archive/2026-12-03-audit/211-deployment-execution-guide.md) - 生产部署步骤
+- ✅ [部署检查清单](docs/session-title-deployment-checklist.md) - 部署验证
+- 🧪 [E2E 测试指南](docs/session-title-e2e-test-guide.md) - 测试流程
 
 ### 技术文档
-- 🔧 [部署技术指南](./session-title-deployment-guide.md) - 集成细节
-- 💡 [集成示例代码](./deployment-integration-example.go) - 代码示例
-- 📝 [提示词设计](../domains/session/title_prompt_variants.md) - LLM 提示词
+- 🔧 [部署技术指南](docs/session-title-deployment-guide.md) - 集成细节
+- 💡 [集成示例代码](docs/deployment-integration-example.go) - 代码示例
+- 📝 [提示词设计](domains/session/title_prompt_variants.md) - LLM 提示词
 
 ### 规划文档
-- 🗺️ [PI 智能体完整方案](./pi-agent-comprehensive-plan.md) - 总体规划
-- 📋 [HANDOFF 执行指南](./HANDOFF-pi-agent-optimization.md) - 分步指导
-- 🔮 [Week 2 详细计划](./week2-autofix-detailed-plan.md) - 自动修正
+- 🗺️ [PI 智能体完整方案](docs/planning/pi-agent-comprehensive-plan.md) - 总体规划
+- 📋 [HANDOFF 执行指南](docs/archive/2026-12-03-audit/HANDOFF-pi-agent-optimization.md) - 分步指导
+- 🔮 [Week 2 详细计划](docs/planning/autofix-week2/week2-autofix-detailed-plan.md) - 自动修正
 
 ---
 

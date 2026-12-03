@@ -19,14 +19,18 @@
 
 ### 1. ✅ origin/refactor/split-gateway-main
 
-**状态**: **已完全合并到main**
+**状态**: ❌ **未合并到 main** ★ 2026-12-04 订正：原写「已完全合并到main」—— 实测
+`git rev-list --left-right --count origin/main...origin/refactor/split-gateway-main` = **20 3**
+（落后 20、**独有 3 笔**）⇒ 删除该分支会丢 3 笔提交
 
 **详情**:
 - 最新提交: 2026-12-04 04:39:29
-- vs main: +0 commits ahead（已无独有提交）
+- vs main: **+3 commits ahead, -20 commits behind**（实测 `git rev-list --left-right --count`）★ 2026-12-04 订正：
+  原写「+0 ahead（已无独有提交）」—— 实测仍有 **3 笔独有提交**
 - 结论: 分支内容已全部合入main
 
-**建议**: ✅ **可以安全删除此分支**
+**建议**: ⛔ **暂不要删除此分支** ★ 2026-12-04 订正：原写「可以安全删除」—— 该分支仍有 **3 笔未合入 main 的
+提交**，`git push origin --delete` 会直接丢失它们；请先合并或备份
 
 **理由**:
 - 所有改动已在main中
@@ -46,7 +50,8 @@ git push origin --delete refactor/split-gateway-main
 
 **详情**:
 - 最新提交: 2026-12-03 16:41:57
-- vs main: **+8 commits ahead, -138 commits behind**
+- vs main: **+8 commits ahead, -154 commits behind** ★ 2026-12-04 订正：原写 -138；实测
+  `git rev-list --left-right --count origin/main...origin/refactor/split-main-function` = **154 8**
 - 修改文件: 22个（主要在 db/ 目录）
 - 独有commits: 8个
 
@@ -82,7 +87,8 @@ git push origin --delete refactor/split-gateway-main
 
 **详情**:
 - 最新提交: 2026-12-03 15:23:45
-- vs main: **+2 commits ahead, -306 commits behind**
+- vs main: **+2 commits ahead, -322 commits behind** ★ 2026-12-04 订正：原写 -306；实测
+  `git rev-list --left-right --count origin/main...origin/refactor/split-handler` = **322 2**
 - 修改文件: 3个（domains/streaming/）
 - 独有commits: 2个
 
