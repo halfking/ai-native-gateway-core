@@ -6651,15 +6651,15 @@ func (h *ChatHandler) emitTelemetry(evt audit.Event, result *executors.ExecuteRe
 		dl.OutboundModel = strPtr(txResult.OutboundModel)
 	}
 	if result.Trace != nil {
-		traceJSON, _ := json.Marshal(result.Trace)
-		dl.DecisionTrace = traceJSON
+		var autoTrace json.RawMessage
+		if logCtx != nil && len(logCtx.AutoDecision) > 0 {
+			autoTrace = autoDecisionTrace(logCtx.AutoDecision)
+		}
+		dl.DecisionTrace = mergeExecutionTrace(result.Trace, autoTrace)
 	} else if evt.DecisionTrace != nil {
 		traceJSON, _ := json.Marshal(evt.DecisionTrace)
 		dl.DecisionTrace = traceJSON
 	} else if logCtx != nil && len(logCtx.AutoDecision) > 0 {
-		// Auto-route success: project the decision wire into the trace so
-		// fallback_used/task_type are observable in routing_decision_log
-		// (2026-09-14 audit O2 observability).
 		dl.DecisionTrace = autoDecisionTrace(logCtx.AutoDecision)
 	}
 	if result.Candidate.RawModel != "" {
@@ -7617,8 +7617,8 @@ func (h *ChatHandler) emitTelemetry(evt audit.Event, result *executors.ExecuteRe
 		rsb := len(responseBody)
 		dl.ResponseBytes = &rsb
 	}
-	if result.Trace != nil && len(result.Trace.PlannedCandidates) > 0 {
-		dl.CandidatesTried = len(result.Trace.PlannedCandidates)
+	if result.UpstreamCalls != nil {
+		dl.CandidatesTried = *result.UpstreamCalls
 	}
 	h.telemetryClient.EmitDecisionLog(dl)
 

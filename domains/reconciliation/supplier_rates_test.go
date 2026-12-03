@@ -247,3 +247,47 @@ func testSupplierMediaRates(t *testing.T, ctx context.Context, pool *pgxpool.Poo
 	check(err)
 	assertReportFields(t, coverage.Summary, map[string]string{"recorded_media_sends": "7", "recorded_media_sends_without_quantity": "1"})
 }
+
+func testRoutingReferenceWithoutContract(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
+	recorder := NewAttemptRecorder(pool)
+	input, output := int64(2000), int64(1000)
+	for _, item := range []struct {
+		mode string
+		want float64
+	}{
+		{"per_token", 0.012},
+		{"token_plan", 0},
+	} {
+		id := "new-routing-reference-" + item.mode
+		attempt := Attempt{ID: id, ProviderID: 501, CredentialID: 5011, Model: "new-reference-model",
+			AttemptNo: 1, TrafficClass: "business", TenantID: "fixture", RequestID: id,
+			Source: "fixture", PreparedAt: time.Now().UTC(),
+			RateSnapshot: map[string]any{"source": "routing_reference", "billing_mode": item.mode,
+				"protocol": "anthropic-messages", "currency": "USD", "input": 2.0, "output": 8.0}}
+		if err := recorder.Prepare(ctx, attempt); err != nil {
+			t.Fatal(err)
+		}
+		if err := recorder.RecordHTTP(ctx, id, 200, "", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if err := recorder.RecordUsage(ctx, id, UsageEvidence{InputTokens: &input, OutputTokens: &output, Source: "provider_response_json"}); err != nil {
+			t.Fatal(err)
+		}
+		var cost *float64
+		var tagged bool
+		err := pool.QueryRow(ctx, `SELECT estimated_amount::float8,
+			COALESCE((rate_snapshot->>'routing_reference_estimated')::boolean, false)
+			FROM public.provider_call_attempts WHERE attempt_id=$1`, id).Scan(&cost, &tagged)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if item.want == 0 {
+			if cost != nil || tagged {
+				t.Fatalf("prepaid attempt received a metered estimate: %v, tagged=%v", cost, tagged)
+			}
+		} else if !tagged || cost == nil || *cost != item.want {
+			t.Fatalf("metered estimate=%v tagged=%v, want %g", cost, tagged, item.want)
+		}
+	}
+}
