@@ -6,7 +6,7 @@ import { req, type RequestOptions } from './client'
  * GET /api/admin/live-stream         （SSE，本模块只声明契约与 REST 兜底）
  * GET /api/admin/live-stream/stats   （Hub 监控指标）
  *
- * 鉴权与作用域（admin/handler.go:1091-1094 注册是 `admin(...)` ⇒ **admin 档**，
+ * 鉴权与作用域（admin/handler.go:1091-1094 `admin` 注册是 `admin(...)` ⇒ **admin 档**，
  * tenant_admin 可用；`HandleLiveStream`（live_stream_sse.go:2524-2540）在 hub 内
  * 算租户作用域：IsTenantAdmin ⇒ 只收本租户帧，super_admin 收全局帧）。
  *

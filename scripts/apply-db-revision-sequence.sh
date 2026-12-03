@@ -3141,6 +3141,15 @@ files=(
   #     包含索引创建（idx_sessions_auto_title / idx_sessions_title_generation_status）
   #     和长度约束（auto_title ≤ 50 chars）；有配套 down 迁移可回滚。
   "$ROOT_DIR/sql/migrations/startup/1013_session_title_fields.sql"
+  # ★ 1014（2026-12-03 Casdoor 参数可配置化轮）：plugin_config.casdoor_config JSONB。
+  #   管理面可持久化 Casdoor 连接参数（endpoint/client_id/client_secret(密文)/
+  #   organization/application/tls_skip_verify/certificate），配合 plugin-config
+  #   PUT 面的参数级热切换（重建 casdoor provider 实例），不再只依赖 CASDOOR_* env。
+  #   ★ 自带 BEGIN/COMMIT ＋ SET LOCAL 5s lock_timeout / 10min statement_timeout 守卫；
+  #     ALTER TABLE ADD COLUMN IF NOT EXISTS 幂等（重放无害，单例行表、元数据级毫秒操作，
+  #     本地一次性 PG 空库实测 0.917ms）；自登记 schema_migrations（ON CONFLICT DO UPDATE）；
+  #     有配套 down 迁移可回滚。
+  "$ROOT_DIR/sql/migrations/startup/1014_plugin_config_casdoor_params.sql"
 )
 
 

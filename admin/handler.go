@@ -1573,6 +1573,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	// 2026-12-03：认证配置管理（GET/PUT /api/admin/auth-config，测试、切换）。
 	h.registerAuthConfigRoutes(mux)
 
+	// 2026-12-03：统一系统设置管理（配置查询、验证、文件系统浏览）。
+	h.registerSystemSettingsRoutes(mux)
+
 	// 2026-07-06: session state management endpoints.
 	mux.HandleFunc("/api/admin/sessions", admin(h.handleListSessions))
 	mux.HandleFunc("/api/admin/sessions/", admin(h.handleSessionSubrouter))

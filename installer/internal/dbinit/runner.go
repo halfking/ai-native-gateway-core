@@ -2253,7 +2253,7 @@ func NewRunner(citusContainer, dbUser, dbName, sqlDir string) *Runner {
 			//   本迁移将 vapeur claude 绑定改回 both（幂等 IS DISTINCT FROM）。
 			"1009_vapeur_claude_stream_unblock.sql",
 			// ★ 2026-12-01 迁移 1010：vapeur gemini 协议支持
-			//   vapeur adaptive_allowed 配置缺少 gemini-generate，导致 gemini 
+			//   vapeur adaptive_allowed 配置缺少 gemini-generate，导致 gemini
 			//   模型回退到 openai-completions（不兼容）。本迁移添加 gemini-generate
 			//   到允许列表，修复 17 个 gemini 模型的协议适配。
 			"1010_vapeur_gemini_protocol.sql",
@@ -2287,6 +2287,22 @@ func NewRunner(citusContainer, dbUser, dbName, sqlDir string) *Runner {
 			//   ★ L309 轮：1004A/B 补登时把清单序排成 1011→1012→1004A→1004B→999e，
 			//     本清单随 runner.go StartupFiles 同序对齐（manifest 门逐位对拍）。
 			"999e_resellers_table.sql",
+			// ★ 1013（2026-12-03 会话标题生成投递轮引入 · 本轮代上游补安装器腿）：
+			//   sessions 表标题四列（auto_title/title_version/is_manual_title/
+			//   title_generated_at）。上游 ed9285b639 只同步了 embeddata 副本，
+			//   go:embed/map/StartupFiles/TSV 四点全缺 ⇒ 新装库建不出这些列 ⇒
+			//   admin/session_title_handler.go 的 SQL 42703（与 999e 同型）。
+			//   幂等 ALTER TABLE ADD COLUMN IF NOT EXISTS ＋ 自带 BEGIN/COMMIT；
+			//   不碰 canonical SQL 字节（零已应用字节变更）。
+			"1013_session_title_fields.sql",
+			// ★ 1014（2026-12-03 Casdoor 参数可配置化轮）：plugin_config.casdoor_config JSONB。
+			//   管理面可持久化 Casdoor 连接参数（endpoint/client_id/client_secret(密文)/
+			//   organization/application/tls_skip_verify/certificate），不再只依赖
+			//   CASDOOR_* env。幂等 ALTER TABLE ADD COLUMN IF NOT EXISTS（单例行表，
+			//   元数据级毫秒操作，本地一次性 PG 空库实测 0.917ms）；自带 BEGIN/COMMIT
+			//   ＋ SET LOCAL 5s lock_timeout / 10min statement_timeout 守卫；
+			//   自登记 schema_migrations（ON CONFLICT DO UPDATE）。有配套 down 件。
+			"1014_plugin_config_casdoor_params.sql",
 		},
 	}
 }

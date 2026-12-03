@@ -527,7 +527,7 @@ export function maasOrdersMaybeMore(items: MaasOrder[], limit: number): boolean 
 // ════════════════════════════════════════════════════════════════════════
 //
 // ★★★ 这些端点**不在** `/api/admin/maas/` 下，鉴权是 `h.admin(...)`
-//   （admin/maas_handlers.go:26-30）⇒ **admin 档**，抽屉席**不设** requiresRole。
+//   （admin/maas_handlers.go:26-30 `admin`）⇒ **admin 档**，抽屉席**不设** requiresRole。
 //   ★ 与上面两段（全部 superAdmin）是**同一族但不同档** —— 档位必须分清，
 //     混起来就会出现「tenant_admin 403」的接线事故。
 //

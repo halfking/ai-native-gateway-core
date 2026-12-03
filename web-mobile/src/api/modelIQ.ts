@@ -169,7 +169,7 @@ import { req, type RequestOptions } from './client'
 /** `:48` 503 文案（三个端点共用）。见 (13)。 */
 export const MODEL_IQ_DB_NOT_CONFIGURED = 'database not configured'
 
-/** `domains/modelquality/dbstorage.go:80-87` 写入的 status 三值域。见 (4)。 */
+/** `domains/modelquality/dbstorage.go:80-87 `status`` 写入的 status 三值域。见 (4)。 */
 export const MODEL_IQ_STATUSES = ['success', 'partial', 'failed'] as const
 
 /** `domains/modelquality/benchmark.go:27-29` 的 probe_kind 三值。见 (14)。 */

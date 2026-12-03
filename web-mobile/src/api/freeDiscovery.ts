@@ -8,7 +8,7 @@
 //   GET /api/free-discovery/scan-scheduler/status     (**superAdmin**)
 //
 // 后端逐条对应：
-//   admin/handler.go:1302-1317                        7 条只读 GET 的注册（Go 1.22 方法限定路由）
+//   admin/handler.go:1302-1317 `admin`                        7 条只读 GET 的注册（Go 1.22 方法限定路由）
 //   admin/free_discovery.go:108-146 `handleFreeDiscoveryTemplates`                   templates GET/POST
 //   admin/free_discovery.go:149-198 `handleFreeDiscoveryTemplateByID`                   templates/{id} GET/PUT/PATCH/DELETE
 //   admin/free_discovery.go:201-235                   templates/presets（★405 在 503 之前）
@@ -19,7 +19,7 @@
 //   domains/freediscovery/types.go:85-107             `ProviderTemplate`（★2 个 omitempty 键）
 //   domains/freediscovery/types.go:149-164            `DiscoveryTask`（★template_id 可空但无 omitempty）
 //   domains/freediscovery/types.go:191-209            `DiscoveryResult`（★tenant_id 由 Go 回填）
-//   domains/freediscovery/template_manager.go:127-153 Get：404 sentinel **不带 id**
+//   domains/freediscovery/template_manager.go:127-153 `freediscovery` Get：404 sentinel **不带 id**
 //   domains/freediscovery/template_manager.go:401-438 `scanTemplate`：Get 与 List **同列**
 //   domains/freediscovery/discovery_engine.go:396-443 `GetTask`：404 **带 (id N)**
 //   domains/freediscovery/discovery_engine.go:445-497 `ListTasks`：★★SELECT **漏了 updated_at**
@@ -43,8 +43,8 @@
 //
 // ★★★★★★★★★ 头号缺陷二：`presets` 没有 nil-guard，**同族另外三条都有**。
 //   · `admin/free_discovery.go:121-123`  templates ⇒ `if tpls == nil { tpls = []*…{} }`
-//   · `admin/free_discovery.go:383-385`  tasks     ⇒ `if tasks == nil { … }`
-//   · `admin/free_discovery.go:439-441`  results   ⇒ `if results == nil { … }`
+//   · `admin/free_discovery.go:383-385 `tasks``  tasks     ⇒ `if tasks == nil { … }`
+//   · `admin/free_discovery.go:439-441 `results``  results   ⇒ `if results == nil { … }`
 //   · `admin/free_discovery.go:218`      presets   ⇒ `var out []`presetView``  ← **没有 guard**
 //   ⇒ ★★★ 「空列表」在本族有**两种表示**：另外三条恒为 `[]`，`presets` 为 **`null`**。
 //
@@ -869,7 +869,7 @@ export function fdDepsMissingMessage(msg: string): boolean {
   return /free-discovery is not available \(database disabled\)/i.test(msg)
 }
 
-/** ★ scheduler 探针的 503（`admin/free_discovery.go:84-87`）——与上面**另一句话**。 */
+/** ★ scheduler 探针的 503（`admin/free_discovery.go:84-87 `scheduler``）——与上面**另一句话**。 */
 export function scanSchedulerMissingMessage(msg: string): boolean {
   return /scan-scheduler is not available/i.test(msg)
 }

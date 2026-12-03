@@ -91,7 +91,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
     id: 'primary',
     labelKey: 'nav.group.primary',
     items: [
-      // 看板读面（dashboard 九条）。★ admin 档（admin/handler.go:1052-1069 全部 `admin(...)`）
+      // 看板读面（dashboard 九条）。★ admin 档（admin/handler.go:1052-1069 `admin` 全部 `admin(...)`）
       // ⇒ **不设** requiresRole。
       // ★ 与「模型与路由」组的 /auto-route（super_admin 档）相反 —— 这是本仓最容易
       //   照抄错的一处：两条都叫「路由/看板面」，权限档却完全相反。
@@ -280,7 +280,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
         titleKey: 'nav.taskIndex',
         requiresRole: 'super_admin',
       },
-      // 人工标注工作台。★ admin 档（admin/handler.go:1386/1389/1390 全是 admin(...)）
+      // 人工标注工作台。★ admin 档（admin/handler.go:1386 `admin`/1389/1390 全是 admin(...)）
       // ⇒ **不设** requiresRole。
       // ★ PC 端 2026-10-02 整合轮把「人工标注/标注统计/任务档案/路由调参」收编进
       //   /routing-v2/auto-ops（AUTO 路由闭环统一工作台）⇒ 移动端这几个观察席
@@ -318,7 +318,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       // 探测面：展示 node_probe_state 判定的**过程**（排到第几次、下次何时重试、
       // 供应商直连延时）。adminWrap 档 ⇒ tenant_admin 可用，不设 requiresRole。
       { key: 'probe', to: '/probe', icon: 'refresh', titleKey: 'nav.probe' },
-      // 凭据探测三态队列。**admin 档**（admin/probe_dashboard.go:1907 的
+      // 凭据探测三态队列。**admin 档**（admin/probe_dashboard.go:1907 `admin` 的
       //   `adminWrap(h.handleProbeTaskRoute)`）⇒ tenant_admin 可用 ⇒ **不设** requiresRole。
       // ★ 该路由是**方法多路复用**（GET/POST/DELETE 同一条），本页只发 GET。
       { key: 'probe-queue', to: '/probe-queue', icon: 'clock', titleKey: 'nav.probeQueue' },
@@ -572,7 +572,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
         icon: 'grid',
         titleKey: 'nav.sessionContext',
       },
-      // 会话分析面。admin 档（admin/handler.go:1091-1094 全是 admin(...)）⇒ 不设 requiresRole。
+      // 会话分析面。admin 档（admin/handler.go:1091-1094 `admin` 全是 admin(...)）⇒ 不设 requiresRole。
       { key: 'session-analytics', to: '/session-analytics', icon: 'chart', titleKey: 'nav.sessionAnalytics' },
       // ★ 轮次列表的筛选候选值（2026-10-15 第一百二十七批）——
       //   `admin/handler.go:1299` 的 `admin(...)` ⇒ **服务端没有角色下限**

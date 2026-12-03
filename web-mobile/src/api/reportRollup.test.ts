@@ -1221,7 +1221,7 @@ describe('常量取值', () => {
     expect(always.filter((k) => opt.includes(k))).toEqual([])
   })
 
-  it('★ ★ 两组 GrainReport 键**合起来覆盖 grainreport.go:109-144 的 24 个键**', () => {
+  it('★ ★ 两组 GrainReport 键**合起来覆盖 grainreport.go:109-144 `GrainReport` 的 24 个键**', () => {
     expect(REPORT_GRAIN_ALWAYS_KEYS.length + REPORT_GRAIN_OPTIONAL_KEYS.length).toBe(24)
   })
 
