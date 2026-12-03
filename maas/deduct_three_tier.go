@@ -146,7 +146,7 @@ func (s *Service) deductUserWallet(
 		// 3. 租户和组织层的扣费仍会执行
 		slog.Warn("user wallet not found, skip user-level deduction (graceful degradation)",
 			"user_id", userID, "credits", credits)
-		return 0, nil // 返回 nil error 表示"跳过但不失败"
+		return 0, pgx.ErrNoRows // 返回 ErrNoRows 让调用方知道钱包不存在
 	}
 
 	if err != nil {
@@ -254,6 +254,11 @@ func (s *Service) deductTenantWalletInTx(
 	credits int64,
 	detail []byte,
 ) (deducted int64, err error) {
+	// 0. 处理 nil detail：credit_ledger.detail 是 jsonb NOT NULL，nil 需转为 '{}'
+	if detail == nil {
+		detail = []byte("{}")
+	}
+
 	// 1. 确保钱包存在
 	if err := s.ensureWallet(ctx, tx, tenantID); err != nil {
 		return 0, err
@@ -304,12 +309,14 @@ func (s *Service) deductTenantWalletInTx(
 		remaining -= consume
 
 		if subConsumed > 0 {
+			// 订阅消费不影响钱包余额，balance_after = granted + purchased（扣费前的值）
+			balanceAfter := granted + purchased
 			// 写入订阅消费记录
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO credit_ledger
-				(tenant_id, owner_user, entry_type, amount, ref_type, ref_id, subscription_id, detail, created_at)
-				VALUES ($1, $2, 'consume', $3, 'request', $4, $5, $6, NOW())
-			`, tenantID, ownerUser, -subConsumed, requestID, subID, detail); err != nil {
+				(tenant_id, owner_user, entry_type, amount, balance_after, ref_type, ref_id, subscription_id, detail, created_at)
+				VALUES ($1, $2, 'consume', $3, $4, 'request', $5, $6, $7, NOW())
+			`, tenantID, ownerUser, -subConsumed, balanceAfter, requestID, subID, detail); err != nil {
 				return 0, err
 			}
 		}
@@ -324,21 +331,23 @@ func (s *Service) deductTenantWalletInTx(
 		grantedConsumed = consume
 		remaining -= consume
 
-		// 写入赠送消费记录
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO credit_ledger 
-			(tenant_id, owner_user, entry_type, amount, ref_type, ref_id, detail, created_at)
-			VALUES ($1, $2, 'consume', $3, 'request', $4, $5, NOW())
-		`, tenantID, ownerUser, -grantedConsumed, requestID, detail); err != nil {
-			return 0, err
-		}
-
 		// 更新赠送余额
 		if _, err := tx.Exec(ctx, `
 			UPDATE tenant_credit_wallets
 			SET granted_balance = granted_balance - $1
 			WHERE tenant_id = $2
 		`, grantedConsumed, tenantID); err != nil {
+			return 0, err
+		}
+
+		// balance_after = (granted - grantedConsumed) + purchased
+		balanceAfter := (granted - grantedConsumed) + purchased
+		// 写入赠送消费记录
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO credit_ledger 
+			(tenant_id, owner_user, entry_type, amount, balance_after, ref_type, ref_id, detail, created_at)
+			VALUES ($1, $2, 'consume', $3, $4, $5, $6, $7, NOW())
+		`, tenantID, ownerUser, -grantedConsumed, balanceAfter, "request", requestID, detail); err != nil {
 			return 0, err
 		}
 	}
@@ -352,15 +361,6 @@ func (s *Service) deductTenantWalletInTx(
 		purchasedConsumed = consume
 		remaining -= consume
 
-		// 写入购买消费记录
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO credit_ledger 
-			(tenant_id, owner_user, entry_type, amount, ref_type, ref_id, detail, created_at)
-			VALUES ($1, $2, 'consume', $3, 'request', $4, $5, NOW())
-		`, tenantID, ownerUser, -purchasedConsumed, requestID, detail); err != nil {
-			return 0, err
-		}
-
 		// 更新购买余额
 		if _, err := tx.Exec(ctx, `
 			UPDATE tenant_credit_wallets
@@ -369,20 +369,22 @@ func (s *Service) deductTenantWalletInTx(
 		`, purchasedConsumed, tenantID); err != nil {
 			return 0, err
 		}
+
+		// balance_after = granted + (purchased - purchasedConsumed)
+		balanceAfter := granted + (purchased - purchasedConsumed)
+		// 写入购买消费记录
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO credit_ledger 
+			(tenant_id, owner_user, entry_type, amount, balance_after, ref_type, ref_id, detail, created_at)
+			VALUES ($1, $2, 'consume', $3, $4, $5, $6, $7, NOW())
+		`, tenantID, ownerUser, -purchasedConsumed, balanceAfter, "request", requestID, detail); err != nil {
+			return 0, err
+		}
 	}
 
 	// 4.4 如果余额不足（允许负债），记录到购买余额
 	if remaining > 0 {
 		purchasedConsumed += remaining
-
-		// 写入消费记录（进入负债）
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO credit_ledger 
-			(tenant_id, owner_user, entry_type, amount, ref_type, ref_id, detail, created_at)
-			VALUES ($1, $2, 'consume', $3, 'request', $4, $5, NOW())
-		`, tenantID, ownerUser, -remaining, requestID, detail); err != nil {
-			return 0, err
-		}
 
 		// 更新购买余额（变为负数）
 		if _, err := tx.Exec(ctx, `
@@ -390,6 +392,17 @@ func (s *Service) deductTenantWalletInTx(
 			SET purchased_balance = purchased_balance - $1
 			WHERE tenant_id = $2
 		`, remaining, tenantID); err != nil {
+			return 0, err
+		}
+
+		// balance_after = granted + (purchased - remaining)（可能为负）
+		balanceAfter := granted + (purchased - remaining)
+		// 写入消费记录（进入负债）
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO credit_ledger 
+			(tenant_id, owner_user, entry_type, amount, balance_after, ref_type, ref_id, detail, created_at)
+			VALUES ($1, $2, 'consume', $3, $4, $5, $6, $7, NOW())
+		`, tenantID, ownerUser, -remaining, balanceAfter, "request", requestID, detail); err != nil {
 			return 0, err
 		}
 	}
@@ -628,7 +641,10 @@ func (s *Service) deductThreeTier(
 
 	if userID > 0 {
 		userBalance, err := s.deductUserWallet(ctx, tx, userID, credits)
-		if err == nil {
+		if err == pgx.ErrNoRows {
+			// 用户钱包不存在：已在 deductUserWallet 中记录 Warn，这里跳过写 ledger
+			// 不返回错误，优雅降级
+		} else if err == nil {
 			// 用户钱包扣费成功：写 ledger
 			if err := s.writeUserLedger(ctx, tx, tenantID, ownerUser, userID, requestID,
 				-credits, userBalance); err != nil {
@@ -640,9 +656,7 @@ func (s *Service) deductThreeTier(
 				"credits", credits,
 				"balance_after", userBalance)
 		} else {
-			// 用户钱包扣费失败（可能是钱包不存在）
-			// 注意：deductUserWallet 在钱包不存在时返回 nil error
-			// 所以这里的 err != nil 表示真正的数据库错误
+			// 真正的数据库错误（非钱包不存在）
 			return 0, fmt.Errorf("deduct user wallet (user_id=%d): %w", userID, err)
 		}
 	} else {

@@ -132,7 +132,7 @@
 
 - `/tmp/wt-L209` - ✅ db.go 重构（已修复，已推送，待 review；分支落后 main 8 个提交但零文件重叠，可干净合并）
 - ~~`/tmp/wt-handler`~~ - 🗑️ 已删除（分支 refactor/split-handler 的成果已被并行车道以更新版本合入 main：policy_utils.go 五函数迁至 stream_writer.go、注释归位修正已进 main；split-streaming-handler / split-gateway-main 空分支一并清理）
-- `/tmp/wt-main` - ✅ main.go Phase 1+2 完成并推送（分支 refactor/split-gateway-main，变基于 dda356a5b9）
+- `/tmp/wt-main` - ✅ main.go Phase 1+2 完成并推送（分支 refactor/split-gateway-main，变基于 dda356a5b9；L314 轮守卫台账修复 5587669c41 已并入同分支，远端 7ea6661c16 对拍一致）
 
 ## main.go Phase 1（2026-12-03 17:25–18:55）
 
@@ -157,7 +157,7 @@
 - **零逻辑变更自证**: 原 span 106 行非注释非空行逐行 grep 比对新代码，MISSING=9 全部为预期形态差异，逐项确认：8 处 `:=` → `=`（变量改为 helper 返回值赋给 main() 侧接收变量）+ 1 处 defer 搬迁
 - **合同注意点**: `defer daemonCancel()` 不搬进 helper（defer 只覆盖自己的函数，搬入会在 helper 返回时杀掉 token 刷新守护进程）⇒ 改为返回 cancel func、main() 侧 defer——活到进程退出，行为等价
 - **变量面收缩**: `matrix` 下游零真实使用（原 span 内仅被 NewChatHandler 消费）⇒ main() 侧以 `_` 接住并注释；`auditSink` 在 L1614 有一处真实使用，保留具名
-- **顺带一笔**: 上游 W5.1 新端点 `/v1/context/prepare` 补登 routeLedger 门（exempt 口径，归类依据逐条读 domains/context/prepare.go：PrepareHandler 只持 memory.Reader、无上游模型内容往返）
+- **顺带一笔**: 上游 W5.1 新端点 `/v1/context/prepare` 补登 routeLedger 门（exempt 口径，归类依据逐条读 domains/context/prepare.go：PrepareHandler 只持 memory.Reader、无上游模型内容往返）；该红由上游 546eb5b6de 引入（纯净 origin/main 尖端 worktree 复跑同红同报错，双树对照定性），L314 轮先行修复并随本分支走
 - **gofmt 债处置**: 上游 546eb5b6de 的 main.go 自带 W5.1 路由块缩进债（字节级对照确认纯继承、无新增）⇒ 本轮真实改动 main.go，按机械订正先例 gofmt -w 修掉（仅格式零语义），提交信息注明
 - **验证**: go build error=0（本机退出码受 vendor 警告污染，以 error 计数为准）；go vet EXIT=0；gofmt 改动文件全净；cmd/gateway 整包 ok 18.589s EXIT=0（变基后复跑）
 - **分支**: refactor/split-gateway-main 已变基到 dda356a5b9 并推送（7ea6661c16，force-with-lease 锚定旧值防并发覆盖），远端 ls-remote 对拍一致，待 review
@@ -212,5 +212,13 @@ gofmt -l . | grep . && exit 1 || exit 0
 
 ---
 
-**最后更新**: 2026-12-03 19:30
+## L314 轮登记（2026-12-03 21:4x–22:2x，架构降熵接手轮）
+
+- **守卫台账红修复**: 上游 546eb5b6de（W5.1 召回面）带入 `/v1/context/prepare` 未登记 routeLedger ⇒ `TestDataplaneGuardSurfaceParity` 红；双树对照（纯净 origin/main 尖端 worktree 同红）定性非重构引入；修复＝补 1 条 `contextpkg.NewPrepareHandler`（exempt，逐条读实现定类），已在分支 5587669c41
+- **验证读数**: 守卫门单跑 ok；cmd/gateway 整包 ok 79.078s；go build/vet EXIT=0；gofmt 净
+- **⚠️ main 侧现状**: 守卫修复在分支、origin/main 上该门仍红——待分支 review 合入后自愈（台账 L314 块已如实登记）
+- **交接清单收口**: wt-handler 已删（prune 完成）；Phase 1+2 状态与文档对齐；`.bak` 四件（1.8MB，bak8 语法已坏）登记为 owner 裁决项、未代删
+- **台账**: AGENTS.md L314 块（第 185 轮）已推 main（7dac77db22）；归档 L294（声明先推 0baac68438，逐字对拍零差异）
+
+**最后更新**: 2026-12-03 22:2x
 **下次审计**: main.go Phase 3 完成后

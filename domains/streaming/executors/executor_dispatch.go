@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"runtime/debug"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -65,6 +66,11 @@ type dispatchCtx struct {
 	// recordDispatchSuccess 据此决定会话"保持原绑定"还是"迁移到新节点"。
 	stickyFailed   bool
 	stickyFailKind errorsx.ErrorKind
+
+	// Submit may return on cancellation while a planner is finishing. Keep
+	// the returned trace detached from subsequent planning evaluations.
+	traceMu     sync.Mutex
+	routeRounds []TraceRound
 }
 
 // SetDispatchPipeline wires the V2 dispatch pipeline. The pipeline is the
@@ -120,8 +126,9 @@ func (e *Executor) dispatchRoute(ctx context.Context, qr *dispatch.QueuedRequest
 	if len(qr.TriedCredentials) == 0 {
 		sticky = dctx.stickyCredID
 	}
+	model := qr.ResolvedModelSnapshot()
 	planned := e.Router.PlanCandidatesPinned(
-		ctx, e.dispatchCandidatesForModel(ctx, dctx, qr.ResolvedModelSnapshot()), sticky, dctx.params.PinCredentialID, dctx.params.Policy, nil,
+		ctx, e.dispatchCandidatesForModel(ctx, dctx, model), sticky, dctx.params.PinCredentialID, dctx.params.Policy, nil,
 		dctx.params.TenantID, dctx.params.ClientModel, dctx.params.RequestID,
 	)
 	refs := dispatchRefsFor(qr, planned, dctx.params.PinCredentialID)
@@ -138,6 +145,7 @@ func (e *Executor) dispatchRoute(ctx context.Context, qr *dispatch.QueuedRequest
 				filtered = append(filtered, r)
 			}
 		}
+		dctx.recordRouteOrder(model, filtered)
 		return filtered, nil
 	}
 	refs = e.dispatchRouteSoftRank(refs)
@@ -147,7 +155,7 @@ func (e *Executor) dispatchRoute(ctx context.Context, qr *dispatch.QueuedRequest
 	// 直接「无路由」）。其余首试路径与修前逐字一致；primary 全败即可接着切，
 	// 而不是直接终态「All providers unavailable」。
 	if len(refs) == 0 || len(qr.TriedCredentials) > 0 || qr.CapacityRetryCount > 0 {
-		refs = append(refs, e.fpTailRefs(ctx, dctx, qr, qr.ResolvedModelSnapshot(), refs)...)
+		refs = append(refs, e.fpTailRefs(ctx, dctx, qr, model, refs)...)
 	}
 	// V3.3-OBS OBS-B1 (2026-08-15): dispatch_v2 路径的 credential_selected
 	// 动作事件（S5，Router.PlanCandidates 输出，best-first 首个 ref）。
@@ -162,7 +170,39 @@ func (e *Executor) dispatchRoute(ctx context.Context, qr *dispatch.QueuedRequest
 			},
 		})
 	}
+	dctx.recordRouteOrder(model, refs)
 	return refs, nil
+}
+
+func (d *dispatchCtx) recordRouteOrder(model string, refs []dispatch.CredentialRef) {
+	candidates := make([]TraceCandidate, 0, len(refs))
+	for _, ref := range refs {
+		candidates = append(candidates, traceCandidateForRef(ref))
+	}
+	d.traceMu.Lock()
+	defer d.traceMu.Unlock()
+	d.routeRounds = append(d.routeRounds, TraceRound{Model: model, Candidates: candidates})
+}
+
+func (d *dispatchCtx) decisionTrace() *Trace {
+	d.traceMu.Lock()
+	defer d.traceMu.Unlock()
+	if len(d.routeRounds) == 0 {
+		return nil
+	}
+	return &Trace{
+		ExecutionSource:   "dispatch",
+		PlannedModel:      d.routeRounds[0].Model,
+		PlannedCandidates: d.routeRounds[0].Candidates,
+		RerouteRounds:     append([]TraceRound(nil), d.routeRounds[1:]...),
+	}
+}
+
+func traceCandidateForRef(ref dispatch.CredentialRef) TraceCandidate {
+	return TraceCandidate{ProviderID: ref.ProviderID, CredentialID: ref.CredentialID,
+		ProviderName: ref.Vendor, RawModel: ref.RawModel, BindingModel: ref.BindingModel,
+		Tier: ref.RoutingTier, BillingMode: ref.BillingMode, ConfiguredWeight: ref.RoutingWeight,
+		DynamicPriority: ref.DynamicPriority}
 }
 
 // dispatchRefsFor maps planned candidates to dispatch refs, dropping the
@@ -486,9 +526,15 @@ func meterExtraUpstreamCall(params *ExecParams) {
 // candidateToRef maps a routing candidate into dispatch's decoupled view.
 func candidateToRef(c provider.Candidate) dispatch.CredentialRef {
 	r := dispatch.CredentialRef{
-		CredentialID: c.CredentialID,
-		ProviderID:   c.ProviderID,
-		Vendor:       c.CatalogCode,
+		CredentialID:    c.CredentialID,
+		ProviderID:      c.ProviderID,
+		Vendor:          c.CatalogCode,
+		RawModel:        c.RawModel,
+		BindingModel:    c.BindingRawModel(),
+		RoutingTier:     c.Tier,
+		BillingMode:     c.BillingMode,
+		RoutingWeight:   c.Weight,
+		DynamicPriority: c.DynamicPriority,
 	}
 	mode := c.ConcurrencyMode
 	if mode == "" {
@@ -608,6 +654,7 @@ func (e *Executor) executeViaDispatch(
 	qr.OnDispatchNotice = bridgeDispatchNotice(params)
 
 	result, err := e.dispatchPipeline.Submit(dispatchCtx, qr)
+	trace := dctx.decisionTrace()
 	if err != nil {
 		// Wrap dispatch outcomes into *ExecuteError so the handler's
 		// Exhausted branch (handler.go:3878) emits 503 + Retry-After (not
@@ -625,16 +672,29 @@ func (e *Executor) executeViaDispatch(
 			ee.RetryAfterSeconds = info.RetryAfterSeconds
 			ee.CircuitOpenCause = info.CauseKind
 		}
+		if trace != nil {
+			trace.FailureReason = string(ee.LastKind)
+			ee.Trace = trace
+		}
 		copyDispatchAttemptMetadata(ee, qr)
 		copyQueueTimestampsToError(ee, qr)
 		return nil, ee
 	}
 	if res, ok := result.(*ExecuteResult); ok && res != nil {
+		if trace != nil {
+			chosen := traceCandidateForRef(candidateToRef(res.Candidate))
+			trace.Chosen = &chosen
+			res.Trace = trace
+		}
+		if params.UpstreamAttempts != nil {
+			calls := params.UpstreamAttempts.Used()
+			res.UpstreamCalls = &calls
+		}
 		copyQueueTimestamps(res, qr)
 		return res, nil
 	}
 	slog.Warn("dispatch: unexpected result type", "request_id", params.RequestID)
-	ee := &ExecuteError{LastErr: errDispatchBadResult, Exhausted: true, LastKind: errorsx.KindTransient}
+	ee := &ExecuteError{LastErr: errDispatchBadResult, Exhausted: true, LastKind: errorsx.KindTransient, Trace: trace}
 	copyQueueTimestampsToError(ee, qr)
 	return nil, ee
 }

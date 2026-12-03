@@ -172,6 +172,9 @@ type Candidate struct {
 	CompositeScore      float64 `json:"composite_score"`
 	Currency            string  `json:"currency"`
 	BillingMode         string  `json:"billing_mode"`
+
+	DynamicPriority *float64 `json:"dynamic_priority,omitempty"`
+
 	// ContextWindow is the upstream model's context window in tokens. Precedence
 	// (migration 523): credential×model override (credential_model_bindings
 	// .context_window_override) > canonical override (models_canonical
