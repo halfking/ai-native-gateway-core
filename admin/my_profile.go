@@ -201,9 +201,14 @@ func (h *Handler) handleMyProfile(w http.ResponseWriter, r *http.Request) {
 		for rows.Next() {
 			var p myModelPolicy
 			if err := rows.Scan(&p.ID, &p.Mode, &p.CanonicalName, &p.Reason, &p.UpdatedAt); err != nil {
-				break
+				writeInternalErr(w, "read model policies", err)
+				return
 			}
 			resp.ModelPolicies = append(resp.ModelPolicies, p)
+		}
+		if err := rows.Err(); err != nil {
+			writeInternalErr(w, "read model policies", err)
+			return
 		}
 	}
 

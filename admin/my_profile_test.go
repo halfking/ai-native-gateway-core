@@ -10,6 +10,7 @@ package admin
 //     ExpectExec，若代码写库当场红（「用户自查只读」的牙齿）。
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -158,6 +159,39 @@ func TestMyProfile_EmptyAccount(t *testing.T) {
 	// 若代码多查了组织名/组织钱包会红）。
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("pgxmock 期望未满足：%v", err)
+	}
+}
+
+func TestMyProfile_PolicyIterationError(t *testing.T) {
+	mock, err := pgxmock.NewPool()
+	if err != nil {
+		t.Fatalf("pgxmock.NewPool: %v", err)
+	}
+	defer mock.Close()
+	h := &Handler{myProfileDB: mock}
+
+	mock.ExpectQuery("SELECT display_name, org_id FROM users").
+		WithArgs(10).
+		WillReturnRows(mock.NewRows([]string{"display_name", "org_id"}).AddRow("李四", nil))
+	mock.ExpectQuery("FROM user_credit_wallets").
+		WithArgs(10).
+		WillReturnError(pgx.ErrNoRows)
+	mock.ExpectQuery("FROM user_model_policies").
+		WithArgs(10).
+		WillReturnRows(mock.NewRows([]string{"id", "mode", "canonical_name", "reason", "updated_at"}).
+			AddRow(int64(1), "allow", "sample-model", "", time.Now()).
+			RowError(0, errors.New("driver lost its cursor")))
+
+	rec := httptest.NewRecorder()
+	h.handleMyProfile(rec, myProfileRequest(10, "chenb", "lisi", RoleUser))
+
+	if rec.Code != http.StatusInternalServerError ||
+		!strings.Contains(rec.Body.String(), "read model policies") ||
+		strings.Contains(rec.Body.String(), "driver lost its cursor") {
+		t.Fatalf("unexpected response: %d %s", rec.Code, rec.Body)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -8586,13 +8586,7 @@ func main() {
 					}
 				})
 
-				mux.HandleFunc("/api/admin/plugin-config/casdoor/test-connection", func(w http.ResponseWriter, r *http.Request) {
-					if r.Method == http.MethodPost {
-						wrapAdmin(pluginConfigHandler.HandleCasdoorTestConnection)(w, r)
-					} else {
-						http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-					}
-				})
+				mux.HandleFunc("POST /api/admin/plugin-config/casdoor/test-connection", wrapAdmin(pluginConfigHandler.HandleCasdoorTestConnection))
 
 				mux.HandleFunc("/api/admin/plugin-providers", func(w http.ResponseWriter, r *http.Request) {
 					if r.Method == http.MethodGet {
