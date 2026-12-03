@@ -8696,41 +8696,7 @@ func main() {
 	}
 
 	// ── Start mDNS advertiser if enabled ──────────────────────────────────
-	var lanAdvertiser *discovery.LANAdvertiser
-	if cfg.LANAdvertise {
-		// Parse port from cfg.Listen (e.g., ":8781" or "0.0.0.0:8781")
-		listenPort := 8781 // default
-		_, portStr, err := net.SplitHostPort(cfg.Listen)
-		if err == nil {
-			if p, err := strconv.Atoi(portStr); err == nil && p > 0 {
-				listenPort = p
-			}
-		}
-
-		hostname, _ := os.Hostname()
-		if hostname == "" {
-			hostname = "llm-gateway"
-		}
-		// Suffix the port into the instance name: blue-green keeps TWO
-		// gateway processes (:8781/:8782) on one host, and hashicorp/mdns
-		// does no conflict probing — identical instance names would give
-		// one name two SRV records pointing at different ports.
-		instanceName := fmt.Sprintf("%s-%d", hostname, listenPort)
-
-		apis := []string{"openai", "anthropic", "gemini"}
-		lanAdvertiser = discovery.NewLANAdvertiser(
-			instanceName,
-			listenPort,
-			Version(),
-			apis,
-		)
-
-		// Use signal-cancellable context for proper shutdown coordination
-		if err := lanAdvertiser.Start(ctx); err != nil {
-			slog.Error("failed to start mDNS advertiser", "error", err)
-			lanAdvertiser = nil
-		}
-	}
+	lanAdvertiser := setupLANAdvertiser(cfg, ctx)
 
 	// 监听绑定改为主 goroutine 同步完成（原 ListenAndServe 在子 goroutine
 	// 内绑定）：Mock Probe runner（设计 §四"部署时同步启动"）必须在入口

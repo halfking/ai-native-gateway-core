@@ -1,13 +1,13 @@
 # 架构降熵进度报告
 
-## 最新状态（2026-12-04 06:30）
+## 最新状态（2026-12-04 06:45）
 
-**🎯 main.go Micro-extraction Round 2 / 3 / 4 完成**
+**🎯 main.go Micro-extraction Round 2 / 3 / 4 / 5 完成**
 
 **成果汇总**（行数均为**实测**，非文档推算）：
 - ✅ **Phase 1-4 全部合入 main**（提交 d219104d97）
-- ✅ **main.go 累计削减 1,038 行**：10,603（Phase 1 前，`8041445ca5^` 实测）→ **9,565**（-9.8%）
-- ✅ **新增 10 个模块化文件**：main_config / main_license_deps / main_auth_media / main_ops_platform / main_admin_apis / main_redis_sessions / main_http_server / **main_dispatch_pipeline (R2)** / **main_pprof_server (R3)** / **main_quality_workers (R4)**
+- ✅ **main.go 累计削减 1,073 行**：10,603（Phase 1 前，`8041445ca5^` 实测）→ **9,530**（-10.1%）
+- ✅ **新增 11 个模块化文件**：main_config / main_license_deps / main_auth_media / main_ops_platform / main_admin_apis / main_redis_sessions / main_http_server / **main_dispatch_pipeline (R2)** / **main_pprof_server (R3)** / **main_quality_workers (R4)** / **main_lan_advertiser (R5)**
 - ✅ **验证**：R3+R4 合并验证全绿——go build EXIT=0、go vet EXIT=0、gofmt 净（改动 3 文件无输出）、**整包测试 `ok .../cmd/gateway 23.651s`**
 - ✅ **分支 10 笔原子提交**：Phase 1-4 + Phase 5 评估 + Round 1 + Round 2 + docs
 
@@ -59,14 +59,27 @@
   残留 `quality.` 全为注释或 `model_quality.` 字符串）⇒ 移除该导入。
   同 Round 1 的 http2/h2c 连带问题——**每次抽取后必须复跑 build 确认 import 面**
 
-**四轮微提取累计**（Phase 5）：
+**Micro-extraction Round 5 实录（本轮）**：
+- **段落**：mDNS LAN advertiser 启动块（main.go 26 行非注释）
+- **抽取为**：`setupLANAdvertiser(cfg *config.Config, ctx context.Context) *discovery.LANAdvertiser`
+- **新文件**：main_lan_advertiser.go（77 行）
+- **削减**：9,565 → **9,530**（**−35 行净**）
+- **DI 合同**：2 入参 → 1 产出（`*discovery.LANAdvertiser`，供 main() 停机 Stop 使用）
+- **零逻辑变更自证**：原段 26 行 vs helper 段体逐行比对
+  - **MISSING=0** — 26 行全部逐字在位
+  - **EXTRA=1**（结构性）：`return lanAdvertiser`
+  - **非预期差异 = 0** ✅
+- **import 面**：抽取后 `net` / `strconv` / `fmt` / `discovery` 在 main.go 仍有真实引用（1 / 19 / 17 / 3 处），**无需删导入**——与 Round 4 的 `internal/quality` 情况相反
+
+**五轮微提取累计**（Phase 5）：
 | Round | 段落 | 削减 | 自证 |
 |---|---|---|---|
 | R1 | http.Server 初始化 | −42 | MISSING=0/EXTRA=0 |
 | R2 | dispatch v2 pipeline | −25 | MISSING=2/EXTRA=4（均预期形态适配） |
 | R3 | pprof 诊断服务器 | −21 | **MISSING=0**/EXTRA=2（结构性） |
 | R4 | 质量采集器 + 画像更新器 | −31 | **MISSING=0/EXTRA=0** |
-| **合计** | | **−119** | |
+| R5 | mDNS LAN advertiser | −35 | **MISSING=0**/EXTRA=1（结构性） |
+| **合计** | | **−154** | |
 
 **🔴 前一版「Round 2 不可行」结论已推翻（重要教训）**：
 - 前一版把「有返回值需求」判为不可提取理由，**该判据错误**：
@@ -86,11 +99,20 @@
 1. ✅ Micro-extraction Round 1 完成（http.Server，−42 行）
 2. ✅ Micro-extraction Round 2 完成（dispatch pipeline，−25 行）
 3. ✅ Micro-extraction Round 3 完成（pprof server，−21 行）
-4. 🔲 **Round 4 候选**：quality collector + profile updater 启动块（~35 行，需先确认 `profileUpdater` 具体类型）
-5. 🔲 **Round 5 候选**：Mock Probe runner 装配块
-6. 🔲 W5.1 端点死代码处置（owner 决策项）
+4. ✅ Micro-extraction Round 4 完成（质量 worker ×2，−31 行）
+5. ✅ Micro-extraction Round 5 完成（mDNS advertiser，−35 行）
+6. 🔲 **Round 6 候选**：Mock Probe runner 装配块（需返回 `*mockprobe.Runner`；注意其 Start 时机有合同——实际 Start 在监听绑定之后）
+7. 🔲 W5.1 端点死代码处置（owner 决策项）
 
-**更新时间**: 2026-12-04 06:10
+**方法论沉淀（Phase 5 五轮实证）**：
+- **可行性判据**：微提取可行与否取决于「**依赖能否用具体类型表达**」，**不是**「是否返回对象」
+  （Round 2 推翻的旧判据；Round 3/4/5 三次正向验证）
+- **自证口径**：原段非注释非空行 vs helper 段体 `diff`；MISSING 只允许是「预期形态适配」
+  （defer 返回制、入参替换），EXTRA 只允许是结构性（签名 / return / 闭合括号）
+- **import 面必查**：每次抽取后必跑 build——R1 漏了 http2/h2c、R4 漏了 internal/quality
+- **单一职责优先于行数**：R4 把两个相邻块拆成两个 helper 而非合并（各自独立 env 开关 + nil 守卫）
+
+**更新时间**: 2026-12-04 06:45
 **状态**: Micro-extraction 模式评估完成；下一步待战略决策
 
 
