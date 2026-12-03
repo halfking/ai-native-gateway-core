@@ -1911,9 +1911,26 @@ requestarchive,rewrite,routemount,smartretry}` `pool/scheduler` `security/multil
 | 类别 | 数量 | 状态 |
 |---|---|---|
 | **已判定：不是死代码** | 2 | `internal/errdiscard`（扫描器）、`internal/rewrite`（契约先行）——**不删** |
-| **活跃开发（近 3 周）** | 10 | 含 2 个今天还在改、2 个新增当天即最后修改——**不删** |
-| **停滞且未定性** | 26 | 有文档提及，但需逐包定向读文档才能判「规划中 vs 废弃」——**待 owner 或后续定向核实** |
+| **活跃开发（近 3 周，已剔除 errdiscard）** | 9 | 含 2 个今天还在改、2 个新增当天即最后修改——**不删** |
+| **停滞且未定性（已剔除 rewrite）** | **27** | 有文档提及，但需逐包定向读文档才能判「规划中 vs 废弃」——**待 owner 或后续定向核实** |
 
-（10 + 2 + 26 = 38。注：上一节把 `internal/errdiscard` 同时计入「活跃 10 个」与
-「GUARD_PACKAGES 2 个」，此处按「已判定」优先归类，故活跃数由 10 调整为 9、
-停滞未定性为 26，合计仍 38。）
+★ **2 + 9 + 27 = 38** ✓
+
+★ **2026-12-04 订正本表的一处计数错误**：本表初版写「活跃 10 / 停滞未定性 26」并附注
+「活跃数由 10 调整为 9」——**表与注自相矛盾**，且 2+9+26=37≠38，只有把 `errdiscard`
+在「活跃」与「已判定」两行**重复计数**才凑得出 38。
+
+**用命令核实后的真实构成**（`git log -1 --date=short` 逐包取最后提交，排除 5 个
+「仅测试引用」的非孤儿包）：
+
+- **活跃（最后提交 ≥ 2026-11-12）：10 个**——`security/multilayer`(12-04) `internal/probe`(12-04)
+  `internal/modelattribution`(12-01) `admin/logsearch`(11-30) `internal/capabilitygate`(11-25)
+  `domains/taskaggregator`(11-22) `domains/sessiondedup`(11-22) `domains/layeredsummary`(11-22)
+  `internal/errdiscard`(11-12) `internal/bucket/ratelimit`(11-12)
+- **停滞（< 2026-11-12）：28 个**——含 `internal/rewrite`(10-24)，最早 `domains/remotecontrol`(07-02)
+
+⇒ 剔除已判定的 2 个后：**活跃 9 + 停滞未定性 27 = 36，加已判定 2 = 38**。
+
+★ **教训**：本轮我先手工读日期表做分类，再手工加总——**两次手算都出了错**
+（第一次漏了 3 个日期档位、第二次重复计数）。**涉及计数的结论必须用命令产出并复核**，
+不能依赖对输出的人工转录。
