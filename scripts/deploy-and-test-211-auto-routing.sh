@@ -165,6 +165,8 @@ set -e
         git checkout origin/main
        
         echo '→ 编译...'
+ . scripts/lib/gocache.sh
+ gocache_use deploy-and-test-routing
  go build -o llm-gateway ./cmd/gateway
   
        echo '→ 重启服务...'
@@ -255,9 +257,9 @@ TEST1_RESULT=$(ssh "${SERVER_USER}@${SERVER_HOST}" "
 
 echo "$TEST1_RESULT" > "${TEST_RESULTS_DIR}/test1-auto-basic.json"
 
-if echo "$TEST1_RESULT" | grep -q '"choices"'; then
+if echo "$TEST1_RESULT" | grep '"choices"' >/dev/null; then
     log_success "测试 1 通过: Auto 模型请求成功"
-    if echo "$TEST1_RESULT" | grep -q '"model"'; then
+    if echo "$TEST1_RESULT" | grep '"model"' >/dev/null; then
         ACTUAL_MODEL=$(echo "$TEST1_RESULT" | grep -o '"model":"[^"]*"' | head -1 | cut -d'"' -f4)
         log_info "  实际使用模型: $ACTUAL_MODEL"
     fi
@@ -283,7 +285,7 @@ TEST2_RESULT=$(ssh "${SERVER_USER}@${SERVER_HOST}" "
 
 echo "$TEST2_RESULT" > "${TEST_RESULTS_DIR}/test2-fallback.json"
 
-if echo "$TEST2_RESULT" | grep -q '"choices"'; then
+if echo "$TEST2_RESULT" | grep '"choices"' >/dev/null; then
     log_success "测试 2 通过: 降级机制正常"
 else
     log_warning "测试 2 失败: 降级请求返回错误"
@@ -305,7 +307,7 @@ TEST3_RESULT=$(ssh "${SERVER_USER}@${SERVER_HOST}" "
 
 echo "$TEST3_RESULT" > "${TEST_RESULTS_DIR}/test3-error-handling.json"
 
-if echo "$TEST3_RESULT" | grep -q '"error"'; then
+if echo "$TEST3_RESULT" | grep '"error"' >/dev/null; then
     log_success "测试 3 通过: 错误处理正常 (正确拒绝无效 key)"
 else
     log_warning "测试 3 意外: 应该返回错误但没有"
@@ -373,7 +375,7 @@ EOF
 
 if grep -q '"choices"' "${TEST_RESULTS_DIR}/test1-auto-basic.json"; then
     echo "**状态**: ✅ 通过" >> "$REPORT_FILE"
-    if ACTUAL_MODEL=$(grep -o '"model":"[^"]*"' "${TEST_RESULTS_DIR}/test1-auto-basic.json" | head -1 | cut -d'"' -f4); then
+    if ACTUAL_MODEL=$(grep -o '"model":"[^"]*"' "${TEST_RESULTS_DIR}/test1-auto-basic.json" | sed -n '1p' | cut -d'"' -f4); then
         echo "**实际使用模型**: ${ACTUAL_MODEL}" >> "$REPORT_FILE"
     fi
 else

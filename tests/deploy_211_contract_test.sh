@@ -65,7 +65,7 @@ check "显式本机凭据文件优先，不请求 SSH" 'local-admin local-fixtur
 extract_fn() {
   local fn="$1" start first
   # 函数名与 { 之间允许列对齐用的多个空格（pg_is_17()      { ... }）
-  start="$(grep -nE "^${fn}\(\)[[:space:]]*\{" "$SCRIPT" | head -1 | cut -d: -f1)"
+  start="$(grep -nE "^${fn}\(\)[[:space:]]*\{" "$SCRIPT" | sed -n '1p' | cut -d: -f1)"
   [[ -n "$start" ]] || return 1
   first="$(sed -n "${start}p" "$SCRIPT")"
   # 单行函数（pg_is_17 这类 `{ ...; }` 收在同一行）走短路
@@ -356,8 +356,8 @@ done
 # 只写 `CREATE ROLE` 会先命中**上面那行解释这件事的注释**（注释里同样出现了
 # "CREATE DATABASE ... OWNER"），于是 role_line 反而大于 db_line，把正确的实现
 # 判成错的。凡是本仓这类「源码文本扫描」的门，锚点都要精确到只有真代码才有的形状。
-role_line="$(grep -nF 'CREATE ROLE \"' <<<"$ensure_body" | head -1 | cut -d: -f1)"
-db_line="$(grep -nF 'CREATE DATABASE \"' <<<"$ensure_body" | head -1 | cut -d: -f1)"
+role_line="$(grep -nF 'CREATE ROLE \"' <<<"$ensure_body" | sed -n '1p' | cut -d: -f1)"
+db_line="$(grep -nF 'CREATE DATABASE \"' <<<"$ensure_body" | sed -n '1p' | cut -d: -f1)"
 if [[ -n "$role_line" && -n "$db_line" && "$role_line" -lt "$db_line" ]]; then
   ok "先建角色再建库（OWNER 不悬空）"
 else
@@ -520,8 +520,8 @@ fi
 # "DROP DATABASE cannot run inside a transaction block"。2026-10-13 真机首跑即因此故。
 SYNC_SCRIPT="$ROOT/scripts/sync-gateway-db-to-211.sh"
 if [[ -f "$SYNC_SCRIPT" ]]; then
-  drop_line="$(grep -n 'DROP DATABASE IF EXISTS' "$SYNC_SCRIPT" | head -1 | cut -d: -f1)"
-  create_line="$(grep -n 'CREATE DATABASE' "$SYNC_SCRIPT" | head -1 | cut -d: -f1)"
+  drop_line="$(grep -n 'DROP DATABASE IF EXISTS' "$SYNC_SCRIPT" | sed -n '1p' | cut -d: -f1)"
+  create_line="$(grep -n 'CREATE DATABASE' "$SYNC_SCRIPT" | sed -n '1p' | cut -d: -f1)"
   if [[ -n "$drop_line" && -n "$create_line" && "$drop_line" != "$create_line" ]]; then
     ok "sync --reset 拆 DROP 与 CREATE 为独立 -c（避开事务块）"
   else
@@ -697,9 +697,9 @@ fi
 #   ⇒ 体检被误判成「晚于迁移」而假红（134 过 1 败）。
 #   现在锚在**真正执行重放的那一行**（bash "$REVISION_SEQ"）；并且锚点找不到时
 #   如实报「找不到锚点」而不是「位置太晚」——引擎改了写法时这条断言必须跟着改，不能蒙混。
-_guard_line="$(grep -n 'dd_check_slot_binding$' "$SCRIPT" | head -1 | cut -d: -f1)"
-_migrate_line="$(grep -nE '^[[:space:]]*bash "\$REVISION_SEQ"' "$SCRIPT" | head -1 | cut -d: -f1)"
-_candidate_line="$(grep -n 'DD_CANDIDATE_CONTAINER="$(dd_container_name' "$SCRIPT" | head -1 | cut -d: -f1)"
+_guard_line="$(grep -n 'dd_check_slot_binding$' "$SCRIPT" | sed -n '1p' | cut -d: -f1)"
+_migrate_line="$(grep -nE '^[[:space:]]*bash "\$REVISION_SEQ"' "$SCRIPT" | sed -n '1p' | cut -d: -f1)"
+_candidate_line="$(grep -n 'DD_CANDIDATE_CONTAINER="$(dd_container_name' "$SCRIPT" | sed -n '1p' | cut -d: -f1)"
 if [[ -z "$_guard_line" || -z "$_migrate_line" || -z "$_candidate_line" ]]; then
   bad "绑定体检顺序断言找不到锚点（体检=${_guard_line:-无} / 迁移重放=${_migrate_line:-无} / 起候选容器=${_candidate_line:-无}）⇒ 引擎改了写法，本断言要跟着改（不能当成通过）"
 elif [[ "$_guard_line" -lt "$_migrate_line" && "$_guard_line" -lt "$_candidate_line" ]]; then
@@ -899,8 +899,8 @@ fi
 # ⚠ 锚点是 `rm -rf '$DD_REMOTE_ROOT'`（引擎泛化后目标树根是变量，不是写死的
 #   ~/llm-gateway-go-211）—— 锚点写死旧路径会「grep 不到 ⇒ 判定失败」，
 #   而不是因为锁顺序真的坏了。
-lock_line="$(grep -n 'lock_acquire_local' "$SCRIPT" | head -1 | cut -d: -f1)"
-rm_line="$(grep -n "rm -rf '\$DD_REMOTE_ROOT'" "$SCRIPT" | head -1 | cut -d: -f1)"
+lock_line="$(grep -n 'lock_acquire_local' "$SCRIPT" | sed -n '1p' | cut -d: -f1)"
+rm_line="$(grep -n "rm -rf '\$DD_REMOTE_ROOT'" "$SCRIPT" | sed -n '1p' | cut -d: -f1)"
 if [[ -n "$lock_line" && -n "$rm_line" && "$lock_line" -lt "$rm_line" ]]; then
   ok "引擎 --via 先取家族部署锁（deploy-lib lock.sh）再动目标树（${lock_line} < ${rm_line}）"
 else
