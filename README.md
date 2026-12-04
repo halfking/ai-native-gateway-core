@@ -515,6 +515,18 @@ After restarting the gateway:
 
 **Tests**: See `admin/site_domain_test.go`, `admin/app_entry_test.go`, `web/src/config/appEntryEndpointGate.test.ts` for cross-language guards and negative controls (including `never_derived_from_request_host`, `spoofed_host_never_becomes_a_landing_address`).
 
+**Value validation** (2026-12-04 audit round): an explicit `FREELLMAPI_PUBLIC_URL` must be an absolute `http`/`https` URL with a valid host. Malformed values (`javascript:alert(1)`, `//evil.example`, `https://user:pass@host`, CR/LF injection) are **rejected** and treated as "not configured" — the entry then fails closed with 503 instead of rendering the value into a `Location` header.
+
+**If neither variable is set**: the FreeLLM entry fails closed (HTTP 503, "sibling service address is not configured"), and the gateway logs a `WARN` at startup so the misconfiguration is visible before a user clicks. **Upgrading an existing deployment must set one of them** — the old build hard-coded `itestu.cn`, the new build refuses to guess.
+
+**Choosing between the two variables**:
+| Situation | Use | Result |
+|-----------|-----|--------|
+| Sibling service shares the gateway's registrable domain | `LLM_GATEWAY_SITE_DOMAIN=kxpms.cn` | cookie `Domain=.kxpms.cn` + landing `https://freellm.kxpms.cn` |
+| Sibling service lives on a different domain | `FREELLMAPI_PUBLIC_URL=https://freellm.example.org` | landing points at that explicit URL; cookie domain still derives from the site domain |
+
+**Deployment paths**: the 211 Docker path (`scripts/deploy-seamless-docker.sh`) reads the site domain from the deployment's env file, writes it back, and injects it into the container (so it survives re-deploys). The 154/245 systemd path (`scripts/deploy-seamless.sh`) checks the target env file and **warns** if neither variable is declared — it never guesses a domain and never overwrites an operator's value (gate: `scripts/deploy-seamless-site_domain_test.sh`).
+
 **Sample**: `envs.samples/01-gateway-core.env.sample` lists both `LLM_GATEWAY_SITE_DOMAIN` and `FREELLMAPI_PUBLIC_URL`.
 
 **Live verification** (211, 2026-12-02):
