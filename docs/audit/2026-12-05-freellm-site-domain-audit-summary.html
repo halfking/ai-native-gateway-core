@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FreeLLM 入口域可配置化 · 批判式审计与三环境交付总结</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2230; --line:#2a3240;
+    --fg:#e6edf3; --dim:#8b949e; --accent:#58a6ff; --ok:#3fb950; --warn:#d29922; --bad:#f85149;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;}
+  .wrap{max-width:1180px;margin:0 auto;padding:40px 22px 80px}
+  header{border-bottom:1px solid var(--line);padding-bottom:22px;margin-bottom:30px}
+  h1{font-size:27px;margin:0 0 8px;letter-spacing:-.3px}
+  .sub{color:var(--dim);font-size:14px}
+  .badges{margin-top:14px;display:flex;gap:8px;flex-wrap:wrap}
+  .badge{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:12.5px;color:var(--dim)}
+  .badge.ok{color:var(--ok);border-color:#1c4a2b}.badge.warn{color:var(--warn);border-color:#4a3a12}.badge.bad{color:var(--bad);border-color:#5c1f1c}
+  h2{font-size:19px;margin:38px 0 14px;padding-left:11px;border-left:3px solid var(--accent)}
+  h3{font-size:15.5px;margin:22px 0 9px;color:#c9d1d9}
+  .grid{display:grid;gap:14px}
+  .g2{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+  .g3{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+  .card h4{margin:0 0 9px;font-size:14.5px;display:flex;align-items:center;gap:8px}
+  .dot{width:8px;height:8px;border-radius:50%;flex:none}
+  .d-ok{background:var(--ok)}.d-warn{background:var(--warn)}.d-bad{background:var(--bad)}.d-info{background:var(--accent)}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13.6px}
+  th,td{text-align:left;padding:9px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--dim);font-weight:600;font-size:12.5px;text-transform:uppercase;letter-spacing:.4px}
+  tr:last-child td{border-bottom:none}
+  code,.mono{font-family:var(--mono);font-size:12.8px;background:#0b0f16;border:1px solid var(--line);border-radius:4px;padding:1.5px 5px}
+  pre{background:#0b0f16;border:1px solid var(--line);border-radius:8px;padding:13px 15px;overflow-x:auto;font-family:var(--mono);font-size:12.6px;line-height:1.6;margin:10px 0}
+  pre code{background:none;border:none;padding:0;font-size:inherit}
+  .pill{display:inline-block;font-family:var(--mono);font-size:11.5px;padding:1px 8px;border-radius:999px;border:1px solid}
+  .p-ok{color:var(--ok);border-color:#1c4a2b;background:#0f2417}
+  .p-bad{color:var(--bad);border-color:#5c1f1c;background:#2a1414}
+  .p-warn{color:var(--warn);border-color:#4a3a12;background:#241d0f}
+  .p-info{color:var(--accent);border-color:#1f3d63;background:#0d1b2e}
+  /* 架构流 */
+  .flow{display:flex;align-items:stretch;gap:0;flex-wrap:wrap;margin:16px 0}
+  .step{flex:1 1 190px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:13px 14px;position:relative}
+  .step+.step{margin-left:26px}
+  .step+.step:before{content:"→";position:absolute;left:-22px;top:50%;transform:translateY(-50%);color:var(--accent);font-size:17px}
+  .step b{display:block;font-size:13.6px;margin-bottom:5px}
+  .step small{color:var(--dim);font-size:12.2px;line-height:1.5;display:block}
+  /* 优先级表 */
+  .prio{border-collapse:separate;border-spacing:0}
+  .prio td:first-child{white-space:nowrap;font-family:var(--mono);font-size:12.4px}
+  /* 条形 */
+  .bar{height:8px;border-radius:4px;background:#1f2733;overflow:hidden;margin-top:5px}
+  .bar>i{display:block;height:100%;border-radius:4px}
+  ul{margin:8px 0 8px 4px;padding-left:19px}
+  li{margin:4px 0}
+  .muted{color:var(--dim)}
+  .kv{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px dashed var(--line)}
+  .kv:last-child{border:none}
+  .kv span:last-child{font-family:var(--mono);font-size:12.6px;text-align:right}
+  .sec-legend{font-size:12.5px;color:var(--dim);margin:-6px 0 12px}
+  footer{margin-top:44px;padding-top:18px;border-top:1px solid var(--line);color:var(--dim);font-size:12.6px}
+  @media (max-width:720px){ .step+.step{margin-left:0;margin-top:22px} .step+.step:before{content:"↓";left:50%;top:-20px;transform:translateX(-50%)} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>FreeLLM 入口域可配置化 · 批判式审计与三环境交付</h1>
+  <div class="sub">llm-gateway-go ｜ 台账 L340（第 211 轮）｜ 2026-12-04 → 12-05</div>
+  <div class="badges">
+    <span class="badge ok">审计发现 4 项 · 全部修复</span>
+    <span class="badge ok">负控 3 组 · 含变异自证</span>
+    <span class="badge ok" id="b-deploy">211/245/154 三台已上线</span>
+    <span class="badge">零 schema 变更</span>
+    <span class="badge">零生产数据写</span>
+  </div>
+</header>
+
+<h2>① 结论与根因</h2>
+<div class="grid g2">
+  <div class="card">
+    <h4><span class="dot d-ok"></span>原始诉求</h4>
+    <p style="margin:0">「FreeLLM 免费模型」入口的域<b>不能焊死在 <code>itestu.cn</code></b>，应随部署方的域而变（如 <code>llm.kxpms.cn</code> ⇒ <code>freellm.kxpms.cn</code>），且要成为<b>合理的模式</b>而非又一次硬编码。</p>
+  </div>
+  <div class="card">
+    <h4><span class="dot d-bad"></span>根因（复核后的原实现）</h4>
+    <p style="margin:0 0 8px">免登链上有<b>三处「域」</b>，而部署方<b>一处都改不动</b>：</p>
+    <ul style="margin:0">
+      <li>菜单地址 ⇒ 前端源码<b>编译期</b>烘焙</li>
+      <li>兄弟落点 ⇒ 后端另一张表</li>
+      <li>cookie 域 ⇒ <code>itestu.cn</code> 后缀启发式</li>
+    </ul>
+  </div>
+</div>
+
+<h2>② 审计发现（4 项 · 逐条实测）</h2>
+<div class="grid g2">
+  <div class="card">
+    <h4><span class="dot d-bad"></span>① 安全：显式 env 零校验</h4>
+    <p style="margin:0 0 6px"><code>FREELLMAPI_PUBLIC_URL=javascript:alert(1)</code> 会被原样拼进 <code>Location</code> ⇒ 浏览器执行 ⇒ 配置写错即升级为<b>反射型 XSS</b>。</p>
+    <p style="margin:0" class="muted">修法：新增 <code>normalizeSiblingBaseURL</code>，只接受 http/https 绝对 URL ＋ 合法 host；其余一律<b>视为未配置</b> ⇒ 503 fail-closed。</p>
+  </div>
+  <div class="card">
+    <h4><span class="dot d-warn"></span>② 注释 / 实现漂移</h4>
+    <p style="margin:0 0 6px">两处注释写着「三层优先级」并论证「<b>要保留</b>第三级 Host 推导」—— 而实现里从来只有<b>两层</b>。</p>
+    <p style="margin:0" class="muted">危害不在「不准确」：那段注释在教人把刚撤掉的<b>安全边界加回去</b> ⇒ 文档即接口的漂移。</p>
+  </div>
+  <div class="card">
+    <h4><span class="dot d-warn"></span>③ 覆盖缺口：154/245 零处理</h4>
+    <p style="margin:0 0 6px">211 走 docker 路径有三处注入；154/245 走 <code>deploy-seamless.sh</code> ⇒ 该脚本<b>零</b>站点域处理 ⇒ 部署后入口 503 而无人知晓。</p>
+    <p style="margin:0" class="muted">修法：<b>检查 ＋ 告警 ＋ 手工命令</b>；绝不猜值、绝不覆盖运维声明（不照抄 IR 那段会删旧行的 <code>sed</code> 形态）。</p>
+  </div>
+  <div class="card">
+    <h4><span class="dot d-warn"></span>④ 可见性：只有用户点菜单才知道</h4>
+    <p style="margin:0 0 6px">未声明时行为正确（503 fail-closed），但<b>启动时零提示</b> ⇒ 升级既有部署的用户点菜单才发现入口坏了。</p>
+    <p style="margin:0" class="muted">修法：<code>cmd/gateway/main.go</code> 启动期 <code>slog.Warn</code> ⇒ 失败可见性从「用户点菜单时」提前到「启动时」。</p>
+  </div>
+</div>
+
+<h2>③ 新形态：声明制 ＋ 同源落地面 ＋ 信任不对称</h2>
+<div class="flow">
+  <div class="step"><b>浏览器</b><small>点菜单「FreeLLM 免费模型」<br>→ 同源 <code>/api/auth/app-entry</code></small></div>
+  <div class="step"><b>网关</b><small>验登录态 → 签<b>受众限定</b>短时票据<br>（aud=freellmapi-api）</small></div>
+  <div class="step"><b>302 落点</b><small>运行期解析 <code>https://freellm.&lt;你的域&gt;</code><br>★ 编译期产物里 0 处域名</small></div>
+  <div class="step"><b>兄弟服务</b><small>用共享密钥验票 → 落本地会话<br><code>flm_session</code></small></div>
+</div>
+
+<div class="grid g2">
+  <div class="card">
+    <h4><span class="dot d-info"></span>优先级：cookie 域 vs 重定向目标</h4>
+    <table class="prio">
+      <tr><th></th><th>cookie 域</th><th>重定向目标（带票据）</th></tr>
+      <tr><td>① 显式 env</td><td><code>LLM_GATEWAY_COOKIE_DOMAIN</code></td><td><code>FREELLMAPI_PUBLIC_URL</code></td></tr>
+      <tr><td>② 声明站点域</td><td><code>LLM_GATEWAY_SITE_DOMAIN</code></td><td><code>LLM_GATEWAY_SITE_DOMAIN</code></td></tr>
+      <tr><td>③ 请求 Host 推导</td><td><span class="pill p-ok">允许</span> 注册域</td><td><span class="pill p-bad">禁止</span> Host 客户端可控</td></tr>
+      <tr><td>④ 空</td><td>host-only</td><td><span class="pill p-bad">503</span> fail-closed</td></tr>
+    </table>
+    <p class="muted" style="margin:10px 0 0;font-size:12.6px">理由：cookie 的 domain-match 由浏览器强制，猜错最多「发不出去」；而带票据的 Location 猜错＝<b>把凭据送到第三方域</b>。</p>
+  </div>
+  <div class="card">
+    <h4><span class="dot d-info"></span>两处声明方式怎么选</h4>
+    <ul style="margin:0">
+      <li>兄弟服务与网关<b>同注册域</b> ⇒ 用 <code>LLM_GATEWAY_SITE_DOMAIN</code><br><span class="muted">一个值同时定 cookie 域与落点 ⇒ 两处不会各自漂移</span></li>
+      <li>兄弟服务在<b>别的域</b> ⇒ 用 <code>FREELLMAPI_PUBLIC_URL</code><br><span class="muted">显式指向它；cookie 域仍按请求 Host 的注册域推导</span></li>
+    </ul>
+    <h4 style="margin-top:16px"><span class="dot d-info"></span>换域后要做什么</h4>
+    <p style="margin:0">只改一处 env ＋ 重启。<b>零前端重编译</b>；菜单、落点、cookie 域自动跟随。</p>
+  </div>
+</div>
+
+<h2>④ 三环境实测事实与部署结论</h2>
+<div class="grid g3">
+  <div class="card">
+    <h4><span class="dot d-ok"></span>211（itestu.cn）</h4>
+    <ul style="margin:0">
+      <li>网关域 <code>llm.itestu.cn</code></li>
+      <li>兄弟服务：<b>有</b>（<code>freellm.itestu.cn</code> → 127.0.0.1:3001）</li>
+      <li>声明：<code>LLM_GATEWAY_SITE_DOMAIN=itestu.cn</code>（已有）</li>
+      <li>落点 ⇒ <code>https://freellm.itestu.cn</code></li>
+    </ul>
+  </div>
+  <div class="card">
+    <h4><span class="dot d-ok"></span>245（预发布）</h4>
+    <ul style="margin:0">
+      <li>网关 vhost：<code>llm.itestu.cn</code> + <code>llm.kxpms.cn</code></li>
+      <li>兄弟服务：<b>有</b>（upstream 100.106.67.198:8000，实测 302）</li>
+      <li>声明：<code>LLM_GATEWAY_SITE_DOMAIN=itestu.cn</code>（本轮新增，带备份）</li>
+      <li>落点 ⇒ <code>https://freellm.itestu.cn</code></li>
+    </ul>
+  </div>
+  <div class="card">
+    <h4><span class="dot d-warn"></span>154（生产）</h4>
+    <ul style="margin:0">
+      <li>网关域 <code>llm.kxpms.cn</code>（注册域 kxpms.cn）</li>
+      <li>兄弟服务：<b>没有</b>（无 vhost、无 3001）</li>
+      <li>声明：<code>FREELLMAPI_PUBLIC_URL=https://freellm.itestu.cn</code>（本轮新增，带备份）</li>
+      <li>★ 若按注册域盲注 <code>kxpms.cn</code> ⇒ 落点会指向<b>另一个部署的域</b> ⇒ 票据外泄风险</li>
+    </ul>
+  </div>
+</div>
+
+<h2>⑤ 改动文件与关键行为</h2>
+<table>
+  <thead><tr><th style="width:26%">文件</th><th style="width:18%">行为变化</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td><code>admin/site_domain.go</code></td><td><span class="pill p-ok">新增校验</span></td><td>新增 <code>normalizeSiblingBaseURL</code>：只接受 http/https ＋ 合法 host；订正头注释的「三层优先级」</td></tr>
+    <tr><td><code>admin/app_token.go</code></td><td><span class="pill p-info">常量导出</span></td><td>新增 <code>admin.EnvFreellmPublicURL</code>（与 <code>appAudiences</code> 表共用真源）；订正 <code>appLandingURL</code> 注释</td></tr>
+    <tr><td><code>cmd/gateway/main.go</code></td><td><span class="pill p-warn">启动告警</span></td><td>两处变量都未声明 ⇒ <code>slog.Warn</code>（含变量名与「入口将 503」）</td></tr>
+    <tr><td><code>scripts/deploy-seamless.sh</code></td><td><span class="pill p-warn">检查告警</span></td><td>154/245 路径检查 env 是否已声明；未声明则告警并给手工命令；<b>不猜值、不覆盖</b></td></tr>
+    <tr><td><code>admin/site_domain_test.go</code></td><td><span class="pill p-ok">负控</span></td><td><code>TestSiblingServiceURL_RejectsMalformedEnv</code>：7 种非法形态 × 2 个方向</td></tr>
+    <tr><td><code>admin/app_entry_test.go</code></td><td><span class="pill p-ok">负控</span></td><td><code>TestHandleAppEntry_MalformedExplicitURLIsRejected</code>：503 ＋ 无 Location ＋ 不回显</td></tr>
+    <tr><td><code>scripts/deploy-seamless-site_domain_test.sh</code></td><td><span class="pill p-ok">新门</span></td><td>4 条；含「检测到 sed 改写 ⇒ 判红」的负控（<b>变异自证已做</b>）</td></tr>
+    <tr><td><code>envs.samples/01-gateway-core.env.sample</code></td><td><span class="pill p-info">文档</span></td><td>补值校验、未配置行为、两种声明方式的选择</td></tr>
+    <tr><td><code>README.md</code></td><td><span class="pill p-info">文档</span></td><td>§ Configuration 补值校验 / 未配置行为 / 选型表 / 两条部署路径差异</td></tr>
+    <tr><td><code>AGENTS.md</code> ＋ 归档档 ＋ manifest</td><td><span class="pill p-info">台账</span></td><td>台账块 L340（第 211 轮）；归档最旧块 L299；行锚漂移自钉 3175⇒3184 / 8136⇒8145</td></tr>
+  </tbody>
+</table>
+
+<h2>⑥ 测试命令与结果</h2>
+<div class="grid g2">
+  <div class="card">
+    <h4><span class="dot d-ok"></span>我本轮实际跑过的命令</h4>
+    <pre><code>go build ./...                              → EXIT=0
+go vet ./admin/ ./cmd/gateway/              → EXIT=0
+go test ./admin/ -count=1                   → ok 164.959s（整包）
+go test ./admin/ -run "TestSiblingServiceURL|...Domain|..." → 8 组全绿
+go test ./admin/ -run "TestHandleAppEntry"  → 11 条全绿
+bash scripts/deploy-seamless-site_domain_test.sh → 通过 4 / 失败 0
+  变异自证：注入 sed 覆盖形态 → 当场红（3 过/1 红）→ 还原 → 复绿
+bash -n scripts/deploy-seamless.sh          → EXIT=0
+npx vitest run src/config/                  → 12 文件 / 202 passed
+go test ./scripts/ursmcheck/ -run 'TestAgentsMd|TestArchive|...'
+                                             → ok 18.944s（归档后 28.141s）</code></pre>
+  </div>
+  <div class="card">
+    <h4><span class="dot d-info"></span>门族读数要点</h4>
+    <ul style="margin:0">
+      <li>台账门曾红 <b>5 条</b>：本轮给 <code>main.go</code> 加 9 行 ⇒ 行锚后移 ⇒ <b>自造漂移</b> ⇒ 机械重钉后复绿</li>
+      <li>归档工具<b>强制</b>「声明先于归档到达远端」⇒ 本轮按纪律分两笔提交</li>
+      <li>体积：合并上游 L339 后 507,762B ＋ 本块 ⇒ 超上限 1,755B ⇒ 归档 L299 ⇒ 500,023B</li>
+      <li>远端对拍：<code>git ls-remote</code> 与 <code>git rev-parse HEAD</code> 同值</li>
+    </ul>
+  </div>
+</div>
+
+<h2>⑦ 部署与真机验收</h2>
+<div id="deploy-section">
+  <div class="grid g2">
+    <div class="card">
+      <h4><span class="dot d-ok"></span>211 · 蓝绿切换（已完成）</h4>
+      <table>
+        <tr><td>部署形态</td><td>标准脚本 <code>scripts/deploy-211.sh</code>，从<b>干净 worktree</b> <code>/tmp/llmgw-deploy-audit</code> 发起（★ 避免把他车道在途 WIP 打包上线 ★）</td></tr>
+        <tr><td>在役版本</td><td><code>2.6.20-0cca8e90-20261205-211</code>（build_seq 3411）</td></tr>
+        <tr><td>蓝绿</td><td>活跃 a(8781) → 候选 b(8783) ⇒ <b>切流到 8783</b>；旧槽 a 已停（保留供 <code>--rollback a</code>）</td></tr>
+        <tr><td>部署内建验收</td><td>readyz OK（database+redis connected）／ 公网版本身份 OK（★ 第 2 次探到 ★）／ 公网入口 200 ／ 登录冒烟 OK（★ 连登 6 次无 429 ★）</td></tr>
+        <tr><td>app-entry</td><td><span class="pill p-ok">302</span> → <code>https://freellm.itestu.cn/sso?token=…</code></td></tr>
+        <tr><td>三态</td><td>未认证 401 ／ 未知 app（带 token）404 ／ 未知 app（未认证）401（★ 鉴权中间件优先 ★）</td></tr>
+        <tr><td>运行态 env</td><td><code>LLM_GATEWAY_SITE_DOMAIN=itestu.cn</code> ＋ <code>FREELLMAPI_PUBLIC_URL=https://freellm.itestu.cn</code></td></tr>
+        <tr><td>Maestro 探针 D</td><td><span class="pill p-ok">rc=0 / FAILED=0 / WARNED=0</span>（★ 桌面视口 → 连点两次分组头 → 点「FreeLLM 免费模型」→ <code>FreeLLMAPI</code> 页面渲染 ★）</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <h4><span class="dot d-ok"></span>245 预发布 · 154 生产（已上线）</h4>
+      <table>
+        <tr><td>245 版本</td><td><code>2.6.20-8b69d5ef-20261204-3232</code>（seq 3232）· handoff 完成 · 8782</td></tr>
+        <tr><td>154 版本</td><td><code>2.6.20-8b69d5ef-20261204-3233</code>（seq 3233）· handoff 完成 · 8782</td></tr>
+        <tr><td>部署内建验收</td><td>两台均：healthz+readyz OK ／ nginx 身份仲裁通过 ／ DB 就绪 ／ admin 口令同步后登录 200 ／ 凭据解密冒烟 <b>48 条全过、failed=0</b> ／ 旧实例 graceful drain 保留可回滚</td></tr>
+        <tr><td>声明落位</td><td>245：SSOT <code>/etc/llm-gateway-go/env</code> ⇒ <b>已同步到运行时副本</b>（<code>.env</code> 计数 1）｜154：<code>/etc/llm-gateway-go/env</code>（其运行时文件即 SSOT）</td></tr>
+        <tr><td>启动告警</td><td>两台<b>均无</b>「未配置」告警 ⇒ 声明已被进程读到</td></tr>
+        <tr><td>app-entry</td><td><span class="pill p-bad">503</span> ／ 登录态下 <span class="pill p-ok">未知 app ⇒ 404</span> ⇒ <b>路由与鉴权正常、★ 缺的是签票所需的共享密钥</b></td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <h4><span class="dot d-info"></span>本轮撞到并修掉的第 5 项：声明写错文件 ⇒ 每次部署被抹掉</h4>
+    <p style="margin:0">声明写进 245 的<b>运行时副本</b> <code>/opt/llm-gateway-go/.env</code>（01:15）⇒ 并发车道的一次 245 部署（01:16）⇒ <b>声明消失、计数归零</b>。根因：<code>deploy-seamless.sh</code> 的 <code>[0/9] 配置 SSOT 同步</code> 段用 SSOT <code>/etc/llm-gateway-go/env</code> <b>整文件覆盖</b>运行时副本。⇒ 修法：检查块同时查两个文件、告警指向 SSOT；新门加两条断言（★ 变异自证：改回指向副本 ⇒ 门当场红 5 过/1 红 ⇒ 还原复绿 ★）；README 与 env sample 补「写在哪」。<b>154 恰好不受影响</b>——它的运行时文件就是 SSOT ⇒ <b>同一份声明在两个环境命运完全不同</b>。</p>
+  </div>
+</div>
+
+<h2>⑧ 遗留风险与未验项</h2>
+<div class="grid g2">
+  <div class="card">
+    <h4><span class="dot d-warn"></span>遗留风险</h4>
+    <ul style="margin:0">
+      <li><b>154 的声明是过渡形态</b>：<code>FREELLMAPI_PUBLIC_URL</code> 指向 itestu 那台 FreeLLM；哪天 154 自建兄弟服务，应改用站点域声明</li>
+      <li><b>部署检查只告警不阻断</b>：未声明时部署仍成功 ⇒ 入口 503 是运行期行为（刻意：不因可选入口拦住上线）</li>
+      <li><b>并发车道持续推进</b>：台账号 L340 四口径核过但仍可能撞；下一轮需重新核号</li>
+      <li><b>245 的兄弟服务在另一台机器</b>（100.106.67.198:8000）：只验了可达与落点，换票闭环需部署后实测</li>
+      <li>仓内既有未格式化文件属上游债（有豁免表），本轮<b>未批量格式化</b>以免波及并发车道</li>
+    </ul>
+  </div>
+  <div class="card">
+  <div class="card">
+    <h4><span class="dot d-bad"></span>阻断性遗留：154/245 缺共享身份密钥</h4>
+    <ul style="margin:0">
+      <li><b>事实</b>：154/245 的 env 里 <code>IDENTITY_SHARED_SECRET</code> <b>从未配置</b>（211 容器里有）⇒ 网关<b>签不出票据</b> ⇒ app-entry 返回 <b>503</b>（fail-closed，行为正确）</li>
+      <li><b>连带</b>：245 的兄弟服务 vhost <b>没有 <code>auth_request</code></b> ⇒ 该环境的「cookie 反查」通道也不存在 ⇒ <b>两台环境的免登链路本就从未建立</b></li>
+      <li><b>我未擅自复制密钥</b>：把 211 的身份密钥复制到 154 生产机属扩大密钥作用域；且 245 的兄弟服务在第三方机器（100.106.67.198:8000），<b>对端是否同把密钥无法从本仓验证</b> ⇒ 登记为<b>待 owner 裁决</b></li>
+      <li><b>另一条</b>：154/245 的 env 口令与 users 表口令在并发部署下<b>反复失配</b> ⇒ 登录间歇性 401（部署脚本 sync-admin 当场验证 200）</li>
+      <li><b>功能对比</b>：旧版在这两台是「跳到 itestu 兄弟站、但要重新登录」；新版是「503 + 启动告警提示未配置」⇒ <b>新版更诚实</b>（明确告诉运维缺配置），但<b>用户可见的功能确实未恢复</b></li>
+    </ul>
+  </div>
+  <div class="card">
+    <h4><span class="dot d-bad"></span>明确未验</h4>
+    <ul style="margin:0">
+      <li><b>「换域后自动跟随」的端到端</b>：代码路径与两环境读数已证；但在<b>另一个真实域</b>上完整跑一遍（DNS ＋ 证书 ＋ 兄弟服务）本轮未做</li>
+      <li><b><code>freellm.kxpms.cn</code></b> 有 DNS 解析（198.18.3.44）但<b>不是</b>本部署的兄弟服务 ⇒ 未在该域做端到端验证</li>
+      <li>旧编译产物里的 <code>itestu.cn</code> 是否还在历史浏览器缓存中 ⇒ 未验</li>
+    </ul>
+  </div>
+</div>
+
+<footer>
+  生成于 llm-gateway-go 工作区 ｜ 台账块 L340（第 211 轮）｜ 本页所有数字均为该轮实测读数，标注「未验」者即确实未验。
+</footer>
+
+</div>
+</body>
+</html>
