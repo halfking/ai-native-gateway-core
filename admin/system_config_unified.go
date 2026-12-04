@@ -55,7 +55,7 @@ type AuthConfigSection struct {
 
 // registerSystemConfigUnifiedRoutes installs the unified system config endpoint.
 func (h *Handler) registerSystemConfigUnifiedRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/admin/system-config-unified", h.admin(h.handleSystemConfigUnified))
+	mux.HandleFunc("/api/admin/system-config-unified", h.superAdmin(h.handleSystemConfigUnified))
 }
 
 // handleSystemConfigUnified returns the unified system configuration view.
