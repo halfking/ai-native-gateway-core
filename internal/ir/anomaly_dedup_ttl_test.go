@@ -10,6 +10,7 @@ package ir
 import (
 	"fmt"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -48,57 +49,61 @@ func TestReportAnomaly_DedupHardCapBoundsStorm(t *testing.T) {
 }
 
 func TestReportAnomaly_DedupTTLExpires(t *testing.T) {
-	withDedupTTL(t, 20*time.Millisecond, 4096)
-	prev := SetAnomalyReporter(func(AnomalyEvent) {})
-	defer SetAnomalyReporter(prev)
+	// Run both sides of the TTL boundary on a test clock so scheduling delays
+	// cannot turn an in-window repeat into an expired event.
+	synctest.Test(t, func(t *testing.T) {
+		withDedupTTL(t, 20*time.Millisecond, 4096)
+		prev := SetAnomalyReporter(func(AnomalyEvent) {})
+		defer SetAnomalyReporter(prev)
 
-	ev := AnomalyEvent{
-		RequestID:         "req-ttl-1",
-		AnomalyType:       AnomalyProtocolLoss,
-		Severity:          SeverityMedium,
-		FieldPath:         "messages[*].tool_use.input",
-		SourceProtocol:    ProtocolOpenAIChat,
-		TargetProtocol:    ProtocolAnthropicMessages,
-		Reason:            "loss",
-		RawValueTruncated: true,
-	}
+		ev := AnomalyEvent{
+			RequestID:         "req-ttl-1",
+			AnomalyType:       AnomalyProtocolLoss,
+			Severity:          SeverityMedium,
+			FieldPath:         "messages[*].tool_use.input",
+			SourceProtocol:    ProtocolOpenAIChat,
+			TargetProtocol:    ProtocolAnthropicMessages,
+			Reason:            "loss",
+			RawValueTruncated: true,
+		}
 
-	count := 0
-	capture := func() {
-		SetAnomalyReporter(func(AnomalyEvent) { count++ })
-	}
+		count := 0
+		capture := func() {
+			SetAnomalyReporter(func(AnomalyEvent) { count++ })
+		}
 
-	capture()
-	if !ReportAnomaly(ev) {
-		t.Fatal("first report must be accepted")
-	}
-	if !ReportAnomaly(ev) {
-		t.Fatal("dedup suppressed event still returns true (recorded)")
-	}
-	if count != 1 {
-		t.Fatalf("reports = %d, want 1 (TTL 窗口内同 key 抑制)", count)
-	}
+		capture()
+		if !ReportAnomaly(ev) {
+			t.Fatal("first report must be accepted")
+		}
+		if !ReportAnomaly(ev) {
+			t.Fatal("dedup suppressed event still returns true (recorded)")
+		}
+		if count != 1 {
+			t.Fatalf("reports = %d, want 1 (TTL 窗口内同 key 抑制)", count)
+		}
 
-	// TTL 过期后同 key 可再报（本次上报同时刷新时间戳）。
-	time.Sleep(30 * time.Millisecond)
-	if !ReportAnomaly(ev) {
-		t.Fatal("post-TTL report must be accepted")
-	}
-	if count != 2 {
-		t.Fatalf("reports after TTL expiry = %d, want 2 (修复前永不过期 = 1)", count)
-	}
+		// TTL 过期后同 key 可再报（本次上报同时刷新时间戳）。
+		time.Sleep(30 * time.Millisecond)
+		if !ReportAnomaly(ev) {
+			t.Fatal("post-TTL report must be accepted")
+		}
+		if count != 2 {
+			t.Fatalf("reports after TTL expiry = %d, want 2 (修复前永不过期 = 1)", count)
+		}
 
-	// 窗口内重复继续抑制（时间戳已刷新）。
-	if !ReportAnomaly(ev) {
-		t.Fatal("in-TTL report must be accepted (and suppressed)")
-	}
-	time.Sleep(5 * time.Millisecond)
-	if !ReportAnomaly(ev) {
-		t.Fatal("in-TTL report must be accepted (and suppressed)")
-	}
-	if count != 2 {
-		t.Fatalf("reports after in-TTL repeats = %d, want 2 (时间戳被刷新，窗口内抑制)", count)
-	}
+		// 窗口内重复继续抑制（时间戳已刷新）。
+		if !ReportAnomaly(ev) {
+			t.Fatal("in-TTL report must be accepted (and suppressed)")
+		}
+		time.Sleep(5 * time.Millisecond)
+		if !ReportAnomaly(ev) {
+			t.Fatal("in-TTL report must be accepted (and suppressed)")
+		}
+		if count != 2 {
+			t.Fatalf("reports after in-TTL repeats = %d, want 2 (时间戳被刷新，窗口内抑制)", count)
+		}
+	})
 }
 
 func TestReportAnomaly_DedupSweepBoundsMap(t *testing.T) {
