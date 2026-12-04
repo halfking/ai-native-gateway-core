@@ -94,13 +94,23 @@ func (s *MetadataStore) SessionTags(ctx context.Context, tenantID, sessionID str
 	//   那个接口被测试替身实现了，加方法会让所有替身一起改（本次改动不该
 	//   扩大那个面）。一条聚合查询同样是一次往返。
 	var raw []byte
+	// ★ 2026-12-05 修正（211 生产实测）：`'[]'::jsonb` ⇒ `'[]'::json`。
+	//
+	//	json_agg(...) 的返回类型是 **json**，不是 jsonb。
+	//	而 COALESCE 的公共类型解析取了 json ⇒ 兜底字面量必须是 json；
+	//	写成 jsonb 时 PG 会尝试 jsonb → json 的**赋值转换**（PG 不隐式做）⇒
+	//	**整条查询每次都失败**：
+	//	    ERROR: COALESCE could not convert type jsonb to json at character 219
+	//	⇒ 会话标签在生产上一直是「读不到」的（错误被上层吞成空标签，
+	//	  表现为功能静默失效，而不是报错）。
+	//	⇒ 真库对拍（211，2026-12-05）：改前 ERROR / 改后正常返回 []。
 	if err := s.pool.QueryRow(ctx, `
 		SELECT COALESCE(json_agg(json_build_object(
 		       'key', tag_key,
 		       'value', tag_value,
 		       'source', tag_source,
 		       'confidence', COALESCE(confidence, 0)
-		     ) ORDER BY tag_key, tag_value), '[]'::jsonb)
+		     ) ORDER BY tag_key, tag_value), '[]'::json)
 		  FROM public.session_tags
 		 WHERE tenant_id = $1 AND gw_session_id = $2
 	`, tenantID, sessionID).Scan(&raw); err != nil {
