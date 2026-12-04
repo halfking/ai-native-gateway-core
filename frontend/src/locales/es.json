@@ -1,0 +1,51 @@
+{
+  "windowQuota": {
+    "title": "Gestión de cuota de ventana",
+    "description": "Configure los límites de cuota de ventana de tiempo para inquilinos. Las cuotas de ventana se utilizan para controlar el uso durante períodos específicos.",
+    "tenantId": "ID del inquilino",
+    "quotas": "Lista de cuotas",
+    "noQuotas": "No hay cuotas configuradas actualmente. Por favor, agregue una nueva cuota de ventana.",
+    "window": "Tipo de ventana",
+    "limitCredits": "Límite de cuota (tokens)",
+   "overagePolicy": "Política de exceso",
+  "fiveHour": "Ventana de 5 horas",
+   "weekly": "Ventana semanal",
+    "monthly": "Ventanamensual",
+   "warn": "Solo advertencia",
+    "block": "Bloquear solicitudes",
+    "bill": "Facturar exceso",
+    "addQuota": "Agregarcuota de ventana",
+    "addFirstQuota": "Agregar primeracuota",
+    "remove": "Eliminar cuota",
+  "preview": "Vista previa en tiempo real",
+    "usedTokens": "Usado",
+  "remainingTokens":"Cuota restante",
+    "limitTokens":"Límite",
+    "confirmRemoveTitle": "Confirmar eliminación de cuota",
+    "confirmRemoveMessage": "¿Está seguro de que desea eliminar la cuotade la ventana{{window}}? Esta acción no se puede deshacer."
+  },
+  "quotaChart": {
+   "title": "Tendencia de uso de cuota",
+  "description": "Visualización en tiempo real del uso y las tendencias dela cuota de ventana",
+  "range": {
+"24h": "Últimas 24 horas",
+    "7d": "Últimos 7 días",
+    "30d": "Últimos 30 días"
+  },
+    "current": "Uso actual",
+   "average": "Uso promedio"
+  },
+  "common": {
+   "save":"Guardar",
+   "saving": "Guardando...",
+    "reset": "Restablecer",
+   "cancel": "Cancelar",
+    "confirm": "Confirmar",
+    "error": "Error",
+   "success":"Éxito",
+    "saveSuccess": "Guardado exitosamente",
+    "validationErrors": "Errores de validación:",
+   "loading": "Cargando...",
+   "noData": "Sin datos"
+  }
+}
