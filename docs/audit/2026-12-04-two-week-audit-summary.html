@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>两周审计轮总结 · 2026-12-04</title>
+<style>
+  :root{
+    --bg:#0f1218; --panel:#171b24; --panel2:#1d222d; --line:#2a3140;
+    --ink:#e6e9ef; --dim:#98a2b3; --faint:#6b7484;
+    --ok:#3fb950; --warn:#d29922; --bad:#f85149; --info:#58a6ff; --acc:#a371f7;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:32px 24px 64px}
+  h1{font-size:26px;margin:0 0 6px;letter-spacing:-.01em}
+  h2{font-size:17px;margin:36px 0 14px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+  h3{font-size:14px;margin:20px 0 8px;color:var(--dim);font-weight:600}
+  .sub{color:var(--dim);font-size:13px;margin-bottom:24px}
+  code,.mono{font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
+  code{background:#232a36;padding:1px 5px;border-radius:4px;color:#c9d4e5}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:8px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .card .k{color:var(--dim);font-size:12px;margin-bottom:6px}
+  .card .v{font-size:24px;font-weight:650;letter-spacing:-.02em}
+  .card .n{color:var(--faint);font-size:11.5px;margin-top:4px}
+  .ok{color:var(--ok)} .warn{color:var(--warn)} .bad{color:var(--bad)} .info{color:var(--info)}
+  table{width:100%;border-collapse:collapse;background:var(--panel);
+    border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:13px}
+  th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:var(--panel2);color:var(--dim);font-weight:600;font-size:12px;white-space:nowrap}
+  tr:last-child td{border-bottom:none}
+  .tag{display:inline-block;padding:1px 7px;border-radius:20px;font-size:11px;font-weight:600;white-space:nowrap}
+  .t-ok{background:rgba(63,185,80,.14);color:var(--ok)}
+  .t-warn{background:rgba(210,153,34,.14);color:var(--warn)}
+  .t-bad{background:rgba(248,81,73,.14);color:var(--bad)}
+  .t-info{background:rgba(88,166,255,.14);color:var(--info)}
+  .t-mute{background:rgba(152,162,179,.12);color:var(--dim)}
+  .flow{display:flex;align-items:stretch;gap:0;flex-wrap:wrap;margin:6px 0 4px}
+  .step{flex:1 1 150px;background:var(--panel);border:1px solid var(--line);
+    padding:12px 14px;position:relative}
+  .step:first-child{border-radius:10px 0 0 10px}
+  .step:last-child{border-radius:0 10px 10px 0}
+  .step + .step{border-left:none}
+  .step .num{color:var(--faint);font-size:11px;font-weight:700}
+  .step .ttl{font-weight:600;margin:3px 0 4px;font-size:13px}
+  .step .dsc{color:var(--dim);font-size:11.5px;line-height:1.5}
+  .bar{height:9px;border-radius:5px;background:#232a36;overflow:hidden;display:flex;margin:6px 0}
+  .bar i{display:block;height:100%}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--dim);margin-top:6px}
+  .legend span::before{content:"";display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
+  .lg1::before{background:var(--ok)} .lg2::before{background:var(--warn)} .lg3::before{background:var(--bad)}
+  .note{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--info);
+    border-radius:8px;padding:12px 14px;margin:10px 0;font-size:13px}
+  .note.warn{border-left-color:var(--warn)}
+  .note.bad{border-left-color:var(--bad)}
+  .note.ok{border-left-color:var(--ok)}
+  .note b{color:var(--ink)}
+  .kv{color:var(--dim)}
+  ul{margin:6px 0;padding-left:20px}
+  li{margin:3px 0}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:820px){.grid2{grid-template-columns:1fr}.step{border-radius:10px!important;border-left:1px solid var(--line)!important;margin-bottom:8px}}
+  .foot{color:var(--faint);font-size:12px;margin-top:40px;padding-top:14px;border-top:1px solid var(--line)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>两周审计轮总结</h1>
+  <div class="sub">2026-12-04 · 仓库 <span class="mono">llm-gateway-go</span> · 本轮 3 笔提交 + 2 个工作树回收</div>
+
+  <div class="cards">
+    <div class="card">
+      <div class="k">主分支真红门（发现）</div>
+      <div class="v bad">1</div>
+      <div class="n">deploy_211_teardown_order：103/1 → 133/0</div>
+    </div>
+    <div class="card">
+      <div class="k">文档断链（修复）</div>
+      <div class="v warn">5</div>
+      <div class="n">另 11 处「从未提交进仓」引用已标注</div>
+    </div>
+    <div class="card">
+      <div class="k">失实陈述（订正）</div>
+      <div class="v warn">3</div>
+      <div class="n">「FF 69 笔」实为真合并 142 笔</div>
+    </div>
+    <div class="card">
+      <div class="k">审核目标基数（订正）</div>
+      <div class="v warn">5</div>
+      <div class="n">2,452→2,469 等，全部附复算命令</div>
+    </div>
+    <div class="card">
+      <div class="k">工作树（回收）</div>
+      <div class="v ok">2</div>
+      <div class="n">另 2 个跨仓在途，不代删</div>
+    </div>
+    <div class="card">
+      <div class="k">构建 / 部署门</div>
+      <div class="v ok">全绿</div>
+      <div class="n">build EXIT=0 · 139/0 · 31/0 · 133/0</div>
+    </div>
+  </div>
+
+  <h2>一、结论与根因</h2>
+
+  <div class="note bad">
+    <b>发现 1 · 主分支有一条真红门，根因是「锚到文件名」而非「锚到调用串」。</b>
+    <ul>
+      <li>现象：<code>tests/deploy_211_teardown_order_test.sh</code> 报
+        <code>行 765: [[: 4278\n4405: 表达式中有算术语法错误</code></li>
+      <li>根因：该断言用 <code>grep -nF 'scripts/ops/check-reconciliation-v2.py'</code> 取行号。
+        并行车道 <code>27d2c38e4</code>（admin 密码同步腿）新增的<b>注释行</b>里也含这个文件名
+        ⇒ 取到两行 ⇒ <code>v2_line</code> 变成 <code>"4278\n4405"</code> ⇒ bash 算术比较直接语法错。</li>
+      <li>同文件的兄弟变量 <code>verify_line</code> 有 <code>sed -n '1p'</code>，
+        <code>watermark_line</code>／<code>v2_line</code> <b>没有</b>。</li>
+      <li>修法（取自 <code>s5</code> 分支）：锚到<b>完整调用串</b>
+        <code>python3 "$DD_REPO_ROOT/scripts/ops/..."</code> ⇒ 注释行不再命中
+        ——不是靠「取第一条」掩盖多命中。</li>
+      <li>读数：合入前 <b>103 通过 / 1 失败</b> → 合入后 <b>133 通过 / 0 失败</b>。</li>
+    </ul>
+  </div>
+
+  <div class="note warn">
+    <b>发现 2 · 管理台展示了一个网关不读的变量，且默认端口写错。</b>
+    <ul>
+      <li><code>admin/system_config_unified.go</code> 原展示 <code>LLM_GATEWAY_PORT</code>（默认写死 <code>"8080"</code>）。</li>
+      <li>实测全仓<b>唯一读点就是这个展示本身</b>；<code>config/config.go#Listen</code> 的事实源是
+        <code>LLM_GATEWAY_LISTEN</code>（默认 <code>:8781</code>），
+        <code>admin/env_vars.go</code> 变量目录登记的也是它。</li>
+      <li>⇒ 运维在管理台看到的端口（8080）与网关真实监听端口（8781）<b>不一致</b>。</li>
+      <li>已改为展示 <code>LLM_GATEWAY_LISTEN</code>、默认 <code>:8781</code>。</li>
+    </ul>
+  </div>
+
+  <div class="note warn">
+    <b>发现 3 · 新入库的 12 份 handoff/audit 档有 5 条断链 + 3 处失实陈述。</b>
+    <ul>
+      <li><b>断链</b>：<code>HANDOFF_INDEX.md</code> 指向的 <code>DEPLOYMENT_PACKAGE.md</code>／
+        <code>DEPLOYMENT_READINESS.md</code> 已随 <code>8eb19b871</code> 移到 <code>docs/audit-archives/</code>；
+        <code>TEST_RESULTS_COMPREHENSIVE.md</code>／<code>CONTINUATION_SUMMARY.md</code>／<code>tasks/</code>
+        经 <code>git log --all --diff-filter=A</code> 证实<b>从未提交进仓</b> ⇒ 删链接、只留说明，<b>不伪造路径</b>。</li>
+      <li><b>失实</b>：<code>HANDOFF_2026-12-04.md</code> 称 refactor 分支「Fast-forward 更新 69 个提交、基线 <code>06890f3d84</code>」。
+        实测：合并形态是并行车道的<b>真合并提交</b> <code>ad7ce9a30</code>（<code>Merge: 8eb19b871 1ba691ebc</code>）；
+        <code>06890f3d84..origin/main</code> 实为 <b>142</b> 笔；<code>06890f3d84</code> 是分支尖端的<b>祖先</b>而非合并基线。</li>
+      <li>「分支已合并」这个<b>结论成立</b>，但成立的<b>执行者与形态都不是该文档所写</b>。</li>
+    </ul>
+  </div>
+
+  <div class="note warn">
+    <b>发现 4 · 本周审核目标文档自己的 5 个基数全部对不上。</b>
+    <div class="kv" style="margin-top:6px">按文档给的口径重算（窗口 11-20 03:02 → 12-04 03:02）：</div>
+    <table style="margin-top:8px">
+      <tr><th>项</th><th>文档原值</th><th>实测值</th><th>差</th></tr>
+      <tr><td>主分支两周提交</td><td>2,452</td><td class="ok">2,469</td><td class="bad">+17</td></tr>
+      <tr><td>文档类</td><td>848</td><td class="ok">851</td><td class="bad">+3</td></tr>
+      <tr><td>修复类</td><td>606</td><td class="ok">611</td><td class="bad">+5</td></tr>
+      <tr><td>合并类</td><td>466</td><td class="ok">463</td><td class="bad">−3</td></tr>
+      <tr><td>变动路径</td><td>4,625</td><td class="ok">4,654</td><td class="bad">+29</td></tr>
+      <tr><td>文档路径</td><td>746</td><td class="ok">748</td><td class="bad">+2</td></tr>
+    </table>
+    <div class="kv" style="margin-top:8px">已按实测改写，并补上<b>可复算命令</b>与口径说明（合并按父提交数 &gt;1 计）。
+      <b>只给结论不给口径 ⇒ 下一轮无法复核。</b></div>
+  </div>
+
+  <div class="note ok">
+    <b>去重 · 并行车道已独立修掉的三条门，本轮不重复改。</b>
+    <ul>
+      <li>admin-routes 快照漂移（826 vs 825）、中间件锚 −4 位移、env 增量登记 2 条 ——
+        并行车道在 <code>44737ea7b</code> 前已自行收口，且其重钉区间
+        <code>[8589,8609]</code>（起于 <code>NewBuilder()</code>）比本轮测得的
+        <code>[8590,8609]</code> 更贴合该门文档里写明的口径 ⇒ <b>保留对方版本，本轮改动作废</b>。</li>
+      <li>★ 这条本身是本轮的一个方法论收获：<b>共享工作树下「我也修了」和「对方修得更好」必须对拍后再决定留谁</b>，
+        否则会把对方更正确的版本覆盖回退。</li>
+    </ul>
+  </div>
+
+  <h2>二、分支判定</h2>
+  <table>
+    <tr><th>分支</th><th>状态</th><th>裁决</th><th>依据</th></tr>
+    <tr>
+      <td class="mono">refactor/split-gateway-main</td>
+      <td>39 笔未合（当时）</td>
+      <td><span class="tag t-ok">已由并行车道合入</span><br><span class="kv">本轮不重复合</span></td>
+      <td><code>merge-base --is-ancestor 1ba691ebc origin/main</code> ＝ 0；实际合入点是
+        <code>ad7ce9a30</code>（<code>Merge: 8eb19b871 1ba691ebc</code>）</td>
+    </tr>
+    <tr>
+      <td class="mono">codex/s5-blue-green-cutover</td>
+      <td>5 笔未合、落后 61 笔、末次活动 06:13（&gt;1h 不活跃）</td>
+      <td><span class="tag t-ok">有用 ⇒ 已合入</span><br><span class="kv">1e74d6ab9</span></td>
+      <td>修掉主分支 1 条真红门（103/1 → 133/0）；另加 211 切流 TOCTOU 守卫、
+        公网版本探针去代理污染、deploy-doctor readiness 判据</td>
+    </tr>
+  </table>
+
+  <h3>s5 合入的四项实质内容</h3>
+  <div class="flow">
+    <div class="step">
+      <div class="num">01</div>
+      <div class="ttl">修红门</div>
+      <div class="dsc">断言锚改「完整调用串」，注释行不再误命中。<br><b>103/1 → 133/0</b></div>
+    </div>
+    <div class="step">
+      <div class="num">02</div>
+      <div class="ttl">切流 TOCTOU 守卫</div>
+      <div class="dsc">主分支 <code>dd_switch_upstream</code> 只做 nginx -t + reload，<b>切流瞬间不复验目标槽</b>。
+        分支加 <code>dd_slot_matches</code>（就绪＋版本身份）在改 upstream <b>前</b>、reload <b>前</b>各验一次</div>
+    </div>
+    <div class="step">
+      <div class="num">03</div>
+      <div class="ttl">探针去代理污染</div>
+      <div class="dsc">主分支 <code>dd_public_version</code> 用 <code>curl -k -fsSL</code>，未禁代理、未单独验 200。
+        分支在 211 上加 <code>--noproxy '*'</code> 与 <code>%{http_code}</code> 判定</div>
+    </div>
+    <div class="step">
+      <div class="num">04</div>
+      <div class="ttl">doctor 判据收紧</div>
+      <div class="dsc">退出码：0＝绑定正确且 /readyz 200；2＝脱节或未就绪；3＝取不到事实。
+        且不再被<b>已退出容器</b>遮挡在役槽</div>
+    </div>
+  </div>
+
+  <h2>三、工作树判定</h2>
+  <table>
+    <tr><th>工作树</th><th>判定</th><th>处置</th></tr>
+    <tr>
+      <td class="mono">/private/tmp/wt-precheck<br><span class="kv">9031e8637</span></td>
+      <td>零未提交 · HEAD 已并入 · 15.5h 无活跃 · 无进程持有</td>
+      <td><span class="tag t-ok">已回收</span></td>
+    </tr>
+    <tr>
+      <td class="mono">~/.codex/worktrees/llmgw-211-recovery<br><span class="kv">940ff99db</span></td>
+      <td>零未提交 · HEAD 已并入 · 7.8h 无活跃 · 无进程持有</td>
+      <td><span class="tag t-ok">已回收</span></td>
+    </tr>
+    <tr>
+      <td class="mono">$TMPDIR/tmp.I5E7qIi2nZ/base<br><span class="kv">属 llm-gateway-go-cursor 仓</span></td>
+      <td>HEAD 已并入且 0 领先，但工作区 <b>12,104 条「已删除」</b>（checkout 不完整）</td>
+      <td><span class="tag t-mute">不代删</span><br><span class="kv">另一仓的在途状态，留 owner 裁决</span></td>
+    </tr>
+    <tr>
+      <td class="mono">~/.codex/worktrees/geo211-toolkit-gates/vibe-coding<br><span class="kv">属 vibe-coding 仓</span></td>
+      <td>58 条未提交 · 17h 无活跃</td>
+      <td><span class="tag t-mute">不代删</span><br><span class="kv">另一仓的在途状态，留 owner 裁决</span></td>
+    </tr>
+  </table>
+
+  <div class="note">
+    <b>并发纪律 · 本轮在共享工作树里实际撞到并遵守的边界。</b>
+    <ul>
+      <li>另一车道在本轮期间<b>实时</b>编辑同一工作树（<code>domains/streaming/executors/*</code>、
+        <code>errorsx/*</code>，mtime 20:16–20:18）⇒ 本轮<b>只提交自己的文件</b>，
+        那 6 项在途改动<b>全程保持未暂存</b>，未进入任何一笔。</li>
+      <li><code>origin/main</code> 在本轮期间<b>两次推进</b>（<code>ac319f345</code> → <code>44737ea7b</code>）
+        ⇒ 每次重做基线对拍，不拿旧树读数充数。</li>
+    </ul>
+  </div>
+
+  <h2>四、改动文件与关键行为</h2>
+  <div class="grid2">
+    <div>
+      <h3>本轮自有笔 <span class="mono">17ccb69a9</span>（8 文件 / +66 −29）</h3>
+      <table>
+        <tr><th>文件</th><th>关键行为</th></tr>
+        <tr><td class="mono">admin/system_config_unified.go</td><td>server 分类展示 <code>LLM_GATEWAY_PORT</code>(8080) → <code>LLM_GATEWAY_LISTEN</code>(:8781)</td></tr>
+        <tr><td class="mono">envs.samples/01-gateway-core.env.sample</td><td>把另一车道新登记行的注释改成如实说明「网关不读、设它不改端口」</td></tr>
+        <tr><td class="mono">docs/handoff/HANDOFF_INDEX.md</td><td>5 条断链：2 条改实测路径、3 条删链接只留说明</td></tr>
+        <tr><td class="mono">docs/handoff/HANDOFF_2026-12-04.md</td><td>「FF 69 笔 / 基线 06890f3d84」三处按实测订正</td></tr>
+        <tr><td class="mono">docs/handoff/{FINAL_STATUS,HANDOFF_CONTINUATION_COMPLETE}.md<br>docs/audit-archives/{DEPLOYMENT_PACKAGE,DEPLOYMENT_READINESS}.md</td><td>对两份从未提交文档的 11 处引用逐行标注</td></tr>
+      </table>
+    </div>
+    <div>
+      <h3>s5 合入笔 <span class="mono">1e74d6ab9</span>（5 文件 / +310 −93）</h3>
+      <table>
+        <tr><th>文件</th><th>关键行为</th></tr>
+        <tr><td class="mono">scripts/deploy-seamless-docker.sh</td><td><code>dd_slot_matches</code> 双重守卫；<code>dd_public_version</code> 禁代理＋验 200；<code>dd_version_identity</code> 兼容字符串型 build_seq</td></tr>
+        <tr><td class="mono">scripts/ops/deploy-doctor.sh</td><td>readiness 进判据；跳过已退出容器；退出码语义收紧</td></tr>
+        <tr><td class="mono">tests/deploy_211_teardown_order_test.sh</td><td>断言锚改完整调用串（<b>修掉红门</b>）</td></tr>
+        <tr><td class="mono">tests/nginx_upstream_port_test.sh</td><td>+5 用例（未就绪/取不到/已退出容器不遮挡）</td></tr>
+        <tr><td class="mono">docs/audit/evidence/…pipefail…tsv</td><td>生成器重跑，仅 1 处行号位移</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <h2>五、测试命令与结果</h2>
+  <table>
+    <tr><th>命令</th><th>结果</th></tr>
+    <tr><td class="mono">go build ./...</td><td><span class="tag t-ok">EXIT=0</span></td></tr>
+    <tr><td class="mono">go test ./cmd/gateway/ -count=1</td><td><span class="tag t-ok">ok 60.5s</span></td></tr>
+    <tr><td class="mono">go test ./admin/ ./settings/ -count=1</td><td><span class="tag t-ok">ok 110.3s / 2.2s</span></td></tr>
+    <tr><td class="mono">bash tests/deploy_211_teardown_order_test.sh</td><td><span class="tag t-ok">133 通过 / 0 失败</span> <span class="kv">（合入前 103/1）</span></td></tr>
+    <tr><td class="mono">bash tests/nginx_upstream_port_test.sh</td><td><span class="tag t-ok">31 通过 / 0 失败</span> <span class="kv">（合入前 27/0）</span></td></tr>
+    <tr><td class="mono">bash tests/deploy_211_contract_test.sh</td><td><span class="tag t-ok">139 通过 / 0 失败</span></td></tr>
+    <tr><td class="mono">go test ./scripts/deploygate/... -count=1</td><td><span class="tag t-ok">ok 8.4s</span></td></tr>
+    <tr><td class="mono">go test ./scripts/ursmcheck/ -count=1 -timeout 3600s</td><td><span class="tag t-warn">3 条红</span> <span class="kv">已证实为上游既有（见下方说明）</span></td></tr>
+    <tr><td class="mono">bash -n scripts/deploy-seamless-docker.sh<br>bash -n scripts/ops/deploy-doctor.sh</td><td><span class="tag t-ok">语法 OK</span></td></tr>
+  </table>
+
+  <div class="note warn">
+    <b>关于 ursmcheck 全量门（如实分层报，不把「局部绿」说成「全绿」）。</b>
+    <ul>
+      <li>本轮在该包上实测到 <b>3 条红</b>（admin-routes 快照行数、请求面锚位、env 增量登记），
+        已在 <code>ac319f345</code> 上复现并定位根因；随后并行车道在 <code>44737ea7b</code>
+        前<b>独立收口了全部三条</b>。本轮按「保留对方更正确版本」的原则作废自己的改动，
+        在 <code>44737ea7b</code> 上复跑该五族门 ⇒ <span class="ok">全绿</span>。</li>
+      <li><b>但全量包在终态树上仍有 3 条红，且已证实为上游既有、非本轮引入</b>：
+        在推送前的 <code>44737ea7b</code> 上复跑，<b>失败文本与计数逐字相同</b>
+        （1817 条台账 / 2 条陈旧 / 实测真错 62 vs 基线 64）。</li>
+      <li>归属：<code>TestDocsSnapshotLedgerIsFresh</code> 的 2 条陈旧登记由
+        <code>89107d5f2</code>（L330 轮·另一车道 18:35）改动那两份文档却未更新登记册所致；
+        <code>TestDocsSnapshotLineGate</code> 的 2 行基线「已经不再越界」须删。
+        <code>TestDocsSnapshotFreshnessJudgeHasTeeth</code> 是前者的连带（基线不绿 ⇒ 靶子选错）。</li>
+      <li><b>本轮不代修</b>：属另一车道在途债务，且该车道正在做同族收口
+        ⇒ 登记待裁决，避免与对方改动对冲。</li>
+    </ul>
+  </div>
+
+  <h2>六、遗留风险</h2>
+  <table>
+    <tr><th>#</th><th>项</th><th>性质</th><th>谁能定</th></tr>
+    <tr>
+      <td>1</td>
+      <td><code>scripts/deploy-kaixuan1.sh</code> 仍写 <code>LLM_GATEWAY_PORT</code>／<code>LLM_GATEWAY_HOST</code>，
+        而网关<b>两者都不读</b>；它生成的 <code>.env.kaixuan-1</code> 也<b>从未被 launchd 加载</b>
+        （plist 的 <code>EnvironmentVariables</code> 只有 <code>PATH</code>）</td>
+      <td><span class="tag t-bad">部署口径失配</span><br><span class="kv">该脚本的端口/主机/日志/DB/密钥配置可能<b>全部未生效</b></span></td>
+      <td>owner<br><span class="kv">涉及外部主机部署脚本</span></td>
+    </tr>
+    <tr>
+      <td>2</td>
+      <td><code>gofmt -l</code> 全仓 <b>269</b> 个文件不净（含 <code>admin/system_config_unified.go</code>
+        的 <code>TimezoneConfig</code> 对齐）</td>
+      <td><span class="tag t-warn">上游既有</span><br><span class="kv">本轮实测「非本轮引入」，不代改</span></td>
+      <td>owner<br><span class="kv">跨车道</span></td>
+    </tr>
+    <tr>
+      <td>3</td>
+      <td>两个跨仓工作树（<code>llm-gateway-go-cursor</code> 的 12,104 条删除态、
+        <code>vibe-coding</code> 的 58 条未提交）是否回收</td>
+      <td><span class="tag t-mute">别人的在途状态</span></td>
+      <td>owner</td>
+    </tr>
+    <tr>
+      <td>4</td>
+      <td><code>docs/handoff/</code> 里 <code>TEST_RESULTS_COMPREHENSIVE.md</code>／
+        <code>CONTINUATION_SUMMARY.md</code> <b>从未提交进仓</b>，
+        原档的测试结论（32/37 通过、5 failures）<b>无仓内证据可复核</b></td>
+      <td><span class="tag t-warn">证据缺失</span></td>
+      <td>owner<br><span class="kv">补档或撤回结论</span></td>
+    </tr>
+    <tr>
+      <td>5</td>
+      <td>ursmcheck 全量门 3 条红：<code>TestDocsSnapshotLedgerIsFresh</code>（2 条陈旧登记）、
+        <code>TestDocsSnapshotLineGate</code>（2 行基线须删）、
+        <code>TestDocsSnapshotFreshnessJudgeHasTeeth</code>（连带）。
+        <b>已证实非本轮引入</b>（推送前 <code>44737ea7b</code> 复跑逐字相同），归属 <code>89107d5f2</code> L330 轮</td>
+      <td><span class="tag t-warn">上游既有</span><br><span class="kv">另一车道在途债务</span></td>
+      <td>owner / L330 车道</td>
+    </tr>
+    <tr>
+      <td>6</td>
+      <td>本轮<b>零生产写 / 零部署 / 零 schema 变更</b>；s5 的切流守卫只经离线门与
+        <code>bash -n</code> 验证，<b>未在 211 真机跑过一次蓝绿切流</b></td>
+      <td><span class="tag t-warn">真机未验</span></td>
+      <td>owner<br><span class="kv">按验收口径需部署到 211 + 真机跑测</span></td>
+    </tr>
+    <tr>
+      <td>7</td>
+      <td>会话期间新出现的 <code>codex/s5-async-credit-postings</code>（<b>钱路径</b>：<code>maas/</code>
+        扣费幂等收敛到 <code>lookupChargedRequest</code>，−684/+351、2 笔未合、18:05 后无活动）
+        —— 本轮<b>只读评估</b>（<code>go build ./maas/</code> EXIT=0、<code>go test ./maas/</code> ok 1.4s、合并零冲突），
+        <b>不代合也不代删</b></td>
+      <td><span class="tag t-bad">钱路径·别人在途</span></td>
+      <td>owner / 该车道</td>
+    </tr>
+  </table>
+
+  <div class="note warn">
+    <b>下一轮最该先做的两件事</b>（按「已探到、未做」排序）：
+    <ol style="margin:6px 0;padding-left:20px">
+      <li><b>遗留 #1</b>：<code>deploy-kaixuan1.sh</code> 的 env 文件从未被加载 —— 这意味着该主机的
+        DB/密钥/端口配置可能<b>一直靠默认值在跑</b>，属「代码层通 ≠ 生产链路通」的同族问题。</li>
+      <li><b>遗留 #5</b>：s5 的 TOCTOU 守卫尚未真机验证。它改的是<b>切流这一条不可逆动作</b>的判据，
+        离线门绿不等于 211 上真能拦住「候选槽在验收后失去就绪」这个形态。</li>
+    </ol>
+  </div>
+
+  <div class="foot">
+    本页由本轮审计产出。全部读数取自本机实测；<b>基线口径</b>：<code>origin/main</code>
+    在本轮期间两次推进，文中读数均标注了所依据的提交。终态 SHA 不写死在本页。
+  </div>
+
+</div>
+</body>
+</html>

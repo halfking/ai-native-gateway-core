@@ -73,7 +73,7 @@ I've created 5 comprehensive documents:
    - 117-commit timeline gap
    - Missing audit reports investigation
 
-2. **CONTINUATION_SUMMARY.md**
+2. **CONTINUATION_SUMMARY.md**（★ 2026-12-04 两周审计轮订正：★ 该文件**从未提交进仓** ⇒ 读者按此名找不到文件）
    - Work completion summary
    - Key discoveries
    - Actionable blocker identification
@@ -83,7 +83,7 @@ I've created 5 comprehensive documents:
    - Risk assessment (High/Medium/Low)
    - Pre-deployment task list
 
-4. **TEST_RESULTS_COMPREHENSIVE.md**
+4. **TEST_RESULTS_COMPREHENSIVE.md**（★ 2026-12-04 两周审计轮订正：★ 该文件**从未提交进仓** ⇒ 读者按此名找不到文件）
    - Full test results (32 pass / 5 fail)
    - Performance analysis
    - Deployment recommendation

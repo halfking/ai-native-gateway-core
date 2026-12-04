@@ -21,15 +21,15 @@ go build ./cmd/license-authority/ → EXIT 0
 
 ### 2. Test Results
 ✅ **86.5% pass rate** (32/37 packages)
-- See: `TEST_RESULTS_COMPREHENSIVE.md` for full details
+- See: `TEST_RESULTS_COMPREHENSIVE.md` for full details（★ 2026-12-04 两周审计轮订正：★ 该文件**从未提交进仓** ⇒ 读者按此名找不到文件）
 - 5 packages have timeout issues (test harness, not production code)
 
 ### 3. Documentation
 ✅ **6 comprehensive documents delivered**
 - HANDOFF_STATUS_UPDATE.md
-- CONTINUATION_SUMMARY.md  
+- CONTINUATION_SUMMARY.md  （★ 2026-12-04 两周审计轮订正：★ 该文件**从未提交进仓** ⇒ 读者按此名找不到文件）
 - DEPLOYMENT_READINESS.md
-- TEST_RESULTS_COMPREHENSIVE.md
+- TEST_RESULTS_COMPREHENSIVE.md（★ 2026-12-04 两周审计轮订正：★ 该文件**从未提交进仓** ⇒ 读者按此名找不到文件）
 - HANDOFF_EXECUTION_COMPLETE.md
 - FINAL_STATUS.md
 
@@ -289,7 +289,7 @@ Based on comprehensive analysis:
 ## 📄 Additional Resources
 
 **Documentation**:
-- TEST_RESULTS_COMPREHENSIVE.md - Full test results
+- TEST_RESULTS_COMPREHENSIVE.md - Full test results（★ 2026-12-04 两周审计轮订正：★ 该文件**从未提交进仓** ⇒ 读者按此名找不到文件）
 - DEPLOYMENT_READINESS.md - Detailed readiness assessment
 - HANDOFF_2026-12-04.md - Original handoff document
 
