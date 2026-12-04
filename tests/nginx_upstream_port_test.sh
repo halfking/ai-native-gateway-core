@@ -170,10 +170,27 @@ fi
 cat > "$d/fx-healthy.txt" <<'EOF'
 UPSTREAM_PORT=8781
 PORT_OWNER=llm-gateway-211-a
+UPSTREAM_READYZ=200
 STATE_SLOT=a
 EOF
 out="$(bash "$DOCTOR" --facts-file "$d/fx-healthy.txt" --slot-a 8781 --slot-b 8783 2>&1)"; rc=$?
 check "⑨ 绑定正常 ⇒ 退出码 0" "0" "$rc"
+
+printf 'UPSTREAM_PORT=8783\nSTATE_SLOT=b\nPORT_OWNER=\nUPSTREAM_READYZ=unreachable\n' > "$d/fx-empty-slot.txt"
+out="$(bash "$DOCTOR" --facts-file "$d/fx-empty-slot.txt" --slot-a 8781 --slot-b 8783 2>&1)"; rc=$?
+check "⑨ 合法槽位无人监听 ⇒ 退出码 2" "2" "$rc"
+
+printf 'UPSTREAM_PORT=8783\nPORT_OWNER=\nCONTAINER=other-service|127.0.0.1:8783->8783/tcp|exited\nUPSTREAM_READYZ=200\n' > "$d/fx-host-slot.txt"
+out="$(bash "$DOCTOR" --facts-file "$d/fx-host-slot.txt" --slot-a 8781 --slot-b 8783 2>&1)"; rc=$?
+check "⑨ 已退出的容器不遮挡正在服务的槽位 ⇒ 退出码 0" "0" "$rc"
+
+printf 'UPSTREAM_PORT=8781\nPORT_OWNER=llm-gateway-211-a\nUPSTREAM_READYZ=503\n' > "$d/fx-unready.txt"
+out="$(bash "$DOCTOR" --facts-file "$d/fx-unready.txt" --slot-a 8781 --slot-b 8783 2>&1)"; rc=$?
+check "⑨ 自有容器 readiness HTTP 503 ⇒ 退出码 2" "2" "$rc"
+
+printf 'UPSTREAM_PORT=8781\nPORT_OWNER=llm-gateway-211-a\n' > "$d/fx-probe-unverified.txt"
+out="$(bash "$DOCTOR" --facts-file "$d/fx-probe-unverified.txt" --slot-a 8781 --slot-b 8783 2>&1)"; rc=$?
+check "⑨ 取不到 readiness 状态 ⇒ 退出码 3" "3" "$rc"
 
 cat > "$d/fx-dead-slot.txt" <<'EOF'
 UPSTREAM_PORT=8783
