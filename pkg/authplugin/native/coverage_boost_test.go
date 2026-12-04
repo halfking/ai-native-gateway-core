@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pashagolub/pgxmock/v4"
@@ -18,32 +19,32 @@ import (
 // Targeting: ChangePassword success, ListUsers errors, ResetPassword errors, DeleteUser errors
 
 func TestUserManager_ChangePassword_Success(t *testing.T) {
-	mock, err := pgxmock.NewPool()
-	require.NoError(t, err)
-	defer mock.Close()
+	synctest.Test(t, func(t *testing.T) {
+		mock, err := pgxmock.NewPool()
+		require.NoError(t, err)
+		defer mock.Close()
 
-	mgr, _ := NewNativeUserManager(mock)
-	ctx := context.Background()
+		mgr, err := NewNativeUserManager(mock)
+		require.NoError(t, err)
+		oldPassword := "OldPass123!"
+		hash, err := bcrypt.GenerateFromPassword([]byte(oldPassword), bcrypt.MinCost)
+		require.NoError(t, err)
 
-	// Generate a valid bcrypt hash for the old password
-	oldPassword := "OldPass123!"
-	hash, _ := bcrypt.GenerateFromPassword([]byte(oldPassword), bcrypt.DefaultCost)
+		// Each query fits its own database deadline. A single deadline
+		// shared by the read and update would expire before the update.
+		mock.ExpectQuery(`SELECT password_hash FROM users WHERE id`).
+			WithArgs(1).
+			WillReturnRows(pgxmock.NewRows([]string{"password_hash"}).AddRow(string(hash))).
+			WillDelayFor(3 * time.Second)
+		mock.ExpectExec(`UPDATE users SET password_hash`).
+			WithArgs(pgxmock.AnyArg(), 1).
+			WillReturnResult(pgxmock.NewResult("UPDATE", 1)).
+			WillDelayFor(3 * time.Second)
 
-	rows := pgxmock.NewRows([]string{"password_hash"}).
-		AddRow(string(hash))
-
-	mock.ExpectQuery(`SELECT password_hash FROM users WHERE id`).
-		WithArgs(1).
-		WillReturnRows(rows)
-
-	mock.ExpectExec(`UPDATE users SET password_hash`).
-		WithArgs(pgxmock.AnyArg(), 1).
-		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
-
-	err = mgr.ChangePassword(ctx, 1, oldPassword, "NewValidPass123!")
-	assert.NoError(t, err)
-
-	assert.NoError(t, mock.ExpectationsWereMet())
+		err = mgr.ChangePassword(context.Background(), 1, oldPassword, "NewValidPass123!")
+		require.NoError(t, err)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
 }
 
 func TestUserManager_ChangePassword_UpdateFails(t *testing.T) {

@@ -73,7 +73,12 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = null
   try {
-    state.value = await fetchStorageMigrationState()
+    const updatedState = await fetchStorageMigrationState()
+    state.value = updatedState
+    if (!shouldPollMigration(updatedState)) {
+      stopPolling()
+      pollTimedOut.value = false
+    }
   } catch (err) {
     // ★ 轮询途中的失败**不清空** `state`：否则一次网络抖动就会把
     //   「正在迁移」抹成空态，用户以为迁移凭空消失了。
@@ -149,6 +154,7 @@ function startPolling(): void {
       pollTimedOut.value = true
       return
     }
+    if (loading.value) return
     pollCount.value += 1
     void load()
   }, MIGRATION_POLL_INTERVAL_MS)
