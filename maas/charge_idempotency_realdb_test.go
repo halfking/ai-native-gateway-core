@@ -167,3 +167,113 @@ func TestChargeRequest_IdempotentConcurrentReplay_RealDB(t *testing.T) {
 		t.Fatalf("consumption bucket has %d credits and %d requests, UTC hour=%t, want %d and 1 on a UTC hour", bucketCredits, bucketRequests, utcHour, first)
 	}
 }
+
+func TestAsyncDeductCredits_PoolBalancesAndReplay_RealDB(t *testing.T) {
+	dsn := os.Getenv("TEST_MAAS_CHARGE_IDEMPOTENCY_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set TEST_MAAS_CHARGE_IDEMPOTENCY_DATABASE_URL to a dedicated *_test database")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal("connect to billing fixture:", err)
+	}
+	t.Cleanup(pool.Close)
+	var database string
+	if err := pool.QueryRow(ctx, "SELECT current_database()").Scan(&database); err != nil || !strings.HasSuffix(database, "_test") {
+		t.Fatalf("dedicated *_test database required: %q, %v", database, err)
+	}
+	stamp := time.Now().UnixNano()
+	tenant, requestID := fmt.Sprintf("async-split-%d", stamp), fmt.Sprintf("split-request-%d", stamp)
+	const owner = "fixture-payer"
+	var planID int
+	if err := pool.QueryRow(ctx, `INSERT INTO subscription_plans (code, tier, name, price_cents, monthly_credits)
+		VALUES ($1, 'basic', $1, 0, 2) RETURNING id`, tenant).Scan(&planID); err != nil {
+		t.Fatal("seed subscription plan:", err)
+	}
+	t.Cleanup(func() {
+		cleanup, done := context.WithTimeout(context.Background(), 10*time.Second)
+		defer done()
+		for _, query := range []string{
+			"DELETE FROM credit_ledger_hot WHERE tenant_id=$1",
+			"DELETE FROM credit_ledger WHERE tenant_id=$1",
+			"DELETE FROM maas_credit_consumption_buckets WHERE tenant_id=$1",
+			"DELETE FROM tenant_subscriptions WHERE tenant_id=$1",
+			"DELETE FROM tenant_credit_wallets WHERE tenant_id=$1",
+			"DELETE FROM tenants WHERE code=$1",
+			"DELETE FROM subscription_plans WHERE code=$1",
+		} {
+			if _, err := pool.Exec(cleanup, query, tenant); err != nil {
+				t.Error("cleanup billing fixture:", err)
+			}
+		}
+	})
+	if _, err := pool.Exec(ctx, "INSERT INTO tenants (code, name) VALUES ($1, $1)", tenant); err != nil {
+		t.Fatal("seed tenant:", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO tenant_credit_wallets
+		(tenant_id, granted_balance, purchased_balance, balance_credits) VALUES ($1, 3, 2, 5)`, tenant); err != nil {
+		t.Fatal("seed wallet:", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO tenant_subscriptions (tenant_id, plan_id, period_start, period_end, quota_remaining)
+		VALUES ($1, $2, now()-interval '1 hour', now()+interval '1 hour', 2)`, tenant, planID); err != nil {
+		t.Fatal("seed quota:", err)
+	}
+
+	svc := NewService(pool)
+	results := make(chan error, 2)
+	for range 2 {
+		go func() {
+			charged, err := svc.DeductCreditsWithDetail(ctx, tenant, owner, requestID, 9, []byte(`{"rate_multiplier":1}`))
+			if err != nil || charged != 9 {
+				results <- fmt.Errorf("async debit returned %d, %v; want 9", charged, err)
+				return
+			}
+			results <- nil
+		}()
+	}
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	if t.Failed() {
+		return
+	}
+	type posting struct {
+		pool            string
+		amount, balance int64
+	}
+	want := []posting{{"subscription_quota", -2, 5}, {"granted", -3, 2}, {"purchased", -4, -2}}
+	rows, err := pool.Query(ctx, `SELECT pool, amount, balance_after, owner_user, detail->>'rate_multiplier', source_arm
+		FROM credit_ledger_with_current_month WHERE tenant_id=$1 AND ref_type='request' AND ref_id=$2 ORDER BY id`, tenant, requestID)
+	if err != nil {
+		t.Fatal("read split ledger:", err)
+	}
+	defer rows.Close()
+	count := 0
+	for rows.Next() {
+		var got posting
+		var payer, rate, arm string
+		if err := rows.Scan(&got.pool, &got.amount, &got.balance, &payer, &rate, &arm); err != nil {
+			t.Fatal("scan split ledger:", err)
+		}
+		if count >= len(want) || got != want[count] || payer != owner || rate != "1" || arm != "hot" {
+			t.Fatalf("unexpected posting %d: %+v payer=%q rate=%q arm=%q", count, got, payer, rate, arm)
+		}
+		count++
+	}
+	if err := rows.Err(); err != nil || count != len(want) {
+		t.Fatalf("read %d postings, err=%v; want %d", count, err, len(want))
+	}
+	var granted, purchased, total, quota, bucketCredits, requests int64
+	err = pool.QueryRow(ctx, `SELECT w.granted_balance, w.purchased_balance, w.balance_credits, s.quota_remaining,
+		b.credits, b.request_count FROM tenant_credit_wallets w
+		JOIN tenant_subscriptions s ON s.tenant_id=w.tenant_id
+		JOIN maas_credit_consumption_buckets b ON b.tenant_id=w.tenant_id WHERE w.tenant_id=$1`, tenant).
+		Scan(&granted, &purchased, &total, &quota, &bucketCredits, &requests)
+	if err != nil || granted != 0 || purchased != -2 || total != -2 || quota != 0 || bucketCredits != 9 || requests != 1 {
+		t.Fatalf("final wallet or bucket mismatch: %d %d %d %d %d %d, %v", granted, purchased, total, quota, bucketCredits, requests, err)
+	}
+}
