@@ -473,7 +473,13 @@ tr:last-child td{border-bottom:none}
           <tr><td>14</td><td><b>「量具口径不一致」的判定教训</b></td>
             <td>用 <code>git grep</code> 判「文档含行号引用」对<b>符号链接</b>无效（读的是链接目标串）⇒ 曾据此删错台账行、把门禁打红</td>
             <td>已写入台账治理规则：判定含引用须与门禁同款读取方式（<code>os.ReadFile</code> 穿透链接）</td></tr>
-          <tr><td>15</td><td><b>全门族在机器高负载下未能跑完</b></td>
+          <tr><td>15</td><td><b>并行会话压行未同步文档行号 ⇒ 引用越界（已代订正）</b></td>
+            <td>并行会话把 <code>maas/deduct_three_tier.go</code> 从 <b>703 行压到 411 行</b>，
+              未同步更新 <code>docs/12小时内修订审计-2026-12-04-0705.md</code> 的行号引用
+              ⇒ <code>deduct_three_tier.go:511</code> 越界（文件仅 411 行）；同段另两处亦偏离真实调用点</td>
+            <td>已按<b>实测调用点</b>订正为 213 / 67 / 185（md + 同族 HTML），复核越界 0 条。
+              <b>机制教训</b>：改代码压行 ⇒ 必须同步重钉文档行号锚点</td></tr>
+          <tr><td>16</td><td><b>全门族在机器高负载下未能跑完</b></td>
             <td>本轮实测 <code>load average 64.6 → 169.3</code>（20 个 <code>go test</code> 并发 + 26 个 postgres 容器），
               <code>go test ./scripts/ursmcheck/ -count=1</code> 于 601s 触发 10m 超时被 kill。
               ★ <b>超时项已单独定位：非断言失败</b>——<code>TestPipefailScanScopeIgnoresTrackedNoise</code>
