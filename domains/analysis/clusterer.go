@@ -428,13 +428,6 @@ func clusterLabel(coarseKey string, topics []string) string {
 	return coarseKey
 }
 
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
 func hashContent(s string) string {
 	h := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(h[:])

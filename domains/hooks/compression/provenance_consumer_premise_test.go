@@ -38,6 +38,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -338,7 +339,7 @@ func scanCallsInRepo(t *testing.T, root string, symbols []string) (map[string][]
 				return true
 			}
 			pos := fset.Position(call.Lparen)
-			out[ident.Name] = append(out[ident.Name], rel+":"+itoa(pos.Line))
+			out[ident.Name] = append(out[ident.Name], rel+":"+strconv.Itoa(pos.Line))
 			return true
 		})
 		return nil
