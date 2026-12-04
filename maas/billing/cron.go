@@ -59,6 +59,26 @@ type CronJobs struct {
 //   - quotaManager: 配额管理器（nil 时跳过配额重置任务）
 //   - packManager: 增值包管理器（nil 时跳过过期检查任务）
 //   - windowReader: 窗口配额读取器（nil 时跳过窗口配额采集，2026-12-04 L332）
+//   - windowConfigLister: 窗口配额**配置**查询器（nil 时跳过窗口配额采集，
+//     2026-12-05 L341）
+//
+// ★ ★★ **★ 为什么【窗口配置查询器】要【单独成一个参数】、★ 而不像原来那样
+// ★ 对 lister 做类型断言 ★★（★ 2026-12-05 L341 轮实测出的真缺陷 ★）：
+//
+//	原实现：`if configLister, ok := lister.(WindowQuotaConfigLister); ok {…}`
+//	⇒ 而生产装配传的 lister 是 `*DatabaseConfigLoader`（TenantLister 的实现）
+//	⇒ 它的方法清单里**没有** `ListTenantWindowConfigs`
+//	⇒ ⇒ **断言恒失败** ⇒ ⇒ 窗口配额指标**编译通过但静默不出数**
+//	⇒ ⇒ 而 `NewDBWindowQuotaConfigLister` 全仓**零实例化** ⇒ 没人接得上
+//
+// ★ ⇒ **所以【断言是错的接缝】**：★ 它把「实现者恰好也实现了另一个接口」
+// ★ 当成了接线 ⇒ ⇒ 编译期与运行期都**不报错** ⇒ ⇒ 指标面静默缺失
+// ★ ⇒ **修法＝把依赖【显式声明】成参数** ⇒ ⇒ 少传就是少装（可见）、
+// ★ 多传就是真接上（可验）★
+//
+// ★ 而【为什么不是「让 DatabaseConfigLoader 实现该接口」】★：
+// ★ 那会把「加载单个租户配置」与「枚举全量窗口配置」两种职责混进一个类型
+// ★ ⇒ 而窗口配置枚举有自己的查询形态（jsonb_array_length 过滤）⇒ **分家更清楚** ★
 //
 // 至少一个参数非 nil 才启动 cron 循环；全部为 nil 时返回 no-op 句柄。
 func SetupCronJobs(
@@ -67,8 +87,10 @@ func SetupCronJobs(
 	quotaManager QuotaManager,
 	packManager PackManager,
 	windowReader WindowQuotaReader,
+	windowConfigLister WindowQuotaConfigLister,
 ) *CronJobs {
-	if lister == nil && preloader == nil && quotaManager == nil && packManager == nil && windowReader == nil {
+	if lister == nil && preloader == nil && quotaManager == nil && packManager == nil &&
+		windowReader == nil && windowConfigLister == nil {
 		slog.Warn("billing cron: all components nil, no jobs scheduled")
 		return &CronJobs{} // no-op
 	}
@@ -78,7 +100,7 @@ func SetupCronJobs(
 		done:     make(chan struct{}),
 	}
 
-	go cj.run(lister, preloader, quotaManager, packManager, windowReader)
+	go cj.run(lister, preloader, quotaManager, packManager, windowReader, windowConfigLister)
 	slog.Info("billing cron jobs started")
 	return cj
 }
@@ -100,6 +122,7 @@ func (cj *CronJobs) run(
 	quotaManager QuotaManager,
 	packManager PackManager,
 	windowReader WindowQuotaReader,
+	windowConfigLister WindowQuotaConfigLister,
 ) {
 	defer close(cj.done)
 
@@ -139,7 +162,7 @@ func (cj *CronJobs) run(
 
 			// 任务 4: 指标采集（每分钟，2026-11-29 P1 Task 5 + 2026-12-04 L332）
 			if shouldCollectMetrics(now, lastMetricsCollect) {
-				collectMetrics(lister, quotaManager, packManager, windowReader)
+				collectMetrics(lister, quotaManager, packManager, windowReader, windowConfigLister)
 				lastMetricsCollect = now
 			}
 		}
@@ -278,7 +301,16 @@ func preloadHotConfigs(loader *DatabaseConfigLoader) {
 }
 
 // collectMetrics 采集配额、增值包和窗口配额指标（2026-11-29 P1 Task 5 + 2026-12-04 L332）。
-func collectMetrics(lister TenantLister, quotaManager QuotaManager, packManager PackManager, windowReader WindowQuotaReader) {
+//
+// ★ windowConfigLister 是【显式入参】而不是对 lister 做类型断言
+// （★ 2026-12-05 L341：★ 原断言对生产装配恒失败 ⇒ 指标静默不出数 ★）。
+func collectMetrics(
+	lister TenantLister,
+	quotaManager QuotaManager,
+	packManager PackManager,
+	windowReader WindowQuotaReader,
+	windowConfigLister WindowQuotaConfigLister,
+) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
@@ -312,16 +344,18 @@ func collectMetrics(lister TenantLister, quotaManager QuotaManager, packManager 
 		}
 	}
 
-	// 采集窗口配额指标（2026-12-04 L332）
-	if lister != nil && windowReader != nil {
-		// ★ 需要实现 WindowQuotaConfigLister 接口来查询已配置的窗口
-		if configLister, ok := lister.(WindowQuotaConfigLister); ok {
-			tenantWindows, err := configLister.ListTenantWindowConfigs(ctx)
-			if err != nil {
-				slog.Warn("billing metrics: failed to list window configs", "error", err)
-			} else {
-				CollectWindowQuotaMetrics(ctx, windowReader, tenantWindows)
-			}
+	// 采集窗口配额指标（2026-12-04 L332；★ 2026-12-05 L341 改显式入参 ★）
+	//
+	// ★ 两个依赖缺一不可：
+	//   - windowReader：能读窗口**用量**（Redis 面）
+	//   - windowConfigLister：能列窗口**配置**（PG 面）
+	// ★ 而原实现把后者写成对 lister 的类型断言 ⇒ 生产恒失败 ⇒ **静默不出数**
+	if windowReader != nil && windowConfigLister != nil {
+		tenantWindows, err := windowConfigLister.ListTenantWindowConfigs(ctx)
+		if err != nil {
+			slog.Warn("billing metrics: failed to list window configs", "error", err)
+		} else {
+			CollectWindowQuotaMetrics(ctx, windowReader, tenantWindows)
 		}
 	}
 }
