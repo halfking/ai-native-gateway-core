@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -100,13 +101,15 @@ func TestMockJudge_ErrorPropagation(t *testing.T) {
 
 // TestMockJudge_ContextCancellation: a slow judge must respect ctx cancel.
 func TestMockJudge_ContextCancellation(t *testing.T) {
-	j := NewMockJudgeWithLatency(0.5, "slow", 100*time.Millisecond)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
-	defer cancel()
-	_, err := j.Score(ctx, ScoreRequest{Prompt: "x"})
-	if err == nil {
-		t.Fatal("expected ctx deadline error, got nil")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		j := NewMockJudgeWithLatency(0.5, "slow", 100*time.Millisecond)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
+		defer cancel()
+		_, err := j.Score(ctx, ScoreRequest{Prompt: "x"})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("error = %v, want context deadline exceeded", err)
+		}
+	})
 }
 
 // TestClampScore: LLMs sometimes return 1.5 or -0.1; clamp to [0,1].

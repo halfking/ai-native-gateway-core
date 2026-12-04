@@ -857,9 +857,10 @@ describe('孤儿棘轮', () => {
       'credentialWriteOps', 'dailyReconciliation', 'mobileNode',
       'nodeAudit', 'nodeHealthTimeline', 'transport',
     ]
+    const importers = uiImporterIndex(uiSources())
     const actual = apiModules()
       .filter((m) => seen.has(m))
-      .filter((m) => uiImportersOf(m).every((f) => !f.startsWith('views/')))
+      .filter((m) => uiImportersOf(m, importers).every((f) => !f.startsWith('views/')))
       .sort()
     expect(actual, '这些模块没有任何视图直接引用（须逐个登记理由，或改成有视图入口）').toEqual(EXPECTED)
   })

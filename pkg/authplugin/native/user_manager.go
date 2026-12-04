@@ -363,11 +363,11 @@ func (m *NativeUserManager) ChangePassword(ctx context.Context, userID int, oldP
 		return err
 	}
 
-	qctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-
 	var currentHash string
-	if err := m.db.QueryRow(qctx, `SELECT password_hash FROM users WHERE id = $1`, userID).Scan(&currentHash); err != nil {
+	readCtx, cancelRead := context.WithTimeout(ctx, 5*time.Second)
+	err := m.db.QueryRow(readCtx, `SELECT password_hash FROM users WHERE id = $1`, userID).Scan(&currentHash)
+	cancelRead()
+	if err != nil {
 		return authplugin.ErrNotFound
 	}
 	if bcrypt.CompareHashAndPassword([]byte(currentHash), []byte(oldPassword)) != nil {
@@ -379,10 +379,13 @@ func (m *NativeUserManager) ChangePassword(ctx context.Context, userID int, oldP
 		return fmt.Errorf("hash password: %w", err)
 	}
 
-	_, err = m.db.Exec(qctx,
+	// Password hashing uses CPU time between the database operations.
+	writeCtx, cancelWrite := context.WithTimeout(ctx, 5*time.Second)
+	_, err = m.db.Exec(writeCtx,
 		`UPDATE users SET password_hash = $1, must_change_password = FALSE, password_changed_at = now(), updated_at = now() WHERE id = $2`,
 		string(hash), userID,
 	)
+	cancelWrite()
 	if err != nil {
 		return err
 	}
