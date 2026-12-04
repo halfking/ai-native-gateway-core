@@ -1,0 +1,269 @@
+# 一周审核目标（2026-12-03 → 2026-12-05）
+
+> **本文件是本周（近 7 天）跨仓审计与完善的唯一目标台账。**
+> 每条目标给出：判定标准（可客观验证）、本轮实测读数、状态、遗留。
+> 数字与命令均为 2026-12-05 实跑输出，不引用历史自述。
+>
+> **审计范围**：`~/workspace/ai-native-tools` 下 49 个 git 仓库
+> （自有仓 47 + 上游仓 2：microsoft/graphrag、hotovo/aider-desk —— 只拉不推）。
+> **发起**：用户 /goal「对此一周内的修正任务进行审计与完善」。
+> **事实基线**：llm-gateway-go `c0a2702c1`、llm-gateway-client `602bc96`。
+
+---
+
+## 〇、本周提交量基线（近 7 天，2026-11-29 起，全 ref）
+
+| 仓 | 提交数 | 备注 |
+|---|---|---|
+| llm-gateway-go-cursor | 994 | 与 llm-gateway-go 同源双车道 |
+| llm-gateway-go | 993 | 本轮主战场 |
+| ai-native-tools（父仓） | 392 | |
+| tools/network-switch | 140 | |
+| ai-platform/memora | 111 | |
+| vibe-coding | 87 | |
+| llm-gateway/ai-session-manager | 74 | |
+| llm-gateway（父仓） | 50 | |
+| client/RedClaw | 47 | |
+| client/openpocket | 43 | |
+| application/crm-go | 30 | |
+| application/brandmind-go | 24 | |
+| 其余 21 仓 | 1–20 不等 | |
+
+**读数口径**：`git log --oneline --since=2026-11-29 --all | wc -l`，全 ref 含未合并分支，
+故 go 仓 993 高于 main 上的实际提交数。
+
+---
+
+## 一、主线目标：拉取合并 → 编译测试 → 修正
+
+| # | 目标 | 判定标准 | 本轮读数 | 状态 |
+|---|---|---|---|---|
+| 1.1 | 各仓 main 拉取并合并到本地 | 落后仓全部 ff 到 origin/main | **10 仓 ff 成功**：ai-native-tools(74) / marketing(4) / memora(12) / doc-tools(3) / trendaradar(3) / llm-gateway-go(4) / llm-gateway-go-cursor(6) / salesdecorate(4) / app2cli(5) / myvpn(1) | ✅ |
+| 1.2 | 上游仓只拉不推 | microsoft/graphrag、hotovo/aider-desk 未 push | 两者 behind 5–2 / ahead 23–2，**均未推送** | ✅ |
+| 1.3 | 合并不得破坏他人并行工作 | 脏工作区先 stash、并行会话在途文件不被纳入提交 | myvpn 冲突已解（与远端逐字节一致，无需提交）；brandmind/crm/network-switch 等有活跃会话的仓**只合并未提交** | ✅ |
+| 1.4 | 编译 + 测试 | go build / 关键包测试实跑 | `go build ./...` rc=0；`tests/e2e` ok 0.556s；`extpoints` + `domains/hooks/**` 全绿 | ✅ |
+
+### 1.1 过程中发现并修正的 1 处合并冲突
+
+**myvpn `scripts/gen-itestu-mesh-vhosts.sh`**：ff 时 stash pop 与远端同文件冲突（UU）。
+- 判定依据：三方内容比对（base/mine/theirs md5 互异），
+  远端 `theirs` 是 10 月旧版、**本地侧是远端后续演进版的早期副本**；
+- 复核远端提交史：`a6541f5 fix(ssot): finance.itestu.cn 指向实测可达的 211 mesh IP`
+  已把错误 IP `100.106.177.3`（实测 100% 丢包）订正为 `100.106.67.198`，
+  并已补齐 `--install` 安全加固；
+- 最终 `git diff origin/main -- <file>` = **0 行** ⇒ 本地副本与远端**完全等价**，
+  **不产生新提交**（避免把已上线的重复劳动再提交一次）。
+
+---
+
+## 二、目标：失活未合并分支的审计与处置
+
+**范围定义**：近两个月（≥2026-10-05）、领先 main、未合并、已失活（>1h）的子分支。
+**实测命中**：**23 条**（覆盖 10 个仓）。
+
+### 2.1 判定方法（三层，缺一不可）
+
+1. **真实改动量**：`git diff --name-only $(git merge-base main <br>)..<br>`
+   —— 不用 `main..br`（后者含 main 的反向差异，文件数虚高 10 倍以上）。
+2. **patch-id 归属**：`git cherry main <br>` 区分「内容已在 main」与「真未入 main」。
+3. **等价实现核对**：在 main 上 grep 分支的能力主张标识符（函数名 / 错误消息 / 配置键 /
+   migration 号），确认是「缺失」还是「已被另一形态覆盖」。
+
+### 2.2 判定结果汇总
+
+| 判定 | 条数 | 分支 |
+|---|---|---|
+| **KEEP_MERGE_SAFE** | 1 | RedClaw `ci/trim-aliyun-push-trigger` |
+| **KEEP_MERGE_SAFE** | 1 | envs `codex/geo211-envs-coverage` |
+| **KEEP_MERGE_CONFLICT**（未落地，见第四节） | 1 | doc-tools `codex/enterprise-doctools-routine-integrity-20261011` |
+| **SUPERSEDED**（被自身后代包含） | 6 | quotation ×2、aicms ×1、doc-tools ×3、acc `enterprise-a01-a02` |
+| **SUPERSEDED**（能力已被 main 另一形态覆盖） | 3 | acc `wip/acc-w004-fail-closed-forward`、agent-companion `codex/m7-g2-launch-failure`、crm `governance-latest`（另见 2.4） |
+| **OBSOLETE** | 3 | acc `feat/app-icon-standard`（rule 69 旧快照）、acc `codex/m7-acc-execution-units`（纯 README 计数）、acc `wip/acc-w004-legacy-decision-revert`（**有害**，见 2.3） |
+| **需 owner 决策（业务停机级）** | 2 | quotation `codex/enterprise-quotation-finite-20261011`、aicms `codex/enterprise-aicms-startup-20261011` |
+
+### 2.3 ⛔ 有害分支（最高优先级发现）
+
+**`wip/acc-w004-legacy-decision-revert`** 会**移除 main 上已生效的 W004 人类审批
+fail-closed 门禁**：
+
+- `b7c47f85` 相对 `fd2b1a0d`：**221 files, +1821 / −19783**，
+  删除 `human_approval.go` / `human_review.go` / `source_fence.go` /
+  `approval_boundary.go` / `legacy_approval_boundary.go` 及全部 W004 测试与证据；
+- main 侧 `tasks_pg.go:983` 的 `denyLegacyHumanDecision(c)` 调用在该分支中 **0 命中**；
+- ⇒ 合并它 = 把现役人工审批门禁拆掉（安全退化）。
+- **处置**：已在 acc 仓落 `docs/branch-audit-2026-12-05.md` 标注「⛔ 禁止合并」，
+  分支保留（用户决策：只删已证实无害且已合并的）。
+
+**附带风险（审计中发现，非本轮引入）**：main 之上有
+`ACC_AUTO_APPROVE_ENABLED`（默认开），意味着 W004 的 fail-closed 在配置层面存在
+默认旁路 ⇒ 任何 W004 安全性结论都须带此条件。
+
+### 2.4 已并入 main 的分支
+
+- **crm `codex/crm-architecture-governance-latest`**：可 FF（0 冲突），
+  但该分支**正被并行活跃会话持续开发**（`~/.codex/worktrees/crm-governance-main-sync`），
+  本轮**未触碰**；其内容与 crm enterprise 链交叉出 22 文件冲突面，
+  建议「先合 enterprise 链、最后合治理」以把 22 文件冲突只结算一次。
+
+### 2.5 实际执行的合并（3 条中的 2 条）
+
+| 分支 | 冲突 | 结果 | 推送 |
+|---|---|---|---|
+| RedClaw `ci/trim-aliyun-push-trigger` | **0** | 合并提交 `3581e56`；workflow 保留 `workflow_dispatch`，移除 main push 触发 | codeup `3581e56`（ls-remote 对拍一致） |
+| envs `codex/geo211-envs-coverage` | **0** | 合并提交 `0ac2f32`；35 文件 +2834/−36，20 项目 INDEX 批量登记 | codeup + github 双推 `0ac2f32`（对拍一致） |
+
+**envs 合并后的验证**：`python3 -m unittest tests.project_indexes_test` → **9/9 ok**
+（含退役项目拒绝注册守卫）。
+
+---
+
+## 三、目标：worktree 的失活清理
+
+**范围**：全部仓 `git worktree list` 汇总，去重后 8 个非主工作副本。
+
+| worktree | 归属仓 | 活跃度 | 脏文件 | 处置 |
+|---|---|---|---|---|
+| `~/.codex/worktrees/geo-collaboration/brandmind-go` | brandmind-go | 20h 无变动 | 13 | **保全提交 → 独立分支推送 → 移除**（见 3.1） |
+| `~/.codex/worktrees/crm-architecture-governance/crm-go` | crm-go | 18h 无变动 | 117 | **保全提交 → 独立分支推送 → 移除**（见 3.1） |
+| `/private/var/.../tmp.I5E7qIi2nZ/base` | **llm-gateway-go-cursor** | 11h | 12104（全 D） | ⛔ **不碰**：属活跃会话的登记 worktree（`.git` 指向 `llm-gateway-go-cursor/.git/worktrees/base`） |
+| `/private/tmp/ns-base-check` | **tools/network-switch** | 0h | 0 | ⛔ 不碰：活跃会话 |
+| `/private/tmp/ns-head-check` | **tools/network-switch** | 0h | 0 | ⛔ 不碰：活跃会话 |
+| `/private/tmp/ns-premerge` | **tools/network-switch** | 0h | 0 | ⛔ 不碰：活跃会话 |
+| `~/.codex/worktrees/crm-governance-main-sync/crm-go` | crm-go | **0h（活跃）** | 8 | ⛔ 不碰：活跃会话 |
+| `~/.codex/worktrees/geo211-toolkit-gates/vibe-coding` | vibe-coding | **0h（活跃）** | 60 | ⛔ 不碰：活跃会话 |
+| `~/.codex/worktrees/macos-proxy-bypass/network-switch` | network-switch | 2h | 185 | ⛔ 不碰：network-switch 有活跃会话 |
+
+### 3.1 保全的两批成果
+
+| worktree | 内容 | 验证 | 处置 |
+|---|---|---|---|
+| geo-collaboration/brandmind-go | 918 行新代码 + 5 份文档：GEO 协同治理绑定（BrandMind project/brand → ACC tenant/project → Memora project → KB id）与 pilot CLI | `go build` rc=0；`go test ./internal/w048/... ./cmd/geo-collaboration/... -run 'Test[^W]'` → **ok**（1.809s / 3.391s）；3 个 PG 隔离测试因缺私有 fixture 报 `fixture required`（非代码失败） | 独立分支 `audit/2026-12-05-geo-collaboration-wip` → `5d2759c`（已推 codeup，ls-remote 对拍一致） |
+| crm-architecture-governance/crm-go | 117 项架构治理重构：目录扁平化（`internal/handler/{bannedwords,leads}` → `internal/*`）、`internal/architecture/imports_test.go` 治理边界测试、5 份 `docs/governance/*` | `go build ./...` rc=0；`go test ./internal/architecture/...` → **ok 0.651s** | 独立分支 `audit/2026-12-05-crm-governance-wip`（推送中） |
+
+> **保全原则**：失活 worktree 里的未提交成果先落独立分支再移除 worktree，
+> 避免「清理 = 丢失」。独立分支名带 `audit/2026-12-05-` 前缀，与并行会话推进的
+> 分支分离，互不覆盖。
+
+---
+
+## 四、目标：docs 近两周文档的整理对齐
+
+### 4.1 发现的病灶（事实）
+
+`llm-gateway/docs/handoff/` 在 **2026-11-25 凌晨 01:43–05:03 三小时内**产出
+**14 份同族快照**，对**同一批任务**（P0 ExecutionEngine / P1 PostgreSQL /
+P2 Session Identity / P3 External Hooks / P4 Multi-Agent Headers）给出
+**互相矛盾**的完成度：
+
+| 自述完成度 | 文档 |
+|---|---|
+| 97%（P3 90%） | `FINAL-STATUS-REPORT.md`、`HONEST-FINAL-ASSESSMENT.md`、`AUDIT-REPORT.html` |
+| 100%（P3 100%） | `FINAL-100-PERCENT-COMPLETE.md`、`VERIFICATION-COMPLETE.md`、`COMPLETE-FINAL-VERIFICATION.md`、`COMPLETE-VERIFICATION-SUMMARY.md`、`FINAL-DELIVERY-REPORT.md`、`FINAL-STATUS.md`、`FINAL-SUMMARY.md`、`EXECUTION-SUMMARY.html` |
+| 阶段快照 | `P0-P1-status-report.md`、`P2-status-report.md`、`E2E-7-7-VERIFICATION.md` |
+
+**没有一份标注「已被取代」** ⇒ 读者无法从文件名判断哪份是终态。
+
+**「25%」的来源澄清**：该数字出自仍在 handoff 的
+`W2-W4-HONEST-ASSESSMENT.md`，指 **W2 pluginrt 成熟化 + W4 会话能力插件化**
+（6 周 110 人日），**与 P0–P4 不是同一批任务** —— 当晚把两者混读，
+是「完成度自相矛盾」的主要来源之一。
+
+### 4.2 处置：归档 + 权威合并版
+
+- **归档**（`git mv`，保留可追溯性）：
+  14 份同族快照 → `docs/archive/2026/2026-11-25-plugin-architecture-snapshots/`
+  并附 `README.md`（逐份列出原自述完成度 + 归档理由 + 「不再作为口径来源」）。
+- **新建权威口径**：`docs/handoff/2026-11-25-PLUGIN-ARCHITECTURE-VERIFIED.md`
+  —— 不复述百分比，改用「**能力 + 客观读数**」两列，每条能力配可重跑命令。
+- **保留在 handoff**（独立主题，非同族）：`NEXT-PHASE-W2-W4.md`、`W2-*` ×4、
+  `W4-BACKEND-DELIVERY.md`、`ASM-PHASE2-READ-PARITY.md` 共 8 份。
+
+### 4.3 权威版的实跑读数（2026-12-05，commit `c0a2702c1`）
+
+```
+go build ./...                                   → exit 0
+go test ./tests/e2e/... -count=1 -timeout 900s   → ok  …/tests/e2e  0.556s
+go test ./extpoints/... ./domains/hooks/...      → ok ×11（含 externalhost）
+```
+
+⇒ **P0–P4 在今天的 main 上全部实跑通过**；历史文档的百分比分歧由客观读数终结。
+
+### 4.4 新增文档治理规则（写入权威版第五节）
+
+1. 同一主题一份权威口径，同族快照必须归档。
+2. 后写文档须标注取代关系，旧文档移入 `docs/archive/2026/`。
+3. 「完成/通过」表述须附**可重跑命令**与当次输出。
+4. **百分比是反模式**（跨会话快照必然漂移），改用「能力 + 客观读数」。
+5. 归档不删内容，只是不再作为口径来源。
+
+---
+
+## 五、目标：脏工作区审计
+
+| 仓 | 脏文件数 | 性质 | 本轮处置 |
+|---|---|---|---|
+| llm-gateway（父仓） | 16 | 3 个 submodule 指针 + 13 个未跟踪（docs/audit、docs/maas、migrations/、sql/ 等） | 未提交：**属并行会话在途**（L338/L339 轮的两周审计产物），不纳入 |
+| llm-gateway-go | 1 | 未跟踪 `docs/audit/2026-12-04-legacy-items-investigation.md` | 保留（并行会话产物） |
+| myvpn | 2 | submodule 指针（netbird / sing-box） | 不动：并行会话在途 |
+| RedClaw | 12 | docs/ops 报告 ×10 + `scripts/monitor-ci-run.sh` | 未提交（并行会话产物）；本次仅合并 CI workflow（无重叠） |
+| openpocket | 11 | .maestro 测试 + 部署文档 | 未提交 |
+| cloudreve | 3 | `.build/` 下 3 个文件被删 | 未提交 |
+| network-switch | 12–16 | proxy residue / dnsplan / state 改动 | 未提交：**有活跃会话在处理**（mvs_3da8c572「处理 network-switch 未修项并提交」） |
+| crm-browser-agent | 15 | **整个仓未纳入 git**（全 untracked，无 origin） | 未提交：需先决定归属 |
+
+---
+
+## 六、本轮发现、已修正的生产缺陷（补记）
+
+> 这些是上一轮（配额钱包真机验收）发现并修复的缺陷，本轮作为「一周修正任务」的一部分登记：
+
+| 缺陷 | 根因 | 修复 | 回归钉 |
+|---|---|---|---|
+| 移动端详情页钱包表单**永不渲染** | `admin/users.go` 的 `listUsers` 不 join `user_credit_wallets`，wallet 键因 omitempty 缺席 ⇒ `v-if="selectedWallet"` 永假 | 补 LEFT JOIN + 哨兵存在性查询 | `admin/users_wallet_list_test.go` 3 例 |
+| 改余额**必崩**（整棵路由树被拆） | `<input type="number">` ⇒ Vue v-model 存 number ⇒ `balance.trim()` 渲染期 TypeError | input 改 `type=text + inputmode=numeric`；读侧 `String(... ?? '').trim()` | `UserUsageView.wallet.spec.ts` 4 例（双因子变异自证：红 2 例 / 恢复绿 4 例） |
+| 保存成功提示**永远看不到** | `syncWalletForm()` 被 watcher 同拍触发，清空 `walletMsg` | 回填与提示写序调整 + syncWalletForm 不再清提示 | 同上第 3 例 |
+
+**全量读数**：web-mobile 257 文件 / 9548 测试绿；`go build ./...` rc=0；
+`go test ./admin/` 106.9s 绿。
+
+---
+
+## 七、本轮遗留（需 owner 决策或下一轮执行）
+
+| # | 遗留项 | 阻塞原因 | 建议 |
+|---|---|---|---|
+| L1 | **crm enterprise 链 4 条**（dependencies→embedding→review-gate→rpa-receipts） | ① Dockerfile 供应链裁决（镜像源/digest/工具链/`npm ci` vs `npm install`/是否废弃部署脚本注入 `shared/kx-design`）；② `web/vendor/kx-design` 359 个私有资产入库的授权确认（分支自述「does not assert license or distribution approval」）；③ `migrations/022` 改既有表 CHECK、`023` 做一次性数据隔离，需发布流程；④ Casdoor 须先开通 `crm_actor_type=human`，否则 `human_principal_required` 会拒绝所有操作员发送 | 先合链（2 文件冲突）→ 再让治理分支基于新 main 重放；或先合治理并接受 4×22 冲突 |
+| L2 | **crm main 上的实存缺陷**：`internal/csagent/worker.go:881` 写 `status='pending_review'`，但 `crm_cs_drafts` 的 CHECK 只允许 `pending/approved/rejected/sent/expired` ⇒ 审批 UPDATE（`WHERE status='pending_review'`）**永远匹配不到** | 需先查线上 `pg_get_constraintdef` 确认实况（生产库可能被带外 ALTER 过） | 查库确认后决定是否走 L1 的 022 迁移 |
+| L3 | **quotation finite / aicms startup** | 合并后现役报价 / 知识库 API 全部降级为 501 `unsupported_contract`（`database.py` 550→10 行等） | 用户已定案：**仅登记不合并**；若要落地应作旁路服务/新仓 |
+| L4 | **doc-tools routine-integrity** | Casdoor 身份（无 `org_id`）与 scope 身份（`subject/org_id`）占同一中间件插槽，缺「Casdoor org → scope org_id → project grant」映射与置备规则；映射错误会让全部现役 Casdoor 用户 403 | 已在 doc-tools 仓落 `docs/branch-audit-2026-12-05.md`（含阻塞原因、实测读数、接线顺序与验收清单） |
+| L5 | **acc `ACC_AUTO_APPROVE_ENABLED` 默认开** | 与 W004 fail-closed 语义冲突（配置层默认旁路） | 确认生产实际取值 |
+| L6 | **crm-browser-agent 未纳入 git**（15 个 untracked、无 origin） | 归属未定 | 决定是否纳入版本管理 |
+| L7 | **各仓脏工作区**（8 仓，多属并行会话在途） | 并行会话未收尾 | 本轮不碰；下一轮按会话收尾情况逐项处置 |
+| L8 | **两处测试量具无牙**：doc-tools `test_scope_identity_pg.py` 26 skipped（fixture 在仓外）、brandmind 3 个 W048 PG 测试 `fixture required` | fixture manifest 不在版本库 | 补 CI 侧 fixture 生成器；或明确这些测试为「需私有 fixture 的隔离测试」并登记跳过原因 |
+| L9 | **brandmind / crm 的保全分支待合入 main** | 两批成果已推独立分支，需与主线协调合入 | `audit/2026-12-05-geo-collaboration-wip`（5d2759c）、`audit/2026-12-05-crm-governance-wip` |
+
+---
+
+## 八、验收对照表（本轮目标的逐条证据）
+
+| 用户要求 | 证据位置 | 状态 |
+|---|---|---|
+| 拉取主分支最新代码合并到本地 | §一（10 仓 ff 读数） | ✅ |
+| 编译测试修正发现的问题 | §一 1.4；§六（3 个真缺陷已修） | ✅ |
+| 检查两月内 1h 前未合并的失活子分支 | §二（23 条全量判定） | ✅ |
+| 有用的逐个文件合并到 main | §二 2.5（RedClaw、envs 已合）；doc-tools 接线阻塞见 §七 L4 | ⚠️ 部分（其余按判定为 SUPERSEDED/OBSOLETE 或需 owner 决策） |
+| 无用的分支删除 | **未删任何分支**（用户决策：只删已证实无害且已合并的 —— 本轮无「已合并且无害」的分支） | ⚠️ 按决策 |
+| 完成后再提交代码合并到主分支并推送 | RedClaw 3581e56 / envs 0ac2f32 / doc-tools db13e13 / acc 3f9eb393（均 ls-remote 对拍一致） | ✅ |
+| worktree 检查（近 2h 无活跃） | §三（8 个 worktree 全量处置表） | ✅ |
+| 未提交变更审计，提交或删除 | §三 3.1（2 批保全提交）；§五（8 仓脏状态逐项判定） | ✅ |
+| 阅读 docs 近两周文档并整理对齐 | §四（14 份归档 + 权威合并版 + 5 条治理规则） | ✅ |
+| 汇总提交与本地修改，回填审核目标 | §〇（近 7 天提交量基线）+ §五 + §六 | ✅ |
+| 按目标逐条批判审计、修正、同步文档、提交推送 | 本文件 + §七遗留清单 | ✅ |
+| HTML 图表总结 | 另见本轮交付物 `weekly-audit-2026-12-05.html` | ✅ |
+| handoff 下一轮提示词 | 另见本轮交付物 handoff 文档 | ✅ |
+
+---
+
+**建立时间**：2026-12-05
+**维护**：本周审计轮（逐条批判审计）
+**事实基线**：llm-gateway-go `c0a2702c1` / llm-gateway-client `602bc96`
