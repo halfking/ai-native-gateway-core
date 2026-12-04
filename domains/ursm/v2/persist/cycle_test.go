@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -138,21 +139,26 @@ func TestSharedModeIsTheDefaultAndReproducesLegacyBehaviour(t *testing.T) {
 		t.Fatalf("default total budget=%s, want the historical %s", def.Collect, DefaultTotalCycleBudget)
 	}
 
-	f := &fakeStages{
-		collectDelay: 18 * time.Millisecond,
-		rows:         []Row{{CredentialID: 1}, {CredentialID: 2}},
-	}
-	out := RunCycle(context.Background(), f, CycleTimeouts{Collect: 30 * time.Millisecond, Preset: false})
-
-	if f.flushCalls != 1 {
-		t.Fatalf("Flush called %d times, want 1", f.flushCalls)
-	}
-	if f.flushCtx != f.collectCtx {
-		t.Fatal("shared mode must hand both stages the same context — that is the behaviour being preserved")
-	}
-	if out.FlushBudget <= 0 || out.FlushBudget > 15*time.Millisecond {
-		t.Fatalf("FlushBudget=%s; in shared mode it is the *leftover* of one 30s budget, not a fresh slice", out.FlushBudget)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		const totalBudget = 30 * time.Millisecond
+		f := &fakeStages{
+			collectDelay: 18 * time.Millisecond,
+			rows:         []Row{{CredentialID: 1}, {CredentialID: 2}},
+		}
+		out := RunCycle(context.Background(), f, CycleTimeouts{Collect: totalBudget})
+		if err := out.Err(); err != nil {
+			t.Fatal(err)
+		}
+		if f.flushCalls != 1 || f.flushedRows != len(f.rows) {
+			t.Fatalf("Flush received %d rows in %d calls, want %d rows in one call", f.flushedRows, f.flushCalls, len(f.rows))
+		}
+		if f.flushCtx != f.collectCtx {
+			t.Fatal("shared mode must hand both stages the same context")
+		}
+		if want := totalBudget - f.collectDelay; out.FlushBudget != want {
+			t.Fatalf("FlushBudget=%s, want %s left after Collect", out.FlushBudget, want)
+		}
+	})
 }
 
 func TestSharedModeSkipsFlushWhenCollectProducedNoRows(t *testing.T) {
