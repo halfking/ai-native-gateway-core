@@ -26,7 +26,7 @@
 #
 # 列：file <TAB> func <TAB> measured_min_ns <TAB> measured_max_ns <TAB> samples <TAB> safety_source
 #
-admin/distlock/lock_test.go	TestRedisManager_FollowerTTLExpired	200377083	228228625	12	PTTL读数（毫秒分辨率）⇒ 唯一不安全类；R66 已把下界 200ms⇒50ms
+internal/distlock/lock_test.go	TestRedisManager_FollowerTTLExpired	200377083	228228625	12	PTTL读数（毫秒分辨率）⇒ 唯一不安全类；R66 已把下界 200ms⇒50ms
 domains/dispatch/dispatch_test.go	TestRPMGovernorPaces	299967459	302192667	25	令牌桶补充定时器 ⇒ 只晚不早
 domains/dispatch/governor_extra_call_test.go	TestRPMGovernorRecordExtraCallChargesBucket	30030917	32011250	30	giveUp 30ms 截止定时器 ⇒ 只晚不早
 domains/streaming/survival_coordinator_test.go	TestSurvivalCoordinatorDeadlineCancelsBlockingAttemptAtWallClockBudget	40063208	43562000	25	生存预算 40ms 定时器 ⇒ 只晚不早

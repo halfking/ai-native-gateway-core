@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"runtime/debug"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -245,7 +246,7 @@ func (cf *credForwarder) dispatchOne(qr *QueuedRequest) {
 	}
 	gov = g
 	depth := cf.depth.Add(-1)
-	metricCredQueueDepth.WithLabelValues(itoa(cf.cred.CredentialID), cf.cred.ConcurrencyMode).Dec()
+	metricCredQueueDepth.WithLabelValues(strconv.Itoa(cf.cred.CredentialID), cf.cred.ConcurrencyMode).Dec()
 	cf.pipe.observeQueue(QueueObservation{Kind: QueueCredentialDepth, CredentialID: cf.cred.CredentialID, Mode: cf.cred.ConcurrencyMode, Depth: depth, Delta: -1, AbsoluteDepth: true})
 	cf.wg.Add(1)
 	go cf.attempt(qr, gov)
@@ -264,7 +265,7 @@ func (cf *credForwarder) drainAndComplete() {
 			// V6-W1.7: shutdown drain is also a lane leave.
 			cf.pipe.releaseLaneAdmission(&qr.clusterCred)
 			depth := cf.depth.Add(-1)
-			metricCredQueueDepth.WithLabelValues(itoa(cf.cred.CredentialID), cf.cred.ConcurrencyMode).Dec()
+			metricCredQueueDepth.WithLabelValues(strconv.Itoa(cf.cred.CredentialID), cf.cred.ConcurrencyMode).Dec()
 			cf.pipe.observeQueue(QueueObservation{Kind: QueueCredentialDepth, CredentialID: cf.cred.CredentialID, Mode: cf.cred.ConcurrencyMode, Depth: depth, Delta: -1, AbsoluteDepth: true})
 			cf.pipe.complete(qr, ForwardOutcome{Err: ErrShutdown})
 		default:
@@ -345,7 +346,7 @@ func (cf *credForwarder) reclaimPendingOld() {
 				// instead of stranding it.
 				cf.pipe.releaseLaneAdmission(&qr.clusterCred)
 				depth := cf.depth.Add(-1)
-				metricCredQueueDepth.WithLabelValues(itoa(cf.cred.CredentialID), cf.cred.ConcurrencyMode).Dec()
+				metricCredQueueDepth.WithLabelValues(strconv.Itoa(cf.cred.CredentialID), cf.cred.ConcurrencyMode).Dec()
 				cf.pipe.observeQueue(QueueObservation{Kind: QueueCredentialDepth, CredentialID: cf.cred.CredentialID, Mode: cf.cred.ConcurrencyMode, Depth: depth, Delta: -1, AbsoluteDepth: true})
 				cf.pipe.complete(qr, ForwardOutcome{Err: ErrShutdown})
 			}
@@ -414,7 +415,7 @@ func (cf *credForwarder) acquire(qr *QueuedRequest) (Governor, bool) {
 			acquireMetricResult(err), time.Since(acquireStart).Seconds())
 		qr.abandonReservedAttempt(attempt.AttemptID)
 		depth := cf.depth.Add(-1)
-		metricCredQueueDepth.WithLabelValues(itoa(cf.cred.CredentialID), cf.cred.ConcurrencyMode).Dec()
+		metricCredQueueDepth.WithLabelValues(strconv.Itoa(cf.cred.CredentialID), cf.cred.ConcurrencyMode).Dec()
 		cf.pipe.observeQueue(QueueObservation{Kind: QueueCredentialDepth, CredentialID: cf.cred.CredentialID, Mode: cf.cred.ConcurrencyMode, Depth: depth, Delta: -1, AbsoluteDepth: true})
 		if ctxOf(qr).Err() != nil {
 			cf.pipe.complete(qr, ForwardOutcome{Err: ctxOf(qr).Err()})
@@ -443,7 +444,7 @@ func (cf *credForwarder) acquire(qr *QueuedRequest) (Governor, bool) {
 	if !committed {
 		gov.Release(qr)
 		depth := cf.depth.Add(-1)
-		metricCredQueueDepth.WithLabelValues(itoa(cf.cred.CredentialID), cf.cred.ConcurrencyMode).Dec()
+		metricCredQueueDepth.WithLabelValues(strconv.Itoa(cf.cred.CredentialID), cf.cred.ConcurrencyMode).Dec()
 		cf.pipe.observeQueue(QueueObservation{Kind: QueueCredentialDepth, CredentialID: cf.cred.CredentialID, Mode: cf.cred.ConcurrencyMode, Depth: depth, Delta: -1, AbsoluteDepth: true})
 		cf.pipe.complete(qr, ForwardOutcome{Err: errors.New("dispatch: missing reserved attempt")})
 		return nil, false
@@ -462,7 +463,7 @@ func (cf *credForwarder) acquire(qr *QueuedRequest) (Governor, bool) {
 		Model:        qr.resolvedModel(),
 		CredentialID: cf.cred.CredentialID,
 		Detail: map[string]string{
-			"attempt": itoa(attempt.AttemptNo),
+			"attempt": strconv.Itoa(attempt.AttemptNo),
 		},
 	})
 	qr.emitObservation(Observation{
@@ -477,7 +478,7 @@ func (cf *credForwarder) acquire(qr *QueuedRequest) (Governor, bool) {
 	})
 
 	if !qr.CredEnqueuedAt.IsZero() {
-		metricCredQueueWait.WithLabelValues(itoa(cf.cred.CredentialID)).Observe(qr.DequeuedAt.Sub(qr.CredEnqueuedAt).Seconds())
+		metricCredQueueWait.WithLabelValues(strconv.Itoa(cf.cred.CredentialID)).Observe(qr.DequeuedAt.Sub(qr.CredEnqueuedAt).Seconds())
 	}
 	return gov, true
 }
@@ -527,9 +528,9 @@ func (cf *credForwarder) attempt(qr *QueuedRequest, gov Governor) {
 	// gov.Mode(): a concurrency credential with limit 0 degrades to a
 	// noopGovernor whose Mode() returns "disabled", which would mismatch the
 	// "concurrency" label used on the queue-depth gauge for the same credential.
-	metricDequeued.WithLabelValues(itoa(cf.cred.CredentialID), mode).Inc()
+	metricDequeued.WithLabelValues(strconv.Itoa(cf.cred.CredentialID), mode).Inc()
 	inFlight := cf.pipe.inFlight.Add(1)
-	metricInFlight.WithLabelValues(itoa(cf.cred.CredentialID), mode).Inc()
+	metricInFlight.WithLabelValues(strconv.Itoa(cf.cred.CredentialID), mode).Inc()
 	cf.pipe.observeQueue(QueueObservation{Kind: QueueInFlight, InFlight: inFlight, Delta: 1})
 	// R73 §3 #6 (round 31): derive a per-attempt context so the lease
 	// renewer can fail closed — on definitive lease loss the stream is
@@ -565,7 +566,7 @@ func (cf *credForwarder) attempt(qr *QueuedRequest, gov Governor) {
 			RecordRelease(cf.pipe.governorBackendKind(), gov.Mode(), "ready")
 			gov.Release(qr)
 			inFlight := cf.pipe.inFlight.Add(-1)
-			metricInFlight.WithLabelValues(itoa(cf.cred.CredentialID), mode).Dec()
+			metricInFlight.WithLabelValues(strconv.Itoa(cf.cred.CredentialID), mode).Dec()
 			cf.pipe.observeQueue(QueueObservation{Kind: QueueInFlight, InFlight: inFlight, Delta: -1})
 		})
 	}
@@ -583,20 +584,20 @@ func (cf *credForwarder) attempt(qr *QueuedRequest, gov Governor) {
 	cf.pipe.emitAttemptFinished(qr, attempt.AttemptID, out)
 
 	if out.Err == nil {
-		metricForwarded.WithLabelValues(itoa(cf.cred.CredentialID), "success").Inc()
+		metricForwarded.WithLabelValues(strconv.Itoa(cf.cred.CredentialID), "success").Inc()
 		releaseResources() // Publish in-flight zero before waking Submit.
 		cf.pipe.complete(qr, out)
 		return
 	}
 	if out.BytesSent {
 		// Bytes already left the client: do NOT switch nodes (ADR-Disp-003).
-		metricForwarded.WithLabelValues(itoa(cf.cred.CredentialID), "fail_postfirstbyte").Inc()
+		metricForwarded.WithLabelValues(strconv.Itoa(cf.cred.CredentialID), "fail_postfirstbyte").Inc()
 		releaseResources() // Publish in-flight zero before waking Submit.
 		cf.pipe.complete(qr, out)
 		return
 	}
 	// Pre-first-byte failure: capacity already released above
-	metricForwarded.WithLabelValues(itoa(cf.cred.CredentialID), "fail_prefirstbyte").Inc()
+	metricForwarded.WithLabelValues(strconv.Itoa(cf.cred.CredentialID), "fail_prefirstbyte").Inc()
 	cf.pipe.routeFailover(qr, out)
 }
 

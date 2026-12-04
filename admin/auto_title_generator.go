@@ -17,10 +17,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/kaixuan/llm-gateway-go/admin/distlock"
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
 	"github.com/kaixuan/llm-gateway-go/domains/analysis/sessionmeta"
 	"github.com/kaixuan/llm-gateway-go/domains/analysis/sessionpush"
+	"github.com/kaixuan/llm-gateway-go/internal/distlock"
 	"github.com/kaixuan/llm-gateway-go/internal/loopback"
 	"github.com/kaixuan/llm-gateway-go/internal/titlestore"
 	"github.com/kaixuan/llm-gateway-go/metrics"
@@ -285,7 +285,7 @@ func (g *AutoTitleGenerator) generateTitleAsync(sessionID, tenantID, taskID, req
 	// guard kept the DB consistent but did nothing to suppress the
 	// upstream chatter.
 	//
-	// Semantics (admin/distlock):
+	// Semantics (internal/distlock):
 	//   - Acquire returns either a leader handle (proceed) or a
 	//     follower handle (wait, re-check, skip-or-give-up).
 	//   - Leader defers Release; follower Releases too (no-op).

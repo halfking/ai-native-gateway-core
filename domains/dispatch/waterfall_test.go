@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -9,7 +10,7 @@ import (
 func TestWaterfallRingNewestFirstAndCap(t *testing.T) {
 	r := newWaterfallRing(3)
 	for i := 1; i <= 5; i++ {
-		r.push(WaterfallRequest{RequestID: itoa(i), Model: "m"})
+		r.push(WaterfallRequest{RequestID: strconv.Itoa(i), Model: "m"})
 	}
 	got := r.snapshot(10, "", 0, "")
 	if len(got) != 3 {
