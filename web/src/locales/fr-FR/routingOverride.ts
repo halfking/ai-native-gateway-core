@@ -17,9 +17,7 @@ export default {
     all: '(all)',
     refresh: 'Refresh',
     loading: 'Loading…',
-    newOverride: '+ New override',
-    cancel: 'Cancel',
-  },
+    newOverride: '+ New override',  },
   create: {
     title: 'New routing override',
     hintPin: 'Pin : le modèle est forcé en tête des candidats, quel que soit son score.',
