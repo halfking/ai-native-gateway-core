@@ -124,31 +124,32 @@ func (s *StoreDB) Set(scope Scope, key string, value any) (jsonRawMessage, error
 		InvalidatePlatformValue(key)
 		return oldVal, nil
 	}
-	// Try UPDATE first; if no row matched, INSERT.
+	// ★ 2026-12-05 批判式审计轮（N2 原子化）：旧实现 UPDATE→INSERT 两步
+	// 非原子——并发首次写同一 key 时两个请求都走 UPDATE（均 ErrNoRows）、
+	// 再都 INSERT ⇒ 第二个撞 settings_kv_key_unique 返回错误（数据不损坏
+	// 但首次并发写会 500 一次）。同文件 sanitize.output_check_enabled 分支
+	// 早已是原子 UPSERT ⇒ 通用路径对齐同款：
+	//   - 行存在 ⇒ UPDATE 语义不变（prev_value 换手、返回旧值）；
+	//   - 行不存在 ⇒ INSERT、prev_value 取 EXCLUDED 的 prior 占位（NULL，
+	//     与旧「首写返回 nil」契约一致）⇒ 并发下谁后到谁走 ON CONFLICT
+	//     UPDATE，两请求都成功、各返回自己看到的旧值。
 	err = s.pool.QueryRow(context.Background(), `
-		UPDATE settings_kv
-		   SET value = $2::jsonb,
-		       value_type = $3,
-		       category = $4,
+		INSERT INTO settings_kv (key, value, value_type, scope, category, updated_at)
+		VALUES ($1, $2::jsonb, $3, 'platform', $4, now())
+		ON CONFLICT (key) DO UPDATE SET
+		       value = EXCLUDED.value,
+		       value_type = EXCLUDED.value_type,
+		       category = EXCLUDED.category,
 		       updated_at = now(),
-		       prev_value = value, prev_updated_at = updated_at
-		 WHERE key = $1
+		       prev_value = settings_kv.value, prev_updated_at = settings_kv.updated_at
 		RETURNING prev_value
 	`, key, newValStr, valueType, category).Scan(&oldVal)
-	if err == pgx.ErrNoRows {
-		// No existing row → INSERT.
-		_, err = s.pool.Exec(context.Background(), `
-			INSERT INTO settings_kv (key, value, value_type, scope, category, updated_at)
-			VALUES ($1, $2::jsonb, $3, 'platform', $4, now())
-		`, key, newValStr, valueType, category)
-		if err != nil {
-			return nil, fmt.Errorf("insert: %w", err)
-		}
+	if err != nil {
+		return nil, fmt.Errorf("upsert: %w", err)
+	}
+	if oldVal == nil {
 		InvalidatePlatformValue(key)
 		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("update: %w", err)
 	}
 	InvalidatePlatformValue(key)
 	return oldVal, nil
