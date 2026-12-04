@@ -25,15 +25,34 @@ func TestInitAttachmentStorage_DefaultIsFilesystem(t *testing.T) {
 	clearStorageEnv(t)
 	defer restoreStorageEnv(t)
 
-	storage, backendType := initAttachmentStorage("/tmp/foo")
+	// ★★★ 真修、★ 不按平台名跳过（★ 2026-12-04 L331 轮 ★）★★
+	//
+	// ★ 原断言写死了 POSIX 路径形态：`got != "/tmp/foo"` ⇒ ★ Windows 上
+	//   `NewStorage` 内部的 `filepath.Abs("/tmp/foo")` 会把它规范化成
+	//   `C:\tmp\foo` ⇒ ⇒ **断言必红** ★
+	// ★ ⇒ ★ **那是【断言本身写错】、★ 不是【环境限制】** ★
+	//   ⇒ ★ **正解是修断言**、★ **不是跳过** ★（★ 跳过＝把真缺陷藏起来 ★）
+	// ★ ⇒ ★ 修法＝**与被测代码同款地比绝对路径**：★
+	//   ★ `attachments.NewStorage` 的实际语义就是 `filepath.Abs(baseDir)` ★
+	//   ★ ⇒ ★ 期望值也用 `filepath.Abs` 求一遍 ★ ⇒ ★ **两个平台都真跑且真绿** ★
+	//
+	// ★ 另：★ 原来硬编码的 `/tmp/foo` 会**真的在磁盘上建目录** ⇒ ★ 改用
+	//   `t.TempDir()`（★ 自动清理、★ 不污染本机 ★）。
+	baseDir := t.TempDir()
+	wantAbs, err := filepath.Abs(baseDir)
+	if err != nil {
+		t.Fatalf("filepath.Abs(%q)：%v", baseDir, err)
+	}
+
+	storage, backendType := initAttachmentStorage(baseDir)
 	if backendType != "filesystem" {
 		t.Errorf("backendType = %q, want filesystem", backendType)
 	}
 	if storage == nil {
 		t.Fatal("storage = nil, expected a LocalStorageBackend")
 	}
-	if got := storage.BaseDir(); got != "/tmp/foo" {
-		t.Errorf("BaseDir = %q, want /tmp/foo", got)
+	if got := storage.BaseDir(); got != wantAbs {
+		t.Errorf("BaseDir = %q, want %q（★ filepath.Abs 规范化后的绝对路径 ★）", got, wantAbs)
 	}
 }
 

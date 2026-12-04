@@ -130,6 +130,10 @@ func TestPluginNavAuthGate(t *testing.T) {
 // picking up flat-layout plugins that lack a current/ symlink. This is the
 // regression test for P12 restart-after-install.
 func TestScanPluginsPrefersCurrentSymlink(t *testing.T) {
+	// ★ Windows 建 symlink 需 SeCreateSymbolicLinkPrivilege（或开发者模式）⇒
+	// ★ **实测能力**、而不是按平台名跳过 ⇒ ★ 开了开发者模式的 Windows 照跑。
+	skipIfWindowsSymlinkUnavailable(t)
+
 	dir := t.TempDir()
 
 	// Versioned: asm 0.2.0 reached through a `current` symlink.
@@ -171,6 +175,9 @@ func TestScanPluginsPrefersCurrentSymlink(t *testing.T) {
 // and a flat manifest exist for the same plugin, the versioned current/ one
 // wins (it is the source of truth after an installer-managed upgrade).
 func TestScanPluginsCurrentShadowsFlat(t *testing.T) {
+	// ★ 同上：★ symlink 能力探测、★ 不按平台名跳过。
+	skipIfWindowsSymlinkUnavailable(t)
+
 	dir := t.TempDir()
 
 	// Flat layout says 0.1.0, but current/ symlink points at 0.3.0.
