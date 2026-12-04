@@ -1033,6 +1033,34 @@ var invalidRequestFormatRe = regexp.MustCompile(
 		`invalid[ _-]?thinking[._ -]?type[^\n]{0,80}\(2013\))`,
 )
 
+// InvalidThinkingSignatureInBody reports whether an upstream 4xx error body
+// is the "echoed thinking block carries an unverifiable signature" rejection
+// (Anthropic wire shape: "messages.N.content.M: Invalid `signature` in
+// `thinking` block").
+//
+// 2026-12-04（211 Invalid signature 事故轮）背景：thinking.signature 是
+// 上游池私有的加密校验 token——同一 Claude 会话先在上游 A 消费（A 池签发
+// signature），中间轮次被路由到上游 B，回到 A 时历史里混着 B 签的块 ⇒ A
+// 校验失败 400。这不是客户端代码 bug，是网关路由弹跳的产物（ZCode 生产
+// 实证：同会话 provider 36→587→36，第 17 条消息的 apiclaude 签名被 vapeur
+// 拒绝）。识别它是为了让 anthropic 腿剥离 thinking 块自愈重试——Anthropic
+// 官方允许不带历史 thinking 回传（StripThinkingBlocksOnly 既有语义）。
+//
+// 注意范围：只认「signature + thinking 同时出现在拒绝消息里」的形态，
+// 不吞 generic invalid_request——那仍是 KindClientBug。
+func InvalidThinkingSignatureInBody(body []byte) bool {
+	if len(body) == 0 {
+		return false
+	}
+	return invalidThinkingSignatureRe.Match(body)
+}
+
+var invalidThinkingSignatureRe = regexp.MustCompile(
+	// Anthropic 官方形态（含内层 JSON 转义变体）："Invalid `signature` in
+	// `thinking` block"。signature 与 thinking 之间只隔 in + 可选反引号。
+	`(?i)invalid.{0,3}\x60?signature\x60?.{0,3}in.{0,3}\x60?thinking\x60?.{0,3}block`,
+)
+
 // contentFilterRe matches upstream error bodies that signal a
 // content-moderation / safety-policy rejection. Scoped to avoid false
 // positives on legitimate "sensitive" tokens (e.g. "case-sensitive"):
