@@ -326,7 +326,6 @@ docs/archive/process/handoff-collection/2026-08-16-gemini-structured-tool-result
 docs/archive/process/impl-summaries/2026-08-13-queue-scheduling-summary.md	20351d4f16ad848804c02d12832b5c61192f34e6	2026-08-17	10	0	
 docs/archive/process/incidents-collection/2026-07-20-P2-7-minimax-m3-probe-schema.md	55a6e6c059953631516edffee07756f3367c4df0	2026-08-17	2	0	
 docs/archive/process/incidents-collection/2026-07-23-live-stream-no-display.md	55a6e6c059953631516edffee07756f3367c4df0	2026-08-17	3	0	
-docs/archive/process/incidents-collection/2026-08-31-154-blue-green-deploy-recovery.md	fa1338d7543f4736817e8d4db8aa832e59e5a2e9	2026-11-25	1	0	
 docs/archive/process/incidents-collection/智谱AI超限和商汤限流问题修复方案.md	55a6e6c059953631516edffee07756f3367c4df0	2026-08-17	20	0	
 docs/archive/process/incidents/2026-07/2026-07-23-format-conversion-disabled.md	20351d4f16ad848804c02d12832b5c61192f34e6	2026-08-17	6	0	
 docs/archive/process/incidents/2026-07/INCIDENT-2026-07-09-REQUEST-LOGGING-252.md	55a6e6c059953631516edffee07756f3367c4df0	2026-08-17	1	0	
@@ -886,7 +885,7 @@ docs/audit/2026-10-24-R76-compression-sessions生产恒500根因与修复.md	8cc
 docs/audit/2026-10-24-R80-端点变快但数据变错-截断摘要被当完整结果缓存.md	74b78ce7d3666ae04a704a90d5ab58936327e221	2026-10-24	2	0	
 docs/audit/2026-10-24-R82-备份摘要读法回归-53个文件单遍gzip读不出.md	292d28d63735d3428713be17b84c8f180263b2ec	2026-10-24	2	0	
 docs/audit/2026-10-24-R84-turns-sessions-500-排序键无索引可提供.md	72e50295bce9996bdcf5d824af9c3aca88bec96a	2026-10-24	1	0	
-docs/audit/2026-10-24-magpie-v0.1.1367-改造落地审计.md	89107d5f20a7bdb7714c6124d90c8f16f2efbc1e	2026-12-04	82	0	
+docs/audit/2026-10-24-magpie-v0.1.1367-改造落地审计.md	6e25774225d5b0a11f69fbc35bf796681d7ceb40	2026-12-04	82	0	
 docs/audit/2026-10-25-R153-变异脚本隔离副本化与迁移顺序门.md	2155e6730b869ff6a846b62c5b70b8f35f19e088	2026-10-25	1	0	
 docs/audit/2026-10-25-文案门扩源码面与普通属性插值门.md	f7acbabcfe1e0a9c0ce8c3a92380106bf7368432	2026-10-25	2	0	
 docs/audit/2026-10-25-移动端破折号清零与判据盲区.md	35c20c7a041e8d5506fbb0b4955545381d9a5514	2026-10-25	1	0	
@@ -1515,7 +1514,7 @@ docs/statistics-master-reference.md	61fafa50deb0dfe05a794b36cbb1e27f6f7f9182	202
 docs/statistics-standardization-implementation-plan.md	c41277aeea52e3bebf7a5056a8e9c1687fcf9403	2026-11-20	1	0	
 docs/storage/2026-09-24-hotzone-dual-mode-plan.md	80aa469d952f8156caf8caae035ba63a6cf190c2	2026-10-05	6	0	
 docs/storage/deployment-guide.md	d2af305a01a9e6d437e4d53e8351238ef78dc871	2026-10-01	1	0	
-docs/subsystems/request-surface.md	89107d5f20a7bdb7714c6124d90c8f16f2efbc1e	2026-12-04	3	0	
+docs/subsystems/request-surface.md	6e25774225d5b0a11f69fbc35bf796681d7ceb40	2026-12-04	3	0	
 docs/task-audit-and-revised-plan.md	274cf86f554068d24b86e6791d23ac4c92f44e72	2026-11-23	1	0	
 docs/test-results-analysis-2026-12-02.md	bddae4a6470a86c66090abeb058050848579400d	2026-12-02	2	0	
 docs/testing/mobile-audit-report-2026-11-11.md	774bf062e82d4f0274d477bd7b994c3781291354	2026-11-11	1	0	
