@@ -42,6 +42,13 @@ type Stack struct {
 	}
 	// PackManager DB 增值包管理器（表权威源）。
 	PackManager PackManager
+	// WindowConfigLister 窗口配额**配置**查询器（PG 面；2026-12-05 L341）。
+	//
+	// ★ 为什么【单独一个字段】而不是让 Loader 多实现一个接口 ★：
+	// ★ 「加载单个租户配置」与「枚举全量窗口配置」是两种职责、两种查询形态
+	// ★ ⇒ 分家更清楚 ⇒ 而**显式字段**让「有没有接上」在装配处**一眼可见**
+	// ★ （★ 原实现藏在类型断言里 ⇒ 生产恒失败而无人察觉 ★）。
+	WindowConfigLister WindowQuotaConfigLister
 	// Redis 计费域 Redis 原生客户端（nil = 未装配）。
 	Redis *redis.Client
 }
@@ -136,6 +143,10 @@ func SetupStack(pool *pgxpool.Pool, redisClient *redis.Client, l1Capacity int) (
 			return nil
 		}(),
 		PackManager: packs,
-		Redis:       redisClient,
+		// ★ 2026-12-05 L341：窗口配额**配置**查询器在此真正接上
+		// （★ 原先全仓零实例化 ⇒ 指标面静默不出数 ★）。
+		// ★ pool 已在函数开头判过 nil ⇒ 这里必非 nil ★。
+		WindowConfigLister: NewDBWindowQuotaConfigLister(pool),
+		Redis:              redisClient,
 	}, nil
 }

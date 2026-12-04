@@ -22,7 +22,7 @@
 - 变量支持 (Tenant/Window 过滤)
 
 ### 2. Prometheus 告警规则 YAML
-**文件**: `prometheus/rules/window-quota-alerts.yml` (3.1 KB)
+**文件**: `deploy/prometheus/rules/window-quota-alerts.yml` (7.0 KB)
 
 **告警规则** (5 条):
 1. **WindowQuotaWarning** - 使用率 > 80% (5分钟)
@@ -82,7 +82,7 @@ global:
   scrape_interval: 15s
 
 rule_files:
-  - 'prometheus/rules/window-quota-alerts.yml'  # 添加此行
+  - 'deploy/prometheus/rules/window-quota-alerts.yml'  # 添加此行
 
 alerting:
   alertmanagers:
@@ -99,7 +99,7 @@ scrape_configs:
 **方法 B: 通过 Prometheus HTTP API**
 ```bash
 # 1. 验证规则语法
-promtool check rules prometheus/rules/window-quota-alerts.yml
+promtool check rules deploy/prometheus/rules/window-quota-alerts.yml
 
 # 2. 重新加载 Prometheus 配置
 curl -X POST http://prometheus:9090/-/reload
@@ -108,7 +108,7 @@ curl -X POST http://prometheus:9090/-/reload
 **方法 C: 通过 Kubernetes**
 ```bash
 kubectl create configmap prometheus-window-quota-rules \
-  --from-file=prometheus/rules/window-quota-alerts.yml \
+  --from-file=deploy/prometheus/rules/window-quota-alerts.yml \
   -n monitoring
 
 # 重启 Prometheus pod
@@ -337,7 +337,7 @@ curl http://prometheus:9090/api/v1/rules \
 **解决**:
 ```bash
 # 1. 验证 YAML 语法
-promtool check rules prometheus/rules/window-quota-alerts.yml
+promtool check rules deploy/prometheus/rules/window-quota-alerts.yml
 
 # 2. 修复错误
 # 3. 重新加载配置
