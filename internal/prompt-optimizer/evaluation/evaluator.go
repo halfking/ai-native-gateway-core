@@ -379,23 +379,3 @@ func levenshteinDistance(s1, s2 string) int {
 
 	return matrix[len(s1)][len(s2)]
 }
-
-func min(a, b, c int) int {
-	if a < b {
-		if a < c {
-			return a
-		}
-		return c
-	}
-	if b < c {
-		return b
-	}
-	return c
-}
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}

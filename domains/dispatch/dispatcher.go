@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/internal/liveactions"
@@ -150,7 +151,7 @@ func (p *Pipeline) selectAndEnqueue(qr *QueuedRequest) ([]CredentialRef, bool) {
 			continue
 		}
 		if forwarder := p.getForwarderIfExists(ref.CredentialID); forwarder != nil && !forwarder.HasCapacity() {
-			metricCredentialFull.WithLabelValues(itoa(ref.CredentialID), ref.ConcurrencyMode).Inc()
+			metricCredentialFull.WithLabelValues(strconv.Itoa(ref.CredentialID), ref.ConcurrencyMode).Inc()
 			p.observeQueue(QueueObservation{
 				Kind:         QueueCredentialFull,
 				CredentialID: ref.CredentialID,
