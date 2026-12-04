@@ -1,8 +1,8 @@
 {
-  "version": "2.6.20-bd10d418-20261204-3238",
+  "version": "2.6.20-5b82dc78-20261204-3231",
   "git_tag": "2.6.20",
-  "git_sha": "bd10d418",
-  "build_seq": 3238,
+  "git_sha": "5b82dc78",
+  "build_seq": 3231,
   "build_date": "20261204",
   "module": "llm-gateway-go"
 }
