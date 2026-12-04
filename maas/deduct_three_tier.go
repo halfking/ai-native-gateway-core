@@ -156,292 +156,6 @@ func (s *Service) deductUserWallet(
 	return balanceAfter, nil
 }
 
-// writeOrgLedger 写入组织级 credit_ledger 记录
-//
-// 参数：
-//   - tenantID: 租户ID（ledger 表的分区键）
-//   - ownerUser: 用户名（owner_user 列，用于查询）
-//   - orgID: 组织ID（写入 note 列）
-//   - requestID: 请求ID（ref_id，用于幂等性）
-//   - amount: 金额（负数表示扣减）
-//   - balanceAfter: 扣减后余额
-//
-// 注意：
-//   - 写入 credit_ledger 表（非 hot 表，与租户层保持一致）
-//   - pool = 'org_wallet'（区分组织级扣费）
-//   - note = 'org_id:123'（记录组织ID）
-func (s *Service) writeOrgLedger(
-	ctx context.Context,
-	tx pgx.Tx,
-	tenantID, ownerUser string,
-	orgID int,
-	requestID string,
-	amount, balanceAfter int64,
-) error {
-	_, err := tx.Exec(ctx, `
-		INSERT INTO credit_ledger 
-		(tenant_id, owner_user, entry_type, amount, balance_after, 
-		 ref_type, ref_id, pool, note, created_at)
-		VALUES ($1, $2, 'consume', $3, $4, 'request', $5, 'org_wallet', $6, now())
-	`, tenantID, ownerUser, amount, balanceAfter, requestID,
-		fmt.Sprintf("org_id:%d", orgID))
-
-	if err != nil {
-		return fmt.Errorf("write org ledger: %w", err)
-	}
-
-	return nil
-}
-
-// writeUserLedger 写入用户级 credit_ledger 记录
-//
-// 参数：同 writeOrgLedger
-//
-// 注意：
-//   - pool = 'user_wallet'（区分用户级扣费）
-//   - note = 'user_id:456'（记录用户ID）
-func (s *Service) writeUserLedger(
-	ctx context.Context,
-	tx pgx.Tx,
-	tenantID, ownerUser string,
-	userID int,
-	requestID string,
-	amount, balanceAfter int64,
-) error {
-	_, err := tx.Exec(ctx, `
-		INSERT INTO credit_ledger 
-		(tenant_id, owner_user, entry_type, amount, balance_after, 
-		 ref_type, ref_id, pool, note, created_at)
-		VALUES ($1, $2, 'consume', $3, $4, 'request', $5, 'user_wallet', $6, now())
-	`, tenantID, ownerUser, amount, balanceAfter, requestID,
-		fmt.Sprintf("user_id:%d", userID))
-
-	if err != nil {
-		return fmt.Errorf("write user ledger: %w", err)
-	}
-
-	return nil
-}
-
-// deductTenantWalletInTx 在事务内扣减租户钱包（从现有逻辑提取）
-//
-// 此方法封装了现有 DeductCreditsWithDetail 中的租户扣费逻辑：
-//   - 订阅配额 → 赠送余额 → 购买余额
-//   - 写入租户级 ledger 记录
-//   - 更新 balance_credits 派生列
-//   - 更新消费分桶
-//
-// 注意：此方法假定调用方已经：
-//   1. 检查了幂等性
-//   2. 获取了分布式锁
-//   3. 开启了事务
-//
-// 参数：
-//   - tx: 事务对象（由调用方提供）
-//   - tenantID: 租户ID
-//   - ownerUser: 用户名
-//   - requestID: 请求ID
-//   - credits: 要扣减的积分数
-//   - detail: 五因子详情JSON
-//
-// 返回值：
-//   - deducted: 实际扣减的积分数
-//   - err: 扣费失败时的错误
-func (s *Service) deductTenantWalletInTx(
-	ctx context.Context,
-	tx pgx.Tx,
-	tenantID, ownerUser, requestID string,
-	credits int64,
-	detail []byte,
-) (deducted int64, err error) {
-	// 0. 处理 nil detail：credit_ledger.detail 是 jsonb NOT NULL，nil 需转为 '{}'
-	if detail == nil {
-		detail = []byte("{}")
-	}
-
-	// 1. 确保钱包存在
-	if err := s.ensureWallet(ctx, tx, tenantID); err != nil {
-		return 0, err
-	}
-
-	// 2. 查询钱包余额结构（granted/purchased）
-	var granted, purchased int64
-	err = tx.QueryRow(ctx, `
-		SELECT granted_balance, purchased_balance 
-		FROM tenant_credit_wallets 
-		WHERE tenant_id = $1 
-		FOR UPDATE
-	`, tenantID).Scan(&granted, &purchased)
-	if err != nil {
-		return 0, err
-	}
-
-	// 3. 查询订阅配额
-	subID, quota, err := s.activeSubscriptionQuota(ctx, tx, tenantID)
-	if err != nil {
-		return 0, err
-	}
-
-	// 4. 按优先级扣减：订阅配额 → 赠送余额 → 购买余额
-	remaining := credits
-	var subConsumed, grantedConsumed, purchasedConsumed int64
-
-	// 4.1 优先扣减订阅配额
-	if subID > 0 && quota > 0 {
-		consume := remaining
-		if consume > quota {
-			consume = quota
-		}
-
-		tag, err := tx.Exec(ctx, `
-			UPDATE tenant_subscriptions
-			   SET quota_remaining = quota_remaining - $1, updated_at = now()
-			 WHERE id = $2 AND quota_remaining >= $1
-		`, consume, subID)
-		if err != nil {
-			return 0, err
-		}
-		if tag.RowsAffected() == 0 {
-			// 并发下配额已被别处扣空：本次不消费订阅，全部走钱包。
-			consume = 0
-		}
-		subConsumed = consume
-		remaining -= consume
-
-		if subConsumed > 0 {
-			// 订阅消费不影响钱包余额，balance_after = granted + purchased（扣费前的值）
-			balanceAfter := granted + purchased
-			// 写入订阅消费记录
-			if _, err := tx.Exec(ctx, `
-				INSERT INTO credit_ledger
-				(tenant_id, owner_user, entry_type, amount, balance_after, ref_type, ref_id, subscription_id, detail, created_at)
-				VALUES ($1, $2, 'consume', $3, $4, 'request', $5, $6, $7, NOW())
-			`, tenantID, ownerUser, -subConsumed, balanceAfter, requestID, subID, detail); err != nil {
-				return 0, err
-			}
-		}
-	}
-
-	// 4.2 扣减赠送余额
-	if remaining > 0 && granted > 0 {
-		consume := remaining
-		if consume > granted {
-			consume = granted
-		}
-		grantedConsumed = consume
-		remaining -= consume
-
-		// 更新赠送余额
-		if _, err := tx.Exec(ctx, `
-			UPDATE tenant_credit_wallets
-			SET granted_balance = granted_balance - $1
-			WHERE tenant_id = $2
-		`, grantedConsumed, tenantID); err != nil {
-			return 0, err
-		}
-
-		// balance_after = (granted - grantedConsumed) + purchased
-		balanceAfter := (granted - grantedConsumed) + purchased
-		// 写入赠送消费记录
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO credit_ledger 
-			(tenant_id, owner_user, entry_type, amount, balance_after, ref_type, ref_id, detail, created_at)
-			VALUES ($1, $2, 'consume', $3, $4, $5, $6, $7, NOW())
-		`, tenantID, ownerUser, -grantedConsumed, balanceAfter, "request", requestID, detail); err != nil {
-			return 0, err
-		}
-	}
-
-	// 4.3 扣减购买余额
-	if remaining > 0 && purchased > 0 {
-		consume := remaining
-		if consume > purchased {
-			consume = purchased
-		}
-		purchasedConsumed = consume
-		remaining -= consume
-
-		// 更新购买余额
-		if _, err := tx.Exec(ctx, `
-			UPDATE tenant_credit_wallets
-			SET purchased_balance = purchased_balance - $1
-			WHERE tenant_id = $2
-		`, purchasedConsumed, tenantID); err != nil {
-			return 0, err
-		}
-
-		// balance_after = granted + (purchased - purchasedConsumed)
-		balanceAfter := granted + (purchased - purchasedConsumed)
-		// 写入购买消费记录
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO credit_ledger 
-			(tenant_id, owner_user, entry_type, amount, balance_after, ref_type, ref_id, detail, created_at)
-			VALUES ($1, $2, 'consume', $3, $4, $5, $6, $7, NOW())
-		`, tenantID, ownerUser, -purchasedConsumed, balanceAfter, "request", requestID, detail); err != nil {
-			return 0, err
-		}
-	}
-
-	// 4.4 如果余额不足（允许负债），记录到购买余额
-	if remaining > 0 {
-		purchasedConsumed += remaining
-
-		// 更新购买余额（变为负数）
-		if _, err := tx.Exec(ctx, `
-			UPDATE tenant_credit_wallets
-			SET purchased_balance = purchased_balance - $1
-			WHERE tenant_id = $2
-		`, remaining, tenantID); err != nil {
-			return 0, err
-		}
-
-		// balance_after = granted + (purchased - remaining)（可能为负）
-		balanceAfter := granted + (purchased - remaining)
-		// 写入消费记录（进入负债）
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO credit_ledger 
-			(tenant_id, owner_user, entry_type, amount, balance_after, ref_type, ref_id, detail, created_at)
-			VALUES ($1, $2, 'consume', $3, $4, $5, $6, $7, NOW())
-		`, tenantID, ownerUser, -remaining, balanceAfter, "request", requestID, detail); err != nil {
-			return 0, err
-		}
-	}
-
-	// 5. 同事务回写 balance_credits 派生列 + 消费分桶
-	if subConsumed+grantedConsumed+purchasedConsumed > 0 {
-		if _, err := tx.Exec(ctx, `
-			UPDATE tenant_credit_wallets
-			   SET balance_credits = granted_balance + purchased_balance,
-			       updated_at = now()
-			 WHERE tenant_id = $1
-		`, tenantID); err != nil {
-			return 0, err
-		}
-
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO maas_credit_consumption_buckets
-				(tenant_id, bucket_start, credits, request_count, updated_at)
-			VALUES
-				($1, date_trunc('hour', now(), 'UTC'), $2, 1, now())
-			ON CONFLICT (tenant_id, bucket_start) DO UPDATE
-				SET credits       = maas_credit_consumption_buckets.credits + EXCLUDED.credits,
-				    request_count = maas_credit_consumption_buckets.request_count + 1,
-				    updated_at    = now()
-		`, tenantID, subConsumed+grantedConsumed+purchasedConsumed); err != nil {
-			return 0, fmt.Errorf("post request consumption bucket: %w", err)
-		}
-	}
-
-	slog.Info("tenant wallet deducted",
-		"tenant_id", tenantID,
-		"total_credits", credits,
-		"subscription_consumed", subConsumed,
-		"granted_consumed", grantedConsumed,
-		"purchased_consumed", purchasedConsumed)
-
-	return credits, nil
-}
-
 // DeductCreditsThreeTier 三级钱包扣费公共接口
 //
 // 此方法是对外暴露的公共接口，用于替代/包装现有的 DeductCreditsWithDetail
@@ -496,22 +210,8 @@ func (s *Service) DeductCreditsThreeTier(
 
 	// 1. 幂等性检查：是否已扣费
 	if requestID != "" {
-		lockKey := fmt.Sprintf("%d:%s:%s", len(tenantID), tenantID, requestID)
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lockKey); err != nil {
-			return 0, err
-		}
-
-		var alreadyCharged int64
-		if err := tx.QueryRow(ctx, `
-			SELECT COALESCE(SUM(-amount), 0)::bigint
-			FROM (
-				SELECT DISTINCT ON (id) amount FROM credit_ledger_with_current_month
-				WHERE tenant_id = $1 AND ref_type = 'request' AND ref_id = $2
-				  AND entry_type = 'consume' AND amount < 0
-				  AND pool IS NULL
-				ORDER BY id, created_at DESC
-			) posted
-		`, tenantID, requestID).Scan(&alreadyCharged); err != nil {
+		alreadyCharged, err := lookupChargedRequest(ctx, tx, tenantID, requestID)
+		if err != nil {
 			return 0, err
 		}
 
@@ -590,7 +290,8 @@ func (s *Service) DeductCreditsThreeTier(
 //	★ · 用户钱包存在但扣不动 ⇒ ★ **整体回滚**（★ 返回 error ★）★★
 //
 // ★ ★★ **★ 而【返回值的含义】★★：★ 是【本次请求的扣减额度】（★ 不是各层之和 ★）⇒ ★ ⇒
-//   ★ 公共接口与测试都按它断言（★ `assert.Equal(t, credits, deducted)` ★）★★
+//
+//	★ 公共接口与测试都按它断言（★ `assert.Equal(t, credits, deducted)` ★）★★
 func (s *Service) deductThreeTier(
 	ctx context.Context,
 	tx pgx.Tx,
@@ -604,9 +305,16 @@ func (s *Service) deductThreeTier(
 	// 步骤1：扣减租户钱包（现有逻辑）
 	// ═════════════════════════════════════════════════════════════
 
-	if _, err := s.deductTenantWalletInTx(ctx, tx, tenantID, ownerUser, requestID, credits, detail); err != nil {
+	debit, err := s.deductTenantWalletInTx(ctx, tx, tenantID, ownerUser, requestID, credits, detail)
+	if err != nil {
 		return 0, fmt.Errorf("deduct tenant wallet: %w", err)
 	}
+	slog.Info("tenant wallet deducted",
+		"tenant_id", tenantID,
+		"total_credits", credits,
+		"subscription_consumed", debit.subscription,
+		"granted_consumed", debit.granted,
+		"purchased_consumed", debit.purchased)
 
 	// ═════════════════════════════════════════════════════════════
 	// 步骤2：扣减组织钱包（新增）
@@ -620,8 +328,8 @@ func (s *Service) deductThreeTier(
 		}
 
 		// 写组织级 ledger
-		if err := s.writeOrgLedger(ctx, tx, tenantID, ownerUser, orgID, requestID,
-			-credits, orgBalance); err != nil {
+		if err := s.writeLedgerWithBalanceDetail(ctx, tx, tenantID, "consume", -credits,
+			orgBalance, "org_wallet", "request", requestID, fmt.Sprintf("org_id:%d", orgID), ownerUser, 0, nil); err != nil {
 			return 0, fmt.Errorf("write org ledger: %w", err)
 		}
 
@@ -647,8 +355,8 @@ func (s *Service) deductThreeTier(
 			// 不返回错误，优雅降级
 		} else if err == nil {
 			// 用户钱包扣费成功：写 ledger
-			if err := s.writeUserLedger(ctx, tx, tenantID, ownerUser, userID, requestID,
-				-credits, userBalance); err != nil {
+			if err := s.writeLedgerWithBalanceDetail(ctx, tx, tenantID, "consume", -credits,
+				userBalance, "user_wallet", "request", requestID, fmt.Sprintf("user_id:%d", userID), ownerUser, 0, nil); err != nil {
 				return 0, fmt.Errorf("write user ledger: %w", err)
 			}
 
