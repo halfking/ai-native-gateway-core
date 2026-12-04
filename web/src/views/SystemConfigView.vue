@@ -10,6 +10,10 @@ import {
   updateSpecSetting,
   type CasdoorTestConfig,
 } from '../api'
+// ★ 运行时设置 tab 直接复用旧设置页组件（SettingsView），**不复制**它的实现：
+//   旧页 11 类配置项、基础设置面板、跨分类搜索、详情编辑器与回滚全在组件内，
+//   组件无路由依赖 ⇒ 同一份实现同时服务 /admin/settings 深链与本页 tab。
+import SettingsView from './SettingsView.vue'
 
 const { t } = useI18n()
 
@@ -52,7 +56,11 @@ interface SystemConfigData {
 
 const loading = ref(false)
 const configData = ref<SystemConfigData | null>(null)
-const activeTab = ref('timezone')
+type ConfigTab = 'timezone' | 'env' | 'auth' | 'runtime'
+const activeTab = ref<ConfigTab>('timezone')
+// ★ 统一配置数据（时区/环境变量/认证）加载失败时，运行时设置仍要可达 ⇒
+//   失败后把焦点切到 runtime tab，并给出可见提示（不只弹一次 toast）。
+const loadFailed = ref(false)
 
 // 时区配置
 const timezoneBuffer = ref('')
@@ -96,6 +104,10 @@ async function loadConfig() {
       }
     }
   } catch (e: any) {
+    // ★ 统一配置读面失败（权限/网络）⇒ 只隐藏三个需要 configData 的 tab，
+    //   运行时设置照常可达（老配置项不许因为读面故障而无处可改）。
+    loadFailed.value = true
+    activeTab.value = 'runtime'
     ElMessage.error(t('common.feedback.loadFailed') + ': ' + (e.message || 'Unknown error'))
   } finally {
     loading.value = false
@@ -228,40 +240,55 @@ onMounted(() => {
 <template>
   <div class="system-config-view">
     <div class="page-header">
-      <h2>系统配置</h2>
-      <p class="page-desc">配置系统时区、查看环境变量、管理认证体系</p>
+      <h2>{{ t('systemConfig.title') }}</h2>
+      <p class="page-desc">{{ t('systemConfig.desc') }}</p>
     </div>
 
     <div v-if="loading" class="loading-container">
       <div class="loading-spinner"></div>
-      <p>加载中...</p>
+      <p>{{ t('common.loading') }}</p>
     </div>
 
-    <template v-else-if="configData">
+    <template v-else>
+      <div v-if="loadFailed" class="config-notice">
+        {{ t('systemConfig.loadFailed') }}
+      </div>
+
       <div class="config-tabs">
         <button
+          v-if="configData"
           class="tab-btn"
           :class="{ active: activeTab === 'timezone' }"
           @click="activeTab = 'timezone'"
         >
-          时区配置
+          {{ t('systemConfig.tabs.timezone') }}
         </button>
         <button
+          v-if="configData"
           class="tab-btn"
           :class="{ active: activeTab === 'env' }"
           @click="activeTab = 'env'"
         >
-          环境变量
+          {{ t('systemConfig.tabs.env') }}
         </button>
         <button
+          v-if="configData"
           class="tab-btn"
           :class="{ active: activeTab === 'auth' }"
           @click="activeTab = 'auth'"
         >
-          认证配置
+          {{ t('systemConfig.tabs.auth') }}
+        </button>
+        <button
+          class="tab-btn"
+          :class="{ active: activeTab === 'runtime' }"
+          @click="activeTab = 'runtime'"
+        >
+          {{ t('systemConfig.tabs.runtime') }}
         </button>
       </div>
 
+      <template v-if="configData">
       <!-- 时区配置 -->
       <section v-if="activeTab === 'timezone'" class="config-section">
         <div class="section-card">
@@ -453,6 +480,12 @@ onMounted(() => {
           </div>
         </div>
       </section>
+      </template>
+
+      <!-- 运行时设置：复用旧设置页组件（SettingsView）⇒ 老配置项一处不丢、仍可编辑 -->
+      <section v-if="activeTab === 'runtime'" class="config-section config-section-runtime">
+        <SettingsView />
+      </section>
     </template>
   </div>
 </template>
@@ -530,6 +563,23 @@ onMounted(() => {
 
 .config-section {
   margin-bottom: 24px;
+}
+
+.config-notice {
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  border-radius: 6px;
+  background: #fef2f2;
+  border-left: 4px solid #ef4444;
+  color: #991b1b;
+  font-size: 14px;
+}
+
+/* Runtime settings tab: embeds the legacy SettingsView directly.
+   NOT wrapped in .section-card on purpose -- a card inside a card is
+   exactly what the design-nested-card criterion rejects. */
+.config-section-runtime :deep(.settings-view) {
+  padding: 0;
 }
 
 .section-card {

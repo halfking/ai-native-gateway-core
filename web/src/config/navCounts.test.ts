@@ -163,7 +163,11 @@ function expertGroupCn(groupId: string): string {
  *
  * 规格与实现若不一致 ⇒ 文档与实现对不上，这条差异由人裁决，不由门猜。
  */
-const DIRECT_LINKS = ['/dashboard', '/live', '/chat', '/admin/settings']
+// ★ 2026-12-04：顶栏直链末位由 '/admin/settings' 换成 '/admin/system-config'
+//   —— 旧「系统设置」菜单项已删（owner 指令：菜单只保留新的系统配置统一页），
+//   而旧设置页的全部配置项能力搬进了 /admin/system-config 的「运行时设置」tab
+//   ⇒ 直链跟着菜单真源一起换人（口径数字不变：仍是 4 条直链）。
+const DIRECT_LINKS = ['/dashboard', '/live', '/chat', '/admin/system-config']
 const GROUP_ITEMS: Record<string, string[]> = {
   供应商与模型: ['/models', '/providers'],
   密钥与用户: ['/users', '/keys', '/tenants'],
