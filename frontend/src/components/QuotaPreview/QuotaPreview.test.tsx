@@ -127,28 +127,37 @@ expect(screen.getByText('100%')).toBeInTheDocument();
     });
   });
 
-  describe('统计信息显示', () => {
-  it('应该显示已使用 tokens', () => {
-      const usageData = {five_hour: 500000 };
-     render(<QuotaPreview quotas={[mockQuotas[0]]} usageData={usageData} />);
+  /** 取包含指定配额标题的卡片容器（标题与统计行同卡，用 toHaveTextContent 断言行内容） */
+  const quotaCard = (windowKey: string): HTMLElement => {
+    const heading = screen.getByText(`windowQuota.${windowKey}`);
+    return heading.closest('div.rounded-lg') as HTMLElement;
+  };
 
-     // 500000 tokens = 0.50M
-      expect(screen.getByText('0.50M')).toBeInTheDocument();
+  describe('统计信息显示', () => {
+    it('应该显示已使用 tokens', () => {
+      const usageData = {five_hour: 500000 };
+      render(<QuotaPreview quotas={[mockQuotas[0]]} usageData={usageData} />);
+
+      // 500000 tokens = 0.50M；同值会同时出现在 used 与 remaining 行，按行标签定位
+      const card = quotaCard('five_hour');
+      expect(card).toHaveTextContent('windowQuota.usedTokens:0.50M');
     });
 
     it('应该显示剩余 tokens', () => {
      const usageData = { five_hour: 400000 };
       render(<QuotaPreview quotas={[mockQuotas[0]]} usageData={usageData} />);
 
-     // 1000000 - 400000 = 600000 tokens = 0.60M
-      expect(screen.getByText('0.60M')).toBeInTheDocument();
+     // 1000000 - 400000 = 600000 tokens = 0.60M；按行标签定位避免 used 行同值干扰
+      const card = quotaCard('five_hour');
+      expect(card).toHaveTextContent('windowQuota.remainingTokens:0.60M');
     });
 
     it('应该显示配额限制', () => {
  render(<QuotaPreview quotas={[mockQuotas[0]]} usageData={{}} />);
 
-      // 1000000 tokens = 1.00M
-      expect(screen.getByText('1.00M')).toBeInTheDocument();
+      // 1000000 tokens = 1.00M；limit 值唯一出现一次
+      const card = quotaCard('five_hour');
+      expect(card).toHaveTextContent('windowQuota.limitTokens:1.00M');
     });
 
     it('剩余 tokens 不应该为负数', () => {
@@ -193,8 +202,9 @@ const {container } = render(
 
 render(<QuotaPreview quotas={[largeQuota]}usageData={{}} />);
 
-      // 1000000000 tokens = 1000.00M
- expect(screen.getByText('1000.00M')).toBeInTheDocument();
+      // 1000000000 tokens = 1000.00M；按行标签在卡片内定位，避免全局歧义
+      const card = quotaCard('monthly');
+      expect(card).toHaveTextContent('windowQuota.limitTokens:1000.00M');
     });
 
     it('处理小数值配额', () => {
@@ -206,8 +216,9 @@ render(<QuotaPreview quotas={[largeQuota]}usageData={{}} />);
 
      render(<QuotaPreview quotas={[smallQuota]} usageData={{}} />);
 
-     // 1000 tokens = 0.00M (四舍五入)
-      expect(screen.getByText('0.00M')).toBeInTheDocument();
+     // 1000 tokens = 0.00M (四舍五入)；used/remaining/limit 三行同值，按行标签定位
+      const card = quotaCard('five_hour');
+      expect(card).toHaveTextContent('windowQuota.limitTokens:0.00M');
     });
 
     it('处理多个配额 (3+)', () => {

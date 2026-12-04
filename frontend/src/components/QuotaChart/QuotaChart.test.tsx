@@ -69,11 +69,12 @@ expect(screen.getByText('quotaChart.range.30d')).toBeInTheDocument();
     });
 
     it('应该显示窗口选择按钮', () => {
- render(<QuotaChart tenantId="test-tenant" data={mockData} />);
-     
-      expect(screen.getByText('windowQuota.five_hour')).toBeInTheDocument();
-      expect(screen.getByText('windowQuota.weekly')).toBeInTheDocument();
-     expect(screen.getByText('windowQuota.monthly')).toBeInTheDocument();
+      render(<QuotaChart tenantId="test-tenant" data={mockData} />);
+
+      // 窗口名在控制条按钮与统计卡标题两处渲染，用 role 精确锁定按钮
+      expect(screen.getByRole('button', { name: 'windowQuota.five_hour' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'windowQuota.weekly' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'windowQuota.monthly' })).toBeInTheDocument();
     });
   });
 
@@ -123,10 +124,11 @@ expect(button30d).toHaveClass('bg-blue-600');
        />
       );
       
-      const fiveHourBtn = screen.getByText('windowQuota.five_hour');
-      const weeklyBtn = screen.getByText('windowQuota.weekly');
-      
- expect(fiveHourBtn).toHaveClass('border-blue-600');
+      // 窗口名按钮＋统计卡标题两处渲染，用 role 精确锁定按钮
+      const fiveHourBtn = screen.getByRole('button', { name: 'windowQuota.five_hour' });
+      const weeklyBtn = screen.getByRole('button', { name: 'windowQuota.weekly' });
+
+      expect(fiveHourBtn).toHaveClass('border-blue-600');
       expect(weeklyBtn).toHaveClass('border-blue-600');
     });
 
@@ -142,9 +144,10 @@ fireEvent.click(monthlyBtn);
     it('可以选择多个窗口', () => {
      render(<QuotaChart tenantId="test-tenant" data={mockData} />);
       
-      const fiveHourBtn = screen.getByText('windowQuota.five_hour');
-      const weeklyBtn = screen.getByText('windowQuota.weekly');
- const monthlyBtn = screen.getByText('windowQuota.monthly');
+      // 窗口名按钮＋统计卡标题两处渲染，用 role 精确锁定按钮
+      const fiveHourBtn = screen.getByRole('button', { name: 'windowQuota.five_hour' });
+      const weeklyBtn = screen.getByRole('button', { name: 'windowQuota.weekly' });
+      const monthlyBtn = screen.getByRole('button', { name: 'windowQuota.monthly' });
       
       // 默认选中前两个
      expect(fiveHourBtn).toHaveClass('border-blue-600');
@@ -163,31 +166,33 @@ fireEvent.click(monthlyBtn);
     it('可以取消选中窗口', () => {
       render(<QuotaChart tenantId="test-tenant" data={mockData} />);
 
-     const fiveHourBtn = screen.getByText('windowQuota.five_hour');
-     
+      // 窗口名按钮＋统计卡标题两处渲染，用 role 精确锁定按钮
+      const fiveHourBtn = screen.getByRole('button', { name: 'windowQuota.five_hour' });
+
       // 默认选中
       expect(fiveHourBtn).toHaveClass('border-blue-600');
-      
+
       // 点击取消
-     fireEvent.click(fiveHourBtn);
+      fireEvent.click(fiveHourBtn);
       expect(fiveHourBtn).not.toHaveClass('border-blue-600');
     });
   });
 
   describe('统计信息显示', () => {
     it('应该显示当前使用率', () => {
-    render(<QuotaChart tenantId="test-tenant" data={mockData} />);
-      
- expect(screen.getByText('quotaChart.current:')).toBeInTheDocument();
-      expect(screen.getByText('75%')).toBeInTheDocument(); // five_hour latest
+      render(<QuotaChart tenantId="test-tenant" data={mockData} />);
+
+      // 每个选中窗口一张统计卡，current 标签出现多次；值 five_hour latest=75% 唯一
+      expect(screen.getAllByText('quotaChart.current:').length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByText('75%')).toBeInTheDocument();
     });
 
     it('应该显示平均使用率', () => {
- render(<QuotaChart tenantId="test-tenant" data={mockData} />);
-     
-      expect(screen.getByText('quotaChart.average:')).toBeInTheDocument();
-     // (0.75 + 0.65) / 2 = 0.70 = 70%
-expect(screen.getByText('70%')).toBeInTheDocument();
+      render(<QuotaChart tenantId="test-tenant" data={mockData} />);
+
+      // 每个选中窗口一张统计卡，average 标签出现多次；值 (0.75+0.65)/2=70% 唯一
+      expect(screen.getAllByText('quotaChart.average:').length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByText('70%')).toBeInTheDocument();
     });
 
     it('无数据时显示 N/A', () => {
@@ -227,7 +232,8 @@ expect(screen.getByText('70%')).toBeInTheDocument();
       
  render(<QuotaChart tenantId="test-tenant" data={incompleteData} />);
 
-     expect(screen.getByText('50%')).toBeInTheDocument();
+      // current 与 average 两处可能同值渲染，用 getAllByText 容忍重复
+      expect(screen.getAllByText('50%').length).toBeGreaterThanOrEqual(1);
     });
   });
 
@@ -271,9 +277,9 @@ expect(screen.getByText('70%')).toBeInTheDocument();
       ];
       
       render(<QuotaChart tenantId="test-tenant" data={overData} />);
-      
-      // 应该限制为 100%
-      expect(screen.getByText('150%')).toBeInTheDocument();
+
+      // 组件不做上限截断，原样渲染 150%；current/average 两处可能同值，用 getAllByText 容忍重复
+      expect(screen.getAllByText('150%').length).toBeGreaterThanOrEqual(1);
     });
 
     it('处理时间戳顺序混乱', () => {
