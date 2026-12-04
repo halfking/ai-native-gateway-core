@@ -104,7 +104,7 @@ activation failed	write	licensing/center_api.go:40,licensing/customer_api.go:372
 adjust credits failed	write	admin/maas_handlers.go:508
 analyze unknown error failed	read	admin/error_playbook_handler.go:497
 apply failed	write	admin/session_panorama_handler.go:428
-apply ops actions failed	read	admin/pi_ops_remediation_worker.go:218
+apply ops actions failed	read	admin/pi_ops_remediation_worker.go:219
 apply reorder failed	write	admin/routing.go:1768
 apply rule actions failed	read	admin/pi_analysis_fix_apply.go:427
 approve offline request failed	write	licensing/admin_api.go:300
@@ -403,7 +403,7 @@ providers.update.baseURL	write	admin/providers.go:1153
 purge failed	write	admin/session_trash.go:66
 quality_scores_query_failed	read	admin/vendor_credential_error_handlers.go:166
 query	read	admin/model_credibility.go:138,admin/model_credibility.go:258,admin/model_credibility.go:87,admin/model_iq.go:169,admin/model_iq.go:232,admin/model_iq.go:97,admin/systemmonitor_handlers.go:436
-query analysis result failed	read	admin/pi_analysis_fix_apply.go:356,admin/pi_analysis_handler.go:661,admin/pi_analysis_handler.go:776,admin/pi_ops_remediation_worker.go:183,admin/pi_ops_remediation_worker.go:295
+query analysis result failed	read	admin/pi_analysis_fix_apply.go:356,admin/pi_analysis_handler.go:661,admin/pi_analysis_handler.go:776,admin/pi_ops_remediation_worker.go:184,admin/pi_ops_remediation_worker.go:296
 query applied actions failed	read	admin/pi_analysis_fix_apply.go:496
 query error analysis queue failed	read	admin/pi_analysis_handler.go:333
 query error analysis queue item failed	read	admin/pi_analysis_forensics.go:121,admin/pi_analysis_handler.go:851
@@ -468,7 +468,7 @@ reset probe state failed	write	admin/probe_history.go:385
 resolve attachment dir	read	admin/data_lifecycle_attachments_filesystem.go:180,admin/data_lifecycle_attachments_filesystem.go:76
 resolve event failed	write	fault/admin_api.go:187
 resolve session_pk failed	read	admin/session_online.go:377
-revert ops actions failed	read	admin/pi_ops_remediation_worker.go:311
+revert ops actions failed	read	admin/pi_ops_remediation_worker.go:312
 revoke license failed	read	licensing/admin_api.go:167
 revoke session turn attachment failed	read	admin/session_turn_attachments.go:94
 revoke share failed	write	admin/sales_handlers.go:342

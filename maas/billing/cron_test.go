@@ -192,11 +192,27 @@ func (m *mockQuotaManager) GetRemainingQuota(ctx context.Context, tenantID strin
 // mockConfigLoader 是用于测试的 config loader stub。
 type mockConfigLoader struct {
 	tenants []string
+	// windowSpecs 是 ListTenantWindowConfigs 的返回值（2026-12-05 N1 接线门）。
+	windowSpecs []TenantWindowSpec
 }
 
 func (m *mockConfigLoader) ListTenantsByMode(ctx context.Context, mode BillingMode) ([]string, error) {
 	return m.tenants, nil
 }
+
+// ListTenantWindowConfigs 实现 WindowQuotaConfigLister（2026-12-05 N1 接线门）：
+// mock 与生产 Loader 同样落上这个方法，collectMetrics 的可选接口断言
+// 在测试里才与生产走同一条路。
+func (m *mockConfigLoader) ListTenantWindowConfigs(ctx context.Context) ([]TenantWindowSpec, error) {
+	return m.windowSpecs, nil
+}
+
+// 编译期断言：mock 与生产实现都必须满足 WindowQuotaConfigLister——
+// 少了任何一边，collectMetrics 里的类型断言在生产/测试两态都会静默失败。
+var (
+	_ WindowQuotaConfigLister = (*DatabaseConfigLoader)(nil) // loader.go 内已断言，此处重复钉住测试可见性
+	_ WindowQuotaConfigLister = (*mockConfigLoader)(nil)
+)
 
 // mockPackManager 是用于测试的 pack manager stub。
 type mockPackManager struct {
@@ -320,4 +336,61 @@ func TestCheckExpiredPacks(t *testing.T) {
 			t.Error("组件缺失时不得调用 ExpirePacks")
 		}
 	})
+}
+
+// recordingWindowReader 记账型窗口读面：把每次 GetWindowUsage 的调用记下来，
+// 供接线门断言「collectMetrics 真的把窗口规格消费掉了」。
+type recordingWindowReader struct {
+	queries []string // "tenantID:window"
+}
+
+func (r *recordingWindowReader) GetWindowUsage(ctx context.Context, tenantID string, kind WindowKind, period TimePeriod) (int64, error) {
+	r.queries = append(r.queries, tenantID+":"+string(kind))
+	return 300, nil
+}
+
+// TestCollectMetricsWindowQuotaWired 是 N1 假接线的回归门（2026-12-05 批判式审计轮）。
+//
+// 事故形态：L332 轮把窗口采集写成 `lister.(WindowQuotaConfigLister)` 可选
+// 接口断言，但生产传入的 *DatabaseConfigLoader 没有该方法 ⇒ 断言在生产
+// 恒失败、静默 continue ⇒ billing_window_quota_* 指标依旧恒 0。
+// 本用例的判据：collectMetrics(mock(lister 带窗口规格), windowReader) 之后
+// reader 必须**真的被查询**——「规格列出来了但 reader 零查询」即接线断。
+func TestCollectMetricsWindowQuotaWired(t *testing.T) {
+	lister := &mockConfigLoader{
+		windowSpecs: []TenantWindowSpec{
+			{TenantID: "tenant-wired", Window: WindowFiveHour,
+				Spec: &WindowSpec{LimitCredits: 1000, OveragePolicy: WindowPolicyBlock}},
+			// limit<=0 = 不限 ⇒ 采集器应跳过（reader 不得查询它）。
+			{TenantID: "tenant-unlimited", Window: WindowWeekly,
+				Spec: &WindowSpec{LimitCredits: 0, OveragePolicy: WindowPolicyBill}},
+		},
+	}
+	reader := &recordingWindowReader{}
+
+	collectMetrics(lister, nil, nil, reader)
+
+	if len(reader.queries) == 0 {
+		t.Fatal("★ 窗口接线断：collectMetrics 列出了窗口规格但 windowReader 零查询 " +
+			"⇒ billing_window_quota_* 指标恒 0（N1 假接线回归形态）")
+	}
+	if got, want := reader.queries[0], "tenant-wired:five_hour"; got != want {
+		t.Fatalf("窗口查询目标错位: got %q want %q", got, want)
+	}
+	for _, q := range reader.queries {
+		if q == "tenant-unlimited:weekly" {
+			t.Fatalf("不限额窗口(limit_credits<=0)不应被采集, 实际查询了 %q", q)
+		}
+	}
+}
+
+// TestCollectMetricsWindowQuotaNilReader 验证 nil reader 不 panic（守卫形态）。
+func TestCollectMetricsWindowQuotaNilReader(t *testing.T) {
+	lister := &mockConfigLoader{
+		windowSpecs: []TenantWindowSpec{
+			{TenantID: "tenant-x", Window: WindowMonthly,
+				Spec: &WindowSpec{LimitCredits: 500, OveragePolicy: WindowPolicyWarn}},
+		},
+	}
+	collectMetrics(lister, nil, nil, nil) // 应该不 panic
 }
