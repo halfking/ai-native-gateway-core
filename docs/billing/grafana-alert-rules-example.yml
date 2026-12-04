@@ -1,0 +1,36 @@
+groups:
+  - name: billing_window_quota
+    interval: 60s
+    rules:
+      # 规则 1: 窗口配额使用率超过 90%
+      - alert: WindowQuotaHighUsage
+        expr: billing_window_quota_usage_ratio{job="llm-gateway"} > 0.9
+        for: 5m
+ labels:
+          severity: warning
+          component: billing
+        annotations:
+   summary: "窗口配额使用率超过 90%"
+          description: "租户 {{ $labels.tenant }} 的 {{ $labels.window }} 窗口配额使用率为 {{ $value | humanizePercentage }}"
+
+      # 规则 2: 窗口配额已耗尽
+      - alert: WindowQuotaExhausted
+ expr: billing_window_quota_remaining_tokens{job="llm-gateway"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: billing
+        annotations:
+   summary: "窗口配额已耗尽"
+          description: "租户 {{ $labels.tenant }} 的 {{ $labels.window }} 窗口配额已耗尽，请及时补充"
+
+      # 规则 3: 窗口配额使用率在 70-90% 之间
+      - alert: WindowQuotaWarning
+        expr: billing_window_quota_usage_ratio{job="llm-gateway"} >= 0.7 and billing_window_quota_usage_ratio{job="llm-gateway"} < 0.9
+        for: 5m
+        labels:
+          severity: warning
+          component: billing
+        annotations:
+   summary: "窗口配额使用率接近限制"
+   description: "租户 {{ $labels.tenant }} 的 {{ $labels.window }} 窗口配额使用率为 {{ $value | humanizePercentage }}，建议及时补充"
