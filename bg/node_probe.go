@@ -1784,7 +1784,14 @@ func clampRecoverableProbeSchedulesSQL() string {
 				OR lower(last_err_code) LIKE '%connection%'
 				OR lower(last_err_code) LIKE 'http_5%'
 				OR lower(last_err_code) IN ('http_429', 'rate_limit', 'upstream_down', 'empty_response',
-					'dns_error', 'request_error', 'concurrent')
+					'dns_error', 'request_error', 'concurrent',
+					-- ★ 2026-12-05（211 生产实测 · 探测状态不更新轮）：补 queue_submit_failed。
+					--   这是**系统侧**失败（探针任务没能提交进队列），不是上游故障
+					--   ⇒ 100% 可恢复：重排一次就行。此前它不在清单里 ⇒
+					--   211 实测 62 行 node_probe_state 落在该错误码，其中 59 行
+					--   next_retry_at 已过期却没人来复检（其中 5 行自 2026-11-28
+					--   起就卡住 ⇒ 状态一周多没更新过）。
+					'queue_submit_failed')
 			  )
 			ORDER BY next_retry_at DESC
 			LIMIT $2
