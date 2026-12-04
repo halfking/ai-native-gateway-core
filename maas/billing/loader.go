@@ -508,8 +508,32 @@ func (l *DatabaseConfigLoader) ListTenantQuotaLimits(ctx context.Context, mode B
 // （原 DBWindowQuotaConfigLister 按**数组形状**解析 ⇒ 与生产读面自相矛盾，
 // 属形状幻觉 ⇒ 本轮整体删除。）
 //
+// ★ ★ 而【★ 剥层口径的修正（★ 2026-12-05 L343 轮、★ 真库实测逼出来的 ★）★★】★★：★
+// ★ ★ 本函数原先 SELECT 的是 `engine_config->'window_quotas'`（★ **剥了一层** ★）
+// ★ ⇒ ★ ⇒ 而它随后 `json.Unmarshal(raw, &engineConfig)` 把**剥层后的结果**
+// ★ 当成**完整 engine_config**、★ 再交给 `ParseWindowQuotas(engineConfig)` ★
+// ★ ⇒ ★ ⇒ **而 ParseWindowQuotas 找的是 `engineConfig["window_quotas"]`**（★
+// ★ 它按定义吃的是**完整 engine_config** ★）⇒ ★ ⇒ **剥层后那个键不存在** ⇒
+// ★ ⇒ **返回 (nil, nil)** ⇒ ★ ⇒ **该租户被 `continue` 跳过** ⇒ ★ ⇒
+// ★ ⇒ ★ **⇒ 真库上这条查询一条都取不到 ⇒ 指标仍然恒 0** ★｜★ ★ **⇒ 而
+// ★ 【这意味着「N1 假接线根修」只修掉了【断言恒失败】、★ 却没修掉【指标恒 0】
+// ★ 这个真症状】** ★｜★ ★ **⇒ 而生产读面（`ParseWindowQuotas(cfg.EngineConfig)`、
+// ★ `admin_api.GetWindowQuotaUsage`、★ `token_plan_engine.go`）吃的是**完整
+// ★ engine_config** ★ ⇒ ★ ⇒ **⇒ 所以本函数必须取完整 `engine_config`**（★
+// ★ 与读面逐字同源 ★）★ ｜★ ★ **而【怎么发现的】★★**：★ 本轮末真库门在真 PG
+// ★ 上实跑 ⇒ ★ 数据在库里、★ WHERE 条件逐条命中、★ **但 loader 返回 0 条**
+// ★ ⇒ ★ ⇒ 顺着读到「SELECT 剥层」与「ParseWindowQuotas 找键」这一对 ⇒ ★ ⇒
+// ★ ⇒ **用一个 12 行探针复现**（★ unmarshal 剥层结果 ⇒ ParseWindowQuotas
+// ★ 返回 nil ★）⇒ ★ ⇒ **确诊** ★｜★ ★ **而【为什么不改 SQL 而改解析器】★★**：
+// ★ ★ 改 SQL 取完整 engine_config ＝ **单一真源**（★ 读面、★ 使用面、★ 采集面
+// ★ 三处吃的是同一个形状 ★）⇒ ★ ⇒ 而另立一个「接受剥层输入」的解析入口 ＝
+// ★ **又开一个口径** ⇒ ★ ⇒ **与上游 N1 删掉数组形状实现的同一个病根**（★
+// ★ 形状幻觉 ＝ 同一份数据两套形状 ★）⇒ ★ ⇒ **不这么做** ★★
+//
 // ★ 过滤口径与解析纪律：
 //   - 只取**租户级**配置行（user_id IS NULL，与 ListTenantQuotaLimits 同款）；
+//   - WHERE 里的 jsonb_typeof 过滤仍按 `engine_config->'window_quotas'` 判形
+//     （★ 那是**过滤条件**、★ 不是**取值形状** ★）；
 //   - limit_credits <= 0 = 不限 ⇒ 不监控（与 L332 原口径一致）；
 //   - 单租户解析失败**跳过不中断**（fail-safe：部分失败不灭掉整体采集），
 //     与 ParseWindowQuotas 的返回 error 语义对齐后降级为 Warn。
@@ -518,7 +542,7 @@ func (l *DatabaseConfigLoader) ListTenantWindowConfigs(ctx context.Context) ([]T
 		return nil, fmt.Errorf("window quota config lister: nil pool")
 	}
 	const query = `
-		SELECT tenant_id, engine_config->'window_quotas'
+		SELECT tenant_id, engine_config
 		FROM billing_configs
 		WHERE user_id IS NULL
 		  AND engine_config->'window_quotas' IS NOT NULL
