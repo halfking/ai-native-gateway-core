@@ -241,7 +241,6 @@ function decisionNoL2() {
   }
 }
 
-/** ★ 逐字照抄 admin/analytics.go:889-916 的 l2（decision_trace 非空才出现）。 */
 function decisionWithL2() {
   return {
     ...decisionNoL2(),

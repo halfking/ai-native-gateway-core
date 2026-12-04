@@ -104,6 +104,7 @@ activation failed	write	licensing/center_api.go:40,licensing/customer_api.go:372
 adjust credits failed	write	admin/maas_handlers.go:508
 analyze unknown error failed	read	admin/error_playbook_handler.go:497
 apply failed	write	admin/session_panorama_handler.go:428
+apply ops actions failed	read	admin/pi_ops_remediation_worker.go:218
 apply reorder failed	write	admin/routing.go:1768
 apply rule actions failed	read	admin/pi_analysis_fix_apply.go:427
 approve offline request failed	write	licensing/admin_api.go:300
@@ -140,12 +141,12 @@ cascade delete credentials failed	write	admin/providers.go:1359
 cascade delete iterate failed	read	admin/providers.go:1374
 cascade delete scan failed	read	admin/providers.go:1367
 check failed	read	admin/credential_monitor.go:2168,admin/credential_monitor.go:2290
-check org failed	read	admin/users.go:900
+check org failed	read	admin/users.go:965
 clear applied marks failed	write	admin/pi_analysis_fix_apply.go:583
 clear bodies failed	write	admin/recording_consent.go:118,admin/recording_consent.go:88
 clear context_window failed	write	admin/provider_offer_force_recover.go:327
 clear credential bindings failed	write	admin/credential_models.go:171
-clear credit limit failed	write	admin/orgs.go:497,admin/users.go:598
+clear credit limit failed	write	admin/orgs.go:497,admin/users.go:629
 clear failed	write	admin/credential_models.go:93,admin/provider_models.go:160
 cluster run failed	read	admin/session_clusters_handler.go:222
 commit	write	admin/pricing.go:1120,admin/provider_credential.go:709,admin/provider_credential.go:772
@@ -154,7 +155,7 @@ commit delete provider failed	write	admin/providers.go:1379
 commit failed	write	admin/credential_monitor.go:1665,admin/model_policies.go:302,admin/model_policies.go:386,admin/model_policies.go:450,admin/model_policies.go:518,admin/org_model_policies.go:323,admin/org_model_policies.go:412,admin/routing.go:2062,admin/routing.go:2141
 commit reorder failed	write	admin/routing.go:1805
 commit revert transaction failed	write	admin/pi_analysis_fix_apply.go:587
-commit session dimension statistics failed	write	admin/session_dimensions_v2.go:104
+commit session dimension statistics failed	write	admin/session_dimensions_v2.go:107
 commit session personnel statistics failed	write	admin/session_people_v2.go:118
 commit session request ranking failed	write	admin/session_request_rankings_v2.go:204
 commit user stats snapshot	write	admin/user_usage_stats.go:506
@@ -175,7 +176,7 @@ create org wallet failed	write	admin/orgs.go:270
 create rule failed	write	fault/admin_api.go:51
 create subscription	write	admin/proxy.go:402
 create tenant failed	write	admin/tenants.go:451
-create user failed	write	admin/users.go:759
+create user failed	write	admin/users.go:814
 credential enumeration aborted	read	admin/diagnostics_routing.go:313
 credential enumeration failed	read	admin/diagnostics_routing.go:296
 credential lookup failed	write	admin/credential_monitor.go:1538
@@ -195,7 +196,7 @@ deactivation failed	write	licensing/center_api.go:53
 decode analysis result failed	read	admin/pi_analysis_forensics.go:747
 dedup check failed	read	admin/models.go:386
 delete	write	admin/feishu_handlers.go:363
-delete failed	write	admin/model_policies.go:442,admin/provider_credential.go:970,admin/session_panorama_handler.go:287,admin/users.go:1013
+delete failed	write	admin/model_policies.go:442,admin/provider_credential.go:970,admin/session_panorama_handler.go:287,admin/users.go:1083
 delete license module failed	read	licensing/module_api.go:167
 delete model rate failed	write	admin/maas_handlers.go:263
 delete org failed	write	admin/orgs.go:419
@@ -214,13 +215,14 @@ enrich sessions failed	read	admin/turns_sessions.go:364
 ensure canonical failed	write	admin/credential_models.go:131
 ensure org wallet failed	write	admin/orgs.go:478
 ensure quote owner failed	write	admin/sales_handlers.go:311
-ensure user wallet failed	write	admin/users.go:580
+ensure user wallet failed	write	admin/users.go:611
 error_summary_query_failed	read	admin/vendor_credential_error_handlers.go:154
 expand	read	admin/systemmonitor_handlers.go:224,admin/systemmonitor_handlers.go:255,admin/systemmonitor_handlers.go:292
 expand failed	read	admin/systemmonitor_handlers.go:162
 export failed	read	admin/session_analytics_handler.go:574
 export query failed	read	admin/usage_provider_detail.go:241,admin/usage_provider_models.go:182
 failed to add member	write	admin/team_handlers.go:422
+failed to browse directory	read	admin/system_settings.go:312
 failed to check migration readiness	read	admin/systemmonitor_handlers.go:733
 failed to check team budget	read	admin/team_handlers.go:716
 failed to check team membership	read	admin/team_middleware.go:75
@@ -228,10 +230,13 @@ failed to collect metrics	read	admin/systemmonitor_handlers.go:726
 failed to commit transaction	write	admin/team_handlers.go:115,admin/team_handlers.go:286,admin/team_handlers.go:335,admin/team_handlers.go:427,admin/team_handlers.go:510,admin/team_handlers.go:669
 failed to count sessions	read	admin/session_management_api.go:200
 failed to create annotation	write	admin/annotation_handler.go:989
+failed to create directory	write	admin/system_settings.go:642
 failed to create task	write	admin/provider_cred_lifecycle.go:174,admin/provider_diagnose.go:342
 failed to create team	write	admin/team_handlers.go:110
 failed to delete annotation	write	admin/annotation_handler.go:1108
 failed to delete team	write	admin/team_handlers.go:330
+failed to encode setting	read	admin/system_settings.go:568
+failed to generate title	read	admin/session_title_handler.go:176
 failed to get agent ranking	read	admin/session_analytics/handlers.go:374
 failed to get annotator stats	read	admin/annotation_handler.go:1153
 failed to get approvers	read	admin/approval_config_handler.go:186
@@ -267,15 +272,20 @@ failed to query my usage	read	admin/my_endpoints.go:184
 failed to query project summary	read	admin/session_task_project_api.go:193
 failed to query project tasks	read	admin/session_task_project_api.go:208
 failed to query samples	read	admin/annotation_handler.go:214
-failed to query session	read	admin/session_management_api.go:354
+failed to query session	read	admin/session_management_api.go:354,admin/session_title_handler.go:130
 failed to query sessions	read	admin/session_management_api.go:207
 failed to query task sessions	read	admin/session_task_project_api.go:142
 failed to query task summary	read	admin/session_task_project_api.go:127
+failed to query title	read	admin/session_title_handler.go:352
 failed to remove member	write	admin/team_handlers.go:505
+failed to save configuration	write	admin/plugin_config_handler.go:247
+failed to save setting	write	admin/system_settings.go:562
 failed to scan session	read	admin/my_endpoints.go:100,admin/session_management_api.go:241
 failed to start transaction	read	admin/team_handlers.go:137,admin/team_handlers.go:205,admin/team_handlers.go:255,admin/team_handlers.go:308,admin/team_handlers.go:390,admin/team_handlers.go:479,admin/team_handlers.go:566,admin/team_handlers.go:636,admin/team_handlers.go:96,admin/team_middleware.go:41
+failed to switch auth mode	write	admin/auth_config.go:468
 failed to update session	write	admin/session_management_api.go:510
 failed to update team	write	admin/team_handlers.go:281
+failed to update title	write	admin/session_title_handler.go:148,admin/session_title_handler.go:190,admin/session_title_handler.go:285
 failed to upsert budget	write	admin/team_handlers.go:664
 failed to void bill	write	admin/bill_payment_handlers.go:182
 featured models query failed	read	admin/client_configs_featured.go:61,admin/client_configs_featured.go:75
@@ -295,11 +305,11 @@ internal server error	read	admin/model_status.go:210,admin/model_status.go:216,a
 invalid projected profile	read	admin/user_profile_detail_v2.go:131
 invalid projected profile identity	read	admin/user_profile_detail_v2.go:81
 invalid projected profile projects	read	admin/user_profile_detail_v2.go:100
-invalid session dimension statistics	write	admin/session_dimensions_v2.go:109
+invalid session dimension statistics	write	admin/session_dimensions_v2.go:112
 invalid session filter options	read	admin/session_filter_options_v2.go:54
 invalid session personnel statistics	write	admin/session_people_v2.go:123
-iterate error analysis queue failed	read	admin/pi_analysis_handler.go:367
-iterate error analysis results failed	read	admin/pi_analysis_handler.go:493
+iterate error analysis queue failed	read	admin/pi_analysis_handler.go:381
+iterate error analysis results failed	read	admin/pi_analysis_handler.go:507
 iterate parse-failed results failed	read	admin/pi_analysis_forensics.go:350
 iterate routing health checks failed	read	admin/health_check_handlers.go:80
 iterate self-check model stats failed	read	admin/self_check_handlers.go:881
@@ -323,7 +333,7 @@ list module features failed	read	licensing/module_api.go:35
 list modules failed	read	licensing/module_api.go:31
 list nodes	read	admin/proxy.go:1093,admin/proxy.go:543,admin/proxy.go:589
 list offline requests failed	read	licensing/admin_api.go:287
-list packs failed	read	admin/billing_handlers.go:234
+list packs failed	read	admin/billing_handlers.go:245
 list parse-failed results failed	read	admin/pi_analysis_forensics.go:338
 list plans failed	read	admin/billing_handlers.go:143
 list query failed	read	admin/format_anomalies.go:187,admin/model_integrity.go:221,admin/request_anomalies.go:72
@@ -364,7 +374,8 @@ offline update failed	write	admin/credential_monitor.go:1556
 online update failed	write	admin/credential_monitor.go:1621
 org precheck failed	read	admin/orgs.go:454
 panorama load failed	read	admin/session_panorama_handler.go:133
-password hash failed	read	admin/users.go:1168
+parameters saved but Casdoor provider rebuild failed. Selection unchanged. Restart required to apply	write	admin/plugin_config_handler.go:259
+password hash failed	read	admin/users.go:1243
 persist failed	write	admin/identity_pool.go:76
 persist policy	write	admin/proxy.go:997
 pick failed	read	admin/provider_offer_force_recover.go:1047
@@ -392,13 +403,13 @@ providers.update.baseURL	write	admin/providers.go:1153
 purge failed	write	admin/session_trash.go:66
 quality_scores_query_failed	read	admin/vendor_credential_error_handlers.go:166
 query	read	admin/model_credibility.go:138,admin/model_credibility.go:258,admin/model_credibility.go:87,admin/model_iq.go:169,admin/model_iq.go:232,admin/model_iq.go:97,admin/systemmonitor_handlers.go:436
-query analysis result failed	read	admin/pi_analysis_fix_apply.go:356,admin/pi_analysis_handler.go:647,admin/pi_analysis_handler.go:762
+query analysis result failed	read	admin/pi_analysis_fix_apply.go:356,admin/pi_analysis_handler.go:661,admin/pi_analysis_handler.go:776,admin/pi_ops_remediation_worker.go:183,admin/pi_ops_remediation_worker.go:295
 query applied actions failed	read	admin/pi_analysis_fix_apply.go:496
-query error analysis queue failed	read	admin/pi_analysis_handler.go:319
-query error analysis queue item failed	read	admin/pi_analysis_forensics.go:121,admin/pi_analysis_handler.go:837
-query error analysis results failed	read	admin/pi_analysis_handler.go:444
-query error analysis stats failed	read	admin/pi_analysis_handler.go:920
-query failed	read	admin/audit_log.go:107,admin/audit_operations.go:225,admin/candidate_failure_handlers.go:193,admin/candidate_failure_handlers.go:268,admin/candidate_failure_handlers.go:338,admin/catalog.go:90,admin/compression_sessions.go:141,admin/compression_stats.go:400,admin/credential_keys.go:102,admin/credential_keys.go:209,admin/credential_models.go:64,admin/data_lifecycle.go:296,admin/data_lifecycle.go:331,admin/data_lifecycle.go:490,admin/data_lifecycle_attachments.go:242,admin/data_lifecycle_attachments.go:337,admin/data_lifecycle_attachments.go:427,admin/data_lifecycle_metrics.go:127,admin/free_pool_extra.go:1251,admin/keys.go:1552,admin/keys.go:1779,admin/keys.go:512,admin/keys.go:541,admin/keys.go:595,admin/keys.go:767,admin/keys.go:923,admin/logs.go:1000,admin/logs.go:1101,admin/logs_summary.go:106,admin/logs_summary.go:496,admin/model_policies.go:215,admin/no_topic_session.go:249,admin/org_model_policies.go:228,admin/orgs.go:194,admin/pricing.go:132,admin/pricing.go:378,admin/pricing.go:751,admin/pricing.go:975,admin/probe_history.go:118,admin/probe_history.go:176,admin/probe_history.go:408,admin/probe_history.go:584,admin/probe_lane_read.go:162,admin/probe_lane_read.go:223,admin/probe_lane_read.go:290,admin/provider_credential.go:1294,admin/provider_credential.go:256,admin/provider_diagnose.go:89,admin/provider_models.go:295,admin/provider_models.go:592,admin/provider_models.go:61,admin/provider_offer_force_recover.go:1065,admin/provider_offer_force_recover.go:1110,admin/provider_offer_force_recover.go:456,admin/providers.go:641,admin/providers.go:80,admin/routing.go:1965,admin/routing.go:2017,admin/routing.go:2102,admin/routing.go:2372,admin/routing.go:2548,admin/routing.go:2795,admin/routing.go:3253,admin/routing.go:3466,admin/routing.go:3585,admin/routing.go:3706,admin/routing.go:410,admin/routing.go:5015,admin/session_analytics_breakdown.go:141,admin/session_analytics_breakdown.go:189,admin/session_analytics_breakdown.go:244,admin/session_analytics_timeseries.go:223,admin/session_analytics_timeseries.go:299,admin/session_analytics_timeseries.go:370,admin/session_analytics_timeseries.go:475,admin/session_analytics_top.go:175,admin/session_analytics_top.go:264,admin/session_audit.go:562,admin/session_clusters_handler.go:110,admin/session_health_api.go:121,admin/session_online.go:143,admin/session_online.go:391,admin/session_online.go:406,admin/session_state_handlers.go:276,admin/session_turns_tree.go:183,admin/settings.go:368,admin/tenants.go:285,admin/tenants.go:653,admin/tenants.go:716,admin/usage.go:1107,admin/usage.go:945,admin/usage_provider_detail.go:109,admin/usage_provider_detail.go:176,admin/usage_provider_models.go:125,admin/usage_provider_models.go:74,admin/user_profile.go:1059,admin/user_profile.go:1310,admin/user_profile.go:1483,admin/user_profile.go:446,admin/user_usage_stats.go:147,admin/user_usage_stats.go:174,admin/user_usage_stats.go:195,admin/users.go:636
+query error analysis queue failed	read	admin/pi_analysis_handler.go:333
+query error analysis queue item failed	read	admin/pi_analysis_forensics.go:121,admin/pi_analysis_handler.go:851
+query error analysis results failed	read	admin/pi_analysis_handler.go:458
+query error analysis stats failed	read	admin/pi_analysis_handler.go:934
+query failed	read	admin/audit_log.go:107,admin/audit_operations.go:225,admin/candidate_failure_handlers.go:193,admin/candidate_failure_handlers.go:268,admin/candidate_failure_handlers.go:338,admin/catalog.go:90,admin/compression_sessions.go:141,admin/compression_stats.go:400,admin/credential_keys.go:102,admin/credential_keys.go:209,admin/credential_models.go:64,admin/data_lifecycle.go:296,admin/data_lifecycle.go:331,admin/data_lifecycle.go:490,admin/data_lifecycle_attachments.go:242,admin/data_lifecycle_attachments.go:337,admin/data_lifecycle_attachments.go:427,admin/data_lifecycle_metrics.go:127,admin/free_pool_extra.go:1251,admin/keys.go:1552,admin/keys.go:1779,admin/keys.go:512,admin/keys.go:541,admin/keys.go:595,admin/keys.go:767,admin/keys.go:923,admin/logs.go:1000,admin/logs.go:1101,admin/logs_summary.go:106,admin/logs_summary.go:496,admin/model_policies.go:215,admin/no_topic_session.go:249,admin/org_model_policies.go:228,admin/orgs.go:194,admin/pricing.go:132,admin/pricing.go:378,admin/pricing.go:751,admin/pricing.go:975,admin/probe_history.go:118,admin/probe_history.go:176,admin/probe_history.go:408,admin/probe_history.go:584,admin/probe_lane_read.go:162,admin/probe_lane_read.go:223,admin/probe_lane_read.go:290,admin/provider_credential.go:1294,admin/provider_credential.go:256,admin/provider_diagnose.go:89,admin/provider_models.go:295,admin/provider_models.go:592,admin/provider_models.go:61,admin/provider_offer_force_recover.go:1065,admin/provider_offer_force_recover.go:1110,admin/provider_offer_force_recover.go:456,admin/providers.go:641,admin/providers.go:80,admin/routing.go:1965,admin/routing.go:2017,admin/routing.go:2102,admin/routing.go:2372,admin/routing.go:2548,admin/routing.go:2795,admin/routing.go:3253,admin/routing.go:3466,admin/routing.go:3585,admin/routing.go:3706,admin/routing.go:410,admin/routing.go:5015,admin/session_analytics_breakdown.go:141,admin/session_analytics_breakdown.go:189,admin/session_analytics_breakdown.go:244,admin/session_analytics_timeseries.go:223,admin/session_analytics_timeseries.go:299,admin/session_analytics_timeseries.go:370,admin/session_analytics_timeseries.go:475,admin/session_analytics_top.go:175,admin/session_analytics_top.go:264,admin/session_audit.go:562,admin/session_clusters_handler.go:110,admin/session_health_api.go:121,admin/session_online.go:143,admin/session_online.go:391,admin/session_online.go:406,admin/session_state_handlers.go:276,admin/session_turns_tree.go:183,admin/settings.go:368,admin/tenants.go:285,admin/tenants.go:653,admin/tenants.go:716,admin/usage.go:1107,admin/usage.go:945,admin/usage_provider_detail.go:109,admin/usage_provider_detail.go:176,admin/usage_provider_models.go:125,admin/usage_provider_models.go:74,admin/user_profile.go:1059,admin/user_profile.go:1310,admin/user_profile.go:1483,admin/user_profile.go:446,admin/user_usage_stats.go:147,admin/user_usage_stats.go:174,admin/user_usage_stats.go:195,admin/users.go:676
 query log	read	admin/feishu_handlers.go:418
 query members failed	read	admin/orgs.go:305,admin/orgs.go:323
 query queue item failed	read	admin/pi_analysis_fix_apply.go:376
@@ -415,6 +426,7 @@ query turn bodies failed	read	admin/session_turns_v2.go:642
 query turns failed	read	admin/session_turns_v2.go:143,admin/turns_list.go:146,admin/turns_sessions.go:372
 query within transaction failed	write	admin/logs.go:1010
 re-parse analysis result failed	read	admin/pi_analysis_forensics.go:295
+read model policies	read	admin/my_profile.go:204,admin/my_profile.go:210
 read online session failed	read	admin/session_online.go:159
 read org wallet failed	write	admin/orgs.go:515
 recent query failed	read	admin/user_usage_stats.go:485
@@ -456,6 +468,7 @@ reset probe state failed	write	admin/probe_history.go:385
 resolve attachment dir	read	admin/data_lifecycle_attachments_filesystem.go:180,admin/data_lifecycle_attachments_filesystem.go:76
 resolve event failed	write	fault/admin_api.go:187
 resolve session_pk failed	read	admin/session_online.go:377
+revert ops actions failed	read	admin/pi_ops_remediation_worker.go:311
 revoke license failed	read	licensing/admin_api.go:167
 revoke session turn attachment failed	read	admin/session_turn_attachments.go:94
 revoke share failed	write	admin/sales_handlers.go:342
@@ -476,7 +489,7 @@ scan turn failed	read	admin/session_turns_v2.go:166,admin/turns_list.go:167
 seed failed	read	admin/providers.go:1460
 session analytics detail failed	read	admin/session_analytics_handler.go:516
 session analytics list failed	read	admin/session_analytics_handler.go:366
-session dimension statistics unavailable	read	admin/session_dimensions_v2.go:74,admin/session_dimensions_v2.go:92
+session dimension statistics unavailable	read	admin/session_dimensions_v2.go:74,admin/session_dimensions_v2.go:95
 session filter options unavailable	read	admin/session_filter_options_v2.go:42
 session personnel statistics unavailable	read	admin/session_people_v2.go:102,admin/session_people_v2.go:79
 session request ranking unavailable	read	admin/session_request_rankings_v2.go:186,admin/session_request_rankings_v2.go:196
@@ -526,21 +539,21 @@ undelete policy failed	write	admin/model_policies.go:510
 unmarshal applied actions failed	read	admin/pi_analysis_fix_apply.go:509
 update	write	admin/feishu_handlers.go:334
 update allowed_models_json failed	write	admin/applications_model_policy.go:163
-update balance failed	write	admin/orgs.go:484,admin/users.go:585
+update balance failed	write	admin/orgs.go:484,admin/users.go:616
 update canonical caps failed	write	admin/credential_models.go:144
 update cmb failed	write	admin/routing.go:2057,admin/routing.go:2136
 update context_window failed	write	admin/provider_offer_force_recover.go:315
 update credential failed	write	admin/provider_credential.go:721
 update credentials failed	write	admin/routing.go:2041,admin/routing.go:2120
-update credit limit failed	write	admin/orgs.go:502,admin/users.go:603
-update failed	write	admin/credential_monitor.go:1231,admin/credential_monitor.go:1311,admin/credential_monitor.go:1390,admin/credential_monitor.go:2182,admin/credential_monitor.go:2304,admin/keys.go:1093,admin/keys.go:1151,admin/keys.go:1908,admin/model_modality.go:100,admin/model_policies.go:382,admin/org_model_policies.go:408,admin/pricing.go:1095,admin/pricing.go:1114,admin/routing.go:1037,admin/routing.go:1975,admin/routing.go:4028,admin/session_health_api.go:132,admin/session_panorama_handler.go:361,admin/systemmonitor_handlers.go:495,admin/tenants.go:606,admin/users.go:1064
+update credit limit failed	write	admin/orgs.go:502,admin/users.go:634
+update failed	write	admin/credential_monitor.go:1231,admin/credential_monitor.go:1311,admin/credential_monitor.go:1390,admin/credential_monitor.go:2182,admin/credential_monitor.go:2304,admin/keys.go:1093,admin/keys.go:1151,admin/keys.go:1908,admin/model_modality.go:100,admin/model_policies.go:382,admin/org_model_policies.go:408,admin/pricing.go:1095,admin/pricing.go:1114,admin/routing.go:1037,admin/routing.go:1975,admin/routing.go:4028,admin/session_health_api.go:132,admin/session_panorama_handler.go:361,admin/systemmonitor_handlers.go:495,admin/tenants.go:606,admin/users.go:1139
 update key capabilities failed	write	admin/keys.go:1221
 update license failed	read	licensing/admin_api.go:222
 update node	write	admin/proxy.go:1053
 update org failed	write	admin/orgs.go:402
 update outbound_model_name failed	write	admin/provider_offer_force_recover.go:267
 update peak stats failed	write	admin/peak_handlers.go:235
-update policy failed	write	admin/orgs.go:490,admin/users.go:591
+update policy failed	write	admin/orgs.go:490,admin/users.go:622
 update rule failed	write	fault/admin_api.go:107
 update self-check settings failed	write	admin/self_check_handlers.go:473
 update settings failed	write	admin/maas_handlers.go:107

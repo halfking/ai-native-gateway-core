@@ -7,7 +7,6 @@ import { setLocale } from '@/i18n'
  * 凭据探测三态队列回归护栏（2026-10-08，第一百零五批）。
  *
  * 缺陷背景（读 `api/probeTriStateTasks.ts` 文件头 + 复核
- * `admin/probe_dashboard.go:1757-1885` 得出）：
  *
  *  1. ★★★★★★ **`http_status` / `latency_ms` 的 `0` 是真值。**
  *     字段是 `*int` + omitempty，而 omitempty 对**指针**只在 nil 时省略

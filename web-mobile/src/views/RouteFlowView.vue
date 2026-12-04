@@ -20,7 +20,6 @@
 //
 // ⚠️ 后端语义：
 //
-// (1) ★ **node.id 带层前缀**：`task:` / `model:` / `prov:`（admin/analytics.go:504-520）。
 //     label 才是可读名。两个都要留着：id 用来连边，label 用来显示。
 //
 // (2) ★ **`links[].task_type` 必须带上。**

@@ -48,7 +48,7 @@ import {
  *   admin/model_policies.go:44-54    `TenantModelPolicyWire`（deleted_at/by 带 omitempty）
  *   admin/model_policies.go:564-570  check 的 SQL **不含 tenant_id**
  *   admin/model_policies.go:572      modality 初值 "text"
- *   admin/model_policies.go:79       Vendor 声明后**从不赋值** ⇒ 键永不存在
+ *   admin/model_policies.go:79       `Vendor` 声明后**从不赋值** ⇒ 键永不存在
  *   admin/model_policies.go:596-601  audit limit 越界**回落 100**
  *   admin/model_policies.go:647-650  {audit, count:len(out)}
  *   admin/model_policies.go:607-616  `auditRow`（policy_id 带 omitempty）

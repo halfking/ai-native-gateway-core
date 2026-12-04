@@ -110,7 +110,7 @@ HTTP/SSE → middleware chain → protocol/IR normalization → session assignme
 | `bg/` | 背景工作者——探測、生命週期清理、統計聚合、分區維護 |
 | `storage/` | 雙模式儲存工廠（`full`：PG+Redis / `lite`：SQLite+檔案+行程內 KV） |
 | `internal/` | 橫切基礎設施——IR、vendor 欄位剝離、工作階段鏡像、outbox、遙測… |
-| `sql/migrations/` + `db/migrations/` | 冪等遷移（啟動系列目前 1011） |
+| `sql/migrations/` + `db/migrations/` | 冪等遷移（啟動系列目前 1014） |
 | `installer/` | 獨立跨平台安裝器 / 升級器模組 |
 | `scripts/`、`deploy/` | 建置、部署、鏡像與驗證工具 |
 
@@ -298,7 +298,7 @@ GOOS=windows GOARCH=arm64  go build -o dist/llm-gw-installer-windows-arm64.exe .
 | 5. 目錄結構 | 完整 | 完整（db/data 與 redis/data 目錄仍會建立但不使用） |
 | 6. `compose.yml` | 3 個服務 | **剝離 `kx-citus` + `kx-redis`**；gateway 移除 `depends_on` 與 PG/Redis env |
 | 7. 啟動容器 | 3 個容器 | **僅 `kx-llm-gateway-go`** |
-| 8. 資料庫初始化 | 等待 PG ready + `InitSchema`（434 個啟動遷移） | **跳過**（SQLite 自動建表） |
+| 8. 資料庫初始化 | 等待 PG ready + `InitSchema`（440 個啟動遷移） | **跳過**（SQLite 自動建表） |
 | 9. 健康檢查 | 5 項全檢 | 僅容器 + `/healthz`；PG/Redis/Schema 在報告中強制顯示 ✅ |
 
 **新增 install flags**

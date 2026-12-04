@@ -656,7 +656,6 @@ describe('孤儿棘轮', () => {
 
   it('★ 已接线的哨兵：probeTriStateTasks 不在孤儿里（第一百零五批）', () => {
     // ★ 凭据探测三态队列接上了抽屉席与路由 ⇒ 棘轮清单同步删掉那一行。
-    //   该族是 **admin 档**（admin/probe_dashboard.go:1907 的 adminWrap），
     //   所以它的席**不设** requiresRole ⇒ AppDrawer.spec.ts 的白名单里
     //   **不该**出现 probe-queue。两条判据合起来才覆盖「接上了且档位挂对了」。
     expect(currentOrphans()).not.toContain('probeTriStateTasks')

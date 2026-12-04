@@ -36,7 +36,6 @@ import { req, type RequestOptions } from './client'
 //     并做容错的键提取。
 //
 // (4) ★★ **近似模式下 `meta.blocked` 恒为 0，而 0 有两种完全不同的含义。**
-//     admin/analytics.go:1019-1045：只有 `exact` 分支才 `SUM(blocked_candidates)`。
 //     `approximate`（RDL 无行）与 `mixed`（RDL 有行但 trace 为空）都直接走
 //     `request_logs` 补数，那条查询里**根本没有 blocked 列** ⇒ fr.totalBlocked
 //     保持零值。
@@ -54,9 +53,9 @@ export const TUNING_CATEGORIES = ['', 'keyword_add', 'weight_adjust', 'threshold
 export type TuningStatus = (typeof TUNING_STATUSES)[number]
 export type TuningCategory = (typeof TUNING_CATEGORIES)[number]
 
-/** proposals 的 limit 上限；越界 400 `limit must be 1-500`（admin/auto_route_tuning.go:200）。 */
+/** proposals 的 limit 上限；越界 400 `limit must be 1-500`（admin/auto_route_tuning.go:200 `limit`）。 */
 export const TUNING_PROPOSALS_MAX_LIMIT = 500
-/** 后端默认 limit = 50（admin/auto_route_tuning.go:197 `limit := 50`）。 */
+/** 后端默认 limit = 50（admin/auto_route_tuning.go:197 `limit` `limit := 50`）。 */
 export const TUNING_PROPOSALS_DEFAULT_LIMIT = 50
 
 /** funnel 的服务端缓存 TTL（admin/funnel_cache.go:23）。改完规则立刻刷新会读到旧值。 */

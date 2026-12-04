@@ -9,7 +9,6 @@ import { setLocale, locale } from '@/i18n'
  * ProbeModelHealthView 的五条不变量（2026-10-07）。
  *
  * 这一页的核心是**后端把 SQL NULL 压成了 0**：
- * `nullFloat64`/`nullInt`（probe_dashboard.go:2336-2348）返回 0，
  * 而 `ModelHealthSummary` 的字段是普通 `float64`/`int`（无指针无 omitempty）
  * ⇒ 「0%」与「没数据」在响应里同形，客户端**拿不到区分依据**。
  *

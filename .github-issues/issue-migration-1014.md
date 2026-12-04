@@ -7,8 +7,11 @@
 ## 📋 详细信息
 
 ### 迁移文件
-- **文件**: `sql/migrations/startup/1014_autofix_approval.sql`
-- **Down文件**: `sql/migrations/startup/1014_autofix_approval.down.sql`
+- **文件**: `docs/planning/autofix-week2/1014_autofix_approval.sql`   # ★ 2026-12-04 订正：原写
+  `sql/migrations/startup/1014_autofix_approval.sql` —— 该路径**不存在**（`git ls-files | grep -i
+  autofix_approval` 只有 `docs/planning/autofix-week2/` 下的两份）；★ 且 startup 序列里的 **1014** 实为
+  `1014_plugin_config_casdoor_params.sql`，本迁移**根本不在迁移链里**
+- **Down文件**: `docs/planning/autofix-week2/1014_autofix_approval.down.sql`   # ★ 2026-12-04 订正：同上
 - **创建内容**: `autofix_approvals` 表
 
 ### 验证结果
@@ -22,7 +25,8 @@ grep -r "AutofixApproval" . --include="*.go"
 ```
 
 ### 当前状态
-- ✅ 迁移文件已被识别
+- ❌ 迁移文件**未**进入 startup 链（★ 2026-12-04 订正：原写「已被识别」—— startup 序列的 1014 是
+  `1014_plugin_config_casdoor_params.sql`；本文件只存在于 `docs/planning/autofix-week2/`）
 - ✅ 已移至 `docs/planning/autofix-week2/` 规划目录
 - ⏸️ 等待产品/开发决策
 
@@ -63,7 +67,7 @@ grep -r "AutofixApproval" . --include="*.go"
 - 审批状态追踪
 
 ### 数据表结构
-参考: `sql/migrations/startup/1014_autofix_approval.sql`
+参考: `docs/planning/autofix-week2/1014_autofix_approval.sql`   # ★ 2026-12-04 订正：同上
 
 ## 📋 建议行动
 
@@ -84,8 +88,8 @@ grep -r "AutofixApproval" . --include="*.go"
 
 ## 📎 相关文件
 
-- `sql/migrations/startup/1014_autofix_approval.sql`
-- `sql/migrations/startup/1014_autofix_approval.down.sql`
+- `docs/planning/autofix-week2/1014_autofix_approval.sql`   # ★ 2026-12-04 订正：同上
+- `docs/planning/autofix-week2/1014_autofix_approval.down.sql`   # ★ 2026-12-04 订正：同上
 - `docs/planning/autofix-week2/` - 规划文档目录
 - `HANDOFF-AUDIT-2026-12-03.md` - 交接文档（§待处理后续工作）
 

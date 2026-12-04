@@ -6,9 +6,7 @@ import { req, type RequestOptions } from './client'
 // 「现在谁不健康」，请求日志回答的是「刚才那次到底发生了什么」——后者是排障起点。
 //
 // 鉴权：h.admin（admin/handler.go:1268）⇒ tenant_admin 可用，且后端按
-// 请求行自己的 tenant_id 过滤（logs.go:503-505），不是 JOIN api_keys。
 //
-// ⚠️★ **时间窗会被后端静默收窄**（logs.go:476 → :1326-1341）：
 //   · 非 default 租户：跨度 > **72h（3 天）** ⇒ 被收窄到「以 end 为锚、回推 72h」
 //   · default 租户 / super_admin：跨度 > **366 天** ⇒ 同样收窄
 // ⇒ 用户选「最近 7 天」在非 default 租户上**只会拿到 3 天，且没有任何提示**。
@@ -64,7 +62,6 @@ export interface RequestLogsResponse {
   aggregate?: RequestLogsAggregate
 }
 
-/** 后端 page_size 硬上限（admin/logs.go:486-488 `buildEndUserFilterClause`），超了静默 clamp 到 500。 */
 export const REQUEST_LOG_MAX_PAGE_SIZE = 500
 
 export type RequestLogStatus = 'in_progress' | 'success' | 'failure' | 'rate_limited'
@@ -82,7 +79,6 @@ export interface RequestLogParams {
   to?: string
 }
 
-/** 非 default 租户的最大查询跨度（后端 admin/logs.go:1322 `pageSize`）。 */
 export const TENANT_MAX_WINDOW_HOURS = 72
 /** default 租户 / super_admin 的最大跨度。 */
 export const DEFAULT_MAX_WINDOW_DAYS = 366
@@ -90,7 +86,6 @@ export const DEFAULT_MAX_WINDOW_DAYS = 366
 /**
  * 按租户算出**允许的最大查询小时数**，供 UI 收窄时间选择器。
  *
- * tenant_id 为空或 'default' 走 366 天档（logs.go:1337 的判定正是这个条件）。
  * 注意这是**按租户**而非按角色 —— super_admin 访问 default 租户数据时同样受 366 天限。
  */
 export function maxWindowHours(tenantId: string | null | undefined): number {
@@ -106,7 +101,6 @@ export function fetchRequestLogs(
   const qs = new URLSearchParams()
   if (params?.page != null) {
     const n = Math.trunc(params.page)
-    // 后端 page<1 归 1（logs.go:479-481，**不** 400）⇒ 前端不发非法值即可
     if (Number.isFinite(n) && n >= 1) qs.set('page', String(n))
   }
   if (params?.page_size != null) {

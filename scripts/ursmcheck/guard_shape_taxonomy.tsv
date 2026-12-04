@@ -154,3 +154,4 @@ web/scripts/public-render-check.mjs	gate	true	自判成败的检查脚本：★ 
 web/scripts/responsive-audit.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 web/scripts/ui-audit.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 scripts/monitoring/check-local-providers.sh	census	false	只出事实/报告、★ 不判成败 ⇒ 无红出口是**正确**的：★ 逐个 curl 本地推理服务的 `/v1/models`、★ 把结果**打印成文字**（★ 「✅ OK」／「❌ FAIL」／「⚠️」 ★）⇒ ★ ⇒ ★ **脚本本身永远以 0 退出**（★ 本轮实测：★ 本地 8082／1234／8086 都没在跑、★ 它照样打印一堆 FAIL、★ 退出码仍是 0 ★）⇒ ★ ⇒ **失败信息只给��看、★ 不参与任何 CI 判据** ⇒ ★ ⇒ 定性为 census
+scripts/verify-auto-model-switching.sh	gate	true	显式校验构建、测试和本地网关探测。失败时 fail 退出 1。

@@ -81,7 +81,15 @@ var noopTextCastsDB = map[string]string{
 	// （request_logs_with_current_month；890 之后它是会话族两臂体）。
 	// 结论不变：那一列仍是 text（session_turns.request_id text NOT NULL）
 	// ⇒ `request_id::text` 仍是空操作。
-	"db.go:request_id::text AS request_id": "routing_analytics_source 从 canonical 视图 request_logs_with_current_month 取数（890 之后是会话族两臂体），session_turns.request_id 是 text ⇒ 空操作",
+	//
+	// ★ 2026-12-04（12h 修订审计轮 · db.go 拆分轮）：★ 上面这段形态描述连同
+	//   `request_id::text AS request_id` 这一行**整体搬到了 db/session_migrations.go**
+	//   （★ refactor/split-main-function 把 db.go 按域拆成 8 个文件 ★）
+	//   ⇒ 白名单的**文件指针**必须跟着搬 ⇒ 否则本门会以「白名单项已不存在」恒红。
+	//   ★ 而【结论不变】：★ R96 轮已把 routing_analytics_source 改成
+	//   「会话族两腿 + LEFT JOIN LATERAL 回定位」⇒ 取数列仍来自 session_turns(_hot)
+	//   ⇒ session_turns.request_id 仍是 text ⇒ `request_id::text` 仍是空操作 ★
+	"session_migrations.go:request_id::text AS request_id": "routing_analytics_source 从会话族两腿（session_turns_hot / session_turns）＋ LEFT JOIN LATERAL 回定位取数，session_turns.request_id 是 text ⇒ 空操作",
 }
 
 func readSource(t *testing.T, path string) string {
@@ -178,7 +186,10 @@ func TestCrossTableRequestIDRepresentation(t *testing.T) {
 	})
 
 	t.Run("扩散防护：db 包内的空操作白名单仍成立", func(t *testing.T) {
-		body := readSource(t, filepath.Join("..", "db", "db.go"))
+		// ★ 2026-12-04（db.go 拆分轮）：★ db/db.go 已按域拆成 8 个文件
+		//   ⇒ 本白名单指向的形态整体搬到了 db/session_migrations.go
+		//   ⇒ 指针必须跟着搬（★ 否则本门恒红、且会掩盖真正的新增空操作 ★）
+		body := readSource(t, filepath.Join("..", "db", "session_migrations.go"))
 		for key := range noopTextCastsDB {
 			if !strings.Contains(body, strings.SplitN(key, ":", 2)[1]) {
 				t.Errorf("db 包白名单项 %q 已不存在：请删除或更新（否则恒绿）", key)
