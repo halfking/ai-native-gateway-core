@@ -315,6 +315,7 @@ func (h *ChatHandler) applyWindowQuotaGate(ctx context.Context, gate billingEngi
 	jobs := []windowJob{
 		{kind: billing.WindowFiveHour, spec: wcfg.FiveHour, start: true},
 		{kind: billing.WindowWeekly, spec: wcfg.Weekly, start: true},
+		{kind: billing.WindowMonthly, spec: wcfg.Monthly, start: true},
 	}
 
 	verdicts := make([]billing.WindowVerdict, 0, len(jobs))

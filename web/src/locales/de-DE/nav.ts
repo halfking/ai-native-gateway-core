@@ -67,7 +67,7 @@ export default {
     wechatBot: "WeChat Bot",
     sessionContext: "Sitzungskontext",
     settings: "Systemeinstellungen",
-    systemConfig: 'System Configuration',
+    systemConfig: 'Systemkonfiguration',
     proxy: "Proxyverwaltung",
     dataLifecycle: "Datenlebenszyklus",
     formatAnomalies: "Formatanomalie-Überwachung",

@@ -29,6 +29,7 @@ import tenants from './tenants'
 import orgs from './orgs'
 import forbidden from './forbidden'
 import settings from './settings'
+import systemConfig from './systemConfig'
 import workTypes from './workTypes'
 import decisions from './decisions'
 import decisionsView from './decisionsView'
@@ -136,6 +137,7 @@ export default {
   orgs,
   forbidden,
   settings,
+  systemConfig,
   workTypes,
   decisions,
   decisionsView,
