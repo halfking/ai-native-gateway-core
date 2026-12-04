@@ -1,14 +1,13 @@
 // priceCompare.ts — 价格对比分析面（2026-11-13 A-17 收口 M3-T2）。
 export default {
-  title: '价格对比分析',
-  subtitle: 'C1/C2/C3 评分、双地板对比（原币 / CNY / USD 三级）与覆盖率（只读对账，不喂路由/计费）',
+
   totalBindings: '绑定总数',
   confTrusted: '可信价',
   confSuspect: '对称可疑',
   confEmpty: '空价',
   confUnknown: '未知币种',
   summaryHint: '置信度四档为门不是分；可信占比是覆盖率的读数，不是质量分。',
-  searchPlaceholder: '按模型名搜索…',
+
   confAll: '全部置信度',
   apply: '查询',
   unavailableWhy: '评分数据不可用 —— supplier_market_position 表不存在（959/评分 job 未上线）。',
@@ -36,7 +35,7 @@ export default {
   tabReference: '定价参考',
   tabScoring: '供应评分',
   tabPlatforms: '跨平台现价',
-  refSearch: '按模型搜索定价参考…',
+
   refOnlyResolved: '仅已解析',
   refSyncAsOf: '同步日 {date} · 已解析 {n}',
   refEmptyWhy: '暂无定价参考行 —— market_price_reference 为空或筛选过窄。',
@@ -122,7 +121,5 @@ export default {
   strategyMin: '多平台最低价',
   strategyFloorMarkup: '地板价 × 加成率',
   // ★ 2026-11-19：定价建议模型过滤
-  suggestModelTitle: '选择模型',
-  suggestModelPlaceholder: '选择要定价的模型（可多选）',
-  suggestModelHint: '不选择任何模型时，对所有模型定价；选择后只对选中的模型定价。',
+
 }

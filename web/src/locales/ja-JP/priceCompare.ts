@@ -1,14 +1,13 @@
 // priceCompare.ts — 価格比較分析面（2026-11-13 A-17 収口 M3-T2）。
 export default {
-  title: '価格比較分析',
-  subtitle: 'C1/C2/C3 スコア、デュアルフロア比較（原生 / CNY / USD の 3 表記）とカバレッジ（読み取り専用の照合 —— ルーティング／課金には流しません）',
+
   totalBindings: 'バインディング総数',
   confTrusted: '信頼価格',
   confSuspect: '対称の疑い',
   confEmpty: '空価格',
   confUnknown: '未知の通貨',
   summaryHint: '信頼度の 4 クラスはゲートでありスコアではありません。信頼比率はカバレッジの読み取り値であり品質スコアではありません。',
-  searchPlaceholder: 'モデル名で検索…',
+
   confAll: 'すべての信頼度',
   apply: '検索',
   unavailableWhy: 'スコア データが利用できません —— supplier_market_position テーブルが存在しません（959／スコアリング job 未適用）。',
@@ -36,7 +35,7 @@ export default {
   tabReference: '価格参考',
   tabScoring: '供給スコア',
   tabPlatforms: '横断比較',
-  refSearch: 'モデルで価格参照を検索…',
+
   refOnlyResolved: '解決済みのみ',
   refSyncAsOf: '同期日時 {date} · 解析済み {n}',
   refEmptyWhy: '価格参照行がありません —— market_price_referenceが空かフィルタが狭すぎます。',
@@ -121,7 +120,5 @@ export default {
   strategyAverage: '複数プラットフォームの平均',
   strategyMin: '複数プラットフォームの最安値',
   strategyFloorMarkup: '下限価格 × マークアップ率',
- suggestModelTitle: 'モデルを選択',
- suggestModelPlaceholder: '価格付けするモデルを選択（複数選択可）',
- suggestModelHint: 'モデルを選択しない場合はすべてのモデルが対象、選択時は選択されたモデルのみ。',
+
 }
