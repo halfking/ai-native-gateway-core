@@ -1,0 +1,51 @@
+{
+  "windowQuota": {
+    "title": "Window Quota Management",
+    "description": "Configure the time window quota limits for tenants. Window quotas are used to control usage within specific time periods.",
+    "tenantId": "Tenant ID",
+    "quotas": "Quota List",
+    "noQuotas": "No quotas configured yet. Please add a new window quota.",
+    "window": "Window Type",
+    "limitCredits": "Quota Limit (tokens)",
+    "overagePolicy": "Overage Policy",
+    "fiveHour": "5-Hour Window",
+  "weekly": "Weekly Window",
+   "monthly": "Monthly Window",
+    "warn":"Warn Only",
+    "block": "Block Requests",
+  "bill": "Bill for Overage",
+    "addQuota": "Add Window Quota",
+  "addFirstQuota": "Add First Quota",
+    "remove": "Remove Quota",
+    "preview": "Live Preview",
+    "usedTokens":"Used",
+   "remainingTokens": "Remaining",
+  "limitTokens": "Limit",
+    "confirmRemoveTitle": "Confirm Remove Quota",
+    "confirmRemoveMessage": "Are you sure you want to remove the {{window}} window quota? This action cannot be undone."
+  },
+  "quotaChart": {
+    "title": "Quota Usage Trend",
+    "description": "Real-time display of window quota usage and trends",
+    "range": {
+      "24h": "Last 24 Hours",
+      "7d": "Last 7 Days",
+      "30d": "Last 30 Days"
+    },
+    "current": "Current Usage",
+    "average": "Average Usage"
+  },
+  "common": {
+    "save": "Save",
+    "saving": "Saving...",
+    "reset": "Reset",
+    "cancel": "Cancel",
+    "confirm": "Confirm",
+    "error": "Error",
+    "success": "Success",
+    "saveSuccess": "Saved successfully",
+    "validationErrors": "Validation errors:",
+    "loading": "Loading...",
+    "noData": "No data"
+  }
+}

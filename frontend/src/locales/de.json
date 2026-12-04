@@ -1,0 +1,51 @@
+{
+  "windowQuota": {
+    "title": "Fensterkontingent-Verwaltung",
+    "description": "Konfigurieren Sie Zeitfensterkontingentlimits für Mandanten. Fensterkontingente werden verwendet, um die Nutzung innerhalb bestimmter Zeiträume zu steuern.",
+    "tenantId": "Mandanten-ID",
+    "quotas": "Kontingentliste",
+    "noQuotas": "Keine Kontingente konfiguriert. Bitte fügen Sie ein neues Fensterkontingent hinzu.",
+    "window": "Fenstertyp",
+    "limitCredits": "Kontingentlimit (Tokens)",
+    "overagePolicy": "Überschreitungsrichtlinie",
+    "fiveHour": "5-Stunden-Fenster",
+    "weekly": "Wöchentliches Fenster",
+    "monthly": "Monatliches Fenster",
+    "warn": "Nur Warnung",
+    "block": "Anfragen blockieren",
+    "bill": "Für Überschreitung berechnen",
+    "addQuota": "Fensterkontingent hinzufügen",
+    "addFirstQuota": "Erstes Kontingent hinzufügen",
+   "remove": "Kontingent entfernen",
+    "preview": "Live-Vorschau",
+    "usedTokens": "Verwendet",
+    "remainingTokens": "Verbleibend",
+    "limitTokens": "Limit",
+    "confirmRemoveTitle": "Kontingententfernung bestätigen",
+  "confirmRemoveMessage": "Sind Sie sicher, dass Sie das Kontingent für das{{window}}-Fenster entfernen möchten? Diese Aktion kann nicht rückgängig gemacht werden."
+  },
+  "quotaChart": {
+    "title": "Kontingentnutzungstrend",
+  "description": "Echtzeitanzeigeder Fensterkontingentnutzung und -trends",
+  "range": {
+"24h": "Letzte 24 Stunden",
+     "7d": "Letzte 7 Tage",
+    "30d": "Letzte 30 Tage"
+   },
+    "current": "Aktuelle Nutzung",
+    "average": "Durchschnittliche Nutzung"
+  },
+  "common": {
+    "save": "Speichern",
+    "saving": "Speichern...",
+    "reset": "Zurücksetzen",
+   "cancel": "Abbrechen",
+    "confirm": "Bestätigen",
+    "error": "Fehler",
+"success": "Erfolg",
+    "saveSuccess": "Erfolgreich gespeichert",
+   "validationErrors": "Validierungsfehler:",
+    "loading": "Laden...",
+   "noData": "KeineDaten"
+  }
+}

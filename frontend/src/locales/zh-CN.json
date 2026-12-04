@@ -1,0 +1,51 @@
+{
+  "windowQuota": {
+    "title": "窗口配额管理",
+    "description": "配置租户的时间窗口配额限制。窗口配额用于控制特定时间段内的使用量。",
+    "tenantId": "租户 ID",
+    "quotas": "配额列表",
+    "noQuotas": "暂无配额配置，请添加新的窗口配额",
+    "window": "窗口类型",
+    "limitCredits": "配额限制 (tokens)",
+    "overagePolicy": "超额策略",
+    "fiveHour": "5 小时窗口",
+    "weekly": "每周窗口",
+    "monthly": "每月窗口",
+    "warn": "仅警告",
+    "block": "拒绝请求",
+    "bill": "超额计费",
+    "addQuota": "添加窗口配额",
+    "addFirstQuota": "添加第一个配额",
+    "remove": "删除配额",
+    "preview": "实时预览",
+    "usedTokens": "已使用",
+    "remainingTokens": "剩余配额",
+    "limitTokens": "配额限制",
+    "confirmRemoveTitle": "确认删除配额",
+    "confirmRemoveMessage": "确定要删除 {{window}} 窗口的配额吗？此操作无法撤销。"
+  },
+  "quotaChart": {
+    "title": "配额使用趋势",
+    "description": "实时显示窗口配额的使用情况和趋势",
+    "range": {
+      "24h": "过去 24 小时",
+      "7d": "过去 7 天",
+      "30d": "过去 30 天"
+    },
+    "current": "当前使用率",
+    "average": "平均使用率"
+  },
+  "common": {
+    "save": "保存",
+    "saving": "保存中...",
+    "reset": "重置",
+    "cancel": "取消",
+    "confirm": "确认",
+    "error": "错误",
+    "success": "成功",
+    "saveSuccess": "保存成功",
+    "validationErrors": "验证错误：",
+    "loading": "加载中...",
+    "noData": "无数据"
+  }
+}

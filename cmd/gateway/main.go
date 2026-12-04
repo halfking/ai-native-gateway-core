@@ -3076,9 +3076,9 @@ func main() {
 				// 2026-11-30 L176 合流：P1 Task 4 定时任务（配额重置/增值包
 				// 过期/热配置预载/指标采集）。lister 与 preloader 都指向同一
 				// Loader（实现了 TenantLister 接口）；全部组件为 nil 时返回
-				// no-op 句柄。
+				// no-op 句柄。2026-12-04 L332：添加 Windows 窗口配额采集。
 				billingCronJobs = billing.SetupCronJobs(billingStack.Loader, billingStack.Loader,
-					billingStack.QuotaManager, billingStack.PackManager)
+					billingStack.QuotaManager, billingStack.PackManager, billingStack.Windows)
 			} else {
 				// 兜底形态：db-only（管理面各端点按组件缺失各自 503）。
 				slog.Warn("billing stack setup failed; falling back to db-only surface", "error", stackErr)

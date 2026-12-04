@@ -1,0 +1,110 @@
+groups:
+  - name: window_quota_alerts
+    interval: 30s
+    rules:
+      # Window Quota Warning: Usage > 80%
+      - alert: WindowQuotaWarning
+        expr: |
+   billing_window_quota_usage_ratio > 0.8
+        for: 5m
+        labels:
+   severity: warning
+   service: billing
+        annotations:
+   summary: "Window quota approaching limit - {{ $labels.tenant_id }}/{{ $labels.window }}"
+          description: |
+            Tenant {{ $labels.tenant_id }} has used {{ $value | humanizePercentage }} of {{ $labels.window }} window quota.
+     Policy: {{ $labels.overage_policy }}
+            Remaining tokens: {{ query "billing_window_quota_remaining_tokens{tenant_id=\"{{ $labels.tenant_id }}\",window=\"{{ $labels.window }}\",overage_policy=\"{{ $labels.overage_policy }}\"}" | first | value }}
+          dashboard: "http://grafana.example.com/d/window-quota"
+   runbook: "https://wiki.example.com/billing/window-quota-runbook"
+
+      # Window Quota Critical: Usage > 90%
+      - alert: WindowQuotaCritical
+ expr: |
+          billing_window_quota_usage_ratio > 0.9
+        for: 2m
+ labels:
+          severity: critical
+   service: billing
+        annotations:
+   summary: "Window quota critical - {{ $labels.tenant_id }}/{{ $labels.window }}"
+   description: |
+     CRITICAL: Tenant {{ $labels.tenant_id }} has used {{ $value | humanizePercentage }} of {{ $labels.window }} window quota.
+     Immediate action may be required based on overage policy: {{ $labels.overage_policy }}
+     Remaining tokens: {{ query "billing_window_quota_remaining_tokens{tenant_id=\"{{ $labels.tenant_id }}\",window=\"{{ $labels.window }}\",overage_policy=\"{{ $labels.overage_policy }}\"}" | first | value }}
+          dashboard: "http://grafana.example.com/d/window-quota"
+          runbook: "https://wiki.example.com/billing/window-quota-critical-runbook"
+   oncall: "true"
+
+      # Window Quota: Remaining tokens critically low
+      - alert: WindowQuotaTokensLow
+ expr: |
+          billing_window_quota_remaining_tokens < 100000
+   and
+   billing_window_quota_usage_ratio > 0.7
+ for: 5m
+        labels:
+   severity: warning
+   service: billing
+ annotations:
+          summary: "Window quota remaining tokens critically low - {{ $labels.tenant_id }}"
+   description: |
+     Tenant {{ $labels.tenant_id }} ({{ $labels.window }} window) has less than 100k tokens remaining.
+     Remaining: {{ $value | humanize }} tokens
+            Usage ratio: {{ query "billing_window_quota_usage_ratio{tenant_id=\"{{ $labels.tenant_id }}\",window=\"{{ $labels.window }}\"}" | first | value | humanizePercentage }}
+          dashboard: "http://grafana.example.com/d/window-quota"
+
+      # Window Quota: Overage detected (blocked requests expected)
+      - alert: WindowQuotaOverageDetected
+        expr: |
+   billing_window_quota_usage_ratio >= 1.0
+   and
+          on(tenant_id, window) billing_quota_overage_policy == "block"
+ for: 1m
+        labels:
+   severity: critical
+   service: billing
+ annotations:
+          summary: "Window quota exceeded - requests will be blocked - {{ $labels.tenant_id }}"
+          description: |
+     CRITICAL: Tenant {{ $labels.tenant_id }} ({{ $labels.window }} window) has exceeded quota.
+     Overage policy is BLOCK - requests will be rejected.
+     Immediate escalation recommended.
+   oncall: "true"
+   runbook: "https://wiki.example.com/billing/window-quota-overage-runbook"
+
+      # No data alert
+      - alert: WindowQuotaMetricsNotReporting
+        expr: |
+   increase(billing_window_quota_usage_ratio[5m]) == 0
+ for: 10m
+        labels:
+   severity: warning
+          service: billing
+        annotations:
+          summary: "Window quota metrics not reporting data"
+          description: |
+            No new window quota metrics data received in last 10 minutes.
+     This may indicate:
+     1. Billing cron job is not running
+     2. Prometheus scrape failed
+            3. No tenants configured with window quotas
+     Check billing service logs and Prometheus targets.
+          dashboard: "http://grafana.example.com/d/window-quota"
+
+      # Recording rule: Average usage ratio by tenant
+      - record: billing:window_quota:usage_ratio:avg
+ expr: avg by(tenant_id, window, overage_policy) (billing_window_quota_usage_ratio)
+
+      # Recording rule: Maximum usage ratio by window type
+      - record: billing:window_quota:usage_ratio:max_by_window
+        expr: max by(window, overage_policy) (billing_window_quota_usage_ratio)
+
+      # Recording rule: Total remaining tokens
+      - record: billing:window_quota:remaining_tokens:total
+        expr: sum by(tenant_id, window) (billing_window_quota_remaining_tokens)
+
+      # Recording rule: Count of tenants by policy
+      - record: billing:window_quota:tenants:by_policy
+ expr: count by(overage_policy) (billing_window_quota_usage_ratio)

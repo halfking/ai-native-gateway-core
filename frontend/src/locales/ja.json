@@ -1,0 +1,51 @@
+{
+  "windowQuota": {
+    "title": "ウィンドウクォータ管理",
+    "description": "テナントの時間ウィンドウクォータ制限を設定します。ウィンドウクォータは特定の時間帯での使用量を制御するために使用されます。",
+    "tenantId": "テナント ID",
+    "quotas": "クォータリスト",
+    "noQuotas": "クォータが設定されていません。新しいウィンドウクォータを追加してください。",
+    "window": "ウィンドウタイプ",
+    "limitCredits": "クォータ制限 (tokens)",
+    "overagePolicy": "超過ポリシー",
+    "fiveHour": "5 時間ウィンドウ",
+    "weekly": "週間ウィンドウ",
+    "monthly": "月間ウィンドウ",
+    "warn": "警告のみ",
+    "block": "リクエストをブロック",
+    "bill": "超過料金",
+    "addQuota": "ウィンドウクォータを追加",
+    "addFirstQuota": "最初のクォータを追加",
+    "remove": "クォータを削除",
+    "preview": "リアルタイムプレビュー",
+    "usedTokens": "使用済み",
+    "remainingTokens": "残りのクォータ",
+    "limitTokens": "制限",
+    "confirmRemoveTitle": "クォータの削除を確認",
+    "confirmRemoveMessage": "{{window}} ウィンドウのクォータを削除してもよろしいですか？この操作は取り消せません。"
+  },
+  "quotaChart": {
+    "title": "クォータ使用トレンド",
+    "description": "ウィンドウクォータの使用状況とトレンドをリアルタイムで表示します",
+    "range": {
+      "24h": "過去 24 時間",
+      "7d": "過去 7 日間",
+      "30d": "過去 30 日間"
+    },
+    "current": "現在の使用率",
+    "average": "平均使用率"
+  },
+  "common": {
+    "save": "保存",
+    "saving": "保存中...",
+    "reset": "リセット",
+    "cancel": "キャンセル",
+    "confirm": "確認",
+    "error": "エラー",
+    "success": "成功",
+    "saveSuccess": "正常に保存されました",
+    "validationErrors": "検証エラー：",
+    "loading": "読み込み中...",
+    "noData": "データなし"
+  }
+}

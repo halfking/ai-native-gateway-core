@@ -51,13 +51,14 @@ type CronJobs struct {
 	done     chan struct{}
 }
 
-// SetupCronJobs 启动三个定时任务，返回句柄用于停止。
+// SetupCronJobs 启动定时任务，返回句柄用于停止。
 //
 // 参数：
 //   - lister: 租户枚举器（提供 ListTenantsByMode，用于配额重置）
 //   - preloader: 配置预加载器（提供 PreloadHotConfigs，用于缓存预热）
 //   - quotaManager: 配额管理器（nil 时跳过配额重置任务）
 //   - packManager: 增值包管理器（nil 时跳过过期检查任务）
+//   - windowReader: 窗口配额读取器（nil 时跳过窗口配额采集，2026-12-04 L332）
 //
 // 至少一个参数非 nil 才启动 cron 循环；全部为 nil 时返回 no-op 句柄。
 func SetupCronJobs(
@@ -65,8 +66,9 @@ func SetupCronJobs(
 	preloader *DatabaseConfigLoader,
 	quotaManager QuotaManager,
 	packManager PackManager,
+	windowReader WindowQuotaReader,
 ) *CronJobs {
-	if lister == nil && preloader == nil && quotaManager == nil && packManager == nil {
+	if lister == nil && preloader == nil && quotaManager == nil && packManager == nil && windowReader == nil {
 		slog.Warn("billing cron: all components nil, no jobs scheduled")
 		return &CronJobs{} // no-op
 	}
@@ -76,7 +78,7 @@ func SetupCronJobs(
 		done:     make(chan struct{}),
 	}
 
-	go cj.run(lister, preloader, quotaManager, packManager)
+	go cj.run(lister, preloader, quotaManager, packManager, windowReader)
 	slog.Info("billing cron jobs started")
 	return cj
 }
@@ -97,6 +99,7 @@ func (cj *CronJobs) run(
 	preloader *DatabaseConfigLoader,
 	quotaManager QuotaManager,
 	packManager PackManager,
+	windowReader WindowQuotaReader,
 ) {
 	defer close(cj.done)
 
@@ -134,9 +137,9 @@ func (cj *CronJobs) run(
 				lastPreload = now
 			}
 
-			// 任务 4: 指标采集（每分钟，2026-11-29 P1 Task 5）
+			// 任务 4: 指标采集（每分钟，2026-11-29 P1 Task 5 + 2026-12-04 L332）
 			if shouldCollectMetrics(now, lastMetricsCollect) {
-				collectMetrics(lister, quotaManager, packManager)
+				collectMetrics(lister, quotaManager, packManager, windowReader)
 				lastMetricsCollect = now
 			}
 		}
@@ -274,8 +277,8 @@ func preloadHotConfigs(loader *DatabaseConfigLoader) {
 	}
 }
 
-// collectMetrics 采集配额和增值包指标（2026-11-29 P1 Task 5）。
-func collectMetrics(lister TenantLister, quotaManager QuotaManager, packManager PackManager) {
+// collectMetrics 采集配额、增值包和窗口配额指标（2026-11-29 P1 Task 5 + 2026-12-04 L332）。
+func collectMetrics(lister TenantLister, quotaManager QuotaManager, packManager PackManager, windowReader WindowQuotaReader) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
@@ -306,6 +309,19 @@ func collectMetrics(lister TenantLister, quotaManager QuotaManager, packManager 
 			slog.Warn("billing metrics: failed to list booster_pack tenants", "error", err)
 		} else {
 			CollectPackMetrics(ctx, packManager, tenantIDs)
+		}
+	}
+
+	// 采集窗口配额指标（2026-12-04 L332）
+	if lister != nil && windowReader != nil {
+		// ★ 需要实现 WindowQuotaConfigLister 接口来查询已配置的窗口
+		if configLister, ok := lister.(WindowQuotaConfigLister); ok {
+			tenantWindows, err := configLister.ListTenantWindowConfigs(ctx)
+			if err != nil {
+				slog.Warn("billing metrics: failed to list window configs", "error", err)
+			} else {
+				CollectWindowQuotaMetrics(ctx, windowReader, tenantWindows)
+			}
 		}
 	}
 }
