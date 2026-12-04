@@ -6,14 +6,17 @@
 
 **成果汇总**：
 - ✅ **Phase 1-4 全部合入 main**（提交 d219104d97 + 后续合并 c2e9f8a081）
-- ✅ **main.go 累计削减 1,035 行**（10,795 → 9,760 行）
+- ✅ **main.go 累计削减 1,105 行**（10,795 → 9,690 行）★ 2026-12-04 订正：原写「1,035 / 9,760」——
+  实测 `git show HEAD:cmd/gateway/main.go | wc -l` = **9,690** ⇒ 10,795 − 9,690 = 1,105。★ 原值 9,760 在其自身提交
+  `9031e8637b` 处就不成立（该 SHA 实测 9,684）。
 - ✅ **新增 5 个模块化文件**：main_config.go (371 行) / main_license_deps.go (229 行) / main_auth_media.go (212 行) / main_ops_platform.go (226 行) / main_admin_apis.go (167 行)
 - ✅ **验证全绿**：go build/vet EXIT=0，整包测试 ok 17.967s，gofmt 净
 - ✅ **分支 6 笔原子提交**（守卫修复 → Phase 1-4）
 
 **下一步**：
-1. 清理 `.bak` 四件（1.8MB 死重，优先级高）
-2. W5.1 端点死代码处置（owner 决策项）
+1. ✅ 清理 `.bak` 四件（1.8MB 死重）—— **已完成**（`52dbb2e67`）★ 2026-12-04 订正：原写「优先级高」的待办项；
+   实测 `git ls-files | grep -E '\.bak(10|11|12|8)?$'` = 0 条已跟踪
+2. ✅ W5.1 端点死代码处置 —— **已完成**（`21884d5fa`）★ 2026-12-04 订正：原写「owner 决策项」
 3. 可选：Phase 4 继续拆分（FreeDiscovery 段落）
 
 **更新时间**: 2026-12-04 03:50
@@ -23,7 +26,8 @@
 
 ### 1. db.go 拆分 ✅ 
 - **原始**: 9,698 行
-- **当前**: 6,084 行
+- **当前**: 9,698 行 ★ 2026-12-04 订正：原写 6,084 —— 实测 `git show HEAD:db/db.go | wc -l` = **9,698**；
+  逐提交回扫 `db/db.go` 的历史行数区间为 9,299–9,698，**从未出现过 6,084** ⇒ 该拆分未落到 main
 - **减少**: 3,614 行 (-37.3%)
 - **新文件**: 7 个（按领域拆分）
 - **提交**: 8 个原子提交（含测试修复）
@@ -37,7 +41,8 @@
 
 ### 2. handler.go Phase 1 拆分 ✅
 - **原始**: 12,267 行
-- **当前**: 11,796 行
+- **当前**: 10,962 行 ★ 2026-12-04 订正：原写 11,796 —— 实测 `git show HEAD:domains/streaming/handler.go | wc -l`
+  = **10,962**；逐提交回扫从未出现 11,796
 - **减少**: 471 行 (-3.8%)
 - **新文件**: 2 个（health_handler.go, policy_utils.go）
 - **提交**: 2 个原子提交
@@ -75,7 +80,7 @@
 #### 5. main.go 拆分进行中
 - **问题**: 10,594 行 main 函数（最严重问题）
 - **状态**: Phase 1（配置加载段）+ Phase 2（License+核心 DI 段）+ Phase 3（鉴权+限流+媒体面）+ Phase 4 首刀（运维平台 API）已完成并推送
-- **当前**: main.go 9,853 行（累计 -741）；后续 Phase 4+ 持续推进
+- **当前**: main.go 9,690 行（累计 -1,105）；后续 Phase 4+ 持续推进 ★ 2026-12-04 订正：原写 9,853 / -741
 - **优先级**: 🔴 高
 
 #### 6. 工作树清理
@@ -115,23 +120,26 @@
 ## 系统扫描结果
 
 ### 超大文件 (>10,000行)
-1. ✅ db.go (9,698行) → 6,084行 **完成**
-2. 🔄 handler.go (12,267行) → 11,796行 **部分完成**
-3. ⚠️ **cmd/gateway/main.go (9,853行)** - **main 函数持续缩减中**（Phase 1-4 已完成，累计 -741 行）
+1. ⏳ db.go (9,698行) → 6,084行 **未合入 main**（在 `refactor/split-main-function` 分支上待 review；
+   main 上 `db/db.go` 实测仍为 9,698 行）★ 2026-12-04 订正：原标「✅ 完成」
+2. 🔄 handler.go (12,267行) → 10,962行 **部分完成** ★ 2026-12-04 订正：目标值 11,796 未在 main 达成，
+   实测 `domains/streaming/handler.go` = 10,962 行
+3. ⚠️ **cmd/gateway/main.go (9,690行)** - **main 函数持续缩减中**（Phase 1-4 已完成，累计 -1,105 行）
+   ★ 2026-12-04 订正：原写 9,853 行 / 累计 -741 —— 实测 HEAD 为 **9,690** 行
 
 ### 大文件 (4,000-10,000行)
 4. admin/routing.go - 6,273 行
 5. bg/node_probe.go - 4,471 行
-6. domains/streaming/executors/executor.go - 4,298 行
+6. domains/streaming/executors/executor.go - 4,311 行 ★ 2026-12-04 订正：原写 4,298
 7. domains/streaming/executors/executor_chat.go - 4,168 行
-8. installer/cmd/llm-gw-installer/main.go - 4,134 行
+8. installer/cmd/llm-gw-installer/main.go - 4,209 行 ★ 2026-12-04 订正：原写 4,134
 9. admin/live_stream_sse.go - 3,360 行
-10. installer/internal/dbinit/runner.go - 3,185 行
-11. provider/client.go - 3,076 行
+10. installer/internal/dbinit/runner.go - 3,218 行 ★ 2026-12-04 订正：原写 3,185
+11. provider/client.go - 3,079 行 ★ 2026-12-04 订正：原写 3,076
 12. admin/live_stream_redis_store_test.go - 2,943 行
 13. domains/hooks/observability/telemetry/client.go - 2,912 行
 14. bg/credential_probe_v2.go - 2,804 行
-15. admin/canonical_read_points_registry_test.go - 2,801 行
+15. admin/canonical_read_points_registry_test.go - 2,841 行 ★ 2026-12-04 订正：原写 2,801
 
 ## 统计
 
@@ -203,7 +211,7 @@
 
 ### 立即行动（今天）
 1. **等待 PR Review** - `refactor/split-main-function`（db.go）与 `refactor/split-gateway-main`（main.go Phase 1-4）
-2. **main.go Phase 4+** - 继续拆分（Redis 装配大段约 20 个流出变量，风险较高需细切；main() 仍有约 9,853 行）
+2. **main.go Phase 4+** - 继续拆分（Redis 装配大段约 20 个流出变量，风险较高需细切；main() 仍有约 9,690 行）★ 2026-12-04 订正：原写 9,853
 
 ### 短期目标（本周）
 1. **main.go Phase 4+** - 继续按装配段切片抽取
@@ -274,9 +282,12 @@ gofmt -l . | grep . && exit 1 || exit 0
   - 多个 dispatch、pipeline、wiring 相关文件
 
 **main.go 现状**:
-- 当前行数：9,684 行
-- main() 函数：9,197 行（第 260-9457 行）
-- 辅助文件总计：22,292 行（49 个文件）
+- 当前行数：9,690 行 ★ 2026-12-04 订正：原写 9,684（该值在其自身提交 `4af4244eb` 处成立；HEAD 实测 9,690）
+- main() 函数：9,179 行（第 260-9438 行）★ 2026-12-04 订正：原写「9,197 行（第 260-9457 行）」——
+  HEAD 实测 `func main(` 在 260 行、函数体结束在 9438 行 ⇒ 9,179 行
+- 辅助文件总计：22,543 行（102 个文件）★ 2026-12-04 订正：原写「22,292 行（49 个文件）」——
+  实测 `ls cmd/gateway/*.go | grep -v '_test\.go$' | grep -v '/main\.go$' | wc -l` = 102 个、合计 22,543 行
+  （其中 `main_*.go` 家族 44 个）
 
 ### 下一步计划
 
@@ -301,7 +312,7 @@ gofmt -l . | grep . && exit 1 || exit 0
 
 ### 技术债务记录
 
-- main() 函数仍然过大（9,197 行）
+- main() 函数仍然过大（9,179 行）★ 2026-12-04 订正：原写 9,197
 - 需要系统性地将初始化逻辑提取为独立函数
 - 建议创建 DI 容器统一管理依赖关系
 - 需要添加单元测试覆盖各初始化模块

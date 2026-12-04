@@ -16,7 +16,7 @@
 // （顶层 ref 在工厂执行时还没初始化 —— hoist 报错的经典形态）。
 
 import { describe, expect, it, vi, beforeAll, beforeEach, afterEach } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { enableAutoUnmount, mount, flushPromises } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { readFileSync } from 'node:fs'
@@ -171,6 +171,8 @@ const REQUESTS: Frame[] = [
     total_tokens: null, error_kind: 'invalid_key', failure_stage: 'gateway',
   },
 ]
+
+enableAutoUnmount(afterEach)
 
 afterEach(() => {
   vi.unstubAllGlobals()

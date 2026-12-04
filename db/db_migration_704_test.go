@@ -13,11 +13,7 @@ import (
 // plan_quota_probe_failed_at and the balance_floor_guard 5-minute sweep
 // failed with 42703 on every round (2026-09-14 PG audit).
 func TestMigration704EnsureWiredAndMirrorsSQL(t *testing.T) {
-	source, err := os.ReadFile("db.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(source)
+	text := readDBSources(t)
 
 	// The self-heal must stay wired in applyMigrationsOnce, right after the
 	// 701 ensure it extends (same table, later migration).

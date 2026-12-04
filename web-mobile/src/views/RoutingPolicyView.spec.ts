@@ -8,7 +8,6 @@ import { setLocale } from '@/i18n'
  *
  * 缺陷背景（2026-10-08，读 `api/routingPolicy.ts` 文件头得出）：
  *  1. `policy` 返 `{}` 是**三合一**（没有这一行 / 查询失败 / 文本为空，
- *     `routing.go:2533`）⇒ `fetchRoutingPolicy` 给 `null`。
  *     ⇒ 渲染成「策略未配置」就是**凭空造出一个结论**。
  *  2. `scoring-weights` 的默认值在查询失败、解析失败、缺键三种情况下产出同一份，
  *     响应里**没有任何标记** ⇒ 不披露 note，用户会把兜底值当成线上真值。
@@ -19,7 +18,6 @@ import { setLocale } from '@/i18n'
  * `featured.featured_models`（COALESCE 过的生效列表）**不是同一个东西**。
  */
 
-/** admin/routing.go:2533 的 `{}` ⇒ 模块层给 null。 */
 const POLICY_ROW = {
   id: 1,
   tenant_id: 'default',

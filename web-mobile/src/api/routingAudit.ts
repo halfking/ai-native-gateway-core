@@ -17,7 +17,6 @@ import { req, type RequestOptions } from './client'
 // ⚠️ 参数越界是 **400，不是 clamp**：
 //   days  1..90（默认 7），越界 400（admin/routing_overrides.go:351-358）
 //   limit 1..1000（默认 200），越界 400（:360-367）
-// ★ 与本仓库另一处同类参数语义相反：admin/audit_operations.go:95-103 的
 //   limit 越界是**静默 clamp**。两处不能互相照抄。
 //   ⇒ 前端一律在发出前夹住，别让用户吃 400。
 

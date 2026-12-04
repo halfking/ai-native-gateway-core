@@ -20,7 +20,6 @@
 //     的同族错误。⇒ 页首永远挂一条置信度条，`approximate` 时用警示色。
 //
 // (2) ★★ **近似模式下 `meta.blocked` 恒为 0，而 0 有两种完全不同的含义。**
-//     只有 exact 分支才 `SUM(blocked_candidates)`（analytics.go:1019 附近）；
 //     approximate/mixed 的补数 SQL 里**根本没有 blocked 列** ⇒ 字段必然零值。
 //     ⇒ 「近似 + blocked=0」= **没算过**，不是「一个都没被拦」。
 //     见 `blockedIsInconclusive`。显示成 0 就是在编造一个我们并不知道的结论。

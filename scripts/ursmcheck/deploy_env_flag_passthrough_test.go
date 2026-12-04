@@ -163,17 +163,15 @@ func TestDeployEnvFlagNoGapRemains(t *testing.T) {
 
 	read := map[string]bool{}
 	_ = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info == nil || info.IsDir() {
+		if err != nil || info == nil {
 			return nil
 		}
-		rel, rerr := filepath.Rel(root, path)
-		if rerr != nil {
-			return nil
-		}
-		top := strings.SplitN(rel, string(filepath.Separator), 2)[0]
-		if strings.HasPrefix(top, ".") || top == "node_modules" || top == "vendor" {
-			if info.IsDir() {
-				return filepath.SkipDir
+		if info.IsDir() {
+			if path != root {
+				switch info.Name() {
+				case ".git", "docs", "node_modules", "vendor":
+					return filepath.SkipDir
+				}
 			}
 			return nil
 		}

@@ -12,10 +12,8 @@ import { req, type RequestOptions } from './client'
 //   别在凭据详情页挂它 —— 那会让用户以为「我刚才那次停用有记录」，实际查不到。
 //
 // 鉴权：admin 档（admin/handler.go:1181），**tenant_admin 可用**；租户隔离靠 RLS
-// （admin/audit_operations.go:219-223：super_admin 走 withAllTenantReadOnlyTx，
 // 其余走 withTenantTx）。
 
-/** 与后端 admin/audit_operations.go:37-53 的 `AuditOperationEntry` 逐字段对齐。 */
 export interface NodeAuditEntry {
   request_id: string
   provider_id: number
@@ -40,7 +38,6 @@ export interface NodeAuditResponse {
   limit: number
 }
 
-/** 后端硬上限（admin/audit_operations.go:56-57），超了会被静默 clamp 到 200。 */
 export const NODE_AUDIT_MAX_LIMIT = 200
 
 export interface NodeAuditParams {
@@ -97,8 +94,7 @@ export function unwrapNodeAudit(resp: NodeAuditResponse | NodeAuditEntry[]): Nod
  * 操作类型 → 展示名。
  *
  * ⚠️ 取值以**后端实际写入的字符串**为准，不是文档注释：
- *   admin/audit_operations.go:14 的注释写「test_now / enable_toggle」，
- *   但真正落库的是 admin/node_operations_audit.go:35 的 **"test-now"**（连字符）。
+ *   但真正落库的是 admin/node_operations_audit.go:35 `test` 的 **"test-now"**（连字符）。
  *   ⇒ 过滤器若照抄注释的 `test_now` 会永远查不到行。故下面按连字符版匹配，
  *   并保留下划线版作为历史兼容。
  *

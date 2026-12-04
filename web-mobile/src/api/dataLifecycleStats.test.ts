@@ -52,7 +52,6 @@ import {
  *
  * ★ 本族最该被钉住的（按危险程度）：
  *   ① ★★★★ **`metrics` 恒不提供清理/归档时间** ——
- *      `LastCleanupAt`/`LastArchiveAt`（data_lifecycle_metrics.go:33-34）声明了，
  *      但 `handleDataLifecycleMetrics`（:39-86）**没有任何赋值点**，
  *      全仓 grep 只有那两行声明 ⇒ 键**永远不存在**。
  *      ⇒ 键缺失**不能**说成「从未清理过」。
@@ -66,7 +65,6 @@ import {
  *      「super-admin only」（:9）与注册（admin/handler.go:962 `SetBalanceQuotaProbe`）矛盾 ⇒ **以注册为准**。
  *   ④ ★★★★ **`stats` 的四个分段可为 `null`** ——
  *      逐行 `Scan` 出错走 `warnRowSkip` 后 `continue`
- *      （data_lifecycle.go:146-149）⇒ 该段整个是 `null`，不是 0。
  *   ⑤ ★★★ **`stats.total_rows` 是租户口径，`total_size_bytes` 是全表口径** ——
  *      后者是 `pg_total_relation_size('request_logs')`（:76），不带任何过滤。
  *   ⑥ ★★★ **一个端点里三种「查不出来」编码** ——
@@ -114,7 +112,6 @@ function raw(v: unknown): Record<string, unknown> {
 /* ── 夹具：stats ──────────────────────────────────────────────────────── */
 
 /**
- * data_lifecycle.go:65-87 + :144-177 + :197-295，tenant_admin 视角。
  * total_rows=1000 是**租户口径**；total_size_bytes=1073741824 是
  * `pg_total_relation_size('request_logs')` 的**全表**值（:76，不过滤）。
  * 四段 days 由 :165/168/171/174 写死为 7/23/60/999。
@@ -144,7 +141,6 @@ function statsFixture(): DataLifecycleStats {
 /* ── 夹具：metrics ────────────────────────────────────────────────────── */
 
 /**
- * data_lifecycle_metrics.go:22-35 + :51-75。
  * ★ 末尾两个时间键**不在夹具里**，因为后端从不对它们赋值。
  */
 function metricsFixture() {
@@ -202,7 +198,6 @@ function historyJobFixture() {
 /* ── 夹具：blobs/top ──────────────────────────────────────────────────── */
 
 /**
- * data_lifecycle_blobs.go:99-148。
  * `occurred_at` 由 :132 `ts.UTC().Format(time.RFC3339)` 生成 ⇒ **秒级 + Z**；
  * `collected_at` 是 Go `time.Time` 直编 ⇒ **纳秒级**。
  * 第二行 `outbound_model` 为 NULL ⇒ COALESCE 成 `''` ⇒ `model` 键被 omitempty 丢掉。
@@ -254,7 +249,7 @@ function blobTopFixture() {
  * ═══════════════════════════════════════════════════════════════════════ */
 
 describe('data-lifecycle / stats 解包与形状守卫', () => {
-  it('data_lifecycle.go:13-23 顶层十个键齐全时正常解包', () => {
+  it('顶层十个键齐全时正常解包', () => {
     const s = unwrapDataLifecycleStats(statsFixture())
     expect(s.total_rows).toBe(1000)
     expect(s.total_size_human).toBe('1024 MB')
@@ -270,7 +265,7 @@ describe('data-lifecycle / stats 解包与形状守卫', () => {
     expect(arg().body).toBeUndefined()
   })
 
-  it('data_lifecycle.go:13-22 必检顶层键恰好九个，与夹具一一对应', () => {
+  it('必检顶层键恰好九个，与夹具一一对应', () => {
     const f = statsFixture()
     expect(DATA_LIFECYCLE_STATS_KEYS).toHaveLength(9)
     // 少一个必检键，真实响应就会在别处被误放行 ⇒ 这里钉住「一个不多一个不少」
@@ -279,14 +274,14 @@ describe('data-lifecycle / stats 解包与形状守卫', () => {
     }
   })
 
-  it('data_lifecycle.go:20 四个分段可为 null：null 段被接受而不是抛错', () => {
+  it('四个分段可为 null：null 段被接受而不是抛错', () => {
     const f = statsFixture()
     f.cold_data = null
     const s = unwrapDataLifecycleStats(f)
     expect(s.cold_data).toBeNull()
   })
 
-  it('data_lifecycle.go:17-20 四个段键都没有 omitempty ⇒ 真实响应里键恒存在（值为 null）', () => {
+  it('四个段键都没有 omitempty ⇒ 真实响应里键恒存在（值为 null）', () => {
     const f = statsFixture()
     expect(Object.keys(f)).toEqual(expect.arrayContaining([
       'hot_data', 'warm_data', 'cold_data', 'expired_data',
@@ -305,7 +300,7 @@ describe('data-lifecycle / stats 解包与形状守卫', () => {
     expect(() => unwrapDataLifecycleStats(f)).toThrow(/hot_data 不是对象也不是 null/)
   })
 
-  it('data_lifecycle.go:25-31 段缺子键 ⇒ 抛错且错误信息列出缺哪个键', () => {
+  it('段缺子键 ⇒ 抛错且错误信息列出缺哪个键', () => {
     const f = statsFixture()
     delete raw(f.hot_data).percent_of_total
     expect(() => unwrapDataLifecycleStats(f)).toThrow(/percent_of_total/)
@@ -354,7 +349,7 @@ describe('data-lifecycle / stats 解包与形状守卫', () => {
 })
 
 describe('stats 分段语义：null ≠ 0', () => {
-  it('data_lifecycle.go:146-149 某段 null ⇒ segmentUnavailable 为真', () => {
+  it('某段 null ⇒ segmentUnavailable 为真', () => {
     const s = unwrapDataLifecycleStats({ ...statsFixture(), expired_data: null })
     expect(segmentUnavailable(s, 'expired_data')).toBe(true)
   })
@@ -392,7 +387,7 @@ describe('stats 分段语义：null ≠ 0', () => {
 })
 
 describe('stats 口径：分母、边界重复、截断', () => {
-  it('data_lifecycle.go:151-154 total_rows=0 ⇒ 四个占比都是 0 且 percentMeaningless 为真', () => {
+  it('total_rows=0 ⇒ 四个占比都是 0 且 percentMeaningless 为真', () => {
     const f = statsFixture()
     f.total_rows = 0
     for (const k of ['hot_data', 'warm_data', 'cold_data', 'expired_data'] as const) {
@@ -411,7 +406,7 @@ describe('stats 口径：分母、边界重复、截断', () => {
     expect(segmentRowsDisagree(unwrapDataLifecycleStats(statsFixture()))).toBe(false)
   })
 
-  it('data_lifecycle.go:116/124 30 天双侧闭区间 ⇒ 边界行被数两次，和会超过 total_rows', () => {
+  it('30 天双侧闭区间 ⇒ 边界行被数两次，和会超过 total_rows', () => {
     const f = statsFixture()
     f.total_rows = 999
     const s = unwrapDataLifecycleStats(f)
@@ -423,7 +418,7 @@ describe('stats 口径：分母、边界重复、截断', () => {
     expect(segmentRowsDisagree(s)).toBe(false)
   })
 
-  it('data_lifecycle.go:195 `dataLifecycleCanonicalSourceSQL` LIMIT 10 ⇒ by_tenant 满 10 条即视为截断', () => {
+  it('`dataLifecycleCanonicalSourceSQL` LIMIT 10 ⇒ by_tenant 满 10 条即视为截断', () => {
     // ⚠️ 夹具条数必须**硬写 10**（后端 SQL 的字面量），不能用 BY_TENANT_LIMIT 造 ——
     //   那样改常量会两边一起变，判据就成了自指的恒真（第六十六批变异 #22 实测漏网）。
     const f = statsFixture()
@@ -441,7 +436,7 @@ describe('stats 口径：分母、边界重复、截断', () => {
     expect(byTenantTruncated(unwrapDataLifecycleStats(statsFixture()))).toBe(false)
   })
 
-  it('data_lifecycle.go:246 `LIMIT`/259 LIMIT 7 ⇒ growth_trend 满 7 条即视为截断', () => {
+  it('`LIMIT`/259 LIMIT 7 ⇒ growth_trend 满 7 条即视为截断', () => {
     // ⚠️ 同上：硬写 7，不用 GROWTH_TREND_DAYS 造夹具（否则改常量测不出来）。
     const f = statsFixture()
     f.growth_trend = Array.from({ length: 7 }, (_, i) => ({
@@ -458,7 +453,7 @@ describe('stats 口径：分母、边界重复、截断', () => {
     expect(growthTrendTruncated(unwrapDataLifecycleStats(statsFixture()))).toBe(false)
   })
 
-  it('data_lifecycle.go:245/258 ORDER BY day DESC ⇒ 返回序新的一天在前', () => {
+  it('ORDER BY day DESC ⇒ 返回序新的一天在前', () => {
     expect(growthTrendIsNewestFirst(unwrapDataLifecycleStats(statsFixture()))).toBe(true)
   })
 
@@ -478,7 +473,7 @@ describe('stats 口径：分母、边界重复、截断', () => {
 })
 
 describe('stats 失败编码：三种「查不出来」', () => {
-  it('data_lifecycle.go:197-201 by_tenant 查询失败是 non-fatal ⇒ 客户端只看到 []', () => {
+  it('by_tenant 查询失败是 non-fatal ⇒ 客户端只看到 []', () => {
     const f = statsFixture()
     f.by_tenant = []
     const s = unwrapDataLifecycleStats(f)
@@ -495,7 +490,7 @@ describe('stats 失败编码：三种「查不出来」', () => {
     expect(listEmptyIsAmbiguous(unwrapDataLifecycleStats(statsFixture()))).toBe(false)
   })
 
-  it('data_lifecycle.go:280-282 `dedupRow` compression_rate 被夹到 100：compressed>requests 且 rate=100 ⇒ 饱和', () => {
+  it('`dedupRow` compression_rate 被夹到 100：compressed>requests 且 rate=100 ⇒ 饱和', () => {
     expect(compressionRateSaturated({ date: '2026-10-08', requests: 10, compressed: 14, compression_rate: 100 })).toBe(true)
   })
 
@@ -507,7 +502,7 @@ describe('stats 失败编码：三种「查不出来」', () => {
     expect(compressionRateSaturated({ date: '2026-10-08', requests: 100, compressed: 50, compression_rate: 50 })).toBe(false)
   })
 
-  it('data_lifecycle.go:165/168/171/174 days 写死为 7/23/60/999，不是区间上界', () => {
+  it('days 写死为 7/23/60/999，不是区间上界', () => {
     expect(SEGMENT_DAYS).toEqual({ hot_data: 7, warm_data: 23, cold_data: 60, expired_data: 999 })
   })
 
@@ -524,7 +519,7 @@ describe('stats 失败编码：三种「查不出来」', () => {
  * ═══════════════════════════════════════════════════════════════════════ */
 
 describe('data-lifecycle / metrics：★ 恒不提供清理/归档时间', () => {
-  it('data_lifecycle_metrics.go:33-34 真实响应里没有 last_cleanup_at ⇒ 键缺失而非 null', () => {
+  it('真实响应里没有 last_cleanup_at ⇒ 键缺失而非 null', () => {
     const m = unwrapDataLifecycleMetrics(metricsFixture())
     expect('last_cleanup_at' in m).toBe(false)
     expect(metricsCleanupTimeAbsent(m)).toBe(true)
@@ -725,13 +720,13 @@ describe('jobs 任务状态语义', () => {
  * ═══════════════════════════════════════════════════════════════════════ */
 
 describe('data-lifecycle / blobs/top', () => {
-  it('data_lifecycle_blobs.go:45-49 正常解包三行', () => {
+  it('正常解包三行', () => {
     const r = unwrapBlobTop(blobTopFixture())
     expect(r.rows).toHaveLength(3)
     expect(r.total_bytes).toBe(255000)
   })
 
-  it('data_lifecycle_blobs.go:133 后端在 Go 里现算 total_bytes ⇒ 逐行一致性成立', () => {
+  it('后端在 Go 里现算 total_bytes ⇒ 逐行一致性成立', () => {
     const r = unwrapBlobTop(blobTopFixture())
     for (const row of r.rows) {
       expect(row.total_bytes).toBe(row.request_body_bytes + row.outbound_body_bytes)
@@ -773,7 +768,7 @@ describe('data-lifecycle / blobs/top', () => {
       .toThrow(/dashboardapi 信封形状/)
   })
 
-  it('data_lifecycle_blobs.go:41/103 model 缺键 ⇒ blobModelUnknown 为真', () => {
+  it('model 缺键 ⇒ blobModelUnknown 为真', () => {
     const r = unwrapBlobTop(blobTopFixture())
     expect(blobModelUnknown(r.rows[1]!)).toBe(true)
   })
@@ -787,19 +782,19 @@ describe('data-lifecycle / blobs/top', () => {
     expect(blobModelUnknown(r.rows[0]!)).toBe(false)
   })
 
-  it('data_lifecycle_blobs.go:105-106 `blobInboundSizeExpr` 无 body 的行两个分量都是 0 ⇒ blobRowHasNoBody', () => {
+  it('`blobInboundSizeExpr` 无 body 的行两个分量都是 0 ⇒ blobRowHasNoBody', () => {
     const r = unwrapBlobTop(blobTopFixture())
     expect(blobRowHasNoBody(r.rows[2]!)).toBe(true)
     expect(blobRowHasNoBody(r.rows[0]!)).toBe(false)
   })
 
-  it('data_lifecycle_blobs.go:105-106 `blobInboundSizeExpr` session_key/tenant_id 的 COALESCE 兜底是空串而非 null', () => {
+  it('`blobInboundSizeExpr` session_key/tenant_id 的 COALESCE 兜底是空串而非 null', () => {
     const r = unwrapBlobTop(blobTopFixture())
     expect(r.rows[1]!.session_key).toBe('')
     expect(r.rows[1]!.tenant_id).toBe('')
   })
 
-  it('data_lifecycle_blobs.go:132 occurred_at 秒级 vs :147 collected_at 纳秒级', () => {
+  it('occurred_at 秒级 vs :147 collected_at 纳秒级', () => {
     const r = unwrapBlobTop(blobTopFixture())
     expect(r.rows[0]!.occurred_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/)
     expect(r.collected_at).toMatch(/\.\d+Z$/)

@@ -88,15 +88,13 @@ else
 fi
 
 if [ -z "$TEST_USERNAME" ]; then
-    warn "TEST_USERNAME 未设置，将使用默认值 'admin'"
-    export TEST_USERNAME=admin
+    fail "TEST_USERNAME 未设置，请指定隔离测试租户账号"
 else
     pass "TEST_USERNAME: $TEST_USERNAME"
 fi
 
 if [ -z "$TEST_PASSWORD" ]; then
-    warn "TEST_PASSWORD 未设置"
-    echo "   请设置: export TEST_PASSWORD=your_password"
+    fail "TEST_PASSWORD 未设置，请指定隔离测试账号的密码"
 else
     pass "TEST_PASSWORD: ******** (已设置)"
 fi

@@ -26,7 +26,6 @@ import { req, type RequestOptions } from './client'
  *    无条件的**（index 是 4 个），其余全部由 `*float64` / `*int` 指针的 nil 分支决定
  *    要不要写进去。⇒ 「键不存在」= 该指标无数据，**不是 0**。
  * 2. **l1 的 splat 合并**：`analytics/decision` 把 `auto_decision` 这个 JSON blob
- *    **逐键展开进 l1**（analytics.go:833-839），且展开发生在 `task_type`/`profile`/
  *    `confidence` 赋值**之后** ⇒ blob 里的同名键会**覆盖**数据库列读出来的值。
  *    客户端不能假设 `l1.task_type` 来自 DB。
  */
@@ -503,13 +502,11 @@ export function autoRouteAccuracyAveragesMayBeZeroPlaceholders(r: AutoRouteAccur
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * F. GET /api/admin/auto-route/analytics/decision/{request_id}（superAdmin，analytics.go:737）
  * ═════════════════════════════════════════════════════════════════════════ */
 
 /**
  * ★★★★ **l1 会被 auto_decision 的 JSON blob 逐键覆盖。**
  *
- * analytics.go:830-840 的顺序是：
  *   1. `l1 := {task_type, profile}`（来自 DB 列，经 `nullStringOrEmpty`）
  *   2. `if confidence != nil { l1["confidence"] = ... }`
  *   3. `json.Unmarshal(auto_decision)` 后 **`for k, v := range parsed { l1[k] = v }`**
@@ -526,7 +523,6 @@ export interface AutoRouteDecisionL1 {
   [k: string]: unknown
 }
 
-/** l2 是**条件键**：只在 L2 查询命中时出现（admin/analytics.go:889-916）。 */
 export interface AutoRouteDecisionL2 {
   ts: string
   success: boolean
@@ -609,7 +605,6 @@ export function unwrapAutoRouteDecision(resp: unknown): AutoRouteDecisionRespons
 /**
  * ★★★ **l2 缺失有三种完全不同的原因，响应里区分不了**：
  *   1. 后端根本没查 —— `l2Lookup` 只在 `len(uuidVariants(reqID)) == 2` 时为真
- *      （analytics.go:854-859）。hex32 / 探测 id 生成不出 dashed 变体 ⇒ 不查。
  *   2. 查了但没有决策日志（`pgx.ErrNoRows`）⇒ 仍不写 l2（:917-919）。
  *   3. L2 查询真出错 ⇒ **500**（:919-922），不会走到这里。
  * ⇒ UI 只能说「没有 L2 记录」，**不能说「查询失败」**（那是 500，走错误分支）。
@@ -621,7 +616,6 @@ export function autoRouteDecisionHasL2(r: AutoRouteDecisionResponse): boolean {
 /**
  * ★★★ 这个 id **形态上有没有可能**带出 l2。
  *
- * 逐字照抄后端 `uuidVariants`（analytics.go:1147-1166）的判定：
  * 去掉连字符后**长度必须恰为 32** 且**全为 hex**，才产出 `{id, dashed}` 两个变体
  * ⇒ `l2Lookup = true`。任何别的形态（探测 id `probe-xxx`、带前缀 id）
  * 都只返 1 个变体 ⇒ 后端**连查询都不发** ⇒ l2 必然缺失。
@@ -639,7 +633,6 @@ export function autoRouteDecisionCanHaveL2(requestId: string | null | undefined)
 
 /**
  * ★ `client_model` / `outbound_model` 的 `""` 可能是 **NULL 也可能是真空串**
- * （`nullStringOrEmpty`，analytics.go:823-824）。⇒ 「没填模型」不能只靠空串判断，
  * 必须结合 `outbound_model === ""` 一起看（两者都空才是真的没模型信息）。
  */
 export function autoRouteDecisionModelsBothEmpty(r: AutoRouteDecisionResponse): boolean {

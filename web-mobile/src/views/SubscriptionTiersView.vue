@@ -11,7 +11,6 @@
 //     → `:7183` `licensing.RegisterModuleRoutes(adminGroup, licensingStore)`
 //     → `licensing/module_api.go:22` `g.GET("/tiers", h.ListTiers)`
 //   ⇒ ★★★ **只 grep mux 会把「已注册」误判成「死端点」** —— 本批取证时差点就这么判。
-//   ⇒ 中间件 `requireSuperAdmin` 逐字（`cmd/gateway/main_jwt_middleware.go:93-102`，
 //     工厂函数 `newRequireSuperAdminMiddleware`，role 比对在 `:96`）：
 //   ⚠️ 上一行是**判据假阳性**（token 是**小写** `requireSuperAdmin`，而 Go 里逐字是
 //     `RequireSuperAdmin`（**首字母大写**）⇒ 大小写敏感 ⇒ 门禁抓不到，

@@ -170,7 +170,6 @@ describe('waterfall URL 构造', () => {
     expect(url).toContain('model=gpt-4o')
   })
 
-  // 后端注释宣称 max 200 但实现无 clamp（cmd/gateway/main_dispatch.go:124-134 `handleDispatchWaterfall`）⇒ 前端自己封顶
   it('limit 由前端封到 200，不依赖后端那个不存在的 clamp', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ requests: [], enabled: true, wired: true }))
     await fetchWaterfall({ limit: 100000 })

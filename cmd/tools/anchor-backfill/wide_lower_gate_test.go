@@ -107,7 +107,20 @@ func TestLowerAnchorIsIdempotent(t *testing.T) {
 		t.Fatalf("CollectLowerCandidates: %v", err)
 	}
 	if len(cands) == 0 {
-		t.Skip("★ 候选集为空 ⇒ ★ 本门跳过（★ 而不是【恒绿假通过】★）")
+		// ★ ★★ **★★★ 而【L319 轮实测：★ 这里【原来是 t.Skip】★★★ ★★★：
+		//
+		// ★ ★★ **★ 而【Skip 是【假绿】的一种】**：★ 而【候选集为空有【两种可能】：★ ① 【仓里补完了】
+		// ★   （★ 正常 ★）／★ ② 【追加函数的幂等防线坏了】、★ 而【候选集【恰好也空】】（★ 故障 ★）★★ ★
+		// ⇒ ★ ⇒ **⇒ 而【Skip 会【把 ② 一起放过】】** ⇒ ★ ⇒ **⇒ 而【L319 轮实测：★ R7 的 `Contains`
+		// ★   那道幂等检查【曾被误删】、★ 而【门【照样绿】】⇒ ★ ⇒ **⇒ 那个假绿【就是从这儿漏出去的】】** ★★ ★
+		//
+		// ★ ★★ **★★★ 而【所以【必须【造合成夹具】、★ 让幂等【真被跑一遍】】★★★ ★★★：
+		// ⇒ ★ ⇒ **⇒ 而【那【与仓的状态无关】⇒ ★ ⇒ 永远可验】** ★★ ★
+		t.Logf("★ 候选集为空 ⇒ ★ 【仓里没有可补的了】⇒ ★ 而【幂等性【仍要验】、★ 改用【合成夹具】★")
+		cands = l319LowerFixtureCandidates(t, root, repo)
+		if len(cands) == 0 {
+			t.Fatalf("★ 连【合成夹具】都造不出来 ⇒ ★ 本门无法验幂等")
+		}
 	}
 
 	tmp, err := os.MkdirTemp("", "l317-lower-idem-")
@@ -178,6 +191,57 @@ func TestLowerRouteIsActuallyReachable(t *testing.T) {
 		}
 	}
 	t.Logf("★ R7 路线【真的可路由】：★ 路由分支 ＋ 实现 ＋ 候选集 ＋ 符号抽取 ★ 四处齐全 ✔")
+}
+
+// l319LowerFixtureCandidates 造一条**合成候选**（★ 用来在【候选集为空】时【也能验幂等】★）。
+//
+// ★ ★★ **★★★ 而【为什么【必须造】】★★★ ★★★：
+//
+// ★ ★★ **★ 而【幂等性是【追加函数】的性质、★ 而【追加函数【不依赖候选从哪来】】** ⇒ ★ ⇒
+// **⇒ 而【所以【只要有一条候选】、★ 就能验幂等】** ⇒ ★ ⇒ **⇒ 而【那条候选【指向真实的 Go 文件】、★
+// ★   而【引用那部分可以是真的】** ⇒ ★ ⇒ **⇒ 所以【最好造一条【完全真实的】候选】** ★★ ★
+func l319LowerFixtureCandidates(t *testing.T, root string, repo *lineanchorguard.Repo) []LowerCandidate {
+	t.Helper()
+	findings, err := repo.Scan()
+	if err != nil {
+		return nil
+	}
+	for _, f := range findings {
+		if f.Target == "" {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f.Target)))
+		if err != nil {
+			continue
+		}
+		lines := strings.Split(string(b), "\n")
+		for ln, line := range lines {
+			for _, id := range lowerIdentRe.FindAllString(line, -1) {
+				if len(id) < uniqueMinSymbolLen || wideGoKeywords[id] {
+					continue
+				}
+				if !repo.IsGoSymbol(lineanchorguard.Token{Kind: lineanchorguard.TokenIdent, Value: id}) {
+					continue
+				}
+				// ★ 造一条【最小的前端文件】：★ 一行裸词 ＋ 一处真引用 ★
+				rel := filepath.Join("web-mobile/src", "__l319_synth_lower__.ts")
+				p := filepath.Join(root, rel)
+				content := "// " + id + " 见 some/file.go:1 " + id + "\n"
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					return nil
+				}
+				if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+					return nil
+				}
+				t.Cleanup(func() { os.Remove(p) })
+				return []LowerCandidate{{
+					File: "__l319_synth_lower__.ts", Line: 1, Raw: "some/file.go:1",
+					Target: f.Target, From: ln + 1, To: ln + 1, Symbol: id,
+				}}
+			}
+		}
+	}
+	return nil
 }
 
 // mustReadL317 读一个仓内相对路径的文件。

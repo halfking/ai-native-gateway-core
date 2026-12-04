@@ -12,7 +12,6 @@ import { req, type RequestOptions } from './client'
  *     `requiresRole: 'super_admin'`，并同步 `AppDrawer.spec.ts` 白名单。
  *   ⇒ ★ 前缀**带尾斜杠** ⇒ 请求 `/api/admin/report-rollup`（无尾斜杠）不匹配
  *     （Go 1.22+ ServeMux 会 301 到带尾斜杠的版本，**但客户端必须自己拼对**）。
- * - **分发**：`admin/report_rollup.go:94-118` 的 `strings.HasSuffix` switch
  *   ⇒ `summary` / `export` / `dimensions` / `run`（POST，**不碰**）/ 404。
  * - **实现**：`admin/report_rollup.go`；类型在 `domains/reportrollup/`。
  * - ★ `export` 是 **xlsx 二进制**（`Content-Type: …spreadsheetml.sheet`）⇒
@@ -138,13 +137,11 @@ import { req, type RequestOptions } from './client'
  *        `time.ParseInLocation("2006-01-02", …)` 解析）⇒ 一进一出**两种形状**。
  *
  * (15) ★★★ `DimensionOption.Name` 是 **omitempty** 且 `fill()` 回查不到就**留空**。
- *      `dimensions.go:21-26` + `report_rollup.go:367-377 `fillReportDimensionNames``：
  *      `strconv.ParseInt(list[i].Key, 10, 64)` 回查名字表，**查不到就 `continue`（留空）**。
  *      ⇒ ★★★ `Name` 键**可能缺失**（键缺，而不是空串）。
  *      ⇒ ★ 而且候选**键统一成字符串**（`Key` 是 `string`，即使 provider/credential/apikey 是数值 id）
  *        ⇒ 「Key 是数字」这件事**在 JSON 里看不出来**，只能靠 `Name` 有没有来间接猜。
  *      ⇒ ★★★★ 更要紧的是：**`fill()` 只回填了 `providers` / `credentials` / `api_keys`**
- *        （`report_rollup.go:378-380` 三行 ★ 现行 `fillReportDimensionNames` 里的
  *        `fill` 闭包），`models` / `tenants` / `persons`
  *        **连 `names` 都没有传进去** ⇒ ★ 那三个维度的 `name` **恒缺**。
  *      ⇒ ⇒ 客户端不能把「`name` 缺失」一律解释成「回查失败」：

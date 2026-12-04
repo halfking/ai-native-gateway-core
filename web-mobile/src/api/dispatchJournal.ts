@@ -32,8 +32,6 @@ import { req, type RequestOptions } from './client'
  *     - `:65` 非特权调用方跨租户
  *     - `:77` 快照不存在（`ErrJournalNotFound`）
  *     - `:84` 快照里的 `TenantID`/`RequestID` 与路径段不符
- *     - `journal_consumer.go:99` 三字段任一为空（认证/目标/请求 id）
- *     - `journal_consumer.go:102` 非特权跨租户（第二道闸，与 `:65` 重复）
  *     ⇒ ★★★ 客户端**不能**用 404 判「快照不存在」，也**不能**用 404 判权限。
  *
  * (2) ★★★★★ **中间件不做角色校验** —— `AdminMiddleware`（`admin/auth.go:76-130`）
@@ -56,7 +54,6 @@ import { req, type RequestOptions } from './client'
  *     - 容量 10000，满了淘汰最久未用的 ⇒ 404
  *     - ★★ **`ConsumeSnapshot` 会 `moveToFrontLocked`（`:109`）⇒ 读操作有副作用**：
  *       读一次就把这条快照「续命」，客户端**不能**假设「读它不影响它能活多久」。
- *     ⇒ ★★ 而 `journal_consumer.go:16-17` 的注释自称「for testing and demonstration
  *       purposes / 生产实现应当用持久化存储」，**实际却接在生产路径上** ⇒ 注释与接线不符。
  *
  * (5) ★★★★★ **截断是**两段式**的，而只有第二段被报告**：
@@ -73,7 +70,6 @@ import { req, type RequestOptions } from './client'
  *
  * (7) ★★★★ **末尾条目恒为终态** —— `emitJournalSnapshot` 只在 `complete()`
  *     的终态路径被调（`domains/dispatch/pipeline.go:1784`），而终态条目由 `complete()` 写、
- *     「no journal entry follows a terminal one」（`notice.go:63-64`）
  *     ⇒ ⇒ 客户端**可自验**：最后一条 `action ∈ {completed, failed, canceled}`。
  *     ★ 而截断从**头部**丢，终态条目恒在最末 ⇒ 截断不影响这条不变量。
  *
@@ -124,7 +120,6 @@ import { req, type RequestOptions } from './client'
  *      ⇒ 与批 88（405 在 503 之前）一致。
  *
  * ★★ **本模块刻意不做的事**：
- *   - **不硬拒未知的 `action`**：后端 `NextActionKind`（`notice.go:55-68`）可能新增取值，
  *     解包期硬拒会让客户端在网关升级后直接崩 ⇒ 只校验 `action` 是字符串，
  *     取值集合以常量 + 注释承担。
  *   - **不提供「快照是否完整」判据**：后端自己都保证不了（见 (5)）。
@@ -143,7 +138,6 @@ export const DISPATCH_JOURNAL_NOT_FOUND_MESSAGE = 'not found'
 /** 中间件层的 401 文案（走的是 `detail` 形状，不是 `message`，见 (3)）。 */
 export const DISPATCH_JOURNAL_UNAUTHORIZED_MESSAGE = 'authentication required'
 
-/** `domains/dispatch/notice.go:57-67` 的九个动作取值。★ 后端可新增，故解包期**不硬拒**未知取值。 */
 export const DISPATCH_JOURNAL_ACTIONS = [
   'retry_same_cred',
   'switch_cred',

@@ -32,10 +32,8 @@ import { req, type RequestOptions } from './client'
  *      ⇒ **「降级 + 空序列」与「成功 + 零用量」的区分只能靠 `degraded` 那一个键**。
  *
  * (3) ★★★★★ **`days` 的 clamp 是 90，不是 366；且 days=7 不是完整 7 天。**
- *      本族时间窗走 `boardTimeRangeFromRequest`（`admin/board_time_range.go:17-38`），
  *      `start`/`end` 都缺省时用的是 `boardDays(r)`（`dashboard_board.go:204-213`）：
  *      默认 1，clamp **[1,90]**。⇒ 第七十批 usageEnhanced 的 366 在本族**不适用**。
- *      起点 `boardPresetTimeRange`（`board_time_range.go:120`）是
  *      `todayStart.Add(-(days-1)*24h)` ⇒ **减 days-1 天** ⇒ days=7 起点是**六天前**零点。
  *      ⚠️ 对照 `resolveUsageTimeRange` 的 days 分支减的是 `days` 天（`admin/usage.go:1447`）
  *        —— **两套 days 语义差一天**。不过本族那条分支**不可达**
@@ -53,7 +51,6 @@ import { req, type RequestOptions } from './client'
  *      对照 days 预设路径的 `End = now`（带时分秒）⇒ **两条路径 `end` 形态不同**。
  *
  * (5) ★★★★ **分桶两套规则，同一个实际跨度可能是两个档位。**
- *      `trendBucketMinutes`（`board_time_range.go:47-67`）：
  *      - 预设档（`Custom=false`，按 `Days`）：`<=1` → 5；`<=7` → 15；否则 60
  *      - 自定义档（`Custom=true`，按实际 `span`）：`<=48h` → 5；`<=14d` → 15；否则 60
  *      ⇒ `start`/`end` 恰好 24 小时跨度 ⇒ span=24h ≤ 48h ⇒ **5 分钟**；
@@ -143,30 +140,22 @@ export const TREND_OTHERS_KEY = '__others__'
 /** admin/usage_trend_series.go:52 `usageTrendModelExpr` 的兜底常量。 */
 export const TREND_UNKNOWN_MODEL = '__unknown__'
 
-/** admin/usage_enhanced.go:466 同一套 `YYYY-MM` 无关；本族用 `admin/usage.go:1452` 的 `YYYY-MM-DD`。 */
 export const TREND_DATE_FORMAT = 'YYYY-MM-DD'
 
 /* ── 分桶档位 ────────────────────────────────────────────────────────────── */
 
-/** admin/board_time_range.go:60-66 预设档（按 `Days`）的五分钟档。 */
 export const TREND_BUCKET_5M = 5
-/** admin/board_time_range.go:62 预设档的十五分钟档。 */
 export const TREND_BUCKET_15M = 15
-/** admin/board_time_range.go:64 预设档的六十分钟档。 */
 export const TREND_BUCKET_60M = 60
 
-/** `sqlTrendBucket`（`board_time_range.go:70`）的判据：`minutes >= 60` 走 `date_trunc('hour')`。 */
 export const TREND_BUCKET_HOUR_THRESHOLD = 60
-/** admin/board_time_range.go:51 自定义档 `span <= 48*time.Hour` 的边界（毫秒）。 */
 export const TREND_SPAN_48H_MS = 48 * 60 * 60 * 1000
-/** admin/board_time_range.go:53 自定义档 `span <= 14*24*time.Hour` 的边界（毫秒）。 */
 export const TREND_SPAN_14D_MS = 14 * 24 * 60 * 60 * 1000
 
 /** 一天的毫秒数（`24*time.Hour`）。 */
 export const TREND_DAY_MS = 24 * 60 * 60 * 1000
 
 /**
- * admin/board_time_range.go:59-66 —— **预设档**：按解析出来的 `Days` 选桶。
  * `days` 缺省 1 ⇒ 5 分钟桶。
  */
 export function trendBucketMinutesForDays(days?: number): number {
@@ -177,7 +166,6 @@ export function trendBucketMinutesForDays(days?: number): number {
 }
 
 /**
- * admin/board_time_range.go:48-57 `trendBucketMinutes` —— **自定义档**：按 `End - Start` 的**实际跨度**选桶。
  *
  * ★★ 与 `trendBucketMinutesForDays` 是**两套规则**（一个按 days、一个按 span）
  *   ⇒ 同一个实际跨度可能落在不同档位：`start`/`end` 恰好 24 小时 ⇒ 5 分钟；
@@ -203,13 +191,11 @@ export function trendDaysEffective(days?: number): number {
 }
 
 /**
- * `boardPresetTimeRange`（`board_time_range.go:114-125`）的**起点**公式：
  * `todayStartUTC.Add(-(days-1) * 24h)`。
  *
  * ★★ 是 **`days-1` 天**，不是 `days` 天 ⇒ days=7 的起点是**六天前**的 UTC 零点，
  *   `End = now` ⇒ 窗口不足 7×24h（只有 6 天整 + 今天已过部分）。
  * @param todayStartUtc 今天 UTC 零点（★ 前端口径；★ 服务端对应 `boardPresetTimeRange`，
- *   `board_time_range.go:118`；★★ 2026-11-20 起服务端日切已改用系统时区零点，★ 与本参数不再等价 ★★）
  */
 export function trendPresetStartUtc(days: number, todayStartUtc: Date): Date {
   const d = trendDaysEffective(days)
@@ -732,7 +718,6 @@ export function trendHintDisagrees(r: { hint?: string }, view: string | null): b
 
 /**
  * ★★ `end` 是**次日零点**时说明走的是自定义区间（`admin/usage.go:1469`）；
- *   预设路径的 `End = now`（`board_time_range.go:121`）带时分秒。
  * ⇒ 可用来判断后端到底按哪条路径解析的，**不能**当成结束日显示。
  */
 export function trendEndIsNextMidnight(endIso: string): boolean {
@@ -800,7 +785,6 @@ function requireArray(v: unknown, where: string): unknown[] {
 }
 
 /**
- * ★ 只认 `trendBucketMinutes` 真能返回的三个值（`board_time_range.go:47-67`）：
  *   5 / 15 / 60。别的值说明前后端口径漂了。
  *   ⇒ 桌面 `UsageTrendExplorer.vue:167` 的 `resp.bucket_minutes || 60` 兜底
  *     **在本客户端不抄**：后端恒发 int，兜底恒不生效，且 60 不是唯一合法值。

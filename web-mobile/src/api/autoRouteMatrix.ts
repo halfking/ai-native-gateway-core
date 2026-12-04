@@ -39,14 +39,12 @@ import { req, type RequestOptions } from './client'
 //       就只在某些时候标注。见 `P95_IS_ALWAYS_APPROXIMATE`。
 //
 // (3) ★ **`__specified__` 是合成键，不是真实任务类型。**
-//     analytics.go:36 `const SpecifiedModelTaskKey = "__specified__"`：
 //     显式指定模型（网关没改写 body）的请求，任务类型为空时用这个占位。
 //     直接渲染 `__specified__` 会让运维以为有个叫这个名字的任务类型。
 //     ⇒ 客户端要把它映射成可读文案。见 `taskLabel`。
 //
 // (4) **matrix 的 `row` 与 `cols` 语义与直觉相反。**
 //     2026-06-22 做过轴向交换：**行 = 模型，列 = 任务**。
-//     端点注释写得很明确（admin/analytics.go:271-275），但「matrix」这个词
 //     会让人默认行是任务。⇒ 变量名与 UI 文案都要钉死这个方向。
 //
 // (5) 本模块**不引入降级字面值**。matrix/flow 的 meta 里没有
@@ -95,7 +93,6 @@ export function fetchRouteMatrix(params: MatrixParams = {}, options?: RequestOpt
   const qs = new URLSearchParams()
   // ★ 运行时也要拦：TypeScript 的 const 断言**编译后不存在**，
   //   `as any` 就能塞进 `metric: 'latency'`。而后端对非法 metric 是 400
-  //   （analytics.go:114-117）且**不做** ToLower。
   //   ⇒ 词表外的值不发，退回后端默认（count / task_type）。
   //   这不是防御性编程的口癖，是这里唯一能挡住 400 的地方。
   if (params.window && ANALYTICS_WINDOWS.includes(params.window)) qs.set('window', params.window)
@@ -166,14 +163,12 @@ export function formatMatrixValue(metric: string | null | undefined, v: number |
 
 // ── __specified__ 合成键 ───────────────────────────────────────────────────
 
-/** analytics.go:36。显式指定模型的请求，任务类型为空时的占位键。 */
 export const SPECIFIED_MODEL_TASK_KEY = '__specified__'
 
 /**
  * 合成键 → 可读标签。
  *
  * ★ 直接渲染 `__specified__` 会让运维以为有个叫这个名字的真实任务类型
- *   （analytics.go:140 的 colExpr 会把它当成一列产出）。
  *   而它其实表示「请求显式指定了模型，网关没做任务分类」。
  *
  * @param raw 后端给的 col key
@@ -221,7 +216,6 @@ export interface FlowParams {
 
 export function fetchRouteFlow(params: FlowParams = {}, options?: RequestOptions): Promise<FlowResponse> {
   const qs = new URLSearchParams()
-  // ★ 同 fetchRouteMatrix：窗口也是 400（admin/analytics.go:62-71），
   //   词表外一律不发，退回后端默认 7d。
   if (params.window && ANALYTICS_WINDOWS.includes(params.window)) qs.set('window', params.window)
   const s = qs.toString()

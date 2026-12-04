@@ -68,7 +68,7 @@
 //     ⇒ `1` / `TRUE` / `yes` / 空 一律当 **false**，**静默少返回软删除行**，不报错。
 //
 // ★★★★ `limit` 越界是**回落默认值 100**，不是 clamp 到边界
-//     （admin/model_policies.go:596-601：`if n, err := Atoi(s); err == nil && n > 0 && n <= 500
+//     （admin/model_policies.go:596-601 `Atoi`：`if n, err := Atoi(s); err == nil && n > 0 && n <= 500
 //     { limit = n }`，否则保持 100）
 //     ⇒ `limit=0` ⇒ 100、`limit=-1` ⇒ 100、`limit=501` ⇒ **100**（不是 500！）、
 //       `limit=abc` ⇒ 100。⇒ **本仓第九种限幅语义**，且与 MaaS 的

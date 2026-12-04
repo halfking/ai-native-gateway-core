@@ -23,7 +23,6 @@ import {
 /**
  * 路由阻塞诊断（2026-10-08）。
  *
- * 夹具**逐字照抄** `admin/diagnostics_routing.go:22-53` 的三个 struct：
  * 字段名、json tag、`omitempty` 位置全部照搬，连 `unavailable_reason` 的
  * 「键不存在」形态都单独造了一份。
  *

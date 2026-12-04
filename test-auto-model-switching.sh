@@ -13,6 +13,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
+source "$SCRIPT_DIR/scripts/lib/gocache.sh"
+gocache_use test-auto-model-switching
 
 echo "=========================================="
 echo "Auto 模型切换端到端验证测试"
@@ -68,7 +70,7 @@ echo ""
 
 # 测试步骤 3: 运行单元测试
 echo "步骤 3:运行单元测试"
-if go test -run TestUpstreamRequestSideKind ./domains/streaming/executors/ -v 2>&1 | tee /tmp/test-output.txt | grep -q "PASS";then
+if go test -run TestUpstreamRequestSideKind ./domains/streaming/executors/ -v 2>&1 | tee /tmp/test-output.txt | grep "PASS" >/dev/null; then
     pass "单元测试通过"
 else
    fail "单元测试失败"
@@ -79,7 +81,7 @@ echo ""
 
 # 测试步骤 4: 验证完整的测试套件
 echo "步骤 4:运行完整的 executor 测试套件"
-if go test ./domains/streaming/executors/ -timeout 30s 2>&1 | tee /tmp/full-test-output.txt | grep -q "PASS"; then
+if go test ./domains/streaming/executors/ -timeout 30s 2>&1 | tee /tmp/full-test-output.txt | grep "PASS" >/dev/null; then
     pass "完整测试套件通过"
    grep "ok.*domains/streaming/executors" /tmp/full-test-output.txt || true
 else
@@ -92,7 +94,7 @@ echo ""
 # 测试步骤 5: 代码审查 - 验证错误传递路径
 echo "步骤 5: 验证错误传递路径"
 echo "  5.1 检查 Executor 层"
-if grep -A 5 "KindModelNotFound.*KindModelDeprecated" domains/streaming/executors/executor_dispatch.go | grep -q "return ue.Kind";then
+if grep -A 5 "KindModelNotFound.*KindModelDeprecated" domains/streaming/executors/executor_dispatch.go | grep "return ue.Kind" >/dev/null; then
    pass "Executor 层正确返回 model_not_found kind"
 else
    fail "Executor 层未正确返回 kind"
@@ -100,7 +102,7 @@ else
 fi
 
 echo "  5.2 检查 Handler 层"
-if grep -B2 -A 2 "KindModelNotFound" domains/streaming/handler.go | grep -q "return true"; then
+if grep -B2 -A 2 "KindModelNotFound" domains/streaming/handler.go | grep "return true" >/dev/null; then
     pass "Handler 层识别 model_not_found 为可重试"
 else
     fail "Handler 层未正确识别 model_not_found"
@@ -118,7 +120,7 @@ echo ""
 
 # 测试步骤 6: 检查配置默认值
 echo "步骤 6: 验证 allow_model_change 配置"
-if grep -B 5 -A 5 "allow_model_change" domains/dispatch/gate.go | grep -q "true\|enabled"; then
+if grep -B 5 -A 5 "allow_model_change" domains/dispatch/gate.go | grep "true\|enabled" >/dev/null; then
    pass "allow_model_change 配置存在"
 else
     warn "无法确认 allow_model_change 默认值（可能需要运行时验证）"
@@ -128,7 +130,7 @@ echo ""
 # 测试步骤 7: Git 提交验证
 echo "步骤 7: 验证 Git 提交状态"
 LATEST_COMMIT=$(git log --oneline -1)
-if echo "$LATEST_COMMIT" | grep -q "0bd3ac2b91"; then
+if echo "$LATEST_COMMIT" | grep "0bd3ac2b91" >/dev/null; then
     pass "修复提交已在本地: $LATEST_COMMIT"
 else
     warn "本地提交可能不同: $LATEST_COMMIT"

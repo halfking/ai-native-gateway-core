@@ -12,10 +12,7 @@ import (
 // 门：① ensure 函数存在且接线在 applyMigrationsOnce；② DDL 与迁移文件同形
 //（表名/约束/部分索引）；③ 幂等（IF NOT EXISTS）；④ stamp schema_migrations 832。
 func TestMigration832EnsureWiredAndMirrorsFile(t *testing.T) {
-	text, err := os.ReadFile("db.go")
-	if err != nil {
-		t.Fatal(err)
-	}
+	text := readDBSources(t)
 
 	const wiring = "db.ensureModelBaselineObservationHealth(migCtx)"
 	if !strings.Contains(string(text), wiring) {

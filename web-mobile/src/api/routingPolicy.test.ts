@@ -15,7 +15,6 @@ function ok(payload: unknown): void {
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 /**
- * `row_to_json(rp)` 的产物（`routing.go:2527`）。
  * 七个 NOT NULL 列给实值，十四个可空列**给 null**（row_to_json 对可空列输出 null）。
  */
 function policyRow(over: Record<string, unknown> = {}): Record<string, unknown> {
@@ -84,7 +83,6 @@ function scoringWeights(
   }
 }
 
-/** `featuredModel`（`admin/routing.go:4075-4080`）。 */
 function featuredModel(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     name: 'gpt-4o',
@@ -100,7 +98,7 @@ function featuredModel(over: Record<string, unknown> = {}): Record<string, unkno
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 describe('常量对齐后端字面量', () => {
-  it('note 逐字对齐 routing.go:3912', () => {
+  it('note 逐字对齐 ', () => {
     expect(api.SCORING_WEIGHTS_DISPLAY_ONLY_NOTE).toBe(
       'these weights only affect /api/routing/resolve and /api/routing/score-details previews, not live routing',
     )

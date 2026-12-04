@@ -6,7 +6,7 @@
 
 set -euo pipefail
 
-WORK_DIR="/Users/xutaohuang/workspace/ai-native-tools/llm-gateway/llm-gateway-go-cursor"
+WORK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BINARY="/tmp/llm-gateway-verified"
 CONFIG="/tmp/gateway-test-config.yaml"
 LOG="/tmp/gateway-test.log"
@@ -35,6 +35,8 @@ echo "【阶段 1】代码验证"
 echo ""
 
 cd "$WORK_DIR"
+source "$WORK_DIR/scripts/lib/gocache.sh"
+gocache_use verify-auto-model-switching
 
 # 检查修复代码
 if grep -q "KindModelNotFound.*KindModelDeprecated" domains/streaming/executors/executor_dispatch.go; then
@@ -53,7 +55,7 @@ fi
 
 # 单元测试
 info "运行单元测试..."
-if go test ./domains/streaming/executors/ -timeout 30s -v 2>&1 | grep -q "^ok"; then
+if go test ./domains/streaming/executors/ -timeout 30s -v 2>&1 | grep "^ok" >/dev/null; then
     pass "单元测试通过"
 else
     fail "单元测试失败"
@@ -170,7 +172,7 @@ RESPONSE=$(curl -s -X POST \
 echo ""
 
 # 检查响应
-if echo "$RESPONSE" | grep -q '"error"'; then
+if echo "$RESPONSE" | grep '"error"' >/dev/null; then
     warn "响应包含错误字段"
     echo "$RESPONSE" | head -20
 else

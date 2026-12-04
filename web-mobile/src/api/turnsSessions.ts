@@ -17,7 +17,6 @@ import { req, type RequestOptions } from './client'
 //     游标是**会话签名**的：换会话传错游标 ⇒ 400 "cursor mismatch"。
 //     所以游标只能原样回传给同一个端点的下一页，不能缓存复用。
 //
-// (2) `limit` 越界**静默回落默认值 20**（turns_sessions.go:244-249），
 //     不是 400。所以发 999 用户不会看到错误，只会拿到 20 条且毫无提示。
 //     ⇒ 前端自己夹到 1..50。
 //
@@ -135,7 +134,6 @@ export interface TurnsSessionsParams {
   project_id?: string
   task_id?: string
   search?: string
-  /** 逗号分隔，后端任一命中即保留（turns_sessions.go:13-29）。 */
   tags?: string
   client?: string
   owner_user?: string

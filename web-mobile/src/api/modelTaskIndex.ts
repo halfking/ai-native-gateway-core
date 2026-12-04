@@ -23,7 +23,6 @@ import { taskLabel } from './autoRouteMatrix'
 //
 // (2) ★★ **只返回最新一个 5 分钟桶。**
 //     handler 先 `SELECT MAX(bucket) FROM model_task_index`，
-//     再 `WHERE mti.bucket = $1`（admin/analytics.go:621-660）。
 //     ⇒ 这**不是**趋势图，也不是窗口聚合；
 //       桶窗口是 `rl.ts >= NOW() - 5min AND rl.ts < $1`（滚动 5 分钟），
 //       而刷新器每 5 分钟跑一次 ⇒ 数据可能**滞后约 5~10 分钟**。
@@ -45,7 +44,6 @@ import { taskLabel } from './autoRouteMatrix'
 
 // (4) ★★★ **`items` 的键是**条件写入**的，响应是稀疏对象。**
 //     handler 用 `map[string]interface{}` 逐个 `if x != nil { entry[...] = ... }`
-//     （admin/analytics.go:684-722）。而表里：
 //       · `canonical_id  integer NOT NULL`    ⇒ 该键恒存在
 //       · `sample_count integer NOT NULL`    ⇒ 该键恒存在（且 COUNT(*) ⇒ ≥1）
 //       · `canonical_name` 来自 LEFT JOIN models_canonical ⇒ **匹配不到就没有这个键**
@@ -66,7 +64,6 @@ import { taskLabel } from './autoRouteMatrix'
 // (6) ★★ **空表是一个独立状态，不是「没有数据」。**
 //     `SELECT MAX(bucket)` 为 NULL 时返回
 //     `{ bucket: null, items: [], warning: "model_task_index is empty; awaiting first bg worker refresh" }`
-//     （admin/analytics.go:643-649）。
 //     ⇒ 这说明**后台刷新器还没首刷**，不是「这段时间没有自动路由流量」。
 //     ⇒ 必须独立渲染，不能落进空态。见 `isAwaitingFirstRefresh`。
 
@@ -124,7 +121,6 @@ export function fetchModelTaskIndex(
   options?: RequestOptions,
 ): Promise<ModelTaskIndexResponse> {
   const qs = new URLSearchParams()
-  // ★ 后端**不** ToLower（admin/analytics.go:627 只有 TrimSpace），
   //   SQL 是 `= $1` 大小写敏感 ⇒ 擅自改小写会让本来能命中的查询落空。
   const tt = (params.taskType ?? '').trim()
   if (tt !== '') qs.set('task_type', tt)

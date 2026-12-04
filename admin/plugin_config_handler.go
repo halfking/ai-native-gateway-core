@@ -244,8 +244,7 @@ func (h *PluginConfigHandler) UpdatePluginConfig(w http.ResponseWriter, r *http.
 
 	// Persist to database (plugin_config table) — the single source of truth
 	if err := h.savePluginConfig(r.Context(), merged, mergedCasdoor); err != nil {
-		slog.Error("failed to save plugin config", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to save configuration")
+		writeInternalWriteErr(w, "failed to save configuration", err)
 		return
 	}
 
@@ -257,10 +256,7 @@ func (h *PluginConfigHandler) UpdatePluginConfig(w http.ResponseWriter, r *http.
 		// 成功后原子换 registry 的 Casdoor 子配置 + provider 选择。
 		if h.rebuildCasdoor != nil {
 			if err := h.rebuildCasdoor(mergedCasdoor); err != nil {
-				slog.Error("casdoor provider rebuild failed after param update", "error", err)
-				writeError(w, http.StatusInternalServerError, fmt.Sprintf(
-					"parameters saved but casdoor provider rebuild failed: %v; "+
-						"selection unchanged, restart will converge (table > env)", err))
+				writeInternalWriteErr(w, "parameters saved but Casdoor provider rebuild failed. Selection unchanged. Restart required to apply", err)
 				return
 			}
 		} else if casdoorSecretChanged || casdoorParamsDiffer(current.Casdoor, mergedCasdoor) {

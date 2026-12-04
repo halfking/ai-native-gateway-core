@@ -5,7 +5,6 @@ import { req, type RequestOptions } from './client'
 //   GET /api/admin/probe/queue-snapshot   队列快照（unified + legacy 双轨）
 //
 // 鉴权：两条都在 `RegisterProbeDashboardRoutes(mux, wrapAdmin)`
-// （admin/probe_dashboard.go:1900-1909 `RegisterProbeDashboardRoutes`，注册点 cmd/gateway/main.go:7590）
 // ⇒ **admin 档**，tenant_admin 可用，导航不设 requiresRole。
 // 与已上移的 /probe（queue-tasks + provider-latency）同一条线。
 //
@@ -15,7 +14,6 @@ import { req, type RequestOptions } from './client'
 //
 // (1) ★★★ `system-health` 的**顶层字段全是 legacy 的**。
 //     handler 把 `ProbeSystemHealth` marshal 之后**摊平到顶层**
-//     （probe_dashboard.go:958-972 的 `legacyPayload`），再挂上
 //     `unified` / `legacy` / `legacy_mode_safe`。
 //     ⇒ 顶层 `total_nodes` / `healthy_nodes` / `urgent_queue_size`
 //       **不是**新数据，是 `model_probe_state` 的遗留视图。
@@ -29,11 +27,9 @@ import { req, type RequestOptions } from './client'
 // (2) ★★★ `queue-snapshot` 的顶层 `queues` / `total` **也是 legacy 的**。
 //     handler 先查 `v_probe_queue_snapshot`（= `model_probe_state`）得到
 //     `queues`，再把它同时放进顶层和 `legacy` 键下
-//     （probe_dashboard.go:775-830）。新数据只在 `unified` 里。
 //     ★ 而这个 legacy 视图里躺着一批**历史积压**——handler 自己的注释写着
 //       「the 572-row historical backlog (AGENT C handoff 2026-08-18)
 //       lives in the legacy view and is unaffected by the active queue」
-//       （probe_dashboard.go:764-767）。
 //     ⇒ 拿 `resp.total` 当「当前探测队列积压」会显示 572，
 //       而实际活动队列可能只有个位数。**这是本文件存在的最大理由。**
 //
@@ -270,7 +266,6 @@ export function activeBacklogOf(unified: UnifiedProbeQueueStats | null | undefin
  *
  * ★★ 三项**分属两个不同的 unified 对象**，这是本文件第二个大坑：
  *   · `node_unclaimable` / `stale_leases` 只在 **queue-snapshot** 的 unified 上
- *     （`UnifiedProbeQueueStats`，probe_dashboard.go:202-231）
  *   · `queue_expired` 只在 **system-health** 的 unified 上
  *     （`UnifiedProbeSystemHealth`，:250-257）
  *   两个对象**都叫 `unified`**，字段集却不同 ——
