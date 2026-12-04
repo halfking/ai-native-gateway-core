@@ -1480,3 +1480,34 @@ func TestClassifyNoActiveLimitedQuota(t *testing.T) {
 		t.Fatalf("variant without 'limited' = %q, want quota_permanent", kind2)
 	}
 }
+
+// TestInvalidThinkingSignatureInBody（2026-12-04 211 Invalid signature 事故轮）：
+// thinking.signature 是上游池私有的加密校验 token，跨上游不可移植。ZCode 生产
+// 实证：同会话 provider 36→587→36 弹跳，第 17 条消息里 apiclaude 签的块被
+// vapeur 拒绝 400。识别该形态供 anthropic 腿剥离 thinking 自愈重试（而非按
+// client_bug 终态失败）。正则只认官方 "Invalid `signature` in `thinking`
+// block" 形态（含内层 JSON 转义变体），不吞 generic invalid_request。
+func TestInvalidThinkingSignatureInBody(t *testing.T) {
+	// 生产实测形态：Vapeur 包一层 provider_error，内层是 Anthropic 原生消息
+	//（转义后 \x60 反引号仍被保留）。
+	prodShape := "{\"message\":\"messages.17.content.0: Invalid `signature` in `thinking` block\"}"
+	wrapped := "{\"error\":{\"type\":\"provider_error\",\"message\":\"" + prodShape + "\"}}"
+	if !InvalidThinkingSignatureInBody([]byte(wrapped)) {
+		t.Fatalf("wrapped production shape must match (211 request c7bd88bb)")
+	}
+	if !InvalidThinkingSignatureInBody([]byte(`{"message":"messages.3.content.1: Invalid signature in thinking block"}`)) {
+		t.Fatalf("plain anthropic shape must match")
+	}
+	// 负控：相近但不同族的形态不得命中。
+	for _, neg := range []string{
+		`{"error":{"message":"Invalid request: thinking block missing signature"}}`,
+		`{"message":"signature invalid for tool_use"}`,
+		`{"message":"messages.17.content.0: invalid thinking.type enabled (2013)"}`,
+		`{"message":"invalid signature format"}`,
+		``,
+	} {
+		if InvalidThinkingSignatureInBody([]byte(neg)) {
+			t.Errorf("negative shape must NOT match: %s", neg)
+		}
+	}
+}

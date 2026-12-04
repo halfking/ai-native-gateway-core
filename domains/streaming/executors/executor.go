@@ -3999,6 +3999,38 @@ func (e *contextLengthHTTPError) Unwrap() error {
 	}
 }
 
+// thinkingSignatureHTTPError signals that the upstream rejected the echoed
+// history because a `thinking` block carries a signature it cannot verify
+// ("messages.N.content.M: Invalid `signature` in `thinking` block"). The
+// signature is issued and verified inside one upstream pool, so routing the
+// same session across providers makes the echoed history unacceptable to the
+// return provider — the failure belongs to the gateway's routing hop, not the
+// client. executeAnthropic uses this to strip thinking blocks client-side
+// (StripThinkingBlocksOnly: non-destructive, preserves tool pairing) and
+// retry once before bubbling the 4xx up.
+type thinkingSignatureHTTPError struct {
+	status  int
+	body    []byte
+	headers http.Header
+}
+
+func (e *thinkingSignatureHTTPError) Error() string {
+	return fmt.Sprintf("upstream %d invalid thinking signature", e.status)
+}
+
+func (e *thinkingSignatureHTTPError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return &upstreampkg.Error{
+		Kind:       errorsx.KindClientBug,
+		Body:       append([]byte(nil), e.body...),
+		StatusCode: e.status,
+		RetryAfter: upstreampkg.RetryAfterFromHeaders(e.headers),
+		Message:    e.Error(),
+	}
+}
+
 // anthropicProtocolFallbackError signals that the anthropic-messages leg was
 // rejected as "protocol/endpoint unsupported" by the upstream (A3 gate 2,
 // 2026-12-01). executeAnthropicOnce returns it after it has already recorded
