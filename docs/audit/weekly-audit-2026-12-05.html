@@ -106,7 +106,9 @@ tr:last-child td{border-bottom:none}
     本轮以「审计」为主、以「可安全落地」为筛选闸门。23 条失活未合并分支逐条做了
     <b>三层判定</b>，其中 <b>1 条证实为有害分支</b>（合并会拆掉现役人工审批门禁）；
     8 个 worktree 全量归属查清，<b>2 个失活 worktree 的未提交成果先保全再清理</b>；
-    docs 目录揪出 <b>14 份同夜自相矛盾的快照</b>，已归档并立唯一权威口径。
+    docs 目录揪出 <b>14 份同夜自相矛盾的快照</b>，已归档并立唯一权威口径；
+    按授权删掉 <b>2 条已证实无害且已合并</b>的原子分支；
+    复跑 docs 快照门时发现<b>门禁在我改动前就已红</b>，逐条分离归属后已修绿。
   </p>
 
   <div class="kpis">
@@ -114,6 +116,8 @@ tr:last-child td{border-bottom:none}
     <div class="kpi danger"><div class="n">1</div><div class="l">证实有害分支（禁止合并）</div></div>
     <div class="kpi"><div class="n">8</div><div class="l">worktree 归属与处置</div></div>
     <div class="kpi warn"><div class="n">14</div><div class="l">矛盾快照归档</div></div>
+    <div class="kpi"><div class="n">2</div><div class="l">已合并且无害 ⇒ 删除的分支</div></div>
+    <div class="kpi danger"><div class="n">3</div><div class="l">docs 快照门红点（基线分离后修绿）</div></div>
   </div>
 
   <!-- 一、结论与根因 -->
@@ -222,8 +226,11 @@ tr:last-child td{border-bottom:none}
         <div class="bench"><span class="bench-label">需 owner 决策</span><div class="bench-track"><div class="bench-fill d" style="width:16%"></div></div><span class="bench-val">2</span></div>
         <div class="bench"><span class="bench-label">可 FF（活跃中，未动）</span><div class="bench-track"><div class="bench-fill" style="width:16%"></div></div><span class="bench-val">1</span></div>
         <p style="font-size:12.5px;color:var(--muted);margin-top:10px">
-          <b>分支一条未删</b>——用户决策为「只删已证实无害且已合并的」，
-          本轮不存在此类分支（被删的候选都还需要保留作历史依据或含未合内容）。</p>
+          用户决策为「只删<b>已证实无害且已合并</b>的，其余保留并标注」。
+          本轮该条件命中 <b>2 条</b>（RedClaw <code>ci/trim-aliyun-push-trigger</code>、
+          envs <code>codex/geo211-envs-coverage</code>）⇒ <b>已删</b>（详见三之二）；
+          其余 21 条全部保留并标注：SUPERSEDED 9 / OBSOLETE 3 / KEEP_MERGE_CONFLICT 1 /
+          ⛔ 有害 1 / 需 owner 决策 2 / 活跃会话 5。</p>
       </div>
       <div class="card">
         <h3>⛔ 最高优先级发现：有害分支</h3>
@@ -263,7 +270,8 @@ tr:last-child td{border-bottom:none}
           <tr><td>RedClaw</td><td class="mono">3581e56</td><td>ACR EE workflow 去掉 push 触发（省 Actions 分钟），保留 workflow_dispatch</td></tr>
           <tr><td>envs</td><td class="mono">0ac2f32</td><td>20 项目 INDEX 批量登记 + 生成脚本增强（35 文件 +2834/−36）</td></tr>
           <tr><td>brandmind-go</td><td class="mono">5d2759c</td><td>保全分支：GEO 协同治理绑定 + pilot CLI（918 行）</td></tr>
-          <tr><td>crm-go</td><td class="mono">—</td><td>保全分支：架构治理重构（117 项，测试通过后推送）</td></tr>
+          <tr><td>crm-go</td><td class="mono">e3ea298</td><td>保全分支：架构治理重构（117 项，+7825/−6407，<code>internal/architecture</code> 测试 ok）</td></tr>
+          <tr><td>llm-gateway-go</td><td class="mono">a5b590cac / 9b71f46db / dc1e4f7ce</td><td>台账补 L10–L12 与 HTML 图表总结 → 口径分工说明 → 近两周文档全域实测 + docs 快照门基线分离（§4.5 / §6.1 / L13–L15）</td></tr>
         </tbody>
       </table>
     </div>
@@ -293,6 +301,57 @@ tr:last-child td{border-bottom:none}
           </tr>
         </tbody>
       </table>
+    </div>
+  </section>
+
+  <!-- 三之二、分支删除与 docs 快照门 -->
+  <section>
+    <div class="hdr">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
+      <h2>三之二、分支删除与 docs 快照门：先量基线，再判归属</h2>
+    </div>
+
+    <div class="card">
+      <h3>分支删除：2 条，均已证实「无害 且 已合并」</h3>
+      <p style="font-size:13.2px;margin-bottom:12px">
+        删除前每条都做过祖先关系复核与 <code>git branch -d</code>（未合并则 Git 自身会拒绝）。
+        其余 21 条按判定保留并标注：SUPERSEDED 9 / OBSOLETE 3 / 有害 1 / 需 owner 决策 2 / 活跃会话 5。</p>
+      <table>
+        <thead><tr><th style="width:26%">分支</th><th style="width:16%">仓库</th><th style="width:26%">删除前复核</th><th>删除动作与对拍</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">ci/trim-aliyun-push-trigger</td><td>RedClaw</td>
+            <td><code>--is-ancestor</code> = ✓；<code>git cherry main</code> = 空；<code>diff main...br</code> = 0 文件</td>
+            <td>本地 <code>branch -d</code> + github 远端 <code>push --delete</code>；远端 <code>ls-remote 'refs/heads/ci/*'</code> → 空</td></tr>
+          <tr><td class="mono">codex/geo211-envs-coverage</td><td>envs</td>
+            <td><code>--is-ancestor</code> = ✓；<code>git cherry main</code> = 空</td>
+            <td>本地 <code>branch -d</code>；codeup 与 github 远端均无该 ref，无残留</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <h3>docs 快照门：红在我改动前就存在 —— 用 detached worktree 分离基线</h3>
+      <p style="font-size:13.2px;margin-bottom:12px">
+        在 <code>c6a47fa1e^</code>（本轮加台账文档<b>之前</b>）复跑同一门，
+        证明 3 个红点里<b>2 个是既有的</b>、新增的只是我自己的文档未登记。</p>
+      <table>
+        <thead><tr><th style="width:34%">红点</th><th style="width:14%">改动前</th><th style="width:16%">改动后</th><th>根因与处置</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">2026-12-04-legacy-items-investigation.md</td><td><b>已红</b></td><td>仍红</td>
+            <td>并行会话 <code>f5be04d66</code> 带进 main，登记义务随之落到本仓 ⇒ 补登</td></tr>
+          <tr><td class="mono">incidents-collection/2026-08-31-154-…md</td><td><b>已红</b></td><td>仍红</td>
+            <td>并行会话 <code>2d08a2709</code> 用「<code>git grep -c</code> 实证 0 处 <code>.go:</code> 引用」为由删掉台账行 ——
+              <b>但该文件是符号链接</b>：<code>git grep</code> 读的是<b>链接目标串 59 字节</b>，
+              门禁的 <code>os.ReadFile</code> <b>穿透链接读正文 9196 字节</b>，正文确有 1 处
+              <code>bg/provider_error_aggregator.go:147-244</code> ⇒ 量具口径不一致 ⇒ 结论错误 ⇒ 删行 ⇒ 门禁红</td></tr>
+          <tr><td class="mono">weekly-audit-goals-2026-12-05.md（本轮自己）</td><td>不存在</td><td><b>新增红</b></td>
+            <td>本轮引入 ⇒ 已补登（sha 取可寻址 commit，refs 按门禁同款正则实测）</td></tr>
+        </tbody>
+      </table>
+      <p style="font-size:13.2px;margin-top:12px;color:var(--muted)">
+        修正动作：补登 3 行台账（<b>登记前先量各快照树行数</b>，确认引用界内、不会引出新真错）
+        ＋ 删 2 行<b>已不再越界</b>的基线行（实测真错 62 / 基线 64 ⇒ 差 2，正是门禁 C2「修好了就得删」）。
+        ⇒ <code>go test ./scripts/ursmcheck/ -run DocsSnap</code> <b>ok 20.469s</b>。</p>
     </div>
   </section>
 
@@ -349,6 +408,8 @@ tr:last-child td{border-bottom:none}
           <tr><td class="mono">go build ./... &amp; go test ./internal/architecture/...</td><td>crm-go 保全分支</td><td><span class="tag ok">rc=0 / ok 0.651s</span></td></tr>
           <tr><td class="mono">go test ./internal/w048/... ./cmd/geo-collaboration/... -run 'Test[^W]'</td><td>brandmind 保全分支</td><td><span class="tag ok">ok 1.809s / 3.391s</span></td></tr>
           <tr><td class="mono">canonical-003（001→002→003 重放 + 故障注入）</td><td>doc-tools 分支</td><td><span class="tag ok">exit 0</span>（幂等 + 4 legacy 行指纹 + grants 置备）</td></tr>
+          <tr><td class="mono">go build ./... &amp; go test ./tests/e2e/... -count=1</td><td>llm-gateway-go（合并远端 L341 轮后复跑）</td><td><span class="tag ok">exit 0 / ok 0.462s</span></td></tr>
+          <tr><td class="mono">go test ./scripts/ursmcheck/ -run DocsSnap -count=1</td><td>llm-gateway-go（补登 3 行 + 删 2 行陈旧基线后）</td><td><span class="tag ok">ok 20.469s</span>（docs 快照门复绿）</td></tr>
         </tbody>
       </table>
       <div class="note" style="margin-top:12px">
@@ -397,6 +458,21 @@ tr:last-child td{border-bottom:none}
           <tr><td>9</td><td><b>两个保全分支待合入 main</b></td>
             <td>brandmind 5d2759c / crm 治理重构</td>
             <td>与主线协调合入</td></tr>
+          <tr><td>10</td><td><b>dockertest PG 容器泄漏</b></td>
+            <td><code>internal/testutil/pg.go</code> 无 <code>TestMain</code> 回收 ⇒ 每跑一次 <code>go test</code> 漏 1 个容器 + 匿名卷。本轮实测残留 <b>18 个 postgres:15-alpine / 3.19GB</b>（并行会话记录峰值 175 容器 / 13.6GB）</td>
+            <td>根因已由并行会话未提交改动定位，正在修；合入后复测残留量</td></tr>
+          <tr><td>11</td><td><b>crm <code>internal/csagent/session</code> 包测试隔离缺陷</b></td>
+            <td>包级共享连接池被先关 ⇒ 报 <code>closed pool</code>；单跑 PASS、全包必 FAIL。<b>在未含本轮改动的 main 上同样 FAIL</b> ⇒ 既有问题</td>
+            <td>随 L10 的 TestMain 机制一并修（连接池不能在 <code>t.Cleanup</code> 里关）</td></tr>
+          <tr><td>12</td><td><b>go 与 cursor 是同一上游仓的两个本地 clone</b></td>
+            <td><code>origin</code> 同指 <code>official-deploy/llm-gateway-go.git</code>；<code>docs/</code> 下大量文档逐字节相同（md5 已验）⇒ 并行会话在两处改同一文件会错位</td>
+            <td>定其一为开发主副本；本轮不合并、不删（两处均有活跃会话）</td></tr>
+          <tr><td>13</td><td><b><code>docs/</code> 根下 27 份「12小时内修订审计」未落位到 <code>docs/audit-archives/</code></b></td>
+            <td>其中 3 份 2026-12 的已进台账登记（第 70–71 行）但本体仍在 <code>docs/</code> 根 ⇒ 登记口径与归档位置不一致</td>
+            <td>随 <code>docs/audit-master-index.md</code> 的 2026-12 索引一并整理；本轮不搬移（属并行会话维护面）</td></tr>
+          <tr><td>14</td><td><b>「量具口径不一致」的判定教训</b></td>
+            <td>用 <code>git grep</code> 判「文档含行号引用」对<b>符号链接</b>无效（读的是链接目标串）⇒ 曾据此删错台账行、把门禁打红</td>
+            <td>已写入台账治理规则：判定含引用须与门禁同款读取方式（<code>os.ReadFile</code> 穿透链接）</td></tr>
         </tbody>
       </table>
     </div>
@@ -405,6 +481,7 @@ tr:last-child td{border-bottom:none}
   <div class="foot">
     一周审计与完善 · 2026-12-03 → 2026-12-05 ｜ 49 仓 ｜ 所有数字与命令均为 2026-12-05 实跑输出，
     不引用历史文档自述 ｜ 配套台账：<span class="mono">llm-gateway-go/docs/audit/weekly-audit-goals-2026-12-05.md</span>
+    ｜ 审计起点基线 <span class="mono">c0a2702c1</span>（并行会话其后已推进主线，故本文件读数以当次实跑为准）
   </div>
 
 </div>
