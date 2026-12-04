@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>2026-12-04 两周审计整理轮 · HTML 图表总结</title>
+<style>
+  :root{--bg:#0f1420;--card:#171e2e;--card2:#1c2438;--txt:#dbe4f5;--sub:#8fa0bd;--ok:#3fb96f;--warn:#e0a83a;--bad:#e06060;--acc:#5b9dff;--acc2:#9a6bff;}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--txt);font:15px/1.7 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;padding:28px clamp(12px,4vw,56px)}
+  h1{font-size:24px;margin-bottom:4px}
+  h1 small{color:var(--sub);font-size:13px;font-weight:normal;margin-left:10px}
+  h2{font-size:18px;margin:30px 0 12px;padding-left:10px;border-left:4px solid var(--acc)}
+  .meta{color:var(--sub);font-size:13px;margin-bottom:18px}
+  .grid{display:grid;gap:14px}
+  .g4{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+  .g2{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+  .card{background:var(--card);border:1px solid #2a3550;border-radius:10px;padding:16px 18px}
+  .kpi{font-size:30px;font-weight:700;color:var(--acc)}
+  .kpi.ok{color:var(--ok)} .kpi.warn{color:var(--warn)}
+  .kpi small{font-size:13px;color:var(--sub);font-weight:normal}
+  .lbl{color:var(--sub);font-size:12.5px;margin-top:2px}
+  table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--card2);border-radius:8px;overflow:hidden}
+  th,td{padding:8px 12px;text-align:left;border-bottom:1px solid #263149}
+  th{background:#22304e;color:#aebdda;font-weight:600;white-space:nowrap}
+  td code{background:#0d1220;padding:1px 6px;border-radius:4px;font-size:12.5px;color:#8fd0ff}
+  .tag{display:inline-block;padding:1px 9px;border-radius:20px;font-size:12px;font-weight:600;white-space:nowrap}
+  .t-ok{background:#123722;color:#5fe39a}
+  .t-skip{background:#3a2f12;color:#f0c860}
+  .t-dup{background:#142c4a;color:#7db4ff}
+  .t-old{background:#3a1f1f;color:#ff9c9c}
+  .bar-row{display:flex;align-items:center;gap:10px;margin:6px 0}
+  .bar-name{width:150px;font-size:13px;color:var(--sub);text-align:right;flex-shrink:0}
+  .bar-track{flex:1;background:#0d1220;border-radius:5px;height:20px;overflow:hidden}
+  .bar-fill{height:100%;border-radius:5px;display:flex;align-items:center;justify-content:flex-end;padding-right:8px;font-size:11.5px;color:#eaf1ff;min-width:34px}
+  .verdict{background:var(--card2);border-radius:8px;padding:14px 16px;margin-top:10px}
+  .verdict b{color:var(--acc)}
+  ul{padding-left:20px}
+  li{margin:4px 0}
+  .risk{border-left:3px solid var(--warn);background:#1f2436;padding:10px 14px;border-radius:6px;margin:8px 0;font-size:13.5px}
+  .footer{margin-top:34px;color:var(--sub);font-size:12px;border-top:1px solid #263149;padding-top:14px}
+</style>
+</head>
+<body>
+
+<h1>两周审计整理轮 · 图表总结<small>2026-12-04 21:1x–22:1x ｜ 台账 L333／第 204 轮 ｜ 终态 <code>origin/main = 5b529db37c</code></small></h1>
+<div class="meta">范围：本仓（llm-gateway-go-3）主分支审计 ｜ 判据：只认退出码，全部读数不带 -race ｜ 零 schema 变更／零生产写／零部署</div>
+
+<h2>一、总览 KPI</h2>
+<div class="grid g4">
+  <div class="card"><div class="kpi ok">2</div><div class="lbl">codex 分支合入 main（wallet 台账归一 ＋ 211 切流门）</div></div>
+  <div class="card"><div class="kpi ok">1</div><div class="lbl">唯一增量收编（ir synctest 虚拟时钟测试）</div></div>
+  <div class="card"><div class="kpi">14</div><div class="lbl">codex 分支逐条裁决完成（2 合入 / 1 收编 / 11 无需合并）</div></div>
+  <div class="card"><div class="kpi ok">0</div><div class="lbl">未判定分支残留（本仓视角）</div></div>
+  <div class="card"><div class="kpi">2.27G</div><div class="lbl">过期暂存拷贝回收（wt-up 570M ＋ wt-lgg5-push 1.7G）</div></div>
+  <div class="card"><div class="kpi ok">519,493B</div><div class="lbl">主档体积 ≤ 上限 524,288B（余量 4,795B）</div></div>
+</div>
+
+<h2>二、本轮改动构成（4 笔提交推上 main）</h2>
+<div class="card">
+  <div class="bar-row"><div class="bar-name">merge aad541eb</div><div class="bar-track"><div class="bar-fill" style="width:88%;background:linear-gradient(90deg,#2d6fd9,#5b9dff)">351+/684- · maas 6 文件</div></div></div>
+  <div class="bar-row"><div class="bar-name">merge 18673f85</div><div class="bar-track"><div class="bar-fill" style="width:42%;background:linear-gradient(90deg,#6a4fd9,#9a6bff)">310+/93- · deploy 4 文件</div></div></div>
+  <div class="bar-row"><div class="bar-name">test ba5ef9dc</div><div class="bar-track"><div class="bar-fill" style="width:8%;background:linear-gradient(90deg,#2d9d59,#3fb96f)">51+/46- · ir 测试</div></div></div>
+  <div class="bar-row"><div class="bar-name">docs 5b529db3</div><div class="bar-track"><div class="bar-fill" style="width:16%;background:linear-gradient(90deg,#b9892d,#e0a83a)">118+ · 台账＋增补页</div></div></div>
+</div>
+
+<h2>三、14 条 codex 分支裁决分布</h2>
+<div class="card">
+  <div class="bar-row"><div class="bar-name">合入（有效）</div><div class="bar-track"><div class="bar-fill" style="width:14.3%;background:#3fb96f">2</div></div></div>
+  <div class="bar-row"><div class="bar-name">收编增量</div><div class="bar-track"><div class="bar-fill" style="width:7.2%;background:#5b9dff">1</div></div></div>
+  <div class="bar-row"><div class="bar-name">双胞胎/重复</div><div class="bar-track"><div class="bar-fill" style="width:14.3%;background:#5b9dff">2</div></div></div>
+  <div class="bar-row"><div class="bar-name">旧基线/被修正</div><div class="bar-track"><div class="bar-fill" style="width:14.3%;background:#e0a83a">2</div></div></div>
+  <div class="bar-row"><div class="bar-name">旧方向冲突</div><div class="bar-track"><div class="bar-fill" style="width:35.7%;background:#e06060">5</div></div></div>
+  <div class="bar-row"><div class="bar-name">已是祖先</div><div class="bar-track"><div class="bar-fill" style="width:14.3%;background:#5f6f92">2</div></div></div>
+</div>
+<table style="margin-top:12px">
+<tr><th>裁决</th><th>分支（tip）</th><th>一句话证据</th></tr>
+<tr><td><span class="tag t-ok">合入</span></td><td><code>s5-async-credit-postings</code> (d80a44cc)</td><td>三层台账统一 writeLedgerWithBalanceDetail（pool 正确标注）＋幂等收敛 lookupChargedRequest</td></tr>
+<tr><td><span class="tag t-ok">合入</span></td><td><code>s5-blue-green-cutover</code> (91fac599)</td><td>211 切流 dd_slot_matches 版本身份双检守卫＋还原腿；133/0 门测试</td></tr>
+<tr><td><span class="tag t-ok">收编</span></td><td><code>audit-ir-ttl-clock</code> (eeeed5ff)</td><td>synctest 虚拟时钟重写；补丁可应用且测试过；消除慢机窗口误判</td></tr>
+<tr><td><span class="tag t-dup">重复</span></td><td><code>audit-mobile-polling</code> (4602bdcf)</td><td>与 main 403014a5 两文件树级逐字一致（双胞胎）</td></tr>
+<tr><td><span class="tag t-dup">重复</span></td><td><code>s5-installer-org-order</code> (8f8b3e00)</td><td>修复已在 main 38444cb7；runner.go 逐字一致</td></tr>
+<tr><td><span class="tag t-skip">旧基线</span></td><td><code>audit-frontend-anchor-ledger</code> (507816b7)</td><td>台账旧钉针 06:39；main 已有 14:08 L325/L330 新钉针</td></tr>
+<tr><td><span class="tag t-skip">被修正</span></td><td><code>audit-playwright-harness</code> (99067f95)</td><td>是 main 5bcfcfa6（晚 1 分钟修正版）的前置草稿</td></tr>
+<tr><td><span class="tag t-old">旧方向</span></td><td><code>audit-a7d1-integration</code> 系 5 条</td><td>删 SystemConfigView vs 上游恢复为真功能；SystemSettingsModal 已按死键删；admin/distlock 旧位置；策略助手已被 stream_writer.go 覆盖</td></tr>
+<tr><td><span class="tag t-old">旧方向</span></td><td><code>review-split-gateway</code> (70e58fc6)</td><td>删 SystemConfigView.vue 与上游 1526cae03 冲突</td></tr>
+<tr><td><span class="tag t-dup">已是祖先</span></td><td><code>integrate-gateway-split</code>／<code>s5-doctor-readiness</code></td><td>merge-base --is-ancestor = YES</td></tr>
+</table>
+
+<h2>四、worktree 与残留治理</h2>
+<div class="grid g2">
+  <div class="card">
+    <b>回收（可恢复删除，本轮执行）</b>
+    <ul>
+      <li><code>/private/tmp/wt-up</code>（570M，12-01 后无活动，悬空注册，内容 ⊆ git 历史）</li>
+      <li><code>/private/tmp/wt-lgg5-push</code>（1.7G，同上）</li>
+      <li>空备份壳 <code>stash-backup-20261204/</code>（并行会话已清空补丁）</li>
+      <li>/tmp 历史轮次碎片 20 件（wt-check*.txt 等）</li>
+    </ul>
+  </div>
+  <div class="card">
+    <b>登记不动（属活跃车道/owner）</b>
+    <ul>
+      <li><code>/private/tmp/wt-L332-baseline</code>：活跃并行车道（20:47 &lt; 2h），L331/L332 台账块 7 笔未进 main</li>
+      <li>codex 双 worktree（s5-installer-order / s5-wallet-ledger）：引擎注册表，显式 GIT_WORK_TREE 注入读数 0 变更</li>
+      <li>源仓 3 条 stash ＋ 11 个 test-reports 未提交删除：owner 拍板项</li>
+    </ul>
+  </div>
+</div>
+
+<h2>五、测试与门族读数</h2>
+<div class="card">
+  <div class="bar-row"><div class="bar-name">go build ./...</div><div class="bar-track"><div class="bar-fill" style="width:96%;background:#3fb96f">EXIT=0（两次合并后各一次）</div></div></div>
+  <div class="bar-row"><div class="bar-name">maas 全量</div><div class="bar-track"><div class="bar-fill" style="width:20%;background:#3fb96f">ok 7.127s</div></div></div>
+  <div class="bar-row"><div class="bar-name">cmd/gateway</div><div class="bar-track"><div class="bar-fill" style="width:78%;background:#3fb96f">ok 86.746s</div></div></div>
+  <div class="bar-row"><div class="bar-name">internal/ir</div><div class="bar-track"><div class="bar-fill" style="width:12%;background:#3fb96f">ok 1.208s</div></div></div>
+  <div class="bar-row"><div class="bar-name">211 拆卸顺序门</div><div class="bar-track"><div class="bar-fill" style="width:96%;background:#3fb96f">133 通过 / 0 失败</div></div></div>
+  <div class="bar-row"><div class="bar-name">nginx 端口门</div><div class="bar-track"><div class="bar-fill" style="width:32%;background:#3fb96f">31 通过 / 0 失败</div></div></div>
+  <div class="bar-row"><div class="bar-name">台账门族</div><div class="bar-track"><div class="bar-fill" style="width:72%;background:#3fb96f">ok 77.622s（终态复跑 0.636s）</div></div></div>
+  <div class="bar-row"><div class="bar-name">go vet ./maas/</div><div class="bar-track"><div class="bar-fill" style="width:96%;background:#3fb96f">EXIT=0</div></div></div>
+</div>
+
+<h2>六、结论／根因</h2>
+<div class="verdict">
+  <b>结论</b>：两周审计整理轮全部六项 mandate 完成——origin/main 对齐（零落后）；14 条不活跃分支逐条裁决并处置（2 合入＋1 收编＋11 证据链驳回）；4 处 worktree/残留治理（2.27G＋21 件回收，活跃车道不动）；320 份两周文档完成版本链归并（第三续页为唯一现行入口）；全部 git 提交与本地修改已总结并回填审核目标；台账 L333 块＋增补页已提交推送（<code>5b529db37c</code>，ls-remote 对拍一致）。<br><br>
+  <b>根因（为什么会有 14 条未判定分支）</b>：并行引擎（codex）多车道作业各自开分支、完成后仅部分合入；main 在 12-04 经历两次大合流（39 笔 review ＋ 上游 74 笔）后，其余车道相对 main 变成「方向被取代」或「内容已包含」。本轮用 merge-base 祖先判定 → 树级 diff 对拍 → 逐文件内容覆盖 → 方向冲突核查的四步法逐一归因，避免「按日期判新旧」的误删。
+</div>
+
+<h2>七、遗留风险</h2>
+<div class="risk">① <b>三级钱包台账归一未经生产验证</b>：三层 credit_ledger 行 pool 标注已改，但需下次部署后核对线上行形态与幂等重复扣费回归（P0，代码已合入待部署窗口）。</div>
+<div class="risk">② <b>211 切流门未实战</b>：dd_slot_matches 拒绝逻辑有 133 条离线门测试，但真实蓝绿切换场景尚未跑过一次（下次 211 部署验证）。</div>
+<div class="risk">③ <b>源仓治理待 owner</b>：3 条历史 stash（11-13→11-17）、14 条 codex 分支引用、11 个 test-reports 未提交删除——证据链已在增补页 §二，未代裁。</div>
+<div class="risk">④ <b>活跃车道 L331/L332 未落库</b>：wt-L332-baseline 有 7 笔（三待裁决跟进＋归档声明）未进 main，等该车道自行推送；若其放弃需人工接手。</div>
+<div class="risk">⑤ <b>codex worktree 注册表</b>：两处注册待引擎释放后 git worktree prune；在释放前强删会破坏其注册一致性。</div>
+<div class="risk">⑥ <b>主档体积余量仅 4,795B</b>：下一台账块约 5KB 将触上限，下轮需先归档最旧块（L29x 族）再写。</div>
+
+<h2>八、测试命令与结果（复现用）</h2>
+<div class="card" style="font-family:ui-monospace,Menlo,monospace;font-size:12.5px;line-height:2">
+  git merge --no-ff d80a44cca5 ＆＆ go test ./maas/ -count=1 <span style="color:#5fe39a">→ ok 7.127s</span><br>
+  git merge --no-ff 91fac5993b ＆＆ bash -n scripts/{deploy-seamless-docker,ops/deploy-doctor}.sh <span style="color:#5fe39a">→ 双过</span><br>
+  bash tests/deploy_211_teardown_order_test.sh <span style="color:#5fe39a">→ 133/0</span>；bash tests/nginx_upstream_port_test.sh <span style="color:#5fe39a">→ 31/0</span><br>
+  go build ./... <span style="color:#5fe39a">→ EXIT=0</span>；go vet ./maas/ <span style="color:#5fe39a">→ EXIT=0</span><br>
+  go test ./cmd/gateway/ -count=1 <span style="color:#5fe39a">→ ok 86.746s</span>；go test ./internal/ir/ -count=1 <span style="color:#5fe39a">→ ok 1.208s</span><br>
+  go test ./scripts/ursmcheck/ -count=1 -run 'TestAgentsMd|TestLedger' <span style="color:#5fe39a">→ ok 77.622s / 终态 0.636s</span><br>
+  git fetch ＆＆ git push origin main ＆＆ git ls-remote origin main <span style="color:#5fe39a">→ 5b529db37cd 对拍一致</span>
+</div>
+
+<div class="footer">生成：2026-12-04 两周审计整理轮（L333／第 204 轮）｜ 证据档：docs/audit/2026-12-04-审核目标增补-两周整理轮.md ｜ 读数测量时点 21:1x–22:1x，引用须带时点</div>
+</body>
+</html>
