@@ -8,3 +8,4 @@ L271	kimmy.huang@gmail.com	2026-12-03T23:20:19	cfe2fc77a90cb234f63b7fd43f8ee1b0b
 L296	kimmy.huang@gmail.com	2026-12-04T00:02:58	b83be5fe460db364abba07f2a40f1b5364b2f872	L318 轮归档：给本块留体积余量（★ 落笔后主档超上限 ★）
 L297	kimmy.huang@gmail.com	2026-12-04T20:07:38	8c2cc4bf8466844d8e7a63bfdbc5e0390431299e	★ 自动登记（★ 归档前发现远端没有本车道的声明 ★）★
 L300	kimmy.huang@gmail.com	2026-12-04T22:26:00	2b7c675c5d4815bb41b75738a3ac9d961ce0a21c	★ 自动登记（★ 归档前发现远端没有本车道的声明 ★）★
+L298	kimmy.huang@gmail.com	2026-12-05T00:55:39	8d72b4f4a642ae4f8ec92e200ed88d9690d1173b	★ L338 轮归档：给下一轮台账块腾体积余量（★ 当前主档 523,883B、★ 对 524,288B 上限余量仅 405B ⇒ 下一轮 ≈9KB 块装不下 ⇒ 必须归档 ★）★ 归档对象＝主档最旧一块【可动】标准段头块 L298（★ 实测 blocks 清单末位标准块、★ variant L280/L317 非标准形态、★ 工具 liveness 报默认搬不动 0 个 ★）★ 声明先于归档到达远端 ★

@@ -113,7 +113,10 @@ function parseNav(src) {
 
 // 落点只有四种：直链 / 组内下拉 / 高级折叠 / 站外链接。
 // ★ 规则写死在这里，而不是写进 HTML —— HTML 是产物，规则是真源。
-const V2_DIRECT = ['/dashboard', '/live', '/chat', '/admin/settings'];
+// ★ 2026-12-04：旧「系统设置」菜单项已删，本条由 '/admin/settings' 换成
+//   '/admin/system-config'（旧设置项能力搬进该页的「运行时设置」tab）⇒
+//   直链仍是 4 条，露出/折叠口径数字不变。与 web/src/config/simpleNav.ts 同改。
+const V2_DIRECT = ['/dashboard', '/live', '/chat', '/admin/system-config'];
 // ★ 分组用**专家面分组 id**做键（与 web/src/config/simpleNav.ts 同款），
 //   中文名只用于展示 —— 两边对同一 path 的判断必须能逐字比对。
 // ★ 2026-11-17 修正：本表曾列 '/usage'，但**专家面导航真源（appNav.ts）里
