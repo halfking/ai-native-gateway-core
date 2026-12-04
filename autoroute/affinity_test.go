@@ -2,6 +2,7 @@ package autoroute
 
 import (
 	"math"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -212,7 +213,7 @@ func TestShouldExplore_RatioAndDeterminism(t *testing.T) {
 	const n = 20000
 	count := 0
 	for i := 0; i < n; i++ {
-		if ShouldExplore("request-id-"+itoa(i), AffinityDefaultExploreRatio) {
+		if ShouldExplore("request-id-"+strconv.Itoa(i), AffinityDefaultExploreRatio) {
 			count++
 		}
 	}
@@ -228,7 +229,7 @@ func TestShouldExplore_IndependentOfStrategyAssignment(t *testing.T) {
 	const n = 20000
 	var exploreAndBaseline, explores, baselines int
 	for i := 0; i < n; i++ {
-		id := "req-" + itoa(i)
+		id := "req-" + strconv.Itoa(i)
 		e := ShouldExplore(id, 0.5)
 		b := AssignStrategy(id) == StrategyBaseline
 		if e {

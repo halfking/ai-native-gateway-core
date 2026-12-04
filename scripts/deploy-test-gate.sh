@@ -131,7 +131,7 @@ FALLBACK_PACKAGES=(
   ./admin/
   ./admin/dashboardapi/
   ./admin/dashboarddegrade/
-  ./admin/distlock/
+  ./internal/distlock/
   ./admin/session_analytics/
   ./domains/sanitizerules/
   ./domains/hooks/outputcompliance/
