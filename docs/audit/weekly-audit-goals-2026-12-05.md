@@ -13,6 +13,23 @@
 
 ## 〇、本周提交量基线（近 7 天，2026-11-29 起，全 ref）
 
+### 与往期周审计文档的关系（避免同族重复）
+
+本仓 `docs/audit/` 下已有往期周审计文档，**本文件不是它们的替代，而是不同范围的补充**：
+
+| 文档 | 窗口 | 范围 | 基线 |
+|---|---|---|---|
+| `2026-11-26-weekly-audit-r2-*` / `2026-11-27-weekly-audit-r3-*` | 11 月两轮 | llm-gateway-go 单仓 | 各自记录 |
+| `2026-12-04-weekly-audit-objectives.md` | 11-20 → 12-04 | llm-gateway-go 单仓（三级钱包 / 凭据清理 / 会话标题迁移） | `3e36041984` |
+| **本文件 `weekly-audit-goals-2026-12-05.md`** | 12-03 → 12-05 | **跨 49 仓**（失活分支 / worktree / docs 治理 / 脏工作区） | `c0a2702c1` |
+
+⇒ **口径分工**：单仓功能交付类目标（钱包、迁移、凭据）以 12-04 那份为准；
+**跨仓治理类目标（分支 / worktree / 文档 / 脏工作区）以本文件为准**。
+本文件不重复 12-04 那份已列的功能验收项。
+
+> 沿用 12-04 那份已确立的纪律：**基数必须和数字一起发布**——
+> 本文件每个数字都附了复算命令或口径说明（见 §〇、§一、§二、§三）。
+
 | 仓 | 提交数 | 备注 |
 |---|---|---|
 | llm-gateway-go-cursor | 994 | 与 llm-gateway-go 同源双车道 |
@@ -125,6 +142,7 @@ fail-closed 门禁**：
 |---|---|---|---|---|
 | `~/.codex/worktrees/geo-collaboration/brandmind-go` | brandmind-go | 20h 无变动 | 13 | **保全提交 → 独立分支推送 → 移除**（见 3.1） |
 | `~/.codex/worktrees/crm-architecture-governance/crm-go` | crm-go | 18h 无变动 | 117 | **保全提交 → 独立分支推送 → 移除**（见 3.1） |
+| `~/.codex/worktrees/llmgw-211-recovery` | —（无 gitdir 指针，仅 0 字节标记文件） | 12-04 | 0 | **空壳清理**（可恢复删除） |
 | `/private/var/.../tmp.I5E7qIi2nZ/base` | **llm-gateway-go-cursor** | 11h | 12104（全 D） | ⛔ **不碰**：属活跃会话的登记 worktree（`.git` 指向 `llm-gateway-go-cursor/.git/worktrees/base`） |
 | `/private/tmp/ns-base-check` | **tools/network-switch** | 0h | 0 | ⛔ 不碰：活跃会话 |
 | `/private/tmp/ns-head-check` | **tools/network-switch** | 0h | 0 | ⛔ 不碰：活跃会话 |
@@ -240,7 +258,10 @@ go test ./extpoints/... ./domains/hooks/...      → ok ×11（含 externalhost�
 | L6 | **crm-browser-agent 未纳入 git**（15 个 untracked、无 origin） | 归属未定 | 决定是否纳入版本管理 |
 | L7 | **各仓脏工作区**（8 仓，多属并行会话在途） | 并行会话未收尾 | 本轮不碰；下一轮按会话收尾情况逐项处置 |
 | L8 | **两处测试量具无牙**：doc-tools `test_scope_identity_pg.py` 26 skipped（fixture 在仓外）、brandmind 3 个 W048 PG 测试 `fixture required` | fixture manifest 不在版本库 | 补 CI 侧 fixture 生成器；或明确这些测试为「需私有 fixture 的隔离测试」并登记跳过原因 |
-| L9 | **brandmind / crm 的保全分支待合入 main** | 两批成果已推独立分支，需与主线协调合入 | `audit/2026-12-05-geo-collaboration-wip`（5d2759c）、`audit/2026-12-05-crm-governance-wip` |
+| L9 | **brandmind / crm 的保全分支待合入 main** | 两批成果已推独立分支，需与主线协调合入 | `audit/2026-12-05-geo-collaboration-wip`（5d2759c）、`audit/2026-12-05-crm-governance-wip`（e3ea298） |
+| L10 | **dockertest PG 容器泄漏** | crm-go 的 `internal/testutil/pg.go` 无 `TestMain` 回收 ⇒ 每跑一次 `go test` 漏 1 个 postgres 容器 + 匿名卷。并行会话的未提交改动（`pg.go` 加锁 + `pg_testmain_test.go` 的 TestMain）已定位根因并正在修 | 本轮实测残留：**18 个 postgres:15-alpine 容器在跑 / 3.19GB 卷**（并行会话记录的峰值为 175 容器 / 13.6GB）。该修复属并行会话在途改动，本轮未纳入提交；建议其合入后复测残留量 |
+| L11 | **crm-go `internal/csagent/session` 包测试隔离缺陷** | 包级共享连接池被先关 ⇒ 多个用例报 `closed pool`；单跑某用例 PASS、全包跑必 FAIL。**在未含本轮改动的 main 上同样 FAIL** ⇒ 既有问题，非保全改动引入 | 随 L10 的 TestMain 机制一并修复（连接池不能在 t.Cleanup 里关） |
+| L12 | **crm 保全分支的 `internal/csagent/session` 红** | 见 L11；保全分支本身 `go build` rc=0、`internal/architecture` 测试 ok 0.651s | 合入 main 前须先修 L11，否则治理测试与旧分支会互相掩盖 |
 
 ---
 
