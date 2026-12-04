@@ -6,12 +6,10 @@ import { req, type RequestOptions } from './client'
  * 三条 admin 档只读端点（注册处 admin/handler.go:931 / :1202-1205，tenant_admin 可用）。
  *
  * ⚠️ `model-tree` 是本批最需要小心的端点：**同一个 URL，按调用者角色返回两种
- * 形状不同的响应**（`admin/routing.go:2261` `hideCredentialDetails := IsTenantAdmin(r)`）。
  * 见下面的两组类型。
  */
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * A. GET /api/routing/model-tree（admin 档，routing.go:2249）
  * ═════════════════════════════════════════════════════════════════════════ */
 
 /**
@@ -23,7 +21,6 @@ import { req, type RequestOptions } from './client'
  * | variant 级 | 只有 `credentials[]`（逐个凭据详情） | `available` + `credential_count`，**无 credentials** |
  * | `available` 含义 | `credentials[].available` = **该单个凭据**是否可用 | `variants[].available` = **全部**凭据都可用（`allAvailable` 遇任一 false 即 break） |
  *
- * ★ `readonly: true` 是**唯一**能区分两侧的标记（routing.go:2516 `raw_model_name`）。
  * ★★ `available` 这个名字在两侧**层级不同、语义也不同**：一个是单凭据，
  *   一个是全称判断。把它当同一个指标读会得到相反的结论。
  */
@@ -47,7 +44,6 @@ export interface ModelTreeCredential {
   availability_state: string
 }
 
-/** super_admin 分支的树节点（admin/routing.go:2297-2330）。 */
 export interface ModelTreeVariant {
   variant: string
   canonical_name: string
@@ -65,7 +61,6 @@ export interface ModelTreeSeries {
   generations: ModelTreeGeneration[]
 }
 
-/** tenant_admin 分支的节点（admin/routing.go:2462-2471 `routingBlockReason`）。 */
 export interface ModelTreeSimpleVariant {
   variant: string
   canonical_name: string
@@ -182,7 +177,6 @@ export function modelTreeMetricsMayBePlaceholder(c: ModelTreeCredential): boolea
 
 /**
  * ★★★ `availability_state` 的 NULL 被写成 **"ready"**
- * （SQL `COALESCE(c.availability_state, 'ready')`，routing.go:2276）。
  * ⇒ 一个**状态未知**的凭据在树里显示为「就绪」—— 这是本批最危险的一处编造，
  *   比 0.9/9999 更糟：它直接改变了「能不能路由」的判断。
  * ⚠️ 与之相邻的 `credential_status` 用的是 'unknown'（诚实的兜底），
@@ -194,7 +188,6 @@ export function modelTreeAvailabilityFabricated(c: { credential_status: string; 
 
 /**
  * ★★ `featured_only=true` 但 `featured` 为空 ⇒ 过滤**整个不下发**
- * （routing.go:2387 `if featuredOnly && len(`featuredModels`) > 0`，过滤在 Go 里
  * 按 rawName/canonicalName 匹配）。⇒ 静默返回全量。
  */
 export function modelTreeFeaturedFilterInert(r: ModelTreeFullResponse | ModelTreeSimpleResponse): boolean {
@@ -202,13 +195,11 @@ export function modelTreeFeaturedFilterInert(r: ModelTreeFullResponse | ModelTre
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * B. GET /api/routing/available-models/raw（admin 档，routing.go:3178）
  * ═════════════════════════════════════════════════════════════════════════ */
 
 /**
  * ★★★ **零行时返回 `null`，不是 `[]`**。
  *
- * 后端 `var names []string`（routing.go:3203）是 **nil 切片**，
  * 而 `json.Marshal` 把 nil slice 编码成 `null`；只有 `make([]string, 0)`
  * 才是 `[]`。⇒ 「一个可用模型都没有」与「契约漂移」在客户端必须分开处理。
  * 仓库里 audit 那条走的是 `make(...)` 所以返 `[]` —— **同一族两种表示**。
@@ -234,7 +225,6 @@ export function availableModelsHasDuplicates(names: string[]): boolean {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * C. GET /api/routing/health（admin 档，routing.go:3378）
  * ═════════════════════════════════════════════════════════════════════════ */
 
 export interface RoutingHealthCredential {

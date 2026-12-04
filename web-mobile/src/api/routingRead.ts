@@ -17,13 +17,11 @@ import { req, type RequestOptions } from './client'
  */
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * A. GET /api/routing/overview（admin 档，admin/handler.go:930 → routing.go:2075 `beforeAfter`）
  * ═════════════════════════════════════════════════════════════════════════ */
 
 /**
  * ★ 一行 = 一个 (模型, 供应商, 凭据) 组合的路由可路由性。
  *
- * ★★★ 两个**编造**的默认值（SQL 里的 COALESCE，routing.go:2138-2141）：
  *   `COALESCE(mo.success_rate, 0.9)` 与 `COALESCE(mo.p95_latency_ms, 9999)`
  *   ⇒ 一个**从没探测过**的凭据会以「成功率 90%、延迟 9999ms」出现在表里。
  *   客户端**无法**把它们与真值区分（后端没给任何标记），
@@ -65,12 +63,10 @@ export interface RoutingOverviewRow {
   standardized_name: string | null
   runtime_routable: boolean
   /**
-   * ★★ 与 `runtime_routable` **是同一个变量**（routing.go:2199-2200 两个键
    *   都赋 `runtimeRoutable`）⇒ 永远不可能不相等。保留是为了兼容旧客户端。
    */
   routable: boolean
   /**
-   * ★ **条件存在**：只在 `!runtime_routable` 时写入（routing.go:2202-2205 `resetInMemoryNodeState`）。
    * ⇒ 不能写 `row.runtime_block_reason === ''` 当「可路由」的判据。
    */
   runtime_block_reason?: string
@@ -79,7 +75,6 @@ export interface RoutingOverviewRow {
 export interface RoutingOverviewResponse {
   /**
    * ★★ `routing_policy` 查询的 error 被**丢弃**（`_ = h.db.QueryRow(...)`，
-   *   routing.go:2084 `beforeAfter`）⇒ DB 出错时这里就是空数组，**没有信号**。
    *   而 `featured_only=true` 且这里为空时，过滤条件**整个不加**（:2133）
    *   ⇒ 「只看精选」会退化成「看全部」，且用户看不到任何提示。
    */
@@ -164,7 +159,6 @@ export function overviewRoutableKeysDisagree(r: RoutingOverviewRow): boolean {
 
 /**
  * ★★ `featured_only=true` 但 `featured` 为空 ⇒ 过滤条件**整个不下发**
- * （routing.go:2133 `provider_model_id` `if featuredOnly && len(featured) > 0`）⇒ 返回全部行。
  * 用户点了「只看精选」却看到全量，且没有任何提示。
  */
 export function overviewFeaturedFilterInert(resp: RoutingOverviewResponse): boolean {
@@ -172,10 +166,8 @@ export function overviewFeaturedFilterInert(resp: RoutingOverviewResponse): bool
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * B. GET /api/routing/decisions（admin 档，admin/handler.go:1204 → routing.go:3215）
  * ═════════════════════════════════════════════════════════════════════════ */
 
-/** 一条路由决策。33 个键，与 admin/routing.go:3375-3407 的 map 字面量逐字对应。 */
 export interface RoutingDecisionRow {
   ts: string
   request_id: string
@@ -228,7 +220,6 @@ export interface RoutingDecisionsResponse {
 export const ROUTING_DECISIONS_REQUIRED_KEYS = ['total', 'offset', 'limit', 'decisions'] as const
 
 /**
- * `limit` 默认 100，>500 **clamp 到 500**（routing.go:3222-3224，是 clamp 不是回落）。
  * `offset` < 0 ⇒ 0（:3225-3227）。`since_minutes` 默认 30。
  */
 export const ROUTING_DECISIONS_MAX_LIMIT = 500
@@ -285,13 +276,11 @@ export function routingDecisionsHasMore(resp: RoutingDecisionsResponse): boolean
   return resp.offset + resp.decisions.length < resp.total
 }
 
-/** ★★★ `total` 被计数查询的 error 吞成 0（routing.go:3259-3262）⇒ 可能假 0。 */
 export function routingDecisionsTotalUnreliable(resp: RoutingDecisionsResponse): boolean {
   return resp.total === 0 && resp.decisions.length > 0
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * C. GET /api/routing/audit（superAdmin 档，admin/handler.go:1206 → routing.go:3443）
  * ═════════════════════════════════════════════════════════════════════════ */
 
 export interface RoutingAuditRow {
@@ -305,7 +294,6 @@ export interface RoutingAuditRow {
   target_type: string | null
   target_id: number | null
   /**
-   * ★★ `jsoncol.Decode` 的**返回值被忽略**（routing.go:3480-3481）
    *   ⇒ 损坏的 jsonb 与 SQL NULL **都**解成 `null`，客户端无法区分。
    */
   before_json: unknown
@@ -317,7 +305,6 @@ export const ROUTING_AUDIT_REQUIRED_KEYS = [
   'id', 'ts', 'actor', 'action', 'target_type', 'target_id', 'before_json', 'after_json',
 ] as const
 
-/** `limit` 默认 50，>500 clamp 到 500（routing.go:3452-3454）。 */
 export const ROUTING_AUDIT_DEFAULT_LIMIT = 50
 export const ROUTING_AUDIT_MAX_LIMIT = 500
 
@@ -359,7 +346,6 @@ export function unwrapRoutingAudit(resp: unknown): RoutingAuditRow[] {
 }
 
 /**
- * ★★★★ **查询失败回的是 200 + 空数组**，不是错误（routing.go:3460-3463）。
  *
  *   ```go
  *   rows, err := h.db.Query(ctx, `...`)

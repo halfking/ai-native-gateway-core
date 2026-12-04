@@ -49,7 +49,6 @@ import {
  *      ```
  *      ⇒ ★★ `user` 不是 tenant_admin ⇒ 拿到 `""` ⇒ 「**不拼** tenant_id 条件」。
  *   ⑤ 三个 handler **都**有 `AND ... tenant_id = $N`
- *      （`usage_enhanced.go:128` / `:347` / `:616`）
  *      ⇒ 隔离机制**存在**；缺的是**谁能进来**。
  *
  *   ⇒ ⇒ ★★★ **普通 user 可读到跨全部租户的成本与用量数据。**

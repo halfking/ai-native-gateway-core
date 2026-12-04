@@ -4,7 +4,6 @@
 //   GET /api/credentials/{id}/models/{model}/state
 //
 // ★★★★★★ 这条是 **superAdmin** 档：`registerStateRoutes` 里 `wrap := h.superAdmin`
-//   （admin/credential_state_handlers.go:175）⇒ 抽屉席**必须**设 requiresRole: 'super_admin'。
 //   ★ 这是本批与前几批相反的方向：free-discovery / logs / modules 的抽屉席都**故意不设**。
 //
 // ★★★★★★★★★★ `state` **可以是 `null`** —— 三层缓存（内存 → Redis → DB）全 miss。

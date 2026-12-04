@@ -253,7 +253,6 @@ describe('常量对齐后端字面量', () => {
   })
 
   it('分桶档位只有 5 / 15 / 60', () => {
-    // admin/board_time_range.go:47-67 `trendBucketMinutes`
     expect(TREND_BUCKET_5M).toBe(5)
     expect(TREND_BUCKET_15M).toBe(15)
     expect(TREND_BUCKET_60M).toBe(60)
@@ -368,7 +367,6 @@ describe('分桶自定义档按实际跨度', () => {
   })
 
   it('跨度 48 小时边界仍落五分钟档', () => {
-    // board_time_range.go:51 `span <= 48*time.Hour` 是闭区间
     expect(trendBucketMinutesForSpan(48 * 60 * 60 * 1000)).toBe(5)
   })
 
@@ -377,7 +375,6 @@ describe('分桶自定义档按实际跨度', () => {
   })
 
   it('跨度 14 天边界仍落十五分钟档', () => {
-    // board_time_range.go:53 `span <= 14*24*time.Hour` 是闭区间
     expect(trendBucketMinutesForSpan(14 * 24 * 60 * 60 * 1000)).toBe(15)
   })
 
@@ -405,7 +402,6 @@ describe('预设窗口起点减 days-1 天', () => {
   })
 
   it('days 7 起点是六天前零点而不是七天前', () => {
-    // admin/board_time_range.go:120 `Add(-(days-1) * 24h)`
     expect(trendPresetStartUtc(7, today).toISOString()).toBe('2026-10-02T00:00:00.000Z')
   })
 

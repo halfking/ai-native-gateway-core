@@ -91,7 +91,6 @@ async function load(force = false): Promise<void> {
     const response = await fetchAvailableModels()
     families.value = response.families ?? []
     // ★ 2026-10-28：popular 的线上契约是 Go popularModelEntry 对象数组
-    // （{canonical_name, display_name, source}，admin/routing.go:2702）——
     // 此前按 string[] 直接消费：插值把整个对象渲染成 JSON 字样（用户看到的
     // 「路由检查选模型是一列 JSON」），点选还会把对象塞进 v-model。
     // 现在统一走 utils/availableModels 的投影：显示 display_name、

@@ -6,7 +6,6 @@ import { fetchNodeAudit, unwrapNodeAudit, NODE_AUDIT_MAX_LIMIT, type NodeAuditEn
  *
  * 测 limit 夹取必须**观察实际发出的 URL**，不能只断言函数被调用过 ——
  * 「调用了 fetchNodeAudit(limit=99999)」不等于「query 里是 200」。
- * 后端 audit_operations.go:95-103 的行为是：<1 或非数字直接 400，
  * >200 静默 clamp。所以前端夹取的价值是**不让非法值出门**。
  */
 

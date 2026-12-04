@@ -3,7 +3,6 @@
 //
 // GET /api/admin/probe/tasks?status=pending|in_flight|completed&limit=
 //
-// 权限：**admin 档**（`admin/probe_dashboard.go:1907` 的 `adminWrap(h.handleProbeTaskRoute)`），
 //   tenant_admin 可用 ⇒ 抽屉席**不设** `requiresRole`。
 //   ★ 该路由是**方法多路复用**（GET/POST/DELETE 同一条），本页**只碰 GET**。
 //
@@ -18,7 +17,6 @@
 //      ⇒ 用真值判断会把 `0` 说成「没测出状态码」—— **凭空造出一个事实**。
 //   3. `outcome` 与 `next_retry_at_ms` 各自**只出现在一条腿**上，互斥且可验。
 //   4. 供应商三键**全缺** = 未知（不是空串、不是 null）。
-//   5. `count` 是**本页长度**不是总数（`probe_dashboard.go:1879` 的 `len(tasks)`）。
 //   6. 三条腿的 ORDER BY **都有 id tiebreak** ⇒ 排序完全确定，可自验。
 
 import { computed, onBeforeUnmount, ref } from 'vue'

@@ -14,14 +14,12 @@
 //
 // (1) ★★★ **顶层字段全是 legacy 的。**
 //     handler 把 `ProbeSystemHealth` marshal 后摊平到顶层
-//     （probe_dashboard.go:958-972），新数据只挂在 `unified` 下，
 //     且字段名完全不同（顶层 `total_nodes` vs `unified.total_credentials`）。
 //     ⇒ 本页**只读 `unified`**。API 层也没导出顶层具名字段，
 //       「读错源」在类型层面就做不到。
 //
 // (2) ★★★ **`queue-snapshot` 顶层 `queues` / `total` 也是 legacy 的**，
 //     而那个 legacy 视图里躺着 **572 行历史积压**（handler 自己的注释：
-//     probe_dashboard.go:764-767「the 572-row historical backlog lives in the
 //     legacy view and is unaffected by the active queue」）。
 //     ⇒ 拿 `total` 当「当前积压」会显示 572，而活动队列可能只有 25。
 //     本页的「活动积压」只由 `unified` 算（`activeBacklogOf`），

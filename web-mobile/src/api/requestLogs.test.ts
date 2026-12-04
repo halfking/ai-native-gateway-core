@@ -11,7 +11,6 @@ import {
  * 请求日志 API 层（2026-10-06）。
  *
  * ★ 本组判据针对一个**读源码才看得到**的静默行为：后端会**擅自收窄时间窗**。
- *   admin/logs.go:476 → clampQueryWindowForTenant（:1336-1341）：
  *     · 非 default 租户：跨度 > 72h ⇒ 收窄到「以 end 为锚回推 72h」
  *     · default 租户 / 空 tenant：跨度 > 366 天 ⇒ 同样收窄
  *   **响应里没有任何字段说明窗口被改过**，count 也只是「被改过之后的窗口内」的计数。
@@ -35,7 +34,7 @@ describe('maxWindowHours —— 必须与后端 clampQueryWindowForTenant 对齐
     expect(maxWindowHours('default')).toBe(DEFAULT_MAX_WINDOW_DAYS * 24)
   })
 
-  it('空 / null / undefined → default 档（后端判定是 tenantID != "" && != "default"，logs.go:1337）', () => {
+  it('空 / null / undefined → default 档（后端判定是 tenantID != "" && != "default"，）', () => {
     expect(maxWindowHours('')).toBe(DEFAULT_MAX_WINDOW_DAYS * 24)
     expect(maxWindowHours(null)).toBe(DEFAULT_MAX_WINDOW_DAYS * 24)
     expect(maxWindowHours(undefined)).toBe(DEFAULT_MAX_WINDOW_DAYS * 24)
