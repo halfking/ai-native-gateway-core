@@ -305,8 +305,15 @@ func (r *Resolver) decryptKey(enc []byte) (string, error) {
 //   - Protocol/CatalogCode 决定协议分派与参数归一（executor_chat.go）；
 //   - Candidate.APIKey 由 executor 直接放进 Authorization 头（executor_chat.go:492）；
 //   - RawModel 是发往上游的模型名（COALESCE(canonical_name, model_id)）；
-//   - Tier/Weight/信号列留零值（lite 无实时信号）；ConcurrencyMode 空 ⇒
-//     调度器默认 concurrency 且 ConcurrencyLimit=nil ⇒ 不限并发。
+//   - Tier/Weight/BillingMode 取 PG 投影同款 COALESCE 默认（provider/client.go
+//     候选 SQL：routing_tier→2 / weight→100 / billing_mode→'per_token'）。
+//     ★ Tier 不是装饰：executors/router.go tierOrder={1,2,3,9} 按 tier 分桶，
+//     Tier=0 不落任何桶会被 planByTier 静默丢弃 ⇒ 候选 1→0、转发 503
+//     （2026-12-05 lite 部署实测根因，resolver_test 负控 TestGetCandidates_
+//     RoutingProjectionDefaults 把它钉住）；Weight=100 参与 P2C/加权首跳；
+//     BillingMode='per_token' 决定 splitByBillingRound 落 round2（按量轮）。
+//   - ConcurrencyMode 空 ⇒ 调度器默认 concurrency 且 ConcurrencyLimit=nil
+//     ⇒ 不限并发。
 func (row modelBindingRow) toCandidate() provider.Candidate {
 	cand := provider.Candidate{
 		CredentialID:      stableID(row.credID),
@@ -321,6 +328,9 @@ func (row modelBindingRow) toCandidate() provider.Candidate {
 		CircuitState:      "closed",
 		AvailabilityState: "available",
 		StreamMode:        provider.StreamModeBoth,
+		Tier:              2,
+		Weight:            100,
+		BillingMode:       "per_token",
 	}
 	if row.ctxWindow > 0 {
 		w := row.ctxWindow
