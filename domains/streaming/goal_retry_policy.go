@@ -61,7 +61,12 @@ func defaultGoalRetryPolicy() GoalRetryPolicy {
 //   - retryWriter.wrote（语义首帧已上线）后重试照旧被压制
 //     （goal_retry_suppressed_after_stream_commit）——keepalive 注释不算
 //     语义帧，是 retryCommitWriter 刻意不覆盖的形态；
-//   - 有界：≤2 次、总预算 ≤40s（客户端典型读超时 50-60s 之内）；
+//   - 有界：≤2 次、退避预算 40s（2026-12-05 批判式审计轮 N3 口径订正：
+//     TotalTimeout 只约束「attempt 间退避等待 + attempt 前置取消检查」，
+//     **不约束单次在飞的上游执行**——ExecParams 不携带 retryCtx，执行走
+//     r.Context() 派生链 ⇒ 最坏耗时 = 40s + 最后一次完整执行时长，仍可能
+//     突破客户端 50-60s 读超时。这是有意保守的取舍：给在飞执行设硬截止
+//     属语义变更（会掐断慢上游的正常长流），需 owner 裁决后再做）；
 //   - 不读租户设置、不受 cost_mode 影响——它是网关的基础恢复能力，
 //     与 Goal 会话的租户可调策略是两回事。
 func TransientChatRetryPolicy() GoalRetryPolicy {

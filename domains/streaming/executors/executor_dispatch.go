@@ -906,7 +906,7 @@ func dispatchErrToExecuteError(err error) *ExecuteError {
 // model_not_found 后中断，而非继续尝试其他可用模型。
 func upstreamRequestSideKind(err error) errorsx.ErrorKind {
 	var ue *upstreampkg.Error
-	if !errors.As(err, &ue) || ue == nil || ue.Kind =="" {
+	if !errors.As(err, &ue) || ue == nil || ue.Kind == "" {
 		return ""
 	}
 	// 2026-11-13: 凭据级致命错误单独放行（虽不属 IsRequestSideError，但
@@ -915,7 +915,7 @@ func upstreamRequestSideKind(err error) errorsx.ErrorKind {
 		return ue.Kind
 	}
 	// 2026-12-03: 模型不可用错误单独放行（handler 依赖精确分类触发 auto 切换）。
-	if ue.Kind ==errorsx.KindModelNotFound || ue.Kind == errorsx.KindModelDeprecated {
+	if ue.Kind == errorsx.KindModelNotFound || ue.Kind == errorsx.KindModelDeprecated {
 		return ue.Kind
 	}
 	if !errorsx.IsRequestSideError(ue.Kind) {
