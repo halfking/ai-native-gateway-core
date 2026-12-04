@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"strconv"
 	"strings"
 
 	"github.com/kaixuan/llm-gateway-go/internal/modelname"
@@ -275,8 +276,8 @@ func (d *Detector) recordTokenArith(ctx context.Context, c Candidate, kind strin
 		ClientModel:   c.ClientModel,
 		OutboundModel: c.OutboundModel,
 		RawModel:      c.RawModel,
-		ExpectedValue: itoa(expected),
-		ActualValue:   itoa(actual),
+		ExpectedValue: strconv.Itoa(expected),
+		ActualValue:   strconv.Itoa(actual),
 		Sample:        c.ProviderResponseID,
 		Context: map[string]any{
 			"kind":              kind,
@@ -426,28 +427,6 @@ func ptrOrZero(p *int) int {
 
 // itoa is a local copy of strconv.Itoa so detector.go doesn't have to
 // import strconv for one call.
-func itoa(i int) string {
-	// signed int; handles 0..max int without allocation by hand.
-	if i == 0 {
-		return "0"
-	}
-	neg := i < 0
-	if neg {
-		i = -i
-	}
-	var buf [20]byte
-	pos := len(buf)
-	for i > 0 {
-		pos--
-		buf[pos] = byte('0' + i%10)
-		i /= 10
-	}
-	if neg {
-		pos--
-		buf[pos] = '-'
-	}
-	return string(buf[pos:])
-}
 
 // ExtractRespModelFromBody returns the upstream-returned model name
 // from an OpenAI-shaped chat completions body. Mirrors

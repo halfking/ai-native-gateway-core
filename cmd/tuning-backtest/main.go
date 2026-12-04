@@ -367,10 +367,3 @@ func safeFloat(p *float64) float64 {
 	}
 	return *p
 }
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}

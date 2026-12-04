@@ -149,7 +149,7 @@ func TestRedisManager_FollowerTTLExpired(t *testing.T) {
 	// ★ 2026-10-21（R66 轮「全仓时钟判据普查」）：下界从 `200ms` 收到 **50ms**。
 	//
 	// 原因（**实测**，不是推测）：follower 的 watcher 用的是 **PTTL 剩余量**
-	//（admin/distlock/lock.go:152-168），而 PTTL 是**毫秒分辨率**的读数
+	//（internal/distlock/lock.go:152-168），而 PTTL 是**毫秒分辨率**的读数
 	// ⇒ 它的自然值与 200ms 只差**亚毫秒**。
 	// 实测 10 次：elapsed ∈ [200.03ms, 201.64ms]
 	// ⇒ **最坏余量 0.03ms（自然值的 0.015%）**

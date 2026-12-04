@@ -77,18 +77,18 @@ func TestMigration566CredentialsGovernorRevisionDownContract(t *testing.T) {
 	}
 }
 
-// TestMigration566EnsureParity pins that the db.go runtime ensure keeps the
+// TestMigration566EnsureParity pins that the Go runtime ensure keeps the
 // same setval monotonicity and revision-preservation semantics as the SQL
 // migration, so the two mirrors cannot drift silently.
 func TestMigration566EnsureParity(t *testing.T) {
-	src, err := os.ReadFile("../../../db/db.go")
+	src, err := os.ReadFile("../../../db/credential_migrations.go")
 	if err != nil {
-		t.Fatalf("read db.go: %v", err)
+		t.Fatal(err)
 	}
 	body := string(src)
 	start := strings.Index(body, "func (d *DB) ensureCredentialGovernorRevision")
 	if start == -1 {
-		t.Fatal("ensureCredentialGovernorRevision not found in db.go")
+		t.Fatal("ensureCredentialGovernorRevision not found in credential_migrations.go")
 	}
 	end := strings.Index(body[start:], "\nfunc ")
 	if end == -1 {
@@ -101,7 +101,7 @@ func TestMigration566EnsureParity(t *testing.T) {
 		"pg_notify('credentials_revision', NEW.revision::text)",
 	} {
 		if !strings.Contains(ensureSQL, want) {
-			t.Errorf("db.go ensureCredentialGovernorRevision missing %q (migration/ensure drift)", want)
+			t.Errorf("ensureCredentialGovernorRevision missing %q (migration/ensure drift)", want)
 		}
 	}
 }

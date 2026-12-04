@@ -21,7 +21,6 @@ import { req, type RequestOptions } from './client'
  * ## ★★★★★ 本族最要紧的七件事
  *
  * (1) ★★★★★ **`policy` 的响应形状是 `row_to_json(rp)` ⇒ 形状由表决定，不由代码决定。**
- *      `routing.go:2527` 的 `SELECT row_to_json(rp)::text FROM routing_policy rp`
  *      ⇒ **21 个列全是响应键**，加一个 DDL 就要加一个客户端键。
  *      建表见 `deploy/sql/schemas/baseline/01-schema.sql`：
  *      ```sql
@@ -67,7 +66,6 @@ import { req, type RequestOptions } from './client'
  *      ⇒ ★ `display_only` 是**硬编码常量** ⇒ 校验它的取值是**恒真判据**，只校类型。
  *
  * (5) ★★★★ **`policy` / `featured` / `scoring-weights` 三个都硬编码 `tenant_id = 'default'`。**
- *      `routing.go:2529` / `:2592` / `:4038`。
  *      ⇒ ★ 对照第四个端点：`featured-models` 走 `EffectiveTenantIDAll(r)`（`routingopt/context.go:69`），
  *        tenant_admin 拿自己的租户、super_admin 拿全租户合计 ⇒ **它才是对的**。
  *      ⇒ 「同一个前缀下不同端点有不同隔离口径」—— 本仓第四次出现（对比第七十三批、
@@ -79,11 +77,9 @@ import { req, type RequestOptions } from './client'
  *      ⇒ 「没配精选模型」与「查不出来」**同形**。
  *
  * (7) ★★★ **`featured-models` 的 `standardized_name` 恒等于 `name`。**
- *      `routing.go:4081-4082` 两个字段都取 `p.CanonicalName`
  *      ⇒ 客户端不该把它们渲染成两种不同的东西（也不该拿它做「标准化前/后」的对照）。
  */
 
-/** `admin/routing.go:3912` 的 note 原文。 */
 export const SCORING_WEIGHTS_DISPLAY_ONLY_NOTE =
   'these weights only affect /api/routing/resolve and /api/routing/score-details previews, not live routing'
 
@@ -143,7 +139,6 @@ export const ROUTING_POLICY_KEYS = [
 /** `scoringWeightsDisplayOnlyPayload` 加上的两个披露键。 */
 export const SCORING_WEIGHTS_DISCLOSURE_KEYS = ['display_only', 'note'] as const
 
-/** featured-models 的四个元素键（`admin/routing.go:4075-4080`，无 omitempty）。 */
 export const FEATURED_MODEL_KEYS = [
   'name',
   'standardized_name',
@@ -153,13 +148,11 @@ export const FEATURED_MODEL_KEYS = [
 
 /**
  * ★ `source` 是**两个字面量**决定的封闭枚举
- * （`routing.go:2862` 的 `"policy"` 与 `:2903` 的 `"usage"`），
  * 与第七十四批那种「只判 `!= ""`」的开放字符串不同 ⇒ 这里**可以**校验取值。
  */
 export const FEATURED_MODEL_SOURCES = ['policy', 'usage'] as const
 export type FeaturedModelSource = (typeof FEATURED_MODEL_SOURCES)[number]
 
-/** `routing.go:4057` 的 limit 实参 20；只作用于 usage 来源（`:2865-2867`）。 */
 export const FEATURED_MODELS_USAGE_LIMIT = 20
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -214,7 +207,6 @@ export interface RoutingScoringWeights {
 
 export interface FeaturedModelEntry {
   name: string
-  /** ★ 恒等于 `name`（`routing.go:4081-4082`）。 */
   standardized_name: string
   count: number
   source: FeaturedModelSource
@@ -267,7 +259,6 @@ export function fetchRoutingFeaturedModels(
 
 /**
  * ★★ `{}` 与整行是**两种合法形状**（文件头第 (2) 条）：
- * `routing.go:2533` 把「没有行」「查询失败」「文本为空」都写成 `{}`。
  * ⇒ 这里返回 `null` 表示「服务端给的是空对象」，**不表示「查询失败」** ——
  *   后端根本没给客户端分辨的余地。
  */
@@ -390,7 +381,6 @@ export function unwrapRoutingFeaturedModels(resp: unknown): RoutingFeaturedModel
 
 /**
  * ★★ 空对象 = 「没有这一行」或「查询失败」或「文本为空」三合一
- * （`routing.go:2533`）⇒ 解包器返回 `null`，客户端**只能说「拿不到」**，
  * 不能说「未配置」。
  */
 
@@ -413,7 +403,6 @@ export const ROUTING_DEFAULT_TENANT_ONLY_ENDPOINTS = [
 export const ROUTING_CALLER_SCOPED_ENDPOINTS = ['featured-models'] as const
 
 /**
- * ★★ `standardized_name` 与 `name` 同源（`routing.go:4081-4082`）⇒ 永不相等时才可疑。
  * @returns true 表示「两个字段真的对不上」，属契约漂移。
  */
 export function featuredModelNameMismatch(m: FeaturedModelEntry): boolean {

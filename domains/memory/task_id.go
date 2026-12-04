@@ -4,6 +4,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -27,7 +28,7 @@ func TaskID(r *http.Request, body []byte, apiKeyID int) string {
 	if len(body) > 0 {
 		h := sha1.Sum(body)
 		hexd := hex.EncodeToString(h[:8])
-		return sanitize("gateway:auto:"+itoa(apiKeyID)+":"+hexd, 200)
+		return sanitize("gateway:auto:"+strconv.Itoa(apiKeyID)+":"+hexd, 200)
 	}
 	return ""
 }
@@ -37,9 +38,9 @@ func UserID(tenantID string, apiKeyID int, taskID string) string {
 		return ""
 	}
 	if tenantID == "" || tenantID == "default" {
-		return "k:" + itoa(apiKeyID) + ":" + taskID
+		return "k:" + strconv.Itoa(apiKeyID) + ":" + taskID
 	}
-	return "t:" + sanitize(tenantID, 64) + ":k:" + itoa(apiKeyID) + ":" + taskID
+	return "t:" + sanitize(tenantID, 64) + ":k:" + strconv.Itoa(apiKeyID) + ":" + taskID
 }
 
 func sanitize(s string, maxLen int) string {
@@ -100,26 +101,4 @@ func extractJSONString(body []byte, key string) string {
 		return ""
 	}
 	return string(rest[:end])
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var b [20]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		b[i] = '-'
-	}
-	return string(b[i:])
 }

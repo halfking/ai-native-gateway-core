@@ -11,7 +11,6 @@
 //   三条端点都挂在 `admin/handler.go:1560 `registerSettingsRoutes`` 的**前缀子路由**上：
 //     `mux.HandleFunc("/api/admin/usage/", h.admin(h.HandleUsageAdmin))`
 //   → `admin/usage.go:49` `HandleUsageAdmin` 按 path 尾段分发到
-//     `usageCostTrend`(`usage_enhanced.go:128`) / `usagePeriodCompare`(`:347`)
 //     / `usageCacheEconomics`(`:616`)。
 //
 //   ★★ 三个 handler **都有**租户过滤（`EffectiveTenantIDAll(r)` + `AND ... tenant_id = $N`）

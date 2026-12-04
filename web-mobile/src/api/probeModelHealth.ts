@@ -5,7 +5,6 @@ import { req, type RequestOptions } from './client'
 //   GET /api/admin/probe/node-tasks    节点探测队列（queue-tasks 的姊妹端点）
 //
 // 鉴权：两条都在 `RegisterProbeDashboardRoutes(mux, wrapAdmin)`
-// （admin/probe_dashboard.go:1900-1909 `RegisterProbeDashboardRoutes`）⇒ **admin 档**，不设 requiresRole。
 //
 // 它与已上移的页面分工：
 //   /probe            = 具体哪个**任务**在跑、供应商直连多快
@@ -18,7 +17,6 @@ import { req, type RequestOptions } from './client'
 //
 // (1) ★★★ **`nullFloat64` / `nullInt` 把 SQL NULL 变成 0**，
 //     而 JSON 字段是**普通 `float64` / `int`**（无指针、无 omitempty）
-//     —— admin/probe_dashboard.go:2336-2348 `admin`。
 //     ⇒ `healthy_percentage: 0` 有两种完全不同的含义：
 //       「0% 的凭据健康」（真值）/「SQL 算出来是 NULL」（没数据）。
 //     **客户端拿不到区分依据** —— 信息在后端就丢了。

@@ -16,10 +16,8 @@ import type { DataLifecycleStats } from '@/api/dataLifecycleStats'
  * DataFlowView 的不变量（2026-10-08，第六十七批）。
  *
  * ★ 钉住的九处「不能都渲染成同一个东西」（全部来自第六十六批的后端取证）：
- *   ① ★★★★ **`metrics` 是全表口径**（data_lifecycle_metrics.go:63 无 WHERE，
  *      注册却是 admin(...)）⇒ 必须挂「整表」横幅。
  *   ② ★★★★ **`stats.total_rows` 租户口径 / `total_size_bytes` 全表口径**
- *      （data_lifecycle.go:75-76）⇒ 两行各挂标签，不能并排成「本租户 X 行 / Y 字节」。
  *   ③ ★★★★ **四段可为 null** ⇒ 显示「查不出来」，不是「0 行」。
  *   ④ ★★★★ **by_tenant / growth_trend 的空数组是二义的**（查询失败非致命）
  *      ⇒ 措辞不能说「无数据」。

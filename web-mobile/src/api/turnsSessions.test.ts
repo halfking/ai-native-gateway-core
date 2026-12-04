@@ -81,7 +81,6 @@ describe('turns sessions 分页是游标', () => {
     expect(String(fetchMock.mock.calls[0]![0])).toContain('cursor=c1%3Aabc')
   })
 
-  // ★ 后端越界是**静默回落 20**（admin/turns_sessions.go:244-249），不是 400。
   //   发 999 用户看不到任何提示，只会拿到 20 条 ⇒ 必须前端夹。
   it('limit 越界被夹到 50（1..50）', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(SESSIONS))
@@ -135,7 +134,6 @@ describe('routing audit 越界是 400，必须在发出前夹住', () => {
     filter: { action: '', actor: '', override_id: '', days: '7' },
   }
 
-  // ★ 与本仓库另一处语义相反：admin/audit_operations.go:95-103 的 limit
   //   越界是**静默 clamp**。两处不能互相照抄 —— 照抄会让这里直接 400。
   it('days 超 90 被夹到 90', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(RESP))

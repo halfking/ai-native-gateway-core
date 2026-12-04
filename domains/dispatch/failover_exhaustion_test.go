@@ -11,6 +11,7 @@ package dispatch
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -79,7 +80,7 @@ func TestCombinationExhaustionAggregateError(t *testing.T) {
 	}
 	seenCombos := map[string]bool{}
 	for _, attempt := range exhausted.Attempts {
-		seenCombos[attempt.Model+"#"+itoa(int(attempt.CredentialID))] = true
+		seenCombos[attempt.Model+"#"+strconv.Itoa(int(attempt.CredentialID))] = true
 		if attempt.Reason != "upstream_error" {
 			t.Fatalf("attempt reason = %q, want upstream_error", attempt.Reason)
 		}

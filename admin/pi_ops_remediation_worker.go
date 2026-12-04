@@ -136,6 +136,31 @@ func piOpsWriteState(ctx context.Context, tx *sql.Tx, queueID int64, st opsRemed
 	return nil
 }
 
+// lockAndAssertNotApplied 锁住分析结果行、并在**事务内**复核「未应用」。
+//
+//	★ 2026-12-04 12h 修订审计轮补（并发锁控制）。
+//	★ SELECT ... FOR UPDATE ⇒ 同一 queue_id 的两个 apply 串行化；
+//	★ 第二个到达时读到的 applied 已是 true ⇒ 直接拒绝、绝不取第二次快照。
+//	★ 行不存在 ⇒ 业务错误（不是 500）：调用方给的是「这条结果不存在」。
+func lockAndAssertNotApplied(ctx context.Context, tx *sql.Tx, queueID int64) error {
+	var applied bool
+	err := tx.QueryRowContext(ctx, `
+		SELECT COALESCE(metadata->'ops_remediation'->>'applied', 'false') = 'true'
+		FROM error_analysis_results WHERE queue_id = $1 FOR UPDATE`, queueID,
+	).Scan(&applied)
+	if errors.Is(err, sql.ErrNoRows) {
+		return &piOpsBusinessError{msg: fmt.Sprintf(
+			"analysis result for queue_id %d not found", queueID)}
+	}
+	if err != nil {
+		return fmt.Errorf("lock analysis result %d failed: %w", queueID, err)
+	}
+	if applied {
+		return &piOpsBusinessError{msg: "ops actions already applied (revert first to re-apply)"}
+	}
+	return nil
+}
+
 // ApplyOpsFix 应用某条分析结果的运维面动作。
 //
 //	POST /api/admin/pi-analysis/results/{queue_id}/apply-ops
@@ -210,6 +235,24 @@ func (h *PIAnalysisHandler) applyOpsInTx(ctx context.Context, queueID int64, act
 		return nil, fmt.Errorf("begin ops transaction: %w", err)
 	}
 	defer tx.Rollback()
+
+	// ★★★ 【2026-12-04 12h 修订审计轮补】并发闸：★ 先锁住这条分析结果行并复核「是否已应用」 ★★★
+	//
+	// ★ **为什么必须在这里（而不是只靠调用方的事务外判定）**：
+	//   ★ 「是否已应用」原先在【事务外】读（loadPIOpsResult 用 h.db）、
+	//   ★ 而「旧值快照」在【动作执行时】才读 ⇒ 判-写之间存在窗口 ★
+	//   ★ 窗口内 HTTP 端点与后台 worker（或两个 admin）可同时通过「未应用」判定 ★
+	//
+	// ★ **不锁的具体后果（实测推演、已写进审计档）**：
+	//   ① 并发第二条在凭据的 FOR UPDATE 处排队 ⇒ 拿到锁时读到的是**第一条已改过的状态**
+	//      ⇒ 旧值快照被污染（old 记成 cooling，而不是原始的 ready）
+	//   ② revert 按这个被污染的快照恢复 ⇒ 凭据永远停在 cooling
+	//   ③ 而 revert 返回 Reverted:true ⇒ **对运维谎报「已恢复」** ★
+	//
+	// ★ **锁行 + 复核** ⇒ 同一 queue_id 的 apply 串行化 ⇒ 快照只被取一次、且取自未被本通道污染的状态 ★
+	if err := lockAndAssertNotApplied(ctx, tx, queueID); err != nil {
+		return nil, err
+	}
 
 	records, err := applyOpsActions(ctx, tx, actions, appliedBy)
 	if err != nil {

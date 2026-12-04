@@ -124,6 +124,8 @@ func (m *RedisQuotaManager) GetRemainingQuota(ctx context.Context, tenantID stri
 // CheckQuotaExceeded 检查是否超额
 //
 // 返回：是否超额，超额量
+//
+// Deprecated: 零调用方（2026-12-04 全仓核实，含测试与跨包），待删除。
 func (m *RedisQuotaManager) CheckQuotaExceeded(ctx context.Context, tenantID string, period TimePeriod, totalQuota int64) (bool, int64, error) {
 	usage, err := m.GetUsage(ctx, tenantID, period)
 	if err != nil {
@@ -161,6 +163,8 @@ func (m *RedisQuotaManager) getCurrentPeriod(now time.Time) TimePeriod {
 // BatchGetUsage 批量获取多个租户的使用量
 //
 // 性能优化：使用Pipeline减少网络往返。
+//
+// Deprecated: 零调用方（2026-12-04 全仓核实，含测试与跨包），待删除。
 func (m *RedisQuotaManager) BatchGetUsage(ctx context.Context, tenantIDs []string, period TimePeriod) (map[string]*QuotaUsage, error) {
 	if len(tenantIDs) == 0 {
 		return make(map[string]*QuotaUsage), nil

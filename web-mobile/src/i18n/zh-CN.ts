@@ -730,7 +730,6 @@ export const zhCN = {
     failures: '失败 {n}',
     avgLatency: '平均 {ms}ms',
     empty: '该时间窗内没有请求',
-    /** 提示后端会静默收窄时间窗（admin/logs.go:1336-1341），避免用户以为拿到了全量。 */
     windowCapped: '当前租户最多查询 {h} 小时，更早的数据需在桌面端查询。',
     range1h: '1 小时',
     range6h: '6 小时',
@@ -1691,7 +1690,6 @@ export const zhCN = {
     count: '{r} 个模型 × {c} 个任务',
     empty: '所选窗口内没有可聚合的路由记录',
     errForbidden: '仅超管可查看路由矩阵',
-    // ★ analytics.go:36 的合成键：显式指定模型、网关没做任务分类的请求。
     //   直接渲染 __specified__ 会让人以为有个叫这名字的真实任务类型。
     specified: '指定模型',
     unknownTask: '未分类',
@@ -4547,7 +4545,6 @@ sctx: {
     legLabel: '队列分段',
     leg: { pending: '待处理', in_flight: '在途', completed: '已完成' },
     limit: '每页条数',
-    // ★★ count 是本页长度不是总数（admin/probe_dashboard.go:1879 的 len(tasks)）
     pageCount: '本页 {n} 条',
     pageFull: '★ 本页取满（{n} 条 = 每页上限），可能还有下一页；count 只是本页长度，不是总数。',
     pageComplete: '本页未取满，按本页条数即全部。',

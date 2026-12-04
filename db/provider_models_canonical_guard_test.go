@@ -1,7 +1,6 @@
 package db
 
 import (
-	"os"
 	"strings"
 	"testing"
 )
@@ -26,13 +25,13 @@ import (
 // quality_fix_mode (§10.98.3), provider soft delete (§10.98.7), goal client
 // signal (§10.98.8).
 func TestEnsureProviderModelsCanonicalClearedAt_ShortCircuitsDDL(t *testing.T) {
-	src, err := os.ReadFile("db.go")
-	if err != nil {
-		t.Fatalf("read db.go: %v", err)
-	}
-	text := string(src)
+	text := readDBSources(t)
 
-	fn := text[strings.Index(text, "func (d *DB) ensureProviderModelsCanonicalClearedAt("):]
+	idx := strings.Index(text, "func (d *DB) ensureProviderModelsCanonicalClearedAt(")
+	if idx < 0 {
+		t.Fatal("ensureProviderModelsCanonicalClearedAt not found in db sources")
+	}
+	fn := text[idx:]
 	if end := strings.Index(fn[1:], "\n}\n"); end > 0 {
 		fn = fn[:end+1]
 	}
@@ -104,7 +103,11 @@ func TestEnsureProviderModelsCanonicalClearedAt_ShortCircuitsDDL(t *testing.T) {
 		// Guarding only the ALTER would leave COMMENT ON COLUMN — same
 		// ACCESS EXCLUSIVE — running unconditionally, so the guard would buy
 		// nothing on the busiest table.
-		probe := text[strings.Index(text, "func (d *DB) providerModelsCanonicalClearedAtCurrent("):]
+		idx := strings.Index(text, "func (d *DB) providerModelsCanonicalClearedAtCurrent(")
+		if idx < 0 {
+			t.Fatal("providerModelsCanonicalClearedAtCurrent not found in db sources")
+		}
+		probe := text[idx:]
 		if end := strings.Index(probe[1:], "\n}\n"); end > 0 {
 			probe = probe[:end+1]
 		}
@@ -153,7 +156,11 @@ func TestEnsureProviderModelsCanonicalClearedAt_ShortCircuitsDDL(t *testing.T) {
 	})
 
 	t.Run("probe_failure_falls_through_to_the_ddl", func(t *testing.T) {
-		probe := text[strings.Index(text, "func (d *DB) providerModelsCanonicalClearedAtCurrent("):]
+		idx := strings.Index(text, "func (d *DB) providerModelsCanonicalClearedAtCurrent(")
+		if idx < 0 {
+			t.Fatal("providerModelsCanonicalClearedAtCurrent not found in db sources")
+		}
+		probe := text[idx:]
 		if end := strings.Index(probe[1:], "\n}\n"); end > 0 {
 			probe = probe[:end+1]
 		}

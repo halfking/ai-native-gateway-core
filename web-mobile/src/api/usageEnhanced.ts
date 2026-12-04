@@ -44,7 +44,6 @@ import { req, type RequestOptions } from './client'
  *     ```
  *     `IsTenantAdmin` 只认 `tenant_admin` ⇒ ★★ **`user` 拿到的是空串**，
  *     而空串在三个 handler 里意味着「**不加** `AND ... tenant_id = $N`」：
- *     - `usageCostTrend`     （`usage_enhanced.go:128`）`tid := EffectiveTenantIDAll(r)` + `AND %s.tenant_id = $3`
  *     - `usagePeriodCompare` （`:347`）同款
  *     - `usageCacheEconomics`（`:616`）同款
  *     ⇒ ⇒ ★★★★★ **普通 user 可读到跨全部租户的成本与用量数据。**
@@ -67,7 +66,6 @@ import { req, type RequestOptions } from './client'
  * ## ★★★★★ 本族最要紧的五件事
  *
  * (1) ★★★★★ **`degraded` 是恒发字段（不带 omitempty），而 `degraded_reason` 是条件键。**
- *      三个响应都是（`usage_enhanced.go:51-52` / `:334-336` / `:612-613`）：
  *      ```go
  *      Degraded       bool   `json:"degraded"`                 // 恒发
  *      DegradedReason string `json:"degraded_reason,omitempty"` // 仅降级时下发
@@ -120,9 +118,7 @@ import { req, type RequestOptions } from './client'
  * 公共：时间窗
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-/** admin/usage_enhanced.go:148 `resolveUsageTimeRange(r, 7)`。 */
 export const COST_TREND_DAYS_DEFAULT = 7
-/** admin/usage_enhanced.go:623 `resolveUsageTimeRange(r, 30)`。 */
 export const CACHE_ECONOMICS_DAYS_DEFAULT = 30
 /** admin/usage.go:1439-1444 `tenantSummary`：**clamp** 到 [1,366]。 */
 export const USAGE_DAYS_MIN = 1
@@ -130,7 +126,6 @@ export const USAGE_DAYS_MAX = 366
 
 /** admin/usage.go:1452/1456 的 `time.Parse("2006-01-02", …)` 布局。 */
 export const USAGE_DATE_FORMAT = 'YYYY-MM-DD'
-/** admin/usage_enhanced.go:466 `time.Parse("2006-01", period)` 布局。 */
 export const PERIOD_FORMAT = 'YYYY-MM'
 
 export interface UsageRangeQuery {
@@ -174,7 +169,6 @@ function usageRangeQuery(q: UsageRangeQuery | undefined, def: number): string {
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 /**
- * admin/usage_enhanced.go:25-36 `CostTrendEntry`。
  * ★ `dimension_value` 的来源列是 `COALESCE(…, 'unknown')`（:165）
  * ⇒ 分组值为空时**归到 `'unknown'`**，不是缺失。
  * ★ `percentage` 是 **0-100**（:205 `* 100.0`），分母为 0 时留 0。
@@ -194,7 +188,6 @@ export interface CostTrendEntry {
   percentage: number
 }
 
-/** admin/usage_enhanced.go:39-53 `CostTrendResponse`。 */
 export interface CostTrendResponse {
   group_by: string
   /** `startTime.Format("2006-01-02")` ⇒ **日期字符串**，不是时间戳。 */
@@ -228,7 +221,6 @@ export const COST_TREND_ENTRY_KEYS = [
 ] as const
 
 /**
- * admin/usage_enhanced.go:91-126 `planCostTrend` 的五个合法维度。
  * ★ 非法值 ⇒ **400**（:142），不是静默回落 —— 与 `group_by` 缺省 `model` 不同。
  */
 export const COST_TREND_GROUP_BYS = ['model', 'provider', 'intent', 'work_type', 'api_key'] as const
@@ -316,7 +308,6 @@ export function costTrendTotalDisagrees(m: CostTrendResponse): boolean {
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 /**
- * admin/usage_enhanced.go:292-313 `PeriodStats`。
  * ★★ `unique_sessions` 已被**删除**（2026-10-03），注释写明理由：
  * 「一个无消费者的指标算不出来时，返回 0 与『真的是 0』在报告上无法区分」。
  * ⇒ 客户端**不要**去读这个键，它不存在。
@@ -331,7 +322,6 @@ export interface PeriodStats {
   unique_models: number
 }
 
-/** admin/usage_enhanced.go:340-345 `DimChange`。 */
 export interface DimChange {
   dimension_value: string
   current_cost: number
@@ -343,7 +333,6 @@ export interface DimChange {
   change_pct: number | null
 }
 
-/** admin/usage_enhanced.go:316-337 `PeriodCompareResponse`。 */
 export interface PeriodCompareResponse {
   current: PeriodStats
   previous: PeriodStats
@@ -378,7 +367,6 @@ export const DIM_CHANGE_KEYS = [
   'dimension_value', 'current_cost', 'previous_cost', 'change_pct',
 ] as const
 
-/** admin/usage_enhanced.go:426/433 的阈值。 */
 export const TREND_THRESHOLD_PCT = 5
 export const SIGNIFICANT_THRESHOLD_PCT = 20
 
@@ -458,7 +446,6 @@ export function trendWithoutSignificance(m: PeriodCompareResponse): boolean {
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 /**
- * admin/usage_enhanced.go:593-614 `CacheEconomicsResponse`。
  *
  * ★★ **单位混在一处**：`cache_hit_ratio` / `effective_cost_ratio` 是 **0-1 比例**，
  * 而 `savings_rate` 是 **0-100 百分数**（:755 `* 100.0`）。

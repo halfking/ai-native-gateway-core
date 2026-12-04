@@ -62,7 +62,6 @@ const sortedModels = computed(() => [...modelItems.value].sort((a, b) => b.total
 
 // ── 成本趋势（cost-trend）─────────────────────────────────────────────
 // ★ 降级与「真的零花费」必须分开：后端可选视图未迁移时返回 200 +
-//   空 `entries` + total_cost 0（admin/usage_enhanced.go:211-229）。若不判 degraded，
 //   一次系统降级会被显示成「这周没花钱」。
 const costGroupBy = ref<CostTrendDimension>('model')
 const costTrend = ref<CostTrendReading | null>(null)

@@ -5,7 +5,6 @@ import { readCostTrend, COST_TREND_DIMENSIONS, type CostTrendResponse } from './
  * 成本趋势的降级语义（2026-10-06）。
  *
  * ★★ 这是本仓**最容易被误读**的一个响应形状，后端原注释写得很直白
- *   （admin/usage_enhanced.go:48-52）：
  *
  *   「这里的降级形状是『可选视图未迁移』⇒ 200 + 空 entries + total_cost 0，
  *     页面上表现为一张空饼图。**若不标记，它与『这段时间真的一分钱没花』同形。**」
@@ -61,7 +60,6 @@ describe('readCostTrend 三态', () => {
   })
 
   it('★ 降级 → degraded，且 total_cost 0 **不可**当真实零花费', () => {
-    // 这就是后端 IsMissingRelationError 分支的返回（admin/usage_enhanced.go:211-229）
     const r = readCostTrend(
       trend({ degraded: true, degraded_reason: 'relation "usage_cost_daily" does not exist', total_cost: 0 }),
     )

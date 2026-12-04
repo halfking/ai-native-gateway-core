@@ -18,7 +18,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/kaixuan/llm-gateway-go/admin/distlock" // 2026-08-19 title-gen per-session distributed lock
 	"github.com/kaixuan/llm-gateway-go/autoroute"
 	"github.com/kaixuan/llm-gateway-go/bg"
 	"github.com/kaixuan/llm-gateway-go/credentialfpslot"
@@ -39,6 +38,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domains/stats"
 	"github.com/kaixuan/llm-gateway-go/domains/stats/boardcache"
 	v2 "github.com/kaixuan/llm-gateway-go/domains/ursm/v2"
+	"github.com/kaixuan/llm-gateway-go/internal/distlock" // 2026-08-19 title-gen per-session distributed lock
 	"github.com/kaixuan/llm-gateway-go/internal/httpx"
 	"github.com/kaixuan/llm-gateway-go/internal/jsonbody"
 	"github.com/kaixuan/llm-gateway-go/internal/reqprobe"
@@ -574,7 +574,7 @@ type Handler struct {
 	statsShadowExecutor *statsShadowExecutor
 	// auditLogger (V3.2-LP5, 2026-08-14) 节点操作审计：异步写入 request_state_transitions。
 	auditLogger *nodeOperationAuditLogger
-	
+
 	// titleGenerator (2026-12-02) generates session titles using LLM.
 	// Backs the /api/sessions/{id}/title/* endpoints. When nil, falls back
 	// to simple string truncation. Wired from cmd/gateway/main.go.
@@ -1576,6 +1576,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	// 2026-12-03：统一系统设置管理（配置查询、验证、文件系统浏览）。
 	h.registerSystemSettingsRoutes(mux)
 
+	// 2026-12-04：统一系统配置视图（时区、环境变量、认证配置聚合展示）。
+	h.registerSystemConfigUnifiedRoutes(mux)
+
 	// 2026-07-06: session state management endpoints.
 	mux.HandleFunc("/api/admin/sessions", admin(h.handleListSessions))
 	mux.HandleFunc("/api/admin/sessions/", admin(h.handleSessionSubrouter))
@@ -1588,11 +1591,11 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/sessions/update/", admin(h.HandleSessionManagementUpdate))
 	mux.HandleFunc("/api/sessions/task-flow/", admin(h.HandleTaskFlow))
 	mux.HandleFunc("/api/sessions/project-costs/", admin(h.HandleProjectCosts))
-	
+
 	// Session title management endpoints (2026-12-02, Migration 1013)
 	// Generate LLM-based titles for sessions to improve UX and searchability.
 	// All endpoints require authentication and enforce tenant isolation.
-	// 
+	//
 	// Routes handled:
 	//   POST   /api/sessions/{session_id}/title/regenerate
 	//   PUT    /api/sessions/{session_id}/title/update
@@ -2365,9 +2368,10 @@ func (h *Handler) SetFreePoolSSE(hub *FreePoolSSEHub) {
 // Pass nil to fall back to simple string truncation (not recommended for production).
 //
 // Typical wiring from cmd/gateway/main.go:
-//   llmClient := promptinjection.NewGatewayLLMClient(...)
-//   titleGen := session.NewTitleGenerator(llmClient, "claude-haiku-3-5", "concise")
-//   adminHandler.SetTitleGenerator(titleGen)
+//
+//	llmClient := promptinjection.NewGatewayLLMClient(...)
+//	titleGen := session.NewTitleGenerator(llmClient, "claude-haiku-3-5", "concise")
+//	adminHandler.SetTitleGenerator(titleGen)
 func (h *Handler) SetTitleGenerator(tg *session.TitleGenerator) {
 	h.titleGenerator = tg
 }

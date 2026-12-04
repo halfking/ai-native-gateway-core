@@ -188,7 +188,6 @@ const routes: RouteRecordRaw[] = [
   // /funnel 答「请求进来后被筛掉了多少、这数可不可信」，
   // /proposals 答「系统认为规则该怎么调、哪些已经落地」。
   // 只看规则不知道规则对不对；只看漏斗不知道该怎么改；只看建议不知道哪些已生效。
-  // ★ funnel 走 admin/analytics.go:58 的 adminWrap（admin/handler.go:1430 用 h.superAdmin
   //   调 RegisterAnalyticsRoutes）；proposals 走 admin/auto_route.go:116 的 adminWrap，
   //   而 RegisterAutoRouteRoutes 本身在 admin/handler.go:1381 就是 h.superAdmin
   //   ⇒ 两条都必挡。
@@ -273,7 +272,6 @@ const routes: RouteRecordRaw[] = [
   // ── 全局横向对比面（2026-10-07）──────────────────────────────────────
   // 与 /funnel 配对：漏斗是单模型纵深，矩阵/流量是全体模型横向对比。
   // ★ 两条都是 superAdmin：matrix/flow 在 RegisterAnalyticsRoutes 里
-  //   （admin/analytics.go:55-58 `RegisterAnalyticsRoutes`），而该注册由 admin/handler.go:1430 用 h.superAdmin 调。
   {
     path: '/matrix',
     name: 'matrix',
@@ -287,7 +285,6 @@ const routes: RouteRecordRaw[] = [
     meta: { titleKey: 'flow.title', requiresAuth: true },
   },
   // 探测系统健康 + 队列快照（2026-10-07）。admin 档：两条都在
-  // `RegisterProbeDashboardRoutes`(mux, wrapAdmin)（probe_dashboard.go:1900-1909，
   // 注册点 cmd/gateway/main.go:7590）⇒ tenant_admin 可用，不设 requiresRole。
   // ★ 这两个端点是双轨形状（顶层字段全是 legacy 的），实现见 probeHealth.ts。
   {
@@ -378,7 +375,6 @@ const routes: RouteRecordRaw[] = [
   //   /data-lifecycle 答「数据库这一层什么状态」（分区清单 + 表体积榜，**表级**），
   //   本页答「记录怎么分布 / 有没有在清理 / 大字段占多少」（**记录级**）。
   //   合并会把两种粒度混在一起，且本页的 `metrics` 是**全表口径**
-  //   （data_lifecycle_metrics.go:63 的 FROM request_logs 无 WHERE），
   //   与 /data-lifecycle 的租户/榜内口径并排会给出错误对比。
   // ★ 同族的 cleanup/preview（POST 且 action 含 delete）、blobs/cleanup/*、
   //   partitions/*、hot/promote 是写操作或 superAdmin，本页一条都不碰。
@@ -657,7 +653,6 @@ const routes: RouteRecordRaw[] = [
     meta: { titleKey: 'fd.title', requiresAuth: true },
   },
   // 凭据 × 模型实时状态（**superAdmin 档**，2026-10-07：
-  // credential_state_handlers.go:175 `wrap := h.superAdmin`）。
   // ⚠️★ 与前几批相反：这一条**要**设 requiresRole，抽屉席也**要**设 super_admin。
   // ★★★★★★★★★★ `state` **可以是 `null`** —— 三层缓存（内存→Redis→DB）全 miss，
   //   domains/credentialstate/manager.go:763 返回 `(nil, nil)`，handler 只判 `err != nil`
@@ -888,7 +883,6 @@ const routes: RouteRecordRaw[] = [
   {
     // ★ 订阅档（2026-10-14，第一百二十批）。
     //   ★★★★ 权限档**第四类**：与批 115/117/118 的第三类相反，也不是批 119 的 admin 档。
-    //   `cmd/gateway/main_jwt_middleware.go:65-73` 的 `requireSuperAdmin` 逐字
     //   `if role != "super_admin" { 403 }` ⇒ **真门**，所以抽屉席设 requiresRole 即完整处置。
     //   ⚠️ meta.requiresRole 目前全仓无人消费（hyper-wiring 的 beforeEach 只查
     //   requiresAuth 与 auth.isAuthenticated）⇒ 深链照样能打开这一页，

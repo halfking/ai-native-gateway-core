@@ -301,7 +301,6 @@ describe('navItemsFor', () => {
       //   的 h.superAdmin 挂载）。注意形参名 `adminWrap` 是假名 ——
       //   权限得读到调用处实际传的那个值。
       'auto-route',
-      // ★ 2026-10-07 第四十九轮：凭据×模型实时状态（admin/credential_state_handlers.go:175
       //   `wrap := h.superAdmin`）—— 这一条**要** super_admin，与前几批 admin 档页面相反。
       'credential-model-state',
       // ★ 2026-11-25 菜单 PC 对齐轮：错误处理手册（PC 端 11-21 落地）。
@@ -388,7 +387,6 @@ describe('navItemsFor', () => {
       //   ★★★★ **权限档第四类**：前三席的超管限制各有各的理由
       //   （后端不一致 / 载荷含别人的数据 / 全局平台事实），
       //   本席的理由是**服务端中间件本身就是那道门**
-      //   （`main_jwt_middleware.go:65-73` 逐字 `if role != "super_admin" { 403 }`），
       //   所以它**同样没有**租户维度，却**不是**第三类那三种理由中的任何一种。
       // ★★ 2026-10-14 第一百二十四批：存储与日志配置
       //   （`admin/handler.go:1129` / `:1135`，两行都 `h.superAdmin`）
@@ -620,8 +618,13 @@ describe('AppDrawer 导航后收起', () => {
     const allCaps = [...new Set(
       DRAWER_NAV.map((i) => i.requiresCapability).filter((c): c is string => typeof c === 'string'),
     )]
+    const [firstItem] = DRAWER_NAV
+    if (!firstItem) throw new Error('抽屉应至少有一个可测试的导航项')
+    const w = await mountDrawerAs('super_admin', firstItem.to, allCaps)
     for (const item of DRAWER_NAV) {
-      const w = await mountDrawerAs('super_admin', item.to, allCaps)
+      await w.__router.push(item.to)
+      await flushPromises()
+      expect(w.__router.currentRoute.value.path).toBe(item.to)
       // 只取 <a>：抽屉里「我的」也是 .drawer__link，但它是 <button>，
       // emit 的是 account 而非「收起」，混进来会让计数对不上。
       const self = Array.from(document.body.querySelectorAll<HTMLAnchorElement>('a.drawer__link'))
@@ -632,21 +635,8 @@ describe('AppDrawer 导航后收起', () => {
       await flushPromises()
       const after = (w.emitted('update:modelValue') ?? []).slice(before)
       expect(after, `在 ${item.to} 上点自己没收起抽屉`).toContainEqual([false])
-      w.unmount()
-      document.body.innerHTML = ''
-      mounted = []
     }
-  },
-  // ★ 这条必须自带 timeout，不能吃 vitest 的默认 20000ms。
-  //   它的耗时是 **O(DRAWER_NAV 项数)**：每项都要新建 pinia + 一个含全部
-  //   导航路径的 memory router，再 mount 整棵抽屉（见 mountDrawerAs）。
-  //   ⇒ 阈值随每接一个页面席单调上涨，20s 这个默认值对「穷举」语义本就失配：
-  //   单跑实测只需 2~3s，全量并行争抢 CPU 下实测 **20131ms**（第 127 批十连跑
-  //   run#3 偶发超时 1/10 轮），当时 DRAWER_NAV 恰好从 85 涨到 86。
-  //   ⚠️ 这里只放宽**时间预算**，断言一个都没动 —— 判据强度不变，
-  //   变的是「多慢算失败」这条与机器负载有关的判据。
-  //   ⇒ 若哪天导航项继续暴涨，这里要跟着调，而不是回退成默认 20s。
-  120_000)
+  })
 })
 
 /**

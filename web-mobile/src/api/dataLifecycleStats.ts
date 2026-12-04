@@ -23,7 +23,6 @@ import { req, type RequestOptions } from './client'
  * ## ★★★★★ 本族最要紧的五件事
  *
  * (1) ★★★★ **`metrics` 完全不做租户隔离，而注册是 `admin` 档。**
- *      `data_lifecycle_metrics.go:3-11` 的文件头注释写着
  *      「Currently the endpoint is super-admin only and the SQL is left unscoped」，
  *      但注册处是 `admin(...)`（admin/handler.go:962 `SetBalanceQuotaProbe`）⇒ **tenant_admin 实际能调**，
  *      而 SQL 是 `FROM request_logs` **无 WHERE**（:63）
@@ -34,7 +33,6 @@ import { req, type RequestOptions } from './client'
  *
  * (2) ★★★★ **`stats` 的四个分段是指针**（`*dataSegment`），可为 `null`：
  *      逐行 `Scan` 出错走 `warnRowSkip(...)` 后 `continue`
- *      （data_lifecycle.go:146-149）⇒ **该段整个是 `null`**，不是 0。
  *      ⇒ 缺段必须渲染成「查不出来」，不能渲染成「0 行」。
  *
  * (3) ★★★★ **`stats.total_rows` 是租户口径，`total_size_bytes` 是全表口径。**
@@ -67,7 +65,6 @@ import { req, type RequestOptions } from './client'
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 /**
- * admin/data_lifecycle.go:25-31。
  *
  * ⚠️ `size_bytes` / `size_human` 是**按行数摊派**的估算
  * （`pg_total_relation_size('request_logs') * rows / total_count`），
@@ -86,7 +83,6 @@ export interface DataSegment {
   percent_of_total: number
 }
 
-/** admin/data_lifecycle.go:54-59。★ `tenant_id` 可能是 `COALESCE(..., 'default')` 的 'default'（:270）。 */
 export interface TenantDataStats {
   tenant_id: string
   rows: number
@@ -95,7 +91,6 @@ export interface TenantDataStats {
 }
 
 /**
- * admin/data_lifecycle.go:40-45。
  * ★ `compression_rate` 在 :280-282 被**夹到 100**，
  * 且 `requests === 0` 时留 0.0（:276）。
  */
@@ -106,7 +101,6 @@ export interface DailyGrowth {
   compression_rate: number
 }
 
-/** admin/data_lifecycle.go:13-23。★ 四个分段是**指针**，可为 null。 */
 export interface DataLifecycleStats {
   /** ★ 租户口径（:75-79 带 tenantFilter）。 */
   total_rows: number
@@ -138,7 +132,6 @@ export const DAILY_GROWTH_KEYS = ['date', 'requests', 'compressed', 'compression
 const SEGMENT_KEYS = ['hot_data', 'warm_data', 'cold_data', 'expired_data'] as const
 export type SegmentKey = (typeof SEGMENT_KEYS)[number]
 
-/** data_lifecycle.go:165/168/171/174 —— `days` 是**标注口径**后端写死的，不是区间上界。 */
 export const SEGMENT_DAYS: Record<SegmentKey, number> = {
   hot_data: 7,
   warm_data: 23,
@@ -146,9 +139,7 @@ export const SEGMENT_DAYS: Record<SegmentKey, number> = {
   expired_data: 999,
 }
 
-/** admin/data_lifecycle.go:195 `dataLifecycleCanonicalSourceSQL` `LIMIT 10`。 */
 export const BY_TENANT_LIMIT = 10
-/** admin/data_lifecycle.go:246 `LIMIT` / :259 `LIMIT 7`。 */
 export const GROWTH_TREND_DAYS = 7
 
 export function fetchDataLifecycleStats(options?: RequestOptions): Promise<DataLifecycleStats> {
@@ -210,7 +201,6 @@ export function percentMeaningless(s: DataLifecycleStats): boolean {
  *
  * 后端 SQL 的 30 天边界是**双侧闭区间**
  * （`warm`: `BETWEEN 30d AND 7d`，`cold`: `BETWEEN 90d AND 30d`，
- *  data_lifecycle.go:116/124），落在 `NOW()-30d` 那一瞬间的行**会被数两次**
  * （Postgres 的 `NOW()` 在一个语句内是同一个事务时间，两侧都含端点）。
  * ⇒ 这个差值不是「不可能」，看到它要按「边界重复计数」解读，
  * 而不是按「数据错了」解读。
@@ -271,7 +261,6 @@ export function compressionRateSaturated(d: DailyGrowth): boolean {
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 /**
- * data_lifecycle_metrics.go:22-35。
  *
  * ★★ **`last_cleanup_at` / `last_archive_at` 是死字段。**
  * 二者在结构体里声明（:33-34，`*string` + omitempty），
@@ -455,7 +444,6 @@ export function jobProgressMeaningless(j: JobRun): boolean {
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 /**
- * data_lifecycle_blobs.go:32-42。
  * ★ `total_bytes` 是**后端在 Go 里现算的** `request+outbound`（:133），
  * 不是 SQL 聚合 ⇒ 结构上恒等（见 `unwrapBlobTop` 里的防御性校验）。
  */
@@ -476,7 +464,6 @@ export interface BlobRow {
   model?: string
 }
 
-/** admin/data_lifecycle_blobs.go:45-49。 */
 export interface BlobTopResponse {
   rows: BlobRow[]
   /**
@@ -495,9 +482,7 @@ export const BLOB_ROW_KEYS = [
   'request_body_bytes', 'outbound_body_bytes', 'total_bytes', 'total_human',
 ] as const
 
-/** admin/data_lifecycle_blobs.go:81 默认 20。 */
 export const BLOB_TOP_LIMIT_DEFAULT = 20
-/** admin/data_lifecycle_blobs.go:83 `n <= 200`。 */
 export const BLOB_TOP_LIMIT_MAX = 200
 
 export interface BlobTopQuery {

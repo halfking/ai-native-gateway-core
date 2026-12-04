@@ -11,13 +11,11 @@ import { useAuthStore } from '@/stores/auth'
  *
  * 钉两条从后端源码读出来、**界面看不出来**的契约：
  *
- * ① ★ **时间窗按租户收窄**：后端 clampQueryWindowForTenant（logs.go:476/:1336-1341）
  *    对非 default 租户把 >72h 的查询静默改成 3 天，**响应里没有任何字段说这件事**。
  *    ⇒ 判据是「非 default 租户的界面上根本不出现 7 天/30 天选项」，
  *      且出现「窗口已收窄」提示。反向做（照渲染全部选项）会让用户以为
  *      「最近 7 天没请求」而实际是后端只给了 3 天。
  *
- * ② 分页用 `page`/`page_size`（logs.go:478-488）——**不是** model-integrity 的
  *    `limit`/`offset`。两个分页端点参数名不同，照抄会静默拿到第 1 页。
  */
 

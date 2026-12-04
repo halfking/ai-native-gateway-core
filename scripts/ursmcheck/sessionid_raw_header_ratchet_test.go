@@ -31,7 +31,7 @@ import (
 var rawSessionHeaderBaseline = map[string]int{
 	"domains/streaming/stream.go":                       4,
 	"domains/streaming/request_context.go":              4,
-	"domains/streaming/handler.go":                      4,
+	"domains/streaming/handler.go":                      3,
 	"domains/streaming/auto_route_nonchat.go":           4,
 	"domains/streaming/session_assignment.go":           3,
 	"domains/streaming/auto_route.go":                   2,

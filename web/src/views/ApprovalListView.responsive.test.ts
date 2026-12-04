@@ -7,7 +7,7 @@
 // 2. 筛选条件**只有一个真源**（`filterBody()`）—— 两份必然漂移
 // 3. `rowKey` 是后端主键 `id`，不是数组下标
 // 4. 桌面表格的**表头、行内按钮、空态 64px 内边距**逐条未变
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -189,6 +189,7 @@ beforeEach(() => {
   mockWindowClass('expanded')
 })
 
+enableAutoUnmount(afterEach)
 afterEach(() => vi.clearAllMocks())
 
 describe('ApprovalListView：桌面页码路径零回归', () => {

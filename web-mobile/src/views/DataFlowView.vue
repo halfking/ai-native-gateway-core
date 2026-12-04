@@ -19,7 +19,6 @@
 //
 // ## ★★★★★ 本页必须钉住的九件事（全部来自 §11.102 的后端取证）
 //
-// (1) ★★★★ **`metrics` 是全表口径**：`data_lifecycle_metrics.go:63` 的
 //      `FROM request_logs` 没有 WHERE，注册却是 `admin(...)`
 //      ⇒ tenant_admin 看到的也是**整表**数字。
 //      页面上 metrics 区必须显式挂「全表口径」横幅，
@@ -27,11 +26,9 @@
 //
 // (2) ★★★★ **`stats.total_rows` 是租户口径、`total_size_bytes` 是全表口径**
 //      （前者带 tenantFilter，后者是 `pg_total_relation_size('request_logs')`
-//      不过滤，data_lifecycle.go:75-76）
 //      ⇒ **不能**并排写成「本租户 X 行 / Y 字节」。两行各自挂口径标签。
 //
 // (3) ★★★★ **四段可为 `null`**：逐行 Scan 出错走 `warnRowSkip` 后 continue
-//      （admin/data_lifecycle.go:146-149）⇒ **显示「查不出来」，不是「0 行」**。
 //
 // (4) ★★★★ **`by_tenant` / `growth_trend` 的空数组是二义的**：
 //      这两段查询失败是**非致命**的（:197-201 / :262-266，注释 "non-fatal, continue"），

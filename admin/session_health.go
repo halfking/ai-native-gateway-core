@@ -236,10 +236,3 @@ func classifyOutcome(summary AnalyticsSessionSummary) (string, string) {
 	// 因此 10 请求 5 错误 = completed。
 	return "completed", fmt.Sprintf("completed: %d requests, %d errors", summary.RequestCount, summary.ErrorCount)
 }
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}

@@ -105,7 +105,6 @@ describe('dashboard：model 是子串匹配（ILIKE），不是精确', () => {
 })
 
 describe('★★ 判据：derivedStatsAbsent —— 唯一可推导的「没数据」', () => {
-  // ★ 后端 `nullFloat64` 对 SQL NULL 返回 0（probe_dashboard.go:2336-2341），
   //   而 JSON 字段是普通 float64 ⇒ 「0%」和「没数据」在响应里同形。
   it('★ total_credentials=0 ⇒ 派生统计必然是「没数据」', () => {
     expect(derivedStatsAbsent({ total_credentials: 0 })).toBe(true)

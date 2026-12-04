@@ -2,9 +2,7 @@
 // RequestLogsView — 请求日志（admin 档，tenant_admin 可用）。
 //
 // 与 /integrity 同为**服务端分页**，但分页参数不同：这里是 `page`/`page_size`
-// （logs.go:478-488），不是 model-integrity 的 `limit`/`offset`。别照抄。
 //
-// ★ 时间窗必须**按租户收窄**：后端 clampQueryWindowForTenant（logs.go:476/:1336-1341）
 //   对非 default 租户把跨度 >72h 的查询静默收窄到 3 天。用户选「7 天」只拿到 3 天
 //   且无任何提示 ⇒ 这里的时间选择器直接不提供超限选项，不做「选了再被打折」。
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
@@ -56,7 +54,6 @@ const aggregate = ref<{ total_requests?: number; failure_requests?: number; avg_
 function currentRange(): Range {
   return availableRanges.value.find((r) => r.key === rangeKey.value) ?? availableRanges.value[0] ?? RANGES[2]!
 }
-/** 拼 from 参数：后端接受 RFC3339 / "2006-01-02T15:04:05" / "2006-01-02 15:04:05"（admin/logs.go:1350）。 */
 function fromParam(): string {
   return new Date(Date.now() - currentRange().hours * 3600_000).toISOString()
 }
@@ -71,7 +68,6 @@ const controller = new ContinuousListController<RequestLogRow>({
       ...(q ? { q } : {}),
       ...(statusFilter.value === 'all' ? {} : { request_status: statusFilter.value }),
     })
-    // count 是命中总数（admin/logs.go:831-833）
     total.value = resp.count
     aggregate.value = resp.aggregate ?? null
     return { items: resp.items, total: resp.count }

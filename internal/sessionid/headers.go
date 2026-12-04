@@ -124,6 +124,11 @@ func splitCSV(raw string) []string {
 	return out
 }
 
+// FromGatewayHeader returns a valid ID from the canonical gateway header.
+func FromGatewayHeader(h http.Header) string {
+	return SanitizeGwHeader(h.Get(HeaderXGw))
+}
+
 // FromHeaders walks Headers() and returns the first non-empty sanitized
 // value. X-Gw values are gateway-sanitized; other headers use the correlation
 // sanitizer (bare UUID kept as-is — DeriveGatewayID is the caller's job when

@@ -62,12 +62,3 @@ func TestRedactRoute(t *testing.T) {
 	assert.Equal(t, "/v0.1/holds", redactRoute("/v0.1/holds"))
 	assert.Equal(t, "/v0.1/holds/:hold_id/confirm", redactRoute("/v0.1/holds/:hold_id/confirm"))
 }
-
-// TestItoa verifies the hot-path integer formatter.
-func TestItoa(t *testing.T) {
-	assert.Equal(t, "0", itoa(0))
-	assert.Equal(t, "200", itoa(200))
-	assert.Equal(t, "404", itoa(404))
-	assert.Equal(t, "500", itoa(500))
-	assert.Equal(t, "-1", itoa(-1))
-}

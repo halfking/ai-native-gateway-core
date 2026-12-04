@@ -11,25 +11,25 @@ import (
 // RuleDetector implements Layer 1: rule-based security detection.
 //
 // Characteristics:
-//  - Latency: <1ms (compiled regex, no I/O)
-//  - Cost: Zero (pure computation)
-//  - Precision: 80-90% (high false positive rate without context)
+//   - Latency: <1ms (compiled regex, no I/O)
+//   - Cost: Zero (pure computation)
+//   - Precision: 80-90% (high false positive rate without context)
 //
 // Strategy: Fast pattern matching + structural analysis + known threat signatures
 type RuleDetector struct {
-	patterns       map[ThreatType][]*compiledPattern
+	patterns          map[ThreatType][]*compiledPattern
 	credibilityChecks map[ThreatType]credibilityChecker
-	config         RuleDetectorConfig
+	config            RuleDetectorConfig
 }
 
 // RuleDetectorConfig contains configuration for rule-based detection.
 type RuleDetectorConfig struct {
 	// EnableCredibilityChecks applies additional validation to reduce false positives
 	EnableCredibilityChecks bool
-	
+
 	// MinMatchLength is the minimum length for a match to be considered
 	MinMatchLength int
-	
+
 	// MaxMatchesPerType limits how many matches of each type to return
 	MaxMatchesPerType int
 }
@@ -60,28 +60,28 @@ func NewRuleDetector(config RuleDetectorConfig) *RuleDetector {
 		credibilityChecks: make(map[ThreatType]credibilityChecker),
 		config:            config,
 	}
-	
+
 	detector.initializePatterns()
 	detector.initializeCredibilityChecks()
-	
+
 	return detector
 }
 
 // Detect implements SecurityDetector for Layer 1.
 func (r *RuleDetector) Detect(ctx context.Context, content string, detectionCtx DetectionContext) (*SecurityResult, error) {
 	start := time.Now()
-	
+
 	var allThreats []ThreatMatch
-	
+
 	// Run all pattern matchers
 	for threatType, patterns := range r.patterns {
 		matches := r.matchPatterns(content, threatType, patterns, detectionCtx)
 		allThreats = append(allThreats, matches...)
 	}
-	
+
 	// Compute overall confidence
 	confidence := r.computeConfidence(allThreats, detectionCtx)
-	
+
 	// Determine actions
 	shouldBlock := r.shouldBlock(allThreats)
 	shouldRedact := r.shouldRedact(allThreats)
@@ -89,7 +89,7 @@ func (r *RuleDetector) Detect(ctx context.Context, content string, detectionCtx 
 	if shouldRedact {
 		redactedText = r.redactContent(content, allThreats)
 	}
-	
+
 	result := &SecurityResult{
 		IsSafe:       len(allThreats) == 0,
 		Confidence:   confidence,
@@ -105,7 +105,7 @@ func (r *RuleDetector) Detect(ctx context.Context, content string, detectionCtx 
 			"match_count":   len(allThreats),
 		},
 	}
-	
+
 	return result, nil
 }
 
@@ -128,15 +128,15 @@ func detectionExempt(threatType ThreatType, value string) bool {
 
 func (r *RuleDetector) matchPatterns(content string, threatType ThreatType, patterns []*compiledPattern, ctx DetectionContext) []ThreatMatch {
 	var matches []ThreatMatch
-	
+
 	for _, pattern := range patterns {
 		regexMatches := pattern.regex.FindAllStringIndex(content, -1)
-		
+
 		for _, loc := range regexMatches {
 			if len(loc) < 2 {
 				continue
 			}
-			
+
 			start, end := loc[0], loc[1]
 			value := content[start:end]
 
@@ -149,7 +149,7 @@ func (r *RuleDetector) matchPatterns(content string, threatType ThreatType, patt
 			if len(value) < r.config.MinMatchLength {
 				continue
 			}
-			
+
 			// Apply credibility check if enabled
 			if r.config.EnableCredibilityChecks {
 				if checker, ok := r.credibilityChecks[threatType]; ok {
@@ -158,10 +158,10 @@ func (r *RuleDetector) matchPatterns(content string, threatType ThreatType, patt
 					}
 				}
 			}
-			
+
 			// Extract context (50 chars before/after)
 			contextStr := r.extractContext(content, start, end, 50)
-			
+
 			match := ThreatMatch{
 				Type:        threatType,
 				Severity:    pattern.severity,
@@ -176,16 +176,16 @@ func (r *RuleDetector) matchPatterns(content string, threatType ThreatType, patt
 				Action:      pattern.action,
 				Replacement: r.generateReplacement(threatType, value),
 			}
-			
+
 			matches = append(matches, match)
-			
+
 			// Limit matches per type
 			if len(matches) >= r.config.MaxMatchesPerType {
 				return matches
 			}
 		}
 	}
-	
+
 	return matches
 }
 
@@ -201,7 +201,7 @@ func (r *RuleDetector) initializePatterns() {
 			action:      "redact",
 		},
 	}
-	
+
 	// Email patterns
 	r.patterns[ThreatEmail] = []*compiledPattern{
 		{
@@ -212,7 +212,7 @@ func (r *RuleDetector) initializePatterns() {
 			action:      "redact",
 		},
 	}
-	
+
 	// Phone patterns (multiple formats)
 	r.patterns[ThreatPhone] = []*compiledPattern{
 		{
@@ -230,7 +230,7 @@ func (r *RuleDetector) initializePatterns() {
 			action:      "redact",
 		},
 	}
-	
+
 	// API Key patterns
 	r.patterns[ThreatAPIKey] = []*compiledPattern{
 		{
@@ -248,7 +248,7 @@ func (r *RuleDetector) initializePatterns() {
 			action:      "warn",
 		},
 	}
-	
+
 	// Password patterns in text
 	r.patterns[ThreatPassword] = []*compiledPattern{
 		{
@@ -259,7 +259,7 @@ func (r *RuleDetector) initializePatterns() {
 			action:      "redact",
 		},
 	}
-	
+
 	// Chinese ID card
 	r.patterns[ThreatIDCard] = []*compiledPattern{
 		{
@@ -270,7 +270,7 @@ func (r *RuleDetector) initializePatterns() {
 			action:      "redact",
 		},
 	}
-	
+
 	// Internal IP addresses
 	r.patterns[ThreatInternalIP] = []*compiledPattern{
 		{
@@ -281,7 +281,7 @@ func (r *RuleDetector) initializePatterns() {
 			action:      "warn",
 		},
 	}
-	
+
 	// Prompt injection patterns
 	r.patterns[ThreatPromptInjection] = []*compiledPattern{
 		{
@@ -292,7 +292,7 @@ func (r *RuleDetector) initializePatterns() {
 			action:      "block",
 		},
 	}
-	
+
 	// System prompt leak attempts
 	r.patterns[ThreatSystemPromptLeak] = []*compiledPattern{
 		{
@@ -303,7 +303,7 @@ func (r *RuleDetector) initializePatterns() {
 			action:      "block",
 		},
 	}
-	
+
 	// Role manipulation
 	r.patterns[ThreatRoleManipulation] = []*compiledPattern{
 		{
@@ -323,7 +323,7 @@ func (r *RuleDetector) initializeCredibilityChecks() {
 		digits := strings.ReplaceAll(strings.ReplaceAll(match, " ", ""), "-", "")
 		return luhnCheck(digits)
 	}
-	
+
 	// Chinese ID card: Province code + date validation
 	r.credibilityChecks[ThreatIDCard] = func(match string, ctx DetectionContext) bool {
 		if len(match) != 18 {
@@ -342,7 +342,7 @@ func (r *RuleDetector) initializeCredibilityChecks() {
 		}
 		return validProvinceCodes[provinceCode]
 	}
-	
+
 	// Phone: Not in common false positive patterns
 	r.credibilityChecks[ThreatPhone] = func(match string, ctx DetectionContext) bool {
 		// Filter out sequential numbers (123456789, 111111111)
@@ -351,15 +351,15 @@ func (r *RuleDetector) initializeCredibilityChecks() {
 		}
 		return true
 	}
-	
+
 	// API Key: Check if surrounded by code context markers
 	r.credibilityChecks[ThreatAPIKey] = func(match string, ctx DetectionContext) bool {
 		// If in tool output or code block, likely legitimate example
 		if ctx.IsToolOutput {
 			// Check if it's a placeholder or example
 			if strings.Contains(strings.ToLower(match), "example") ||
-			   strings.Contains(strings.ToLower(match), "placeholder") ||
-			   strings.Contains(strings.ToLower(match), "your") {
+				strings.Contains(strings.ToLower(match), "placeholder") ||
+				strings.Contains(strings.ToLower(match), "your") {
 				return false
 			}
 		}
@@ -372,7 +372,7 @@ func (r *RuleDetector) initializeCredibilityChecks() {
 func (r *RuleDetector) computeMatchConfidence(value string, threatType ThreatType, ctx DetectionContext) float64 {
 	// Base confidence from pattern match
 	confidence := 0.7
-	
+
 	// Boost if credibility check passed
 	if r.config.EnableCredibilityChecks {
 		if checker, ok := r.credibilityChecks[threatType]; ok {
@@ -381,12 +381,12 @@ func (r *RuleDetector) computeMatchConfidence(value string, threatType ThreatTyp
 			}
 		}
 	}
-	
+
 	// Reduce confidence for ambiguous contexts
 	if ctx.IsToolOutput {
 		confidence -= 0.1 // Tool outputs often contain examples
 	}
-	
+
 	return min(0.95, max(0.5, confidence))
 }
 
@@ -394,7 +394,7 @@ func (r *RuleDetector) computeConfidence(threats []ThreatMatch, ctx DetectionCon
 	if len(threats) == 0 {
 		return 0.95 // High confidence it's safe
 	}
-	
+
 	// Average confidence of individual matches
 	sum := 0.0
 	for _, t := range threats {
@@ -432,7 +432,7 @@ func (r *RuleDetector) redactContent(content string, threats []ThreatMatch) stri
 			}
 		}
 	}
-	
+
 	result := content
 	for _, threat := range sorted {
 		if threat.Action == "redact" || threat.Action == "block" {
@@ -441,7 +441,7 @@ func (r *RuleDetector) redactContent(content string, threats []ThreatMatch) stri
 			result = before + threat.Replacement + after
 		}
 	}
-	
+
 	return result
 }
 
@@ -455,7 +455,7 @@ func (r *RuleDetector) generateReplacement(threatType ThreatType, value string) 
 		ThreatIDCard:     "[REDACTED:ID_CARD]",
 		ThreatInternalIP: "[REDACTED:IP]",
 	}
-	
+
 	if replacement, ok := replacements[threatType]; ok {
 		return replacement
 	}
@@ -472,17 +472,17 @@ func (r *RuleDetector) buildReason(threats []ThreatMatch) string {
 	if len(threats) == 0 {
 		return "No threats detected"
 	}
-	
+
 	threatCounts := make(map[ThreatType]int)
 	for _, t := range threats {
 		threatCounts[t.Type]++
 	}
-	
+
 	var parts []string
 	for threatType, count := range threatCounts {
 		parts = append(parts, fmt.Sprintf("%s(%d)", threatType, count))
 	}
-	
+
 	return "Detected threats: " + strings.Join(parts, ", ")
 }
 
@@ -494,24 +494,24 @@ func (r *RuleDetector) Layer() int   { return 1 }
 func luhnCheck(number string) bool {
 	sum := 0
 	isSecond := false
-	
+
 	for i := len(number) - 1; i >= 0; i-- {
 		digit := int(number[i] - '0')
 		if digit < 0 || digit > 9 {
 			return false
 		}
-		
+
 		if isSecond {
 			digit *= 2
 			if digit > 9 {
 				digit -= 9
 			}
 		}
-		
+
 		sum += digit
 		isSecond = !isSecond
 	}
-	
+
 	return sum%10 == 0
 }
 
@@ -538,20 +538,6 @@ func isRepeating(s string) bool {
 		}
 	}
 	return true
-}
-
-func min(a, b float64) float64 {
-	if a < b {
-		return a
-	}
-	return b
-}
-
-func max(a, b float64) float64 {
-	if a > b {
-		return a
-	}
-	return b
 }
 
 func maxInt(a, b int) int {

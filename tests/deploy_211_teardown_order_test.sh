@@ -787,12 +787,12 @@ echo "== ⑨ 结构不变量（顺序 / 切流 / 失败点走 abort）=="# ⚠ �
 #   「起候选槽容器」「旧槽已停」这两句**文案**上 ⇒ 变异把代码搬走、注释留在原地
 #   ⇒ 断言照样绿 ⇒ **判据钉不住它要钉的行为**（10 条变异里 1 条漏网）。
 #   ⇒ 现在全部锚在可执行语句上。
-pre_line="$(grep -n 'dd_preflight_web_dist "\$DD_REPO_ROOT" || exit 1' "$SCRIPT" | cut -d: -f1 | head -1)"
-cand_line="$(grep -n 'docker run -d --name "\$DD_CANDIDATE_CONTAINER"' "$SCRIPT" | cut -d: -f1 | head -1)"
-switch_line="$(grep -n 'dd_switch_and_verify || dd_fail' "$SCRIPT" | cut -d: -f1 | head -1)"
-stop_line="$(grep -n 'dd_stop_container "\$DD_ACTIVE_CONTAINER"' "$SCRIPT" | cut -d: -f1 | head -1)"
-guard_line="$(grep -n 'dd_remove_inactive_slot "\$DD_CANDIDATE_CONTAINER"' "$SCRIPT" | cut -d: -f1 | head -1)"
-seed_line="$(grep -n 'rm -rf "\$DD_GW_DATA_ROOT/web/\$DD_CANDIDATE_SLOT/dist"' "$SCRIPT" | cut -d: -f1 | head -1)"
+pre_line="$(grep -n 'dd_preflight_web_dist "\$DD_REPO_ROOT" || exit 1' "$SCRIPT" | cut -d: -f1 | sed -n '1p')"
+cand_line="$(grep -n 'docker run -d --name "\$DD_CANDIDATE_CONTAINER"' "$SCRIPT" | cut -d: -f1 | sed -n '1p')"
+switch_line="$(grep -n 'dd_switch_and_verify || dd_fail' "$SCRIPT" | cut -d: -f1 | sed -n '1p')"
+stop_line="$(grep -n 'dd_stop_container "\$DD_ACTIVE_CONTAINER"' "$SCRIPT" | cut -d: -f1 | sed -n '1p')"
+guard_line="$(grep -n 'dd_remove_inactive_slot "\$DD_CANDIDATE_CONTAINER"' "$SCRIPT" | cut -d: -f1 | sed -n '1p')"
+seed_line="$(grep -n 'rm -rf "\$DD_GW_DATA_ROOT/web/\$DD_CANDIDATE_SLOT/dist"' "$SCRIPT" | cut -d: -f1 | sed -n '1p')"
 if [[ -n "$guard_line" && -n "$seed_line" && "$guard_line" -lt "$seed_line" ]]; then
   ok "确认候选槽可替换后才覆盖其挂载产物"
 else
@@ -814,7 +814,7 @@ else
   bad "停旧槽不在切流之后（切流=${switch_line:-无} 停旧槽=${stop_line:-无}）—— 先停旧槽＝先停机"
 fi
 # 候选槽验收必须在切流之前（切流后验到的不是本次发布）
-verify_line="$(grep -n 'dd_verify_web_surface || dd_fail' "$SCRIPT" | cut -d: -f1 | head -1)"
+verify_line="$(grep -n 'dd_verify_web_surface || dd_fail' "$SCRIPT" | cut -d: -f1 | sed -n '1p')"
 if [[ -n "$verify_line" && -n "$switch_line" && "$verify_line" -lt "$switch_line" ]]; then
   ok "候选槽网页面验收在切流之前（${verify_line} < ${switch_line}）"
 else

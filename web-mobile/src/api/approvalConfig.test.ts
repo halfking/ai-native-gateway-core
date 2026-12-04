@@ -226,7 +226,7 @@ describe('★★★★★★ config / stats 是**裸对象**，approvers / rules
     //   三个判别键且类型全对 ⇒ 只按三个判，stats 会被当 config 放行。
     const cfgKeys = Object.keys(config())
     const statKeys = Object.keys(stats())
-    // ★ 共享的是四个键（timeout_seconds 两边都有，domains/approval/config_manager.go:485 也带它）
+    // ★ 共享的是四个键（timeout_seconds 两边都有，domains/approval/config_manager.go:485 `timeout_seconds` 也带它）
     const shared = statKeys.filter((k) => cfgKeys.includes(k))
     expect(shared.sort()).toEqual(['enabled', 'mode', 'tenant_id', 'timeout_seconds'])
     // ★ 真正各自独有的判别键：config 独有 auto_reject_on_timeout，stats 独有 approver_count

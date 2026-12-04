@@ -100,7 +100,6 @@ vi.mock('@/api/credentialsOps', async (importOriginal) => {
       triggered: true, credential_id: 9, timestamp: 't', message: 'm',
       key_cache_invalidated: true, key_rotator_reset: true,
     })),
-    // ★★★ 逐字段照抄 admin/routing_reset.go:146-153 的 map 字面量。
     //   注意：**没有** success / reset_fields（旧 TS 接口凭空写的两个键）。
     resetCredentialState: vi.fn(async () => ({
       message: 'credential state reset',
@@ -135,7 +134,6 @@ vi.mock('@/api/routingBlocked', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/routingBlocked')>()
   return {
     ...actual,
-    // 逐字照抄 admin/diagnostics_routing.go:44-53 `routingBlockedDiagnostic`
     fetchRoutingBlockedDiagnostic: vi.fn(async () => ({
       provider_id: 3,
       provider_name: '小米大模型',
@@ -261,7 +259,6 @@ describe('NodesView 凭据卡的模型计数', () => {
  *   ② reason 必填：set/clear-manual-disabled 对空串直接 400
  *      （admin/credential_monitor.go:1838-1858 `handleModelHistory`）⇒ 提交必须带上非空 reason。
  *   ③ 探测语义：后端 202 异步返回「已提交」不是「探测通过」
- *      （admin/credential_state_handlers.go:30-51）⇒ 文案不能说成通过。
  */
 describe('NodesView 运维操作区', () => {
   beforeEach(() => {
@@ -433,7 +430,6 @@ describe('NodesView reset-state 入口', () => {
     expect(reason.length).toBeGreaterThan(0)
     expect(reason).toContain('State reset from mobile')
     expect(reason).not.toContain('Force recovered')
-    // ★ rawModel 留空 = 整凭据复位（routing_reset.go:37-39）
     expect(rawModel).toBe('')
     expect(triggerProbe).toBe(false)
   })
@@ -529,7 +525,6 @@ describe('NodesView reset-state 入口', () => {
 
     const err = document.body.querySelector('.nodes__op-msg--err')?.textContent ?? ''
     expect(err).toContain('reason is required for audit trail')
-    // ★ 400 全部发生在 applyForceEnable 之前（admin/routing_reset.go:56-89）⇒ 无二义
     expect(err).not.toContain('may have been changed')
   })
 
