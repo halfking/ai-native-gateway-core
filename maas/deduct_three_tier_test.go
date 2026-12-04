@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"math/rand"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -42,6 +43,20 @@ func setupTestThreeTierDB(t *testing.T) *pgxpool.Pool {
 	t.Cleanup(func() {
 		pool.Close()
 	})
+
+	// 2026-12-05（L337 审计轮）：本测试的夹具**只建不删**（test-tenant-* 租户、组织、
+	// 用户、三级钱包、credit_ledger 行），而事实源统一下发的 TEST_DATABASE_URL 可以
+	// 指向产品库 ⇒ 必须与同包先例一致地拒绝非 `_test` 库，否则一次运行就把目标库
+	// 污染成 211 的形态（2026-12-04 实录：106 租户 / 95 组织 / 101 用户 / 761 ledger
+	// 行，清理至今待 owner 拍板；154/245 共用生产库当时幸免只因没在上面跑）。
+	// 先例：TestChargeRequest_IdempotentConcurrentReplay_RealDB、commerce_audit_realdb_test。
+	// 用 Fatal 而非 Skip：指错库是环境错误，静默跳过会让「跑过」被读成「绿过」。
+	var database string
+	require.NoError(t, pool.QueryRow(context.Background(), `SELECT current_database()`).Scan(&database),
+		"current_database")
+	if !strings.HasSuffix(database, "_test") {
+		t.Fatalf("refusing to write fixtures in %q; dedicated *_test database required (TEST_DATABASE_URL)", database)
+	}
 
 	return pool
 }

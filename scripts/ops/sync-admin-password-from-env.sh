@@ -1,5 +1,18 @@
 #!/usr/bin/env bash
 # 将远端 env 中的 LLM_GATEWAY_ADMIN_PASSWORD 同步到 users 表（JWT 登录 SSOT）。
+#
+# 语义（2026-12-05 起与 211 引擎 dd_sync_admin_password 对齐；细则见下方 REMOTE 段注释）：
+#   · 口令来源 = 远端 env 的 LLM_GATEWAY_ADMIN_USER / LLM_GATEWAY_ADMIN_PASSWORD
+#   · 已一致 ⇒ 零写（不动 users.password_hash / updated_at）；不一致 ⇒ pgcrypto 重写哈希
+#   · users 表无该行 / 用户名不唯一 ⇒ 明确失败（不把问题甩给下游的登录 401）
+#   · 写完当场验登录；口令走 stdin 不进 argv，任何待打印文本先脱敏
+#
+# 调用方：scripts/deploy-seamless.sh 的 [9.1/9]（候选槽就绪后、切流前）；
+#        scripts/ops/sync-245-env-from-154.sh。
+# 离线契约门：tests/sync_admin_password_from_env_test.sh（真跑 REMOTE 段的 python 主体）。
+# ⚠ 现有假远端夹具（tests/lib/fake-remote-host.sh）的假 ssh 不转发 stdin ⇒
+#   deploy_seamless_state_machine_test.sh **不会执行** REMOTE 段 ⇒ 本脚本的核心逻辑
+#   只由上面那道专用门覆盖。
 set -euo pipefail
 
 TARGET="${1:-154}"
@@ -71,11 +84,14 @@ ssh_run "
   exit $rc
 }
 
-echo "[sync-admin] 远端 pgcrypto 更新 users.password_hash ($TARGET)..."
+echo "[sync-admin] 远端核对 admin 口令 (env ↔ users.password_hash；已一致 ⇒ 零写) ($TARGET)..."
 ssh_run "ENV_FILE='$ENV_FILE' TARGET='$TARGET' SYNC_PORT='${LLM_GATEWAY_ADMIN_SYNC_PORT:-8781}' bash -s" <<'REMOTE'
 set -euo pipefail
+# ★ 离线契约门：tests/sync_admin_password_from_env_test.sh（把下面这段 python 主体
+#   从本文件里抠出来、用桩 psql / 桩登录端点真跑；改动主体后必须复跑那道门）。
+# ★ 远端 Python 兼容性：245/154 实测 3.6.8 ⇒ 不用 walrus / capture_output / text=。
 python3 <<'PY'
-import json, os, subprocess, sys, time, urllib.error, urllib.request, uuid
+import json, os, re, subprocess, sys, time, urllib.error, urllib.request, uuid
 
 def read_env(path):
     out = {}
@@ -96,31 +112,108 @@ if not user or not pw or not db:
     print('ERROR: missing ADMIN_USER/PASSWORD/DATABASE_URL in env', file=sys.stderr)
     sys.exit(1)
 
+# ── 2026-12-05（L337 审计轮）：与 211 引擎的 dd_sync_admin_password 对齐 ──────────
+# 旧形态的三处缺口（211 那条腿 2026-12-04 落地时已修，本脚本一直没跟上）：
+#   ① `psql -c "<含明文口令的 SQL>"` ⇒ 口令进 argv（目标机上 ps 可见）；
+#      现在改走 stdin（-f -）⇒ 口令不进 argv。
+#   ② psql 报错原样回显（报错会带出语句片段 ⇒ 口令）；现在打印前一律脱敏。
+#   ③ 每次部署无条件 UPDATE（口令没变也重写哈希、动 users.updated_at）；
+#      现在「已一致 ⇒ 零写」，且把「无该行 / 用户名不唯一」从下游 401 提前成
+#      可执行的失败原因（旧形态无行时只会报「登录 401」，误导排障方向）。
+# 实现成**单条语句、单次往返**（沿用 252 PG 连接吃紧时「少一次往返」的教训）：
+#   found   = users 表里该用户名的行数
+#   updated = 实际被改写的行数
+#   found=1,updated=0 ⇒ 已一致（零写）｜found=1,updated=1 ⇒ 已同步
+#   found=0 ⇒ 账号不存在｜found>1 ⇒ 用户名不唯一 ⇒ 两者都判失败。
+# ★ 「不写」由数据库端保证，而不是靠主体事后判断：UPDATE 的 WHERE 里带
+#   `NOT tgt.same`（已一致的行不被触碰）与 `n.c = 1`（用户名不唯一时一行都不改）。
+#   只靠主体看到 found>1 再报错是【先写后拒】——多行早已被改成同一口令。
 tag = 'pw_' + uuid.uuid4().hex
+
+
+def dq(s):
+    """dollar-quote：口令含 $ ' " & 也原样包住，不需要转义。"""
+    return '$' + tag + '$' + s + '$' + tag + '$'
+
+
 sql = (
-    f"UPDATE users SET password_hash = crypt(${tag}${pw}${tag}$, gen_salt('bf', 10)), "
-    f"must_change_password = false, updated_at = now() WHERE username = '{user.replace(chr(39), chr(39)*2)}';"
+    "WITH tgt AS (\n"
+    "  SELECT id, COALESCE(password_hash = crypt(" + dq(pw) + ", password_hash), false) AS same\n"
+    "  FROM users WHERE username = " + dq(user) + "\n"
+    "), n AS (\n"
+    "  SELECT count(*) AS c FROM tgt\n"
+    "), upd AS (\n"
+    "  UPDATE users u\n"
+    "     SET password_hash = crypt(" + dq(pw) + ", gen_salt('bf', 10)),\n"
+    "         must_change_password = false, updated_at = now()\n"
+    "    FROM tgt, n\n"
+    "   WHERE u.id = tgt.id AND NOT tgt.same AND n.c = 1\n"
+    "  RETURNING u.id\n"
+    ")\n"
+    "SELECT (SELECT count(*) FROM tgt), (SELECT count(*) FROM upd);\n"
 )
+
+# 待打印文本先脱敏：口令本体、库连接串里的凭据段。
+_secrets = [s for s in (pw,) if s]
+
+
+def redact(text):
+    for s in _secrets:
+        text = text.replace(s, '<REDACTED>')
+    return re.sub(r'(postgres(?:ql)?://)[^/\s@]*@', r'\1<REDACTED>@', text)
+
+
 # 2026-09-18: the shared 252 PG runs near its connection ceiling (~90/100 with
 # sibling products), so a single psql attempt randomly dies with
 # "too many clients" and aborted three consecutive deploys AFTER the candidate
 # had already passed every health gate. Retry connection-class failures.
-psql_cmd = ['psql', db, '-v', 'ON_ERROR_STOP=1', '-c', sql]
+# -X：不读 psqlrc（远端 root 的 psqlrc 不得影响发布路径）；-At：无对齐、只出行，
+# 便于解析 found|updated。
+psql_cmd = ['psql', db, '-X', '-v', 'ON_ERROR_STOP=1', '-At', '-f', '-']
 transient = ('too many clients', 'starting server', 'terminating connection')
 # 2026-09-18 D+1 retest: saturation is persistent (90+ idle sibling
 # connections), a single success needs a ~80s window — 3×5s still failed.
+out = ''
 for attempt in range(1, 9):
-    r = subprocess.run(psql_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+    r = subprocess.run(psql_cmd, input=sql, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       universal_newlines=True)
     if r.returncode == 0:
+        out = (r.stdout or '').strip()
         break
     err = r.stderr or r.stdout or ''
     if attempt < 8 and any(t in err for t in transient):
-        print(f'[sync-admin] psql transient failure (attempt {attempt}/8), retry in 10s: '
-              + err.strip()[:200], file=sys.stderr)
+        print('[sync-admin] psql transient failure (attempt %d/8), retry in 10s: %s'
+              % (attempt, redact(err.strip())[:200]), file=sys.stderr)
         time.sleep(10)
         continue
-    print(err, file=sys.stderr)
-    sys.exit(r.returncode)
+    print(redact(err), file=sys.stderr)
+    sys.exit(r.returncode or 1)
+
+# 解析 found|updated（取 stdout 里最后一行形如 N|M 的输出）。
+m = None
+for line in reversed(out.splitlines()):
+    m = re.fullmatch(r'(\d+)\|(\d+)', line.strip())
+    if m:
+        break
+if not m:
+    print('[sync-admin] ✗ psql 输出无法解析（期望 found|updated 两列），实得: %r'
+          % redact(out[:200]), file=sys.stderr)
+    sys.exit(1)
+found, updated = int(m.group(1)), int(m.group(2))
+
+if found == 0:
+    print('[sync-admin] ✗ users 表没有 username=%s 的行（env 的 LLM_GATEWAY_ADMIN_USER）⇒ 登录必 401；'
+          '先建号，或核对 env 的 LLM_GATEWAY_ADMIN_USER' % user, file=sys.stderr)
+    sys.exit(1)
+if found > 1:
+    print('[sync-admin] ✗ username=%s 在 users 表不唯一（%d 行）⇒ 拒绝改写：单条 UPDATE…FROM 会把多行改成'
+          '同一口令；先消歧（登录查询只按 username 取首行，多行本身就是隐患）' % (user, found), file=sys.stderr)
+    sys.exit(1)
+if updated == 1:
+    print('[sync-admin] admin 口令已同步进 users（凭据漂移已消除，user=%s）' % user)
+else:
+    print('[sync-admin] admin 口令已与 env 一致（零写：未触碰 users.password_hash / updated_at，user=%s）' % user)
+
 
 body = json.dumps({'username': user, 'password': pw}).encode()
 req = urllib.request.Request(
@@ -144,4 +237,4 @@ except urllib.error.HTTPError as e:
     sys.exit(1)
 PY
 REMOTE
-echo "[sync-admin] ✓ 密码已同步且登录验证通过 (HTTP 200)"
+echo "[sync-admin] ✓ admin 口令与 users 表一致且登录验证通过 (HTTP 200)"
