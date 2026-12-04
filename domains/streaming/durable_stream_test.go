@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/streaming/executors"
@@ -55,7 +56,10 @@ func (f *fakeForegroundStore) RenewLease(ctx context.Context, taskID, owner stri
 	}
 	if f.renewCanceled != nil {
 		<-ctx.Done()
-		close(f.renewCanceled)
+		select {
+		case f.renewCanceled <- struct{}{}:
+		default:
+		}
 	}
 	if f.renewErr != nil {
 		return f.renewErr
@@ -247,30 +251,33 @@ func TestDurableStreamBindingStopWaitsForRenewalExit(t *testing.T) {
 }
 
 func TestDurableStreamBindingRenewalCancellationStopsInFlightCall(t *testing.T) {
-	started := make(chan struct{}, 1)
-	canceled := make(chan struct{})
-	store := &fakeForegroundStore{renewStarted: started, renewCanceled: canceled}
-	b := newDurableStreamBinding(store,
-		&durable.Task{ID: "task-7", TenantID: "tenant-1", RequestID: "req-9",
-			SessionID: "sess-1", RequestHash: "hash-1", LeaseOwner: "gw-front", FencingToken: 1},
-		20*time.Millisecond)
-	b.Start()
-	select {
-	case <-started:
-	case <-time.After(time.Second):
-		t.Fatal("renewal did not start")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		started := make(chan struct{}, 1)
+		canceled := make(chan struct{}, 1)
+		store := &fakeForegroundStore{renewStarted: started, renewCanceled: canceled}
+		b := newStreamBinding(store)
+		b.Start()
+		defer b.Stop()
+		select {
+		case <-started:
+		case <-time.After(time.Second):
+			t.Fatal("renewal did not start")
+		}
 
-	stopStart := time.Now()
-	b.Stop()
-	if elapsed := time.Since(stopStart); elapsed > time.Second {
-		t.Fatalf("Stop took %v; cancellation did not reach in-flight renewal", elapsed)
-	}
-	select {
-	case <-canceled:
-	case <-time.After(time.Second):
-		t.Fatal("in-flight renewal did not observe cancellation")
-	}
+		// Allow another tick while the first renewal is still in flight.
+		time.Sleep(b.lease)
+		b.Stop()
+		select {
+		case <-canceled:
+		default:
+			t.Fatal("in-flight renewal did not observe cancellation")
+		}
+		select {
+		case <-started:
+			t.Fatal("renewal restarted after Stop canceled the loop")
+		default:
+		}
+	})
 }
 
 func TestDurableStreamBindingRenewalLeaseLossCountsBothMetricFamilies(t *testing.T) {
