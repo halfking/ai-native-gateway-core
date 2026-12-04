@@ -158,7 +158,7 @@ billing_window_quota_remaining_tokens{tenant_id,window,overage_policy} gauge
 
 ### 预期交付物
 - `grafana/dashboards/window-quota.json`
-- `prometheus/rules/window-quota-alerts.yml`
+- `deploy/prometheus/rules/window-quota-alerts.yml`
 -告警测试验证文档
 
 ---
