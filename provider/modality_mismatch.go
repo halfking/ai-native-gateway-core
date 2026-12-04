@@ -71,7 +71,15 @@ func (m *ModalityMismatch) IsZero() bool {
 // gate that produced the zero candidates. The two must agree, or the error
 // message would describe a cause the router never had.
 func (c *Client) ModelModalityMismatch(ctx context.Context, model, profile, tenantID, requestModality string) (*ModalityMismatch, error) {
-	if !c.Enabled() || c.dbPool == nil {
+	if !c.Enabled() {
+		// lite 兜底（2026-12-04）：dbPool 恒 nil，SQLite 候选源在场时由它判决
+		//（判决顺序与下方 PG 路径同源：先「可路由」后「能不能服务」）。
+		if fb := c.fallbackSnapshot(); fb != nil && fb.Enabled() {
+			return fb.ModelModalityMismatch(ctx, model, profile, tenantID, requestModality)
+		}
+		return nil, nil
+	}
+	if c.dbPool == nil {
 		return nil, nil
 	}
 	requestModality = strings.TrimSpace(strings.ToLower(requestModality))
