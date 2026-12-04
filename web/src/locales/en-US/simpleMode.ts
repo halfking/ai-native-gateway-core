@@ -7,6 +7,8 @@ export default {
     expert: 'Expert mode',
     switchToSimple: 'Switch to simple mode',
     switchToExpert: 'Switch to expert mode',
+    resetToPlatform: 'Reset to platform default',
+    sourceLocal: 'Local choice',
     simpleHint: 'The home page is the access list; expert pages are folded under Advanced',
     expertHint: 'Full navigation and every page',
   },
