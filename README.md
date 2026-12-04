@@ -527,6 +527,8 @@ After restarting the gateway:
 
 **Deployment paths**: the 211 Docker path (`scripts/deploy-seamless-docker.sh`) reads the site domain from the deployment's env file, writes it back, and injects it into the container (so it survives re-deploys). The 154/245 systemd path (`scripts/deploy-seamless.sh`) checks the target env file and **warns** if neither variable is declared — it never guesses a domain and never overwrites an operator's value (gate: `scripts/deploy-seamless-site_domain_test.sh`).
 
+> ⚠️ **Where to declare it on 154/245**: write it into the **SSOT** file `/etc/llm-gateway-go/env`, **not** the runtime copy. The deploy script's `[0/9] config SSOT sync` step **overwrites the runtime copy wholesale** (for 245 that is `/opt/llm-gateway-go/.env`) — so a declaration written into the runtime copy is wiped by the next deploy (measured on 245: a value written at 01:15 was gone after a deploy at 01:16). 154 is unaffected because its runtime file *is* the SSOT.
+
 **Sample**: `envs.samples/01-gateway-core.env.sample` lists both `LLM_GATEWAY_SITE_DOMAIN` and `FREELLMAPI_PUBLIC_URL`.
 
 **Live verification** (211, 2026-12-02):

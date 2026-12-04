@@ -970,11 +970,22 @@ do_deploy() {
   # ★ 与兄弟服务同域；★ 154 ⇒ 网关域是 llm.kxpms.cn 而兄弟服务在 itestu.cn
   # ★ ⇒ ⇒ 该用显式 FREELLMAPI_PUBLIC_URL 指向真实可达的兄弟地址 ★）⇒ ⇒
   # ★ **删掉运维的值＝替运维做决定** ⇒ 不可接受。
-  if ! $SSH_CMD "grep -qE '^(export )?(LLM_GATEWAY_SITE_DOMAIN|FREELLMAPI_PUBLIC_URL)=[^[:space:]]' '$(_env_file_for_target)'" 2>/dev/null; then
+  # ★ ⚠️ 【必须写在 SSOT（★ /etc/llm-gateway-go/env ★）、★ 而不是运行时副本 ★】
+  # ★ 依据：★ 本脚本 [0/9] 段的「配置 SSOT 同步」会用 SSOT **整文件覆盖**
+  # ★ 运行时副本（★ 245 的 /opt/llm-gateway-go/.env ★）⇒ ⇒ 写在运行时副本里的
+  # ★ 声明**每次部署都会被抹掉**（★ 2026-12-04 本轮实测：★ 写入后被并发车道
+  # ★ 的下一次部署覆盖、★ 计数归零 ★）⇒ ⇒ 声明的唯一持久位置是 SSOT ★。
+  local _sd_check_ok=0
+  for _sd_f in "/etc/llm-gateway-go/env" "$(_env_file_for_target)"; do
+    if $SSH_CMD "grep -qE '^(export )?(LLM_GATEWAY_SITE_DOMAIN|FREELLMAPI_PUBLIC_URL)=[^[:space:]]' '$_sd_f'" 2>/dev/null; then
+      _sd_check_ok=1
+    fi
+  done
+  if [[ "$_sd_check_ok" == "0" ]]; then
     warn "env 未声明站点域/兄弟地址 ⇒ 该环境的 FreeLLM 入口将 503（fail-closed，票据不会被送到未声明的域）"
-    warn "  需要该功能时，声明后重新部署："
-    warn "    echo 'export LLM_GATEWAY_SITE_DOMAIN=<你的域>' >> $(_env_file_for_target)      # 兄弟 = https://<label>.<你的域>"
-    warn "    echo 'export FREELLMAPI_PUBLIC_URL=https://<兄弟服务基址>' >> $(_env_file_for_target)   # 显式指向真实可达的兄弟服务"
+    warn "  需要该功能时，声明后重新部署（★ 写在 SSOT：★ /etc/llm-gateway-go/env ★ —— ★ 运行时副本会被 SSOT 整文件覆盖 ★）："
+    warn "    echo 'LLM_GATEWAY_SITE_DOMAIN=<你的域>' >> /etc/llm-gateway-go/env              # 兄弟 = https://<label>.<你的域>"
+    warn "    echo 'FREELLMAPI_PUBLIC_URL=https://<兄弟服务基址>' >> /etc/llm-gateway-go/env   # 显式指向真实可达的兄弟服务"
   else
     ok "兄弟服务入口已声明（站点域或显式兄弟 URL）"
   fi
