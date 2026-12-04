@@ -279,3 +279,27 @@ func TestEnvSiteDomainIsDocumentedInSample(t *testing.T) {
 		t.Fatalf("env sample does not mention %s ⇒ 运维无从设置它", EnvSiteDomain)
 	}
 }
+
+// TestHandleAppEntry_MalformedExplicitURLIsRejected proves a malformed
+// explicit sibling base URL never reaches a Location header.
+//
+// ★ 2026-12-04 批判式审计轮：★ 显式 env 会被原样拼进 Location ⇒
+// ★ `javascript:alert(1)` 这类值会让浏览器执行脚本 ⇒ 配置误操作即变成
+// ★ 反射型 XSS ⇒ ⇒ 必须在**进入响应头之前**被拒 ⇒ 且失败形态是 503。
+func TestHandleAppEntry_MalformedExplicitURLIsRejected(t *testing.T) {
+	withMeshSecret(t)
+	withSiteDomain(t, "") // nothing declared either ⇒ no fallback at all
+	t.Setenv("FREELLMAPI_PUBLIC_URL", "javascript:alert(1)")
+
+	h := &Handler{}
+	rec := entryRequest(t, h, "freellmapi")
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503 (a malformed sibling address must fail closed)", rec.Code)
+	}
+	if loc := rec.Header().Get("Location"); loc != "" {
+		t.Fatalf("Location = %q, want empty (a javascript: URL must never be handed to the browser)", loc)
+	}
+	if body := rec.Body.String(); strings.Contains(body, "javascript:") {
+		t.Fatalf("body = %q, want no echo of the malformed address", body)
+	}
+}

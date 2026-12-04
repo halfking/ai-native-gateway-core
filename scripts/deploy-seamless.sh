@@ -959,6 +959,26 @@ do_deploy() {
       || warn "IR env 注入失败（可手动: echo TRANSPORT_LAYER_IR_ENABLED=true >> ${_env_file}）"
   fi
 
+  # ★ 2026-12-04（批判式审计轮）：兄弟服务入口（FreeLLM）的落点地址是
+  # ★【部署方的事实】⇒ ⇒ 脚本**不猜、也不覆盖**（★ 覆盖会抹掉运维的显式声明 ★）。
+  # ★ ⇒ 只做两件事：★ ① 检查该环境是否已声明 ★ ② 未声明时给出可操作的手工命令。
+  # ★ 为什么必须提示：★ 未声明 ⇒ 该环境的 FreeLLM 入口 fail-closed（503）⇒ ⇒
+  # ★ 而 systemd 路径的进程直接读 env 文件 ⇒ ★ 只要 env 里有该变量就自动生效
+  # ★ ⇒ ⇒ 本检查的**唯一**作用是【把失败可见性提前到部署期】。
+  # ★ ⚠️ 绝不可照抄上面 IR 那段的 `sed -i '/^KEY=/d'` 形态：★ 那是「强制改成
+  # ★ 期望值」；★ 而站点域是**运维声明**、★ 各环境不同（★ 211/245 ⇒ itestu.cn
+  # ★ 与兄弟服务同域；★ 154 ⇒ 网关域是 llm.kxpms.cn 而兄弟服务在 itestu.cn
+  # ★ ⇒ ⇒ 该用显式 FREELLMAPI_PUBLIC_URL 指向真实可达的兄弟地址 ★）⇒ ⇒
+  # ★ **删掉运维的值＝替运维做决定** ⇒ 不可接受。
+  if ! $SSH_CMD "grep -qE '^(export )?(LLM_GATEWAY_SITE_DOMAIN|FREELLMAPI_PUBLIC_URL)=[^[:space:]]' '$(_env_file_for_target)'" 2>/dev/null; then
+    warn "env 未声明站点域/兄弟地址 ⇒ 该环境的 FreeLLM 入口将 503（fail-closed，票据不会被送到未声明的域）"
+    warn "  需要该功能时，声明后重新部署："
+    warn "    echo 'export LLM_GATEWAY_SITE_DOMAIN=<你的域>' >> $(_env_file_for_target)      # 兄弟 = https://<label>.<你的域>"
+    warn "    echo 'export FREELLMAPI_PUBLIC_URL=https://<兄弟服务基址>' >> $(_env_file_for_target)   # 显式指向真实可达的兄弟服务"
+  else
+    ok "兄弟服务入口已声明（站点域或显式兄弟 URL）"
+  fi
+
   # Shared checkout build state (version files, web/dist, local staging) is
   # serialized independently from the per-target deployment lock.
   log "[build-lock] 获取共享构建锁"
