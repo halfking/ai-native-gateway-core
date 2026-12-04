@@ -19,7 +19,7 @@ export default {
     limit: 'Limit',
     refresh: 'Refresh',
     loading: 'Loading…',
-    days: { d1: '1 日', d7: '7 日', d30: '30 日' },
+    days: {},
     limits: { l50: '50', l200: '200', l500: '500', l1000: '1000' },
   },
   actions: {
