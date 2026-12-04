@@ -336,7 +336,9 @@ export const NAV_GROUPS: NavGroup[] = [
       //   （管理员视角不变）；组文案 zh-CN 同轮更新（数据运维 → 系统设置，
       //   仅对非管理员语义生效——管理员看到的是同一组条目，标签同步更新）。
       { path: '/admin/sanitize-rules', labelKey: 'sanitizeRules.title', icon: '🔒' },
-      { path: '/admin/settings', labelKey: 'nav.item.settings', icon: '⚙️', super: true, hideForTenant: true, management: true },
+      // 2026-12-04：系统配置统一页（时区、环境变量、认证体系三部分聚合展示）。
+      // 替代旧的 /admin/settings（运行时配置项管理页），新页面整合了系统级配置。
+      { path: '/admin/system-config', labelKey: 'nav.item.systemConfig', icon: '🔧', super: true, hideForTenant: true, management: true },
       // 2026-11-16：自更新与升级（自动检索最新版本 → 提醒 → 点击安装升级）。
       // 后端是 /api/admin/releases 族（super admin 档）⇒ 菜单项同档 super。
       // 与「更新与激活」（/customer/update-activate）是两件事：后者是 license 激活，
