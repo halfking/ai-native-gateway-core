@@ -1,0 +1,51 @@
+{
+  "windowQuota": {
+    "title": "Gestion du quota de fenêtre",
+    "description": "Configurez les limites de quota de fenêtre de temps pour les locataires. Les quotas de fenêtre sont utilisés pour contrôler l'utilisation dans des périodes de temps spécifiques.",
+    "tenantId": "ID du locataire",
+    "quotas": "Liste des quotas",
+    "noQuotas": "Aucun quota n'est actuellement configuré. Veuillez ajouter un nouveau quota de fenêtre.",
+    "window": "Type de fenêtre",
+    "limitCredits": "Limite de quota (tokens)",
+    "overagePolicy": "Politique de dépassement",
+    "fiveHour": "Fenêtre de 5 heures",
+    "weekly": "Fenêtre hebdomadaire",
+    "monthly": "Fenêtre mensuelle",
+    "warn": "Avertissement uniquement",
+    "block": "Bloquer les requêtes",
+    "bill": "Facturation du dépassement",
+    "addQuota": "Ajouter un quota de fenêtre",
+    "addFirstQuota": "Ajouter le premier quota",
+    "remove": "Supprimer le quota",
+    "preview": "Aperçu en temps réel",
+    "usedTokens": "Utilisé",
+    "remainingTokens": "Quota restant",
+    "limitTokens": "Limite",
+    "confirmRemoveTitle": "Confirmer la suppression du quota",
+    "confirmRemoveMessage": "Êtes-vous sûr de vouloir supprimer le quota de la fenêtre {{window}} ? Cette action ne peut pas être annulée."
+  },
+  "quotaChart": {
+    "title": "Tendance d'utilisation du quota",
+    "description": "Affichage en temps réel de l'utilisation et des tendances du quota de fenêtre",
+    "range": {
+      "24h": "Dernières 24 heures",
+      "7d": "Derniers 7 jours",
+      "30d": "Derniers 30 jours"
+    },
+    "current": "Utilisation actuelle",
+    "average": "Utilisation moyenne"
+  },
+  "common": {
+    "save": "Enregistrer",
+    "saving": "Enregistrement...",
+    "reset": "Réinitialiser",
+    "cancel": "Annuler",
+    "confirm": "Confirmer",
+    "error": "Erreur",
+    "success": "Succès",
+    "saveSuccess": "Enregistré avec succès",
+    "validationErrors": "Erreurs de validation :",
+    "loading": "Chargement...",
+    "noData": "Aucune données"
+  }
+}
