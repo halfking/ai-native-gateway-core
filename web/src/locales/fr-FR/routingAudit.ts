@@ -44,5 +44,5 @@ export default {
     oldExpires: 'expires_at avant',
     newExpires: 'expires_at après',
     noDiff: 'Aucun champ de diff pour cette action',
-  }
+  },
 }
