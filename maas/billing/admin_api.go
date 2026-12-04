@@ -60,11 +60,15 @@ func NewAdminAPI(
 // ============================================================================
 
 // GetBillingConfigRequest 获取计费配置请求
+//
+// Deprecated: 零调用方（2026-12-04 全仓核实，含测试与跨包），待删除。
 type GetBillingConfigRequest struct {
 	TenantID string `json:"tenant_id"`
 }
 
 // GetBillingConfigResponse 获取计费配置响应
+//
+// Deprecated: 零调用方（2026-12-04 全仓核实，含测试与跨包），待删除。
 type GetBillingConfigResponse struct {
 	Config *BillingConfig `json:"config"`
 }
@@ -368,6 +372,8 @@ func (api *AdminAPI) CreatePlan(ctx context.Context, req *CreatePlanRequest) (in
 // ============================================================================
 
 // GetQuotaUsageRequest 获取配额使用请求
+//
+// Deprecated: 零调用方（2026-12-04 全仓核实，含测试与跨包），待删除。
 type GetQuotaUsageRequest struct {
 	TenantID string `json:"tenant_id"`
 	Period   string `json:"period"` // "current" or "YYYY-MM"
@@ -697,6 +703,13 @@ func WriteJSONResponse(w http.ResponseWriter, status int, data interface{}) {
 }
 
 // WriteErrorResponse 写入错误响应
+//
+// Deprecated: 零调用方（2026-12-04 全仓核实，含测试与跨包），待删除。
+//
+// 连带：其唯一被调用方 WriteJSONResponse 因此同为死代码（零跨包调用），
+// 随本函数一并删除。此处刻意不给 WriteJSONResponse 加 Deprecated 标记——
+// 否则本函数调用 deprecated 标识符会触发 staticcheck SA1019 新 finding，
+// 而 CI 用 --new-from-rev ratchet 只拦新增，会让 lint 门变红。
 func WriteErrorResponse(w http.ResponseWriter, status int, message string) {
 	WriteJSONResponse(w, status, map[string]string{
 		"error": message,
