@@ -360,7 +360,7 @@ AGENTS.md L344 块 ⑤ 与 HTML 总结都写过「并行车用旧同步腿部署
 
 | 位置 | 处数 | 说明 |
 |---|---|---|
-| `scripts/deploy-seamless-docker.sh` 的 `docker exec … -e PGPASSWORD=<值>` | 8 处 / 5 个函数 | 211 引擎：`pg_probe_container`、`pg_gateway_db_state`（2）、`pg_as_super`、`dd_verify_candidate_fn_deps`（2）、`dd_pg_super_auth`、`dd_pg_run_sql`。候选配方＝`PGPASSWORD=… docker exec -e PGPASSWORD …`（不带值），同一招已在本轮真库腿里用过；改它要更新离线桩并重做 211 真机验证 |
+| `scripts/deploy-seamless-docker.sh` 的 `docker exec … -e PGPASSWORD=<值>` | 8 处 / 6 个函数 | 211 引擎：`pg_probe_container`、`pg_gateway_db_state`（2）、`pg_as_super`、`dd_verify_candidate_fn_deps`（2）、`dd_pg_super_auth`、`dd_pg_run_sql`。候选配方＝`PGPASSWORD=… docker exec -e PGPASSWORD …`（不带值），同一招已在本轮真库腿里用过；改它要更新离线桩并重做 211 真机验证 |
 | `scripts/deploy-three-tier.sh` 的 `psql "$DATABASE_URL"` | 12 处 | 12-03 的一次性迁移部署脚本，`scripts/`、`tests/`、`Makefile` 里没有调用方（仅文档提及） |
 | `scripts/ops/verify-154-full.sh`、`verify-245-full.sh`、`analyze-partition-stats.sh`、`verify-ops-data-plane.sh` 的 `psql "$DB"` | 各 1–3 处 | 运维核对脚本，不在部署路径上 |
 | `scripts/deploy-local.sh`、`deploy-local-lib.sh` 的 `docker exec … -e PGPASSWORD=<值>` | 3 ＋ 2 处 | 本机开发部署 |
@@ -373,5 +373,5 @@ AGENTS.md L344 块 ⑤ 与 HTML 总结都写过「并行车用旧同步腿部署
 | 清理 211 `test-tenant-*` 夹具 | ⏳ 原样未清（owner）：03:16 复核 106 / 95 / 101 / 101 / 95 / 88 / 761，与 §8.4 一致 |
 | 三层 pool 标注生产核对 | ⏳ 仍待真实计费流量（见 ④） |
 | 库连接串作 psql 首参 | ✅ 同步腿已修（见 ②）；其余位置见 ⑤ |
-| 211 引擎 `docker exec -e PGPASSWORD=` | ⏳ 清点为 8 处 / 5 个函数（见 ⑤），待 owner |
+| 211 引擎 `docker exec -e PGPASSWORD=` | ⏳ 清点为 8 处 / 6 个函数（见 ⑤），待 owner |
 | `balance_precheck_test.go` 无库名守卫、登记册门余 1 红 | ⏳ 未变 |

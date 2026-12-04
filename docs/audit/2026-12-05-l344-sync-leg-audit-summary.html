@@ -117,7 +117,7 @@ footer{margin-top:36px;color:var(--muted);font-size:12px;border-top:1px solid va
 <tr><td>211 <code>test-tenant-*</code> 夹具未清</td><td>106 租户 / 95 组织 / 101 用户 / 95 组织钱包 / 101 租户钱包 / 88 用户钱包 / 761 ledger 行（只读盘点，未清理）</td><td><span class="pill warn">owner</span></td></tr>
 <tr><td>maas 三层 pool 生产核对</td><td>重构后写侧打标（subscription_quota/granted/purchased）＋读侧排除法由新源码门钉住；但共用库零计费流量 ⇒ 生产数据级核对仍待真实流量</td><td><span class="pill warn">待流量</span></td></tr>
 <tr><td>库连接串作 psql 首参（凭据进 argv）</td><td><b>收尾已修（同步腿）</b>：URI 拆成 libpq 环境变量交给子进程，argv 只剩 <code>psql -X -w -v ON_ERROR_STOP=1 -At -f -</code>；门先行（旧脚本 58/26 红 → 改后 84/0，真库腿 RAN）、变异 8/8 红、154/245 真机只读验证过。<b>在役边界</b>：要等下一次 154/245 部署才在同步腿里真跑。其余位置见下一行与审计档 §8.6 ⑤</td><td><span class="pill ok">已修·待在役</span></td></tr>
-<tr><td>211 引擎 <code>docker exec -e PGPASSWORD=&lt;值&gt;</code></td><td>收尾逐处清点：<code>deploy-seamless-docker.sh</code> 里 <b>8 处 / 5 个函数</b>（原稿写「两处」偏少）。候选配方＝<code>PGPASSWORD=… docker exec -e PGPASSWORD …</code>（不带值，从环境取）；改它要更新离线桩并重做 211 真机验证 ⇒ 待 owner</td><td><span class="pill warn">登记</span></td></tr>
+<tr><td>211 引擎 <code>docker exec -e PGPASSWORD=&lt;值&gt;</code></td><td>收尾逐处清点：<code>deploy-seamless-docker.sh</code> 里 <b>8 处 / 6 个函数</b>（原稿写「两处」偏少）。候选配方＝<code>PGPASSWORD=… docker exec -e PGPASSWORD …</code>（不带值，从环境取）；改它要更新离线桩并重做 211 真机验证 ⇒ 待 owner</td><td><span class="pill warn">登记</span></td></tr>
 <tr><td><code>balance_precheck_test.go</code> 无库名守卫</td><td>有自清理；同包先例已立（本轮 deduct_three_tier），是否补齐待裁</td><td><span class="pill warn">待裁</span></td></tr>
 <tr><td>登记册门余 1 红</td><td><code>scripts/tools/migration_sha_ledger_gen.py</code> 无调用方（他车道在途脚本），登记不代改</td><td><span class="pill warn">他车道</span></td></tr>
 </table>
