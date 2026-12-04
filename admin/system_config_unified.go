@@ -205,11 +205,25 @@ func (h *Handler) getEnvVarsSection() EnvVarsSection {
 	}
 
 	// Server
+	//
+	// ★★ 2026-12-04 两周审计轮订正：★ 原先这里展示的是 `LLM_GATEWAY_PORT`
+	// ★★   （★ 默认值写死 "8080" ★）⇒ ⇒ 而**网关根本不读这个变量**：
+	// ★★   `config/config.go#Listen` 的唯一事实源是 `LLM_GATEWAY_LISTEN`
+	// ★★   （★ 默认 ":8781" ★）⇒ ⇒ 而 `admin/env_vars.go` 的变量目录里
+	// ★★   登记的也正是 `LLM_GATEWAY_LISTEN` ★ ⇒ ⇒ 所以旧形态是
+	// ★★   **「展示了一个不生效的变量、且默认端口还写错了」**（★ 8781 vs 8080 ★）。
+	// ★★ ⇒ ⇒ 改成展示真实事实源 `LLM_GATEWAY_LISTEN`，★ 默认值与 config 对齐。
+	//
+	// ★★ 为什么**不能**把 `LLM_GATEWAY_PORT` 登记进 envs.samples：★ 那等于
+	// ★★ **给一个死变量发通行证** ⇒ ⇒ 而 `scripts/deploy-kaixuan1.sh` 恰好
+	// ★★ 还在写它（★ `LLM_GATEWAY_PORT=${LISTEN_PORT}` ★）⇒ ⇒ 那是**另一个
+	// ★★ 待修的口径问题**（★ 见审计档 §遗留项 ★），★ 但**本处**要先把
+	// ★★ 管理台显示的事实源摆正。
 	categories["server"] = []EnvVarDisplay{
 		{
-			Key:         "LLM_GATEWAY_PORT",
-			Value:       getEnvOrDefault("LLM_GATEWAY_PORT", "8080"),
-			Description: "服务端口",
+			Key:         "LLM_GATEWAY_LISTEN",
+			Value:       getEnvOrDefault("LLM_GATEWAY_LISTEN", ":8781"),
+			Description: "HTTP 监听地址（形如 :8781）",
 			Sensitive:   false,
 		},
 		{
