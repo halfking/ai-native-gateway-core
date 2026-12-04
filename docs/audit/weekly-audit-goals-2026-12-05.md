@@ -283,6 +283,9 @@ go test ./extpoints/... ./domains/hooks/...      → ok ×11（含 externalhost�
 7. **新增含行号引用的文档 ⇒ 同步登记 `scripts/ursmcheck/docs_snapshot_ledger.tsv`**，
    且 `snapshot_sha` 必须是**可寻址的 commit**（`git log -1 --format=%H -- <path>`），
    **不是 blob hash**。
+8. **改代码导致行号变化 ⇒ 必须同步重钉文档里的行号锚点**。
+   压缩/重排/删除代码会让历史文档的 `path:line` 引用越界，
+   而门禁只会在下一次跑时以「真错」形式暴露（L17 的实例）。
 
 ---
 
@@ -397,6 +400,7 @@ $ grep -cE '\.go:[0-9]' docs/archive/process/incidents-collection/2026-08-31-154
 | L13 | **`llm-gateway-go-cursor` 与 `llm-gateway-go` 是同一上游仓的两个本地 clone** | `origin` 同指 `codeup.aliyun.com:kaixuan/official-deploy/llm-gateway-go.git`；`docs/` 下大量文档逐字节相同（md5 已验）。⇒ 并行会话在两处改同一文件会产生「改了一处另一处没改」的错位 | 决定保留其一为开发主副本，另一份只做只读对照；或把 cursor 侧改为独立仓并分叉远端。**本轮不合并、不删**（两处均有活跃会话） |
 | L14 | **`llm-gateway-go/docs/` 根下 27 份 `12小时内修订审计-*.md` 未落位到 `docs/audit-archives/`** | 其中 3 份 2026-12 的已进台账登记（第 70–71 行）但本体仍在 `docs/` 根 ⇒ 登记口径与归档位置不一致 | 随 `docs/audit-master-index.md` 的 2026-12 索引一并整理；**本轮不搬移**（属并行会话维护面） |
 | L15 | **docs 快照门（ursmcheck）在我改动前即红** | 3 个红点：① 并行会话 `f5be04d66` 带进 main 的 `2026-12-04-legacy-items-investigation.md` 未登记；② 并行会话 `2d08a2709` 用 `git grep` 误判符号链接文档「0 处引用」而删行；③ 本轮台账文档自身未登记 | 本轮已修（§六之二 6.1）：补登 3 行 + 删 2 行已修好的基线行 + 合并后去重 3 行并重钉 sha ⇒ `DocsSnap` 复绿 ok 44.696s。**教训**：判定「文档含引用」须与门禁同款读取方式 |
+| L17 | **并行会话压行未同步文档行号 ⇒ 引用越界（本轮代为订正）** | 并行会话 `2ad1b0fe8` 把 `maas/deduct_three_tier.go` 从 **703 行压到 411 行**，但没同步更新 `docs/12小时内修订审计-2026-12-04-0705.md` 的行号引用 ⇒ `deduct_three_tier.go:511` 越界（文件只有 411 行）；同段另两处（`deduct_credits.go:76` / `service.go:194`）也已偏离真实调用点 | 本轮已按**实测调用点**订正为 213 / 67 / 185（md + 同族 HTML），复核越界引用 0 条。**机制教训**：改代码压行 ⇒ 必须同步重钉文档的行号锚点，否则门禁会以「真错」形式暴露 |
 | L16 | **全门族在机器高负载下未能跑完** | 本轮 `load average 64.6 → 169.3`（20 个 `go test` 并发 + 26 个 postgres 容器），`go test ./scripts/ursmcheck/ -count=1` 于 **601s 触发 10m 超时被 kill**（panic dump 来自超时而非断言失败） | ★ **超时项已单独定位：断言是绿的** —— `TestPipefailScanScopeIgnoresTrackedNoise` 单独用 `-timeout 900s` 跑 → **ok 61.092s**（它遍历整棵工作树读每个文件首行判 shebang，负载敏感）。⇒ **不把「没跑完」写成「通过」**：全门族完整结论待负载回落后重跑 |
 
 ---
