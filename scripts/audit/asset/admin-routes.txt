@@ -421,8 +421,8 @@
 /api/admin/storage/config/test-path	ANY	admin/handler.go:1553
 /api/admin/storage/migration-state	ANY	admin/handler.go:1555
 /api/admin/system-config-unified	ANY	admin/system_config_unified.go:74
-/api/admin/system-config-unified/env/reveal	ANY	admin/system_config_env.go:133
-/api/admin/system-config-unified/env/write	ANY	admin/system_config_env.go:134
+/api/admin/system-config-unified/env/reveal	ANY	admin/system_config_env.go:134
+/api/admin/system-config-unified/env/write	ANY	admin/system_config_env.go:135
 /api/admin/system-monitor/by-credential/	ANY	admin/systemmonitor_handlers.go:676
 /api/admin/system-monitor/by-model/	ANY	admin/systemmonitor_handlers.go:678
 /api/admin/system-monitor/by-provider/	ANY	admin/systemmonitor_handlers.go:677
