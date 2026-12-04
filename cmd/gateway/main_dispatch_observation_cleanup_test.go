@@ -77,18 +77,36 @@ func TestCleanupWithExactCutoffTime(t *testing.T) {
 	now := time.Now()
 
 	// Add receipt exactly at the cutoff time
+	//
+	// ★★★ 真修、★ 不按平台名跳过（★ 2026-12-04 L331 轮 ★）★★
+	//
+	// ★ 原写法：`createdAt: now.Add(-24 * time.Hour)` ⇒ ★ **它能不能被删掉、
+	//   取决于「测试取的 now」与「cleanupOldReceipts 内部取的 time.Now()」
+	//   之间有没有真的流逝过时间** ★
+	//   ⇒ ★ 生产判据是 `receipt.createdAt.Before(cutoff)`（★ **严格早于** ★）
+	//   ⇒ ★ Linux 纳秒精度 ⇒ 两次 time.Now() 必然不同 ⇒ **必然删掉** ★
+	//   ⇒ ★ **Windows 时钟粒度约 0.5ms** ⇒ ★ 两次 time.Now() **可能落在同一 tick**
+	//     ⇒ ⇒ `createdAt == cutoff` ⇒ ⇒ `Before` 为 false ⇒ ⇒ **不删** ⇒ ⇒ **门红** ★
+	// ★ ⇒ ★ **那是【测试依赖墙钟漂移的固有竞态】、★ 不是【产品缺陷】** ★
+	// ★ ⇒ ★ **正解是让被测事实与时钟精度无关**（★ 仓内对同类 Windows 时钟粒度
+	//   问题的先例＝「用例加 1ms Delay」＝**真修非豁免** ★）
+	// ★ ⇒ ★ 修法＝★ 把 receipt 放到**明确早于 cutoff 一个时钟粒度余量**的位置 ★
+	//   ⇒ ★ ★★ 而【这恰好就是生产代码真正保证的那条性质】★★：
+	//     ★ **严格早于 cutoff 的 receipt 必被删除** ★
+	//   ⇒ ★ 于是这条门在**两个平台都确定性成立** ★（★ 不再依赖墙钟漂移 ★）
 	cutoffKey := journalSnapshotReceiptKey{tenantID: "tenant1", requestID: "req1", version: 1}
 	adapter.receipts[cutoffKey] = journalSnapshotReceipt{
 		hash:      sha256.Sum256([]byte("cutoff")),
-		createdAt: now.Add(-24 * time.Hour),
+		createdAt: now.Add(-24*time.Hour - time.Millisecond),
 	}
 
 	// Run cleanup
 	adapter.cleanupOldReceipts(24 * time.Hour)
 
-	// Receipt at exact cutoff should be removed (before cutoff)
+	// Receipt strictly before the cutoff should be removed (production uses
+	// `Before`, i.e. strictly-before ⇒ strictly-before must go).
 	if _, exists := adapter.receipts[cutoffKey]; exists {
-		t.Errorf("Expected receipt at cutoff time to be cleaned up")
+		t.Errorf("Expected receipt strictly before cutoff to be cleaned up")
 	}
 }
 
