@@ -77,40 +77,46 @@ func TestMigration715StartupWiring(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read db.go failed: %v", err)
 	}
-	text := string(src)
+	startup := string(src)
 
-	if !strings.Contains(text, "db.ensureRouteIncidentPendingState(migCtx)") {
+	if !strings.Contains(startup, "db.ensureRouteIncidentPendingState(migCtx)") {
 		t.Error("applyMigrationsOnce must call ensureRouteIncidentPendingState (715 startup mirror)")
 	}
-	if !strings.Contains(text, "func (d *DB) ensureRouteIncidentPendingState(") {
-		t.Error("ensureRouteIncidentPendingState must be defined on *DB")
+	src, err = os.ReadFile(filepath.Join("..", "..", "..", "db", "routing_migrations.go"))
+	if err != nil {
+		t.Fatal(err)
 	}
+	text := string(src)
 
-	// Locate the ensure body and pin both DDL halves inside it.
+	// Check the ensure executes the DDL and verify the constant separately.
 	const fn = "func (d *DB) ensureRouteIncidentPendingState("
 	start := strings.Index(text, fn)
 	if start < 0 {
 		t.Fatal("ensure function body not found")
 	}
 	body := text[start:]
-	if end := strings.Index(body, "\nfunc "); end >= 0 {
+	if end := strings.Index(body, "\n}"); end >= 0 {
 		body = body[:end]
 	}
+	if !strings.Contains(body, "d.pool.Exec(ctx, routeIncidentPendingStateDDL)") {
+		t.Error("ensureRouteIncidentPendingState must execute the migration DDL")
+	}
+	ddl := sliceBetween(t, text, "const routeIncidentPendingStateDDL = `", "\n\t`")
 	for _, want := range []string{
 		"DROP CONSTRAINT IF EXISTS route_incidents_state_check",
 		"CHECK (state IN ('pending', 'active', 'recovering', 'recovered'))",
 		"DROP INDEX IF EXISTS uq_route_incidents_active_route",
 		"WHERE state IN ('pending', 'active', 'recovering')",
 	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("ensureRouteIncidentPendingState body missing %q", want)
+		if !strings.Contains(ddl, want) {
+			t.Errorf("routeIncidentPendingStateDDL missing %q", want)
 		}
 	}
 
 	// The mirror must run after the base route_incident schema so the
 	// fresh-install path upgrades the inline 389 CHECK in the same boot.
-	base := strings.Index(text, "db.ensureRouteIncidentSchema(migCtx)")
-	pend := strings.Index(text, "db.ensureRouteIncidentPendingState(migCtx)")
+	base := strings.Index(startup, "db.ensureRouteIncidentSchema(migCtx)")
+	pend := strings.Index(startup, "db.ensureRouteIncidentPendingState(migCtx)")
 	if base < 0 || pend < 0 || pend < base {
 		t.Error("ensureRouteIncidentPendingState must be wired after ensureRouteIncidentSchema")
 	}

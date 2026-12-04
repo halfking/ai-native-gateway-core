@@ -130,20 +130,20 @@ func TestMigration632_RoutingAnalyticsMaterializedView(t *testing.T) {
 		// (SQLSTATE 55000), and integer COALESCE placeholders are type
 		// errors against text. Plain columns are safe because GROUP BY
 		// collapses NULL keys into a single row. Both the SQL mirror and
-		// the Go ensure in db/db.go must stay in sync.
+		// the Go startup DDL must stay in sync.
 		upSQL := readUp(t)
 		require.Contains(t, upSQL, "CREATE UNIQUE INDEX routing_audit_summary_7d_ukey\n  ON public.routing_audit_summary_7d (tenant_id);",
 			"audit summary unique index must be the plain tenant_id column")
 
-		dbSrc, err := os.ReadFile("../../../db/db.go")
+		dbSrc, err := os.ReadFile("../../../db/session_migrations.go")
 		require.NoError(t, err)
 		src := string(dbSrc)
 		require.Contains(t, src, "routing_analytics_7d_ukey",
-			"db.go must create the plain-column ukey index")
+			"startup DDL must create the plain-column ukey index")
 		require.Contains(t, src, "routing_audit_summary_7d_ukey",
-			"db.go must create the plain-column audit ukey index")
+			"startup DDL must create the plain-column audit ukey index")
 		require.NotContains(t, src, "COALESCE(tenant_id, -1)",
-			"db.go must not use integer placeholders for text tenant_id")
+			"startup DDL must not use integer placeholders for text tenant_id")
 	})
 
 	t.Run("provider_credential_fallback_parity", func(t *testing.T) {
@@ -199,15 +199,21 @@ func TestMigration632_RoutingAnalyticsMaterializedView(t *testing.T) {
 		dbSrc, err := os.ReadFile("../../../db/db.go")
 		require.NoError(t, err, "db/db.go should be readable")
 		src := string(dbSrc)
+		routingSrc, err := os.ReadFile("../../../db/routing_migrations.go")
+		require.NoError(t, err)
+		sessionSrc, err := os.ReadFile("../../../db/session_migrations.go")
+		require.NoError(t, err)
 
 		require.Contains(t, src,
 			"ensureRoutingAnalyticsMaterializedViews(migCtx)",
 			"ensureRoutingAnalyticsMaterializedViews must be called from applyMigrationsOnce")
-		require.Contains(t, src,
+		require.Contains(t, string(routingSrc), "conn.Exec(ctx, routingAnalyticsMVSQL)",
+			"ensureRoutingAnalyticsMaterializedViews must execute the view DDL")
+		require.Contains(t, string(sessionSrc),
 			"CREATE MATERIALIZED VIEW IF NOT EXISTS routing_analytics_7d",
-			"db.go must define the routing_analytics_7d view SQL")
-		require.Contains(t, src, "COALESCE(is_auto_request, FALSE) AS is_auto_request",
-			"db.go view SQL must NULL-normalize is_auto_request")
+			"startup DDL must define the routing_analytics_7d view SQL")
+		require.Contains(t, string(sessionSrc), "COALESCE(is_auto_request, FALSE) AS is_auto_request",
+			"startup DDL must NULL-normalize is_auto_request")
 
 		// ★ 2026-10-24（v1 → session_turns 替换轮）：这条子判据的**机制**换了主人。
 		//
@@ -232,12 +238,15 @@ func TestMigration632_RoutingAnalyticsMaterializedView(t *testing.T) {
 		require.Greater(t, viewsAt, viewAt,
 			"canonical 视图必须先于 routing analytics 物化视图就位（物化视图的源读的就是它）")
 
-		// 反向：物化视图的源必须读 canonical 视图，**不许**读 v1 族
-		// （v1 族不存在 ⇒ 42P01 ⇒ 整条 boot 迁移中止）。
-		require.Contains(t, src, "FROM request_logs_with_current_month",
-			"routing analytics 的源视图必须读 canonical 视图（会话族两臂体）")
+		// 910 改为直接读取 canonical 视图背后的热表和分区父表。
+		sourceDDL := sliceBetween(t, string(sessionSrc), "CREATE OR REPLACE VIEW routing_analytics_source AS", "`")
+		require.Contains(t, sourceDDL, "FROM public.session_turns_hot t")
+		require.Contains(t, sourceDDL, "FROM public.session_turns t")
+		require.NotContains(t, sourceDDL, "FROM request_logs_with_current_month")
 		require.NotContains(t, src, "ALTER TABLE IF EXISTS _request_logs",
 			"boot 路径上不许再对已退役的 v1 族做 DDL")
+		require.NotContains(t, string(routingSrc), "ALTER TABLE IF EXISTS _request_logs")
+		require.NotContains(t, string(sessionSrc), "ALTER TABLE IF EXISTS _request_logs")
 	})
 
 	t.Run("view_definitions_do_not_carry_refreshed_at", func(t *testing.T) {

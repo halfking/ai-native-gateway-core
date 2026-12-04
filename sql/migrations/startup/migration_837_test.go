@@ -201,20 +201,21 @@ func TestMigration837_GoPathAgreesWithSQL(t *testing.T) {
 		return string(b)
 	}
 
-	dbGo := read(t, "../../../db/db.go")
+	routingGo := read(t, "../../../db/routing_migrations.go")
+	sessionGo := read(t, "../../../db/session_migrations.go")
 	refresherGo := read(t, "../../../bg/materialized_view_refresher.go")
 	adminGo := read(t, "../../../admin/analytics_materialized.go")
 
 	t.Run("db_ensure_defines_the_views_without_refreshed_at", func(t *testing.T) {
 		for _, view := range []string{"routing_analytics_7d", "routing_audit_summary_7d"} {
-			targets := matviewTargetList(t, dbGo, view)
+			targets := matviewTargetList(t, sessionGo, view)
 			require.NotContains(t, targets, "refreshed_at",
-				"db.go %s must not carry refreshed_at after 837", view)
+				"%s must not carry refreshed_at after 837", view)
 			require.NotRegexp(t, regexp.MustCompile(`\bNOW\s*\(`), targets,
-				"db.go %s target list must contain no volatile expression after 837", view)
+				"%s target list must contain no volatile expression after 837", view)
 		}
-		require.Contains(t, dbGo, "CREATE TABLE IF NOT EXISTS routing_mv_refresh_state",
-			"db.go must create the state table")
+		require.Contains(t, sessionGo, "CREATE TABLE IF NOT EXISTS routing_mv_refresh_state",
+			"startup DDL must create the state table")
 	})
 
 	t.Run("db_ensure_rebuilds_existing_views", func(t *testing.T) {
@@ -231,10 +232,10 @@ func TestMigration837_GoPathAgreesWithSQL(t *testing.T) {
 		// the other still passes; that hole was real and mutation M74 hit it.
 		// Counting one of the two symmetric strings misses the same way: it
 		// only notices when the half it counted disappears.
-		fastPath := sliceBetween(t, dbGo,
+		fastPath := sliceBetween(t, routingGo,
 			"SELECT EXISTS (SELECT 1 FROM pg_matviews WHERE schemaname='public' AND matviewname='routing_analytics_7d')",
 			").Scan(&upToDate)")
-		staleProbe := sliceBetween(t, dbGo,
+		staleProbe := sliceBetween(t, routingGo,
 			"(to_regclass('public.routing_analytics_7d') IS NOT NULL",
 			").Scan(&viewsExistedBefore, &staleDefinition)")
 
@@ -265,16 +266,16 @@ func TestMigration837_GoPathAgreesWithSQL(t *testing.T) {
 	})
 
 	t.Run("db_stamp_is_shared_not_duplicated", func(t *testing.T) {
-		require.Contains(t, dbGo, "StampRoutingMVRefreshSQL",
+		require.Contains(t, sessionGo, "StampRoutingMVRefreshSQL",
 			"db package must export the stamp statement for bg to reuse")
-		require.Contains(t, dbGo, "VALUES ($1, NOW())",
+		require.Contains(t, sessionGo, "VALUES ($1, NOW())",
 			"the stamp must take the view name as a parameter")
 		// refreshAll refreshes the two views independently. Stamping both after
 		// one succeeded would report a failed view as fresh, which is the one
 		// thing the side table must never do.
-		require.Contains(t, dbGo, "RoutingMVViewNames",
+		require.Contains(t, sessionGo, "RoutingMVViewNames",
 			"db must expose the tracked view names")
-		require.Equal(t, 1, strings.Count(dbGo, "const StampRoutingMVRefreshSQL"),
+		require.Equal(t, 1, strings.Count(sessionGo, "const StampRoutingMVRefreshSQL"),
 			"there must be exactly one definition of the stamp statement")
 	})
 
