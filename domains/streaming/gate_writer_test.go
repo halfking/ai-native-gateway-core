@@ -5,8 +5,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -178,6 +181,14 @@ func TestGateWriterEndToEndAnthropicToOpenAIByteIdentity(t *testing.T) {
 	}, "")
 	srv := upstreamSSEServer(t, body)
 
+	// ★ 两次 bridge 调用各自取自己的时间戳 ⇒ 可能跨秒 ⇒ 线上字节里的
+	//   "created" 字段会不同 ⇒ 逐字比对是一条**假失败**（flake）。
+	//   2026-12-05 合入（源自 codex/audit-stream-split 的 ba5c5060）：
+	//   判据改成「除 created 之外的字节必须逐字相同」，并顺带钉住
+	//   created 必须落在本次运行的 [startedAt, endedAt] 窗口内、
+	//   且同一条流的所有 chunk 共享同一个 created。
+	startedAt := time.Now().Unix()
+
 	// Legacy path.
 	resp1, err := http.Get(srv.URL)
 	require.NoError(t, err)
@@ -192,8 +203,23 @@ func TestGateWriterEndToEndAnthropicToOpenAIByteIdentity(t *testing.T) {
 	out2 := StreamAnthropicSSEToOpenAI(context.Background(), gw, resp2, "claude-x", "claude-x", "req-1", nil, nil)
 	require.False(t, out2.Interrupted)
 
-	assert.Equal(t, legacy.Body.String(), f.buf.String(),
-		"OpenAI-chat bridge bytes must be identical with the Phase 0B gate")
+	endedAt := time.Now().Unix()
+	// Each bridge call owns its timestamp and can start in a different second.
+	createdField := regexp.MustCompile(`"created":([0-9]+),"id":`)
+	normalizeCreated := func(wire string) string {
+		fields := createdField.FindAllStringSubmatch(wire, -1)
+		require.NotEmpty(t, fields)
+		created, err := strconv.ParseInt(fields[0][1], 10, 64)
+		require.NoError(t, err)
+		require.GreaterOrEqual(t, created, startedAt)
+		require.LessOrEqual(t, created, endedAt)
+		for _, field := range fields {
+			require.Equal(t, fields[0][1], field[1], "all chunks of one stream share its created timestamp")
+		}
+		return createdField.ReplaceAllString(wire, `"created":0,"id":`)
+	}
+	assert.Equal(t, normalizeCreated(legacy.Body.String()), normalizeCreated(f.buf.String()),
+		"OpenAI-chat bridge bytes outside the per-stream timestamp must match in immediate mode")
 	assert.Equal(t, CommitStateTerminal, gate.State())
 }
 
