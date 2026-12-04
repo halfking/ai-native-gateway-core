@@ -41,6 +41,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/monitoring"
 	"github.com/kaixuan/llm-gateway-go/settings"
 	"github.com/kaixuan/llm-gateway-go/storage"
+	"github.com/kaixuan/llm-gateway-go/storage/backend"
 	storagefactory "github.com/kaixuan/llm-gateway-go/storage/factory"
 	filestore "github.com/kaixuan/llm-gateway-go/storage/file"
 )
@@ -165,27 +166,81 @@ func resolveCacheTrimRetention(cacheTTL, retentionCacheHours int) time.Duration 
 	return retention
 }
 
+// decideStorageMode 把「配置 + 环境事实」收敛成存储模式决策。
+//
+// 事实源：storage/backend.Decide（策略层）。此处只负责把仓内配置翻译成
+// backend.Plan：
+//   - Mode：storage 段的 mode（YAML 或 LLM_GATEWAY_STORAGE_MODE）；
+//   - PostgresURL：生效的 DB URL —— 取值口径必须与主程序实际使用的
+//     一致（config.Config.DatabaseURL），否则「配没配 PG」会判反。
+func decideStorageMode(cfg *config.Config, storageCfg *config.StorageConfig) (backend.Decision, error) {
+	plan := backend.Plan{
+		Mode:                 string(storageCfg.NormalizeMode()),
+		AllowInvalidFallback: strings.TrimSpace(os.Getenv("LLM_GATEWAY_STORAGE_MODE_FALLBACK")) == "full",
+	}
+	if cfg != nil {
+		plan.PostgresURL = cfg.DatabaseURL
+	}
+	if plan.PostgresURL == "" && storageCfg != nil && storageCfg.Full != nil {
+		plan.PostgresURL = storageCfg.Full.PostgresURL
+	}
+	return backend.Decide(plan)
+}
+
 // initStorageMode 按存储模式装配启动期存储运行时（dispatcher）。
 //
-//   - storageCfg 为 nil、或 mode 非法/未设置：返回 nil runtime，
-//     调用方走既有装配路径，行为零变化；
-//   - mode == lite：SQLite 工厂 + L1.5 FileCache + 全套后台任务（见
-//     initLiteStorageMode）；
-//   - mode == full 且热区启用（config 通道）：hotZoneOnly runtime（L1.5 +
-//     FileBodiesStore + HotZoneTrimmer，无 SQLite/无 Redis 收口，见
-//     initFullHotZoneStorageMode）；热区关闭时返回 nil（历史装配）。
+//   - 显式 mode == lite：SQLite 工厂 + L1.5 FileCache + 全套后台任务
+//     （见 initLiteStorageMode）；装配失败 ⇒ 启动失败（显式配置写错了就是
+//     写错了，不该静默降级）。
+//   - 显式 mode == full：hotZoneOnly runtime（L1.5 + FileBodiesStore +
+//     HotZoneTrimmer，无 SQLite/无 Redis 收口，见 initFullHotZoneStorageMode）；
+//     热区关闭时返回 nil（历史装配）。
+//   - mode 未设置：自动切换 —— 配了 PG ⇒ full 语义，未配任何 PG ⇒ lite。
+//     **与历史行为的差异只有一处**：未配 PG 的部署今天走的是「full 语义 +
+//     DB 被 openDBWithBootRetry 置为 disabled」= 网关起来了但没有持久化，
+//     且启动日志无任何提示；新行为改为 lite（本地 SQLite 存记录、正文落文件）。
+//     若 lite 装配失败（如 lite 段配置缺失），**回落历史装配而不是让进程起不来**
+//     —— 自动切换是优化项，不该成为新的起不来的理由。
+//   - mode 非法：fail-closed（见 backend.Decide 的说明）；
+//     LLM_GATEWAY_STORAGE_MODE_FALLBACK=full 可显式放行。
 //
-// cfg 参数为 main 的主配置，当前装配不消费（保留签名给后续波次接入主配置
-// 联动），传入 nil 安全。
+// cfg 参数此前被注释为「暂不消费」，本次起消费 cfg.DatabaseURL ——
+// 自动切换的判据必须与主程序实际使用的 DB URL 同源。
 func initStorageMode(cfg *config.Config, storageCfg *config.StorageConfig) (*storageRuntime, error) {
-	_ = cfg // 保留：后续波次可能按主配置联动（当前装配只消费 storageCfg）
-	switch storageCfg.NormalizeMode() {
-	case config.StorageModeLite:
+	decision, err := decideStorageMode(cfg, storageCfg)
+	if err != nil {
+		return nil, err
+	}
+	switch decision.Mode {
+	case backend.ModeLite:
+		if decision.Source != backend.SourceExplicit {
+			// 自动切换到 lite：装配失败不得让进程起不来。
+			slog.Info("storage: 自动切换到 lite 模式", "source", decision.Source, "note", decision.Note)
+			rt, liteErr := initLiteStorageMode(storageCfg)
+			if liteErr == nil {
+				return rt, nil
+			}
+			slog.Error("storage: 自动切换到 lite 但 lite 装配失败，回落历史装配（full 语义、无持久化）",
+				"error", liteErr,
+				"hint", "显式设置 LLM_GATEWAY_STORAGE_MODE=full 可跳过自动切换；补齐 lite 段配置可修复")
+			monitoring.Default().SetStorageMode(monitoring.ModeFull)
+			return nil, nil
+		}
+		slog.Info("storage: 采用 lite 模式", "source", decision.Source, "note", decision.Note)
 		return initLiteStorageMode(storageCfg)
-	case config.StorageModeFull:
+	case backend.ModeFull:
+		if decision.Source != backend.SourceExplicit {
+			// 自动切换到 full：与历史行为**逐字一致**（未设置 mode 走历史装配，
+			// 不触发热区装配）—— 生产（211/245/154 均未设置 LLM_GATEWAY_STORAGE_MODE）
+			// 的行为不因本次改动发生任何变化。
+			slog.Info("storage: 采用 full 模式（历史装配）", "source", decision.Source, "note", decision.Note)
+			monitoring.Default().SetStorageMode(monitoring.ModeFull)
+			return nil, nil
+		}
+		slog.Info("storage: 采用 full 模式", "source", decision.Source, "note", decision.Note)
 		return initFullHotZoneStorageMode(storageCfg)
 	default:
-		// 未设置 / 非法 mode：未启用双模式，历史装配（full 语义），行为零变化。
+		// 理论不可达（Decide 只产出 full/lite）：保留兜底，行为同历史装配。
 		monitoring.Default().SetStorageMode(monitoring.ModeFull)
 		return nil, nil
 	}
