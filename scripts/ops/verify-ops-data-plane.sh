@@ -8,16 +8,23 @@ SSH_KEY_FILE="${SSH_KEY_FILE:-}"
 for k in ~/.ssh/id_ed25519 ~/.ssh/56_id_rsa ~/.ssh/71_id_rsa; do
   [[ -f "$k" ]] && SSH_KEY_FILE="$k" && break
 done
-SSH_OPTS=(-i "$SSH_KEY_FILE" -p "$SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=12)
-
 case "$TARGET" in
   154) SSH_HOST="${LLM_GATEWAY_154_SSH:-root@47.97.111.154}"; ENV_FILE="/etc/llm-gateway-go/env" ;;
   245) SSH_HOST="${LLM_GATEWAY_245_SSH:-root@8.136.114.245}"; ENV_FILE="/opt/llm-gateway-go/.env" ;;
   *) echo "用法: $0 <154|245>" >&2; exit 1 ;;
 esac
+# ★ 2026-12-05：ssh 参数统一走 deploy-lib/targets.sh 的 ssh_target_prepare ——
+#   245 的 sshd 只放行 252 源地址（直连 25022 连续 3 次「Connection closed」），
+#   自拼直连选项的运维脚本全部撞墙 ⇒ 改走唯一入口（含跳板 ProxyCommand）。
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+# shellcheck source=../../deploy-lib/targets.sh
+source "$ROOT/scripts/deploy-lib/targets.sh"
+ssh_target_prepare "$TARGET" "$SSH_TARGET_HOST" "$SSH_KEY_FILE" || { echo "ERROR: 解析 ssh 参数失败" >&2; exit 1; }
+SSH_OPTS=("${SSH_TARGET_OPTS[@]}")
 
 echo "[verify-ops-data-plane] 通过 $TARGET 查询 252 数据面..."
-ssh "${SSH_OPTS[@]}" "$SSH_HOST" "ENV='$ENV_FILE'; DB=\$(grep '^LLM_GATEWAY_DATABASE_URL=' \"\$ENV\" | cut -d= -f2-); \
+ssh "${SSH_OPTS[@]}" "$SSH_TARGET_HOST" "ENV='$ENV_FILE'; DB=\$(grep '^LLM_GATEWAY_DATABASE_URL=' \"\$ENV\" | cut -d= -f2-); \
 psql \"\$DB\" -v ON_ERROR_STOP=1 <<'SQL'
 \\echo '--- gateway_instances by region ---'
 SELECT COALESCE(NULLIF(TRIM(region), ''), 'unknown') AS region, status, COUNT(*)::int
