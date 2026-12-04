@@ -224,33 +224,72 @@ fi
 #   ⇒ ★ 判据钉的是**语义**（「在跑的载体里还在跑门禁」）而不是**形态**
 #     （「恰好是哪个目录」）：远端若迁到 GitHub，本判据自动改查
 #     `.github/workflows/`，不需要改代码。
-carrier_dir=""
-remote_host="$(git remote get-url origin 2>/dev/null || true)"
-remote_host="${remote_host#*://}"
-remote_host="${remote_host#*@}"
-remote_host="${remote_host%%:*}"
-remote_host="${remote_host%%/*}"
-remote_host="$(printf '%s' "$remote_host" | tr '[:upper:]' '[:lower:]')"
-case "$remote_host" in
-  *github*)   carrier_dir="$repo_root/.github/workflows" ;;
-  *codeup*)   carrier_dir="$repo_root/.workflow" ;;
-  *)          carrier_dir="" ;;   # 未知平台 ⇒ 本脚本不臆断，交由 Go 门按并集查
-esac
-if [[ -z "$carrier_dir" ]]; then
-  echo "⚠️  远端宿主无法判定（origin='${remote_host}'）⇒ 跳过「专用门还在」检查" >&2
+#
+#   ★★★★★ 2026-12-05（L346 轮）★ 口径订正：★ 载体目录由「**origin 单远端**」
+#   ★★ 改为「**所有已配置远端的并集**」★★（★ 与 Go 门
+#   ★★ `scripts/ursmcheck/ci_carrier_truth_test.go` **同一口径**）★★
+#
+#   ★ **为什么必须改（★ 本轮实测坐实）**：★ 原口径只看 `origin` ⇒ ⇒ ⇒
+#   ★★ **判据结论随本地 remote 命名漂移**（★ 源仓 origin＝codeup ⇒ 判
+#   ★★ `.workflow/`；★ 本车道 origin＝github ⇒ 判 `.github/workflows/`）★★
+#   ★★ ⇒ ⇒ ⇒ 而本仓**确实有两个**远端（★ codeup official-deploy ＋ github
+#   ★★ 镜像）⇒ ⇒ ⇒ **两个平台各有一套流水线载体** ⇒ ⇒ ⇒ 只判 origin 就等于
+#   ★★ **只判了其中一个平台** ⇒ ⇒ ⇒ 删掉另一个平台的门禁接线都不会红 ★★
+#
+#   ★ ★★ **实测事实（★ 2026-12-05）★★：★ `halfking/ai-native-gateway-core`
+#   ★★ 是**公开仓**（★ `private=false`）且 ★★ Actions 累计 **5532 次 run** ★★
+#   ★★ ⇒ ⇒ `.github/workflows/` **在 GitHub 镜像上确实在跑** ★★
+#   ★★ ⇒ ⇒ 「`.github/workflows/` 不在执行路径上」这句**只对 codeup 那个远端成立** ★★
+carrier_dirs=""
+carrier_labels=""
+for remote_name in $(git remote 2>/dev/null); do
+  remote_url="$(git remote get-url "$remote_name" 2>/dev/null || true)"
+  [[ -z "$remote_url" ]] && continue
+  remote_host="${remote_url#*://}"
+  remote_host="${remote_host#*@}"
+  remote_host="${remote_host%%:*}"
+  remote_host="${remote_host%%/*}"
+  remote_host="$(printf '%s' "$remote_host" | tr '[:upper:]' '[:lower:]')"
+  case "$remote_host" in
+    *github*)
+      carrier_dirs="${carrier_dirs} $repo_root/.github/workflows"
+      carrier_labels="${carrier_labels} $remote_name@${remote_host}→.github/workflows"
+      ;;
+    *codeup*)
+      carrier_dirs="${carrier_dirs} $repo_root/.workflow"
+      carrier_labels="${carrier_labels} $remote_name@${remote_host}→.workflow"
+      ;;
+    *)
+      # 未知平台 ⇒ 本脚本不臆断，交由 Go 门按并集查。
+      echo "⚠️  远端 ${remote_name} 的宿主无法判定（'${remote_host}'）⇒ 本脚本不臆断该平台的载体目录" >&2
+      ;;
+  esac
+done
+
+if [[ -z "${carrier_dirs// /}" ]]; then
+  echo "⚠️  仓内没有任何可判定平台的远端 ⇒ 跳过「专用门还在」检查" >&2
   echo "   （Go 门 scripts/ursmcheck/ci_carrier_truth_test.go 按并集口径独立复核。）" >&2
-elif [[ ! -d "$carrier_dir" ]]; then
-  echo "❌ 在跑的载体目录 ${carrier_dir#${repo_root}/} 不存在 ⇒ 审计守卫在 CI 上" >&2
-  echo "   无处执行（远端宿主='${remote_host}' ⇒ 该平台在此仓的载体目录应为此）。" >&2
-  exit 1
-elif ! grep -rqsE '^[^#]*\bmake[[:space:]]+guards(-fast)?([[:space:]]|$)' "$carrier_dir" 2>/dev/null; then
-  echo "" >&2
-  echo "❌ 在跑的载体（${carrier_dir#${repo_root}/}，远端='${remote_host}'）没有在执行" >&2
-  echo "   \`make guards\` / \`make guards-fast\` ⇒ 审计守卫在 CI 上是空转的。" >&2
-  echo "   （注释里提到不算——判据只看非注释行；命令必须是完整一条。）" >&2
-  echo "   ★ 本仓远端是 codeup ⇒ 真正在跑的载体是 .workflow/（codeup Flow）；" >&2
-  echo "     .github/workflows/ 在本仓不执行 ⇒ 往那里加 step **不会**让门跑起来。" >&2
-  exit 1
 else
-  echo "✅ CI 未硬编码守卫包清单，且在跑的载体（${carrier_dir#${repo_root}/}）仍在跑 make guards*"
+  checked_any=0
+  for carrier_dir in $carrier_dirs; do
+    if [[ ! -d "$carrier_dir" ]]; then
+      echo "❌ 在跑的载体目录 ${carrier_dir#${repo_root}/} 不存在 ⇒ 审计守卫在 CI 上" >&2
+      echo "   无处执行（远端=${carrier_labels} ⇒ 该平台在此仓的载体目录应为此）。" >&2
+      exit 1
+    fi
+    if ! grep -rqsE '^[^#]*\bmake[[:space:]]+guards(-fast)?([[:space:]]|$)' "$carrier_dir" 2>/dev/null; then
+      echo "" >&2
+      echo "❌ 在跑的载体（${carrier_dir#${repo_root}/}，远端=${carrier_labels}）没有在执行" >&2
+      echo "   \`make guards\` / \`make guards-fast\` ⇒ 审计守卫在 CI 上是空转的。" >&2
+      echo "   （注释里提到不算——判据只看非注释行；命令必须是完整一条。）" >&2
+      echo "   ★ 本仓有多个远端 ⇒ **每个**远端对应的载体目录都要在跑门禁。" >&2
+      exit 1
+    fi
+    checked_any=1
+    echo "✅ 在跑的载体（${carrier_dir#${repo_root}/}）仍在跑 make guards*"
+  done
+  if [[ "$checked_any" -eq 0 ]]; then
+    echo "⚠️  没有可检查的载体目录 ⇒ 跳过「专用门还在」检查" >&2
+    exit 0
+  fi
 fi

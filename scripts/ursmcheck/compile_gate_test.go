@@ -22,7 +22,16 @@ package ursm_test
 //	★ 本仓远端是 **codeup** ⇒ ★ **唯一在跑的载体**是 `.workflow/main-verify.yml`
 //	  （★ `.github/workflows/` 在本仓**不在执行路径上** ⇒ 那是「自证型门第四形态」
 //	  ★ 的经典形态：★ 文件在、门绿、CI 根本不跑它）。
-//	★ 而那个载体里**已经有** `go build ./...` 这一步（★ 第 53 行）★ ⇒ ★★ **那它
+//
+//	★ ★★ 2026-12-05（L346 轮）★ 上面那句「唯一在跑的载体」是**按 codeup 远端**说的，
+//	★ ★ 而本仓**有两个**远端 ⇒ ⇒ ⇒ **同一棵树在两个平台上各有一套载体**：
+//	★ ★ · `.workflow/main-verify.yml`（codeup Flow）★ ★★ 与
+//	★ ★ · `.github/workflows/*.yml`（GitHub 镜像）★★ ★
+//	★ ★ ⇒ ⇒ 「`.github/workflows/` 不在执行路径上」**只对 codeup 那个远端成立**
+//	★ ★ ⇒ ⇒ **实测**：★ `halfking/ai-native-gateway-core` 是公开仓且 Actions 累计
+//	★ ★ 5532 次 run ⇒ ⇒ **GitHub 侧那套也真在跑** ⇒ ⇒ ⇒ 载体面的判据必须
+//	★ ★ 按「所有远端的并集」判（★ 见 `ci_carrier_truth_test.go` 的 2026-12-05 订正）★★
+//	★ ★ ★ 而那个载体里**已经有** `go build ./...` 这一步（★ 第 53 行）★ ⇒ ★★ **那它
 //	  ★★ 为什么没挡住 L187 那笔？** ★ ⇒ **因为它不在「门读数」里**：
 //	  ★ ⇒ **提交信息引用的那组读数**（★ 「全量 ursmcheck ok …」）**仍然可以来自一棵红的树**。
 //	★ ⇒ ⇒ 所以本门放在**门套件里**（★ `scripts/ursmcheck` ⇒ `GUARD_PACKAGES_SLOW`

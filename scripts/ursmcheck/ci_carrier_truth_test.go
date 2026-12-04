@@ -31,15 +31,48 @@ package ursm_test
 // ★ 判据不猜「哪个 CI 平台」，而是**从仓库里可读的事实**推导：
 //
 //	C1 ★ **远端宿主判定**：读 `git remote get-url origin` ⇒ 推出远端宿主名。
-//	   ⇒ 本仓实测 = `codeup.aliyun.com` ⇒ **不是 GitHub**。
-//	C2 ★ **在跑的流水线配置目录**：宿主不是 GitHub ⇒ GitHub Actions 的
-//	   `.github/workflows/` **不在执行路径上** ⇒ 本仓的流水线载体是
-//	   **codeup Flow**（`codeup.aliyun.com` 的「流水线即代码」配置），
-//	   仓内路径 = `.workflow/*.yml`。
-//	C3 ★ **载体必须真的执行门禁**：`.workflow/` 下**每一个**流水线配置里，
-//	   必须有**非注释行**的 step 调用审计门禁入口。
+//	C2 ★ **在跑的流水线配置目录**：宿主 ⇒ 载体目录
+//	   （GitHub ⇒ `.github/workflows/`；codeup ⇒ `.workflow/`）。
+//	C3 ★ **载体必须真的执行门禁**：载体目录里必须有**非注释行**的 step
+//	   调用审计门禁入口。
 //	   ⇒ 这条让「载体在但没跑门」变成红。
 //	C4 ★ **量具自检**：本门自己必须真的读到 ≥1 个流水线配置（否则 C3 恒绿）。
+//
+// # ★★★★★ 2026-12-05（L346／第 217 轮）★ 前提稳定性订正：★ 载体集合由
+// ★★ **「origin 单远端」改为「仓内所有远端的并集」**，★ C3 粒度由
+// ★★ **「每个配置」改为「每个载体目录至少一个配置」** ★★
+//
+// ★ **为什么必须改（★ 本轮实测坐实、★ 不是推断）**：
+//
+//	★ 同一个仓**有两个**远端（★ 本车道 `origin`＝github 镜像、★ 源仓
+//	  `origin`＝codeup official-deploy、★ 两者都另有 `github`/`codeup` 远端）
+//	  ⇒ ⇒ ⇒ 原口径「origin 宿主 ⇒ 载体目录」**只覆盖一个**远端 ⇒ ⇒ ⇒
+//	  ★★ **同一棵树的判据结论会随本地 remote 命名漂移** ★★（★ 实测：
+//	  ★★ 源仓 `origin`＝codeup ⇒ 载体＝`.workflow/` ⇒ 本门**绿**；
+//	  ★★ 本车道 `origin`＝github ⇒ 载体＝`.github/workflows/` ⇒ 本门**红**
+//	  ★★ —— ★★ **而两棵树是同一棵树** ★★）★★
+//
+// ★★ **「结论随本地配置漂移」本身就是一个缺陷** ⇒ ⇒ ⇒ 载体集合必须由
+// ★★ **所有已配置远端的并集**推导 ⇒ ⇒ ⇒ 判据面与本地 remote 命名**解耦** ★★
+//
+// ★ **GitHub 侧并不是死文件（★ 本轮实测）**：★ `halfking/ai-native-gateway-core`
+// ★ 是**公开仓**（★ `private=false`）且 ★★ Actions 累计 **5532 次 run** ★★
+// ★ ⇒ ⇒ `.github/workflows/` **在 GitHub 镜像上确实在跑** ⇒ ⇒ ⇒ 原口径
+// ★ 「`.github/workflows/` 不在执行路径上」这句**只对 codeup 那个远端成立** ★
+//
+// ★ **C3 粒度为什么要从「每个配置」改成「每个目录至少一个配置」**：
+//
+//	★ 原判据写于载体目录**只有一份配置**时（★ `.workflow/` 只有
+//	  `main-verify.yml`）⇒ ⇒ ⇒ 那时「每个配置」**恰好等价于**「那个目录里必须有」
+//	  ⇒ ⇒ ⇒ 迁移到**有 11 份配置**的目录后（★ `.github/workflows/`），
+//	  「每个配置」就变成了「★ 11 份 workflow 各自都要跑一遍全仓编译门 ★」
+//	  ⇒ ⇒ ★★ 那是**重复执行**（★ `audit-guards-ci.yml` 的 `make guards`
+//	  ★★ 已经经 `guards-ursmcheck` 跑过整包）★★ ⇒ ⇒ ★★ 且是**无意义**的
+//	  负担（★ `ml-training-ci` 这类专项 CI 不该背全仓编译门）★★
+//
+// ★ ⇒ ⇒ ⇒ **语义等价物** = 「★ **每个载体目录至少一个**配置在跑门禁 ★」★★
+// ★ ⇒ ⇒ ⇒ 口径与「谁在跑」对齐（★ 一个目录一个 CI 平台，★ 平台上跑不跑门
+// ★ ★ 才是要判的事实）★★
 //
 // # 为什么必须钉在**代码**里而不是注释里
 //
@@ -59,6 +92,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -73,17 +107,11 @@ func ciCarrierRepoRoot(t *testing.T) string {
 	return strings.TrimSpace(string(out))
 }
 
-// ciCarrierOriginHost 返回 origin 远端的**宿主名**（小写，去掉端口与路径）。
+// ciCarrierHostFromURL 从远端 URL 里抽出**宿主名**（小写，去掉端口与路径）。
 //
 // ★ 只返回主机名：用户名/端口/路径在本地克隆与远端之间会不同，
 // 而本门要判的只有「**这是不是 GitHub**」这一个事实。
-func ciCarrierOriginHost(t *testing.T) string {
-	t.Helper()
-	out, err := exec.Command("git", "remote", "get-url", "origin").Output()
-	if err != nil {
-		t.Fatalf("读 origin 远端失败：%v", err)
-	}
-	remote := strings.TrimSpace(string(out))
+func ciCarrierHostFromURL(remote string) string {
 	host := remote
 	if i := strings.Index(host, "://"); i >= 0 {
 		host = host[i+3:]
@@ -100,34 +128,110 @@ func ciCarrierOriginHost(t *testing.T) string {
 	return strings.ToLower(host)
 }
 
-// ciCarrierPipelineConfigs 返回仓内**在跑的**流水线配置文件。
-//
-// ★ 判定完全由 C1（远端宿主）驱动，**不靠硬编码平台名单**：
-//
-//	远端是 GitHub  ⇒ 载体目录 = `.github/workflows/`
-//	远端是 codeup  ⇒ 载体目录 = `.workflow/`
-//	其它宿主       ⇒ 两个都看（未知平台 ⇒ 取并集，宁可多查不可漏查）
-func ciCarrierPipelineConfigs(t *testing.T, root string) (dirs []string, configs []string) {
+// ciCarrierOriginHost 返回 origin 远端的**宿主名**（小写，去掉端口与路径）。
+func ciCarrierOriginHost(t *testing.T) string {
 	t.Helper()
-	host := ciCarrierOriginHost(t)
-	t.Logf("origin 远端宿主 = %q", host)
+	out, err := exec.Command("git", "remote", "get-url", "origin").Output()
+	if err != nil {
+		t.Fatalf("读 origin 远端失败：%v", err)
+	}
+	return ciCarrierHostFromURL(strings.TrimSpace(string(out)))
+}
 
+// ciCarrierRemoteHosts 返回仓内**所有**已配置远端的宿主名（去重、字典序）。
+//
+// ★★★★★ 2026-12-05（L346 轮）★ **新增**：★ 原口径只看 `origin` 一个远端 ⇒ ⇒ ⇒
+// ★★ **判据结论随本地 remote 命名漂移**（★ 同树不同结论）★★ ⇒ ⇒ ⇒ 载体集合
+// ★★ 必须由**所有**远端的并集推导 ★★。
+//
+// ★ 为什么「所有远端」是对的：★ 本仓**确实有两个**远端（★ codeup official-deploy
+// ★ ＋ github 镜像）⇒ ⇒ ⇒ **两个平台上各有一套流水线载体**（★ `.workflow/`
+// ★ 与 `.github/workflows/`）⇒ ⇒ ⇒ 两个平台**各自**都要有门禁接线 ⇒ ⇒ ⇒
+// ★ 只看 origin 就等于**只判了其中一个平台** ⇒ ⇒ ⇒ 而那个「哪个才是对的那个」
+// ★ 取决于本地怎么 clone ⇒ ⇒ ⇒ **不可作判据** ★★。
+func ciCarrierRemoteHosts(t *testing.T) []string {
+	t.Helper()
+	out, err := exec.Command("git", "remote").Output()
+	if err != nil {
+		t.Fatalf("读 git remote 列表失败：%v", err)
+	}
+	seen := map[string]bool{}
+	var hosts []string
+	for _, name := range strings.Fields(string(out)) {
+		urlOut, err := exec.Command("git", "remote", "get-url", name).Output()
+		if err != nil {
+			continue
+		}
+		h := ciCarrierHostFromURL(strings.TrimSpace(string(urlOut)))
+		if h == "" || seen[h] {
+			continue
+		}
+		seen[h] = true
+		hosts = append(hosts, h)
+	}
+	sort.Strings(hosts)
+	return hosts
+}
+
+// ciCarrierHostDirs 把远端宿主映射到该平台在本仓的**载体目录**。
+//
+// ★ 未知宿主 ⇒ **两个目录都看**（★ 宁可多查不可漏查）★★。
+func ciCarrierHostDirs(host string) []string {
 	switch {
 	case strings.Contains(host, "github"):
-		dirs = []string{".github/workflows"}
+		return []string{".github/workflows"}
 	case strings.Contains(host, "codeup"):
-		dirs = []string{".workflow"}
+		return []string{".workflow"}
 	default:
-		t.Logf("★ 远端宿主 %q 不是已知平台 ⇒ 取并集（宁可多查不可漏查）", host)
-		dirs = []string{".workflow", ".github/workflows"}
+		return []string{".workflow", ".github/workflows"}
 	}
+}
 
-	for _, d := range dirs {
+// ciCarrierCandidateDirs 返回**候选**载体目录（并集、字典序）。
+//
+// ★ 含「仓内不存在」的目录（★ 它们要出现在「量具失效」的报错里）★★。
+func ciCarrierCandidateDirs(t *testing.T) []string {
+	t.Helper()
+	hosts := ciCarrierRemoteHosts(t)
+	if len(hosts) == 0 {
+		t.Fatalf("★ 仓内**没有任何**已配置远端 ⇒ ⇒ 载体目录推不出来 ⇒ " +
+			"「谁在跑」这件事本门判不了")
+	}
+	seen := map[string]bool{}
+	var dirs []string
+	for _, h := range hosts {
+		for _, d := range ciCarrierHostDirs(h) {
+			if seen[d] {
+				continue
+			}
+			seen[d] = true
+			dirs = append(dirs, d)
+		}
+	}
+	sort.Strings(dirs)
+	return dirs
+}
+
+// ciCarrierDirGroup 是一个**载体目录**及其下的流水线配置。
+//
+// ★ 2026-12-05（L346 轮）新增：★ C3/C2 的粒度从「每个配置」改成
+// ★★ 「每个载体目录至少一个配置」★★ ⇒ ⇒ ⇒ 需要按目录分组 ★★。
+type ciCarrierDirGroup struct {
+	Dir     string
+	Configs []string
+}
+
+// ciCarrierDirGroups 返回**存在的**载体目录及其下的流水线配置（按目录分组）。
+func ciCarrierDirGroups(t *testing.T, root string) []ciCarrierDirGroup {
+	t.Helper()
+	var groups []ciCarrierDirGroup
+	for _, d := range ciCarrierCandidateDirs(t) {
 		abs := filepath.Join(root, d)
 		entries, err := os.ReadDir(abs)
 		if err != nil {
 			continue // 目录不存在 = 该平台在本仓无载体
 		}
+		var configs []string
 		for _, e := range entries {
 			name := e.Name()
 			if e.IsDir() || (!strings.HasSuffix(name, ".yml") && !strings.HasSuffix(name, ".yaml")) {
@@ -135,23 +239,102 @@ func ciCarrierPipelineConfigs(t *testing.T, root string) (dirs []string, configs
 			}
 			configs = append(configs, filepath.Join(d, name))
 		}
+		if len(configs) == 0 {
+			continue
+		}
+		sort.Strings(configs)
+		groups = append(groups, ciCarrierDirGroup{Dir: d, Configs: configs})
+	}
+	return groups
+}
+
+// ciCarrierPipelineConfigs 返回仓内**在跑的**流水线配置文件（所有载体目录的并集）。
+//
+// ★ 2026-12-05（L346 轮）★ 口径变更：★ 由「origin 单远端推导的一个目录」
+// ★★ 改为「所有远端推导出的目录并集」★★（★ 前提稳定、★ 不随本地 remote
+// ★ 命名漂移）★★。
+func ciCarrierPipelineConfigs(t *testing.T, root string) (dirs []string, configs []string) {
+	t.Helper()
+	dirs = ciCarrierCandidateDirs(t)
+	for _, g := range ciCarrierDirGroups(t, root) {
+		configs = append(configs, g.Configs...)
 	}
 	return dirs, configs
 }
 
-// ciCarrierGuardCallRE 匹配「**真的在执行**审计门禁入口」的 step。
+// ciCarrierMakeTargetOfLine 从**一行**流水线命令里抽出被调用的 make target。
 //
-// ★ 排除注释行（行首 `#`）——本轮前序教训：判据锚在「文件里出现过这个字符串」
-// 会被注释满足（`guards-sync.sh` 自己就踩过这个坑，见它的第二跳注释）。
+// ★★ **为什么不用正则去「找 `make guards` 这个子串」**（★ 2026-12-05 L346 轮
+// ★★ 收紧，★ 原 `ciCarrierGuardCallRE` 的已知缺口）：★★
 //
-// ★ 同时要求 `make <target>` 是该行的**完整命令**（前后无其它命令），
-// 避免 `echo "make guards"` 这类假满足。
+//	★ 原正则 `^[^#\n]*\bmake\s+guards(-fast)?(\s|$)` ⇒ ⇒ ★ `echo make guards`
+//	  ★ **会被判成在跑门禁**（★ `echo` 之后那串子串恰好匹配）⇒ ⇒ ⇒ 假满足 ★★
 //
-// ★ 接受两个入口：`make guards`（全量）与 `make guards-fast`（CI 预算内）。
+// ★ ⇒ ⇒ ⇒ 改为**逐行正规化**：★ 去掉 YAML 列表标记 `- ` ／ 去掉 `run:` 键 ／
+// ★ 去掉行尾注释 ⇒ ⇒ ⇒ **整条命令必须就是** `make <target>` ⇒ ⇒ ⇒ `echo …`
+// ★ 包装、命令尾巴（`&& …`）、多 token 都**不算** ★★。
 //
-//	★ 判据钉的是**语义**（「这个载体真的在跑审计门禁」）而不是**形态**
-//	（「必须恰好是哪个 target」）——形态会随预算演进，语义不会。
-var ciCarrierGuardCallRE = regexp.MustCompile(`(?m)^[^#\n]*\bmake\s+guards(-fast)?(\s|$)`)
+// ★ 接受的形态（★ 都是流水线里真实出现的）：★
+//
+//	`make guards`                     （裸命令，★ `script: |` 块里）
+//	`run: make guards`                （YAML 单行形）
+//	`- run: make guards`              （YAML 列表项形）
+func ciCarrierMakeTargetOfLine(line string) (string, bool) {
+	s := strings.TrimSpace(line)
+	if s == "" || strings.HasPrefix(s, "#") {
+		return "", false
+	}
+	// 行尾注释（` #` 之后）——★ YAML 里 `#` 只有在前置空格后才是注释。
+	if i := strings.Index(s, " #"); i >= 0 {
+		s = strings.TrimSpace(s[:i])
+	}
+	// YAML 列表项标记。
+	s = strings.TrimSpace(strings.TrimPrefix(s, "- "))
+	// YAML `run:` 键。
+	if strings.HasPrefix(s, "run:") {
+		s = strings.TrimSpace(s[len("run:"):])
+	}
+	if !strings.HasPrefix(s, "make ") {
+		return "", false
+	}
+	rest := strings.TrimSpace(s[len("make "):])
+	if rest == "" {
+		return "", false
+	}
+	fields := strings.Fields(rest)
+	if len(fields) != 1 {
+		// ★ 只认「整条命令就是 `make <target>`」——★ 多 token（含 `&&` 尾巴）
+		// ★ 一律不算（★ 原 compile 门那条判据也是这个口径）★★。
+		return "", false
+	}
+	return fields[0], true
+}
+
+// ciCarrierMakeTargets 返回一份流水线配置里**所有**被调用的 make target。
+func ciCarrierMakeTargets(content []byte) []string {
+	var out []string
+	for _, line := range strings.Split(string(content), "\n") {
+		if target, ok := ciCarrierMakeTargetOfLine(line); ok {
+			out = append(out, target)
+		}
+	}
+	return out
+}
+
+// ciCarrierHasGuardGateStep 判断「载体内容里是否**真的在执行**审计门禁」。
+//
+// ★ 接受的入口：`make guards`（全量）与 `make guards-fast`（CI 预算内）。
+//
+// ★ 判据钉的是**语义**（「这个载体真的在跑审计门禁」）而不是**形态**
+// （「必须恰好是哪个 target」）——形态会随预算演进，语义不会。
+func ciCarrierHasGuardGateStep(content []byte) bool {
+	for _, target := range ciCarrierMakeTargets(content) {
+		if target == "guards" || target == "guards-fast" {
+			return true
+		}
+	}
+	return false
+}
 
 // TestCICarrierOriginHostIsResolvable 是【量具自检】：
 // 本门必须真的能推出远端宿主，否则下面所有判据都是空转。
@@ -197,30 +380,52 @@ func TestCICarrierIsNotGitHubWorkflowOnly(t *testing.T) {
 //
 //	· 排除注释行 ⇒ 注释里写 `make guards` 不算（guards-sync.sh 踩过这个坑）
 //	· 完整命令 ⇒ `echo "make guards"` 不算
+//
+// ★★★★★ 2026-12-05（L346 轮）★ 粒度订正：★ 由「★ **每个**流水线配置 ★」
+// ★★ 改为「★ **每个载体目录至少一个**流水线配置 ★」★★
+//
+// ★ **为什么**（★ 见文件头「前提稳定性订正」段）：★ 原判据写于载体目录**只有
+// ★ 一份配置**时 ⇒ 那时「每个配置」恰好等价于「那个目录里必须有」⇒ ⇒ ⇒
+// ★ 迁移到**有 11 份配置**的 `.github/workflows/` 后 ⇒ ⇒ 「每个配置」变成了
+// ★★ 「11 份 workflow 各自都要跑一遍全仓门禁」★★ ⇒ ⇒ **重复执行**且
+// ★★ **无意义**（★ `ml-training-ci` 这类专项 CI 不该背全仓门）★★
+//
+// ★ ⇒ ⇒ ⇒ 语义等价物 = 「**每个载体目录至少一个配置在跑门禁**」⇒ ⇒ ★★
+// ★★ 且这一条**同时覆盖两个平台**（★ codeup 的 `.workflow/` ＋ GitHub 镜像的
+// ★★ `.github/workflows/`）★★ ⇒ ⇒ ⇒ 删掉任一平台的门禁接线都会红 ★★
 func TestCICarrierRunsGuardGate(t *testing.T) {
 	root := ciCarrierRepoRoot(t)
-	dirs, configs := ciCarrierPipelineConfigs(t, root)
+	groups := ciCarrierDirGroups(t, root)
 
-	if len(configs) == 0 {
+	if len(groups) == 0 {
 		t.Fatalf("仓内找不到任何流水线配置（查过 %v）⇒ 量具失效，"+
-			"「CI 跑不跑门」这件事本门判不了", dirs)
+			"「CI 跑不跑门」这件事本门判不了", ciCarrierCandidateDirs(t))
 	}
-	t.Logf("在跑的流水线配置（目录 %v）：%s", dirs, strings.Join(configs, ", "))
-
-	for _, rel := range configs {
-		b, err := os.ReadFile(filepath.Join(root, rel))
-		if err != nil {
-			t.Errorf("读流水线配置 %s 失败：%v", rel, err)
+	for _, g := range groups {
+		hit := ""
+		for _, rel := range g.Configs {
+			b, err := os.ReadFile(filepath.Join(root, rel))
+			if err != nil {
+				t.Errorf("读流水线配置 %s 失败：%v", rel, err)
+				continue
+			}
+			if ciCarrierHasGuardGateStep(b) {
+				hit = rel
+				break
+			}
+		}
+		if hit == "" {
+			t.Errorf("★ ★★ 载体目录 %s 下**没有任何**流水线配置在执行审计门禁 ★★ ⇒ ⇒ "+
+				"守卫在该平台的 CI 上是空转的（★ 本地跑绿、CI 也绿，★ 但 CI 从没跑过它）。\n"+
+				"   修法：在该目录的**某个**配置的 step 里加一条**整条命令就是** `make guards`"+
+				"（或 `make guards-fast`）的**非注释行**。\n"+
+				"   ★ 判据是**按目录**的（★ 一个目录里有一个配置在跑门即可）⇒ ⇒ "+
+				"   专项 CI（如 ml-training-ci）**不需要**各自背一遍全仓门禁。",
+				g.Dir)
 			continue
 		}
-		if !ciCarrierGuardCallRE.Match(b) {
-			t.Errorf("流水线配置 %s **没有在执行审计门禁** ⇒ "+
-				"守卫在 CI 上是空转的（本地跑绿、CI 也绿，但 CI 从没跑过它）。\n"+
-				"   修法：在该配置的 step 里加一条 `make guards-fast`（**非注释行**）。\n"+
-				"   ★ 注意：`.github/workflows/` 不在本仓的执行路径上（远端是 codeup）⇒\n"+
-				"     往那个目录里加 step **不会**让门在 CI 上跑起来。",
-				rel)
-		}
+		t.Logf("载体目录 %s：审计门禁在 %s 上执行（★ 该目录共 %d 份配置）",
+			g.Dir, hit, len(g.Configs))
 	}
 }
 
