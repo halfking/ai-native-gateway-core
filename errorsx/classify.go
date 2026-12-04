@@ -1058,7 +1058,14 @@ func InvalidThinkingSignatureInBody(body []byte) bool {
 var invalidThinkingSignatureRe = regexp.MustCompile(
 	// Anthropic 官方形态（含内层 JSON 转义变体）："Invalid `signature` in
 	// `thinking` block"。signature 与 thinking 之间只隔 in + 可选反引号。
-	`(?i)invalid.{0,3}\x60?signature\x60?.{0,3}in.{0,3}\x60?thinking\x60?.{0,3}block`,
+	//
+	// ★ 2026-12-05（12h 修订审计轮 · P1-6）：thinking 一侧允许可选的
+	//   "redacted_" 前缀 —— Anthropic 的安全拦截会产出 `redacted_thinking` 块，
+	//   它同样带 signature、同样受"跨上游弹跳 ⇒ 上游验不过"影响。
+	//   旧口径只认 `thinking` ⇒ 这一形态压根不被识别
+	//   ⇒ 剥离-自愈重试对它完全失效 ⇒ 用户仍看到"客户端请求体有 bug"式误报
+	//   —— 正是本函数要治的病。
+	`(?i)invalid.{0,3}\x60?signature\x60?.{0,3}in.{0,3}\x60?(redacted_)?thinking\x60?.{0,3}block`,
 )
 
 // contentFilterRe matches upstream error bodies that signal a
