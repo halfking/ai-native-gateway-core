@@ -351,7 +351,7 @@ tr:last-child td{border-bottom:none}
       <p style="font-size:13.2px;margin-top:12px;color:var(--muted)">
         修正动作：补登 3 行台账（<b>登记前先量各快照树行数</b>，确认引用界内、不会引出新真错）
         ＋ 删 2 行<b>已不再越界</b>的基线行（实测真错 62 / 基线 64 ⇒ 差 2，正是门禁 C2「修好了就得删」）。
-        ⇒ <code>go test ./scripts/ursmcheck/ -run DocsSnap</code> <b>ok 20.469s</b>。</p>
+        ⇒ <code>go test ./scripts/ursmcheck/ -run DocsSnap</code> <b>ok 44.696s</b>。</p>
     </div>
   </section>
 
@@ -409,7 +409,7 @@ tr:last-child td{border-bottom:none}
           <tr><td class="mono">go test ./internal/w048/... ./cmd/geo-collaboration/... -run 'Test[^W]'</td><td>brandmind 保全分支</td><td><span class="tag ok">ok 1.809s / 3.391s</span></td></tr>
           <tr><td class="mono">canonical-003（001→002→003 重放 + 故障注入）</td><td>doc-tools 分支</td><td><span class="tag ok">exit 0</span>（幂等 + 4 legacy 行指纹 + grants 置备）</td></tr>
           <tr><td class="mono">go build ./... &amp; go test ./tests/e2e/... -count=1</td><td>llm-gateway-go（合并远端 L341 轮后复跑）</td><td><span class="tag ok">exit 0 / ok 0.462s</span></td></tr>
-          <tr><td class="mono">go test ./scripts/ursmcheck/ -run DocsSnap -count=1</td><td>llm-gateway-go（补登 3 行 + 删 2 行陈旧基线后）</td><td><span class="tag ok">ok 20.469s</span>（docs 快照门复绿）</td></tr>
+          <tr><td class="mono">go test ./scripts/ursmcheck/ -run DocsSnap -count=1</td><td>llm-gateway-go（补登 3 行 + 删 2 行陈旧基线后）</td><td><span class="tag ok">ok 44.696s</span>（docs 快照门复绿）</td></tr>
         </tbody>
       </table>
       <div class="note" style="margin-top:12px">
@@ -473,6 +473,12 @@ tr:last-child td{border-bottom:none}
           <tr><td>14</td><td><b>「量具口径不一致」的判定教训</b></td>
             <td>用 <code>git grep</code> 判「文档含行号引用」对<b>符号链接</b>无效（读的是链接目标串）⇒ 曾据此删错台账行、把门禁打红</td>
             <td>已写入台账治理规则：判定含引用须与门禁同款读取方式（<code>os.ReadFile</code> 穿透链接）</td></tr>
+          <tr><td>15</td><td><b>全门族在机器高负载下未能跑完</b></td>
+            <td>本轮实测 <code>load average 64.6 → 169.3</code>（20 个 <code>go test</code> 并发 + 26 个 postgres 容器），
+              <code>go test ./scripts/ursmcheck/ -count=1</code> 于 601s 触发 10m 超时被 kill。
+              ★ <b>超时项已单独定位：非断言失败</b>——<code>TestPipefailScanScopeIgnoresTrackedNoise</code>
+              单独用 <code>-timeout 900s</code> 跑 → <b>ok 61.092s</b>（它遍历整棵工作树读每个文件首行判 shebang，负载敏感）</td>
+            <td><b>该测试的断言是绿的</b>；但<b>全门族本轮未取得完整结论</b>（不把「没测完」写成「通过」）。负载回落后重跑全族</td></tr>
         </tbody>
       </table>
     </div>
