@@ -19,7 +19,7 @@
 
 ## 二、幂等性修复的正确性验证（生产数据）
 
-修复内容（落笔时内联在 `maas/deduct_three_tier.go`；★ 2026-12-05 L342 轮订正：该检查已被上游 `d80a44cca5` 收敛进 `maas/deduct_credits.go:106#lookupChargedRequest`，下面是 12-04 的形态，现状见 §八 发现 5）：
+修复内容（落笔时内联在 `maas/deduct_three_tier.go`；★ 2026-12-05 L344 轮订正（原取 L342，让号两次后终取 L344）：该检查已被上游 `d80a44cca5` 收敛进 `maas/deduct_credits.go:106#lookupChargedRequest`，下面是 12-04 的形态，现状见 §八 发现 5）：
 
 ```sql
 WHERE tenant_id = $1 AND ref_type = 'request' AND ref_id = $2
@@ -227,7 +227,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
 
 ---
 
-## 八、批判式审计补记（2026-12-05，L342 轮）
+## 八、批判式审计补记（2026-12-05，L344 轮）
 
 > 审计对象＝本档 §七（L328 轮）与 AGENTS.md L328 块的全部事实声称及其「现有方案」。
 > 方法：只读实测三台真实环境（211 直连；154/245 经 245 查共用生产库）＋ 逐行读被改代码 ＋ 仓内既有门族。
