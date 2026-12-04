@@ -186,6 +186,40 @@ CREATE TABLE IF NOT EXISTS models (
 
 CREATE INDEX IF NOT EXISTS idx_models_family ON models (family);
 
+-- Lite auth: tenants 租户表（PG tenants 的 lite 等价；仅承载登录面所需的
+-- 最小列集：code/name/status。lite 形态恒有 default 租户）。
+CREATE TABLE IF NOT EXISTS tenants (
+	code        TEXT PRIMARY KEY,
+	name        TEXT NOT NULL,
+	display_name TEXT NOT NULL DEFAULT '',
+	status      TEXT NOT NULL DEFAULT 'active',
+	created_at  INTEGER NOT NULL,
+	updated_at  INTEGER NOT NULL
+);
+
+-- Lite auth: users 用户表（PG users 的 lite 等价，PG 001_users_table.sql +
+-- 1004/1005 迁移列集的最小投影）。password_hash 为 bcrypt；roles_json 为
+-- JSON 数组文本（PG roles text[] 的等价物，空数组 = 单角色）；
+-- must_change_password 首启 seed 的 admin 置 1，强制首登改密。
+CREATE TABLE IF NOT EXISTS users (
+	id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+	tenant_id          TEXT NOT NULL DEFAULT 'default',
+	username           TEXT NOT NULL UNIQUE,
+	password_hash      TEXT NOT NULL,
+	display_name       TEXT NOT NULL DEFAULT '',
+	email              TEXT NOT NULL DEFAULT '',
+	role               TEXT NOT NULL DEFAULT 'user',
+	roles_json         TEXT NOT NULL DEFAULT '[]',
+	enabled            INTEGER NOT NULL DEFAULT 1,
+	must_change_password INTEGER NOT NULL DEFAULT 0,
+	last_login_at      INTEGER,
+	created_at         INTEGER NOT NULL,
+	updated_at         INTEGER NOT NULL,
+	FOREIGN KEY (tenant_id) REFERENCES tenants(code)
+);
+
+CREATE INDEX IF NOT EXISTS idx_users_tenant ON users (tenant_id);
+
 -- Lite catalog: credential_model_bindings 凭据-模型绑定表
 CREATE TABLE IF NOT EXISTS credential_model_bindings (
 	credential_id TEXT NOT NULL,

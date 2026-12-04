@@ -503,6 +503,11 @@ type Client struct {
 	fernetKey           []byte
 	keyring             *secret.Keyring
 	asyncExitSuspicious func(credentialID int, rawModel string)
+	// candidateFallback（2026-12-04 lite 形态数据面轮）：候选查询的 SQLite
+	// 兜底源。full 形态恒 nil（SetDB 后 PG 查询是唯一路径，行为零变化）；
+	// lite 形态 dbPool 恒 nil ⇒ Enabled()==false ⇒ getCandidates/ModelKnown/
+	// ModelModalityMismatch 三个入口的守卫在返回失败前先问兜底。
+	candidateFallback CandidateFallbackSource
 	// candCircuit（2026-10-28 routing_schema_error 轮）候选查询组件熔断器：
 	// 连续失败 open + 请求 park 延迟到冷却点半开探测。见 candidates_circuit.go。
 	candCircuit candidatesCircuit
@@ -537,6 +542,33 @@ type Client struct {
 }
 
 var defaultClient *Client
+
+// CandidateFallbackSource 是候选查询的兜底源接口（2026-12-04 lite 形态）：
+// lite 形态由 storage/litecatalog.Resolver 实现（SQLite catalog 四表投影），
+// 经 SetCandidateFallback 注入。full 形态不注入（nil），PG 查询仍是唯一路径。
+// 方法集 = executor 消费面的超集中被 Client 代理的四点；GetProbeCandidates
+// （诊断旁路）与 GetPolicy（lite 恒 DefaultPolicy）不代理。
+type CandidateFallbackSource interface {
+	Enabled() bool
+	GetCandidates(ctx context.Context, model, profile, tenantID string) ([]Candidate, *Policy, error)
+	GetCandidatesByModality(ctx context.Context, model, profile, tenantID, modality string) ([]Candidate, *Policy, error)
+	ModelKnown(ctx context.Context, model string) bool
+	ModelModalityMismatch(ctx context.Context, model, profile, tenantID, requestModality string) (*ModalityMismatch, error)
+}
+
+// SetCandidateFallback 注入候选兜底源（lite 专用；传 nil 撤销）。
+func (c *Client) SetCandidateFallback(fb CandidateFallbackSource) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.candidateFallback = fb
+}
+
+// fallbackSnapshot 在 mu 下取兜底源快照（nil = 无兜底）。
+func (c *Client) fallbackSnapshot() CandidateFallbackSource {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.candidateFallback
+}
 
 func NewClient() *Client {
 	c := &Client{
@@ -779,6 +811,14 @@ func (c *Client) GetCandidatesByModality(ctx context.Context, model, profile, te
 
 func (c *Client) getCandidates(ctx context.Context, model, profile, tenantID, modality string) ([]Candidate, *Policy, error) {
 	if !c.Enabled() {
+		// lite 兜底：dbPool 恒 nil（Enabled()==false），SQLite 候选源在场时
+		// 走它；无兜底时保持原错误语义。
+		if fb := c.fallbackSnapshot(); fb != nil && fb.Enabled() {
+			if modality == "" {
+				return fb.GetCandidates(ctx, model, profile, tenantID)
+			}
+			return fb.GetCandidatesByModality(ctx, model, profile, tenantID, modality)
+		}
 		return nil, DefaultPolicy(), fmt.Errorf("provider client not configured")
 	}
 	routeModel := modelname.NormalizeRouteKey(model)
@@ -1366,7 +1406,14 @@ func (c *Client) GetProbeCandidates(ctx context.Context, model, profile, tenantI
 // SQL with three indexed equality predicates on provider_models.standardized_name,
 // provider_models.raw_model_name, and model_aliases.raw_name.
 func (c *Client) ModelKnown(ctx context.Context, model string) bool {
-	if !c.Enabled() || c.dbPool == nil || strings.TrimSpace(model) == "" {
+	if !c.Enabled() {
+		// lite 兜底：SQLite 目录在场时由它回答「模型在册与否」。
+		if fb := c.fallbackSnapshot(); fb != nil && fb.Enabled() {
+			return fb.ModelKnown(ctx, model)
+		}
+		return false
+	}
+	if c.dbPool == nil || strings.TrimSpace(model) == "" {
 		return false
 	}
 	lookup := modelname.CanonicalizeClientModel(model)
