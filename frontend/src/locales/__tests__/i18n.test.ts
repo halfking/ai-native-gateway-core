@@ -7,14 +7,14 @@ import { describe, it, expect } from 'vitest';
  */
 
 // 导入所有语言文件
-import zhCN from './zh-CN.json';
-import zhTW from './zh-TW.json';
-import en from './en.json';
-import ja from './ja.json';
-import ko from './ko.json';
-import fr from './fr.json';
-import de from './de.json';
-import es from './es.json';
+import zhCN from '../zh-CN.json';
+import zhTW from '../zh-TW.json';
+import en from '../en.json';
+import ja from '../ja.json';
+import ko from '../ko.json';
+import fr from '../fr.json';
+import de from '../de.json';
+import es from '../es.json';
 
 const allLanguages = {
   'zh-CN': zhCN,

@@ -296,7 +296,7 @@ func TestModelModalityMismatch_Decision(t *testing.T) {
 }
 
 // TestModelModalityMismatch_RoutableIgnoringModality：全部绑定不可路由
-//（坏密文）时不得诊断模态——「暂时没东西可路由」不是模态问题。
+// （坏密文）时不得诊断模态——「暂时没东西可路由」不是模态问题。
 // 判决顺序负控：把「可路由」检查去掉这条就红。
 func TestModelModalityMismatch_RoutableIgnoringModality(t *testing.T) {
 	res, db := newTestResolver(t)
