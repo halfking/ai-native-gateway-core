@@ -15,22 +15,32 @@ package admin
 //	⇒ 而「itestu.cn」不是代码能替你决定的事实 —— 它是**部署方的事实**。
 //	★ 所以形态是：**部署方声明站点域，代码只消费声明值**。
 //
-// ★ 三层优先级（与 cookieDomain() 原有语义一致，逐层收窄）：
+// ★ 两层优先级（★ 2026-12-04 批判式审计轮订正 ★）：
 //
-//	① 显式覆盖 env（各服务各自的 URL env）—— 最高，运维说了算；
-//	② LLM_GATEWAY_SITE_DOMAIN —— 站点主域（如 `kxpms.cn`）；
-//	③ 请求 Host 推导 —— 运行期兜底，让「不配也能跑」。
+//	① 显式覆盖 env（各服务各自的 URL env，如 FREELLMAPI_PUBLIC_URL）——
+//	  最高，运维说了算；★ 且必须先过 URL 形态校验（见 normalizeSiblingBaseURL）；
+//	② LLM_GATEWAY_SITE_DOMAIN —— 站点主域（如 `kxpms.cn`）。
 //
-// ★ 为什么要保留 ③（Host 推导）：
-//	「部署方声明」需要改 env 并重启；而同一套镜像可能被换域名重部署。
-//	⇒ Host 推导让免登在这种场景下**开箱即通**，而 ①/② 仍可覆盖它。
-//	★ 但 Host 推导必须**认得出 eTLD+1**（注册域）才能算对兄弟子域：
+// ★★ 为什么【重定向目标】没有第三级（请求 Host 推导）★★
+//
+//	★ 这个 URL 会**带着票据**出现在 302 的 Location 里 ⇒ ⇒ 它是一个
+//	★ **凭据交付地址** ⇒ ⇒ 猜错的代价是「把票据送到别人家的域名」。
+//	★ 而 Host 是**客户端可控**的 ⇒ ⇒ 用它推导等于把它交给攻击者。
+//	★ ⇒ 而【cookie 域】可以（浏览器强制 domain-match、猜错无害）⇒ 见
+//	★ cookieSiteDomain 的四级优先级。
+//	★ ⇒ 本文件此前把「三层优先级」与「为什么保留第三级 Host 推导」写进头注释、
+//	★ app_token.go#appLandingURL 也列了同一份三级清单 —— ★ 而实现里**从来只有
+//	★ 两层** ⇒ ★ 那段注释在教人一个不存在的安全风险、★ 且与代码相反 ★
+//	★ ⇒ 2026-12-04 已订正（★ 本轮审计的「注释/实现漂移」项 ★）。
+//
+// ★ 兄弟子域必须**认得出 eTLD+1**（注册域）才能算对：
 //	`llm.kxpms.cn` ⇒ 注册域 `kxpms.cn` ⇒ 兄弟 `freellm.kxpms.cn`。
-//	★ 而「取最后两段」在 `llm.example.co.uk` 上会算错（`co.uk` 是公共后缀，
+// ★ 而「取最后两段」在 `llm.example.co.uk` 上会算错（`co.uk` 是公共后缀，
 //	不是注册域）⇒ ⇒ 这里用 public suffix list 判定（golang.org/x/net/publicsuffix）。
 
 import (
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 
@@ -256,7 +266,12 @@ func siblingHost(regDomain, label string) string {
 func siblingServiceURL(r *http.Request, envName, label string) string {
 	if envName != "" {
 		if v := strings.TrimSpace(os.Getenv(envName)); v != "" {
-			return strings.TrimRight(v, "/")
+			// ★ 2026-12-04（批判式审计轮）：这个值会被原样拼进 302 的 Location
+			// ⇒ ⇒ 它是【凭据交付地址】的一部分 ⇒ ⇒ **必须先过形态校验**。
+			// ⇒ 校验不过 ⇒ 视为【未配置】⇒ 上层 fail-closed（503）⇒ 绝不产出链接。
+			if base, ok := normalizeSiblingBaseURL(v); ok {
+				return base
+			}
 		}
 	}
 	if sd := siteDomain(); sd != "" {
@@ -265,6 +280,57 @@ func siblingServiceURL(r *http.Request, envName, label string) string {
 		}
 	}
 	return ""
+}
+
+// normalizeSiblingBaseURL validates an explicitly configured sibling base URL.
+//
+// ★ 为什么必须校验（2026-12-04 批判式审计轮）：
+//
+//	这个值会被原样拼进 302 的 Location ⇒ ⇒ 它是【凭据交付地址】的一部分。
+//	⇒ 而「照抄进 Location」会把**配置层的失误**升级成**浏览器端执行**。
+//	★ 具体被拦掉的形态：
+//
+//	  - `javascript:alert(1)` ⇒ 浏览器会执行该脚本 ⇒ 配置误操作即变成
+//	    反射型 XSS（★ 负控见 TestSiblingServiceURL_RejectsMalformedEnv ★）；
+//	  - `//evil.example` ⇒ 协议相对 URL ⇒ 可被解析到任意 host；
+//	  - `https://user:pass@host` ⇒ userinfo ⇒ 凭据形态；
+//	  - 含 CR/LF 的值 ⇒ 响应头注入。
+//
+//	⇒ 一律视为【未配置】⇒ 上层 503 fail-closed ⇒ **宁可没有入口，
+//	★ 也不要把票据送到一个不该去的地方**。
+//
+// ★ query / fragment 被丢弃：落点 URL 由代码拼成 `<base>/sso?token=…`，
+// ★ 显式 env 里带 query 只会拼出畸形地址。
+func normalizeSiblingBaseURL(raw string) (string, bool) {
+	v := strings.TrimSpace(raw)
+	if v == "" {
+		return "", false
+	}
+	if strings.ContainsAny(v, "\r\n") {
+		return "", false
+	}
+	u, err := url.Parse(v)
+	if err != nil {
+		return "", false
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", false
+	}
+	if u.User != nil {
+		return "", false
+	}
+	if u.Opaque != "" {
+		return "", false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return "", false
+	}
+	if !looksLikeIP(host) && !isPlainDNSName(host) {
+		return "", false
+	}
+	path := strings.TrimRight(u.Path, "/")
+	return u.Scheme + "://" + u.Host + path, true
 }
 
 // cookieSiteDomain returns the domain attribute to use for the session
