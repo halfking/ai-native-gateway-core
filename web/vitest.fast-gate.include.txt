@@ -18,7 +18,7 @@
 #   `internal/vitestfastguard/gate_test.go`
 #   ⇒ ★ 清单与规则算出的集合不一致 ⇒ **门红** ★
 #
-# ★ 规则 A ｜ 命中 206 文件 ｜ 用例 1913 ｜ 扫描 658 文件
+# ★ 规则 A ｜ 命中 207 文件 ｜ 用例 1920 ｜ 扫描 660 文件
 # ★ ★ **数字会漂**（★ 仓库一变就过期 ★）⇒ ★ **别拿它当事实源** ★
 # ★ ★ 事实源 = 规则当前算出的集合 ★（★ 由门断言 ★）★
 src/App.route-transition.spec.ts
@@ -121,6 +121,7 @@ src/config/simpleNav.test.ts
 src/config/window-class.spec.ts
 src/hooks/degradeConsumersParity.test.ts
 src/i18n/arrayMessage.test.ts
+src/i18n/batchDeleteDeadKeysScope.test.ts
 src/i18n/callSitePlaceholderCoverage.test.ts
 src/i18n/emptyStateKeyResolution.test.ts
 src/i18n/errorSurface.test.ts
