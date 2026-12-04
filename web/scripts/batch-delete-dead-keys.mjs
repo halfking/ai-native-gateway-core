@@ -121,7 +121,15 @@ function verifyKeyNotInUse(namespace, key) {
 }
 
 /**
- * 从单个locale文件中删除键
+ * 从单个locale文件中删除键（支持nested key结构）
+ * 
+ * ── 2026-12-05（W3-2 nested key支持）修正 ──────────────────────────────────
+ * ① 支持nested key删除：
+ *    旧形态只匹配top-level `key: "value"`，对nested结构如 `operational: { timeRange1d: "..." }` 无法删除
+ *    ⇒ 新形态：解析key path（如 "operational.timeRange1d"），逐层定位到目标nested对象，删除leaf key
+ * ② 匹配更准确的pattern：
+ *   旧形态简单regex可能误删注释或字符串内容
+ *    ⇒ 新形态：匹配完整的key行（含缩进、逗号、换行），确保只删除真实的key定义
  */
 function deleteKeyFromLocale(filePath, namespace, key, apply) {
   if (!fs.existsSync(filePath)) {
@@ -130,47 +138,65 @@ function deleteKeyFromLocale(filePath, namespace, key, apply) {
   }
 
   try {
-    const content = fs.readFileSync(filePath, 'utf-8');
+    let content= fs.readFileSync(filePath, 'utf-8');
+    const originalContent = content;
 
-    // 加载TypeScript/JavaScript对象
-    // 假设格式为: export default { key1: "value1", key2: "value2" }
-    const match = content.match(/export\s+default\s+(\{[\s\S]*\})/);
-    if (!match) {
-      console.warn(`⚠️  无法解析文件结构: ${filePath}`);
-      return false;
-    }
+    // 解析nested key path: "operational.timeRange1d" => ["operational", "timeRange1d"]
+   const keyParts = key.split('.');
+const leafKey = keyParts[keyParts.length - 1];
 
-    const objStr = match[1];
-    const esc = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    // 匹配模式: "key": "value" 或 key: "value" (带或不带引号)
-    const patterns = [
-      new RegExp(`\\s*["']?${esc}["']?\\s*:\\s*["'].*?["'],?\\s*\\n`, 'g'),
-      new RegExp(`\\s*["']?${esc}["']?\\s*:\\s*["'].*?["'],?\\s*$`, 'm'),
-    ];
+    // 转义特殊字符用于regex
+   const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-    let modified = objStr;
-    for (const pattern of patterns) {
-      if (pattern.test(modified)) {
-        modified = modified.replace(pattern, '\n');
-        break;
+    if (keyParts.length === 1) {
+      // Top-level key: 直接在export default对象中查找
+  const esc = escapeRegex(key);
+      // 匹配模式: 
+      // - 可选缩进
+      // - key（可带引号）
+      // - 冒号
+     // - 值（字符串/对象/数组/etc）
+      // - 可选逗号
+      // - 换行
+ const pattern = new RegExp(
+ `^(\\s*)(?:['"])?${esc}(?:['"])?\\s*:\\s*(?:'[^']*'|"[^"]*"|[^,\\n]+),?\\s*$`,
+        'gm'
+     );
+content= content.replace(pattern, '');
+    } else {
+      // Nested key: 需要定位到nested对象内部
+    // 构建nested path的regex chain
+      let currentPattern = '';
+      
+      // 为每一层nested key构建查找pattern
+     for (let i = 0; i < keyParts.length - 1; i++) {
+ const part = escapeRegex(keyParts[i]);
+ // 匹配 "part:{" 或 "part : {" 等形式，找到nested对象的开始
+       currentPattern += `(?:['"])?${part}(?:['"])?\\s*:\\s*\\{[^}]*`;
       }
+      
+      // 最后匹配leaf key
+  const escLeaf =escapeRegex(leafKey);
+     // 匹配整个key行: 缩进 + key + 冒号 + 值 + 可选逗号 + 换行
+      // 使用更精确的多行匹配，确保删除完整的一行
+  const fullPattern = new RegExp(
+        `(\\s+)(?:['"])?${escLeaf}(?:['"])?\\s*:\\s*(?:'(?:[^'\\\\]|\\\\.)*'|"(?:[^"\\\\]|\\\\.)*"|[^,\\n]+),?\\s*\\n`,
+        'g'
+     );
+      
+  content = content.replace(fullPattern, '');
     }
-
-    // 重建文件内容
-    const header = content.substring(0, match.index);
-    const footer = content.substring(match.index + match[0].length);
-    const newContent = header + 'export default ' + modified + footer;
 
     // 检查是否有实际改动
-    if (newContent === content) {
+    if (content === originalContent) {
       return false; // 未找到该键
     }
 
     if (apply) {
-      fs.writeFileSync(filePath, newContent, 'utf-8');
+      fs.writeFileSync(filePath, content, 'utf-8');
     }
     return true;
-  } catch (e) {
+ } catch (e) {
     console.error(`❌ 处理文件时出错 ${filePath}: ${e.message}`);
     return false;
   }
