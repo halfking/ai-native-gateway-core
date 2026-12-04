@@ -7,3 +7,4 @@ L295	kimmy.huang@gmail.com	2026-12-03T22:42:42	be45cc642d794037d973864d9f273014a
 L271	kimmy.huang@gmail.com	2026-12-03T23:20:19	cfe2fc77a90cb234f63b7fd43f8ee1b0b7e074ab	归档条目 7。手工等价归档后补登；declare 晚于归档动作（archive_block.py 依赖 fcntl Windows 不可跑的缺口、已手工逐字对拍验证）
 L296	kimmy.huang@gmail.com	2026-12-04T00:02:58	b83be5fe460db364abba07f2a40f1b5364b2f872	L318 轮归档：给本块留体积余量（★ 落笔后主档超上限 ★）
 L297	kimmy.huang@gmail.com	2026-12-04T20:07:38	8c2cc4bf8466844d8e7a63bfdbc5e0390431299e	★ 自动登记（★ 归档前发现远端没有本车道的声明 ★）★
+L300	huangxt	2026-12-04T22:24:44	0ffd231eff1e0ec404c476000881ec00bd274c46	L334 轮归档：合流后主档余量仅 6,527B、本轮 L334 块约 9KB 装不下 ⇒ 归档主档最旧可搬标准段头块 L300（128KB）腾体积
