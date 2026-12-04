@@ -492,3 +492,97 @@ func (l *DatabaseConfigLoader) ListTenantQuotaLimits(ctx context.Context, mode B
 
 	return limits, nil
 }
+
+// ListTenantWindowConfigs 列出所有已配置窗口配额的租户窗口（WindowQuotaConfigLister 实现）。
+//
+// ★ 2026-12-05 批判式审计轮（N1 假接线根修）：L332 轮的接线
+// `lister.(WindowQuotaConfigLister)` 依赖 TenantLister 顺带实现
+// ListTenantWindowConfigs，但生产传入的 *DatabaseConfigLoader 当时只有
+// ListTenantsByMode ⇒ 断言在生产**恒失败、静默跳过** ⇒
+// billing_window_quota_* 指标依旧是恒 0（假接线未被任何门拦住：
+// NewDBWindowQuotaConfigLister 当时零构造方、collectMetrics 零窗口用例）。
+//
+// ★ 形状契约（与读面同源，不另立口径）：window_quotas 按
+// ParseWindowQuotas 的**对象形状**（{"five_hour":{"limit_credits":…},…}）
+// 解析——管理面 GET /api/admin/billing/quotas 的读数同走该函数。
+// （原 DBWindowQuotaConfigLister 按**数组形状**解析 ⇒ 与生产读面自相矛盾，
+// 属形状幻觉 ⇒ 本轮整体删除。）
+//
+// ★ 过滤口径与解析纪律：
+//   - 只取**租户级**配置行（user_id IS NULL，与 ListTenantQuotaLimits 同款）；
+//   - limit_credits <= 0 = 不限 ⇒ 不监控（与 L332 原口径一致）；
+//   - 单租户解析失败**跳过不中断**（fail-safe：部分失败不灭掉整体采集），
+//     与 ParseWindowQuotas 的返回 error 语义对齐后降级为 Warn。
+func (l *DatabaseConfigLoader) ListTenantWindowConfigs(ctx context.Context) ([]TenantWindowSpec, error) {
+	if l.pool == nil {
+		return nil, fmt.Errorf("window quota config lister: nil pool")
+	}
+	const query = `
+		SELECT tenant_id, engine_config->'window_quotas'
+		FROM billing_configs
+		WHERE user_id IS NULL
+		  AND engine_config->'window_quotas' IS NOT NULL
+		  AND jsonb_typeof(engine_config->'window_quotas') = 'object'
+		  AND jsonb_typeof(engine_config->'window_quotas') <> 'null'
+	`
+	rows, err := l.pool.Query(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("window quota config lister: query failed: %w", err)
+	}
+	defer rows.Close()
+
+	var result []TenantWindowSpec
+	for rows.Next() {
+		var tenantID string
+		var raw []byte
+		if err := rows.Scan(&tenantID, &raw); err != nil {
+			return nil, fmt.Errorf("window quota config lister: scan failed: %w", err)
+		}
+		if len(raw) == 0 || string(raw) == "null" {
+			continue
+		}
+		var engineConfig map[string]interface{}
+		if err := json.Unmarshal(raw, &engineConfig); err != nil {
+			// 单租户形状坏 ⇒ 跳过不中断（fail-safe，与 L332 原注释契约一致）。
+			slog.Warn("billing loader: unparsable window_quotas, skipping tenant",
+				"tenant_id", tenantID, "error", err)
+			continue
+		}
+		wcfg, perr := ParseWindowQuotas(engineConfig)
+		if perr != nil || wcfg == nil {
+			if perr != nil {
+				slog.Warn("billing loader: invalid window_quotas, skipping tenant",
+					"tenant_id", tenantID, "error", perr)
+			}
+			continue
+		}
+		for _, pair := range []struct {
+			kind WindowKind
+			spec *WindowSpec
+		}{
+			{WindowFiveHour, wcfg.FiveHour},
+			{WindowWeekly, wcfg.Weekly},
+			{WindowMonthly, wcfg.Monthly},
+		} {
+			// limit_credits <= 0 = 不限 = 不需要监控（L332 原口径）。
+			if pair.spec == nil || pair.spec.LimitCredits <= 0 {
+				continue
+			}
+			result = append(result, TenantWindowSpec{
+				TenantID: tenantID,
+				Window:   pair.kind,
+				Spec:     pair.spec,
+			})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("window quota config lister: iteration failed: %w", err)
+	}
+	return result, nil
+}
+
+// 编译期断言（2026-12-05 N1 假接线根修）：cron.collectMetrics 里的
+// `lister.(WindowQuotaConfigLister)` 可选接口断言依赖本类型实现该方法；
+// 断言放编译期 ⇒ 实现被误删/改名时**编译失败**，而不是运行时静默跳过、
+// 指标恒 0（L332 轮正是漏在这：断言恒失败无人知）。
+var _ WindowQuotaConfigLister = (*DatabaseConfigLoader)(nil)

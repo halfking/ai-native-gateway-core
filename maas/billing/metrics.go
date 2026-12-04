@@ -335,10 +335,11 @@ func CollectPackMetrics(ctx context.Context, packManager PackManager, tenantIDs 
 //   - 失败时记录warn日志但不中断其他租户的采集
 //
 // 使用示例：
-//   tenantWindows := []TenantWindowSpec{
-//     {TenantID: "tenant1", Window: WindowFiveHour, Spec: &WindowSpec{LimitCredits: 1000, OveragePolicy: "block"}},
-//   }
-//   CollectWindowQuotaMetrics(ctx, stack.Windows, tenantWindows)
+//
+//	tenantWindows := []TenantWindowSpec{
+//	  {TenantID: "tenant1", Window: WindowFiveHour, Spec: &WindowSpec{LimitCredits: 1000, OveragePolicy: "block"}},
+//	}
+//	CollectWindowQuotaMetrics(ctx, stack.Windows, tenantWindows)
 type TenantWindowSpec struct {
 	TenantID string
 	Window   WindowKind
@@ -354,6 +355,13 @@ func CollectWindowQuotaMetrics(ctx context.Context, windowQuotaReader WindowQuot
 
 	for _, tw := range tenantWindows {
 		if tw.Spec == nil {
+			continue
+		}
+		// ★ limit_credits <= 0 = 不限 ⇒ 不监控（2026-12-05 N1 修订：过滤从
+		//   已删除的 DBWindowQuotaConfigLister 收敛到本采集器——它本就是
+		//   「哪些窗口需要监控」的裁决点；loader 侧的过滤只是第一道，这里
+		//   是第二道，防其它调用方传未过滤的规格）。
+		if tw.Spec.LimitCredits <= 0 {
 			continue
 		}
 
