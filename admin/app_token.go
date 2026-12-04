@@ -55,12 +55,19 @@ type appAudience struct {
 	HostLabel string
 }
 
+// EnvFreellmPublicURL is the env var holding the FreeLLM sibling's public
+// base URL (an explicit override for the site-domain derivation).
+//
+// ★ Exported so the startup self-check (cmd/gateway/main.go) and the table
+// below share **one** source of truth for the name.
+const EnvFreellmPublicURL = "FREELLMAPI_PUBLIC_URL"
+
 var appAudiences = map[string]appAudience{
 	"freellmapi": {
 		Code:      "freellmapi",
 		Audience:  "freellmapi-api",
 		Label:     "FreeLLM API",
-		URLEnv:    "FREELLMAPI_PUBLIC_URL",
+		URLEnv:    EnvFreellmPublicURL,
 		HostLabel: "freellm",
 	},
 }
@@ -194,13 +201,17 @@ func (h *Handler) mintAppToken(r *http.Request, auth *AuthContext, app appAudien
 
 // appLandingURL builds the ready-to-open landing URL for a sibling service.
 //
-// Precedence:
+// Precedence (★ 2026-12-04 批判式审计轮订正：★ 此前这里列了「3. 请求 Host
+// 的注册域」，★ 而实现里从来只有两级 ★）：
 //  1. the service's explicit base URL env (FREELLMAPI_PUBLIC_URL)
+//     ★ 必须先过 URL 形态校验（http/https + 合法 host）★
 //  2. the deployment's site domain (LLM_GATEWAY_SITE_DOMAIN)
-//  3. the request Host's registrable domain
+//     ★ 没有第三级：★ 请求 Host 客户端可控、★ 而这个地址**带着票据** ⇒
+//     ★ 它是凭据交付地址、★ 只能信部署方的声明 ★
 //
 // Returns "" when nothing can be determined — the caller must then not
-// offer a link (a wrong link is worse than no link).
+// offer a link (a wrong link is worse than no link, and a wrong *landing*
+// link leaks a credential).
 func appLandingURL(r *http.Request, app appAudience, token string) string {
 	base := siblingServiceURL(r, app.URLEnv, app.HostLabel)
 	if base == "" {
