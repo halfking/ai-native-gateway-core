@@ -147,7 +147,7 @@ func countLedgerEntries(t *testing.T, pool *pgxpool.Pool, requestID string) int 
 
 	var count int
 	err := pool.QueryRow(ctx, `
-		SELECT COUNT(*) FROM credit_ledger WHERE ref_id = $1
+		SELECT COUNT(*) FROM credit_ledger_with_current_month WHERE ref_id = $1
 	`, requestID).Scan(&count)
 	require.NoError(t, err, "count ledger entries")
 
@@ -160,7 +160,7 @@ func getLedgerPools(t *testing.T, pool *pgxpool.Pool, requestID string) []string
 	ctx := context.Background()
 
 	rows, err := pool.Query(ctx, `
-		SELECT DISTINCT pool FROM credit_ledger WHERE ref_id = $1 ORDER BY pool
+		SELECT DISTINCT pool FROM credit_ledger_with_current_month WHERE ref_id = $1 ORDER BY pool
 	`, requestID)
 	require.NoError(t, err, "query ledger pools")
 	defer rows.Close()
@@ -307,7 +307,7 @@ func TestDeductThreeTier_AllLevelsSuccess(t *testing.T) {
 	pools := getLedgerPools(t, pool, requestID)
 	assert.Contains(t, pools, "org_wallet", "should have org_wallet entry")
 	assert.Contains(t, pools, "user_wallet", "should have user_wallet entry")
-	// 租户层的 pool 是 NULL，不在 pools 列表中
+	assert.Contains(t, pools, string(PoolPurchased), "should have tenant purchase entry")
 }
 
 // ═════════════════════════════════════════════════════════════
@@ -350,7 +350,7 @@ func TestDeductThreeTier_UserWalletMissing(t *testing.T) {
 
 	pools := getLedgerPools(t, pool, requestID)
 	assert.Contains(t, pools, "org_wallet")
-	// 租户层的 pool 是 NULL，不在 pools 列表中
+	assert.Contains(t, pools, string(PoolPurchased), "should have tenant purchase entry")
 	assert.NotContains(t, pools, "user_wallet", "user wallet missing, no entry")
 }
 
@@ -403,6 +403,83 @@ func TestDeductThreeTier_Idempotency(t *testing.T) {
 	// 验证 ledger 记录数没有增加（仍然是 3 条：租户+组织+用户）
 	count := countLedgerEntries(t, pool, requestID)
 	assert.Equal(t, 3, count, "should still have only 3 ledger entries after idempotent request")
+}
+
+func TestDeductThreeTier_SplitPoolsAndReplay(t *testing.T) {
+	pool := setupTestThreeTierDB(t)
+	ctx := t.Context()
+	tenant, orgID, userID, owner := setupThreeTierWallets(t, pool, 2, 18, 12)
+	svc := NewService(pool)
+	requestID := tenant + "-split"
+
+	_, err := pool.Exec(ctx, `UPDATE tenant_credit_wallets
+		SET granted_balance = 3, balance_credits = 5 WHERE tenant_id = $1`, tenant)
+	require.NoError(t, err)
+	var planID int
+	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO subscription_plans
+		(code, tier, name, price_cents, monthly_credits)
+		VALUES ($1, 'basic', $1, 0, 2) RETURNING id`, tenant).Scan(&planID))
+	_, err = pool.Exec(ctx, `INSERT INTO tenant_subscriptions
+		(tenant_id, plan_id, period_start, period_end, quota_remaining)
+		VALUES ($1, $2, now()-interval '1 hour', now()+interval '1 hour', 2)`, tenant, planID)
+	require.NoError(t, err)
+
+	const credits = int64(9)
+	detail := []byte(`{"rate_multiplier":1}`)
+	charged, err := svc.DeductCreditsThreeTier(ctx, tenant, owner, requestID, credits, detail)
+	require.NoError(t, err)
+	require.Equal(t, credits, charged)
+	for _, deduct := range []func(context.Context, string, string, string, int64, []byte) (int64, error){
+		svc.DeductCreditsThreeTier, svc.DeductCreditsWithDetail,
+	} {
+		charged, err = deduct(ctx, tenant, owner, requestID, credits+1, detail)
+		require.NoError(t, err)
+		require.Equal(t, credits, charged)
+	}
+	charged, err = svc.ChargeRequestMultimodal(ctx, tenant, requestID, "", TokenUsage{PromptTokens: 100000})
+	require.NoError(t, err)
+	require.Equal(t, credits, charged)
+
+	type posting struct {
+		pool          string
+		amount, after int64
+		note          string
+	}
+	rows, err := pool.Query(ctx, `SELECT pool, amount, balance_after, note, owner_user, detail
+		FROM credit_ledger_hot WHERE tenant_id = $1 AND ref_type = 'request' AND ref_id = $2
+		  AND entry_type = 'consume' ORDER BY id`, tenant, requestID)
+	require.NoError(t, err)
+	defer rows.Close()
+	var postings []posting
+	for rows.Next() {
+		var row posting
+		var postedOwner string
+		var postedDetail []byte
+		require.NoError(t, rows.Scan(&row.pool, &row.amount, &row.after, &row.note, &postedOwner, &postedDetail))
+		assert.Equal(t, owner, postedOwner)
+		if row.pool != "org_wallet" && row.pool != "user_wallet" {
+			assert.JSONEq(t, string(detail), string(postedDetail))
+		}
+		postings = append(postings, row)
+	}
+	require.NoError(t, rows.Err())
+	assert.Equal(t, []posting{
+		{string(PoolSubscription), -2, 5, ""},
+		{string(PoolGranted), -3, 2, ""},
+		{string(PoolPurchased), -4, -2, ""},
+		{"org_wallet", -9, 9, fmt.Sprintf("org_id:%d", orgID)},
+		{"user_wallet", -9, 3, fmt.Sprintf("user_id:%d", userID)},
+	}, postings)
+	assert.Equal(t, int64(-2), getWalletBalance(t, pool, "tenant", tenant))
+	assert.Equal(t, int64(9), getWalletBalance(t, pool, "org", orgID))
+	assert.Equal(t, int64(3), getWalletBalance(t, pool, "user", userID))
+	var quota, bucketCredits, bucketRequests int64
+	require.NoError(t, pool.QueryRow(ctx, `SELECT quota_remaining FROM tenant_subscriptions WHERE tenant_id = $1`, tenant).Scan(&quota))
+	require.NoError(t, pool.QueryRow(ctx, `SELECT SUM(credits), SUM(request_count)
+		FROM maas_credit_consumption_buckets WHERE tenant_id = $1`, tenant).Scan(&bucketCredits, &bucketRequests))
+	assert.Zero(t, quota)
+	assert.Equal(t, credits, bucketCredits)
+	assert.Equal(t, int64(1), bucketRequests)
 }
 
 // ═════════════════════════════════════════════════════════════
