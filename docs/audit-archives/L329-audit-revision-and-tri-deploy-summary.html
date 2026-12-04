@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>L329 轮交付总结：批判式审计修订 + 三端部署</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --txt:#e2e8f0; --mut:#94a3b8;
+    --green:#34d399; --red:#f87171; --amber:#fbbf24; --blue:#60a5fa; --purple:#c084fc; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--bg); color:var(--txt); font-family:"PingFang SC","Microsoft YaHei",-apple-system,sans-serif; line-height:1.6; padding:32px 16px; }
+  .wrap { max-width:1080px; margin:0 auto; }
+  h1 { font-size:26px; margin-bottom:4px; }
+  .sub { color:var(--mut); font-size:14px; margin-bottom:28px; }
+  h2 { font-size:19px; margin:32px 0 14px; padding-left:10px; border-left:4px solid var(--blue); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px; }
+  .kpi { font-size:30px; font-weight:700; }
+  .kpi.g{color:var(--green)} .kpi.b{color:var(--blue)} .kpi.a{color:var(--amber)} .kpi.p{color:var(--purple)}
+  .lbl { color:var(--mut); font-size:13px; margin-top:2px; }
+  table { width:100%; border-collapse:collapse; background:var(--card); border-radius:10px; overflow:hidden; font-size:14px; }
+  th,td { padding:9px 12px; border-bottom:1px solid var(--line); text-align:left; }
+  th { background:#263447; color:var(--mut); font-weight:600; font-size:13px; }
+  tr:last-child td { border-bottom:none; }
+  .ok{color:var(--green);font-weight:600} .warn{color:var(--amber);font-weight:600} .info{color:var(--blue)}
+  code { background:#0b1220; padding:1px 6px; border-radius:4px; font-size:12.5px; font-family:ui-monospace,Menlo,monospace; color:#a5b4fc; }
+  .bar-chart { margin-top:10px; }
+  .bar-row { display:flex; align-items:center; gap:10px; margin-bottom:8px; font-size:13px; }
+  .bar-name { width:150px; color:var(--mut); text-align:right; flex-shrink:0; }
+  .bar-track { flex:1; background:#0b1220; border-radius:6px; height:22px; position:relative; overflow:hidden; }
+  .bar-fill { height:100%; border-radius:6px; display:flex; align-items:center; padding-left:8px; font-size:12px; color:#0f172a; font-weight:700; }
+  ul.plain { list-style:none; }
+  ul.plain li { padding:7px 0 7px 24px; position:relative; border-bottom:1px dashed var(--line); font-size:14px; }
+  ul.plain li:last-child { border-bottom:none; }
+  ul.plain li::before { content:"▸"; position:absolute; left:6px; color:var(--blue); }
+  ul.risk li::before { content:"⚠"; color:var(--amber); }
+  .tag { display:inline-block; padding:1px 8px; border-radius:99px; font-size:12px; margin-right:6px; }
+  .tag.g{background:#064e3b;color:var(--green)} .tag.a{background:#451a03;color:var(--amber)} .tag.b{background:#1e3a8a;color:var(--blue)}
+  .foot { margin-top:36px; color:var(--mut); font-size:12px; text-align:center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>L329 轮交付总结</h1>
+  <div class="sub">2026-12-04 14:5x–17:0x ｜ 批判式审计修订（L327 块）＋ 三端部署（211 蓝绿 / 154 / 245）｜ 台账笔 <code>7780daf0e4</code> 已推送对拍一致</div>
+
+  <h2>结论 / 根因</h2>
+  <div class="grid">
+    <div class="card"><div class="kpi g">3 / 10</div><div class="lbl">审计取证 10 点，事实缺口修正 3 处（其余 7 点证实可靠）</div></div>
+    <div class="card"><div class="kpi b">3 台</div><div class="lbl">三端部署完成，同一 <code>git_sha=bd5215d7</code> = origin/main 尖端</div></div>
+    <div class="card"><div class="kpi p">0</div><div class="lbl">门族红项（ursmcheck 全量 ok、台账门族 ok、体积门 PASS）</div></div>
+    <div class="card"><div class="kpi a">0 重</div><div class="lbl">服务事故：公网 504 归因＝本机代理 fake-IP 干扰，非服务问题</div></div>
+  </div>
+
+  <h2>审计修正 3 处（根因）</h2>
+  <table>
+    <tr><th>#</th><th>问题</th><th>根因</th><th>修正</th></tr>
+    <tr><td>1</td><td>基线缺口</td><td>L327 块写「终态基线=906ce3a139」，但台账笔提交时并行会话已落 merge <code>48ce7d0585</code>（4 笔、未碰 AGENTS.md）⇒ 实际父提交不符</td><td>补录实际父链与并行推进事实</td></tr>
+    <tr><td>2</td><td>体积读数过时</td><td>478,679B 为 ⑤ 节补写踩坑实录<b>前</b>的中间态，终态实为 479,640B</td><td>订正为终态值并标注订正轮</td></tr>
+    <tr><td>3</td><td>秒数写死单次值</td><td>10.487s 是单次实测，复跑在 10.3–10.5s 浮动</td><td>改浮动区间口径</td></tr>
+  </table>
+
+  <h2>三端部署：改动文件与关键行为</h2>
+  <table>
+    <tr><th>端</th><th>部署方式</th><th>上树版本</th><th>耗时（总/切换）</th><th>关键验证</th><th>状态</th></tr>
+    <tr><td><b>211</b></td><td>docker 蓝绿（引擎）</td><td><code>2.6.20-bd5215d7-20261204-211</code> seq 3404</td><td>并行会话代劳 7min</td><td>槽 a healthy、公网身份一致、登录冒烟 401 正常、旧槽 b 已停</td><td class="ok">✅ 在役</td></tr>
+    <tr><td><b>154</b></td><td>systemd 无感（deploy-154.sh，252 跳板）</td><td><code>3223-bd5215d7</code> :8782</td><td>352s / 27s</td><td>handoff old=3218→new=3223、admin 密码同步 200、凭据解密冒烟 creds=48 <b>failed=0</b>、nginx 身份仲裁 20 连新身份</td><td class="ok">✅ verified</td></tr>
+    <tr><td><b>245</b></td><td>systemd 无感（deploy-245.sh）</td><td><code>3224-bd5215d7</code> :8781</td><td>730s / 402s</td><td>handoff old=3219→new=3224、凭据冒烟 failed=0、ready=true（traffic-only 双活形态）</td><td class="ok">✅ 在役</td></tr>
+  </table>
+  <div class="lbl" style="margin-top:8px">211 处置实录：本车道部署撞锁 → 锁元数据揭示并行会话<b>同 HEAD</b>（bd5215d727）已先启 ⇒ 判同工作不抢锁，待其 DEPLOY_EXIT=0 后采纳（独立复验在役状态）。</div>
+
+  <h2>测试命令与结果</h2>
+  <table>
+    <tr><th>验证面</th><th>命令</th><th>结果</th></tr>
+    <tr><td>编译</td><td><code>go build ./...</code></td><td class="ok">EXIT=0</td></tr>
+    <tr><td>静态检查</td><td><code>go vet ./cmd/gateway/ ./admin/</code></td><td class="ok">EXIT=0</td></tr>
+    <tr><td>admin 包</td><td><code>go test ./admin/ -count=1</code></td><td class="ok">ok 116.8s</td></tr>
+    <tr><td>gateway 主包</td><td><code>go test ./cmd/gateway/ -count=1</code></td><td class="ok">ok 32.9s</td></tr>
+    <tr><td>前端类型</td><td><code>pnpm exec vue-tsc --noEmit</code></td><td class="ok">EXIT=0</td></tr>
+    <tr><td>ursmcheck 全量</td><td><code>go test ./scripts/ursmcheck/ -count=1</code></td><td class="ok">ok 14.4s 零红</td></tr>
+    <tr><td>台账门族</td><td><code>-run 'TestAgentsMd|TestLedger'</code></td><td class="ok">ok（多次复跑）</td></tr>
+    <tr><td>体积门</td><td>主档 499,046B / 上限 524,288B</td><td class="ok">PASS（余量 25KB）</td></tr>
+    <tr><td>部署闸门</td><td>deploy 引擎 test-gate（admin 包）</td><td class="ok">ok 121.4s 过门</td></tr>
+  </table>
+  <div class="lbl" style="margin-top:8px"><span class="tag a">登记</span>全部读数不带 <code>-race</code>。二进制 sha 跨构建机必不同（本地 mac vs 211 远端 docker），不作部署有效性判据；判据 = /version git_sha 对拍 + 在役验证绿。</div>
+
+  <h2>门族与审计面读数（图表）</h2>
+  <div class="bar-chart">
+    <div class="bar-row"><div class="bar-name">ursmcheck 红项</div><div class="bar-track"><div class="bar-fill" style="width:3%;background:var(--green);min-width:34px">0 / 全量</div></div></div>
+    <div class="bar-row"><div class="bar-name">审计事实缺口</div><div class="bar-track"><div class="bar-fill" style="width:30%;background:var(--amber);min-width:60px">3 / 10 点</div></div></div>
+    <div class="bar-row"><div class="bar-name">凭据解密冒烟失败</div><div class="bar-track"><div class="bar-fill" style="width:3%;background:var(--green);min-width:70px">0 / 48 creds</div></div></div>
+    <div class="bar-row"><div class="bar-name">主档体积占用</div><div class="bar-track"><div class="bar-fill" style="width:95%;background:var(--blue)">499,046B / 524,288B</div></div></div>
+    <div class="bar-row"><div class="bar-name">154 部署切换耗时</div><div class="bar-track"><div class="bar-fill" style="width:8%;background:var(--purple);min-width:60px">27s / 352s</div></div></div>
+    <div class="bar-row"><div class="bar-name">245 部署切换耗时</div><div class="bar-track"><div class="bar-fill" style="width:55%;background:var(--purple)">402s / 730s（预热慢热已知）</div></div></div>
+  </div>
+
+  <h2>遗留风险 / 待裁决项（登记不代决）</h2>
+  <ul class="plain risk">
+    <li><span class="tag a">owner 裁决</span><b>stash@{0} 丢弃</b>：证据已齐（53/60 与 HEAD 逐字一致、残留 5 件全旧快照性质、零实质工作损失）；丢弃前再跑一次 3way 试贴（git stash show -p vs 70a081a708）</li>
+    <li><span class="tag a">owner 裁决</span><b>8 语种 systemCategory 死键删键</b>：唯一消费者已删、0 消费者已证；删键需过 i18n 棘轮门与 parity.test</li>
+    <li><span class="tag b">验证缺口</span><b>公网真实用户路径未验</b>：本机代理 fake-IP（198.18.1.134）截持域名测试；需手机热点直测或 154 侧 tcpdump 抓真流量</li>
+    <li><span class="tag b">环境拓扑</span><b>各机 hosts 泛解析</b>：机器间「公网域名」测试结果不可信（245 的 llmgo 解析到 245 自己）</li>
+    <li><span class="tag b">待 review</span><b>refactor/split-gateway-main 39 笔</b>待 review 合入 main（L326 块⑥登记）</li>
+    <li><span class="tag a">owner 裁决</span><b>641/830 已应用退役迁移</b>的 checksum 豁免是否落正式豁免清单（现为逐次警告）</li>
+    <li><span class="tag a">纪律缺口</span><b>上游车道验证纪律</b>：此前 d98260b8f1 漏更 10 棘轮桶实证，同类漏更可能复发</li>
+  </ul>
+
+  <div class="foot">生成于 2026-12-04 ｜ L329 / 第 201 轮 ｜ 台账笔 7780daf0e4 · 审计修订笔 ef0bb27e3f · 部署基线 bd5215d727</div>
+</div>
+</body>
+</html>

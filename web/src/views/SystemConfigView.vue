@@ -96,7 +96,7 @@ async function loadConfig() {
       }
     }
   } catch (e: any) {
-    ElMessage.error(t('common.loadFailed') + ': ' + (e.message || 'Unknown error'))
+    ElMessage.error(t('common.feedback.loadFailed') + ': ' + (e.message || 'Unknown error'))
   } finally {
     loading.value = false
   }
