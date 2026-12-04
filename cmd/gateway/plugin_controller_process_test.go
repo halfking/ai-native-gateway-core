@@ -16,6 +16,18 @@ import (
 )
 
 func TestPluginControllerProductionReadiness(t *testing.T) {
+	// ★ Windows 豁免（★ 2026-12-04 L331 轮 ★）：★ 真环境限制、★ 不是断言错 ★
+	//
+	// ★ 本门道的 fixture 是 **`#!/bin/sh` 脚本 + POSIX 绝对路径**（★ 见下方
+	//   `script := fmt.Sprintf("#!/bin/sh\nexec '%s' '%s'\n", ...)` ★）⇒
+	// ★ Windows 上：★ ① 需要 Git Bash 的 `sh.exe`（★ 通常**不在 PATH** ★）
+	//   ② 且子进程 exec 的路径是 **反斜杠形态**（★ `C:\...\plugin-readiness-helper` ★）
+	//   ⇒ ⇒ ★ **真跑不了** ★ ⇒ ★ 显式跳过 ★
+	// ★ ⇒ ★ **按能力探测、★ 不按平台名跳过**（★ 沿仓内
+	//   `_posix_runtime_available()` 的既有纪律 ★）⇒ ★
+	// ★ **装了 Git Bash 且 sh 在 PATH 的 Windows 照跑** ★（★ 不误伤 ★）
+	skipIfNoPosixShell(t)
+
 	// Build the fixture before starting the controller. Its readiness deadline
 	// should cover the plugin protocol without initializing the gateway twice.
 	exe := filepath.Join(t.TempDir(), "plugin-readiness-helper")

@@ -133,15 +133,29 @@ func StripThinkingBlocksOnly(body []byte) ([]byte, *StripResult) {
 		return body, result
 	}
 	filtered := make([]json.RawMessage, 0, len(msgs))
+	changed := false
 	for _, msg := range msgs {
 		cleaned := stripThinkingBlocks(msg)
 		if cleaned == nil {
 			result.ThinkingRemoved++
+			changed = true
 			continue
+		}
+		// 2026-12-04（211 Invalid signature 事故轮）：块级剥离（消息保留、
+		// thinking 块被去掉）此前不算 DidStrip——filtered 条数不变 ⇒
+		// `len(filtered) == len(msgs)` 恒真 ⇒ 返回原体。生产影响：本函数
+		// 在 session_compressor 的 4a 阶段对带 thinking 的体做块级剥离时
+		// DidStrip=false ⇒ MsgCount/TokenEst/MsgHashes 漏更新；executor
+		// thinking-signature 自愈臂（StripThinkingBlocksOnly 唯一恢复入口）
+		// 对「assistant 轮 thinking+tool_use」形态直接失效。判定改为逐条
+		// 字节比较，与 stripThinkingBlocks 的 changed 语义对齐。
+		if !bytes.Equal(cleaned, msg) {
+			result.ThinkingRemoved++
+			changed = true
 		}
 		filtered = append(filtered, cleaned)
 	}
-	if len(filtered) == len(msgs) {
+	if !changed {
 		return body, result
 	}
 	newMsgsRaw, err := json.Marshal(filtered)

@@ -67,9 +67,9 @@ Identified and documented:
 ### 4. Documentation Delivered - 7 Files ✅
 
 1. **HANDOFF_STATUS_UPDATE.md** - Reality vs handoff analysis
-2. **CONTINUATION_SUMMARY.md** - Work completion summary
+2. **CONTINUATION_SUMMARY.md** - Work completion summary（★ 2026-12-04 两周审计轮订正：★ 该文件**从未提交进仓** ⇒ 读者按此名找不到文件）
 3. **DEPLOYMENT_READINESS.md** - Detailed readiness assessment
-4. **TEST_RESULTS_COMPREHENSIVE.md** - Full test results
+4. **TEST_RESULTS_COMPREHENSIVE.md** - Full test results（★ 2026-12-04 两周审计轮订正：★ 该文件**从未提交进仓** ⇒ 读者按此名找不到文件）
 5. **HANDOFF_EXECUTION_COMPLETE.md** - Execution report
 6. **FINAL_STATUS.md** - Decision summary
 7. **DEPLOYMENT_PACKAGE.md** - Deployment readiness package
@@ -266,9 +266,9 @@ Mapping to concrete deliverables:
 **In Repository Root** (ready for version control):
 
 1. ✅ HANDOFF_STATUS_UPDATE.md
-2. ✅ CONTINUATION_SUMMARY.md
+2. ✅ CONTINUATION_SUMMARY.md（★ 2026-12-04 两周审计轮订正：★ 该文件**从未提交进仓** ⇒ 读者按此名找不到文件）
 3. ✅ DEPLOYMENT_READINESS.md
-4. ✅ TEST_RESULTS_COMPREHENSIVE.md
+4. ✅ TEST_RESULTS_COMPREHENSIVE.md（★ 2026-12-04 两周审计轮订正：★ 该文件**从未提交进仓** ⇒ 读者按此名找不到文件）
 5. ✅ HANDOFF_EXECUTION_COMPLETE.md
 6. ✅ FINAL_STATUS.md
 7. ✅ DEPLOYMENT_PACKAGE.md

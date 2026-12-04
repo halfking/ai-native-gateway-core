@@ -16,18 +16,21 @@
    - Final status and recommendation
    - Next steps and owner decision required
 
-2. **[DEPLOYMENT_PACKAGE.md](./DEPLOYMENT_PACKAGE.md)** 🚀 DEPLOYMENT GUIDE
+2. **[DEPLOYMENT_PACKAGE.md](../audit-archives/DEPLOYMENT_PACKAGE.md)** 🚀 DEPLOYMENT GUIDE
    - Complete deployment readiness package
    - Risk assessment and mitigation
    - Monitoring setup guide
    - Rollback procedures
    - Pre-deployment checklist
+   - ★ 2026-12-04 两周审计轮订正：★ 本文件随 `8eb19b871` 移到了 `docs/audit-archives/`，
+     ★ 原文写的 `./DEPLOYMENT_PACKAGE.md` 随之变成断链 ⇒ 按**实测路径**改正。
 
-3. **[TEST_RESULTS_COMPREHENSIVE.md](./TEST_RESULTS_COMPREHENSIVE.md)** 📊 TEST RESULTS
-   - Full test suite execution results
-   - 32/37 packages pass (86.5%)
-   - Detailed analysis of 5 failures
-   - Quality assessment
+3. **TEST_RESULTS_COMPREHENSIVE.md** 📊 TEST RESULTS
+   - ★★ 2026-12-04 两周审计轮订正：★ **该文件在仓内不存在**
+     （★ `git log --all --diff-filter=A -- '*TEST_RESULTS_COMPREHENSIVE*'` 无任何命中
+     ★ ⇒ 它**从未被提交过**）⇒ ★ 原链接是断链 ⇒ 本轮**删掉链接、只留说明**，
+     ★ 不伪造路径。
+   - 原文声称：32/37 packages pass (86.5%)、5 failures
 
 ### Supporting Documents
 
@@ -36,15 +39,16 @@
    - Discovery of 117 additional commits
    - Analysis of document staleness
 
-5. **[CONTINUATION_SUMMARY.md](./CONTINUATION_SUMMARY.md)**
-   - Detailed work summary
-   - 117 commits analysis
-   - Branch merge verification
+5. **CONTINUATION_SUMMARY.md**
+   - ★★ 2026-12-04 两周审计轮订正：★ **该文件在仓内不存在**（★ 同上、从未提交 ★）
+     ★ ⇒ 原链接是断链 ⇒ 本轮只留说明。
+   - 原文声称：Detailed work summary / 117 commits analysis / Branch merge verification
 
-6. **[DEPLOYMENT_READINESS.md](./DEPLOYMENT_READINESS.md)**
+6. **[DEPLOYMENT_READINESS.md](../audit-archives/DEPLOYMENT_READINESS.md)**
    - Deployment decision checklist
    - Readiness assessment
    - Amber status analysis
+   - ★ 2026-12-04 订正：★ 已随 `8eb19b871` 移到 `docs/audit-archives/` ⇒ 按实测路径改正。
 
 7. **[HANDOFF_EXECUTION_COMPLETE.md](./HANDOFF_EXECUTION_COMPLETE.md)**
    - Formal execution report
@@ -56,8 +60,8 @@
 8. **[FINAL_STATUS.md](./FINAL_STATUS.md)**
    - Quick status summary
 
-9. **[tasks/](./tasks/)** (if exists)
-   - Additional task tracking
+9. **`tasks/`** （★ 2026-12-04 两周审计轮订正：★ `docs/handoff/tasks/` **不存在**
+   ★ ⇒ 原链接是断链 ⇒ 本轮删掉链接、★ 不伪造目录）
 
 ---
 

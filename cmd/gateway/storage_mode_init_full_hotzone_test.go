@@ -216,6 +216,10 @@ func TestInitStorageModeFullHotZoneMirrorOffFlag(t *testing.T) {
 func TestInitStorageModeFullHotZoneRootNotDir(t *testing.T) {
 	pinHotZoneSettingsEnv(t)
 	t.Run("symlink root degrades to legacy", func(t *testing.T) {
+		// ★ Windows 建 symlink 需 SeCreateSymbolicLinkPrivilege（或开发者模式）⇒
+		// ★ **实测能力**、而不是按平台名跳过 ⇒ ★ 开了开发者模式的 Windows 照跑。
+		skipIfWindowsSymlinkUnavailable(t)
+
 		dir := t.TempDir()
 		real := filepath.Join(dir, "elsewhere")
 		require.NoError(t, os.MkdirAll(real, 0o755))

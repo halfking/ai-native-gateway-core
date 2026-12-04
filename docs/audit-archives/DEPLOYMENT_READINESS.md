@@ -94,7 +94,7 @@ Result: 32 pass, 5 fail (86.5% pass rate)
 - **Failure pattern**: All 5 hit 30s timeout due to goroutine leaks
 - **Assessment**: Strong pass rate; isolated issues in 5 packages only
 
-**See**: TEST_RESULTS_COMPREHENSIVE.md for full details
+**See**: TEST_RESULTS_COMPREHENSIVE.md for full details（★ 2026-12-04 两周审计轮订正：★ 该文件**从未提交进仓** ⇒ 读者按此名找不到文件）
 
 ---
 
