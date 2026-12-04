@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kaixuan/llm-gateway-go/admin/distlock"
 	"github.com/kaixuan/llm-gateway-go/credentialhealth"
+	"github.com/kaixuan/llm-gateway-go/internal/distlock"
 	"github.com/redis/go-redis/v9"
 )
 

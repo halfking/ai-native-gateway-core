@@ -1,6 +1,7 @@
 package executors
 
 import (
+	"strconv"
 	"sync"
 	"time"
 )
@@ -104,31 +105,10 @@ func (m *MnfStreak) Len() int {
 // BuildMnfStreakKey returns the canonical key for a (stickyKey, credentialID)
 // pair. Centralized here so executor.go and tests stay in sync.
 func BuildMnfStreakKey(stickyKey string, credentialID int) string {
-	return stickyKey + ":" + itoa(credentialID)
+	return stickyKey + ":" + strconv.Itoa(credentialID)
 }
 
 // itoa is a small local helper to avoid importing strconv in callers.
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var buf [20]byte
-	i := len(buf)
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
-}
 
 // evictIfNeededLocked removes the oldest entries until the map is at or
 // below capacity. Caller must hold m.mu.

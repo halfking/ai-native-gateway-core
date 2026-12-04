@@ -3,6 +3,7 @@ package stats
 import (
 	"context"
 	"log/slog"
+	"strconv"
 	"sync"
 	"time"
 
@@ -105,7 +106,7 @@ func (a *MinuteAccumulator) Record(entry *telemetry.RequestLogEntry) {
 
 func mainKey(r MinuteRow) string {
 	return r.Bucket.Format(time.RFC3339) + "|" + r.TenantID + "|" +
-		itoa(r.ProviderID) + "|" + itoa(r.CanonicalID)
+		strconv.FormatInt(r.ProviderID, 10) + "|" + strconv.FormatInt(r.CanonicalID, 10)
 }
 
 func dimKey(r DimRow) string {
@@ -114,7 +115,7 @@ func dimKey(r DimRow) string {
 
 func drillKey(r ErrorDrillRow) string {
 	return r.Bucket.Format(time.RFC3339) + "|" + r.TenantID + "|" + r.ErrorKind + "|" +
-		r.ModelName + "|" + itoa(r.ProviderID) + "|" + r.ClientProfile
+		r.ModelName + "|" + strconv.FormatInt(r.ProviderID, 10) + "|" + r.ClientProfile
 }
 
 func mergeMinuteRow(m map[string]*MinuteRow, key string, row *MinuteRow) {

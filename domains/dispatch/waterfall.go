@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"strconv"
 	"sync"
 	"time"
 )
@@ -337,7 +338,7 @@ func diagnoseBottleneck(models, creds []QueueSnapshot) BottleneckDiagnosis {
 	if maxCredDepth > 20 {
 		return BottleneckDiagnosis{
 			Bottleneck: "node_concurrency",
-			Message:    "节点并发不足 (credential_id=" + itoa(maxCred) + ")",
+			Message:    "节点并发不足 (credential_id=" + strconv.Itoa(maxCred) + ")",
 			Suggestion: "提高 credential 并发上限或扩容同模型节点",
 		}
 	}

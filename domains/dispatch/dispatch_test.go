@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -1475,7 +1476,7 @@ func TestCredEnqueuedAtSetBeforeSend(t *testing.T) {
 func credentialFullCounterValue(t *testing.T, credentialID int, mode string) float64 {
 	t.Helper()
 	metric := &dto.Metric{}
-	if err := metricCredentialFull.WithLabelValues(itoa(credentialID), mode).Write(metric); err != nil {
+	if err := metricCredentialFull.WithLabelValues(strconv.Itoa(credentialID), mode).Write(metric); err != nil {
 		t.Fatalf("read credential_full metric: %v", err)
 	}
 	return metric.GetCounter().GetValue()

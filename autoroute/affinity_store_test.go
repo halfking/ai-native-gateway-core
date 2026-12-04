@@ -2,6 +2,7 @@ package autoroute
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -167,7 +168,7 @@ func TestAffinityStore_AppliesRespectsModeAndExplore(t *testing.T) {
 	// Shadow must never apply, however the hash falls.
 	shadow := NewAffinityStore(nil, AffinityShadow, 0)
 	for i := 0; i < 100; i++ {
-		if shadow.Applies("req-" + itoa(i)) {
+		if shadow.Applies("req-" + strconv.Itoa(i)) {
 			t.Fatal("shadow mode must never apply affinity")
 		}
 	}
@@ -189,7 +190,7 @@ func TestAffinityStore_AppliesRespectsModeAndExplore(t *testing.T) {
 	part := NewAffinityStore(nil, AffinityOn, 0.5)
 	var applied, explored int
 	for i := 0; i < 2000; i++ {
-		if part.Applies("r-" + itoa(i)) {
+		if part.Applies("r-" + strconv.Itoa(i)) {
 			applied++
 		} else {
 			explored++

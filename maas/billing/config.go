@@ -209,6 +209,8 @@ func (CacheKey) ForUser(tenantID, userID string) string {
 }
 
 // ConfigValidation 配置验证接口
+//
+// Deprecated: 零调用方（2026-12-04 全仓核实，含测试与跨包），待删除。
 type ConfigValidation interface {
 	// Validate 验证配置有效性
 	Validate(config *BillingConfig) error

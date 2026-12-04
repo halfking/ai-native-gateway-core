@@ -127,6 +127,7 @@ docs/adr/2026-11-02-userscript-capture-gateway-endpoint.md	caef2914c524eb232fc58
 docs/agents/issue-tracker.md	82b3629b79350821349882dae296b32710fd38f3	2026-10-03	2	0	
 docs/architecture-diagrams.md	0fc63cadb9116413d855491031928d8057ad01ed	2026-11-01	16	0	
 docs/architecture.md	1544b613cb01f8ac77e42166acc67a7e399da42d	2026-11-15	1	0	
+docs/architecture/FUNCTION-UI-MAP.md	29e39b3cbac393f0e0ecc36f0ac7e523af24dafc	2026-12-04	3	0	
 docs/architecture/P2-C-bg-worker-architecture-decision.md	f01cc6f2f5ac92448ba5b886e02b64151fb83b6d	2026-09-07	5	0	
 docs/archive-reports/HANDOFF-48h-audit-round5-20261112.md	b61061a0f000bad4b990999d45ee665beb1e4bb8	2026-12-03	2	0	
 docs/archive-reports/HANDOFF-48h-audit-round6-20261112.md	b61061a0f000bad4b990999d45ee665beb1e4bb8	2026-12-03	2	0	

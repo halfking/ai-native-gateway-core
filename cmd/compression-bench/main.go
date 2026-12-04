@@ -817,13 +817,6 @@ func printSuggestions(s summary, results []benchResult) {
 	}
 }
 
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
 // ──────────────────────────────────────────────────────────────────────────────
 // JSON output
 // ──────────────────────────────────────────────────────────────────────────────

@@ -105,10 +105,3 @@ func main() {
 	fmt.Println()
 	fmt.Println("Full 50-tool benchmark with real LLM + function-calling accuracy evaluation: Q4 C1-4.")
 }
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}

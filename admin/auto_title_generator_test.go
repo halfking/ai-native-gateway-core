@@ -16,7 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/alicebob/miniredis/v2"
-	"github.com/kaixuan/llm-gateway-go/admin/distlock"
+	"github.com/kaixuan/llm-gateway-go/internal/distlock"
 	"github.com/redis/go-redis/v9"
 )
 

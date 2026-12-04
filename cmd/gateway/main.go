@@ -39,14 +39,10 @@ import (
 	// 部署脚本挂载宿主 zoneinfo 只是缓解，二进制内嵌才是治本（settings/timezone_tzdata_gate_test.go 钉住）。
 	_ "time/tzdata"
 
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
-
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/kaixuan/llm-gateway-go/admin"
-	"github.com/kaixuan/llm-gateway-go/admin/distlock" // 2026-08-19 title-gen per-session distributed lock
 	"github.com/kaixuan/llm-gateway-go/api"
 	"github.com/kaixuan/llm-gateway-go/apihub"
 	"github.com/kaixuan/llm-gateway-go/autoroute"
@@ -66,6 +62,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domains/assets"        //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/domains/attachments"   //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/domains/freediscovery" //nolint:depguard // 2026-11-09 运营审计轮项5：扫描成功自动导入
+	"github.com/kaixuan/llm-gateway-go/internal/distlock"     // 2026-08-19 title-gen per-session distributed lock
 	"github.com/kaixuan/llm-gateway-go/pkg/authplugin"
 
 	"github.com/kaixuan/llm-gateway-go/domains/authentication"
@@ -136,7 +133,6 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/paramledger"
 	"github.com/kaixuan/llm-gateway-go/internal/probelane"
 	"github.com/kaixuan/llm-gateway-go/internal/providers/mock"
-	"github.com/kaixuan/llm-gateway-go/internal/quality"
 	"github.com/kaixuan/llm-gateway-go/internal/registration"
 	"github.com/kaixuan/llm-gateway-go/internal/reqprobe"
 	"github.com/kaixuan/llm-gateway-go/internal/sanitizejudge" //nolint:depguard
@@ -8672,135 +8668,19 @@ func main() {
 	// Pipeline 长生命周期；adapters 在请求时惰性读取 routingExec 字段，
 	// 因此只要在 srv 接受请求前注入即可。dispatch_v2.enabled 的 atomic 缓存
 	// 已在 syncDispatchGateFromSettings 同步；此处仅构造与启动 worker 池。
-	pipeline := wireDispatchPipeline(routingExec, executorHotConfig)
-	// Wire every dependency that affects lazily-created forwarders before
-	// starting the worker pool. This guarantees the first credential lane
-	// observes Redis/local Governor policy and the optional snapshot observer.
-	if pipeline != nil {
-		if sched := pipeline.NewDefaultRetryScheduler(); sched != nil {
-			pipeline.SetRetryScheduler(sched)
-			defer sched.Close()
-		}
-		if redisClientForCache != nil {
-			pipeline.SetQueueMirror(dispatch.NewQueueMirror(redisClientForCache.Client()))
-		}
-		var queueBackendRedis *redis.Client
-		if redisClientForCache != nil {
-			queueBackendRedis = redisClientForCache.Client()
-		}
-		wireDispatchQueueBackend(pipeline, queueBackendRedis, stableGatewayInstanceID())
-		wireDispatchGovernorBackend(pipeline, queueBackendRedis, stableGatewayInstanceID())
-		wireDispatchCapacityAwareSort(routingExec, pipeline)
-		pipeline.Start()
-		routingExec.SetDispatchPipeline(pipeline)
-		slog.Info("dispatch_v2 pipeline wired (only execute path, AUDIT_24H B2b)",
-			"allow_model_change", dispatch.IsModelChangeEnabled())
-	}
-	if liveStreamHub != nil {
-		projection := gatewayQueueProjection.Load()
-		liveStreamHub.SetQueueSnapshotProvider(wireQueueSnapshotProvider(projection))
-		slog.Info("live stream: queue snapshot provider wired", "wired", projection != nil)
+	pipeline, cleanupRetryScheduler := setupDispatchPipeline(routingExec, executorHotConfig, redisClientForCache, liveStreamHub, &gatewayQueueProjection)
+	if cleanupRetryScheduler != nil {
+		defer cleanupRetryScheduler()
 	}
 
-	srv := &http.Server{
-		Addr:    cfg.Listen,
-		Handler: finalHandler,
-		// ReadHeaderTimeout: headers only. ReadTimeout covers the full request
-		// body window from connection accept (see net/http readRequest). The
-		// previous 10s total caused body_read_error when clients uploaded
-		// large chat payloads slowly — production logs showed latency_ms ≈ 10001.
-		ReadHeaderTimeout: 10 * time.Second,
-		// ReadTimeout 从 120s → 300s: LLM 推理（特别是 reasoning models）
-		// 可能超过 2 分钟。SSE streaming 期间持续有数据传输，不受 IdleTimeout 限制，
-		// 但 ReadTimeout 是整个请求的上限（从接受连接到最后一个 byte）。
-		ReadTimeout:  300 * time.Second,
-		WriteTimeout: 0,
-		// IdleTimeout 从 60s → 300s: 匹配 ReadTimeout，防止 keepalive 连接
-		// 在 LLM 推理期间被提前关闭。IdleTimeout 是指连接完全空闲（无读写）的时间。
-		IdleTimeout:    300 * time.Second,
-		MaxHeaderBytes: 1 << 20,
-	}
-	// Wrap handler with h2c so the same listener accepts BOTH HTTP/1.1 and
-	// HTTP/2 cleartext. h2c.NewHandler falls back to HTTP/1.1 when the
-	// client doesn't send the HTTP/2 preface, so existing HTTP/1.1 clients
-	// (older curl, most monitoring agents) keep working unchanged.
-	//
-	// Why this matters (2026-07-16):
-	//   252 nginx fronts llm.kxpms.cn with `http2 on;` (HTTP/2 to client)
-	//   and proxies to gateway over HTTP/1.1 with `proxy_buffering off;`.
-	//   That combination caused `HTTP/2 stream ... INTERNAL_ERROR`
-	//   surfaced as `net::ERR_HTTP2_PROTOCOL_ERROR` in VSCode Copilot.
-	//   With h2c on the gateway, 252 nginx can speak HTTP/2 to the backend
-	//   (`proxy_http_version 1.1` becomes optional) and HTTP/2 frame
-	//   conversion stays correct end-to-end.
-	srv.Handler = h2c.NewHandler(finalHandler, &http2.Server{
-		MaxConcurrentStreams: 250,
-		MaxReadFrameSize:     1 << 20,
-		// IdleTimeout 从 60s → 300s: 匹配 http.Server.IdleTimeout。
-		// 对于 LLM reasoning models (o1/o3/deepseek-reasoner)，推理时间可能
-		// 超过 2 分钟。HTTP/2 connection 在 SSE streaming 期间有持续 DATA frame，
-		// 不算 idle，但 connection 复用的 keepalive 窗口需要足够长。
-		IdleTimeout: 300 * time.Second,
-	})
-	var pprofSrv *http.Server
-	if pprofAddr := strings.TrimSpace(os.Getenv("LLM_GATEWAY_PPROF_LISTEN")); pprofAddr != "" {
-		var enabled bool
-		pprofSrv, enabled = newPprofServer(pprofAddr)
-		if !enabled {
-			slog.Error("LLM_GATEWAY_PPROF_LISTEN must be a loopback address", "listen", pprofAddr)
-			if resourceMonitor != nil {
-				_ = resourceMonitor.Stop()
-			}
-			if persistentLogger != nil {
-				persistentLogger.LogAbnormalExit("config_error", "LLM_GATEWAY_PPROF_LISTEN must be a loopback address: "+pprofAddr)
-				_ = persistentLogger.Close()
-			}
-			os.Exit(2)
-		}
-		go func() {
-			slog.Info("pprof diagnostic server listening", "listen", pprofAddr)
-			if err := pprofSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-				slog.Error("pprof diagnostic server failed", "error", err)
-			}
-		}()
-	}
+	srv := setupHTTPServer(cfg.Listen, finalHandler)
+	pprofSrv := setupPprofServer(resourceMonitor, persistentLogger)
 
 	// ── 启动质量指标采集器 ───────────────────────────────────────────────
-	if dbConn != nil && dbConn.Enabled() {
-		qualityCollectorEnabled := os.Getenv("QUALITY_COLLECTOR_ENABLED")
-		if qualityCollectorEnabled == "" || qualityCollectorEnabled == "true" {
-			slog.Info("启动质量指标采集器")
-			qualityCollector := quality.New(
-				dbConn.Stdlib(),
-				quality.WithMinuteInterval(1*time.Minute),
-				quality.WithHourInterval(1*time.Hour),
-				quality.WithTimeout(30*time.Second),
-			)
-			go func() {
-				if err := qualityCollector.Start(context.Background()); err != nil {
-					slog.Error("质量采集器退出", "error", err)
-				}
-			}()
-		} else {
-			slog.Info("质量指标采集器已禁用", "QUALITY_COLLECTOR_ENABLED", qualityCollectorEnabled)
-		}
-	}
+	startQualityCollector(dbConn)
 
 	// ── 启动质量画像更新器 ───────────────────────────────────────────────
-	if profileUpdater != nil {
-		profileUpdaterEnabled := os.Getenv("PROFILE_UPDATER_ENABLED")
-		if profileUpdaterEnabled == "" || profileUpdaterEnabled == "true" {
-			slog.Info("启动质量画像更新器")
-
-			go func() {
-				if err := profileUpdater.Start(context.Background()); err != nil {
-					slog.Error("质量画像更新器退出", "error", err)
-				}
-			}()
-		} else {
-			slog.Info("质量画像更新器已禁用", "PROFILE_UPDATER_ENABLED", profileUpdaterEnabled)
-		}
-	}
+	startProfileUpdater(profileUpdater)
 
 	slog.Info("CHECKPOINT: HTTP server configured, about to start", "listen", cfg.Listen)
 
@@ -8822,41 +8702,7 @@ func main() {
 	}
 
 	// ── Start mDNS advertiser if enabled ──────────────────────────────────
-	var lanAdvertiser *discovery.LANAdvertiser
-	if cfg.LANAdvertise {
-		// Parse port from cfg.Listen (e.g., ":8781" or "0.0.0.0:8781")
-		listenPort := 8781 // default
-		_, portStr, err := net.SplitHostPort(cfg.Listen)
-		if err == nil {
-			if p, err := strconv.Atoi(portStr); err == nil && p > 0 {
-				listenPort = p
-			}
-		}
-
-		hostname, _ := os.Hostname()
-		if hostname == "" {
-			hostname = "llm-gateway"
-		}
-		// Suffix the port into the instance name: blue-green keeps TWO
-		// gateway processes (:8781/:8782) on one host, and hashicorp/mdns
-		// does no conflict probing — identical instance names would give
-		// one name two SRV records pointing at different ports.
-		instanceName := fmt.Sprintf("%s-%d", hostname, listenPort)
-
-		apis := []string{"openai", "anthropic", "gemini"}
-		lanAdvertiser = discovery.NewLANAdvertiser(
-			instanceName,
-			listenPort,
-			Version(),
-			apis,
-		)
-
-		// Use signal-cancellable context for proper shutdown coordination
-		if err := lanAdvertiser.Start(ctx); err != nil {
-			slog.Error("failed to start mDNS advertiser", "error", err)
-			lanAdvertiser = nil
-		}
-	}
+	lanAdvertiser := setupLANAdvertiser(cfg, ctx)
 
 	// 监听绑定改为主 goroutine 同步完成（原 ListenAndServe 在子 goroutine
 	// 内绑定）：Mock Probe runner（设计 §四"部署时同步启动"）必须在入口
