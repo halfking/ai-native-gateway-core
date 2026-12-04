@@ -105,7 +105,7 @@ footer{margin-top:36px;color:var(--muted);font-size:12px;border-top:1px solid va
 <table>
 <tr><th style="width:120px">环境</th><th>版本落点</th><th>同步腿实战读数</th><th style="width:150px">在役验证</th></tr>
 <tr><td><b>211</b>（蓝绿）</td><td>槽 a 接管 @8781、nginx 切 8781、<code>e3af69c1</code> / seq <b>3414</b></td><td>「admin 密码已与部署凭据一致（零写，未动 users.updated_at）」；<b>零写在役实证</b>：部署后 <code>users.admin.updated_at</code> 仍＝12-04 04:37:32（部署前基线）</td><td>公网版本身份 OK、登录冒烟 6 连无 429、healthz 200</td></tr>
-<tr><td><b>154</b>（无感）</td><td>current → <code>3237-e3af69c1</code></td><td><b>加固腿实战</b>：「远端核对 admin 口令 (env ↔ users.password_hash；已一致 ⇒ 零写)」→ 零写 → 登录验证 HTTP 200（先行的并行车 3236 用的是旧腿「pgcrypto 更新」文案——本次部署完成新旧两代行为的同日在役对照）</td><td>公网 healthz 200、凭据解密冒烟过、/api/system/version git_sha=e3af69c1</td></tr>
+<tr><td><b>154</b>（无感）</td><td>current → <code>3237-e3af69c1</code></td><td><b>加固腿实战</b>：「远端核对 admin 口令 (env ↔ users.password_hash；已一致 ⇒ 零写)」→ 零写 → 登录验证 HTTP 200（<b>订正</b>：原稿写「先行的并行车 3236 用的是旧腿」——实测证伪。3236（02:40）跑的已经是加固腿，部署日志直证；旧腿最后一次无条件写是 01:45 的 3233。新旧两代的分界在 3233 → 3236，见审计档 §8.6 ①）</td><td>公网 healthz 200、凭据解密冒烟过、/api/system/version git_sha=e3af69c1</td></tr>
 <tr><td><b>245</b>（无感）</td><td>current → <code>3239-e3af69c1</code>、活跃 8782</td><td>加固腿零写 ＋ 登录 200</td><td>凭据解密冒烟零失败、loopback healthz 200</td></tr>
 </table>
 <p class="note">部署纪律：211/154/245 各自在发起前检查机器级部署锁与并行车在途部署——211 等并行车三轮部署完全退出、154 与 245 各让行一次给并行 relay；全部 FF 语义、零手工改库、部署引擎自带回滚槽保留（211 旧槽 b 保留供 --rollback）。</p>
@@ -116,8 +116,8 @@ footer{margin-top:36px;color:var(--muted);font-size:12px;border-top:1px solid va
 <tr><td>211 admin 口令未轮换</td><td>口令中段曾在会话输出泄露过一次（L327 轮），距审计时点约 20h 未轮换；改 <code>~/.llm-gateway-211.env</code> 后跑一次部署即由加固后的同步腿自动落地（零写逻辑只在一致时跳过）</td><td><span class="pill bad">owner</span></td></tr>
 <tr><td>211 <code>test-tenant-*</code> 夹具未清</td><td>106 租户 / 95 组织 / 101 用户 / 95 组织钱包 / 101 租户钱包 / 88 用户钱包 / 761 ledger 行（只读盘点，未清理）</td><td><span class="pill warn">owner</span></td></tr>
 <tr><td>maas 三层 pool 生产核对</td><td>重构后写侧打标（subscription_quota/granted/purchased）＋读侧排除法由新源码门钉住；但共用库零计费流量 ⇒ 生产数据级核对仍待真实流量</td><td><span class="pill warn">待流量</span></td></tr>
-<tr><td>库连接串作 psql 首参（凭据进 argv）</td><td>部署脚本系统性形态；本轮同步腿已把「口令」移出 argv，但连接串仍作为 libpq 参数 —— 需统一改 libpq 连接口径（如 <code>PGPASSWORD</code> env 或 connstring 走 stdin）</td><td><span class="pill warn">系统性</span></td></tr>
-<tr><td>211 引擎 <code>dd_pg_super_auth</code> 的 <code>docker exec -e PGPASSWORD=…</code></td><td>同款 argv 形态，涉及两处真机验证过的函数；改动需重新真机验证 ⇒ 未在本轮顺手改</td><td><span class="pill warn">登记</span></td></tr>
+<tr><td>库连接串作 psql 首参（凭据进 argv）</td><td><b>收尾已修（同步腿）</b>：URI 拆成 libpq 环境变量交给子进程，argv 只剩 <code>psql -X -w -v ON_ERROR_STOP=1 -At -f -</code>；门先行（旧脚本 58/26 红 → 改后 84/0，真库腿 RAN）、变异 8/8 红、154/245 真机只读验证过。<b>在役边界</b>：要等下一次 154/245 部署才在同步腿里真跑。其余位置见下一行与审计档 §8.6 ⑤</td><td><span class="pill ok">已修·待在役</span></td></tr>
+<tr><td>211 引擎 <code>docker exec -e PGPASSWORD=&lt;值&gt;</code></td><td>收尾逐处清点：<code>deploy-seamless-docker.sh</code> 里 <b>8 处 / 5 个函数</b>（原稿写「两处」偏少）。候选配方＝<code>PGPASSWORD=… docker exec -e PGPASSWORD …</code>（不带值，从环境取）；改它要更新离线桩并重做 211 真机验证 ⇒ 待 owner</td><td><span class="pill warn">登记</span></td></tr>
 <tr><td><code>balance_precheck_test.go</code> 无库名守卫</td><td>有自清理；同包先例已立（本轮 deduct_three_tier），是否补齐待裁</td><td><span class="pill warn">待裁</span></td></tr>
 <tr><td>登记册门余 1 红</td><td><code>scripts/tools/migration_sha_ledger_gen.py</code> 无调用方（他车道在途脚本），登记不代改</td><td><span class="pill warn">他车道</span></td></tr>
 </table>
@@ -132,6 +132,17 @@ footer{margin-top:36px;color:var(--muted);font-size:12px;border-top:1px solid va
 <tr><td><code>e3af69c19</code></td><td>gofmt 豁免表删陈旧行（门自判）</td><td><code>gofmt_exemptions.tsv</code></td></tr>
 </table>
 <p class="note">另有 2 笔声明/重钉小笔（<code>b39a91e3a</code> L304 归档声明先于归档推送、<code>cb98377df</code> 台账行 sha 重钉）。</p>
+
+<h2>七、收尾补记（2026-12-05 03:1x–03:4x，交接后复核）</h2>
+<div class="card">
+<table>
+<tr><th style="width:170px">项</th><th>实测读数</th></tr>
+<tr><td><b>订正</b>：3236 的新旧腿归因</td><td>原稿「并行车用旧腿部署 3236」被三路证据否定：部署日志 <code>deploy-154-critique-1205.log</code> 第 176–177 行是加固腿文案；树 <code>7cd6de16</code> 含加固腿；共用库 <code>users.admin.updated_at = 01:45:27</code>＝3233 发布目录 mtime（01:45:30）前 3 秒，此后 3236/3237/3238/3239 四次部署都没再动它。</td></tr>
+<tr><td><b>修正</b>：同步腿库连接串不进 argv</td><td>URI → libpq 环境变量（显式映射表 29 项）。门先行当场抓到实现 bug：按「PG+参数名」推会漏 <code>PGDATABASE</code>（例外：dbname→PGDATABASE、application_name→PGAPPNAME），而生产库库名恰好等于用户名 ⇒ 功能上照样连得上，只有显式变量名断言钉得住。读数：旧脚本 58/26 红 → 改后 84/0（真库腿 RAN）；变异 8/8 红；154/245 用脚本里同一个函数只读连接各 EXIT=0。</td></tr>
+<tr><td><b>复核</b>：三端在役（03:15 只读）</td><td>211＝<code>3414-e3af69c1</code>、154＝<code>3237-e3af69c1</code>、245＝<code>3239-e3af69c1</code>，healthz 全 200。211 admin 行 <code>updated_at</code> 仍 12-04 04:37:32（未轮换）；夹具残留 106 / 95 / 101 / 101 / 95 / 88 / 761 原样未清。</td></tr>
+<tr><td><b>仍待流量</b>：三层 pool 生产核对</td><td>共用库 consume/request 行仍只有 11-26 的 2 行（均 <code>granted</code>），12-04 起零新增 ⇒ 重构后的写侧打标仍无生产数据可核。</td></tr>
+</table>
+</div>
 
 <footer>L344 轮审计与部署总结 · 由 L328 轮批判式审计任务生成 · 证据链见 AGENTS.md L344 块与 docs/three-tier-wallet-deploy-audit-2026-12-04.md §八 · 本页零外部依赖（无 CDN/字体外链）</footer>
 </div>
