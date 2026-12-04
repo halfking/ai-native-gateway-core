@@ -105,9 +105,15 @@ func (b *DurableStreamBinding) Start() {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				if ctx.Err() != nil {
+					return
+				}
 				renewCtx, renewCancel := context.WithTimeout(ctx, 5*time.Second)
 				err := b.store.RenewLease(renewCtx, b.task.ID, b.task.LeaseOwner, b.task.FencingToken, time.Now().Add(b.lease))
 				renewCancel()
+				if ctx.Err() != nil {
+					return
+				}
 				if err != nil {
 					// Fence lost or DB unavailable: stop renewing. Post-content
 					// tasks are unclaimable (commit_state gate) and the safety
