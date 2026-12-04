@@ -109,7 +109,7 @@ Week 3:      ░░░░░░░░░░░░░░░░░░░░   0% �
      - 时间序列图表
 
 2. [ ] 配置 Prometheus 告警规则 YAML
-  - 目标文件: `prometheus/rules/window-quota-alerts.yml`
+  - 目标文件: `deploy/prometheus/rules/window-quota-alerts.yml`
    - 内容:
      - usage_ratio > 0.8 (80%) 触发 warning
      - usage_ratio > 0.9 (90%) 触发 critical
@@ -233,7 +233,7 @@ Week 3:      ░░░░░░░░░░░░░░░░░░░░   0% �
 ### 待交付
 ⏳ **Week 1 Day 3**:
 - `grafana/dashboards/window-quota.json`
-- `prometheus/rules/window-quota-alerts.yml`
+- `deploy/prometheus/rules/window-quota-alerts.yml`
 - 告警测试验证文档
 
 ⏳ **Week 2**:

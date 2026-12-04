@@ -3661,6 +3661,12 @@ chmod 600 "$ENV_FILE"
 
 GW_ENV=(
   -e "LLM_GATEWAY_STORAGE_MODE=full"
+  # ★ 2026-12-05（敏感值治理轮）：把**宿主机** env 文件路径注入容器。
+  # ★ 容器形态下网关进程**看不到**宿主机的 env 文件（没挂载、uid 也不是 root）
+  # ⇒ 管理台无法告诉运维「这个值配在哪个文件里」⇒ 靠这条**纯路径**提示补上。
+  # ★ 只含路径、不含任何值 ⇒ 出现在容器 env / `docker inspect` 里是安全的。
+  # ★ systemd 宿主形态（245/154）不需要它：进程自己能读 unit 的 EnvironmentFile。
+  -e "LLM_GATEWAY_ENV_FILE_PATH=${ENV_FILE}"
   -e "LLM_GATEWAY_DATABASE_URL=${DB_URL}"
   # ★ 2026-11-23（211 生产告警修复）：full_storage 段的两个入口此前没有注入
   # ⇒ config.StorageConfig.Full 恒为 nil ⇒ Validate() 报

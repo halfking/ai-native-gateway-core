@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"sort"
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/settings"
@@ -20,10 +21,10 @@ type SystemConfigUnifiedResponse struct {
 
 // TimezoneConfig represents timezone configuration.
 type TimezoneConfig struct {
-	Current string                       `json:"current"`
-	Source  string                       `json:"source"`
-	Choices []TimezoneChoice             `json:"choices"`
-	Offset  string                       `json:"offset"`
+	Current string           `json:"current"`
+	Source  string           `json:"source"`
+	Choices []TimezoneChoice `json:"choices"`
+	Offset  string           `json:"offset"`
 }
 
 // TimezoneChoice represents a timezone option.
@@ -36,6 +37,17 @@ type TimezoneChoice struct {
 type EnvVarsSection struct {
 	Categories map[string][]EnvVarDisplay `json:"categories"`
 	Total      int                        `json:"total"`
+	// Sensitive 是**敏感环境变量的动作清单**（2026-12-05 敏感值治理轮）。
+	//
+	// ★ 为什么单独一份而不是把敏感项混在 categories 里：
+	// ★ categories 是「按主题分的全量视图」（含非敏感项）；
+	// ★ 而敏感项需要**一套专属动作**（查看明文 / 直改原文件）⇒ 单独成段，
+	// ★ 让管理台能给它们挂按钮，而不用给每个分类都挂一遍。
+	//
+	// ★ 与 categories 不重复：已在 categories 里出现过的键不重复列入。
+	Sensitive []EnvVarDisplay `json:"sensitive"`
+	// EnvSource 是**本部署形态**的整体落点信息（容器/宿主、托管方、能不能直改）。
+	EnvSource *EnvSourceInfo `json:"env_source"`
 }
 
 // EnvVarDisplay represents a single environment variable for display.
@@ -44,6 +56,10 @@ type EnvVarDisplay struct {
 	Value       string `json:"value"`
 	Description string `json:"description"`
 	Sensitive   bool   `json:"sensitive"`
+	// Set 表示该变量在**本进程环境里真的被设置过**（区别于「有默认值」）。
+	Set bool `json:"set"`
+	// Source 是该变量的**真实配置落点**（文件路径 + 行号 + 托管方 + 可否直改）。
+	Source *EnvSourceInfo `json:"source,omitempty"`
 }
 
 // AuthConfigSection represents authentication configuration section.
@@ -56,6 +72,10 @@ type AuthConfigSection struct {
 // registerSystemConfigUnifiedRoutes installs the unified system config endpoint.
 func (h *Handler) registerSystemConfigUnifiedRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/admin/system-config-unified", h.superAdmin(h.handleSystemConfigUnified))
+	// ★ 敏感 env 的两个动作端点（2026-12-05 敏感值治理轮）：
+	// ★ reveal = 看明文（super-only ＋ 审计 ＋ no-store）；
+	// ★ write  = 改原环境文件（两段式 confirm_token ＋ 原子写 ＋ 先备份）。
+	h.registerSystemConfigEnvRoutes(mux)
 }
 
 // handleSystemConfigUnified returns the unified system configuration view.
@@ -162,6 +182,10 @@ func commonTimezoneChoices() []TimezoneChoice {
 func (h *Handler) getEnvVarsSection() EnvVarsSection {
 	categories := make(map[string][]EnvVarDisplay)
 
+	// ★ 一次性探测本部署的 env 落点（真实文件 + 行号 + 托管方 + 可否直改）。
+	// ★ 逐键再探测一次会把同一份文件读 N 次 ⇒ 这里只探一次，逐键只查索引。
+	resolver := envSourceResolverFactory()
+
 	// Database
 	categories["database"] = []EnvVarDisplay{
 		{
@@ -169,6 +193,8 @@ func (h *Handler) getEnvVarsSection() EnvVarsSection {
 			Value:       maskSensitive(os.Getenv("LLM_GATEWAY_DATABASE_URL")),
 			Description: "数据库连接URL",
 			Sensitive:   true,
+			Set:         envIsSet("LLM_GATEWAY_DATABASE_URL"),
+			Source:      envSourcePtr(resolver, "LLM_GATEWAY_DATABASE_URL"),
 		},
 	}
 
@@ -179,12 +205,16 @@ func (h *Handler) getEnvVarsSection() EnvVarsSection {
 			Value:       getEnvOrDefault("LLM_GATEWAY_REDIS_ADDR", "localhost:6379"),
 			Description: "Redis地址",
 			Sensitive:   false,
+			Set:         envIsSet("LLM_GATEWAY_REDIS_ADDR"),
+			Source:      envSourcePtr(resolver, "LLM_GATEWAY_REDIS_ADDR"),
 		},
 		{
 			Key:         "LLM_GATEWAY_REDIS_PASSWORD",
 			Value:       maskSensitive(os.Getenv("LLM_GATEWAY_REDIS_PASSWORD")),
 			Description: "Redis密码",
 			Sensitive:   true,
+			Set:         envIsSet("LLM_GATEWAY_REDIS_PASSWORD"),
+			Source:      envSourcePtr(resolver, "LLM_GATEWAY_REDIS_PASSWORD"),
 		},
 	}
 
@@ -195,12 +225,16 @@ func (h *Handler) getEnvVarsSection() EnvVarsSection {
 			Value:       getEnvOrDefault("LLM_GATEWAY_ATTACHMENT_DIR", "(未设置)"),
 			Description: "附件存储目录",
 			Sensitive:   false,
+			Set:         envIsSet("LLM_GATEWAY_ATTACHMENT_DIR"),
+			Source:      envSourcePtr(resolver, "LLM_GATEWAY_ATTACHMENT_DIR"),
 		},
 		{
 			Key:         "LLM_GATEWAY_CACHE_DIR",
 			Value:       getEnvOrDefault("LLM_GATEWAY_CACHE_DIR", "(未设置)"),
 			Description: "缓存目录",
 			Sensitive:   false,
+			Set:         envIsSet("LLM_GATEWAY_CACHE_DIR"),
+			Source:      envSourcePtr(resolver, "LLM_GATEWAY_CACHE_DIR"),
 		},
 	}
 
@@ -225,12 +259,16 @@ func (h *Handler) getEnvVarsSection() EnvVarsSection {
 			Value:       getEnvOrDefault("LLM_GATEWAY_LISTEN", ":8781"),
 			Description: "HTTP 监听地址（形如 :8781）",
 			Sensitive:   false,
+			Set:         envIsSet("LLM_GATEWAY_LISTEN"),
+			Source:      envSourcePtr(resolver, "LLM_GATEWAY_LISTEN"),
 		},
 		{
 			Key:         "LLM_GATEWAY_ENV",
 			Value:       getEnvOrDefault("LLM_GATEWAY_ENV", "production"),
 			Description: "运行环境",
 			Sensitive:   false,
+			Set:         envIsSet("LLM_GATEWAY_ENV"),
+			Source:      envSourcePtr(resolver, "LLM_GATEWAY_ENV"),
 		},
 	}
 
@@ -242,6 +280,8 @@ func (h *Handler) getEnvVarsSection() EnvVarsSection {
 			Value:       authMode,
 			Description: "认证模式",
 			Sensitive:   false,
+			Set:         envIsSet("LLM_GATEWAY_AUTH_MODE"),
+			Source:      envSourcePtr(resolver, "LLM_GATEWAY_AUTH_MODE"),
 		},
 	}
 
@@ -250,10 +290,80 @@ func (h *Handler) getEnvVarsSection() EnvVarsSection {
 		total += len(vars)
 	}
 
+	envSource := resolver.sourceFor("")
+	envSource.Deployment = string(resolver.shape)
+
 	return EnvVarsSection{
 		Categories: categories,
 		Total:      total,
+		Sensitive:  sensitiveEnvDisplays(resolver, categories),
+		EnvSource:  &envSource,
 	}
+}
+
+// envIsSet 判定环境变量是否真的被设置过（区别于「有默认值」）。
+func envIsSet(key string) bool {
+	_, ok := os.LookupEnv(key)
+	return ok
+}
+
+// envSourcePtr 取某个 KEY 的落点信息（指针形态，便于 JSON 里省略空值）。
+func envSourcePtr(resolver *envSourceResolver, key string) *EnvSourceInfo {
+	if resolver == nil {
+		return nil
+	}
+	info := resolver.sourceFor(key)
+	return &info
+}
+
+// sensitiveEnvDisplays 列出**本部署实际配置过**的敏感环境变量。
+//
+// ★ 入选口径（三条同时成立）：
+//
+//	① 登记册（knownEnvVarsEnhanced）把它标成 sensitive；
+//	② 它在**本进程环境里被设置过**，或**出现在本部署的 env 文件里**；
+//	③ 它**没有**在 categories 里出现过（避免同一个键显示两遍）。
+//
+// ★ 第②条很重要：登记册里有几十个敏感键，但绝大多数**这台机器根本没配**
+// ★ （例如只在某个供应商集成里用到的键）⇒ 全列出来只是噪音。
+func sensitiveEnvDisplays(resolver *envSourceResolver, categories map[string][]EnvVarDisplay) []EnvVarDisplay {
+	listed := map[string]bool{}
+	for _, vars := range categories {
+		for _, v := range vars {
+			listed[v.Key] = true
+		}
+	}
+	out := []EnvVarDisplay{}
+	for key, meta := range knownEnvVarsEnhanced() {
+		if !meta.Sensitive || listed[key] {
+			continue
+		}
+		_, set := os.LookupEnv(key)
+		inRuntime := false
+		inSSOT := false
+		if resolver != nil {
+			if n, ok := resolver.runtimeIndex[key]; ok && n > 0 {
+				inRuntime = true
+			}
+			if n, ok := resolver.ssotIndex[key]; ok && n > 0 {
+				inSSOT = true
+			}
+		}
+		if !set && !inRuntime && !inSSOT {
+			continue
+		}
+		out = append(out, EnvVarDisplay{
+			Key:         key,
+			Value:       maskSensitive(os.Getenv(key)),
+			Description: meta.Description,
+			Sensitive:   true,
+			Set:         set,
+			Source:      envSourcePtr(resolver, key),
+		})
+	}
+	// 稳定排序：map 迭代顺序随机 ⇒ 不排序会让页面每次刷新顺序都变。
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out
 }
 
 // getAuthConfigSection retrieves authentication configuration.

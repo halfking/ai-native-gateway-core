@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>批判式复审轮图表总结（2026-12-05）</title>
+<style>
+  body{font-family:-apple-system,"PingFang SC",sans-serif;max-width:1080px;margin:24px auto;padding:0 16px;color:#1a1a2e;line-height:1.6}
+  h1{border-bottom:3px solid #4361ee;padding-bottom:8px}
+  h2{margin-top:32px;color:#3a0ca3}
+  .meta{color:#666;font-size:.9em}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:.92em}
+  th{background:#4361ee;color:#fff;padding:8px 10px;text-align:left}
+  td{border:1px solid #ddd;padding:7px 10px}
+  tr:nth-child(even){background:#f6f8ff}
+  .pill{display:inline-block;padding:2px 10px;border-radius:12px;font-size:.85em;font-weight:600}
+  .p1{background:#ffe0e0;color:#c1121f}
+  .p3{background:#fff3cd;color:#8a6d00}
+  .done{background:#d8f3dc;color:#1b4332}
+  .bar{display:inline-block;height:18px;background:#4361ee;border-radius:3px;vertical-align:middle}
+  .bar.red{background:#e5383b}
+  .bar.green{background:#2a9d8f}
+  .legend{font-size:.85em;color:#555;margin:6px 0}
+  code{background:#f0f2f8;padding:1px 5px;border-radius:3px;font-size:.9em}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  .card{border:1px solid #e0e4ef;border-radius:8px;padding:14px;background:#fbfcff}
+  .kpi{font-size:1.7em;font-weight:700;color:#4361ee}
+  .kl{font-size:.85em;color:#666}
+</style>
+</head>
+<body>
+<h1>批判式复审轮 · 图表总结</h1>
+<p class="meta">基线：origin/main <code>0cca8e907</code>（2026-12-05 01:14）→ 本轮合入 <code>2ad1b0fe8</code>（merge <code>ccc58b241</code>）｜执行：独立审计车道（上轮 §12 附录的同一车道）｜审计档：<code>docs/12小时内修订审计-2026-12-04-0705.md</code> §13</p>
+
+<h2>① 结论 / 根因</h2>
+<table>
+<tr><th>项</th><th>级别</th><th>结论</th><th>根因</th></tr>
+<tr><td><b>N1 窗口配额指标</b></td><td><span class="pill p1">P1 假接线</span></td><td><b>L332 轮的「接线」是假接线</b>，本轮根修</td><td>cron 的 <code>lister.(WindowQuotaConfigLister)</code> 类型断言依赖 TenantLister 顺带实现该方法，但生产传入的 <code>*DatabaseConfigLoader</code> 没有 <code>ListTenantWindowConfigs</code> ⇒ 断言在生产<b>恒失败、静默跳过</b>，<code>billing_window_quota_*</code> 指标依旧恒 0；且原 <code>DBWindowQuotaConfigLister</code> 按<b>数组形状</b>解析 SQL，与生产读面 <code>ParseWindowQuotas</code> 的<b>对象形状</b>自相矛盾（形状幻觉），全仓零构造方。未被拦住的原因：mock 缺方法 ⇒ 测试也进不了窗口分支，双态皆盲。</td></tr>
+<tr><td><b>N2 settings 并发首写</b></td><td><span class="pill p3">P3</span></td><td>已修（原子 UPSERT）</td><td><code>StoreDB.Set</code> 通用路径 UPDATE→INSERT 两步非原子；并发首次写同一 key 双双 ErrNoRows 再双双 INSERT，第二个撞 <code>settings_kv_key_unique</code> 500 一次。</td></tr>
+<tr><td><b>N4 gofmt</b></td><td><span class="pill p3">P3</span></td><td>已修 + 删豁免行</td><td><code>executor_dispatch.go</code> 两处缺空格（上轮 0bd3ac2b9 引入）；另发现 <code>storage/litecatalog/resolver_test.go</code> 不在豁免表 ⇒ 豁免门 C1 红（上游 6d4002b8e 溜入）。</td></tr>
+<tr><td><b>§4.4 worker.started</b></td><td><span class="pill p3">P3</span></td><td>已修（sync.Once）</td><td>普通 bool「检查-置位」并发 Start 可起双循环。</td></tr>
+<tr><td><b>N3 重试预算语义</b></td><td><span class="pill p3">P3</span></td><td>注释口径订正；硬截止留 owner</td><td>40s TotalTimeout 只约束退避等待，不约束在飞执行（ExecParams 无 Ctx 字段）；给在飞执行设硬截止会掐慢上游长流，属语义变更。</td></tr>
+<tr><td><b>P0/P1（上轮主档）</b></td><td><span class="pill done">已修</span></td><td>复算存续且增强</td><td><code>lookupChargedRequest</code> 已收敛单实现；FOR UPDATE 锁行复核仍在。</td></tr>
+</table>
+
+<h2>② 改动构成（13 文件，+416 / −160）</h2>
+<div class="grid">
+<div class="card"><b>按类别</b><br><br>
+<span class="bar green" style="width:200px"></span> 缺陷修复（N1 根修 5 文件 / N2 / §4.4 / N4）<br>
+<span class="bar" style="width:60px"></span> 测试门（接线门 1 + UPSERT 钉测 1 + Start 钉测 1）<br>
+<span class="bar" style="width:40px"></span> 生成物重钉（op-class-registry 3 行 / 豁免表删 2 行）<br>
+<span class="bar" style="width:50px"></span> 文档（审计档 §13 + 本 HTML）</div>
+<div class="card"><b>触改包门禁读数</b><br><br>
+<div class="kpi">9 / 9</div><div class="kl">build · vet · billing 10.0s · settings 1.6s · admin 132s · executors 29.7s · lineanchorguard 57.6s · gofmt 豁免门 · ursmcheck 红门集合=基线（零新增红）全部通过</div></div>
+</div>
+
+<h2>③ 变异自证（红绿双向）</h2>
+<table>
+<tr><th>变异</th><th>判据</th><th>结果</th></tr>
+<tr><td>M1：删 <code>Loader.ListTenantWindowConfigs</code></td><td>编译期断言必须拦下</td><td><span class="pill p1">编译红 ✔</span> → 恢复绿 ✔</td></tr>
+<tr><td>M2：撤 cron 接线分支</td><td>接线门必须红（reader 零查询）</td><td><span class="pill p1">测试红 ✔</span> → 恢复绿 ✔</td></tr>
+<tr><td>N2：Set 退回两步形态</td><td>UPSERT 钉测双红</td><td><span class="pill p1">双红 ✔</span> → 恢复双绿 ✔</td></tr>
+</table>
+
+<h2>④ 部署面与遗留风险</h2>
+<div class="grid">
+<div class="card"><b>发布 delta（低风险）</b><br><br>
+· 三台现跑 211 <code>8d72b4f4</code>/154 <code>f180d6ff</code>/245 <code>c0a2702c</code> 均为 origin/main 祖先 ⇒ 全线可 ff；<br>
+· 迁移面<b>零增量</b>（startup 迁移清单 diff 空）；<br>
+· 行为面变化 3 处：窗口指标从恒 0 变真实读数、settings 并发首写不再偶发 500、worker 双循环消除；无 schema / 路由 / 删除面变化。</div>
+<div class="card"><b>遗留（登记待 owner / 后续轮）</b><br><br>
+· <b>P2</b> revert 覆盖人工并发改动（§4.2，主档已登）——语义变更需裁决；<br>
+· <b>P2</b> N1 配套：tenant_id 作 Prometheus label 的<b>基数上限</b>未配（租户量大时序库压力），接线后建议配白名单/上限；<br>
+· <b>P3</b> N3 在飞执行硬截止（需 owner 拍板语义）；<br>
+· <b>P3</b> 154/245 与 211 版本差 12 笔，本轮发布收齐。</div>
+</div>
+
+<p class="meta" style="margin-top:28px;border-top:1px solid #ddd;padding-top:10px">验证命令：<code>go build ./...</code> / <code>go test ./maas/billing/ ./settings/ ./admin/ -count=1</code> / <code>go test ./scripts/ursmcheck/ -run TestGofmtExemption|TestW4OpRegistry</code> ｜ 终态：主仓+cursor 三方一致（origin=github=本地）</p>
+</body>
+</html>
