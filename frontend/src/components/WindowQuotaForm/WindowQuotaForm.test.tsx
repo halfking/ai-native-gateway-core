@@ -67,7 +67,8 @@ describe('WindowQuotaForm', () => {
       );
 
       expect(screen.getByText('windowQuota.title')).toBeInTheDocument();
-      expect(screen.getByDisplayValue(mockTenantId)).toBeInTheDocument();
+      // 组件把 tenantId 作为只读 div 展示（非 input），按文本断言
+      expect(screen.getByText(mockTenantId)).toBeInTheDocument();
     });
 
     it('应该显示所有初始配额', () => {
@@ -114,8 +115,9 @@ describe('WindowQuotaForm', () => {
       const addButton = screen.getByText('windowQuota.addQuota');
       await user.click(addButton);
 
-      // 添加后应该有表单元素出现
-      expect(screen.getByDisplayValue('five_hour')).toBeInTheDocument();
+      // 添加后应该有表单元素出现；select 的 displayValue 匹配的是选中 option
+      // 的文本（非 value），测试 mock t 为恒等 ⇒ 文本即 windowQuota.fiveHour
+      expect(screen.getByDisplayValue('windowQuota.fiveHour')).toBeInTheDocument();
     });
 
     it('应该能删除配额', async () => {
@@ -144,11 +146,13 @@ describe('WindowQuotaForm', () => {
  />
       );
 
-      const windowSelects = screen.getAllByDisplayValue('five_hour');
+      // RTL 对 select 的 displayValue 匹配选中 option 的文本（非 value）：
+      // mock t 恒等 ⇒ 文本即 windowQuota.fiveHour / windowQuota.weekly
+      const windowSelects = screen.getAllByDisplayValue('windowQuota.fiveHour');
       await user.selectOptions(windowSelects[0], 'weekly');
 
       // 验证选择已更改
-      const weeklyOptions = screen.getAllByDisplayValue('weekly');
+      const weeklyOptions = screen.getAllByDisplayValue('windowQuota.weekly');
       expect(weeklyOptions.length).toBeGreaterThan(0);
     });
 
@@ -171,13 +175,10 @@ describe('WindowQuotaForm', () => {
 
   describe('表单验证', () => {
     it('应该验证配额限额 > 0', async () => {
-      const mockGetFn = vi.fn().mockResolvedValue(mockInitialData);
-      (axios.get as any).mockImplementation(mockGetFn);
-
       const user = userEvent.setup();
       const mockOnError = vi.fn();
 
-      render(
+      const { container } = render(
  <WindowQuotaForm
    tenantId={mockTenantId}
    initialData={{
@@ -194,11 +195,16 @@ describe('WindowQuotaForm', () => {
         />
       );
 
-      const saveButton = screen.getByText('common.save');
-      await user.click(saveButton);
+      // jsdom 24 已实现原生约束校验：input min="1" + value 0 ⇒ rangeUnderflow，
+      // 点击提交会被浏览器级拦截（submit 事件不派发，handleSubmit 不执行），
+      // 组件自己的 JS 校验层收不到。绕过方式＝直接对 form 派发 submit 事件。
+      fireEvent.submit(container.querySelector('form')!);
 
-      // 由于验证失败，不应该调用 API
-      expect(mockOnError).toHaveBeenCalled();
+      // 由于验证失败，不应该调用 API，而应回调 onError 且消息指明限额问题
+      await waitFor(() => expect(mockOnError).toHaveBeenCalled());
+      expect(mockOnError).toHaveBeenCalledWith(
+        expect.stringContaining('Limit must be greater than 0')
+      );
     });
 
     it('应该验证超额策略有效性', async () => {
