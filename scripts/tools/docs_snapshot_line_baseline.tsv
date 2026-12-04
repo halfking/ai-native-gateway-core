@@ -4,17 +4,32 @@
 # ★ 生成方式：★ python3 scripts/tools/docs_snapshot_line_probe.py 0 <明细路径> ★
 # ★ 本清单是**活豁免**：★ 每一条都必须**仍然越界** ⇒ ★ 修好了就得删 ★
 # ★ ★★ L257 轮：★ 删掉 3 条**重复登记**（★ 门当场抓到的 ★）★★
-# ★   ★ 原 61 行里有 3 行是**同一处真错被登记了两次** ⇒ ★ 去重后 **58 条** ★
-# ★   ★ 与实测逐条对拍：**58 == 58、零差异** ★
+# ★★★ 2026-12-02 增补（9 条）：上游 0ca6973e0「实施文档整合与归档方案-阶段1」把 110 份审计文档
+# ★ 原本按旧路径登记的真错在**新路径**下重新显形 ⇒ 按活豁免纪律补登（§ 每条仍须逐条越界）。
+# ★ 2026-12-04 L330 轮更新（★ 合入上游 L327/L328/L329 台账块 ＋ 并行车道 39 笔后重跑 ★）：★
+# ★   探针实测 **64 条**唯一真错（★ oob_start 42 ＋ oob_end 13 ＋ pre 9 ★）⇒ ★ 与实测逐条对拍：**64 == 64、零差异** ★
+# ★   −6 条：★ 上游把三份新文档的 snapshot_sha 改按【【该文档最后一次被改的那笔提交】】登记（★ 而非 blob hash ★）
+# ★     ⇒ ★ 它们的快照树口径随之改变 ⇒ ★ 6 条 pre/oob 类真错**不再越界** ⇒ ★ 按活豁免纪律删除 ★
+
 docs/03-design/01-architecture/domains/DOMAIN_REGISTRY.md	cmd/gateway/logging_init.go	127	0	oob_start	ee2bd188b9b2301d81930a0e69f3450de215bb10
 docs/03-design/02-feature-design/simple-mode-v2-magpie-comparison.md	sql/objects/tables/provider_catalog.sql	1	40	oob_end	a9bc2380b33c734455eeba0f4e6f4a5a101d1b9a
 docs/06-deployment/04-runbooks/runbooks/2026-10-04-ursm-write-amplification-measurement.md	domains/hooks/observability/telemetry/client.go	2792	2796	oob_end	cfd273243d191a0a237d43aa14d550a29bad8541
 docs/06-deployment/04-runbooks/runbooks/2026-10-04-ursm-write-amplification-measurement.md	domains/hooks/observability/telemetry/client.go	3118	3127	oob_start	cfd273243d191a0a237d43aa14d550a29bad8541
 docs/12小时内修订审计-20260925-2215.md	autoroute/scoring.go	495	0	oob_start	d3012408d91fd0014a12aa960e3330ba1d6db204
 docs/12小时内修订审计-20260928-1030.md	bg/metrics.go	390	411	oob_end	1e5cf26658a160981a0371876a621a440ad99e16
+docs/96小时内修订审计-20261007-1350.md	.audit148/run.sh	54	0	pre	6ebafbda432855552a23806af68fd755d3cf1fcc
 docs/UI规范/17-网关移动前端Hyper应用.md	internal/jsoncol/jsoncol.go	57	79	oob_end	a3fa241f44ddec96aa2835dc3097c90d1b834b5a
 docs/archive/process/changelogs/2026-07/2026-07-18-probe-direct-timeout-fix.md	bg/active_probe_worker_test.go	489	528	oob_end	55a6e6c059953631516edffee07756f3367c4df0
 docs/archive/process/session-optimization-v2/60-业务核实报告-20260813.md	domains/hooks/goal/store.go	197	0	oob_start	55a6e6c059953631516edffee07756f3367c4df0
+docs/audit-archives/2026-10/12小时内修订审计-2026-10-24-0344.md	scripts/mut-nginx-realip-patch.sh	185	0	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2
+docs/audit-archives/2026-10/12小时内修订审计-20261003-0015.md	deploy-local.sh	956	995	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2
+docs/audit-archives/2026-10/12小时内修订审计-20261003-0131.md	deploy-local.sh	956	995	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2
+docs/audit-archives/2026-10/12小时内修订审计-20261005-0034.md	cmd/tools/validate_sessions_v2/loader.go	551	0	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2
+docs/audit-archives/2026-10/12小时内修订审计-20261005-0400.md	cmd/tools/validate_sessions_v2/loader.go	551	0	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2
+docs/audit-archives/2026-10/12小时内修订审计-20261027-0709.md	AGENTS.md	1981	0	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2
+docs/audit-archives/2026-11/12小时内修订审计-2026-11-10-0658.md	AGENTS.md	1097	0	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2
+docs/audit-archives/2026-11/12小时内修订审计-2026-11-11-0707.md	AGENTS.md	1097	0	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2
+docs/audit-archives/2026-11/12小时内修订审计-2026-11-23-0707.md	web/src/composables/usePagination.ts	28	58	oob_end	0ca6973e0c884f4af11d657451663f2ac99aebf2
 docs/audit/2026-09-17-r37-sql-focused-audit-round.md	credentialhealth/checker.go	636	677	oob_end	d83b56a8ec2421c98d0acc5d6034ab345a498ddf
 docs/audit/2026-09-20-r48-48h-audit-round.md	bg/partition_manager_test.go	362	407	oob_end	bdc533e55f1393998e26c8fb4d82b8287f4b2616
 docs/audit/2026-09-23-r59-s8-auto-proxy-pool-ux-hygiene-findings.md	deploy-local.sh	321	322	oob_start	11bf80f0a7ee200210cdf4710d513cf40dda4a0e
@@ -28,14 +43,15 @@ docs/audit/2026-09-30-session-request-data-re-audit.md	db/request_logs_view_sche
 docs/audit/2026-09-30-session-request-data-re-audit.md	db/request_logs_view_schema.go	935	0	oob_start	8531596a622ab916950425778b7ca4f9ef94d3ad
 docs/audit/2026-09-30-session-request-data-re-audit.md	domains/hooks/observability/telemetry/client.go	3027	0	oob_start	8531596a622ab916950425778b7ca4f9ef94d3ad
 docs/audit/2026-10-20-request-logs-session-turns-复核轮.md	domains/hooks/observability/telemetry/client.go	3119	0	oob_start	5c07920a17edfeea8496aae1c7f7fabe8be75fc4
+docs/audit/2026-10-20-三项目会话治理-审计与执行方案.md	.audit148/run.sh	54	0	pre	fae90d7608e9331cbe629b47611e22f68407faf0
 docs/audit/2026-10-21-R72f-本地部署形态判定与二进制平台耦合.md	deploy-local.sh	1664	1669	oob_start	c98925e5e6ab04f2bb746a1390567860d6535cc2
 docs/audit/2026-10-21-R72f-本地部署形态判定与二进制平台耦合.md	deploy-local.sh	270	275	oob_start	c98925e5e6ab04f2bb746a1390567860d6535cc2
 docs/audit/2026-10-21-R72f-本地部署形态判定与二进制平台耦合.md	deploy-local.sh	981	0	oob_start	c98925e5e6ab04f2bb746a1390567860d6535cc2
 docs/audit/2026-10-21-R88-永久SKIP判别轴与形态库零损伤.md	admin/user_profile_detail_degrade_test.go	179	0	pre	ddf777d68b5d7eb227fd5b16dfb3733de68d8cd7
 docs/audit/2026-10-21-R89-切事实源是两件事与归属更正.md	admin/user_profile_detail_degrade_test.go	179	0	pre	966155a55c7f0c3f4e9973d9affb955ce3bd976f
-docs/audit/2026-10-24-magpie-v0.1.1367-改造落地审计.md	AGENTS.md	4227	0	oob_start	db4a1daa82b29404dba10b63cdfef1b940ae5e4a
-docs/audit/2026-10-24-magpie-v0.1.1367-改造落地审计.md	cmd/gateway/main_pipeline.go	7716	7721	oob_start	db4a1daa82b29404dba10b63cdfef1b940ae5e4a
-docs/audit/2026-10-24-magpie-v0.1.1367-改造落地审计.md	cmd/gateway/main_pipeline.go	7727	7734	oob_start	db4a1daa82b29404dba10b63cdfef1b940ae5e4a
+docs/audit/2026-10-24-magpie-v0.1.1367-改造落地审计.md	AGENTS.md	4227	0	oob_start	dbcd2cf61da9e98bf281abb7cb59dff2ecd8b3dd
+docs/audit/2026-10-24-magpie-v0.1.1367-改造落地审计.md	cmd/gateway/main_pipeline.go	7716	7721	oob_start	dbcd2cf61da9e98bf281abb7cb59dff2ecd8b3dd
+docs/audit/2026-10-24-magpie-v0.1.1367-改造落地审计.md	cmd/gateway/main_pipeline.go	7727	7734	oob_start	dbcd2cf61da9e98bf281abb7cb59dff2ecd8b3dd
 docs/audit/2026-10-27-死键清零轮.md	web/src/locales/zh-TW/routing.ts	471	0	oob_start	7d75950104782e4162dd2730fc07520c522d7d34
 docs/audit/2026-11-07-凭据探测时间点规划与恢复及时性轮.md	deploy-local.sh	347	0	oob_start	2c644be7c4d583e960e7836d95e42568b9d5054d
 docs/audit/deploy-local-cgo-arm64-image-resolution-2026-09-10.md	deploy-local.sh	609	0	oob_start	54806463fee067b54023bb1f3115a8bce52c1de9
@@ -59,16 +75,3 @@ docs/全面审计v3/2026-10-01/172-R89CH-F4闭环-NULL不等于0-自检key静默
 docs/全面审计v3/2026-10-01/74-R88G-cc-gateway与9router跨项目借鉴.md	README.md	1290	1296	oob_start	783781d447f26a21bd3a7a148daa6f46a39947f9
 docs/全面审计v3/README.md	ARCHITECTURE.md	120	0	pre	ebe22a9d9481b7caa94e0f270f94c149b469ae31
 docs/全面审计v3/README.md	README.md	1290	1296	oob_start	ebe22a9d9481b7caa94e0f270f94c149b469ae31
-# ★★★ 2026-12-02 增补（9 条）：上游 0ca6973e0「实施文档整合与归档方案-阶段1」把 110 份审计文档
-# ★ R100 平移进 docs/audit-archives/{2026-10,2026-11} ⇒ 引用锚点（快照树）跟着文档走，
-# ★ 原本按旧路径登记的真错在**新路径**下重新显形 ⇒ 按活豁免纪律补登（§ 每条仍须逐条越界）。
-# ★ snapshot_sha=0ca6973e0c884f4af11d657451663f2ac99aebf2（R100 平移、内容零字节变更 ⇒ 文档自身快照即该笔）。
-docs/audit-archives/2026-11/12小时内修订审计-2026-11-23-0707.md	web/src/composables/usePagination.ts	28	58	oob_end	0ca6973e0c884f4af11d657451663f2ac99aebf2
-docs/audit-archives/2026-10/12小时内修订审计-2026-10-24-0344.md	scripts/mut-nginx-realip-patch.sh	185	0	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2
-docs/audit-archives/2026-10/12小时内修订审计-20261003-0015.md	deploy-local.sh	956	995	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2
-docs/audit-archives/2026-10/12小时内修订审计-20261003-0131.md	deploy-local.sh	956	995	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2
-docs/audit-archives/2026-10/12小时内修订审计-20261005-0034.md	cmd/tools/validate_sessions_v2/loader.go	551	0	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2
-docs/audit-archives/2026-10/12小时内修订审计-20261005-0400.md	cmd/tools/validate_sessions_v2/loader.go	551	0	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2
-docs/audit-archives/2026-10/12小时内修订审计-20261027-0709.md	AGENTS.md	1981	0	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2
-docs/audit-archives/2026-11/12小时内修订审计-2026-11-10-0658.md	AGENTS.md	1097	0	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2
-docs/audit-archives/2026-11/12小时内修订审计-2026-11-11-0707.md	AGENTS.md	1097	0	oob_start	0ca6973e0c884f4af11d657451663f2ac99aebf2

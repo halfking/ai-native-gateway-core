@@ -341,7 +341,7 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★ SecurityHeaders **:9471** ⇒ ★ 本门按现状重钉为 [9452,9471]（★ 前值
 		// ★ 9445-9464 ★）★★
 		// ★ 漂移归属：★ **本轮改动**（★ 语义锚与判据不变、★ 只是位置平移 ★★）★★
-		file: "cmd/gateway/main.go", from: 8594, to: 8613, // ★★ 2026-12-01 第四十次重钉（L268 轮·本地推理服务自动感知）：★ 本轮在
+		file: "cmd/gateway/main.go", from: 8589, to: 8609, // ★★ 2026-12-01 第四十次重钉（L268 轮·本地推理服务自动感知）：★ 本轮在
 		// ★ `cmd/gateway/main.go` 的 worker 接线处（★ `bg.NewLocalServiceWorker` ★）净增 **27 行**
 		// ★ ⇒ ★ 逐锚点实测 Recovery **:9435**、Auth **:9451**、SecurityHeaders **:9454**
 		// ★ ⇒ ★ 本门按现状重钉为 [9435,9454]（★ 前值 9408-9427 ★）★★
@@ -429,7 +429,7 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★ 2026-12-03 第四十三次重钉（L309 审计轮）：★ 窗口内 embedding-dim
 		// ★ 等改动使链体再平移 +18 ⇒ ★ 重钉 [9472,9479] ★（★ 仍是那 8 行的
 		// ★ 自陈注释块、★ 语义对象未变 ★★）。
-		file: "cmd/gateway/main.go", from: 8596, to: 8603,
+		file: "cmd/gateway/main.go", from: 8591, to: 8598,
 		mustContain: "Logging 必须排在 Auth", kind: evidenceComment,
 		why: "「Logging 必须在 Auth 之外」的**自陈注释**",
 	},
@@ -497,7 +497,7 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★ 2026-12-02 第四十二次重钉（12h 修订审计轮 P1-2）：★ 随链体再平移 +7 ⇒ ★ 重钉 [9407,9412]
 		// ★（★ 仍是那 6 行注释块、★ 语义锚与判据不变 ★★）。
 		// ★ 2026-12-03 第四十三次重钉（L309 审计轮）：★ 随链体再平移 +18 ⇒ ★ 重钉 [9425,9430]。
-		file: "cmd/gateway/main.go", from: 8549, to: 8554,
+		file: "cmd/gateway/main.go", from: 8544, to: 8549,
 		// ★★★ 【2026-11-24 合并并行车后】：★ 并行车也独立重钉过同一锚点、
 		// ★★★ 其区间写作 **[9161,9166]**（★ 正好是那 6 行注释块）★★
 		// ★★★ ⇒ ★★ **本门保留 [9161,9168]**（★ 与设计页
