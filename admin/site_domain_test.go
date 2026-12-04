@@ -140,7 +140,7 @@ func TestSiblingHost(t *testing.T) {
 	}
 }
 
-// ── ④ 兄弟服务 URL 的三级优先级 ────────────────────────────────────
+// ── ④ 兄弟服务 URL 的两级优先级（★ 2026-12-04 订正：★ 此前写「三级」★）──
 
 func TestSiblingServiceURL_Precedence(t *testing.T) {
 	// ★ ① 显式 env 最高：运维说了算。
@@ -286,4 +286,50 @@ func TestRequestHost(t *testing.T) {
 			t.Errorf("requestHost(%q) = %q, want %q", tc.host, got, tc.want)
 		}
 	}
+}
+
+// ── ⑥ 显式 env 的 URL 形态校验（2026-12-04 批判式审计轮）──────────────
+
+// ★ 为什么这组负控存在：
+//
+//	显式 env（FREELLMAPI_PUBLIC_URL）会被原样拼进 302 的 Location ⇒
+//	⇒ 它是【凭据交付地址】的一部分 ⇒ ⇒ 任何非 http/https 的形态都必须被拒。
+//	★ 特别是 `javascript:` ⇒ 浏览器会执行 ⇒ 「配置误操作」直接升级成
+//	★ 反射型 XSS ⇒ ⇒ 必须在**进入 Location 之前**就被拦下。
+func TestSiblingServiceURL_RejectsMalformedEnv(t *testing.T) {
+	malformed := []struct {
+		name string
+		raw  string
+	}{
+		{"javascript scheme", "javascript:alert(1)"},
+		{"protocol relative", "//evil.example"},
+		{"userinfo", "https://user:pass@freellm.example.org"},
+		{"no scheme", "freellm.example.org"},
+		{"crlf injection", "https://freellm.example.org\r\nX-Injected: 1"},
+		{"not a url", "not a url"},
+		{"file scheme", "file:///etc/passwd"},
+	}
+
+	// ★ ① 站点域也没声明时 ⇒ 非法 env 必须整体被忽略、结果为空（fail-closed）。
+	for _, tc := range malformed {
+		t.Run("rejected/"+tc.name, func(t *testing.T) {
+			withSiteDomain(t, "")
+			t.Setenv("FREELLMAPI_PUBLIC_URL", tc.raw)
+			got := siblingServiceURL(reqWithHost("llm.kxpms.cn"), "FREELLMAPI_PUBLIC_URL", "freellm")
+			if got != "" {
+				t.Fatalf("got %q, want empty (a malformed explicit base URL must never become a landing address)", got)
+			}
+		})
+	}
+
+	// ★ ② 站点域合法时 ⇒ 非法 env 必须被【忽略】而不是被采用 ⇒ 结果是站点域
+	// ★ 派生值（不是那个非法值）。
+	t.Run("malformed env falls back to the declared site domain", func(t *testing.T) {
+		withSiteDomain(t, "kxpms.cn")
+		t.Setenv("FREELLMAPI_PUBLIC_URL", "javascript:alert(1)")
+		got := siblingServiceURL(reqWithHost("llm.kxpms.cn"), "FREELLMAPI_PUBLIC_URL", "freellm")
+		if got != "https://freellm.kxpms.cn" {
+			t.Fatalf("got %q, want https://freellm.kxpms.cn (the malformed env must be ignored, not adopted)", got)
+		}
+	})
 }

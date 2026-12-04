@@ -420,6 +420,15 @@ func main() {
 			"database_url_configured", cfg.DatabaseURL != "")
 		bootDatabaseURL = ""
 	}
+	// ★ 2026-12-04（批判式审计轮）：兄弟服务入口（FreeLLM）的落点地址是
+	// ★【部署方的事实】⇒ 未声明时该入口 fail-closed（503）⇒ ⇒ 升级既有部署
+	// ★ 若没配这个变量、只有用户点菜单时才发现 ⇒ ⇒ 把失败可见性提前到启动期。
+	if os.Getenv(admin.EnvSiteDomain) == "" && os.Getenv(admin.EnvFreellmPublicURL) == "" {
+		slog.Warn("sibling app entry is not configured: the FreeLLM menu entry will fail with 503",
+			"site_domain_env", admin.EnvSiteDomain,
+			"sibling_url_env", admin.EnvFreellmPublicURL,
+			"hint", "set LLM_GATEWAY_SITE_DOMAIN=<your domain> (sibling = https://<label>.<domain>) or FREELLMAPI_PUBLIC_URL=<sibling base url>")
+	}
 	dbConn := openDBWithBootRetry(context.Background(), bootDatabaseURL)
 	defer func() {
 		if r := recover(); r != nil {
