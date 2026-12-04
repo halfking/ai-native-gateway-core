@@ -174,6 +174,39 @@ func TestGetCandidates_ProjectionAndOrder(t *testing.T) {
 	}
 }
 
+// TestGetCandidates_RoutingProjectionDefaults：Tier/Weight/BillingMode 必须取
+// PG 投影同款 COALESCE 默认（client.go 候选 SQL：tier→2 / weight→100 /
+// billing_mode→'per_token'）。★ Tier 是承重断言：router.planByTier 按
+// tierOrder={1,2,3,9} 分桶，Tier=0 不落任何桶被静默丢弃 ⇒ 候选 1→0、
+// 转发 503（2026-12-05 部署实测根因；修复前本测试必须红）。
+func TestGetCandidates_RoutingProjectionDefaults(t *testing.T) {
+	res, db := newTestResolver(t)
+	ctx := context.Background()
+
+	seedProvider(t, db)
+	seedModel(t, db, "m-tier", "model-tier", "text")
+	seedCredential(t, db, "cred-tier", 10, "tier-key")
+	seedBinding(t, db, "cred-tier", "m-tier")
+
+	cands, _, err := res.GetCandidates(ctx, "model-tier", "", "default")
+	if err != nil {
+		t.Fatalf("GetCandidates: %v", err)
+	}
+	if len(cands) != 1 {
+		t.Fatalf("want 1 candidate, got %d", len(cands))
+	}
+	c := cands[0]
+	if c.Tier != 2 {
+		t.Fatalf("Tier must default to 2 (a tierOrder bucket), got %d — Tier=0 is silently dropped by planByTier", c.Tier)
+	}
+	if c.Weight != 100 {
+		t.Fatalf("Weight must default to 100, got %d", c.Weight)
+	}
+	if c.BillingMode != "per_token" {
+		t.Fatalf("BillingMode must default to per_token, got %q", c.BillingMode)
+	}
+}
+
 // TestGetCandidates_FailClosed_BadCipher：坏密文候选必须被剔除且不影响其他候选。
 func TestGetCandidates_FailClosed_BadCipher(t *testing.T) {
 	res, db := newTestResolver(t)
