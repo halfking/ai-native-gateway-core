@@ -98,7 +98,7 @@
     <div class="card">
       <div style="font-weight:600;margin-bottom:8px">① 幂等性修复本身 <span class="pill ok">正确</span></div>
       <div style="color:var(--dim);font-size:13.5px">
-        <code>maas/deduct_three_tier.go:511</code> 新增 <code>AND pool IS NULL</code>，把幂等检查收窄到<strong>租户层</strong>。<br><br>
+        <code>maas/deduct_three_tier.go:213</code> 新增 <code>AND pool IS NULL</code>，把幂等检查收窄到<strong>租户层</strong>。<br><br>
         代码 + 生产数据双向验证：租户层 INSERT 的列清单<strong>不含 pool</strong> ⇒ NULL；组织层写 <code>'org_wallet'</code>、用户层写 <code>'user_wallet'</code>。DB 侧 <code>pool</code> 列 <code>is_nullable=YES</code> 且无 default。
       </div>
     </div>
