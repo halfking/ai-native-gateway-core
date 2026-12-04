@@ -1,14 +1,13 @@
 // priceCompare.ts — Preisvergleich-Analyse (2026-11-13 A-17-Abschluss M3-T2).
 export default {
-  title: 'Preisvergleich-Analyse',
-  subtitle: 'C1/C2/C3-Bewertungen, Dual-Floor-Vergleich (nativ / CNY / USD, drei Ebenen) und Abdeckung (schreibgeschützter Abgleich —— speist niemals Routing oder Abrechnung)',
+
   totalBindings: 'Bindungen gesamt',
   confTrusted: 'Vertrauenswürdig',
   confSuspect: 'Symmetrie-Verdacht',
   confEmpty: 'Leerer Preis',
   confUnknown: 'Unbekannte Währung',
   summaryHint: 'Die vier Vertrauensklassen sind ein Gate, kein Score; der vertrauenswürdige Anteil ist eine Abdeckungslesung, kein Qualitätswert.',
-  searchPlaceholder: 'Nach Modellname suchen…',
+
   confAll: 'Alle Vertrauensklassen',
   apply: 'Anwenden',
   unavailableWhy: 'Bewertungsdaten nicht verfügbar —— die Tabelle supplier_market_position existiert nicht (959 / Bewertungsjob nicht angewendet).',
@@ -36,7 +35,7 @@ export default {
   tabReference: 'Preisreferenz',
   tabScoring: 'Lieferantenbewertung',
   tabPlatforms: 'Plattformpreise',
-  refSearch: 'Preisreferenz nach Modell durchsuchen…',
+
   refOnlyResolved: 'Nur aufgelöst',
   refSyncAsOf: 'Synchronisiert am {date} · aufgelöst {n}',
   refEmptyWhy: 'Keine Preisreferenzzeilen – Tabelle market_price_reference ist leer oder Filter zu eng.',
@@ -121,7 +120,5 @@ export default {
   strategyAverage: 'Durchschnitt über Plattformen',
   strategyMin: 'Günstigster über Plattformen',
   strategyFloorMarkup: 'Bodenpreis × Aufschlag',
- suggestModelTitle: 'Modell auswählen',
- suggestModelPlaceholder: 'Zu bewertende Modelle auswählen (Mehrfachauswahl möglich)',
- suggestModelHint: 'Ohne Auswahl werden alle Modelle bewertet; mit Auswahl nur die gewählten.',
+
 }
