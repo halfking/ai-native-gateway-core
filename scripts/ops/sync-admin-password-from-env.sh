@@ -38,18 +38,23 @@ case "$TARGET" in
     ;;
 esac
 SSH_PORT="${LLM_GATEWAY_SSH_PORT:-${SSH_PORT:-25022}}"
-case "$TARGET" in
-  245) SSH_KEY_FILE="${SSH_KEY_245:-${SSH_KEY_FILE:-}}" ;;
-  154) SSH_KEY_FILE="${SSH_KEY_154:-${SSH_KEY_FILE:-}}" ;;
-esac
-[[ -n "$SSH_KEY_FILE" && -f "$SSH_KEY_FILE" ]] || { echo "ERROR: missing SSH key for $TARGET" >&2; exit 1; }
+# ★ 2026-12-05：ssh 参数统一走 deploy-lib/targets.sh 的 ssh_target_prepare ——
+#   自拼直连选项在 245 上必然失败：245 的 sshd 只放行 252 源地址
+#   （直连 25022 连续 3 次「Connection closed by 8.136.114.245 port 25022」，
+#   从 252 发起同端口直连成功）。
+#   ⇒ 2026-12-05 那次 245 部署就是在这里失败（预检 DB 未就绪）并触发
+#     **自动回滚**的：候选槽已就绪、nginx 已切流、身份仲裁已过，却被回滚打回。
+#   ⇒ 运维脚本与部署脚本必须共用同一份目标机解析口径。
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+# shellcheck source=../../deploy-lib/targets.sh
+source "$ROOT/scripts/deploy-lib/targets.sh"
+ssh_target_prepare "$TARGET" "$SSH_HOST" || { echo "ERROR: 解析 $TARGET 的 ssh 参数失败" >&2; exit 1; }
+[[ -n "$SSH_TARGET_KEY" && -f "$SSH_TARGET_KEY" ]] || { echo "ERROR: missing SSH key for $TARGET" >&2; exit 1; }
+SSH_HOST="$SSH_TARGET_HOST"
 
 ssh_run() {
-  if [[ -n "$SSH_KEY_FILE" && -f "$SSH_KEY_FILE" ]]; then
-    ssh -i "$SSH_KEY_FILE" -p "$SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$SSH_HOST" "$@"
-  else
-    sshpass -e ssh -p "$SSH_PORT" -o StrictHostKeyChecking=accept-new "$SSH_HOST" "$@"
-  fi
+  ssh "${SSH_TARGET_OPTS[@]}" "$SSH_TARGET_HOST" "$@"
 }
 
 # 预检：等待远端 DB 就绪再尝试登录。
@@ -60,34 +65,49 @@ ssh_run() {
 echo "[sync-admin] 预检 $TARGET DB 就绪 (service=$SERVICE_NAME, health=$HEALTH_URL)..."
 SVC="$SERVICE_NAME"
 HEALTH="$HEALTH_URL"
-ssh_run "
+# ★ 2026-12-05：端口不再写死 ——
+#   245/154 是蓝绿双槽（契约 8781/8782），**活跃槽会随切流翻转**：
+#   2026-12-05 那次 245 部署回滚后活跃槽在 8782，而写死的 8781 上没有进程
+#   ⇒ 预检 health=000000 ⇒ 被判成「DB 未就绪」。
+#   ⇒ 预检改为在候选端口列表里逐个探，探到哪个健康用哪个；
+#     并把探到的端口回传给后续登录步骤（否则登录会打到另一槽上）。
+# 端口候选顺序：**部署显式指定的端口排最前**（蓝绿窗口里旧槽也还活着，
+#   顺序错了就会把登录打到旧槽上）⇒ 其余候选兜底。
+HEALTH_PORTS="${LLM_GATEWAY_ADMIN_SYNC_PORT:-} ${LLM_GATEWAY_ADMIN_SYNC_PORTS:-8781 8782}"
+if ! PREFLIGHT_OUT="$(ssh_run "
   set +e
   deadline=\$(( \$(date +%s) + 60 ))
   while (( \$(date +%s) < deadline )); do
     pg_disabled=\$(journalctl -u '$SVC' --since '2 minutes ago' --no-pager -o cat 2>/dev/null | grep -c 'postgres disabled' || true)
-    health=\$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 '$HEALTH' 2>/dev/null || echo 000)
     if [[ \"\$pg_disabled\" -gt 0 ]]; then
       echo 'pg_disabled'
       journalctl -u '$SVC' --since '2 minutes ago' --no-pager 2>/dev/null | grep 'postgres disabled' | tail -3
       exit 2
     fi
-    if [[ \"\$health\" == '200' ]]; then
-      echo 'ok'
-      exit 0
-    fi
+    for port in $HEALTH_PORTS; do
+      health=\$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 \"http://127.0.0.1:\${port}/healthz\" 2>/dev/null || echo 000)
+      if [[ \"\$health\" == '200' ]]; then
+        echo \"ok:\${port}\"
+        exit 0
+      fi
+    done
     sleep 1
   done
   echo \"deadline health=\$health\"
   exit 1
-" || {
-  rc=$?
+")"; then
   echo "[sync-admin] ✗ 预检失败 (DB 未就绪 / healthz 未返回 200 / postgres disabled)" >&2
-  echo "[sync-admin] 诊断: ssh $SSH_HOST 'journalctl -u $SVC --since '5 min ago' | grep -E \"postgres disabled|schema ensured\"'" >&2
-  exit $rc
-}
+  echo "[sync-admin] 诊断: ssh $SSH_TARGET_HOST 'journalctl -u $SVC --since '5 min ago' | grep -E \"postgres disabled|schema ensured\"'" >&2
+  exit 1
+fi
+# 预检探到的活跃端口：后续登录必须打同一个端口。
+SYNC_PORT="$(printf '%s\n' "$PREFLIGHT_OUT" | grep -o '^ok:[0-9]*' | head -1 | cut -d: -f2)"
+[[ -n "$SYNC_PORT" ]] || { echo "[sync-admin] ✗ 预检未解析出可用端口（输出：$PREFLIGHT_OUT）" >&2; exit 1; }
+echo "[sync-admin] 活跃端口探测结果: $SYNC_PORT"
 
 echo "[sync-admin] 远端核对 admin 口令 (env ↔ users.password_hash；已一致 ⇒ 零写) ($TARGET)..."
-ssh_run "ENV_FILE='$ENV_FILE' TARGET='$TARGET' SYNC_PORT='${LLM_GATEWAY_ADMIN_SYNC_PORT:-8781}' bash -s" <<'REMOTE'
+# 用预检探到的活跃端口（蓝绿双槽会翻转，写死端口会打到另一槽上）。
+ssh_run "ENV_FILE='$ENV_FILE' TARGET='$TARGET' SYNC_PORT='$SYNC_PORT' bash -s" <<'REMOTE'
 set -euo pipefail
 # ★ 离线契约门：tests/sync_admin_password_from_env_test.sh（把下面这段 python 主体
 #   从本文件里抠出来、用桩 psql / 桩登录端点真跑；改动主体后必须复跑那道门）。

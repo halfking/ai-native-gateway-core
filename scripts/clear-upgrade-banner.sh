@@ -46,12 +46,16 @@ if [[ -z "$SSH_KEY_FILE" || ! -f "$SSH_KEY_FILE" ]]; then
   echo "missing SSH key for target $TARGET" >&2
   exit 1
 fi
+# ★ 2026-12-05：ssh 参数统一走 deploy-lib/targets.sh 的 ssh_target_prepare ——
+#   245 的 sshd 只放行 252 源地址，直连 25022 必被关闭连接。
+source "$SCRIPT_DIR/../deploy-lib/targets.sh"
+ssh_target_prepare "$TARGET" "root@$ENV_SERVER" "$SSH_KEY_FILE" || { echo "解析 ssh 参数失败" >&2; exit 1; }
 
 echo "清除 $TARGET 的升级页面..."
 
 # Clear main server
-ssh -i "$SSH_KEY_FILE" -p "$SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
-  root@"$ENV_SERVER" \
+ssh "${SSH_TARGET_OPTS[@]}" \
+  "$SSH_TARGET_HOST" \
   "set -e; rm -f /opt/llm-gateway-go/maintenance/index.html; test ! -e /opt/llm-gateway-go/maintenance/index.html; rm -f /opt/llm-gateway-go/maintenance/UPGRADING" \
   && echo "  ✓ $TARGET 升级静态页已清除"
 
