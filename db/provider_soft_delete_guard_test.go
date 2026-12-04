@@ -1,7 +1,6 @@
 package db
 
 import (
-	"os"
 	"strings"
 	"testing"
 )
@@ -20,13 +19,13 @@ import (
 // This is the third instance of the same shape already fixed for
 // credits_charged (§10.97) and quality_fix_mode (§10.98.3).
 func TestEnsureProviderSoftDelete_ShortCircuitsProvidersDDL(t *testing.T) {
-	src, err := os.ReadFile("db.go")
-	if err != nil {
-		t.Fatalf("read db.go: %v", err)
-	}
-	text := string(src)
+	text := readDBSources(t)
 
-	fn := text[strings.Index(text, "func (d *DB) ensureProviderSoftDelete("):]
+	idx := strings.Index(text, "func (d *DB) ensureProviderSoftDelete(")
+	if idx < 0 {
+		t.Fatal("ensureProviderSoftDelete not found in db sources")
+	}
+	fn := text[idx:]
 	if end := strings.Index(fn[1:], "\n}\n"); end > 0 {
 		fn = fn[:end+1]
 	}
@@ -93,7 +92,11 @@ func TestEnsureProviderSoftDelete_ShortCircuitsProvidersDDL(t *testing.T) {
 	t.Run("guard_covers_column_and_index_the_ddl_creates", func(t *testing.T) {
 		// A guard that checks only the column would skip the DDL on a database
 		// that has deleted_at but never got idx_providers_live.
-		probe := text[strings.Index(text, "func (d *DB) providerSoftDeleteCurrent("):]
+		idx := strings.Index(text, "func (d *DB) providerSoftDeleteCurrent(")
+		if idx < 0 {
+			t.Fatal("providerSoftDeleteCurrent not found in db sources")
+		}
+		probe := text[idx:]
 		if end := strings.Index(probe[1:], "\n}\n"); end > 0 {
 			probe = probe[:end+1]
 		}

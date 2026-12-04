@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+
+	"github.com/kaixuan/llm-gateway-go/internal/sessionid"
 )
 
 type RequestIdentity struct {
@@ -39,7 +41,7 @@ func initializeRequestIdentity(r *http.Request) RequestIdentity {
 	if identity.ClientRequestID == "" {
 		identity.ClientRequestID = strings.TrimSpace(r.Header.Get("X-Client-Request-Id"))
 	}
-	identity.SessionID = sanitizeGwSessionHeader(r.Header.Get("X-Gw-Session-Id"))
+	identity.SessionID = sessionid.FromGatewayHeader(r.Header)
 	if identity.SessionID == "" {
 		// 2026-09-08: a stable legacy client identity (e.g. ZCode's
 		// bare-UUID x-session-id) must win over the provisional random.
@@ -253,4 +255,3 @@ type ServiceID struct {
 	ProviderID   int
 	CredentialID int
 }
-

@@ -1,7 +1,6 @@
 package db
 
 import (
-	"os"
 	"strings"
 	"testing"
 )
@@ -16,11 +15,7 @@ import (
 // (affinity worker read path). This follows the source-text contract style
 // of TestApplyMigrationsIncludesMigration538Ensure.
 func TestApplyMigrationsIncludesAutoRouteSelectionsHotEnsure(t *testing.T) {
-	source, err := os.ReadFile("db.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(source)
+	text := readDBSources(t)
 	for _, want := range []string{
 		"ensureAutoRouteSelectionsHotSchema(migCtx)",
 		"func (d *DB) ensureAutoRouteSelectionsHotSchema",

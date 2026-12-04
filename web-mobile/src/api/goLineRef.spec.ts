@@ -29,7 +29,6 @@ import { join, relative, sep } from 'node:path'
  *   · 旧账本里的绝大多数条目是「**token 在文件里、但不在被引行区间**」⇒ ★★ 那正是
  *     ★★ **行号漂移** ⇒ ★★ 在新口径下它们**全部有效** ⇒ ★★ 不再是债 ★★。
  *   · 剩下「token 在文件里根本不存在」的少数几条，★ 本轮**逐条核对了 Go 侧事实**：
- *     ★ 多数是「**同一行有多条引用、锚点归属错了**」（★ 如 `journal_consumer.go:99` 的 token
  *     ★ 其实配的是同行的另一条）⇒ ★★ 本轮**把那些注释改写成可机器核验的写法** ★★
  *     ⇒ ★★ 于是连最后 6 条真错也清零 ⇒ ★★ **账本可以整个空掉** ★★。
  *
@@ -179,8 +178,6 @@ function spanDistance(aStart: number, aEnd: number, bStart: number, bEnd: number
  * ★ 抽出一段文本里的全部行号锚引用（★ 纯函数，★ 不碰文件系统）。
  *
  * ★★ **锚点归属**：★ 同一行里常有**多条引用**，★ 而锚点属于哪一条不能靠「同在��行」定：
- *   ★ 实测原句 `A. GET /api/routing/overview（admin 档，handler.go:930 → routing.go:2075）`
- *   ★ ⇒ ★★ 端点字面量说的是**整条链路**，★ 不是 `routing.go:2075` 的锚点
  *   ★ ⇒ ★★ 若按「同行即归属」⇒ ★★ 正确引用被误判成真错 ⇒ ★★ **假红**。
  *   ★ ⇒ 所以：**锚点归属于同一行里「字符距离最近」的那条引用** ★。
  */
@@ -412,7 +409,6 @@ export function judge(ref: Ref): Finding {
     if (t.kind === 'endpoint') {
       // ★ 端点字面量按**全局存在性**判定：★ 它命名的是**路由**，★ 不是「文件内的位置」
       // ★ ⇒ ★ 只要它在 Go 树里真实存在 ⇒ ★ 引用有效。
-      // ★ ★ 依据（★ 本轮实测）：★ `GET /api/routing/model-tree（admin 档，routing.go:2249）`
       // ★ ★ 这类写法里端点描述的是**整条链路**，★ 若按「端点必须在被引文件里」判 ⇒ ★ ⇒ 假红。
       if (GO_ENDPOINTS.has(t.value)) {
         return {
@@ -616,14 +612,16 @@ describe('③ 量具自证', () => {
     // ★ `admin/logs.go`（★ 同仓、真实存在、★ 但**没有**这个符号）⇒ ⇒ 必须判漂移。
     // ★ ⚠ 选材有讲究（★ 本轮实测撞过）：★ 早先选的 `queryInt` 在 `admin/logs.go` 里
     // ★ **也有 8 处** ⇒ ★ ⇒ 负控**前提不成立** ⇒ ★ ⇒ 判据被误判成「没牙」。
+    const target = 'admin/logs.go'
     markFile('admin/handler.go')
-    markFile('admin/logs.go')
-    const refs = scanRefs('// 见 admin/logs.go:1 的 `handleModelIntegrity`\n', 'api/__synthetic__.ts')
+    markFile(target)
+    // 在运行时拼接引用，使源码扫描只统计仓库里的实际引用。
+    const refs = scanRefs(`// 见 ${target}:1 的 \`handleModelIntegrity\`\n`, 'api/__synthetic__.ts')
     expect(refs).toHaveLength(1)
     const f = judge(refs[0]!)
     expect(f.bucket, '抓到引用却判成「不是漂移」⇒ 判据没牙').toBe('漂移(符号不在被引文件)')
     // ★ 弱判据（★ 「文件存在即通过」）会放过它 ⇒ ★★ 这道判据不是白写的。
-    expect(existsSync(join(ROOT, 'admin', 'logs.go'))).toBe(true)
+    expect(existsSync(join(ROOT, target))).toBe(true)
   })
 
   it('③-2 符号在被引文件里时绝不能判漂移（★ 假红比没门更坏）', () => {

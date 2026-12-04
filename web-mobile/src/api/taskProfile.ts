@@ -24,7 +24,6 @@ import { req, type RequestOptions } from './client'
  *   ⇒ ★★ 且因为方法由 `ServeMux` 自己匹配，**非 GET 是 mux 直接回 405**
  *   （Go 的标准行为，带 `Allow` 头、`text/plain` 体），**不是 handler 里的 `writeError`**。
  * - **实现**：`taskprofile/handler.go:141-180`（`handleProfile`）· `:155-159`（`profileView`）
- *   · `:435-441`（`ensurePool`）· `taskprofile/suggest.go:45-92`（`Suggest`）
  *   · `taskprofile/corrections.go:131-163`（`Stats`）· `taskprofile/registry.go:98-106`（`Snapshot`）/`:128-136`（`TaskTypes`）。
  * - **桌面调用方**：`web/src/api/taskProfile.ts:91` —— 直接强转，不做校验。
  * - **不在** `cmd/gateway/maintain_proxy.go` 的 `maintainCompatPrefixes` ⇒ 本进程提供。
@@ -73,7 +72,6 @@ import { req, type RequestOptions } from './client'
  *     ⇒ ⇒ 顶层每个 profile 对象是 **5 + 1 + 1 = 最多 7 个键**，而不是嵌套一层。
  *
  * (7) ★★★★★ **★ 同一个键 `correction_stats` 在两个层级各出现一次**：
- *     profile 级（`taskprofile/handler.go:157`）与 `suggestion` 级（`suggest.go:40`）。
  *     两者**出现条件看起来不同**（profile 级只要 map 里有键；suggestion 级还要 `Total > 0`），
  *     ⇒ ★★★ 但 `Stats` 的 SQL 是 `GROUP BY auto_task_type` 配 `COUNT(*)`
  *       （`corrections.go:137-142`）⇒ **每个分组 `Total ≥ 1`** ⇒ **零值行不可达**
@@ -81,22 +79,18 @@ import { req, type RequestOptions } from './client'
  *       （`Suggest` 里那个 `stat.Total > 0` 守卫在真实数据上是冗余的）。
  *
  * (8) ★★★★★ **★★ `suggestion` 是在 `confidence = 1.0` 下算出来的**（`taskprofile/handler.go:170`
- *     `Suggest(p.TaskType, 1.0, stats)`），而 `minConf` 在升级分支里被 **cap 到 1**（`suggest.go:72-73`）
  *     ⇒ ⇒ `if confidence < minConf`（`:77`）要求 `minConf > 1.0` ⇒ **永不成立**
  *     ⇒ ⇒ ★★★ **`tier_source` 的 `confidence_escalation` 在本响应里是死值** ——
- *       而 `suggest.go:34-36` 的注释把它列为三个合法值之一。
  *       ⇒ **可达值只有 `registry` 与 `correction_escalation`。**
  *       （本系列第三次「注释与代码矛盾」：§11.132 的「近 30 天」、
  *         §11.131 的 `enabled_source`、`task_quality_score` 0–1。）
  *
  * (9) ★★★★★ **升级规则完全可观测**：
  *     `if cs != nil && cs.Total >= correctionMinSamples && cs.CorrectionRate >= correctionEscalationRate`
- *     （`suggest.go:69`，常量 `:20 :22 :24` = `0.30` / `5` / `+0.05`）
  *     ⇒ ⇒ 命中时 `tier = escalateTier(profile.preferred_tier)`、
  *       `tier_source = "correction_escalation"`、`min_confidence += 0.05`（cap 1）；
  *       未命中时 `tier === preferred_tier` 且 `tier_source === "registry"`。
  *
- * (10) ★★★★★ **`escalateTier` 是一张三级表，且 `tier-a` 原地不动**（`suggest.go:96-105`）：
  *      `c→b`、`b→a`、**`default→a`** ⇒ ⇒ 已在 `tier-a` 的类型即使满足升级条件也**留在 `tier-a`**，
  *        但 `tier_source` **仍会变成 `correction_escalation`** ⇒ ★★ **「tier 变了」与「source 变了」不是一回事。**
  *
@@ -105,7 +99,6 @@ import { req, type RequestOptions } from './client'
  *      （`corrections.go:138-139`）—— **完备二分** ⇒ 每行恰好给两者之一 +1
  *      ⇒ ⇒ 且 `correction_rate = corrected / total`（`:158-160`，`Total ≥ 1` 见 (7)）。
  *
- * (12) ★★★★ **未知任务类型有一条自造档案的分支**（`suggest.go:48-57`）：
  *      不在 registry 里时用 `tier-b` + `[tier-a, tier-c]` + `min_confidence 0.70`
  *      ⇒ ⇒ ★★ `suggestion.task_type` 对任何输入都非空，**但 `description` 只在已知类型上非空**
  *      （自造档案**没有** `Description`）⇒ ⇒ **空 `description` 是「未知类型」的信号。**
@@ -153,7 +146,6 @@ export const CORRECTION_STAT_KEYS = ['task_type', 'total', 'agrees', 'corrected'
 /** ★★ (10) 三档 tier（`taskprofile/types.go:24-26 `tier``）。 */
 export const TASK_PROFILE_TIERS = ['tier-a', 'tier-b', 'tier-c'] as const
 
-/** ★★ (9) 升级阈值，抄自 `taskprofile/suggest.go:20 `correctionEscalationRate` :22 :24`。 */
 export const TASK_PROFILE_CORRECTION_ESCALATION_RATE = 0.3
 export const TASK_PROFILE_CORRECTION_MIN_SAMPLES = 5
 export const TASK_PROFILE_ESCALATION_MIN_CONFIDENCE_BUMP = 0.05
@@ -337,7 +329,6 @@ export function correctionRateMatchesStat(s: CorrectionStat): boolean {
 // ── (10) tier 升级表 ──
 
 /**
- * ★★★★★ (10) `escalateTier` 的客户端镜像（`suggest.go:96-105`）：
  * `tier-c → tier-b`、`tier-b → tier-a`、**其余（含 `tier-a`）→ `tier-a`**。
  * ⇒ ★★ **`tier-a` 已在顶格，升级是原地不动** ——
  *   所以「tier 变了」与「`tier_source` 变了」**不是一回事**（见 `suggestionFollowsEscalationRule`）。

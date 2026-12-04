@@ -53,6 +53,8 @@
 #gen_append	2026-12-01 L268 轮 —— 连带补 2 条上游漏登的路由（/api/resellers|/api/resellers/，★ **上游加了这两条路由却没重生成 `admin-routes.txt`（★ 实测：★ 基线 `ab44311e32` 的快照门已红、★ 生成器 807 行 vs 快照 805 行 ★）★）⇒ ★ 本轮重生成路由快照（★ 807→810、★ 含本轮新增的 3 条 ★）⇒ ★ 而 post-surface 台账要「一行覆盖一条路由」⇒ ★ 连带补这 2 行 ★；★ 无探测观测 ⇒ ★ 裁决按静态分级推导；★ ★ 源码复核：★ `createReseller` 的 `json.NewDecoder(r.Body).Decode` 对空 body 返 io.EOF ⇒ 400 ⇒ ★★ **零副作用** ★★ ⇒ ★ 无需进排除清单 ★★ ★）
 #gen_append	2026-12-01 L268 轮 —— 补 1 条【上游加了路由但没重生成快照、★ 于是本轮重生成后才暴露】的路由（/api/auth/app-entry，★ 上游 FreeLLM「app-entry 同源落地」那批新增 ★）；★ 无探测观测 ⇒ ★ 裁决按静态分级推导 ★
 #gen_append	2026-10-29 审计轮 —— 补 1 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 811 行逐字保留，含人工改判）
+#gen_append	2026-12-04 审计轮 —— 补 13 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 812 行逐字保留，含人工改判）
+#gen_append	2026-12-04 L330 轮 —— 补 1 条新增路由（★ 上游 1526cae03e「增强系统配置管理功能」带入的 /api/admin/system-config-unified；★ 无探测观测 ⇒ 裁决按静态分级推导；★ 既有 825 行逐字保留 ★）
 /	ANY	cmd/gateway/main.go:7193	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /	ANY	cmd/gateway/main.go:7196	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /.well-known/oauth-protected-resource	GET	mcp/http.go:46	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
@@ -99,6 +101,9 @@
 /api/admin/attachments/stats	ANY	admin/handler.go:1106	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /api/admin/audit-logs	ANY	admin/handler.go:1011	read	decode	405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/audit/node-operations	ANY	admin/handler.go:1311	read	json-decode	405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
+/api/admin/auth-config	ANY	admin/auth_config.go:69	write	source-review			not-probed-writes	源码复核：GET/PUT 分派包含持久化认证配置
+/api/admin/auth-config/switch	ANY	admin/auth_config.go:71	write	source-review			not-probed-writes	源码复核：管理员切换认证模式会保存平台设置
+/api/admin/auth-config/test	ANY	admin/auth_config.go:70	external	r.Body			not-probed-external	★ 静态分级：出网调用
 /api/admin/auto-route/affinity	ANY	admin/auto_route.go:126	read	400-guard	400	validated	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/auto-route/affinity/selections	ANY	admin/auto_route.go:127	read	400-guard	400	validated	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/auto-route/analytics/decision/	ANY	admin/analytics.go:61	read	json-decode	405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
@@ -220,6 +225,9 @@
 /api/admin/dispatch/request-dimensions/	ANY	cmd/gateway/main.go:7785	read	400-guard	405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/dispatch/waterfall	ANY	cmd/gateway/main.go:7779	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/dispatch/waterfall/request/	ANY	cmd/gateway/main.go:7780	read	400-guard	405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
+/api/admin/env-vars	ANY	admin/env_vars.go:71	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/api/admin/env-vars/deployment-guide	ANY	admin/env_vars.go:73	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/api/admin/env-vars/security-audit	ANY	admin/env_vars.go:72	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/admin/extension-points	ANY	admin/handler.go:1015	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /api/admin/feishubot/routing-rules	ANY	admin/modules.go:1394	external	decode			not-probed-external	★ 静态分级：出网调用
 /api/admin/feishubot/routing-rules/	ANY	admin/modules.go:1395	external				not-probed-external	★ 静态分级：出网调用
@@ -229,6 +237,8 @@
 /api/admin/format-anomaly-summary	ANY	admin/handler.go:1012	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/fp-slot-policy	ANY	admin/settings.go:31	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/fp-slot-policy/	ANY	admin/settings.go:32	read		404	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
+/api/admin/fs/browse	ANY	admin/system_settings.go:82	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/api/admin/fs/mkdir	ANY	admin/system_settings.go:83	write	r.Body			not-probed-writes	★ 静态分级：写库
 /api/admin/handoff/logs	ANY	admin/handoff_logs_handler.go:53	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/admin/handoff/logs/	ANY	admin/handoff_logs_handler.go:54	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/admin/handoff/stats	ANY	admin/handoff_logs_handler.go:55	unknown				not-probed-unresolved	★ 静态分级：解析不出
@@ -321,6 +331,7 @@
 /api/admin/pending-responses/	ANY	admin/handler.go:1497	read		404	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/pending-responses/stats	ANY	admin/handler.go:1495	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /api/admin/plugin-config	ANY	cmd/gateway/main.go:8651	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/api/admin/plugin-config/casdoor/test-connection	POST	cmd/gateway/main.go:8525	external	source-review			not-probed-external	源码复核：通过服务端客户端访问 Casdoor
 /api/admin/plugin-providers	ANY	cmd/gateway/main.go:8662	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/admin/policies	ANY	cmd/gateway/main.go:7589	write	400-guard			not-probed-writes	★ 静态分级：写库
 /api/admin/policies/check	ANY	cmd/gateway/main.go:7592	read	400-guard	405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
@@ -477,6 +488,9 @@
 /api/admin/system-monitor/stop-all	ANY	admin/systemmonitor_handlers.go:668	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /api/admin/system-monitor/stream	ANY	admin/systemmonitor_handlers.go:680	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/admin/system-monitor/submit	ANY	admin/systemmonitor_handlers.go:666	read	400-guard	400	validated	post-verified-no-side-effect	★ 可证明零副作用
+/api/admin/system-settings/	ANY	admin/system_settings.go:81	write	source-review			not-probed-writes	源码复核：PUT 持久化平台设置并应用运行时变更
+/api/admin/system-settings/all	ANY	admin/system_settings.go:79	read	json-decode			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/api/admin/system-settings/validate	ANY	admin/system_settings.go:80	read	r.Body			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/admin/system-timezone	ANY	admin/settings_timezone.go:71	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/admin/task-profile	GET	taskprofile/handler.go:129	read		404	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/task-profile/apply-tier-config	POST	taskprofile/handler.go:134	read	r.Body	200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
@@ -694,6 +708,7 @@
 /api/self-check/stats	ANY	admin/self_check_handlers.go:67	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/self-check/trigger	ANY	admin/self_check_handlers.go:66	read	json-decode	200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /api/self-check/trigger/availability	ANY	admin/self_check_handlers.go:65	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
+/api/sessions/	ANY	admin/handler.go:1605	write	source-review			not-probed-writes	源码复核：前缀内包含标题更新及重新生成
 /api/sessions/detail/	ANY	admin/handler.go:1263	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/sessions/list	ANY	admin/handler.go:1262	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/sessions/my	ANY	admin/handler.go:1140	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
@@ -865,3 +880,4 @@
 /v2/chat/completions	ANY	cmd/gateway/main_v2_pipeline.go:369	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /v2/healthz	ANY	cmd/gateway/main_v2_pipeline.go:412	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /version	ANY	cmd/gateway/main.go:6609	unknown				not-probed-unresolved	★ 静态分级：解析不出
+/api/admin/system-config-unified	ANY	admin/system_config_unified.go:58	read				not-probed-not-reached	★ 静态分级 read（★ 分类器 post-surface-classify.py 实测；★ handler 只 GET、非 GET 返 405 ⇒ 无写库调用 ★）；★ 未探测 ⇒ 需查

@@ -356,6 +356,8 @@ func (l *DatabaseConfigLoader) scanConfig(ctx context.Context, query string, arg
 // UpdateRequestStats 更新API Key的请求统计
 //
 // 应该在每次请求处理后调用，用于识别热数据。
+//
+// Deprecated: 零调用方（2026-12-04 全仓核实，含测试与跨包），待删除。
 func (l *DatabaseConfigLoader) UpdateRequestStats(ctx context.Context, apiKeyID int64) error {
 	query := `
 		INSERT INTO api_key_billing_map (api_key_id, billing_config_id, request_count_1h, last_used_at)
@@ -373,6 +375,8 @@ func (l *DatabaseConfigLoader) UpdateRequestStats(ctx context.Context, apiKeyID 
 // ResetHourlyStats 重置小时统计
 //
 // 应该通过定时任务每小时调用一次，重置计数器。
+//
+// Deprecated: 零调用方（2026-12-04 全仓核实，含测试与跨包），待删除。
 func (l *DatabaseConfigLoader) ResetHourlyStats(ctx context.Context) error {
 	query := `
 		UPDATE api_key_billing_map 

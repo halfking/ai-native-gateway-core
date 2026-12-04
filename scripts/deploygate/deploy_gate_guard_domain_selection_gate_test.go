@@ -318,6 +318,24 @@ func TestGuardDomainPackagesExistAndHaveTests(t *testing.T) {
 	}
 }
 
+func TestDeployGateFallbackPackagesExistAndHaveTests(t *testing.T) {
+	block := extractBlock(t, "FALLBACK_PACKAGES=(", ")")
+	out, err := exec.Command("bash", "-c", block+"\nprintf '%s\\n' \"${FALLBACK_PACKAGES[@]}\"\n").CombinedOutput()
+	if err != nil {
+		t.Fatalf("read fallback packages: %v\n%s", err, out)
+	}
+	packages := strings.Fields(string(out))
+	if len(packages) == 0 {
+		t.Fatal("deployment test gate has no fallback packages")
+	}
+	for _, pkg := range packages {
+		files, err := filepath.Glob(filepath.Join("../..", pkg, "*_test.go"))
+		if err != nil || len(files) == 0 {
+			t.Errorf("fallback package %s must exist and contain tests (glob error: %v)", pkg, err)
+		}
+	}
+}
+
 // TestDeployGateSkipsPackagesMissingFromBaselineTree —— ★ 基线树缺包时必须跳过。
 //
 // ★ 场景：★ 基线树 = `git merge-base HEAD origin/main` ⇒ ★ 若某个门包是本轮才

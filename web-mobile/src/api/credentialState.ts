@@ -2,10 +2,6 @@
 //   GET /api/credentials/{id}/models/{model}/state
 //
 // 后端逐条对应：
-//   admin/credential_state_handlers.go:174-180  registerStateRoutes（★wrap := h.superAdmin）
-//   admin/credential_state_handlers.go:136-168  `handleCredentialStateQuery`
-//   admin/credential_state_handlers.go:182-189  `parseCredentialID`（Atoi 失败**或** <= 0 ⇒ 400）
-//   admin/credential_state_handlers.go:197-199  `writeStateServiceUnavailable` ⇒ 503
 //   domains/credentialstate/manager.go:738-765  `GetState`（★三层 miss ⇒ (nil, nil)）
 //   domains/credentialstate/cache.go:59-78      `getFromRedis`（★err 被外层静默吞掉）
 //   domains/credentialstate/cache.go:105-142    `getFromDB` 的 node_probe_state 支
@@ -269,7 +265,6 @@ export function fetchCredState(
 
 // ── 请求侧判读 ─────────────────────────────────────────────────────────
 
-/** ★★ 后端 `strconv.Atoi` 失败**或** `<= 0` ⇒ 同一句 400（`credential_state_handlers.go:183-186`）。 */
 export function parseCredentialIdRejects(raw: string | number): boolean {
   const s = String(raw).trim()
   if (!/^[+-]?\d+$/.test(s)) return true

@@ -200,7 +200,6 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       // ★ 订阅档（2026-10-14 第一百二十批）——
       //   ★★★★ 权限档**第四类**，与前三席都不同：
       //   它**同样没有租户维度**（读全局 `subscription_tiers`），
-      //   **但**中间件 `requireSuperAdmin`（`main_jwt_middleware.go:65-73`）逐字
       //   `if role != "super_admin" { 403 }` ⇒ **真门**。
       // ⇒ 前四席的超管限制分别是「后端不一致/载荷含别人的数据/全局事实」三种理由，
       //   本席的理由是「**服务端自己就是那道门**」⇒ 不必再为它补第四种过度限制论证。
@@ -267,7 +266,6 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       //   h.superAdmin 挂载（形参名 adminWrap 是假名，值在调用处才定）⇒ 必挡。
       { key: 'auto-route', to: '/auto-route', icon: 'chart', titleKey: 'nav.autoRoute', requiresRole: 'super_admin' },
       // 全局横向对比面：/funnel 是单模型纵深，这两条是全体模型的横向对比。
-      // ★ superAdmin 档：admin/analytics.go:55-58 `RegisterAnalyticsRoutes` 的 matrix/flow，
       //   而 RegisterAnalyticsRoutes 由 admin/handler.go:1430 用 h.superAdmin 挂载。
       { key: 'matrix', to: '/matrix', icon: 'grid', titleKey: 'nav.matrix', requiresRole: 'super_admin' },
       { key: 'flow', to: '/flow', icon: 'share', titleKey: 'nav.flow', requiresRole: 'super_admin' },
@@ -318,7 +316,6 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       // 探测面：展示 node_probe_state 判定的**过程**（排到第几次、下次何时重试、
       // 供应商直连延时）。adminWrap 档 ⇒ tenant_admin 可用，不设 requiresRole。
       { key: 'probe', to: '/probe', icon: 'refresh', titleKey: 'nav.probe' },
-      // 凭据探测三态队列。**admin 档**（admin/probe_dashboard.go:1907 `admin` 的
       //   `adminWrap(h.handleProbeTaskRoute)`）⇒ tenant_admin 可用 ⇒ **不设** requiresRole。
       // ★ 该路由是**方法多路复用**（GET/POST/DELETE 同一条），本页只发 GET。
       { key: 'probe-queue', to: '/probe-queue', icon: 'clock', titleKey: 'nav.probeQueue' },
@@ -334,7 +331,6 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       // Redis 缓存快照回答「探测说它健康，路由为什么没选它」。admin 档。
       { key: 'cache-state', to: '/cache-state', icon: 'globe', titleKey: 'nav.cache' },
       // 凭据 × 模型实时状态。**这一条是 superAdmin 档**
-      // （`registerStateRoutes` 里 `wrap := h.superAdmin`，credential_state_handlers.go:175）
       // ⇒ 抽屉席**必须**设 requiresRole: 'super_admin'（与前几批 admin 档页面相反）。
       // ★ 加这一席时必须同步 `src/components/shell/AppDrawer.spec.ts` 的白名单。
       // ★★ 同族三个 POST（单测/批测/按模型测）都**真的触发一次探测** ⇒ 本页一律不碰。
@@ -698,7 +694,6 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       // 本页答「记录怎么分布 / 有没有在清理 / 大字段占多少」。粒度不同，不合并。
       // ★ 四条注册（admin/handler.go:960/962/979/994）全部是 `admin(...)`
       //   ⇒ tenant_admin 可用 ⇒ **不设** requiresRole。
-      // ⚠️ 但本页的 `metrics` 是**全表口径**（SQL 无 WHERE，data_lifecycle_metrics.go:63），
       //   而文件头注释写着「super-admin only」—— **与注册矛盾，以注册为准**。
       {
         key: 'data-flow',

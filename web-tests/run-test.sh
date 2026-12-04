@@ -37,17 +37,12 @@ if [ ! -d "node_modules" ]; then
     echo ""
 fi
 
-# 安装 Playwright 浏览器（如果需要）
-if [ ! -d "$HOME/.cache/ms-playwright" ] && [ ! -d "$HOME/Library/Caches/ms-playwright" ]; then
-    echo "🌐 安装 Playwright 浏览器..."
-    npx playwright install chromium
-    echo ""
-fi
-
-# 环境变量配置
+# 隔离账号及目标
 export BASE_URL="${BASE_URL:-http://localhost:8090}"
-export TEST_USERNAME="${TEST_USERNAME:-admin}"
-export TEST_PASSWORD="${TEST_PASSWORD:-admin123}"
+: "${TEST_USERNAME:?Set TEST_USERNAME to the isolated test account}"
+: "${TEST_PASSWORD:?Set TEST_PASSWORD to the isolated test account password}"
+
+npx playwright install chromium firefox webkit
 
 echo "📋 测试配置:"
 echo "   BASE_URL: $BASE_URL"

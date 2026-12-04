@@ -14,6 +14,7 @@ package dispatch
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -29,7 +30,7 @@ func submitAndWait(t *testing.T, p *Pipeline, n int) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			qr := NewQueuedRequest("obs-be3-"+itoa(i), "tenant", "gpt-obs", context.Background(), nil)
+			qr := NewQueuedRequest("obs-be3-"+strconv.Itoa(i), "tenant", "gpt-obs", context.Background(), nil)
 			p.Submit(context.Background(), qr)
 		}(i)
 	}

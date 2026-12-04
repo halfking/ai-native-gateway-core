@@ -57,6 +57,7 @@ const AuditLogView = () => import('./views/AuditLogView.vue')
 const CompressionView = () => import('./views/CompressionView.vue')
 const DataLifecycleView = () => import('./views/DataLifecycleView.vue')
 const SettingsView = () => import('./views/SettingsView.vue')
+const SystemConfigView = () => import('./views/SystemConfigView.vue')
 const MaaSAccountView = () => import('./views/tenant/MaaSAccountView.vue')
 const MaaSBillsView = () => import('./views/tenant/MaaSBillsView.vue')
 const MaaSPricingView = () => import('./views/tenant/MaaSPricingView.vue')
@@ -385,6 +386,7 @@ export const router = createRouter({
     { path: '/admin/compression',   component: CompressionView, meta: { requiresPlatformOps: true } },
     { path: '/admin/data-lifecycle', component: DataLifecycleView, meta: { requiresPlatformOps: true } },
     { path: '/admin/settings',     component: SettingsView, meta: { requiresSuper: true } },
+    { path: '/admin/system-config', component: SystemConfigView, meta: { requiresSuper: true } },
     { path: '/admin/agents',       component: AgentRegistryView, meta: { requiresSuper: true } },
     { path: '/admin/modules',      component: ModulesView, meta: { requiresSuper: true } },
     { path: '/admin/prompt-injection', component: PromptInjectionSettingsView, meta: { requiresAuth: true } }, // 2026-11-27 非管理员菜单轮：读面 admin 档（detections/stats 本租户）；写面 super 闸已收严，页内写按钮 isSuperAdmin 守卫

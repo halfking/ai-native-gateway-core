@@ -376,6 +376,67 @@
     </table>
   </div>
 
+  <!-- 续轮补记（L328）：订正/更新第八节 -->
+  <h2>九、续轮补记（2026-12-04 · L328）</h2>
+  <div class="sub">本节<strong>订正并更新</strong>第八节的三条状态，另新增三条；全部读数来自本轮实测（ssh / psql / journalctl / 离线门）。</div>
+
+  <div class="grid g2">
+    <div class="card">
+      <div style="font-weight:600;margin-bottom:8px">① 凭据漂移根治 <span class="pill ok">已落地</span></div>
+      <div style="color:var(--dim);font-size:13.5px">
+        211 引擎新增 <code>dd_sync_admin_password</code>（对齐 154/245 的 <code>[9.1/9]</code>）：候选槽 readyz 之后、<strong>任何</strong>登录门之前同步部署凭据。<br><br>
+        <strong>已一致 ⇒ 零写</strong>（只读比对 bcrypt，不动 <code>users.updated_at</code>）；不一致才用 pgcrypto 写 <code>gen_salt('bf',10)</code>，写完当场验登录 200，否则 <code>dd_fail</code>（旧槽继续服务）。<br><br>
+        新事实：211 的 <code>gateway.env</code> 与运行中容器<strong>都没有</strong> <code>LLM_GATEWAY_ADMIN_PASSWORD</code> ⇒ 登录完全依赖 <code>users</code> 表，漂移无自愈路径。
+      </div>
+    </div>
+    <div class="card">
+      <div style="font-weight:600;margin-bottom:8px">② 验证读数 <span class="pill ok">零生产写</span></div>
+      <div style="color:var(--dim);font-size:13.5px">
+        离线门 <code>tests/deploy_211_admin_password_sync_test.sh</code>：<strong>34 断言全绿</strong>；变异自证 3 条（无条件写 / 不脱敏 / 回退命令替换）全部被拦。<br><br>
+        本轮抓到并修掉一处真缺陷：<code>dd_pg_run_sql</code> 被命令替换调用 ⇒ 子 shell 赋值传不回 ⇒ 失败原因恒为空。<br><br>
+        <strong>真机零写端到端</strong>（211 活跃槽 8781）：同步前后 <code>users.updated_at</code> 同为 <code>2026-12-04 04:37:32.114423+08</code>。
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:14px">
+    <table>
+      <thead><tr><th>#</th><th>项</th><th>本轮结论（实测）</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>1</td>
+          <td><code>credit_ledger</code> 分区 vs 幂等窗口</td>
+          <td><span class="pill ok">已收口</span> 分区 <code>2026_07/08/10/11/12</code> + <code>2027_01</code> + <code>DEFAULT</code> 全在；<code>credit_ledger</code> <strong>不在</strong>任何 DROP/TTL 清单；promote 为单条 CTE ⇒ 幂等读面（视图＝hot ∪ 父表）<strong>无界</strong>。旧文「仅覆盖 11-26 起」是<strong>数据跨度</strong>被误当<strong>分区覆盖</strong>，已订正。</td>
+        </tr>
+        <tr>
+          <td>2</td>
+          <td>04:37 密码变更来源</td>
+          <td><span class="pill ok">钉到主机</span> sshd 显示 04:37:31–32 只有 <code>192.168.31.30</code>（root 公钥 <code>SHA256:/ELxtoXX…</code>）在线；<code>~/.llm-gateway-211.env</code> mtime <code>04:37:33</code> 与 <code>users.updated_at 04:37:32.114</code> 差 1 秒 ⇒ <strong>口令轮换</strong>（env 与库同时改）。边界：<code>log_statement=none</code>、无 <code>audit_logs</code>、非交互 ssh 不写 history ⇒ 钉不到具体命令；<code>.30</code> 归属待运维确认。</td>
+        </tr>
+        <tr>
+          <td>3</td>
+          <td>证据质量</td>
+          <td><span class="pill warn">订正</span> 211 <code>credit_ledger</code> 763 行中 <strong>761 行是上一轮测试夹具</strong>（<code>test-tenant-*</code>），另 2 行属租户 <code>chenb</code>（<code>pool='granted'</code>）⇒ 旧文「生产 7 天 pool 分布 255/255/251、52 请求」全部来自夹具：仍证明三层写入形态，但<strong>不是</strong>独立生产流量证据。</td>
+        </tr>
+        <tr>
+          <td>4</td>
+          <td>154 与 245 的库</td>
+          <td><span class="pill warn">订正</span> 两者指向<strong>同一个</strong> PG 实例 <code>172.16.2.210:5432/llm_gateway</code>（<code>system_identifier=7659999004872011815</code>），该库 ledger 仅 2 行、零测试残留；两机 admin 行 <code>updated_at</code> 微秒级一致。旧文「库不同」不成立。</td>
+        </tr>
+        <tr>
+          <td>5</td>
+          <td>154/245 跑 <code>TestDeductThreeTier</code></td>
+          <td><span class="pill info">待拍板</span> 夹具<strong>只建不删</strong>；211 上一轮已留 106 租户 / 95 组织 / 101 用户 / 101 钱包 / 761 ledger 行。共用生产库当前零残留 ⇒ 跑一次即污染成 211 形态。需 owner 选：照跑 / 零写对拍 / 临时库。</td>
+        </tr>
+        <tr>
+          <td>6</td>
+          <td>211 admin 口令片段</td>
+          <td><span class="pill warn">建议轮换</span> 本轮一只探针的 dollar-quote 少写 <code>$</code>，psql 报错把语句片段（⇒ 口令中段）回显进了会话输出。改 <code>~/.llm-gateway-211.env</code> 后跑一次同步腿即可让 env 与 <code>users</code> 重新一致。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
   <div class="foot">
     审计与部署记录 · 全部读数来自实测（SSH / psql / curl / git），未使用推断值充当结论。<br>
     区分说明：<strong>事实</strong>＝实测读数；<strong>推断</strong>＝已标注；<strong>未做</strong>＝已列明。零 schema 变更 / 零生产写（部署流程本身除外）。

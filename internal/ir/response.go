@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1330,7 +1331,7 @@ func buildResponsesResponseOutput(ir *InternalResponse, msgID, status string) []
 			}
 			item := map[string]any{
 				"type":      "function_call",
-				"id":        msgID + "_fc_" + itoa(index),
+				"id":        msgID + "_fc_" + strconv.Itoa(index),
 				"call_id":   tc.ID,
 				"name":      tc.Name,
 				"arguments": tc.Arguments,
@@ -1372,27 +1373,6 @@ func mapFinishReasonToResponsesStatus(reason string) string {
 // itoa is a small strconv-free integer formatter for tool call indices.
 // Tool calls rarely exceed a handful per response, so a tiny allocation-free
 // path keeps the hot serializer simple.
-func itoa(i int) string {
-	if i == 0 {
-		return "0"
-	}
-	neg := i < 0
-	if neg {
-		i = -i
-	}
-	var buf [20]byte
-	pos := len(buf)
-	for i > 0 {
-		pos--
-		buf[pos] = byte('0' + i%10)
-		i /= 10
-	}
-	if neg {
-		pos--
-		buf[pos] = '-'
-	}
-	return string(buf[pos:])
-}
 
 // shortIDFromSeed hashes a seed string (model name, response id, timestamp)
 // into a 24-char alphanumeric suffix suitable for use in Responses API
