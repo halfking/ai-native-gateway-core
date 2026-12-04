@@ -32,6 +32,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/bg"
@@ -435,9 +436,12 @@ const opsAutoApplyCandidatesSQL = `
 
 // OpsRemediationWorker 周期性地自动应用高置信度的运维动作。
 type OpsRemediationWorker struct {
-	h       *PIAnalysisHandler
-	cfgFn   func() OpsRemediationConfig
-	started bool
+	h     *PIAnalysisHandler
+	cfgFn func() OpsRemediationConfig
+	// startOnce 承载 Start 的幂等（2026-12-05 批判式审计轮 §4.4 收口）：
+	// 普通 bool 的「检查-置位」在并发 Start 下可起两个循环（-race 不友好）。
+	// DB 侧 applied 谓词虽提供最终幂等，但双循环意味着双倍查询与日志噪音。
+	startOnce sync.Once
 }
 
 // NewOpsRemediationWorker 创建 worker。cfgFn 可为 nil（用默认配置）。
@@ -445,35 +449,33 @@ func NewOpsRemediationWorker(h *PIAnalysisHandler, cfgFn func() OpsRemediationCo
 	return &OpsRemediationWorker{h: h, cfgFn: cfgFn}
 }
 
-// Start 启动 worker 循环（幂等）。
+// Start 启动 worker 循环（幂等，并发安全）。
 func (w *OpsRemediationWorker) Start(ctx context.Context) {
 	if w == nil || w.h == nil || w.h.db == nil {
 		return
 	}
-	if w.started {
-		return
-	}
-	w.started = true
-	slog.Info("pi_ops_remediation_worker started")
-	bg.SpawnLoop(ctx, "pi_ops_remediation.loop", func(ctx context.Context) {
-		w.runOnce(ctx)
-		for {
-			cfg := w.config()
-			interval := cfg.Interval
-			if interval <= 0 {
-				interval = 5 * time.Minute
+	w.startOnce.Do(func() {
+		slog.Info("pi_ops_remediation_worker started")
+		bg.SpawnLoop(ctx, "pi_ops_remediation.loop", func(ctx context.Context) {
+			w.runOnce(ctx)
+			for {
+				cfg := w.config()
+				interval := cfg.Interval
+				if interval <= 0 {
+					interval = 5 * time.Minute
+				}
+				ticker := time.NewTicker(interval)
+				select {
+				case <-ctx.Done():
+					ticker.Stop()
+					slog.Info("pi_ops_remediation_worker stopping")
+					return
+				case <-ticker.C:
+					ticker.Stop()
+					w.runOnce(ctx)
+				}
 			}
-			ticker := time.NewTicker(interval)
-			select {
-			case <-ctx.Done():
-				ticker.Stop()
-				slog.Info("pi_ops_remediation_worker stopping")
-				return
-			case <-ticker.C:
-				ticker.Stop()
-				w.runOnce(ctx)
-			}
-		}
+		})
 	})
 }
 
