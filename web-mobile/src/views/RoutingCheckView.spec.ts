@@ -9,10 +9,8 @@ import { ApiError } from '@/api/client'
  *
  * 钉三条**契约性**行为，都是从后端实现推出来的、容易写错的地方：
  *   ① 「无变体」时后端返回的是**合法空结果**（candidates: []）而不是错误
- *      （admin/routing.go:288-296）⇒ 视图必须显示「无候选」，不能进错误态。
  *      ★ 反过来做也过不了：把空结果当错误，会让「模型名打错」显示成「加载失败」。
  *   ② 候选分「可路由 / 被阻塞」两组显示 —— 后端特意始终返回全部候选并带阻塞
- *      原因（admin/routing.go:273-275 注释），被阻塞的才是 explain 的价值所在。
  *   ③ model 为空不发请求（后端 model 缺失直接 400，:272-275）。
  */
 
@@ -53,7 +51,6 @@ const RESOLVE_OK = {
   ],
 }
 
-// 后端 admin/routing.go:288-296：无变体时返回的**合法空响应**。
 const RESOLVE_EMPTY = {
   client_model: 'no-such-model',
   canonical_name: 'no-such-model',
@@ -134,7 +131,6 @@ describe('RoutingCheckView 路由检查', () => {
 })
 
 /**
- * 全量可路由性总览（2026-10-08，admin/routing.go:2075 `beforeAfter`）。
  *
  * ★ 这组用例守三件**后端事实导致的行为**：
  *   ① 按需加载 —— overview 是全网笛卡尔积，不能随 explain 的输入框自动拉。

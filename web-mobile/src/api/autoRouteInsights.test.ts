@@ -105,7 +105,6 @@ describe('★ isApproximate —— 判定依据是后端给的位，不是我们
 })
 
 describe('★ blockedIsInconclusive —— 近似模式的 blocked=0 是「没算」不是「没拦」', () => {
-  // 后端只有 exact 分支聚合 blocked_candidates（admin/analytics.go:1019-1045）；
   // approximate/mixed 的补数 SQL 里没有这一列 ⇒ 字段必然零值。
   it('exact ⇒ 可信（blocked=0 就是真的一个都没被拦）', () => {
     expect(blockedIsInconclusive({ approximate: false, data_source: 'exact' })).toBe(false)

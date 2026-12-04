@@ -80,7 +80,6 @@ describe('matrix：只发后端 allowlist 里的值', () => {
 
   // ★ TypeScript 的 `as const` **编译后不存在**，`as any` 就能塞进
   //   `metric: 'latency'`，而后端对非法 metric 是 400 且不做 ToLower
-  //   （analytics.go:114-117）。⇒ API 层必须做运行时 allowlist 守卫。
   it('★ 运行时塞进非法 metric ⇒ 不发（退后端默认 count），不吃 400', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(MATRIX))
     await fetchRouteMatrix({ metric: 'latency' as never })

@@ -35,7 +35,6 @@ import { req, type RequestOptions } from './client'
  *      result.TotalRequests += cnt
  *      if withOutbound > 0 { result.CompressedTotal += cnt }   // ← 整组都算
  *      ```
- *      （compression_stats.go:173-176）按 `strategy` 分组，
  *      `with_outbound = COUNT(rb.outbound_body)` 是**组内**计数
  *      ⇒ 只要组内有任意一行有 outbound_body，**整组 cnt 都进 CompressedTotal**。
  *      ⇒ `compression_rate = CompressedTotal / TotalRequests`（:187，**0-1 比例**）
@@ -68,7 +67,6 @@ import { req, type RequestOptions } from './client'
  * 公共：时间窗参数
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-/** compression_stats.go:74 / admin/compression_sessions.go:40 的缺省。 */
 export const HOURS_DEFAULT = 24
 /** :75-77 钳位下界（不是回落，是 clamp）。 */
 export const HOURS_MIN = 1
@@ -133,7 +131,6 @@ export function timeWindowQuery(q: TimeWindowQuery | undefined): string {
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 /**
- * compression_stats.go:16-21。
  * ★ `rate` 是 **0-1 的比例**（:294 `compressed/total`），
  * 与 data-lifecycle 的 `percent_of_total`（0-100）**单位相反**。
  * ★ `hour` 的粒度**随时间窗变化**，见 `seriesGranularityOf`。
@@ -146,7 +143,6 @@ export interface HourBucket {
 }
 
 /**
- * compression_stats.go:113-130 `compressionStatsRunSteps`（匿名 struct）。
  *
  * 必检：五个。
  * ★ 后七个是 `*int64` + **omitempty** ⇒ 值不达阈值时**键不存在**。

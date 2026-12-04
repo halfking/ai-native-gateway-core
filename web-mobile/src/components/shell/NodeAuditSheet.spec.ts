@@ -105,7 +105,7 @@ describe('operationLabel', () => {
   it('连字符 test-now 命中（后端真实落库值，:35）', () => {
     expect(operationLabel('test-now', t)).toBe('audit.opTestNow')
   })
-  it('下划线 test_now 也容忍（后端注释里的写法，audit_operations.go:14）', () => {
+  it('下划线 test_now 也容忍（后端注释里的写法，）', () => {
     expect(operationLabel('test_now', t)).toBe('audit.opTestNow')
   })
   it('enable_toggle 命中（:63）', () => {

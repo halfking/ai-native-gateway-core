@@ -10,7 +10,6 @@ import { setLocale, locale } from '@/i18n'
  *
  * ★ 本页最该被钉住的四条**全是「不能只说一半」**：
  *   ① **404 身兼两职**：不存在 **与** 跨租户被过滤都返 404
- *      （analytics.go:806-810）⇒ 不许只说「这个请求不存在」。
  *   ② **l2 缺失有两种说法**：形态上不可能（后端连查询都不发）／
  *      查了但表里没这行。二者必须分开说。
  *   ③ **l1 的 splat 覆盖不可判定**：有新键 = blob 跑过（有证据）；
@@ -59,7 +58,6 @@ async function typeAndLoad(w: W, id: string): Promise<void> {
   await flushPromises()
 }
 
-/* ── 夹具：逐字照抄 admin/analytics.go:817-841（无 l2）/ :889-916（有 l2） ── */
 
 const HEX32 = 'a1b2c3d4e5f60718293a4b5c6d7e8f90'
 const DASHED = 'a1b2c3d4-e5f6-0718-293a-4b5c6d7e8f90'

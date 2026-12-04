@@ -134,7 +134,6 @@ function summary(over: Partial<ReportGrainReport> = {}): Record<string, unknown>
   return { report: grain(over) }
 }
 
-/** `admin/report_rollup.go:318-319 `berr`` 的降级信封 —— **主键整个消失**。 */
 function degraded(): ReportRollupDegradedResponse {
   return { degraded: true, error_code: 'REPORT_SNAPSHOTS_NOT_MIGRATED' }
 }
@@ -143,7 +142,6 @@ function option(over: Partial<ReportDimensionOption> = {}): ReportDimensionOptio
   return { key: '7', requests: 42, ...over }
 }
 
-/** `dimensions` 六个键全部无 omitempty ⇒ 恒在（`domains/reportrollup/dimensions.go:27-33`）。 */
 function dims(over: Partial<Record<string, unknown>> = {}): Record<string, unknown> {
   return {
     providers: [option({ key: '7', requests: 42, name: 'openai' })],
@@ -1155,11 +1153,11 @@ describe('fetch 端到端', () => {
 // ══════════════════════════════════════════════════════════════════════════
 
 describe('常量取值', () => {
-  it('★ REPORT_ROLLUP_DEGRADED_CODE === report_rollup.go:319 `berr` 的字面量', () => {
+  it('★ REPORT_ROLLUP_DEGRADED_CODE === `berr` 的字面量', () => {
     expect(REPORT_ROLLUP_DEGRADED_CODE).toBe('REPORT_SNAPSHOTS_NOT_MIGRATED')
   })
 
-  it('★ REPORT_ROLLUP_DB_UNAVAILABLE_MESSAGE === report_rollup.go:100 的字面量', () => {
+  it('★ REPORT_ROLLUP_DB_UNAVAILABLE_MESSAGE === 的字面量', () => {
     expect(REPORT_ROLLUP_DB_UNAVAILABLE_MESSAGE).toBe('database not available')
   })
 
@@ -1171,7 +1169,7 @@ describe('常量取值', () => {
     expect([...REPORT_ROLLUP_VIEWS]).toEqual(['provider', 'internal', 'credential', 'key'])
   })
 
-  it('★ REPORT_ROLLUP_DEFAULT_VIEW === report_rollup.go:160 的缺省', () => {
+  it('★ REPORT_ROLLUP_DEFAULT_VIEW === 的缺省', () => {
     expect(REPORT_ROLLUP_DEFAULT_VIEW).toBe('provider')
   })
 
@@ -1179,11 +1177,11 @@ describe('常量取值', () => {
     expect([...REPORT_ROLLUP_SOURCES]).toEqual(['grain', 'mixed', 'legacy', 'request_metrics'])
   })
 
-  it('★ REPORT_ROLLUP_MAX_RANGE_DAYS === report_rollup.go:144 的 366', () => {
+  it('★ REPORT_ROLLUP_MAX_RANGE_DAYS === 的 366', () => {
     expect(REPORT_ROLLUP_MAX_RANGE_DAYS).toBe(366)
   })
 
-  it('★ REPORT_ROLLUP_DEFAULT_WINDOW_DAYS === report_rollup.go:125 的 7 天闭区间', () => {
+  it('★ REPORT_ROLLUP_DEFAULT_WINDOW_DAYS === 的 7 天闭区间', () => {
     expect(REPORT_ROLLUP_DEFAULT_WINDOW_DAYS).toBe(7)
   })
 
@@ -1233,7 +1231,7 @@ describe('常量取值', () => {
     expect(REPORT_GRAIN_ALWAYS_KEYS as readonly string[]).not.toContain('filter')
   })
 
-  it('★ REPORT_DIMENSIONS_KEYS 六维与 dimensions.go:27-33 一致', () => {
+  it('★ REPORT_DIMENSIONS_KEYS 六维与 一致', () => {
     expect([...REPORT_DIMENSIONS_KEYS]).toEqual([
       'providers',
       'credentials',

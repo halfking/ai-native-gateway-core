@@ -34,7 +34,6 @@ import {
  *
  * 后端：`taskprofile/handler.go:128-136 `RegisterTaskProfileRoutes``（**第七种注册形态：方法内嵌路由模式 + 跨包**）
  * + `:141-180`（handleProfile）+ `:155-159`（profileView 匿名内嵌 ⇒ JSON 扁平）
- * + `taskprofile/suggest.go:45-105`（Suggest / escalateTier）+ `corrections.go:131-163`（Stats）
  * + `taskprofile/`registry`.go:25 :98-106 :128-136`，由 `admin/handler.go:1842` 用 `admin` 挂载。
  *
  * 重点是源文件头写明的十二件事 (1)…(12)。带 ★ 的自校验判据都能被变异打掉。
@@ -188,12 +187,12 @@ describe('任务档案 · 常量与路径', () => {
     expect(TASK_PROFILE_ENTRY_OPTIONAL_KEYS).toEqual(['correction_stats'])
   })
 
-  it('suggestion 是 5 个恒在键（suggest.go:29-37）', () => {
+  it('suggestion 是 5 个恒在键（）', () => {
     expect(TASK_PROFILE_SUGGESTION_KEYS).toHaveLength(5)
     expect(TASK_PROFILE_SUGGESTION_KEYS).toEqual(['task_type', 'tier', 'fallback_tiers', 'min_confidence', 'tier_source'])
   })
 
-  it('suggestion 也带一个同名 correction_stats（suggest.go:40）', () => {
+  it('suggestion 也带一个同名 correction_stats（）', () => {
     expect(TASK_PROFILE_SUGGESTION_OPTIONAL_KEYS).toEqual(['correction_stats'])
   })
 
@@ -206,7 +205,7 @@ describe('任务档案 · 常量与路径', () => {
     expect(TASK_PROFILE_TIERS).toEqual(['tier-a', 'tier-b', 'tier-c'])
   })
 
-  it('升级阈值是 0.3 / 5 / +0.05（suggest.go:20 `correctionEscalationRate` :22 :24）', () => {
+  it('升级阈值是 0.3 / 5 / +0.05（`correctionEscalationRate` :22 :24）', () => {
     expect(TASK_PROFILE_CORRECTION_ESCALATION_RATE).toBe(0.3)
     expect(TASK_PROFILE_CORRECTION_MIN_SAMPLES).toBe(5)
     expect(TASK_PROFILE_ESCALATION_MIN_CONFIDENCE_BUMP).toBe(0.05)
@@ -260,7 +259,7 @@ describe('任务档案 · 顶层形状', () => {
     expect(r.task_types).toEqual([])
   })
 
-  it('★ 未知任务类型（description 为空串）时通过（suggest.go:48-57）', () => {
+  it('★ 未知任务类型（description 为空串）时通过（）', () => {
     const r = unwrapTaskProfile({
       registry_version: '',
       schema_version: 1,
@@ -440,7 +439,7 @@ describe('任务档案 · profile 的恒在键', () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe('任务档案 · suggestion 的恒在键', () => {
-  it('完整的 suggestion 通过（suggest.go:29-37）', () => {
+  it('完整的 suggestion 通过（）', () => {
     const s = unwrapTaskProfileSuggestion(debuggingEntryOf().suggestion, 's')
     expect(s.tier).toBe('tier-a')
     expect(s.tier_source).toBe('registry')
@@ -727,15 +726,15 @@ describe('任务档案 · 修正统计自洽 (11)', () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe('任务档案 · tier 升级表 (10)', () => {
-  it('tier-c 升到 tier-b（suggest.go:98-99）', () => {
+  it('tier-c 升到 tier-b（）', () => {
     expect(escalatedTier('tier-c')).toBe('tier-b')
   })
 
-  it('tier-b 升到 tier-a（suggest.go:100-101）', () => {
+  it('tier-b 升到 tier-a（）', () => {
     expect(escalatedTier('tier-b')).toBe('tier-a')
   })
 
-  it('★ tier-a 原地不动（suggest.go:102-103 `TierA` 的 default 分支）', () => {
+  it('★ tier-a 原地不动（`TierA` 的 default 分支）', () => {
     expect(escalatedTier('tier-a')).toBe('tier-a')
   })
 
@@ -757,7 +756,7 @@ describe('任务档案 · 升级规则一致性 (9)', () => {
     expect(correctionStatsTriggerEscalation(undefined)).toBe(false)
   })
 
-  it('★ 样本数不足 5（4 条、rate 1.0）时不触发（suggest.go:69 的 && 短路）', () => {
+  it('★ 样本数不足 5（4 条、rate 1.0）时不触发（的 && 短路）', () => {
     expect(correctionStatsTriggerEscalation(unwrapCorrectionStat(statOf('coding', 4, 0, 4), 'c'))).toBe(false)
   })
 
@@ -797,7 +796,7 @@ describe('任务档案 · 升级规则一致性 (9)', () => {
     expect(suggestionFollowsEscalationRule(e)).toBe(true)
   })
 
-  it('★ ★ 顶格的 tier-a 即使触发升级也留在 tier-a（suggest.go:102-103 `TierA`）', () => {
+  it('★ ★ 顶格的 tier-a 即使触发升级也留在 tier-a（`TierA`）', () => {
     const topTier = {
       ...debuggingEntryOf(),
       correction_stats: statOf('debugging', 10, 7, 3),
