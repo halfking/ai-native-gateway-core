@@ -19,7 +19,7 @@ export default {
     limit: 'Limit',
     refresh: 'Refresh',
     loading: 'Loading…',
-    days: { d1: '1日間', d7: '7日間', d30: '30日間' },
+    days: { d1: '1 日', d7: '7 日', d30: '30 日' },
     limits: { l50: '50', l200: '200', l500: '500', l1000: '1000' },
   },
   actions: {
@@ -44,5 +44,5 @@ export default {
     oldExpires: '変更前 expires_at',
     newExpires: '変更後 expires_at',
     noDiff: 'この操作に差分フィールドはありません',
-  }
+  },
 }
