@@ -1136,6 +1136,7 @@ docs/audit/2026-11-30-双周审计-行号锚复合锚根治.md	1ad1af7b17d8a1e62
 docs/audit/2026-11-30-根目录48份存量md迁移排期与引用清单.md	4c54bac1988814959af45905c96908dad0a7dc01	2026-11-30	30	0	
 docs/audit/2026-11-30-行号锚根治形态方案与影响面清单.md	4c54bac1988814959af45905c96908dad0a7dc01	2026-11-30	34	0	
 docs/audit/2026-12-04-legacy-items-investigation.md	f5be04d66f55306021e29880f1887d2dc2ab4465	2026-12-05	5	0	
+docs/audit/2026-12/2026-12-04-L332-owner拍板项落地轮-交接文档.md	4960de42d4ec9939c5a4f3b13e1c514a31ef34f9	2026-12-04	1	0	
 docs/audit/245-154-chase-blockers-2026-11-28.md	353c968968bf16a9469551f304f0f1a13d1702a7	2026-11-30	1	0	
 docs/audit/CRITICAL-AUDIT-2026-10-29-identification-round.md	b9132ac91e50739e42fa15141577fa98e40afde7	2026-10-29	5	0	
 docs/audit/M0-核对报告-2026-11.md	82632bae5fd7a1f48a6db4049292ddb1d05cd35d	2026-11-11	4	0	
@@ -1819,4 +1820,3 @@ docs/架构优化v6/08-dispatch-executor-loop.md	362f2b88db6fc0540afe54c5b2092ca
 docs/架构优化v6/09-ir-class-journal-decoupling.md	362f2b88db6fc0540afe54c5b2092cab4b21f18a	2026-08-27	9	0	
 docs/架构优化v6/10-dual-backend-queue.md	362f2b88db6fc0540afe54c5b2092cab4b21f18a	2026-08-27	3	0	
 docs/测试/01-selfcheck-timely-recovery/cases.md	978a50d17bb7e92d29b98ce126df8ea2ce7e8a77	2026-09-09	2	0	
-docs/audit/2026-12/2026-12-04-L332-owner拍板项落地轮-交接文档.md	4960de42d4ec9939c5a4f3b13e1c514a31ef34f9	2026-12-04	1	0	
