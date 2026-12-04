@@ -118,8 +118,13 @@ func (p *AuthProvider) Authenticate(ctx context.Context, req *authplugin.AuthReq
 	}
 
 	// Best-effort last_login 更新（与 native 同：忽略错误）。
-	//nolint:errcheck
-	p.db.ExecContext(qctx, `UPDATE users SET last_login_at = ? WHERE id = ?`, time.Now().Unix(), u.ID)
+	// ★ 2026-12-05（12h 修订审计轮 · P1-4）：旧形态把返回值和 error 都不接
+	//   ⇒ SQLite 写失败（磁盘满 / 库锁 / 只读）时【无任何日志】
+	//   ⇒ last_login_at 永远不更新，管理台「最近登录」系统性为空、且无从发现。
+	// ⇒ 现在接住 error 并记 Warn（仍然不阻断登录——它本来就是 best-effort）。
+	if _, lerr := p.db.ExecContext(qctx, `UPDATE users SET last_login_at = ? WHERE id = ?`, time.Now().Unix(), u.ID); lerr != nil {
+		slog.Warn("sqliteauth: update last_login_at failed", "error", lerr, "user_id", u.ID)
+	}
 
 	token, expiresAt, signErr := admin.SignTokenWithRoles(u.ID, u.TenantID, u.Username, u.Role, u.Roles, p.secretKey, u.MustChangePassword)
 	if signErr != nil {

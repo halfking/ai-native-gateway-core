@@ -147,9 +147,18 @@ if not user or not pw or not db:
 #   而生产库【库名恰好等于用户名】(llm_gateway) ⇒ psql 默认连「与用户同名的库」⇒
 #   功能上照样连得上，只有按显式环境变量名比对的断言能钉住它。
 # URI 查询串只做百分号解码、不把 + 当空格（libpq 同款，门 S11 钉住）。
-# 没有环境变量可表达的参数（fallback_application_name / keepalives* / sslpassword…）
-#   带不过去 ⇒ 打一行提示、不中断：它们不是连得上连不上的必要条件；万一缺了它
-#   连不上，psql 照常报错 ⇒ 本腿照常失败，不会静默成功。
+#
+# ★★ 2026-12-05（12h 修订审计轮 · P0-1）：**两个参数会改写【传输安全等级】、
+#   却没有等价的环境变量口径** ⇒ 原样映射会【静默降级】、且连得上 ⇒ 必须自己算。
+#   ① requiressl=1：libpq 在 URI 形态下把 sslmode 抬到 require
+#      （实测 psql 18.6：?sslmode=disable&requiressl=1 仍强制 TLS ⇒
+#       「server does not support SSL, but SSL was required」）；
+#      而 PGREQUIRESSL 在 PGSSLMODE 已设时【不生效】
+#      （实测：PGSSLMODE=disable PGREQUIRESSL=1 ⇒ 连得上、且没走 TLS）
+#      ⇒ 同一个 DSN、两种形态、传输安全性不同 ⇒ 那正是本脚本要消除的偏差。
+#      ⇒ **绝不写 PGREQUIRESSL**；改成把有效 sslmode 算出来写进 PGSSLMODE。
+#   ② ssl=true：JDBC 兼容别名 ⇒ 等价 sslmode=require，但【只在 sslmode 缺席时生效】
+#      （实测：?ssl=true ⇒ 强制 TLS；?ssl=true&sslmode=disable ⇒ disable 胜出）。
 PG_ENV_NAMES = {
     'host': 'PGHOST', 'hostaddr': 'PGHOSTADDR', 'port': 'PGPORT',
     'dbname': 'PGDATABASE', 'user': 'PGUSER', 'password': 'PGPASSWORD',
@@ -157,13 +166,56 @@ PG_ENV_NAMES = {
     'target_session_attrs': 'PGTARGETSESSIONATTRS',
     'connect_timeout': 'PGCONNECT_TIMEOUT', 'client_encoding': 'PGCLIENTENCODING',
     'options': 'PGOPTIONS', 'application_name': 'PGAPPNAME', 'sslmode': 'PGSSLMODE',
-    'requiressl': 'PGREQUIRESSL', 'sslcert': 'PGSSLCERT', 'sslkey': 'PGSSLKEY',
+    'sslcert': 'PGSSLCERT', 'sslkey': 'PGSSLKEY',
     'sslrootcert': 'PGSSLROOTCERT', 'sslcrl': 'PGSSLCRL', 'sslcrldir': 'PGSSLCRLDIR',
-    'sslsni': 'PGSSLSNI', 'requirepeer': 'PGREQUIREPEER', 'krbsrvname': 'PGKRBSRVNAME',
+    'krbsrvname': 'PGKRBSRVNAME',
     'gsslib': 'PGGSSLIB', 'gssencmode': 'PGGSSENCMODE', 'service': 'PGSERVICE',
-    'servicefile': 'PGSERVICEFILE', 'load_balance_hosts': 'PGLOADBALANCEHOSTS',
-    'sslcertmode': 'PGSSLCERTMODE',
 }
+
+# 【带不过去、但丢掉也不让连接变弱】的参数 ⇒ 只提示、不中断。
+#   判据＝丢掉它只让连接变慢/变吵，要么毫无影响、要么 psql 会【明确报错】（连不上）。
+PG_BENIGN_DROP = {
+    'fallback_application_name', 'keepalives', 'keepalives_idle',
+    'keepalives_interval', 'keepalives_count', 'tcp_user_timeout',
+    'sslpassword', 'sslcompression',
+}
+
+# 【带不过去、且丢掉会让连接【变弱但照样连得上】或【语义改变】】的参数 ⇒ 不猜、
+#   直接点名失败。
+#   require_auth / ssl_min_protocol_version / ssl_max_protocol_version /
+#   sslnegotiation / sslcertmode / requirepeer / sslsni / replication /
+#   load_balance_hosts / gssdelegation
+# ★ 为什么不「映射到环境变量就好」：这些环境变量（PGREQUIREAUTH /
+#   PGSSLMINPROTOCOLVERSION / PGSSLNEGOTIATION / …）只在 PG16~18 的 libpq 里存在
+#   ⇒ 远端 psql 旧一点时会被【静默忽略】⇒ 连接照样连得上、但安全等级被悄悄降下来
+#   ⇒ 那正是本轮要消灭的那类偏差 ⇒ 所以【不猜】：点名失败、让运维显式处理。
+PG_REFUSE_DROP = {
+    'require_auth', 'ssl_min_protocol_version', 'ssl_max_protocol_version',
+    'sslnegotiation', 'sslcertmode', 'requirepeer', 'sslsni', 'replication',
+    'load_balance_hosts', 'gssdelegation',
+}
+
+# SSL 强度（弱→强）：用于「取更强的一方」⇒ 保证环境变量口径【不强于】URI 形态。
+_SSLMODE_STRENGTH = {'disable': 0, 'allow': 1, 'prefer': 2, 'require': 3,
+                     'verify-ca': 4, 'verify-full': 5}
+_SSLMODE_TRUE = ('1', 'true', 'yes', 'on')
+
+
+def _effective_sslmode(sslmode, requiressl, ssl_flag):
+    """算出【有效 sslmode】——libpq URI 形态下 ssl/requiressl 这两个别名会改写安全等级。
+
+    ★ 两条规则都是实测出来的（psql 18.6，本机 PG17 服务端 ssl=off ⇒
+      「require」必失败、「disable/allow/prefer」连得上 ⇒ 两者可区分）：
+      ① ssl=true ⇒ sslmode=require，但**只在 sslmode 缺席时**生效；
+      ② requiressl=1 ⇒ sslmode 至少抬到 require（**连显式的 disable 也抬**）。
+    ⇒ 取【更强的一方】，绝不强于 URI 形态；verify-* 本来就强于 require ⇒ 保留。
+    """
+    if sslmode is None and (ssl_flag or '').lower() in _SSLMODE_TRUE:
+        sslmode = 'require'
+    if (requiressl or '').lower() in _SSLMODE_TRUE:
+        if sslmode is None or _SSLMODE_STRENGTH.get(sslmode, 2) < _SSLMODE_STRENGTH['require']:
+            sslmode = 'require'
+    return sslmode
 
 
 def pg_env_from_url(url, base):
@@ -183,19 +235,37 @@ def pg_env_from_url(url, base):
     name = unquote((u.path or '')[1:])
     if name:
         parts.append(('dbname', name))
+    query = {}
     dropped = []
     for pair in u.query.split('&'):
         if not pair:
             continue
         k, _, v = pair.partition('=')
         k = unquote(k)
-        if k in PG_ENV_NAMES:
+        if k in ('sslmode', 'requiressl', 'ssl'):
+            query[k] = unquote(v)
+        elif k in PG_ENV_NAMES:
             parts.append((k, unquote(v)))
         else:
             dropped.append(k)
+    # sslmode / requiressl / ssl ⇒ 合成【有效 sslmode】后写进 PGSSLMODE。
+    effective = _effective_sslmode(query.get('sslmode'),
+                                    query.get('requiressl'),
+                                    query.get('ssl'))
+    if effective is not None:
+        parts.append(('sslmode', effective))
     out = dict(base)
     for k, v in parts:
         out[PG_ENV_NAMES[k]] = v
+    # ★ 2026-12-05（12h 修订审计轮 · P0-1）：【丢掉会让连接变弱却照样连得上】的参数
+    #   在这里就点名失败（「提示但不中断」对这类参数不成立）⇒ 让它落进调用方的
+    #   ValueError 兜底 ⇒ 在调 psql 之前停。
+    hard = [k for k in dropped if k in PG_REFUSE_DROP]
+    if hard:
+        raise ValueError('库连接串里的参数 %s 带不过去、且【丢掉会让连接变弱或语义改变】'
+                         '（没有跨 libpq 版本都成立的环境变量口径）⇒ 拒绝继续。'
+                         '请改用等价的 sslmode/连接串形态，或升级目标机 psql。'
+                         % ', '.join(hard))
     return out, sorted(set(dropped))
 
 
@@ -218,8 +288,10 @@ except ValueError as e:
 if pg_env.get('PGPASSWORD'):
     _secrets.append(pg_env['PGPASSWORD'])
 if dropped:
+    # ★ 2026-12-05（12h 修订审计轮 · P0-1）：走到这里的都是【丢掉也不让连接变弱】的
+    #   参数（判据见 PG_BENIGN_DROP）⇒ 只提示、不中断。
     print('[sync-admin] 提示：库连接串里的参数 %s 没有对应的 libpq 环境变量，本次未带过去'
-          '（libpq 的 URI 形态会带上它）' % ', '.join(dropped), file=sys.stderr)
+          '（不影响连接安全性；libpq 的 URI 形态会带上它）' % ', '.join(dropped), file=sys.stderr)
 
 # ── 2026-12-05（L337 审计轮）：与 211 引擎的 dd_sync_admin_password 对齐 ──────────
 # 旧形态的三处缺口（211 那条腿 2026-12-04 落地时已修，本脚本一直没跟上）：

@@ -1,23 +1,52 @@
 #!/bin/bash
 #
 # 批量删除 i18n 死键脚本 - Week 3 Day 2 Batch 1
+#
 # 执行: ./batch-delete-i18n-keys.sh batch1 key1 key2 key3...
 #
-
+# ── 2026-12-05（12h 修订审计轮 · P0-3）：本脚本改成【web/scripts/batch-delete-dead-keys.mjs 的薄封装】──
+#
+#   旧形态的三个前提与仓内事实全部不符 ⇒ 它【一次也没真正删过键】：
+#   ① LANGUAGES=("zh-CN" "en" "ja" "ko" "zh-TW" "fr" "de" "es")
+#      而真实 locale 目录是 zh-CN / zh-TW / en-US / ja-JP / es-ES / fr-FR / de-DE / ar-SA
+#      ⇒ 8 个里只有 2 个存在。
+#   ② file="$LOCALES_DIR/$lang.json" ⇒ 仓里**根本没有** <lang>.json 这种文件
+#      （真实形态是 <lang>/<namespace>.ts 的目录 + 每命名空间一个 TS 模块）
+#      ⇒ 每一次都走「⚠️ 不存在」分支 ⇒ KEY_DELETED 恒为 0。
+#   ③ jq "del(.$key)" 是按【扁平 JSON】写的 ⇒ 就算文件存在也会删错形态。
+#   ④ 验证阶段 `if vue-tsc --noEmit | tee ...` ⇒ 管道的状态码来自 tee（恒 0）
+#      ⇒ 「类型检查通过」永远打印 ⇒ 又一处假绿。
+#
+#   ⇒ 现在【不重复实现】死键删除：统一走 web/scripts/batch-delete-dead-keys.mjs
+#     （那一份已修：目录枚举语种、ESM import 正确、引用检查会失败即红、默认演练不写盘）。
+#   ⇒ 本封装保留原命令行形态（batch_name + 键列表），但【默认只演练】，
+#     真删必须显式 --apply。
+#
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 WEB_DIR="$PROJECT_ROOT/web"
-LOCALES_DIR="$WEB_DIR/src/locales"
-LANGUAGES=("zh-CN" "en" "ja" "ko" "zh-TW" "fr" "de" "es")
+DELETER="$WEB_DIR/scripts/batch-delete-dead-keys.mjs"
 
-# 参数检查
 if [ $# -lt 2 ]; then
   echo "错误: 需要批次名和至少一个键名"
-  echo "用法: $0 batch_name key1 key2 key3..."
+  echo "用法: $0 [--apply] batch_name key1 key2 key3..."
   echo ""
   echo "示例: $0 batch1 'auth.logout' 'menu.settings' 'common.error'"
+  echo ""
+  echo "不加 --apply ⇒ 只演练、不写盘（默认）"
+  exit 1
+fi
+
+APPLY=0
+if [ "${1:-}" = "--apply" ]; then
+  APPLY=1
+  shift
+fi
+
+if [ ! -f "$DELETER" ]; then
+  echo "❌ 找不到真正的删除工具: $DELETER"
   exit 1
 fi
 
@@ -25,111 +54,56 @@ BATCH_NAME="$1"
 shift
 KEYS_TO_DELETE=("$@")
 
-# 创建日志文件
 LOG_FILE="$PROJECT_ROOT/docs/WEEK3_${BATCH_NAME}_DELETE.log"
+mkdir -p "$(dirname "$LOG_FILE")"
+
 {
   echo "=== 批量删除 i18n 死键日志 ==="
   echo "批次: $BATCH_NAME"
   echo "时间: $(date)"
+  echo "模式: $([ "$APPLY" -eq 1 ] && echo '真删 --apply' || echo '演练（不写盘）')"
   echo "键数量: ${#KEYS_TO_DELETE[@]}"
-  echo "语种: ${LANGUAGES[*]}"
+  echo "真正的删除工具: web/scripts/batch-delete-dead-keys.mjs"
   echo ""
 } > "$LOG_FILE"
 
 echo "📋 批量删除 i18n 死键"
 echo "批次: $BATCH_NAME"
 echo "键数量: ${#KEYS_TO_DELETE[@]}"
-echo "语种数: ${#LANGUAGES[@]}"
+echo "模式: $([ "$APPLY" -eq 1 ] && echo '真删 --apply' || echo '演练（不写盘）')"
 echo "日志: $LOG_FILE"
 echo ""
 
-# 二次确认
-read -p "⚠️ 确认删除这些键吗? (输入 'yes' 确认): " -r
-if [[ ! $REPLY == "yes" ]]; then
-  echo "❌ 已取消"
-  exit 0
-fi
-
-echo "🚀 开始删除..."
-echo ""
-
-DELETED_COUNT=0
-FAILED_COUNT=0
-
-# 删除每个键
-for key in "${KEYS_TO_DELETE[@]}"; do
-  echo "删除: $key" | tee -a "$LOG_FILE"
-  
-  KEY_DELETED=0
-  for lang in "${LANGUAGES[@]}"; do
-    file="$LOCALES_DIR/$lang.json"
-    
-    if [ ! -f "$file" ]; then
-      echo "  ⚠️ $lang.json 不存在" | tee -a "$LOG_FILE"
-      continue
-    fi
-    
-    # 检查键是否存在
-    if ! jq -e "has(\"$key\")" "$file" >/dev/null 2>&1; then
-      echo "  ℹ️ $lang.json 中键不存在" | tee -a "$LOG_FILE"
-      continue
-    fi
-    
-    # 使用 jq 删除键
-    tmp_file=$(mktemp)
-    if jq "del(.$key)" "$file" > "$tmp_file" 2>/dev/null; then
-      mv "$tmp_file" "$file"
-      echo "  ✅ $lang.json" | tee -a "$LOG_FILE"
-      KEY_DELETED=1
-    else
-      echo "  ❌ $lang.json (jq 失败)" | tee -a "$LOG_FILE"
-      rm -f "$tmp_file"
-      FAILED_COUNT=$((FAILED_COUNT + 1))
-      continue
-    fi
-  done
-  
-  if [ "$KEY_DELETED" -eq 1 ]; then
-    DELETED_COUNT=$((DELETED_COUNT + 1))
+if [ "$APPLY" -eq 1 ]; then
+  # 真删仍要一次人工确认（部署/运维通道非交互时 read 会 EOF ⇒ 退出 ⇒ 不会静默删）。
+  read -p "⚠️ 确认删除这些键吗? (输入 'yes' 确认): " -r
+  if [[ ! $REPLY == "yes" ]]; then
+    echo "❌ 已取消"
+    exit 0
   fi
-  
-  echo "" | tee -a "$LOG_FILE"
-done
-
-# 验证阶段
-echo "🔍 验证阶段..."
-echo "" | tee -a "$LOG_FILE"
-{
-  echo "验证阶段:"
-  echo ""
-} >> "$LOG_FILE"
-
-cd "$WEB_DIR"
-
-# 1. 类型检查
-echo "1. TypeScript 类型检查..." | tee -a "$LOG_FILE"
-if vue-tsc --noEmit 2>&1 | tee -a "$LOG_FILE"; then
-  echo "   ✅ 类型检查通过" | tee -a "$LOG_FILE"
+  set -- --apply "${KEYS_TO_DELETE[@]}"
 else
-  echo "   ⚠️ 类型检查有警告 (非阻塞)" | tee -a "$LOG_FILE"
+  set -- "${KEYS_TO_DELETE[@]}"
 fi
-echo "" | tee -a "$LOG_FILE"
 
-# 总结
+# 真正干活的那一份（语种枚举 / 引用检查 / 演练默认都在它里面）。
+cd "$WEB_DIR"
+set +e
+node "$DELETER" "$@" 2>&1 | tee -a "$LOG_FILE"
+rc=${PIPESTATUS[0]}
+set -e
+
 {
   echo ""
-  echo "=== 删除总结 ==="
-  echo "成功删除的键: $DELETED_COUNT"
-  echo "失败的键: $FAILED_COUNT"
-  echo "总计请求: ${#KEYS_TO_DELETE[@]}"
-  echo ""
-  echo "下一步: git add + git commit"
+  echo "=== 结束 ==="
+  echo "退出码: $rc"
+  echo "下一步: git add web/src/locales && git commit"
 } >> "$LOG_FILE"
 
 echo ""
-echo "✅ 完成! 已删除 $DELETED_COUNT 个键 (失败: $FAILED_COUNT)"
-echo "📋 日志: $LOG_FILE"
-echo ""
-echo "下一步命令:"
-echo "  git add web/src/locales/*.json"
-echo "  git commit -m \"chore(i18n): 删除 Batch $BATCH_NAME 死键 ($DELETED_COUNT 个)\""
+if [ "$rc" -eq 0 ]; then
+  echo "✅ 完成! 日志: $LOG_FILE"
+else
+  echo "❌ 有失败项（退出码 ${rc}）⇒ 见日志: $LOG_FILE"
+fi
+exit "$rc"
