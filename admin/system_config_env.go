@@ -40,6 +40,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -310,19 +311,32 @@ func (h *Handler) envWriteApply(w http.ResponseWriter, r *http.Request, res *env
 	}
 	var results []envWriteResult
 	var backups []string
+	// ★ 2026-12-05（12h 修订审计轮 · P2-2）：**两段式落笔**。
+	//   旧形态：逐个文件「写一个、落一个」⇒ 第一个文件已改、第二个失败
+	//   ⇒ 响应 500、**状态半改**（运维看到的与实际生效的不一致）。
+	//   现在：第一段把所有目标文件的内容都算好、写到各自的同目录临时文件里
+	//   （★ 这一段失败 ⇒ 一个字节都没落到目标路径 ★）；
+	//   第二段才逐个 rename 落地（每个 rename 自身是原子的）；
+	//   第二段中途失败 ⇒ 用刚落笔前的备份**逐个回退**已落地的文件。
 	for _, t := range plan {
 		if !t.Writable {
 			writeError(w, http.StatusForbidden, "target file is not writable by this process: "+t.Path)
 			return
 		}
-		line, action, backup, wErr := writeEnvValueToFile(t.Path, key, value)
-		if wErr != nil {
-			writeInternalErrStr(w, "environment file write failed", wErr)
-			return
-		}
-		results = append(results, envWriteResult{Path: t.Path, Line: line, Action: action})
-		if backup != "" {
-			backups = append(backups, backup)
+	}
+	paths := make([]string, 0, len(plan))
+	for _, t := range plan {
+		paths = append(paths, t.Path)
+	}
+	preps, aErr := applyEnvWrites(paths, key, value)
+	if aErr != nil {
+		writeInternalErrStr(w, "environment file write failed", aErr)
+		return
+	}
+	for _, p := range preps {
+		results = append(results, envWriteResult{Path: p.path, Line: p.line, Action: p.action})
+		if p.backup != "" {
+			backups = append(backups, p.backup)
 		}
 	}
 	src := res.sourceFor(key)
@@ -482,14 +496,91 @@ func validateEnvValue(value string) error {
 // writeEnvValueToFile 把 KEY=VALUE 写进 env 文件（**原子替换 + 先备份**）。
 //
 // ★ 返回：落笔后的行号、动作（updated/appended）、备份文件路径。
+//
+// ★ 2026-12-05（12h 修订审计轮 · P2-2）：本函数现在只是
+//
+//	「prepareEnvValueWrite + commitEnvValueWrite」的薄封装 ——
+//	真正的多文件落笔路径（handleEnvWriteApply）改成**两段式**，
+//	以免「第一个文件已改、第二个失败 ⇒ 响应 500 且状态半改」。
 func writeEnvValueToFile(path, key, value string) (int, string, string, error) {
+	prep, err := prepareEnvValueWrite(path, key, value)
+	if err != nil {
+		return 0, "", "", err
+	}
+	if err := commitEnvValueWrite(&prep); err != nil {
+		return 0, "", "", err
+	}
+	return prep.line, prep.action, prep.backup, nil
+}
+
+// applyEnvWrites 两段式落笔：全部预备 → 逐个落地 → 中途失败回退。
+//
+// ★ 语义（★ 这就是 P2-2 要消除的「状态半改」★）：
+//
+//	· 第一段（prepare）失败 ⇒ **一个字节都没落到目标路径**（只有临时文件，随后清掉）；
+//	· 第二段（commit）中途失败 ⇒ 已落地的文件用备份**逐个回退** ⇒ 状态回到
+//	  「什么都没改」；★ 回退本身失败 ⇒ 记 slog.Error（★ 不静默 ★）。
+func applyEnvWrites(paths []string, key, value string) ([]envWritePrep, error) {
+	preps := make([]envWritePrep, 0, len(paths))
+	// ── 第一段：全部预备（失败 ⇒ 零落地）──
+	for _, p := range paths {
+		prep, pErr := prepareEnvValueWrite(p, key, value)
+		if pErr != nil {
+			for i := range preps {
+				if preps[i].tmpName != "" {
+					os.Remove(preps[i].tmpName)
+				}
+			}
+			return nil, pErr
+		}
+		preps = append(preps, prep)
+	}
+	// ── 第二段：逐个落地（中途失败 ⇒ 用备份回退已落地的）──
+	for i := range preps {
+		if cErr := commitEnvValueWrite(&preps[i]); cErr != nil {
+			for j := range preps {
+				if j >= i {
+					if preps[j].tmpName != "" {
+						os.Remove(preps[j].tmpName)
+					}
+					continue
+				}
+				if rErr := rollbackEnvValueWrite(&preps[j]); rErr != nil {
+					slog.Error("admin: rollback of env write failed",
+						"path", preps[j].path, "error", rErr)
+				}
+			}
+			return nil, cErr
+		}
+	}
+	return preps, nil
+}
+
+// envWritePrep 是一次落笔的**预备态**：备份已就位、临时文件已写好，
+// 但**还没落到目标路径**上。
+type envWritePrep struct {
+	path    string
+	tmpName string
+	backup  string
+	line    int
+	action  string
+	st      os.FileInfo
+}
+
+// prepareEnvValueWrite 预备一次落笔（备份 + 临时文件），**不改目标文件**。
+//
+// ★ 两段式的第一段：把所有目标文件的内容都算好、写到各自的同目录临时文件里；
+// ★ 任何一步失败 ⇒ 一个字节都没落到目标路径上（只有临时文件，随后被清掉）。
+func prepareEnvValueWrite(path, key, value string) (envWritePrep, error) {
+	prep := envWritePrep{path: path}
 	st, err := os.Stat(path)
 	if err != nil {
-		return 0, "", "", fmt.Errorf("env file is not readable: %w", err)
+		return prep, fmt.Errorf("env file is not readable: %w", err)
 	}
+	prep.st = st
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return 0, "", "", fmt.Errorf("env file is not readable: %w", err)
+		return prep, fmt.Errorf("env file is not readable: %w", err)
 	}
 	content := string(raw)
 	lines := strings.Split(content, "\n")
@@ -514,44 +605,117 @@ func writeEnvValueToFile(path, key, value string) (int, string, string, error) {
 		lines = append(lines[:insert], append([]string{newLine}, lines[insert:]...)...)
 		backup, bErr := backupEnvFile(path, st)
 		if bErr != nil {
-			return 0, "", "", bErr
+			return prep, bErr
 		}
-		if wErr := writeEnvFileAtomic(path, lines, st); wErr != nil {
-			return 0, "", "", wErr
+		prep.backup = backup
+		prep.line = insert + 1
+		prep.action = "appended"
+	} else {
+		oldLine := lines[target]
+		trimmed := strings.TrimSpace(oldLine)
+		oldPrefix := ""
+		if strings.HasPrefix(trimmed, "export ") {
+			oldPrefix = "export "
+		} else if strings.HasPrefix(trimmed, "export\t") {
+			oldPrefix = "export\t"
 		}
-		return insert + 1, "appended", backup, nil
+		oldValue := ""
+		if idx := strings.Index(trimmed, "="); idx >= 0 {
+			oldValue = trimmed[idx+1:]
+		}
+		newValue := quoteEnvValueLike(value, oldValue)
+		newLine := oldPrefix + key + "=" + newValue
+		// ★ 保留原始缩进（env 文件里通常没有，但有也不该丢）。
+		if lead := oldLine[:len(oldLine)-len(strings.TrimLeft(oldLine, " \t"))]; lead != "" {
+			newLine = lead + newLine
+		}
+		lines[target] = newLine
+
+		backup, bErr := backupEnvFile(path, st)
+		if bErr != nil {
+			return prep, bErr
+		}
+		prep.backup = backup
+		prep.line = target + 1
+		prep.action = "updated"
 	}
 
-	oldLine := lines[target]
-	trimmed := strings.TrimSpace(oldLine)
-	m := envKeyLineRe.FindStringSubmatch(trimmed)
-	_ = m
-	oldPrefix := ""
-	if strings.HasPrefix(trimmed, "export ") {
-		oldPrefix = "export "
-	} else if strings.HasPrefix(trimmed, "export\t") {
-		oldPrefix = "export\t"
+	tmpName, wErr := writeEnvTempFile(path, lines, st)
+	if wErr != nil {
+		return prep, wErr
 	}
-	oldValue := ""
-	if idx := strings.Index(trimmed, "="); idx >= 0 {
-		oldValue = trimmed[idx+1:]
-	}
-	newValue := quoteEnvValueLike(value, oldValue)
-	newLine := oldPrefix + key + "=" + newValue
-	// ★ 保留原始缩进（env 文件里通常没有，但有也不该丢）。
-	if lead := oldLine[:len(oldLine)-len(strings.TrimLeft(oldLine, " \t"))]; lead != "" {
-		newLine = lead + newLine
-	}
-	lines[target] = newLine
+	prep.tmpName = tmpName
+	return prep, nil
+}
 
-	backup, bErr := backupEnvFile(path, st)
-	if bErr != nil {
-		return 0, "", "", bErr
+// commitEnvValueWrite 把预备好的内容原子替换到目标路径。
+func commitEnvValueWrite(p *envWritePrep) error {
+	if p == nil || p.tmpName == "" {
+		return fmt.Errorf("nothing prepared to commit")
 	}
-	if wErr := writeEnvFileAtomic(path, lines, st); wErr != nil {
-		return 0, "", "", wErr
+	if err := os.Rename(p.tmpName, p.path); err != nil {
+		return fmt.Errorf("atomic replace failed: %w", err)
 	}
-	return target + 1, "updated", backup, nil
+	p.tmpName = ""
+	return nil
+}
+
+// rollbackEnvValueWrite 用落笔前的备份把文件回退（提交阶段中途失败时用）。
+func rollbackEnvValueWrite(p *envWritePrep) error {
+	if p == nil || p.backup == "" {
+		return nil
+	}
+	data, err := os.ReadFile(p.backup)
+	if err != nil {
+		return err
+	}
+	tmpName, err := writeEnvTempFile(p.path, strings.Split(strings.TrimSuffix(string(data), "\n"), "\n"), p.st)
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, p.path); err != nil {
+		return err
+	}
+	return nil
+}
+
+// writeEnvTempFile 把目标内容写进「同目录临时文件」并返回临时文件路径。
+//
+// ★ 临时文件与目标同目录 ⇒ 后续 rename 是**同文件系统内**的原子操作。
+// ★ 单独拆出来是为了让「预备」与「提交」两段共用同一套写法。
+func writeEnvTempFile(path string, lines []string, st os.FileInfo) (string, error) {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".env-write-")
+	if err != nil {
+		return "", fmt.Errorf("cannot create temp file in %s: %w", dir, err)
+	}
+	tmpName := tmp.Name()
+
+	content := strings.Join(lines, "\n")
+	if !strings.HasSuffix(content, "\n") {
+		content += "\n"
+	}
+	if _, err := tmp.WriteString(content); err != nil {
+		tmp.Close()
+		os.Remove(tmpName)
+		return "", fmt.Errorf("write temp file failed: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		os.Remove(tmpName)
+		return "", fmt.Errorf("sync temp file failed: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmpName)
+		return "", fmt.Errorf("close temp file failed: %w", err)
+	}
+	if err := os.Chmod(tmpName, st.Mode().Perm()); err != nil {
+		os.Remove(tmpName)
+		return "", fmt.Errorf("chmod temp file failed: %w", err)
+	}
+	// 属主保持：文件是 root:root 0600 ⇒ 换人也换不了属组（chown 失败不致命）。
+	_ = os.Chown(tmpName, envFileOwnerUID(st), envFileOwnerGID(st))
+	return tmpName, nil
 }
 
 // detectEnvExportPrefix 判断该文件里的赋值行是否带 `export ` 前缀。
@@ -643,35 +807,17 @@ func backupEnvFile(path string, st os.FileInfo) (string, error) {
 // ★ 为什么不用 `os.WriteFile` 直接覆盖：写一半失败会**留下半截文件**，
 // ★ 而这份文件是服务的启动配置 ⇒ 半截文件＝服务起不来。
 // ★ 临时文件与目标同目录 ⇒ rename 是**同文件系统内**的原子操作。
+//
+// ★ 2026-12-05（12h 修订审计轮 · P2-2）：本函数现在只是
+//
+//	「writeEnvTempFile + rename」的薄封装 ⇒ 写入逻辑只有**一份**
+//	（★ 两段式落笔的「预备」段与这个单文件入口共用同一套写法 ★）。
 func writeEnvFileAtomic(path string, lines []string, st os.FileInfo) error {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".env-write-")
+	tmpName, err := writeEnvTempFile(path, lines, st)
 	if err != nil {
-		return fmt.Errorf("cannot create temp file in %s: %w", dir, err)
+		return err
 	}
-	tmpName := tmp.Name()
 	defer os.Remove(tmpName) // rename 成功后这行是 no-op（文件已不在原名）
-
-	content := strings.Join(lines, "\n")
-	if !strings.HasSuffix(content, "\n") {
-		content += "\n"
-	}
-	if _, err := tmp.WriteString(content); err != nil {
-		tmp.Close()
-		return fmt.Errorf("write temp file failed: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return fmt.Errorf("sync temp file failed: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("close temp file failed: %w", err)
-	}
-	if err := os.Chmod(tmpName, st.Mode().Perm()); err != nil {
-		return fmt.Errorf("chmod temp file failed: %w", err)
-	}
-	// 属主保持：文件是 root:root 0600 ⇒ 换人也换不了属组（chown 失败不致命）。
-	_ = os.Chown(tmpName, envFileOwnerUID(st), envFileOwnerGID(st))
 	if err := os.Rename(tmpName, path); err != nil {
 		return fmt.Errorf("atomic replace failed: %w", err)
 	}
