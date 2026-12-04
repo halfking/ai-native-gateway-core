@@ -6,6 +6,8 @@
 #   · 已一致 ⇒ 零写（不动 users.password_hash / updated_at）；不一致 ⇒ pgcrypto 重写哈希
 #   · users 表无该行 / 用户名不唯一 ⇒ 明确失败（不把问题甩给下游的登录 401）
 #   · 写完当场验登录；口令走 stdin 不进 argv，任何待打印文本先脱敏
+#   · 库连接串不作 psql 首参（2026-12-05 L344 收尾）：拆成 libpq 环境变量交给子进程
+#     ⇒ 库口令同样不进 argv（细则见下方 REMOTE 段 pg_env_from_url 处注释）
 #
 # 调用方：scripts/deploy-seamless.sh 的 [9.1/9]（候选槽就绪后、切流前）；
 #        scripts/ops/sync-245-env-from-154.sh。
@@ -92,6 +94,7 @@ set -euo pipefail
 # ★ 远端 Python 兼容性：245/154 实测 3.6.8 ⇒ 不用 walrus / capture_output / text=。
 python3 <<'PY'
 import json, os, re, subprocess, sys, time, urllib.error, urllib.request, uuid
+from urllib.parse import unquote, urlsplit
 
 def read_env(path):
     out = {}
@@ -111,6 +114,92 @@ db = env.get('LLM_GATEWAY_DATABASE_URL', '')
 if not user or not pw or not db:
     print('ERROR: missing ADMIN_USER/PASSWORD/DATABASE_URL in env', file=sys.stderr)
     sys.exit(1)
+
+# ── 2026-12-05（L344 收尾）：库连接串不再作 psql 首参 ──────────────────────────
+# 旧形态 `psql <连接串> …` ⇒ 连接串（含库口令）进 argv ⇒ 目标机上 ps 可见。
+# 现在把 URI 拆成 libpq 环境变量交给子进程：argv 里没有连接串。
+# 语义与 URI 形态一致——URI 里写了的分量覆盖环境里的同名 PG*；URI 里没写的分量
+#   不动环境（libpq 的优先级本来就是「连接串 > 环境变量 > 默认值」⇒ 没写口令时
+#   仍由环境或 ~/.pgpass 提供，与原来相同）。
+# 每个连接参数对应哪个环境变量，用【显式映射表】，不靠「PG + 参数名大写」的规则推：
+#   规则有两个例外——dbname→PGDATABASE、application_name→PGAPPNAME（不是 PGDBNAME /
+#   PGAPPLICATION_NAME）。★ 这个坑是门先行当场抓到的：首版按规则推 ⇒ PGDATABASE 没设；
+#   而生产库【库名恰好等于用户名】(llm_gateway) ⇒ psql 默认连「与用户同名的库」⇒
+#   功能上照样连得上，只有按显式环境变量名比对的断言能钉住它。
+# URI 查询串只做百分号解码、不把 + 当空格（libpq 同款，门 S11 钉住）。
+# 没有环境变量可表达的参数（fallback_application_name / keepalives* / sslpassword…）
+#   带不过去 ⇒ 打一行提示、不中断：它们不是连得上连不上的必要条件；万一缺了它
+#   连不上，psql 照常报错 ⇒ 本腿照常失败，不会静默成功。
+PG_ENV_NAMES = {
+    'host': 'PGHOST', 'hostaddr': 'PGHOSTADDR', 'port': 'PGPORT',
+    'dbname': 'PGDATABASE', 'user': 'PGUSER', 'password': 'PGPASSWORD',
+    'passfile': 'PGPASSFILE', 'channel_binding': 'PGCHANNELBINDING',
+    'target_session_attrs': 'PGTARGETSESSIONATTRS',
+    'connect_timeout': 'PGCONNECT_TIMEOUT', 'client_encoding': 'PGCLIENTENCODING',
+    'options': 'PGOPTIONS', 'application_name': 'PGAPPNAME', 'sslmode': 'PGSSLMODE',
+    'requiressl': 'PGREQUIRESSL', 'sslcert': 'PGSSLCERT', 'sslkey': 'PGSSLKEY',
+    'sslrootcert': 'PGSSLROOTCERT', 'sslcrl': 'PGSSLCRL', 'sslcrldir': 'PGSSLCRLDIR',
+    'sslsni': 'PGSSLSNI', 'requirepeer': 'PGREQUIREPEER', 'krbsrvname': 'PGKRBSRVNAME',
+    'gsslib': 'PGGSSLIB', 'gssencmode': 'PGGSSENCMODE', 'service': 'PGSERVICE',
+    'servicefile': 'PGSERVICEFILE', 'load_balance_hosts': 'PGLOADBALANCEHOSTS',
+    'sslcertmode': 'PGSSLCERTMODE',
+}
+
+
+def pg_env_from_url(url, base):
+    """URI 连接串 → libpq 环境变量。返回 (环境, 带不过去的参数名)。"""
+    u = urlsplit(url)
+    if u.scheme not in ('postgres', 'postgresql'):
+        raise ValueError('连接串不是 postgres:// 或 postgresql:// 形态的 URI')
+    parts = []
+    if u.username:
+        parts.append(('user', unquote(u.username)))
+    if u.password:
+        parts.append(('password', unquote(u.password)))
+    if u.hostname:
+        parts.append(('host', u.hostname))
+    if u.port is not None:
+        parts.append(('port', str(u.port)))
+    name = unquote((u.path or '')[1:])
+    if name:
+        parts.append(('dbname', name))
+    dropped = []
+    for pair in u.query.split('&'):
+        if not pair:
+            continue
+        k, _, v = pair.partition('=')
+        k = unquote(k)
+        if k in PG_ENV_NAMES:
+            parts.append((k, unquote(v)))
+        else:
+            dropped.append(k)
+    out = dict(base)
+    for k, v in parts:
+        out[PG_ENV_NAMES[k]] = v
+    return out, sorted(set(dropped))
+
+
+# 待打印文本先脱敏：口令本体、库连接串本体与库口令。
+_secrets = [s for s in (pw, db) if s]
+
+
+def redact(text):
+    for s in _secrets:
+        text = text.replace(s, '<REDACTED>')
+    return re.sub(r'(postgres(?:ql)?://)[^/\s@]*@', r'\1<REDACTED>@', text)
+
+
+try:
+    pg_env, dropped = pg_env_from_url(db, os.environ)
+except ValueError as e:
+    # 只在切流前失败、不猜形态：非 URI / 端口非法等一律点名，不静默退回旧形态。
+    print('[sync-admin] ✗ 库连接串拆不成 libpq 环境变量：%s' % redact(str(e)), file=sys.stderr)
+    sys.exit(1)
+if pg_env.get('PGPASSWORD'):
+    _secrets.append(pg_env['PGPASSWORD'])
+if dropped:
+    print('[sync-admin] 提示：库连接串里的参数 %s 没有对应的 libpq 环境变量，本次未带过去'
+          '（libpq 的 URI 形态会带上它）' % ', '.join(dropped), file=sys.stderr)
 
 # ── 2026-12-05（L337 审计轮）：与 211 引擎的 dd_sync_admin_password 对齐 ──────────
 # 旧形态的三处缺口（211 那条腿 2026-12-04 落地时已修，本脚本一直没跟上）：
@@ -153,30 +242,21 @@ sql = (
     "SELECT (SELECT count(*) FROM tgt), (SELECT count(*) FROM upd);\n"
 )
 
-# 待打印文本先脱敏：口令本体、库连接串里的凭据段。
-_secrets = [s for s in (pw,) if s]
-
-
-def redact(text):
-    for s in _secrets:
-        text = text.replace(s, '<REDACTED>')
-    return re.sub(r'(postgres(?:ql)?://)[^/\s@]*@', r'\1<REDACTED>@', text)
-
-
 # 2026-09-18: the shared 252 PG runs near its connection ceiling (~90/100 with
 # sibling products), so a single psql attempt randomly dies with
 # "too many clients" and aborted three consecutive deploys AFTER the candidate
 # had already passed every health gate. Retry connection-class failures.
 # -X：不读 psqlrc（远端 root 的 psqlrc 不得影响发布路径）；-At：无对齐、只出行，
-# 便于解析 found|updated。
-psql_cmd = ['psql', db, '-X', '-v', 'ON_ERROR_STOP=1', '-At', '-f', '-']
+# 便于解析 found|updated；-w：永不交互式要口令（部署里卡住比失败更糟）。
+# 连接信息全部在上面算出的 pg_env 里 ⇒ 这条命令行的 argv 里没有连接串、没有库口令。
+psql_cmd = ['psql', '-X', '-w', '-v', 'ON_ERROR_STOP=1', '-At', '-f', '-']
 transient = ('too many clients', 'starting server', 'terminating connection')
 # 2026-09-18 D+1 retest: saturation is persistent (90+ idle sibling
 # connections), a single success needs a ~80s window — 3×5s still failed.
 out = ''
 for attempt in range(1, 9):
     r = subprocess.run(psql_cmd, input=sql, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                       universal_newlines=True)
+                       universal_newlines=True, env=pg_env)
     if r.returncode == 0:
         out = (r.stdout or '').strip()
         break
