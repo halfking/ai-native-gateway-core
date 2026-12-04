@@ -102,7 +102,6 @@ function response(over: Record<string, unknown> = {}): Record<string, unknown> {
 
 describe('常量对齐后端字面量', () => {
   it('★ 响应 status 是三值', () => {
-    // admin/probe_dashboard.go:1851
     expect([...api.PROBE_TASK_STATUSES]).toEqual(['pending', 'in_flight', 'completed'])
   })
 

@@ -33,7 +33,6 @@ import {
  *
  * 判据钉十二组不变量：
  *  ① ★★★★★ **「降级」是 200 + 一个两键信封，主键整个消失**
- *      （`admin/report_rollup.go:317-319 `berr``）⇒ 两个端点各自都必须按**分形状**渲染，
  *      不能当成「加载失败」。
  *  ② ★★★★★ `source` **不是独立字段，而是从 `coverage` 两个数组派生**
  *      （`grainreport.go:945-951`）⇒ 不一致就是违例。
@@ -792,7 +791,6 @@ describe('⑨ 维度候选', () => {
   })
 
   it('⑨-2 ★★★★ models 的 name **恒缺**（fill() 只回填三个维度）', async () => {
-    // ★★ `admin/report_rollup.go:378-380` 只把 names 传给 providers/credentials/api_keys
     //   ⇒ models/tenants/persons 连 names 表都没传进去 ⇒ 恒缺，不是「回查失败」。
     mDims.mockResolvedValue(dimPayload({ models: [{ key: 'gpt-4o', requests: 5 }] }))
     const w = await mountView()

@@ -101,9 +101,14 @@ func TestProductionWiringPassesSessionTTL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read main_config.go: %v", err)
 	}
+	redisWiring, err := os.ReadFile("../../cmd/gateway/main_redis_sessions.go")
+	if err != nil {
+		t.Fatalf("read main_redis_sessions.go: %v", err)
+	}
 	if !strings.Contains(src, "cfg, sessionTTL, configFile") ||
-		!strings.Contains(src, "session.NewManager(redisClient, sessionTTL)") {
-		t.Error("gateway must pass the shared configuration TTL to session.Manager")
+		!regexp.MustCompile(`setupRedisSessionDeps\([^)]*cfg\.SessionTTLHours, sessionTTL,`).MatchString(src) ||
+		!strings.Contains(string(redisWiring), "session.NewManager(redisClient, sessionTTL)") {
+		t.Error("gateway must pass the shared configuration TTL to session.Manager through Redis setup")
 	}
 	idx := strings.Index(src, "memoraprewarm.NewWiring(")
 	if idx < 0 {
@@ -137,7 +142,7 @@ func TestProductionWiringPassesSessionTTL(t *testing.T) {
 			call)
 	}
 	// 顺带钉住：会话 TTL 在 main() 里**只算一次**（两个消费点共用同一个变量）。
-	if n := strings.Count(src+string(config), "time.Duration(cfg.SessionTTLHours) * time.Hour"); n != 1 {
+	if n := strings.Count(src+string(config)+string(redisWiring), "time.Duration(cfg.SessionTTLHours) * time.Hour"); n != 1 {
 		t.Errorf("网关启动代码里 `time.Duration(cfg.SessionTTLHours) * time.Hour` 出现 %d 次，期望 1 次\n"+
 			"★ 会话 TTL 必须**只算一次**、两个消费点（session.Manager / memoraprewarm）共用同一个值，\n"+
 			"  否则两处各算一遍又可能分叉 ⇒ 同一个键上的两次 EXPIRE 又变成竞态。", n)

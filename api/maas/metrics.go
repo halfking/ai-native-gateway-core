@@ -5,6 +5,7 @@
 package maasapi
 
 import (
+	"strconv"
 	"time"
 
 	"github.com/labstack/echo/v5"
@@ -77,7 +78,7 @@ func metricsMiddleware() echo.MiddlewareFunc {
 			// 触发，状态码也会一律误记为 200。闭包在 WriteHeader 时刻
 			// 读取最终 Status 并计算总延迟。
 			res.Before(func() {
-				status := itoa(res.Status)
+				status := strconv.Itoa(res.Status)
 				maasHTTPRequestsTotal.WithLabelValues(method, route, status).Inc()
 				maasHTTPDurationSeconds.WithLabelValues(method, route, status).
 					Observe(time.Since(start).Seconds())
@@ -95,27 +96,4 @@ func redactRoute(route string) string {
 		return "unmatched"
 	}
 	return route
-}
-
-func itoa(v int) string {
-	// 小而直接的 int → string，避免 fmt.Sprintf 在热路径的分配开销。
-	if v == 0 {
-		return "0"
-	}
-	neg := v < 0
-	if neg {
-		v = -v
-	}
-	var buf [20]byte
-	i := len(buf)
-	for v > 0 {
-		i--
-		buf[i] = byte('0' + v%10)
-		v /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
 }

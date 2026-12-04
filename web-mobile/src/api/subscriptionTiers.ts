@@ -26,7 +26,6 @@ import { req, type RequestOptions } from './client'
  *     （tenant_admin 403）⇒ 抽屉席须设 `requiresRole: 'super_admin'`
  *     并同步 `src/components/shell/AppDrawer.spec.ts` 白名单。
  *     ⚠️ `requireSuperAdmin` 是**局部变量名**；真正的定义在
- *     `cmd/gateway/main_jwt_middleware.go:93` `func `newRequireSuperAdminMiddleware`()`，
  *     函数体 `:68` 逐字 `if role, _ := c.Get("role").(string); role != "super_admin"`
  *     ⇒ `:69` `http.StatusForbidden`。
  *     ⇒ ★★★ **按变量名去那个文件里找定义是找不到的**（那里只出现函数名）——

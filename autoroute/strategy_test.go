@@ -2,6 +2,7 @@ package autoroute
 
 import (
 	"context"
+	"strconv"
 	"testing"
 )
 
@@ -42,7 +43,7 @@ func TestAssignStrategy_ABEnabled_50Pct(t *testing.T) {
 	const N = 1000
 	var baseline, pattern int
 	for i := 0; i < N; i++ {
-		s := AssignStrategy("req-" + itoa(i))
+		s := AssignStrategy("req-" + strconv.Itoa(i))
 		switch s {
 		case StrategyBaseline:
 			baseline++
@@ -66,7 +67,7 @@ func TestAssignStrategy_ABEnabled_AllBaseline(t *testing.T) {
 	defer DisableABTest()
 
 	for i := 0; i < 50; i++ {
-		s := AssignStrategy("req-" + itoa(i))
+		s := AssignStrategy("req-" + strconv.Itoa(i))
 		if s != StrategyBaseline {
 			t.Errorf("100%% baseline: got %q, want %q", s, StrategyBaseline)
 		}
@@ -78,7 +79,7 @@ func TestAssignStrategy_ABEnabled_AllPattern(t *testing.T) {
 	defer DisableABTest()
 
 	for i := 0; i < 50; i++ {
-		s := AssignStrategy("req-" + itoa(i))
+		s := AssignStrategy("req-" + strconv.Itoa(i))
 		if s != StrategyPatternLayered {
 			t.Errorf("0%% baseline: got %q, want %q", s, StrategyPatternLayered)
 		}

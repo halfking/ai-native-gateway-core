@@ -12,7 +12,6 @@ import {
  * GET /api/admin/task-profile/corrections/stats
  *   · `taskprofile/handler.go:250-299`（`handleCorrectionStats`）
  *   · `taskprofile/corrections.go:131-161`（`Stats`）/`:167-196`（`Recent`）
- *   · `taskprofile/suggest.go:45-93`（`Suggest`）/`:96-105`（`escalateTier`）
  *   · `taskprofile/corrections.go:27-39`（`Correction`）/ sql/migrations/startup/724_task_type_corrections.sql
  *
  * - **注册**：`taskprofile/handler.go:131` `mux.HandleFunc("GET /api/admin/task-profile/corrections/stats", wrap(h.handleCorrectionStats))`
@@ -28,17 +27,14 @@ import {
  * ══════════════════════════════════════════════════════════════════════════
  *
  * (1) ★★★★★ **★★ 同一个死值 / 活值，在两个端点上完全相反 —— 本批最重要的发现。**
- *     `Suggest` 的三个 `tier_source`（`suggest.go:34-36` 注释）里，
  *     `confidence_escalation` 在**批 98 的 `/api/admin/task-profile`** 上是**死值**
  *     （那里传 `confidence = 1.0`，而 `minConf` 被 cap 到 1 ⇒ `1.0 < minConf` 永不成立）；
  *     ★★★ **在本端点上它是活值** —— `handleCorrectionStats:290` 传的是 `confidence = 0.75`
- *     ⇒ ⇒ 判据式 `confidence < minConf`（`suggest.go:77`）在 `minConf > 0.75` 时**成立**。
  *     ⇒ ⇒ 注册表里 `MinConfidence ∈ {0.65, 0.70, 0.75, 0.80, 0.85}`（`taskprofile/`registry`.go:39-70`）
  *       ⇒ `devops`(0.80) / `chat`(0.80) / `documentation`(0.85) / `summary`(0.85) 会命中。
  *     ⇒ ⇒ ★★★★ **可达性结论必须绑定到「哪个端点的哪个 confidence」，不能沿用到同族另一个端点。**
  *
  * (2) ★★★★★ **★ 升级过的 `min_confidence` 会把同一个类型推过 0.75 这条线。**
- *     `suggest.go:72-74` 在命中升级规则时 `minConf += 0.05`（cap 1）。
  *     ⇒ `min_confidence = 0.75` 的类型（`coding` / `testing` / `dependency` / `code` / `creative`）
  *       升级后变成 `0.80` ⇒ **`0.75 < 0.80` 成立** ⇒ 命中 `confidence_escalation`。
  *     ⇒ ⇒ ★★ 边界格是 **`0.75 + 0.05 = 0.80` 严格大于 `0.75`**：
@@ -47,7 +43,6 @@ import {
  *       `min_confidence = 0.80`（带着 +0.05 的痕迹）而 `tier_source = confidence_escalation`
  *       —— **`tier_source` 被覆盖，但 `min_confidence` 保留了升级的证据。**
  *
- * (3) ★★★★★ **`suggest.go:80-82` 的「空 fallback 补 tier-b」分支在本端点上是活的。**
  *     `documentation` / `summary` 的 `FallbackTiers: []string{}`（`taskprofile/registry.go:46-47`）
  *     ⇒ 命中 (1) 的 `confidence_escalation` ⇒ `fallbacks` 被补成 `["tier-b"]`。
  *     ⇒ ★ 在批 98 那个端点上（confidence 1.0）这个分支是死的 —— 又一条「两端点相反」。
@@ -100,10 +95,8 @@ import {
  *      建表 `724_task_type_corrections.sql:33-34` 两列可空，且 `Record` 把从
  *      `auto_route_selections_all` 扫出来的 `*float64` / `*string` **原样透传**进 INSERT（`corrections.go:111`）
  *      ⇒ ⇒ **null 在真实数据上完全可达**（分类器没记置信度时就是 null）。
- *      ★ 对照：`Suggestion.CorrectionStats` 是指针**且**有 `omitempty`（`suggest.go:40`）⇒ **缺席**，不是 null。
  *
  * (14) ★★★★★ **★ 升级用的 `+ 0.05` 在 float64 上不总是得到「好看的两位小数」。**
- *      `suggest.go:72` 是 `minConf += escalationMinConfidenceBump`，IEEE 双精度实测：
  *      `0.70 + 0.05 === 0.75` ✓ · `0.75 + 0.05 === 0.80` ✓ · `0.85 + 0.05 === 0.90` ✓
  *      但 ★★ **`0.80 + 0.05 === 0.8500000000000001`（≠ `0.85`）**、
  *      **`0.65 + 0.05 === 0.7000000000000001`（≠ `0.70`）**
@@ -365,7 +358,6 @@ export function suggestionKeysMatchStats(r: CorrectionStatsResponse): boolean {
 // ── (1)(2)(3) 置信度升级 ──
 
 /**
- * ★★★★★ (1) `suggest.go:77` 的客户端镜像：`confidence < minConf` ⇒ `tier = tier-a`
  * 且 `tier_source = confidence_escalation`。
  * ⇒ ★★ **`<` 不是 `<=`** ⇒ `minConf === confidence` 时**不**命中；
  *   `minConf = 0.75`、`confidence = 0.75` 就是这条边界。
@@ -374,7 +366,6 @@ export function isConfidenceEscalated(confidence: number, minConf: number): bool
   return confidence < minConf
 }
 
-/** ★★ (3) `suggest.go:80-82`：命中置信度升级且 `fallbacks` 为空 ⇒ 补成 `['tier-b']`。 */
 export function confidenceEscalationFallbacks(fallbacks: readonly string[]): string[] {
   return fallbacks.length === 0 ? ['tier-b'] : [...fallbacks]
 }
@@ -383,10 +374,8 @@ export function confidenceEscalationFallbacks(fallbacks: readonly string[]): str
  * ★★★★★★ (1)(2)(3) **`Suggest(taskType, 0.75, stats)` 的完整客户端镜像。**
  *
  * 这是本批最要紧的判据，因为它**三个 `tier_source` 分支全都覆盖到**：
- * 1. 修正升级（`suggest.go:69-75`）：`total ≥ 5` 且 `correction_rate ≥ 0.30`
  *    ⇒ `tier = escalatedTier(preferred_tier)`、`tier_source = correction_escalation`、
  *      `min_confidence += 0.05`（cap 1）。
- * 2. 置信度升级（`suggest.go:77-83`）：`0.75 < min_confidence`（**升级后的值**）
  *    ⇒ `tier = tier-a`、`tier_source = confidence_escalation`、
  *      空 `fallback_tiers` 被补成 `['tier-b']`。
  * 3. ★★ **第 2 步会覆盖第 1 步写下的 `tier_source`，但 `min_confidence` 保留 +0.05 的痕迹**
@@ -430,7 +419,6 @@ export function suggestionMatchesConfidence075(
   )
 }
 
-/** ★★ `escalateTier`（`suggest.go:96-105`）：`c→b`、`b→a`、**其余（含 `tier-a`）→ `a`**。 */
 export function escalatedTierAt(tier: string): string {
   if (tier === 'tier-c') return 'tier-b'
   if (tier === 'tier-b') return 'tier-a'

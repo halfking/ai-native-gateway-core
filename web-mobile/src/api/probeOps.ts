@@ -4,7 +4,6 @@ import { req, type RequestOptions } from './client'
 //   GET /api/admin/probe/queue-tasks       探测队列当前任务
 //   GET /api/admin/probe/provider-latency  各供应商最近一次成功直连探测的延时
 //
-// 鉴权：两条都 `adminWrap` = AdminMiddleware（admin/probe_dashboard.go:1903/1905）
 // 只做认证不判角色 ⇒ tenant_admin 可用。
 //
 // 它回答的是凭据线答不了的一问：「**凭据的当前状态是怎么得出来的**」。

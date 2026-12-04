@@ -112,6 +112,19 @@ func main() {
 		return
 	}
 
+	// ★★★ **★ R8（★ 「给裸词加反引号」路线 ★）独立于两阶段编排 ★★★ ★★★
+	//
+	// ★ 而【为什么【它【与 R7 分开】】★★：★ R7 是【追加一个新锚】、★ 而【R8 是【给【前端那一行里
+	// ★ 本来就有的】那个裸词【加反引号】】** ⇒ ★ ⇒ **⇒ 而【那【不新增任何词】、★ 比 R7【更忠实】】**
+	// ⇒ ★ ⇒ **⇒ 而【那正是 L311 轮 R1 那条路线【一直想做的事】、★ 而它【被一条启发式挡住了】】** ★
+	if *route == "R8" {
+		if err := runBareAnchorRoute(*apply); err != nil {
+			fmt.Fprintf(os.Stderr, "anchor-backfill: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	plan, err := buildPlan(*route)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "anchor-backfill: %v\n", err)

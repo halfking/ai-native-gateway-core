@@ -10,7 +10,6 @@
 // ⚠️★★★ 四个后端语义（详见 api/probeModelHealth.ts 文件头）：
 //
 // (1) ★★★ **后端把 SQL NULL 压成了 0，客户端拿不到区分依据。**
-//     `nullFloat64` / `nullInt`（probe_dashboard.go:2336-2348）对 NULL 返回 0，
 //     而 `ModelHealthSummary` 的 `healthy_percentage` / `avg_success_rate_7d` /
 //     `total_real_success_24h` 都是**普通 `float64` / `int`**（无指针无 omitempty）。
 //     ⇒ 「0% 健康」与「没有数据」在响应里同形。

@@ -271,7 +271,6 @@ const dimGroups = computed(() => {
 
 /**
  * ★★★★ `name` 缺失有**两种成因**，措辞必须分开：
- *   `report_rollup.go:378-380` 的 `fill()` **只回填** providers / credentials / api_keys；
  *   `models` / `tenants` / `persons` **连 names 表都没传进去**
  *   ⇒ 那三个维度的 `name` **恒缺**，不是「回查失败」。
  */

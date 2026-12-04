@@ -610,7 +610,7 @@ if [[ -n "$VIA" ]]; then
             DD_REDIS_CONTAINER DD_REDIS_IMAGE DD_REDIS_DB_START DD_REDIS_DB_END \
             DD_BASE_REGISTRY DD_GO_BASE_IMAGE DD_RUNTIME_BASE_IMAGE \
             DD_ALLOW_STALE_WEB DD_PUBLIC_PROBE_IP DD_ADMIN_USER \
-            DD_SKIP_LOGIN_SMOKE DD_REQUIRE_REQUEST_METRICS DD_REQUEST_METRICS_WAIT_SECS LLM_GATEWAY_HARD_BLOCK_RULES \
+            DD_SKIP_LOGIN_SMOKE DD_SYNC_ADMIN_PASSWORD DD_REQUIRE_REQUEST_METRICS DD_REQUEST_METRICS_WAIT_SECS LLM_GATEWAY_HARD_BLOCK_RULES \
             LLM_GATEWAY_PROBE_LANE_PHYSICAL LLM_GATEWAY_INGRESS_MAX_CONCURRENT \
             LLM_GATEWAY_AUTO_TITLE_ENABLED LLM_GATEWAY_AUTO_SUMMARY_ENABLED \
             LLMGatewayAutoLLMEndpoint LLMGatewayAutoLLMApiKey LLMGatewayAutoLLMModel \
@@ -4307,6 +4307,140 @@ dd_admin_login_body() {
   [[ -n "$pass" ]] || return 1
   printf '%s\n%s' "$user" "$pass" | python3 -c 'import json,sys; u,p=sys.stdin.read().split("\n",1); print(json.dumps({"username":u,"password":p}))'
 }
+
+# ── admin 密码同步（部署凭据 → users 表）─────────────────────────────────
+# ★ 2026-12-04 移植：154/245 的 deploy-seamless.sh 早就有 [9.1/9] 这一腿
+#   （scripts/ops/sync-admin-password-from-env.sh），**211 的 docker 引擎没有**
+#   ⇒ 2026-12-04 04:07 211 部署在「候选槽 V2 日对账验收」处 401 失败，根因＝
+#   **凭据漂移**：admin/auth.go 的登录**只认 users.password_hash**（users 表有行就
+#   不回退 env），而 211 的运行期 env 里**根本没有** LLM_GATEWAY_ADMIN_PASSWORD
+#   （实测 gateway.env 与运行中容器都没有该键）⇒ 库内哈希与部署凭据
+#   DD_ADMIN_PASSWORD 不一致时，**任何**登录门都必 401，且没有任何自愈路径。
+#   当时只补了 401 诊断（scripts/ops/check-reconciliation-v2.py）；这里补根治。
+#
+# ★ 位置（硬要求）：候选槽 readyz 已证明 DB+Redis 就绪**之后**、**任何**需要登录的
+#   门（V2 日对账验收 / 登录冒烟）**之前**。此刻旧槽仍在服务 ⇒ 失败零流量代价。
+#
+# ★ 语义（与 154/245 对齐）：
+#   · 口令来源 = DD_ADMIN_PASSWORD → LLM_GATEWAY_ADMIN_PASSWORD（与登录门同源）
+#   · **已一致 ⇒ 零写**（只读比对 bcrypt，不 UPDATE、不动 users.updated_at）
+#   · 不一致 ⇒ pgcrypto 写 users.password_hash（+ must_change_password=false）
+#   · 写完**当场**用候选槽验登录 200；不通过 ⇒ dd_fail（旧槽继续服务）
+#   · 开关：DD_SYNC_ADMIN_PASSWORD=0 关闭（默认开）
+#
+# ★ 凭据纪律（★ 本轮实测教训，勿删）：
+#   · SQL 一律走 **stdin（herestring）** ⇒ 口令**绝不进 argv**（ps 可见）
+#   · psql 报错会**回显语句片段**（⇒ 可能带出口令）⇒ 失败输出**先脱敏**再打印
+#   · dollar-quote 标签用 bash 内建随机量生成（口令含 $ ' " & 也不需要转义）
+
+# 解析一个能连上 PG 容器的超级用户口令 → DD_PG_AUTH_USER / DD_PG_AUTH_PW。
+# 连接口径与 pg_probe_container / pg_gateway_db_state 同源（容器 POSTGRES_USER →
+# postgres 兜底；密码依次试 容器 POSTGRES_PASSWORD → LLM_GATEWAY_PG_PASSWORD →
+# PG_PASS），复用他人容器（211 = acc-pg17 / acc_super）时同样可用。
+dd_pg_super_auth() {
+  local c="$1" u cand
+  u="$(docker exec "$c" printenv POSTGRES_USER 2>/dev/null || true)"
+  u="${u:-postgres}"
+  for cand in "$(docker exec "$c" printenv POSTGRES_PASSWORD 2>/dev/null || true)" \
+              "${LLM_GATEWAY_PG_PASSWORD:-}" "${PG_PASS:-}"; do
+    [[ -n "$cand" ]] || continue
+    if docker exec -e PGPASSWORD="$cand" "$c" \
+         psql -X -At -U "$u" -d postgres -c 'SELECT 1' >/dev/null 2>&1; then
+      DD_PG_AUTH_USER="$u"
+      DD_PG_AUTH_PW="$cand"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# 用已解析的超级用户执行一段 SQL（stdin 走 herestring）。
+# 成功：结果放全局 DD_PG_SQL_OUT 并返回 0；失败：原始错误放 DD_PG_LAST_ERR 并返回非 0。
+# ★ 调用方**必须**经 dd_redact 脱敏后再打印 —— psql 报错会回显语句片段。
+# ★★ **不要用命令替换调用本函数**（`out="$(dd_pg_run_sql …)"` 是子 shell ⇒ 函数里对
+#   全局量的赋值**传不回**调用方）：2026-12-04 本轮离线门实测踩过 —— 失败原因恒为空，
+#   运维只看到「查询 users 失败（）」，等于把排障线索整个丢掉。
+dd_pg_run_sql() {
+  local db="$1" sql="$2" out rc
+  DD_PG_LAST_ERR=""
+  DD_PG_SQL_OUT=""
+  out="$(docker exec -i -e PGPASSWORD="${DD_PG_AUTH_PW:-}" "$PG_CONTAINER" \
+    psql -X -At -v ON_ERROR_STOP=1 -U "${DD_PG_AUTH_USER:-postgres}" -d "$db" -f - <<<"$sql" 2>&1)" && rc=0 || rc=$?
+  if (( rc != 0 )); then
+    DD_PG_LAST_ERR="$out"
+    return 1
+  fi
+  DD_PG_SQL_OUT="$out"
+  return 0
+}
+
+# 脱敏：把口令本身从一段待打印文本里抹掉（引号包住 pattern ⇒ 字面匹配，不做通配）。
+dd_redact() {
+  local s="${1:-}"
+  [[ -n "${DD_SYNC_PW:-}" ]] && s="${s//"$DD_SYNC_PW"/<REDACTED>}"
+  printf '%s' "$s"
+}
+
+dd_sync_admin_password() {
+  local user pass tag sql out code resp snippet
+  user="${DD_ADMIN_USER:-${LLM_GATEWAY_ADMIN_USER:-admin}}"
+  pass="${DD_ADMIN_PASSWORD:-${LLM_GATEWAY_ADMIN_PASSWORD:-}}"
+  if [[ -z "$pass" ]]; then
+    # ★ 没口令 ⇒ **明说这次没同步**（绝不能让「没跑」被读成「跑过了」）。
+    warn "admin 密码同步未执行：未提供口令（DD_ADMIN_PASSWORD / LLM_GATEWAY_ADMIN_PASSWORD）⇒ 本次发布**没有**把部署凭据同步进 users 表；下游登录门若 401，先补部署凭据再重跑"
+    return 0
+  fi
+  DD_SYNC_PW="$pass"
+  if ! dd_pg_super_auth "$PG_CONTAINER"; then
+    dd_fail "admin 密码同步：连不上 PG 容器 ${PG_CONTAINER}（超级用户口径同 pg_probe_container；容器 POSTGRES_PASSWORD / LLM_GATEWAY_PG_PASSWORD / PG_PASS 都试过）——旧槽仍在服务，先修库连接再重跑"
+  fi
+  tag="pw_${RANDOM}${RANDOM}_$$"
+  # ① 只读比对：已一致 ⇒ 零写（不动 users.updated_at）
+  sql="SELECT (password_hash = crypt(\$${tag}\$${pass}\$${tag}\$, password_hash))::text FROM users WHERE username = \$${tag}\$${user}\$${tag}\$;"
+  if ! dd_pg_run_sql "$DD_PG_DB" "$sql"; then
+    dd_fail "admin 密码同步：查询 users 失败（$(dd_redact "$DD_PG_LAST_ERR")）——旧槽仍在服务"
+  fi
+  out="$DD_PG_SQL_OUT"
+  case "$out" in
+    t|true)
+      log "admin 密码已与部署凭据一致（零写，未动 users.updated_at）"
+      ;;
+    f|false)
+      sql="UPDATE users SET password_hash = crypt(\$${tag}\$${pass}\$${tag}\$, gen_salt('bf', 10)), must_change_password = false, updated_at = now() WHERE username = \$${tag}\$${user}\$${tag}\$;"
+      if ! dd_pg_run_sql "$DD_PG_DB" "$sql"; then
+        dd_fail "admin 密码同步：写 users.password_hash 失败（$(dd_redact "$DD_PG_LAST_ERR")）——旧槽仍在服务"
+      fi
+      out="$DD_PG_SQL_OUT"
+      case "$out" in
+        UPDATE\ 1*)
+          log "admin 密码已同步进 users（凭据漂移已消除）"
+          ;;
+        *)
+          dd_fail "admin 密码同步：UPDATE 影响行数异常（$(dd_redact "$out")）——users 表可能没有 ${user} 行；先确认管理员账号存在再重跑"
+          ;;
+      esac
+      ;;
+    *)
+      dd_fail "admin 密码同步：users 表查不到 ${user} 行（读数='$(dd_redact "$out")'）——该账号不存在时登录必 401，先建号或核对 DD_ADMIN_USER"
+      ;;
+  esac
+  # ② 当场验登录（请求体走 stdin ⇒ 口令不进 argv；响应体落私有临时文件）
+  resp="$(mktemp "${TMPDIR:-/tmp}/dd-sync-login.XXXXXX.json")"
+  code="$(curl -sS -o "$resp" -w '%{http_code}' -X POST \
+    "http://127.0.0.1:${DD_CANDIDATE_PORT}/api/auth/token" \
+    -H 'Content-Type: application/json' --data-binary @- <<<"$(dd_admin_login_body)" || echo 000)"
+  if [[ "$code" != "200" ]]; then
+    snippet="$(head -c 200 "$resp" 2>/dev/null || true)"
+    rm -f "$resp"
+    dd_fail "admin 密码同步后登录验证失败 HTTP ${code}（$(dd_redact "$snippet")）——口令已与 users 表一致但登录仍不通：查 users.enabled / 租户状态（403）、限流（429）或候选槽 DB 连接"
+  fi
+  rm -f "$resp"
+  log "admin 密码同步完成且登录验证通过（HTTP 200，user=${user}）"
+}
+
+if [[ "${DD_SYNC_ADMIN_PASSWORD:-1}" != "0" ]]; then
+  dd_sync_admin_password
+fi
 
 if [[ "$DD_TARGET" == "211" ]]; then
   if ! dd_admin_login_body | python3 "$DD_REPO_ROOT/scripts/ops/check-reconciliation-v2.py" "$DD_CANDIDATE_PORT"; then
