@@ -7,6 +7,8 @@ export default {
     expert: 'エキスパートモード',
     switchToSimple: 'シンプルモードに切り替える',
     switchToExpert: 'エキスパートモードに切り替える',
+    resetToPlatform: 'プラットフォームの既定値に戻す',
+    sourceLocal: 'ローカル選択',
     simpleHint: 'ホームは接続リスト。エキスパート項目は「詳細」にまとめられます',
     expertHint: '全ナビゲーションと全ページ',
   },
