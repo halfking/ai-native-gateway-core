@@ -50,5 +50,60 @@ func PIAnalysisSpecs() []*Spec {
 			HotReload:   true,
 			DangerLevel: Safe,
 		},
+		// ── 运维面动作自动应用（2026-12-04 运维自动化轮）─────────────────────
+		//
+		//	★ 默认 **false**：自动降级生产凭据是运营决策，得由 owner 显式打开，
+		//	  而不是升级即生效。
+		//	★ DangerLevel=Dangerous：打开它意味着 LLM 的建议可以改生产流量可用性。
+		{
+			Key:         "pi_analysis.ops_auto_apply_enabled",
+			Type:        TypeBool,
+			Scope:       ScopePlatform,
+			Category:    CategorySecurity,
+			Default:     false,
+			Description: "自动执行 PI 分析给出的高置信度运维动作（凭据降级）",
+			DescriptionLong: "开启后，后台 worker 每轮按 confidence_score 排序，对达到 " +
+				"pi_analysis.ops_auto_apply_min_confidence 的结果自动执行 ops_actions 里的 " +
+				"credential_demote（凭据进入 cooling 并带恢复时间，到点自愈）。" +
+				"disable_node 不会被自动执行——完整禁用语义（该 provider 下全部凭据 + URSM v2 同步）" +
+				"只有 PATCH /api/admin/providers/{id}/enable 才有，自动执行会留下 PG 与 URSM 的分裂态。" +
+				"关闭时所有建议只读，由人在管理面点「应用」。",
+			HotReload:   true,
+			DangerLevel: Dangerous,
+		},
+		{
+			Key:         "pi_analysis.ops_auto_apply_min_confidence",
+			Type:        TypeFloat,
+			Scope:       ScopePlatform,
+			Category:    CategorySecurity,
+			Default:     0.90,
+			Description: "自动执行运维动作的最低置信度（默认 0.90，不允许低于 0.90）",
+			DescriptionLong: "硬门在代码里是 0.90（高于规则类修复的 0.80：规则改错＝误拦一段文本，" +
+				"通道摘错＝生产流量打不出去）。本设置只能调高，不能调低——" +
+				"设置是运维旋钮，不是绕过硬门的后门。",
+			HotReload:   true,
+			DangerLevel: Dangerous,
+		},
+		{
+			Key:             "pi_analysis.ops_auto_apply_max_per_round",
+			Type:            TypeInt,
+			Scope:           ScopePlatform,
+			Category:        CategorySecurity,
+			Default:         3,
+			Description:     "单轮最多自动执行几条运维动作（默认 3，上限 10）",
+			DescriptionLong: "防一次把整池凭据摘光。调大 ⇒ 收敛更快但爆炸半径更大。",
+			HotReload:       true,
+			DangerLevel:     Dangerous,
+		},
+		{
+			Key:         "pi_analysis.ops_auto_apply_interval_minutes",
+			Type:        TypeInt,
+			Scope:       ScopePlatform,
+			Category:    CategorySecurity,
+			Default:     5,
+			Description: "运维动作自动应用的轮询间隔（分钟，默认 5）",
+			HotReload:   true,
+			DangerLevel: Safe,
+		},
 	}
 }

@@ -536,7 +536,7 @@ describe('⑦⑧⑨ 历史段', () => {
   })
 
   it('⑧-2 ★★★★★★ stability=0 且 accuracy=0 ⇒ status 必须是 failed（反推口径）', async () => {
-    // ★ 逐字照 domains/modelquality/dbstorage.go:80-87 的判定顺序：failed 在最后且覆盖前两条。
+    // ★ 逐字照 domains/modelquality/dbstorage.go:80-87 `failed` 的判定顺序：failed 在最后且覆盖前两条。
     mHistory.mockResolvedValue([pt({ accuracy: 0, stability: 0, status: 'failed' })])
     const w = await mountView()
     await withHistory(w)

@@ -5,7 +5,6 @@ import { req, type RequestOptions } from './client'
  *
  * GET /api/admin/probe/tasks?status=pending|in_flight|completed&limit=
  *
- * - **注册**：`admin/probe_dashboard.go:1907` 的 `adminWrap(h.handleProbeTaskRoute)`
  *   ⇒ **admin 档**，tenant_admin 可用 ⇒ 抽屉席**不设** `requiresRole`。
  * - **路由是方法多路复用**：GET 走 `handleProbeTaskList`（`:1841`，只读），
  *   POST 走 `handleProbeTaskCreate`、DELETE 走 `handleProbeTaskCancel`
@@ -74,7 +73,6 @@ import { req, type RequestOptions } from './client'
  *      ⇒ ★ 「取满了吗」只能靠 `tasks.length < limit` 判断，`count` 没有额外信息。
  */
 
-/** `admin/probe_dashboard.go:1750-1751 `scheduled`` 的 default 分支。 */
 export const PROBE_TASK_ORIGIN_SCHEDULED = 'scheduled'
 export const PROBE_TASK_ORIGIN_ERROR = 'error'
 export const PROBE_TASK_ORIGIN_MANUAL = 'manual'

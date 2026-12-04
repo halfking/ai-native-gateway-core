@@ -612,11 +612,21 @@ const analysisOutputContract = `【输出规范（必须遵守）】
 - fix_plan: 对象，必填：
   {"summary":"一句话处置摘要",
    "auto_actions":[与 rule_adjustment 同形的可执行动作；没有就给 []],
+   "ops_actions":[运维面动作，见下；没有就给 []],
    "manual_steps":[{"title":"…","detail":"…","kind":"config|code|ops|upstream|client","risk":"low|medium|high"}]（按执行先后排序，最多 8 条）,
    "config_changes":[{"target":"…","current":"…","proposed":"…"}],
    "code_changes":[{"file":"…","description":"…","patch":"…"}],
    "deploy":{"required":false,"targets":["245","154","211"],"steps":["…"],"rollback":"…"},
    "verification":{"method":"rules_replay|layer_recheck|recurrence|request_replay|manual","expect":"…","steps":["…"]}}
+- ops_actions: 运维面动作数组，**只在证据充分且该动作可逆时给出**，否则必须为 []：
+  [{"action":"credential_demote","credential_id":<整数>,"recover_after_hours":<1..72，默认 2>,"reason":"引用取证材料里的具体事实"},
+   {"action":"disable_node","provider_id":<整数>,"reason":"引用取证材料里的具体事实"}]
+  硬约束（违反会被执行面拒绝）：
+  ① credential_id / provider_id **必须来自取证材料里真实出现的编号**，不得臆造；
+  ② 只写「明确指向该凭据 / 该节点」的证据（该凭据的 429/配额耗尽、该通道的熔断/连续失败）；
+  ③ 证据是**单点、偶发**时不要给（一次 429 不构成降级理由）——写进 manual_steps 让人判断；
+  ④ 不要因为「同一供应商下别的凭据出问题」就降级一个健康的凭据；
+  ⑤ 只在这两个动作之间选；改权重、改配额、改代码一律走 manual_steps / config_changes。
 取证材料为空时，如实写明「缺少请求上下文」，并把 verification.method 设为 manual。`
 
 // getRequestFailedTemplate 请求失败模板（2026-11-25：请求级错误进 PI 分析）。
@@ -635,6 +645,9 @@ func (ea *ErrorAnalyzer) getRequestFailedTemplate() PromptTemplate {
 
 「修正方案」必须写进 fix_plan：
 - 能立即自动执行的只有 PI 规则类动作（auto_actions）；其它一律写成 manual_steps。
+- 运维面动作（ops_actions）只给**证据充分且可逆**的：明确指向某个 credential_id 的持续 429/配额耗尽，
+  或明确指向某个 provider_id 的熔断/连续失败。单点、偶发的失败不要给——那属于 manual_steps。
+  拿不准就写 []，宁可让人判断，也不要让系统摘掉一个健康的通道。
 - 涉及网关代码修改的放进 code_changes 并把 deploy.required 设为 true（供人修正与部署）。
 - verification.method：请求类错误用 recurrence（修复后观察同型错误是否还在新增）。`,
 		UserPrompt: `请分析上述请求失败事件：给出归因、置信度与修正方案。请返回完整的 JSON 分析结果。`,

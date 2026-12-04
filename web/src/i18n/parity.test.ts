@@ -65,12 +65,18 @@ function evalAsCjs(code: string, absPath: string): Record<string, unknown> {
   return moduleObj.exports
 }
 
+const loadedModules = new Map<string, Record<string, unknown>>()
+
 function loadModuleFile(locale: string, moduleName: string): Record<string, unknown> {
   const absPath = join(LOCALES_DIR, locale, `${moduleName}.ts`)
+  const cached = loadedModules.get(absPath)
+  if (cached) return cached
   const src = readFileSync(absPath, 'utf8')
   // Per-module files only ever have a top-level `export default {...}`.
   const code = src.replace(/^export default /m, 'module.exports = ')
-  return evalAsCjs(code, absPath)
+  const messages = evalAsCjs(code, absPath)
+  loadedModules.set(absPath, messages)
+  return messages
 }
 
 function loadLocale(locale: string): Record<string, unknown> {

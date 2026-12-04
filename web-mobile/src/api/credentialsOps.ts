@@ -64,7 +64,6 @@ export function clearManualDisabled(
 
 /**
  * `POST /api/credentials/{id}/test` —— 单凭据立即重探。
- * 后端 admin/credential_state_handlers.go:174 用 `h.superAdmin` 包装，
  * handler :30-51：提交到 fast queue 后**立刻 202 返回**，探测在后台异步跑。
  * ⇒ 响应 `{message, credential_id, status:'pending'}`，**不是探测结果**。
  * 移动端文案必须说「已提交，探测在后台进行」，不能显示成「探测通过」。
@@ -82,7 +81,6 @@ export function submitCredentialProbe(credentialId: number, options?: RequestOpt
 /**
  * `POST /api/credentials/test-batch` —— 批量快速重探（同样 superAdmin）。
  * 后端硬上限 100 条，超了直接 400 "too many credentials (max 100)"
- * （admin/credential_state_handlers.go:107-110）⇒ 前端先截断，别让请求白跑。
  */
 export interface BatchProbeResult {
   message?: string
@@ -137,13 +135,11 @@ export function forceRecoverCredential(credentialId: number, options?: RequestOp
 
 /**
  * `POST /api/routing/credentials/{id}/reset-state`（admin/handler.go:1005，superAdmin）
- * 聚焦式状态复位，handler admin/routing_reset.go:52。`reason` 必填（:69-72）。
  *
  * 与 force-recover 的分工：那个是「凭据级 5 步全清」，这个是「带 reason 的记账式
  * 复位」，可顺带 trigger_probe。
  *
  * ★★★★★★ 2026-10-07 第四十九轮补：本接口此前**零引用、零测试**，而 TS 接口是
- *   **凭空造的**——对照 `routing_reset.go:146-153` 的真实响应：
  *       writeJSON(w, 200, map[string]any{
  *           "message":         "credential state reset",
  *           "credential_id":   credID,
@@ -157,7 +153,6 @@ export function forceRecoverCredential(credentialId: number, options?: RequestOp
  *   ⇒ 本次按后端逐字段重写，并补上独立解包（原先是 `req<ResetStateResult>` **零校验**直传）。
  */
 
-/** ★ `details` 里恒存在的 5 个键（`routing_reset.go:96-102` 构造的 beforeAfter）。 */
 export const RESET_STATE_DETAIL_REQUIRED_KEYS = [
   'credential_id',
   'raw_model',
@@ -169,7 +164,6 @@ export const RESET_STATE_DETAIL_REQUIRED_KEYS = [
 /** ★ `details` 里**条件存在**的键：按 `applyForceEnable` 的执行路径才出现（且只在 200 响应里）。 */
 export const RESET_STATE_DETAIL_OPTIONAL_KEYS = ['db_committed', 'auto_heal_pairs_submitted', 'audit_outcome'] as const
 
-/** ★ 按后端 `admin/routing_reset.go:146-153` 逐字段重写（旧接口是凭空造的）。 */
 export interface ResetStateResult {
   /** 后端写死是字面量 `"credential state reset"`。 */
   message: string
@@ -177,7 +171,6 @@ export interface ResetStateResult {
   /** ★ 空串 = **整凭据**复位（覆盖该凭据的所有绑定模型）。 */
   raw_model: string
   /**
-   * ★★ 审计里的操作者。**回退值是 `r.RemoteAddr`（`routing_reset.go:91-94`）**
    * ⇒ 没有登录态时这里会是**裸 IP**。
    * ★ 对照 free-discovery 的 `fdActor`：那条回退成 `"legacy-admin-key"` ⇒ **同一个仓里两套回退**。
    */
@@ -214,7 +207,6 @@ export interface ResetStateDetails {
   audit_outcome?: string
 }
 
-/** ★★ 只有这三个键恒存在（`admin/routing_reset.go:146-153` 的 map 字面量）。 */
 export const RESET_STATE_REQUIRED_KEYS = [
   'message',
   'credential_id',
@@ -240,7 +232,6 @@ export function resetStateProbeOnlySubmitted(r: ResetStateResult): boolean {
 /**
  * ★★★★★★★ 出错时**能不能**说「状态没变」——不能一概而论，按 status 分档。
  *
- * 后端 `routing_reset.go:106-119`：
  * ```go
  * if err := h.applyForceEnable(...); err != nil {
  *     if committed { beforeAfter["audit_outcome"] = "partial_failed"; h.logAudit(...) }
@@ -271,7 +262,6 @@ export function resetStateActorLooksLikeIp(actor: string): boolean {
   return /^\d{1,3}(\.\d{1,3}){3}(:\d+)?$/.test(actor) || actor.startsWith('[')
 }
 
-/** ★ `raw_model` 为空串 = 整凭据复位（`routing_reset.go:37-39` 注释）。 */
 export function resetStateIsWholeCredential(r: ResetStateResult): boolean {
   return r.raw_model === ''
 }
@@ -339,13 +329,10 @@ export function unwrapResetState(resp: unknown): ResetStateResult {
 
 /**
  * `GET /api/routing/resolve?model=X` —— 路由决策 explain。
- * 注册 admin/handler.go:929（h.admin），handler admin/routing.go:266 `ActiveSessions`。
  *
  * 这是移动端**最有价值的新增只读面**：回答「这个模型现在会被路由到哪、为什么
  * 不是别的凭据」。后端特意**始终返回全部候选**并带上不可用原因
- * （routing.go:273-275 注释），所以移动端能显示被阻塞的候选而不只是可用者。
  *
- * ⚠️ model 缺失 → 400（routing.go:272-275）。model 无变体时返回一个
  * 空 candidates 的合法对象（:288-296），**不是错误** —— 视图要显示
  * 「无匹配候选」而不是错误态。
  */
@@ -360,7 +347,6 @@ export interface RoutingCandidate {
   credential_status: string
   lifecycle_status: string | null
   availability_state: string | null
-  /** 后端 SQL admin/routing.go:317 取 `c.availability_recover_at::text` —— 熔断/不可用的恢复时刻。 */
   availability_recover_at: string | null
   quota_state: string | null
   quota_recover_at?: string | null

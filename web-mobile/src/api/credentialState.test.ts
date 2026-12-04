@@ -50,9 +50,6 @@ import {
  * 凭据×模型状态读面的契约测试（第四十九批，2026-10-07）。
  *
  * 后端逐条对应：
- *   admin/credential_state_handlers.go:174-180  ★wrap := h.superAdmin（不是 admin！）
- *   admin/credential_state_handlers.go:136-168  四条路径都是 http.Error ⇒ **text/plain**
- *   admin/credential_state_handlers.go:182-189  `parseCredentialID`：Atoi 失败**或** <= 0
  *   domains/credentialstate/manager.go:738-765  `GetState`：三层 miss ⇒ (nil, nil)
  *   domains/credentialstate/cache.go:105-142 `getFromDB`    node_probe_state 支（只填 7 个字段）
  *   domains/credentialstate/cache.go:144-202 `getLegacyStateFromDB`    model_probe_state 支（只填 5 个字段）
@@ -150,7 +147,7 @@ afterEach(() => {
 // ══ 路径 ═════════════════════════════════════════════════════════════
 
 describe('路径与档位', () => {
-  it('路径逐段对上 credential_state_handlers.go:179', () => {
+  it('路径逐段对上 ', () => {
     expect(CRED_STATE_PATH_PREFIX).toBe('/api/credentials')
     expect(credStatePath(12, 'gpt-4o')).toBe('/api/credentials/12/models/gpt-4o/state')
     expect(credStatePath(3, 'llama-3.3-70b-versatile')).toBe(

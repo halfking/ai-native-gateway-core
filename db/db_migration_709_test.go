@@ -14,11 +14,7 @@ import (
 // work_type routes and those task classes permanently on the 48h fallback
 // pool — the exact gap the human-confirmed audit item closes.
 func TestMigration709EnsureWiredAndMirrorsSQL(t *testing.T) {
-	source, err := os.ReadFile("db.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(source)
+	text := readDBSources(t)
 
 	// The ensure must stay wired in applyMigrationsOnce, right after the
 	// work_type schema ensure it extends (same table family, later migration).
