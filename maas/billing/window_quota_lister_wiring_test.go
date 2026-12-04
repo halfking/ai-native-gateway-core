@@ -130,8 +130,16 @@ func TestSetupStackWiresWindowConfigLister(t *testing.T) {
 	var lister WindowQuotaConfigLister = &stubWindowConfigLister{}
 	_ = lister
 
-	// ★ 而【DB 实现必须真的满足那个接口】⇒ ⇒ 编译期就钉住 ★
-	var _ WindowQuotaConfigLister = (*DBWindowQuotaConfigLister)(nil)
+	// ★ 而【生产实现者必须真的满足那个接口】⇒ ⇒ 编译期就钉住 ★
+	// ★ ★ 而【实现者是哪一个、★ 这里记录一次变更】★★：
+	// ★ 本轮原写的是 `*DBWindowQuotaConfigLister`（★ 本车道自建的 DB 实现 ★），
+	// ★ ★ 而【并行车道的批判式审计轮 N1 把那个类型整体删除了】★★
+	// ★ ⇒ ★ 理由＝它按**数组形状**解析 window_quotas、★ 而生产读面
+	// ★ （ParseWindowQuotas／admin_api.GetWindowQuotaUsage）按**对象形状**读
+	// ★ ⇒ ★ 两套口径自相矛盾（＝形状幻觉）⇒ ★ ⇒ **上游的更正确** ★
+	// ★ ⇒ ★ 而上游改让 `*DatabaseConfigLoader` 实现本接口
+	// ★ （★ loader.go 有编译期断言 ★）⇒ ★ ⇒ 本门随之对齐上游 ★
+	var _ WindowQuotaConfigLister = (*DatabaseConfigLoader)(nil)
 }
 
 // gatherMetric 从默认 registry 读一个指标的全部文本行。

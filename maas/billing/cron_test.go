@@ -368,7 +368,9 @@ func TestCollectMetricsWindowQuotaWired(t *testing.T) {
 	}
 	reader := &recordingWindowReader{}
 
-	collectMetrics(lister, nil, nil, reader)
+	// ★ 第 6 参＝窗口配额**配置**查询器（★ 2026-12-05 L343 显式入参化 ★）
+	// ★ 而 mockConfigLoader 本身就实现了 WindowQuotaConfigLister ★
+	collectMetrics(lister, nil, nil, reader, lister)
 
 	if len(reader.queries) == 0 {
 		t.Fatal("★ 窗口接线断：collectMetrics 列出了窗口规格但 windowReader 零查询 " +
@@ -392,5 +394,5 @@ func TestCollectMetricsWindowQuotaNilReader(t *testing.T) {
 				Spec: &WindowSpec{LimitCredits: 500, OveragePolicy: WindowPolicyWarn}},
 		},
 	}
-	collectMetrics(lister, nil, nil, nil) // 应该不 panic
+	collectMetrics(lister, nil, nil, nil, lister) // 应该不 panic
 }
