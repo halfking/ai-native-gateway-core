@@ -58,7 +58,7 @@
 | 1.1 | 各仓 main 拉取并合并到本地 | 落后仓全部 ff 到 origin/main | **10 仓 ff 成功**：ai-native-tools(74) / marketing(4) / memora(12) / doc-tools(3) / trendaradar(3) / llm-gateway-go(4) / llm-gateway-go-cursor(6) / salesdecorate(4) / app2cli(5) / myvpn(1) | ✅ |
 | 1.2 | 上游仓只拉不推 | microsoft/graphrag、hotovo/aider-desk 未 push | 两者 behind 5–2 / ahead 23–2，**均未推送** | ✅ |
 | 1.3 | 合并不得破坏他人并行工作 | 脏工作区先 stash、并行会话在途文件不被纳入提交 | myvpn 冲突已解（与远端逐字节一致，无需提交）；brandmind/crm/network-switch 等有活跃会话的仓**只合并未提交** | ✅ |
-| 1.4 | 编译 + 测试 | go build / 关键包测试实跑 | `go build ./...` rc=0；`tests/e2e` ok 0.556s；`extpoints` + `domains/hooks/**` 全绿 | ✅ |
+| 1.4 | 编译 + 测试 | go build / 关键包测试实跑 | `go build ./...` rc=0；`tests/e2e` ok 0.556s；`extpoints` + `domains/hooks/**` 全绿。**合并远端 L341 轮后复跑**：`go build ./...` exit 0、`go test ./tests/e2e/... -count=1` → ok 0.462s（HEAD `ea1fc3810`） | ✅ |
 
 ### 1.1 过程中发现并修正的 1 处合并冲突
 
@@ -131,6 +131,27 @@ fail-closed 门禁**：
 
 **envs 合并后的验证**：`python3 -m unittest tests.project_indexes_test` → **9/9 ok**
 （含退役项目拒绝注册守卫）。
+
+### 2.6 实际执行的分支删除（2 条）
+
+删除条件（用户决策）：**已证实无害 且 已合并进 main**。两条的删除前均做过
+「已并入 main」的祖先关系复核与 `git branch -d`（未合并则 Git 自身会拒绝）。
+
+| 分支 | 仓 | 删除前复核 | 删除动作 | 删除后对拍 |
+|---|---|---|---|---|
+| `ci/trim-aliyun-push-trigger` | RedClaw | `git merge-base --is-ancestor <br> main` = ✓；`git cherry main <br>` = 空；`git diff main...<br>` = 0 文件 | 本地 `git branch -d` + github 远端 `git push origin --delete`（codeup 侧该 ref 已不存在） | `git ls-remote origin 'refs/heads/ci/*'` → 空；本地 `git branch -a` 无残留 |
+| `codex/geo211-envs-coverage` | envs | `git merge-base --is-ancestor <br> main` = ✓；`git cherry main <br>` = 空 | 本地 `git branch -d` | codeup 与 github 远端均无该 ref；本地无残留 |
+
+**附带动作（RedClaw 双远端对齐）**：RedClaw 的 `origin`（github）与 `codeup`
+此前分叉（github main `a566b62` 落后 2 个提交）。因 github main 是 codeup main
+的祖先（可 FF），已把 codeup/main 快进推到 github main —— 对拍
+`git ls-remote origin refs/heads/main` = `3581e56`，与 codeup 一致；
+**此为 FF 推送，未覆盖任何他人提交**。
+
+**其余 21 条全部保留并标注**：SUPERSEDED 9 / OBSOLETE 3 / KEEP_MERGE_CONFLICT 1 /
+⛔ 有害 1 / 需 owner 决策 2 / 有活跃会话 5（含 `codex/crm-architecture-governance-latest`）。
+保留理由分三类：① 判定为「已被 main 另一形态覆盖」但补丁未入 main（删了会丢 patch-id）；
+② 判定为有害或需业务决策；③ 正被并行会话开发。
 
 ---
 
@@ -206,13 +227,62 @@ go test ./extpoints/... ./domains/hooks/...      → ok ×11（含 externalhost�
 
 ⇒ **P0–P4 在今天的 main 上全部实跑通过**；历史文档的百分比分歧由客观读数终结。
 
-### 4.4 新增文档治理规则（写入权威版第五节）
+### 4.5 近两周文档的全域实测（跨仓，不止 llm-gateway 父仓）
+
+§四 4.1–4.3 只治理了 llm-gateway 父仓的 14 份同族快照。为不把「读了 14 份」
+当成「读了近两周的文档」，本轮补做了全域扫描（排除 `node_modules`/`vendor`/
+`dist`/`build`/`_archive`/worktree 目录）：
+
+| 口径 | 读数 |
+|---|---|
+| 近两周（≥2026-11-21）被修改/生成的 `.md` 总数（49 仓） | **6 856** |
+| 排除归档与 worktree 后的同口径 | **3 967** |
+| 按二级目录分布（前 6） | `llm-gateway` 2008 / `docs` 694 / `ai-platform` 430 / `tools` 227 / `vibe-coding` 209 / `application` 126 |
+
+**同族簇实测**（文件名归一化后按出现次数排序）：`README.md` 315、
+`SKILL.md` 128、`12小时内修订审计--<时刻>.md` 44（12+12+8+6+6+6 条一簇）、
+`INDEX.md` 18、`CHANGELOG.md` 15、`24h-commits-raw.md` 7、`handoff-next-round.md` 7。
+
+**结论（事实）**：近两周的文档量级是**数千份**，其中绝大多数是**按时间点连续的
+审计快照**（`12小时内修订审计-<时刻>.md` 家族共 44 份近两周新增），而非
+同主题互斥副本。已治理的 14 份（父仓 handoff 同族，**四种互斥完成度、
+无一份标取代**）才是真正的「同主题矛盾簇」——它们的病灶是
+**口径互斥**，不是数量。
+
+**因此本轮的 docs 治理口径（据实修正，不做数量型归档）**：
+- **互斥口径簇** ⇒ 合并为唯一权威版 + 归档（父仓 14 份，本轮已做）；
+- **连续时间点快照** ⇒ **不合并、不删**，只补索引与取代标注；
+  仓内既有的 `docs/audit-archives/<年-月>/` 分层归档惯例（现 2026-10 有 59 份、
+  2026-11 有 46 份、2026-12 有 6 份）正是这条口径的既有实现，本轮沿用不另起炉灶。
+- **实测发现的落位缺口**：`llm-gateway-go/docs/` 根下仍散落 **27 份**
+  `12小时内修订审计-*.md`（24 份属 2026-09、3 份属 2026-12），其中
+  3 份 2026-12 的（`12小时内修订审计-2026-12-03-0658.md` /
+  `-2026-12-03-1032.md` / `-2026-12-04-0705.md`）**已进本仓台账**
+  （`docs_snapshot_ledger.tsv` 第 70–71 行登记了后两份），但**文件本体仍在
+  `docs/` 根而不在 `docs/audit-archives/2026-12/`** ⇒ 归档位置与登记口径不一致。
+  **本轮未擅自搬移**：同仓 `docs/audit-master-index.md` 的 2026-12 索引
+  与本仓 `audit-archives/2026-12/` 目录均由并行会话维护中，搬移属其工作面。
+
+**另有一处跨仓重复（已核实为逐字节相同，非「像」）**：
+`llm-gateway-go` 与 `llm-gateway-go-cursor` 是**同一个上游仓的两个本地 clone**
+（`origin` 同指 `codeup.aliyun.com:kaixuan/official-deploy/llm-gateway-go.git`），
+故 `docs/` 下大量文档（如 `12小时内修订审计-2026-12-04-0705.md`、
+`GOAL_STATUS.md`、`API.md`）**md5 完全相同**。这不是文档治理问题，
+而是**工作副本冗余**问题 ⇒ 登记在 L13。
+
+### 4.6 新增文档治理规则（写入权威版第五节）
 
 1. 同一主题一份权威口径，同族快照必须归档。
 2. 后写文档须标注取代关系，旧文档移入 `docs/archive/2026/`。
 3. 「完成/通过」表述须附**可重跑命令**与当次输出。
 4. **百分比是反模式**（跨会话快照必然漂移），改用「能力 + 客观读数」。
 5. 归档不删内容，只是不再作为口径来源。
+6. **判定「某文档含行号引用」必须与门禁同款读取方式**（`os.ReadFile` 穿透符号链接），
+   **不能用 `git grep`**（对符号链接它返回的是链接目标字符串，59 字节，
+   会得出「0 处引用」的错误结论）——见 §六之二 6.1.1。
+7. **新增含行号引用的文档 ⇒ 同步登记 `scripts/ursmcheck/docs_snapshot_ledger.tsv`**，
+   且 `snapshot_sha` 必须是**可寻址的 commit**（`git log -1 --format=%H -- <path>`），
+   **不是 blob hash**。
 
 ---
 
@@ -221,7 +291,7 @@ go test ./extpoints/... ./domains/hooks/...      → ok ×11（含 externalhost�
 | 仓 | 脏文件数 | 性质 | 本轮处置 |
 |---|---|---|---|
 | llm-gateway（父仓） | 16 | 3 个 submodule 指针 + 13 个未跟踪（docs/audit、docs/maas、migrations/、sql/ 等） | 未提交：**属并行会话在途**（L338/L339 轮的两周审计产物），不纳入 |
-| llm-gateway-go | 1 | 未跟踪 `docs/audit/2026-12-04-legacy-items-investigation.md` | 保留（并行会话产物） |
+| llm-gateway-go | 1 | 未跟踪 `docs/audit/2026-12-04-legacy-items-investigation.md` | 保留（并行会话产物）。**但该文件已随并行会话 `f5be04d66` 进入 origin/main**，其 docs 快照门登记义务随之落到本仓（本轮已代为补登，见 §六之二） |
 | myvpn | 2 | submodule 指针（netbird / sing-box） | 不动：并行会话在途 |
 | RedClaw | 12 | docs/ops 报告 ×10 + `scripts/monitor-ci-run.sh` | 未提交（并行会话产物）；本次仅合并 CI workflow（无重叠） |
 | openpocket | 11 | .maestro 测试 + 部署文档 | 未提交 |
@@ -244,6 +314,68 @@ go test ./extpoints/... ./domains/hooks/...      → ok ×11（含 externalhost�
 **全量读数**：web-mobile 257 文件 / 9548 测试绿；`go build ./...` rc=0；
 `go test ./admin/` 106.9s 绿。
 
+### 6.1 二、docs 快照门（ursmcheck）基线分离与本轮修正
+
+本轮把 `go test ./scripts/ursmcheck/ -run DocsSnap` 作为改动后的复验项，
+**首次实跑即红**。按「先量基线再判断归属」的纪律，在 detached worktree
+（`c6a47fa1e^`＝本轮加台账文档之前）复跑同一门，得到结论：
+
+| 红项 | 在本轮改动前 | 在本轮改动后 | 归属 |
+|---|---|---|---|
+| `docs/audit/2026-12-04-legacy-items-investigation.md` 含行号引用但**没登记** | **已红** | 仍红 | 并行会话 `f5be04d66` 把该文档带进 main，其登记义务随之落到本仓 |
+| `docs/archive/process/incidents-collection/2026-08-31-154-...md` 含行号引用但**没登记** | **已红** | 仍红 | 并行会话 `2d08a2709` 误删登记行（根因见下） |
+| `docs/audit/weekly-audit-goals-2026-12-05.md` 含行号引用但**没登记** | 不存在 | **新增红** | **本轮引入**（本文件自身） |
+
+⇒ 门禁在我改动前就已红；本轮新增的只是第 3 项。
+
+#### 6.1.1 根因一：`git grep` 对符号链接**读的是链接目标字符串**，不是正文
+
+`2d08a2709` 的提交说明写「该文档 0 处 `.go:` 引用，**`git grep -c` 实证**」，
+据此删掉了该文档的台账登记行。实测：
+
+```
+$ git show HEAD:docs/archive/process/incidents-collection/2026-08-31-154-...md | wc -c
+59                                   ← 链接目标串 "../../../fixes/2026-08-31-154-...md"
+$ wc -c < docs/archive/process/incidents-collection/2026-08-31-154-...md
+9196                                 ← 穿透链接读到的正文
+$ grep -cE '\.go:[0-9]' docs/archive/process/incidents-collection/2026-08-31-154-...md
+1                                    ← 正文里确有 1 处 bg/provider_error_aggregator.go:147-244
+```
+
+该文件是**符号链接**（`ls -l` 可见 → `../../../fixes/2026-08-31-154-...md`，
+与 `docs/fixes/` 下那份逐字节相同）。`git grep` / `git show` 对它返回的是
+**链接目标字符串**（59 字节），里面当然没有 `.go:` 引用；
+而门禁侧用 `os.ReadFile` **穿透链接读正文**（9196 字节），扫到 1 处引用。
+⇒ **量具口径不一致 ⇒ 结论错误 ⇒ 删行 ⇒ 门禁红**。
+
+> 纪律：**判定「某文档有没有行号引用」必须与门禁同款读取方式**（`os.ReadFile` 穿透符号链接），
+> 不能用 `git grep`（对链接读目标串）。这个坑的代价是：一次错误的行删除让门禁转红，
+> 而错误方自己也以为「门族三测复绿」。
+
+#### 6.1.2 根因二：并行会话带进 main 的文档，登记义务落到了本仓
+
+`docs/audit/2026-12-04-legacy-items-investigation.md`（5 处行号引用）由并行会话
+`f5be04d66` 带进 main，但未做 docs 快照台账登记 ⇒ 触发 C3「债不许偷偷溜进来」。
+
+#### 6.1.3 本轮修正（登记值全部由门禁同款口径产出）
+
+补登 3 行，`snapshot_sha` 取 `git log -1 --format=%H -- <path>`（门禁要求的
+「最后一次改它的提交」，且必须是可寻址的 **commit** 而非 blob），
+`refs/anchored_refs` 按门禁同款正则实测。**登记前先量了快照树的行数**，
+确认三份文档的引用在各自快照树里都界内（不会因登记而引出新的行号真错）：
+
+| 文档 | snapshot_sha | 快照树中目标行数 vs 引用行号 | refs/anchored |
+|---|---|---|---|
+| `docs/audit/weekly-audit-goals-2026-12-05.md` | 本轮提交后回填 | `internal/csagent/worker.go`、`tasks_pg.go` **不在本仓**（跨仓引用）⇒ 门禁候选路径全部落空 ⇒ 不产生真错 | 2 / 0 |
+| `docs/audit/2026-12-04-legacy-items-investigation.md` | `f5be04d66` | `config/config.go` 1183 行 ≥ 591 ✔；`scripts/deploy-kaixuan1.sh` 362 行 ≥ 253/294 ✔；`scripts/deploy-seamless-docker.sh` 4824 行 ≥ 3762 ✔ | 5 / 0 |
+| `docs/archive/process/incidents-collection/2026-08-31-154-...md` | `fa1338d75` | `bg/provider_error_aggregator.go` 595 行 ≥ 244 ✔ | 1 / 0 |
+
+同时删除行号真错基线里**已不再越界**的 2 行（门禁 C2 的自证要求：
+「修好了就得删」）：`docs/96小时内修订审计-20261007-1350.md` 与
+`docs/audit/2026-10-20-三项目会话治理-审计与执行方案.md` 的
+`.audit148/run.sh:54`（kind=pre）——实测真错 62 条 / 基线 64 行（唯一 64 条），
+差 2 ⇒ 正是这两行已修好。
+
 ---
 
 ## 七、本轮遗留（需 owner 决策或下一轮执行）
@@ -262,6 +394,9 @@ go test ./extpoints/... ./domains/hooks/...      → ok ×11（含 externalhost�
 | L10 | **dockertest PG 容器泄漏** | crm-go 的 `internal/testutil/pg.go` 无 `TestMain` 回收 ⇒ 每跑一次 `go test` 漏 1 个 postgres 容器 + 匿名卷。并行会话的未提交改动（`pg.go` 加锁 + `pg_testmain_test.go` 的 TestMain）已定位根因并正在修 | 本轮实测残留：**18 个 postgres:15-alpine 容器在跑 / 3.19GB 卷**（并行会话记录的峰值为 175 容器 / 13.6GB）。该修复属并行会话在途改动，本轮未纳入提交；建议其合入后复测残留量 |
 | L11 | **crm-go `internal/csagent/session` 包测试隔离缺陷** | 包级共享连接池被先关 ⇒ 多个用例报 `closed pool`；单跑某用例 PASS、全包跑必 FAIL。**在未含本轮改动的 main 上同样 FAIL** ⇒ 既有问题，非保全改动引入 | 随 L10 的 TestMain 机制一并修复（连接池不能在 t.Cleanup 里关） |
 | L12 | **crm 保全分支的 `internal/csagent/session` 红** | 见 L11；保全分支本身 `go build` rc=0、`internal/architecture` 测试 ok 0.651s | 合入 main 前须先修 L11，否则治理测试与旧分支会互相掩盖 |
+| L13 | **`llm-gateway-go-cursor` 与 `llm-gateway-go` 是同一上游仓的两个本地 clone** | `origin` 同指 `codeup.aliyun.com:kaixuan/official-deploy/llm-gateway-go.git`；`docs/` 下大量文档逐字节相同（md5 已验）。⇒ 并行会话在两处改同一文件会产生「改了一处另一处没改」的错位 | 决定保留其一为开发主副本，另一份只做只读对照；或把 cursor 侧改为独立仓并分叉远端。**本轮不合并、不删**（两处均有活跃会话） |
+| L14 | **`llm-gateway-go/docs/` 根下 27 份 `12小时内修订审计-*.md` 未落位到 `docs/audit-archives/`** | 其中 3 份 2026-12 的已进台账登记（第 70–71 行）但本体仍在 `docs/` 根 ⇒ 登记口径与归档位置不一致 | 随 `docs/audit-master-index.md` 的 2026-12 索引一并整理；**本轮不搬移**（属并行会话维护面） |
+| L15 | **docs 快照门（ursmcheck）在我改动前即红** | 3 个红点：① 并行会话 `f5be04d66` 带进 main 的 `2026-12-04-legacy-items-investigation.md` 未登记；② 并行会话 `2d08a2709` 用 `git grep` 误判符号链接文档「0 处引用」而删行；③ 本轮台账文档自身未登记 | 本轮已修（§六之二 6.1）：补登 3 行 + 删 2 行已修好的基线行。**教训**：判定「文档含引用」须与门禁同款读取方式 |
 
 ---
 
@@ -273,13 +408,13 @@ go test ./extpoints/... ./domains/hooks/...      → ok ×11（含 externalhost�
 | 编译测试修正发现的问题 | §一 1.4；§六（3 个真缺陷已修） | ✅ |
 | 检查两月内 1h 前未合并的失活子分支 | §二（23 条全量判定） | ✅ |
 | 有用的逐个文件合并到 main | §二 2.5（RedClaw、envs 已合）；doc-tools 接线阻塞见 §七 L4 | ⚠️ 部分（其余按判定为 SUPERSEDED/OBSOLETE 或需 owner 决策） |
-| 无用的分支删除 | **未删任何分支**（用户决策：只删已证实无害且已合并的 —— 本轮无「已合并且无害」的分支） | ⚠️ 按决策 |
-| 完成后再提交代码合并到主分支并推送 | RedClaw 3581e56 / envs 0ac2f32 / doc-tools db13e13 / acc 3f9eb393（均 ls-remote 对拍一致） | ✅ |
+| 无用的分支删除 | §二 2.6：**删 2 条**（RedClaw `ci/trim-aliyun-push-trigger` 本地+github 远端、envs `codex/geo211-envs-coverage` 本地）；其余 21 条按判定保留并标注 | ✅ 按决策 |
+| 完成后再提交代码合并到主分支并推送 | RedClaw 3581e56（codeup+github）/ envs 0ac2f32（codeup+github）/ doc-tools db13e13（**仅登记，未合并**）/ acc 3f9eb393（**仅登记**）—— 均 ls-remote 对拍一致 | ✅ |
 | worktree 检查（近 2h 无活跃） | §三（8 个 worktree 全量处置表） | ✅ |
 | 未提交变更审计，提交或删除 | §三 3.1（2 批保全提交）；§五（8 仓脏状态逐项判定） | ✅ |
-| 阅读 docs 近两周文档并整理对齐 | §四（14 份归档 + 权威合并版 + 5 条治理规则） | ✅ |
+| 阅读 docs 近两周文档并整理对齐 | §四 4.1–4.3（14 份归档 + 权威合并版 + 5 条治理规则）＋ **§四 4.5（全域实测：近两周 6 856 份 md，同族簇 44 份「12小时内修订审计」，结论＝连续快照不合并、只补索引）** | ✅ |
 | 汇总提交与本地修改，回填审核目标 | §〇（近 7 天提交量基线）+ §五 + §六 | ✅ |
-| 按目标逐条批判审计、修正、同步文档、提交推送 | 本文件 + §七遗留清单 | ✅ |
+| 按目标逐条批判审计、修正、同步文档、提交推送 | 本文件 + §七遗留清单 L1–L15 + §六之二 6.1（docs 快照门基线分离与修正） | ✅ |
 | HTML 图表总结 | 另见本轮交付物 `weekly-audit-2026-12-05.html` | ✅ |
 | handoff 下一轮提示词 | 另见本轮交付物 handoff 文档 | ✅ |
 

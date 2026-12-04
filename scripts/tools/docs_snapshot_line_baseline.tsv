@@ -17,7 +17,6 @@ docs/06-deployment/04-runbooks/runbooks/2026-10-04-ursm-write-amplification-meas
 docs/06-deployment/04-runbooks/runbooks/2026-10-04-ursm-write-amplification-measurement.md	domains/hooks/observability/telemetry/client.go	3118	3127	oob_start	cfd273243d191a0a237d43aa14d550a29bad8541
 docs/12小时内修订审计-20260925-2215.md	autoroute/scoring.go	495	0	oob_start	d3012408d91fd0014a12aa960e3330ba1d6db204
 docs/12小时内修订审计-20260928-1030.md	bg/metrics.go	390	411	oob_end	1e5cf26658a160981a0371876a621a440ad99e16
-docs/96小时内修订审计-20261007-1350.md	.audit148/run.sh	54	0	pre	6ebafbda432855552a23806af68fd755d3cf1fcc
 docs/UI规范/17-网关移动前端Hyper应用.md	internal/jsoncol/jsoncol.go	57	79	oob_end	a3fa241f44ddec96aa2835dc3097c90d1b834b5a
 docs/archive/process/changelogs/2026-07/2026-07-18-probe-direct-timeout-fix.md	bg/active_probe_worker_test.go	489	528	oob_end	55a6e6c059953631516edffee07756f3367c4df0
 docs/archive/process/session-optimization-v2/60-业务核实报告-20260813.md	domains/hooks/goal/store.go	197	0	oob_start	55a6e6c059953631516edffee07756f3367c4df0
@@ -43,7 +42,6 @@ docs/audit/2026-09-30-session-request-data-re-audit.md	db/request_logs_view_sche
 docs/audit/2026-09-30-session-request-data-re-audit.md	db/request_logs_view_schema.go	935	0	oob_start	8531596a622ab916950425778b7ca4f9ef94d3ad
 docs/audit/2026-09-30-session-request-data-re-audit.md	domains/hooks/observability/telemetry/client.go	3027	0	oob_start	8531596a622ab916950425778b7ca4f9ef94d3ad
 docs/audit/2026-10-20-request-logs-session-turns-复核轮.md	domains/hooks/observability/telemetry/client.go	3119	0	oob_start	5c07920a17edfeea8496aae1c7f7fabe8be75fc4
-docs/audit/2026-10-20-三项目会话治理-审计与执行方案.md	.audit148/run.sh	54	0	pre	fae90d7608e9331cbe629b47611e22f68407faf0
 docs/audit/2026-10-21-R72f-本地部署形态判定与二进制平台耦合.md	deploy-local.sh	1664	1669	oob_start	c98925e5e6ab04f2bb746a1390567860d6535cc2
 docs/audit/2026-10-21-R72f-本地部署形态判定与二进制平台耦合.md	deploy-local.sh	270	275	oob_start	c98925e5e6ab04f2bb746a1390567860d6535cc2
 docs/audit/2026-10-21-R72f-本地部署形态判定与二进制平台耦合.md	deploy-local.sh	981	0	oob_start	c98925e5e6ab04f2bb746a1390567860d6535cc2
