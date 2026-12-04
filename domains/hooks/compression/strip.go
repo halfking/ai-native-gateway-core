@@ -588,6 +588,14 @@ func matchesAnyToolCall(raw json.RawMessage, callIDs []string) bool {
 }
 
 // hasThinkingBlocks checks if any message contains Anthropic "thinking" blocks.
+//
+// ★ 2026-12-05（12h 修订审计轮 · P1-6）：口径从"只认 thinking"放宽到
+//
+//	【thinking 与 redacted_thinking 都算】——
+//	Anthropic 的安全拦截会产出 redacted_thinking 块，它**同样带 signature**、
+//	同样受"跨上游弹跳 → 上游验不过"影响；
+//	而旧口径只认 "thinking" ⇒ 这一形态的 thinking 历史不会被剥离、
+//	也不会被判成"含 thinking" ⇒ 自愈重试对它完全失效。
 func hasThinkingBlocks(msgs []json.RawMessage) bool {
 	for _, msg := range msgs {
 		var m struct {
@@ -601,13 +609,27 @@ func hasThinkingBlocks(msgs []json.RawMessage) bool {
 		}
 		if json.Unmarshal(m.Content, &parts) == nil {
 			for _, p := range parts {
-				if p.Type == "thinking" {
+				if isThinkingBlockType(p.Type) {
 					return true
 				}
 			}
 		}
 	}
 	return false
+}
+
+// isThinkingBlockType 判定一个 content block 的 type 是否属于【thinking 家族】。
+//
+// ★ 单一口径源：识别（hasThinkingBlocks）与剥离（stripThinkingBlocks）都走它
+//
+//	⇒ 两边不会再各认各的、导致"判得出却剥不掉"。
+func isThinkingBlockType(blockType string) bool {
+	switch blockType {
+	case "thinking", "redacted_thinking":
+		return true
+	default:
+		return false
+	}
 }
 
 // stripThinkingBlocks removes "thinking" and non-text content blocks.
@@ -644,8 +666,8 @@ func stripThinkingBlocks(raw json.RawMessage) json.RawMessage {
 			continue
 		}
 
-		switch block.Type {
-		case "thinking":
+		switch {
+		case isThinkingBlockType(block.Type):
 			changed = true
 		default:
 			filtered = append(filtered, p)

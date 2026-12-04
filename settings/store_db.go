@@ -133,7 +133,12 @@ func (s *StoreDB) Set(scope Scope, key string, value any) (jsonRawMessage, error
 	//   - 行不存在 ⇒ INSERT、prev_value 取 EXCLUDED 的 prior 占位（NULL，
 	//     与旧「首写返回 nil」契约一致）⇒ 并发下谁后到谁走 ON CONFLICT
 	//     UPDATE，两请求都成功、各返回自己看到的旧值。
-	err = s.pool.QueryRow(context.Background(), `
+	// ★ 2026-12-05（12h 修订审计轮 · P1-5）：通用路径此前用 context.Background()
+	//   ⇒ PG 卡住时请求【无限期挂住】、并占住一个 pool 连接（同 key 的并发写全排队）。
+	//   ⇒ 同文件 sanitize.output_check_enabled 分支早已用 settingsQueryTimeout ⇒ 对齐。
+	ctx, cancel := context.WithTimeout(context.Background(), settingsQueryTimeout)
+	defer cancel()
+	err = s.pool.QueryRow(ctx, `
 		INSERT INTO settings_kv (key, value, value_type, scope, category, updated_at)
 		VALUES ($1, $2::jsonb, $3, 'platform', $4, now())
 		ON CONFLICT (key) DO UPDATE SET
