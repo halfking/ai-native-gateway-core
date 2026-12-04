@@ -32,6 +32,8 @@ func SetupTestDB(t *testing.T) *TestDatabase {
 		postgres.WithDatabase("maas_test"),
 		postgres.WithUsername("test"),
 		postgres.WithPassword("test"),
+		// The test creates a fresh volume each time and never recovers it.
+		testcontainers.WithEnv(map[string]string{"POSTGRES_INITDB_ARGS": "--no-sync"}),
 		testcontainers.WithWaitStrategy(
 			wait.ForLog("database system is ready to accept connections").
 				WithOccurrence(2).
