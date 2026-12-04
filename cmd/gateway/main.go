@@ -64,6 +64,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domains/freediscovery" //nolint:depguard // 2026-11-09 运营审计轮项5：扫描成功自动导入
 	"github.com/kaixuan/llm-gateway-go/internal/distlock"     // 2026-08-19 title-gen per-session distributed lock
 	"github.com/kaixuan/llm-gateway-go/pkg/authplugin"
+	"github.com/kaixuan/llm-gateway-go/pkg/authplugin/sqliteauth"
 
 	"github.com/kaixuan/llm-gateway-go/domains/authentication"
 	"github.com/kaixuan/llm-gateway-go/domains/autocombo"                                  //nolint:depguard // OmniFree virtual auto/* routing
@@ -168,6 +169,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/security/sensitive"
 	"github.com/kaixuan/llm-gateway-go/settings"
 	"github.com/kaixuan/llm-gateway-go/storage"
+	"github.com/kaixuan/llm-gateway-go/storage/litecatalog"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -1345,15 +1347,44 @@ func main() {
 		//   ★ 没有 Redis ⇒ 整条桥不启动 ⇒ 行为退回到「进程内失效 + 30s 上界」。
 		provider.StartCandidateCacheInvalidationBridge(context.Background(), providerClient, fpSlotRedis)
 	}
+	// liteCatalog 是 lite 形态的 SQLite 候选源（storageRt 工厂 SQLiteDB 在场
+	// 时非空；下方接线块构造）。提升到函数作用域：下方构造点、装配总门与
+	// executor 注入共同消费。
+	var liteCatalog *litecatalog.Resolver
+	// dataPlaneResolver 是喂给 chatHandler.SetExecutor 的候选源：full =
+	// providerClient（PG），lite = liteCatalog（SQLite 四表）。executor 的
+	// 3 方法窄接口两者都满足（litecatalog.Resolver 有编译期契约断言）。
+	var dataPlaneResolver interface {
+		Enabled() bool
+		GetCandidates(ctx context.Context, model, profile, tenantID string) ([]provider.Candidate, *provider.Policy, error)
+		GetCandidatesByModality(ctx context.Context, model, profile, tenantID, modality string) ([]provider.Candidate, *provider.Policy, error)
+		ModelKnown(ctx context.Context, model string) bool
+		ModelModalityMismatch(ctx context.Context, model, profile, tenantID, requestModality string) (*provider.ModalityMismatch, error)
+	}
 	if dbConn != nil && dbConn.Enabled() {
 		providerClient.SetDB(dbConn.Pool(), cfg.SecretKey, cfg.CredentialEncryptionKey)
 		resolver.SetDB(dbConn.Pool())
+	} else if storageRt != nil && storageRt.factory != nil && storageRt.factory.SQLiteDB() != nil {
+		// lite 形态数据面接线（2026-12-04 SQLite 管理数据轮）：SQLite catalog
+		// 四表投影为候选源，注入 provider.Client 作候选兜底（GetCandidates/
+		// GetCandidatesByModality/ModelKnown/ModelModalityMismatch 四点），
+		// 使 providerClient.Enabled() 门（下方 router/executor 装配总门）在
+		// lite 下成立且转发请求有真实候选可路由。full 形态此分支不进，行为
+		// 零变化；候选兜底仅在 Client 自身 PG 查询不可用时被消费（lite 恒
+		// 不可用 ⇒ 实际恒走 litecatalog）。
+		liteCatalog = litecatalog.NewResolver(storageRt.factory.SQLiteDB(), cfg.SecretKey, cfg.CredentialEncryptionKey, 30*time.Second)
+		providerClient.SetCandidateFallback(liteCatalog)
+		slog.Info("lite data plane: sqlite catalog resolver wired as candidate fallback",
+			"enabled", liteCatalog.Enabled())
 	}
 	var stickyCache *executors.StickyCache // promoted to function scope so admin.SetHotReloadDeps (later in main) can wire the same instance
 	// stickyLoadTrackerForShutdown — R47：提升到函数作用域供停机段 Close
 	// sweep goroutine（进程级单例，此前只靠进程退出兜底）。
 	var stickyLoadTrackerForShutdown *executors.StickyLoadTracker
-	if providerClient.Enabled() {
+	// 装配总门：full = providerClient（PG 候选查询已接 DB）；lite =
+	// liteCatalog 在场（SQLite catalog 已接线）。lite 下此门此前恒假 ⇒
+	// router/sticky/executor 全不装配 ⇒ 数据面 503，本轮加宽修复。
+	if providerClient.Enabled() || liteCatalog != nil {
 		stickyCache = executors.NewStickyCache()
 		if dbConn != nil && dbConn.Enabled() {
 			stickyCache.SetDB(dbConn.Pool())
@@ -2089,7 +2120,13 @@ func main() {
 			slog.Info("candidate_failure_logger initialized")
 		}
 
-		routingExec.Provider = providerClient
+		if liteCatalog != nil {
+			// lite：executor 直连 SQLite 候选源（full 仍走 providerClient）。
+			dataPlaneResolver = liteCatalog
+		} else {
+			dataPlaneResolver = providerClient
+		}
+		routingExec.Provider = dataPlaneResolver
 		// Inject peak collector (after bg workers have started it).
 		if peakCollector != nil {
 			routingExec.PeakCollector = peakCollector
@@ -2159,7 +2196,7 @@ func main() {
 			"validator_strict", false,
 		)
 
-		chatHandler.SetExecutor(routingExec, providerClient, stickyCache)
+		chatHandler.SetExecutor(routingExec, dataPlaneResolver, stickyCache)
 
 		// ── SR-W2 request survival (doc 18 §6) ─────────────────────────────
 		// Arm the in-connection survival branch: global flag + per-tenant
@@ -3015,6 +3052,64 @@ func main() {
 			if err != nil {
 				slog.Error("failed to initialize auth registry", "error", err)
 				// Continue without registry for now (legacy mode)
+			}
+		} else if storageRt != nil && storageRt.factory != nil && storageRt.factory.SQLiteDB() != nil {
+			liteDB := storageRt.factory.SQLiteDB()
+			// lite 形态管理面接线（2026-12-04 SQLite 管理数据轮）：SQLite
+			// users/tenants 表 + sqliteauth 四接口。此前 lite 下 adminDB=nil ⇒
+			// authRegistry 恒 nil ⇒ /api/auth/token 503（管理面整体不可用）。
+			// 1) 首启 seed（幂等）：default 租户 + admin/super_admin +
+			//    must_change_password=true；初始密码 LLM_GATEWAY_LITE_ADMIN_PASSWORD
+			//    env 优先、随机 24-hex 兜底（仅打印一次，库中只存 bcrypt 哈希）。
+			// 2) PluginConfig 选中 "sqlite"，注册 sqliteauth 四接口 ⇒ 登录/用户/
+			//    租户面走 SQLite（JWT 与 native 同一条 HS256 链，中间件零改动）。
+			// full 形态不进此分支（adminDB 非 nil），行为零变化。
+			seedRes, seedErr := sqliteauth.SeedBootstrap(context.Background(), liteDB,
+				os.Getenv("LLM_GATEWAY_LITE_ADMIN_PASSWORD"))
+			if seedErr != nil {
+				slog.Error("lite auth: seed bootstrap failed; admin login stays unavailable", "error", seedErr)
+			} else {
+				if seedRes.InitialPassword != "" {
+					// 仅此一次可见：初始密码不落库（bcrypt 哈希入库），日志采集
+					// 者须在首次登录改密前保管好。
+					slog.Warn("lite auth: generated initial admin password (shown ONCE, change on first login)",
+						"username", "admin", "initial_password", seedRes.InitialPassword)
+				}
+				slog.Info("lite auth: bootstrap seeded",
+					"tenant_created", seedRes.TenantCreated, "admin_created", seedRes.AdminCreated)
+			}
+			authP, errP := sqliteauth.NewAuthProvider(liteDB, cfg.SecretKey)
+			userM, errU := sqliteauth.NewUserManager(liteDB)
+			tenantM, errT := sqliteauth.NewTenantManager(liteDB)
+			if errP != nil || errU != nil || errT != nil {
+				slog.Error("lite auth: sqliteauth construction failed",
+					"auth", errP, "user", errU, "tenant", errT)
+			} else {
+				registry := authplugin.NewRegistry(&authplugin.PluginConfig{
+					AuthProvider:     sqliteauth.ProviderName,
+					UserManager:      sqliteauth.ProviderName,
+					TenantManager:    sqliteauth.ProviderName,
+					ApprovalProvider: sqliteauth.ProviderName,
+				})
+				regErr := registry.RegisterAuthProvider(authP)
+				if regErr == nil {
+					regErr = registry.RegisterUserManager(userM)
+				}
+				if regErr == nil {
+					regErr = registry.RegisterTenantManager(tenantM)
+				}
+				if regErr == nil {
+					regErr = registry.RegisterApprovalProvider(sqliteauth.NewApprovalProvider())
+				}
+				if regErr == nil {
+					regErr = registry.IsConfigured()
+				}
+				if regErr != nil {
+					slog.Error("lite auth: sqlite plugin registration failed; admin login stays 503", "error", regErr)
+				} else {
+					authRegistry = registry
+					slog.Info("lite auth: sqlite plugin registry active", "summary", registry.Summary())
+				}
 			}
 		}
 
