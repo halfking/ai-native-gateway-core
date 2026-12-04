@@ -30,7 +30,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/kaixuan/llm-gateway-go/admin/distlock"
+	"github.com/kaixuan/llm-gateway-go/internal/distlock"
 )
 
 // autoRouteDistLockNamespace is the distlock namespace shared by the

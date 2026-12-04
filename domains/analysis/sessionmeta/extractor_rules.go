@@ -266,13 +266,6 @@ func truncateRunes(v string, n int) string {
 	return string(r[:n-1]) + "…"
 }
 
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
 func hashInput(v string) string {
 	sum := sha256.Sum256([]byte(v))
 	return hex.EncodeToString(sum[:])

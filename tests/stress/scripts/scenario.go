@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -80,24 +81,24 @@ type requestSpec struct {
 }
 
 type expectSpec struct {
-	MinSuccessRate        float64  `json:"min_success_rate"`
-	MaxSuccessRate        *float64 `json:"max_success_rate"`
-	MinTotalRequests      int      `json:"min_total_requests"`
-	RequireStatus         []int    `json:"require_status,omitempty"`
-	ForbiddenStatus       []int    `json:"forbidden_status,omitempty"`
-	RequireDone           bool     `json:"require_done,omitempty"`
-	MinDoneRate           float64  `json:"min_done_rate,omitempty"`
-	MinDurationMs         int64    `json:"min_duration_ms,omitempty"`
-	MaxDurationMs         int64    `json:"max_duration_ms,omitempty"`
-	RequireProviders      []string `json:"require_providers,omitempty"`
-	ForbiddenProviders    []string `json:"forbidden_providers,omitempty"`
-	MinPromptChars        int      `json:"min_prompt_chars,omitempty"`
-	AcceptableAny         bool     `json:"acceptable_any,omitempty"`
+	MinSuccessRate     float64  `json:"min_success_rate"`
+	MaxSuccessRate     *float64 `json:"max_success_rate"`
+	MinTotalRequests   int      `json:"min_total_requests"`
+	RequireStatus      []int    `json:"require_status,omitempty"`
+	ForbiddenStatus    []int    `json:"forbidden_status,omitempty"`
+	RequireDone        bool     `json:"require_done,omitempty"`
+	MinDoneRate        float64  `json:"min_done_rate,omitempty"`
+	MinDurationMs      int64    `json:"min_duration_ms,omitempty"`
+	MaxDurationMs      int64    `json:"max_duration_ms,omitempty"`
+	RequireProviders   []string `json:"require_providers,omitempty"`
+	ForbiddenProviders []string `json:"forbidden_providers,omitempty"`
+	MinPromptChars     int      `json:"min_prompt_chars,omitempty"`
+	AcceptableAny      bool     `json:"acceptable_any,omitempty"`
 	// T-series stress acceptance: tokens-per-minute lower bound. When > 0
 	// the scenario MUST sustain at least this many TPM (sum of usage.total_tokens
 	// over elapsed wall time, scaled to 60s). 150_000 = 150 K TPM per the
 	// 2026-09-23 stress-comprehensive acceptance contract.
-	MinTPM                float64  `json:"min_tpm,omitempty"`
+	MinTPM float64 `json:"min_tpm,omitempty"`
 	// R55-F1b: §11.6 wire-error envelope contract — when all bound providers
 	// emit a committed chunk then EOF without [DONE], the gateway keeps
 	// HTTP 200 (committed bytes cannot be undone) but appends a structured
@@ -105,9 +106,9 @@ type expectSpec struct {
 	// envelope + records the request as failed. RequireErrorEnvelope forces
 	// every response body to contain the envelope; MinErrorEnvelopeRate
 	// sets a fractional floor (default 1.0 when RequireErrorEnvelope is on).
-	RequireErrorEnvelope  bool     `json:"require_error_envelope,omitempty"`
-	MinErrorEnvelopeRate  float64  `json:"min_error_envelope_rate,omitempty"`
-	Note                  string   `json:"note,omitempty"`
+	RequireErrorEnvelope bool    `json:"require_error_envelope,omitempty"`
+	MinErrorEnvelopeRate float64 `json:"min_error_envelope_rate,omitempty"`
+	Note                 string  `json:"note,omitempty"`
 }
 
 type report struct {
@@ -120,48 +121,48 @@ type report struct {
 }
 
 type scenarioResult struct {
-	ID                string         `json:"id"`
-	Name              string         `json:"name"`
-	PlanRef           string         `json:"plan_ref"`
-	StartedAt         string         `json:"started_at"`
-	FinishedAt        string         `json:"finished_at"`
-	DurationMs        int64          `json:"duration_ms"`
-	TotalRequests     int            `json:"total_requests"`
-	Success           int            `json:"success"`
-	ClientError       int            `json:"client_error"`
-	ServerError       int            `json:"server_error"`
-	StatusCodes       map[string]int `json:"status_codes"`
-	ByProvider        map[string]int `json:"by_provider"`
-	AvgTTFBMs         float64        `json:"avg_ttfb_ms"`
-	P50TTFBMs         float64        `json:"p50_ttfb_ms"`
-	P95TTFBMs         float64        `json:"p95_ttfb_ms"`
-	AvgTotalMs        float64        `json:"avg_total_ms"`
-	P50TotalMs        float64        `json:"p50_total_ms"`
-	P95TotalMs        float64        `json:"p95_total_ms"`
-	SuccessRate       float64        `json:"success_rate"`
-	DoneCount         int            `json:"done_count,omitempty"`
-	DoneRate          float64        `json:"done_rate,omitempty"`
-	ErrorEnvelopeCount int           `json:"error_envelope_count,omitempty"`
-	ErrorEnvelopeRate float64        `json:"error_envelope_rate,omitempty"`
-	PromptChars       int            `json:"prompt_chars,omitempty"`
-	TotalTokens       int64          `json:"total_tokens,omitempty"`
-	TPM               float64        `json:"tpm,omitempty"` // tokens per minute, derived
-	Passed            bool           `json:"passed"`
-	Expectation       string         `json:"expectation"`
-	Note              string         `json:"note,omitempty"`
+	ID                 string         `json:"id"`
+	Name               string         `json:"name"`
+	PlanRef            string         `json:"plan_ref"`
+	StartedAt          string         `json:"started_at"`
+	FinishedAt         string         `json:"finished_at"`
+	DurationMs         int64          `json:"duration_ms"`
+	TotalRequests      int            `json:"total_requests"`
+	Success            int            `json:"success"`
+	ClientError        int            `json:"client_error"`
+	ServerError        int            `json:"server_error"`
+	StatusCodes        map[string]int `json:"status_codes"`
+	ByProvider         map[string]int `json:"by_provider"`
+	AvgTTFBMs          float64        `json:"avg_ttfb_ms"`
+	P50TTFBMs          float64        `json:"p50_ttfb_ms"`
+	P95TTFBMs          float64        `json:"p95_ttfb_ms"`
+	AvgTotalMs         float64        `json:"avg_total_ms"`
+	P50TotalMs         float64        `json:"p50_total_ms"`
+	P95TotalMs         float64        `json:"p95_total_ms"`
+	SuccessRate        float64        `json:"success_rate"`
+	DoneCount          int            `json:"done_count,omitempty"`
+	DoneRate           float64        `json:"done_rate,omitempty"`
+	ErrorEnvelopeCount int            `json:"error_envelope_count,omitempty"`
+	ErrorEnvelopeRate  float64        `json:"error_envelope_rate,omitempty"`
+	PromptChars        int            `json:"prompt_chars,omitempty"`
+	TotalTokens        int64          `json:"total_tokens,omitempty"`
+	TPM                float64        `json:"tpm,omitempty"` // tokens per minute, derived
+	Passed             bool           `json:"passed"`
+	Expectation        string         `json:"expectation"`
+	Note               string         `json:"note,omitempty"`
 }
 
 type sample struct {
-	status            int
-	ttfbMs            int64
-	totalMs           int64
-	bytes             int
-	stream            bool
-	sawDone           bool
-	sawErrorEnvelope  bool // R55-F1b: §11.6 wire-error SSE envelope detected
-	errorMsg          string
-	bodyModel         string
-	totalTokens       int // usage.total_tokens from non-stream mock reply
+	status           int
+	ttfbMs           int64
+	totalMs          int64
+	bytes            int
+	stream           bool
+	sawDone          bool
+	sawErrorEnvelope bool // R55-F1b: §11.6 wire-error SSE envelope detected
+	errorMsg         string
+	bodyModel        string
+	totalTokens      int // usage.total_tokens from non-stream mock reply
 }
 
 // ─────────────────────── main ───────────────────────
@@ -554,7 +555,7 @@ func providerFromBody(s string) string {
 func assertExpectation(e expectSpec, r *scenarioResult) bool {
 	ok := true
 	if e.MinTotalRequests > 0 && r.TotalRequests < e.MinTotalRequests {
-		r.Note += " | expected >= " + itoa(e.MinTotalRequests) + " requests"
+		r.Note += " | expected >= " + strconv.Itoa(e.MinTotalRequests) + " requests"
 		ok = false
 	}
 	if e.MinSuccessRate > 0 && r.SuccessRate < e.MinSuccessRate {
@@ -566,14 +567,14 @@ func assertExpectation(e expectSpec, r *scenarioResult) bool {
 		ok = false
 	}
 	for _, want := range e.RequireStatus {
-		if _, seen := r.StatusCodes[itoa(want)]; !seen && r.TotalRequests > 0 {
-			r.Note += " | required status " + itoa(want) + " never seen"
+		if _, seen := r.StatusCodes[strconv.Itoa(want)]; !seen && r.TotalRequests > 0 {
+			r.Note += " | required status " + strconv.Itoa(want) + " never seen"
 			ok = false
 		}
 	}
 	for _, forbidden := range e.ForbiddenStatus {
-		if c, seen := r.StatusCodes[itoa(forbidden)]; seen && c > 0 {
-			r.Note += " | forbidden status " + itoa(forbidden) + " seen " + itoa(c) + " times"
+		if c, seen := r.StatusCodes[strconv.Itoa(forbidden)]; seen && c > 0 {
+			r.Note += " | forbidden status " + strconv.Itoa(forbidden) + " seen " + strconv.Itoa(c) + " times"
 			ok = false
 		}
 	}
@@ -606,11 +607,11 @@ func assertExpectation(e expectSpec, r *scenarioResult) bool {
 		ok = false
 	}
 	if e.MinDurationMs > 0 && r.DurationMs < e.MinDurationMs {
-		r.Note += " | duration_ms " + itoa(int(r.DurationMs)) + " < " + itoa(int(e.MinDurationMs)) + " (timeout path not exercised)"
+		r.Note += " | duration_ms " + strconv.Itoa(int(r.DurationMs)) + " < " + strconv.Itoa(int(e.MinDurationMs)) + " (timeout path not exercised)"
 		ok = false
 	}
 	if e.MaxDurationMs > 0 && r.DurationMs > e.MaxDurationMs {
-		r.Note += " | duration_ms " + itoa(int(r.DurationMs)) + " > " + itoa(int(e.MaxDurationMs))
+		r.Note += " | duration_ms " + strconv.Itoa(int(r.DurationMs)) + " > " + strconv.Itoa(int(e.MaxDurationMs))
 		ok = false
 	}
 	for _, want := range e.RequireProviders {
@@ -621,12 +622,12 @@ func assertExpectation(e expectSpec, r *scenarioResult) bool {
 	}
 	for _, forbidden := range e.ForbiddenProviders {
 		if r.ByProvider[forbidden] > 0 {
-			r.Note += " | forbidden provider " + forbidden + " seen " + itoa(r.ByProvider[forbidden]) + " times"
+			r.Note += " | forbidden provider " + forbidden + " seen " + strconv.Itoa(r.ByProvider[forbidden]) + " times"
 			ok = false
 		}
 	}
 	if e.MinPromptChars > 0 && r.PromptChars < e.MinPromptChars {
-		r.Note += " | prompt_chars " + itoa(r.PromptChars) + " < " + itoa(e.MinPromptChars)
+		r.Note += " | prompt_chars " + strconv.Itoa(r.PromptChars) + " < " + strconv.Itoa(e.MinPromptChars)
 		ok = false
 	}
 	if !e.AcceptableAny && r.TotalRequests == 0 {
@@ -824,10 +825,6 @@ func percentile(xs []int64, p float64) float64 {
 		idx = len(cp) - 1
 	}
 	return float64(cp[idx])
-}
-
-func itoa(n int) string {
-	return fmt.Sprintf("%d", n)
 }
 
 func ftoa(f float64) string {
