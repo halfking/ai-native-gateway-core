@@ -1,0 +1,163 @@
+# 2026-12-04 Week1 Day3：窗口配额告警规则（prometheus/rules/window-quota-alerts.yml）
+#
+# ★ 2026-12-05 L342 轮：本文件从仓根 `prometheus/rules/` 搬进
+#   `deploy/prometheus/rules/`。
+#   原因（★ 两个独立问题 ★）：
+#   ① **落点**：仓根那份文件**全仓零装载引用** —— 而真实装载路径只有两处：
+#      - compose 形态：deploy/prometheus/prometheus.yml 的 rule_files 含
+#        `/etc/prometheus/rules/*.yml` 与 `/etc/prometheus/alerts/*.yml|.yaml`
+#        （:17-20），且 deploy/prometheus/docker-compose.yml 挂载
+#        `./rules:/etc/prometheus/rules:ro` 与 `./alerts:/etc/prometheus/alerts:ro`
+#      - 裸机形态（★ 245 生产在用 ★）：deploy/prometheus/prometheus-native.yml 的
+#        rule_files 只有 `/opt/monitoring/prometheus/rules/*.yml`（:16），
+#        而 NATIVE-245-DEPLOY.md 的部署步骤把**仓库 `deploy/prometheus/rules/`**
+#        的文件同步到该目录
+#      ⇒ ⇒ **落在 `deploy/prometheus/rules/` 才能覆盖两种形态**
+#      ⇒ ⇒ 而仓根 `prometheus/rules/` 与这两个目录**不同名不同位**、零拷贝脚本
+#      ⇒ ⇒ 那份文件**从未被装载**
+#   ② **缩进**：原文件的 YAML 缩进错乱（多处 1/3 空格错位）⇒ yaml.safe_load 在
+#      line 2 col 3 / line 8 col 4 即解析失败 ⇒ **照 docs 指引加入 rule_files
+#      会直接装载失败**。本文件为按规范缩进重写后的版本。
+#
+# 部署方式：
+#   - compose：./rules 挂载到 /etc/prometheus/rules ⇒ 本文件自动装载
+#   - 裸机（245 生产）：把本文件放到 /opt/monitoring/prometheus/rules/
+#     （★ rule_files 只认该目录的 *.yml ★）
+#
+# 告警路由建议：
+#   - severity: warning → 钉钉/企微通知，非工作时间静音
+#   - severity: critical → 电话/短信通知，24x7 on-call
+#
+# 依赖的指标（maas/billing/metrics.go）：
+#   - billing_window_quota_usage_ratio
+#   - billing_window_quota_remaining_tokens
+#   - billing_quota_overage_policy
+# ★ 这三条指标由 billing cron 的 collectMetrics 采集 ⇒ 而 collectMetrics 的
+#   窗口配置查询依赖 `WindowQuotaConfigLister`（★ 2026-12-05 L341 起为显式
+#   装配参数、★ 原先是恒失败的类型断言 ⇒ 指标面静默不出数 ★）。
+
+groups:
+  - name: window_quota_alerts
+    interval: 30s
+    rules:
+      # Window Quota Warning: Usage > 80%
+      - alert: WindowQuotaWarning
+        expr: |
+          billing_window_quota_usage_ratio > 0.8
+        for: 5m
+        labels:
+          severity: warning
+          service: billing
+        annotations:
+          summary: "Window quota approaching limit - {{ $labels.tenant_id }}/{{ $labels.window }}"
+          description: |
+            Tenant {{ $labels.tenant_id }} has used {{ $value | humanizePercentage }} of {{ $labels.window }} window quota.
+            Policy: {{ $labels.overage_policy }}
+            Remaining tokens: {{ query "billing_window_quota_remaining_tokens{tenant_id=\"{{ $labels.tenant_id }}\",window=\"{{ $labels.window }}\",overage_policy=\"{{ $labels.overage_policy }}\"}" | first | value }}
+          dashboard: "http://grafana.example.com/d/window-quota"
+          runbook: "https://wiki.example.com/billing/window-quota-runbook"
+
+      # Window Quota Critical: Usage > 90%
+      - alert: WindowQuotaCritical
+        expr: |
+          billing_window_quota_usage_ratio > 0.9
+        for: 2m
+        labels:
+          severity: critical
+          service: billing
+        annotations:
+          summary: "Window quota critical - {{ $labels.tenant_id }}/{{ $labels.window }}"
+          description: |
+            CRITICAL: Tenant {{ $labels.tenant_id }} has used {{ $value | humanizePercentage }} of {{ $labels.window }} window quota.
+            Immediate action may be required based on overage policy: {{ $labels.overage_policy }}
+            Remaining tokens: {{ query "billing_window_quota_remaining_tokens{tenant_id=\"{{ $labels.tenant_id }}\",window=\"{{ $labels.window }}\",overage_policy=\"{{ $labels.overage_policy }}\"}" | first | value }}
+          dashboard: "http://grafana.example.com/d/window-quota"
+          runbook: "https://wiki.example.com/billing/window-quota-critical-runbook"
+          oncall: "true"
+
+      # Window Quota: Remaining tokens critically low
+      - alert: WindowQuotaTokensLow
+        expr: |
+          billing_window_quota_remaining_tokens < 100000
+          and
+          billing_window_quota_usage_ratio > 0.7
+        for: 5m
+        labels:
+          severity: warning
+          service: billing
+        annotations:
+          summary: "Window quota remaining tokens critically low - {{ $labels.tenant_id }}"
+          description: |
+            Tenant {{ $labels.tenant_id }} ({{ $labels.window }} window) has less than 100k tokens remaining.
+            Remaining: {{ $value | humanize }} tokens
+            Usage ratio: {{ query "billing_window_quota_usage_ratio{tenant_id=\"{{ $labels.tenant_id }}\",window=\"{{ $labels.window }}\"}" | first | value | humanizePercentage }}
+          dashboard: "http://grafana.example.com/d/window-quota"
+
+      # Window Quota: Overage detected (blocked requests expected)
+      - alert: WindowQuotaOverageDetected
+        expr: |
+          billing_window_quota_usage_ratio{overage_policy="block"} >= 1.0
+        for: 1m
+        labels:
+          severity: critical
+          service: billing
+        annotations:
+          summary: "Window quota exceeded - requests will be blocked - {{ $labels.tenant_id }}"
+          description: |
+            CRITICAL: Tenant {{ $labels.tenant_id }} ({{ $labels.window }} window) has exceeded quota.
+            Overage policy is BLOCK - requests will be rejected.
+            Immediate escalation recommended.
+          oncall: "true"
+          runbook: "https://wiki.example.com/billing/window-quota-overage-runbook"
+
+      # No data alert
+      #
+      # ★ 2026-12-05 L342 修正：★ 原表达式是 `increase(metric[5m]) == 0`
+      # ★ ⇒ ★ 而【序列整个不存在时、increase 产出的是**空向量**】⇒ ⇒ `== 0` 匹配不到
+      # ★ ⇒ ⇒ **指标面完全没数据时、这条告警反而不触发**（★ 恰与其本意相反 ★）
+      # ★ ⇒ 而【`absent()` 只在「该指标**完全没有序列**」时为 1】★
+      # ★ ⇒ ⇒ 所以【两个臂都要】★：
+      # ★   ① `absent(...)` ⇒ 一个序列都没有（★ 最强信号 ★）
+      # ★   ② `increase(...) == 0` ⇒ 有序列但 5 分钟内没有新数据（★ 采集停摆 ★）
+      # ★ ⇒ 而【两者是 `or` 关系】⇒ ⇒ **任一情形都触发** ★
+      # ★
+      # ★ 而【仓内既有教训（★ 记在这里、★ 防后人踩 ★）★★：
+      # ★   - `absent()` **不支持 `by` 子句**（★ 写了直接 parse error ★）
+      # ★   - `absent()` 返回的标签集是**空的** ⇒ ★ 所以**不能**与
+      # ★     `on(tenant_id, window) (...)` 之类做二元匹配（★ 永远匹配不上 ★）
+      # ★     ⇒ ★ 本条**只**用 `or` 组合、**不**加任何 `on(...)` ★
+      - alert: WindowQuotaMetricsNotReporting
+        expr: |
+          absent(billing_window_quota_usage_ratio)
+          or
+          increase(billing_window_quota_usage_ratio[5m]) == 0
+        for: 10m
+        labels:
+          severity: warning
+          service: billing
+        annotations:
+          summary: "Window quota metrics not reporting data"
+          description: |
+            No new window quota metrics data received in last 10 minutes.
+            This may indicate:
+            1. Billing cron job is not running
+            2. Prometheus scrape failed
+            3. No tenants configured with window quotas
+            Check billing service logs and Prometheus targets.
+          dashboard: "http://grafana.example.com/d/window-quota"
+
+      # Recording rule: Average usage ratio by tenant
+      - record: billing:window_quota:usage_ratio:avg
+        expr: avg by(tenant_id, window, overage_policy) (billing_window_quota_usage_ratio)
+
+      # Recording rule: Maximum usage ratio by window type
+      - record: billing:window_quota:usage_ratio:max_by_window
+        expr: max by(window, overage_policy) (billing_window_quota_usage_ratio)
+
+      # Recording rule: Total remaining tokens
+      - record: billing:window_quota:remaining_tokens:total
+        expr: sum by(tenant_id, window) (billing_window_quota_remaining_tokens)
+
+      # Recording rule: Count of tenants by policy
+      - record: billing:window_quota:tenants:by_policy
+        expr: count by(overage_policy) (billing_window_quota_usage_ratio)

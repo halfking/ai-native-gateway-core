@@ -55,7 +55,7 @@ bash scripts/verify-window-quota-metrics.sh http://llmgo.kxpms.cn
 # → 登录 Grafana → "+" → Import → 粘贴 grafana/dashboards/window-quota.json
 
 # 2. 部署 Prometheus 告警
-promtool check rules prometheus/rules/window-quota-alerts.yml
+promtool check rules deploy/prometheus/rules/window-quota-alerts.yml
 # 然后更新 prometheus.yml 添加规则文件路径
 curl -X POST http://prometheus:9090/-/reload
 
