@@ -38,6 +38,11 @@ func SetupTestDB(t *testing.T) *TestDatabase {
 				WithStartupTimeout(60*time.Second),
 		),
 	)
+	t.Cleanup(func() {
+		if err := testcontainers.TerminateContainer(pgContainer); err != nil {
+			t.Logf("failed to terminate container: %v", err)
+		}
+	})
 	if err != nil {
 		t.Fatalf("failed to start postgres container: %v", err)
 	}
@@ -51,6 +56,7 @@ func SetupTestDB(t *testing.T) *TestDatabase {
 	if err != nil {
 		t.Fatalf("failed to create connection pool: %v", err)
 	}
+	t.Cleanup(pool.Close)
 	if err := pool.Ping(ctx); err != nil {
 		t.Fatalf("failed to ping database: %v", err)
 	}
@@ -66,13 +72,6 @@ func SetupTestDB(t *testing.T) *TestDatabase {
 		t.Fatalf("failed to insert seed data: %v", err)
 	}
 	t.Logf("✓ Seed data inserted")
-
-	t.Cleanup(func() {
-		pool.Close()
-		if err := pgContainer.Terminate(ctx); err != nil {
-			t.Logf("failed to terminate container: %v", err)
-		}
-	})
 
 	return &TestDatabase{Container: pgContainer, Pool: pool, ConnStr: connStr}
 }
