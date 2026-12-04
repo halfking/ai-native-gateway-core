@@ -2038,6 +2038,7 @@ PY
 dd_switch_upstream() {
   local _port="$1" _expected="${2:-}" _conf="$DD_NGINX_CONF" _bak
   DD_SWITCH_REGISTRY_OK=0
+  DD_UPSTREAM_RESTORE_REQUIRED=0
   [[ -f "$_conf" ]] || { warn "nginx conf 不在场（${_conf}），无法切流"; return 1; }
   if ! grep -q "upstream ${DD_NGINX_UPSTREAM}" "$_conf"; then
     warn "nginx conf 无 upstream ${DD_NGINX_UPSTREAM} 块，无法切流"
@@ -2063,21 +2064,25 @@ dd_switch_upstream() {
     warn "nginx -t 失败"
   elif [[ "$DD_TARGET" == "211" ]] && ! dd_slot_matches "$_port" "$_expected"; then
     warn "目标槽 ${_port} 在 reload 前失去就绪状态或版本身份不符"
-  elif ! nginx -s reload >/dev/null 2>&1; then
-    warn "nginx reload 失败"
   else
-    log "nginx upstream ${DD_NGINX_UPSTREAM} → 127.0.0.1:${_port}（已 reload）"
-    if dd_register_goacos "$_port"; then
-      DD_SWITCH_REGISTRY_OK=1
-      log "goacos 注册表已指向 127.0.0.1:${_port}（${DD_GOACOS_SERVICE:-llm-gateway}）"
-    else
-      warn "goacos 注册表更新失败（端口 ${_port}）—— 消费方可能仍读到旧端口，需手工重登记"
+    # 即使命令返回失败，Nginx 也可能已收到信号，需要恢复原入口。
+    DD_UPSTREAM_RESTORE_REQUIRED=1
+    if nginx -s reload >/dev/null 2>&1; then
+      log "nginx upstream ${DD_NGINX_UPSTREAM} → 127.0.0.1:${_port}（已 reload）"
+      if dd_register_goacos "$_port"; then
+        DD_SWITCH_REGISTRY_OK=1
+        log "goacos 注册表已指向 127.0.0.1:${_port}（${DD_GOACOS_SERVICE:-llm-gateway}）"
+      else
+        warn "goacos 注册表更新失败（端口 ${_port}）—— 消费方可能仍读到旧端口，需手工重登记"
+      fi
+      return 0
     fi
-    return 0
+    warn "nginx reload 失败"
   fi
   if cp -f "$_bak" "$_conf" 2>/dev/null; then
     warn "已还原 ${_conf}（备份 ${_bak}）"
   else
+    DD_UPSTREAM_RESTORE_REQUIRED=1
     warn "还原配置失败（${_conf}），请核对 upstream"
   fi
   return 1
@@ -2176,6 +2181,16 @@ dd_slot_ready() {
   _response="$(curl -q --noproxy '*' -fsS --max-time 2 -w '\n%{http_code}' \
     "http://127.0.0.1:${_port}/readyz" 2>/dev/null)" &&
     [[ "${_response##*$'\n'}" == "200" && "$(dd_ready_state <<<"${_response%$'\n'*}")" == "ok" ]]
+}
+
+dd_require_211_live_primary() {
+  [[ "$DD_TARGET" == 211 ]] || return 0
+  local _primary
+  if ! _primary="$(dd_upstream_port)" ||
+     [[ "$_primary" != "$DD_SLOT_A_PORT" && "$_primary" != "$DD_SLOT_B_PORT" ]] ||
+     ! dd_slot_ready "$_primary"; then
+    die "当前主槽未就绪，拒绝常规蓝绿发布"
+  fi
 }
 
 dd_slot_identity() {
@@ -2342,7 +2357,8 @@ dd_rollback() {
   fi
   if [[ "$_from" == "$_port" ]]; then
     [[ -n "$_public" && "$(dd_wait_ready_identity "$_port" "$_timeout")" == "$_public" ]] \
-      && dd_verify_public_entry strict && dd_write_active_slot "$_slot" || return 1
+      && dd_verify_public_entry strict && [[ "$(dd_single_slot_port)" == "$_port" ]] \
+      && dd_slot_matches "$_port" "$_public" && dd_write_active_slot "$_slot" || return 1
     log "槽 ${_slot} 已在役（${_public}）"
     return 0
   fi
@@ -2363,8 +2379,11 @@ dd_rollback() {
     return 1
   fi
   if ! dd_switch_upstream "$_port" "$_version" || ! dd_wait_public_identity "$_version" \
-     || ! dd_verify_public_entry strict || [[ "$(dd_single_slot_port)" != "$_port" ]]; then
-    dd_restore_old_upstream "$_from" "$_port" || warn "未证实恢复原入口，请核对 Nginx 和两槽状态"
+     || ! dd_verify_public_entry strict || [[ "$(dd_single_slot_port)" != "$_port" ]] \
+     || ! dd_slot_matches "$_port" "$_version"; then
+    if [[ "$DD_UPSTREAM_RESTORE_REQUIRED" == 1 ]]; then
+      dd_restore_old_upstream "$_from" "$_port" || warn "未证实恢复原入口，请核对 Nginx 和两槽状态"
+    fi
     return 1
   fi
   dd_write_active_slot "$_slot" || return 1
@@ -2838,6 +2857,7 @@ fi
 # =============================================================================
 # 复用 / 新建
 # =============================================================================
+dd_require_211_live_primary
 if [[ -n "$PG_FOUND" ]]; then
   log "复用已有 pg17+columnar 实例: $PG_FOUND"
   PG_CONTAINER="$PG_FOUND"
@@ -3840,12 +3860,9 @@ log "PI 智能体开关：v2_pipeline=${LLM_GATEWAY_USE_V2_PIPELINE:-off} collec
 # redis）按本脚本「优先复用」口径本就落在宿主 bind，不在本块范围。
 # 属主对齐容器内运行用户（uid 65532=llmgw）。
 DD_GW_DATA_ROOT="${DD_GW_DATA_ROOT:-/opt/kaixuan/data/llm-gateway}"
-# ★ 槽位↔端口绑定体检：**先于一切写动作**（mkdir/chown/迁移/起容器/切流都在它后面）
-#   ⇒ 绑定已脱节的机器上，本轮部署**一个字节都不写**，只报出处置方法。
+# 挂载和替换网关候选槽之前，核对绑定并重新探测 211 的当前主槽。
 dd_check_slot_binding
-if [[ "$DD_TARGET" == 211 ]] && ! dd_slot_ready "$(dd_upstream_port)"; then
-  die "当前主槽未就绪，拒绝常规蓝绿发布"
-fi
+dd_require_211_live_primary
 
 # ★ 双活自动收挂（2026-11-28 轮，取代 2026-11-27 的 die 拦截形态）：
 #   常规蓝绿部署**不认识**双活 upstream——切流=改第一条主行端口，随后停「旧槽」
@@ -4646,9 +4663,11 @@ dd_switch_and_verify() {
   fi
   _before="$(dd_upstream_port || true)"
   log "切流：nginx upstream ${DD_NGINX_UPSTREAM} 由 127.0.0.1:${_before:-?} 切到 127.0.0.1:${DD_CANDIDATE_PORT}"
-  # reload 返回失败也可能已经写入候选 upstream，交由 abort 恢复配置和入口。
+  if ! dd_switch_upstream "$DD_CANDIDATE_PORT" "$_candidate"; then
+    DD_SWITCHED="$DD_UPSTREAM_RESTORE_REQUIRED"
+    return 1
+  fi
   DD_SWITCHED=1
-  dd_switch_upstream "$DD_CANDIDATE_PORT" "$_candidate" || return 1
   [[ -z "$_candidate" ]] || dd_wait_public_identity "$_candidate"
 }
 

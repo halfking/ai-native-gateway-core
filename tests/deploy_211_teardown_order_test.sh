@@ -65,7 +65,7 @@ extract_fn() {
 FNS="dd_web_dist_newer_source dd_check_web_dist dd_preflight_web_dist
      dd_slot_port dd_container_name dd_active_slot dd_write_active_slot
      dd_stop_container dd_upstream_port dd_switch_upstream dd_ready_state dd_slot_ready dd_slot_matches dd_restore_old_upstream dd_abort_deploy dd_fail
-     dd_public_version dd_version_identity dd_switch_and_verify dd_verify_public_entry
+     dd_public_version dd_version_identity dd_switch_and_verify dd_verify_public_entry dd_require_211_live_primary
      dd_upstream_servers dd_single_slot_port dd_slot_identity dd_slot_has_port dd_wait_public_identity dd_wait_ready_identity
      dd_slot_can_retire dd_remove_inactive_slot dd_rollback"
 # 引擎按**自身所在目录**解析 upstream 端口判定脚本（scripts/ops/…）；
@@ -242,6 +242,7 @@ run_stub() {
           ;;
         http://127.0.0.1:8782/readyz)
           [[ "$(container_state llm-gateway-211-b)" == running ]] || return 1
+          [[ ! -e "$DD_STUB_DIR/.new-down" ]] || return 1
           if [[ "${DD_STUB_NEW_DOWN_AT_RELOAD:-0}" == 1 ]] && grep -q '^nginx -t$' "$DD_STUB_DIR/.calls"; then
             return 1
           fi
@@ -271,7 +272,13 @@ run_stub() {
           fi
           return $?
           ;;
-        https://llm.itestu.cn/dashboard) printf '%s' "${DD_STUB_DASHBOARD_CODE:-200}"; return 0 ;;
+        https://llm.itestu.cn/dashboard)
+          if [[ "${DD_STUB_NEW_DOWN_AFTER_DASHBOARD:-0}" == 1 ]]; then
+            : > "$DD_STUB_DIR/.new-down"
+          fi
+          printf '%s' "${DD_STUB_DASHBOARD_CODE:-200}"
+          return 0
+          ;;
         *) return 1 ;;
       esac
       printf '%s' "$_body"
@@ -604,13 +611,20 @@ echo "== 211 当前主槽、候选就绪及构建身份 =="
 setup_docker_state
 make_nginx_conf 8781
 rm -f "$TMP/docker/llm-gateway-211-a" "$TMP/docker/llm-gateway-211-b"
+out="$(run_stub 'dd_require_211_live_primary')"
+check "常规发布预检拒绝两槽均不可用" "9" "$?"
+check "主槽预检没有执行 Docker 或 Nginx 操作" "" "$(cat "$TMP/docker/.calls")"
 out="$(run_stub 'dd_switch_and_verify')"
 check "缓存候选身份不允许两槽失效时切流" "1" "$?"
 check "两槽失效时保持旧配置" "8781" "$(upstream_port_now)"
 check "两槽失效时无 nginx 操作" "" "$(grep '^nginx ' "$TMP/docker/.calls")"
 
-printf 'running\n' > "$TMP/docker/llm-gateway-211-a"
 printf 'running\n' > "$TMP/docker/llm-gateway-211-b"
+out="$(run_stub 'dd_require_211_live_primary')"
+check "备用槽就绪无法替代已停止的配置主槽" "9" "$?"
+printf 'running\n' > "$TMP/docker/llm-gateway-211-a"
+out="$(run_stub 'dd_require_211_live_primary')"
+check "配置主槽就绪时通过预检" "0" "$?"
 out="$(run_stub 'DD_STUB_NEW_VERSION="{\"git_sha\":\"abc12345\",\"build_seq\":3394}"; dd_switch_and_verify')"
 check "候选提交相同但构建序号不符时拒绝切流" "1" "$?"
 check "候选构建序号不符时无 nginx 操作" "" "$(grep '^nginx ' "$TMP/docker/.calls")"
@@ -745,6 +759,32 @@ check "回滚目标失去就绪时仅执行 nginx -t" "nginx -t" "$(grep '^nginx
 check "回滚失败时保留启动过的备用槽" "running" "$(container_state llm-gateway-211-b)"
 
 rollback_fixture
+out="$(run_stub 'MODE=rollback; DD_SWITCH_VERIFY_TRIES=1; DD_STUB_NEW_DOWN_AT_RELOAD=1; dd_rollback b')"
+check "原槽可用时，候选重载前掉线仍拒绝切换" "1" "$?"
+check "未尝试重载时原槽继续服务，无需再重载" "nginx -t" "$(grep '^nginx ' "$TMP/docker/.calls")"
+
+rollback_fixture
+rm "$TMP/docker/llm-gateway-211-a"
+out="$(run_stub 'MODE=rollback; DD_SWITCH_VERIFY_TRIES=1; DD_STUB_NEW_DOWN_AFTER_DASHBOARD=1; dd_rollback b')"
+check "原槽缺失且目标验完页面后掉线时回滚失败" "1" "$?"
+check "页面可达但回滚目标掉线时不标记为在役" "a" "$(cat "$TMP/data/run/active-slot")"
+check "两主槽均不可用时不再重载或清理容器" \
+  $'nginx -t\nnginx -s reload' "$(grep -E '^(stop |rm |nginx )' "$TMP/docker/.calls")"
+
+rollback_fixture
+make_nginx_conf 8782
+printf 'running\n' > "$TMP/docker/llm-gateway-211-b"
+out="$(run_stub 'MODE=rollback; DD_STUB_NEW_DOWN_AFTER_DASHBOARD=1; dd_rollback b')"
+check "幂等回滚也要求页面复验后目标仍就绪" "1" "$?"
+check "幂等回滚目标掉线时保持账本" "a" "$(cat "$TMP/data/run/active-slot")"
+
+rollback_fixture
+out="$(run_stub 'MODE=rollback; DD_SWITCH_VERIFY_TRIES=1; DD_STUB_NEW_DOWN_AFTER_DASHBOARD=1; dd_rollback b')"
+check "目标验完页面后掉线时回滚失败" "1" "$?"
+check "仍就绪的原槽接流，账本维持原值" "8781/a" \
+  "$(cat "$TMP/docker/.loaded-port")/$(cat "$TMP/data/run/active-slot")"
+
+rollback_fixture
 out="$(run_stub 'MODE=rollback; DD_SWITCH_VERIFY_TRIES=1; DD_STUB_NGINX_KEEP_OLD=1; dd_rollback b')"
 check "reload 未生效时回滚失败" "1" "$?"
 check "未证实新入口时恢复磁盘配置" "8781" "$(upstream_port_now)"
@@ -793,6 +833,17 @@ switch_line="$(grep -n 'dd_switch_and_verify || dd_fail' "$SCRIPT" | cut -d: -f1
 stop_line="$(grep -n 'dd_stop_container "\$DD_ACTIVE_CONTAINER"' "$SCRIPT" | cut -d: -f1 | sed -n '1p')"
 guard_line="$(grep -n 'dd_remove_inactive_slot "\$DD_CANDIDATE_CONTAINER"' "$SCRIPT" | cut -d: -f1 | sed -n '1p')"
 seed_line="$(grep -n 'rm -rf "\$DD_GW_DATA_ROOT/web/\$DD_CANDIDATE_SLOT/dist"' "$SCRIPT" | cut -d: -f1 | sed -n '1p')"
+primary_line="$(grep -n '^dd_require_211_live_primary$' "$SCRIPT" | cut -d: -f1 | sed -n '1p')"
+pg_create_line="$(grep -n '^  create_pg_container$' "$SCRIPT" | cut -d: -f1)"
+redis_create_line="$(grep -n '^  create_redis_container$' "$SCRIPT" | cut -d: -f1)"
+pg_ensure_line="$(grep -nF 'ensure_pg_database "$PG_CONTAINER"' "$SCRIPT" | cut -d: -f1)"
+if [[ -n "$primary_line" && -n "$pg_create_line" && -n "$redis_create_line" && -n "$pg_ensure_line" &&
+      "$primary_line" -lt "$pg_create_line" && "$primary_line" -lt "$redis_create_line" &&
+      "$primary_line" -lt "$pg_ensure_line" ]]; then
+  ok "主槽就绪预检早于 PostgreSQL 和 Redis 准备"
+else
+  bad "主槽就绪预检必须早于 PostgreSQL 和 Redis 准备"
+fi
 if [[ -n "$guard_line" && -n "$seed_line" && "$guard_line" -lt "$seed_line" ]]; then
   ok "确认候选槽可替换后才覆盖其挂载产物"
 else
@@ -820,8 +871,8 @@ if [[ -n "$verify_line" && -n "$switch_line" && "$verify_line" -lt "$switch_line
 else
   bad "网页面验收不在切流之前（验收=${verify_line:-无} 切流=${switch_line:-无}）"
 fi
-watermark_line="$(grep -nF 'scripts/ops/wait-request-metrics-ready.py' "$SCRIPT" | cut -d: -f1)"
-v2_line="$(grep -nF 'scripts/ops/check-reconciliation-v2.py' "$SCRIPT" | cut -d: -f1)"
+watermark_line="$(grep -nF 'python3 "$DD_REPO_ROOT/scripts/ops/wait-request-metrics-ready.py"' "$SCRIPT" | cut -d: -f1)"
+v2_line="$(grep -nF 'python3 "$DD_REPO_ROOT/scripts/ops/check-reconciliation-v2.py"' "$SCRIPT" | cut -d: -f1)"
 if [[ -n "$watermark_line" && -n "$v2_line" && -n "$switch_line" &&
       "$watermark_line" -lt "$v2_line" && "$v2_line" -lt "$switch_line" ]]; then
   ok "V2 日对账验收在候选投影就绪之后、切流之前"
