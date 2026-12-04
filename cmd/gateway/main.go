@@ -431,10 +431,42 @@ func main() {
 	}
 	dbConn := openDBWithBootRetry(context.Background(), bootDatabaseURL)
 	defer func() {
+		// ★ 2026-12-05（实测订正）：**停机期不接管 panic** ——
+		//
+		//   事实（本机复现，2026-12-05）：停机期的 nil 指针 panic 发生在
+		//   **某个 defer 里**。Go 的 panic 展开会把出错的那个 defer 帧弹出，
+		//   于是：
+		//     ① 恢复后 debug.Stack() 只能拿到「恢复现场」栈 ⇒ 看不到真凶；
+		//     ② 即便清理后再 panic(r) 二次抛出，runtime 打印的也是**新 panic**
+		//        的栈 ⇒ 那一帧**依然看不到**（本机实测：栈里只剩 main.main()
+		//        的收尾行）。对比：panic 发生在 main **主体**里时，二次 panic
+		//        能完整打印出真凶帧（实测命中 middleware.NewCORSMiddleware）。
+		//   ⇒ 停机期干脆**不调 recover()**：让 runtime 打印原始栈（含真凶帧），
+		//     stderr 进 journald ⇒ 下一次停机就能直接定位到是哪个 defer。
+		//   代价：停机期异常退出不再执行下面的清理（persistentLogger 落盘等）。
+		//   ★ 这是**刻意取舍**：停机期异常退出本身要人介入，清洁度不如可诊断性；
+		//     而启动期 panic 仍走原路径（清理 + 退出），行为不变。
+		if gatewayShutdownPhase.Load() {
+			return
+		}
 		if r := recover(); r != nil {
 			panicMsg := fmt.Sprintf("%v", r)
 			stackTrace := string(debug.Stack())
-			slog.Error("main: panic during startup", "panic", panicMsg, "stack", stackTrace)
+			// ★ 2026-12-05：措辞与行为订正（两处，都是"定位不到真凶"的成因）——
+			//
+			// ① **措辞**：这个 defer 注册在 main 早期（dbConn 之后）⇒ 覆盖的是
+			//    **整个进程生命周期**，停机阶段的 panic 同样落进来。
+			//    实测（2026-12-05）：211 旧槽 a（切流停机时）与 245 旧槽 8781
+			//    （蓝绿切流停机时）都命中「nil 指针 panic」，而日志一律标成
+			//    "panic during startup" ⇒ 现场据此判成"启动失败"，方向完全错。
+			//    ⇒ phase 字段区分 startup / shutdown；**消息文本保持不变**
+			//      （"panic during startup" 已被既有运维手册与历史日志引用，
+			//      改文本会打断存量 grep；phase 字段才是新增的可判读维度）。
+			//
+			// ② **行为**：原实现 os.Exit(1) ⇒ **原始 panic 的栈被彻底丢掉**。
+			//    ⇒ 清理完成后**二次 panic**，让 runtime 打印原始栈；
+			//      退出码由 1 变 2（同样是失败），但栈可寻址。
+			slog.Error("main: panic during startup", "panic", panicMsg, "stack", stackTrace, "phase", panicPhase())
 
 			// Flush the final resource snapshot, persist the panic record, and
 			// close both writers so the abnormal exit leaves a durable trail.
@@ -449,7 +481,8 @@ func main() {
 			if dbConn != nil {
 				dbConn.Close()
 			}
-			os.Exit(1)
+			// 二次 panic：保留原始栈（见上方 ②）。
+			panic(r)
 		}
 		if dbConn != nil {
 			dbConn.Close()
@@ -8802,6 +8835,11 @@ func main() {
 	// ── Graceful shutdown context (used by mDNS and server) ───────────────
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	// ★ 2026-12-05：置位「已进入停机阶段」标记 ——
+	//   defer 是 LIFO ⇒ 本 defer 在 main 返回时**先于**更早注册的 defer 执行
+	//   ⇒ 停机期（defer 回滚阶段）发生的 panic 能被兜底正确归类为 shutdown，
+	//   而不是像 2026-12-05 之前那样一律标成 "panic during startup"（错的）。
+	defer markShutdownPhase()
 
 	// ── Mock Probe runner 装配（2026-09-24 v2 设计；2026-09-26 生产入口
 	// 接入）。默认不启动（cfg.MockProbeEnabled=false 时完全静默——需求
