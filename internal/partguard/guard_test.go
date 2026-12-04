@@ -67,7 +67,7 @@ var allowedParentDML = []struct {
 		"同上，一次性修复工具删除目标会话行本身。"},
 	{"cmd/tools/validate_sessions_v2/repair.go", "session_turn_details", 1,
 		"同上族，但**这条是 R43 轮 L4 补的第三族表腿**：重建只写 turns（partition_date=CURRENT_DATE），而 817 视图的 join 键含 partition_date ⇒ 上一轮遗留的存活旧行永不再匹配、同时留下孤儿行。只删 turns 那一面关不掉这个闭环，故必须扫 details 父表。一次性手工工具、R78 同族待裁决。"},
-	{"db/db.go", "session_bodies", 1,
+	{"db/session_migrations.go", "session_bodies", 1,
 		"promote 函数内的 reconciled CTE：父表 UNIQUE(tenant_id,request_id,partition_date) 与 hot 的 ON CONFLICT (id,partition_date) 冲突，毒丸行会卡死 hot 窗口，故 promote 期间必须回写父表。与 R75 的 columns 冲突同源，是「promote 期间写父表」被引入不变量的根因。"},
 	{"domains/session/v2/session_aggregator.go", "session_turns", 2,
 		"聚合 claim（claimAggregateTurn）：把 aggregate_applied_at 置 NOW 以抢占该轮聚合。unified 视图中分区副本为权威，故必须先 claim 父表。★ 第二条是 2026-10-27（R169）新暴露的**动态**腿：`UPDATE `+table+` SET task_type = COALESCE(NULLIF(task_type,''), $3)`，table 遍历 {public.session_turns_hot, public.session_turns}（:484-485）⇒ 此前门看不见它（表名在变量里），本轮改造后可见。"},
