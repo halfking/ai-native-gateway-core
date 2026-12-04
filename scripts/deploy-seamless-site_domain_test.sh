@@ -45,7 +45,21 @@ else
   bad "告警里缺少可操作的手工命令 ⇒ 运维无法自助"
 fi
 
-head_ "③ 绝不覆盖运维已有的声明（负控）"
+head_ "③ 声明必须指向 SSOT（★ 运行时副本会被整文件覆盖 ★）"
+# ★ 2026-12-04 实测：★ 245 的运行时 env（/opt/.env）在每次部署前会被 SSOT
+# ★ （/etc/llm-gateway-go/env）整文件覆盖 ⇒ ★ 写在运行时副本里的声明会被抹掉。
+if grep -q "LLM_GATEWAY_SITE_DOMAIN=<你的域>' >> /etc/llm-gateway-go/env" "$ENGINE"; then
+  ok "告警里的手工命令指向 SSOT（/etc/llm-gateway-go/env）"
+else
+  bad "告警未指向 SSOT ⇒ 运维会写进运行时副本 ⇒ 下次部署即被覆盖"
+fi
+if grep -qE "for _sd_f in \"/etc/llm-gateway-go/env\"" "$ENGINE"; then
+  ok "检查覆盖 SSOT 与运行时两个文件"
+else
+  bad "检查块未覆盖 SSOT 文件"
+fi
+
+head_ "④ 绝不覆盖运维已有的声明（负控）"
 # ★ 负控：★ 若有人把检查块改成「sed 删旧行再追加」（IR 那段的形态），
 # ★ 就会抹掉运维的显式声明 ⇒ ⇒ 这里必须判红。
 if grep -qE "sed -i .*LLM_GATEWAY_SITE_DOMAIN=" "$ENGINE" \
@@ -55,7 +69,7 @@ else
   ok "没有任何对 LLM_GATEWAY_SITE_DOMAIN / FREELLMAPI_PUBLIC_URL 的 sed 改写"
 fi
 
-head_ "④ 不得在 seamless 路径里凭猜测注入域值"
+head_ "⑤ 不得在 seamless 路径里凭猜测注入域值"
 # ★ 「不猜值」的机器可判形式：★ 不得出现把站点域硬写成一个具体域的赋值。
 if grep -qE "LLM_GATEWAY_SITE_DOMAIN=(itestu|kxpms)\.cn" "$ENGINE"; then
   bad "seamless 路径里出现了写死的具体域 ⇒ 脚本在替运维做决定"
