@@ -612,14 +612,16 @@ describe('③ 量具自证', () => {
     // ★ `admin/logs.go`（★ 同仓、真实存在、★ 但**没有**这个符号）⇒ ⇒ 必须判漂移。
     // ★ ⚠ 选材有讲究（★ 本轮实测撞过）：★ 早先选的 `queryInt` 在 `admin/logs.go` 里
     // ★ **也有 8 处** ⇒ ★ ⇒ 负控**前提不成立** ⇒ ★ ⇒ 判据被误判成「没牙」。
+    const target = 'admin/logs.go'
     markFile('admin/handler.go')
-    markFile('admin/logs.go')
-    const refs = scanRefs('// 见 的 `handleModelIntegrity`\n', 'api/__synthetic__.ts')
+    markFile(target)
+    // 在运行时拼接引用，使源码扫描只统计仓库里的实际引用。
+    const refs = scanRefs(`// 见 ${target}:1 的 \`handleModelIntegrity\`\n`, 'api/__synthetic__.ts')
     expect(refs).toHaveLength(1)
     const f = judge(refs[0]!)
     expect(f.bucket, '抓到引用却判成「不是漂移」⇒ 判据没牙').toBe('漂移(符号不在被引文件)')
     // ★ 弱判据（★ 「文件存在即通过」）会放过它 ⇒ ★★ 这道判据不是白写的。
-    expect(existsSync(join(ROOT, 'admin', 'logs.go'))).toBe(true)
+    expect(existsSync(join(ROOT, target))).toBe(true)
   })
 
   it('③-2 符号在被引文件里时绝不能判漂移（★ 假红比没门更坏）', () => {

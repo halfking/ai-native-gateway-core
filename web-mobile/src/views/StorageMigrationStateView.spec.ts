@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import StorageMigrationStateView from './StorageMigrationStateView.vue'
@@ -168,9 +168,15 @@ async function click(w: W, id: string): Promise<void> {
   await flushPromises()
 }
 
+enableAutoUnmount((unmountViews) => {
+  afterEach(() => {
+    unmountViews()
+    vi.useRealTimers()
+  })
+})
+
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.useRealTimers()
   authState.role = 'super_admin'
   mFetch.mockResolvedValue(state({ latest: run() }))
 })
@@ -432,7 +438,6 @@ describe('⑤ 轮询', () => {
     const before = mFetch.mock.calls.length
     await vi.advanceTimersByTimeAsync(MIGRATION_POLL_INTERVAL_MS * 5)
     expect(mFetch.mock.calls.length).toBe(before)
-    vi.useRealTimers()
   })
 
   it('⑤-2 ★★★★★ 终态 ⇒ **不轮询**（重试循环不会把 latest 变回 running）', async () => {
@@ -444,7 +449,6 @@ describe('⑤ 轮询', () => {
     const before = mFetch.mock.calls.length
     await vi.advanceTimersByTimeAsync(MIGRATION_POLL_INTERVAL_MS * 5)
     expect(mFetch.mock.calls.length).toBe(before)
-    vi.useRealTimers()
   })
 
   it('⑤-3 ★★★★★ 运行中 ⇒ 轮询，并显示「轮询中」徽标', async () => {
@@ -456,7 +460,6 @@ describe('⑤ 轮询', () => {
     const before = mFetch.mock.calls.length
     await vi.advanceTimersByTimeAsync(MIGRATION_POLL_INTERVAL_MS * 3)
     expect(mFetch.mock.calls.length).toBeGreaterThan(before)
-    vi.useRealTimers()
   })
 
   it('⑤-4 ★★★★★★ 轮询有**次数上限**，打满后停并报「可能卡住」（模块头 (10)）', async () => {
@@ -472,7 +475,22 @@ describe('⑤ 轮询', () => {
     const after = mFetch.mock.calls.length
     await vi.advanceTimersByTimeAsync(MIGRATION_POLL_INTERVAL_MS * 5)
     expect(mFetch.mock.calls.length, '打满后还在轮询').toBe(after)
-    vi.useRealTimers()
+  })
+
+  it('迁移完成后停止已经启动的轮询', async () => {
+    vi.useFakeTimers()
+    mFetch.mockResolvedValue(state({ running: run({ status: 'running' }) }))
+    const w = await mountView()
+    await click(w, 'sms-load')
+    expect(hasId(w, 'sms-polling')).toBe(true)
+
+    mFetch.mockResolvedValue(state({ latest: run({ status: 'succeeded' }) }))
+    await vi.advanceTimersByTimeAsync(MIGRATION_POLL_INTERVAL_MS)
+    expect(hasId(w, 'sms-polling')).toBe(false)
+    const terminalReads = mFetch.mock.calls.length
+
+    await vi.advanceTimersByTimeAsync(MIGRATION_POLL_INTERVAL_MS * 3)
+    expect(mFetch.mock.calls.length).toBe(terminalReads)
   })
 
   it('⑤-5 ★★★★★★ 卸载必须清掉定时器（否则手机上永远发请求）', async () => {
@@ -483,7 +501,6 @@ describe('⑤ 轮询', () => {
     expect(vi.getTimerCount()).toBeGreaterThan(0)
     w.unmount()
     expect(vi.getTimerCount(), '卸载后还留着轮询定时器').toBe(0)
-    vi.useRealTimers()
   })
 
   it('⑤-6 ★★★★ 轮询途中的一次失败**不抹掉**已有状态（否则用户以为迁移凭空消失）', async () => {
@@ -496,7 +513,6 @@ describe('⑤ 轮询', () => {
     await vi.advanceTimersByTimeAsync(MIGRATION_POLL_INTERVAL_MS * 2)
     expect(hasId(w, 'sms-running'), '一次网络抖动把「正在迁移」抹成了空态').toBe(true)
     expect(hasId(w, 'sms-empty')).toBe(false)
-    vi.useRealTimers()
   })
 
   it('⑤-7 ★★★★ 首次取数失败才报错（此前没有任何数据可显示）', async () => {
