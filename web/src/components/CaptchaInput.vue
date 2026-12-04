@@ -159,7 +159,8 @@ watch(
 }
 
 .captcha-container input {
-  flex: 1;
+  flex: 0 0 auto;
+  width: 70px;
   min-width: 0;
 }
 
