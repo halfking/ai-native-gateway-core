@@ -3,7 +3,7 @@
 // High-frequency words (cancel/confirm/enabled/disabled/loading) are referenced widely; extracted first.
 export default {
  //2026-11-19补齐：并行会话（销售看板/定价页全局过滤器）直接引用的顶层键
- clear: "Effacer",
+
  noData: "Aucune donnée",
  //2026-11-19补齐：并行会话（销售看板/定价页全局过滤器）直接引用的顶层键
   credentialFallback: 'Identifiant',
@@ -23,7 +23,7 @@ export default {
     back: 'Retour',
     search: 'Rechercher',
     filter: 'Filtrer',
-    clear: 'Effacer',
+
     apply: 'Appliquer',
     detail: 'Détails',
     ok: 'OK',
@@ -40,17 +40,13 @@ export default {
     disabled: 'Désactivé',
     pending: 'En attente',
     success: 'Réussi',
-    failed: 'Échoué',
-    running: 'En cours',
-  },
+    failed: 'Échoué',  },
   feedback: {
     loadFailed: 'Échec du chargement. Veuillez réessayer.',
     saveFailed: 'Échec de l’enregistrement. Veuillez réessayer.',
     deleteFailed: 'Échec de la suppression. Veuillez réessayer.',
     operationFailed: 'L’opération n’a pas pu aboutir. Veuillez réessayer.',
-    loading: 'Chargement…',
-    submitting: 'Envoi…',
-    unknownReason: 'Impossible d’obtenir le détail de l’erreur.',
+    loading: 'Chargement…',    unknownReason: 'Impossible d’obtenir le détail de l’erreur.',
     probeLaneHistoricalHint: 'La voie d\'isolation physique du trafic de sonde n\'est pas active ; il s\'agit des enregistrements de sonde historiques d\'avant l\'isolation.',
     saveFailedWithReason: 'Échec de l’enregistrement : {reason}. Veuillez réessayer.',
     operationFailedWithReason: 'Échec de l’opération : {reason}. Veuillez réessayer.',
@@ -153,7 +149,7 @@ export default {
     available: 'Disponible',
     unavailable: 'Indisponible',
     deactivate: 'Désactiver',
-    clear: 'Effacer',
+
     modality: 'Modalité',
     consecutiveFailures: 'Échecs consécutifs',
     reasonPlaceholder: 'Saisissez une raison',
@@ -198,12 +194,7 @@ export default {
     issueNewKey: 'Émettre une nouvelle clé',
     goToKeyManagement: 'Aller à la gestion des clés API',
     backToSplit: 'Retour à la vue divisée',
-    severity: 'الخطورة',
-    message: 'رسالة',
-    triggeredAt: 'وقت التفعيل',
-    fromVersion: 'من الإصدار',
-    targetVersion: 'الإصدار الهدف',
-    start: 'البداية',
+    severity: 'الخطورة',    triggeredAt: 'وقت التفعيل',    start: 'البداية',
     finish: 'النهاية',
     latencyOrError: 'زمن الاستجابة / الخطأ',
     routableOrNot: 'Routable ou non',
@@ -322,11 +313,7 @@ export default {
    triggering: 'Analyse en cours...',
    triggerManual: 'Lancer l\'analyse',
    refresh: 'Rafraîchir',
-   statPending: 'En attente d\'analyse',
-   statAnalyzed: 'Analysées',
-   statFalsePositiveRate: 'Taux de faux positifs',
-   statAvgDuration: 'Durée moyenne',
-   tabQueue: 'File d\'erreurs',
+   statPending: 'En attente d\'analyse',   statFalsePositiveRate: 'Taux de faux positifs',   tabQueue: 'File d\'erreurs',
    tabResults: 'Résultats d\'analyse',
    filterAllStatus: 'Tous les statuts',
    colErrorType: 'Type d\'erreur',

@@ -3,7 +3,7 @@
 // 高頻詞（取消/確認/啟用/停用/載入中）在多個模組引用，優先抽取。
 export default {
  //2026-11-19补齐：并行会话（销售看板/定价页全局过滤器）直接引用的顶层键
- clear: "清除",
+
  noData: "暫無資料",
  //2026-11-19补齐：并行会话（销售看板/定价页全局过滤器）直接引用的顶层键
   credentialFallback: '憑證',
@@ -23,7 +23,7 @@ export default {
     back: '返回',
     search: '搜尋',
     filter: '篩選',
-    clear: '清除',
+
     apply: '套用',
     detail: '詳情',
     ok: '確定',
@@ -40,17 +40,13 @@ export default {
     disabled: '停用',
     pending: '待處理',
     success: '成功',
-    failed: '失敗',
-    running: '執行中',
-  },
+    failed: '失敗',  },
   feedback: {
     loadFailed: '沒能載入出來，請重試',
     saveFailed: '沒能儲存，請重試',
     deleteFailed: '沒能刪除，請重試',
     operationFailed: '操作沒能完成，請重試',
-    loading: '載入中…',
-    submitting: '送出中…',
-    unknownReason: '沒取得錯誤詳情',
+    loading: '載入中…',    unknownReason: '沒取得錯誤詳情',
     probeLaneHistoricalHint: '探測流量物理隔離車道未開啟，目前顯示的是隔離前的歷史探測記錄。',
     saveFailedWithReason: '儲存失敗：{reason}。請重試',
     operationFailedWithReason: '操作失敗：{reason}。請重試',
@@ -150,7 +146,7 @@ export default {
     available: '可用',
     unavailable: '無法使用',
     deactivate: '停用',
-    clear: '清空',
+
     modality: '模態',
     consecutiveFailures: '連續失敗',
     reasonPlaceholder: '請輸入原因',
@@ -195,12 +191,7 @@ export default {
     issueNewKey: '簽發新金鑰',
     goToKeyManagement: '前往 API 金鑰管理',
     backToSplit: '回到分屏',
-    severity: '嚴重程度',
-    message: '訊息',
-    triggeredAt: '觸發時間',
-    fromVersion: '起始版本',
-    targetVersion: '目標版本',
-    start: '開始',
+    severity: '嚴重程度',    triggeredAt: '觸發時間',    start: '開始',
     finish: '完成',
     latencyOrError: '延遲/錯誤',
     routableOrNot: '是否可路由',
@@ -319,11 +310,7 @@ export default {
    title: 'PI錯誤分析',
    triggering: '分析中…',
    triggerManual: '手動觸發分析',
-   refresh: '重新整理',
-   statPending: '等待分析',
-   statAnalyzed: '已完成分析',statFalsePositiveRate: '誤報率',
-   statAvgDuration: '平均耗時',
-   tabQueue: '錯誤佇列',
+   refresh: '重新整理',   statAnalyzed: '已完成分析',statFalsePositiveRate: '誤報率',   tabQueue: '錯誤佇列',
    tabResults: '分析結果',
    filterAllStatus: '全部狀態',
    colErrorType: '錯誤類型',

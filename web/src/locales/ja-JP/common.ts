@@ -3,7 +3,7 @@
 // 高頻出語（キャンセル/確認/有効/無効/読み込み中）は複数のモジュールから参照されるため、優先的に抽出します。
 export default {
  //2026-11-19补齐：并行会话（销售看板/定价页全局过滤器）直接引用的顶层键
- clear: "クリア",
+
  noData: "データなし",
  //2026-11-19补齐：并行会话（销售看板/定价页全局过滤器）直接引用的顶层键
   credentialFallback: '資格情報',
@@ -23,7 +23,7 @@ export default {
     back: '戻る',
     search: '検索',
     filter: 'フィルター',
-    clear: 'クリア',
+
     apply: '適用',
     detail: '詳細',
     ok: 'OK',
@@ -40,17 +40,13 @@ export default {
     disabled: '無効',
     pending: '保留中',
     success: '成功',
-    failed: '失敗',
-    running: '実行中',
-  },
+    failed: '失敗',  },
   feedback: {
     loadFailed: '読み込みに失敗しました。再試行してください。',
     saveFailed: '保存に失敗しました。再試行してください。',
     deleteFailed: '削除に失敗しました。再試行してください。',
     operationFailed: '操作を完了できませんでした。再試行してください。',
-    loading: '読み込み中…',
-    submitting: '送信中…',
-    unknownReason: 'エラーの詳細を取得できませんでした',
+    loading: '読み込み中…',    unknownReason: 'エラーの詳細を取得できませんでした',
     probeLaneHistoricalHint: 'プローブトラフィックの物理分離レーンは未有効です。分離前の履歴プローブ記録を表示しています。',
     saveFailedWithReason: '保存に失敗しました：{reason}。再試行してください。',
     operationFailedWithReason: '操作に失敗しました：{reason}。再試行してください。',
@@ -146,7 +142,7 @@ export default {
     available: '利用可能',
     unavailable: '利用不可',
     deactivate: '無効化',
-    clear: 'クリア',
+
     modality: 'モダリティ',
     consecutiveFailures: '連続失敗',
     reasonPlaceholder: '理由を入力',
@@ -191,12 +187,7 @@ export default {
     issueNewKey: '新しいキーを発行',
     goToKeyManagement: 'API キー管理へ移動',
     backToSplit: '分割表示に戻る',
-    severity: 'Schweregrad',
-    message: 'Meldung',
-    triggeredAt: 'Ausgelöst um',
-    fromVersion: 'Von Version',
-    targetVersion: 'Zielversion',
-    start: 'Start',
+    severity: 'Schweregrad',    triggeredAt: 'Ausgelöst um',    start: 'Start',
     finish: 'Ende',
     latencyOrError: 'Latenz / Fehler',
     routableOrNot: 'Routefähig',
@@ -315,11 +306,7 @@ export default {
    title: 'PIエラー分析',
    triggering: '解析中…',triggerManual: '手動で分析を実行',
    refresh: '更新',
-   statPending: '未分析',
-   statAnalyzed: '分析済み',
-   statFalsePositiveRate: '誤検知率',
-   statAvgDuration: '平均所要時間',
-   tabQueue: 'エラーキュー',
+   statPending: '未分析',   statFalsePositiveRate: '誤検知率',   tabQueue: 'エラーキュー',
    tabResults: '分析結果',
    filterAllStatus: 'すべてのステータス',
    colErrorType: 'エラー種別',

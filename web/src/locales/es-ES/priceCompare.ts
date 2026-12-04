@@ -1,14 +1,13 @@
 // priceCompare.ts — Análisis comparativo de precios (2026-11-13 cierre A-17 M3-T2).
 export default {
-  title: 'Análisis comparativo de precios',
-  subtitle: 'Puntuaciones C1/C2/C3, comparación de doble suelo (nativo / CNY / USD, tres niveles) y cobertura (conciliación de solo lectura —— nunca alimenta enrutamiento ni facturación)',
+
   totalBindings: 'Total de vinculaciones',
   confTrusted: 'Precio fiable',
   confSuspect: 'Simetría sospechosa',
   confEmpty: 'Precio vacío',
   confUnknown: 'Moneda desconocida',
   summaryHint: 'Las cuatro clases de confianza son una barrera, no una puntuación; la proporción fiable es una lectura de cobertura, no un índice de calidad.',
-  searchPlaceholder: 'Buscar por nombre de modelo…',
+
   confAll: 'Todas las clases de confianza',
   apply: 'Aplicar',
   unavailableWhy: 'Datos de puntuación no disponibles —— la tabla supplier_market_position no existe (959 / job de puntuación sin aplicar).',
@@ -36,7 +35,7 @@ export default {
   tabReference: 'Referencia de precio',
   tabScoring: 'Puntuación proveedor',
   tabPlatforms: 'Precio por plataforma',
-  refSearch: 'Buscar modelos en referencias de precios…',
+
   refOnlyResolved: 'Solo resueltos',
   refSyncAsOf: 'Sincronizado {date} · resueltos {n}',
   refEmptyWhy: 'Sin filas de referencia de precios: la tabla market_price_reference está vacía o los filtros son demasiado restrictivos.',
@@ -121,7 +120,5 @@ export default {
   strategyAverage: 'Promedio entre plataformas',
   strategyMin: 'Más barato entre plataformas',
   strategyFloorMarkup: 'Precio suelo × margen',
- suggestModelTitle: 'Elegir modelo',
- suggestModelPlaceholder: 'Elegir los modelos a tarificar (selección múltiple)',
- suggestModelHint: 'Sin selección se tarifican todos los modelos; con selección, solo los elegidos.',
+
 }
