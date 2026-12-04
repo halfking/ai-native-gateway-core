@@ -295,17 +295,27 @@
     <tr><td class="mono">bash tests/nginx_upstream_port_test.sh</td><td><span class="tag t-ok">31 通过 / 0 失败</span> <span class="kv">（合入前 27/0）</span></td></tr>
     <tr><td class="mono">bash tests/deploy_211_contract_test.sh</td><td><span class="tag t-ok">139 通过 / 0 失败</span></td></tr>
     <tr><td class="mono">go test ./scripts/deploygate/... -count=1</td><td><span class="tag t-ok">ok 8.4s</span></td></tr>
-    <tr><td class="mono">go test ./scripts/ursmcheck/ -count=1 -timeout 3600s</td><td><span class="tag t-info">见下方说明</span></td></tr>
+    <tr><td class="mono">go test ./scripts/ursmcheck/ -count=1 -timeout 3600s</td><td><span class="tag t-warn">3 条红</span> <span class="kv">已证实为上游既有（见下方说明）</span></td></tr>
     <tr><td class="mono">bash -n scripts/deploy-seamless-docker.sh<br>bash -n scripts/ops/deploy-doctor.sh</td><td><span class="tag t-ok">语法 OK</span></td></tr>
   </table>
 
-  <div class="note">
-    <b>关于 ursmcheck 全量门。</b> 本轮在该包上实测到 <b>3 条红</b>
-    （admin-routes 快照行数、请求面锚位、env 增量登记），已在
-    <code>ac319f345</code> 上复现并定位根因；随后并行车道在 <code>44737ea7b</code>
-    前<b>独立收口了全部三条</b>。本轮按「保留对方更正确版本」的原则作废自己的改动，
-    并在 <code>44737ea7b</code> 上复跑该五族门 ⇒ <span class="ok">全绿</span>。
-    全量包（含慢门）在本轮终态树上的读数以最终复跑为准。
+  <div class="note warn">
+    <b>关于 ursmcheck 全量门（如实分层报，不把「局部绿」说成「全绿」）。</b>
+    <ul>
+      <li>本轮在该包上实测到 <b>3 条红</b>（admin-routes 快照行数、请求面锚位、env 增量登记），
+        已在 <code>ac319f345</code> 上复现并定位根因；随后并行车道在 <code>44737ea7b</code>
+        前<b>独立收口了全部三条</b>。本轮按「保留对方更正确版本」的原则作废自己的改动，
+        在 <code>44737ea7b</code> 上复跑该五族门 ⇒ <span class="ok">全绿</span>。</li>
+      <li><b>但全量包在终态树上仍有 3 条红，且已证实为上游既有、非本轮引入</b>：
+        在推送前的 <code>44737ea7b</code> 上复跑，<b>失败文本与计数逐字相同</b>
+        （1817 条台账 / 2 条陈旧 / 实测真错 62 vs 基线 64）。</li>
+      <li>归属：<code>TestDocsSnapshotLedgerIsFresh</code> 的 2 条陈旧登记由
+        <code>89107d5f2</code>（L330 轮·另一车道 18:35）改动那两份文档却未更新登记册所致；
+        <code>TestDocsSnapshotLineGate</code> 的 2 行基线「已经不再越界」须删。
+        <code>TestDocsSnapshotFreshnessJudgeHasTeeth</code> 是前者的连带（基线不绿 ⇒ 靶子选错）。</li>
+      <li><b>本轮不代修</b>：属另一车道在途债务，且该车道正在做同族收口
+        ⇒ 登记待裁决，避免与对方改动对冲。</li>
+    </ul>
   </div>
 
   <h2>六、遗留风险</h2>
@@ -343,10 +353,28 @@
     </tr>
     <tr>
       <td>5</td>
+      <td>ursmcheck 全量门 3 条红：<code>TestDocsSnapshotLedgerIsFresh</code>（2 条陈旧登记）、
+        <code>TestDocsSnapshotLineGate</code>（2 行基线须删）、
+        <code>TestDocsSnapshotFreshnessJudgeHasTeeth</code>（连带）。
+        <b>已证实非本轮引入</b>（推送前 <code>44737ea7b</code> 复跑逐字相同），归属 <code>89107d5f2</code> L330 轮</td>
+      <td><span class="tag t-warn">上游既有</span><br><span class="kv">另一车道在途债务</span></td>
+      <td>owner / L330 车道</td>
+    </tr>
+    <tr>
+      <td>6</td>
       <td>本轮<b>零生产写 / 零部署 / 零 schema 变更</b>；s5 的切流守卫只经离线门与
         <code>bash -n</code> 验证，<b>未在 211 真机跑过一次蓝绿切流</b></td>
       <td><span class="tag t-warn">真机未验</span></td>
       <td>owner<br><span class="kv">按验收口径需部署到 211 + 真机跑测</span></td>
+    </tr>
+    <tr>
+      <td>7</td>
+      <td>会话期间新出现的 <code>codex/s5-async-credit-postings</code>（<b>钱路径</b>：<code>maas/</code>
+        扣费幂等收敛到 <code>lookupChargedRequest</code>，−684/+351、2 笔未合、18:05 后无活动）
+        —— 本轮<b>只读评估</b>（<code>go build ./maas/</code> EXIT=0、<code>go test ./maas/</code> ok 1.4s、合并零冲突），
+        <b>不代合也不代删</b></td>
+      <td><span class="tag t-bad">钱路径·别人在途</span></td>
+      <td>owner / 该车道</td>
     </tr>
   </table>
 
