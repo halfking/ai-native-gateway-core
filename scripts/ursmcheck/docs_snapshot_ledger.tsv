@@ -1527,6 +1527,7 @@ docs/troubleshooting/LIVE_STREAM_FILTER_ANALYSIS.md	f01cc6f2f5ac92448ba5b886e02b
 docs/troubleshooting/credential-decrypt-failed.md	f01cc6f2f5ac92448ba5b886e02b64151fb83b6d	2026-09-07	1	0	
 docs/troubleshooting/live-stream-filter-options-diagnostic.md	67442e4bb08611d60f627a94da3808a6cd85339b	2026-08-30	1	0	
 docs/verification-auto-model-switching-fix.md	c0ad96b2407607cd226606d1a32d725f99a724ce	2026-12-04	1	0	
+docs/window-quota-3week-plan.md	6e67e79b404b33271b0b4fa9bf6e2a0227ce584f	2026-12-04	1	0	
 docs/优化完善方案-2026-11-21-青岛联通交流会输入.md	8c546a9a61b2357cd3bbf5d40da9f02c0442661f	2026-11-23	17	0	
 docs/会话优化v4/CONTRACT_FREEZE_2026-08-22.md	802d540cfc29122326946e52e394b04147beda7d	2026-08-22	15	0	
 docs/会话优化v4/客户端会话保持.md	f01cc6f2f5ac92448ba5b886e02b64151fb83b6d	2026-09-07	360	0	
@@ -1816,4 +1817,4 @@ docs/架构优化v6/08-dispatch-executor-loop.md	362f2b88db6fc0540afe54c5b2092ca
 docs/架构优化v6/09-ir-class-journal-decoupling.md	362f2b88db6fc0540afe54c5b2092cab4b21f18a	2026-08-27	9	0	
 docs/架构优化v6/10-dual-backend-queue.md	362f2b88db6fc0540afe54c5b2092cab4b21f18a	2026-08-27	3	0	
 docs/测试/01-selfcheck-timely-recovery/cases.md	978a50d17bb7e92d29b98ce126df8ea2ce7e8a77	2026-09-09	2	0	
-docs/audit/2026-12/2026-12-04-L332-owner拍板项落地轮-交接文档.md	b29a3ec6d11a21ca79f998ec9e1e4c876c7abf43	2026-12-04	1	0	
+docs/audit/2026-12/2026-12-04-L332-owner拍板项落地轮-交接文档.md	4960de42d4ec9939c5a4f3b13e1c514a31ef34f9	2026-12-04	1	0	
