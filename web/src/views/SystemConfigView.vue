@@ -1,0 +1,822 @@
+<script setup lang="ts">
+import { ref, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  getAuthConfig,
+  updateAuthConfig,
+  testAuthConfig,
+  switchAuthMode,
+  updateSpecSetting,
+  type CasdoorTestConfig,
+} from '../api'
+
+const { t } = useI18n()
+
+// 统一配置数据
+interface SystemConfigData {
+  timezone: {
+    current: string
+    source: string
+    choices: Array<{ name: string; label: string }>
+    offset: string
+  }
+  env_vars: {
+    categories: Record<string, Array<{
+      key: string
+      value: string
+      description: string
+      sensitive: boolean
+    }>>
+    total: number
+  }
+  auth_config: {
+    mode: 'native' | 'casdoor'
+    native: {
+      enabled: boolean
+      user_count: number
+    }
+    casdoor: {
+      configured: boolean
+      endpoint: string
+      client_id: string
+      organization: string
+      application: string
+      test_status: string
+      test_message: string
+      test_time?: string
+    }
+  }
+  collected_at: string
+}
+
+const loading = ref(false)
+const configData = ref<SystemConfigData | null>(null)
+const activeTab = ref('timezone')
+
+// 时区配置
+const timezoneBuffer = ref('')
+const timezoneSaving = ref(false)
+
+// 认证配置
+const casdoorForm = ref<CasdoorTestConfig>({
+  endpoint: '',
+  client_id: '',
+  client_secret: '',
+  organization: '',
+  application: '',
+})
+const casdoorTesting = ref(false)
+const casdoorSaving = ref(false)
+const authModeSwitching = ref(false)
+
+// 加载配置
+async function loadConfig() {
+  loading.value = true
+  try {
+    const res = await fetch('/api/admin/system-config-unified', {
+      credentials: 'include',
+    })
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`)
+    }
+    configData.value = await res.json()
+    
+    // 初始化表单
+    if (configData.value) {
+      timezoneBuffer.value = configData.value.timezone.current
+      
+      const casdoor = configData.value.auth_config.casdoor
+      casdoorForm.value = {
+        endpoint: casdoor.endpoint,
+        client_id: casdoor.client_id,
+        client_secret: '',
+        organization: casdoor.organization,
+        application: casdoor.application,
+      }
+    }
+  } catch (e: any) {
+    ElMessage.error(t('common.loadFailed') + ': ' + (e.message || 'Unknown error'))
+  } finally {
+    loading.value = false
+  }
+}
+
+// 保存时区
+async function saveTimezone() {
+  if (!timezoneBuffer.value) {
+    ElMessage.warning('请选择时区')
+    return
+  }
+  
+  timezoneSaving.value = true
+  try {
+    await updateSpecSetting('system.timezone', { value: timezoneBuffer.value })
+    ElMessage.success('时区保存成功')
+    await loadConfig()
+  } catch (e: any) {
+    ElMessage.error('保存失败: ' + (e.message || 'Unknown error'))
+  } finally {
+    timezoneSaving.value = false
+  }
+}
+
+// 测试 Casdoor 连接
+async function testCasdoorConnection() {
+  if (!casdoorForm.value.endpoint || !casdoorForm.value.client_id) {
+    ElMessage.warning('请填写必填项')
+    return
+  }
+  
+  casdoorTesting.value = true
+  try {
+    const result = await testAuthConfig({ config: casdoorForm.value })
+    if (result.success) {
+      ElMessage.success('连接测试成功')
+    } else {
+      ElMessage.error('连接测试失败: ' + result.message)
+    }
+    await loadConfig()
+  } catch (e: any) {
+    ElMessage.error('测试失败: ' + (e.message || 'Unknown error'))
+  } finally {
+    casdoorTesting.value = false
+  }
+}
+
+// 保存 Casdoor 配置
+async function saveCasdoorConfig() {
+  if (!casdoorForm.value.endpoint || !casdoorForm.value.client_id) {
+    ElMessage.warning('请填写必填项')
+    return
+  }
+  
+  casdoorSaving.value = true
+  try {
+    await updateAuthConfig({ casdoor: casdoorForm.value })
+    ElMessage.success('配置保存成功')
+    await loadConfig()
+  } catch (e: any) {
+    ElMessage.error('保存失败: ' + (e.message || 'Unknown error'))
+  } finally {
+    casdoorSaving.value = false
+  }
+}
+
+// 切换认证模式
+async function handleSwitchAuthMode(mode: 'native' | 'casdoor') {
+  if (!configData.value) return
+  
+  const currentMode = configData.value.auth_config.mode
+  if (currentMode === mode) {
+    ElMessage.info('已经是' + (mode === 'native' ? '原生' : 'Casdoor') + '认证模式')
+    return
+  }
+  
+  // 检查 Casdoor 是否已测试通过
+  if (mode === 'casdoor') {
+    const testStatus = configData.value.auth_config.casdoor.test_status
+    if (testStatus !== 'success') {
+      ElMessage.warning('请先测试 Casdoor 连接并确保测试通过')
+      return
+    }
+  }
+  
+  try {
+    await ElMessageBox.confirm(
+      `确定要切换到${mode === 'native' ? '原生' : 'Casdoor'}认证模式吗？切换后需要重启服务才能生效。`,
+      '确认切换',
+      {
+        confirmButtonText: '确认切换',
+        cancelButtonText: '取消',
+        type: 'warning',
+      }
+    )
+    
+    authModeSwitching.value = true
+    try {
+      const result = await switchAuthMode({ mode, confirm_token: 'CONFIRM' })
+      ElMessage.success(`已切换到${mode === 'native' ? '原生' : 'Casdoor'}认证模式，请重启服务`)
+      await loadConfig()
+    } catch (e: any) {
+      ElMessage.error('切换失败: ' + (e.message || 'Unknown error'))
+    } finally {
+      authModeSwitching.value = false
+    }
+  } catch {
+    // 用户取消
+  }
+}
+
+// 环境变量分类标签
+function categoryLabel(cat: string): string {
+  const map: Record<string, string> = {
+    database: '数据库',
+    redis: 'Redis',
+    storage: '存储',
+    server: '服务器',
+    auth: '认证',
+  }
+  return map[cat] || cat
+}
+
+onMounted(() => {
+  loadConfig()
+})
+</script>
+
+<template>
+  <div class="system-config-view">
+    <div class="page-header">
+      <h2>系统配置</h2>
+      <p class="page-desc">配置系统时区、查看环境变量、管理认证体系</p>
+    </div>
+
+    <div v-if="loading" class="loading-container">
+      <div class="loading-spinner"></div>
+      <p>加载中...</p>
+    </div>
+
+    <template v-else-if="configData">
+      <div class="config-tabs">
+        <button
+          class="tab-btn"
+          :class="{ active: activeTab === 'timezone' }"
+          @click="activeTab = 'timezone'"
+        >
+          时区配置
+        </button>
+        <button
+          class="tab-btn"
+          :class="{ active: activeTab === 'env' }"
+          @click="activeTab = 'env'"
+        >
+          环境变量
+        </button>
+        <button
+          class="tab-btn"
+          :class="{ active: activeTab === 'auth' }"
+          @click="activeTab = 'auth'"
+        >
+          认证配置
+        </button>
+      </div>
+
+      <!-- 时区配置 -->
+      <section v-if="activeTab === 'timezone'" class="config-section">
+        <div class="section-card">
+          <h3>系统时区</h3>
+          <div class="form-group">
+            <label>当前时区</label>
+            <div class="current-info">
+              <code>{{ configData.timezone.current }}</code>
+              <span class="offset-badge">{{ configData.timezone.offset }}</span>
+              <span class="source-badge">来源: {{ configData.timezone.source }}</span>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>选择新时区</label>
+            <select v-model="timezoneBuffer" class="select-input">
+              <option v-for="tz in configData.timezone.choices" :key="tz.name" :value="tz.name">
+                {{ tz.label }}
+              </option>
+            </select>
+          </div>
+          <div class="form-actions">
+            <button
+              class="btn btn-primary"
+              :disabled="timezoneSaving || timezoneBuffer === configData.timezone.current"
+              @click="saveTimezone"
+            >
+              {{ timezoneSaving ? '保存中...' : '保存时区' }}
+            </button>
+          </div>
+          <div class="info-box">
+            <p>⚠️ 时区修改后会在约 5 分钟内生效，影响所有时间相关的统计和查询。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 环境变量 -->
+      <section v-if="activeTab === 'env'" class="config-section">
+        <div class="section-card">
+          <h3>环境变量 <span class="count-badge">共 {{ configData.env_vars.total }} 项</span></h3>
+          <p class="section-desc">只读展示所有部署配置信息（敏感值已脱敏）</p>
+          
+          <div v-for="(vars, cat) in configData.env_vars.categories" :key="cat" class="env-category">
+            <h4>{{ categoryLabel(cat) }}</h4>
+            <div class="env-list">
+              <div v-for="item in vars" :key="item.key" class="env-item">
+                <div class="env-key">
+                  <code>{{ item.key }}</code>
+                  <span v-if="item.sensitive" class="sensitive-badge">敏感</span>
+                </div>
+                <div class="env-value">
+                  <code>{{ item.value }}</code>
+                </div>
+                <div class="env-desc">{{ item.description }}</div>
+              </div>
+            </div>
+          </div>
+          
+          <div class="info-box">
+            <p>💡 环境变量配置需要在部署时设置，修改后需要重启服务才能生效。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 认证配置 -->
+      <section v-if="activeTab === 'auth'" class="config-section">
+        <div class="section-card">
+          <h3>当前认证模式</h3>
+          <div class="auth-mode-display">
+            <div class="mode-card" :class="{ active: configData.auth_config.mode === 'native' }">
+              <h4>原生认证</h4>
+              <p>使用本地用户表</p>
+              <div class="mode-status">
+                <span v-if="configData.auth_config.mode === 'native'" class="status-active">当前模式</span>
+                <span class="user-count">用户数: {{ configData.auth_config.native.user_count }}</span>
+              </div>
+              <button
+                v-if="configData.auth_config.mode !== 'native'"
+                class="btn btn-secondary"
+                :disabled="authModeSwitching"
+                @click="handleSwitchAuthMode('native')"
+              >
+                切换到原生认证
+              </button>
+            </div>
+            
+            <div class="mode-card" :class="{ active: configData.auth_config.mode === 'casdoor' }">
+              <h4>Casdoor 认证</h4>
+              <p>统一认证平台</p>
+              <div class="mode-status">
+                <span v-if="configData.auth_config.mode === 'casdoor'" class="status-active">当前模式</span>
+                <span
+                  class="config-status"
+                  :class="'status-' + configData.auth_config.casdoor.test_status"
+                >
+                  {{ configData.auth_config.casdoor.test_status || '未配置' }}
+                </span>
+              </div>
+              <button
+                v-if="configData.auth_config.mode !== 'casdoor'"
+                class="btn btn-secondary"
+                :disabled="authModeSwitching || configData.auth_config.casdoor.test_status !== 'success'"
+                @click="handleSwitchAuthMode('casdoor')"
+              >
+                切换到 Casdoor
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-card">
+          <h3>Casdoor 配置</h3>
+          <div class="form-group">
+            <label>服务端点 *</label>
+            <input
+              v-model="casdoorForm.endpoint"
+              type="text"
+              class="text-input"
+              placeholder="https://casdoor.example.com"
+            />
+          </div>
+          <div class="form-group">
+            <label>客户端 ID *</label>
+            <input
+              v-model="casdoorForm.client_id"
+              type="text"
+              class="text-input"
+              placeholder="应用客户端 ID"
+            />
+          </div>
+          <div class="form-group">
+            <label>客户端密钥 *</label>
+            <input
+              v-model="casdoorForm.client_secret"
+              type="password"
+              class="text-input"
+              placeholder="应用客户端密钥（加密存储）"
+            />
+          </div>
+          <div class="form-group">
+            <label>组织名称</label>
+            <input
+              v-model="casdoorForm.organization"
+              type="text"
+              class="text-input"
+              placeholder="Casdoor 组织名称"
+            />
+          </div>
+          <div class="form-group">
+            <label>应用名称</label>
+            <input
+              v-model="casdoorForm.application"
+              type="text"
+              class="text-input"
+              placeholder="Casdoor 应用名称"
+            />
+          </div>
+
+          <div v-if="configData.auth_config.casdoor.test_message" class="test-result">
+            <div
+              class="result-box"
+              :class="configData.auth_config.casdoor.test_status === 'success' ? 'success' : 'error'"
+            >
+              <strong>测试结果:</strong> {{ configData.auth_config.casdoor.test_message }}
+              <div v-if="configData.auth_config.casdoor.test_time" class="test-time">
+                测试时间: {{ configData.auth_config.casdoor.test_time }}
+              </div>
+            </div>
+          </div>
+
+          <div class="form-actions">
+            <button
+              class="btn btn-secondary"
+              :disabled="casdoorTesting"
+              @click="testCasdoorConnection"
+            >
+              {{ casdoorTesting ? '测试中...' : '测试连接' }}
+            </button>
+            <button
+              class="btn btn-primary"
+              :disabled="casdoorSaving"
+              @click="saveCasdoorConfig"
+            >
+              {{ casdoorSaving ? '保存中...' : '保存配置' }}
+            </button>
+          </div>
+
+          <div class="info-box">
+            <p>⚠️ 保存配置前请先测试连接，确保配置正确。切换认证模式需要重启服务才能生效。</p>
+          </div>
+        </div>
+      </section>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.system-config-view {
+  padding: 24px;
+  min-height: 100vh;
+  background: #f9fafb;
+}
+
+.page-header {
+  margin-bottom: 32px;
+}
+
+.page-header h2 {
+  font-size: 28px;
+  font-weight: 600;
+  margin: 0 0 8px 0;
+  color: #1f2937;
+}
+
+.page-desc {
+  color: #6b7280;
+  margin: 0;
+}
+
+.loading-container {
+  text-align: center;
+  padding: 60px 20px;
+}
+
+.loading-spinner {
+  width: 40px;
+  height: 40px;
+  border: 4px solid #e5e7eb;
+  border-top-color: #3b82f6;
+  border-radius: 50%;
+  margin: 0 auto 16px;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.config-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 24px;
+  border-bottom: 2px solid #e5e7eb;
+}
+
+.tab-btn {
+  padding: 12px 24px;
+  background: none;
+  border: none;
+  border-bottom: 3px solid transparent;
+  color: #6b7280;
+  font-size: 16px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s;
+  margin-bottom: -2px;
+}
+
+.tab-btn:hover {
+  color: #3b82f6;
+}
+
+.tab-btn.active {
+  color: #3b82f6;
+  border-bottom-color: #3b82f6;
+}
+
+.config-section {
+  margin-bottom: 24px;
+}
+
+.section-card {
+  background: white;
+  border-radius: 8px;
+  padding: 24px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  margin-bottom: 16px;
+}
+
+.section-card h3 {
+  font-size: 20px;
+  font-weight: 600;
+  margin: 0 0 16px 0;
+  color: #1f2937;
+}
+
+.section-desc {
+  color: #6b7280;
+  margin: 0 0 20px 0;
+}
+
+.count-badge {
+  font-size: 14px;
+  color: #6b7280;
+  font-weight: 400;
+}
+
+.form-group {
+  margin-bottom: 20px;
+}
+
+.form-group label {
+  display: block;
+  font-weight: 500;
+  margin-bottom: 8px;
+  color: #374151;
+}
+
+.current-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.current-info code {
+  font-size: 14px;
+  padding: 6px 12px;
+  background: #f3f4f6;
+  border-radius: 4px;
+}
+
+.offset-badge,
+.source-badge {
+  font-size: 13px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.select-input,
+.text-input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font-size: 14px;
+  transition: border-color 0.2s;
+}
+
+.select-input:focus,
+.text-input:focus {
+  outline: none;
+  border-color: #3b82f6;
+}
+
+.form-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.btn {
+  padding: 10px 20px;
+  border: none;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.btn-primary {
+  background: #3b82f6;
+  color: white;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: #2563eb;
+}
+
+.btn-secondary {
+  background: #f3f4f6;
+  color: #374151;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: #e5e7eb;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.info-box {
+  margin-top: 20px;
+  padding: 12px 16px;
+  background: #fef3c7;
+  border-left: 4px solid #f59e0b;
+  border-radius: 4px;
+}
+
+.info-box p {
+  margin: 0;
+  color: #92400e;
+  font-size: 14px;
+}
+
+/* 环境变量 */
+.env-category {
+  margin-bottom: 24px;
+}
+
+.env-category h4 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0 0 12px 0;
+  color: #374151;
+}
+
+.env-list {
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.env-item {
+  padding: 12px 16px;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.env-item:last-child {
+  border-bottom: none;
+}
+
+.env-key {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.env-key code {
+  font-size: 13px;
+  color: #1f2937;
+  font-weight: 500;
+}
+
+.sensitive-badge {
+  font-size: 11px;
+  padding: 2px 6px;
+  background: #fee2e2;
+  color: #991b1b;
+  border-radius: 3px;
+}
+
+.env-value {
+  margin-bottom: 4px;
+}
+
+.env-value code {
+  font-size: 13px;
+  color: #059669;
+  background: #f0fdf4;
+  padding: 2px 6px;
+  border-radius: 3px;
+}
+
+.env-desc {
+  font-size: 13px;
+  color: #6b7280;
+}
+
+/* 认证配置 */
+.auth-mode-display {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.mode-card {
+  padding: 20px;
+  border: 2px solid #e5e7eb;
+  border-radius: 8px;
+  transition: all 0.2s;
+}
+
+.mode-card.active {
+  border-color: #3b82f6;
+  background: #eff6ff;
+}
+
+.mode-card h4 {
+  font-size: 18px;
+  font-weight: 600;
+  margin: 0 0 4px 0;
+  color: #1f2937;
+}
+
+.mode-card > p {
+  color: #6b7280;
+  margin: 0 0 12px 0;
+  font-size: 14px;
+}
+
+.mode-status {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.status-active {
+  display: inline-block;
+  font-size: 13px;
+  padding: 4px 10px;
+  background: #10b981;
+  color: white;
+  border-radius: 4px;
+  font-weight: 500;
+  width: fit-content;
+}
+
+.user-count,
+.config-status {
+  font-size: 13px;
+  color: #6b7280;
+}
+
+.config-status.status-success {
+  color: #10b981;
+  font-weight: 500;
+}
+
+.config-status.status-failed {
+  color: #ef4444;
+  font-weight: 500;
+}
+
+.test-result {
+  margin: 16px 0;
+}
+
+.result-box {
+  padding: 12px 16px;
+  border-radius: 6px;
+  font-size: 14px;
+}
+
+.result-box.success {
+  background: #d1fae5;
+  border: 1px solid #10b981;
+  color: #065f46;
+}
+
+.result-box.error {
+  background: #fee2e2;
+  border: 1px solid #ef4444;
+  color: #991b1b;
+}
+
+.test-time {
+  margin-top: 4px;
+  font-size: 12px;
+  opacity: 0.8;
+}
+</style>

@@ -115,6 +115,7 @@ docs/P3-current-status-and-recommendation.md	57ca336f98cb9f9363e173cc5618cd2e418
 docs/PASSIVE-FINGERPRINT-FIX-SUMMARY.md	97c89458b0dc61d1818cd2bfd2059393cdbb9d18	2026-11-11	1	0	
 docs/PI-ERROR-ANALYSIS-AUDIT-2026-11-23.md	254949f6066f58ba4f5a9d0bddfae5ad1b010cdf	2026-11-23	27	0	
 docs/PROMPT_OPTIMIZER_TEST_VALIDATION.md	a11c76ff3936bd513cb81a419df3ce9da220ca25	2026-11-12	1	0	
+docs/SYSTEM_SETTINGS_AUDIT_2026-12-04.md	70a081a708e0be12d45713d7fd67287ee6373f31	2026-12-04	2	0	
 docs/UI规范/04-Hybrid外壳.md	8751f06d9270d1d973ebe2a4d374f723f6b08c65	2026-10-06	2	0	
 docs/UI规范/10-审计与实施路线.md	24218f3d5d41fbda1fcef0e40c0259ea5422f956	2026-10-28	94	0	
 docs/UI规范/17-网关移动前端Hyper应用.md	a3fa241f44ddec96aa2835dc3097c90d1b834b5a	2026-10-17	934	0	
@@ -1515,7 +1516,7 @@ docs/subsystems/request-surface.md	dbcd2cf61da9e98bf281abb7cb59dff2ecd8b3dd	2026
 docs/task-audit-and-revised-plan.md	274cf86f554068d24b86e6791d23ac4c92f44e72	2026-11-23	1	0	
 docs/test-results-analysis-2026-12-02.md	bddae4a6470a86c66090abeb058050848579400d	2026-12-02	2	0	
 docs/testing/mobile-audit-report-2026-11-11.md	774bf062e82d4f0274d477bd7b994c3781291354	2026-11-11	1	0	
-docs/three-tier-wallet-deploy-audit-2026-12-04.md	c701329bb137df956e4afe90d3d332b470ed6911	2026-12-04	3	0	
+docs/three-tier-wallet-deploy-audit-2026-12-04.md	c3626105510427607248763cd0cc23c665bcecd0	2026-12-04	3	0	
 docs/three-tier-wallet-test-attempt-2026-12-03.md	07094a87c10e589567c83e001eb1a29001e025e6	2026-12-04	1	0	
 docs/three-tier-wallet-test-run-result-2026-12-03.md	07094a87c10e589567c83e001eb1a29001e025e6	2026-12-04	16	0	
 docs/troubleshooting/FILTER_OPTIONS_FINAL_REPORT.md	67442e4bb08611d60f627a94da3808a6cd85339b	2026-08-30	3	0	

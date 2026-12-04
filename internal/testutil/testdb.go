@@ -32,12 +32,19 @@ func SetupTestDB(t *testing.T) *TestDatabase {
 		postgres.WithDatabase("maas_test"),
 		postgres.WithUsername("test"),
 		postgres.WithPassword("test"),
+		// The test creates a fresh volume each time and never recovers it.
+		testcontainers.WithEnv(map[string]string{"POSTGRES_INITDB_ARGS": "--no-sync"}),
 		testcontainers.WithWaitStrategy(
 			wait.ForLog("database system is ready to accept connections").
 				WithOccurrence(2).
 				WithStartupTimeout(60*time.Second),
 		),
 	)
+	t.Cleanup(func() {
+		if err := testcontainers.TerminateContainer(pgContainer); err != nil {
+			t.Logf("failed to terminate container: %v", err)
+		}
+	})
 	if err != nil {
 		t.Fatalf("failed to start postgres container: %v", err)
 	}
@@ -51,6 +58,7 @@ func SetupTestDB(t *testing.T) *TestDatabase {
 	if err != nil {
 		t.Fatalf("failed to create connection pool: %v", err)
 	}
+	t.Cleanup(pool.Close)
 	if err := pool.Ping(ctx); err != nil {
 		t.Fatalf("failed to ping database: %v", err)
 	}
@@ -66,13 +74,6 @@ func SetupTestDB(t *testing.T) *TestDatabase {
 		t.Fatalf("failed to insert seed data: %v", err)
 	}
 	t.Logf("✓ Seed data inserted")
-
-	t.Cleanup(func() {
-		pool.Close()
-		if err := pgContainer.Terminate(ctx); err != nil {
-			t.Logf("failed to terminate container: %v", err)
-		}
-	})
 
 	return &TestDatabase{Container: pgContainer, Pool: pool, ConnStr: connStr}
 }
