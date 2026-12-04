@@ -243,6 +243,12 @@ func TestMigration632_RoutingAnalyticsMaterializedView(t *testing.T) {
 		require.Contains(t, sourceDDL, "FROM public.session_turns_hot t")
 		require.Contains(t, sourceDDL, "FROM public.session_turns t")
 		require.NotContains(t, sourceDDL, "FROM request_logs_with_current_month")
+		// ★ 2026-12-05 合入（源自 codex/audit-split-a7d1 的 6076ebec）：
+		//   上一条只断了 v1 族的**包装视图**（request_logs_with_current_month），
+		//   没断**底表**本身 —— 源视图若被改写成直接读 _request_logs，
+		//   42P01 会打在物化视图刷新路径上（每次刷新都炸），而不是启动时。
+		//   ⇒ 补一条底表级缺席判据。
+		require.NotContains(t, sourceDDL, "FROM public._request_logs")
 		require.NotContains(t, src, "ALTER TABLE IF EXISTS _request_logs",
 			"boot 路径上不许再对已退役的 v1 族做 DDL")
 		require.NotContains(t, string(routingSrc), "ALTER TABLE IF EXISTS _request_logs")
