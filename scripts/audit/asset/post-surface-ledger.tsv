@@ -55,6 +55,7 @@
 #gen_append	2026-10-29 审计轮 —— 补 1 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 811 行逐字保留，含人工改判）
 #gen_append	2026-12-04 审计轮 —— 补 13 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 812 行逐字保留，含人工改判）
 #gen_append	2026-12-04 L330 轮 —— 补 1 条新增路由（★ 上游 1526cae03e「增强系统配置管理功能」带入的 /api/admin/system-config-unified；★ 无探测观测 ⇒ 裁决按静态分级推导；★ 既有 825 行逐字保留 ★）
+#gen_append	2026-10-29 审计轮 —— 补 2 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 826 行逐字保留，含人工改判）
 /	ANY	cmd/gateway/main.go:7193	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /	ANY	cmd/gateway/main.go:7196	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /.well-known/oauth-protected-resource	GET	mcp/http.go:46	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
@@ -476,6 +477,9 @@
 /api/admin/storage/config	ANY	admin/handler.go:1238	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/storage/config/test-path	ANY	admin/handler.go:1239	write	400-guard			not-probed-writes	★ 静态分级：写库
 /api/admin/storage/migration-state	ANY	admin/handler.go:1241	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
+/api/admin/system-config-unified	ANY	admin/system_config_unified.go:58	read				not-probed-not-reached	★ 静态分级 read（★ 分类器 post-surface-classify.py 实测；★ handler 只 GET、非 GET 返 405 ⇒ 无写库调用 ★）；★ 未探测 ⇒ 需查
+/api/admin/system-config-unified/env/reveal	ANY	admin/system_config_env.go:133	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/api/admin/system-config-unified/env/write	ANY	admin/system_config_env.go:134	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/admin/system-monitor/by-credential/	ANY	admin/systemmonitor_handlers.go:669	read	400-guard	400	validated	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/system-monitor/by-model/	ANY	admin/systemmonitor_handlers.go:671	read	400-guard	400	validated	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/system-monitor/by-provider/	ANY	admin/systemmonitor_handlers.go:670	read	400-guard	400	validated	post-verified-no-side-effect	★ 可证明零副作用
@@ -880,4 +884,3 @@
 /v2/chat/completions	ANY	cmd/gateway/main_v2_pipeline.go:369	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /v2/healthz	ANY	cmd/gateway/main_v2_pipeline.go:412	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /version	ANY	cmd/gateway/main.go:6609	unknown				not-probed-unresolved	★ 静态分级：解析不出
-/api/admin/system-config-unified	ANY	admin/system_config_unified.go:58	read				not-probed-not-reached	★ 静态分级 read（★ 分类器 post-surface-classify.py 实测；★ handler 只 GET、非 GET 返 405 ⇒ 无写库调用 ★）；★ 未探测 ⇒ 需查

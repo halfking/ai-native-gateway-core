@@ -84,13 +84,13 @@ for key in "${KEYS_TO_DELETE[@]}"; do
     else
       echo "  ❌ $lang.json (jq 失败)" | tee -a "$LOG_FILE"
       rm -f "$tmp_file"
-      ((FAILED_COUNT++))
+      FAILED_COUNT=$((FAILED_COUNT + 1))
       continue
     fi
   done
   
   if [ "$KEY_DELETED" -eq 1 ]; then
-    ((DELETED_COUNT++))
+    DELETED_COUNT=$((DELETED_COUNT + 1))
   fi
   
   echo "" | tee -a "$LOG_FILE"
