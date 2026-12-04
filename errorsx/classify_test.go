@@ -1498,6 +1498,19 @@ func TestInvalidThinkingSignatureInBody(t *testing.T) {
 	if !InvalidThinkingSignatureInBody([]byte(`{"message":"messages.3.content.1: Invalid signature in thinking block"}`)) {
 		t.Fatalf("plain anthropic shape must match")
 	}
+	// ★ 2026-12-05（12h 修订审计轮 · P1-6）：redacted_thinking 形态必须命中。
+	//   Anthropic 的安全拦截会产出 `redacted_thinking` 块，它同样带 signature、
+	//   同样受"跨上游弹跳 ⇒ 上游验不过"影响 ⇒ 旧口径（只认 `thinking`）
+	//   压根不认它 ⇒ 剥离-自愈重试对它完全失效 ⇒ 用户仍看到"客户端请求体有 bug"。
+	for _, shape := range []string{
+		"{\"message\":\"messages.17.content.0: Invalid `signature` in `redacted_thinking` block\"}",
+		`{"message":"messages.3.content.1: Invalid signature in redacted_thinking block"}`,
+		"{\"error\":{\"type\":\"provider_error\",\"message\":\"Invalid `signature` in `redacted_thinking` block\"}}",
+	} {
+		if !InvalidThinkingSignatureInBody([]byte(shape)) {
+			t.Errorf("redacted_thinking shape must match: %s", shape)
+		}
+	}
 	// 负控：相近但不同族的形态不得命中。
 	for _, neg := range []string{
 		`{"error":{"message":"Invalid request: thinking block missing signature"}}`,

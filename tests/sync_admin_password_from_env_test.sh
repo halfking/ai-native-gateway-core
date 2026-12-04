@@ -300,6 +300,56 @@ nonzero "S14 端口非法 ⇒ rc≠0" "$RC"
 check "S14 此时不调用 psql" 0 "$(calls)"
 hasnt "S14 ★失败输出不含库口令" "$DBPW" "$OUT$ERR"
 
+# ── S15~S19（2026-12-05 12h 修订审计轮 · P0-1）：libpq 参数口径的【安全等级】不能静默降级
+#   背景（实测 psql 18.6 ⇒ 本机 PG17 服务端 ssl=off ⇒ 「require」必失败、
+#   「disable/allow/prefer」连得上 ⇒ 两者可区分）：
+#     URI ?sslmode=disable&requiressl=1  ⇒ 仍强制 TLS（"SSL was required"）
+#     ENV PGSSLMODE=disable PGREQUIRESSL=1 ⇒ 连得上、且【没走 TLS】⇒ 口令明文传输
+#   ⇒ 原样映射 requiressl→PGREQUIRESSL 会让【同一个 DSN、两种形态、传输安全性不同】。
+
+# S15 requiressl=1 ⇒ 有效 sslmode 必须是 require（不是 disable）
+URL_RQ="postgresql://gw:${DBPW_ENC}@10.0.0.9:5432/llm_gateway?sslmode=disable&requiressl=1"
+mk_env "$TMP/env-rq" admin "$PW" "$URL_RQ"
+echo 'ok:1|0' >"$TMP/rec/mode"; echo 200 >"$TMP/rec/login"
+run_body "$TMP/env-rq" "$TMP/bin"
+check "S15 requiressl=1 ⇒ rc=0" 0 "$RC"
+check "S15 ★requiressl=1 ⇒ sslmode 被抬到 require（不被 disable 压过）" "PGSSLMODE=require" "$(env_n 1 | grep '^PGSSLMODE=')"
+check "S15 ★绝不写 PGREQUIRESSL（PGSSLMODE 已设时它不生效 ⇒ 会静默退回 disable）" "" "$(env_n 1 | grep '^PGREQUIRESSL=')"
+hasnt "S15 ★argv 里仍没有连接串" "postgresql://" "$(argv_all)"
+
+# S16 ssl=true（JDBC 兼容别名）⇒ 等价 sslmode=require
+URL_SSL="postgresql://gw:${DBPW_ENC}@10.0.0.9:5432/llm_gateway?ssl=true"
+mk_env "$TMP/env-ssl" admin "$PW" "$URL_SSL"
+run_body "$TMP/env-ssl" "$TMP/bin"
+check "S16 ssl=true ⇒ rc=0" 0 "$RC"
+check "S16 ★ssl=true ⇒ PGSSLMODE=require" "PGSSLMODE=require" "$(env_n 1 | grep '^PGSSLMODE=')"
+
+# S17 ssl=true 且显式给了 sslmode ⇒ 显式值胜出（libpq URI 形态的实测规则）
+URL_SSL2="postgresql://gw:${DBPW_ENC}@10.0.0.9:5432/llm_gateway?ssl=true&sslmode=disable"
+mk_env "$TMP/env-ssl2" admin "$PW" "$URL_SSL2"
+run_body "$TMP/env-ssl2" "$TMP/bin"
+check "S17 ssl=true+sslmode=disable ⇒ rc=0" 0 "$RC"
+check "S17 ★显式 sslmode 胜出（不被 ssl=true 盖成 require）" "PGSSLMODE=disable" "$(env_n 1 | grep '^PGSSLMODE=')"
+
+# S18 带不过去、且【丢掉会让连接变弱】的参数 ⇒ 点名失败（不静默降级）
+for hardparam in require_auth ssl_min_protocol_version sslnegotiation; do
+  URL_HARD="postgresql://gw:${DBPW_ENC}@10.0.0.9:5432/llm_gateway?${hardparam}=x"
+  mk_env "$TMP/env-hard" admin "$PW" "$URL_HARD"
+  run_body "$TMP/env-hard" "$TMP/bin"
+  nonzero "S18 ${hardparam} ⇒ rc≠0（不许静默丢掉）" "$RC"
+  check "S18 ${hardparam} ⇒ 此时不调用 psql" 0 "$(calls)"
+  has "S18 ${hardparam} ⇒ 失败信息点名该参数" "$hardparam" "$ERR"
+  hasnt "S18 ${hardparam} ⇒ ★失败输出不含库口令" "$DBPW" "$OUT$ERR"
+done
+
+# S19 丢掉也不让连接变弱的参数 ⇒ 仍然只是提示、不中断（老行为不许被误伤）
+URL_BEN="postgresql://gw:${DBPW_ENC}@10.0.0.9:5432/llm_gateway?sslmode=disable&keepalives_idle=30"
+mk_env "$TMP/env-ben" admin "$PW" "$URL_BEN"
+run_body "$TMP/env-ben" "$TMP/bin"
+check "S19 无害参数 ⇒ rc=0（不中断）" 0 "$RC"
+has "S19 无害参数 ⇒ 点名提示" "keepalives_idle" "$ERR"
+check "S19 无害参数 ⇒ 仍照常连上" "PGHOST=10.0.0.9" "$(env_n 1 | grep '^PGHOST=')"
+
 # ── 真库腿：一次性 postgres 容器 ───────────────────────────────────────────────
 echo "── 真库腿 ──"
 can_real=0

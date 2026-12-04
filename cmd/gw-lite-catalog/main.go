@@ -72,21 +72,32 @@ func main() {
 		fatal("open db: %v", err)
 	}
 	defer db.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
 
+	// ★ 2026-12-05（12h 修订审计轮 · P1-2）：admin-password 是【交互式】子命令
+	//   （可能从 stdin 等人输密码）⇒ 不能共用一个从入口就起算的 30s 超时 ctx
+	//   ⇒ 否则「人想了 30 秒」⇒ ctx 早已过期 ⇒ SetAdminPassword 必然
+	//   context deadline exceeded ⇒ 报错与真因（等太久）对不上、且密码没改成。
+	// ⇒ 交互式子命令在【读完输入之后】再建自己的 ctx（见 adminPassword）。
 	switch args[0] {
 	case "provider-add":
-		providerAdd(ctx, db, args[1:])
+		extra := args[1:]
+		runWithTimeout(func(ctx context.Context) { providerAdd(ctx, db, extra) })
 	case "provider-list":
-		providerList(ctx, db)
+		runWithTimeout(func(ctx context.Context) { providerList(ctx, db) })
 	case "seed":
-		seedCmd(ctx, db)
+		runWithTimeout(func(ctx context.Context) { seedCmd(ctx, db) })
 	case "admin-password":
-		adminPassword(ctx, db)
+		adminPassword(db)
 	default:
 		fatal("unknown command %q", args[0])
 	}
+}
+
+// runWithTimeout 给非交互式子命令一个 30s 预算的 ctx。
+func runWithTimeout(fn func(context.Context)) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	fn(ctx)
 }
 
 // resolveCredentialKey 解析 Fernet 钥匙：显式 -credential-key（32B base64）
@@ -311,7 +322,13 @@ func seedCmd(ctx context.Context, db *sql.DB) {
 
 // adminPassword 设置 admin 密码：LLM_GATEWAY_LITE_ADMIN_PASSWORD env 优先，
 // 否则从 stdin 读一行（不回显由调用终端决定；值不进 argv）。
-func adminPassword(ctx context.Context, db *sql.DB) {
+//
+// ★ 2026-12-05（12h 修订审计轮 · P1-2）：ctx 在【读完 stdin 之后】才建
+//
+//	⇒ 此前它是从 main() 入口就起算的 30s 超时 ⇒ 「人等密码想了 30 秒」
+//	⇒ ctx 早已过期 ⇒ SetAdminPassword 必然 context deadline exceeded
+//	⇒ 密码没改成、且报错与真因（等太久）对不上。
+func adminPassword(db *sql.DB) {
 	password := strings.TrimSpace(os.Getenv("LLM_GATEWAY_LITE_ADMIN_PASSWORD"))
 	if password == "" {
 		fmt.Fprint(os.Stderr, "输入新 admin 密码（回车结束）: ")
@@ -324,6 +341,8 @@ func adminPassword(ctx context.Context, db *sql.DB) {
 	if password == "" {
 		fatal("password is empty")
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	if err := sqliteauth.SetAdminPassword(ctx, db, password); err != nil {
 		fatal("%v", err)
 	}

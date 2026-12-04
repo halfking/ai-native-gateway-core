@@ -43,7 +43,21 @@ type Resolver struct {
 	mu       sync.RWMutex
 	cache    map[string]cacheEntry
 	cacheTTL time.Duration
+
+	// cacheMax 是缓存条目数上限（0 ⇒ 用 defaultCacheMaxEntries）。
+	cacheMax int
 }
+
+// defaultCacheMaxEntries 是缓存条目数上限。
+//
+// ★ 2026-12-05（12h 修订审计轮 · P1-1）：缓存此前**只有写入点、没有淘汰**
+//
+//	⇒ 条目数随【互不相同的模型名】单调增长：探活脚本 / 扫描器 / 多租户各自的别名
+//	都会各留一条（**未收录的模型也算一次成功查询**，照样留条目）
+//	⇒ 长跑的 lite 单机最终 OOM。
+//
+// ⇒ 加上条目数上限 + 淘汰（先清过期、再淘汰最旧的一条）。
+const defaultCacheMaxEntries = 1024
 
 // cacheEntry 缓存一个模型名的全部绑定行（含不可路由的）。
 // 模态过滤与 Routable 过滤都在消费时做——缓存与过滤条件无关，不存在投毒面。
@@ -98,6 +112,7 @@ func NewResolver(db *sql.DB, secretKey, credentialEncryptionKey string, cacheTTL
 		fernetKey: key,
 		cache:     make(map[string]cacheEntry),
 		cacheTTL:  cacheTTL,
+		cacheMax:  defaultCacheMaxEntries,
 	}
 }
 
@@ -215,8 +230,46 @@ func (r *Resolver) lookup(ctx context.Context, model string) (cacheEntry, bool) 
 
 	r.mu.Lock()
 	r.cache[key] = ent
+	r.evictIfNeededLocked()
 	r.mu.Unlock()
 	return ent, true
+}
+
+// evictIfNeededLocked 在缓存达到上限时腾位置。
+//
+// ★ 调用方必须已持有 r.mu（写锁）。
+// ★ 顺序：先清【已过期】的条目（它们本来就没用了）⇒ 还超上限才淘汰【最旧的一条】
+//
+//	（按 loaded 时间；同刻则按 key 排序，保证结果确定、可复现）。
+func (r *Resolver) evictIfNeededLocked() {
+	limit := r.cacheMax
+	if limit <= 0 {
+		limit = defaultCacheMaxEntries
+	}
+	if len(r.cache) <= limit {
+		return
+	}
+	now := time.Now()
+	for k, ent := range r.cache {
+		if now.Sub(ent.loaded) >= r.cacheTTL {
+			delete(r.cache, k)
+		}
+	}
+	for len(r.cache) > limit {
+		oldestKey := ""
+		var oldest time.Time
+		for k, ent := range r.cache {
+			if oldestKey == "" || ent.loaded.Before(oldest) ||
+				(ent.loaded.Equal(oldest) && k < oldestKey) {
+				oldestKey = k
+				oldest = ent.loaded
+			}
+		}
+		if oldestKey == "" {
+			return
+		}
+		delete(r.cache, oldestKey)
+	}
 }
 
 // queryAll 查四表联集（providers × credentials × models × bindings），
