@@ -11,7 +11,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 
-	"github.com/kaixuan/llm-gateway-go/admin/distlock"
+	"github.com/kaixuan/llm-gateway-go/internal/distlock"
 )
 
 // TestMaterializedViewRefresherConstants pins the timing contract the rest
@@ -150,7 +150,7 @@ func getTestDBPool(t *testing.T) *pgxpool.Pool {
 
 // newDistLockForTest spins up an in-memory miniredis-backed distlock.Manager
 // so the token-bucket coordination path can be exercised without a real
-// Redis or Postgres — mirrors admin/distlock's own test helper.
+// Redis or Postgres — mirrors internal/distlock's own test helper.
 func newDistLockForTest(t *testing.T) distlock.Manager {
 	t.Helper()
 	mr := miniredis.RunT(t)
