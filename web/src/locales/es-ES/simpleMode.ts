@@ -7,6 +7,8 @@ export default {
     expert: 'Modo experto',
     switchToSimple: 'Cambiar al modo simple',
     switchToExpert: 'Cambiar al modo experto',
+    resetToPlatform: 'Restablecer al valor predeterminado de la plataforma',
+    sourceLocal: 'Elección local',
     simpleHint: 'El inicio es la lista de accesos; las páginas expertas están agrupadas en «Avanzado»',
     expertHint: 'Navegación completa y todas las páginas',
   },

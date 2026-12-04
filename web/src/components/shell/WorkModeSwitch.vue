@@ -21,7 +21,7 @@ import { useI18n } from 'vue-i18n'
 import { useWorkMode } from '../../composables/useWorkMode'
 
 const { t } = useI18n()
-const { mode, isSimple, setMode } = useWorkMode()
+const { mode, isSimple, source, setMode, resetToPlatformDefault } = useWorkMode()
 
 const label = computed(() => (isSimple.value ? t('simpleMode.mode.simple') : t('simpleMode.mode.expert')))
 const hint = computed(() => (isSimple.value ? t('simpleMode.mode.simpleHint') : t('simpleMode.mode.expertHint')))
@@ -29,28 +29,61 @@ const toggleLabel = computed(() =>
   isSimple.value ? t('simpleMode.mode.switchToExpert') : t('simpleMode.mode.switchToSimple'),
 )
 
+// ★ 2026-12-05：把「来源」显式化 ——
+//   此前本机选择一旦写入 localStorage 就**永久遮挡**平台默认，而界面上
+//   既不显示来源、也没有任何「回到平台默认」的出口 ⇒ 用户点了切换之后，
+//   管理员在设置页改 `gateway.mode` 对这台机器不再生效，而用户**看不出来、
+//   也解不开**（resetToPlatformDefault 有实现、无生产调用方）。
+//   ⇒ 现在：来源为「本机」时挂出来源徽标 + 复位按钮。
+const isLocalChoice = computed(() => source.value === 'local')
+
 function toggle(): void {
   setMode(isSimple.value ? 'expert' : 'simple')
+}
+
+function resetToPlatform(): void {
+  resetToPlatformDefault()
 }
 </script>
 
 <template>
-  <button
-    type="button"
-    class="work-mode-switch"
-    :class="{ 'work-mode-switch--simple': isSimple }"
-    :title="hint"
-    :aria-label="toggleLabel"
-    :data-work-mode="mode"
-    data-testid="work-mode-switch"
-    @click="toggle"
-  >
-    <span class="work-mode-switch__dot" aria-hidden="true"></span>
-    <span class="work-mode-switch__label">{{ label }}</span>
-  </button>
+  <span class="work-mode-switch-group">
+    <button
+      type="button"
+      class="work-mode-switch"
+      :class="{ 'work-mode-switch--simple': isSimple }"
+      :title="hint"
+      :aria-label="toggleLabel"
+      :data-work-mode="mode"
+      :data-work-mode-source="source"
+      data-testid="work-mode-switch"
+      @click="toggle"
+    >
+      <span class="work-mode-switch__dot" aria-hidden="true"></span>
+      <span class="work-mode-switch__label">{{ label }}</span>
+      <span v-if="isLocalChoice" class="work-mode-switch__source">{{ t('simpleMode.mode.sourceLocal') }}</span>
+    </button>
+    <button
+      v-if="isLocalChoice"
+      type="button"
+      class="work-mode-switch__reset"
+      :title="t('simpleMode.mode.resetToPlatform')"
+      :aria-label="t('simpleMode.mode.resetToPlatform')"
+      data-testid="work-mode-switch-reset"
+      @click="resetToPlatform"
+    >
+      <span aria-hidden="true">&#8634;</span>
+    </button>
+  </span>
 </template>
 
 <style scoped>
+.work-mode-switch-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .work-mode-switch {
   display: inline-flex;
   align-items: center;
@@ -86,5 +119,37 @@ function toggle(): void {
 
 .work-mode-switch--simple .work-mode-switch__dot {
   background: var(--kx-primary, var(--primary));
+}
+
+/* 来源徽标：说明「当前模式来自本机选择，平台默认被遮挡」 */
+.work-mode-switch__source {
+  padding: 1px 5px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 500;
+  opacity: 0.75;
+}
+
+/* 复位按钮：唯一能把本机选择清掉、回到平台默认的出口 */
+.work-mode-switch__reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--kx-border, var(--border));
+  border-radius: 6px;
+  background: transparent;
+  color: var(--kx-muted, var(--muted));
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.work-mode-switch__reset:hover {
+  color: var(--kx-text, var(--text));
+  background: var(--bg-hover);
 }
 </style>

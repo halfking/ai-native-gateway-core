@@ -6,6 +6,7 @@
 package admin
 
 import (
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -54,11 +55,68 @@ func cookieSecure(r *http.Request) bool {
 //
 //	⇒ 返回 ""（host-only）—— 宁可让共享退化成一次重新登录，
 //	也不要把 cookie 摊到一个错误的、更宽的域上。
+//
+// ★★ 2026-12-05（L347 轮）：**再加一条不变量** —— 解析出的域必须是请求 Host
+//
+//	的**父域**，否则降级 host-only（见 cookieDomain 的注释）。
+//	理由：浏览器对非父域的 Domain **直接拒收** ⇒ 那等于签发了一个无效会话。
+//	（245 生产事故：SITE_DOMAIN=itestu.cn 撞上公网域 llmgo.kxpms.cn。）
 func cookieDomain(r *http.Request) string {
+	domain := cookieDomainRaw(r)
+	if domain == "" {
+		return ""
+	}
+	host := requestHost(r)
+	if host == "" {
+		// 拿不到 Host ⇒ 无从判断域是否覆盖 ⇒ 退回 host-only（安全默认）。
+		return ""
+	}
+	if !cookieDomainCoversHost(domain, host) {
+		// ★★ 2026-12-05（L347 轮·245 生产事故复盘）：**浏览器只接受与请求 URL
+		// 同域或父域的 Domain** ⇒ 不匹配的 Domain **必然被丢弃**
+		// ⇒ 服务端签发它 = 签发了一个**永远送不回来的会话**。
+		//
+		// 245 生产实证（本轮实测，非推演）：
+		//   env 的 LLM_GATEWAY_SITE_DOMAIN=itestu.cn（2026-12-05 01:32 由本任务
+		//   前一轮写入，而**改前该变量根本不存在**）＋ 公网域 llmgo.kxpms.cn
+		//   ⇒ Set-Cookie: llmgw_session=…; Domain=itestu.cn
+		//   ⇒ 浏览器拒收 ⇒ /api/auth/me 恒 401
+		//   ⇒ 整页重载即成访客 ⇒ 前端把用户弹到运维台 ⇒ 运维台也无会话
+		//   ⇒ 用户看到「登录没生效」（245 上 Maestro 全量 flow 集体红在此）。
+		//
+		// ⇒ 降级为 host-only（""）：**只会变好、不会变坏**——
+		//   host-only 一定被浏览器接受；而「跨注册域共享」本来就不可能靠
+		//   Domain 属性实现（浏览器同样拒收非父域）⇒ 这条降级不牺牲任何
+		//   **本来就成立**的能力。
+	slog.Warn("admin session cookie: 解析出的 cookie 域不覆盖请求 Host ⇒ 降级 host-only",
+		"cookie_domain", domain, "host", host,
+		"hint", "检查 LLM_GATEWAY_COOKIE_DOMAIN / LLM_GATEWAY_SITE_DOMAIN 是否为该部署的真实域名")
+		return ""
+	}
+	return domain
+}
+
+// cookieDomainRaw 返回**未经不变量校验**的 cookie 域（三层推导的原始结果）。
+func cookieDomainRaw(r *http.Request) string {
 	if v, ok := os.LookupEnv("LLM_GATEWAY_COOKIE_DOMAIN"); ok {
 		return strings.TrimSpace(v)
 	}
 	return cookieSiteDomain(r)
+}
+
+// cookieDomainCoversHost 判断 cookie 的 Domain 是否覆盖 host
+// （host == domain，或 host 以 "."+domain 结尾）。
+//
+// ★ 这不是策略，是**浏览器的事实**：cookie 的 Domain 属性若不是请求 Host 的
+// 父域，浏览器直接拒收该 cookie ⇒ 服务端签发它等于没签发。
+func cookieDomainCoversHost(domain, host string) bool {
+	d := strings.ToLower(strings.TrimSpace(domain))
+	d = strings.TrimPrefix(d, ".")
+	h := strings.ToLower(strings.TrimSpace(host))
+	if d == "" || h == "" {
+		return false
+	}
+	return h == d || strings.HasSuffix(h, "."+d)
 }
 
 // clearSessionCookie expires the session cookie (MaxAge=-1) on the client.
