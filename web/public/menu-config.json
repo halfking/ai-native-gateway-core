@@ -354,16 +354,6 @@
           "pluginScope": "*"
         },
         {
-          "path": "/admin/settings",
-          "labelKey": "nav.item.settings",
-          "icon": "⚙️",
-          "super": true,
-          "hideForTenant": true,
-          "management": true,
-          "tenantScope": "default",
-          "pluginScope": "*"
-        },
-        {
           "path": "/admin/system-config",
           "labelKey": "nav.item.systemConfig",
           "icon": "🔧",
@@ -707,5 +697,5 @@
       "pluginScope": "*"
     }
   ],
-  "exported_fingerprint": "sha256:cf37e9670646653f"
+  "exported_fingerprint": "sha256:7147cefcfc4c1f5c"
 }
