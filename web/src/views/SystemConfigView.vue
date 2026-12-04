@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -14,6 +14,17 @@ import {
 //   旧页 11 类配置项、基础设置面板、跨分类搜索、详情编辑器与回滚全在组件内，
 //   组件无路由依赖 ⇒ 同一份实现同时服务 /admin/settings 深链与本页 tab。
 import SettingsView from './SettingsView.vue'
+// ★ 敏感环境变量的两个动作（2026-12-05 敏感值治理轮）：
+//   revealEnvSecret —— 看明文（后端 super-only ＋ 审计 ＋ no-store）
+//   previewEnvWrite / applyEnvWrite —— 改**原环境文件**（两段式 confirm_token）
+import {
+  revealEnvSecret,
+  previewEnvWrite,
+  applyEnvWrite,
+  type EnvVarDisplay,
+  type EnvSourceInfo,
+  type EnvWritePreview,
+} from '../api/systemConfigEnv'
 
 const { t } = useI18n()
 
@@ -26,13 +37,10 @@ interface SystemConfigData {
     offset: string
   }
   env_vars: {
-    categories: Record<string, Array<{
-      key: string
-      value: string
-      description: string
-      sensitive: boolean
-    }>>
+    categories: Record<string, EnvVarDisplay[]>
     total: number
+    sensitive: EnvVarDisplay[]
+    env_source?: EnvSourceInfo
   }
   auth_config: {
     mode: 'native' | 'casdoor'
@@ -220,16 +228,117 @@ async function handleSwitchAuthMode(mode: 'native' | 'casdoor') {
   }
 }
 
-// 环境变量分类标签
+// 环境变量分类标签（★ 走 i18n：文案不进 .vue 文件 ⇒ 不占硬编码中文棘轮额度）
 function categoryLabel(cat: string): string {
   const map: Record<string, string> = {
-    database: '数据库',
-    redis: 'Redis',
-    storage: '存储',
-    server: '服务器',
-    auth: '认证',
+    database: t('systemConfig.env.categories.database'),
+    redis: t('systemConfig.env.categories.redis'),
+    storage: t('systemConfig.env.categories.storage'),
+    server: t('systemConfig.env.categories.server'),
+    auth: t('systemConfig.env.categories.auth'),
   }
   return map[cat] || cat
+}
+
+// ── 敏感环境变量：查看明文 + 直改原环境文件（2026-12-05）──────────────
+//
+// ★ 明文只存在内存里（revealedValues），**不落 localStorage、不进 URL**；
+// ★ 后端已把这次查看记进审计（审计载荷里没有值）。
+const revealedValues = ref<Record<string, string>>({})
+const revealingKey = ref<string | null>(null)
+const writeTargetKey = ref<string | null>(null)
+const writeValue = ref('')
+const writePreviewData = ref<EnvWritePreview | null>(null)
+const writeBusy = ref(false)
+
+// 环境变量分组：敏感项单独成组（动作面），其余按分类。
+const envGroups = computed(() => {
+  const d = configData.value
+  if (!d) return [] as Array<{ label: string; items: EnvVarDisplay[] }>
+  const groups: Array<{ label: string; items: EnvVarDisplay[] }> = []
+  const sensitive = d.env_vars.sensitive ?? []
+  if (sensitive.length > 0) {
+    groups.push({ label: t('systemConfig.env.sensitiveGroup'), items: sensitive })
+  }
+  for (const [cat, items] of Object.entries(d.env_vars.categories ?? {})) {
+    groups.push({ label: categoryLabel(cat), items })
+  }
+  return groups
+})
+
+// 生效时机文案。
+function effectiveText(mode: string): string {
+  if (mode === 'deploy') return t('systemConfig.env.effectiveDeploy')
+  return t('systemConfig.env.effectiveRestart')
+}
+
+// 查看/隐藏明文。
+async function toggleReveal(item: EnvVarDisplay) {
+  if (revealedValues.value[item.key]) {
+    const next = { ...revealedValues.value }
+    delete next[item.key]
+    revealedValues.value = next
+    return
+  }
+  revealingKey.value = item.key
+  try {
+    const res = await revealEnvSecret(item.key)
+    revealedValues.value = { ...revealedValues.value, [item.key]: res.value }
+  } catch (e: any) {
+    ElMessage.error(t('common.feedback.operationFailedWithReason', { reason: e?.message || t('common.feedback.unknownReason') }))
+  } finally {
+    revealingKey.value = null
+  }
+}
+
+// 打开直改面板（★ 直改只对「当前形态确实能改」的项开放）。
+function openWrite(item: EnvVarDisplay) {
+  writeTargetKey.value = item.key
+  writeValue.value = ''
+  writePreviewData.value = null
+}
+
+function closeWrite() {
+  writeTargetKey.value = null
+  writeValue.value = ''
+  writePreviewData.value = null
+}
+
+// 第一段：预览（后端只读地算出「要写哪些文件、写到第几行」，并签发令牌）。
+async function doWritePreview() {
+  const key = writeTargetKey.value
+  if (!key) return
+  if (!writeValue.value) {
+    ElMessage.warning(t('systemConfig.env.valueRequired'))
+    return
+  }
+  writeBusy.value = true
+  try {
+    writePreviewData.value = await previewEnvWrite(key, writeValue.value)
+  } catch (e: any) {
+    ElMessage.error(t('common.feedback.previewFailedWithReason', { reason: e?.message || t('common.feedback.unknownReason') }))
+  } finally {
+    writeBusy.value = false
+  }
+}
+
+// 第二段：确认写入（后端校验令牌后才落笔：先备份、原子替换）。
+async function doWriteApply() {
+  const key = writeTargetKey.value
+  const preview = writePreviewData.value
+  if (!key || !preview) return
+  writeBusy.value = true
+  try {
+    const res = await applyEnvWrite(key, writeValue.value, preview.confirm_token)
+    const where = (res.written ?? []).map(w => `${w.path}:${w.line}`).join(' / ')
+    ElMessage.success(t('systemConfig.env.applied', { where, effective: effectiveText(res.effective_after) }))
+    closeWrite()
+    await loadConfig()
+  } catch (e: any) {
+    ElMessage.error(t('common.feedback.operationFailedWithReason', { reason: e?.message || t('common.feedback.unknownReason') }))
+  } finally {
+    writeBusy.value = false
+  }
 }
 
 onMounted(() => {
@@ -327,27 +436,137 @@ onMounted(() => {
       <!-- 环境变量 -->
       <section v-if="activeTab === 'env'" class="config-section">
         <div class="section-card">
-          <h3>环境变量 <span class="count-badge">共 {{ configData.env_vars.total }} 项</span></h3>
-          <p class="section-desc">只读展示所有部署配置信息（敏感值已脱敏）</p>
-          
-          <div v-for="(vars, cat) in configData.env_vars.categories" :key="cat" class="env-category">
-            <h4>{{ categoryLabel(cat) }}</h4>
+          <h3>
+            {{ t('systemConfig.env.title') }}
+            <span class="count-badge">{{ t('systemConfig.env.total', { count: configData.env_vars.total }) }}</span>
+          </h3>
+          <p class="section-desc">{{ t('systemConfig.env.desc') }}</p>
+
+          <div v-for="group in envGroups" :key="group.label" class="env-category">
+            <h4>{{ group.label }}</h4>
             <div class="env-list">
-              <div v-for="item in vars" :key="item.key" class="env-item">
+              <div v-for="item in group.items" :key="item.key" class="env-item">
                 <div class="env-key">
                   <code>{{ item.key }}</code>
-                  <span v-if="item.sensitive" class="sensitive-badge">敏感</span>
+                  <span v-if="item.sensitive" class="sensitive-badge">{{ t('systemConfig.env.sensitiveBadge') }}</span>
+                  <span v-if="!item.set" class="unset-badge">{{ t('systemConfig.env.unset') }}</span>
                 </div>
                 <div class="env-value">
-                  <code>{{ item.value }}</code>
+                  <code :class="{ 'revealed': !!revealedValues[item.key] }">{{ revealedValues[item.key] || item.value }}</code>
+                  <span v-if="item.sensitive" class="env-actions">
+                    <button
+                      class="btn btn-secondary btn-inline"
+                      :disabled="revealingKey === item.key"
+                      @click="toggleReveal(item)"
+                    >
+                      {{ revealedValues[item.key]
+                        ? t('systemConfig.env.hide')
+                        : (revealingKey === item.key ? t('systemConfig.env.revealing') : t('systemConfig.env.reveal')) }}
+                    </button>
+                    <button
+                      v-if="item.source && item.source.direct_write"
+                      class="btn btn-secondary btn-inline"
+                      @click="openWrite(item)"
+                    >
+                      {{ t('common.edit') }}
+                    </button>
+                  </span>
                 </div>
                 <div class="env-desc">{{ item.description }}</div>
+
+                <!-- ★ 来源标注：这个值到底配在哪个文件、哪一行、能不能直接改 -->
+                <div v-if="item.source" class="env-source">
+                  <div class="env-source-row">
+                    <span class="env-source-label">{{ t('systemConfig.env.source') }}</span>
+                    <code v-if="item.source.runtime_file">
+                      {{ item.source.runtime_file }}<template v-if="item.source.runtime_line">:{{ item.source.runtime_line }}</template>
+                    </code>
+                    <code v-else-if="item.source.host_file">{{ item.source.host_file }}</code>
+                    <span v-else class="env-source-none">{{ t('systemConfig.env.sourceUnknown') }}</span>
+                    <span
+                      v-if="item.source.runtime_file && item.source.ssot_file && item.source.ssot_file !== item.source.runtime_file"
+                      class="env-source-tag"
+                    >{{ t('systemConfig.env.ssot') }}: {{ item.source.ssot_file }}<template v-if="item.source.ssot_line">:{{ item.source.ssot_line }}</template></span>
+                  </div>
+                  <div class="env-source-row">
+                    <span class="env-source-label">{{ t('systemConfig.env.managedBy') }}</span>
+                    <span class="env-source-text">{{ item.source.managed_by }}</span>
+                    <span
+                      class="env-source-badge"
+                      :class="item.source.direct_write ? 'ok' : 'blocked'"
+                    >{{ item.source.direct_write ? t('systemConfig.env.directWriteOk') : t('systemConfig.env.directWriteBlocked') }}</span>
+                  </div>
+                  <div v-if="!item.source.direct_write && item.source.reason" class="env-source-row">
+                    <span class="env-source-label">{{ t('systemConfig.env.reason') }}</span>
+                    <span class="env-source-text">{{ item.source.reason }}</span>
+                  </div>
+                  <div v-if="item.source.remediation" class="env-source-row">
+                    <span class="env-source-label">{{ t('systemConfig.env.remediation') }}</span>
+                    <span class="env-source-text">{{ item.source.remediation }}</span>
+                  </div>
+                  <div v-if="item.source.direct_write && item.source.restart_command" class="env-source-row">
+                    <span class="env-source-label">{{ t('systemConfig.env.effectiveAfter') }}</span>
+                    <span class="env-source-text">
+                      {{ effectiveText(item.source.effective_after) }}
+                      <code>{{ item.source.restart_command }}</code>
+                    </span>
+                  </div>
+                </div>
+
+                <!-- ★ 直改面板：两段式（预览 → 确认写入） -->
+                <div v-if="writeTargetKey === item.key" class="env-write-panel">
+                  <div class="form-group">
+                    <label>{{ t('systemConfig.env.newValue') }}</label>
+                    <input
+                      v-model="writeValue"
+                      type="text"
+                      class="text-input"
+                      :placeholder="t('systemConfig.env.newValuePlaceholder')"
+                      autocomplete="off"
+                    />
+                  </div>
+                  <div v-if="writePreviewData" class="env-write-preview">
+                    <p class="env-write-preview-line">
+                      {{ t('systemConfig.env.writeTargets') }}
+                    </p>
+                    <ul class="env-write-targets">
+                      <li v-for="target in writePreviewData.targets" :key="target.path">
+                        <code>{{ target.path }}:{{ target.line }}</code>
+                        <span class="env-source-text">
+                          {{ target.action === 'updated' ? t('systemConfig.env.actionUpdated') : t('systemConfig.env.actionAppended') }}
+                        </span>
+                      </li>
+                    </ul>
+                    <p class="env-write-preview-line">{{ t('systemConfig.env.writeNotice') }}</p>
+                  </div>
+                  <div class="form-actions">
+                    <button class="btn btn-secondary btn-inline" :disabled="writeBusy" @click="closeWrite">
+                      {{ t('common.cancel') }}
+                    </button>
+                    <button
+                      v-if="!writePreviewData"
+                      class="btn btn-primary btn-inline"
+                      :disabled="writeBusy"
+                      @click="doWritePreview"
+                    >
+                      {{ writeBusy ? t('systemConfig.env.previewing') : t('systemConfig.env.preview') }}
+                    </button>
+                    <button
+                      v-else
+                      class="btn btn-primary btn-inline"
+                      :disabled="writeBusy"
+                      @click="doWriteApply"
+                    >
+                      {{ writeBusy ? t('systemConfig.env.applying') : t('common.confirm') }}
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-          
+
           <div class="info-box">
-            <p>💡 环境变量配置需要在部署时设置，修改后需要重启服务才能生效。</p>
+            <p>{{ t('systemConfig.env.footer') }}</p>
           </div>
         </div>
       </section>
@@ -868,5 +1087,123 @@ onMounted(() => {
   margin-top: 4px;
   font-size: 12px;
   opacity: 0.8;
+}
+
+/* ── 敏感环境变量：查看/直改（2026-12-05）───────────────────────────
+   ★ 刻意**不**做成「有底色 + 四边描边 + 类名带 card」的盒子：
+   ★ 那样会变成「卡 ⊂ 盒」（design-nested-card 判据红）。
+   ★ 这里只用左边一条强调线 + 无底色 ⇒ 不是卡面。 */
+.btn-inline {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.env-actions {
+  display: inline-flex;
+  gap: 8px;
+  margin-left: 10px;
+  vertical-align: middle;
+}
+
+.env-value code.revealed {
+  background: #fef3c7;
+  color: #92400e;
+  word-break: break-all;
+}
+
+.unset-badge {
+  font-size: 11px;
+  padding: 2px 6px;
+  background: #f3f4f6;
+  color: #6b7280;
+  border-radius: 3px;
+}
+
+.env-source {
+  margin-top: 8px;
+  padding-left: 10px;
+  border-left: 2px solid #e5e7eb;
+}
+
+.env-source-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.env-source-label {
+  color: #6b7280;
+  min-width: 72px;
+}
+
+.env-source-text {
+  color: #374151;
+}
+
+.env-source-none {
+  color: #9ca3af;
+}
+
+.env-source code {
+  font-size: 12px;
+  background: #f3f4f6;
+  color: #1f2937;
+  padding: 1px 6px;
+  border-radius: 3px;
+  word-break: break-all;
+}
+
+.env-source-tag {
+  font-size: 11px;
+  color: #6b7280;
+  background: #f9fafb;
+  padding: 1px 6px;
+  border-radius: 3px;
+}
+
+.env-source-badge {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 10px;
+}
+
+.env-source-badge.ok {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.env-source-badge.blocked {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.env-write-panel {
+  margin-top: 10px;
+  padding: 10px 0 2px 10px;
+  border-left: 3px solid #3b82f6;
+}
+
+.env-write-panel .form-group {
+  margin-bottom: 8px;
+}
+
+.env-write-preview {
+  margin: 8px 0;
+}
+
+.env-write-preview-line {
+  margin: 0 0 4px 0;
+  font-size: 12px;
+  color: #374151;
+}
+
+.env-write-targets {
+  margin: 0 0 6px 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: #6b7280;
 }
 </style>
