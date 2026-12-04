@@ -2,7 +2,7 @@
 // common.ts — Textos compartidos: botones, estados, feedback, paginación.
 export default {
  //2026-11-19补齐：并行会话（销售看板/定价页全局过滤器）直接引用的顶层键
- clear: "Limpiar",
+
  noData: "Sin datos",
  //2026-11-19补齐：并行会话（销售看板/定价页全局过滤器）直接引用的顶层键
   credentialFallback: 'Credencial',
@@ -22,7 +22,7 @@ export default {
     back: 'Atrás',
     search: 'Buscar',
     filter: 'Filtrar',
-    clear: 'Limpiar',
+
     apply: 'Aplicar',
     detail: 'Detalles',
     ok: 'Aceptar',
@@ -39,17 +39,13 @@ export default {
     disabled: 'Desactivado',
     pending: 'Pendiente',
     success: 'Éxito',
-    failed: 'Fallido',
-    running: 'En ejecución',
-  },
+    failed: 'Fallido',  },
   feedback: {
     loadFailed: 'No se pudo cargar. Vuelva a intentarlo.',
     saveFailed: 'No se pudo guardar. Vuelva a intentarlo.',
     deleteFailed: 'No se pudo eliminar. Vuelva a intentarlo.',
     operationFailed: 'No se pudo completar la operación. Vuelva a intentarlo.',
-    loading: 'Cargando…',
-    submitting: 'Enviando…',
-    unknownReason: 'No se obtuvo el detalle del error',
+    loading: 'Cargando…',    unknownReason: 'No se obtuvo el detalle del error',
     probeLaneHistoricalHint: 'El carril de aislamiento físico del tráfico de sondeo no está activo; estos son registros históricos de sondeo anteriores al aislamiento.',
     saveFailedWithReason: 'No se pudo guardar: {reason}. Vuelva a intentarlo.',
     operationFailedWithReason: 'No se pudo completar la operación: {reason}. Vuelva a intentarlo.',
@@ -144,7 +140,7 @@ export default {
     available: 'Disponible',
     unavailable: 'No disponible',
     deactivate: 'Desactivar',
-    clear: 'Vaciar',
+
     modality: 'Modalidad',
     consecutiveFailures: 'Fallos consecutivos',
     reasonPlaceholder: 'Introduce un motivo',
@@ -189,12 +185,7 @@ export default {
     issueNewKey: 'Emitir nueva clave',
     goToKeyManagement: 'Ir a la gestión de claves API',
     backToSplit: 'Volver a vista dividida',
-    severity: 'Gravité',
-    message: 'Message',
-    triggeredAt: 'Déclenché à',
-    fromVersion: 'Depuis la version',
-    targetVersion: 'Version cible',
-    start: 'Début',
+    severity: 'Gravité',    triggeredAt: 'Déclenché à',    start: 'Début',
     finish: 'Fin',
     latencyOrError: 'Latence / erreur',
     routableOrNot: 'Enrutable o no',
@@ -313,11 +304,7 @@ export default {
    triggering: 'Analizando...',
    triggerManual: 'Activar análisis manual',
    refresh: 'Actualizar',
-   statPending: 'Pendiente de análisis',
-   statAnalyzed: 'Analizados',
-   statFalsePositiveRate: 'Tasa de falsos positivos',
-   statAvgDuration: 'Duración media',
-   tabQueue: 'Cola de errores',
+   statPending: 'Pendiente de análisis',   statFalsePositiveRate: 'Tasa de falsos positivos',   tabQueue: 'Cola de errores',
    tabResults: 'Resultados del análisis',
    filterAllStatus: 'Todos los estados',
    colErrorType: 'Tipo de error',

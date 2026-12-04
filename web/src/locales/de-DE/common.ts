@@ -3,7 +3,7 @@
 // High-frequency words (cancel/confirm/enabled/disabled/loading) are referenced widely; extracted first.
 export default {
  //2026-11-19补齐：并行会话（销售看板/定价页全局过滤器）直接引用的顶层键
- clear: "Löschen",
+
  noData: "Keine Daten",
  //2026-11-19补齐：并行会话（销售看板/定价页全局过滤器）直接引用的顶层键
   credentialFallback: 'Anmeldeinformation',
@@ -23,7 +23,7 @@ export default {
     back: 'Zurück',
     search: 'Suchen',
     filter: 'Filtern',
-    clear: 'Leeren',
+
     apply: 'Anwenden',
     detail: 'Details',
     ok: 'OK',
@@ -40,17 +40,13 @@ export default {
     disabled: 'Deaktiviert',
     pending: 'Ausstehend',
     success: 'Erfolg',
-    failed: 'Fehlgeschlagen',
-    running: 'Läuft',
-  },
+    failed: 'Fehlgeschlagen',  },
   feedback: {
     loadFailed: 'Laden fehlgeschlagen. Bitte erneut versuchen.',
     saveFailed: 'Speichern fehlgeschlagen. Bitte erneut versuchen.',
     deleteFailed: 'Löschen fehlgeschlagen. Bitte erneut versuchen.',
     operationFailed: 'Vorgang fehlgeschlagen. Bitte erneut versuchen.',
-    loading: 'Wird geladen…',
-    submitting: 'Wird gesendet…',
-    unknownReason: 'Keine Fehlerdetails erhalten',
+    loading: 'Wird geladen…',    unknownReason: 'Keine Fehlerdetails erhalten',
     probeLaneHistoricalHint: 'Die physische Trennspur für Probe-Traffic ist nicht aktiv; dies sind historische Probe-Aufzeichnungen vor der Trennung.',
     saveFailedWithReason: 'Speichern fehlgeschlagen: {reason}. Bitte erneut versuchen.',
     operationFailedWithReason: 'Vorgang fehlgeschlagen: {reason}. Bitte erneut versuchen.',
@@ -145,7 +141,7 @@ export default {
     available: 'Verfügbar',
     unavailable: 'Nicht verfügbar',
     deactivate: 'Deaktivieren',
-    clear: 'Leeren',
+
     modality: 'Modalität',
     consecutiveFailures: 'Aufeinanderfolgende Fehler',
     reasonPlaceholder: 'Grund eingeben',
@@ -190,12 +186,7 @@ export default {
     issueNewKey: 'Neuen Schlüssel ausstellen',
     goToKeyManagement: 'Zur API-Schlüsselverwaltung',
     backToSplit: 'Zurück zur geteilten Ansicht',
-    severity: 'Gravedad',
-    message: 'Mensaje',
-    triggeredAt: 'Activado el',
-    fromVersion: 'Desde la versión',
-    targetVersion: 'Versión objetivo',
-    start: 'Inicio',
+    severity: 'Gravedad',    triggeredAt: 'Activado el',    start: 'Inicio',
     finish: 'Fin',
     latencyOrError: 'Latencia / error',
     routableOrNot: 'Enrutable',
@@ -314,11 +305,7 @@ export default {
    triggering: 'Analyse läuft...',
    triggerManual: 'Analyse manuell starten',
    refresh: 'Aktualisieren',
-   statPending: 'Ausstehend',
-   statAnalyzed: 'Analysiert',
-   statFalsePositiveRate: 'Falschmeldungsquote',
-   statAvgDuration: 'Durchschnittliche Dauer',
-   tabQueue: 'Fehlerwarteschlange',
+   statPending: 'Ausstehend',   statFalsePositiveRate: 'Falschmeldungsquote',   tabQueue: 'Fehlerwarteschlange',
    tabResults: 'Analyseergebnisse',
    filterAllStatus: 'Alle Statuswerte',
    colErrorType: 'Fehlertyp',
