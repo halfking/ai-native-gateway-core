@@ -629,6 +629,13 @@ func NewHandler(db *pgxpool.Pool, secretKey string, encKey []byte, registry *aut
 	return h
 }
 
+// SetLoginDB wires the loginDB narrowing interface for handleLogin.
+// Called from cmd/gateway/main.go in lite mode to inject SQLite connection.
+// When left nil, authDB() falls back to h.db (legacy PG path).
+func (h *Handler) SetLoginDB(db loginDB) {
+	h.loginDB = db
+}
+
 // SetAttachmentHandler wires the attachment download/list handler. Called
 // from cmd/gateway/main.go after attachmentStorage is successfully built.
 func (h *Handler) SetAttachmentHandler(ah *attachments.Handler) {
