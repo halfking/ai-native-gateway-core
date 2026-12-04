@@ -230,10 +230,27 @@ func TestCookieSiteDomain(t *testing.T) {
 // ── ⑥ cookieDomain 的 env 覆盖优先级（既有契约不许回归）─────────────
 
 func TestCookieDomain_EnvOverrideStillWins(t *testing.T) {
+	// ★ 2026-12-05（L347 轮）：覆盖值与站点域**互换了角色**。
+	//   ★ 本测试要守的是「**显式 env 覆盖优先于派生**」⇒ 派生层给出
+	//   ★ ".example.com"（SITE_DOMAIN）、覆盖层给出 ".kxpms.cn" ⇒
+	//   ★ 期望值仍是覆盖层的值 ⇒ 意图不变。
+	//   ★ 为什么必须换：cookie 的 Domain 必须是请求 Host 的父域，
+	//   ★ 而 ".example.com" 不是 "llm.kxpms.cn" 的父域 ⇒ 浏览器**直接拒收**
+	//   ★ ⇒ 原断言守的是一个**送不回来的会话**（245 生产事故同型）。
+	withSiteDomain(t, "example.com")
+	t.Setenv("LLM_GATEWAY_COOKIE_DOMAIN", ".kxpms.cn")
+	if got := cookieDomain(reqWithHost("llm.kxpms.cn")); got != ".kxpms.cn" {
+		t.Fatalf("got %q, want .kxpms.cn (explicit env must win over derivation)", got)
+	}
+}
+
+// ★★ 2026-12-05（L347 轮·245 生产事故复盘）：显式覆盖**也不能**覆盖成
+// ★★ 浏览器拒收的域 —— 不匹配的 Domain ⇒ 降级 host-only。
+func TestCookieDomain_MismatchedOverrideDegradesToHostOnly(t *testing.T) {
 	withSiteDomain(t, "kxpms.cn")
 	t.Setenv("LLM_GATEWAY_COOKIE_DOMAIN", ".example.com")
-	if got := cookieDomain(reqWithHost("llm.kxpms.cn")); got != ".example.com" {
-		t.Fatalf("got %q, want .example.com (explicit env must win over derivation)", got)
+	if got := cookieDomain(reqWithHost("llm.kxpms.cn")); got != "" {
+		t.Fatalf("got %q, want empty (a Domain the browser rejects must not be signed)", got)
 	}
 }
 
