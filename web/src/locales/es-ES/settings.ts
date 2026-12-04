@@ -2,6 +2,18 @@
 // Updated to include settings.compression.* for Headroom modes (2026-07-02).
 // settings.ts — Vista de ajustes.
 export default {
+  systemCategory: {
+    general: 'General',
+    storage: 'Almacenamiento',
+    bootstrap: 'Configuración inicial',
+    network: 'Red',
+    security: 'Seguridad',
+    observability: 'Observabilidad',
+    dispatch: 'Distribución',
+    compression: 'Compresión',
+    rate: 'Límite de solicitudes',
+    session: 'Sesión',
+  },
   envVars: {
     category: {
       infrastructure: 'Infraestructura',

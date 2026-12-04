@@ -559,7 +559,7 @@ func (h *Handler) handleUpdateSetting(w http.ResponseWriter, r *http.Request, ke
 	ctx := r.Context()
 	oldVal, err := store.Set(settings.ScopePlatform, key, body.Value)
 	if err != nil {
-		writeInternalErr(w, "failed to save setting", err)
+		writeInternalWriteErr(w, "failed to save setting", err)
 		return
 	}
 
@@ -639,7 +639,7 @@ func (h *Handler) handleCreateDirectory(w http.ResponseWriter, r *http.Request) 
 		err = os.Mkdir(resolved, 0o755)
 	}
 	if err != nil {
-		writeInternalErr(w, "failed to create directory", err)
+		writeInternalWriteErr(w, "failed to create directory", err)
 		return
 	}
 

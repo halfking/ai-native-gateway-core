@@ -24,7 +24,6 @@ FREEDISCOVERY_DEFINITELY_UNSET_VAR_2	component	哨兵变量：用来断言某变
 FRONTEND_CONTRACT_PROBE	component	量具开关（布尔）：=1 才跑字段层覆盖探针（★ 该探针只打印漏斗、★ 从不判红、★ 不 import 任何 DB 包、★ 不写盘）；不选择 PG 目标、不取消任何连库保护 ⇒ 故不进事实源（2026-12-01 L231 轮代上游 L226 轮新增的该 env 补登记）
 GATEWAY_CANONICAL_TEST_DSN	dsn_exclusive	canonical fixture 的专用 DSN：除主库外还必须连第二个库 `identity_shadow` ⇒ 只能指向「本地联调专用库」⇒ 不能与通用 DSN 同值（否则把「连本地库」的前提给了一个通用库 ⇒ 产品守卫正确拒绝 ⇒ 门禁得到假红）
 GATEWAY_CANONICAL_TEST_LOCAL_ONLY	dangerous	授权开关：=yes 才允许 canonical fixture 连本地库（不给则 t.Fatal 而非 SKIP）；打开即授予「连本地库」的权限
-GATEWAY_CONTROLLER_TEST_HANDSHAKE	component	生产 Controller 真实子进程测试写入握手证据的文件路径；不是 DSN 或连库授权开关
 GATEWAY_PLUGIN_EVENT_SOCKET	component	Controller 子进程事件 IPC 的 Unix socket 路径；不是 PG 连接串
 GATEWAY_PLUGIN_EVENT_TOKEN	component	Controller 子进程事件 IPC 的独立可撤销身份凭证；不选择 PG 目标、不取消连库保护
 GATEWAY_PLUGIN_ID	component	Controller 子进程事件 IPC 身份绑定的插件 ID；不是数据库或 schema 标识

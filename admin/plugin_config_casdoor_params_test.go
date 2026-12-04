@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -227,6 +228,34 @@ func TestPluginConfigPutParamsWithoutRebuilderIsHonest(t *testing.T) {
 	}
 	if !strings.Contains(w.Body.String(), "no casdoor rebuilder") {
 		t.Fatalf("response should say rebuilder missing: %s", w.Body.String())
+	}
+}
+
+func TestPluginConfigPutParamsWhenRebuildFails(t *testing.T) {
+	h, mock, reg, _ := newCasdoorParamFixture(t)
+	previousEndpoint := reg.Config().Casdoor.Endpoint
+	const internalError = "internal provider initialization detail"
+	h.SetCasdoorRebuilder(func(*authplugin.CasdoorConfig) error {
+		return errors.New(internalError)
+	})
+	mock.ExpectExec("INSERT INTO plugin_config").
+		WithArgs("native", "native", "native", "native", pgxmock.AnyArg()).
+		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
+
+	w := putCasdoorParams(t, h, `{"casdoor_params":{"endpoint":"https://changed.example.com"}}`)
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("PUT when rebuild fails status = %d, want 500", w.Code)
+	}
+	body := w.Body.String()
+	if strings.Contains(body, internalError) || !strings.Contains(body, "parameters saved") ||
+		!strings.Contains(body, "Restart required") {
+		t.Fatalf("response should describe partial success without provider error details: %s", body)
+	}
+	if got := reg.Config().Casdoor.Endpoint; got != previousEndpoint {
+		t.Fatalf("registry endpoint changed to %q after failed rebuild, want %q", got, previousEndpoint)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 
