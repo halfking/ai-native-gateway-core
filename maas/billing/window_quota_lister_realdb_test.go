@@ -1,6 +1,11 @@
 package billing
 
-// 2026-12-05 L342 轮：DBWindowQuotaConfigLister 的**真库**判据。
+// 2026-12-05 L343 轮：窗口配额配置查询器的**真库**判据。
+//
+// ★ ★ 而【实现者是谁】★：★ 并行车道的批判式审计轮 N1 删除了本车道原建的
+// ★ `DBWindowQuotaConfigLister`（★ 按数组形状解析、★ 与生产读面的对象形状
+// ★ 矛盾 ⇒ 形状幻觉 ★）⇒ ★ 改由 `*DatabaseConfigLoader` 实现该接口
+// ★ ⇒ ★ 本门随之对齐上游实现者 ★
 //
 // ★ 为什么需要这道门（★ 本轮装配门只用了 stub ★）：
 // ★ 装配门证明的是【接线通了、指标会被写】★
@@ -48,13 +53,13 @@ func wqListerTestPool(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
-// TestDBWindowQuotaConfigLister_RealDB 真库判据：
+// TestWindowQuotaConfigLister_RealDB 真库判据：
 //
 // ★ 埋三行数据、★ 逐条断言 lister 的**过滤与跳过**行为 ★
-func TestDBWindowQuotaConfigLister_RealDB(t *testing.T) {
+func TestWindowQuotaConfigLister_RealDB(t *testing.T) {
 	pool := wqListerTestPool(t)
 	ctx := context.Background()
-	lister := NewDBWindowQuotaConfigLister(pool)
+	lister := NewDatabaseConfigLoader(pool, nil)
 
 	tenant := "tenant_wqlister_" + tenantSuffix()
 

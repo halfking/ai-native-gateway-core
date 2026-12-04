@@ -143,10 +143,20 @@ func SetupStack(pool *pgxpool.Pool, redisClient *redis.Client, l1Capacity int) (
 			return nil
 		}(),
 		PackManager: packs,
-		// ★ 2026-12-05 L341：窗口配额**配置**查询器在此真正接上
+		// ★ 2026-12-05 L343：窗口配额**配置**查询器在此真正接上
 		// （★ 原先全仓零实例化 ⇒ 指标面静默不出数 ★）。
-		// ★ pool 已在函数开头判过 nil ⇒ 这里必非 nil ★。
-		WindowConfigLister: NewDBWindowQuotaConfigLister(pool),
+		//
+		// ★ 而【实现者是谁】经历了一次修正（★ 并行车道先登 ★）：
+		// ★ ① 本车道原用 `NewDBWindowQuotaConfigLister(pool)` ⇒ ★ 而上游
+		// ★   批判式审计轮 N1 把那个类型**整体删除**了 ⇒ ★ ★ 理由＝它按
+		// ★   **数组形状**解析 window_quotas、★ 而生产读面
+		// ★   （ParseWindowQuotas／admin_api.GetWindowQuotaUsage）按**对象形状**读
+		// ★   ⇒ ★ 两套口径自相矛盾（＝形状幻觉）⇒ ★ ⇒ **上游的更正确** ★
+		// ★ ② 上游改让 `*DatabaseConfigLoader` 实现本接口（★ loader.go 有编译期
+		// ★   断言 `var _ WindowQuotaConfigLister = (*DatabaseConfigLoader)(nil)` ★）
+		// ★   ⇒ ★ ⇒ 而 loader 已在上面构造好、★ 本身就实现了该接口 ⇒ ★
+		// ★ ⇒ ⇒ **本处直接用 loader**（★ 单一真源、★ 与生产读面同口径 ★）
+		WindowConfigLister: loader,
 		Redis:              redisClient,
 	}, nil
 }
