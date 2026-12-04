@@ -24,7 +24,10 @@ export const SIMPLE_DIRECT_PATHS: readonly string[] = [
   '/dashboard',
   '/live',
   '/chat',
-  '/admin/settings',
+  // ★ 2026-12-04：旧「系统设置」菜单项已删，本条由 '/admin/settings' 换成
+  //   '/admin/system-config'（旧设置项能力搬进该页的「运行时设置」tab）。
+  //   ★ 口径数字不变（仍是 4 条顶栏直链）⇒ 露出 14 / 折叠 56 两条锁值不动。
+  '/admin/system-config',
 ]
 
 /**
