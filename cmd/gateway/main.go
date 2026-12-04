@@ -3132,6 +3132,14 @@ func main() {
 		if adminHandler != nil {
 			adminHandler.StartProxyRuntime()
 		}
+		// lite 模式：注入 SQLite loginDB 适配器（2026-12-05 SQLite 管理数据轮补丁）。
+		// adminHandler.authDB() 在 lite 下返回 nil（h.db=nil、h.loginDB=nil）⇒
+		// handleLogin 第一步就 503。修复：用适配器包装 SQLite *sql.DB 注入到
+		// loginDB 字段，使 handleLogin 通过 plugin/registry 路径能正常查库。
+		if storageRt != nil && storageRt.factory != nil && storageRt.factory.SQLiteDB() != nil && adminHandler != nil {
+			adminHandler.SetLoginDB(admin.NewSQLiteLoginDBAdapter(storageRt.factory.SQLiteDB()))
+			slog.Info("lite auth: SQLite loginDB adapter wired to adminHandler")
+		}
 		// 2026-11-29 billing 接线包第二批（handoff P0 任务 2/3）：全组件装配。
 		// Redis 共享主实例（billing:/quota: 前缀键域隔离，不占新 DB number）；
 		// Redis 未配置/不可达 ⇒ SetupStack 降级为仅 L1（Resilient 层自容错，
