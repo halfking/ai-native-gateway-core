@@ -44,5 +44,5 @@ export default {
     oldExpires: 'expires_at قبل التغيير',
     newExpires: 'expires_at بعد التغيير',
     noDiff: 'لا حقول فرق لهذه العملية',
-  }
+  },
 }

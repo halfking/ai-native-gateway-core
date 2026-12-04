@@ -44,5 +44,5 @@ export default {
     oldExpires: '變更前 expires_at',
     newExpires: '變更後 expires_at',
     noDiff: '此操作無差異欄位',
-  }
+  },
 }
