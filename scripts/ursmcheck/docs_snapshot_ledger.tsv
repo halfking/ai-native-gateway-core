@@ -326,6 +326,7 @@ docs/archive/process/handoff-collection/2026-08-16-gemini-structured-tool-result
 docs/archive/process/impl-summaries/2026-08-13-queue-scheduling-summary.md	20351d4f16ad848804c02d12832b5c61192f34e6	2026-08-17	10	0	
 docs/archive/process/incidents-collection/2026-07-20-P2-7-minimax-m3-probe-schema.md	55a6e6c059953631516edffee07756f3367c4df0	2026-08-17	2	0	
 docs/archive/process/incidents-collection/2026-07-23-live-stream-no-display.md	55a6e6c059953631516edffee07756f3367c4df0	2026-08-17	3	0	
+docs/archive/process/incidents-collection/2026-08-31-154-blue-green-deploy-recovery.md	fa1338d7543f4736817e8d4db8aa832e59e5a2e9	2026-11-25	1	0	
 docs/archive/process/incidents-collection/智谱AI超限和商汤限流问题修复方案.md	55a6e6c059953631516edffee07756f3367c4df0	2026-08-17	20	0	
 docs/archive/process/incidents/2026-07/2026-07-23-format-conversion-disabled.md	20351d4f16ad848804c02d12832b5c61192f34e6	2026-08-17	6	0	
 docs/archive/process/incidents/2026-07/INCIDENT-2026-07-09-REQUEST-LOGGING-252.md	55a6e6c059953631516edffee07756f3367c4df0	2026-08-17	1	0	
@@ -1134,6 +1135,7 @@ docs/audit/2026-11-30-双周审计-handoff.md	353c968968bf16a9469551f304f0f1a13d
 docs/audit/2026-11-30-双周审计-行号锚复合锚根治.md	1ad1af7b17d8a1e62b7726cc40e1420ae751253f	2026-11-30	14	0	
 docs/audit/2026-11-30-根目录48份存量md迁移排期与引用清单.md	4c54bac1988814959af45905c96908dad0a7dc01	2026-11-30	30	0	
 docs/audit/2026-11-30-行号锚根治形态方案与影响面清单.md	4c54bac1988814959af45905c96908dad0a7dc01	2026-11-30	34	0	
+docs/audit/2026-12-04-legacy-items-investigation.md	f5be04d66f55306021e29880f1887d2dc2ab4465	2026-12-05	5	0	
 docs/audit/245-154-chase-blockers-2026-11-28.md	353c968968bf16a9469551f304f0f1a13d1702a7	2026-11-30	1	0	
 docs/audit/CRITICAL-AUDIT-2026-10-29-identification-round.md	b9132ac91e50739e42fa15141577fa98e40afde7	2026-10-29	5	0	
 docs/audit/M0-核对报告-2026-11.md	82632bae5fd7a1f48a6db4049292ddb1d05cd35d	2026-11-11	4	0	
@@ -1303,6 +1305,7 @@ docs/audit/playbook/runs/R98-2026-10-03/agent-wpa-r37-fixes-recheck.md	9c2bc1f16
 docs/audit/playbook/runs/R98-2026-10-03/agent-wpb-traversal-fixes.md	9c2bc1f16597cbcb6baf65f945d6f4067d2d0ab5	2026-10-03	11	0	
 docs/audit/usage_ledger缺列决策简报.md	79a554366760f9536161b06b46fa82f59f360da9	2026-10-03	2	0	
 docs/audit/verify/R66-entry2-ollama-parser-incremental.md	985d23ae911e2d4aa73382abdffddd966fd24094	2026-09-25	12	0	
+docs/audit/weekly-audit-goals-2026-12-05.md	9b71f46dbb98d95e9c1a9324e93e20d5df229d63	2026-12-05	2	0	
 docs/audit/列表控件普查.md	f9fb532193612febdee05f7766dd8d7240dd1a08	2026-10-03	1	0	
 docs/audit/第七轮-T2量具自证与三处定性.md	0b7873c07d454d4280743f81c3fb6ce09c857960	2026-10-04	1	0	
 docs/audit/第三轮-动态详情页与名称排序.md	8587e167567e7cd954a6c95a661464f1c2bfdec9	2026-10-03	1	0	
