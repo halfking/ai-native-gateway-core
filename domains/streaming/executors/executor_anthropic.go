@@ -953,6 +953,13 @@ func (e *Executor) executeAnthropic(
 
 	contextLenRecovery := contextLengthRecoveryState{}
 
+	// 2026-12-04（211 Invalid signature 事故轮）：thinking-signature 自愈
+	// 状态。done 保证每请求至多剥一次（防循环）；meta 复用
+	// contextLengthRecoveryState 的 lastReason/lastStrategy 字段把自愈事件
+	// 传播到 _request_logs.compression_*（成功路径合并逻辑同款）。
+	thinkingStripRecoveryDone := false
+	thinkingStripRecovery := (*contextLengthRecoveryState)(nil)
+
 	// 2026-09-01 fix (queue/concurrency audit P1): context-length recovery
 	// success flag. When set, the next iteration should NOT consume the retry
 	// budget (attempt is decremented right after the loop increment), so the
@@ -992,6 +999,15 @@ func (e *Executor) executeAnthropic(
 			if result.CompressionReason == nil && contextLenRecovery.lastReason != "" && contextLenRecovery.lastReason != "noop" {
 				reason := contextLenRecovery.lastReason
 				strategy := contextLenRecovery.lastStrategy
+				result.CompressionReason = &reason
+				result.CompressionStrategy = &strategy
+			}
+			// 2026-12-04：thinking-signature 自愈成功时，自愈标记优先于
+			// ctxLen 恢复的 reason/strategy（一次请求两者都发生时最后生效
+			// 的是自愈臂；两条事件都发生在恢复链上，报自愈这条）。
+			if thinkingStripRecovery != nil {
+				reason := thinkingStripRecovery.lastReason
+				strategy := thinkingStripRecovery.lastStrategy
 				result.CompressionReason = &reason
 				result.CompressionStrategy = &strategy
 			}
@@ -1052,6 +1068,48 @@ func (e *Executor) executeAnthropic(
 			return e.executeOpenAI(params, cand, maxRetries, tTotal, fpLease)
 		}
 		if _, ok := tryErr.(*retryableError); !ok {
+			// 2026-12-04（211 Invalid signature 事故轮）：上游拒绝历史里的
+			// thinking signature（跨上游弹跳产物）⇒ 剥离全部 thinking 块后
+			// 重试一次。恢复语义与 context-length 同款：改写 sourceBody、
+			// 重跑 prepare、免费重试（不耗 retry 预算）、每请求至多一次。
+			// 剥离零改写其余块（text/tool_use/tool_result 原样），Anthropic
+			// 官方允许不带历史 thinking 回传；若体里没有 thinking 块可剥
+			// （DidStrip=false），自愈无从谈起，按原错误上抛。
+			if _, ok := tryErr.(*thinkingSignatureHTTPError); ok && !thinkingStripRecoveryDone {
+				thinkingStripRecoveryDone = true
+				if stripped, sr := compression.StripThinkingBlocksOnly(sourceBody); sr.DidStrip {
+					slog.Warn("anthropic upstream rejected thinking signature: stripping thinking blocks and retrying",
+						"request_id", params.RequestID,
+						"provider_id", cand.ProviderID,
+						"credential_id", cand.CredentialID,
+						"raw_model", cand.RawModel,
+						"thinking_removed", sr.ThinkingRemoved,
+						"bytes_before", sr.BytesBefore,
+						"bytes_after", sr.BytesAfter,
+					)
+					sourceBody = stripped
+					bodyBytes, err = e.prepareAnthropicRequestBody(params, cand, sourceBody)
+					if err != nil {
+						return nil, err
+					}
+					// 恢复重发是准入内的额外上游调用，补记到准入 Governor
+					//（与 ctxLen 恢复同型）。
+					meterExtraUpstreamCall(params)
+					// 免费重试：直接减 attempt 抵消 continue 的 post 自增
+					//（0-- → ++ → 0，maxRetries==0 时自愈重试仍能发出——
+					// 循环开头的 ctxLenRecoveryRetry 抵消依赖 cond 先成立，
+					// 对 maxRetries==0 不生效，见 ctxLen 臂同款隐患）。
+					attempt--
+					ctxLenRecoveryRetry = false
+					// 记录给 _request_logs.compression_*：这次成功来自 thinking
+					// 剥离自愈，账面上要能对账。
+					thinkingStripRecovery = &contextLengthRecoveryState{
+						lastReason:   "thinking_signature_strip_recovery",
+						lastStrategy: "strip_thinking_blocks_only",
+					}
+					continue
+				}
+			}
 			return nil, tryErr
 		}
 	}
@@ -1453,6 +1511,22 @@ func (e *Executor) executeAnthropicOnce(
 			e.forceUnpinFpLeaseOnFatalKind(params.R.Context(), fpLease, cand.CredentialID, errorsx.KindConcurrent)
 		}
 		if !errorsx.IsRetryable(errKind) {
+			// 2026-12-04（211 Invalid signature 事故轮）：thinking.signature 是
+			// 上游池私有的加密校验 token——同一会话先在上游 A 消费（A 池签发
+			// signature），中间轮次被弹到上游 B，回到 A 时历史混着 B 签的块 ⇒
+			// A 校验失败 400。请求侧是网关自己的路由弹跳产物，不是客户端 bug
+			// （211 生产实证：provider 36→587→36，messages.17 的 apiclaude
+			// 签名被 vapeur 拒）。返回 typed 信号，由外层循环剥离 thinking 块
+			// 自愈重试——Anthropic 官方允许不带历史 thinking 回传
+			// （StripThinkingBlocksOnly 既有语义，tool_use/tool_result 配对
+			// 完整保留）。判定必须在 client_bug 的 reqprobe/透传之前。
+			if resp.StatusCode == 400 && errorsx.InvalidThinkingSignatureInBody(body) {
+				return nil, &thinkingSignatureHTTPError{
+					status:  resp.StatusCode,
+					body:    append([]byte(nil), body...),
+					headers: resp.Header.Clone(),
+				}
+			}
 			if errorsx.IsContextLength(errKind) || shouldHeuristicCompact(resp.StatusCode, errKind, len(bodyBytes), cand.ContextWindow) {
 				return nil, &contextLengthHTTPError{
 					status:  resp.StatusCode,
