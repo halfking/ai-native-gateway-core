@@ -1,6 +1,7 @@
 package stats
 
 import (
+	"strconv"
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/hooks/observability/telemetry"
@@ -222,7 +223,7 @@ func FromTelemetryEntry(entry *telemetry.RequestLogEntry, ts time.Time) (
 	addDim("model", modelName)
 
 	addDim("tenant", tenantID)
-	addDim("provider", itoa(providerID))
+	addDim("provider", strconv.FormatInt(providerID, 10))
 
 	if status == telemetry.RequestStatusFailure {
 		errKind := unknownDim
@@ -272,28 +273,6 @@ func derefFloat(v *float64) float64 {
 		return 0
 	}
 	return *v
-}
-
-func itoa(n int64) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var buf [20]byte
-	i := len(buf)
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
 }
 
 // FromProbeTelemetryEntry builds the probe-lane minute row.

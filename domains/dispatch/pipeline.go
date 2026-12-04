@@ -2078,7 +2078,7 @@ func (p *Pipeline) tryEnqueueCred(cred CredentialRef, qr *QueuedRequest) bool {
 	if laneCap <= 0 {
 		laneCap = p.config().MaxQueueDepth
 	}
-	if !p.reserveLane(ctxOf(qr), LaneCredential, itoa(cred.CredentialID), laneCap, &qr.clusterCred) {
+	if !p.reserveLane(ctxOf(qr), LaneCredential, strconv.Itoa(cred.CredentialID), laneCap, &qr.clusterCred) {
 		metricOverflow.WithLabelValues("cred_queue_full").Inc()
 		p.observeOverflow("cred_queue_full")
 		return false
@@ -2114,7 +2114,7 @@ func (p *Pipeline) tryEnqueueCred(cred CredentialRef, qr *QueuedRequest) bool {
 		// advertising a credential/provider lane that rejected the request.
 		p.dimensionIndex.MarkNode(qr, cred, time.Now())
 		depth := cf.depth.Load()
-		metricCredQueueDepth.WithLabelValues(itoa(cred.CredentialID), cred.ConcurrencyMode).Inc()
+		metricCredQueueDepth.WithLabelValues(strconv.Itoa(cred.CredentialID), cred.ConcurrencyMode).Inc()
 		p.observeQueue(QueueObservation{Kind: QueueCredentialDepth, CredentialID: cred.CredentialID, Mode: cred.ConcurrencyMode, Depth: depth, Delta: 1, AbsoluteDepth: true})
 		// V3.3-OBS OBS-B1 (2026-08-15): node_enqueued 动作事件（S6，落入
 		// 凭据队列）。
@@ -2209,27 +2209,4 @@ func triedList(set map[string]struct{}) []string {
 		out = append(out, m)
 	}
 	return out
-}
-
-func itoa(i int) string {
-	// strconv without importing it everywhere; small helper.
-	if i == 0 {
-		return "0"
-	}
-	neg := i < 0
-	if neg {
-		i = -i
-	}
-	var buf [20]byte
-	pos := len(buf)
-	for i > 0 {
-		pos--
-		buf[pos] = byte('0' + i%10)
-		i /= 10
-	}
-	if neg {
-		pos--
-		buf[pos] = '-'
-	}
-	return string(buf[pos:])
 }
