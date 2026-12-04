@@ -17,9 +17,7 @@ export default {
     all: '(all)',
     refresh: 'Refresh',
     loading: 'Loading…',
-    newOverride: '+ New override',
-    cancel: 'Cancel',
-  },
+    newOverride: '+ New override',  },
   create: {
     title: 'New routing override',
     hintPin: 'Pin: el modelo se fuerza al principio de los candidatos, gane o pierda la puntuación.',

@@ -19,9 +19,7 @@ export default {
     all: 'Tout',
     annotatedOnly: 'Annoté',
     unannotatedOnly: 'Non annoté',
-    query: 'Rechercher',
-    reset: 'Réinitialiser',
-  },
+    query: 'Rechercher',  },
   form: {
     title: "Annoter l'échantillon",
     requestId: 'ID de requête',

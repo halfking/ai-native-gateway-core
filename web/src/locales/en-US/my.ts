@@ -17,7 +17,7 @@ export default {
   colTitle: 'Title',
   colSessionKey: 'Session Key',
   colTenant: 'Tenant',
-  colRequests: 'Requests',
+
   colTurns: 'Turns',
   colCost: 'Total Cost',
   colUpdatedAt: 'Last Updated',

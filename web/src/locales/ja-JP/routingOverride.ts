@@ -17,9 +17,7 @@ export default {
     all: '(all)',
     refresh: 'Refresh',
     loading: 'Loading…',
-    newOverride: '+ New override',
-    cancel: 'Cancel',
-  },
+    newOverride: '+ New override',  },
   create: {
     title: 'New routing override',
     hintPin: 'Pin: スコアに関わらず候補の先頭に固定します。',

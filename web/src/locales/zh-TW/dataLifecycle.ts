@@ -287,9 +287,7 @@ export default {
       model: '依模型',
       provider: '依提供商',
       intent: '按意圖',
-      shareChart: '成本佔比',
-      detailChart: '成本明細（輸入 vs 輸出）',
-      otherNote: '其他 {count} 項合計: {cost}',
+      shareChart: '成本佔比',      otherNote: '其他 {count} 項合計: {cost}',
       otherLabel: '其他',
       colModel: '模型',
       colProvider: '供應商',
@@ -302,10 +300,7 @@ export default {
       colShare: '佔比',
       colLatency: '平均延遲',
     },
-    charts: {
-      inputCost: '輸入成本',
-      outputCost: '輸出成本',
-    },
+    charts: {    },
     cache: {
       title: '快取經濟學',
       hitRate: '快取命中率',
@@ -316,9 +311,7 @@ export default {
       compressionSaved: '壓縮節省',
       compressionCount: '{n} 次壓縮',
       savingsRate: '綜合節省率',
-      totalSaved: '總節省 {cost}',
-      actualSpend: '實際支出',
-      effectiveRatio: '占無優化成本 {pct}',
+      totalSaved: '總節省 {cost}',      effectiveRatio: '占無優化成本 {pct}',
       totalRequests: '總請求數',
     },
     errors: {

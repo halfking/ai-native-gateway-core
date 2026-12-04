@@ -16,7 +16,7 @@ export default {
   colTitle: 'Titel',
   colSessionKey: 'Sitzungsschlüssel',
   colTenant: 'Mandant',
-  colRequests: 'Anfragen',
+
   colTurns: 'Runden',
   colCost: 'Gesamtkosten',
   colUpdatedAt: 'Zuletzt aktualisiert',

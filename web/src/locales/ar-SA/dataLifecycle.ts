@@ -287,9 +287,7 @@ export default {
       model: 'حسب النموذج',
       provider: 'حسب المزود',
       intent: 'حسب النية',
-      shareChart: 'حصة التكلفة',
-      detailChart: 'تفصيل التكلفة (إدخال مقابل إخراج)',
-      otherNote: 'عناصر أخرى {count}: {cost}',
+      shareChart: 'حصة التكلفة',      otherNote: 'عناصر أخرى {count}: {cost}',
       otherLabel: 'أخرى',
       colModel: 'النموذج',
       colProvider: 'المزود',
@@ -302,10 +300,7 @@ export default {
       colShare: 'الحصة',
       colLatency: 'متوسط التأخير',
     },
-    charts: {
-      inputCost: 'تكلفة الإدخال',
-      outputCost: 'تكلفة الإخراج',
-    },
+    charts: {    },
     cache: {
       title: 'اقتصاديات التخزين المؤقت',
       hitRate: 'معدل إصابة التخزين المؤقت',
@@ -316,9 +311,7 @@ export default {
       compressionSaved: 'توفير الضغط',
       compressionCount: '{n} عمليات ضغط',
       savingsRate: 'معدل التوفير الإجمالي',
-      totalSaved: 'إجمالي التوفير {cost}',
-      actualSpend: 'الإنفاق الفعلي',
-      effectiveRatio: '{pct} من التكلفة غير المحسّنة',
+      totalSaved: 'إجمالي التوفير {cost}',      effectiveRatio: '{pct} من التكلفة غير المحسّنة',
       totalRequests: 'إجمالي الطلبات',
     },
     errors: {
