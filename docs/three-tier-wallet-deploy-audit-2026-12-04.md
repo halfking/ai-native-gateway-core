@@ -19,7 +19,7 @@
 
 ## 二、幂等性修复的正确性验证（生产数据）
 
-修复内容（`maas/deduct_three_tier.go:511`）：
+修复内容（落笔时内联在 `maas/deduct_three_tier.go`；★ 2026-12-05 L342 轮订正：该检查已被上游 `d80a44cca5` 收敛进 `maas/deduct_credits.go:106#lookupChargedRequest`，下面是 12-04 的形态，现状见 §八 发现 5）：
 
 ```sql
 WHERE tenant_id = $1 AND ref_type = 'request' AND ref_id = $2
@@ -224,3 +224,95 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
 - 未在 154/245 跑 `TestDeductThreeTier`（见 §五 #5：会写共用生产库并留残留，需 owner 拍板）。
 - 未轮换 211 admin 口令（见 §五 #6：本会话输出含口令片段，建议轮换）。
 
+
+---
+
+## 八、批判式审计补记（2026-12-05，L342 轮）
+
+> 审计对象＝本档 §七（L328 轮）与 AGENTS.md L328 块的全部事实声称及其「现有方案」。
+> 方法：只读实测三台真实环境（211 直连；154/245 经 245 查共用生产库）＋ 逐行读被改代码 ＋ 仓内既有门族。
+> **零生产写**（库查询全部只读；口令不进命令行、不进输出）。
+
+### 8.1 L328 块声明逐条复核（结论：事实层全部仍成立）
+
+| 声明 | 2026-12-05 实测 | 结论 |
+|---|---|---|
+| ① 登录只认 `users.password_hash`，users 有行则不回退 env | `admin/auth.go#handleLogin` 遗留 DB 分支：查到行 ⇒ 密码不符直接 401 | ✅ 成立 |
+| ① 211 运行期 env 没有 admin 口令 | `gateway.env` 中 `LLM_GATEWAY_ADMIN_*` = 0 键；容器内同前缀仅 `LLM_GATEWAY_ADMIN_API_KEY`（非口令） | ✅ 成立 |
+| ③ 离线门 34 断言 | 当前 main 复跑 **34 通过 / 0 失败** | ✅ 读数未变 |
+| ⑤ 211 分区 `2026_11`=2 行、`2026_12`=761 行、hot=0 | 逐分区计数一致；ledger 自 12-05 00:00 起零新增 | ✅ 成立 |
+| ⑦/⑧ 211 夹具残留 106 租户 / 95 组织 / 101 用户 / 101 钱包 / 761 ledger 行 | 106 / 95 / 101 / 101（租户钱包）/ 761；另有组织钱包 95、用户钱包 88；租户总数 115 | ✅ 成立，**原样未清** |
+| ⑦ 154/245 共用库零测试残留 | `test-tenant-*` = 0；租户 9、用户 29；ledger 仅 2 行（均为 11-26） | ✅ 成立 |
+| ⑧ 建议：轮换 211 admin 口令 | `admin.updated_at` 仍为 `2026-12-04 04:37:32`，部署凭据文件 mtime 仍为 `04:37:33` | ⚠️ **约 20 小时后仍未轮换**（同步腿走零写路径，不会替人改） |
+
+### 8.2 本轮发现与修正（五项）
+
+**发现 1（真实缺陷）｜154/245 同步腿与 211 腿「对齐」只在位置与语义上成立，凭据卫生不对等。**
+§七.1 写「与 154/245 的 `[9.1/9]` 对齐」。实测 154/245 腿（`scripts/ops/sync-admin-password-from-env.sh`，自 2026-09-18 起未动）：
+
+| 维度 | 211 腿（L328） | 154/245 腿（旧） |
+|---|---|---|
+| 口令传递 | SQL 走 stdin，口令不进 argv | `psql -c "<含明文口令的 SQL>"` ⇒ 口令进 argv（目标机 `ps` 可见） |
+| 失败输出 | 先脱敏再打印 | psql 报错原样回显（可带出口令片段） |
+| 已一致时 | 只读比对 ⇒ 零写 | 每次部署无条件 UPDATE |
+| 无该行 / 用户名不唯一 | 可执行的失败原因 | 只报下游「登录 401」；多行会被静默改成同一口令 |
+
+生产实证（共用库，只读）：`admin.updated_at = 2026-12-05 00:36:31` ＝ 245 部署时刻——口令没变，旧行为仍重写了哈希。
+
+**修正**：远端主体改为单条 CTE（输出 `found|updated` 两列）单次往返；SQL 走 stdin；待打印文本一律脱敏；「不写」由数据库端保证（UPDATE 的 WHERE 带 `NOT tgt.same` 与 `n.c = 1`）；无该行 / 用户名不唯一给出点名原因并在登录门之前失败。保留既有的 8×10s 连接类重试；兼容远端 Python 3.6.8（245 实测）。
+
+**发现 2（覆盖空洞）｜154/245 腿的远端主体从未被任何门执行过。**
+`deploy_seamless_state_machine_test.sh` 的假 ssh 只执行 `bash -c "$script"`、不转发 stdin ⇒ `ssh_run "… bash -s" <<'REMOTE'` 的远端脚本被整个丢弃。
+
+**修正**：新增 `tests/sync_admin_password_from_env_test.sh`——把主体从真脚本里抠出来原样执行。桩腿（记录 argv/stdin 的桩 psql ＋ 真 HTTP 登录桩）＋ 真库腿（一次性 `postgres:15-alpine` 容器，把主体产出的同一条 SQL 真打进去）。读数 **52 通过 / 0 失败（真库腿已跑）**；变异自证 4/4 当场红：回退 `-c` argv（红 7）／无条件写（红 6，含 `updated_at` 与哈希被改）／去脱敏（红 1）／先写后拒（红 2，含同名两行被改）。
+
+**发现 3（针对 L328 自身）｜L328 新增的离线门没有任何调用方。**
+`tests/deploy_211_admin_password_sync_test.sh` 自 12-04 落地起不在任何 Make/CI 入口里 ⇒ 登记册门 `tests/gate_scripts_caller_registry_test.sh` 在 main 上一直报「只是一段脚本，不是门」（PASS=263 FAIL=3，本门占 1 条）。§七.1 的「34 断言 + 3 变异自证」只在作者当时的手跑里成立过。
+
+**修正**：两条同步腿的门一并接进 `make guards-gate-scripts` ⇒ PASS=265 FAIL=1（余 1 条 `scripts/tools/migration_sha_ledger_gen.py` 属他车道，登记不代改）。
+
+**发现 4（根因）｜`TestDeductThreeTier` 无库名守卫——§五 #5 与 211 夹具残留是同一个缺口的两面。**
+该测试只认 `TEST_DATABASE_URL`、只建不删、无 `_test` 库名守卫；而仓内口径明写「事实源统一下发的 `TEST_DATABASE_URL` 指向产品库」，同包两个较新的真库测试都自带守卫。
+
+**修正**：`setupTestThreeTierDB` 补守卫（Fatal，与同包先例一致）。一次性真库双向实证：库名 `probe` ⇒ 在任何写入之前被拒；`probe_test` ⇒ 放行。**自本轮起，「要不要在 154/245 跑它」对生产库不再成立——它会拒绝。**
+
+**发现 5（文档漂移 ＋ 未钉死的不变量）｜§二 的行锚已越界，且它描述的谓词已被上游泛化——此前被行锚门的「陈旧行先报」遮住。**
+行锚门 `TestDocsSnapshotLineGate` 先报基线里 2 行「已不再越界、必须删」就停止；删掉后露出 1 条真错：§二 引用的 `maas/deduct_three_tier.go` 第 511 行越界。成因：文档落笔时（`0fbd7ddb5`）该文件 703 行，上游 `d80a44cca5`（12-04 18:05）重写为 411 行。**不是本轮 §八 带入的**（基线 `ea1fc3810` 同有）。
+
+顺藤核下去，是比行号更要紧的一层——L328 轮那条 `AND pool IS NULL`（「只查租户层」）在现状里**不是原样搬家，而是被泛化**：
+
+| | L328 轮形态（12-04） | 现状（`d80a44cca5` 之后） |
+|---|---|---|
+| 租户层写侧 | INSERT 列清单不含 pool ⇒ `NULL` | `writeLedgerWithBalanceDetail` 打标 `subscription_quota` / `granted` / `purchased` |
+| 组织 / 用户层写侧 | `writeOrgLedger` / `writeUserLedger` 写 `org_wallet` / `user_wallet` | 同名标签，字面量传入 |
+| 重放读侧谓词 | `AND pool IS NULL` | `AND (pool IS NULL OR pool NOT IN ('org_wallet','user_wallet'))` |
+
+两侧是**配套改的**：写侧一旦打标，读侧若仍是 `pool IS NULL`，新的租户行就从重放计数里消失 ⇒ 重试请求被重复扣费。现状读侧靠**排除法**认租户行，其正确性依赖一条没有任何测试钉住的不变量：**租户池标签不得落入排除集、组织/用户层标签必须全部在排除集里**。既有测试 `TestIdempotencyQueryPoolScopeIsAligned` 只钉谓词字面量；真库重放测试在无库环境不跑。
+
+**修正**：① §二 行锚重钉到现状 `maas/deduct_credits.go:106#lookupChargedRequest`，历史 SQL 保留并标注为 12-04 形态；② `maas/idem_pool_scope_test.go` 追加 `TestIdempotencyReplayPoolExclusionMatchesRequestConsumeWrites`——用 `go/ast` 从源码里分别解析出「排除集」「全部 `CreditPool` 常量」「每个 `consume`/`request` 写入的 pool 实参」再比对（不重抄字面量；无法解析的实参形态直接判错，新增写入口绕不过）。读数 PASS；变异自证 3/3 当场红：租户常量改成 `user_wallet`（红 3）／用户层写入标签改成 `user_wallet_x`（红 1）／排除集漏掉 `user_wallet`（红 1）；前两臂只改写侧，旧钉测保持绿 ⇒ 新门的牙独立。还原后复绿。
+
+### 8.3 已查、未发现问题的项（如实登记，避免下轮重查）
+
+- **版本戳被提交进 main**（`46dcde9c3` 等）：近 30 天 main 上有 37 笔提交在更新 `version.json`，是长期并行的既有做法；仓内戳天然是「上一次发布」的值，部署引擎每次重新 bump。**非缺陷。**
+- **211 切流门 `dd_slot_matches`**：12-05 00:18 的 211 部署（seq 3408）日志实证同步腿（零写）→ 登录验证 200 → 切流 → 公网版本身份 OK，位置关系与设计一致，切流门正向路径放行；其后 seq 3409 的部署同样完成切流（在役版本已更新，未逐行取证）。⚠️ 23:47 的 seq 3406 不含该门（切流门随其后的合流才进 main）。反向拒绝路径仍只有离线门覆盖。
+- **`feat(lite)` 对共享路径的改动**：`provider` 三处兜底入口只在 PG 不可用时才问兜底；`main.go` 接线在 full 形态下 `liteCatalog` 恒为 nil 指针 ⇒ PG 形态零行为变化。
+- **maas 计费重构（L333）**：`lookupChargedRequest` 的锁键与幂等 SQL，与 `deduct_credits.go`（单层同步路径）被删除的内联块**逐字一致**（对拍 `d80a44cca5^`）。⚠️ 订正：这句只对单层路径成立——三层路径原来的 `AND pool IS NULL` 是被**泛化**而不是原样搬家，见发现 5。**生产验证仍是开放项**：共用库自今晚部署起**零计费流量**（ledger 无新增行）⇒ 被动观察无证据；本地无带 schema 的测试库 ⇒ 真库跑一遍未能执行。
+
+### 8.4 遗留项现状（截至 2026-12-05 01:3x）
+
+| 来源 | 项 | 现状 |
+|---|---|---|
+| §五 #5 | 154/245 跑 `TestDeductThreeTier` | ✅ 结构上收口：测试现在拒绝非 `_test` 库；要在真库验证请指向一次性 `*_test` 库 |
+| §五 #6 | 轮换 211 admin 口令 | ⏳ **仍未轮换**（owner）：改 `~/.llm-gateway-211.env` 后跑一次部署即可让 env 与 `users` 重新一致 |
+| L328 ⑧ | 清理 211 `test-tenant-*` 夹具 | ⏳ 原样未清（owner）：106 租户 / 95 组织 / 101 用户 / 95 组织钱包 / 101 租户钱包 / 88 用户钱包 / 761 ledger 行 |
+| 交接清单 | stash@{0} 丢弃、8 语种 `systemCategory` 死键 | ✅ 已由 L331 轮执行（清单已过时） |
+| L333 §六 | 三层 pool 标注生产核对 | ⏳ 待真实计费流量（见 8.3） |
+| 本轮 | 库连接串仍作 psql 首参（库凭据在 argv） | 登记待办：部署脚本系统性形态，需统一改 libpq 连接口径 |
+| 本轮 | 211 引擎 `dd_pg_super_auth` 的 `docker exec -e PGPASSWORD=` 进 argv | 登记待办：与既有 `pg_probe_container` 同款，涉及两处真机验证过的函数 |
+| 本轮 | `balance_precheck_test.go` 的 `setupTestDB` 同样无库名守卫（有自清理） | 登记待裁 |
+| 本轮 | 登记册门余 1 红：`scripts/tools/migration_sha_ledger_gen.py` 无调用方 | 属他车道，登记不代改 |
+| 本轮 | 审计档 §二 行锚越界 ＋ 重放排除集不变量无测试钉住 | ✅ 已修（发现 5）：行锚重钉 ＋ 源码级不变量门（变异 3/3） |
+
+### 8.5 本轮操作失误（如实登记）
+
+- 一条查看 `.env.local` 键名的命令脱敏正则失效，把本地回环测试库（`127.0.0.1` 上低权限账号）的 DSN 整行打进了会话输出。风险低（本机回环、测试凭据），但属操作失误；后续命令不再回显。

@@ -584,6 +584,20 @@ guards-gate-scripts: ## 门脚本接线门（快门 + 登记册门，防新增�
 	#   ★★ 洁癖问题，★ 是「我这一步在 CI 上到底会不会被跑到」的前置条件 ★★。
 	#   ★ 该门自身：★ 纯 bash＋python3、★ 零外部依赖、★ 实测 34 项检查 / 2.2s。
 	@bash tests/deploy_dual_active_test.sh
+	# ★ 2026-12-05 L341 审计轮补接线（两条 admin 口令同步腿的离线契约门）：
+	#   · tests/deploy_211_admin_password_sync_test.sh —— 211 引擎 dd_sync_admin_password
+	#     的门（L328 轮 12-04 新增，但从未接进任何调用方 ⇒ 登记册门自那时起在 main 上
+	#     报「只是一段脚本，不是门」）。
+	#   · tests/sync_admin_password_from_env_test.sh —— 154/245 腿远端 python 主体的门
+	#     （该主体此前零覆盖：状态机门的假 ssh 不转发 stdin ⇒ 远端脚本被整个丢弃）。
+	#     桩腿必跑；真库腿需 docker + postgres:15-alpine，缺件时明确 SKIP、不伪装成通过。
+	#   ★ 两条都只打离线桩，不碰任何主机。
+	@bash tests/deploy_211_admin_password_sync_test.sh
+	@if command -v python3 >/dev/null 2>&1; then \
+		bash tests/sync_admin_password_from_env_test.sh; \
+	else \
+		echo "⚠️ 跳过 sync_admin_password_from_env_test.sh：本机无 python3（★ 不因缺解释器让整门红）"; \
+	fi
 	@bash tests/gate_scripts_caller_registry_test.sh
 	@bash tests/anthropic_reasoning_trace_contract_test.sh
 	@bash tests/rate_limit_body_attribution_contract_test.sh
