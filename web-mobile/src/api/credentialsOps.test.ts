@@ -87,16 +87,8 @@ describe('unwrapDecisions', () => {
 //   **一个都没有 API 层测试** —— 其中 reset-state 连 UI 入口都没有。
 //
 // 后端逐条对应：
-//   admin/routing_reset.go:52-153 `handleResetCredentialState`      reset-state（**superAdmin**）
-//   admin/routing_reset.go:56-60        405 method not allowed
-//   admin/routing_reset.go:62-65        400 id path param must be a positive integer
-//   admin/routing_reset.go:69-72        400 reason is required for audit trail
-//   admin/routing_reset.go:91-94        ★ actor 回退是 r.RemoteAddr（裸 IP）
-//   admin/routing_reset.go:124-129      trigger_probe 的 submitter 守卫
-//   admin/routing_reset.go:146-153      ★ 真实响应只有 6 个键
 //   admin/handler.go:1517-1520          `readJSON`：body 为 nil 时返回 nil
 //   admin/diagnostics_credential.go:227 force-recover（无请求体，只有 query id）
-//   admin/credential_state_handlers.go:30-51  submit probe（202 异步）
 //   admin/credential_monitor.go:1838-1858 `handleModelHistory`     reason 为空串 ⇒ 400
 // ══════════════════════════════════════════════════════════════════════
 
@@ -126,7 +118,6 @@ function wire<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T
 }
 
-/** ★★ 逐字照抄 `admin/routing_reset.go:146-153` 的 map 字面量。 */
 function resetOk(over: Record<string, unknown> = {}): ResetStateResult {
   return wire({
     message: 'credential state reset',
@@ -147,7 +138,6 @@ function resetOk(over: Record<string, unknown> = {}): ResetStateResult {
 }
 
 /**
- * ★★★ 这支的形状**逐字**取自 `routing_reset.go:110-119`：DB 效果已落地，
  * 但请求以 5xx 结束、审计照记。⇒ 客户端收到的是错误信封，**状态却已经改了**。
  *
  * details 用 `ResetStateDetails` 标注 ⇒ 夹具里打错键名会直接编译失败，

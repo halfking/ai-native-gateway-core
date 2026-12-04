@@ -74,7 +74,6 @@ import { req, type RequestOptions } from './client'
  *     ⇒ ★★★ **而桌面的查询参数类型写的是 `number`**（`turns.ts:164`）、
  *       `TurnsFilterBar.vue:155` 把**字符串**直接绑成下拉值 ⇒ **桌面的类型是错的**
  *       （只因为 `String(params.status_code)` 才没出事）。
- *     ⇒ ⇒ 列表端点侧按原样比较 `ft.status_code = $N`（`turns_sessions.go:439-442`），
  *       字符串参数能被 Postgres 推断成整数，所以「原样回传」是安全的。
  *
  * (8) ★★★★ **`status_codes` 是唯一没有 `!= ''` 过滤的维度**
@@ -282,7 +281,6 @@ export function turnsFilterOptionIsTruncated(values: readonly string[]): boolean
  * ⇒ ★★ `status_codes` 的元素来自 `t.status_code::text`，而列是 `integer`
  *   ⇒ 元素形如 `"200"`；**桌面却把参数类型写成 `number`**（`turns.ts:164`）。
  * ⇒ ⇒ 这是**客户端侧的显式转换，不是后端契约**：
- *   列表端点按原样比较（`turns_sessions.go:439-442`），传字符串也能被 Postgres 推断成整数，
  *   但让类型显式收敛比「依赖推断」可靠。
  * ⇒ ★ 返回 `null` 表示**这个选项值不是合法状态码**，调用方应当忽略它而不是传 `NaN`。
  * ⇒ ★★★ **只认十进制整数字面量**（`/^-?\d+$/`），先 `trim` 再判。

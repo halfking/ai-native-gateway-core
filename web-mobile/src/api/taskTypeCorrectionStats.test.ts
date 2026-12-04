@@ -91,7 +91,6 @@ const STAT_TOTAL_4 = { task_type: 'coding', total: 4, agrees: 2, corrected: 2, c
 const STAT_TOTAL_5 = { task_type: 'coding', total: 5, agrees: 3, corrected: 2, correction_rate: 2 / 5 }
 /**
  * ★★ **唯一一份刻意压在阈值上的夹具**：`3 / 10 === 0.3` 与字面量 `0.3` 是同一个 double
- * ⇒ `>= 0.3` 成立、`> 0.3` 不成立 ⇒ 这是 `suggest.go:69` 那个 `>=` 的**唯一**区分格。
  * ★ 与「样本不要撞常量」不冲突：那条防的是**无意**撞上（两种实现恰好同解、白绿），
  *   这里要的是**有意**压在边界上 —— 没有它，`>=` 改成 `>` 完全测不出来。
  */

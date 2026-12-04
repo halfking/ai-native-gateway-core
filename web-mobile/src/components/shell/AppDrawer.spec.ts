@@ -301,7 +301,6 @@ describe('navItemsFor', () => {
       //   的 h.superAdmin 挂载）。注意形参名 `adminWrap` 是假名 ——
       //   权限得读到调用处实际传的那个值。
       'auto-route',
-      // ★ 2026-10-07 第四十九轮：凭据×模型实时状态（admin/credential_state_handlers.go:175
       //   `wrap := h.superAdmin`）—— 这一条**要** super_admin，与前几批 admin 档页面相反。
       'credential-model-state',
       // ★ 2026-11-25 菜单 PC 对齐轮：错误处理手册（PC 端 11-21 落地）。
@@ -388,7 +387,6 @@ describe('navItemsFor', () => {
       //   ★★★★ **权限档第四类**：前三席的超管限制各有各的理由
       //   （后端不一致 / 载荷含别人的数据 / 全局平台事实），
       //   本席的理由是**服务端中间件本身就是那道门**
-      //   （`main_jwt_middleware.go:65-73` 逐字 `if role != "super_admin" { 403 }`），
       //   所以它**同样没有**租户维度，却**不是**第三类那三种理由中的任何一种。
       // ★★ 2026-10-14 第一百二十四批：存储与日志配置
       //   （`admin/handler.go:1129` / `:1135`，两行都 `h.superAdmin`）

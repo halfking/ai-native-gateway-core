@@ -6,7 +6,6 @@
 // explain**（admin 档，tenant_admin 也能用），不是桌面的候选重排/策略编辑
 // （那些是 superAdmin + 乐观并发版本号，写操作留在桌面）。
 //
-// 后端 admin/routing.go:273-275 特意**始终返回全部候选**并带上不可用原因，
 // 所以这里能把被阻塞的候选也显示出来 —— 那正是「路由检查」最有用的部分。
 import { computed, ref } from 'vue'
 import { useHyperPage } from '@/hyper'
@@ -47,7 +46,6 @@ const loading = ref(false)
 const error = ref<string | null>(null)
 const result = ref<RoutingResolveResponse | null>(null)
 
-/** 只有输入非空才允许查询 —— 后端 model 缺失直接 400（admin/routing.go:272-275）。 */
 const canQuery = computed(() => model.value.trim().length > 0 && !loading.value)
 
 async function run(): Promise<void> {
@@ -71,7 +69,6 @@ function describeError(err: unknown): string {
   return err instanceof Error ? err.message : t('common.error')
 }
 
-/** 「无变体」时后端返回空 candidates 的合法对象（admin/routing.go:288-296）——不是错误。 */
 const noCandidates = computed(() => result.value !== null && result.value.candidates.length === 0)
 
 // ── 全量可路由性总览（GET /api/routing/overview，admin 档）─────────────────
@@ -106,7 +103,6 @@ const overviewBlockedRows = computed(() => overviewRows.value.filter((r) => !r.r
 
 // ── 模型路由树（GET /api/routing/model-tree，admin 档）─────────────────
 //
-// ★★★ 这个端点**按调用者角色返回两种形状**（后端 admin/routing.go:2261
 // `hideCredentialDetails := IsTenantAdmin(r)`），所以渲染必须分流：
 //   · tenant_admin 拿到 readonly:true 的**裁剪树**：variant 级只有
 //     `available`（**全部**凭据都可用）与 `credential_count`，**没有 credentials**；

@@ -735,7 +735,6 @@ export const enUS = {
     failures: '{n} failed',
     avgLatency: 'avg {ms}ms',
     empty: 'No requests in this window',
-    /** The backend silently narrows the window (admin/logs.go:1336-1341) — say so, don't let the user assume full data. */
     windowCapped: 'This tenant can query at most {h} hours; older data needs the desktop console.',
     range1h: '1h',
     range6h: '6h',
@@ -1649,7 +1648,6 @@ export const enUS = {
     count: '{r} models x {c} tasks',
     empty: 'No aggregatable routing records in the selected window',
     errForbidden: 'Only super admins can view the routing matrix',
-    // analytics.go:36 synthetic key: requests that named a model explicitly
     //   and the gateway did not classify a task for them.
     specified: 'Specified model',
     unknownTask: 'Unclassified',
@@ -4508,7 +4506,6 @@ sctx: {
     legLabel: 'Queue leg',
     leg: { pending: 'Pending', in_flight: 'In flight', completed: 'Completed' },
     limit: 'Page size',
-    // ★★ count is the page length, not a total (len(tasks), admin/probe_dashboard.go:1879)
     pageCount: '{n} on this page',
     pageFull: '★ This page is full ({n} = the per-page cap); there may be more pages. count is only the page length, not a total.',
     pageComplete: 'This page is not full, so the page length is all of them.',

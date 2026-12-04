@@ -19,7 +19,6 @@
 //   2. `scoring-weights` 的默认值在查询失败、解析失败、缺键三种情况下产出同一份，
 //      响应里**没有任何标记** ⇒ 必须把 `note` 披露给用户，否则会被当成线上真值。
 //   3. `featured_models === []` 时「没配精选模型」与「查不出来」同形。
-//   ★ `standardized_name` 恒等于 `name`（`routing.go:4081-4082`）⇒ 只渲染一个。
 
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useHyperPage } from '@/hyper'

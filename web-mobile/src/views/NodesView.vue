@@ -318,7 +318,6 @@ const confirmOp = ref<PendingOp>(null)
 /**
  * reason 必填：后端 admin/credential_monitor.go:1838-1858 `handleModelHistory` 对空串直接 400。
  *
- * ★ `resetState` 也在内 —— 它的 reason 是**审计留痕**（routing_reset.go:69-72 `reason`
  * `reason is required for audit trail`），不填就 400。
  */
 const reasonText = ref('')
@@ -335,7 +334,6 @@ const needReason = computed(
  *
  * ★★ 为什么 UI 不能对它的结果打包票：后端回的是
  *   `probe_triggered = req.TriggerProbe && h.probeSubmitter != nil`
- * （routing_reset.go:151）—— 提交器没接线时**静默**降级成 false，
  * 而客户端不知道后端接没接 ⇒ 请求了却拿到 false 时**无法区分**「没生效」
  * 与「压根没请求」。这个二义在下面 `resetProbeNote` 里如实呈现，不吞掉。
  */
@@ -391,7 +389,6 @@ const confirmMeta = computed(() => {
     case 'recover':
       return { title: t('nodes.confirmRecoverTitle'), body: t('nodes.confirmRecoverBody', { name: detailName.value }), label: t('nodes.forceRecover'), danger: true }
     case 'resetState':
-      // ★ 后端 admin/routing_reset.go:69-72 `reason` 要求 reason 是**审计留痕**，不是备注；
       //   且 :110-119 存在「DB 已改但请求以 5xx 结束」这一支 ⇒ 危险档。
       return { title: t('nodes.confirmResetStateTitle'), body: t('nodes.confirmResetStateBody', { name: detailName.value }), label: t('nodes.resetState'), danger: true }
     default:
@@ -417,7 +414,6 @@ async function runConfirmedOp(): Promise<void> {
       await clearManualDisabled(cred.id, effectiveReason(op))
       opOk.value = t('nodes.opEnabled')
     } else if (op === 'probe') {
-      // ⚠️ 后端 202 异步（admin/credential_state_handlers.go:30-51），返回的是
       // 「已提交」而不是探测结果。文案不能说成「探测通过」。
       await submitCredentialProbe(cred.id)
       opOk.value = t('nodes.opProbeSubmitted')
@@ -425,7 +421,6 @@ async function runConfirmedOp(): Promise<void> {
       await forceRecoverCredential(cred.id)
       opOk.value = t('nodes.opRecovered')
     } else if (op === 'resetState') {
-      // ★ rawModel 留空 = **整凭据**复位（routing_reset.go:37-39）：
       //   覆盖该凭据的所有绑定模型。移动端不暴露「只复位某个模型」这个口子 ——
       //   单模型复位会让「这个节点还是不通」的原因更难查。
       //
@@ -461,7 +456,6 @@ async function runConfirmedOp(): Promise<void> {
     }
   } catch (err) {
     // ★★★★★★ reset-state 失败**不能**一律说「操作失败」：
-    //   admin/routing_reset.go:110-119 存在「DB 效果已落地但请求以 5xx 结束」这一支，
     //   而那一支走 writeInternalErr ⇒ 响应里**没有** db_committed/audit_outcome，
     //   客户端拿到的报文与「完全没动」逐字节相同 ⇒ 只能对二义档说「去核实」。
     //   4xx 则都发生在 applyForceEnable 之前（:56-89），可以确定地报「未执行」。
@@ -803,7 +797,7 @@ function describeError(err: unknown): string {
     </label>
 
     <!-- ★ trigger_probe：后端 req.TriggerProbe。勾了只是「请求一次探测」，
-         不是保证触发 —— 提交器没接线时后端静默降级成 false（routing_reset.go:125）。
+         不是保证触发 —— 提交器没接线时后端静默降级成 false（）。
          所以这里**不写**任何承诺性文案，只描述请求本身。 -->
     <label v-if="confirmOp === 'resetState'" class="nodes__probe-toggle">
       <input v-model="resetTriggerProbe" type="checkbox" class="nodes__probe-checkbox" />
