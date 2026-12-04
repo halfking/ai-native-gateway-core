@@ -24,11 +24,7 @@ export default {
     lastLogin: 'Last Login',
     actions: 'Actions',
   },
-  action: {    detail: 'التفاصيل',
-    disable: 'تعطيل',
-    enable: 'تمكين',
-
-    resetPassword: 'Reset Password',
+  action: {    detail: 'التفاصيل',    resetPassword: 'Reset Password',
     changeRole: 'تغيير الدور',
     fullProfile: 'المعلومات الكاملة',
     delete: 'Delete',

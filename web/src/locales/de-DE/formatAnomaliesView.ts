@@ -110,9 +110,7 @@ export default {
           autoRecovered: 'Automatisch behoben',
           total: 'Gesamt',
       },
-      filter: {
-          day: 'Datum',
-          dayRange: 'Zeitraum',
+      filter: {          dayRange: 'Zeitraum',
           trigger: 'Typ',
           triggerPlaceholder: 'Typ wählen…',
       },
@@ -132,9 +130,7 @@ export default {
           resolveSelected: 'Auswahl lösen',
           resolveFiltered: 'Alle ungelösten lösen',
       },
-      table: {
-          day: 'Datum',
-          trigger: 'Typ',
+      table: {          trigger: 'Typ',
           param: 'Parameter / Vorschlag',
           status: 'Status',
           occurrences: 'Anzahl',

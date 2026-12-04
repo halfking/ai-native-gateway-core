@@ -287,9 +287,7 @@ export default {
       model: 'モデル別',
       provider: 'プロバイダ別',
       intent: 'インテント別',
-      shareChart: 'コスト比率',
-      detailChart: 'コスト内訳（入力 vs 出力）',
-      otherNote: 'その他 {count} 件合計: {cost}',
+      shareChart: 'コスト比率',      otherNote: 'その他 {count} 件合計: {cost}',
       otherLabel: 'その他',
       colModel: 'モデル',
       colProvider: 'プロバイダ',
@@ -302,10 +300,7 @@ export default {
       colShare: '比率',
       colLatency: '平均レイテンシ',
     },
-    charts: {
-      inputCost: '入力コスト',
-      outputCost: '出力コスト',
-    },
+    charts: {    },
     cache: {
       title: 'キャッシュ経済',
       hitRate: 'キャッシュヒット率',
@@ -316,9 +311,7 @@ export default {
       compressionSaved: '圧縮節約',
       compressionCount: '{n} 回圧縮',
       savingsRate: '総合節約率',
-      totalSaved: '総節約 {cost}',
-      actualSpend: '実支出',
-      effectiveRatio: '未最適化コストの {pct}',
+      totalSaved: '総節約 {cost}',      effectiveRatio: '未最適化コストの {pct}',
       totalRequests: '総リクエスト数',
     },
     errors: {

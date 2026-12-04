@@ -19,9 +19,7 @@ export default {
     all: 'すべて',
     annotatedOnly: 'アノテーション済み',
     unannotatedOnly: '未アノテーション',
-    query: '検索',
-    reset: 'リセット',
-  },
+    query: '検索',  },
   form: {
     title: 'サンプルにアノテーション',
     requestId: 'リクエストID',

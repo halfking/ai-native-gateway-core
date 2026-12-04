@@ -110,9 +110,7 @@ export default {
           autoRecovered: 'Auto-recuperados',
           total: 'Total',
       },
-      filter: {
-          day: 'Fecha',
-          dayRange: 'Rango de fechas',
+      filter: {          dayRange: 'Rango de fechas',
           trigger: 'Tipo',
           triggerPlaceholder: 'Seleccionar tipo…',
       },
@@ -132,9 +130,7 @@ export default {
           resolveSelected: 'Resolver selección',
           resolveFiltered: 'Resolver todos los pendientes',
       },
-      table: {
-          day: 'Fecha',
-          trigger: 'Tipo',
+      table: {          trigger: 'Tipo',
           param: 'Parámetro / sugerencia',
           status: 'Estado',
           occurrences: 'Veces',

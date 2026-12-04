@@ -19,9 +19,7 @@ export default {
     all: 'Alle',
     annotatedOnly: 'Annotiert',
     unannotatedOnly: 'Nicht annotiert',
-    query: 'Abfragen',
-    reset: 'Zurücksetzen',
-  },
+    query: 'Abfragen',  },
   form: {
     title: 'Sample annotieren',
     requestId: 'Anfrage-ID',

@@ -24,11 +24,7 @@ export default {
     lastLogin: 'Last Login',
     actions: 'Actions',
   },
-  action: {    detail: 'Detalles',
-    disable: 'Deshabilitar',
-    enable: 'Habilitar',
-
-    resetPassword: 'Reset Password',
+  action: {    detail: 'Detalles',    resetPassword: 'Reset Password',
     changeRole: 'Cambiar rol',
     fullProfile: 'Información completa',
     delete: 'Delete',

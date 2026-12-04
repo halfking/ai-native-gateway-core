@@ -80,9 +80,7 @@ export default {
       model: '按模型',
       provider: '按提供商',
       intent: '按意图',
-      shareChart: '成本占比',
-      detailChart: '成本明细（输入 vs 输出）',
-      otherNote: '其他 {count} 项合计: {cost}',
+      shareChart: '成本占比',      otherNote: '其他 {count} 项合计: {cost}',
       otherLabel: '其他',
       colModel: '模型',
       colProvider: '提供商',
@@ -95,10 +93,7 @@ export default {
       colShare: '占比',
       colLatency: '平均延迟',
     },
-    charts: {
-      inputCost: '输入成本',
-      outputCost: '输出成本',
-    },
+    charts: {    },
     cache: {
       title: '缓存经济学',
       hitRate: '缓存命中率',
@@ -109,9 +104,7 @@ export default {
       compressionSaved: '压缩节省',
       compressionCount: '{n} 次压缩',
       savingsRate: '综合节省率',
-      totalSaved: '总节省 {cost}',
-      actualSpend: '实际支出',
-      effectiveRatio: '占无优化成本 {pct}',
+      totalSaved: '总节省 {cost}',      effectiveRatio: '占无优化成本 {pct}',
       totalRequests: '总请求数',
     },
     errors: {

@@ -110,9 +110,7 @@ export default {
           autoRecovered: 'Auto-récupérés',
           total: 'Total',
       },
-      filter: {
-          day: 'Date',
-          dayRange: 'Période',
+      filter: {          dayRange: 'Période',
           trigger: 'Type',
           triggerPlaceholder: 'Choisir un type…',
       },
@@ -132,9 +130,7 @@ export default {
           resolveSelected: 'Résoudre la sélection',
           resolveFiltered: 'Résoudre tout non résolu',
       },
-      table: {
-          day: 'Date',
-          trigger: 'Type',
+      table: {          trigger: 'Type',
           param: 'Paramètre / suggestion',
           status: 'Statut',
           occurrences: 'Occurrences',

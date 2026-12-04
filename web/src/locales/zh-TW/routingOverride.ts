@@ -17,9 +17,7 @@ export default {
     all: '(all)',
     refresh: 'Refresh',
     loading: 'Loading…',
-    newOverride: '+ New override',
-    cancel: 'Cancel',
-  },
+    newOverride: '+ New override',  },
   create: {
     title: 'New routing override',
     hintPin: '釘選：模型一律排到候選最前（不看分數）。',

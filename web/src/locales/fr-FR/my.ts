@@ -16,7 +16,7 @@ export default {
   colTitle: 'Titre',
   colSessionKey: 'Clé de session',
   colTenant: 'Locataire',
-  colRequests: 'Requêtes',
+
   colTurns: 'Tours',
   colCost: 'Coût total',
   colUpdatedAt: 'Dernière mise à jour',
