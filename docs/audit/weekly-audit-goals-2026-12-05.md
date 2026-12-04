@@ -396,7 +396,8 @@ $ grep -cE '\.go:[0-9]' docs/archive/process/incidents-collection/2026-08-31-154
 | L12 | **crm 保全分支的 `internal/csagent/session` 红** | 见 L11；保全分支本身 `go build` rc=0、`internal/architecture` 测试 ok 0.651s | 合入 main 前须先修 L11，否则治理测试与旧分支会互相掩盖 |
 | L13 | **`llm-gateway-go-cursor` 与 `llm-gateway-go` 是同一上游仓的两个本地 clone** | `origin` 同指 `codeup.aliyun.com:kaixuan/official-deploy/llm-gateway-go.git`；`docs/` 下大量文档逐字节相同（md5 已验）。⇒ 并行会话在两处改同一文件会产生「改了一处另一处没改」的错位 | 决定保留其一为开发主副本，另一份只做只读对照；或把 cursor 侧改为独立仓并分叉远端。**本轮不合并、不删**（两处均有活跃会话） |
 | L14 | **`llm-gateway-go/docs/` 根下 27 份 `12小时内修订审计-*.md` 未落位到 `docs/audit-archives/`** | 其中 3 份 2026-12 的已进台账登记（第 70–71 行）但本体仍在 `docs/` 根 ⇒ 登记口径与归档位置不一致 | 随 `docs/audit-master-index.md` 的 2026-12 索引一并整理；**本轮不搬移**（属并行会话维护面） |
-| L15 | **docs 快照门（ursmcheck）在我改动前即红** | 3 个红点：① 并行会话 `f5be04d66` 带进 main 的 `2026-12-04-legacy-items-investigation.md` 未登记；② 并行会话 `2d08a2709` 用 `git grep` 误判符号链接文档「0 处引用」而删行；③ 本轮台账文档自身未登记 | 本轮已修（§六之二 6.1）：补登 3 行 + 删 2 行已修好的基线行。**教训**：判定「文档含引用」须与门禁同款读取方式 |
+| L15 | **docs 快照门（ursmcheck）在我改动前即红** | 3 个红点：① 并行会话 `f5be04d66` 带进 main 的 `2026-12-04-legacy-items-investigation.md` 未登记；② 并行会话 `2d08a2709` 用 `git grep` 误判符号链接文档「0 处引用」而删行；③ 本轮台账文档自身未登记 | 本轮已修（§六之二 6.1）：补登 3 行 + 删 2 行已修好的基线行 + 合并后去重 3 行并重钉 sha ⇒ `DocsSnap` 复绿 ok 44.696s。**教训**：判定「文档含引用」须与门禁同款读取方式 |
+| L16 | **全门族在机器高负载下未能跑完** | 本轮 `load average 64.6 → 169.3`（20 个 `go test` 并发 + 26 个 postgres 容器），`go test ./scripts/ursmcheck/ -count=1` 于 **601s 触发 10m 超时被 kill**（panic dump 来自超时而非断言失败） | ★ **超时项已单独定位：断言是绿的** —— `TestPipefailScanScopeIgnoresTrackedNoise` 单独用 `-timeout 900s` 跑 → **ok 61.092s**（它遍历整棵工作树读每个文件首行判 shebang，负载敏感）。⇒ **不把「没跑完」写成「通过」**：全门族完整结论待负载回落后重跑 |
 
 ---
 
