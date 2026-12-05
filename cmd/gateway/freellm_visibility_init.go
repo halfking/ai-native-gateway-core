@@ -1,6 +1,6 @@
 // Package main — freellm_visibility_init.go
 //
-// FreeLLM 兄弟服务可达性启动期可见性输出（2026-12-05 L357 轮）。
+// FreeLLM 兄弟服务可达性启动期可见性输出（2026-12-05 L357 轮；★ 2026-12-06 L361 轮订正 ★）。
 //
 // # 为什么需要这个文件
 //
@@ -22,60 +22,77 @@
 //
 // ★ 运维重启后**立刻看到**配置是否生效、落点是否对 ⇒ 派生错了当场可见。
 //
-// # 契约
+// # ★★ L361 轮订正（★ 一条真缺陷 ★★）
 //
-// ★ ① 本文件**只输出、不改行为**（读配置 + 写日志，零副作用）；
-// ★ ② 输出逻辑与 `admin/site_domain.go#siblingServiceURL` **逐字同构**
+// ★ L357 轮的本文件**自己手写了一套解析**（★ 直接读 env、★ 直接拼 URL ★），
+// ★ 而请求期真正走的是 `admin/site_domain.go#siblingServiceURL`（★ 带形态校验 ★）
+// ★ ⇒ ⇒ **两套解析** ⇒ ⇒ 六种形态实测**全部分歧**（★ 详见台账 L361 块 ★）：
 //
-//	（优先级 / 回落逻辑 / 判空逻辑完全一致）⇒ 输出的落点**就是**请求时用的那个；
+//	★ 显式 env 写成 `javascript:alert(1)` ⇒ 启动日志照抄打印、★ 而请求期视为未配置
+//	★ 显式 env 带 query ⇒ 启动日志原样打印、★ 而请求期丢弃 query
+//	★ 站点域大写 / 带端口 / 粘了 scheme ⇒ 启动日志原样打印、★ 而请求期已归一化
 //
-// ★ ③ 在 `main()` 里、**路由注册之前**调用（配置一加载完就输出）。
+// ★ ⇒ ⇒ **启动日志说的落点 ≠ 请求会去的落点** ⇒ ⇒ 这废掉了这轮改造的目的
+// ★ ⇒ ⇒ **运维看到日志以为改对了、★ 实际请求去的是别处** ⇒ ⇒ **比没有日志更坏**
+//
+// ★★ 修法（★ 同构由构造保证 ★★）：
+//
+//	★ 落点解析**收敛到 admin 包的一个函数**（★ `admin.SiblingLandingForStartup` ★）
+//	★ ⇒ 请求期（★ `siblingServiceURL` ★）与启动期（★ 本文件 ★）**共用同一份实现**
+//	★ ⇒ ⇒ **不再有两套解析可比对** ⇒ ⇒ 同构是【构造性质】而非【人工纪律】★
 package main
 
 import (
 	"log/slog"
-	"os"
-	"strings"
+
+	"github.com/kaixuan/llm-gateway-go/admin"
 )
 
 // logFreeLLMLanding 在启动时输出 FreeLLM 兄弟服务的有效落点地址（显式 / 派生来源）。
 //
-// ★ 为什么不直接调 admin.SiblingServiceURL：
+// ★★★ 与请求期的关系（★ L361 轮的核心 ★★★）
 //
-//	① 它需要 *http.Request（请求 Host 是第三级回落源）⇒ 启动期没有请求；
-//	② 本文件只关心**前两级**（显式 env / 站点域派生）⇒ 不需要请求上下文。
+//	★ 本函数**不自己解析** ★⇒ ★ 它调用 `admin.SiblingLandingForStartup`
+//	★ ⇒ 而那个函数**就是**请求期 `admin#siblingServiceURL` 的实现体
+//	★ ⇒ ⇒ **启动日志打印的落点 ＝ 请求真正会去的落点** ★
 //
-// ★ 两级优先级（与 admin/site_domain.go#siblingServiceURL 前两级逐字同构）：
+//	★ 两级优先级（与请求期逐字同构、★ 由同一实现保证 ★）：
 //
 //	① FREELLMAPI_PUBLIC_URL（显式覆盖，运维说了算）；
 //	② LLM_GATEWAY_SITE_DOMAIN（声明的站点域 + "freellm" 子域）；
 //	③ **没有第三级**（请求 Host 不参与启动期输出）⇒ 两级都空 ⇒ WARN。
 func logFreeLLMLanding() {
 	const (
-		envKey     = "FREELLMAPI_PUBLIC_URL"
-		siteKey    = "LLM_GATEWAY_SITE_DOMAIN"
-		hostLabel  = "freellm"
-		appName    = "freellm"
-		notConfigW = "not configured (neither FREELLMAPI_PUBLIC_URL nor LLM_GATEWAY_SITE_DOMAIN is set) — the FreeLLM entry will fail closed"
+		appName = "freellm"
 	)
 
-	// ① 显式 env 最高优先级（运维说了算）。
-	if explicit, ok := os.LookupEnv(envKey); ok {
-		trimmed := strings.TrimSpace(explicit)
-		if trimmed != "" {
-			slog.Info(appName+" landing", "url", trimmed, "source", "explicit "+envKey)
+	// ★ 落点解析的唯一真源在 admin 包（★ 与请求期共用 ★）。
+	landing := admin.SiblingLandingForStartup(admin.EnvFreellmPublicURL, appName)
+
+	switch landing.Source {
+	case admin.LandingSourceExplicit:
+		slog.Info(appName+" landing", "url", landing.URL, "source", "explicit "+landing.EnvName)
+
+	case admin.LandingSourceDerived:
+		slog.Info(appName+" landing", "url", landing.URL,
+			"source", "derived from "+admin.EnvSiteDomain+"="+landing.SiteDomain)
+
+	case admin.LandingSourceUnset:
+		// ★★ L361 轮新增的一层可见性 ★★：
+		//
+		// ★ 当**显式声明存在但形态非法**时（★ 如 `javascript:alert(1)` ★），
+		// ★ 请求期会把它当【未配置】⇒ ⇒ 但运维看到的若只是「没配置」⇒
+		// ★ 他会以为「我没写」⇒ ⇒ 实际是他**写了、但写错了** ⇒ ⇒ 找不到病根。
+		//
+		// ★ 而显式声明**存在**却没被采纳时（★ landing.EnvName != "" ★）
+		// ★ —— ★ 那正是「声明非法」的情形（★ 因为合法的显式声明一定被采纳 ★）
+		// ⇒ ⇒ 这里必须**单独说**：★ 「你的声明非法、已按未配置处理」★
+		if landing.InvalidExplicitEnv {
+			slog.Warn(appName + " landing: " + landing.EnvName + " is set but its value is not a valid http(s) URL " +
+				"— treated as NOT configured (the FreeLLM entry will fail closed)")
 			return
 		}
+		slog.Warn(appName + " landing: not configured (neither " + admin.EnvFreellmPublicURL +
+			" nor " + admin.EnvSiteDomain + " is set) — the FreeLLM entry will fail closed")
 	}
-
-	// ② 站点域派生（换部署域不必改前端，也不必改每个服务的 env）。
-	siteDomain := strings.TrimSpace(os.Getenv(siteKey))
-	if siteDomain != "" {
-		derived := "https://" + hostLabel + "." + siteDomain
-		slog.Info(appName+" landing", "url", derived, "source", "derived from "+siteKey+"="+siteDomain)
-		return
-	}
-
-	// ③ 两级都空 ⇒ WARN（免登会失败，运维必须看到）。
-	slog.Warn(appName + " landing: " + notConfigW)
 }
