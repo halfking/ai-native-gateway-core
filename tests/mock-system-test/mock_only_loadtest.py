@@ -56,11 +56,56 @@ VENDOR_IDS = {95001: "alpha", 95002: "beta", 95003: "gamma", 95004: "delta"}
 MODELS = ["mock-model-fast", "mock-model-long", "mock-model-stream"]
 REPORT_DIR = Path(os.environ.get("MOCK_REPORT_DIR", "reports"))
 
+# ★★★ 量具侧端点清单（★ 单一真源、★ 契约门 `tests/mock_only_endpoint_contract_test.py` 读它 ★）★★★
+# ★ 为什么要有这张表：★ 上一轮实测发现脚本调的
+# ★ `POST /api/providers/{pid}/credentials/{cid}/recover` **在产品里不存在**
+# ★ （★ 凭据级子路径只有 reset-availability／reset-quota／reset-fp-slots／release-fp-slot／
+# ★ fp-slot-stats／default-probe-model／pick-default-probe-model ★）
+# ★ ⇒ ★ 终版报告里那 4 条 404 就是它、★ **那条腿实为空操作** ★
+# ★ ⇒ ★ 而【为什么没当场发现】★ ＝ **没人拿产品自己的路由表去对拍量具调了什么**
+# ★ ⇒ ★ 本表把「量具调哪些端点」收到一处、★ 并由契约门逐条与产品路由对拍
+# ★ ⇒ ★ ⇒ **同一类缺陷不能再悄悄溜进来** ★
+# ★ 形态：★ name → (method, path-template) ★；★ 占位符 {pid}／{cid} 由调用处填 ★
+ADMIN_ENDPOINTS: dict[str, tuple[str, str]] = {
+    "auth_token": ("POST", "/api/auth/token"),
+    "auth_change_password": ("PUT", "/api/auth/change-password"),
+    "provider_credentials": ("GET", "/api/providers/{pid}/credentials"),
+    "credential_reset_availability": ("POST", "/api/providers/{pid}/credentials/{cid}/reset-availability"),
+    "provider_probe_state_reset": ("POST", "/api/providers/{pid}/node-probe-state/reset"),
+    "provider_batch_recover": ("POST", "/api/providers/{pid}/batch-recover"),
+}
+
+
+def endpoint(name: str, **subs: int) -> tuple[str, str]:
+    """取清单里的 (method, url)：★ 占位符按调用处给的 id 填 ★。
+
+    ★ 调用点**只许经这里取端点** ★ ⇒ ★ 契约门才能保证
+    ★ 「量具调了什么」与「产品有什么」逐条对得上 ★
+    """
+    method, template = ADMIN_ENDPOINTS[name]
+    for key, value in subs.items():
+        template = template.replace("{" + key + "}", str(value))
+    return method, f"{GATEWAY}{template}"
+
 VENDOR_RE = re.compile(r"\[mock-vendor-(\w+) reply\]")
 ID_RE = re.compile(r"chatcmpl-mock-vendor-(\w+)-")
 
 SCENARIOS: list[dict] = []
 _print_lock = threading.Lock()
+
+
+# ★ 2026-12-05（L353 轮）★：★ 迁移失败台账的**读取路径**修正 ★
+# ★ 事实：★ 台账由 PG 容器内的 init 写在 `/tmp/mock-only-migration-failures.txt`
+# ★ （★ `tests/mock-system-test/mock-only-init.sh` ★）⇒ ★ 而压测脚本跑在
+# ★ **clients 容器**里、★ 读的是**自己进程的** `/tmp/...` ⇒ ★ 文件不在那儿
+# ★ ⇒ ★ 报告恒 0、★ 而实测 22 条 ★
+# ★ 修法：★ 改读**起栈脚本已经落盘的那份**（★ `reports/migration-failures.txt` ★
+# ★ —— ★ clients 容器把 `./reports` 以 rw 挂到 `/workspace/reports` ★
+# ★ ⇒ ★ 容器内外同一相对路径 ★）★ 且 ★ **「没读到」与「读到 0 条」必须分开记** ★
+# ★ ★ 而【诚实边界】★★：★ 该文件由起栈脚本在**起栈阶段**写、★ 而 init 只在
+# ★ **全新卷**上跑一次 ⇒ ★ ⇒ **第二次起栈（沿用旧卷）时它不存在或为空** ⇒
+# ★ ⇒ 报告里必须写「未采集」而不是「0 条」 ★★★
+MIGRATION_LEDGER_FILE = Path(__file__).resolve().parent / "reports" / "migration-failures.txt"
 
 
 def log(msg: str) -> None:
@@ -304,7 +349,8 @@ def admin_login() -> str | None:
     global ADMIN_PASSWORD
     for pw in (ADMIN_PASSWORD, ADMIN_PASSWORD + "!"):
         try:
-            _, body = http_json("POST", f"{GATEWAY}/api/auth/token",
+            method, url = endpoint("auth_token")
+            _, body = http_json(method, url,
                                 {"username": ADMIN_USER, "password": pw})
             token = body.get("access_token") or body.get("token")
             if token:
@@ -326,8 +372,8 @@ def admin_ensure_password_not_required(token: str) -> str:
     可用 token。改密失败（非该门）时原 token 原样返回。"""
     auth = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
     try:
-        status, _ = http_json("POST", f"{GATEWAY}/api/providers/95001/node-probe-state/reset",
-                              {}, auth, timeout=5.0)
+        method, url = endpoint("provider_probe_state_reset", pid=95001)
+        status, _ = http_json(method, url, {}, auth, timeout=5.0)
         if status == 200:
             return token  # 无改密门，直接可用
     except urllib.error.HTTPError as exc:
@@ -345,14 +391,16 @@ def admin_ensure_password_not_required(token: str) -> str:
     # 走产品自己的改密端点，再重登
     new_pw = ADMIN_PASSWORD + "!"
     try:
-        http_json("PUT", f"{GATEWAY}/api/auth/change-password",
+        method, url = endpoint("auth_change_password")
+        http_json(method, url,
                   {"old_password": ADMIN_PASSWORD, "new_password": new_pw},
                   {"Authorization": f"Bearer {token}"}, timeout=5.0)
     except Exception as exc:  # noqa: BLE001
         log(f"  admin change-password failed: {exc}")
         return token
     try:
-        _, body = http_json("POST", f"{GATEWAY}/api/auth/token",
+        method, url = endpoint("auth_token")
+        _, body = http_json(method, url,
                             {"username": ADMIN_USER, "password": new_pw})
         new_token = body.get("access_token") or body.get("token")
         if new_token:
@@ -364,39 +412,105 @@ def admin_ensure_password_not_required(token: str) -> str:
 
 
 def admin_recover_all(token: str | None) -> dict:
-    """Clear gateway-side cooldowns through the product's own admin API."""
-    out = {"providers_reset": 0, "availability_reset": 0, "errors": []}
+    """Clear gateway-side cooldowns through the product's own admin API.
+
+    ★ 2026-12-05（L353 轮）★：★ 上一轮这条腿调的是
+    ★ `POST /api/providers/{pid}/credentials/{cid}/recover` —— ★ **那端点产品里不存在**
+    ★ （★ 凭据级子路径只有 reset-availability／reset-quota／reset-fp-slots／release-fp-slot／
+    ★ fp-slot-stats／default-probe-model／pick-default-probe-model ★）
+    ★ ⇒ 终版报告里那 4 条 404 就是它、★ **那条腿实为空操作** ★
+    ★ ⇒ 现在改调**产品真实存在**的两个端点：★
+    ★   ① `POST /api/providers/{pid}/credentials/{cid}/reset-availability`
+    ★      （★ 逐条凭据、★ 无条件置 availability_state='ready' ＋ 清冷却字段 ★）
+    ★   ② `POST /api/providers/{pid}/batch-recover`
+    ★      （★ 逐供应商、★ 把 cooling/unreachable 的凭据批量回 ready ＋
+    ★        复原 auto_* 原因的 offer ＋ 失效 candidate 缓存 ★）
+    ★ ⇒ 而且**必须记下产品回报的条数**（★ recovered_credentials／recovered_offers ★）
+    ★ ⇒ 「端点通了但一行没动」要能被看见、★ **不能与「端点不存在」混为一谈** ★
+    """
+    out = {
+        "providers_reset": 0,
+        "availability_reset": 0,
+        "batch_recover_calls": 0,
+        "recovered_credentials": 0,
+        "recovered_offers": 0,
+        "noop_batches": 0,
+        "errors": [],
+    }
     if not token:
         out["errors"].append("no_admin_token")
         return out
     auth = {"Authorization": f"Bearer {token}"}
     for pid in VENDOR_IDS:
         try:
-            http_json("POST", f"{GATEWAY}/api/providers/{pid}/node-probe-state/reset", {}, auth)
+            method, url = endpoint("provider_probe_state_reset", pid=pid)
+            http_json(method, url, {}, auth)
             out["providers_reset"] += 1
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             out["errors"].append(f"probe-reset-{pid}: {exc}")
         try:
-            _, creds = http_json("GET", f"{GATEWAY}/api/providers/{pid}/credentials", None, auth)
+            method, url = endpoint("provider_credentials", pid=pid)
+            _, creds = http_json(method, url, None, auth)
             cred_list = creds if isinstance(creds, list) else creds.get("credentials", creds.get("data", []))
             for cred in cred_list or []:
                 cid = cred.get("id")
                 if not cid:
                     continue
-                for path in ("reset-availability", "recover"):
-                    try:
-                        http_json("POST", f"{GATEWAY}/api/providers/{pid}/credentials/{cid}/{path}", {}, auth)
-                        out["availability_reset"] += 1
-                    except Exception as exc:
-                        out["errors"].append(f"{path}-{cid}: {exc}")
-        except Exception as exc:
+                try:
+                    method, url = endpoint("credential_reset_availability", pid=pid, cid=cid)
+                    http_json(method, url, {}, auth)
+                    out["availability_reset"] += 1
+                except Exception as exc:  # noqa: BLE001
+                    out["errors"].append(f"reset-availability-{pid}-{cid}: {exc}")
+        except Exception as exc:  # noqa: BLE001
             out["errors"].append(f"creds-{pid}: {exc}")
+        try:
+            method, url = endpoint("provider_batch_recover", pid=pid)
+            _, body = http_json(method, url, {}, auth)
+            out["batch_recover_calls"] += 1
+            rec_creds = int(body.get("recovered_credentials", 0) or 0)
+            rec_offers = int(body.get("recovered_offers", 0) or 0)
+            out["recovered_credentials"] += rec_creds
+            out["recovered_offers"] += rec_offers
+            if rec_creds == 0 and rec_offers == 0:
+                # ★ 端点存在但一行没动 ⇒ ★ **记下来**（★ 别与「端点不存在」混同 ★）
+                out["noop_batches"] += 1
+        except Exception as exc:  # noqa: BLE001
+            out["errors"].append(f"batch-recover-{pid}: {exc}")
     return out
+
+def recovery_attribution(rec: dict, first_ok: float | None) -> str:
+    """★ 判「这次恢复该归给谁」★（★ 2026-12-05 L353 轮 ★）。
+
+    ★ 判据（★ 两段证据合看 ★）：
+    ★   ① 管理端端点**自己回报**动了多少行（★ recovered_credentials＋recovered_offers ★）
+    ★   —— ★ 为 0 ⇒ **端点通了但一行没动** ⇒ 恢复**不是**它做的 ★
+    ★   ② 首次成功用时 —— ★ 冷却计时器／探针自己恢复通常要几十秒 ★
+    ★ ⇒ ★ 两者合起来才能说清归因；★ **旧口径（只看「腿绿了」）根本分辨不出** ★
+    """
+    touched = int(rec.get("recovered_credentials", 0) or 0) + int(rec.get("recovered_offers", 0) or 0)
+    if touched > 0:
+        return f"admin_endpoint_touched_rows({touched})"
+    if first_ok is None:
+        return "not_recovered"
+    if first_ok <= 15:
+        return "fast_but_admin_endpoint_touched_nothing(=探针或计时器做的、★ 但走得太快、★ 归因存疑 ★)"
+    return "not_attributed_to_admin(=网关自己的探针／冷却计时器做的 ★)"
 
 
 def wait_recovery(min_streak: int = 15, min_vendors: int = 2,
-                  max_wait: float = 90.0) -> tuple[bool, set[str]]:
-    """Poll until min_streak consecutive successes span min_vendors vendors."""
+                  max_wait: float = 90.0) -> tuple[bool, set[str], float | None]:
+    """Poll until min_streak consecutive successes span min_vendors vendors.
+
+    ★ 2026-12-05（L353 轮）★：★ 追加返回「**首次成功用时（秒）**」★
+    ★ ⇒ ★ 因为「恢复到底是谁做的」在旧口径下**无法分辨**：★
+    ★   ① 网关自己的探针／冷却计时器会自己恢复；★
+    ★   ② 管理端恢复通道也会恢复 ⇒ ★ ⇒ **两者都能让这条腿变绿** ★
+    ★ ⇒ ★ 现在把首次成功用时记下来 ⇒ ★ 配合端点回报的
+    ★ recovered_credentials／recovered_offers ⇒ ★ 才有资格谈归因 ★
+    """
+    t0 = time.monotonic()
+    first_ok_at: float | None = None
     deadline = time.monotonic() + max_wait
     streak = 0
     vendors: set[str] = set()
@@ -405,15 +519,17 @@ def wait_recovery(min_streak: int = 15, min_vendors: int = 2,
                         messages=[{"role": "user", "content": f"recovery-poll-{time.time_ns()}"}],
                         max_tokens=16, timeout=20)
         if rec["ok"] and rec["vendor"]:
+            if first_ok_at is None:
+                first_ok_at = time.monotonic() - t0
             streak += 1
             vendors.add(rec["vendor"])
             if streak >= min_streak and len(vendors) >= min_vendors:
-                return True, vendors
+                return True, vendors, first_ok_at
         else:
             streak = 0
             vendors = set()
         time.sleep(1.0)
-    return False, vendors
+    return False, vendors, first_ok_at
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -516,9 +632,11 @@ def burst(total: int, concurrency: int, **kwargs) -> list[dict]:
 def reset_clean(token: str | None) -> dict:
     set_all_mocks("healthy")
     rec = admin_recover_all(token)
-    ok, vendors = wait_recovery(min_streak=10, min_vendors=2, max_wait=60)
+    ok, vendors, first_ok = wait_recovery(min_streak=10, min_vendors=2, max_wait=60)
     rec["e2e_recovered"] = ok
     rec["vendors_seen"] = sorted(vendors)
+    rec["recovery_first_ok_s"] = round(first_ok, 1) if first_ok is not None else None
+    rec["recovery_attribution"] = recovery_attribution(rec, first_ok)
     return rec
 
 
@@ -644,7 +762,9 @@ def scenario_s07_recovery(quick: bool) -> None:
           messages=[{"role": "user", "content": "s7-pre"}], max_tokens=16)
     set_mock("alpha", "healthy")
     rec = admin_recover_all(token)
-    ok, vendors = wait_recovery(min_streak=20, min_vendors=3, max_wait=120)
+    ok, vendors, first_ok = wait_recovery(min_streak=20, min_vendors=3, max_wait=120)
+    rec["recovery_first_ok_s"] = round(first_ok, 1) if first_ok is not None else None
+    rec["recovery_attribution"] = recovery_attribution(rec, first_ok)
     total, conc = (50, 10) if quick else (100, 10)
     recs = burst(total, conc, model="mock-model-fast",
                  messages=[{"role": "user", "content": "s7-post"}], max_tokens=32)
@@ -978,13 +1098,22 @@ def write_report(env_info: dict, migration_ledger: str = "") -> Path:
         md.append(f"| {r['scenario']} | {'✅ 通过' if r['passed'] else '❌ 失败'} |")
     md.append(f"| **合计** | **{total_pass}/{len(SCENARIOS)} 通过** |")
     md.append("")
-    if migration_ledger:
-        md.append("## PG 初始化迁移失败台账（非致命，如实记录）")
-        md.append("")
-        md.append("```text")
-        md.append(migration_ledger.strip() or "(无)")
-        md.append("```")
-        md.append("")
+    md.append("## PG 初始化迁移失败台账（非致命，如实记录）")
+    md.append("")
+    md.append(f"- **台账来源**: `{env_info.get('migration_ledger_source', '(未记录)')}`")
+    md.append(f"- **是否采集到**: {'是' if env_info.get('migration_ledger_present') else '否 ⇒ **未采集**（★ 与「采集到 0 条」是两回事 ★）'}")
+    md.append(f"- **台账文件 mtime**: `{env_info.get('migration_ledger_mtime') or '(无)'}`")
+    count = env_info.get("migration_failures")
+    md.append(f"- **失败迁移条数**: {count if count is not None else '**未采集**（★ 无法判定 ★）'}")
+    md.append("")
+    md.append("```text")
+    md.append(
+        (migration_ledger.strip() or "(采集到：0 条)")
+        if env_info.get("migration_ledger_present")
+        else "(未采集：台账文件不在 ⇒ 报告无法判定迁移失败条数)"
+    )
+    md.append("```")
+    md.append("")
     for r in SCENARIOS:
         md.append(f"## {r['scenario']}")
         md.append("")
@@ -1037,12 +1166,24 @@ def main() -> int:
     log(f"  preflight ok: {json.dumps(info, ensure_ascii=False)}")
 
     ledger = ""
-    ledger_path = Path("/tmp/mock-only-migration-failures.txt")
-    if ledger_path.exists():
-        ledger = ledger_path.read_text(errors="replace")
-    env_info["migration_failures"] = len([l for l in ledger.splitlines() if l.startswith("=== ")])
-    if ledger:
+    ledger_present = MIGRATION_LEDGER_FILE.exists()
+    if ledger_present:
+        ledger = MIGRATION_LEDGER_FILE.read_text(errors="replace")
+    env_info["migration_ledger_source"] = str(MIGRATION_LEDGER_FILE)
+    env_info["migration_ledger_present"] = ledger_present
+    env_info["migration_ledger_mtime"] = (
+        datetime.fromtimestamp(MIGRATION_LEDGER_FILE.stat().st_mtime, timezone.utc).isoformat()
+        if ledger_present else None
+    )
+    # ★ 「未采集」与「采集到 0 条」必须分开 ★ ⇒ ★ 否则报告读者无从分辨 ★
+    env_info["migration_failures"] = (
+        len([l for l in ledger.splitlines() if l.startswith("=== ")]) if ledger_present else None
+    )
+    if ledger_present:
         log(f"  migration failure ledger: {env_info['migration_failures']} entries (recorded in report)")
+    else:
+        log(f"  migration failure ledger: NOT COLLECTED ({MIGRATION_LEDGER_FILE} absent) "
+            f"⇒ 报告写「未采集」而不是「0 条」")
 
     for sid in selected:
         SCENARIO_IMPL[sid](args.quick)
