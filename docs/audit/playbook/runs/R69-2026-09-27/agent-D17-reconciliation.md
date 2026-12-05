@@ -15,7 +15,7 @@
 | 5 | ⚠️P3 | bc68bd1b0 计数对账偏差：消息与 baseline 注释均称"53 条 WARN"，diff 实加 52 条目行（57 插入 = 52 条目 + 4 注释 + 1 空行）。是否第 53 条与既有基线重复需实跑 scanner 裁决 | bc68bd1b0 diff scripts/scan-secrets.baseline；HEAD 基线 164 条目 | 主代理实跑 strict 扫描核实；minor |
 | 6 | ⚠️P3 | ff5b10052 消息↔diff 软差异（092ab1b61 同类）：消息声称"G-1 gofmt 三文件落地"，diff 仅 1 个审计文档；本仓任何分支自 09-21 后无这三文件的提交记录，HEAD 态 gofmt-clean。修复发生在库外在制工作树，文档自身有 pathspec 限定说明，无实际债务残留 | ff5b10052 stat；git log --all -- autoroute/helpers.go 最末=774a3d138 | 记录在案，不计新违规 |
 | 7 | P3 | autoroute 三代 scoring 并存：scoring.go（v1，index.go:244,295 + recommend_v2.go:239 在调）、scoring_v2.go（主链）、scoring_simplified.go（flag 臂，默认 false）。迁移中态，退役条件无标注 | autoroute/scoring.go:177；scoring_v2.go:52；scoring_simplified.go:203；feature_flags.go:136 | 函数头补消费方/退役条件标注 |
-| 8 | P3 | gofmt 债务在增长：全仓 294 文件不合规（R37 时 272，10 天 +22）。O-6 executors 现存 8 文件（与 0420 doc 记载"9 文件"差 1，无法归因） | gofmt -l . 实测；docs/12小时内修订审计-20260927-0420.md:80 | 独立 chore(gofmt) 批量提交，按包机械批 |
+| 8 | P3 | gofmt 债务在增长：全仓 294 文件不合规（R37 时 272，10 天 +22）。O-6 executors 现存 8 文件（与 0420 doc 记载"9 文件"差 1，无法归因） | gofmt -l . 实测；docs/audit-archives/2026-12/12小时内修订审计-20260927-0420.md:80 | 独立 chore(gofmt) 批量提交，按包机械批 |
 | 9 | P3 | 生成物漂移（O-3 复认）：VERSION/version.json/web/public/version.json = 17316e48（build 2265），落后 HEAD 42 提交；menu-config.json exported_at 停留 09-25 | VERSION、version.json、web/public/version.json、web/public/menu-config.json | 归属 chore(version) 收口 |
 | 10 | P3 | gofmt 遮蔽面之外的零调用导出抽检未见新死代码：executor_ollama.go 新增导出符号引用数最低 3；executor_dispatch 抽检 9 符号全部有引用 | domains/streaming/executors/ | 健康 |
 
