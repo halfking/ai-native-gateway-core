@@ -2,6 +2,13 @@
 // 位置：installer/cmd/llm-gw-installer/main.go
 // 功能：在启动新容器前，检测并停止已运行的旧容器
 // 这实现了用户需求："安装同时对旧的应用进行移除"
+//
+// 本文件是文档性质的代码孤本（真身在 installer/cmd/llm-gw-installer/main.go，
+// 其依赖的 logInfo/logWarn/logStep/dockerutil 均定义在 installer 包内）。
+// docs/ 是文档目录，孤本不应参与 Go 编译 —— 与同目录
+// deployment-integration-example.go 的 //go:build ignore 同款口径。
+//go:build ignore
+// +build ignore
 
 package main
 
