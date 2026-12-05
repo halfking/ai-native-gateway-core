@@ -1313,7 +1313,7 @@ docs/audit/playbook/runs/R98-2026-10-03/agent-wpa-r37-fixes-recheck.md	9c2bc1f16
 docs/audit/playbook/runs/R98-2026-10-03/agent-wpb-traversal-fixes.md	9c2bc1f16597cbcb6baf65f945d6f4067d2d0ab5	2026-10-03	11	0	
 docs/audit/usage_ledger缺列决策简报.md	79a554366760f9536161b06b46fa82f59f360da9	2026-10-03	2	0	
 docs/audit/verify/R66-entry2-ollama-parser-incremental.md	985d23ae911e2d4aa73382abdffddd966fd24094	2026-09-25	12	0	
-docs/audit/weekly-audit-goals-2026-12-05.md	60072568114264393bb65fed3748eb5753f6a84d	2026-12-06	15	0	
+docs/audit/weekly-audit-goals-2026-12-05.md	eeb833c8ed064c289031d115f9fea5865598693a	2026-12-06	15	0	
 docs/audit/列表控件普查.md	f9fb532193612febdee05f7766dd8d7240dd1a08	2026-10-03	1	0	
 docs/audit/第七轮-T2量具自证与三处定性.md	0b7873c07d454d4280743f81c3fb6ce09c857960	2026-10-04	1	0	
 docs/audit/第三轮-动态详情页与名称排序.md	8587e167567e7cd954a6c95a661464f1c2bfdec9	2026-10-03	1	0	
@@ -1821,7 +1821,7 @@ docs/全面审计v3/2026-11-22/子审计-C-errorplaybook-meta.md	ebe22a9d9481b7c
 docs/全面审计v3/2026-11-22/子审计-D-frontend-contract-ui.md	ebe22a9d9481b7caa94e0f270f94c149b469ae31	2026-11-22	26	0	
 docs/全面审计v3/2026-11-28/01-48h修正面审计执行报告.md	5fc295e596cd88121aa8390a5f58c3b200755211	2026-11-28	3	0	
 docs/全面审计v3/2026-11-29/01-48h修正面审计执行报告-晚轮.md	e669d0fb02147013ae6f6f741f47a426650ee09a	2026-11-29	7	0	
-docs/全面审计v3/README.md	60072568114264393bb65fed3748eb5753f6a84d	2026-12-06	657	0	
+docs/全面审计v3/README.md	d18b74b872bdd7b0c7ff25c36c95d8a05696488e	2026-12-06	657	0	
 docs/全面测试/history/T1-2026-09-23-round.md	5d3bf72bead53c3c6a3f68eeb0c6cdcf3ba0026d	2026-09-24	4	0	
 docs/历史零值cost回填迁移方案-2026-12-01.md	7127241d94bcb256396a60a4b468e44b0ea228b9	2026-12-01	6	0	
 docs/审计/P0-B_被动指纹断链修复_2026-11-10.md	796d9884cfc53d00ffe5a6b7e53f87687e5992e2	2026-11-11	9	0	
