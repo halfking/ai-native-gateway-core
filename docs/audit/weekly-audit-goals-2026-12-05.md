@@ -386,9 +386,9 @@ $ grep -cE '\.go:[0-9]' docs/archive/process/incidents-collection/2026-08-31-154
 | # | 遗留项 | 阻塞原因 | 建议 |
 |---|---|---|---|
 | L1 | **crm enterprise 链 4 条**（dependencies→embedding→review-gate→rpa-receipts） | ① Dockerfile 供应链裁决（镜像源/digest/工具链/`npm ci` vs `npm install`/是否废弃部署脚本注入 `shared/kx-design`）；② `web/vendor/kx-design` 359 个私有资产入库的授权确认（分支自述「does not assert license or distribution approval」）；③ `migrations/022` 改既有表 CHECK、`023` 做一次性数据隔离，需发布流程；④ Casdoor 须先开通 `crm_actor_type=human`，否则 `human_principal_required` 会拒绝所有操作员发送 | 先合链（2 文件冲突）→ 再让治理分支基于新 main 重放；或先合治理并接受 4×22 冲突 |
-| L2 | **crm main 上的实存缺陷**：`internal/csagent/worker.go:881` 写 `status='pending_review'`，但 `crm_cs_drafts` 的 CHECK 只允许 `pending/approved/rejected/sent/expired` ⇒ 审批 UPDATE（`WHERE status='pending_review'`）**永远匹配不到** | 需先查线上 `pg_get_constraintdef` 确认实况（生产库可能被带外 ALTER 过） | 查库确认后决定是否走 L1 的 022 迁移 |
-| L3 | **quotation finite / aicms startup** | 合并后现役报价 / 知识库 API 全部降级为 501 `unsupported_contract`（`database.py` 550→10 行等） | 用户已定案：**仅登记不合并**；若要落地应作旁路服务/新仓 |
-| L4 | **doc-tools routine-integrity** | Casdoor 身份（无 `org_id`）与 scope 身份（`subject/org_id`）占同一中间件插槽，缺「Casdoor org → scope org_id → project grant」映射与置备规则；映射错误会让全部现役 Casdoor 用户 403 | 已在 doc-tools 仓落 `docs/branch-audit-2026-12-05.md`（含阻塞原因、实测读数、接线顺序与验收清单） |
+| L2 | **crm main 上的实存缺陷**：`internal/csagent/worker.go` 写 `status='pending_review'`，但 `crm_cs_drafts` 的 CHECK 只允许 `pending/approved/rejected/sent/expired` ⇒ 审批 UPDATE（`WHERE status='pending_review'`）**永远匹配不到** | ⚠️ **本轮复核：代码侧已修，但生产库实况仍未证**。① 代码侧：`internal/csagent/draft_approval.go`（`8474cf6`，本轮前一轮）已把审批 UPDATE 改成 `d.status IN ($5,$6)`（同时接受 `pending` 与 `pending_review`），写侧改用常量 `draftPendingReviewStatus` ⇒ **代码侧不存在「永远匹配不到」**。② 约束侧：`migrations/022_crm_cs_draft_pending_review.sql` + `scripts/008_crm_cs_drafts.sql` + `deploy/sql/01-schema.sql` 三处均已含 `pending_review`（`27df552`，本会话作者）。③ **但 `migrations/` 目录无任何 runner 引用**（全仓 `grep migrations/` 只命中 `local-setup.sh` 里两个**别仓**的 memora 迁移）⇒ **022 是惰性文件，生产 schema 实际由 `deploy/sql/01-schema.sql` 决定**。④ 而该 dump 文件最后**由生产库重生成于 2026-06-25**（`3ddbfdf`），`pending_review` 是**本会话手工编辑**进去的（`27df552`）⇒ **它不能作为生产约束的证据**。⑤ **本轮未能直连生产库取证**：`pg17:5432` / `172.16.2.210:5432` / `115.29.212.252:5432` / `14.103.112.184:11043` 四条路径均 TCP 可连但 psql 报 `server closed the connection unexpectedly`；245 上 `psql` 存在但 `crm_user` 口令不被接受（凭据在 184 的 k8s Secret `crm-go-secrets`，而 184 的 SSH 25022 从本机与 211/245/252 跳板全部超时） | **下一步只有一条路**：拿到 184 k8s Secret 里的 `CRM_GO_DATABASE_URL`，执行 `SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid='public.crm_cs_drafts'::regclass AND conname='crm_cs_drafts_status_check';`。**若生产仍是旧约束 ⇒ 现役审批路径确实是坏的**，且须把 022 接入真实发布流程（否则新约束永远到不了生产） |
+| L3 | **quotation finite / aicms startup** | 合并后现役报价 / 知识库 API 全部降级为 501 `unsupported_contract`（`database.py` 550→10 行等） | ✅ **用户已定案：仅登记不合并**。★ **本轮已把「影响面」量化并落成 owner 可读文档**（原先只有一句「全部 501」）：`ai-quotation-system/docs/branch-downtime-blast-radius-2026-12-05.md` ＋ `aicms/docs/branch-downtime-blast-radius-2026-12-05.md`。实测结论：quotation **40 个端点里 33 个 501**、7 个换实现；**容器起不来**（无 `QUOTATION_JWT_*` 时 `import app.main` 即 `ValueError: explicit pinned identity configuration required` —— 实跑，非推断）；配齐后**未带凭据的调用方拿到的是 401 而不是 501**（`IdentityBoundary` 先于 catch-all）。aicms 端点数量不变（9），但 `GET /knowledge/search` 是**硬 501 桩**、并新增 `IdentityMiddleware` ＋ 启动期建表不再容错。⇒ **风险不对称**：不合的代价只是分支继续失活（已在远端保全），合错的代价是现役全线不可用 |
+| L4 | **doc-tools routine-integrity** | Casdoor 身份（无 `org_id`）与 scope 身份（`subject/org_id`）占同一中间件插槽，缺「Casdoor org → scope org_id → project grant」映射与置备规则；映射错误会让全部现役 Casdoor 用户 403 | ⚠️ **本轮复核：映射的「身份来源」已可从代码判定，但「置备规则」仍缺产品决策**。① **关键发现（订正上轮口径）**：main 的 Casdoor 令牌**本来就带组织**——`backend/casdoor_auth.py` 的 `verify_casdoor_claims` **强制要求** `owner` 声明且 `payload["owner"] != org` 即拒绝；而 `org` 传的就是 `CASDOOR_ORG_NAME` ⇒ **组织名在令牌里是必需且已校验的**。main 只是**在构造身份 dict 时把 `owner` 丢掉了**（`_verify_casdoor_jwt` 只取 `sub/name/displayName/email/isAdmin`）。⇒ 「Casdoor 没有 org」的说法**只对「main 没把它放进 identity dict」成立**，不对「令牌里没有」成立。② 但**分支的令牌契约与 Casdoor 不是同一张**：`backend/scope_auth.py:verify_bearer` 要求 `options={"require":["exp","iat","iss","aud","sub","org_id"]}` ＋ `actor_type=='human'` ＋ `DOC_TOOLS_JWT_*` 四项钉死配置 ⇒ **Casdoor 令牌（`owner` 制）不能直接喂给它**，缺 `org_id`/`iat`/`actor_type` 声明。③ 故「接线」的真问题不是「org 从哪来」，而是 **① 谁签发 `DOC_TOOLS_JWT_*` 令牌（带 `org_id`/`actor_type`）② `doc_tools_principals`/`projects`/`grants` 的置备规则（谁、什么时候、按什么口径写入）**——**这两条是产品/运维决策，本轮无法从代码推出**。④ 已在 doc-tools 仓落 `docs/branch-audit-2026-12-05.md`（含阻塞原因、实测读数、接线顺序与验收清单） |
 | L5 | **acc `ACC_AUTO_APPROVE_ENABLED` 默认开** | 与 W004 fail-closed 语义冲突（配置层默认旁路） | 确认生产实际取值 |
 | L6 | **crm-browser-agent 未纳入 git**（15 个 untracked、无 origin） | 归属未定 | 决定是否纳入版本管理 |
 | L7 | **各仓脏工作区**（8 仓，多属并行会话在途） | 并行会话未收尾 | 本轮不碰；下一轮按会话收尾情况逐项处置 |
@@ -397,11 +397,47 @@ $ grep -cE '\.go:[0-9]' docs/archive/process/incidents-collection/2026-08-31-154
 | L10 | **dockertest PG 容器泄漏** | crm-go 的 `internal/testutil/pg.go` 无 `TestMain` 回收 ⇒ 每跑一次 `go test` 漏 1 个 postgres 容器 + 匿名卷。并行会话的未提交改动（`pg.go` 加锁 + `pg_testmain_test.go` 的 TestMain）已定位根因并正在修 | 本轮实测残留：**18 个 postgres:15-alpine 容器在跑 / 3.19GB 卷**（并行会话记录的峰值为 175 容器 / 13.6GB）。该修复属并行会话在途改动，本轮未纳入提交；建议其合入后复测残留量 |
 | L11 | **crm-go `internal/csagent/session` 包测试隔离缺陷** | 包级共享连接池被先关 ⇒ 多个用例报 `closed pool`；单跑某用例 PASS、全包跑必 FAIL。**在未含本轮改动的 main 上同样 FAIL** ⇒ 既有问题，非保全改动引入 | 随 L10 的 TestMain 机制一并修复（连接池不能在 t.Cleanup 里关） |
 | L12 | **crm 保全分支的 `internal/csagent/session` 红** | 见 L11；保全分支本身 `go build` rc=0、`internal/architecture` 测试 ok 0.651s | 合入 main 前须先修 L11，否则治理测试与旧分支会互相掩盖 |
-| L13 | **`llm-gateway-go-cursor` 与 `llm-gateway-go` 是同一上游仓的两个本地 clone** | `origin` 同指 `codeup.aliyun.com:kaixuan/official-deploy/llm-gateway-go.git`；`docs/` 下大量文档逐字节相同（md5 已验）。⇒ 并行会话在两处改同一文件会产生「改了一处另一处没改」的错位 | 决定保留其一为开发主副本，另一份只做只读对照；或把 cursor 侧改为独立仓并分叉远端。**本轮不合并、不删**（两处均有活跃会话） |
+| L13 | **`llm-gateway-go-cursor` 与 `llm-gateway-go` 是同一上游仓的两个本地 clone** | ⚠️ **本轮实测订正上轮前提**：上轮记「`docs/` 下大量文档逐字节相同 ⇒ 冗余 clone」**不成立**。实测：① 两者**不是**冗余，而是**已分叉的兄弟**——共同祖先 `f5c0f1911a`（07:27），之后各走各的：`llm-gateway-go` 领先 24 笔（主仓 HEAD `d563f62a8`），`llm-gateway-go-cursor` 领先 6 笔（`82e1fb63f0`），`git merge-base` 指向 cursor HEAD **不存在于 go 仓**（对象都还没拉过来）。② cursor 的 6 笔是**真活干**（150 个 locale 文件的多语种死键清理），**且全部只在本机、未推任何远端**（codeup/github 上 `git branch -r --contains` 无命中）⇒ **本轮开始前它们处于「随时可能被 clone 操作抹掉」的风险中**。③ ★ **本轮已保全**：推 `audit/2026-12-05-cursor-i18n-deadkeys` 到 **github（halfking/ai-native-gateway-core）** 与 **codeup（kaixuan/official-deploy）**，两端 `ls-remote` 对拍均为 `82e1fb63f0` ⇒ 成果不会再丢。④ **安全性已验**：以真合并基 `f5c0f1911a` 做三方对拍，cursor 侧 **145 个文件变更、0 个删除**（上轮看到的「删了 `batchDeleteDeadKeysScope.test.ts`」是**两点 diff 的跨分叉假象**，实为该文件在合并基之后由 `019f1652f` 另行加入 go 侧）；1705 条被删 i18n 路径与 go 仓 main 的 7024 个 `t()` 调用点**精确交集 = 0** ⇒ **删的都是真死键，不会打断现役界面**。⑤ **两侧 remote 协议不一致**：cursor 的 `origin` 是 HTTPS（本机代理 127.0.0.1:7890 已挂 ⇒ fetch 失败），go 仓的 `origin` 是 SSH（可用）⇒ **本轮给 cursor 补加了 SSH 的 `codeup` remote**（`git@codeup.aliyun.com:kaixuan/official-deploy/llm-gateway-go.git`），未改动其既有 `origin` | **本轮建议（待 owner 拍板）**：**以 `llm-gateway-go` 为开发主副本**（它是 main 的权威侧、与远端同步、门禁与台账都在这边）；**`llm-gateway-go-cursor` 降级为「独立工作区」**——保留但**不再共享 main 语义**：其 6 笔已保全到独立分支，可随时 cherry-pick 进主副本，也**不得**再在两侧同时改同一文件。**本轮不删、不合并、不改它的 `origin`**（其 `origin` HTTPS 失效属代理问题，owner 可自行决定是否改为 SSH） |
 | L14 | **`llm-gateway-go/docs/` 根下 27 份 `12小时内修订审计-*.md` 未落位到 `docs/audit-archives/`** | 其中 3 份 2026-12 的已进台账登记（第 70–71 行）但本体仍在 `docs/` 根 ⇒ 登记口径与归档位置不一致 | 随 `docs/audit-master-index.md` 的 2026-12 索引一并整理；**本轮不搬移**（属并行会话维护面） |
 | L15 | **docs 快照门（ursmcheck）在我改动前即红** | 3 个红点：① 并行会话 `f5be04d66` 带进 main 的 `2026-12-04-legacy-items-investigation.md` 未登记；② 并行会话 `2d08a2709` 用 `git grep` 误判符号链接文档「0 处引用」而删行；③ 本轮台账文档自身未登记 | 本轮已修（§六之二 6.1）：补登 3 行 + 删 2 行已修好的基线行 + 合并后去重 3 行并重钉 sha ⇒ `DocsSnap` 复绿 ok 44.696s。**教训**：判定「文档含引用」须与门禁同款读取方式 |
 | L17 | **并行会话压行未同步文档行号 ⇒ 引用越界（本轮代为订正）** | 并行会话 `2ad1b0fe8` 把 `maas/deduct_three_tier.go` 从 **703 行压到 411 行**，但没同步更新 `docs/12小时内修订审计-2026-12-04-0705.md` 的行号引用 ⇒ `deduct_three_tier.go:511` 越界（文件只有 411 行）；同段另两处（`deduct_credits.go:76` / `service.go:194`）也已偏离真实调用点 | 本轮已按**实测调用点**订正为 213 / 67 / 185（md + 同族 HTML），复核越界引用 0 条。**机制教训**：改代码压行 ⇒ 必须同步重钉文档的行号锚点，否则门禁会以「真错」形式暴露 |
-| L16 | **全门族在机器高负载下未能跑完** | 本轮 `load average 64.6 → 169.3`（20 个 `go test` 并发 + 26 个 postgres 容器），`go test ./scripts/ursmcheck/ -count=1` 于 **601s 触发 10m 超时被 kill**（panic dump 来自超时而非断言失败） | ★ **超时项已单独定位：断言是绿的** —— `TestPipefailScanScopeIgnoresTrackedNoise` 单独用 `-timeout 900s` 跑 → **ok 61.092s**（它遍历整棵工作树读每个文件首行判 shebang，负载敏感）。⇒ **不把「没跑完」写成「通过」**：全门族完整结论待负载回落后重跑 |
+| L16 | **全门族在机器高负载下未能跑完** | 上轮 `load average 64.6 → 169.3`，`go test ./scripts/ursmcheck/ -count=1` 于 **601s 触发 10m 超时被 kill**（panic dump 来自超时而非断言失败） | ✅ **本轮已取得完整结论（不再是超时）**。机器重启后 load 回落到 ~21（16 核 / 128GB / postgres 容器从 26 个降到 1 个），用 `-timeout 40m` 重跑：**585s 跑完，`GATE_EXIT=1`，9 个红点**（上轮只报 6 个是因 `tail -60` **截断了日志头**——教训：读门族结论必须数全量 `^--- FAIL`，不能读尾部）。★ **基线分离（detached worktree @ `8550b1112` ＝ 本会话上轮推送点，同一批 9 个门逐条跑）**：基线 **4 红**（`TestEnvSampleRegistryIncrementalGate` / `TestPipefailRaceLedgerCoversCandidateSet` / `TestRequestSurfaceDocEvidenceStillHolds` / `TestSection1975CandidateListMatchesGeneratorByteForByte`），当前 **9 红** ⇒ **5 个是并行会话（`huangxt`，07:24–09:24 的 5 笔）带入的**：`TestAdminRoutesSnapshotMatchesGenerator`（`cmd/gateway/main.go` 行号漂移）、`TestCJKVarExpansionNoNewSites`（`scripts/ops/sync-admin-password-from-env.sh` 裸 `$VAR` 紧跟非 ASCII）、`TestEnvSampleRegistryIncrementalGate`（`LLM_GATEWAY_STORAGE_MODE_FALLBACK` 未登记）、`TestGofmtExemptionLedgerHasNoUnclaimedFile`（`admin/auth_cookie_helpers.go`）、`TestPGTestEnvRegistryCoversEveryGapName`（`LLM_GATEWAY_SITE_DOMAIN`）、`TestScriptFamilyCompileSitesUseDedicatedGoCache`（登记簿 206 vs 实测 207）。⇒ **本会话这轮未改任何被测代码 ⇒ 9 红全部不归本轮新增**；**但全门族当前是红的，未达绿** |
+
+---
+
+## 八之二、同日续轮（2026-12-05 12:2x–13:0x）：遗留项复核与影响面量化
+
+> 本节是**同一审计日的续轮**（承接上轮 handoff）。目标不是再做一遍盘点，
+> 而是把 §七 的遗留项**逐条验到能交 owner 的程度**，并把「上轮凭推断写的结论」换成实测。
+
+### 8.2.1 本轮做实了的四件事
+
+| 项 | 上轮状态 | 本轮实测结论 |
+|---|---|---|
+| **L16 全门族** | 超时被 kill，无结论 | ✅ **跑完了：585s / `GATE_EXIT=1` / 9 红**。基线分离（detached worktree @ `8550b1112`，同一批 9 个门）⇒ 基线 4 红、当前 9 红 ⇒ **5 红是并行会话 `huangxt` 07:24–09:24 的 5 笔带入的**，本轮未改任何被测代码 |
+| **L3 影响面** | 只有一句「全部 501」 | ✅ **量化 + 实跑**：quotation **40 端点→33 个 501**、7 个换实现；**无 `QUOTATION_JWT_*` 时 `import app.main` 直接 `ValueError`**（真跑，非推断）；配齐后未带凭据的调用方拿到 **401** 而非 501。aicms 端点数不变（9），`/knowledge/search` 硬 501 ＋ 新增 `IdentityMiddleware`。⇒ 两份 owner 可读文档已落仓 |
+| **L13 双 clone** | 记为「冗余 clone，docs 逐字节相同」 | ✅ **前提被推翻并订正**：两者是**已分叉的兄弟**（祖先 `f5c0f1911a`），cursor 有 **6 笔只在本地、未推远端**的活干 ⇒ 已保全到 `audit/2026-12-05-cursor-i18n-deadkeys`（github + codeup，`ls-remote` 对拍 `82e1fb63f0`）。三方对拍证明 **0 删除**、**1705 条死键与 main 7024 个调用点交集 = 0** |
+| **L2 / L4 复核** | 各自留一个未验证前提 | ✅ **L2**：代码侧已修（审批 UPDATE 改 `IN (pending, pending_review)`），但 **022 无 runner、`01-schema.sql` 是手改的** ⇒ 生产约束**仍未证**（四条连库路径均被拒）。**L4**：Casdoor 令牌**本来就带 `owner`**（且是必需校验项）⇒ 「Casdoor 没有 org」的说法只对「main 把它从 identity dict 里丢了」成立；真阻塞收敛为**令牌签发方 ＋ grant 置备规则**两条产品决策 |
+
+### 8.2.2 本轮的方法论教训（新增，可复用）
+
+1. **读门族结论必须数全量**：`go test … | tail -60` 只看到尾部 ⇒ 把 9 红报成 6 红。
+   ⇒ 门族结论一律 `> /tmp/log 2>&1` 后 `grep -c '^--- FAIL'`，且**被测命令放最后**。
+2. **跨分叉仓的两点 diff 会造「假删除」**：`git diff A..B`（A 不在 B 的祖先链上）会把
+   「B 侧没有该文件」显示成 `D`。⇒ 判定增删必须先取 `git merge-base` 再做三方对拍。
+   （本轮据此撤回了「cursor 删掉了安全门测试」的错误判断。）
+3. **静态读出的「启动即失败」要用真跑坐实**：quotation 的启动门是读代码推出来的，
+   本轮用临时 venv 真跑 `import app.main` 拿到 `ValueError` ⇒ 从「推断」升级为「实测」。
+
+### 8.2.3 本轮**没有**做到的事（如实登记）
+
+- **未取得**生产库 `pg_get_constraintdef` 实况（L2 的最后一块证据）—— 四条路径均被拒，
+  且 184 的 SSH 从本机与三个跳板全部超时。
+- **未核实** quotation / aicms 的线上存活（域名探测 000，184 不可达）⇒ 影响面是
+  **代码层面的确定后果**，不是线上实测。
+- **未跑** doc-tools 的 `run_checks.py` 验证链（缺产品决策，接线尚不能做）。
+- **未修** 9 个红点里的任何一个（全部属并行会话在途的提交；本轮只做基线分离与归属判定）。
+- **未删** `llm-gateway-go-cursor`（保留为独立工作区，见 L13）。
 
 ---
 
