@@ -737,7 +737,7 @@ func NewRunner(citusContainer, dbUser, dbName, sqlDir string) *Runner {
 			// 补字段擦成 hot 的 NULL。
 			//
 			// 编号 801：759 已被 upstream 占用（759_report_snapshots_grain_dims，
-			// docs/12小时内修订审计-20260929-1635.md §R22-A 订的「先提交方占号」规则）。
+			// docs/audit-archives/2026-12/12小时内修订审计-20260929-1635.md §R22-A 订的「先提交方占号」规则）。
 			// 位置在 800 之后：本迁移 CREATE OR REPLACE 的目标函数依赖 733 建的
 			// session_turn_details 表与其 hot 表，必须晚于 733 生效；旧位置（758 与
 			// 760 之间）会让 applySQL 顺序执行时在依赖对象存在前就替换函数。

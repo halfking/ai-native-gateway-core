@@ -119,7 +119,7 @@ bg/probe_responses_fallback_test.go（5 个行为测试）、reqprobe_test.go（
 | URSM 全拒 WARN | 未触发场景验证（纯日志，低风险） |
 | 数据面 5 模型×2 入口 | 生产实测全 200（含 gpt-6-astra 经 vapeur chat 上游） |
 
-**十九轮并行审计复核**（commit c3428bdec，docs/12小时内修订审计-20260928-2220.md）：
+**十九轮并行审计复核**（commit c3428bdec，docs/audit-archives/2026-12/12小时内修订审计-20260928-2220.md）：
 四链路修复深审「全属实」；并落地三项本文件作者遗漏的收口——N19-1 检测器
 参数名词排除（"does not support the 'messages' parameter" 语序误判）、
 N19-2 降级失败注记不伪造 "(HTTP 0, 0ms)"、N19-3 egress 阻断保留原失败上下文。
