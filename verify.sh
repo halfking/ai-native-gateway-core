@@ -120,6 +120,14 @@ python3 tests/mock_only_loadtest_contract_test.py
 # ★ 零外部依赖：纯 python3 标准库，不碰 docker、不连网关。
 echo "[verify] mock-only endpoint contract vs product routes"
 python3 tests/mock_only_endpoint_contract_test.py
+# 2026-12-05（L353 轮）：mock-only 迁移台账的口径契约——
+# 起栈脚本原写法「读不到 ⇒ || true ⇒ 条数 0 ⇒ 打绿色『0 failures』」是假绿：
+# down（保留卷）后再 up ⇒ PG 容器被重建 ⇒ 容器里的副本消失 ⇒ init 不再跑 ⇒ 那条绿线必现，
+# 而压测脚本读宿主落盘副本 ⇒ 闸门说 0、报告说 22 ⇒ 两份读数打架。
+# 本门守住三态口径（pg-init / host-copy / not-collected）＋ 不许假绿 ＋ 两侧同源。
+# ★ 零外部依赖：纯 python3 标准库（只调一次 bash 跑那个 shell helper）。
+echo "[verify] mock-only migration ledger contract"
+python3 tests/mock_only_migration_ledger_contract_test.py
 echo "[verify] deploy session write environment contracts"
 bash tests/deploy_session_write_env_test.sh
 echo "[verify] rollback running-service verification"

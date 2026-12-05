@@ -295,16 +295,48 @@ run_gates() {
   fi
 
   # migration failure ledger surfaced (non-fatal, recorded)
-  local ledger
-  ledger=$(docker exec lgw-mock-only-pg sh -c 'cat /tmp/mock-only-migration-failures.txt 2>/dev/null || true' || true)
-  local ledger_n=0
-  [[ -n "$ledger" ]] && ledger_n=$(echo "$ledger" | grep -c '^=== ' || true)
-  if [[ "$ledger_n" -gt 0 ]]; then
-    say "migration failure ledger: $ledger_n entries (recorded; see loadtest report)"
-    echo "$ledger" > "$SCRIPT_DIR/reports/migration-failures.txt" 2>/dev/null || \
-      mkdir -p "$SCRIPT_DIR/reports" && echo "$ledger" > "$SCRIPT_DIR/reports/migration-failures.txt"
+  #
+  # ★ L353 轮订正（★ 量具自身缺陷、★ **假绿** ★）：★
+  # ★ 原写法＝`docker exec pg cat /tmp/mock-only-migration-failures.txt || true`
+  # ★ ⇒ ★ **读不到时 `|| true` 把失败吞掉** ⇒ ★ 条数算成 0 ⇒ ★
+  # ★ 于是打印**绿色**的 `ok "migration ledger: 0 failures"` ★
+  # ★ ⇒ ★ 而实际有 **22 条**迁移失败 ⇒ ★ ⇒ ★ **假绿** ★
+  # ★ ⇒ ★ 触发路径＝`down`（★ 保留卷 ★）后再 `up` ⇒ ★ PG 容器被重建 ⇒ ★
+  # ★ 容器可写层里的 `/tmp/...` 随之消失 ⇒ ★ 而 init **只在全新卷上跑一次** ★
+  # ★ ⇒ ★ 那条绿线**必现** ⇒ ★ 而压测脚本读**宿主落盘副本** ⇒ ★
+  # ★ ⇒ ★ **闸门说 0、报告说 22** ⇒ ★ 两份读数打架 ★
+  #
+  # ★ 修法（★ 三态口径、★ 判定收在共享 helper 里 ★）：★
+  # ★   ① pg-init      ＝ 容器副本在（★ 本轮 init 采集到 ★）★ ⇒ ★ 权威 ★
+  # ★   ② host-copy    ＝ 容器副本没了、★ 落盘副本在（★ 容器已重建、★ 本轮 init 未重跑 ★）
+  # ★   ③ not-collected＝ 两边都没有 ⇒ ★ **「未采集」**（★ 不是 0 条 ★）★
+  # ★ ★★ 且「0 failures」那行**必须带来源**（★ 不许无条件打绿 ★）★★
+  local ledger_tmp="$SCRIPT_DIR/reports/.migration-ledger.container.tmp"
+  mkdir -p "$SCRIPT_DIR/reports" 2>/dev/null || true
+  rm -f "$ledger_tmp"
+  if docker exec lgw-mock-only-pg sh -c 'test -f /tmp/mock-only-migration-failures.txt' >/dev/null 2>&1; then
+    docker exec lgw-mock-only-pg sh -c 'cat /tmp/mock-only-migration-failures.txt' \
+      > "$ledger_tmp" 2>/dev/null || : > "$ledger_tmp"
+  fi
+  local volume_id
+  volume_id=$(docker volume inspect lgw_mock_only_pg --format '{{.Name}}@{{.CreatedAt}}' 2>/dev/null \
+    || echo "lgw_mock_only_pg@unknown")
+  # shellcheck source=/dev/null
+  source "$SCRIPT_DIR/migration-ledger.sh"
+  resolve_migration_ledger "$ledger_tmp" \
+    "$SCRIPT_DIR/reports/migration-failures.txt" \
+    "$SCRIPT_DIR/reports/migration-failures.meta" \
+    "$volume_id"
+  rm -f "$ledger_tmp"
+  if [[ "$LEDGER_PRESENT" == "1" ]]; then
+    if [[ "$LEDGER_COUNT" -gt 0 ]]; then
+      say "migration failure ledger: $LEDGER_COUNT entries (source: $LEDGER_SOURCE; volume: $volume_id)"
+    else
+      ok "migration ledger: 0 failures (source: $LEDGER_SOURCE; volume: $volume_id)"
+    fi
   else
-    ok "migration ledger: 0 failures"
+    # ★ 「未采集」**不许**写成「0 条」、★ 也**不许**打绿 ★
+    echo "!! migration ledger: 未采集（★ 既无本轮 init 记录、★ 也无落盘副本 ★）⇒ ★ 这不是「0 条」★"
   fi
 
   if [[ "$fails" -gt 0 ]]; then
