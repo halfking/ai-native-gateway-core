@@ -79,8 +79,18 @@ func logFreeLLMLanding() {
 	//	★ ⇒ ⇒ **实际请求去的是派生那个** ⇒ ⇒ 而这正是本轮要修的那类分歧 ★
 	//	★ ⇒ ⇒ 所以这条告警必须在**每个**分支之前独立发出 ★
 	if landing.InvalidExplicitEnv {
-		slog.Warn(appName + " landing: " + landing.EnvName + " is set but its value is not a valid http(s) URL " +
-			"— IGNORED (the landing below was derived from " + admin.EnvSiteDomain + " instead)")
+		// ★★ 文案必须**按落点来源分情况** ★★（★ 顾问复核当场抓到的第二版缺陷 ★）
+		//
+		// ★ 派生成功时 ⇒ 说「你的声明被忽略、落点是从站点域派生的」★
+		// ★ 而**站点域也没声明**时 ⇒ 压根没有任何落点 ⇒ 说「派生」是**假话** ★
+		// ★ ⇒ ⇒ 这条文案必须按 `landing.Source` 分支、★ 不能一句话套所有情形 ★
+		if landing.Source == admin.LandingSourceDerived {
+			slog.Warn(appName + " landing: " + landing.EnvName + " is set but its value is not a valid http(s) URL " +
+				"— IGNORED (the landing below was derived from " + admin.EnvSiteDomain + " instead)")
+		} else {
+			slog.Warn(appName + " landing: " + landing.EnvName + " is set but its value is not a valid http(s) URL " +
+				"— IGNORED (and " + admin.EnvSiteDomain + " is not set either ⇒ no landing at all)")
+		}
 	}
 
 	switch landing.Source {
