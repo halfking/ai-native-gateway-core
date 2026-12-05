@@ -196,7 +196,7 @@
 <tr><td>211 日志与 DB 慢 SQL 追踪、优化与验证</td><td><span class="ok">达成</span></td><td>L346 轮完成（取样分析＋优化方案＋验证）；本轮重点回归覆盖受影响包</td></tr>
 <tr><td>211 部署与验证</td><td><span class="ok">达成</span></td><td>89bf2eb3／build_seq 3415；登录 200；nvidia 四模型 3/3＋3/3 PASS、2 个 SKIP（nvidia 侧无可路由绑定）</td></tr>
 <tr><td>245 与 154 部署与验证</td><td><span class="ok">达成</span></td><td>245×2（3233→3235）、154（3234）；详见 ⑥</td></tr>
-<tr><td>Maestro 全面测试（模拟客户端／模拟供应商／并行压力）</td><td><span class="warn">8/9 绿</span></td><td>见 ⑦；<b>覆盖面限制</b>：web 驱动不支持 evalScript ⇒ 页内 JS 强判据只能 WARNED</td></tr>
+<tr><td>Maestro 全面测试（模拟客户端／模拟供应商／并行压力）</td><td><span class="warn">模拟客户端 8/9 绿<br>模拟供应商 12/14 绿<br>并行压力 65%／33%</span></td><td>见 ⑦；<b>覆盖面限制</b>：web 驱动不支持 evalScript ⇒ 页内 JS 强判据只能 WARNED；<b>模拟供应商两条红</b>＝S06（403 语义未裁决）＋ S12（候选缓存失效致 500，★ 真缺陷 ★）</td></tr>
 <tr><td>HTML 图表总结 ＋ 遗留问题</td><td><span class="ok">达成</span></td><td>本文件（①结论/根因 ②改动文件与关键行为 ③测试命令与结果 ④子目标达成度 ⑤遗留风险）</td></tr>
 <tr><td>handoff 下一轮提示词</td><td><span class="ok">达成</span></td><td>随本轮最终回复输出</td></tr>
 </tbody></table>
@@ -225,6 +225,17 @@
 </div>
 <div class="caution">
 <strong>⑥ W3 插件化的 P0 缺口</strong>：<code>admin/users.go</code> 未接 registry、<code>plugin-runtime/settings_save.go</code> 无 namespace 约束、<code>installer/</code>（含生产投递 SQL）不在 CI、57 个测试文件在 CI 外、三个 Prometheus 指标与两条告警规则零命中。
+</div>
+<div class="risk">
+<strong>⑦ 候选缓存代次失效 ⇒ 直接 500（★ 本轮新发现的真缺陷 ★）</strong>：模拟供应商腿的高压突发场景里，37 个 500 与网关日志 57 条
+<code>candidate lookup invalidated after 3 attempts: candidate cache invalidated during lookup</code> 一一对应 ⇒ <b>缓存代次在查询过程中被并发失效时，重试 3 次耗尽就直接把 500 返给客户端</b>；
+同一根因在低并发场景也各留下 1 个 500（<code>S01</code>／<code>S10</code>／<code>S14</code>）。
+<b>建议</b>：<b>末次重试改为直查（绕过缓存）而不是放弃</b>——本轮<b>登记不代做</b>（改的是路由核心路径，需 owner 拍板）。
+</div>
+<div class="caution">
+<strong>⑧ 上游 429 风暴之后的 403 语义未裁决</strong>：模拟供应商腿的「全故障降级」场景里，10/15 请求返回 <b>403</b>（准入阶段、约 290ms、无上游尝试），同窗网关日志有 <code>error_kind=rate_limit</code> 104 次。
+<b>已定事实</b>：隔离复现（无前序 429 风暴）＝ 15×503、<b>无 403</b>；按「S05 → S06」原序回放 ⇒ 403 出现 ⇒ <b>状态相关</b>。
+<b>未裁决</b>：① 「上游 429 之后客户端该收到 403 / 429 / 503」属产品语义；② <b>本轮未定位到发出该 403 的具体代码行</b>（复现配方见台账 L347 块 ⑭ 段）。
 </div>
 
 <h2>⑥ 三端部署与验证读数</h2>
@@ -278,6 +289,76 @@
 </div>
 <h3>7.3 模型可用性（245 实测，同一压测窗口）</h3>
 <p class="small"><span class="ok">glm-5.3-flash</span>／<span class="ok">minimax-m3.1-flash</span>／<span class="ok">claude-sonnet-5-5</span> ＝ 200 ✓；<span class="bad">gpt-5.6-luna</span>／<span class="bad">gpt-4o-mini</span>／<span class="bad">deepseek-chat</span> ＝ 503「上游账号配额/余额耗尽」（与 L346 轮 nvidia 侧结论同向）。</p>
+
+<h3>7.4 模拟供应商（mock-only 栈，★ 本机起栈 ★）</h3>
+<div class="note">
+<strong>结论</strong>：<span class="ok">12/14 场景通过</span>（14 场景：基线／故障转移／降级／慢节点／限流／全故障／恢复／流完整性／断流／抖动／混沌／突发／长会话／浸泡），
+<span class="bad">2 红</span>＝<code>S06</code>（全故障降级，★ 403 语义 ★）与 <code>S12</code>（★ 候选缓存失效致 500 ★，★ **真缺陷** ★）。
+★ 全程在<b>生产 <code>cmd/gateway</code> 二进制</b>上跑，<b>四个 mock 供应商容器</b>承担上游；★ 故障注入走各 mock 的 <code>POST /admin/state</code>，
+★ 恢复类杠杆走网关<b>自己的管理 API</b>（<code>node-probe-state/reset</code> ＋ <code>reset-availability</code>）——<b>不绕开产品</b>。
+</div>
+<table>
+<thead><tr><th style="width:24%">场景</th><th style="width:8%">判定</th><th style="width:8%">请求数</th><th style="width:10%">成功率</th><th style="width:9%">p95</th><th>状态码分布</th></tr></thead>
+<tbody>
+<tr><td><code>S01_baseline</code><br><span class="small">基线：全 healthy</span></td><td><span class="ok">PASS</span></td><td>200</td><td>99.50%</td><td>4.3s</td><td class="small">200×199／500×1</td></tr>
+<tr><td><code>S02_single_5xx_failover</code><br><span class="small">单供应商 5xx 故障转移</span></td><td><span class="ok">PASS</span></td><td>120</td><td>100.00%</td><td>2.4s</td><td class="small">200×120</td></tr>
+<tr><td><code>S03_consecutive_5xx_demotion</code><br><span class="small">连续 5xx 降级</span></td><td><span class="ok">PASS</span></td><td>60</td><td>100.00%</td><td>2.0s</td><td class="small">200×60</td></tr>
+<tr><td><code>S04_slow_vendor</code><br><span class="small">慢供应商（5–30s）</span></td><td><span class="ok">PASS</span></td><td>60</td><td>100.00%</td><td>1.9s</td><td class="small">200×60</td></tr>
+<tr><td><code>S05_rate_limit_429</code><br><span class="small">上游 429 限流吸收</span></td><td><span class="ok">PASS</span></td><td>120</td><td>100.00%</td><td>2.6s</td><td class="small">200×120</td></tr>
+<tr><td><code>S06_all_down_graceful</code><br><span class="small">全故障优雅降级</span></td><td><span class="bad">FAIL</span></td><td>15</td><td>0.00%</td><td>17.6s</td><td class="small">503×5／403×10</td></tr>
+<tr><td><code>S07_recovery</code><br><span class="small">故障解除后的恢复</span></td><td><span class="ok">PASS</span></td><td>100</td><td>100.00%</td><td>2.2s</td><td class="small">200×100</td></tr>
+<tr><td><code>S08_stream_integrity</code><br><span class="small">SSE 流完整性</span></td><td><span class="ok">PASS</span></td><td>100</td><td>100.00%</td><td>4.1s</td><td class="small">200×100</td></tr>
+<tr><td><code>S09_broken_stream</code><br><span class="small">断流（EOF 提交）</span></td><td><span class="ok">PASS</span></td><td>40</td><td>100.00%</td><td>1.5s</td><td class="small">200×40</td></tr>
+<tr><td><code>S10_flaky_vendor</code><br><span class="small">抖动供应商（50% 失败）</span></td><td><span class="ok">PASS</span></td><td>200</td><td>99.50%</td><td>4.2s</td><td class="small">200×199／500×1</td></tr>
+<tr><td><code>S11_chaos_mixed</code><br><span class="small">混沌混合故障</span></td><td><span class="ok">PASS</span></td><td>150</td><td>100.00%</td><td>6.4s</td><td class="small">200×150</td></tr>
+<tr><td><code>S12_burst_high_concurrency</code><br><span class="small">高压突发 2000@c100</span></td><td><span class="bad">FAIL</span></td><td>2000</td><td>98.15%</td><td>20.5s</td><td class="small">200×1963／500×37</td></tr>
+<tr><td><code>S13_long_session_multiturn</code><br><span class="small">长会话多轮（10×25）</span></td><td><span class="ok">PASS</span></td><td>250</td><td>100.00%</td><td>2.6s</td><td class="small">200×250</td></tr>
+<tr><td><code>S14_sustained_soak</code><br><span class="small">持续浸泡 120s@c50</span></td><td><span class="ok">PASS</span></td><td>785</td><td>99.87%</td><td>10.2s</td><td class="small">200×784／500×1</td></tr>
+</tbody></table>
+<div class="caution">
+<strong>★ 本轮在模拟供应商腿上定位并修掉的根因（★ 真缺陷级）：fresh 卷上「seed admin」必然失败 ⇒ admin 通道从一开始就不存在</strong><br>
+① <b>现象</b>：管理通道 401/400，★ admin 依赖的杠杆（<code>node-probe-state/reset</code>／<code>reset-availability</code>／<code>recover</code>）全部拿不到。<br>
+② <b>证据链</b>：网关日志 <code>seed admin: insert failed</code> → <code>Cannot create user: tenant default has no default organization</code>；
+<code>users</code> 表 <b>0 行</b>；<code>organizations</code> 表 <b>0 行</b>；而 <code>tenants</code> 有 <code>default</code>。<br>
+③ <b>机理</b>：迁移 <code>1004A_default_org_support.sql</code> 只给<b>当时已存在</b>的租户建默认组织；而 <code>default</code> 租户是网关<b>运行时</b>才建的
+（init 脚本跑迁移时 <code>tenants</code> 还是空的）⇒ 该租户永远没有默认组织 ⇒ 触发器 <code>ensure_user_has_org</code> 拒绝建用户 ⇒
+<code>admin.EnsureSeedAdmin</code> 插入失败 ⇒ <code>users</code> 永远空 ⇒ <b>管理员永远登不上</b>。
+<b>生产由安装器（<code>installer/internal/dbinit</code>）兜底，mock 栈绕过安装器</b> ⇒ 这是「网关二进制单独 bootstrap」的路径缺口，<b>不是现网事故</b>。<br>
+④ <b>处置</b>（★ <b>只改测试环境</b>、★ 不动产品语义 ★）：<code>tests/mock-system-test/run-mock-only.sh</code> 补 <code>ensure_default_org</code>（与 1004A 同形的幂等 insert）＋
+<code>ensure_seed_admin</code>（缺 admin 则重启网关让 <code>EnsureSeedAdmin</code> 重跑）＋ <b>新增 G5 门</b>（admin 登录必须拿到 token）⇒ 这条链不会再以「场景红」的面目出现。
+</div>
+<div class="caution">
+<strong>★ 首跑三条红的逐条定性（★ 先取报告数据、再做决定性复验；★ 不凭环境推断 ★）</strong>
+<table>
+<thead><tr><th style="width:12%">场景</th><th style="width:26%">首跑现象</th><th>根因与决定性复验</th></tr></thead>
+<tbody>
+<tr><td><code>S05</code><br>上游 429</td><td><span class="bad">FAIL</span>：<code>alpha_429_served=0</code>（witness 为 0），而成功率 <b>100%（120/120 全 200）</b></td>
+<td><b>量具 witness 失效，不是网关行为问题</b>：首跑时 alpha 已被 S03 的连续 5xx 降级、★ 且<b>没有 admin 杠杆</b>把它恢复 ⇒ alpha 收不到流量 ⇒ mock 的 429 计数恒 0。
+<b>决定性复验</b>：修好 admin 通道后重跑 ⇒ <span class="ok">PASS</span>（<code>alpha_429_served=1</code>、★ 成功率仍 100%、★ 流量落在 beta/gamma/delta ★）⇒ <b>网关对上游 429 的吸收能力达标</b>。</td></tr>
+<tr><td><code>S07</code><br>故障恢复</td><td><span class="bad">FAIL</span>：唯一不满足项＝<code>alpha_back</code>（恢复后 alpha 没回到接流）；<code>recovery_poll</code> 反而绿（3 家可见）、成功率 100%</td>
+<td><b>同一个根因的下游表现</b>：alpha 在 S05 的 429 风暴里被降级、★ 无 admin 杠杆 ⇒ <b>降级不可逆</b>。
+<b>决定性复验</b>：修好后重跑 ⇒ <span class="ok">PASS</span>（★ <code>alpha</code> 重新接流（vendors 里 alpha=1）、★ <code>admin_recover</code> 打出 <code>providers_reset=4</code>／<code>availability_reset=4</code> ★）。</td></tr>
+<tr><td><code>S12</code><br>高压突发</td><td><span class="bad">仍红</span>：成功率 98.15%（★ 37 个 500 ★）＋ p95 20.5s，两条判据都不达</td>
+<td><b>★ 真产品缺陷（★ 已定位 ★）</b>：37 个 500 与网关日志里 57 条
+<code>failed to get candidates from provider: candidate lookup invalidated after 3 attempts: candidate cache invalidated during lookup: queried generation 41, current generation 42</code>
+<b>一一对应</b> ⇒ <b>候选缓存代次在查询过程中被并发失效 ⇒ 3 次重试耗尽 ⇒ 直接 500 给客户端</b>。
+★ 同一根因在 S01／S10／S14 也各留下 1 个 500（<b>低并发下也会偶发</b>）。
+<b>建议</b>（★ 登记不代做 ★）：★ 末次重试改为<b>直查</b>（★ 绕过缓存 ★）而不是放弃。</td></tr>
+</tbody></table>
+</div>
+<div class="caution">
+<strong>★ 剩下的 S06：★ 判据与语义之争（★ 事实已定、★ 产品口径未裁决 ★）</strong>：
+<b>已定事实</b>：★ 全故障下 <b>0% 成功</b>（★ 无伪成功 ★）、★ 墙钟 <b>18.6s</b>（★ &lt; 90s 的快速失败判据达标 ★）；★ 但 15 个请求里 <b>10 个 403</b> ＋ 5 个 503 ⇒ 撞上场景判据「状态全部为 5xx/超时族」。
+★ <b>403 是状态相关的</b>：★ 隔离复现（全 down、无前序 429 风暴）＝ <b>15×503</b>、★ 无 403；★ 按「S05 → S06」原序回放 ⇒ 403 出现（★ 9×403＋3×503 ★）；★ 网关日志同窗有 <code>error_kind=rate_limit</code> 104 次、★ 准入阶段拒绝（★ 耗时约 290ms、★ 无上游尝试 ★）。
+★ <b>未裁决</b>：★ 「上游 429 风暴之后，客户端该收到 403 还是 429/503」属<b>产品语义</b>，★ 且<b>本轮未定位到发出该 403 的具体代码行</b> ⇒ <b>登记为遗留项</b>（★ 见 ⑤⑧ ★），★ 不代改产品 ★。
+</div>
+<div class="note">
+<strong>量具自身缺陷（本轮当场修掉两处）</strong>：① <b>并发 worker 契约</b>：同一文件里两种写法并存（返回列表 vs 写共享闭包并隐式返回 <code>None</code>）⇒ 每个线程收尾抛
+<code>TypeError: 'NoneType' object is not iterable</code> ⇒ 实测 <b>160 条</b>栈回溯（S12 100＋S13 10＋S14 50）；已统一成「必须返回列表」，并让
+<code>run_concurrent</code> 对违例/异常<b>显式报错</b>而不是静默丢样本。② <b>失败信息不可辨</b>：admin 登录失败时脚本对 401（★ 口令错 ★）与 400（★ <code>captcha_required</code> ★）打印<b>同一句</b>
+「both passwords rejected」⇒ 排查被误导（★ 验证码闸门按 IP 计数、★ 阈值 3、★ 滑窗 15 分钟 ⇒ <b>压测每个场景重试一次 ⇒ 每次都刷新窗口 ⇒ 该 IP 被永久锁死</b> ★）。
+</div>
+<p class="small">另有两项如实登记：① <b>第三条恢复杠杆的路径已过期</b>：★ 脚本调的 <code>/api/providers/<built-in function id>/credentials/<built-in function id>/recover</code> 在产品里不存在（★ 终版报告里 4 条 404 ★）⇒ 该腿实为空操作（★ 前两条腿有效，★ S07 仍转绿 ★）；② <b>迁移失败台账的读取路径不一致</b>：★ 起栈脚本从 PG 容器读、★ 压测脚本从 clients 容器读 ⇒ 报告里的 <code>migration_failures</code> 恒为 0，★ 而起栈日志实测 <b>22 条</b>。</p>
 
 <h2>⑧ 台账纪律（本轮）</h2>
 <ul class="small">
