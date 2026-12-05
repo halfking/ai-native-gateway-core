@@ -73,6 +73,17 @@ ADMIN_ENDPOINTS: dict[str, tuple[str, str]] = {
     "credential_reset_availability": ("POST", "/api/providers/{pid}/credentials/{cid}/reset-availability"),
     "provider_probe_state_reset": ("POST", "/api/providers/{pid}/node-probe-state/reset"),
     "provider_batch_recover": ("POST", "/api/providers/{pid}/batch-recover"),
+    # ★ 2026-12-05（L353 轮）★：★ **恢复腿的主力端点** ★
+    # ★ 为什么它是主力：★ `reset-availability` 与 `batch-recover` **只改 DB 侧状态**
+    # ★ （★ availability_state／绑定可用性 ★）⇒ ★ 而**熔断器是进程内状态机**
+    # ★ （★ 见 `internal/routeguard/routeguard.go` 包注释：★ 真实熔断由 dispatch 的
+    # ★ credential.Manager.Allow 执行 ★）⇒ ★ **DB 端点根本关不掉它** ★
+    # ★ ⇒ ★ 实测：★ admin 恢复后 alpha 的绑定已被判 routable（3/3）、★ 但 alpha 仍拿不到流量
+    # ★ ⇒ ★ 而 force-recover 会走完整恢复链（★ 含 resetInMemoryNodeState ★）
+    # ★   （★ `admin/provider_offer_force_recover.go:740` ★）
+    "credential_force_recover": ("POST", "/api/providers/credentials/{cid}/force-recover"),
+    # ★ 只读诊断：★ 按 unavailable_reason 给出绑定分组（★ 用来归因「为什么没接流」★）
+    "provider_routable_summary": ("GET", "/api/providers/{pid}/routable-summary"),
 }
 
 
@@ -106,6 +117,83 @@ _print_lock = threading.Lock()
 # ★ **全新卷**上跑一次 ⇒ ★ ⇒ **第二次起栈（沿用旧卷）时它不存在或为空** ⇒
 # ★ ⇒ 报告里必须写「未采集」而不是「0 条」 ★★★
 MIGRATION_LEDGER_FILE = Path(__file__).resolve().parent / "reports" / "migration-failures.txt"
+
+# ★ 2026-12-05（L353 轮）★：★ 台账**来源元数据**的伴生文件 ★
+# ★ 为什么要有它：★ 台账正文只说「有哪几条失败」、★ 不说「这���条是哪一代采到的」★
+# ★ ⇒ ★ 落盘副本在 PG 容器被重建后**依然存在**（★ init 不再跑、★ 文件没被清 ★）
+# ★ ⇒ ★ 只看正文**分不出**「本轮 init 采的」与「上一轮留下的」★
+# ★ ⇒ ★ 起栈脚本写一份 meta（★ 来源／采集时刻／卷标识 ★）⇒ ★ 报告据此说清 ★
+MIGRATION_LEDGER_META_FILE = Path(__file__).resolve().parent / "reports" / "migration-failures.meta"
+
+# ★ 三态口径的中文说明（★ 与 `tests/mock-system-test/migration-ledger.sh` 同源 ★）
+LEDGER_SOURCE_LABELS = {
+    "pg-init": "本轮 init 采集（★ 权威 ★）",
+    "host-copy": "沿用落盘副本（★ PG 容器已重建、★ 本轮 init 未重跑 ★）",
+    "not-collected": "**未采集**（★ 读不到台账、★ 这不是「0 条」 ★）",
+    "legacy": "落盘副本但**无 meta**（★ 来源未知 ★）",
+}
+
+
+def read_migration_ledger() -> dict:
+    """读迁移失败台账（★ 三态口径：★ 采集到 N 条 / 采集到 0 条 / 未采集 ★）。
+
+    ★ 与起栈脚本 `tests/mock-system-test/migration-ledger.sh` **同一口径** ★
+    ★ —— ★ 那份负责**判定有没有采集到**、★ 这份负责**读出来并带上来源** ★
+    ★ ⇒ ★ 两边不会再各说各话 ★
+    """
+    info = {
+        "path": str(MIGRATION_LEDGER_FILE),
+        "present": False,
+        "count": None,
+        "source": "not-collected",
+        "collected_at": None,
+        "volume_id": None,
+        "mtime": None,
+    }
+    meta: dict = {}
+    if MIGRATION_LEDGER_META_FILE.exists():
+        try:
+            meta = json.loads(MIGRATION_LEDGER_META_FILE.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            meta = {}
+    info["collected_at"] = meta.get("collected_at")
+    info["volume_id"] = meta.get("volume_id")
+    if not MIGRATION_LEDGER_FILE.exists():
+        # ★ 正文不在 ⇒ ★ 以正文为准 ⇒ ★ **未采集**（★ 不是 0 条 ★）★
+        return info
+    text = MIGRATION_LEDGER_FILE.read_text(errors="replace")
+    info["present"] = True
+    info["count"] = len([l for l in text.splitlines() if l.startswith("=== ")])
+    info["source"] = meta.get("source") or "legacy"
+    info["mtime"] = datetime.fromtimestamp(
+        MIGRATION_LEDGER_FILE.stat().st_mtime, timezone.utc).isoformat()
+    return info
+
+
+def migration_ledger_env() -> tuple[dict, str]:
+    """读台账并组装成 env_info 片段（★ 报告与日志**共用这一条路** ★）。
+
+    ★ ★★ 【★ 为什么抽出来 ★】★★：★ 契约门 `tests/mock_only_migration_ledger_contract_test.py`
+    ★ 要验「报告里写出来的来源口径」⇒ ★ 若门自己拼一份 env_info 去喂 write_report ⇒ ★
+    ★ **测的就不是产品真正走的那条路** ⇒ ★ ⇒ ★ 门与运行**共用本函数** ★
+    """
+    info = read_migration_ledger()
+    ledger = ""
+    if info["present"]:
+        ledger = MIGRATION_LEDGER_FILE.read_text(errors="replace")
+    env = {
+        "migration_ledger_source": info["path"],
+        "migration_ledger_present": info["present"],
+        "migration_ledger_mtime": info["mtime"],
+        "migration_ledger_origin": info["source"],
+        "migration_ledger_origin_label": LEDGER_SOURCE_LABELS.get(
+            info["source"], info["source"]),
+        "migration_ledger_collected_at": info["collected_at"],
+        "migration_ledger_volume_id": info["volume_id"],
+        # ★ 「未采集」与「采集到 0 条」必须分开 ★ ⇒ ★ 否则报告读者无从分辨 ★
+        "migration_failures": info["count"],
+    }
+    return env, ledger
 
 
 def log(msg: str) -> None:
@@ -411,26 +499,61 @@ def admin_ensure_password_not_required(token: str) -> str:
     return token
 
 
+def admin_routable_summary(token: str | None, pid: int) -> dict:
+    """读某供应商的绑定可路由性分组（★ 按 unavailable_reason ★）。
+
+    ★ 为什么要它：★ 「供应商为什么没接流」有两种完全不同的答案 ——
+    ★   ① **路由视图判它不可路由**（★ unavailable_reason 非空 ★）⇒ ★ DB 侧状态没恢复 ★
+    ★   ② **路由视图判它可路由、但熔断器不放行**（★ 进程内状态机 ★）⇒ ★ DB 侧看不出来 ★
+    ★ ⇒ ★ 不读这一份就**分不出**这两种 ⇒ ★ 而这正是 S07 归因的关键 ★
+    """
+    if not token:
+        return {"error": "no_admin_token"}
+    try:
+        method, url = endpoint("provider_routable_summary", pid=pid)
+        _, body = http_json(method, url, None, {"Authorization": f"Bearer {token}"}, timeout=10.0)
+        return body if isinstance(body, dict) else {"raw": body}
+    except Exception as exc:  # noqa: BLE001
+        return {"error": str(exc)}
+
+
 def admin_recover_all(token: str | None) -> dict:
     """Clear gateway-side cooldowns through the product's own admin API.
 
-    ★ 2026-12-05（L353 轮）★：★ 上一轮这条腿调的是
-    ★ `POST /api/providers/{pid}/credentials/{cid}/recover` —— ★ **那端点产品里不存在**
-    ★ （★ 凭据级子路径只有 reset-availability／reset-quota／reset-fp-slots／release-fp-slot／
-    ★ fp-slot-stats／default-probe-model／pick-default-probe-model ★）
-    ★ ⇒ 终版报告里那 4 条 404 就是它、★ **那条腿实为空操作** ★
-    ★ ⇒ 现在改调**产品真实存在**的两个端点：★
-    ★   ① `POST /api/providers/{pid}/credentials/{cid}/reset-availability`
-    ★      （★ 逐条凭据、★ 无条件置 availability_state='ready' ＋ 清冷却字段 ★）
-    ★   ② `POST /api/providers/{pid}/batch-recover`
-    ★      （★ 逐供应商、★ 把 cooling/unreachable 的凭据批量回 ready ＋
-    ★        复原 auto_* 原因的 offer ＋ 失效 candidate 缓存 ★）
-    ★ ⇒ 而且**必须记下产品回报的条数**（★ recovered_credentials／recovered_offers ★）
-    ★ ⇒ 「端点通了但一行没动」要能被看见、★ **不能与「端点不存在」混为一谈** ★
+    ★ 2026-12-05（L353 轮）★：★ 这条腿改了三轮、★ 每轮都是被实测打回来的 ★
+
+    ★ **第 1 轮（★ 上一轮之前 ★）**：★ 调 `POST /api/providers/{pid}/credentials/{cid}/recover`
+    ★ —— ★ **那端点产品里不存在** ⇒ ★ 终版报告那 4 条 404 就是它 ⇒ ★ **整条腿是空操作** ★
+
+    ★ **第 2 轮（★ L353 轮前半 ★）**：★ 改调 `reset-availability` ＋ `batch-recover` ★
+    ★ —— ★ 端点都真实存在、★ 404 消失 ★
+    ★ ⇒ ★ **但实测发现：★ 这条腿依然没能让故障供应商回到流量** ★
+    ★   （★ alpha 在 admin 调用后 0/40、★ 35 秒后 4/40 ★）
+    ★ ⇒ ★ 根因（★ 实测 ＋ 读码双向坐实 ★）：★
+    ★   **熔断器是进程内状态机**（★ `internal/routeguard/routeguard.go` 包注释：★
+    ★   真实熔断由 dispatch 的 credential.Manager.Allow 执行 ★）
+    ★   ⇒ ★ `reset-availability`／`batch-recover` **只改 DB 侧**（★ availability_state ／
+    ★   绑定可用性 ★）⇒ ★ **关不掉进程内熔断** ⇒ ★ 恢复后仍不可路由 ★
+    ★   ⇒ ★ 实测佐证：★ admin 调用后 alpha 的绑定**已被判 routable（3/3）**、★
+    ★   但 alpha 仍拿不到流量；★ 35 秒后熔断器自己 closed、alpha 立刻接流 ★
+
+    ★ **第 3 轮（★ 本次 ★）**：★ 主力换成 **force-recover** ★
+    ★   `POST /api/providers/credentials/{cid}/force-recover`（★ superAdmin 级 ★）
+    ★   —— ★ 它走**完整恢复链**：★ DB 状态 ＋ key cache ＋
+    ★   **`resetInMemoryNodeState`（★ 关掉进程内熔断 ★）** ＋ 路由缓存失效 ★
+    ★   （★ 见 `admin/provider_offer_force_recover.go:738-741` ★）
+    ★ ⇒ ★ 恢复腿**第一次**具备「让故障供应商重新接流」的能力 ★
+    ★ ⇒ ★ 其余三个端点降级为**补充**：★ reset-availability（★ 立即 ready ★）★
+    ★   ＋ batch-recover（★ 复原 auto_* 原因的绑定 ★）＋ probe-state/reset（★ 清探针退避 ★）
+
+    ★ 且**必须记下产品回报的条数** ⇒ ★ 「端点通了但一行没动」要能被看见、★
+    ★ **不能与「端点不存在」混为一谈** ★
     """
     out = {
         "providers_reset": 0,
         "availability_reset": 0,
+        "force_recover_calls": 0,
+        "force_recover_ok": 0,
         "batch_recover_calls": 0,
         "recovered_credentials": 0,
         "recovered_offers": 0,
@@ -442,12 +565,7 @@ def admin_recover_all(token: str | None) -> dict:
         return out
     auth = {"Authorization": f"Bearer {token}"}
     for pid in VENDOR_IDS:
-        try:
-            method, url = endpoint("provider_probe_state_reset", pid=pid)
-            http_json(method, url, {}, auth)
-            out["providers_reset"] += 1
-        except Exception as exc:  # noqa: BLE001
-            out["errors"].append(f"probe-reset-{pid}: {exc}")
+        # ── ① 逐条凭据：★ force-recover 为主力（★ 含进程内熔断复位 ★）★ ──
         try:
             method, url = endpoint("provider_credentials", pid=pid)
             _, creds = http_json(method, url, None, auth)
@@ -457,6 +575,13 @@ def admin_recover_all(token: str | None) -> dict:
                 if not cid:
                     continue
                 try:
+                    method, url = endpoint("credential_force_recover", cid=cid)
+                    http_json(method, url, {}, auth)
+                    out["force_recover_calls"] += 1
+                    out["force_recover_ok"] += 1
+                except Exception as exc:  # noqa: BLE001
+                    out["errors"].append(f"force-recover-{pid}-{cid}: {exc}")
+                try:
                     method, url = endpoint("credential_reset_availability", pid=pid, cid=cid)
                     http_json(method, url, {}, auth)
                     out["availability_reset"] += 1
@@ -464,6 +589,7 @@ def admin_recover_all(token: str | None) -> dict:
                     out["errors"].append(f"reset-availability-{pid}-{cid}: {exc}")
         except Exception as exc:  # noqa: BLE001
             out["errors"].append(f"creds-{pid}: {exc}")
+        # ── ② 逐供应商：★ 复原 auto_* 原因的绑定 ★ ──
         try:
             method, url = endpoint("provider_batch_recover", pid=pid)
             _, body = http_json(method, url, {}, auth)
@@ -477,22 +603,36 @@ def admin_recover_all(token: str | None) -> dict:
                 out["noop_batches"] += 1
         except Exception as exc:  # noqa: BLE001
             out["errors"].append(f"batch-recover-{pid}: {exc}")
+        # ── ③ 清探针退避（★ 让节点能立刻被重新探测 ★）★ ──
+        try:
+            method, url = endpoint("provider_probe_state_reset", pid=pid)
+            http_json(method, url, {}, auth)
+            out["providers_reset"] += 1
+        except Exception as exc:  # noqa: BLE001
+            out["errors"].append(f"probe-reset-{pid}: {exc}")
     return out
 
-def recovery_attribution(rec: dict, first_ok: float | None) -> str:
+def recovery_attribution(rec: dict, first_ok: float | None,
+                          alpha_back: bool | None = None) -> str:
     """★ 判「这次恢复该归给谁」★（★ 2026-12-05 L353 轮 ★）。
 
-    ★ 判据（★ 两段证据合看 ★）：
+    ★ 判据（★ 三段证据合看 ★）：
     ★   ① 管理端端点**自己回报**动了多少行（★ recovered_credentials＋recovered_offers ★）
     ★   —— ★ 为 0 ⇒ **端点通了但一行没动** ⇒ 恢复**不是**它做的 ★
-    ★   ② 首次成功用时 —— ★ 冷却计时器／探针自己恢复通常要几十秒 ★
-    ★ ⇒ ★ 两者合起来才能说清归因；★ **旧口径（只看「腿绿了」）根本分辨不出** ★
+    ★   ② **force-recover 成功次数**（★ 它是唯一能关掉**进程内熔断**的端点 ★）
+    ★   —— ★ 它成了、★ 且很快就好 ⇒ 归因给管理端通道 ★
+    ★   ③ 首次成功用时 —— ★ 冷却计时器／探针自己恢复通常要几十秒 ★
+    ★ ⇒ ★ 三者合起来才能说清归因；★ **旧口径（只看「腿绿了」）根本分辨不出** ★
     """
     touched = int(rec.get("recovered_credentials", 0) or 0) + int(rec.get("recovered_offers", 0) or 0)
-    if touched > 0:
-        return f"admin_endpoint_touched_rows({touched})"
+    forced = int(rec.get("force_recover_ok", 0) or 0)
     if first_ok is None:
         return "not_recovered"
+    if forced > 0 and first_ok <= 15:
+        tail = "" if alpha_back else "、★ 但故障供应商**没有**重新接流 ★"
+        return f"admin_channel_restored(force_recover={forced} 次、★ 首次成功 {first_ok:.1f}s ★){tail}"
+    if touched > 0:
+        return f"admin_endpoint_touched_rows({touched})"
     if first_ok <= 15:
         return "fast_but_admin_endpoint_touched_nothing(=探针或计时器做的、★ 但走得太快、★ 归因存疑 ★)"
     return "not_attributed_to_admin(=网关自己的探针／冷却计时器做的 ★)"
@@ -761,18 +901,26 @@ def scenario_s07_recovery(quick: bool) -> None:
     burst(60, 10, model="mock-model-fast",
           messages=[{"role": "user", "content": "s7-pre"}], max_tokens=16)
     set_mock("alpha", "healthy")
+    # ★ L353 轮：★ 记下 admin 调用**前**的绑定可路由性（★ 用来对照 ★）
+    before = admin_routable_summary(token, 95001)
     rec = admin_recover_all(token)
     ok, vendors, first_ok = wait_recovery(min_streak=20, min_vendors=3, max_wait=120)
     rec["recovery_first_ok_s"] = round(first_ok, 1) if first_ok is not None else None
-    rec["recovery_attribution"] = recovery_attribution(rec, first_ok)
     total, conc = (50, 10) if quick else (100, 10)
     recs = burst(total, conc, model="mock-model-fast",
                  messages=[{"role": "user", "content": "s7-post"}], max_tokens=32)
     s = summarize(recs, "post_recovery")
     alpha_back = s["vendors"].get("mock-vendor-alpha", 0) > 0
+    rec["recovery_attribution"] = recovery_attribution(rec, first_ok, alpha_back)
+    # ★ L353 轮：★ 记下 admin 调用**后**的绑定可路由性（★ 与「前」对照 ★）★
+    after = admin_routable_summary(token, 95001)
     passed = ok and s["success_rate"] >= 99.0 and alpha_back and len(vendors) >= 3
     record("S07_recovery", passed,
-           {"summary": s, "recovery_poll": {"ok": ok, "vendors": sorted(vendors)}, "admin_recover": rec},
+           {"summary": s,
+            "recovery_poll": {"ok": ok, "vendors": sorted(vendors)},
+            "admin_recover": rec,
+            "routable_summary_before": before,
+            "routable_summary_after": after},
            notes="故障解除后：轮询恢复（≥3 供应商）+ 后续成功率≥99% + alpha 重新接流（恢复被证实，不是被永久拉黑）")
 
 
@@ -1101,6 +1249,10 @@ def write_report(env_info: dict, migration_ledger: str = "") -> Path:
     md.append("## PG 初始化迁移失败台账（非致命，如实记录）")
     md.append("")
     md.append(f"- **台账来源**: `{env_info.get('migration_ledger_source', '(未记录)')}`")
+    md.append(f"- **来源口径**: `{env_info.get('migration_ledger_origin', '(未记录)')}` —— "
+              f"{env_info.get('migration_ledger_origin_label', '(未记录)')}")
+    md.append(f"- **采集时刻**: `{env_info.get('migration_ledger_collected_at') or '(无)'}`"
+              f"　|　**卷标识**: `{env_info.get('migration_ledger_volume_id') or '(无)'}`")
     md.append(f"- **是否采集到**: {'是' if env_info.get('migration_ledger_present') else '否 ⇒ **未采集**（★ 与「采集到 0 条」是两回事 ★）'}")
     md.append(f"- **台账文件 mtime**: `{env_info.get('migration_ledger_mtime') or '(无)'}`")
     count = env_info.get("migration_failures")
@@ -1165,24 +1317,16 @@ def main() -> int:
         return 2
     log(f"  preflight ok: {json.dumps(info, ensure_ascii=False)}")
 
-    ledger = ""
-    ledger_present = MIGRATION_LEDGER_FILE.exists()
-    if ledger_present:
-        ledger = MIGRATION_LEDGER_FILE.read_text(errors="replace")
-    env_info["migration_ledger_source"] = str(MIGRATION_LEDGER_FILE)
-    env_info["migration_ledger_present"] = ledger_present
-    env_info["migration_ledger_mtime"] = (
-        datetime.fromtimestamp(MIGRATION_LEDGER_FILE.stat().st_mtime, timezone.utc).isoformat()
-        if ledger_present else None
-    )
-    # ★ 「未采集」与「采集到 0 条」必须分开 ★ ⇒ ★ 否则报告读者无从分辨 ★
-    env_info["migration_failures"] = (
-        len([l for l in ledger.splitlines() if l.startswith("=== ")]) if ledger_present else None
-    )
-    if ledger_present:
-        log(f"  migration failure ledger: {env_info['migration_failures']} entries (recorded in report)")
+    # ★ 台账读数（★ 三态口径：★ 采集到 N 条 / 采集到 0 条 / 未采集 ★）
+    # ★ 与起栈脚本 `tests/mock-system-test/migration-ledger.sh` **同一口径** ★
+    ledger_env, ledger = migration_ledger_env()
+    env_info.update(ledger_env)
+    ledger_info = read_migration_ledger()
+    if ledger_info["present"]:
+        log(f"  migration failure ledger: {ledger_info['count']} entries "
+            f"(source: {ledger_info['source']}; recorded in report)")
     else:
-        log(f"  migration failure ledger: NOT COLLECTED ({MIGRATION_LEDGER_FILE} absent) "
+        log(f"  migration failure ledger: NOT COLLECTED ({ledger_info['path']} absent) "
             f"⇒ 报告写「未采集」而不是「0 条」")
 
     for sid in selected:
