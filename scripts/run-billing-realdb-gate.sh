@@ -21,10 +21,15 @@
 #   LLM_GATEWAY_BILLING_TEST_DSN='postgres://...' scripts/run-billing-realdb-gate.sh
 #   scripts/run-billing-realdb-gate.sh --list        # 只列登记了哪些，不连库
 #
-# 退出码：
+# 退出码（★ 脚本层三态可区分 ★）：
 #   0  全部真库判据真跑且通过
 #   1  有判据 FAIL
 #   2  DSN 未设置（**不是通过** —— 这是「没跑成」）
+#
+# ★ 而【★ 通过 make 调用时、★ 这三态会被压成一态 ★】★★：★ GNU make 对 recipe
+#   失败**一律**退出 2 ⇒ ★ ⇒ 「缺 DSN（脚本退 2）」与「有判据红（脚本退 1）」
+#   在 make 层**都是 2** ⇒ ★ ⇒ **要区分请直接调本脚本、看退出码与输出**
+#   （★ 2026-12-06 实测订正 ★：★ 本脚本头原先写的是「在 make 层也可区分」、★ 而实测不成立 ★）
 #
 # ⚠ 与 bg/ 那支同款：★ **跑之前请确认 DSN 指向一次性库**。
 #   maas/billing 的真库门会 INSERT（★ billing_configs 等 ★）⇒ ★ ⇒ 它自带

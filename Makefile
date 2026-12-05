@@ -1187,8 +1187,10 @@ test-realdb-gate: ## 运行 bg 真库判据（需 TEST_DATABASE_URL/TEST_DB_URL�
 #   LLM_GATEWAY_BILLING_TEST_DSN='postgres://...' make test-billing-realdb-gate
 #   scripts/run-billing-realdb-gate.sh --list   # 只列登记了哪些，不连库
 #
-# ⚠ 同款约定：无 DSN 时脚本退出码是 **2**，不是 0 ⇒ 「没跑成」与「跑了且通过」
-#   在 make 层也可区分。
+# ⚠ 退出码（★ 2026-12-06 订正 ★）：脚本层 **0 全过／1 有 FAIL／2 缺 DSN**（★ 三态可区分 ★）
+#   ⇒ ★ 而【★ make 层【区分不了】★】★：★ GNU make 对 recipe 失败**一律**退出 2
+#   ⇒ ★ ⇒ 「缺 DSN（脚本退 2）」与「有判据红（脚本退 1）」在 make 层**都是 2**
+#   ⇒ ★ ⇒ **要区分请直接调脚本、看它的退出码与输出**（★ 别只看 make 成功与否 ★）。
 # ⚠ maas/billing 的真库门会 **INSERT** ⇒ ⇒ **请把 DSN 指向一次性库**
 #   （★ 库名须含 _it 或 scratch/e2e/tmp/bench/itgate、★ 否则那条腿会被
 #   internal/testguard 的隔离库守卫挡下而 SKIP ★）。
