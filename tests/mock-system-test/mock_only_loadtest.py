@@ -421,11 +421,33 @@ def wait_recovery(min_streak: int = 15, min_vendors: int = 2,
 # ══════════════════════════════════════════════════════════════════════
 
 def run_concurrent(worker_fn, concurrency: int) -> list[dict]:
+    """并发跑 worker_fn，收集每个 worker 返回的记录。
+
+    ★ 契约（2026-12-05 收紧）：worker_fn **必须返回记录列表**。
+      历史形态有两种 worker 写法同时存在：
+        ① 返回列表（burst/stream 场景）；
+        ② 写共享闭包 list、隐式返回 None（S12/S13/S14）。
+      ② 在这里会让每个线程在收尾时抛
+        TypeError: 'NoneType' object is not iterable
+      ⇒ 线程带着栈回溯死掉、样本静默丢失（本轮实测 S12 打出 100 条栈回溯）。
+      ⇒ 现在统一收敛成「必须返回列表」；worker 写闭包也可以，但要把自己的
+        记录 return 出来，否则这里会显式报错而不是静默丢样本。
+    """
     results: list[dict] = []
     lock = threading.Lock()
+    violations: list[str] = []
 
     def wrapped(wid: int) -> None:
-        local = worker_fn(wid)
+        try:
+            local = worker_fn(wid)
+        except Exception as exc:  # 线程里抛异常会静默丢样本 ⇒ 收上来
+            with lock:
+                violations.append(f"worker {wid} raised {exc!r}")
+            return
+        if local is None:
+            with lock:
+                violations.append(f"worker {wid} returned None (契约：必须返回记录列表)")
+            return
         with lock:
             results.extend(local)
 
@@ -435,6 +457,10 @@ def run_concurrent(worker_fn, concurrency: int) -> list[dict]:
         t.start()
     for t in threads:
         t.join()
+    if violations:
+        raise RuntimeError("run_concurrent worker contract violated: "
+                           + "; ".join(violations[:5])
+                           + (f" (+{len(violations) - 5} more)" if len(violations) > 5 else ""))
     return results
 
 
@@ -747,21 +773,21 @@ def scenario_s12_burst_high_concurrency(quick: bool) -> None:
     payloads = [make_payload(i) for i in range(total)]
     idx = {"n": 0}
     lock = threading.Lock()
-    results: list[dict] = []
 
-    def worker(wid: int) -> None:
+    def worker(wid: int) -> list[dict]:
+        out: list[dict] = []
         while True:
             with lock:
                 i = idx["n"]
                 idx["n"] += 1
             if i >= total:
-                return
-            results.append(chat_once(**payloads[i]))
+                return out
+            out.append(chat_once(**payloads[i]))
 
     started = time.monotonic()
-    run_concurrent(worker, conc)
+    recs = run_concurrent(worker, conc)
     wall = time.monotonic() - started
-    s = summarize(results, "burst")
+    s = summarize(recs, "burst")
     rps = total / max(wall, 0.001)
     vendors_all = len(s["vendors"]) >= 4
     passed = (s["success_rate"] >= 99.0 and s["latency_ms"]["p95"] < 5000 and vendors_all)
@@ -781,15 +807,15 @@ def scenario_s13_long_session(quick: bool) -> None:
 
     sessions = [f"mock-stress-sess-{i:03d}-{int(time.time())}" for i in range(sessions_n)]
     histories: dict[str, list[dict]] = {sid: [] for sid in sessions}
-    results: list[dict] = []
     state = {"alpha_faulted": False, "healed": True}
     slock = threading.Lock()
 
     def round_tag(sid: str, r: int) -> str:
         return f"p{int(time.time()*1000)%100000000000}{r:02d}{os.urandom(3).hex()}"
 
-    def run_session(worker_id: int) -> None:
+    def run_session(worker_id: int) -> list[dict]:
         sid = sessions[worker_id % len(sessions)]
+        out: list[dict] = []
         for r in range(1, rounds + 1):
             with slock:
                 if r == fault_at_round and not state["alpha_faulted"]:
@@ -810,9 +836,10 @@ def scenario_s13_long_session(quick: bool) -> None:
             # only keep successful assistant turns in history (client-SDK semantics)
             if rec["ok"] and rec["echo_ok"]:
                 hist.append({"role": "assistant", "content": rec["_body_text"][:200]})
-            results.append(rec)
+            out.append(rec)
+        return out
 
-    run_concurrent(run_session, sessions_n)
+    results = run_concurrent(run_session, sessions_n)
     s = summarize(results, "long_session")
     total = len(results)
     echo_rate = sum(1 for r in results if r["echo_ok"]) / max(1, total)
@@ -857,8 +884,9 @@ def scenario_s14_soak(quick: bool) -> None:
     lock = threading.Lock()
     counter = {"n": 0}
 
-    def worker(wid: int) -> None:
+    def worker(wid: int) -> list[dict]:
         sid = f"soak-{wid:03d}"
+        out: list[dict] = []
         while time.monotonic() < deadline:
             with lock:
                 i = counter["n"]
@@ -868,10 +896,10 @@ def scenario_s14_soak(quick: bool) -> None:
                             messages=[{"role": "user", "content": f"soak-{i}"}],
                             stream=stream, session_id=sid,
                             max_tokens=48 if stream else 32, timeout=60)
-            with lock:
-                results.append(rec)
+            out.append(rec)
+        return out
 
-    run_concurrent(worker, conc)
+    results = run_concurrent(worker, conc)
     wall = time.monotonic() - started
     s = summarize(results, "soak")
     rps = len(results) / max(wall, 0.001)

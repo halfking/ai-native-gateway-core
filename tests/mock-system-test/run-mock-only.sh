@@ -54,7 +54,21 @@ pick_env() {
   fi
   # Only export what is not already set — caller overrides win.
   if [[ -z "${MOCK_PG_IMAGE:-}" ]]; then
-    for cand in pgvector/pgvector:pg17 kx-citus-pg17:amd64 kx-citus-pg17:13.3.0-vector-arm64 kx-citus-pg17:13.3.0-vector-amd64 registry.kxpms.cn/kx-citus-pg17:13.3.0-vector-amd64; do
+    # Order matters: a citus-capable base MUST win over plain pgvector.
+    # The kx-citus base images bake `shared_preload_libraries = 'citus'`
+    # into postgresql.conf (line 850). Once a data volume has been
+    # initialized by such a base, that line is persisted in the volume —
+    # and a later boot on a base WITHOUT citus.so dies at startup with
+    #   FATAL: could not access file "citus": No such file or directory
+    # before the entrypoint ever reaches the init scripts. So probe the
+    # citus images (they also ship vector.so) first and keep plain
+    # pgvector as the last resort.
+    for cand in kx-citus-pg17-vector:arm64 kx-citus-pg17-vector:amd64 \
+                kx-citus-pg17:offline-arm64 kx-citus-pg17:offline-amd64 \
+                kx-citus-pg17:13.3.0-vector-arm64 kx-citus-pg17:13.3.0-vector-amd64 \
+                kx-citus-pg17:amd64 \
+                registry.kxpms.cn/kx-citus-pg17:13.3.0-vector-amd64 \
+                pgvector/pgvector:pg17; do
       if image_exists "$cand"; then export MOCK_PG_IMAGE="$cand"; break; fi
     done
   fi
