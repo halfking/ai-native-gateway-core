@@ -81,7 +81,7 @@ ProtectHome=true
 LimitNOFILE=65536
 LimitNPROC=32768
 
-# ★ 2026-12-06：ReadWritePaths=/etc/llm-gateway-go ★
+# ★ 2026-12-06：ReadWriteDirectories=/etc/llm-gateway-go ★
 #   ★ 理由（真机实测）：★ ProtectSystem=full 把 **/etc 整棵树挂成只读** ★
 #   ⇒ ★ 系统配置页「敏感 env 直改」（/api/admin/system-config-unified/env/write）
 #   ★ 在 245/154 上 **必然失败** ★：★ 落笔前要先在同目录建备份
@@ -90,8 +90,19 @@ LimitNPROC=32768
 #   ★ read-only file system」 ★ ⇒ ★ HTTP 500 ★。
 #   ★ 而**这是产品既有设计要支持的能力**（245 双写 SSOT／154 单文件）★
 #   ⇒ ★ 只放开这一个目录、★ 不整体关掉 ProtectSystem ★。
+#
+#   ★★ 为何用**旧名** ReadWriteDirectories= 而不是新名 ReadWritePaths= ★★
+#     ★ ReadWritePaths= 是 **systemd 231** 才引入的（231 把旧的
+#     ★ ReadWriteDirectories= 改名成 ReadWritePaths=；改名而非新增 ⇒
+#     ★ **旧名在 231+ 上仍被识别**、在 231 之前是唯一可用的名字）★。
+#     ★ 而 154 生产是 **CentOS 7.9 / systemd 219** ★ ⇒ ★ 用新名会被
+#     ★ **静默忽略**（219 的 systemd-analyze 逐字报
+#     ★ 「Unknown lvalue 'ReadWritePaths' in section 'Service'」）★
+#     ★ ⇒ /etc 仍只读 ⇒ 直改仍然不可用 ★。
+#     ★ 实测两端都认旧名：★ 154 (systemd 219) ✔ ／ 245 (systemd 239) ✔ ★
+#     ★ ⇒ 一套模板同时覆盖两端、★ 不必按版本分叉模板 ★。
 #   ★ 判据门：★ tests/deploy_unit_env_writepath_contract_test.sh ★
-ReadWritePaths=/etc/llm-gateway-go
+ReadWriteDirectories=/etc/llm-gateway-go
 
 [Install]
 WantedBy=multi-user.target

@@ -318,6 +318,45 @@ func TestFreeLLMLanding_InvalidExplicitWarningTextMatchesReality(t *testing.T) {
 	})
 }
 
+// TestFreeLLMLanding_InvalidExplicitWarningDistinguishesSiteDomainStates 守住
+// 「站点域『未声明』与『声明了但非法』必须分开说」。
+//
+// ★★ 为什么这条必须存在（★ L361 轮自查抓到的第三处假话 ★★）：
+//
+//	★ 第二版文案在「没有任何落点」时统一说「LLM_GATEWAY_SITE_DOMAIN is not set either」★
+//	★ ⇒ ⇒ 而站点域**声明了、但形态非法**（★ 如 `https://kxpms.cn` ★）时 ★
+//	★ ⇒ ⇒ 那一句是**假话**（★ 它明明被声明了 ★）★
+//	★ ⇒ ⇒ 而「没写」与「写错了」对运维是**两件不同的事** ★
+//	★ ⇒ ⇒ 合并成一句 ⇒ ★ 运维会以为「我没写」⇒ ⇒ 找不到病根 ★
+func TestFreeLLMLanding_InvalidExplicitWarningDistinguishesSiteDomainStates(t *testing.T) {
+	t.Run("站点域压根没声明 ⇒ 说 not set", func(t *testing.T) {
+		t.Setenv("FREELLMAPI_PUBLIC_URL", "javascript:alert(1)")
+		t.Setenv("LLM_GATEWAY_SITE_DOMAIN", "")
+
+		out := captureLanding(t)
+		if !strings.Contains(out, "is not set either") {
+			t.Fatalf("want 'is not set either' when the site domain is absent, got: %s", out)
+		}
+		if strings.Contains(out, "is set but is not a valid bare domain") {
+			t.Fatalf("must not claim the site domain 'is set' when it is absent: %s", out)
+		}
+	})
+
+	t.Run("站点域声明了但非法 ⇒ 不得说 not set", func(t *testing.T) {
+		t.Setenv("FREELLMAPI_PUBLIC_URL", "javascript:alert(1)")
+		t.Setenv("LLM_GATEWAY_SITE_DOMAIN", "https://kxpms.cn")
+
+		out := captureLanding(t)
+		// ★★ 关键：★ 它**被声明了** ⇒ **不许**说「not set」★★
+		if strings.Contains(out, "is not set either") {
+			t.Fatalf("must not claim the site domain is unset when it was declared (but malformed): %s", out)
+		}
+		if !strings.Contains(out, "is set but is not a valid bare domain") {
+			t.Fatalf("want 'is set but is not a valid bare domain', got: %s", out)
+		}
+	})
+}
+
 // TestFreeLLMLanding_StartupSideDoesNotReadEnvDirectly 守住「启动侧不自己读 env」。
 //
 // ★ 机器可判形式：★ `cmd/gateway/freellm_visibility_init.go` 里**不许**出现
