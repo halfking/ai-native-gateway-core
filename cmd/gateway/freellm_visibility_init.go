@@ -82,12 +82,25 @@ func logFreeLLMLanding() {
 		// ★★ 文案必须**按落点来源分情况** ★★（★ 顾问复核当场抓到的第二版缺陷 ★）
 		//
 		// ★ 派生成功时 ⇒ 说「你的声明被忽略、落点是从站点域派生的」★
-		// ★ 而**站点域也没声明**时 ⇒ 压根没有任何落点 ⇒ 说「派生」是**假话** ★
+		// ★ 而**没有任何落点**时 ⇒ 压根不存在派生这回事 ⇒ 说「派生」是**假话** ★
 		// ★ ⇒ ⇒ 这条文案必须按 `landing.Source` 分支、★ 不能一句话套所有情形 ★
-		if landing.Source == admin.LandingSourceDerived {
+		//
+		// ★★★ 而「没有任何落点」这件事**本身**还要再分两种（★ L361 轮第三处假话 ★★★）：
+		//
+		//	★ ① 站点域**压根没声明** ⇒ ⇒ 运维的问题是「我没写」
+		//	★ ② 站点域**声明了、但形态非法**（★ 如 `https://kxpms.cn` ★）
+		//	   ⇒ ⇒ 运维的问题是「我写了、★ 但写错了」
+		//
+		//	★ ⇒ ⇒ 两者**绝不能**合并成同一句（★ 否则「写错」会被说成「没写」★）
+		//	★ ⇒ ⇒ 而 `siteDomain()` 归一化后两种都返回空 ⇒ ⇒ 必须单独判「声明过没有」★
+		switch {
+		case landing.Source == admin.LandingSourceDerived:
 			slog.Warn(appName + " landing: " + landing.EnvName + " is set but its value is not a valid http(s) URL " +
 				"— IGNORED (the landing below was derived from " + admin.EnvSiteDomain + " instead)")
-		} else {
+		case admin.SiteDomainDeclared():
+			slog.Warn(appName + " landing: " + landing.EnvName + " is set but its value is not a valid http(s) URL " +
+				"— IGNORED (and " + admin.EnvSiteDomain + " is set but is not a valid bare domain ⇒ no landing at all)")
+		default:
 			slog.Warn(appName + " landing: " + landing.EnvName + " is set but its value is not a valid http(s) URL " +
 				"— IGNORED (and " + admin.EnvSiteDomain + " is not set either ⇒ no landing at all)")
 		}
