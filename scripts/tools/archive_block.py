@@ -971,6 +971,25 @@ def commit_claim_only(root, ledger_rel, message, branch='main'):
 
 
 # ★ ★★ **★ declare 子命令（★ L300 轮新增 ★）★★ ★★
+def default_lane_identity(root):
+    """取本仓的 git 身份（★ 优先 `user.email` ★）⇒ ★ 用作声明册的默认 lane 标识 ★。
+
+    ★ ★★ **★ 为什么要有这个默认值（★ L372 轮补 ★）★★★：
+    ★   ★ 声明册的 `lane` 字段是【跨车道查重】的**唯一依据**（★ 工具按它判断「这条声明
+    ★     是不是别的车道写的」★）⇒ ★ ⇒ ★ **两条车道一旦共用同一个标识、★ 那道查重就
+    ★     分不出车道** ⇒ ★ ⇒ **谁声明的、谁都当成自己声明的** ⇒ ★ ⇒ **撞车防护形同虚设** ★
+    ★   ⇒ ★ ⇒ **默认取提交者自己的身份** ⇒ ★ ⇒ **不同车道默认就写出不同的标识** ⇒ ★ ⇒
+    ★     **那道查重才真正起作用** ★
+    ★   ⇒ ★ ⇒ ★ 而【显式给了 lane、★ 但它与本仓 git 身份不一致】★ ⇒ ★ ⇒ **当场告警**
+    ★     （★ 不拦、★ 只提示 ★）⇒ ★ ⇒ **拦下来会打断对侧的在途动作、★ 而提示足够** ★
+    """
+    for key in ('user.email', 'user.name'):
+        rc, out, _err = _git(['config', '--get', key], root)
+        if rc == 0 and out.strip():
+            return out.strip()
+    return 'unknown'
+
+
 def cmd_declare(args):
     """登记一条「本车道将归档哪一块」的声明（★ 追加进声明册 ★）。
 
@@ -979,6 +998,22 @@ def cmd_declare(args):
     ★   ⇒ ★ 写进仓内、★ 提交并推上去 ⇒ ★ ⇒ 对方 **fetch 就能看见** ★★
     """
     root = repo_root()
+    # ★ ★★ **★ lane 的取值口径（★ L372 轮补 ★）★★：
+    #   ★ **省略 ⇒ 默认取本仓 git 身份**（★ 那样不同车道默认就写出不同标识 ★）
+    #   ★ **给了但与 git 身份不一致 ⇒ 当场告警**（★ 不拦、★ 只提示 ★）
+    _lane_given = (args.lane or '').strip()
+    _lane_mine = default_lane_identity(root)
+    if not _lane_given:
+        args.lane = _lane_mine
+        print(f'★ 未给 lane ⇒ ★ **默认取本仓 git 身份**（★ {args.lane} ★）'
+              f'⇒ ★ 不同车道默认就写出不同标识、★ 跨车道查重才分得出车道 ★', file=sys.stderr)
+    else:
+        args.lane = _lane_given
+        if _lane_mine and args.lane != _lane_mine:
+            print(f'★ ★★ **注意**：★ 你给的 lane（★ {args.lane} ★）与本仓 git 身份'
+                  f'（★ {_lane_mine} ★）不一致 ⇒ ★ ⇒ **跨车道查重按 lane 字段判「是不是本车道」**'
+                  f' ⇒ ★ ⇒ **若多车道共用同一标识、★ 那道查重就分不出车道** ★',
+                  file=sys.stderr)
     path = os.path.join(root, args.ledger)
     rows = parse_declare_ledger(open(path, encoding='utf-8').read()
  if os.path.exists(path) else '')
@@ -2351,7 +2386,8 @@ def main(argv):
 
     p = sub.add_parser('declare', help='★ 登记「本车道将归档哪一块」的声明（★ L300 轮新增 ★）')
     p.add_argument('tag', help='★ 要归档的块号（★ 例：L277 ★）')
-    p.add_argument('lane', help='★ 声明方标识（★ 例：lane-a ★）')
+    p.add_argument('lane', nargs='?', default='',
+                   help='★ 声明方标识（★ 省略时默认取本仓 git 身份 user.email ★）★ 例：lane-a ★')
     p.add_argument('--ledger', default=DECLARE_LEDGER_REL, help='★ 声明册路径（★ 相对仓根 ★）')
     p.add_argument('--at', default='', help='★ 声明时间（★ ISO格式 ★；★ 默认取当前时间 ★）')
     p.add_argument('--note', default='', help='★ 理由（★ 可空 ★）')
