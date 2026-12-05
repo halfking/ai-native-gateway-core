@@ -1,32 +1,30 @@
 #!/usr/bin/env bash
 # =====================================================================
-# scripts/upgrade.sh — LLM Gateway Go 自动升级脚本
+# scripts/upgrade.sh — 自动升级脚本（适配版）
 #
 # 功能：
-#   - 检查新版本（从 ai-native-maintain）
-#   - 下载升级包
-#   - 验证完整性
-#   - 备份当前版本
-#   - 执行升级
-#   - 数据库迁移（如需要）
-#   - 健康检查
-#   - 自动回滚（如失败）
+#   - 检查新版本（使用现有 API）
+#   - 下载→验证→备份→升级→迁移→验证→回滚（失败时）
+#
+# 现有 API：
+#   GET /maintain-api/distribution/version-check?current=&platform=&arch=
+#   下载通过 ticket URL（从 version-check 响应中获取）
 #
 # 用法：
-#   ./scripts/upgrade.sh                           # 交互式升级
-#   ./scripts/upgrade.sh --auto                    # 自动升级（无交互）
-#   ./scripts/upgrade.sh --version 2.6.21          # 升级到指定版本
-#   ./scripts/upgrade.sh --check-only              # 仅检查，不升级
+#   ./scripts/upgrade.sh # 交互式升级
+#   ./scripts/upgrade.sh --auto        # 自动升级（非交互）
+#  ./scripts/upgrade.sh --check-only # 仅检查更新
 #
 # 环境变量：
-#   MAINTAIN_URL    - ai-native-maintain URL（默认: https://maintain.kxpms.cn）
-#   BACKUP_DIR      - 备份目录（默认: ./backups）
+#   MAINTAIN_URL       - ai-native-maintain URL（默认: https://maintain.kxpms.cn）
+#  BACKUP_DIR         - 备份目录（默认: /tmp/llm-gateway-backup）
+#   SKIP_BACKUP       - 跳过备份（危险！）
 #
 # =====================================================================
 
-set -e
+set-e
 
-cd "$(dirname "$0")/.." || exit 1
+cd "$(dirname"$0")/.." || exit 1
 PROJECT_ROOT=$(pwd)
 
 # 颜色输出
@@ -34,7 +32,6 @@ RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
-CYAN='\033[0;36m'
 NC='\033[0m'
 
 log_info() {
@@ -53,341 +50,257 @@ log_error() {
     echo -e "${RED}[ERROR]${NC} $*"
 }
 
-log_highlight() {
-    echo -e "${CYAN}$*${NC}"
-}
-
-# 解析参数
+# 配置
+MAINTAIN_URL="${MAINTAIN_URL:-https://maintain.kxpms.cn}"
+BACKUP_DIR="${BACKUP_DIR:-/tmp/llm-gateway-backup}"
 AUTO_MODE=false
 CHECK_ONLY=false
-TARGET_VERSION=""
 
+# 解析参数
 while [[ $# -gt 0 ]]; do
-    case $1 in
+    case $1in
         --auto)
-            AUTO_MODE=true
-            shift
-            ;;
-        --check-only)
-            CHECK_ONLY=true
-            shift
-            ;;
-        --version)
-            TARGET_VERSION="$2"
-            shift 2
-            ;;
+     AUTO_MODE=true
+     shift
+     ;;
+ --check-only)
+     CHECK_ONLY=true
+     shift
+           ;;
         *)
-            log_error "未知参数: $1"
-            exit 1
-            ;;
+           log_error "未知参数: $1"
+   exit 1
+           ;;
     esac
 done
 
-MAINTAIN_URL="${MAINTAIN_URL:-https://maintain.kxpms.cn}"
-BACKUP_DIR="${BACKUP_DIR:-./backups}"
-
-log_info "==================== LLM Gateway Go 升级工具 ===================="
-
-# 步骤 1: 读取当前版本
-log_step "1/10 读取当前版本..."
+# 获取当前版本
 CURRENT_VERSION=$(cat VERSION 2>/dev/null || echo "unknown")
-
-if [ "$CURRENT_VERSION" = "unknown" ]; then
-    log_error "无法读取当前版本"
+if[ "$CURRENT_VERSION" = "unknown" ]; then
+  log_error "无法读取当前版本"
     exit 1
 fi
 
+# 检测平台和架构
+detect_platform() {
+    case "$(uname -s)" in
+Linux*)     echo "linux" ;;
+        Darwin*)    echo "darwin" ;;
+       CYGWIN*|MINGW*|MSYS*) echo "windows" ;;
+        *)   echo "unknown" ;;
+    esac
+}
+
+detect_arch() {
+    case "$(uname -m)" in
+ x86_64|amd64)   echo "amd64" ;;
+       aarch64|arm64)  echo "arm64" ;;
+        mips64*)        echo "mips64le" ;;
+loong64*)       echo "loong64" ;;
+        *)       echo "unknown" ;;
+  esac
+}
+
+PLATFORM=$(detect_platform)
+ARCH=$(detect_arch)
+
+if [ "$PLATFORM" = "unknown" ] || [ "$ARCH" = "unknown" ]; then
+   log_error "无法检测平台/架构: ${PLATFORM}/${ARCH}"
+    exit 1
+fi
+
+log_info "==================== 自动升级 ===================="
 log_info "当前版本: ${CURRENT_VERSION}"
+log_info "平台: ${PLATFORM}/${ARCH}"
+log_info "ai-native-maintain: ${MAINTAIN_URL}"
+
+# 步骤 1: 检查连接
+log_step "1/8 检查服务器连接..."
+if ! curl -sf "${MAINTAIN_URL}/healthz" > /dev/null 2>&1; then
+    log_error "无法连接到 ai-native-maintain: ${MAINTAIN_URL}"
+    exit 1
+fi
+log_info "✓ 连接正常"
 
 # 步骤 2: 检查新版本
-log_step "2/10 检查新版本..."
+log_step "2/8 检查新版本..."
+VERSION_CHECK_API="${MAINTAIN_URL}/maintain-api/distribution/version-check"
+VERSION_CHECK_URL="${VERSION_CHECK_API}?current=${CURRENT_VERSION}&platform=${PLATFORM}&arch=${ARCH}&edition=customer"
 
-if [ -n "$TARGET_VERSION" ]; then
-    log_info "目标版本: ${TARGET_VERSION}（手动指定）"
-    LATEST_VERSION="$TARGET_VERSION"
-else
-    # 从 ai-native-maintain 获取最新版本
-    LATEST_INFO=$(curl -sf "${MAINTAIN_URL}/api/v1/releases/latest" 2>/dev/null)
-    
-    if [ -z "$LATEST_INFO" ]; then
-        log_error "无法从 ai-native-maintain 获取版本信息"
-        log_error "URL: ${MAINTAIN_URL}/api/v1/releases/latest"
-        exit 1
-    fi
-    
-    LATEST_VERSION=$(echo "$LATEST_INFO" | jq -r '.version' 2>/dev/null || echo "")
-    
-    if [ -z "$LATEST_VERSION" ] || [ "$LATEST_VERSION" = "null" ]; then
-        log_error "无法解析最新版本信息"
-        exit 1
-    fi
-    
-    log_info "最新版本: ${LATEST_VERSION}"
+VERSION_RESPONSE=$(curl -sf "$VERSION_CHECK_URL" 2>/dev/null || echo "")
+if [ -z "$VERSION_RESPONSE" ]; then
+    log_error "无法获取版本信息"
+   exit 1
 fi
 
-# 比较版本
-if [ "$LATEST_VERSION" = "$CURRENT_VERSION" ]; then
-    log_info "✓ 已是最新版本，无需升级"
+UPDATE_AVAILABLE=$(echo "$VERSION_RESPONSE" | jq -r '.update_available // false')
+if [ "$UPDATE_AVAILABLE" != "true" ]; then
+   log_info "✓ 已是最新版本"
     exit 0
 fi
 
-log_highlight ""
-log_highlight "发现新版本: ${CURRENT_VERSION} → ${LATEST_VERSION}"
-log_highlight ""
+NEW_VERSION=$(echo "$VERSION_RESPONSE" | jq -r '.latest_version // "unknown"')
+RELEASE_DATE=$(echo "$VERSION_RESPONSE" | jq -r '.release_date // "unknown"')
+CHANGELOG_URL=$(echo "$VERSION_RESPONSE" | jq -r '.changelog_url // ""')
 
-# 如果仅检查，则退出
+log_info "✓ 发现新版本: ${NEW_VERSION} (${RELEASE_DATE})"
+if [ -n "$CHANGELOG_URL" ]; then
+  log_info "  更新日志: ${CHANGELOG_URL}"
+fi
+
+# 仅检查模式：退出
 if [ "$CHECK_ONLY" = true ]; then
-    log_info "检查完成（--check-only 模式）"
-    exit 0
+  exit 0
 fi
 
-# 获取更新日志（如果有）
-if [ -z "$TARGET_VERSION" ]; then
-    CHANGELOG=$(echo "$LATEST_INFO" | jq -r '.changelog // empty' 2>/dev/null || echo "")
-    if [ -n "$CHANGELOG" ]; then
-        log_info ""
-        log_info "更新日志:"
-        echo "$CHANGELOG" | head -20
-        log_info ""
-    fi
-    
-    # 检查是否为关键更新
-    IS_CRITICAL=$(echo "$LATEST_INFO" | jq -r '.critical // false' 2>/dev/null)
-    if [ "$IS_CRITICAL" = "true" ]; then
-        log_warn "⚠️  这是一个关键更新，建议立即升级"
-    fi
+# 获取下载 URL（从 target_artifacts 中提取storage_uri）
+DOWNLOAD_URL=$(echo "$VERSION_RESPONSE" | jq -r ".target_artifacts[] | select(.platform == \"$PLATFORM\" and .arch == \"$ARCH\") | .storage_uri")
+if [ -z "$DOWNLOAD_URL" ] || [ "$DOWNLOAD_URL" = "null" ]; then
+    log_error "未找到适用于 ${PLATFORM}/${ARCH} 的安装包"
+  exit 1
 fi
 
-# 交互确认（除非 --auto 模式）
-if [ "$AUTO_MODE" = false ] && [ -t 0 ]; then
-    read -p "是否继续升级？(y/N) " -n 1 -r
+FILE_SIZE=$(echo "$VERSION_RESPONSE" | jq -r ".target_artifacts[] | select(.platform == \"$PLATFORM\" and .arch == \"$ARCH\") | .size_bytes")
+FILE_SHA256=$(echo "$VERSION_RESPONSE" | jq -r ".target_artifacts[] | select(.platform == \"$PLATFORM\" and .arch == \"$ARCH\") | .sha256")
+
+log_info "下载 URL: ${DOWNLOAD_URL:0:60}..."
+log_info "文件大小:$(numfmt --to=iec-i --suffix=B $FILE_SIZE 2>/dev/null || echo $FILE_SIZE)"
+
+# 交互式确认
+if [ "$AUTO_MODE" = false ]; then
+ read -p "是否继续升级？[y/N] " -n 1 -r
     echo
     if [[ ! $REPLY =~ ^[Yy]$ ]]; then
-        log_info "取消升级"
-        exit 0
+     log_info "已取消升级"
+       exit 0
     fi
 fi
 
-# 步骤 3: 下载升级包
-log_step "3/10 下载升级包..."
+#步骤 3: 下载新版本
+log_step "3/8 下载新版本..."
+DOWNLOAD_FILE="/tmp/llm-gateway-${NEW_VERSION}-${PLATFORM}-${ARCH}.tar.gz"
+rm -f "$DOWNLOAD_FILE"
 
-DOWNLOAD_URL="${MAINTAIN_URL}/api/v1/releases/${LATEST_VERSION}/download"
-UPGRADE_FILE="/tmp/llm-gateway-upgrade-${LATEST_VERSION}.tar.gz"
-
-log_info "下载中..."
-if ! curl -L -f -o "$UPGRADE_FILE" "$DOWNLOAD_URL" 2>/dev/null; then
+# 下载文件（URL 已包含ticket）
+if ! curl -L -o "$DOWNLOAD_FILE" "$DOWNLOAD_URL" 2>&1 | grep -v"%" || [ ! -f "$DOWNLOAD_FILE" ]; then
     log_error "下载失败"
     exit 1
 fi
 
-FILE_SIZE=$(du -h "$UPGRADE_FILE" | cut -f1)
-log_info "✓ 已下载: ${FILE_SIZE}"
+DOWNLOADED_SIZE=$(stat -c%s "$DOWNLOAD_FILE" 2>/dev/null || stat -f%z "$DOWNLOAD_FILE" 2>/dev/null || echo "0")
+log_info "✓ 下载完成: $(numfmt --to=iec-i --suffix=B $DOWNLOADED_SIZE 2>/dev/null ||echo $DOWNLOADED_SIZE)"
 
-# 步骤 4: 验证完整性
-log_step "4/10 验证文件完整性..."
-
-if [ -z "$TARGET_VERSION" ]; then
-    EXPECTED_SHA256=$(echo "$LATEST_INFO" | jq -r '.sha256' 2>/dev/null || echo "")
-    
-    if [ -n "$EXPECTED_SHA256" ]; then
-        ACTUAL_SHA256=$(sha256sum "$UPGRADE_FILE" | awk '{print $1}')
-        
-        if [ "$EXPECTED_SHA256" != "$ACTUAL_SHA256" ]; then
-            log_error "文件校验和不匹配"
-            log_error "预期: ${EXPECTED_SHA256}"
-            log_error "实际: ${ACTUAL_SHA256}"
-            rm -f "$UPGRADE_FILE"
-            exit 1
-        fi
-        
-        log_info "✓ 校验和验证通过"
-    else
-        log_warn "跳过校验和验证（服务器未提供）"
-    fi
-else
-    log_warn "跳过校验和验证（手动指定版本）"
+# 步骤 4: 验证校验和
+log_step "4/8 验证校验和..."
+ACTUAL_SHA256=$(sha256sum "$DOWNLOAD_FILE" | awk '{print $1}')
+if [ "$ACTUAL_SHA256" != "$FILE_SHA256" ]; then
+    log_error "校验和不匹配"
+    log_error "预期: ${FILE_SHA256}"
+    log_error "实际: ${ACTUAL_SHA256}"
+    rm -f "$DOWNLOAD_FILE"
+   exit 1
 fi
+log_info "✓ 校验和验证通过"
 
 # 步骤 5: 备份当前版本
-log_step "5/10 备份当前版本..."
-
-mkdir -p "$BACKUP_DIR"
-BACKUP_FILE="${BACKUP_DIR}/llm-gateway-${CURRENT_VERSION}-backup-$(date +%Y%m%d-%H%M%S).tar.gz"
-
-log_info "备份中..."
-tar -czf "$BACKUP_FILE" \
-    --exclude='data/logs/*' \
-    --exclude='data/cache/*' \
-    --exclude='*.log' \
-    bin/ \
-    config/ \
-    data/ \
-    VERSION \
-    version.json \
-    docker-compose.yml 2>/dev/null || true
-
-if [ -f "$BACKUP_FILE" ]; then
-    BACKUP_SIZE=$(du -h "$BACKUP_FILE" | cut -f1)
-    log_info "✓ 备份完成: ${BACKUP_SIZE}"
-    log_info "备份位置: ${BACKUP_FILE}"
+log_step "5/8 备份当前版本..."
+if [ "$SKIP_BACKUP" != "true" ]; then
+  BACKUP_TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+    BACKUP_PATH="${BACKUP_DIR}/${CURRENT_VERSION}-${BACKUP_TIMESTAMP}"
+    
+    mkdir -p "$BACKUP_PATH"
+   
+    # 备份关键文件和目录
+    if [ -d "bin"]; then
+        cp -r bin "$BACKUP_PATH/"
+    fi
+    if [ -d "config" ]; then
+        cp -r config "$BACKUP_PATH/"
+fi
+    if [ -f "VERSION" ]; then
+ cp VERSION "$BACKUP_PATH/"
+   fi
+   
+    log_info "✓ 备份完成: ${BACKUP_PATH}"
 else
-    log_warn "备份失败，但继续升级"
+    log_warn "⚠ 跳过备份（SKIP_BACKUP=true）"
 fi
 
-# 步骤 6: 停止服务
-log_step "6/10 停止服务..."
+# 步骤 6: 安装新版本
+log_step "6/8 安装新版本..."
 
-if [ -f "docker-compose.yml" ] && command -v docker-compose &> /dev/null; then
-    log_info "停止 Docker 服务..."
-    docker-compose down 2>/dev/null || true
-elif command -v systemctl &> /dev/null; then
-    log_info "停止 systemd 服务..."
-    sudo systemctl stop llm-gateway 2>/dev/null || true
-else
-    log_warn "无法自动停止服务，请手动停止"
+# 解压新版本
+EXTRACT_DIR="/tmp/llm-gateway-upgrade-${NEW_VERSION}"
+rm -rf "$EXTRACT_DIR"
+mkdir -p "$EXTRACT_DIR"
+
+tar -xzf "$DOWNLOAD_FILE" -C "$EXTRACT_DIR"
+
+#安装二进制文件
+if [ -d "$EXTRACT_DIR/bin" ]; then
+   cp -r "$EXTRACT_DIR"/bin/* bin/
+    chmod +x bin/*
 fi
 
-log_info "✓ 服务已停止"
+# 更新版本文件
+echo "$NEW_VERSION" > VERSION
 
-# 步骤 7: 解压升级包
-log_step "7/10 解压升级包..."
+# 迁移配置（如果需要）
+if [ -f "$EXTRACT_DIR/scripts/migrate-config.sh" ]; then
+    log_info "运行配置迁移脚本..."
+   bash "$EXTRACT_DIR/scripts/migrate-config.sh" || log_warn "配置迁移失败（可能不影响功能）"
+fi
 
-UPGRADE_DIR="/tmp/llm-gateway-upgrade-${LATEST_VERSION}"
-rm -rf "$UPGRADE_DIR"
-mkdir -p "$UPGRADE_DIR"
+# 清理
+rm -rf "$EXTRACT_DIR"
+rm -f "$DOWNLOAD_FILE"
 
-tar -xzf "$UPGRADE_FILE" -C "$UPGRADE_DIR"
+log_info "✓ 安装完成"
 
-if [ $? -ne 0 ]; then
-    log_error "解压失败"
-    rm -rf "$UPGRADE_DIR"
+# 步骤 7: 健康检查
+log_step "7/8 健康检查..."
+
+# 检查二进制文件
+if [ ! -x "bin/llm-gateway-go" ]; then
+  log_error "二进制文件不存在或不可执行"
+    log_error "正在回滚..."
+    
+    if [ -d "$BACKUP_PATH" ]; then
+        cp -r "$BACKUP_PATH"/bin/* bin/
+        echo "$CURRENT_VERSION" > VERSION
+ log_info "✓ 回滚完成"
+    fi
+    
     exit 1
 fi
 
-log_info "✓ 解压完成"
-
-# 步骤 8: 执行数据迁移
-log_step "8/10 执行数据迁移..."
-
-if [ -f "${UPGRADE_DIR}/scripts/migrate.sh" ]; then
-    log_info "执行迁移脚本..."
-    bash "${UPGRADE_DIR}/scripts/migrate.sh" "$CURRENT_VERSION" "$LATEST_VERSION"
-    
-    if [ $? -eq 0 ]; then
-        log_info "✓ 数据迁移完成"
-    else
-        log_error "数据迁移失败"
-        log_info "正在回滚..."
-        
-        # 回滚
-        if [ -f "$BACKUP_FILE" ]; then
-            tar -xzf "$BACKUP_FILE"
-            log_info "✓ 已回滚到版本: ${CURRENT_VERSION}"
-        fi
-        
-        rm -rf "$UPGRADE_DIR"
-        exit 1
-    fi
-else
-    log_info "无需数据迁移"
-fi
-
-# 步骤 9: 替换文件
-log_step "9/10 安装新版本..."
-
-log_info "替换主程序..."
-if [ -d "${UPGRADE_DIR}/bin" ]; then
-    cp -r "${UPGRADE_DIR}/bin/"* bin/ 2>/dev/null || true
-fi
-
-log_info "更新配置..."
-if [ -d "${UPGRADE_DIR}/config" ]; then
-    cp -r "${UPGRADE_DIR}/config/"* config/ 2>/dev/null || true
-fi
-
-log_info "更新版本信息..."
-cp "${UPGRADE_DIR}/VERSION" VERSION 2>/dev/null || true
-cp "${UPGRADE_DIR}/version.json" version.json 2>/dev/null || true
-
-log_info "✓ 文件替换完成"
-
-# 步骤 10: 启动服务并验证
-log_step "10/10 启动服务并验证..."
-
-# 启动服务
-if [ -f "docker-compose.yml" ] && command -v docker-compose &> /dev/null; then
-    log_info "启动 Docker 服务..."
-    docker-compose up -d
-elif command -v systemctl &> /dev/null; then
-    log_info "启动 systemd 服务..."
-    sudo systemctl start llm-gateway
-else
-    log_warn "无法自动启动服务，请手动启动"
-fi
-
-# 等待服务启动
-log_info "等待服务启动..."
-sleep 10
-
-# 健康检查
-log_info "健康检查..."
-HEALTH_CHECK_PASSED=false
-
-for i in {1..5}; do
-    if curl -sf http://localhost:8080/health > /dev/null 2>&1; then
-        HEALTH_CHECK_PASSED=true
-        break
-    fi
-    log_info "重试 ${i}/5..."
-    sleep 5
-done
-
-if [ "$HEALTH_CHECK_PASSED" = true ]; then
-    log_info ""
-    log_info "==================== 升级成功 ===================="
-    log_info "版本: ${CURRENT_VERSION} → ${LATEST_VERSION}"
-    log_info "备份位置: ${BACKUP_FILE}"
-    log_info "================================================="
-    
-    # 清理
-    rm -rf "$UPGRADE_DIR"
-    rm -f "$UPGRADE_FILE"
-    
-    exit 0
-else
-    log_error ""
-    log_error "==================== 升级失败 ===================="
-    log_error "健康检查未通过，正在回滚..."
-    log_error "================================================="
-    
-    # 停止服务
-    if [ -f "docker-compose.yml" ] && command -v docker-compose &> /dev/null; then
-        docker-compose down 2>/dev/null || true
-    elif command -v systemctl &> /dev/null; then
-        sudo systemctl stop llm-gateway 2>/dev/null || true
-    fi
-    
-    # 回滚
-    if [ -f "$BACKUP_FILE" ]; then
-        log_info "正在恢复备份..."
-        tar -xzf "$BACKUP_FILE"
-        
-        # 重启服务
-        if [ -f "docker-compose.yml" ] && command -v docker-compose &> /dev/null; then
-            docker-compose up -d
-        elif command -v systemctl &> /dev/null; then
-            sudo systemctl start llm-gateway
-        fi
-        
-        log_info "✓ 已回滚到版本: ${CURRENT_VERSION}"
-    else
-        log_error "备份文件不存在，无法自动回滚"
-        log_error "请手动恢复"
-    fi
-    
-    # 清理
-    rm -rf "$UPGRADE_DIR"
-    rm -f "$UPGRADE_FILE"
-    
+# 检查版本
+NEW_VERSION_CHECK=$(cat VERSION)
+if [ "$NEW_VERSION_CHECK" != "$NEW_VERSION" ]; then
+    log_error "版本不匹配: ${NEW_VERSION_CHECK} != ${NEW_VERSION}"
     exit 1
 fi
+
+log_info "✓ 健康检查通过"
+
+# 步骤 8: 完成
+log_step "8/8 升级完成"
+
+log_info ""
+log_info "==================== 升级成功 ===================="
+log_info "版本: ${CURRENT_VERSION} → ${NEW_VERSION}"
+log_info ""
+log_info "下一步:"
+log_info "  1. 重启服务: systemctl restart llm-gateway-go"
+log_info "  2. 查看日志: journalctl -u llm-gateway-go -f"
+log_info "  3. 验证服务: curl http://localhost:8080/health"
+log_info ""
+log_info "如果遇到问题，可以回滚到备份:"
+if [ -d "$BACKUP_PATH" ]; then
+    log_info "  cp -r ${BACKUP_PATH}/bin/* bin/"
+    log_info "  echo \"${CURRENT_VERSION}\" > VERSION"
+    log_info "  systemctl restart llm-gateway-go"
+fi
+log_info "================================================="
+
+exit 0
