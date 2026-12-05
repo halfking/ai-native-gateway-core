@@ -870,13 +870,14 @@ guards-win-baseline: ## Windows 全量测试基线门（bash scripts/guards/chec
 #   ⇒ ⇒ ★ ⇒ ★ ⇒ ★ ⇒ ⇒ **★ 本门在 `guards-fast` 里 ⇒ ★ 所以它**进载体** ★（★ 沿 L199 轮那条教训：★
 #   ⇒ ⇒ ★ ⇒ ★ ⇒ ★ ⇒ ⇒ 「★ 新加的步永远轮不到跑 ★」★）★★
 .PHONY: guards-archive-tool
-guards-archive-tool: ## 归档工具自测门（快门 · 跑 `scripts/tools/archive_block.py selftest` 的全量样例（★ 条数运行时数出 ★）＋ **归档车道可用性门** ＋ **段头形态归属门** ＋ **本门自己的 CI 接线自证**）
+guards-archive-tool: ## 归档工具自测门（快门 · 跑 `scripts/tools/archive_block.py selftest` 的全量样例（★ 条数运行时数出 ★）＋ **归档车道可用性门** ＋ **段头形态归属门** ＋ **声明提交路径门（★ L369 轮接进 ⇒ 此前无调用方从未自动跑 ★）** ＋ **本门自己的 CI 接线自证**）
 	@python3 $(CURDIR)/scripts/tools/archive_block.py selftest
 	@bash $(CURDIR)/tests/archive_tool_liveness_test.sh
 	@bash $(CURDIR)/tests/archive_tool_forms_test.sh
+	@bash $(CURDIR)/scripts/tools/test_archive_declare_commit.sh
 	@bash $(CURDIR)/tests/archive_tool_ci_wiring_test.sh
 
-guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-deploy-ledger-selftest guards-select-star-order-selftest guards-maestro-flow-anchor guards-deploy-site-domain ## 运行**CI 预算内**的审计守卫（快门 + **Maestro flow 锚点存在性门** + installer 跨模块门 + shell 门 + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门 + **部署通道覆盖门的夹具测试（方案 C · 七臂 · 纯 shell 零依赖）** + **站点域声明门（★ L357 轮接进快门 ⇒ 此前无调用方从未自动跑 ★）**；不含 ursmcheck 慢门）
+guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-deploy-ledger-selftest guards-select-star-order-selftest guards-maestro-flow-anchor guards-deploy-site-domain guards-freellm-landing ## 运行**CI 预算内**的审计守卫（快门 + **Maestro flow 锚点存在性门** + installer 跨模块门 + shell 门 + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门 + **部署通道覆盖门的夹具测试（方案 C · 七臂 · 纯 shell 零依赖）** + **站点域声明门（★ L357 轮接进快门 ⇒ 此前无调用方从未自动跑 ★）** + **FreeLLM 落点单一真源门（★ L361 轮接进快门 ⇒ 守「启动期与请求期不共用解析」那个形态 ★）**；不含 ursmcheck 慢门）
 	$(GO) test $(GUARD_PACKAGES) -count=1 -timeout=600s
 
 # scripts/deploy-seamless-site_domain_test.sh —— 站点域声明门（★ 2026-12-04 落仓、
@@ -895,6 +896,35 @@ guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledg
 .PHONY: guards-deploy-site-domain
 guards-deploy-site-domain: ## 站点域声明门（快门 · 纯 bash3.2 · 零依赖 · L357 轮接进 CI 快门族）
 	@bash $(CURDIR)/scripts/deploy-seamless-site_domain_test.sh
+
+# scripts/freellm-landing-single-source_test.sh —— 「FreeLLM 落点单一真源」门
+# （★ 2026-12-06 L361 轮落仓并接线 ★）。
+#
+# ★★ 为什么必须接进 guards-fast（★ 否则这批判据在 CI 上是死的 ★）：
+#   · 本仓唯一在跑的载体是 `.workflow/main-verify.yml` ⇒ ★ 它跑的是 `make guards-fast`
+#   ⇒ ★ 而此前**没有**任何门看守「启动期与请求期是否共用同一套落点解析」★
+#   ⇒ ★ ★ 而这正是 L361 轮实测坐实的那个真缺陷的**形态** ★
+#   ⇒ ★ ⇒ 本门就是那道缺陷的**形态守卫**（★ L358轮那条教训：**「一门没人跑的
+#   ★   守卫是文档，不是门」** ★）。
+#
+# ★ 实测成本：**7 项检查 / <1s**（★ 纯 bash3.2、★ 零编译、★ 零外部依赖 ★）
+#   ⇒ ⇒ 远在快门预算内。
+#
+# ★ 门判什么（★ 共 7 项 ★）：
+#   ① 启动侧不许自己读 env（★ 否则它就是第二套解析 ★）
+#   ② 启动侧必须消费 admin包的单一真源
+#   ③ 请求期与启动期必须指向同一个函数（★ 同构由构造保证 ★）
+#   ④ 共享真源必须真的做形态校验（★ 不许退化成原样透传 ★）
+#   ⑤ 共享真源必须真的做站点域归一化
+#   ⑥ 请求期不许保留用不到的 *http.Request 参数（★ 那会误导读者 ★）
+#   ⑦ 负控自证（★ 变异 ⇒ 本门自己必须红 ★）
+#
+# ★★ 与钉测的边界（★ 说清 ★）：★ 本门守**形态**（★ 有没有两份解析 ★）、
+# ★ 而「落点算得对不对」由 `cmd/gateway/freellm_visibility_init_test.go` 的
+# ★ 逐形态钉测守（★ 13 形态 × 独立硬编码期望值 ★）⇒ ★ 两者互补 ★
+.PHONY: guards-freellm-landing
+guards-freellm-landing: ## FreeLLM 落点单一真源门（快门 · 纯 bash3.2 · 零依赖 · L361 轮接进 CI 快门族）
+	@bash $(CURDIR)/scripts/freellm-landing-single-source_test.sh
 
 # scripts/guards/check-shell-fullwidth-var.sh —— 「裸 $VAR 紧跟非 ASCII 字节」门。
 #
@@ -1166,6 +1196,37 @@ test-pg-contracts: ## 隔离 PostgreSQL 合约门禁（需要两个专用、低�
 .PHONY: test-realdb-gate
 test-realdb-gate: ## 运行 bg 真库判据（需 TEST_DATABASE_URL/TEST_DB_URL；缺 DSN 退出码 2）
 	@bash scripts/run-realdb-gate.sh
+
+# maas/billing 包的**真库**判据专用入口（2026-12-05 L343 轮新增）。
+#
+# ★ 为什么必须独立于 test-realdb-gate ★：
+#   那支脚本的名单、存在性自检、反向自检、分母统计**全部绑定在 ./bg/ 包**
+#   ⇒ ⇒ 把 maas/billing 的门塞进去会**破坏它的分母语义**（★ 那正是它全部读数
+#   可信的基础 ★）⇒ ★ ⇒ 而两条通道的 DSN 变量也不同（★ bg/ 用
+#   TEST_DATABASE_URL、★ 这里用 LLM_GATEWAY_BILLING_TEST_DSN ★）⇒ ★ ⇒
+#   **两条通道必须各自独立** ★
+#
+# ★ 为什么它必须存在（★ 它治的是哪个病 ★）：★ maas/billing 的真库门在裸
+#   `go test ./maas/billing/` 下**静默 t.Skip**（★ DSN 未设时 ★）⇒ ★ ⇒ 而
+#   「折叠掉的 SKIP」与「通过」在输出上无法区分 ⇒ ★ ⇒ 2026-12-05 L343 轮
+#   实测就撞到了这个病：★ **那道门独自抓出了上游 loader 的剥层口径缺陷**、
+#   ★ 而它在本地一直是 SKIP、★ 从未提供过任何证据 ★ ⇒ ★ ⇒ **所以它必须有
+#   一个能被主动调用的入口** ★
+#
+# 用法：
+#   LLM_GATEWAY_BILLING_TEST_DSN='postgres://...' make test-billing-realdb-gate
+#   scripts/run-billing-realdb-gate.sh --list   # 只列登记了哪些，不连库
+#
+# ⚠ 退出码（★ 2026-12-06 订正 ★）：脚本层 **0 全过／1 有 FAIL／2 缺 DSN**（★ 三态可区分 ★）
+#   ⇒ ★ 而【★ make 层【区分不了】★】★：★ GNU make 对 recipe 失败**一律**退出 2
+#   ⇒ ★ ⇒ 「缺 DSN（脚本退 2）」与「有判据红（脚本退 1）」在 make 层**都是 2**
+#   ⇒ ★ ⇒ **要区分请直接调脚本、看它的退出码与输出**（★ 别只看 make 成功与否 ★）。
+# ⚠ maas/billing 的真库门会 **INSERT** ⇒ ⇒ **请把 DSN 指向一次性库**
+#   （★ 库名须含 _it 或 scratch/e2e/tmp/bench/itgate、★ 否则那条腿会被
+#   internal/testguard 的隔离库守卫挡下而 SKIP ★）。
+.PHONY: test-billing-realdb-gate
+test-billing-realdb-gate: ## 运行 maas/billing 真库判据（需 LLM_GATEWAY_BILLING_TEST_DSN；缺 DSN 退出码 2）
+	@bash scripts/run-billing-realdb-gate.sh
 
 .PHONY: test-sessionforensics
 test-sessionforensics: ## sessionforensics 全套（含真实数据回放）
