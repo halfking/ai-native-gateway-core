@@ -1297,9 +1297,7 @@ func (c *Client) GetProbeCandidates(ctx context.Context, model, profile, tenantI
 	if canonical == "" {
 		return nil, nil
 	}
-	if tenantID == "" {
-		tenantID = "default"
-	}
+	tenantID = normalizeCandidateTenant(tenantID)
 	// 2026-07-17 audit fix (P1): profile was previously a dead parameter.
 	// Normalise it the same way resolveModelDB/aliasRawNamesDB do so the
 	// alias EXISTS path honours client_profiles (empty matches all, matching
@@ -2141,7 +2139,7 @@ SELECT
 		-- signal; the router's cache dimension fail-opens to neutral exactly
 		-- like rsr at cold start.
 		CROSS JOIN LATERAL recent_cache_hit_rate(c.id, mo.raw_model_name, 50) AS chr
-			WHERE (p.tenant_id = $2 OR p.tenant_id = 'default')
+			WHERE ` + candidateTenantUsableSQL + `
 
 
 		  -- 2026-09-25 audit round 8 (D10): the sibling-EXISTS hard gate that was
@@ -2247,9 +2245,9 @@ func (c *Client) loadCandidatesByModalityDB(ctx context.Context, clientModel, te
 
 	// 2026-07-03: Bug #7 fix - support tenantID parameter
 	// If tenantID is empty, use 'default' as fallback (backward compatibility)
-	if tenantID == "" {
-		tenantID = "default"
-	}
+	// ★ 2026-12-05（L350 轮）：回落逻辑收进共享件 normalizeCandidateTenant，
+	// ★   与归因 SQL（candidate_empty_diag.go）同源 ⇒ 两条 SQL 的租户口径不可能分叉。
+	tenantID = normalizeCandidateTenant(tenantID)
 
 	var rows pgx.Rows
 	var err error
