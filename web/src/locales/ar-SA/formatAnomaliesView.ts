@@ -130,7 +130,9 @@ export default {
           resolveSelected: 'حل المحدد',
           resolveFiltered: 'حل كل غير المحلول',
       },
-      table: {          trigger: 'النوع',
+      table: {
+          day: 'اليوم',
+          trigger: 'النوع',
           param: 'المعامل / الاقتراح',
           status: 'الحالة',
           occurrences: 'المرات',

@@ -4,18 +4,18 @@
 // 2026-11-19: Added globalModelFilter (global multi-model filter).
 export default {
   page: {
-    title: 'Standard model pricing - {name}',
+    title: 'Standard model pricing',
     refresh: 'Refresh',
     refreshLoading: 'Loading…'
   },
   desc: '<strong>One row per canonical model</strong>. Users only need to know how much a model costs, not which vendor backs it. The global base × discount applies to <strong>non-manual</strong> dimensions; manual fields are unaffected. Multimodal models (vision / audio / video) are billed per their dedicated token rate.',
   globalModelFilter: {
-    title: 'Global model filter - {name}',
+    title: 'Global model filter',
     label: 'Search standard models',
     placeholder: 'Select models (multi-select supported)…'
   },
   settings: {
-    title: 'Pricing settings - {name}',
+    title: 'Pricing settings',
     inputToken: 'Input tokens',
     outputToken: 'Output tokens',
     cacheReadToken: 'Cache read tokens',
@@ -101,7 +101,7 @@ export default {
 
   history: {
     open: 'Open',
-    title: 'History - {name}',
+    title: 'History',
     empty: 'No history',
     changesTitle: "Pricing changes",
     openChanges: "Pricing changes",

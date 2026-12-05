@@ -77,10 +77,10 @@ export default {
   },
   
   error: {
-    notTokenPlanMode: "Der aktuelle Mandant hat den token_plan-Abrechnungsmodus nicht aktiviert (Modus: {mode}) und kann die Fensterkontingentfunktionen nicht verwenden",
+    notTokenPlanMode: "Der aktuelle Mandant hat den token_plan Abrechnungsmodus nicht aktiviert und kann Fensterkontingent-Funktionen nicht verwenden",
     saveFailed: 'Speichern fehlgeschlagen',
-    invalidLimit: "Das {window}-Kontingentlimit muss größer oder gleich 0 sein",
-    invalidPolicy: "Die {window}-Überschreitungsrichtlinie ist ungültig, bitte wählen Sie eine gültige Richtlinie",
+    invalidLimit: "Kontingentlimit muss größer oder gleich 0 sein",
+    invalidPolicy: "Bitte wählen Sie eine gültige Überschreitungsrichtlinie",
   },
   
   note: {

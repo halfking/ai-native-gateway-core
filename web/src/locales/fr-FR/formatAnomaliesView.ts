@@ -130,7 +130,9 @@ export default {
           resolveSelected: 'Résoudre la sélection',
           resolveFiltered: 'Résoudre tout non résolu',
       },
-      table: {          trigger: 'Type',
+      table: {
+          day: 'Jour',
+          trigger: 'Type',
           param: 'Paramètre / suggestion',
           status: 'Statut',
           occurrences: 'Occurrences',

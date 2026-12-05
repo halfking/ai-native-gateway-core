@@ -4,18 +4,18 @@
 // 2026-11-19：新增 globalModelFilter（全局模型多选过滤器）。
 export default {
   page: {
-    title: '标准模型定价 - {name}',
+    title: '标准模型定价',
     refresh: '刷新',
     refreshLoading: '加载中…'
   },
   desc: '<strong>每个标准模型一行</strong>。用户只需知道用这个模型需要花多少成本，无需关心供应商。全局基准 × 折扣系数应用于<strong>未手工定价</strong>的维度；已勾选「手工」的字段不受全局变更影响。多模态模型（vision / audio / video）的 token 单独按其专属费率计费。',
   globalModelFilter: {
-    title: '全局模型过滤 - {name}',
+    title: '全局模型过滤',
     label: '搜索标准模型',
     placeholder: '选择模型（支持多选）…'
   },
   settings: {
-    title: '定价设置 - {name}',
+    title: '定价设置',
     inputToken: '输入 Token',
     outputToken: '输出 Token',
     cacheReadToken: '缓存读 Token',
@@ -101,7 +101,7 @@ export default {
 
   history: {
     open: '打开',
-    title: '历史记录 - {name}',
+    title: '历史记录',
     empty: '暂无历史',
     changesTitle: "订价变化",
     openChanges: "订价变化",

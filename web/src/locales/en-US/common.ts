@@ -22,6 +22,7 @@ export default {
     back: 'Back',
     search: 'Search',
     filter: 'Filter',
+    clear: 'Clear',
 
     apply: 'Apply',
     detail: 'Details',
