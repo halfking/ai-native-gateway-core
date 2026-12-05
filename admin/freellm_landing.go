@@ -76,6 +76,28 @@ type SiblingLanding struct {
 	InvalidExplicitEnv bool
 }
 
+// SiteDomainDeclared reports whether the operator declared a site domain **at all**,
+// regardless of whether the declared value is usable.
+//
+// ★★ Why this exists (★ L361 轮实测抓到的一处真缺陷 ★★):
+//
+//	★ 启动期可见性日志在「显式声明非法」时会告警 ★
+//	★ ⇒ ★ 而它需要区分两种**不同**的站点域情形 ★
+//
+//		① 站点域**压根没声明** ⇒ ⇒ 运维的问题是「我没写」
+//		② 站点域**声明了、但形态非法**（★ 如 `https://kxpms.cn` ★）
+//		   ⇒ ⇒ 运维的问题是「我写了、★ 但写错了」
+//
+//	★ ⇒ ⇒ **两者绝不能合并成同一句文案**（★ 否则「写错」会被说成「没写」★）
+//	★ ⇒ ⇒ 而 `siteDomain()` 归一化后**两种都返回空** ⇒ ⇒ 判不出来 ★
+//	★ ⇒ ⇒ 所以这里单独判**原始声明是否存在** ★
+//
+// ★ 返回 true 只表示「声明过」；★ 是否**可用**由 siteDomain() 决定 ★。
+func SiteDomainDeclared() bool {
+	v, ok := os.LookupEnv(EnvSiteDomain)
+	return ok && strings.TrimSpace(v) != ""
+}
+
 // SiblingLandingForStartup 解析某个兄弟服务的**有效公网基址**（★ 启动期用 ★）。
 //
 // ★ 这条两级链与请求期 `siblingServiceURL` 的前两级**逐字同构** ★：
