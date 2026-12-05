@@ -16,7 +16,7 @@ export default {
   colTitle: '標題',
   colSessionKey: '會話標識',
   colTenant: '租戶',
-  colRequests: '請求數',
+
   colTurns: '輪次',
   colCost: '總費用',
   colUpdatedAt: '最近更新時間',

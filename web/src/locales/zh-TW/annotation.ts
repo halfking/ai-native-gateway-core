@@ -19,9 +19,7 @@ export default {
     all: '全部',
     annotatedOnly: '已標註',
     unannotatedOnly: '未標註',
-    query: '查詢',
-    reset: '重設',
-  },
+    query: '查詢',  },
   form: {
     title: '標註樣本',
     requestId: '請求 ID',

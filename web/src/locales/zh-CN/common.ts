@@ -2,7 +2,7 @@
 // 高频词（取消/确认/启用/禁用/加载中）在多个模块引用，优先抽取。
 export default {
  //2026-11-19补齐：并行会话（销售看板/定价页全局过滤器）直接引用的顶层键
- clear: "清空",
+
  noData: "暂无数据",
  //2026-11-19补齐：并行会话（销售看板/定价页全局过滤器）直接引用的顶层键
   credentialFallback: '凭据',
@@ -22,7 +22,7 @@ export default {
     back: '返回',
     search: '搜索',
     filter: '筛选',
-    clear: '清除',
+
     apply: '应用',
     detail: '详情',
     ok: '确定',
@@ -39,17 +39,13 @@ export default {
     disabled: '禁用',
     pending: '待处理',
     success: '成功',
-    failed: '失败',
-    running: '运行中',
-  },
+    failed: '失败',  },
   feedback: {
     loadFailed: '没能加载出来，请重试',
     saveFailed: '没能保存，请重试',
     deleteFailed: '没能删除，请重试',
     operationFailed: '操作没能完成，请重试',
-    loading: '加载中…',
-    submitting: '提交中…',
-    unknownReason: '没拿到错误详情',
+    loading: '加载中…',    unknownReason: '没拿到错误详情',
     probeLaneHistoricalHint: '探测流量物理隔离车道未开启，当前展示的是隔离前的历史探测记录。',
     saveFailedWithReason: '保存失败：{reason}。请重试',
     operationFailedWithReason: '操作失败：{reason}。请重试',
@@ -149,7 +145,7 @@ export default {
     available: '可用',
     unavailable: '不可用',
     deactivate: '停用',
-    clear: '清空',
+
     modality: '模态',
     consecutiveFailures: '连续失败',
     reasonPlaceholder: '请输入原因',
@@ -194,12 +190,7 @@ export default {
     issueNewKey: '签发新密钥',
     goToKeyManagement: '前往 API 密钥管理',
     backToSplit: '回到分屏',
-    severity: '严重程度',
-    message: '消息',
-    triggeredAt: '触发时间',
-    fromVersion: '起版本',
-    targetVersion: '目标版本',
-    start: '开始',
+    severity: '严重程度',    triggeredAt: '触发时间',    start: '开始',
     finish: '完成',
     latencyOrError: '延迟/错误',
     routableOrNot: '是否可路由',
@@ -319,11 +310,7 @@ export default {
   triggering: '分析中...',
   triggerManual: '手动触发分析',
   refresh: '刷新',
-  statPending: '待分析',
-  statAnalyzed: '已分析',
-  statFalsePositiveRate: '误报率',
-  statAvgDuration: '平均耗时',
-  tabQueue: '错误队列',
+  statPending: '待分析',  statFalsePositiveRate: '误报率',  tabQueue: '错误队列',
   tabResults: '分析结果',
   filterAllStatus: '全部状态',
   colErrorType: '错误类型',

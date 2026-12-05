@@ -19,7 +19,7 @@ export default {
     limit: 'Limit',
     refresh: 'Refresh',
     loading: 'Loading…',
-    days: { d1: '1 天', d7: '7 天', d30: '30 天', d90: '90 天' },
+    days: {},
     limits: { l50: '50', l200: '200', l500: '500', l1000: '1000' },
   },
   actions: {
@@ -44,5 +44,5 @@ export default {
     oldExpires: '變更前 expires_at',
     newExpires: '變更後 expires_at',
     noDiff: '此操作無差異欄位',
-  }
+  },
 }

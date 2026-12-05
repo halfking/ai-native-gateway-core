@@ -8,7 +8,7 @@ export default {
   projectedMissingUSD: '{n} solicitudes carecen de un importe en USD o usan otra moneda.',
   projectedEmpty: 'No hay solicitudes registradas para estas fechas y filtros.',
   projectedToday: ' (el día actual sigue abierto)',
-  legacySnapshotView: 'Instantáneas históricas',
+
   daily: {
     terminalProjection: 'La hora de recepción determina el día. El uso final procede de las estadísticas de solicitudes. El estado de la solicitud y el resultado final proyectado se muestran por separado. Un resultado final vacío indica que faltan evidencias del resultado.',
     terminalProjectionPending: 'El uso final aún se está sincronizando. El registro en cola más antiguo es de {at}. Los ajustes de otro día pueden afectar a este informe.',
@@ -261,9 +261,7 @@ export default {
   internalView: 'Conciliación interna',
   // Acciones de la barra de herramientas
   exportExcel: 'Exportar a Excel',
-  rerun: 'Recalcular día final',
-  rerunDone: 'Recalculo completado',
-  rerunFailed: 'No se pudo completar el recálculo. Vuelva a intentarlo.',
+
   // Cobertura / estado vacío
   daysCovered: 'días de instantáneas',
   todayPendingHint: ' (la instantánea de hoy se genera el día siguiente)',

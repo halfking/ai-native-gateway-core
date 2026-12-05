@@ -1,14 +1,13 @@
 // priceCompare.ts — Analyse comparative des prix (2026-11-13 clôture A-17 M3-T2).
 export default {
-  title: 'Analyse comparative des prix',
-  subtitle: 'Scores C1/C2/C3, comparaison à double plancher (natif / CNY / USD, trois niveaux) et couverture (réconciliation en lecture seule —— ne nourrit jamais le routage ni la facturation)',
+
   totalBindings: 'Total des liaisons',
   confTrusted: 'Prix fiable',
   confSuspect: 'Suspicion de symétrie',
   confEmpty: 'Prix vide',
   confUnknown: 'Devise inconnue',
   summaryHint: 'Les quatre classes de confiance sont une barrière, pas un score ; la part fiable est une lecture de couverture, pas un score de qualité.',
-  searchPlaceholder: 'Rechercher par nom de modèle…',
+
   confAll: 'Toutes les classes de confiance',
   apply: 'Appliquer',
   unavailableWhy: 'Données de scoring indisponibles —— la table supplier_market_position nexiste pas (959 / job de scoring non appliqué).',
@@ -36,7 +35,7 @@ export default {
   tabReference: 'Référence prix',
   tabScoring: 'Score fournisseur',
   tabPlatforms: 'Prix plateformes',
-  refSearch: 'Rechercher un modèle dans les références tarifaires…',
+
   refOnlyResolved: 'Résolus seulement',
   refSyncAsOf: 'Synchro du {date} · résolus {n}',
   refEmptyWhy: 'Aucune ligne de référence tarifaire — table vide ou filtres trop restreints.',
@@ -121,7 +120,5 @@ export default {
   strategyAverage: 'Moyenne entre plateformes',
   strategyMin: 'Moins cher entre plateformes',
   strategyFloorMarkup: 'Prix plancher × marge',
- suggestModelTitle: 'Choisir un modèle',
- suggestModelPlaceholder: 'Choisir les modèles à tarifer (sélection multiple)',
- suggestModelHint: 'Sans sélection, tous les modèles sont tarifés ; avec sélection, seuls les modèles choisis.',
+
 }

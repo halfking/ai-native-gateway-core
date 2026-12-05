@@ -110,9 +110,7 @@ export default {
           autoRecovered: 'استُعيدت تلقائيًا',
           total: 'الإجمالي',
       },
-      filter: {
-          day: 'التاريخ',
-          dayRange: 'نطاق التاريخ',
+      filter: {          dayRange: 'نطاق التاريخ',
           trigger: 'النوع',
           triggerPlaceholder: 'اختر النوع…',
       },
@@ -132,9 +130,7 @@ export default {
           resolveSelected: 'حل المحدد',
           resolveFiltered: 'حل كل غير المحلول',
       },
-      table: {
-          day: 'التاريخ',
-          trigger: 'النوع',
+      table: {          trigger: 'النوع',
           param: 'المعامل / الاقتراح',
           status: 'الحالة',
           occurrences: 'المرات',

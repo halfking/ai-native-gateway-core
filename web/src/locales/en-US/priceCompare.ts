@@ -1,14 +1,13 @@
 // priceCompare.ts — Price comparison analysis surface (2026-11-13 A-17 closure M3-T2).
 export default {
-  title: 'Price comparison analysis',
-  subtitle: 'C1/C2/C3 scores, dual-floor comparison (native / CNY / USD three tiers) and coverage (read-only reconciliation — never feeds routing or billing)',
+
   totalBindings: 'Total bindings',
   confTrusted: 'Trusted',
   confSuspect: 'Suspect symmetric',
   confEmpty: 'Empty price',
   confUnknown: 'Unknown currency',
   summaryHint: 'The four confidence classes are a gate, not a score; the trusted share is a coverage reading, not a quality score.',
-  searchPlaceholder: 'Search by model name…',
+
   confAll: 'All confidence classes',
   apply: 'Apply',
   unavailableWhy: 'Scoring data unavailable — the supplier_market_position table does not exist (959 / scoring job not applied).',
@@ -36,7 +35,7 @@ export default {
   tabReference: 'Price reference',
   tabScoring: 'Supplier scoring',
   tabPlatforms: 'Cross-platform',
-  refSearch: 'Search models in price reference…',
+
   refOnlyResolved: 'Resolved only',
   refSyncAsOf: 'Synced {date} · resolved {n}',
   refEmptyWhy: 'No price-reference rows — empty table or filters too narrow.',
@@ -122,7 +121,5 @@ export default {
   strategyMin: 'Lowest across platforms',
   strategyFloorMarkup: 'Floor price × markup',
   // ★ 2026-11-19: Model filtering for pricing suggestions
-  suggestModelTitle: 'Select Models',
-  suggestModelPlaceholder: 'Select models to price (multiple)',
-  suggestModelHint: 'Leave unselected to price all models; select specific models to price only those.',
+
 }

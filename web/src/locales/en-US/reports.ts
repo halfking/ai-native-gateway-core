@@ -9,7 +9,7 @@ export default {
   projectedMissingUSD: '{n} requests have no USD amount or use another currency.',
   projectedEmpty: 'No requests were observed for these dates and filters.',
   projectedToday: ' (the current day is still open)',
-  legacySnapshotView: 'Historical snapshots',
+
   daily: {
     title: 'Daily reconciliation evidence', section: 'Evidence', day: 'Reconciliation date', timezone: 'Time zone (IANA)',
     tenantRequired: 'Tenant ID (required)', tenantOptional: 'Tenant ID (optional)', load: 'Load evidence', loading: 'Loading evidence…',
@@ -115,9 +115,7 @@ export default {
   internalView: 'Internal Reconciliation',
   // Toolbar actions
   exportExcel: 'Export Excel',
-  rerun: 'Rerun End Day',
-  rerunDone: 'Rerun completed',
-  rerunFailed: 'The rerun could not be completed. Please retry.',
+
   // Coverage / empty state
   daysCovered: 'days of snapshots',
   todayPendingHint: " (today's snapshot is generated next day)",

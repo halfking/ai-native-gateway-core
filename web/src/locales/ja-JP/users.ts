@@ -24,11 +24,7 @@ export default {
     lastLogin: 'Last Login',
     actions: 'Actions',
   },
-  action: {    detail: '詳細',
-    disable: '無効化',
-    enable: '有効化',
-
-    resetPassword: 'Reset Password',
+  action: {    detail: '詳細',    resetPassword: 'Reset Password',
     changeRole: 'ロール変更',
     fullProfile: '全量情報',
     delete: 'Delete',

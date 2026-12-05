@@ -19,9 +19,7 @@ export default {
     all: 'الكل',
     annotatedOnly: 'معلّق',
     unannotatedOnly: 'غير معلّق',
-    query: 'استعلام',
-    reset: 'إعادة تعيين',
-  },
+    query: 'استعلام',  },
   form: {
     title: 'تعليق على عينة',
     requestId: 'معرّف الطلب',
