@@ -1,0 +1,85 @@
+export default {
+  title: 'Gestion des quotas de fenêtre',
+  
+  button: {
+    reset: 'Réinitialiser',
+  },
+  
+  chart: {
+    used: 'Utilisé',
+    limit: 'Limite de quota',
+    remaining: 'Restant',
+    status: 'Statut',
+    utilization: 'Taux d\'utilisation',
+    period: 'Période de fenêtre',
+    timeRemaining: 'Temps restant',
+  },
+  
+  label: {
+    limitCredits: 'Limite de quota (crédits)',
+    overagePolicy: 'Politique de dépassement',
+    period: 'Période de fenêtre',
+    used: 'Utilisé',
+  },
+  
+  placeholder: {
+    limitCredits: 'Entrez la limite de quota',
+    overagePolicy: 'Sélectionnez une politique de dépassement',
+  },
+  
+  policy: {
+    bill: {
+      label: 'Facturation (continuer et facturer)',
+    },
+    warn: {
+      label: 'Avertissement (permettre mais enregistrer)',
+    },
+    block: {
+      label: 'Bloquer (rejeter les demandes)',
+    },
+  },
+  
+  status: {
+    unlimited: 'Illimité',
+    normal: 'Normal',
+    nearLimit: 'Proche de la limite',
+    overlimit: 'Dépassé',
+  },
+  
+  text: {
+    unlimited: 'Illimité',
+    expired: 'Expiré',
+    modified: 'Modifié',
+  },
+  
+  hint: {
+    zeroUnlimited: 'Mettez à 0 pour illimité',
+  },
+  
+  unit: {
+    credits: 'crédits',
+  },
+  
+  dialog: {
+    confirmSave: 'Confirmer l\'enregistrement de la configuration des quotas de fenêtre?',
+    confirmCancel: 'Vous avez des modifications non enregistrées. Confirmer l\'annulation?',
+    confirmReset: 'Confirmer la réinitialisation à la configuration par défaut? Cette action ne peut pas être annulée.',
+  },
+  
+  message: {
+    saveSuccess: 'Enregistré avec succès',
+    noChanges: 'Aucune modification',
+  },
+  
+  error: {
+    notTokenPlanMode: 'Le locataire actuel n\'a pas activé le mode de facturation token_plan et ne peut pas utiliser les fonctionnalités de quota de fenêtre',
+    saveFailed: 'Échec de l\'enregistrement',
+    invalidLimit: 'La limite de quota doit être supérieure ou égale à 0',
+    invalidPolicy: 'Veuillez sélectionner une politique de dépassement valide',
+  },
+  
+  note: {
+    configApplies: 'La configuration prend effet immédiatement, affectant toutes les demandes utilisant les clés API de ce locataire',
+    overagePolicies: 'Description de la politique de dépassement: facturation=facturer et continuer, avertissement=permettre et enregistrer, blocage=rejeter les demandes',
+  },
+};

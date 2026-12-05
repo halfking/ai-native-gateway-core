@@ -22,6 +22,7 @@ export default {
     back: '返回',
     search: '搜索',
     filter: '筛选',
+    clear: '清除',
 
     apply: '应用',
     detail: '详情',
@@ -207,6 +208,7 @@ export default {
     query: '查询',
     useThisKey: '使用此密钥',
     select: '选择',
+    clear: '清除',
     loadMore: '加载更多',
     // 节点状态（凭据/节点的可用性判定结果，抽屉头部与详情页共用）
     nodeState: {
@@ -216,7 +218,7 @@ export default {
       unreachable: '不可达',
       recovering: '恢复中',
       available: '可用'
-  },
+    },
     // 质量等级量表（S/A/B/C/D 五级）—— 单一真值源，供应商列表与品质页共用
     qualityGrade: {
       s: '最优',
@@ -224,7 +226,7 @@ export default {
       b: '良好',
       c: '一般',
       d: '较差'
-  }
+    }
   },
   // 扁平 key 别名（兼容代码中 t('common.xxx') 的引用方式）
   actions: '操作',

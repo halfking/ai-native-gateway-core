@@ -43,6 +43,7 @@ export default {
     usageTrends: "Tendances d'utilisation",
     pricing: "Tarification des coûts",
     modelPricing: "Comparaison & tarification",
+    windowQuota: "Quota de fenêtre",
     freellm: "FreeLLM modèles gratuits",
     freePool: "Pool gratuit",
     freeDiscovery: "Découverte gratuite",

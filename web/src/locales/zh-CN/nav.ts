@@ -53,6 +53,7 @@ export default {
     storageAndLogConfig: '存储与日志配置',
     pricing: '成本价格',
     modelPricing: '比较与定价',
+    windowQuota: '窗口配额',
     freellm: 'FreeLLM 免费模型',
     freePool: '免费资源',
     freeDiscovery: '免费发现',

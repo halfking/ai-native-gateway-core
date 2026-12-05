@@ -103,6 +103,7 @@ import errorPlaybook from './errorPlaybook'
 import pageHelp from './pageHelp'
 import teams from './teams'
 import my from './my'
+import windowQuota from './windowQuota'
 
 export default {
   sanitizeRules,
@@ -207,4 +208,5 @@ export default {
   pageHelp,
   teams,
   my,
+  windowQuota,
 }

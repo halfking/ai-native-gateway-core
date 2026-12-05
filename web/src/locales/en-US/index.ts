@@ -102,6 +102,7 @@ import errorPlaybook from './errorPlaybook'
 import pageHelp from './pageHelp'
 import teams from './teams'
 import my from './my'
+import windowQuota from './windowQuota'
 
 export default {
   hyper,
@@ -207,4 +208,5 @@ export default {
   pageHelp,
   teams,
   my,
+  windowQuota,
 }

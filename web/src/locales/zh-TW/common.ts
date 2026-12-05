@@ -22,7 +22,8 @@ export default {
     refresh: '重新整理',
     back: '返回',
     search: '搜尋',
-    filter: '篩選',
+    filter: '清除',
+    clear: '清除',
 
     apply: '套用',
     detail: '詳情',
@@ -207,7 +208,8 @@ export default {
     refreshing: '重新整理中…',
     query: '查詢',
     useThisKey: '使用此金鑰',
-    select: '選擇',
+    select: '清除',
+    clear: '清除',
     loadMore: '載入更多',
     // 节点状态（凭据/节点的可用性判定结果，抽屉头部与详情页共用）
     nodeState: {

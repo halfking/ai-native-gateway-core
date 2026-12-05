@@ -41,6 +41,7 @@ export default {
     usageTrends: "اتجاهات الاستخدام",
     pricing: "تكلفة التسعير",
     modelPricing: "المقارنة والتسعير",
+    windowQuota: "حصة النافذة",
     freellm: "FreeLLM نماذج مجانية",
     freePool: "الموارد المجانية",
     freeDiscovery: "اكتشاف الموارد المجانية",

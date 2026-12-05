@@ -1,0 +1,85 @@
+export default {
+  title: 'Gestión de cuotas de ventana',
+  
+  button: {
+    reset: 'Restablecer',
+  },
+  
+  chart: {
+    used: 'Usado',
+    limit: 'Límite de cuota',
+    remaining: 'Restante',
+    status: 'Estado',
+    utilization: 'Utilización',
+    period: 'Período de ventana',
+    timeRemaining: 'Tiempo restante',
+  },
+  
+  label: {
+    limitCredits: 'Límite de cuota (créditos)',
+    overagePolicy: 'Política de exceso',
+    period: 'Períodode ventana',
+   used: 'Usado',
+  },
+  
+  placeholder: {
+    limitCredits: 'Ingrese el límite de cuota',
+    overagePolicy: 'Seleccione una política de exceso',
+  },
+  
+  policy: {
+    bill: {
+      label: 'Facturar (continuar servicio y cobrar)',
+    },
+    warn: {
+      label: 'Advertir (permitir exceso pero registrar)',
+    },
+    block: {
+      label: 'Bloquear (rechazar solicitudes)',
+    },
+  },
+  
+  status: {
+    unlimited: 'Ilimitado',
+    normal: 'Normal',
+    nearLimit: 'Cerca del límite',
+    overlimit: 'Excedido',
+  },
+  
+  text: {
+    unlimited: 'Ilimitado',
+    expired: 'Expirado',
+    modified: 'Modificado',
+  },
+  
+  hint: {
+    zeroUnlimited: 'Establecera 0 para ilimitado',
+  },
+  
+  unit: {
+    credits: 'créditos',
+  },
+  
+  dialog: {
+    confirmSave: '¿Confirmar guardar la configuración de cuota de ventana?',
+    confirmCancel:'Tiene cambios sin guardar. ¿Confirmar cancelar?',
+    confirmReset: '¿Confirmar restablecer a la configuración predeterminada? Esta acción no sepuede deshacer.',
+  },
+  
+  message: {
+    saveSuccess: 'Guardado exitosamente',
+    noChanges: 'No hay cambios',
+  },
+  
+  error: {
+    notTokenPlanMode: 'El inquilino actual no ha activado el modo de facturación token_plan y no puede usar las funciones de cuota de ventana',
+    saveFailed: 'Error al guardar',
+    invalidLimit: 'El límite de cuota debe ser mayor o iguala 0',
+    invalidPolicy: 'Por favor seleccione una política de exceso válida',
+  },
+  
+  note: {
+    configApplies: 'La configuración se aplica inmediatamente, afectando todas las solicitudes que usan las claves API de este inquilino',
+    overagePolicies: 'Descripción de política de exceso:facturar=facturar y continuar servicio, advertir=permitir exceso y registrar, bloquear=rechazar solicitudes',
+  },
+};

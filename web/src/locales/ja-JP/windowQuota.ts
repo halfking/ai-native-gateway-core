@@ -1,0 +1,85 @@
+export default {
+  title: 'ウィンドウクォータ管理',
+  
+  button: {
+    reset: 'リセット',
+  },
+  
+  chart: {
+    used: '使用済み',
+    limit: 'クォータリミット',
+    remaining: '残り',
+    status: 'ステータス',
+    utilization: '利用率',
+    period: 'ウィンドウ期間',
+    timeRemaining: '残り時間',
+  },
+  
+  label: {
+    limitCredits: 'クォータリミット（クレジット）',
+    overagePolicy: '超過ポリシー',
+    period: 'ウィンドウ期間',
+    used: '使用済み',
+  },
+  
+  placeholder: {
+    limitCredits: 'クォータリミットを入力',
+    overagePolicy: '超過ポリシーを選択',
+  },
+  
+  policy: {
+    bill: {
+      label: '請求（サービス継続かつ請求）',
+    },
+    warn: {
+      label: '警告（超過を許可ただし記録）',
+    },
+    block: {
+      label: 'ブロック（リクエスト拒否）',
+    },
+  },
+  
+  status: {
+    unlimited: '無制限',
+    normal: '正常',
+    nearLimit: 'リミット付近',
+    overlimit: '超過',
+  },
+  
+  text: {
+    unlimited: '無制限',
+    expired: '期限切れ',
+    modified: '変更済み',
+  },
+  
+  hint: {
+    zeroUnlimited: '0に設定すると無制限',
+  },
+  
+  unit: {
+    credits: 'クレジット',
+  },
+  
+  dialog: {
+    confirmSave: 'ウィンドウクォータ設定を保存してもよろしいですか？',
+    confirmCancel: '未保存の変更があります。キャンセルしてもよろしいですか？',
+    confirmReset: 'デフォルト設定にリセットしてもよろしいですか？この操作は取り消せません。',
+  },
+  
+  message: {
+    saveSuccess: '保存されました',
+    noChanges: '変更なし',
+  },
+  
+  error: {
+    notTokenPlanMode: '現在のテナントはtoken_plan課金モードを有効にしていないため、ウィンドウクォータ機能を使用できません',
+    saveFailed: '保存に失敗しました',
+    invalidLimit: 'クォータリミットは0以上である必要があります',
+    invalidPolicy: '有効な超過ポリシーを選択してください',
+  },
+  
+  note: {
+    configApplies: '設定は即座に有効になり、このテナントのAPIキーを使用するすべてのリクエストに影響します',
+    overagePolicies: '超過ポリシーの説明：請求=請求し続行、警告=超過を許可し記録、ブロック=リクエスト拒否',
+  },
+};
