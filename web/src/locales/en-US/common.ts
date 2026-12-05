@@ -256,6 +256,10 @@ c: 'Fair',
   time: 'Time',
   warning: 'Warning',
   yes: 'Yes',
+  unlimited: 'Unlimited',
+  users: 'Users',
+  username: 'Username',
+  quota: 'Quota',
   view: 'View',
   // These are user-facing names; the underlying L1 keys (chat/reasoning/...) are stable.
   l1TaskType: {

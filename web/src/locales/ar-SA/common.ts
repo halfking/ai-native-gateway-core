@@ -254,6 +254,10 @@ export default {
   time: 'الوقت',
   warning: 'تحذير',
   yes: 'نعم',
+  unlimited: 'غير محدود',
+  users: 'المستخدمون',
+  username: 'اسم المستخدم',
+  quota: 'حصة',
   view: 'عرض',
   // These are user-facing names; the underlying L1 keys (chat/reasoning/...) are stable.
   l1TaskType: {

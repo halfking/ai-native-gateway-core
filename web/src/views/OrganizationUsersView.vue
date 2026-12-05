@@ -2,7 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { ElButton, ElTable, ElTableColumn, ElEmpty, ElLoading } from 'element-plus'
+import { ElButton, ElTable, ElTableColumn, ElEmpty, ElLoading, ElLoadingDirective } from 'element-plus'
 import { surfaceError } from '../i18n/errorSurface'
 import { getUserQuotasByOrg, type UserQuotaInfo } from '../api/windowQuota'
 
@@ -15,6 +15,15 @@ const orgName = computed(() => String(route.params.orgName || 'Organization'))
 const users = ref<UserQuotaInfo[]>([])
 const loading = ref(false)
 const error = ref('')
+
+// Sort users by username alphabetically
+const sortedUsers = computed(() => {
+  return [...users.value].sort((a, b) => {
+    const usernameA = (a.username || '').toLowerCase()
+    const usernameB = (b.username || '').toLowerCase()
+    return usernameA.localeCompare(usernameB)
+  })
+})
 
 onMounted(async () => {
   await loadUsers()
@@ -76,7 +85,7 @@ function getUtilizationStyle(utilization: number | undefined): Record<string, st
     </div>
 
     <div v-else class="table-container">
-      <ElTable :data="users" stripe>
+      <ElTable :data="sortedUsers" stripe>
         <ElTableColumn prop="username" :label="t('common.username')" width="200" />
         
         <ElTableColumn :label="t('windowQuota.balance')" width="150">

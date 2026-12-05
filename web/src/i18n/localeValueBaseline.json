@@ -3,13 +3,13 @@
   "updated": "2026-12-02",
   "enUSCjk": 0,
   "untranslated": {
-    "ar-SA": 700,
-    "de-DE": 864,
-    "es-ES": 761,
-    "fr-FR": 872,
-    "ja-JP": 617,
-    "zh-CN": 174,
-    "zh-TW": 601
+    "ar-SA": 704,
+    "de-DE": 870,
+    "es-ES": 765,
+    "fr-FR": 877,
+    "ja-JP": 621,
+    "zh-CN": 177,
+    "zh-TW": 606
   },
   "cjkInNonCjkLocale": {
     "ar-SA": 0,
@@ -23,8 +23,8 @@
     "en-US": 0,
     "es-ES": 0,
     "fr-FR": 0,
-    "ja-JP": 155,
-    "zh-TW": 790
+    "ja-JP": 161,
+    "zh-TW": 794
   },
   "cjkInNonCjkLocaleAllKeys": {
     "ar-SA": 0,

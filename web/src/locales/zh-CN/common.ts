@@ -255,6 +255,10 @@ export default {
   time: '时间',
   warning: '警告',
   yes: '是',
+  unlimited: '无限制',
+  users: '用户',
+  username: '用户名',
+  quota: '配额',
   // 扁平别名（ops 等页使用 t('common.view') 等形式）
   view: '查看',
   // These are user-facing names; the underlying L1 keys (chat/reasoning/...) are stable.
@@ -355,16 +359,15 @@ export default {
   impactSession: '会话',
   impactTenant: '租户',
   impactGlobal: '全局',
-  unlimited: '无限制',
-  users: '用户',
   },
-    unavailableTitle: 'PI 错误分析当前不可用。',
-    unavailableReason: '后端未注册 /api/admin/pi-analysis/*（缺少数据库连接或 admin 鉴权材料）——这是后端的 fail-closed 行为，不是数据为空。',
-    unavailableNetwork: '无法访问 PI 错误分析接口（网络或服务端异常）。',
-    chainNotWiredTitle: '采集链未接线。',
-    chainNotWiredReason: 'PI 检测链未接线（promptinjection.Detector 未构造，整条检测链在 LLM_GATEWAY_USE_V2_PIPELINE 门控内）⇒ 采集队列恒为空，这不是「没有错误发生」。',
-    // ★ 2026-11-18 PI 分析管理面优化轮：详情四区（前因 / 分析 / 建议 / 操作）。
-    detail: {
+
+  unavailableTitle: 'PI 错误分析当前不可用。',
+  unavailableReason: '后端未注册 /api/admin/pi-analysis/*（缺少数据库连接或 admin 鉴权材料）——这是后端的 fail-closed 行为，不是数据为空。',
+  unavailableNetwork: '无法访问 PI 错误分析接口（网络或服务端异常）。',
+  chainNotWiredTitle: '采集链未接线。',
+  chainNotWiredReason: 'PI 检测链未接线（promptinjection.Detector 未构造，整条检测链在 LLM_GATEWAY_USE_V2_PIPELINE 门控内）⇒ 采集队列恒为空，这不是「没有错误发生」。',
+  // ★ 2026-11-18 PI 分析管理面优化轮：详情四区（前因 / 分析 / 建议 / 操作）。
+  detail: {
       timelineTitle: '时间线',
       timelineQueued: '错误入队',
       timelineStarted: '分析开始',
@@ -565,10 +568,10 @@ export default {
       reparseAllDone: '已重新解析 {ok} / {total} 条，{left} 条仍读不出。',
       reparseAllFailed: '批量重新解析没有完成，请稍后重试。',
       detailNone: '（无）'
+    }
   },
 
   dialog: {
     confirmTitle: '请确认',
-  },
   }
-  }
+}

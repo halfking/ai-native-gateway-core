@@ -259,6 +259,10 @@ export default {
   time: 'Heure',
   warning: 'Avertissement',
   yes: 'Oui',
+  unlimited: 'Illimité',
+  users: 'Utilisateurs',
+  username: "Nom d'utilisateur",
+  quota: 'Quota',
   view: 'Voir',
   // These are user-facing names; the underlying L1 keys (chat/reasoning/...) are stable.
   l1TaskType: {
