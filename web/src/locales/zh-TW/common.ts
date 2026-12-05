@@ -570,7 +570,6 @@ export default {
   },
 
   dialog: {
-    confirmTitle: 'Please confirm',
+    confirmTitle: '請確認',
   },
-  }
-  }
+}
