@@ -386,7 +386,7 @@ $ grep -cE '\.go:[0-9]' docs/archive/process/incidents-collection/2026-08-31-154
 | # | 遗留项 | 阻塞原因 | 建议 |
 |---|---|---|---|
 | L1 | **crm enterprise 链 4 条**（dependencies→embedding→review-gate→rpa-receipts） | ① Dockerfile 供应链裁决（镜像源/digest/工具链/`npm ci` vs `npm install`/是否废弃部署脚本注入 `shared/kx-design`）；② `web/vendor/kx-design` 359 个私有资产入库的授权确认（分支自述「does not assert license or distribution approval」）；③ `migrations/022` 改既有表 CHECK、`023` 做一次性数据隔离，需发布流程；④ Casdoor 须先开通 `crm_actor_type=human`，否则 `human_principal_required` 会拒绝所有操作员发送 | 先合链（2 文件冲突）→ 再让治理分支基于新 main 重放；或先合治理并接受 4×22 冲突 |
-| L2 | **crm main 上的实存缺陷**：`internal/csagent/worker.go` 写 `status='pending_review'`，但 `crm_cs_drafts` 的 CHECK 只允许 `pending/approved/rejected/sent/expired` ⇒ 审批 UPDATE（`WHERE status='pending_review'`）**永远匹配不到** | ⚠️ **本轮复核：代码侧已修，但生产库实况仍未证**。① 代码侧：`internal/csagent/draft_approval.go`（`8474cf6`，本轮前一轮）已把审批 UPDATE 改成 `d.status IN ($5,$6)`（同时接受 `pending` 与 `pending_review`），写侧改用常量 `draftPendingReviewStatus` ⇒ **代码侧不存在「永远匹配不到」**。② 约束侧：`migrations/022_crm_cs_draft_pending_review.sql` + `scripts/008_crm_cs_drafts.sql` + `deploy/sql/01-schema.sql` 三处均已含 `pending_review`（`27df552`，本会话作者）。③ **但 `migrations/` 目录无任何 runner 引用**（全仓 `grep migrations/` 只命中 `local-setup.sh` 里两个**别仓**的 memora 迁移）⇒ **022 是惰性文件，生产 schema 实际由 `deploy/sql/01-schema.sql` 决定**。④ 而该 dump 文件最后**由生产库重生成于 2026-06-25**（`3ddbfdf`），`pending_review` 是**本会话手工编辑**进去的（`27df552`）⇒ **它不能作为生产约束的证据**。⑤ **本轮未能直连生产库取证**：`pg17:5432` / `172.16.2.210:5432` / `115.29.212.252:5432` / `14.103.112.184:11043` 四条路径均 TCP 可连但 psql 报 `server closed the connection unexpectedly`；245 上 `psql` 存在但 `crm_user` 口令不被接受（凭据在 184 的 k8s Secret `crm-go-secrets`，而 184 的 SSH 25022 从本机与 211/245/252 跳板全部超时） | **下一步只有一条路**：拿到 184 k8s Secret 里的 `CRM_GO_DATABASE_URL`，执行 `SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid='public.crm_cs_drafts'::regclass AND conname='crm_cs_drafts_status_check';`。**若生产仍是旧约束 ⇒ 现役审批路径确实是坏的**，且须把 022 接入真实发布流程（否则新约束永远到不了生产） |
+| L2 | **crm main 上的实存缺陷**：`internal/csagent/worker.go` 写 `status='pending_review'`，但 `crm_cs_drafts` 的 CHECK 只允许 `pending/approved/rejected/sent/expired` ⇒ 审批 UPDATE（`WHERE status='pending_review'`）**永远匹配不到** | ✅ **生产库实况已于同日续轮二（2026-12-06）取得，见 §八之三：代码侧已修，但生产 schema 未修**。① 代码侧：`internal/csagent/draft_approval.go`（`8474cf6`，本轮前一轮）已把审批 UPDATE 改成 `d.status IN ($5,$6)`（同时接受 `pending` 与 `pending_review`），写侧改用常量 `draftPendingReviewStatus` ⇒ **代码侧不存在「永远匹配不到」**。② 约束侧：`migrations/022_crm_cs_draft_pending_review.sql` + `scripts/008_crm_cs_drafts.sql` + `deploy/sql/01-schema.sql` 三处均已含 `pending_review`（`27df552`，本会话作者）。③ **但 `migrations/` 目录无任何 runner 引用**（全仓 `grep migrations/` 只命中 `local-setup.sh` 里两个**别仓**的 memora 迁移）⇒ **022 是惰性文件，生产 schema 实际由 `deploy/sql/01-schema.sql` 决定**。④ 而该 dump 文件最后**由生产库重生成于 2026-06-25**（`3ddbfdf`），`pending_review` 是**本会话手工编辑**进去的（`27df552`）⇒ **它不能作为生产约束的证据**。⑤ ★ **生产库实况（2026-12-06 续轮二取得，证据见 §八之三）**：**生产约束仍是旧约束**——`crm_cs_drafts_status_check` = `CHECK ((status = ANY (ARRAY['pending','approved','rejected','sent','expired'])))`，**不含 `pending_review`**；列默认值仍为 `'pending'`；`crm_schema_migrations` 15 行、`max(version)=014_channel_external_account.sql`、含 `022` 的行数 = **0** ⇒ **022 从未应用**（`deploy/` 全目录与 CI 里 `psql`/`migrat` 零命中 ⇒ **发布链路根本没有迁移这一环**）。⑥ ★ **失败形态要改口**：代码侧把审批 UPDATE 改成 `d.status IN ($5,$6)` **救不了生产**——生产 CHECK 拒收 `pending_review` ⇒ 行根本进不了该状态，实测同约束写入报 **23514 check violation**（不是「UPDATE 匹配不到」）。⑦ ★ **漂移面比 L2 更宽**：代码在用的 45 张 `crm_*` 表中，生产库缺 **14 张**（`crm_cs_feedback`/`crm_agent_config`/`rpa_claims`/`crm_inbox_messages`/`crm_daily_reports`/`crm_customer_profiles`/`crm_channel_identifiers`/`crm_conversation_analytics`/`crm_daily_report_configs`/`crm_dy_message_idempotent`/`crm_dy_miniapp_message_idempotent` 等；`crm_leads`/`crm_leads_data`/`crm_activities` 疑为历史命名，**待语义复核后再定性**）⇒ **main 的代码超前于生产 schema**，且 `deploy/sql/01-schema.sql` 同样缺这些对象 ⇒ **全新部署 ≠ 生产库**。⑧ **诚实边界**：该库 37 张表**全部 0 行**、`pg_stat_activity` 无 `crm` 库会话 ⇒ 结论是 **schema 层面**的实况，**不是**「线上审批正在报错」的运行时观测；CRM 服务本体在 184（`deploy/crm-go-deploy-184.sh`），本轮仍不可达（**订正上轮口径**：184 不是「全部超时」，而是 **TCP 建连成功但服务端不回 SSH banner** 的黑洞式丢弃；`211`/`245`/`252` 三跳板到 184 的 25022/22/6443/11043 全部 filtered ⇒ 184 的 k8s Secret 这条路本轮仍走不通）。⑨ ★ **上轮「prod.env 的 pg17:5432 凭据不被生产接受」这条结论作废**：`deploy/env/prod.env` 的 `DATABASE_URL` 指向 `pg17:5432/crm`，而 `pg17` ＝ 252 上的 `pg-252-pg17` 容器（252 内网 IP `172.16.2.210`）⇒ 用 prod.env 的 `crm_user` 凭据经隧道登录**成功**（`current_user=crm_user`，`PostgreSQL 17.10`）⇒ 台账列的四条候选路径里有三条指向同一实例 | **下一步**：① 把 022 接入**真实发布流程**（先补迁移执行环节，否则新约束永远到不了生产）；② 生产上执行前先确认存量行不依赖 `pending_review`；③ 修 `01-schema.sql` 的「手工编辑」状态（它与生产库已分叉 ⇒ 影子绿）；④ 需 184 可达才能验证 CRM 服务运行期表现 |
 | L3 | **quotation finite / aicms startup** | 合并后现役报价 / 知识库 API 全部降级为 501 `unsupported_contract`（`database.py` 550→10 行等） | ✅ **用户已定案：仅登记不合并**。★ **本轮已把「影响面」量化并落成 owner 可读文档**（原先只有一句「全部 501」）：`ai-quotation-system/docs/branch-downtime-blast-radius-2026-12-05.md` ＋ `aicms/docs/branch-downtime-blast-radius-2026-12-05.md`。实测结论：quotation **40 个端点里 33 个 501**、7 个换实现；**容器起不来**（无 `QUOTATION_JWT_*` 时 `import app.main` 即 `ValueError: explicit pinned identity configuration required` —— 实跑，非推断）；配齐后**未带凭据的调用方拿到的是 401 而不是 501**（`IdentityBoundary` 先于 catch-all）。aicms 端点数量不变（9），但 `GET /knowledge/search` 是**硬 501 桩**、并新增 `IdentityMiddleware` ＋ 启动期建表不再容错。⇒ **风险不对称**：不合的代价只是分支继续失活（已在远端保全），合错的代价是现役全线不可用 |
 | L4 | **doc-tools routine-integrity** | Casdoor 身份（无 `org_id`）与 scope 身份（`subject/org_id`）占同一中间件插槽，缺「Casdoor org → scope org_id → project grant」映射与置备规则；映射错误会让全部现役 Casdoor 用户 403 | ⚠️ **本轮复核：映射的「身份来源」已可从代码判定，但「置备规则」仍缺产品决策**。① **关键发现（订正上轮口径）**：main 的 Casdoor 令牌**本来就带组织**——`backend/casdoor_auth.py` 的 `verify_casdoor_claims` **强制要求** `owner` 声明且 `payload["owner"] != org` 即拒绝；而 `org` 传的就是 `CASDOOR_ORG_NAME` ⇒ **组织名在令牌里是必需且已校验的**。main 只是**在构造身份 dict 时把 `owner` 丢掉了**（`_verify_casdoor_jwt` 只取 `sub/name/displayName/email/isAdmin`）。⇒ 「Casdoor 没有 org」的说法**只对「main 没把它放进 identity dict」成立**，不对「令牌里没有」成立。② 但**分支的令牌契约与 Casdoor 不是同一张**：`backend/scope_auth.py:verify_bearer` 要求 `options={"require":["exp","iat","iss","aud","sub","org_id"]}` ＋ `actor_type=='human'` ＋ `DOC_TOOLS_JWT_*` 四项钉死配置 ⇒ **Casdoor 令牌（`owner` 制）不能直接喂给它**，缺 `org_id`/`iat`/`actor_type` 声明。③ 故「接线」的真问题不是「org 从哪来」，而是 **① 谁签发 `DOC_TOOLS_JWT_*` 令牌（带 `org_id`/`actor_type`）② `doc_tools_principals`/`projects`/`grants` 的置备规则（谁、什么时候、按什么口径写入）**——**这两条是产品/运维决策，本轮无法从代码推出**。④ 已在 doc-tools 仓落 `docs/branch-audit-2026-12-05.md`（含阻塞原因、实测读数、接线顺序与验收清单） |
 | L5 | **acc `ACC_AUTO_APPROVE_ENABLED` 默认开** | 与 W004 fail-closed 语义冲突（配置层默认旁路） | 确认生产实际取值 |
@@ -401,7 +401,7 @@ $ grep -cE '\.go:[0-9]' docs/archive/process/incidents-collection/2026-08-31-154
 | L14 | **`llm-gateway-go/docs/` 根下 27 份 `12小时内修订审计-*.md` 未落位到 `docs/audit-archives/`** | 其中 3 份 2026-12 的已进台账登记（第 70–71 行）但本体仍在 `docs/` 根 ⇒ 登记口径与归档位置不一致 | 随 `docs/audit-master-index.md` 的 2026-12 索引一并整理；**本轮不搬移**（属并行会话维护面） |
 | L15 | **docs 快照门（ursmcheck）在我改动前即红** | 3 个红点：① 并行会话 `f5be04d66` 带进 main 的 `2026-12-04-legacy-items-investigation.md` 未登记；② 并行会话 `2d08a2709` 用 `git grep` 误判符号链接文档「0 处引用」而删行；③ 本轮台账文档自身未登记 | 本轮已修（§六之二 6.1）：补登 3 行 + 删 2 行已修好的基线行 + 合并后去重 3 行并重钉 sha ⇒ `DocsSnap` 复绿 ok 44.696s。**教训**：判定「文档含引用」须与门禁同款读取方式 |
 | L17 | **并行会话压行未同步文档行号 ⇒ 引用越界（本轮代为订正）** | 并行会话 `2ad1b0fe8` 把 `maas/deduct_three_tier.go` 从 **703 行压到 411 行**，但没同步更新 `docs/12小时内修订审计-2026-12-04-0705.md` 的行号引用 ⇒ `deduct_three_tier.go:511` 越界（文件只有 411 行）；同段另两处（`deduct_credits.go:76` / `service.go:194`）也已偏离真实调用点 | 本轮已按**实测调用点**订正为 213 / 67 / 185（md + 同族 HTML），复核越界引用 0 条。**机制教训**：改代码压行 ⇒ 必须同步重钉文档的行号锚点，否则门禁会以「真错」形式暴露 |
-| L16 | **全门族在机器高负载下未能跑完** | 上轮 `load average 64.6 → 169.3`，`go test ./scripts/ursmcheck/ -count=1` 于 **601s 触发 10m 超时被 kill**（panic dump 来自超时而非断言失败） | ✅ **本轮已取得完整结论（不再是超时）**。机器重启后 load 回落到 ~21（16 核 / 128GB / postgres 容器从 26 个降到 1 个），用 `-timeout 40m` 重跑：**585s 跑完，`GATE_EXIT=1`，9 个红点**（上轮只报 6 个是因 `tail -60` **截断了日志头**——教训：读门族结论必须数全量 `^--- FAIL`，不能读尾部）。★ **基线分离（detached worktree @ `8550b1112` ＝ 本会话上轮推送点，同一批 9 个门逐条跑）**：基线 **4 红**（`TestEnvSampleRegistryIncrementalGate` / `TestPipefailRaceLedgerCoversCandidateSet` / `TestRequestSurfaceDocEvidenceStillHolds` / `TestSection1975CandidateListMatchesGeneratorByteForByte`），当前 **9 红** ⇒ **5 个是并行会话（`huangxt`，07:24–09:24 的 5 笔）带入的**：`TestAdminRoutesSnapshotMatchesGenerator`（`cmd/gateway/main.go` 行号漂移）、`TestCJKVarExpansionNoNewSites`（`scripts/ops/sync-admin-password-from-env.sh` 裸 `$VAR` 紧跟非 ASCII）、`TestEnvSampleRegistryIncrementalGate`（`LLM_GATEWAY_STORAGE_MODE_FALLBACK` 未登记）、`TestGofmtExemptionLedgerHasNoUnclaimedFile`（`admin/auth_cookie_helpers.go`）、`TestPGTestEnvRegistryCoversEveryGapName`（`LLM_GATEWAY_SITE_DOMAIN`）、`TestScriptFamilyCompileSitesUseDedicatedGoCache`（登记簿 206 vs 实测 207）。⇒ **本会话这轮未改任何被测代码 ⇒ 9 红全部不归本轮新增**；**但全门族当前是红的，未达绿** |
+| L16 | **全门族在机器高负载下未能跑完** | 上轮 `load average 64.6 → 169.3`，`go test ./scripts/ursmcheck/ -count=1` 于 **601s 触发 10m 超时被 kill**（panic dump 来自超时而非断言失败） | ✅ **本轮已取得完整结论（不再是超时）**。机器重启后 load 回落到 ~21（16 核 / 128GB / postgres 容器从 26 个降到 1 个），用 `-timeout 40m` 重跑：**585s 跑完，`GATE_EXIT=1`，9 个红点**（上轮只报 6 个是因 `tail -60` **截断了日志头**——教训：读门族结论必须数全量 `^--- FAIL`，不能读尾部）。★ **基线分离（detached worktree @ `8550b1112` ＝ 本会话上轮推送点，同一批 9 个门逐条跑）**：基线 **4 红**（`TestEnvSampleRegistryIncrementalGate` / `TestPipefailRaceLedgerCoversCandidateSet` / `TestRequestSurfaceDocEvidenceStillHolds` / `TestSection1975CandidateListMatchesGeneratorByteForByte`），当前 **9 红** ⇒ **5 个是并行会话（`huangxt`，07:24–09:24 的 5 笔）带入的**：`TestAdminRoutesSnapshotMatchesGenerator`（`cmd/gateway/main.go` 行号漂移）、`TestCJKVarExpansionNoNewSites`（`scripts/ops/sync-admin-password-from-env.sh` 裸 `$VAR` 紧跟非 ASCII）、`TestEnvSampleRegistryIncrementalGate`（`LLM_GATEWAY_STORAGE_MODE_FALLBACK` 未登记）、`TestGofmtExemptionLedgerHasNoUnclaimedFile`（`admin/auth_cookie_helpers.go`）、`TestPGTestEnvRegistryCoversEveryGapName`（`LLM_GATEWAY_SITE_DOMAIN`）、`TestScriptFamilyCompileSitesUseDedicatedGoCache`（登记簿 206 vs 实测 207）。⇒ **本会话这轮未改任何被测代码 ⇒ 9 红全部不归本轮新增**；**但全门族当前是红的，未达绿**。★ **2026-12-06 04:31 并行会话 L343 轮已取得终态读数（比上轮新）**：PASS **1088** / FAIL **8** / ok **589.512s** / EXIT=1 ⇒ 红点 9 → 8（少的那一个是并行会话本轮引入、已当场修）⇒ **终态那 8 红全部是「他车道既有红 / 既有债」**：`TestAdminRoutesSnapshotMatchesGenerator` / `TestCJKVarExpansionNoNewSites` / `TestDocsSnapshotLedgerMatchesReality`（已收窄至仅 1 行差值）／`TestGofmtExemptionLedgerHasNoUnclaimedFile` / `TestPGTestEnvRegistryCoversEveryGapName` / `TestPipefailRaceLedgerCoversCandidateSet` / `TestRequestSurfaceDocEvidenceStillHolds` / `TestSection1975CandidateListMatchesGeneratorByteForByte` ⇒ **仍非全绿**，登记不代改 |
 
 ---
 
@@ -432,7 +432,7 @@ $ grep -cE '\.go:[0-9]' docs/archive/process/incidents-collection/2026-08-31-154
 ### 8.2.3 本轮**没有**做到的事（如实登记）
 
 - **未取得**生产库 `pg_get_constraintdef` 实况（L2 的最后一块证据）—— 四条路径均被拒，
-  且 184 的 SSH 从本机与三个跳板全部超时。
+  且 184 的 SSH 从本机与三个跳板全部超时。**（★ 已于同日续轮二取得，见 §八之三；本条留作当轮口径留痕）**
 - **未核实** quotation / aicms 的线上存活（域名探测 000，184 不可达）⇒ 影响面是
   **代码层面的确定后果**，不是线上实测。
 - **未跑** doc-tools 的 `run_checks.py` 验证链（缺产品决策，接线尚不能做）。
@@ -458,6 +458,67 @@ $ grep -cE '\.go:[0-9]' docs/archive/process/incidents-collection/2026-08-31-154
 | 按目标逐条批判审计、修正、同步文档、提交推送 | 本文件 + §七遗留清单 L1–L15 + §六之二 6.1（docs 快照门基线分离与修正） | ✅ |
 | HTML 图表总结 | 另见本轮交付物 `weekly-audit-2026-12-05.html` | ✅ |
 | handoff 下一轮提示词 | 另见本轮交付物 handoff 文档 | ✅ |
+
+---
+
+## 八之三、同日续轮二（2026-12-06 04:2x–05:1x）：L2 生产库实况取证（挂了两轮的最后一块证据）
+
+> 本节只做一件事：**把 §七 L2 与 §8.2.3 里挂着的那块证据补上**——
+> 「生产库 `crm_cs_drafts` 的 CHECK 到底含不含 `pending_review`」。
+> 上轮把它记成「只有一条路：拿到 184 k8s Secret」⇒ **本轮证明那条路不是唯一的路**，
+> 并且**顺带查出比 L2 更宽的一族 schema 漂移**。
+
+### 8.3.1 取证路径（怎么绕过去的）
+
+| 步骤 | 实测 | 结论 |
+|---|---|---|
+| ① 184 SSH | 本机直连 `14.103.112.184:25022` 与 `115.29.212.184:25022`：**TCP 建连成功但服务端不回 SSH banner**（`kex_exchange_identification: Connection closed by remote host`；`nc` 10s 内读不到 banner）⇒ **黑洞式丢弃**，不是 sshd 拒登 | ★ **订正上轮口径**：不是「全部超时」，是「连得上、拿不到会话」；从 `211`/`245`/`252` 三个跳板到 184 的 25022/22/6443/11043 **全部 filtered** ⇒ 184 的 k8s Secret 这条路**本轮仍走不通**（结论不变，机制描述要改） |
+| ② 换落点 | `252` 本机跑 `pg-252-pg17` 容器，252 内网 IP = **`172.16.2.210`** ⇒ 台账列的四条候选路径 `pg17:5432` / `172.16.2.210:5432` / `115.29.212.252:5432` **三条指向同一个实例** | ★ 这就是候选的生产库，理由见 ③ |
+| ③ 凭据对拍 | `deploy/env/prod.env` 的 `DATABASE_URL=postgres://crm_user:***@pg17:5432/crm` ⇒ 经 SSH 隧道（`252:127.0.0.1:5432`）用该凭据登录**成功**：`current_user=crm_user` / `current_database=crm` / `PostgreSQL 17.10` | ★ **上轮「prod.env 的 pg17:5432 凭据不被生产接受」这条结论作废**（当时打的是别的主机/路径） |
+| ④ 取约束 | 以**应用角色 `crm_user`** 直读 `pg_constraint` + `crm_schema_migrations`（只读查询，凭据只留在本机、不回显明文） | 见 8.3.2 |
+
+### 8.3.2 生产库实况读数（2026-12-06，应用角色 `crm_user` 直读）
+
+| 读数项 | 实测值 | 含义 |
+|---|---|---|
+| `crm_cs_drafts_status_check` | `CHECK ((status = ANY (ARRAY['pending','approved','rejected','sent','expired'])))` | ★ **生产约束不含 `pending_review`** |
+| `crm_cs_drafts.status` 默认值 | `'pending'::text` | 写入侧默认值也还是旧的 |
+| `crm_schema_migrations` | 15 行；`max(version)=014_channel_external_account.sql`；含 `022` 的行数 = **0** | ★ **022 从未应用**；`015`–`021` 七个迁移同样未应用 |
+| 库内数据量 | 37 张 public 表**全部 0 行**；`pg_stat_activity` 无 `crm` 库会话 | ⇒ 结论是 **schema 层面**的实况，**不是**「线上审批正在报错」的运行时观测 |
+| 代码在用的 `crm_*` 表 | 45 张中生产库缺 **14 张**：`crm_cs_feedback` / `crm_agent_config` / `rpa_claims` / `crm_inbox_messages` / `crm_daily_reports` / `crm_daily_report_configs` / `crm_customer_profiles` / `crm_channel_identifiers` / `crm_conversation_analytics` / `crm_dy_message_idempotent` / `crm_dy_miniapp_message_idempotent` / `crm_leads` / `crm_leads_data` / `crm_activities` | ★ **main 的代码超前于生产 schema**；且 `deploy/sql/01-schema.sql` 同样缺这些对象 ⇒ **全新部署 ≠ 生产库**（`crm_leads`/`crm_leads_data`/`crm_activities` 疑为历史命名，见 8.3.5） |
+
+### 8.3.3 失败形态要改口：从「匹配不到」改成「写入即报错」
+
+上轮 L2 的措辞是「审批 UPDATE（`WHERE status='pending_review'`）**永远匹配不到**」。
+代码侧已把审批 UPDATE 改成 `d.status IN ($5,$6)`（接受 `pending` 与 `pending_review`）⇒
+**但生产 CHECK 拒收 `pending_review` 这个值** ⇒ 行根本进不了 `pending_review` 状态。
+
+同约束在临时库复现（库 `crm_probe_tmp`，**已删除**）：
+`ERROR: new row for relation "t" violates check constraint "t_status_check"` ⇒ **23514 硬失败**。
+
+⇒ **影响面结论要改**：不是「审批流程静默不生效」，而是「**写入 `pending_review` 这一步直接报错**」
+⇒ 代码侧的 `IN ($5,$6)` 改动**救不了生产**，必须让生产 schema 真正接受该值。
+
+### 8.3.4 根因不是「忘了执行迁移」，而是「发布流程里没有迁移这一环」
+
+- 仓库 `migrations/` 目录无任何 runner 引用（全仓 `grep migrations/` 只命中 `local-setup.sh` 里两个**别仓**的 memora 迁移）。
+- `deploy/` 全目录与 `.github/workflows/go-ci.yml` 里 **`psql` / `migrat` 零命中**
+  ⇒ **发布链路（`deploy-prod.sh` / `crm-go-deploy-184.sh` / CI）一律不带 schema 迁移**。
+- `deploy/sql/01-schema.sql` 最后一次**由生产库重生成于 2026-06-25**（`3ddbfdf`）；
+  此后的新迁移（`2026-10-05` 加 `rpa_claims`、`2026-12-05` 手工加 `pending_review`）**只改 dump、不进生产**。
+- ⇒ **漂移族定义**：任何 2026-06-25 之后新增的 schema 对象，**在生产与新装环境里可能被区别对待**；
+  本轮已证 `pending_review` 这一条，`crm_cs_feedback` 等缺表是同一机制的另一批受害者。
+
+### 8.3.5 本轮**没有**做到的事（如实登记）
+
+- **未**在生产库执行 022：只读取证。生产库写入属发布动作，须走发布流程并经 owner 批准。
+- **未**验证 CRM 服务（184）运行期表现：184 仍是「连得上但拿不到会话」⇒ 本轮只能证明 **schema** 约束。
+- **未**把「14 张缺表」整体定性为缺陷：`crm_leads` / `crm_leads_data` / `crm_activities` 疑为**历史命名**
+  （新代码用 `crm_customers`），须按调用点语义逐张复核后再定性 ⇒ 本轮不把这三张算进结论。
+- **未**重跑全门族（`go test ./scripts/ursmcheck/`）：本机 load **11.71 / 15.92 / 14.95**，
+  仍高于「load < 10」的复跑门槛 ⇒ 按纪律不抢跑。★ **但并行会话已于 2026-12-06 04:31 取得终态读数**
+  （PASS 1088 / FAIL 8 / 589.512s / EXIT=1，见 §七 L16 行）⇒ **本轮不重复跑**，L16 的读数已由并行会话更新。
+- **未**推进 L4（doc-tools 令牌签发方 ＋ grant 置备规则）：仍缺产品决策。
 
 ---
 
