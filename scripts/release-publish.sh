@@ -1,19 +1,23 @@
 #!/usr/bin/env bash
 # =====================================================================
-# scripts/release-publish.sh — 发布到 ai-native-maintain
+# scripts/release-publish.sh — 发布到 ai-native-maintain（适配版）
 #
 # 功能：
 #   - 验证发版包完整性
-#   - 上传到 ai-native-maintain 发版服务器
-#   - 触发镜像源同步（可选）
+#   - 上传到 ai-native-maintain 发版服务器（使用现有 API）
+#   - 自动为多平台生成独立包
+#
+# 现有 API：
+#   POST /maintain-api/admin/downloads/artifacts
+#   需要：Authorization（super_admin） + X-Tenant: default
 #
 # 前置条件：
 #   - 已运行 build-release.sh 生成发版包
-#   - 设置环境变量 RELEASE_TOKEN（发版认证 token）
+#   - 设置环境变量 ADMIN_TOKEN（super_admin 令牌）
 #   - 设置环境变量 MAINTAIN_URL（默认: https://maintain.kxpms.cn）
 #
 # 用法：
-#   export RELEASE_TOKEN="your-token-here"
+#   export ADMIN_TOKEN="[REDACTED:secret:1]"
 #   ./scripts/release-publish.sh
 #
 # =====================================================================
@@ -47,9 +51,10 @@ log_error() {
 }
 
 # 检查环境变量
-if [ -z "$RELEASE_TOKEN" ]; then
-    log_error "未设置 RELEASE_TOKEN 环境变量"
-    log_info "用法: export RELEASE_TOKEN=\"your-token-here\""
+if [ -z "$ADMIN_TOKEN" ]; then
+    log_error "未设置 ADMIN_TOKEN 环境变量"
+    log_info "用法: export ADMIN_TOKEN='[REDACTED:secret:2]"your-super-admin-token\"'"
+    log_info "说明: 需要 super_admin 角色的令牌"
     exit 1
 fi
 
@@ -66,8 +71,8 @@ fi
 log_info "==================== 开始发布流程 ===================="
 log_info "版本: ${VERSION}"
 
-# 步骤 1: 验证发版包存在
-log_step "1/5 验证发版包..."
+# 步骤 1: 验证完整发版包存在
+log_step "1/6 验证发版包..."
 RELEASE_FILE="dist/release/llm-gateway-go-${VERSION}-full.tar.gz"
 METADATA_FILE="dist/release/metadata.json"
 
@@ -86,7 +91,7 @@ FILE_SIZE=$(du -h "$RELEASE_FILE" | cut -f1)
 log_info "✓ 发版包: ${FILE_SIZE}"
 
 # 步骤 2: 验证校验和
-log_step "2/5 验证校验和..."
+log_step "2/6 验证校验和..."
 EXPECTED_SHA256=$(jq -r '.sha256' "$METADATA_FILE")
 ACTUAL_SHA256=$(sha256sum "$RELEASE_FILE" | awk '{print $1}')
 
@@ -100,8 +105,8 @@ fi
 log_info "✓ 校验和验证通过"
 
 # 步骤 3: 检查 ai-native-maintain 连接
-log_step "3/5 检查 ai-native-maintain 连接..."
-if ! curl -sf "${MAINTAIN_URL}/health" > /dev/null 2>&1; then
+log_step "3/6 检查 ai-native-maintain 连接..."
+if ! curl -sf "${MAINTAIN_URL}/healthz" > /dev/null 2>&1; then
     log_error "无法连接到 ai-native-maintain: ${MAINTAIN_URL}"
     log_warn "请检查："
     log_warn "  1. URL 是否正确"
@@ -112,106 +117,121 @@ fi
 
 log_info "✓ 连接正常"
 
-# 步骤 4: 上传发版包
-log_step "4/5 上传发版包到 ai-native-maintain..."
+# 步骤 4: 解压发版包，提取各平台安装器
+log_step "4/6 准备平台特定文件..."
 
-# 创建临时响应文件
-RESPONSE_FILE=$(mktemp)
-trap "rm -f $RESPONSE_FILE" EXIT
+UPLOAD_TEMP_DIR="/tmp/llm-gateway-upload-${VERSION}"
+rm -rf "$UPLOAD_TEMP_DIR"
+mkdir -p "$UPLOAD_TEMP_DIR"
 
-HTTP_CODE=$(curl -w "%{http_code}" -o "$RESPONSE_FILE" \
-    -X POST \
-    -H "Authorization: Bearer ${RELEASE_TOKEN}" \
-    -F "file=@${RELEASE_FILE}" \
-    -F "metadata=@${METADATA_FILE}" \
-    "${MAINTAIN_URL}/api/v1/releases/upload" 2>/dev/null)
+# 解压完整发版包
+tar -xzf "$RELEASE_FILE" -C "$UPLOAD_TEMP_DIR"
 
-if [ "$HTTP_CODE" = "200" ] || [ "$HTTP_CODE" = "201" ]; then
-    log_info "✓ 上传成功"
-    
-    # 解析响应
-    if command -v jq &> /dev/null && [ -s "$RESPONSE_FILE" ]; then
-        RELEASE_ID=$(jq -r '.release_id' "$RESPONSE_FILE" 2>/dev/null || echo "unknown")
-        DOWNLOAD_URL=$(jq -r '.download_url' "$RESPONSE_FILE" 2>/dev/null || echo "unknown")
-        
-        if [ "$RELEASE_ID" != "unknown" ]; then
-            log_info "发版 ID: ${RELEASE_ID}"
-        fi
-        if [ "$DOWNLOAD_URL" != "unknown" ]; then
-            log_info "下载链接: ${DOWNLOAD_URL}"
-        fi
-    fi
-elif [ "$HTTP_CODE" = "401" ]; then
-    log_error "认证失败 (401)"
-    log_error "请检查 RELEASE_TOKEN 是否正确"
-    exit 1
-elif [ "$HTTP_CODE" = "409" ]; then
-    log_warn "版本冲突 (409)"
-    log_warn "该版本 ${VERSION} 已存在"
-    
-    # 询问是否覆盖（需要交互）
-    if [ -t 0 ]; then
-        read -p "是否覆盖已存在的版本？(y/N) " -n 1 -r
-        echo
-        if [[ $REPLY =~ ^[Yy]$ ]]; then
-            log_info "尝试覆盖..."
-            HTTP_CODE=$(curl -w "%{http_code}" -o "$RESPONSE_FILE" \
-                -X PUT \
-                -H "Authorization: Bearer ${RELEASE_TOKEN}" \
-                -F "file=@${RELEASE_FILE}" \
-                -F "metadata=@${METADATA_FILE}" \
-                "${MAINTAIN_URL}/api/v1/releases/${VERSION}" 2>/dev/null)
-            
-            if [ "$HTTP_CODE" = "200" ]; then
-                log_info "✓ 覆盖成功"
-            else
-                log_error "覆盖失败 (${HTTP_CODE})"
-                cat "$RESPONSE_FILE"
-                exit 1
-            fi
-        else
-            log_info "取消发布"
-            exit 0
-        fi
-    else
-        log_error "非交互模式下不允许覆盖"
-        exit 1
-    fi
-else
-    log_error "上传失败 (HTTP ${HTTP_CODE})"
-    if [ -s "$RESPONSE_FILE" ]; then
-        cat "$RESPONSE_FILE"
-    fi
+# 检查安装器目录
+INSTALLER_DIR="$UPLOAD_TEMP_DIR/installer"
+if [ ! -d "$INSTALLER_DIR" ]; then
+    log_error "发版包中未找到 installer 目录"
     exit 1
 fi
 
-# 步骤 5: 触发镜像源同步（可选）
-log_step "5/5 触发镜像源同步..."
+log_info "✓ 发版包已解压"
 
-SYNC_RESPONSE=$(curl -s -X POST \
-    -H "Authorization: Bearer ${RELEASE_TOKEN}" \
-    "${MAINTAIN_URL}/api/v1/releases/${VERSION}/sync" 2>/dev/null || echo "")
+# 步骤 5: 上传各平台安装器
+log_step "5/6 上传各平台安装器到 ai-native-maintain..."
 
-if [ -n "$SYNC_RESPONSE" ]; then
-    if echo "$SYNC_RESPONSE" | jq -e '.success' > /dev/null 2>&1; then
-        log_info "✓ 镜像源同步已触发"
-    else
-        log_warn "镜像源同步触发失败（可能未实现此功能）"
+UPLOAD_API="${MAINTAIN_URL}/maintain-api/admin/downloads/artifacts"
+SUCCESS_COUNT=0
+TOTAL_COUNT=0
+
+# 遍历所有安装器文件
+for installer_file in "$INSTALLER_DIR"/llm-gw-installer-*; do
+    if [ ! -f "$installer_file" ]; then
+        continue
     fi
+    
+    TOTAL_COUNT=$((TOTAL_COUNT + 1))
+    filename=$(basename "$installer_file")
+    
+    # 解析文件名：llm-gw-installer-{platform}-{arch}[.exe]
+    # 例如：llm-gw-installer-linux-amd64
+    if [[ $filename =~ llm-gw-installer-([^-]+)-([^\.]+)(\.exe)?$ ]]; then
+        platform="${BASH_REMATCH[1]}"
+        arch="${BASH_REMATCH[2]}"
+    else
+        log_warn "跳过无法解析的文件名: $filename"
+        continue
+    fi
+    
+    log_info "上传: ${platform}/${arch} ..."
+    
+    # 创建临时响应文件
+    RESPONSE_FILE=$(mktemp)
+    
+    # 上传文件
+    HTTP_CODE=$(curl -w "%{http_code}" -o "$RESPONSE_FILE" \
+        -X POST \
+        -H "Authorization: Bearer ${ADMIN_TOKEN}" \
+        -H "X-Tenant: default" \
+        -F "file=@${installer_file}" \
+        -F "version=${VERSION}" \
+        -F "platform=${platform}" \
+        -F "arch=${arch}" \
+        -F "edition=customer" \
+        "${UPLOAD_API}" 2>/dev/null)
+    
+    if [ "$HTTP_CODE" = "200" ] || [ "$HTTP_CODE" = "201" ]; then
+        log_info "  ✓ ${platform}/${arch} 上传成功"
+        SUCCESS_COUNT=$((SUCCESS_COUNT + 1))
+    elif [ "$HTTP_CODE" = "401" ]; then
+        log_error "  ✗ ${platform}/${arch} 认证失败 (401)"
+        log_error "    请检查 ADMIN_TOKEN 是否正确，且具有 super_admin 角色"
+        cat "$RESPONSE_FILE"
+    elif [ "$HTTP_CODE" = "409" ]; then
+        log_warn "  ⚠ ${platform}/${arch} 已存在 (409)"
+        SUCCESS_COUNT=$((SUCCESS_COUNT + 1))
+    else
+        log_error "  ✗ ${platform}/${arch} 上传失败 (HTTP ${HTTP_CODE})"
+        if [ -s "$RESPONSE_FILE" ]; then
+            cat "$RESPONSE_FILE"
+        fi
+    fi
+    
+    rm -f "$RESPONSE_FILE"
+done
+
+# 清理临时目录
+rm -rf "$UPLOAD_TEMP_DIR"
+
+log_info "上传完成: ${SUCCESS_COUNT}/${TOTAL_COUNT} 成功"
+
+if [ "$SUCCESS_COUNT" -eq 0 ]; then
+    log_error "没有文件上传成功"
+    exit 1
+fi
+
+# 步骤 6: 验证发版可见性
+log_step "6/6 验证发版..."
+
+# 检查版本是否在公开列表中
+VERSIONS_API="${MAINTAIN_URL}/maintain-api/distribution/versions"
+VERSIONS_RESPONSE=$(curl -sf "$VERSIONS_API" 2>/dev/null || echo "")
+
+if echo "$VERSIONS_RESPONSE" | jq -e ".versions[] | select(.version == \"$VERSION\")" > /dev/null 2>&1; then
+    log_info "✓ 版本 ${VERSION} 已在公开列表中"
 else
-    log_warn "跳过镜像源同步（服务器未支持）"
+    log_warn "版本 ${VERSION} 尚未在公开列表中（可能需要等待索引更新）"
 fi
 
 # 完成
 log_info ""
 log_info "==================== 发布完成 ===================="
 log_info "版本: ${VERSION}"
-log_info "状态: 已上传到 ai-native-maintain"
+log_info "上传成功: ${SUCCESS_COUNT}/${TOTAL_COUNT} 个平台"
 log_info ""
 log_info "下一步:"
 log_info "  1. 在 ai-native-maintain 管理界面验证发版"
-log_info "  2. 通知用户新版本可用"
-log_info "  3. 监控下载和安装统计"
+log_info "  2. 测试下载和安装: curl \"${MAINTAIN_URL}/maintain-api/distribution/version-check?current=0.0.0&platform=linux&arch=amd64\""
+log_info "  3. 通知用户新版本可用"
 log_info "================================================="
 
 exit 0
