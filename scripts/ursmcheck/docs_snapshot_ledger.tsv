@@ -1827,4 +1827,4 @@ docs/架构优化v6/08-dispatch-executor-loop.md	362f2b88db6fc0540afe54c5b2092ca
 docs/架构优化v6/09-ir-class-journal-decoupling.md	362f2b88db6fc0540afe54c5b2092cab4b21f18a	2026-08-27	9	0	
 docs/架构优化v6/10-dual-backend-queue.md	362f2b88db6fc0540afe54c5b2092cab4b21f18a	2026-08-27	3	0	
 docs/测试/01-selfcheck-timely-recovery/cases.md	978a50d17bb7e92d29b98ce126df8ea2ce7e8a77	2026-09-09	2	0	
-docs/audit/2026-12/2026-12-05-mock-only压测报告-14场景-URSM-shadow口径-L356-口径与归因.md	da4e4022f6a76cf9d4031322a876971ef27bab56	2026-12-05	3	3	★ L356 轮新证据入库（★ 14 场景压测的口径／负载／逐场景对照／500 逐字归因 ★）—— ★ snapshot_sha ＝ 该证据文件**最后一次修改**的提交 da4e4022f6（★ 新鲜度门要求登记的正是这一条 ★）★
+docs/audit/2026-12/2026-12-05-mock-only压测报告-14场景-URSM-shadow口径-L356-口径与归因.md	33965d9908488e69fc978f317e816a625e97f462	2026-12-05	3	3	★ L356 轮新证据入库（★ 14 场景压测的口径／负载／逐场景对照／500 逐字归因 ★）—— ★ snapshot_sha ＝ 该证据文件**最后一次修改**的提交 da4e4022f6（★ 新鲜度门要求登记的正是这一条 ★）★
