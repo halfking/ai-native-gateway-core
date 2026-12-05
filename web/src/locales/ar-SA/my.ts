@@ -16,7 +16,7 @@ export default {
   colTitle: 'العنوان',
   colSessionKey: 'مفتاح الجلسة',
   colTenant: 'المستأجر',
-  colRequests: 'الطلبات',
+
   colTurns: 'الأدوار',
   colCost: 'التكلفة الإجمالية',
   colUpdatedAt: 'آخر تحديث',

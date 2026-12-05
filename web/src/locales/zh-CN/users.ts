@@ -24,11 +24,7 @@ export default {
     lastLogin: '最后登录',
     actions: '操作',
   },
-  action: {    detail: '详情',
-    disable: '禁用',
-    enable: '启用',
-
-    resetPassword: '重置密码',
+  action: {    detail: '详情',    resetPassword: '重置密码',
     changeRole: '变更角色',
     fullProfile: '全量信息',
     delete: '删除',

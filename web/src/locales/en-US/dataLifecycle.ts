@@ -82,9 +82,7 @@ export default {
       model: 'By model',
       provider: 'By provider',
       intent: 'By intent',
-      shareChart: 'Cost share',
-      detailChart: 'Cost breakdown (input vs output)',
-      otherNote: 'Other {count} items total: {cost}',
+      shareChart: 'Cost share',      otherNote: 'Other {count} items total: {cost}',
       otherLabel: 'Other',
       colModel: 'Model',
       colProvider: 'Provider',
@@ -97,10 +95,7 @@ export default {
       colShare: 'Share',
       colLatency: 'Avg latency',
     },
-    charts: {
-      inputCost: 'Input cost',
-      outputCost: 'Output cost',
-    },
+    charts: {    },
     cache: {
       title: 'Cache economics',
       hitRate: 'Cache hit rate',
@@ -111,9 +106,7 @@ export default {
       compressionSaved: 'Compression savings',
       compressionCount: '{n} compressions',
       savingsRate: 'Overall savings rate',
-      totalSaved: 'Total saved {cost}',
-      actualSpend: 'Actual spend',
-      effectiveRatio: '{pct} of unoptimized cost',
+      totalSaved: 'Total saved {cost}',      effectiveRatio: '{pct} of unoptimized cost',
       totalRequests: 'Total requests',
     },
     errors: {

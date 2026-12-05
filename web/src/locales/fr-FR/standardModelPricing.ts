@@ -3,23 +3,17 @@
 // Namespaces : page / desc / settings / table / editModal / status / feedback.
 // Termes techniques conservés non traduits : canonical_name, credits_per_1m_in/out/cache_in/cache_out, cents_per_credit, global_discount, CNY/USD.
 export default {
-  page: {
-    title: 'Gestion de la tarification',
-    refresh: 'Actualiser',
+  page: {    refresh: 'Actualiser',
     refreshLoading: 'Chargement…',
   },
   // ★ D23（2026-11-19 审计轮）：上游 797b42067 引入 globalModelFilter 时
   //   只在 en-US / zh-CN 落了值，其余 6 个语种缺失 ⇒ key-parity 门报
   //   「hard gate violations」。此处按 en-US / zh-CN 的语义补齐。
   globalModelFilter: {
-    label: 'Rechercher des modèles standard',
-    title: 'Sélectionner des modèles',
-    placeholder: 'Sélectionner des modèles (sélection multiple prise en charge)…',
+    label: 'Rechercher des modèles standard',    placeholder: 'Sélectionner des modèles (sélection multiple prise en charge)…',
   },
   desc: 'Tarification côté locataire (crédits / 1M tokens). La base globale × remise s\'applique aux dimensions <strong>non manuelles</strong> ; les champs manuels ne sont pas affectés par les modifications globales.',
-  settings: {
-    title: 'Base globale (crédits / 1M tokens)',
-    inputToken: 'Tokens d\'entrée',
+  settings: {    inputToken: 'Tokens d\'entrée',
     outputToken: 'Tokens de sortie',
     cacheReadToken: 'Tokens de lecture cache',
     cacheWriteToken: 'Tokens d\'écriture cache',
@@ -42,13 +36,9 @@ export default {
     modeLabel: 'Mode de tarification',
     selectedModels: 'Modèles sélectionnés',
   },
-  table: {
-    colModel: 'Modèle standard',
-    colStatus: 'Statut',
+  table: {    colStatus: 'Statut',
     edit: 'Tarification',
-    reset: 'Réinitialiser',
-    empty: 'Aucun modèle',
-    statusDefault: 'Global',
+    reset: 'Réinitialiser',    statusDefault: 'Global',
     statusFullCustom: 'Entièrement manuel',
     statusPartialCustom: '{n}/4 manuel',
     manualTagTitle: 'Tarification manuelle',
@@ -76,9 +66,7 @@ export default {
  copyPrice: 'Copier les prix',
  paste: 'Coller',
  expand: 'Déplier',
- collapse: 'Replier',
-    title: 'Tarification manuelle: {name}',
-    hint: 'Cochez « Manuel » et renseignez les crédits ; les dimensions non cochées continuent de suivre la base globale × remise.',
+ collapse: 'Replier',    hint: 'Cochez « Manuel » et renseignez les crédits ; les dimensions non cochées continuent de suivre la base globale × remise.',
     fieldSuffix: ': tarification manuelle',
     resetBase: 'Réinitialiser à la base',
     globalApprox: 'Global ≈ {value}',
@@ -104,33 +92,9 @@ export default {
     video: 'Video',
   },
 
-  market: {
-    open: "Prix du marché",
-    title: "Comparaison des prix du marché (flux salesdecorate)",
-    syncAsOf: "Au {date} · {rows} lignes intégrées",
-    resolved: "{n} résolus vers ce gateway",
-    searchPlaceholder: "Rechercher un modèle…",
-    onlyResolved: "Résolus uniquement",
-    search: "Rechercher",
-    empty: "Données de marché vides - lancez scripts/market-price-sync.py sur 211 ou attendez la collecte quotidienne",
-    colModel: "Modèle",
-    colMarketMin: "Minimum marché entrée/sortie (CNY/1M)",
-    colFloors: "Plancher international/domestique (devise d'origine · plateformes)",
-    colMarketMinOut: "Minimum marché sortie (CNY/1M)",
-    colVendor: "Ancre constructeur entrée/sortie (CNY/1M)",
-    colRetail: "Notre prix entrée/sortie (CNY/1M)",
-    colPlatforms: "Plateformes",
-    colDrift: "Retail / marché",
-    unresolved: "Non résolu",
-  },
+  market: {    syncAsOf: "Au {date} · {rows} lignes intégrées",    searchPlaceholder: "Rechercher un modèle…",    empty: "Données de marché vides - lancez scripts/market-price-sync.py sur 211 ou attendez la collecte quotidienne",    colMarketMin: "Minimum marché entrée/sortie (CNY/1M)",    colVendor: "Ancre constructeur entrée/sortie (CNY/1M)",    colPlatforms: "Plateformes",  },
 
-  history: {
-    title: "Historique des prix",
-    changesTitle: "Changements de tarifs",
-    open: "Historique",
-    openChanges: "Changements de tarifs",
-    empty: "Aucune période de prix n'a été enregistrée pour ce modèle.",
-    current: "actuel",
+  history: {    changesTitle: "Changements de tarifs",    openChanges: "Changements de tarifs",    current: "actuel",
     until: "jusqu'au {time}",
     mode: "Mode de facturation",
     source: 'Source',

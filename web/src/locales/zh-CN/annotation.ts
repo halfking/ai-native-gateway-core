@@ -19,9 +19,7 @@ export default {
     all: '全部',
     annotatedOnly: '已标注',
     unannotatedOnly: '未标注',
-    query: '查询',
-    reset: '重置',
-  },
+    query: '查询',  },
   form: {
     title: '标注样本',
     requestId: '请求ID',
