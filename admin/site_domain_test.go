@@ -147,7 +147,7 @@ func TestSiblingServiceURL_Precedence(t *testing.T) {
 	t.Run("explicit env wins", func(t *testing.T) {
 		withSiteDomain(t, "kxpms.cn")
 		t.Setenv("FREELLMAPI_PUBLIC_URL", "https://freellm.example.org/")
-		got := siblingServiceURL(reqWithHost("llm.kxpms.cn"), "FREELLMAPI_PUBLIC_URL", "freellm")
+		got := siblingServiceURL("FREELLMAPI_PUBLIC_URL", "freellm")
 		if got != "https://freellm.example.org" {
 			t.Fatalf("got %q, want https://freellm.example.org (trailing slash trimmed)", got)
 		}
@@ -157,7 +157,7 @@ func TestSiblingServiceURL_Precedence(t *testing.T) {
 	t.Run("declared site domain", func(t *testing.T) {
 		withSiteDomain(t, "kxpms.cn")
 		t.Setenv("FREELLMAPI_PUBLIC_URL", "")
-		got := siblingServiceURL(reqWithHost("llm.kxpms.cn"), "FREELLMAPI_PUBLIC_URL", "freellm")
+		got := siblingServiceURL("FREELLMAPI_PUBLIC_URL", "freellm")
 		if got != "https://freellm.kxpms.cn" {
 			t.Fatalf("got %q, want https://freellm.kxpms.cn", got)
 		}
@@ -169,7 +169,7 @@ func TestSiblingServiceURL_Precedence(t *testing.T) {
 	t.Run("never derived from request host", func(t *testing.T) {
 		withSiteDomain(t, "")
 		t.Setenv("FREELLMAPI_PUBLIC_URL", "")
-		got := siblingServiceURL(reqWithHost("llm.kxpms.cn"), "FREELLMAPI_PUBLIC_URL", "freellm")
+		got := siblingServiceURL("FREELLMAPI_PUBLIC_URL", "freellm")
 		if got != "" {
 			t.Fatalf("got %q, want empty (a credential-bearing landing address must never be derived from a client-controlled Host)", got)
 		}
@@ -180,7 +180,7 @@ func TestSiblingServiceURL_Precedence(t *testing.T) {
 	t.Run("spoofed host never becomes a landing address", func(t *testing.T) {
 		withSiteDomain(t, "")
 		t.Setenv("FREELLMAPI_PUBLIC_URL", "")
-		got := siblingServiceURL(reqWithHost("example.com"), "FREELLMAPI_PUBLIC_URL", "freellm")
+		got := siblingServiceURL("FREELLMAPI_PUBLIC_URL", "freellm")
 		if got != "" {
 			t.Fatalf("got %q, want empty (must not hand a ticket to a guessed third-party domain)", got)
 		}
@@ -332,7 +332,7 @@ func TestSiblingServiceURL_RejectsMalformedEnv(t *testing.T) {
 		t.Run("rejected/"+tc.name, func(t *testing.T) {
 			withSiteDomain(t, "")
 			t.Setenv("FREELLMAPI_PUBLIC_URL", tc.raw)
-			got := siblingServiceURL(reqWithHost("llm.kxpms.cn"), "FREELLMAPI_PUBLIC_URL", "freellm")
+			got := siblingServiceURL("FREELLMAPI_PUBLIC_URL", "freellm")
 			if got != "" {
 				t.Fatalf("got %q, want empty (a malformed explicit base URL must never become a landing address)", got)
 			}
@@ -344,7 +344,7 @@ func TestSiblingServiceURL_RejectsMalformedEnv(t *testing.T) {
 	t.Run("malformed env falls back to the declared site domain", func(t *testing.T) {
 		withSiteDomain(t, "kxpms.cn")
 		t.Setenv("FREELLMAPI_PUBLIC_URL", "javascript:alert(1)")
-		got := siblingServiceURL(reqWithHost("llm.kxpms.cn"), "FREELLMAPI_PUBLIC_URL", "freellm")
+		got := siblingServiceURL("FREELLMAPI_PUBLIC_URL", "freellm")
 		if got != "https://freellm.kxpms.cn" {
 			t.Fatalf("got %q, want https://freellm.kxpms.cn (the malformed env must be ignored, not adopted)", got)
 		}
