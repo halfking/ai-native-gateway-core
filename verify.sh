@@ -348,6 +348,7 @@ bash tests/deploy_seamless_mobile_surface_test.sh
 bash tests/selfcheck_diagnostics_contract_test.sh
 bash tests/bump_version_collision_test.sh
 bash tests/deploy_blue_green_contract_test.sh
+bash tests/deploy_unit_env_writepath_contract_test.sh
 bash tests/deploy_lock_test.sh
 bash tests/deploy_port_rotation_test.sh
 bash tests/deploy_promotion_test.sh
