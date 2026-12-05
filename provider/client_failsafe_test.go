@@ -380,6 +380,46 @@ func TestServeStaleOnGenerationExhausted(t *testing.T) {
 	}
 }
 
+// TestCandidateInvalidationDefeatsStaleFallback (2026-12-05 L348 轮·S12 定性)
+// 刻画**现状**（characterization，**不是**对期望行为的断言）：
+//
+//	getCandidates 的重试循环（provider/client.go:838-1046）在候选缓存代次被
+//	并发失效时最多重试 candidateGenerationTries(=3) 次；重试耗尽后走
+//	「供陈旧条目」兜底（serveStaleOnGenerationExhausted，:1042/:1052）。
+//	★ 但**凭据失效本身就会把缓存条目删掉**（invalidateCandidateCacheLocal，
+//	  :677-708：删条目 + 推进代次）⇒ 兜底手里**没有条目可供** ⇒ 只能返回
+//	  candidateGenerationRetryError ⇒ **客户端拿到 500**。
+//	★ 这解释了 mock-only 压测 S12（2000@c100）的 37 个 500（1.85%，
+//	  判定线是成功率 ≥99% ⇒ 该场景判红），也与本文件上方注释里记录的
+//	  「3–21% of raw requests under 10-way concurrency」量级一致。
+//	★ 该路径属**路由核心路径** ⇒ 本轮按 owner 裁决项登记，**未代改**；
+//	  若 owner 拍板改掉这条路径，本测试必须随之改写。
+func TestCandidateInvalidationDefeatsStaleFallback(t *testing.T) {
+	client := &Client{
+		candCache: map[string]cacheEntry[*resolveResponse]{
+			"model": {value: nonEmptyResolveResponse(), expires: time.Now().Add(time.Minute)},
+		},
+	}
+
+	// 失效之前：兜底是可用的。
+	if _, _, ok := client.serveStaleOnGenerationExhausted(context.Background(), "model", errCandidateCacheInvalidated); !ok {
+		t.Fatal("stale fallback must serve before invalidation")
+	}
+
+	// 凭据失效：条目被删、代次推进。
+	if deleted := client.invalidateCandidateCacheLocal(1); deleted != 1 {
+		t.Fatalf("invalidate deleted %d entries, want 1", deleted)
+	}
+	if client.candGeneration == 0 {
+		t.Fatal("invalidation must advance the candidate generation")
+	}
+
+	// 失效之后：兜底手里没有条目了 ⇒ 重试耗尽只能失败。
+	if _, _, ok := client.serveStaleOnGenerationExhausted(context.Background(), "model", errCandidateCacheInvalidated); ok {
+		t.Fatal("after invalidation the stale fallback has no entry left to serve; the request must fail instead")
+	}
+}
+
 func TestStaleCandidateCacheAgeIsBounded(t *testing.T) {
 	now := time.Unix(1000, 0)
 	entry := cacheEntry[*resolveResponse]{value: nonEmptyResolveResponse(), expires: now}

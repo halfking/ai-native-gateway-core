@@ -2641,14 +2641,35 @@ func (h *LiveStreamSSEHub) HandleLiveStream(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "live stream unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	// ★ 2026-12-05（L348 轮）：注销必须**确定**发生。
+	//   ★ 原实现把 `case <-r.Context().Done():` 也当成「注销完成」——但 handler
+	//     正是 `<-r.Context().Done()` 之后才走到这里 ⇒ **ctx 一定已 done** ⇒
+	//     该分支与 `h.unregister <- client`（缓冲 16，通常立即就绪）**同时就绪**
+	//     ⇒ Go 的 select 随机选 ⇒ **约一半的断连根本没注销** ⇒ 那个连接永远留在
+	//     h.clients 里 ⇒ hub 此后每次扇出都往一个**已归还给 net/http 全局池**的
+	//     ResponseWriter 写 ⇒ SSE 字节污染别的响应体（见下面 safeClose 的说明）。
+	//   ⇒ 去掉 ctx.Done 分支：hub 必须记住「客户端没了」这件事，与客户端自己的
+	//     ctx 状态无关；channel 有缓冲，正常路径不阻塞；run loop 卡死时由 2s
+	//     超时兜底（此时客户端已被下面的 safeClose 封门，不会再产生污染写）。
 	defer func() {
 		select {
 		case h.unregister <- client:
 		case <-h.stopCh:
-		case <-r.Context().Done():
 		case <-time.After(2 * time.Second):
 		}
 	}()
+	// ★ 2026-12-05（L348 轮·08 徽标 SSE 污染根因）：**handler 退出前必须关闭客户端**。
+	//   ★ 机制：net/http 在 finishRequest() 里把该连接用的 *bufio.Writer **还回全局池**
+	//     （putBufioWriter → bufioWriter2kPool），而 (*response).write **只检查
+	//     conn.hijacked()、不检查 handlerDone** ⇒ handler 一返回，hub 后台扇出的
+	//     迟到写仍会写进那个**已被下一个请求借走**的 bufio.Writer。
+	//   ★ 后果（245 生产实测，2026-12-05 08:05:29）：/api/admin/usage/v2/cache-economics
+	//     的 JSON 响应里混进了 `event: message data: {"type":"queue_snapshot",…}`
+	//     （nginx 转发 1027B vs Go 写出 741B ⇒ 差出的 286B 正是 SSE 帧）
+	//     ⇒ 前端 JSON.parse 失败 ⇒ Promise.all 整页进错误态 ⇒ 用量增强徽标永不渲染。
+	//   ★ 本 defer 的位置：写在注销 defer **之后** ⇒ LIFO ⇒ **先**执行 ⇒ 退出前就封门。
+	//   ★ safeClose 在 writeMu 下置 closed ⇒ 既保证「返回时无写在途」，也保证「返回后不再写」。
+	defer h.safeClose(client)
 
 	// Initial replay (oldest → newest so client renders left-to-right).
 	// Always emit one authoritative initial_data frame, even when the scope is
