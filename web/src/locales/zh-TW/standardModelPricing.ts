@@ -4,7 +4,7 @@
 // 技術術語保持不譯：canonical_name、credits_per_1m_in/out/cache_in/cache_out、cents_per_credit、global_discount、CNY/USD。
 export default {
   page: {
-    title: '標準模型定價',
+    title: '標準模型定價 - {name}',
     refresh: '重新整理',
     refreshLoading: '載入中…'
   },
@@ -12,13 +12,13 @@ export default {
   //   只在 en-US / zh-CN 落了值，其余 6 个语种缺失 ⇒ key-parity 门报
   //   「hard gate violations」。此处按 en-US / zh-CN 的语义补齐。
   globalModelFilter: {
-    title: '全域模型篩選',
+    title: '全域模型篩選 - {name}',
     label: '搜尋標準模型',
     placeholder: '選擇模型（支援多選）…'
   },
   desc: '租戶側銷售定價（積分/1M Token）。全域基準 × 折扣係數套用於<strong>未手工定價</strong>的維度；已勾選「手工」的欄位不受全域變更影響。',
   settings: {
-    title: '定價設定',
+    title: '定價設定 - {name}',
     inputToken: '輸入 Token',
     outputToken: '輸出 Token',
     cacheReadToken: '快取讀 Token',
@@ -73,7 +73,7 @@ export default {
     hasMultimodal: '含多模態定價'
   },
   editModal: {
-    title: '編輯定價',
+    title: '編輯定價 - {name}',
     copyPrice: '複製價格',
     paste: '貼上',
     expand: '展開',
@@ -103,7 +103,7 @@ export default {
 
   history: {
     open: '打開',
-    title: '歷史記錄',
+    title: '歷史記錄 - {name}',
     empty: '暫無歷史',
     changesTitle: "定價變化",
     openChanges: "定價變化",

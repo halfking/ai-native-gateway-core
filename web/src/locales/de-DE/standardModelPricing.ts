@@ -4,7 +4,7 @@
 // Technische Begriffe bleiben unübersetzt: canonical_name, credits_per_1m_in/out/cache_in/cache_out, cents_per_credit, global_discount, CNY/USD.
 export default {
   page: {
-    title: 'Standard-Modell-Preisgestaltung',
+    title: 'Standard-Modell-Preisgestaltung - {name}',
     refresh: 'Aktualisieren',
     refreshLoading: 'Wird geladen…'
   },
@@ -12,13 +12,13 @@ export default {
   //   只在 en-US / zh-CN 落了值，其余 6 个语种缺失 ⇒ key-parity 门报
   //   「hard gate violations」。此处按 en-US / zh-CN 的语义补齐。
   globalModelFilter: {
-    title: 'Globales Modellfilter',
+    title: 'Globales Modellfilter - {name}',
     label: 'Standardmodelle durchsuchen',
     placeholder: 'Modelle auswählen (Mehrfachauswahl unterstützt)…'
   },
   desc: 'Mandantenseitige Verkaufspreise (Credits / 1M Token). Die globale Basis × Rabatt wird auf <strong>nicht manuelle</strong> Dimensionen angewendet; manuelle Felder sind von globalen Änderungen nicht betroffen.',
   settings: {
-    title: 'Preiseinstellungen',
+    title: 'Preiseinstellungen - {name}',
     inputToken: 'Eingabe-Token',
     outputToken: 'Ausgabe-Token',
     cacheReadToken: 'Cache-Lese-Token',
@@ -64,7 +64,7 @@ export default {
     hasMultimodal: 'Hat manuelle Multimodal-Preisgestaltung'
   },
   editModal: {
-    title: 'Preisgestaltung bearbeiten',
+    title: 'Preisgestaltung bearbeiten - {name}',
     copyPrice: 'Preise kopieren',
     paste: 'Einfügen',
     expand: 'Ausklappen',
@@ -94,7 +94,7 @@ export default {
 
   history: {
     open: 'Öffnen',
-    title: 'Verlauf',
+    title: 'Verlauf - {name}',
     empty: 'Kein Verlauf',
     changesTitle: "Preisänderungen",
     openChanges: "Preisänderungen",

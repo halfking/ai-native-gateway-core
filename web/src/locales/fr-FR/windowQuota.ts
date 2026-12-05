@@ -77,10 +77,10 @@ export default {
   },
   
   error: {
-    notTokenPlanMode: 'Le locataire actuel n\'a pas activé le mode de facturation token_plan et ne peut pas utiliser les fonctionnalités de quota de fenêtre',
+    notTokenPlanMode: 'Le locataire actuel n\'a pas activé le mode de facturation token_plan (mode: {mode}) et ne peut pas utiliser les fonctionnalités de quota de fenêtre',
     saveFailed: 'Échec de l\'enregistrement',
-    invalidLimit: 'La limite de quota doit être supérieure ou égale à 0',
-    invalidPolicy: 'Veuillez sélectionner une politique de dépassement valide',
+    invalidLimit: 'La limite de quota de {window} doit être supérieure ou égale à 0',
+    invalidPolicy: 'La politique de dépassement de {window} est invalide, veuillez sélectionner une politique valide',
   },
   
   note: {

@@ -77,10 +77,10 @@ export default {
   },
   
   error: {
-    notTokenPlanMode: 'El inquilino actual no ha activado el modo de facturación token_plan y no puede usar las funciones de cuota de ventana',
+    notTokenPlanMode: "El inquilinoactual no ha habilitado el modo defacturación token_plan (modo: {mode}) y no puede usar las funciones de cuota de ventana",
     saveFailed: 'Error al guardar',
-    invalidLimit: 'El límite de cuota debe ser mayor o iguala 0',
-    invalidPolicy: 'Por favor seleccione una política de exceso válida',
+    invalidLimit: "El límite de cuota de {window} debe ser mayor o igual a 0",
+    invalidPolicy: "La política de exceso de {window} es inválida, seleccione una política válida",
   },
   
   note: {

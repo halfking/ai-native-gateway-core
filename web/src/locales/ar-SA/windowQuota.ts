@@ -77,10 +77,10 @@ export default {
   },
   
   error: {
-    notTokenPlanMode: 'المستأجر الحالي لم يقم بتفعيل وضع الفواتير token_plan ولا يمكنه استخدام ميزات حصة النافذة',
+    notTokenPlanMode: "لم يقم المستأجر الحالي بتمكين وضع الفوترة token_plan (الوضع: {mode}) ولا يمكنه استخدام ميزات حصة النافذة",
     saveFailed: 'فشل الحفظ',
-    invalidLimit: 'يجب أن تكون حد الحصة أكبر من أو يساوي 0',
-    invalidPolicy: 'يرجى تحديد سياسة إفراط صحيحة',
+    invalidLimit: "يجب أن يكون حد حصة {window} أكبر من أو يساوي 0",
+    invalidPolicy: "سياسة التجاوز {window} غير صالحة، يرجى تحديد سياسة صالحة",
   },
   
   note: {
