@@ -19,7 +19,7 @@ export default {
     limit: '条数限制',
     refresh: '刷新',
     loading: '加载中…',
-    days: { d1: '1 天', d7: '7 天', d30: '30 天', d90: '90 天' },
+    days: {},
     limits: { l50: '50', l200: '200', l500: '500', l1000: '1000' },
   },
   actions: {

@@ -9,7 +9,7 @@ export default {
   projectedMissingUSD: '{n} 条请求缺少 USD 金额或使用其他币种。',
   projectedEmpty: '所选日期和筛选条件下没有可用的请求记录。',
   projectedToday: '（今天尚未结束）',
-  legacySnapshotView: '历史快照',
+
   daily: {
     title: '日对账证据', section: '证据类型', day: '对账日期', timezone: '时区（IANA）',
     tenantRequired: '租户 ID（必填）', tenantOptional: '租户 ID（选填）', load: '查询证据', loading: '正在读取对账证据…',
@@ -113,9 +113,7 @@ export default {
   providerView: '供应商对帐',
   internalView: '内部对帐',
   exportExcel: '导出 Excel',
-  rerun: '重跑结束日',
-  rerunDone: '重跑完成',
-  rerunFailed: '重跑没能完成，请重试',
+
   daysCovered: '天快照',
   todayPendingHint: '（今日快照次日凌晨生成）',
   unaggregatedDay: '未聚合',

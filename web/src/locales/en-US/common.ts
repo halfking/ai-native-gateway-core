@@ -2,7 +2,7 @@
 // High-frequency words (cancel/confirm/enabled/disabled/loading) are referenced widely; extracted first.
 export default {
  //2026-11-19补齐：并行会话（销售看板/定价页全局过滤器）直接引用的顶层键
- clear: "Clear",
+
  noData: "No data",
  //2026-11-19补齐：并行会话（销售看板/定价页全局过滤器）直接引用的顶层键
   credentialFallback: 'Credential',
@@ -22,7 +22,7 @@ export default {
     back: 'Back',
     search: 'Search',
     filter: 'Filter',
-    clear: 'Clear',
+
     apply: 'Apply',
     detail: 'Details',
     ok: 'OK',
@@ -39,17 +39,13 @@ export default {
     disabled: 'Disabled',
     pending: 'Pending',
     success: 'Success',
-    failed: 'Failed',
-    running: 'Running',
-  },
+    failed: 'Failed',  },
   feedback: {
     loadFailed: 'Couldn\'t load, please retry.',
     saveFailed: 'Couldn\'t save, please retry.',
     deleteFailed: 'Couldn\'t delete, please retry.',
     operationFailed: 'The operation could not be completed. Please retry.',
-    loading: 'Loading…',
-    submitting: 'Submitting…',
-    unknownReason: 'No error details received',
+    loading: 'Loading…',    unknownReason: 'No error details received',
     probeLaneHistoricalHint: 'The probe traffic physical isolation lane is off; these are historical probe records from before isolation.',
     saveFailedWithReason: 'Save failed: {reason}. Please retry.',
     operationFailedWithReason: 'Operation failed: {reason}. Please retry.',
@@ -151,7 +147,7 @@ export default {
     available: 'Available',
     unavailable: 'Unavailable',
     deactivate: 'Deactivate',
-    clear: 'Clear',
+
     modality: 'Modality',
     consecutiveFailures: 'Consecutive failures',
     reasonPlaceholder: 'Enter a reason',
@@ -196,12 +192,7 @@ export default {
     issueNewKey: 'Issue new key',
     goToKeyManagement: 'Go to API key management',
     backToSplit: 'Back to split view',
-    severity: 'Severity',
-    message: 'Message',
-    triggeredAt: 'Triggered at',
-    fromVersion: 'From version',
-    targetVersion: 'Target version',
-    start: 'Start',
+    severity: 'Severity',    triggeredAt: 'Triggered at',    start: 'Start',
     finish: 'Finish',
     latencyOrError: 'Latency / error',
     routableOrNot: 'Routable',
@@ -319,11 +310,7 @@ export default {
    triggering: 'Analyzing...',
    triggerManual: 'Trigger Analysis',
    refresh: 'Refresh',
-   statPending: 'Pending',
-   statAnalyzed: 'Analyzed',
-   statFalsePositiveRate: 'False Positive Rate',
-   statAvgDuration: 'Avg Duration',
-   tabQueue: 'Error Queue',
+   statPending: 'Pending',   statFalsePositiveRate: 'False Positive Rate',   tabQueue: 'Error Queue',
    tabResults: 'Analysis Results',
    filterAllStatus: 'All statuses',
    colErrorType: 'Error Type',

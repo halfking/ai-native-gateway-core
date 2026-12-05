@@ -8,7 +8,7 @@ export default {
   projectedMissingUSD: '{n} 件のリクエストに USD 金額がないか、別の通貨が使われています。',
   projectedEmpty: '選択した期間と条件に該当するリクエスト記録がありません。',
   projectedToday: '（本日は集計対象外）',
-  legacySnapshotView: '過去のスナップショット',
+
   daily: {
     terminalProjection: '受信時刻で対象日を決めます。確定した使用量はリクエスト統計から取得します。 リクエストの状態と投影された最終結果は別々に表示されます。最終結果が空欄の場合、確定結果の証跡がありません。',
     terminalProjectionPending: '確定使用量を同期しています。最も古い待機レコードは {at} のものです。別の日の訂正がこのレポートに反映される場合があります。',
@@ -261,9 +261,7 @@ export default {
   internalView: '内部照合',
   // ツールバーアクション
   exportExcel: 'Excel エクスポート',
-  rerun: '最終日を再実行',
-  rerunDone: '再実行が完了しました',
-  rerunFailed: '再実行を完了できませんでした。再試行してください。',
+
   // カバー範囲 / 空状態
   daysCovered: '日分のスナップショット',
   todayPendingHint: '（本日のスナップショットは翌日生成）',

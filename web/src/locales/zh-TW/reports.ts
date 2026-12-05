@@ -8,7 +8,7 @@ export default {
   projectedMissingUSD: '{n} 筆請求缺少 USD 金額或使用其他幣別。',
   projectedEmpty: '所選日期與篩選條件下沒有可用的請求記錄。',
   projectedToday: '（今天尚未結束）',
-  legacySnapshotView: '歷史快照',
+
   daily: {
     terminalProjection: '以收件時間判定日期。終態用量來自請求統計。 請求狀態與投影終態分別顯示。投影終態留白表示缺少終態證據。',
     terminalProjectionPending: '終態用量同步中，最早待處理的記錄來自 {at}。其他日期的更正也可能影響此報表。',
@@ -261,9 +261,7 @@ export default {
   internalView: '內部對帳',
   // 工具列動作
   exportExcel: '匯出 Excel',
-  rerun: '重跑結束日',
-  rerunDone: '重跑完成',
-  rerunFailed: '重跑沒能完成，請重試',
+
   // 涵蓋範圍 / 空狀態
   daysCovered: '天快照',
   todayPendingHint: '（今日快照於次日凌晨產生）',

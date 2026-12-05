@@ -1,14 +1,13 @@
 // priceCompare.ts — 價格對比分析面（2026-11-13 A-17 收口 M3-T2）。
 export default {
-  title: '價格對比分析',
-  subtitle: 'C1/C2/C3 評分、雙地板對比（原幣 / CNY / USD 三級）與覆蓋率（唯讀對帳，不餵路由／計費）',
+
   totalBindings: '綁定總數',
   confTrusted: '可信價',
   confSuspect: '對稱可疑',
   confEmpty: '空價',
   confUnknown: '未知幣別',
   summaryHint: '置信度四檔是門不是分；可信占比是覆蓋率讀數，不是品質分。',
-  searchPlaceholder: '依模型名稱搜尋…',
+
   confAll: '全部信心水準',
   apply: '查詢',
   unavailableWhy: '評分資料不可用 —— supplier_market_position 資料表不存在（959／評分 job 未上線）。',
@@ -36,7 +35,7 @@ export default {
   tabReference: '定價參考',
   tabScoring: '供應評分',
   tabPlatforms: '跨平台現價',
-  refSearch: '依模型搜尋定價參考…',
+
   refOnlyResolved: '僅已解析',
   refSyncAsOf: '同步日期 {date} · 已解析 {n}',
   refEmptyWhy: '目前沒有定價參考資料列 —— market_price_reference為空或篩選條件過窄。',
@@ -121,7 +120,5 @@ export default {
   strategyAverage: '多平台平均價',
   strategyMin: '多平台最低價',
   strategyFloorMarkup: '地板價 × 加成率',
- suggestModelTitle: '選擇模型',
- suggestModelPlaceholder: '選擇要定價的模型（可多選）',
- suggestModelHint: '不選擇任何模型時，對所有模型定價；選擇後只對選中的模型定價。',
+
 }
