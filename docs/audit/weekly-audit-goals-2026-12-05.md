@@ -402,8 +402,8 @@ $ grep -cE '\.go:[0-9]' docs/archive/process/incidents-collection/2026-08-31-154
 | L14 | **`llm-gateway-go/docs/` 根下 `12小时内修订审计-*.md` 未落位到 `docs/audit-archives/`** | ★ **2026-12-06 复核现状**：`docs/` 根仍有 **28 份**（台账原写 27，**计数已漂移**），覆盖 **2026-09-25 → 2026-12-05**；`docs/audit-archives/2026-12/` 已有 **5 份**同族（`12小时内修订审计-2026-12-01-0400.md`、`-2026-12-01-0740.md`、`-20261201-0713.md`、`-20261202-0820.md`、`-20261202-0821.md`；**两种命名格式并存**）⇒ **归档已部分推进**（且快照台账已随之重钉、门为绿）⇒ 登记口径与归档位置的缺口已从「3 份」缩到「剩余 28 份」 | ✅ **2026-12-06 续轮三：已搬移，L14 闭合**（★ 上轮的「本轮仍不搬移」判断被本轮实测推翻 ★）｜**方法**：① `git mv` 纯移动 **28 份**（`docs/12小时内修订审计-*.md` → `docs/audit-archives/2026-12/`）⇒ **docs 根同族 28 → 0 份**、归档区同族 **5 → 33 份**（沿用归档区既有落位口径与**两种命名格式并存**的现状，不改名）｜② **登记册同步**：**22 行改路径**并按新路径重取「最后一次被改的提交」（口径不变）；**另 6 份未登记者实测 0 处行号引用 ⇒ 不需登记**（与归档区既有 3 份先例同口径：含行号引用的必登记、不含的不登记）｜③ **行号基线同步**：**2 条随路径改**；并按**活豁免纪律删掉 2 条已失效条目**（`autoroute/scoring.go:495` oob_start ／ `bg/metrics.go:390-411` oob_end）⇒ ★ **坐实的失效原因**：**搬移改变了快照树** ⇒ 被引用文件在新快照树里已变长（`scoring.go` **489→628 行**、`metrics.go` **396→528 行**）⇒ 那两处「越界」在当前快照树上**已不存在** ⇒ 豁免失效 ⇒ 按 C2 必须删（★ **不是掩盖问题**，是豁免条件本身不再成立）｜④ **实测**：实测真错 **60 条** ≡ 基线 **60 行**（相等）；`TestDocsSnapshot` 族全绿（**ok 13.181s**）｜★ **搬移的通用口径（本轮新得）**：**归档搬移 = 重置该文档的快照树** ⇒ ⇒ ① 登记册的 sha 必须按**新路径**重取；② **行号基线里凡引用行会因文件变长而「自愈」的条目，自动失效** ⇒ 搬完必须复跑 line gate、逐条判断「仍越界（留）／已修好（删）」，**不能只改路径**｜★ 本轮**未**动 docs 根其它文件（根目录共 345 个文件，本轮只搬这一族） |
 | L15 | **docs 快照门（ursmcheck）在我改动前即红** | 3 个红点：① 并行会话 `f5be04d66` 带进 main 的 `2026-12-04-legacy-items-investigation.md` 未登记；② 并行会话 `2d08a2709` 用 `git grep` 误判符号链接文档「0 处引用」而删行；③ 本轮台账文档自身未登记 | 本轮已修（§六之二 6.1）：补登 3 行 + 删 2 行已修好的基线行 + 合并后去重 3 行并重钉 sha ⇒ `DocsSnap` 复绿 ok 44.696s。**教训**：判定「文档含引用」须与门禁同款读取方式 |
 | L17 | **并行会话压行未同步文档行号 ⇒ 引用越界（本轮代为订正）** | 并行会话 `2ad1b0fe8` 把 `maas/deduct_three_tier.go` 从 **703 行压到 411 行**，但没同步更新 `docs/audit-archives/2026-12/12小时内修订审计-2026-12-04-0705.md` 的行号引用 ⇒ `deduct_three_tier.go:511` 越界（文件只有 411 行）；同段另两处（`deduct_credits.go:76` / `service.go:194`）也已偏离真实调用点 | 本轮已按**实测调用点**订正为 213 / 67 / 185（md + 同族 HTML），复核越界引用 0 条。**机制教训**：改代码压行 ⇒ 必须同步重钉文档的行号锚点，否则门禁会以「真错」形式暴露 |
-| L16 | **全门族在机器高负载下未能跑完** | 上轮 `load average 64.6 → 169.3`，`go test ./scripts/ursmcheck/ -count=1` 于 **601s 触发 10m 超时被 kill**（panic dump 来自超时而非断言失败） | ✅ **本轮已取得完整结论（不再是超时）**。机器重启后 load 回落到 ~21（16 核 / 128GB / postgres 容器从 26 个降到 1 个），用 `-timeout 40m` 重跑：**585s 跑完，`GATE_EXIT=1`，9 个红点**（上轮只报 6 个是因 `tail -60` **截断了日志头**——教训：读门族结论必须数全量 `^--- FAIL`，不能读尾部）。★ **基线分离（detached worktree @ `8550b1112` ＝ 本会话上轮推送点，同一批 9 个门逐条跑）**：基线 **4 红**（`TestEnvSampleRegistryIncrementalGate` / `TestPipefailRaceLedgerCoversCandidateSet` / `TestRequestSurfaceDocEvidenceStillHolds` / `TestSection1975CandidateListMatchesGeneratorByteForByte`），当前 **9 红** ⇒ **5 个是并行会话（`huangxt`，07:24–09:24 的 5 笔）带入的**：`TestAdminRoutesSnapshotMatchesGenerator`（`cmd/gateway/main.go` 行号漂移）、`TestCJKVarExpansionNoNewSites`（`scripts/ops/sync-admin-password-from-env.sh` 裸 `$VAR` 紧跟非 ASCII）、`TestEnvSampleRegistryIncrementalGate`（`LLM_GATEWAY_STORAGE_MODE_FALLBACK` 未登记）、`TestGofmtExemptionLedgerHasNoUnclaimedFile`（`admin/auth_cookie_helpers.go`）、`TestPGTestEnvRegistryCoversEveryGapName`（`LLM_GATEWAY_SITE_DOMAIN`）、`TestScriptFamilyCompileSitesUseDedicatedGoCache`（登记簿 206 vs 实测 207）。⇒ **本会话这轮未改任何被测代码 ⇒ 9 红全部不归本轮新增**；**但全门族当前是红的，未达绿**。★ **2026-12-06 04:31 并行会话 L343 轮已取得终态读数（比上轮新）**：PASS **1088** / FAIL **8** / ok **589.512s** / EXIT=1 ⇒ 红点 9 → 8（少的那一个是并行会话本轮引入、已当场修）⇒ **终态那 8 红全部是「他车道既有红 / 既有债」**：`TestAdminRoutesSnapshotMatchesGenerator` / `TestCJKVarExpansionNoNewSites` / `TestDocsSnapshotLedgerMatchesReality`（已收窄至仅 1 行差值）／`TestGofmtExemptionLedgerHasNoUnclaimedFile` / `TestPGTestEnvRegistryCoversEveryGapName` / `TestPipefailRaceLedgerCoversCandidateSet` / `TestRequestSurfaceDocEvidenceStillHolds` / `TestSection1975CandidateListMatchesGeneratorByteForByte` ⇒ **仍非全绿**，登记不代改。★ **2026-12-06 续轮二归属补充**：`TestDocsSnapshotLedgerMatchesReality` 当时的红，实测是 **C3 覆盖率**（仓里有 3 份含行号引用的文档未登记：`docs/audit/2026-12/2026-12-06-L361-…`、`-L363-…`、`-L364-…`）⇒ ★ 这 3 份**是并行会话尚未提交的在途文件**（`git ls-files` 未匹配、生成器给不出 `snapshot_sha` ⇒ **登记它们等于写死行**）⇒ **本轮不登记**；★ **实测结局：这 3 份已被并行会话撤掉（磁盘上已不存在）⇒ 红点自清**，本轮台账仍是 1831 行、**零空 sha 行**、未登记任何未入 git 的文件 ⇒ 无死行、无重复行；本轮自己的台账行按生成器口径重钉（refs 10）｜★ **2026-12-06 续轮三门族复跑（本轮作者实测）**：**465.372s 跑完 ／ EXIT=1 ／ 全量 8 红**（★ **数全量 `^--- FAIL`**，不读日志尾部 ⇒ 教训沿用上轮）⇒ 8 红清单：`TestAdminRoutesSnapshotMatchesGenerator` / **`TestAdminRoutesSnapshotRowCount`**（★ 本轮新增出现的**门名**，但**不是**本轮引入，见下）／`TestCJKVarExpansionNoNewSites` / `TestGofmtExemptionLedgerHasNoUnclaimedFile` / `TestPGTestEnvRegistryCoversEveryGapName` / `TestPipefailRaceLedgerCoversCandidateSet` / `TestRequestSurfaceDocEvidenceStillHolds` / `TestSection1975CandidateListMatchesGeneratorByteForByte`⇒ ★ **`TestDocsSnapshotLedgerMatchesReality` 已转绿**（本轮两次重钉台账 sha 后实测 `ok`）⇒ ★★ **归属实测（不是推断）**：在 **detached worktree @ `94f892959`（★ 本轮作者第一笔提交之前的点 ★）** 上，**分两批 `-run` 逐个单跑这 8 个门**（第一批：两个 admin-routes 门；第二批：其余 6 个）⇒ **8 个全部同样红** ⇒ ★★ **本轮零新增红点**，且 `TestAdminRoutesSnapshotRowCount` **不是**本轮引入（★ 它是并行会话那笔 `cmd/gateway/main.go` 行号漂移的**同族派生门**，上轮登记时还没出现）⇒ ★ **`TestSection1975CandidateListMatchesGeneratorByteForByte` 的红已定位**：它是【清单 ≡ 生成器产物逐字对拍】门⇒ 实测差异全在 `tests/mock-system-test/run-mock-only.sh` 的**行号**（清单记 222/225/253/256，生成器产物是 278/281/290/293/353/356）⇒ ★ **该脚本在 `a56532798`（2026-12-05）被改过 90 行、清单未同步重跑** ⇒ ★ **红在"清单陈旧"、不在"代码坏了"** ⇒ **登记不代改**（属他车道）｜★ **本轮作者的被测代码零改动**：本轮只碰了①台账 md ②快照登记册 tsv ③另两仓各一个 fixture 生成器脚本 ⇒ 与上述 8 红**零重叠** |
-| L18 | **仓库历史里提交过大体积产物 ⇒ 克隆成本与双链分叉的结构性原因** | ★ **2026-12-06 实测**：`llm-gateway-go` 的历史里有 **2 个 >50MB 的 blob** —— `llm-gateway-linux-amd64`（**61.4MB**，发布二进制）与 `test-reports/k6/02-spike-test.json`（**57.3MB**，且**仍在当前树里**）；cursor 侧历史另有 `cmd/gateway/gateway`（**118.4MB**，编译二进制，**已从当前树删除、对象仍在历史里**）⇒ ① 每个 clone 的 `.git` 实测 **1.8GB**；② **GH001 大文件限制** ⇒ 任何携带 >100MB 对象的推送都被 github 的 pre-receive 拒（本轮实测：保全分支推 github 被拒，推 codeup 成功）；③ `.gitignore` 只写了 `/gateway`、`/llm-gateway`（根级），**未覆盖 `cmd/gateway/gateway`** ⇒ 该编译产物有**复发风险** | **动作（属 owner 裁决，含历史重写）**：① 先从**当前树**里去掉 `test-reports/k6/02-spike-test.json`（57MB 测试报告）与任何编译二进制，并补 `.gitignore`；② 是否做**历史重写**（`git filter-repo` 清大对象）由 owner 定——★ **本轮不做**：重写会改写所有 commit sha，与并行会话的推送窗口正面冲突；③ 在此之前，**从 codeup 侧带历史的推送一律只能落 codeup** |
+| L16 | **全门族在机器高负载下未能跑完** | 上轮 `load average 64.6 → 169.3`，`go test ./scripts/ursmcheck/ -count=1` 于 **601s 触发 10m 超时被 kill**（panic dump 来自超时而非断言失败） | ✅ **本轮已取得完整结论（不再是超时）**。机器重启后 load 回落到 ~21（16 核 / 128GB / postgres 容器从 26 个降到 1 个），用 `-timeout 40m` 重跑：**585s 跑完，`GATE_EXIT=1`，9 个红点**（上轮只报 6 个是因 `tail -60` **截断了日志头**——教训：读门族结论必须数全量 `^--- FAIL`，不能读尾部）。★ **基线分离（detached worktree @ `8550b1112` ＝ 本会话上轮推送点，同一批 9 个门逐条跑）**：基线 **4 红**（`TestEnvSampleRegistryIncrementalGate` / `TestPipefailRaceLedgerCoversCandidateSet` / `TestRequestSurfaceDocEvidenceStillHolds` / `TestSection1975CandidateListMatchesGeneratorByteForByte`），当前 **9 红** ⇒ **5 个是并行会话（`huangxt`，07:24–09:24 的 5 笔）带入的**：`TestAdminRoutesSnapshotMatchesGenerator`（`cmd/gateway/main.go` 行号漂移）、`TestCJKVarExpansionNoNewSites`（`scripts/ops/sync-admin-password-from-env.sh` 裸 `$VAR` 紧跟非 ASCII）、`TestEnvSampleRegistryIncrementalGate`（`LLM_GATEWAY_STORAGE_MODE_FALLBACK` 未登记）、`TestGofmtExemptionLedgerHasNoUnclaimedFile`（`admin/auth_cookie_helpers.go`）、`TestPGTestEnvRegistryCoversEveryGapName`（`LLM_GATEWAY_SITE_DOMAIN`）、`TestScriptFamilyCompileSitesUseDedicatedGoCache`（登记簿 206 vs 实测 207）。⇒ **本会话这轮未改任何被测代码 ⇒ 9 红全部不归本轮新增**；**但全门族当前是红的，未达绿**。★ **2026-12-06 04:31 并行会话 L343 轮已取得终态读数（比上轮新）**：PASS **1088** / FAIL **8** / ok **589.512s** / EXIT=1 ⇒ 红点 9 → 8（少的那一个是并行会话本轮引入、已当场修）⇒ **终态那 8 红全部是「他车道既有红 / 既有债」**：`TestAdminRoutesSnapshotMatchesGenerator` / `TestCJKVarExpansionNoNewSites` / `TestDocsSnapshotLedgerMatchesReality`（已收窄至仅 1 行差值）／`TestGofmtExemptionLedgerHasNoUnclaimedFile` / `TestPGTestEnvRegistryCoversEveryGapName` / `TestPipefailRaceLedgerCoversCandidateSet` / `TestRequestSurfaceDocEvidenceStillHolds` / `TestSection1975CandidateListMatchesGeneratorByteForByte` ⇒ **仍非全绿**，登记不代改。★ **2026-12-06 续轮二归属补充**：`TestDocsSnapshotLedgerMatchesReality` 当时的红，实测是 **C3 覆盖率**（仓里有 3 份含行号引用的文档未登记：`docs/audit/2026-12/2026-12-06-L361-…`、`-L363-…`、`-L364-…`）⇒ ★ 这 3 份**是并行会话尚未提交的在途文件**（`git ls-files` 未匹配、生成器给不出 `snapshot_sha` ⇒ **登记它们等于写死行**）⇒ **本轮不登记**；★ **实测结局：这 3 份已被并行会话撤掉（磁盘上已不存在）⇒ 红点自清**，本轮台账仍是 1831 行、**零空 sha 行**、未登记任何未入 git 的文件 ⇒ 无死行、无重复行；本轮自己的台账行按生成器口径重钉（refs 10）｜★ **2026-12-06 续轮三门族复跑（本轮作者实测）**：**465.372s 跑完 ／ EXIT=1 ／ 全量 8 红**（★ **数全量 `^--- FAIL`**，不读日志尾部 ⇒ 教训沿用上轮）⇒ 8 红清单：`TestAdminRoutesSnapshotMatchesGenerator` / **`TestAdminRoutesSnapshotRowCount`**（★ 本轮新增出现的**门名**，但**不是**本轮引入，见下）／`TestCJKVarExpansionNoNewSites` / `TestGofmtExemptionLedgerHasNoUnclaimedFile` / `TestPGTestEnvRegistryCoversEveryGapName` / `TestPipefailRaceLedgerCoversCandidateSet` / `TestRequestSurfaceDocEvidenceStillHolds` / `TestSection1975CandidateListMatchesGeneratorByteForByte`⇒ ★ **`TestDocsSnapshotLedgerMatchesReality` 已转绿**（本轮两次重钉台账 sha 后实测 `ok`）⇒ ★★ **归属实测（不是推断）**：在 **detached worktree @ `94f892959`（★ 本轮作者第一笔提交之前的点 ★）** 上，**分两批 `-run` 逐个单跑这 8 个门**（第一批：两个 admin-routes 门；第二批：其余 6 个）⇒ **8 个全部同样红** ⇒ ★★ **本轮零新增红点**，且 `TestAdminRoutesSnapshotRowCount` **不是**本轮引入（★ 它是并行会话那笔 `cmd/gateway/main.go` 行号漂移的**同族派生门**，上轮登记时还没出现）⇒ ★ **`TestSection1975CandidateListMatchesGeneratorByteForByte` 的红已定位**：它是【清单 ≡ 生成器产物逐字对拍】门⇒ 实测差异全在 `tests/mock-system-test/run-mock-only.sh` 的**行号**（清单记 222/225/253/256，生成器产物是 278/281/290/293/353/356）⇒ ★ **该脚本在 `a56532798`（2026-12-05）被改过 90 行、清单未同步重跑** ⇒ ★ **红在"清单陈旧"、不在"代码坏了"** ⇒ **登记不代改**（属他车道）｜★ **本轮作者的被测代码零改动**：本轮只碰了①台账 md ②快照登记册 tsv ③另两仓各一个 fixture 生成器脚本 ⇒ 与上述 8 红**零重叠**｜★ **2026-12-06 续轮四（合并并行会话 62 个文件后）终态读数**：**8 红，同名同数 ⇒ 零新增红点**（详见 §八之六）。★ 中途曾出现 **9 红**，多出的 `TestNoNewTrackedBinaryArtifacts` 已被并行会话自行修复（`ce9ca8169` 删产物 + `.gitignore` 补 `cmd/gateway/gateway`）⇒ **本轮零新增红点的结论仍成立，但结论是【在修复落地后复测】取得的，不是【合并后第一次跑就绿】** |
+| L18 | **仓库历史里提交过大体积产物 ⇒ 克隆成本与双链分叉的结构性原因** | ★ **2026-12-06 实测**：`llm-gateway-go` 的历史里有 **2 个 >50MB 的 blob** —— `llm-gateway-linux-amd64`（**61.4MB**，发布二进制）与 `test-reports/k6/02-spike-test.json`（**57.3MB**，且**仍在当前树里**）；★ **2026-12-06 续轮四实测订正**：`cmd/gateway/gateway`（**118.4MB**，编译二进制）**不只是 cursor 侧历史——它曾被并行会话的 `26a278548` 真正提交进 `main`**（`git log --diff-filter=A origin/main -- cmd/gateway/gateway` 实测唯一引入点），⇒ ★ **当前树与远端 `origin/main` 均已无它**（并行会话 `ce9ca8169` 删除，并补 `.gitignore` 的 `cmd/gateway/gateway`），**但 118.4MB 的 blob 仍在历史里** ⇒ ⇒ ★ **推 github 仍必被 GH001 拒**：实测三个曾被拒的保全分支（`audit/2026-12-05-cursor-i18n-deadkeys` / `audit/2026-12-06-cursor-inflight-snapshot2` / `audit/2026-12-06-cursor-three-tier-quota-i18n`）**相对 `github/main` 的新增对象里 >20MB 的实测为 0、且均不含该 blob** ⇒ ⇒ **那三次被拒的真实成因不是这个二进制**（★ 此前把 GH001 归因到它属**推断未坐实**，本轮实测纠正**）；★ 该 blob 只构成**「从 `origin/main` 整链推 github 时」的阻碍**，不构成「推独立增量分支」的阻碍 ⇒ ⇒ **结论修正为：推 github 的阻断点是【main 线的历史大对象】，不是【保全分支本身太大】**⇒ ① 每个 clone 的 `.git` 实测 **1.8GB**；② **GH001 大文件限制** ⇒ 任何携带 >100MB 对象的推送都被 github 的 pre-receive 拒（本轮实测：保全分支推 github 被拒，推 codeup 成功）；③ ★ **2026-12-06 续轮四实测订正**：`.gitignore` **已由并行会话补上 `cmd/gateway/gateway`**（本机 `git check-ignore -v` 实测命中 `.gitignore:314`）⇒ **复发风险已闭合**；★ 但 `test-reports/k6/02-spike-test.json`（57.3MB）**仍在当前树里**，该条仍待处理 | **动作（属 owner 裁决，含历史重写）**：① 先从**当前树**里去掉 `test-reports/k6/02-spike-test.json`（57MB 测试报告）与任何编译二进制，并补 `.gitignore`；② 是否做**历史重写**（`git filter-repo` 清大对象）由 owner 定——★ **本轮不做**：重写会改写所有 commit sha，与并行会话的推送窗口正面冲突；③ 在此之前，**从 codeup 侧带历史的推送一律只能落 codeup** |
 
 ---
 
@@ -760,6 +760,70 @@ NOLOGIN 权限组 → 重放官方 `deploy/sql` 链 → 写 manifest + 合成 RS
 
 ★ **同一条可复用的结论**：★ **「红/跳过」往往不是测试坏了，而是【输入没人生产】** ★
 ⇒ 治本动作**不是改测试**（改测试会把"无牙"洗成"绿"），而是**补上生产输入的那一环**。
+
+## 八之六、同日续轮四（2026-12-06 07:1x–07:4x）：合并并行会话 62 个文件后的全门族终验——**9 红是瞬时读数，终态仍是 8 红**
+
+### 8.6.1 为什么要重测：上一轮的「8 红」只覆盖到**合并前**的树
+
+上一轮（续轮三）的 8 红读数，取自 **合并并行会话 62 个文件之前**的工作树 ⇒ **它证明的是「合并前零新增红点」，不能证明「合并后零新增红点」** ⇒ ★ 本轮的第一件事就是**把并行会话那 62 个文件合并进来再跑一次**（合并点 `ed4baeed2`，`Merge remote-tracking branch 'origin/main'`）。
+
+### 8.6.2 第一次合并后复跑：**9 红**，多出来的那一个已定位到人
+
+★ **方法**：门族日志**数全量 `^--- FAIL`**（沿用上轮教训），再对每个新红点**做归属取证**，不靠推断。
+
+| | 读数 |
+|---|---|
+| 合并后第一次复跑（`ed4baeed2`） | **541.591s ／ `EXIT=1` ／ 9 红** |
+| 与合并前 8 红的**集合差** | **恰好 1 个**：`TestNoNewTrackedBinaryArtifacts` |
+
+★ 该红的门体原文（`scripts/ursmcheck/tracked_binary_artifact_gate_test.go:265`）⇒ 仓内出现**未登记**的编译产物二进制，指向 **`cmd/gateway/gateway`**。
+
+★ **归属取证（全部实测，非推断）**：
+
+1. `git ls-files --error-unmatch cmd/gateway/gateway` ⇒ **它在索引里被跟踪**；
+2. `git log --oneline --diff-filter=A origin/main -- cmd/gateway/gateway` ⇒ 唯一引入点是 **`26a278548`**（`feat: Implement three-tier quota display…`，作者 `huangzhouzixuan`，2026-12-06 05:35:22）⇒ **该提交在 `26a278548` 之后就被推上了 `origin/main`**（`git merge-base --is-ancestor 26a278548 98a16a413` 实测为真 ⇒ ★ **它早于本会话本轮的推送就在远端 main 上**，⇒ **不是本会话带进去的**）；
+3. 该 blob 实测 **124144178 B = 118.4 MiB** ⇒ ★ **超过 github 的 100MB 硬限**；
+4. ★ **它是怎么进本地工作树的**：逐点实测 `git cat-file -e <commit>:cmd/gateway/gateway` ⇒ `09258e8cd`（07:10:20）**不含** ⇒ `8ce55cf34`（07:10:34，`Merge remote-tracking branch 'origin/main'`）**含** ⇒ ★ **是并行会话的 merge 把这个 blob 带进本地索引的** ⇒ ⇒ **门红是「合并进来的既有债被门第一次看见」，不是「合并动作制造了债」**。
+
+### 8.6.3 ★ 这条红点在本轮内**已被并行会话自行修掉**（终态 8 红）
+
+并行会话随即在 **`ce9ca8169`**（07:27:05）里删除该产物并补 `.gitignore`（本机 `git check-ignore -v cmd/gateway/gateway` ⇒ 实测命中 `.gitignore:314`）⇒ 本轮**在修复落地后的 HEAD 上复测**：
+
+★ **终态读数（`8ce956f37`）**：**491.921s ／ `EXIT=1` ／ 8 红**，清单与合并前**同名同数** ⇒ ⇒ **零新增红点**。
+
+| | 合并前 | 合并后第一次 | 修复落地后（终态） |
+|---|---|---|---|
+| 红点数 | 8 | **9** | **8** |
+| 差集 | — | `TestNoNewTrackedBinaryArtifacts` | **∅** |
+
+★ **本轮从这条红点里真正学到的东西（可复用口径）**：
+
+1. ★ **「合并后第一次跑就绿」不是可期待的终态** ⇒ ★ **共享仓的门族终验必须是【修复落地后的再复测】**，因为**并行会话会在你合并之后继续修** ⇒ ⇒ **报告里必须写清「9 红是瞬时读数、8 红是终态」两个数，不能只报后者**（否则等于隐去了一次真实的红）；
+2. ★ **归属取证要问对问题**：本例里「谁引入的」答案是并行会话的旧提交（**早于我的推送**），但「谁把它带进我本地的」答案是**并行会话的 merge** ⇒ ⇒ **两个问题必须分开问**，否则会把「我合进来的」误判成「我造成的」；
+3. ★ **量具有牙的另一种形态**：`TestNoNewTrackedBinaryArtifacts` 不是靠「基线非空」而是靠**端到端正控**（`TestTrackedBinaryScannerPositiveControl` 在临时仓里造已知 magic 文件、用**同一个**扫描器扫它）⇒ ⇒ **扫描器坏了才会误报，仓真的干净时它照绿**（★ 这正是它能在**本轮之前一直是绿的**、在 blob 一进来就立刻变红的原因）。
+
+### 8.6.4 ★ 顺带订正 L18：GH001 的归因此前是**推断**，本轮实测纠正
+
+上一轮 L18 把 github 推链被拒（GH001）归因到「历史里的大对象」。本轮实测**把这个归因拆细**：
+
+| 实测对象 | 结果 |
+|---|---|
+| 三个曾被拒推 github 的保全分支，**相对 `github/main` 的新增对象** | **>20MB 的实测为 0** |
+| 三个分支是否含 `cmd/gateway/gateway` 那个 blob | **均不含** |
+| `origin/main` 整链历史里的 >100MB 对象 | **恰好 1 个**：`cmd/gateway/gateway`（118.4 MiB） |
+
+⇒ ⇒ **那三次被拒的真实成因不是那个二进制**（★ 此前归因属**未坐实的推断**，本轮纠正）⇒ ⇒ **修正后的结论**：★ **推 github 的阻断点是【`main` 线的历史大对象】，不是【保全分支本身太大】** ⇒ ⇒ **推独立增量分支本可行，推 `main` 整链才必被拒** ⇒ ⇒ **解法只有一条：历史重写（清大对象）**，而那属 owner 裁决（会改写全部 commit sha，与并行会话正面冲突）。
+
+### 8.6.5 ★ L14 口径的读数漂移：docs 根同族由 **0 → 1**
+
+本轮实测发现并行会话在 `ffea2747d`（07:27:10）新增了 **1 份** `docs/12小时内修订审计-2026-12-06-0745.md` ⇒ ★ **L14「docs 根同族 28 → 0」这条闭合结论的读数已漂移为 1**（★ **不是本轮把它搬回去的**，是**同族的产生源仍在流水**）⇒ ⇒ ★ **归档治理不是一次性动作，而是「产生源不停 ⇒ 收口会不停回弹」的持续过程** ⇒ 该文档已由并行会话登记进快照登记册（实测 `scripts/ursmcheck/docs_snapshot_ledger.tsv` 第 69 行：`ffea2747d…` / refs 19 / anchored 0，**与生成器口径逐字一致**）⇒ ⇒ **本轮不代搬**（属他车道在途产物），只更新读数。
+
+### 8.6.6 本轮**没有**做到的事（如实登记）
+
+1. **没有**做历史重写 ⇒ github 链仍推不上去（阻断点已定位为 `main` 线历史大对象，见 §8.6.4）；
+2. **没有**代并行会话搬那份新的 `docs/12小时内修订审计-2026-12-06-0745.md`（属他车道）；
+3. **没有**碰工作树里 2 个并行会话的未跟踪项（`cmd/tools/mint-admin-jwt-tmp/`、`domains/streaming/session_loop_guard_211_calibration_test.go`）；
+4. **没有**把「9 红 ⇒ 8 红」写成「本轮修好了」⇒ ★ **那个红点是并行会话自己修的**，本轮做的是**把它的归属测出来并把终态复测到位**。
 
 ---
 
