@@ -568,5 +568,9 @@ export default {
   dialog: {
     confirmTitle: 'Please confirm',
   },
+
+  dialog: {
+    confirmTitle: 'Bitte bestätigen',
+  },
   }
   }

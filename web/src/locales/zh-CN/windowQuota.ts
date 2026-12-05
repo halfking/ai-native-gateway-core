@@ -76,10 +76,10 @@ confirmReset: '确认重置为默认配置吗？此操作无法撤销。',
   },
   
   error: {
-    notTokenPlanMode: '当前租户未启用 token_plan 计费模式，无法使用窗口配额功能',
+    notTokenPlanMode: '当前租户未启用 token_plan 计费模式（模式：{mode}），无法使用窗口配额功能',
     saveFailed: '保存失败',
-    invalidLimit: '配额上限必须大于等于0',
-    invalidPolicy: '请选择有效的超额策略',
+    invalidLimit: '{window} 的配额上限必须大于等于0',
+    invalidPolicy: '{window} 的超额策略无效，请选择有效的策略',
   },
   
   note: {

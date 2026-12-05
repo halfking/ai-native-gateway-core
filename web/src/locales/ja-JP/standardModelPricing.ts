@@ -4,7 +4,7 @@
 // 技術用語は翻訳しません:canonical_name、credits_per_1m_in/out/cache_in/cache_out、cents_per_credit、global_discount、CNY/USD。
 export default {
   page: {
-    title: '標準モデル価格設定',
+    title: '標準モデル価格設定 - {name}',
     refresh: '更新',
     refreshLoading: '読み込み中…'
   },
@@ -12,13 +12,13 @@ export default {
   //   只在 en-US / zh-CN 落了值，其余 6 个语种缺失 ⇒ key-parity 门报
   //   「hard gate violations」。此处按 en-US / zh-CN 的语义补齐。
   globalModelFilter: {
-    title: 'グローバルモデルフィルター',
+    title: 'グローバルモデルフィルター - {name}',
     label: '標準モデルを検索',
     placeholder: 'モデルを選択（複数選択可）…'
   },
   desc: 'テナント側の販売価格 (クレジット/1M トークン)。グローバル基準 × 割引係数が<strong>手動設定されていない</strong>ディメンションに適用されます。「手動」にチェックを入れたフィールドはグローバル変更の影響を受けません。',
   settings: {
-    title: '料金設定',
+    title: '料金設定 - {name}',
     inputToken: '入力トークン',
     outputToken: '出力トークン',
     cacheReadToken: 'キャッシュ読み取りトークン',
@@ -73,7 +73,7 @@ export default {
     hasMultimodal: "マルチモーダルの手動定价を含む"
   },
   editModal: {
-    title: '価格編集',
+    title: '価格編集 - {name}',
     copyPrice: '価格をコピー',
     paste: '貼り付け',
     expand: '展開',
@@ -103,7 +103,7 @@ export default {
 
   history: {
     open: '開く',
-    title: '履歴',
+    title: '履歴 - {name}',
     empty: '履歴なし',
     changesTitle: "価格変更履歴",
     openChanges: "価格変更履歴",
