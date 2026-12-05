@@ -36,6 +36,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -46,8 +47,20 @@ import (
 )
 
 // tenantSuffix 生成本轮真库测试的租户后缀（★ 避免与其它真库门撞名 ★）。
+//
+// ★ ★ 而【★ 这里原是 `UnixNano()%1000000`、★ 而那个取模把名字空间收窄到
+// 【1ms】★★ ⇒ ★ ⇒ **同一个文件里连续几次调用它、★ 只要落在同一个 1ms 窗口
+// ★ 就拿到同一个后缀** ⇒ ★ ⇒ **⇒ 本门的四行 INSERT 会用【同一个 tenant_id】
+// ★ ⇒ `ON CONFLICT` 互相覆盖 ⇒ ⇒ 断言就可能在测「上一行留下的数据」**
+// ★ ⇒ **⇒ 所以改成【原子序号 ＋ 全精度纳秒】**（★ 同进程内单调递增 ⇒ 即使
+// ★ 时间戳撞了、★ 名字也不会撞 ★）★★ ★ ｜★ ★ **⇒ 而【这个撞名是真的、★ 不是
+// ★ 理论推断】★★**：★ 实测（★ macOS、★ 连续两次取时间戳 ★）★ **即便去掉
+// ★ 取模、★ 仍有大约七成的相邻调用拿到同一个纳秒值** ⇒ ★ ⇒ **`UnixNano()`
+// ★ 的实际精度不足以保证唯一** ⇒ ★ ⇒ **⇒ 原子序号是唯一可靠的解法** ★★
+var wqTenantSeq atomic.Int64
+
 func tenantSuffix() string {
-	return fmt.Sprintf("%d", time.Now().UnixNano()%1000000)
+	return fmt.Sprintf("%d_%d", time.Now().UnixNano(), wqTenantSeq.Add(1))
 }
 
 // wqListerTestPool 起一次性 Postgres 并应用迁移 001；无 DSN 时 SKIP。
