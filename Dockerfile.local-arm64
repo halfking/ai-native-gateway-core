@@ -5,20 +5,32 @@
 # This avoids pulling a multi-GB builder image and cross-toolchain issues.
 #
 # Prerequisites (run on host before docker build):
-#   CGO_ENABLED=1 GOOS=linux GOARCH=arm64 go build -mod=vendor -ldflags="-s -w" \
+#   CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=vendor -ldflags="-s -w" \
 #     -o .build-local/llm-gateway-go ./cmd/gateway
 #   cd web && npm ci && npm run build && cd ..
-
+#
+# ★ 2026-12-05（L359 轮实测）：本文件原本 `WORKDIR /` ＋ 运行身份 appuser（非 root）
+# ⇒ 网关启动时那些**相对路径**目录（`./logs`、`./data`）落在 `/` 之下
+# ⇒ 非 root 无权创建 ⇒ **容器 exit=1**（逐字：`session archive initialization failed`
+# / `mkdir data: permission denied`；另见 `mkdir ./logs: permission denied` 与
+# `mkdir /home/appuser: permission denied`）
+# ⇒ 改成与仓根 `Dockerfile` 同构的做法：**WORKDIR 落在 appuser 可写的目录 ＋ 该目录与
+# HOME 都 chown 给 appuser**（★ 仓根那份是 `WORKDIR /app` ＋ `chown -R llmgw:llmgw /app` ★）。
 FROM registry.kxpms.cn/kx-base:go-vue-alpine-slim-v2
 
 USER root
 
-WORKDIR /
+WORKDIR /opt/llm-gateway-go
 
 COPY .build-local/llm-gateway-go /usr/local/bin/llm-gateway-go
 COPY web/dist /opt/llm-gateway-go/web/dist
 
-RUN chown -R appuser:appuser /opt/llm-gateway-go
+# ★ 运行身份必须能写两处：① WORKDIR 本身（`./logs`、`./data` 等相对路径落在这里）
+#   ② HOME（ops reporter 会 `mkdir $HOME`）
+RUN mkdir -p /opt/llm-gateway-go/data /opt/llm-gateway-go/logs /home/appuser \
+ && chown -R appuser:appuser /opt/llm-gateway-go /home/appuser
+
+ENV HOME=/home/appuser
 
 USER appuser
 

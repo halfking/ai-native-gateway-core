@@ -142,7 +142,8 @@ def parse_script(path: Path) -> dict:
 
 def parse_dockerfile(path: Path) -> dict:
     """★ 从 Dockerfile 里抽出「消费者」的关键事实 ★。"""
-    facts = {"exists": path.exists(), "copies": [], "from": None}
+    facts = {"exists": path.exists(), "copies": [], "from": None,
+             "workdir": None, "home": None, "runs": [], "user": None}
     for _lineno, text in logical_lines(path):
         if text.startswith("FROM "):
             facts["from"] = text.split()[1] if len(text.split()) > 1 else ""
@@ -150,6 +151,16 @@ def parse_dockerfile(path: Path) -> dict:
             parts = text.split()
             if len(parts) >= 3:
                 facts["copies"].append(parts[1])
+        if text.startswith("WORKDIR "):
+            facts["workdir"] = text.split(None, 1)[1].strip()
+        if text.startswith("USER "):
+            facts["user"] = text.split(None, 1)[1].strip()
+        if text.startswith("ENV "):
+            m = re.search(r"HOME=(\S+)", text)
+            if m:
+                facts["home"] = m.group(1)
+        if text.startswith("RUN "):
+            facts["runs"].append(text)
     return facts
 
 
@@ -234,7 +245,7 @@ def _run_broken(name: str, script_text: str | None, docker_text: str | None,
 
 
 def case_negative_control() -> None:
-    print("\n[4] 负控：★ 证明门有牙 ★")
+    print("\n[5] 负控：★ 证明门有牙 ★")
     if IN_NEGATIVE_CONTROL:
         print("  ○ D —— SKIP：★ 负控子进程里不再跑负控（★ 防无限递归 ★）")
         return
@@ -277,14 +288,63 @@ def case_negative_control() -> None:
                     "✗ C3 编译步骤排在 docker build",
                     "步骤顺序断了")
 
+    # ★ 运行期负控：★ 把 WORKDIR 改回 `/` ⇒ E1 必须翻红 ★
+    broken_wd = re.sub(r"(?m)^WORKDIR\s+\S+", "WORKDIR /", dock)
+    check("D5 负控改坏生效（★ WORKDIR 被改回 `/` ★）",
+          broken_wd != dock, "负控替换没生效")
+    if broken_wd != dock:
+        _run_broken("D6 把 WORKDIR 改回 `/` ⇒ E1 必须翻红",
+                    None, broken_wd,
+                    "✗ E1 有 WORKDIR",
+                    "相对路径会落到 `/` 之下")
+
+    # ★ 运行期负控：★ 去掉 ENV HOME ⇒ E4 必须翻红 ★
+    broken_home = re.sub(r"(?m)^ENV HOME=.*\n", "", dock)
+    check("D7 负控改坏生效（★ ENV HOME 被删 ★）",
+          broken_home != dock, "负控替换没生效")
+    if broken_home != dock:
+        _run_broken("D8 删掉 ENV HOME ⇒ E4 必须翻红",
+                    None, broken_home,
+                    "✗ E4 HOME 有声明",
+                    "HOME 不可写")
+
+
+def case_runtime_writable() -> None:
+    """★ E：★ 运行身份必须能写 WORKDIR 与 HOME（★ L359 轮实测出来的缺陷 ★）★"""
+    print("\n[4] 运行时可写：★ WORKDIR 与 HOME 必须对运行身份可写 ★")
+    d = parse_dockerfile(DOCKERFILE)
+    if not d["exists"]:
+        check("E0 Dockerfile 存在", False, f"{DOCKERFILE} 不存在")
+        return
+    check("E0 Dockerfile 存在", True)
+    wd = d["workdir"]
+    check("E1 有 WORKDIR 且**不是** `/`（★ 相对路径 ./logs、./data 落在 WORKDIR 下 ★）",
+          bool(wd) and wd != "/",
+          f"实测 WORKDIR={wd!r} ⇒ ★ 相对路径会落到 `/` 之下、★ 非 root 无权创建 ★")
+    user = d["user"]
+    check("E2 运行身份不是 root", bool(user) and user != "root",
+          f"实测 USER={user!r} ⇒ ★ 换一个非 root 身份后目录归属没跟上就会起不来 ★")
+    runs = " ".join(d["runs"])
+    if wd:
+        check("E3 WORKDIR 目录被 mkdir 且 chown 给运行身份",
+              wd in runs and "chown" in runs and user in runs,
+              f"实测 RUN 行里没有同时出现 {wd!r} 与 chown ⇒ ★ 目录归属没交给运行身份 ★")
+    else:
+        skip("E3 WORKDIR 目录被 mkdir 且 chown 给运行身份", "没有 WORKDIR")
+    home = d["home"]
+    check("E4 HOME 有声明且被创建（★ ops reporter 会 `mkdir $HOME` ★）",
+          bool(home) and home in runs,
+          f"实测 HOME={home!r} ⇒ ★ HOME 不可写 ⇒ ★ 启动期报错 ★")
+
 
 def main() -> int:
-    print("本地 arm64 镜像构建路径契约门（L357 轮）")
+    print("本地 arm64 镜像构建路径契约门（L358／L359 轮）")
     print(f"  script     : {SCRIPT}")
     print(f"  dockerfile : {DOCKERFILE}")
     case_generator()
     case_consumer()
     case_alignment()
+    case_runtime_writable()
     case_negative_control()
     print()
     if FAILURES:
