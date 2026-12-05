@@ -209,6 +209,64 @@ export default {
 </ul>
 <p class="docs-note">⚠️ <strong>租戶級設定</strong>：此設定需要指定tenant_id，在租戶管理頁面設定</p>`,
   },
-
-  // 同步的扁平键
+  billingWindowQuota: {
+    // 視窗類型標題
+    fiveHourTitle: '5小時視窗配額',
+    weeklyTitle: '週視窗配額',
+    monthlyTitle: '月視窗配額',
+    
+    // 視窗類型簡稱
+    fiveHour: '5小時視窗',
+    weekly: '週視窗',
+    monthly: '月視窗',
+    
+    // 表單欄位
+    limitCredits: '配額上限（credits）',
+    overagePolicy: '超額策略',
+    policyBill:'計費（繼續服務並計費）',
+    policyWarn: '警告（允許超額但記錄）',
+    policyBlock: '阻斷（拒絕請求）',
+    
+    // 策略枚舉標籤
+    billLabel: '計費',
+    warnLabel: '警告',
+    blockLabel: '阻斷',
+    
+    // 策略說明
+    billHint: '允許超額使用，收取額外費用',
+    warnHint: '允許超額使用，記錄警告資訊',
+    blockHint: '達到配額上限時拒絕請求',
+    
+    // 狀態顯示
+    remaining: '剩餘配額',
+    used: '已使用',
+    total: '總配額',
+    utilization: '使用率',
+    periodStart: '視窗開始時間',
+    periodEnd: '視窗結束時間',
+    currentPeriod: '目前視窗',
+    
+    // 提示資訊
+    unlimitedHint: '設定為0表示不限制',
+    currentWindowHint: '目前視窗：{start} ~ {end}',
+    noLimitSet: '未設定限額',
+    
+    // 按鈕和操作
+    edit: '編輯',
+    save: '儲存',
+    cancel: '取消',
+    
+    // 訊息提示
+    saveSuccess: '視窗配額設定已儲存',
+    saveFailed: '儲存視窗配額設定失敗',
+    
+    // 錯誤資訊
+    invalidLimit: '配額上限必須為非負數',
+    invalidPolicy: '請選擇有效的超額策略',
+    
+    // 額外欄位
+    title: '帳單視窗配額',
+    description: '設定租戶帳單視窗配額規則',
+    noData: '暫無配額資料',
+  },
 }

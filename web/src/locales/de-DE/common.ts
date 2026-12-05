@@ -22,7 +22,8 @@ export default {
     refresh: 'Aktualisieren',
     back: 'Zurück',
     search: 'Suchen',
-    filter: 'Filtern',
+    filter: 'Löschen',
+    clear: 'Löschen',
 
     apply: 'Anwenden',
     detail: 'Details',
@@ -202,7 +203,8 @@ export default {
     refreshing: 'Actualizando…',
     query: 'Consultar',
     useThisKey: 'Usar esta clave',
-    select: 'Seleccionar',
+    select: 'Löschen',
+    clear: 'Löschen',
     loadMore: 'Cargar más',
     // 节点状态（凭据/节点的可用性判定结果，抽屉头部与详情页共用）
     nodeState: {

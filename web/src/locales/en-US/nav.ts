@@ -52,6 +52,7 @@ export default {
     storageAndLogConfig: 'Storage & Log Config',
     pricing: 'Cost Pricing',
     modelPricing: 'Comparison & Pricing',
+    windowQuota: 'Window Quota',
     freellm: 'FreeLLM',
     freePool: 'Free Resources',
     freeDiscovery: 'Free Discovery',

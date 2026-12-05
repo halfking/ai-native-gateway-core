@@ -198,7 +198,7 @@ export default {
   <li>超限后返回429状态码</li>
 </ul>
 <p class="docs-note">⚠️ <strong>租户级配置</strong>：此设置需要指定tenant_id，在租户管理页面设置</p>`,
-    rateLimitConcurrentTitle: '📖 并发限流详解',
+   rateLimitConcurrentTitle: '📖 并发限流详解',
     rateLimitConcurrentContent: `<p><strong>并发限流</strong>限制每个租户同时处理的请求数量：</p>
 <ul>
   <li>适用于保护系统资源，防止单个租户占用过多连接</li>
@@ -206,5 +206,65 @@ export default {
   <li>超限后排队或返回429</li>
 </ul>
 <p class="docs-note">⚠️ <strong>租户级配置</strong>：此设置需要指定tenant_id，在租户管理页面设置</p>`,
+  },
+  billingWindowQuota: {
+    // 窗口类型标题
+   fiveHourTitle: '5小时窗口配额',
+    weeklyTitle: '周窗口配额',
+    monthlyTitle: '月窗口配额',
+    
+    // 窗口类型简称
+    fiveHour: '5小时窗口',
+    weekly: '周窗口',
+    monthly: '月窗口',
+    
+    // 表单字段
+    limitCredits: '配额上限（credits）',
+    overagePolicy: '超额策略',
+    policyBill: '计费（继续服务并计费）',
+    policyWarn: '警告（允许超额但记录）',
+    policyBlock: '阻断（拒绝请求）',
+    
+    // 策略枚举标签
+    billLabel: '计费',
+    warnLabel: '警告',
+    blockLabel: '阻断',
+    
+    // 策略说明
+    billHint: '允许超额使用，收取额外费用',
+    warnHint: '允许超额使用，记录警告信息',
+    blockHint: '达到配额上限时拒绝请求',
+    
+    // 状态显示
+    remaining:'剩余配额',
+    used: '已使用',
+    total: '总配额',
+    utilization: '使用率',
+    periodStart: '窗口开始时间',
+    periodEnd: '窗口结束时间',
+    currentPeriod: '当前窗口',
+   
+    // 提示信息
+  unlimitedHint: '设置为0表示不限制',
+    currentWindowHint: '当前窗口：{start} ~ {end}',
+    noLimitSet: '未设置限额',
+    
+    // 按钮和操作
+    edit: '编辑',
+    save: '保存',
+    cancel: '取消',
+    
+    // 消息提示
+    saveSuccess: '窗口配额配置已保存',
+    saveFailed: '保存窗口配额配置失败',
+    
+    // 错误信息
+    invalidLimit: '配额上限必须为非负数',
+    invalidPolicy: '请选择有效的超额策略',
+    
+    // 额外字段
+    title: '账单窗口配额',
+    description: '配置租户的账单窗口配额规则',
+    noData: '暂无配额数据',
   },
 }

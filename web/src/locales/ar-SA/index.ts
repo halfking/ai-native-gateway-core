@@ -70,6 +70,7 @@ import formatAnomaliesView from './formatAnomaliesView'
 import modelIntegrityView from './modelIntegrityView'
 import modelCredibilityView from './modelCredibilityView'
 import outputCompliance from './outputCompliance'
+import windowQuota from './windowQuota'
 import sanitizeRules from './sanitizeRules'
 import agentRegistryView from './agentRegistryView'
 import ops from './ops'
@@ -207,4 +208,5 @@ export default {
   pageHelp,
   teams,
   my,
+  windowQuota,
 }

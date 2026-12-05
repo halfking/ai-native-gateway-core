@@ -208,6 +208,64 @@ export default {
 </ul>
 <p class="docs-note">⚠️ <strong>A nivel de inquilino</strong>: este ajuste requiere un tenant_id; configúrelo en la página de Gestión de inquilinos.</p>`,
   },
-
-  // 同步的扁平键
+  billingWindowQuota: {
+    // Títulos de tipos de ventana
+   fiveHourTitle: 'Cuota de ventanade 5 horas',
+    weeklyTitle: 'Cuota de ventanasemanal',
+    monthlyTitle: 'Cuota de ventana mensual',
+    
+    // Nombres cortos de tipos de ventana
+    fiveHour: 'Ventana de 5 horas',
+    weekly: 'Ventana semanal',
+    monthly: 'Ventana mensual',
+   
+    // Campos de formulario
+   limitCredits: 'Límite de cuota (créditos)',
+    overagePolicy: 'Política de exceso',
+    policyBill:'Facturar (continuar servicio y cobrar)',
+    policyWarn: 'Advertir (permitir exceso pero registrar)',
+    policyBlock: 'Bloquear (rechazar solicitudes)',
+    
+    // Etiquetas de enumeración de política
+    billLabel: 'Facturar',
+    warnLabel: 'Advertir',
+    blockLabel: 'Bloquear',
+    
+    // Descripciones de política
+   billHint: 'Permitir uso en exceso y cobrar tarifas adicionales',
+    warnHint: 'Permitir uso en exceso y registrar advertencias',
+    blockHint: 'Rechazar solicitudes cuando se alcanzael límite de cuota',
+    
+    // Pantalla de estado
+    remaining:'Cuota restante',
+    used: 'Usado',
+    total: 'Cuota total',
+    utilization: 'Utilización',
+    periodStart: 'Hora deinicio de ventana',
+   periodEnd: 'Hora de cierre de ventana',
+    currentPeriod: 'Ventana actual',
+   
+    // Pistas
+    unlimitedHint: 'Establezca en 0 para ilimitado',
+    currentWindowHint: 'Ventanaactual: {start} ~ {end}',
+    noLimitSet: 'Sin límite establecido',
+    
+    // Botonesy acciones
+    edit: 'Editar',
+   save: 'Guardar',
+    cancel: 'Cancelar',
+    
+    // Mensajes
+   saveSuccess: 'Configuración de cuota de ventana guardada',
+   saveFailed: 'Error al guardar la configuración de cuota de ventana',
+    
+    // Errores
+    invalidLimit: 'El límite de cuota debe ser un número no negativo',
+    invalidPolicy: 'Por favor seleccione una política deexceso válida',
+    
+    // Campos adicionales
+    title: 'Cuota de ventana de facturación',
+    description: 'Configurar reglas de cuota de ventana de facturación del inquilino',
+    noData: 'Sin datos de cuota',
+  },
 }
