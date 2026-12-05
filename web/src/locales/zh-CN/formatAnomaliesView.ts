@@ -130,7 +130,9 @@ export default {
           resolveSelected: '解决已选',
           resolveFiltered: '一键解决全部未解决',
       },
-      table: {          trigger: '类型',
+      table: {
+          day: '天',
+          trigger: '类型',
           param: '参数 / 建议',
           status: '状态码',
           occurrences: '次数',

@@ -557,6 +557,11 @@ export default {
       reparseAllDone: 'Reinterpretadas {ok} de {total}; {left} siguen sin poder leerse.',
       reparseAllFailed: 'La reinterpretación en bloque no terminó. Espere un momento e inténtelo de nuevo.',
       detailNone: '(ninguna)'
-  }
+
+  },
+
+  dialog: {
+    confirmTitle: 'Please confirm',
+  },
   }
   }

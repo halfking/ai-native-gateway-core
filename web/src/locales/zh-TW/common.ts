@@ -562,6 +562,11 @@ export default {
       reparseAllDone: '已重新解析 {ok} / {total} 筆，{left} 筆仍讀不出。',
       reparseAllFailed: '批次重新解析沒有完成，請稍後重試。',
       detailNone: '（無）'
-  }
+
+  },
+
+  dialog: {
+    confirmTitle: 'Please confirm',
+  },
   }
   }

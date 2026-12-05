@@ -121,11 +121,15 @@ export default {
     apply: 'تطبيق عوامل التصفية',
   },
   sort: {
-    sessions: 'الجلسات',    cost: 'الإنفاق',
+    sessions: 'الجلسات',
+    tokens: 'tokens',
+    cost: 'الإنفاق',
+    cacheRate: 'معدل الكاش',
+    successRate: 'معدل النجاح',
     lastActive: 'آخر نشاط',
     users: 'عدد الأشخاص',
     requests: 'الطلبات',
-    successRate: 'معدل النجاح',    lastUsed: 'آخر استخدام',
+    lastUsed: 'آخر استخدام',
   },
   order: {
     asc: 'تصاعدي',

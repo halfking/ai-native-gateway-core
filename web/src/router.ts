@@ -50,6 +50,8 @@ const TenantDetailView = () => import('./views/TenantDetailView.vue')
 // 三级配额制（2026-11-27）：组织管理两页（列表 + 详情）。
 const OrgsView = () => import('./views/OrgsView.vue')
 const OrgDetailView = () => import('./views/OrgDetailView.vue')
+// 三级配额制（2026-12-06）：组织用户管理页面（显示该组织下所有用户的配额余额）
+const OrganizationUsersView = () => import('./views/OrganizationUsersView.vue')
 const RoutingDashboardView = () => import('./views/RoutingDashboardView.vue')
 const WorkTypesView = () => import('./views/WorkTypesView.vue')
 const UsersView = () => import('./views/UsersView.vue')
@@ -317,6 +319,7 @@ export const router = createRouter({
     { path: '/tenants/:tenantId',  component: TenantDetailView,    meta: { requiresSuper: true } },
     { path: '/orgs',               component: OrgsView,            meta: { requiresSuper: true } },
     { path: '/orgs/:orgId',        component: OrgDetailView,       meta: { requiresSuper: true } },
+    { path: '/orgs/:orgId/users',  component: OrganizationUsersView, meta: { requiresSuper: true } },
     { path: '/audit-logs',        component: AuditLogView,         meta: { requiresSuper: true } },
     { path: '/format-anomalies',  component: FormatAnomaliesView,  meta: { requiresAuth: true } }, // 2026-11-27 非管理员菜单轮：菜单放开；后端中间件四档化（user 只读本租户）
     { path: '/model-integrity',  component: ModelIntegrityView,   meta: { requiresSuper: true } },

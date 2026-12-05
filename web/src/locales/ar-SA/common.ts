@@ -563,4 +563,8 @@ export default {
       detailNone: '(لا شيء)',
     },
   },
+
+  dialog: {
+    confirmTitle: 'Please confirm',
+  },
 }
