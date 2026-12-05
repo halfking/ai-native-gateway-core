@@ -73,10 +73,12 @@ export default {
     hasMultimodal: "マルチモーダルの手動定价を含む"
   },
   editModal: {
- copyPrice: '価格をコピー',
- paste: '貼り付け',
- expand: '展開',
- collapse: '折りたたむ',    hint: '「手動」にチェックを入れクレジットを入力。未チェックのディメンションはグローバル基準 × 割引に従います。',
+    title: '価格編集',
+    copyPrice: '価格をコピー',
+    paste: '貼り付け',
+    expand: '展開',
+    collapse: '折りたたむ',
+    hint: '「手動」にチェックを入れクレジットを入力。未チェックのディメンションはグローバル基準 × 割引に従います。',
     fieldSuffix: '：手動価格',
     resetBase: '基準に戻す',
     globalApprox: 'グローバル ≈ {value}',
@@ -85,9 +87,7 @@ export default {
     fillGlobal: '現在のグローバルを入力',
     cancel: 'キャンセル',
     resetConfirm: '{name} のすべてのディメンションをグローバル基準に戻しますか？',
-
     sectionText: "テキストの Token ディメンション",
-
     sectionMultimodal: "マルチモーダルな Token ディメンション（画像 / 音声 / 動画）"
   },
   field: {
@@ -101,7 +101,13 @@ export default {
 
   market: {    },
 
-  history: {    changesTitle: "価格変更履歴",    openChanges: "価格変更履歴",    current: "現行",
+  history: {
+    open: '開く',
+    title: '履歴',
+    empty: '履歴なし',
+    changesTitle: "価格変更履歴",
+    openChanges: "価格変更履歴",
+    current: "現行",
     until: "〜 {time}",
     mode: "課金モード",
     source: "ソース",

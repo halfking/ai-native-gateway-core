@@ -12,6 +12,8 @@ import { sortByName } from '../utils/sortByName'
 import { ref, computed, onMounted, watch } from 'vue'
 import { getUsers, createUser, updateUser, deleteUser, resetUserPassword, getTenantsAdmin, getUserUsageSummary } from '../api'
 import type { Tenant, UserUsageSummaryItem } from '../api'
+import { getThreeTierQuotaSummary } from '../api/windowQuota'
+import type { ThreeTierQuotaSummary } from '../api/windowQuota'
 import { store, isReadOnlyMode, isTenantAdmin } from '../store'
 import { checkPasswordPolicy, passwordsMatch } from '../utils/passwordPolicy'
 import { confirmDialog } from '../composables/useConfirmDialog'
@@ -528,7 +530,8 @@ onMounted(() => { load(); loadTenants() })
           <th class="col-num">{{ t('users.usage.requests30d', ) }}</th>
           <th class="col-num">Token</th>
           <th class="col-num">{{ t('users.usage.credits30d', ) }}</th>
-          <th>{{ t('users.table.lastLogin', ) }}</th>
+   <th class="col-num">{{ t('common.quota', '配额余额') }}</th>
+   <th>{{ t('users.table.lastLogin', ) }}</th>
           <th>{{ t('users.usage.lastActive', ) }}</th>
           <th>{{ t('users.table.actions', $t('common.actions')) }}</th>
         </tr>
@@ -558,7 +561,8 @@ onMounted(() => { load(); loadTenants() })
           <td class="col-num">{{ usageOf(u) ? fmtNum(usageOf(u)!.requests) : '—' }}</td>
           <td class="col-num">{{ usageOf(u) ? fmtTokensCompact(usageOf(u)!.tokens) : '—' }}</td>
           <td class="col-num">{{ usageOf(u) ? fmtNum(usageOf(u)!.credits) : '—' }}</td>
-          <td class="mono-time">{{ fmtDateTime24h(u.last_login_at) }}</td>
+   <td class="col-num mono" style="font-size: 0.85rem; color: var(--muted);">—</td>
+   <td class="mono-time">{{ fmtDateTime24h(u.last_login_at) }}</td>
           <td :class="usageOf(u) && usageOf(u)!.last_active_at ? 'txt-ok' : 'txt-muted'">
             {{ fmtLastActive(usageOf(u)?.last_active_at) }}
           </td>
@@ -572,7 +576,7 @@ onMounted(() => { load(); loadTenants() })
           </td>
         </tr>
         <tr v-if="filteredUsers.length === 0">
-          <td colspan="11" style="text-align:center; padding:32px; color: var(--muted)">{{ t('users.empty', ) }}</td>
+   <td colspan="12" style="text-align:center; padding:32px; color: var(--muted)">{{ t('users.empty', ) }}</td>
         </tr>
       </tbody>
     </table>

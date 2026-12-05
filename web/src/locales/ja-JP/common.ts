@@ -252,6 +252,10 @@ export default {
   time: '時間',
   warning: '注意',
   yes: 'はい',
+  unlimited: '無制限',
+  users: 'ユーザー',
+  username: 'ユーザー名',
+  quota: 'クォータ',
   view: '表示',
   // These are user-facing names; the underlying L1 keys (chat/reasoning/...) are stable.
   l1TaskType: {
