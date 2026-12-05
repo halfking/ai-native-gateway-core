@@ -568,16 +568,10 @@ export default {
       reparseAllDone: '{ok} sur {total} relues ; {left} restent illisibles.',
       reparseAllFailed: 'La relecture en bloc ne s’est pas terminée. Patientez puis réessayez.',
       detailNone: '(aucune)'
-  },
-
-  unlimited: 'Illimité',
-  users: 'Utilisateurs',
-
-  dialog: {
-    confirmTitle: 'Please confirm',
+    }
   },
 
   dialog: {
     confirmTitle: 'Veuillez confirmer',
-  },
+  }
 }

@@ -568,13 +568,10 @@ c: 'Fair',
       reparseAllDone: 'Re-parsed {ok} of {total}; {left} still unreadable.',
       reparseAllFailed: 'Bulk re-parsing did not complete. Wait a moment and try again.',
       detailNone: '(none)'
+    }
   },
 
   dialog: {
     confirmTitle: 'Please confirm',
-  },
-
-  dialog: {
-    confirmTitle: 'Please confirm',
-  },
+  }
 }
