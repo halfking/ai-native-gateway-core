@@ -392,7 +392,7 @@ $ grep -cE '\.go:[0-9]' docs/archive/process/incidents-collection/2026-08-31-154
 | L5 | **acc `ACC_AUTO_APPROVE_ENABLED` 默认开** | 与 W004 fail-closed 语义冲突（配置层默认旁路） | ✅ **生产实际取值已实测（2026-12-06）＝开**。① 代码口径：`acc-go/internal/auth/autoapproval.go` 的 `DefaultAutoApprovalEnabled = true`，注释明写「生产必须显式设 `=0`」；未知值按 OFF 处理，且**启动时把生效态打进日志**。② 实测：`211` 上 `acc-go-211`（2026-11-27 启动，version 9015429f）与 `acc-go-geo-211`（2026-12-04 启动，version geo-trial-211-09379e7b、**自报 env=prod**）的启动日志都打了 `AUTO-APPROVAL IS ON … set ACC_AUTO_APPROVE_ENABLED=0 before production`，且 `env_var_value` 为空 ⇒ 未设置 ⇒ 取默认 ON；`252` 的 `acc-go-252`、`245` 的 `acc-green`/`acc-blue` 容器 env 里该变量**零条**。⇒ **生产审批闸门是开着的**，其中一个容器自报 env=prod ⇒ 与 W004 fail-closed 语义直接冲突 | **动作**：在生产部署里显式补 `ACC_AUTO_APPROVE_ENABLED=0`（代码已有开关，只需配置层补齐），并复跑启动日志确认该 WARN 消失 |
 | L6 | **crm-browser-agent 未纳入 git**（15 个 untracked、无 origin） | 归属未定 | ★ **2026-12-06 复核：未变**（该仓仍 **15 项未跟踪**、无 origin）⇒ 仍待 owner 定归属 |
 | L7 | **各仓脏工作区**（多属并行会话在途） | 并行会话未收尾 | ★ **2026-12-06 全域复核（46 仓实测）**：脏仓 **10 个**（台账原写 8，**计数已漂移**）：`ai-platform/memora` 1 ／ `application/crm-browser-agent` 15（= L6） ／ `client/RedClaw` 12 ／ `deploy/envs` 4 ／ `llm-gateway`（父仓）11 ／ `llm-gateway/llm-gateway-go` 3（并行会话在途） ／ `llm-gateway/llm-gateway-go-cursor` **17**（= L13，见该行保全） ／ `tools/cloudreve` 3 ／ `tools/myvpn` 2 ／ `tools/network-switch` 6 ⇒ **本轮不碰**，按会话收口逐项处置 |
-| L8 | **两处测试量具无牙**：doc-tools `test_scope_identity_pg.py` 26 skipped（fixture 在仓外）、brandmind 3 个 W048 PG 测试 `fixture required` | fixture manifest 不在版本库 | 补 CI 侧 fixture 生成器；或明确这些测试为「需私有 fixture 的隔离测试」并登记跳过原因 |
+| L8 | **两处测试量具无牙**：doc-tools `test_scope_identity_pg.py` 26 skipped（fixture 在仓外）、brandmind 3 个 W048 PG 测试 `fixture required` | fixture manifest 不在版本库 | ✅ **2026-12-06 续轮三：两处【全部】治本，L8 可闭合**。① **doc-tools 半边**（详见 §八之四）：根因是**没人生产 fixture**（分支自带 `replay-schema-003.py` 与 `run_checks.py` 都只**消费** manifest）⇒ 已补 `doc-tools/scripts/gen_scope_fixture.py` 并落仓（`bb4faa2`）⇒ **实测 26 skipped ⇒ 26 passed（2.07s）**、分支整条验证链 7 步全 exit 0、**故障注入后容器/worktree/临时目录零残留**。② **brandmind 半边**（详见 §八之五）：根因同构——`internal/w048` 三个测试（`TestW048WorkerMandatoryInputs` / `TestW048IsolatedPG` / `TestW048PlanReviewIsolatedPG`）以 `BRANDMIND_W048_FIXTURE_MANIFEST` 为输入，**没有就 `t.Fatal`（不是 skip）** ⇒ 仓内既无 manifest 生成器、也不放 manifest（口径：**mode-0600 私有件不进版本库**）⇒ 已补 `brandmind-go/scripts/gen_w048_fixture.sh` 并落仓（`de54aa2`）⇒ **三个测试全绿（ok 1.314s / EXIT=0）**、失败路径 **EXIT=1 且零残留**。★ **两半的治本形态一致**：都只补【生产 fixture】这一环，**都不把私有 manifest/密钥入库**，都不连生产、不改被测代码 | ⚠️ **生成器已备，但【CI 尚未接入】⇒ 存量 CI 红点仍在**（实测）｜★ **brandmind 侧**：`go-ci.yml` 跑 `go test -short -count=1 ./...` ⇒ **无 fixture 时三个 W048 测试按设计 `t.Fatal`** ⇒ 实测 `go test -short ./internal/w048/` ⇒ **EXIT=1（3 红）** ⇒ ★ **CI 现在就是红的**，生成器只在本地可用（`scripts/gen_w048_fixture.sh --run-tests`）｜★ **doc-tools 侧**：身份测试文件 `backend/tests/test_scope_identity_pg.py` **不在 main**（只在 routine-integrity 分支上）⇒ ★ **CI 无从接入**（要接入先得合那条分支，属 owner 决策）｜★ **因此 L8 的准确状态是「量具已补牙、CI 接线未做」**，而不是"全闭合"｜★ **后续动作（owner/运维裁决）**：① brandmind 的 `go-ci.yml` 是否加一步"跑生成器再跑 W048 测试"（代价：CI 需要 docker + 一次完整 SQL 链重放 ≈ 数十秒；收益：CI 从红转绿且守住回归）② doc-tools 侧等分支合入后再议｜★ **若后续有人再看到这三个测试红**：先看是不是**没跑生成器**（`BRANDMIND_W048_FIXTURE_MANIFEST` 未设 ⇒ 测试按设计 `t.Fatal`），而不是"测试坏了" |
 | L9 | **brandmind / crm 的保全分支待合入 main** | 两批成果已推独立分支，需与主线协调合入 | `audit/2026-12-05-geo-collaboration-wip`（5d2759c）、`audit/2026-12-05-crm-governance-wip`（e3ea298）｜★ **2026-12-06 复核**：两条分支**都仍存在且都未并入 origin/main**（brandmind 在 `application/brandmind-go`、crm 在 `application/crm-go`，各自 codeup+origin 双远端都在）⇒ 成果未丢，**但仍待与主线协调合入** |
 | L10 | **dockertest PG 容器泄漏** | crm-go 的 `internal/testutil/pg.go` 无 `TestMain` 回收 ⇒ 每跑一次 `go test` 漏 1 个 postgres 容器 + 匿名卷。并行会话的未提交改动（`pg.go` 加锁 + `pg_testmain_test.go` 的 TestMain）已定位根因并正在修 | 本轮实测残留：**18 个 postgres:15-alpine 容器在跑 / 3.19GB 卷**（并行会话记录的峰值为 175 容器 / 13.6GB）。✅ **2026-12-06 续轮二复验：修复已进仓且生效**。① 仓内已有 `internal/testutil/pg_testmain_test.go` 等 **6 处** `TestMain`（含 `internal/csagent/session/pg_testmain_test.go`）⇒ 回收机制在仓；② **实跑复验**：本轮跑完 crm-go 的 `internal/csagent/session` 包测试后，**本机无新增 postgres 容器残留**（唯一在跑的 `wizardly_merkle` 是 14 小时前的既有容器，非本轮产生）⇒ **泄漏已收口**；③ **残留改集中在 211 的 docker 堆积**：`docker system df` 实测 975 镜像（144.2GB，**可回收 119.5GB**）／308 容器（70 active，1.897GB）／267 卷（140 active，16.71GB）／**构建缓存 923 项 196.1GB（可回收 177.6GB）**；211 磁盘 315G/1.4T（**23%**）⇒ **当前无磁盘压力** ⇒ **登记不代删**（清理属破坏性动作，需 owner 授权） |
 | L11 | **crm-go `internal/csagent/session` 包测试隔离缺陷** | 包级共享连接池被先关 ⇒ 多个用例报 `closed pool`；单跑某用例 PASS、全包跑必 FAIL。**在未含本轮改动的 main 上同样 FAIL** ⇒ 既有问题，非保全改动引入 | ✅ **2026-12-06 实跑复验已收口**：`go test ./internal/csagent/session/ -count=1` ⇒ **ok 2.639s / EXIT=0** ⇒ 「全包跑必 `closed pool`」**不复存在**（他车道的 TestMain 修复已进仓并生效）⇒ 本条**无需再动** |
@@ -401,7 +401,7 @@ $ grep -cE '\.go:[0-9]' docs/archive/process/incidents-collection/2026-08-31-154
 | L14 | **`llm-gateway-go/docs/` 根下 `12小时内修订审计-*.md` 未落位到 `docs/audit-archives/`** | ★ **2026-12-06 复核现状**：`docs/` 根仍有 **28 份**（台账原写 27，**计数已漂移**），覆盖 **2026-09-25 → 2026-12-05**；`docs/audit-archives/2026-12/` 已有 **5 份**同族（`12小时内修订审计-2026-12-01-0400.md`、`-2026-12-01-0740.md`、`-20261201-0713.md`、`-20261202-0820.md`、`-20261202-0821.md`；**两种命名格式并存**）⇒ **归档已部分推进**（且快照台账已随之重钉、门为绿）⇒ 登记口径与归档位置的缺口已从「3 份」缩到「剩余 28 份」 | **本轮仍不搬移**：搬 28 份会改动 `docs_snapshot_ledger.tsv` 的 56 行（28 删 28 增），而该文件正被并行会话频繁重钉 ⇒ **冲突风险高于收益**；建议在**低冲突窗口**由一方统一做，并在同一笔里重钉 sha（口径：sha ＝ 该文件最后一次被改的提交） |
 | L15 | **docs 快照门（ursmcheck）在我改动前即红** | 3 个红点：① 并行会话 `f5be04d66` 带进 main 的 `2026-12-04-legacy-items-investigation.md` 未登记；② 并行会话 `2d08a2709` 用 `git grep` 误判符号链接文档「0 处引用」而删行；③ 本轮台账文档自身未登记 | 本轮已修（§六之二 6.1）：补登 3 行 + 删 2 行已修好的基线行 + 合并后去重 3 行并重钉 sha ⇒ `DocsSnap` 复绿 ok 44.696s。**教训**：判定「文档含引用」须与门禁同款读取方式 |
 | L17 | **并行会话压行未同步文档行号 ⇒ 引用越界（本轮代为订正）** | 并行会话 `2ad1b0fe8` 把 `maas/deduct_three_tier.go` 从 **703 行压到 411 行**，但没同步更新 `docs/12小时内修订审计-2026-12-04-0705.md` 的行号引用 ⇒ `deduct_three_tier.go:511` 越界（文件只有 411 行）；同段另两处（`deduct_credits.go:76` / `service.go:194`）也已偏离真实调用点 | 本轮已按**实测调用点**订正为 213 / 67 / 185（md + 同族 HTML），复核越界引用 0 条。**机制教训**：改代码压行 ⇒ 必须同步重钉文档的行号锚点，否则门禁会以「真错」形式暴露 |
-| L16 | **全门族在机器高负载下未能跑完** | 上轮 `load average 64.6 → 169.3`，`go test ./scripts/ursmcheck/ -count=1` 于 **601s 触发 10m 超时被 kill**（panic dump 来自超时而非断言失败） | ✅ **本轮已取得完整结论（不再是超时）**。机器重启后 load 回落到 ~21（16 核 / 128GB / postgres 容器从 26 个降到 1 个），用 `-timeout 40m` 重跑：**585s 跑完，`GATE_EXIT=1`，9 个红点**（上轮只报 6 个是因 `tail -60` **截断了日志头**——教训：读门族结论必须数全量 `^--- FAIL`，不能读尾部）。★ **基线分离（detached worktree @ `8550b1112` ＝ 本会话上轮推送点，同一批 9 个门逐条跑）**：基线 **4 红**（`TestEnvSampleRegistryIncrementalGate` / `TestPipefailRaceLedgerCoversCandidateSet` / `TestRequestSurfaceDocEvidenceStillHolds` / `TestSection1975CandidateListMatchesGeneratorByteForByte`），当前 **9 红** ⇒ **5 个是并行会话（`huangxt`，07:24–09:24 的 5 笔）带入的**：`TestAdminRoutesSnapshotMatchesGenerator`（`cmd/gateway/main.go` 行号漂移）、`TestCJKVarExpansionNoNewSites`（`scripts/ops/sync-admin-password-from-env.sh` 裸 `$VAR` 紧跟非 ASCII）、`TestEnvSampleRegistryIncrementalGate`（`LLM_GATEWAY_STORAGE_MODE_FALLBACK` 未登记）、`TestGofmtExemptionLedgerHasNoUnclaimedFile`（`admin/auth_cookie_helpers.go`）、`TestPGTestEnvRegistryCoversEveryGapName`（`LLM_GATEWAY_SITE_DOMAIN`）、`TestScriptFamilyCompileSitesUseDedicatedGoCache`（登记簿 206 vs 实测 207）。⇒ **本会话这轮未改任何被测代码 ⇒ 9 红全部不归本轮新增**；**但全门族当前是红的，未达绿**。★ **2026-12-06 04:31 并行会话 L343 轮已取得终态读数（比上轮新）**：PASS **1088** / FAIL **8** / ok **589.512s** / EXIT=1 ⇒ 红点 9 → 8（少的那一个是并行会话本轮引入、已当场修）⇒ **终态那 8 红全部是「他车道既有红 / 既有债」**：`TestAdminRoutesSnapshotMatchesGenerator` / `TestCJKVarExpansionNoNewSites` / `TestDocsSnapshotLedgerMatchesReality`（已收窄至仅 1 行差值）／`TestGofmtExemptionLedgerHasNoUnclaimedFile` / `TestPGTestEnvRegistryCoversEveryGapName` / `TestPipefailRaceLedgerCoversCandidateSet` / `TestRequestSurfaceDocEvidenceStillHolds` / `TestSection1975CandidateListMatchesGeneratorByteForByte` ⇒ **仍非全绿**，登记不代改。★ **2026-12-06 续轮二归属补充**：`TestDocsSnapshotLedgerMatchesReality` 当时的红，实测是 **C3 覆盖率**（仓里有 3 份含行号引用的文档未登记：`docs/audit/2026-12/2026-12-06-L361-…`、`-L363-…`、`-L364-…`）⇒ ★ 这 3 份**是并行会话尚未提交的在途文件**（`git ls-files` 未匹配、生成器给不出 `snapshot_sha` ⇒ **登记它们等于写死行**）⇒ **本轮不登记**；★ **实测结局：这 3 份已被并行会话撤掉（磁盘上已不存在）⇒ 红点自清**，本轮台账仍是 1831 行、**零空 sha 行**、未登记任何未入 git 的文件 ⇒ 无死行、无重复行；本轮自己的台账行按生成器口径重钉（refs 10） |
+| L16 | **全门族在机器高负载下未能跑完** | 上轮 `load average 64.6 → 169.3`，`go test ./scripts/ursmcheck/ -count=1` 于 **601s 触发 10m 超时被 kill**（panic dump 来自超时而非断言失败） | ✅ **本轮已取得完整结论（不再是超时）**。机器重启后 load 回落到 ~21（16 核 / 128GB / postgres 容器从 26 个降到 1 个），用 `-timeout 40m` 重跑：**585s 跑完，`GATE_EXIT=1`，9 个红点**（上轮只报 6 个是因 `tail -60` **截断了日志头**——教训：读门族结论必须数全量 `^--- FAIL`，不能读尾部）。★ **基线分离（detached worktree @ `8550b1112` ＝ 本会话上轮推送点，同一批 9 个门逐条跑）**：基线 **4 红**（`TestEnvSampleRegistryIncrementalGate` / `TestPipefailRaceLedgerCoversCandidateSet` / `TestRequestSurfaceDocEvidenceStillHolds` / `TestSection1975CandidateListMatchesGeneratorByteForByte`），当前 **9 红** ⇒ **5 个是并行会话（`huangxt`，07:24–09:24 的 5 笔）带入的**：`TestAdminRoutesSnapshotMatchesGenerator`（`cmd/gateway/main.go` 行号漂移）、`TestCJKVarExpansionNoNewSites`（`scripts/ops/sync-admin-password-from-env.sh` 裸 `$VAR` 紧跟非 ASCII）、`TestEnvSampleRegistryIncrementalGate`（`LLM_GATEWAY_STORAGE_MODE_FALLBACK` 未登记）、`TestGofmtExemptionLedgerHasNoUnclaimedFile`（`admin/auth_cookie_helpers.go`）、`TestPGTestEnvRegistryCoversEveryGapName`（`LLM_GATEWAY_SITE_DOMAIN`）、`TestScriptFamilyCompileSitesUseDedicatedGoCache`（登记簿 206 vs 实测 207）。⇒ **本会话这轮未改任何被测代码 ⇒ 9 红全部不归本轮新增**；**但全门族当前是红的，未达绿**。★ **2026-12-06 04:31 并行会话 L343 轮已取得终态读数（比上轮新）**：PASS **1088** / FAIL **8** / ok **589.512s** / EXIT=1 ⇒ 红点 9 → 8（少的那一个是并行会话本轮引入、已当场修）⇒ **终态那 8 红全部是「他车道既有红 / 既有债」**：`TestAdminRoutesSnapshotMatchesGenerator` / `TestCJKVarExpansionNoNewSites` / `TestDocsSnapshotLedgerMatchesReality`（已收窄至仅 1 行差值）／`TestGofmtExemptionLedgerHasNoUnclaimedFile` / `TestPGTestEnvRegistryCoversEveryGapName` / `TestPipefailRaceLedgerCoversCandidateSet` / `TestRequestSurfaceDocEvidenceStillHolds` / `TestSection1975CandidateListMatchesGeneratorByteForByte` ⇒ **仍非全绿**，登记不代改。★ **2026-12-06 续轮二归属补充**：`TestDocsSnapshotLedgerMatchesReality` 当时的红，实测是 **C3 覆盖率**（仓里有 3 份含行号引用的文档未登记：`docs/audit/2026-12/2026-12-06-L361-…`、`-L363-…`、`-L364-…`）⇒ ★ 这 3 份**是并行会话尚未提交的在途文件**（`git ls-files` 未匹配、生成器给不出 `snapshot_sha` ⇒ **登记它们等于写死行**）⇒ **本轮不登记**；★ **实测结局：这 3 份已被并行会话撤掉（磁盘上已不存在）⇒ 红点自清**，本轮台账仍是 1831 行、**零空 sha 行**、未登记任何未入 git 的文件 ⇒ 无死行、无重复行；本轮自己的台账行按生成器口径重钉（refs 10）｜★ **2026-12-06 续轮三门族复跑（本轮作者实测）**：**465.372s 跑完 ／ EXIT=1 ／ 全量 8 红**（★ **数全量 `^--- FAIL`**，不读日志尾部 ⇒ 教训沿用上轮）⇒ 8 红清单：`TestAdminRoutesSnapshotMatchesGenerator` / **`TestAdminRoutesSnapshotRowCount`**（★ 本轮新增出现的**门名**，但**不是**本轮引入，见下）／`TestCJKVarExpansionNoNewSites` / `TestGofmtExemptionLedgerHasNoUnclaimedFile` / `TestPGTestEnvRegistryCoversEveryGapName` / `TestPipefailRaceLedgerCoversCandidateSet` / `TestRequestSurfaceDocEvidenceStillHolds` / `TestSection1975CandidateListMatchesGeneratorByteForByte`⇒ ★ **`TestDocsSnapshotLedgerMatchesReality` 已转绿**（本轮两次重钉台账 sha 后实测 `ok`）⇒ ★★ **归属实测（不是推断）**：在 **detached worktree @ `94f892959`（★ 本轮作者第一笔提交之前的点 ★）** 上，**分两批 `-run` 逐个单跑这 8 个门**（第一批：两个 admin-routes 门；第二批：其余 6 个）⇒ **8 个全部同样红** ⇒ ★★ **本轮零新增红点**，且 `TestAdminRoutesSnapshotRowCount` **不是**本轮引入（★ 它是并行会话那笔 `cmd/gateway/main.go` 行号漂移的**同族派生门**，上轮登记时还没出现）⇒ ★ **`TestSection1975CandidateListMatchesGeneratorByteForByte` 的红已定位**：它是【清单 ≡ 生成器产物逐字对拍】门⇒ 实测差异全在 `tests/mock-system-test/run-mock-only.sh` 的**行号**（清单记 222/225/253/256，生成器产物是 278/281/290/293/353/356）⇒ ★ **该脚本在 `a56532798`（2026-12-05）被改过 90 行、清单未同步重跑** ⇒ ★ **红在"清单陈旧"、不在"代码坏了"** ⇒ **登记不代改**（属他车道）｜★ **本轮作者的被测代码零改动**：本轮只碰了①台账 md ②快照登记册 tsv ③另两仓各一个 fixture 生成器脚本 ⇒ 与上述 8 红**零重叠** |
 | L18 | **仓库历史里提交过大体积产物 ⇒ 克隆成本与双链分叉的结构性原因** | ★ **2026-12-06 实测**：`llm-gateway-go` 的历史里有 **2 个 >50MB 的 blob** —— `llm-gateway-linux-amd64`（**61.4MB**，发布二进制）与 `test-reports/k6/02-spike-test.json`（**57.3MB**，且**仍在当前树里**）；cursor 侧历史另有 `cmd/gateway/gateway`（**118.4MB**，编译二进制，**已从当前树删除、对象仍在历史里**）⇒ ① 每个 clone 的 `.git` 实测 **1.8GB**；② **GH001 大文件限制** ⇒ 任何携带 >100MB 对象的推送都被 github 的 pre-receive 拒（本轮实测：保全分支推 github 被拒，推 codeup 成功）；③ `.gitignore` 只写了 `/gateway`、`/llm-gateway`（根级），**未覆盖 `cmd/gateway/gateway`** ⇒ 该编译产物有**复发风险** | **动作（属 owner 裁决，含历史重写）**：① 先从**当前树**里去掉 `test-reports/k6/02-spike-test.json`（57MB 测试报告）与任何编译二进制，并补 `.gitignore`；② 是否做**历史重写**（`git filter-repo` 清大对象）由 owner 定——★ **本轮不做**：重写会改写所有 commit sha，与并行会话的推送窗口正面冲突；③ 在此之前，**从 codeup 侧带历史的推送一律只能落 codeup** |
 
 ---
@@ -564,7 +564,7 @@ $ grep -cE '\.go:[0-9]' docs/archive/process/incidents-collection/2026-08-31-154
 - ⇒ 下一步仍需 owner **显式**确认两件事：① 是否授权执行 022（生产写）并给出/授权取生产容器的实际 DSN；
   ② doc-tools 令牌签发方与 grant 置备规则的正式口径（确认后才做鉴权接线）。
 
-### 8.3.6 本轮**没有**做到的事（如实登记）
+### 8.3.8 本轮**没有**做到的事（如实登记）
 
 - **未**取得**生产**库的 `pg_get_constraintdef` 实况 ⇒ **L2 仍开着**（只差生产容器的实际 DSN）
 - **未**在生产库执行 022（生产写，须 owner 批准并走发布流程）
@@ -572,6 +572,156 @@ $ grep -cE '\.go:[0-9]' docs/archive/process/incidents-collection/2026-08-31-154
 - **未**重跑全门族：load 11.71 / 15.92 / 14.95 仍高于「load < 10」门槛 ⇒ 不抢跑
   （L16 读数已由并行会话更新为 **8 红**，见 §七 L16 行）
 - **未**推进 L4（doc-tools 令牌签发方 ＋ grant 置备规则）：仍缺产品决策
+
+---
+
+## 八之四、同日续轮三（2026-12-06 05:5x–06:1x）：L8 的 doc-tools 半边治本——**26 skipped ⇒ 26 passed**
+
+> 本节只做一件事：**把 §七 L8 里「量具无牙」的那一半补上牙**。
+> ★ **口径不变**：**唯一权威文件订正原行**（L8 行已就地订正），**不另起新文档** ★
+> ⇒ 台账里的 L8 行现在是**两半分头**的状态：doc-tools 半边**已闭合**，brandmind 半边**仍开着**。
+
+### 8.4.1 根因：不是「测试写坏了」，是**没人生产 fixture**
+
+分支 `codex/enterprise-doctools-routine-integrity-20261011` 上的
+`backend/tests/test_scope_identity_pg.py` 带 `pytest.mark.skipif(not DOC_TOOLS_SCOPE_FIXTURE, ...)`
+⇒ **fixture manifest 不在版本库** ⇒ 实测 **26 skipped**（★ **skip 不是证据** ⇒ 量具无牙 ★）。
+
+★ **关键观察（本轮新找到的一环）**：分支自带的 `replay-schema-003.py` 与 `run_checks.py`
+**都只「消费」这个 manifest**（`DOC_TOOLS_SCOPE_FIXTURE` 指向它）⇒ ★ **没有任何人生成它** ★
+⇒ ⇒ **缺的正是「生产 fixture」这一环**，不是测试本身的写法问题。
+
+### 8.4.2 治本产出（已落 `doc-tools` 仓并推送）
+
+`doc-tools/scripts/gen_scope_fixture.py`（一次性环境、不连生产）：
+
+| 步 | 做什么 | 为什么这么做 |
+|---|---|---|
+| 1 | 临时 worktree（`git worktree add --detach`） | ★ **只读检出**：不改目标分支、不挪它的 HEAD |
+| 2 | 起一次性 `postgres:15-alpine` 容器（随机端口、随机口令） | 不碰任何真实库；口令随机且只写进 manifest、**不回显** |
+| 3 | **集群级建非属主 app 角色** `doc_tools_app` | ★ 分支的重放脚本会 `GRANT … TO <app_user>` ⇒ **角色必须先存在**；角色是**集群级**对象 ⇒ 重放脚本那句 `DROP DATABASE` **不会**删掉它；★ **刻意不是库属主** ⇒ RLS 对它生效（测试要的正是「非属主视角」） |
+| 4 | `openssl` 生成 RS256 密钥对 | 与测试约定的 `synthetic-key-1` 同款 |
+| 5 | 写 manifest（`container`/`database`/`password`/`app_user`/`app_password`/`port`/两个密钥路径） | 分支两个脚本都靠它 |
+| 6 | 跑分支自带 `replay-schema-003.py`（建库 / 001→002→003 / 故障注入 / grants 置备） | ★ **不重写业务逻辑**：用分支自己的重放器 |
+| 7 | 可选跑 `pytest backend/tests/test_scope_identity_pg.py` | ⇒ **26 skipped 的真跑** |
+| 8 | 收尾：停容器 + `worktree remove --force` + `worktree prune` + 删临时目录 | ★ 见 8.4.4 的失败路径实测 |
+
+### 8.4.3 实跑读数（2026-12-06，本机一次性环境）
+
+| 步骤 | 结果 | 说明 |
+|---|---|---|
+| `replay-schema-003.py`（分支自带） | **exit 0** | 建库 / 迁移 / 故障注入 / grants 置备全通 |
+| `pytest test_scope_identity_pg.py` | **26 passed（2.07s）** | ★ **原先 26 skipped ⇒ 本轮全部真跑通过** |
+| 分支整条验证链（`run_checks.py`） | **7 步全部 exit 0** | `canonical-003` / `002-only-tcp` / `focused-startup-pg` / `review-overlay` / `review-regressions-pg` / `full-backend` / `startup-tcp` |
+| `pip-audit` | **失败** | ★ **本机到 pypi 的 SSL 被中断** ⇒ **环境问题，不是依赖漏洞结论**（不把环境失败写成安全结论，也不写成漏洞） |
+
+### 8.4.4 失败路径也实测过（★ 「清理」不能只在成功路径成立 ★）
+
+★ **改前发现并修掉的一个真缺陷**：容器与 worktree 的创建原本在 `try:` **之前**
+⇒ **任何一步中途失败 ⇒ 容器与 worktree 留在机器上** ⇒ 已重构为**全流程 `try/finally` 兜底**。
+
+| 场景 | 实测 |
+|---|---|
+| 正常路径 | `== 收尾：停容器 + 删 worktree` ／ `== 临时目录已清理` ⇒ **exit 0** |
+| **故障注入**（故意用不存在的 python 解释器 ⇒ 重放步骤抛异常） | **exit 1** ⇒ **容器 0 个残留**（`docker ps -a --filter name=dt-scope-fixture` 为空）／**worktree 只剩主仓 1 个**（`git worktree list`）／**临时目录已清**（`/tmp/dt-scope-fixture-*` 为空） |
+
+### 8.4.5 本轮**没有**做到的事（如实登记）
+
+- **未**动 **brandmind** 那 3 个 W048 PG 测试 ⇒ **L8 的另一半仍开着**（与 doc-tools 不同仓、且无同类「分支自带重放器」可接）
+- **未**做任何**鉴权接线**、**未**建令牌、**未**置备 grant ⇒ **L4 仍缺那两条产品决策**
+- **未**碰 CRM 生产库 ⇒ **L2 仍开着**（只差生产容器的实际 `CRM_GO_DATABASE_URL`）
+- **未**执行生产写（022／023 的生产落地仍须 owner 显式授权）
+
+---
+
+## 八之五、同日续轮三续（2026-12-06 06:1x–06:4x）：L8 的 brandmind 半边治本——**三个 W048 PG 测试全绿**
+
+> 本节接着 §八之四，把 §七 L8 里**剩下那一半**（brandmind）也补上牙 ⇒ **L8 两半全部闭合**。
+
+### 8.5.1 根因：与 doc-tools 同构——**没人生产 fixture**
+
+`internal/w048` 下三个测试：
+
+- `TestW048WorkerMandatoryInputs`（`brandmind-go/internal/w048/w048_pg_test.go:48`）
+- `TestW048IsolatedPG`（`brandmind-go/internal/w048/w048_pg_test.go:200`）
+- `TestW048PlanReviewIsolatedPG`（`brandmind-go/internal/w048/strategy_review_pg_test.go:22`）
+
+★ 它们都以 `BRANDMIND_W048_FIXTURE_MANIFEST` 为输入，**没设就 `t.Fatal`**（★ **不是 skip** ★）
+⇒ 仓内**既没有 manifest 的生成器、也不放 manifest**（口径：**mode-0600 私有件不进版本库**）
+⇒ ⇒ **跑一次红一次** ⇒ **量具无牙**（红不是证据，绿也不是）。
+
+★ **仓内已有两个 `fixture_reset.py`**（`docs/evidence/w048-brandmind-20261011/` 与
+`docs/evidence/w048-plan-review-auth-20261012/`）⇒ ★ **但它们是【重放器】**：
+要求 manifest **已存在**，负责 DROP/CREATE 库并重放官方 SQL 链
+⇒ ⇒ **缺的正是「生产 manifest」这一环**（与 doc-tools 的 `replay-schema-003.py` 同款缺口）。
+
+### 8.5.2 治本产出（已落 `brandmind-go` 仓并推送，`de54aa2`）
+
+`brandmind-go/scripts/gen_w048_fixture.sh`：起一次性 PG 容器 → 建三个登录角色 + 两个
+NOLOGIN 权限组 → 重放官方 `deploy/sql` 链 → 写 manifest + 合成 RS256 密钥 →
+可选跑那三个测试 → 收尾清容器。
+
+| 步骤 | 做什么 | 为什么 |
+|---|---|---|
+| 1 | 一次性 `postgres:17-alpine` 容器（随机端口、随机口令、库名 `brandmind_w048_<随机>`） | 不碰任何真实库；★ **库名前缀是测试自己的硬要求**（`strings.HasPrefix(f.Database,"brandmind_w048")`） |
+| 2 | 两个 NOLOGIN 权限组 + 三个 LOGIN（admin / app / worker） | ★ **03 迁移硬要求权限组先存在**（否则报 `operator must provision distinct NOLOGIN W048 app and worker roles`） |
+| 3 | 重放 `00→01→03→04→05→06` | 顺序与 `deploy/deploy-w048-to-211.sh` 一致；★ **全部 rc=0**；★ **不重放 `02-seed.sql`**（历史 dockertest 遗留的种子数据，仓内两个 `fixture_reset.py` 都不重放它 ⇒ 对齐口径，避免往 fixture 塞历史垃圾行；去掉后实测三个测试仍全绿 ⇒ 证明它本不被依赖） |
+| 4 | manifest（0600）+ `openssl` 合成 RS256 密钥 | 测试要 RSA 私钥与公钥；口令只进文件、**不回显** |
+| 5 | 跑三个测试 → 收尾 | ★ **异常路径也收尾**（`trap cleanup EXIT`） |
+
+### 8.5.3 实跑读数（2026-12-06，本机一次性环境）
+
+| 步骤 | 结果 | 说明 |
+|---|---|---|
+| 官方 SQL 链（00→01→03→04→05→06） | **全 rc=0** | 六个文件逐个 psql `ON_ERROR_STOP=1` |
+| `go test ./internal/w048/ -run '三个测试'` | **ok 1.314s / EXIT=0** | ★ **三个测试全绿** |
+| 故障注入（重放一个不存在的 SQL） | **EXIT=1** | ★ **容器 0 个残留**（`docker ps -a --filter name=brandmind-w048-fixture` 为空）／**临时目录已清** |
+
+### 8.5.4 ★ 本轮实测出来的**三个坑**（都写进脚本注释，别再踩 ★）
+
+1. ★ **admin 登录必须带 `BYPASSRLS`** ★
+   ⇒ 原因：`brands` / `content_jobs` / `strategy_plans` / `brandmind_plan_review_events`
+   四张表都是 **`FORCE ROW LEVEL SECURITY`** ⇒ ★ **连表属主也不豁免** ⇒
+   admin 读不到 `content_jobs` 的行 ⇒ 测试报 `no rows in result set`（★ 实测复现过 ★）。
+   ⇒ ★ **app / worker 两个运行角色必须保持 `NOSUPERUSER` + `NOBYPASSRLS`**（测试与
+   `VerifyDatabase` 都会自己断言这一点）。
+2. ★ **`docker exec` 少了 `-i` ⇒ psql 收到空 stdin ⇒ 一条语句都没跑，而退出码仍是 0** ★
+   ⇒ **静默失效**（症状是下游 03 迁移报"没 provision 权限组"）⇒
+   已补一条**「建完必须验 6 个角色都在」的守卫**（★ 空集 ⇒ rc≠0 ★）。
+3. ★ **`GRANT ALL ON ALL TABLES` 只覆盖执行那一刻已存在的表** ★
+   ⇒ W048 那三张表是**重放时才建的** ⇒ 先授权会漏掉它们 ⇒
+   实测症状：`permission denied for table brandmind_w048_principals` ⇒
+   ⇒ **对象级授权必须在重放之后补**。
+
+★ **同一条可复用的结论**：★ **「红/跳过」往往不是测试坏了，而是【输入没人生产】** ★
+⇒ 治本动作**不是改测试**（改测试会把"无牙"洗成"绿"），而是**补上生产输入的那一环**。
+
+### 8.5.5 ★ 但【CI 还没接线】⇒ 存量 CI 红点仍在（如实登记，不写成"全闭合"）★
+
+| 侧 | 现状实测 | 含义 |
+|---|---|---|
+| **brandmind** | `go-ci.yml` 跑 `go test -short -count=1 ./...` ⇒ ★ **无 fixture 时三个 W048 测试按设计 `t.Fatal`** ⇒ 实测 `go test -short ./internal/w048/` ⇒ **EXIT=1（3 红）** | ★ **CI 现在就是红的**；生成器只在本地可用（`scripts/gen_w048_fixture.sh --run-tests`）⇒ ★ **CI 未接入** ⇒ **存量红点没被消掉** |
+| **doc-tools** | 身份测试文件 `backend/tests/test_scope_identity_pg.py` ★ **不在 main**（只在 routine-integrity 分支上）⇒ `python-ci.yml` 跑 `pytest backend/tests/ -q` **根本不会碰它** | ★ **CI 无从接入**（要接入得先合那条分支 ⇒ 属 owner 决策） |
+
+⇒ ★★ **L8 的准确状态是【量具已补牙、CI 接线未做】**，**不是"全闭合"** ★★
+⇒ ★ **后续动作（owner／运维裁决）**：
+① **brandmind 的 `go-ci.yml` 是否加一步**"先跑生成器、再跑那三个测试"
+（★ 代价：CI 需要 docker ＋ 一次完整 SQL 链重放 ≈ 数十秒；★ 收益：CI 从红转绿**且守住回归**）；
+② **doc-tools 侧**等那条分支合入 main 之后再议。
+
+### 8.5.6 两半合起来看（同构结论）
+
+| | doc-tools 半边 | brandmind 半边 |
+|---|---|---|
+| 量具形态 | `skipif(not FIXTURE)` ⇒ **26 skipped** | `t.Fatal`（非 skip）⇒ **跑一次红一次** |
+| 根因 | **没人生产 fixture**（分支自带脚本只消费） | **没人生产 fixture**（仓内 reset 脚本只消费） |
+| 治本 | `scripts/gen_scope_fixture.py`（`bb4faa2`） | `scripts/gen_w048_fixture.sh`（`de54aa2`） |
+| 结果 | **26 skipped ⇒ 26 passed** | **三个测试全绿（EXIT=0）** |
+| 私有件 | manifest + 密钥（0600，不入库） | manifest + 密钥（0600，不入库） |
+| 失败路径 | 容器/worktree/临时目录**零残留** | 容器/临时目录**零残留** |
+
+★ **同一条可复用的结论**：★ **「红/跳过」往往不是测试坏了，而是【输入没人生产】** ★
+⇒ 治本动作**不是改测试**（改测试会把"无牙"洗成"绿"），而是**补上生产输入的那一环**。
 
 ---
 
