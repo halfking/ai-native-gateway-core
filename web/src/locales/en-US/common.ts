@@ -573,5 +573,8 @@ c: 'Fair',
   dialog: {
     confirmTitle: 'Please confirm',
   },
-  }
-  }
+
+  dialog: {
+    confirmTitle: 'Please confirm',
+  },
+}

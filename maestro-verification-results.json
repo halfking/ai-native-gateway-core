@@ -1,0 +1,117 @@
+{
+  "adminTest": {
+    "success": false,
+    "details": [
+      "✅ Admin portal loaded",
+      "✅ Already logged in",
+      "✅ Tenants page loaded",
+      "⚠️  Could not find tenant row",
+      "❌ Quota tab not found"
+    ]
+  },
+  "chenbTest": {
+    "success": false,
+    "details": [
+      "❌ Error: Waiting for selector `input[name=\"username\"], input[type=\"text\"]` failed"
+    ]
+  },
+  "consoleErrors": [
+    {
+      "role": "admin",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "role": "admin",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "role": "admin",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "role": "admin",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "role": "admin",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "role": "admin",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "role": "admin",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "role": "admin",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "role": "admin",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "role": "admin",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "role": "admin",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "role": "admin",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "role": "admin",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "role": "admin",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "role": "admin",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "role": "admin",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "role": "chenb",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "role": "chenb",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "role": "chenb",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "role": "chenb",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "role": "chenb",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "role": "chenb",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "role": "chenb",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    },
+    {
+      "role": "chenb",
+      "error": "Failed to load resource: the server responded with a status of 401 ()"
+    }
+  ],
+  "timestamp": "2026-12-05T22:00:21.026Z"
+}
