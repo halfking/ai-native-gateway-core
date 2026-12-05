@@ -1167,6 +1167,35 @@ test-pg-contracts: ## 隔离 PostgreSQL 合约门禁（需要两个专用、低�
 test-realdb-gate: ## 运行 bg 真库判据（需 TEST_DATABASE_URL/TEST_DB_URL；缺 DSN 退出码 2）
 	@bash scripts/run-realdb-gate.sh
 
+# maas/billing 包的**真库**判据专用入口（2026-12-05 L343 轮新增）。
+#
+# ★ 为什么必须独立于 test-realdb-gate ★：
+#   那支脚本的名单、存在性自检、反向自检、分母统计**全部绑定在 ./bg/ 包**
+#   ⇒ ⇒ 把 maas/billing 的门塞进去会**破坏它的分母语义**（★ 那正是它全部读数
+#   可信的基础 ★）⇒ ★ ⇒ 而两条通道的 DSN 变量也不同（★ bg/ 用
+#   TEST_DATABASE_URL、★ 这里用 LLM_GATEWAY_BILLING_TEST_DSN ★）⇒ ★ ⇒
+#   **两条通道必须各自独立** ★
+#
+# ★ 为什么它必须存在（★ 它治的是哪个病 ★）：★ maas/billing 的真库门在裸
+#   `go test ./maas/billing/` 下**静默 t.Skip**（★ DSN 未设时 ★）⇒ ★ ⇒ 而
+#   「折叠掉的 SKIP」与「通过」在输出上无法区分 ⇒ ★ ⇒ 2026-12-05 L343 轮
+#   实测就撞到了这个病：★ **那道门独自抓出了上游 loader 的剥层口径缺陷**、
+#   ★ 而它在本地一直是 SKIP、★ 从未提供过任何证据 ★ ⇒ ★ ⇒ **所以它必须有
+#   一个能被主动调用的入口** ★
+#
+# 用法：
+#   LLM_GATEWAY_BILLING_TEST_DSN='postgres://...' make test-billing-realdb-gate
+#   scripts/run-billing-realdb-gate.sh --list   # 只列登记了哪些，不连库
+#
+# ⚠ 同款约定：无 DSN 时脚本退出码是 **2**，不是 0 ⇒ 「没跑成」与「跑了且通过」
+#   在 make 层也可区分。
+# ⚠ maas/billing 的真库门会 **INSERT** ⇒ ⇒ **请把 DSN 指向一次性库**
+#   （★ 库名须含 _it 或 scratch/e2e/tmp/bench/itgate、★ 否则那条腿会被
+#   internal/testguard 的隔离库守卫挡下而 SKIP ★）。
+.PHONY: test-billing-realdb-gate
+test-billing-realdb-gate: ## 运行 maas/billing 真库判据（需 LLM_GATEWAY_BILLING_TEST_DSN；缺 DSN 退出码 2）
+	@bash scripts/run-billing-realdb-gate.sh
+
 .PHONY: test-sessionforensics
 test-sessionforensics: ## sessionforensics 全套（含真实数据回放）
 	ABS_SESSIONS_DIR="$(ABS_SESSIONS_DIR)" $(GO) test ./domains/sessionforensics/... ./tests/session_replay/... -count=1 -v

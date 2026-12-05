@@ -4,26 +4,45 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/kaixuan/llm-gateway-go/internal/testguard"
 )
 
 // dbPackTestPool 起/复用一次性 Postgres（LLM_GATEWAY_BILLING_TEST_DSN），
 // 应用迁移 001 后供 DBPackManager 真库判据使用；无 DSN 时 SKIP
 // （与仓内 realdb 门同一约定：本地默认跳过、CI/真库环境全绿）。
+//
+// ★ ★ 而【★ 库名守卫（★ 2026-12-05 L343 轮补上 ★）★★】★★：★ 本门会
+// ★ **INSERT** `booster_packs`（★ 破坏性写 ★）⇒ ★ ⇒ 而
+// ★ `LLM_GATEWAY_BILLING_TEST_DSN` **在事实源 `scripts/audit/datasource_env.sh`
+// ★ 里指向【产品库】** ⇒ ★ ⇒ **⇒ 有人拿事实源的 DSN 跑这条腿、★ 就会往产品库
+// ★ 里插测试数据** ⇒ ★ ⇒ ★ **⇒ 按仓内既有约定补库名守卫**：★ 用
+// ★ `internal/testguard.RequireIsolatedTarget`（★ 仓内破坏性腿的统一口径：★
+// ★ 目标不是一次性库 ⇒ 这条腿不跑 ★）＋ `RequireDatabaseMatchesDSN`（★ DSN
+// ★ 撒谎那一档是 FAIL、★ 其余是 SKIP ★）★ ｜★ ★ **而【★ 为什么这条补得晚 ★】**：
+// ★ ★ **★ 因为这条腿此前【从未真跑过】★★** ⇒ ★ ⇒ 它在裸 `go test` 下一直 SKIP
+// ★ ⇒ ★ ⇒ 于是「它没有守卫」这件事**没有任何症状** ⇒ ★ ⇒ ★ **⇒ 直到 L343 轮
+// ★ 给了它一个【能被主动调用的入口】（★ `make test-billing-realdb-gate` ★）、
+// ★ 它第一次真跑、★ 才暴露出【两件事】：★ ① 它缺库名守卫（★ 本段修 ★）★
+// ★ ② 它的并发用例抓出了【生产代码的一个真缺陷】（★ 登记在台账、★ 本轮不代改 ★）★★
 func dbPackTestPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	dsn := os.Getenv("LLM_GATEWAY_BILLING_TEST_DSN")
 	if dsn == "" {
 		t.Skip("LLM_GATEWAY_BILLING_TEST_DSN not set; DBPackManager realdb gate skipped")
 	}
+	target := testguard.RequireIsolatedTarget(t, dsn)
 	pool, err := pgxpool.New(context.Background(), dsn)
 	require.NoError(t, err)
 	t.Cleanup(pool.Close)
+	testguard.RequireDatabaseMatchesDSN(t, pool, target)
 
 	// 应用迁移（幂等：IF NOT EXISTS / ON CONFLICT DO NOTHING）
 	migration, err := os.ReadFile("migrations/001_create_billing_tables.sql")
@@ -34,8 +53,24 @@ func dbPackTestPool(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
+// dbPackTestTenant 生成本门独占的租户名。
+//
+// ★ ★ 而【★ 这里原是 `UnixNano()%1000000`、★ 而那个取模把名字空间收窄到
+// 【1ms】★★ —— ⇒ 【同一个测试文件里连续几次调用它、★ 只要落在同一个 1ms
+// 窗口就拿到【同一个名字】** ⇒ ★ ⇒ 那个租户里会**累积上一个用例留下的 pack**
+// ⇒ ★ ⇒ ★ **⇒ 断言互相污染** ★ ｜★ ★ **而【★ 那个修法（只去掉取模）也不够 ★】**：
+// ★ ★ 实测（★ L343 轮、★ macOS、★ 连续两次取时间戳 ★）：★ **去掉取模后仍有
+// ★ 大约七成的相邻调用拿到同一个纳秒值** ⇒ ★ ⇒ **`time.Now().UnixNano()` 的
+// ★ 实际精度不足以保证唯一** ⇒ ★ ⇒ ★ **⇒ 所以真正的修法是【加一个原子序号】**
+// ★ （★ 同进程内单调递增 ⇒ 即使时间戳撞了、★ 名字也不会撞 ★）★★ ★ ｜★ ★
+// ★ **而【★ 它为什么值得修 ★】**：★ ★ 本门三个用例各自 `AddPack`、★ 而它们若
+// ★ 拿到同一个租户名 ⇒ ★ 库存跨用例累积 ⇒ ★ **⇒ 断言测的就不再是「本用例
+// ★ 造的那点库存」** ⇒ ★ ⇒ **⇒ 而这恰恰是 L343 轮实测撞到的那道**（★ 既有
+// ★ 用例红、★ 而「同样参数」的对照探针一度绿 ★ ⇒ ★ ⇒ 差别就在租户名 ★）★★
+var dbPackTenantSeq atomic.Int64
+
 func dbPackTestTenant() string {
-	return fmt.Sprintf("tenant_dbpack_%d", time.Now().UnixNano()%1000000)
+	return fmt.Sprintf("tenant_dbpack_%d_%d", time.Now().UnixNano(), dbPackTenantSeq.Add(1))
 }
 
 // TestDBPackManager_PurchaseDeductLifecycle 真库全生命周期：
