@@ -375,3 +375,35 @@ AGENTS.md L344 块 ⑤ 与 HTML 总结都写过「并行车用旧同步腿部署
 | 库连接串作 psql 首参 | ✅ 同步腿已修（见 ②）；其余位置见 ⑤ |
 | 211 引擎 `docker exec -e PGPASSWORD=` | ⏳ 清点为 8 处 / 6 个函数（见 ⑤），待 owner |
 | `balance_precheck_test.go` 无库名守卫、登记册门余 1 红 | ⏳ 未变 |
+
+### 8.7 真库实证补强（2026-12-05 12:2x–13:3x，owner 授权的替代路径）
+
+生产核对在 12:28 复查仍零计费流量（consume/request 仍只有 11-26 的 2 行 `granted`，12-04 起零新增）⇒ 被动观察继续无证据。按「一次性 `*_test` 库真库实证」的替代路径补强：起一次性 citus+vector PG17 容器（仓内既有镜像 `registry.kxpms.cn/kx-citus-pg17:13.3.0-vector-arm64`），把真 schema 灌进去，把 maas 包全部真库判据真跑一遍，然后**读回测试真实写出的行**。容器用后即删，生产零接触。
+
+**① 全部 11 条真库判据 PASS（一条命令、各自的专用库）**
+
+`TEST_MAAS_CHARGE_IDEMPOTENCY_DATABASE_URL`（指向空库 `*_test`）＋ `TEST_MAAS_BILLS_DATABASE_URL` ＋ `TEST_MAAS_BUDGET_GATE_DATABASE_URL` 三个 DSN 同发 ⇒ **PASS=11 / SKIP=0 / FAIL=0**（退出码 0）。此前它们在本地全是恒 SKIP；§8.3 登记的「本地无带 schema 的测试库 ⇒ 真库跑一遍未能执行」这个未验边界就此消掉。
+
+**② 三层 pool 的行级实证（L333 重构的写侧打标 + 读侧排除法，真 PG 上成立）**
+
+`TestDeductThreeTier_*` 九条判据在真库上写出的行（读回 `credit_ledger_hot`）：
+
+| pool | 行数 | 含义 |
+|---|---|---|
+| `subscription_quota` / `granted` / `purchased` | 1 / 1 / 35 | 租户层（有订阅时拆 quota→granted→purchased；无订阅行时整笔落 purchased） |
+| `org_wallet` | 35 | 组织层 |
+| `user_wallet` | 34 | 用户层（无钱包租户少一行 = 优雅降级） |
+
+**重放谓词的读回**（对幂等请求 `test-req-idempotent-*`）：租户层合计 `-200`＝首扣金额，组织/用户层 `-400` 被 `(pool IS NULL OR pool NOT IN ('org_wallet','user_wallet'))` 正确排除——`lookupChargedRequest` 的幂等语义在真实行上成立（首扣 200、重放读回 200，九条判据里的幂等臂全绿）。带订阅路径的 `TestAsyncDeductCredits_PoolBalancesAndReplay_RealDB` 更进一步钉住精确拆分 `{subscription_quota:-2, granted:-3, purchased:-4}` 与「并发重放两次都返回 9」。
+
+**③ schema 重建配方（一次性库，已验证可复现）**
+
+生产基线 `deploy/sql/schemas/baseline/{00,01}.sql` 在 citus 镜像上**零错误**灌入（官方 `postgres:17` 镜像灌不进：`vector`/`columnar` 扩展缺失）。基线之后按序补：installer 的 `session_turns_hot_bootstrap.sql`、迁移 `707/640/733/650/656/658/885/890/389/913/935/996`，再跑网关自己的启动链（`db.Open → ApplyMigrations → EnsureMaasSchema`）收敛余下部分。三个坑：`02-seed.sql` 必须灌（`maas_settings` 缺行 ⇒ `GetSettings` no-rows ⇒ 计费门假失败）；预算门要求 `cents_per_credit=2`（基线种子 0.01 ⇒ spent 永远不够超限）；backfill 门要求**空库**（另起第二个库）。`*_test` 库里残留的 `test-tenant-*` 行是并发判据的已知只建不删行为，落在一次性库里＝无影响。
+
+**④ 遗留项现状更新（相对 §8.6 ⑥）**
+
+| 项 | 现状 |
+|---|---|
+| 三层 pool 标注生产核对 | ✅ **结构面收口**（本节 ②：写侧打标与读侧排除法在真 PG 上行级实证）；⏳ 生产数据面仍待真实计费流量（12:28 复查仍零行）——第一笔真实扣费出现时跑 §六 的只读 SQL 即可闭环 |
+| `balance_precheck_test.go` 无库名守卫 | ⏳ 本节顺带实测：它有自清理（真库跑过后 `billing_precheck_log` 与钱包夹具零残留）；是否补守卫仍待 owner |
+| 其余项 | 未变（admin 口令轮换、211 夹具清理仍待 owner） |
