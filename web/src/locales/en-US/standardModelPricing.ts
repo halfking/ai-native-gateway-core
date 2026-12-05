@@ -3,14 +3,20 @@
 // Technical terms kept untranslated: canonical_name, credits_per_1m_in/out/cache_in/cache_out, cents_per_credit, global_discount, CNY/USD.
 // 2026-11-19: Added globalModelFilter (global multi-model filter).
 export default {
-  page: {    refresh: 'Refresh',
+  page: {
+    title: 'Standard model pricing',
+    refresh: 'Refresh',
     refreshLoading: 'Loading…'
   },
   desc: '<strong>One row per canonical model</strong>. Users only need to know how much a model costs, not which vendor backs it. The global base × discount applies to <strong>non-manual</strong> dimensions; manual fields are unaffected. Multimodal models (vision / audio / video) are billed per their dedicated token rate.',
   globalModelFilter: {
-    label: 'Search standard models',    placeholder: 'Select models (multi-select supported)…'
+    title: 'Global model filter',
+    label: 'Search standard models',
+    placeholder: 'Select models (multi-select supported)…'
   },
-  settings: {    inputToken: 'Input tokens',
+  settings: {
+    title: 'Pricing settings',
+    inputToken: 'Input tokens',
     outputToken: 'Output tokens',
     cacheReadToken: 'Cache read tokens',
     cacheWriteToken: 'Cache write tokens',
@@ -33,10 +39,14 @@ export default {
     platformLabel: 'Platform',
     selectedModels: 'Selected models'
   },
-  table: {    colModality: 'Modality',
+  table: {
+    colModel: 'Model',
+    colModality: 'Modality',
     colStatus: 'Status',
     edit: 'Pricing',
-    reset: 'Reset',    statusDefault: 'Global',
+    reset: 'Reset',
+    empty: 'No data',
+    statusDefault: 'Global',
     statusFullCustom: 'Fully manual',
     statusPartialCustom: '{n}/7 manual',
     manualTagTitle: 'Manual pricing',
@@ -51,10 +61,12 @@ export default {
     hasMultimodal: 'Has manual multimodal pricing'
   },
   editModal: {
- copyPrice: 'Copy prices',
- paste: 'Paste',
- expand: 'Expand',
- collapse: 'Collapse',    hint: 'Tick "Manual" and fill in credits; unticked dimensions continue to follow global base × discount.',
+    title: 'Edit pricing - {name}',
+    copyPrice: 'Copy prices',
+    paste: 'Paste',
+    expand: 'Expand',
+    collapse: 'Collapse',
+    hint: 'Tick "Manual" and fill in credits; unticked dimensions continue to follow global base × discount.',
     fieldSuffix: ': manual pricing',
     resetBase: 'Reset to base',
     globalApprox: 'Global ≈ {value}',
@@ -87,7 +99,13 @@ export default {
 
   market: {    },
 
-  history: {    changesTitle: "Pricing changes",    openChanges: "Pricing changes",    current: "current",
+  history: {
+    open: 'Open',
+    title: 'History',
+    empty: 'No history',
+    changesTitle: "Pricing changes",
+    openChanges: "Pricing changes",
+    current: "current",
     until: "until {time}",
     mode: "Billing mode",
     source: "Source",

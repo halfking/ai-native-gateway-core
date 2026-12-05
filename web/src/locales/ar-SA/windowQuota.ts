@@ -1,4 +1,9 @@
 export default {
+  orgUsersSubtitle: 'Organization users window quota',
+  balance: 'Balance',
+  limit: 'Limit',
+  utilization: 'Utilization',
+
   title: 'إدارة حصة النافذة',
   
   button: {
@@ -72,10 +77,10 @@ export default {
   },
   
   error: {
-    notTokenPlanMode: 'المستأجر الحالي لم يقم بتفعيل وضع الفواتير token_plan ولا يمكنه استخدام ميزات حصة النافذة',
+    notTokenPlanMode: "المستأجر الحالي لم يقم بتفعيل وضع الفواتير token_plan ولا يمكنه استخدام ميزات حصة النافذة",
     saveFailed: 'فشل الحفظ',
-    invalidLimit: 'يجب أن تكون حد الحصة أكبر من أو يساوي 0',
-    invalidPolicy: 'يرجى تحديد سياسة إفراط صحيحة',
+    invalidLimit: "يجب أن تكون حد الحصة أكبر من أو يساوي 0",
+    invalidPolicy: "يرجى تحديد سياسة إفراط صحيحة",
   },
   
   note: {

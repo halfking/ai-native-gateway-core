@@ -1,4 +1,9 @@
 export default {
+  orgUsersSubtitle: 'Organization users window quota',
+  balance: 'Balance',
+  limit: 'Limit',
+  utilization: 'Utilization',
+
   title: 'Gestión de cuotas de ventana',
   
   button: {
@@ -72,10 +77,10 @@ export default {
   },
   
   error: {
-    notTokenPlanMode: 'El inquilino actual no ha activado el modo de facturación token_plan y no puede usar las funciones de cuota de ventana',
+    notTokenPlanMode: "El inquilino actual no ha activado el modo de facturación token_plan y no puede usar las funciones de cuota de ventana",
     saveFailed: 'Error al guardar',
-    invalidLimit: 'El límite de cuota debe ser mayor o iguala 0',
-    invalidPolicy: 'Por favor seleccione una política de exceso válida',
+    invalidLimit: "El límite de cuota debe ser mayor o iguala 0",
+    invalidPolicy: "Por favor seleccione una política de exceso válida",
   },
   
   note: {

@@ -22,6 +22,7 @@ export default {
     back: 'Back',
     search: 'Search',
     filter: 'Filter',
+    clear: 'Clear',
 
     apply: 'Apply',
     detail: 'Details',
@@ -256,6 +257,10 @@ c: 'Fair',
   time: 'Time',
   warning: 'Warning',
   yes: 'Yes',
+  unlimited: 'Unlimited',
+  users: 'Users',
+  username: 'Username',
+  quota: 'Quota',
   view: 'View',
   // These are user-facing names; the underlying L1 keys (chat/reasoning/...) are stable.
   l1TaskType: {
@@ -351,9 +356,11 @@ c: 'Fair',
    severityMedium: 'Medium',
    severityHigh: 'High',
    severityCritical: 'Critical',
-   impactSession: 'Session',
-   impactTenant: 'Tenant',
-   impactGlobal: 'Global'
+  impactSession: 'Session',
+  impactTenant: 'Tenant',
+  impactGlobal: 'Global',
+  unlimited: 'Unlimited',
+  users: 'Users',
   },
     unavailableTitle: 'PI error analysis is currently unavailable.',
     unavailableReason: 'The backend did not register /api/admin/pi-analysis/* (no database connection or admin auth material) — this is the backend fail-closed behaviour, not an empty dataset.',
@@ -562,6 +569,10 @@ c: 'Fair',
       reparseAllDone: 'Re-parsed {ok} of {total}; {left} still unreadable.',
       reparseAllFailed: 'Bulk re-parsing did not complete. Wait a moment and try again.',
       detailNone: '(none)'
+    }
+  },
+
+  dialog: {
+    confirmTitle: 'Please confirm',
   }
-  }
-  }
+}

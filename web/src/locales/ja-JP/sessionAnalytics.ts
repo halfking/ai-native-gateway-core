@@ -100,10 +100,16 @@ export default {
     provider: 'プロバイダー',
     sessions: 'セッション数',
     projects: 'プロジェクト数',
-    tasks: 'タスク数',    cost: 'コスト',
+    tasks: 'タスク数',
+    tokens: 'tokens',
+    cost: 'コスト',
     requests: 'リクエスト数',
     modelsCount: "モデル数",
-    users: '利用人数',    cacheRate: 'キャッシュヒット率',    lastActive: '最終利用日時',
+    users: '利用人数',
+    cacheRate: 'キャッシュヒット率',
+    avgDuration: '平均期間',
+    successRate: '成功率',
+    lastActive: '最終利用日時',
     latestTask: '最新のタスク',
     lastUsed: '最終利用日',
     keyAlias: 'Keyエイリアス',
@@ -119,10 +125,15 @@ export default {
     apply: 'フィルタを適用'
   },
   sort: {
-    sessions: 'セッション数',    cost: 'コスト',
+    sessions: 'セッション数',
+    tokens: 'tokens',
+    cost: 'コスト',
+    cacheRate: 'キャッシュヒット率',
+    successRate: '成功率',
     lastActive: '最終利用日時',
     users: '利用人数',
-    requests: 'リクエスト数',    lastUsed: '最終利用日'
+    requests: 'リクエスト数',
+    lastUsed: '最終利用日'
   },
   order: {
     asc: '昇順',

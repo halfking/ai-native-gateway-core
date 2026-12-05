@@ -1,5 +1,9 @@
 export default {
   title: 'Window Quota Management',
+  orgUsersSubtitle: 'Window quota usage for organization users',
+  balance: 'Balance',
+  limit: 'Quota Limit',
+  utilization: 'Utilization',
   
   button: {
     reset: 'Reset',

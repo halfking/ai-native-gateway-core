@@ -103,18 +103,24 @@ export default {
     provider: 'Provider',
     sessions: 'Sessions',
     projects: 'Projects',
-    tasks: 'Tasks',    cost: 'Spend',
+    tasks: 'Tasks',
+    tokens: 'tokens',
+    cost: 'Spend',
     requests: 'Requests',
     modelsCount: "Models",
-    users: 'People',    cacheRate: 'Cache hit rate',    lastActive: 'Last active',
+    users: 'People',
+    cacheRate: 'Cache hit rate',
+    avgDuration: 'Avg duration',
+    successRate: 'Success rate',
+    lastActive: 'Last active',
     latestTask: 'Latest task',
     lastUsed: 'Last used',
     keyAlias: 'Key Alias',
-    keyID: 'Key ID',
+   keyID: 'Key ID',
     projectCount: 'Projects',
     topProject: 'Top Project',
     avgResponseTime: 'Avg Response Time'
-  },
+ },
   filter: {
     project: 'Filter by project',
     sortBy: 'Sort by',
@@ -122,10 +128,15 @@ export default {
     apply: 'Apply filters'
   },
   sort: {
-    sessions: 'Sessions',    cost: 'Spend',
+    sessions: 'Sessions',
+    tokens: 'tokens',
+    cost: 'Spend',
+    cacheRate: 'Cache hit rate',
+    successRate: 'Success rate',
     lastActive: 'Last active',
     users: 'People',
-    requests: 'Requests',    lastUsed: 'Last used'
+    requests: 'Requests',
+    lastUsed: 'Last used'
   },
   order: {
     asc: 'Ascending',

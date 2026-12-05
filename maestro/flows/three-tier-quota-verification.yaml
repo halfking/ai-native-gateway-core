@@ -1,0 +1,183 @@
+appId: com.android.chrome
+---
+
+# Three-Tier Quota System Maestro Verification
+# Tests: (1) Admin role access to Organizations & Users Quota tab
+#        (2) Chenb role access with same functionality
+#        (3) Three-tier matrix display validation
+
+##############################################
+# TEST 1: Admin Role Verification
+##############################################
+
+- runFlow:
+    env:
+      BASE_URL: https://llm.itestu.cn
+      ADMIN_USER: admin
+      ADMIN_PASS: "Veritrans&9527"
+   commands:
+      # Navigate to admin portal
+      - launchApp:
+    appId: com.android.chrome
+   clearState: true
+     
+      - tapOn: "Address bar|地址栏"
+      - inputText: "${BASE_URL}/admin"
+      - pressKey: Enter
+      - extendedWaitUntil:
+   visible: "Login|登录"
+        timeout: 10000
+
+     # Login with admin credentials
+     - tapOn:
+  text: "Username|用户名"
+   index: 0
+      - inputText: "${ADMIN_USER}"
+
+     - tapOn:
+    text: "Password|密码"
+       index: 0
+      - inputText: "${ADMIN_PASS}"
+     
+      - tapOn: "Login|登录"
+      - extendedWaitUntil:
+   visible: "Tenants|租户"
+   timeout: 15000
+      
+      # Navigate to Tenants section
+     - tapOn: "Tenants|租户"
+    - extendedWaitUntil:
+          visible:
+     text: ".*"
+     below: "Tenants|租户"
+   timeout: 5000
+      
+      # Select first tenant
+      - tapOn:
+   index: 0
+   below: "Tenants|租户"
+      - extendedWaitUntil:
+   visible: "Details|详情"
+   timeout: 5000
+     
+      # Click on "Organizations & Users Quota" tab
+      - tapOn:
+     text: "Organizations.*Quota|组织.*用户.*配额"
+   tolerance: 100
+      - extendedWaitUntil:
+   visible: "Balance|余额"
+   timeout: 5000
+     
+      # Verify three-tier matrix elements
+      - assertVisible:
+   text: "Tenant|租户"
+    - assertVisible:
+   text: "Organization|组织"
+      - assertVisible:
+    text: "User|用户"
+      - assertVisible:
+   text: "Balance|余额"
+      - assertVisible:
+   text: "Limit|限额"
+    
+      # Take screenshot of admin view
+      - takeScreenshot: maestro/reports/admin-three-tier-quota-view.png
+      
+      # Logout
+      - tapOn: "Logout|退出登录"
+     - extendedWaitUntil:
+    visible: "Login|登录"
+       timeout: 5000
+
+##############################################
+# TEST 2: Chenb Role Verification
+##############################################
+
+- runFlow:
+    env:
+     BASE_URL: https://llm.itestu.cn
+      CHENB_USER: chenb
+      CHENB_PASS: "Chenb123#"
+    commands:
+     # Navigate to login (should already be there after logout)
+      - extendedWaitUntil:
+   visible: "Login|登录"
+        timeout: 5000
+      
+      # Login with chenb credentials
+      - tapOn:
+   text: "Username|用户名"
+   index: 0
+      - inputText: "${CHENB_USER}"
+      
+      - tapOn:
+     text: "Password|密码"
+   index: 0
+      - inputText: "${CHENB_PASS}"
+    
+      - tapOn: "Login|登录"
+      - extendedWaitUntil:
+   visible: "Tenants|租户"
+   timeout: 15000
+      
+      # Navigate to Tenants section
+      - tapOn: "Tenants|租户"
+   - extendedWaitUntil:
+         visible:
+text: ".*"
+     below: "Tenants|租户"
+   timeout: 5000
+      
+      # Select first tenant
+     - tapOn:
+  index: 0
+   below: "Tenants|租户"
+     - extendedWaitUntil:
+    visible: "Details|详情"
+   timeout: 5000
+
+     # Click on "Organizations & Users Quota" tab
+      - tapOn:
+         text: "Organizations.*Quota|组织.*用户.*配额"
+   tolerance: 100
+      - extendedWaitUntil:
+    visible: "Balance|余额"
+   timeout: 5000
+
+     # Verify chenb can see quota information
+      - assertVisible:
+    text: "Balance|余额"
+      - assertVisible:
+    text: "Limit|限额"
+      
+      # Take screenshot of chenb view
+      - takeScreenshot: maestro/reports/chenb-three-tier-quota-view.png
+      
+      # Test navigation to org users page
+     - tapOn:
+    text: ".*"
+   containsChild:
+     text: "Organization|组织"
+       index: 0
+      - extendedWaitUntil:
+   visible: "Users|用户"
+   timeout: 5000
+      
+      # Verify organization users page
+     - assertVisible:
+   text: "Organization.*Users|组织.*用户"
+     - assertVisible:
+   text: "Balance|余额"
+     
+      # Take screenshot of org users page
+     - takeScreenshot: maestro/reports/org-users-quota-view.png
+
+##############################################
+# VERIFICATION SUMMARY
+##############################################
+
+- assertTrue: ${output.adminLoginSuccessful == true}
+- assertTrue: ${output.adminQuotaTabVisible == true}
+- assertTrue: ${output.chenbLoginSuccessful == true}
+- assertTrue: ${output.chenbQuotaTabVisible == true}
+- assertTrue: ${output.navigationWorking ==true}

@@ -3,17 +3,23 @@
 // فضاء الأسماء: page / desc / settings / table / editModal / status / feedback.
 // المصطلحات التقنية تبقى كما هي: canonical_name، credits_per_1m_in/out/cache_in/cache_out، cents_per_credit، global_discount، CNY/USD.
 export default {
-  page: {    refresh: 'تحديث',
+  page: {
+    title: 'تسعير النموذج القياسي',
+    refresh: 'تحديث',
     refreshLoading: 'جاري التحميل…',
   },
   // ★ D23（2026-11-19 审计轮）：上游 797b42067 引入 globalModelFilter 时
   //   只在 en-US / zh-CN 落了值，其余 6 个语种缺失 ⇒ key-parity 门报
   //   「hard gate violations」。此处按 en-US / zh-CN 的语义补齐。
   globalModelFilter: {
-    label: 'البحث في النماذج القياسية',    placeholder: 'اختيار النماذج (يدعم التحديد المتعدد)…',
+    title: 'مرشح النموذج العام',
+    label: 'البحث في النماذج القياسية',
+    placeholder: 'اختيار النماذج (يدعم التحديد المتعدد)…',
   },
   desc: 'تسعير جانب المستأجر (رصيد/1M رمز). يتم تطبيق المعيار العام × معامل الخصم على الأبعاد <strong>غير المُسعّرة يدويًا</strong>؛ الحقول التي تم تحديد «يدوي» عليها لا تتأثر بالتغييرات العامة.',
-  settings: {    inputToken: 'إدخال الرموز',
+  settings: {
+    title: 'إعدادات التسعير',
+    inputToken: 'إدخال الرموز',
     outputToken: 'إخراج الرموز',
     cacheReadToken: 'قراءة ذاكرة التخزين المؤقت للرموز',
     cacheWriteToken: 'كتابة ذاكرة التخزين المؤقت للرموز',
@@ -36,9 +42,13 @@ export default {
     modeLabel: 'وضع التسعير',
     selectedModels: 'النماذج المحددة',
   },
-  table: {    colStatus: 'الحالة',
+  table: {
+    colModel: 'النموذج',
+    colStatus: 'الحالة',
     edit: 'تسعير',
-    reset: 'استعادة',    statusDefault: 'عام',
+    reset: 'استعادة',
+    empty: 'لا توجد بيانات',
+    statusDefault: 'عام',
     statusFullCustom: 'يدوي بالكامل',
     statusPartialCustom: '{n}/4 يدوي',
     manualTagTitle: 'تسعير يدوي',
@@ -63,10 +73,12 @@ export default {
     hasMultimodal: 'Has manual multimodal pricing',
   },
   editModal: {
- copyPrice: 'نسخ الأسعار',
- paste: 'لصق',
- expand: 'توسيع',
- collapse: 'طي',    hint: 'حدد «يدوي» واملأ الرصيد؛ تستمر الأبعاد غير المحددة في اتباع المعيار العام × الخصم.',
+    title: 'تحرير التسعير - {name}',
+    copyPrice: 'نسخ الأسعار',
+    paste: 'لصق',
+    expand: 'توسيع',
+    collapse: 'طي',
+    hint: 'حدد «يدوي» واملأ الرصيد؛ تستمر الأبعاد غير المحددة في اتباع المعيار العام × الخصم.',
     fieldSuffix: ': تسعير يدوي',
     resetBase: 'استعادة المعيار',
     globalApprox: 'العام ≈ {value}',
@@ -82,7 +94,7 @@ export default {
 
 
 
-  },
+ },
   field: {
 
     image: 'Vision',
@@ -94,7 +106,13 @@ export default {
 
   market: {    syncAsOf: "حتى {date} · {rows} صفاً",    searchPlaceholder: "ابحث عن اسم النموذج…",    empty: "بيانات السوق فارغة - شغّل scripts/market-price-sync.py على 211 أو انتظر الجمع اليومي",    colMarketMin: "أدنى سوق دخول/خروج (CNY/1M)",    colVendor: "مرساة الشركة المصنعة دخول/خروج (CNY/1M)",    colPlatforms: "المنصات",  },
 
-  history: {    changesTitle: "تغييرات الأسعار",    openChanges: "تغييرات الأسعار",    current: "الحالي",
+  history: {
+    open: 'فتح',
+    title: 'السجل',
+    empty: 'لا يوجد سجل',
+    changesTitle: "تغييرات الأسعار",
+    openChanges: "تغييرات الأسعار",
+    current: "الحالي",
     until: "حتى {time}",
     mode: "نمط الفوترة",
     source: "المصدر",

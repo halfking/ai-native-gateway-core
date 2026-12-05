@@ -130,7 +130,9 @@ export default {
           resolveSelected: 'Resolver selección',
           resolveFiltered: 'Resolver todos los pendientes',
       },
-      table: {          trigger: 'Tipo',
+      table: {
+          day: 'Día',
+          trigger: 'Tipo',
           param: 'Parámetro / sugerencia',
           status: 'Estado',
           occurrences: 'Veces',

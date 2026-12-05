@@ -130,7 +130,9 @@ export default {
           resolveSelected: '解決已選',
           resolveFiltered: '一鍵解決全部未解決',
       },
-      table: {          trigger: '類型',
+      table: {
+          day: '天',
+          trigger: '類型',
           param: '參數 / 建議',
           status: '狀態碼',
           occurrences: '次數',

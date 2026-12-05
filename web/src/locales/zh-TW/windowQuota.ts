@@ -1,4 +1,9 @@
 export default {
+  orgUsersSubtitle: 'Organization users window quota',
+  balance: 'Balance',
+  limit: 'Limit',
+  utilization: 'Utilization',
+
   title: '視窗配額管理',
   
   button: {
@@ -72,10 +77,10 @@ export default {
   },
   
   error: {
-    notTokenPlanMode: '當前租戶未啟用 token_plan 計費模式，無法使用視窗配額功能',
+    notTokenPlanMode: "當前租戶未啟用 token_plan 計費模式，無法使用視窗配額功能",
     saveFailed: '保存失敗',
-    invalidLimit: '配額上限必須大於等於0',
-    invalidPolicy: '請選擇有效的超額策略',
+    invalidLimit: "配額上限必須大於等於0",
+    invalidPolicy: "請選擇有效的超額策略",
   },
   
   note: {

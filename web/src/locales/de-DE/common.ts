@@ -251,6 +251,10 @@ export default {
   time: 'Zeit',
   warning: 'Warnung',
   yes: 'Ja',
+  unlimited: 'Unbegrenzt',
+  users: 'Benutzer',
+  username: 'Benutzername',
+  quota: 'Kontingent',
   view: 'Anzeigen',
   // These are user-facing names; the underlying L1 keys (chat/reasoning/...) are stable.
   l1TaskType: {
@@ -558,6 +562,10 @@ export default {
       reparseAllDone: '{ok} von {total} neu eingelesen; {left} weiterhin unlesbar.',
       reparseAllFailed: 'Das gesammelte Neu-Einlesen wurde nicht abgeschlossen. Kurz warten und erneut versuchen.',
       detailNone: '(keine)'
+    }
+  },
+
+  dialog: {
+    confirmTitle: 'Bitte bestätigen',
   }
-  }
-  }
+}
