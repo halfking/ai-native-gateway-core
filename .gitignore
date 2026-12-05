@@ -307,6 +307,12 @@ local-pre-sync-backup-*.dump
 llm-gateway-go.v969.linux.amd64
 fix-selfcheck-keyhash
 gateway.new
+# ★ 2026-12-06 审计轮：★ cmd/gateway/gateway 是**本地构建产物** ★
+#   （scripts/verify-per-model-breaker.sh:75 会自己 `go build -o cmd/gateway/gateway` 重建）
+#   ⇒ 它曾被提交进仓（124,144,178 字节）⇒ 每次 clone/fetch 都要拖这 118MB
+#   ⇒ 且它是**编译快照**，★ 与源码会漂移、★ 里面的默认值不可审计。
+cmd/gateway/gateway
+cmd/gateway/gateway.exe
 .worktrees/
 migrate-ursm-v2
 scripts/sync-to-252.sh
