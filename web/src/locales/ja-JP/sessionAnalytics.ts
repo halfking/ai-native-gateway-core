@@ -119,10 +119,15 @@ export default {
     apply: 'フィルタを適用'
   },
   sort: {
-    sessions: 'セッション数',    cost: 'コスト',
+    sessions: 'セッション数',
+    tokens: 'tokens',
+    cost: 'コスト',
+    cacheRate: 'キャッシュヒット率',
+    successRate: '成功率',
     lastActive: '最終利用日時',
     users: '利用人数',
-    requests: 'リクエスト数',    lastUsed: '最終利用日'
+    requests: 'リクエスト数',
+    lastUsed: '最終利用日'
   },
   order: {
     asc: '昇順',

@@ -557,6 +557,11 @@ export default {
       reparseAllDone: '{total} 件中 {ok} 件を再解析しました。{left} 件は引き続き読み取れません。',
       reparseAllFailed: '一括再解析が完了しませんでした。しばらく待ってから再試行してください。',
       detailNone: '（なし）'
-  }
+
+  },
+
+  dialog: {
+    confirmTitle: 'Please confirm',
+  },
   }
   }

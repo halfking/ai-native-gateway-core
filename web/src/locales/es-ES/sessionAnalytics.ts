@@ -100,17 +100,23 @@ export default {
     provider: 'Proveedor',
     sessions: 'Sesiones',
     projects: 'Proyectos',
-    tasks: 'Tareas',    cost: 'Coste',
+    tasks: 'Tareas',
+    tokens: 'tokens',
+    cost: 'Coste',
     requests: 'Solicitudes',
     modelsCount: "Modelos",
-    users: 'Número de personas',    cacheRate: 'Tasa de aciertos de caché',    lastActive: 'Última actividad',
+    users: 'Número de personas',
+    cacheRate: 'Tasa de aciertos de caché',
+    avgDuration: 'Duración promedio',
+    successRate: 'Tasa de éxito',
+    lastActive: 'Última actividad',
     latestTask: 'Última tarea',
     lastUsed: 'Último uso',
     keyAlias: 'Alias de clave',
     keyID: 'ID de clave',
     projectCount: 'Proyectos',
     topProject: 'Proyecto principal',
-    avgResponseTime: 'Tiempo de respuesta promedio'
+   avgResponseTime: 'Tiempo de respuesta promedio'
   },
   filter: {
     project: 'Filtrar por proyecto',
@@ -119,10 +125,15 @@ export default {
     apply: 'Aplicar filtros'
   },
   sort: {
-    sessions: 'Sesiones',    cost: 'Coste',
+    sessions: 'Sesiones',
+    tokens: 'tokens',
+    cost: 'Coste',
+    cacheRate: 'Tasa de caché',
+    successRate: 'Tasa de éxito',
     lastActive: 'Última actividad',
     users: 'Número de personas',
-    requests: 'Solicitudes',    lastUsed: 'Último uso'
+    requests: 'Solicitudes',
+    lastUsed: 'Último uso'
   },
   order: {
     asc: 'Ascendente',

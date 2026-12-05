@@ -242,3 +242,110 @@ export function formatOveragePolicy(
   }
   return t(keyMap[policy])
 }
+
+// ============================================================================
+// 三级配额 API（租户、组织、用户）
+// ============================================================================
+
+/**
+ * 组织级别配额信息
+ */
+export interface OrgQuotaInfo {
+  org_id: number
+  org_name: string
+  balance_credits: number
+  limit_credits?: number
+  utilization?: number
+}
+
+/**
+ * 用户级别配额信息
+ */
+export interface UserQuotaInfo {
+  user_id: number
+  username: string
+  balance_credits: number
+  limit_credits?: number
+  utilization?: number
+}
+
+/**
+ * 三级配额聚合视图
+ */
+export interface ThreeTierQuotaSummary {
+  tenant_id: string
+  tenant_balance: number
+  tenant_limit?: number
+  organizations: OrgQuotaInfo[]
+  users: UserQuotaInfo[]
+  timestamp: string
+}
+
+/**
+ * 获取租户的所有组织配额信息
+ * 
+ * @param tenantId 租户 ID
+ * @returns 组织配额列表
+ */
+export async function getOrgQuotas(tenantId: string): Promise<OrgQuotaInfo[]> {
+  return req<OrgQuotaInfo[]>(
+    'GET',
+    `/api/admin/billing/orgs/${tenantId}/quotas`
+  )
+}
+
+/**
+ * 获取指定组织的所有用户配额信息
+ * 
+ * @param orgId 组织 ID
+ * @returns 用户配额列表
+ */
+export async function getUserQuotasByOrg(orgId: number): Promise<UserQuotaInfo[]> {
+  return req<UserQuotaInfo[]>(
+    'GET',
+    `/api/admin/billing/orgs/${orgId}/users/quotas`
+  )
+}
+
+/**
+ * 获取租户的三级配额聚合视图
+ * 
+ * @param tenantId 租户 ID
+ * @returns 三级配额聚合信息
+ */
+export async function getThreeTierQuotaSummary(
+  tenantId: string
+): Promise<ThreeTierQuotaSummary> {
+  return req<ThreeTierQuotaSummary>(
+    'GET',
+    `/api/admin/billing/quotas/${tenantId}?tier=all`
+  )
+}
+
+/**
+ * 获取剩余配额（考虑三级优先级：租户 > 组织 > 用户）
+ * 
+ * @param tenantBalance 租户剩余配额
+ * @param orgBalance 组织剩余配额
+ * @param userBalance 用户剩余配额
+ * @returns 实际可用配额（三级中的最小值）
+ */
+export function getRemainingQuota(
+  tenantBalance: number,
+  orgBalance: number,
+  userBalance: number
+): number {
+  // 返回三级中的最小值（瓶颈原则）
+  return Math.min(tenantBalance, orgBalance, userBalance)
+}
+
+/**
+ * 判断是否超过任何级别限额
+ */
+export function isOverLimitAnyTier(
+  tenantBalance: number,
+  orgBalance: number,
+  userBalance: number
+): boolean {
+  return tenantBalance < 0 || orgBalance < 0 || userBalance < 0
+}

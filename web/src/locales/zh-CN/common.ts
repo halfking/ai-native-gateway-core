@@ -354,7 +354,9 @@ export default {
   severityCritical: '严重',
   impactSession: '会话',
   impactTenant: '租户',
-  impactGlobal: '全局'
+  impactGlobal: '全局',
+  unlimited: '无限制',
+  users: '用户',
   },
     unavailableTitle: 'PI 错误分析当前不可用。',
     unavailableReason: '后端未注册 /api/admin/pi-analysis/*（缺少数据库连接或 admin 鉴权材料）——这是后端的 fail-closed 行为，不是数据为空。',
@@ -563,6 +565,10 @@ export default {
       reparseAllDone: '已重新解析 {ok} / {total} 条，{left} 条仍读不出。',
       reparseAllFailed: '批量重新解析没有完成，请稍后重试。',
       detailNone: '（无）'
-  }
+  },
+
+  dialog: {
+    confirmTitle: '请确认',
+  },
   }
   }

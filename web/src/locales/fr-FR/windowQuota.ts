@@ -1,4 +1,9 @@
 export default {
+  orgUsersSubtitle: 'Organization users window quota',
+  balance: 'Balance',
+  limit: 'Limit',
+  utilization: 'Utilization',
+
   title: 'Gestion des quotas de fenêtre',
   
   button: {

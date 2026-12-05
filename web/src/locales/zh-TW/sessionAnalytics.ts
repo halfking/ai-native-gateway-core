@@ -120,10 +120,15 @@ export default {
     apply: '套用篩選'
   },
   sort: {
-    sessions: '會話數',    cost: '花費',
+    sessions: '會話數',
+    tokens: 'tokens',
+    cost: '花費',
+    cacheRate: '快取命中率',
+    successRate: '成功率',
     lastActive: '最後活躍時間',
     users: '使用人數',
-    requests: '請求數',    lastUsed: '最後使用'
+    requests: '請求數',
+    lastUsed: '最後使用'
   },
   order: {
     asc: '遞增',

@@ -100,10 +100,16 @@ export default {
     provider: 'Fournisseur',
     sessions: 'Total de sessions',
     projects: 'Projets',
-    tasks: 'Tâches',    cost: 'Dépense',
+    tasks: 'Tâches',
+    tokens: 'tokens',
+    cost: 'Dépense',
     requests: 'Requêtes',
     modelsCount: "Modèles",
-    users: 'Nombre de personnes',    cacheRate: 'Taux de succès du cache',    lastActive: 'Dernière activité',
+    users: 'Nombre de personnes',
+    cacheRate: 'Taux de succès du cache',
+    avgDuration: 'Durée moyenne',
+    successRate: 'Taux de réussite',
+    lastActive: 'Dernière activité',
     latestTask: 'Dernière tâche',
     lastUsed: 'Dernière utilisation',
     keyAlias: 'Alias de clé',
@@ -119,10 +125,15 @@ export default {
     apply: 'Appliquer les filtres'
   },
   sort: {
-    sessions: 'Nombre de sessions',    cost: 'Dépense',
+    sessions: 'Nombre de sessions',
+    tokens: 'tokens',
+    cost: 'Dépense',
+    cacheRate: 'Taux de cache',
+    successRate: 'Taux de réussite',
     lastActive: 'Dernière activité',
     users: 'Nombre de personnes',
-    requests: 'Requêtes',    lastUsed: 'Dernière utilisation'
+    requests: 'Requêtes',
+    lastUsed: 'Dernière utilisation'
   },
   order: {
     asc: 'Croissant',
