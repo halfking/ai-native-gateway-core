@@ -392,7 +392,7 @@ $ grep -cE '\.go:[0-9]' docs/archive/process/incidents-collection/2026-08-31-154
 | L5 | **acc `ACC_AUTO_APPROVE_ENABLED` 默认开** | 与 W004 fail-closed 语义冲突（配置层默认旁路） | ✅ **生产实际取值已实测（2026-12-06）＝开**。① 代码口径：`acc-go/internal/auth/autoapproval.go` 的 `DefaultAutoApprovalEnabled = true`，注释明写「生产必须显式设 `=0`」；未知值按 OFF 处理，且**启动时把生效态打进日志**。② 实测：`211` 上 `acc-go-211`（2026-11-27 启动，version 9015429f）与 `acc-go-geo-211`（2026-12-04 启动，version geo-trial-211-09379e7b、**自报 env=prod**）的启动日志都打了 `AUTO-APPROVAL IS ON … set ACC_AUTO_APPROVE_ENABLED=0 before production`，且 `env_var_value` 为空 ⇒ 未设置 ⇒ 取默认 ON；`252` 的 `acc-go-252`、`245` 的 `acc-green`/`acc-blue` 容器 env 里该变量**零条**。⇒ **生产审批闸门是开着的**，其中一个容器自报 env=prod ⇒ 与 W004 fail-closed 语义直接冲突 | **动作**：在生产部署里显式补 `ACC_AUTO_APPROVE_ENABLED=0`（代码已有开关，只需配置层补齐），并复跑启动日志确认该 WARN 消失 |
 | L6 | **crm-browser-agent 未纳入 git**（15 个 untracked、无 origin） | 归属未定 | ★ **2026-12-06 复核：未变**（该仓仍 **15 项未跟踪**、无 origin）⇒ 仍待 owner 定归属 |
 | L7 | **各仓脏工作区**（多属并行会话在途） | 并行会话未收尾 | ★ **2026-12-06 全域复核（46 仓实测）**：脏仓 **10 个**（台账原写 8，**计数已漂移**）：`ai-platform/memora` 1 ／ `application/crm-browser-agent` 15（= L6） ／ `client/RedClaw` 12 ／ `deploy/envs` 4 ／ `llm-gateway`（父仓）11 ／ `llm-gateway/llm-gateway-go` 3（并行会话在途） ／ `llm-gateway/llm-gateway-go-cursor` **17**（= L13，见该行保全） ／ `tools/cloudreve` 3 ／ `tools/myvpn` 2 ／ `tools/network-switch` 6 ⇒ **本轮不碰**，按会话收口逐项处置 |
-| L8 | **两处测试量具无牙**：doc-tools `test_scope_identity_pg.py` 26 skipped（fixture 在仓外）、brandmind 3 个 W048 PG 测试 `fixture required` | fixture manifest 不在版本库 | ⚠️ **2026-12-06 续轮三：两处分头处置——doc-tools 那一半已治本，brandmind 那一半仍开着**。① **doc-tools 半边已闭合**：根因是**没人生产 fixture**（分支自带 `replay-schema-003.py` 与 `run_checks.py` 都只**消费** manifest，**没有人生成它**）⇒ 已补 `scripts/gen_scope_fixture.py` 并落仓（doc-tools `bb4faa2`）：起一次性 PG 容器 → **集群级建非属主 app 角色** → 生成 RS256 密钥对 → 写 manifest → 在**临时 worktree** 里跑分支自带重放脚本 ⇒ **实测 26 skipped ⇒ 26 passed（2.07s）**、分支整条验证链 7 步全 exit 0、**故障注入后容器/worktree/临时目录零残留**（详见 §八之四）。② **brandmind 半边仍开着**：3 个 W048 PG 测试仍报 `fixture required`，本轮**未动 brandmind**（与 doc-tools 不同仓、且无同类分支自带重放脚本可接）⇒ **仍需按本行原建议处置**（补 fixture 生成器，或明确登记为「需私有 fixture 的隔离测试」并写清跳过原因） |
+| L8 | **两处测试量具无牙**：doc-tools `test_scope_identity_pg.py` 26 skipped（fixture 在仓外）、brandmind 3 个 W048 PG 测试 `fixture required` | fixture manifest 不在版本库 | ✅ **2026-12-06 续轮三：两处【全部】治本，L8 可闭合**。① **doc-tools 半边**（详见 §八之四）：根因是**没人生产 fixture**（分支自带 `replay-schema-003.py` 与 `run_checks.py` 都只**消费** manifest）⇒ 已补 `doc-tools/scripts/gen_scope_fixture.py` 并落仓（`bb4faa2`）⇒ **实测 26 skipped ⇒ 26 passed（2.07s）**、分支整条验证链 7 步全 exit 0、**故障注入后容器/worktree/临时目录零残留**。② **brandmind 半边**（详见 §八之五）：根因同构——`internal/w048` 三个测试（`TestW048WorkerMandatoryInputs` / `TestW048IsolatedPG` / `TestW048PlanReviewIsolatedPG`）以 `BRANDMIND_W048_FIXTURE_MANIFEST` 为输入，**没有就 `t.Fatal`（不是 skip）** ⇒ 仓内既无 manifest 生成器、也不放 manifest（口径：**mode-0600 私有件不进版本库**）⇒ 已补 `brandmind-go/scripts/gen_w048_fixture.sh` 并落仓（`de54aa2`）⇒ **三个测试全绿（ok 1.314s / EXIT=0）**、失败路径 **EXIT=1 且零残留**。★ **两半的治本形态一致**：都只补【生产 fixture】这一环，**都不把私有 manifest/密钥入库**，都不连生产、不改被测代码 | ✅ **无后续动作**（两半均已闭合）｜★ 若后续有人再看到这三个测试红：先看是不是**没跑生成器**（`BRANDMIND_W048_FIXTURE_MANIFEST` 未设 ⇒ 测试按设计 `t.Fatal`），而不是"测试坏了" |
 | L9 | **brandmind / crm 的保全分支待合入 main** | 两批成果已推独立分支，需与主线协调合入 | `audit/2026-12-05-geo-collaboration-wip`（5d2759c）、`audit/2026-12-05-crm-governance-wip`（e3ea298）｜★ **2026-12-06 复核**：两条分支**都仍存在且都未并入 origin/main**（brandmind 在 `application/brandmind-go`、crm 在 `application/crm-go`，各自 codeup+origin 双远端都在）⇒ 成果未丢，**但仍待与主线协调合入** |
 | L10 | **dockertest PG 容器泄漏** | crm-go 的 `internal/testutil/pg.go` 无 `TestMain` 回收 ⇒ 每跑一次 `go test` 漏 1 个 postgres 容器 + 匿名卷。并行会话的未提交改动（`pg.go` 加锁 + `pg_testmain_test.go` 的 TestMain）已定位根因并正在修 | 本轮实测残留：**18 个 postgres:15-alpine 容器在跑 / 3.19GB 卷**（并行会话记录的峰值为 175 容器 / 13.6GB）。✅ **2026-12-06 续轮二复验：修复已进仓且生效**。① 仓内已有 `internal/testutil/pg_testmain_test.go` 等 **6 处** `TestMain`（含 `internal/csagent/session/pg_testmain_test.go`）⇒ 回收机制在仓；② **实跑复验**：本轮跑完 crm-go 的 `internal/csagent/session` 包测试后，**本机无新增 postgres 容器残留**（唯一在跑的 `wizardly_merkle` 是 14 小时前的既有容器，非本轮产生）⇒ **泄漏已收口**；③ **残留改集中在 211 的 docker 堆积**：`docker system df` 实测 975 镜像（144.2GB，**可回收 119.5GB**）／308 容器（70 active，1.897GB）／267 卷（140 active，16.71GB）／**构建缓存 923 项 196.1GB（可回收 177.6GB）**；211 磁盘 315G/1.4T（**23%**）⇒ **当前无磁盘压力** ⇒ **登记不代删**（清理属破坏性动作，需 owner 授权） |
 | L11 | **crm-go `internal/csagent/session` 包测试隔离缺陷** | 包级共享连接池被先关 ⇒ 多个用例报 `closed pool`；单跑某用例 PASS、全包跑必 FAIL。**在未含本轮改动的 main 上同样 FAIL** ⇒ 既有问题，非保全改动引入 | ✅ **2026-12-06 实跑复验已收口**：`go test ./internal/csagent/session/ -count=1` ⇒ **ok 2.639s / EXIT=0** ⇒ 「全包跑必 `closed pool`」**不复存在**（他车道的 TestMain 修复已进仓并生效）⇒ 本条**无需再动** |
@@ -631,6 +631,81 @@ $ grep -cE '\.go:[0-9]' docs/archive/process/incidents-collection/2026-08-31-154
 - **未**做任何**鉴权接线**、**未**建令牌、**未**置备 grant ⇒ **L4 仍缺那两条产品决策**
 - **未**碰 CRM 生产库 ⇒ **L2 仍开着**（只差生产容器的实际 `CRM_GO_DATABASE_URL`）
 - **未**执行生产写（022／023 的生产落地仍须 owner 显式授权）
+
+---
+
+## 八之五、同日续轮三续（2026-12-06 06:1x–06:4x）：L8 的 brandmind 半边治本——**三个 W048 PG 测试全绿**
+
+> 本节接着 §八之四，把 §七 L8 里**剩下那一半**（brandmind）也补上牙 ⇒ **L8 两半全部闭合**。
+
+### 8.5.1 根因：与 doc-tools 同构——**没人生产 fixture**
+
+`internal/w048` 下三个测试：
+
+- `TestW048WorkerMandatoryInputs`（`brandmind-go/internal/w048/w048_pg_test.go:48`）
+- `TestW048IsolatedPG`（`brandmind-go/internal/w048/w048_pg_test.go:200`）
+- `TestW048PlanReviewIsolatedPG`（`brandmind-go/internal/w048/strategy_review_pg_test.go:22`）
+
+★ 它们都以 `BRANDMIND_W048_FIXTURE_MANIFEST` 为输入，**没设就 `t.Fatal`**（★ **不是 skip** ★）
+⇒ 仓内**既没有 manifest 的生成器、也不放 manifest**（口径：**mode-0600 私有件不进版本库**）
+⇒ ⇒ **跑一次红一次** ⇒ **量具无牙**（红不是证据，绿也不是）。
+
+★ **仓内已有两个 `fixture_reset.py`**（`docs/evidence/w048-brandmind-20261011/` 与
+`docs/evidence/w048-plan-review-auth-20261012/`）⇒ ★ **但它们是【重放器】**：
+要求 manifest **已存在**，负责 DROP/CREATE 库并重放官方 SQL 链
+⇒ ⇒ **缺的正是「生产 manifest」这一环**（与 doc-tools 的 `replay-schema-003.py` 同款缺口）。
+
+### 8.5.2 治本产出（已落 `brandmind-go` 仓并推送，`de54aa2`）
+
+`brandmind-go/scripts/gen_w048_fixture.sh`：起一次性 PG 容器 → 建三个登录角色 + 两个
+NOLOGIN 权限组 → 重放官方 `deploy/sql` 链 → 写 manifest + 合成 RS256 密钥 →
+可选跑那三个测试 → 收尾清容器。
+
+| 步骤 | 做什么 | 为什么 |
+|---|---|---|
+| 1 | 一次性 `postgres:17-alpine` 容器（随机端口、随机口令、库名 `brandmind_w048_<随机>`） | 不碰任何真实库；★ **库名前缀是测试自己的硬要求**（`strings.HasPrefix(f.Database,"brandmind_w048")`） |
+| 2 | 两个 NOLOGIN 权限组 + 三个 LOGIN（admin / app / worker） | ★ **03 迁移硬要求权限组先存在**（否则报 `operator must provision distinct NOLOGIN W048 app and worker roles`） |
+| 3 | 重放 `00→01→02→03→04→05→06` | 顺序与 `deploy/deploy-w048-to-211.sh` 一致；★ **全部 rc=0** |
+| 4 | manifest（0600）+ `openssl` 合成 RS256 密钥 | 测试要 RSA 私钥与公钥；口令只进文件、**不回显** |
+| 5 | 跑三个测试 → 收尾 | ★ **异常路径也收尾**（`trap cleanup EXIT`） |
+
+### 8.5.3 实跑读数（2026-12-06，本机一次性环境）
+
+| 步骤 | 结果 | 说明 |
+|---|---|---|
+| 官方 SQL 链（00→06） | **全 rc=0** | 七个文件逐个 psql `ON_ERROR_STOP=1` |
+| `go test ./internal/w048/ -run '三个测试'` | **ok 1.314s / EXIT=0** | ★ **三个测试全绿** |
+| 故障注入（重放一个不存在的 SQL） | **EXIT=1** | ★ **容器 0 个残留**（`docker ps -a --filter name=brandmind-w048-fixture` 为空）／**临时目录已清** |
+
+### 8.5.4 ★ 本轮实测出来的**三个坑**（都写进脚本注释，别再踩 ★）
+
+1. ★ **admin 登录必须带 `BYPASSRLS`** ★
+   ⇒ 原因：`brands` / `content_jobs` / `strategy_plans` / `brandmind_plan_review_events`
+   四张表都是 **`FORCE ROW LEVEL SECURITY`** ⇒ ★ **连表属主也不豁免** ⇒
+   admin 读不到 `content_jobs` 的行 ⇒ 测试报 `no rows in result set`（★ 实测复现过 ★）。
+   ⇒ ★ **app / worker 两个运行角色必须保持 `NOSUPERUSER` + `NOBYPASSRLS`**（测试与
+   `VerifyDatabase` 都会自己断言这一点）。
+2. ★ **`docker exec` 少了 `-i` ⇒ psql 收到空 stdin ⇒ 一条语句都没跑，而退出码仍是 0** ★
+   ⇒ **静默失效**（症状是下游 03 迁移报"没 provision 权限组"）⇒
+   已补一条**「建完必须验 6 个角色都在」的守卫**（★ 空集 ⇒ rc≠0 ★）。
+3. ★ **`GRANT ALL ON ALL TABLES` 只覆盖执行那一刻已存在的表** ★
+   ⇒ W048 那三张表是**重放时才建的** ⇒ 先授权会漏掉它们 ⇒
+   实测症状：`permission denied for table brandmind_w048_principals` ⇒
+   ⇒ **对象级授权必须在重放之后补**。
+
+### 8.5.5 两半合起来看（同构结论）
+
+| | doc-tools 半边 | brandmind 半边 |
+|---|---|---|
+| 量具形态 | `skipif(not FIXTURE)` ⇒ **26 skipped** | `t.Fatal`（非 skip）⇒ **跑一次红一次** |
+| 根因 | **没人生产 fixture**（分支自带脚本只消费） | **没人生产 fixture**（仓内 reset 脚本只消费） |
+| 治本 | `scripts/gen_scope_fixture.py`（`bb4faa2`） | `scripts/gen_w048_fixture.sh`（`de54aa2`） |
+| 结果 | **26 skipped ⇒ 26 passed** | **三个测试全绿（EXIT=0）** |
+| 私有件 | manifest + 密钥（0600，不入库） | manifest + 密钥（0600，不入库） |
+| 失败路径 | 容器/worktree/临时目录**零残留** | 容器/临时目录**零残留** |
+
+★ **同一条可复用的结论**：★ **「红/跳过」往往不是测试坏了，而是【输入没人生产】** ★
+⇒ 治本动作**不是改测试**（改测试会把"无牙"洗成"绿"），而是**补上生产输入的那一环**。
 
 ---
 
