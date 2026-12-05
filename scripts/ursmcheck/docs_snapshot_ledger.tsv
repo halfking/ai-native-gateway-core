@@ -1311,7 +1311,7 @@ docs/audit/playbook/runs/R98-2026-10-03/agent-wpa-r37-fixes-recheck.md	9c2bc1f16
 docs/audit/playbook/runs/R98-2026-10-03/agent-wpb-traversal-fixes.md	9c2bc1f16597cbcb6baf65f945d6f4067d2d0ab5	2026-10-03	11	0	
 docs/audit/usage_ledger缺列决策简报.md	79a554366760f9536161b06b46fa82f59f360da9	2026-10-03	2	0	
 docs/audit/verify/R66-entry2-ollama-parser-incremental.md	985d23ae911e2d4aa73382abdffddd966fd24094	2026-09-25	12	0	
-docs/audit/weekly-audit-goals-2026-12-05.md	5de70ae25b07dd87e6e8176119215d7a72df5046	2026-12-05	6	0	
+docs/audit/weekly-audit-goals-2026-12-05.md	1dd5354a8ead94299d3e38000972d38bd2d59a84	2026-12-05	6	0	
 docs/audit/列表控件普查.md	f9fb532193612febdee05f7766dd8d7240dd1a08	2026-10-03	1	0	
 docs/audit/第七轮-T2量具自证与三处定性.md	0b7873c07d454d4280743f81c3fb6ce09c857960	2026-10-04	1	0	
 docs/audit/第三轮-动态详情页与名称排序.md	8587e167567e7cd954a6c95a661464f1c2bfdec9	2026-10-03	1	0	
@@ -1486,6 +1486,8 @@ docs/implementation/request-detail-performance-audit-20260828.md	2a29eebf854dd9c
 docs/implementation/request-detail-sticky-routing-deferred-20260829.md	f01cc6f2f5ac92448ba5b886e02b64151fb83b6d	2026-09-07	1	0	
 docs/incident-reports/2026-09-16-apiclaude-apigpt-suyun-recovery-failure.md	94e2f6d8c8a730cd8dd9f4a71317ed5e72d8b83f	2026-09-16	3	0	
 docs/incident-reports/2026-09-16-deployment-verification-715.md	94e2f6d8c8a730cd8dd9f4a71317ed5e72d8b83f	2026-09-16	1	0	
+docs/installer-audit-completion-report.md	e9133bbf3d97661eb3ffa895a37eccc0b4bd7d39	2026-12-05	1	0	
+docs/installer-audit-report.md	e9133bbf3d97661eb3ffa895a37eccc0b4bd7d39	2026-12-05	2	0	
 docs/mcp-gateway/03-legacy-merge-map.md	bde2baa598e44f1391c4a15a9eb0e6f88b962ce3	2026-11-09	20	0	
 docs/mcp-gateway/05-verification-report.md	74dd23dd0d91f83c503fe94fde474af8cae05b50	2026-11-28	6	0	
 docs/monitoring/claude-fable-5-2-enable-active-probe-guide.md	bae422d4285c26a91631effce43c626a05e96b4e	2026-11-12	8	0	
