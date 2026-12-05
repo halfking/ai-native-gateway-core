@@ -1390,3 +1390,94 @@ guards-candidate-cache-sync: ## ш╖ихоЮф╛ЛхАЩщАЙч╝УхнШхРМцнехоИхНля╝И1 ф╕кхПШх╝В 
 .PHONY: daily-regression
 daily-regression: ## цпПцЧехЫЮх╜Тя╝ИIR х╜▒хУНщЭвхеЧф╗╢уАРцЬ║хЩиц┤╛чФЯуАС+ IR хПШх╝ВщЧи ├Ч4 + ш╜╜ф╜УцОеч║┐щЧия╝ЙтАФтАФ ф╛Ы CI хоЪцЧ╢шзжхПСф╕ОцЬмхЬ░цпПцЧеш╖С
 	@bash scripts/audit/daily_regression.sh
+
+# йейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейе
+# ╖в░ц┴ў│╠╫╘╢п╗пги2026-12-05 ╨┬╘Ўгй
+# йейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейе
+#
+# ═ъ╒√╖в░ц┴ў│╠г║┐к╖в б· ╣╣╜и б· ╖в▓╝ б· ╧┬╘╪ б· ░▓╫░ б· ╔¤╝╢
+#
+# ╙├╖иг║
+#   make build-installer          # ╜Ў▒р╥ы░▓╫░╞ўги╢р╞╜╠игй
+#   make build-release            # ═ъ╒√╣╣╜иги╫╘╢п╡▌╘Ў░ц▒╛гй
+#   make release-publish          # ╖в▓╝╡╜ ai-native-maintain
+#   make release-all              # ═ъ╒√╖в░ц┴ў│╠ги╣╣╜и+╖в▓╝гй
+#
+# ╗╖╛│▒ф┴┐г║
+#   RELEASE_TOKEN    - ai-native-maintain ╚╧╓д tokenги╖в▓╝╩▒╨ш╥кгй
+#   MAINTAIN_URL     - ai-native-maintain URLги─м╚╧: https://maintain.kxpms.cnгй
+#
+# ╩ф│Ўг║
+#   installer/dist/              - ░▓╫░╞ў╢■╜°╓╞ги╢р╞╜╠игй
+#   dist/release/                - ═ъ╒√╖в░ц░№
+#   dist/offline/                - Docker └ы╧▀░▓╫░░№
+#
+# йейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейейе
+
+.PHONY: build-installer
+build-installer: ## ▒р╥ы░▓╫░╞ўги╢р╞╜╠иг║Linux/macOS/Windows/╣·▓·╞╜╠игй
+	@echo "▒р╥ы░▓╫░╞ў..."
+	@bash scripts/build-installer.sh
+
+.PHONY: build-release
+build-release: ## ═ъ╒√╖в░ц╣╣╜иги╫╘╢п╡▌╘Ў░ц▒╛ + ▒р╥ы╓ў│╠╨Є + ▒р╥ы░▓╫░╞ў + Docker ╛╡╧ё + └ы╧▀░№гй
+	@echo "┐к╩╝═ъ╒√╖в░ц╣╣╜и..."
+	@bash scripts/build-release.sh
+
+.PHONY: build-release-skip-bump
+build-release-skip-bump: ## ═ъ╒√╖в░ц╣╣╜иги╠°╣¤░ц▒╛╡▌╘Ўгй
+	@echo "┐к╩╝═ъ╒√╖в░ц╣╣╜иги╠°╣¤░ц▒╛╡▌╘Ўгй..."
+	@bash scripts/build-release.sh --skip-version-bump
+
+.PHONY: release-publish
+release-publish: ## ╖в▓╝╡╜ ai-native-maintainги╨ш╥к RELEASE_TOKEN ╗╖╛│▒ф┴┐гй
+	@echo "╖в▓╝╡╜ ai-native-maintain..."
+	@if [ -z "\$\" ]; then \
+		echo "┤э╬є: ╬┤╔ш╓├ RELEASE_TOKEN ╗╖╛│▒ф┴┐"; \
+		echo "╙├╖и: export RELEASE_TOKEN=your-token-here"; \
+		exit 1; \
+	fi
+	@bash scripts/release-publish.sh
+
+.PHONY: release-all
+release-all: build-release release-publish ## ═ъ╒√╖в░ц┴ў│╠ги╣╣╜и + ╖в▓╝гй
+	@echo ""
+	@echo "? ╖в░ц┴ў│╠═ъ│╔"
+	@echo ""
+
+.PHONY: upgrade
+upgrade: ## ╔¤╝╢╡╜╫ю╨┬░ц▒╛ги┤╙ ai-native-maintain ╧┬╘╪▓в╫╘╢п╔¤╝╢гй
+	@echo "┐к╩╝╔¤╝╢┴ў│╠..."
+	@bash scripts/upgrade.sh
+
+.PHONY: upgrade-check
+upgrade-check: ## ╝ь▓щ╩╟╖ё╙╨╨┬░ц▒╛┐╔╙├ги▓╗╓┤╨╨╔¤╝╢гй
+	@bash scripts/upgrade.sh --check-only
+
+.PHONY: release-help
+release-help: ## ╧╘╩╛╖в░ц┴ў│╠░я╓·╨┼╧в
+	@echo ""
+	@echo "==================== LLM Gateway Go ╖в░ц┴ў│╠ ===================="
+	@echo ""
+	@echo "═ъ╒√╖в░ц┴ў│╠г║"
+	@echo "  1. ┐к╖в╒▀╠с╜╗┤·┬ы"
+	@echo "  2. ╘╦╨╨ make release-allги╫╘╢п╡▌╘Ў░ц▒╛бв╣╣╜ибв╖в▓╝гй"
+	@echo "  3. ai-native-maintain ╖╓╖в╡╜╢р╕Ў╛╡╧ё╘┤"
+	@echo "  4. ╙├╗з╧┬╘╪░▓╫░╞ў╗Є╘╦╨╨ make upgrade ╫╘╢п╔¤╝╢"
+	@echo ""
+	@echo "│г╙├├№┴юг║"
+	@echo "  make build-installer          - ╜Ў▒р╥ы░▓╫░╞ўги╢р╞╜╠игй"
+	@echo "  make build-release            - ═ъ╒√╣╣╜иги║м░ц▒╛╡▌╘Ўгй"
+	@echo "  make build-release-skip-bump  - ═ъ╒√╣╣╜иги▓╗╡▌╘Ў░ц▒╛гй"
+	@echo "  make release-publish          - ╖в▓╝╡╜ ai-native-maintain"
+	@echo "  make release-all              - ═ъ╒√╖в░ц┴ў│╠"
+	@echo "  make upgrade-check            - ╝ь▓щ╨┬░ц▒╛"
+	@echo "  make upgrade                  - ╫╘╢п╔¤╝╢"
+	@echo ""
+	@echo "╗╖╛│▒ф┴┐г║"
+	@echo "  RELEASE_TOKEN                 - ╖в░ц╚╧╓д token"
+	@echo "  MAINTAIN_URL                  - ai-native-maintain URL"
+	@echo ""
+	@echo "╧ъ╧╕╬─╡╡: RELEASE-WORKFLOW-DESIGN.md"
+	@echo "=================================================================="
+	@echo ""
