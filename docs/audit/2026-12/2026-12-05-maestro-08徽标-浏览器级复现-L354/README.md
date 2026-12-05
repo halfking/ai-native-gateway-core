@@ -68,6 +68,32 @@ L354 轮把两半产物**复制**到本目录（原件仍在 `maestro/reports/` 
 
 ---
 
+## 二bis、`修复后-重建镜像复验-173424/` —— 覆盖到**当前产品代码**的复验（L355 轮）
+
+来源：`maestro/reports/20261205-173424-mock-only/`
+（2026-12-05 17:34 的 mock 栈 Maestro 跑；`summary.txt` 逐字
+`08-admin-data-ops  rc=0  FAILED=0  WARNED=3`）
+
+**为什么要再跑一次**：上一节用的二进制是**现成镜像**（构建于 2026-12-05 14:03 CST）
+⇒ 它**不含** 14:07 落地的 L350 租户口径修复 ⇒ 「徽标渲染」这个结论只覆盖到 14:03 的产品代码。
+L355 轮修掉了「构建卡死」（构建上下文 10GB ⇒ 491MB）⇒ 镜像重建路径恢复可用 ⇒
+**新镜像建于 2026-12-05T09:32:26Z ＝ 17:32 CST** ⇒ **含 14:07 起的全部产品代码** ⇒ 在它上面复跑：
+
+| 文件 | 内容 |
+| --- | --- |
+| `summary.txt` | 该次跑的汇总（rc=0） |
+| `08-admin-data-ops.log` | 完整 flow 日志（**徽标那一步仍是 COMPLETED**） |
+| `step-101-assertCondition-daily-terminal-source.png` | 当次 WARNED 那步的截图（对帐页**正常渲染**、无 SSE 污染） |
+
+> Assert that id: usage-enhanced-projection-source is visible... COMPLETED
+
+⇒ **徽标在含当前产品代码的二进制上仍渲染** ⇒ L354 轮登记的覆盖范围缺口闭合。
+
+★ **同帧说明**：该次跑里 step-097／step-098／step-101 三张截图**逐字相同**
+（md5 `cd30993ec7ea56d9edbd3c25e269d9f1`）⇒ 只保留 step-101 一张。
+
+---
+
 ## 三、复现方式（可重跑）
 
 ```bash
