@@ -2641,7 +2641,7 @@ func (h *LiveStreamSSEHub) HandleLiveStream(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "live stream unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	// ★ 2026-12-05（L348 轮）：注销必须**确定**发生。
+	// ★ 2026-12-05（L349 轮）：注销必须**确定**发生。
 	//   ★ 原实现把 `case <-r.Context().Done():` 也当成「注销完成」——但 handler
 	//     正是 `<-r.Context().Done()` 之后才走到这里 ⇒ **ctx 一定已 done** ⇒
 	//     该分支与 `h.unregister <- client`（缓冲 16，通常立即就绪）**同时就绪**
@@ -2658,7 +2658,7 @@ func (h *LiveStreamSSEHub) HandleLiveStream(w http.ResponseWriter, r *http.Reque
 		case <-time.After(2 * time.Second):
 		}
 	}()
-	// ★ 2026-12-05（L348 轮·08 徽标 SSE 污染根因）：**handler 退出前必须关闭客户端**。
+	// ★ 2026-12-05（L349 轮·08 徽标 SSE 污染根因）：**handler 退出前必须关闭客户端**。
 	//   ★ 机制：net/http 在 finishRequest() 里把该连接用的 *bufio.Writer **还回全局池**
 	//     （putBufioWriter → bufioWriter2kPool），而 (*response).write **只检查
 	//     conn.hijacked()、不检查 handlerDone** ⇒ handler 一返回，hub 后台扇出的
