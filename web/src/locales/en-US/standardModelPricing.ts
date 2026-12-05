@@ -4,11 +4,11 @@
 // 2026-11-19: Added globalModelFilter (global multi-model filter).
 export default {
   page: {    refresh: 'Refresh',
-    refreshLoading: 'Loading…',
+    refreshLoading: 'Loading…'
   },
   desc: '<strong>One row per canonical model</strong>. Users only need to know how much a model costs, not which vendor backs it. The global base × discount applies to <strong>non-manual</strong> dimensions; manual fields are unaffected. Multimodal models (vision / audio / video) are billed per their dedicated token rate.',
   globalModelFilter: {
-    label: 'Search standard models',    placeholder: 'Select models (multi-select supported)…',
+    label: 'Search standard models',    placeholder: 'Select models (multi-select supported)…'
   },
   settings: {    inputToken: 'Input tokens',
     outputToken: 'Output tokens',
@@ -20,7 +20,7 @@ export default {
     currencyDisplay: 'Display currency',
     save: 'Save global settings',
     saving: 'Saving…',
-    effective: 'Effective ≈ {value} (incl. discount)',
+    effective: 'Effective ≈ {value} (incl. discount)'
   },
   filter: {
     summary: 'Manual {custom}: Global {defaults} / {total}',
@@ -31,7 +31,7 @@ export default {
     vendorLabel: 'Vendor',
     modeLabel: 'Pricing mode',
     platformLabel: 'Platform',
-    selectedModels: 'Selected models',
+    selectedModels: 'Selected models'
   },
   table: {    colModality: 'Modality',
     colStatus: 'Status',
@@ -48,7 +48,7 @@ export default {
     modalityMultimodal: 'Multimodal',
     modalityEmbedding: 'Embedding',
     modalityOther: 'Other',
-    hasMultimodal: 'Has manual multimodal pricing',
+    hasMultimodal: 'Has manual multimodal pricing'
   },
   editModal: {
  copyPrice: 'Copy prices',
@@ -64,12 +64,12 @@ export default {
     cancel: 'Cancel',
     resetConfirm: 'Reset all dimensions of {name} to global base?',
     sectionText: 'Text-token dimensions',
-    sectionMultimodal: 'Multimodal-token dimensions (vision / audio / video)',
+    sectionMultimodal: 'Multimodal-token dimensions (vision / audio / video)'
   },
   field: {
     image: 'Vision',
     audio: 'Audio',
-    video: 'Video',
+    video: 'Video'
   },
   batch: {
     selected: '{n} selected',
@@ -82,10 +82,10 @@ export default {
     msgPasted: 'Updated {n} models',
     msgReset: 'Reset {n} models',
     msgFilled: 'Filled {n} models',
-    msgFailed: 'The bulk operation could not be completed. Please retry.',
+    msgFailed: 'The bulk operation could not be completed. Please retry.'
   },
 
-  market: {    syncAsOf: "As of {date} · {rows} rows landed",    searchPlaceholder: "Search model name…",    empty: "Market data is empty - run scripts/market-price-sync.py on 211 or wait for the daily crawl",    colMarketMin: "Market min in/out (CNY/1M)",    colVendor: "Vendor anchor in/out (CNY/1M)",    colPlatforms: "Platforms",  },
+  market: {    },
 
   history: {    changesTitle: "Pricing changes",    openChanges: "Pricing changes",    current: "current",
     until: "until {time}",
@@ -93,7 +93,7 @@ export default {
     source: "Source",
     modePayAsYouGo: "Pay-as-you-go",
     modeTokenPlan: "Token plan",
-    modeBooster: "Booster pack",
+    modeBooster: "Booster pack"
   },
 
   // 扁平键（供 Vue 组件直接使用）
@@ -109,5 +109,5 @@ export default {
   input: 'Input',
   output: 'Output',
   cacheRead: 'Cache read',
-  cacheWrite: 'Cache write',
-}
+  cacheWrite: 'Cache write'
+  }

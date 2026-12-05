@@ -5,10 +5,10 @@ export default {
   nav: {    userRanking: 'Personenrangliste',
     userDetail: 'Personendetails',
     agentRanking: 'Agentenrangliste',
-    modelRanking: 'Modellrangliste',
+    modelRanking: 'Modellrangliste'
   },
   hint: {
-    modelTrend: 'Verlauf dieses Modells (Anfragen/Token/Kosten) für denselben Zeitraum in den Nutzungstrends ansehen',
+    modelTrend: 'Verlauf dieses Modells (Anfragen/Token/Kosten) für denselben Zeitraum in den Nutzungstrends ansehen'
   },
 
   top5: {
@@ -17,7 +17,7 @@ export default {
     models: "Top 5 Modelle",
     providers: "Top 5 Anbieter",
     users: "Top 5 Benutzer",
-    tasks: "Top 5 Aufgaben",
+    tasks: "Top 5 Aufgaben"
   },
 
   range: {
@@ -25,7 +25,7 @@ export default {
     start: 'Startdatum',
     end: 'Enddatum',
     preset7: 'Letzte 7 Tage',
-    preset30: 'Letzte 30 Tage',
+    preset30: 'Letzte 30 Tage'
   },
   action: {
     refresh: 'Daten neu laden',
@@ -34,13 +34,13 @@ export default {
     back: 'Zurück zur Personenrangliste',
     viewDetail: 'Details anzeigen',
     viewAllUsers: 'Alle Benutzer anzeigen',
-    viewAllModels: "Alle Modelle anzeigen",
+    viewAllModels: "Alle Modelle anzeigen"
   },
   // Mehrstufiger Board-Bereichswähler (Runde 2026-12-02, Nutzerprofil).
   // 统计面板口径披露（2026-12-03 审计收口轮）：org/user 两层 dashboard v2 暂不支持收窄。
   statsCaliber: {
     orgNotApplied: 'Das Statistik-Panel unterstützt die Einschränkung nach Organisation noch nicht (es zeigt die Mandanten-/systemweite Sicht); die Top5-Karten sind nach der gewählten Organisation gefiltert.',
-    userNotApplied: 'Das Statistik-Panel unterstützt die Einschränkung nach Benutzer noch nicht (es zeigt die Mandanten-/systemweite Sicht); die Top5-Karten sind nach dem gewählten Benutzer gefiltert.',
+    userNotApplied: 'Das Statistik-Panel unterstützt die Einschränkung nach Benutzer noch nicht (es zeigt die Mandanten-/systemweite Sicht); die Top5-Karten sind nach dem gewählten Benutzer gefiltert.'
   },
   scope: {
     label: 'Board-Bereich',
@@ -62,33 +62,32 @@ export default {
     loadFailed: 'Liste konnte nicht geladen werden, Wiederholung möglich',
     scopeOrgLabel: 'Organisation',
     scopeUserLabel: 'Benutzer',
-    backfill: 'Bestätigen',
+    backfill: 'Bestätigen'
   },
   // Aktionsleiste der Benutzersicht: „Vollständige Info" (drei Einträge).
   ownerBar: {
     target: 'Zielbenutzer',
     profile: 'Nutzungsprofil',
     requests: 'Anfragenliste',
-    config: 'Konfiguration',
+    config: 'Konfiguration'
   },
-  metric: {    avgTokens: 'Durchschnittliche Token-Anzahl',    totalCost: 'Gesamtkosten',
-    activeUsers: 'Aktive Personen',    successRate: 'Erfolgsquote',    sessionCount: 'Sitzungen',
+  metric: {    totalCost: 'Gesamtkosten',    sessionCount: 'Sitzungen',
     taskCount: 'Aufgaben',
     rank: 'Aktueller Rang',
     rankChange: 'Rangänderung',
     internalCost: 'Interne Kosten (USD)',
-    externalCost: 'Externe Kosten (Credits)',
+    externalCost: 'Externe Kosten (Credits)'
   },
 
   trend: {
     sessions: 'Sitzungsverlauf',
     cost: 'Kostenverlauf',    tasks: 'Aufgabenverlauf',
-    rank: 'Rangverlauf',
+    rank: 'Rangverlauf'
   },
-  section: {    topUsers: 'Aktivste Personen',    projects: 'Projektliste',
+  section: {    projects: 'Projektliste',
     tasks: 'Aufgabenliste',
     models: 'Modellverwendung',
-    apiKeys: 'API-Schlüsselverwendung',
+    apiKeys: 'API-Schlüsselverwendung'
   },
   col: {
     rank: 'Rang',
@@ -111,31 +110,30 @@ export default {
     keyID: 'Schlüssel-ID',
     projectCount: 'Projekte',
     topProject: 'Top-Projekt',
-    avgResponseTime: 'Durchschn. Antwortzeit',
+    avgResponseTime: 'Durchschn. Antwortzeit'
   },
   filter: {
     project: 'Nach Projekt filtern',
     sortBy: 'Sortierung nach',
     order: 'Reihenfolge',
-    apply: 'Filter anwenden',
+    apply: 'Filter anwenden'
   },
   sort: {
     sessions: 'Sitzungen',    cost: 'Kosten',
     lastActive: 'Zuletzt aktiv',
     users: 'Personen',
-    requests: 'Anfragen',
-    successRate: 'Erfolgsquote',    lastUsed: 'Zuletzt verwendet',
+    requests: 'Anfragen',    lastUsed: 'Zuletzt verwendet'
   },
   order: {
     asc: 'Aufsteigend',
-    desc: 'Absteigend',
+    desc: 'Absteigend'
   },
   unit: {
     seconds: '{value} Sekunden',
     milliseconds: '{value} Millisekunden',
     percent: '{value} %',
     usd: '{value} USD',
-    credits: '{value} Credits',
+    credits: '{value} Credits'
   },
   costNote: 'USD-Kosten und Guthabenpunkte werden getrennt angezeigt. Ein Strich bedeutet, dass Nachweise fehlen.',
   // ★ N9：外部コストが 0 のとき「—」を出す理由（0 と測定されたわけではない）。
@@ -146,7 +144,7 @@ export default {
     loadingStats: 'Statistik wird geladen…',
     staleTitle: 'Aggregierte Werte werden aktualisiert',
     staleReason:
-      'Die aggregierten Ansichten haben ihr Aktualisierungsbudget überschritten, deshalb liefert der Server keine veralteten Zahlen. Bitte später erneut versuchen.',
+      'Die aggregierten Ansichten haben ihr Aktualisierungsbudget überschritten, deshalb liefert der Server keine veralteten Zahlen. Bitte später erneut versuchen.'
   },
   empty: {
     noResultOverview: 'In diesem Zeitraum gibt es keine Sitzungen. Wählen Sie einen anderen Berichtszeitraum.',
@@ -165,7 +163,7 @@ export default {
     noResultModelRanking:
       'In diesem Zeitraum wurde kein Modell aufgerufen. Wählen Sie einen anderen Berichtszeitraum.',
   noResultUserModels: 'Für diese Person gibt es im gewählten Zeitraum keine Modellnutzungsdaten; versuchen Sie einen anderen Zeitraum.',
-  noResultUserAPIKeys: 'Für diese Person gibt es im gewählten Zeitraum keine API-Key-Nutzungsdaten; versuchen Sie einen anderen Zeitraum.',
+  noResultUserAPIKeys: 'Für diese Person gibt es im gewählten Zeitraum keine API-Key-Nutzungsdaten; versuchen Sie einen anderen Zeitraum.'
   },
   error: {    userRankingFailed: 'Die Personenrangliste konnte nicht geladen werden. Bitte erneut versuchen.',
     userDetailFailed: 'Die Personendetails konnten nicht geladen werden. Bitte erneut versuchen.',
@@ -174,6 +172,6 @@ export default {
     agentRankingFailed: 'Die Agentenrangliste konnte nicht geladen werden. Bitte erneut versuchen.',
     modelRankingFailed: 'Die Modellrangliste konnte nicht geladen werden. Bitte erneut versuchen.',
   userModelsFailed: 'Die Modellnutzung konnte nicht geladen werden. Bitte erneut versuchen.',
-  userAPIKeysFailed: 'Die API-Key-Nutzung konnte nicht geladen werden. Bitte erneut versuchen.',
-  },
-}
+  userAPIKeysFailed: 'Die API-Key-Nutzung konnte nicht geladen werden. Bitte erneut versuchen.'
+  }
+  }

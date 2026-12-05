@@ -7,7 +7,7 @@ export default {
     total: 'Total active',
     bans: 'Bans',
     pins: 'Pins',
-    expiring: 'Expiring in 7d',
+    expiring: 'Expiring in 7d'
   },
   filter: {
     activeOnly: 'Active only',
@@ -16,8 +16,8 @@ export default {
     profile: 'Profile',
     all: '(all)',
     refresh: 'Refresh',
-    loading: 'Loading…',
-    newOverride: '+ New override',  },
+    loading: 'Loading…'
+  },
   create: {
     title: 'New routing override',
     hintPin: '釘選：模型一律排到候選最前（不看分數）。',
@@ -25,13 +25,13 @@ export default {
     errors: {
       taskTypeRequired: 'task_type is required',
       reasonRequired: 'reason is required (audit trail)',
-      banRequiresModel: 'ban mode requires model_chosen',
-    },
+      banRequiresModel: 'ban mode requires model_chosen'
+  }
   },
   table: {
     title: 'Overrides ({n})',
     empty: '沒有覆寫符合篩選條件。點「+ 新增覆寫」建立一筆。',
     deleteConfirm: '要刪除覆寫 #{id}（{task} 的 {mode} {model}）嗎？',
-    deleteFailed: 'Delete failed: ',
-  },
-}
+    deleteFailed: 'Delete failed: '
+  }
+  }

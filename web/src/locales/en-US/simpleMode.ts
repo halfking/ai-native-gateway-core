@@ -10,7 +10,7 @@ export default {
     resetToPlatform: 'Reset to platform default',
     sourceLocal: 'Local choice',
     simpleHint: 'The home page is the access list; expert pages are folded under Advanced',
-    expertHint: 'Full navigation and every page',
+    expertHint: 'Full navigation and every page'
   },
   accessList: {
     title: 'Access list',
@@ -22,7 +22,7 @@ export default {
     neverUsed: 'Never used',
     lastUsed: 'Last used',
     signKey: 'Issue gateway key',
-    usageHint: 'Totals cover every request since the key was issued; there is no per-key same-day counter yet.',
+    usageHint: 'Totals cover every request since the key was issued; there is no per-key same-day counter yet.'
   },
   providers: {
     title: 'Providers',
@@ -39,12 +39,10 @@ export default {
     offLabel: 'Turned off / no traffic',
     offEmpty: 'No turned-off or idle providers',    noProvider: 'No upstream connected yet',
     added: 'Connected; probing in the background',
-    models: 'Models',    modelsWithRequests: 'Models with requests in this period',    modelsUnit: 'models',
-    modelsEmpty: 'None',    last30Days: 'Last 30 days',
-    requests: 'requests',
-    enable: 'Enable',    loadFailed: 'The provider list could not be loaded, please retry',
+    models: 'Models',    modelsUnit: 'models',    last30Days: 'Last 30 days',
+    requests: 'requests',    loadFailed: 'The provider list could not be loaded, please retry',
     addFailed: 'The upstream could not be connected, please retry',
-    primaryCredentialLabel: '{name} primary credential',
+    primaryCredentialLabel: '{name} primary credential'
   },
   keys: {
     subtitle: 'Issue a key with two fields; tenant and application are auto-filled with defaults',
@@ -64,7 +62,7 @@ export default {
     tenant: 'Tenant',
     application: 'Application',
     autoFillHint: 'The following fields are auto-filled with defaults:',
-    advancedHint: 'Need more options? Switch to expert mode for the full issuance form.',
+    advancedHint: 'Need more options? Switch to expert mode for the full issuance form.'
   },
   overview: {
     clientRecentTitle: 'Recently active',
@@ -85,29 +83,29 @@ export default {
       provider_warning: 'Some upstreams report a warning, review them on the providers page',
       selfcheck_failed: 'The latest system self check did not pass, review it on the self check page',
       selfcheck_stale: 'The system self check has not run for more than 7 days',
-      stats_unavailable: 'Statistics are temporarily unavailable, please retry later',
-    },
+      stats_unavailable: 'Statistics are temporarily unavailable, please retry later'
+  },
     stat: {
       requests: 'Requests today',
       successRate: 'Success rate',
       tokens: 'Tokens used',
       cost: 'Cost today',
       activeKeys: 'Enabled keys',
-      models: 'Models in use',
-    },
+      models: 'Models in use'
+  },
     statScope: {
       today: 'Today only',
       enabled: 'Enabled / total',
-      inUse: 'Called today',
-    },
+      inUse: 'Called today'
+  },
     statUnavailable: 'Unavailable',
     statFailures: '{n} failed',
     issueAction: 'Handle',
     action: {
       addProvider: 'Connect an upstream',
       signKey: 'Issue gateway key',      requests: 'View requests',
-      chat: 'Open chat',
-    },
+      chat: 'Open chat'
+  },
     onboardingTitle: 'Three steps to go live',
     onboarding: {
       provider: 'Connect an upstream',
@@ -115,8 +113,8 @@ export default {
       key: 'Issue a gateway key',
       keyDone: '{count} keys issued',
       client: 'Point a client at the gateway',
-      clientDone: '{count} clients are calling the gateway',
-    },
+      clientDone: '{count} clients are calling the gateway'
+  },
     inactiveLabel: 'Disabled / never used',
     accessListUnavailable: 'The access list could not be loaded, please retry',
     providerTitle: 'Upstream health',
@@ -137,7 +135,6 @@ export default {
     trendUnavailable: 'The trend data could not be read',
     trendEmpty: 'No traffic in the last 7 days',
     topModelsEmpty: 'No traffic today yet',
-    loadFailed: 'The overview data could not be loaded, please retry',
-  },
-
-}
+    loadFailed: 'The overview data could not be loaded, please retry'
+  }
+  }

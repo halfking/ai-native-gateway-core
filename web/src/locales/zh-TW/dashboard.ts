@@ -6,13 +6,13 @@ tabs: {
     board: '看板',
     liveStream: '即時請求流',
     sessionStats: '會話與統計',
-    selfcheck: '系統自檢',
+    selfcheck: '系統自檢'
   },
   // ★ N1：「舊口徑」披露標記 —— 面板頂部徽標按總覽回應的 probe_scope 亮了，
   //   而趨勢/健康度/錯誤/效能那幾塊仍按舊會話宇宙算 ⇒ 必須標出「這是哪把尺」。
   stats: {
     legacyCaliberLabel: '舊口徑',
-    legacyCaliberTitle: '這幾塊（趨勢 / 健康度 / 錯誤 / 效能）仍按舊會話宇宙統計，與面板 KPI 不是同一把尺，不能直接與 KPI 相加或對比。',
+    legacyCaliberTitle: '這幾塊（趨勢 / 健康度 / 錯誤 / 效能）仍按舊會話宇宙統計，與面板 KPI 不是同一把尺，不能直接與 KPI 相加或對比。'
   },
   v2: {
     quickApiKey: 'API Key', quickModels: '模型', quickApiKeyTitle: '檢視 API Key 排行',
@@ -21,7 +21,7 @@ tabs: {
  totalTokensShort: '總 Token', totalCredits: '總積分消耗',
     creditsSub: '按定價 × token 計算', modelCount: '模型數',
     creditsDegraded: '積分彙總檢視 {view} 尚未初始化，此數不可信',
-    summaryDegraded: "彙總彙總檢視 {view} 尚未初始化 —— 下方請求/Token/費用數字是「沒算出來」，而不是 0，不可作為結論。",
+    summaryDegraded: "彙總彙總檢視 {view} 尚未初始化 —— 下方請求/Token/費用數字是「沒算出來」，而不是 0，不可作為結論。"
   },
   range: {
     today: "今日",
@@ -129,7 +129,7 @@ tabs: {
 
 
 
-    rangeCustom: '{start} 至 {end}',
+    rangeCustom: '{start} 至 {end}'
   },
   stat: {
     totalRequests: "總請求數",
@@ -140,10 +140,10 @@ tabs: {
     activeInDays: "近 {days} 天活躍 {n}",
      avgRequestSize: "平均請求體",
      avgResponseSize: "平均回應體",
-     maxLabel: "峰值",
-   },
+     maxLabel: "峰值"
+  },
   table: {
-    colModel: "模型",
+    colModel: "模型"
   },
   loading: "載入中…",
   liveStream: {
@@ -156,8 +156,8 @@ tabs: {
     legend: {
       success: "成功",
       inProgress: "進行中",
-      cancelled: '已取消',
-    },
+      cancelled: '已取消'
+  },
     tooltip: {
 
 
@@ -167,12 +167,12 @@ tabs: {
         success: '成功',
         inProgress: '处理中',
         cancelled: '用户取消',
-        failure: '请求失败',
-      },
+        failure: '请求失败'
+  },
 
       tokenFormat: '{p} + {c}',
-      cacheFormat: '讀{r}/寫{w}（命中率{pct}）',
-    },
+      cacheFormat: '讀{r}/寫{w}（命中率{pct}）'
+  },
 
     emptyWaiting: '等待即時請求流資料…',
     emptyConnecting: '正在連線即時串流，連線後自動載入…',
@@ -243,8 +243,8 @@ tabs: {
       in_progress: '進行中',
       success: '成功',
       failure: '失敗',
-      rate_limited: '限流',
-    },
+      rate_limited: '限流'
+  }
   },
   charts: {
     gradeA: "優秀",
@@ -267,7 +267,7 @@ tabs: {
      *   kind = NoResult：查過了，該時段內真的沒有這種資料。
      */
     emptyNoResultHealthGrade: '該時段內沒有健康度分佈資料。',
-    emptyNoResultSessionTrend: '該時段內沒有會話趨勢資料。',
+    emptyNoResultSessionTrend: '該時段內沒有會話趨勢資料。'
   },
 
 
@@ -275,8 +275,7 @@ tabs: {
   performance: {
 
 
-    avgLatency: '平均延遲',
-
+    avgLatency: '平均延遲'
   },
 
   providerUsage: {
@@ -307,7 +306,7 @@ tabs: {
      * ★ 原先用通用鍵 `dashboard.noData`（「該時段暫無資料」）。
      *   kind = NoResult：降級態已有獨立措辭（dataLifecycle.usageCost.degraded.title），維持不變。
      */
-    emptyNoResult: '該時段內沒有用量記錄。',
+    emptyNoResult: '該時段內沒有用量記錄。'
   },
   statsRow: {
     totalSessions: "Total Sessions",
@@ -319,17 +318,17 @@ tabs: {
     healthHint: "From session health score",
     avgLatency: "Avg Latency",
     totalRequests: "Total Requests",
-    totalTokens: "Total Tokens",
+    totalTokens: "Total Tokens"
   },
   requestTile: {
     childRequestsTitle: '子請求 {count} 個（展開查看）',
     childRequestsEmpty: '子請求（暫無推送，展開查看）',
     actionTrailTitle: '動作軌跡 {count} 條（展開查看）',
-    actionTrailEmpty: '動作軌跡（暫無推送，展開查看）',
+    actionTrailEmpty: '動作軌跡（暫無推送，展開查看）'
   },
   operational: {
     title: '運營面板',
-    subtitle: '系統運營狀況匯總分析',    timeRange30d: '近 30 天',    overviewDays: '運營概覽（{days} 天）',
+    subtitle: '系統運營狀況匯總分析',    overviewDays: '運營概覽（{days} 天）',
     totalRequests: '總請求數',
     totalTokens: '總 Token 消耗',
     totalCost: '總成本',
@@ -347,11 +346,10 @@ tabs: {
     topTenants: 'Top 5 租戶',
     errorAnalysisTitle: '錯誤分析',
     trendAnalysisTitle: '趨勢分析',
-    trendDataPoints: '共 {count} 個數據點',    systemHealthSelfcheck: '系統健康 - 自檢（最近 24 小時）',    probeLoop: '探針巡檢',    lastStatus: '最近狀態',    footerHint: '提示：運營面板數據來自服務端緩存（30s TTL），不實時刷新。',
+    trendDataPoints: '共 {count} 個數據點',    footerHint: '提示：運營面板數據來自服務端緩存（30s TTL），不實時刷新。',
     dataTimeRange: '數據時間範圍：最近 {days} 天',
-    emptyNoData: '無數據',
-    degradedReason: '降級：{reason}',    degradedSummary: '⚠️ {hint}',
+    emptyNoData: '無數據',    degradedSummary: '⚠️ {hint}',
     degradedTrends: '⚠️ {reason}',
-    requestsCount: '{count} 請求',
-  },
-}
+    requestsCount: '{count} 請求'
+  }
+  }

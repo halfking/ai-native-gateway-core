@@ -8,13 +8,13 @@ export default {
     board: '看板',
     liveStream: '实时请求流',
     sessionStats: '会话与统计',
-    selfcheck: '系统自检',
+    selfcheck: '系统自检'
   },
   // ★ N1：「旧口径」披露标记 —— 面板顶部徽标按总览响应的 probe_scope 亮了，
   //   而趋势/健康度/错误/性能那几块仍按旧会话宇宙算 ⇒ 必须标出「这是哪把尺」。
   stats: {
     legacyCaliberLabel: '旧口径',
-    legacyCaliberTitle: '这几块（趋势 / 健康度 / 错误 / 性能）仍按旧会话宇宙统计，与面板 KPI 不是同一把尺，不能直接与 KPI 相加或对比。',
+    legacyCaliberTitle: '这几块（趋势 / 健康度 / 错误 / 性能）仍按旧会话宇宙统计，与面板 KPI 不是同一把尺，不能直接与 KPI 相加或对比。'
   },
   v2: {
     quickApiKey: 'API Key',
@@ -29,18 +29,18 @@ export default {
     creditsSub: '按定价 × token 计算',
     creditsDegraded: '积分聚合视图 {view} 尚未初始化，此数不可信',
     summaryDegraded: "汇总聚合视图 {view} 尚未初始化 —— 下方请求/Token/费用数字是「没算出来」，而不是 0，不可作为结论。",
-    modelCount: '模型数',
+    modelCount: '模型数'
   },
   range: {
     today: '今日',
     last7d: '近 7 天',
     last30d: '近 30 天',
-    last90d: '近 90 天',
+    last90d: '近 90 天'
   },
   tenantLabel: {
     default: '整站数据',
     super: '默认租户',
-    tenant: '租户: {tenantId}',
+    tenant: '租户: {tenantId}'
   },
   loadError: '看板数据没能加载出来，请重试',
   board: {
@@ -132,7 +132,7 @@ export default {
     trendMore: '更多',
     trendMoreTitle: '打开全页用量趋势分析',
     trendOthers: '其他',
-    rangeCustom: '{start} 至 {end}',
+    rangeCustom: '{start} 至 {end}'
   },
   providerUsage: {
     title: '供应商用量',
@@ -158,7 +158,7 @@ export default {
     modelBreakdown: '模型聚合',
     dailyBreakdown: '每日模型明细',
     /** 空状态：无用量记录（降级态另有 `dataLifecycle.usageCost.degraded.title` 的措辞）。 */
-    emptyNoResult: '所选时段内没有用量记录。',
+    emptyNoResult: '所选时段内没有用量记录。'
   },
   stat: {
     totalRequests: '总请求数',
@@ -169,10 +169,10 @@ export default {
     activeInDays: '近 {days} 天活跃 {n}',
     avgRequestSize: '平均请求体',
     avgResponseSize: '平均响应体',
-    maxLabel: '峰值',
+    maxLabel: '峰值'
   },
   table: {
-    colModel: '模型',
+    colModel: '模型'
   },
   loading: '加载中…',
   liveStream: {
@@ -184,18 +184,18 @@ export default {
     legend: {
       success: '成功',
       inProgress: '进行中',
-      cancelled: '已取消',
-    },
+      cancelled: '已取消'
+  },
     tooltip: {
       statusValue: {
         success: '成功',
         inProgress: '处理中',
         cancelled: '用户取消',
-        failure: '请求失败',
-      },
+        failure: '请求失败'
+  },
       tokenFormat: '{p} + {c}',
-      cacheFormat: '读{r}/写{w}（命中率{pct}）',
-    },
+      cacheFormat: '读{r}/写{w}（命中率{pct}）'
+  },
     emptyWaiting: '等待实时请求流数据…',
     emptyConnecting: '正在连接实时流，连接后自动加载…',
     groupByQueue: '按处理队列',
@@ -231,8 +231,8 @@ export default {
       in_progress: '进行中',
       success: '成功',
       failure: '失败',
-      rate_limited: '限流',
-    },
+      rate_limited: '限流'
+  },
     idleHeartbeat: '心跳占位',
     tileIdle: '空闲',
     // 2026-07-14: idle_marker carries the elapsed-minutes label so
@@ -273,10 +273,10 @@ export default {
     sseTestOk: 'SSE 连接正常！\n状态: 已连接\n地址: {url}',
     sseTestFail: 'SSE 未连接\n状态: {status}\n地址: {url}',
     redisWarning: 'Redis 不可用：{error}。实时数据降级为数据库查询，可能存在延迟。',
-    redisFallbackError: '缓存服务连接失败',
+    redisFallbackError: '缓存服务连接失败'
   },
   performance: {
-    avgLatency: '平均延迟',
+    avgLatency: '平均延迟'
   },
   charts: {
     gradeA: '优秀',
@@ -295,7 +295,7 @@ export default {
     sessionTrend: '会话趋势',
     /** 空状态（2026-10-27 第 14 增量）：原来两处都用 `dashboard.noData`（「该时段暂无数据」）。 */
     emptyNoResultHealthGrade: '所选时段内没有健康度分布数据。',
-    emptyNoResultSessionTrend: '所选时段内没有会话趋势数据。',
+    emptyNoResultSessionTrend: '所选时段内没有会话趋势数据。'
   },
   statsRow: {
     totalSessions: '会话总数',
@@ -307,17 +307,17 @@ export default {
     healthHint: '基于会话健康分',
     avgLatency: '平均延迟',
     totalRequests: '总请求数',
-    totalTokens: '总 Token',
+    totalTokens: '总 Token'
   },
   requestTile: {
     childRequestsTitle: '子请求 {count} 个（展开查看）',
     childRequestsEmpty: '子请求（暂无推送，展开查看）',
     actionTrailTitle: '动作轨迹 {count} 条（展开查看）',
-    actionTrailEmpty: '动作轨迹（暂无推送，展开查看）',
+    actionTrailEmpty: '动作轨迹（暂无推送，展开查看）'
   },
   operational: {
     title: '运营面板',
-    subtitle: '系统运营状况汇总分析',    timeRange30d: '最近 30 天',    overviewDays: '运营概览（{days} 天）',
+    subtitle: '系统运营状况汇总分析',    overviewDays: '运营概览（{days} 天）',
     totalRequests: '总请求数',
     totalTokens: '总 Token 消耗',
     totalCost: '总成本',
@@ -335,11 +335,10 @@ export default {
     topTenants: 'Top 5 租户',
     errorAnalysisTitle: '错误分析',
     trendAnalysisTitle: '趋势分析',
-    trendDataPoints: '共 {count} 个数据点',    systemHealthSelfcheck: '系统健康 - 自检（最近 24 小时）',    probeLoop: '探针巡检',    lastStatus: '最近状态',    footerHint: '提示：运营面板数据来自服务端缓存（30s TTL），不实时刷新。',
+    trendDataPoints: '共 {count} 个数据点',    footerHint: '提示：运营面板数据来自服务端缓存（30s TTL），不实时刷新。',
     dataTimeRange: '数据时间范围：最近 {days} 天',
-    emptyNoData: '无数据',
-    degradedReason: '降级：{reason}',    degradedSummary: '⚠️ 提示：{hint}',
+    emptyNoData: '无数据',    degradedSummary: '⚠️ 提示：{hint}',
     degradedTrends: '⚠️ 原因：{reason}',
-    requestsCount: '{count} 请求',
-  },
-}
+    requestsCount: '{count} 请求'
+  }
+  }

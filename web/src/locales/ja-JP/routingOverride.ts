@@ -7,7 +7,7 @@ export default {
     total: 'Total active',
     bans: 'Bans',
     pins: 'Pins',
-    expiring: 'Expiring in 7d',
+    expiring: 'Expiring in 7d'
   },
   filter: {
     activeOnly: 'Active only',
@@ -16,8 +16,8 @@ export default {
     profile: 'Profile',
     all: '(all)',
     refresh: 'Refresh',
-    loading: 'Loading…',
-    newOverride: '+ New override',  },
+    loading: 'Loading…'
+  },
   create: {
     title: 'New routing override',
     hintPin: 'Pin: スコアに関わらず候補の先頭に固定します。',
@@ -25,13 +25,13 @@ export default {
     errors: {
       taskTypeRequired: 'task_type is required',
       reasonRequired: 'reason is required (audit trail)',
-      banRequiresModel: 'ban mode requires model_chosen',
-    },
+      banRequiresModel: 'ban mode requires model_chosen'
+  }
   },
   table: {
     title: 'Overrides ({n})',
     empty: 'フィルタに一致するオーバーライドはありません。「+ 新規オーバーライド」を選んで作成してください。',
     deleteConfirm: 'オーバーライド #{id}（{task} の {mode} {model}）を削除しますか？',
-    deleteFailed: 'Delete failed: ',
-  },
-}
+    deleteFailed: 'Delete failed: '
+  }
+  }

@@ -4,7 +4,7 @@
 // Namespaces: list / compare / audit / management / config.
 export default {
   list: {
-    emptyHint: 'Sessions appear once a session ID is generated from request logs',
+    emptyHint: 'Sessions appear once a session ID is generated from request logs'
   },
   userProfile: {
     loadFailed: 'The user profile could not be loaded. Please retry.',
@@ -60,9 +60,9 @@ export default {
     inputTokens: 'Input tokens',
     outputTokens: 'Output tokens',    externalCost: 'External cost',    helpTitle: 'Statistics help',
     showHelp: 'View help',
-    helpContent: {      costCalculation: 'Cost calculation',
-      internalCostDesc: 'Calculated under the gateway internal pricing rules (cost_display) for internal accounting; falls back to external cost (cost_usd) when tenant pricing is not configured.',      dataSource: 'Data source',      timeRangeNote: 'Time range note',
-      timeRangeDesc: 'You can select a time range to view model usage for a specific period, with a maximum of 90 days supported.',    },
+    helpContent: {      costCalculation: 'Cost calculation',      dataSource: 'Data source',      timeRangeNote: 'Time range note',
+      timeRangeDesc: 'You can select a time range to view model usage for a specific period, with a maximum of 90 days supported.'
+  },
     usageColRequests: 'Requests (window)',
     usageColTokens: 'Tokens (window)',    usageColExternalCost: 'External cost (window)',
     usageColModels: 'Models (window)',
@@ -73,8 +73,8 @@ export default {
     loading: 'Loading…',
     modelUsageLoadFailed: 'Failed to load model usage statistics',
     listHelp: {
-      windowSection: 'Statistics window',
-      windowDesc: 'The date-range picker drives two families of numbers: (1) the "window usage" columns and the per-model breakdown (aggregated from request_logs); (2) which users appear in the list (last activity within the window). Without a selection the backend defaults to the last 30 days; the authoritative window is shown in the source line.',      identityDesc: '"Sessions / Total cost / Avg cost / End users" come from the session_owners profile aggregation over all history; "Requests / Tokens / Internal / External cost / Models" cover the selected window only. The column headers carry the (window) tag.',    },
+      windowSection: 'Statistics window'
+  }
   },
   userProfileSearchPlaceholder: 'Search owner user…',
   catalog: {
@@ -95,7 +95,7 @@ export default {
     colCost: 'Cost',
     colHealth: 'Health',
     colLastActive: 'Last active',
-    status: { all: 'All', active: 'Active', stopped: 'Stopped' },
+    status: { all: 'All', active: 'Active', stopped: 'Stopped' }
   },
   stats: {
     // ★ F1：cost column is **plain USD** (SUM(ss.total_cost_usd)); the field is
@@ -106,8 +106,7 @@ export default {
     scopeNoticeTitle: 'Scope note:',
     scopeHintLabel: 'Scope note',
     scopeNoticeBody: "Request counts, tokens, credits and USD costs come from request_metrics for the selected {days} calendar days.",
-    scopeNoticeHint: "Sessions are counted once per tenant and session ID. Session usage covers requests linked to sessions within the selected window. Probe traffic is excluded by default.",
-    last7Days: 'Last 7 Days',    sessionCount: 'Session Count',
+    scopeNoticeHint: "Sessions are counted once per tenant and session ID. Session usage covers requests linked to sessions within the selected window. Probe traffic is excluded by default.",    sessionCount: 'Session Count',
     topClients: 'Top 5 Clients (by cost)',
     topTasks: 'Top 5 Tasks (by sessions)',
     // 2026-11-23 integration round: add user and provider Top5
@@ -136,8 +135,7 @@ export default {
     model: 'Model',
     requestCount: 'Requests',
     successRate: 'Success rate',
-    periodRange: 'Period',
-    periodNew: 'New in period',    pipelineLatency: 'Module execution latency',
+    periodRange: 'Period',    pipelineLatency: 'Module execution latency',
     pipelineLatencyHint: 'From module execution hot table (not HTTP request latency)',
     pipelineLatencyEmpty: 'No module execution samples in this period',
     errorSummary: 'Module execution errors',
@@ -154,8 +152,8 @@ export default {
       opened_before_window: "Session opened before the window",
       other_session_requests: "Other linked sessions",
       measures: "{requests} requests · {usd}",
-      businessOnly: "Business traffic only",
-    },
+      businessOnly: "Business traffic only"
+  },
     probeScopeLabel: 'Include probes',
     probeScopeBadge: 'with probes',
     probeScopeHint: 'By default probe/self-check sessions are excluded (same universe as session analytics); enabling returns to the legacy full universe (numbers grow markedly)',
@@ -212,7 +210,7 @@ export default {
     sessionId: 'Session ID',
     requests: 'Requests',
     health: 'Health',
-    loadError: 'The client analytics could not be loaded. Please retry.',
+    loadError: 'The client analytics could not be loaded. Please retry.'
   },
   taskAnalytics: {
     title: 'Task Analytics',
@@ -228,7 +226,7 @@ export default {
     sessionId: 'Session ID',
     requests: 'Requests',
     health: 'Health',
-    loadError: 'The task analytics could not be loaded. Please retry.',
+    loadError: 'The task analytics could not be loaded. Please retry.'
   },
   config: {
     title: 'Session Configuration',
@@ -425,7 +423,7 @@ export default {
     promptInjectionCategoryContextManipulation: 'Context manipulation',
     promptInjectionCategoryToolAbuse: 'Tool abuse',
     promptInjectionCategoryLegacy: 'Legacy',
-    promptInjectionCategoryUnknown: 'Other',
+    promptInjectionCategoryUnknown: 'Other'
   },
 promptInjectionFull: {
     title: 'Prompt Injection Detection',
@@ -626,6 +624,6 @@ promptInjectionFull: {
     create: 'Create',
     cancel: 'Cancel',
     confirmTitle: 'Confirm',
-    confirmDelete: 'Delete this item?',
-  },
-}
+    confirmDelete: 'Delete this item?'
+  }
+  }

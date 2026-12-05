@@ -30,7 +30,7 @@ export default {
     yes: 'Ja',
     no: 'Nein',
     retry: 'Wiederholen',
-    more: 'Mehr',
+    more: 'Mehr'
   },
   status: {
     healthy: 'Fehlerfrei',
@@ -40,7 +40,8 @@ export default {
     disabled: 'Deaktiviert',
     pending: 'Ausstehend',
     success: 'Erfolg',
-    failed: 'Fehlgeschlagen',  },
+    failed: 'Fehlgeschlagen'
+  },
   feedback: {
     loadFailed: 'Laden fehlgeschlagen. Bitte erneut versuchen.',
     saveFailed: 'Speichern fehlgeschlagen. Bitte erneut versuchen.',
@@ -72,7 +73,7 @@ export default {
     tenantUpdateFailed: 'Die Mandantendaten konnten nicht aktualisiert werden. Bitte erneut versuchen.',
     sessionSummarizeFailed: 'Die Zusammenfassung der Sitzung konnte nicht erstellt werden. Bitte erneut versuchen.',
     sessionAssetExtractFailed: 'Die Assets der Sitzung konnten nicht abgeleitet werden. Bitte erneut versuchen.',
-    reasonSuffix: '(Grund: {reason} – bitte prüfen)',
+    reasonSuffix: '(Grund: {reason} – bitte prüfen)'
   },
   /**
    * Leerzustände (2026-10-27, Inkrement 14 · „Leerzustand 5 Punkte“).
@@ -82,22 +83,22 @@ export default {
    *   `dashboard.*` / `sessions.*` / `ops.*` / `dataLifecycle.*`.
    */
   empty: {
-    noResult: 'Es sind keine anzeigbaren Datensätze vorhanden.',
+    noResult: 'Es sind keine anzeigbaren Datensätze vorhanden.'
   },
   table: {
     actions: 'Aktionen',
-    status: 'Status',
+    status: 'Status'
   },
   pagination: {
     total: '{n} insgesamt',
     pageOf: "Seite {page} von {pages}",
     perPage: "pro Seite",
     previous: 'Zurück',
-    next: 'Weiter',
+    next: 'Weiter'
   },
   unit: {
     credits: 'Credits',
-    requests: 'Anfragen',
+    requests: 'Anfragen'
   },
   // Shared cell/component labels (added 2026-07-02 to remove hardcoded Chinese from src/components/**)
   back: 'Zurück',
@@ -186,7 +187,7 @@ export default {
     issueNewKey: 'Neuen Schlüssel ausstellen',
     goToKeyManagement: 'Zur API-Schlüsselverwaltung',
     backToSplit: 'Zurück zur geteilten Ansicht',
-    severity: 'Gravedad',    triggeredAt: 'Activado el',    start: 'Inicio',
+    severity: 'Gravedad',    start: 'Inicio',
     finish: 'Fin',
     latencyOrError: 'Latencia / error',
     routableOrNot: 'Enrutable',
@@ -210,16 +211,16 @@ export default {
       circuitOpen: 'Leitung offen',
       unreachable: 'Nicht erreichbar',
       recovering: 'Erholt sich',
-      available: 'Verfügbar',
-    },
+      available: 'Verfügbar'
+  },
     // 质量等级量表（S/A/B/C/D 五级）—— 单一真值源，供应商列表与品质页共用
     qualityGrade: {
       s: 'Optimal',
       a: 'Sehr gut',
       b: 'Gut',
       c: 'Befriedigend',
-      d: 'Mangelhaft',
-    },
+      d: 'Mangelhaft'
+  }
   },
   // 扁平 key 别名
   actions: 'Aktionen',
@@ -258,7 +259,7 @@ export default {
     creative: 'Kreatives Schreiben',
     long_context: 'Langer Kontext',
     vision: 'Vision',
-    function_call: 'Funktionsaufruf',
+    function_call: 'Funktionsaufruf'
   },
 
 
@@ -284,8 +285,8 @@ export default {
       last3d: 'Letzte 3 Tage',
       last30d: 'Letzte 30 Tage',
       thisMonth: 'Dieser Monat',
-      lastMonth: 'Letzter Monat',
-    },
+      lastMonth: 'Letzter Monat'
+  }
   },
 
   // ★ 2026-11-18 审计轮 P1/P2：PI 错误分析页的「不可用 / 采集链未接线」文案。
@@ -299,13 +300,13 @@ export default {
       failed: 'Fehlgeschlagen',
       falsePositiveRate: 'Fehlalarmrate',
       avgDuration: 'Ø Dauer',
-      subTransient: 'in Bearbeitung {processing} · übersprungen {skipped}',
-    },  page: {
+      subTransient: 'in Bearbeitung {processing} · übersprungen {skipped}'
+  },  page: {
    title: 'PI-Fehleranalyse',
    triggering: 'Analyse läuft...',
    triggerManual: 'Analyse manuell starten',
    refresh: 'Aktualisieren',
-   statPending: 'Ausstehend',   statFalsePositiveRate: 'Falschmeldungsquote',   tabQueue: 'Fehlerwarteschlange',
+   statPending: 'Ausstehend',   tabQueue: 'Fehlerwarteschlange',
    tabResults: 'Analyseergebnisse',
    filterAllStatus: 'Alle Statuswerte',
    colErrorType: 'Fehlertyp',
@@ -346,7 +347,7 @@ export default {
    severityCritical: 'Kritisch',
    impactSession: 'Sitzung',
    impactTenant: 'Mandant',
-   impactGlobal: 'Systemweit',
+   impactGlobal: 'Systemweit'
   },
     unavailableTitle: 'Die PI-Fehleranalyse ist derzeit nicht verfügbar.',
     unavailableReason: 'Das Backend hat /api/admin/pi-analysis/* nicht registriert (fehlende Datenbankverbindung oder fehlendes admin-Authentisierungsmaterial) — das ist das Fail-Closed-Verhalten des Backends, keine leere Datenmenge.',
@@ -421,8 +422,8 @@ export default {
       triggerForThis: 'Diesen Fehler analysieren',
       triggerQueued: 'Analyse gestartet; später aktualisieren, um das Ergebnis zu sehen.',
       loadFailed: 'Detailansicht konnte nicht geladen werden',
-      rowHint: 'Zeile auswählen für Ursache und Wirkung',
-    },
+      rowHint: 'Zeile auswählen für Ursache und Wirkung'
+  },
     // ★ 2026-11-25 取证轮：取证材料 / 修正方案 / 复测（全部走 i18n，视图里零硬编码文案）。
     forensics: {
       errorTypeRequestFailed: 'Anforderungsfehler',
@@ -554,7 +555,7 @@ export default {
       reparseAllButton: 'Alle neu einlesen',
       reparseAllDone: '{ok} von {total} neu eingelesen; {left} weiterhin unlesbar.',
       reparseAllFailed: 'Das gesammelte Neu-Einlesen wurde nicht abgeschlossen. Kurz warten und erneut versuchen.',
-      detailNone: '(keine)',
-    },
-  },
-}
+      detailNone: '(keine)'
+  }
+  }
+  }
