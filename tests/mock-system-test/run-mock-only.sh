@@ -20,6 +20,8 @@
 #   G2 DB: every provider with code NOT LIKE 'mock-vendor-%' is disabled
 #   G3 DB: exactly 4 mock vendors, 12 bindings, all routable
 #   G4 static-key E2E: /v1/chat/completions returns a mock vendor reply
+#   G5 admin login returns a token (the admin-dependent levers are usable)
+#   G6 daily-reconciliation terminal-report contract (L354 round)
 # =====================================================================
 set -euo pipefail
 
@@ -29,6 +31,13 @@ PROJECT="lgw-mock-only"
 GATEWAY_HOST_PORT="${MOCK_GATEWAY_PORT:-18781}"
 GATEWAY_URL="http://127.0.0.1:${GATEWAY_HOST_PORT}"
 STATIC_KEY="mock-only-gateway-key"
+
+# ★ L354 轮：★ 基础镜像守卫（★ 起栈前拦「传错镜像」★）。
+#   ★ MOCK_GO_IMAGE / MOCK_RUNTIME_IMAGE / MOCK_PG_IMAGE 名字像「产物镜像」、
+#   ★ 实则是「**构建基础镜像**」★ ⇒ ★ 本轮实测：★ 把产物镜像当基础镜像传进去 ⇒
+#   ★ mock-upstream 构建报 exit 127（★ ＝ 容器里没有 go ★）★ 而报错完全看不出是传错了镜像 ★
+# shellcheck source=/dev/null
+source "$SCRIPT_DIR/base-image-guard.sh"
 
 if docker compose version >/dev/null 2>&1; then
   COMPOSE=(docker compose -p "$PROJECT" -f "$COMPOSE_FILE")
@@ -101,8 +110,41 @@ pick_env() {
   [[ -n "${MOCK_GATEWAY_PORT:-}" ]] || export MOCK_GATEWAY_PORT="$GATEWAY_HOST_PORT"
 }
 
+# ★ L354 轮：★ 基础镜像的**有效取值**（★ shell 优先、★ 其次 .env、★ 最后 compose 默认 ★）。
+#   ★ 为什么要这一层：★ `.env` 分支里 pick_env **不导出**任何变量（★ 那是 compose 自己读的 ★）
+#   ⇒ ★ 守卫若只看 shell 变量、★ 在 .env 分支就会拿到空串 ⇒ ★ 守卫形同虚设 ★
+mock_base_image_value() {
+  local var="$1" v="${!1:-}"
+  if [[ -z "$v" && -f "$SCRIPT_DIR/.env" ]]; then
+    v=$(sed -n "s/^${var}=//p" "$SCRIPT_DIR/.env" | tail -1)
+    v="${v%\"}"; v="${v#\"}"
+    v="${v%\'}"; v="${v#\'}"
+  fi
+  printf '%s' "$v"
+}
+
+# ★ L354 轮：★ 起栈前把三个**构建基础镜像**逐个验一遍 ★
+assert_base_images() {
+  local go_img rt_img pg_img
+  go_img="$(mock_base_image_value MOCK_GO_IMAGE)"
+  rt_img="$(mock_base_image_value MOCK_RUNTIME_IMAGE)"
+  pg_img="$(mock_base_image_value MOCK_PG_IMAGE)"
+  [[ -n "$go_img" ]] || go_img="golang:1.27.4-alpine"
+  [[ -n "$rt_img" ]] || rt_img="alpine:3.22"
+  [[ -n "$pg_img" ]] || pg_img="pgvector/pgvector:pg17"
+  # ★ 构建阶段必须有 go；★ 运行时/PG 基础镜像至少有 sh（★ 跑 shell 形态的探针 ★）
+  assert_base_image_has_cmd MOCK_GO_IMAGE     "$go_img" go golang:1.27.4-alpine || return 1
+  assert_base_image_has_cmd MOCK_RUNTIME_IMAGE "$rt_img" sh alpine:3.22          || return 1
+  assert_base_image_has_cmd MOCK_PG_IMAGE      "$pg_img" sh pgvector/pgvector:pg17 || return 1
+  return 0
+}
+
 stack_up() {
   pick_env
+  # ★ L354 轮：★ 基础镜像守卫必须在**起栈之前** ★
+  #   ★ 刻意**不**放在 pick_env 里：★ pick_env 在 `.env` 存在时会提前 return 0
+  #   （★ 那是宿主机钉镜像的分支 ★）⇒ ★ 守卫写在 pick_env 里会被那条分支绕过去 ★
+  assert_base_images || die "基础镜像守卫没过（★ 看上面那条 fatal 的替代值 ★）"
   say "building + starting mock-only stack (project=$PROJECT)..."
   # Tolerate compose's dependency-failure exit: the PG init and gateway
   # ensure chain both converge across restarts, so up failing on first
@@ -294,17 +336,97 @@ run_gates() {
     fails=$((fails+1))
   fi
 
-  # migration failure ledger surfaced (non-fatal, recorded)
-  local ledger
-  ledger=$(docker exec lgw-mock-only-pg sh -c 'cat /tmp/mock-only-migration-failures.txt 2>/dev/null || true' || true)
-  local ledger_n=0
-  [[ -n "$ledger" ]] && ledger_n=$(echo "$ledger" | grep -c '^=== ' || true)
-  if [[ "$ledger_n" -gt 0 ]]; then
-    say "migration failure ledger: $ledger_n entries (recorded; see loadtest report)"
-    echo "$ledger" > "$SCRIPT_DIR/reports/migration-failures.txt" 2>/dev/null || \
-      mkdir -p "$SCRIPT_DIR/reports" && echo "$ledger" > "$SCRIPT_DIR/reports/migration-failures.txt"
+  # ── G6 日报终版口径（★ L354 轮新增 ★）──────────────────────────────
+  # ★ 为什么要有这道门：★ maestro 的 08 flow 里有一条**硬断言**
+  #   「日终来源徽标可见」（data-testid=daily-terminal-source）★
+  #   而那个徽标由 report.projection 决定 ★
+  #   ⇒ ★ 日报端点对**当天**按口径拒绝（★ 实测："daily reconciliation requires a
+  #      completed calendar day" ★）⇒ ★ 再加上 mock 栈的 capabilities 里没有
+  #      daily_reconciliation_default（★ 日对账面板压根不渲染 ★）
+  #   ⇒ ★ 那条 DOM 断言在 mock 栈里**不可达**（★ 也不该由 DOM 断言来守 ★）
+  # ⇒ ★ 所以把「日终来源」这条产品口径搬到这里、★ 做成**确定性**的门 ★
+  #   断言一：★ 对**已结束的日** ★ 返回 version=request-reconciliation-v2 ★
+  #           且 projection.source=request_metrics（★ 与前端 dailyVersion 一致 ★）
+  #   断言二：★ 对**当天** ★ 不得返回终版日报（★ 口径就是「只有结束的日才有终版」★）
+  local g6_token g6_yesterday g6_today g6_raw g6_code g6_body g6_ver g6_src
+  g6_token=$(echo "$admin_body" | jq -r '.access_token // empty' 2>/dev/null || true)
+  g6_yesterday=$(python3 -c 'import datetime,zoneinfo;print((datetime.datetime.now(zoneinfo.ZoneInfo("Asia/Shanghai")).date()-datetime.timedelta(days=1)).isoformat())' 2>/dev/null || true)
+  g6_today=$(python3 -c 'import datetime,zoneinfo;print(datetime.datetime.now(zoneinfo.ZoneInfo("Asia/Shanghai")).date().isoformat())' 2>/dev/null || true)
+  [[ -n "$g6_yesterday" ]] || g6_yesterday="$(date -v-1d +%F 2>/dev/null || date -d 'yesterday' +%F 2>/dev/null || true)"
+  [[ -n "$g6_today" ]] || g6_today="$(date +%F)"
+  if [[ -z "$g6_token" || -z "$g6_yesterday" ]]; then
+    echo "G6 FAILED: 拿不到 admin token 或算不出日期（token_len=${#g6_token} yesterday=$g6_yesterday）"
+    fails=$((fails+1))
   else
-    ok "migration ledger: 0 failures"
+    g6_raw=$(curl -s -w '\n%{http_code}' --max-time 20 -H "Authorization: Bearer ${g6_token}" \
+      "${GATEWAY_URL}/api/admin/usage/v2/request-reconciliation?day=${g6_yesterday}&timezone=Asia%2FShanghai&section=requests&limit=50&offset=0" || true)
+    g6_code=$(echo "$g6_raw" | tail -1)
+    g6_body=$(echo "$g6_raw" | sed '$d')
+    g6_ver=$(echo "$g6_body" | jq -r '.version // empty' 2>/dev/null || true)
+    g6_src=$(echo "$g6_body" | jq -r '.projection.source // empty' 2>/dev/null || true)
+    if [[ "$g6_code" == "200" && "$g6_ver" == "request-reconciliation-v2" && "$g6_src" == "request_metrics" ]]; then
+      ok "G6 日报终版口径 ok（day=$g6_yesterday version=$g6_ver projection.source=$g6_src）"
+    else
+      echo "G6 FAILED: day=$g6_yesterday 的日报口径不对 code=$g6_code version='$g6_ver' projection.source='$g6_src' body=$(echo "$g6_body" | head -c 300)"
+      fails=$((fails+1))
+    fi
+    # ★ 当天：★ 口径上**不得**出现终版日报 ★
+    g6_raw=$(curl -s -w '\n%{http_code}' --max-time 20 -H "Authorization: Bearer ${g6_token}" \
+      "${GATEWAY_URL}/api/admin/usage/v2/request-reconciliation?day=${g6_today}&timezone=Asia%2FShanghai&section=requests&limit=50&offset=0" || true)
+    g6_code=$(echo "$g6_raw" | tail -1)
+    g6_body=$(echo "$g6_raw" | sed '$d')
+    g6_ver=$(echo "$g6_body" | jq -r '.version // empty' 2>/dev/null || true)
+    if [[ "$g6_code" != "200" || "$g6_ver" != "request-reconciliation-v2" ]]; then
+      ok "G6 当天（$g6_today）不出终版日报（★ 口径：只有结束的日才有终版 ★ code=$g6_code）"
+    else
+      echo "G6 FAILED: 当天（$g6_today）竟返回了终版日报（★ 与口径不符 ★）"
+      fails=$((fails+1))
+    fi
+  fi
+
+  # migration failure ledger surfaced (non-fatal, recorded)
+  #
+  # ★ L353 轮订正（★ 量具自身缺陷、★ **假绿** ★）：★
+  # ★ 原写法＝`docker exec pg cat /tmp/mock-only-migration-failures.txt || true`
+  # ★ ⇒ ★ **读不到时 `|| true` 把失败吞掉** ⇒ ★ 条数算成 0 ⇒ ★
+  # ★ 于是打印**绿色**的 `ok "migration ledger: 0 failures"` ★
+  # ★ ⇒ ★ 而实际有 **22 条**迁移失败 ⇒ ★ ⇒ ★ **假绿** ★
+  # ★ ⇒ ★ 触发路径＝`down`（★ 保留卷 ★）后再 `up` ⇒ ★ PG 容器被重建 ⇒ ★
+  # ★ 容器可写层里的 `/tmp/...` 随之消失 ⇒ ★ 而 init **只在全新卷上跑一次** ★
+  # ★ ⇒ ★ 那条绿线**必现** ⇒ ★ 而压测脚本读**宿主落盘副本** ⇒ ★
+  # ★ ⇒ ★ **闸门说 0、报告说 22** ⇒ ★ 两份读数打架 ★
+  #
+  # ★ 修法（★ 三态口径、★ 判定收在共享 helper 里 ★）：★
+  # ★   ① pg-init      ＝ 容器副本在（★ 本轮 init 采集到 ★）★ ⇒ ★ 权威 ★
+  # ★   ② host-copy    ＝ 容器副本没了、★ 落盘副本在（★ 容器已重建、★ 本轮 init 未重跑 ★）
+  # ★   ③ not-collected＝ 两边都没有 ⇒ ★ **「未采集」**（★ 不是 0 条 ★）★
+  # ★ ★★ 且「0 failures」那行**必须带来源**（★ 不许无条件打绿 ★）★★
+  local ledger_tmp="$SCRIPT_DIR/reports/.migration-ledger.container.tmp"
+  mkdir -p "$SCRIPT_DIR/reports" 2>/dev/null || true
+  rm -f "$ledger_tmp"
+  if docker exec lgw-mock-only-pg sh -c 'test -f /tmp/mock-only-migration-failures.txt' >/dev/null 2>&1; then
+    docker exec lgw-mock-only-pg sh -c 'cat /tmp/mock-only-migration-failures.txt' \
+      > "$ledger_tmp" 2>/dev/null || : > "$ledger_tmp"
+  fi
+  local volume_id
+  volume_id=$(docker volume inspect lgw_mock_only_pg --format '{{.Name}}@{{.CreatedAt}}' 2>/dev/null \
+    || echo "lgw_mock_only_pg@unknown")
+  # shellcheck source=/dev/null
+  source "$SCRIPT_DIR/migration-ledger.sh"
+  resolve_migration_ledger "$ledger_tmp" \
+    "$SCRIPT_DIR/reports/migration-failures.txt" \
+    "$SCRIPT_DIR/reports/migration-failures.meta" \
+    "$volume_id"
+  rm -f "$ledger_tmp"
+  if [[ "$LEDGER_PRESENT" == "1" ]]; then
+    if [[ "$LEDGER_COUNT" -gt 0 ]]; then
+      say "migration failure ledger: $LEDGER_COUNT entries (source: $LEDGER_SOURCE; volume: $volume_id)"
+    else
+      ok "migration ledger: 0 failures (source: $LEDGER_SOURCE; volume: $volume_id)"
+    fi
+  else
+    # ★ 「未采集」**不许**写成「0 条」、★ 也**不许**打绿 ★
+    echo "!! migration ledger: 未采集（★ 既无本轮 init 记录、★ 也无落盘副本 ★）⇒ ★ 这不是「0 条」★"
   fi
 
   if [[ "$fails" -gt 0 ]]; then

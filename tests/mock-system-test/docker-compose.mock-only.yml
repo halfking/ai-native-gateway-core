@@ -175,6 +175,22 @@ services:
       LLM_GATEWAY_SESSIONS_V2_SHADOW_WRITE: "true"
       # URSM v2 authoritative 需要 systemmonitor 作为自动闸门
       LLM_GATEWAY_SYSTEM_MONITOR_ENABLED: "true"
+      # ★ L354 轮（实测取证）：URSM v2 的模式**必须钉死**、★ 不许继承默认值 ★
+      #   默认值是 authoritative（domains/ursm/v2/config.go 的 DefaultConfig）★
+      #   ⇒ ★ 而 245 生产跑的是 shadow ★（cmd/gateway/section_14393_ursm_dualwrite_test.go 的注释）★
+      #   ⇒ ★ 也就是说：★ mock 栈原本跑在**比生产更激进**的模式上 ★
+      #   而 authoritative 模式对 seed 的租户是**硬要求**
+      #   （domains/ursm/v2/manager.go：authoritative + seed.TenantID=="" ⇒ 直接拒绝）★
+      #   ⇒ ★ 而 mock 栈的数据面身份是**环境静态键**（LLM_GATEWAY_API_KEY）★
+      #   ⇒ ★ 它走 middleware/auth_mw.go 的 exact-match 分支、★ **只打 owner 哨兵、不设租户** ★
+      #   ⇒ ★ 于是：★ 静态键的请求租户恒为空串 ★ ⇒ ★ 一旦权威闸门打开（boot 时
+      #      "authoritative gate opened after bootstrap and coverage validation"）★
+      #      ⇒ ★ 数据面请求被**整批**拒掉（router.go：availability_check_failed:N）★
+      #      ⇒ ★ 表现为 G4 门红、★ 且**能否通过取决于 boot 时 DB 里的节点状态** ★
+      #   ⇒ ★ 也就是说：★ 同一套栈、★ 同一份代码、★ 绿红取决于**上一轮跑剩的残留** ★
+      #   ⇒ ★ 钉成 shadow：★ 路由走 legacy（config.go 的注释：shadow ⇒ routing stays on legacy）★
+      #      ⇒ ★ 与 245 生产姿态一致、★ 且不再要求 seed 带租户 ★
+      URSM_V2_MODE: "shadow"
       # bounded-ingress 旋钮（默认 4 会把整个生成面钳到并发 4，见
       # cmd/gateway/main.go 的 2026-11-10 注释）；压测面显式调高。
       LLM_GATEWAY_INGRESS_MAX_CONCURRENT: "256"

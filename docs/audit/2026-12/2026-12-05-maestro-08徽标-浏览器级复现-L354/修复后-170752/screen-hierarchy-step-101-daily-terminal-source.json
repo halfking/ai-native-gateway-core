@@ -1,0 +1,646 @@
+{
+  "attributes" : {
+    "text" : "      \n",
+    "bounds" : "[0,0][1440,1257]",
+    "url" : "http://127.0.0.1:18781/admin/reconciliation?view=provider"
+  },
+  "children" : [ {
+    "attributes" : {
+      "bounds" : "[0,0][1440,1257]",
+      "resource-id" : "app"
+    },
+    "children" : [ {
+      "attributes" : {
+        "bounds" : "[0,0][1440,1257]"
+      },
+      "children" : [ {
+        "attributes" : {
+          "bounds" : "[0,0][1440,110]"
+        },
+        "children" : [ {
+          "attributes" : {
+            "bounds" : "[32,10][154,46]",
+            "resource-id" : "AI Native 组织核心网关"
+          },
+          "children" : [ {
+            "attributes" : {
+              "bounds" : "[76,12][154,44]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "text" : "AI Native",
+                "bounds" : "[76,12][154,28]"
+              }
+            }, {
+              "attributes" : {
+                "text" : "组织核心网关",
+                "bounds" : "[76,29][154,44]"
+              }
+            } ]
+          } ]
+        }, {
+          "attributes" : {
+            "bounds" : "[170,10][1408,47]",
+            "resource-id" : "主导航"
+          },
+          "children" : [ {
+            "attributes" : {
+              "text" : "总览",
+              "bounds" : "[170,10][220,47]"
+            }
+          }, {
+            "attributes" : {
+              "text" : "实时拓扑",
+              "bounds" : "[224,10][300,47]"
+            }
+          }, {
+            "attributes" : {
+              "bounds" : "[304,11][380,45]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "text" : "运营管理",
+                "bounds" : "[304,11][380,45]"
+              }
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[384,11][486,45]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "text" : "供应商与模型",
+                "bounds" : "[384,11][486,45]"
+              }
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[490,11][579,45]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "text" : "密钥与用户",
+                "bounds" : "[490,11][579,45]"
+              }
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[583,11][672,45]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "text" : "请求与会话",
+                "bounds" : "[583,11][672,45]"
+              }
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[676,11][752,45]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "text" : "系统设置",
+                "bounds" : "[676,11][752,45]"
+              }
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[756,11][832,45]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "text" : "接入指南",
+                "bounds" : "[756,11][832,45]"
+              }
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[836,11][886,45]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "text" : "对话",
+                "bounds" : "[836,11][886,45]"
+              }
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[890,11][966,45]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "text" : "运维中心",
+                "bounds" : "[890,11][966,45]"
+              }
+            } ]
+          } ]
+        }, {
+          "attributes" : {
+            "bounds" : "[857,63][1408,99]"
+          },
+          "children" : [ {
+            "attributes" : {
+              "bounds" : "[857,67][885,95]",
+              "resource-id" : "打开本页的数据说明"
+            },
+            "children" : [ {
+              "attributes" : {
+                "bounds" : "[863,73][879,89]"
+              }
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[893,63][1081,99]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "bounds" : "[901,67][1001,95]"
+              },
+              "children" : [ {
+                "attributes" : {
+                  "bounds" : "[901,67][1001,95]"
+                },
+                "children" : [ {
+                  "attributes" : {
+                    "text" : "G",
+                    "bounds" : "[905,71][925,91]",
+                    "resource-id" : "Gateway"
+                  }
+                }, {
+                  "attributes" : {
+                    "text" : "D",
+                    "bounds" : "[929,71][949,91]",
+                    "resource-id" : "Database"
+                  }
+                }, {
+                  "attributes" : {
+                    "text" : "R",
+                    "bounds" : "[953,71][973,91]",
+                    "resource-id" : "Redis"
+                  }
+                }, {
+                  "attributes" : {
+                    "text" : "T",
+                    "bounds" : "[977,71][997,91]",
+                    "resource-id" : "Tasks (5/5 alive)"
+                  }
+                } ]
+              } ]
+            }, {
+              "attributes" : {
+                "bounds" : "[1009,74][1073,87]",
+                "resource-id" : "unknown"
+              },
+              "children" : [ {
+                "attributes" : {
+                  "text" : "v0.0.0",
+                  "bounds" : "[1009,74][1048,87]"
+                }
+              }, {
+                "attributes" : {
+                  "text" : "·",
+                  "bounds" : "[1052,74][1056,87]"
+                }
+              }, {
+                "attributes" : {
+                  "text" : "#0",
+                  "bounds" : "[1060,74][1073,87]"
+                }
+              } ]
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[1089,67][1173,95]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "bounds" : "[1089,67][1173,95]",
+                "resource-id" : "切到简易模式"
+              },
+              "children" : [ {
+                "attributes" : {
+                  "bounds" : "[1100,77][1108,85]"
+                }
+              }, {
+                "attributes" : {
+                  "text" : "专家模式",
+                  "bounds" : "[1114,74][1162,88]"
+                }
+              } ]
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[1181,63][1217,99]",
+              "resource-id" : "切到深色"
+            },
+            "children" : [ {
+              "attributes" : {
+                "bounds" : "[1191,72][1207,90]"
+              }
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[1225,67][1310,95]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "bounds" : "[1225,67][1310,95]",
+                "resource-id" : "Switch language"
+              },
+              "children" : [ {
+                "attributes" : {
+                  "text" : "\uD83C\uDDE8\uD83C\uDDF3",
+                  "bounds" : "[1238,73][1258,89]"
+                }
+              }, {
+                "attributes" : {
+                  "text" : "zh-CN",
+                  "bounds" : "[1262,74][1297,88]"
+                }
+              } ]
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[1318,69][1408,92]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "bounds" : "[1318,70][1408,92]",
+                "resource-id" : "系统管理员 · 超级管理员"
+              },
+              "children" : [ {
+                "attributes" : {
+                  "text" : "系统管理员",
+                  "bounds" : "[1326,74][1386,88]",
+                  "resource-id" : "app-user-menu-name"
+                }
+              }, {
+                "attributes" : {
+                  "bounds" : "[1390,75][1400,88]"
+                }
+              } ]
+            } ]
+          } ]
+        } ]
+      }, {
+        "attributes" : {
+          "bounds" : "[0,110][1440,1257]"
+        },
+        "children" : [ {
+          "attributes" : {
+            "bounds" : "[0,110][1440,1257]"
+          },
+          "children" : [ {
+            "attributes" : {
+              "bounds" : "[24,134][1416,387]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "bounds" : "[40,150][1400,213]"
+              },
+              "children" : [ {
+                "attributes" : {
+                  "bounds" : "[40,153][226,183]",
+                  "resource-id" : "el-id-9578-17"
+                },
+                "children" : [ {
+                  "attributes" : {
+                    "bounds" : "[40,153][140,183]"
+                  },
+                  "children" : [ {
+                    "attributes" : {
+                      "text" : "provider",
+                      "bounds" : "[40,153][53,166]",
+                      "resource-id" : "el-id-9578-2"
+                    }
+                  }, {
+                    "attributes" : {
+                      "text" : "供应商对帐",
+                      "bounds" : "[40,153][140,183]"
+                    }
+                  } ]
+                }, {
+                  "attributes" : {
+                    "bounds" : "[140,153][226,183]"
+                  },
+                  "children" : [ {
+                    "attributes" : {
+                      "text" : "internal",
+                      "bounds" : "[140,153][153,166]",
+                      "resource-id" : "el-id-9578-2"
+                    }
+                  }, {
+                    "attributes" : {
+                      "text" : "内部对帐",
+                      "bounds" : "[140,153][226,183]"
+                    }
+                  } ]
+                } ]
+              }, {
+                "attributes" : {
+                  "bounds" : "[234,152][336,184]",
+                  "resource-id" : "reconciliation-business-scope"
+                },
+                "children" : [ {
+                  "attributes" : {
+                    "text" : "仅业务流量",
+                    "bounds" : "[250,161][320,175]"
+                  }
+                } ]
+              }, {
+                "attributes" : {
+                  "bounds" : "[344,154][530,181]",
+                  "resource-id" : "选择时间范围"
+                },
+                "children" : [ {
+                  "attributes" : {
+                    "bounds" : "[378,159][499,176]",
+                    "resource-id" : "kx-dr-trigger"
+                  },
+                  "children" : [ {
+                    "attributes" : {
+                      "text" : "近 7 天",
+                      "bounds" : "[378,160][415,175]",
+                      "resource-id" : "kx-dr-trigger-preset"
+                    }
+                  }, {
+                    "attributes" : {
+                      "text" : "11/29 – 12/05",
+                      "bounds" : "[419,160][499,175]"
+                    }
+                  } ]
+                }, {
+                  "attributes" : {
+                    "bounds" : "[507,161][517,174]"
+                  }
+                } ]
+              }, {
+                "attributes" : {
+                  "bounds" : "[538,152][738,184]",
+                  "resource-id" : "filter-provider"
+                },
+                "children" : [ {
+                  "attributes" : {
+                    "bounds" : "[538,152][738,184]"
+                  },
+                  "children" : [ {
+                    "attributes" : {
+                      "bounds" : "[550,156][706,180]"
+                    },
+                    "children" : [ {
+                      "attributes" : {
+                        "bounds" : "[550,156][706,180]"
+                      },
+                      "children" : [ {
+                        "attributes" : {
+                          "bounds" : "[550,156][706,180]",
+                          "resource-id" : "el-id-9578-20"
+                        }
+                      } ]
+                    }, {
+                      "attributes" : {
+                        "bounds" : "[550,156][706,180]"
+                      },
+                      "children" : [ {
+                        "attributes" : {
+                          "text" : "全部供应商",
+                          "bounds" : "[550,159][620,177]"
+                        }
+                      } ]
+                    } ]
+                  }, {
+                    "attributes" : {
+                      "bounds" : "[712,161][726,175]"
+                    },
+                    "children" : [ {
+                      "attributes" : {
+                        "bounds" : "[712,161][726,175]"
+                      }
+                    } ]
+                  } ]
+                } ]
+              }, {
+                "attributes" : {
+                  "bounds" : "[746,150][966,186]",
+                  "resource-id" : "filter-model-picker"
+                },
+                "children" : [ {
+                  "attributes" : {
+                    "bounds" : "[746,150][966,186]"
+                  },
+                  "children" : [ {
+                    "attributes" : {
+                      "bounds" : "[746,150][966,186]"
+                    },
+                    "children" : [ {
+                      "attributes" : {
+                        "text" : "全部模型",
+                        "bounds" : "[755,157][940,179]"
+                      }
+                    }, {
+                      "attributes" : {
+                        "bounds" : "[948,158][957,177]"
+                      },
+                      "children" : [ {
+                        "attributes" : {
+                          "bounds" : "[948,158][957,177]"
+                        }
+                      } ]
+                    } ]
+                  } ]
+                } ]
+              }, {
+                "attributes" : {
+                  "bounds" : "[974,152][1054,184]"
+                },
+                "children" : [ {
+                  "attributes" : {
+                    "bounds" : "[990,161][1004,175]"
+                  }
+                }, {
+                  "attributes" : {
+                    "text" : "刷新",
+                    "bounds" : "[1010,161][1038,175]"
+                  }
+                } ]
+              }, {
+                "attributes" : {
+                  "bounds" : "[1074,152][1192,184]"
+                },
+                "children" : [ {
+                  "attributes" : {
+                    "bounds" : "[1090,161][1104,175]"
+                  }
+                }, {
+                  "attributes" : {
+                    "text" : "导出 Excel",
+                    "bounds" : "[1110,161][1176,175]"
+                  }
+                } ]
+              }, {
+                "attributes" : {
+                  "text" : "有请求记录的日期共 0 天（今天尚未结束）",
+                  "bounds" : "[40,194][269,213]"
+                }
+              } ]
+            }, {
+              "attributes" : {
+                "bounds" : "[40,225][1400,257]"
+              },
+              "children" : [ {
+                "attributes" : {
+                  "bounds" : "[40,225][148,257]"
+                },
+                "children" : [ {
+                  "attributes" : {
+                    "bounds" : "[56,234][70,248]"
+                  }
+                }, {
+                  "attributes" : {
+                    "text" : "筛选条件 ",
+                    "bounds" : "[76,234][132,248]"
+                  }
+                } ]
+              } ]
+            }, {
+              "attributes" : {
+                "bounds" : "[40,273][1400,295]"
+              },
+              "children" : [ {
+                "attributes" : {
+                  "text" : "日对账证据",
+                  "bounds" : "[40,273][1400,295]"
+                }
+              }, {
+                "attributes" : {
+                  "bounds" : "[40,307][1400,366]"
+                },
+                "children" : [ {
+                  "attributes" : {
+                    "bounds" : "[40,307][1400,366]"
+                  },
+                  "children" : [ {
+                    "attributes" : {
+                      "text" : "证据类型 ",
+                      "bounds" : "[40,310][350,366]"
+                    },
+                    "children" : [ {
+                      "attributes" : {
+                        "text" : "证据覆盖",
+                        "bounds" : "[40,337][350,366]",
+                        "resource-id" : "daily-section"
+                      }
+                    } ]
+                  }, {
+                    "attributes" : {
+                      "text" : "对账日期",
+                      "bounds" : "[358,307][669,366]"
+                    },
+                    "children" : [ {
+                      "attributes" : {
+                        "bounds" : "[358,334][669,366]"
+                      },
+                      "children" : [ {
+                        "attributes" : {
+                          "bounds" : "[358,334][669,366]"
+                        },
+                        "children" : [ {
+                          "attributes" : {
+                            "bounds" : "[369,335][391,365]"
+                          },
+                          "children" : [ {
+                            "attributes" : {
+                              "bounds" : "[369,335][391,365]"
+                            },
+                            "children" : [ {
+                              "attributes" : {
+                                "bounds" : "[369,343][383,357]"
+                              }
+                            } ]
+                          } ]
+                        }, {
+                          "attributes" : {
+                            "text" : "2026/12/04",
+                            "bounds" : "[391,335][658,365]",
+                            "resource-id" : "el-id-9578-25"
+                          }
+                        }, {
+                          "attributes" : {
+                            "bounds" : "[658,335][658,365]"
+                          },
+                          "children" : [ {
+                            "attributes" : {
+                              "bounds" : "[658,335][658,365]"
+                            }
+                          } ]
+                        } ]
+                      } ]
+                    } ]
+                  }, {
+                    "attributes" : {
+                      "text" : "时区（IANA）",
+                      "bounds" : "[677,312][987,366]"
+                    },
+                    "children" : [ {
+                      "attributes" : {
+                        "text" : "Asia/Shanghai",
+                        "bounds" : "[677,339][987,366]",
+                        "resource-id" : "daily-timezone"
+                      }
+                    } ]
+                  }, {
+                    "attributes" : {
+                      "text" : "租户 ID（选填） ",
+                      "bounds" : "[995,312][1305,366]"
+                    },
+                    "children" : [ {
+                      "attributes" : {
+                        "bounds" : "[995,339][1305,366]",
+                        "resource-id" : "daily-tenant"
+                      }
+                    } ]
+                  }, {
+                    "attributes" : {
+                      "text" : "查询证据",
+                      "bounds" : "[1313,330][1400,366]",
+                      "resource-id" : "daily-load"
+                    }
+                  } ]
+                } ]
+              } ]
+            }, {
+              "attributes" : {
+                "bounds" : "[40,311][1400,351]"
+              },
+              "children" : [ {
+                "attributes" : {
+                  "bounds" : "[56,323][72,339]"
+                }
+              }, {
+                "attributes" : {
+                  "bounds" : "[80,319][360,343]"
+                },
+                "children" : [ {
+                  "attributes" : {
+                    "text" : "所选日期和筛选条件下没有可用的请求记录。",
+                    "bounds" : "[80,319][360,343]"
+                  }
+                } ]
+              } ]
+            }, {
+              "attributes" : {
+                "text" : "按 Asia/Shanghai 自然日统计。实际过账见积分账本，供应商逐次发送和账单见日对账。",
+                "bounds" : "[40,351][1400,371]"
+              }
+            } ]
+          } ]
+        } ]
+      } ]
+    } ]
+  }, {
+    "attributes" : {
+      "bounds" : "[0,1257][1440,1257]",
+      "resource-id" : "el-popper-container-9578"
+    }
+  } ]
+}

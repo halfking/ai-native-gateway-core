@@ -1,0 +1,360 @@
+{
+  "attributes" : {
+    "text" : "      \n",
+    "bounds" : "[0,0][1440,1257]",
+    "url" : "https://llmgo.kxpms.cn/admin/usage-enhanced"
+  },
+  "children" : [ {
+    "attributes" : {
+      "bounds" : "[0,0][1440,1257]",
+      "resource-id" : "app"
+    },
+    "children" : [ {
+      "attributes" : {
+        "bounds" : "[0,0][1440,1257]"
+      },
+      "children" : [ {
+        "attributes" : {
+          "bounds" : "[0,0][1440,110]"
+        },
+        "children" : [ {
+          "attributes" : {
+            "bounds" : "[32,10][154,46]",
+            "resource-id" : "AI Native 组织核心网关"
+          },
+          "children" : [ {
+            "attributes" : {
+              "bounds" : "[76,12][154,44]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "text" : "AI Native",
+                "bounds" : "[76,12][154,28]"
+              }
+            }, {
+              "attributes" : {
+                "text" : "组织核心网关",
+                "bounds" : "[76,29][154,44]"
+              }
+            } ]
+          } ]
+        }, {
+          "attributes" : {
+            "bounds" : "[170,10][1408,47]",
+            "resource-id" : "主导航"
+          },
+          "children" : [ {
+            "attributes" : {
+              "text" : "总览",
+              "bounds" : "[170,10][220,47]"
+            }
+          }, {
+            "attributes" : {
+              "text" : "实时拓扑",
+              "bounds" : "[224,10][300,47]"
+            }
+          }, {
+            "attributes" : {
+              "bounds" : "[304,11][380,45]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "text" : "运营管理",
+                "bounds" : "[304,11][380,45]"
+              }
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[384,11][486,45]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "text" : "供应商与模型",
+                "bounds" : "[384,11][486,45]"
+              }
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[490,11][579,45]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "text" : "密钥与用户",
+                "bounds" : "[490,11][579,45]"
+              }
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[583,11][672,45]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "text" : "请求与会话",
+                "bounds" : "[583,11][672,45]"
+              }
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[676,11][752,45]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "text" : "系统设置",
+                "bounds" : "[676,11][752,45]"
+              }
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[756,11][832,45]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "text" : "接入指南",
+                "bounds" : "[756,11][832,45]"
+              }
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[836,11][886,45]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "text" : "对话",
+                "bounds" : "[836,11][886,45]"
+              }
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[890,11][966,45]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "text" : "运维中心",
+                "bounds" : "[890,11][966,45]"
+              }
+            } ]
+          } ]
+        }, {
+          "attributes" : {
+            "bounds" : "[830,63][1408,99]"
+          },
+          "children" : [ {
+            "attributes" : {
+              "bounds" : "[830,67][858,95]",
+              "resource-id" : "打开本页的数据说明"
+            },
+            "children" : [ {
+              "attributes" : {
+                "bounds" : "[836,73][852,89]"
+              }
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[866,63][1081,99]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "bounds" : "[874,67][974,95]"
+              },
+              "children" : [ {
+                "attributes" : {
+                  "bounds" : "[874,67][974,95]"
+                },
+                "children" : [ {
+                  "attributes" : {
+                    "text" : "G",
+                    "bounds" : "[878,71][898,91]",
+                    "resource-id" : "Gateway"
+                  }
+                }, {
+                  "attributes" : {
+                    "text" : "D",
+                    "bounds" : "[902,71][922,91]",
+                    "resource-id" : "Database"
+                  }
+                }, {
+                  "attributes" : {
+                    "text" : "R",
+                    "bounds" : "[926,71][946,91]",
+                    "resource-id" : "Redis"
+                  }
+                }, {
+                  "attributes" : {
+                    "text" : "T",
+                    "bounds" : "[950,71][970,91]",
+                    "resource-id" : "Tasks (2/5 alive)"
+                  }
+                } ]
+              } ]
+            }, {
+              "attributes" : {
+                "bounds" : "[982,74][1073,87]",
+                "resource-id" : "f49b4a0b"
+              },
+              "children" : [ {
+                "attributes" : {
+                  "text" : "v2.6.20",
+                  "bounds" : "[982,74][1028,87]"
+                }
+              }, {
+                "attributes" : {
+                  "text" : "·",
+                  "bounds" : "[1032,74][1036,87]"
+                }
+              }, {
+                "attributes" : {
+                  "text" : "#3235",
+                  "bounds" : "[1040,74][1073,87]"
+                }
+              } ]
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[1089,67][1173,95]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "bounds" : "[1089,67][1173,95]",
+                "resource-id" : "切到简易模式"
+              },
+              "children" : [ {
+                "attributes" : {
+                  "bounds" : "[1100,77][1108,85]"
+                }
+              }, {
+                "attributes" : {
+                  "text" : "专家模式",
+                  "bounds" : "[1114,74][1162,88]"
+                }
+              } ]
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[1181,63][1217,99]",
+              "resource-id" : "切到深色"
+            },
+            "children" : [ {
+              "attributes" : {
+                "bounds" : "[1191,72][1207,90]"
+              }
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[1225,67][1310,95]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "bounds" : "[1225,67][1310,95]",
+                "resource-id" : "Switch language"
+              },
+              "children" : [ {
+                "attributes" : {
+                  "text" : "\uD83C\uDDE8\uD83C\uDDF3",
+                  "bounds" : "[1238,73][1258,89]"
+                }
+              }, {
+                "attributes" : {
+                  "text" : "zh-CN",
+                  "bounds" : "[1262,74][1297,88]"
+                }
+              } ]
+            } ]
+          }, {
+            "attributes" : {
+              "bounds" : "[1318,69][1408,92]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "bounds" : "[1318,70][1408,92]",
+                "resource-id" : "系统管理员 · 超级管理员"
+              },
+              "children" : [ {
+                "attributes" : {
+                  "text" : "系统管理员",
+                  "bounds" : "[1326,74][1386,88]",
+                  "resource-id" : "app-user-menu-name"
+                }
+              }, {
+                "attributes" : {
+                  "bounds" : "[1390,75][1400,88]"
+                }
+              } ]
+            } ]
+          } ]
+        } ]
+      }, {
+        "attributes" : {
+          "bounds" : "[0,110][1440,1257]"
+        },
+        "children" : [ {
+          "attributes" : {
+            "bounds" : "[0,110][1440,1257]"
+          },
+          "children" : [ {
+            "attributes" : {
+              "bounds" : "[24,134][1416,283]"
+            },
+            "children" : [ {
+              "attributes" : {
+                "bounds" : "[40,150][1400,182]"
+              },
+              "children" : [ {
+                "attributes" : {
+                  "text" : "用量增强分析",
+                  "bounds" : "[40,150][160,182]"
+                }
+              }, {
+                "attributes" : {
+                  "bounds" : "[1156,152][1400,180]"
+                },
+                "children" : [ {
+                  "attributes" : {
+                    "bounds" : "[1156,152][1342,179]",
+                    "resource-id" : "选择时间范围"
+                  },
+                  "children" : [ {
+                    "attributes" : {
+                      "bounds" : "[1190,157][1311,174]",
+                      "resource-id" : "kx-dr-trigger"
+                    },
+                    "children" : [ {
+                      "attributes" : {
+                        "text" : "近 7 天",
+                        "bounds" : "[1190,158][1226,173]",
+                        "resource-id" : "kx-dr-trigger-preset"
+                      }
+                    }, {
+                      "attributes" : {
+                        "text" : "11/29 – 12/05",
+                        "bounds" : "[1230,158][1311,173]"
+                      }
+                    } ]
+                  }, {
+                    "attributes" : {
+                      "bounds" : "[1319,159][1329,172]"
+                    }
+                  } ]
+                }, {
+                  "attributes" : {
+                    "text" : "刷新",
+                    "bounds" : "[1350,152][1400,180]"
+                  }
+                } ]
+              } ]
+            }, {
+              "attributes" : {
+                "text" : "用量增强数据没能加载出来，请重试（原因：event: messagedata: {\"type\":\"queue_snapshot\",\"ts\":\"2026-12-05T00:05:27.262268619Z\",\"queue\":{\"enabled\":true,\"wired\":true,\"sourceVersion\":587,\"pipeline\":{\"depth\":0,\"waitingMsP50\":69,\"waitingMsP95\":1787…）",
+                "bounds" : "[40,194][1400,255]"
+              }
+            } ]
+          } ]
+        } ]
+      } ]
+    } ]
+  }, {
+    "attributes" : {
+      "bounds" : "[0,1257][1440,1257]",
+      "resource-id" : "el-popper-container-8375"
+    }
+  } ]
+}
