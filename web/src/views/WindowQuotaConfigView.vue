@@ -68,9 +68,7 @@ async function loadData() {
     // 检查计费模式
     if (config.billing_mode !== 'token_plan') {
       ElMessage.warning(
- t('windowQuota.error.notTokenPlanMode', {
-          mode: config.billing_mode,
-        })
+        t('windowQuota.error.notTokenPlanMode')
       )
     }
 
@@ -135,7 +133,7 @@ function validateForm(): boolean {
     // limit_credits 必须 >= 0
     if (spec.limit_credits < 0) {
       ElMessage.error(
-        t('windowQuota.error.invalidLimit', { window })
+        t('windowQuota.error.invalidLimit')
       )
       return false
     }
@@ -143,7 +141,7 @@ function validateForm(): boolean {
     // overage_policy 必须是有效值
     if (!['bill', 'warn', 'block'].includes(spec.overage_policy)) {
       ElMessage.error(
- t('windowQuota.error.invalidPolicy', { window })
+        t('windowQuota.error.invalidPolicy')
       )
       return false
     }

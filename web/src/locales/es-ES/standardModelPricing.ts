@@ -2,7 +2,7 @@
 // standardModelPricing.ts — Precios de modelos estándar.
 export default {
   page: {
-    title: 'Fijación de precios de modelo estándar - {name}',
+    title: 'Fijación de precios de modelo estándar',
     refresh: 'Actualizar',
     refreshLoading: 'Cargando…'
   },
@@ -10,13 +10,13 @@ export default {
   //   只在 en-US / zh-CN 落了值，其余 6 个语种缺失 ⇒ key-parity 门报
   //   「hard gate violations」。此处按 en-US / zh-CN 的语义补齐。
   globalModelFilter: {
-    title: 'Filtro global de modelos - {name}',
+    title: 'Filtro global de modelos',
     label: 'Buscar modelos estándar',
     placeholder: 'Seleccionar modelos (admite selección múltiple)…'
   },
   desc: 'Precios de venta del lado del inquilino (créditos / 1M tokens). La base global × descuento se aplica a las dimensiones <strong>no manuales</strong>; los campos manuales no se ven afectados por cambios globales.',
   settings: {
-    title: 'Configuración de precios - {name}',
+    title: 'Configuración de precios',
     inputToken: 'Tokens de entrada',
     outputToken: 'Tokens de salida',
     cacheReadToken: 'Tokens de lectura de caché',
@@ -92,7 +92,7 @@ export default {
 
   history: {
     open: 'Abrir',
-    title: 'Historial - {name}',
+    title: 'Historial',
     empty: 'Sin historial',
     changesTitle: "Cambios de precios",
     openChanges: "Cambios de precios",

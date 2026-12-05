@@ -130,7 +130,9 @@ export default {
           resolveSelected: 'Resolve selected',
           resolveFiltered: 'Resolve all unresolved',
       },
-      table: {          trigger: 'Type',
+      table: {
+          day: 'Day',
+          trigger: 'Type',
           param: 'Param / suggestion',
           status: 'HTTP',
           occurrences: 'Count',

@@ -76,10 +76,10 @@ export default {
   },
   
   error: {
-    notTokenPlanMode: 'The current tenant has not enabled token_plan billing mode (mode: {mode}) and cannot use window quota features',
+    notTokenPlanMode: 'The current tenant has not enabled token_plan billing mode and cannot use window quota features',
     saveFailed: 'Failed to save',
-    invalidLimit: 'The {window} quota limit must be greater than or equal to 0',
-    invalidPolicy: 'The {window} overage policy is invalid, please select a valid policy',
+    invalidLimit: 'Quota limit must be greater than or equal to 0',
+    invalidPolicy: 'Please select a valid overage policy',
   },
   
   note: {

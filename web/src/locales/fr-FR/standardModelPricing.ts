@@ -4,7 +4,7 @@
 // Termes techniques conservés non traduits : canonical_name, credits_per_1m_in/out/cache_in/cache_out, cents_per_credit, global_discount, CNY/USD.
 export default {
   page: {
-    title: 'Tarification du modèle standard - {name}',
+    title: 'Tarification du modèle standard',
     refresh: 'Actualiser',
     refreshLoading: 'Chargement…'
   },
@@ -12,13 +12,13 @@ export default {
   //   只在 en-US / zh-CN 落了值，其余 6 个语种缺失 ⇒ key-parity 门报
   //   「hard gate violations」。此处按 en-US / zh-CN 的语义补齐。
   globalModelFilter: {
-    title: 'Filtre mondial des modèles - {name}',
+    title: 'Filtre mondial des modèles',
     label: 'Rechercher des modèles standard',
     placeholder: 'Sélectionner des modèles (sélection multiple prise en charge)…'
   },
   desc: 'Tarification côté locataire (crédits / 1M tokens). La base globale × remise s\'applique aux dimensions <strong>non manuelles</strong> ; les champs manuels ne sont pas affectés par les modifications globales.',
   settings: {
-    title: 'Paramètres de tarification - {name}',
+    title: 'Paramètres de tarification',
     inputToken: 'Tokens d\'entrée',
     outputToken: 'Tokens de sortie',
     cacheReadToken: 'Tokens de lecture cache',
@@ -94,7 +94,7 @@ export default {
 
   history: {
     open: 'Ouvrir',
-    title: 'Historique - {name}',
+    title: 'Historique',
     empty: 'Aucun historique',
     changesTitle: "Changements de tarifs",
     openChanges: "Changements de tarifs",

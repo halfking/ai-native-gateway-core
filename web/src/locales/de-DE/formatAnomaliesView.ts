@@ -130,7 +130,9 @@ export default {
           resolveSelected: 'Auswahl lösen',
           resolveFiltered: 'Alle ungelösten lösen',
       },
-      table: {          trigger: 'Typ',
+      table: {
+          day: 'Tag',
+          trigger: 'Typ',
           param: 'Parameter / Vorschlag',
           status: 'Status',
           occurrences: 'Anzahl',
