@@ -148,6 +148,16 @@ python3 tests/mock_only_base_image_guard_test.py
 # 有界（实测 465.8MB vs docker 实测 491MB）」。★ 零外部依赖：纯 python3 标准库。
 echo "[verify] docker build context size contract"
 python3 tests/mock_only_dockerignore_context_test.py
+# 2026-12-05（L357 轮）：本地 arm64 镜像构建路径的**生成者↔消费者**契约——
+# `.build-local/llm-gateway-go` 的生成者是 scripts/local-v4-build.sh 自己 go build
+# （L356 轮查清），消费者是 Dockerfile.local-arm64 的 COPY 源；但「两者对得上」
+# 这件事此前**没有任何门守着** ⇒ 改脚本的 -o 目标而不改 Dockerfile ⇒ 镜像构建
+# 不会立刻坏、而是晚一步才炸。本门守住：生成者侧（-o 目标/源包/vendor/交叉编译/
+# GOCACHE 隔离）＋ 消费者侧（COPY 二进制与 web/dist）＋ 两者的对应关系（★ 含
+# 「编译步骤必须排在 docker build 之前」）＋ web/dist 缺失时的退出守卫 ＋ 三条负控。
+# ★ 零外部依赖：纯 python3 标准库，不调 docker、不跑 go build。
+echo "[verify] local arm64 image build path contract"
+python3 tests/mock_only_local_arm64_build_path_test.py
 echo "[verify] deploy session write environment contracts"
 bash tests/deploy_session_write_env_test.sh
 echo "[verify] rollback running-service verification"
