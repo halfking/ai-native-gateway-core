@@ -128,6 +128,17 @@ python3 tests/mock_only_endpoint_contract_test.py
 # ★ 零外部依赖：纯 python3 标准库（只调一次 bash 跑那个 shell helper）。
 echo "[verify] mock-only migration ledger contract"
 python3 tests/mock_only_migration_ledger_contract_test.py
+# 2026-12-05（L354 轮）：模拟供应商腿的**基础镜像口径**契约＋URSM 模式口径。
+# ① MOCK_GO_IMAGE / MOCK_RUNTIME_IMAGE / MOCK_PG_IMAGE 名字像「产物镜像」、实则是
+#    「**构建基础镜像**」⇒ 本轮实测把产物镜像传进去 ⇒ mock-upstream 构建报 exit 127
+#    （＝容器里没有 go）⇒ 而报错完全看不出是传错了镜像 ⇒ 且第一次能起栈是靠
+#    buildkit 陈旧缓存掩盖的 ⇒ 本门守住「产物镜像 ≠ 基础镜像」＋「起栈前有守卫」＋
+#    「守卫对产物镜像必须拦下且报错要带可抄的替代值」＋「守卫不许被 .env 分支绕过」。
+# ② URSM_V2_MODE 必须钉死：默认值 authoritative 会硬拒空租户 seed，而 mock 栈的
+#    数据面身份是无租户的环境静态键 ⇒ 栈的绿红取决于 boot 时 DB 残留 ⇒ 不可复现。
+# ★ 零外部依赖：纯 python3 标准库（行为部分需要 docker，缺 docker 时跳过）。
+echo "[verify] mock-only base image + URSM mode contract"
+python3 tests/mock_only_base_image_guard_test.py
 echo "[verify] deploy session write environment contracts"
 bash tests/deploy_session_write_env_test.sh
 echo "[verify] rollback running-service verification"
