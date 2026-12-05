@@ -288,9 +288,7 @@ export default {
       model: 'Por modelo',
       provider: 'Por proveedor',
       intent: 'Por intención',
-      shareChart: 'Participación de coste',
-      detailChart: 'Desglose (entrada vs salida)',
-      otherNote: 'Otros {count} elementos: {cost}',
+      shareChart: 'Participación de coste',      otherNote: 'Otros {count} elementos: {cost}',
       otherLabel: 'Otros',
       colModel: 'Modelo',
       colProvider: 'Proveedor',
@@ -303,10 +301,7 @@ export default {
       colShare: 'Participación',
       colLatency: 'Latencia media',
     },
-    charts: {
-      inputCost: 'Coste entrada',
-      outputCost: 'Coste salida',
-    },
+    charts: {    },
     cache: {
       title: 'Economía de caché',
       hitRate: 'Tasa de aciertos',
@@ -317,9 +312,7 @@ export default {
       compressionSaved: 'Ahorro por compresión',
       compressionCount: '{n} compresiones',
       savingsRate: 'Tasa de ahorro global',
-      totalSaved: 'Ahorro total {cost}',
-      actualSpend: 'Gasto real',
-      effectiveRatio: '{pct} del coste sin optimizar',
+      totalSaved: 'Ahorro total {cost}',      effectiveRatio: '{pct} del coste sin optimizar',
       totalRequests: 'Solicitudes totales',
     },
     errors: {

@@ -110,9 +110,7 @@ export default {
           autoRecovered: '自動復旧',
           total: '合計',
       },
-      filter: {
-          day: '日付',
-          dayRange: '期間',
+      filter: {          dayRange: '期間',
           trigger: '種別',
           triggerPlaceholder: '種別を選択…',
       },
@@ -132,9 +130,7 @@ export default {
           resolveSelected: '選択を解決',
           resolveFiltered: '未解決を一括解決',
       },
-      table: {
-          day: '日付',
-          trigger: '種別',
+      table: {          trigger: '種別',
           param: 'パラメータ / 提案',
           status: 'ステータス',
           occurrences: '回数',

@@ -1,23 +1,17 @@
 // Auto-translated draft (es-ES) · 2026-07-02 · please review
 // standardModelPricing.ts — Precios de modelos estándar.
 export default {
-  page: {
-    title: 'Gestión de precios',
-    refresh: 'Actualizar',
+  page: {    refresh: 'Actualizar',
     refreshLoading: 'Cargando…',
   },
   // ★ D23（2026-11-19 审计轮）：上游 797b42067 引入 globalModelFilter 时
   //   只在 en-US / zh-CN 落了值，其余 6 个语种缺失 ⇒ key-parity 门报
   //   「hard gate violations」。此处按 en-US / zh-CN 的语义补齐。
   globalModelFilter: {
-    label: 'Buscar modelos estándar',
-    title: 'Seleccionar modelos',
-    placeholder: 'Seleccionar modelos (admite selección múltiple)…',
+    label: 'Buscar modelos estándar',    placeholder: 'Seleccionar modelos (admite selección múltiple)…',
   },
   desc: 'Precios de venta del lado del inquilino (créditos / 1M tokens). La base global × descuento se aplica a las dimensiones <strong>no manuales</strong>; los campos manuales no se ven afectados por cambios globales.',
-  settings: {
-    title: 'Base global (créditos / 1M tokens)',
-    inputToken: 'Tokens de entrada',
+  settings: {    inputToken: 'Tokens de entrada',
     outputToken: 'Tokens de salida',
     cacheReadToken: 'Tokens de lectura de caché',
     cacheWriteToken: 'Tokens de escritura de caché',
@@ -40,13 +34,9 @@ export default {
     modeLabel: 'Modo de precios',
     selectedModels: 'Modelos seleccionados',
   },
-  table: {
-    colModel: 'Modelo estándar',
-    colStatus: 'Estado',
+  table: {    colStatus: 'Estado',
     edit: 'Precio',
-    reset: 'Restablecer',
-    empty: 'Sin modelos',
-    statusDefault: 'Global',
+    reset: 'Restablecer',    statusDefault: 'Global',
     statusFullCustom: 'Totalmente manual',
     statusPartialCustom: '{n}/4 manual',
     manualTagTitle: 'Precio manual',
@@ -74,9 +64,7 @@ export default {
  copyPrice: 'Copiar precios',
  paste: 'Pegar',
  expand: 'Expandir',
- collapse: 'Contraer',
-    title: 'Precio manual: {name}',
-    hint: 'Marque "Manual" e introduzca los créditos; las dimensiones no marcadas siguen la base global × descuento.',
+ collapse: 'Contraer',    hint: 'Marque "Manual" e introduzca los créditos; las dimensiones no marcadas siguen la base global × descuento.',
     fieldSuffix: ': precio manual',
     resetBase: 'Restablecer a la base',
     globalApprox: 'Global ≈ {value}',
@@ -102,33 +90,9 @@ export default {
     video: 'Video',
   },
 
-  market: {
-    open: "Precios de mercado",
-    title: "Comparación de precios de mercado (feed salesdecorate)",
-    syncAsOf: "Al {date} · {rows} filas incorporadas",
-    resolved: "{n} resueltos a este gateway",
-    searchPlaceholder: "Buscar nombre de modelo…",
-    onlyResolved: "Solo resueltos",
-    search: "Buscar",
-    empty: "Datos de mercado vacíos: ejecute scripts/market-price-sync.py en 211 o espere la recolección diaria",
-    colModel: "Modelo",
-    colMarketMin: "Mínimo mercado entrada/salida (CNY/1M)",
-    colFloors: "Suelo internacional/doméstico (moneda original · plataformas)",
-    colMarketMinOut: "Mínimo mercado salida (CNY/1M)",
-    colVendor: "Ancla de fabricante entrada/salida (CNY/1M)",
-    colRetail: "Nuestro precio entrada/salida (CNY/1M)",
-    colPlatforms: "Plataformas",
-    colDrift: "Minorista / mercado",
-    unresolved: "Sin resolver",
-  },
+  market: {    syncAsOf: "Al {date} · {rows} filas incorporadas",    searchPlaceholder: "Buscar nombre de modelo…",    empty: "Datos de mercado vacíos: ejecute scripts/market-price-sync.py en 211 o espere la recolección diaria",    colMarketMin: "Mínimo mercado entrada/salida (CNY/1M)",    colVendor: "Ancla de fabricante entrada/salida (CNY/1M)",    colPlatforms: "Plataformas",  },
 
-  history: {
-    title: "Historial de precios",
-    changesTitle: "Cambios de precios",
-    open: "Historial",
-    openChanges: "Cambios de precios",
-    empty: "Todavía no hay periodos de precio registrados para este modelo.",
-    current: "actual",
+  history: {    changesTitle: "Cambios de precios",    openChanges: "Cambios de precios",    current: "actual",
     until: "hasta {time}",
     mode: "Modo de facturación",
     source: "Fuente",

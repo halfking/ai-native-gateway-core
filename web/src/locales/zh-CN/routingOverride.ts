@@ -17,9 +17,7 @@ export default {
     all: '(全部)',
     refresh: '刷新',
     loading: '加载中…',
-    newOverride: '+ 新建覆盖',
-    cancel: '取消',
-  },
+    newOverride: '+ 新建覆盖',  },
   create: {
     title: '新建路由覆盖',
     hintPin: '固定：强制该模型排在候选首位（无视得分）。',

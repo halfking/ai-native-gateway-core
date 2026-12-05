@@ -3,23 +3,17 @@
 // Namespaces: page / desc / settings / table / editModal / status / feedback.
 // Technische Begriffe bleiben unübersetzt: canonical_name, credits_per_1m_in/out/cache_in/cache_out, cents_per_credit, global_discount, CNY/USD.
 export default {
-  page: {
-    title: 'Preisverwaltung',
-    refresh: 'Aktualisieren',
+  page: {    refresh: 'Aktualisieren',
     refreshLoading: 'Wird geladen…',
   },
   // ★ D23（2026-11-19 审计轮）：上游 797b42067 引入 globalModelFilter 时
   //   只在 en-US / zh-CN 落了值，其余 6 个语种缺失 ⇒ key-parity 门报
   //   「hard gate violations」。此处按 en-US / zh-CN 的语义补齐。
   globalModelFilter: {
-    label: 'Standardmodelle durchsuchen',
-    title: 'Modelle auswählen',
-    placeholder: 'Modelle auswählen (Mehrfachauswahl unterstützt)…',
+    label: 'Standardmodelle durchsuchen',    placeholder: 'Modelle auswählen (Mehrfachauswahl unterstützt)…',
   },
   desc: 'Mandantenseitige Verkaufspreise (Credits / 1M Token). Die globale Basis × Rabatt wird auf <strong>nicht manuelle</strong> Dimensionen angewendet; manuelle Felder sind von globalen Änderungen nicht betroffen.',
-  settings: {
-    title: 'Globale Basis (Credits / 1M Token)',
-    inputToken: 'Eingabe-Token',
+  settings: {    inputToken: 'Eingabe-Token',
     outputToken: 'Ausgabe-Token',
     cacheReadToken: 'Cache-Lese-Token',
     cacheWriteToken: 'Cache-Schreib-Token',
@@ -42,13 +36,9 @@ export default {
     modeLabel: 'Preismodus',
     selectedModels: 'Ausgewählte Modelle',
   },
-  table: {
-    colModel: 'Standardmodell',
-    colStatus: 'Status',
+  table: {    colStatus: 'Status',
     edit: 'Preis',
-    reset: 'Zurücksetzen',
-    empty: 'Keine Modelle',
-    statusDefault: 'Global',
+    reset: 'Zurücksetzen',    statusDefault: 'Global',
     statusFullCustom: 'Vollständig manuell',
     statusPartialCustom: '{n}/4 manuell',
     manualTagTitle: 'Manuelle Preisgestaltung',
@@ -76,9 +66,7 @@ export default {
  copyPrice: 'Preise kopieren',
  paste: 'Einfügen',
  expand: 'Ausklappen',
- collapse: 'Einklappen',
-    title: 'Manuelle Preisgestaltung: {name}',
-    hint: 'Aktivieren Sie „Manuell" und tragen Sie Credits ein; nicht aktivierte Dimensionen folgen weiterhin der globalen Basis × Rabatt.',
+ collapse: 'Einklappen',    hint: 'Aktivieren Sie „Manuell" und tragen Sie Credits ein; nicht aktivierte Dimensionen folgen weiterhin der globalen Basis × Rabatt.',
     fieldSuffix: ': Manuelle Preisgestaltung',
     resetBase: 'Auf Basis zurücksetzen',
     globalApprox: 'Global ≈ {value}',
@@ -104,33 +92,9 @@ export default {
     video: 'Video',
   },
 
-  market: {
-    open: "Marktpreise",
-    title: "Marktpreisvergleich (salesdecorate-Feed)",
-    syncAsOf: "Stand {date} · {rows} Zeilen übernommen",
-    resolved: "{n} zu diesem Gateway aufgelöst",
-    searchPlaceholder: "Modellname suchen…",
-    onlyResolved: "Nur aufgelöste",
-    search: "Suchen",
-    empty: "Marktdaten leer - scripts/market-price-sync.py auf 211 ausführen oder auf den täglichen Crawl warten",
-    colModel: "Modell",
-    colMarketMin: "Marktminimum in/out (CNY/1M)",
-    colFloors: "Übersee-/Inlandsuntergrenze (Originalwährung · Plattformen)",
-    colMarketMinOut: "Marktminimum Output (CNY/1M)",
-    colVendor: "Herstelleranker in/out (CNY/1M)",
-    colRetail: "Unser Einzelpreis in/out (CNY/1M)",
-    colPlatforms: "Plattformen",
-    colDrift: "Einzelpreis / Markt",
-    unresolved: "Unaufgelöst",
-  },
+  market: {    syncAsOf: "Stand {date} · {rows} Zeilen übernommen",    searchPlaceholder: "Modellname suchen…",    empty: "Marktdaten leer - scripts/market-price-sync.py auf 211 ausführen oder auf den täglichen Crawl warten",    colMarketMin: "Marktminimum in/out (CNY/1M)",    colVendor: "Herstelleranker in/out (CNY/1M)",    colPlatforms: "Plattformen",  },
 
-  history: {
-    title: "Preishistorie",
-    changesTitle: "Preisänderungen",
-    open: "Historie",
-    openChanges: "Preisänderungen",
-    empty: "Für dieses Modell wurden noch keine Preiszeiträume erfasst.",
-    current: "aktuell",
+  history: {    changesTitle: "Preisänderungen",    openChanges: "Preisänderungen",    current: "aktuell",
     until: "bis {time}",
     mode: "Abrechnungsmodus",
     source: "Quelle",
