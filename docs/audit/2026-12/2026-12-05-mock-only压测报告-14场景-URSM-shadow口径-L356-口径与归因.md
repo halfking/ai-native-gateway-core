@@ -141,3 +141,40 @@ bash tests/mock-system-test/run-mock-only.sh gate     # G1–G6
 
 本轮原始报告（**被 `.gitignore` 忽略、★ 证据不进仓等于没有 ★**）：
 `tests/mock-system-test/reports/mock-only-20261205T100526Z.{json,md}`（已复制进本目录）。
+
+---
+
+## 七、★ 候选诊断类日志的定性（★ 受控复现、★ 顾问复核点名的第三处 ★）
+
+全量跑日志里除 500 之外还有两类诊断，顾问复核点名为「未分类」：
+
+- `[candidate_diag] cache_empty` **9** 条 ＋ `[candidate_diag] db_empty` **1** 条
+- `router: all candidates unavailable` **13** 条（`reasons={"state:rate_limit":3}`）
+
+**受控复现**（★ 单场景开关：★ `mock_only_loadtest.py --scenarios S05,S06` ★）：
+
+```bash
+docker exec lgw-mock-only-clients python3 /workspace/mock_only_loadtest.py --scenarios S05,S06
+# ⇒ [10:16:44] ⇒ S05_rate_limit_429: ✅ PASS
+# ⇒ [10:17:05] ⇒ S06_all_down_graceful: ✅ PASS
+# ⇒ 测试完成: 2/2 通过
+```
+
+| 观测项 | 全量跑 | 受控复跑（S05+S06） |
+|---|---|---|
+| `candidate_diag` cache_empty / db_empty | 9 / 1 | **9 / 1**（计数完全对上） |
+| `router: all candidates unavailable` | 13 | **13**（计数完全对上） |
+| 落点时刻 | 09:51:40–09:51:53 | 10:16:48–10:17:05（**S06 窗口 10:16:46–10:17:05**） |
+| 窗口内 `status:500` | — | **0** |
+| 窗口内 `status:503` | — | **15** |
+| S06 判据读数 | — | 15 请求**全部 503**、0% 成功（不伪成功）、p95 16,838.2ms（<90s）⇒ **PASS** |
+| S05 判据读数 | — | 120/120 全绿、alpha 恒 429 被网关吸收 ⇒ **PASS** |
+
+**定性**：这两类诊断**全部落在 S06「四家全倒」的注入窗口内**，
+**与请求失败无因果关系**（复跑窗口内 **500 = 0**，S06 的 15 个请求**全部**拿到 503）⇒
+**是 S06 的预期诊断输出、不是新缺陷、也不是裁决项 A 的「模型零 offer」第三类**。
+
+**★ 但如实登记**：S06 判据「必须 5xx」与产品「永久性原因用 4xx」的**口径冲突仍未裁决**（★ 沿用既有 owner 裁决项、★ 本轮不代改 ★）。
+
+**★ 一条取证说明**：★ 本轮全量跑结束后 mock 栈被停（★ 容器移除 ⇒ 日志随容器消失 ★）★
+⇒ ★ 上表的「全量跑」列是**停栈前**采到的读数、★ 「受控复跑」列是**重新起栈后**（★ 免 `--build`、★ 同一镜像 ★）实测 ⇒ ★ **两列的计数完全对上** ★
