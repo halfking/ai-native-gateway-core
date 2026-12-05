@@ -1263,7 +1263,7 @@ docs/audit/playbook/runs/R69-2026-09-27/agent-D07-D10.md	383c4b976430d41003a6f36
 docs/audit/playbook/runs/R69-2026-09-27/agent-D09-D13.md	383c4b976430d41003a6f363ca2cb9589d00d4a6	2026-09-27	26	0	
 docs/audit/playbook/runs/R69-2026-09-27/agent-D15-D14.md	383c4b976430d41003a6f363ca2cb9589d00d4a6	2026-09-27	36	0	
 docs/audit/playbook/runs/R69-2026-09-27/agent-D16-D01.md	383c4b976430d41003a6f363ca2cb9589d00d4a6	2026-09-27	39	0	
-docs/audit/playbook/runs/R69-2026-09-27/agent-D17-reconciliation.md	383c4b976430d41003a6f363ca2cb9589d00d4a6	2026-09-27	20	0	
+docs/audit/playbook/runs/R69-2026-09-27/agent-D17-reconciliation.md	60072568114264393bb65fed3748eb5753f6a84d	2026-09-27	20	0	
 docs/audit/playbook/runs/R71-2026-09-27/agent-D01-D02.md	afac72dd5bd900731692c7b834e4f06059a5be5e	2026-09-27	54	0	
 docs/audit/playbook/runs/R71-2026-09-27/agent-D07-D06.md	afac72dd5bd900731692c7b834e4f06059a5be5e	2026-09-27	23	0	
 docs/audit/playbook/runs/R71-2026-09-27/agent-D08-D09.md	afac72dd5bd900731692c7b834e4f06059a5be5e	2026-09-27	41	0	
@@ -1312,7 +1312,7 @@ docs/audit/playbook/runs/R98-2026-10-03/agent-wpa-r37-fixes-recheck.md	9c2bc1f16
 docs/audit/playbook/runs/R98-2026-10-03/agent-wpb-traversal-fixes.md	9c2bc1f16597cbcb6baf65f945d6f4067d2d0ab5	2026-10-03	11	0	
 docs/audit/usage_ledger缺列决策简报.md	79a554366760f9536161b06b46fa82f59f360da9	2026-10-03	2	0	
 docs/audit/verify/R66-entry2-ollama-parser-incremental.md	985d23ae911e2d4aa73382abdffddd966fd24094	2026-09-25	12	0	
-docs/audit/weekly-audit-goals-2026-12-05.md	14c9cf0c267ec35c72b4cf2aedf290b5df497ae2	2026-12-06	15	0	
+docs/audit/weekly-audit-goals-2026-12-05.md	60072568114264393bb65fed3748eb5753f6a84d	2026-12-06	15	0	
 docs/audit/列表控件普查.md	f9fb532193612febdee05f7766dd8d7240dd1a08	2026-10-03	1	0	
 docs/audit/第七轮-T2量具自证与三处定性.md	0b7873c07d454d4280743f81c3fb6ce09c857960	2026-10-04	1	0	
 docs/audit/第三轮-动态详情页与名称排序.md	8587e167567e7cd954a6c95a661464f1c2bfdec9	2026-10-03	1	0	
@@ -1453,7 +1453,7 @@ docs/handoff/20260915-storage-s1b-close-observation-s3-sample/PROMPTS.md	3ab62ea
 docs/handoff/20260923-245-boot-burnpoint/HANDOFF.md	d5eeb71ebdd8fbd3a179f8b1e136946d821c6575	2026-09-23	1	0	
 docs/handoff/20260924-r0924-supplier-protocol-optimization-audit.md	305089d63e9d2b3f816df6482dc2901849a772f7	2026-09-24	2	0	
 docs/handoff/20260925-probe-healthy-zero-probe-audit.md	b268efbf9e27a24a5b278ee228e0533cf1707abc	2026-09-25	1	0	
-docs/handoff/20260930-audit-v3-round41-closeout.md	80a9a87ab4c9f5ce5cee40ec1612d8f2b3fb7f93	2026-09-30	3	0	
+docs/handoff/20260930-audit-v3-round41-closeout.md	60072568114264393bb65fed3748eb5753f6a84d	2026-09-30	3	0	
 docs/handoff/20260930-fresh-install-chain-review.md	8c7a696b7503bc714e5b2f24eee653cf65613fb7	2026-09-30	4	0	
 docs/handoff/20260930-fresh-install-p0-fixes.md	6692b99f6fc3f3664500b22d0931a634dc3f1936	2026-09-30	1	0	
 docs/handoff/20261001-auto-role-routing-mainstream-fallback-handoff.md	0966412fbcef76d36f32706ad6e6ad10719c4b2d	2026-10-02	1	0	
@@ -1557,14 +1557,14 @@ docs/全面审计v3/04-V1V2存储同步机制验证报告.md	2cf2e50fd5146f70287
 docs/全面审计v3/05-会话统计口径问题根因分析与修复方案.md	2cf2e50fd5146f70287aefe9eadc913d183d8fb6	2026-11-23	2	0	
 docs/全面审计v3/2026-09-29/01-架构与需求契约.md	d141c8036bae77f5f25427e58eaf04b7bb9fed63	2026-09-29	12	0	
 docs/全面审计v3/2026-09-29/02-审计证据与缺陷台账.md	2d750fb418d03aede7ebde247ad8726e7fe7ef09	2026-09-30	20	0	
-docs/全面审计v3/2026-09-29/03-执行方案与进度.md	03ce23e18650753ada35fcca73876e99c3a1be57	2026-10-01	108	0	
+docs/全面审计v3/2026-09-29/03-执行方案与进度.md	60072568114264393bb65fed3748eb5753f6a84d	2026-10-01	108	0	
 docs/全面审计v3/2026-09-29/04-版本与冗余实现清单.md	d141c8036bae77f5f25427e58eaf04b7bb9fed63	2026-09-29	5	0	
 docs/全面审计v3/2026-09-29/06-外部项目借鉴与决策.md	d141c8036bae77f5f25427e58eaf04b7bb9fed63	2026-09-29	22	0	
 docs/全面审计v3/2026-09-29/07-原生协议输出治理修正方案.md	2f04b1b602a9eded4f9d384457823d6ecd0ed89a	2026-09-30	6	0	
 docs/全面审计v3/2026-09-29/09-大表热分区与双存储审计.md	ec5edcfd7ab1c96511fbf121384c6351fe02e3d7	2026-09-30	26	0	
 docs/全面审计v3/2026-09-29/12-F04持久化协议能力设计.md	f0cd162fc61aa7b696c13bc603c6d16e182fd90d	2026-09-30	8	0	
 docs/全面审计v3/2026-09-29/13-WIP-build-status.md	b3c65cb85585117632d0f426c9b03435affd9f2e	2026-09-29	8	0	
-docs/全面审计v3/2026-09-29/14-48h修订审计二十五轮.md	6029e9ff9c57f9586d3c7ff9057dc43eaa9ef58b	2026-09-29	21	0	
+docs/全面审计v3/2026-09-29/14-48h修订审计二十五轮.md	60072568114264393bb65fed3748eb5753f6a84d	2026-09-29	21	0	
 docs/全面审计v3/2026-09-29/15-修订审计二十六轮.md	ee101fa68bce2571e63dd7547da7c3701646eeae	2026-09-29	2	0	
 docs/全面审计v3/2026-09-29/16-修订审计二十七轮.md	cf717957e7aed6ba74236605c0e3ff4d73c1bc19	2026-09-29	1	0	
 docs/全面审计v3/2026-09-29/17-修订审计二十八轮.md	e99c3de8abaf0c582bcce1115885e624beddf424	2026-09-29	1	0	
@@ -1820,7 +1820,7 @@ docs/全面审计v3/2026-11-22/子审计-C-errorplaybook-meta.md	ebe22a9d9481b7c
 docs/全面审计v3/2026-11-22/子审计-D-frontend-contract-ui.md	ebe22a9d9481b7caa94e0f270f94c149b469ae31	2026-11-22	26	0	
 docs/全面审计v3/2026-11-28/01-48h修正面审计执行报告.md	5fc295e596cd88121aa8390a5f58c3b200755211	2026-11-28	3	0	
 docs/全面审计v3/2026-11-29/01-48h修正面审计执行报告-晚轮.md	e669d0fb02147013ae6f6f741f47a426650ee09a	2026-11-29	7	0	
-docs/全面审计v3/README.md	ebe22a9d9481b7caa94e0f270f94c149b469ae31	2026-11-22	659	0	
+docs/全面审计v3/README.md	60072568114264393bb65fed3748eb5753f6a84d	2026-11-22	659	0	
 docs/全面测试/history/T1-2026-09-23-round.md	5d3bf72bead53c3c6a3f68eeb0c6cdcf3ba0026d	2026-09-24	4	0	
 docs/历史零值cost回填迁移方案-2026-12-01.md	7127241d94bcb256396a60a4b468e44b0ea228b9	2026-12-01	6	0	
 docs/审计/P0-B_被动指纹断链修复_2026-11-10.md	796d9884cfc53d00ffe5a6b7e53f87687e5992e2	2026-11-11	9	0	
