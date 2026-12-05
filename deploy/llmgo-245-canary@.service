@@ -81,5 +81,17 @@ ProtectHome=true
 LimitNOFILE=65536
 LimitNPROC=32768
 
+# ★ 2026-12-06：ReadWritePaths=/etc/llm-gateway-go ★
+#   ★ 理由（真机实测）：★ ProtectSystem=full 把 **/etc 整棵树挂成只读** ★
+#   ⇒ ★ 系统配置页「敏感 env 直改」（/api/admin/system-config-unified/env/write）
+#   ★ 在 245/154 上 **必然失败** ★：★ 落笔前要先在同目录建备份
+#   ★ （env.bak.<ts>）＋ 临时文件 ★ ⇒ ★ 只读挂载下第一步就 EROFS ★
+#   ⇒ ★ 实测逐字：★ 「backup failed: open /etc/llm-gateway-go/env.bak.…:
+#   ★ read-only file system」 ★ ⇒ ★ HTTP 500 ★。
+#   ★ 而**这是产品既有设计要支持的能力**（245 双写 SSOT／154 单文件）★
+#   ⇒ ★ 只放开这一个目录、★ 不整体关掉 ProtectSystem ★。
+#   ★ 判据门：★ tests/deploy_unit_env_writepath_contract_test.sh ★
+ReadWritePaths=/etc/llm-gateway-go
+
 [Install]
 WantedBy=multi-user.target
