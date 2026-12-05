@@ -508,6 +508,9 @@ $ grep -cE '\.go:[0-9]' docs/archive/process/incidents-collection/2026-08-31-154
   此后的新迁移（`2026-10-05` 加 `rpa_claims`、`2026-12-05` 手工加 `pending_review`）**只改 dump、不进生产**。
 - ⇒ **漂移族定义**：任何 2026-06-25 之后新增的 schema 对象，**在生产与新装环境里可能被区别对待**；
   本轮已证 `pending_review` 这一条，`crm_cs_feedback` 等缺表是同一机制的另一批受害者。
+- ★ **可复现取证件已落 crm-go 仓**：`crm-go` 仓 `docs/evidence/w051-prod-schema-drift-20261206/`
+  （`check_prod_schema.sh` 只读复现脚本 ＋ `prod-readings-2026-12-06.txt` 实跑读数 ＋ README 结论/边界/建议）
+  ⇒ 本节每一条读数都可用 `PROD_DB_TUNNEL=252 bash …/check_prod_schema.sh` 原地复算（本轮实跑 EXIT=0）。
 
 ### 8.3.5 本轮**没有**做到的事（如实登记）
 
