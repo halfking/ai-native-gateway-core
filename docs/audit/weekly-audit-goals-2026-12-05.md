@@ -533,6 +533,28 @@ $ grep -cE '\.go:[0-9]' docs/archive/process/incidents-collection/2026-08-31-154
 ＋ README（结论 / 边界 / 建议 / 本轮自我订正）
 ⇒ 复算：`PROD_DB_TUNNEL=252 bash docs/evidence/w051-prod-schema-drift-20261206/check_prod_schema.sh`
 
+### 8.3.6 治本产出已落 crm-go 仓（★ 不依赖生产写授权的部分先做掉 ★）
+
+| 产出 | 作用 | 验证方式 |
+|---|---|---|
+| `crm-go` 仓 `scripts/run_schema_migrations.sh` | **补上「发布链路没有迁移这一环」**：按**显式清单**顺序执行、逐条登记版本、**幂等**（已登记即跳过）、**失败即停**（一条一事务，失败回滚且不写台账） | 一次性 `postgres:17-alpine` + 最小夹具实跑四条回归：首跑执行 → 复跑全跳过 → 故意失败 ⇒ `RC=3` 且台账未污染 → 测试容器已删 |
+| `crm-go` 仓 `scripts/schema_migrations.manifest` | 显式清单（版本键｜文件｜说明）。★ **不用「扫目录」**：仓库有三条并行 SQL 序列且**编号会重号**（`docs/governance/execution.md` 记过「同一迁移号分属两条链」）⇒ 顺序与取舍是人的决定 | `--dry-run` 输出计划且**不连库不写** |
+| `crm-go` 仓 `migrations/023_crm_cs_session_events_rls_policy.sql` | 补会话事件表的 shop 隔离策略 | ★ **根因实测**：`CREATE POLICY` **不支持 `IF NOT EXISTS`**（实跑报 `syntax error at or near "NOT"`）⇒ 仓内旧迁移 007 的写法**根本执行不了** ⇒ 这就是「RLS 开着却零策略」的直接根因；本条改用 `DO $$` + `pg_policies` 存在性判断，且依赖列逐个实测核对 |
+| `crm-go` 仓 `deploy/crm-go-deploy-184.sh` 新增 Step 3.5 | 发布时可选执行迁移：**默认关**（不改既有发布行为），`CRM_GO_MIGRATE=1` 时从 184 的 k8s Secret 取真实 DSN（不回显）先 `--dry-run` 再执行，失败即中止发布 | `bash -n` 语法通过；跳过分支会打出等价手动命令 |
+
+★ 隔离库回归的**关键读数**：策略补上前后，同一个**非属主探针角色**读 `crm_cs_session_events`
+从 **0 行变成 1 行** ⇒ RLS 空洞既被证实、也被修好（该洞在真实库里会让应用角色读不到会话事件、写入被拒 42501）。
+
+### 8.3.7 两条 owner 决策的处置（★ 如实登记，不代认领 ★）
+
+- 本轮就两条决策征询了 owner（CRM 生产约束的收口路径、doc-tools 令牌签发方与 grant 置备规则），
+  **两者均为【60s 超时自动选中推荐项】，不是 owner 的显式确认**。
+- ⇒ 按「自动选中不得当作授权」的纪律，**本轮没有做**：① 任何生产写（含执行 022、含在生产建策略）；
+  ② 任何鉴权接线改动（doc-tools 的令牌签发与 grant 置备）。
+- ⇒ 已做的是**不依赖授权的部分**：取证、判别式、台账订正、迁移执行器与 023 迁移、发布钩子（默认关）。
+- ⇒ 下一步仍需 owner **显式**确认两件事：① 是否授权执行 022（生产写）并给出/授权取生产容器的实际 DSN；
+  ② doc-tools 令牌签发方与 grant 置备规则的正式口径（确认后才做鉴权接线）。
+
 ### 8.3.6 本轮**没有**做到的事（如实登记）
 
 - **未**取得**生产**库的 `pg_get_constraintdef` 实况 ⇒ **L2 仍开着**（只差生产容器的实际 DSN）
