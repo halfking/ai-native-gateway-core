@@ -1,0 +1,54 @@
+
+Web support is in Beta. We would appreciate your feedback!
+
+ > Flow 08-admin-data-ops
+Launch app "${BASE_URL}"... COMPLETED
+Run _shared/login.yaml...
+  Open ${BASE_URL}/?login=1... COMPLETED
+  Assert that id: login-modal-title is visible... COMPLETED
+  Tap on id: login-username... COMPLETED
+  Erase 20 characters... COMPLETED
+  Input text ${ADMIN_USER}... COMPLETED
+  Tap on id: login-password... COMPLETED
+  Erase 40 characters... COMPLETED
+  Input text ${ADMIN_PASSWORD}... COMPLETED
+  Press Enter key... COMPLETED
+  Retry 2 times...
+    Assert that id: login-modal-title is not visible... COMPLETED
+  Retry 2 times... COMPLETED
+  Assert that "${ADMIN_DISPLAY_NAME}" is visible... COMPLETED
+  Open ${BASE_URL}/dashboard... COMPLETED
+  Assert that "${ADMIN_DISPLAY_NAME}" is visible... COMPLETED
+Run _shared/login.yaml... COMPLETED
+Run ${output.t0 = Date.now()}... COMPLETED
+Open ${BASE_URL}/admin/usage... COMPLETED
+Assert that "成本对比" is visible... COMPLETED
+Run ${output.ms__admin_usage = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}... COMPLETED
+slow-check:/admin/usage... COMPLETED
+Run ${output.t0 = Date.now()}... COMPLETED
+Open ${BASE_URL}/admin/usage-trends... COMPLETED
+Assert that "用量趋势分析" is visible... COMPLETED
+Run ${output.ms__admin_usage_trends = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}... COMPLETED
+slow-check:/admin/usage-trends... WARNED
+
+
+ Warning: Assertion is false: false is true
+Run ${output.t0 = Date.now()}... COMPLETED
+Open ${BASE_URL}/admin/usage-enhanced... COMPLETED
+Assert that "用量增强分析" is visible... COMPLETED
+Run ${output.ms__admin_usage_enhanced = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}... COMPLETED
+slow-check:/admin/usage-enhanced... COMPLETED
+Assert that id: usage-enhanced-projection-source is visible... FAILED
+
+Assertion is false: id: usage-enhanced-projection-source is visible
+
+Assertion 'id: usage-enhanced-projection-source is visible' failed. Check the UI hierarchy in debug artifacts to verify the element state and properties.
+
+Possible causes:
+- Element selector may be incorrect - check if there are similar elements with slightly different names/properties.
+- Element may be temporarily unavailable due to loading state
+- This could be a real regression that needs to be addressed
+
+==== Debug output (logs & screenshots) ====
+
+/Users/niuer/workspace/ai-native-tools/llm-gateway/llm-gateway-go-3/maestro/reports/20261205-080403.Zuebuu/08-admin-data-ops/2026-12-05_080445
