@@ -346,8 +346,13 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★ 接线四点）⇒ ★ 逐锚点实测 Recovery **:8685**、Auth **:8701**、
 		// ★ SecurityHeaders **:8704** ⇒ ★ 本门按现状重钉为 [8684,8704]（★ 前值
 		// ★ 8589-8609 ★）★★
+		// ★ 2026-12-05 第四十五次重钉（L345 敏感 env 三件事轮）：★ 随链体再平移 +20
+		// ★ ⇒ ★ 逐锚点实测：链体起点 `middleware.NewBuilder()` **:8704**、
+		// ★ `Add(middleware.NewRecoveryMiddleware())` **:8705**、
+		// ★ `Add(middleware.NewSecurityHeadersMiddleware())` **:8724**
+		// ★ ⇒ ★ 本门按现状重钉为 [8704,8724]（★ 前值 8684-8704 ★）
 		// ★ 漂移归属：★ **本轮改动**（★ 语义锚与判据不变、★ 只是位置平移 ★★）★★
-		file: "cmd/gateway/main.go", from: 8684, to: 8704, // ★★ 2026-12-01 第四十次重钉（L268 轮·本地推理服务自动感知）：★ 本轮在
+		file: "cmd/gateway/main.go", from: 8704, to: 8724, // ★★ 2026-12-01 第四十次重钉（L268 轮·本地推理服务自动感知）：★ 本轮在
 		// ★ `cmd/gateway/main.go` 的 worker 接线处（★ `bg.NewLocalServiceWorker` ★）净增 **27 行**
 		// ★ ⇒ ★ 逐锚点实测 Recovery **:9435**、Auth **:9451**、SecurityHeaders **:9454**
 		// ★ ⇒ ★ 本门按现状重钉为 [9435,9454]（★ 前值 9408-9427 ★）★★
@@ -437,7 +442,9 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★ 自陈注释块、★ 语义对象未变 ★★）。
 		// ★ 2026-12-04 第四十四次重钉（SQLite 管理数据等价实现轮）：★ 随链体整体平移 +95 ⇒ ★ 重钉 [8686,8693]
 		// ★（★ 仍是那 8 行的自陈注释块、★ 语义对象未变 ★★）。
-		file: "cmd/gateway/main.go", from: 8686, to: 8693,
+		// ★ 2026-12-05 第四十五次重钉（L345 敏感 env 三件事轮）：★ 随链体再平移 +21 ⇒ ★ 重钉 [8707,8714]
+		// ★（★ 仍是那 8 行的自陈注释块、★ 语义对象未变 ★★；★ 逐字实测「Logging 必须排在 Auth」在 **:8707** ★）。
+		file: "cmd/gateway/main.go", from: 8707, to: 8714,
 		mustContain: "Logging 必须排在 Auth", kind: evidenceComment,
 		why: "「Logging 必须在 Auth 之外」的**自陈注释**",
 	},
@@ -507,7 +514,9 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★ 2026-12-03 第四十三次重钉（L309 审计轮）：★ 随链体再平移 +18 ⇒ ★ 重钉 [9425,9430]。
 		// ★ 2026-12-04 第四十四次重钉（SQLite 管理数据等价实现轮）：★ 随链体整体平移 +95 ⇒ ★ 重钉 [8639,8644]
 		// ★（★ 仍是那 6 行注释块、★ 语义锚与判据不变 ★★）。
-		file: "cmd/gateway/main.go", from: 8639, to: 8644,
+		// ★ 2026-12-05 第四十五次重钉（L345 敏感 env 三件事轮）：★ 随链体再平移 +21 ⇒ ★ 重钉 [8660,8665]
+		// ★（★ 仍是那 6 行注释块、★ 语义锚与判据不变 ★★；★ 逐字实测「maintain 与 mobile」在 **:8660** ★）。
+		file: "cmd/gateway/main.go", from: 8660, to: 8665,
 		// ★★★ 【2026-11-24 合并并行车后】：★ 并行车也独立重钉过同一锚点、
 		// ★★★ 其区间写作 **[9161,9166]**（★ 正好是那 6 行注释块）★★
 		// ★★★ ⇒ ★★ **本门保留 [9161,9168]**（★ 与设计页

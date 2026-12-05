@@ -2,7 +2,6 @@ package db
 
 import (
 	"context"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -100,15 +99,17 @@ func TestR1039ProviderIDAndCreditsLiveInTheSessionFamily(t *testing.T) {
 //
 // ⚠ 为什么这条要单独写而不是只靠 admin 那道总门：总门扫的是**全仓生产代码**
 //
-//	（字符串字面量口径），而这里钉的是**具体这个文件**——
-//	db.go 是 boot 迁移链的所在地，它曾经是 v1 DDL 的**唯一**集中点。
-//	⇒ 两条门一道扫全仓、一道钉原地，双保险。
+//	（字符串字面量口径），而这里钉的是**启动迁移链所在的那些文件**——
+//	db.go 曾经是 boot 迁移链的**唯一**集中点（它曾经是 v1 DDL 的唯一集中点）。
+//	⇒ 两条门一道扫全仓、一道钉启动链，双保险。
+//
+// ★ 口径＝package db 的**全部**生产源文件，不是 db.go 单文件（2026-12-05 改）。
+//
+//	db.go 已拆分过多次（db.go → routing_migrations.go / session_migrations.go / …），
+//	只读 db.go 的门在拆分那天起**静默空转**（仍绿、但不咬合）。
+//	配套的 r1039 兄弟门 work_type_request_logs_guard_test.go 同轮修掉了同样的问题。
 func TestR1039NoV1DDLInStartupPath(t *testing.T) {
-	src, err := os.ReadFile("db.go")
-	if err != nil {
-		t.Fatalf("read db.go: %v", err)
-	}
-	text := string(src)
+	text := readDBSources(t)
 
 	for _, gone := range []string{
 		"func (d *DB) ensureRequestLogSchema(",
@@ -121,13 +122,13 @@ func TestR1039NoV1DDLInStartupPath(t *testing.T) {
 		"maasRequestLogsCurrent",
 	} {
 		if strings.Contains(text, gone) {
-			t.Errorf("db.go 里仍有 %q —— v1 族已随 890 退役；这些是 boot 路径上对 v1 的"+
+			t.Errorf("启动迁移源码里仍有 %q —— v1 族已随 890 退役；这些是 boot 路径上对 v1 的"+
 				"最后几处操作（每次 boot 对最热表取 ACCESS EXCLUSIVE，且在族不在时 42P01）", gone)
 		}
 	}
 
 	// ⚠ 判据的**方向**说明：这里断的是「**定义**与 **DDL**」，不是「这个词不许出现」。
-	//   db.go 里保留着「这里原来有一条 v1 ensure 链」的注释 —— 那是**承重证据**
+	//   启动迁移源码里保留着「这里原来有一条 v1 ensure 链」的注释 —— 那是**承重证据**
 	//   （下一个读代码的人要知道这一跳去哪了）。把注释也清掉，等于把这段历史
 	//   从代码里删掉 ⇒ 半年后有人会把同样的链再加回来。
 	//   ⇒ 「不许出现」只对**可执行的东西**成立。

@@ -54,7 +54,21 @@ pick_env() {
   fi
   # Only export what is not already set — caller overrides win.
   if [[ -z "${MOCK_PG_IMAGE:-}" ]]; then
-    for cand in pgvector/pgvector:pg17 kx-citus-pg17:amd64 kx-citus-pg17:13.3.0-vector-arm64 kx-citus-pg17:13.3.0-vector-amd64 registry.kxpms.cn/kx-citus-pg17:13.3.0-vector-amd64; do
+    # Order matters: a citus-capable base MUST win over plain pgvector.
+    # The kx-citus base images bake `shared_preload_libraries = 'citus'`
+    # into postgresql.conf (line 850). Once a data volume has been
+    # initialized by such a base, that line is persisted in the volume —
+    # and a later boot on a base WITHOUT citus.so dies at startup with
+    #   FATAL: could not access file "citus": No such file or directory
+    # before the entrypoint ever reaches the init scripts. So probe the
+    # citus images (they also ship vector.so) first and keep plain
+    # pgvector as the last resort.
+    for cand in kx-citus-pg17-vector:arm64 kx-citus-pg17-vector:amd64 \
+                kx-citus-pg17:offline-arm64 kx-citus-pg17:offline-amd64 \
+                kx-citus-pg17:13.3.0-vector-arm64 kx-citus-pg17:13.3.0-vector-amd64 \
+                kx-citus-pg17:amd64 \
+                registry.kxpms.cn/kx-citus-pg17:13.3.0-vector-amd64 \
+                pgvector/pgvector:pg17; do
       if image_exists "$cand"; then export MOCK_PG_IMAGE="$cand"; break; fi
     done
   fi
@@ -125,6 +139,46 @@ pg_sql() {
   docker exec lgw-mock-only-pg psql -U mocktest -d llm_gateway_mock -tAc "$1"
 }
 
+# ★ 2026-12-05（实测取证）：补「租户默认组织」——fresh 卷上 seed admin 必然失败的根因。
+#   · 迁移 1004A_default_org_support.sql 只给**当时已存在**的租户建默认组织；
+#     而 default 租户是网关**运行时**才建的（init 脚本跑迁移时 tenants 表还是空的）
+#     ⇒ default 租户永远没有默认组织；
+#   · 触发器 ensure_user_has_org（sql/migrations/startup/1004B_enforce_org_not_null.sql）
+#     在用户没有 org_id 且租户无默认组织时抛
+#     「Cannot create user: tenant default has no default organization」；
+#   · ⇒ admin.EnsureSeedAdmin 的插入失败 ⇒ **users 表永远是空的** ⇒ admin 登录
+#     永远 401 ⇒ 压测里所有 admin 依赖的杠杆（reset-availability / recover /
+#     reset providers）全部拿不到 ⇒ S05/S07 这类场景的红是「量具没有杠杆」，
+#     不是产品行为问题（实测 S05 在干净栈态下即转绿）。
+#   · 生产安装器（installer/internal/dbinit）会提供这一步；mock 栈绕过安装器
+#     ⇒ 这里补上与 1004A 同形的一条 insert（幂等）。
+ensure_default_org() {
+  docker exec -i lgw-mock-only-pg psql -U mocktest -d llm_gateway_mock -v ON_ERROR_STOP=1 <<'EOSQL'
+INSERT INTO organizations (tenant_id, code, name, description, is_default, enabled, created_at, updated_at)
+SELECT t.code, 'default', t.code || '_default_org',
+       'Default organization for mock-only tenant ' || t.code,
+       true, true, now(), now()
+FROM tenants t
+WHERE NOT EXISTS (SELECT 1 FROM organizations o WHERE o.tenant_id = t.code AND o.is_default = true)
+ON CONFLICT (tenant_id, code) DO NOTHING;
+EOSQL
+}
+
+# seed admin 只在**users 表为空时**跑（admin/users.go 的 EnsureSeedAdmin）
+# ⇒ 首次插入失败后不会自动重试 ⇒ 需要一次重启让 EnsureSeedAdmin 再跑一遍。
+ensure_seed_admin() {
+  local n
+  n=$(pg_sql "SELECT count(*) FROM users WHERE username='admin';")
+  if [[ "$n" == "0" ]]; then
+    say "no admin user yet — restarting gateway so EnsureSeedAdmin can run"
+    "${COMPOSE[@]}" restart gateway >/dev/null 2>&1 || docker restart lgw-mock-only-gateway >/dev/null 2>&1 || true
+    wait_gateway
+    n=$(pg_sql "SELECT count(*) FROM users WHERE username='admin';")
+    [[ "$n" != "0" ]] && ok "seed admin created after default-org fix (users.admin=1)" \
+                       || say "WARN seed admin still absent (users.admin=0) —— admin 依赖的场景将无法取到杠杆"
+  fi
+}
+
 # normalize_after_boot: the gateway re-seeds catalog-provided LOCAL
 # providers (whisper-cpp / macos-say …) with placeholder URLs on every
 # boot — they are not part of the mock topology and must be disabled.
@@ -179,6 +233,8 @@ EOSQL
 
 run_gates() {
   wait_gateway
+  ensure_default_org
+  ensure_seed_admin
   normalize_after_boot
   local fails=0
 
@@ -223,6 +279,18 @@ run_gates() {
     ok "G4 static-key E2E: $(echo "$body" | jq -r '._mock_identity // .id' 2>/dev/null || echo vendor-ok)"
   else
     echo "G4 FAILED: body=$(echo "$body" | head -c 400)"
+    fails=$((fails+1))
+  fi
+
+  # G5 admin 通道可用（seed admin 能登录 ⇒ admin 依赖的杠杆真的可用）
+  local admin_body
+  admin_body=$(curl -s --max-time 8 -X POST -H 'Content-Type: application/json' \
+    -d "{\"username\":\"${MOCK_ADMIN_USER:-admin}\",\"password\":\"${MOCK_ADMIN_PASSWORD:-mock-only-admin-password}\"}" \
+    "$GATEWAY_URL/api/auth/token" 2>/dev/null || true)
+  if echo "$admin_body" | grep -qE '"(access_token|token)"[[:space:]]*:[[:space:]]*"[^"]+"'; then
+    ok "G5 admin login ok（admin 依赖的杠杆可用）"
+  else
+    echo "G5 FAILED: admin login 没拿到 token: $(echo "$admin_body" | head -c 300)"
     fails=$((fails+1))
   fi
 
