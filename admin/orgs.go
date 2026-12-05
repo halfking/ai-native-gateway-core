@@ -147,6 +147,12 @@ func (h *Handler) handleOrgs(w http.ResponseWriter, r *http.Request) {
 		h.updateOrgWallet(w, r, id)
 	case sub == "members" && r.Method == http.MethodGet:
 		h.listOrgMembers(w, r, id)
+	case sub == "quotas" && r.Method == http.MethodGet:
+		// 三档配额（2026-12-06 12h 审计轮 N1）：org 钱包只读聚合（前端 getOrgQuotas）。
+		h.handleOrgQuotasList(w, r, id)
+	case sub == "users/quotas" && r.Method == http.MethodGet:
+		// 三档配额（2026-12-06 12h 审计轮 N1）：org 成员钱包只读（前端 getUserQuotasByOrg）。
+		h.handleOrgUserQuotas(w, r, id)
 	case strings.HasPrefix(sub, "model-policies"):
 		// 三级配额制（2026-11-27）：org 级模型策略管理。
 		h.handleOrgModelPolicies(w, r, id, strings.TrimPrefix(sub, "model-policies"))

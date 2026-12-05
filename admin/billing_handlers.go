@@ -170,6 +170,12 @@ func (h *Handler) handleBillingQuota(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
+	// ★ 三档聚合子路径（2026-12-06 12h 审计轮 N1）：GET …/quotas/{tenant}/summary
+	//   在取 billingAPI（可 503）**之前**分流——聚合走 policyDB，不依赖 billing 引擎装配。
+	if parts := strings.SplitN(strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/admin/billing/quotas/"), "/"), "/", 2); len(parts) == 2 && parts[1] == "summary" {
+		h.handleBillingThreeTierSummary(w, r, parts[0])
+		return
+	}
 	api := h.billingAPI(w)
 	if api == nil {
 		return
