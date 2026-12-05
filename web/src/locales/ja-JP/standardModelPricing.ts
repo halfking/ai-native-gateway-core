@@ -3,17 +3,23 @@
 // 名前空間:page / desc / settings / table / editModal / status / feedback。
 // 技術用語は翻訳しません:canonical_name、credits_per_1m_in/out/cache_in/cache_out、cents_per_credit、global_discount、CNY/USD。
 export default {
-  page: {    refresh: '更新',
+  page: {
+    title: '標準モデル価格設定 - {name}',
+    refresh: '更新',
     refreshLoading: '読み込み中…'
   },
   // ★ D23（2026-11-19 审计轮）：上游 797b42067 引入 globalModelFilter 时
   //   只在 en-US / zh-CN 落了值，其余 6 个语种缺失 ⇒ key-parity 门报
   //   「hard gate violations」。此处按 en-US / zh-CN 的语义补齐。
   globalModelFilter: {
-    label: '標準モデルを検索',    placeholder: 'モデルを選択（複数選択可）…'
+    title: 'グローバルモデルフィルター - {name}',
+    label: '標準モデルを検索',
+    placeholder: 'モデルを選択（複数選択可）…'
   },
   desc: 'テナント側の販売価格 (クレジット/1M トークン)。グローバル基準 × 割引係数が<strong>手動設定されていない</strong>ディメンションに適用されます。「手動」にチェックを入れたフィールドはグローバル変更の影響を受けません。',
-  settings: {    inputToken: '入力トークン',
+  settings: {
+    title: '料金設定 - {name}',
+    inputToken: '入力トークン',
     outputToken: '出力トークン',
     cacheReadToken: 'キャッシュ読み取りトークン',
     cacheWriteToken: 'キャッシュ書き込みトークン',
@@ -36,9 +42,13 @@ export default {
     modeLabel: '価格設定モード',
     selectedModels: '選択されたモデル'
   },
-  table: {    colStatus: 'ステータス',
+  table: {
+    colModel: 'モデル',
+    colStatus: 'ステータス',
     edit: '価格',
-    reset: '復元',    statusDefault: 'グローバル',
+    reset: '復元',
+    empty: 'データなし',
+    statusDefault: 'グローバル',
     statusFullCustom: 'すべて手動',
     statusPartialCustom: '{n}/4 手動',
     manualTagTitle: '手動価格',
@@ -63,10 +73,12 @@ export default {
     hasMultimodal: "マルチモーダルの手動定价を含む"
   },
   editModal: {
- copyPrice: '価格をコピー',
- paste: '貼り付け',
- expand: '展開',
- collapse: '折りたたむ',    hint: '「手動」にチェックを入れクレジットを入力。未チェックのディメンションはグローバル基準 × 割引に従います。',
+    title: '価格編集 - {name}',
+    copyPrice: '価格をコピー',
+    paste: '貼り付け',
+    expand: '展開',
+    collapse: '折りたたむ',
+    hint: '「手動」にチェックを入れクレジットを入力。未チェックのディメンションはグローバル基準 × 割引に従います。',
     fieldSuffix: '：手動価格',
     resetBase: '基準に戻す',
     globalApprox: 'グローバル ≈ {value}',
@@ -75,9 +87,7 @@ export default {
     fillGlobal: '現在のグローバルを入力',
     cancel: 'キャンセル',
     resetConfirm: '{name} のすべてのディメンションをグローバル基準に戻しますか？',
-
     sectionText: "テキストの Token ディメンション",
-
     sectionMultimodal: "マルチモーダルな Token ディメンション（画像 / 音声 / 動画）"
   },
   field: {
@@ -91,7 +101,13 @@ export default {
 
   market: {    },
 
-  history: {    changesTitle: "価格変更履歴",    openChanges: "価格変更履歴",    current: "現行",
+  history: {
+    open: '開く',
+    title: '履歴 - {name}',
+    empty: '履歴なし',
+    changesTitle: "価格変更履歴",
+    openChanges: "価格変更履歴",
+    current: "現行",
     until: "〜 {time}",
     mode: "課金モード",
     source: "ソース",

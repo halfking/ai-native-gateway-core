@@ -3,17 +3,23 @@
 // Namespaces: page / desc / settings / table / editModal / status / feedback.
 // Technische Begriffe bleiben unübersetzt: canonical_name, credits_per_1m_in/out/cache_in/cache_out, cents_per_credit, global_discount, CNY/USD.
 export default {
-  page: {    refresh: 'Aktualisieren',
+  page: {
+    title: 'Standard-Modell-Preisgestaltung - {name}',
+    refresh: 'Aktualisieren',
     refreshLoading: 'Wird geladen…'
   },
   // ★ D23（2026-11-19 审计轮）：上游 797b42067 引入 globalModelFilter 时
   //   只在 en-US / zh-CN 落了值，其余 6 个语种缺失 ⇒ key-parity 门报
   //   「hard gate violations」。此处按 en-US / zh-CN 的语义补齐。
   globalModelFilter: {
-    label: 'Standardmodelle durchsuchen',    placeholder: 'Modelle auswählen (Mehrfachauswahl unterstützt)…'
+    title: 'Globales Modellfilter - {name}',
+    label: 'Standardmodelle durchsuchen',
+    placeholder: 'Modelle auswählen (Mehrfachauswahl unterstützt)…'
   },
   desc: 'Mandantenseitige Verkaufspreise (Credits / 1M Token). Die globale Basis × Rabatt wird auf <strong>nicht manuelle</strong> Dimensionen angewendet; manuelle Felder sind von globalen Änderungen nicht betroffen.',
-  settings: {    inputToken: 'Eingabe-Token',
+  settings: {
+    title: 'Preiseinstellungen - {name}',
+    inputToken: 'Eingabe-Token',
     outputToken: 'Ausgabe-Token',
     cacheReadToken: 'Cache-Lese-Token',
     cacheWriteToken: 'Cache-Schreib-Token',
@@ -36,37 +42,34 @@ export default {
     modeLabel: 'Preismodus',
     selectedModels: 'Ausgewählte Modelle'
   },
-  table: {    colStatus: 'Status',
+  table: {
+    colModel: 'Modell',
+    colStatus: 'Status',
     edit: 'Preis',
-    reset: 'Zurücksetzen',    statusDefault: 'Global',
+    reset: 'Zurücksetzen',
+    empty: 'Keine Daten',
+    statusDefault: 'Global',
     statusFullCustom: 'Vollständig manuell',
     statusPartialCustom: '{n}/4 manuell',
     manualTagTitle: 'Manuelle Preisgestaltung',
     manualTag: 'M',
-
     colModality: "Modalität",
-
     modalityText: 'Text',
-
     modalityVision: "Bilderkennung",
-
     modalityAudio: 'Audio',
-
     modalityVideo: 'Video',
-
     modalityMultimodal: 'Multimodal',
-
     modalityEmbedding: 'Embedding',
-
-    modalityOther: "Sonstige",
-
-    hasMultimodal: "Mit manuellen Preisen für mehrere Modalitäten"
+    modalityOther: 'Sonstiges',
+    hasMultimodal: 'Hat manuelle Multimodal-Preisgestaltung'
   },
   editModal: {
- copyPrice: 'Preise kopieren',
- paste: 'Einfügen',
- expand: 'Ausklappen',
- collapse: 'Einklappen',    hint: 'Aktivieren Sie „Manuell" und tragen Sie Credits ein; nicht aktivierte Dimensionen folgen weiterhin der globalen Basis × Rabatt.',
+    title: 'Preisgestaltung bearbeiten - {name}',
+    copyPrice: 'Preise kopieren',
+    paste: 'Einfügen',
+    expand: 'Ausklappen',
+    collapse: 'Einklappen',
+    hint: 'Aktivieren Sie „Manuell" und tragen Sie Credits ein; nicht aktivierte Dimensionen folgen weiterhin der globalen Basis × Rabatt.',
     fieldSuffix: ': Manuelle Preisgestaltung',
     resetBase: 'Auf Basis zurücksetzen',
     globalApprox: 'Global ≈ {value}',
@@ -75,9 +78,7 @@ export default {
     fillGlobal: "Aktuelle globale Werte übernehmen",
     cancel: 'Abbrechen',
     resetConfirm: 'Alle Dimensionen von {name} auf die globale Basis zurücksetzen?',
-
     sectionText: "Dimensionen für Text-Token",
-
     sectionMultimodal: 'Multimodale Token-Dimensionen (Vision / Audio / Video)'
   },
   field: {
@@ -91,13 +92,19 @@ export default {
 
   market: {    },
 
-  history: {    changesTitle: "Preisänderungen",    openChanges: "Preisänderungen",    current: "aktuell",
+  history: {
+    open: 'Öffnen',
+    title: 'Verlauf - {name}',
+    empty: 'Kein Verlauf',
+    changesTitle: "Preisänderungen",
+    openChanges: "Preisänderungen",
+    current: "aktuell",
     until: "bis {time}",
     mode: "Abrechnungsmodus",
-    source: "Quelle",
-    modePayAsYouGo: "Nach Verbrauch",
-    modeTokenPlan: "Token-Tarif",
-    modeBooster: "Zusatzpaket"
+    source: 'Quelle',
+    modePayAsYouGo: "Pay-as-you-go",
+    modeTokenPlan: "Token-Plan",
+    modeBooster: "Booster-Paket"
   },
 
   // 扁平键（供 Vue 组件直接使用）
