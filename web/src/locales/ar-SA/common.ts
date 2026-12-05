@@ -2,7 +2,7 @@
 // common.ts — نصوص مشتركة: الأزرار، الحالات، الملاحظات، الترقيم.
 export default {
  //2026-11-19补齐：并行会话（销售看板/定价页全局过滤器）直接引用的顶层键
- clear: "مسح",
+
  noData: "لا توجد بيانات",
  //2026-11-19补齐：并行会话（销售看板/定价页全局过滤器）直接引用的顶层键
   credentialFallback: 'بيانات اعتماد',
@@ -22,7 +22,7 @@ export default {
     back: 'رجوع',
     search: 'بحث',
     filter: 'تصفية',
-    clear: 'مسح',
+
     apply: 'تطبيق',
     detail: 'التفاصيل',
     ok: 'موافق',
@@ -39,17 +39,13 @@ export default {
     disabled: 'معطّل',
     pending: 'قيد الانتظار',
     success: 'نجاح',
-    failed: 'فشل',
-    running: 'قيد التشغيل',
-  },
+    failed: 'فشل',  },
   feedback: {
     loadFailed: 'تعذّر التحميل. أعد المحاولة.',
     saveFailed: 'تعذّر الحفظ. أعد المحاولة.',
     deleteFailed: 'تعذّر الحذف. أعد المحاولة.',
     operationFailed: 'تعذّر إتمام العملية. أعد المحاولة.',
-    loading: 'جاري التحميل…',
-    submitting: 'جاري الإرسال…',
-    unknownReason: 'لم يتم الحصول على تفاصيل الخطأ',
+    loading: 'جاري التحميل…',    unknownReason: 'لم يتم الحصول على تفاصيل الخطأ',
     probeLaneHistoricalHint: 'مسار العزل المادي لحركة استكشاف المسار غير مفعّل؛ هذه سجلات استكشاف تاريخية قبل العزل.',
     saveFailedWithReason: 'فشل الحفظ: {reason}. أعد المحاولة.',
     operationFailedWithReason: 'فشلت العملية: {reason}. أعد المحاولة.',
@@ -149,7 +145,7 @@ export default {
     available: 'متاح',
     unavailable: 'غير متاح',
     deactivate: 'تعطيل',
-    clear: 'مسح',
+
     modality: 'النمط',
     consecutiveFailures: 'إخفاقات متتالية',
     reasonPlaceholder: 'أدخل السبب',
@@ -194,12 +190,7 @@ export default {
     issueNewKey: 'إصدار مفتاح جديد',
     goToKeyManagement: 'الانتقال إلى إدارة مفاتيح API',
     backToSplit: 'العودة إلى العرض المقسم',
-    severity: 'الخطورة',
-    message: 'رسالة',
-    triggeredAt: 'وقت التفعيل',
-    fromVersion: 'من الإصدار',
-    targetVersion: 'الإصدار الهدف',
-    start: 'البداية',
+    severity: 'الخطورة',    triggeredAt: 'وقت التفعيل',    start: 'البداية',
     finish: 'النهاية',
     latencyOrError: 'زمن الاستجابة / الخطأ',
     routableOrNot: 'قابل للتوجيه',
@@ -318,11 +309,7 @@ export default {
    triggering: 'جارٍ التحليل...',
    triggerManual: 'بدء التحليل يدويًا',
    refresh: 'تحديث',
-   statPending: 'بانتظار التحليل',
-   statAnalyzed: 'تم التحليل',
-   statFalsePositiveRate: 'معدل الإنذارات الكاذبة',
-   statAvgDuration: 'متوسط المدة',
-   tabQueue: 'قائمة الأخطاء',
+   statPending: 'بانتظار التحليل',   statFalsePositiveRate: 'معدل الإنذارات الكاذبة',   tabQueue: 'قائمة الأخطاء',
    tabResults: 'نتائج التحليل',
    filterAllStatus: 'جميع الحالات',
    colErrorType: 'نوع الخطأ',

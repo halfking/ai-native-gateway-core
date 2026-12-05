@@ -24,11 +24,7 @@ export default {
     lastLogin: 'Last Login',
     actions: 'Actions',
   },
-  action: {    detail: '詳情',
-    disable: '停用',
-    enable: '啟用',
-
-    resetPassword: 'Reset Password',
+  action: {    detail: '詳情',    resetPassword: 'Reset Password',
     changeRole: '變更角色',
     fullProfile: '全量資訊',
     delete: 'Delete',

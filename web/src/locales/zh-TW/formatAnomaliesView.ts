@@ -110,9 +110,7 @@ export default {
           autoRecovered: '自動恢復成功',
           total: '總數',
       },
-      filter: {
-          day: '日期',
-          dayRange: '日期範圍',
+      filter: {          dayRange: '日期範圍',
           trigger: '類型',
           triggerPlaceholder: '選擇類型…',
       },
@@ -132,9 +130,7 @@ export default {
           resolveSelected: '解決已選',
           resolveFiltered: '一鍵解決全部未解決',
       },
-      table: {
-          day: '日期',
-          trigger: '類型',
+      table: {          trigger: '類型',
           param: '參數 / 建議',
           status: '狀態碼',
           occurrences: '次數',

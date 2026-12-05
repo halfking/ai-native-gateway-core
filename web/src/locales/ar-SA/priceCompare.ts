@@ -1,14 +1,13 @@
 // priceCompare.ts — واجهة تحليل مقارنة الأسعار (2026-11-13 إغلاق A-17 M3-T2).
 export default {
-  title: 'تحليل مقارنة الأسعار',
-  subtitle: 'درجات C1/C2/C3 ومقارنة الأرضية المزدوجة (العملة الأصلية / CNY / USD بثلاثة مستويات) والتغطية (تسوية للقراءة فقط —— لا تغذي التوجيه أو الفوترة أبداً)',
+
   totalBindings: 'إجمالي الارتباطات',
   confTrusted: 'سعر موثوق',
   confSuspect: 'اشتباه تناظر',
   confEmpty: 'سعر فارغ',
   confUnknown: 'عملة غير معروفة',
   summaryHint: 'فئات الثقة الأربع بوابة وليست درجة؛ نسبة الموثوق قراءة تغطية وليست درجة جودة.',
-  searchPlaceholder: 'ابحث باسم النموذج…',
+
   confAll: 'كل فئات الثقة',
   apply: 'تطبيق',
   unavailableWhy: 'بيانات التدرج غير متاحة —— جدول supplier_market_position غير موجود (959 / مهمة التدرج غير مطبقة).',
@@ -36,7 +35,7 @@ export default {
   tabReference: 'مرجع التسعير',
   tabScoring: 'تقييم المورد',
   tabPlatforms: 'أسعار المنصات',
-  refSearch: 'ابحث عن مراجع التسعير حسب النموذج…',
+
   refOnlyResolved: 'المحلولة فقط',
   refSyncAsOf: 'تاريخ المزامنة {date} · تم التحليل {n}',
   refEmptyWhy: 'لا توجد صفوف مرجعية للتسعير — جدول market_price_reference فارغ أو الفلاتر ضيقة جدًا.',
@@ -121,7 +120,5 @@ export default {
   strategyAverage: 'المتوسط عبر المنصات',
   strategyMin: 'الأرخص عبر المنصات',
   strategyFloorMarkup: 'سعر الحد الأدنى × هامش الربح',
- suggestModelTitle: 'اختيار النموذج',
- suggestModelPlaceholder: 'اختر النماذج للتسعير (اختيار متعدد)',
- suggestModelHint: 'دون اختيار يتم تسعير جميع النماذجᴻ وبالاختيار المختارة فقط.',
+
 }

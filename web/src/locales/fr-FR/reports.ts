@@ -8,7 +8,7 @@ export default {
   projectedMissingUSD: '{n} requêtes sont sans montant en USD ou dans une autre devise.',
   projectedEmpty: 'Aucune requête observée pour ces dates et filtres.',
   projectedToday: ' (la journée en cours est encore ouverte)',
-  legacySnapshotView: 'Instantanés historiques',
+
   daily: {
     terminalProjection: 'La date dépend de l’heure de réception. L’usage final provient des statistiques des requêtes. Le statut de la requête et le résultat final projeté sont affichés séparément. Un résultat final vide signale une preuve manquante.',
     terminalProjectionPending: 'La synchronisation de l’usage final est en cours. La plus ancienne entrée date de {at}. Les corrections d’un autre jour peuvent modifier ce rapport.',
@@ -261,9 +261,7 @@ export default {
   internalView: 'Rapprochement interne',
   // Actions de la barre d'outils
   exportExcel: 'Exporter en Excel',
-  rerun: 'Recalculer le dernier jour',
-  rerunDone: 'Recalcul terminé',
-  rerunFailed: 'Le recalcul n’a pas pu aboutir. Veuillez réessayer.',
+
   // Couverture / état vide
   daysCovered: 'jours d’instantanés',
   todayPendingHint: " (l'instantané du jour est généré le lendemain)",

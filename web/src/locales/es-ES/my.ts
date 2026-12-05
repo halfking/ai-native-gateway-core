@@ -16,7 +16,7 @@ export default {
   colTitle: 'Título',
   colSessionKey: 'Clave de sesión',
   colTenant: 'Inquilino',
-  colRequests: 'Solicitudes',
+
   colTurns: 'Turnos',
   colCost: 'Costo total',
   colUpdatedAt: 'Última actualización',

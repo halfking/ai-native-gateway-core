@@ -8,7 +8,7 @@ export default {
   projectedMissingUSD: '{n} Anfragen haben keinen USD-Betrag oder verwenden eine andere Währung.',
   projectedEmpty: 'Für diese Tage und Filter liegen keine Anfragen vor.',
   projectedToday: ' (der heutige Tag ist noch offen)',
-  legacySnapshotView: 'Historische Snapshots',
+
   daily: {
     terminalProjection: 'Der Empfangszeitpunkt bestimmt den Tag. Der endgültige Verbrauch stammt aus der Anfragestatistik. Anfragestatus und projiziertes Endergebnis werden getrennt angezeigt. Ein leeres Endergebnis weist auf einen fehlenden Nachweis hin.',
     terminalProjectionPending: 'Der endgültige Verbrauch wird noch synchronisiert. Der älteste Warteschlangeneintrag stammt von {at}. Korrekturen anderer Tage können diesen Bericht beeinflussen.',
@@ -261,9 +261,7 @@ export default {
   internalView: 'Interner Abgleich',
   // Symbolleisten-Aktionen
   exportExcel: 'Excel exportieren',
-  rerun: 'Endtag neu ausführen',
-  rerunDone: 'Neuausführung abgeschlossen',
-  rerunFailed: 'Die Neuausführung konnte nicht abgeschlossen werden. Bitte erneut versuchen.',
+
   // Abdeckung / Leerzustand
   daysCovered: 'Tage mit Snapshots',
   todayPendingHint: ' (Heutiger Snapshot wird erst am Folgetag erstellt)',

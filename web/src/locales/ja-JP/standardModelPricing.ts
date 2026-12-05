@@ -3,23 +3,17 @@
 // 名前空間:page / desc / settings / table / editModal / status / feedback。
 // 技術用語は翻訳しません:canonical_name、credits_per_1m_in/out/cache_in/cache_out、cents_per_credit、global_discount、CNY/USD。
 export default {
-  page: {
-    title: '価格管理',
-    refresh: '更新',
+  page: {    refresh: '更新',
     refreshLoading: '読み込み中…',
   },
   // ★ D23（2026-11-19 审计轮）：上游 797b42067 引入 globalModelFilter 时
   //   只在 en-US / zh-CN 落了值，其余 6 个语种缺失 ⇒ key-parity 门报
   //   「hard gate violations」。此处按 en-US / zh-CN 的语义补齐。
   globalModelFilter: {
-    label: '標準モデルを検索',
-    title: 'モデルを選択',
-    placeholder: 'モデルを選択（複数選択可）…',
+    label: '標準モデルを検索',    placeholder: 'モデルを選択（複数選択可）…',
   },
   desc: 'テナント側の販売価格 (クレジット/1M トークン)。グローバル基準 × 割引係数が<strong>手動設定されていない</strong>ディメンションに適用されます。「手動」にチェックを入れたフィールドはグローバル変更の影響を受けません。',
-  settings: {
-    title: 'グローバル基準 (クレジット / 1M トークン)',
-    inputToken: '入力トークン',
+  settings: {    inputToken: '入力トークン',
     outputToken: '出力トークン',
     cacheReadToken: 'キャッシュ読み取りトークン',
     cacheWriteToken: 'キャッシュ書き込みトークン',
@@ -42,13 +36,9 @@ export default {
     modeLabel: '価格設定モード',
     selectedModels: '選択されたモデル',
   },
-  table: {
-    colModel: '標準モデル',
-    colStatus: 'ステータス',
+  table: {    colStatus: 'ステータス',
     edit: '価格',
-    reset: '復元',
-    empty: 'モデルがありません',
-    statusDefault: 'グローバル',
+    reset: '復元',    statusDefault: 'グローバル',
     statusFullCustom: 'すべて手動',
     statusPartialCustom: '{n}/4 手動',
     manualTagTitle: '手動価格',
@@ -76,9 +66,7 @@ export default {
  copyPrice: '価格をコピー',
  paste: '貼り付け',
  expand: '展開',
- collapse: '折りたたむ',
-    title: '手動価格：{name}',
-    hint: '「手動」にチェックを入れクレジットを入力。未チェックのディメンションはグローバル基準 × 割引に従います。',
+ collapse: '折りたたむ',    hint: '「手動」にチェックを入れクレジットを入力。未チェックのディメンションはグローバル基準 × 割引に従います。',
     fieldSuffix: '：手動価格',
     resetBase: '基準に戻す',
     globalApprox: 'グローバル ≈ {value}',
@@ -104,33 +92,9 @@ export default {
     video: "動画",
   },
 
-  market: {
-    open: "相場比較",
-    title: "市場相場比較（salesdecorate 行情面）",
-    syncAsOf: "相場日 {date} · {rows} 件登録",
-    resolved: "本ゲートウェイに解決 {n} 件",
-    searchPlaceholder: "モデル名を検索…",
-    onlyResolved: "解決済みのみ",
-    search: "検索",
-    empty: "相場データが空です——211 で scripts/market-price-sync.py を実行するか毎日収集までお待ちください",
-    colModel: "モデル",
-    colMarketMin: "市場最安入/出（CNY/1M）",
-    colFloors: "海外/国内フロア（現地通貨 · プラットフォーム数）",
-    colMarketMinOut: "市場最安出力（CNY/1M）",
-    colVendor: "ベンダー錨入/出（CNY/1M）",
-    colRetail: "自社小売入/出（CNY/1M）",
-    colPlatforms: "プラットフォーム数",
-    colDrift: "小売/市場",
-    unresolved: "未解決",
-  },
+  market: {    syncAsOf: "相場日 {date} · {rows} 件登録",    searchPlaceholder: "モデル名を検索…",    empty: "相場データが空です——211 で scripts/market-price-sync.py を実行するか毎日収集までお待ちください",    colMarketMin: "市場最安入/出（CNY/1M）",    colVendor: "ベンダー錨入/出（CNY/1M）",    colPlatforms: "プラットフォーム数",  },
 
-  history: {
-    title: "価格履歴",
-    changesTitle: "価格変更履歴",
-    open: "履歴",
-    openChanges: "価格変更履歴",
-    empty: "このモデルにはまだ価格期間の記録がありません",
-    current: "現行",
+  history: {    changesTitle: "価格変更履歴",    openChanges: "価格変更履歴",    current: "現行",
     until: "〜 {time}",
     mode: "課金モード",
     source: "ソース",
