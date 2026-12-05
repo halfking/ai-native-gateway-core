@@ -391,7 +391,7 @@ $ grep -cE '\.go:[0-9]' docs/archive/process/incidents-collection/2026-08-31-154
 | L4 | **doc-tools routine-integrity** | Casdoor 身份（无 `org_id`）与 scope 身份（`subject/org_id`）占同一中间件插槽，缺「Casdoor org → scope org_id → project grant」映射与置备规则；映射错误会让全部现役 Casdoor 用户 403 | ⚠️ **本轮复核：映射的「身份来源」已可从代码判定，但「置备规则」仍缺产品决策**。① **关键发现（订正上轮口径）**：main 的 Casdoor 令牌**本来就带组织**——`backend/casdoor_auth.py` 的 `verify_casdoor_claims` **强制要求** `owner` 声明且 `payload["owner"] != org` 即拒绝；而 `org` 传的就是 `CASDOOR_ORG_NAME` ⇒ **组织名在令牌里是必需且已校验的**。main 只是**在构造身份 dict 时把 `owner` 丢掉了**（`_verify_casdoor_jwt` 只取 `sub/name/displayName/email/isAdmin`）。⇒ 「Casdoor 没有 org」的说法**只对「main 没把它放进 identity dict」成立**，不对「令牌里没有」成立。② 但**分支的令牌契约与 Casdoor 不是同一张**：`backend/scope_auth.py:verify_bearer` 要求 `options={"require":["exp","iat","iss","aud","sub","org_id"]}` ＋ `actor_type=='human'` ＋ `DOC_TOOLS_JWT_*` 四项钉死配置 ⇒ **Casdoor 令牌（`owner` 制）不能直接喂给它**，缺 `org_id`/`iat`/`actor_type` 声明。③ 故「接线」的真问题不是「org 从哪来」，而是 **① 谁签发 `DOC_TOOLS_JWT_*` 令牌（带 `org_id`/`actor_type`）② `doc_tools_principals`/`projects`/`grants` 的置备规则（谁、什么时候、按什么口径写入）**——**这两条是产品/运维决策，本轮无法从代码推出**。④ 已在 doc-tools 仓落 `docs/branch-audit-2026-12-05.md`（含阻塞原因、实测读数、接线顺序与验收清单）。★ **2026-12-06 生产 Casdoor 侧实测（约束决策一的可选性）**：生产 Casdoor = 252 的 `casdoor` 库（`auth.kxpms.cn` → `115.29.212.252`）；`crm` 与 `doc-tools` 两个应用**都是 `JWT-Standard` 且 `token_attributes` 为空** ⇒ 想让 Casdoor 自己签带 `org_id`/`actor_type` 的令牌，**必须把应用切到 `JWT-Custom` 并重配 `token_fields`/`token_attributes`** ⇒ **会改令牌形状、影响现有消费者** ⇒ ★ **这恰好是决策一选「网关统一签发」的额外理由**：那条路**完全不碰 Casdoor 的令牌形状**。｜★ **2026-12-06 续轮二已把这两条产品决策展开成【可逐条批准的契约】**：`doc-tools` 仓 `docs/doc-tools-identity-contract-2026-12-06.md`（含分支硬约束的**实测**清单：只认 RS256、header `kid` 须等于 `DOC_TOOLS_JWT_KID`、必填 `exp/iat/iss/aud/sub/org_id`、`actor_type` 须为 `human`、四个钉死配置项；置备面三表 `principals(org_id,subject)` / `projects(org_id,project_id,active)` / `grants(org_id,project_id,subject,role)` ＋准入函数 `public.doc_tools_admit(org_id,project,subject)` 三表齐备才放行）；决策一（谁签发）与决策二（置备规则）**各给三选项＋推荐＋精确口径**，另附 Casdoor→scope 映射表、接线与验收顺序、回滚路径。⚠️ **本轮未做任何接线、未建令牌、未置备 grant**（问卷两条均为超时自动选中，**不构成 owner 授权**） |
 | L5 | **acc `ACC_AUTO_APPROVE_ENABLED` 默认开** | 与 W004 fail-closed 语义冲突（配置层默认旁路） | ✅ **生产实际取值已实测（2026-12-06）＝开**。① 代码口径：`acc-go/internal/auth/autoapproval.go` 的 `DefaultAutoApprovalEnabled = true`，注释明写「生产必须显式设 `=0`」；未知值按 OFF 处理，且**启动时把生效态打进日志**。② 实测：`211` 上 `acc-go-211`（2026-11-27 启动，version 9015429f）与 `acc-go-geo-211`（2026-12-04 启动，version geo-trial-211-09379e7b、**自报 env=prod**）的启动日志都打了 `AUTO-APPROVAL IS ON … set ACC_AUTO_APPROVE_ENABLED=0 before production`，且 `env_var_value` 为空 ⇒ 未设置 ⇒ 取默认 ON；`252` 的 `acc-go-252`、`245` 的 `acc-green`/`acc-blue` 容器 env 里该变量**零条**。⇒ **生产审批闸门是开着的**，其中一个容器自报 env=prod ⇒ 与 W004 fail-closed 语义直接冲突 | **动作**：在生产部署里显式补 `ACC_AUTO_APPROVE_ENABLED=0`（代码已有开关，只需配置层补齐），并复跑启动日志确认该 WARN 消失 |
 | L6 | **crm-browser-agent 未纳入 git**（15 个 untracked、无 origin） | 归属未定 | ★ **2026-12-06 复核：未变**（该仓仍 **15 项未跟踪**、无 origin）⇒ 仍待 owner 定归属｜★ **2026-12-06 续轮三复测**：仍 **15 项未跟踪**（**未变**） |
-| L7 | **各仓脏工作区**（多属并行会话在途） | 并行会话未收尾 | ★ **2026-12-06 全域复核（46 仓实测）**：脏仓 **10 个**（台账原写 8，**计数已漂移**）：`ai-platform/memora` 1 ／ `application/crm-browser-agent` 15（= L6） ／ `client/RedClaw` 12 ／ `deploy/envs` 4 ／ `llm-gateway`（父仓）11 ／ `llm-gateway/llm-gateway-go` 3（并行会话在途） ／ `llm-gateway/llm-gateway-go-cursor` **17**（= L13，见该行保全） ／ `tools/cloudreve` 3 ／ `tools/myvpn` 2 ／ `tools/network-switch` 6 ⇒ ★ **2026-12-06 续轮三复测（47 仓，`find -maxdepth 3 -name .git`）**：脏仓**仍 10 个**（与上轮同数），★ **但构成变了**：**cursor 17→6**（并行会话已收尾）／**vibe-coding 4**（新出现，上轮未记）／llm-gateway 11→13／llm-gateway-go 3→4；其余未变（crm-browser-agent 15＝L6、RedClaw 12、envs 4、cloudreve 3、myvpn 2、memora 1）⇒ **本轮不碰**，按会话收口逐项处置 |
+| L7 | **各仓脏工作区**（多属并行会话在途） | 并行会话未收尾 | ★ **2026-12-06 全域复核（46 仓实测）**：脏仓 **10 个**（台账原写 8，**计数已漂移**）：`ai-platform/memora` 1 ／ `application/crm-browser-agent` 15（= L6） ／ `client/RedClaw` 12 ／ `deploy/envs` 4 ／ `llm-gateway`（父仓）11 ／ `llm-gateway/llm-gateway-go` 3（并行会话在途） ／ `llm-gateway/llm-gateway-go-cursor` **17**（= L13，见该行保全） ／ `tools/cloudreve` 3 ／ `tools/myvpn` 2 ／ `tools/network-switch` 6 ⇒ ★ **2026-12-06 续轮三复测（47 仓，`find -maxdepth 3 -name .git`）**：脏仓**仍 10 个**（与上轮同数），★ **但构成变了**：**cursor 17→6**（并行会话已收尾）／**vibe-coding 4**（新出现，上轮未记）／llm-gateway 11→13／llm-gateway-go 3→4；其余未变（crm-browser-agent 15＝L6、RedClaw 12、envs 4、cloudreve 3、myvpn 2、memora 1）⇒ **本轮不碰**，按会话收口逐项处置｜★ **2026-12-06 续轮五复测（47 仓，同一测法）**：脏仓 **9 个**（上轮 10 ⇒ **再降 1**）⇒ ★ **构成变化**：`tools/network-switch` **6→0**（已收尾）、`llm-gateway/llm-gateway-go-cursor` **6→0**（已收尾）⇒ ★ **新进**：`llm-gateway/llm-gateway-go` **4→7**（并行会话在途：`admin/billing_handlers.go`、`admin/orgs.go`、`web/src/views/TenantDetailView.vue` 三个已跟踪改动 ＋ `admin/billing_three_tier.go`、`admin/billing_three_tier_test.go` 两个未跟踪新文件 ＋ `cmd/tools/mint-admin-jwt-tmp/`、`domains/streaming/session_loop_guard_211_calibration_test.go`）⇒ 其余未变（crm-browser-agent 15＝L6、RedClaw 12、llm-gateway 13、vibe-coding 4、envs 4、cloudreve 3、myvpn 2、memora 1）⇒ **本轮不碰** |
 | L8 | **两处测试量具无牙**：doc-tools `test_scope_identity_pg.py` 26 skipped（fixture 在仓外）、brandmind 3 个 W048 PG 测试 `fixture required` | fixture manifest 不在版本库 | ⚠️ **2026-12-06 续轮三：两处【量具全部补上牙】，但【CI 接线未做】⇒ 不是"全闭合"**。① **doc-tools 半边**（详见 §八之四）：根因是**没人生产 fixture**（分支自带 `replay-schema-003.py` 与 `run_checks.py` 都只**消费** manifest）⇒ 已补 `doc-tools/scripts/gen_scope_fixture.py` 并落仓（`bb4faa2`）⇒ **实测 26 skipped ⇒ 26 passed（2.07s）**、分支整条验证链 7 步全 exit 0、**故障注入后容器/worktree/临时目录零残留**。② **brandmind 半边**（详见 §八之五）：根因同构——`internal/w048` 三个测试（`TestW048WorkerMandatoryInputs` / `TestW048IsolatedPG` / `TestW048PlanReviewIsolatedPG`）以 `BRANDMIND_W048_FIXTURE_MANIFEST` 为输入，**没有就 `t.Fatal`（不是 skip）** ⇒ 仓内既无 manifest 生成器、也不放 manifest（口径：**mode-0600 私有件不进版本库**）⇒ 已补 `brandmind-go/scripts/gen_w048_fixture.sh` 并落仓（`de54aa2` → 去 `02-seed` 的订正笔 `c098e2a`）⇒ **三个测试全绿（ok 1.338s / EXIT=0；★ 该读数是【去掉 02-seed 之后】的最终值，前一版 `ok 1.314s` 是含 02-seed 的中间读数）**、失败路径 **EXIT=1 且零残留**。★ **两半的治本形态一致**：都只补【生产 fixture】这一环，**都不把私有 manifest/密钥入库**，都不连生产、不改被测代码 | ⚠️ **生成器已备，但【CI 尚未接入】⇒ 存量 CI 红点仍在**（实测）｜★ **brandmind 侧**：`go-ci.yml` 跑 `go test -short -count=1 ./...` ⇒ **无 fixture 时三个 W048 测试按设计 `t.Fatal`** ⇒ 实测 `go test -short ./internal/w048/` ⇒ **EXIT=1（3 红）** ⇒ ★ **CI 现在就是红的**，生成器只在本地可用（`scripts/gen_w048_fixture.sh --run-tests`）｜★ **doc-tools 侧**：身份测试文件 `backend/tests/test_scope_identity_pg.py` **不在 main**（只在 routine-integrity 分支上）⇒ ★ **CI 无从接入**（要接入先得合那条分支，属 owner 决策）｜★ **因此 L8 的准确状态是「量具已补牙、CI 接线未做」**，而不是"全闭合"｜★ **后续动作（owner/运维裁决）**：① brandmind 的 `go-ci.yml` 是否加一步"跑生成器再跑 W048 测试"（代价：CI 需要 docker + 一次完整 SQL 链重放 ≈ 数十秒；收益：CI 从红转绿且守住回归）② doc-tools 侧等分支合入后再议｜★ **若后续有人再看到这三个测试红**：先看是不是**没跑生成器**（`BRANDMIND_W048_FIXTURE_MANIFEST` 未设 ⇒ 测试按设计 `t.Fatal`），而不是"测试坏了" |
 | L9 | **brandmind / crm 的保全分支待合入 main** | 两批成果已推独立分支，需与主线协调合入 | `audit/2026-12-05-geo-collaboration-wip`（5d2759c）、`audit/2026-12-05-crm-governance-wip`（e3ea298）｜★ **2026-12-06 复核**：两条分支**都仍存在且都未并入 origin/main**（brandmind 在 `application/brandmind-go`、crm 在 `application/crm-go`，各自 codeup+origin 双远端都在）⇒ 成果未丢，**但仍待与主线协调合入**｜★ **2026-12-06 续轮三复测**：两条分支**仍在**（brandmind `5d2759c67`／crm `e3ea29812`）且 ★ **仍均未并入 main**（`git merge-base --is-ancestor` 实测两条皆否）⇒ **状态未变** |
 | L10 | **dockertest PG 容器泄漏** | crm-go 的 `internal/testutil/pg.go` 无 `TestMain` 回收 ⇒ 每跑一次 `go test` 漏 1 个 postgres 容器 + 匿名卷。并行会话的未提交改动（`pg.go` 加锁 + `pg_testmain_test.go` 的 TestMain）已定位根因并正在修 | 本轮实测残留：**18 个 postgres:15-alpine 容器在跑 / 3.19GB 卷**（并行会话记录的峰值为 175 容器 / 13.6GB）。✅ **2026-12-06 续轮二复验：修复已进仓且生效**。① 仓内已有 `internal/testutil/pg_testmain_test.go` 等 **6 处** `TestMain`（含 `internal/csagent/session/pg_testmain_test.go`）⇒ 回收机制在仓；② **实跑复验**：本轮跑完 crm-go 的 `internal/csagent/session` 包测试后，**本机无新增 postgres 容器残留**（唯一在跑的 `wizardly_merkle` 是 14 小时前的既有容器，非本轮产生）⇒ **泄漏已收口**；③ **残留改集中在 211 的 docker 堆积**：`docker system df` 实测 975 镜像（144.2GB，**可回收 119.5GB**）／308 容器（70 active，1.897GB）／267 卷（140 active，16.71GB）／**构建缓存 923 项 196.1GB（可回收 177.6GB）**；211 磁盘 315G/1.4T（**23%**）⇒ **当前无磁盘压力** ⇒ **登记不代删**（清理属破坏性动作，需 owner 授权）｜★ **2026-12-06 续轮三复测（211 只读 ssh）**：镜像 **976**（144.4GB，可回收 119.7GB）／容器 **308**（71 active，2.02GB）／卷 **267**（140 active，16.93GB）／构建缓存 **923 项 198.4GB**（可回收 **179.7GB**）／磁盘 **316G/1.4T = 23%** ⇒ ★ **仍无磁盘压力** ⇒ **结论不变（登记不代删）** |
@@ -842,6 +842,45 @@ git rev-list --objects github/main..<branch> \
 2. **没有**代并行会话搬那份新的 `docs/12小时内修订审计-2026-12-06-0745.md`（属他车道）；
 3. **没有**碰工作树里 2 个并行会话的未跟踪项（`cmd/tools/mint-admin-jwt-tmp/`、`domains/streaming/session_loop_guard_211_calibration_test.go`）；
 4. **没有**把「9 红 ⇒ 8 红」写成「本轮修好了」⇒ ★ **那个红点是并行会话自己修的**，本轮做的是**把它的归属测出来并把终态复测到位**。
+
+## 八之七、同日续轮五（2026-12-06 07:4x–08:0x）：遗留项**读数漂移**的第四轮复测
+
+### 8.7.1 本轮为什么还继续
+
+§八之六把「合并后门族」那项唯一未取的读数补齐了。但台账里另有一类东西**不会自己变绿**：**遗留项的现状读数**（脏仓数、分支并入状态、磁盘占用、通路可达性）⇒ ⇒ ★ **它们会随并行会话的收口而漂移** ⇒ ⇒ ★ **台账上写着「实测」不等于「现在还是」** ⇒ ⇒ ★ 本轮把这条纪律再走一遍。
+
+### 8.7.2 四项复测读数（方法 + 观测值）
+
+| 项 | 测法 | 上轮读数 | **本轮读数** | 结论是否变 |
+|---|---|---|---|---|
+| **184 通路**（L2 生产取证的唯一出口） | 本机直连 + `211`/`245` 两跳板，各 `ssh -o ConnectTimeout=8 -p 25022` | 三跳板全 filtered / 无 banner | ★ **本机超时；211 跳板 `Connection timed out`；245 跳板 `Connection timed out`** | **不变** ⇒ L2 仍卡在「拿不到生产库身份」 |
+| **L7 全域脏仓** | `find -maxdepth 3 -name .git` 取 47 仓，逐仓 `status --porcelain \| wc -l` | 10 个（cursor 6、network-switch 6 在列） | ★ **9 个** | **变**（见 §8.7.3） |
+| **L3 两条停机分支** | `git merge-base --is-ancestor <branch> main` | quotation / aicms 均未并入 | ★ **均仍未并入 main**（quotation 在 `application/ai-quotation-system`，tip `9fabb01c`） | **不变** ⇒ 符合 owner 定案 |
+| **L9 两条保全分支** | 同上 | brandmind `5d2759c67` / crm `e3ea29812` 均未并入 | ★ **对象仍在、均未并入 main** | **不变** |
+| **L10 211 磁盘** | `ssh 211 'docker system df; df -h /'` | 镜像 976（144.4GB）／容器 308／卷 267／构建缓存 923 项 198.4GB／**磁盘 23%** | ★ **逐项同值**（镜像 976 · 144.4GB · 可回收 119.7GB／容器 308 · 71 active／卷 267 · 140 active · 16.93GB／构建缓存 923 项 · 198.4GB · 可回收 179.7GB／磁盘 **316G/1.4T = 23%**） | **不变** ⇒ 仍无压力 ⇒ 登记不代删 |
+
+### 8.7.3 ★ L7 的读数不是「少了 1 个」，是**换了 2 个进来**
+
+★ 只报总数会漏掉构成变化 ⇒ 本轮把进出都列出来：
+
+| 仓 | 上轮 | 本轮 | 方向 |
+|---|---|---|---|
+| `tools/network-switch` | 6 | **0** | 已收尾 |
+| `llm-gateway/llm-gateway-go-cursor` | 6 | **0** | 已收尾 |
+| `llm-gateway/llm-gateway-go` | 4 | **7** | ★ **+3**（并行会话在做三档配额 billing：`admin/billing_handlers.go`、`admin/orgs.go`、`web/src/views/TenantDetailView.vue` 三个已跟踪改动 ＋ `admin/billing_three_tier.go`、`admin/billing_three_tier_test.go` 两个未跟踪新文件 ＋ 两个既有在途项） |
+
+⇒ ⇒ **总数 10 → 9 是「两个收尾、一个变大」的净结果**，★ **不是单调下降** ⇒ ⇒ ★ **口径提醒**：★ **脏仓数是「净差」，不是「进度条」** ⇒ ⇒ **读数必须连构成一起报**（★ 与「基数必须和数字一起发布」同族）。
+
+### 8.7.4 ★ 本轮顺手坐实的一处：L3 那两条分支在哪个仓
+
+上一轮记「quotation 分支未并入 main」时**没记仓名** ⇒ 本轮用 `find` + `git rev-parse --verify` 逐仓定位 ⇒ ★ **命中 `application/ai-quotation-system`**（tip `9fabb01c`，`huangzhouzixuan`，2026-10-11）⇒ ⇒ **补上仓名，后续复测可直接指名，不必再全域搜**。
+
+### 8.7.5 本轮**没有**做到的事（如实登记）
+
+1. **184 仍不可达** ⇒ L2 的生产约束仍未证 ⇒ ★ **不是本轮能靠本地解决的**（需 184 侧 SSH 或 k8s Secret 凭据）；
+2. **没有**代并行会话收尾任何脏仓（含 `llm-gateway-go` 那 7 项）⇒ **他的在途不归本轮**；
+3. **没有**动 L9 那两条保全分支（仍登记为待处置）；
+4. **没有**因为「读数没变」就把任何遗留项标成闭合 ⇒ ★ **读数不变 ≠ 问题已解**（184 那条就是：读数不变，问题也没解）。
 
 ---
 
