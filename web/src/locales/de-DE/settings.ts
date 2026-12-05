@@ -207,8 +207,66 @@ export default {
   <li>Zählerbasiert; schnelle Reaktion</li>
   <li>Gibt 429 zurück oder reiht in Warteschlange ein, wenn überschritten</li>
 </ul>
-<p class="docs-note">⚠️ <strong>Mandantenbezogen</strong>: Diese Einstellung erfordert eine tenant_id; konfigurieren Sie sie auf der Mandantenverwaltungsseite.</p>`,
+<p class="docs-note">⚠️ <strong>Mandantenbezogen</strong>: Diese Einstellung erfordert eine tenant_id; konfigurieren Sie sieauf der Mandantenverwaltungsseite.</p>`,
   },
-
-  // 同步的扁平键
+  billingWindowQuota: {
+    // Fenstertitel
+    fiveHourTitle: '5-Stunden-Fenster-Kontingent',
+    weeklyTitle: 'Wöchentliches Fenster-Kontingent',
+    monthlyTitle: 'Monatliches Fenster-Kontingent',
+    
+    // Kurze Fensternamen
+    fiveHour: '5-Stunden-Fenster',
+    weekly: 'Wöchentliches Fenster',
+    monthly: 'Monatliches Fenster',
+    
+    // Formularfelder
+    limitCredits: 'Kontingentlimit (Credits)',
+    overagePolicy: 'Überschreitungsrichtlinie',
+    policyBill:'Abrechnen (Service fortsetzen und abrechnen)',
+    policyWarn: 'Warnen (Überschreitung erlauben, aber protokollieren)',
+    policyBlock: 'Blockieren (Anfragen ablehnen)',
+    
+    // Richtlinien-Enum-Labels
+    billLabel: 'Abrechnen',
+    warnLabel: 'Warnen',
+    blockLabel: 'Blockieren',
+    
+    // Richtlinienbeschreibungen
+    billHint: 'Überschreitungsnutzung erlauben und zusätzliche Gebühren erheben',
+    warnHint: 'Überschreitungsnutzung erlauben und Warnungen protokollieren',
+    blockHint: 'Anfragen ablehnen, wenn Kontingentlimit erreicht ist',
+   
+    // Statusanzeige
+    remaining:'Verbleibendes Kontingent',
+    used: 'Verwendet',
+    total: 'Gesamtkontingent',
+    utilization: 'Auslastung',
+    periodStart: 'Fenster-Startzeit',
+    periodEnd: 'Fenster-Endzeit',
+    currentPeriod: 'Aktuelles Fenster',
+    
+    // Hinweise
+    unlimitedHint: 'Auf 0 setzen für unbegrenzt',
+    currentWindowHint: 'Aktuelles Fenster: {start} ~ {end}',
+    noLimitSet: 'Kein Limit gesetzt',
+    
+    // Schaltflächen und Aktionen
+    edit: 'Bearbeiten',
+    save: 'Speichern',
+    cancel: 'Abbrechen',
+    
+    // Nachrichten
+    saveSuccess: 'Fenster-Kontingent-Konfiguration gespeichert',
+    saveFailed: 'Speichern der Fenster-Kontingent-Konfiguration fehlgeschlagen',
+    
+    // Erreur
+    invalidLimit: 'Das Kontingentlimit muss eine nicht-negative Zahl sein',
+    invalidPolicy: 'Bitte wählen Sie eine gültige Überschreitungsrichtlinie',
+    
+    // Zusätzliche Felder
+    title: 'Abrechnungsfenster-Kontingent',
+    description: 'Konfigurieren Sie die Regeln für das Abrechnungsfenster-Kontingent des Mandanten',
+    noData: 'Keine Kontingentdaten',
+  },
 }

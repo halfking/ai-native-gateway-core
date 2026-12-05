@@ -21,7 +21,8 @@ export default {
     refresh: 'Actualizar',
     back: 'Atrás',
     search: 'Buscar',
-    filter: 'Filtrar',
+    filter: 'Limpiar',
+    clear: 'Limpiar',
 
     apply: 'Aplicar',
     detail: 'Detalles',
@@ -201,7 +202,8 @@ export default {
     refreshing: 'Actualisation…',
     query: 'Requêter',
     useThisKey: 'Utiliser cette clé',
-    select: 'Sélectionner',
+    select: 'Limpiar',
+    clear: 'Limpiar',
     loadMore: 'Charger plus',
     // 节点状态（凭据/节点的可用性判定结果，抽屉头部与详情页共用）
     nodeState: {

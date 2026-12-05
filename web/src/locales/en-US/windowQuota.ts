@@ -1,0 +1,85 @@
+export default {
+  title: 'Window Quota Management',
+  
+  button: {
+    reset: 'Reset',
+  },
+  
+  chart: {
+    used: 'Used',
+    limit: 'Quota Limit',
+    remaining: 'Remaining',
+    status: 'Status',
+    utilization: 'Utilization',
+    period: 'Window Period',
+    timeRemaining: 'Time Remaining',
+  },
+  
+  label: {
+    limitCredits: 'Quota Limit (credits)',
+    overagePolicy: 'Overage Policy',
+    period: 'Window Period',
+    used: 'Used',
+  },
+  
+  placeholder: {
+    limitCredits: 'Enter quota limit',
+    overagePolicy: 'Select overage policy',
+  },
+  
+  policy: {
+    bill: {
+      label: 'Bill (continue service and charge)',
+    },
+    warn: {
+      label: 'Warn (allow overage but record)',
+    },
+    block: {
+      label: 'Block (reject requests)',
+    },
+  },
+  
+  status: {
+    unlimited: 'Unlimited',
+    normal: 'Normal',
+    nearLimit: 'Near Limit',
+    overlimit: 'Over Limit',
+  },
+  
+  text: {
+    unlimited: 'Unlimited',
+    expired: 'Expired',
+    modified: 'Modified',
+  },
+  
+  hint: {
+    zeroUnlimited: 'Set to 0 for unlimited',
+  },
+  
+  unit: {
+    credits: 'credits',
+  },
+  
+  dialog: {
+    confirmSave: 'Confirm to save window quota configuration?',
+    confirmCancel: 'You have unsaved changes. Confirm to cancel?',
+    confirmReset: 'Confirm to reset to default configuration? This action cannot be undone.',
+  },
+  
+  message: {
+    saveSuccess: 'Saved successfully',
+    noChanges: 'No changes made',
+  },
+  
+  error: {
+    notTokenPlanMode: 'The current tenant has not enabled token_plan billing mode and cannot use window quota features',
+    saveFailed: 'Failed to save',
+    invalidLimit: 'Quota limit must be greater than or equal to 0',
+    invalidPolicy: 'Please select a valid overage policy',
+  },
+  
+  note: {
+    configApplies: 'Configuration takes effect immediately, affecting all requests using this tenant\'s API keys',
+    overagePolicies: 'Overage policy description: bill=bill and continue service, warn=allow overage but record, block=reject requests',
+  },
+};

@@ -23,6 +23,7 @@ export default {
     back: 'Retour',
     search: 'Rechercher',
     filter: 'Filtrer',
+    clear: 'Effacer',
 
     apply: 'Appliquer',
     detail: 'Détails',
@@ -210,7 +211,8 @@ export default {
     refreshing: 'جارٍ التحديث…',
     query: 'استعلام',
     useThisKey: 'استخدام هذا المفتاح',
-    select: 'اختيار',
+    select: 'Effacer',
+    clear: 'Effacer',
     loadMore: 'تحميل المزيد',
     // 节点状态（凭据/节点的可用性判定结果，抽屉头部与详情页共用）
     nodeState: {

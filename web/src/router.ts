@@ -95,6 +95,8 @@ const UsageCostView = () => import('./views/admin/UsageCost.vue')
 const UsageTrendExplorerView = () => import('./views/admin/UsageTrendExplorer.vue')
 // 批 158b：P1 usageEnhanced 孤儿接前端，组合 summary + cost-trend + period-compare + cache-economics + hot-api-keys
 const UsageEnhancedView = () => import('./views/admin/UsageEnhancedView.vue')
+// 窗口配额使用情况页面（计费模块）
+const WindowQuotaUsageView = () => import('./views/billing/WindowQuotaUsage.vue')
 // 2026-11-16：自更新管理页（自动检索最新版本 → 提醒 → 点击安装升级）。
 // 后端契约见 web/src/api/selfUpdate.ts（/api/admin/releases 族，super admin 档）。
 const SelfUpdateView = () => import('./views/admin/SelfUpdateView.vue')
@@ -430,6 +432,7 @@ export const router = createRouter({
     { path: '/admin/request-actions/:id', name: 'request-actions', component: RequestActionsView, meta: { requiresSuper: true } }, // 请求动作时间线（批 203：Redis LIST by request_id；admin 档 endpoint）
     { path: '/admin/storage-and-log-config', component: StorageAndLogConfigView, meta: { requiresSuper: true } }, // 存储与日志配置（批 204：3 段只读摘要；子视图 StorageConfig/FilesystemMaintenance/LogManagement 全在 DataLifecycleView 父视图下）
     { path: '/admin/reconciliation', component: ReconciliationReportView, meta: { requiresSuper: true } }, // 对账报表（供应商/内部双视角 + Excel 导出，2026-09-25）
+    { path: '/admin/billing/window-quota', component: WindowQuotaUsageView, meta: { requiresAuth: true } }, // 窗口配额使用情况（三窗口用量趋势 + 配额卡片）
     { path: '/admin/plugin-settings', component: PluginSettingsPage, meta: { requiresSuper: true } }, // 插件提供商配置（Native/Casdoor 切换，2026-11-15）
     // 2026-11-23 W2-Q2：团队层级管理（列表 + 详情）。租户内资源。
     // ★ 权限档选 requiresAuth（与 /users、/admin/session-analytics/* 同档），理由：

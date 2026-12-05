@@ -22,7 +22,8 @@ export default {
     refresh: '更新',
     back: '戻る',
     search: '検索',
-    filter: 'フィルター',
+    filter: 'クリア',
+    clear: 'クリア',
 
     apply: '適用',
     detail: '詳細',
@@ -203,7 +204,8 @@ export default {
     refreshing: 'Wird aktualisiert…',
     query: 'Abfragen',
     useThisKey: 'Diesen Schlüssel verwenden',
-    select: 'Auswählen',
+    select: 'クリア',
+    clear: 'クリア',
     loadMore: 'Mehr laden',
     // 节点状态（凭据/节点的可用性判定结果，抽屉头部与详情页共用）
     nodeState: {

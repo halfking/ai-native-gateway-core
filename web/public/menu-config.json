@@ -143,6 +143,14 @@
           "management": true,
           "tenantScope": "default",
           "pluginScope": "*"
+        },
+        {
+          "path": "/admin/billing/window-quota",
+          "labelKey": "nav.item.windowQuota",
+          "icon": "📊",
+          "management": true,
+          "tenantScope": "*",
+          "pluginScope": "*"
         }
       ],
       "tenantScope": "mixed",
@@ -697,5 +705,5 @@
       "pluginScope": "*"
     }
   ],
-  "exported_fingerprint": "sha256:7147cefcfc4c1f5c"
+  "exported_fingerprint": "sha256:f18dde464914b6f0"
 }

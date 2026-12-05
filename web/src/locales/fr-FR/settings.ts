@@ -209,6 +209,64 @@ export default {
 </ul>
 <p class="docs-note">⚠️ <strong>Au niveau locataire</strong> : ce paramètre nécessite un tenant_id ; configurez-le sur la page Gestion des locataires.</p>`,
   },
-
-  // 同步的扁平键
+  billingWindowQuota: {
+    // Titres des types de fenêtres
+    fiveHourTitle: 'Quota de fenêtre 5 heures',
+    weeklyTitle: 'Quota de fenêtre hebdomadaire',
+    monthlyTitle: 'Quota de fenêtre mensuel',
+    
+    // Noms courts des types de fenêtres
+    fiveHour: 'Fenêtre 5 heures',
+    weekly: 'Fenêtre hebdomadaire',
+    monthly: 'Fenêtre mensuelle',
+    
+    // Champs de formulaire
+    limitCredits: 'Limite de quota (crédits)',
+    overagePolicy: 'Politique de dépassement',
+    policyBill: 'Facturer (continuer le service et facturer)',
+    policyWarn: 'Avertir (permettre le dépassement mais enregistrer)',
+    policyBlock: 'Bloquer (rejeter les requêtes)',
+    
+    // Libellés d\'énumération de politique
+    billLabel: 'Facturer',
+    warnLabel: 'Avertir',
+    blockLabel: 'Bloquer',
+    
+    // Descriptions de politique
+    billHint: 'Autoriser l\'utilisation en excédent et facturer des frais supplémentaires',
+    warnHint: 'Autoriser l\'utilisation en excédent et enregistrer les avertissements',
+    blockHint: 'Rejeter les requêtes lorsque la limite de quota est atteinte',
+    
+    // Affichage du statut
+    remaining: 'Quota restant',
+    used: 'Utilisé',
+    total: 'Quota total',
+    utilization: 'Taux d\'utilisation',
+    periodStart: 'Heure de début de fenêtre',
+    periodEnd: 'Heure de fin de fenêtre',
+    currentPeriod: 'Fenêtre actuelle',
+    
+    // Indices
+    unlimitedHint: 'Mettez à 0 pour illimité',
+    currentWindowHint: 'Fenêtre actuelle : {start} ~ {end}',
+    noLimitSet: 'Aucune limite définie',
+    
+    // Boutons et actions
+    edit: 'Modifier',
+    save: 'Enregistrer',
+    cancel: 'Annuler',
+    
+    // Messages
+    saveSuccess: 'Configuration de quota de fenêtre enregistrée',
+    saveFailed: 'Échec de l\'enregistrement de la configuration de quota de fenêtre',
+    
+    // Erreurs
+    invalidLimit: 'La limite de quota doit être un nombre non négatif',
+    invalidPolicy: 'Veuillez sélectionner une politique de dépassement valide',
+    
+    // Champs supplémentaires
+    title: 'Quota de fenêtre de facturation',
+    description: 'Configurer les règles de quota de fenêtre de facturation du locataire',
+    noData: 'Aucune donnée de quota',
+  },
 }
