@@ -240,7 +240,7 @@ func TestAppLandingURL_UsesDeclaredSiteDomain(t *testing.T) {
 	withSiteDomain(t, "kxpms.cn")
 	t.Setenv("FREELLMAPI_PUBLIC_URL", "")
 	app := appAudiences["freellmapi"]
-	got := appLandingURL(reqWithHost("llm.kxpms.cn"), app, "TOKEN")
+	got := appLandingURL(app, "TOKEN")
 	if got != "https://freellm.kxpms.cn/sso?token=TOKEN" {
 		t.Fatalf("got %q, want https://freellm.kxpms.cn/sso?token=TOKEN", got)
 	}
@@ -252,7 +252,7 @@ func TestAppLandingURL_NeverDerivedFromHost(t *testing.T) {
 	withSiteDomain(t, "")
 	t.Setenv("FREELLMAPI_PUBLIC_URL", "")
 	app := appAudiences["freellmapi"]
-	if got := appLandingURL(reqWithHost("llm.kxpms.cn"), app, "TOKEN"); got != "" {
+	if got := appLandingURL(app, "TOKEN"); got != "" {
 		t.Fatalf("got %q, want empty (a ticket-bearing URL must never be derived from a client-controlled Host)", got)
 	}
 }
@@ -262,7 +262,7 @@ func TestAppLandingURL_NeverDerivedFromHost(t *testing.T) {
 func TestSiblingServiceURL_EnvTrimmed(t *testing.T) {
 	withSiteDomain(t, "kxpms.cn")
 	t.Setenv("FREELLMAPI_PUBLIC_URL", "https://freellm.example.org/")
-	got := siblingServiceURL(reqWithHost("llm.kxpms.cn"), "FREELLMAPI_PUBLIC_URL", "freellm")
+	got := siblingServiceURL("FREELLMAPI_PUBLIC_URL", "freellm")
 	if got != "https://freellm.example.org" {
 		t.Fatalf("got %q, want no trailing slash", got)
 	}
