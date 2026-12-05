@@ -76,6 +76,12 @@ def check(name: str, condition: bool, detail: str = "") -> None:
 HANDLE_FUNC_RE = re.compile(r'mux\.HandleFunc\(\s*"([^"]+)"')
 CASE_RE = re.compile(r'^\tcase "([^"]+)":')
 
+# ★ `/api/providers/` 这个前缀路由**已被两级 dispatch 精确建模**（★ handleProviders 一级标签
+# ★ ＋ handleProviderCredentials 凭据级动作 ★）⇒ ★ 前缀兜底分支必须**排除**它 ★
+# ★ 否则「`/api/providers/{pid}/credentials/{cid}/recover`」会被前缀匹配成「存在」★
+# ★ ⇒ ★ 负控失效、★ 门失去牙 ★
+MODELLED_PREFIX_ROUTES = {"/api/providers/"}
+
 
 def literal_routes(product_dir: Path) -> set[str]:
     """全仓 `mux.HandleFunc("<字面量>")` 的路径集合（★ 去掉方法前缀 ★）。"""
@@ -93,6 +99,67 @@ def literal_routes(product_dir: Path) -> set[str]:
                 lit = lit.split(" ", 1)[1]
             out.add(lit)
     return out
+
+
+def _call_args(text: str, start: int) -> str:
+    """从 `(` 开始取出配对括号内的实参文本。"""
+    depth = 1
+    i = start
+    while i < len(text) and depth:
+        c = text[i]
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+        i += 1
+    return text[start:i - 1]
+
+
+def literal_routes_with_handlers(product_dir: Path) -> dict[str, str]:
+    """前缀字面路由 → 真正处理它的 handler 名。
+
+    ★ 为什么要它：★ 产品把 `POST /api/providers/credentials/{cid}/force-recover`
+    ★ 注册成**前缀路由** `/api/providers/credentials/` ＋ handler 自己解析尾段
+    ★ ⇒ ★ 只看「字面路由集合」会判它**不存在** ★
+    ⇒ ★ 本表把「前缀路由 ⇒ handler」也纳入判定 ★
+    """
+    out: dict[str, str] = {}
+    for go in product_dir.parent.rglob("*.go"):
+        if "vendor" in go.parts:
+            continue
+        try:
+            text = go.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for m in re.finditer(r'mux\.HandleFunc\(\s*"([^"]+)"\s*,\s*', text):
+            lit = m.group(1).strip()
+            if " " in lit:
+                lit = lit.split(" ", 1)[1]
+            args = _call_args(text, m.end())
+            names = re.findall(r"\.([A-Za-z0-9_]+)", args)
+            # ★ 只有**带尾斜杠**的才是前缀路由（★ Go 的 ServeMux：★ 无尾斜杠＝精确匹配 ★）
+            if names and lit.endswith("/"):
+                # ★ 最内层那个才是真正处理请求的 handler（★ 外层是中间件包装 ★）
+                out.setdefault(lit, names[-1])
+    return out
+
+
+def handler_body(product_dir: Path, handler: str) -> str:
+    """某个 handler 函数的源码正文（★ 到下一个顶层 func 为止 ★）。"""
+    for go in product_dir.rglob("*.go"):
+        try:
+            lines = go.read_text(encoding="utf-8", errors="replace").split("\n")
+        except OSError:
+            continue
+        for idx, line in enumerate(lines):
+            if line.startswith(f"func (h *Handler) {handler}("):
+                body = [line]
+                for nxt in lines[idx + 1:]:
+                    if nxt.startswith("func "):
+                        break
+                    body.append(nxt)
+                return "\n".join(body)
+    return ""
 
 
 def handler_case_labels(product_dir: Path, func: str) -> set[str]:
@@ -156,11 +223,31 @@ def normalize(path: str) -> str:
     return path.replace("{pid}", "95001").replace("{cid}", "95002")
 
 
-def resolves(path: str, literals: set[str], level1: set[str], level2: set[str]) -> tuple[bool, str]:
+def resolves(path: str, literals: set[str], level1: set[str], level2: set[str],
+             prefix_handlers: dict[str, str] | None = None,
+             product_dir: Path | None = None) -> tuple[bool, str]:
     """判一个路径能否在产品路由表里解析出来；★ 返回 (是否解析成功, 理由) ★。"""
     p = normalize(path)
     if p in literals:
         return True, "字面路由"
+    # ★ 前缀路由（★ handler 自己解析尾段的那种 ★）★
+    if prefix_handlers and product_dir:
+        # ★ 只认 /api/ 前缀（★ 根路由 "/" 匹配一切、★ 不该参与判定 ★）
+        # ★ 且**最长优先**（★ 命中最具体的那条 ★）
+        for route, handler in sorted(prefix_handlers.items(),
+                                     key=lambda kv: (-len(kv[0]), kv[0])):
+            if not route.startswith("/api/"):
+                continue
+            if route in MODELLED_PREFIX_ROUTES:
+                continue          # ★ 已由两级 dispatch 精确建模 ★
+            if not p.startswith(route):
+                continue
+            segs = [s for s in p[len(route):].split("/") if s]
+            action = segs[-1] if segs else ""
+            body = handler_body(product_dir, handler)
+            if action and f'"{action}"' in body:
+                return True, f"前缀路由 {route} ＋ handler {handler} 认动作「{action}」"
+            return False, f"前缀路由 {route} 的 handler {handler} 里没有动作「{action}」"
     if p.startswith("/api/providers/"):
         rest = p[len("/api/providers/"):]
         seg = rest.split("/", 1)
@@ -184,6 +271,7 @@ def main() -> int:
     print(f"  被测量具脚本: {TARGET}")
 
     literals = literal_routes(PRODUCT_DIR)
+    prefix_handlers = literal_routes_with_handlers(PRODUCT_DIR)
     level1 = handler_case_labels(PRODUCT_DIR, "handleProviders")
     level2 = handler_case_labels(PRODUCT_DIR, "handleProviderCredentials")
     check("产品路由表抽取没空转（字面路由非空）", len(literals) > 100, f"实得 {len(literals)}")
@@ -195,14 +283,14 @@ def main() -> int:
 
     # ── A. 存在性 ──────────────────────────────────────────────
     for name, (method, path) in sorted(table.items()):
-        ok, why = resolves(path, literals, level1, level2)
+        ok, why = resolves(path, literals, level1, level2, prefix_handlers, PRODUCT_DIR)
         check(f"端点「{name}」在产品里存在（{method} {path}）", ok, why)
 
     # 起栈脚本里的 /api 字面量（★ 也在判域内 ★）
     if SHELL_TARGET.exists():
         sh_text = SHELL_TARGET.read_text(encoding="utf-8", errors="replace")
         for lit in sorted(set(re.findall(r"/api/[A-Za-z0-9_./-]*", sh_text))):
-            ok, why = resolves(lit, literals, level1, level2)
+            ok, why = resolves(lit, literals, level1, level2, prefix_handlers, PRODUCT_DIR)
             check(f"起栈脚本的端点「{lit}」在产品里存在", ok, why)
 
     # ── B. 单一真源 ───────────────────────────────────────────
@@ -214,7 +302,7 @@ def main() -> int:
 
     # ── C. 负控（★ 证明门有牙 ★）──────────────────────────────
     dead = "/api/providers/{pid}/credentials/{cid}/recover"
-    ok, _ = resolves(dead, literals, level1, level2)
+    ok, _ = resolves(dead, literals, level1, level2, prefix_handlers, PRODUCT_DIR)
     check("负控：修前那条路径解析不出来（门有牙）", not ok, "它竟然解析成功了 ⇒ 词汇抽取可能已失效")
     check("负控：修前那条路径不在量具端点表里",
           all(normalize(p) != normalize(dead) for _, p in table.values()),
