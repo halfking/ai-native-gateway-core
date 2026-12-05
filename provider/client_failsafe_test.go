@@ -380,7 +380,7 @@ func TestServeStaleOnGenerationExhausted(t *testing.T) {
 	}
 }
 
-// TestCandidateInvalidationDefeatsStaleFallback (2026-12-05 L348 轮·S12 定性)
+// TestCandidateInvalidationDefeatsStaleFallback (2026-12-05 L349 轮·S12 定性)
 // 刻画**现状**（characterization，**不是**对期望行为的断言）：
 //
 //	getCandidates 的重试循环（provider/client.go:838-1046）在候选缓存代次被
