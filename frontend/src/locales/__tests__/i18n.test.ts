@@ -105,7 +105,7 @@ describe('i18n - 国际化集成测试', () => {
       Object.entries(allLanguages).forEach(([lang, translations]) => {
         const windowQuotaKeys = Object.keys(translations.windowQuota || {});
         REQUIRED_KEYS.windowQuota.forEach((key) => {
-          expect(windowQuotaKeys).toContain(key, `${lang} 缺少 windowQuota.${key}`);
+          expect(windowQuotaKeys, `${lang} 缺少 windowQuota.${key}`).toContain(key);
         });
       });
     });
@@ -121,7 +121,7 @@ describe('i18n - 国际化集成测试', () => {
      expect(rangeKeys).toContain('7d');
             expect(rangeKeys).toContain('30d');
           } else {
-     expect(chartKeys).toContain(key, `${lang} 缺少 quotaChart.${key}`);
+     expect(chartKeys, `${lang} 缺少 quotaChart.${key}`).toContain(key);
           }
         });
       });
@@ -131,7 +131,7 @@ describe('i18n - 国际化集成测试', () => {
       Object.entries(allLanguages).forEach(([lang, translations]) => {
  const commonKeys = Object.keys(translations.common || {});
         REQUIRED_KEYS.common.forEach((key) => {
-   expect(commonKeys).toContain(key, `${lang} 缺少 common.${key}`);
+   expect(commonKeys, `${lang} 缺少 common.${key}`).toContain(key);
         });
       });
     });
@@ -146,9 +146,9 @@ describe('i18n - 国际化集成测试', () => {
      if (typeof value === 'object' && value !== null) {
        checkValues(value, fullPath);
      } else if (typeof value === 'string') {
-       expect(value.length).toBeGreaterThan(0, `${lang} 中 ${fullPath} 为空`);
+       expect(value.length, `${lang} 中 ${fullPath} 为空`).toBeGreaterThan(0);
      } else {
-       expect(typeof value).toBe('string', `${lang} 中 ${fullPath} 不是字符串`);
+       expect(typeof value, `${lang} 中 ${fullPath} 不是字符串`).toBe('string');
      }
    });
         };
@@ -184,9 +184,8 @@ expect(value).not.toContain('  ');
       
       Object.entries(allLanguages).forEach(([lang, translations]) => {
         const langStructure = JSON.stringify(Object.keys(translations).sort());
- expect(langStructure).toBe(
-          refStructure,
-   `${lang} 的结构与参考结构不同`
+ expect(langStructure, `${lang} 的结构与参考结构不同`).toBe(
+          refStructure
         );
       });
     });
@@ -200,9 +199,8 @@ expect(value).not.toContain('  ');
         const langTemplates = JSON.stringify(
           JSON.stringify(translations).match(/\{\{[^}]+\}\}/g)
  );
-        expect(langTemplates).toBe(
-   refTemplates,
-          `${lang} 的替换变量与参考不同`
+        expect(langTemplates, `${lang} 的替换变量与参考不同`).toBe(
+   refTemplates
  );
       });
     });
@@ -244,13 +242,11 @@ expect(value).not.toContain('  ');
   describe('易用性检查', () => {
     it('按钮文本应该简洁 (< 20 字)', () => {
       Object.entries(allLanguages).forEach(([lang, translations]) => {
-        const buttonKeys = ['save', 'saving', 'reset', 'cancel', 'remove'];
+        const buttonKeys = ['save', 'saving', 'reset', 'cancel', 'remove'] as const;
         buttonKeys.forEach((key) => {
-   const text = translations.common?.[key];
+   const text = (translations.common as Record<string, string | undefined>)?.[key];
           if (text) {
-     expect(text.length).toBeLessThan(20, 
-       `${lang} 中 common.${key} 过长: "${text}"`
-     );
+     expect(text.length, `${lang} 中 common.${key} 过长: "${text}"`).toBeLessThan(20);
           }
         });
       });
@@ -258,7 +254,7 @@ expect(value).not.toContain('  ');
 
     it('错误消息应该清晰 (< 200 字)', () => {
       Object.entries(allLanguages).forEach(([lang, translations]) => {
- const msgKeys = ['validationErrors', 'confirmRemoveMessage'];
+ const msgKeys = ['validationErrors', 'confirmRemoveMessage'] as const;
  msgKeys.forEach((key) => {
           const text = key === 'confirmRemoveMessage'
             ? translations.windowQuota?.[key]
@@ -266,9 +262,7 @@ expect(value).not.toContain('  ');
    if (text) {
      // 欧洲语种（de/fr/es）消息天然偏长，阈值放宽到 200；
             // 文案本身的翻译口径治理属 owner 职权面，另行跟进
-     expect(text.length).toBeLessThan(200,
-       `${lang} 中 ${key} 过长`
-     );
+     expect(text.length, `${lang} 中 ${key} 过长`).toBeLessThan(200);
           }
  });
       });
