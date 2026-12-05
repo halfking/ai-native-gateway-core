@@ -876,7 +876,7 @@ guards-archive-tool: ## 归档工具自测门（快门 · 跑 `scripts/tools/arc
 	@bash $(CURDIR)/tests/archive_tool_forms_test.sh
 	@bash $(CURDIR)/tests/archive_tool_ci_wiring_test.sh
 
-guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-deploy-ledger-selftest guards-select-star-order-selftest guards-maestro-flow-anchor guards-deploy-site-domain ## 运行**CI 预算内**的审计守卫（快门 + **Maestro flow 锚点存在性门** + installer 跨模块门 + shell 门 + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门 + **部署通道覆盖门的夹具测试（方案 C · 七臂 · 纯 shell 零依赖）** + **站点域声明门（★ L357 轮接进快门 ⇒ 此前无调用方从未自动跑 ★）**；不含 ursmcheck 慢门）
+guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-deploy-ledger-selftest guards-select-star-order-selftest guards-maestro-flow-anchor guards-deploy-site-domain guards-freellm-landing ## 运行**CI 预算内**的审计守卫（快门 + **Maestro flow 锚点存在性门** + installer 跨模块门 + shell 门 + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门 + **部署通道覆盖门的夹具测试（方案 C · 七臂 · 纯 shell 零依赖）** + **站点域声明门（★ L357 轮接进快门 ⇒ 此前无调用方从未自动跑 ★）** + **FreeLLM 落点单一真源门（★ L361 轮接进快门 ⇒ 守「启动期与请求期不共用解析」那个形态 ★）**；不含 ursmcheck 慢门）
 	$(GO) test $(GUARD_PACKAGES) -count=1 -timeout=600s
 
 # scripts/deploy-seamless-site_domain_test.sh —— 站点域声明门（★ 2026-12-04 落仓、
@@ -895,6 +895,35 @@ guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledg
 .PHONY: guards-deploy-site-domain
 guards-deploy-site-domain: ## 站点域声明门（快门 · 纯 bash3.2 · 零依赖 · L357 轮接进 CI 快门族）
 	@bash $(CURDIR)/scripts/deploy-seamless-site_domain_test.sh
+
+# scripts/freellm-landing-single-source_test.sh —— 「FreeLLM 落点单一真源」门
+# （★ 2026-12-06 L361 轮落仓并接线 ★）。
+#
+# ★★ 为什么必须接进 guards-fast（★ 否则这批判据在 CI 上是死的 ★）：
+#   · 本仓唯一在跑的载体是 `.workflow/main-verify.yml` ⇒ ★ 它跑的是 `make guards-fast`
+#   ⇒ ★ 而此前**没有**任何门看守「启动期与请求期是否共用同一套落点解析」★
+#   ⇒ ★ ★ 而这正是 L361 轮实测坐实的那个真缺陷的**形态** ★
+#   ⇒ ★ ⇒ 本门就是那道缺陷的**形态守卫**（★ L358轮那条教训：**「一门没人跑的
+#   ★   守卫是文档，不是门」** ★）。
+#
+# ★ 实测成本：**7 项检查 / <1s**（★ 纯 bash3.2、★ 零编译、★ 零外部依赖 ★）
+#   ⇒ ⇒ 远在快门预算内。
+#
+# ★ 门判什么（★ 共 7 项 ★）：
+#   ① 启动侧不许自己读 env（★ 否则它就是第二套解析 ★）
+#   ② 启动侧必须消费 admin包的单一真源
+#   ③ 请求期与启动期必须指向同一个函数（★ 同构由构造保证 ★）
+#   ④ 共享真源必须真的做形态校验（★ 不许退化成原样透传 ★）
+#   ⑤ 共享真源必须真的做站点域归一化
+#   ⑥ 请求期不许保留用不到的 *http.Request 参数（★ 那会误导读者 ★）
+#   ⑦ 负控自证（★ 变异 ⇒ 本门自己必须红 ★）
+#
+# ★★ 与钉测的边界（★ 说清 ★）：★ 本门守**形态**（★ 有没有两份解析 ★）、
+# ★ 而「落点算得对不对」由 `cmd/gateway/freellm_visibility_init_test.go` 的
+# ★ 逐形态钉测守（★ 13 形态 × 独立硬编码期望值 ★）⇒ ★ 两者互补 ★
+.PHONY: guards-freellm-landing
+guards-freellm-landing: ## FreeLLM 落点单一真源门（快门 · 纯 bash3.2 · 零依赖 · L361 轮接进 CI 快门族）
+	@bash $(CURDIR)/scripts/freellm-landing-single-source_test.sh
 
 # scripts/guards/check-shell-fullwidth-var.sh —— 「裸 $VAR 紧跟非 ASCII 字节」门。
 #

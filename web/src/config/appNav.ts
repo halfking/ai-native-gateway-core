@@ -211,6 +211,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { path: '/operations/marketing', labelKey: 'nav.item.operationsMarketing', icon: '🎯', platformOps: true, hideForTenant: true, management: true }, // 2026-11-12 A-8 权限对齐：super → platformOps（与组内 pricing 页同档）
       //2026-11-13 A-17 收口 M3-T1：市场价格采集面（registry 管理 + 同步台账）。2026-11-19 合并轮：价格对比面并入 /model-pricing（菜单更名「比较与定价」），price-compare菜单项删除。
       { path: '/operations/market-prices', labelKey: 'nav.item.marketPrices', icon: '🌐', platformOps: true, hideForTenant: true, management: true },
+      // 2026-12-06：窗口配额使用情况页面（窗口配额计费三窗口用量趋势展示）
+      { path: '/admin/billing/window-quota', labelKey: 'nav.item.windowQuota', icon: '📊', management: true },
     ],
   },
   {

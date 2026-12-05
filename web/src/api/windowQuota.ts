@@ -1,0 +1,244 @@
+import { req } from './_core'
+
+// windowQuota.ts — Window Quota Management API (2026-12-06)
+// 
+// 窗口配额管理：为 token_plan 计费模式的租户提供 5 小时/周/月窗口限额的
+// 配置、读数与策略管理。
+//
+// Backend: admin/billing_handlers.go#handleBillingQuotasGet (?window= 形态)
+//          maas/billing/admin_api.go#GetWindowQuotaUsage
+//          maas/billing/window_quota_config_lister.go
+
+// ============================================================================
+// 类型定义
+// ============================================================================
+
+/**
+ * 窗口类型（三选一，与后端 WindowKind 枚举对齐）
+ */
+export type WindowKind = 'five_hour' | 'weekly' | 'monthly'
+
+/**
+ * 超额策略（三选一，与后端 OveragePolicy 枚举对齐）
+ */
+export type OveragePolicy = 'bill' | 'warn' | 'block'
+
+/**
+ * 窗口配额单项配置
+ */
+export interface WindowQuotaSpec {
+  limit_credits: number // 积分限额；0 = 不限
+  overage_policy: OveragePolicy // 超额后的处理策略
+}
+
+/**
+ * 窗口配额完整配置（写入 billing_configs.engine_config.window_quotas）
+ */
+export interface WindowQuotasConfig {
+  five_hour?: WindowQuotaSpec
+  weekly?: WindowQuotaSpec
+  monthly?: WindowQuotaSpec
+}
+
+/**
+ * 单窗口使用读数（来自 GET /api/admin/billing/quotas/:tenant_id?window=...）
+ */
+export interface WindowQuotaUsage {
+  tenant_id: string
+  window: WindowKind
+  limit: number // 0 = 不限
+  used: number // 已使用积分
+  remaining: number // 剩余积分；-1 = 不限（limit=0 时的哨兵）
+  utilization: number // 使用率（百分比，0-100）；limit=0 时恒 0
+  overage_policy: OveragePolicy
+  period_start: string // RFC3339 格式时间戳
+  period_end: string // RFC3339 格式时间戳
+}
+
+/**
+ * 三窗口聚合读数（前端聚合，非后端返回）
+ */
+export interface WindowQuotaUsageSummary {
+  tenant_id: string
+  five_hour?: WindowQuotaUsage
+  weekly?: WindowQuotaUsage
+  monthly?: WindowQuotaUsage
+  fetched_at: string // 本地获取时间戳
+}
+
+// ============================================================================
+// API 客户端函数
+// ============================================================================
+
+/**
+ * 获取指定窗口的使用情况
+ * 
+ * @param tenantId 租户 ID
+ * @param window 窗口类型
+ * @returns 单窗口使用读数
+ * 
+ * @example
+ * const usage = await getWindowQuotaUsage('tenant-123', 'five_hour')
+ * console.log(`Used: ${usage.used}, Remaining: ${usage.remaining}`)
+ */
+export async function getWindowQuotaUsage(
+  tenantId: string,
+  window: WindowKind
+): Promise<WindowQuotaUsage> {
+  return req<WindowQuotaUsage>(
+    'GET',
+    `/api/admin/billing/quotas/${tenantId}?window=${window}`
+  )
+}
+
+/**
+ * 获取三个窗口的聚合读数（并行发起三个请求）
+ * 
+ * @param tenantId 租户 ID
+ * @returns 三窗口聚合读数
+ * 
+ * @example
+ * const summary = await getWindowQuotaUsageSummary('tenant-123')
+ * if (summary.five_hour && summary.five_hour.utilization > 80) {
+ *   console.warn('5小时窗口使用率超 80%')
+ * }
+ */
+export async function getWindowQuotaUsageSummary(
+  tenantId: string
+): Promise<WindowQuotaUsageSummary> {
+  const windows: WindowKind[] = ['five_hour', 'weekly', 'monthly']
+  
+  // 并行请求三个窗口（失败不阻塞其他窗口）
+  const results = await Promise.allSettled(
+    windows.map(w => getWindowQuotaUsage(tenantId, w))
+  )
+  
+  const summary: WindowQuotaUsageSummary = {
+    tenant_id: tenantId,
+    fetched_at: new Date().toISOString()
+  }
+  
+  results.forEach((result, idx) => {
+    const window = windows[idx]
+    if (result.status === 'fulfilled') {
+      summary[window] = result.value
+    }
+    // rejected 时该窗口字段为 undefined（前端可选渲染）
+  })
+  
+  return summary
+}
+
+/**
+ * 获取租户的计费配置（含窗口配额配置）
+ * 
+ * 注意：此函数复用已有的 /api/admin/billing/configs/:tenant_id 端点，
+ * 窗口配额配置在 engine_config.window_quotas 字段中。
+ * 
+ * @param tenantId 租户 ID
+ * @returns 计费配置对象（需从 engine_config 中提取 window_quotas）
+ */
+export async function getBillingConfig(tenantId: string): Promise<{
+  tenant_id: string
+  billing_mode: string
+  plan_id?: number
+  engine_config: Record<string, any>
+}> {
+  return req<{
+    tenant_id: string
+    billing_mode: string
+    plan_id?: number
+    engine_config: Record<string, any>
+  }>(
+    'GET',
+    `/api/admin/billing/configs/${tenantId}`
+  )
+}
+
+/**
+ * 更新租户的窗口配额配置
+ * 
+ * 注意：此函数通过 PATCH /api/admin/billing/configs/:tenant_id 端点更新
+ * engine_config.window_quotas 字段。需要先读取完整配置，合并后整体提交。
+ * 
+ * @param tenantId 租户 ID
+ * @param windowQuotas 窗口配额配置
+ * @returns 更新后的完整配置
+ */
+export async function updateWindowQuotasConfig(
+  tenantId: string,
+  windowQuotas: WindowQuotasConfig
+): Promise<void> {
+  // 1. 读取现有配置
+  const config = await getBillingConfig(tenantId)
+  
+  // 2. 合并 window_quotas 到 engine_config
+  const updatedEngineConfig = {
+    ...config.engine_config,
+    window_quotas: windowQuotas
+  }
+  
+  // 3. 提交完整配置（PATCH 语义）
+  await req<void>(
+    'PATCH',
+    `/api/admin/billing/configs/${tenantId}`,
+    {
+      engine_config: updatedEngineConfig
+    }
+  )
+}
+
+// ============================================================================
+// 工具函数
+// ============================================================================
+
+/**
+ * 判断窗口是否已配置限额
+ */
+export function hasWindowLimit(usage: WindowQuotaUsage): boolean {
+  return usage.limit > 0
+}
+
+/**
+ * 判断窗口是否已超限
+ */
+export function isWindowOverLimit(usage: WindowQuotaUsage): boolean {
+  return hasWindowLimit(usage) && usage.used > usage.limit
+}
+
+/**
+ * 判断窗口是否接近超限（默认阈值 80%）
+ */
+export function isWindowNearLimit(
+  usage: WindowQuotaUsage,
+  threshold = 80
+): boolean {
+  return hasWindowLimit(usage) && usage.utilization >= threshold
+}
+
+/**
+ * 格式化窗口名称（用于 UI 显示）
+ */
+export function formatWindowName(window: WindowKind, t: (key: string) => string): string {
+  const keyMap: Record<WindowKind, string> = {
+    five_hour: 'windowQuota.window.fiveHour',
+    weekly: 'windowQuota.window.weekly',
+    monthly: 'windowQuota.window.monthly'
+  }
+  return t(keyMap[window])
+}
+
+/**
+ * 格式化超额策略（用于 UI 显示）
+ */
+export function formatOveragePolicy(
+  policy: OveragePolicy,
+  t: (key: string) => string
+): string {
+  const keyMap: Record<OveragePolicy, string> = {
+    bill: 'windowQuota.policy.bill',
+    warn: 'windowQuota.policy.warn',
+    block: 'windowQuota.policy.block'
+  }
+  return t(keyMap[policy])
+}

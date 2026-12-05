@@ -41,6 +41,7 @@ export default {
     usageTrends: "使用量トレンド",
     pricing: "コスト価格",
     modelPricing: "比較と料金",
+    windowQuota: "ウィンドウクォータ",
     freellm: "FreeLLM 無料モデル",
     freePool: "無料リソース",
     freeDiscovery: "無料リソース発見",
