@@ -1172,8 +1172,8 @@ watch(() => route.params.tenantId, loadTenant)
 <tbody>
          <tr v-for="org in quotaSummary.organizations" :key="org.org_id">
     <td>
-      <router-link 
- :to="`/admin/orgs/${org.org_id}/users?org=${org.org_name}`"
+      <router-link
+ :to="`/orgs/${org.org_id}/users?org=${org.org_name}`"
         style="color: var(--primary); text-decoration: none; cursor: pointer;"
       >
         {{ org.org_name }}
