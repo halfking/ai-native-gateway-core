@@ -110,6 +110,54 @@ bash tests/mock_only_pg_image_probe_test.sh
 # ★ 零外部依赖：纯 python3 标准库，不碰 docker、不连网关。
 echo "[verify] mock-only loadtest concurrency worker contracts"
 python3 tests/mock_only_loadtest_contract_test.py
+# 2026-12-05（L353 轮）：模拟供应商腿调用的端点必须在产品路由表里真实存在。
+# 实测上一轮那条腿调的是 POST /api/providers/{pid}/credentials/{cid}/recover
+# ——产品里**没有**这个端点（凭据级子路径只有 reset-availability 等 7 个）
+# ⇒ 终版报告那 4 条 404 就是它 ⇒ 那条腿实为空操作 ⇒ 而没人拿产品路由表
+# 对拍过量具调了什么。这道门按「产品真实 dispatch 逐条解析量具端点」判定：
+# 字面路由全仓 mux.HandleFunc 抽取；/api/providers/ 前缀按 handleProviders 的
+# 一级标签与 handleProviderCredentials 的凭据级动作标签两级分别判（不并集）。
+# ★ 零外部依赖：纯 python3 标准库，不碰 docker、不连网关。
+echo "[verify] mock-only endpoint contract vs product routes"
+python3 tests/mock_only_endpoint_contract_test.py
+# 2026-12-05（L353 轮）：mock-only 迁移台账的口径契约——
+# 起栈脚本原写法「读不到 ⇒ || true ⇒ 条数 0 ⇒ 打绿色『0 failures』」是假绿：
+# down（保留卷）后再 up ⇒ PG 容器被重建 ⇒ 容器里的副本消失 ⇒ init 不再跑 ⇒ 那条绿线必现，
+# 而压测脚本读宿主落盘副本 ⇒ 闸门说 0、报告说 22 ⇒ 两份读数打架。
+# 本门守住三态口径（pg-init / host-copy / not-collected）＋ 不许假绿 ＋ 两侧同源。
+# ★ 零外部依赖：纯 python3 标准库（只调一次 bash 跑那个 shell helper）。
+echo "[verify] mock-only migration ledger contract"
+python3 tests/mock_only_migration_ledger_contract_test.py
+# 2026-12-05（L354 轮）：模拟供应商腿的**基础镜像口径**契约＋URSM 模式口径。
+# ① MOCK_GO_IMAGE / MOCK_RUNTIME_IMAGE / MOCK_PG_IMAGE 名字像「产物镜像」、实则是
+#    「**构建基础镜像**」⇒ 本轮实测把产物镜像传进去 ⇒ mock-upstream 构建报 exit 127
+#    （＝容器里没有 go）⇒ 而报错完全看不出是传错了镜像 ⇒ 且第一次能起栈是靠
+#    buildkit 陈旧缓存掩盖的 ⇒ 本门守住「产物镜像 ≠ 基础镜像」＋「起栈前有守卫」＋
+#    「守卫对产物镜像必须拦下且报错要带可抄的替代值」＋「守卫不许被 .env 分支绕过」。
+# ② URSM_V2_MODE 必须钉死：默认值 authoritative 会硬拒空租户 seed，而 mock 栈的
+#    数据面身份是无租户的环境静态键 ⇒ 栈的绿红取决于 boot 时 DB 残留 ⇒ 不可复现。
+# ★ 零外部依赖：纯 python3 标准库（行为部分需要 docker，缺 docker 时跳过）。
+echo "[verify] mock-only base image + URSM mode contract"
+python3 tests/mock_only_base_image_guard_test.py
+# 2026-12-05（L355 轮）：构建**上下文体积**契约——L354 轮登记的「构建卡死」在本轮
+# 定位到真根因：docker compose build --progress plain 逐拍显示卡在
+# `#6 [internal] load build context`、上下文已传到 2.88GB 还在涨、而各步 CPU≈0.02%
+# ⇒ 不是 buildkit 卡死、是纯 IO 在搬一个 10GB 的上下文（.build-local/ 8.6GB 全是
+# Go 编译缓存 ＋ 根目录 118MB 的本地 Mach-O 二进制 ＋ test-reports/ 78MB …）。
+# 本门守住「必排的大件不许丢」＋「必留的构建输入不许被误排」＋「有效上下文必须
+# 有界（实测 465.8MB vs docker 实测 491MB）」。★ 零外部依赖：纯 python3 标准库。
+echo "[verify] docker build context size contract"
+python3 tests/mock_only_dockerignore_context_test.py
+# 2026-12-05（L357 轮）：本地 arm64 镜像构建路径的**生成者↔消费者**契约——
+# `.build-local/llm-gateway-go` 的生成者是 scripts/local-v4-build.sh 自己 go build
+# （L356 轮查清），消费者是 Dockerfile.local-arm64 的 COPY 源；但「两者对得上」
+# 这件事此前**没有任何门守着** ⇒ 改脚本的 -o 目标而不改 Dockerfile ⇒ 镜像构建
+# 不会立刻坏、而是晚一步才炸。本门守住：生成者侧（-o 目标/源包/vendor/交叉编译/
+# GOCACHE 隔离）＋ 消费者侧（COPY 二进制与 web/dist）＋ 两者的对应关系（★ 含
+# 「编译步骤必须排在 docker build 之前」）＋ web/dist 缺失时的退出守卫 ＋ 三条负控。
+# ★ 零外部依赖：纯 python3 标准库，不调 docker、不跑 go build。
+echo "[verify] local arm64 image build path contract"
+python3 tests/mock_only_local_arm64_build_path_test.py
 echo "[verify] deploy session write environment contracts"
 bash tests/deploy_session_write_env_test.sh
 echo "[verify] rollback running-service verification"

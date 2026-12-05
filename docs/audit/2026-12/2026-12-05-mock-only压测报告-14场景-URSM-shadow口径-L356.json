@@ -1,0 +1,695 @@
+{
+  "env": {
+    "timestamp": "2026-12-05T09:46:36.718859+00:00",
+    "gateway": "http://gateway:8781",
+    "platform": "Linux aarch64 py3.12.16",
+    "preflight": {
+      "gateway": "http://gateway:8781",
+      "gateway_healthz": {
+        "status": "ok",
+        "version": "dev",
+        "git_sha": "unknown",
+        "build_date": "unknown",
+        "ready": true
+      },
+      "mock_alpha": "healthy",
+      "mock_beta": "healthy",
+      "mock_gamma": "healthy",
+      "mock_delta": "healthy",
+      "e2e_smoke": {
+        "ok": true,
+        "vendor": "mock-vendor-gamma",
+        "status": 200,
+        "error": null
+      }
+    },
+    "migration_ledger_source": "/workspace/reports/migration-failures.txt",
+    "migration_ledger_present": true,
+    "migration_ledger_mtime": "2026-12-05T07:41:13.083359+00:00",
+    "migration_ledger_origin": "host-copy",
+    "migration_ledger_origin_label": "沿用落盘副本（★ PG 容器已重建、★ 本轮 init 未重跑 ★）",
+    "migration_ledger_collected_at": "2026-12-05T09:40:58Z",
+    "migration_ledger_volume_id": "lgw_mock_only_pg@2026-12-05T07:11:14Z",
+    "migration_failures": 22
+  },
+  "results": [
+    {
+      "scenario": "S01_baseline",
+      "passed": false,
+      "details": {
+        "summary": {
+          "label": "baseline",
+          "total": 200,
+          "success": 200,
+          "failed": 0,
+          "success_rate": 100.0,
+          "latency_ms": {
+            "p50": 4468.5,
+            "p95": 5582.4,
+            "p99": 6017.7,
+            "max": 6684.3,
+            "avg": 4376.4
+          },
+          "ttfb_p95_ms": null,
+          "status_codes": {
+            "200": 200
+          },
+          "vendors": {
+            "mock-vendor-gamma": 51,
+            "mock-vendor-beta": 37,
+            "mock-vendor-alpha": 58,
+            "mock-vendor-delta": 54
+          },
+          "error_classes": {}
+        },
+        "reset": {
+          "providers_reset": 4,
+          "availability_reset": 4,
+          "force_recover_calls": 4,
+          "force_recover_ok": 4,
+          "batch_recover_calls": 4,
+          "recovered_credentials": 0,
+          "recovered_offers": 0,
+          "noop_batches": 4,
+          "errors": [],
+          "e2e_recovered": true,
+          "vendors_seen": [
+            "mock-vendor-alpha",
+            "mock-vendor-beta",
+            "mock-vendor-delta",
+            "mock-vendor-gamma"
+          ],
+          "recovery_first_ok_s": 0.8,
+          "recovery_attribution": "admin_channel_restored(force_recover=4 次、★ 首次成功 0.8s ★)、★ 但故障供应商**没有**重新接流 ★"
+        }
+      },
+      "notes": "全 healthy：成功率≥99%，p95<5s，≥2 个 mock 供应商被命中，管理端恢复通道可用"
+    },
+    {
+      "scenario": "S02_single_5xx_failover",
+      "passed": true,
+      "details": {
+        "summary": {
+          "label": "alpha_500",
+          "total": 120,
+          "success": 120,
+          "failed": 0,
+          "success_rate": 100.0,
+          "latency_ms": {
+            "p50": 2172.2,
+            "p95": 3622.0,
+            "p99": 17150.3,
+            "max": 19079.2,
+            "avg": 2422.3
+          },
+          "ttfb_p95_ms": null,
+          "status_codes": {
+            "200": 120
+          },
+          "vendors": {
+            "mock-vendor-delta": 43,
+            "mock-vendor-gamma": 48,
+            "mock-vendor-beta": 29
+          },
+          "error_classes": {}
+        },
+        "alpha_success_hits": 0
+      },
+      "notes": "alpha 恒 500：成功率≥90% 且成功响应里 alpha 占比≤5%（failover 生效）"
+    },
+    {
+      "scenario": "S03_consecutive_5xx_demotion",
+      "passed": true,
+      "details": {
+        "summary": {
+          "label": "after_demotion",
+          "total": 60,
+          "success": 60,
+          "failed": 0,
+          "success_rate": 100.0,
+          "latency_ms": {
+            "p50": 2101.0,
+            "p95": 2900.8,
+            "p99": 3200.9,
+            "max": 3388.5,
+            "avg": 2100.5
+          },
+          "ttfb_p95_ms": null,
+          "status_codes": {
+            "200": 60
+          },
+          "vendors": {
+            "mock-vendor-gamma": 26,
+            "mock-vendor-beta": 15,
+            "mock-vendor-delta": 19
+          },
+          "error_classes": {}
+        },
+        "alpha_requests_window1": 60,
+        "alpha_requests_window2": -54
+      },
+      "notes": "连续 5xx 后第二窗口 alpha 上游请求数骤降（降级生效），整体成功率≥90%"
+    },
+    {
+      "scenario": "S04_slow_vendor",
+      "passed": true,
+      "details": {
+        "summary": {
+          "label": "alpha_slow",
+          "total": 60,
+          "success": 60,
+          "failed": 0,
+          "success_rate": 100.0,
+          "latency_ms": {
+            "p50": 1449.8,
+            "p95": 24428.0,
+            "p99": 30530.3,
+            "max": 31479.9,
+            "avg": 5293.9
+          },
+          "ttfb_p95_ms": null,
+          "status_codes": {
+            "200": 60
+          },
+          "vendors": {
+            "mock-vendor-gamma": 15,
+            "mock-vendor-beta": 14,
+            "mock-vendor-delta": 17,
+            "mock-vendor-alpha": 14
+          },
+          "error_classes": {}
+        },
+        "alpha_success_share": 0.233
+      },
+      "notes": "alpha 5-30s 慢响应：成功率≥95% 且成功流量中 alpha 占比<50%（慢节点被规避）"
+    },
+    {
+      "scenario": "S05_rate_limit_429",
+      "passed": true,
+      "details": {
+        "summary": {
+          "label": "alpha_429",
+          "total": 120,
+          "success": 120,
+          "failed": 0,
+          "success_rate": 100.0,
+          "latency_ms": {
+            "p50": 1992.2,
+            "p95": 3518.9,
+            "p99": 3990.7,
+            "max": 4336.8,
+            "avg": 2170.2
+          },
+          "ttfb_p95_ms": null,
+          "status_codes": {
+            "200": 120
+          },
+          "vendors": {
+            "mock-vendor-gamma": 48,
+            "mock-vendor-delta": 37,
+            "mock-vendor-beta": 35
+          },
+          "error_classes": {}
+        },
+        "alpha_429_served": 5
+      },
+      "notes": "alpha 恒 429：上游确实吃到了 429（计数>0）且整体成功率≥90%（限流被网关吸收）"
+    },
+    {
+      "scenario": "S06_all_down_graceful",
+      "passed": true,
+      "details": {
+        "summary": {
+          "label": "all_down",
+          "total": 15,
+          "success": 0,
+          "failed": 15,
+          "success_rate": 0.0,
+          "latency_ms": {
+            "p50": 409.3,
+            "p95": 16753.6,
+            "p99": 17165.5,
+            "max": 17165.5,
+            "avg": 5468.4
+          },
+          "ttfb_p95_ms": null,
+          "status_codes": {
+            "503": 15
+          },
+          "vendors": {},
+          "error_classes": {
+            "server_error_5xx": 15
+          }
+        },
+        "wall_s": 18.0
+      },
+      "notes": "全故障：0% 成功（不伪成功）、快速失败（<90s，无挂起）、状态全部为 5xx/超时族"
+    },
+    {
+      "scenario": "S07_recovery",
+      "passed": true,
+      "details": {
+        "summary": {
+          "label": "post_recovery",
+          "total": 100,
+          "success": 100,
+          "failed": 0,
+          "success_rate": 100.0,
+          "latency_ms": {
+            "p50": 1550.2,
+            "p95": 1856.4,
+            "p99": 1986.8,
+            "max": 1994.9,
+            "avg": 1463.4
+          },
+          "ttfb_p95_ms": null,
+          "status_codes": {
+            "200": 100
+          },
+          "vendors": {
+            "mock-vendor-gamma": 25,
+            "mock-vendor-alpha": 26,
+            "mock-vendor-delta": 27,
+            "mock-vendor-beta": 22
+          },
+          "error_classes": {}
+        },
+        "recovery_poll": {
+          "ok": true,
+          "vendors": [
+            "mock-vendor-alpha",
+            "mock-vendor-beta",
+            "mock-vendor-delta",
+            "mock-vendor-gamma"
+          ]
+        },
+        "admin_recover": {
+          "providers_reset": 4,
+          "availability_reset": 4,
+          "force_recover_calls": 4,
+          "force_recover_ok": 4,
+          "batch_recover_calls": 4,
+          "recovered_credentials": 0,
+          "recovered_offers": 3,
+          "noop_batches": 3,
+          "errors": [],
+          "recovery_first_ok_s": 0.4,
+          "recovery_attribution": "admin_channel_restored(force_recover=4 次、★ 首次成功 0.4s ★)"
+        },
+        "routable_summary_before": {
+          "provider_id": 95001,
+          "routable_bindings": 0,
+          "routable_ratio": 0,
+          "total_bindings": 3,
+          "unavailable_bindings": 3,
+          "unavailable_breakdown": {
+            "availability_cooling": 3
+          }
+        },
+        "routable_summary_after": {
+          "provider_id": 95001,
+          "routable_bindings": 3,
+          "routable_ratio": 1,
+          "total_bindings": 3,
+          "unavailable_bindings": 0,
+          "unavailable_breakdown": {
+            "routable": 3
+          }
+        }
+      },
+      "notes": "故障解除后：轮询恢复（≥3 供应商）+ 后续成功率≥99% + alpha 重新接流（恢复被证实，不是被永久拉黑）"
+    },
+    {
+      "scenario": "S08_stream_integrity",
+      "passed": true,
+      "details": {
+        "summary": {
+          "label": "stream",
+          "total": 100,
+          "success": 100,
+          "failed": 0,
+          "success_rate": 100.0,
+          "latency_ms": {
+            "p50": 2467.8,
+            "p95": 3320.2,
+            "p99": 3562.6,
+            "max": 3659.3,
+            "avg": 2506.2
+          },
+          "ttfb_p95_ms": 3320.2,
+          "status_codes": {
+            "200": 100
+          },
+          "vendors": {
+            "mock-vendor-gamma": 27,
+            "mock-vendor-beta": 23,
+            "mock-vendor-delta": 22,
+            "mock-vendor-alpha": 28
+          },
+          "error_classes": {}
+        },
+        "done_rate": 1.0
+      },
+      "notes": "SSE：成功率≥99% 且 [DONE] 完整率≥99%（无静默截断）"
+    },
+    {
+      "scenario": "S09_broken_stream",
+      "passed": true,
+      "details": {
+        "summary": {
+          "label": "broken_stream",
+          "total": 40,
+          "success": 40,
+          "failed": 0,
+          "success_rate": 100.0,
+          "latency_ms": {
+            "p50": 1124.5,
+            "p95": 1372.9,
+            "p99": 1660.9,
+            "max": 1660.9,
+            "avg": 1117.2
+          },
+          "ttfb_p95_ms": 1372.9,
+          "status_codes": {
+            "200": 40
+          },
+          "vendors": {
+            "mock-vendor-alpha": 3,
+            "mock-vendor-delta": 17,
+            "mock-vendor-gamma": 16,
+            "mock-vendor-beta": 4
+          },
+          "error_classes": {}
+        },
+        "terminated": 40,
+        "envelopes": 7,
+        "healthy_failovers": 33,
+        "silent_truncations": 0
+      },
+      "notes": "断流：每条响应都被终止（[DONE] 或 upstream_incomplete 信封），零静默截断；信封与 failover 两路至少一路出现"
+    },
+    {
+      "scenario": "S10_flaky_vendor",
+      "passed": true,
+      "details": {
+        "summary": {
+          "label": "flaky",
+          "total": 200,
+          "success": 200,
+          "failed": 0,
+          "success_rate": 100.0,
+          "latency_ms": {
+            "p50": 2827.5,
+            "p95": 4804.4,
+            "p99": 10087.7,
+            "max": 21314.0,
+            "avg": 3044.7
+          },
+          "ttfb_p95_ms": null,
+          "status_codes": {
+            "200": 200
+          },
+          "vendors": {
+            "mock-vendor-delta": 69,
+            "mock-vendor-gamma": 68,
+            "mock-vendor-beta": 58,
+            "mock-vendor-alpha": 5
+          },
+          "error_classes": {}
+        }
+      },
+      "notes": "alpha 50% 抖动失败：整体成功率≥85%（重试+failover 吸收）"
+    },
+    {
+      "scenario": "S11_chaos_mixed",
+      "passed": true,
+      "details": {
+        "summary": {
+          "label": "chaos",
+          "total": 150,
+          "success": 150,
+          "failed": 0,
+          "success_rate": 100.0,
+          "latency_ms": {
+            "p50": 1763.3,
+            "p95": 28829.4,
+            "p99": 30584.8,
+            "max": 31368.2,
+            "avg": 8934.6
+          },
+          "ttfb_p95_ms": null,
+          "status_codes": {
+            "200": 150
+          },
+          "vendors": {
+            "mock-vendor-delta": 79,
+            "mock-vendor-beta": 65,
+            "mock-vendor-gamma": 6
+          },
+          "error_classes": {}
+        },
+        "delta_success_share": 0.527
+      },
+      "notes": "混合故障（500/慢/抖动/健康并存）：成功率≥80%，健康节点 delta 承接≥30% 成功流量"
+    },
+    {
+      "scenario": "S12_burst_high_concurrency",
+      "passed": false,
+      "details": {
+        "summary": {
+          "label": "burst",
+          "total": 2000,
+          "success": 1984,
+          "failed": 16,
+          "success_rate": 99.2,
+          "latency_ms": {
+            "p50": 11949.8,
+            "p95": 16108.0,
+            "p99": 18143.8,
+            "max": 20842.0,
+            "avg": 11885.1
+          },
+          "ttfb_p95_ms": null,
+          "status_codes": {
+            "200": 1984,
+            "500": 16
+          },
+          "vendors": {
+            "mock-vendor-alpha": 494,
+            "mock-vendor-gamma": 505,
+            "mock-vendor-delta": 520,
+            "mock-vendor-beta": 465
+          },
+          "error_classes": {
+            "server_error_5xx": 16
+          }
+        },
+        "concurrency": 100,
+        "wall_s": 239.1,
+        "rps": 8.4
+      },
+      "notes": "高压突发 2000@c100（25% 长上下文 ~5.6KB）：成功率≥99%，p95<5s，4 家 mock 全部命中"
+    },
+    {
+      "scenario": "S13_long_session_multiturn",
+      "passed": true,
+      "details": {
+        "summary": {
+          "label": "long_session",
+          "total": 250,
+          "success": 250,
+          "failed": 0,
+          "success_rate": 100.0,
+          "latency_ms": {
+            "p50": 1541.4,
+            "p95": 2239.2,
+            "p99": 2649.9,
+            "max": 15972.4,
+            "avg": 1605.7
+          },
+          "ttfb_p95_ms": null,
+          "status_codes": {
+            "200": 250
+          },
+          "vendors": {
+            "mock-vendor-beta": 64,
+            "mock-vendor-delta": 82,
+            "mock-vendor-alpha": 17,
+            "mock-vendor-gamma": 87
+          },
+          "error_classes": {}
+        },
+        "echo_rate": 1.0,
+        "sessions_completed": "10/10",
+        "sessions_detail": {
+          "mock-stress-sess-005-1796464941": {
+            "ok": 25,
+            "rounds": 25,
+            "vendors": {
+              "mock-vendor-beta": 8,
+              "mock-vendor-delta": 9,
+              "mock-vendor-alpha": 1,
+              "mock-vendor-gamma": 7
+            }
+          },
+          "mock-stress-sess-009-1796464941": {
+            "ok": 25,
+            "rounds": 25,
+            "vendors": {
+              "mock-vendor-delta": 3,
+              "mock-vendor-gamma": 11,
+              "mock-vendor-alpha": 2,
+              "mock-vendor-beta": 9
+            }
+          },
+          "mock-stress-sess-001-1796464941": {
+            "ok": 25,
+            "rounds": 25,
+            "vendors": {
+              "mock-vendor-gamma": 9,
+              "mock-vendor-alpha": 3,
+              "mock-vendor-beta": 6,
+              "mock-vendor-delta": 7
+            }
+          },
+          "mock-stress-sess-006-1796464941": {
+            "ok": 25,
+            "rounds": 25,
+            "vendors": {
+              "mock-vendor-delta": 13,
+              "mock-vendor-beta": 5,
+              "mock-vendor-alpha": 2,
+              "mock-vendor-gamma": 5
+            }
+          },
+          "mock-stress-sess-008-1796464941": {
+            "ok": 25,
+            "rounds": 25,
+            "vendors": {
+              "mock-vendor-alpha": 3,
+              "mock-vendor-delta": 9,
+              "mock-vendor-gamma": 9,
+              "mock-vendor-beta": 4
+            }
+          },
+          "mock-stress-sess-000-1796464941": {
+            "ok": 25,
+            "rounds": 25,
+            "vendors": {
+              "mock-vendor-beta": 7,
+              "mock-vendor-gamma": 8,
+              "mock-vendor-delta": 10
+            }
+          },
+          "mock-stress-sess-002-1796464941": {
+            "ok": 25,
+            "rounds": 25,
+            "vendors": {
+              "mock-vendor-delta": 6,
+              "mock-vendor-gamma": 12,
+              "mock-vendor-alpha": 3,
+              "mock-vendor-beta": 4
+            }
+          },
+          "mock-stress-sess-004-1796464941": {
+            "ok": 25,
+            "rounds": 25,
+            "vendors": {
+              "mock-vendor-gamma": 12,
+              "mock-vendor-beta": 6,
+              "mock-vendor-alpha": 1,
+              "mock-vendor-delta": 6
+            }
+          },
+          "mock-stress-sess-007-1796464941": {
+            "ok": 25,
+            "rounds": 25,
+            "vendors": {
+              "mock-vendor-gamma": 9,
+              "mock-vendor-alpha": 1,
+              "mock-vendor-delta": 9,
+              "mock-vendor-beta": 6
+            }
+          },
+          "mock-stress-sess-003-1796464941": {
+            "ok": 25,
+            "rounds": 25,
+            "vendors": {
+              "mock-vendor-beta": 9,
+              "mock-vendor-delta": 10,
+              "mock-vendor-gamma": 5,
+              "mock-vendor-alpha": 1
+            }
+          }
+        },
+        "during_fault_window": {
+          "label": "during_fault",
+          "total": 80,
+          "success": 80,
+          "failed": 0,
+          "success_rate": 100.0,
+          "latency_ms": {
+            "p50": 1512.7,
+            "p95": 2120.7,
+            "p99": 2610.5,
+            "max": 2649.9,
+            "avg": 1520.1
+          },
+          "ttfb_p95_ms": null,
+          "status_codes": {
+            "200": 80
+          },
+          "error_classes": {}
+        },
+        "fault_round": 8,
+        "heal_round": 16
+      },
+      "notes": "10 会话 × 25 轮真实多轮（历史全量上送，会话头粘性）：整体成功率≥95%，全部会话跑满轮数，上下文回显率≥95%（历史确实到达上游），故障窗口内（第 8 轮注入 alpha 500）成功率≥60%，其余流量 failover 兜住"
+    },
+    {
+      "scenario": "S14_sustained_soak",
+      "passed": true,
+      "details": {
+        "summary": {
+          "label": "soak",
+          "total": 1008,
+          "success": 1003,
+          "failed": 5,
+          "success_rate": 99.5,
+          "latency_ms": {
+            "p50": 6063.6,
+            "p95": 8333.7,
+            "p99": 9394.8,
+            "max": 11059.2,
+            "avg": 6020.0
+          },
+          "ttfb_p95_ms": 6902.2,
+          "status_codes": {
+            "200": 1003,
+            "500": 5
+          },
+          "vendors": {
+            "mock-vendor-gamma": 262,
+            "mock-vendor-beta": 210,
+            "mock-vendor-alpha": 258,
+            "mock-vendor-delta": 273
+          },
+          "error_classes": {
+            "server_error_5xx": 5
+          }
+        },
+        "duration_s": 122.3,
+        "concurrency": 50,
+        "rps": 8.2,
+        "gateway_health_after": {
+          "status": "ok",
+          "version": "dev",
+          "git_sha": "unknown",
+          "build_date": "unknown",
+          "ready": true
+        }
+      },
+      "notes": "持续 120s @ c50 混合流式/非流式：成功率≥99%，结束后 /healthz 仍健康"
+    }
+  ]
+}

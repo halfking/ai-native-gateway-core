@@ -1,0 +1,8 @@
+=== /healthz ===
+{"status":"ok","version":"dev","git_sha":"unknown","build_date":"unknown","ready":true}
+
+
+=== 真实 /v1/chat/completions ===
+{"_mock_identity":"mock-vendor-gamma","choices":[{"finish_reason":"stop","index":0,"message":{"content":"[mock-vendor-gamma reply] model=mock-model-fast saw user=\"hello arm64\". ACK.","role":"assistant"}}],"created":1796468355,"id":"chatcmpl-mock-vendor-gamma-1796468355553216419","model":"mock-model-fast","object":"chat.completion","usage":{"completion_tokens":19,"prompt_tokens":2,"total_tokens":21}}
+
+HTTP_STATUS=200 TIME_TOTAL=0.393603s
