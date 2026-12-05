@@ -1,0 +1,92 @@
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile.local-arm64
+#1 transferring dockerfile: 1.02kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for registry.kxpms.cn/kx-base:go-vue-alpine-slim-v2
+#2 DONE 0.2s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2.29kB done
+#3 DONE 0.0s
+
+#4 [internal] load build context
+#4 transferring context: 21.70kB 0.0s done
+#4 DONE 0.0s
+
+#5 [1/5] FROM registry.kxpms.cn/kx-base:go-vue-alpine-slim-v2@sha256:ea326822e6259876e53fa97faad1f0a346b7a27e8ce39a03893bfc522fd9d685
+#5 resolve registry.kxpms.cn/kx-base:go-vue-alpine-slim-v2@sha256:ea326822e6259876e53fa97faad1f0a346b7a27e8ce39a03893bfc522fd9d685 done
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 0B / 75.37MB 0.2s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 2.10MB / 75.37MB 5.3s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 4.19MB / 75.37MB 10.4s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 5.24MB / 75.37MB 15.5s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 7.34MB / 75.37MB 20.6s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 9.44MB / 75.37MB 25.7s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 11.53MB / 75.37MB 30.8s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 12.58MB / 75.37MB 35.9s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 14.68MB / 75.37MB 41.0s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 16.78MB / 75.37MB 46.1s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 18.87MB / 75.37MB 51.2s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 20.97MB / 75.37MB 56.3s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 23.07MB / 75.37MB 61.4s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 25.17MB / 75.37MB 66.5s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 27.26MB / 75.37MB 71.6s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 29.36MB / 75.37MB 76.7s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 30.41MB / 75.37MB 81.8s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 32.51MB / 75.37MB 86.9s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 34.60MB / 75.37MB 92.0s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 36.70MB / 75.37MB 97.1s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 38.80MB / 75.37MB 102.2s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 40.89MB / 75.37MB 107.3s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 42.99MB / 75.37MB 112.4s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 45.09MB / 75.37MB 117.5s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 47.19MB / 75.37MB 122.6s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 48.23MB / 75.37MB 127.7s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 50.33MB / 75.37MB 132.8s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 52.43MB / 75.37MB 137.9s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 54.53MB / 75.37MB 143.0s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 56.62MB / 75.37MB 148.1s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 58.72MB / 75.37MB 153.2s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 60.82MB / 75.37MB 158.3s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 61.87MB / 75.37MB 163.4s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 63.96MB / 75.37MB 168.5s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 66.06MB / 75.37MB 173.6s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 68.16MB / 75.37MB 178.7s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 70.25MB / 75.37MB 183.8s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 72.35MB / 75.37MB 188.9s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 74.45MB / 75.37MB 194.0s
+#5 sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 75.37MB / 75.37MB 196.1s done
+#5 extracting sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8
+#5 extracting sha256:0b2b2ef7c67a5c777924756ee5a27b88f0b26d521fe50ebe36cdf9c7004ac2f8 4.3s done
+#5 DONE 200.4s
+
+#5 [1/5] FROM registry.kxpms.cn/kx-base:go-vue-alpine-slim-v2@sha256:ea326822e6259876e53fa97faad1f0a346b7a27e8ce39a03893bfc522fd9d685
+#5 extracting sha256:524e61480da43caee16a0b978dc92199d3667e8f6a8e633209df24a80ba88901
+#5 extracting sha256:524e61480da43caee16a0b978dc92199d3667e8f6a8e633209df24a80ba88901 0.2s done
+#5 extracting sha256:9a3a429644d2873e7673988b3e303b13cfef4185bfae31a0f01fd4dc901e419c
+#5 extracting sha256:9a3a429644d2873e7673988b3e303b13cfef4185bfae31a0f01fd4dc901e419c 0.1s done
+#5 extracting sha256:8ae6b01c36276682ff766e76088a85439729bd8294a48dc0b680732e42de606b 0.0s done
+#5 extracting sha256:bc395041195c425237cc04a5ad105207567569849b441dbd194711cf011e3b5f 0.0s done
+#5 DONE 200.7s
+
+#6 [2/5] COPY .build-local/llm-gateway-go /usr/local/bin/llm-gateway-go
+#6 DONE 0.2s
+
+#7 [3/5] COPY web/dist /opt/llm-gateway-go/web/dist
+#7 DONE 0.5s
+
+#8 [4/5] RUN chown -R appuser:appuser /opt/llm-gateway-go
+#8 DONE 1.3s
+
+#9 exporting to image
+#9 exporting layers
+#9 exporting layers 3.7s done
+#9 exporting manifest sha256:bd08baff86771b765e1d49a9e3e236e32caa61ccc01dbbb6ef632900d6cccd35 0.0s done
+#9 exporting config sha256:a9e36174c0494128b4828f16e19aeebad587496f11270037f4c0c31b6c77a160 0.0s done
+#9 exporting attestation manifest sha256:9eb4e44be169e910070e937e7dff436e1893fe63ad8c59e30404bdde9fcffd54 0.0s done
+#9 exporting manifest list sha256:efcf2a19e5cf91dffdc766fe71e7d71b8ed81c82719a607b808bec2f5103d02d 0.0s done
+#9 naming to docker.io/library/llm-gateway-go:v4-local done
+#9 unpacking to docker.io/library/llm-gateway-go:v4-local
+#9 unpacking to docker.io/library/llm-gateway-go:v4-local 7.8s done
+#9 DONE 11.7s
