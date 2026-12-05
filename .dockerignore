@@ -25,6 +25,26 @@ _to-be-deprecated/
 .audit-workspace/
 .audit*/
 
+# ★ 2026-12-05（L355 轮）：★ 构建上下文瘦身 —— ★ 「构建卡死」的**真根因** ★
+#   实测（2026-12-05 17:2x）：★ `docker compose build --progress plain` 逐拍显示
+#   卡在 `#6 [internal] load build context`、★ 上下文已传到 **2.88GB 还在涨** ★
+#   而各步 CPU≈0.02% ⇒ ★ **不是 buildkit 卡死、★ 是纯 IO 在搬一个 10GB 的上下文** ★
+#   ⇒ ★ 仓内占用实测：★ `.build-local/` **8.6GB** ＋ `web/` 627MB ＋ `docs/` 195MB
+#      ＋ `web-mobile/` 139MB ＋ 根目录 `./gateway`（**118MB 的本地 Mach-O 二进制**）
+#      ＋ `test-reports/` 78MB ＋ `.git/` 57MB ⇒ ★ 合计 **≈10GB** ★
+#   ★ `.build-local/` 里全是**仓内 Go 编译缓存**（★ `.gocache-compile-gate` 5.7GB、
+#     `.gocache-script` 2.8GB、★ `.gocache-plugin-readiness-fixture` 110MB ★）
+#     ⇒ ★ **可再生**、★ 且**不是构建输入** ★
+#   ★ 只排除 `.gocache-*` 子目录、★ **不排除 `.build-local/` 本身** ——
+#     ★ `Dockerfile.local-arm64` 有 `COPY .build-local/llm-gateway-go …` ★
+#     ★ 而 Docker 的 `!` 否定规则**无法**在父目录被排除时重新包含 ⇒ ★ 不能整目录排 ★
+#   ★ go:embed 的资产全在源码树内（★ i18n/locales、★ ursm 的 lua、★ caveman data、
+#     ★ modeliqdata/standard_iq.json ★）⇒ ★ **不碰 `web/src`** ★
+.build-local/.gocache-*
+/gateway
+test-reports/
+web-mobile/node_modules
+
 # OS noise
 .DS_Store
 Thumbs.db

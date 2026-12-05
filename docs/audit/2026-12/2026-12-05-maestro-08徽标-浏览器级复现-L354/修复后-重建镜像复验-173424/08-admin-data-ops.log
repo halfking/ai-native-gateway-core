@@ -1,0 +1,133 @@
+
+Web support is in Beta. We would appreciate your feedback!
+
+ > Flow 08-admin-data-ops
+Launch app "${BASE_URL}"... COMPLETED
+Run _shared/login.yaml...
+  Open ${BASE_URL}/?login=1... COMPLETED
+  Assert that id: login-modal-title is visible... COMPLETED
+  Tap on id: login-username... COMPLETED
+  Erase 20 characters... COMPLETED
+  Input text ${ADMIN_USER}... COMPLETED
+  Tap on id: login-password... COMPLETED
+  Erase 40 characters... COMPLETED
+  Input text ${ADMIN_PASSWORD}... COMPLETED
+  Press Enter key... COMPLETED
+  Retry 2 times...
+    Assert that id: login-modal-title is not visible... COMPLETED
+  Retry 2 times... COMPLETED
+  Assert that "${ADMIN_DISPLAY_NAME}" is visible... COMPLETED
+  Open ${BASE_URL}/dashboard... COMPLETED
+  Assert that "${ADMIN_DISPLAY_NAME}" is visible... COMPLETED
+Run _shared/login.yaml... COMPLETED
+Run ${output.t0 = Date.now()}... COMPLETED
+Open ${BASE_URL}/admin/usage... COMPLETED
+Assert that "成本对比" is visible... COMPLETED
+Run ${output.ms__admin_usage = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}... COMPLETED
+slow-check:/admin/usage... COMPLETED
+Run ${output.t0 = Date.now()}... COMPLETED
+Open ${BASE_URL}/admin/usage-trends... COMPLETED
+Assert that "用量趋势分析" is visible... COMPLETED
+Run ${output.ms__admin_usage_trends = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}... COMPLETED
+slow-check:/admin/usage-trends... COMPLETED
+Run ${output.t0 = Date.now()}... COMPLETED
+Open ${BASE_URL}/admin/usage-enhanced... COMPLETED
+Assert that "用量增强分析" is visible... COMPLETED
+Run ${output.ms__admin_usage_enhanced = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}... COMPLETED
+slow-check:/admin/usage-enhanced... COMPLETED
+Assert that id: usage-enhanced-projection-source is visible... COMPLETED
+Run ${output.t0 = Date.now()}... COMPLETED
+Open ${BASE_URL}/admin/board-operational... COMPLETED
+Assert that "运营面板" is visible... COMPLETED
+Run ${output.ms__admin_board_operational = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}... COMPLETED
+slow-check:/admin/board-operational... COMPLETED
+Run ${output.t0 = Date.now()}... COMPLETED
+Open ${BASE_URL}/admin/ops-overview... COMPLETED
+Assert that "运维总览" is visible... COMPLETED
+Run ${output.ms__admin_ops_overview = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}... COMPLETED
+slow-check:/admin/ops-overview... COMPLETED
+Run ${output.t0 = Date.now()}... COMPLETED
+Open ${BASE_URL}/admin/subscription-tiers... COMPLETED
+Assert that "订阅层级" is visible... COMPLETED
+Run ${output.ms__admin_subscription_tiers = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}... COMPLETED
+slow-check:/admin/subscription-tiers... COMPLETED
+Run ${output.t0 = Date.now()}... COMPLETED
+Open ${BASE_URL}/admin/turns/filter-options... COMPLETED
+Assert that "轮次筛选选项" is visible... COMPLETED
+Run ${output.ms__admin_turns_filter_options = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}... COMPLETED
+slow-check:/admin/turns/filter-options... COMPLETED
+Run ${output.t0 = Date.now()}... COMPLETED
+Open ${BASE_URL}/admin/turns... COMPLETED
+Assert that "会话与轮次" is visible... COMPLETED
+Run ${output.ms__admin_turns = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}... COMPLETED
+slow-check:/admin/turns... COMPLETED
+Run ${output.t0 = Date.now()}... COMPLETED
+Open ${BASE_URL}/admin/sessions/${SESSION_ID}... COMPLETED
+Assert that "轮次时间线" is visible... COMPLETED
+Run ${output.ms__admin_sessions_id = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}... COMPLETED
+slow-check:/admin/sessions/:id... COMPLETED
+Run ${output.t0 = Date.now()}... COMPLETED
+Open ${BASE_URL}/admin/request-actions/${REQUEST_ID}... COMPLETED
+Assert that "请求动作时间线" is visible... COMPLETED
+Run ${output.ms__admin_request_actions_id = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}... COMPLETED
+slow-check:/admin/request-actions/:id... COMPLETED
+Run ${output.t0 = Date.now()}... COMPLETED
+Open ${BASE_URL}/admin/request-registry... COMPLETED
+Assert that "请求注册表" is visible... COMPLETED
+Run ${output.ms__admin_request_registry = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}... COMPLETED
+slow-check:/admin/request-registry... COMPLETED
+Run ${output.t0 = Date.now()}... COMPLETED
+Open ${BASE_URL}/admin/request-registry/journey/${REQUEST_ID}... COMPLETED
+Assert that "请求 Journey 详情" is visible... COMPLETED
+Run ${output.ms__admin_request_registry_journey_requestId = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}... COMPLETED
+slow-check:/admin/request-registry/journey/:requestId... COMPLETED
+Run ${output.t0 = Date.now()}... COMPLETED
+Open ${BASE_URL}/admin/connection-registry... COMPLETED
+Assert that "连接注册台" is visible... COMPLETED
+Run ${output.ms__admin_connection_registry = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}... COMPLETED
+slow-check:/admin/connection-registry... COMPLETED
+Run ${output.t0 = Date.now()}... COMPLETED
+Open ${BASE_URL}/admin/connection-registry/${CREDENTIAL_ID}/recovery... COMPLETED
+Assert that "节点恢复时间线" is visible... COMPLETED
+Run ${output.ms__admin_connection_registry_credentialId_recovery = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}... COMPLETED
+slow-check:/admin/connection-registry/:credentialId/recovery... COMPLETED
+Run ${output.t0 = Date.now()}... COMPLETED
+Open ${BASE_URL}/admin/reconciliation?view=provider... COMPLETED
+Assert that "供应商对帐" is visible... COMPLETED
+Assert that ".*自然日统计。实际过账见积分账本.*" is visible... COMPLETED
+Run ${output.ms__admin_reconciliation = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}... COMPLETED
+slow-check:/admin/reconciliation... WARNED
+
+
+ Warning: Assertion is false: false is true
+Tap on (Optional) id: reconciliation-mode-daily... WARNED
+
+
+ Warning: Element not found: Id matching regex: reconciliation-mode-daily
+Run flow when id: daily-load is not visible...
+Run flow when id: daily-load is not visible... SKIPPED
+Tap on (Optional) id: daily-load... COMPLETED
+Assert that (Optional) id: daily-terminal-source is visible... WARNED
+
+
+ Warning: Assertion is false: id: daily-terminal-source is visible
+Run ${output.t0 = Date.now()}... COMPLETED
+Open ${BASE_URL}/admin/proxy... COMPLETED
+Assert that "代理管理" is visible... COMPLETED
+Run ${output.ms__admin_proxy = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}... COMPLETED
+slow-check:/admin/proxy... COMPLETED
+Run ${output.t0 = Date.now()}... COMPLETED
+Open ${BASE_URL}/audit-logs... COMPLETED
+Assert that "审计日志" is visible... COMPLETED
+Run ${output.ms__audit_logs = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}... COMPLETED
+slow-check:/audit-logs... COMPLETED
+Run ${output.t0 = Date.now()}... COMPLETED
+Open ${BASE_URL}/format-anomalies... COMPLETED
+Assert that "格式异常监控" is visible... COMPLETED
+Run ${output.ms__format_anomalies = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}... COMPLETED
+slow-check:/format-anomalies... COMPLETED
+Run ${output.t0 = Date.now()}... COMPLETED
+Open ${BASE_URL}/model-integrity... COMPLETED
+Assert that "模型完整性监控" is visible... COMPLETED
+Run ${output.ms__model_integrity = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}... COMPLETED
+slow-check:/model-integrity... COMPLETED

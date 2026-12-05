@@ -139,6 +139,15 @@ python3 tests/mock_only_migration_ledger_contract_test.py
 # ★ 零外部依赖：纯 python3 标准库（行为部分需要 docker，缺 docker 时跳过）。
 echo "[verify] mock-only base image + URSM mode contract"
 python3 tests/mock_only_base_image_guard_test.py
+# 2026-12-05（L355 轮）：构建**上下文体积**契约——L354 轮登记的「构建卡死」在本轮
+# 定位到真根因：docker compose build --progress plain 逐拍显示卡在
+# `#6 [internal] load build context`、上下文已传到 2.88GB 还在涨、而各步 CPU≈0.02%
+# ⇒ 不是 buildkit 卡死、是纯 IO 在搬一个 10GB 的上下文（.build-local/ 8.6GB 全是
+# Go 编译缓存 ＋ 根目录 118MB 的本地 Mach-O 二进制 ＋ test-reports/ 78MB …）。
+# 本门守住「必排的大件不许丢」＋「必留的构建输入不许被误排」＋「有效上下文必须
+# 有界（实测 465.8MB vs docker 实测 491MB）」。★ 零外部依赖：纯 python3 标准库。
+echo "[verify] docker build context size contract"
+python3 tests/mock_only_dockerignore_context_test.py
 echo "[verify] deploy session write environment contracts"
 bash tests/deploy_session_write_env_test.sh
 echo "[verify] rollback running-service verification"
