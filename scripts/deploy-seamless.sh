@@ -214,6 +214,17 @@ case "$TARGET" in
   245) SSH_KEY_FILE="${SSH_KEY_245:-${SSH_KEY_FILE:-}}" ;;
   154) SSH_KEY_FILE="${SSH_KEY_154:-${SSH_KEY_FILE:-}}" ;;
 esac
+# ★ 2026-12-05 键解析兜底 ——
+#   targets.sh 的 _ssh_key_for 是既有 SSOT，头注明写「All ssh host / key
+#   lookups prefer the per-target env override (e.g. SSH_KEY_245), fall back
+#   to the global defaults set in scripts/deploy.sh, and otherwise return the
+#   documented value」，但本脚本此前**只**认环境变量 ⇒ 裸跑
+#   `bash scripts/deploy-245.sh` 必然在 "missing injected SSH key" 处退出，
+#   契约里写好的默认值形同虚设。
+#   ⇒ 兜底走 _ssh_key_for，让「契约默认值」真正生效；环境变量仍然优先。
+if [[ -z "$SSH_KEY_FILE" || ! -f "$SSH_KEY_FILE" ]]; then
+  SSH_KEY_FILE="$(_ssh_key_for "$TARGET")"
+fi
 if [[ -z "$SSH_KEY_FILE" || ! -f "$SSH_KEY_FILE" ]]; then
   err "missing injected SSH key for target $TARGET"
   exit 1
@@ -902,9 +913,47 @@ verify_public_web() {
 }
 
 # ── 子命令: deploy ─────────────────────────────────────────────
+# ── 目标机身份校验（2026-12-05 防误部署门） ────────────────────────
+# 近因（2026-12-05 实测）：`LLM_GATEWAY_SSH_PORT=22` 直连 8.136.114.245 时，
+# 从本 LAN 出发实际落到的是 **211**（hostname=docker / machine-id=af6c972b…），
+# 而 245 经 252 跳板是 iZbp1ipiir49tmm01urycqZ / 711f2fd0… ⇒ 端口/路由错配
+# 会把 245 的产物写到 211 头上。那次靠 PG 预检在写盘前中止，侥幸无损。
+# ⇒ 处置：契约里钉死每台机的 hostname + machine-id，部署第一步先比对，
+#   不一致 fail-closed。**把产物推到错误的机器上，比中止部署糟糕得多。**
+# 应急旁路：LLM_GATEWAY_SKIP_IDENTITY_CHECK=1（使用须在报告里登记）。
+deploy_preflight_target_identity() {
+  local want_host want_mid got_host got_mid
+  if [[ "${LLM_GATEWAY_SKIP_IDENTITY_CHECK:-0}" == "1" ]]; then
+    warn "目标机身份校验被 LLM_GATEWAY_SKIP_IDENTITY_CHECK=1 跳过（须在报告登记）"
+    return 0
+  fi
+  want_host=$(target_field "$TARGET" identity_hostname)
+  want_mid=$(target_field "$TARGET" identity_machine_id)
+  if [[ -z "$want_host" && -z "$want_mid" ]]; then
+    return 0
+  fi
+  got_host=$(remote_ssh 'hostname' 2>/dev/null | tr -d '\r' | head -1)
+  got_mid=$(remote_ssh 'cat /etc/machine-id 2>/dev/null' 2>/dev/null | tr -d '\r' | head -1)
+  if [[ -n "$want_host" && "$got_host" != "$want_host" ]]; then
+    err "目标机身份不符：期望 hostname=${want_host}，实得 hostname=${got_host:-<空>}"
+    err "  把产物推到错误的机器上比中止部署糟糕得多 —— 中止部署。"
+    return 1
+  fi
+  if [[ -n "$want_mid" && "$got_mid" != "$want_mid" ]]; then
+    err "目标机身份不符：期望 machine-id=${want_mid}，实得 machine-id=${got_mid:-<空>}"
+    err "  把产物推到错误的机器上比中止部署糟糕得多 —— 中止部署。"
+    return 1
+  fi
+  ok "目标机身份校验通过：hostname=$got_host machine-id=$got_mid"
+  return 0
+}
+
 do_deploy() {
   local version bundle_dir deploy_start
   deploy_start=$(date +%s)
+
+  log "[0/9] 目标机身份校验"
+  deploy_preflight_target_identity || exit 2
 
   # 2026-11-29 handoff P1 配置 SSOT：245/154 都有 /etc/llm-gateway-go/env（SSOT）
   # 与运行时 env（systemd EnvironmentFile 读的那份）两个文件；运维改 /etc、

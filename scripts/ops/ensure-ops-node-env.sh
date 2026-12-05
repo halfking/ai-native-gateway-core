@@ -25,12 +25,17 @@ case "$REGION" in
 esac
 
 SSH_PORT="${LLM_GATEWAY_SSH_PORT:-${SSH_PORT:-25022}}"
-case "$TARGET" in
-  245) SSH_KEY_FILE="${SSH_KEY_245:-${SSH_KEY_FILE:-}}" ;;
-  154) SSH_KEY_FILE="${SSH_KEY_154:-${SSH_KEY_FILE:-}}" ;;
-esac
-[[ -n "$SSH_KEY_FILE" && -f "$SSH_KEY_FILE" ]] || { echo "ERROR: missing SSH key for $TARGET" >&2; exit 1; }
-SSH_OPTS=(-i "$SSH_KEY_FILE" -p "$SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new)
+# ★ 2026-12-05 —— ssh 参数统一走 deploy-lib/targets.sh 的 ssh_target_prepare ——
+#   本脚本此前自己拼 SSH_OPTS 直连，245 必然失败：245 的 sshd 只放行 252
+#   源地址（2026-12-05 实测：直连 25022 连续 3 次 "Connection closed"，
+#   从 252 发起同端口直连成功）。⇒ 部署时该步 WARN「OPS_NODE_REGION 设置失败」
+#   并继续 ⇒ 245 的 env 里的 region 字段长期停留在旧值。
+#   ⇒ 现在与 ssh-retry.sh、sync-admin-password-from-env.sh 共用同一入口。
+# shellcheck source=../../deploy-lib/targets.sh
+source "$ROOT/scripts/deploy-lib/targets.sh"
+ssh_target_prepare "$TARGET" || { echo "ERROR: 解析 $TARGET 的 ssh 参数失败" >&2; exit 1; }
+[[ -n "$SSH_TARGET_KEY" && -f "$SSH_TARGET_KEY" ]] || { echo "ERROR: missing SSH key for $TARGET" >&2; exit 1; }
+SSH_OPTS=("${SSH_TARGET_OPTS[@]}")
 
 env_file_for_target() {
   case "$1" in
@@ -99,9 +104,12 @@ case "$TARGET" in
   154) SSH_HOST="${LLM_GATEWAY_154_SSH:-root@47.97.111.154}" ;;
   245) SSH_HOST="${LLM_GATEWAY_245_SSH:-root@8.136.114.245}" ;;
 esac
-
+# 目标机地址可能被环境变量覆盖（LLM_GATEWAY_245_SSH 等）⇒ 重解一次，
+# 让 ProxyCommand 的转发目标与实际目标一致。
+ssh_target_prepare "$TARGET" "$SSH_HOST" || { echo "ERROR: 解析 $TARGET 的 ssh 参数失败" >&2; exit 1; }
+# 跳板由 ssh_target_prepare 统一注入（ProxyCommand），此处不再自行拼装。
 echo "[ensure-ops-node-env] 更新 $TARGET ($ENV_FILE) region=$REGION"
-ssh "${SSH_OPTS[@]}" "$SSH_HOST" "python3 - <<'PY'
+ssh "${SSH_OPTS[@]}" "$SSH_TARGET_HOST" "python3 - <<'PY'
 import shutil, time
 from pathlib import Path
 
@@ -143,5 +151,5 @@ env_path.write_text('\\n'.join(out).rstrip() + '\\n', encoding='utf-8')
 print('backup:', bak)
 print('region:', region)
 PY"
-ssh "${SSH_OPTS[@]}" "$SSH_HOST" "mkdir -p /var/lib/kx-gateway && chmod 700 /var/lib/kx-gateway"
+ssh "${SSH_OPTS[@]}" "$SSH_TARGET_HOST" "mkdir -p /var/lib/kx-gateway && chmod 700 /var/lib/kx-gateway"
 echo "[ensure-ops-node-env] ✓ $TARGET 已设置 OPS_NODE_REGION=$REGION"

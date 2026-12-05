@@ -3,7 +3,7 @@
 # 简易·专家模式功能全面验证脚本（Maestro方法）
 # 
 # 测试环境：211服务器（192.168.31.211）
-# 测试用户：admin / Veritrans&9527
+# 测试用户：admin / <口令由环境变量 PASSWORD 传入，★ 仓内不留明文 ★>
 # 测试范围：8个核心用户场景
 
 set -euo pipefail
@@ -11,7 +11,11 @@ set -euo pipefail
 # 配置（245 示例：BASE_URL=http://127.0.0.1:8781 在目标机上跑，或经 SSH 转发）
 BASE_URL="${BASE_URL:-http://192.168.31.211:8781}"
 USERNAME="${USERNAME:-admin}"
-PASSWORD="${PASSWORD:-Veritrans&9527}"
+# ★ 2026-12-05（L346 轮）★ 生产口令**不再有明文默认值** ⇒ ★ 改为**必填环境变量**。
+# ★ 起因：★ 原默认值（★ 生产 admin 口令 ★）随本仓进了**公开** GitHub 镜像
+# ★（`halfking/ai-native-gateway-core` ⇒ `private=false`）⇒ ⇒ **公网可读**
+# ★ ⇒ ⇒ 仓内不再留明文；★ 用法：`PASSWORD='…' bash scripts/maestro-simple-expert-mode-test.sh`。
+: "${PASSWORD:?必须用环境变量传入 admin 口令（★ 仓内不留明文 ★）}"
 TEST_RESULTS="/tmp/maestro-test-results-$(date +%Y%m%d-%H%M%S).log"
 
 echo "=== 简易·专家模式 Maestro 测试 ===" | tee "$TEST_RESULTS"

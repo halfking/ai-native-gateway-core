@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElAlert } from 'element-plus'
 import { store } from '../store'
 import { probeMaintainAvailable } from '../config/edition'
+import { waitForAuthHydration } from '../router/authHydration'
+import { decideGuestRedirectAction, MAINTAIN_HOME_PATH } from './homeView.guestRedirect'
 import { useWorkMode } from '../composables/useWorkMode'
 import DashboardView from './DashboardView.vue'
 import LandingView from './LandingView.vue'
@@ -23,15 +25,42 @@ const showLoginOverlay = computed(() => route.query.login === '1' || route.query
 const maintainUnavailable = ref(false)
 
 // 未登录态先探测 Maintain；不可用时留在 Gateway 登录页，避免整页互踢。
+//
+// ★★ 2026-12-05（L347 轮·245 生产事故复盘）：**先等认证水合 settle，再判访客**。
+//
+//	★★ 原实现直接用 `isLoggedIn`（= jwtToken || apiKey || userInfo）⇒
+//	★★ 冷启/整页加载瞬间 userInfo 必为 null（jwtToken 是内存态）⇒
+//	★★ **已登录用户被判成访客** ⇒ 被整页弹到运维台（另一套前端、无内存态）
+//	★★ ⇒ 视觉上「登录没生效」⇒ 245 上 Maestro 全量 flow 集体红在此。
+//	★★ 路由守卫（router.ts beforeEach）本来就在等水合 ⇒ 只有这里漏了。
+//
+//	★ 判据本身抽成纯函数（./homeView.guestRedirect）⇒ 可单测；
+//	★ 等待器复用路由守卫那一个（./router/authHydration）⇒ 口径同源。
 onMounted(async () => {
-  if (!isLoggedIn.value && !showLoginOverlay.value) {
-    const available = await probeMaintainAvailable()
-    if (available && typeof window !== 'undefined') {
-      window.location.replace('/maintain/home')
-    } else {
-      maintainUnavailable.value = true
-      await router.replace({ path: '/', query: { login: '1' } })
+  await waitForAuthHydration({
+    snapshot: () => ({ authHydrated: store.authHydrated, userInfo: store.userInfo }),
+  })
+  const base = {
+    authHydrated: store.authHydrated,
+    isLoggedIn: isLoggedIn.value,
+    showLoginOverlay: showLoginOverlay.value,
+  }
+  // ① 先判「要不要跳」：水合未 settle / 已登录 / 登录弹窗态 ⇒ 原地不动
+  //   （顺带省掉访客以外的运维台探测请求）。
+  const pre = decideGuestRedirectAction({ ...base, maintainAvailable: false })
+  if (pre === 'wait' || pre === 'stay') return
+  // ② 确实是访客 ⇒ 探测运维台可用性，再决定跳哪儿。
+  const available = await probeMaintainAvailable()
+  const action = decideGuestRedirectAction({ ...base, maintainAvailable: available })
+  if (action === 'maintain') {
+    if (typeof window !== 'undefined') {
+      window.location.replace(MAINTAIN_HOME_PATH)
     }
+    return
+  }
+  if (action === 'keep-login-page') {
+    maintainUnavailable.value = true
+    await router.replace({ path: '/', query: { login: '1' } })
   }
 })
 </script>

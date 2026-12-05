@@ -7,8 +7,16 @@ SSH_KEY_FILE="${SSH_KEY_FILE:-}"
 for k in ~/.ssh/id_ed25519 ~/.ssh/56_id_rsa ~/.ssh/71_id_rsa; do
   [[ -f "$k" ]] && SSH_KEY_FILE="$k" && break
 done
-SSH_OPTS=(-i "$SSH_KEY_FILE" -p "$SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=12)
+# ★ 2026-12-05：ssh 参数统一走 deploy-lib/targets.sh 的 ssh_target_prepare ——
+#   245 的 sshd 只放行 252 源地址（直连 25022 连续 3 次「Connection closed」），
+#   自拼直连选项的运维脚本全部撞墙 ⇒ 改走唯一入口（含跳板 ProxyCommand）。
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+# shellcheck source=../../deploy-lib/targets.sh
+source "$ROOT/scripts/deploy-lib/targets.sh"
 SSH_HOST="${LLM_GATEWAY_154_SSH:-root@47.97.111.154}"
+ssh_target_prepare 154 "$SSH_HOST" "$SSH_KEY_FILE" || { echo "ERROR: 解析 ssh 参数失败" >&2; exit 1; }
+SSH_OPTS=("${SSH_TARGET_OPTS[@]}")
 
 PASS=0
 FAIL=0
@@ -20,7 +28,7 @@ warn() { echo "  ⚠ $*"; WARN=$((WARN+1)); }
 
 echo "=== 154 完整验证 (ops + blocklist + board) ==="
 
-ssh "${SSH_OPTS[@]}" "$SSH_HOST" 'python3 - <<'"'"'PY'"'"'
+ssh "${SSH_OPTS[@]}" "$SSH_TARGET_HOST" 'python3 - <<'"'"'PY'"'"'
 import json, os, sys, time, urllib.request, urllib.error
 from pathlib import Path
 
@@ -210,7 +218,7 @@ bash "$(dirname "$0")/verify-ops-data-plane.sh" 154 2>&1 | sed 's/^/  /'
 
 echo ""
 echo "=== 远端日志：ops reporter / blocklist ==="
-ssh "${SSH_OPTS[@]}" "$SSH_HOST" "journalctl -u llm-gateway-go.service --since '10 min ago' --no-pager 2>&1 | grep -iE 'ops reporter|blocklist|center agent' | tail -10 || echo '  (no matching log lines)'"
+ssh "${SSH_OPTS[@]}" "$SSH_TARGET_HOST" "journalctl -u llm-gateway-go.service --since '10 min ago' --no-pager 2>&1 | grep -iE 'ops reporter|blocklist|center agent' | tail -10 || echo '  (no matching log lines)'"
 
 echo ""
 echo "=== 公网 HTTPS 冒烟 ==="

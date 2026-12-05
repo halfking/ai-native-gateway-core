@@ -91,6 +91,25 @@ bash tests/observe_magpie_p0_contract_test.sh
 # 已认领的槽位、维护库探活（应用库还没建时也要认领）、以及自动安装先于 docker 失败。
 echo "[verify] deploy host-first resource contracts"
 bash tests/deploy_host_first_contract_test.sh
+# 2026-12-05：模拟供应商栈（tests/mock-system-test）的 PG 基镜像探测顺序。
+# 一次真实故障：pg 数据卷已被带 citus 的基镜像初始化过（postgresql.conf 里
+# 固化了 shared_preload_libraries='citus'），而探测顺序把**不含 citus 的**
+# pgvector/pgvector:pg17 排在前面 ⇒ 换基镜像启动时 postgres 在 entrypoint
+# 之前就 FATAL（could not access file "citus"）⇒ 看不到任何 init 日志，
+# 极难反推是基镜像选错。这道门把顺序钉成契约（citus 能力镜像优先，纯
+# pgvector 只作最后兜底），并用假 image_exists 驱动 pick_env 的真实逻辑。
+# ★ 零外部依赖：纯 bash，不碰 docker、不起栈。
+echo "[verify] mock-only pg base image probe contracts"
+bash tests/mock_only_pg_image_probe_test.sh
+# 2026-12-05：模拟供应商压测脚本的并发 worker 契约。实测 14 场景跑下来打出
+# 160 条线程栈回溯（TypeError: 'NoneType' object is not iterable）——同一文件里
+# 两种 worker 写法并存（返回列表 vs 写共享闭包并隐式返回 None），后者在
+# run_concurrent 收尾时炸线程、样本归属变成隐式约定。这道门用 AST 按**作用域**
+# （不能按名字：文件里有多个同名 worker）钉住「每个 worker 必须有带值 return」，
+# 并行为验证 run_concurrent 对违例/异常必须显式报错而不是静默丢样本。
+# ★ 零外部依赖：纯 python3 标准库，不碰 docker、不连网关。
+echo "[verify] mock-only loadtest concurrency worker contracts"
+python3 tests/mock_only_loadtest_contract_test.py
 echo "[verify] deploy session write environment contracts"
 bash tests/deploy_session_write_env_test.sh
 echo "[verify] rollback running-service verification"

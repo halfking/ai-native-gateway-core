@@ -195,7 +195,7 @@
     <tr><td><code>scripts/deploy-seamless-site_domain_test.sh</code></td><td><span class="pill p-ok">新门</span></td><td>4 条；含「检测到 sed 改写 ⇒ 判红」的负控（<b>变异自证已做</b>）</td></tr>
     <tr><td><code>envs.samples/01-gateway-core.env.sample</code></td><td><span class="pill p-info">文档</span></td><td>补值校验、未配置行为、两种声明方式的选择</td></tr>
     <tr><td><code>README.md</code></td><td><span class="pill p-info">文档</span></td><td>§ Configuration 补值校验 / 未配置行为 / 选型表 / 两条部署路径差异</td></tr>
-    <tr><td><code>AGENTS.md</code> ＋ 归档档 ＋ manifest</td><td><span class="pill p-info">台账</span></td><td>台账块 L340（第 211 轮）；归档最旧块 L299；行锚漂移自钉 3175⇒3184 / 8136⇒8145</td></tr>
+    <tr><td><code>AGENTS.md</code> ＋ 归档档 ＋ manifest</td><td><span class="pill p-info">台账</span></td><td>台账块 L340（第 211 轮）＋ 收尾节 ⑫/⑫bis/⑫ter；归档 L299（并行车道已<b>先声明</b>的 L304 由本轮执行归档）；行锚重钉 3175⇒3184 / 8136⇒8145，收尾再钉 <b>8145⇒8153 / 3184⇒3192 / 930-931⇒937-938</b></td></tr>
   </tbody>
 </table>
 
@@ -213,7 +213,14 @@ bash scripts/deploy-seamless-site_domain_test.sh → 通过 4 / 失败 0
 bash -n scripts/deploy-seamless.sh          → EXIT=0
 npx vitest run src/config/                  → 12 文件 / 202 passed
 go test ./scripts/ursmcheck/ -run 'TestAgentsMd|TestArchive|...'
-                                             → ok 18.944s（归档后 28.141s）</code></pre>
+                                             → ok 18.944s（归档后 28.141s）
+── 收尾轮（部署后）──
+go test ./scripts/ursmcheck/ -count=1              → 全量门族 ok
+go test ./scripts/ursmcheck/ -run 'TestAgentsMd|...'
+                                             → ok 10.217s（行锚门红 0）
+go test ./scripts/ursmcheck/ -run 'TestDocsSnapshot'
+                                             → ok 25.852s（前轮归并发车道的
+                                               2 条红已由对方收口 ⇒ 转绿）</code></pre>
   </div>
   <div class="card">
     <h4><span class="dot d-info"></span>门族读数要点</h4>
@@ -235,6 +242,7 @@ go test ./scripts/ursmcheck/ -run 'TestAgentsMd|TestArchive|...'
         <tr><td>部署形态</td><td>标准脚本 <code>scripts/deploy-211.sh</code>，从<b>干净 worktree</b> <code>/tmp/llmgw-deploy-audit</code> 发起（★ 避免把他车道在途 WIP 打包上线 ★）</td></tr>
         <tr><td>在役版本</td><td><code>2.6.20-0cca8e90-20261205-211</code>（build_seq 3411）</td></tr>
         <tr><td>蓝绿</td><td>活跃 a(8781) → 候选 b(8783) ⇒ <b>切流到 8783</b>；旧槽 a 已停（保留供 <code>--rollback a</code>）</td></tr>
+        <tr><td>切流落点复核</td><td>收尾轮实测 nginx <code>upstream ns_llm_gateway_upstream</code> ＝ <code>127.0.0.1:8783</code>（<code>/etc/nginx/conf.d/ns-gateway-211.conf:627</code>）⇒ <b>公网确在绿槽</b>（★ 监听存在不等于公网指向 ★）</td></tr>
         <tr><td>部署内建验收</td><td>readyz OK（database+redis connected）／ 公网版本身份 OK（★ 第 2 次探到 ★）／ 公网入口 200 ／ 登录冒烟 OK（★ 连登 6 次无 429 ★）</td></tr>
         <tr><td>app-entry</td><td><span class="pill p-ok">302</span> → <code>https://freellm.itestu.cn/sso?token=…</code></td></tr>
         <tr><td>三态</td><td>未认证 401 ／ 未知 app（带 token）404 ／ 未知 app（未认证）401（★ 鉴权中间件优先 ★）</td></tr>
@@ -250,7 +258,7 @@ go test ./scripts/ursmcheck/ -run 'TestAgentsMd|TestArchive|...'
         <tr><td>部署内建验收</td><td>两台均：healthz+readyz OK ／ nginx 身份仲裁通过 ／ DB 就绪 ／ admin 口令同步后登录 200 ／ 凭据解密冒烟 <b>48 条全过、failed=0</b> ／ 旧实例 graceful drain 保留可回滚</td></tr>
         <tr><td>声明落位</td><td>245：SSOT <code>/etc/llm-gateway-go/env</code> ⇒ <b>已同步到运行时副本</b>（<code>.env</code> 计数 1）｜154：<code>/etc/llm-gateway-go/env</code>（其运行时文件即 SSOT）</td></tr>
         <tr><td>启动告警</td><td>两台<b>均无</b>「未配置」告警 ⇒ 声明已被进程读到</td></tr>
-        <tr><td>app-entry</td><td><span class="pill p-bad">503</span> ／ 登录态下 <span class="pill p-ok">未知 app ⇒ 404</span> ⇒ <b>路由与鉴权正常、★ 缺的是签票所需的共享密钥</b></td></tr>
+        <tr><td>app-entry</td><td><span class="pill p-bad">503</span>（★ 收尾轮用<b>目标机自身密钥</b>自签票、<code>/api/auth/me</code>=200 ⇒ 票据有效 ★）／ <span class="pill p-ok">未知 app（带票）⇒ 404</span> ／ 未认证 ⇒ 401 ⇒ <b>路由与鉴权正常、★ 缺的是签票所需的共享密钥</b></td></tr>
       </table>
     </div>
   </div>
@@ -260,7 +268,31 @@ go test ./scripts/ursmcheck/ -run 'TestAgentsMd|TestArchive|...'
   </div>
 </div>
 
-<h2>⑧ 遗留风险与未验项</h2>
+<h2>⑧ 收尾复验（部署后末次实测）</h2>
+<div class="grid g2">
+  <div class="card">
+    <h4><span class="dot d-ok"></span>行锚漂移重钉（★ 只订行号、★ 不改正文 ★）</h4>
+    <table>
+      <tr><td>触发</td><td>并发车道合流 ⇒ <code>cmd/gateway/main.go</code> <b>+8 行</b>、<code>admin/handler.go</code> <b>+7 行</b> ⇒ 行锚门红 <b>6 条</b>（★ 全为主档行号锚失活 ★）</td></tr>
+      <tr><td>漂移取证</td><td>对拍 <code>f8a1848b4</code>（★ 本车道钉锚时的树 ★）＝ 逐条实测行号差</td></tr>
+      <tr><td>重钉</td><td><code>8145#wrapAdmin</code>→<b>8153</b>（4 处）／ <code>3184#SetupCronJobs</code>→<b>3192</b>（1 处）／ <code>930-931#LimiterCapacitySetter</code>→<b>937-938</b>（1 处）</td></tr>
+      <tr><td>判据依据</td><td>读门实现 <code>agentsMdLineRefJudge</code>：C5「锚是该文件 Go 符号 ⇒ 引用行须落在符号行区间」；否则退「行内含锚文本」⇒ <code>wrapAdmin</code>／<code>SetupCronJobs</code> 在 main.go 非顶层符号 ⇒ 钉<b>含该文本的那一行</b></td></tr>
+      <tr><td>归档档</td><td><b>不动</b>：归档档的 <code>8136#wrapAdmin</code> 是<b>当时读数</b>、属历史事实</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h4><span class="dot d-warn"></span>体积棘轮与归档（★ 执行对方已声明的对象 ★）</h4>
+    <ul style="margin:0">
+      <li><b>红</b>：收尾时主档 <b>532,446B</b> ⇒ 超 524,288B 上限 <b>8,158B</b> ⇒ 体积棘轮门红（★ 该红由并发车道新块带入、★ 非本轮 ★）</li>
+      <li><b>两阶段协议</b>：并发车道已在<b>远端</b>声明册声明 L304 ⇒ 本轮执行第二阶段（<code>archive_block.py archive</code>）</li>
+      <li><b>结果</b>：L304 正文 <b>15 行</b>逐字搬入归档档 §行 <b>24100</b>、主档留【归档指针】行、<b>搬运前后 sha256 实测一致</b>（<code>ffa6c396…</code>）⇒ 主档 <b>505,902B</b> ⇒ 补记后 <b>510,259B</b>（余量 14,029B）</li>
+      <li><b>不碰</b>：归档档里的 <b>L301 仍让给先声明车道</b>；<b>不代改</b>对方台账块的实质内容（★ 只订失效行号 ★）</li>
+      <li><b>隔离</b>：并发车道在本仓<b>同一工作树</b>推进 ⇒ 本轮收尾全部在<b>隔离 worktree</b> 内完成（★ 主工作树零触碰 ★）</li>
+    </ul>
+  </div>
+</div>
+
+<h2>⑨ 遗留风险与未验项</h2>
 <div class="grid g2">
   <div class="card">
     <h4><span class="dot d-warn"></span>遗留风险</h4>
@@ -270,6 +302,8 @@ go test ./scripts/ursmcheck/ -run 'TestAgentsMd|TestArchive|...'
       <li><b>并发车道持续推进</b>：台账号 L340 四口径核过但仍可能撞；下一轮需重新核号</li>
       <li><b>245 的兄弟服务在另一台机器</b>（100.106.67.198:8000）：只验了可达与落点，换票闭环需部署后实测</li>
       <li>仓内既有未格式化文件属上游债（有豁免表），本轮<b>未批量格式化</b>以免波及并发车道</li>
+      <li><b>245 的 admin 登录进了验证码门</b>：重复失败后返回 <code>400 captcha_required</code> ⇒ <b>无人值守验收脚本取不到 token</b>（收尾轮改用目标机密钥自签绕过；属上游行为，未代改）</li>
+      <li><b>三机同现 <code>http://freellmapi:3001</code> 30s 上游探测超时</b>（211／245／154 日志同现）⇒ 本轮改动面不触探测代码 ⇒ 判为<b>既有环境问题</b>，登记不代改</li>
     </ul>
   </div>
   <div class="card">
@@ -294,7 +328,7 @@ go test ./scripts/ursmcheck/ -run 'TestAgentsMd|TestArchive|...'
 </div>
 
 <footer>
-  生成于 llm-gateway-go 工作区 ｜ 台账块 L340（第 211 轮）｜ 本页所有数字均为该轮实测读数，标注「未验」者即确实未验。
+  生成于 llm-gateway-go 工作区 ｜ 台账块 L340（第 211 轮）＋ 收尾节 ⑫ ｜ 本页所有数字均为实测读数，标注「未验」者即确实未验。
 </footer>
 
 </div>

@@ -1,7 +1,6 @@
 package db
 
 import (
-	"os"
 	"strings"
 	"testing"
 )
@@ -34,11 +33,14 @@ import (
 //	   **必须还在** —— 它不是 v1 族，且是 work_type 路由配置的真源。
 //	② ensureWorkTypeSchema **必须仍然**挂在启动序列上。
 func TestEnsureWorkTypeSchema_HasNoV1FamilyDDL(t *testing.T) {
-	src, err := os.ReadFile("db.go")
-	if err != nil {
-		t.Fatalf("read db.go: %v", err)
-	}
-	text := string(src)
+	// ★ 口径＝package db 的**全部**生产源文件，不是 db.go 单文件。
+	//
+	//   2026-12-05 实测：ensureWorkTypeSchema 已随 db.go 的拆分迁到
+	//   db/routing_migrations.go（db.go 从 10,9xx 行降到 6,084 行）。
+	//   而本门此前只读 db.go ⇒ 第二条子判据（扫函数体）**从未看过真正的那段代码**
+	//   ⇒ 门绿、但不咬合（假绿）。
+	//   ⇒ 现在按目录枚举全部生产源文件（见 dbProductionSourceFiles）。
+	text := readDBSources(t)
 
 	t.Run("v1_ddl_and_its_guard_must_not_exist_anymore", func(t *testing.T) {
 		for _, gone := range []string{
@@ -46,7 +48,7 @@ func TestEnsureWorkTypeSchema_HasNoV1FamilyDDL(t *testing.T) {
 			"workTypeRequestLogsCurrent",
 		} {
 			if strings.Contains(text, gone) {
-				t.Errorf("db.go 里仍有 %q —— v1 族已随 890 退役，这条 DDL 只会在 v1 "+
+				t.Errorf("启动迁移源码里仍有 %q —— v1 族已随 890 退役，这条 DDL 只会在 v1 "+
 					"还在的库上白取一次 ACCESS EXCLUSIVE（锁事故的最后一处来源）", gone)
 			}
 		}
@@ -57,7 +59,9 @@ func TestEnsureWorkTypeSchema_HasNoV1FamilyDDL(t *testing.T) {
 		//   ensureWorkTypeSchema 里保留着「这里原来有一条 v1 腿」的注释 ——
 		//   那是承重证据（下一个读代码的人要知道这一跳去哪了）。
 		//   （纯文本判据会把注释当成 DDL ⇒ 门恒红 ⇒ 门被关掉 ⇒ 真缺陷没人管。）
-		if refs := v1WriteRefsInFuncLiterals(t, "db.go", "ensureWorkTypeSchema"); len(refs) > 0 {
+		//
+		// ★ 扫描范围＝全部生产源文件（函数会随拆分搬家 ⇒ 不能钉死文件名）。
+		if refs := v1WriteRefsInAnyDBSource(t, "ensureWorkTypeSchema"); len(refs) > 0 {
 			t.Errorf("ensureWorkTypeSchema 的**可执行部分**里仍有对 v1 关系的写/DDL：\n  %s\n"+
 				"⇒ v1 族已随 890 退役 ⇒ 运行时会 42P01 ⇒ boot 中止。", strings.Join(refs, "\n  "))
 		}
@@ -66,7 +70,7 @@ func TestEnsureWorkTypeSchema_HasNoV1FamilyDDL(t *testing.T) {
 	t.Run("work_type_config_batch_is_preserved", func(t *testing.T) {
 		// 反向判据：这道门不许变成「顺手把配置表也删了」的通行证。
 		if !strings.Contains(text, "const workTypeSchemaSQL = `") {
-			t.Fatal("db.go 应当仍然声明 workTypeSchemaSQL")
+			t.Fatal("启动迁移源码应当仍然声明 workTypeSchemaSQL")
 		}
 		schemaSQL := sliceBetween(text, "const workTypeSchemaSQL = `", "\n`")
 		for _, want := range []string{

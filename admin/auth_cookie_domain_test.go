@@ -22,12 +22,69 @@ func unsetCookieDomainEnv(t *testing.T) {
 	})
 }
 
+func unsetSiteDomainEnv(t *testing.T) {
+	t.Helper()
+	prev, had := os.LookupEnv("LLM_GATEWAY_SITE_DOMAIN")
+	_ = os.Unsetenv("LLM_GATEWAY_SITE_DOMAIN")
+	t.Cleanup(func() {
+		if had {
+			_ = os.Setenv("LLM_GATEWAY_SITE_DOMAIN", prev)
+		} else {
+			_ = os.Unsetenv("LLM_GATEWAY_SITE_DOMAIN")
+		}
+	})
+}
+
 func TestCookieDomain_EnvOverrideWins(t *testing.T) {
+	// ★ 2026-12-05（L347 轮）：Host 从 llm.itestu.cn 改成**同域**的
+	//   llm.example.com。
+	//   ★ 为什么必须改：原断言的组合（Domain=.example.com ＋ Host=llm.itestu.cn）
+	//   ★★ 正是浏览器**必然拒收**的组合 —— cookie 的 Domain 必须是请求 Host
+	//   ★★ 的父域 ⇒ 那个域签发出去也送不回来 ⇒ 原断言守的是一个**无效会话**。
+	//   ★★ 本轮把这条不变量补进实现后，原断言必须随之改。
+	//   ★★ 本测试要守的原意（env 覆盖**优先于**启发式推导）**不变**。
+	t.Setenv("LLM_GATEWAY_COOKIE_DOMAIN", ".example.com")
+	req := httptest.NewRequest(http.MethodGet, "https://llm.example.com/", nil)
+	req.Host = "llm.example.com"
+	if got := cookieDomain(req); got != ".example.com" {
+		t.Fatalf("got %q want .example.com", got)
+	}
+}
+
+// ★★★ 2026-12-05（L347 轮·245 生产事故复盘）：cookie 的 Domain 必须是请求 Host
+//
+//	的**父域**，否则浏览器**直接拒收** ⇒ 降级 host-only，
+//	而不是「照签一个送不回来的会话」。
+//
+//	事故链（245 生产**实测**，非推演）：
+//	  env 的 LLM_GATEWAY_SITE_DOMAIN=itestu.cn（2026-12-05 01:32 由本任务前一轮
+//	  写入，**改前该变量根本不存在**）＋ 公网域 llmgo.kxpms.cn
+//	  ⇒ Set-Cookie: llmgw_session=…; Domain=itestu.cn
+//	  ⇒ 浏览器拒收 ⇒ /api/auth/me 恒 401
+//	  ⇒ 整页重载即成访客 ⇒ 前端把用户弹到运维台 ⇒ 运维台也无会话
+//	  ⇒ 用户看到「登录没生效」⇒ 245 上 Maestro 全量 flow 集体红在此。
+func TestCookieDomain_MismatchedDomainDegradesToHostOnly(t *testing.T) {
+	unsetCookieDomainEnv(t)
+	t.Setenv("LLM_GATEWAY_SITE_DOMAIN", "itestu.cn")
+	req := httptest.NewRequest(http.MethodGet, "https://llmgo.kxpms.cn/api/auth/token", nil)
+	req.Host = "llmgo.kxpms.cn"
+	if got := cookieDomain(req); got != "" {
+		t.Fatalf("mismatched site domain must degrade to host-only, got %q", got)
+	}
+	// ★ 改成同域 ⇒ 恢复域作用域（.kxpms.cn，与 01:32 之前 Host 推导的结果一致）。
+	t.Setenv("LLM_GATEWAY_SITE_DOMAIN", "kxpms.cn")
+	if got := cookieDomain(req); got != ".kxpms.cn" {
+		t.Fatalf("matching site domain: got %q want .kxpms.cn", got)
+	}
+}
+
+// ★ 显式 env 覆盖同样受这条不变量约束：覆盖优先，但**不能覆盖成浏览器拒收的域**。
+func TestCookieDomain_MismatchedEnvOverrideDegradesToHostOnly(t *testing.T) {
 	t.Setenv("LLM_GATEWAY_COOKIE_DOMAIN", ".example.com")
 	req := httptest.NewRequest(http.MethodGet, "https://llm.itestu.cn/", nil)
 	req.Host = "llm.itestu.cn"
-	if got := cookieDomain(req); got != ".example.com" {
-		t.Fatalf("got %q want .example.com", got)
+	if got := cookieDomain(req); got != "" {
+		t.Fatalf("mismatched explicit override must degrade to host-only, got %q", got)
 	}
 }
 
@@ -64,6 +121,10 @@ func TestCookieDomain_EmptyEnvDisablesHeuristic(t *testing.T) {
 //	★★★ ★★ ".itestu.cn" ⇒ 本测试立刻红（★ 那才是真正的越权）。
 func TestCookieDomain_ItestuHeuristicWhenEnvAbsent(t *testing.T) {
 	unsetCookieDomainEnv(t)
+	// ★ 2026-12-05（L347 轮）：同时清掉 SITE_DOMAIN —— 本测试要守的是
+	//   「**env 覆盖缺席时**由 Host 推导注册域」这条路径 ⇒ 环境里若残留
+	//   LLM_GATEWAY_SITE_DOMAIN，派生层会先命中它 ⇒ 测的就不是这条路径了。
+	unsetSiteDomainEnv(t)
 	cases := []struct {
 		host string
 		want string

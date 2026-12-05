@@ -7,6 +7,8 @@ export default {
     expert: '專家模式',
     switchToSimple: '切到簡易模式',
     switchToExpert: '切到專家模式',
+    resetToPlatform: '恢復平台預設',
+    sourceLocal: '本機選擇',
     simpleHint: '首頁是接入清單，專家面收在「進階」裡',
     expertHint: '完整導覽與全部頁面',
   },

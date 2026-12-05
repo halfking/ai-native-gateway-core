@@ -316,3 +316,62 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
 ### 8.5 本轮操作失误（如实登记）
 
 - 一条查看 `.env.local` 键名的命令脱敏正则失效，把本地回环测试库（`127.0.0.1` 上低权限账号）的 DSN 整行打进了会话输出。风险低（本机回环、测试凭据），但属操作失误；后续命令不再回显。
+
+### 8.6 收尾补记（2026-12-05 03:1x–03:4x，交接后复核）
+
+交接之后对三台环境做了只读复核，并用复核读数反过来校验 §八 的自述。结果是一条自述被证伪、一条遗留项被收掉一半。
+
+**① 订正：154 的 3236 跑的已经是加固腿，不是旧腿。**
+
+AGENTS.md L344 块 ⑤ 与 HTML 总结都写过「并行车用旧同步腿部署 3236（日志文案『远端 pgcrypto 更新 users.password_hash』）」，并据此把 3237 称作「加固腿实战」。三路证据都否定前半句：
+
+- **部署日志直证**：`/private/tmp/deploy-154-critique-1205.log`（02:40:11，3233-8b69d5ef → 3236-7cd6de16）第 176–177 行打的是加固腿文案「远端核对 admin 口令 (env ↔ users.password_hash；已一致 ⇒ 零写)」「admin 口令已与 env 一致（零写…）」。245 的 `deploy-245-critique-1205.log`（02:52，3232 → 3238）同样。
+- **树内容**：`git show 7cd6de16:scripts/ops/sync-admin-password-from-env.sh` 含加固腿（`574a3161c` 是它的祖先），旧文案计数 0。
+- **库读数**：共用库 `users.admin.updated_at = 2026-12-05 01:45:27.653755+08`，与 154 发布目录 `3233-8b69d5ef` 的 mtime（01:45:30）差 3 秒；此后 02:40（3236）、02:48（3237）、02:52（3238）、02:58（3239）四次部署都没有再动这一行。
+
+⇒ 旧腿的最后一次无条件写是 **3233**，加固腿在共用库上的首次实战是 **3236（02:40）**，不是 3237。「同日新旧两代在役对照」成立，分界在 3233 → 3236。归因边界：3233 的部署日志本机未留存，「3233 用旧腿」依据的是时间吻合＋树 `8b69d5ef` 不含加固腿，不是日志直证。
+
+**② 修正：同步腿的库连接串不再作 psql 首参（发现 1 留下的另一半）。**
+
+旧形态 `psql <连接串> …` ⇒ 连接串连同库口令在目标机 `ps` 的 argv 里；§8.2 发现 1 只收掉了管理员口令那一半，§8.4 把另一半登记成待办。现在把 URI 拆成 libpq 环境变量（`PGHOST / PGPORT / PGDATABASE / PGUSER / PGPASSWORD / PGSSLMODE…`）交给子进程，argv 只剩 `psql -X -w -v ON_ERROR_STOP=1 -At -f -`。
+
+- **语义与 URI 形态一致**：URI 里写了的分量覆盖同名 `PG*`；没写的分量不动环境（libpq 原本的优先级就是连接串 > 环境变量 > 默认值，`.pgpass` 仍可用）。
+- **环境变量名用显式映射表（29 项），不按「PG + 参数名大写」推**：规则有两个例外（`dbname→PGDATABASE`、`application_name→PGAPPNAME`）。这个坑是门先行当场抓到的——首版按规则推 ⇒ `PGDATABASE` 没设；而生产库**库名恰好等于用户名**（都是 `llm_gateway`）⇒ psql 默认连「与用户同名的库」⇒ 功能上照样连得上，只有按显式变量名比对的断言钉得住它。
+- **不猜形态**：非 URI / 端口非法 ⇒ 调用 psql 之前点名失败，不退回旧形态；没有环境变量可表达的查询参数（`fallback_application_name` 等）⇒ 打一行提示、不中断。
+- **门先行**：`tests/sync_admin_password_from_env_test.sh` 把原来那条「边界：连接串仍作首参」翻成负控，让桩 psql 记录 `PG*` 环境，真库腿改用 `docker exec -e NAME`（不带值＝从环境取）把环境转交进容器 ⇒ 真库腿连库走的就是环境变量口径。读数：对**未改的旧脚本 58 通过 / 26 失败（真库腿 RAN）** ⇒ 改后 **84 / 0（真库腿 RAN）**。
+- **变异自证 8/8 当场红**：M1 argv 退回首参（红 6）／M2 库口令不解码（红 2）／M3 去 `-w`（红 1）／M4 `+` 当空格（红 1）／M5 脱敏清单不含库口令（红 1）／M6 按规则推变量名（红 3）／M7 静默丢参数（红 1）／M8 子进程不继承环境（红 20）。第一版 M7 是语法坏掉的非法变异（红 50），换成可编译的 M7b 重做。还原后复绿 84/0。
+- **libpq 行为实测**（一次性 postgres:15 容器）：URI 里的未知参数 libpq 报 `invalid URI query parameter`；查询串里的 `+` 不当空格（⇒ 用 `unquote` 而非 `parse_qsl`）；`docker exec -e NAME` 不带值可从环境转交。
+- **真机只读验证**：把改后的脚本 scp 到 154 / 245，抽出其中**同一个** `pg_env_from_url` 跑只读查询（不执行同步主体、不写库）。两台都交出 6 个 `PG*`、`psql EXIT=0`（154＝psql 15.18、245＝psql 13.23；两台都没有残留的 `PG*` 环境变量）；临时件已删。
+- **在役边界**：新口径要等下一次 154/245 部署才在同步腿里真跑；本轮没有为了验证它再部署。
+
+**③ 三端在役复核（03:15，只读）**
+
+| 环境 | 在役 | healthz | 备注 |
+|---|---|---|---|
+| 211 | `3414-e3af69c1`（槽 a @8781，nginx upstream 8781） | 公网 200 | `users.admin.updated_at` 仍 `2026-12-04 04:37:32` ⇒ 未轮换 |
+| 154 | `3237-e3af69c1`（活跃 8782） | 200 | 公网 `/api/system/version` 同值 |
+| 245 | `3239-e3af69c1`（活跃 8782） | 200 | |
+
+**④ 三层 pool 生产核对：仍无流量可核。**
+
+共用库 `credit_ledger_with_current_month`（会话强制只读）：`entry_type='consume' AND ref_type='request'` 仍只有 11-26 的 2 行（均 `pool='granted'`），12-04 起零新增；hot 0 / 分区 2 / 视图 2。重放谓词 `(pool IS NULL OR pool NOT IN ('org_wallet','user_wallet'))` 对这 2 行命中 2、排除 0、意外取值 0——但这 2 行早于 L333 重构，**不能当作「重构后写侧打标」的证据**。211 的 761 行仍是 12-03 的夹具（NULL 255 / org_wallet 255 / user_wallet 251），同样不是生产流量。
+
+**⑤ 凭据进 argv 的剩余位置（逐处清点，本轮未改，待 owner）**
+
+| 位置 | 处数 | 说明 |
+|---|---|---|
+| `scripts/deploy-seamless-docker.sh` 的 `docker exec … -e PGPASSWORD=<值>` | 8 处 / 6 个函数 | 211 引擎：`pg_probe_container`、`pg_gateway_db_state`（2）、`pg_as_super`、`dd_verify_candidate_fn_deps`（2）、`dd_pg_super_auth`、`dd_pg_run_sql`。候选配方＝`PGPASSWORD=… docker exec -e PGPASSWORD …`（不带值），同一招已在本轮真库腿里用过；改它要更新离线桩并重做 211 真机验证 |
+| `scripts/deploy-three-tier.sh` 的 `psql "$DATABASE_URL"` | 12 处 | 12-03 的一次性迁移部署脚本，`scripts/`、`tests/`、`Makefile` 里没有调用方（仅文档提及） |
+| `scripts/ops/verify-154-full.sh`、`verify-245-full.sh`、`analyze-partition-stats.sh`、`verify-ops-data-plane.sh` 的 `psql "$DB"` | 各 1–3 处 | 运维核对脚本，不在部署路径上 |
+| `scripts/deploy-local.sh`、`deploy-local-lib.sh` 的 `docker exec … -e PGPASSWORD=<值>` | 3 ＋ 2 处 | 本机开发部署 |
+
+**⑥ 遗留项现状更新（相对 §8.4）**
+
+| 项 | 现状 |
+|---|---|
+| 轮换 211 admin 口令 | ⏳ 仍未轮换（owner）：`~/.llm-gateway-211.env` mtime 仍是 12-04 04:37:33 |
+| 清理 211 `test-tenant-*` 夹具 | ⏳ 原样未清（owner）：03:16 复核 106 / 95 / 101 / 101 / 95 / 88 / 761，与 §8.4 一致 |
+| 三层 pool 标注生产核对 | ⏳ 仍待真实计费流量（见 ④） |
+| 库连接串作 psql 首参 | ✅ 同步腿已修（见 ②）；其余位置见 ⑤ |
+| 211 引擎 `docker exec -e PGPASSWORD=` | ⏳ 清点为 8 处 / 6 个函数（见 ⑤），待 owner |
+| `balance_precheck_test.go` 无库名守卫、登记册门余 1 红 | ⏳ 未变 |

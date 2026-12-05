@@ -238,7 +238,15 @@ hop245=$(
   _ssh_retry_fallback_hop 245
 )
 assert_eq "154 has fallback hop via 252" "$hop" "root@115.29.212.252"
-assert_eq "245 has no fallback hop" "$hop245" ""
+# ★ 2026-12-05 订正（原断言「245 has no fallback hop」的前提已失效）——
+#   原断言来自 1d7d6b2cf1（HTTP/2 + SSH retry hardening），记录的是「245 可直连」。
+#   2026-12-05 实测推翻该前提：
+#     ① 从部署机直连 8.136.114.245:25022 → 连续 3 次全部
+#        「Connection closed by 8.136.114.245 port 25022」；
+#     ② 从 252 跳板直连同一端口 25022 → 成功返回 iZbp1ipiir49tmm01urycqZ。
+#   ⇒ 245 的 sshd 只放行 252 源地址 ⇒ 245 **必须**经 252 跳板，
+#     缺 hop 条目会让部署卡在 transport 层（exit 255）且无 fallback 可切。
+assert_eq "245 has fallback hop via 252" "$hop245" "root@115.29.212.252"
 
 echo "── fallback: 直连失败后切到 ProxyCommand ──"
 (

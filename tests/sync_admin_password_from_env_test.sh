@@ -9,11 +9,14 @@
 #     `ssh_run "… bash -s" <<'REMOTE'` 的远端脚本被整个丢弃 ⇒ 那道门从来没有执行过
 #     本脚本的核心逻辑。
 #   · 这条腿每次 154/245 部署都在生产机上跑，且处理的是管理员明文口令。只断言
-#     rc 的测试对下面四条契约【没牙】：
+#     rc 的测试对下面五条契约【没牙】：
 #     ① 口令不进 argv（旧形态 `psql -c "<含口令 SQL>"` ⇒ 目标机上 ps 可见）
 #     ② 失败输出脱敏（psql 报错会回显语句片段 ⇒ 带出口令）
 #     ③ 已一致 ⇒ 零写（否则每次部署都重写哈希、动 users.updated_at）
 #     ④ 无该行 / 用户名不唯一 ⇒ 可执行的失败原因，而不是甩给下游 401
+#     ⑤ 库连接串不进 argv（2026-12-05 L344 收尾）：旧形态 `psql <连接串>` ⇒ 库口令
+#        在 argv 里、目标机 ps 可见。现在拆成 libpq 环境变量（PGHOST/…/PGPASSWORD）
+#        交给子进程；桩 psql 记录 argv **与 PG* 环境**，两边都钉。
 #   · 「不写」必须是数据库端保证的：主体看到 found>1 再报错是【先写后拒】——
 #     多行早已被改成同一口令。真库腿 R4 钉的就是这一点。
 #
@@ -21,10 +24,11 @@
 # 被测脚本可用 SYNC_ADMIN_SCRIPT 覆盖（只给变异验证用）。
 #
 # 两条腿：
-#   · 桩腿（必跑）：桩 psql（记录 argv 与 stdin）+ 桩登录端点（真 HTTP）。
+#   · 桩腿（必跑）：桩 psql（记录 argv、PG* 环境与 stdin）+ 桩登录端点（真 HTTP）。
 #   · 真库腿（本机有 docker 且有 postgres:15-alpine 镜像时自动跑）：一次性容器里
 #     建最小 users 表，把主体产出的**同一条 SQL** 真打进去，钉住 found|updated
-#     语义与「零写不动 updated_at」。容器用后即删、不发布端口。
+#     语义与「零写不动 updated_at」；容器里的真 psql 经 PG* 环境变量连上库
+#     ⇒ 「环境变量口径真的连得上」不是推断。容器用后即删、不发布端口。
 #     SYNC_ADMIN_TEST_REQUIRE_REALSQL=1 ⇒ 真库腿缺件即红（「恒 SKIP 是盲区不是绿灯」）。
 #
 # 用法:
@@ -60,7 +64,10 @@ command -v python3 >/dev/null 2>&1 || { echo "门没做成：缺 python3" >&2; e
 
 # ── 夹具口令：带 $ ' " & ` ⇒ 钉住 dollar-quote「原样包住、不需要转义」──────────
 PW="p'w\$&\`\"x"
-URL="postgresql://gw:s3cr3t-db@10.0.0.9:5432/llm_gateway"
+# 夹具库口令：故意含必须 URL 编码的字符（%40 ＝ @）⇒ 钉住「进环境变量前已解码」。
+DBPW='s3cr@et-db'
+DBPW_ENC='s3cr%40et-db'
+URL="postgresql://gw:${DBPW_ENC}@10.0.0.9:5432/llm_gateway?sslmode=disable"
 PATH_ORIG="$PATH"
 
 mkdir -p "$TMP/bin" "$TMP/rec"
@@ -75,12 +82,13 @@ awk "/^python3 <<'PY'\$/{f=1; next} f && /^PY\$/ {exit} f {print}" "$SCRIPT" >"$
 if python3 -m py_compile "$TMP/body.py" 2>"$TMP/pyc.err"; then ok "主体语法可编译"; else
   bad "主体语法可编译（$(head -c 200 "$TMP/pyc.err")）"; fi
 
-# ── 2. 桩 psql：记录 argv 与 stdin，按 $REC/mode 应答 ─────────────────────────
+# ── 2. 桩 psql：记录 argv、PG* 环境与 stdin，按 $REC/mode 应答 ─────────────────
 cat >"$TMP/bin/psql" <<'EOF'
 #!/usr/bin/env bash
 d="$PSQL_RECORD_DIR"
 n=$(( $(ls "$d"/call.*.argv 2>/dev/null | wc -l | tr -d ' ') + 1 ))
 printf '%s\n' "$@" >"$d/call.$n.argv"
+env | grep '^PG[A-Z_][A-Z_]*=' | sort >"$d/call.$n.env"
 cat >"$d/call.$n.stdin"
 mode="$(cat "$d/mode" 2>/dev/null || echo 'ok:1|0')"
 case "$mode" in
@@ -140,6 +148,8 @@ run_body() { # $1=env 文件 $2=PATH 前置目录 ⇒ RC/OUT/ERR
 calls()     { ls "$TMP/rec"/call.*.argv 2>/dev/null | wc -l | tr -d ' '; }
 argv_all()  { cat "$TMP/rec"/call.*.argv 2>/dev/null; }
 stdin_all() { cat "$TMP/rec"/call.*.stdin 2>/dev/null; }
+# 第 $1 次 psql 调用收到的 PG* 环境（键=值，已排序）
+env_n()     { cat "$TMP/rec/call.$1.env" 2>/dev/null; }
 # dollar-quote 形态：$<tag>$<口令>$<tag>$（tag = pw_ + 32 位十六进制；两侧同一个 tag）
 check_dq() {
   python3 - "$1" "$2" <<'PY'
@@ -160,10 +170,21 @@ has  "S1 明说「已一致·零写」" "零写" "$OUT"
 hasnt "S1 不把零写说成「已同步」" "已同步" "$OUT"
 check "S1 恰好一次 psql（单条语句单次往返）" 1 "$(calls)"
 hasnt "S1 ★口令不进 argv" "$PW" "$(argv_all)"
-# 边界（如实登记、不是已覆盖）：库连接串仍按旧形态作 psql 首参 ⇒ 库凭据在 argv 里。
-#   这是部署脚本的系统性形态（迁移等步骤同样如此），改它要动 libpq 连接口径，
-#   不在「管理员口令卫生」这一刀里。这里显式钉住，免得被读成「已覆盖」。
-check "S1 边界：库连接串仍作 psql 首参（库凭据进 argv＝部署脚本系统性形态，登记待办）" "$URL" "$(head -n 1 "$TMP/rec/call.1.argv" 2>/dev/null)"
+# ★ 2026-12-05（L344 收尾）：原「边界：库连接串仍作 psql 首参」在这里被翻成负控。
+#   连接信息改走 libpq 环境变量 ⇒ argv 里不许再有连接串 / 库口令 / 库主机。
+#   下面 7 条里任何一条红，都说明库凭据又回到了目标机的 ps 里。
+hasnt "S1 ★库连接串不进 argv（无 postgresql://）" "postgresql://" "$(argv_all)"
+hasnt "S1 ★库口令不进 argv（已解码形态）" "$DBPW" "$(argv_all)"
+hasnt "S1 ★库口令不进 argv（URL 编码形态）" "$DBPW_ENC" "$(argv_all)"
+hasnt "S1 ★库主机不进 argv" "10.0.0.9" "$(argv_all)"
+check "S1 ★argv 首参不是连接串（首参＝-X）" "-X" "$(head -n 1 "$TMP/rec/call.1.argv" 2>/dev/null)"
+check "S1 ★连接信息经 libpq 环境变量抵达：PGHOST" "PGHOST=10.0.0.9" "$(env_n 1 | grep '^PGHOST=')"
+check "S1 连接信息经 libpq 环境变量抵达：PGPORT" "PGPORT=5432" "$(env_n 1 | grep '^PGPORT=')"
+check "S1 连接信息经 libpq 环境变量抵达：PGUSER" "PGUSER=gw" "$(env_n 1 | grep '^PGUSER=')"
+check "S1 连接信息经 libpq 环境变量抵达：PGDATABASE" "PGDATABASE=llm_gateway" "$(env_n 1 | grep '^PGDATABASE=')"
+check "S1 ★PGPASSWORD＝解码后的库口令（URL 里的 %40 已还原）" "PGPASSWORD=$DBPW" "$(env_n 1 | grep '^PGPASSWORD=')"
+check "S1 连接串查询串里的参数也经环境变量抵达：PGSSLMODE" "PGSSLMODE=disable" "$(env_n 1 | grep '^PGSSLMODE=')"
+has  "S1 -w：永不交互式要口令（部署里卡住比失败更糟）" "-w" "$(argv_all)"
 check "S1 SQL 走 stdin（-f -）而非 -c" "-f
 -" "$(tail -n 2 "$TMP/rec/call.1.argv" 2>/dev/null)"
 if check_dq "$(stdin_all)" "$PW"; then ok "S1 口令被 dollar-quote 原样包住（含 \$ ' \" & \`）"; else bad "S1 口令未被 dollar-quote 包住"; fi
@@ -204,6 +225,13 @@ nonzero "S5 psql 失败 ⇒ rc≠0" "$RC"
 has  "S5 失败原因保留（ERROR 可见）" "ERROR" "$ERR"
 hasnt "S5 ★失败输出已脱敏（口令不出现）" "$PW" "$OUT$ERR"
 
+# S5b psql 报错回显【库口令】⇒ 输出同样脱敏（库凭据与管理员口令同级）
+echo "fail:FATAL:  password authentication failed (sent: ${DBPW})" >"$TMP/rec/mode"; echo 200 >"$TMP/rec/login"
+run_body "$TMP/env" "$TMP/bin"
+nonzero "S5b psql 失败 ⇒ rc≠0" "$RC"
+has  "S5b 失败原因保留（FATAL 可见）" "FATAL" "$ERR"
+hasnt "S5b ★失败输出已脱敏（库口令不出现）" "$DBPW" "$OUT$ERR"
+
 # S6 同步后登录 401 ⇒ 失败
 echo 'ok:1|1' >"$TMP/rec/mode"; echo 401 >"$TMP/rec/login"
 run_body "$TMP/env" "$TMP/bin"
@@ -234,6 +262,93 @@ has  "S9 明说「无法解析」" "无法解析" "$ERR"
 # S10 远端 Python 3.6 兼容（245/154 实测 3.6.8）：静态守卫，拒绝 3.7+ 语法/API
 py36_bad=':=|capture_output|text=True|f"[^"]*\{[a-zA-Z_][a-zA-Z0-9_]*=\}|removeprefix|removesuffix|math\.prod|cached_property'
 if grep -qE -- "$py36_bad" "$TMP/body.py"; then bad "S10 主体含 3.7+ 语法/API（245/154 的 Python 3.6.8 跑不了）"; else ok "S10 主体不含 3.7+ 语法/API（远端 3.6.8 可跑）"; fi
+
+# S11 查询串参数：有 libpq 环境变量的映射过去；没有的打提示、不中断。
+#     `application_name=a+b`：libpq 对 URI 查询串只做百分号解码、不把 + 当空格
+#     （实测 psql 15：URI 形态下 application_name＝`a+b`）⇒ 环境变量口径必须一致。
+URL_Q="postgresql://gw:${DBPW_ENC}@10.0.0.9:5432/llm_gateway?sslmode=require&connect_timeout=7&application_name=a+b&fallback_application_name=fa"
+mk_env "$TMP/env-q" admin "$PW" "$URL_Q"
+echo 'ok:1|0' >"$TMP/rec/mode"; echo 200 >"$TMP/rec/login"
+run_body "$TMP/env-q" "$TMP/bin"
+check "S11 查询串参数可映射 ⇒ rc=0" 0 "$RC"
+check "S11 sslmode ⇒ PGSSLMODE" "PGSSLMODE=require" "$(env_n 1 | grep '^PGSSLMODE=')"
+check "S11 connect_timeout ⇒ PGCONNECT_TIMEOUT" "PGCONNECT_TIMEOUT=7" "$(env_n 1 | grep '^PGCONNECT_TIMEOUT=')"
+check "S11 ★application_name ⇒ PGAPPNAME（+ 原样保留，不当空格）" "PGAPPNAME=a+b" "$(env_n 1 | grep '^PGAPPNAME=')"
+has  "S11 查询串覆盖不了 URI 分量：PGHOST 仍是 URI 里的主机" "PGHOST=10.0.0.9" "$(env_n 1 | grep '^PGHOST=')"
+has  "S11 没有 libpq 环境变量可表达的参数 ⇒ 点名提示（不静默丢）" "fallback_application_name" "$ERR"
+hasnt "S11 ★argv 里仍没有连接串" "postgresql://" "$(argv_all)"
+
+# S12 非 URI 形态的连接串 ⇒ 明确失败、不调用 psql（不猜、不静默退化成旧形态）
+mk_env "$TMP/env-kv" admin "$PW" "host=10.0.0.9 port=5432 dbname=llm_gateway user=gw password=${DBPW}"
+echo 'ok:1|0' >"$TMP/rec/mode"; echo 200 >"$TMP/rec/login"
+run_body "$TMP/env-kv" "$TMP/bin"
+nonzero "S12 非 URI 形态连接串 ⇒ rc≠0" "$RC"
+has  "S12 失败点名「不是 URI 形态」" "URI" "$ERR"
+check "S12 此时不调用 psql" 0 "$(calls)"
+hasnt "S12 ★失败输出不含库口令" "$DBPW" "$OUT$ERR"
+
+# S13 连接串没写库口令 ⇒ 不凭空造 PGPASSWORD（保持 libpq 原优先级：环境 / ~/.pgpass）
+mk_env "$TMP/env-nopw" admin "$PW" "postgresql://gw@10.0.0.9:5432/llm_gateway"
+run_body "$TMP/env-nopw" "$TMP/bin"
+check "S13 没写库口令 ⇒ PGPASSWORD 不出现" "" "$(env_n 1 | grep '^PGPASSWORD=')"
+check "S13 其余分量照常抵达" "PGUSER=gw" "$(env_n 1 | grep '^PGUSER=')"
+
+# S14 连接串本身坏了（端口非数字）⇒ 在调用 psql 之前失败
+mk_env "$TMP/env-badport" admin "$PW" "postgresql://gw:${DBPW_ENC}@10.0.0.9:abc/llm_gateway"
+run_body "$TMP/env-badport" "$TMP/bin"
+nonzero "S14 端口非法 ⇒ rc≠0" "$RC"
+check "S14 此时不调用 psql" 0 "$(calls)"
+hasnt "S14 ★失败输出不含库口令" "$DBPW" "$OUT$ERR"
+
+# ── S15~S19（2026-12-05 12h 修订审计轮 · P0-1）：libpq 参数口径的【安全等级】不能静默降级
+#   背景（实测 psql 18.6 ⇒ 本机 PG17 服务端 ssl=off ⇒ 「require」必失败、
+#   「disable/allow/prefer」连得上 ⇒ 两者可区分）：
+#     URI ?sslmode=disable&requiressl=1  ⇒ 仍强制 TLS（"SSL was required"）
+#     ENV PGSSLMODE=disable PGREQUIRESSL=1 ⇒ 连得上、且【没走 TLS】⇒ 口令明文传输
+#   ⇒ 原样映射 requiressl→PGREQUIRESSL 会让【同一个 DSN、两种形态、传输安全性不同】。
+
+# S15 requiressl=1 ⇒ 有效 sslmode 必须是 require（不是 disable）
+URL_RQ="postgresql://gw:${DBPW_ENC}@10.0.0.9:5432/llm_gateway?sslmode=disable&requiressl=1"
+mk_env "$TMP/env-rq" admin "$PW" "$URL_RQ"
+echo 'ok:1|0' >"$TMP/rec/mode"; echo 200 >"$TMP/rec/login"
+run_body "$TMP/env-rq" "$TMP/bin"
+check "S15 requiressl=1 ⇒ rc=0" 0 "$RC"
+check "S15 ★requiressl=1 ⇒ sslmode 被抬到 require（不被 disable 压过）" "PGSSLMODE=require" "$(env_n 1 | grep '^PGSSLMODE=')"
+check "S15 ★绝不写 PGREQUIRESSL（PGSSLMODE 已设时它不生效 ⇒ 会静默退回 disable）" "" "$(env_n 1 | grep '^PGREQUIRESSL=')"
+hasnt "S15 ★argv 里仍没有连接串" "postgresql://" "$(argv_all)"
+
+# S16 ssl=true（JDBC 兼容别名）⇒ 等价 sslmode=require
+URL_SSL="postgresql://gw:${DBPW_ENC}@10.0.0.9:5432/llm_gateway?ssl=true"
+mk_env "$TMP/env-ssl" admin "$PW" "$URL_SSL"
+run_body "$TMP/env-ssl" "$TMP/bin"
+check "S16 ssl=true ⇒ rc=0" 0 "$RC"
+check "S16 ★ssl=true ⇒ PGSSLMODE=require" "PGSSLMODE=require" "$(env_n 1 | grep '^PGSSLMODE=')"
+
+# S17 ssl=true 且显式给了 sslmode ⇒ 显式值胜出（libpq URI 形态的实测规则）
+URL_SSL2="postgresql://gw:${DBPW_ENC}@10.0.0.9:5432/llm_gateway?ssl=true&sslmode=disable"
+mk_env "$TMP/env-ssl2" admin "$PW" "$URL_SSL2"
+run_body "$TMP/env-ssl2" "$TMP/bin"
+check "S17 ssl=true+sslmode=disable ⇒ rc=0" 0 "$RC"
+check "S17 ★显式 sslmode 胜出（不被 ssl=true 盖成 require）" "PGSSLMODE=disable" "$(env_n 1 | grep '^PGSSLMODE=')"
+
+# S18 带不过去、且【丢掉会让连接变弱】的参数 ⇒ 点名失败（不静默降级）
+for hardparam in require_auth ssl_min_protocol_version sslnegotiation; do
+  URL_HARD="postgresql://gw:${DBPW_ENC}@10.0.0.9:5432/llm_gateway?${hardparam}=x"
+  mk_env "$TMP/env-hard" admin "$PW" "$URL_HARD"
+  run_body "$TMP/env-hard" "$TMP/bin"
+  nonzero "S18 ${hardparam} ⇒ rc≠0（不许静默丢掉）" "$RC"
+  check "S18 ${hardparam} ⇒ 此时不调用 psql" 0 "$(calls)"
+  has "S18 ${hardparam} ⇒ 失败信息点名该参数" "$hardparam" "$ERR"
+  hasnt "S18 ${hardparam} ⇒ ★失败输出不含库口令" "$DBPW" "$OUT$ERR"
+done
+
+# S19 丢掉也不让连接变弱的参数 ⇒ 仍然只是提示、不中断（老行为不许被误伤）
+URL_BEN="postgresql://gw:${DBPW_ENC}@10.0.0.9:5432/llm_gateway?sslmode=disable&keepalives_idle=30"
+mk_env "$TMP/env-ben" admin "$PW" "$URL_BEN"
+run_body "$TMP/env-ben" "$TMP/bin"
+check "S19 无害参数 ⇒ rc=0（不中断）" 0 "$RC"
+has "S19 无害参数 ⇒ 点名提示" "keepalives_idle" "$ERR"
+check "S19 无害参数 ⇒ 仍照常连上" "PGHOST=10.0.0.9" "$(env_n 1 | grep '^PGHOST=')"
 
 # ── 真库腿：一次性 postgres 容器 ───────────────────────────────────────────────
 echo "── 真库腿 ──"
@@ -281,11 +396,17 @@ INSERT INTO users (username, password_hash)
 VALUES ('dup', crypt('dup-pass-1', gen_salt('bf', 10))), ('dup', crypt('dup-pass-2', gen_salt('bf', 10)));
 SQL
     # 主体的 psql 换成「容器内真 psql」：tee 旁路记录一份 stdin，再原样喂给真 psql。
+    # 容器里的 psql 收不到本进程的环境 ⇒ 用 `docker exec -e NAME`（不带值＝从当前
+    # 环境取值，argv 里没有值）把主体放进环境的 PG* 原样转交 ⇒ 真库腿连库走的
+    # 就是环境变量口径本身。argv 照旧旁路记录（钉「里面没有连接串」）。
     mkdir -p "$TMP/bin-real"
     cat >"$TMP/bin-real/psql" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$@" >"$TMP/rec/real.argv"
-tee "$TMP/rec/real.stdin" | docker exec -i $PG_NAME psql "\$@"
+env | grep '^PG[A-Z_][A-Z_]*=' | sort >"$TMP/rec/real.env"
+fw=()
+while IFS= read -r v; do fw+=( -e "\$v" ); done < <(env | grep -o '^PG[A-Z_][A-Z_]*' | sort -u)
+tee "$TMP/rec/real.stdin" | docker exec -i "\${fw[@]}" $PG_NAME psql "\$@"
 exit "\${PIPESTATUS[1]}"
 EOF
     chmod +x "$TMP/bin-real/psql"
@@ -299,6 +420,10 @@ EOF
     run_body "$TMP/env" "$TMP/bin-real"
     check "R1 不一致 ⇒ rc=0" 0 "$RC"
     has  "R1 明说「已同步」" "已同步" "$OUT"
+    hasnt "R1 ★真库也是经 PG* 环境变量连上的：进容器的 argv 里没有连接串" "postgresql://" "$(cat "$TMP/rec/real.argv" 2>/dev/null)"
+    check "R1 环境变量口径：PGHOST/PGPORT/PGDATABASE 三项抵达真 psql" "PGDATABASE=postgres
+PGHOST=127.0.0.1
+PGPORT=5432" "$(grep -E '^PG(HOST|PORT|DATABASE)=' "$TMP/rec/real.env" 2>/dev/null)"
     check "R1 ★新哈希能验新口令、must_change_password=false" "true | false" \
           "$(realdb_qv <<<"SELECT (password_hash = crypt(:'pw', password_hash))::text, must_change_password::text FROM users WHERE username='admin';")"
     t1="$(realdb_q <<<"SELECT to_char(updated_at,'YYYYMMDDHH24MISS.US') FROM users WHERE username='admin'")"

@@ -6,6 +6,8 @@
 #   · 已一致 ⇒ 零写（不动 users.password_hash / updated_at）；不一致 ⇒ pgcrypto 重写哈希
 #   · users 表无该行 / 用户名不唯一 ⇒ 明确失败（不把问题甩给下游的登录 401）
 #   · 写完当场验登录；口令走 stdin 不进 argv，任何待打印文本先脱敏
+#   · 库连接串不作 psql 首参（2026-12-05 L344 收尾）：拆成 libpq 环境变量交给子进程
+#     ⇒ 库口令同样不进 argv（细则见下方 REMOTE 段 pg_env_from_url 处注释）
 #
 # 调用方：scripts/deploy-seamless.sh 的 [9.1/9]（候选槽就绪后、切流前）；
 #        scripts/ops/sync-245-env-from-154.sh。
@@ -36,18 +38,23 @@ case "$TARGET" in
     ;;
 esac
 SSH_PORT="${LLM_GATEWAY_SSH_PORT:-${SSH_PORT:-25022}}"
-case "$TARGET" in
-  245) SSH_KEY_FILE="${SSH_KEY_245:-${SSH_KEY_FILE:-}}" ;;
-  154) SSH_KEY_FILE="${SSH_KEY_154:-${SSH_KEY_FILE:-}}" ;;
-esac
-[[ -n "$SSH_KEY_FILE" && -f "$SSH_KEY_FILE" ]] || { echo "ERROR: missing SSH key for $TARGET" >&2; exit 1; }
+# ★ 2026-12-05：ssh 参数统一走 deploy-lib/targets.sh 的 ssh_target_prepare ——
+#   自拼直连选项在 245 上必然失败：245 的 sshd 只放行 252 源地址
+#   （直连 25022 连续 3 次「Connection closed by 8.136.114.245 port 25022」，
+#   从 252 发起同端口直连成功）。
+#   ⇒ 2026-12-05 那次 245 部署就是在这里失败（预检 DB 未就绪）并触发
+#     **自动回滚**的：候选槽已就绪、nginx 已切流、身份仲裁已过，却被回滚打回。
+#   ⇒ 运维脚本与部署脚本必须共用同一份目标机解析口径。
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+# shellcheck source=../../deploy-lib/targets.sh
+source "$ROOT/scripts/deploy-lib/targets.sh"
+ssh_target_prepare "$TARGET" "$SSH_HOST" || { echo "ERROR: 解析 $TARGET 的 ssh 参数失败" >&2; exit 1; }
+[[ -n "$SSH_TARGET_KEY" && -f "$SSH_TARGET_KEY" ]] || { echo "ERROR: missing SSH key for $TARGET" >&2; exit 1; }
+SSH_HOST="$SSH_TARGET_HOST"
 
 ssh_run() {
-  if [[ -n "$SSH_KEY_FILE" && -f "$SSH_KEY_FILE" ]]; then
-    ssh -i "$SSH_KEY_FILE" -p "$SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$SSH_HOST" "$@"
-  else
-    sshpass -e ssh -p "$SSH_PORT" -o StrictHostKeyChecking=accept-new "$SSH_HOST" "$@"
-  fi
+  ssh "${SSH_TARGET_OPTS[@]}" "$SSH_TARGET_HOST" "$@"
 }
 
 # 预检：等待远端 DB 就绪再尝试登录。
@@ -58,40 +65,56 @@ ssh_run() {
 echo "[sync-admin] 预检 $TARGET DB 就绪 (service=$SERVICE_NAME, health=$HEALTH_URL)..."
 SVC="$SERVICE_NAME"
 HEALTH="$HEALTH_URL"
-ssh_run "
+# ★ 2026-12-05：端口不再写死 ——
+#   245/154 是蓝绿双槽（契约 8781/8782），**活跃槽会随切流翻转**：
+#   2026-12-05 那次 245 部署回滚后活跃槽在 8782，而写死的 8781 上没有进程
+#   ⇒ 预检 health=000000 ⇒ 被判成「DB 未就绪」。
+#   ⇒ 预检改为在候选端口列表里逐个探，探到哪个健康用哪个；
+#     并把探到的端口回传给后续登录步骤（否则登录会打到另一槽上）。
+# 端口候选顺序：**部署显式指定的端口排最前**（蓝绿窗口里旧槽也还活着，
+#   顺序错了就会把登录打到旧槽上）⇒ 其余候选兜底。
+HEALTH_PORTS="${LLM_GATEWAY_ADMIN_SYNC_PORT:-} ${LLM_GATEWAY_ADMIN_SYNC_PORTS:-8781 8782}"
+if ! PREFLIGHT_OUT="$(ssh_run "
   set +e
   deadline=\$(( \$(date +%s) + 60 ))
   while (( \$(date +%s) < deadline )); do
     pg_disabled=\$(journalctl -u '$SVC' --since '2 minutes ago' --no-pager -o cat 2>/dev/null | grep -c 'postgres disabled' || true)
-    health=\$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 '$HEALTH' 2>/dev/null || echo 000)
     if [[ \"\$pg_disabled\" -gt 0 ]]; then
       echo 'pg_disabled'
       journalctl -u '$SVC' --since '2 minutes ago' --no-pager 2>/dev/null | grep 'postgres disabled' | tail -3
       exit 2
     fi
-    if [[ \"\$health\" == '200' ]]; then
-      echo 'ok'
-      exit 0
-    fi
+    for port in $HEALTH_PORTS; do
+      health=\$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 \"http://127.0.0.1:\${port}/healthz\" 2>/dev/null || echo 000)
+      if [[ \"\$health\" == '200' ]]; then
+        echo \"ok:\${port}\"
+        exit 0
+      fi
+    done
     sleep 1
   done
   echo \"deadline health=\$health\"
   exit 1
-" || {
-  rc=$?
+")"; then
   echo "[sync-admin] ✗ 预检失败 (DB 未就绪 / healthz 未返回 200 / postgres disabled)" >&2
-  echo "[sync-admin] 诊断: ssh $SSH_HOST 'journalctl -u $SVC --since '5 min ago' | grep -E \"postgres disabled|schema ensured\"'" >&2
-  exit $rc
-}
+  echo "[sync-admin] 诊断: ssh $SSH_TARGET_HOST 'journalctl -u $SVC --since '5 min ago' | grep -E \"postgres disabled|schema ensured\"'" >&2
+  exit 1
+fi
+# 预检探到的活跃端口：后续登录必须打同一个端口。
+SYNC_PORT="$(printf '%s\n' "$PREFLIGHT_OUT" | grep -o '^ok:[0-9]*' | head -1 | cut -d: -f2)"
+[[ -n "$SYNC_PORT" ]] || { echo "[sync-admin] ✗ 预检未解析出可用端口（输出：$PREFLIGHT_OUT）" >&2; exit 1; }
+echo "[sync-admin] 活跃端口探测结果: $SYNC_PORT"
 
 echo "[sync-admin] 远端核对 admin 口令 (env ↔ users.password_hash；已一致 ⇒ 零写) ($TARGET)..."
-ssh_run "ENV_FILE='$ENV_FILE' TARGET='$TARGET' SYNC_PORT='${LLM_GATEWAY_ADMIN_SYNC_PORT:-8781}' bash -s" <<'REMOTE'
+# 用预检探到的活跃端口（蓝绿双槽会翻转，写死端口会打到另一槽上）。
+ssh_run "ENV_FILE='$ENV_FILE' TARGET='$TARGET' SYNC_PORT='$SYNC_PORT' bash -s" <<'REMOTE'
 set -euo pipefail
 # ★ 离线契约门：tests/sync_admin_password_from_env_test.sh（把下面这段 python 主体
 #   从本文件里抠出来、用桩 psql / 桩登录端点真跑；改动主体后必须复跑那道门）。
 # ★ 远端 Python 兼容性：245/154 实测 3.6.8 ⇒ 不用 walrus / capture_output / text=。
 python3 <<'PY'
 import json, os, re, subprocess, sys, time, urllib.error, urllib.request, uuid
+from urllib.parse import unquote, urlsplit
 
 def read_env(path):
     out = {}
@@ -111,6 +134,164 @@ db = env.get('LLM_GATEWAY_DATABASE_URL', '')
 if not user or not pw or not db:
     print('ERROR: missing ADMIN_USER/PASSWORD/DATABASE_URL in env', file=sys.stderr)
     sys.exit(1)
+
+# ── 2026-12-05（L344 收尾）：库连接串不再作 psql 首参 ──────────────────────────
+# 旧形态 `psql <连接串> …` ⇒ 连接串（含库口令）进 argv ⇒ 目标机上 ps 可见。
+# 现在把 URI 拆成 libpq 环境变量交给子进程：argv 里没有连接串。
+# 语义与 URI 形态一致——URI 里写了的分量覆盖环境里的同名 PG*；URI 里没写的分量
+#   不动环境（libpq 的优先级本来就是「连接串 > 环境变量 > 默认值」⇒ 没写口令时
+#   仍由环境或 ~/.pgpass 提供，与原来相同）。
+# 每个连接参数对应哪个环境变量，用【显式映射表】，不靠「PG + 参数名大写」的规则推：
+#   规则有两个例外——dbname→PGDATABASE、application_name→PGAPPNAME（不是 PGDBNAME /
+#   PGAPPLICATION_NAME）。★ 这个坑是门先行当场抓到的：首版按规则推 ⇒ PGDATABASE 没设；
+#   而生产库【库名恰好等于用户名】(llm_gateway) ⇒ psql 默认连「与用户同名的库」⇒
+#   功能上照样连得上，只有按显式环境变量名比对的断言能钉住它。
+# URI 查询串只做百分号解码、不把 + 当空格（libpq 同款，门 S11 钉住）。
+#
+# ★★ 2026-12-05（12h 修订审计轮 · P0-1）：**两个参数会改写【传输安全等级】、
+#   却没有等价的环境变量口径** ⇒ 原样映射会【静默降级】、且连得上 ⇒ 必须自己算。
+#   ① requiressl=1：libpq 在 URI 形态下把 sslmode 抬到 require
+#      （实测 psql 18.6：?sslmode=disable&requiressl=1 仍强制 TLS ⇒
+#       「server does not support SSL, but SSL was required」）；
+#      而 PGREQUIRESSL 在 PGSSLMODE 已设时【不生效】
+#      （实测：PGSSLMODE=disable PGREQUIRESSL=1 ⇒ 连得上、且没走 TLS）
+#      ⇒ 同一个 DSN、两种形态、传输安全性不同 ⇒ 那正是本脚本要消除的偏差。
+#      ⇒ **绝不写 PGREQUIRESSL**；改成把有效 sslmode 算出来写进 PGSSLMODE。
+#   ② ssl=true：JDBC 兼容别名 ⇒ 等价 sslmode=require，但【只在 sslmode 缺席时生效】
+#      （实测：?ssl=true ⇒ 强制 TLS；?ssl=true&sslmode=disable ⇒ disable 胜出）。
+PG_ENV_NAMES = {
+    'host': 'PGHOST', 'hostaddr': 'PGHOSTADDR', 'port': 'PGPORT',
+    'dbname': 'PGDATABASE', 'user': 'PGUSER', 'password': 'PGPASSWORD',
+    'passfile': 'PGPASSFILE', 'channel_binding': 'PGCHANNELBINDING',
+    'target_session_attrs': 'PGTARGETSESSIONATTRS',
+    'connect_timeout': 'PGCONNECT_TIMEOUT', 'client_encoding': 'PGCLIENTENCODING',
+    'options': 'PGOPTIONS', 'application_name': 'PGAPPNAME', 'sslmode': 'PGSSLMODE',
+    'sslcert': 'PGSSLCERT', 'sslkey': 'PGSSLKEY',
+    'sslrootcert': 'PGSSLROOTCERT', 'sslcrl': 'PGSSLCRL', 'sslcrldir': 'PGSSLCRLDIR',
+    'krbsrvname': 'PGKRBSRVNAME',
+    'gsslib': 'PGGSSLIB', 'gssencmode': 'PGGSSENCMODE', 'service': 'PGSERVICE',
+}
+
+# 【带不过去、但丢掉也不让连接变弱】的参数 ⇒ 只提示、不中断。
+#   判据＝丢掉它只让连接变慢/变吵，要么毫无影响、要么 psql 会【明确报错】（连不上）。
+PG_BENIGN_DROP = {
+    'fallback_application_name', 'keepalives', 'keepalives_idle',
+    'keepalives_interval', 'keepalives_count', 'tcp_user_timeout',
+    'sslpassword', 'sslcompression',
+}
+
+# 【带不过去、且丢掉会让连接【变弱但照样连得上】或【语义改变】】的参数 ⇒ 不猜、
+#   直接点名失败。
+#   require_auth / ssl_min_protocol_version / ssl_max_protocol_version /
+#   sslnegotiation / sslcertmode / requirepeer / sslsni / replication /
+#   load_balance_hosts / gssdelegation
+# ★ 为什么不「映射到环境变量就好」：这些环境变量（PGREQUIREAUTH /
+#   PGSSLMINPROTOCOLVERSION / PGSSLNEGOTIATION / …）只在 PG16~18 的 libpq 里存在
+#   ⇒ 远端 psql 旧一点时会被【静默忽略】⇒ 连接照样连得上、但安全等级被悄悄降下来
+#   ⇒ 那正是本轮要消灭的那类偏差 ⇒ 所以【不猜】：点名失败、让运维显式处理。
+PG_REFUSE_DROP = {
+    'require_auth', 'ssl_min_protocol_version', 'ssl_max_protocol_version',
+    'sslnegotiation', 'sslcertmode', 'requirepeer', 'sslsni', 'replication',
+    'load_balance_hosts', 'gssdelegation',
+}
+
+# SSL 强度（弱→强）：用于「取更强的一方」⇒ 保证环境变量口径【不强于】URI 形态。
+_SSLMODE_STRENGTH = {'disable': 0, 'allow': 1, 'prefer': 2, 'require': 3,
+                     'verify-ca': 4, 'verify-full': 5}
+_SSLMODE_TRUE = ('1', 'true', 'yes', 'on')
+
+
+def _effective_sslmode(sslmode, requiressl, ssl_flag):
+    """算出【有效 sslmode】——libpq URI 形态下 ssl/requiressl 这两个别名会改写安全等级。
+
+    ★ 两条规则都是实测出来的（psql 18.6，本机 PG17 服务端 ssl=off ⇒
+      「require」必失败、「disable/allow/prefer」连得上 ⇒ 两者可区分）：
+      ① ssl=true ⇒ sslmode=require，但**只在 sslmode 缺席时**生效；
+      ② requiressl=1 ⇒ sslmode 至少抬到 require（**连显式的 disable 也抬**）。
+    ⇒ 取【更强的一方】，绝不强于 URI 形态；verify-* 本来就强于 require ⇒ 保留。
+    """
+    if sslmode is None and (ssl_flag or '').lower() in _SSLMODE_TRUE:
+        sslmode = 'require'
+    if (requiressl or '').lower() in _SSLMODE_TRUE:
+        if sslmode is None or _SSLMODE_STRENGTH.get(sslmode, 2) < _SSLMODE_STRENGTH['require']:
+            sslmode = 'require'
+    return sslmode
+
+
+def pg_env_from_url(url, base):
+    """URI 连接串 → libpq 环境变量。返回 (环境, 带不过去的参数名)。"""
+    u = urlsplit(url)
+    if u.scheme not in ('postgres', 'postgresql'):
+        raise ValueError('连接串不是 postgres:// 或 postgresql:// 形态的 URI')
+    parts = []
+    if u.username:
+        parts.append(('user', unquote(u.username)))
+    if u.password:
+        parts.append(('password', unquote(u.password)))
+    if u.hostname:
+        parts.append(('host', u.hostname))
+    if u.port is not None:
+        parts.append(('port', str(u.port)))
+    name = unquote((u.path or '')[1:])
+    if name:
+        parts.append(('dbname', name))
+    query = {}
+    dropped = []
+    for pair in u.query.split('&'):
+        if not pair:
+            continue
+        k, _, v = pair.partition('=')
+        k = unquote(k)
+        if k in ('sslmode', 'requiressl', 'ssl'):
+            query[k] = unquote(v)
+        elif k in PG_ENV_NAMES:
+            parts.append((k, unquote(v)))
+        else:
+            dropped.append(k)
+    # sslmode / requiressl / ssl ⇒ 合成【有效 sslmode】后写进 PGSSLMODE。
+    effective = _effective_sslmode(query.get('sslmode'),
+                                    query.get('requiressl'),
+                                    query.get('ssl'))
+    if effective is not None:
+        parts.append(('sslmode', effective))
+    out = dict(base)
+    for k, v in parts:
+        out[PG_ENV_NAMES[k]] = v
+    # ★ 2026-12-05（12h 修订审计轮 · P0-1）：【丢掉会让连接变弱却照样连得上】的参数
+    #   在这里就点名失败（「提示但不中断」对这类参数不成立）⇒ 让它落进调用方的
+    #   ValueError 兜底 ⇒ 在调 psql 之前停。
+    hard = [k for k in dropped if k in PG_REFUSE_DROP]
+    if hard:
+        raise ValueError('库连接串里的参数 %s 带不过去、且【丢掉会让连接变弱或语义改变】'
+                         '（没有跨 libpq 版本都成立的环境变量口径）⇒ 拒绝继续。'
+                         '请改用等价的 sslmode/连接串形态，或升级目标机 psql。'
+                         % ', '.join(hard))
+    return out, sorted(set(dropped))
+
+
+# 待打印文本先脱敏：口令本体、库连接串本体与库口令。
+_secrets = [s for s in (pw, db) if s]
+
+
+def redact(text):
+    for s in _secrets:
+        text = text.replace(s, '<REDACTED>')
+    return re.sub(r'(postgres(?:ql)?://)[^/\s@]*@', r'\1<REDACTED>@', text)
+
+
+try:
+    pg_env, dropped = pg_env_from_url(db, os.environ)
+except ValueError as e:
+    # 只在切流前失败、不猜形态：非 URI / 端口非法等一律点名，不静默退回旧形态。
+    print('[sync-admin] ✗ 库连接串拆不成 libpq 环境变量：%s' % redact(str(e)), file=sys.stderr)
+    sys.exit(1)
+if pg_env.get('PGPASSWORD'):
+    _secrets.append(pg_env['PGPASSWORD'])
+if dropped:
+    # ★ 2026-12-05（12h 修订审计轮 · P0-1）：走到这里的都是【丢掉也不让连接变弱】的
+    #   参数（判据见 PG_BENIGN_DROP）⇒ 只提示、不中断。
+    print('[sync-admin] 提示：库连接串里的参数 %s 没有对应的 libpq 环境变量，本次未带过去'
+          '（不影响连接安全性；libpq 的 URI 形态会带上它）' % ', '.join(dropped), file=sys.stderr)
 
 # ── 2026-12-05（L337 审计轮）：与 211 引擎的 dd_sync_admin_password 对齐 ──────────
 # 旧形态的三处缺口（211 那条腿 2026-12-04 落地时已修，本脚本一直没跟上）：
@@ -153,30 +334,21 @@ sql = (
     "SELECT (SELECT count(*) FROM tgt), (SELECT count(*) FROM upd);\n"
 )
 
-# 待打印文本先脱敏：口令本体、库连接串里的凭据段。
-_secrets = [s for s in (pw,) if s]
-
-
-def redact(text):
-    for s in _secrets:
-        text = text.replace(s, '<REDACTED>')
-    return re.sub(r'(postgres(?:ql)?://)[^/\s@]*@', r'\1<REDACTED>@', text)
-
-
 # 2026-09-18: the shared 252 PG runs near its connection ceiling (~90/100 with
 # sibling products), so a single psql attempt randomly dies with
 # "too many clients" and aborted three consecutive deploys AFTER the candidate
 # had already passed every health gate. Retry connection-class failures.
 # -X：不读 psqlrc（远端 root 的 psqlrc 不得影响发布路径）；-At：无对齐、只出行，
-# 便于解析 found|updated。
-psql_cmd = ['psql', db, '-X', '-v', 'ON_ERROR_STOP=1', '-At', '-f', '-']
+# 便于解析 found|updated；-w：永不交互式要口令（部署里卡住比失败更糟）。
+# 连接信息全部在上面算出的 pg_env 里 ⇒ 这条命令行的 argv 里没有连接串、没有库口令。
+psql_cmd = ['psql', '-X', '-w', '-v', 'ON_ERROR_STOP=1', '-At', '-f', '-']
 transient = ('too many clients', 'starting server', 'terminating connection')
 # 2026-09-18 D+1 retest: saturation is persistent (90+ idle sibling
 # connections), a single success needs a ~80s window — 3×5s still failed.
 out = ''
 for attempt in range(1, 9):
     r = subprocess.run(psql_cmd, input=sql, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                       universal_newlines=True)
+                       universal_newlines=True, env=pg_env)
     if r.returncode == 0:
         out = (r.stdout or '').strip()
         break

@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>L344 轮总结 · L328 批判式审计与三端部署 · 2026-12-05</title>
+<style>
+:root{
+  --bg:#f7f5f0; --card:#ffffff; --line:#e9e3d6; --ink:#14171e; --body:#3a4256; --muted:#7c7a72;
+  --primary:#2f6f5e; --primary-soft:rgba(47,111,94,.08);
+  --warn:#c97b3f; --warn-soft:rgba(201,123,63,.10);
+  --danger:#b06367; --danger-soft:rgba(176,99,103,.10);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--body);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;font-size:14.5px;line-height:1.65;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1080px;margin:0 auto;padding:44px 24px 72px}
+h1{font-size:30px;line-height:1.25;color:var(--ink);font-weight:700;margin-bottom:8px}
+.sub{color:var(--muted);font-size:13px;margin-bottom:26px}
+.sub b{color:var(--body);font-weight:600}
+h2{font-size:21px;color:var(--ink);font-weight:700;margin:34px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+h3{font-size:15px;font-weight:600;color:var(--ink);margin:16px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin-bottom:6px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.kpi .n{font-size:26px;font-weight:700;color:var(--primary);line-height:1.1}
+.kpi .n.warn{color:var(--warn)} .kpi .n.danger{color:var(--danger)}
+.kpi .t{font-size:12px;color:var(--muted);margin-top:4px}
+table{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0 4px}
+th{background:var(--primary-soft);color:var(--ink);text-align:left;padding:8px 10px;border:1px solid var(--line);font-weight:600}
+td{padding:7px 10px;border:1px solid var(--line);vertical-align:top}
+tr:nth-child(even) td{background:#faf8f3}
+.pill{display:inline-block;padding:1px 9px;border-radius:99px;font-size:11.5px;font-weight:600;white-space:nowrap}
+.pill.ok{background:var(--primary-soft);color:var(--primary)}
+.pill.warn{background:var(--warn-soft);color:var(--warn)}
+.pill.bad{background:var(--danger-soft);color:var(--danger)}
+code{background:#f0ede4;border-radius:4px;padding:1px 5px;font-size:12.5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.muted{color:var(--muted)} .note{font-size:12.5px;color:var(--muted);margin-top:8px}
+.bar-l{fill:var(--primary)} .bar-w{fill:var(--warn)} .bar-r{fill:var(--danger)}
+.axis{font-size:11px;fill:var(--muted)}
+footer{margin-top:36px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:14px}
+@media (max-width:640px){ .grid{grid-template-columns:1fr 1fr} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>L344 轮 · L328（211 admin 密码同步腿）批判式审计与三端部署</h1>
+<div class="sub">2026-12-05 ｜ 台账 <b>L344／第 215 轮</b>（让号三次）｜ 远端尖端 <b>e3af69c19</b>（ls-remote 对拍一致）｜ 零 schema 变更 · 零生产数据写</div>
+
+<h2>一、结论速览</h2>
+<div class="grid">
+  <div class="kpi"><div class="n">5</div><div class="t">发现并修正的问题（L328 方案层 / 覆盖层 / 根因 / 文档漂移 / 未钉不变量）</div></div>
+  <div class="kpi"><div class="n">52<span style="font-size:15px;color:var(--muted)">/0</span></div><div class="t">新离线门断言（154/245 同步腿主体真跑，真库腿 RAN）</div></div>
+  <div class="kpi"><div class="n">7<span style="font-size:15px;color:var(--muted)">/7</span></div><div class="t">变异自证（同步腿 4/4 ＋ 重放排除集 3/3，全部当场红）</div></div>
+  <div class="kpi"><div class="n">3</div><div class="t">部署环境（211 蓝绿 → 154 无感 → 245 无感）</div></div>
+</div>
+
+<h2>二、五处发现与修正</h2>
+<table>
+<tr><th style="width:130px">编号 / 定性</th><th>发现</th><th>修正与证据</th></tr>
+<tr><td><span class="pill bad">P1 安全</span> 发现 1</td>
+<td>154/245 同步腿 <code>psql -c "含明文口令 SQL"</code> ⇒ 口令进 argv（目标机 <code>ps</code> 可见）；报错原样回显；每次部署无条件 UPDATE 哈希（生产实证：共用库 admin 行 updated_at 被逐次部署刷新）</td>
+<td>重写为单条 CTE（<code>found|updated</code>）单次往返；SQL 走 stdin；输出一律脱敏；「不写」由数据库端保证（<code>NOT tgt.same</code> ＋ <code>n.c = 1</code>，防「先写后拒」）；无该行 / 用户名不唯一 ⇒ 点名失败。兼容远端 Python 3.6.8</td></tr>
+<tr><td><span class="pill bad">覆盖空洞</span> 发现 2</td>
+<td>该腿远端主体零测试覆盖：状态机门假 ssh 不转发 stdin ⇒ <code>bash -s</code> 远端脚本被整个丢弃</td>
+<td>新增 <code>tests/sync_admin_password_from_env_test.sh</code>：桩腿（记录 argv/stdin 的桩 psql ＋ 真 HTTP 登录桩）＋ 真库腿（一次性 postgres:15 容器真打同一条 SQL）。52/0；变异 4/4 当场红</td></tr>
+<tr><td><span class="pill warn">声明≠门</span> 发现 3</td>
+<td>L328 自己新增的门 <code>deploy_211_admin_password_sync_test.sh</code> 无任何调用方 ⇒ 「门没有调用方＝声明不是门」，登记册门 main 上常红</td>
+<td>两条同步腿门接进 <code>make guards-gate-scripts</code> ⇒ 登记册 263/3 → <b>265/1</b>（余 1 条属他车道，登记不代改）</td></tr>
+<tr><td><span class="pill bad">根因</span> 发现 4</td>
+<td><code>TestDeductThreeTier</code> 只认 <code>TEST_DATABASE_URL</code>、只建不删、无库名守卫 ⇒ 211 夹具残留（761 ledger 行）与「要不要在生产库跑它」是同一缺口的两面</td>
+<td><code>setupTestThreeTierDB</code> 补 <code>_test</code> 库名守卫（Fatal，同包先例同款）；真库双向实证：库名 <code>probe</code> ⇒ 写入前被拒，<code>probe_test</code> ⇒ 放行</td></tr>
+<tr><td><span class="pill warn">漂移＋不变量</span> 发现 5</td>
+<td>审计档 §二 行锚越界（上游重写 703→411 行；此前被行锚门「陈旧行先报」遮住）；顺藤核实：L328 的 <code>AND pool IS NULL</code> 被上游泛化为排除法谓词（读写配套改）⇒「租户池标签不得落入排除集」这条不变量无测试钉住</td>
+<td>行锚重钉 <code>deduct_credits.go:106#lookupChargedRequest</code>（历史 SQL 保留标注）；新增 go/ast 源码级不变量门 <code>TestIdempotencyReplayPoolExclusionMatchesRequestConsumeWrites</code>（解析排除集 / 全部 CreditPool 常量 / 每个写入实参后比对，不重抄字面量）；变异 3/3 当场红</td></tr>
+</table>
+
+<h2>三、门读数（只认退出码与通过数）</h2>
+<div class="card">
+<svg viewBox="0 0 860 210" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="门读数条形图">
+  <text x="0" y="14" class="axis">门</text>
+  <text x="700" y="14" class="axis">通过 / 失败</text>
+  <!-- bars: name(x=0..250) bar(x=250 len∝passed) label -->
+  <g font-size="12">
+    <text x="0" y="40">154/245 同步腿门（新）</text><rect class="bar-l" x="250" y="28" width="420" height="16" rx="3"/><text x="678" y="41" class="axis">52/0</text>
+    <text x="0" y="68">211 同步腿门（接线）</text><rect class="bar-l" x="250" y="56" width="280" height="16" rx="3"/><text x="538" y="69" class="axis">34/0</text>
+    <text x="0" y="96">211 契约门</text><rect class="bar-l" x="250" y="84" width="345" height="16" rx="3"/><text x="603" y="97" class="axis">139/0</text>
+    <text x="0" y="124">211 拆除顺序门</text><rect class="bar-l" x="250" y="112" width="333" height="16" rx="3"/><text x="591" y="125" class="axis">133/0</text>
+    <text x="0" y="152">登记册门</text><rect class="bar-l" x="250" y="140" width="330" height="16" rx="3"/><rect class="bar-r" x="580" y="140" width="8" height="16" rx="3"/><text x="596" y="153" class="axis">265/1（余1=他车道脚本）</text>
+    <text x="0" y="180">状态机门（改动后复跑）</text><rect class="bar-l" x="250" y="168" width="112" height="16" rx="3"/><text x="370" y="181" class="axis">14/0</text>
+  </g>
+</svg>
+<p class="note">其余：<code>go build ./...</code> EXIT=0 ｜ <code>go vet ./maas/ ./scripts/deploygate/</code> EXIT=0 ｜ <code>go test ./maas/</code> ok（含新不变量门）｜ ursmcheck 台账/归档/棘轮/快照门族 ok 29.3s（终态树）｜ gofmt 改动文件净。变异自证 7/7 当场红后还原复绿。</p>
+</div>
+
+<h2>四、台账与协作（多车道）</h2>
+<div class="grid">
+  <div class="kpi"><div class="n warn">3</div><div class="t">让号次数（L341→上游占；L342/第213轮→frontend 17挂轮先登；L343→huangxt 声明笔公开宣称）终取 L344／第 215 轮（四查全 0）</div></div>
+  <div class="kpi"><div class="n">3×</div><div class="t">推前 fetch 竞速合流（da0c153be → 8b69d5ef4 → c766eea67 → 0913f71af → 8550b1112），零冲突；FF-only 推送 ＋ ls-remote 对拍×3</div></div>
+  <div class="kpi"><div class="n">L304</div><div class="t">归档主档最旧可动段头块（15 行 / 26,714B → 归档档 §24100）；主档回落 505,902B（余量 18,386B）；原对象 L301 让给先声明车道（工具护栏指认撞车）</div></div>
+</div>
+
+<h2>四b、三端部署实录（2026-12-05 02:5x–03:1x）</h2>
+<div class="card">
+<table>
+<tr><th style="width:120px">环境</th><th>版本落点</th><th>同步腿实战读数</th><th style="width:150px">在役验证</th></tr>
+<tr><td><b>211</b>（蓝绿）</td><td>槽 a 接管 @8781、nginx 切 8781、<code>e3af69c1</code> / seq <b>3414</b></td><td>「admin 密码已与部署凭据一致（零写，未动 users.updated_at）」；<b>零写在役实证</b>：部署后 <code>users.admin.updated_at</code> 仍＝12-04 04:37:32（部署前基线）</td><td>公网版本身份 OK、登录冒烟 6 连无 429、healthz 200</td></tr>
+<tr><td><b>154</b>（无感）</td><td>current → <code>3237-e3af69c1</code></td><td><b>加固腿实战</b>：「远端核对 admin 口令 (env ↔ users.password_hash；已一致 ⇒ 零写)」→ 零写 → 登录验证 HTTP 200（<b>订正</b>：原稿写「先行的并行车 3236 用的是旧腿」——实测证伪。3236（02:40）跑的已经是加固腿，部署日志直证；旧腿最后一次无条件写是 01:45 的 3233。新旧两代的分界在 3233 → 3236，见审计档 §8.6 ①）</td><td>公网 healthz 200、凭据解密冒烟过、/api/system/version git_sha=e3af69c1</td></tr>
+<tr><td><b>245</b>（无感）</td><td>current → <code>3239-e3af69c1</code>、活跃 8782</td><td>加固腿零写 ＋ 登录 200</td><td>凭据解密冒烟零失败、loopback healthz 200</td></tr>
+</table>
+<p class="note">部署纪律：211/154/245 各自在发起前检查机器级部署锁与并行车在途部署——211 等并行车三轮部署完全退出、154 与 245 各让行一次给并行 relay；全部 FF 语义、零手工改库、部署引擎自带回滚槽保留（211 旧槽 b 保留供 --rollback）。</p>
+</div>
+<h2>五、遗留风险与 owner 项（不代裁）</h2>
+<table>
+<tr><th style="width:170px">项</th><th>现状 / 建议</th><th style="width:90px">定性</th></tr>
+<tr><td>211 admin 口令未轮换</td><td>口令中段曾在会话输出泄露过一次（L327 轮），距审计时点约 20h 未轮换；改 <code>~/.llm-gateway-211.env</code> 后跑一次部署即由加固后的同步腿自动落地（零写逻辑只在一致时跳过）</td><td><span class="pill bad">owner</span></td></tr>
+<tr><td>211 <code>test-tenant-*</code> 夹具未清</td><td>106 租户 / 95 组织 / 101 用户 / 95 组织钱包 / 101 租户钱包 / 88 用户钱包 / 761 ledger 行（只读盘点，未清理）</td><td><span class="pill warn">owner</span></td></tr>
+<tr><td>maas 三层 pool 生产核对</td><td>重构后写侧打标（subscription_quota/granted/purchased）＋读侧排除法由新源码门钉住；但共用库零计费流量 ⇒ 生产数据级核对仍待真实流量</td><td><span class="pill warn">待流量</span></td></tr>
+<tr><td>库连接串作 psql 首参（凭据进 argv）</td><td><b>收尾已修（同步腿）</b>：URI 拆成 libpq 环境变量交给子进程，argv 只剩 <code>psql -X -w -v ON_ERROR_STOP=1 -At -f -</code>；门先行（旧脚本 58/26 红 → 改后 84/0，真库腿 RAN）、变异 8/8 红、154/245 真机只读验证过。<b>在役边界</b>：要等下一次 154/245 部署才在同步腿里真跑。其余位置见下一行与审计档 §8.6 ⑤</td><td><span class="pill ok">已修·待在役</span></td></tr>
+<tr><td>211 引擎 <code>docker exec -e PGPASSWORD=&lt;值&gt;</code></td><td>收尾逐处清点：<code>deploy-seamless-docker.sh</code> 里 <b>8 处 / 6 个函数</b>（原稿写「两处」偏少）。候选配方＝<code>PGPASSWORD=… docker exec -e PGPASSWORD …</code>（不带值，从环境取）；改它要更新离线桩并重做 211 真机验证 ⇒ 待 owner</td><td><span class="pill warn">登记</span></td></tr>
+<tr><td><code>balance_precheck_test.go</code> 无库名守卫</td><td>有自清理；同包先例已立（本轮 deduct_three_tier），是否补齐待裁</td><td><span class="pill warn">待裁</span></td></tr>
+<tr><td>登记册门余 1 红</td><td><code>scripts/tools/migration_sha_ledger_gen.py</code> 无调用方（他车道在途脚本），登记不代改</td><td><span class="pill warn">他车道</span></td></tr>
+</table>
+
+<h2>六、改动文件清单（本轮推达 main 的 8 笔）</h2>
+<table>
+<tr><th>提交</th><th>内容</th><th style="width:200px">关键文件</th></tr>
+<tr><td><code>f4d316a90</code>（变基后）</td><td>154/245 同步腿加固 ＋ 两道门接线</td><td><code>scripts/ops/sync-admin-password-from-env.sh</code>、<code>Makefile</code>、<code>maas/deduct_three_tier_test.go</code></td></tr>
+<tr><td><code>574a3161c</code></td><td>L344 台账块 ＋ 发现 5 ＋ 不变量门 ＋ 审计档 §八 ＋ 台账/基线机械修</td><td><code>maas/idem_pool_scope_test.go</code>、<code>tests/sync_admin_password_from_env_test.sh</code>、<code>docs/three-tier-wallet-deploy-audit-2026-12-04.md</code>、<code>AGENTS.md</code>、<code>scripts/ursmcheck/docs_snapshot_ledger.tsv</code>、<code>scripts/tools/docs_snapshot_line_baseline.tsv</code></td></tr>
+<tr><td><code>b5af3f3a8</code></td><td>审计档轮号自引用订正（L342→L344，避让后防歧义）</td><td>审计档 md</td></tr>
+<tr><td><code>4345845bf</code></td><td>L304 归档笔 ＋ 行锚连锁重钉（上游合流后）</td><td><code>AGENTS.md</code>、<code>AGENTS-archive-20261031.md</code>、<code>archive_blocks_manifest.tsv</code></td></tr>
+<tr><td><code>e3af69c19</code></td><td>gofmt 豁免表删陈旧行（门自判）</td><td><code>gofmt_exemptions.tsv</code></td></tr>
+</table>
+<p class="note">另有 2 笔声明/重钉小笔（<code>b39a91e3a</code> L304 归档声明先于归档推送、<code>cb98377df</code> 台账行 sha 重钉）。</p>
+
+<h2>七、收尾补记（2026-12-05 03:1x–03:4x，交接后复核）</h2>
+<div class="card">
+<table>
+<tr><th style="width:170px">项</th><th>实测读数</th></tr>
+<tr><td><b>订正</b>：3236 的新旧腿归因</td><td>原稿「并行车用旧腿部署 3236」被三路证据否定：部署日志 <code>deploy-154-critique-1205.log</code> 第 176–177 行是加固腿文案；树 <code>7cd6de16</code> 含加固腿；共用库 <code>users.admin.updated_at = 01:45:27</code>＝3233 发布目录 mtime（01:45:30）前 3 秒，此后 3236/3237/3238/3239 四次部署都没再动它。</td></tr>
+<tr><td><b>修正</b>：同步腿库连接串不进 argv</td><td>URI → libpq 环境变量（显式映射表 29 项）。门先行当场抓到实现 bug：按「PG+参数名」推会漏 <code>PGDATABASE</code>（例外：dbname→PGDATABASE、application_name→PGAPPNAME），而生产库库名恰好等于用户名 ⇒ 功能上照样连得上，只有显式变量名断言钉得住。读数：旧脚本 58/26 红 → 改后 84/0（真库腿 RAN）；变异 8/8 红；154/245 用脚本里同一个函数只读连接各 EXIT=0。</td></tr>
+<tr><td><b>复核</b>：三端在役（03:15 只读）</td><td>211＝<code>3414-e3af69c1</code>、154＝<code>3237-e3af69c1</code>、245＝<code>3239-e3af69c1</code>，healthz 全 200。211 admin 行 <code>updated_at</code> 仍 12-04 04:37:32（未轮换）；夹具残留 106 / 95 / 101 / 101 / 95 / 88 / 761 原样未清。</td></tr>
+<tr><td><b>仍待流量</b>：三层 pool 生产核对</td><td>共用库 consume/request 行仍只有 11-26 的 2 行（均 <code>granted</code>），12-04 起零新增 ⇒ 重构后的写侧打标仍无生产数据可核。</td></tr>
+</table>
+</div>
+
+<footer>L344 轮审计与部署总结 · 由 L328 轮批判式审计任务生成 · 证据链见 AGENTS.md L344 块与 docs/three-tier-wallet-deploy-audit-2026-12-04.md §八 · 本页零外部依赖（无 CDN/字体外链）</footer>
+</div>
+</body>
+</html>

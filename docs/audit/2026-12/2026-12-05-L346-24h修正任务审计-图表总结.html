@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>L346 · 24小时修正任务审计与完善 — 图表总结（2026-12-05）</title>
+<style>
+  :root{
+    --bg:#0e1117; --panel:#161b26; --panel2:#1c2330; --line:#2a3342;
+    --fg:#e6edf3; --dim:#9aa7b8; --accent:#4c9aff; --ok:#3fb950; --warn:#d29922;
+    --bad:#f85149; --new:#a371f7; --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:28px 22px 80px}
+  h1{font-size:26px;margin:0 0 6px;letter-spacing:.2px}
+  h2{font-size:19px;margin:40px 0 14px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+  h3{font-size:15px;margin:22px 0 10px;color:var(--accent)}
+  .sub{color:var(--dim);font-size:13px;margin-bottom:6px}
+  .meta{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px}
+  .pill{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:3px 12px;font-size:12px;color:var(--dim);font-family:var(--mono)}
+  .pill.ok{border-color:#1f6f34;color:var(--ok)} .pill.bad{border-color:#7d2b28;color:var(--bad)}
+  .pill.warn{border-color:#7a5b12;color:var(--warn)}
+  .grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));margin:16px 0}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .card .k{font-size:12px;color:var(--dim);letter-spacing:.3px}
+  .card .v{font-size:26px;font-weight:650;margin:4px 0 2px;font-family:var(--mono)}
+  .card .d{font-size:12px;color:var(--dim)}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13.5px}
+  th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+  th{background:var(--panel2);font-weight:600;font-size:12.5px;color:var(--dim);letter-spacing:.3px}
+  code{font-family:var(--mono);font-size:12.5px;background:#0b0f16;border:1px solid var(--line);border-radius:4px;padding:1px 5px}
+  pre{background:#0b0f16;border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;font-family:var(--mono);font-size:12.5px;color:#c9d3e0}
+  .ok{color:var(--ok)} .bad{color:var(--bad)} .warn{color:var(--warn)} .new{color:var(--new)}
+  .note{background:rgba(76,154,255,.07);border-left:3px solid var(--accent);padding:10px 14px;border-radius:0 6px 6px 0;margin:14px 0;font-size:13.5px}
+  .risk{background:rgba(248,81,73,.06);border-left:3px solid var(--bad);padding:10px 14px;border-radius:0 6px 6px 0;margin:14px 0;font-size:13.5px}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--dim);margin:6px 0 2px}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+  svg text{font-family:var(--mono);fill:var(--dim)}
+  .bar{height:14px;border-radius:3px;background:#232c3a;overflow:hidden;min-width:80px}
+  .bar>span{display:block;height:100%}
+  ul{margin:8px 0 8px 18px;padding:0} li{margin:4px 0}
+  .small{font-size:12.5px;color:var(--dim)}
+  footer{margin-top:50px;padding-top:16px;border-top:1px solid var(--line);color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>L346 · 24 小时修正任务审计与完善</h1>
+<div class="sub">第 217 轮 · 2026-12-05 05:00–07:0x · 车道 <code>llm-gateway-go-3</code> · 零 schema 变更／零生产写／本轮未部署</div>
+<div class="meta">
+  <span class="pill">基线 codeup/main 18764b4b7a</span>
+  <span class="pill">终态 a8177ea26d（双链一致）</span>
+  <span class="pill">18 文件 +538 −116</span>
+  <span class="pill ok">6 笔提交 · 全 fast-forward</span>
+  <span class="pill ok">A/B 实证 3 处</span>
+  <span class="pill warn">5 条既有红已代改</span>
+</div>
+
+<div class="grid">
+  <div class="card"><div class="k">分支治理</div><div class="v">18<span style="font-size:14px;color:var(--dim)"> 删</span></div><div class="d">本地分支（逐条 git cherry 取证）</div></div>
+  <div class="card"><div class="k">worktree 释放</div><div class="v">2</div><div class="d">引擎未跑 + 工作树干净 + 已并入 main</div></div>
+  <div class="card"><div class="k">远端分支删除</div><div class="v">1</div><div class="d">codeup codex/s5-async-credit-postings</div></div>
+  <div class="card"><div class="k">真缺陷修复</div><div class="v">3</div><div class="d">守卫门空转／回放取最旧／标签查询必失败</div></div>
+  <div class="card"><div class="k">新增门（自带负控）</div><div class="v">3</div><div class="d">admin／sessionmeta／bg</div></div>
+  <div class="card"><div class="k">门族既有红代改</div><div class="v">5</div><div class="d">docs 快照 3 ＋ pipefail 2</div></div>
+</div>
+
+<h2>① 结论 / 根因</h2>
+
+<div class="note">
+<b>本轮的核心结论不是「改了很多」，而是三处此前<b>看起来是好的、实际已经坏了</b>的地方被重新咬合。</b>
+它们都属于「上游的一次正确改动，把下游的门或路径悄悄废掉了」这一类——门还绿，功能却已经不工作。
+</div>
+
+<table>
+<thead><tr><th style="width:22%">缺陷</th><th style="width:34%">根因</th><th>实测证据</th><th style="width:12%">状态</th></tr></thead>
+<tbody>
+<tr>
+  <td><b>① 两道守卫门静默空转</b><br><code>db/…</code></td>
+  <td>db.go 的拆分把 <code>ensureWorkTypeSchema</code> 迁到 <code>routing_migrations.go</code>，而门仍只读 <code>db.go</code> ⇒ 门扫描的函数体里<b>根本没有那个函数</b></td>
+  <td><b>A/B 实证</b>：同一份 v1 注入，旧形态门 <span class="ok">PASS（假绿）</span>／新形态门 <span class="bad">FAIL（咬合）</span></td>
+  <td><span class="ok">已修</span></td>
+</tr>
+<tr>
+  <td><b>② 实时流回放取「最旧 N 条」</b><br><code>admin/…</code></td>
+  <td><code>ORDER BY rl.ts ASC … LIMIT $1</code> ⇒ LIMIT 作用在升序上 ⇒ 取到 2h 窗里<b>最旧</b>的 N 条</td>
+  <td>Redis 降级到 DB 兜底时，首帧显示两小时前的旧请求，<b>当前请求被丢弃</b>（恰在运维最需要画面时）</td>
+  <td><span class="ok">已修</span></td>
+</tr>
+<tr>
+  <td><b>③ 会话标签查询每次都失败</b><br><code>domains/analysis/sessionmeta</code></td>
+  <td><code>json_agg()</code> 返回 <b>json</b>，兜底字面量写成 <code>'[]'::jsonb</code> ⇒ PG 不隐式做 jsonb→json 赋值转换</td>
+  <td><b>211 真库对拍</b>：改前 <span class="bad">ERROR</span>／改后 <span class="ok">正常返回 []</span>；PG 日志里每几秒一条</td>
+  <td><span class="ok">已修</span></td>
+</tr>
+</tbody>
+</table>
+
+<h3>211 生产实测取证的量级（3 小时窗口）</h3>
+<div class="legend">
+  <span><i style="background:var(--bad)"></i>ERROR 33</span>
+  <span><i style="background:var(--warn)"></i>WARN 6,322</span>
+  <span><i style="background:var(--dim)"></i>INFO 41,237</span>
+  <span>共 48,714 行</span>
+</div>
+<svg viewBox="0 0 1080 210" width="100%" height="210" role="img" aria-label="日志级别分布与探测失败成因分布">
+  <text x="0" y="16" font-size="12">日志级别分布（48,714 行）</text>
+  <rect x="0" y="26" width="830" height="22" fill="#1f6f34" rx="3"><title>INFO 41,237 (84.7%)</title></rect>
+  <rect x="830" y="26" width="126" height="22" fill="#9e6a03" rx="3"><title>WARN 6,322 (13.0%)</title></rect>
+  <rect x="956" y="26" width="8" height="22" fill="#8b1d1d" rx="3"><title>ERROR 33 (0.07%)</title></rect>
+  <text x="0" y="66" font-size="11">INFO 41,237</text>
+  <text x="830" y="66" font-size="11" fill="#d29922">WARN 6,322</text>
+  <text x="960" y="66" font-size="11" fill="#f85149">ERROR 33</text>
+
+  <text x="0" y="106" font-size="12">node probe failed 1,099 次的 err_code 构成</text>
+  <rect x="0" y="116" width="840" height="22" fill="#7d2b28" rx="3"><title>http_429 902 (82%)</title></rect>
+  <rect x="840" y="116" width="92" height="22" fill="#7a5b12" rx="3"><title>http_503 98</title></rect>
+  <rect x="932" y="116" width="48" height="22" fill="#6b5518" rx="3"><title>http_502 51</title></rect>
+  <rect x="980" y="116" width="37" height="22" fill="#5c4a1c" rx="3"><title>http_410 39</title></rect>
+  <rect x="1017" y="116" width="26" height="22" fill="#4d401c" rx="3"><title>其余 56</title></rect>
+  <text x="0" y="156" font-size="11">http_429 902（82%）</text>
+  <text x="840" y="156" font-size="11">503 98</text>
+  <text x="932" y="156" font-size="11">502 51</text>
+  <text x="980" y="156" font-size="11">410 39</text>
+  <text x="1017" y="156" font-size="11">其余 56</text>
+
+  <text x="0" y="190" font-size="11" fill="#d29922">⇒ 探测自身把上游打限流：902/1,099 ＝ 82% 是 429 ⇒ 这不是节点坏了，是探测流量触发了限流</text>
+</svg>
+
+<h2>② 改动文件与关键行为</h2>
+<table>
+<thead><tr><th style="width:34%">文件</th><th style="width:9%">+/-</th><th>关键行为</th></tr></thead>
+<tbody>
+<tr><td><code>db/test_helpers.go</code> → <code>db/test_helpers_test.go</code></td><td>−68/+123</td><td>纯改名：三个 helper 全都只被 <code>_test.go</code> 调用 ⇒ <b>testing 包不再编进生产 db 包</b>；新增 <code>dbProductionSourceFiles()</code>（目录枚举 27 个生产 .go）与 <code>v1WriteRefsInAnyDBSource()</code>（跨源 AST 扫描）</td></tr>
+<tr><td><code>db/work_type_request_logs_guard_test.go</code></td><td>±22</td><td>扫描口径改目录枚举；函数体扫描改跨全部生产源文件</td></tr>
+<tr><td><code>db/r1039_request_logs_provider_id_column_test.go</code></td><td>±23</td><td>v1 族缺席判据的范围从「仅 db.go」扩到「全部 db 生产源文件」</td></tr>
+<tr><td><code>admin/live_stream_sse.go</code></td><td>+21</td><td>回放查询改 <code>ORDER BY rl.ts DESC, rl.request_id DESC</code> ＋ Go 侧反转回升序</td></tr>
+<tr><td><code>admin/live_stream_replay_order_test.go</code><span class="new">（新）</span></td><td>+125</td><td>次序门 4 条判据 ＋ 负控（ASC 合成体必须判红）</td></tr>
+<tr><td><code>domains/analysis/sessionmeta/store.go</code></td><td>±12</td><td>兜底字面量 <code>'[]'::jsonb</code> → <code>'[]'::json</code></td></tr>
+<tr><td><code>domains/analysis/sessionmeta/json_type_gate_test.go</code><span class="new">（新）</span></td><td>+107</td><td>json 类型自洽门 ＋ 负控</td></tr>
+<tr><td><code>bg/node_probe.go</code></td><td>+9</td><td>可恢复清单补 <code>queue_submit_failed</code>（系统侧失败 ⇒ 100% 可恢复）</td></tr>
+<tr><td><code>bg/clamp_recoverable_probe_schedules_gate_test.go</code><span class="new">（新）</span></td><td>+43</td><td>清单门 ＋ 404/410 永久停泊的<b>反向对照</b></td></tr>
+<tr><td><code>domains/streaming/gate_writer_test.go</code></td><td>+30</td><td>跨秒 flake：改「除 created 外必须逐字相同」＋ 钉 created 窗口与同流一致性</td></tr>
+<tr><td><code>sql/migrations/startup/migration_632_test.go</code></td><td>+6</td><td>源视图补 <code>FROM public._request_logs</code> 缺席判据（底表级，v1 包装视图之外）</td></tr>
+<tr><td><code>scripts/ursmcheck/docs_snapshot_ledger.tsv</code></td><td>±7</td><td>按生成器权威值：2 行 sha 重钉 ＋ 3 份补登</td></tr>
+<tr><td><code>scripts/ursmcheck/pipefail_race_ledger.tsv</code></td><td>±2</td><td>补平台标注 ＋ 规范判据句「判据量 = **写端总量**」</td></tr>
+<tr><td><code>AGENTS.md</code> / 归档档 / manifest / 声明册</td><td>±56</td><td>L346 台账块 ＋ L318 归档（声明先行）</td></tr>
+</tbody>
+</table>
+
+<h2>③ 测试命令与结果</h2>
+<pre><code>go build ./...                                                        EXIT=0
+go vet ./db/ ./domains/streaming/                                     EXIT=0
+go vet ./admin/                                                       EXIT=0
+gofmt -l &lt;全部改动文件&gt;                                               （空＝干净）
+
+go test ./db/ -run 'TestEnsureWorkTypeSchema|TestR1039NoV1DDL' -count=1      ok 0.051s
+go test ./domains/streaming/ -run TestGateWriter -count=1                   ok 0.062s
+go test ./admin/ -run TestLiveStreamReplay -count=1 -v                      ok 0.057s（2 条含负控）
+go test ./domains/analysis/sessionmeta/ -run TestSessionTags -count=1 -v     ok 0.011s（2 条含负控）
+go test ./bg/ -run TestClampRecoverableProbeSchedules -count=1 -v           ok 0.050s（2 条含反向对照）
+go test ./scripts/ursmcheck/ -run TestAgentsMd -count=1                     ok 7.523s
+go test ./scripts/ursmcheck/ -run TestPipefailRace -count=1                 ok 7.300s
+go test ./scripts/ursmcheck/ -run 'TestAgentsMdArchive|TestAgentsMdSizeRatchet|TestAgentsMdLineRefs' ok 5.817s</code></pre>
+
+<h3>负控清单（每道新门都自带）</h3>
+<table>
+<thead><tr><th style="width:30%">门</th><th>负控臂</th><th style="width:18%">读数</th></tr></thead>
+<tbody>
+<tr><td>回放次序门</td><td>把门退回 <code>ORDER BY rl.ts ASC</code> 形态 ＋ 注入 v1 引用 ⇒ 旧门 <span class="ok">PASS（假绿）</span>／新门 <span class="bad">FAIL（咬合）</span></td><td>当场识破</td></tr>
+<tr><td>json 类型门</td><td>合成体写回 <code>'[]'::jsonb</code> ⇒ 必须判红并给出理由</td><td>当场识破</td></tr>
+<tr><td>可恢复清单门</td><td>反向对照：404／410／model_not_served 仍须被排除在清单外</td><td>当场识破</td></tr>
+<tr><td>会话标签（真库）</td><td>211 真库同一条 SQL：<code>::jsonb</code> ⇒ <span class="bad">ERROR</span>；<code>::json</code> ⇒ <span class="ok">[]</span></td><td>真库对拍</td></tr>
+</tbody>
+</table>
+
+<h2>④ 子目标达成度审计（按模块）</h2>
+<table>
+<thead><tr><th style="width:26%">子目标</th><th style="width:10%">达成</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>子分支治理</td><td><span class="ok">达成</span></td><td>18 本地分支（<code>git cherry</code> 取证）＋ 2 worktree ＋ 1 远端分支 ＋ 4 陈旧 ref；唯一有价值的增量已单独合入后删分支</td></tr>
+<tr><td>24h 提交审计与修正</td><td><span class="ok">达成</span></td><td>合流 101 笔上游提交并逐层审计；本车道三处真缺陷已修</td></tr>
+<tr><td>请求阶段树：数据查询审计</td><td><span class="ok">达成</span></td><td>抓到回放窗取「最旧 N 条」（已修 ＋ 带负控的门）</td></tr>
+<tr><td>请求阶段树：菜单隐藏</td><td><span class="ok">已是现状</span></td><td><code>/live2</code> 早已在 <code>HIDDEN_NAV_PATHS</code>（2026-11-25 加），页内入口用同一把尺子一并撤下，路由页面保留 ⇒ <b>本轮零代码改动</b></td></tr>
+<tr><td>211 日志与慢 SQL</td><td><span class="warn">部分</span></td><td>日志全量分析＋两条热慢查询定位＋一条必失败 SQL 修复；<b>索引缺失与 pg_stat_statements 预加载未实施</b>（生产 DDL／重启窗口）</td></tr>
+<tr><td>探测状态不更新</td><td><span class="warn">部分</span></td><td>补上 <code>queue_submit_failed</code> 缺项（62 行卡住、5 行卡 7 天）；<b>429 占 82% 的结构性成因未改造</b></td></tr>
+<tr><td>门族基线</td><td><span class="ok">达成</span></td><td>5 条上游既有红全部机械代改（判据一律用仓内工具重跑，不手抄）</td></tr>
+<tr><td>部署 211／245／154</td><td><span class="bad">未做</span></td><td>入口已核（211 蓝绿、槽 a=8781/b=8783）；<b>门族未全绿前不部署</b></td></tr>
+<tr><td>nvidia nim 四模型多轮验证</td><td><span class="bad">未做</span></td><td>依赖部署态；但已实测到 <code>minimax-m3.1-flash</code> 在 211 上<b>正在失败</b>（23 次 <code>openai_empty_response</code>）⇒ 已列入下一轮首查项</td></tr>
+<tr><td>Maestro 全面测试（245）</td><td><span class="bad">未做</span></td><td>依赖部署态</td></tr>
+<tr><td>SQLite↔PG17 切换 ＋ lite 会话落文件</td><td><span class="bad">未做</span></td><td>下一轮</td></tr>
+<tr><td>插件式／微前端规划文档</td><td><span class="bad">未做</span></td><td>下一轮</td></tr>
+<tr><td>简易／专家模式切换 UI 端到端</td><td><span class="bad">未做</span></td><td>下一轮</td></tr>
+<tr><td>IR／路由／注入检测／脱敏／用量／双桶重点回归</td><td><span class="warn">间接</span></td><td>本轮改动的三处均在 <code>db</code>／<code>admin</code>／<code>bg</code> 边界，<b>未做全链回归</b>；相关既有测试族随门族跑过</td></tr>
+</tbody>
+</table>
+
+<h2>⑤ 遗留风险</h2>
+
+<div class="risk">
+<b>R1（高）· 会话装配慢查询缺索引。</b> <code>session_bodies_unified</code> ⋈ <code>session_turns_with_current_month</code> 按 (tenant_id, request_id) 连接，单次 640–685ms、每几秒一次；底层 <code>session_turns_2026_07/08/11</code> 各 <b>18.5 亿次 seq_scan、idx_scan=0</b> ⇒ 查询退化成整族全表扫描。<b>本轮只定位未实施</b>：分区表加索引需逐分区 <code>CREATE INDEX CONCURRENTLY</code>，属生产 DDL，需窗口。
+</div>
+
+<div class="risk">
+<b>R2（高）· 探测流量自我放大。</b> 3 小时内 1,099 次 node probe failed，其中 <b>902 次（82%）是 http_429</b> —— 探测自身把上游打限流，限流又被记成「节点故障」写进状态表 ⇒ 状态与真实可用性脱节，且 <code>[candidate_diag] db_empty</code> 1,069 次（offers 6–7 个却 candidate_count=0）说明失败已级联到路由。本轮只补了 <code>queue_submit_failed</code> 清单缺项，<b>未做限流感知的探测节流</b>。
+</div>
+
+<div class="risk">
+<b>R3（中）· minimax-m3.1-flash 在 211 上正在失败。</b> 23 次 <code>executor failed</code>，全部是 <code>stream_interrupted: openai_empty_response</code>，且该模型正是用户指定的四个验证目标之一 ⇒ 部署后必须专门查这一条，否则「多模型验证」会把既有故障当成新引入。
+</div>
+
+<div class="risk">
+<b>R4（中）· DB 侧没有查询级慢查询视图。</b> <code>pg_stat_statements</code> 扩展已装但未进 <code>shared_preload_libraries</code>（当前仅 <code>citus</code>）⇒ 本轮所有慢 SQL 只能靠 PG 日志（<code>log_min_duration_statement=500ms</code>）挖 ⇒ 长期缺少聚合视角。启用需改启动参数并重启 PG。
+</div>
+
+<div class="risk">
+<b>R5（中）· 探测状态陈旧面仍大。</b> <code>node_probe_state</code> 2,361 行中 577 行 overdue、501 行 updated_at 超 24h；<code>http_410</code> 331 行、<code>http_404</code> 140 行按设计永久停泊（6h 周期），但其中 180／79 行已 overdue ⇒ 需确认永久停泊是否真的永不重检。
+</div>
+
+<div class="risk">
+<b>R6（低）· 并行车道与本车道并存。</b> <code>llm-gateway-go-cursor</code> 仍有 3 个未提交文件（QuotaChart／i18n.test／zh-TW my.ts）且已推进到 L339／第 210 轮 ⇒ 本车道取号已避到 L346；下一轮开写前必须重新四查。
+</div>
+
+<div class="risk">
+<b>R7（低）· codex 引擎自留目录。</b> <code>~/.codex/worktrees/</code> 下 10 个未注册目录（只含 <code>.codex-worktree-name</code> 标记、无内容）属引擎自有目录 ⇒ 登记不代删。
+</div>
+
+<h2>⑥ 211 部署前置探测 ＋ nvidia 侧取证（★ 已探到、★ 本轮未执行部署 ★）</h2>
+
+<h3>6.1 部署入口探测（只读）</h3>
+<table>
+<thead><tr><th style="width:20%">主机</th><th style="width:16%">形态</th><th style="width:22%">在役版本</th><th>探测读数</th></tr></thead>
+<tbody>
+<tr><td><b>211</b></td><td>Docker 蓝绿<br>（槽 a=8781／b=8783）</td><td>容器 <code>llm-gateway-211-a</code></td><td>活跃槽 a(8781)／候选 b(8783)／upstream=8781；PG <code>acc-pg17</code>(170010, columnar=1, vector=1)；Redis db5；<b class="warn">副节点 <code>llm-gateway-211-s</code>(8784) 健康＝unhealthy ⇒ 常规部署前须 <code>--stop-secondary</code></b>；<code>--dry-run</code> EXIT=0</td></tr>
+<tr><td><b>245</b></td><td>裸进程 + 原子符号链接</td><td><code>2.6.20-5b82dc78-20261204-3231</code></td><td>监听 8782／18781；<code>/opt/llm-gateway-go-245</code>；<b class="warn">磁盘仅剩 24G（76%）</b>；入口 <code>scripts/deploy-245.sh</code>（委托 <code>deploy-seamless.sh deploy 245</code>，<b>无 <code>--status</code> 参数</b>）</td></tr>
+<tr><td><b>154</b></td><td>裸进程</td><td><code>2.6.20-8c3e26bd-20261203-3213</code></td><td>监听 8782；<code>/opt/llm-gateway-go</code>；<b class="warn">磁盘仅剩 25G（74%）</b></td></tr>
+</tbody>
+</table>
+
+<h3>6.2 nvidia（NIM）供应商侧取证 —— 直接对应「四个模型应当可访问」这条要求</h3>
+<table>
+<thead><tr><th style="width:26%">对象</th><th style="width:16%">读数</th><th>含义</th></tr></thead>
+<tbody>
+<tr><td>供应商</td><td>id=18 <code>nvidia</code>「NVIDIA NIM」enabled=t</td><td>供应商本身正常</td></tr>
+<tr><td>凭据（4 个）</td><td><b class="bad">4/4 的 <code>last_probe_success</code> 全为 f</b></td><td>cred 8（nvidia-build-new，探针模型 <code>z-ai/glm-5.3-flash</code>）<b class="warn">连续失败 2 次</b>、最近探测 05:01；cred 18/19 最近探测 04:34／12-04 19:56；cred 23（<code>minimaxai/minimax-m3.1-flash</code>）03:42 成功</td></tr>
+<tr><td><code>glm-5.3-flash</code></td><td>24h：<b class="ok">14,017 次 / 成功 13,280（94.8%）</b></td><td>可用</td></tr>
+<tr><td><code>minimax-m3.1-flash</code></td><td>24h：<b>3,006 次 / 成功 2,708（90.1%）</b></td><td><b class="warn">失败 298：transient 243（＝日志里的 <code>openai_empty_response</code>）／loop_guard_backoff 24／no_candidate 23＋no_candidates 3／rate_limit 3＋2</b></td></tr>
+<tr><td><code>claude-sonnet-5-5</code></td><td>24h：<b class="ok">2,420 次 / 成功 2,396（99.0%）</b></td><td>可用</td></tr>
+<tr><td><code>gpt-5.6-luna</code></td><td><b class="bad">24h 真实请求 0 次</b></td><td>目录里存在（canonical id=887405 <code>gpt-5.6-luna</code>、另有 <code>gpt-5.6-luna-pro</code>）；<b>但 8 个 offer 里 4 个不可用</b>：<code>auto_discovery_expired</code>×2（cred 10/43）、<code>probe_network_error</code>（cred 35）、<code>probe_http_429</code>（cred 40）；可用的是 cred 2/34/60/61 ⇒ <b>需要先复检才能确认「可访问」</b></td></tr>
+</tbody>
+</table>
+
+<div class="note">
+<b>⇒ 下一轮的部署后验证第一件事</b>：不是「跑一遍四个模型」，而是<b>先查 <code>minimax-m3.1-flash</code> 的 243 次 transient 失败</b>（它在 211 上正在失败）
+与 <b><code>gpt-5.6-luna</code> 的 4 个不可用 offer</b>——否则会把既有故障读成新引入。
+</div>
+
+<h2>⑦ 台账纪律（本轮）</h2>
+<table>
+<thead><tr><th style="width:18%">项</th><th>读数</th></tr></thead>
+<tbody>
+<tr><td>取号</td><td>四查 <code>L346</code>／<code>第 217 轮</code> 全 0（主档段头 0 ＋ 归档档 0 ＋ 提交信息三链并查 0 ＋ manifest 0）⇒ 零让号</td></tr>
+<tr><td>基线</td><td>起点 codeup/main <code>18764b4b7a</code>（本地 <code>2b81d09653</code> 直接 FF）；期间并行车道推进 101 笔</td></tr>
+<tr><td>体积</td><td>合流后主档 525,500B <b>已超上限 1,212B</b> ⇒ 必须归档 ⇒ 搬末位标准段头块 L318（20 行／28,616B）⇒ 497,054B ⇒ 落块后 516,984B（余量 7,304B）</td></tr>
+<tr><td>归档</td><td>声明先行（<code>79b40d4d20a</code> 先于归档到达远端，base=<code>d924a9a014b5</code>）⇒ 归档后 §24137 起、sha256 <code>d5e486c9…8784768</code> 前后一致 ⇒ manifest ＋1 行</td></tr>
+<tr><td>推送</td><td>6 笔分批推送，推前 fetch ＋ FF 检查，推后 <code>ls-remote</code> 双链对拍 ⇒ codeup/github 同为 <code>a8177ea26d</code></td></tr>
+<tr><td>完整性</td><td>U+FFFD 计数 0；冲突标记 0</td></tr>
+</tbody>
+</table>
+
+<footer>
+生成于 2026-12-05 · 车道 llm-gateway-go-3 · 台账块 L346／第 217 轮 ·
+所有读数均带退出码来源；负控与真库对拍为可复现命令，非描述性结论。
+</footer>
+
+</div>
+</body>
+</html>
