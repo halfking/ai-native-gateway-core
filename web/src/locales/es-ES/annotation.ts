@@ -19,9 +19,7 @@ export default {
     all: 'Todas',
     annotatedOnly: 'Anotadas',
     unannotatedOnly: 'Sin anotar',
-    query: 'Consultar',
-    reset: 'Restablecer',
-  },
+    query: 'Consultar',  },
   form: {
     title: 'Anotar muestra',
     requestId: 'ID de solicitud',

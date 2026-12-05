@@ -289,9 +289,7 @@ export default {
       model: 'Par modèle',
       provider: 'Par fournisseur',
       intent: 'Par intention',
-      shareChart: 'Part des coûts',
-      detailChart: 'Détail (entrée vs sortie)',
-      otherNote: 'Autres {count} éléments : {cost}',
+      shareChart: 'Part des coûts',      otherNote: 'Autres {count} éléments : {cost}',
       otherLabel: 'Autres',
       colModel: 'Modèle',
       colProvider: 'Fournisseur',
@@ -304,10 +302,7 @@ export default {
       colShare: 'Part',
       colLatency: 'Latence moy.',
     },
-    charts: {
-      inputCost: 'Coût entrée',
-      outputCost: 'Coût sortie',
-    },
+    charts: {    },
     cache: {
       title: 'Économie du cache',
       hitRate: 'Taux de succès cache',
@@ -318,9 +313,7 @@ export default {
       compressionSaved: 'Économies compression',
       compressionCount: '{n} compressions',
       savingsRate: 'Taux d’économie global',
-      totalSaved: 'Total économisé {cost}',
-      actualSpend: 'Dépenses réelles',
-      effectiveRatio: '{pct} du coût non optimisé',
+      totalSaved: 'Total économisé {cost}',      effectiveRatio: '{pct} du coût non optimisé',
       totalRequests: 'Requêtes totales',
     },
     errors: {
