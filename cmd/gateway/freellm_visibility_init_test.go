@@ -240,6 +240,123 @@ func TestFreeLLMLanding_InvalidExplicitFallsBackToSiteDomain(t *testing.T) {
 	}
 }
 
+// TestFreeLLMLanding_InvalidExplicitWarnsEvenWhenFallbackSucceeds 守住
+// 「回落成功时也必须告警」。
+//
+// ★★ 为什么这条必须存在（L361 轮自己第一版的漏洞）★★
+//
+//	★ L361 轮第一版把「显式声明非法」的告警放在**未配置分支**里 ★
+//	★ ⇒ ⇒ 而显式声明非法时请求期会**回落到站点域** ⇒ ⇒ **落点照样能用** ★
+//	★ ⇒ ⇒ 回落成功的情形**静默**了 ★
+//	★ ⇒ ⇒ 运维看到「derived from ...」⇒ 他以为显式声明生效了
+//	★ ⇒ ⇒ **实际请求去的是派生那个** ⇒ ⇒ 正是本轮要修的那类分歧 ★
+//
+// ★ ⇒ 所以告警必须独立于落点来源 ★
+func TestFreeLLMLanding_InvalidExplicitWarnsEvenWhenFallbackSucceeds(t *testing.T) {
+	t.Setenv("FREELLMAPI_PUBLIC_URL", "javascript:alert(1)")
+	t.Setenv("LLM_GATEWAY_SITE_DOMAIN", "itestu.cn")
+
+	out := captureLanding(t)
+
+	// ★ 回落成功 ⇒ 落点仍可用（★ 请求期行为、★ 不能变 ★）。
+	if !strings.Contains(out, "https://freellm.itestu.cn") {
+		t.Fatalf("want fallback to derived site domain, got: %s", out)
+	}
+	// ★★ 但**必须同时**告警 ★★ ★ 显式声明被忽略了 ★
+	if !strings.Contains(out, "WARN") {
+		t.Fatalf("an ignored invalid explicit env must still WARN, got: %s", out)
+	}
+	if !strings.Contains(out, "FREELLMAPI_PUBLIC_URL") {
+		t.Fatalf("want the offending env name in the warning, got: %s", out)
+	}
+	if !strings.Contains(out, "IGNORED") {
+		t.Fatalf("want the warning to say the declaration was IGNORED, got: %s", out)
+	}
+}
+
+// TestFreeLLMLanding_InvalidExplicitWarningTextMatchesReality 守住
+// 「告警文案必须与实际情形相符」。
+//
+// ★★ 为什么这条必须存在（★ 顾问复核当场抓到的第二版缺陷 ★★）：
+//
+//	★ 第一版修法把告警统一写成「the landing below was derived from ...」
+//	★ ⇒ ⇒ 而**站点域也没声明**时压根没有任何落点 ⇒ 「was derived」是**假话** ★
+//	★ ⇒ ⇒ 运维读到一句描述了不存在之事的告警 ⇒ ⇒ **告警本身成了误导** ★
+//	★ ⇒ ⇒ 文案必须按落点来源分情况 ★
+func TestFreeLLMLanding_InvalidExplicitWarningTextMatchesReality(t *testing.T) {
+	t.Run("站点域已声明 ⇒ 说「被忽略、落点是派生的」", func(t *testing.T) {
+		t.Setenv("FREELLMAPI_PUBLIC_URL", "javascript:alert(1)")
+		t.Setenv("LLM_GATEWAY_SITE_DOMAIN", "itestu.cn")
+
+		out := captureLanding(t)
+		if !strings.Contains(out, "IGNORED") {
+			t.Fatalf("want IGNORED notice, got: %s", out)
+		}
+		if !strings.Contains(out, "derived from") {
+			t.Fatalf("want 'derived from' (the landing really is derived), got: %s", out)
+		}
+		if strings.Contains(out, "no landing at all") {
+			t.Fatalf("must not claim 'no landing at all' when a derived landing exists: %s", out)
+		}
+	})
+
+	t.Run("站点域也没声明 ⇒ 不得说「was derived from」", func(t *testing.T) {
+		t.Setenv("FREELLMAPI_PUBLIC_URL", "javascript:alert(1)")
+		t.Setenv("LLM_GATEWAY_SITE_DOMAIN", "")
+
+		out := captureLanding(t)
+		if !strings.Contains(out, "IGNORED") {
+			t.Fatalf("want IGNORED notice, got: %s", out)
+		}
+		// ★★ 关键：★ 没有任何落点 ⇒ **不许**说「was derived from」★★
+		if strings.Contains(out, "was derived from") {
+			t.Fatalf("must not claim a derived landing when there is none: %s", out)
+		}
+		if !strings.Contains(out, "no landing at all") {
+			t.Fatalf("want 'no landing at all' (there really is no landing), got: %s", out)
+		}
+	})
+}
+
+// TestFreeLLMLanding_InvalidExplicitWarningDistinguishesSiteDomainStates 守住
+// 「站点域『未声明』与『声明了但非法』必须分开说」。
+//
+// ★★ 为什么这条必须存在（★ L361 轮自查抓到的第三处假话 ★★）：
+//
+//	★ 第二版文案在「没有任何落点」时统一说「LLM_GATEWAY_SITE_DOMAIN is not set either」★
+//	★ ⇒ ⇒ 而站点域**声明了、但形态非法**（★ 如 `https://kxpms.cn` ★）时 ★
+//	★ ⇒ ⇒ 那一句是**假话**（★ 它明明被声明了 ★）★
+//	★ ⇒ ⇒ 而「没写」与「写错了」对运维是**两件不同的事** ★
+//	★ ⇒ ⇒ 合并成一句 ⇒ ★ 运维会以为「我没写」⇒ ⇒ 找不到病根 ★
+func TestFreeLLMLanding_InvalidExplicitWarningDistinguishesSiteDomainStates(t *testing.T) {
+	t.Run("站点域压根没声明 ⇒ 说 not set", func(t *testing.T) {
+		t.Setenv("FREELLMAPI_PUBLIC_URL", "javascript:alert(1)")
+		t.Setenv("LLM_GATEWAY_SITE_DOMAIN", "")
+
+		out := captureLanding(t)
+		if !strings.Contains(out, "is not set either") {
+			t.Fatalf("want 'is not set either' when the site domain is absent, got: %s", out)
+		}
+		if strings.Contains(out, "is set but is not a valid bare domain") {
+			t.Fatalf("must not claim the site domain 'is set' when it is absent: %s", out)
+		}
+	})
+
+	t.Run("站点域声明了但非法 ⇒ 不得说 not set", func(t *testing.T) {
+		t.Setenv("FREELLMAPI_PUBLIC_URL", "javascript:alert(1)")
+		t.Setenv("LLM_GATEWAY_SITE_DOMAIN", "https://kxpms.cn")
+
+		out := captureLanding(t)
+		// ★★ 关键：★ 它**被声明了** ⇒ **不许**说「not set」★★
+		if strings.Contains(out, "is not set either") {
+			t.Fatalf("must not claim the site domain is unset when it was declared (but malformed): %s", out)
+		}
+		if !strings.Contains(out, "is set but is not a valid bare domain") {
+			t.Fatalf("want 'is set but is not a valid bare domain', got: %s", out)
+		}
+	})
+}
+
 // TestFreeLLMLanding_StartupSideDoesNotReadEnvDirectly 守住「启动侧不自己读 env」。
 //
 // ★ 机器可判形式：★ `cmd/gateway/freellm_visibility_init.go` 里**不许**出现
