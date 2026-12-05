@@ -531,6 +531,8 @@ After restarting the gateway:
 
 **Sample**: `envs.samples/01-gateway-core.env.sample` lists both `LLM_GATEWAY_SITE_DOMAIN` and `FREELLMAPI_PUBLIC_URL`.
 
+> ⚠️ **The derived host must actually serve the sibling** (2026-12-04 245 incident): `LLM_GATEWAY_SITE_DOMAIN` only tells the gateway **how to spell** the sibling address (`https://freellm.<domain>`); it does **not** make that host serve the sibling service. On 245 the public domain is `llmgo.kxpms.cn` while the sibling actually lives at `freellm.itestu.cn` — deriving from `kxpms.cn` produced `freellm.kxpms.cn`, which resolves to 252 where **no such vhost exists** (curl exit 000 = dead link), so the SSO entry silently failed. **When the sibling is not under your declared domain, set `FREELLMAPI_PUBLIC_URL` explicitly** — and after any domain change, check the startup log line `freellm landing: <url> (source: …)` (added in the L356 round): the printed URL is the exact one requests will use; curl it once to confirm it answers (302/200) before declaring the deploy healthy.
+
 **Live verification** (211, 2026-12-02):
 - `LLM_GATEWAY_SITE_DOMAIN=itestu.cn` → app-entry 302 to `https://freellm.itestu.cn/sso?token=…` ✓
 - Sibling ticket exchange establishes `flm_session` ✓
