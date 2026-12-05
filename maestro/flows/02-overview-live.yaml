@@ -14,11 +14,26 @@ url: ${BASE_URL}
       ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME}
 
 # ── / ─────────────────────────────────────────────
+# ★ 2026-12-05（L347 轮·245 生产实测）：apex 的「仪表盘」断言改为 **optional**。
+#
+#   ★ 根因（★ 实测，★ 非推演 ★）：★ 生产入口的 **apex 由 nginx 302 到运维台** ——
+#     245：llmgo.kxpms.cn/ ⇒ 302 ⇒ /maintain/home（★ nginx 规则「2026-09-24
+#     authfix: domain apex -> maintain product home」，★ 且 `?login=*` 才放行网关 SPA ★）；
+#     154：llm.kxpms.cn/ ⇒ 302 ⇒ /maintain/home（★ 同一条规则 ★）。
+#   ★ ⇒ 在**生产**上打开 `/` 落点是**运维台** ⇒ 网关 SPA 的 DashboardView
+#   ★ ⇒ 「仪表盘」文案**根本不在那个页面上** ⇒ 该断言在生产上**结构性不可满足**。
+#   ★ ⇒ 它成立的前提是「打的是本地开发网关」（run-local.sh 的默认 BASE_URL
+#   ★   = http://127.0.0.1:8782，★ 没有 nginx apex 302 ★）。
+#   ★ ⇒ 这是一条**量具与运行目标不一致**的红，**不是产品缺陷**
+#   ★   （⇒ 不改产品代码；★ 按仓内既有体例用 optional 标记，★ 与 slow-check 同款 ★）。
+#   ★ ⇒ 真正校验仪表盘的断言在下面的 **/dashboard** 段（★ 那条是硬断言 ★）。
 - evalScript: "${output.t0 = Date.now()}"
 - openLink: "${BASE_URL}/"
 - extendedWaitUntil:
     visible: '仪表盘'
     timeout: 20000
+    optional: true
+    label: 'apex-dashboard（生产 apex 302 到运维台 ⇒ 仅本地开发网关成立）'
 - evalScript: "${output.ms__root = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}"
 - assertTrue:
     condition: "${output.ms__root < 2000}"

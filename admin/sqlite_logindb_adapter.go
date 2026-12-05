@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"database/sql"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -37,11 +38,13 @@ func (a *sqliteLoginDBAdapter) Exec(ctx context.Context, query string, args ...a
 		// RowsAffected error is rare; treat as 0 affected.
 		rows = 0
 	}
-	// pgconn.CommandTag is a []byte; construct a minimal valid tag.
-	// Format: "UPDATE 1" / "INSERT 0 1" / etc. For lite mode handleLogin
-	// we only need RowsAffected() to work; String() is never called.
-	// Use NewCommandTag helper if available, else construct directly.
-	return pgconn.NewCommandTag(query[:6] + " " + string(rune('0'+rows))), nil
+	// pgconn.CommandTag 是 []byte；构造一个最小的合法 tag。
+	// ★ 2026-12-05（12h 修订审计轮 · P1-3）：旧形态有两处错 ——
+	//   ① query[:6] 在 query 短于 6 字节时【越界 panic】；
+	//   ② string(rune('0'+rows)) 在 rows >= 10 时得到 ':' 等非数字，
+	//      而 pgconn.CommandTag.RowsAffected() 只解析尾部数字 ⇒ 返回 0（失真）。
+	// ⇒ 现在直接构造 "UPDATE <n>"：RowsAffected() 解析得到真实行数，且不会 panic。
+	return pgconn.NewCommandTag(fmt.Sprintf("UPDATE %d", rows)), nil
 }
 
 // sqliteRowAdapter wraps *sql.Row to implement pgx.Row.

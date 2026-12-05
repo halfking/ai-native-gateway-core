@@ -7,18 +7,26 @@ SSH_KEY_154="${SSH_KEY_154:-${SSH_KEY_FILE:-}}"
 SSH_KEY_245="${SSH_KEY_245:-${SSH_KEY_FILE:-}}"
 [[ -n "$SSH_KEY_154" && -f "$SSH_KEY_154" ]] || { echo "ERROR: missing SSH_KEY_154" >&2; exit 1; }
 [[ -n "$SSH_KEY_245" && -f "$SSH_KEY_245" ]] || { echo "ERROR: missing SSH_KEY_245" >&2; exit 1; }
-SSH_OPTS_154=(-i "$SSH_KEY_154" -p "$SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new)
-SSH_OPTS_245=(-i "$SSH_KEY_245" -p "$SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new)
-SCP_OPTS_245=(-i "$SSH_KEY_245" -P "$SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=accept-new)
 SSH_154="${LLM_GATEWAY_154_SSH:-root@47.97.111.154}"
 SSH_245="${LLM_GATEWAY_245_SSH:-root@8.136.114.245}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# ★ 2026-12-05：ssh/scp 参数统一走 deploy-lib/targets.sh 的 ssh_target_prepare ——
+#   245 的 sshd 只放行 252 源地址，直连 25022 必被关闭连接 ⇒ scp 到 245 同样
+#   必须走跳板（ProxyCommand 对 scp 同样适用）。
+source "$SCRIPT_DIR/../../deploy-lib/targets.sh"
+ssh_target_prepare 154 "$SSH_154" "$SSH_KEY_154" || { echo "解析 154 的 ssh 参数失败" >&2; exit 1; }
+SSH_OPTS_154=("${SSH_TARGET_OPTS[@]}")
+SSH_HOST_154="$SSH_TARGET_HOST"
+ssh_target_prepare 245 "$SSH_245" "$SSH_KEY_245" || { echo "解析 245 的 ssh 参数失败" >&2; exit 1; }
+SSH_OPTS_245=("${SSH_TARGET_OPTS[@]}")
+SCP_OPTS_245=("${SSH_TARGET_SCP_OPTS[@]}")
+SSH_245="$SSH_TARGET_HOST"
 TMP="/tmp/llm-gateway-154-admin-keys.$$"
 trap 'rm -f "$TMP"' EXIT
 
 echo "[sync-245-env] 从 154 导出 admin 键..."
-ssh "${SSH_OPTS_154[@]}" "$SSH_154" \
+ssh "${SSH_OPTS_154[@]}" "$SSH_HOST_154" \
   "grep -E '^LLM_GATEWAY_(ADMIN_USER|ADMIN_PASSWORD|PUBLIC_URL)=' /etc/llm-gateway-go/env" >"$TMP"
 [[ -s "$TMP" ]] || { echo "ERROR: 154 未找到 ADMIN 键" >&2; exit 1; }
 

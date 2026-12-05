@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>L347 · 24小时修正任务审计与完善 — 图表总结（终版·2026-12-05）</title>
+<style>
+  :root{
+    --bg:#0e1117; --panel:#161b26; --panel2:#1c2330; --line:#2a3342;
+    --fg:#e6edf3; --dim:#9aa7b8; --accent:#4c9aff; --ok:#3fb950; --warn:#d29922;
+    --bad:#f85149; --new:#a371f7; --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:28px 22px 80px}
+  h1{font-size:26px;margin:0 0 6px;letter-spacing:.2px}
+  h2{font-size:19px;margin:40px 0 14px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+  h3{font-size:15px;margin:22px 0 10px;color:var(--accent)}
+  .sub{color:var(--dim);font-size:13px;margin-bottom:6px}
+  .meta{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px}
+  .pill{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:3px 12px;font-size:12px;color:var(--dim);font-family:var(--mono)}
+  .pill.ok{border-color:#1f6f34;color:var(--ok)} .pill.bad{border-color:#7d2b28;color:var(--bad)}
+  .pill.warn{border-color:#7a5b12;color:var(--warn)}
+  .pill.new{border-color:#4b3a72;color:var(--new)}
+  .grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));margin:16px 0}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .card .k{font-size:12px;color:var(--dim);letter-spacing:.3px}
+  .card .v{font-size:26px;font-weight:650;margin:4px 0 2px;font-family:var(--mono)}
+  .card .d{font-size:12px;color:var(--dim)}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13.5px}
+  th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+  th{background:var(--panel2);font-weight:600;font-size:12.5px;color:var(--dim);letter-spacing:.3px}
+  code{font-family:var(--mono);font-size:12.5px;background:#0b0f16;border:1px solid var(--line);border-radius:4px;padding:1px 5px}
+  pre{background:#0b0f16;border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;font-family:var(--mono);font-size:12.5px;color:#c9d3e0}
+  .ok{color:var(--ok)} .bad{color:var(--bad)} .warn{color:var(--warn)} .new{color:var(--new)}
+  .note{background:rgba(76,154,255,.07);border-left:3px solid var(--accent);padding:10px 14px;border-radius:0 6px 6px 0;margin:14px 0;font-size:13.5px}
+  .risk{background:rgba(248,81,73,.06);border-left:3px solid var(--bad);padding:10px 14px;border-radius:0 6px 6px 0;margin:14px 0;font-size:13.5px}
+  .caution{background:rgba(210,153,34,.07);border-left:3px solid var(--warn);padding:10px 14px;border-radius:0 6px 6px 0;margin:14px 0;font-size:13.5px}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--dim);margin:6px 0 2px}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+  svg text{font-family:var(--mono);fill:var(--dim)}
+  .bar{height:14px;border-radius:3px;background:#232c3a;overflow:hidden;min-width:80px}
+  .bar>span{display:block;height:100%}
+  ul{margin:8px 0 8px 18px;padding:0} li{margin:4px 0}
+  .small{font-size:12.5px;color:var(--dim)}
+  footer{margin-top:50px;padding-top:16px;border-top:1px solid var(--line);color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>L347 · 24 小时修正任务审计与完善 <span class="new">（终版）</span></h1>
+<div class="sub">第 218 轮 · 2026-12-05 06:4x–09:0x · 车道 <code>llm-gateway-go-3</code> · 零 schema 变更／<span class="warn">生产写 1 次（已登记）</span>／三端部署（211／245×2／154）</div>
+<div class="meta">
+  <span class="pill">基线 89bf2eb381</span>
+  <span class="pill">终态 1f27bf3130（双链一致）</span>
+  <span class="pill ok">10 笔提交 · 全 fast-forward</span>
+  <span class="pill new">★ 会话失效根因已修并复验</span>
+  <span class="pill ok">重点回归 12 包零红</span>
+  <span class="pill warn">归档 L316 ＋ L306</span>
+</div>
+
+<div class="grid">
+  <div class="card"><div class="k">★ 本轮最高价值发现</div><div class="v bad">会话失效</div><div class="d">245「登录后必是游客」＝cookie 域错配（本任务前一轮引入）</div></div>
+  <div class="card"><div class="k">三端部署</div><div class="v">3<span style="font-size:14px;color:var(--dim)"> 台</span></div><div class="d">211 / 245×2 / 154，全部 EXIT=0</div></div>
+  <div class="card"><div class="k">重点回归（用户点名七项）</div><div class="v ok">12<span style="font-size:14px;color:var(--dim)"> 包</span></div><div class="d">IR/路由/注入/脱敏/用量/桶 零红</div></div>
+  <div class="card"><div class="k">部署链路修正</div><div class="v">hop 表＋身份门</div><div class="d">七脚本收口到唯一 SSH 入口</div></div>
+  <div class="card"><div class="k">Maestro（245）</div><div class="v ok">8/9</div><div class="d">模拟客户端（浏览器逐页）</div></div>
+  <div class="card"><div class="k">并行压力（245 公网）</div><div class="v">A 65% / B 33%</div><div class="d">失败全部＝网关入口容量闸门</div></div>
+</div>
+
+<h2>① 结论 / 根因</h2>
+
+<div class="note">
+<strong>本轮的头号发现不是新功能，而是一条生产回归的根因：</strong>245 上「登录后立刻变成游客、用户看到『登录没生效』」，
+根因是<strong>会话 cookie 的 Domain 与公网域不匹配</strong>，而这个错值是<strong>本任务的前一轮（2026-12-05 01:32）自己写进运维 env 的</strong>。
+它同时打掉了 Maestro 的全量 flow——正是本轮用户点名要跑的 245 全面测试。
+</div>
+
+<h3>1.1 会话失效的五段实测证据链（每段都可在机器上复现）</h3>
+
+<svg viewBox="0 0 1040 268" width="100%" height="268" role="img" aria-label="245 会话失效证据链时间线">
+  <defs><marker id="ar" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><polygon points="0 0, 9 3.5, 0 7" fill="#4c9aff"/></marker></defs>
+  <line x1="18" y1="46" x2="1022" y2="46" stroke="#2a3342" stroke-width="2"/>
+  <circle cx="40" cy="46" r="7" fill="#f85149"/><circle cx="285" cy="46" r="7" fill="#d29922"/><circle cx="530" cy="46" r="7" fill="#f85149"/><circle cx="775" cy="46" r="7" fill="#a371f7"/><circle cx="1000" cy="46" r="7" fill="#3fb950"/>
+  <text x="30" y="26" font-size="11" fill="#9aa7b8">① 症状</text>
+  <text x="265" y="26" font-size="11" fill="#9aa7b8">② 量具自证</text>
+  <text x="512" y="26" font-size="11" fill="#9aa7b8">③ 服务端直证</text>
+  <text x="752" y="26" font-size="11" fill="#9aa7b8">④ 根因</text>
+  <text x="962" y="26" font-size="11" fill="#9aa7b8">⑤ 修复后</text>
+
+  <rect x="18" y="66" width="196" height="96" rx="8" fill="#161b26" stroke="#7d2b28"/>
+  <text x="28" y="86" font-size="11" fill="#f85149">Maestro 02–07 六红</text>
+  <text x="28" y="104" font-size="11" fill="#9aa7b8">全红在同一条断言：</text>
+  <text x="28" y="120" font-size="11" fill="#9aa7b8">顶栏「系统管理员」不可见</text>
+  <text x="28" y="138" font-size="11" fill="#9aa7b8">01（访客流）绿</text>
+  <text x="28" y="154" font-size="11" fill="#9aa7b8">⇒ 登录面整体失效</text>
+
+  <rect x="265" y="66" width="196" height="96" rx="8" fill="#161b26" stroke="#7a5b12"/>
+  <text x="275" y="86" font-size="11" fill="#d29922">失败现场层级树</text>
+  <text x="275" y="104" font-size="11" fill="#9aa7b8">顶栏是「登录」按钮</text>
+  <text x="275" y="120" font-size="11" fill="#9aa7b8">⇒ 真的是访客态</text>
+  <text x="275" y="138" font-size="11" fill="#9aa7b8">⇒ 不是断言写错</text>
+
+  <rect x="512" y="66" width="196" height="96" rx="8" fill="#161b26" stroke="#7d2b28"/>
+  <text x="522" y="86" font-size="11" fill="#f85149">nginx access log 同秒</text>
+  <text x="522" y="104" font-size="11" fill="#9aa7b8">POST /api/auth/token → 200</text>
+  <text x="522" y="120" font-size="11" fill="#9aa7b8">GET /maintain/home → 304</text>
+  <text x="522" y="138" font-size="11" fill="#9aa7b8">GET /api/auth/me → 401</text>
+
+  <rect x="752" y="66" width="196" height="96" rx="8" fill="#161b26" stroke="#4b3a72"/>
+  <text x="762" y="86" font-size="11" fill="#a371f7">Set-Cookie Domain=itestu.cn</text>
+  <text x="762" y="104" font-size="11" fill="#9aa7b8">公网域 llmgo.kxpms.cn</text>
+  <text x="762" y="120" font-size="11" fill="#9aa7b8">⇒ 浏览器直接拒收</text>
+  <text x="762" y="138" font-size="11" fill="#9aa7b8">写入方＝本任务前一轮</text>
+  <text x="762" y="154" font-size="11" fill="#9aa7b8">01:32 写入 env</text>
+
+  <rect x="960" y="66" width="70" height="96" rx="8" fill="#161b26" stroke="#1f6f34"/>
+  <text x="968" y="86" font-size="11" fill="#3fb950">Domain</text>
+  <text x="968" y="102" font-size="11" fill="#3fb950">=kxpms.cn</text>
+  <text x="968" y="122" font-size="11" fill="#3fb950">auth/me</text>
+  <text x="968" y="138" font-size="11" fill="#3fb950">→ 200</text>
+
+  <text x="18" y="196" font-size="11" fill="#9aa7b8">机理：JWT 是内存态（2026-08-26 P1-7 凭据卫生）⇒ 整页加载后只能靠 HttpOnly cookie 经 /api/auth/me 重新水合 ⇒</text>
+  <text x="18" y="214" font-size="11" fill="#9aa7b8">cookie 被拒 ⇒ 水合 401 ⇒ 前端判访客 ⇒ HomeView 整页 window.location.replace('/maintain/home') ⇒ 运维台是另一套前端、无本 SPA 内存态</text>
+  <text x="18" y="232" font-size="11" fill="#9aa7b8">⇒ 用户看到「登录没生效」；⇒ Maestro 则集体红在登录判据②。</text>
+  <text x="18" y="252" font-size="11" fill="#d29922">唯一「配置侥幸正确」的时刻：01:32 之前 env 里没有该变量 ⇒ 走第 3 层推导 ⇒ Domain=.kxpms.cn（与 154 逐字一致）。</text>
+</svg>
+
+<h3>1.2 三处修正（每处都有「改前读数 → 改后读数」）</h3>
+<table>
+<thead><tr><th style="width:130px">层</th><th style="width:44%">改法</th><th>改前 → 改后（实测）</th></tr></thead>
+<tbody>
+<tr><td><b>配置</b><br><span class="small">生产写 1 次</span></td><td>245 的 <code>/etc/llm-gateway-go/env</code> 与运行时 <code>/opt/llm-gateway-go/.env</code>：<code>LLM_GATEWAY_SITE_DOMAIN</code> 由 <code>itestu.cn</code> 订正为 <code>kxpms.cn</code>（各留备份，各只动 1 行、1 字节差）</td><td><code>Domain=itestu.cn</code>（浏览器拒收）<br>→ <code>Domain=kxpms.cn</code>（接受）</td></tr>
+<tr><td><b>后端</b><br><span class="small">代码不变量</span></td><td><code>admin/auth_cookie_helpers.go</code>：新增不变量「<strong>cookie 的 Domain 必须是请求 Host 的父域</strong>」，不匹配即降级 host-only ＋ <code>slog.Warn</code> 点名排查线索</td><td>错配域被签发（= 无效会话）<br>→ 降级 host-only（<b>只会变好</b>：host-only 必被接受，跨注册域共享本来就不可能靠 Domain 实现）</td></tr>
+<tr><td><b>前端</b><br><span class="small">竞态</span></td><td><code>web/src/views/HomeView.vue</code>：访客跳转<strong>先等认证水合 settle</strong>（复用 <code>router/authHydration</code> 等待器）；判据抽成纯函数 <code>homeView.guestRedirect.ts</code></td><td>冷启瞬间 userInfo 为空 ⇒ 已登录用户被判访客<br>→ 「水合未 settle ⇒ 绝不跳转」（vitest <span class="ok">6/6</span>）</td></tr>
+</tbody></table>
+
+<div class="note">
+<strong>当场验证</strong>：<code>GET /api/auth/me</code> 由 <span class="bad">恒 401</span> 变为 <span class="ok">HTTP 200</span>；
+复部署后 Maestro 的<strong>登录三条判据（①弹窗关闭 ②顶栏出现用户名 ③重载后仍能水合）全部 COMPLETED</strong>。
+</div>
+
+<h3>1.3 其余根因（部署链路）</h3>
+<p class="small">245 连续三次部署失败（transport exit 255／打错机器／功能已就绪却被回滚），<strong>不是网络抖动</strong>，
+而是同一族「目标机解析」前提漂移：245 的 sshd 只放行 252 源地址（直连连续 3 次被关闭连接）；<code>8.136.114.245:22</code> 从本 LAN 实际落到 <strong>211</strong>（端口错配会把 245 产物推到 211）。
+修法不是重试，而是<strong>收口</strong>：hop 表 SSOT ＋ 唯一 SSH 入口 ＋ <strong>目标机身份门</strong>（hostname/machine-id 比对，不符即 fail-closed）。</p>
+
+<h2>② 改动文件与关键行为</h2>
+<table>
+<thead><tr><th style="width:26%">文件</th><th style="width:16%">仓</th><th>关键行为</th></tr></thead>
+<tbody>
+<tr><td><code>deploy/deploy-lib/targets.sh</code></td><td>共享库仓</td><td>新增 <code>_ssh_hop_for</code>（hop 表 SSOT）＋ <code>ssh_target_prepare</code>（唯一 SSH 入口，输出 HOST/KEY/OPTS/SCP_OPTS，自动注入跳板 ProxyCommand，scp 单独出 <code>-P</code>）＋ 245/154 的 <code>identity_hostname</code>／<code>identity_machine_id</code></td></tr>
+<tr><td><code>deploy/deploy-lib/ssh-retry.sh</code></td><td>共享库仓</td><td>hop 表补 245 并改为委派 targets.sh（两处必须同步）</td></tr>
+<tr><td><code>scripts/deploy-seamless.sh</code></td><td>本仓</td><td><code>do_deploy</code> 第一步加<strong>目标机身份门</strong>（任何写盘之前比对，fail-closed；旁路 <code>LLM_GATEWAY_SKIP_IDENTITY_CHECK=1</code> 须登记）</td></tr>
+<tr><td><code>scripts/ops/sync-admin-password-from-env.sh</code> 等 7 脚本</td><td>本仓</td><td>统一改走 <code>ssh_target_prepare</code>；admin 同步端口<strong>实测活跃槽</strong>（蓝绿双槽会翻转）而非写死 8781</td></tr>
+<tr><td><code>admin/auth_cookie_helpers.go</code></td><td>本仓</td><td>cookie 域「必须是请求 Host 的父域」不变量；错配降级 host-only ＋ warn</td></tr>
+<tr><td><code>web/src/views/HomeView.vue</code>＋<code>homeView.guestRedirect.ts</code></td><td>本仓</td><td>访客跳转等认证水合；判据纯函数化</td></tr>
+<tr><td><code>cmd/gateway/panic_phase.go</code>（新）＋<code>main.go</code></td><td>本仓</td><td>停机期 panic 加 <code>phase</code> 字段；<strong>停机期不再接管</strong>（让 runtime 打印原始栈 ⇒ 下一次停机即自证真凶）</td></tr>
+<tr><td><code>storage/backend/</code>（新）＋<code>cmd/gateway/storage_mode_init.go</code></td><td>本仓</td><td>存储后端选择落成策略层：能力矩阵 ＋ <code>Decide()</code> 纯函数；未配置⇒按「配没配 PG」自动切换；<strong>非法 mode ⇒ fail-closed</strong></td></tr>
+<tr><td><code>web/src/components/shell/WorkModeSwitch.vue</code></td><td>本仓</td><td>来源徽标 ＋ 复位按钮（<code>resetToPlatformDefault</code> 终于有生产调用方 ⇒ 闭合简易/专家模式死胡同）</td></tr>
+<tr><td><code>scripts/loadtest-gateway-pressure.py</code>（新）</td><td>本仓</td><td>在役网关并行压力腿；<strong>凭据只从环境变量读</strong>（仓内既有脚本只能 <code>--api-key</code> ⇒ 入 argv）</td></tr>
+<tr><td><code>maestro/flows/02-overview-live.yaml</code></td><td>本仓</td><td>apex 的「仪表盘」断言改 optional 标记（生产 apex 由 nginx 302 到运维台 ⇒ 该断言只在本地开发网关成立）</td></tr>
+<tr><td><code>docs/audit/2026-12/</code>（4 份新文档）</td><td>本仓</td><td>四路并行审计产出落仓：简易/专家模式、插件微前端对拍（47 条对拍）、存储后端与 lite 设计（含 schema 草案，<b>未执行</b>）</td></tr>
+</tbody></table>
+
+<h2>③ 测试命令与结果</h2>
+<table>
+<thead><tr><th style="width:44%">命令 / 读数</th><th style="width:16%">结果</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>go test ./internal/ir/ ./domains/promptinjection/ ./domains/hooks/promptinjection/ ./domains/secretmask/ ./security/sensitive/ ./domains/routing/ ./domains/routingstate/ ./domains/transformation/ ./internal/bucket/{core,credit,ratelimit}/ ./maas/ ./maas/billing/</code></td><td><span class="ok">12 包全绿</span></td><td>用户点名的 IR 转换／路由选择／注入检测／脱敏与恢复／用量／token 桶／用户桶</td></tr>
+<tr><td><code>go test ./admin/ -run 'CookieDomain|SessionCookie' -count=1</code></td><td><span class="ok">ok</span></td><td>cookie 域不变量 ＋ 两条既有断言按原意改写 ＋ 新增错配负控</td></tr>
+<tr><td><code>vitest run src/views/homeView.guestRedirect.test.ts</code></td><td><span class="ok">6/6</span></td><td>「水合未 settle ⇒ 绝不跳转」等判据</td></tr>
+<tr><td><code>tests/deploy_target_identity_gate_test.sh</code></td><td><span class="ok">18/18</span></td><td>含 4 条负控：hostname 伪造／machine-id 伪造⇒拒绝、无约束⇒放行、hop 表与 SSOT 不一致⇒红</td></tr>
+<tr><td><code>tests/deploy_ssh_retry_test.sh</code></td><td><span class="ok">21/21</span></td><td>旧断言「245 无 fallback hop」按实测订正为「245 经 252 跳板」</td></tr>
+<tr><td><code>tests/sync_admin_password_from_env_test.sh</code></td><td><span class="ok">84/84</span></td><td>admin 同步脚本（端口实测口径）</td></tr>
+<tr><td><code>go test ./scripts/ursmcheck/</code>（全量门族）</td><td><span class="ok">ok</span></td><td>门族 718.995s；本轮修复行号载体后复跑绿</td></tr>
+<tr><td><code>scripts/deploy-211.sh</code>／<code>deploy-245.sh</code>×2／<code>deploy-154.sh</code></td><td><span class="ok">EXIT=0 ×4</span></td><td>详见 ⑥ 三端部署</td></tr>
+<tr><td><code>maestro/run-local.sh</code>（245 公网）</td><td><span class="ok">8/9 绿</span></td><td>见 ⑦</td></tr>
+<tr><td><code>scripts/loadtest-gateway-pressure.py</code></td><td><span class="warn">A 65% / B 33%</span></td><td>失败全部＝<code>ingress_capacity_exceeded</code>（网关自身闸门）</td></tr>
+</tbody></table>
+
+<h2>④ 子目标达成度审计（按用户清单逐条）</h2>
+<table>
+<thead><tr><th style="width:30%">子目标</th><th style="width:12%">达成</th><th>证据 / 缺口</th></tr></thead>
+<tbody>
+<tr><td>拉取主分支最新代码合并、编译测试修正</td><td><span class="ok">达成</span></td><td>合并远端 5 笔（codeup）零冲突；<code>go build ./...</code> EXIT=0；门族复跑绿</td></tr>
+<tr><td>不活跃子分支清理（逐文件裁决）</td><td><span class="ok">达成</span></td><td>L346 轮已完成（18 删／2 合并／1 远端删）</td></tr>
+<tr><td>提交审计＋总结＋逐条批判修正＋文档同步</td><td><span class="ok">达成</span></td><td>四路并行审计产出落仓；本轮 L347 块 ＋ HTML 终版 ＋ handoff</td></tr>
+<tr><td>简易/专家模式交互 UI 与流程</td><td><span class="ok">达成</span></td><td>死胡同闭合（来源徽标＋复位按钮）；vitest 13/13、i18n 门族 29/29</td></tr>
+<tr><td>请求阶段树页面数据查询审计 ＋ 菜单隐藏</td><td><span class="ok">达成</span></td><td>L346 轮既定：阶段树菜单不改代码；数据审计产出在审计档</td></tr>
+<tr><td>IR／路由／注入／脱敏／用量／token 桶／用户桶 重点回归</td><td><span class="ok">达成</span></td><td>12 包零红（近期修改没有改坏正常代码）</td></tr>
+<tr><td>SQLite↔PG17 全量模式自动切换（设计模式）＋ lite 会话内容落文件</td><td><span class="warn">部分</span></td><td>策略层已落地并零生产影响；<b>级别 B/C 的 DDL·ANALYZE、lite 正文读端点与容量上限、turn_no 语义统一待生产窗口/owner</b></td></tr>
+<tr><td>供应商节点与典型模型探测不及时</td><td><span class="warn">部分</span></td><td>L346 轮修了「探测状态不更新的可恢复清单缺口」；本轮 245 实测：3 模型可用、3 个因上游配额耗尽 503</td></tr>
+<tr><td>插件式架构与微前端完善规划文档</td><td><span class="ok">达成</span></td><td>对拍文档已落仓（47 条对拍；<b>微前端零实现</b>）；W3 的 P0（admin/users.go 未接 registry、installer/ 不在 CI、三个指标零命中）待 owner</td></tr>
+<tr><td>211 日志与 DB 慢 SQL 追踪、优化与验证</td><td><span class="ok">达成</span></td><td>L346 轮完成（取样分析＋优化方案＋验证）；本轮重点回归覆盖受影响包</td></tr>
+<tr><td>211 部署与验证</td><td><span class="ok">达成</span></td><td>89bf2eb3／build_seq 3415；登录 200；nvidia 四模型 3/3＋3/3 PASS、2 个 SKIP（nvidia 侧无可路由绑定）</td></tr>
+<tr><td>245 与 154 部署与验证</td><td><span class="ok">达成</span></td><td>245×2（3233→3235）、154（3234）；详见 ⑥</td></tr>
+<tr><td>Maestro 全面测试（模拟客户端／模拟供应商／并行压力）</td><td><span class="warn">模拟客户端 8/9 绿<br>模拟供应商 12/14 绿<br>并行压力 65%／33%</span></td><td>见 ⑦；<b>覆盖面限制</b>：web 驱动不支持 evalScript ⇒ 页内 JS 强判据只能 WARNED；<b>模拟供应商两条红</b>＝S06（403 语义未裁决）＋ S12（候选缓存失效致 500，★ 真缺陷 ★）</td></tr>
+<tr><td>HTML 图表总结 ＋ 遗留问题</td><td><span class="ok">达成</span></td><td>本文件（①结论/根因 ②改动文件与关键行为 ③测试命令与结果 ④子目标达成度 ⑤遗留风险）</td></tr>
+<tr><td>handoff 下一轮提示词</td><td><span class="ok">达成</span></td><td>随本轮最终回复输出</td></tr>
+</tbody></table>
+
+<h2>⑤ 遗留风险</h2>
+<div class="risk">
+<strong>① 245 数据面「上游延迟主导」＋ 入口闸门默认 4</strong>：单发 <code>glm-5.3-flash</code> 实测 <b>9.7–20.3s</b>；压测 p50 9.3s／p99 75s。
+并发超过 <code>LLM_GATEWAY_INGRESS_MAX_CONCURRENT</code>（245 未设 ⇒ 默认 <b>4</b>）后，请求在门口被 <code>ingress_capacity_exceeded</code> 快速拒绝。
+⇒ 这不是缺陷而是保护行为，但「闸门 4 ＋ 上游 10s+」的组合意味着真实并发下大部分请求被拒。<b>是否调高闸门需 owner 拍板</b>（调高会同步放大上游压力）。
+</div>
+<div class="caution">
+<strong>② 生产 env 的域名类变量缺乏一致性门</strong>：本轮事故的根因是一行 <code>LLM_GATEWAY_SITE_DOMAIN</code> 写错环境。
+本轮做了「代码侧不变量 ＋ 一次性订正」，但<strong>没有</strong>把「env 域名与目标机公网域一致」纳入部署前门 ⇒ 同类事故仍可能复发（建议下一轮补门）。
+</div>
+<div class="caution">
+<strong>③ 停机期 nil 指针 panic 的真凶行仍未定位</strong>：两起生产事件（211 旧槽 a、245 旧槽 8781）同型，<code>addr2line</code> 指向 <code>admin/proxy.go</code> 的 <code>isValidNodeStatus</code>，但 runtime 栈只显示 <code>main.main</code> ⇒ 二者不自洽。
+本轮已把「停机期不接管 panic」落地（⇒ runtime 直接把原始栈打进 journald），<b>下一次 245 部署停旧槽即可自证</b>。
+</div>
+<div class="caution">
+<strong>④ 生产 admin 口令仍在仓内 44 份文件＋git 历史</strong>：本轮只做到「不新增」（脚本改必填环境变量 ＋ fail-fast；新文档改占位符）。
+轮换与公开仓历史改写属 owner 决策（轮换还会使 owner 下发的验证凭据失效）。
+</div>
+<div class="caution">
+<strong>⑤ 存储后端生产级改造待窗口</strong>：级别 B（ANALYZE）／级别 C（分区索引）、lite 正文读端点与容量上限、turn_no 语义统一未做；
+非法 mode 的 fail-closed 行为需 owner 确认（旁路 <code>LLM_GATEWAY_STORAGE_MODE_FALLBACK=full</code> 已备）。
+</div>
+<div class="caution">
+<strong>⑥ W3 插件化的 P0 缺口</strong>：<code>admin/users.go</code> 未接 registry、<code>plugin-runtime/settings_save.go</code> 无 namespace 约束、<code>installer/</code>（含生产投递 SQL）不在 CI、57 个测试文件在 CI 外、三个 Prometheus 指标与两条告警规则零命中。
+</div>
+<div class="risk">
+<strong>⑦ 候选缓存代次失效 ⇒ 直接 500（★ 本轮新发现的真缺陷 ★）</strong>：模拟供应商腿的高压突发场景里，37 个 500 与网关日志 57 条
+<code>candidate lookup invalidated after 3 attempts: candidate cache invalidated during lookup</code> 一一对应 ⇒ <b>缓存代次在查询过程中被并发失效时，重试 3 次耗尽就直接把 500 返给客户端</b>；
+同一根因在低并发场景也各留下 1 个 500（<code>S01</code>／<code>S10</code>／<code>S14</code>）。
+<b>建议</b>：<b>末次重试改为直查（绕过缓存）而不是放弃</b>——本轮<b>登记不代做</b>（改的是路由核心路径，需 owner 拍板）。
+</div>
+<div class="caution">
+<strong>⑧ 上游 429 风暴之后的 403 语义未裁决</strong>：模拟供应商腿的「全故障降级」场景里，10/15 请求返回 <b>403</b>（准入阶段、约 290ms、无上游尝试），同窗网关日志有 <code>error_kind=rate_limit</code> 104 次。
+<b>已定事实</b>：隔离复现（无前序 429 风暴）＝ 15×503、<b>无 403</b>；按「S05 → S06」原序回放 ⇒ 403 出现 ⇒ <b>状态相关</b>。
+<b>未裁决</b>：① 「上游 429 之后客户端该收到 403 / 429 / 503」属产品语义；② <b>本轮未定位到发出该 403 的具体代码行</b>（复现配方见台账 L347 块 ⑭ 段）。
+</div>
+
+<h2>⑥ 三端部署与验证读数</h2>
+<table>
+<thead><tr><th style="width:8%">端</th><th style="width:20%">版本</th><th style="width:16%">部署读数</th><th>部署后验证（独立取证）</th></tr></thead>
+<tbody>
+<tr><td><b>211</b></td><td><code>89bf2eb3</code><br><span class="small">build_seq 3415</span></td><td>L346 轮部署<br><span class="small">nvidia 四模型多轮：3/3＋3/3 PASS，2 个 SKIP（nvidia 侧无可路由绑定）</span></td><td>登录 200；<code>/api/system/version</code> 读数一致</td></tr>
+<tr><td><b>245</b><br><span class="small">第 1 轮</span></td><td><code>3233-89bf2eb3</code></td><td><span class="ok">EXIT=0</span><br>306s／切换 54s／active 8781</td><td>公网 <code>https://llmgo.kxpms.cn/api/system/version</code>＝3233／89bf2eb3；登录 200；凭据解密冒烟 creds=48 failed=0</td></tr>
+<tr><td><b>245</b><br><span class="small">第 2 轮（含修复）</span></td><td><code>3235-f49b4a0b</code></td><td><span class="ok">EXIT=0</span><br>302s／切换 24s／active 8782</td><td>公网版本＝3235／f49b4a0b；<code>Set-Cookie Domain=kxpms.cn</code>；<code>/api/auth/me</code>＝<span class="ok">200</span>（改前 401）</td></tr>
+<tr><td><b>154</b></td><td><code>3234-95a9991b</code></td><td><span class="ok">EXIT=0</span><br>429s／切换 25s／active 8781</td><td>公网 <code>https://llm.kxpms.cn/api/system/version</code>＝3234／95a9991b；登录 200；<code>Domain=kxpms.cn</code>；身份门通过；admin 口令同步零写</td></tr>
+</tbody></table>
+<p class="small">身份门在三次部署中均命中：245 <code>iZbp1ipiir49tmm01urycqZ / 711f2fd0…</code>、154 <code>iZbp1efbv6824518ejqh8aZ / 72ca98e6…</code> ⇒ 「产物写到错误机器」这条风险已被 fail-closed 门覆盖。</p>
+
+<h2>⑦ Maestro 全面测试 ＋ 并行压力（245）</h2>
+<h3>7.1 模拟客户端（浏览器逐页）</h3>
+<div class="note">
+<strong>结论</strong>：修复前首跑 <span class="bad">02–07 六红</span>（全红在登录判据②「顶栏出现用户名」）；
+修复后无负载复跑 <span class="ok">8/9 绿</span> ⇒ <strong>本轮最高价值的修复被 Maestro 当场证实</strong>。
+<span class="warn">仅 08 仍红</span>，其根因已定位为量具侧/交互侧问题，<strong>未代改产品</strong>。
+</div>
+<table>
+<thead><tr><th style="width:24%">flow</th><th style="width:8%">rc</th><th style="width:10%">FAILED</th><th style="width:10%">WARNED</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>01-public-guest</code></td><td class="ok">0</td><td class="ok">0</td><td>4</td><td class="small">访客面（登录弹窗与落地页）</td></tr><tr><td><code>02-overview-live</code></td><td class="ok">0</td><td class="ok">0</td><td>2</td><td class="small">apex「仪表盘」断言改 optional 后转绿（生产 apex 由 nginx 302 到运维台）</td></tr><tr><td><code>03-providers-models</code></td><td class="ok">0</td><td class="ok">0</td><td>2</td><td class="small">供应商与模型页</td></tr><tr><td><code>04-tenants-portal</code></td><td class="ok">0</td><td class="ok">0</td><td>2</td><td class="small">租户门户</td></tr><tr><td><code>05-routing</code></td><td class="ok">0</td><td class="ok">0</td><td>0</td><td class="small">路由页（唯一零 WARNED）</td></tr><tr><td><code>06-keys-requests</code></td><td class="ok">0</td><td class="ok">0</td><td>2</td><td class="small">密钥与请求</td></tr><tr><td><code>07-admin-config</code></td><td class="ok">0</td><td class="ok">0</td><td>2</td><td class="small">管理端配置</td></tr><tr><td><code>08-admin-data-ops</code></td><td class="bad">1</td><td class="bad">1</td><td>1</td><td class="small">仍红：用量增强分析页的投影来源徽标（根因见下）</td></tr><tr><td><code>09-ops-maintain</code></td><td class="ok">0</td><td class="ok">0</td><td>9</td><td class="small">运维台（WARNED 最多，含运维平台不可用态）</td></tr></tbody></table>
+<p class="small">WARNED 合计 24，全部来自 Maestro <b>web 驱动不支持 <code>evalScript</code></b> ⇒ slow-check 一类「页内 JS 计时」断言只能标记、不能判定（与仓内 README §6.6 同口径）。</p>
+<div class="caution">
+<strong>08 的根因（已定位，交互侧未闭合）</strong>：失败现场层级显示页面停在「加载中…」⇒ 等满 60s 后进入
+<strong>错误态</strong>：「用量增强数据没能加载出来，请重试（原因：<code>event: message data: {"type":"queue_snapshot",…}</code>）」
+⇒ <strong>数据聚合被一个 SSE 事件流的解析错误打断</strong>（<code>getUsageEnhancedData</code> 用 <code>Promise.all</code> 聚合 5 个端点 ⇒ 任一失败 ⇒ 整页进错误态 ⇒ 徽标永不渲染）。
+而单独用 curl 调那 5 个端点<b>全部 200</b>、<code>source=request_metrics</code>、<code>degraded=false</code>
+（其中 <code>/api/usage/v2/summary</code> 单发 <b>7.2–10.7s</b>，其余 0.7–3.7s）⇒ <b>端点侧无缺陷</b>；
+「浏览器里那次失败的响应体为何是 SSE 事件流」<b>本轮未定位到代码路径</b>（嫌疑方向：前端同源并发闸门 <code>MAX_SAME_ORIGIN_CONCURRENCY=4</code> ＋ live-stream 订阅）。
+</div>
+<div class="note">
+<strong>一次自我订正（如实登记）</strong>：我一度把 08 的红判成「我自己 12 并发压测造成的负载伪影」
+（依据＝复现时 <code>period-compare</code> 返回 503）。<strong>无负载复测推翻了该判断</strong>——
+503 确是负载伪影，但徽标缺席与它无关。
+<b>教训：「压测中出现的错误」与「压测无关的错误」可能同帧出现 ⇒ 必须【无负载复测】才能定性。</b>
+</div>
+
+<h3>7.2 并行压力（公网入口，真实在役网关）</h3>
+<table>
+<thead><tr><th style="width:16%">档位</th><th style="width:14%">规模</th><th style="width:18%">成功率</th><th style="width:22%">延迟</th><th>失败构成</th></tr></thead>
+<tbody>
+<tr><td><b>A</b> 并发 4<br><span class="small">＝入口闸门阈值内</span></td><td>20 请求</td><td><span class="warn">13/20 ＝ 65%</span></td><td>p50 <b>9.3s</b>／p95 46.7s／p99 <b>75.1s</b></td><td><code>ingress_capacity</code> 5 ＋ <code>gateway_5xx</code>(502) 1 ＋ 网络超时 1</td></tr>
+<tr><td><b>B</b> 并发 12<br><span class="small">＝超闸门</span></td><td>36 请求</td><td><span class="warn">12/36 ＝ 33%</span></td><td>p50 354ms（快速拒绝）／p99 99.1s</td><td>全部 24 个失败均为 <code>ingress_capacity</code>（<b>网关自身闸门，非上游 429</b>）</td></tr>
+</tbody></table>
+<div class="note">
+<strong>判读</strong>：429 的响应体是 <code>ingress_capacity_exceeded</code>（<code>stage=ingress</code>）⇒ <strong>网关自己的入口并发闸门</strong>（阈值来自 <code>LLM_GATEWAY_INGRESS_MAX_CONCURRENT</code>，245 未设 ⇒ 默认 4），
+<strong>不是上游 429、不是缺陷</strong>。真实风险是「上游 10–20s 延迟 ＋ 闸门 4」的组合（见 ⑤①）。
+</div>
+<h3>7.3 模型可用性（245 实测，同一压测窗口）</h3>
+<p class="small"><span class="ok">glm-5.3-flash</span>／<span class="ok">minimax-m3.1-flash</span>／<span class="ok">claude-sonnet-5-5</span> ＝ 200 ✓；<span class="bad">gpt-5.6-luna</span>／<span class="bad">gpt-4o-mini</span>／<span class="bad">deepseek-chat</span> ＝ 503「上游账号配额/余额耗尽」（与 L346 轮 nvidia 侧结论同向）。</p>
+
+<h3>7.4 模拟供应商（mock-only 栈，★ 本机起栈 ★）</h3>
+<div class="note">
+<strong>结论</strong>：<span class="ok">12/14 场景通过</span>（14 场景：基线／故障转移／降级／慢节点／限流／全故障／恢复／流完整性／断流／抖动／混沌／突发／长会话／浸泡），
+<span class="bad">2 红</span>＝<code>S06</code>（全故障降级，★ 403 语义 ★）与 <code>S12</code>（★ 候选缓存失效致 500 ★，★ **真缺陷** ★）。
+★ 全程在<b>生产 <code>cmd/gateway</code> 二进制</b>上跑，<b>四个 mock 供应商容器</b>承担上游；★ 故障注入走各 mock 的 <code>POST /admin/state</code>，
+★ 恢复类杠杆走网关<b>自己的管理 API</b>（<code>node-probe-state/reset</code> ＋ <code>reset-availability</code>）——<b>不绕开产品</b>。
+</div>
+<table>
+<thead><tr><th style="width:24%">场景</th><th style="width:8%">判定</th><th style="width:8%">请求数</th><th style="width:10%">成功率</th><th style="width:9%">p95</th><th>状态码分布</th></tr></thead>
+<tbody>
+<tr><td><code>S01_baseline</code><br><span class="small">基线：全 healthy</span></td><td><span class="ok">PASS</span></td><td>200</td><td>99.50%</td><td>4.3s</td><td class="small">200×199／500×1</td></tr>
+<tr><td><code>S02_single_5xx_failover</code><br><span class="small">单供应商 5xx 故障转移</span></td><td><span class="ok">PASS</span></td><td>120</td><td>100.00%</td><td>2.4s</td><td class="small">200×120</td></tr>
+<tr><td><code>S03_consecutive_5xx_demotion</code><br><span class="small">连续 5xx 降级</span></td><td><span class="ok">PASS</span></td><td>60</td><td>100.00%</td><td>2.0s</td><td class="small">200×60</td></tr>
+<tr><td><code>S04_slow_vendor</code><br><span class="small">慢供应商（5–30s）</span></td><td><span class="ok">PASS</span></td><td>60</td><td>100.00%</td><td>1.9s</td><td class="small">200×60</td></tr>
+<tr><td><code>S05_rate_limit_429</code><br><span class="small">上游 429 限流吸收</span></td><td><span class="ok">PASS</span></td><td>120</td><td>100.00%</td><td>2.6s</td><td class="small">200×120</td></tr>
+<tr><td><code>S06_all_down_graceful</code><br><span class="small">全故障优雅降级</span></td><td><span class="bad">FAIL</span></td><td>15</td><td>0.00%</td><td>17.6s</td><td class="small">503×5／403×10</td></tr>
+<tr><td><code>S07_recovery</code><br><span class="small">故障解除后的恢复</span></td><td><span class="ok">PASS</span></td><td>100</td><td>100.00%</td><td>2.2s</td><td class="small">200×100</td></tr>
+<tr><td><code>S08_stream_integrity</code><br><span class="small">SSE 流完整性</span></td><td><span class="ok">PASS</span></td><td>100</td><td>100.00%</td><td>4.1s</td><td class="small">200×100</td></tr>
+<tr><td><code>S09_broken_stream</code><br><span class="small">断流（EOF 提交）</span></td><td><span class="ok">PASS</span></td><td>40</td><td>100.00%</td><td>1.5s</td><td class="small">200×40</td></tr>
+<tr><td><code>S10_flaky_vendor</code><br><span class="small">抖动供应商（50% 失败）</span></td><td><span class="ok">PASS</span></td><td>200</td><td>99.50%</td><td>4.2s</td><td class="small">200×199／500×1</td></tr>
+<tr><td><code>S11_chaos_mixed</code><br><span class="small">混沌混合故障</span></td><td><span class="ok">PASS</span></td><td>150</td><td>100.00%</td><td>6.4s</td><td class="small">200×150</td></tr>
+<tr><td><code>S12_burst_high_concurrency</code><br><span class="small">高压突发 2000@c100</span></td><td><span class="bad">FAIL</span></td><td>2000</td><td>98.15%</td><td>20.5s</td><td class="small">200×1963／500×37</td></tr>
+<tr><td><code>S13_long_session_multiturn</code><br><span class="small">长会话多轮（10×25）</span></td><td><span class="ok">PASS</span></td><td>250</td><td>100.00%</td><td>2.6s</td><td class="small">200×250</td></tr>
+<tr><td><code>S14_sustained_soak</code><br><span class="small">持续浸泡 120s@c50</span></td><td><span class="ok">PASS</span></td><td>785</td><td>99.87%</td><td>10.2s</td><td class="small">200×784／500×1</td></tr>
+</tbody></table>
+<div class="caution">
+<strong>★ 本轮在模拟供应商腿上定位并修掉的根因（★ 真缺陷级）：fresh 卷上「seed admin」必然失败 ⇒ admin 通道从一开始就不存在</strong><br>
+① <b>现象</b>：管理通道 401/400，★ admin 依赖的杠杆（<code>node-probe-state/reset</code>／<code>reset-availability</code>／<code>recover</code>）全部拿不到。<br>
+② <b>证据链</b>：网关日志 <code>seed admin: insert failed</code> → <code>Cannot create user: tenant default has no default organization</code>；
+<code>users</code> 表 <b>0 行</b>；<code>organizations</code> 表 <b>0 行</b>；而 <code>tenants</code> 有 <code>default</code>。<br>
+③ <b>机理</b>：迁移 <code>1004A_default_org_support.sql</code> 只给<b>当时已存在</b>的租户建默认组织；而 <code>default</code> 租户是网关<b>运行时</b>才建的
+（init 脚本跑迁移时 <code>tenants</code> 还是空的）⇒ 该租户永远没有默认组织 ⇒ 触发器 <code>ensure_user_has_org</code> 拒绝建用户 ⇒
+<code>admin.EnsureSeedAdmin</code> 插入失败 ⇒ <code>users</code> 永远空 ⇒ <b>管理员永远登不上</b>。
+<b>生产由安装器（<code>installer/internal/dbinit</code>）兜底，mock 栈绕过安装器</b> ⇒ 这是「网关二进制单独 bootstrap」的路径缺口，<b>不是现网事故</b>。<br>
+④ <b>处置</b>（★ <b>只改测试环境</b>、★ 不动产品语义 ★）：<code>tests/mock-system-test/run-mock-only.sh</code> 补 <code>ensure_default_org</code>（与 1004A 同形的幂等 insert）＋
+<code>ensure_seed_admin</code>（缺 admin 则重启网关让 <code>EnsureSeedAdmin</code> 重跑）＋ <b>新增 G5 门</b>（admin 登录必须拿到 token）⇒ 这条链不会再以「场景红」的面目出现。
+</div>
+<div class="caution">
+<strong>★ 首跑三条红的逐条定性（★ 先取报告数据、再做决定性复验；★ 不凭环境推断 ★）</strong>
+<table>
+<thead><tr><th style="width:12%">场景</th><th style="width:26%">首跑现象</th><th>根因与决定性复验</th></tr></thead>
+<tbody>
+<tr><td><code>S05</code><br>上游 429</td><td><span class="bad">FAIL</span>：<code>alpha_429_served=0</code>（witness 为 0），而成功率 <b>100%（120/120 全 200）</b></td>
+<td><b>量具 witness 失效，不是网关行为问题</b>：首跑时 alpha 已被 S03 的连续 5xx 降级、★ 且<b>没有 admin 杠杆</b>把它恢复 ⇒ alpha 收不到流量 ⇒ mock 的 429 计数恒 0。
+<b>决定性复验</b>：修好 admin 通道后重跑 ⇒ <span class="ok">PASS</span>（<code>alpha_429_served=1</code>、★ 成功率仍 100%、★ 流量落在 beta/gamma/delta ★）⇒ <b>网关对上游 429 的吸收能力达标</b>。</td></tr>
+<tr><td><code>S07</code><br>故障恢复</td><td><span class="bad">FAIL</span>：唯一不满足项＝<code>alpha_back</code>（恢复后 alpha 没回到接流）；<code>recovery_poll</code> 反而绿（3 家可见）、成功率 100%</td>
+<td><b>同一个根因的下游表现</b>：alpha 在 S05 的 429 风暴里被降级、★ 无 admin 杠杆 ⇒ <b>降级不可逆</b>。
+<b>决定性复验</b>：修好后重跑 ⇒ <span class="ok">PASS</span>（★ <code>alpha</code> 重新接流（vendors 里 alpha=1）、★ <code>admin_recover</code> 打出 <code>providers_reset=4</code>／<code>availability_reset=4</code> ★）。</td></tr>
+<tr><td><code>S12</code><br>高压突发</td><td><span class="bad">仍红</span>：成功率 98.15%（★ 37 个 500 ★）＋ p95 20.5s，两条判据都不达</td>
+<td><b>★ 真产品缺陷（★ 已定位 ★）</b>：37 个 500 与网关日志里 57 条
+<code>failed to get candidates from provider: candidate lookup invalidated after 3 attempts: candidate cache invalidated during lookup: queried generation 41, current generation 42</code>
+<b>一一对应</b> ⇒ <b>候选缓存代次在查询过程中被并发失效 ⇒ 3 次重试耗尽 ⇒ 直接 500 给客户端</b>。
+★ 同一根因在 S01／S10／S14 也各留下 1 个 500（<b>低并发下也会偶发</b>）。
+<b>建议</b>（★ 登记不代做 ★）：★ 末次重试改为<b>直查</b>（★ 绕过缓存 ★）而不是放弃。</td></tr>
+</tbody></table>
+</div>
+<div class="caution">
+<strong>★ 剩下的 S06：★ 判据与语义之争（★ 事实已定、★ 产品口径未裁决 ★）</strong>：
+<b>已定事实</b>：★ 全故障下 <b>0% 成功</b>（★ 无伪成功 ★）、★ 墙钟 <b>18.6s</b>（★ &lt; 90s 的快速失败判据达标 ★）；★ 但 15 个请求里 <b>10 个 403</b> ＋ 5 个 503 ⇒ 撞上场景判据「状态全部为 5xx/超时族」。
+★ <b>403 是状态相关的</b>：★ 隔离复现（全 down、无前序 429 风暴）＝ <b>15×503</b>、★ 无 403；★ 按「S05 → S06」原序回放 ⇒ 403 出现（★ 9×403＋3×503 ★）；★ 网关日志同窗有 <code>error_kind=rate_limit</code> 104 次、★ 准入阶段拒绝（★ 耗时约 290ms、★ 无上游尝试 ★）。
+★ <b>未裁决</b>：★ 「上游 429 风暴之后，客户端该收到 403 还是 429/503」属<b>产品语义</b>，★ 且<b>本轮未定位到发出该 403 的具体代码行</b> ⇒ <b>登记为遗留项</b>（★ 见 ⑤⑧ ★），★ 不代改产品 ★。
+</div>
+<div class="note">
+<strong>量具自身缺陷（本轮当场修掉两处）</strong>：① <b>并发 worker 契约</b>：同一文件里两种写法并存（返回列表 vs 写共享闭包并隐式返回 <code>None</code>）⇒ 每个线程收尾抛
+<code>TypeError: 'NoneType' object is not iterable</code> ⇒ 实测 <b>160 条</b>栈回溯（S12 100＋S13 10＋S14 50）；已统一成「必须返回列表」，并让
+<code>run_concurrent</code> 对违例/异常<b>显式报错</b>而不是静默丢样本。② <b>失败信息不可辨</b>：admin 登录失败时脚本对 401（★ 口令错 ★）与 400（★ <code>captcha_required</code> ★）打印<b>同一句</b>
+「both passwords rejected」⇒ 排查被误导（★ 验证码闸门按 IP 计数、★ 阈值 3、★ 滑窗 15 分钟 ⇒ <b>压测每个场景重试一次 ⇒ 每次都刷新窗口 ⇒ 该 IP 被永久锁死</b> ★）。
+</div>
+<p class="small">另有两项如实登记：① <b>第三条恢复杠杆的路径已过期</b>：★ 脚本调的 <code>/api/providers/{id}/credentials/{id}/recover</code> 在产品里不存在（★ 终版报告里 4 条 404 ★）⇒ 该腿实为空操作（★ 前两条腿有效，★ S07 仍转绿 ★）；② <b>迁移失败台账的读取路径不一致</b>：★ 起栈脚本从 PG 容器读、★ 压测脚本从 clients 容器读 ⇒ 报告里的 <code>migration_failures</code> 恒为 0，★ 而起栈日志实测 <b>22 条</b>。</p>
+
+<p class="small"><b>权威报告已入库</b>（★ 压测脚本自己的产物目录 <code>tests/mock-system-test/reports/</code> 被 <code>.gitignore</code> 忽略 ⇒ 证据不进仓就等于没有 ★）：<code>docs/audit/2026-12/2026-12-05-mock-only压测报告-14场景终版.md</code>（★ 人类可读 ★）与同名 <code>.json</code>（★ 机器可读、★ 含每场景 details ★）。</p>
+<h2>⑧ 台账纪律（本轮）</h2>
+<ul class="small">
+<li><b>取号</b>：四查 <code>L347</code>／「第 218 轮」全 0（主档 0 ＋ 归档档 0 ＋ 提交信息三链并查 0 ＋ manifest 0）⇒ 终取 <code>L347</code>／「第 218 轮」，<b>零让号</b>。</li>
+<li><b>体积</b>：落笔前主档 517,339B／余量 6,949B ⇒ 本块 ≈32KB 装不下 ⇒ <b>归档两块</b>（L316 26,578B ＋ L306 59,197B）⇒ 归档后 474,887B／余量 49,401B ⇒ 落块后仍余 ≈17KB 起步余量。</li>
+<li><b>归档流程</b>：声明（<code>5fb9594912</code>／<code>7c02019fd842</code>，均先于归档到达远端）→ 归档 → manifest 手工补 6 列（位置／行数／sha256 与归档档实测一致）。</li>
+<li><b>推送</b>：只推 fast-forward；推前 <code>git fetch</code> ＋ FF 检查（codeup 曾推进 5 笔 ⇒ 先合并再推）；推后 <code>git ls-remote</code> <b>双链</b>对拍一致（<code>1f27bf3130</code>）。</li>
+<li><b>跨仓</b>：本轮改动跨两仓 ⇒ 共享库仓 <code>ai-native-tools</code>（<code>deploy/deploy-lib</code>＝本仓符号链接的指向）已提交并推送（<code>43a4979b</code>，对拍一致）。</li>
+<li><b>踩坑登记</b>：① 跨仓符号链接的改动不会出现在本仓 <code>git status</code>；② <strong>env 备份文件名会自证写入方</strong>（<code>env.bak.site-domain.20261205-013212</code> ⇒ 定位到 01:32 的写入）；③ 压测脚本的并发语义要自己核（轮次必须串行）；④ <strong>生产机上的红要先问「是不是我自己压出来的」</strong>（period-compare 的 503 出现在自伤压测中）。</li>
+</ul>
+
+<footer>
+生成于 2026-12-05 · 车道 <code>llm-gateway-go-3</code> · 第 218 轮（L347）· 数据来源：各命令退出码与生产机实测读数，未跑的一律标注「未跑」</footer>
+
+</div>
+</body>
+</html>

@@ -2799,9 +2799,22 @@ func (h *LiveStreamSSEHub) replay(ctx context.Context, tenantID string, isSuper 
 		LEFT JOIN models_canonical mc ON mc.id = rl.canonical_id
 		WHERE rl.ts >= NOW() - INTERVAL '2 hours'
 		  ` + tenantClause + `
-		ORDER BY rl.ts ASC
+		ORDER BY rl.ts DESC, rl.request_id DESC
 		LIMIT $1
 	`
+
+	// ★ 2026-12-05 修正（阶段树/实时流数据查询审计）：
+	//
+	//	LIMIT 配 ASC 会取到窗口里**最旧**的 N 条 —— 2h 窗口里只要请求数超过
+	//	limit，回放窗就变成「两小时前的旧请求」，而**当前正在发生的请求被丢弃**。
+	//	⇒ Redis 降级到 DB 兜底这条路径上，实时视图看到的是过期数据，
+	//	  而运维最关心的「现在」反而不在画面里（统计及时性 + 准确性双失）。
+	//
+	//	⇒ 改成 DESC 取**最新** N 条，再在 Go 侧反转回时间升序
+	//	  （首帧要求 oldest → newest 渲染，见 HandleLiveStream 的注释）。
+	//	⇒ 次序键加 rl.request_id 与仓内 canonical 次序口径一致
+	//	  （`ORDER BY rl.ts ASC, rl.request_id ASC`，见 R173 的读点登记），
+	//	  同时消掉同一毫秒多条时的次序抖动。
 
 	rows, err := h.db.Query(cctx, query, args...)
 	if err != nil {
@@ -2854,6 +2867,12 @@ func (h *LiveStreamSSEHub) replay(ctx context.Context, tenantID string, isSuper 
 	// 闲」。上抛给调用方，由它按既有语义 warn + 跳过首帧。
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("live stream replay: iterate rows: %w", err)
+	}
+	// 查询按 DESC 取「最新 N 条」，这里反转回时间升序 —— 首帧要求
+	// oldest → newest 渲染（HandleLiveStream 的首帧注释）。
+	// ★ 不反转的话，前端会把最新的一批画在最左边，与既有渲染口径相反。
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
 	}
 	return filterLiveRequestsByProbeSub(out, wantProbe), nil
 }
