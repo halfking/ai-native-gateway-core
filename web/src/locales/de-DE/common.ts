@@ -562,18 +562,10 @@ export default {
       reparseAllDone: '{ok} von {total} neu eingelesen; {left} weiterhin unlesbar.',
       reparseAllFailed: 'Das gesammelte Neu-Einlesen wurde nicht abgeschlossen. Kurz warten und erneut versuchen.',
       detailNone: '(keine)'
-
-  },
-
-  dialog: {
-    confirmTitle: 'Please confirm',
+    }
   },
 
   dialog: {
     confirmTitle: 'Bitte bestätigen',
-  },
-
-  dialog: {
-    confirmTitle: 'Bitte bestätigen',
-  },
+  }
 }
