@@ -392,7 +392,7 @@ $ grep -cE '\.go:[0-9]' docs/archive/process/incidents-collection/2026-08-31-154
 | L5 | **acc `ACC_AUTO_APPROVE_ENABLED` 默认开** | 与 W004 fail-closed 语义冲突（配置层默认旁路） | ✅ **生产实际取值已实测（2026-12-06）＝开**。① 代码口径：`acc-go/internal/auth/autoapproval.go` 的 `DefaultAutoApprovalEnabled = true`，注释明写「生产必须显式设 `=0`」；未知值按 OFF 处理，且**启动时把生效态打进日志**。② 实测：`211` 上 `acc-go-211`（2026-11-27 启动，version 9015429f）与 `acc-go-geo-211`（2026-12-04 启动，version geo-trial-211-09379e7b、**自报 env=prod**）的启动日志都打了 `AUTO-APPROVAL IS ON … set ACC_AUTO_APPROVE_ENABLED=0 before production`，且 `env_var_value` 为空 ⇒ 未设置 ⇒ 取默认 ON；`252` 的 `acc-go-252`、`245` 的 `acc-green`/`acc-blue` 容器 env 里该变量**零条**。⇒ **生产审批闸门是开着的**，其中一个容器自报 env=prod ⇒ 与 W004 fail-closed 语义直接冲突 | **动作**：在生产部署里显式补 `ACC_AUTO_APPROVE_ENABLED=0`（代码已有开关，只需配置层补齐），并复跑启动日志确认该 WARN 消失 |
 | L6 | **crm-browser-agent 未纳入 git**（15 个 untracked、无 origin） | 归属未定 | ★ **2026-12-06 复核：未变**（该仓仍 **15 项未跟踪**、无 origin）⇒ 仍待 owner 定归属 |
 | L7 | **各仓脏工作区**（多属并行会话在途） | 并行会话未收尾 | ★ **2026-12-06 全域复核（46 仓实测）**：脏仓 **10 个**（台账原写 8，**计数已漂移**）：`ai-platform/memora` 1 ／ `application/crm-browser-agent` 15（= L6） ／ `client/RedClaw` 12 ／ `deploy/envs` 4 ／ `llm-gateway`（父仓）11 ／ `llm-gateway/llm-gateway-go` 3（并行会话在途） ／ `llm-gateway/llm-gateway-go-cursor` **17**（= L13，见该行保全） ／ `tools/cloudreve` 3 ／ `tools/myvpn` 2 ／ `tools/network-switch` 6 ⇒ **本轮不碰**，按会话收口逐项处置 |
-| L8 | **两处测试量具无牙**：doc-tools `test_scope_identity_pg.py` 26 skipped（fixture 在仓外）、brandmind 3 个 W048 PG 测试 `fixture required` | fixture manifest 不在版本库 | 补 CI 侧 fixture 生成器；或明确这些测试为「需私有 fixture 的隔离测试」并登记跳过原因 |
+| L8 | **两处测试量具无牙**：doc-tools `test_scope_identity_pg.py` 26 skipped（fixture 在仓外）、brandmind 3 个 W048 PG 测试 `fixture required` | fixture manifest 不在版本库 | ⚠️ **2026-12-06 续轮三：两处分头处置——doc-tools 那一半已治本，brandmind 那一半仍开着**。① **doc-tools 半边已闭合**：根因是**没人生产 fixture**（分支自带 `replay-schema-003.py` 与 `run_checks.py` 都只**消费** manifest，**没有人生成它**）⇒ 已补 `scripts/gen_scope_fixture.py` 并落仓（doc-tools `bb4faa2`）：起一次性 PG 容器 → **集群级建非属主 app 角色** → 生成 RS256 密钥对 → 写 manifest → 在**临时 worktree** 里跑分支自带重放脚本 ⇒ **实测 26 skipped ⇒ 26 passed（2.07s）**、分支整条验证链 7 步全 exit 0、**故障注入后容器/worktree/临时目录零残留**（详见 §八之四）。② **brandmind 半边仍开着**：3 个 W048 PG 测试仍报 `fixture required`，本轮**未动 brandmind**（与 doc-tools 不同仓、且无同类分支自带重放脚本可接）⇒ **仍需按本行原建议处置**（补 fixture 生成器，或明确登记为「需私有 fixture 的隔离测试」并写清跳过原因） |
 | L9 | **brandmind / crm 的保全分支待合入 main** | 两批成果已推独立分支，需与主线协调合入 | `audit/2026-12-05-geo-collaboration-wip`（5d2759c）、`audit/2026-12-05-crm-governance-wip`（e3ea298）｜★ **2026-12-06 复核**：两条分支**都仍存在且都未并入 origin/main**（brandmind 在 `application/brandmind-go`、crm 在 `application/crm-go`，各自 codeup+origin 双远端都在）⇒ 成果未丢，**但仍待与主线协调合入** |
 | L10 | **dockertest PG 容器泄漏** | crm-go 的 `internal/testutil/pg.go` 无 `TestMain` 回收 ⇒ 每跑一次 `go test` 漏 1 个 postgres 容器 + 匿名卷。并行会话的未提交改动（`pg.go` 加锁 + `pg_testmain_test.go` 的 TestMain）已定位根因并正在修 | 本轮实测残留：**18 个 postgres:15-alpine 容器在跑 / 3.19GB 卷**（并行会话记录的峰值为 175 容器 / 13.6GB）。✅ **2026-12-06 续轮二复验：修复已进仓且生效**。① 仓内已有 `internal/testutil/pg_testmain_test.go` 等 **6 处** `TestMain`（含 `internal/csagent/session/pg_testmain_test.go`）⇒ 回收机制在仓；② **实跑复验**：本轮跑完 crm-go 的 `internal/csagent/session` 包测试后，**本机无新增 postgres 容器残留**（唯一在跑的 `wizardly_merkle` 是 14 小时前的既有容器，非本轮产生）⇒ **泄漏已收口**；③ **残留改集中在 211 的 docker 堆积**：`docker system df` 实测 975 镜像（144.2GB，**可回收 119.5GB**）／308 容器（70 active，1.897GB）／267 卷（140 active，16.71GB）／**构建缓存 923 项 196.1GB（可回收 177.6GB）**；211 磁盘 315G/1.4T（**23%**）⇒ **当前无磁盘压力** ⇒ **登记不代删**（清理属破坏性动作，需 owner 授权） |
 | L11 | **crm-go `internal/csagent/session` 包测试隔离缺陷** | 包级共享连接池被先关 ⇒ 多个用例报 `closed pool`；单跑某用例 PASS、全包跑必 FAIL。**在未含本轮改动的 main 上同样 FAIL** ⇒ 既有问题，非保全改动引入 | ✅ **2026-12-06 实跑复验已收口**：`go test ./internal/csagent/session/ -count=1` ⇒ **ok 2.639s / EXIT=0** ⇒ 「全包跑必 `closed pool`」**不复存在**（他车道的 TestMain 修复已进仓并生效）⇒ 本条**无需再动** |
@@ -564,7 +564,7 @@ $ grep -cE '\.go:[0-9]' docs/archive/process/incidents-collection/2026-08-31-154
 - ⇒ 下一步仍需 owner **显式**确认两件事：① 是否授权执行 022（生产写）并给出/授权取生产容器的实际 DSN；
   ② doc-tools 令牌签发方与 grant 置备规则的正式口径（确认后才做鉴权接线）。
 
-### 8.3.6 本轮**没有**做到的事（如实登记）
+### 8.3.8 本轮**没有**做到的事（如实登记）
 
 - **未**取得**生产**库的 `pg_get_constraintdef` 实况 ⇒ **L2 仍开着**（只差生产容器的实际 DSN）
 - **未**在生产库执行 022（生产写，须 owner 批准并走发布流程）
@@ -572,6 +572,65 @@ $ grep -cE '\.go:[0-9]' docs/archive/process/incidents-collection/2026-08-31-154
 - **未**重跑全门族：load 11.71 / 15.92 / 14.95 仍高于「load < 10」门槛 ⇒ 不抢跑
   （L16 读数已由并行会话更新为 **8 红**，见 §七 L16 行）
 - **未**推进 L4（doc-tools 令牌签发方 ＋ grant 置备规则）：仍缺产品决策
+
+---
+
+## 八之四、同日续轮三（2026-12-06 05:5x–06:1x）：L8 的 doc-tools 半边治本——**26 skipped ⇒ 26 passed**
+
+> 本节只做一件事：**把 §七 L8 里「量具无牙」的那一半补上牙**。
+> ★ **口径不变**：**唯一权威文件订正原行**（L8 行已就地订正），**不另起新文档** ★
+> ⇒ 台账里的 L8 行现在是**两半分头**的状态：doc-tools 半边**已闭合**，brandmind 半边**仍开着**。
+
+### 8.4.1 根因：不是「测试写坏了」，是**没人生产 fixture**
+
+分支 `codex/enterprise-doctools-routine-integrity-20261011` 上的
+`backend/tests/test_scope_identity_pg.py` 带 `pytest.mark.skipif(not DOC_TOOLS_SCOPE_FIXTURE, ...)`
+⇒ **fixture manifest 不在版本库** ⇒ 实测 **26 skipped**（★ **skip 不是证据** ⇒ 量具无牙 ★）。
+
+★ **关键观察（本轮新找到的一环）**：分支自带的 `replay-schema-003.py` 与 `run_checks.py`
+**都只「消费」这个 manifest**（`DOC_TOOLS_SCOPE_FIXTURE` 指向它）⇒ ★ **没有任何人生成它** ★
+⇒ ⇒ **缺的正是「生产 fixture」这一环**，不是测试本身的写法问题。
+
+### 8.4.2 治本产出（已落 `doc-tools` 仓并推送）
+
+`doc-tools/scripts/gen_scope_fixture.py`（一次性环境、不连生产）：
+
+| 步 | 做什么 | 为什么这么做 |
+|---|---|---|
+| 1 | 临时 worktree（`git worktree add --detach`） | ★ **只读检出**：不改目标分支、不挪它的 HEAD |
+| 2 | 起一次性 `postgres:15-alpine` 容器（随机端口、随机口令） | 不碰任何真实库；口令随机且只写进 manifest、**不回显** |
+| 3 | **集群级建非属主 app 角色** `doc_tools_app` | ★ 分支的重放脚本会 `GRANT … TO <app_user>` ⇒ **角色必须先存在**；角色是**集群级**对象 ⇒ 重放脚本那句 `DROP DATABASE` **不会**删掉它；★ **刻意不是库属主** ⇒ RLS 对它生效（测试要的正是「非属主视角」） |
+| 4 | `openssl` 生成 RS256 密钥对 | 与测试约定的 `synthetic-key-1` 同款 |
+| 5 | 写 manifest（`container`/`database`/`password`/`app_user`/`app_password`/`port`/两个密钥路径） | 分支两个脚本都靠它 |
+| 6 | 跑分支自带 `replay-schema-003.py`（建库 / 001→002→003 / 故障注入 / grants 置备） | ★ **不重写业务逻辑**：用分支自己的重放器 |
+| 7 | 可选跑 `pytest backend/tests/test_scope_identity_pg.py` | ⇒ **26 skipped 的真跑** |
+| 8 | 收尾：停容器 + `worktree remove --force` + `worktree prune` + 删临时目录 | ★ 见 8.4.4 的失败路径实测 |
+
+### 8.4.3 实跑读数（2026-12-06，本机一次性环境）
+
+| 步骤 | 结果 | 说明 |
+|---|---|---|
+| `replay-schema-003.py`（分支自带） | **exit 0** | 建库 / 迁移 / 故障注入 / grants 置备全通 |
+| `pytest test_scope_identity_pg.py` | **26 passed（2.07s）** | ★ **原先 26 skipped ⇒ 本轮全部真跑通过** |
+| 分支整条验证链（`run_checks.py`） | **7 步全部 exit 0** | `canonical-003` / `002-only-tcp` / `focused-startup-pg` / `review-overlay` / `review-regressions-pg` / `full-backend` / `startup-tcp` |
+| `pip-audit` | **失败** | ★ **本机到 pypi 的 SSL 被中断** ⇒ **环境问题，不是依赖漏洞结论**（不把环境失败写成安全结论，也不写成漏洞） |
+
+### 8.4.4 失败路径也实测过（★ 「清理」不能只在成功路径成立 ★）
+
+★ **改前发现并修掉的一个真缺陷**：容器与 worktree 的创建原本在 `try:` **之前**
+⇒ **任何一步中途失败 ⇒ 容器与 worktree 留在机器上** ⇒ 已重构为**全流程 `try/finally` 兜底**。
+
+| 场景 | 实测 |
+|---|---|
+| 正常路径 | `== 收尾：停容器 + 删 worktree` ／ `== 临时目录已清理` ⇒ **exit 0** |
+| **故障注入**（故意用不存在的 python 解释器 ⇒ 重放步骤抛异常） | **exit 1** ⇒ **容器 0 个残留**（`docker ps -a --filter name=dt-scope-fixture` 为空）／**worktree 只剩主仓 1 个**（`git worktree list`）／**临时目录已清**（`/tmp/dt-scope-fixture-*` 为空） |
+
+### 8.4.5 本轮**没有**做到的事（如实登记）
+
+- **未**动 **brandmind** 那 3 个 W048 PG 测试 ⇒ **L8 的另一半仍开着**（与 doc-tools 不同仓、且无同类「分支自带重放器」可接）
+- **未**做任何**鉴权接线**、**未**建令牌、**未**置备 grant ⇒ **L4 仍缺那两条产品决策**
+- **未**碰 CRM 生产库 ⇒ **L2 仍开着**（只差生产容器的实际 `CRM_GO_DATABASE_URL`）
+- **未**执行生产写（022／023 的生产落地仍须 owner 显式授权）
 
 ---
 
