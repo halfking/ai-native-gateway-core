@@ -110,6 +110,16 @@ bash tests/mock_only_pg_image_probe_test.sh
 # ★ 零外部依赖：纯 python3 标准库，不碰 docker、不连网关。
 echo "[verify] mock-only loadtest concurrency worker contracts"
 python3 tests/mock_only_loadtest_contract_test.py
+# 2026-12-05（L353 轮）：模拟供应商腿调用的端点必须在产品路由表里真实存在。
+# 实测上一轮那条腿调的是 POST /api/providers/{pid}/credentials/{cid}/recover
+# ——产品里**没有**这个端点（凭据级子路径只有 reset-availability 等 7 个）
+# ⇒ 终版报告那 4 条 404 就是它 ⇒ 那条腿实为空操作 ⇒ 而没人拿产品路由表
+# 对拍过量具调了什么。这道门按「产品真实 dispatch 逐条解析量具端点」判定：
+# 字面路由全仓 mux.HandleFunc 抽取；/api/providers/ 前缀按 handleProviders 的
+# 一级标签与 handleProviderCredentials 的凭据级动作标签两级分别判（不并集）。
+# ★ 零外部依赖：纯 python3 标准库，不碰 docker、不连网关。
+echo "[verify] mock-only endpoint contract vs product routes"
+python3 tests/mock_only_endpoint_contract_test.py
 echo "[verify] deploy session write environment contracts"
 bash tests/deploy_session_write_env_test.sh
 echo "[verify] rollback running-service verification"
