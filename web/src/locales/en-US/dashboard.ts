@@ -11,12 +11,12 @@ export default {
     board: 'Board',
     liveStream: 'Live Request Stream',
     sessionStats: 'Sessions & Statistics',
-    selfcheck: 'Self-check',
+    selfcheck: 'Self-check'
   },
   // ★ N1：legacy-caliber disclosure badge for the blocks still on the old session universe.
   stats: {
     legacyCaliberLabel: 'Old caliber',
-    legacyCaliberTitle: 'These blocks (trend / health / errors / performance) are still computed on the old session universe — not the same measure as the panel KPI, so they cannot be added to or compared with the KPI directly.',
+    legacyCaliberTitle: 'These blocks (trend / health / errors / performance) are still computed on the old session universe — not the same measure as the panel KPI, so they cannot be added to or compared with the KPI directly.'
   },
   v2: {
     quickApiKey: 'API Key',
@@ -31,18 +31,18 @@ export default {
     creditsSub: 'Pricing × tokens',
     creditsDegraded: 'Credits view {view} not initialized: this figure is unreliable',
     summaryDegraded: "Aggregate view {view} is not initialized: the request/token/cost figures below are unavailable, not zero. Do not use them as a conclusion.",
-    modelCount: 'Models',
+    modelCount: 'Models'
   },
   range: {
     today: 'Today',
     last7d: 'Last 7 days',
     last30d: 'Last 30 days',
-    last90d: 'Last 90 days',
+    last90d: 'Last 90 days'
   },
   tenantLabel: {
     default: 'Whole-site data',
     super: 'Default tenant',
-    tenant: 'Tenant: {tenantId}',
+    tenant: 'Tenant: {tenantId}'
   },
   loadError: 'The dashboard data could not be loaded. Please retry.',
   board: {
@@ -136,7 +136,7 @@ export default {
     trendMore: 'More',
     trendMoreTitle: 'Open the full-page usage trend explorer',
     trendOthers: 'Others',
-    rangeCustom: '{start} to {end}',
+    rangeCustom: '{start} to {end}'
   },
   providerUsage: {
     title: 'Provider usage',
@@ -162,7 +162,7 @@ export default {
     modelBreakdown: 'By model',
     dailyBreakdown: 'Daily model breakdown',
     /** Empty state: no usage records (the degraded state keeps its own wording in `dataLifecycle.usageCost.degraded.title`). */
-    emptyNoResult: 'No usage records for the selected period',
+    emptyNoResult: 'No usage records for the selected period'
   },
   stat: {
     totalRequests: 'Total requests',
@@ -173,10 +173,10 @@ export default {
     activeInDays: 'In the last {days} days, {n} active',
     avgRequestSize: 'Avg Request Size',
     avgResponseSize: 'Avg Response Size',
-    maxLabel: 'Peak',
+    maxLabel: 'Peak'
   },
   table: {
-    colModel: 'Model',
+    colModel: 'Model'
   },
   loading: 'Loading…',
   liveStream: {
@@ -188,18 +188,18 @@ export default {
     legend: {
       success: 'Success',
       inProgress: 'In progress',
-      cancelled: 'Cancelled',
-    },
+      cancelled: 'Cancelled'
+  },
     tooltip: {
       statusValue: {
         success: 'Success',
         inProgress: 'In progress',
         cancelled: 'Cancelled by user',
-        failure: 'Request failed',
-      },
+        failure: 'Request failed'
+  },
       tokenFormat: '{p} + {c}',
-      cacheFormat: 'read {r} / write {w} (hit {pct})',
-    },
+      cacheFormat: 'read {r} / write {w} (hit {pct})'
+  },
     emptyWaiting: 'Waiting for live request stream data…',
     emptyConnecting: 'Connecting to the live stream, loading automatically once connected…',
     groupByQueue: 'By Queue',
@@ -235,8 +235,8 @@ export default {
       in_progress: 'In Progress',
       success: 'Success',
       failure: 'Failure',
-      rate_limited: 'Rate Limited',
-    },
+      rate_limited: 'Rate Limited'
+  },
     idleHeartbeat: 'Heartbeat placeholder',
     tileIdle: 'Idle',
     // 2026-07-14: idle_marker elapsed-minutes labels
@@ -272,10 +272,10 @@ export default {
     sseTestOk: 'SSE connection OK!\nStatus: connected\nURL: {url}',
     sseTestFail: 'SSE not connected\nStatus: {status}\nURL: {url}',
     redisWarning: 'Redis unavailable: {error}. Live data falls back to database queries and may be delayed.',
-    redisFallbackError: 'Cache service connection failed',
+    redisFallbackError: 'Cache service connection failed'
   },
   performance: {
-    avgLatency: 'Avg Latency',
+    avgLatency: 'Avg Latency'
   },
   charts: {
     gradeA: 'Grade A',
@@ -294,7 +294,7 @@ export default {
     sessionTrend: 'Session Trend',
     /** Empty states (2026-10-27 round 14): both used to be `dashboard.noData` ("No data for this period"). */
     emptyNoResultHealthGrade: 'No health grade distribution data for the selected period',
-    emptyNoResultSessionTrend: 'No session trend data for the selected period',
+    emptyNoResultSessionTrend: 'No session trend data for the selected period'
   },
   statsRow: {
     totalSessions: 'Total Sessions',
@@ -306,17 +306,17 @@ export default {
     healthHint: 'From session health score',
     avgLatency: 'Avg Latency',
     totalRequests: 'Total Requests',
-    totalTokens: 'Total Tokens',
+    totalTokens: 'Total Tokens'
   },
   requestTile: {
     childRequestsTitle: 'Child requests ({count}) (expand to view)',
     childRequestsEmpty: 'Child requests (nothing pushed yet, expand to view)',
     actionTrailTitle: 'Action trail ({count}) (expand to view)',
-    actionTrailEmpty: 'Action trail (nothing pushed yet, expand to view)',
+    actionTrailEmpty: 'Action trail (nothing pushed yet, expand to view)'
   },
   operational: {
     title: 'Operations Dashboard',
-    subtitle: 'Comprehensive operational status analysis',    timeRange30d: 'Last 30 days',    overviewDays: 'Operations Overview ({days} days)',
+    subtitle: 'Comprehensive operational status analysis',    overviewDays: 'Operations Overview ({days} days)',
     totalRequests: 'Total Requests',
     totalTokens: 'Total Tokens',
     totalCost: 'Total Cost',
@@ -334,11 +334,10 @@ export default {
     topTenants: 'Top 5 Tenants',
     errorAnalysisTitle: 'Error Analysis',
     trendAnalysisTitle: 'Trend Analysis',
-    trendDataPoints: '{count} data points',    systemHealthSelfcheck: 'System Health - Self-check (Last 24 hours)',    probeLoop: 'Probe Loop',    lastStatus: 'Last status',    footerHint: 'Note: Operations dashboard data is from server cache (30s TTL), not real-time.',
+    trendDataPoints: '{count} data points',    footerHint: 'Note: Operations dashboard data is from server cache (30s TTL), not real-time.',
     dataTimeRange: 'Data time range: last {days} days',
-    emptyNoData: 'No data',
-    degradedReason: 'Degraded: {reason}',    degradedSummary: '⚠️ {hint}',
+    emptyNoData: 'No data',    degradedSummary: '⚠️ {hint}',
     degradedTrends: '⚠️ {reason}',
-    requestsCount: '{count} requests',
-  },
-}
+    requestsCount: '{count} requests'
+  }
+  }

@@ -10,7 +10,7 @@ export default {
     resetToPlatform: 'Rétablir le défaut de la plateforme',
     sourceLocal: 'Choix local',
     simpleHint: 'L\'accueil est la liste des accès ; les pages expert sont regroupées dans « Avancé »',
-    expertHint: 'Navigation complète et toutes les pages',
+    expertHint: 'Navigation complète et toutes les pages'
   },
   accessList: {
     title: 'Liste des accès',
@@ -22,7 +22,7 @@ export default {
     neverUsed: 'Jamais utilisé',
     lastUsed: 'Dernière utilisation',
     signKey: 'Émettre une clé de passerelle',
-    usageHint: 'Les totaux couvrent toutes les requêtes depuis l\'émission ; il n\'existe pas encore de compteur par clé et par jour.',
+    usageHint: 'Les totaux couvrent toutes les requêtes depuis l\'émission ; il n\'existe pas encore de compteur par clé et par jour.'
   },
   providers: {
     title: 'Fournisseurs',
@@ -39,12 +39,10 @@ export default {
     offLabel: 'Désactivés / sans trafic',
     offEmpty: 'Aucun fournisseur désactivé ou sans trafic',    noProvider: 'Aucun amont connecté pour l\'instant',
     added: 'Connecté ; sonde en arrière-plan',
-    models: 'Modèles',    modelsWithRequests: 'Modèles avec des demandes dans cette période',    modelsUnit: 'modèles',
-    modelsEmpty: 'Aucun',    last30Days: 'Derniers 30 jours',
-    requests: 'demandes',
-    enable: 'Activer',    loadFailed: "La liste des fournisseurs n'a pas pu être chargée. Veuillez réessayer",
+    models: 'Modèles',    modelsUnit: 'modèles',    last30Days: 'Derniers 30 jours',
+    requests: 'demandes',    loadFailed: "La liste des fournisseurs n'a pas pu être chargée. Veuillez réessayer",
     addFailed: "L'amont n'a pas pu être connecté. Veuillez réessayer",
-    primaryCredentialLabel: 'Identifiant principal de {name}',
+    primaryCredentialLabel: 'Identifiant principal de {name}'
   },
   keys: {
     subtitle: 'Émettez une clé avec deux champs ; le locataire et l\'application sont remplis automatiquement avec les valeurs par défaut',
@@ -64,7 +62,7 @@ export default {
     tenant: 'Locataire',
     application: 'Application',
     autoFillHint: 'Les champs suivants sont remplis automatiquement avec les valeurs par défaut :',
-    advancedHint: 'Besoin de plus d\'options ? Passez en mode expert pour le formulaire d\'émission complet.',
+    advancedHint: 'Besoin de plus d\'options ? Passez en mode expert pour le formulaire d\'émission complet.'
   },
   overview: {
     clientRecentTitle: 'Récemment utilisés',
@@ -85,29 +83,29 @@ export default {
       provider_warning: "Certaines sources signalent un avertissement, vérifiez-les sur la page des fournisseurs",
       selfcheck_failed: "Le dernier auto-diagnostic a échoué, vérifiez-le sur la page d'auto-diagnostic",
       selfcheck_stale: "L'auto-diagnostic système ne s'est pas exécuté depuis plus de 7 jours",
-      stats_unavailable: 'Les statistiques sont temporairement indisponibles, réessayez plus tard',
-    },
+      stats_unavailable: 'Les statistiques sont temporairement indisponibles, réessayez plus tard'
+  },
     stat: {
       requests: "Requêtes aujourd'hui",
       successRate: 'Taux de réussite',
       tokens: 'Jetons utilisés',
       cost: "Coût d'aujourd'hui",
       activeKeys: 'Clés activées',
-      models: 'Modèles utilisés',
-    },
+      models: 'Modèles utilisés'
+  },
     statScope: {
       today: "Aujourd'hui seulement",
       enabled: 'Activées / total',
-      inUse: "Appelés aujourd'hui",
-    },
+      inUse: "Appelés aujourd'hui"
+  },
     statUnavailable: 'Indisponible',
     statFailures: '{n} échecs',
     issueAction: 'Traiter',
     action: {
       addProvider: 'Connecter une source',
       signKey: 'Émettre une clé de passerelle',      requests: 'Voir les requêtes',
-      chat: 'Ouvrir la conversation',
-    },
+      chat: 'Ouvrir la conversation'
+  },
     onboardingTitle: 'Trois étapes pour être opérationnel',
     onboarding: {
       provider: 'Connecter une source',
@@ -115,8 +113,8 @@ export default {
       key: 'Émettre une clé de passerelle',
       keyDone: '{count} clés émises',
       client: 'Diriger un client vers la passerelle',
-      clientDone: '{count} clients appellent la passerelle',
-    },
+      clientDone: '{count} clients appellent la passerelle'
+  },
     inactiveLabel: 'Désactivé / jamais utilisé',
     accessListUnavailable: "La liste d'accès n'a pas pu être chargée, veuillez réessayer",
     providerTitle: 'État des sources',
@@ -137,7 +135,6 @@ export default {
     trendUnavailable: 'Impossible de lire les données de tendance',
     trendEmpty: 'Pas de trafic ces 7 derniers jours',
     topModelsEmpty: "Pas encore de trafic aujourd'hui",
-    loadFailed: "Les données de vue d'ensemble n'ont pas pu être chargées, veuillez réessayer",
-  },
-
-}
+    loadFailed: "Les données de vue d'ensemble n'ont pas pu être chargées, veuillez réessayer"
+  }
+  }

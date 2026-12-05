@@ -6,12 +6,12 @@ tabs: {
     board: 'Board',
     liveStream: 'Flux de requêtes en direct',
     sessionStats: 'Sessions et statistiques',
-    selfcheck: 'Auto-vérification',
+    selfcheck: 'Auto-vérification'
   },
   // ★ N1：marqueur de calibra pour les blocs encore calculés sur l'ancien univers de sessions.
   stats: {
     legacyCaliberLabel: 'Ancienne méthode',
-    legacyCaliberTitle: 'Ces blocs (tendance / santé / erreurs / performance) sont encore calculés sur l’ancien univers de sessions : ce n’est pas la même mesure que le KPI du panneau, ils ne doivent donc pas être additionnés ni comparés directement au KPI.',
+    legacyCaliberTitle: 'Ces blocs (tendance / santé / erreurs / performance) sont encore calculés sur l’ancien univers de sessions : ce n’est pas la même mesure que le KPI du panneau, ils ne doivent donc pas être additionnés ni comparés directement au KPI.'
   },
 v2: {
     quickApiKey: 'API Key',
@@ -26,7 +26,7 @@ v2: {
     creditsSub: 'Pricing × tokens',
     creditsDegraded: 'Vue crédits {view} non initialisée: ce chiffre n’est pas fiable',
     summaryDegraded: "Vue agrégée {view} non initialisée: les chiffres de requêtes/tokens/coûts ci-dessous sont indisponibles, pas à zéro. À ne pas utiliser comme conclusion.",
-    modelCount: 'Modèles',
+    modelCount: 'Modèles'
   },
   range: {
     today: "Aujourd'hui",
@@ -137,7 +137,7 @@ v2: {
 
 
 
-    rangeCustom: '{start} to {end}',
+    rangeCustom: '{start} to {end}'
   },
   stat: {
     totalRequests: "Total des requêtes",
@@ -148,10 +148,10 @@ v2: {
     activeInDays: "Au cours des {days} derniers jours, {n} actifs",
     avgRequestSize: "Taille moyenne de requête",
     avgResponseSize: "Taille moyenne de réponse",
-    maxLabel: "Pic",
+    maxLabel: "Pic"
   },
   table: {
-    colModel: "Modèle",
+    colModel: "Modèle"
   },
   loading: "Chargement…",
   liveStream: {
@@ -164,8 +164,8 @@ v2: {
     legend: {
       success: "Succès",
       inProgress: "En cours",
-      cancelled: 'Cancelled',
-    },
+      cancelled: 'Cancelled'
+  },
     tooltip: {
 
 
@@ -175,12 +175,12 @@ v2: {
         success: 'Success',
         inProgress: 'In progress',
         cancelled: 'Cancelled by user',
-        failure: 'Request failed',
-      },
+        failure: 'Request failed'
+  },
 
       tokenFormat: '{p} + {c}',
-      cacheFormat: 'lecture {r} / écriture {w} (taux {pct})',
-    },
+      cacheFormat: 'lecture {r} / écriture {w} (taux {pct})'
+  },
 
     emptyWaiting: 'En attente des données du flux de requêtes en direct…',
     emptyConnecting: 'Connexion au flux en direct en cours, chargement automatique une fois connecté…',
@@ -251,8 +251,8 @@ v2: {
       in_progress: 'En cours',
       success: 'Succès',
       failure: 'Échec',
-      rate_limited: 'Limité',
-    },
+      rate_limited: 'Limité'
+  }
   },
   charts: {
     gradeA: "Note A",
@@ -271,7 +271,7 @@ v2: {
     sessionTrend: "Tendance des sessions",
     /** États vides (2026-10-27 · incrément 14) : les deux graphes utilisaient le `dashboard.noData` générique (« Aucune donnée pour cette période »). */
     emptyNoResultHealthGrade: 'Sur la période sélectionnée, aucune distribution de santé n’est disponible.',
-    emptyNoResultSessionTrend: 'Sur la période sélectionnée, aucune tendance des sessions n’est disponible.',
+    emptyNoResultSessionTrend: 'Sur la période sélectionnée, aucune tendance des sessions n’est disponible.'
   },
 
 
@@ -279,8 +279,7 @@ v2: {
   performance: {
 
 
-    avgLatency: 'Latence moyenne',
-
+    avgLatency: 'Latence moyenne'
   },
 
   providerUsage: {
@@ -307,7 +306,7 @@ v2: {
     modelBreakdown: 'Par modèle',
     dailyBreakdown: 'Répartition quotidienne par modèle',
     /** État vide : aucun enregistrement d’usage (l’état dégradé a son propre texte : `dataLifecycle.usageCost.degraded.title`). */
-    emptyNoResult: 'Sur la période sélectionnée, aucun enregistrement d’utilisation n’est disponible.',
+    emptyNoResult: 'Sur la période sélectionnée, aucun enregistrement d’utilisation n’est disponible.'
   },
   statsRow: {
     totalSessions: "Total Sessions",
@@ -319,17 +318,17 @@ v2: {
     healthHint: "From session health score",
     avgLatency: "Avg Latency",
     totalRequests: "Total Requests",
-    totalTokens: "Total Tokens",
+    totalTokens: "Total Tokens"
   },
   requestTile: {
     childRequestsTitle: 'Sous-requêtes {count} (développer pour voir)',
     childRequestsEmpty: 'Sous-requêtes (aucune donnée reçue, développer pour voir)',
     actionTrailTitle: 'Journal des actions {count} entrées (développer pour voir)',
-    actionTrailEmpty: 'Journal des actions (aucune donnée reçue, développer pour voir)',
+    actionTrailEmpty: 'Journal des actions (aucune donnée reçue, développer pour voir)'
   },
   operational: {
     title: 'Tableau de bord opérationnel',
-    subtitle: 'Analyse complète de l\'état opérationnel',    timeRange30d: '30 derniers jours',    overviewDays: 'Aperçu opérationnel ({days} jours)',
+    subtitle: 'Analyse complète de l\'état opérationnel',    overviewDays: 'Aperçu opérationnel ({days} jours)',
     totalRequests: 'Total des requêtes',
     totalTokens: 'Total des tokens',
     totalCost: 'Coût total',
@@ -347,11 +346,10 @@ v2: {
     topTenants: 'Top 5 locataires',
     errorAnalysisTitle: 'Analyse d\'erreurs',
     trendAnalysisTitle: 'Analyse de tendance',
-    trendDataPoints: '{count} points de données',    systemHealthSelfcheck: 'Santé système - Auto-vérification (24 dernières heures)',    probeLoop: 'Boucle de sonde',    lastStatus: 'Dernier statut',    footerHint: 'Note: Les données proviennent du cache serveur (TTL 30s), pas en temps réel.',
+    trendDataPoints: '{count} points de données',    footerHint: 'Note: Les données proviennent du cache serveur (TTL 30s), pas en temps réel.',
     dataTimeRange: 'Période: {days} derniers jours',
-    emptyNoData: 'Aucune donnée',
-    degradedReason: 'Dégradé: {reason}',    degradedSummary: '⚠️ {hint}',
+    emptyNoData: 'Aucune donnée',    degradedSummary: '⚠️ {hint}',
     degradedTrends: '⚠️ {reason}',
-    requestsCount: '{count} requêtes',
-  },
-}
+    requestsCount: '{count} requêtes'
+  }
+  }

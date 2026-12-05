@@ -7,7 +7,7 @@ export default {
     total: 'Total active',
     bans: 'Bans',
     pins: 'Pins',
-    expiring: 'Expiring in 7d',
+    expiring: 'Expiring in 7d'
   },
   filter: {
     activeOnly: 'Active only',
@@ -16,8 +16,8 @@ export default {
     profile: 'Profile',
     all: '(all)',
     refresh: 'Refresh',
-    loading: 'Loading…',
-    newOverride: '+ New override',  },
+    loading: 'Loading…'
+  },
   create: {
     title: 'New routing override',
     hintPin: 'Pin: model is forced to top of candidates (wins regardless of score).',
@@ -25,13 +25,13 @@ export default {
     errors: {
       taskTypeRequired: 'task_type is required',
       reasonRequired: 'reason is required (audit trail)',
-      banRequiresModel: 'ban mode requires model_chosen',
-    },
+      banRequiresModel: 'ban mode requires model_chosen'
+  }
   },
   table: {
     title: 'Overrides ({n})',
     empty: 'No overrides match the filter. Click "+ New override" to create one.',
     deleteConfirm: 'Delete override #{id} ({mode} {model} for {task})?',
-    deleteFailed: 'Delete failed: ',
-  },
-}
+    deleteFailed: 'Delete failed: '
+  }
+  }

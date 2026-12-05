@@ -30,7 +30,7 @@ export default {
     yes: 'Oui',
     no: 'Non',
     retry: 'Réessayer',
-    more: 'Plus',
+    more: 'Plus'
   },
   status: {
     healthy: 'Opérationnel',
@@ -40,7 +40,8 @@ export default {
     disabled: 'Désactivé',
     pending: 'En attente',
     success: 'Réussi',
-    failed: 'Échoué',  },
+    failed: 'Échoué'
+  },
   feedback: {
     loadFailed: 'Échec du chargement. Veuillez réessayer.',
     saveFailed: 'Échec de l’enregistrement. Veuillez réessayer.',
@@ -72,7 +73,7 @@ export default {
     tenantUpdateFailed: 'La mise à jour des informations du locataire a échoué. Veuillez réessayer.',
     sessionSummarizeFailed: 'La génération du résumé de session a échoué. Veuillez réessayer.',
     sessionAssetExtractFailed: 'L\'extraction des ressources de la session a échoué. Veuillez réessayer.',
-    reasonSuffix: 'Raison : {reason}. Corrigez-la, puis réessayez.',
+    reasonSuffix: 'Raison : {reason}. Corrigez-la, puis réessayez.'
   },
   /**
    * États vides (2026-10-27 · incrément 14 — « état vide en 5 points »).
@@ -90,22 +91,22 @@ export default {
    *   formulation.
    */
   empty: {
-    noResult: 'Aucun enregistrement à afficher.',
+    noResult: 'Aucun enregistrement à afficher.'
   },
   table: {
     actions: 'Actions',
-    status: 'Statut',
+    status: 'Statut'
   },
   pagination: {
     total: '{n} au total',
     pageOf: "Page {page} sur {pages}",
     perPage: "par page",
     previous: 'Précédent',
-    next: 'Suivant',
+    next: 'Suivant'
   },
   unit: {
     credits: 'crédits',
-    requests: 'requêtes',
+    requests: 'requêtes'
   },
   // Shared cell/component labels (added 2026-07-02 to remove hardcoded Chinese from src/components/**)
   back: 'Retour',
@@ -194,7 +195,7 @@ export default {
     issueNewKey: 'Émettre une nouvelle clé',
     goToKeyManagement: 'Aller à la gestion des clés API',
     backToSplit: 'Retour à la vue divisée',
-    severity: 'الخطورة',    triggeredAt: 'وقت التفعيل',    start: 'البداية',
+    severity: 'الخطورة',    start: 'البداية',
     finish: 'النهاية',
     latencyOrError: 'زمن الاستجابة / الخطأ',
     routableOrNot: 'Routable ou non',
@@ -218,16 +219,16 @@ export default {
       circuitOpen: 'Circuit ouvert',
       unreachable: 'Injoignable',
       recovering: 'Récupération',
-      available: 'Disponible',
-    },
+      available: 'Disponible'
+  },
     // 质量等级量表（S/A/B/C/D 五级）—— 单一真值源，供应商列表与品质页共用
     qualityGrade: {
       s: 'Optimal',
       a: 'Très bon',
       b: 'Bon',
       c: 'Moyen',
-      d: 'Médiocre',
-    },
+      d: 'Médiocre'
+  }
   },
   // 扁平 key 别名
   actions: 'Actions',
@@ -266,7 +267,7 @@ export default {
     creative: 'Écriture créative',
     long_context: 'Contexte long',
     vision: 'Vision',
-    function_call: 'Appel de fonction',
+    function_call: 'Appel de fonction'
   },
 
 
@@ -292,8 +293,8 @@ export default {
       last3d: '3 derniers jours',
       last30d: '30 derniers jours',
       thisMonth: 'Ce mois-ci',
-      lastMonth: 'Mois dernier',
-    },
+      lastMonth: 'Mois dernier'
+  }
   },
 
   // ★ 2026-11-18 审计轮 P1/P2：PI 错误分析页的「不可用 / 采集链未接线」文案。
@@ -307,13 +308,13 @@ export default {
       failed: 'Échecs',
       falsePositiveRate: 'Taux de faux positifs',
       avgDuration: 'Durée moyenne',
-      subTransient: 'en cours {processing} · ignorées {skipped}',
-    },  page: {
+      subTransient: 'en cours {processing} · ignorées {skipped}'
+  },  page: {
    title: 'Analyse des erreurs PI',
    triggering: 'Analyse en cours...',
    triggerManual: 'Lancer l\'analyse',
    refresh: 'Rafraîchir',
-   statPending: 'En attente d\'analyse',   statFalsePositiveRate: 'Taux de faux positifs',   tabQueue: 'File d\'erreurs',
+   statPending: 'En attente d\'analyse',   tabQueue: 'File d\'erreurs',
    tabResults: 'Résultats d\'analyse',
    filterAllStatus: 'Tous les statuts',
    colErrorType: 'Type d\'erreur',
@@ -352,7 +353,7 @@ export default {
    severityHigh: 'Élevée',
    severityCritical: 'Critique',
    impactSession: 'Par session',impactTenant: 'Client',
-   impactGlobal: 'Globale',
+   impactGlobal: 'Globale'
   },
     unavailableTitle: 'L\'analyse des erreurs PI est indisponible pour le moment.',
     unavailableReason: 'Le backend n\'a pas enregistré /api/admin/pi-analysis/* (connexion à la base de données ou matériel d\'authentification admin manquant) — c\'est le comportement fail-closed du backend, pas un jeu de données vide.',
@@ -427,8 +428,8 @@ export default {
       triggerForThis: 'Analyser cette erreur',
       triggerQueued: 'Analyse lancée ; actualisez plus tard pour consulter le résultat.',
       loadFailed: 'Échec du chargement du détail',
-      rowHint: 'Sélectionnez une ligne pour examiner la cause et les effets',
-    },
+      rowHint: 'Sélectionnez une ligne pour examiner la cause et les effets'
+  },
     // ★ 2026-11-25 取证轮：取证材料 / 修正方案 / 复测（全部走 i18n，视图里零硬编码文案）。
     forensics: {
       errorTypeRequestFailed: 'Échec de requête',
@@ -560,7 +561,7 @@ export default {
       reparseAllButton: 'Tout relire',
       reparseAllDone: '{ok} sur {total} relues ; {left} restent illisibles.',
       reparseAllFailed: 'La relecture en bloc ne s’est pas terminée. Patientez puis réessayez.',
-      detailNone: '(aucune)',
-    },
-  },
-}
+      detailNone: '(aucune)'
+  }
+  }
+  }

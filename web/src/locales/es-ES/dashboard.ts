@@ -6,12 +6,12 @@ tabs: {
     board: 'Board',
     liveStream: 'Flujo de solicitudes en vivo',
     sessionStats: 'Sesiones y estadísticas',
-    selfcheck: 'Autoverificación',
+    selfcheck: 'Autoverificación'
   },
   // ★ N1：etiqueta de caliber para los bloques que aún se calculan sobre el universo de sesiones antiguo.
   stats: {
     legacyCaliberLabel: 'Cálculo anterior',
-    legacyCaliberTitle: 'Estos bloques (tendencia / salud / errores / rendimiento) se siguen calculando sobre el universo de sesiones antiguo: no son la misma medida que el KPI del panel, así que no se deben sumar ni comparar directamente con el KPI.',
+    legacyCaliberTitle: 'Estos bloques (tendencia / salud / errores / rendimiento) se siguen calculando sobre el universo de sesiones antiguo: no son la misma medida que el KPI del panel, así que no se deben sumar ni comparar directamente con el KPI.'
   },
 v2: {
     quickApiKey: 'API Key',
@@ -26,7 +26,7 @@ v2: {
     creditsSub: 'Pricing × tokens',
     creditsDegraded: 'La vista de créditos {view} no está inicializada: la cifra no es fiable',
     summaryDegraded: "La vista agregada {view} no está inicializada: las cifras de solicitudes/tokens/coste son «no disponibles», no cero. No las uses como conclusión.",
-    modelCount: 'Modelos',
+    modelCount: 'Modelos'
   },
   range: {
     today: "Hoy",
@@ -136,7 +136,7 @@ v2: {
 
 
 
-    rangeCustom: '{start} to {end}',
+    rangeCustom: '{start} to {end}'
   },
   stat: {
     totalRequests: "Solicitudes totales",
@@ -147,10 +147,10 @@ v2: {
     activeInDays: "En los últimos {days} días, {n} activos",
     avgRequestSize: "Tamaño medio de petición",
     avgResponseSize: "Tamaño medio de respuesta",
-    maxLabel: "Pico",
+    maxLabel: "Pico"
   },
   table: {
-    colModel: "Modelo",
+    colModel: "Modelo"
   },
   loading: "Cargando…",
   liveStream: {
@@ -163,8 +163,8 @@ v2: {
     legend: {
       success: "Éxito",
       inProgress: "En curso",
-      cancelled: 'Cancelled',
-    },
+      cancelled: 'Cancelled'
+  },
     tooltip: {
 
 
@@ -174,12 +174,12 @@ v2: {
         success: 'Success',
         inProgress: 'In progress',
         cancelled: 'Cancelled by user',
-        failure: 'Request failed',
-      },
+        failure: 'Request failed'
+  },
 
       tokenFormat: '{p} + {c}',
-      cacheFormat: 'lectura {r} / escritura {w} (aciertos {pct})',
-    },
+      cacheFormat: 'lectura {r} / escritura {w} (aciertos {pct})'
+  },
 
     emptyWaiting: 'Esperando datos del flujo de solicitudes en vivo…',
     emptyConnecting: 'Conectando al flujo en vivo, se cargará automáticamente al conectarse…',
@@ -250,8 +250,8 @@ v2: {
       in_progress: 'En curso',
       success: 'Éxito',
       failure: 'Fallo',
-      rate_limited: 'Limitado',
-    },
+      rate_limited: 'Limitado'
+  }
   },
   charts: {
     gradeA: "Grado A",
@@ -270,7 +270,7 @@ v2: {
     sessionTrend: "Tendencia de sesiones",
     /** Estados vacíos (2026-10-27 · incremento 14): antes ambos usaban `dashboard.noData` («Sin datos para este periodo»). */
     emptyNoResultHealthGrade: 'En el periodo seleccionado no hay datos de distribución de salud.',
-    emptyNoResultSessionTrend: 'En el periodo seleccionado no hay datos de tendencias de sesiones.',
+    emptyNoResultSessionTrend: 'En el periodo seleccionado no hay datos de tendencias de sesiones.'
   },
 
 
@@ -278,8 +278,7 @@ v2: {
   performance: {
 
 
-    avgLatency: 'Latencia promedio',
-
+    avgLatency: 'Latencia promedio'
   },
 
   providerUsage: {
@@ -306,7 +305,7 @@ v2: {
     modelBreakdown: 'Por modelo',
     dailyBreakdown: 'Desglose diario por modelo',
     /** Estado vacío: sin registros de uso (el estado degradado tiene su propio texto en `dataLifecycle.usageCost.degraded.title`). */
-    emptyNoResult: 'En el periodo seleccionado no hay registros de uso.',
+    emptyNoResult: 'En el periodo seleccionado no hay registros de uso.'
   },
   statsRow: {
     totalSessions: "Total Sessions",
@@ -318,17 +317,17 @@ v2: {
     healthHint: "From session health score",
     avgLatency: "Avg Latency",
     totalRequests: "Total Requests",
-    totalTokens: "Total Tokens",
+    totalTokens: "Total Tokens"
   },
   requestTile: {
     childRequestsTitle: 'Sub-solicitudes {count} (expanda para ver)',
     childRequestsEmpty: 'Sub-solicitudes (aún sin datos recibidos, expanda para ver)',
     actionTrailTitle: 'Traza de acciones {count} (expanda para ver)',
-    actionTrailEmpty: 'Traza de acciones (aún sin datos recibidos, expanda para ver)',
+    actionTrailEmpty: 'Traza de acciones (aún sin datos recibidos, expanda para ver)'
   },
   operational: {
     title: 'Panel operacional',
-    subtitle: 'Análisis integral del estado operacional',    timeRange30d: 'Últimos 30 días',    overviewDays: 'Resumen operacional ({days} días)',
+    subtitle: 'Análisis integral del estado operacional',    overviewDays: 'Resumen operacional ({days} días)',
     totalRequests: 'Solicitudes totales',
     totalTokens: 'Tokens totales',
     totalCost: 'Costo total',
@@ -346,11 +345,10 @@ v2: {
     topTenants: 'Top 5 inquilinos',
     errorAnalysisTitle: 'Análisis de errores',
     trendAnalysisTitle: 'Análisis de tendencias',
-    trendDataPoints: '{count} puntos de datos',    systemHealthSelfcheck: 'Salud del sistema - Autoverificación (últimas 24 horas)',    probeLoop: 'Bucle de sondeo',    lastStatus: 'Último estado',    footerHint: 'Nota: Los datos provienen del caché del servidor (TTL 30s), no en tiempo real.',
+    trendDataPoints: '{count} puntos de datos',    footerHint: 'Nota: Los datos provienen del caché del servidor (TTL 30s), no en tiempo real.',
     dataTimeRange: 'Rango de tiempo: últimos {days} días',
-    emptyNoData: 'Sin datos',
-    degradedReason: 'Degradado: {reason}',    degradedSummary: '⚠️ {hint}',
+    emptyNoData: 'Sin datos',    degradedSummary: '⚠️ {hint}',
     degradedTrends: '⚠️ {reason}',
-    requestsCount: '{count} solicitudes',
-  },
-}
+    requestsCount: '{count} solicitudes'
+  }
+  }

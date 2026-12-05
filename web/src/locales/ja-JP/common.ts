@@ -30,7 +30,7 @@ export default {
     yes: 'はい',
     no: 'いいえ',
     retry: '再試行',
-    more: 'その他',
+    more: 'その他'
   },
   status: {
     healthy: '問題なし',
@@ -40,7 +40,8 @@ export default {
     disabled: '無効',
     pending: '保留中',
     success: '成功',
-    failed: '失敗',  },
+    failed: '失敗'
+  },
   feedback: {
     loadFailed: '読み込みに失敗しました。再試行してください。',
     saveFailed: '保存に失敗しました。再試行してください。',
@@ -72,7 +73,7 @@ export default {
     tenantUpdateFailed: 'テナント情報の更新に失敗しました。再試行してください。',
     sessionSummarizeFailed: 'セッションの要約の生成に失敗しました。再試行してください。',
     sessionAssetExtractFailed: 'セッションのアセットの抽出に失敗しました。再試行してください。',
-    reasonSuffix: '（失敗原因：{reason}。再試行してください）',
+    reasonSuffix: '（失敗原因：{reason}。再試行してください）'
   },
   /**
    * 空状態（2026-10-27 第 14 インクリメント · 空状態 5 分）。
@@ -83,22 +84,22 @@ export default {
    *   kind の語をキー名に書く（`empty<Kind>`）⇒ 違いは構造で表現し、言い回し任せにしない。
    */
   empty: {
-    noResult: '表示できる記録はありません。',
+    noResult: '表示できる記録はありません。'
   },
   table: {
     actions: '操作',
-    status: '状態',
+    status: '状態'
   },
   pagination: {
     total: '全 {n} 件',
     pageOf: "{page} / {pages} ページ",
     perPage: "表示件数",
     previous: '前へ',
-    next: '次へ',
+    next: '次へ'
   },
   unit: {
     credits: 'クレジット',
-    requests: 'リクエスト',
+    requests: 'リクエスト'
   },
   // Shared cell/component labels (added 2026-07-02 to remove hardcoded Chinese from src/components/**)
   back: '戻る',
@@ -187,7 +188,7 @@ export default {
     issueNewKey: '新しいキーを発行',
     goToKeyManagement: 'API キー管理へ移動',
     backToSplit: '分割表示に戻る',
-    severity: 'Schweregrad',    triggeredAt: 'Ausgelöst um',    start: 'Start',
+    severity: 'Schweregrad',    start: 'Start',
     finish: 'Ende',
     latencyOrError: 'Latenz / Fehler',
     routableOrNot: 'Routefähig',
@@ -211,16 +212,16 @@ export default {
       circuitOpen: 'サーキット開放',
       unreachable: '到達不能',
       recovering: '復旧中',
-      available: '利用可能',
-    },
+      available: '利用可能'
+  },
     // 质量等级量表（S/A/B/C/D 五级）—— 单一真值源，供应商列表与品质页共用
     qualityGrade: {
       s: '最優',
       a: '優秀',
       b: '良好',
       c: '普通',
-      d: '不良',
-    },
+      d: '不良'
+  }
   },
   // 扁平 key 别名
   actions: 'アクション',
@@ -259,7 +260,7 @@ export default {
     creative: 'クリエイティブ',
     long_context: '長文コンテキスト',
     vision: 'ビジョン',
-    function_call: '関数呼び出し',
+    function_call: '関数呼び出し'
   },
 
 
@@ -285,8 +286,8 @@ export default {
       last3d: '直近3日間',
       last30d: '過去30日間',
       thisMonth: '今月',
-      lastMonth: '先月',
-    },
+      lastMonth: '先月'
+  }
   },
 
   // ★ 2026-11-18 审计轮 P1/P2：PI 错误分析页的「不可用 / 采集链未接线」文案。
@@ -300,13 +301,13 @@ export default {
       failed: '失敗',
       falsePositiveRate: '誤検知率',
       avgDuration: '平均処理時間',
-      subTransient: '処理中 {processing} · スキップ {skipped}',
-    },
+      subTransient: '処理中 {processing} · スキップ {skipped}'
+  },
   page: {
    title: 'PIエラー分析',
    triggering: '解析中…',triggerManual: '手動で分析を実行',
    refresh: '更新',
-   statPending: '未分析',   statFalsePositiveRate: '誤検知率',   tabQueue: 'エラーキュー',
+   statPending: '未分析',   tabQueue: 'エラーキュー',
    tabResults: '分析結果',
    filterAllStatus: 'すべてのステータス',
    colErrorType: 'エラー種別',
@@ -345,7 +346,7 @@ export default {
    severityHigh: '重大',severityCritical: '重大',
    impactSession: 'セッション',
    impactTenant: 'テナント',
-   impactGlobal: 'グローバル',
+   impactGlobal: 'グローバル'
   },
     unavailableTitle: 'PI エラー解析は現在利用できません。',
     unavailableReason: 'バックエンドが /api/admin/pi-analysis/* を登録していません（DB 接続または admin 認証資料の欠落）——これはバックエンドの fail-closed 動作であり、データが空という意味ではありません。',
@@ -420,8 +421,8 @@ export default {
       triggerForThis: 'このエラーを分析',
       triggerQueued: '分析を開始しました。後ほど更新して結果を確認してください。',
       loadFailed: '詳細の読み込みに失敗',
-      rowHint: '行を選択すると経緯を確認できます',
-    },
+      rowHint: '行を選択すると経緯を確認できます'
+  },
     // ★ 2026-11-25 取证轮：取证材料 / 修正方案 / 复测（全部走 i18n，视图里零硬编码文案）。
     forensics: {
       errorTypeRequestFailed: 'リクエスト失敗',
@@ -553,7 +554,7 @@ export default {
       reparseAllButton: 'すべて再解析',
       reparseAllDone: '{total} 件中 {ok} 件を再解析しました。{left} 件は引き続き読み取れません。',
       reparseAllFailed: '一括再解析が完了しませんでした。しばらく待ってから再試行してください。',
-      detailNone: '（なし）',
-    },
-  },
-}
+      detailNone: '（なし）'
+  }
+  }
+  }

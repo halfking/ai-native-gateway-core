@@ -2,13 +2,13 @@
 // standardModelPricing.ts — Precios de modelos estándar.
 export default {
   page: {    refresh: 'Actualizar',
-    refreshLoading: 'Cargando…',
+    refreshLoading: 'Cargando…'
   },
   // ★ D23（2026-11-19 审计轮）：上游 797b42067 引入 globalModelFilter 时
   //   只在 en-US / zh-CN 落了值，其余 6 个语种缺失 ⇒ key-parity 门报
   //   「hard gate violations」。此处按 en-US / zh-CN 的语义补齐。
   globalModelFilter: {
-    label: 'Buscar modelos estándar',    placeholder: 'Seleccionar modelos (admite selección múltiple)…',
+    label: 'Buscar modelos estándar',    placeholder: 'Seleccionar modelos (admite selección múltiple)…'
   },
   desc: 'Precios de venta del lado del inquilino (créditos / 1M tokens). La base global × descuento se aplica a las dimensiones <strong>no manuales</strong>; los campos manuales no se ven afectados por cambios globales.',
   settings: {    inputToken: 'Tokens de entrada',
@@ -21,7 +21,7 @@ export default {
     currencyDisplay: 'Moneda mostrada',
     save: 'Guardar ajustes globales',
     saving: 'Guardando…',
-    effective: 'Efectivo ≈ {value} (incl. descuento)',
+    effective: 'Efectivo ≈ {value} (incl. descuento)'
   },
   filter: {
     summary: 'Manual {custom}: Global {defaults} / {total}',
@@ -32,7 +32,7 @@ export default {
     count: '{count} modelos',
     vendorLabel: 'Proveedor',
     modeLabel: 'Modo de precios',
-    selectedModels: 'Modelos seleccionados',
+    selectedModels: 'Modelos seleccionados'
   },
   table: {    colStatus: 'Estado',
     edit: 'Precio',
@@ -58,7 +58,7 @@ export default {
 
     modalityOther: "Otras",
 
-    hasMultimodal: "Incluye precios multimodales manuales",
+    hasMultimodal: "Incluye precios multimodales manuales"
   },
   editModal: {
  copyPrice: 'Copiar precios',
@@ -76,10 +76,7 @@ export default {
 
     sectionText: "Dimensiones de tokens de texto",
 
-    sectionMultimodal: 'Dimensiones de tokens multimodales (visión / audio / vídeo)',
-
-
-
+    sectionMultimodal: 'Dimensiones de tokens multimodales (visión / audio / vídeo)'
   },
   field: {
 
@@ -87,10 +84,10 @@ export default {
 
     audio: 'Audio',
 
-    video: 'Video',
+    video: 'Video'
   },
 
-  market: {    syncAsOf: "Al {date} · {rows} filas incorporadas",    searchPlaceholder: "Buscar nombre de modelo…",    empty: "Datos de mercado vacíos: ejecute scripts/market-price-sync.py en 211 o espere la recolección diaria",    colMarketMin: "Mínimo mercado entrada/salida (CNY/1M)",    colVendor: "Ancla de fabricante entrada/salida (CNY/1M)",    colPlatforms: "Plataformas",  },
+  market: {    },
 
   history: {    changesTitle: "Cambios de precios",    openChanges: "Cambios de precios",    current: "actual",
     until: "hasta {time}",
@@ -98,7 +95,7 @@ export default {
     source: "Fuente",
     modePayAsYouGo: "Pago por uso",
     modeTokenPlan: "Plan de tokens",
-    modeBooster: "Paquete extra",
+    modeBooster: "Paquete extra"
   },
 
   // 扁平键（供 Vue 组件直接使用）
@@ -128,6 +125,6 @@ export default {
     msgFilled: '{n} modelos escritos',
     msgFailed: 'No se pudo completar la operación por lotes. Vuelva a intentarlo.',
 
-    fillGlobal: "Aplicar los valores globales actuales",
-  },
-}
+    fillGlobal: "Aplicar los valores globales actuales"
+  }
+  }

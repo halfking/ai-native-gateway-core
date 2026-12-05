@@ -6,12 +6,12 @@ tabs: {
     board: 'Board',
     liveStream: 'Live-Anfragestream',
     sessionStats: 'Sitzungen & Statistik',
-    selfcheck: 'Selbstprüfung',
+    selfcheck: 'Selbstprüfung'
   },
   // ★ N1：Kennzeichnung für Blöcke, die noch auf dem alten Sitzungsuniversum gerechnet werden.
   stats: {
     legacyCaliberLabel: 'Alte Berechnung',
-    legacyCaliberTitle: 'Diese Blöcke (Trend / Gesundheit / Fehler / Performance) werden noch auf dem alten Sitzungsuniversum gerechnet — nicht dasselbe Maß wie das KPI im Panel; sie dürfen deshalb nicht direkt zum KPI addiert oder damit verglichen werden.',
+    legacyCaliberTitle: 'Diese Blöcke (Trend / Gesundheit / Fehler / Performance) werden noch auf dem alten Sitzungsuniversum gerechnet — nicht dasselbe Maß wie das KPI im Panel; sie dürfen deshalb nicht direkt zum KPI addiert oder damit verglichen werden.'
   },
 v2: {
     quickApiKey: 'API Key',
@@ -26,7 +26,7 @@ v2: {
     creditsSub: 'Pricing × tokens',
     creditsDegraded: 'Credit-Tabelle {view} ist nicht initialisiert. Dieser Wert ist nicht belastbar',
     summaryDegraded: "Aggregatansicht {view} ist nicht initialisiert. Die Zahlen zu Anfragen/Token/Kosten sind nicht verfügbar, nicht null. Bitte nicht als Ergebnis verwenden.",
-    modelCount: 'Modelle',
+    modelCount: 'Modelle'
   },
   range: {
     today: "Heute",
@@ -135,7 +135,7 @@ v2: {
 
 
 
-    rangeCustom: '{start} to {end}',
+    rangeCustom: '{start} to {end}'
   },
   stat: {
     totalRequests: "Gesamtanfragen",
@@ -146,10 +146,10 @@ v2: {
     activeInDays: "In den letzten {days} Tagen {n} aktiv",
     avgRequestSize: "Durchschn. Anfragegröße",
     avgResponseSize: "Durchschn. Antwortgröße",
-    maxLabel: "Spitze",
+    maxLabel: "Spitze"
   },
   table: {
-    colModel: "Modell",
+    colModel: "Modell"
   },
   loading: "Wird geladen…",
   liveStream: {
@@ -162,8 +162,8 @@ v2: {
     legend: {
       success: "Erfolg",
       inProgress: "In Bearbeitung",
-      cancelled: 'Cancelled',
-    },
+      cancelled: 'Cancelled'
+  },
     tooltip: {
 
 
@@ -173,12 +173,12 @@ v2: {
         success: 'Success',
         inProgress: 'In progress',
         cancelled: 'Cancelled by user',
-        failure: 'Request failed',
-      },
+        failure: 'Request failed'
+  },
 
       tokenFormat: '{p} + {c}',
-      cacheFormat: 'Lesen {r} / Schreiben {w} (Treffer {pct})',
-    },
+      cacheFormat: 'Lesen {r} / Schreiben {w} (Treffer {pct})'
+  },
 
     emptyWaiting: 'Warten auf Live-Anfragestream-Daten…',
     emptyConnecting: 'Verbindung zum Live-Stream wird aufgebaut, nach dem Verbinden wird automatisch geladen…',
@@ -249,8 +249,8 @@ v2: {
       in_progress: 'In Bearbeitung',
       success: 'Erfolg',
       failure: 'Fehler',
-      rate_limited: 'Begrenzt',
-    },
+      rate_limited: 'Begrenzt'
+  }
   },
   charts: {
     gradeA: "Note A",
@@ -269,7 +269,7 @@ v2: {
     sessionTrend: "Sitzungstrend",
     /** Leerzustände (2026-10-27, Inkrement 14): vorher nutzten beide Stellen `dashboard.noData` („keine Daten für diesen Zeitraum“). */
     emptyNoResultHealthGrade: 'Im ausgewählten Zeitraum liegen keine Daten zur Gesundheitsverteilung vor.',
-    emptyNoResultSessionTrend: 'Im ausgewählten Zeitraum liegen keine Daten zum Sitzungstrend vor.',
+    emptyNoResultSessionTrend: 'Im ausgewählten Zeitraum liegen keine Daten zum Sitzungstrend vor.'
   },
 
 
@@ -277,8 +277,7 @@ v2: {
   performance: {
 
 
-    avgLatency: 'Durchschn. Latenz',
-
+    avgLatency: 'Durchschn. Latenz'
   },
 
   providerUsage: {
@@ -305,7 +304,7 @@ v2: {
     modelBreakdown: 'Nach Modell',
     dailyBreakdown: 'Tägliche Modellaufschlüsselung',
     /** Leerzustand: keine Nutzungsdatensätze (der herabgestufte Zustand hat mit `dataLifecycle.usageCost.degraded.title` einen eigenen Wortlaut). */
-    emptyNoResult: 'Im ausgewählten Zeitraum liegen keine Nutzungsdaten vor.',
+    emptyNoResult: 'Im ausgewählten Zeitraum liegen keine Nutzungsdaten vor.'
   },
   statsRow: {
     totalSessions: "Total Sessions",
@@ -317,17 +316,17 @@ v2: {
     healthHint: "From session health score",
     avgLatency: "Avg Latency",
     totalRequests: "Total Requests",
-    totalTokens: "Total Tokens",
+    totalTokens: "Total Tokens"
   },
   requestTile: {
     childRequestsTitle: 'Unteranfragen {count} (zum Aufklappen)',
     childRequestsEmpty: 'Unteranfragen (noch keine Übertragung, zum Aufklappen)',
     actionTrailTitle: 'Aktionsverlauf {count} Einträge (zum Aufklappen)',
-    actionTrailEmpty: 'Aktionsverlauf (noch keine Übertragung, zum Aufklappen)',
+    actionTrailEmpty: 'Aktionsverlauf (noch keine Übertragung, zum Aufklappen)'
   },
   operational: {
     title: 'Betriebs-Dashboard',
-    subtitle: 'Umfassende Betriebsstatusanalyse',    timeRange30d: 'Letzte 30 Tage',    overviewDays: 'Betriebsübersicht ({days} Tage)',
+    subtitle: 'Umfassende Betriebsstatusanalyse',    overviewDays: 'Betriebsübersicht ({days} Tage)',
     totalRequests: 'Anfragen gesamt',
     totalTokens: 'Tokens gesamt',
     totalCost: 'Gesamtkosten',
@@ -345,11 +344,10 @@ v2: {
     topTenants: 'Top 5 Mandanten',
     errorAnalysisTitle: 'Fehleranalyse',
     trendAnalysisTitle: 'Trendanalyse',
-    trendDataPoints: '{count} Datenpunkte',    systemHealthSelfcheck: 'Systemzustand - Selbstprüfung (letzte 24 Stunden)',    probeLoop: 'Prüfschleife',    lastStatus: 'Letzter Status',    footerHint: 'Hinweis: Daten aus Server-Cache (TTL 30s), nicht in Echtzeit.',
+    trendDataPoints: '{count} Datenpunkte',    footerHint: 'Hinweis: Daten aus Server-Cache (TTL 30s), nicht in Echtzeit.',
     dataTimeRange: 'Datenzeitraum: letzte {days} Tage',
-    emptyNoData: 'Keine Daten',
-    degradedReason: 'Beeinträchtigt: {reason}',    degradedSummary: '⚠️ {hint}',
+    emptyNoData: 'Keine Daten',    degradedSummary: '⚠️ {hint}',
     degradedTrends: '⚠️ {reason}',
-    requestsCount: '{count} Anfragen',
-  },
-}
+    requestsCount: '{count} Anfragen'
+  }
+  }

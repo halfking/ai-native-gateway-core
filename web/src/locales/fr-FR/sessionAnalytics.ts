@@ -5,10 +5,10 @@ export default {
   nav: {    userRanking: 'Classement des personnes',
     userDetail: 'Détail de la personne',
     agentRanking: 'Classement des agents',
-    modelRanking: 'Classement des modèles',
+    modelRanking: 'Classement des modèles'
   },
   hint: {
-    modelTrend: 'Voir les courbes requêtes/jetons/coût de ce modèle pour la même fenêtre dans Tendances d\'utilisation',
+    modelTrend: 'Voir les courbes requêtes/jetons/coût de ce modèle pour la même fenêtre dans Tendances d\'utilisation'
   },
 
   top5: {
@@ -17,7 +17,7 @@ export default {
     models: "Top 5 modèles",
     providers: "Top 5 fournisseurs",
     users: "Top 5 utilisateurs",
-    tasks: "Top 5 tâches",
+    tasks: "Top 5 tâches"
   },
 
   range: {
@@ -25,7 +25,7 @@ export default {
     start: 'Date de début',
     end: 'Date de fin',
     preset7: '7 derniers jours',
-    preset30: '30 derniers jours',
+    preset30: '30 derniers jours'
   },
   action: {
     refresh: 'Recharger les données',
@@ -34,13 +34,13 @@ export default {
     back: 'Retour au classement des personnes',
     viewDetail: 'Voir les détails',
     viewAllUsers: 'Voir tous les utilisateurs',
-    viewAllModels: "Voir tous les modèles",
+    viewAllModels: "Voir tous les modèles"
   },
   // Sélecteur de portée du tableau multi-niveaux (cycle 2026-12-02).
   // 统计面板口径披露（2026-12-03 审计收口轮）：org/user 两层 dashboard v2 暂不支持收窄。
   statsCaliber: {
     orgNotApplied: "Le panneau de statistiques ne prend pas encore en charge le filtrage par organisation (il affiche la vue tenant/site) ; les cartes Top5 sont filtrées selon l'organisation choisie.",
-    userNotApplied: "Le panneau de statistiques ne prend pas encore en charge le filtrage par utilisateur (il affiche la vue tenant/site) ; les cartes Top5 sont filtrées selon l'utilisateur choisi.",
+    userNotApplied: "Le panneau de statistiques ne prend pas encore en charge le filtrage par utilisateur (il affiche la vue tenant/site) ; les cartes Top5 sont filtrées selon l'utilisateur choisi."
   },
   scope: {
     label: 'Portée du tableau',
@@ -62,33 +62,32 @@ export default {
     loadFailed: 'Échec du chargement de la liste, réessai possible',
     scopeOrgLabel: 'Organisation',
     scopeUserLabel: 'Utilisateur',
-    backfill: 'Confirmer',
+    backfill: 'Confirmer'
   },
   // Barre d'actions de la vue utilisateur : trio « profil complet ».
   ownerBar: {
     target: 'Utilisateur cible',
     profile: "Profil d'utilisation",
     requests: 'Liste des requêtes',
-    config: 'Paramétrage',
+    config: 'Paramétrage'
   },
-  metric: {    avgTokens: 'Nombre moyen de tokens',    totalCost: 'Dépense totale',
-    activeUsers: 'Personnes actives',    successRate: 'Taux de réussite',    sessionCount: 'Sessions au total',
+  metric: {    totalCost: 'Dépense totale',    sessionCount: 'Sessions au total',
     taskCount: 'Tâches',
     rank: 'Rang actuel',
     rankChange: 'Évolution du rang',
     internalCost: 'Coût interne (USD)',
-    externalCost: 'Coût externe (crédits)',
+    externalCost: 'Coût externe (crédits)'
   },
 
   trend: {
     sessions: 'Évolution des sessions',
     cost: 'Évolution des dépenses',    tasks: 'Évolution des tâches',
-    rank: 'Mouvement du rang',
+    rank: 'Mouvement du rang'
   },
-  section: {    topUsers: 'Personnes les plus actives',    projects: 'Liste des projets',
+  section: {    projects: 'Liste des projets',
     tasks: 'Liste des tâches',
     models: 'Utilisation du modèle',
-    apiKeys: 'Utilisation de la clé API',
+    apiKeys: 'Utilisation de la clé API'
   },
   col: {
     rank: 'Rang',
@@ -111,31 +110,30 @@ export default {
     keyID: 'ID de clé',
     projectCount: 'Projets',
     topProject: 'Projet principal',
-    avgResponseTime: 'Temps de réponse moyen',
+    avgResponseTime: 'Temps de réponse moyen'
   },
   filter: {
     project: 'Filtrer par projet',
     sortBy: 'Trier par',
     order: 'Ordre de tri',
-    apply: 'Appliquer les filtres',
+    apply: 'Appliquer les filtres'
   },
   sort: {
     sessions: 'Nombre de sessions',    cost: 'Dépense',
     lastActive: 'Dernière activité',
     users: 'Nombre de personnes',
-    requests: 'Requêtes',
-    successRate: 'Taux de réussite',    lastUsed: 'Dernière utilisation',
+    requests: 'Requêtes',    lastUsed: 'Dernière utilisation'
   },
   order: {
     asc: 'Croissant',
-    desc: 'Décroissant',
+    desc: 'Décroissant'
   },
   unit: {
     seconds: '{value} sec',
     milliseconds: '{value} millisecondes',
     percent: '{value} %',
     usd: '{value} USD',
-    credits: '{value} crédits',
+    credits: '{value} crédits'
   },
   costNote: 'Les coûts en USD et les crédits sont affichés séparément. Un tiret indique que les données manquent.',
   // ★ N9：外部コストが 0 のとき「—」を出す理由（0 と測定されたわけではない）。
@@ -146,7 +144,7 @@ export default {
     loadingStats: 'Chargement des statistiques…',
     staleTitle: 'Les agrégats sont en cours de rafraîchissement',
     staleReason:
-      'Les vues agrégées ont dépassé leur délai de fraîcheur, le serveur refuse donc de renvoyer des chiffres périmés. Réessayez dans un instant.',
+      'Les vues agrégées ont dépassé leur délai de fraîcheur, le serveur refuse donc de renvoyer des chiffres périmés. Réessayez dans un instant.'
   },
   empty: {
     noResultOverview: 'Aucune session sur cette période. Essayez une autre période de rapport.',
@@ -165,7 +163,7 @@ export default {
     noResultModelRanking:
       'Aucun modèle n’a été appelé sur cette période. Essayez une autre période de rapport.',
   noResultUserModels: 'Cette personne n\'a aucun enregistrement d\'utilisation des modèles sur la période sélectionnée ; essayez une autre période.',
-  noResultUserAPIKeys: 'Cette personne n\'a aucun enregistrement d\'utilisation de clés API sur la période sélectionnée ; essayez une autre période.',
+  noResultUserAPIKeys: 'Cette personne n\'a aucun enregistrement d\'utilisation de clés API sur la période sélectionnée ; essayez une autre période.'
   },
   error: {    userRankingFailed: 'Le classement des personnes n’a pas pu être chargé. Veuillez réessayer.',
     userDetailFailed: 'Le détail de la personne n’a pas pu être chargé. Veuillez réessayer.',
@@ -174,6 +172,6 @@ export default {
     agentRankingFailed: 'Le classement des agents n’a pas pu être chargé. Veuillez réessayer.',
     modelRankingFailed: 'Le classement des modèles n’a pas pu être chargé. Veuillez réessayer.',
   userModelsFailed: 'Impossible de charger l\'utilisation des modèles. Veuillez réessayer.',
-  userAPIKeysFailed: 'Impossible de charger l\'utilisation des clés API. Veuillez réessayer.',
-  },
-}
+  userAPIKeysFailed: 'Impossible de charger l\'utilisation des clés API. Veuillez réessayer.'
+  }
+  }

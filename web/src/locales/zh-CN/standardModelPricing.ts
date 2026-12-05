@@ -4,11 +4,11 @@
 // 2026-11-19：新增 globalModelFilter（全局模型多选过滤器）。
 export default {
   page: {    refresh: '刷新',
-    refreshLoading: '加载中…',
+    refreshLoading: '加载中…'
   },
   desc: '<strong>每个标准模型一行</strong>。用户只需知道用这个模型需要花多少成本，无需关心供应商。全局基准 × 折扣系数应用于<strong>未手工定价</strong>的维度；已勾选「手工」的字段不受全局变更影响。多模态模型（vision / audio / video）的 token 单独按其专属费率计费。',
   globalModelFilter: {
-    label: '搜索标准模型',    placeholder: '选择模型（支持多选）…',
+    label: '搜索标准模型',    placeholder: '选择模型（支持多选）…'
   },
   settings: {    inputToken: '输入 Token',
     outputToken: '输出 Token',
@@ -20,7 +20,7 @@ export default {
     currencyDisplay: '展示币种',
     save: '保存全局设置',
     saving: '保存中…',
-    effective: '生效 ≈ {value}（含折扣）',
+    effective: '生效 ≈ {value}（含折扣）'
   },
   filter: {
     summary: '手工 {custom}：全局 {defaults} / {total}',
@@ -31,7 +31,7 @@ export default {
     vendorLabel: '厂商',
     modeLabel: '定价模式',
     platformLabel: '平台',
-    selectedModels: '已选择的模型',
+    selectedModels: '已选择的模型'
   },
   table: {    colModality: '模态',
     colStatus: '状态',
@@ -48,7 +48,7 @@ export default {
     modalityMultimodal: '多模态',
     modalityEmbedding: '向量',
     modalityOther: '其他',
-    hasMultimodal: '含多模态定价',
+    hasMultimodal: '含多模态定价'
   },
   editModal: {
  copyPrice: '复制价格',
@@ -64,12 +64,12 @@ export default {
     cancel: '取消',
     resetConfirm: '恢复 {name} 全部维度为全局基准？',
     sectionText: '文本 Token 维度',
-    sectionMultimodal: '多模态 Token 维度（视觉 / 音频 / 视频）',
+    sectionMultimodal: '多模态 Token 维度（视觉 / 音频 / 视频）'
   },
   field: {
     image: '视觉',
     audio: '音频',
-    video: '视频',
+    video: '视频'
   },
   batch: {
     selected: '已选 {n} 项',
@@ -82,10 +82,10 @@ export default {
     msgPasted: '已更新 {n} 个模型',
     msgReset: '已恢复 {n} 个模型',
     msgFilled: '已写入 {n} 个模型',
-    msgFailed: '批量操作没能完成，请重试',
+    msgFailed: '批量操作没能完成，请重试'
   },
 
-  market: {    syncAsOf: "行情日期 {date} · 已落库 {rows} 条",    searchPlaceholder: "搜索模型名…",    empty: "行情数据为空——先在 211 上跑 scripts/market-price-sync.py 或等每日采集",    colMarketMin: "市场最低入/出（CNY/1M）",    colVendor: "原厂锚入/出（CNY/1M）",    colPlatforms: "平台数",  },
+  market: {    },
 
   history: {    changesTitle: "订价变化",    openChanges: "订价变化",    current: "现行",
     until: "至 {time}",
@@ -93,7 +93,7 @@ export default {
     source: "来源",
     modePayAsYouGo: "按量",
     modeTokenPlan: "Token 套餐",
-    modeBooster: "加油包",
+    modeBooster: "加油包"
   },
 
   // 扁平键（供 Vue 组件直接使用）
@@ -109,5 +109,5 @@ export default {
   input: '输入',
   output: '输出',
   cacheRead: '缓存读',
-  cacheWrite: '缓存写',
-}
+  cacheWrite: '缓存写'
+  }

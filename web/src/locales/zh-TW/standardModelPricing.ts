@@ -4,13 +4,13 @@
 // 技術術語保持不譯：canonical_name、credits_per_1m_in/out/cache_in/cache_out、cents_per_credit、global_discount、CNY/USD。
 export default {
   page: {    refresh: '重新整理',
-    refreshLoading: '載入中…',
+    refreshLoading: '載入中…'
   },
   // ★ D23（2026-11-19 审计轮）：上游 797b42067 引入 globalModelFilter 时
   //   只在 en-US / zh-CN 落了值，其余 6 个语种缺失 ⇒ key-parity 门报
   //   「hard gate violations」。此处按 en-US / zh-CN 的语义补齐。
   globalModelFilter: {
-    label: '搜尋標準模型',    placeholder: '選擇模型（支援多選）…',
+    label: '搜尋標準模型',    placeholder: '選擇模型（支援多選）…'
   },
   desc: '租戶側銷售定價（積分/1M Token）。全域基準 × 折扣係數套用於<strong>未手工定價</strong>的維度；已勾選「手工」的欄位不受全域變更影響。',
   settings: {    inputToken: '輸入 Token',
@@ -23,7 +23,7 @@ export default {
     currencyDisplay: '展示幣種',
     save: '儲存全域設定',
     saving: '儲存中…',
-    effective: '生效 ≈ {value}（含折扣）',
+    effective: '生效 ≈ {value}（含折扣）'
   },
   filter: {
     summary: '手工 {custom}：全域 {defaults} / {total}',
@@ -34,7 +34,7 @@ export default {
     vendorLabel: '廠商',
     modeLabel: '定價模式',
     platformLabel: '平臺',
-    selectedModels: '已選擇的模型',
+    selectedModels: '已選擇的模型'
   },
   table: {    colStatus: '狀態',
     edit: '定價',
@@ -60,7 +60,7 @@ export default {
 
     modalityOther: '其他',
 
-    hasMultimodal: '含多模態定價',
+    hasMultimodal: '含多模態定價'
   },
   editModal: {
  copyPrice: '複製價格',
@@ -78,10 +78,7 @@ export default {
 
     sectionText: '文本 Token 維度',
 
-    sectionMultimodal: '多模態 Token 維度（視覺 / 音訊 / 影片）',
-
-
-
+    sectionMultimodal: '多模態 Token 維度（視覺 / 音訊 / 影片）'
   },
   field: {
 
@@ -89,10 +86,10 @@ export default {
 
     audio: '音訊',
 
-    video: '影片',
+    video: '影片'
   },
 
-  market: {    syncAsOf: "行情日期 {date} · 已入庫 {rows} 筆",    searchPlaceholder: "搜尋模型名…",    empty: "行情資料為空——先在 211 上跑 scripts/market-price-sync.py 或等每日採集",    colMarketMin: "市場最低入/出（CNY/1M）",    colVendor: "原廠錨入/出（CNY/1M）",    colPlatforms: "平台數",  },
+  market: {    },
 
   history: {    changesTitle: "定價變化",    openChanges: "定價變化",    current: "現行",
     until: "截至 {time}",
@@ -100,7 +97,7 @@ export default {
     source: "來源",
     modePayAsYouGo: "用量計費",
     modeTokenPlan: "Token 方案",
-    modeBooster: "加值包",
+    modeBooster: "加值包"
   },
 
   // 扁平键（供 Vue 组件直接使用）
@@ -130,6 +127,6 @@ export default {
     msgFilled: '已寫入 {n} 個模型',
     msgFailed: '批量操作沒能完成，請重試',
 
-    fillGlobal: '填入目前全域',
-  },
-}
+    fillGlobal: '填入目前全域'
+  }
+  }

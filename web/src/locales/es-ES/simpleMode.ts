@@ -10,7 +10,7 @@ export default {
     resetToPlatform: 'Restablecer al valor predeterminado de la plataforma',
     sourceLocal: 'Elección local',
     simpleHint: 'El inicio es la lista de accesos; las páginas expertas están agrupadas en «Avanzado»',
-    expertHint: 'Navegación completa y todas las páginas',
+    expertHint: 'Navegación completa y todas las páginas'
   },
   accessList: {
     title: 'Lista de accesos',
@@ -22,7 +22,7 @@ export default {
     neverUsed: 'Nunca usado',
     lastUsed: 'Último uso',
     signKey: 'Emitir clave de pasarela',
-    usageHint: 'Los totales abarcan todas las solicitudes desde la emisión; todavía no hay un contador por clave y día.',
+    usageHint: 'Los totales abarcan todas las solicitudes desde la emisión; todavía no hay un contador por clave y día.'
   },
   providers: {
     title: 'Proveedores',
@@ -39,12 +39,10 @@ export default {
     offLabel: 'Desactivados / sin tráfico',
     offEmpty: 'No hay proveedores desactivados ni sin tráfico',    noProvider: 'Todavía no hay ningún upstream conectado',
     added: 'Conectado; sonda en segundo plano',
-    models: 'Modelos',    modelsWithRequests: 'Modelos con solicitudes en este período',    modelsUnit: 'modelos',
-    modelsEmpty: 'Ninguno',    last30Days: 'Últimos 30 días',
-    requests: 'solicitudes',
-    enable: 'Habilitar',    loadFailed: 'No se pudo cargar la lista de proveedores. Inténtelo de nuevo',
+    models: 'Modelos',    modelsUnit: 'modelos',    last30Days: 'Últimos 30 días',
+    requests: 'solicitudes',    loadFailed: 'No se pudo cargar la lista de proveedores. Inténtelo de nuevo',
     addFailed: 'No se pudo conectar el servicio upstream. Inténtelo de nuevo',
-    primaryCredentialLabel: 'Credencial principal de {name}',
+    primaryCredentialLabel: 'Credencial principal de {name}'
   },
   keys: {
     subtitle: 'Emita una clave con dos campos; el inquilino y la aplicación se completan automáticamente con valores predeterminados',
@@ -64,7 +62,7 @@ export default {
     tenant: 'Inquilino',
     application: 'Aplicación',
     autoFillHint: 'Los siguientes campos se completan automáticamente con valores predeterminados:',
-    advancedHint: '¿Necesita más opciones? Cambie al modo experto para el formulario de emisión completo.',
+    advancedHint: '¿Necesita más opciones? Cambie al modo experto para el formulario de emisión completo.'
   },
   overview: {
     clientRecentTitle: 'Usados recientemente',
@@ -85,29 +83,29 @@ export default {
       provider_warning: 'Algunos orígenes muestran una advertencia, revíselos en la página de proveedores',
       selfcheck_failed: 'La última autocomprobación no pasó, revísela en la página de autocomprobación',
       selfcheck_stale: 'La autocomprobación del sistema no se ha ejecutado en más de 7 días',
-      stats_unavailable: 'Las estadísticas no están disponibles por ahora, inténtelo de nuevo más tarde',
-    },
+      stats_unavailable: 'Las estadísticas no están disponibles por ahora, inténtelo de nuevo más tarde'
+  },
     stat: {
       requests: 'Solicitudes hoy',
       successRate: 'Tasa de éxito',
       tokens: 'Tokens usados',
       cost: 'Coste de hoy',
       activeKeys: 'Claves activadas',
-      models: 'Modelos en uso',
-    },
+      models: 'Modelos en uso'
+  },
     statScope: {
       today: 'Solo hoy',
       enabled: 'Activadas / total',
-      inUse: 'Con llamadas hoy',
-    },
+      inUse: 'Con llamadas hoy'
+  },
     statUnavailable: 'No disponible',
     statFailures: '{n} fallidas',
     issueAction: 'Atender',
     action: {
       addProvider: 'Conectar un origen',
       signKey: 'Emitir una clave de pasarela',      requests: 'Ver las solicitudes',
-      chat: 'Abrir el chat',
-    },
+      chat: 'Abrir el chat'
+  },
     onboardingTitle: 'Tres pasos para empezar',
     onboarding: {
       provider: 'Conectar un origen',
@@ -115,8 +113,8 @@ export default {
       key: 'Emitir una clave de pasarela',
       keyDone: '{count} claves emitidas',
       client: 'Apuntar un cliente a la pasarela',
-      clientDone: '{count} clientes llaman a la pasarela',
-    },
+      clientDone: '{count} clientes llaman a la pasarela'
+  },
     inactiveLabel: 'Deshabilitado / nunca usado',
     accessListUnavailable: 'No se pudo cargar la lista de accesos, inténtelo de nuevo',
     providerTitle: 'Estado de los orígenes',
@@ -137,7 +135,6 @@ export default {
     trendUnavailable: 'No se pudieron leer los datos de tendencia',
     trendEmpty: 'Sin tráfico en los últimos 7 días',
     topModelsEmpty: 'Hoy todavía no hay tráfico',
-    loadFailed: 'No se pudieron cargar los datos del resumen, inténtelo de nuevo',
-  },
-
-}
+    loadFailed: 'No se pudieron cargar los datos del resumen, inténtelo de nuevo'
+  }
+  }
