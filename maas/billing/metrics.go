@@ -24,10 +24,105 @@ package billing
 import (
 	"context"
 	"log/slog"
+	"os"
+	"strconv"
+	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
+)
+
+// ── 租户序列基数守卫（2026-12-05 遗留项：tenant label 基数上限）──────────────
+//
+// ★ 背景：billing 面有 5 个以 tenant_id 为 label 的 gauge（quota/pack/window
+//
+//	三族），序列数 = 发布过的租户数 × 每租户序列数。租户面由 DB 配置行驱动，
+//	**没有结构性上界**（对比 metrics/durable_tasks_active：task cap 限定了
+//	每租户序列数）——而全局门 metrics/label_cardinality_guard_test.go 只扫
+//	metrics 包测试二进制，射程不覆盖本包 ⇒ 需要**运行时**的守卫。
+//
+// ★ 语义：每条 tenant 维度指标独立计「已发布租户 series 数」；达到上限后
+//
+//	**拒绝发布新租户**（既有租户的读数照常更新——告警面不受影响）；
+//	cap <= 0 = 不限（向后兼容）。默认 512，可由
+//	LLM_GATEWAY_BILLING_METRICS_TENANT_SERIES_CAP 覆盖。
+//
+// ★ 拒写只打一次 warn（每次进程每指标一次）：每分钟采集一轮，若每轮都打
+//
+//	会把日志面打爆。
+type tenantSeriesGuard struct {
+	name string
+	cap  int
+
+	mu      sync.Mutex
+	tenants map[string]struct{} // 已放行的租户（含曾放行后仍更新的）
+	warned  bool                // 首次拒写告警只发一次
+}
+
+var (
+	// ★ 用 *sync.Once 而不是值：测试需要换新 Once 复位读数，
+	//   值拷贝会撞 vet 的 noCopy 检查。
+	tenantSeriesCapOnce = new(sync.Once)
+	tenantSeriesCapVal  int
+)
+
+// tenantSeriesCap 读取基数上限（env 覆盖，boot 后固定）。
+func tenantSeriesCap() int {
+	tenantSeriesCapOnce.Do(func() {
+		const def = 512
+		raw := os.Getenv("LLM_GATEWAY_BILLING_METRICS_TENANT_SERIES_CAP")
+		if raw == "" {
+			tenantSeriesCapVal = def
+			return
+		}
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			slog.Warn("billing metrics: invalid tenant series cap, using default",
+				"raw", raw, "default", def)
+			tenantSeriesCapVal = def
+			return
+		}
+		tenantSeriesCapVal = n
+	})
+	return tenantSeriesCapVal
+}
+
+// observeTenantSeries 是租户维度 gauge 写入前的守卫。
+//
+// 返回该租户是否被放行：false = 已达上限且是新租户 ⇒ 调用方跳过写入。
+func observeTenantSeries(g *tenantSeriesGuard, tenantID string) bool {
+	capN := tenantSeriesCap()
+	if capN <= 0 {
+		return true // 不限
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.tenants == nil {
+		g.tenants = make(map[string]struct{}, capN)
+	}
+	if _, ok := g.tenants[tenantID]; ok {
+		return true // 既有租户：照常更新
+	}
+	if len(g.tenants) >= capN {
+		if !g.warned {
+			slog.Warn("billing metrics: tenant series cap reached, dropping new tenant series",
+				"metric", g.name, "cap", capN, "dropped_tenant", tenantID)
+			g.warned = true
+		}
+		return false
+	}
+	g.tenants[tenantID] = struct{}{}
+	return true
+}
+
+// billingTenantGuards 是三条租户维度采集族的守卫（每指标一个 ⇒ 上限按指标独立计）。
+var (
+	guardQuotaUsage    = &tenantSeriesGuard{name: "billing_quota_usage_ratio"}
+	guardQuotaRemain   = &tenantSeriesGuard{name: "billing_quota_remaining_tokens"}
+	guardPackRemaining = &tenantSeriesGuard{name: "billing_pack_total_remaining"}
+	guardWindowUsage   = &tenantSeriesGuard{name: "billing_window_quota_usage_ratio"}
+	guardWindowRemain  = &tenantSeriesGuard{name: "billing_window_quota_remaining_tokens"}
 )
 
 var (
@@ -205,6 +300,11 @@ func ObserveQuotaUsage(tenantID string, used, total int64) {
 	if total <= 0 {
 		return
 	}
+	// ★ 基数守卫：超上限的新租户不发布（两条 gauge 按指标独立计）。
+	if !observeTenantSeries(guardQuotaUsage, tenantID) ||
+		!observeTenantSeries(guardQuotaRemain, tenantID) {
+		return
+	}
 	ratio := float64(used) / float64(total)
 	quotaUsageRatio.WithLabelValues(tenantID).Set(ratio)
 	remaining := total - used
@@ -216,6 +316,10 @@ func ObserveQuotaUsage(tenantID string, used, total int64) {
 
 // ObservePackRemaining 更新增值包剩余量指标（由 PackManager 或定期采集器调用）。
 func ObservePackRemaining(tenantID string, remaining int64) {
+	// ★ 基数守卫：超上限的新租户不发布。
+	if !observeTenantSeries(guardPackRemaining, tenantID) {
+		return
+	}
 	packTotalRemaining.WithLabelValues(tenantID).Set(float64(remaining))
 }
 
@@ -231,6 +335,11 @@ func ObservePackRemaining(tenantID string, remaining int64) {
 //
 // 用途：Grafana 告警规则可基于此指标配置"租户接近窗口限额"告警。
 func ObserveWindowQuotaUsage(tenantID, window, overagePolicy string, used, limit int64) {
+	// ★ 基数守卫：超上限的新租户不发布（两条 gauge 按指标独立计）。
+	if !observeTenantSeries(guardWindowUsage, tenantID) ||
+		!observeTenantSeries(guardWindowRemain, tenantID) {
+		return
+	}
 	if limit <= 0 {
 		// 未配置限额或不限，使用率为0（避免除零）
 		windowQuotaUsageRatio.WithLabelValues(tenantID, window, overagePolicy).Set(0)
