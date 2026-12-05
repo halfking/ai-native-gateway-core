@@ -5,10 +5,10 @@ export default {
   nav: {    userRanking: 'ユーザーランキング',
     userDetail: 'ユーザー詳細',
     agentRanking: 'エージェントランキング',
-    modelRanking: 'モデルランキング',
+    modelRanking: 'モデルランキング'
   },
   hint: {
-    modelTrend: '使用量トレンドで同じ期間のこのモデルのリクエスト/トークン/コスト曲線を見る',
+    modelTrend: '使用量トレンドで同じ期間のこのモデルのリクエスト/トークン/コスト曲線を見る'
   },
 
   top5: {
@@ -17,7 +17,7 @@ export default {
     models: "Top5 モデル",
     providers: "Top5 プロバイダー",
     users: "Top5 ユーザー",
-    tasks: "Top5 タスク",
+    tasks: "Top5 タスク"
   },
 
   range: {
@@ -25,7 +25,7 @@ export default {
     start: '開始日',
     end: '終了日',
     preset7: '直近 7 日間',
-    preset30: '直近 30 日間',
+    preset30: '直近 30 日間'
   },
   action: {
     refresh: 'データを更新',
@@ -34,13 +34,13 @@ export default {
     back: '人員ランキングへ戻る',
     viewDetail: '詳細を表示',
     viewAllUsers: 'すべてのユーザーを表示',
-    viewAllModels: "すべてのモデルを表示",
+    viewAllModels: "すべてのモデルを表示"
   },
   // マルチレベルボード範囲セレクター（2026-12-02 ユーザー統合情報ラウンド）。
   // 统计面板口径披露（2026-12-03 审计收口轮）：org/user 两层 dashboard v2 暂不支持收窄。
   statsCaliber: {
     orgNotApplied: '統計パネルはまだ組織による絞り込みに対応していません（テナント/サイト全体の集計を表示）。Top5 カードは選択した組織で絞り込まれています。',
-    userNotApplied: '統計パネルはまだユーザーによる絞り込みに対応していません（テナント/サイト全体の集計を表示）。Top5 カードは選択したユーザーで絞り込まれています。',
+    userNotApplied: '統計パネルはまだユーザーによる絞り込みに対応していません（テナント/サイト全体の集計を表示）。Top5 カードは選択したユーザーで絞り込まれています。'
   },
   scope: {
     label: 'ボード範囲',
@@ -62,33 +62,32 @@ export default {
     loadFailed: '一覧の読み込みに失敗しました。再試行できます',
     scopeOrgLabel: '組織',
     scopeUserLabel: 'ユーザー',
-    backfill: '確定',
+    backfill: '確定'
   },
   // ユーザーレベルビューのアクションバー：「全量情報」三入口。
   ownerBar: {
     target: '対象ユーザー',
     profile: '利用プロファイル',
     requests: 'リクエスト一覧',
-    config: '設定管理',
+    config: '設定管理'
   },
-  metric: {    avgTokens: '平均トークン数',    totalCost: '総コスト',
-    activeUsers: '活動中の利用者',    successRate: '成功の割合',    sessionCount: 'セッション数',
+  metric: {    totalCost: '総コスト',    sessionCount: 'セッション数',
     taskCount: 'タスク数',
     rank: '現在の順位',
     rankChange: '順位の変動',
     internalCost: '内部コスト（USD）',
-    externalCost: '外部コスト（クレジット）',
+    externalCost: '外部コスト（クレジット）'
   },
 
   trend: {
     sessions: 'セッションの推移',
     cost: 'コストの推移',    tasks: 'タスクの推移',
-    rank: '順位の変動',
+    rank: '順位の変動'
   },
-  section: {    topUsers: '利用の多い利用者',    projects: 'プロジェクト一覧',
+  section: {    projects: 'プロジェクト一覧',
     tasks: 'タスク一覧',
     models: 'モデル使用量',
-    apiKeys: 'API Key使用量',
+    apiKeys: 'API Key使用量'
   },
   col: {
     rank: '順位',
@@ -111,31 +110,30 @@ export default {
     keyID: 'Key ID',
     projectCount: 'プロジェクト数',
     topProject: '主要プロジェクト',
-    avgResponseTime: '平均応答時間',
+    avgResponseTime: '平均応答時間'
   },
   filter: {
     project: 'プロジェクトで絞り込み',
     sortBy: '並べ替えの基準',
     order: '並べ替えの方向',
-    apply: 'フィルタを適用',
+    apply: 'フィルタを適用'
   },
   sort: {
     sessions: 'セッション数',    cost: 'コスト',
     lastActive: '最終利用日時',
     users: '利用人数',
-    requests: 'リクエスト数',
-    successRate: '成功の割合',    lastUsed: '最終利用日',
+    requests: 'リクエスト数',    lastUsed: '最終利用日'
   },
   order: {
     asc: '昇順',
-    desc: '降順',
+    desc: '降順'
   },
   unit: {
     seconds: '{value}秒',
     milliseconds: '{value}ミリ秒',
     percent: '{value} %',
     usd: '{value} USD',
-    credits: '{value}クレジット',
+    credits: '{value}クレジット'
   },
   costNote: 'USD 費用とクレジットは別々に表示されます。ダッシュは根拠データがない項目を示します。',
   // ★ N9：外部コストが 0 のとき「—」を出す理由（0 と測定されたわけではない）。
@@ -146,7 +144,7 @@ export default {
     loadingStats: '統計データを読み込み中…',
     staleTitle: '集計データを更新中です',
     staleReason:
-      '集計ビューのデータが鮮度予算を超えたため、サーバーは古い数値を返すことを拒否しました。しばらくしてから再試行してください。',
+      '集計ビューのデータが鮮度予算を超えたため、サーバーは古い数値を返すことを拒否しました。しばらくしてから再試行してください。'
   },
   empty: {
     noResultOverview:
@@ -166,7 +164,7 @@ export default {
     noResultModelRanking:
       'この期間にはまだモデルが一度も呼び出されていません。別の集計期間でお試しください。',
   noResultUserModels: 'この期間にはこの人のモデル使用記録がありません。別の期間をお試しください。',
-  noResultUserAPIKeys: 'この期間にはこの人の API キー使用記録がありません。別の期間をお試しください。',
+  noResultUserAPIKeys: 'この期間にはこの人の API キー使用記録がありません。別の期間をお試しください。'
   },
   error: {    userRankingFailed: 'ユーザーランキングの読み込みに失敗しました。再試行してください。',
     userDetailFailed: 'ユーザー詳細の読み込みに失敗しました。再試行してください。',
@@ -175,6 +173,6 @@ export default {
     agentRankingFailed: 'エージェントランキングの読み込みに失敗しました。再試行してください。',
     modelRankingFailed: 'モデルランキングの読み込みに失敗しました。再試行してください。',
   userModelsFailed: 'モデル使用量を読み込めませんでした。再試行してください。',
-  userAPIKeysFailed: 'API キーの使用量を読み込めませんでした。再試行してください。',
-  },
-}
+  userAPIKeysFailed: 'API キーの使用量を読み込めませんでした。再試行してください。'
+  }
+  }

@@ -1,6 +1,6 @@
 export default {
   list: {
-    emptyHint: "セッション ID を含むリクエストログが生成されると、セッションが自動的に集計表示されます",
+    emptyHint: "セッション ID を含むリクエストログが生成されると、セッションが自動的に集計表示されます"
   },
   userProfile: {
     loadFailed: 'ユーザープロフィールの読み込みに失敗しました。再試行してください。',
@@ -54,7 +54,8 @@ export default {
     showHelp: '統計の説明を見る',
     helpContent: {      costCalculation: 'コストの計算式',
       dataSource: 'データソース',      timeRangeNote: '期間の説明',
-      timeRangeDesc: '期間を選択してモデル利用状況を確認できます（最長 90 日）。',      internalCostDesc: 'ゲートウェイ内部の価格規則（cost_display）に基づく内部計算用コスト。テナント価格が未設定の場合は外部コスト（cost_usd）にフォールバックします。',    },
+      timeRangeDesc: '期間を選択してモデル利用状況を確認できます（最長 90 日）。'
+  },
     usageColRequests: 'リクエスト数（期間内）',
     usageColTokens: 'トークン（期間内）',    usageColExternalCost: '外部コスト（期間内）',
     usageColModels: 'モデル数（期間内）',
@@ -65,8 +66,8 @@ export default {
     loading: '読み込み中…',
     modelUsageLoadFailed: 'モデル統計の読み込みに失敗しました',
     listHelp: {
-      windowSection: '集計期間',
-      windowDesc: '右上の日付範囲は 2 種類の数値を同時に制御します：①「期間内用量」5 列と展開行のモデル内訳（request_logs 集計）；②リストに表示される利用者の条件（最終活動時刻が期間内）。未選択の場合はバックエンドが直近 30 日を既定とし、実際の期間は出典行に表示されます。',      identityDesc: '「セッション数 / 総コスト / 平均コスト / エンドユーザー数」は session_owners の全期間集計、「リクエスト数 / トークン / 内部コスト / 外部コスト / モデル数」は選択した期間の集計です。列ヘッダーの（期間内）表記を基準にしてください。',    },
+      windowSection: '集計期間'
+  }
   },
   userProfileSearchPlaceholder: "ユーザー ID を検索...",
   catalog: {
@@ -87,7 +88,7 @@ export default {
     colCost: '費用',
     colHealth: '健全性',
     colLastActive: '最終活動',
-    status: { all: 'すべて', active: 'アクティブ', stopped: '停止' },
+    status: { all: 'すべて', active: 'アクティブ', stopped: '停止' }
   },
   stats: {
     // ★ F1：コスト列は**純粋な USD**（SUM(ss.total_cost_usd)）だが、フィールド名が
@@ -99,8 +100,7 @@ export default {
     scopeHintLabel: '集計範囲',
     scopeNoticeBody: "選択した {days} 暦日のリクエスト数、トークン、クレジット、USD 費用は request_metrics から取得します。",
     scopeNoticeHint: "セッションはテナントとセッション ID の組み合わせで重複を除きます。選択期間内にセッションへ紐づいたリクエストを集計し、既定でプローブを除外します。",
-    loading: "セッション統計を読み込み中…",
-    last7Days: "過去7日間",    sessionCount: "セッション数",
+    loading: "セッション統計を読み込み中…",    sessionCount: "セッション数",
     topClients: "Top 5 クライアント（コスト別）",
     topTasks: "Top 5 タスク（セッション数別）",
     clientId: "クライアントID",
@@ -108,8 +108,7 @@ export default {
     totalCost: "総コスト",
     avgHealth: "平均ヘルス",
     retry: '再試行',
-    periodRange: '集計期間',
-    periodNew: '期間内の新規',    pipelineLatency: 'モジュール実行レイテンシ',
+    periodRange: '集計期間',    pipelineLatency: 'モジュール実行レイテンシ',
     pipelineLatencyHint: 'モジュール実行ホットテーブル由来（HTTPリクエスト遅延ではない）',
     pipelineLatencyEmpty: 'この期間のモジュール実行サンプルはありません',
     errorSummary: 'モジュール実行エラー',
@@ -126,8 +125,8 @@ export default {
       opened_before_window: "期間より前に開始したセッション",
       other_session_requests: "その他の関連セッション",
       measures: "{requests} 件 · {usd}",
-      businessOnly: "業務トラフィックのみ",
-    },
+      businessOnly: "業務トラフィックのみ"
+  },
     probeScopeLabel: 'プローブを含む',
     probeScopeBadge: 'プローブ含む',
     probeScopeHint: '既定ではプローブ/自己診断セッションを除外します（セッション分析と同じ母集団）。有効化すると従来の全量に戻ります（数値は大きく増えます）',
@@ -183,7 +182,7 @@ export default {
     model: "モデル",
     requestCount: "リクエスト数",
     successRate: "成功率",
-    avgLatency: "平均レイテンシ",
+    avgLatency: "平均レイテンシ"
   },
   clientAnalytics: {
     title: "クライアント分析",
@@ -410,7 +409,7 @@ export default {
     promptInjectionCategoryContextManipulation: "コンテキスト操作",
     promptInjectionCategoryToolAbuse: "ツール悪用",
     promptInjectionCategoryLegacy: "レガシー",
-    promptInjectionCategoryUnknown: "その他",
+    promptInjectionCategoryUnknown: "その他"
   },
 
   promptInjectionFull: {
@@ -640,7 +639,6 @@ export default {
     create: "作成",
     cancel: "キャンセル",
     confirmTitle: "確認",
-    confirmDelete: "この項目を削除しますか？",
-  },
-
-}
+    confirmDelete: "この項目を削除しますか？"
+  }
+  }

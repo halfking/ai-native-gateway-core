@@ -4,13 +4,13 @@
 // 技術用語は翻訳しません:canonical_name、credits_per_1m_in/out/cache_in/cache_out、cents_per_credit、global_discount、CNY/USD。
 export default {
   page: {    refresh: '更新',
-    refreshLoading: '読み込み中…',
+    refreshLoading: '読み込み中…'
   },
   // ★ D23（2026-11-19 审计轮）：上游 797b42067 引入 globalModelFilter 时
   //   只在 en-US / zh-CN 落了值，其余 6 个语种缺失 ⇒ key-parity 门报
   //   「hard gate violations」。此处按 en-US / zh-CN 的语义补齐。
   globalModelFilter: {
-    label: '標準モデルを検索',    placeholder: 'モデルを選択（複数選択可）…',
+    label: '標準モデルを検索',    placeholder: 'モデルを選択（複数選択可）…'
   },
   desc: 'テナント側の販売価格 (クレジット/1M トークン)。グローバル基準 × 割引係数が<strong>手動設定されていない</strong>ディメンションに適用されます。「手動」にチェックを入れたフィールドはグローバル変更の影響を受けません。',
   settings: {    inputToken: '入力トークン',
@@ -23,7 +23,7 @@ export default {
     currencyDisplay: '表示通貨',
     save: 'グローバル設定を保存',
     saving: '保存中…',
-    effective: '効果 ≈ {value} (割引含む)',
+    effective: '効果 ≈ {value} (割引含む)'
   },
   filter: {
     summary: '手動 {custom}：グローバル {defaults} / {total}',
@@ -34,7 +34,7 @@ export default {
     count: '{count} モデル',
     vendorLabel: 'ベンダー',
     modeLabel: '価格設定モード',
-    selectedModels: '選択されたモデル',
+    selectedModels: '選択されたモデル'
   },
   table: {    colStatus: 'ステータス',
     edit: '価格',
@@ -60,7 +60,7 @@ export default {
 
     modalityOther: "その他",
 
-    hasMultimodal: "マルチモーダルの手動定价を含む",
+    hasMultimodal: "マルチモーダルの手動定价を含む"
   },
   editModal: {
  copyPrice: '価格をコピー',
@@ -78,10 +78,7 @@ export default {
 
     sectionText: "テキストの Token ディメンション",
 
-    sectionMultimodal: "マルチモーダルな Token ディメンション（画像 / 音声 / 動画）",
-
-
-
+    sectionMultimodal: "マルチモーダルな Token ディメンション（画像 / 音声 / 動画）"
   },
   field: {
 
@@ -89,10 +86,10 @@ export default {
 
     audio: "音声",
 
-    video: "動画",
+    video: "動画"
   },
 
-  market: {    syncAsOf: "相場日 {date} · {rows} 件登録",    searchPlaceholder: "モデル名を検索…",    empty: "相場データが空です——211 で scripts/market-price-sync.py を実行するか毎日収集までお待ちください",    colMarketMin: "市場最安入/出（CNY/1M）",    colVendor: "ベンダー錨入/出（CNY/1M）",    colPlatforms: "プラットフォーム数",  },
+  market: {    },
 
   history: {    changesTitle: "価格変更履歴",    openChanges: "価格変更履歴",    current: "現行",
     until: "〜 {time}",
@@ -100,7 +97,7 @@ export default {
     source: "ソース",
     modePayAsYouGo: "従量",
     modeTokenPlan: "トークンプラン",
-    modeBooster: "追加パック",
+    modeBooster: "追加パック"
   },
 
   // 扁平键（供 Vue 组件直接使用）
@@ -130,6 +127,6 @@ export default {
     msgFilled: "{n} 件のモデルに書き込みました",
     msgFailed: '一括操作を完了できませんでした。再試行してください。',
 
-    fillGlobal: "現在のグローバル値を反映",
-  },
-}
+    fillGlobal: "現在のグローバル値を反映"
+  }
+  }

@@ -10,7 +10,7 @@ export default {
     resetToPlatform: 'Auf Plattformstandard zurücksetzen',
     sourceLocal: 'Lokale Auswahl',
     simpleHint: 'Die Startseite ist die Zugriffsliste; Experteneinträge stehen unter „Erweitert“',
-    expertHint: 'Vollständige Navigation und alle Seiten',
+    expertHint: 'Vollständige Navigation und alle Seiten'
   },
   accessList: {
     title: 'Zugriffsliste',
@@ -22,7 +22,7 @@ export default {
     neverUsed: 'Nie genutzt',
     lastUsed: 'Zuletzt genutzt',
     signKey: 'Gateway-Schlüssel ausstellen',
-    usageHint: 'Die Summe umfasst alle Anfragen seit der Ausstellung; einen Tageszähler je Schlüssel gibt es noch nicht.',
+    usageHint: 'Die Summe umfasst alle Anfragen seit der Ausstellung; einen Tageszähler je Schlüssel gibt es noch nicht.'
   },
   providers: {
     title: 'Anbieter',
@@ -39,12 +39,10 @@ export default {
     offLabel: 'Abgeschaltet / ohne Verkehr',
     offEmpty: 'Keine abgeschalteten Anbieter ohne Verkehr',    noProvider: 'Noch kein Upstream verbunden',
     added: 'Verbunden; Prüfung läuft im Hintergrund',
-    models: 'Modelle',    modelsWithRequests: 'Modelle mit Anfragen in diesem Zeitraum',    modelsUnit: 'Modelle',
-    modelsEmpty: 'Keine',    last30Days: 'Letzte 30 Tage',
-    requests: 'Anfragen',
-    enable: 'Aktivieren',    loadFailed: 'Die Anbieterliste konnte nicht geladen werden. Bitte erneut versuchen',
+    models: 'Modelle',    modelsUnit: 'Modelle',    last30Days: 'Letzte 30 Tage',
+    requests: 'Anfragen',    loadFailed: 'Die Anbieterliste konnte nicht geladen werden. Bitte erneut versuchen',
     addFailed: 'Die Gegenstelle konnte nicht verbunden werden. Bitte erneut versuchen',
-    primaryCredentialLabel: 'Hauptanmeldedaten für {name}',
+    primaryCredentialLabel: 'Hauptanmeldedaten für {name}'
   },
   keys: {
     subtitle: 'Geben Sie einen Schlüssel mit zwei Feldern aus; Mandant und Anwendung werden automatisch mit Standardwerten ausgefüllt',
@@ -64,7 +62,7 @@ export default {
     tenant: 'Mandant',
     application: 'Anwendung',
     autoFillHint: 'Die folgenden Felder werden automatisch mit Standardwerten ausgefüllt:',
-    advancedHint: 'Benötigen Sie mehr Optionen? Wechseln Sie in den Expertenmodus für das vollständige Ausstellungsformular.',
+    advancedHint: 'Benötigen Sie mehr Optionen? Wechseln Sie in den Expertenmodus für das vollständige Ausstellungsformular.'
   },
   overview: {
     clientRecentTitle: 'Zuletzt genutzt',
@@ -85,29 +83,29 @@ export default {
       provider_warning: 'Einige Gegenstellen melden eine Warnung, prüfen Sie sie auf der Anbieterseite',
       selfcheck_failed: 'Die letzte Systemselbstprüfung war nicht erfolgreich, prüfen Sie sie auf der Selbstprüfungsseite',
       selfcheck_stale: 'Die Systemselbstprüfung läuft seit mehr als 7 Tagen nicht',
-      stats_unavailable: 'Die Statistik ist vorübergehend nicht verfügbar, bitte später erneut versuchen',
-    },
+      stats_unavailable: 'Die Statistik ist vorübergehend nicht verfügbar, bitte später erneut versuchen'
+  },
     stat: {
       requests: 'Anfragen heute',
       successRate: 'Erfolgsquote',
       tokens: 'Verwendete Token',
       cost: 'Kosten heute',
       activeKeys: 'Aktive Schlüssel',
-      models: 'Genutzte Modelle',
-    },
+      models: 'Genutzte Modelle'
+  },
     statScope: {
       today: 'Nur heute',
       enabled: 'Aktiviert / gesamt',
-      inUse: 'Heute aufgerufen',
-    },
+      inUse: 'Heute aufgerufen'
+  },
     statUnavailable: 'Nicht verfügbar',
     statFailures: '{n} fehlgeschlagen',
     issueAction: 'Behandeln',
     action: {
       addProvider: 'Gegenstelle verbinden',
       signKey: 'Gateway-Schlüssel ausstellen',      requests: 'Anfragen ansehen',
-      chat: 'Chat öffnen',
-    },
+      chat: 'Chat öffnen'
+  },
     onboardingTitle: 'In drei Schritten startklar',
     onboarding: {
       provider: 'Gegenstelle verbinden',
@@ -115,8 +113,8 @@ export default {
       key: 'Gateway-Schlüssel ausstellen',
       keyDone: '{count} Schlüssel ausgestellt',
       client: 'Client auf das Gateway zeigen',
-      clientDone: '{count} Clients rufen das Gateway auf',
-    },
+      clientDone: '{count} Clients rufen das Gateway auf'
+  },
     inactiveLabel: 'Deaktiviert / nie benutzt',
     accessListUnavailable: 'Die Zugriffsliste konnte nicht geladen werden, bitte erneut versuchen',
     providerTitle: 'Status der Gegenstellen',
@@ -137,7 +135,6 @@ export default {
     trendUnavailable: 'Trenddaten konnten nicht gelesen werden',
     trendEmpty: 'Kein Traffic in den letzten 7 Tagen',
     topModelsEmpty: 'Heute noch kein Traffic',
-    loadFailed: 'Die Übersichtsdaten konnten nicht geladen werden, bitte erneut versuchen',
-  },
-
-}
+    loadFailed: 'Die Übersichtsdaten konnten nicht geladen werden, bitte erneut versuchen'
+  }
+  }

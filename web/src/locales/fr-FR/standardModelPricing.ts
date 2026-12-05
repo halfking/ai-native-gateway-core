@@ -4,13 +4,13 @@
 // Termes techniques conservés non traduits : canonical_name, credits_per_1m_in/out/cache_in/cache_out, cents_per_credit, global_discount, CNY/USD.
 export default {
   page: {    refresh: 'Actualiser',
-    refreshLoading: 'Chargement…',
+    refreshLoading: 'Chargement…'
   },
   // ★ D23（2026-11-19 审计轮）：上游 797b42067 引入 globalModelFilter 时
   //   只在 en-US / zh-CN 落了值，其余 6 个语种缺失 ⇒ key-parity 门报
   //   「hard gate violations」。此处按 en-US / zh-CN 的语义补齐。
   globalModelFilter: {
-    label: 'Rechercher des modèles standard',    placeholder: 'Sélectionner des modèles (sélection multiple prise en charge)…',
+    label: 'Rechercher des modèles standard',    placeholder: 'Sélectionner des modèles (sélection multiple prise en charge)…'
   },
   desc: 'Tarification côté locataire (crédits / 1M tokens). La base globale × remise s\'applique aux dimensions <strong>non manuelles</strong> ; les champs manuels ne sont pas affectés par les modifications globales.',
   settings: {    inputToken: 'Tokens d\'entrée',
@@ -23,7 +23,7 @@ export default {
     currencyDisplay: 'Devise d\'affichage',
     save: 'Enregistrer les paramètres globaux',
     saving: 'Enregistrement…',
-    effective: 'Effectif ≈ {value} (remise incluse)',
+    effective: 'Effectif ≈ {value} (remise incluse)'
   },
   filter: {
     summary: 'Manuel {custom}: Global {defaults} / {total}',
@@ -34,7 +34,7 @@ export default {
     count: '{count} modèles',
     vendorLabel: 'Fournisseur',
     modeLabel: 'Mode de tarification',
-    selectedModels: 'Modèles sélectionnés',
+    selectedModels: 'Modèles sélectionnés'
   },
   table: {    colStatus: 'Statut',
     edit: 'Tarification',
@@ -60,7 +60,7 @@ export default {
 
     modalityOther: "Autres",
 
-    hasMultimodal: "Avec tarification multimodale manuelle",
+    hasMultimodal: "Avec tarification multimodale manuelle"
   },
   editModal: {
  copyPrice: 'Copier les prix',
@@ -78,10 +78,7 @@ export default {
 
     sectionText: "Dimensions des jetons de texte",
 
-    sectionMultimodal: 'Dimensions de jetons multimodaux (vision / audio / vidéo)',
-
-
-
+    sectionMultimodal: 'Dimensions de jetons multimodaux (vision / audio / vidéo)'
   },
   field: {
 
@@ -89,10 +86,10 @@ export default {
 
     audio: 'Audio',
 
-    video: 'Video',
+    video: 'Video'
   },
 
-  market: {    syncAsOf: "Au {date} · {rows} lignes intégrées",    searchPlaceholder: "Rechercher un modèle…",    empty: "Données de marché vides - lancez scripts/market-price-sync.py sur 211 ou attendez la collecte quotidienne",    colMarketMin: "Minimum marché entrée/sortie (CNY/1M)",    colVendor: "Ancre constructeur entrée/sortie (CNY/1M)",    colPlatforms: "Plateformes",  },
+  market: {    },
 
   history: {    changesTitle: "Changements de tarifs",    openChanges: "Changements de tarifs",    current: "actuel",
     until: "jusqu'au {time}",
@@ -100,7 +97,7 @@ export default {
     source: 'Source',
     modePayAsYouGo: "À l'usage",
     modeTokenPlan: "Forfait de tokens",
-    modeBooster: "Pack supplémentaire",
+    modeBooster: "Pack supplémentaire"
   },
 
   // 扁平键（供 Vue 组件直接使用）
@@ -130,6 +127,6 @@ export default {
     msgFilled: '{n} modèles renseignés',
     msgFailed: 'L\'opération par lot n\'a pas pu aboutir. Veuillez réessayer.',
 
-    fillGlobal: "Appliquer les valeurs globales actuelles",
-  },
-}
+    fillGlobal: "Appliquer les valeurs globales actuelles"
+  }
+  }

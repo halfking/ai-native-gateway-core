@@ -30,7 +30,7 @@ export default {
     yes: '是',
     no: '否',
     retry: '重試',
-    more: '更多',
+    more: '更多'
   },
   status: {
     healthy: '運作正常',
@@ -40,7 +40,8 @@ export default {
     disabled: '停用',
     pending: '待處理',
     success: '成功',
-    failed: '失敗',  },
+    failed: '失敗'
+  },
   feedback: {
     loadFailed: '沒能載入出來，請重試',
     saveFailed: '沒能儲存，請重試',
@@ -72,7 +73,7 @@ export default {
     tenantUpdateFailed: '租戶資訊沒能更新，請重試',
     sessionSummarizeFailed: '歸納沒能完成，請重試',
     sessionAssetExtractFailed: '沉澱沒能完成，請重試',
-    reasonSuffix: '（原因：{reason}）如需協助請聯絡管理員',
+    reasonSuffix: '（原因：{reason}）如需協助請聯絡管理員'
   },
   /**
    * 空狀態（2026-10-27 第 14 增量 · 空狀態 5 分）。
@@ -87,22 +88,22 @@ export default {
    *   kind 詞寫在鍵名裡（`empty<Kind>`）⇒ 差異進結構，不靠措辭自覺。
    */
   empty: {
-    noResult: '沒有可顯示的記錄。',
+    noResult: '沒有可顯示的記錄。'
   },
   table: {
     actions: '操作',
-    status: '狀態',
+    status: '狀態'
   },
   pagination: {
     total: '共 {n} 條',
     pageOf: "第 {page} / {pages} 頁",
     perPage: "每頁",
     previous: '上一頁',
-    next: '下一頁',
+    next: '下一頁'
   },
   unit: {
     credits: '積分',
-    requests: '請求',
+    requests: '請求'
   },
   // Shared cell/component labels (added 2026-07-02 to remove hardcoded Chinese from src/components/**)
   back: '返回',
@@ -191,7 +192,7 @@ export default {
     issueNewKey: '簽發新金鑰',
     goToKeyManagement: '前往 API 金鑰管理',
     backToSplit: '回到分屏',
-    severity: '嚴重程度',    triggeredAt: '觸發時間',    start: '開始',
+    severity: '嚴重程度',    start: '開始',
     finish: '完成',
     latencyOrError: '延遲/錯誤',
     routableOrNot: '是否可路由',
@@ -215,16 +216,16 @@ export default {
       circuitOpen: '熔斷',
       unreachable: '不可達',
       recovering: '恢復中',
-      available: '可用',
-    },
+      available: '可用'
+  },
     // 质量等级量表（S/A/B/C/D 五级）—— 单一真值源，供应商列表与品质页共用
     qualityGrade: {
       s: '最優',
       a: '優秀',
       b: '良好',
       c: '一般',
-      d: '較差',
-    },
+      d: '較差'
+  }
   },
   // 扁平 key 别名
   actions: '操作',
@@ -263,7 +264,7 @@ export default {
     creative: '創意',
     long_context: '長文件',
     vision: '視覺',
-    function_call: '函式呼叫',
+    function_call: '函式呼叫'
   },
 
 
@@ -289,8 +290,8 @@ export default {
       last3d: '近 3 日',
       last30d: '近 30 天',
       thisMonth: '本月',
-      lastMonth: '上月',
-    },
+      lastMonth: '上月'
+  }
   },
 
   // ★ 2026-11-18 审计轮 P1/P2：PI 错误分析页的「不可用 / 采集链未接线」文案。
@@ -304,13 +305,13 @@ export default {
       failed: '失敗',
       falsePositiveRate: '誤報率',
       avgDuration: '平均耗時',
-      subTransient: '處理中 {processing} · 略過 {skipped}',
-    },
+      subTransient: '處理中 {processing} · 略過 {skipped}'
+  },
   page: {
    title: 'PI錯誤分析',
    triggering: '分析中…',
    triggerManual: '手動觸發分析',
-   refresh: '重新整理',   statAnalyzed: '已完成分析',statFalsePositiveRate: '誤報率',   tabQueue: '錯誤佇列',
+   refresh: '重新整理',   statAnalyzed: '已完成分析',tabQueue: '錯誤佇列',
    tabResults: '分析結果',
    filterAllStatus: '全部狀態',
    colErrorType: '錯誤類型',
@@ -350,7 +351,7 @@ export default {
    severityHigh: '重大',severityCritical: '嚴重',
    impactSession: '工作階段',
    impactTenant: '租戶',
-   impactGlobal: '全域',
+   impactGlobal: '全域'
   },
     unavailableTitle: 'PI 錯誤分析目前無法使用。',
     unavailableReason: '後端未註冊 /api/admin/pi-analysis/*（缺少資料庫連線或 admin 驗證材料）——這是後端的 fail-closed 行為，不是資料為空。',
@@ -425,8 +426,8 @@ export default {
       triggerForThis: '分析此錯誤',
       triggerQueued: '已觸發分析，請稍後重新整理查看結果。',
       loadFailed: '載入詳情失敗',
-      rowHint: '選擇列查看前因後果',
-    },
+      rowHint: '選擇列查看前因後果'
+  },
     // ★ 2026-11-25 取证轮：取证材料 / 修正方案 / 复测（全部走 i18n，视图里零硬编码文案）。
     forensics: {
       errorTypeRequestFailed: '請求失敗',
@@ -558,7 +559,7 @@ export default {
       reparseAllButton: '一次全部重新解析',
       reparseAllDone: '已重新解析 {ok} / {total} 筆，{left} 筆仍讀不出。',
       reparseAllFailed: '批次重新解析沒有完成，請稍後重試。',
-      detailNone: '（無）',
-    },
-  },
-}
+      detailNone: '（無）'
+  }
+  }
+  }

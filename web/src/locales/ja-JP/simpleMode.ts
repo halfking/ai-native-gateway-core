@@ -10,7 +10,7 @@ export default {
     resetToPlatform: 'プラットフォームの既定値に戻す',
     sourceLocal: 'ローカル選択',
     simpleHint: 'ホームは接続リスト。エキスパート項目は「詳細」にまとめられます',
-    expertHint: '全ナビゲーションと全ページ',
+    expertHint: '全ナビゲーションと全ページ'
   },
   accessList: {
     title: '接続リスト',
@@ -22,7 +22,7 @@ export default {
     neverUsed: '一度も使われていません',
     lastUsed: '最終利用',
     signKey: 'ゲートウェイキーを発行',
-    usageHint: '累計は発行以降の全リクエストです。キー単位の当日集計はまだありません。',
+    usageHint: '累計は発行以降の全リクエストです。キー単位の当日集計はまだありません。'
   },
   providers: {
     title: 'プロバイダ',
@@ -39,12 +39,10 @@ export default {
     offLabel: '停止中 / トラフィックなし',
     offEmpty: '停止中・未使用のプロバイダはありません',    noProvider: '上流がまだ接続されていません',
     added: '接続しました。バックグラウンドで検証中',
-    models: 'モデル',    modelsWithRequests: 'この期間にリクエストがあったモデル',    modelsUnit: '個',
-    modelsEmpty: 'なし',    last30Days: '過去30日間',
-    requests: 'リクエスト',
-    enable: '有効化',    loadFailed: 'プロバイダー一覧を読み込めませんでした。再試行してください',
+    models: 'モデル',    modelsUnit: '個',    last30Days: '過去30日間',
+    requests: 'リクエスト',    loadFailed: 'プロバイダー一覧を読み込めませんでした。再試行してください',
     addFailed: '上流を接続できませんでした。再試行してください',
-    primaryCredentialLabel: '{name} の主資格情報',
+    primaryCredentialLabel: '{name} の主資格情報'
   },
   keys: {
     subtitle: '2つのフィールドでキーを発行し、テナントとアプリケーションはデフォルト値で自動入力されます',
@@ -64,7 +62,7 @@ export default {
     tenant: 'テナント',
     application: 'アプリケーション',
     autoFillHint: '以下のフィールドはデフォルト値で自動入力されます：',
-    advancedHint: 'より多くのオプションが必要ですか？完全な発行フォームを使用するには、エキスパートモードに切り替えてください。',
+    advancedHint: 'より多くのオプションが必要ですか？完全な発行フォームを使用するには、エキスパートモードに切り替えてください。'
   },
   overview: {
     clientRecentTitle: '最近利用されたクライアント',
@@ -85,29 +83,29 @@ export default {
       provider_warning: '警告のある上流があります。プロバイダー画面で確認してください',
       selfcheck_failed: '直近のセルフチェックが失敗しました。セルフチェック画面で確認してください',
       selfcheck_stale: 'セルフチェックが 7 日以上実行されていません',
-      stats_unavailable: '統計情報を一時的に読み取れません。後でもう一度お試しください',
-    },
+      stats_unavailable: '統計情報を一時的に読み取れません。後でもう一度お試しください'
+  },
     stat: {
       requests: '本日のリクエスト',
       successRate: '成功レート',
       tokens: 'トークン使用量',
       cost: '本日の費用',
       activeKeys: '有効なキー',
-      models: '使用中のモデル',
-    },
+      models: '使用中のモデル'
+  },
     statScope: {
       today: '本日の集計',
       enabled: '有効 / 全体',
-      inUse: '本日呼び出しあり',
-    },
+      inUse: '本日呼び出しあり'
+  },
     statUnavailable: '取得できません',
     statFailures: '{n} 件失敗',
     issueAction: '対処へ',
     action: {
       addProvider: '上流を接続',
       signKey: 'ゲートウェイキーを発行',      requests: 'リクエストを見る',
-      chat: 'チャットを開く',
-    },
+      chat: 'チャットを開く'
+  },
     onboardingTitle: '3 ステップで開始',
     onboarding: {
       provider: '上流を接続する',
@@ -115,8 +113,8 @@ export default {
       key: 'ゲートウェイキーを発行する',
       keyDone: 'キーを {count} 件発行済み',
       client: 'クライアントを接続する',
-      clientDone: '{count} 件のクライアントが呼び出し中',
-    },
+      clientDone: '{count} 件のクライアントが呼び出し中'
+  },
     inactiveLabel: '無効 / 未使用',
     accessListUnavailable: '接続一覧を読み込めませんでした。再試行してください',
     providerTitle: '上流の状態',
@@ -137,7 +135,6 @@ export default {
     trendUnavailable: 'トレンドデータを読み込めません',
     trendEmpty: '直近7日間のトラフィックはありません',
     topModelsEmpty: '本日のトラフィックはまだありません',
-    loadFailed: '概要データを読み込めませんでした。再試行してください',
-  },
-
-}
+    loadFailed: '概要データを読み込めませんでした。再試行してください'
+  }
+  }

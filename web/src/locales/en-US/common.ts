@@ -29,7 +29,7 @@ export default {
     yes: 'Yes',
     no: 'No',
     retry: 'Retry',
-    more: 'More',
+    more: 'More'
   },
   status: {
     healthy: 'Healthy',
@@ -39,7 +39,8 @@ export default {
     disabled: 'Disabled',
     pending: 'Pending',
     success: 'Success',
-    failed: 'Failed',  },
+    failed: 'Failed'
+  },
   feedback: {
     loadFailed: 'Couldn\'t load, please retry.',
     saveFailed: 'Couldn\'t save, please retry.',
@@ -71,7 +72,7 @@ export default {
     tenantUpdateFailed: 'The tenant information could not be updated. Please retry.',
     sessionSummarizeFailed: 'The session could not be summarized. Please retry.',
     sessionAssetExtractFailed: 'The session could not be extracted as an asset. Please retry.',
-    reasonSuffix: '(Reason: {reason}. Contact the administrator if the problem persists.)',
+    reasonSuffix: '(Reason: {reason}. Contact the administrator if the problem persists.)'
   },
   /**
    * Empty states (2026-10-27 round 14 — the "5-point empty state" split).
@@ -88,22 +89,22 @@ export default {
    *   (`empty<Kind>`) ⇒ the difference goes into the structure, not into wording.
    */
   empty: {
-    noResult: 'No records to display',
+    noResult: 'No records to display'
   },
   table: {
     actions: 'Actions',
-    status: 'Status',
+    status: 'Status'
   },
   pagination: {
     total: '{n} total',
     pageOf: "Page {page} of {pages}",
     perPage: "Per page",
     previous: 'Previous',
-    next: 'Next',
+    next: 'Next'
   },
   unit: {
     credits: 'credits',
-    requests: 'requests',
+    requests: 'requests'
   },
   // Shared cell/component labels (added 2026-07-02 to remove hardcoded Chinese from src/components/**)
   back: 'Back',
@@ -192,7 +193,7 @@ export default {
     issueNewKey: 'Issue new key',
     goToKeyManagement: 'Go to API key management',
     backToSplit: 'Back to split view',
-    severity: 'Severity',    triggeredAt: 'Triggered at',    start: 'Start',
+    severity: 'Severity',    start: 'Start',
     finish: 'Finish',
     latencyOrError: 'Latency / error',
     routableOrNot: 'Routable',
@@ -216,16 +217,16 @@ export default {
       circuitOpen: 'Circuit open',
       unreachable: 'Unreachable',
       recovering: 'Recovering',
-      available: 'Available',
-    },
+      available: 'Available'
+  },
     // 质量等级量表（S/A/B/C/D 五级）—— 单一真值源，供应商列表与品质页共用
     qualityGrade: {
       s: 'Best',
       a: 'Excellent',
       b: 'Good',
       c: 'Fair',
-      d: 'Poor',
-    },
+      d: 'Poor'
+  }
   },
   // 扁平 key 别名（兼容代码中 t('common.xxx') 的引用方式）
   actions: 'Actions',
@@ -264,7 +265,7 @@ export default {
     creative: 'Creative writing',
     long_context: 'Long context',
     vision: 'Vision',
-    function_call: 'Function calling',
+    function_call: 'Function calling'
   },
 
   // 2026-07-21: top-bar theme toggle
@@ -289,8 +290,8 @@ export default {
       last3d: 'Last 3 days',
       last30d: 'Last 30 days',
       thisMonth: 'This month',
-      lastMonth: 'Last month',
-    },
+      lastMonth: 'Last month'
+  }
   },
 
   // ★ 2026-11-18 审计轮 P1/P2：PI 错误分析页的「不可用 / 采集链未接线」文案。
@@ -304,13 +305,13 @@ export default {
       failed: 'Failed',
       falsePositiveRate: 'False-positive rate',
       avgDuration: 'Avg duration',
-      subTransient: 'processing {processing} · skipped {skipped}',
-    },  page: {
+      subTransient: 'processing {processing} · skipped {skipped}'
+  },  page: {
    title: 'PI Error Analysis',
    triggering: 'Analyzing...',
    triggerManual: 'Trigger Analysis',
    refresh: 'Refresh',
-   statPending: 'Pending',   statFalsePositiveRate: 'False Positive Rate',   tabQueue: 'Error Queue',
+   statPending: 'Pending',   tabQueue: 'Error Queue',
    tabResults: 'Analysis Results',
    filterAllStatus: 'All statuses',
    colErrorType: 'Error Type',
@@ -351,7 +352,7 @@ export default {
    severityCritical: 'Critical',
    impactSession: 'Session',
    impactTenant: 'Tenant',
-   impactGlobal: 'Global',
+   impactGlobal: 'Global'
   },
     unavailableTitle: 'PI error analysis is currently unavailable.',
     unavailableReason: 'The backend did not register /api/admin/pi-analysis/* (no database connection or admin auth material) — this is the backend fail-closed behaviour, not an empty dataset.',
@@ -426,8 +427,8 @@ export default {
       triggerForThis: 'Analyze this error',
       triggerQueued: 'Analysis triggered; refresh later to see the result.',
       loadFailed: 'Failed to load detail',
-      rowHint: 'Select a row to see cause and effect',
-    },
+      rowHint: 'Select a row to see cause and effect'
+  },
     // ★ 2026-11-25 取证轮：取证材料 / 修正方案 / 复测（全部走 i18n，视图里零硬编码文案）。
     forensics: {
       errorTypeRequestFailed: 'Request failure',
@@ -559,7 +560,7 @@ export default {
       reparseAllButton: 'Re-parse all',
       reparseAllDone: 'Re-parsed {ok} of {total}; {left} still unreadable.',
       reparseAllFailed: 'Bulk re-parsing did not complete. Wait a moment and try again.',
-      detailNone: '(none)',
-    },
-  },
-}
+      detailNone: '(none)'
+  }
+  }
+  }

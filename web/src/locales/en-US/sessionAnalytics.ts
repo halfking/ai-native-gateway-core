@@ -8,10 +8,10 @@ export default {
   nav: {    userRanking: 'People ranking',
     userDetail: 'Person detail',
     agentRanking: 'Agent ranking',
-    modelRanking: 'Model ranking',
+    modelRanking: 'Model ranking'
   },
   hint: {
-    modelTrend: 'View this model\'s request/token/cost curves for the same window in Usage Trends',
+    modelTrend: 'View this model\'s request/token/cost curves for the same window in Usage Trends'
   },
 
   top5: {
@@ -20,7 +20,7 @@ export default {
     models: "Top 5 models",
     providers: "Top 5 providers",
     users: "Top 5 users",
-    tasks: "Top 5 tasks",
+    tasks: "Top 5 tasks"
   },
 
   range: {
@@ -28,7 +28,7 @@ export default {
     start: 'Start date',
     end: 'End date',
     preset7: 'Last 7 days',
-    preset30: 'Last 30 days',
+    preset30: 'Last 30 days'
   },
   action: {
     refresh: 'Reload data',
@@ -37,13 +37,13 @@ export default {
     back: 'Back to people ranking',
     viewDetail: 'View details',
     viewAllUsers: 'View all users',
-    viewAllModels: "View all models",
+    viewAllModels: "View all models"
   },
   // Multi-level board scope selector (2026-12-02 unified user profile round).
   // 统计面板口径披露（2026-12-03 审计收口轮）：org/user 两层 dashboard v2 暂不支持收窄。
   statsCaliber: {
     orgNotApplied: 'The stats panel does not narrow by organization yet (it shows the tenant/site-wide caliber); the Top5 cards are filtered by the selected organization.',
-    userNotApplied: 'The stats panel does not narrow by user yet (it shows the tenant/site-wide caliber); the Top5 cards are filtered by the selected user.',
+    userNotApplied: 'The stats panel does not narrow by user yet (it shows the tenant/site-wide caliber); the Top5 cards are filtered by the selected user.'
   },
   scope: {
     label: 'Board scope',
@@ -65,33 +65,32 @@ export default {
     loadFailed: 'Failed to load list, retry available',
     scopeOrgLabel: 'Organization',
     scopeUserLabel: 'User',
-    backfill: 'Confirm',
+    backfill: 'Confirm'
   },
   // User-level action bar: "full profile" trio.
   ownerBar: {
     target: 'Target user',
     profile: 'Usage profile',
     requests: 'Request list',
-    config: 'Configuration',
+    config: 'Configuration'
   },
-  metric: {    avgTokens: 'Average tokens',    totalCost: 'Total spend',
-    activeUsers: 'Active people',    successRate: 'Success rate',    sessionCount: 'Sessions',
+  metric: {    totalCost: 'Total spend',    sessionCount: 'Sessions',
     taskCount: 'Tasks',
     rank: 'Current rank',
     rankChange: 'Rank change',
     internalCost: 'Internal cost (USD)',
-    externalCost: 'External cost (credits)',
+    externalCost: 'External cost (credits)'
   },
 
   trend: {
     sessions: 'Session trend',
     cost: 'Spend trend',    tasks: 'Task trend',
-    rank: 'Rank movement',
+    rank: 'Rank movement'
   },
-  section: {    topUsers: 'Most active people',    projects: 'Project list',
+  section: {    projects: 'Project list',
     tasks: 'Task list',
     models: 'Model Usage',
-    apiKeys: 'API Key Usage',
+    apiKeys: 'API Key Usage'
   },
   col: {
     rank: 'Rank',
@@ -114,31 +113,30 @@ export default {
     keyID: 'Key ID',
     projectCount: 'Projects',
     topProject: 'Top Project',
-    avgResponseTime: 'Avg Response Time',
+    avgResponseTime: 'Avg Response Time'
   },
   filter: {
     project: 'Filter by project',
     sortBy: 'Sort by',
     order: 'Sort order',
-    apply: 'Apply filters',
+    apply: 'Apply filters'
   },
   sort: {
     sessions: 'Sessions',    cost: 'Spend',
     lastActive: 'Last active',
     users: 'People',
-    requests: 'Requests',
-    successRate: 'Success rate',    lastUsed: 'Last used',
+    requests: 'Requests',    lastUsed: 'Last used'
   },
   order: {
     asc: 'Ascending',
-    desc: 'Descending',
+    desc: 'Descending'
   },
   unit: {
     seconds: '{value} s',
     milliseconds: '{value} ms',
     percent: '{value}%',
     usd: '${value}',
-    credits: '{value} credits',
+    credits: '{value} credits'
   },
   costNote: 'USD costs and credits are shown separately. A dash indicates missing evidence.',
   // ★ N9：外部成本为 0 时渲染「—」的原因（不是「测得为 0」）。
@@ -149,7 +147,7 @@ export default {
     loadingStats: 'Loading statistics…',
     staleTitle: 'Aggregates are being refreshed',
     staleReason:
-      'The aggregate views are past their freshness budget, so the server refused to return stale numbers. Please try again shortly.',
+      'The aggregate views are past their freshness budget, so the server refused to return stale numbers. Please try again shortly.'
   },
   empty: {
     noResultOverview: 'No sessions in this window. Try a different reporting window.',
@@ -164,7 +162,7 @@ export default {
       'This person has no project records in the selected window. Try another window.',
     noResultProjectTasks: 'This project has no task records in the selected window. Try another window.',
     noResultAgentRanking: 'No agent was used in this window. Try a different reporting window.',
-    noResultModelRanking: 'No model was called in this window. Try a different reporting window.',
+    noResultModelRanking: 'No model was called in this window. Try a different reporting window.'
   },
   error: {    userRankingFailed: 'The people ranking could not be loaded. Please try again.',
     userDetailFailed: 'This person detail could not be loaded. Please try again.',
@@ -173,6 +171,6 @@ export default {
     userProjectsFailed: 'The project list could not be loaded. Please try again.',
     projectTasksFailed: 'The task list could not be loaded. Please try again.',
     agentRankingFailed: 'The agent ranking could not be loaded. Please try again.',
-    modelRankingFailed: 'The model ranking could not be loaded. Please try again.',
-  },
-}
+    modelRankingFailed: 'The model ranking could not be loaded. Please try again.'
+  }
+  }

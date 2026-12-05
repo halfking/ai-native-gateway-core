@@ -1,6 +1,6 @@
 export default {
   list: {
-    emptyHint: "會話在請求記錄產生會話 ID 後自動彙總顯示",
+    emptyHint: "會話在請求記錄產生會話 ID 後自動彙總顯示"
   },
   userProfile: {
     loadFailed: '使用者畫像沒能載入出來，請重試',
@@ -54,7 +54,8 @@ export default {
     showHelp: '查看統計說明',
     helpContent: {      costCalculation: '成本計算公式',
       dataSource: '資料來源',      timeRangeNote: '時間範圍說明',
-      timeRangeDesc: '可選擇時間範圍查看指定期間的模型使用情況，最長 90 天。',      internalCostDesc: '根據閘道內部定價規則計算的成本（cost_display），用於內部核算。未設定租戶定價時回退為外部成本（cost_usd）。',    },
+      timeRangeDesc: '可選擇時間範圍查看指定期間的模型使用情況，最長 90 天。'
+  },
     usageColRequests: '請求數（視窗內）',
     usageColTokens: 'Token（視窗內）',    usageColExternalCost: '外部成本（視窗內）',
     usageColModels: '模型數（視窗內）',
@@ -65,8 +66,8 @@ export default {
     loading: '載入中…',
     modelUsageLoadFailed: '模型使用統計載入失敗',
     listHelp: {
-      windowSection: '統計視窗',
-      windowDesc: '右上角時間範圍選擇器同時驅動兩類數字：①「視窗內用量」五欄與展開行模型明細（request_logs 聚合）；②使用者出現在列表中的條件（最近活躍時間落在視窗內）。未選擇視窗時，後端預設統計最近 30 天，實際視窗以上方出處行為準。',      identityDesc: '「會話數 / 總成本 / 平均成本 / 終端使用者數」來自 session_owners 畫像聚合，是全部歷史口徑；「請求數 / Token / 內部成本 / 外部成本 / 模型數」是上方統計視窗內的口徑。兩類數字並列展示時以欄頭標註為準。',    },
+      windowSection: '統計視窗'
+  }
   },
   userProfileSearchPlaceholder: "搜尋使用者識別...",
   catalog: {
@@ -87,7 +88,7 @@ export default {
     colCost: '費用',
     colHealth: '健康',
     colLastActive: '最近活動',
-    status: { all: '全部', active: '活躍', stopped: '已停止' },
+    status: { all: '全部', active: '活躍', stopped: '已停止' }
   },
   stats: {
     // ★ F1：花費欄的單位是**純美元**（來自 SUM(ss.total_cost_usd)），但欄位名叫
@@ -99,8 +100,7 @@ export default {
     scopeHintLabel: '統計說明',
     scopeNoticeBody: "請求數、Token、點數和 USD 費用取自 request_metrics，歸入所選的 {days} 個自然日。",
     scopeNoticeHint: "工作階段按租戶與工作階段 ID 去重。工作階段用量來自視窗內的相關請求，預設排除探測。",
-    loading: "正在載入會話統計…",
-    last7Days: "最近7天",    sessionCount: "會話數",
+    loading: "正在載入會話統計…",    sessionCount: "會話數",
     topClients: "Top 5 客戶端（按成本）",
     topTasks: "Top 5 任務（按會話數）",
     clientId: "客戶端ID",
@@ -129,8 +129,7 @@ export default {
     avgLatency: '平均延遲',
 
     successRate: '成功率',
-    periodRange: '統計週期',
-    periodNew: '週期新會話',    pipelineLatency: '模組執行延遲分位',
+    periodRange: '統計週期',    pipelineLatency: '模組執行延遲分位',
     pipelineLatencyHint: '來自模組執行熱表，不是 HTTP 請求延遲',
     pipelineLatencyEmpty: '當前週期暫無模組執行樣本',
     errorSummary: '模組執行錯誤概覽',
@@ -147,8 +146,8 @@ export default {
       opened_before_window: "視窗前開啟的會話",
       other_session_requests: "其他已關聯會話",
       measures: "{requests} 筆 · {usd}",
-      businessOnly: "僅業務流量",
-    },
+      businessOnly: "僅業務流量"
+  },
     probeScopeLabel: '包含探測',
     probeScopeBadge: '含探測',
     probeScopeHint: '預設排除探測/自檢會話（與會話分析同宇宙）；開啟後回到歷史全量宇宙（數字會顯著變大）',
@@ -185,7 +184,7 @@ export default {
     /** 空狀態：Top 客戶端統計為空（原先用通用鍵 `dashboard.noData`）。 */
     emptyNoResultTopClients: '當前週期沒有客戶端統計。',
     /** 空狀態：Top 任務統計為空（原先用通用鍵 `dashboard.noData`）。 */
-    emptyNoResultTopTasks: '當前週期沒有任務統計。',
+    emptyNoResultTopTasks: '當前週期沒有任務統計。'
   },
   clientAnalytics: {
     title: "客戶端分析",
@@ -412,7 +411,7 @@ export default {
     promptInjectionCategoryContextManipulation: "上下文操縱",
     promptInjectionCategoryToolAbuse: "工具濫用",
     promptInjectionCategoryLegacy: "相容舊分類",
-    promptInjectionCategoryUnknown: "其他",
+    promptInjectionCategoryUnknown: "其他"
   },
 
   promptInjectionFull: {
@@ -642,7 +641,6 @@ export default {
     create: '建立',
     cancel: '取消',
     confirmTitle: '確認',
-    confirmDelete: '確定刪除此項?',
-  },
-
-}
+    confirmDelete: '確定刪除此項?'
+  }
+  }

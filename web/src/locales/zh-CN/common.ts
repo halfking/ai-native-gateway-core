@@ -29,7 +29,7 @@ export default {
     yes: '是',
     no: '否',
     retry: '重试',
-    more: '更多',
+    more: '更多'
   },
   status: {
     healthy: '正常',
@@ -39,7 +39,8 @@ export default {
     disabled: '禁用',
     pending: '待处理',
     success: '成功',
-    failed: '失败',  },
+    failed: '失败'
+  },
   feedback: {
     loadFailed: '没能加载出来，请重试',
     saveFailed: '没能保存，请重试',
@@ -71,7 +72,7 @@ export default {
     tenantUpdateFailed: '租户信息没能更新，请重试',
     sessionSummarizeFailed: '归纳没能完成，请重试',
     sessionAssetExtractFailed: '沉淀没能完成，请重试',
-    reasonSuffix: '（原因：{reason}）',
+    reasonSuffix: '（原因：{reason}）'
   },
   /**
    * 空状态（2026-10-27 第 14 增量 · 空状态 5 分）。
@@ -86,22 +87,22 @@ export default {
    *   kind 词写在键名里（`empty<Kind>`）⇒ 差异进结构，不靠措辞自觉。
    */
   empty: {
-    noResult: '没有可显示的记录。',
+    noResult: '没有可显示的记录。'
   },
   table: {
     actions: '操作',
-    status: '状态',
+    status: '状态'
   },
   pagination: {
     total: '共 {n} 条',
     pageOf: "第 {page} / {pages} 页",
     perPage: "每页",
     previous: '上一页',
-    next: '下一页',
+    next: '下一页'
   },
   unit: {
     credits: '积分',
-    requests: '请求',
+    requests: '请求'
   },
   // Shared cell/component labels (added 2026-07-02 to remove hardcoded Chinese from src/components/**)
   back: '返回',
@@ -190,7 +191,7 @@ export default {
     issueNewKey: '签发新密钥',
     goToKeyManagement: '前往 API 密钥管理',
     backToSplit: '回到分屏',
-    severity: '严重程度',    triggeredAt: '触发时间',    start: '开始',
+    severity: '严重程度',    start: '开始',
     finish: '完成',
     latencyOrError: '延迟/错误',
     routableOrNot: '是否可路由',
@@ -214,16 +215,16 @@ export default {
       circuitOpen: '熔断',
       unreachable: '不可达',
       recovering: '恢复中',
-      available: '可用',
-    },
+      available: '可用'
+  },
     // 质量等级量表（S/A/B/C/D 五级）—— 单一真值源，供应商列表与品质页共用
     qualityGrade: {
       s: '最优',
       a: '优秀',
       b: '良好',
       c: '一般',
-      d: '较差',
-    },
+      d: '较差'
+  }
   },
   // 扁平 key 别名（兼容代码中 t('common.xxx') 的引用方式）
   actions: '操作',
@@ -263,7 +264,7 @@ export default {
     creative: '创意',
     long_context: '长文档',
     vision: '视觉',
-    function_call: '函数调用',
+    function_call: '函数调用'
   },
 
   // 2026-07-21: 顶部水平导航的皮肤切换按钮
@@ -288,8 +289,8 @@ export default {
       last3d: '近 3 天',
       last30d: '近 30 天',
       thisMonth: '本月',
-      lastMonth: '上月',
-    },
+      lastMonth: '上月'
+  }
   },
 
   // ★ 2026-11-18 审计轮 P1/P2：PI 错误分析页的「不可用 / 采集链未接线」文案。
@@ -303,14 +304,14 @@ export default {
       failed: '失败',
       falsePositiveRate: '误报率',
       avgDuration: '平均耗时',
-      subTransient: '处理中 {processing} · 跳过 {skipped}',
-    },  // ★2026-11-19欠账修正轮：主表格/页头/筛选/字典的文案从视图迁入（此前硬编码59段）。
+      subTransient: '处理中 {processing} · 跳过 {skipped}'
+  },  // ★2026-11-19欠账修正轮：主表格/页头/筛选/字典的文案从视图迁入（此前硬编码59段）。
   page: {
   title: 'PI错误分析',
   triggering: '分析中...',
   triggerManual: '手动触发分析',
   refresh: '刷新',
-  statPending: '待分析',  statFalsePositiveRate: '误报率',  tabQueue: '错误队列',
+  statPending: '待分析',  tabQueue: '错误队列',
   tabResults: '分析结果',
   filterAllStatus: '全部状态',
   colErrorType: '错误类型',
@@ -351,7 +352,7 @@ export default {
   severityCritical: '严重',
   impactSession: '会话',
   impactTenant: '租户',
-  impactGlobal: '全局',
+  impactGlobal: '全局'
   },
     unavailableTitle: 'PI 错误分析当前不可用。',
     unavailableReason: '后端未注册 /api/admin/pi-analysis/*（缺少数据库连接或 admin 鉴权材料）——这是后端的 fail-closed 行为，不是数据为空。',
@@ -426,8 +427,8 @@ export default {
       triggerForThis: '分析此错误',
       triggerQueued: '已触发分析，请稍后刷新查看结果。',
       loadFailed: '加载详情失败',
-      rowHint: '选择行查看前因后果',
-    },
+      rowHint: '选择行查看前因后果'
+  },
     // ★ 2026-11-25 取证轮：取证材料 / 修正方案 / 复测（全部走 i18n，视图里零硬编码文案）。
     forensics: {
       errorTypeRequestFailed: '请求失败',
@@ -559,7 +560,7 @@ export default {
       reparseAllButton: '全部重新解析',
       reparseAllDone: '已重新解析 {ok} / {total} 条，{left} 条仍读不出。',
       reparseAllFailed: '批量重新解析没有完成，请稍后重试。',
-      detailNone: '（无）',
-    },
-  },
-}
+      detailNone: '（无）'
+  }
+  }
+  }

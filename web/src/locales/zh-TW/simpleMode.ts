@@ -10,7 +10,7 @@ export default {
     resetToPlatform: '恢復平台預設',
     sourceLocal: '本機選擇',
     simpleHint: '首頁是接入清單，專家面收在「進階」裡',
-    expertHint: '完整導覽與全部頁面',
+    expertHint: '完整導覽與全部頁面'
   },
   accessList: {
     title: '接入清單',
@@ -22,7 +22,7 @@ export default {
     neverUsed: '從未使用',
     lastUsed: '最後使用時間',
     signKey: '簽發閘道金鑰',
-    usageHint: '累計口徑 = 該金鑰自簽發以來的全部請求；目前沒有按金鑰的當日統計口徑。',
+    usageHint: '累計口徑 = 該金鑰自簽發以來的全部請求；目前沒有按金鑰的當日統計口徑。'
   },
   providers: {
     title: '供應商',
@@ -39,12 +39,10 @@ export default {
     offLabel: '已關停 / 零流量',
     offEmpty: '沒有已關停或零流量的供應商',    noProvider: '還沒有接任何上游',
     added: '已接上，正在背景探測',
-    models: '模型',    modelsWithRequests: '本區間有請求的',    modelsUnit: '個',
-    modelsEmpty: '無',    last30Days: '過去30 天',
-    requests: '次請求',
-    enable: '啟用',    loadFailed: '供應商列表沒能載入出來，請重試',
+    models: '模型',    modelsUnit: '個',    last30Days: '過去30 天',
+    requests: '次請求',    loadFailed: '供應商列表沒能載入出來，請重試',
     addFailed: '上游沒能接上，請重試',
-    primaryCredentialLabel: '{name} 主憑證',
+    primaryCredentialLabel: '{name} 主憑證'
   },
   keys: {
     subtitle: '兩個欄位簽發一個金鑰，租戶與應用自動填充為預設值',
@@ -64,7 +62,7 @@ export default {
     tenant: '租戶',
     application: '應用',
     autoFillHint: '以下欄位自動填充預設值：',
-    advancedHint: '需要更多設定？切換到專家模式使用完整簽發表單。',
+    advancedHint: '需要更多設定？切換到專家模式使用完整簽發表單。'
   },
   overview: {
     clientRecentTitle: '最近在使用',
@@ -85,29 +83,29 @@ export default {
       provider_warning: '有上游處於警示狀態，請到供應商頁查看',
       selfcheck_failed: '最近一次系統自我檢查沒有通過，請到系統自檢頁查看',
       selfcheck_stale: '系統自我檢查已超過 7 天沒有執行',
-      stats_unavailable: '統計資料暫時讀不到，請稍後重試',
-    },
+      stats_unavailable: '統計資料暫時讀不到，請稍後重試'
+  },
     stat: {
       requests: '今日請求',
       successRate: '成功率',
       tokens: 'Token 使用量',
       cost: '今日花費',
       activeKeys: '啟用密鑰',
-      models: '使用中的模型',
-    },
+      models: '使用中的模型'
+  },
     statScope: {
       today: '今日口徑',
       enabled: '已啟用 / 總數',
-      inUse: '今日有調用的模型',
-    },
+      inUse: '今日有調用的模型'
+  },
     statUnavailable: '暫不可用',
     statFailures: '失敗 {n} 筆',
     issueAction: '去處理',
     action: {
       addProvider: '接一個上游',
       signKey: '簽發閘道金鑰',      requests: '檢視請求',
-      chat: '開啟對話',
-    },
+      chat: '開啟對話'
+  },
     onboardingTitle: '三步驟完成接入',
     onboarding: {
       provider: '接一個上游',
@@ -115,8 +113,8 @@ export default {
       key: '簽發閘道金鑰',
       keyDone: '已簽發 {count} 個金鑰',
       client: '接入用戶端',
-      clientDone: '{count} 個用戶端已在呼叫',
-    },
+      clientDone: '{count} 個用戶端已在呼叫'
+  },
     inactiveLabel: '已停用 / 未使用',
     accessListUnavailable: '沒能載入出接入清單，請重試',
     providerTitle: '上游健康狀態',
@@ -137,7 +135,6 @@ export default {
     trendUnavailable: '趨勢資料暫時讀不到',
     trendEmpty: '近 7 天還沒有流量',
     topModelsEmpty: '今天還沒有流量',
-    loadFailed: '總覽資料沒能載入出來，請重試',
-  },
-
-}
+    loadFailed: '總覽資料沒能載入出來，請重試'
+  }
+  }
