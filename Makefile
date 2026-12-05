@@ -876,11 +876,11 @@ guards-archive-tool: ## 归档工具自测门（快门 · 跑 `scripts/tools/arc
 	@bash $(CURDIR)/tests/archive_tool_forms_test.sh
 	@bash $(CURDIR)/tests/archive_tool_ci_wiring_test.sh
 
-guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-deploy-ledger-selftest guards-select-star-order-selftest guards-maestro-flow-anchor guards-deploy-site-domain ## 运行**CI 预算内**的审计守卫（快门 + **Maestro flow 锚点存在性门** + installer 跨模块门 + shell 门 + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门 + **部署通道覆盖门的夹具测试（方案 C · 七臂 · 纯 shell 零依赖）** + **站点域声明门（★ L356 轮接进快门 ⇒ 此前无调用方从未自动跑 ★）**；不含 ursmcheck 慢门）
+guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-deploy-ledger-selftest guards-select-star-order-selftest guards-maestro-flow-anchor guards-deploy-site-domain ## 运行**CI 预算内**的审计守卫（快门 + **Maestro flow 锚点存在性门** + installer 跨模块门 + shell 门 + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门 + **部署通道覆盖门的夹具测试（方案 C · 七臂 · 纯 shell 零依赖）** + **站点域声明门（★ L357 轮接进快门 ⇒ 此前无调用方从未自动跑 ★）**；不含 ursmcheck 慢门）
 	$(GO) test $(GUARD_PACKAGES) -count=1 -timeout=600s
 
 # scripts/deploy-seamless-site_domain_test.sh —— 站点域声明门（★ 2026-12-04 落仓、
-# ★ 2026-12-05 L356 轮接线进快门 ★）。
+# ★ 2026-12-05 L357 轮接线进快门 ★）。
 #
 # ★★ 为什么必须接进 guards-fast（★ 否则这批判据在 CI 上是死的 ★）：
 #   · 本仓唯一在跑的载体是 `.workflow/main-verify.yml` ⇒ ★ 它跑的是 `make guards-fast`
@@ -893,7 +893,7 @@ guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledg
 #     ★ 告警必须含可操作手工命令、★ 告警指向 SSOT、★ 绝不覆盖运维已有声明、
 #     ★ 不得凭猜测注入域值（★ 共 6 项 ★）。
 .PHONY: guards-deploy-site-domain
-guards-deploy-site-domain: ## 站点域声明门（快门 · 纯 bash3.2 · 零依赖 · L356 轮接进 CI 快门族）
+guards-deploy-site-domain: ## 站点域声明门（快门 · 纯 bash3.2 · 零依赖 · L357 轮接进 CI 快门族）
 	@bash $(CURDIR)/scripts/deploy-seamless-site_domain_test.sh
 
 # scripts/guards/check-shell-fullwidth-var.sh —— 「裸 $VAR 紧跟非 ASCII 字节」门。

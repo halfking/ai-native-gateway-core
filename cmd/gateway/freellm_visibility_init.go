@@ -1,6 +1,6 @@
 // Package main — freellm_visibility_init.go
 //
-// FreeLLM 兄弟服务可达性启动期可见性输出（2026-12-05 L356 轮）。
+// FreeLLM 兄弟服务可达性启动期可见性输出（2026-12-05 L357 轮）。
 //
 // # 为什么需要这个文件
 //
