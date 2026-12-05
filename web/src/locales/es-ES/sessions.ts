@@ -1,6 +1,6 @@
 export default {
   list: {
-    emptyHint: "Las sesiones aparecen una vez que se genera un ID de sesión en los registros de solicitudes",
+    emptyHint: "Las sesiones aparecen una vez que se genera un ID de sesión en los registros de solicitudes"
   },
   userProfile: {
     loadFailed: 'No se pudo cargar el perfil de usuario. Vuelva a intentarlo.',
@@ -55,7 +55,8 @@ export default {
     showHelp: 'Ver explicación de las estadísticas',
     helpContent: {      costCalculation: 'Fórmula de cálculo de costes',
       dataSource: 'Fuente de datos',      timeRangeNote: 'Nota sobre el periodo',
-      timeRangeDesc: 'Puede elegir un periodo (máximo 90 días) para consultar el uso de modelos.',      internalCostDesc: 'Coste calculado según las reglas de precios internas de la pasarela (cost_display) para contabilidad interna; sin precios de tenant, reserva al coste externo (cost_usd).',    },
+      timeRangeDesc: 'Puede elegir un periodo (máximo 90 días) para consultar el uso de modelos.'
+  },
     usageColRequests: 'Solicitudes (ventana)',
     usageColTokens: 'Tokens (ventana)',    usageColExternalCost: 'Coste externo (ventana)',
     usageColModels: 'Modelos (ventana)',
@@ -66,8 +67,8 @@ export default {
     loading: 'Cargando…',
     modelUsageLoadFailed: 'Error al cargar las estadísticas de modelos',
     listHelp: {
-      windowSection: 'Periodo de estadísticas',
-      windowDesc: 'El selector de fechas controla dos familias de cifras: (1) las columnas «uso en la ventana» y el desglose por modelo (agregados de request_logs); (2) qué usuarios aparecen en la lista (última actividad dentro de la ventana). Sin selección, el backend toma los últimos 30 días; la ventana real se muestra en la línea de fuente.',      identityDesc: '«Sesiones / Coste total / Coste medio / Usuarios finales» provienen de la agregación session_owners (todo el historial); «Solicitudes / Tokens / costes interno y externo / Modelos» cubren solo la ventana elegida. La cabecera de columna es la referencia.',    },
+      windowSection: 'Periodo de estadísticas'
+  }
   },
   userProfileSearchPlaceholder: "Buscar identificador…",
   catalog: {
@@ -88,7 +89,7 @@ export default {
     colCost: 'Coste',
     colHealth: 'Salud',
     colLastActive: 'Última actividad',
-    status: { all: 'Todas', active: 'Activas', stopped: 'Detenidas' },
+    status: { all: 'Todas', active: 'Activas', stopped: 'Detenidas' }
   },
   stats: {
     // ★ F1：La columna de coste es **USD puro** (SUM(ss.total_cost_usd)); el campo se
@@ -100,8 +101,7 @@ export default {
     scopeHintLabel: 'Nota de alcance',
     scopeNoticeBody: "Las solicitudes, los tokens, los créditos y los costes en USD de los {days} días naturales seleccionados proceden de request_metrics.",
     scopeNoticeHint: "Cada sesión se cuenta una vez por inquilino e ID de sesión. El uso incluye las solicitudes vinculadas dentro del intervalo. El tráfico de sondeo se excluye de forma predeterminada.",
-    loading: "Cargando estadísticas de sesión…",
-    last7Days: "Últimos 7 días",    sessionCount: "Número de sesiones",
+    loading: "Cargando estadísticas de sesión…",    sessionCount: "Número de sesiones",
     topClients: "Top 5 clientes (por costo)",
     topTasks: "Top 5 tareas (por sesiones)",
     clientId: "ID de cliente",
@@ -109,8 +109,7 @@ export default {
     totalCost: "Costo total",
     avgHealth: "Salud promedio",
     retry: 'Reintentar',
-    periodRange: 'Periodo',
-    periodNew: 'Nuevos en el periodo',    pipelineLatency: 'Latencia de ejecución de módulos',
+    periodRange: 'Periodo',    pipelineLatency: 'Latencia de ejecución de módulos',
     pipelineLatencyHint: 'De tabla caliente de ejecución de módulos (no latencia HTTP)',
     pipelineLatencyEmpty: 'Sin muestras de ejecución de módulos en el periodo',
     errorSummary: 'Errores de ejecución de módulos',
@@ -127,8 +126,8 @@ export default {
       opened_before_window: "Sesiones iniciadas antes del periodo",
       other_session_requests: "Otras sesiones asociadas",
       measures: "{requests} solicitudes · {usd}",
-      businessOnly: "Solo tráfico de producción",
-    },
+      businessOnly: "Solo tráfico de producción"
+  },
     probeScopeLabel: 'Incluir sondeos',
     probeScopeBadge: 'con sondeos',
     probeScopeHint: 'Por defecto se excluyen las sesiones de sondeo/autocomprobación (mismo universo que el análisis de sesiones); al activarlo se vuelve al universo completo histórico (los números aumentan notablemente)',
@@ -185,7 +184,7 @@ export default {
     model: "Modelo",
     requestCount: "Solicitudes",
     successRate: "Tasa de éxito",
-    avgLatency: "Latencia media",
+    avgLatency: "Latencia media"
   },
   clientAnalytics: {
     title: "Análisis de cliente",
@@ -412,7 +411,7 @@ export default {
     promptInjectionCategoryContextManipulation: "Manipulación de contexto",
     promptInjectionCategoryToolAbuse: "Abuso de herramientas",
     promptInjectionCategoryLegacy: "Heredado",
-    promptInjectionCategoryUnknown: "Otro",
+    promptInjectionCategoryUnknown: "Otro"
   },
 
   promptInjectionFull: {
@@ -614,7 +613,6 @@ export default {
     create: 'Crear',
     cancel: 'Cancelar',
     confirmTitle: 'Confirmar',
-    confirmDelete: '¿Eliminar este elemento?',
-  },
-
-}
+    confirmDelete: '¿Eliminar este elemento?'
+  }
+  }

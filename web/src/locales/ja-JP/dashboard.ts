@@ -6,12 +6,12 @@ tabs: {
     board: 'ボード',
     liveStream: 'リアルタイムリクエスト',
     sessionStats: 'セッションと統計',
-    selfcheck: 'システム自己診断',
+    selfcheck: 'システム自己診断'
   },
   // ★ N1：古いセッション範囲で計算され続けるブロック向けの口径開示バッジ。
   stats: {
     legacyCaliberLabel: '旧基準',
-    legacyCaliberTitle: 'これらのブロック（トレンド / ヘルス / エラー / パフォーマンス）はまだ古いセッション範囲で計算されており、パネルの KPI とは別の尺度です。KPI に直接加算したり比較したりはできません。',
+    legacyCaliberTitle: 'これらのブロック（トレンド / ヘルス / エラー / パフォーマンス）はまだ古いセッション範囲で計算されており、パネルの KPI とは別の尺度です。KPI に直接加算したり比較したりはできません。'
   },
   v2: {
     quickApiKey: 'API Key', quickModels: 'モデル', quickApiKeyTitle: 'API Key ランキング',
@@ -20,7 +20,7 @@ tabs: {
  totalTokensShort: '総トークン', totalCredits: '総クレジット',
     creditsSub: '価格 × トークン', modelCount: 'モデル数',
     creditsDegraded: 'ポイント集計ビュー {view} が未初期化です。この数値は信頼できません',
-    summaryDegraded: "集計ビュー {view} が未初期化です — 下のリクエスト数/トークン/費用は「計算できなかった」のであって 0 ではありません。結論として使わないでください。",
+    summaryDegraded: "集計ビュー {view} が未初期化です — 下のリクエスト数/トークン/費用は「計算できなかった」のであって 0 ではありません。結論として使わないでください。"
   },
   range: {
     today: "本日",
@@ -128,7 +128,7 @@ tabs: {
 
 
 
-    rangeCustom: "{start} 〜 {end}",
+    rangeCustom: "{start} 〜 {end}"
   },
   stat: {
     totalRequests: "総リクエスト数",
@@ -139,10 +139,10 @@ tabs: {
     activeInDays: "直近 {days} 日間でアクティブ {n}",
     avgRequestSize: "平均リクエストサイズ",
     avgResponseSize: "平均レスポンスサイズ",
-    maxLabel: "ピーク",
+    maxLabel: "ピーク"
   },
   table: {
-    colModel: "モデル",
+    colModel: "モデル"
   },
   loading: "読み込み中…",
   liveStream: {
@@ -155,8 +155,8 @@ tabs: {
     legend: {
       success: "成功",
       inProgress: "処理中",
-      cancelled: "キャンセル済み",
-    },
+      cancelled: "キャンセル済み"
+  },
     tooltip: {
 
 
@@ -166,12 +166,12 @@ tabs: {
         success: '成功',
         inProgress: '处理中',
         cancelled: '用户取消',
-        failure: '请求失败',
-      },
+        failure: '请求失败'
+  },
 
       tokenFormat: '{p} + {c}',
-      cacheFormat: '読み{r}/書き{w}（ヒット率{pct}）',
-    },
+      cacheFormat: '読み{r}/書き{w}（ヒット率{pct}）'
+  },
 
     emptyWaiting: 'リアルタイムリクエストストリームデータを待機中…',
     emptyConnecting: 'ライブストリームに接続中です。接続後に自動的に読み込まれます…',
@@ -242,8 +242,8 @@ tabs: {
       in_progress: '処理中',
       success: '成功',
       failure: '失敗',
-      rate_limited: '制限あり',
-    },
+      rate_limited: '制限あり'
+  }
   },
   charts: {
     gradeA: "Grade A",
@@ -262,7 +262,7 @@ tabs: {
     sessionTrend: "セッション傾向",
     /** 空状態（2026-10-27 第 14 インクリメント）：以前は 2 箇所とも `dashboard.noData` を使っていた。 */
     emptyNoResultHealthGrade: 'この期間のヘルス分布データはありません。',
-    emptyNoResultSessionTrend: 'この期間のセッション傾向データはありません。',
+    emptyNoResultSessionTrend: 'この期間のセッション傾向データはありません。'
   },
 
 
@@ -270,8 +270,7 @@ tabs: {
   performance: {
 
 
-    avgLatency: '平均レイテンシ',
-
+    avgLatency: '平均レイテンシ'
   },
 
   providerUsage: {
@@ -298,7 +297,7 @@ tabs: {
     modelBreakdown: 'モデル別',
     dailyBreakdown: '日次モデル内訳',
     /** 空状態：使用量記録が無い（降格状態の文言は `dataLifecycle.usageCost.degraded.title` 側で別）。 */
-    emptyNoResult: 'この期間の使用量記録はありません。',
+    emptyNoResult: 'この期間の使用量記録はありません。'
   },
   statsRow: {
     totalSessions: "Total Sessions",
@@ -310,17 +309,17 @@ tabs: {
     healthHint: "From session health score",
     avgLatency: "Avg Latency",
     totalRequests: "Total Requests",
-    totalTokens: "Total Tokens",
+    totalTokens: "Total Tokens"
   },
   requestTile: {
     childRequestsTitle: '子リクエスト {count} 件（展開して表示）',
     childRequestsEmpty: '子リクエスト（まだプッシュはありません。展開して表示）',
     actionTrailTitle: 'アクション履歴 {count} 件（展開して表示）',
-    actionTrailEmpty: 'アクション履歴（まだプッシュはありません。展開して表示）',
+    actionTrailEmpty: 'アクション履歴（まだプッシュはありません。展開して表示）'
   },
   operational: {
     title: '運用ダッシュボード',
-    subtitle: '包括的な運用状況分析',    timeRange30d: '過去30日',    overviewDays: '運用概要（{days}日間）',
+    subtitle: '包括的な運用状況分析',    overviewDays: '運用概要（{days}日間）',
     totalRequests: '総リクエスト数',
     totalTokens: '総トークン',
     totalCost: '総コスト',
@@ -338,11 +337,10 @@ tabs: {
     topTenants: 'トップ5テナント',
     errorAnalysisTitle: 'エラー分析',
     trendAnalysisTitle: 'トレンド分析',
-    trendDataPoints: '{count} データポイント',    systemHealthSelfcheck: 'システムヘルス - セルフチェック（過去24時間）',    probeLoop: 'プローブループ',    lastStatus: '最終ステータス',    footerHint: '注：運用ダッシュボードのデータはサーバーキャッシュ（TTL 30秒）からのもので、リアルタイムではありません。',
+    trendDataPoints: '{count} データポイント',    footerHint: '注：運用ダッシュボードのデータはサーバーキャッシュ（TTL 30秒）からのもので、リアルタイムではありません。',
     dataTimeRange: 'データ期間：過去{days}日',
-    emptyNoData: 'データなし',
-    degradedReason: '劣化：{reason}',    degradedSummary: '⚠️ {hint}',
+    emptyNoData: 'データなし',    degradedSummary: '⚠️ {hint}',
     degradedTrends: '⚠️ {reason}',
-    requestsCount: '{count} リクエスト',
-  },
-}
+    requestsCount: '{count} リクエスト'
+  }
+  }

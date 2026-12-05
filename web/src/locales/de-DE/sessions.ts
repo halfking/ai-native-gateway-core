@@ -1,6 +1,6 @@
 export default {
   list: {
-    emptyHint: "Sitzungen erscheinen, sobald eine Sitzungs-ID aus Anfrageprotokollen generiert wurde",
+    emptyHint: "Sitzungen erscheinen, sobald eine Sitzungs-ID aus Anfrageprotokollen generiert wurde"
   },
   userProfile: {
     loadFailed: 'Benutzerprofil konnte nicht geladen werden. Bitte erneut versuchen.',
@@ -55,7 +55,8 @@ export default {
     showHelp: 'Statistikerläuterung anzeigen',
     helpContent: {      costCalculation: 'Kostenberechnungsformel',
       dataSource: 'Datenquelle',      timeRangeNote: 'Hinweis zum Zeitraum',
-      timeRangeDesc: 'Zeitraum wählbar, maximal 90 Tage.',      internalCostDesc: 'Nach den internen Preisregeln des Gateways berechnete Kosten (cost_display) für die interne Abrechnung; ohne Mandantenpreise Rückfall auf externe Kosten (cost_usd).',    },
+      timeRangeDesc: 'Zeitraum wählbar, maximal 90 Tage.'
+  },
     usageColRequests: 'Anfragen (Fenster)',
     usageColTokens: 'Tokens (Fenster)',    usageColExternalCost: 'Externe Kosten (Fenster)',
     usageColModels: 'Modelle (Fenster)',
@@ -66,8 +67,8 @@ export default {
     loading: 'Wird geladen…',
     modelUsageLoadFailed: 'Modellstatistiken konnten nicht geladen werden',
     listHelp: {
-      windowSection: 'Auswertungszeitraum',
-      windowDesc: 'Die Datumsauswahl steuert zwei Zahlenfamilien: (1) die Spalten „Nutzung im Fenster“ und die Modellaufschlüsselung (Aggregation aus request_logs); (2) welche Benutzer in der Liste erscheinen (letzte Aktivität im Fenster). Ohne Auswahl wertet das Backend die letzten 30 Tage aus; maßgeblich ist die Quellenzeile.',      identityDesc: '„Sitzungen / Gesamtkosten / Durchschnitt / Endbenutzer“ stammen aus der session_owners-Aggregation (gesamter Verlauf); „Anfragen / Tokens / interne / externe Kosten / Modelle“ decken nur den gewählten Zeitraum ab. Maßgeblich ist die Spaltenüberschrift.',    },
+      windowSection: 'Auswertungszeitraum'
+  }
   },
   userProfileSearchPlaceholder: "Benutzer-ID suchen…",
   catalog: {
@@ -88,7 +89,7 @@ export default {
     colCost: 'Kosten',
     colHealth: 'Gesundheit',
     colLastActive: 'Zuletzt aktiv',
-    status: { all: 'Alle', active: 'Aktiv', stopped: 'Gestoppt' },
+    status: { all: 'Alle', active: 'Aktiv', stopped: 'Gestoppt' }
   },
   stats: {
     // ★ F1：Die Kostenspalte ist **reines USD** (SUM(ss.total_cost_usd)); das Feld
@@ -100,8 +101,7 @@ export default {
     scopeHintLabel: 'Abgrenzung',
     scopeNoticeBody: "Anfragen, Token, Credits und USD-Kosten stammen für die ausgewählten {days} Kalendertage aus request_metrics.",
     scopeNoticeHint: "Sitzungen werden pro Mandant und Sitzungs-ID einmal gezählt. Die Nutzung umfasst verknüpfte Anfragen im gewählten Zeitraum. Prüfverkehr ist standardmäßig ausgeschlossen.",
-    loading: "Sitzungsstatistik wird geladen…",
-    last7Days: "Letzte 7 Tage",    sessionCount: "Sitzungsanzahl",
+    loading: "Sitzungsstatistik wird geladen…",    sessionCount: "Sitzungsanzahl",
     topClients: "Top 5 Clients (nach Kosten)",
     topTasks: "Top 5 Aufgaben (nach Sitzungen)",
     clientId: "Client-ID",
@@ -109,8 +109,7 @@ export default {
     totalCost: "Gesamtkosten",
     avgHealth: "Durchschn. Gesundheit",
     retry: 'Erneut versuchen',
-    periodRange: 'Zeitraum',
-    periodNew: 'Neu im Zeitraum',    pipelineLatency: 'Modul-Execution-Latenz',
+    periodRange: 'Zeitraum',    pipelineLatency: 'Modul-Execution-Latenz',
     pipelineLatencyHint: 'Aus Modul-Execution-Hot-Tabelle (nicht HTTP-Request-Latenz)',
     pipelineLatencyEmpty: 'Keine Modul-Execution-Samples in diesem Zeitraum',
     errorSummary: 'Modul-Execution-Fehler',
@@ -127,8 +126,8 @@ export default {
       opened_before_window: "Vor dem Zeitraum gestartete Sitzungen",
       other_session_requests: "Andere verknüpfte Sitzungen",
       measures: "{requests} Anfragen · {usd}",
-      businessOnly: "Nur Geschäftsdaten",
-    },
+      businessOnly: "Nur Geschäftsdaten"
+  },
     probeScopeLabel: 'Testabfragen einbeziehen',
     probeScopeBadge: 'mit Testabfragen',
     probeScopeHint: 'Standardmäßig werden Probe-/Selbsttest-Sitzungen ausgeschlossen (gleiche Grundmenge wie die Sitzungsanalyse); Aktivierung kehrt zur bisherigen Gesamtmenge zurück (Zahlen steigen deutlich)',
@@ -185,7 +184,7 @@ export default {
     model: "Modell",
     requestCount: "Anfragen",
     successRate: "Erfolgsquote",
-    avgLatency: "Ø Latenz",
+    avgLatency: "Ø Latenz"
   },
   clientAnalytics: {
     title: "Client-Analyse",
@@ -412,7 +411,7 @@ export default {
     promptInjectionCategoryContextManipulation: "Kontextmanipulation",
     promptInjectionCategoryToolAbuse: "Tool-Missbrauch",
     promptInjectionCategoryLegacy: "Kompatibilität (alt)",
-    promptInjectionCategoryUnknown: "Sonstige",
+    promptInjectionCategoryUnknown: "Sonstige"
   },
 
   promptInjectionFull: {
@@ -614,7 +613,6 @@ export default {
     create: 'Erstellen',
     cancel: 'Abbrechen',
     confirmTitle: 'Bestätigen',
-    confirmDelete: 'Dieses Element löschen?',
-  },
-
-}
+    confirmDelete: 'Dieses Element löschen?'
+  }
+  }

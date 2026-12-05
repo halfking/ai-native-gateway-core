@@ -8,11 +8,11 @@ export default {
   nav: {    userRanking: '人员排行',
     userDetail: '人员详情',
     agentRanking: '智能体排行',
-    modelRanking: '模型排行',
+    modelRanking: '模型排行'
   },
   hint: {
     // 2026-11-21 对齐轮：top 模型 → usage-trends 深链提示
-    modelTrend: '在用量趋势中查看该模型同窗口的请求/token/费用曲线',
+    modelTrend: '在用量趋势中查看该模型同窗口的请求/token/费用曲线'
   },
 
   top5: {
@@ -21,7 +21,7 @@ export default {
     models: "Top5 模型",
     providers: "Top5 供应商",
     users: "Top5 用户",
-    tasks: "Top5 任务",
+    tasks: "Top5 任务"
   },
 
   range: {
@@ -29,7 +29,7 @@ export default {
     start: '开始日期',
     end: '结束日期',
     preset7: '最近 7 天',
-    preset30: '最近 30 天',
+    preset30: '最近 30 天'
   },
   action: {
     refresh: '刷新数据',
@@ -38,13 +38,13 @@ export default {
     back: '返回人员排行',
     viewDetail: '查看详情',
     viewAllUsers: '查看所有用户',
-    viewAllModels: "查看所有模型",
+    viewAllModels: "查看所有模型"
   },
   // ── 多级看板范围选择器（2026-12-02 用户综合信息轮）────────────────
   // 统计面板口径披露（2026-12-03 审计收口轮）：org/user 两层 dashboard v2 暂不支持收窄。
   statsCaliber: {
     orgNotApplied: '会话统计面板暂不支持按组织收窄（显示的是[REDACTED:account]租户/全站口径），Top5 四卡已按所选组织过滤。',
-    userNotApplied: '会话统计面板暂不支持按用户收窄（显示的是[REDACTED:account]租户/全站口径），Top5 四卡已按所选用户过滤。',
+    userNotApplied: '会话统计面板暂不支持按用户收窄（显示的是[REDACTED:account]租户/全站口径），Top5 四卡已按所选用户过滤。'
   },
   scope: {
     label: '看板范围',
@@ -66,33 +66,32 @@ export default {
     loadFailed: '列表加载失败，可重试',
     scopeOrgLabel: '组织',
     scopeUserLabel: '用户',
-    backfill: '确认',
+    backfill: '确认'
   },
   // 用户级视图操作条：「全量信息」三入口。
   ownerBar: {
     target: '目标用户',
     profile: '用量画像',
     requests: '请求列表',
-    config: '配置管理',
+    config: '配置管理'
   },
-  metric: {    avgTokens: '平均 Token 数',    totalCost: '总花费',
-    activeUsers: '活跃人员',    successRate: '成功率',    sessionCount: '会话数',
+  metric: {    totalCost: '总花费',    sessionCount: '会话数',
     taskCount: '任务数',
     rank: '当前排名',
     rankChange: '排名变化',
     internalCost: '内部成本（美元）',
-    externalCost: '外部成本（积分）',
+    externalCost: '外部成本（积分）'
   },
 
   trend: {
     sessions: '会话趋势',
     cost: '花费趋势',    tasks: '任务趋势',
-    rank: '排名变化',
+    rank: '排名变化'
   },
-  section: {    topUsers: '活跃人员',    projects: '项目列表',
+  section: {    projects: '项目列表',
     tasks: '任务列表',
     models: '模型用量',
-    apiKeys: 'API Key用量',
+    apiKeys: 'API Key用量'
   },
   col: {
     rank: '排名',
@@ -115,31 +114,30 @@ export default {
     keyID: 'Key ID',
     projectCount: '关联项目数',
     topProject: '主要项目',
-    avgResponseTime: '平均响应时间',
+    avgResponseTime: '平均响应时间'
   },
   filter: {
     project: '按项目筛选',
     sortBy: '排序依据',
     order: '排序方向',
-    apply: '应用筛选',
+    apply: '应用筛选'
   },
   sort: {
     sessions: '会话数',    cost: '花费',
     lastActive: '最近活跃',
     users: '使用人数',
-    requests: '请求数',
-    successRate: '成功率',    lastUsed: '最近使用',
+    requests: '请求数',    lastUsed: '最近使用'
   },
   order: {
     asc: '升序',
-    desc: '降序',
+    desc: '降序'
   },
   unit: {
     seconds: '{value} 秒',
     milliseconds: '{value} 毫秒',
     percent: '{value}％',
     usd: '{value} 美元',
-    credits: '{value} 积分',
+    credits: '{value} 积分'
   },
   costNote: 'USD 成本与积分分列。破折号表示该项缺少证据。',
   // ★ N9：外部成本为 0 时渲染「—」的原因（不是「测得为 0」）。
@@ -149,7 +147,7 @@ export default {
     loading: '正在加载会话分析数据',
     loadingStats: '正在加载统计数据…',
     staleTitle: '聚合数据正在刷新',
-    staleReason: '聚合视图的数据超出新鲜度预算，服务端已拒绝返回过期数字。请稍后重试。',
+    staleReason: '聚合视图的数据超出新鲜度预算，服务端已拒绝返回过期数字。请稍后重试。'
   },
   empty: {
     noResultOverview: '这个区间内还没有会话数据，换一个统计区间再看看。',
@@ -161,7 +159,7 @@ export default {
     noResultUserProjects: '这位人员在所选区间内没有项目记录，换一个统计区间再看看。',
     noResultProjectTasks: '这个项目在所选区间内没有任务记录，换一个统计区间再看看。',
     noResultAgentRanking: '这个区间内还没有智能体被使用过，换一个统计区间再看看。',
-    noResultModelRanking: '这个区间内还没有模型被调用过，换一个统计区间再看看。',
+    noResultModelRanking: '这个区间内还没有模型被调用过，换一个统计区间再看看。'
   },
   error: {    userRankingFailed: '人员排行没能加载出来，请重试',
     userDetailFailed: '人员详情没能加载出来，请重试',
@@ -170,6 +168,6 @@ export default {
     userProjectsFailed: '项目列表没能加载出来，请重试',
     projectTasksFailed: '任务列表没能加载出来，请重试',
     agentRankingFailed: '智能体排行没能加载出来，请重试',
-    modelRankingFailed: '模型排行没能加载出来，请重试',
-  },
-}
+    modelRankingFailed: '模型排行没能加载出来，请重试'
+  }
+  }

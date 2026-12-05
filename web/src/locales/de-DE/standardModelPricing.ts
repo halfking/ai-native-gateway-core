@@ -4,13 +4,13 @@
 // Technische Begriffe bleiben unübersetzt: canonical_name, credits_per_1m_in/out/cache_in/cache_out, cents_per_credit, global_discount, CNY/USD.
 export default {
   page: {    refresh: 'Aktualisieren',
-    refreshLoading: 'Wird geladen…',
+    refreshLoading: 'Wird geladen…'
   },
   // ★ D23（2026-11-19 审计轮）：上游 797b42067 引入 globalModelFilter 时
   //   只在 en-US / zh-CN 落了值，其余 6 个语种缺失 ⇒ key-parity 门报
   //   「hard gate violations」。此处按 en-US / zh-CN 的语义补齐。
   globalModelFilter: {
-    label: 'Standardmodelle durchsuchen',    placeholder: 'Modelle auswählen (Mehrfachauswahl unterstützt)…',
+    label: 'Standardmodelle durchsuchen',    placeholder: 'Modelle auswählen (Mehrfachauswahl unterstützt)…'
   },
   desc: 'Mandantenseitige Verkaufspreise (Credits / 1M Token). Die globale Basis × Rabatt wird auf <strong>nicht manuelle</strong> Dimensionen angewendet; manuelle Felder sind von globalen Änderungen nicht betroffen.',
   settings: {    inputToken: 'Eingabe-Token',
@@ -23,7 +23,7 @@ export default {
     currencyDisplay: 'Anzeigewährung',
     save: 'Globale Einstellungen speichern',
     saving: 'Wird gespeichert…',
-    effective: 'Wirksam ≈ {value} (inkl. Rabatt)',
+    effective: 'Wirksam ≈ {value} (inkl. Rabatt)'
   },
   filter: {
     summary: 'Manuell {custom}: Global {defaults} / {total}',
@@ -34,7 +34,7 @@ export default {
     count: '{count} Modelle',
     vendorLabel: 'Anbieter',
     modeLabel: 'Preismodus',
-    selectedModels: 'Ausgewählte Modelle',
+    selectedModels: 'Ausgewählte Modelle'
   },
   table: {    colStatus: 'Status',
     edit: 'Preis',
@@ -60,7 +60,7 @@ export default {
 
     modalityOther: "Sonstige",
 
-    hasMultimodal: "Mit manuellen Preisen für mehrere Modalitäten",
+    hasMultimodal: "Mit manuellen Preisen für mehrere Modalitäten"
   },
   editModal: {
  copyPrice: 'Preise kopieren',
@@ -78,10 +78,7 @@ export default {
 
     sectionText: "Dimensionen für Text-Token",
 
-    sectionMultimodal: 'Multimodale Token-Dimensionen (Vision / Audio / Video)',
-
-
-
+    sectionMultimodal: 'Multimodale Token-Dimensionen (Vision / Audio / Video)'
   },
   field: {
 
@@ -89,10 +86,10 @@ export default {
 
     audio: 'Audio',
 
-    video: 'Video',
+    video: 'Video'
   },
 
-  market: {    syncAsOf: "Stand {date} · {rows} Zeilen übernommen",    searchPlaceholder: "Modellname suchen…",    empty: "Marktdaten leer - scripts/market-price-sync.py auf 211 ausführen oder auf den täglichen Crawl warten",    colMarketMin: "Marktminimum in/out (CNY/1M)",    colVendor: "Herstelleranker in/out (CNY/1M)",    colPlatforms: "Plattformen",  },
+  market: {    },
 
   history: {    changesTitle: "Preisänderungen",    openChanges: "Preisänderungen",    current: "aktuell",
     until: "bis {time}",
@@ -100,7 +97,7 @@ export default {
     source: "Quelle",
     modePayAsYouGo: "Nach Verbrauch",
     modeTokenPlan: "Token-Tarif",
-    modeBooster: "Zusatzpaket",
+    modeBooster: "Zusatzpaket"
   },
 
   // 扁平键（供 Vue 组件直接使用）
@@ -130,6 +127,6 @@ export default {
     msgFilled: '{n} Modelle beschrieben',
     msgFailed: 'Sammelaktion konnte nicht abgeschlossen werden. Bitte erneut versuchen.',
 
-    fillGlobal: "Aktuelle globale Werte übernehmen",
-  },
-}
+    fillGlobal: "Aktuelle globale Werte übernehmen"
+  }
+  }

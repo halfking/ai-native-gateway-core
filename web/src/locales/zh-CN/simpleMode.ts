@@ -10,7 +10,7 @@ export default {
     resetToPlatform: '恢复平台默认',
     sourceLocal: '本机选择',
     simpleHint: '首页是接入清单，专家面收在「高级」里',
-    expertHint: '完整导航与全部页面',
+    expertHint: '完整导航与全部页面'
   },
   accessList: {
     title: '接入清单',
@@ -22,7 +22,7 @@ export default {
     neverUsed: '从未使用',
     lastUsed: '最近使用',
     signKey: '签发网关密钥',
-    usageHint: '累计口径 = 该密钥自签发以来的全部请求；当前没有按密钥的当日统计口径。',
+    usageHint: '累计口径 = 该密钥自签发以来的全部请求；当前没有按密钥的当日统计口径。'
   },
   providers: {
     title: '供应商',
@@ -39,12 +39,10 @@ export default {
     offLabel: '已关停 / 零流量',
     offEmpty: '没有已关停或零流量的供应商',    noProvider: '还没有接任何上游',
     added: '已接上，正在后台探测',
-    models: '模型',    modelsWithRequests: '本区间有请求的',    modelsUnit: '个',
-    modelsEmpty: '无',    last30Days: '最近 30 天',
-    requests: '次请求',
-    enable: '启用',    loadFailed: '供应商列表没能加载出来，请重试',
+    models: '模型',    modelsUnit: '个',    last30Days: '最近 30 天',
+    requests: '次请求',    loadFailed: '供应商列表没能加载出来，请重试',
     addFailed: '上游没能接上，请重试',
-    primaryCredentialLabel: '{name} 主凭据',
+    primaryCredentialLabel: '{name} 主凭据'
   },
   keys: {
     subtitle: '两个字段签发一个密钥，租户与应用自动填充为默认值',
@@ -64,7 +62,7 @@ export default {
     tenant: '租户',
     application: '应用',
     autoFillHint: '以下字段自动填充默认值：',
-    advancedHint: '需要更多配置？切换到专家模式使用完整签发表单。',
+    advancedHint: '需要更多配置？切换到专家模式使用完整签发表单。'
   },
   overview: {
     clientRecentTitle: '最近在用',
@@ -85,29 +83,29 @@ export default {
       provider_warning: '有上游处于告警状态，请到供应商页查看',
       selfcheck_failed: '最近一次系统自检没有通过，请到系统自检页查看',
       selfcheck_stale: '系统自检已超过 7 天没有运行',
-      stats_unavailable: '统计数据暂时读不到，请稍后重试',
-    },
+      stats_unavailable: '统计数据暂时读不到，请稍后重试'
+  },
     stat: {
       requests: '今日请求',
       successRate: '成功率',
       tokens: 'Token 用量',
       cost: '今日花费',
       activeKeys: '启用密钥',
-      models: '在用模型',
-    },
+      models: '在用模型'
+  },
     statScope: {
       today: '今日口径',
       enabled: '已启用 / 总数',
-      inUse: '今日有调用的模型',
-    },
+      inUse: '今日有调用的模型'
+  },
     statUnavailable: '暂不可用',
     statFailures: '失败 {n} 笔',
     issueAction: '去处理',
     action: {
       addProvider: '接一个上游',
       signKey: '签发网关密钥',      requests: '查看请求',
-      chat: '打开对话',
-    },
+      chat: '打开对话'
+  },
     onboardingTitle: '三步接入',
     onboarding: {
       provider: '接一个上游',
@@ -115,8 +113,8 @@ export default {
       key: '签发网关密钥',
       keyDone: '已签发 {count} 个密钥',
       client: '接入客户端',
-      clientDone: '{count} 个客户端已在调用',
-    },
+      clientDone: '{count} 个客户端已在调用'
+  },
     inactiveLabel: '已禁用 / 未使用',
     accessListUnavailable: '没能加载出接入清单，请重试',
     providerTitle: '上游健康',
@@ -137,7 +135,6 @@ export default {
     trendUnavailable: '趋势数据暂时读不到',
     trendEmpty: '近 7 天还没有流量',
     topModelsEmpty: '今天还没有流量',
-    loadFailed: '总览数据没能加载出来，请重试',
-  },
-
-}
+    loadFailed: '总览数据没能加载出来，请重试'
+  }
+  }

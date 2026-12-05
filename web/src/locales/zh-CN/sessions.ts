@@ -3,7 +3,7 @@
 // 命名空间：list / compare / audit / management / config。
 export default {
   list: {
-    emptyHint: '会话在请求日志产生会话 ID 后自动聚合显示',
+    emptyHint: '会话在请求日志产生会话 ID 后自动聚合显示'
   },
   userProfile: {
     loadFailed: '用户画像没能加载出来，请重试',
@@ -56,9 +56,9 @@ export default {
     inputTokens: '输入 Token',
     outputTokens: '输出 Token',    externalCost: '外部成本',    helpTitle: '统计说明',
     showHelp: '查看统计说明',
-    helpContent: {      costCalculation: '成本核算公式',
-      internalCostDesc: '根据网关内部定价规则计算的成本（cost_display），用于内部核算。未设置租户定价时回退为外部成本（cost_usd）。',      dataSource: '数据来源',      timeRangeNote: '时间范围说明',
-      timeRangeDesc: '支持选择时间范围查看指定周期的模型使用情况，最长支持 90 天。',    },
+    helpContent: {      costCalculation: '成本核算公式',      dataSource: '数据来源',      timeRangeNote: '时间范围说明',
+      timeRangeDesc: '支持选择时间范围查看指定周期的模型使用情况，最长支持 90 天。'
+  },
     usageColRequests: '请求数（窗口内）',
     usageColTokens: 'Token（窗口内）',    usageColExternalCost: '外部成本（窗口内）',
     usageColModels: '模型数（窗口内）',
@@ -69,8 +69,8 @@ export default {
     loading: '加载中…',
     modelUsageLoadFailed: '模型使用统计加载失败',
     listHelp: {
-      windowSection: '统计窗口',
-      windowDesc: '右上角时间范围选择器同时驱动两类数字：①「窗口内用量」五列与展开行模型明细（request_logs 聚合）；②用户出现在列表中的条件（最近活跃时间落在窗口内）。未选择窗口时，后端默认统计最近 30 天，真实窗口以上方出处行为准。',      identityDesc: '「会话数 / 总成本 / 平均成本 / 终端用户数」来自 session_owners 画像聚合，是全部历史口径；「请求数 / Token / 内部成本 / 外部成本 / 模型数」是上方统计窗口内的口径。两类数字并排展示时以列头标注为准。',    },
+      windowSection: '统计窗口'
+  }
   },
   userProfileSearchPlaceholder: '搜索用户标识...',
   catalog: {
@@ -91,7 +91,7 @@ export default {
     colCost: '费用',
     colHealth: '健康',
     colLastActive: '最近活动',
-    status: { all: '全部', active: '活跃', stopped: '已停止' },
+    status: { all: '全部', active: '活跃', stopped: '已停止' }
   },
   stats: {
     // ★ F1：成本列的单位是**纯美元**（来自 SUM(ss.total_cost_usd)），但字段名叫
@@ -103,8 +103,7 @@ export default {
     scopeHintLabel: '统计说明',
     scopeNoticeBody: "请求数、Token、积分和 USD 费用取自 request_metrics，归入所选的 {days} 个自然日。",
     scopeNoticeHint: "会话按租户与会话 ID 去重。会话统计的用量来自这些会话在窗口内的请求，探测默认排除。",
-    loading: "正在加载会话统计…",
-    last7Days: '最近7天',    sessionCount: '会话数',
+    loading: "正在加载会话统计…",    sessionCount: '会话数',
     topClients: 'Top 5 客户端（按成本）',
     topTasks: 'Top 5 任务（按会话数）',
     clientId: '客户端ID',
@@ -132,8 +131,7 @@ export default {
     requestCount: '请求数',
     successRate: '成功率',
     avgLatency: '平均延迟',
-    periodRange: '统计周期',
-    periodNew: '周期新会话',    pipelineLatency: '模块执行延迟分位',
+    periodRange: '统计周期',    pipelineLatency: '模块执行延迟分位',
     pipelineLatencyHint: '来自模块执行热表，不是 HTTP 请求延迟',
     pipelineLatencyEmpty: '当前周期暂无模块执行样本',
     errorSummary: '模块执行错误概览',
@@ -150,8 +148,8 @@ export default {
       opened_before_window: "窗口前开启的会话",
       other_session_requests: "其他已关联会话",
       measures: "{requests} 笔 · {usd}",
-      businessOnly: "仅业务流量",
-    },
+      businessOnly: "仅业务流量"
+  },
     probeScopeLabel: '包含探测',
     probeScopeBadge: '含探测',
     probeScopeHint: '缺省排除探测/自检会话（与会话分析同宇宙）；开启后回到历史全量宇宙（数字会显著变大）',
@@ -205,7 +203,7 @@ export default {
     sessionId: '会话 ID',
     requests: '请求数',
     health: '健康度',
-    loadError: '客户端分析没能加载出来，请重试',
+    loadError: '客户端分析没能加载出来，请重试'
   },
   taskAnalytics: {
     title: '任务分析',
@@ -221,7 +219,7 @@ export default {
     sessionId: '会话 ID',
     requests: '请求数',
     health: '健康度',
-    loadError: '任务分析没能加载出来，请重试',
+    loadError: '任务分析没能加载出来，请重试'
   },
   config: {
     title: '会话配置',
@@ -655,6 +653,6 @@ export default {
     create: '创建',
     cancel: '取消',
     confirmTitle: '确认',
-    confirmDelete: '确定删除此项?',
-  },
-}
+    confirmDelete: '确定删除此项?'
+  }
+  }

@@ -1,6 +1,6 @@
 export default {
   list: {
-    emptyHint: "Les sessions apparaissent une fois qu'un identifiant de session est généré depuis les journaux de requêtes",
+    emptyHint: "Les sessions apparaissent une fois qu'un identifiant de session est généré depuis les journaux de requêtes"
   },
   userProfile: {
     loadFailed: 'Le chargement du profil utilisateur a échoué. Veuillez réessayer.',
@@ -58,7 +58,8 @@ export default {
     showHelp: 'Afficher l’explication des statistiques',
     helpContent: {      costCalculation: 'Formule de calcul des coûts',
       dataSource: 'Source des données',      timeRangeNote: 'Remarque sur la période',
-      timeRangeDesc: 'Sélectionnez une période (90 jours maximum) pour consulter l’utilisation des modèles.',      internalCostDesc: 'Coût calculé selon les règles de tarification internes de la passerelle (cost_display) pour la comptabilité interne ; repli sur le coût externe (cost_usd) sans tarification de tenant.',    },
+      timeRangeDesc: 'Sélectionnez une période (90 jours maximum) pour consulter l’utilisation des modèles.'
+  },
     usageColRequests: 'Requêtes (fenêtre)',
     usageColTokens: 'Jetons (fenêtre)',    usageColExternalCost: 'Coût externe (fenêtre)',
     usageColModels: 'Modèles (fenêtre)',
@@ -69,8 +70,8 @@ export default {
     loading: 'Chargement…',
     modelUsageLoadFailed: 'Échec du chargement des statistiques de modèles',
     listHelp: {
-      windowSection: 'Période de statistiques',
-      windowDesc: 'Le sélecteur de dates pilote deux familles de chiffres : (1) les colonnes « usage sur la fenêtre » et la répartition par modèle (agrégats de request_logs) ; (2) les utilisateurs qui apparaissent dans la liste (dernière activité dans la fenêtre). Sans sélection, le backend prend les 30 derniers jours ; la période réelle figure sur la ligne de source.',      identityDesc: '« Sessions / Coût total / Coût moyen / Utilisateurs finaux » proviennent de l\'agrégation session_owners (tout l\'historique) ; « Requêtes / Jetons / coûts interne et externe / Modèles » couvrent uniquement la période choisie. L\'en-tête de colonne fait foi.',    },
+      windowSection: 'Période de statistiques',      identityDesc: '« Sessions / Coût total / Coût moyen / Utilisateurs finaux » proviennent de l\'agrégation session_owners (tout l\'historique) ; « Requêtes / Jetons / coûts interne et externe / Modèles » couvrent uniquement la période choisie. L\'en-tête de colonne fait foi.'
+  }
   },
   userProfileSearchPlaceholder: "Rechercher un identifiant…",
   catalog: {
@@ -91,7 +92,7 @@ export default {
     colCost: 'Coût',
     colHealth: 'Santé',
     colLastActive: 'Dernière activité',
-    status: { all: 'Toutes', active: 'Actives', stopped: 'Arrêtées' },
+    status: { all: 'Toutes', active: 'Actives', stopped: 'Arrêtées' }
   },
   stats: {
     // ★ F1：La colonne Dépense est en **USD pur** (SUM(ss.total_cost_usd)) ; le champ
@@ -103,8 +104,7 @@ export default {
     scopeHintLabel: 'Périmètre',
     scopeNoticeBody: "Les requêtes, les jetons, les crédits et les coûts en USD des {days} jours calendaires sélectionnés proviennent de request_metrics.",
     scopeNoticeHint: "Chaque session est comptée une fois par locataire et identifiant de session. Les requêtes associées sont comptées dans la période choisie. Le trafic de sonde est exclu par défaut.",
-    loading: "Chargement des statistiques de session…",
-    last7Days: "7 derniers jours",    sessionCount: "Nombre de sessions",
+    loading: "Chargement des statistiques de session…",    sessionCount: "Nombre de sessions",
     topClients: "Top 5 clients (par coût)",
     topTasks: "Top 5 tâches (par sessions)",
     clientId: "ID client",
@@ -112,8 +112,7 @@ export default {
     totalCost: "Coût total",
     avgHealth: "Santé moyenne",
     retry: "Réessayer",
-    periodRange: 'Période',
-    periodNew: 'Nouveaux sur la période',    pipelineLatency: 'Latence d’exécution module',
+    periodRange: 'Période',    pipelineLatency: 'Latence d’exécution module',
     pipelineLatencyHint: 'Table chaude des exécutions module (pas la latence HTTP)',
     pipelineLatencyEmpty: 'Aucun échantillon d’exécution module sur la période',
     errorSummary: 'Erreurs d’exécution module',
@@ -130,8 +129,8 @@ export default {
       opened_before_window: "Sessions ouvertes avant la période",
       other_session_requests: "Autres sessions liées",
       measures: "{requests} requêtes · {usd}",
-      businessOnly: "Trafic métier uniquement",
-    },
+      businessOnly: "Trafic métier uniquement"
+  },
     probeScopeLabel: 'Inclure les sondes',
     probeScopeBadge: 'avec sondes',
     probeScopeHint: 'Par défaut, les sessions de sonde/auto-contrôle sont exclues (même univers que l\'analyse de sessions) ; l\'activation revient à l\'univers complet historique (les chiffres augmentent nettement)',
@@ -190,7 +189,7 @@ export default {
     model: "Modèle",
     requestCount: "Requêtes",
     successRate: "Taux de réussite",
-    avgLatency: "Latence moyenne",
+    avgLatency: "Latence moyenne"
   },
   clientAnalytics: {
     title: "Analyse client",
@@ -417,7 +416,7 @@ export default {
     promptInjectionCategoryContextManipulation: "Manipulation de contexte",
     promptInjectionCategoryToolAbuse: "Abus d'outils",
     promptInjectionCategoryLegacy: "Hérité",
-    promptInjectionCategoryUnknown: "Autre",
+    promptInjectionCategoryUnknown: "Autre"
   },
 
   promptInjectionFull: {
@@ -619,7 +618,6 @@ export default {
     create: 'Créer',
     cancel: 'Annuler',
     confirmTitle: 'Confirmer',
-    confirmDelete: 'Supprimer cet élément ?',
-  },
-
-}
+    confirmDelete: 'Supprimer cet élément ?'
+  }
+  }
