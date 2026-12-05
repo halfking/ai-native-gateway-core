@@ -34,6 +34,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // EmptyCandidateBreakdown 是「候选为空」的**分流归因**。
@@ -250,6 +252,20 @@ func (b EmptyCandidateBreakdown) CauseClass() string {
 // ★ ★★ 「模型匹配」这一段也用**同一套 4 路矩阵**（canonical_raw_name / standardized_name /
 // ★ ★★ models_canonical.canonical_name / model_aliases）—— ★★ 否则会出现
 // ★ ★★ 「诊断说模型没登记、实际模型登记在别名上」的假归因。
+//
+// ★ ★★ 租户闸（2026-12-05 L350 轮补）：「其他租户」这道闸**必须用候选 SQL 的同一条**
+// ★ ★★ 可用性判定取反（共享件 candidateDiagTenantUsableSQL）—— ★★ 候选 SQL 的租户过滤是
+// ★ ★★   (p.tenant_id = $2 OR p.tenant_id = 'default')
+// ★ ★★ 即「请求租户**或共享的 'default' 租户**」都算可用 ⇒ ★★ 'default' 租户的供应商
+// ★ ★★ 对任何请求都可见 ⇒ ★★ 它**不是**「其他租户」⇒ ★★ 旧写法
+// ★ ★★ `p_tenant_id IS DISTINCT FROM $2`（① 未回落空租户 ② 未认 'default' 共享租户）
+// ★ ★★ 会把**全部** offer 算成「其他租户」⇒ ★★ 命中数最大 ⇒ ★★ 排到主因 ⇒
+// ★ ★★ 客户端收到 403 permission_error +「属于另一个租户」—— ★★ 而这是虚构的
+// ★ ★★ （S06 实测复现：被指的供应商就在 'default' 租户里）。
+// ★ ★★ ★ PostgreSQL 解析坑（2026-12-05 实测）：COALESCE 的第一个实参若**带顶层 OR**，
+// ★ ★★ 且没有**再包一层括号**，解析器会在逗号处报
+// ★ ★★ `syntax error at or near ","`（LOCATION: scanner_yyerror）—— ★★ 词法器级错误，
+// ★ ★★ 不是语法结构错 ⇒ ★★ 故下面写成 COALESCE( (可用性判定), FALSE )：**双层括号**。
 const emptyCandidateBreakdownSQL = `
 WITH matched AS (
     SELECT mo.id AS offer_id,
@@ -289,7 +305,7 @@ SELECT
     COUNT(*) FILTER (WHERE NOT credential_missing AND c_lifecycle <> 'active')::int AS blocked_by_credential_lifecycle,
     COUNT(*) FILTER (WHERE NOT credential_missing AND c_quota IN ('permanently_exhausted','balance_exhausted','periodic_exhausted'))::int AS blocked_by_credential_quota,
     COUNT(*) FILTER (WHERE NOT credential_missing AND (NOT p_enabled OR p_manual_disabled OR p_base_url = '' OR p_protocol = ''))::int AS blocked_by_provider_disabled,
-    COUNT(*) FILTER (WHERE NOT credential_missing AND p_tenant_id IS DISTINCT FROM $2)::int AS blocked_by_provider_tenant,
+    COUNT(*) FILTER (WHERE NOT credential_missing AND NOT COALESCE(` + candidateDiagTenantUsableSQL + `, FALSE))::int AS blocked_by_provider_tenant,
     COUNT(*) FILTER (WHERE NOT credential_missing AND unavailable_reason LIKE 'manual%%')::int AS blocked_by_unavailable_reason
 FROM matched`
 
@@ -357,6 +373,40 @@ func (b EmptyCandidateBreakdown) ClientCauses() []string {
 	return out
 }
 
+// diagRowQuerier 是归因查询所需的**最小 DB 面**（*pgxpool.Pool 天然满足）。
+//
+// ★ 为什么把它抽出来：★ 归因的**租户参数**（★ 空租户要不要回落成 'default' ★）
+// ★ 是本轮修的核心（★ 改前 ⇒ 客户端拿到虚构的 403 permission_error ★），
+// ★ 而回落发生在**调用查询之前** ⇒ ★ 若只能通过 *pgxpool.Pool 触发，
+// ★ 就只能用真库腿验（★ 慢、★ 且 CI 上多半 skip ★）⇒ ★ 抽成接口后，
+// ★ 一个**假 querier** 就能钉住「传进 SQL 的租户参数」⇒ ★ 门有牙、★ 且确定性。
+type diagRowQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// diagnoseEmptyCandidatesWith 是归因查询本体（可注入 querier ⇒ 可测）。
+//
+// ★ ★ 这里做**空租户回落**（★ normalizeCandidateTenant ★）—— ★ 与候选 SQL
+// ★ （provider/client.go 的 loadCandidatesByModalityDB）**同一份实现**。
+// ★ ★ 改前这里原样传空串 ⇒ 归因 SQL 的租户闸把「请求没有租户」
+// ★ 误判成「这些 offer 属于其他租户」⇒ ★ 命中数最大 ⇒ ★ 排到主因 ⇒
+// ★ ★ 客户端拿到 403 permission_error +「providers belong to another tenant」
+// ★ ★ —— ★★ 而被指的供应商**就在 'default' 租户里**（★ S06 实测复现 ★）。
+func diagnoseEmptyCandidatesWith(ctx context.Context, q diagRowQuerier, model, tenantID string) (EmptyCandidateBreakdown, error) {
+	var b EmptyCandidateBreakdown
+	lookup := strings.ToLower(strings.TrimSpace(model))
+	if lookup == "" {
+		return b, fmt.Errorf("empty model")
+	}
+	// $2 = tenantID：与候选 SQL 的 p.tenant_id=$2 同参（审计 P2 补）。
+	tenantID = normalizeCandidateTenant(tenantID)
+	row := q.QueryRow(ctx, emptyCandidateBreakdownSQL, lookup, tenantID)
+	if err := row.Scan(emptyCandidateScanTargets(&b)...); err != nil {
+		return EmptyCandidateBreakdown{}, err
+	}
+	return b, nil
+}
+
 // diagnoseEmptyCandidates 给出「候选为空」的归因。
 //
 // ★ 只在**已经判空**的路径调用 ⇒ 成功路径零开销。
@@ -366,16 +416,7 @@ func (c *Client) diagnoseEmptyCandidates(ctx context.Context, model, tenantID st
 	if c.dbPool == nil {
 		return b, fmt.Errorf("routing DB not configured")
 	}
-	lookup := strings.ToLower(strings.TrimSpace(model))
-	if lookup == "" {
-		return b, fmt.Errorf("empty model")
-	}
-	// $2 = tenantID：与候选 SQL 的 p.tenant_id=$2 同参（审计 P2 补）。
-	row := c.dbPool.QueryRow(ctx, emptyCandidateBreakdownSQL, lookup, tenantID)
-	if err := row.Scan(emptyCandidateScanTargets(&b)...); err != nil {
-		return EmptyCandidateBreakdown{}, err
-	}
-	return b, nil
+	return diagnoseEmptyCandidatesWith(ctx, c.dbPool, model, tenantID)
 }
 
 // DiagnoseEmptyCandidates 是 diagnoseEmptyCandidates 的导出面：给协议
