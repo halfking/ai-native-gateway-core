@@ -358,8 +358,9 @@
 <code>run_concurrent</code> 对违例/异常<b>显式报错</b>而不是静默丢样本。② <b>失败信息不可辨</b>：admin 登录失败时脚本对 401（★ 口令错 ★）与 400（★ <code>captcha_required</code> ★）打印<b>同一句</b>
 「both passwords rejected」⇒ 排查被误导（★ 验证码闸门按 IP 计数、★ 阈值 3、★ 滑窗 15 分钟 ⇒ <b>压测每个场景重试一次 ⇒ 每次都刷新窗口 ⇒ 该 IP 被永久锁死</b> ★）。
 </div>
-<p class="small">另有两项如实登记：① <b>第三条恢复杠杆的路径已过期</b>：★ 脚本调的 <code>/api/providers/<built-in function id>/credentials/<built-in function id>/recover</code> 在产品里不存在（★ 终版报告里 4 条 404 ★）⇒ 该腿实为空操作（★ 前两条腿有效，★ S07 仍转绿 ★）；② <b>迁移失败台账的读取路径不一致</b>：★ 起栈脚本从 PG 容器读、★ 压测脚本从 clients 容器读 ⇒ 报告里的 <code>migration_failures</code> 恒为 0，★ 而起栈日志实测 <b>22 条</b>。</p>
+<p class="small">另有两项如实登记：① <b>第三条恢复杠杆的路径已过期</b>：★ 脚本调的 <code>/api/providers/{id}/credentials/{id}/recover</code> 在产品里不存在（★ 终版报告里 4 条 404 ★）⇒ 该腿实为空操作（★ 前两条腿有效，★ S07 仍转绿 ★）；② <b>迁移失败台账的读取路径不一致</b>：★ 起栈脚本从 PG 容器读、★ 压测脚本从 clients 容器读 ⇒ 报告里的 <code>migration_failures</code> 恒为 0，★ 而起栈日志实测 <b>22 条</b>。</p>
 
+<p class="small"><b>权威报告已入库</b>（★ 压测脚本自己的产物目录 <code>tests/mock-system-test/reports/</code> 被 <code>.gitignore</code> 忽略 ⇒ 证据不进仓就等于没有 ★）：<code>docs/audit/2026-12/2026-12-05-mock-only压测报告-14场景终版.md</code>（★ 人类可读 ★）与同名 <code>.json</code>（★ 机器可读、★ 含每场景 details ★）。</p>
 <h2>⑧ 台账纪律（本轮）</h2>
 <ul class="small">
 <li><b>取号</b>：四查 <code>L347</code>／「第 218 轮」全 0（主档 0 ＋ 归档档 0 ＋ 提交信息三链并查 0 ＋ manifest 0）⇒ 终取 <code>L347</code>／「第 218 轮」，<b>零让号</b>。</li>
