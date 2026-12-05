@@ -69,6 +69,20 @@ func logFreeLLMLanding() {
 	// ★ 落点解析的唯一真源在 admin 包（★ 与请求期共用 ★）。
 	landing := admin.SiblingLandingForStartup(admin.EnvFreellmPublicURL, appName)
 
+	// ★★ 「显式声明非法」的告警**必须独立于落点来源** ★★
+	//
+	// ★ 为什么不能只在「未配置」分支里报（★ L361 轮自己的第一版就是这么写的 ★）：
+	//
+	//	★ 显式声明非法时、★ 请求期会**回落到站点域** ⇒ ⇒ 落点**照样能用**
+	//	★ ⇒ ⇒ 若告警只在 Unset 分支、★ **回落成功的情形就静默了** ★
+	//	★ ⇒ ⇒ 运维看到「derived from ...」⇒ ⇒ 他以为自己的显式声明生效了
+	//	★ ⇒ ⇒ **实际请求去的是派生那个** ⇒ ⇒ 而这正是本轮要修的那类分歧 ★
+	//	★ ⇒ ⇒ 所以这条告警必须在**每个**分支之前独立发出 ★
+	if landing.InvalidExplicitEnv {
+		slog.Warn(appName + " landing: " + landing.EnvName + " is set but its value is not a valid http(s) URL " +
+			"— IGNORED (the landing below was derived from " + admin.EnvSiteDomain + " instead)")
+	}
+
 	switch landing.Source {
 	case admin.LandingSourceExplicit:
 		slog.Info(appName+" landing", "url", landing.URL, "source", "explicit "+landing.EnvName)
@@ -78,18 +92,13 @@ func logFreeLLMLanding() {
 			"source", "derived from "+admin.EnvSiteDomain+"="+landing.SiteDomain)
 
 	case admin.LandingSourceUnset:
-		// ★★ L361 轮新增的一层可见性 ★★：
+		// ★ 两级都空 ⇒ 入口 fail-closed（★ 503 ★）⇒ ★ 运维必须看到 ★
 		//
-		// ★ 当**显式声明存在但形态非法**时（★ 如 `javascript:alert(1)` ★），
-		// ★ 请求期会把它当【未配置】⇒ ⇒ 但运维看到的若只是「没配置」⇒
-		// ★ 他会以为「我没写」⇒ ⇒ 实际是他**写了、但写错了** ⇒ ⇒ 找不到病根。
-		//
-		// ★ 而显式声明**存在**却没被采纳时（★ landing.EnvName != "" ★）
-		// ★ —— ★ 那正是「声明非法」的情形（★ 因为合法的显式声明一定被采纳 ★）
-		// ⇒ ⇒ 这里必须**单独说**：★ 「你的声明非法、已按未配置处理」★
+		// ★★ 而「显式声明非法」的情形**不再补发**这条笼统告警 ★★
+		// ★ ⇒ 因为上面那条已经**具体**说清了「你的声明非法、被忽略」★
+		// ★ ⇒ ⇒ 再补一条「not configured」⇒ ★ **会误导运维以为「我没写」** ★
+		// ★ ⇒ ★ 而那正是本条告警最初要避免的误读 ★
 		if landing.InvalidExplicitEnv {
-			slog.Warn(appName + " landing: " + landing.EnvName + " is set but its value is not a valid http(s) URL " +
-				"— treated as NOT configured (the FreeLLM entry will fail closed)")
 			return
 		}
 		slog.Warn(appName + " landing: not configured (neither " + admin.EnvFreellmPublicURL +

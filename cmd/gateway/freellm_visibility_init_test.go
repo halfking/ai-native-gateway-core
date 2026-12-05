@@ -240,6 +240,40 @@ func TestFreeLLMLanding_InvalidExplicitFallsBackToSiteDomain(t *testing.T) {
 	}
 }
 
+// TestFreeLLMLanding_InvalidExplicitWarnsEvenWhenFallbackSucceeds 守住
+// 「回落成功时也必须告警」。
+//
+// ★★ 为什么这条必须存在（L361 轮自己第一版的漏洞）★★
+//
+//	★ L361 轮第一版把「显式声明非法」的告警放在**未配置分支**里 ★
+//	★ ⇒ ⇒ 而显式声明非法时请求期会**回落到站点域** ⇒ ⇒ **落点照样能用** ★
+//	★ ⇒ ⇒ 回落成功的情形**静默**了 ★
+//	★ ⇒ ⇒ 运维看到「derived from ...」⇒ 他以为显式声明生效了
+//	★ ⇒ ⇒ **实际请求去的是派生那个** ⇒ ⇒ 正是本轮要修的那类分歧 ★
+//
+// ★ ⇒ 所以告警必须独立于落点来源 ★
+func TestFreeLLMLanding_InvalidExplicitWarnsEvenWhenFallbackSucceeds(t *testing.T) {
+	t.Setenv("FREELLMAPI_PUBLIC_URL", "javascript:alert(1)")
+	t.Setenv("LLM_GATEWAY_SITE_DOMAIN", "itestu.cn")
+
+	out := captureLanding(t)
+
+	// ★ 回落成功 ⇒ 落点仍可用（★ 请求期行为、★ 不能变 ★）。
+	if !strings.Contains(out, "https://freellm.itestu.cn") {
+		t.Fatalf("want fallback to derived site domain, got: %s", out)
+	}
+	// ★★ 但**必须同时**告警 ★★ ★ 显式声明被忽略了 ★
+	if !strings.Contains(out, "WARN") {
+		t.Fatalf("an ignored invalid explicit env must still WARN, got: %s", out)
+	}
+	if !strings.Contains(out, "FREELLMAPI_PUBLIC_URL") {
+		t.Fatalf("want the offending env name in the warning, got: %s", out)
+	}
+	if !strings.Contains(out, "IGNORED") {
+		t.Fatalf("want the warning to say the declaration was IGNORED, got: %s", out)
+	}
+}
+
 // TestFreeLLMLanding_StartupSideDoesNotReadEnvDirectly 守住「启动侧不自己读 env」。
 //
 // ★ 机器可判形式：★ `cmd/gateway/freellm_visibility_init.go` 里**不许**出现
