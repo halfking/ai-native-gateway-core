@@ -1141,6 +1141,7 @@ docs/audit/2026-11-30-根目录48份存量md迁移排期与引用清单.md	4c54b
 docs/audit/2026-11-30-行号锚根治形态方案与影响面清单.md	4c54bac1988814959af45905c96908dad0a7dc01	2026-11-30	34	0	
 docs/audit/2026-12-04-legacy-items-investigation.md	f5be04d66f55306021e29880f1887d2dc2ab4465	2026-12-05	5	0	
 docs/audit/2026-12/2026-12-04-L332-owner拍板项落地轮-交接文档.md	4960de42d4ec9939c5a4f3b13e1c514a31ef34f9	2026-12-04	1	0	
+docs/audit/2026-12/2026-12-05-mock-only压测报告-14场景-URSM-shadow口径-L356-口径与归因.md	33965d9908488e69fc978f317e816a625e97f462	2026-12-05	3	3	★ L356 轮新证据入库（★ 14 场景压测的口径／负载／逐场景对照／500 逐字归因 ★）—— ★ snapshot_sha ＝ 该证据文件**最后一次修改**的提交 da4e4022f6（★ 新鲜度门要求登记的正是这一条 ★）★
 docs/audit/2026-12/2026-12-05-简易与专家模式切换审计.md	40b8a2adc4c9d01a4e2ecf86b0338c26c435fa35	2026-12-05	26	0	
 docs/audit/245-154-chase-blockers-2026-11-28.md	353c968968bf16a9469551f304f0f1a13d1702a7	2026-11-30	1	0	
 docs/audit/CRITICAL-AUDIT-2026-10-29-identification-round.md	b9132ac91e50739e42fa15141577fa98e40afde7	2026-10-29	5	0	
@@ -1381,6 +1382,8 @@ docs/design/resume-blocked-long-stream-recovery.md	44823d798dd389f7cc6b67418b73e
 docs/design/rls-tenant-isolation-architecture.md	30a410f5ea4aa346ae51039d4671857dc3e44407	2026-09-18	6	0	
 docs/design/session-analytics-system.md	febd940ae703becf7e6e1ef68d5b185bea548f3f	2026-11-20	7	0	
 docs/error-analysis-and-fixes.md	c5831a20f88493397948f40bea3138922ec3c50b	2026-09-04	6	0	
+docs/features/phase5-completion-verification.md	d60758f2e0d543116f571c8eda878be2bc48e3f0	2026-12-06	4	0	
+docs/features/phase5-route-menu-integration-complete.md	d60758f2e0d543116f571c8eda878be2bc48e3f0	2026-12-06	2	0	
 docs/fix-auto-model-switching-2026-12-03.md	0bd3ac2b91ecd30692577fcfeb5d2854010d8953	2026-12-03	1	0	
 docs/fixes/2026-08-29-provider-error-aggregation-fix.md	b5ff629d6cdfc18dad4009f8c9c11edb9e62a9b1	2026-08-29	2	0	
 docs/fixes/2026-08-31-154-blue-green-deploy-recovery.md	f01cc6f2f5ac92448ba5b886e02b64151fb83b6d	2026-09-07	1	0	
@@ -1827,4 +1830,3 @@ docs/架构优化v6/08-dispatch-executor-loop.md	362f2b88db6fc0540afe54c5b2092ca
 docs/架构优化v6/09-ir-class-journal-decoupling.md	362f2b88db6fc0540afe54c5b2092cab4b21f18a	2026-08-27	9	0	
 docs/架构优化v6/10-dual-backend-queue.md	362f2b88db6fc0540afe54c5b2092cab4b21f18a	2026-08-27	3	0	
 docs/测试/01-selfcheck-timely-recovery/cases.md	978a50d17bb7e92d29b98ce126df8ea2ce7e8a77	2026-09-09	2	0	
-docs/audit/2026-12/2026-12-05-mock-only压测报告-14场景-URSM-shadow口径-L356-口径与归因.md	33965d9908488e69fc978f317e816a625e97f462	2026-12-05	3	3	★ L356 轮新证据入库（★ 14 场景压测的口径／负载／逐场景对照／500 逐字归因 ★）—— ★ snapshot_sha ＝ 该证据文件**最后一次修改**的提交 da4e4022f6（★ 新鲜度门要求登记的正是这一条 ★）★
