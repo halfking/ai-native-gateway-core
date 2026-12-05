@@ -1,0 +1,325 @@
+package provider
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// ★★★ S12 真库复现探针（★ 本轮临时件、★ 不进仓 ★）★★★
+//
+// 目标：把 L347／L356 轮登记的
+//
+//	candidate lookup invalidated after 3 attempts: candidate cache invalidated
+//	during lookup: queried generation 878, current generation 879
+//
+// 这条 500 **在真库上确定性地复现出来**，并回答四个问题：
+//
+//	① 500 是在**DB 健康**时产生的，还是必须 DB 同时故障才产生？
+//	② 代次递增落在哪个窗口（fetch 内 / flight 之后 / enrich 期间）？
+//	③ **同一次代次递增、但不删缓存条目**时，stale 兜底会不会救回来？
+//	④ DB 真故障时，同一句「invalidated」文本会不会掩盖真实 DB 错误？
+//
+// ★ 手段：pgx tracer 在**凭据读取查询**（enrich 阶段）上触发代次递增 ⇒
+// ★ 把「代次变化落在 fetch 之后、enrich 期间」这个窗口钉死 ⇒ 每次尝试
+// ★ 都会被判失效 ⇒ 3 次耗尽 ⇒ 复现 500。
+//
+// ★ 全程只读：只跑 SELECT，不 CREATE/DROP/INSERT ⇒ 不受 itgate_* 限制。
+
+type s12Tracer struct {
+	mu sync.Mutex
+
+	candidateQueries int
+	policyQueries    int
+	revealQueries    int
+	otherQueries     int
+	failedQueries    int
+	failSamples      []string
+
+	onCandidate func()
+	onReveal    func()
+
+	bumpedThisAttempt bool
+	bumpCount         int
+}
+
+type s12CtxKey struct{}
+
+func (t *s12Tracer) classify(sql string) string {
+	switch {
+	case strings.Contains(sql, "FROM model_offers"):
+		return "candidate"
+	case strings.Contains(sql, "secret_ciphertext"):
+		return "reveal"
+	default:
+		return "other"
+	}
+}
+
+func (t *s12Tracer) TraceQueryStart(ctx context.Context, conn *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	// ★ TraceQueryEndData 里没有 SQL ⇒ 分类在 Start 时做、经 ctx 传给 End。
+	return context.WithValue(ctx, s12CtxKey{}, t.classify(data.SQL))
+}
+
+func (t *s12Tracer) TraceQueryEnd(ctx context.Context, conn *pgx.Conn, data pgx.TraceQueryEndData) {
+	kind, _ := ctx.Value(s12CtxKey{}).(string)
+	t.mu.Lock()
+	switch kind {
+	case "candidate":
+		t.candidateQueries++
+	case "reveal":
+		t.revealQueries++
+	default:
+		t.otherQueries++
+	}
+	if data.Err != nil {
+		t.failedQueries++
+		if len(t.failSamples) < 5 {
+			t.failSamples = append(t.failSamples, fmt.Sprintf("%s :: %v", kind, data.Err))
+		}
+	}
+	onCandidate, onReveal := t.onCandidate, t.onReveal
+	t.mu.Unlock()
+
+	// ★ 钩子在锁外触发（钩子自己要拿 c.mu ⇒ 绝不能在持 tracer 锁时调）。
+	switch kind {
+	case "candidate":
+		if onCandidate != nil {
+			onCandidate()
+		}
+	case "reveal":
+		if onReveal != nil {
+			onReveal()
+		}
+	}
+}
+
+func (t *s12Tracer) snapshot() (cand, reveal, other, failed int, samples []string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.candidateQueries, t.revealQueries, t.otherQueries, t.failedQueries, append([]string(nil), t.failSamples...)
+}
+
+// s12Harness 起一套「真库 + tracer + client」的复现环境。
+type s12Harness struct {
+	c      *Client
+	tracer *s12Tracer
+	pool   *pgxpool.Pool
+	model  string
+	credID int
+}
+
+// s12NewHarness 连真库、预热、并把候选计划里的首个 credential_id 记下来。
+func s12NewHarness(t *testing.T, ctx context.Context) *s12Harness {
+	t.Helper()
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL not set ⇒ 真库腿只能 skip")
+	}
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatalf("parse dsn: %v", err)
+	}
+	tracer := &s12Tracer{}
+	cfg.ConnConfig.Tracer = tracer
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(pool.Close)
+
+	// ★ secretKey 非空 ⇒ FernetKeyFromSecret 走 sha256⇒32 字节 ⇒ 凭据读取
+	// ★ 会真的打 DB（解密会失败 ⇒ 候选被标 Routable=false，但**不影响候选数量**）。
+	c := NewClient()
+	c.SetDB(pool, "s12-probe-dummy-secret", "")
+	if !c.Enabled() {
+		t.Fatal("client not enabled")
+	}
+
+	model := os.Getenv("S12_PROBE_MODEL")
+	if model == "" {
+		model = "glm-5.3"
+	}
+	warm, _, warmErr := c.GetCandidates(ctx, model, "", "")
+	t.Logf("预热 GetCandidates(model=%q) ⇒ cands=%d err=%v", model, len(warm), warmErr)
+	if warmErr != nil || len(warm) == 0 {
+		t.Skipf("模型在真库不可路由（cands=%d err=%v）⇒ 本机证据不足", len(warm), warmErr)
+	}
+	return &s12Harness{c: c, tracer: tracer, pool: pool, model: model, credID: warm[0].CredentialID}
+}
+
+// s12Arm 把两个钩子装上：
+//
+//	onCandidate：一次尝试的开始 ⇒ 清「解密失败负缓存」（否则第 2、3 次尝试的
+//	              reveal 命中负缓存、不打 DB ⇒ 钩子无由触发）+ 复位「本次尝试
+//	              是否已递增」。
+//	onReveal   ：enrich 期间的凭据读取 ⇒ 执行 bump（由调用方给语义）。
+func (h *s12Harness) s12Arm(bump func()) {
+	h.tracer.onCandidate = func() {
+		h.c.mu.Lock()
+		h.c.keyCacheNeg = make(map[int]negativeCacheEntry)
+		h.c.mu.Unlock()
+		h.tracer.mu.Lock()
+		h.tracer.bumpedThisAttempt = false
+		h.tracer.mu.Unlock()
+	}
+	h.tracer.onReveal = func() {
+		h.tracer.mu.Lock()
+		if h.tracer.bumpedThisAttempt {
+			h.tracer.mu.Unlock()
+			return
+		}
+		h.tracer.bumpedThisAttempt = true
+		h.tracer.bumpCount++
+		h.tracer.mu.Unlock()
+		bump()
+	}
+	// 从干净状态起跑：清候选缓存 ⇒ 必走 fetch；清负缓存 ⇒ 必打 reveal。
+	h.c.invalidateAllCandidateCacheLocal()
+	h.c.mu.Lock()
+	h.c.keyCacheNeg = make(map[int]negativeCacheEntry)
+	h.c.mu.Unlock()
+}
+
+func (h *s12Harness) s12BumpCounts() int {
+	h.tracer.mu.Lock()
+	defer h.tracer.mu.Unlock()
+	return h.tracer.bumpCount
+}
+
+// ── E1：代次递增 **且删掉本键缓存条目** ⇒ 复现 500 ──────────────────────────
+func TestS12RealDBRepro(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+
+	h := s12NewHarness(t, ctx)
+	t.Logf("取计划内首个 credential_id=%d", h.credID)
+
+	h.s12Arm(func() {
+		// ★ 生产同构：凭据级失效 ⇒ 删掉含该凭据的条目 **且** 递增代次。
+		h.c.invalidateCandidateCacheLocal(h.credID)
+	})
+
+	start := time.Now()
+	cands, _, err := h.c.GetCandidates(ctx, h.model, "", "")
+	elapsed := time.Since(start)
+
+	cand, reveal, other, failed, samples := h.tracer.snapshot()
+	t.Logf("E1 实测调用 ⇒ cands=%d err=%v elapsed=%s", len(cands), err, elapsed.Round(time.Millisecond))
+	t.Logf("E1 查询计数（★ 含预热）⇒ candidate=%d reveal=%d other=%d failed=%d", cand, reveal, other, failed)
+	for _, s := range samples {
+		t.Logf("E1 失败查询样本 ⇒ %s", s)
+	}
+	t.Logf("E1 代次递增次数 ⇒ %d", h.s12BumpCounts())
+
+	if err == nil {
+		t.Fatalf("★ 未复现 500（err=nil）★ ⇒ 窗口假设不成立")
+	}
+	t.Logf("★ E1 复现到的错误逐字 ⇒ %v", err)
+	if !strings.Contains(err.Error(), "candidate lookup invalidated after 3 attempts") {
+		t.Fatalf("错误不是 S12 那条：%v", err)
+	}
+	if failed != 0 {
+		t.Fatalf("★ 本次有 %d 条失败查询 ⇒ 不能断言「DB 健康下产生 500」 ★", failed)
+	}
+	t.Logf("★★ E1 关键读数：DB 全程零失败查询（failed=%d）⇒ 这条 500 是在 DB 健康时产生的 ★★", failed)
+}
+
+// ── E1b：同一次代次递增，但**不删缓存条目** ⇒ stale 兜底应当救回来 ─────────
+func TestS12RealDBRepro_StaleSurvives(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+
+	h := s12NewHarness(t, ctx)
+	h.s12Arm(func() {
+		// ★ 只递增代次，**不动缓存** ⇒ 兜底条目还在。
+		h.c.mu.Lock()
+		h.c.candGeneration++
+		h.c.mu.Unlock()
+	})
+
+	start := time.Now()
+	cands, _, err := h.c.GetCandidates(ctx, h.model, "", "")
+	elapsed := time.Since(start)
+
+	cand, reveal, other, failed, _ := h.tracer.snapshot()
+	t.Logf("E1b 实测调用 ⇒ cands=%d err=%v elapsed=%s", len(cands), err, elapsed.Round(time.Millisecond))
+	t.Logf("E1b 查询计数（★ 含预热）⇒ candidate=%d reveal=%d other=%d failed=%d", cand, reveal, other, failed)
+	t.Logf("E1b 代次递增次数 ⇒ %d", h.s12BumpCounts())
+
+	if err != nil {
+		t.Fatalf("★ E1b 预期：条目未被删 ⇒ stale 兜底应当救回（err=%v）★", err)
+	}
+	t.Logf("★★ E1b 关键读数：同样的代次递增、**只因条目还在** ⇒ 请求成功（cands=%d）★★", len(cands))
+}
+
+// ── E2：DB 真故障 + 代次递增 ⇒ 「invalidated」文本会不会掩盖真实 DB 错误 ────
+func TestS12RealDBRepro_DBErrorMasked(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
+	defer cancel()
+
+	// ① 黑洞 DSN：10.255.255.1 丢包 ⇒ 拨号必然超时（connect_timeout=1s）
+	//    ⇒ fetch 是「慢失败」⇒ 失败窗口足够宽 ⇒ 代次递增必然落进窗口。
+	dsn := "postgres://probe@10.255.255.1:5432/llm_gateway?sslmode=disable&connect_timeout=1"
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	defer pool.Close()
+
+	c := NewClient()
+	c.SetDB(pool, "s12-probe-dummy-secret", "")
+	if !c.Enabled() {
+		t.Fatal("client not enabled")
+	}
+
+	// ② 先把真实 DB 错误取出来（此刻还没有代次递增）。
+	_, directErr := c.fetchCandidatesDB(ctx, "glm-5.3", "", "", "")
+	t.Logf("E2 直查 fetchCandidatesDB 的真实错误逐字 ⇒ %v", directErr)
+	if directErr == nil {
+		t.Skip("黑洞 DSN 竟然连上了 ⇒ 无法做对照")
+	}
+
+	// ③ 高频代次递增（模拟后台探针把代次打飞）。
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			c.mu.Lock()
+			c.candGeneration++
+			c.mu.Unlock()
+		}
+	}()
+
+	// ④ 一次调用：fetch 每次都失败（DB 真故障）+ 代次每次都变 ⇒ 走「DB 错误被
+	//    代次错误掩盖」那条分支 ⇒ 最终错误文本应当是「invalidated」而不是
+	//    真实的 DB 错误。
+	start := time.Now()
+	_, _, callErr := c.GetCandidates(ctx, "glm-5.3", "", "")
+	elapsed := time.Since(start)
+	close(stop)
+	wg.Wait()
+
+	t.Logf("E2 调用 ⇒ elapsed=%s err=%v", elapsed.Round(time.Millisecond), callErr)
+	masked := callErr != nil && strings.Contains(callErr.Error(), "candidate lookup invalidated after")
+	t.Logf("E2 判定 ⇒ 真实 DB 错误被「invalidated」文本掩盖 = %v", masked)
+	if masked {
+		t.Logf("★★ E2 关键读数：DB 明明故障（真实错误：%v），客户端/日志给出的却是「%v」★★", directErr, callErr)
+	} else {
+		t.Logf("★ E2 未观察到掩盖（err=%v）★", callErr)
+	}
+}

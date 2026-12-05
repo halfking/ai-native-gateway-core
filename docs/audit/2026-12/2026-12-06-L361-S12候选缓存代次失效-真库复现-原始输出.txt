@@ -1,0 +1,81 @@
+2026/12/06 04:57:30 WARN log redaction HMAC key not configured; generated per-process key (pseudonyms are NOT stable across restarts) env=LLM_GATEWAY_LOG_REDACT_HMAC_KEY
+=== RUN   TestS12RealDBRepro
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=1 provider_id=2453 error="credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=1 provider_id=2453 error="credential reveal: cached failure (credential_id=1): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=2 provider_id=2452 error="credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=2 provider_id=2452 error="credential reveal: cached failure (credential_id=2): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=2 provider_id=2452 error="credential reveal: cached failure (credential_id=2): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=3 provider_id=2454 error="credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=3 provider_id=2454 error="credential reveal: cached failure (credential_id=3): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: some candidates marked unavailable due to key decrypt failure total_candidates=7 failed_count=7 available_count=0
+    zz_s12_repro_test.go:202: 预热 GetCandidates(model="glm-5.3") ⇒ cands=7 err=<nil>
+    zz_s12_repro_test.go:203: 取计划内首个 credential_id=1
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=1 provider_id=2453 error="credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=1 provider_id=2453 error="credential reveal: cached failure (credential_id=1): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=2 provider_id=2452 error="credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=2 provider_id=2452 error="credential reveal: cached failure (credential_id=2): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=2 provider_id=2452 error="credential reveal: cached failure (credential_id=2): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=3 provider_id=2454 error="credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=3 provider_id=2454 error="credential reveal: cached failure (credential_id=3): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: some candidates marked unavailable due to key decrypt failure total_candidates=7 failed_count=7 available_count=0
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=1 provider_id=2453 error="credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=1 provider_id=2453 error="credential reveal: cached failure (credential_id=1): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=2 provider_id=2452 error="credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=2 provider_id=2452 error="credential reveal: cached failure (credential_id=2): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=2 provider_id=2452 error="credential reveal: cached failure (credential_id=2): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=3 provider_id=2454 error="credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=3 provider_id=2454 error="credential reveal: cached failure (credential_id=3): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: some candidates marked unavailable due to key decrypt failure total_candidates=7 failed_count=7 available_count=0
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=1 provider_id=2453 error="credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=1 provider_id=2453 error="credential reveal: cached failure (credential_id=1): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=2 provider_id=2452 error="credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=2 provider_id=2452 error="credential reveal: cached failure (credential_id=2): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=2 provider_id=2452 error="credential reveal: cached failure (credential_id=2): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=3 provider_id=2454 error="credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=3 provider_id=2454 error="credential reveal: cached failure (credential_id=3): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:30 WARN enrichWithAPIKeys: some candidates marked unavailable due to key decrypt failure total_candidates=7 failed_count=7 available_count=0
+    zz_s12_repro_test.go:215: E1 实测调用 ⇒ cands=0 err=candidate lookup invalidated after 3 attempts: candidate cache invalidated during lookup: queried generation 3, current generation 4 elapsed=43ms
+    zz_s12_repro_test.go:216: E1 查询计数（★ 含预热）⇒ candidate=4 reveal=12 other=9 failed=0
+    zz_s12_repro_test.go:220: E1 代次递增次数 ⇒ 3
+    zz_s12_repro_test.go:225: ★ E1 复现到的错误逐字 ⇒ candidate lookup invalidated after 3 attempts: candidate cache invalidated during lookup: queried generation 3, current generation 4
+    zz_s12_repro_test.go:232: ★★ E1 关键读数：DB 全程零失败查询（failed=0）⇒ 这条 500 是在 DB 健康时产生的 ★★
+--- PASS: TestS12RealDBRepro (0.15s)
+=== RUN   TestS12RealDBRepro_StaleSurvives
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=1 provider_id=2453 error="credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=1 provider_id=2453 error="credential reveal: cached failure (credential_id=1): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=2 provider_id=2452 error="credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=2 provider_id=2452 error="credential reveal: cached failure (credential_id=2): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=2 provider_id=2452 error="credential reveal: cached failure (credential_id=2): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=3 provider_id=2454 error="credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=3 provider_id=2454 error="credential reveal: cached failure (credential_id=3): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: some candidates marked unavailable due to key decrypt failure total_candidates=7 failed_count=7 available_count=0
+    zz_s12_repro_test.go:240: 预热 GetCandidates(model="glm-5.3") ⇒ cands=7 err=<nil>
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=1 provider_id=2453 error="credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=1 provider_id=2453 error="credential reveal: cached failure (credential_id=1): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=2 provider_id=2452 error="credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=2 provider_id=2452 error="credential reveal: cached failure (credential_id=2): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=2 provider_id=2452 error="credential reveal: cached failure (credential_id=2): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=3 provider_id=2454 error="credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=3 provider_id=2454 error="credential reveal: cached failure (credential_id=3): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: some candidates marked unavailable due to key decrypt failure total_candidates=7 failed_count=7 available_count=0
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=1 provider_id=2453 error="credential reveal: cached failure (credential_id=1): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=1 provider_id=2453 error="credential reveal: cached failure (credential_id=1): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=2 provider_id=2452 error="credential reveal: cached failure (credential_id=2): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=2 provider_id=2452 error="credential reveal: cached failure (credential_id=2): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=2 provider_id=2452 error="credential reveal: cached failure (credential_id=2): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=3 provider_id=2454 error="credential reveal: cached failure (credential_id=3): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: reveal failed, marking candidate unavailable credential_id=3 provider_id=2454 error="credential reveal: cached failure (credential_id=3): credential reveal: decrypt unknown format: cannot decrypt: unknown format"
+2026/12/06 04:57:31 WARN enrichWithAPIKeys: some candidates marked unavailable due to key decrypt failure total_candidates=7 failed_count=7 available_count=0
+    zz_s12_repro_test.go:253: E1b 实测调用 ⇒ cands=7 err=<nil> elapsed=16ms
+    zz_s12_repro_test.go:254: E1b 查询计数（★ 含预热）⇒ candidate=2 reveal=6 other=5 failed=0
+    zz_s12_repro_test.go:255: E1b 代次递增次数 ⇒ 1
+    zz_s12_repro_test.go:260: ★★ E1b 关键读数：同样的代次递增、**只因条目还在** ⇒ 请求成功（cands=7）★★
+--- PASS: TestS12RealDBRepro_StaleSurvives (0.11s)
+=== RUN   TestS12RealDBRepro_DBErrorMasked
+    zz_s12_repro_test.go:285: E2 直查 fetchCandidatesDB 的真实错误逐字 ⇒ failed to connect to `user=probe database=llm_gateway`: 10.255.255.1:5432 (10.255.255.1): dial error: timeout: context deadline exceeded
+    zz_s12_repro_test.go:317: E2 调用 ⇒ elapsed=3.005s err=candidate lookup invalidated after 3 attempts: candidate cache invalidated during lookup: queried generation 104717593, current generation 157099804
+    zz_s12_repro_test.go:319: E2 判定 ⇒ 真实 DB 错误被「invalidated」文本掩盖 = true
+    zz_s12_repro_test.go:321: ★★ E2 关键读数：DB 明明故障（真实错误：failed to connect to `user=probe database=llm_gateway`: 10.255.255.1:5432 (10.255.255.1): dial error: timeout: context deadline exceeded），客户端/日志给出的却是「candidate lookup invalidated after 3 attempts: candidate cache invalidated during lookup: queried generation 104717593, current generation 157099804」★★
+--- PASS: TestS12RealDBRepro_DBErrorMasked (4.01s)
+PASS
+ok  	github.com/kaixuan/llm-gateway-go/provider	4.318s
