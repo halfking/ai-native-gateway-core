@@ -274,6 +274,50 @@ func TestFreeLLMLanding_InvalidExplicitWarnsEvenWhenFallbackSucceeds(t *testing.
 	}
 }
 
+// TestFreeLLMLanding_InvalidExplicitWarningTextMatchesReality 守住
+// 「告警文案必须与实际情形相符」。
+//
+// ★★ 为什么这条必须存在（★ 顾问复核当场抓到的第二版缺陷 ★★）：
+//
+//	★ 第一版修法把告警统一写成「the landing below was derived from ...」
+//	★ ⇒ ⇒ 而**站点域也没声明**时压根没有任何落点 ⇒ 「was derived」是**假话** ★
+//	★ ⇒ ⇒ 运维读到一句描述了不存在之事的告警 ⇒ ⇒ **告警本身成了误导** ★
+//	★ ⇒ ⇒ 文案必须按落点来源分情况 ★
+func TestFreeLLMLanding_InvalidExplicitWarningTextMatchesReality(t *testing.T) {
+	t.Run("站点域已声明 ⇒ 说「被忽略、落点是派生的」", func(t *testing.T) {
+		t.Setenv("FREELLMAPI_PUBLIC_URL", "javascript:alert(1)")
+		t.Setenv("LLM_GATEWAY_SITE_DOMAIN", "itestu.cn")
+
+		out := captureLanding(t)
+		if !strings.Contains(out, "IGNORED") {
+			t.Fatalf("want IGNORED notice, got: %s", out)
+		}
+		if !strings.Contains(out, "derived from") {
+			t.Fatalf("want 'derived from' (the landing really is derived), got: %s", out)
+		}
+		if strings.Contains(out, "no landing at all") {
+			t.Fatalf("must not claim 'no landing at all' when a derived landing exists: %s", out)
+		}
+	})
+
+	t.Run("站点域也没声明 ⇒ 不得说「was derived from」", func(t *testing.T) {
+		t.Setenv("FREELLMAPI_PUBLIC_URL", "javascript:alert(1)")
+		t.Setenv("LLM_GATEWAY_SITE_DOMAIN", "")
+
+		out := captureLanding(t)
+		if !strings.Contains(out, "IGNORED") {
+			t.Fatalf("want IGNORED notice, got: %s", out)
+		}
+		// ★★ 关键：★ 没有任何落点 ⇒ **不许**说「was derived from」★★
+		if strings.Contains(out, "was derived from") {
+			t.Fatalf("must not claim a derived landing when there is none: %s", out)
+		}
+		if !strings.Contains(out, "no landing at all") {
+			t.Fatalf("want 'no landing at all' (there really is no landing), got: %s", out)
+		}
+	})
+}
+
 // TestFreeLLMLanding_StartupSideDoesNotReadEnvDirectly 守住「启动侧不自己读 env」。
 //
 // ★ 机器可判形式：★ `cmd/gateway/freellm_visibility_init.go` 里**不许**出现
