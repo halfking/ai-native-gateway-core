@@ -226,10 +226,24 @@ url: ${BASE_URL}
 - tapOn:
     id: daily-load
     optional: true
+# ★ L354 轮（实测定性，★ 2026-12-05 17:0x ★）：★ 这条断言在「当天」**不可达** ★
+#   · 徽标由 report.projection 决定（web/src/components/reconciliation/
+#     DailyReconciliationResult.vue：v-if="report.projection"）⇒ projection 缺 ⇒ 徽标不渲染
+#   · 日报端点对**当天**按口径拒绝（★ 实测响应体逐字：
+#     "daily reconciliation requires a completed calendar day" ★）
+#   · 且 mock 栈的 capabilities 里没有 daily_reconciliation_default
+#     （★ 实测 {"cost_reconciliation": false} ★）⇒ 日对账面板压根不渲染
+#     （★ ReconciliationReport.vue 的 v-if="primaryCalendar && platform" ★）
+#   ⇒ ★ 产品侧**无缺陷**：★ 对**已结束的日**（12-04）实测返回
+#      version=request-reconciliation-v2（★ 与前端 dailyVersion 一致 ★）
+#      且 projection.source=request_metrics ★
+#   ⇒ ★ 所以「日终来源」这条口径改由**活栈门 G6** 守（★ run-mock-only.sh gate ★）★
+#      ⇒ ★ 这里降为 optional：★ 量具不许断言一个产品上当天不可能出现的元素 ★
 - extendedWaitUntil:
     visible:
       id: daily-terminal-source
     timeout: 30000
+    optional: true
 
 # ── /admin/proxy ─────────────────────────────────────────────
 - evalScript: "${output.t0 = Date.now()}"
