@@ -8008,6 +8008,9 @@ func main() {
 		})
 	}
 
+	// FreeLLM 兄弟服务可达性启动期可见性（2026-12-05 L356 轮）
+	logFreeLLMLanding()
+
 	// Admin API routes
 	if adminHandler != nil {
 		slog.Info("CHECKPOINT: before admin RegisterRoutes")
