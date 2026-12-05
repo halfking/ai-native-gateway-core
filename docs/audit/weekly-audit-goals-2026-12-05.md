@@ -665,7 +665,7 @@ NOLOGIN 权限组 → 重放官方 `deploy/sql` 链 → 写 manifest + 合成 RS
 |---|---|---|
 | 1 | 一次性 `postgres:17-alpine` 容器（随机端口、随机口令、库名 `brandmind_w048_<随机>`） | 不碰任何真实库；★ **库名前缀是测试自己的硬要求**（`strings.HasPrefix(f.Database,"brandmind_w048")`） |
 | 2 | 两个 NOLOGIN 权限组 + 三个 LOGIN（admin / app / worker） | ★ **03 迁移硬要求权限组先存在**（否则报 `operator must provision distinct NOLOGIN W048 app and worker roles`） |
-| 3 | 重放 `00→01→02→03→04→05→06` | 顺序与 `deploy/deploy-w048-to-211.sh` 一致；★ **全部 rc=0** |
+| 3 | 重放 `00→01→03→04→05→06` | 顺序与 `deploy/deploy-w048-to-211.sh` 一致；★ **全部 rc=0**；★ **不重放 `02-seed.sql`**（历史 dockertest 遗留的种子数据，仓内两个 `fixture_reset.py` 都不重放它 ⇒ 对齐口径，避免往 fixture 塞历史垃圾行；去掉后实测三个测试仍全绿 ⇒ 证明它本不被依赖） |
 | 4 | manifest（0600）+ `openssl` 合成 RS256 密钥 | 测试要 RSA 私钥与公钥；口令只进文件、**不回显** |
 | 5 | 跑三个测试 → 收尾 | ★ **异常路径也收尾**（`trap cleanup EXIT`） |
 
@@ -673,7 +673,7 @@ NOLOGIN 权限组 → 重放官方 `deploy/sql` 链 → 写 manifest + 合成 RS
 
 | 步骤 | 结果 | 说明 |
 |---|---|---|
-| 官方 SQL 链（00→06） | **全 rc=0** | 七个文件逐个 psql `ON_ERROR_STOP=1` |
+| 官方 SQL 链（00→01→03→04→05→06） | **全 rc=0** | 六个文件逐个 psql `ON_ERROR_STOP=1` |
 | `go test ./internal/w048/ -run '三个测试'` | **ok 1.314s / EXIT=0** | ★ **三个测试全绿** |
 | 故障注入（重放一个不存在的 SQL） | **EXIT=1** | ★ **容器 0 个残留**（`docker ps -a --filter name=brandmind-w048-fixture` 为空）／**临时目录已清** |
 
