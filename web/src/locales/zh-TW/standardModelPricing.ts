@@ -3,17 +3,23 @@
 // 命名空間：page / desc / settings / table / editModal / status / feedback。
 // 技術術語保持不譯：canonical_name、credits_per_1m_in/out/cache_in/cache_out、cents_per_credit、global_discount、CNY/USD。
 export default {
-  page: {    refresh: '重新整理',
+  page: {
+    title: '標準模型定價',
+    refresh: '重新整理',
     refreshLoading: '載入中…'
   },
   // ★ D23（2026-11-19 审计轮）：上游 797b42067 引入 globalModelFilter 时
   //   只在 en-US / zh-CN 落了值，其余 6 个语种缺失 ⇒ key-parity 门报
   //   「hard gate violations」。此处按 en-US / zh-CN 的语义补齐。
   globalModelFilter: {
-    label: '搜尋標準模型',    placeholder: '選擇模型（支援多選）…'
+    title: '全域模型篩選',
+    label: '搜尋標準模型',
+    placeholder: '選擇模型（支援多選）…'
   },
   desc: '租戶側銷售定價（積分/1M Token）。全域基準 × 折扣係數套用於<strong>未手工定價</strong>的維度；已勾選「手工」的欄位不受全域變更影響。',
-  settings: {    inputToken: '輸入 Token',
+  settings: {
+    title: '定價設定',
+    inputToken: '輸入 Token',
     outputToken: '輸出 Token',
     cacheReadToken: '快取讀 Token',
     cacheWriteToken: '快取寫 Token',
@@ -36,9 +42,13 @@ export default {
     platformLabel: '平臺',
     selectedModels: '已選擇的模型'
   },
-  table: {    colStatus: '狀態',
+  table: {
+    colModel: '模型',
+    colStatus: '狀態',
     edit: '定價',
-    reset: '恢復',    statusDefault: '全域',
+    reset: '恢復',
+    empty: '暫無數據',
+    statusDefault: '全域',
     statusFullCustom: '全手工',
     statusPartialCustom: '{n}/4 手工',
     manualTagTitle: '手工定價',
@@ -63,10 +73,12 @@ export default {
     hasMultimodal: '含多模態定價'
   },
   editModal: {
- copyPrice: '複製價格',
- paste: '貼上',
- expand: '展開',
- collapse: '收合',    hint: '勾選「手工」並填寫積分；未勾選維度繼續跟隨全域基準 × 折扣。',
+    title: '編輯定價 - {name}',
+    copyPrice: '複製價格',
+    paste: '貼上',
+    expand: '展開',
+    collapse: '收合',
+    hint: '勾選「手工」並填寫積分；未勾選維度繼續跟隨全域基準 × 折扣。',
     fieldSuffix: '：手工定價',
     resetBase: '恢復基準',
     globalApprox: '全域 ≈ {value}',
@@ -75,9 +87,7 @@ export default {
     fillGlobal: '填入目前全域',
     cancel: '取消',
     resetConfirm: '恢復 {name} 全部維度為全域基準？',
-
     sectionText: '文本 Token 維度',
-
     sectionMultimodal: '多模態 Token 維度（視覺 / 音訊 / 影片）'
   },
   field: {
@@ -91,7 +101,13 @@ export default {
 
   market: {    },
 
-  history: {    changesTitle: "定價變化",    openChanges: "定價變化",    current: "現行",
+  history: {
+    open: '打開',
+    title: '歷史記錄',
+    empty: '暫無歷史',
+    changesTitle: "定價變化",
+    openChanges: "定價變化",
+    current: "現行",
     until: "截至 {time}",
     mode: "計費模式",
     source: "來源",

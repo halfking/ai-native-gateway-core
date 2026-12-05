@@ -15,6 +15,8 @@ import {
   MAAS_LEDGER_TYPE_LABELS, MAAS_POOL_LABELS, MAAS_ORDER_STATUS_LABELS,
   TENANT_STATUS_LABELS, TENANT_STATUS_COLORS,
 } from '../api'
+import { getThreeTierQuotaSummary, getRemainingQuota, isOverLimitAnyTier } from '../api/windowQuota'
+import type { ThreeTierQuotaSummary, OrgQuotaInfo, UserQuotaInfo } from '../api/windowQuota'
 import type { Tenant, TenantUser, TenantKey, TenantStats, TenantDailyStat, MaasWallet, MaasLedgerEntry, MaasBillingOrder, MaasConsumptionDetail } from '../api'
 import TenantEditDialog from './TenantEditDialog.vue'
 import FeeCostCell from '../components/FeeCostCell.vue'
@@ -42,7 +44,7 @@ const keys = ref<TenantKey[]>([])
 const stats = ref<TenantStats | null>(null)
 const loading = ref(false)
 const error = ref('')
-const activeTab = ref<'overview' | 'users' | 'keys' | 'stats' | 'billing' | 'wallet' | 'ledger' | 'orders' | 'model-policies'>('overview')
+const activeTab = ref<'overview' | 'users' | 'keys' | 'stats' | 'billing' | 'wallet' | 'ledger' | 'orders' | 'model-policies' | 'org-quotas'>('overview')
 const statsDays = ref(7)
 const billingDays = ref(7)
 const billingOwnerUser = ref('')
@@ -97,6 +99,12 @@ const adjustSaving = ref(false)
 const grantSaving = ref(false)
 const confirmSaving = ref<number | null>(null)
 const showCost = isPlatformOpsView()
+
+// Three-tier quota state
+const quotaSummary = ref<ThreeTierQuotaSummary | null>(null)
+const quotaLoading = ref(false)
+const orgQuotas = ref<OrgQuotaInfo[]>([])
+const selectedOrgId = ref<number | null>(null)
 // 2026-09-30 统计 UI 优化轮：统计 tab 分布表指标切换（按 Token / 按积分），
 // 概览 tab KPI sparkline 数据（近 7 天 daily 序列，独立于 stats tab 的窗口）。
 const statsMetric = ref<'token' | 'credits'>('token')
@@ -393,6 +401,21 @@ async function loadBilling() {
   }
 }
 
+async function loadQuotaSummary() {
+  quotaLoading.value = true
+  error.value = ''
+  try {
+    quotaSummary.value = await getThreeTierQuotaSummary(tenantCode.value)
+    if (quotaSummary.value?.organizations) {
+      orgQuotas.value = quotaSummary.value.organizations
+    }
+  } catch (e: unknown) {
+    error.value = surfaceError(e, { key: 'tenants.detail.loadQuotasSummaryFailed' })
+  } finally {
+    quotaLoading.value = false
+  }
+}
+
 async function submitAdjust() {
   const amount = parseInt(adjustAmount.value, 10)
   if (!amount || Number.isNaN(amount)) {
@@ -468,7 +491,7 @@ function ledgerTypeLabel(t: string) {
   return MAAS_LEDGER_TYPE_LABELS[t] || t
 }
 
-const tenantTabs = ['overview', 'users', 'keys', 'stats', 'billing', 'wallet', 'ledger', 'orders', 'model-policies'] as const
+const tenantTabs = ['overview', 'users', 'keys', 'stats', 'billing', 'wallet', 'ledger', 'orders', 'model-policies', 'org-quotas'] as const
 type TenantTab = typeof tenantTabs[number]
 
 function applyRouteFocus() {
@@ -508,6 +531,7 @@ async function switchTab(t: TenantTab) {
   if (t === 'wallet' && !maasWallet.value) await loadWallet()
   if (t === 'ledger' && maasLedger.value.length === 0) await loadLedger()
   if (t === 'orders' && maasOrders.value.length === 0) await loadOrders()
+  if (t === 'org-quotas' && !quotaSummary.value) await loadQuotaSummary()
 }
 
 function onBillingFilterChange() {
@@ -652,10 +676,11 @@ watch(() => route.params.tenantId, loadTenant)
         <button :class="{ active: activeTab === 'keys' }" @click="switchTab('keys')">密钥 ({{ tenant.api_key_count }})</button>
         <button :class="{ active: activeTab === 'model-policies' }" @click="switchTab('model-policies')">模型管控</button>
         <button :class="{ active: activeTab === 'stats' }" @click="switchTab('stats')">统计</button>
-        <button :class="{ active: activeTab === 'billing' }" @click="switchTab('billing')">计费审计</button>
+ <button :class="{ active: activeTab === 'billing' }" @click="switchTab('billing')">计费审计</button>
         <button :class="{ active: activeTab === 'wallet' }" @click="switchTab('wallet')">钱包</button>
-        <button :class="{ active: activeTab === 'orders' }" @click="switchTab('orders')">订单</button>
-        <button :class="{ active: activeTab === 'ledger' }" @click="switchTab('ledger')">账本</button>
+ <button :class="{ active: activeTab === 'orders' }" @click="switchTab('orders')">订单</button>
+ <button :class="{ active: activeTab === 'ledger' }" @click="switchTab('ledger')">账本</button>
+        <button :class="{ active: activeTab === 'org-quotas' }" @click="switchTab('org-quotas')">组织与用户配额</button>
       </div>
 
       <!-- Overview Tab（2026-09-30 统计 UI 优化轮：KPI 升级为 主值+副指标+sparkline） -->
@@ -1077,33 +1102,159 @@ watch(() => route.params.tenantId, loadTenant)
 
       <!-- Ledger Tab -->
       <div v-if="activeTab === 'ledger'" class="tab-content">
-        <table class="table" style="width:100%">
-          <thead>
-            <tr>
-              <th>{{ $t('common.time') }}</th>
-              <th>{{ $t('common.terms.type') }}</th>
-              <th>池</th>
-              <th style="text-align:right">变动</th>
-              <th style="text-align:right">余额</th>
-              <th>关联</th>
-              <th>{{ $t('common.terms.remark') }}</th>
-            </tr>
+ <table class="table" style="width:100%">
+   <thead>
+     <tr>
+<th>{{ $t('common.time') }}</th>
+       <th>{{ $t('common.terms.type') }}</th>
+       <th>池</th>
+       <th style="text-align:right">变动</th>
+<th style="text-align:right">余额</th>
+       <th>关联</th>
+       <th>{{ $t('common.terms.remark') }}</th>
+     </tr>
           </thead>
           <tbody>
-            <tr v-for="e in maasLedger" :key="e.id">
-              <td class="mono">{{ fmtTime(e.created_at) }}</td>
-              <td>{{ ledgerTypeLabel(e.entry_type) }}</td>
-              <td>{{ poolLabel(e.pool) }}</td>
-              <td class="mono" style="text-align:right">{{ fmtCredits(e.amount) }}</td>
-              <td class="mono" style="text-align:right">{{ fmtNum(e.balance_after) }}</td>
-              <td class="mono">{{ e.ref_type || '—' }} {{ e.ref_id || '' }}</td>
-              <td>{{ e.note || '—' }}</td>
-            </tr>
+     <tr v-for="e in maasLedger" :key="e.id">
+       <td class="mono">{{ fmtTime(e.created_at) }}</td>
+       <td>{{ ledgerTypeLabel(e.entry_type) }}</td>
+       <td>{{ poolLabel(e.pool) }}</td>
+       <td class="mono" style="text-align:right">{{ fmtCredits(e.amount) }}</td>
+       <td class="mono" style="text-align:right">{{ fmtNum(e.balance_after) }}</td>
+       <td class="mono">{{ e.ref_type || '—' }} {{ e.ref_id || '' }}</td>
+       <td>{{ e.note || '—' }}</td>
+     </tr>
             <tr v-if="maasLedger.length === 0">
-              <td colspan="7" style="text-align:center; padding:40px; color: var(--muted)">暂无账本记录</td>
-            </tr>
-          </tbody>
+       <td colspan="7" style="text-align:center; padding:40px; color: var(--muted)">暂无账本记录</td>
+     </tr>
+   </tbody>
         </table>
+      </div>
+
+      <!-- Organizations & Users Quota Tab -->
+      <div v-if="activeTab === 'org-quotas'" class="tab-content">
+        <div v-if="quotaLoading" class="loading" style="padding: 40px; text-align: center;">加载配额数据中...</div>
+ <div v-else-if="quotaSummary">
+   <!-- Tenant-level quota summary -->
+   <div class="stat-cards">
+     <div class="stat-card">
+       <div class="stat-label">租户余额</div>
+<div class="stat-value">{{ fmtNum(quotaSummary.tenant_balance) }}</div>
+       <div v-if="quotaSummary.tenant_limit" style="font-size: 0.85rem; color: var(--muted); margin-top: 4px;">限额: {{ fmtNum(quotaSummary.tenant_limit) }}</div>
+     </div>
+     <div class="stat-card">
+       <div class="stat-label">组织数</div>
+       <div class="stat-value">{{ quotaSummary.organizations.length }}</div>
+     </div>
+     <div class="stat-card">
+<div class="stat-label">用户总数</div>
+       <div class="stat-value">{{ quotaSummary.users.length }}</div>
+     </div>
+     <div class="stat-card">
+       <div class="stat-label">更新时间</div>
+       <div class="stat-value" style="font-size: 0.9rem; font-family: monospace;">{{ fmtTime(quotaSummary.timestamp) }}</div>
+     </div>
+          </div>
+
+   <!-- Organizations table -->
+   <div style="margin-top: 32px;">
+            <h3 style="margin-bottom: 16px;">📊 组织配额分布</h3>
+     <table class="table" style="width:100%">
+       <thead>
+         <tr>
+    <th>组织名称</th>
+    <th style="text-align:right">余额 (积分)</th>
+    <th style="text-align:right">限额 (积分)</th>
+    <th style="text-align:right">使用率</th>
+    <th>状态</th>
+         </tr>
+       </thead>
+<tbody>
+         <tr v-for="org in quotaSummary.organizations" :key="org.org_id">
+    <td>
+      <router-link 
+ :to="`/admin/orgs/${org.org_id}/users?org=${org.org_name}`"
+        style="color: var(--primary); text-decoration: none; cursor: pointer;"
+      >
+        {{ org.org_name }}
+      </router-link>
+           </td>
+    <td class="mono" style="text-align:right">{{ fmtNum(org.balance_credits) }}</td>
+    <td class="mono" style="text-align:right">{{ org.limit_credits !== undefined ? fmtNum(org.limit_credits) : '无限' }}</td>
+           <td class="mono" style="text-align:right">{{ org.utilization !== undefined ? (org.utilization * 100).toFixed(1) : '—' }}%</td>
+    <td>
+      <span 
+ v-if="org.balance_credits < 0"
+ style="color: var(--danger); font-weight: 500;">
+        ⚠️ 超限
+      </span>
+      <span 
+ v-else-if="org.balance_credits < (org.limit_credits ?? 1000000) * 0.2"
+        style="color: var(--warning); font-weight: 500;">
+        ⚡ 接近限额
+      </span>
+      <span 
+        v-else
+ style="color: var(--success); font-weight: 500;">
+        ✓ 正常
+      </span>
+    </td>
+         </tr>
+  <tr v-if="quotaSummary.organizations.length === 0">
+    <td colspan="5" style="text-align:center; padding:40px; color: var(--muted);">暂无组织数据</td>
+  </tr>
+       </tbody>
+     </table>
+   </div>
+
+   <!-- Users table (sample) -->
+   <div style="margin-top: 32px;">
+     <h3 style="margin-bottom: 16px;">👥 用户配额分布（前 20）</h3>
+     <table class="table" style="width:100%">
+<thead>
+         <tr>
+    <th>用户名</th>
+    <th style="text-align:right">余额 (积分)</th>
+    <th style="text-align:right">限额 (积分)</th>
+    <th style="text-align:right">使用率</th>
+    <th>状态</th>
+  </tr>
+       </thead>
+       <tbody>
+  <tr v-for="(user, idx) in quotaSummary.users.slice(0, 20)" :key="user.user_id">
+           <td class="mono">{{ user.username }}</td>
+           <td class="mono" style="text-align:right">{{ fmtNum(user.balance_credits) }}</td>
+           <td class="mono" style="text-align:right">{{ user.limit_credits !== undefined ? fmtNum(user.limit_credits) : '无限' }}</td>
+    <td class="mono" style="text-align:right">{{ user.utilization !== undefined ? (user.utilization * 100).toFixed(1) : '—' }}%</td>
+    <td>
+      <span 
+        v-if="user.balance_credits < 0"
+        style="color: var(--danger); font-weight: 500;">
+ ⚠️ 超限
+      </span>
+      <span 
+        v-else-if="user.balance_credits < (user.limit_credits ?? 1000000) * 0.2"
+        style="color: var(--warning); font-weight: 500;">
+ ⚡ 接近限额
+      </span>
+      <span 
+        v-else
+        style="color: var(--success); font-weight: 500;">
+        ✓ 正常
+      </span>
+    </td>
+  </tr>
+         <tr v-if="quotaSummary.users.length === 0">
+           <td colspan="5" style="text-align:center; padding:40px; color: var(--muted);">暂无用户数据</td>
+         </tr>
+       </tbody>
+            </table>
+     <div v-if="quotaSummary.users.length > 20" style="margin-top: 12px; color: var(--muted); font-size: 0.9rem;">
+       共 {{ quotaSummary.users.length }} 个用户，仅显示前 20 条
+     </div>
+          </div>
+ </div>
+        <div v-else style="text-align: center; padding: 40px; color: var(--muted);">暂无配额数据</div>
       </div>
     </div>
 

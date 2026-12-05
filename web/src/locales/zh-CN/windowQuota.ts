@@ -1,5 +1,9 @@
 export default {
   title: '窗口配额管理',
+  orgUsersSubtitle: '组织用户窗口配额使用情况',
+  balance: '余额',
+  limit: '配额上限',
+  utilization: '使用率',
   
   button: {
     reset: '重置',

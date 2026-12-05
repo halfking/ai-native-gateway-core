@@ -130,7 +130,9 @@ export default {
           resolveSelected: '選択を解決',
           resolveFiltered: '未解決を一括解決',
       },
-      table: {          trigger: '種別',
+      table: {
+          day: '日',
+          trigger: '種別',
           param: 'パラメータ / 提案',
           status: 'ステータス',
           occurrences: '回数',

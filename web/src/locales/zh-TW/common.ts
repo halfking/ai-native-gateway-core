@@ -256,6 +256,10 @@ export default {
   time: '時間',
   warning: '警訊',
   yes: '是',
+  unlimited: '無限制',
+  users: '用戶',
+  username: '用戶名',
+  quota: '配額',
   view: '檢視',
   // These are user-facing names; the underlying L1 keys (chat/reasoning/...) are stable.
   l1TaskType: {
@@ -562,6 +566,10 @@ export default {
       reparseAllDone: '已重新解析 {ok} / {total} 筆，{left} 筆仍讀不出。',
       reparseAllFailed: '批次重新解析沒有完成，請稍後重試。',
       detailNone: '（無）'
+    }
+  },
+
+  dialog: {
+    confirmTitle: '請確認',
   }
-  }
-  }
+}

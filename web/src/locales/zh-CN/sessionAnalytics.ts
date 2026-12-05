@@ -104,10 +104,16 @@ export default {
     provider: '供应商',
     sessions: '会话数',
     projects: '项目数',
-    tasks: '任务数',    cost: '花费',
+    tasks: '任务数',
+    tokens: 'tokens',
+    cost: '花费',
     requests: '请求数',
     modelsCount: "模型数",
-    users: '使用人数',    cacheRate: '缓存命中率',    lastActive: '最近活跃',
+    users: '使用人数',
+    cacheRate: '缓存命中率',
+    avgDuration: '平均耗时',
+    successRate: '成功率',
+    lastActive: '最近活跃',
     latestTask: '最近任务',
     lastUsed: '最近使用',
     keyAlias: 'Key别名',
@@ -123,10 +129,15 @@ export default {
     apply: '应用筛选'
   },
   sort: {
-    sessions: '会话数',    cost: '花费',
+    sessions: '会话数',
+    tokens: 'tokens',
+    cost: '花费',
+    cacheRate: '缓存命中率',
+    successRate: '成功率',
     lastActive: '最近活跃',
     users: '使用人数',
-    requests: '请求数',    lastUsed: '最近使用'
+    requests: '请求数',
+    lastUsed: '最近使用'
   },
   order: {
     asc: '升序',
