@@ -257,8 +257,17 @@ func (r *envSourceResolver) sourceFor(key string) EnvSourceInfo {
 			info.Remediation += "；系统会在下次部署时把 SSOT 同步进运行文件 " + r.runtimeFile + "。"
 		}
 	} else {
-		info.Reason = "本进程对该 env 文件没有写权限（文件属主/权限不匹配），无法直接改写。"
-		info.Remediation = "请以具备权限的账号在目标机上修改 " + target + "，然后重启本实例。"
+		// ★ 2026-12-06：把「为什么不可写」分两种说清 ★
+		//   · 挂载点只读（ProtectSystem=full 一类沙箱）⇒ 权限位看不出来的那一类，
+		//     若只说「属主/权限不匹配」⇒ 运维会去 chmod ⇒ **chmod 也没用**（只读挂载）。
+		//   · 其余（属主/权限位真的不匹配）⇒ 说「属主/权限」。
+		if target != "" && mountIsReadOnly(filepath.Dir(target)) {
+			info.Reason = "本进程对该 env 文件所在目录没有写权限：所在挂载点是**只读**（systemd 沙箱 ProtectSystem=full 一类）⇒ 文件属主/权限位看起来是可写的，但落笔会在建备份/临时文件时失败（read-only file system）。"
+			info.Remediation = "请在目标机上以具备权限的账号修改 " + target + "，然后重启本实例；若需要由管理台直接改写，请给本实例的 systemd unit 放开该目录的写权限（ReadWritePaths=" + filepath.Dir(target) + "）。"
+		} else {
+			info.Reason = "本进程对该 env 文件没有写权限（文件属主/权限不匹配），无法直接改写。"
+			info.Remediation = "请以具备权限的账号在目标机上修改 " + target + "，然后重启本实例。"
+		}
 	}
 	return info
 }
@@ -496,11 +505,18 @@ func isContainerProcess() bool {
 
 // fileWritableByProcess 判定「本进程能不能写这份文件」。
 //
-// ★ 口径（两道都要过）：
+// ★ 口径（**三道**都要过）：
 //
 //	① 文件本身：本进程 uid 必须是属主，或文件对 others 有写位；
 //	② 所在目录：本实现用「同目录写临时文件 + rename」做原子替换
 //	   ⇒ 目录不可写就**做不了**（只判文件写位会给出假阳性）。
+//	③ **挂载点不是只读**（2026-12-06 真机实测补上的第三道）：
+//	   systemd 的 ProtectSystem=full 会把 **/etc 整棵树挂成只读**，
+//	   而**文件权限位与属主完全没变**（还是 root:root 0600、进程也还是 root）
+//	   ⇒ ①② 全过 ⇒ **判成「可写」** ⇒ **UI 承诺了一件做不到的事**
+//	   ⇒ 落笔第一步（建备份 / 建临时文件）就 EROFS ⇒ HTTP 500。
+//	   实测逐字（245）：「backup failed: open /etc/llm-gateway-go/env.bak.…:
+//	   read-only file system」。
 func fileWritableByProcess(path string) bool {
 	if path == "" {
 		return false
@@ -522,6 +538,10 @@ func fileWritableByProcess(path string) bool {
 	duid := int(ds.Sys().(*syscall.Stat_t).Uid)
 	downed := duid == uid
 	if !downed && ds.Mode().Perm()&0200 == 0 {
+		return false
+	}
+	// ★ 第三道：挂载点只读 ⇒ 不可写（权限位看不出来的那一类）。
+	if mountIsReadOnly(dir) {
 		return false
 	}
 	return true
