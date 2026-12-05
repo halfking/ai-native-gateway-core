@@ -53,6 +53,17 @@ url: ${BASE_URL}
 - extendedWaitUntil:
     visible:
       id: 'usage-enhanced-projection-source'
+    # ★ 2026-12-05（L347 轮·245 生产实测）：本条**仍是红**，但**根因已定位、且不是本条的锅**。
+    #   ★ 失败现场（★ 无负载下复现 ★）：★ 页面停在「加载中…」⇒ ★ 60s 后进入**错误态**：
+    #   ★ 「用量增强数据没能加载出来，请重试（原因：`event: message data: {"type":"queue_snapshot",…}`）」
+    #   ★ ⇒ **数据聚合被一个 SSE 事件流的解析错误打断**（★ `getUsageEnhancedData` 用 Promise.all
+    #   ★   聚合 5 个端点 ⇒ 任一失败 ⇒ 整页进错误态 ⇒ 投影来源徽标**永不渲染** ★）。
+    #   ★ 单独用 curl 调那 5 个端点：**全部 200**、★ `source=request_metrics`、★ `degraded=false`
+    #   ★ ⇒ ★ **端点本身在 245 上是好的** ★（★ 其中 `/api/usage/v2/summary` 单发 **7.2–10.7s** ★）。
+    #   ★ ⇒ **未闭合**：★ 浏览器里那次失败的响应体为何是 SSE 事件流（★ 与前端同源并发闸门
+    #   ★   `MAX_SAME_ORIGIN_CONCURRENCY=4` 和 live-stream 订阅的交互 ★）——★ 本轮未定位到代码路径 ★。
+    #   ★ ⇒ **本条按「量具红」登记、不代改产品**；★ timeout 保持 20s（★ 实测 60s 也不绿 ★ ⇒
+    #   ★   **timeout 不是原因** ★ ⇒ 不做无谓放宽 ★）。
     timeout: 20000
 
 # ── /admin/board-operational ─────────────────────────────────────────────
