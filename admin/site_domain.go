@@ -263,23 +263,23 @@ func siblingHost(regDomain, label string) string {
 // Returns "" when nothing can be determined — the caller must then NOT
 // render a link (a wrong link is worse than no link, and a wrong *landing*
 // link leaks a credential).
-func siblingServiceURL(r *http.Request, envName, label string) string {
-	if envName != "" {
-		if v := strings.TrimSpace(os.Getenv(envName)); v != "" {
-			// ★ 2026-12-04（批判式审计轮）：这个值会被原样拼进 302 的 Location
-			// ⇒ ⇒ 它是【凭据交付地址】的一部分 ⇒ ⇒ **必须先过形态校验**。
-			// ⇒ 校验不过 ⇒ 视为【未配置】⇒ 上层 fail-closed（503）⇒ 绝不产出链接。
-			if base, ok := normalizeSiblingBaseURL(v); ok {
-				return base
-			}
-		}
-	}
-	if sd := siteDomain(); sd != "" {
-		if h := siblingHost(sd, label); h != "" {
-			return "https://" + h
-		}
-	}
-	return ""
+//
+// ★★ L361 轮订正：★★ 本函数现在**只做一件事** —— ★ 把「显式 env → 站点域派生」
+// 这条两级链委托给 `SiblingLandingForStartup`（★ 见 freellm_landing.go ★）。
+// ★ ⇒ ⇒ 「启动期可见性日志」与「请求期真正用的落点」**共用同一份解析** ★
+// ★ ⇒ ⇒ 同构由**构造**保证、★ 而不再靠两份代码「手抄一致」★
+// ★ ⇒ ⇒ 这直接关掉了 L357 轮留下的一条真缺口（★ 那份启动日志自己手写了一套
+// ★ 解析、★ 六种形态实测与请求期分歧 ★ ⇒ ★ 详见台账 L361 块 ★）。
+//
+// ★★ 而那个 `r *http.Request` 参数为什么被删掉 ★★：
+//
+//	★ 它在本函数体内**从未被使用**（★ 逐字核对 ★）⇒ ★ 请求期这条链本来就是
+//	★ **两级**、★ 不是三级 ⇒ ★ 启动期与请求期在「凭据交付地址」这件事上
+//	★ **本来就是同一条链** ⇒ ⇒ 保留一个用不到的参数只会**误导读者**
+//	★ ⇒ ★ 它会让下一个人以为「启动期和请求期不一样、★ 所以要写两套」★
+//	★ ⇒ ★ 删掉它、★ 让两个调用点都走共享函数 ⇒ ★ 那个误解从 API形态上消失 ★。
+func siblingServiceURL(envName, label string) string {
+	return SiblingLandingForStartup(envName, label).URL
 }
 
 // normalizeSiblingBaseURL validates an explicitly configured sibling base URL.

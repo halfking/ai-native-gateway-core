@@ -133,7 +133,7 @@ func (h *Handler) handleAppToken(w http.ResponseWriter, r *http.Request) {
 		"token":      token,
 		"expires_at": expiresAt.UTC().Format(time.RFC3339),
 	}
-	if landing := appLandingURL(r, app, token); landing != "" {
+	if landing := appLandingURL(app, token); landing != "" {
 		payload["url"] = landing
 	}
 
@@ -212,8 +212,8 @@ func (h *Handler) mintAppToken(r *http.Request, auth *AuthContext, app appAudien
 // Returns "" when nothing can be determined — the caller must then not
 // offer a link (a wrong link is worse than no link, and a wrong *landing*
 // link leaks a credential).
-func appLandingURL(r *http.Request, app appAudience, token string) string {
-	base := siblingServiceURL(r, app.URLEnv, app.HostLabel)
+func appLandingURL(app appAudience, token string) string {
+	base := siblingServiceURL(app.URLEnv, app.HostLabel)
 	if base == "" {
 		return ""
 	}
@@ -265,7 +265,7 @@ func (h *Handler) handleAppEntry(w http.ResponseWriter, r *http.Request) {
 	// The sibling's address must be resolvable **before** minting a ticket:
 	// minting a ticket we then have nowhere to deliver is a wasted credential
 	// and a misleading audit row.
-	base := siblingServiceURL(r, app.URLEnv, app.HostLabel)
+	base := siblingServiceURL(app.URLEnv, app.HostLabel)
 	if base == "" {
 		writeError(w, http.StatusServiceUnavailable,
 			"sibling service address is not configured: set "+app.URLEnv+" or "+EnvSiteDomain)
