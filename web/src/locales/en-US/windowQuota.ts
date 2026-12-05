@@ -1,5 +1,9 @@
 export default {
   title: 'Window Quota Management',
+  orgUsersSubtitle: 'Window quota usage for organization users',
+  balance: 'Balance',
+  limit: 'Quota Limit',
+  utilization: 'Utilization',
   
   button: {
     reset: 'Reset',
@@ -72,10 +76,10 @@ export default {
   },
   
   error: {
-    notTokenPlanMode: 'The current tenant has not enabled token_plan billing mode and cannot use window quota features',
+    notTokenPlanMode: 'The current tenant has not enabled token_plan billing mode (mode: {mode}) and cannot use window quota features',
     saveFailed: 'Failed to save',
-    invalidLimit: 'Quota limit must be greater than or equal to 0',
-    invalidPolicy: 'Please select a valid overage policy',
+    invalidLimit: 'The {window} quota limit must be greater than or equal to 0',
+    invalidPolicy: 'The {window} overage policy is invalid, please select a valid policy',
   },
   
   note: {

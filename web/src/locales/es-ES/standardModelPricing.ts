@@ -1,17 +1,23 @@
 // Auto-translated draft (es-ES) · 2026-07-02 · please review
 // standardModelPricing.ts — Precios de modelos estándar.
 export default {
-  page: {    refresh: 'Actualizar',
+  page: {
+    title: 'Fijación de precios de modelo estándar - {name}',
+    refresh: 'Actualizar',
     refreshLoading: 'Cargando…'
   },
   // ★ D23（2026-11-19 审计轮）：上游 797b42067 引入 globalModelFilter 时
   //   只在 en-US / zh-CN 落了值，其余 6 个语种缺失 ⇒ key-parity 门报
   //   「hard gate violations」。此处按 en-US / zh-CN 的语义补齐。
   globalModelFilter: {
-    label: 'Buscar modelos estándar',    placeholder: 'Seleccionar modelos (admite selección múltiple)…'
+    title: 'Filtro global de modelos - {name}',
+    label: 'Buscar modelos estándar',
+    placeholder: 'Seleccionar modelos (admite selección múltiple)…'
   },
   desc: 'Precios de venta del lado del inquilino (créditos / 1M tokens). La base global × descuento se aplica a las dimensiones <strong>no manuales</strong>; los campos manuales no se ven afectados por cambios globales.',
-  settings: {    inputToken: 'Tokens de entrada',
+  settings: {
+    title: 'Configuración de precios - {name}',
+    inputToken: 'Tokens de entrada',
     outputToken: 'Tokens de salida',
     cacheReadToken: 'Tokens de lectura de caché',
     cacheWriteToken: 'Tokens de escritura de caché',
@@ -34,37 +40,34 @@ export default {
     modeLabel: 'Modo de precios',
     selectedModels: 'Modelos seleccionados'
   },
-  table: {    colStatus: 'Estado',
+  table: {
+    colModel: 'Modelo',
+    colStatus: 'Estado',
     edit: 'Precio',
-    reset: 'Restablecer',    statusDefault: 'Global',
+    reset: 'Restablecer',
+    empty: 'Sin datos',
+    statusDefault: 'Global',
     statusFullCustom: 'Totalmente manual',
     statusPartialCustom: '{n}/4 manual',
     manualTagTitle: 'Precio manual',
     manualTag: 'M',
-
     colModality: "Modalidad",
-
     modalityText: 'Text',
-
     modalityVision: "Imágenes",
-
     modalityAudio: 'Audio',
-
     modalityVideo: 'Video',
-
     modalityMultimodal: 'Multimodal',
-
-    modalityEmbedding: 'Embedding',
-
-    modalityOther: "Otras",
-
-    hasMultimodal: "Incluye precios multimodales manuales"
+    modalityEmbedding: 'Incrustación',
+    modalityOther: 'Otros',
+    hasMultimodal: 'Tiene fijación de precios multimodal manual'
   },
   editModal: {
- copyPrice: 'Copiar precios',
- paste: 'Pegar',
- expand: 'Expandir',
- collapse: 'Contraer',    hint: 'Marque "Manual" e introduzca los créditos; las dimensiones no marcadas siguen la base global × descuento.',
+    title: 'Editar precio - {name}',
+    copyPrice: 'Copiar precios',
+    paste: 'Pegar',
+    expand: 'Expandir',
+    collapse: 'Contraer',
+    hint: 'Marque "Manual" e introduzca los créditos; las dimensiones no marcadas siguen la base global × descuento.',
     fieldSuffix: ': precio manual',
     resetBase: 'Restablecer a la base',
     globalApprox: 'Global ≈ {value}',
@@ -72,10 +75,8 @@ export default {
     saving: 'Guardando…',
     fillGlobal: "Aplicar los valores globales actuales",
     cancel: 'Cancelar',
-    resetConfirm: '¿Restablecer todas las dimensiones de {name} a la base global?',
-
+    resetConfirm: '¿Restablecertodas las dimensiones de {name} a la base global?',
     sectionText: "Dimensiones de tokens de texto",
-
     sectionMultimodal: 'Dimensiones de tokens multimodales (visión / audio / vídeo)'
   },
   field: {
@@ -89,7 +90,13 @@ export default {
 
   market: {    },
 
-  history: {    changesTitle: "Cambios de precios",    openChanges: "Cambios de precios",    current: "actual",
+  history: {
+    open: 'Abrir',
+    title: 'Historial - {name}',
+    empty: 'Sin historial',
+    changesTitle: "Cambios de precios",
+    openChanges: "Cambios de precios",
+    current: "actual",
     until: "hasta {time}",
     mode: "Modo de facturación",
     source: "Fuente",

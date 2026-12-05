@@ -252,6 +252,10 @@ export default {
   time: '時間',
   warning: '注意',
   yes: 'はい',
+  unlimited: '無制限',
+  users: 'ユーザー',
+  username: 'ユーザー名',
+  quota: 'クォータ',
   view: '表示',
   // These are user-facing names; the underlying L1 keys (chat/reasoning/...) are stable.
   l1TaskType: {
@@ -557,6 +561,10 @@ export default {
       reparseAllDone: '{total} 件中 {ok} 件を再解析しました。{left} 件は引き続き読み取れません。',
       reparseAllFailed: '一括再解析が完了しませんでした。しばらく待ってから再試行してください。',
       detailNone: '（なし）'
-  }
-  }
-  }
+
+  },
+
+  dialog: {
+    confirmTitle: '確認してください',
+  },
+}

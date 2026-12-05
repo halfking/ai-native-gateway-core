@@ -259,6 +259,10 @@ export default {
   time: 'Heure',
   warning: 'Avertissement',
   yes: 'Oui',
+  unlimited: 'Illimité',
+  users: 'Utilisateurs',
+  username: "Nom d'utilisateur",
+  quota: 'Quota',
   view: 'Voir',
   // These are user-facing names; the underlying L1 keys (chat/reasoning/...) are stable.
   l1TaskType: {
@@ -564,6 +568,16 @@ export default {
       reparseAllDone: '{ok} sur {total} relues ; {left} restent illisibles.',
       reparseAllFailed: 'La relecture en bloc ne s’est pas terminée. Patientez puis réessayez.',
       detailNone: '(aucune)'
-  }
-  }
-  }
+  },
+
+  unlimited: 'Illimité',
+  users: 'Utilisateurs',
+
+  dialog: {
+    confirmTitle: 'Please confirm',
+  },
+
+  dialog: {
+    confirmTitle: 'Veuillez confirmer',
+  },
+}

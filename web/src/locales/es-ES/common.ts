@@ -250,6 +250,10 @@ export default {
   time: 'Hora',
   warning: 'Advertencia',
   yes: 'Sí',
+  unlimited: 'Ilimitado',
+  users: 'Usuarios',
+  username: 'Nombre de usuario',
+  quota: 'Cuota',
   view: 'Ver',
   // These are user-facing names; the underlying L1 keys (chat/reasoning/...) are stable.
   l1TaskType: {
@@ -557,6 +561,10 @@ export default {
       reparseAllDone: 'Reinterpretadas {ok} de {total}; {left} siguen sin poder leerse.',
       reparseAllFailed: 'La reinterpretación en bloque no terminó. Espere un momento e inténtelo de nuevo.',
       detailNone: '(ninguna)'
-  }
-  }
-  }
+
+  },
+
+  dialog: {
+    confirmTitle: 'Por favor confirme',
+  },
+}

@@ -3,14 +3,20 @@
 // 技术术语保持不译：canonical_name、credits_per_1m_in/out/cache_in/cache_out、cents_per_credit、global_discount、CNY/USD。
 // 2026-11-19：新增 globalModelFilter（全局模型多选过滤器）。
 export default {
-  page: {    refresh: '刷新',
+  page: {
+    title: '标准模型定价 - {name}',
+    refresh: '刷新',
     refreshLoading: '加载中…'
   },
   desc: '<strong>每个标准模型一行</strong>。用户只需知道用这个模型需要花多少成本，无需关心供应商。全局基准 × 折扣系数应用于<strong>未手工定价</strong>的维度；已勾选「手工」的字段不受全局变更影响。多模态模型（vision / audio / video）的 token 单独按其专属费率计费。',
   globalModelFilter: {
-    label: '搜索标准模型',    placeholder: '选择模型（支持多选）…'
+    title: '全局模型过滤 - {name}',
+    label: '搜索标准模型',
+    placeholder: '选择模型（支持多选）…'
   },
-  settings: {    inputToken: '输入 Token',
+  settings: {
+    title: '定价设置 - {name}',
+    inputToken: '输入 Token',
     outputToken: '输出 Token',
     cacheReadToken: '缓存读 Token',
     cacheWriteToken: '缓存写 Token',
@@ -33,10 +39,14 @@ export default {
     platformLabel: '平台',
     selectedModels: '已选择的模型'
   },
-  table: {    colModality: '模态',
+  table: {
+    colModel: '模型',
+    colModality: '模态',
     colStatus: '状态',
     edit: '定价',
-    reset: '恢复',    statusDefault: '全局',
+    reset: '恢复',
+    empty: '暂无数据',
+    statusDefault: '全局',
     statusFullCustom: '全手工',
     statusPartialCustom: '{n}/7 手工',
     manualTagTitle: '手工定价',
@@ -51,10 +61,12 @@ export default {
     hasMultimodal: '含多模态定价'
   },
   editModal: {
- copyPrice: '复制价格',
- paste: '粘贴',
- expand: '展开',
- collapse: '收起',    hint: '勾选「手工」并填写积分；未勾选维度继续跟随全局基准 × 折扣。',
+    title: '编辑定价 - {name}',
+    copyPrice: '复制价格',
+    paste: '粘贴',
+    expand: '展开',
+    collapse: '收起',
+    hint: '勾选「手工」并填写积分；未勾选维度继续跟随全局基准 × 折扣。',
     fieldSuffix: '：手工定价',
     resetBase: '恢复基准',
     globalApprox: '全局 ≈ {value}',
@@ -87,7 +99,13 @@ export default {
 
   market: {    },
 
-  history: {    changesTitle: "订价变化",    openChanges: "订价变化",    current: "现行",
+  history: {
+    open: '打开',
+    title: '历史记录 - {name}',
+    empty: '暂无历史',
+    changesTitle: "订价变化",
+    openChanges: "订价变化",
+    current: "现行",
     until: "至 {time}",
     mode: "计费模式",
     source: "来源",
