@@ -253,10 +253,17 @@ func TestOutcomeReducerSuccessResetsFailures(t *testing.T) {
 		nodehealth.EffectRecoverCircuit,
 		nodehealth.EffectRestoreBinding,
 		nodehealth.EffectUpdateURSM,
-		nodehealth.EffectInvalidateCandidateCache,
 		nodehealth.EffectCancelProbeBackoff,
 	} {
 		assertEffect(t, decision, effect)
+	}
+	// ★ 2026-12-06（L381 轮 · S12 修法③）：★ 成功分支**不再**发候选缓存失效 ★
+	// ★ —— 失效改由执行器在 EffectRestoreBinding **真改了计划可见状态**时才做 ★
+	// ★ （★ domains/streaming/executors/executor_nodehealth.go:290 ★）★
+	// ★ ⇒ 常规成功不再逐请求翻 provider 侧候选代次 ★
+	// ★ ⇒ 并发中的候选查询不再因代次漂移而重试到 500 ★。
+	if hasEffect(decision, nodehealth.EffectInvalidateCandidateCache) {
+		t.Fatalf("success path must not invalidate candidate cache: %+v", decision.Effects)
 	}
 }
 

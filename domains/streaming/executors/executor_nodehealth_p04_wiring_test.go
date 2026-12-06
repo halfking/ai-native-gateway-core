@@ -25,7 +25,9 @@ type nodeHealthStateSpy struct {
 
 func (s *nodeHealthStateSpy) Enabled() bool { return true }
 
-func (s *nodeHealthStateSpy) RestoreOnSuccess(context.Context, int, string) error { return nil }
+func (s *nodeHealthStateSpy) RestoreOnSuccess(context.Context, int, string) (bool, error) {
+	return false, nil
+}
 
 func (s *nodeHealthStateSpy) WriteOnError(_ context.Context, _ int, _ string, failure credential.Failure) error {
 	s.bindingFailures = append(s.bindingFailures, failure)

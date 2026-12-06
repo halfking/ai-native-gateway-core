@@ -470,10 +470,31 @@ var errCandidateCacheInvalidated = errors.New("candidate cache invalidated durin
 type candidateGenerationInvalidatedError struct {
 	queried uint64
 	current uint64
+	// ★ 2026-12-06（L381 轮 · S12 修法③ · 顺带③）：★ firstQueried 是本轮
+	// ★ 重试链上**第一次**读到的代次、★ attempts 是**累计发生过失效的次数** ★
+	// ★ ⇒ ★ current-firstQueried 才是「**实际跨越了几代**」 ★
+	// ★ ⇒ ★ 而 queried 只是**最后一步**的漂移 ★（★ 此前只有这一个数、★
+	// ★ ⇒ ★ 文本永远只显示 1 步漂移、★ 掩盖了真实跨度 ★）。
+	firstQueried uint64
+	attempts     int
 }
 
 func (e *candidateGenerationInvalidatedError) Error() string {
+	if e.attempts > 1 && e.current > e.firstQueried {
+		return fmt.Sprintf("%v: queried generation %d, current generation %d (crossed %d generations across %d attempts)",
+			errCandidateCacheInvalidated, e.queried, e.current, e.current-e.firstQueried, e.attempts)
+	}
 	return fmt.Sprintf("%v: queried generation %d, current generation %d", errCandidateCacheInvalidated, e.queried, e.current)
+}
+
+// withSpan 返回一份带上「本轮重试链跨越了多少代」的错误副本。
+func (e *candidateGenerationInvalidatedError) withSpan(firstQueried uint64, attempts int) *candidateGenerationInvalidatedError {
+	return &candidateGenerationInvalidatedError{
+		queried:      e.queried,
+		current:      e.current,
+		firstQueried: firstQueried,
+		attempts:     attempts,
+	}
 }
 
 func (e *candidateGenerationInvalidatedError) Unwrap() error {
@@ -520,8 +541,24 @@ type Client struct {
 	// Shared across all candidate enrichments so health persists across requests.
 	keyRotator *credential.KeyRotator
 
-	mu             sync.RWMutex
-	candCache      map[string]cacheEntry[*resolveResponse]
+	mu        sync.RWMutex
+	candCache map[string]cacheEntry[*resolveResponse]
+	// ★ 2026-12-06（L381 轮 · S12 修法③ · 顺带②）：★ candReserve 是**兜底保留区**
+	// ★ —— 候选缓存被失效时**不是直接丢弃**，★ 而是**移到这里** ★。
+	//
+	// ★ 为什么：★ 末次兜底 serveStaleOnGenerationExhausted 读的是 candCache ★
+	// ★ 而失效动作**恰好把那条条目删掉了** ★ ⇒ ★ 兜底被自己的成因击穿 ★
+	// ★ ⇒ 三次代次漂移用尽后仍然 500 ★。
+	//
+	// ★ 口径（★ 三条硬约束 ★）：
+	// ★ ① **不进命中路径** —— ★ 只有末次兜底会读它 ★；★ 常规命中路径
+	// ★    （getCandidates 的 cache-hit 分支、★ fetchCandidateGeneration 的
+	// ★    db_empty 回退）★ **只读 candCache** ★ ⇒ ★ 保留区里的条目**不会**
+	// ★    被当成新鲜缓存直接返回 ★。
+	// ★ ② **遵守 staleCandidateCacheUsable** —— ★ 保留区条目同样受
+	// ★    TTL + candidateCacheStaleGrace 窗口约束 ★ ⇒ ★ 过期即不可 serve ★。
+	// ★ ③ **有界** —— ★ 失效时顺带清掉已过窗口的保留条目 ★。
+	candReserve    map[string]cacheEntry[*resolveResponse]
 	candGeneration uint64
 	polCache       cacheEntry[*Policy]
 	keyCache       map[int]cacheEntry[string]
@@ -573,6 +610,7 @@ func (c *Client) fallbackSnapshot() CandidateFallbackSource {
 func NewClient() *Client {
 	c := &Client{
 		candCache:     make(map[string]cacheEntry[*resolveResponse]),
+		candReserve:   make(map[string]cacheEntry[*resolveResponse]),
 		keyCache:      make(map[int]cacheEntry[string]),
 		keyGeneration: make(map[int]uint64),
 	}
@@ -620,6 +658,9 @@ func (c *Client) invalidateAllCandidateCacheLocal() {
 	c.mu.Lock()
 	c.candGeneration++
 	c.candCache = make(map[string]cacheEntry[*resolveResponse])
+	// ★ 整库失效时保留区**一起清空** ★ —— 保留区的存在理由只是「让末次兜底
+	// ★ 有一条可 serve 的条目」★，★ 而整库失效意味着**全部**条目都不可信 ★。
+	c.candReserve = make(map[string]cacheEntry[*resolveResponse])
 	c.mu.Unlock()
 }
 
@@ -688,6 +729,11 @@ func (c *Client) invalidateCandidateCacheLocal(credentialID int) int {
 		}
 		for _, p := range entry.value.PlanOrder {
 			if p.CredentialID == credentialID {
+				// ★ 2026-12-06（L381 轮 · S12 修法③ · 顺带②）：★ 条目**移进
+				// ★ 兜底保留区**而不是直接丢弃 ★ ⇒ ★ 末次兜底仍有一条可 serve
+				// ★ 的条目 ★（★ 失效前它就躺在 candCache 里、★ 失效动作本身
+				// ★ 把它删了 ⇒ ★ 兜底被自己的成因击穿 ★）。
+				c.reserveCandidateEntryLocked(key, entry)
 				delete(c.candCache, key)
 				deleted++
 				break
@@ -705,6 +751,28 @@ func (c *Client) invalidateCandidateCacheLocal(credentialID int) int {
 		)
 	}
 	return deleted
+}
+
+// reserveCandidateEntryLocked 把一条被失效的缓存条目**移进**兜底保留区。
+// 调用方必须持有 c.mu。
+//
+// ★ 口径（★ 与 client.go 里 candReserve 字段的注释同源 ★）：
+// ★ ① 保留区**只**被末次兜底读 ⇒ **不进命中路径** ★；
+// ★ ② 保留区条目**同样受** staleCandidateCacheUsable 的 TTL+grace 窗口约束 ★；
+// ★ ③ 保留区**有界** ⇒ 每次写入时顺带清掉已过窗口的条目 ★。
+func (c *Client) reserveCandidateEntryLocked(key string, entry cacheEntry[*resolveResponse]) {
+	if c.candReserve == nil {
+		c.candReserve = make(map[string]cacheEntry[*resolveResponse])
+	}
+	if _, exists := c.candReserve[key]; !exists {
+		c.candReserve[key] = entry
+	}
+	now := time.Now()
+	for k, e := range c.candReserve {
+		if !staleCandidateCacheUsable(e, now) {
+			delete(c.candReserve, k)
+		}
+	}
 }
 
 // ResetKeyRotatorForCredential clears the shared in-memory multi-key rotation
@@ -836,6 +904,11 @@ func (c *Client) getCandidates(ctx context.Context, model, profile, tenantID, mo
 	}
 
 	var invalidatedErr error
+	// ★ 2026-12-06（L381 轮 · S12 修法③ · 顺带③）：★ 记下本轮重试链**第一次**
+	// ★ 读到的代次与**累计失效次数** ★ ⇒ ★ 末次报出的错误能说清
+	// ★ 「**实际跨越了几代**」 ★（★ 而不只是最后一步的 1 代漂移 ★）。
+	var firstQueriedGeneration uint64
+	invalidations := 0
 	for attempt := 0; attempt < candidateGenerationTries; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return nil, DefaultPolicy(), err
@@ -844,6 +917,9 @@ func (c *Client) getCandidates(ctx context.Context, model, profile, tenantID, mo
 		cacheState := "miss"
 		c.mu.RLock()
 		queryGeneration := c.candGeneration
+		if attempt == 0 {
+			firstQueriedGeneration = queryGeneration
+		}
 		entry, cacheOK := c.candCache[key]
 		if cacheOK && time.Now().Before(entry.expires) {
 			cacheState = "hit"
@@ -852,6 +928,7 @@ func (c *Client) getCandidates(ctx context.Context, model, profile, tenantID, mo
 			cands := c.enrichWithAPIKeys(ctx, entry.value)
 			if !c.candidateGenerationIsCurrent(queryGeneration) {
 				invalidatedErr = c.candidateGenerationInvalidatedError(queryGeneration)
+				invalidations++
 				continue
 			}
 			if len(cands) == 0 {
@@ -927,6 +1004,7 @@ func (c *Client) getCandidates(ctx context.Context, model, profile, tenantID, mo
 		})
 		if errors.Is(err, errCandidateCacheInvalidated) {
 			invalidatedErr = err
+			invalidations++
 			// 2026-09-07 (mock system test §5.1): the fetch itself succeeded —
 			// the response was read from the DB moments ago and is fresher
 			// than any cached entry — so serve it directly (uncached) instead
@@ -997,6 +1075,7 @@ func (c *Client) getCandidates(ctx context.Context, model, profile, tenantID, mo
 			cands := c.enrichWithAPIKeys(ctx, staleEntry.value)
 			if !c.candidateGenerationIsCurrent(queryGeneration) {
 				invalidatedErr = c.candidateGenerationInvalidatedError(queryGeneration)
+				invalidations++
 				continue
 			}
 			if ctx.Err() != nil || len(cands) == 0 {
@@ -1017,6 +1096,7 @@ func (c *Client) getCandidates(ctx context.Context, model, profile, tenantID, mo
 		cands := c.enrichWithAPIKeys(ctx, resp)
 		if !c.candidateGenerationIsCurrent(queryGeneration) {
 			invalidatedErr = c.candidateGenerationInvalidatedError(queryGeneration)
+			invalidations++
 			continue
 		}
 		if len(cands) == 0 && candidateCount(resp) > 0 {
@@ -1034,6 +1114,12 @@ func (c *Client) getCandidates(ctx context.Context, model, profile, tenantID, mo
 		return cands, policy, nil
 	}
 
+	// ★ 2026-12-06（L381 轮 · S12 修法③ · 顺带③）：★ 把「**实际跨越了几代**」
+	// ★ 补进错误 ★ ⇒ ★ 兜底日志与最终错误说的是同一件事 ★
+	// ★ （★ 此前文本里只有**最后一步**的 1 代漂移、★ 真实跨度被掩盖 ★）。
+	if span, ok := invalidatedErr.(*candidateGenerationInvalidatedError); ok {
+		invalidatedErr = span.withSpan(firstQueriedGeneration, invalidations)
+	}
 	// 2026-09-07 (mock system test §5.1): retries exhausted on repeated
 	// invalidations without a usable fetch. Serve a stale-but-usable entry
 	// that survived the invalidations rather than failing the request with
@@ -1055,6 +1141,14 @@ func (c *Client) serveStaleOnGenerationExhausted(ctx context.Context, key string
 	}
 	c.mu.RLock()
 	staleEntry, ok := c.candCache[key]
+	if !ok {
+		// ★ 2026-12-06（L381 轮 · S12 修法③ · 顺带②）：★ 兜底保留区 ★
+		// ★ —— 失效动作把条目从 candCache 移走时、★ 它**没有**消失、★ 而是
+		// ★ 躺在保留区里 ★ ⇒ ★ 末次兜底**仍能 serve** ★。
+		// ★ ★ 保留区**只**在这里被读 ⇒ ★ **不进命中路径** ★；
+		// ★ ★ 下面同样过 staleCandidateCacheUsable ⇒ ★ **遵守 TTL+grace** ★。
+		staleEntry, ok = c.candReserve[key]
+	}
 	c.mu.RUnlock()
 	if !ok || !staleCandidateCacheUsable(staleEntry, time.Now()) {
 		return nil, nil, false
@@ -1114,6 +1208,10 @@ func (c *Client) fetchCandidateGeneration(key string, queryGeneration uint64, fe
 		if !candidateResponseNonEmpty(resp) {
 			cacheTTL = candidateEmptyCacheTTL
 		}
+		// ★ 2026-12-06（L381 轮 · S12 修法③ · 顺带②）：★ 新条目落库时**顺手
+		// ★ 丢掉同一 key 的兜底保留条目** ★ ⇒ ★ 新鲜数据一到、★ 那条陈旧
+		// ★ 保留条目就没有存在意义了 ★（★ 也顺带保证保留区不会无限增长 ★）。
+		delete(c.candReserve, key)
 		c.candCache[key] = cacheEntry[*resolveResponse]{
 			value:   resp,
 			expires: now.Add(cacheTTL),

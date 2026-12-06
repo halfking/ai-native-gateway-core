@@ -556,11 +556,21 @@ func (r *OutcomeReducer) effectsFor(observation Observation, decision Decision, 
 		if observation.Phase == PhaseDirectProbe || decision.Status != requestjourney.NodeHealthHealthy {
 			return effects
 		}
+		// ★ 2026-12-06（L381 轮 · S12 修法③ · owner 授权）：★ 成功分支**不再**
+		// ★ 发 EffectInvalidateCandidateCache ★。
+		//
+		// ★ 此前此处**无条件**发失效 ★ ⇒ 每一个成功请求都把 provider 侧候选
+		// ★ 代次 +1 ★ ⇒ 并发中的候选查询反复看到代次漂移 ⇒ 三次重试用尽 ⇒
+		// ★ 500（★ L367 轮坐实的根因链 ★）。
+		//
+		// ★ 失效的责任**搬回执行器**：★ EffectRestoreBinding 那一支在还原动作
+		// ★ **真改了计划可见状态**时才失效候选缓存 ★
+		// ★（★ domains/streaming/executors/executor_nodehealth.go:290 ★）。
+		// ★ 失败分支的失效**原样保留** ★ —— 那几支降级确实改了绑定/凭据状态。
 		return append(effects,
 			Effect{Kind: EffectRecoverCircuit},
 			Effect{Kind: EffectRestoreBinding},
 			Effect{Kind: EffectUpdateURSM},
-			Effect{Kind: EffectInvalidateCandidateCache},
 			Effect{Kind: EffectCancelProbeBackoff},
 		)
 	}

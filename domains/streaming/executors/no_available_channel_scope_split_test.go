@@ -67,7 +67,9 @@ type scopeSplitStateFake struct {
 
 func (f *scopeSplitStateFake) Enabled() bool { return true }
 
-func (f *scopeSplitStateFake) RestoreOnSuccess(context.Context, int, string) error { return nil }
+func (f *scopeSplitStateFake) RestoreOnSuccess(context.Context, int, string) (bool, error) {
+	return false, nil
+}
 
 func (f *scopeSplitStateFake) WriteOnError(_ context.Context, _ int, _ string, failure credential.Failure) error {
 	f.bindingKinds = append(f.bindingKinds, failure.Kind)

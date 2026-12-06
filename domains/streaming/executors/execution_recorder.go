@@ -39,7 +39,11 @@ func (h *ExecutionRecorderImpl) RecordOutcome(ctx context.Context, outcome Execu
 	defer cancel()
 
 	if outcome.Success {
-		if err := h.StateWriter.RestoreOnSuccess(writeCtx, outcome.CredentialID, outcome.CanonicalModel); err != nil {
+		// ★ 2026-12-06（L381 轮 · S12 修法③）：★ RestoreOnSuccess 现在额外回报
+		// ★ 「真改了计划可见状态」★ —— ★ 本记录器**不**据此失效候选缓存 ★
+		// ★（★ 它是成功路径上的**遗留**写入器、★ 原本就不失效 ★）★
+		// ★ ⇒ 这里只取 err、★ 忽略 changed ★。
+		if _, err := h.StateWriter.RestoreOnSuccess(writeCtx, outcome.CredentialID, outcome.CanonicalModel); err != nil {
 			slog.Warn("execution_recorder: RestoreOnSuccess failed",
 				"error", err,
 				"credential_id", outcome.CredentialID,
