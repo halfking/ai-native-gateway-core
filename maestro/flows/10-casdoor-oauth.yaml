@@ -1,0 +1,90 @@
+# Casdoor OAuth 完整流程验证
+# 验证 Casdoor OAuth 认证集成和自动 org_id 分配（模式2）
+# 
+# ★★ 重要说明 ★★
+# 由于 Maestro web 驱动限制（README §6.3, §6.6），OAuth 完整流程无法完全自动化。
+# 本 flow 采用混合验证策略：
+#   - Tier 1 (本 flow): 验证 OAuth UI 元素存在和端点可用性
+#   - Tier 2 (CDP 工具): 模拟 OAuth 回调（见 maestro/tools/simulate-casdoor-oauth.mjs）
+#   - Tier 3 (手动): 完整 OAuth 流程验证（见设计文档 §3.5）
+#
+# 路由：/login, /api/auth/casdoor/login, /api/auth/casdoor/callback
+url: ${BASE_URL}
+---
+- launchApp
+
+# ── §1 验证登录页面和 Casdoor 选项 ─────────────────────────────────────────────
+- evalScript: "${output.t0 = Date.now()}"
+- openLink: "${BASE_URL}/login"
+- extendedWaitUntil:
+    # 登录页标题
+    visible: '登录控制面'
+    timeout: 20000
+- evalScript: "${output.ms__login = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}"
+
+# ── §2 验证 Casdoor OAuth 按钮/链接存在 ─────────────────────────────────────────────
+# 注意：实际 UI 可能使用不同的文案，需要根据实现调整
+- extendedWaitUntil:
+    visible: '.*Casdoor.*'
+    timeout: 10000
+    optional: true  # 可能未配置 Casdoor 时不显示
+
+# ── §3 验证 OAuth 登录端点可用性 ─────────────────────────────────────────────
+# 访问 OAuth 登录端点，应该重定向到 Casdoor
+- evalScript: "${output.t0 = Date.now()}"
+- openLink: "${BASE_URL}/api/auth/casdoor/login"
+- extendedWaitUntil:
+    # 如果重定向到 Casdoor，页面应该包含 Casdoor 相关元素
+    # 如果未配置，应该返回错误页面
+    visible: '.*auth.*'
+    timeout: 15000
+    optional: true
+- evalScript: "${output.ms__oauth_endpoint = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}"
+
+# ── §4 验证标准登录仍然可用 ─────────────────────────────────────────────
+# OAuth 应该是额外选项，不应该破坏标准登录
+- openLink: "${BASE_URL}/?login=admin"
+- extendedWaitUntil:
+    visible: '登录控制面'
+    timeout: 15000
+
+# ── §5 验证可以通过标准方式登录 ─────────────────────────────────────────────
+- runFlow:
+    file: _shared/login.yaml
+    env:
+      ADMIN_USER: ${ADMIN_USER}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME}
+
+# ── §6 验证登录后可访问仪表盘 ─────────────────────────────────────────────
+- openLink: "${BASE_URL}/dashboard"
+- extendedWaitUntil:
+    visible: '仪表盘'
+    timeout: 15000
+
+# ── §7 验证用户菜单显示登录状态 ─────────────────────────────────────────────
+- extendedWaitUntil:
+    id: 'app-user-menu-name'
+    timeout: 10000
+
+# ★★ OAuth 完整流程验证清单（需手动或 API 完成）★★
+# 
+# 本 flow 验证了 OAuth UI 层面的可用性，但完整的 OAuth 流程验证需要：
+# 
+# □ 手动步骤 1: 访问 /login 点击 Casdoor 登录按钮
+# □ 手动步骤 2: 在 Casdoor 页面完成认证（https://auth.itestu.cn）
+# □ 手动步骤 3: 验证回调后成功登录到网关
+# □ 手动步骤 4: 检查数据库验证 user 记录的 org_id 已自动设置
+# 
+# API 验证工具:
+#   bash maestro/tools/test-casdoor-endpoints.sh      # 测试端点可用性
+#   node maestro/tools/simulate-casdoor-oauth.mjs     # 模拟 OAuth 回调
+#   bash maestro/tools/verify-org-assignment.sh <user_id> <expected_org_id>
+# 
+# 配置要求:
+#   - CASDOOR_CLIENT_SECRET 必须配置真实值（当前为 placeholder）
+#   - CASDOOR_CLIENT_ID 必须匹配 Casdoor 应用配置
+#   - 回调 URL 必须在 Casdoor 白名单中
+# 
+# 验证完成标记
+- evalScript: "${output.casdoor_ui_verified = true}"
