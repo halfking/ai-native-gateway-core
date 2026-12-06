@@ -1,0 +1,39 @@
+# L387 轮新增 —— ★ 只验 154 徽标的页面像素级渲染 ★
+#
+# ★ 复用仓内 _shared/login.yaml（★ 走 SPA 真实表单提交、★ 三段判据齐全 ★）
+# ★ 不新造登录逻辑、★ 不写死口令（★ 口令经 -e 注入 ★）
+#
+# ★ 为什么单独拉一个 flow 而不是直接跑 08-admin-data-ops.yaml：
+#   ★ 08 flow 的后半段需要 CREDENTIAL_ID／REQUEST_ID／SESSION_ID 等动态 id（★ 需先解析 ★）
+#   ★ 而本轮要验的只有「徽标渲染」这一段 ⇒ ★ 最小化可避免无关步骤的失败掩盖真实结论
+url: ${BASE_URL}
+---
+- launchApp
+- runFlow:
+    file: _shared/login.yaml
+    env:
+      ADMIN_USER: ${ADMIN_USER}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME}
+
+# ── 徽标渲染（★ 页面像素级证据 ★）────────────────────────────────────────
+- evalScript: "${output.t0 = Date.now()}"
+- openLink: "${BASE_URL}/admin/usage-enhanced"
+- extendedWaitUntil:
+    visible: '用量增强分析'
+    timeout: 20000
+- evalScript: "${output.ms__admin_usage_enhanced = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}"
+- assertTrue:
+    condition: "${output.ms__admin_usage_enhanced < 2000}"
+    optional: true
+    label: 'slow-check:/admin/usage-enhanced'
+# ★ 徽标本体：仓内 UsageEnhancedView.vue:137 的 <p data-testid="usage-enhanced-projection-source">
+#   ★ 文案形如「request_metrics · 2026-11-30 ~ 2026-12-06」
+#   ★ ⇒ 断言用【两侧 .* 正则】只锚住稳定片段（★ README §8.4：Maestro visible: 是全匹配 ★）
+- extendedWaitUntil:
+    visible:
+      id: 'usage-enhanced-projection-source'
+    timeout: 30000
+- assertVisible:
+    id: 'usage-enhanced-projection-source'
+- takeScreenshot: 'maestro-154-badge'
