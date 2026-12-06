@@ -7456,7 +7456,7 @@ func (h *ChatHandler) emitTelemetry(evt audit.Event, result *executors.ExecuteRe
 		reqLog.GwSessionID != nil && *reqLog.GwSessionID != "" &&
 		reqLog.PromptTokens != nil && reqLog.CompletionTokens != nil {
 		h.loopGuard.Observe(*reqLog.GwSessionID, *reqLog.PromptTokens, *reqLog.CompletionTokens,
-			estimatePromptTokens(requestBody), streamTextContentForIntegrity(capture), time.Now())
+			estimatePromptTokens(requestBody), streamAnswerTextForLoopGuard(capture), time.Now())
 	}
 
 	var platformOriginStage string
@@ -7941,6 +7941,29 @@ func streamRespModelForIntegrity(capture *audit.StreamCapture, responseBody []by
 		return ""
 	}
 	return strings.TrimSpace(v.Model)
+}
+
+// streamAnswerTextForLoopGuard returns the assistant's **final answer text
+// only** (content + tool text, no reasoning) for the session loop guard's
+// reply-fingerprint lane.
+//
+// 2026-12-06（211「用户报限速」事故轮）：the guard used to receive
+// streamTextContentForIntegrity(capture), which is the audit capture — and
+// that capture deliberately interleaves a "<reasoning>…</reasoning>" block
+// (domains/hooks/audit/audit.go appendText calls). Reasoning differs on
+// every turn even when the answer is byte-identical ⇒ the fingerprint never
+// matched ⇒ the fast lane (the only lane with any discriminating power on
+// this workload) was effectively dead, while 211 kept producing sessions
+// where the model really did repeat itself (completion_tokens pinned at
+// 67 / 84 / 142 across turns).
+//
+// The integrity detector keeps using streamTextContentForIntegrity — its
+// rules are defined over the full text including reasoning.
+func streamAnswerTextForLoopGuard(capture *audit.StreamCapture) string {
+	if capture == nil {
+		return ""
+	}
+	return capture.AnswerContentSnapshot()
 }
 
 // streamTextContentForIntegrity extracts the rolling text content

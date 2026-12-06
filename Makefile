@@ -570,6 +570,15 @@ guards-gate-scripts: ## 门脚本接线门（快门 + 登记册门，防新增�
 	@bash tests/scan_secrets_enumeration_contract_test.sh
 	@bash tests/scan_secrets_whitelist_regex_portability_test.sh
 	@bash tests/scan_secrets_regex_determinism_test.sh
+	# ★ 2026-12-07 L409 审计轮补接线（取号四查的段头探测命令可检出性门）：
+	#   · tests/round_label_probe_detectability_test.sh —— 守「★ 人手敲的段头探测命令
+	#     在本平台上必须有检出能力 ★」。★ 起因（★ 实测、非推断 ★）：★ BSD grep 的方括号
+	#     表达式内不做反斜杠转义解释 ⇒ 形如 [★\s] 的写法【★ 不含空格 ★】⇒ ⇒ 段头行里
+	#     `**` 与轮号之间的空格永远匹配不上 ⇒ ⇒ 对任何轮号都返回 0 ⇒ ⇒ 「四查全 0」
+	#     变成恒真的假阴性。★ 实测：★ BSD 版式对主档 22 个段头、★ 归档档 297 个段头
+	#     【★ 全部匹配 0 ★】⇒ ⇒ 本门守的是「★ 规范处登记的写法 ★」本身 ⇒ 规范回退即红。
+	#   ★ 该门自身：★ 纯 bash＋grep、★ 零外部依赖、★ 不写仓内文件（★ 只用 mktemp 临时目录 ★）。
+	@bash tests/round_label_probe_detectability_test.sh
 	@bash tests/scan_secrets_placeholder_privilege_test.sh
 	@bash tests/git_enumeration_quote_path_contract_test.sh
 	@bash tests/mcp_metrics_scrape_wiring_test.sh

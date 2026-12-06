@@ -354,6 +354,117 @@ func TestLoopGuardRejectionTypeIsNotRateLimit(t *testing.T) {
 	}
 }
 
+// TestLoopGuardFastLaneIgnoresReasoningDifferences 钉契约 H（缺陷 A 的钉测，
+// 端到端口径）：
+//
+// 211 事故链的最后一环：守卫的快道用「回复指纹」判真复读，而此前喂进去的
+// 是审计 capture 的 textContent —— **含 reasoning 段**。带 reasoning 的模型
+// 每轮 reasoning 都不同 ⇒ 指纹永不相同 ⇒ **快道永久失效**，真复读反而
+// 抓不住（211 实测确有会话 completion_tokens 连续多轮恒为 67/84/142）。
+//
+// 本测试钉的是：快道的判据只认**最终答案正文**。
+//
+//	· 正文相同、reasoning 不同 ⇒ 快道必须能累积 streak（真复读被抓到）。
+//	· 正文不同 ⇒ streak 必须重置（不是复读）。
+//
+// 守卫侧拿到的文本由调用方（handler.go 的 streamAnswerTextForLoopGuard）
+// 从 capture 的 answerContent 取；本测试直接用该口径的字符串驱动 Observe。
+func TestLoopGuardFastLaneIgnoresReasoningDifferences(t *testing.T) {
+	withLoopGuardSettings(t, map[string]int{
+		loopGuardFlatDeltaKey:     512,
+		loopGuardEntryProgressKey: 512,
+		loopGuardTripTurnsKey:     200,
+	})
+	g := newTestLoopGuard()
+	base := time.Date(2026, 12, 6, 5, 0, 0, 0, time.UTC)
+
+	// ── 形态 1：正文相同、reasoning 每轮不同 ⇒ 应判真复读（快道累积） ──
+	sess := "gw_reasoning_differs"
+	prompt := 200000
+	reasonings := []string{
+		"先看配置文件里的默认值。",
+		"换个思路，先看日志里的实际请求。",
+		"也许该看数据库里的统计。",
+		"再看一眼上游返回的 header。",
+		"最后检查一下缓存命中情况。",
+	}
+	for i, r := range reasonings {
+		g.Check(sess, prompt)
+		prompt += 300 + 161
+		// 守卫只收到正文（reasoning 已被调用方剥掉）。
+		g.Observe(sess, prompt, 300, prompt, "已处理完毕。", base.Add(time.Duration(i+1)*20*time.Second))
+		_ = r
+	}
+	// ★ 时序要点：第 5 轮 Observe 武装 dueAt = ts + 30s（首档退避窗）。
+	//   读取 streak 必须在该窗口**之内**（否则 Check 走探针放行分支，不返回
+	//   streak）。这里取 base+100s+1s（= 最后一轮 Observe 之后 1 秒）。
+	g.at(base.Add(101 * time.Second))
+	lr := g.Check(sess, prompt)
+	if lr.Verdict == LoopAllow {
+		t.Fatalf("快道应已武装退避窗，verdict=%v", lr.Verdict)
+	}
+	if lr.RepeatStreak < 5 {
+		t.Fatalf("ReplyStreak=%d，期望 >=5（正文逐字相同 ⇒ 快道必须识别为复读）", lr.RepeatStreak)
+	}
+
+	// ── 形态 2：正文不同 ⇒ streak 必须重置（不是复读） ──
+	sess2 := "gw_answer_varies"
+	prompt2 := 200000
+	for i := 0; i < 5; i++ {
+		g.Check(sess2, prompt2)
+		prompt2 += 300 + 161
+		g.Observe(sess2, prompt2, 300, prompt2, replyTextForTurn(i), base.Add(time.Duration(i+1)*20*time.Second))
+	}
+	// 正文每轮不同 ⇒ 快道不得武装退避窗 ⇒ 必须放行。
+	// （未 tripped 时 Check 不返回 streak ⇒ 这里断言 verdict 而不是 streak。）
+	lr2 := g.Check(sess2, prompt2)
+	if lr2.Verdict != LoopAllow {
+		t.Fatalf("正文每轮不同却被拒（verdict=%v，streak=%d）⇒ 指纹快道误判复读",
+			lr2.Verdict, lr2.RepeatStreak)
+	}
+	// 直接读状态断言 streak 只停在 1（证明指纹确实每轮变了）。
+	g.mu.Lock()
+	st := g.state[sess2]
+	finalStreak := st.replyStreak
+	g.mu.Unlock()
+	if finalStreak != 1 {
+		t.Fatalf("replyStreak=%d，期望 1（正文每轮不同 ⇒ 指纹每轮应变）", finalStreak)
+	}
+}
+
+// TestLoopGuardObserveUsesAnswerTextNotAuditText 钉契约 I（接线口径）：
+//
+// 契约 H 用「守卫只收到正文」这个前提驱动 Observe；本测试钉住**前提由
+// 谁保证** —— handler.go 的 Observe 调用必须用 streamAnswerTextForLoopGuard
+// （正文），**不得**用 streamTextContentForIntegrity（含 reasoning 的审计文本）。
+//
+// 后者会让契约 H 的前提失效 ⇒ 快道再次永久失效（211 事故原形态）。
+func TestLoopGuardObserveUsesAnswerTextNotAuditText(t *testing.T) {
+	src, err := os.ReadFile("handler.go")
+	if err != nil {
+		t.Fatalf("read handler.go: %v", err)
+	}
+	body := string(src)
+
+	// 定位 loop guard 的 Observe 调用（它把回复文本传给守卫）。
+	idx := strings.Index(body, "h.loopGuard.Observe(")
+	if idx < 0 {
+		t.Fatalf("handler.go: 找不到 loop guard 的 Observe 调用")
+	}
+	end := idx + 400
+	if end > len(body) {
+		end = len(body)
+	}
+	window := body[idx:end]
+
+	if !strings.Contains(window, "streamAnswerTextForLoopGuard(capture)") {
+		t.Fatalf("loop guard 的 Observe 未使用正文口径（streamAnswerTextForLoopGuard）：\n%s", window)
+	}
+	if strings.Contains(window, "streamTextContentForIntegrity(capture)") {
+		t.Fatalf("loop guard 的 Observe 仍在用含 reasoning 的审计文本 ⇒ 快道指纹每轮不同 ⇒ 永久失效")
+	}
+}
+
 // replyTextForTurn 给每一轮一个**不同**的回复文本（模拟真实推进）。
 func replyTextForTurn(i int) string {
 	return "turn " + string(rune('a'+i%26)) + " result payload"
