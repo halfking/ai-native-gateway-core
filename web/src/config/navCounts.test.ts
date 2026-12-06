@@ -215,12 +215,15 @@ describe('A 真源：appNav.ts 的菜单规模', () => {
     expect(NAV_PRIMARY_ITEMS.length).toBe(EXPECTED_PRIMARY)
   })
 
-  it('无跨组重复 path；升级灰度仅挂在系统设置(data-ops)', () => {
+  it('无跨组重复 path；升级灰度已从系统设置移除（并入发版中心）', () => {
     const dup = sourcePaths.filter((p, i) => sourcePaths.indexOf(p) !== i)
     expect(dup).toEqual([])
     expect(EXPECTED_ITEMS).toBe(EXPECTED_PATHS)
     const homes = sourceItems.filter((i) => i.path === '/maintain/ops/autoupdate').map((i) => i.group)
-    expect(homes).toEqual(['data-ops'])
+    expect(homes).toEqual([])
+    expect(sourceItems.some((i) => i.path === '/admin/self-update')).toBe(false)
+    expect(sourceItems.some((i) => i.path === '/customer/update-activate')).toBe(true)
+    expect(sourceItems.some((i) => i.path === '/maintain/ops/releases')).toBe(true)
   })
 })
 

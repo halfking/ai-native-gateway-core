@@ -41,9 +41,12 @@ describe('appNav.next (IA preview source)', () => {
     const system = NAV_GROUPS_NEXT.find((g) => g.id === 'system')!
     const ops = NAV_GROUPS_NEXT.find((g) => g.id === 'opsplatform')!
     const help = NAV_GROUPS_NEXT.find((g) => g.id === 'help')!
-    expect(system.items.some((i) => i.path === '/maintain/ops/autoupdate')).toBe(true)
+    // 2026-12-07：升级灰度并入发版中心，系统设置不再挂独立项
+    expect(system.items.some((i) => i.path === '/maintain/ops/autoupdate')).toBe(false)
     expect(ops.items.some((i) => i.path === '/maintain/ops/autoupdate')).toBe(false)
-    expect(help.items.some((i) => i.path === '/maintain/ops/autoupdate')).toBe(false)
+    expect(ops.items.some((i) => i.path === '/maintain/ops/releases')).toBe(true)
+    expect(system.items.some((i) => i.path === '/admin/self-update')).toBe(false)
+    expect(system.items.some((i) => i.path === '/customer/update-activate')).toBe(true)
     expect(ops.items.some((i) => i.path === '/maintain/ops/releases')).toBe(true)
     expect(ops.items.some((i) => i.path === '/maintain/ops/settings')).toBe(true)
   })

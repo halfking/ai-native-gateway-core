@@ -125,7 +125,7 @@ export default {
     opsCenter: "運用センター",
     opsVibeCoding: "VibeCoding",
     opsProductEntry: "Product Entry",
-    updateActivate: '更新とアクティベーション',
+    updateActivate: '更新・有効化・自己更新',
     selfUpdate: 'セルフアップデート',
     // 2026-09-04: 未激活时替换「自动更新」等入口的激活 CTA 文案 (parity backfill)
     activateAction: 'アクティベート',

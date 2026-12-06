@@ -127,7 +127,7 @@ export default {
     opsCenter: "Zentrumsbetrieb",
     opsVibeCoding: "VibeCoding",
     opsProductEntry: "Product Entry",
-    updateActivate: 'Aktualisieren und Aktivieren',
+    updateActivate: 'Aktualisieren, Aktivieren & Selbstupdate',
     selfUpdate: 'Selbstaktualisierung',
     // 2026-09-04: 未激活时替换「自动更新」等入口的激活 CTA 文案 (parity backfill)
 

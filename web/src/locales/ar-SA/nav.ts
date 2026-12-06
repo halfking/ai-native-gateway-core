@@ -125,7 +125,7 @@ export default {
     opsCenter: "العمليات المركزية",
     opsVibeCoding: "VibeCoding",
     opsProductEntry: "Product Entry",
-    updateActivate: 'التحديث والتفعيل',
+    updateActivate: 'التحديث والتفعيل والتحديث الذاتي',
     selfUpdate: 'التحديث الذاتي',
     // 2026-09-04: 未激活时替换「自动更新」等入口的激活 CTA 文案 (parity backfill)
     activateAction: 'تفعيل',

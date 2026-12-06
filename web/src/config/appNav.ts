@@ -345,10 +345,7 @@ export const NAV_GROUPS: NavGroup[] = [
       // 后端是 /api/admin/releases 族（super admin 档）⇒ 菜单项同档 super。
       // 与「更新与激活」（/customer/update-activate）是两件事：后者是 license 激活，
       // 前者是本节点自身的二进制升级（会替换二进制并重启服务）。
-      { path: '/admin/self-update', labelKey: 'nav.item.selfUpdate', icon: '⬆️', super: true, hideForTenant: true, management: true },
-      // 2026-12-07：升级灰度（原 maintain 运维中心「自动更新」）——菜单归属网关系统设置；
-      // UI 暂仍代理 /maintain/ops/autoupdate。opsPlatform 仅作「maintain 可达」软门，不进 opsplatform 组。
-      { path: '/maintain/ops/autoupdate', labelKey: 'nav.item.opsAutoUpdate', icon: '🛰️', super: true, hideForTenant: true, opsPlatform: true, external: true, activateWhenNotActivated: true, management: true },
+      // 2026-12-07：升级灰度并入「发版中心」区块；系统设置不再挂独立菜单。
       { path: '/admin/proxy', labelKey: 'nav.item.proxy', icon: '🌐', super: true, hideForTenant: true, management: true },
       { path: '/admin/data-lifecycle', labelKey: 'nav.item.dataLifecycle', icon: '💾', platformOps: true, hideForTenant: true, management: true },
       { path: '/format-anomalies', labelKey: 'nav.item.formatAnomalies', icon: '⚠️', super: true, hideForTenant: true, userFacing: true },
@@ -389,6 +386,7 @@ export const NAV_GROUPS: NavGroup[] = [
       // ★ 2026-11-27 非管理员菜单重构轮：加 management —— license 激活是
       //   节点管理职责（未激活时的「前往激活」重定向走 ACTIVATE_REDIRECT_PATH，
       //   不依赖菜单可见性）⇒ owner 口径「系统设置五项」不含它。
+      // 2026-12-07：合并原「更新与激活」+「自更新」；本地安装面板仍要求 super（页内门控）。
       { path: '/customer/update-activate', labelKey: 'nav.item.updateActivate', icon: '🔄', management: true },
       { path: '/customer/offline-activation', labelKey: 'nav.item.licenseOffline', icon: '🔌', notActivatedOnly: true },
       // ★ 2026-11-27 非管理员菜单重构轮：加 management —— 数据采集范围是
