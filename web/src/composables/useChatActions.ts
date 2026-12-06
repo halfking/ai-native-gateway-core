@@ -100,6 +100,7 @@ export async function generateSessionTitle(opts: {
     model: opts.model,
     taskId: opts.taskId,
     gwSessionId: opts.gwSessionId,
+    requestPurpose: 'session_title',
     maxTokens: 40,
     messages: [
       {
@@ -132,6 +133,7 @@ export async function summarizeConversation(opts: {
     model: opts.model,
     taskId: opts.taskId,
     gwSessionId: opts.gwSessionId,
+    requestPurpose: 'session_summary',
     maxTokens: 1024,
     messages: [
       {

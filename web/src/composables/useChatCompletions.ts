@@ -1,6 +1,5 @@
 import { createGatewaySession, getPendingResponse } from '../api'
 import { surfaceError } from '../i18n/errorSurface'
-import { loadPersistedGwSessionId, persistLastGwSessionId } from './useChatSessions'
 import { usePersistedValue } from './usePersistedValue'
 
 export interface ChatCompletionMessage {
@@ -14,7 +13,13 @@ export interface TokenUsage {
   totalTokens: number
 }
 
+export interface GatewayRequestIdentity {
+  sessionId: string
+  requestId: string
+}
+
 export interface ChatCompletionOptions {
+  requestPurpose?: 'session_title' | 'session_summary'
   apiKey: string
   model: string
   messages: ChatCompletionMessage[]
@@ -32,22 +37,19 @@ export interface ChatCompletionOptions {
   systemPrompt?: string
   signal?: AbortSignal
   onDelta?: (text: string) => void
+  onRoutedModel?: (model: string) => void
+  onStartedRequest?: (request: GatewayRequestIdentity) => void
+  /** Identity from response headers for the same interrupted user turn. */
+  resumeRequest?: GatewayRequestIdentity
   /** Internal: one-shot retry after SESSION_FORBIDDEN */
   _sessionRetry?: boolean
-  /**
-   * Internal (Track C client-side resume, 2026-06-21): force the gateway
-   * pending-response cache lookup before any new upstream call. Set by
-   * the "恢复上次对话" UI button. Default off — auto-resume only fires
-   * when the local last user message is a fresh retry/follow-up.
-   */
-  forceResumeFromCache?: boolean
 }
 
 /** Build OpenAI chat/completions JSON body from options (exported for tests). */
 export function buildChatCompletionBody(opts: ChatCompletionOptions, gwSessionId: string | null) {
   const stream = opts.stream !== false
   const maxTokens = opts.maxTokens ?? 2048
-  let messages = messagesForApi(opts.messages)
+  let messages = messagesForApi(opts.messages).map(({ role, content }) => ({ role, content }))
   const sys = opts.systemPrompt?.trim()
   if (sys) {
     messages = [{ role: 'system', content: sys }, ...messages]
@@ -91,8 +93,9 @@ export interface ChatCompletionResult {
   content: string
   gwSessionId: string | null
   usage: TokenUsage | null
-  /** Canonical model actually used (from X-Gw-Auto-Decision or explicit selection) */
+  /** Canonical model reported by the gateway for Auto, or the explicit selection. */
   resolvedModel: string | null
+  interrupted?: boolean
   /**
    * Track C client-side resume: true when this response was reconstructed
    * from the gateway pending-response cache (no upstream call). Lets the
@@ -187,16 +190,17 @@ async function ensureGwSession(apiKey: string, taskId: string, existing: string 
   }
 }
 
-function buildHeaders(apiKey: string, taskId: string, gwSessionId: string | null): Record<string, string> {
+function buildHeaders(opts: ChatCompletionOptions, gwSessionId: string | null): Record<string, string> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    Authorization: `Bearer ${apiKey}`,
-    'X-Gw-Task-Id': taskId,
+    Authorization: `Bearer ${opts.apiKey}`,
+    'X-Gw-Task-Id': opts.taskId,
     'X-Device-Seed': deviceSeed(),
   }
   if (gwSessionId) {
     headers['X-Gw-Session-Id'] = gwSessionId
   }
+  headers['X-Gw-Request-Purpose'] = opts.requestPurpose ?? 'chat_reply'
   return headers
 }
 
@@ -223,92 +227,86 @@ export function parseUsageFromObject(obj: unknown): TokenUsage | null {
   return { promptTokens, completionTokens, totalTokens }
 }
 
-/** Parse X-Gw-Auto-Decision for chosen canonical model (auto routing). */
-export function parseAutoDecisionModel(header: string | null): string | null {
-  if (!header) return null
+const ROUTED_MODEL_COMMENT = ': gw-routed-model: '
+const ROUTED_MODEL_PREVIEW = ': gw-routed-model-preview: '
+
+function parseRoutedModel(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const model = value.trim()
+  return model && model !== 'auto' && !model.startsWith('auto/') ? model : null
+}
+
+function parseRoutedModelComment(line: string, prefix: string): string | null {
+  if (!line.startsWith(prefix)) return null
   try {
-    const j = JSON.parse(header) as { chosen_model?: string }
-    const m = j.chosen_model?.trim()
-    return m || null
+    return parseRoutedModel(JSON.parse(line.slice(prefix.length)))
   } catch {
     return null
   }
 }
 
-function parseSsePayload(line: string): { delta: string; usage: TokenUsage | null; model: string | null } {
+function parseSsePayload(line: string): {
+  delta: string
+  usage: TokenUsage | null
+  routedModel?: string | null
+  previewModel?: string | null
+  done?: boolean
+  failed?: boolean
+} {
   const trimmed = line.trim()
-  if (!trimmed.startsWith('data:')) return { delta: '', usage: null, model: null }
+  const empty = { delta: '', usage: null }
+  if (!trimmed.startsWith('data:')) {
+    return {
+      ...empty,
+      routedModel: parseRoutedModelComment(trimmed, ROUTED_MODEL_COMMENT),
+      previewModel: parseRoutedModelComment(trimmed, ROUTED_MODEL_PREVIEW),
+    }
+  }
   const payload = trimmed.slice(5).trim()
-  if (!payload || payload === '[DONE]') return { delta: '', usage: null, model: null }
+  if (!payload) return empty
+  if (payload === '[DONE]') return { ...empty, done: true }
   try {
     const obj = JSON.parse(payload) as Record<string, unknown>
     const delta =
       (obj?.choices as Array<{ delta?: { content?: string } }> | undefined)?.[0]?.delta?.content ?? ''
     const usage = parseUsageFromObject(obj)
-    const model = typeof obj.model === 'string' ? obj.model : null
-    return { delta: delta || '', usage, model }
+    return { delta: delta || '', usage, failed: Boolean(obj?.error) }
   } catch {
-    return { delta: '', usage: null, model: null }
+    return empty
   }
 }
 
 function resolveModelName(
   requestedModel: string,
-  autoHeader: string | null,
-  streamModel: string | null,
+  routedModel: string | null,
 ): string | null {
-  const fromAuto = parseAutoDecisionModel(autoHeader)
-  if (fromAuto) return fromAuto
-  if (requestedModel && requestedModel !== 'auto') return requestedModel
-  if (streamModel && streamModel !== 'auto') return streamModel
-  return null
+  return requestedModel === 'auto' ? routedModel : requestedModel || null
 }
 
 /**
  * POST /v1/chat/completions with gateway session/task headers.
  * Uses streaming to avoid proxy/browser timeouts on model=auto (classifier + upstream).
  *
- * Track C client-side resume (2026-06-21): before issuing any new upstream
- * call, check the gateway pending-response cache for a recoverable entry
- * keyed by the most recently used gw_session_id for this task. If a
- * completed entry exists, replay it as if it had just streamed in —
- * returning the same ChatCompletionResult shape with `resumed: true`.
- * The original streaming hot path is unaffected when no cache is hit.
+ * A retry of an identified interrupted request can replay that exact
+ * response when the gateway has completed it.
  */
 export async function chatCompletion(opts: ChatCompletionOptions): Promise<ChatCompletionResult> {
-  // ── Cache resume: best-effort, never blocks normal flow ─────────────
-  // Triggered when:
-  //   - caller explicitly asked for it (forceResumeFromCache), OR
-  //   - the request looks like a reconnect (last message is a user turn,
-  //     meaning a previous assistant reply was interrupted / never arrived)
-  // The candidate session id is whatever is passed in, or whatever we
-  // persisted locally for this task id from a prior session.
-  const candidateSid = opts.gwSessionId ?? loadPersistedGwSessionId(opts.taskId)
-  if (candidateSid && shouldTryCacheResume(opts)) {
-    try {
-      const cached = await getPendingResponse(candidateSid, opts.apiKey)
-      if (cached.status === 'completed' && cached.body) {
-        const resumed = replayCachedSseToResult(cached.body, opts.onDelta)
-        if (resumed.content) {
-          // Persist the resumed session id so a subsequent reload can
-          // find it again. Do not overwrite when the cached id is the
-          // same as the one we just consumed.
-          persistLastGwSessionId(opts.taskId, candidateSid)
-          return {
-            content: resumed.content,
-            gwSessionId: candidateSid,
-            usage: resumed.usage,
-            resolvedModel: null,
-            resumed: true,
-          }
+  if (opts.signal?.aborted) throw new AbortError()
+  const resume = opts.resumeRequest
+  if (resume && shouldTryCacheResume(opts)) {
+    const cached = await getPendingResponse(resume.sessionId, opts.apiKey, resume.requestId)
+    if (opts.signal?.aborted) throw new AbortError()
+    if (cached.status === 'completed' && cached.body) {
+      const resumed = replayCachedSseToResult(cached.body, opts.onDelta)
+      if (resumed.content) {
+        return {
+          content: resumed.content,
+          gwSessionId: resume.sessionId,
+          usage: resumed.usage,
+          resolvedModel: parseRoutedModel(cached.routedModel),
+          resumed: true,
         }
       }
-      // failed / in_progress / not_found → fall through to a fresh
-      // upstream call. We deliberately do NOT block on in_progress;
-      // the user already triggered a new chatCompletion() and waiting
-      // could feel like a hang.
-    } catch {
-      // getPendingResponse already swallows errors → never reaches here
     }
   }
 
@@ -323,7 +321,7 @@ export async function chatCompletion(opts: ChatCompletionOptions): Promise<ChatC
   try {
     resp = await fetch('/v1/chat/completions', {
       method: 'POST',
-      headers: buildHeaders(opts.apiKey, opts.taskId, gwSessionId),
+      headers: buildHeaders(opts, gwSessionId),
       body: JSON.stringify(body),
       signal: opts.signal,
     })
@@ -332,26 +330,14 @@ export async function chatCompletion(opts: ChatCompletionOptions): Promise<ChatC
     throw e
   }
 
-  // Persist the gw_session_id we just used so the next chatCompletion()
-  // (e.g. after a refresh / new tab) can look it up for cache resume.
-  // Done unconditionally on the success path; on HTTP errors the
-  // capturer will have still written a `failed` entry to Redis, so
-  // we want the id persisted regardless to enable the next retry to
-  // short-circuit via getPendingResponse().
-  persistLastGwSessionId(opts.taskId, gwSessionId)
-
   const resumeHdr = resp.headers.get('X-Gw-Session-Id-Resume')
-  if (resumeHdr) {
-    gwSessionId = resumeHdr
-  }
-
-  const autoDecisionHdr = resp.headers.get('X-Gw-Auto-Decision')
+  gwSessionId = resumeHdr || gwSessionId || resp.headers.get('X-Gw-Session-Id')
 
   if (!resp.ok) {
     const raw = await resp.text()
     const forbidden = parseForbiddenFromResponse(resp.status, raw)
     if (forbidden && !opts._sessionRetry) {
-      return chatCompletion({ ...opts, gwSessionId: null, _sessionRetry: true })
+      return chatCompletion({ ...opts, gwSessionId: null, resumeRequest: undefined, _sessionRetry: true })
     }
     if (forbidden) {
       throw forbidden
@@ -374,29 +360,52 @@ export async function chatCompletion(opts: ChatCompletionOptions): Promise<ChatC
       const data = JSON.parse(raw)
       const content = data?.choices?.[0]?.message?.content ?? ''
       const usage = parseUsageFromObject(data)
-      const resolvedModel = resolveModelName(opts.model, autoDecisionHdr, data?.model ?? null)
       return {
         content: content || raw.slice(0, 2000) || '（空响应）',
         gwSessionId,
         usage,
-        resolvedModel,
+        resolvedModel: resolveModelName(opts.model, parseRoutedModel(resp.headers.get('X-Gw-Routed-Model'))),
       }
     } catch {
       return {
         content: raw.slice(0, 2000) || '（空响应）',
         gwSessionId,
         usage: null,
-        resolvedModel: resolveModelName(opts.model, autoDecisionHdr, null),
+        resolvedModel: resolveModelName(opts.model, null),
       }
     }
   }
 
+  const requestId = resp.headers.get('X-Request-Id')?.trim()
+  if (requestId && gwSessionId && !opts.requestPurpose) {
+    opts.onStartedRequest?.({ sessionId: gwSessionId, requestId })
+  }
   const reader = resp.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
   let content = ''
   let latestUsage: TokenUsage | null = null
-  let streamModel: string | null = null
+  let routedModel: string | null = null
+  let announcedModel: string | null = null
+  let streamFailed = false
+  let streamDone = false
+
+  const receiveLine = (line: string) => {
+    const { delta, usage, routedModel: model, previewModel, failed, done } = parseSsePayload(line)
+    if (failed) streamFailed = true
+    if (done) streamDone = true
+    if (model) routedModel = model
+    const displayModel = model || previewModel
+    if (displayModel && displayModel !== announcedModel && opts.model === 'auto' && !streamFailed) {
+      announcedModel = displayModel
+      opts.onRoutedModel?.(displayModel)
+    }
+    if (usage) latestUsage = usage
+    if (delta) {
+      content += delta
+      opts.onDelta?.(delta)
+    }
+  }
 
   const onAbort = () => {
     void reader.cancel().catch(() => {})
@@ -411,26 +420,10 @@ export async function chatCompletion(opts: ChatCompletionOptions): Promise<ChatC
       buffer += decoder.decode(value, { stream: true })
       const lines = buffer.split('\n')
       buffer = lines.pop() ?? ''
-      for (const line of lines) {
-        const { delta, usage, model } = parseSsePayload(line)
-        if (model) streamModel = model
-        if (usage) latestUsage = usage
-        if (delta) {
-          content += delta
-          opts.onDelta?.(delta)
-        }
-      }
+      for (const line of lines) receiveLine(line)
     }
 
-    if (buffer.trim()) {
-      const { delta, usage, model } = parseSsePayload(buffer)
-      if (model) streamModel = model
-      if (usage) latestUsage = usage
-      if (delta) {
-        content += delta
-        opts.onDelta?.(delta)
-      }
-    }
+    if (buffer.trim()) receiveLine(buffer)
   } catch (e) {
     if (isAbortError(e) || opts.signal?.aborted) {
       if (content) {
@@ -438,7 +431,8 @@ export async function chatCompletion(opts: ChatCompletionOptions): Promise<ChatC
           content,
           gwSessionId,
           usage: latestUsage,
-          resolvedModel: resolveModelName(opts.model, autoDecisionHdr, streamModel),
+          resolvedModel: resolveModelName(opts.model, null),
+          interrupted: true,
         }
       }
       throw new AbortError()
@@ -448,13 +442,13 @@ export async function chatCompletion(opts: ChatCompletionOptions): Promise<ChatC
     opts.signal?.removeEventListener('abort', onAbort)
   }
 
-  const resolvedModel = resolveModelName(opts.model, autoDecisionHdr, streamModel)
-
+  const interrupted = !streamDone || streamFailed || Boolean(opts.signal?.aborted) || Boolean(announcedModel && !routedModel)
   return {
     content: content || '（空响应）',
     gwSessionId,
     usage: latestUsage,
-    resolvedModel,
+    resolvedModel: resolveModelName(opts.model, interrupted ? null : routedModel),
+    interrupted,
   }
 }
 
@@ -464,35 +458,15 @@ export async function chatCompletion(opts: ChatCompletionOptions): Promise<ChatC
 // They reuse parseSsePayload so the replayed deltas match what the live
 // stream would have produced.
 
-/**
- * Decide whether to attempt a cache resume before issuing a new upstream
- * call.
- *
- * Auto-resume is only for interrupted first-turn recovery: local history
- * ends with a user message and has no prior successful assistant reply.
- * A normal multi-turn follow-up also ends with `user`, but MUST NOT
- * replay the previous turn's pending-response cache (that would skip
- * upstream and return stale content / appear as "no response").
- *
- * When `forceResumeFromCache` is set the caller has explicitly opted in
- * (e.g. a "恢复上次对话" button) and we always try.
- */
 export function shouldTryCacheResume(opts: ChatCompletionOptions): boolean {
-  if (opts.forceResumeFromCache) return true
-  const msgs = opts.messages
-  if (msgs.length === 0) return false
-  const last = msgs[msgs.length - 1]
-  if (last?.role !== 'user') return false
-  const hasPriorAssistant = msgs.slice(0, -1).some(
-    (m) => m.role === 'assistant' && m.content.trim() !== '' && !m.content.startsWith('错误：'),
-  )
-  return !hasPriorAssistant
+  return !opts.requestPurpose && opts.stream !== false && opts.messages.at(-1)?.role === 'user' &&
+    Boolean(opts.resumeRequest?.sessionId && opts.resumeRequest?.requestId)
 }
 
 /**
  * Replay a cached SSE body. Calls onDelta for each parsed delta so the
  * UI bubbles update in real time, just like a live stream. Returns the
- * accumulated content and the last non-null usage found in the body.
+ * accumulated content and last reported usage from the body.
  *
  * Tolerates malformed lines by skipping them (parseSsePayload swallows
  * JSON errors and returns an empty delta). Skips `[DONE]` sentinels.

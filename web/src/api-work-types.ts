@@ -215,6 +215,27 @@ export function putWorkTypeRoutes(key: string, routes: ModelRoute[]): Promise<{ 
   return req('PUT', `/api/admin/work-types/${encodeURIComponent(key)}/routes`, routes)
 }
 
+export interface WorkTypeRouteLearning {
+  enabled: boolean
+  window_days: number
+  min_sessions: number
+  min_success_rate: number
+  candidates: Array<{
+    canonical_name: string
+    successful_sessions: number
+    total_sessions: number
+    success_rate: number
+  }>
+}
+
+export function getWorkTypeRouteLearning(key: string): Promise<WorkTypeRouteLearning> {
+  return req('GET', `/api/admin/work-types/${encodeURIComponent(key)}/route-learning`)
+}
+
+export function putWorkTypeRouteLearning(key: string, enabled: boolean): Promise<{ enabled: boolean }> {
+  return req('PUT', `/api/admin/work-types/${encodeURIComponent(key)}/route-learning`, { enabled })
+}
+
 /**
  * Get work type statistics.
  *

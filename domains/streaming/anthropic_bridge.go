@@ -30,6 +30,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/emptyoutcome"
 	"github.com/kaixuan/llm-gateway-go/internal/ir"
 	"github.com/kaixuan/llm-gateway-go/internal/modelname"
+	"github.com/kaixuan/llm-gateway-go/internal/routedmodel"
 	"github.com/kaixuan/llm-gateway-go/internal/textsplit"
 	"github.com/kaixuan/llm-gateway-go/metrics"
 )
@@ -344,6 +345,10 @@ func StreamAnthropicPassthroughWithDiagnostics(
 			// Blank line terminates an SSE event; a held `event: error`
 			// line with no data payload never dispatches — drop the hold.
 			heldErrorEventLine = ""
+			continue
+		}
+		line = routedmodel.WithoutComments(line)
+		if line == "" {
 			continue
 		}
 		trimmed := strings.TrimSpace(line)

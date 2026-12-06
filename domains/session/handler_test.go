@@ -287,6 +287,7 @@ func TestHandler_getPendingResponse_Failed(t *testing.T) {
 func TestHandler_getPendingResponse_Completed(t *testing.T) {
 	h, sess := newOwnedPendingHandler(t, &fixedStore{entry: &PendingEntry{
 		SessionID: "s1", RequestID: "r1", Status: "completed", TenantID: "default", Body: "data: {}\n\n", ContentType: "text/event-stream",
+		RoutedModel: "winner-b",
 	}})
 	w := httptest.NewRecorder()
 	h.getPendingResponse(w, ownedPendingRequest(sess.SessionID), sess.SessionID)
@@ -295,6 +296,9 @@ func TestHandler_getPendingResponse_Completed(t *testing.T) {
 	}
 	if w.Header().Get("X-Gw-Pending-Replay") != "true" {
 		t.Fatal("X-Gw-Pending-Replay header missing")
+	}
+	if model := w.Result().Header.Get("X-Gw-Routed-Model"); model != "winner-b" {
+		t.Fatalf("completed replay routed model = %q", model)
 	}
 }
 
@@ -338,6 +342,7 @@ func TestHandler_getPendingResponse_TenantMismatch(t *testing.T) {
 	h := NewHandler(mgr)
 	h.SetPendingStore(&fixedStore{entry: &PendingEntry{
 		SessionID: sess.SessionID, RequestID: "r1", Status: "completed", Body: "x", TenantID: "tenant-other",
+		RoutedModel: "winner-b",
 	}})
 	r := httptest.NewRequest(http.MethodGet, "/v1/sessions/"+sess.SessionID+"/pending-response", nil)
 	r = r.WithContext(SetTenantID(SetAPIKeyID(r.Context(), 1), "tenant-A"))
@@ -345,6 +350,9 @@ func TestHandler_getPendingResponse_TenantMismatch(t *testing.T) {
 	h.getPendingResponse(w, r, sess.SessionID)
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404 (tenant isolation)", w.Code)
+	}
+	if model := w.Result().Header.Get("X-Gw-Routed-Model"); model != "" {
+		t.Fatalf("tenant-mismatched replay exposed routed model %q", model)
 	}
 }
 

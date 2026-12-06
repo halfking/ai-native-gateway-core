@@ -1396,6 +1396,8 @@ type ExecParams struct {
 	// bridges invoke it only for the first real content/tool SSE frame; non-stream
 	// execution invokes it after the complete successful response is available.
 	FirstSemanticByteCallback func()
+	// OnRoutedModel reports the Auto candidate once its semantic output is visible.
+	OnRoutedModel func(string)
 	// ClientSemanticBytesVisible records an attempt-scoped client-visible semantic commit.
 	ClientSemanticBytesVisible *atomic.Bool
 	// OnStreamReady is called exactly once right before the executor hands
@@ -1558,6 +1560,9 @@ type ExecParams struct {
 	DispatchAutoProfile       string
 	DispatchAutoWorkType      string
 	DispatchAutoSignals       autoroute.ClassificationSignals
+	// DispatchModelAllowed applies the caller's model policy to a
+	// canonical model proposed during auto failover.
+	DispatchModelAllowed func(context.Context, string) bool
 	// RequestModality is the modality detected by the handler when it resolved
 	// the initial candidates (domains/streaming.resolveCandidatesForRequest →
 	// detectRequestModality). It is the **single authoritative carrier** of the
@@ -2421,24 +2426,15 @@ func (e *Executor) Execute(params *ExecParams) (result *ExecuteResult, err error
 	}
 
 	// ── 2026-07-22: Session-aware continuation/retry detection ───────
-	// 2026-08-06: exempt gateway-internal auto requests (auto title / auto
-	// summary). Their corpus is the concatenated session transcript, which
-	// routinely contains the literal "continue"/"retry" keyword; running
-	// IsContinuationOrRetry here trims the user corpus message and sends an
-	// empty-messages body upstream → Ark 400 InvalidParameter → circuit break.
-	isAutoReq := params.R != nil &&
-		strings.EqualFold(params.R.Header.Get("X-Gw-Is-Auto"), "true")
 	// 2026-08-06: tool sessions skip continuation TRIM only, not retry
 	// replay. Trim drops the last user+assistant turn, which destroys
 	// tool_call/tool_result pairing in an agent loop. Retry replay is a
 	// safe cache hit — it doesn't modify the body — so keeping it for
 	// tool sessions is correct and matches the original intent.
-	if params.SessionID != "" && e.PendingStore != nil && params.W != nil && len(params.BodyBytes) > 0 {
+	if params.SessionID != "" && e.PendingStore != nil && params.W != nil && len(params.BodyBytes) > 0 && usesImplicitContinuation(params.R) {
 		hotCfg := LoadHotConfig()
 		isContinue, isRetry := IsContinuationOrRetry(params.BodyBytes, hotCfg)
-		// Trim is destructive: only auto requests and non-tool sessions
-		// may enter this branch. Tool sessions skip straight to retry.
-		if isContinue && !isAutoReq && !params.ToolsRequested {
+		if isContinue && !params.ToolsRequested {
 			modified, err := trimOneMessageFromBody(params.BodyBytes)
 			if err == nil && len(modified) > 0 {
 				params.BodyBytes = modified

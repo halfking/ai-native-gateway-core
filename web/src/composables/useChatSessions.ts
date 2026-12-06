@@ -1,6 +1,6 @@
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { store } from '../store'
-import { addTokenUsage, emptyTokenUsage, type TokenUsage } from './useChatCompletions'
+import { addTokenUsage, emptyTokenUsage, type GatewayRequestIdentity, type TokenUsage } from './useChatCompletions'
 import {
   createDebouncedFlush,
   installLifecycleFlush,
@@ -13,6 +13,8 @@ export interface ChatMessage {
   content: string
   /** Model selected when this user message was sent */
   requestedModel?: string
+  /** Gateway identity for recovery of this user turn if the stream is interrupted. */
+  pendingResponse?: GatewayRequestIdentity & { apiKeyId: number }
   /** Per-reply token usage (assistant messages) */
   usage?: TokenUsage
   /** Canonical model used for this assistant reply */
@@ -109,54 +111,6 @@ function clampNum(v: unknown, min: number, max: number, fallback: number): numbe
 // tab, switch session) don't feel laggy. LP9 (2026-08-24) moved the
 // debounce timer / lifecycle listeners / scope-cleanup plumbing into
 // persistenceShared.ts so LP6, LP7 and LP8 share one implementation.
-
-// Pending-cache resume key prefix (2026-06-21, Track C client-side resume).
-// Holds the most-recent gw_session_id used per (user, task) so that after
-// an IDE crash or browser refresh the chatCompletion() entry can call
-// GET /v1/sessions/{sid}/pending-response to recover the cached body
-// without re-running the LLM. Scoped per-user so a multi-account browser
-// doesn't leak cache references across identities.
-const PERSISTED_SID_KEY_PREFIX = 'llmgw_persisted_sid:'
-
-function persistedSidStorageKey(): string {
-  const uid = store.userInfo?.id
-  if (uid != null) return `${PERSISTED_SID_KEY_PREFIX}user:${uid}`
-  if (store.apiKey) return `${PERSISTED_SID_KEY_PREFIX}apikey:${store.apiKey.slice(0, 12)}`
-  return `${PERSISTED_SID_KEY_PREFIX}anon`
-}
-
-/**
- * Persist the latest gw_session_id for the given task id so that on
- * reload / reconnect we can attempt a cache resume. Pass null to clear.
- *
- * Best-effort: localStorage may be disabled (private mode, quota); failures
- * are silently ignored because the cache resume is itself a best-effort
- * optimisation — losing persistence just means we fall through to a
- * normal request on next chatCompletion().
- */
-export function persistLastGwSessionId(taskId: string, sid: string | null): void {
-  if (!taskId) return
-  try {
-    const key = `${persistedSidStorageKey()}:task:${taskId}`
-    if (sid) localStorage.setItem(key, sid)
-    else localStorage.removeItem(key)
-  } catch {
-    /* localStorage unavailable / quota exceeded */
-  }
-}
-
-/**
- * Load the most recently persisted gw_session_id for this task id, if any.
- * Returns null when nothing has been persisted (first-time user, or cleared).
- */
-export function loadPersistedGwSessionId(taskId: string): string | null {
-  if (!taskId) return null
-  try {
-    return localStorage.getItem(`${persistedSidStorageKey()}:task:${taskId}`)
-  } catch {
-    return null
-  }
-}
 
 function storageKey(version: number = STORAGE_VERSION): string {
   const uid = store.userInfo?.id
@@ -285,7 +239,7 @@ export function formatSessionModelLabel(
 
   const used = new Set<string>()
   for (const m of session.messages ?? []) {
-    if (m.requestedModel) used.add(m.requestedModel)
+    if (m.requestedModel && m.requestedModel !== 'auto') used.add(m.requestedModel)
     if (m.resolvedModel) used.add(m.resolvedModel)
   }
 

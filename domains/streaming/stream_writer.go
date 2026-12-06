@@ -53,6 +53,7 @@ type interceptingStreamWriter struct {
 	blocked          bool
 	terminalRendered bool
 	finished         bool
+	onApprovedFrame  func([]byte)
 	// blockRule 是把这次流掐断的规则 ID。owner 口径（2026-10-20）：拦截必须
 	// 让客户知道**因为什么规则**被拦，而不是只给一个空响应。
 	blockRule string
@@ -235,8 +236,10 @@ func (w *interceptingStreamWriter) finish() {
 			if w.blocked {
 				_ = pending
 			} else if len(pending) > 0 {
-				if _, werr := w.w.Write(pending); werr != nil && w.writeErr == nil {
+				if n, werr := w.w.Write(pending); werr != nil && w.writeErr == nil {
 					w.writeErr = werr
+				} else if werr == nil && n == len(pending) && w.onApprovedFrame != nil {
+					w.onApprovedFrame(pending)
 				}
 			}
 		}
@@ -523,8 +526,10 @@ func (w *interceptingStreamWriter) writeFrame(frame []byte) {
 	if len(final) == 0 {
 		return
 	}
-	if _, err := w.w.Write(final); err != nil {
+	if n, err := w.w.Write(final); err != nil {
 		w.writeErr = err
+	} else if n == len(final) && w.onApprovedFrame != nil {
+		w.onApprovedFrame(final)
 	}
 }
 
@@ -708,4 +713,3 @@ type blackholeResponseWriter struct{}
 func (blackholeResponseWriter) Header() http.Header         { return http.Header{} }
 func (blackholeResponseWriter) Write(p []byte) (int, error) { return len(p), nil }
 func (blackholeResponseWriter) WriteHeader(int)             {}
-

@@ -56,6 +56,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/memoraprewarm"
 	"github.com/kaixuan/llm-gateway-go/internal/modelpolicy"
 	"github.com/kaixuan/llm-gateway-go/internal/observability"
+	"github.com/kaixuan/llm-gateway-go/internal/routedmodel"
 	"github.com/kaixuan/llm-gateway-go/internal/sessionid"
 	gwtrace "github.com/kaixuan/llm-gateway-go/internal/trace"
 	"github.com/kaixuan/llm-gateway-go/maas"
@@ -2514,6 +2515,7 @@ func (h *ChatHandler) serveWithExecutor(
 	// ========== End Format Detection & Auto-Fix ==========
 
 	// ========== Phase 2 P1#3: Budget-aware model selection ==========
+	modelBeforeBudget := reqBody.Model
 	println("MB-DEBUG hit, MaxCostPerTask=", reqBody.MaxCostPerTask)
 	if reqBody.MaxCostPerTask > 0 {
 		// Estimate tokens for cost calculation
@@ -3249,6 +3251,15 @@ func (h *ChatHandler) serveWithExecutor(
 		logCtx.SetTestMode(testMode.String())
 	}
 	preAutoModel := clientModel
+	if modelBeforeBudget != reqBody.Model {
+		// The budget selector may have replaced the client's model. Keep
+		// this request out of exact-model learning evidence.
+		logCtx.SetWorkType("")
+	} else if preAutoModel != autoRequestMagic {
+		logCtx.captureSpecifiedWorkType(h.decider, r, func() string {
+			return extractSignalsForAuto(&reqBody, bodyBytes).LastUserPrompt
+		})
+	}
 	if clientModel == autoRequestMagic && !testMode.SkipsAutoRoute() {
 		apiKeyID := 0
 		if keyInfo != nil {
@@ -4739,10 +4750,12 @@ func (h *ChatHandler) serveWithExecutor(
 
 	// Retry loop
 	dispatchModelAlternatives := []string(nil)
-	dispatchAllowModelChange := logCtx != nil && logCtx.IsAutoRequest && dispatchAllowModelChangeEnabled()
+	modelChangeEnabled := dispatchAllowModelChangeEnabled()
+	dispatchAllowModelChange := logCtx != nil && logCtx.IsAutoRequest && modelChangeEnabled
 	if dispatchAllowModelChange {
 		dispatchModelAlternatives = append([]string(nil), logCtx.AutoFallbackModels...)
 	}
+	dispatchModelPolicy := h.autoFallbackModelPolicy(dispatchAllowModelChange, keyInfo, clientProfileFromKey(keyInfo))
 	dispatchAllowProviderChange := hasMultipleProviders(candidates)
 	dispatchModelAlternativesConsumed := dispatchAllowModelChange
 	retryStartTime := time.Now()
@@ -4765,6 +4778,9 @@ func (h *ChatHandler) serveWithExecutor(
 	dispatchDueAt := parseDispatchDueAt(r)
 	// V6-W1.6 R8: class 一并写入 logCtx，供首行与完成 UPDATE 落库（608）。
 	applyRequestClassToLogCtx(logCtx, dispatchDueAt)
+	deferNonStream := !isStream && (h.responseInterceptor != nil || logCtx.IsAutoRequest)
+	observeStreamFrames := isStream && (h.responseInterceptor != nil || logCtx.IsAutoRequest)
+	var routedStreamModel autoRoutedStreamModel
 	buildExecParams := func(streamWriter http.ResponseWriter) *executors.ExecParams {
 		return &executors.ExecParams{
 			PlatformOrigin:     platformOriginForKey(r.Context(), keyInfo),
@@ -4782,6 +4798,7 @@ func (h *ChatHandler) serveWithExecutor(
 			IsStream:                   isStream,
 			StreamSurvivesClientCancel: explicitStreamSession(r.Context()),
 			PreStreamPrepared:          preStreamPrepared,
+			OnRoutedModel:              routedStreamModel.onFirstSemantic(logCtx, preStream, streamWriter, ProtocolOpenAIChat),
 			DispatchDueAt:              dispatchDueAt,
 			// The StreamSession heartbeat remains active while the protocol
 			// bridge is blocked on upstream reads. The request-level defer owns
@@ -4897,6 +4914,7 @@ func (h *ChatHandler) serveWithExecutor(
 			Candidates:                  candidates,
 			Policy:                      policy,
 			DispatchModelAlternatives:   append([]string(nil), dispatchModelAlternatives...),
+			DispatchModelAllowed:        dispatchModelPolicy,
 			DispatchAllowModelChange:    dispatchAllowModelChange,
 			DispatchAutoTask:            autoTaskFromLogContext(logCtx),
 			DispatchAutoProfile:         autoProfileFromLogContext(logCtx),
@@ -5015,7 +5033,7 @@ func (h *ChatHandler) serveWithExecutor(
 		// (committed) bytes ever reach it.
 		base := w
 		var survivalIntercepted *interceptingStreamWriter
-		if h.responseInterceptor != nil {
+		if observeStreamFrames {
 			survivalIntercepted = newInterceptingStreamWriter(w, h.responseInterceptor, r.Context(), response.StreamMeta{
 				ClientType:     extractClientType(r),
 				SessionID:      gwSessionID,
@@ -5098,7 +5116,7 @@ func (h *ChatHandler) serveWithExecutor(
 			retryWriter = &retryCommitWriter{ResponseWriter: w}
 			streamWriter = retryWriter
 		}
-		if isStream && h.responseInterceptor != nil {
+		if observeStreamFrames {
 			interceptedWriter = newInterceptingStreamWriter(streamWriter, h.responseInterceptor, r.Context(), response.StreamMeta{
 				ClientType:     extractClientType(r),
 				SessionID:      gwSessionID,
@@ -5111,7 +5129,7 @@ func (h *ChatHandler) serveWithExecutor(
 			})
 			streamWriter = interceptedWriter
 		}
-		if !isStream && h.responseInterceptor != nil {
+		if deferNonStream {
 			deferredWriter = newDeferredNonStreamWriter()
 			streamWriter = deferredWriter
 		}
@@ -5381,9 +5399,9 @@ goalRetryLoopDone:
 	//
 	// 原文写「feature-flag OFF by default (AUTO_ROUTE_FALLBACK_ENABLED=true
 	// to enable)」，**与实现相反**：本块的进入条件里同时要求
-	// `!dispatchModelAlternativesConsumed` 与 `dispatchAllowModelChangeEnabled()`，
+	// `!dispatchModelAlternativesConsumed` 与按本次请求固定的 `modelChangeEnabled`，
 	// 而 `dispatchModelAlternativesConsumed` 在上面被初始化为
-	// `dispatchAllowModelChange`（= IsAutoRequest && dispatchAllowModelChangeEnabled()）
+	// `dispatchAllowModelChange`（= IsAutoRequest && modelChangeEnabled）
 	// —— 两个条件**互斥** ⇒ **本块从来没能执行过**。
 	//
 	// 真正在跑的是 **dispatch 流水线里的换模梯子**
@@ -5417,10 +5435,10 @@ goalRetryLoopDone:
 	// nextModel to credentials that don't support it.
 	if execErr != nil && logCtx != nil && logCtx.IsAutoRequest &&
 		len(logCtx.AutoFallbackModels) > 0 && !dispatchModelAlternativesConsumed &&
-		!isStream && !preStreamPrepared &&
-		dispatchAllowModelChangeEnabled() {
+		!isStream && !preStreamPrepared && modelChangeEnabled {
 
-		if execErrTyped, ok := execErr.(*executors.ExecuteError); ok && execErrTyped.Exhausted {
+		if execErrTyped, ok := execErr.(*executors.ExecuteError); ok && execErrTyped.Exhausted &&
+			h.autoFallbackModelAllowed(r.Context(), logCtx.AutoFallbackModels[0], keyInfo, clientProfileFromKey(keyInfo)) {
 			nextModel := logCtx.AutoFallbackModels[0]
 			logCtx.AutoFallbackModels = logCtx.AutoFallbackModels[1:]
 
@@ -5566,13 +5584,7 @@ goalRetryLoopDone:
 			// stack after the first.
 			w = blackholeResponseWriter{}
 		}
-		// V3.1: capture dispatch queue timestamps from ExecuteError before
-		// any failAndMark / EmitFailure so failure _request_logs keep T0–T9.
-		if logCtx != nil {
-			if ee, ok := execErr.(*executors.ExecuteError); ok {
-				logCtx.ApplyQueueTimestampsFromError(ee)
-			}
-		}
+		logCtx.captureExecutionFailure(execErr)
 		providerID, credentialID := failureAttribution(execErr, candidates)
 		if providerID != nil && credentialID != nil {
 			auditBuilder.Provider(*providerID).Credential(*credentialID)
@@ -6445,13 +6457,6 @@ goalRetryLoopDone:
 					}
 				}
 			}
-			// R25-A: release the captured executor write to the client now
-			// that policy approved it (ModifiedBody, if any, already
-			// replaced result.ResponseBody above). Interceptor failure keeps
-			// the legacy fail-open behavior and commits the original bytes.
-			if deferredWriter != nil {
-				deferredWriter.commit(w, result.ResponseBody)
-			}
 		}
 	}
 
@@ -6468,6 +6473,18 @@ goalRetryLoopDone:
 		}
 		captureAndEmitFailure("output_policy_blocked", "Response blocked by output policy", p, c, http.StatusForbidden)
 		return
+	}
+
+	model := autoRoutedModel(logCtx, result)
+	if deferredWriter != nil {
+		if model != "" {
+			w.Header().Set(routedmodel.Header, model)
+		}
+		deferredWriter.commit(w, result.ResponseBody)
+	}
+	if isStream {
+		writeRoutedStreamModel(w, model)
+		h.recordPendingRoutedModel(r.Context(), tenantID, gwSessionID, requestID, model)
 	}
 
 	// R25-V: emitTelemetry moved AFTER the interceptor block. The success
@@ -8762,7 +8779,7 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 	json.NewEncoder(w).Encode(data)
 }
 
-//-----------------------------------------------------------------------------
+// -----------------------------------------------------------------------------
 // insertRateLimitedPlaceholder ensures _request_logs_hot has a row before the
 // rate-limit UPDATE writes its terminal fields. Used by the rate-limit
 // early-return path (captureAndEmitRateLimited) which bypasses

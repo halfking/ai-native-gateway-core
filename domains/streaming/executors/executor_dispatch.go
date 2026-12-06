@@ -21,6 +21,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/endpointselect"
 	"github.com/kaixuan/llm-gateway-go/internal/liveactions"
 	"github.com/kaixuan/llm-gateway-go/internal/requestflow"
+	"github.com/kaixuan/llm-gateway-go/internal/routedmodel"
 	"github.com/kaixuan/llm-gateway-go/internal/runctx"
 	"github.com/kaixuan/llm-gateway-go/metrics"
 	"github.com/kaixuan/llm-gateway-go/provider"
@@ -329,7 +330,7 @@ func (e *Executor) dispatchRecommendModels(ctx context.Context, qr *dispatch.Que
 	if e.dispatchModelRecommender == nil || !params.DispatchAllowModelChange {
 		return nil, autoroute.ErrNoCandidates
 	}
-	return e.dispatchModelRecommender.RecommendModelAlternatives(ctx, autoroute.ModelAlternativeRequest{
+	models, err := e.dispatchModelRecommender.RecommendModelAlternatives(ctx, autoroute.ModelAlternativeRequest{
 		Task:            autoroute.TaskType(params.DispatchAutoTask),
 		Signals:         params.DispatchAutoSignals,
 		Profile:         autoroute.Profile(params.DispatchAutoProfile),
@@ -339,6 +340,19 @@ func (e *Executor) dispatchRecommendModels(ctx context.Context, qr *dispatch.Que
 		TriedModels:     append([]string(nil), tried...),
 		PreferredModels: append([]string(nil), params.DispatchModelAlternatives...),
 	})
+	if err != nil || params.DispatchModelAllowed == nil {
+		return models, err
+	}
+	allowed := make([]string, 0, len(models))
+	for _, model := range models {
+		if params.DispatchModelAllowed(ctx, model) {
+			allowed = append(allowed, model)
+		}
+	}
+	if len(allowed) == 0 {
+		return nil, autoroute.ErrNoCandidates
+	}
+	return allowed, nil
 }
 
 // dispatchForward is the executor-supplied ForwardFunc: one per-candidate
@@ -1047,6 +1061,9 @@ func (e *Executor) forwardForDispatch(dctx *dispatchCtx, cand provider.Candidate
 		visibility.Store(true)
 		if firstSemanticByte != nil {
 			firstSemanticByte()
+		}
+		if paramsCopy.IsStream && paramsCopy.OnRoutedModel != nil {
+			paramsCopy.OnRoutedModel(routedmodel.Canonical(cand.StandardizedName))
 		}
 	}
 	params := &paramsCopy

@@ -20,6 +20,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domains/streaming/executors"
 	"github.com/kaixuan/llm-gateway-go/internal/emptyoutcome"
 	"github.com/kaixuan/llm-gateway-go/internal/ir"
+	"github.com/kaixuan/llm-gateway-go/internal/routedmodel"
 	"github.com/kaixuan/llm-gateway-go/internal/sse"
 	vendorstrip "github.com/kaixuan/llm-gateway-go/internal/vendorstrip"
 	"github.com/kaixuan/llm-gateway-go/metrics"
@@ -328,6 +329,9 @@ func runEmptyStreamGateWithVendor(
 			return nil, &failure
 		}
 
+		if routedmodel.IsComment(line) {
+			continue
+		}
 		normalizedLine, hasCombinedDone := splitCombinedDoneFrame(line)
 		line = normalizedLine
 		var errCode int
@@ -909,6 +913,9 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 			slog.Warn("stream first read failed", "error", err, "state", state, "reason", firstFailure.Reason)
 		}
 		return firstFailure
+	}
+	if routedmodel.IsComment(firstLine) {
+		firstLine = ""
 	}
 	normalizedFirstLine, hasCombinedDone := splitCombinedDoneFrame(firstLine)
 	firstLine = normalizedFirstLine
@@ -1599,6 +1606,9 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 		}
 
 		line := readResult.line
+		if routedmodel.IsComment(line) {
+			continue
+		}
 		normalizedLine, hasCombinedDone := splitCombinedDoneFrame(line)
 		line = normalizedLine
 		if hasCombinedDone {

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { surfaceError } from '../i18n/errorSurface'
-import { Check, Close, Rank, Refresh } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowUp, Check, Close, Rank, Refresh } from '@element-plus/icons-vue'
 import { formatDateTime, formatTimeOnly } from '../utils/datetime'
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, nextTick, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   listWorkTypes, getWorkType, createWorkType, updateWorkType, deleteWorkType,
@@ -19,6 +19,7 @@ import {
 import { probeModel, type ProbeResult } from '../api'
 import { useL1TaskTypes } from '../composables/useL1TaskTypes'
 import ModelPicker from '../components/ModelPicker.vue'
+import WorkTypeLearningPanel from '../components/WorkTypeLearningPanel.vue'
 import { confirmDialog } from '../composables/useConfirmDialog'
 import KxDateRangePicker from '../components/ui/KxDateRangePicker.vue'
 import { useRangeDays } from '../composables/useSpanDaysRange'
@@ -38,18 +39,18 @@ const EDITABLE_TIERS: ModelRouteTier[] = ['primary', 'secondary', 'fallback']
 const route = useRoute()
 const router = useRouter()
 
-const activeTab = computed<'overview' | 'settings'>(() => {
-  if (route.path.endsWith('/settings')) return 'settings'
-  return 'overview'
-})
-
 const detailKey = computed(() => {
   const p = route.params.key
   if (typeof p === 'string' && p && p !== 'settings') return p
   return ''
 })
 
-const isDetailView = computed(() => activeTab.value === 'settings' && !!detailKey.value)
+const isDetailView = computed(() => Boolean(detailKey.value))
+const activeTab = computed(() => isDetailView.value || route.path.endsWith('/settings') ? 'settings' : 'overview')
+const candidateSection = ref<HTMLElement | null>(null)
+watch(candidateSection, (section) => {
+  if (section && route.hash === '#candidate-models') section.focus()
+})
 
 // ── Overview data ─────────────────────────────────────
 // 2026-11-19 时间范围统一轮：统计窗口从固定 24h 参数化（后端 ?days=），
@@ -158,6 +159,8 @@ function routeTierCount(wt: WorkTypeConfig, tier: ModelRouteTier): number {
 // ── Settings / CRUD ───────────────────────────────────
 const workTypes = ref<WorkTypeConfig[]>([])
 const settingsLoading = ref(false)
+const settingsError = ref('')
+let settingsGeneration = 0
 const syncMsg = ref('')
 const syncOk = ref<boolean | null>(null)
 const syncMeta = ref<WorkTypeSyncMeta | null>(null)
@@ -179,6 +182,7 @@ const detailForm = ref({
   acc_task_type: '',
 })
 const detailSaving = ref(false)
+const toggleSaving = ref(false)
 const detailMsg = ref('')
 
 const keywordInput = ref('')
@@ -213,13 +217,16 @@ function onKeywordKeydown(e: KeyboardEvent) {
 // Within a layer, priority is order in the array (weight is derived
 // when saving so we never lose data even if the operator drags rows
 // around).
-const routesDraft = ref<Record<ModelRouteTier, ModelRoute[]>>({
+type DraftRoute = ModelRoute & { draftKey: number }
+let nextDraftKey = 0
+const routesDraft = ref<Record<ModelRouteTier, DraftRoute[]>>({
   primary: [],
   secondary: [],
   fallback: [],
 })
 const routesSaving = ref(false)
 const routesMsg = ref('')
+const routesError = ref('')
 
 const testResults = ref<Record<string, ProbeResult>>({})
 const testErrors = ref<Record<string, string>>({})
@@ -233,7 +240,17 @@ const dragState = ref<{ tier: ModelRouteTier | null; index: number | null }>({
   index: null,
 })
 
-function freshRouteRow(tier: ModelRouteTier): ModelRoute {
+function useSavedRoutes(routes?: ModelRoute[]) {
+  const grouped = groupRoutesByLayer(routes)
+  const draftRows = (rows: ModelRoute[]) => rows.map(rt => ({ ...rt, draftKey: ++nextDraftKey }))
+  routesDraft.value = {
+    primary: draftRows(grouped.primary),
+    secondary: draftRows(grouped.secondary),
+    fallback: draftRows(grouped.fallback),
+  }
+}
+
+function freshRouteRow(tier: ModelRouteTier): DraftRoute {
   return {
     canonical_name: '',
     weight: 1,
@@ -241,6 +258,7 @@ function freshRouteRow(tier: ModelRouteTier): ModelRoute {
     enabled: true,
     tier,
     task_quality_score: 0,
+    draftKey: ++nextDraftKey,
   }
 }
 
@@ -248,17 +266,28 @@ function onRouteDragStart(tier: ModelRouteTier, index: number) {
   dragState.value = { tier, index }
 }
 
+function moveRoute(tier: ModelRouteTier, from: number, to: number) {
+  const list = [...routesDraft.value[tier]]
+  if (to < 0 || to >= list.length) return
+  const [row] = list.splice(from, 1)
+  list.splice(to, 0, row)
+  routesDraft.value[tier] = list.map((rt, index) => ({ ...rt, weight: list.length - index }))
+}
+
+async function moveRouteWithFocus(event: MouseEvent, tier: ModelRouteTier, from: number, to: number) {
+  const button = event.currentTarget as HTMLButtonElement
+  const row = button.closest('li')
+  moveRoute(tier, from, to)
+  await nextTick()
+  const next = button.disabled ? row?.querySelector<HTMLButtonElement>('.route-move:not(:disabled)') : button
+  next?.focus()
+}
+
 function onRouteDragOver(event: DragEvent, tier: ModelRouteTier, index: number) {
   event.preventDefault()
   const { tier: fromTier, index: fromIndex } = dragState.value
-  if (fromTier === null || fromIndex === null) return
-  if (fromTier !== tier) return
-  if (fromIndex === index) return
-  const list = [...routesDraft.value[tier]]
-  const dragged = list[fromIndex]
-  list.splice(fromIndex, 1)
-  list.splice(index, 0, dragged)
-  routesDraft.value = { ...routesDraft.value, [tier]: list }
+  if (fromTier !== tier || fromIndex === null || fromIndex === index) return
+  moveRoute(tier, fromIndex, index)
   dragState.value = { tier, index }
 }
 
@@ -266,11 +295,30 @@ function onRouteDragEnd() {
   dragState.value = { tier: null, index: null }
 }
 
-function addRouteRow(tier: ModelRouteTier) {
-  if (routesDraft.value[tier].length >= MAX_ROUTES_PER_LAYER) return
-  routesDraft.value = {
-    ...routesDraft.value,
-    [tier]: [...routesDraft.value[tier], freshRouteRow(tier)],
+function addRouteRow(tier: ModelRouteTier, canonicalName = '') {
+  const rows = routesDraft.value[tier]
+  if (rows.length >= MAX_ROUTES_PER_LAYER) return
+  const lowest = rows.length ? Math.min(...rows.map(row => Math.round(row.weight * 100))) : 200
+  // The database stores two decimal places. When there is no smaller
+  // positive weight, give the existing order fresh room for an append.
+  if (lowest <= 1) rows.forEach((row, index) => { row.weight = rows.length - index + 1 })
+  const weight = lowest <= 1 ? 1 : Math.floor(lowest / 2) / 100
+  rows.push({ ...freshRouteRow(tier), canonical_name: canonicalName, weight })
+}
+
+const draftModels = computed(() => EDITABLE_TIERS.flatMap(tier =>
+  routesDraft.value[tier].map(row => row.canonical_name.trim().toLowerCase()).filter(Boolean),
+))
+const suggestionTier = computed(() => {
+  const preferred = draftModels.value.length
+    ? (['secondary', 'fallback', 'primary'] as const)
+    : EDITABLE_TIERS
+  return preferred.find(tier => routesDraft.value[tier].length < MAX_ROUTES_PER_LAYER)
+})
+
+function stageSuggestion(model: string) {
+  if (suggestionTier.value && !draftModels.value.includes(model.toLowerCase())) {
+    addRouteRow(suggestionTier.value, model)
   }
 }
 
@@ -309,30 +357,35 @@ function syncDetailForm(wt: WorkTypeConfig) {
 }
 
 async function loadSettings() {
+  const key = detailKey.value
+  if (key && detail.value?.key === key && (routesSaving.value || detailSaving.value || toggleSaving.value)) return
+  const generation = ++settingsGeneration
   settingsLoading.value = true
+  settingsError.value = ''
+  if (detail.value?.key !== key) {
+    detail.value = null
+    routesMsg.value = ''
+    routesError.value = ''
+    detailMsg.value = ''
+    keywordInput.value = ''
+  }
   try {
-    workTypes.value = await listWorkTypes(true)
-    if (detailKey.value) {
-      detail.value = await getWorkType(detailKey.value)
-      syncDetailForm(detail.value)
-      // Bucket routes by tier. Fallback-tier rows (reserved) are loaded
-      // so a Save round-trip doesn't silently drop them, but the editor
-      // does not render them — see template.
-      const grouped = groupRoutesByLayer(detail.value.model_routes)
-      routesDraft.value = {
-        primary: grouped.primary.map(r => ({ ...r })),
-        secondary: grouped.secondary.map(r => ({ ...r })),
-        fallback: grouped.fallback.map(r => ({ ...r })),
-      }
+    if (key) {
+      const result = await getWorkType(key)
+      if (generation !== settingsGeneration) return
+      detail.value = result
+      syncDetailForm(result)
+      useSavedRoutes(result.model_routes)
       testResults.value = {}
       testErrors.value = {}
     } else {
-      detail.value = null
+      const result = await listWorkTypes(true)
+      if (generation === settingsGeneration) workTypes.value = result
     }
   } catch (e) {
-    console.error('loadSettings', e)
+    if (generation === settingsGeneration) settingsError.value = surfaceError(e)
   } finally {
-    settingsLoading.value = false
+    if (generation === settingsGeneration) settingsLoading.value = false
   }
 }
 
@@ -367,14 +420,15 @@ async function saveCreate() {
     else payload.acc_task_type = null
     const wt = await createWorkType(payload)
     showCreateModal.value = false
-    router.push(`/routing-v2/work-types/${wt.key}`)
+    openDetail(wt.key)
   } catch (e) {
     createError.value = String(e)
   }
 }
 
 async function saveDetailMeta() {
-  if (!detailKey.value) return
+  const key = detailKey.value
+  if (!key || detail.value?.key !== key || detailSaving.value || toggleSaving.value) return
   detailSaving.value = true
   detailMsg.value = ''
   const tags = detailForm.value.tags.split(/[,，]/).map(s => s.trim()).filter(Boolean)
@@ -393,79 +447,81 @@ async function saveDetailMeta() {
     const accType = detailForm.value.acc_task_type.trim()
     if (accType) payload.acc_task_type = accType
     else payload.acc_task_type = null
-    detail.value = await updateWorkType(detailKey.value, payload)
+    const result = await updateWorkType(key, payload)
+    if (detail.value?.key !== key) return
+    detail.value = { ...result, model_routes: detail.value.model_routes }
     syncDetailForm(detail.value)
     detailMsg.value = t('workTypes.savedOk')
-    await loadSettings()
   } catch (e) {
-    detailMsg.value = String(e)
+    if (detail.value?.key === key) detailMsg.value = surfaceError(e)
   } finally {
     detailSaving.value = false
   }
 }
 
 async function toggleEnabled() {
-  if (!detail.value || !detailKey.value) return
+  const key = detailKey.value
+  if (!key || detail.value?.key !== key || toggleSaving.value || detailSaving.value) return
   const next = !detail.value.enabled
   const action = next ? t('workTypes.detail.errors.confirmEnable') : t('workTypes.detail.errors.confirmDisable')
   if (!next && !(await confirmDialog(t('workTypes.detail.errors.toggleConfirm', { action, name: detail.value.label })))) return
+  if (detail.value?.key !== key || toggleSaving.value || detailSaving.value) return
+  toggleSaving.value = true
   try {
     if (next) {
-      await updateWorkType(detailKey.value, { enabled: true })
+      await updateWorkType(key, { enabled: true })
     } else {
-      await deleteWorkType(detailKey.value)
+      await deleteWorkType(key)
     }
-    await loadSettings()
+    if (detail.value?.key === key) detail.value = { ...detail.value, enabled: next }
   } catch (e) {
-    detailMsg.value = String(e)
+    if (detail.value?.key === key) detailMsg.value = surfaceError(e)
+  } finally {
+    toggleSaving.value = false
   }
 }
 
-// saveRoutes flattens all three tier drafts back into a single ordered
-// ModelRoute[] payload. Within each tier, list order is the priority (top =
-// highest) and we materialise that ordering into `weight`.
 async function saveRoutes() {
-  if (!detailKey.value) return
-  const payload: ModelRoute[] = []
-  for (const tier of EDITABLE_TIERS) {
-    const rows = routesDraft.value[tier]
-    const n = rows.length
-    rows.forEach((rt, i) => {
-      const name = rt.canonical_name.trim()
-      if (!name) return
-      // weight is per-tier: top row gets the largest value, bottom row
-      // gets 1.0. Concretely weight = (n - i) so dragging row 0 of 3
-      // yields weight 3, row 2 yields weight 1.
-      const weight = n - i
-      payload.push({
-        ...rt,
-        canonical_name: name,
-        tier,
-        weight,
-        // Clamp task_quality_score so we don't ship NaN/negative values.
-        task_quality_score: Number.isFinite(rt.task_quality_score)
-          ? Math.max(0, Math.min(100, rt.task_quality_score))
-          : 0,
-      })
-    })
-  }
-  routesSaving.value = true
+  const key = detailKey.value
+  if (!key || detail.value?.key !== key || routesSaving.value) return
   routesMsg.value = ''
+  routesError.value = ''
+  if (draftModels.value.length !== totalRouteCount()) {
+    routesError.value = t('workTypes.candidates.incomplete')
+    return
+  }
+  if (new Set(draftModels.value).size !== draftModels.value.length) {
+    routesError.value = t('workTypes.candidates.duplicate')
+    return
+  }
+  if (EDITABLE_TIERS.some(tier => routesDraft.value[tier].some(
+    row => !Number.isFinite(row.weight) || row.weight < 0.01 || row.weight > 999.99,
+  ))) {
+    routesError.value = t('workTypes.candidates.invalidWeight')
+    return
+  }
+  const payload = EDITABLE_TIERS.flatMap(tier => routesDraft.value[tier].map(rt => ({
+    canonical_name: rt.canonical_name.trim(),
+    tier,
+    enabled: rt.enabled,
+    weight: Math.round(rt.weight * 100) / 100,
+    min_score: Number.isFinite(rt.min_score) ? rt.min_score : 0,
+    task_quality_score: Number.isFinite(rt.task_quality_score)
+      ? Math.max(0, Math.min(100, rt.task_quality_score))
+      : 0,
+  })))
+  routesSaving.value = true
   try {
-    await putWorkTypeRoutes(detailKey.value, payload)
-    detail.value = await getWorkType(detailKey.value)
-    // Re-bucket the freshly persisted rows so the draft mirrors the
-    // server's tier-aware ORDER BY (primary first, then secondary).
-    const grouped = groupRoutesByLayer(detail.value.model_routes)
-    routesDraft.value = {
-      primary: grouped.primary.map(r => ({ ...r })),
-      secondary: grouped.secondary.map(r => ({ ...r })),
-      fallback: grouped.fallback.map(r => ({ ...r })),
+    const result = await putWorkTypeRoutes(key, payload)
+    if (detail.value?.key !== key) {
+      if (activeTab.value === 'settings' && !detailKey.value) await loadSettings()
+      return
     }
+    detail.value = { ...detail.value, model_routes: result.model_routes }
+    useSavedRoutes(result.model_routes)
     routesMsg.value = t('workTypes.savedOk')
-    await loadSettings()
   } catch (e) {
-    routesMsg.value = String(e)
+    if (detail.value?.key === key) routesError.value = surfaceError(e)
   } finally {
     routesSaving.value = false
   }
@@ -521,23 +577,24 @@ function goTab(tab: 'overview' | 'settings') {
 }
 
 function openDetail(key: string) {
-  router.push(`/routing-v2/work-types/${key}`)
+  router.push(detailLocation(key))
 }
 
-watch(() => route.fullPath, () => {
-  if (activeTab.value === 'settings') loadSettings()
-})
+function detailLocation(key: string) {
+  return { path: `/routing-v2/work-types/${encodeURIComponent(key)}`, hash: '#candidate-models' }
+}
 
-onMounted(async () => {
-  await loadOverview()
-  if (activeTab.value === 'settings') await loadSettings()
-  // Refresh L1 taxonomy in background so dropdown reflects operator-added
-  // categories. Composable seeds canonical 8 immediately so first paint
-  // is never blank; this just upgrades the list once the response arrives.
+watch([activeTab, detailKey], ([tab]) => {
+  if (tab === 'settings') void loadSettings()
+  else {
+    settingsGeneration += 1
+    settingsLoading.value = false
+  }
+}, { immediate: true })
+
+onMounted(() => {
+  void loadOverview()
   void refreshL1TaskTypes()
-})
-watch(activeTab, (tab) => {
-  if (tab === 'settings') loadSettings()
 })
 </script>
 
@@ -551,7 +608,12 @@ watch(activeTab, (tab) => {
           <button class="seg-tab" :class="{ active: activeTab === 'overview' }" @click="goTab('overview')">{{ t('workTypes.topBar.tabOverview') }}</button>
           <button class="seg-tab" :class="{ active: activeTab === 'settings' }" @click="goTab('settings')">{{ t('workTypes.topBar.tabSettings') }}</button>
         </div>
-        <button class="btn btn-sm btn-ghost refresh-btn" @click="activeTab === 'overview' ? loadOverview() : loadSettings()" :title="t('workTypes.topBar.refresh')"><Refresh /></button>
+        <button
+          class="btn btn-sm btn-ghost refresh-btn"
+          :disabled="activeTab === 'settings' && (settingsLoading || (isDetailView && (routesSaving || detailSaving || toggleSaving)))"
+          :title="t('workTypes.topBar.refresh')"
+          @click="activeTab === 'overview' ? loadOverview() : loadSettings()"
+        ><Refresh /></button>
       </div>
       <div class="hero-stats">
         <span class="chip">{{ t('workTypes.topBar.chipAutoWindow', { window: windowLabel }) }} <strong>{{ stats?.total_auto ?? audit.total_auto_requests }}</strong></span>
@@ -655,6 +717,7 @@ watch(activeTab, (tab) => {
 
     <!-- ═══ Settings — Detail ═══ -->
     <div v-if="isDetailView && detail" class="tab-content detail-layout">
+      <div v-if="settingsError" class="alert alert-danger" role="alert">{{ settingsError }}</div>
       <div class="detail-header card">
         <button class="btn btn-sm btn-ghost" @click="router.push('/routing-v2/work-types/settings')">{{ t('workTypes.detail.backToList') }}</button>
         <div class="detail-title-block">
@@ -667,6 +730,7 @@ watch(activeTab, (tab) => {
         <button
           class="btn btn-sm"
           :class="detail.enabled ? 'btn-ghost' : 'btn-primary'"
+          :disabled="toggleSaving || detailSaving || settingsLoading"
           @click="toggleEnabled"
         >
           {{ detail.enabled ? t('workTypes.disable') : t('workTypes.enable') }}
@@ -678,7 +742,7 @@ watch(activeTab, (tab) => {
           <div class="section-head">
             <span class="layer-tag l1">WT</span>
             <h3>{{ t('workTypes.detail.basicConfig') }}</h3>
-            <button class="btn btn-primary btn-sm" :disabled="detailSaving" @click="saveDetailMeta">
+            <button class="btn btn-primary btn-sm" :disabled="detailSaving || toggleSaving || settingsLoading" @click="saveDetailMeta">
               {{ detailSaving ? t('workTypes.saving') : t('workTypes.save') }}
             </button>
           </div>
@@ -747,22 +811,37 @@ watch(activeTab, (tab) => {
             <p class="text-muted field-hint">{{ t('workTypes.detail.accTaskTypeHint') }}</p>
           </div>
           <div class="intent-actions">
-            <button class="btn btn-primary btn-sm" :disabled="detailSaving" @click="saveDetailMeta">
+            <button class="btn btn-primary btn-sm" :disabled="detailSaving || toggleSaving || settingsLoading" @click="saveDetailMeta">
               {{ detailSaving ? t('workTypes.saving') : t('workTypes.save') }}
             </button>
           </div>
         </section>
 
-        <section class="card detail-section detail-section--routes">
+        <section
+          id="candidate-models"
+          ref="candidateSection"
+          class="card detail-section detail-section--routes"
+          tabindex="-1"
+          aria-labelledby="candidate-models-title"
+        >
           <div class="section-head">
-            <span class="layer-tag l2">L2</span>
-            <h3>{{ t('workTypes.detail.modelTypeRoutes') }}</h3>
+            <h3 id="candidate-models-title">{{ t('workTypes.detail.modelTypeRoutes') }}</h3>
             <span class="text-muted route-hint">{{ t('workTypes.layers.maxRoutesPerLayer', { n: MAX_ROUTES_PER_LAYER }) }}</span>
-            <button class="btn btn-primary btn-sm" :disabled="routesSaving" @click="saveRoutes">
+            <button class="btn btn-primary btn-sm" :disabled="routesSaving || settingsLoading" @click="saveRoutes">
               {{ routesSaving ? t('workTypes.saving') : t('workTypes.saveBtn') }}
             </button>
           </div>
-          <div v-if="routesMsg" class="inline-msg">{{ routesMsg }}</div>
+          <div v-if="routesError" class="alert alert-danger" role="alert">{{ routesError }}</div>
+          <div v-else-if="routesMsg" class="inline-msg" role="status">{{ routesMsg }}</div>
+
+          <WorkTypeLearningPanel
+            :key="detail.key"
+            :work-type-key="detail.key"
+            :work-type-enabled="detail.enabled"
+            :draft-models="draftModels"
+            :can-stage="Boolean(suggestionTier) && !routesSaving"
+            @stage="stageSuggestion"
+          />
 
           <div v-if="!totalRouteCount()" class="empty-routes">
             {{ t('workTypes.detail.emptyRoutes') }}
@@ -784,7 +863,7 @@ watch(activeTab, (tab) => {
                 <span class="layer-spacer"></span>
                 <button
                   class="btn btn-ghost btn-sm"
-                  :disabled="routesDraft[tier].length >= MAX_ROUTES_PER_LAYER"
+                  :disabled="routesSaving || routesDraft[tier].length >= MAX_ROUTES_PER_LAYER"
                   @click="addRouteRow(tier)"
                 >{{ t(tierTextKey(tier, 'add')) }}</button>
               </header>
@@ -796,13 +875,13 @@ watch(activeTab, (tab) => {
               <ol class="route-cards">
                 <li
                   v-for="(rt, i) in routesDraft[tier]"
-                  :key="`${tier}-${i}-${rt.canonical_name}`"
+                  :key="rt.draftKey"
                   class="route-card"
                   :class="{
                     'route-card--disabled': rt.enabled === false,
                     'route-card--dragging': dragState.tier === tier && dragState.index === i,
                   }"
-                  draggable="true"
+                  :draggable="!routesSaving"
                   @dragstart="onRouteDragStart(tier, i)"
                   @dragover="onRouteDragOver($event, tier, i)"
                   @dragend="onRouteDragEnd"
@@ -812,25 +891,38 @@ watch(activeTab, (tab) => {
                     <span class="route-index">{{ t('workTypes.detail.routeNum', { n: i + 1 }) }}</span>
                     <span class="route-tier-tag">{{ t('workTypes.detail.routeTier') }}: {{ t(`workTypes.layers.${tier}`) }}</span>
                     <label class="route-enabled">
-                      <input type="checkbox" v-model="rt.enabled" />
+                      <input type="checkbox" v-model="rt.enabled" :disabled="routesSaving" />
                       {{ t('workTypes.detail.routeEnabled') }}
                     </label>
-                    <button class="btn btn-ghost btn-sm route-remove" @click="removeRouteRow(tier, i)">{{ t('workTypes.detail.removeRoute') }}</button>
+                    <button
+                      class="btn btn-ghost btn-sm route-move"
+                      :aria-label="t('workTypes.candidates.moveUp')"
+                      :disabled="routesSaving || i === 0"
+                      @click="moveRouteWithFocus($event, tier, i, i - 1)"
+                    ><ArrowUp class="route-move-icon" /></button>
+                    <button
+                      class="btn btn-ghost btn-sm route-move"
+                      :aria-label="t('workTypes.candidates.moveDown')"
+                      :disabled="routesSaving || i === routesDraft[tier].length - 1"
+                      @click="moveRouteWithFocus($event, tier, i, i + 1)"
+                    ><ArrowDown class="route-move-icon" /></button>
+                    <button class="btn btn-ghost btn-sm route-remove" :disabled="routesSaving" @click="removeRouteRow(tier, i)">{{ t('workTypes.detail.removeRoute') }}</button>
                   </div>
                   <div class="route-picker-row">
                     <span class="field-label">{{ t('workTypes.detail.canonicalModel') }}</span>
                     <ModelPicker
                       v-model="rt.canonical_name"
+                      :disabled="routesSaving"
                       :placeholder="t('workTypes.detail.selectModelPlaceholder')"
                       :title="`${detail.label} · ${t(`workTypes.layers.${tier}`)} · ${t('workTypes.detail.routeNum', { n: i + 1 })}`"
                     />
                   </div>
                   <div class="route-fields">
                     <label>{{ t('workTypes.detail.weight') }}
-                      <input v-model.number="rt.weight" type="number" step="0.1" min="0.1" class="input compact" />
+                      <input v-model.number="rt.weight" type="number" step="0.01" min="0.01" max="999.99" class="input compact" :disabled="routesSaving" />
                     </label>
                     <label>{{ t('workTypes.detail.minScore') }}
-                      <input v-model.number="rt.min_score" type="number" step="0.1" class="input compact" />
+                      <input v-model.number="rt.min_score" type="number" step="0.1" class="input compact" :disabled="routesSaving" />
                     </label>
                     <button
                       class="btn btn-ghost btn-sm"
@@ -863,7 +955,10 @@ watch(activeTab, (tab) => {
       </div>
     </div>
 
-    <div v-else-if="activeTab === 'settings' && settingsLoading && detailKey" class="loading-hint">{{ t('workTypes.loadingDetail') }}</div>
+    <div v-else-if="isDetailView" class="tab-content">
+      <div v-if="settingsLoading" class="loading-hint">{{ t('workTypes.loadingDetail') }}</div>
+      <div v-else-if="settingsError" class="alert alert-danger" role="alert">{{ settingsError }}</div>
+    </div>
 
     <!-- ═══ Settings — List ═══ -->
     <div v-else-if="activeTab === 'settings'" class="tab-content">
@@ -882,6 +977,7 @@ watch(activeTab, (tab) => {
         <p class="list-hint">{{ t('workTypes.list.hint') }}</p>
         <div v-if="syncMsg" class="policy-msg" :class="{ 'sync-ok': syncOk, 'sync-err': syncOk === false }">{{ syncMsg }}</div>
         <div v-if="settingsLoading" class="loading-hint">{{ t('workTypes.loading') }}</div>
+        <div v-else-if="settingsError" class="alert alert-danger" role="alert">{{ settingsError }}</div>
         <div v-else class="table-wrap">
           <table class="dense-table list-table">
             <thead>
@@ -902,13 +998,21 @@ watch(activeTab, (tab) => {
                 :key="wt.key"
                 class="model-row"
                 :class="{ disabled: !wt.enabled }"
-                tabindex="0"
                 @click="openDetail(wt.key)"
-                @keydown.enter="openDetail(wt.key)"
               >
                 <td class="num">{{ wt.sort_order || i + 1 }}</td>
                 <td><code class="key-code">{{ wt.key }}</code></td>
-                <td>{{ wt.label }}</td>
+                <td>
+                  <div class="candidate-action">
+                    <span>{{ wt.label }}</span>
+                    <RouterLink
+                      class="btn btn-ghost btn-sm"
+                      :to="detailLocation(wt.key)"
+                      :aria-label="t('workTypes.candidates.editNamed', { name: wt.label })"
+                      @click.stop
+                    >{{ t('workTypes.candidates.edit') }}</RouterLink>
+                  </div>
+                </td>
                 <td><span class="badge badge-gray">{{ wt.category }}</span></td>
                 <td>{{ l1Label(wt.l1_task_type) }}</td>
                 <td>{{ profileLabel(wt.default_profile) }}</td>
@@ -921,6 +1025,9 @@ watch(activeTab, (tab) => {
                       </span>
                       <span class="route-tier-summary__pill route-tier-summary__pill--secondary">
                         {{ routeTierCount(wt, 'secondary') }} {{ t('workTypes.layers.secondary') }}
+                      </span>
+                      <span v-if="routeTierCount(wt, 'fallback')" class="route-tier-summary__pill">
+                        {{ routeTierCount(wt, 'fallback') }} {{ t('workTypes.layers.fallback') }}
                       </span>
                     </span>
                     <span v-for="m in routeSummary(wt)" :key="m" class="route-chip">{{ m }}</span>
@@ -1160,8 +1267,9 @@ watch(activeTab, (tab) => {
 .model-name { font-weight: 500; font-size: 11px; }
 .model-row { cursor: pointer; }
 .model-row:hover { background: var(--row-hover); }
-.model-row:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .model-row.disabled { opacity: 0.55; }
+.candidate-action { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.candidate-action a { white-space: nowrap; }
 
 .key-code { font-size: 11px; font-family: ui-monospace, monospace; color: var(--accent-h); }
 
@@ -1212,6 +1320,7 @@ watch(activeTab, (tab) => {
 }
 .detail-section { padding: 16px; }
 .detail-section--routes { min-height: 360px; }
+.route-move-icon { width: 1em; height: 1em; }
 .route-hint { font-size: 11px; margin-right: auto; }
 
 .detail-form {

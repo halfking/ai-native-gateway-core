@@ -143,8 +143,11 @@ func TestExecuteDispatchAutoRequestSwitchesModelWhenAllCredentialsFail(t *testin
 		// An auto request: the handler sets DispatchAllowModelChange only for
 		// model="auto" traffic, and passes the router's fallback chain.
 		DispatchAllowModelChange:  true,
-		DispatchModelAlternatives: []string{"auto-model-b"},
-		UpstreamAttempts:          NewUpstreamAttemptBudget(DefaultUpstreamAttemptLimit),
+		DispatchModelAlternatives: []string{"forbidden-model", "auto-model-b"},
+		DispatchModelAllowed: func(_ context.Context, model string) bool {
+			return model != "forbidden-model"
+		},
+		UpstreamAttempts: NewUpstreamAttemptBudget(DefaultUpstreamAttemptLimit),
 	})
 	if err != nil {
 		t.Fatalf("auto request must survive a dead model by switching models, got error: %v", err)
@@ -157,6 +160,9 @@ func TestExecuteDispatchAutoRequestSwitchesModelWhenAllCredentialsFail(t *testin
 	defer mu.Unlock()
 	if calls["auto-model-b"] == 0 {
 		t.Fatalf("the fallback model was never called; calls=%v", calls)
+	}
+	if calls["forbidden-model"] != 0 {
+		t.Fatalf("the forbidden fallback model received upstream calls: %v", calls)
 	}
 }
 

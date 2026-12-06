@@ -163,6 +163,14 @@ type monitoredResponseWriter struct {
 func (w *monitoredResponseWriter) Header() http.Header         { return w.delegate.Header() }
 func (w *monitoredResponseWriter) WriteHeader(status int)      { w.delegate.WriteHeader(status) }
 func (w *monitoredResponseWriter) Unwrap() http.ResponseWriter { return w.delegate }
+
+func (w *monitoredResponseWriter) FirstSemanticByteCallback() func() {
+	if source, ok := w.delegate.(interface{ FirstSemanticByteCallback() func() }); ok {
+		return source.FirstSemanticByteCallback()
+	}
+	return nil
+}
+
 func (w *monitoredResponseWriter) Write(p []byte) (int, error) {
 	n, err := w.delegate.Write(p)
 	if err != nil {

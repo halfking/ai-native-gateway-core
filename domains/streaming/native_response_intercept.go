@@ -10,6 +10,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/domains/hooks/response"
 	"github.com/kaixuan/llm-gateway-go/domains/streaming/executors"
+	"github.com/kaixuan/llm-gateway-go/internal/routedmodel"
 	"github.com/kaixuan/llm-gateway-go/ratelimit"
 )
 
@@ -18,8 +19,9 @@ import (
 // after upstream conversion; an upstream Chat body must never be checked in
 // place of the bytes the native client receives.
 type nativeResponseInterception struct {
-	ctx     context.Context
-	request response.InterceptRequest
+	ctx         context.Context
+	request     response.InterceptRequest
+	routedModel string
 	// failureEmit (optional) is invoked when the interceptor blocks the body,
 	// so the caller can emit an output_policy_blocked failure audit row with
 	// the chosen provider/credential attribution (R25-V). The provider body
@@ -132,7 +134,7 @@ func outputGovernanceMandatory(interceptor ResponseInterceptor) bool {
 // deferred commit recomputes for the (possibly rewritten) body.
 func copySafeUpstreamHeaders(dst, src http.Header) {
 	for key, values := range src {
-		if ratelimit.IsGatewayRateLimitScopeHeader(key) ||
+		if ratelimit.IsGatewayRateLimitScopeHeader(key) || strings.EqualFold(key, routedmodel.Header) ||
 			strings.EqualFold(key, "Content-Length") || strings.EqualFold(key, "Content-Encoding") ||
 			strings.EqualFold(key, "Connection") || strings.EqualFold(key, "Transfer-Encoding") {
 			continue

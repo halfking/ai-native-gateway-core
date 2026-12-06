@@ -94,6 +94,17 @@ func (r *WorkTypeRouteStoreRefresher) RefreshOnce(ctx context.Context) error {
 	return r.store.Reload(ctx)
 }
 
+func (r *WorkTypeRouteStoreRefresher) refreshLearning(ctx context.Context) {
+	if r.store == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	if err := r.store.ReloadLearning(ctx); err != nil {
+		slog.Warn("work type model learning reload failed", "error", err)
+	}
+}
+
 func (r *WorkTypeRouteStoreRefresher) run(ctx context.Context) {
 	defer close(r.done)
 	if ctx.Err() != nil {
@@ -103,6 +114,7 @@ func (r *WorkTypeRouteStoreRefresher) run(ctx context.Context) {
 		slog.Warn("work type route store initial reload failed", "error", err)
 	}
 
+	r.refreshLearning(ctx)
 	ticker := time.NewTicker(r.tick)
 	defer ticker.Stop()
 	for {
@@ -115,6 +127,7 @@ func (r *WorkTypeRouteStoreRefresher) run(ctx context.Context) {
 			if err := r.RefreshOnce(ctx); err != nil {
 				slog.Warn("work type route store periodic reload failed", "error", err)
 			}
+			r.refreshLearning(ctx)
 		}
 	}
 }

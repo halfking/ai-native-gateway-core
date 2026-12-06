@@ -27,6 +27,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/errorsx"
 	"github.com/kaixuan/llm-gateway-go/i18n"
 	"github.com/kaixuan/llm-gateway-go/internal/modelattr"
+	"github.com/kaixuan/llm-gateway-go/internal/routedmodel"
 	"github.com/kaixuan/llm-gateway-go/middleware"
 	"github.com/kaixuan/llm-gateway-go/modelname"
 	"github.com/kaixuan/llm-gateway-go/ratelimit"
@@ -498,6 +499,11 @@ func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request
 
 	attemptClientModel = reqBody.Model
 	requestedModel := reqBody.Model
+	if requestedModel != autoRequestMagic {
+		logCtx.captureSpecifiedWorkType(h.chatHandler.decider, r, func() string {
+			return extractSignalsForResponses(&reqBody, bodyBytes).LastUserPrompt
+		})
+	}
 
 	// model=auto: classify + rewrite before CanonicalizeClientModel.
 	//
@@ -957,10 +963,12 @@ func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request
 	dispatchAllowProviderChange, dispatchAllowModelChange, dispatchModelAlternatives := requestDispatchOptions(
 		logCtx, hasMultipleProviders(candidates),
 	)
+	dispatchModelPolicy := h.chatHandler.autoFallbackModelPolicy(dispatchAllowModelChange, keyInfo, clientProfileFromKey(keyInfo))
 	// v6 G-Ⅱ: X-Gw-Due-At 定时请求（到期前停在 dispatch 的到期堆）。
 	dispatchDueAt := parseDispatchDueAt(r)
 	// V6-W1.6 R8: class 一并写入 logCtx，供首行与完成 UPDATE 落库（608）。
 	applyRequestClassToLogCtx(logCtx, dispatchDueAt)
+	var routedStreamModel autoRoutedStreamModel
 	buildExecParams := func(streamWriter http.ResponseWriter) *executors.ExecParams {
 		return &executors.ExecParams{
 			PlatformOrigin:     platformOriginForKey(r.Context(), keyInfo),
@@ -975,6 +983,7 @@ func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request
 			IsStream:                   isStream,
 			StreamSurvivesClientCancel: explicitStreamSession(r.Context()),
 			PreStreamPrepared:          preStreamPrepared,
+			OnRoutedModel:              routedStreamModel.onFirstSemantic(logCtx, preStream, streamWriter, ProtocolOpenAIResponses),
 			DispatchDueAt:              dispatchDueAt,
 			OnStreamReady:              func() {},
 			// v6 G-Ⅲ: dispatch 回队/切换通知走 `: thinking:` SSE 注释
@@ -1020,6 +1029,7 @@ func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request
 			DispatchAllowProviderChange: dispatchAllowProviderChange,
 			DispatchAllowModelChange:    dispatchAllowModelChange,
 			DispatchModelAlternatives:   dispatchModelAlternatives,
+			DispatchModelAllowed:        dispatchModelPolicy,
 			// 2026-11-28：三面同形——内部回环流量不占指纹槽（见 internalKeyRequest）。
 			InternalRequest: internalKeyRequest(keyInfo),
 			// ★ F11（2026-11-02）：/v1/responses 会带 dispatch 的替代模型
@@ -1074,9 +1084,10 @@ func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request
 	var result *executors.ExecuteResult
 	var execErr error
 	var nativeStreamWriter *interceptingStreamWriter
+	observeStreamFrames := isStream && (h.chatHandler.responseInterceptor != nil || logCtx.IsAutoRequest)
 	if usedSurvival {
 		base := w
-		if h.chatHandler.responseInterceptor != nil {
+		if observeStreamFrames {
 			nativeStreamWriter = newInterceptingStreamWriter(w, h.chatHandler.responseInterceptor, r.Context(), response.StreamMeta{
 				SessionID:      gwSessionID,
 				RequestID:      requestID,
@@ -1107,7 +1118,7 @@ func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request
 		// intercepting writer as the survival lane; a bare writer left the
 		// whole compliance chain bypassed for ordinary streams.
 		execWriter := http.ResponseWriter(w)
-		if isStream && h.chatHandler.responseInterceptor != nil {
+		if observeStreamFrames {
 			nativeStreamWriter = newInterceptingStreamWriter(w, h.chatHandler.responseInterceptor, r.Context(), response.StreamMeta{
 				SessionID:      gwSessionID,
 				RequestID:      requestID,
@@ -1249,7 +1260,11 @@ func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request
 			// KindRequestRejected = 上游 4xx 拒收请求本身 ⇒ 落库分类必须是
 			// request_rejected（不是误导性的 model_not_found）。渲染分支在下方
 			// Exhausted 块（400 + 上游 reason 透传）。
-			if ee.LastKind == errorsx.KindRequestRejected {
+			if ee.LastKind == errorsx.KindContentFilter {
+				errCode = "content_filter"
+				errMsg = i18n.T(r.Context(), i18n.MsgContentFilter,
+					map[string]any{"Reason": extractUpstreamReason(execErr)})
+			} else if ee.LastKind == errorsx.KindRequestRejected {
 				errCode = "request_rejected"
 				errMsg = fmt.Sprintf("Upstream rejected the request for model '%s' as invalid (all %d candidates failed).", clientModel, ee.Tried)
 				if reason := extractUpstreamReason(execErr); reason != "" {
@@ -1273,9 +1288,13 @@ func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request
 		}
 		attemptErrCode = errCode
 		attemptErrMsg = errMsg
-		latency := int(time.Since(startTime).Milliseconds())
-		h.chatHandler.recordFailedRequestWithKey(requestID, clientModel, explicitOutbound,
-			attemptProviderID, attemptCredentialID, errCode, errMsg, latency, responsesBodyBytes, keyInfo, r)
+		logCtx.captureExecutionFailure(execErr)
+		logCtx.SetClientModel(clientModel)
+		logCtx.SetOutboundModel(explicitOutbound)
+		logCtx.Body = preferCapturedBody(responsesBodyBytes, logCtx.Body)
+		logCtx.EnsureCaptured()
+		providerID, credentialID := failureAttribution(execErr, candidates)
+		logCtx.EmitFailure(errCode, errMsg, providerID, credentialID)
 		*attemptLogged = true
 		if usedSurvival {
 			return
@@ -1295,15 +1314,10 @@ func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request
 		if execErr, ok := execErr.(*executors.ExecuteError); ok && execErr.Exhausted {
 			// Content moderation: render 400 with upstream reason + hint.
 			if execErr.LastKind == errorsx.KindContentFilter {
-				reason := extractUpstreamReason(execErr)
-				msg := i18n.T(r.Context(), i18n.MsgContentFilter,
-					map[string]any{"Reason": reason})
-				h.chatHandler.recordFailedRequestWithKey(requestID, clientModel, explicitOutbound,
-					attemptProviderID, attemptCredentialID, "content_filter", msg, latency, responsesBodyBytes, keyInfo, r)
 				if preStreamPrepared {
-					writeResponsesStreamError(w, msg, "content_filter")
+					writeResponsesStreamError(w, errMsg, "content_filter")
 				} else {
-					writeResponsesError(w, http.StatusBadRequest, msg, "content_filter", "content_filter")
+					writeResponsesError(w, http.StatusBadRequest, errMsg, "content_filter", "content_filter")
 				}
 				return
 			}
@@ -1372,13 +1386,15 @@ func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request
 
 	var responseBody []byte
 	outputBlocked := false
+	model := autoRoutedModel(logCtx, result)
 	if !isStream {
 		// R25-B: carry full request identity into the non-stream
 		// interception — the zero-value default previously left
 		// TenantID/SessionID empty, disabling tenant policy and owner
 		// resolution for native non-stream responses.
 		responseBody = h.writeNonStreamResponse(w, result.ResponseBody, clientModel, requestID, nativeResponseInterception{
-			ctx: r.Context(),
+			ctx:         r.Context(),
+			routedModel: model,
 			request: response.InterceptRequest{
 				SessionID:      gwSessionID,
 				RequestID:      requestID,
@@ -1405,6 +1421,10 @@ func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request
 		// a success row for a response the client never received.
 		*attemptLogged = true
 		return
+	}
+	if isStream {
+		writeRoutedStreamModel(w, model)
+		h.chatHandler.recordPendingRoutedModel(r.Context(), tenantID, gwSessionID, requestID, model)
 	}
 
 	h.chatHandler.emitTelemetry(auditBuilder.Build(), result, endUser, keyInfo, streamCapture, "responses", txResult, result.InboundBody, responseBody, logCtx)
@@ -1847,12 +1867,12 @@ func (h *ResponsesHandler) writeNonStreamResponse(w http.ResponseWriter, body []
 		respBody = convertChatResponseToResponses(body, clientModel, requestID)
 	}
 
+	var opt nativeResponseInterception
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
 	// 2026-09-29: wire 收紧 / 真实合规 hook 由 chain 走。
 	if h.chatHandler != nil && h.chatHandler.responseInterceptor != nil {
-		var opt nativeResponseInterception
-		if len(opts) > 0 {
-			opt = opts[0]
-		}
 		if opt.ctx == nil {
 			opt.ctx = context.Background()
 		}
@@ -1901,6 +1921,9 @@ func (h *ResponsesHandler) writeNonStreamResponse(w http.ResponseWriter, body []
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Request-Id", requestID)
+	if opt.routedModel != "" {
+		w.Header().Set(routedmodel.Header, opt.routedModel)
+	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(respBody)
 	return respBody

@@ -103,9 +103,10 @@ func extractSignalsForResponses(reqBody *responsesRequestBody, rawBody []byte) a
 			}
 			if err := json.Unmarshal(reqBody.Input, &items); err == nil {
 				sigs.MessageCount = len(items)
-				for _, it := range items {
-					if it.Role == "user" {
-						sigs.LastUserPrompt = string(it.Content)
+				for i := len(items) - 1; i >= 0; i-- {
+					if items[i].Role == "user" {
+						sigs.LastUserPrompt = responsesUserText(items[i].Content)
+						break
 					}
 				}
 			}
@@ -116,6 +117,27 @@ func extractSignalsForResponses(reqBody *responsesRequestBody, rawBody []byte) a
 	}
 	sigs.Language = detectLanguage(sigs.LastUserPrompt + sigs.SystemPrompt)
 	return sigs
+}
+
+func responsesUserText(content json.RawMessage) string {
+	var text string
+	if err := json.Unmarshal(content, &text); err == nil {
+		return text
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(content, &parts); err != nil {
+		return ""
+	}
+	var texts []string
+	for _, part := range parts {
+		if part.Type == "input_text" || part.Type == "text" {
+			texts = append(texts, part.Text)
+		}
+	}
+	return strings.Join(texts, " ")
 }
 
 // maybeResolveAutoForMessages is the /v1/messages counterpart of
@@ -152,12 +174,7 @@ func (h *MessagesHandler) maybeResolveAutoForMessages(reqBody *messagesRequestBo
 	}
 	reqCtx := autoroute.WithRequestID(r.Context(), r.Header.Get("X-Request-Id"))
 	reqCtx = autoroute.WithOriginActor(reqCtx, r.Header.Get(autoSourceActorHeader))
-	if workType := strings.TrimSpace(r.Header.Get(autoWorkTypeHeader)); workType != "" {
-		if l1, ok := decider.ResolveWorkType(workType); ok {
-			taskHint = l1
-			reqCtx = autoroute.WithWorkType(reqCtx, workType)
-		}
-	}
+	reqCtx, taskHint, workType := autoWorkTypeContext(reqCtx, decider, r, sigs.LastUserPrompt, taskHint)
 	// Extract X-Gw-Agent-Depth header for tier selection degradation (P1 feature).
 	if depthStr := strings.TrimSpace(r.Header.Get("X-Gw-Agent-Depth")); depthStr != "" {
 		if depth, err := strconv.Atoi(depthStr); err == nil && depth > 0 {
@@ -173,6 +190,7 @@ func (h *MessagesHandler) maybeResolveAutoForMessages(reqBody *messagesRequestBo
 	if wire != nil {
 		wire.failoverModels = append([]string(nil), decision.TierFailoverModels...)
 		wire.signals = sigs
+		wire.workType = workType
 	}
 	return rewriteBodyWithModel(rawBody, decision.ChosenModel), wire, false
 }
@@ -206,12 +224,7 @@ func (h *ResponsesHandler) maybeResolveAutoForResponses(reqBody *responsesReques
 	}
 	reqCtx := autoroute.WithRequestID(r.Context(), r.Header.Get("X-Request-Id"))
 	reqCtx = autoroute.WithOriginActor(reqCtx, r.Header.Get(autoSourceActorHeader))
-	if workType := strings.TrimSpace(r.Header.Get(autoWorkTypeHeader)); workType != "" {
-		if l1, ok := decider.ResolveWorkType(workType); ok {
-			taskHint = l1
-			reqCtx = autoroute.WithWorkType(reqCtx, workType)
-		}
-	}
+	reqCtx, taskHint, workType := autoWorkTypeContext(reqCtx, decider, r, sigs.LastUserPrompt, taskHint)
 	// Extract X-Gw-Agent-Depth header for tier selection degradation (P1 feature).
 	if depthStr := strings.TrimSpace(r.Header.Get("X-Gw-Agent-Depth")); depthStr != "" {
 		if depth, err := strconv.Atoi(depthStr); err == nil && depth > 0 {
@@ -227,6 +240,7 @@ func (h *ResponsesHandler) maybeResolveAutoForResponses(reqBody *responsesReques
 	if wire != nil {
 		wire.failoverModels = append([]string(nil), decision.TierFailoverModels...)
 		wire.signals = sigs
+		wire.workType = workType
 	}
 	return rewriteBodyWithModel(rawBody, decision.ChosenModel), wire, false
 }

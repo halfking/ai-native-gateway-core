@@ -75,6 +75,7 @@ type Response struct {
 	Status        Status `json:"status"`
 	Body          string `json:"body,omitempty"` // SSE text or JSON body
 	ContentType   string `json:"content_type"`   // "text/event-stream" | "application/json"
+	RoutedModel   string `json:"routed_model,omitempty"`
 	ProviderID    int    `json:"provider_id"`
 	CredentialID  int    `json:"credential_id"`
 	RequestHash   string `json:"request_hash"` // sha256 of request body (anti-tamper)
@@ -415,6 +416,7 @@ func (s *Store) write(ctx context.Context, r *Response) error {
 		"status":         string(r.Status),
 		"body":           r.Body,
 		"content_type":   r.ContentType,
+		"routed_model":   r.RoutedModel,
 		"provider_id":    r.ProviderID,
 		"credential_id":  r.CredentialID,
 		"request_hash":   r.RequestHash,
@@ -467,6 +469,7 @@ func parseResponse(sessionID string, fields map[string]string) *Response {
 	if v, ok := fields["content_type"]; ok {
 		r.ContentType = v
 	}
+	r.RoutedModel = fields["routed_model"]
 	if v, ok := fields["provider_id"]; ok {
 		if n, err := strconv.Atoi(v); err == nil {
 			r.ProviderID = n
