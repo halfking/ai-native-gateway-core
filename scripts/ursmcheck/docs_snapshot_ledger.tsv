@@ -1327,7 +1327,7 @@ docs/audit/playbook/runs/R98-2026-10-03/agent-wpa-r37-fixes-recheck.md	9c2bc1f16
 docs/audit/playbook/runs/R98-2026-10-03/agent-wpb-traversal-fixes.md	9c2bc1f16597cbcb6baf65f945d6f4067d2d0ab5	2026-10-03	11	0	
 docs/audit/usage_ledger缺列决策简报.md	79a554366760f9536161b06b46fa82f59f360da9	2026-10-03	2	0	
 docs/audit/verify/R66-entry2-ollama-parser-incremental.md	985d23ae911e2d4aa73382abdffddd966fd24094	2026-09-25	12	0	
-docs/audit/weekly-audit-goals-2026-12-05.md	57ce7d1881a9074384c8da1a0a09fb75b9e6b029	2026-12-06	18	0	
+docs/audit/weekly-audit-goals-2026-12-05.md	691319b7e506c7c1c5eefe7c3dcfac97d7221f5b	2026-12-06	18	0	
 docs/audit/列表控件普查.md	f9fb532193612febdee05f7766dd8d7240dd1a08	2026-10-03	1	0	
 docs/audit/第七轮-T2量具自证与三处定性.md	0b7873c07d454d4280743f81c3fb6ce09c857960	2026-10-04	1	0	
 docs/audit/第三轮-动态详情页与名称排序.md	8587e167567e7cd954a6c95a661464f1c2bfdec9	2026-10-03	1	0	
@@ -1492,6 +1492,7 @@ docs/handoff/handoff-2026-12-03-L317-cdp-rerun-rootcause-ledger.md	781e737564c9c
 docs/handoff/handoff-2026-12-04-PI-ops-remediation-automation.md	81fabad4da964869ee54e0dfe6fda5194d9844a0	2026-12-04	1	0	
 docs/handoff/handoff-2026-12-04-audit-closeout-deploy.md	d188c78241add18465e1305b4c82fc9b71267f23	2026-12-04	1	0	
 docs/handoff/handoff-2026-12-06-sensitive-env-closeout-reverify.md	e9de42b8cd8ab2e5d5db25d859d95c86633c8d8f	2026-12-06	8	2	
+docs/handoff/handoff-2026-12-06-user-profile-audit.md	247366e9a055fb3ca0576e7b8a7c49490e176b81	2026-12-06	8	0	
 docs/handoff/hosted-task-delegation-handoff.md	e2b0c75b271e814e87d1b85bedd550fef9cd5b3e	2026-09-23	4	0	
 docs/handoff/prewarm-grayscale-live-2026-11-28.md	493ca9eb40f4098170a4b508f365810d6b3a8d83	2026-11-29	5	0	
 docs/implementation-completion-report.md	274cf86f554068d24b86e6791d23ac4c92f44e72	2026-11-23	1	0	
@@ -1544,6 +1545,7 @@ docs/statistics-master-reference.md	61fafa50deb0dfe05a794b36cbb1e27f6f7f9182	202
 docs/statistics-standardization-implementation-plan.md	c41277aeea52e3bebf7a5056a8e9c1687fcf9403	2026-11-20	1	0	
 docs/storage/2026-09-24-hotzone-dual-mode-plan.md	80aa469d952f8156caf8caae035ba63a6cf190c2	2026-10-05	6	0	
 docs/storage/deployment-guide.md	d2af305a01a9e6d437e4d53e8351238ef78dc871	2026-10-01	1	0	
+docs/subscription-plans-completion-checklist.md	afe273b3bdcd2b4b99af588de67c5f83f841debf	2026-12-06	2	0	
 docs/subsystems/request-surface.md	a9181ac6c5b95563102cc22b486d5d74b64ef063	2026-12-06	3	0	
 docs/task-audit-and-revised-plan.md	274cf86f554068d24b86e6791d23ac4c92f44e72	2026-11-23	1	0	
 docs/test-results-analysis-2026-12-02.md	bddae4a6470a86c66090abeb058050848579400d	2026-12-02	2	0	
@@ -1846,4 +1848,3 @@ docs/架构优化v6/08-dispatch-executor-loop.md	362f2b88db6fc0540afe54c5b2092ca
 docs/架构优化v6/09-ir-class-journal-decoupling.md	362f2b88db6fc0540afe54c5b2092cab4b21f18a	2026-08-27	9	0	
 docs/架构优化v6/10-dual-backend-queue.md	362f2b88db6fc0540afe54c5b2092cab4b21f18a	2026-08-27	3	0	
 docs/测试/01-selfcheck-timely-recovery/cases.md	978a50d17bb7e92d29b98ce126df8ea2ce7e8a77	2026-09-09	2	0	
-docs/handoff/handoff-2026-12-06-user-profile-audit.md	247366e9a055fb3ca0576e7b8a7c49490e176b81	2026-12-06	8	0	
