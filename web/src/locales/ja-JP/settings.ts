@@ -211,62 +211,25 @@ export default {
   },
   billingWindowQuota: {
     // ウィンドウタイプ タイトル
-    fiveHourTitle: '5時間ウィンドウクォータ',
-    weeklyTitle: '週間ウィンドウクォータ',
-    monthlyTitle: '月間ウィンドウクォータ',
     
     // ウィンドウタイプ短縮名
-    fiveHour: '5時間ウィンドウ',
-    weekly: '週間ウィンドウ',
-    monthly: '月間ウィンドウ',
     
     // フォームフィールド
-    limitCredits: 'クォータ上限 (クレジット)',
-    overagePolicy: '超過ポリシー',
-    policyBill: '請求（サービス継続かつ請求）',
-    policyWarn: '警告（超過を許可ただし記録）',
-    policyBlock: 'ブロック（リクエスト拒否）',
     
     // ポリシー列挙型ラベル
-    billLabel: '請求',
-    warnLabel: '警告',
-    blockLabel: 'ブロック',
     
     // ポリシー説明
-    billHint: '超過使用を許可し、追加料金を請求',
-    warnHint: '超過使用を許可し、警告を記録',
-    blockHint: 'クォータ上限に達した場合、リクエストを拒否',
     
     // ステータス表示
-    remaining: '残りクォータ',
-    used: '使用済み',
-    total: '総クォータ',
-    utilization: '利用率',
-    periodStart: 'ウィンドウ開始時刻',
-    periodEnd: 'ウィンドウ終了時刻',
-    currentPeriod: '現在のウィンドウ',
     
     // ヒント
-    unlimitedHint: '0 に設定すると無制限',
-    currentWindowHint: '現在のウィンドウ: {start} ~ {end}',
-    noLimitSet: '制限なし',
     
     // ボタンとアクション
-    edit: '編集',
-    save: '保存',
-    cancel: 'キャンセル',
     
     // メッセージ
-    saveSuccess: 'ウィンドウクォータ設定が保存されました',
-    saveFailed: 'ウィンドウクォータ設定の保存に失敗しました',
     
     // エラー
-    invalidLimit: 'クォータ上限は負でない数値である必要があります',
-    invalidPolicy: '有効な超過ポリシーを選択してください',
     
     // 追加フィールド
-    title: '請求ウィンドウクォータ',
-    description: 'テナント請求ウィンドウクォータルールを構成',
-    noData: 'クォータデータなし',
   },
 }

@@ -312,7 +312,7 @@ export default {
    triggering: 'Analyse läuft...',
    triggerManual: 'Analyse manuell starten',
    refresh: 'Aktualisieren',
-   statPending: 'Ausstehend',   tabQueue: 'Fehlerwarteschlange',
+   tabQueue: 'Fehlerwarteschlange',
    tabResults: 'Analyseergebnisse',
    filterAllStatus: 'Alle Statuswerte',
    colErrorType: 'Fehlertyp',

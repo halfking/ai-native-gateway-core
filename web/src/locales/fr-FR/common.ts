@@ -320,7 +320,7 @@ export default {
    triggering: 'Analyse en cours...',
    triggerManual: 'Lancer l\'analyse',
    refresh: 'Rafraîchir',
-   statPending: 'En attente d\'analyse',   tabQueue: 'File d\'erreurs',
+   tabQueue: 'File d\'erreurs',
    tabResults: 'Résultats d\'analyse',
    filterAllStatus: 'Tous les statuts',
    colErrorType: 'Type d\'erreur',
