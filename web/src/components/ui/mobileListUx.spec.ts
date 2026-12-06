@@ -184,7 +184,13 @@ const NON_NAVIGABLE: Array<[string, number, string]> = [
   //   原因：本轮把错误文案统一接到 src/i18n/errorSurface.ts 的 surfaceError()
   //   ⇒ 该文件的 <script setup> 头部**新增了 1 行 import** ⇒ 其后所有行号整体 +1。
   //   与 QualityCorrelationsView（186→223）、UserProfileView（285/308→286/309）同类。
-  ['src/views/tenant/MaaSAccountView.vue', 283, '账号内嵌表，无账号详情页'],
+  // ⚠ 行号锚点：2026-12-07（L408 轮）由 283 改为 282（−1）。
+  //   原因：`fb127d4cff`（L402 续／L403「马甲标签 i18n 化」轮）在该文件的
+  //   import 段删了 3 行常量导入（MAAS_*_LABELS）、加了 1 行 useEnumLabel 导入
+  //   （−2），又在 <script setup> 里加了 1 行 `const enumLabel = useEnumLabel()`
+  //   （+1）⇒ 净 −1 ⇒ 其后所有行号整体 −1。
+  //   ★ 契约语义未变（账号内嵌表仍无 compact 入口、无二级目的地）⇒ 只重锁行号。
+  ['src/views/tenant/MaaSAccountView.vue', 282, '账号内嵌表，无账号详情页'],
   // ⚠ 行号锚点：2026-10-28 **新登记**（此前本视图不在表里 ⇒ 不是行号漂移）。
   //   起因：`eb6f6582d`（分支审计轮）为修「compact-card 覆盖率基线红」，
   //   给本视图接上了 <ResponsiveDataView>（compact 出卡片、桌面 <table> 逐字保留）。
@@ -218,7 +224,13 @@ const NON_NAVIGABLE: Array<[string, number, string]> = [
   //   原因：该轮在 stat-cards 与柱状趋势卡之间插入了 9 项统计卡栅格与
   //   ModelTrendChart 折线图两个块（含 script 侧 state/loader）⇒ 其后行号整体 +99。
   //   ★ 契约语义未变（账本内嵌表仍无 compact 入口、无二级目的地）⇒ 只重锁行号。
-  ['src/views/tenant/MaaSUsageView.vue', 458, '用量内嵌表，无用量详情页'],
+  // ⚠ 行号锚点：2026-12-07（L408 轮）由 458 改为 459（+1）。
+  //   原因：`fb127d4cff`（L402 续／L403「马甲标签 i18n 化」轮）在该文件的
+  //   import 段删了 1 行常量导入（MAAS_LEDGER_TYPE_LABELS）、加了 1 行
+  //   useEnumLabel 导入（净 0），又在 <script setup> 里加了 1 行
+  //   `const enumLabel = useEnumLabel()`（+1）⇒ 净 +1 ⇒ 其后行号整体 +1。
+  //   ★ 契约语义未变（账本内嵌表仍无 compact 入口、无二级目的地）⇒ 只重锁行号。
+  ['src/views/tenant/MaaSUsageView.vue', 459, '用量内嵌表，无用量详情页'],
   // ⚠ 行号锚点：2026-10-27 第 16 增量（错误出口轮）由 207 改为 208。
   //   原因：本轮把错误文案统一接到 src/i18n/errorSurface.ts 的 surfaceError()
   //   ⇒ 该文件的 <script setup> 头部**新增了 1 行 import** ⇒ 其后所有行号整体 +1。

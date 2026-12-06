@@ -1,20 +1,43 @@
-// SelfUpdateView.test.ts —— 自更新页的「结论不可得 ≠ 已是最新」判据。
+// SelfUpdatePanel.test.ts —— 自更新面板的「结论不可得 ≠ 已是最新」判据。
+//
+// ★ 为什么是**平移**而不是新写
+// ----------------------------
+// IA Phase B（2026-12-07）把 `views/admin/SelfUpdateView.vue` **退役**并合并进
+// `components/lifecycle/SelfUpdatePanel.vue`（见 `web/src/pending-deletion/README.md`），
+// 路由 `/admin/self-update` 改为 redirect ⇒ 但**原测试文件被留在原位**，
+// 它仍 `import './SelfUpdateView.vue'` ⇒ 收集期即失败
+// （`Failed to resolve import "./SelfUpdateView.vue"`）⇒ 190 个测试文件里唯一红的一个。
+// ⇒ 本文件把那条安全不变量**平移到活面**（面板），原孤儿测试文件随本次平移一并删除。
+//
+// ★ 为什么断言能逐条平移（而不是照抄）
+// --------------------------------
+// 面板与被退役的视图在下列面上**同构**：
+//   · DOM 锚点：`.stat--current .stat__value` ／ `.stat--latest .stat__value` ／
+//     `[data-test="state-line"]` ／ `[data-test="check-now"]` ／
+//     `[data-test="latest-version"]` ／ `[data-test="install-now"]` ／
+//     `[data-test="source-build"]` ／ `.source-form__input input`；
+//   · 调用签名：`installVersion(version, { mode: 'artifact', restart: true })` ／
+//     `sourceBuildVersion(version, { source: { ref } })`；
+//   · 取数面：`getCheckStatus` ／ `getInstallStatus` ／ `getNodeUpgradeStatus` ／
+//     `getNotifications` ／ `runCheck`。
+// ⇒ 差异只在**文案**：面板把「状态未知／已是最新」收敛成
+//   `版本状态未知` ／ `当前已是最新版本`（仍分别含「状态未知」「已是最新」两个子串）。
 //
 // ## 挡住的是什么
-//
-// 自更新页的唯一危险形态是**把「没查成」显示成「已是最新」**：
+// ------------
+// 自更新面板的唯一危险形态是**把「没查成」显示成「已是最新」**：
 // 用户看到绿色标签就以为补丁已经检查过、没有新版本 ⇒ 直接跳过安全更新。
 //
 // 本仓已有同族血案（web/src/views/lifecycle/upgradeLatestVsUnknown.test.ts）：
 // 旧实现在检查失败时说「已是最新」，并且把「最新版本」栏回退成当前版本号，
 // 两栏同数看起来像「确认过是最新的」。
 //
-// 本页把检索结论收敛成四态（notConfigured / unknown / upToDate / available），
+// 本面板把检索结论收敛成四态（notConfigured / unknown / upToDate / available），
 // 只有**真的查成了**才允许出现「已是最新」这类结论。
 //
 // ## 判据钉住的是什么
-//
-//   ① 初始结论就是失败   → 出现「状态未知」，不出现「已是最新」
+// ------------------
+//   ① 初始结论就是失败   → 出现「版本状态未知」，不出现「已是最新」
 //   ② 点「立即检查」失败  → 同上（失败必须是 unknown，不能是 upToDate）
 //   ③ 未配置远端源        → 明确说「未配置」，不出现「已是最新」
 //   ④ 「最新版本」栏      → 结论不可得时**不回退成当前版本号**（两栏不能同数）
@@ -94,18 +117,20 @@ const CHECK_FAILED_OUTCOME = {
 const CHECK_OK_OUTCOME = { ok: true as const, result: RESULT_WITH_UPDATE }
 
 async function render() {
-  const View = (await import('./SelfUpdateView.vue')).default
-  const w = mount(View, {
+  const Panel = (await import('./SelfUpdatePanel.vue')).default
+  const w = mount(Panel, {
     global: { plugins: [testI18n] },
   })
-  // onMounted 里三个取数面并发 ⇒ 两次 flush 足够跑到断言点。
-  await flushPromises()
-  await flushPromises()
+  // onMounted 里四个取数面并发 ⇒ 轮询到「状态行」出现（loading 落 false）为止。
+  for (let i = 0; i < 20; i++) {
+    await flushPromises()
+    if (w.find('[data-test="state-line"]').exists()) break
+  }
   return w
 }
 
 /** 取「当前版本 / 最新版本」两栏的取值（锚到具体节点，不做全文正则）。 */
-async function versionCells(w: Awaited<ReturnType<typeof render>>) {
+function versionCells(w: Awaited<ReturnType<typeof render>>) {
   const current = w.find('.stat--current .stat__value')
   const latest = w.find('.stat--latest .stat__value')
   expect(current.exists(), '状态卡应有「当前版本」栏').toBe(true)
@@ -116,7 +141,7 @@ async function versionCells(w: Awaited<ReturnType<typeof render>>) {
   }
 }
 
-describe('自更新页：检查失败 ≠ 已是最新', { timeout: 20_000 }, () => {
+describe('自更新面板：检查失败 ≠ 已是最新', { timeout: 20_000 }, () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -159,7 +184,7 @@ describe('自更新页：检查失败 ≠ 已是最新', { timeout: 20_000 }, ()
     vi.spyOn(ElMessage, 'error').mockImplementation(() => undefined as never)
   })
 
-  it('① 初始结论就是失败 → 「状态未知」而不是「已是最新」', async () => {
+  it('① 初始结论就是失败 → 「版本状态未知」而不是「已是最新」', async () => {
     vi.mocked(getCheckStatus).mockResolvedValue({
       configured: true,
       checked: true,
@@ -169,13 +194,13 @@ describe('自更新页：检查失败 ≠ 已是最新', { timeout: 20_000 }, ()
     } as never)
     const w = await render()
     const text = w.text()
-    expect(text).toContain('状态未知')
+    expect(text).toContain('版本状态未知')
     expect(text).not.toContain('已是最新')
     // 失败原因必须落到页面上（否则「状态未知」没有下一步线索）。
     expect(text).toContain('connection refused')
   })
 
-  it('② 点「立即检查更新」失败 → 同样是「状态未知」，绝不改口说「已是最新」', async () => {
+  it('② 点「立即检查更新」失败 → 同样是「版本状态未知」，绝不改口说「已是最新」', async () => {
     vi.mocked(runCheck).mockResolvedValue(CHECK_FAILED_OUTCOME as never)
     // 检查失败后，后端状态快照里的结论也是失败那份。
     vi.mocked(getCheckStatus).mockResolvedValue({
@@ -190,7 +215,7 @@ describe('自更新页：检查失败 ≠ 已是最新', { timeout: 20_000 }, ()
     await flushPromises()
     await flushPromises()
     const text = w.text()
-    expect(text).toContain('状态未知')
+    expect(text).toContain('版本状态未知')
     expect(text).not.toContain('已是最新')
   })
 
@@ -202,7 +227,7 @@ describe('自更新页：检查失败 ≠ 已是最新', { timeout: 20_000 }, ()
     expect(text).not.toContain('已是最新')
     // 未配置远端源时 admin 族端点不带版本号 ⇒ 「当前版本」仍要显示（公开端点兜底），
     // 否则状态卡在最需要它的时候是空的。
-    const { current } = await versionCells(w)
+    const { current } = versionCells(w)
     expect(current).toBe('2.9.0')
   })
 
@@ -215,7 +240,7 @@ describe('自更新页：检查失败 ≠ 已是最新', { timeout: 20_000 }, ()
       result: RESULT_FAILED,
     } as never)
     const w = await render()
-    const { current, latest } = await versionCells(w)
+    const { current, latest } = versionCells(w)
     expect(current).toBe('2.9.0')
     // 关键断言：这一栏是占位符，不是 2.9.0。
     expect(latest).not.toBe(current)
@@ -254,11 +279,11 @@ describe('自更新页：检查失败 ≠ 已是最新', { timeout: 20_000 }, ()
 
   it('⑦ 正向对照：查成且有更新 → 显示最新版本号与升级按钮', async () => {
     const w = await render()
-    const { latest } = await versionCells(w)
+    const { latest } = versionCells(w)
     expect(latest).toBe('3.0.0')
     expect(w.find('[data-test="latest-version"]').text()).toBe('3.0.0')
     expect(w.find('[data-test="install-now"]').exists()).toBe(true)
-    expect(w.text()).not.toContain('状态未知')
+    expect(w.text()).not.toContain('版本状态未知')
   })
 
   it('⑧ 正向对照：查成且确为最新 → 才显示「已是最新」', async () => {
@@ -271,11 +296,11 @@ describe('自更新页：检查失败 ≠ 已是最新', { timeout: 20_000 }, ()
     } as never)
     const w = await render()
     const text = w.text()
-    expect(text).toContain('已是最新')
-    expect(text).not.toContain('状态未知')
+    expect(text).toContain('当前已是最新版本')
+    expect(text).not.toContain('版本状态未知')
     // 同时证明「最新版本」这一栏在另一种数据下确实会显示版本号
     //（排除 ④ 恒绿是因为锚点根本读不到东西）。
-    const { current, latest } = await versionCells(w)
+    const { current, latest } = versionCells(w)
     expect(latest).toBe('2.9.0')
     expect(latest).toBe(current)
   })
