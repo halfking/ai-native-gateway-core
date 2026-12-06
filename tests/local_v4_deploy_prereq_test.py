@@ -104,7 +104,26 @@ def case_password_encoding(script_text: str) -> None:
     if max(require_at) > min(encode_at):
         fail("★ percent-encode 排在 `:?` 非空检查**之前**（★ 那样检查的是编码后的值 ★）★")
         return
-    ok("C1：★ 口令在 `:?` 检查之后、★ compose 调用之前被 percent-encode ★")
+    # ★★ L377 轮补的漏洞：★ 「算了编码」≠「compose 读到的是编码后的值」★★
+    # ★ 漏掉 export 这一步时、★ compose 拿到的仍是**未编码的原文** ⇒ ★ 而门照样绿
+    # ⇒ ★ 必须断言「编码结果被**同名 export** 回 compose 能读到的那个变量」。
+    export_at = [i for i, l in enumerate(lines)
+                 if not l.lstrip().startswith("#")
+                 and re.match(r'\s*export\s+LLM_GATEWAY_DB_PASSWORD\s*=', l)]
+    if not export_at:
+        fail("★ 脚本没有把编码后的口令 export 回 LLM_GATEWAY_DB_PASSWORD"
+             "（★ compose 读到的是**未编码**的原文、★ 编码白做 ★）★")
+        return
+    if not any("__enc_pwd" in lines[i] for i in export_at):
+        fail("★ export 的右值不是编码结果变量（★ export 的是原文 ⇒ 编码白做 ★）★")
+        return
+    if min(export_at) < min(encode_at):
+        fail("★ export 排在 percent-encode **之前**（★ 顺序反了 ★）★")
+        return
+    if max(export_at) > up:
+        fail("★ export 排在 compose 调用**之后**（★ compose 读不到 ★）★")
+        return
+    ok("C1：★ 口令在 `:?` 检查之后、★ compose 调用之前被 percent-encode 并 export 回同一变量名 ★")
 
 
 def case_bind_dirs_created(script_text: str) -> None:
@@ -169,6 +188,15 @@ def case_negative_control(script_text: str, compose_text: str) -> None:
     before = len(FAILURES)
     case_password_encoding(script_text.replace("urllib.parse.quote", "NOT_A_QUOTE"))
     flipped(before, "percent-encode", "①")
+
+    # ①b ★ L377 轮补的负控：★ 去掉 export ⇒ C1 必须红（★ 且红在 export 那一句上 ★）
+    # ★ 没有这条负控时、★ 「算了编码但没 export」是门照样绿的**恒绿漏洞** ★
+    before = len(FAILURES)
+    _broken_export = "\n".join(
+        l for l in script_text.split("\n")
+        if not re.match(r'\s*export\s+LLM_GATEWAY_DB_PASSWORD\s*=', l))
+    case_password_encoding(_broken_export)
+    flipped(before, "export", "①b")
 
     # ② 去掉 mkdir ⇒ C2 必须红
     before = len(FAILURES)
