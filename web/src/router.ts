@@ -123,6 +123,10 @@ const RequestActionsView = () => import('./views/RequestActionsView.vue')
 const StorageAndLogConfigView = () => import('./views/StorageAndLogConfigView.vue')
 const ReconciliationReportView = () => import('./views/admin/ReconciliationReport.vue')
 const PluginSettingsPage = () => import('./views/management/PluginSettingsPage.vue')
+// P2-4（2026-12-06）：插件页 iframe 宿主（docs/architecture/plugin-ui-runtime.md）。
+// 插件静态资产由网关 /plugins/<id>/<path> 服务；宿主只负责 postMessage 桥
+// （hyper:navigate-back → BackDispatcher；hyper:set-title → titleResolver）。
+const PluginMount = () => import('./components/plugin/PluginMount.vue')
 // 2026-11-23 W2-Q2：团队层级管理（团队列表 + 团队详情）。
 // 后端契约：admin/team_handlers.go 注册 /api/admin/teams*（全部走 h.admin(...)）。
 const TeamListView = () => import('./views/TeamListView.vue')
@@ -437,6 +441,11 @@ export const router = createRouter({
     { path: '/admin/reconciliation', component: ReconciliationReportView, meta: { requiresSuper: true } }, // 对账报表（供应商/内部双视角 + Excel 导出，2026-09-25）
     { path: '/admin/billing/window-quota', component: WindowQuotaUsageView, meta: { requiresAuth: true } }, // 窗口配额使用情况（三窗口用量趋势 + 配额卡片）
     { path: '/admin/plugin-settings', component: PluginSettingsPage, meta: { requiresSuper: true } }, // 插件提供商配置（Native/Casdoor 切换，2026-11-15）
+    // P2-4 插件页 iframe 宿主（2026-12-06）。鉴权与 /admin/* 同档 requiresAuth：
+    //   页面内容是各插件自己的 web 产物（网关 /plugins/* 静态服务，端点自守卫），
+    //   宿主只加 postMessage 桥。可见性仍由插件 nav 条目的 super/platform_ops/
+    //   tenant_only 三旗经 canShowNavItem 控制（菜单不渲染就到不了这路由）。
+    { path: '/plugins-host/:pluginId/:pagePath(.*)', component: PluginMount, meta: { requiresAuth: true } },
     // 2026-11-23 W2-Q2：团队层级管理（列表 + 详情）。租户内资源。
     // ★ 权限档选 requiresAuth（与 /users、/admin/session-analytics/* 同档），理由：
     //   ① 后端 admin/team_handlers.go 的全部端点走 `h.admin(...)` = **AdminMiddleware**

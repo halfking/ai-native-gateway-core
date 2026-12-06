@@ -563,14 +563,18 @@ export interface RemoteNavEntry {
 export function remoteNavToNavItems(entries: RemoteNavEntry[]): NavItem[] {
   if (!entries || entries.length === 0) return []
   return entries.map((e) => ({
-    path: e.route_url,
+    // P2-4（2026-12-06，docs/architecture/plugin-ui-runtime.md）：data 页改为
+    // 壳内 iframe 宿主路由 /plugins-host/<id>/<path>（hyper 桥接管返回与标题）；
+    // route_url 的 /plugins/ 段映射到 /plugins-host/。settings 页维持
+    // external 整页跳转（宿主渲染表单，不经 iframe）。宿主路由 requiresAuth。
+    path: e.page_type === 'data' ? e.route_url.replace(/^\/plugins\//, '/plugins-host/') : e.route_url,
     labelKey: e.label_key || undefined,
     icon: e.icon || '🧩',
     super: e.super,
     platformOps: e.platform_ops,
     tenantOnly: e.tenant_only,
     hideForTenant: e.platform_ops, // mirrors static convention
-    external: true,
+    external: e.page_type !== 'data',
     plugin: e.plugin_id,
   }))
 }
