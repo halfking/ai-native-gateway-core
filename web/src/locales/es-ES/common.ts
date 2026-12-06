@@ -311,7 +311,7 @@ export default {
    triggering: 'Analizando...',
    triggerManual: 'Activar análisis manual',
    refresh: 'Actualizar',
-   statPending: 'Pendiente de análisis',   tabQueue: 'Cola de errores',
+   tabQueue: 'Cola de errores',
    tabResults: 'Resultados del análisis',
    filterAllStatus: 'Todos los estados',
    colErrorType: 'Tipo de error',
