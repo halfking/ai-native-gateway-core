@@ -355,7 +355,7 @@ run_gates() {
   [[ -n "$g6_yesterday" ]] || g6_yesterday="$(date -v-1d +%F 2>/dev/null || date -d 'yesterday' +%F 2>/dev/null || true)"
   [[ -n "$g6_today" ]] || g6_today="$(date +%F)"
   if [[ -z "$g6_token" || -z "$g6_yesterday" ]]; then
-    echo "G6 FAILED: 拿不到 admin token 或算不出日期（token_len=${#g6_token} yesterday=$g6_yesterday）"
+    echo "G6 FAILED: 拿不到 admin token 或算不出日期（token_len=${#g6_token} yesterday=${g6_yesterday}）"
     fails=$((fails+1))
   else
     g6_raw=$(curl -s -w '\n%{http_code}' --max-time 20 -H "Authorization: Bearer ${g6_token}" \
@@ -365,7 +365,10 @@ run_gates() {
     g6_ver=$(echo "$g6_body" | jq -r '.version // empty' 2>/dev/null || true)
     g6_src=$(echo "$g6_body" | jq -r '.projection.source // empty' 2>/dev/null || true)
     if [[ "$g6_code" == "200" && "$g6_ver" == "request-reconciliation-v2" && "$g6_src" == "request_metrics" ]]; then
-      ok "G6 日报终版口径 ok（day=$g6_yesterday version=$g6_ver projection.source=$g6_src）"
+      # ★ 2026-12-06 订正：$g6_src 后紧跟全角「）」⇒ bash 把多字节字符切进
+      #   变量名（g6_src） ⇒ set -u 报 unbound variable，G6 恒死在这一行。
+      #   花括号定界（${g6_src}）修复；与本文件其他多字节相邻变量的写法对齐。
+      ok "G6 日报终版口径 ok（day=${g6_yesterday} version=${g6_ver} projection.source=${g6_src}）"
     else
       echo "G6 FAILED: day=$g6_yesterday 的日报口径不对 code=$g6_code version='$g6_ver' projection.source='$g6_src' body=$(echo "$g6_body" | head -c 300)"
       fails=$((fails+1))
@@ -377,9 +380,9 @@ run_gates() {
     g6_body=$(echo "$g6_raw" | sed '$d')
     g6_ver=$(echo "$g6_body" | jq -r '.version // empty' 2>/dev/null || true)
     if [[ "$g6_code" != "200" || "$g6_ver" != "request-reconciliation-v2" ]]; then
-      ok "G6 当天（$g6_today）不出终版日报（★ 口径：只有结束的日才有终版 ★ code=$g6_code）"
+      ok "G6 当天（${g6_today}）不出终版日报（★ 口径：只有结束的日才有终版 ★ code=${g6_code}）"
     else
-      echo "G6 FAILED: 当天（$g6_today）竟返回了终版日报（★ 与口径不符 ★）"
+      echo "G6 FAILED: 当天（${g6_today}）竟返回了终版日报（★ 与口径不符 ★）"
       fails=$((fails+1))
     fi
   fi
