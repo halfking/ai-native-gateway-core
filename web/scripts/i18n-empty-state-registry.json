@@ -169,6 +169,10 @@
     {
       "key": "tenants.detail.keys.emptyNoResult",
       "kind": "NoResult"
+    },
+    {
+      "key": "tenants.detail.billing.emptyNoResult",
+      "kind": "NoResult"
     }
   ]
 }

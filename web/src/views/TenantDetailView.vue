@@ -997,17 +997,17 @@ watch(() => route.params.tenantId, () => {
             />
           </div>
           <label for="billing-owner-user">{{ $t('common.terms.user') }}:</label>
-          <input id="billing-owner-user" v-model="billingOwnerUser" class="billing-user-input" placeholder="按 API Key 所属用户过滤" @keyup.enter="loadBilling" />
+          <input id="billing-owner-user" v-model="billingOwnerUser" class="billing-user-input" :placeholder="$t('tenants.detail.billing.ownerFilterPlaceholder')" @keyup.enter="loadBilling" />
           <button class="btn btn-primary btn-sm" :disabled="billingLoading" @click="loadBilling">{{ billingLoading ? $t('common.feedback.loading') : $t('common.terms.query') }}</button>
         </div>
 
         <div v-if="billing" class="stat-cards">
-          <div class="stat-card"><div class="stat-label">计费组合</div><div class="stat-value">{{ billing.rows.length }}</div></div>
-          <div class="stat-card"><div class="stat-label">积分消耗</div><div class="stat-value">{{ fmtNum(billing.rows.reduce((sum, row) => sum + row.credits_charged, 0)) }}</div></div>
-          <div class="stat-card"><div class="stat-label">上游成本（USD）</div><div class="stat-value">{{ fmtCost(billingTotals.upstream) }}</div></div>
-          <div class="stat-card"><div class="stat-label">{{ projectedBilling ? $t('tenants.detail.estimatedRevenue') : '租户收入' }}</div><div class="stat-value">{{ fmtCost(billingTotals.revenue) }}</div></div>
-          <div class="stat-card"><div class="stat-label">{{ projectedBilling ? $t('tenants.detail.estimatedMargin') : '毛利' }}</div><div class="stat-value" :class="{ 'negative-value': (billingTotals.margin ?? 0) < 0 }">{{ fmtCost(billingTotals.margin) }}</div></div>
-          <div class="stat-card"><div class="stat-label">取消后计费</div><div class="stat-value">{{ fmtNum(billing.rows.reduce((sum, row) => sum + row.cancelled_billed_requests, 0)) }}</div></div>
+          <div class="stat-card"><div class="stat-label">{{ $t('tenants.detail.billing.statCombos') }}</div><div class="stat-value">{{ billing.rows.length }}</div></div>
+          <div class="stat-card"><div class="stat-label">{{ $t('tenants.detail.billing.statCredits') }}</div><div class="stat-value">{{ fmtNum(billing.rows.reduce((sum, row) => sum + row.credits_charged, 0)) }}</div></div>
+          <div class="stat-card"><div class="stat-label">{{ $t('tenants.detail.billing.statUpstreamCost') }}</div><div class="stat-value">{{ fmtCost(billingTotals.upstream) }}</div></div>
+          <div class="stat-card"><div class="stat-label">{{ projectedBilling ? $t('tenants.detail.estimatedRevenue') : $t('tenants.detail.billing.statRevenue') }}</div><div class="stat-value">{{ fmtCost(billingTotals.revenue) }}</div></div>
+          <div class="stat-card"><div class="stat-label">{{ projectedBilling ? $t('tenants.detail.estimatedMargin') : $t('tenants.detail.billing.statMargin') }}</div><div class="stat-value" :class="{ 'negative-value': (billingTotals.margin ?? 0) < 0 }">{{ fmtCost(billingTotals.margin) }}</div></div>
+          <div class="stat-card"><div class="stat-label">{{ $t('tenants.detail.billing.statCancelledBilled') }}</div><div class="stat-value">{{ fmtNum(billing.rows.reduce((sum, row) => sum + row.cancelled_billed_requests, 0)) }}</div></div>
         </div>
         <p v-if="projectedBilling" class="text-muted billing-note">{{ $t('tenants.detail.creditReferenceNotice') }}</p>
         <p v-if="billingTotals.missingCost" class="text-muted billing-note">{{ $t('tenants.detail.usdCoverage', { n: billingTotals.missingCost }) }}</p>
@@ -1015,15 +1015,15 @@ watch(() => route.params.tenantId, () => {
 
         <div class="billing-table-wrap">
           <table class="table billing-table">
-            <thead><tr><th>{{ $t('common.terms.user') }}</th><th>{{ $t('common.terms.provider') }}</th><th>{{ $t('common.credentialFallback') }}</th><th>{{ $t('common.terms.model') }}</th><th>{{ $t('common.terms.request') }}</th><th>输入 / 输出</th><th>缓存读 / 写</th><th>{{ $t('common.unit.credits') }}</th><th>{{ $t('common.terms.cost') }}</th><th>{{ projectedBilling ? $t('tenants.detail.estimatedRevenue') : '收入' }}</th><th>{{ projectedBilling ? $t('tenants.detail.estimatedMarginRate') : '毛利率' }}</th><th>取消计费</th></tr></thead>
+            <thead><tr><th>{{ $t('common.terms.user') }}</th><th>{{ $t('common.terms.provider') }}</th><th>{{ $t('common.credentialFallback') }}</th><th>{{ $t('common.terms.model') }}</th><th>{{ $t('common.terms.request') }}</th><th>{{ $t('tenants.detail.billing.colTokenInOut') }}</th><th>{{ $t('tenants.detail.billing.colCacheReadWrite') }}</th><th>{{ $t('common.unit.credits') }}</th><th>{{ $t('common.terms.cost') }}</th><th>{{ projectedBilling ? $t('tenants.detail.estimatedRevenue') : $t('tenants.detail.billing.colRevenue') }}</th><th>{{ projectedBilling ? $t('tenants.detail.estimatedMarginRate') : $t('tenants.detail.billing.colMarginRate') }}</th><th>{{ $t('tenants.detail.billing.colCancelledBilled') }}</th></tr></thead>
             <tbody>
               <tr v-for="row in billing?.rows || []" :key="JSON.stringify([row.provider_id, row.credential_id, row.canonical_id, row.owner_user, row.model])">
-                <td>{{ row.owner_user || '未标记' }}</td><td>{{ row.provider_name || '未标记' }}</td><td><code>{{ row.credential_label || row.credential_id || '未标记' }}</code></td><td><code>{{ row.model }}</code></td>
+                <td>{{ row.owner_user || $t('tenants.detail.billing.unlabeled') }}</td><td>{{ row.provider_name || $t('tenants.detail.billing.unlabeled') }}</td><td><code>{{ row.credential_label || row.credential_id || $t('tenants.detail.billing.unlabeled') }}</code></td><td><code>{{ row.model }}</code></td>
                 <td>{{ fmtNum(row.requests) }}</td><td class="mono">{{ fmtNum(row.prompt_tokens) }} / {{ fmtNum(row.completion_tokens) }}</td><td class="mono">{{ fmtNum(row.cache_read_tokens) }} / {{ fmtNum(row.cache_write_tokens) }}</td><td class="mono">{{ fmtNum(row.credits_charged) }}</td>
                 <td>{{ fmtCost(row.upstream_cost_usd) }}</td><td>{{ fmtCost(projectedBilling ? row.estimated_revenue_usd : row.tenant_revenue_usd) }}</td><td :class="{ 'negative-value': ((projectedBilling ? row.estimated_margin_rate : row.gross_margin_rate) ?? 0) < 0 }">{{ fmtRate(projectedBilling ? row.estimated_margin_rate : row.gross_margin_rate) }}</td>
                 <td><span v-if="row.cancelled_billed_requests" class="badge badge-yellow">{{ row.cancelled_billed_requests }}</span><span v-else>—</span></td>
               </tr>
-              <tr v-if="!billingLoading && (!billing || billing.rows.length === 0)"><td colspan="12" class="table-empty">暂无已计费明细</td></tr>
+              <tr v-if="!billingLoading && (!billing || billing.rows.length === 0)"><td colspan="12" class="table-empty">{{ $t('tenants.detail.billing.emptyNoResult') }}</td></tr>
             </tbody>
           </table>
         </div>
