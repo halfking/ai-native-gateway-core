@@ -450,7 +450,7 @@ export default {
   },
   maas: {
     pool: {
-      subscriptionQuota: 'حصة الاشتراك',
+      subscription_quota: 'حصة الاشتراك',
       granted: 'أرصدة ممنوحة',
       purchased: 'أرصدة مشتراة',
     },
