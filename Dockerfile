@@ -46,6 +46,13 @@ COPY . .
 # 但真正的兜底应是 .dockerignore（它与构建上下文怎么来的无关）。
 RUN find . -type f \( -name '._*' -o -name '.DS_Store' \) -delete
 
+# 2026-12-06: 前端构建（三级配额制UI）
+RUN apk --no-cache add nodejs npm && \
+    cd /app/web && \
+    npm install && \
+    npm run build && \
+    cd /app
+
 # 编译
 # 2026-09-05: 双模式存储架构引入 mattn/go-sqlite3（CGO 包，lite 模式必需）。
 #   - 显式安装 gcc/musl-dev 保证 C 工具链存在（部分精简 golang-alpine 镜像不含）；
@@ -74,6 +81,9 @@ WORKDIR /app
 
 # 复制二进制文件
 COPY --from=builder /app/bin/llm-gateway .
+
+# 复制前端构建产物（2026-12-06: 三级配额制UI）
+COPY --from=builder /app/web/dist ./web/dist
 
 # 复制配置文件
 COPY config.example.yaml config.yaml
