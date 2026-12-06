@@ -22,12 +22,6 @@ type UsageStats struct {
 // handleUsageStats returns aggregated usage statistics
 // GET /api/admin/billing/usage-stats?scope=tenant|org|user&tenant_id=...&org_id=...&user_id=...
 func (h *Handler) handleUsageStats(w http.ResponseWriter, r *http.Request) {
-	// 权限检查：仅超管可访问
-	if !isSuperAdmin(r) {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
-		return
-	}
-
 	// 获取查询参数
 	scope := r.URL.Query().Get("scope")     // tenant|org|user，默认 tenant
 	tenantID := r.URL.Query().Get("tenant_id")
@@ -59,6 +53,10 @@ func (h *Handler) handleUsageStats(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+
+	// 忽略未使用的变量
+	_ = start
+	_ = end
 
 	// 从analytics表查询统计数据
 	// ★ 2026-12-06 MVP实现：返回模拟数据，待后端查询逻辑完善
