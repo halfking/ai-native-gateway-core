@@ -17,7 +17,7 @@
 #   ⇒ ⇒ 对**任何**轮号都返回 0 ⇒ ⇒ 「四查全 0」变成【★ 恒真 ★】的假阴性。
 #
 #   ★ 实测（本轮、2026-12-07、macOS 26.2 / BSD grep 2.6.0-FreeBSD）：
-#     BSD  版式  ⇒ 主档 22 个段头匹配 0、★ 归档档 297 个段头匹配 0
+#     BSD  版式  ⇒ 主档【★ 运行时数出 ★】个段头匹配 0、★ 归档档【★ 运行时数出 ★】个段头匹配 0
 #     POSIX 版式  ⇒ 主档 22、★ 归档档 297（★ 如实检出 ★）
 #
 # ★ 【★ 这条门存在的理由 ★】：
@@ -51,6 +51,7 @@ set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MAIN="${REPO_ROOT}/AGENTS.md"
+ARCHIVE="${REPO_ROOT}/AGENTS-archive-20261031.md"
 
 PASS=0
 FAIL=0
@@ -73,17 +74,6 @@ PROBE_POSIX='^>[[:space:]]*[★[:space:]]*\*\*[★[:space:]]*L[0-9]+[（(★]'
 #   ★ 不是仓库的错 ⇒ ★ 若本门对它判红 ⇒ ★ 本门在 macOS 上【★ 永远红 ★】
 #   ⇒ ★ ⇒ 而【★ 常红的门等于没有门 ★】⇒ ★ 本门只【★ 如实披露 ★】、
 #   ★ 把判红留给【★ 真正该由人改的东西 ★】：★ 规范处登记的写法（★ 断言 ④ ★）。
-bsd_main=$(grep -cE "${PROBE_BSD}" "${MAIN}" 2>/dev/null || true)
-bsd_broken=0
-if [[ "${bsd_main}" -ge 1 ]]; then
-  ok "BSD 段头探测对真实主档检出 ${bsd_main} 个 ⇒ ★ 本平台有检出能力 ✔ ★"
-else
-  bsd_broken=1
-  printf 'DISCLOSURE: BSD 段头探测对真实主档检出 0 个 ⇒ ★ **零检测力**（★ 本平台固有行为、★ 不判红 ★）\n'
-  printf 'DISCLOSURE:   ⇒ ★ 「★ 四查全 0 ⇒ 号可用 ★」这个推论在 BSD 版式下【★ 看似有据、★ 实则无据 ★】\n'
-  printf 'DISCLOSURE:   ⇒ ★ 修法：★ 方括号内不要写 \\s ⇒ ★ 改用 POSIX 空白类 [[:space:]]（★ 见本门 PROBE_POSIX ★）\n'
-  printf 'DISCLOSURE:   （★ 实测：★ 主档里有 22 个段头、★ 归档档里有 297 个、★ 而 BSD 版式对它们【★ 一个都检不出 ★】★）\n'
-fi
 
 # ── 断言 ②：★ 已知段头样本必须【★ 精确命中 1 ★】────────────────────
 # ★ 用临时文件、★ 不碰仓库任何真实文件 ★
@@ -158,6 +148,21 @@ if [[ -f "${SPEC_DOC}" ]]; then
   fi
 else
   bad "找不到四查口径规范处：${SPEC_DOC}"
+fi
+
+# ── 归档档的段头数（★ 供披露文本用、★ 运行时数出 ★）────────────────────
+posix_archive=$(grep -cE "${PROBE_POSIX}" "${ARCHIVE}" 2>/dev/null || true)
+
+bsd_main=$(grep -cE "${PROBE_BSD}" "${MAIN}" 2>/dev/null || true)
+bsd_broken=0
+if [[ "${bsd_main}" -ge 1 ]]; then
+  ok "BSD 段头探测对真实主档检出 ${bsd_main} 个 ⇒ ★ 本平台有检出能力 ✔ ★"
+else
+  bsd_broken=1
+  printf 'DISCLOSURE: BSD 段头探测对真实主档检出 0 个 ⇒ ★ **零检测力**（★ 本平台固有行为、★ 不判红 ★）\n'
+  printf 'DISCLOSURE:   ⇒ ★ 「★ 四查全 0 ⇒ 号可用 ★」这个推论在 BSD 版式下【★ 看似有据、★ 实则无据 ★】\n'
+  printf 'DISCLOSURE:   ⇒ ★ 修法：★ 方括号内不要写 \\s ⇒ ★ 改用 POSIX 空白类 [[:space:]]（★ 见本门 PROBE_POSIX ★）\n'
+  printf 'DISCLOSURE:   （★ 实测：★ 主档里有 %s 个段头、★ 归档档里有 %s 个、★ 而 BSD 版式对它们【★ 一个都检不出 ★】★）\n' "${posix_main}" "${posix_archive}"
 fi
 
 printf 'PASS=%s FAIL=%s\n' "${PASS}" "${FAIL}"
