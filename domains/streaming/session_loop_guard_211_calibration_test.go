@@ -102,6 +102,13 @@ func TestLoopGuardStillTripsOnGenuineRepetition(t *testing.T) {
 		prompt += 142 + 161
 		g.Observe(sess, prompt, 142, prompt, identicalReply, base.Add(time.Duration(i+1)*10*time.Second))
 	}
+	// ★ 2026-12-06 订正：把时钟钉在第 5 轮的成功时刻——base 是 05:00 的
+	//   固定时间戳，而 g.now 是真实墙钟 ⇒ 测试只要在 05:01+window 之后跑
+	//   （window ≤600s），末次 Check 就会走进「静默超窗 ⇒ 放行探针」分支，
+	//   那条分支不外露 RepeatStreak ⇒ 断言恒红。本测试要读的是「退避态里
+	//   的快道计数」，不是「超窗探针」，钉钟与同文件其余用例（174/179/224/273）
+	//   的做法一致。
+	g.at(base.Add(50 * time.Second))
 	lr := g.Check(sess, prompt)
 	if lr.RepeatStreak < 3 {
 		t.Fatalf("RepeatStreak=%d，期望快道累积到 >=3（回复字节级相同）", lr.RepeatStreak)
