@@ -86,7 +86,7 @@ settings_kv 数据库值（热加载，仅 settings 规格族）
 | `LLM_GATEWAY_LAN_ADVERTISE` | — | mDNS 局域网广播 |
 | `LLM_GATEWAY_BEHIND_TLS` / `_COOKIE_SECURE` | `false` | 前置 TLS 反代时置 true |
 | `LLM_GATEWAY_CORS_ORIGINS` | — | 逗号分隔来源，`*` 全放 |
-| `LLM_GATEWAY_TRUSTED_PROXY_CIDRS` | 内置默认表 | 真实 IP 信任代理网段 |
+| `LLM_GATEWAY_TRUSTED_PROXY_CIDRS` | `127.0.0.1/32,::1/128`（loopback）| 真实 IP 信任代理网段。★ **必须是【反代的实际来源网段】、★ 且【默认 loopback 恰好覆盖 nginx 与网关同机】★** ★ 写成宽泛内网段会让该网段内任何主机都能伪造 XFF ★ |
 | `LLM_GATEWAY_UPSTREAM` | `http://127.0.0.1:8780` | 单上游直通模式（多供应商走 DB 配置） |
 | `LLM_GATEWAY_UPSTREAM_TIMEOUT` 等 8 个超时 | 见 config.go | upstream/stream/chunk/first-byte/response-header/keepalive/sync-retry/SSE 行上限 |
 | `LLM_GATEWAY_SESSION_TTL_HOURS` / `_SESSION_REUSE_WINDOW` / `_SESSION_ID_BODY_KEYS` / `_DEFAULT_LANGUAGE` | — | 会话基础 |
