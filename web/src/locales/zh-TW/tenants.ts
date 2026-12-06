@@ -217,6 +217,22 @@ export default {
       adjustSubmitting: '送出中…',
       adjustButton: '送出調整',
     },
+    orders: {
+      orderIdCol: '訂單號',
+      amountCol: '金額',
+      typeSubscribe: '訂閱',
+      typeTopup: '加值包',
+      confirmingPayment: '確認中…',
+      confirmPayment: '確認到賬',
+      emptyNoResult: '暫無訂單',
+    },
+    ledger: {
+      poolCol: '積分池',
+      changeCol: '變動',
+      balanceCol: '餘額',
+      referenceCol: '關聯',
+      emptyNoResult: '暫無賬本記錄',
+    },
   },
   dashboard: {
     title: "儀表板",

@@ -217,6 +217,22 @@ export default {
       adjustSubmitting: 'Envoi en cours…',
       adjustButton: 'Envoyer l\'ajustement',
     },
+    orders: {
+      orderIdCol: 'N° de commande',
+      amountCol: 'Montant',
+      typeSubscribe: 'Abonnement',
+      typeTopup: 'Recharge',
+      confirmingPayment: 'Confirmation…',
+      confirmPayment: 'Confirmer le paiement',
+      emptyNoResult: 'Aucune commande',
+    },
+    ledger: {
+      poolCol: 'Pool de crédits',
+      changeCol: 'Changement',
+      balanceCol: 'Solde',
+      referenceCol: 'Référence',
+      emptyNoResult: 'Aucune écriture de registre',
+    },
   },
   dashboard: {
     title: "Tableau de bord",

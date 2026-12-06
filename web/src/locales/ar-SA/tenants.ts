@@ -217,6 +217,22 @@ export default {
       adjustSubmitting: 'جارٍ الإرسال…',
       adjustButton: 'إرسال التعديل',
     },
+    orders: {
+      orderIdCol: 'رقم الطلب',
+      amountCol: 'المبلغ',
+      typeSubscribe: 'اشتراك',
+      typeTopup: 'إعادة شحن',
+      confirmingPayment: 'جارٍ التأكيد…',
+      confirmPayment: 'تأكيد الدفع',
+      emptyNoResult: 'لا توجد طلبات',
+    },
+    ledger: {
+      poolCol: 'تجمع الأرصدة',
+      changeCol: 'التغيير',
+      balanceCol: 'الرصيد',
+      referenceCol: 'المرجع',
+      emptyNoResult: 'لا توجد سجلات دفتر الأستاذ',
+    },
   },
   dashboard: {
     title: "لوحة المعلومات",
