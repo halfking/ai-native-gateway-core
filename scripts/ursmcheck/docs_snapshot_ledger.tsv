@@ -1846,3 +1846,4 @@ docs/架构优化v6/08-dispatch-executor-loop.md	362f2b88db6fc0540afe54c5b2092ca
 docs/架构优化v6/09-ir-class-journal-decoupling.md	362f2b88db6fc0540afe54c5b2092cab4b21f18a	2026-08-27	9	0	
 docs/架构优化v6/10-dual-backend-queue.md	362f2b88db6fc0540afe54c5b2092cab4b21f18a	2026-08-27	3	0	
 docs/测试/01-selfcheck-timely-recovery/cases.md	978a50d17bb7e92d29b98ce126df8ea2ce7e8a77	2026-09-09	2	0	
+docs/handoff/handoff-2026-12-06-user-profile-audit.md	247366e9a055fb3ca0576e7b8a7c49490e176b81	2026-12-06	8	0	
