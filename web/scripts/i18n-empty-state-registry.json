@@ -55,14 +55,6 @@
       "kind": "NoResult"
     },
     {
-      "key": "dashboard.board.emptyNoResultDiscovery",
-      "kind": "NoResult"
-    },
-    {
-      "key": "dashboard.board.emptyNoResultProbe",
-      "kind": "NoResult"
-    },
-    {
       "key": "dashboard.providerUsage.emptyNoResult",
       "kind": "NoResult"
     },
