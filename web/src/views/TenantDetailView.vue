@@ -310,15 +310,15 @@ const overviewDailyAvg = computed(() => {
 
 const statsReqChartConfig = computed(() =>
   createComboChartConfig('bar', statsDayLabels.value, [
-    { label: '成功', data: statsDaily.value.map((d) => d.success), backgroundColor: chartColors.blue + 'cc', borderColor: chartColors.blue, stack: 'req' },
-    { label: '失败', data: statsDaily.value.map((d) => d.errors), backgroundColor: chartColors.red + 'cc', borderColor: chartColors.red, stack: 'req' },
+    { label: t('common.status.success'), data: statsDaily.value.map((d) => d.success), backgroundColor: chartColors.blue + 'cc', borderColor: chartColors.blue, stack: 'req' },
+    { label: t('common.status.failed'), data: statsDaily.value.map((d) => d.errors), backgroundColor: chartColors.red + 'cc', borderColor: chartColors.red, stack: 'req' },
   ], { scales: { y: { stacked: true, beginAtZero: true } } }),
 )
 
 const statsTokChartConfig = computed(() =>
   createComboChartConfig('line', statsDayLabels.value, [
     { label: 'Token', data: statsDaily.value.map((d) => d.tokens), borderColor: chartColors.blue, backgroundColor: 'rgba(64, 158, 255, 0.16)', fill: true },
-    { label: '积分', data: statsDaily.value.map((d) => d.credits), type: 'bar', backgroundColor: chartColors.orange + '99', yAxisID: 'y1' },
+    { label: t('common.unit.credits'), data: statsDaily.value.map((d) => d.credits), type: 'bar', backgroundColor: chartColors.orange + '99', yAxisID: 'y1' },
   ], {
     scales: {
       y: { beginAtZero: true, ticks: { callback: (v: string | number) => fmtAxisCompact(Number(v)) } },
@@ -671,11 +671,11 @@ watch(() => route.params.tenantId, loadTenant)
 
       <!-- Tabs -->
       <div class="tabs">
-        <button :class="{ active: activeTab === 'overview' }" @click="switchTab('overview')">概览</button>
+        <button :class="{ active: activeTab === 'overview' }" @click="switchTab('overview')">{{ $t('tenants.detail.tabs.overview') }}</button>
         <button :class="{ active: activeTab === 'users' }" @click="switchTab('users')">用户 ({{ tenant.user_count }})</button>
         <button :class="{ active: activeTab === 'keys' }" @click="switchTab('keys')">密钥 ({{ tenant.api_key_count }})</button>
         <button :class="{ active: activeTab === 'model-policies' }" @click="switchTab('model-policies')">模型管控</button>
-        <button :class="{ active: activeTab === 'stats' }" @click="switchTab('stats')">统计</button>
+        <button :class="{ active: activeTab === 'stats' }" @click="switchTab('stats')">{{ $t('tenants.detail.tabs.stats') }}</button>
  <button :class="{ active: activeTab === 'billing' }" @click="switchTab('billing')">计费审计</button>
         <button :class="{ active: activeTab === 'wallet' }" @click="switchTab('wallet')">钱包</button>
  <button :class="{ active: activeTab === 'orders' }" @click="switchTab('orders')">订单</button>
@@ -686,25 +686,25 @@ watch(() => route.params.tenantId, loadTenant)
       <!-- Overview Tab（2026-09-30 统计 UI 优化轮：KPI 升级为 主值+副指标+sparkline） -->
       <div v-if="activeTab === 'overview'" class="tab-content">
         <div class="stat-cards stat-cards--kpi">
-          <StatCard label="用户数">
+          <StatCard :label="$t('tenants.detail.overview.userCount')">
             <template #value>{{ tenant.user_count }}</template>
-            <template #sub>密钥 {{ tenant.api_key_count }} 把</template>
+            <template #sub>{{ $t('tenants.detail.overview.keyCountUnit', { n: tenant.api_key_count }) }}</template>
           </StatCard>
-          <StatCard label="密钥数">
+          <StatCard :label="$t('tenants.detail.overview.keyCount')">
             <template #value>{{ tenant.api_key_count }}</template>
-            <template #sub>独立模型 {{ stats?.unique_models ?? '—' }}</template>
+            <template #sub>{{ $t('tenants.detail.overview.uniqueModels', { n: stats?.unique_models ?? '—' }) }}</template>
           </StatCard>
-          <StatCard label="7天请求">
+          <StatCard :label="$t('tenants.detail.overview.requests7d')">
             <template #value>{{ fmtNum(tenant.requests_7d) }}</template>
-            <template #sub>失败 {{ fmtNum(overviewFail7d) }}（{{ (tenant.requests_7d ?? 0) > 0 ? ((overviewFail7d / (tenant.requests_7d ?? 0)) * 100).toFixed(1) : '0.0' }}%）</template>
+            <template #sub>{{ $t('tenants.detail.overview.requests7dFailed', { n: fmtNum(overviewFail7d), p: (tenant.requests_7d ?? 0) > 0 ? ((overviewFail7d / (tenant.requests_7d ?? 0)) * 100).toFixed(1) : '0.0' }) }}</template>
             <template #spark><SparkBars :data="spark7d('requests')" color-token="--accent" /></template>
           </StatCard>
-          <StatCard label="7天 Token">
+          <StatCard :label="$t('tenants.detail.overview.tokens7d')">
             <template #value>{{ fmtTokensCompact(tenant.tokens_7d) }}</template>
-            <template #sub>日均请求 {{ fmtNum(overviewDailyAvg) }}</template>
+            <template #sub>{{ $t('tenants.detail.overview.dailyAvgRequests', { n: fmtNum(overviewDailyAvg) }) }}</template>
             <template #spark><SparkBars :data="spark7d('tokens')" color-token="--probe-cyan" /></template>
           </StatCard>
-          <StatCard label="7天费用" tone="success">
+          <StatCard :label="$t('tenants.detail.overview.fee7d')" tone="success">
             <template #value>
               <span class="stat-value stat-value--fee">
                 <FeeCostCell
@@ -715,18 +715,18 @@ watch(() => route.params.tenantId, loadTenant)
                 />
               </span>
             </template>
-            <template #sub>积分 {{ fmtNum(tenant.credits_7d) }}</template>
+            <template #sub>{{ $t('tenants.detail.overview.credits', { n: fmtNum(tenant.credits_7d) }) }}</template>
             <template #spark><SparkBars :data="spark7d('credits')" color-token="--success" /></template>
           </StatCard>
-          <StatCard label="总请求数（历史）">
+          <StatCard :label="$t('tenants.detail.overview.totalRequestsHistory')">
             <template #value>{{ fmtNum(tenant.total_requests) }}</template>
-            <template #sub>自 {{ fmtTime(tenant.created_at) }} 起</template>
+            <template #sub>{{ $t('tenants.detail.overview.sinceCreated', { t: fmtTime(tenant.created_at) }) }}</template>
           </StatCard>
         </div>
 
         <div class="maas-shortcuts">
-          <h3>MaaS 服务</h3>
-          <p class="maas-shortcuts-desc">以该租户为上下文查看模型定价、账户与消耗（不在平台侧栏展示租户菜单）。</p>
+          <h3>{{ $t('tenants.detail.overview.maasServiceTitle') }}</h3>
+          <p class="maas-shortcuts-desc">{{ $t('tenants.detail.overview.maasShortcutsDesc') }}</p>
           <div class="maas-shortcut-grid">
             <RouterLink :to="maasLink('/tenant/models')" class="maas-shortcut-card">
               <span class="maas-shortcut-icon"><Cpu /></span>
@@ -734,23 +734,23 @@ watch(() => route.params.tenantId, loadTenant)
             </RouterLink>
             <RouterLink :to="maasLink('/tenant/pricing')" class="maas-shortcut-card">
               <span class="maas-shortcut-icon"><CreditCard /></span>
-              <span class="maas-shortcut-label">套餐与充值</span>
+              <span class="maas-shortcut-label">{{ $t('tenants.detail.overview.planAndTopup') }}</span>
             </RouterLink>
             <RouterLink :to="maasLink('/tenant/usage')" class="maas-shortcut-card">
               <span class="maas-shortcut-icon"><TrendCharts /></span>
-              <span class="maas-shortcut-label">消耗统计</span>
+              <span class="maas-shortcut-label">{{ $t('tenants.detail.overview.usageStats') }}</span>
             </RouterLink>
             <RouterLink :to="maasLink('/tenant/account')" class="maas-shortcut-card">
               <span class="maas-shortcut-icon"><Money /></span>
-              <span class="maas-shortcut-label">账户中心</span>
+              <span class="maas-shortcut-label">{{ $t('tenants.detail.overview.accountCenter') }}</span>
             </RouterLink>
             <button type="button" class="maas-shortcut-card maas-shortcut-card--tab" @click="switchTab('wallet')">
               <span class="maas-shortcut-icon"><Wallet /></span>
-              <span class="maas-shortcut-label">钱包管理</span>
+              <span class="maas-shortcut-label">{{ $t('tenants.detail.overview.walletManagement') }}</span>
             </button>
             <button type="button" class="maas-shortcut-card maas-shortcut-card--tab" @click="switchTab('ledger')">
               <span class="maas-shortcut-icon"><Document /></span>
-              <span class="maas-shortcut-label">账本流水</span>
+              <span class="maas-shortcut-label">{{ $t('tenants.detail.overview.ledgerEntries') }}</span>
             </button>
           </div>
         </div>
@@ -844,71 +844,71 @@ watch(() => route.params.tenantId, loadTenant)
               :class="{ active: statsDays === d }"
               type="button"
               @click="statsDays = d; loadStats()"
-            >近 {{ d }} 天</button>
+            >{{ $t('tenants.detail.stats.lastNDays', { n: d }) }}</button>
           </div>
-          <span class="text-muted stats-asof">数据截至 {{ fmtTime(stats?.updated_at ?? stats?.window_end ?? '') }}</span>
+          <span class="text-muted stats-asof">{{ $t('tenants.detail.stats.dataAsOf', { t: fmtTime(stats?.updated_at ?? stats?.window_end ?? '') }) }}</span>
         </div>
 
         <div v-if="stats" class="stat-cards stat-cards--kpi">
-          <StatCard label="总请求">
+          <StatCard :label="$t('tenants.detail.stats.totalRequests')">
             <template #value>{{ fmtNum(stats.total_requests) }}</template>
-            <template #sub>{{ $t('common.status.failed') }} <span style="color:var(--danger)">{{ fmtNum(statsFailTotal) }}</span>（{{ stats.total_requests > 0 ? ((statsFailTotal / stats.total_requests) * 100).toFixed(1) : '0.0' }}%）</template>
+            <template #sub>{{ $t('common.status.failed') }} <span style="color:var(--danger)">{{ fmtNum(statsFailTotal) }}</span>{{ $t('tenants.detail.stats.failedRate', { p: stats.total_requests > 0 ? ((statsFailTotal / stats.total_requests) * 100).toFixed(1) : '0.0' }) }}</template>
           </StatCard>
-          <StatCard label="总 Token">
+          <StatCard :label="$t('tenants.detail.stats.totalTokens')">
             <template #value>{{ fmtTokensCompact(stats.total_tokens) }}</template>
-            <template #sub>入 {{ fmtTokensCompact(stats.input_tokens) }} · 出 {{ fmtTokensCompact(stats.output_tokens) }} · 缓存读 {{ fmtTokensCompact(stats.cache_read_tokens) }} · 缓存写 {{ fmtTokensCompact(stats.cache_write_tokens) }}</template>
+            <template #sub>{{ $t('tenants.detail.stats.tokenBreakdown', { input: fmtTokensCompact(stats.input_tokens), output: fmtTokensCompact(stats.output_tokens), cacheRead: fmtTokensCompact(stats.cache_read_tokens), cacheWrite: fmtTokensCompact(stats.cache_write_tokens) }) }}</template>
           </StatCard>
-          <StatCard label="总费用" tone="success">
+          <StatCard :label="$t('tenants.detail.stats.totalFee')" tone="success">
             <template #value>
               <span class="stat-value stat-value--fee">
                 <FeeCostCell inline :credits="stats.total_credits" :cost-usd="stats.total_cost_usd" :show-cost="showCost" />
               </span>
             </template>
-            <template #sub>积分 {{ fmtNum(stats.total_credits) }}<template v-if="showCost"> · 成本 {{ fmtCost(stats.total_cost_usd) }}<template v-if="stats.cost_rows_outside_usd"> · {{ $t('tenants.detail.usdCoverage', { n: stats.cost_rows_outside_usd }) }}</template></template></template>
+            <template #sub>{{ $t('tenants.detail.stats.credits', { n: fmtNum(stats.total_credits) }) }}<template v-if="showCost"> · {{ $t('tenants.detail.stats.costAmount', { v: fmtCost(stats.total_cost_usd) }) }}<template v-if="stats.cost_rows_outside_usd"> · {{ $t('tenants.detail.usdCoverage', { n: stats.cost_rows_outside_usd }) }}</template></template></template>
           </StatCard>
-          <StatCard label="日均请求">
+          <StatCard :label="$t('tenants.detail.stats.dailyAvgRequests')">
             <template #value>{{ fmtNum(statsDailyAvg) }}</template>
             <template #sub>
-              <template v-if="statsDayDelta != null">较前一日 {{ formatDayDelta(statsDayDelta) }}</template>
-              <template v-else>窗口 {{ stats.days }} 天</template>
+              <template v-if="statsDayDelta != null">{{ $t('tenants.detail.stats.vsPreviousDay', { v: formatDayDelta(statsDayDelta) }) }}</template>
+              <template v-else>{{ $t('tenants.detail.stats.windowDays', { n: stats.days }) }}</template>
             </template>
           </StatCard>
-          <StatCard label="独立密钥">
+          <StatCard :label="$t('tenants.detail.stats.uniqueKeys')">
             <template #value>{{ stats.unique_keys }}</template>
-            <template #sub>按密钥用量见密钥 tab</template>
+            <template #sub>{{ $t('tenants.detail.stats.uniqueKeysHint') }}</template>
           </StatCard>
-          <StatCard label="独立模型">
+          <StatCard :label="$t('tenants.detail.stats.uniqueModels')">
             <template #value>{{ stats.unique_models }}</template>
-            <template #sub>Top 见下方模型分布</template>
+            <template #sub>{{ $t('tenants.detail.stats.uniqueModelsHint') }}</template>
           </StatCard>
-          <StatCard label="独立应用">
+          <StatCard :label="$t('tenants.detail.stats.uniqueApps')">
             <template #value>{{ stats.unique_apps }}</template>
-            <template #sub>Top 见下方应用分布</template>
+            <template #sub>{{ $t('tenants.detail.stats.uniqueAppsHint') }}</template>
           </StatCard>
-          <StatCard label="平均耗时">
+          <StatCard :label="$t('tenants.detail.stats.avgLatency')">
             <template #value>{{ fmtLatency(stats.avg_latency_ms) }}</template>
-            <template #sub>窗口内请求均值</template>
+            <template #sub>{{ $t('tenants.detail.stats.avgLatencyHint') }}</template>
           </StatCard>
         </div>
 
         <div v-if="stats && statsHasDays" class="stats-trend-grid">
           <div class="stats-trend-card">
-            <div class="stats-trend-title">请求与失败趋势</div>
+            <div class="stats-trend-title">{{ $t('tenants.detail.stats.trendRequestsTitle') }}</div>
             <div class="stats-trend-body"><canvas ref="statsReqCanvas" /></div>
           </div>
           <div class="stats-trend-card">
-            <div class="stats-trend-title">Token 与积分趋势</div>
+            <div class="stats-trend-title">{{ $t('tenants.detail.stats.trendTokensTitle') }}</div>
             <div class="stats-trend-body"><canvas ref="statsTokCanvas" /></div>
           </div>
         </div>
 
         <div v-if="stats" class="stats-tables">
           <div class="stats-tables-header">
-            <h3>模型分布 · Top 20</h3>
+            <h3>{{ $t('tenants.detail.stats.modelDistributionTitle') }}</h3>
             <span class="spacer"></span>
             <div class="window-chips">
-              <button class="chip" :class="{ active: statsMetric === 'token' }" type="button" @click="statsMetric = 'token'">按 Token</button>
-              <button class="chip" :class="{ active: statsMetric === 'credits' }" type="button" @click="statsMetric = 'credits'">按积分</button>
+              <button class="chip" :class="{ active: statsMetric === 'token' }" type="button" @click="statsMetric = 'token'">{{ $t('tenants.detail.stats.byToken') }}</button>
+              <button class="chip" :class="{ active: statsMetric === 'credits' }" type="button" @click="statsMetric = 'credits'">{{ $t('tenants.detail.stats.byCredits') }}</button>
             </div>
           </div>
           <table class="table">
@@ -930,12 +930,12 @@ watch(() => route.params.tenantId, loadTenant)
                   <FeeCostCell :credits="m.credits" :cost-usd="m.cost_usd" :show-cost="showCost" />
                 </td>
               </tr>
-              <tr v-if="statsModelSorted.length === 0"><td colspan="5" class="table-empty">窗口内无请求</td></tr>
+              <tr v-if="statsModelSorted.length === 0"><td colspan="5" class="table-empty">{{ $t('tenants.detail.stats.emptyNoResult') }}</td></tr>
             </tbody>
           </table>
 
           <div class="stats-tables-header">
-            <h3>应用分布 · Top 20</h3>
+            <h3>{{ $t('tenants.detail.stats.appDistributionTitle') }}</h3>
             <span class="spacer"></span>
             <span class="text-muted" style="font-size:12px">{{ $t('tenants.detail.appDistributionHint') }}</span>
           </div>
@@ -955,7 +955,7 @@ watch(() => route.params.tenantId, loadTenant)
                   <FeeCostCell :credits="a.credits" :cost-usd="a.cost_usd" :show-cost="showCost" />
                 </td>
               </tr>
-              <tr v-if="statsAppSorted.length === 0"><td colspan="5" class="table-empty">窗口内无请求</td></tr>
+              <tr v-if="statsAppSorted.length === 0"><td colspan="5" class="table-empty">{{ $t('tenants.detail.stats.emptyNoResult') }}</td></tr>
             </tbody>
           </table>
         </div>
