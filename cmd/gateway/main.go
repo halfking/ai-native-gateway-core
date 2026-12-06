@@ -4540,6 +4540,10 @@ func main() {
 			//     （管理端「立即探测」）走的是同一条 applyResult** ⇒ ⇒
 			//     这条路在新模式下**也是活的**。
 			modelProbe.SetInvalidateCandidateCache(provider.InvalidateCandidateCacheForCredential)
+			// ★ 2026-12-06（L385 轮 · 保留区降级边界轮）：★ broken_confirmed
+			// ★ 那一臂是**降级**（★ 绑定被判死 ★）⇒ ★ 兜底保留区把该凭据
+			// ★ **列入排除集** ★ ⇒ ★ 末次兜底**不会** serve 含它的旧计划 ★。
+			modelProbe.SetInvalidateCandidateCacheDemoting(provider.InvalidateCandidateCacheForCredentialDemoting)
 			slog.Info("CHECKPOINT: before modelProbe.Start")
 			if useNewProbeMode() {
 				slog.Info("modelProbe (legacy 5min consensus) skipped: LLM_GATEWAY_USE_NEW_PROBE_MODE=true")
@@ -4698,6 +4702,10 @@ func main() {
 			}
 			// 2026-07-03: Bug #8 fix - wire candidate cache invalidation
 			stateManager.SetInvalidateCandidateCache(provider.InvalidateCandidateCacheForCredential)
+			// ★ 2026-12-06（L385 轮 · 保留区降级边界轮）：★ 凭据被判死／进冷却
+			// ★ 那一路是**降级**语义 ⇒ ★ 兜底保留区把该凭据**列入排除集** ★
+			// ★ ⇒ ★ 末次兜底**不会** serve 一条含刚被降级凭据的旧计划 ★。
+			stateManager.SetInvalidateCandidateCacheDemoting(provider.InvalidateCandidateCacheForCredentialDemoting)
 			// 2026-07-13: wire active_probe submitter so consecutive_fails >= threshold
 			// immediately triggers a direct-to-provider probe (instead of waiting
 			// for credProbeV2's 5-min delayed reprobe).
@@ -4753,6 +4761,10 @@ func main() {
 					nodeProbeWorker.SetProbeSink(probeStreamHub)
 				}
 				nodeProbeWorker.SetInvalidateCandidateCache(provider.InvalidateCandidateCacheForCredential)
+				// ★ 2026-12-06（L385 轮 · 保留区降级边界轮）：★ 探针判死绑定
+				// ★ 那一支是**降级**语义 ⇒ ★ 兜底保留区把该凭据**列入排除集** ★
+				// ★ ⇒ ★ 末次兜底**不会** serve 含刚被降级凭据的旧计划 ★。
+				nodeProbeWorker.SetInvalidateCandidateCacheDemoting(provider.InvalidateCandidateCacheForCredentialDemoting)
 				if routingExec != nil && routingExec.Circuit != nil {
 					nodeProbeWorker.SetCircuitRecovery(routingExec.Circuit.RecordSuccessPerModel)
 				}
@@ -5081,6 +5093,10 @@ func main() {
 				nodeProbeWorker.SetProbeSink(probeStreamHub)
 			}
 			nodeProbeWorker.SetInvalidateCandidateCache(provider.InvalidateCandidateCacheForCredential)
+			// ★ 2026-12-06（L385 轮 · 保留区降级边界轮）：★ 探针判死绑定
+			// ★ 那一支是**降级**语义 ⇒ ★ 兜底保留区把该凭据**列入排除集** ★
+			// ★ ⇒ ★ 末次兜底**不会** serve 含刚被降级凭据的旧计划 ★。
+			nodeProbeWorker.SetInvalidateCandidateCacheDemoting(provider.InvalidateCandidateCacheForCredentialDemoting)
 			if routingExec != nil && routingExec.Circuit != nil {
 				nodeProbeWorker.SetCircuitRecovery(routingExec.Circuit.RecordSuccessPerModel)
 			}

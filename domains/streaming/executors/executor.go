@@ -754,6 +754,13 @@ type Executor struct {
 	// ★ —— nil 时走 provider.InvalidateCandidateCacheForCredential（★ 生产默认 ★）
 	// ★ —— 单测用它观察「执行器到底有没有发起失效」★
 	invalidateCandidateCache func(credentialID int)
+	// ★ 2026-12-06（L385 轮 · 保留区降级边界轮）：★ **降级**语义的失效注入点 ★
+	// ★ —— 降级 ⇒ ★ 兜底保留区把该凭据**列入排除集** ★ ⇒ ★ 末次兜底
+	// ★   **不会** serve 一条含刚被降级凭据的旧计划 ★；
+	// ★ —— nil 时走 provider.InvalidateCandidateCacheForCredentialDemoting ★
+	// ★ —— 与 invalidateCandidateCache **分开**（★ 方向相反的两件事 ★）：
+	// ★   还原（★ 凭据变得可用 ★）⇒ ★ 普通失效 ★（★ 不列排除 ★）。
+	invalidateCandidateCacheDemoting func(credentialID int)
 	// NodeOutcomeReducer is the dispatch-attempt node-health authority. Main may
 	// inject a process-shared reducer; when nil, the executor constructs one
 	// lazily on first dispatch attempt. NodeHealthAdapter is optional; when nil,
@@ -3534,7 +3541,12 @@ func (e *Executor) writeCredentialStateOnError(ctx context.Context, credentialID
 	// concurrent requests raced to refill the cache after a single
 	// quota-exhausted credential was written. The per-credential scan
 	// only touches cache entries whose PlanOrder includes this credential.
-	provider.InvalidateCandidateCacheForCredential(credentialID)
+	//
+	// ★ 2026-12-06（L385 轮 · 保留区降级边界轮）：★ 这里写的是**降级**状态
+	// ★ （★ WriteOnError ⇒ 凭据进入冷却/不可用 ★）⇒ ⇒ 走**降级**失效 API ★
+	// ★ ⇒ ⇒ 兜底保留区把该凭据**列入排除集** ★ ⇒ ⇒ 末次兜底**不会** serve
+	// ★ 一条含刚被降级凭据的旧计划 ★。
+	e.invalidateCandidateCacheDemotingForCredential(credentialID)
 }
 
 // forceUnpinOnFatalKind clears the session pin for a credential whose kind

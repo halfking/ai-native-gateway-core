@@ -57,25 +57,35 @@ func newCachedClient(credentialID int) *Client {
 
 // TestCandidateCacheInvalidationPayloadRoundTrip 钉载荷编解码：
 // 凭据 ID 与「整库」两个语义都要能往返；脏载荷必须被拒。
+//
+// ★ 2026-12-06（L385 轮）：★ 载荷多带一个**方向位** ★ —— ★ "42" ⇒
+// ★ 「该凭据的判定变了」（★ 可能是变得可用 ★）；★ "42:demote" ⇒ 「降级」★。
+// ★ 旧载荷必须**仍按「变得可用」解析** ★（★ 向后兼容 ★）。
 func TestCandidateCacheInvalidationPayloadRoundTrip(t *testing.T) {
-	if got := encodeCandidateCacheInvalidation(42); got != "42" {
+	if got := encodeCandidateCacheInvalidation(42, false); got != "42" {
 		t.Fatalf("encoded credential payload = %q, want %q", got, "42")
 	}
-	if got := encodeCandidateCacheInvalidation(0); got != candidateCacheInvalidationAll {
+	if got := encodeCandidateCacheInvalidation(42, true); got != "42:demote" {
+		t.Fatalf("encoded demoting payload = %q, want %q", got, "42:demote")
+	}
+	if got := encodeCandidateCacheInvalidation(0, false); got != candidateCacheInvalidationAll {
 		t.Fatalf("encoded all payload = %q, want %q", got, candidateCacheInvalidationAll)
 	}
-	if got := encodeCandidateCacheInvalidation(-1); got != candidateCacheInvalidationAll {
+	if got := encodeCandidateCacheInvalidation(-1, false); got != candidateCacheInvalidationAll {
 		t.Fatalf("encoded negative payload = %q, want %q", got, candidateCacheInvalidationAll)
 	}
 
-	if id, ok := decodeCandidateCacheInvalidation("42"); !ok || id != 42 {
-		t.Fatalf("decoded credential = (%d, %v), want (42, true)", id, ok)
+	if id, demoting, ok := decodeCandidateCacheInvalidation("42"); !ok || id != 42 || demoting {
+		t.Fatalf("decoded credential = (%d, %v, %v), want (42, false, true)", id, demoting, ok)
 	}
-	if id, ok := decodeCandidateCacheInvalidation("all"); !ok || id != 0 {
+	if id, demoting, ok := decodeCandidateCacheInvalidation("42:demote"); !ok || id != 42 || !demoting {
+		t.Fatalf("decoded demoting = (%d, %v, %v), want (42, true, true)", id, demoting, ok)
+	}
+	if id, _, ok := decodeCandidateCacheInvalidation("all"); !ok || id != 0 {
 		t.Fatalf("decoded all = (%d, %v), want (0, true)", id, ok)
 	}
-	for _, bad := range []string{"", "   ", "abc", "0", "-1", "1.5"} {
-		if _, ok := decodeCandidateCacheInvalidation(bad); ok {
+	for _, bad := range []string{"", "   ", "abc", "0", "-1", "1.5", "42:", ":demote", "42:demote:demote"} {
+		if _, _, ok := decodeCandidateCacheInvalidation(bad); ok {
 			t.Fatalf("dirty payload %q was accepted, want rejected", bad)
 		}
 	}
