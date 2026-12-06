@@ -4261,6 +4261,10 @@ ledger_artifact_probe "057_api_keys_team_id.sql" \
   "(SELECT count(*) FROM pg_attribute WHERE attrelid='public.api_keys'::regclass AND attname='team_id' AND NOT attisdropped) = 1 AND to_regclass('public.idx_api_keys_team_id') IS NOT NULL AND to_regclass('public.idx_api_keys_tenant_team') IS NOT NULL AND (SELECT count(*) FROM public.schema_migrations WHERE version = '057') = 1"
 ledger_artifact_probe "058_team_budgets.sql" \
   "to_regclass('public.team_budgets') IS NOT NULL AND to_regclass('public.idx_team_budgets_team_id') IS NOT NULL AND (SELECT count(*) FROM pg_constraint WHERE conname = 'team_budgets_team_id_key' AND conrelid = to_regclass('public.team_budgets')) = 1 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '058') = 1"
+# ★ 366 的产物 = subscription_plans 表 + billing_configs 三列 + 两个索引 + 5 条种子套餐
+#   ★ 种子计数是内容探针（种子写入方只有本迁移，行数只会 >=5）
+ledger_artifact_probe "366_subscription_plans.sql" \
+  "to_regclass('public.subscription_plans') IS NOT NULL AND to_regclass('public.idx_subscription_plans_active') IS NOT NULL AND to_regclass('public.idx_subscription_plans_type') IS NOT NULL AND to_regclass('public.idx_billing_configs_plan') IS NOT NULL AND (SELECT count(*) FROM pg_attribute WHERE attrelid='public.billing_configs'::regclass AND attname IN ('subscription_plan_id','plan_started_at','plan_expires_at') AND NOT attisdropped) = 3 AND (SELECT count(*) FROM public.subscription_plans) >=5 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '366') = 1"
 # Retire the legacy sequence-wide marker so it cannot mask future appends.
 psql_query "DELETE FROM public.gateway_db_revision_sequences WHERE sequence_name='${sequence_name}'"
 printf 'database revision sequence completed successfully: %s\n' "$sequence_name"
