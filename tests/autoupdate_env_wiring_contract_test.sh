@@ -186,6 +186,26 @@ if [[ -f "$COMPOSE" ]]; then
   fi
 fi
 
+# ── 判据 6：本门涉及的脚本里，代码行不得出现「$变量 后紧跟非 ASCII」────────
+#   ★ 这不是洁癖，是本轮**当场踩到**的真故障：
+#     bash 把 `（$target）` 里的 `target）` 整个当成变量名 ⇒ set -u 下
+#     直接报「target…: 未绑定的变量」⇒ **部署在第一步就死**（本轮 245 首跑实测）。
+#   ★ 报错信息里那个「带一个乱码字节」就是它 ⇒ 排障时极容易看成编码问题。
+#   ⇒ 一律写 `${target}`。
+SHELL_SCRIPTS=("$DOCKER_SH" "$SEAMLESS_SH" "scripts/configure-autoupdate.sh")
+SH_COUNT=${#SHELL_SCRIPTS[@]}
+for (( i=0; i<SH_COUNT; i++ )); do
+  s="${SHELL_SCRIPTS[$i]}"
+  [[ -f "$s" ]] || continue
+  hits="$(perl -ne 'print "$.: $_" if /\$\w+[^\x00-\x7F]/ && !/^\s*#/' "$s" || true)"
+  if [[ -z "$hits" ]]; then
+    ok "${s}：代码行里没有「\$变量 后紧跟非 ASCII」（bash 会把它当变量名 ⇒ set -u 直接死）"
+  else
+    err "${s}：存在「\$变量 后紧跟非 ASCII」⇒ bash 报「未绑定的变量」："
+    printf '%s\n' "$hits" | sed 's/^/      /'
+  fi
+done
+
 # ── 判据 5（负控 ×3）：门必须真的有牙 ────────────────────────────────────
 NEG_TMP="$(mktemp -d)"
 trap 'rm -rf "$NEG_TMP"' EXIT
@@ -217,6 +237,17 @@ if [[ -f "$SEAMLESS_SH" ]]; then
     err "负控失败：把接线落点换成运行时副本后，判据 2 仍判绿 ⇒ 门没有牙"
   else
     ok "负控：把接线落点换成运行时副本后，判据 2 如期翻红（门有牙）"
+  fi
+fi
+
+# 负控 4：把一个变量后面接上全角括号 ⇒ 判据 6 必须翻红。
+if [[ -f "$SEAMLESS_SH" ]]; then
+  printf '%s\n' 'x="${1}"' 'echo "值（$x）"' > "$NEG_TMP/cjk.sh"
+  neg_hits="$(perl -ne 'print "$.: $_" if /\$\w+[^\x00-\x7F]/ && !/^\s*#/' "$NEG_TMP/cjk.sh" || true)"
+  if [[ -z "$neg_hits" ]]; then
+    err "负控失败：把 \$x 后面接全角括号后，判据 6 仍判绿 ⇒ 门没有牙"
+  else
+    ok "负控：把 \$x 后面接全角括号后，判据 6 如期翻红（门有牙）"
   fi
 fi
 

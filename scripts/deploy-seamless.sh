@@ -606,24 +606,24 @@ _ensure_autoupdate_env() {
 
   if [[ -z "$cur_source" ]]; then
     $SSH_CMD "printf '%s\n' 'LLM_GATEWAY_UPDATE_SOURCE_URL=$default_source' >> '$ssot'" \
-      && ok "自更新发布源已注入 SSOT（$target）：LLM_GATEWAY_UPDATE_SOURCE_URL=$default_source" \
-      || warn "自更新发布源注入失败（$target）"
+      && ok "自更新发布源已注入 SSOT（${target}）：LLM_GATEWAY_UPDATE_SOURCE_URL=$default_source" \
+      || warn "自更新发布源注入失败（${target}）"
   else
-    ok "自更新发布源已声明（$target）：LLM_GATEWAY_UPDATE_SOURCE_URL=$cur_source（保留运维声明）"
+    ok "自更新发布源已声明（${target}）：LLM_GATEWAY_UPDATE_SOURCE_URL=${cur_source}（保留运维声明）"
   fi
 
   if [[ -z "$cur_interval" ]]; then
     $SSH_CMD "printf '%s\n' 'LLM_GATEWAY_UPDATE_CHECK_INTERVAL=$default_interval' >> '$ssot'" \
-      && ok "自更新检查间隔已注入 SSOT（$target）：$default_interval" \
-      || warn "自更新检查间隔注入失败（$target）"
+      && ok "自更新检查间隔已注入 SSOT（${target}）：$default_interval" \
+      || warn "自更新检查间隔注入失败（${target}）"
   else
-    ok "自更新检查间隔已声明（$target）：$cur_interval（保留运维声明）"
+    ok "自更新检查间隔已声明（${target}）：${cur_interval}（保留运维声明）"
   fi
 
   if [[ "$cur_envfile" != "$ssot" ]]; then
     $SSH_CMD "sed -i -e '/^LLM_GATEWAY_UPDATE_ENV_FILE=/d' -e '/^export LLM_GATEWAY_UPDATE_ENV_FILE=/d' '$ssot' && printf '%s\n' 'LLM_GATEWAY_UPDATE_ENV_FILE=$ssot' >> '$ssot'" \
-      && ok "自更新主机配置文件已订正为 SSOT（$target）：${cur_envfile:-（缺失）} → $ssot" \
-      || warn "自更新主机配置文件订正失败（$target）"
+      && ok "自更新主机配置文件已订正为 SSOT（${target}）：${cur_envfile:-（缺失）} → $ssot" \
+      || warn "自更新主机配置文件订正失败（${target}）"
   fi
 }
 
