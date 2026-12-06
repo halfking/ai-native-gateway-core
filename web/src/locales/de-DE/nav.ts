@@ -166,7 +166,7 @@ export default {
     tryNext: 'Neue Konsole testen',
     backCurrent: 'Zurück zur klassischen Ansicht',
     badge: 'Neue IA-Vorschau',
-    hintNext: 'Vorschau der aufgabenbasierten Navigation; Routen bleiben unverändert. jederzeit zurückwechselbar.',
+    hintNext: 'Vorschau der aufgabenbasierten Navigation; Routen bleiben unverändert. Jederzeit zurückwechselbar.',
     hintCurrent: 'Vorschau der Ziel-Informationsarchitektur (Standard bleibt klassisch).',
   },
 }
