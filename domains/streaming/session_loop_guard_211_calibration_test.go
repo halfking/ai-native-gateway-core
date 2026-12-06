@@ -1,6 +1,7 @@
 package streaming
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -226,6 +227,62 @@ func TestLoopGuardFastLaneSurvivesSlowLaneAtFlatDelta512(t *testing.T) {
 	}
 	if lr.RepeatStreak != 5 {
 		t.Fatalf("RepeatStreak=%d，期望 5（ownOnly=161 落在 [-128,512] ⇒ 走 flat 分支，不清快道 streak）", lr.RepeatStreak)
+	}
+}
+
+// TestLoopGuardErrorCodeNamesTheLaneThatTripped 钉契约 F（第三个缺陷的钉测）：
+//
+// 211 实测（2026-12-06 06:46，key 89 会话 gw_8dae4917-…）：模型确实在复读
+// （连续四轮 completion 恒 67），快道正确拦截了它，但错误码被标成
+// `loop_guard_backoff`（慢道）——运维按慢道口径排查会走错方向。
+//
+// 成因：形状判定原先用「FlatRun+1 <= RepeatStreak」**间接推断**是哪条道
+// 触发的。那个条件只在慢道门槛（默认 12）远小于快道门槛（默认 5）时成立；
+// 慢道按实测校准到 200（实质停用）后，FlatRun 仍逐轮累积却不触发 ⇒
+// 快道拒绝被系统性误标。
+//
+// 本测试钉的是修正后的契约：**错误码必须如实反映触发它的那条道**。
+func TestLoopGuardErrorCodeNamesTheLaneThatTripped(t *testing.T) {
+	withLoopGuardSettings(t, map[string]int{
+		loopGuardFlatDeltaKey:     512,
+		loopGuardEntryProgressKey: 512,
+		loopGuardTripTurnsKey:     200,
+	})
+	g := newTestLoopGuard()
+	base := time.Date(2026, 12, 6, 5, 0, 0, 0, time.UTC)
+
+	sess := "gw_211_errorcode"
+	// 先用「慢道判据成立」的轮次把 flatRun 累积起来（211 实测该会话
+	// flatRun 曾达 24~47），但慢道门槛 200 ⇒ 永不触发。
+	prompt := 200000
+	for i := 0; i < 20; i++ {
+		g.Check(sess, prompt)
+		prompt += 300 + 80 // ownOnly=+80 ⇒ 落在 [-128,512] ⇒ flat 分支
+		g.Observe(sess, prompt, 300, prompt, replyTextForTurn(i), base.Add(time.Duration(i+1)*20*time.Second))
+	}
+	// 再 5 轮**字节级相同**的回复 ⇒ 快道 streak=5 ⇒ 武装 dueAt。
+	const identical = "identical reply"
+	for i := 0; i < 5; i++ {
+		g.Check(sess, prompt)
+		prompt += 142 + 161
+		g.Observe(sess, prompt, 142, prompt, identical, base.Add(time.Duration(30+i)*20*time.Second))
+	}
+	// 退避窗口内 ⇒ 被拒（第 5 轮 Observe 武装 dueAt = ts+30s；
+	// 探针时刻必须落在这个窗口**之内**，否则会走探针放行分支）。
+	g.at(base.Add(35*20*time.Second + time.Second))
+	lr := g.Check(sess, prompt)
+	if lr.Verdict == LoopAllow {
+		t.Fatalf("快道应已武装退避窗，verdict=%v", lr.Verdict)
+	}
+	if lr.TrippedBy != "repeat" {
+		t.Fatalf("TrippedBy=%q，期望 repeat（快道触发）", lr.TrippedBy)
+	}
+	code, msg := loopGuardRejectionShape(lr)
+	if code != "loop_guard_repeat" {
+		t.Fatalf("错误码=%q，期望 loop_guard_repeat（flatRun 已累积时不得误标为 backoff）", code)
+	}
+	if !strings.Contains(msg, "identical reply") {
+		t.Fatalf("文案未提及重复回复：%q", msg)
 	}
 }
 

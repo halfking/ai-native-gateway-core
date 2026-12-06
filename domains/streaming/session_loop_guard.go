@@ -137,6 +137,20 @@ type LoopCheckResult struct {
 	RetryAfter   time.Duration // for rejections: suggested wait (≤ current window)
 	FlatRun      int
 	RepeatStreak int // consecutive identical-reply successes (fingerprint lane)
+	// TrippedBy names the lane that armed the current backoff window:
+	// "flat" (the context-delta slow lane) or "repeat" (the reply-fingerprint
+	// fast lane). It decides the rejection's error code.
+	//
+	// 2026-12-06（211「用户报限速」事故轮）：此前形状判定用
+	// 「FlatRun+1 <= RepeatStreak」间接推断「是不是快道先触发的」——那个
+	// 条件只在慢道门槛（默认 12）远小于快道门槛（默认 5）时成立。一旦慢道
+	// 被调高（211 上按实测校准到 200，慢道实质停用），FlatRun 仍会逐轮
+	// 累积却不触发，于是快道拒绝被**系统性误标**成 loop_guard_backoff：
+	// 211 实测 key 89 会话 gw_8dae4917-… 在 06:46 的两次拒绝即此——
+	// 模型确实在复读（连续四轮 completion 恒 67），快道正确拦截，但错误码
+	// 标成了 backoff，运维按慢道口径去查会查错方向。
+	// 本字段把「谁触发的」变成显式事实，不再靠计数器大小去猜。
+	TrippedBy string
 	// Probe marks a request that passed because the backoff window had
 	// elapsed (one probe per window; Observe re-arms or resets afterwards).
 	Probe bool
@@ -161,6 +175,10 @@ type loopState struct {
 	// 注入 reminder 使上下文增量超判据，但回复是逐字节相同的。
 	replyFP     string // normalized fingerprint of the last success reply
 	replyStreak int    // consecutive successes sharing the same fingerprint
+	// trippedBy records which lane armed the current dueAt window
+	// ("flat" | "repeat" | ""). See LoopCheckResult.TrippedBy for why the
+	// rejection's error code must not be guessed from the counters.
+	trippedBy string
 }
 
 // SessionLoopGuard tracks per-session no-progress loops. All methods are
@@ -239,6 +257,7 @@ func (g *SessionLoopGuard) Check(sessionID string, estPromptTokens int) LoopChec
 			// 「这是真实新输入，全部状态归零」，快道没有豁免的理由。
 			s.replyStreak = 0
 			s.replyFP = ""
+			s.trippedBy = ""
 			if wasTripped {
 				return LoopCheckResult{Verdict: LoopAllow, ResetReason: "entry_progress"}
 			}
@@ -274,6 +293,7 @@ func (g *SessionLoopGuard) Check(sessionID string, estPromptTokens int) LoopChec
 		RetryAfter:   s.dueAt.Sub(now),
 		FlatRun:      s.flatRun,
 		RepeatStreak: streak,
+		TrippedBy:    s.trippedBy,
 	}
 }
 
@@ -310,6 +330,7 @@ func (g *SessionLoopGuard) Observe(sessionID string, promptTokens, completionTok
 			s.flatRun = 0
 			s.dueAt = time.Time{}
 			s.replyStreak = 0
+			s.trippedBy = ""
 		}
 	}
 
@@ -331,6 +352,7 @@ func (g *SessionLoopGuard) Observe(sessionID string, promptTokens, completionTok
 			// 必须一起归零。
 			s.replyStreak = 0
 			s.replyFP = ""
+			s.trippedBy = ""
 		}
 	}
 
@@ -356,6 +378,13 @@ func (g *SessionLoopGuard) Observe(sessionID string, promptTokens, completionTok
 		// loop with far fewer turns; escalating per extra repeat still
 		// happens naturally on the next flat probes via flatRun).
 		s.dueAt = ts.Add(loopGuardWindowFor(s.flatRun, cfg))
+		// 2026-12-06（211 事故轮）：记录**是哪条道**触发的。快道优先——
+		// 两条道同时成立时，快道的证据（回复逐字节相同）更直接，慢道的
+		// 计数（ownOnly）在本负载下没有判别力。
+		s.trippedBy = "flat"
+		if cfg.repeatIdentical > 0 && s.replyStreak >= cfg.repeatIdentical {
+			s.trippedBy = "repeat"
+		}
 	}
 }
 
@@ -409,7 +438,17 @@ func loopGuardRejectionShape(lr LoopCheckResult) (code, msg string) {
 				" consecutive no-progress turns (over-limit shutdown). Genuinely new input " +
 				"is required to resume; periodic retries will keep being rejected."
 	}
-	if lr.RepeatStreak >= 3 && lr.FlatRun+1 <= lr.RepeatStreak {
+	// 2026-12-06（211「用户报限速」事故轮）：判定「是不是快道触发的」改为
+	// 读显式的 TrippedBy，不再用「FlatRun+1 <= RepeatStreak」间接推断。
+	//
+	// 旧条件只在慢道门槛（默认 12）远小于快道门槛（默认 5）时成立；一旦慢道
+	// 被调高（211 按实测校准到 200，慢道实质停用），FlatRun 仍逐轮累积却不
+	// 触发 ⇒ 快道拒绝被系统性误标成 backoff（211 实测：key 89 会话
+	// gw_8dae4917-… 06:46 的两次拒绝——模型确实复读（连续四轮 completion
+	// 恒 67）、快道正确拦截，却标成 backoff，运维按慢道口径排查会走错方向）。
+	//
+	// 旧条件保留为兜底：TrippedBy 为空（老状态/未记录）时行为不变。
+	if lr.TrippedBy == "repeat" || (lr.TrippedBy == "" && lr.RepeatStreak >= 3 && lr.FlatRun+1 <= lr.RepeatStreak) {
 		// Fingerprint-lane trip: the context-delta counter has not accumulated
 		// yet, but the replies are byte-identical — report the repeat count.
 		return "loop_guard_repeat",
