@@ -14,6 +14,21 @@
 # Host-specific base images come from env (set by run-mock-only.sh or an
 # env file): MOCK_GO_IMAGE / MOCK_RUNTIME_IMAGE / MOCK_PG_IMAGE /
 # MOCK_REDIS_IMAGE / MOCK_CLIENTS_IMAGE / MOCK_GATEWAY_PORT.
+#
+# Private instance (2026-12-07): the stack's IDENTITY is parametrized too, so a second,
+# fully isolated copy can run next to the shared one (parallel lanes must not share one
+# gateway/PG/Redis). All defaults are the old literal names ⇒ the shared stack is unchanged.
+#   MOCK_PROJECT          compose project + container-name prefix   (default lgw-mock-only)
+#   MOCK_PG_VOLUME        PG volume name                          (default lgw_mock_only_pg)
+#   MOCK_NETWORK          docker network name                     (default lgw_mock_only)
+#   MOCK_GATEWAY_IMAGE    the derived gateway image               (default lgw-mock-only-gateway:local)
+#   MOCK_PG_DERIVED_IMAGE the derived PG image (init script baked) (default lgw-mock-only-pg:local)
+#   MOCK_SECRET_KEY      optional mock SecretKey (error-playbook / pi-analysis endpoints; enables the
+#                         API key verifier); EMPTY by default — set only on a fresh volume, see below
+#   MOCK_STATIC_KEY      the stack's static data-plane key (default mock-only-gateway-key); with
+#                         MOCK_SECRET_KEY set it MUST be sk-prefixed, e.g. sk-mock-only-gateway-key
+# e.g. MOCK_PROJECT=lgw-maestro MOCK_GATEWAY_PORT=18791 MOCK_PG_VOLUME=lgw_maestro_pg \
+#      MOCK_NETWORK=lgw_maestro bash tests/mock-system-test/run-mock-only.sh up
 # =====================================================================
 
 services:
@@ -24,13 +39,13 @@ services:
     # file as executable → exec fails with "bad interpreter: Permission
     # denied" → PG init exits 126 → the whole stack never comes up.
     # Image-layer files are exec-able; script bytes are unchanged.
-    image: lgw-mock-only-pg:local
+    image: ${MOCK_PG_DERIVED_IMAGE:-lgw-mock-only-pg:local}
     build:
       context: .
       dockerfile: Dockerfile.mock-pg
       args:
         PG_BASE_IMAGE: ${MOCK_PG_IMAGE:-pgvector/pgvector:pg17}
-    container_name: lgw-mock-only-pg
+    container_name: ${MOCK_PROJECT:-lgw-mock-only}-pg
     environment:
       POSTGRES_USER: mocktest
       POSTGRES_PASSWORD: mocktest-only-password
@@ -49,7 +64,7 @@ services:
 
   redis:
     image: ${MOCK_REDIS_IMAGE:-redis:7-alpine}
-    container_name: lgw-mock-only-redis
+    container_name: ${MOCK_PROJECT:-lgw-mock-only}-redis
     command: ["redis-server", "--requirepass", "mocktest-only-redis-password"]
     healthcheck:
       test: ["CMD-SHELL", "redis-cli -a mocktest-only-redis-password ping | grep -q PONG"]
@@ -65,7 +80,7 @@ services:
         GO_BASE_IMAGE: ${MOCK_GO_IMAGE:-golang:1.27.4-alpine}
         RUNTIME_BASE_IMAGE: ${MOCK_RUNTIME_IMAGE:-alpine:3.22}
     image: lgw-mock-only-upstream:local
-    container_name: lgw-mock-only-alpha
+    container_name: ${MOCK_PROJECT:-lgw-mock-only}-alpha
     environment: {MOCK_NAME: mock-vendor-alpha, MOCK_PORT: "18101", MOCK_LATENCY_MIN_MS: "20", MOCK_LATENCY_MAX_MS: "80"}
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O- http://127.0.0.1:18101/healthz | grep -q ."]
@@ -82,7 +97,7 @@ services:
         GO_BASE_IMAGE: ${MOCK_GO_IMAGE:-golang:1.27.4-alpine}
         RUNTIME_BASE_IMAGE: ${MOCK_RUNTIME_IMAGE:-alpine:3.22}
     image: lgw-mock-only-upstream:local
-    container_name: lgw-mock-only-beta
+    container_name: ${MOCK_PROJECT:-lgw-mock-only}-beta
     environment: {MOCK_NAME: mock-vendor-beta, MOCK_PORT: "18101", MOCK_LATENCY_MIN_MS: "20", MOCK_LATENCY_MAX_MS: "80"}
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O- http://127.0.0.1:18101/healthz | grep -q ."]
@@ -100,7 +115,7 @@ services:
         GO_BASE_IMAGE: ${MOCK_GO_IMAGE:-golang:1.27.4-alpine}
         RUNTIME_BASE_IMAGE: ${MOCK_RUNTIME_IMAGE:-alpine:3.22}
     image: lgw-mock-only-upstream:local
-    container_name: lgw-mock-only-gamma
+    container_name: ${MOCK_PROJECT:-lgw-mock-only}-gamma
     environment: {MOCK_NAME: mock-vendor-gamma, MOCK_PORT: "18101", MOCK_LATENCY_MIN_MS: "20", MOCK_LATENCY_MAX_MS: "80"}
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O- http://127.0.0.1:18101/healthz | grep -q ."]
@@ -118,7 +133,7 @@ services:
         GO_BASE_IMAGE: ${MOCK_GO_IMAGE:-golang:1.27.4-alpine}
         RUNTIME_BASE_IMAGE: ${MOCK_RUNTIME_IMAGE:-alpine:3.22}
     image: lgw-mock-only-upstream:local
-    container_name: lgw-mock-only-delta
+    container_name: ${MOCK_PROJECT:-lgw-mock-only}-delta
     environment: {MOCK_NAME: mock-vendor-delta, MOCK_PORT: "18101", MOCK_LATENCY_MIN_MS: "20", MOCK_LATENCY_MAX_MS: "80"}
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O- http://127.0.0.1:18101/healthz | grep -q ."]
@@ -136,8 +151,8 @@ services:
       args:
         GO_BASE_IMAGE: ${MOCK_GO_IMAGE:-golang:1.27.4-alpine}
         RUNTIME_BASE_IMAGE: ${MOCK_RUNTIME_IMAGE:-alpine:3.22}
-    image: lgw-mock-only-gateway:local
-    container_name: lgw-mock-only-gateway
+    image: ${MOCK_GATEWAY_IMAGE:-lgw-mock-only-gateway:local}
+    container_name: ${MOCK_PROJECT:-lgw-mock-only}-gateway
     depends_on:
       pg: {condition: service_healthy}
       redis: {condition: service_healthy}
@@ -155,9 +170,23 @@ services:
       LLM_GATEWAY_REDIS_DB: "0"
       LLM_GATEWAY_CREDENTIAL_ENCRYPTION_KEY: "AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dw"
       LLM_GATEWAY_JWT_SECRET: "mock-only-jwt-secret-not-used-in-production"
-      LLM_GATEWAY_API_KEY: "mock-only-gateway-key"
+      # 静态数据面键。默认＝老值；开了 MOCK_SECRET_KEY（身份模式）时必须换成 sk- 前缀的值 —— 见下面 MOCK_SECRET_KEY 的说明。
+      LLM_GATEWAY_API_KEY: "${MOCK_STATIC_KEY:-mock-only-gateway-key}"
       LLM_GATEWAY_ADMIN_API_KEY: "ops_mock_only_admin_key"
       LLM_GATEWAY_SEED_ADMIN_PASSWORD: "mock-only-admin-password"
+      # ★ 2026-12-07：可选的 mock 专用 SecretKey（默认空＝与以前完全一样，不配）。
+      #   error-playbook / pi-analysis 的管理端点是 fail-closed 的：没有 SecretKey 就**不注册**
+      #   （boot 日志逐字「error_playbook: store/auth material missing; endpoints NOT registered」）
+      #   ⇒ 这两个页面的 Maestro flow 在 mock 栈上永远红在「页面拿不到数据」。
+      #   ⚠ 不能给默认值：SecretKey 同时参与 API key 的 HMAC ⇒ 给**已有数据的卷**补上它，
+      #     库里既有的 key 哈希就对不上了。⇒ 只在新卷上、由调用方显式给一个 ≥32 字符的测试值
+      #     （例：MOCK_SECRET_KEY=mock-only-secret-key-not-used-in-production-0123456789）。
+      #   ★ 不配 SecretKey 时密钥验证器是**整体禁用**的（domains/authentication/verifier.go#Enabled：
+      #     secretKey 为空 ⇒ false）⇒ 任何 sk-* 令牌都被放行、密钥身份（属主 / 别名）一律不落库
+      #     ⇒「按用户看会话」的页面在这个栈上永远没有数据。
+      #   ★ 开了 SecretKey（＝身份模式）之后验证器只认 sk- 前缀、且要在库里有行的键 ⇒ 栈自己的静态键
+      #     也必须换：MOCK_STATIC_KEY=sk-mock-only-gateway-key（run-mock-only.sh 会把它登记成系统键）。
+      LLM_GATEWAY_SECRET_KEY: "${MOCK_SECRET_KEY:-}"
       LLM_GATEWAY_CORS_ORIGINS: "*"
       LLM_GATEWAY_STATIC_DIR: "/app/web/dist"
       # ★ 已激活态：licensing/bootstrap_api.go 的 handleStatus 只在
@@ -219,12 +248,12 @@ services:
 
   clients:
     image: ${MOCK_CLIENTS_IMAGE:-python:3.12-alpine}
-    container_name: lgw-mock-only-clients
+    container_name: ${MOCK_PROJECT:-lgw-mock-only}-clients
     working_dir: /workspace
     command: ["sleep", "infinity"]
     environment:
       GATEWAY_URL: http://gateway:8781
-      GATEWAY_API_KEY: mock-only-gateway-key
+      GATEWAY_API_KEY: ${MOCK_STATIC_KEY:-mock-only-gateway-key}
       ADMIN_USER: admin
       ADMIN_PASSWORD: mock-only-admin-password
       MOCK_ALPHA_URL: http://mock-alpha:18101
@@ -240,8 +269,8 @@ services:
 
 volumes:
   lgw_mock_only_pg:
-    name: lgw_mock_only_pg
+    name: ${MOCK_PG_VOLUME:-lgw_mock_only_pg}
 
 networks:
   lgw_mock_only:
-    name: lgw_mock_only
+    name: ${MOCK_NETWORK:-lgw_mock_only}

@@ -14,6 +14,7 @@
 #   bash tests/mock-system-test/run-mock-only.sh down        # stop (keep volumes)
 #   bash tests/mock-system-test/run-mock-only.sh destroy     # stop + delete volumes
 #   bash tests/mock-system-test/run-mock-only.sh status
+#   bash tests/mock-system-test/run-mock-only.sh catchup    # re-run the init-failed migrations after boot
 #
 # Post-boot gates (all must pass before `load` runs):
 #   G1 gateway /healthz 200
@@ -27,10 +28,22 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMPOSE_FILE="$SCRIPT_DIR/docker-compose.mock-only.yml"
-PROJECT="lgw-mock-only"
+# ★ 2026-12-07：栈的**身份**参数化 ⇒ 可以在共享栈旁边再起一套**完全隔离**的私有实例
+#   （并行的几条车道不该共用同一个网关 / PG / Redis）。默认值＝原来的字面名 ⇒ 共享栈零变化。
+#   配套的 compose 侧变量（MOCK_PG_VOLUME / MOCK_NETWORK / MOCK_GATEWAY_IMAGE / MOCK_PG_DERIVED_IMAGE）
+#   由 compose 自己从环境变量读；本脚本只认下面这几个：
+#     MOCK_PROJECT     项目名 ＋ 容器名前缀（默认 lgw-mock-only）
+#     MOCK_PG_VOLUME   PG 卷名（默认 lgw_mock_only_pg）
+#     MOCK_NO_BUILD=1  不重建镜像（私有实例复用已构建好的产物镜像时用）
+#   例：MOCK_PROJECT=lgw-maestro MOCK_GATEWAY_PORT=18791 MOCK_PG_VOLUME=lgw_maestro_pg \
+#         MOCK_NETWORK=lgw_maestro MOCK_NO_BUILD=1 bash tests/mock-system-test/run-mock-only.sh up
+PROJECT="${MOCK_PROJECT:-lgw-mock-only}"
+PG_C="${PROJECT}-pg"; GW_C="${PROJECT}-gateway"; CLIENTS_C="${PROJECT}-clients"
+PG_VOLUME="${MOCK_PG_VOLUME:-lgw_mock_only_pg}"
+ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 GATEWAY_HOST_PORT="${MOCK_GATEWAY_PORT:-18781}"
 GATEWAY_URL="http://127.0.0.1:${GATEWAY_HOST_PORT}"
-STATIC_KEY="mock-only-gateway-key"
+STATIC_KEY="${MOCK_STATIC_KEY:-mock-only-gateway-key}"
 
 # ★ L354 轮：★ 基础镜像守卫（★ 起栈前拦「传错镜像」★）。
 #   ★ MOCK_GO_IMAGE / MOCK_RUNTIME_IMAGE / MOCK_PG_IMAGE 名字像「产物镜像」、
@@ -149,8 +162,16 @@ stack_up() {
   # Tolerate compose's dependency-failure exit: the PG init and gateway
   # ensure chain both converge across restarts, so up failing on first
   # pass must not abort before wait_gateway's self-heal can run.
-  "${COMPOSE[@]}" up -d --build || say "compose up returned nonzero — continuing to self-heal loop"
+  local -a up_flags=(-d)
+  # 私有实例复用已构建好的产物镜像时不必（本机容器出网不稳时也不能）重建 ⇒ MOCK_NO_BUILD=1
+  [[ "${MOCK_NO_BUILD:-0}" == "1" ]] || up_flags+=(--build)
+  "${COMPOSE[@]}" up "${up_flags[@]}" || say "compose up returned nonzero — continuing to self-heal loop"
   wait_gateway
+  # ★ 2026-12-07（全新卷上从零起栈实测）：首趟 `up` 必然撞上面那场「网关抢在 PG init 前启动」的竞态
+  #   ⇒ compose 以非零退出 ⇒ 依赖 gateway(healthy) 的 **clients 容器停在 Created、从没被启动**
+  #   ⇒ 自愈循环只把网关拉起来 ⇒ 随后 `load` 报 "container … is not running"。
+  #   ⇒ 网关健康之后再 up 一次（幂等）：把剩下没起的服务补起来。
+  "${COMPOSE[@]}" up "${up_flags[@]}" >/dev/null 2>&1 || say "second compose up returned nonzero — continuing"
 }
 
 wait_gateway() {
@@ -161,10 +182,10 @@ wait_gateway() {
     # init→final-server switch; a restart re-runs its resumable ensure
     # chain now that PG is stable.
     local state
-    state=$(docker inspect -f '{{.State.Status}}' lgw-mock-only-gateway 2>/dev/null || echo unknown)
+    state=$(docker inspect -f '{{.State.Status}}' "${GW_C}" 2>/dev/null || echo unknown)
     if [[ "$state" == "exited" ]]; then
       say "gateway exited — restarting (ensure chain is resumable)"
-      docker start lgw-mock-only-gateway >/dev/null 2>&1 || true
+      docker start "${GW_C}" >/dev/null 2>&1 || true
     fi
     if curl -sf --max-time 3 "$GATEWAY_URL/healthz" >/dev/null 2>&1; then
       ok "gateway healthy (after ~$((i * 5))s)"
@@ -173,12 +194,12 @@ wait_gateway() {
     sleep 5
   done
   echo "---- gateway logs (tail) ----"
-  docker logs --tail 60 lgw-mock-only-gateway 2>&1 || true
+  docker logs --tail 60 "${GW_C}" 2>&1 || true
   die "gateway not healthy after 300s"
 }
 
 pg_sql() {
-  docker exec lgw-mock-only-pg psql -U mocktest -d llm_gateway_mock -tAc "$1"
+  docker exec "${PG_C}" psql -U mocktest -d llm_gateway_mock -tAc "$1"
 }
 
 # ★ 2026-12-05（实测取证）：补「租户默认组织」——fresh 卷上 seed admin 必然失败的根因。
@@ -195,7 +216,7 @@ pg_sql() {
 #   · 生产安装器（installer/internal/dbinit）会提供这一步；mock 栈绕过安装器
 #     ⇒ 这里补上与 1004A 同形的一条 insert（幂等）。
 ensure_default_org() {
-  docker exec -i lgw-mock-only-pg psql -U mocktest -d llm_gateway_mock -v ON_ERROR_STOP=1 <<'EOSQL'
+  docker exec -i "${PG_C}" psql -U mocktest -d llm_gateway_mock -v ON_ERROR_STOP=1 <<'EOSQL'
 INSERT INTO organizations (tenant_id, code, name, description, is_default, enabled, created_at, updated_at)
 SELECT t.code, 'default', t.code || '_default_org',
        'Default organization for mock-only tenant ' || t.code,
@@ -213,7 +234,7 @@ ensure_seed_admin() {
   n=$(pg_sql "SELECT count(*) FROM users WHERE username='admin';")
   if [[ "$n" == "0" ]]; then
     say "no admin user yet — restarting gateway so EnsureSeedAdmin can run"
-    "${COMPOSE[@]}" restart gateway >/dev/null 2>&1 || docker restart lgw-mock-only-gateway >/dev/null 2>&1 || true
+    "${COMPOSE[@]}" restart gateway >/dev/null 2>&1 || docker restart "${GW_C}" >/dev/null 2>&1 || true
     wait_gateway
     n=$(pg_sql "SELECT count(*) FROM users WHERE username='admin';")
     [[ "$n" != "0" ]] && ok "seed admin created after default-org fix (users.admin=1)" \
@@ -229,7 +250,7 @@ ensure_seed_admin() {
 normalize_after_boot() {
   # -i is mandatory: without it the heredoc never reaches psql and the
   # whole normalization silently no-ops (verified live on 211).
-  docker exec -i lgw-mock-only-pg psql -U mocktest -d llm_gateway_mock -v ON_ERROR_STOP=1 <<'EOSQL'
+  docker exec -i "${PG_C}" psql -U mocktest -d llm_gateway_mock -v ON_ERROR_STOP=1 <<'EOSQL'
 UPDATE providers SET enabled = false, manual_disabled = true, updated_at = now()
 WHERE code NOT LIKE 'mock-vendor-%'
   AND (enabled = true OR COALESCE(manual_disabled, false) = false);
@@ -270,6 +291,82 @@ EOSQL
         --max-time 8 "${GATEWAY_URL}/api/keys" >/dev/null 2>&1 || true
       say "seeded 1 个 mock API key（密钥详情页需要；幂等）"
     fi
+  fi
+  ensure_static_system_key
+}
+
+# ★ 2026-12-07：身份模式（MOCK_SECRET_KEY 非空）——把栈自己的静态数据面键登记成库里的一把系统键。
+#   为什么需要：不配 SecretKey 时密钥验证器整体禁用（任何 sk-* 令牌都放行、密钥身份不落库）；
+#   一旦配上，验证器只认「sk- 前缀 ＋ 库里有行（key_hash = HMAC-SHA256(secret, raw)）」的键
+#   ⇒ 静态键若还是老的 mock-only-gateway-key（非 sk、不在库），数据面直接 401、G4 必红。
+#   ⇒ 调用方给一个 sk- 前缀的 MOCK_STATIC_KEY，这里按验证器同一口径算哈希并落一行（幂等）。
+#   建键走 SQL 而不是管理 API：管理 API 的 key 明文是它自己生成的，没法指定成这把静态键。
+#   ★ 三条实测出来的约束：
+#     ① 模板行必须是 mock-only-key（有真实的 application）：验证器的查询
+#        `JOIN applications app ON app.id = ak.application_id` ⇒ 复制自检系统键
+#        （application_id=0）的行永远 join 不上 ⇒「key verify: rejected」。
+#     ② 模板只能取**一行**（ORDER BY id LIMIT 1）：同名 key 可能有多行（换过 SecretKey 的旧哈希
+#        行被吊销后仍在库里）⇒ 子查询出两行 ⇒ 一条 INSERT…SELECT 插两行同哈希 ⇒ 唯一约束冲突。
+#     ③ 按键**哈希** upsert、不按 alias 判存在：幂等判据是「这个哈希的行能不能过验证器」。
+#   ★ 与非身份模式保持一致的两处取值（否则压测语义会变）：
+#     · rate_limit_rpm / rate_limit_concurrent = 0（显式不限）：非身份模式下静态键根本没有 KeyInfo、
+#       不受按 key 的限流；落库后若留 NULL，default 档会把它帽在 12 RPM / tier 默认并发 ⇒ 压测全红。
+#     · owner_user = NULL、is_system = false：栈自带流量不归属任何人（owner 只来自 key 属主），
+#       也不走系统键的可信平台归因 ⇒ 「用户归属的会话流量」只来自 fixture 账号自己的 key。
+ensure_static_system_key() {
+  if [[ -z "${MOCK_SECRET_KEY:-}" ]]; then return 0; fi
+  case "$STATIC_KEY" in
+    sk-*) ;;
+    *) die "MOCK_SECRET_KEY 已设置（身份模式），但 MOCK_STATIC_KEY 不是 sk- 前缀（当前：$STATIC_KEY）⇒ 数据面会 401。请设 MOCK_STATIC_KEY=sk-mock-only-gateway-key" ;;
+  esac
+  docker exec -i "$PG_C" psql -U mocktest -d llm_gateway_mock -v ON_ERROR_STOP=1 -q \
+    -v static_key="$STATIC_KEY" -v secret_key="$MOCK_SECRET_KEY" >/dev/null <<'EOSQL' || die "登记静态系统键失败"
+INSERT INTO public.api_keys
+  (application_id, tenant_id, owner_user, key_hash, key_prefix, key_alias, remark,
+   data_sensitivity, enabled, status, is_system, key_tier, capabilities,
+   rate_limit_rpm, rate_limit_concurrent)
+SELECT t.application_id, 'default', NULL,
+       encode(hmac(:'static_key', :'secret_key', 'sha256'), 'hex'),
+       left(:'static_key', 10) || '****', 'mock-only-static',
+       'mock-only static data-plane key (identity mode; no per-key cap, no owner)',
+       t.data_sensitivity, true, 'active', false, t.key_tier, t.capabilities,
+       0, 0
+FROM (
+  SELECT application_id, data_sensitivity, key_tier, capabilities
+  FROM public.api_keys
+  WHERE key_alias = 'mock-only-key' AND status = 'active' AND enabled
+  ORDER BY id DESC
+  LIMIT 1
+) t
+ON CONFLICT (key_hash) DO UPDATE SET
+  application_id = EXCLUDED.application_id,
+  data_sensitivity = EXCLUDED.data_sensitivity,
+  key_tier = EXCLUDED.key_tier,
+  capabilities = EXCLUDED.capabilities,
+  key_alias = EXCLUDED.key_alias,
+  owner_user = NULL,
+  is_system = false,
+  enabled = true,
+  status = 'active',
+  rate_limit_rpm = 0,
+  rate_limit_concurrent = 0;
+EOSQL
+  # 判据＝验证器同一条谓词（能 join 上 application ＋ 在用），而不是「有一行叫这个名字」。
+  local registered
+  registered=$(docker exec -i "$PG_C" psql -U mocktest -d llm_gateway_mock -tAq \
+    -v static_key="$STATIC_KEY" -v secret_key="$MOCK_SECRET_KEY" <<'EOSQL'
+SELECT count(*)
+FROM public.api_keys ak
+JOIN public.applications app ON app.id = ak.application_id
+WHERE ak.key_hash = encode(hmac(:'static_key', :'secret_key', 'sha256'), 'hex')
+  AND ak.enabled = TRUE
+  AND COALESCE(ak.status, 'active') NOT IN ('revoked', 'disabled');
+EOSQL
+  )
+  if [[ "${registered:-0}" == "1" ]]; then
+    say "static system key registered (identity mode: API key verifier enabled)"
+  else
+    die "身份模式：静态系统键没登记上（库里还没有在用的 mock-only-key 行可当模板？先让 normalize_after_boot 把它建出来）"
   fi
 }
 
@@ -407,13 +504,13 @@ run_gates() {
   local ledger_tmp="$SCRIPT_DIR/reports/.migration-ledger.container.tmp"
   mkdir -p "$SCRIPT_DIR/reports" 2>/dev/null || true
   rm -f "$ledger_tmp"
-  if docker exec lgw-mock-only-pg sh -c 'test -f /tmp/mock-only-migration-failures.txt' >/dev/null 2>&1; then
-    docker exec lgw-mock-only-pg sh -c 'cat /tmp/mock-only-migration-failures.txt' \
+  if docker exec "${PG_C}" sh -c 'test -f /tmp/mock-only-migration-failures.txt' >/dev/null 2>&1; then
+    docker exec "${PG_C}" sh -c 'cat /tmp/mock-only-migration-failures.txt' \
       > "$ledger_tmp" 2>/dev/null || : > "$ledger_tmp"
   fi
   local volume_id
-  volume_id=$(docker volume inspect lgw_mock_only_pg --format '{{.Name}}@{{.CreatedAt}}' 2>/dev/null \
-    || echo "lgw_mock_only_pg@unknown")
+  volume_id=$(docker volume inspect "$PG_VOLUME" --format '{{.Name}}@{{.CreatedAt}}' 2>/dev/null \
+    || echo "${PG_VOLUME}@unknown")
   # shellcheck source=/dev/null
   source "$SCRIPT_DIR/migration-ledger.sh"
   resolve_migration_ledger "$ledger_tmp" \
@@ -436,6 +533,106 @@ run_gates() {
     die "$fails gate(s) failed"
   fi
   ok "all gates passed"
+}
+
+# ── 网关启动之后的迁移补跑（post-boot catch-up）────────────────────────
+# ★ 2026-12-07（Maestro 全量轮实测）：init 的收敛循环**靠自己到不了终态**，而且不是它自己的错：
+#   基线转储里缺「规范视图 request_logs_with_current_month 的会话两臂体」和几张热表，而它们是由
+#   **网关启动时的自愈 / ensure 链**建的（boot 日志逐字：「request_logs_with_current_month missing;
+#   self-healing the session-only view」）。⇒ 981/984/994（会话分析地基）这一族迁移在 init 阶段
+#   必然红在「规范视图不存在」，而网关一起来它们的前置条件就齐了。
+#   实测（citus 基础镜像 ＋ 修后的 init）：init 后 35 条失败 ⇒ 网关启动 ⇒ 原样再跑一遍 ⇒
+#   8 条转绿（696/700/710/716/815/981/984/994），27 条仍失败（已退役的 v1 族 / 与转储状态互斥的老迁移，
+#   各自有 Go 侧 ensure 镜像或在转储里已是终态）。
+#   · 只重放**失败台账里**的文件；归类口径与 init 相同（只看 ERROR 行）。
+#   · 只在没跑过的时候自动跑（库里留一行标记）；要再跑一次用 `catchup` 子命令（MOCK_CATCHUP_FORCE=1）。
+#   · 713 这类「基线已含终态、文件体会先删后败」的迁移，与 mock-only-init.sh#precheck_skip 同判据 ⇒ 不重放。
+catchup_precheck_skip() {  # <文件名> ⇒ 0 = 跳过（与 mock-only-init.sh#precheck_skip 保持同步）
+  case "$1" in
+    713_session_turns_cost_precision.sql)
+      [[ "$(pg_sql "SELECT count(*) FROM information_schema.columns WHERE table_schema='public'
+        AND table_name IN ('session_turns','session_turns_hot') AND column_name='cost_usd'
+        AND data_type='numeric' AND numeric_precision=14 AND numeric_scale=8" 2>/dev/null)" == "2" ]] && return 0
+      ;;
+  esac
+  return 1
+}
+
+catchup_migrations() {
+  local marker
+  marker=$(pg_sql "SELECT EXISTS (SELECT 1 FROM public._mock_only_migration_catchup)" 2>/dev/null || true)
+  if [[ "$marker" == "t" && "${MOCK_CATCHUP_FORCE:-0}" != "1" ]]; then
+    say "migration catch-up: already done on this volume (MOCK_CATCHUP_FORCE=1 to redo)"
+    return 0
+  fi
+  local tmp src=""
+  tmp="$SCRIPT_DIR/reports/.migration-ledger.catchup.tmp"
+  mkdir -p "$SCRIPT_DIR/reports" 2>/dev/null || true
+  rm -f "$tmp"
+  if docker exec "$PG_C" sh -c 'test -f /tmp/mock-only-migration-failures.txt' >/dev/null 2>&1; then
+    docker exec "$PG_C" sh -c 'cat /tmp/mock-only-migration-failures.txt' > "$tmp" 2>/dev/null || : > "$tmp"; src="pg-init"
+  elif [[ -s "$SCRIPT_DIR/reports/migration-failures.txt" ]]; then
+    cp "$SCRIPT_DIR/reports/migration-failures.txt" "$tmp"; src="host-copy"
+  else
+    say "migration catch-up: no failure ledger to replay (source: not-collected) — nothing to do"
+    return 0
+  fi
+  local mig_dir="$ROOT_DIR/sql/migrations/startup" name out
+  local applied=0 skipped=0 failed=0 replayed=0 idx
+  local -a still=() still_detail=()
+  say "migration catch-up: replaying the init failure ledger (source: $src) now that the gateway is up..."
+  while IFS= read -r name; do
+    [[ -f "$mig_dir/$name" ]] || { say "  ? $name — file no longer exists, dropped from the ledger"; continue; }
+    if catchup_precheck_skip "$name"; then skipped=$((skipped+1)); continue; fi
+    replayed=$((replayed+1))
+    out=$(mktemp)
+    # ★ stdin 必须是迁移文件本身：这里**不能**再跟一个 </dev/null（它会盖掉前面的重定向 ⇒ psql 读到空输入
+    #   并以 0 退出 ⇒ 每个文件都「applied」而实际一条语句都没跑——本函数第一版就栽在这里）。
+    if docker exec -i "$PG_C" psql -U mocktest -d llm_gateway_mock -v ON_ERROR_STOP=1 -q -f - < "$mig_dir/$name" > "$out" 2>&1; then
+      applied=$((applied+1)); ok "catch-up applied: $name"
+    elif grep -E '^psql:.*ERROR: ' "$out" | grep -qE 'already exists|duplicate key value violates unique constraint|multiple primary keys'; then
+      skipped=$((skipped+1))
+    else
+      failed=$((failed+1)); still+=("$name"); still_detail+=("$(tail -5 "$out")")
+    fi
+    rm -f "$out"
+  done < <(grep '^=== ' "$tmp" | sed -E 's/^=== (.*) ===$/\1/')
+  rm -f "$tmp"
+  # init 时的原件留档（容器副本与宿主落盘副本各留一份），补跑后的余量另写 ⇒ 两份读数不打架。
+  [[ "$src" == "host-copy" && ! -s "$SCRIPT_DIR/reports/migration-failures.init.txt" ]] \
+    && cp "$SCRIPT_DIR/reports/migration-failures.txt" "$SCRIPT_DIR/reports/migration-failures.init.txt"
+  # 失败台账改写成补跑后的真实余量（容器副本 ＋ 宿主落盘副本），init 时的原件另存备查。
+  # （只在该文件不存在时留档：第一版每次都覆盖 ⇒ 第二次补跑就把 init 时的原件冲掉了。）
+  docker exec "$PG_C" sh -c 'test -f /tmp/mock-only-migration-failures.init.txt || cp /tmp/mock-only-migration-failures.txt /tmp/mock-only-migration-failures.init.txt' >/dev/null 2>&1 || true
+  [[ -s "$SCRIPT_DIR/reports/migration-failures.init.txt" ]] \
+    || docker cp "$PG_C:/tmp/mock-only-migration-failures.init.txt" "$SCRIPT_DIR/reports/migration-failures.init.txt" >/dev/null 2>&1 || true
+  # （bash 3.2 ＋ set -u 下空数组不能直接展开 ⇒ 用下标循环，failed=0 时循环体不执行。）
+  {
+    for idx in $(seq 0 $((failed - 1))); do
+      echo "=== ${still[$idx]} ==="
+      printf '%s\n' "${still_detail[$idx]}"
+    done
+  } > "$SCRIPT_DIR/reports/migration-failures.txt"
+  if [[ -n "$src" ]]; then docker cp "$SCRIPT_DIR/reports/migration-failures.txt" "$PG_C:/tmp/mock-only-migration-failures.txt" >/dev/null 2>&1 || true; fi
+  # ★ 这段 heredoc 的定界符**不能加引号**：要往里代 ${replayed} 等计数（加引号 ⇒ 变量不展开 ⇒ SQL 报列不存在
+  #   ⇒ 标记写不进去；本函数第一版就是这样，日志里只剩一句「marker not written」）。段内没有别的 $。
+  docker exec -i "$PG_C" psql -U mocktest -d llm_gateway_mock -v ON_ERROR_STOP=1 -q >"$SCRIPT_DIR/reports/.catchup-marker.log" 2>&1 <<EOSQL || { say "  (catch-up marker not written)"; sed 's/^/    /' "$SCRIPT_DIR/reports/.catchup-marker.log" >&2; }
+CREATE TABLE IF NOT EXISTS public._mock_only_migration_catchup (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+  done_at timestamptz NOT NULL DEFAULT now(),
+  source text NOT NULL,
+  replayed int NOT NULL, applied int NOT NULL, skipped int NOT NULL, failed int NOT NULL
+);
+INSERT INTO public._mock_only_migration_catchup (source, replayed, applied, skipped, failed)
+VALUES ('catchup', ${replayed}, ${applied}, ${skipped}, ${failed});
+EOSQL
+  say "migration catch-up: replayed=$replayed applied=$applied skipped=$skipped still_failed=$failed"
+  # 补跑真的落了迁移 ⇒ 重启网关，让它的 ensure 链在收敛后的 schema 上再跑一遍。
+  if [[ "$applied" -gt 0 ]]; then
+    say "restart gateway so its ensure chain runs on the converged schema"
+    "${COMPOSE[@]}" restart gateway >/dev/null 2>&1 || docker restart "$GW_C" >/dev/null 2>&1 || true
+    wait_gateway
+  fi
 }
 
 stack_smoke() {
@@ -462,7 +659,7 @@ stack_load() {
     esac
   done
   say "running load test inside clients container..."
-  docker exec lgw-mock-only-clients python3 /workspace/mock_only_loadtest.py "${args[@]+"${args[@]}"}"
+  docker exec "${CLIENTS_C}" python3 /workspace/mock_only_loadtest.py "${args[@]+"${args[@]}"}"
 }
 
 stack_down() { "${COMPOSE[@]}" down --remove-orphans; ok "stack down (volumes kept)"; }
@@ -470,7 +667,8 @@ stack_destroy() { "${COMPOSE[@]}" down -v --remove-orphans; ok "stack destroyed 
 stack_status() { "${COMPOSE[@]}" ps; }
 
 case "${1:-status}" in
-  up)      stack_up; run_gates; stack_smoke ;;
+  up)      stack_up; catchup_migrations; run_gates; stack_smoke ;;
+  catchup) catchup_migrations ;;
   gate)    run_gates ;;
   smoke)   stack_smoke ;;
   load)    shift; stack_load "$@" ;;

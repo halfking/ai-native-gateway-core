@@ -64,6 +64,53 @@ for mig in $(find "$SQL_ROOT/migrations/startup" -maxdepth 1 -name '*.sql' ! -na
   echo "$mig" >> /tmp/mock-only-pending.txt
 done
 
+# ★ 2026-12-07（Maestro 全量轮实测修复）：「这个文件其实已经应用过」只看 **ERROR 行**，不看整份输出。
+#   原写法是在 psql 的整份输出里 grep 'already exists'。可是成功的空操作也会往输出里写
+#   `NOTICE: relation "…" already exists, skipping`（CREATE TABLE/INDEX IF NOT EXISTS 的例行提示）
+#   ⇒ 一个迁移只要【前半截有空操作、后半截因别的原因失败】，就被判成「已应用、跳过」：
+#     既不进下一遍重试、也不进失败台账 ⇒ 静默丢迁移，而汇总行里的 skipped 看上去完全正常。
+#   实测受害者：407_request_context_attrs（ADD COLUMN session_dim.project_id）——第一遍因
+#   session_dim 尚不存在而失败，被判 skipped 后再没跑过 ⇒ 所有 mock 库都缺这一列，
+#   会话分析一族接口 500（column d.project_id does not exist），Maestro 的会话类 flow 整族红。
+#   ON_ERROR_STOP=1 下 psql 遇到第一个错误就停 ⇒ 输出里恰好只有一条 ERROR 行，判它即可。
+idempotent_noop() {  # <psql 输出文件>：唯一的 ERROR 是「本来就存在」这一类 ⇒ 退出 0
+  grep -E '^psql:.*ERROR: ' "$1" \
+    | grep -qE 'already exists|duplicate key value violates unique constraint|multiple primary keys'
+}
+error_line() {  # <psql 输出文件>：唯一的那条 ERROR（去掉前缀），没有则给空串
+  grep -E '^psql:.*ERROR: ' "$1" | head -1 | sed -E 's/^psql:[^:]*:[0-9]+: ERROR:  //'
+}
+# 逐迁移的归类流水（pass / 归类 / 文件 / ERROR 行）。失败台账只记「三遍后仍失败」的，
+# 看不出「谁在第几遍被判 skipped」——上面那个缺陷正因为如此才藏了这么久。
+OUTCOMES="/tmp/mock-only-migration-outcomes.tsv"
+: > "$OUTCOMES"
+
+# ★ 2026-12-07（同一轮实测修复）：**基线转储已经含有其终态**的迁移不跑。
+#   有些迁移的文件体**不是事务**：先 DROP 掉规范视图、再做 ALTER。对着「已经更晚」的基线
+#   转储重放时，ALTER 会因转储里更晚的视图依赖这一列而中止 ⇒ 视图被删掉却没人重建 ⇒
+#   排在它后面的每一个迁移都红在「规范视图不存在」。实测：713_session_turns_cost_precision
+#   —— 转储里 session_turns(_hot).cost_usd 本来就是 numeric(14,8)（两条 ALTER 是空操作），
+#   但文件先把 request_logs_with_current_month / session_turns_with_current_month 两个规范视图
+#   DROP 掉再中止 ⇒ 716/734/738/740/757/815/981/984/994 整条会话分析地基连锁失败。
+#   跳过它 ⇒ 两个视图保持原样（转储自带的 ＋ 640 建的，视图体与 713 的逐字同款）。
+precheck_skip() {  # <文件名>：该迁移必须跳过 ⇒ 打印理由并返回 0
+  case "$1" in
+    713_session_turns_cost_precision.sql)
+      local n
+      n="$(psql -U "${POSTGRES_USER:-mocktest}" -d "${POSTGRES_DB:-llm_gateway_mock}" -Atqc "
+        SELECT count(*) FROM information_schema.columns
+        WHERE table_schema='public' AND table_name IN ('session_turns','session_turns_hot')
+          AND column_name='cost_usd' AND data_type='numeric'
+          AND numeric_precision=14 AND numeric_scale=8" 2>/dev/null || echo 0)"
+      if [ "$n" = "2" ]; then
+        printf 'baseline dump already has cost_usd numeric(14,8) on session_turns + session_turns_hot'
+        return 0
+      fi
+      ;;
+  esac
+  return 1
+}
+
 # ── convergence loop: order-dependent migrations can fail against a
 #    raw dump on pass 1 but replay cleanly once their neighbours landed
 #    (verified live: 640_session_turns_protocol_fields). Re-run failures
@@ -75,13 +122,22 @@ for pass in 1 2 3; do
   while IFS= read -r mig; do
     name="$(basename "$mig")"
     case " $SKIP_MIGRATIONS " in *" $name "*) skipped=$((skipped+1)); continue ;; esac
+    reason="$(precheck_skip "$name")" || reason=""
+    if [ -n "$reason" ]; then
+      skipped=$((skipped+1))
+      printf 'pass=%s\tprecheck-skipped\t%s\t%s\n' "$pass" "$name" "$reason" >> "$OUTCOMES"
+      continue
+    fi
     logtmp=$(mktemp)
     if psql -U "${POSTGRES_USER:-mocktest}" -d "${POSTGRES_DB:-llm_gateway_mock}" -v ON_ERROR_STOP=1 -q -f - < "$mig" >"$logtmp" 2>&1; then
       applied=$((applied+1))
-    elif grep -qE 'already exists|duplicate key value violates unique constraint|relation .* already exists|function .* already exists|multiple primary keys|constraint .* already exists' "$logtmp"; then
+      printf 'pass=%s\tapplied\t%s\t\n' "$pass" "$name" >> "$OUTCOMES"
+    elif idempotent_noop "$logtmp"; then
       skipped=$((skipped+1))
+      printf 'pass=%s\tskipped\t%s\t%s\n' "$pass" "$name" "$(error_line "$logtmp")" >> "$OUTCOMES"
     else
       pass_failed=$((pass_failed+1))
+      printf 'pass=%s\tfailed\t%s\t%s\n' "$pass" "$name" "$(error_line "$logtmp")" >> "$OUTCOMES"
       echo "$mig" >> /tmp/mock-only-next.txt
       if [ "$pass" = "3" ]; then
         { echo "=== $name ==="; tail -5 "$logtmp"; } >> "$FAIL_LOG"
@@ -95,6 +151,7 @@ for pass in 1 2 3; do
 done
 failed=$(grep -c '^=== ' "$FAIL_LOG" 2>/dev/null || true); failed=${failed:-0}
 say "migrations: applied=$applied skipped=$skipped still_failed=$failed"
+say "migration outcomes (pass / class / file / error): $OUTCOMES"
 if [ "$failed" -gt 0 ]; then
   say "FAILED MIGRATIONS LEDGER (also copied to the run report):"
   cat "$FAIL_LOG"
