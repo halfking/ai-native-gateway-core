@@ -110,7 +110,11 @@ fi
 echo "窗口起点：${SINCE}"
 
 # ★ 把整份日志拉到本地再处理（★ 只读；★ 日志是文本、★ 量级几 MB ★）
-TMP=$(mktemp -t pgcrashscene)
+# ★ L379 轮（★ owner 已授权 ★）：★ GNU coreutils（★ Linux ★）要求 `mktemp -t` 的模板含
+#   **≥3 个连续 X**、★ 而 macOS 容忍没有 ⇒ ★ ⇒ ★ **在生产 Linux 上这道脚本会直接失败** ★★
+#   ⇒ ★ 改成与全仓惯例一致的 `pgcrashscene.XXXXXX`（★ 口径见 scripts/guards/
+#   check-shell-mktemp-template.sh ★、★ 本仓其它 mktemp 调用一律带 XXXXXX ★）★
+TMP=$(mktemp -t pgcrashscene.XXXXXX)
 trap 'rm -f "$TMP" "$TMP.crash"' EXIT
 docker exec "$CONTAINER" cat "$LOG" > "$TMP" 2>/dev/null || true
 if [ ! -s "$TMP" ]; then
