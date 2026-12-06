@@ -710,6 +710,11 @@ func main() {
 	modelsHandler := streaming.NewModelsHandler()
 	messagesHandler := streaming.NewMessagesHandler(chatHandler)
 	responsesHandler := streaming.NewResponsesHandler(chatHandler)
+	// 2026-12-07: Claude Code CLI account-probe handlers（/v1/account、
+	// /v1/users/me）。构造在这里与 modelsHandler 同层；鉴权接线在
+	// setupAuthAndMediaHandlers 内（与 modelsHandler.SetAuth 同一块）。
+	accountHandler := streaming.NewAccountHandler()
+	usersMeHandler := streaming.NewUsersMeHandler()
 	// EmbeddingsHandler 在 providerClient 就绪后初始化（见 ~SetAuth 区）。
 	var embeddingsHandler *streaming.EmbeddingsHandler
 	// 2026-10-03 音频端点轮：/v1/audio/transcriptions、/v1/audio/speech 与
@@ -2374,7 +2379,8 @@ func main() {
 		audioTransformHandler, audioConverseHandler, summarizeHandler,
 		imagesGenerationsHandler, videosGenerationsHandler := setupAuthAndMediaHandlers(
 		dbConn, cfg, providerClient, upClient, supplierAttemptRecorder,
-		modelPolicy, resolver, redisClientForCache, storageRt, chatHandler, modelsHandler)
+		modelPolicy, resolver, redisClientForCache, storageRt, chatHandler, modelsHandler,
+		accountHandler, usersMeHandler)
 	defer stopKeyStoreSync() // 进程退出时停 keyStoreSync（原 defer cancel() 的 main 侧承接，见 helper 头注 1）
 
 	// ── Telemetry ─────────────────────────────────────────────────────────
@@ -7599,6 +7605,18 @@ func main() {
 		mux.Handle("/v1/videos/generations", observeModality(keyConcurrentGate.Wrap(videosGenerationsHandler)))
 	}
 	mux.Handle("/v1/models", modelsHandler)
+
+	// 2026-12-07: Claude Code CLI account-probe endpoints. The CLI verifies
+	// the API key at startup via GET /v1/account and GET /v1/users/me;
+	// without the routes the mux answered a plain-text 404 and the CLI
+	// declared every model unavailable even though /v1/models and
+	// /v1/messages worked. Same failure family as the count_tokens fix
+	// (2026-09-21): a missing route on a strict client is session-fatal.
+	// Handlers are constructed near modelsHandler (~line 711) so
+	// setupAuthAndMediaHandlers can wire their key verifier; only the
+	// mux registration lives here.
+	mux.Handle("/v1/account", accountHandler)
+	mux.Handle("/v1/users/me", usersMeHandler)
 
 	// audit-gateway-gemini (2026-07-13): Gemini native API endpoints.
 	// Both /v1beta/models/{m}:generateContent and /v1/models/{m}:generateContent
