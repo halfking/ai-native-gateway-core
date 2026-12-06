@@ -23,6 +23,7 @@ import {
   mergeRemotePluginNav,
   resolveNavItemActivation,
   type NavGroup,
+  type NavItem,
 } from '../config/appNav'
 import { buildSimpleNav, SIMPLE_GROUP_PATHS_NEXT } from '../config/simpleNav'
 import { NAV_GROUPS_NEXT, NAV_PRIMARY_ITEMS_NEXT } from '../config/appNav.next'
@@ -141,9 +142,11 @@ export function mergeRemoteOps(localGroups: NavGroup[], remote: OpsMenuGroup[] |
     //   （没有本地 NavItem 可挂标记）⇒ 隐藏只能按**路径**执行。
     //   线上实测该组含 `/maintain/ops/donations`（赞助与捐赠）⇒ 在此剔除。
     //   剔除后整组为空则不渲染（避免留下一个空下拉）。
-    const items = g.items
+    // ★ 显式 NavItem[]：远端 map 若写成「label: string | undefined」必填字段，
+    //   本地 keep（label?）push 会触发 TS2345；与 appNav.NavItem 可选 label 对齐。
+    const items: NavItem[] = g.items
       .filter((it) => !isHiddenNavPath(it.path))
-      .map((it) => ({
+      .map((it): NavItem => ({
         path: it.path,
         label: it.label,
         labelKey: it.labelKey || (it as { label_key?: string }).label_key,
