@@ -115,6 +115,14 @@ export default {
     tabs: {
       overview: '概要',
       stats: '統計',
+      users: 'ユーザー',
+      keys: 'API キー',
+      modelPolicies: 'モデルポリシー',
+      billing: '課金監査',
+      wallet: 'ウォレット',
+      orders: '注文',
+      ledger: '台帳',
+      orgQuotas: '組織とユーザークォータ',
     },
     overview: {
       userCount: 'ユーザー数',
@@ -165,6 +173,19 @@ export default {
       byCredits: 'クレジット別',
       emptyNoResult: 'ウィンドウ内にリクエストなし',
       appDistributionTitle: 'アプリ分布 · Top 20',
+    },
+    backToTenants: 'テナント一覧へ戻る',
+    users: {
+      emptyNoResult: 'ユーザーがありません',
+    },
+    keys: {
+      emptyNoResult: 'API キーがありません',
+      filterApp: 'アプリケーション {v}',
+      filterOwner: 'アカウント {v}',
+      clearFilter: 'フィルターをクリア',
+      colKeyPrefix: 'キーのプレフィックス',
+      colAlias: 'エイリアス',
+      colCreated: '作成日時',
     },
   },
   dashboard: {
