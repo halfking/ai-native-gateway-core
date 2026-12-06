@@ -5,6 +5,8 @@ import { useRoute } from 'vue-router'
 import { ElButton, ElTable, ElTableColumn, ElEmpty, ElLoading, ElLoadingDirective } from 'element-plus'
 import { surfaceError } from '../i18n/errorSurface'
 import { getUserQuotasByOrg, type UserQuotaInfo } from '../api/windowQuota'
+import { getUsageStats, type UsageStats } from '../api/usageStats'
+import UsageStatsCard from '../components/UsageStatsCard.vue'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -13,6 +15,8 @@ const orgId = computed(() => Number(route.params.orgId))
 const orgName = computed(() => String(route.params.orgName || 'Organization'))
 
 const users = ref<UserQuotaInfo[]>([])
+const usageStats = ref<UsageStats>()
+const usageStatsLoading = ref(false)
 const loading = ref(false)
 const error = ref('')
 
@@ -27,6 +31,7 @@ const sortedUsers = computed(() => {
 
 onMounted(async () => {
   await loadUsers()
+  await loadUsageStatsData()
 })
 
 async function loadUsers() {
@@ -38,6 +43,18 @@ async function loadUsers() {
     error.value = surfaceError(err)
   } finally {
     loading.value = false
+  }
+}
+
+// 2026-12-06 加载用量统计
+async function loadUsageStatsData() {
+  usageStatsLoading.value = true
+  try {
+    usageStats.value = await getUsageStats({ scope: 'org', orgId: String(orgId.value) })
+  } catch (err) {
+    console.warn('Failed to load usage stats:', err)
+  } finally {
+    usageStatsLoading.value = false
   }
 }
 
@@ -78,6 +95,8 @@ function getUtilizationStyle(utilization: number | undefined): Record<string, st
       <h2>{{ orgName }} {{ t('common.users') }}</h2>
       <p class="subtitle">{{ t('windowQuota.orgUsersSubtitle') }}</p>
     </div>
+
+    <UsageStatsCard :stats="usageStats" :loading="usageStatsLoading" />
 
     <div v-if="error" class="error-box">
       {{ error }}
