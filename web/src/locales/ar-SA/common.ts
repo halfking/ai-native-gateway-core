@@ -315,7 +315,7 @@ export default {
    triggering: 'جارٍ التحليل...',
    triggerManual: 'بدء التحليل يدويًا',
    refresh: 'تحديث',
-   statPending: 'بانتظار التحليل',   statFalsePositiveRate: 'معدل الإنذارات الكاذبة',   tabQueue: 'قائمة الأخطاء',
+   statFalsePositiveRate: 'معدل الإنذارات الكاذبة',   tabQueue: 'قائمة الأخطاء',
    tabResults: 'نتائج التحليل',
    filterAllStatus: 'جميع الحالات',
    colErrorType: 'نوع الخطأ',

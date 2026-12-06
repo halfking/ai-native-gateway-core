@@ -209,62 +209,25 @@ export default {
   },
   billingWindowQuota: {
     // Window type titles
-    fiveHourTitle: '5-Hour Window Quota',
-   weeklyTitle: 'Weekly Window Quota',
-    monthlyTitle: 'Monthly Window Quota',
    
     // Window type short names
-    fiveHour: '5-Hour Window',
-    weekly: 'Weekly Window',
-    monthly: 'MonthlyWindow',
     
     // Form fields
-    limitCredits: 'Quota Limit (credits)',
-    overagePolicy: 'Overage Policy',
-    policyBill: 'Bill (continue service and charge)',
-    policyWarn:'Warn (allow overagebut record)',
-    policyBlock: 'Block (reject requests)',
     
     // Policy enum labels
-    billLabel: 'Bill',
-    warnLabel: 'Warn',
-    blockLabel: 'Block',
     
     // Policy descriptions
-    billHint: 'Allow overage usage and charge additional fees',
-    warnHint: 'Allow overage usage and log warnings',
-    blockHint:'Reject requests when quota limit is reached',
     
     // Status display
-    remaining: 'Remaining Quota',
-used: 'Used',
-    total: 'Total Quota',
-   utilization: 'Utilization',
-    periodStart: 'Window Start Time',
-    periodEnd: 'Window End Time',
-    currentPeriod: 'Current Window',
     
     // Hints
-    unlimitedHint: 'Set to 0 for unlimited',
-    currentWindowHint: 'Current window: {start} ~ {end}',
-    noLimitSet: 'No limit set',
    
     // Buttons and actions
-    edit: 'Edit',
-    save: 'Save',
-    cancel: 'Cancel',
     
     // Messages
-    saveSuccess: 'Window quota configuration saved',
-    saveFailed: 'Failed to savewindow quota configuration',
     
     // Errors
-    invalidLimit: 'Quota limit must be a non-negative number',
-    invalidPolicy: 'Please select a valid overage policy',
     
     // Additional fields
-    title: 'Billing Window Quota',
-    description: 'Configure tenant billing window quota rules',
-    noData: 'No quota data',
   },
 }
