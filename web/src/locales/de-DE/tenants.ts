@@ -141,7 +141,7 @@ export default {
       lastNDays: 'Letzte {n} Tage',
       dataAsOf: 'Daten Stand {t}',
       totalRequests: 'Anfragen gesamt',
-      failedRate: '({p} %)',
+      failedRate: ' ({p} %)',
       totalTokens: 'Token gesamt',
       tokenBreakdown: 'Eingehend {input} · Ausgehend {output} · Cache gelesen {cacheRead} · Cache geschrieben {cacheWrite}',
       totalFee: 'Kosten gesamt',

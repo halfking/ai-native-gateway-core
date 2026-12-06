@@ -145,7 +145,7 @@ export default {
       lastNDays: 'Last {n} days',
       dataAsOf: 'Data as of {t}',
       totalRequests: 'Total requests',
-      failedRate: '({p}%)',
+      failedRate: ' ({p}%)',
       totalTokens: 'Total tokens',
       tokenBreakdown: 'In {input} · Out {output} · Cache read {cacheRead} · Cache write {cacheWrite}',
       totalFee: 'Total fees',

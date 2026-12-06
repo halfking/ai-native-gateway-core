@@ -33,7 +33,7 @@ function fmtCost(n?: number | null) {
 <template>
   <div class="fee-cost-cell" :class="{ 'fee-cost-cell--inline': inline }">
     <span class="fee-main">{{ fmtCredits(credits) }}</span>
-    <span v-if="showCost && costUsd != null" class="fee-cost-sub">成本 {{ fmtCost(costUsd) }}</span>
+    <span v-if="showCost && costUsd != null" class="fee-cost-sub">{{ t('common.terms.cost') }} {{ fmtCost(costUsd) }}</span>
   </div>
 </template>
 
