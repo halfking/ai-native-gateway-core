@@ -232,26 +232,26 @@ compute either way. Configure the delegation with
 
 ### Production Installer (Recommended for First-Time Users)
 
-For quick production deployment, use our pre-built cross-platform installers:
+For quick production deployment, use our pre-built cross-platform installers (v1.0.0):
 
 **One-Click Install**:
 
 ```bash
 # Linux / macOS
-curl -fsSL https://245.kxpms.cn/downloads/llm-gateway/install.sh | bash
+curl -fsSL https://download.kxpms.cn/llm-gateway-go/latest/install.sh | bash
 
 # Windows (PowerShell - Administrator)
-irm https://245.kxpms.cn/downloads/llm-gateway/install.ps1 | iex
+irm https://download.kxpms.cn/llm-gateway-go/latest/install.ps1 | iex
 ```
 
 **Manual Download**:
 
-Visit [Download Page](https://245.kxpms.cn/downloads/llm-gateway/) to download the installer for your platform:
+Visit [Download Page](https://download.kxpms.cn/llm-gateway-go/latest/) to download the installer for your platform:
 - ✅ Windows 10/11 (amd64 / arm64)
 - ✅ macOS 10.15+ (Intel / Apple Silicon)  
 - ✅ Linux (amd64 / arm64)
 
-The production installers are maintained in a [separate repository](https://codeup.aliyun.com/kaixuan/official-deploy/llm-gateway-installer) for streamlined distribution.
+The production installers (v1.0.0) support all major platforms with one-click deployment. Download from [https://download.kxpms.cn/llm-gateway-go/latest/](https://download.kxpms.cn/llm-gateway-go/latest/).
 
 ---
 
@@ -408,7 +408,7 @@ The same installer is published as:
 2. **Go ecosystem**: `go install
    github.com/kaixuan/llm-gateway-go/installer/cmd/llm-gw-installer@latest`
 3. **Official one-liner** (maintained build):
-   `curl -fsSL https://245.kxpms.cn/downloads/llm-gateway/install.sh | bash`
+   `curl -fsSL https://download.kxpms.cn/llm-gateway-go/latest/install.sh | bash`
 
 All three routes land at the same binary; pick the channel that fits your tooling.
 
