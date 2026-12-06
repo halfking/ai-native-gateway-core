@@ -67,8 +67,10 @@ async function loadData() {
     
     // 检查计费模式
     if (config.billing_mode !== 'token_plan') {
+      // ★ 2026-12-06（L378 轮审计 · D2）：消息里带 {mode} ⇒ 调用点必须传参，
+      //   否则 vue-i18n 渲染成空括号「... (mode: )」。
       ElMessage.warning(
-        t('windowQuota.error.notTokenPlanMode')
+        t('windowQuota.error.notTokenPlanModeWithMode', { mode: config.billing_mode })
       )
     }
 
@@ -132,8 +134,10 @@ function validateForm(): boolean {
 
     // limit_credits 必须 >= 0
     if (spec.limit_credits < 0) {
+      // ★ 2026-12-06（L378 轮审计 · D2）：消息带 {window} ⇒ 传当前窗口的名字，
+      //   否则渲染成「The  quota limit ...」（占位符空）。
       ElMessage.error(
-        t('windowQuota.error.invalidLimit')
+        t('windowQuota.error.invalidLimit', { window: formatWindowName(window, t) })
       )
       return false
     }
@@ -141,7 +145,7 @@ function validateForm(): boolean {
     // overage_policy 必须是有效值
     if (!['bill', 'warn', 'block'].includes(spec.overage_policy)) {
       ElMessage.error(
-        t('windowQuota.error.invalidPolicy')
+        t('windowQuota.error.invalidPolicy', { window: formatWindowName(window, t) })
       )
       return false
     }

@@ -79,12 +79,18 @@ export default {
   error: {
     notTokenPlanMode: "當前租戶未啟用 token_plan 計費模式，無法使用視窗配額功能",
     saveFailed: '保存失敗',
-    invalidLimit: "配額上限必須大於等於0",
-    invalidPolicy: "請選擇有效的超額策略",
+    invalidLimit: '{window} 的配額上限必須大於等於 0',
+    invalidPolicy: '{window} 的超額策略無效，請選擇有效的策略',
+    notTokenPlanModeWithMode: '目前租戶處於 {mode} 計費模式，無法使用視窗配額功能',
   },
   
   note: {
     configApplies: '配置立即生效，影響所有使用此租戶 API key 的請求',
     overagePolicies: '超額策略說明：bill=計費繼續服務，warn=允許超額但記錄，block=拒絕請求',
+  },
+  window: {
+    fiveHour: '5小時視窗',
+    weekly: '每週視窗',
+    monthly: '每月視窗',
   },
 };
