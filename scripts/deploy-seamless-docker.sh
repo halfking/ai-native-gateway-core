@@ -4676,8 +4676,9 @@ dd_verify_web_surface() {
   html_type="$(printf '%s' "${html_type%%;*}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
   [[ "$html_type" == "text/html" ]] || { warn "dashboard media type is not HTML: '${html_type:-empty}'"; return 1; }
   [[ "$html" == *"<html"* && "$html" == *"</html>"* ]] || { warn "dashboard did not return HTML"; return 1; }
-  asset="$(printf '%s\n' "$html" | sed -n 's@.*src="\(/assets/[A-Za-z0-9._/-]*\.js\)".*@\1@p' | sed -n '1p')"
-  [[ "$asset" == /assets/*.js ]] || { warn "dashboard has no built JavaScript entry"; return 1; }
+  # 2026-12-06: 支持/admin/assets/路径（三级配额制UI使用base='/admin/'）
+  asset="$(printf '%s\n' "$html" | sed -n 's@.*src="\(/\(admin/\)\?assets/[A-Za-z0-9._/-]*\.js\)".*@\1@p' | sed -n '1p')"
+  [[ "$asset" == /assets/*.js || "$asset" == /admin/assets/*.js ]] || { warn "dashboard has no built JavaScript entry"; return 1; }
   asset_type="$(curl -fsS --max-time 10 -o /dev/null -w '%{content_type}' "${base}${asset}")" || {
     warn "dashboard 入口资源取不到: ${asset}"; return 1; }
   asset_type="$(printf '%s' "${asset_type%%;*}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
