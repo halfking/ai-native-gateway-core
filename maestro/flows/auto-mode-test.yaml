@@ -20,12 +20,17 @@ url: ${BASE_URL}
 # ── 场景2: 检查AUTO运营页面 ──────────────────
 - evalScript: "${output.test_phase = 'auto_ops'}"
 - openLink: "${BASE_URL}/routing-v2/auto-ops"
+# ★ 2026-12-07：页面标题现在是「AUTO 路由运营」（原「AUTO 运营」）；页签「决策记录」已不在，
+#   现行页签是 标注工作台 / 标注统计 / 任务档案 / 调参审批（默认落在第一个）。
+#   text: 是全匹配正则 ⇒ 旧文案在这里恒不可见。
 - extendedWaitUntil:
-    visible: 'AUTO 运营'
+    visible: 'AUTO 路由运营'
     timeout: 20000
-# 验证auto决策记录表格存在
+# 验证auto标注工作台存在（原「决策记录」表格）
+# ★ 页签文案在 view hierarchy 里是带首尾空格的「 标注工作台 」⇒ 全匹配正则必须写成 .*….*
+#   （写死「标注工作台」实测恒不可见；与视口无关——它就落在首屏 y≈340 处）。
 - extendedWaitUntil:
-    visible: '决策记录'
+    visible: '.*标注工作台.*'
     timeout: 10000
 
 # ── 场景3: 检查实时拓扑中的auto请求 ──────────────────
@@ -42,19 +47,36 @@ url: ${BASE_URL}
     visible: '请求日志'
     timeout: 20000
 # 搜索auto请求
-- tapOn: '搜索'
+# ★ 2026-12-07：关键字输入框在**折叠的「筛选条件」**里，页面上没有叫「搜索」的元素；输入框在
+#   view hierarchy 里的名字是它的 placeholder「搜索模型/会话ID/密钥前缀…」；回车不会触发查询按钮，
+#   所以显式点「查询」并等加载条收尾（原写法两步都点不到、但 inputText 落空也不报错 ⇒ 这一段一直是空转）。
+- tapOn: '.*筛选条件.*'
+- extendedWaitUntil:
+    visible: '搜索模型/会话ID/密钥前缀…'
+    timeout: 10000
+- tapOn: '搜索模型/会话ID/密钥前缀…'
 - inputText: 'auto'
+- tapOn:
+    id: "logs-query-button"
+- extendedWaitUntil:
+    notVisible:
+      id: "logs-loading-bar"
+    timeout: 20000
 
 # ── 场景5: 验证系统设置中的auto相关配置 ──────────────────
 - evalScript: "${output.test_phase = 'settings'}"
-- openLink: "${BASE_URL}/settings"
+# ★ 2026-12-07：设置页现在在 /admin/settings（/settings 会被重定向回首页；旧写法靠顶栏菜单里恰好有
+#   「系统设置」四个字而假过），形态是「可搜索的设置表」而不是名为 dispatch 的页签。
+#   ⇒ 搜索框里输入关键字 ⇒ 只剩 dispatch_v2.allow_model_change 这一条。
+- openLink: "${BASE_URL}/admin/settings"
 - extendedWaitUntil:
-    visible: '系统设置'
+    visible: '搜索设置：键名 / 描述 / 分类…'
     timeout: 20000
-# 查找dispatch_v2.allow_model_change设置
-- tapOn: 'dispatch'
+# 查找dispatch_v2.allow_model_change设置（inputText 只往已聚焦的元素里打字 ⇒ 先点搜索框）
+- tapOn: '搜索设置：键名 / 描述 / 分类…'
+- inputText: 'allow_model_change'
 - extendedWaitUntil:
-    visible: 'allow_model_change'
+    visible: 'dispatch_v2\.allow_model_change'
     timeout: 10000
 
 # ── 场景6: 验证凭据监控页面显示auto相关指标 ──────────────────

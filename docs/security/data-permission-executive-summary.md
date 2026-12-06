@@ -20,7 +20,7 @@
 | 权限辅助函数 | `admin/context_enhanced.go` | ✅ 实现并测试 |
 | 测试套件 | `admin/context_enhanced_test.go` | ✅ 5 个测试全通过 |
 | 修复示例 | `admin/permission_fix_examples.go` | ✅ 6 种场景模板 |
-| Maestro 流程 | `maestro/flows/21-data-permission-audit.yaml` | ✅ 自动化审计 |
+| Maestro 流程 | `docs/security/data-permission-audit-plan-2026-11-26.yaml` | ✅ 自动化审计 |
 | 端点矩阵 | `/tmp/endpoint-matrix.csv` | ✅ 364 条记录 |
 
 ### 1.3 新增 API
@@ -409,7 +409,7 @@ func (h *Handler) handleMySessions(w http.ResponseWriter, r *http.Request) {
 - 完整审计报告：`docs/security/data-permission-audit-2026-11-26.md`
 - 修复示例：`admin/permission_fix_examples.go`
 - 测试套件：`admin/context_enhanced_test.go`
-- Maestro 流程：`maestro/flows/21-data-permission-audit.yaml`
+- Maestro 流程：`docs/security/data-permission-audit-plan-2026-11-26.yaml`
 
 ### B. 相关 Commits
 - `15adf8bd52` - 245 复查读数

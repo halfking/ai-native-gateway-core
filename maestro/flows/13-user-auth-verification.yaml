@@ -1,7 +1,7 @@
 # 用户认证验证测试 —— 验证 admin、demoadmin、demo 三个用户的登录功能
 #
 # 目标：
-#   1. 验证 admin 用户密码已修改为 Veritrans&9527
+#   1. 验证 admin 用户用调用方传入的口令（ADMIN_PASSWORD）能登录
 #   2. 验证 demoadmin 用户（super_admin）可以成功登录
 #   3. 验证 demo 用户（tenant_admin）可以成功登录
 #
@@ -12,6 +12,10 @@
 #     --output results.xml
 #
 url: ${BASE_URL}
+#
+# ★ 2026-12-07：账号与口令不再写在本文件里（原先是另一套环境的真实口令）——全部经 -e 注入，
+#   默认值放调用侧（README §8.3 第 5 条）：ADMIN_* / DEMOADMIN_* / DEMO_*（见 13-user-auth-verification-simple 头注）。
+#   mock-only 栈由 maestro/run-mock-only.sh 种出这三个账号（maestro/tools/seed-mock-fixtures.mjs）。
 ---
 # ========================================================================
 # 测试 1: admin 用户登录（super_admin 角色）
@@ -33,13 +37,13 @@ url: ${BASE_URL}
 - eraseText: 20
 - inputText:
     id: login-username
-    text: "admin"
+    text: "${ADMIN_USER}"
 - tapOn:
     id: login-password
 - eraseText: 40
 - inputText:
     id: login-password
-    text: "Veritrans&9527"
+    text: "${ADMIN_PASSWORD}"
 - pressKey: Enter
 
 # 验证登录成功 - 弹窗关闭
@@ -51,19 +55,19 @@ url: ${BASE_URL}
 # 验证用户菜单显示"系统管理员"
 - extendedWaitUntil:
     visible:
-      text: "系统管理员"
+      text: "${ADMIN_DISPLAY_NAME}"
     timeout: 20000
 
 # 验证服务端会话有效（重载后仍能访问）
 - openLink: ${BASE_URL}/dashboard
 - extendedWaitUntil:
     visible:
-      text: "系统管理员"
+      text: "${ADMIN_DISPLAY_NAME}"
     timeout: 20000
 
 # 退出登录（点击用户菜单）
 - tapOn:
-    text: "系统管理员"
+    text: "${ADMIN_DISPLAY_NAME}"
 - extendedWaitUntil:
     visible:
       text: "退出登录"
@@ -93,13 +97,13 @@ url: ${BASE_URL}
 - eraseText: 20
 - inputText:
     id: login-username
-    text: "demoadmin"
+    text: "${DEMOADMIN_USER}"
 - tapOn:
     id: login-password
 - eraseText: 40
 - inputText:
     id: login-password
-    text: "Demo@admin123"
+    text: "${DEMOADMIN_PASSWORD}"
 - pressKey: Enter
 
 # 验证登录成功 - 弹窗关闭
@@ -111,14 +115,14 @@ url: ${BASE_URL}
 # 验证用户菜单显示"演示管理员"
 - extendedWaitUntil:
     visible:
-      text: "演示管理员"
+      text: "${DEMOADMIN_DISPLAY_NAME}"
     timeout: 20000
 
 # 验证服务端会话有效
 - openLink: ${BASE_URL}/dashboard
 - extendedWaitUntil:
     visible:
-      text: "演示管理员"
+      text: "${DEMOADMIN_DISPLAY_NAME}"
     timeout: 20000
 
 # 验证 super_admin 可以访问管理员功能（检查侧边栏）
@@ -129,7 +133,7 @@ url: ${BASE_URL}
 
 # 退出登录
 - tapOn:
-    text: "演示管理员"
+    text: "${DEMOADMIN_DISPLAY_NAME}"
 - extendedWaitUntil:
     visible:
       text: "退出登录"
@@ -159,13 +163,13 @@ url: ${BASE_URL}
 - eraseText: 20
 - inputText:
     id: login-username
-    text: "demo"
+    text: "${DEMO_USER}"
 - tapOn:
     id: login-password
 - eraseText: 40
 - inputText:
     id: login-password
-    text: "Demo@user123"
+    text: "${DEMO_PASSWORD}"
 - pressKey: Enter
 
 # 验证登录成功 - 弹窗关闭
@@ -177,14 +181,14 @@ url: ${BASE_URL}
 # 验证用户菜单显示"演示用户"
 - extendedWaitUntil:
     visible:
-      text: "演示用户"
+      text: "${DEMO_DISPLAY_NAME}"
     timeout: 20000
 
 # 验证服务端会话有效
 - openLink: ${BASE_URL}/dashboard
 - extendedWaitUntil:
     visible:
-      text: "演示用户"
+      text: "${DEMO_DISPLAY_NAME}"
     timeout: 20000
 
 # 验证 tenant_admin 可以访问基本功能（仪表盘）
@@ -195,7 +199,7 @@ url: ${BASE_URL}
 
 # 最终退出登录
 - tapOn:
-    text: "演示用户"
+    text: "${DEMO_DISPLAY_NAME}"
 - extendedWaitUntil:
     visible:
       text: "退出登录"

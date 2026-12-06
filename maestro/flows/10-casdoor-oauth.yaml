@@ -64,7 +64,8 @@ url: ${BASE_URL}
 
 # ── §7 验证用户菜单显示登录状态 ─────────────────────────────────────────────
 - extendedWaitUntil:
-    id: 'app-user-menu-name'
+    visible:
+      id: 'app-user-menu-name'
     timeout: 10000
 
 # ★★ OAuth 完整流程验证清单（需手动或 API 完成）★★

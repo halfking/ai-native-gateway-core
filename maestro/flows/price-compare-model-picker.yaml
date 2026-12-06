@@ -1,16 +1,28 @@
+# price-compare-model-picker.yaml —— 定价页模型选择器：单选定位与逐个移除
+# （2026-12-07 Maestro 全量轮按页面现状重写）
+#
+# ★ 这个文件名的来历与它现在验什么（如实交代）：
+#   2026-11-18 的原版验的是「运营分析 → 价格对比」页三个页签里**各自独立**的 ModelPicker
+#   （定价参考 / 定价参考与供应评分 / 跨平台现价）。2026-11-19 合并轮把价格对比面并入了
+#   /model-pricing：`/operations/price-compare` 现在是重定向、菜单项「价格对比」已删
+#   （web/src/config/appNav.ts、web/src/router.ts），页签里的独立选择器被**一个全局多选器**取代
+#   （StandardModelPricingView.vue）。⇒ 原写法在这个页面上全都点不到：
+#     · tapOn「运营分析」「价格对比」—— 菜单项不存在；
+#     · `point: "50%,30%"` 坐标点击 —— 点到的是页面中部的别的东西；
+#     · tapOn "gpt-4o" / "claude-3.5-sonnet" —— 热门清单里早已没有这两个模型；
+#     · 末尾的 `stopApp` —— web 驱动下没有必要。
+#   ⇒ 现在它验同一个全局选择器的**另一半契约**（多选的跨页签持久化与「清除」在
+#     model-pricing-unified-filter.yaml，两个 flow 不重复）：
+#   ① 只选一个模型 ⇒ 触发器显示已选、表上「共 1 个模型」
+#   ② 四个非 rates 页签在「只选一个模型」下各自渲染出自己的筛选控件（不是报错面、不是白屏），
+#      且已选清单一直在
+#   ③ 用 chip 上的 × 移除这一个 ⇒ 回到占位符、计数回到未过滤的读数
+#
+# ★ 判据纪律（与 model-pricing-unified-filter.yaml 同源）：每条否定断言都配一条同选择器的肯定断言；
+#   不写死「首屏应该看见哪一行」（那取决于环境数据与排序）。
 url: ${BASE_URL}
 ---
-# price-compare-model-picker.yaml — 价格对比页模型选择器功能验证
-# 2026-11-18：验证三个标签页的 ModelPicker 组件和自动刷新功能
-#
-# 测试范围：
-# 1. 定价参考：点击搜索框弹出 ModelPicker，选择后自动刷新
-# 2. 定价参考与供应评分：点击搜索框弹出 ModelPicker，选择后自动刷新
-# 3. 跨平台现价：点击搜索框弹出 ModelPicker，选择后自动刷新
-
 - launchApp
-
-# 登录（复用已有登录流程）
 - runFlow:
     file: _shared/login.yaml
     env:
@@ -18,82 +30,81 @@ url: ${BASE_URL}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
       ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME}
 
-# 导航到价格对比页面
-- tapOn: "运营分析"
-- tapOn: "价格对比"
-- assertVisible: "价格对比"
+- openLink: ${BASE_URL}/model-pricing
+- extendedWaitUntil:
+    visible:
+      id: "page-tab-rates"
+    timeout: 25000
+- assertVisible: "标准模型定价"
+- extendedWaitUntil:
+    visible: ".*共 [0-9]+ 个模型.*"
+    timeout: 25000
+# 起点：选择是空的（上一个 flow 若留下过选择，这里先看得见占位符）
+- assertVisible: ".*选择模型（支持多选）.*"
 
-# ========== 测试 1：定价参考标签页 ==========
-- tapOn: "定价参考"
-- assertVisible: "按模型搜索定价参考"
-
-# 点击搜索框，验证 ModelPicker 弹出
-- tapOn:
-    point: "50%,30%"  # 搜索框大致位置
+# ── ① 只选一个模型 ──────────────────────────────────────────────────────
+- tapOn: ".*选择模型（支持多选）.*"
 - extendedWaitUntil:
     visible: "热门模型"
-    timeout: 3000
-
-# 选择一个热门模型
-- tapOn: "gpt-4o"
+    timeout: 10000
+- tapOn: "gpt-5.4"
+- assertVisible: ".*已选 1 个.*"
+- tapOn: "确认"
 - extendedWaitUntil:
-    notVisible: "热门模型"
-    timeout: 2000
+    visible: ".*共 1 个模型.*"
+    timeout: 25000
+- assertVisible: "gpt-5.4"
+- assertNotVisible: ".*选择模型（支持多选）.*"
 
-# 验证列表自动刷新（表格应该出现）
-- assertVisible: "市场最低"
-- assertVisible: "双地板"
-
-# ========== 测试 2：定价参考与供应评分标签页 ==========
-- tapOn: "定价参考与供应评分"
-- assertVisible: "按模型名称搜索"
-
-# 清空之前的选择
+# ── ② 四个非 rates 页签：各自的筛选控件渲染出来，已选清单一直在 ─────────────
+# 每个页签等一个**该页签独有**的控件（不是页签名 —— 页签名在页签栏上恒可见，等于空断言）。
+# ★ 等的锚是**按钮 / 静态文案**（输入框、下拉的 label 文本驱动选不到，实测）；
+#   chip 的断言用包容正则（chip 文本带着它自己的 ×；全匹配在 rates 页签上是靠表格单元格命中的）。
 - tapOn:
-    point: "50%,30%"
-- pressKey: Backspace
-- pressKey: Backspace
-- pressKey: Backspace
-- pressKey: Backspace
-- pressKey: Backspace
+    id: "page-tab-reference"
+- extendedWaitUntil:
+    visible: "查询"
+    timeout: 20000
+- assertVisible: ".*gpt-5\\.4.*"
 
-# 点击搜索框，验证 ModelPicker 弹出
 - tapOn:
-    point: "50%,30%"
+    id: "page-tab-scoring"
 - extendedWaitUntil:
-    visible: "热门模型"
-    timeout: 3000
+    visible: "置信度四档为门不是分；可信占比是覆盖率的读数，不是质量分。"
+    timeout: 20000
+- assertVisible: ".*gpt-5\\.4.*"
 
-# 选择另一个模型
-- tapOn: "gpt-4"
-- extendedWaitUntil:
-    notVisible: "热门模型"
-    timeout: 2000
-
-# 验证列表自动刷新
-- assertVisible: "供应商"
-- assertVisible: "市场定位"
-
-# ========== 测试 3：跨平台现价标签页 ==========
-- tapOn: "跨平台现价"
-- assertVisible: "模型选择"
-
-# 点击模型选择框
 - tapOn:
-    point: "50%,28%"
+    id: "page-tab-platforms"
 - extendedWaitUntil:
-    visible: "热门模型"
-    timeout: 3000
+    visible: "刷新模型目录"
+    timeout: 20000
+- assertVisible: ".*gpt-5\\.4.*"
 
-# 选择一个模型
-- tapOn: "claude-3.5-sonnet"
+- tapOn:
+    id: "page-tab-suggestion"
 - extendedWaitUntil:
-    notVisible: "热门模型"
-    timeout: 2000
+    visible: "预览建议"
+    timeout: 20000
+- assertVisible: ".*gpt-5\\.4.*"
 
-# 验证列表自动刷新（应该显示该模型的平台价格）
-- assertVisible: "平台"
-- assertVisible: "价格"
+- tapOn:
+    id: "page-tab-rates"
+- extendedWaitUntil:
+    visible: ".*共 1 个模型.*"
+    timeout: 25000
+- assertVisible: "gpt-5.4"
 
-# 测试完成
-- stopApp
+# ── ③ 用 chip 上的 × 移除 ⇒ 回到占位符 ────────────────────────────────────
+# （选择清单里每个 chip 自带一个 ×；弹层已关 ⇒ 页面上文本为 × 的只有 chip 的移除钮）
+- tapOn: "×"
+- extendedWaitUntil:
+    visible: ".*选择模型（支持多选）.*"
+    timeout: 20000
+- extendedWaitUntil:
+    notVisible:
+      text: ".*共 1 个模型.*"
+    timeout: 20000
+- assertVisible: ".*共 [0-9]+ 个模型.*"
+- assertNotVisible:
+    text: ".*已选择的模型.*"

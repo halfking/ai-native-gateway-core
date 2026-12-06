@@ -40,7 +40,7 @@ url: ${BASE_URL}
 - eraseText: 20
 - inputText:
     id: login-username
-    text: "chenb"
+    text: "${CHENB_USER}"
 - tapOn:
     id: login-password
 - eraseText: 40

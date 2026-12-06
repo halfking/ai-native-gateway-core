@@ -70,7 +70,7 @@
 **辅助文件**：
 - `admin/permission_fix_examples.go` - 6种场景修复示例
 - `scripts/verify-data-permissions.sh` - 自动化验证脚本
-- `maestro/flows/21-data-permission-audit.yaml` - Maestro流程定义
+- `docs/security/data-permission-audit-plan-2026-11-26.yaml` - Maestro流程定义
 - `maestro/tools/mint-jwt-token.py` - JWT生成工具
 - `scripts/ops/245-disk-check-hardening.sh` - 磁盘检查加固脚本
 

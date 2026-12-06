@@ -2,6 +2,11 @@
 #
 # 目标：验证 admin、demoadmin、demo 三个用户可以成功登录
 # 简化原因：完整版在退出登录步骤遇到 Maestro 技术问题
+#
+# ★ 2026-12-07：账号与口令不再写在本文件里（原先是另一套环境的真实口令）——全部经 -e 注入，
+#   默认值放调用侧（README §8.3 第 5 条）：ADMIN_USER / ADMIN_PASSWORD / ADMIN_DISPLAY_NAME、
+#   DEMOADMIN_USER / DEMOADMIN_PASSWORD / DEMOADMIN_DISPLAY_NAME、DEMO_USER / DEMO_PASSWORD / DEMO_DISPLAY_NAME。
+#   mock-only 栈由 maestro/run-mock-only.sh 种出这三个账号（maestro/tools/seed-mock-fixtures.mjs）。
 
 url: ${BASE_URL}
 ---
@@ -19,13 +24,13 @@ url: ${BASE_URL}
 - eraseText: 20
 - inputText:
     id: login-username
-    text: "admin"
+    text: "${ADMIN_USER}"
 - tapOn:
     id: login-password
 - eraseText: 40
 - inputText:
     id: login-password
-    text: "Veritrans&9527"
+    text: "${ADMIN_PASSWORD}"
 - pressKey: Enter
 
 # 验证登录成功
@@ -35,14 +40,14 @@ url: ${BASE_URL}
     timeout: 30000
 - extendedWaitUntil:
     visible:
-      text: "系统管理员"
+      text: "${ADMIN_DISPLAY_NAME}"
     timeout: 20000
 
 # 验证会话有效
 - openLink: ${BASE_URL}/dashboard
 - extendedWaitUntil:
     visible:
-      text: "系统管理员"
+      text: "${ADMIN_DISPLAY_NAME}"
     timeout: 20000
 
 # ========================================================================
@@ -63,13 +68,13 @@ url: ${BASE_URL}
 - eraseText: 20
 - inputText:
     id: login-username
-    text: "demoadmin"
+    text: "${DEMOADMIN_USER}"
 - tapOn:
     id: login-password
 - eraseText: 40
 - inputText:
     id: login-password
-    text: "Demo@admin123"
+    text: "${DEMOADMIN_PASSWORD}"
 - pressKey: Enter
 
 # 验证登录成功
@@ -79,24 +84,24 @@ url: ${BASE_URL}
     timeout: 30000
 - extendedWaitUntil:
     visible:
-      text: "演示管理员"
+      text: "${DEMOADMIN_DISPLAY_NAME}"
     timeout: 20000
 
 # 验证会话有效
 - openLink: ${BASE_URL}/dashboard
 - extendedWaitUntil:
     visible:
-      text: "演示管理员"
+      text: "${DEMOADMIN_DISPLAY_NAME}"
     timeout: 20000
 
 # ========================================================================
 # 测试 3: demo 用户登录验证
 # ========================================================================
-# ★ 2026-11-22 修复：App.vue 自 2026-07-20 起 ?login=[REDACTED:account:1] 仅在未登录时弹框
+# ★ 2026-11-22 修复：App.vue 自 2026-07-20 起 ?login=1 仅在未登录时弹框
 #   （e34a42ba1），带会话时不弹。测试 2 已登录，需先清除会话或使用 clearState
 - launchApp:
     clearState: true
-- openLink: ${BASE_URL}/?login=[REDACTED:account:2]
+- openLink: ${BASE_URL}/?login=1
 - extendedWaitUntil:
     visible:
       id: "login-modal-title"
@@ -107,13 +112,13 @@ url: ${BASE_URL}
 - eraseText: 20
 - inputText:
     id: login-username
-    text: "demo"
+    text: "${DEMO_USER}"
 - tapOn:
     id: login-password
 - eraseText: 40
 - inputText:
     id: login-password
-    text: "Demo@user123"
+    text: "${DEMO_PASSWORD}"
 - pressKey: Enter
 
 # 验证登录成功
@@ -123,12 +128,12 @@ url: ${BASE_URL}
     timeout: 30000
 - extendedWaitUntil:
     visible:
-      text: "演示用户"
+      text: "${DEMO_DISPLAY_NAME}"
     timeout: 20000
 
 # 验证会话有效
 - openLink: ${BASE_URL}/dashboard
 - extendedWaitUntil:
     visible:
-      text: "演示用户"
+      text: "${DEMO_DISPLAY_NAME}"
     timeout: 20000

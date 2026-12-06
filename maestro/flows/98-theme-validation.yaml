@@ -1,9 +1,22 @@
-# Maestro皮肤主题验证测试
-# 目标：验证明暗两种皮肤的配色正确性和一致性
-
-appId: ${BASE_URL}
+# 明暗两套皮肤：各页可达、切换真的生效、跳页后仍保持；每页两种皮肤各留一张截图。
+#
+# ★ 2026-12-07 重写（原文件从未真正跑过）：
+#   · 头写 `appId:` ⇒ 被 Maestro 当成移动端 flow ⇒「0 devices connected」⇒ 改 `url:`。
+#   · 原来靠盲点坐标切换主题（"90%,10%"，注释里自己写着「假设主题切换按钮在右上角」），
+#     再用 evalScript 读 document 判断主题 ⇒ 两样在 web 驱动下都不成立（README §6.6：
+#     evalScript 是 no-op、拿不到 DOM）⇒ 那些断言是假强门。现在只用驱动原生能力：
+#       ① 强制主题走应用自己的 URL 参数 `?theme=light|dark`（web/src/theme.ts 的 URL_THEME_KEY）；
+#       ② 主题状态读 ThemeToggle 按钮的语义标签：浅色下是「切到深色」、深色下是「切到浅色」
+#          （aria-label 随状态翻转，web/src/components/ThemeToggle.vue）；
+#       ③ 真点一次按钮（按语义标签定位，不点坐标），再用**站内导航**验证切换结果在跳页后仍在
+#          —— 这一条不能用 openLink 验：它会清 localStorage（README §6.3），而主题正存在那里。
+#   · 配色数值 Maestro 读不到 ⇒ 每页两种皮肤各截一张图（产物目录里的 PNG）供人眼比对。
+#   ★ 页面锚点沿用各页既有 flow 的判据（02 / 03 / 05 / 06 / 07）；/live 用筛选条「全部客户端」
+#     （旧 flow 认的「请求阶段树」顶栏入口已不在这一页上，它现在是导航菜单里的一项）。
+url: ${BASE_URL}
 ---
-# ==================== 登录 ====================
+- launchApp:
+    clearState: true
 - runFlow:
     file: _shared/login.yaml
     env:
@@ -11,217 +24,122 @@ appId: ${BASE_URL}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
       ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME}
 
-# 等待仪表盘加载完成
+# ── 浅色：逐页打开，确认主题按钮的语义是「切到深色」＝ 当前在浅色 ────────────
+- openLink: "${BASE_URL}/dashboard?theme=light"
 - extendedWaitUntil:
-    visible: "仪表盘"
+    visible: '仪表盘'
+    timeout: 20000
+- assertVisible:
+    id: "切到深色"
+- takeScreenshot: 'theme-light-dashboard'
+
+- openLink: "${BASE_URL}/live?theme=light"
+- extendedWaitUntil:
+    visible: '全部客户端'
+    timeout: 20000
+- assertVisible:
+    id: "切到深色"
+- takeScreenshot: 'theme-light-live'
+
+- openLink: "${BASE_URL}/routing-v2?theme=light"
+- extendedWaitUntil:
+    visible: '路由全景'
+    timeout: 20000
+- assertVisible:
+    id: "切到深色"
+- takeScreenshot: 'theme-light-routing'
+
+- openLink: "${BASE_URL}/providers?theme=light"
+- extendedWaitUntil:
+    visible: '供应商管理'
+    timeout: 20000
+- assertVisible:
+    id: "切到深色"
+- takeScreenshot: 'theme-light-providers'
+
+- openLink: "${BASE_URL}/request-logs?theme=light"
+- extendedWaitUntil:
+    visible: '请求日志'
+    timeout: 20000
+- assertVisible:
+    id: "切到深色"
+- takeScreenshot: 'theme-light-request-logs'
+
+- openLink: "${BASE_URL}/admin/settings?theme=light"
+- extendedWaitUntil:
+    visible: '当前值'
+    timeout: 20000
+- assertVisible:
+    id: "切到深色"
+- takeScreenshot: 'theme-light-settings'
+
+# ── 真点按钮切到深色 ──────────────────────────────────────────────────────
+- openLink: "${BASE_URL}/dashboard?theme=light"
+- extendedWaitUntil:
+    visible: '仪表盘'
+    timeout: 20000
+- tapOn:
+    id: "切到深色"
+# 切换后按钮的语义翻成「切到浅色」＝ 现在在深色
+- extendedWaitUntil:
+    visible:
+      id: "切到浅色"
     timeout: 10000
 
-# ==================== 亮色主题测试 ====================
-- evalScript: "${output.theme_test_start = Date.now()}"
-
-# 检测当前主题（通过data-theme属性或者特定的样式类）
-- evalScript: |
-    const html = document.documentElement;
-    const currentTheme = html.getAttribute('data-theme') || 
-                        (html.classList.contains('dark') ? 'dark' : 'light');
-    output.initial_theme = currentTheme;
-    console.log('Initial theme:', currentTheme);
-
-# 如果是暗色主题，先切换到亮色
-- tapOn:
-    point: "90%,10%"  # 假设主题切换按钮在右上角
+# ── 站内跳页（不重新 openLink）后主题仍在：顶栏入口「实时拓扑」→ 仍是深色 ──────
+- tapOn: '实时拓扑'
 - extendedWaitUntil:
-    visible: ".*"
-    timeout: 1000
+    visible: '全部客户端'
+    timeout: 20000
+- assertVisible:
+    id: "切到浅色"
+- takeScreenshot: 'theme-dark-live-after-toggle'
 
-# ── 亮色主题 - 仪表盘 ─────────────────────────────
-- openLink: "${BASE_URL}/dashboard"
+# ── 深色：逐页打开并截图 ──────────────────────────────────────────────────
+- openLink: "${BASE_URL}/dashboard?theme=dark"
 - extendedWaitUntil:
-    visible: "仪表盘"
-    timeout: 5000
-- takeScreenshot: "${OUTPUT_DIR}/light-theme-dashboard.png"
-- evalScript: "${output.screenshot_count = 1}"
+    visible: '仪表盘'
+    timeout: 20000
+- assertVisible:
+    id: "切到浅色"
+- takeScreenshot: 'theme-dark-dashboard'
 
-# ── 亮色主题 - 实时拓扑 ─────────────────────────────
-- openLink: "${BASE_URL}/live"
+- openLink: "${BASE_URL}/live?theme=dark"
 - extendedWaitUntil:
-    visible: "实时拓扑"
-    timeout: 5000
-- takeScreenshot: "${OUTPUT_DIR}/light-theme-live.png"
-- evalScript: "${output.screenshot_count++}"
+    visible: '全部客户端'
+    timeout: 20000
+- assertVisible:
+    id: "切到浅色"
+- takeScreenshot: 'theme-dark-live'
 
-# ── 亮色主题 - 路由全景 ─────────────────────────────
-- openLink: "${BASE_URL}/routing-v2"
+- openLink: "${BASE_URL}/routing-v2?theme=dark"
 - extendedWaitUntil:
-    visible: "路由全景"
-    timeout: 5000
-- takeScreenshot: "${OUTPUT_DIR}/light-theme-routing.png"
-- evalScript: "${output.screenshot_count++}"
+    visible: '路由全景'
+    timeout: 20000
+- assertVisible:
+    id: "切到浅色"
+- takeScreenshot: 'theme-dark-routing'
 
-# ── 亮色主题 - 凭据监控 ─────────────────────────────
-- openLink: "${BASE_URL}/routing-v2/credentials"
+- openLink: "${BASE_URL}/providers?theme=dark"
 - extendedWaitUntil:
-    visible: "凭据监控"
-    timeout: 5000
-- takeScreenshot: "${OUTPUT_DIR}/light-theme-credentials.png"
-- evalScript: "${output.screenshot_count++}"
+    visible: '供应商管理'
+    timeout: 20000
+- assertVisible:
+    id: "切到浅色"
+- takeScreenshot: 'theme-dark-providers'
 
-# ── 亮色主题 - 模型管理 ─────────────────────────────
-- openLink: "${BASE_URL}/models"
+- openLink: "${BASE_URL}/request-logs?theme=dark"
 - extendedWaitUntil:
-    visible: "模型与目录"
-    timeout: 5000
-- takeScreenshot: "${OUTPUT_DIR}/light-theme-models.png"
-- evalScript: "${output.screenshot_count++}"
+    visible: '请求日志'
+    timeout: 20000
+- assertVisible:
+    id: "切到浅色"
+- takeScreenshot: 'theme-dark-request-logs'
 
-# ── 亮色主题 - 供应商管理 ─────────────────────────────
-- openLink: "${BASE_URL}/providers"
+- openLink: "${BASE_URL}/admin/settings?theme=dark"
 - extendedWaitUntil:
-    visible: "供应商管理"
-    timeout: 5000
-- takeScreenshot: "${OUTPUT_DIR}/light-theme-providers.png"
-- evalScript: "${output.screenshot_count++}"
-
-# ── 亮色主题 - 租户管理 ─────────────────────────────
-- openLink: "${BASE_URL}/tenants"
-- extendedWaitUntil:
-    visible: "租户管理"
-    timeout: 5000
-- takeScreenshot: "${OUTPUT_DIR}/light-theme-tenants.png"
-- evalScript: "${output.screenshot_count++}"
-
-# ── 亮色主题 - API密钥 ─────────────────────────────
-- openLink: "${BASE_URL}/keys"
-- extendedWaitUntil:
-    visible: "API 密钥管理"
-    timeout: 5000
-- takeScreenshot: "${OUTPUT_DIR}/light-theme-keys.png"
-- evalScript: "${output.screenshot_count++}"
-
-# ── 亮色主题 - 请求日志 ─────────────────────────────
-- openLink: "${BASE_URL}/request-logs"
-- extendedWaitUntil:
-    visible: "请求日志"
-    timeout: 5000
-- takeScreenshot: "${OUTPUT_DIR}/light-theme-request-logs.png"
-- evalScript: "${output.screenshot_count++}"
-
-# ── 亮色主题 - 系统设置 ─────────────────────────────
-- openLink: "${BASE_URL}/admin/settings"
-- extendedWaitUntil:
-    visible: "当前值"
-    timeout: 5000
-- takeScreenshot: "${OUTPUT_DIR}/light-theme-settings.png"
-- evalScript: "${output.screenshot_count++}"
-
-# ==================== 切换到暗色主题 ====================
-- evalScript: "console.log('Switching to dark theme...')"
-
-# 点击主题切换按钮（可能需要根据实际UI调整）
-- tapOn:
-    point: "90%,10%"
-- extendedWaitUntil:
-    visible: ".*"
-    timeout: 2000
-
-# 验证已切换到暗色主题
-- evalScript: |
-    const html = document.documentElement;
-    const currentTheme = html.getAttribute('data-theme') || 
-                        (html.classList.contains('dark') ? 'dark' : 'light');
-    output.dark_theme_active = (currentTheme === 'dark');
-    console.log('Current theme after switch:', currentTheme);
-
-# ==================== 暗色主题测试 ====================
-
-# ── 暗色主题 - 仪表盘 ─────────────────────────────
-- openLink: "${BASE_URL}/dashboard"
-- extendedWaitUntil:
-    visible: "仪表盘"
-    timeout: 5000
-- takeScreenshot: "${OUTPUT_DIR}/dark-theme-dashboard.png"
-- evalScript: "${output.screenshot_count++}"
-
-# ── 暗色主题 - 实时拓扑 ─────────────────────────────
-- openLink: "${BASE_URL}/live"
-- extendedWaitUntil:
-    visible: "实时拓扑"
-    timeout: 5000
-- takeScreenshot: "${OUTPUT_DIR}/dark-theme-live.png"
-- evalScript: "${output.screenshot_count++}"
-
-# ── 暗色主题 - 路由全景 ─────────────────────────────
-- openLink: "${BASE_URL}/routing-v2"
-- extendedWaitUntil:
-    visible: "路由全景"
-    timeout: 5000
-- takeScreenshot: "${OUTPUT_DIR}/dark-theme-routing.png"
-- evalScript: "${output.screenshot_count++}"
-
-# ── 暗色主题 - 凭据监控 ─────────────────────────────
-- openLink: "${BASE_URL}/routing-v2/credentials"
-- extendedWaitUntil:
-    visible: "凭据监控"
-    timeout: 5000
-- takeScreenshot: "${OUTPUT_DIR}/dark-theme-credentials.png"
-- evalScript: "${output.screenshot_count++}"
-
-# ── 暗色主题 - 模型管理 ─────────────────────────────
-- openLink: "${BASE_URL}/models"
-- extendedWaitUntil:
-    visible: "模型与目录"
-    timeout: 5000
-- takeScreenshot: "${OUTPUT_DIR}/dark-theme-models.png"
-- evalScript: "${output.screenshot_count++}"
-
-# ── 暗色主题 - 供应商管理 ─────────────────────────────
-- openLink: "${BASE_URL}/providers"
-- extendedWaitUntil:
-    visible: "供应商管理"
-    timeout: 5000
-- takeScreenshot: "${OUTPUT_DIR}/dark-theme-providers.png"
-- evalScript: "${output.screenshot_count++}"
-
-# ── 暗色主题 - 租户管理 ─────────────────────────────
-- openLink: "${BASE_URL}/tenants"
-- extendedWaitUntil:
-    visible: "租户管理"
-    timeout: 5000
-- takeScreenshot: "${OUTPUT_DIR}/dark-theme-tenants.png"
-- evalScript: "${output.screenshot_count++}"
-
-# ── 暗色主题 - API密钥 ─────────────────────────────
-- openLink: "${BASE_URL}/keys"
-- extendedWaitUntil:
-    visible: "API 密钥管理"
-    timeout: 5000
-- takeScreenshot: "${OUTPUT_DIR}/dark-theme-keys.png"
-- evalScript: "${output.screenshot_count++}"
-
-# ── 暗色主题 - 请求日志 ─────────────────────────────
-- openLink: "${BASE_URL}/request-logs"
-- extendedWaitUntil:
-    visible: "请求日志"
-    timeout: 5000
-- takeScreenshot: "${OUTPUT_DIR}/dark-theme-request-logs.png"
-- evalScript: "${output.screenshot_count++}"
-
-# ── 暗色主题 - 系统设置 ─────────────────────────────
-- openLink: "${BASE_URL}/admin/settings"
-- extendedWaitUntil:
-    visible: "当前值"
-    timeout: 5000
-- takeScreenshot: "${OUTPUT_DIR}/dark-theme-settings.png"
-- evalScript: "${output.screenshot_count++}"
-
-# ==================== 测试完成 ====================
-- evalScript: |
-    const duration = Date.now() - output.theme_test_start;
-    console.log('Theme test completed');
-    console.log('Total screenshots:', output.screenshot_count);
-    console.log('Duration:', duration, 'ms');
-
-# 验证截图数量（应该是20张：10张亮色 + 10张暗色）
-- assertTrue:
-    condition: "${output.screenshot_count >= 20}"
-    label: "至少20张截图已保存"
+    visible: '当前值'
+    timeout: 20000
+- assertVisible:
+    id: "切到浅色"
+- takeScreenshot: 'theme-dark-settings'

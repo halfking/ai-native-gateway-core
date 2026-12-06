@@ -68,7 +68,8 @@ url: ${BASE_URL}
 - evalScript: "${output.t0 = Date.now()}"
 - openLink: "${BASE_URL}/model-pricing"
 - extendedWaitUntil:
-    visible: '定价管理'
+    # ★ 2026-12-07：页面标题已由「定价管理」改为「标准模型定价」（locale standardModelPricing.page.title）。
+    visible: '标准模型定价'
     timeout: 20000
 - evalScript: "${output.ms__model_pricing = Math.max(output.t0 ? Date.now() - output.t0 : 0, (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : 0) || -1}"
 - assertTrue:

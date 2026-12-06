@@ -46,27 +46,31 @@ url: ${BASE_URL}
     timeout: 20000
 
 # ── §5 切换到用户 tab 验证可以看到所有用户 ─────────────────────────────────────────────
-- tapOn: '用户'
+# ★ 2026-12-07：页签现在带数量（「用户 (3)」）⇒ 全匹配下写死「用户」点不到。
+- tapOn: '用户 \(.*\)'
 - extendedWaitUntil:
     visible: '.*用户名.*'
     timeout: 10000
 
 # ── §6 切换到组织配额 tab ─────────────────────────────────────────────
+# ★ 2026-12-07：卡片标题的现行文案是「租户余额」「组织配额分布」（原文写的是
+#   「租户总余额」「组织分配」⇒ 全匹配正则下恒不可见，这两条 optional 断言一直是空转）。
 - tapOn: '组织与用户配额'
 - extendedWaitUntil:
-    visible: '.*租户总余额.*'
+    visible: '.*租户余额.*'
     timeout: 15000
     optional: true
 
 # ── §7 验证可以看到组织分布 ─────────────────────────────────────────────
 - extendedWaitUntil:
-    visible: '.*组织分配.*'
+    visible: '.*组织配额分布.*'
     timeout: 10000
     optional: true
 
 # ── §8 登出管理员账户 ─────────────────────────────────────────────
+# ★ 2026-12-07：顶栏用户菜单的触发器现在是 app-user-menu-name（app-user-menu 已不存在）。
 - tapOn:
-    id: 'app-user-menu'
+    id: 'app-user-menu-name'
 - tapOn: '退出登录'
 - extendedWaitUntil:
     visible: '登录控制面'

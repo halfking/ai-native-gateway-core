@@ -11,6 +11,9 @@
 #     -e BASE_URL=https://llm.itestu.cn --format junit --output results.xml
 
 url: ${BASE_URL}
+#
+# ★ 2026-12-07：admin 的口令不再写在本文件里（原先是另一套环境的真实口令）——经 -e 注入
+#   （ADMIN_USER / ADMIN_PASSWORD / ADMIN_DISPLAY_NAME，默认值放调用侧）。
 ---
 # ── 登录（admin / super_admin）───────────────────────────────────────
 # ★ 登录形态（22:4x 实测定型）：?login=1 深链由 App.vue watcher（immediate:true）
@@ -43,13 +46,13 @@ url: ${BASE_URL}
 - eraseText: 20
 - inputText:
     id: login-username
-    text: "admin"
+    text: "${ADMIN_USER}"
 - tapOn:
     id: login-password
 - eraseText: 40
 - inputText:
     id: login-password
-    text: "Veritrans&9527"
+    text: "${ADMIN_PASSWORD}"
 - pressKey: Enter
 - extendedWaitUntil:
     notVisible:
@@ -57,7 +60,7 @@ url: ${BASE_URL}
     timeout: 30000
 - extendedWaitUntil:
     visible:
-      text: "系统管理员"
+      text: "${ADMIN_DISPLAY_NAME}"
     timeout: 20000
 
 # ── /tenants：余额列 ────────────────────────────────────────────────

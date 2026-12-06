@@ -37,6 +37,9 @@
 #
 # ★ 分工（与 maestro/tools/assert-overview.mjs 同一口径）：
 #   · **本 flow**：入口可见可点、落地页的可见结构、双模式切换、统计浮层能点开。
+#     ★ 2026-12-07：「入口可见可点」已撤（菜单项 2026-11-25 起按 owner 指令进 navHidden
+#       隐藏清单，/live 页内入口同步撤下）⇒ 本 flow 改为直达 /live2；页面身份靠
+#       「统计胶囊（/live2 独有形态）＋ 浮层标题『实时统计』」，精确身份仍交页面内断言。
 #   · **页面内 CDP**（assert-stage-tree.mjs + assert-stage-tree-design.mjs）：
 #     页面身份（pathname）、DOM 契约、**统计口径对拍**、数据是活的、
 #     **版面与设计的逐条对拍**（列头/带同宽、瓦片同一行、完成态不画 ✓、
@@ -68,18 +71,16 @@ url: ${BASE_URL}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
       ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME}
 
-# ── ② 导航入口存在（**「打开功能」的直接证据**）──────────────────────────
-#    专家面（openLink 会清 localStorage ⇒ 工作模式退回专家面）顶栏有三个直链：
-#    实时拓扑 / 请求阶段树 / 总览。此前该入口被 hidden 闸门藏掉 ⇒ 这一条会红。
-- openLink: ${BASE_URL}/dashboard
-- extendedWaitUntil:
-    visible: "请求阶段树"
-    timeout: 20000
-
-# ── ③ 点它 ⇒ 落到 /live2 ──────────────────────────────────────────────────
+# ── ② 直达 /live2（★ 2026-12-07 改：不再经菜单入口进页）──────────────────
+#    原文在这里断言「顶栏菜单项『请求阶段树』可见 → 点它 → 落到 /live2」（当时是
+#    「打开功能」的直接证据）。该菜单项自 2026-11-25 起按 owner 指令挂在 navHidden
+#    路径隐藏清单上（web/src/config/navHidden.ts：菜单不见，路由/页面保留，直达
+#    /live2 仍可用）⇒「入口可见」已不再是产品承诺，这两条断言随之撤掉；
+#    页面本身仍必须能打开 ⇒ 这里直达。
+#    专家面（openLink 会清 localStorage ⇒ 工作模式退回专家面）。
+- openLink: ${BASE_URL}/live2
 # 统计胶囊是 /live2 独有的形态（/live 的统计面板是「请求数/成功率」两行分列，
 # 没有「… 请求 · 成功率 x% · 在途 k」这种合成读数）⇒ 它是落地页的形态锚点。
-- tapOn: "请求阶段树"
 - extendedWaitUntil:
     visible: ".*请求 · .*成功率.*"
     timeout: 20000
@@ -145,16 +146,12 @@ url: ${BASE_URL}
 #    （id:/text: 都选不到）⇒ **flow 侧不做**，由 assert-stage-tree.mjs 在
 #    页面内验 Esc 出口与关闭按钮。flow 这里直接离开页面（组件卸载即关闭）。
 - openLink: ${BASE_URL}/live
-
-# ── ⑩ /live 页：恢复的「阶段树」顶栏入口 ─────────────────────────────────
 - extendedWaitUntil:
     visible: "实时拓扑"
     timeout: 20000
-# 顶栏有「请求阶段树」入口（与顶栏菜单同名 ⇒ 精确存在性由页面内断言验：
-#    [data-testid="live-stage-tree-link"] 可见且 href=/live2）
-- assertVisible: "请求阶段树"
-# 点它 ⇒ 落到 /live2（菜单项与页内入口同文案 ⇒ 两者都可直达）
-- tapOn: "请求阶段树"
-- extendedWaitUntil:
-    visible: ".*请求 · .*成功率.*"
-    timeout: 20000
+
+# ── ⑩ 原文：/live 页顶栏的「请求阶段树」页内入口（可见 → 点击 → 落到 /live2）
+#    ★ 2026-12-07：该页内入口已随菜单一并撤下 —— LiveTopologyView 的
+#    showStageTreeEntry 复用同一份 navHidden 清单作判据（菜单藏 ⇒ 页内入口同步不见）
+#    ⇒ 这一段入口断言随之删除。/live 页只保留上面一条「离开 /live2 后能落地」的断言；
+#    它的页面内容与统计口径由 02-overview-live 与页面内工具覆盖。

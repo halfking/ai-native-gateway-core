@@ -1,18 +1,31 @@
-appId: ${APP_ID}
----
-# model-pricing-unified-filter.yaml — 统一模型选择器功能验证
-# 2026-11-19：验证 /model-pricing 页面统一的全局模型多选过滤器
+# model-pricing-unified-filter.yaml —— /model-pricing 全局模型多选过滤器
+# （2026-11-19「模型选择统一轮 v2」交付；2026-12-07 Maestro 全量轮按页面现状重写）
 #
-# 测试范围：
-# 1. 所有 5 个 tab 共享同一个全局模型选择器
-# 2. 选择模型后，切换 tab 时模型选择状态保持不变
-# 3. 多选模式正常工作
-# 4. 清空按钮正常工作
-# 5. 各 tab 的数据根据选中模型正确过滤
-
+# 覆盖对象：web/src/views/StandardModelPricingView.vue 的全局模型选择器
+#   （<ModelPicker mode="multi" compact>）＋ 已选模型清单 ＋ 五个页签共享同一份选择。
+#
+# ★ 2026-12-07 重写的理由（逐条实测，不是猜的）：
+#   · 原文件把 `url:` 写漏了（开头是移动端时代的 `appId: ${APP_ID}`）⇒ web 驱动没有入口地址；
+#   · 原先靠点菜单「运营分析 → 定价管理」进页面 ⇒ 菜单已不存在（/model-pricing 在
+#     「供应商与模型 → 比较与定价」下，web/src/config/appNav.ts）⇒ 改成 openLink 直达；
+#   · 原先点的是 "gpt-4o" / "claude-3.5-sonnet" ⇒ 热门清单里早已没有这两个模型；
+#   · 原先点的是 "清空" ⇒ 按钮文案是「清除」（common.button.clear）；
+#   · 原先的 `notVisible: "gpt-4o"` 没有正对照 ⇒ 选择器选不到时也绿（空断言）。
+#     现在每条否定断言都配一条同选择器的肯定断言（见下）。
+#
+# 判据（全部驱动原生；不依赖页面内 JS）：
+#   1. 选择器在位：占位符「选择模型（支持多选）…」＋ 搜索框「搜索标准模型」
+#   2. 多选两个模型 ⇒ 确认 ⇒ 页面立刻按所选过滤：表上的计数变成「共 2 个模型」
+#      （计数 = 过滤后行数，StandardModelPricingView.vue 的 filtered.length ⇒ 它本身就是「表里只剩这两行」的证据）
+#   3. 切遍五个页签 ⇒ 已选清单（chips）在每一个页签上都还在（选择是全局的，不随页签丢）
+#   4. 清除 ⇒ chips 消失、占位符回来、计数回到未过滤的读数（不再等于所选个数）
+#   5. 清除后切页签再切回 ⇒ 选择仍是空的
+#
+# ★ 为什么不断言「表里出现了某个具体模型 / 没出现某个模型」：首屏能看见哪几行取决于环境数据与排序
+#   （mock 栈与 211 的首行不同）⇒ 行级正负对照用**计数**做，不写死模型名。
+url: ${BASE_URL}
+---
 - launchApp
-
-# 登录
 - runFlow:
     file: _shared/login.yaml
     env:
@@ -20,83 +33,112 @@ appId: ${APP_ID}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
       ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME}
 
-# 导航到定价管理页面（/model-pricing）
-- tapOn: "运营分析"
-- tapOn: "定价管理"
-- assertVisible: "定价管理"
+- openLink: ${BASE_URL}/model-pricing
+- extendedWaitUntil:
+    visible:
+      id: "page-tab-rates"
+    timeout: 25000
+- assertVisible: "标准模型定价"
 
-# ========== 测试 1：验证全局模型选择器存在 ==========
+# ── 1. 全局模型选择器在位 ────────────────────────────────────────────────
 - assertVisible: "搜索标准模型"
-- assertVisible: "选择模型（支持多选）"
+- assertVisible: ".*选择模型（支持多选）.*"
+- extendedWaitUntil:
+    visible: ".*共 [0-9]+ 个模型.*"
+    timeout: 25000
 
-# ========== 测试 2：选择一个模型 ==========
-# 点击模型选择器
-- tapOn: "选择模型（支持多选）"
+# ── 2. 多选两个模型 ⇒ 确认 ⇒ 页面按所选过滤 ──────────────────────────────
+- tapOn: ".*选择模型（支持多选）.*"
 - extendedWaitUntil:
     visible: "热门模型"
-    timeout: 3000
-
-# 选择第一个模型（例如 gpt-4o）
-- tapOn: "gpt-4o"
+    timeout: 10000
+- tapOn: "gpt-5.4"
+- assertVisible: ".*已选 1 个.*"
+- tapOn: "gpt-5.5"
+- assertVisible: ".*已选 2 个.*"
+- tapOn: "确认"
 - extendedWaitUntil:
-    visible: "gpt-4o"
-    timeout: 2000
+    visible: ".*共 2 个模型.*"
+    timeout: 25000
+- assertVisible: ".*已选择的模型.*"
+- assertVisible: "gpt-5.4"
+- assertVisible: "gpt-5.5"
+# 占位符消失（正对照在步骤 4：清除后它回来 ⇒ 这条不是「本来就选不到」）
+- assertNotVisible: ".*选择模型（支持多选）.*"
 
-# ========== 测试 3：切换到定价参考 tab，验证模型选择保持 ==========
-- tapOn: "定价参考"
-- assertVisible: "定价参考"
-# 验证选择的模型仍然显示
-- assertVisible: "gpt-4o"
-
-# ========== 测试 4：再选择一个模型（多选） ==========
-- tapOn: "选择模型（支持多选）"
+# ── 3. 切遍页签：已选清单在每个页签上都还在 ──────────────────────────────
+# ★ chip 的断言写成包容正则（.*gpt-5\.4.*）：chip 的文本里带着它自己的移除钮（×），
+#   全匹配的 "gpt-5.4" 在 rates 页签上是靠**表格单元格**命中的 —— 换到没有表格的页签就选不到。
+#   每个「等」锚的是该页签独有的**按钮 / 静态文案**（输入框与下拉的 label 文本驱动选不到，实测）。
+- tapOn:
+    id: "page-tab-reference"
 - extendedWaitUntil:
-    visible: "热门模型"
-    timeout: 3000
-- tapOn: "claude-3.5-sonnet"
+    visible: "查询"
+    timeout: 20000
+- assertVisible: ".*gpt-5\\.4.*"
+- assertVisible: ".*gpt-5\\.5.*"
+
+- tapOn:
+    id: "page-tab-scoring"
 - extendedWaitUntil:
-    visible: "claude-3.5-sonnet"
-    timeout: 2000
+    visible: "置信度四档为门不是分；可信占比是覆盖率的读数，不是质量分。"
+    timeout: 20000
+- assertVisible: ".*gpt-5\\.4.*"
+- assertVisible: ".*gpt-5\\.5.*"
 
-# ========== 测试 5：切换到供应评分 tab，验证两个模型都保持 ==========
-- tapOn: "供应评分"
-- assertVisible: "供应评分"
-- assertVisible: "gpt-4o"
-- assertVisible: "claude-3.5-sonnet"
-
-# ========== 测试 6：切换到跨平台现价 tab ==========
-- tapOn: "跨平台现价"
-- assertVisible: "跨平台现价"
-- assertVisible: "gpt-4o"
-- assertVisible: "claude-3.5-sonnet"
-
-# ========== 测试 7：切换到定价建议 tab ==========
-- tapOn: "定价建议"
-- assertVisible: "定价建议"
-- assertVisible: "gpt-4o"
-- assertVisible: "claude-3.5-sonnet"
-
-# ========== 测试 8：切换回定价管理 tab ==========
-- tapOn: "定价管理"
-- assertVisible: "定价管理"
-- assertVisible: "gpt-4o"
-- assertVisible: "claude-3.5-sonnet"
-
-# ========== 测试 9：清空模型选择 ==========
-- tapOn: "清空"
+- tapOn:
+    id: "page-tab-platforms"
 - extendedWaitUntil:
-    notVisible: "gpt-4o"
-    timeout: 2000
+    visible: "刷新模型目录"
+    timeout: 20000
+- assertVisible: ".*gpt-5\\.4.*"
+- assertVisible: ".*gpt-5\\.5.*"
+
+- tapOn:
+    id: "page-tab-suggestion"
 - extendedWaitUntil:
-    notVisible: "claude-3.5-sonnet"
-    timeout: 2000
+    visible: "预览建议"
+    timeout: 20000
+- assertVisible: ".*gpt-5\\.4.*"
+- assertVisible: ".*gpt-5\\.5.*"
 
-# ========== 测试 10：验证清空后切换 tab，选择仍为空 ==========
-- tapOn: "定价参考"
-- assertVisible: "选择模型（支持多选）"
-# 确认没有选中的模型显示
-- tapOn: "供应评分"
-- assertVisible: "选择模型（支持多选）"
+- tapOn:
+    id: "page-tab-rates"
+- extendedWaitUntil:
+    visible: ".*共 2 个模型.*"
+    timeout: 25000
+- assertVisible: "gpt-5.4"
+- assertVisible: "gpt-5.5"
 
-# 测试完成
-- stopApp
+# ── 4. 清除 ⇒ 回到未过滤 ─────────────────────────────────────────────────
+- tapOn: "清除"
+- extendedWaitUntil:
+    visible: ".*选择模型（支持多选）.*"
+    timeout: 20000
+- extendedWaitUntil:
+    notVisible:
+      text: ".*已选择的模型.*"
+    timeout: 20000
+# 计数回来了（不再是所选个数）：先等它从「共 2 个模型」变走，再断言它是一个读数。
+- extendedWaitUntil:
+    notVisible:
+      text: ".*共 2 个模型.*"
+    timeout: 20000
+- assertVisible: ".*共 [0-9]+ 个模型.*"
+
+# ── 5. 清除后切页签再切回，选择仍为空 ────────────────────────────────────
+- tapOn:
+    id: "page-tab-scoring"
+- extendedWaitUntil:
+    visible: "置信度四档为门不是分；可信占比是覆盖率的读数，不是质量分。"
+    timeout: 20000
+- assertNotVisible:
+    text: ".*已选择的模型.*"
+- tapOn:
+    id: "page-tab-rates"
+- extendedWaitUntil:
+    visible:
+      text: ".*选择模型（支持多选）.*"
+    timeout: 20000
+- assertNotVisible:
+    text: ".*已选择的模型.*"

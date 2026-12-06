@@ -8,17 +8,28 @@
 #   一个临时供应商（-e PROVIDER_ID 注入），其 provider_endpoint_protocols 预置两行
 #     A = openai-completions（is_primary=true，后端 ORDER BY is_primary DESC 排首行）
 #     B = openai-responses （is_primary=false）
-#   ⇒ 断言用**协议 canonical 字面量**（源里存在，不是猜的），不用临时 URL：URL 是
-#     每次运行才造出来的值，锚在 flow 里等于把一次性的数据写死成判据。
 #
 # 变量：BASE_URL / ADMIN_USER / ADMIN_PASSWORD / ADMIN_DISPLAY_NAME / PROVIDER_ID
+#       ENDPOINT_A_BASE_URL / ENDPOINT_B_BASE_URL —— 上面两行的 base_url 原文
+#
+# ★★ 行级断言为什么用 base_url、不用协议字面量（2026-12-07 Maestro 全量轮实测改写）★★
+#   原先断的是「openai-responses 不可见 / openai-completions 可见」。可是同一页的
+#   「自适应可用协议」卡片（SettingsTab.vue，无 v-if、常驻）把四个协议字面量**常驻**在
+#   复选清单里，「基础信息」卡里也有供应商自己的协议名 ⇒
+#     · `notVisible: "openai-responses"` 在这个页面上**恒红**（实测：端点行已删、表格已刷新，
+#       断言照样被那张清单命中）；
+#     · `assertVisible: "openai-completions"` **恒真**（和端点表里有没有这一行无关）⇒ 是空断言。
+#   协议字面量分不清「端点表的一行」和「同页的协议清单」⇒ 行级判据改用**只有端点行才有**的文本：
+#   该行的 base_url（SettingsTab.vue：<td><code class="url">{{ ep.base_url }}</code></td>）。
+#   URL 由调用方经 -e 注入（每次运行可能是新值）⇒ 不把一次性的值写死进 flow（原头注的纪律不变）。
+#   协议字面量的两条 assertVisible 保留为「页面确实渲染了协议名」的页面级证据，不再当作行级证据。
 #
 # 本 flow 覆盖的四段（每段都是「驱动原生」断言，不依赖页面内 JS —— web 驱动
 # 没有 evaluateScript，见 _shared/login.yaml 头注）：
 #   ① 设置页签直落（?tab=settings）+ 端点卡片渲染
-#   ② 列表渲染：两条协议都在，主端点在首行（编辑 index 0 落在主端点行上）
+#   ② 列表渲染：两行都在（各自的 base_url 可见），主端点在首行（编辑 index 0 落在主端点行上）
 #   ③ 编辑 → 立即保存（不改字段）⇒ PUT 往返成功 + 「端点已保存」
-#   ④ 删除非主端点 ⇒ 成功；删除主端点 ⇒ 后端 409 ⇒ 「删除失败」
+#   ④ 删除非主端点 ⇒ 成功且**该行消失**；删除主端点 ⇒ 后端 409 ⇒ 「删除失败」且**主端点行仍在**
 #      ★ 这一段是**真机负控**：源码判据只能证明 handler 里有 409 分支，
 #        证明不了「读-判-写」竞态守卫在真库真行上确实返回冲突。
 url: ${BASE_URL}
@@ -38,9 +49,14 @@ url: ${BASE_URL}
 # 卡片说明句（powershell 无关，纯静态文案 ⇒ 适合当「卡片真的在」的判据）
 - assertVisible: "针对该供应商配置具体协议端点（base_url / 权重 / 主端点标记）。主端点不可直接降级或删除，需先提升另一条。"
 
-# ── ② 列表渲染（两条协议都在）────────────────────────────────────────────
+# ── ② 列表渲染（两行都在）────────────────────────────────────────────────
+# 页面级：协议名渲染出来了（见头注：这两条不是行级证据）
 - assertVisible: "openai-completions"
 - assertVisible: "openai-responses"
+# 行级：两行各自的 base_url 可见 —— 这也是下面「B 行消失」那条的正对照
+#（同一个选择器在删除前看得见、删除后看不见 ⇒ 不是「从来就选不到」的假绿）。
+- assertVisible: "${ENDPOINT_A_BASE_URL}"
+- assertVisible: "${ENDPOINT_B_BASE_URL}"
 
 # ── ③ 编辑 → 立即保存（PUT 往返；不改字段 ⇒ 不依赖任何键入）──────────────
 # 首行是主端点（后端 ORDER BY is_primary DESC, weight DESC, id ASC）
@@ -67,8 +83,10 @@ url: ${BASE_URL}
     visible: "端点已删除"
     timeout: 20000
 - extendedWaitUntil:
-    notVisible: "openai-responses"
+    notVisible: "${ENDPOINT_B_BASE_URL}"
     timeout: 20000
+# 正对照：同一张表里主端点那行还在视场里（B 行消失不是因为整张表滚出了视口 / 被遮住）
+- assertVisible: "${ENDPOINT_A_BASE_URL}"
 
 # ── ④b 删除主端点（此时仅剩一行）⇒ 后端 409 ⇒ 删除失败且行仍在 ───────────
 - tapOn:
@@ -81,4 +99,4 @@ url: ${BASE_URL}
 - extendedWaitUntil:
     visible: "删除失败：.*"
     timeout: 20000
-- assertVisible: "openai-completions"
+- assertVisible: "${ENDPOINT_A_BASE_URL}"

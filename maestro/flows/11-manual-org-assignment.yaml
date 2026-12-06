@@ -48,7 +48,8 @@ url: ${BASE_URL}
 
 # ── §4 切换到用户 tab ─────────────────────────────────────────────
 # TenantDetailView 有多个 tab，需要点击"用户"tab
-- tapOn: '用户'
+# ★ 2026-12-07：页签现在带数量（「用户 (3)」）⇒ 全匹配下写死「用户」点不到。
+- tapOn: '用户 \(.*\)'
 - extendedWaitUntil:
     # 用户列表的表头，包含"组织"列
     visible: '.*组织.*'
@@ -91,8 +92,9 @@ url: ${BASE_URL}
 # ★ 注意：这里需要点击具体的组织行进入详情页
 # 由于没有 data-testid 且组织名称动态，使用 optional 断言
 # 实际测试需要根据 211 环境的真实组织名称调整
-- tapOn: '平台组'
-  optional: true
+- tapOn:
+    text: '平台组'
+    optional: true
 - extendedWaitUntil:
     # 组织详情页的核心元素：钱包信息卡片
     visible: '.*组织钱包.*'
