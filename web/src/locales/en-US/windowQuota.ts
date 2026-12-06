@@ -78,12 +78,18 @@ export default {
   error: {
     notTokenPlanMode: 'The current tenant has not enabled token_plan billing mode and cannot use window quota features',
     saveFailed: 'Failed to save',
-    invalidLimit: 'Quota limit must be greater than or equal to 0',
-    invalidPolicy: 'Please select a valid overage policy',
+    invalidLimit: 'The {window} quota limit must be greater than or equal to 0',
+    invalidPolicy: 'The {window} overage policy is invalid, please select a valid policy',
+    notTokenPlanModeWithMode: 'The current tenant is in {mode} billing mode and cannot use window quota features',
   },
   
   note: {
     configApplies: 'Configuration takes effect immediately, affecting all requests using this tenant\'s API keys',
     overagePolicies: 'Overage policy description: bill=bill and continue service, warn=allow overage but record, block=reject requests',
+  },
+  window: {
+    fiveHour: '5-Hour Window',
+    weekly: 'Weekly Window',
+    monthly: 'Monthly Window',
   },
 };

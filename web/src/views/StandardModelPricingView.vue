@@ -590,7 +590,7 @@ async function saveEdit() {
 
 async function resetAll(row: AdminMaasModelRate) {
   if (!row.is_custom) return
-  if (!(await confirmDialog(`${t('standardModelPricing.editModal.resetConfirm').replace('{name}', row.display_name)}`))) return
+  if (!(await confirmDialog(`${t('standardModelPricing.editModal.resetConfirm', { name: row.display_name })}`))) return
   clearActionMsg()
   try {
     await deleteAdminMaasModelRate(row.canonical_id)
@@ -722,7 +722,7 @@ async function pasteToSelected() {
       manual_video: true,
     }))
     const res = await batchUpsertAdminMaasModelRates(updates)
-    batchMsg.value = t('standardModelPricing.batch.msgPasted').replace('{n}', String(res.updated))
+    batchMsg.value = t('standardModelPricing.batch.msgPasted', { n: res.updated })
     selectedRows.value.clear()
     await load()
   } catch (e: unknown) {
@@ -768,7 +768,7 @@ async function applyBatch() {
       manual_video: true,
     }))
     const res = await batchUpsertAdminMaasModelRates(updates)
-    batchMsg.value = t('standardModelPricing.batch.msgPasted').replace('{n}', String(res.updated))
+    batchMsg.value = t('standardModelPricing.batch.msgPasted', { n: res.updated })
     showBatchModal.value = false
     selectedRows.value.clear()
     await load()
@@ -782,12 +782,12 @@ async function applyBatch() {
 async function batchResetAll() {
   const ids = Array.from(selectedRows.value)
   if (ids.length === 0) return
-  if (!(await confirmDialog(t('standardModelPricing.batch.resetAllConfirm').replace('{n}', String(ids.length))))) return
+  if (!(await confirmDialog(t('standardModelPricing.batch.resetAllConfirm', { n: ids.length })))) return
   savingBatch.value = true
   batchMsg.value = ''
   try {
     const res = await batchResetAdminMaasModelRates(ids.map(canonical_id => ({ canonical_id, fields: ['all'] })))
-    batchMsg.value = t('standardModelPricing.batch.msgReset').replace('{n}', String(res.updated))
+    batchMsg.value = t('standardModelPricing.batch.msgReset', { n: res.updated })
     selectedRows.value.clear()
     await load()
   } catch (e: unknown) {
@@ -800,12 +800,12 @@ async function batchResetAll() {
 async function batchFillGlobal() {
   const ids = Array.from(selectedRows.value)
   if (ids.length === 0) return
-  if (!(await confirmDialog(t('standardModelPricing.batch.fillGlobalConfirm').replace('{n}', String(ids.length))))) return
+  if (!(await confirmDialog(t('standardModelPricing.batch.fillGlobalConfirm', { n: ids.length })))) return
   savingBatch.value = true
   batchMsg.value = ''
   try {
     const res = await batchFillGlobalAdminMaasModelRates(ids.map(canonical_id => ({ canonical_id, all_dimensions: true })))
-    batchMsg.value = t('standardModelPricing.batch.msgFilled').replace('{n}', String(res.updated))
+    batchMsg.value = t('standardModelPricing.batch.msgFilled', { n: res.updated })
     selectedRows.value.clear()
     await load()
   } catch (e: unknown) {
