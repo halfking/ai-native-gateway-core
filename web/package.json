@@ -39,6 +39,7 @@
     "i18n:error-outlet:check": "node scripts/i18n-error-outlet-guard.mjs",
     "i18n:error-outlet:selftest": "node scripts/i18n-error-outlet-guard.mjs --selftest",
     "i18n:jargon:check": "node --experimental-strip-types scripts/i18n-internal-jargon-guard.mjs",
+    "i18n:placeholder-args:check": "vitest run src/i18n/callSitePlaceholderArgs.test.ts",
     "i18n:jargon:selftest": "node --experimental-strip-types scripts/i18n-internal-jargon-guard.mjs --selftest",
     "i18n:jargon:list": "node --experimental-strip-types scripts/i18n-internal-jargon-guard.mjs --list",
     "i18n:jargon:runtime": "node --experimental-strip-types scripts/i18n-jargon-runtime-check.mjs",

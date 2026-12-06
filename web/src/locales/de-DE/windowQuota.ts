@@ -79,12 +79,18 @@ export default {
   error: {
     notTokenPlanMode: "Der aktuelle Mandant hat den token_plan Abrechnungsmodus nicht aktiviert und kann Fensterkontingent-Funktionen nicht verwenden",
     saveFailed: 'Speichern fehlgeschlagen',
-    invalidLimit: "Kontingentlimit muss größer oder gleich 0 sein",
-    invalidPolicy: "Bitte wählen Sie eine gültige Überschreitungsrichtlinie",
+    invalidLimit: 'Das Kontingentlimit für {window} muss größer oder gleich 0 sein',
+    invalidPolicy: 'Die Überschreitungsrichtlinie für {window} ist ungültig, bitte wählen Sie eine gültige Richtlinie',
+    notTokenPlanModeWithMode: 'Der aktuelle Mandant befindet sich im Abrechnungsmodus {mode} und kann Fensterkontingent-Funktionen nicht verwenden',
   },
   
   note: {
     configApplies: 'Die Konfiguration wird sofort wirksam und beeinflusst alle Anfragen mit API-Schlüsseln dieses Mandanten',
     overagePolicies: 'Überschreitungsrichtlinie: Abrechnung=Abrechnung und Dienst fortsetzen, Warnung=Überschreitung erlauben und aufzeichnen, Blockieren=Anfragen ablehnen',
+  },
+  window: {
+    fiveHour: '5-Stunden-Fenster',
+    weekly: 'Wochenfenster',
+    monthly: 'Monatsfenster',
   },
 };

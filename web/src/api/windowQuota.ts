@@ -218,6 +218,14 @@ export function isWindowNearLimit(
 
 /**
  * 格式化窗口名称（用于 UI 显示）
+ *
+ * ★ 2026-12-06（L378 轮审计 · D5）修正：
+ *   本函数请求的 `windowQuota.window.{fiveHour,weekly,monthly}` 三键
+ *   **在 8 个语言包里一个都不存在** ⇒ vue-i18n 取不到值时**原样返回键路径**
+ *   ⇒ 界面上直接显示 "windowQuota.window.fiveHour" 这种裸键名。
+ *   ⇒ 三键已于本轮补进 8 个语言包（`web/src/locales/<loc>/windowQuota.ts`）。
+ *   ★ 这类「动态键 ⇒ 键缺失」缺陷逃过了 keys_referenced 门：
+ *     该门只查**字面量**引用，而这里的键是 `keyMap[window]` 拼出来的。
  */
 export function formatWindowName(window: WindowKind, t: (key: string) => string): string {
   const keyMap: Record<WindowKind, string> = {
@@ -230,15 +238,21 @@ export function formatWindowName(window: WindowKind, t: (key: string) => string)
 
 /**
  * 格式化超额策略（用于 UI 显示）
+ *
+ * ★ 2026-12-06（L378 轮审计 · D6）修正：
+ *   旧形态请求 `windowQuota.policy.{bill,warn,block}`，而 8 个语言包里这三个键
+ *   的值是**对象**（`{ label: '…' }`）⇒ vue-i18n 对对象值不取消息、
+ *   **原样返回键路径** ⇒ 界面上显示 "windowQuota.policy.bill" 这种裸键名。
+ *   ⇒ 改为请求叶子键 `….label`（与 WindowQuotaConfigView.vue 里直连的写法一致）。
  */
 export function formatOveragePolicy(
   policy: OveragePolicy,
   t: (key: string) => string
 ): string {
   const keyMap: Record<OveragePolicy, string> = {
-    bill: 'windowQuota.policy.bill',
-    warn: 'windowQuota.policy.warn',
-    block: 'windowQuota.policy.block'
+    bill: 'windowQuota.policy.bill.label',
+    warn: 'windowQuota.policy.warn.label',
+    block: 'windowQuota.policy.block.label'
   }
   return t(keyMap[policy])
 }

@@ -292,22 +292,6 @@ function getStatusType(usage: WindowQuotaUsage): '' | 'success' | 'warning' | 'e
 }
 
 /**
- * 获取超额提示文本
- */
-function getOverageHint(usage: WindowQuotaUsage): string {
-  if (!hasWindowLimit(usage)) {
-    return t('windowQuota.text.unlimited')
-  }
-  if (isWindowOverLimit(usage)) {
-    if (usage.overage_policy === 'block') {
-      return t('windowQuota.error.invalidPolicy')
-    }
-    return 'Over limit'
-  }
-  return ''
-}
-
-/**
  * 获取进度条状态
  */
 function getProgressStatus(usage: WindowQuotaUsage): '' | 'exception' | 'warning' | 'success' {

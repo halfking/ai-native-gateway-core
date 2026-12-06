@@ -87,6 +87,9 @@ const GATES = [
   'i18n:error-clarity:check',
   'i18n:error-outlet:check',
   'i18n:jargon:check',
+  // ── 调用点参数齐备性（2026-12-06 L378 轮新增 · D2 盲区）──
+  //   「消息声明的占位符，调用点必须都传」—— 补上既有三道 i18n 门都没管的盲区
+  'i18n:placeholder-args:check',
   // ── 文案质量 ──
   'copy-quality:check',
   'copy-clarity:check',

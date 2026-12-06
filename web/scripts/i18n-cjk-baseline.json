@@ -1,7 +1,7 @@
 {
   "metric": "CJK runs after stripping parser-detected comments; src/**/*.{vue,ts,tsx,js,mjs}; excludes src/locales, src/i18n, *.test/spec",
-  "count": 4498,
-  "updated": "2026-12-04",
+  "count": 4443,
+  "updated": "2026-12-06",
   "lowerReason": "2026-11-1904:30档首次合法下调4480→4328（4活文件 i18n化 +死页删除）；05:53档复量4369——对拍 a65d1b07b树（scripts/tmp_cjk_perfile.mts）证明无任何文件 CJK计数高于基点树（a65d 合计4652 →工作区4369，全部只降不升），4328 是上一档读数偏差，本轮以同实现同口径复量4369 为准。；2026-12-03 复量 4374——上游 2026-11-20~12-02 期间 web 提交（Casdoor 组织映射 d0df00443 等）净增 5 条非注释 CJK（主要在新组件的字段语义字面量），基线棘轮未随行 ⇒ 本轮实测裁决后显式上调，归属上游、不代改其文案。",
   "lowerHistory": [
     {
@@ -15,6 +15,12 @@
       "from": 4328,
       "to": 4369,
       "reason": "对拍实证无文件增量；按同口径复量回调登记"
+    },
+    {
+      "date": "2026-12-06",
+      "from": 4498,
+      "to": 4443,
+      "reason": "2026-12-06 L378 轮：TenantDetailView.vue 的 org-quotas tab（26a2785483 引入的 22 处硬编码中文）i18n 化 ⇒ 新增 tenants.detail.orgQuota.* × 8 语种 ⇒ 实测 4481→4443（-38）⇒ 棘轮下调 4498→4443。★ 本次下调走的是【已修好的】CLI 出口（writeBaseline 原先整份覆盖、会毁掉 lowerReason/lowerHistory/raiseHistory 三个治理字段）。"
     }
   ],
   "raiseHistory": [

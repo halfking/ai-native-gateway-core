@@ -427,27 +427,82 @@ export function assertSelfCheckCounting(): SelfCheckCase[] {
 
 // ─────────────────────────── baseline ───────────────────────────
 
+/** 一次基线变更的登记条目（治理记录，★ 不是指标）。 */
+export interface BaselineHistoryEntry {
+  date?: string
+  from?: number
+  to?: number
+  reason?: string
+  [k: string]: unknown
+}
+
 export interface Baseline {
   metric: string
   count: number
   updated: string
+  /**
+   * 人工下调/上调的累计理由（治理记录，★ 不是指标）。
+   * ★ 本字段是「基线为什么是今天这个数」的**唯一证据** ⇒ 任何写盘路径都不许丢它。
+   */
+  lowerReason?: string
+  /** 历次下调登记（治理记录） */
+  lowerHistory?: BaselineHistoryEntry[]
+  /** 历次上调登记（治理记录） */
+  raiseHistory?: BaselineHistoryEntry[]
 }
 
-export function readBaseline(): Baseline | null {
+export function readBaseline(file: string = BASELINE_FILE): Baseline | null {
   try {
-    return JSON.parse(readFileSync(BASELINE_FILE, 'utf8')) as Baseline
+    return JSON.parse(readFileSync(file, 'utf8')) as Baseline
   } catch {
     return null
   }
 }
 
-export function writeBaseline(count: number): Baseline {
+/**
+ * 把实测计数写进基线。
+ *
+ * ★★ 2026-12-06（L378 轮审计 · D8）修正：
+ *   旧形态**整份覆盖**基线 JSON、只写 `{metric, count, updated}` ⇒
+ *   `lowerReason` / `lowerHistory` / `raiseHistory` **三个治理字段被静默丢掉** ⇒
+ *   ⇒ 「基线为什么是今天这个数」的历史**当场蒸发** ⇒
+ *   ⇒ 而本函数是 CLI 里**唯一**能下调棘轮的出口 ⇒
+ *   ⇒ 等于「唯一合法的降额出口会毁掉纪律自己的证据」。
+ *   ★ 同族缺陷已在 `localeValueQuality.ts:489#writeBaseline` 修过一次
+ *     （那里保留了 `baselineRaiseReason`）⇒ 本处按同一口径修。
+ *
+ * @param count 实测计数
+ * @param file  基线文件（只为可测；默认 `scripts/i18n-cjk-baseline.json`）
+ * @param reason 本次变更的理由（写进 history 登记条目）
+ */
+export function writeBaseline(
+  count: number,
+  file: string = BASELINE_FILE,
+  reason?: string,
+): Baseline {
+  const prev = readBaseline(file)
   const baseline: Baseline = {
     metric:
       'CJK runs after stripping parser-detected comments; src/**/*.{vue,ts,tsx,js,mjs}; excludes src/locales, src/i18n, *.test/spec',
     count,
     updated: localDateStamp(),
   }
-  writeFileSync(BASELINE_FILE, JSON.stringify(baseline, null, 2) + '\n', 'utf8')
+  if (prev) {
+    // ★ 先铺旧文件、再用实测值覆盖 ⇒ 量具自己管的指标被实测值覆盖，
+    //   而它**不认识**的治理字段原样留存。
+    if (prev.lowerReason) baseline.lowerReason = prev.lowerReason
+    if (prev.lowerHistory) baseline.lowerHistory = [...prev.lowerHistory]
+    if (prev.raiseHistory) baseline.raiseHistory = [...prev.raiseHistory]
+    // ★ 变更史：每一次下调/上调都留下「为什么」⇒ 后来人看得到基线被重铸过几次。
+    const entry: BaselineHistoryEntry = {
+      date: localDateStamp(),
+      from: prev.count,
+      to: count,
+      reason: reason ?? '(未给理由)',
+    }
+    if (count < prev.count) baseline.lowerHistory = [...(baseline.lowerHistory ?? []), entry]
+    else if (count > prev.count) baseline.raiseHistory = [...(baseline.raiseHistory ?? []), entry]
+  }
+  writeFileSync(file, JSON.stringify(baseline, null, 2) + '\n', 'utf8')
   return baseline
 }

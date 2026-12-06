@@ -77,8 +77,11 @@ describe('空状态新键的运行时解析（键 → 译文，不是键路径�
     // 2026-10-28 头部统计轮 +1（liveTopology.stats.emptyNoResultWindow，NoResult）。
     // 2026-11-20 会话分析轮 +8（sessionAnalytics.empty.*：总览/人员排行/人员详情/
     //   项目/任务/智能体/模型 + 1 条 Filtered 口径的 filteredUserRanking）。
+    // 2026-12-06：dashboard.board.emptyNoResultDiscovery/Probe 两条死键从登记簿移除
+    //   （848b6bb191 死键清理已从 8 语种删掉它们的 locale 词条、全仓视图零引用
+    //   ⇒ 留在登记簿只会让 8 语种解析门假红）⇒ 36 → 34。
     expect(REGISTERED_KEYS.length).toBeGreaterThan(0)
-    expect(REGISTERED_KEYS.length).toBe(36)
+    expect(REGISTERED_KEYS.length).toBe(34)
   })
 
   for (const locale of LOCALES) {

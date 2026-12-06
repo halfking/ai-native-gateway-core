@@ -114,32 +114,40 @@ describe('死键删除工具 · 父路径限定（不得连坐兄弟路径）', 
 })
 
 describe('死键删除工具 · 真实 locale 文件', () => {
-  // ★ 2026-12-06 订正前提：死键清理（5f4002bc5e/8997d0fc24）已把顶层 clear、
-  //   button.clear 等旧同名 leaf 清掉；真实文件里现在只剩一个 clear：
-  //   terms.clear（仍被 7 处引用，属活键）。
-  //   「同名 leaf 并存」的场景已由 FIXTURE 部分覆盖；真实文件部分改测
-  //   「删活键不动邻居」：删 terms.clear 时其余 90+ 条 terms 键必须原样保留。
-  it('en-US/common.ts 里 terms.clear 是唯一 clear leaf（用例前提，不是回归）', () => {
+  // ★ 2026-12-06（二订）：三级配额合并轮恢复了 button.clear 的消费方
+  //   （FilterBar/CollapsibleFilterSection 等 6 处引用）⇒ 真实文件里现在是
+  //   button.clear 与 terms.clear 两个活键并存 —— 恰好回到「同名 leaf 并存」
+  //   的原始场景。前提改随现实，父路径限定守卫的判据不变。
+  it('en-US/common.ts 里同名 clear leaf 并存（用例前提，不是回归）', () => {
     const content = readFileSync(join(LOCALES_EN, 'common.ts'), 'utf-8')
     const keys = keysOf(content)
+    expect(keys).toContain('button.clear')
     expect(keys).toContain('terms.clear')
-    expect(keys.filter((k) => k.endsWith('.clear') || k === 'clear')).toEqual(['terms.clear'])
   })
 
-  it('删真实文件里的 terms.clear ⇒ 只带走这一条，其余 terms 键仍在，且语法合法', () => {
+  it('删真实文件里的 button.clear ⇒ terms.clear 仍在，且语法合法', () => {
     const content = readFileSync(join(LOCALES_EN, 'common.ts'), 'utf-8')
-    const before = keysOf(content)
+    const r = deleteKeyPathFromContent(content, 'button.clear')
+    expect(r.changed).toBe(true)
+    expect(r.removedPaths).toEqual(['button.clear'])
+
+    const after = keysOf(r.content)
+    expect(after).toContain('terms.clear')
+    expect(after).not.toContain('button.clear')
+
+    const syn = syntaxCheck('common.ts', r.content)
+    expect(syn.checked).toBe(true)
+    expect(syn.ok).toBe(true)
+  })
+
+  it('删真实文件里的 terms.clear ⇒ button.clear 仍在', () => {
+    const content = readFileSync(join(LOCALES_EN, 'common.ts'), 'utf-8')
     const r = deleteKeyPathFromContent(content, 'terms.clear')
     expect(r.changed).toBe(true)
     expect(r.removedPaths).toEqual(['terms.clear'])
 
     const after = keysOf(r.content)
-    expect(after.length).toBe(before.length - 1)
-    expect(after).toContain('terms.model')
-    expect(after).toContain('terms.provider')
-
-    const syn = syntaxCheck('common.ts', r.content)
-    expect(syn.checked).toBe(true)
-    expect(syn.ok).toBe(true)
+    expect(after).toContain('button.clear')
+    expect(after).not.toContain('terms.clear')
   })
 })
