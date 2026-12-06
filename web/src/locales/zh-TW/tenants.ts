@@ -470,4 +470,11 @@ export default {
       refund: '退款作業',
     },
   },
+  status: {
+    active: '啟用中',
+    trial: '試用中',
+    suspended: '暫停',
+    expired: '過期',
+    disabled: '已停用',
+  },
 }

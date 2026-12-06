@@ -483,4 +483,11 @@ export default {
       refund: '退款',
     },
   },
+  status: {
+    active: '正常',
+    trial: '试用',
+    suspended: '暂停',
+    expired: '过期',
+    disabled: '已禁用',
+  },
 }

@@ -12,7 +12,7 @@ import {
   getAdminMaasWallet, getAdminMaasLedger, adjustAdminMaasCredits, grantAdminMaasCredits,
   getAdminMaasTenantOrders, confirmAdminMaasOrder,
   getAdminMaasConsumptionDetail,
-  TENANT_STATUS_LABELS, TENANT_STATUS_COLORS,
+  TENANT_STATUS_COLORS,
 } from '../api'
 import { getThreeTierQuotaSummary, getRemainingQuota, isOverLimitAnyTier } from '../api/windowQuota'
 import type { ThreeTierQuotaSummary, OrgQuotaInfo, UserQuotaInfo } from '../api/windowQuota'
@@ -32,10 +32,12 @@ import { chartColors, createComboChartConfig, useChart } from '../composables/us
 import { useRaceGuard } from '../composables/useRaceGuard'
 import { isPlatformOpsView } from '../store'
 import { useEnumLabel } from '../composables/useEnumLabel'
+import { useTenantStatusLabel } from '../composables/useTenantStatusLabel'
 import { Clock, Cpu, CreditCard, Document, Message, Money, TrendCharts, Wallet } from '@element-plus/icons-vue'
 
 const { t } = useI18n()
 const enumLabel = useEnumLabel()
+const { tenantStatusLabel } = useTenantStatusLabel()
 
 const route = useRoute()
 const router = useRouter()
@@ -629,7 +631,7 @@ function statusColor(s: string) {
 }
 
 function statusLabel(s: string) {
-  return TENANT_STATUS_LABELS[s] || s
+  return tenantStatusLabel(s)
 }
 
 function fmtTime(s: string) {

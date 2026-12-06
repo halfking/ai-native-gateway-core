@@ -470,4 +470,11 @@ export default {
       refund: 'استرداد',
     },
   },
+  status: {
+    active: 'نشط',
+    trial: 'تجريبي',
+    suspended: 'معلَّق',
+    expired: 'منتهي الصلاحية',
+    disabled: 'معطّل',
+  },
 }

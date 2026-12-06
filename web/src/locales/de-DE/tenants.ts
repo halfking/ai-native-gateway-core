@@ -470,4 +470,11 @@ export default {
       refund: 'Erstattung',
     },
   },
+  status: {
+    active: 'Aktiv',
+    trial: 'Testversion',
+    suspended: 'Ausgesetzt',
+    expired: 'Abgelaufen',
+    disabled: 'Deaktiviert',
+  },
 }

@@ -480,4 +480,11 @@ export default {
       refund: 'Refund',
     },
   },
+  status: {
+    active: 'Normal',
+    trial: 'Trial',
+    suspended: 'Suspended',
+    expired: 'Expired',
+    disabled: 'Disabled',
+  },
 }

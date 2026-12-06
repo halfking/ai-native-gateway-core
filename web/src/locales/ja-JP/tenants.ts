@@ -470,4 +470,11 @@ export default {
       refund: '返金',
     },
   },
+  status: {
+    active: '有効',
+    trial: '試用期間',
+    suspended: '一時停止',
+    expired: '有効期限切れ',
+    disabled: '無効化',
+  },
 }
