@@ -219,6 +219,8 @@ export default {
       adjustReasonPlaceholder: '调整原因（可选）',
       adjustSubmitting: '提交中…',
       adjustButton: '提交调整',
+      invalidAdjustAmount: '请输入有效的积分数量',
+      invalidGrantAmount: '请输入有效的信用积分数量',
     },
     orders: {
       orderIdCol: '订单号',
@@ -480,5 +482,12 @@ export default {
       adjust: '调整',
       refund: '退款',
     },
+  },
+  status: {
+    active: '正常',
+    trial: '试用',
+    suspended: '暂停',
+    expired: '过期',
+    disabled: '已禁用',
   },
 }

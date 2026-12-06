@@ -216,6 +216,8 @@ export default {
       adjustReasonPlaceholder: '調整原因（選填）',
       adjustSubmitting: '送出中…',
       adjustButton: '送出調整',
+      invalidAdjustAmount: '請輸入有效的積分數量',
+      invalidGrantAmount: '請輸入有效的信用積分數量',
     },
     orders: {
       orderIdCol: '訂單號',
@@ -467,5 +469,12 @@ export default {
       adjust: '調整',
       refund: '退款作業',
     },
+  },
+  status: {
+    active: '啟用中',
+    trial: '試用中',
+    suspended: '暫停',
+    expired: '過期',
+    disabled: '已停用',
   },
 }

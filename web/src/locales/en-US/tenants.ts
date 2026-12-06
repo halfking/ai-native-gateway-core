@@ -220,6 +220,8 @@ export default {
       adjustReasonPlaceholder: 'Reason (optional)',
       adjustSubmitting: 'Submitting…',
       adjustButton: 'Submit adjustment',
+      invalidAdjustAmount: 'Enter a valid number of credits',
+      invalidGrantAmount: 'Enter a valid number of granted credits',
     },
     orders: {
       orderIdCol: 'Order ID',
@@ -477,5 +479,12 @@ export default {
       adjust: 'Adjustment',
       refund: 'Refund',
     },
+  },
+  status: {
+    active: 'Normal',
+    trial: 'Trial',
+    suspended: 'Suspended',
+    expired: 'Expired',
+    disabled: 'Disabled',
   },
 }

@@ -163,10 +163,10 @@ export default {
   },
 
   iaPreview: {
-    tryNext: 'Try new console',
-    backCurrent: 'Back to classic',
-    badge: 'New IA preview',
-    hintNext: 'Previewing task-based nav; routes unchanged. Switch back anytime.',
-    hintCurrent: 'Preview the target information architecture (default stays classic).',
+    tryNext: 'Probar la nueva consola',
+    backCurrent: 'Volver a la consola clásica',
+    badge: 'Nueva vista previa de IA',
+    hintNext: 'Vista previa de la navegación por tareas; las rutas no cambian. Puedes volver en cualquier momento.',
+    hintCurrent: 'Vista previa de la arquitectura de información objetivo (el valor predeterminado sigue siendo clásico).',
   },
 }

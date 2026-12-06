@@ -216,6 +216,8 @@ export default {
       adjustReasonPlaceholder: 'السبب (اختياري)',
       adjustSubmitting: 'جارٍ الإرسال…',
       adjustButton: 'إرسال التعديل',
+      invalidAdjustAmount: 'أدخل عدد أرصدة صالحًا',
+      invalidGrantAmount: 'أدخل عدد الأرصدة الممنوحة صالحًا',
     },
     orders: {
       orderIdCol: 'رقم الطلب',
@@ -467,5 +469,12 @@ export default {
       adjust: 'تعديل',
       refund: 'استرداد',
     },
+  },
+  status: {
+    active: 'نشط',
+    trial: 'تجريبي',
+    suspended: 'معلَّق',
+    expired: 'منتهي الصلاحية',
+    disabled: 'معطّل',
   },
 }

@@ -216,6 +216,8 @@ export default {
       adjustReasonPlaceholder: 'Motivo (opcional)',
       adjustSubmitting: 'Enviando…',
       adjustButton: 'Enviar ajuste',
+      invalidAdjustAmount: 'Introduce una cantidad válida de créditos',
+      invalidGrantAmount: 'Introduce una cantidad válida de créditos concedidos',
     },
     orders: {
       orderIdCol: 'ID de pedido',
@@ -467,5 +469,12 @@ export default {
       adjust: 'Ajuste',
       refund: 'Reembolso',
     },
+  },
+  status: {
+    active: 'Activo',
+    trial: 'Prueba',
+    suspended: 'Suspendido',
+    expired: 'Caducado',
+    disabled: 'Desactivado',
   },
 }

@@ -216,6 +216,8 @@ export default {
       adjustReasonPlaceholder: '調整理由（任意）',
       adjustSubmitting: '送信中…',
       adjustButton: '調整を送信',
+      invalidAdjustAmount: '有効なクレジット数を入力してください',
+      invalidGrantAmount: '有効な付与クレジット数を入力してください',
     },
     orders: {
       orderIdCol: '注文番号',
@@ -467,5 +469,12 @@ export default {
       adjust: '調整',
       refund: '返金',
     },
+  },
+  status: {
+    active: '有効',
+    trial: '試用期間',
+    suspended: '一時停止',
+    expired: '有効期限切れ',
+    disabled: '無効化',
   },
 }
