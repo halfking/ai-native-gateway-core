@@ -221,6 +221,22 @@ export default {
       adjustSubmitting: 'Submitting…',
       adjustButton: 'Submit adjustment',
     },
+    orders: {
+      orderIdCol: 'Order ID',
+      amountCol: 'Amount',
+      typeSubscribe: 'Subscription',
+      typeTopup: 'Top-up',
+      confirmingPayment: 'Confirming…',
+      confirmPayment: 'Confirm Payment',
+      emptyNoResult: 'No orders',
+    },
+    ledger: {
+      poolCol: 'Credit pool',
+      changeCol: 'Change',
+      balanceCol: 'Balance',
+      referenceCol: 'Reference',
+      emptyNoResult: 'No ledger records',
+    },
   },
   dashboard: {
     title: 'Dashboard',

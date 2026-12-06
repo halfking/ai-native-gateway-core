@@ -1086,9 +1086,9 @@ watch(() => route.params.tenantId, () => {
         <table class="table" style="width:100%">
           <thead>
             <tr>
-              <th>订单号</th>
+              <th>{{ $t('tenants.detail.orders.orderIdCol') }}</th>
               <th>{{ $t('common.terms.type') }}</th>
-              <th>金额</th>
+              <th>{{ $t('tenants.detail.orders.amountCol') }}</th>
               <th>{{ $t('common.unit.credits') }}</th>
               <th>{{ $t('common.terms.status') }}</th>
               <th>{{ $t('common.time') }}</th>
@@ -1098,7 +1098,7 @@ watch(() => route.params.tenantId, () => {
           <tbody>
             <tr v-for="o in maasOrders" :key="o.id">
               <td class="mono">{{ o.order_no }}</td>
-              <td>{{ o.order_type === 'subscribe' ? '订阅' : '加油包' }}</td>
+              <td>{{ o.order_type === 'subscribe' ? $t('tenants.detail.orders.typeSubscribe') : $t('tenants.detail.orders.typeTopup') }}</td>
               <td>¥{{ fmtPrice(o.amount_cents) }}</td>
               <td>{{ fmtNum(o.credits) }}</td>
               <td>{{ orderStatusLabel(o.status) }}</td>
@@ -1110,13 +1110,13 @@ watch(() => route.params.tenantId, () => {
                   :disabled="confirmSaving === o.id"
                   @click="confirmOrder(o.id)"
                 >
-                  {{ confirmSaving === o.id ? '确认中…' : '确认到账' }}
+                  {{ confirmSaving === o.id ? $t('tenants.detail.orders.confirmingPayment') : $t('tenants.detail.orders.confirmPayment') }}
                 </button>
                 <span v-else>—</span>
               </td>
             </tr>
             <tr v-if="maasOrders.length === 0">
-              <td colspan="7" style="text-align:center; padding:40px; color: var(--muted)">暂无订单</td>
+              <td colspan="7" style="text-align:center; padding:40px; color: var(--muted)">{{ $t('tenants.detail.orders.emptyNoResult') }}</td>
             </tr>
           </tbody>
         </table>
@@ -1129,10 +1129,10 @@ watch(() => route.params.tenantId, () => {
      <tr>
 <th>{{ $t('common.time') }}</th>
        <th>{{ $t('common.terms.type') }}</th>
-       <th>池</th>
-       <th style="text-align:right">变动</th>
-<th style="text-align:right">余额</th>
-       <th>关联</th>
+       <th>{{ $t('tenants.detail.ledger.poolCol') }}</th>
+       <th style="text-align:right">{{ $t('tenants.detail.ledger.changeCol') }}</th>
+<th style="text-align:right">{{ $t('tenants.detail.ledger.balanceCol') }}</th>
+       <th>{{ $t('tenants.detail.ledger.referenceCol') }}</th>
        <th>{{ $t('common.terms.remark') }}</th>
      </tr>
           </thead>
@@ -1147,7 +1147,7 @@ watch(() => route.params.tenantId, () => {
        <td>{{ e.note || '—' }}</td>
      </tr>
             <tr v-if="maasLedger.length === 0">
-       <td colspan="7" style="text-align:center; padding:40px; color: var(--muted)">暂无账本记录</td>
+       <td colspan="7" style="text-align:center; padding:40px; color: var(--muted)">{{ $t('tenants.detail.ledger.emptyNoResult') }}</td>
      </tr>
    </tbody>
         </table>

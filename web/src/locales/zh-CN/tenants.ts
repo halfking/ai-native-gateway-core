@@ -220,6 +220,22 @@ export default {
       adjustSubmitting: '提交中…',
       adjustButton: '提交调整',
     },
+    orders: {
+      orderIdCol: '订单号',
+      amountCol: '金额',
+      typeSubscribe: '订阅',
+      typeTopup: '加油包',
+      confirmingPayment: '确认中…',
+      confirmPayment: '确认到账',
+      emptyNoResult: '暂无订单',
+    },
+    ledger: {
+      poolCol: '积分池',
+      changeCol: '变动',
+      balanceCol: '余额',
+      referenceCol: '关联',
+      emptyNoResult: '暂无账本记录',
+    },
   },
   dashboard: {
     title: '仪表盘',

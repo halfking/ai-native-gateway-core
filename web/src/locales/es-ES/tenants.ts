@@ -217,6 +217,22 @@ export default {
       adjustSubmitting: 'Enviando…',
       adjustButton: 'Enviar ajuste',
     },
+    orders: {
+      orderIdCol: 'ID de pedido',
+      amountCol: 'Importe',
+      typeSubscribe: 'Suscripción',
+      typeTopup: 'Recarga',
+      confirmingPayment: 'Confirmando…',
+      confirmPayment: 'Confirmar pago',
+      emptyNoResult: 'Sin pedidos',
+    },
+    ledger: {
+      poolCol: 'Bolsa de créditos',
+      changeCol: 'Cambio',
+      balanceCol: 'Saldo',
+      referenceCol: 'Referencia',
+      emptyNoResult: 'Sin registros de libro mayor',
+    },
   },
   dashboard: {
     title: "Panel",

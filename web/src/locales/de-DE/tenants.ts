@@ -217,6 +217,22 @@ export default {
       adjustSubmitting: 'Wird übermittelt…',
       adjustButton: 'Anpassung übermitteln',
     },
+    orders: {
+      orderIdCol: 'Bestellnummer',
+      amountCol: 'Betrag',
+      typeSubscribe: 'Abonnement',
+      typeTopup: 'Aufladung',
+      confirmingPayment: 'Wird bestätigt…',
+      confirmPayment: 'Zahlung bestätigen',
+      emptyNoResult: 'Keine Bestellungen',
+    },
+    ledger: {
+      poolCol: 'Credit-Pool',
+      changeCol: 'Änderung',
+      balanceCol: 'Saldo',
+      referenceCol: 'Referenz',
+      emptyNoResult: 'Keine Ledger-Einträge',
+    },
   },
   dashboard: {
     title: "Dashboard",

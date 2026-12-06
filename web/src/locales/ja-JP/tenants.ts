@@ -217,6 +217,22 @@ export default {
       adjustSubmitting: '送信中…',
       adjustButton: '調整を送信',
     },
+    orders: {
+      orderIdCol: '注文番号',
+      amountCol: '金額',
+      typeSubscribe: 'サブスクリプション',
+      typeTopup: 'チャージパック',
+      confirmingPayment: '確認中…',
+      confirmPayment: '入金確認',
+      emptyNoResult: '注文なし',
+    },
+    ledger: {
+      poolCol: 'クレジットプール',
+      changeCol: '変動',
+      balanceCol: '残高',
+      referenceCol: '参照',
+      emptyNoResult: '台帳記録なし',
+    },
   },
   dashboard: {
     title: "ダッシュボード",
