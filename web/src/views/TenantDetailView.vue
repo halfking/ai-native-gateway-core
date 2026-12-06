@@ -17,6 +17,8 @@ import {
 } from '../api'
 import { getThreeTierQuotaSummary, getRemainingQuota, isOverLimitAnyTier } from '../api/windowQuota'
 import type { ThreeTierQuotaSummary, OrgQuotaInfo, UserQuotaInfo } from '../api/windowQuota'
+import { getUsageStats, type UsageStats } from '../api/usageStats'
+import UsageStatsCard from '../components/UsageStatsCard.vue'
 import type { Tenant, TenantUser, TenantKey, TenantStats, TenantDailyStat, MaasWallet, MaasLedgerEntry, MaasBillingOrder, MaasConsumptionDetail } from '../api'
 import TenantEditDialog from './TenantEditDialog.vue'
 import FeeCostCell from '../components/FeeCostCell.vue'
@@ -42,6 +44,8 @@ const tenant = ref<Tenant | null>(null)
 const users = ref<TenantUser[]>([])
 const keys = ref<TenantKey[]>([])
 const stats = ref<TenantStats | null>(null)
+const usageStats = ref<UsageStats>()
+const usageStatsLoading = ref(false)
 const loading = ref(false)
 const error = ref('')
 const activeTab = ref<'overview' | 'users' | 'keys' | 'stats' | 'billing' | 'wallet' | 'ledger' | 'orders' | 'model-policies' | 'org-quotas'>('overview')
@@ -264,6 +268,18 @@ async function loadStats() {
   } catch (e: unknown) {
     if (statsRace.stale(gen)) return
     error.value = surfaceError(e, { key: 'tenants.detail.loadStatsFailed' })
+  }
+}
+
+// 2026-12-06 加载用量统计汇总
+async function loadUsageStatsData() {
+  usageStatsLoading.value = true
+  try {
+    usageStats.value = await getUsageStats({ scope: 'tenant', tenantId: tenantCode.value })
+  } catch (e: unknown) {
+    console.warn('Failed to load usage stats:', e)
+  } finally {
+    usageStatsLoading.value = false
   }
 }
 
@@ -640,8 +656,14 @@ function maasLink(path: string) {
   return { path, query: { tenant: tenantCode.value } }
 }
 
-onMounted(loadTenant)
-watch(() => route.params.tenantId, loadTenant)
+onMounted(() => {
+  loadTenant()
+  loadUsageStatsData()
+})
+watch(() => route.params.tenantId, () => {
+  loadTenant()
+  loadUsageStatsData()
+})
 </script>
 
 <template>
@@ -1133,8 +1155,9 @@ watch(() => route.params.tenantId, loadTenant)
 
       <!-- Organizations & Users Quota Tab -->
       <div v-if="activeTab === 'org-quotas'" class="tab-content">
-        <div v-if="quotaLoading" class="loading" style="padding: 40px; text-align: center;">{{ $t('tenants.detail.orgQuota.loading') }}</div>
- <div v-else-if="quotaSummary">
+        <UsageStatsCard :stats="usageStats" :loading="usageStatsLoading" />
+ <div v-if="quotaLoading" class="loading" style="padding: 40px; text-align: center;">{{ $t('tenants.detail.orgQuota.loading') }}</div>
+        <div v-else-if="quotaSummary">
    <!-- Tenant-level quota summary -->
    <div class="stat-cards">
      <div class="stat-card">
