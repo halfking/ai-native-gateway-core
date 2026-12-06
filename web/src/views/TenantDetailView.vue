@@ -1133,40 +1133,40 @@ watch(() => route.params.tenantId, loadTenant)
 
       <!-- Organizations & Users Quota Tab -->
       <div v-if="activeTab === 'org-quotas'" class="tab-content">
-        <div v-if="quotaLoading" class="loading" style="padding: 40px; text-align: center;">加载配额数据中...</div>
+        <div v-if="quotaLoading" class="loading" style="padding: 40px; text-align: center;">{{ $t('tenants.detail.orgQuota.loading') }}</div>
  <div v-else-if="quotaSummary">
    <!-- Tenant-level quota summary -->
    <div class="stat-cards">
      <div class="stat-card">
-       <div class="stat-label">租户余额</div>
+       <div class="stat-label">{{ $t('tenants.detail.orgQuota.tenantBalance') }}</div>
 <div class="stat-value">{{ fmtNum(quotaSummary.tenant_balance) }}</div>
-       <div v-if="quotaSummary.tenant_limit" style="font-size: 0.85rem; color: var(--muted); margin-top: 4px;">限额: {{ fmtNum(quotaSummary.tenant_limit) }}</div>
+       <div v-if="quotaSummary.tenant_limit" style="font-size: 0.85rem; color: var(--muted); margin-top: 4px;">{{ $t('tenants.detail.orgQuota.tenantLimit', { amount: fmtNum(quotaSummary.tenant_limit) }) }}</div>
      </div>
      <div class="stat-card">
-       <div class="stat-label">组织数</div>
+       <div class="stat-label">{{ $t('tenants.detail.orgQuota.orgCount') }}</div>
        <div class="stat-value">{{ quotaSummary.organizations.length }}</div>
      </div>
      <div class="stat-card">
-<div class="stat-label">用户总数</div>
+<div class="stat-label">{{ $t('tenants.detail.orgQuota.userCount') }}</div>
        <div class="stat-value">{{ quotaSummary.users.length }}</div>
      </div>
      <div class="stat-card">
-       <div class="stat-label">更新时间</div>
+       <div class="stat-label">{{ $t('tenants.detail.orgQuota.updatedAt') }}</div>
        <div class="stat-value" style="font-size: 0.9rem; font-family: monospace;">{{ fmtTime(quotaSummary.timestamp) }}</div>
      </div>
           </div>
 
    <!-- Organizations table -->
    <div style="margin-top: 32px;">
-            <h3 style="margin-bottom: 16px;">📊 组织配额分布</h3>
+            <h3 style="margin-bottom: 16px;">{{ $t('tenants.detail.orgQuota.orgDistributionTitle') }}</h3>
      <table class="table" style="width:100%">
        <thead>
          <tr>
-    <th>组织名称</th>
-    <th style="text-align:right">余额 (积分)</th>
-    <th style="text-align:right">限额 (积分)</th>
-    <th style="text-align:right">使用率</th>
-    <th>状态</th>
+    <th>{{ $t('tenants.detail.orgQuota.colOrgName') }}</th>
+    <th style="text-align:right">{{ $t('tenants.detail.orgQuota.colBalance') }}</th>
+    <th style="text-align:right">{{ $t('tenants.detail.orgQuota.colLimit') }}</th>
+    <th style="text-align:right">{{ $t('tenants.detail.orgQuota.colUtilization') }}</th>
+    <th>{{ $t('tenants.detail.orgQuota.colStatus') }}</th>
          </tr>
        </thead>
 <tbody>
@@ -1180,28 +1180,28 @@ watch(() => route.params.tenantId, loadTenant)
       </router-link>
            </td>
     <td class="mono" style="text-align:right">{{ fmtNum(org.balance_credits) }}</td>
-    <td class="mono" style="text-align:right">{{ org.limit_credits !== undefined ? fmtNum(org.limit_credits) : '无限' }}</td>
+    <td class="mono" style="text-align:right">{{ org.limit_credits !== undefined ? fmtNum(org.limit_credits) : $t('tenants.detail.orgQuota.unlimited') }}</td>
            <td class="mono" style="text-align:right">{{ org.utilization !== undefined ? (org.utilization * 100).toFixed(1) : '—' }}%</td>
     <td>
       <span 
  v-if="org.balance_credits < 0"
  style="color: var(--danger); font-weight: 500;">
-        ⚠️ 超限
+        {{ $t('tenants.detail.orgQuota.statusOverLimit') }}
       </span>
       <span 
  v-else-if="org.balance_credits < (org.limit_credits ?? 1000000) * 0.2"
         style="color: var(--warning); font-weight: 500;">
-        ⚡ 接近限额
+        {{ $t('tenants.detail.orgQuota.statusNearLimit') }}
       </span>
       <span 
         v-else
  style="color: var(--success); font-weight: 500;">
-        ✓ 正常
+        {{ $t('tenants.detail.orgQuota.statusNormal') }}
       </span>
     </td>
          </tr>
   <tr v-if="quotaSummary.organizations.length === 0">
-    <td colspan="5" style="text-align:center; padding:40px; color: var(--muted);">暂无组织数据</td>
+    <td colspan="5" style="text-align:center; padding:40px; color: var(--muted);">{{ $t('tenants.detail.orgQuota.emptyOrgs') }}</td>
   </tr>
        </tbody>
      </table>
@@ -1209,52 +1209,52 @@ watch(() => route.params.tenantId, loadTenant)
 
    <!-- Users table (sample) -->
    <div style="margin-top: 32px;">
-     <h3 style="margin-bottom: 16px;">👥 用户配额分布（前 20）</h3>
+     <h3 style="margin-bottom: 16px;">{{ $t('tenants.detail.orgQuota.userDistributionTitle') }}</h3>
      <table class="table" style="width:100%">
 <thead>
          <tr>
-    <th>用户名</th>
-    <th style="text-align:right">余额 (积分)</th>
-    <th style="text-align:right">限额 (积分)</th>
-    <th style="text-align:right">使用率</th>
-    <th>状态</th>
+    <th>{{ $t('tenants.detail.orgQuota.colUsername') }}</th>
+    <th style="text-align:right">{{ $t('tenants.detail.orgQuota.colBalance') }}</th>
+    <th style="text-align:right">{{ $t('tenants.detail.orgQuota.colLimit') }}</th>
+    <th style="text-align:right">{{ $t('tenants.detail.orgQuota.colUtilization') }}</th>
+    <th>{{ $t('tenants.detail.orgQuota.colStatus') }}</th>
   </tr>
        </thead>
        <tbody>
   <tr v-for="(user, idx) in quotaSummary.users.slice(0, 20)" :key="user.user_id">
            <td class="mono">{{ user.username }}</td>
            <td class="mono" style="text-align:right">{{ fmtNum(user.balance_credits) }}</td>
-           <td class="mono" style="text-align:right">{{ user.limit_credits !== undefined ? fmtNum(user.limit_credits) : '无限' }}</td>
+           <td class="mono" style="text-align:right">{{ user.limit_credits !== undefined ? fmtNum(user.limit_credits) : $t('tenants.detail.orgQuota.unlimited') }}</td>
     <td class="mono" style="text-align:right">{{ user.utilization !== undefined ? (user.utilization * 100).toFixed(1) : '—' }}%</td>
     <td>
       <span 
         v-if="user.balance_credits < 0"
         style="color: var(--danger); font-weight: 500;">
- ⚠️ 超限
+        {{ $t('tenants.detail.orgQuota.statusOverLimit') }}
       </span>
       <span 
         v-else-if="user.balance_credits < (user.limit_credits ?? 1000000) * 0.2"
         style="color: var(--warning); font-weight: 500;">
- ⚡ 接近限额
+        {{ $t('tenants.detail.orgQuota.statusNearLimit') }}
       </span>
       <span 
         v-else
         style="color: var(--success); font-weight: 500;">
-        ✓ 正常
+        {{ $t('tenants.detail.orgQuota.statusNormal') }}
       </span>
     </td>
   </tr>
          <tr v-if="quotaSummary.users.length === 0">
-           <td colspan="5" style="text-align:center; padding:40px; color: var(--muted);">暂无用户数据</td>
+           <td colspan="5" style="text-align:center; padding:40px; color: var(--muted);">{{ $t('tenants.detail.orgQuota.emptyUsers') }}</td>
          </tr>
        </tbody>
             </table>
      <div v-if="quotaSummary.users.length > 20" style="margin-top: 12px; color: var(--muted); font-size: 0.9rem;">
-       共 {{ quotaSummary.users.length }} 个用户，仅显示前 20 条
+       {{ $t('tenants.detail.orgQuota.userCountTruncated', { count: quotaSummary.users.length }) }}
      </div>
           </div>
  </div>
-        <div v-else style="text-align: center; padding: 40px; color: var(--muted);">暂无配额数据</div>
+        <div v-else style="text-align: center; padding: 40px; color: var(--muted);">{{ $t('tenants.detail.orgQuota.emptyQuota') }}</div>
       </div>
     </div>
 
