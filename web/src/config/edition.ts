@@ -127,6 +127,7 @@ export const LOCAL_OPS_MENU: OpsMenuGroup[] = [
     items: [
       { path: '/maintain/ops/overview', labelKey: 'nav.item.opsOverview', icon: '🧭', super: true, hide_for_tenant: true, external: true },
       { path: '/maintain/ops/center', labelKey: 'nav.item.opsCenter', icon: '🖥️', super: true, hide_for_tenant: true, external: true },
+      { path: '/maintain/ops/releases', labelKey: 'nav.item.opsReleases', icon: '🚀', super: true, hide_for_tenant: true, external: true },
       { path: '/maintain/ops/downloads', labelKey: 'nav.item.opsDownloads', icon: '📦', super: true, hide_for_tenant: true, external: true },
       { path: '/maintain/ops/licenses', labelKey: 'nav.item.opsLicenses', icon: '🔑', super: true, hide_for_tenant: true, external: true },
       { path: '/maintain/ops/faults', labelKey: 'nav.item.opsFaults', icon: '⚠️', super: true, hide_for_tenant: true, external: true },

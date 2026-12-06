@@ -39,3 +39,10 @@
 - 供应商对账 `/admin/reconciliation` 挂在 next IA 的 **用量与账单**（`usage-billing`），不再放经营中心。
 - 浏览器偏好键：`localStorage.llmgw_ia_preview` = `next` | `current`；`?ia=` 优先并回写；无存储时默认 **current**（旧顶栏）。
 - 壳层：`?ia=next` / 存储为 next 时左侧分组导航；顶栏只保留状态/版本/主题语言/工作模式/新旧开关。
+
+## Maintain 运维中心融合（2026-12-07）
+
+- 真源菜单：`ai-native-maintain` `GET /maintain-api/menu/ops`（组 id=`opsplatform`）。
+- 中心门控：`showOpsPlatform()` / `isCoreNode()` = same-origin `/maintain-api/healthz` 可达（或 `VITE_SHOW_OPS_PLATFORM`）。边缘节点不展示。
+- Gateway 通过 `mergeRemoteOps` 替换本地 `opsplatform`；保留本地 `/ops/vibecoding`；隐藏 `/maintain/ops/donations`（既有 navHidden）。
+- 新 IA：左侧「运维中心」分组；旧 IA：顶栏同组。需部署含 maintain 的中心机（如 211）才可见完整远端超集。

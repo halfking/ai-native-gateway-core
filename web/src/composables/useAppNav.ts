@@ -39,6 +39,8 @@ import {
   onMaintainAvailabilityChange,
   resolveOpsMenu,
   type OpsMenuGroup,
+  showOpsPlatform,
+  probeMaintainAvailable,
 } from '../config/edition'
 import { isHiddenNavPath } from '../config/navHidden'
 import { isSuperAdmin as checkSuperAdmin, isPlatformOpsView as checkPlatformOps, isProviderConsoleView as checkProviderConsole } from '../store'
@@ -73,9 +75,16 @@ async function checkActivationStatus() {
 
 async function refreshOpsMenu() {
   try {
+    // 先探 maintain：边缘节点不可达 ⇒ 清空覆盖，让本地 opsPlatform 标记隐藏整组。
+    // 成功的 /menu/ops 拉取本身也会把 maintainState 标为 available（见 edition.ts）。
+    await probeMaintainAvailable()
+    if (!showOpsPlatform()) {
+      opsMenuOverrides.value = null
+      return
+    }
     opsMenuOverrides.value = await resolveOpsMenu()
   } catch {
-    opsMenuOverrides.value = LOCAL_OPS_MENU
+    opsMenuOverrides.value = showOpsPlatform() ? LOCAL_OPS_MENU : null
   }
 }
 
@@ -110,6 +119,10 @@ export function _resetUseAppNavForTests() {
 
 export function mergeRemoteOps(localGroups: NavGroup[], remote: OpsMenuGroup[] | null): NavGroup[] {
   if (!remote || !remote.length) return localGroups
+  // ★ 中心服务器门控：运维中心仅当 ai-native-maintain 可达（isCoreNode /
+  //   showOpsPlatform；与 edition.ts / ModuleEntitlementsPanel 同口径）。
+  //   边缘节点 healthz 失败时不得用 LOCAL_OPS 兜底把菜单「假注入」出来。
+  if (!showOpsPlatform()) return localGroups
   // ★ 2026-11-27 非管理员菜单重构轮（owner 指令「非管理员不需要运维中心」）：
   //   远端运维菜单是 refreshOpsMenu **后台无凭据拉取**的整组管理面数据——
   //   它对所有角色拉取，合并与否是纯前端决策 ⇒ 非管理视角必须**整组不合并**
@@ -117,6 +130,7 @@ export function mergeRemoteOps(localGroups: NavGroup[], remote: OpsMenuGroup[] |
   //   远端条目没有本地 NavItem 可挂标记，只能在合并入口处按视角拦截）。
   //   ❌ 不能只靠 isHiddenNavPath 逐条筛：那只藏单条路径，藏不住整组。
   if (!checkPlatformOps()) return localGroups
+  const localOps = localGroups.find((g) => g.id === 'opsplatform')
   const merged: NavGroup[] = []
   for (const g of localGroups) {
     if (g.id === 'opsplatform') continue
@@ -132,18 +146,31 @@ export function mergeRemoteOps(localGroups: NavGroup[], remote: OpsMenuGroup[] |
       .map((it) => ({
         path: it.path,
         label: it.label,
-        labelKey: it.labelKey,
+        labelKey: it.labelKey || (it as { label_key?: string }).label_key,
         icon: it.icon || '•',
         super: it.super,
         hideForTenant: it.hide_for_tenant,
         external: it.external,
         exact: false,
+        // 与本地运维条目对齐：中心可达 + 管理视角双重门控（防御纵深）
+        opsPlatform: true,
+        management: true,
       }))
+    // maintain 的 menu/ops 故意不含 VibeCoding；本地 opsplatform 保留的
+    // gateway-only 项（如 /ops/vibecoding）在替换组后追加，避免融合后丢入口。
+    const remotePaths = new Set(items.map((it) => it.path))
+    if (localOps) {
+      for (const keep of localOps.items) {
+        if (remotePaths.has(keep.path) || isHiddenNavPath(keep.path)) continue
+        items.push(keep)
+        remotePaths.add(keep.path)
+      }
+    }
     if (items.length === 0) continue
     merged.push({
       id: g.id,
       label: g.label,
-      labelKey: g.labelKey,
+      labelKey: g.labelKey || 'nav.group.opsplatform',
       items,
     })
   }

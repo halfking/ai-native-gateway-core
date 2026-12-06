@@ -133,6 +133,7 @@ export default {
     opsVibeCoding: 'VibeCoding',
     opsOverview: '运维总览',
     opsDownloads: '发布与下载',
+    opsReleases: '发版中心',
     opsProductEntry: '产品入口',
     supportDonate: '赞助与捐赠',
   },
