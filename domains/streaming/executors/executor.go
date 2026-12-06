@@ -2259,7 +2259,66 @@ func ensureFpReleaseWorker() {
 
 func init() { ensureFpReleaseWorker() }
 
+// tenantFromRequestContext 把**请求上下文里**的租户接进 ExecParams（★ L378 轮 ★）。
+//
+// ★★ 它修的是什么（★ owner 已显式授权 ★）★★
+//
+// ★ L370 轮登记的根因表述**有误**（★ L378 轮已订正 ★）：★ 「ExecParams.TenantID
+// ★ 从未被赋值」**不成立** —— ★ 三个数据面**都**赋了值（★ chat 面在
+// ★ domains/streaming/handler.go、★ responses／messages 面用 `tenant(keyInfo)` ★）。
+// ★ ★ 而**真正的断点是「赋的是哪个值」**：★★
+//
+// ★	① keyInfo != nil ⇒ 赋 keyInfo.TenantID（★ 生产常态 ★）⇒ 租户在 ★
+// ★	② keyInfo == nil ⇒ **chat 面赋空串**、★ 而 responses／messages 面赋 "default"
+// ★	  （★ domains/streaming/handler.go 的闭包返回 "" ★、★ 而 `tenant(ki)` 返回
+// ★	  "default" ★）⇒ ⇒ **同一个仓里两种 nil 约定** ★
+//
+// ★ ★ 而【空串的代价、★ L370 轮那三个后果 ★】★★
+// ★   ★ 路由侧：★ 候选 SQL 的租户闸把空串归一成 'default' ⇒ **路由那一半其实没坏** ★
+// ★   ★ 观测侧①：★ 派发旅程快照的 CallerTenantID ＝ 空串 ⇒ **被守卫整条丢弃** ★
+// ★   ★ 观测侧②：★ provider_call_attempts 的 tenant_id 为空 ⇒ ★ **连带 request_id
+// ★     与 traffic_class 一起丢**（★ providerAttemptClassification 只在租户非空时
+// ★     才取 requestID ★）
+//
+// ★ ⇒ ⇒ ★ 所以本函数在**执行器这一个收口处**做兜底：★ 租户为空时、★ 从请求上下文
+// ★ 取（★ session.GetTenantIDFromContext ★）★ ⇒ ★ **一处堵住所有面** ★
+//
+// ★ ★ 而【为什么安全（★ 逐条推演 ★）★★
+// ★   ★ ① keyInfo != nil 的请求（★ 生产常态 ★）⇒ params.TenantID 本来就非空
+// ★     ⇒ **本函数直接返回、★ 零行为变化** ★
+// ★   ★ ② keyInfo == nil ⇒ 认证层没盖过租户（★ handler.go 只在 keyInfo != nil 时
+// ★     才 SetTenantID ★）⇒ session.GetTenantIDFromContext 返回它自己的兜底值
+// ★     "default"（★ session 包的既有约定 ★）⇒ **与 responses／messages 面对齐** ★
+// ★   ★ ③ 路由那一半：★ "" 与 "default" 经 normalizeCandidateTenant 后**同值** ★
+// ★     ⇒ **路由结果不变** ★
+// ★   ★ ④ 观测那一半：★ 租户从空串变成 "default" ⇒ ★ 快照不再被丢、★ 尝试记录
+// ★     重新带上 tenant_id 与 request_id ⇒ ★ **这正是要修的那三个后果** ★
+//
+// ★ ★ 而【两条口径变化、★ 逐条实测过 ★】★★
+// ★   · ExecParams.TenantID 的注释说「★ Empty means single-tenant mode ★」★
+// ★     ⇒ ★ **那个语义从本函数起不再成立**（★ 空串只剩「★ 上下文也没有租户 ★」
+// ★     这一种 ★）★
+// ★   · ★ Memora 的 user_id 命名空间：**实测无变化** ★ —— ★ `memory.UserID` 对
+// ★     "" 与 "default" **走同一分支**（★ domains/memory/task_id.go：★
+// ★     `if tenantID == "" || tenantID == "default" ⇒ "k:<key_id>:<task_id>" ★）
+// ★     ⇒ ★ **pre-v7 回落格式原样保留** ★（★ 这一条本轮实测确认、★ 不是推演 ★）
+// ★   · credentialfpslot 的 client-token 记录：★ tenant_id 列由空串变 "default" ★
+// ★     （★ 仅影响按租户聚合的那一列、★ 不改判定逻辑 ★）★
+func tenantFromRequestContext(params *ExecParams) {
+	if params == nil || params.R == nil {
+		return
+	}
+	if strings.TrimSpace(params.TenantID) != "" {
+		return
+	}
+	if t := strings.TrimSpace(session.GetTenantIDFromContext(params.R.Context())); t != "" {
+		params.TenantID = t
+	}
+}
+
 func (e *Executor) Execute(params *ExecParams) (result *ExecuteResult, err error) {
+	// ★ L378 轮：★ 先把租户接上（★ 之后所有读 params.TenantID 的地方都拿到同一个值 ★）
+	tenantFromRequestContext(params)
 	initContextBudgetWindows(params)
 	defer func() {
 		if result != nil && len(params.CompressionRunnerMeta) > 0 {
