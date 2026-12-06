@@ -19,7 +19,7 @@ interface Props {
   loading?: boolean
 }
 
-withDefaults(defineProps<Props>(), {
+const props = withDefaults(defineProps<Props>(), {
   loading: false
 })
 
@@ -138,27 +138,26 @@ function getLabel(key: keyof typeof labels['zh-CN']): string {
 
 // 卡片数据（9个统计指标）
 const cardItems = computed(() => {
-  const { stats } = defineProps()
   return [
-    { label: getLabel('modelCount'), value: stats?.model_count ?? '-', unit: '' },
-    { label: getLabel('totalRequests'), value: formatNum(stats?.total_requests), unit: '' },
-    { label: getLabel('totalTokens'), value: formatNum(stats?.total_tokens), unit: '' },
-    { label: getLabel('inputTokens'), value: formatNum(stats?.input_tokens), unit: '' },
-    { label: getLabel('outputTokens'), value: formatNum(stats?.output_tokens), unit: '' },
-    { label: getLabel('cacheTokens'), value: formatNum(stats?.cache_tokens), unit: '' },
-    { label: getLabel('cacheRate'), value: formatPercent(stats?.cache_rate), unit: '' },
-    { label: getLabel('successRate'), value: formatPercent(stats?.success_rate), unit: '' },
-    { label: getLabel('consumedCredits'), value: formatNum(stats?.consumed_credits), unit: '' }
+    { label: getLabel('modelCount'), value: props.stats?.model_count ?? '-', unit: '' },
+    { label: getLabel('totalRequests'), value: formatNum(props.stats?.total_requests), unit: '' },
+    { label: getLabel('totalTokens'), value: formatNum(props.stats?.total_tokens), unit: '' },
+    { label: getLabel('inputTokens'), value: formatNum(props.stats?.input_tokens), unit: '' },
+    { label: getLabel('outputTokens'), value: formatNum(props.stats?.output_tokens), unit: '' },
+    { label: getLabel('cacheTokens'), value: formatNum(props.stats?.cache_tokens), unit: '' },
+    { label: getLabel('cacheRate'), value: formatPercent(props.stats?.cache_rate), unit: '' },
+    { label: getLabel('successRate'), value: formatPercent(props.stats?.success_rate), unit: '' },
+    { label: getLabel('consumedCredits'), value: formatNum(props.stats?.consumed_credits), unit: '' }
   ]
 })
 </script>
 
 <template>
-  <div class="usage-stats-card" :class="{ loading }">
+  <div class="usage-stats-card" :class="{ loading: props.loading }">
     <div class="stats-grid">
       <div v-for="(item, idx) in cardItems" :key="idx" class="stat-item">
         <div class="stat-label">{{ item.label }}</div>
-        <div class="stat-value">
+ <div class="stat-value">
    <span class="value">{{ item.value }}</span>
    <span v-if="item.unit" class="unit">{{ item.unit }}</span>
         </div>
