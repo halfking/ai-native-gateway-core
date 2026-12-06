@@ -133,3 +133,52 @@ func TestRecommendModelAlternatives_AbsentVocabularyKeepsSuggestions(t *testing.
 		t.Fatalf("alternatives = %v, want %v", got, want)
 	}
 }
+
+func TestRecommendModelAlternativesFindsLearnedTierOutsideHotModels(t *testing.T) {
+	oldFlags := GetFeatureFlags()
+	SetGlobalFeatureFlagsForTest(&FeatureFlags{UseChannelQualityRouting: true})
+	defer SetGlobalFeatureFlagsForTest(oldFlags)
+
+	const primary = "claude-sonnet-4-5"
+	const learned = "claude-opus-4-8"
+	idx := newV2Index([]Candidate{
+		{CredentialID: 1, CanonicalID: 1, CanonicalName: primary, Tags: []string{"code"}, SuccessRate: 0.99},
+		{CredentialID: 2, CanonicalID: 2, CanonicalName: "claude-opus-4-6", Tags: []string{"code"}, SuccessRate: 0.99},
+		{CredentialID: 3, CanonicalID: 3, CanonicalName: "gpt-5.4", Tags: []string{"code"}, SuccessRate: 0.99},
+		{CredentialID: 4, CanonicalID: 4, CanonicalName: learned, Tags: []string{"code"}, SuccessRate: 0.95},
+	})
+	idx.hotCanonicals = []int{1, 2, 3}
+	idx.hotCanonicalsTS = time.Now()
+	idx.hotCanonicalsTTL = time.Minute
+	store := NewWorkTypeRouteStore(nil)
+	store.snapshot.Store(&wtRouteSnapshot{
+		workTypeL1:    map[string]string{"code_review": "code"},
+		byWorkTypeKey: map[string][]WorkTypeRoute{"code_review": {{CanonicalName: primary, Tier: "primary"}}},
+	})
+	store.learning.Store(&workTypeLearningSnapshot{
+		candidates: map[string][]WorkTypeLearningCandidate{"code_review": {{CanonicalName: learned}}},
+		loadedAt:   time.Now(),
+	})
+	decider := NewDecider(&v2TestClassifier{task: TaskCode}, nil, idx, NewMemoryProfileStore())
+	decider.SetWorkTypeRouteStore(store)
+
+	ctx := WithWorkType(context.Background(), "code_review")
+	admission, err := decider.DecideV2(ctx, ClassificationSignals{}, 0, "", "", "")
+	if err != nil || !reflect.DeepEqual(admission.TierFailoverModels, []string{primary, learned}) {
+		t.Fatalf("admission plan = %+v, error %v", admission, err)
+	}
+	req := ModelAlternativeRequest{
+		Task: TaskCode, WorkType: "code_review", InitialModel: primary,
+		TriedModels: []string{primary}, PreferredModels: admission.TierFailoverModels,
+	}
+	got, err := decider.RecommendModelAlternatives(ctx, req)
+	if err != nil || !reflect.DeepEqual(got, []string{learned}) {
+		t.Fatalf("alternatives after primary exhaustion = %v, error %v", got, err)
+	}
+
+	decider.SetOverrideStore(newStoreWith(Override{TaskType: "code", Profile: "smart", Mode: OverrideBan, ModelChosen: learned}))
+	got, err = decider.RecommendModelAlternatives(ctx, req)
+	if len(got) != 0 || err != ErrNoCandidates {
+		t.Fatalf("a post-admission ban must stop the learned fallback: %v, error %v", got, err)
+	}
+}

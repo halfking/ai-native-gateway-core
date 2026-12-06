@@ -14,6 +14,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/domains/hooks/audit" //nolint:depguard
 	"github.com/kaixuan/llm-gateway-go/errorsx"
+	"github.com/kaixuan/llm-gateway-go/internal/routedmodel"
 	"github.com/kaixuan/llm-gateway-go/internal/sse"
 )
 
@@ -28,9 +29,8 @@ type NativeResponsesEvent struct {
 	Payload map[string]json.RawMessage
 }
 
-// NativeResponsesEventReader reads bounded Responses SSE events without
-// normalizing their bytes. It supports multiline data, comments, CRLF/LF and
-// an unterminated final event.
+// NativeResponsesEventReader reads bounded Responses SSE events and preserves
+// the original bytes except for gateway-reserved routing metadata.
 type NativeResponsesEventReader struct {
 	reader *sse.LineReader
 }
@@ -102,6 +102,12 @@ func (r *NativeResponsesEventReader) readEvent(ctx context.Context) (NativeRespo
 		default:
 		}
 		line, err := r.reader.ReadLine()
+		if err == nil && line != "" {
+			line = routedmodel.WithoutComments(line)
+			if line == "" {
+				continue
+			}
+		}
 		raw.WriteString(line)
 		trimmed := strings.TrimRight(line, "\r\n")
 		if trimmed == "" {
@@ -173,8 +179,8 @@ func classifyNativeResponsesEvent(name string, data []byte) FrameClass {
 }
 
 // StreamNativeResponsesSSE forwards a verified native Responses stream without
-// generating bridge scaffold or terminal events. Raw event bytes are written
-// unchanged; parsing only drives capture and retry semantics.
+// generating bridge scaffold or terminal events. The reader strips reserved
+// routing metadata before original event bytes reach the client.
 func StreamNativeResponsesSSE(ctx context.Context, w http.ResponseWriter, resp *http.Response, requestID string, capture *audit.StreamCapture, clientSemanticVisible *atomic.Bool) (outcome StreamOutcome) {
 	if resp == nil || resp.Body == nil {
 		return StreamOutcome{Interrupted: true, Reason: "empty_response", Kind: errorsx.KindUpstreamDown, Resumable: true}

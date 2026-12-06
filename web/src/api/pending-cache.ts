@@ -17,14 +17,15 @@ export interface PendingResponse {
   /** SSE text (when contentType is text/event-stream) or JSON body */
   body?: string
   contentType?: string
+  routedModel?: string | null
   errorMessage?: string
 }
 
 /**
  * GET /v1/sessions/{sessionID}/pending-response
  *
- * Returns the cached vendor response for the most recent request under
- * this session (or a specific request_id if supplied). The 200 OK path
+ * Returns the cached vendor response for a specific request under
+ * this session. The 200 OK path
  * carries the full SSE body in `body`; 202 means still in-flight;
  * 404 / 503 mean nothing to resume.
  *
@@ -35,13 +36,12 @@ export interface PendingResponse {
 export async function getPendingResponse(
   sessionId: string,
   apiKey: string,
-  requestId?: string,
+  requestId: string,
 ): Promise<PendingResponse> {
-  if (!sessionId) return { status: 'not_found' }
+  if (!sessionId || !requestId) return { status: 'not_found' }
   try {
-    const qs = requestId ? `?request_id=${encodeURIComponent(requestId)}` : ''
     const resp = await fetch(
-      `/v1/sessions/${encodeURIComponent(sessionId)}/pending-response${qs}`,
+      `/v1/sessions/${encodeURIComponent(sessionId)}/pending-response?request_id=${encodeURIComponent(requestId)}`,
       {
         method: 'GET',
         headers: { Authorization: `Bearer ${apiKey}` },
@@ -55,13 +55,18 @@ export async function getPendingResponse(
     // header is the canonical signal that this is a replay (vs some
     // accidental 200 with empty body). Without it we treat as not_found
     // to avoid swallowing unrelated 200s.
-    if (resp.headers.get('X-Gw-Pending-Replay') !== 'true') {
+    if (
+      resp.headers.get('X-Gw-Pending-Replay') !== 'true' ||
+      resp.headers.get('X-Gw-Pending-Session') !== sessionId ||
+      resp.headers.get('X-Gw-Pending-Request') !== requestId
+    ) {
       return { status: 'not_found' }
     }
     const ct = resp.headers.get('Content-Type') ?? ''
+    const routedModel = resp.headers.get('X-Gw-Routed-Model')
     const body = await resp.text()
     if (ct.includes('text/event-stream')) {
-      return { status: 'completed', body, contentType: ct }
+      return { status: 'completed', body, contentType: ct, routedModel }
     }
     // Non-SSE 200 — could be a JSON status envelope (e.g. failed entry).
     try {
@@ -70,7 +75,7 @@ export async function getPendingResponse(
         return { status: 'failed', errorMessage: obj.error_message, contentType: ct }
       }
       if (obj.status === 'completed' && typeof obj.body === 'string') {
-        return { status: 'completed', body: obj.body, contentType: ct }
+        return { status: 'completed', body: obj.body, contentType: ct, routedModel }
       }
     } catch {
       /* fall through */

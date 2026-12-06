@@ -43,6 +43,7 @@
 package main
 
 import (
+	"fmt"
 	"log/slog"
 
 	"github.com/kaixuan/llm-gateway-go/admin"
@@ -95,24 +96,28 @@ func logFreeLLMLanding() {
 		//	★ ⇒ ⇒ 而 `siteDomain()` 归一化后两种都返回空 ⇒ ⇒ 必须单独判「声明过没有」★
 		switch {
 		case landing.Source == admin.LandingSourceDerived:
-			slog.Warn(appName + " landing: " + landing.EnvName + " is set but its value is not a valid http(s) URL " +
-				"— IGNORED (the landing below was derived from " + admin.EnvSiteDomain + " instead)")
+			slog.Warn(fmt.Sprintf(
+				"%s landing: %s is set but its value is not a valid http(s) URL — IGNORED (the landing below was derived from %s instead)",
+				appName, landing.EnvName, admin.EnvSiteDomain))
 		case admin.SiteDomainDeclared():
-			slog.Warn(appName + " landing: " + landing.EnvName + " is set but its value is not a valid http(s) URL " +
-				"— IGNORED (and " + admin.EnvSiteDomain + " is set but is not a valid bare domain ⇒ no landing at all)")
+			slog.Warn(fmt.Sprintf(
+				"%s landing: %s is set but its value is not a valid http(s) URL — IGNORED (and %s is set but is not a valid bare domain ⇒ no landing at all)",
+				appName, landing.EnvName, admin.EnvSiteDomain))
 		default:
-			slog.Warn(appName + " landing: " + landing.EnvName + " is set but its value is not a valid http(s) URL " +
-				"— IGNORED (and " + admin.EnvSiteDomain + " is not set either ⇒ no landing at all)")
+			slog.Warn(fmt.Sprintf(
+				"%s landing: %s is set but its value is not a valid http(s) URL — IGNORED (and %s is not set either ⇒ no landing at all)",
+				appName, landing.EnvName, admin.EnvSiteDomain))
 		}
 	}
 
 	switch landing.Source {
 	case admin.LandingSourceExplicit:
-		slog.Info(appName+" landing", "url", landing.URL, "source", "explicit "+landing.EnvName)
+		slog.Info(fmt.Sprintf("%s landing", appName), "url", landing.URL,
+			"source", fmt.Sprintf("explicit %s", landing.EnvName))
 
 	case admin.LandingSourceDerived:
-		slog.Info(appName+" landing", "url", landing.URL,
-			"source", "derived from "+admin.EnvSiteDomain+"="+landing.SiteDomain)
+		slog.Info(fmt.Sprintf("%s landing", appName), "url", landing.URL,
+			"source", fmt.Sprintf("derived from %s=%s", admin.EnvSiteDomain, landing.SiteDomain))
 
 	case admin.LandingSourceUnset:
 		// ★ 两级都空 ⇒ 入口 fail-closed（★ 503 ★）⇒ ★ 运维必须看到 ★
@@ -124,7 +129,8 @@ func logFreeLLMLanding() {
 		if landing.InvalidExplicitEnv {
 			return
 		}
-		slog.Warn(appName + " landing: not configured (neither " + admin.EnvFreellmPublicURL +
-			" nor " + admin.EnvSiteDomain + " is set) — the FreeLLM entry will fail closed")
+		slog.Warn(fmt.Sprintf(
+			"%s landing: not configured (neither %s nor %s is set) — the FreeLLM entry will fail closed",
+			appName, admin.EnvFreellmPublicURL, admin.EnvSiteDomain))
 	}
 }

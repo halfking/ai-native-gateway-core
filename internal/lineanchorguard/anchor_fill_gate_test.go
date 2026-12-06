@@ -34,6 +34,7 @@ package lineanchorguard_test
 //	                   （★ 「这一族空了」与「扫描器死了」在读数上一样 ⇒ ★ 必须能分开 ★）
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -328,7 +329,12 @@ func TestAnchorlessScannerStillCatchesNoAnchor(t *testing.T) {
 		t.Fatalf("LoadRepo: %v", err)
 	}
 	repo.MarkSymbols("admin/handler.go")
-	refs := lineanchorguard.ScanRefs("// 见 admin/handler.go:1115 的说明\n", "api/__probe__.ts")
+	// ★ 被引行**动态定位**（★ 见 handlerLineOf 的注释 ★）：
+	// ★ 写死的行号会随上游改动漂移 ⇒ ★ 漂移后落进「无锚·区间已失效」★
+	// ★ ⇒ ★ 门红、★ 而**与扫描器是否还抓得到无锚引用**毫无关系 ★
+	// ★ ⇒ ★ 假红比没有门更坏 ⇒ ★ ⇒ ★ **夹具自带定位** ★
+	liveLine := handlerLineOf(t, repo, "func (h *Handler) fpSlotsDefaultLimit() int {")
+	refs := lineanchorguard.ScanRefs(fmt.Sprintf("// 见 admin/handler.go:%d 的说明\n", liveLine), "api/__probe__.ts")
 	if len(refs) != 1 {
 		t.Fatalf("合成引用只抓到 %d 条 ⇒ ★ 扫描器对真实引用同样会漏", len(refs))
 	}

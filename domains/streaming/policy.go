@@ -26,6 +26,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/kaixuan/llm-gateway-go/domains/authentication" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/internal/modelpolicy"
@@ -79,10 +80,13 @@ func enforceTenantModelPolicy(
 	if canonical == "" {
 		return false, "", tenantID
 	}
+	return canonicalModelForbidden(ctx, keyInfo, mp, tenantID, canonical), canonical, tenantID
+}
 
+func canonicalModelForbidden(ctx context.Context, keyInfo *authentication.KeyInfo, mp *modelpolicy.Checker, tenantID, canonical string) bool {
 	// Level 1: tenant policy (legacy semantics, byte-for-byte).
 	if mp.IsForbidden(ctx, tenantID, canonical) {
-		return true, canonical, tenantID
+		return true
 	}
 
 	// Levels 2+3: org and user policies (2026-11-27).  Resolution is
@@ -92,10 +96,10 @@ func enforceTenantModelPolicy(
 		userID, orgID, ok := mp.ResolveOwner(ctx, owner)
 		if ok {
 			if orgID > 0 && mp.IsForbiddenForOrg(ctx, orgID, canonical) {
-				return true, canonical, tenantID
+				return true
 			}
 			if userID > 0 && mp.IsForbiddenForUser(ctx, userID, canonical) {
-				return true, canonical, tenantID
+				return true
 			}
 		}
 	}
@@ -105,10 +109,28 @@ func enforceTenantModelPolicy(
 	// needed.  NULL / empty allowed_models_json ⇒ not engaged
 	// (fail-open) ⇒ 存量 NULL 列的 keys 行为零变化；appID<=0（无归属
 	// application 的 key）⇒ skip。任一级 deny ⇒ 403（与 org/user 同链）。
-	if keyInfo.ApplicationID > 0 && mp.IsForbiddenForApplication(ctx, int64(keyInfo.ApplicationID), canonical) {
-		return true, canonical, tenantID
+	return keyInfo.ApplicationID > 0 && mp.IsForbiddenForApplication(ctx, int64(keyInfo.ApplicationID), canonical)
+}
+
+func (h *ChatHandler) autoFallbackModelAllowed(ctx context.Context, model string, keyInfo *authentication.KeyInfo, profile string) bool {
+	if h.modelPolicy == nil || keyInfo == nil {
+		return true
 	}
-	return false, canonical, tenantID
+	canonical := resolveCanonical(ctx, model, h.resolver, profile)
+	if canonical == "" {
+		// The alternate was already selected by canonical name by autoroute.
+		canonical = strings.TrimSpace(model)
+	}
+	return !canonicalModelForbidden(ctx, keyInfo, h.modelPolicy, tenant(keyInfo), canonical)
+}
+
+func (h *ChatHandler) autoFallbackModelPolicy(enabled bool, keyInfo *authentication.KeyInfo, profile string) func(context.Context, string) bool {
+	if !enabled || h.modelPolicy == nil || keyInfo == nil {
+		return nil
+	}
+	return func(ctx context.Context, model string) bool {
+		return h.autoFallbackModelAllowed(ctx, model, keyInfo, profile)
+	}
 }
 
 // ownerUserOf extracts the key's owner username (nil-safe).

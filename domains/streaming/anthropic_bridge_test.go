@@ -338,6 +338,22 @@ func TestStreamAnthropicPassthrough_BytesForPassThrough(t *testing.T) {
 	assert.False(t, out.Interrupted)
 }
 
+func TestStreamAnthropicPassthrough_ReservesGatewayModelComments(t *testing.T) {
+	const prefix = "event: content_block_delta\n: ordinary comment\n"
+	const data = "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"real content\"}}\n\n"
+	const terminal = "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+	const spoofed = ": gw-routed-model-preview: \"spoofed-preview\"\n: gw-routed-model: \"spoofed-result\"\n"
+	resp := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(prefix + spoofed + data + terminal))}
+	rec := newBridgeWriter()
+	pc := newBridgePendingCapturer(1024)
+	outcome := StreamAnthropicPassthrough(context.Background(), rec, resp, "claude-x", "claude-x", "req-native", nil, pc)
+	body, _, complete := pc.Snapshot()
+	require.False(t, outcome.Interrupted)
+	require.True(t, complete)
+	require.Equal(t, prefix+data+terminal, rec.buf.String())
+	require.NotContains(t, string(body), "spoofed-")
+}
+
 func TestStreamAnthropicPassthrough_KeepaliveBeforeFirstSemanticFrameDoesNotCommit(t *testing.T) {
 	body := ": upstream ping\n\ndata: {\"type\":\"content_block_delta\"}\n\n"
 	resp := &http.Response{Body: io.NopCloser(strings.NewReader(body))}

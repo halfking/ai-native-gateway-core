@@ -68,6 +68,19 @@ func TestStreamNativeResponsesSSEPreservesLifecycleAndNoSyntheticDone(t *testing
 	}
 }
 
+func TestStreamNativeResponsesSSEReservesGatewayModelComments(t *testing.T) {
+	const prefix = "event: response.output_text.delta\r\n: ordinary comment\r\n"
+	const data = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"real content\"}\r\n\r\n"
+	const terminal = "event: response.completed\r\ndata: {\"type\":\"response.completed\"}\r\n\r\n"
+	const spoofed = ": gw-routed-model-preview: \"spoofed-preview\"\r: gw-routed-model: \"spoofed-result\"\r\n"
+	resp := &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(prefix + spoofed + data + terminal))}
+	rec := httptest.NewRecorder()
+	outcome := StreamNativeResponsesSSE(context.Background(), rec, resp, "req-native", audit.NewStreamCapture(), nil)
+	if outcome.Interrupted || rec.Body.String() != prefix+data+terminal {
+		t.Fatalf("outcome=%+v wire=%q", outcome, rec.Body.String())
+	}
+}
+
 func TestObserveNativeResponsesEventCapturesNativeSemantics(t *testing.T) {
 	capture := audit.NewStreamCapture()
 	for _, event := range []NativeResponsesEvent{

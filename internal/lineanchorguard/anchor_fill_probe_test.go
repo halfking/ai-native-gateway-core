@@ -33,6 +33,7 @@ package lineanchorguard_test
 //	★                     ⇒ ★ **机械补锚 ②：★ 把行里已有的那个词加上反引号** ★
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -366,6 +367,33 @@ func anchorCollect(t *testing.T, root string) []anchorFact {
 
 // ── 探针 ①：★ 「补锚」的真形式是什么（★ 决定性实验 ★）──────────────
 
+// handlerLineOf 返回「admin/handler.go 里第一处包含 needle 的行号」（★ 1 起算 ★）。
+//
+// ★★ **为什么夹具必须自带定位（★ 而不是写死行号）★★：
+//
+//	★ 这道探针的被引对象是 `admin/handler.go` —— ★ 而**上游持续改这个文件** ★
+//	★ ⇒ ★ 写死的行号（★ 例如 `1121` ★）**必然漂移** ★
+//	★ ⇒ ★ 漂移后探针会落进**别的桶**（★ 例如「行号漂移」★）⇒ ★ 门红、★ 而**与被测行为无关** ★
+//	★ ⇒ ★ **假红比没有门更坏** ⇒ ★ ⇒ ★ **夹具自带定位** ★
+//
+// ★★ **而「牙齿」没有丢（★ 这才是关键 ★）★★：
+//
+//	★ 断言的**内容**仍是「★ 行号落在区间内 ⇒ 精确命中、★ 落在区间外 ⇒ 行号漂移 ★」★★
+//	★ ⇒ ★ 若扫描器不再认反引号锚点、★ 或不再逐行比对区间、★ **照样会红** ★
+//	★ ⇒ ★ 另加一条**行敏感性负控**（★ 故意偏一行 ⇒ 必须从「精确命中」掉到「行号漂移」★）★
+//	★ ⇒ ★ ⇒ ★ **判定仍是逐行的、★ 而夹具不再被上游行号漂移绑死** ★
+func handlerLineOf(t *testing.T, repo *lineanchorguard.Repo, needle string) int {
+	t.Helper()
+	lines := repo.FileLinesForTest("admin/handler.go")
+	for i, line := range lines {
+		if strings.Contains(line, needle) {
+			return i + 1
+		}
+	}
+	t.Fatalf("★ admin/handler.go 里找不到 %q ⇒ ★ 夹具已失效（★ 请换一个仍在的符号 ★）", needle)
+	return 0
+}
+
 // TestProbeAnchorFormMatters 是本轮**第一个**实验、★ 也是整个轴的地基。
 //
 // ★ ★★ 为什么它必须存在 ★★：
@@ -381,6 +409,13 @@ func TestProbeAnchorFormMatters(t *testing.T) {
 	}
 	repo.MarkSymbols("admin/handler.go")
 
+	// ★ 动态定位两个夹具符号的真实行号（★ 见 handlerLineOf 的注释 ★）。
+	limitLine := handlerLineOf(t, repo, "func (h *Handler) fpSlotsDefaultLimit() int {")
+	blockLine := handlerLineOf(t, repo, "func (h *Handler) SetIPBlocklist(svc *ipblocklist.Service) {")
+	if limitLine == blockLine {
+		t.Fatalf("★ 两个夹具符号落在同一行（%d）⇒ ★ 负控不成立（★ 请换夹具 ★）", limitLine)
+	}
+
 	judge := func(text string) lineanchorguard.Bucket {
 		refs := lineanchorguard.ScanRefs(text, "api/__probe__.ts")
 		if len(refs) != 1 {
@@ -390,20 +425,32 @@ func TestProbeAnchorFormMatters(t *testing.T) {
 	}
 
 	// ★ ① 井号形式 ⇒ **不被识别** ⇒ ★ 落进「无复合锚」★
-	if got := judge("// 见 admin/handler.go:1121#fpSlotsDefaultLimit\n"); got != lineanchorguard.BucketNoAnchor {
+	if got := judge(fmt.Sprintf("// 见 admin/handler.go:%d#fpSlotsDefaultLimit\n", limitLine)); got != lineanchorguard.BucketNoAnchor {
 		t.Errorf("井号形式 ⇒ 桶 %q，want %q（★ 井号形式在扫描器眼里【不是锚点】★）", got, lineanchorguard.BucketNoAnchor)
 	}
 	// ★ ② 反引号形式 ⇒ **被识别** ⇒ ★ 落进可判定面 ★
-	if got := judge("// 见 admin/handler.go:1121 的 `fpSlotsDefaultLimit`\n"); got != lineanchorguard.BucketExact {
+	if got := judge(fmt.Sprintf("// 见 admin/handler.go:%d 的 `fpSlotsDefaultLimit`\n", limitLine)); got != lineanchorguard.BucketExact {
 		t.Errorf("反引号形式 ⇒ 桶 %q，want %q", got, lineanchorguard.BucketExact)
 	}
 	// ★ ③ 光写不带反引号的标识符 ⇒ **也不被识别** ★
-	if got := judge("// 见 admin/handler.go:1121 的 fpSlotsDefaultLimit\n"); got != lineanchorguard.BucketNoAnchor {
+	if got := judge(fmt.Sprintf("// 见 admin/handler.go:%d 的 fpSlotsDefaultLimit\n", limitLine)); got != lineanchorguard.BucketNoAnchor {
 		t.Errorf("裸标识符形式 ⇒ 桶 %q，want %q（★ 裸词不是锚点 ★）", got, lineanchorguard.BucketNoAnchor)
 	}
 	// ★ ④ 负控：★ 符号存在但**不在被引区间** ⇒ ★ 落「行号漂移(提示级)」★（★ 仍是可判定 ★）
-	if got := judge("// 见 admin/handler.go:1121 的 `SetIPBlocklist`\n"); got != lineanchorguard.BucketLineDrift {
+	if got := judge(fmt.Sprintf("// 见 admin/handler.go:%d 的 `SetIPBlocklist`\n", limitLine)); got != lineanchorguard.BucketLineDrift {
 		t.Errorf("符号在文件内但不在区间 ⇒ 桶 %q，want %q", got, lineanchorguard.BucketLineDrift)
+	}
+	// ★ ⑤ **行敏感性负控**：★ 同一个锚点、★ 行号故意偏一行 ⇒ ★ 必须掉出「精确命中」★
+	//
+	// ★★★ **为什么必须留这一条（★ 「动态定位」不能把牙齿一起丢掉 ★）★★★：
+	//
+	//	★ ①②③④ 守的是「★ 锚点**形态**对不对 ★」★
+	//	★ ⇒ ★ 而「★ 判定**是不是逐行**的 ★」这一族、★ 只能由**偏一行**来证 ★
+	//	★ ⇒ ★ 若哪天实现改成「★ 只看符号在不在文件里 ★」⇒ ★ ①②③④ **照样绿** ★
+	//	★ ⇒ ★ 而本条会当场红（★ 「精确命中」变「行号漂移」★）★
+	if got := judge(fmt.Sprintf("// 见 admin/handler.go:%d 的 `fpSlotsDefaultLimit`\n", limitLine+1)); got != lineanchorguard.BucketLineDrift {
+		t.Errorf("★ 行号偏一行 ⇒ 桶 %q，want %q（★ 判定必须逐行、★ 否则「精确命中」是假绿 ★）",
+			got, lineanchorguard.BucketLineDrift)
 	}
 }
 

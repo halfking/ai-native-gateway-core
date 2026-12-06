@@ -918,6 +918,14 @@ var canonicalReadPointRegistry = map[string]canonicalReadPointFile{
 			{Kind: "read", Columns: []string{"canonical_model:base", "client_model:detail", "is_auto_request:base", "outbound_model:base", "ts:base"}, Holder: "", Class: classNeedsDetailsLeg, Exempt: false, ExemptReason: "", Note: "工作类型分布（work_type / is_auto_request / ts / canonical_model）；本读点读 canonical_model:base,client_model:detail,is_auto_request:base,outbound_model:base,ts:base ⇒ 引用了 734 details 腿的列 ⇒ 窄投影须带上 details LEFT JOIN"},
 		},
 	},
+	"autoroute/work_type_learning.go": {
+		Form:  formDirectLiteralSQL,
+		Class: classNeedsDetailsLeg,
+		Note:  "按工作类型聚合近期显式选模的会话结果，client_model、quality_flags 和 request_type 来自详情腿。",
+		Points: []canonicalReadPoint{
+			{Kind: "read", Columns: []string{"api_key_id:expr", "canonical_id:base", "client_model:detail", "client_timeout:base", "credential_id:expr", "error_kind:base", "gw_session_id:expr", "is_auto_request:base", "origin_actor:base", "origin_stage:base", "quality_flags:detail", "request_id:base", "request_status:expr", "request_type:detail", "stream_interrupted:base", "success:base", "task_type:base", "tenant_id:base", "ts:base", "upstream_status_code:base", "work_type:base"}, Class: classNeedsDetailsLeg, Note: "每个租户、会话与模型只用最近一条可归因的记录。"},
+		},
+	},
 	"bg/auto_route_settle_worker.go": {
 		Form:         formCommentOrStringOnly,
 		Class:        classNoRead,
@@ -2798,6 +2806,7 @@ var canonicalTimeWindowedReadPoints = map[string]string{
 	"admin/user_profile.go":                      "用户画像：① 列表端点窗口内用量聚合（usageAggregatesByOwner）；② 员工×模型矩阵（queryUserUsageMatrix）；③ 模型使用统计（handleUserModelUsage）；★ 该文件有 ts 范围谓词且【直接读 canonical 视图】⇒ ⇒ 经该视图读时【无法】表达分区下界 ⇒ ⇒ 受本缺陷影响",
 	"admin/usage_trend_series.go":                "usageTrendSource() 三臂切换（api_key 过滤 ⇒ canonical 视图明细面；provider 过滤 ⇒ minute 汇总；默认 ⇒ dim 汇总）；另两处是按该返回值 dispatch 的 case 标签 ⇒ 同一处切换层；★ 该文件有 ts 范围谓词且【直接读 canonical 视图】⇒ ⇒ 经该视图读时【无法】表达分区下界 ⇒ ⇒ 受本缺陷影响",
 	"admin/work_types.go":                        "工作类型分布（work_type / is_auto_request / ts / canonical_model）；★ 该文件有 ts 范围谓词且【直接读 canonical 视图】⇒ ⇒ 经该视图读时【无法】表达分区下界 ⇒ ⇒ 受本缺陷影响",
+	"autoroute/work_type_learning.go":            "候选模型学习读取近 30 天的显式选模结果。统计窗口与查询超时均有上限，经 canonical 视图无法直接表达 partition_date 下界。",
 	"bg/daily_probe_audit.go":                    "探针每日审计（离线诊断面，不在线上读路径上）；★ 该文件有 ts 范围谓词且【直接读 canonical 视图】⇒ ⇒ 经该视图读时【无法】表达分区下界 ⇒ ⇒ 受本缺陷影响",
 	"bg/integrity_fingerprint_drift.go":          "指纹漂移审计（离线诊断面）；★ 该文件有 ts 范围谓词且【直接读 canonical 视图】⇒ ⇒ 经该视图读时【无法】表达分区下界 ⇒ ⇒ 受本缺陷影响",
 	"bg/passive_probe_listener.go":               "被动探针监听器（探针系统后台面，不在管理台读路径上）；★ 该文件有 ts 范围谓词且【直接读 canonical 视图】⇒ ⇒ 经该视图读时【无法】表达分区下界 ⇒ ⇒ 受本缺陷影响",

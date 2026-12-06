@@ -53,7 +53,10 @@ func (d *Decider) DecideV2(ctx context.Context, sigs ClassificationSignals, apiK
 			requestedWorkType = ""
 		}
 	}
-	if flags.UseCacheRevalidation && sessionID != "" && d.intentCache != nil {
+	learningActive := len(d.workTypeRouteStore.learnedCandidates(requestedWorkType)) > 0
+	// The session cache stores the winner without its learned failover plan.
+	useIntentCache := !learningActive && sessionID != "" && d.intentCache != nil
+	if flags.UseCacheRevalidation && useIntentCache {
 		// 2026-07-27 concurrency fix: use IncrementHit so the read-modify-write
 		// of HitCount happens under a single write lock (Get→HitCount++→Put
 		// raced across concurrent requests on the same session).
@@ -297,13 +300,14 @@ func (d *Decider) DecideV2(ctx context.Context, sigs ClassificationSignals, apiK
 	// R52 副作用（与 V1 同款、同样刻意）：rolePrefs 含主流兜底层，这 5 个
 	// 重量池模型对 role 路由请求同样免疫 tier 硬过滤——否则一条 tier 配置
 	// 就能把兜底层否掉，修复名存实亡。严格排他的部署关掉本层即可。
-	if d.workTypeRouteStore != nil {
+	if store := d.workTypeRouteStore; store != nil {
 		pins := []string(nil)
 		if d.overrideStore != nil {
 			pins = d.overrideStore.GetPins(task, prof)
 		}
-		tierFailoverModels = d.workTypeRouteStore.TierFailoverModelsWithWorkType(recommended, task, requestedWorkType)
-		recommended = d.workTypeRouteStore.ApplyTierPolicyWithWorkType(recommended, task, requestedWorkType, append(pins, rolePrefs...))
+		routes := store.routesForPolicy(task, requestedWorkType)
+		tierFailoverModels = store.tierFailoverModelsWithRoutes(recommended, routes)
+		recommended = store.applyTierPolicyWithRoutes(recommended, routes, append(pins, rolePrefs...))
 	}
 	tierChangedWinner := len(recommended) > 0 && recommended[0].Candidate.CanonicalName != beforeBoostWinner
 
@@ -431,7 +435,11 @@ func (d *Decider) DecideV2(ctx context.Context, sigs ClassificationSignals, apiK
 				decision.Tier = tierResult.Tier
 				decision.TierReason = tierResult.Reason
 				decision.TierSource = tierResult.ConfigSource
-				decision.TierFailoverModels = tierResult.FallbackTiers
+				// The learned recovery plan already contains the canonical
+				// model names required by dispatch.
+				if !learningActive || len(decision.TierFailoverModels) == 0 {
+					decision.TierFailoverModels = tierResult.FallbackTiers
+				}
 			}
 		}
 	}
@@ -470,8 +478,8 @@ func (d *Decider) DecideV2(ctx context.Context, sigs ClassificationSignals, apiK
 		"channel_is_free", winner.Candidate.IsFree,
 	)
 
-	// Step 6: 缓存决策
-	if sessionID != "" && d.intentCache != nil {
+	// A refresh may have supplied learned routes after the cache check.
+	if useIntentCache && winner.Breakdown.RouteTier != "learned" {
 		cachedPut := CachedIntent{
 			TaskType:     decision.TaskType,
 			WorkType:     requestedWorkType,

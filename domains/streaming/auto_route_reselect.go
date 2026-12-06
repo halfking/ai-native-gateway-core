@@ -123,7 +123,8 @@ func (h *ChatHandler) tryAutoReselectLadder(
 	result *autoReselectResult,
 ) bool {
 	for _, nextModel := range models {
-		if nextModel == "" || nextModel == fromModel {
+		if nextModel == "" || nextModel == fromModel ||
+			!h.autoFallbackModelAllowed(ctx, nextModel, logCtx.KeyInfo, profile) {
 			continue
 		}
 		result.Tried = append(result.Tried, nextModel)

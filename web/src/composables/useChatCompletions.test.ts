@@ -80,52 +80,26 @@ describe('messagesForApi', () => {
 })
 
 describe('shouldTryCacheResume', () => {
-  it('does not auto-resume on multi-turn follow-up (prior assistant exists)', async () => {
+  const retry = {
+    apiKey: 'sk', model: 'auto', taskId: 't1', gwSessionId: 'gw-1',
+    messages: [{ role: 'user' as const, content: 'q1' }],
+  }
+
+  it('does not query latest pending for a fresh or unidentified turn', async () => {
     const { shouldTryCacheResume } = await import('./useChatCompletions')
-    expect(
-      shouldTryCacheResume({
-        apiKey: 'sk',
-        model: 'auto',
-        taskId: 't1',
-        gwSessionId: 'gw-1',
-        messages: [
-          { role: 'user', content: 'q1' },
-          { role: 'assistant', content: 'a1' },
-          { role: 'user', content: 'q2' },
-        ],
-      }),
-    ).toBe(false)
+    expect(shouldTryCacheResume(retry)).toBe(false)
   })
 
-  it('auto-resumes when only a user turn exists (interrupted first reply)', async () => {
+  it('recovers an identified interrupted request', async () => {
     const { shouldTryCacheResume } = await import('./useChatCompletions')
-    expect(
-      shouldTryCacheResume({
-        apiKey: 'sk',
-        model: 'auto',
-        taskId: 't1',
-        gwSessionId: 'gw-1',
-        messages: [{ role: 'user', content: 'q1' }],
-      }),
-    ).toBe(true)
+    const resumeRequest = { sessionId: 'gw-1', requestId: 'interrupted-1' }
+    expect(shouldTryCacheResume({ ...retry, resumeRequest })).toBe(true)
   })
 
-  it('forceResumeFromCache always opts in', async () => {
+  it.each(['session_title', 'session_summary'] as const)('skips cache for utility request %s', async (requestPurpose) => {
     const { shouldTryCacheResume } = await import('./useChatCompletions')
-    expect(
-      shouldTryCacheResume({
-        apiKey: 'sk',
-        model: 'auto',
-        taskId: 't1',
-        gwSessionId: 'gw-1',
-        forceResumeFromCache: true,
-        messages: [
-          { role: 'user', content: 'q1' },
-          { role: 'assistant', content: 'a1' },
-          { role: 'user', content: 'q2' },
-        ],
-      }),
-    ).toBe(true)
+    const resumeRequest = { sessionId: 'gw-1', requestId: 'interrupted-1' }
+    expect(shouldTryCacheResume({ ...retry, requestPurpose, resumeRequest })).toBe(false)
   })
 })
 
@@ -199,13 +173,14 @@ describe('chatCompletion abort + non-stream', () => {
         JSON.stringify({
           choices: [{ message: { content: 'hello-batch' } }],
           usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 },
-          model: 'gpt-test',
+          model: 'provider/deployment-echo',
         }),
         {
           status: 200,
           headers: {
             'Content-Type': 'application/json',
-            'X-Gw-Auto-Decision': JSON.stringify({ chosen_model: 'gpt-test' }),
+            'X-Gw-Auto-Decision': JSON.stringify({ chosen_model: 'plan-a' }),
+            'X-Gw-Routed-Model': 'winner-b',
           },
         },
       ),
@@ -229,11 +204,85 @@ describe('chatCompletion abort + non-stream', () => {
 
     expect(result.content).toBe('hello-batch')
     expect(result.usage?.totalTokens).toBe(3)
+    expect(result.resolvedModel).toBe('winner-b')
     const call = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0]
     const body = JSON.parse(call[1].body as string)
     expect(body.stream).toBe(false)
     expect(body.temperature).toBe(0.5)
   })
+
+  it('leaves an Auto reply unlabelled when only the plan and provider echo are present', async () => {
+    vi.doMock('../api', () => ({
+      createGatewaySession: vi.fn(async () => ({ session_id: 'gw-1' })),
+      getPendingResponse: vi.fn(async () => ({ status: 'not_found' })),
+    }))
+    globalThis.fetch = vi.fn(async () => new Response(
+      JSON.stringify({ model: 'provider/echo', choices: [{ message: { content: 'ok' } }] }),
+      { headers: { 'Content-Type': 'application/json', 'X-Gw-Auto-Decision': '{"chosen_model":"plan-a"}' } },
+    ))
+
+    const { chatCompletion } = await import('./useChatCompletions')
+    const result = await chatCompletion({
+      apiKey: 'sk', model: 'auto', taskId: 't1', gwSessionId: 'gw-1', stream: false,
+      messages: [{ role: 'user', content: 'hi' }],
+    })
+
+    expect(result.content).toBe('ok')
+    expect(result.resolvedModel).toBeNull()
+  })
+
+  it.each([false, true])('uses the gateway completion marker when resumed=%s', async (resumed) => {
+    const body = `: ping\n\ndata: {"model":"plan-a","choices":[{"delta":{"content":"ok"}}]}\n\n: gw-routed-model-preview: "winner-b"\n\ndata: [DONE]\n\n: gw-routed-model: "winner-b"\n\n`
+    const pending = vi.fn(async () => ({ status: 'completed', body, routedModel: 'winner-b' }))
+    vi.doMock('../api', () => ({
+      createGatewaySession: vi.fn(async () => ({ session_id: 'gw-1' })),
+      getPendingResponse: pending,
+    }))
+    const upstream = vi.fn(async () => new Response(body, {
+      headers: { 'Content-Type': 'text/event-stream', 'X-Gw-Auto-Decision': '{"chosen_model":"plan-a"}' },
+    }))
+    globalThis.fetch = upstream
+
+    const { chatCompletion } = await import('./useChatCompletions')
+    const result = await chatCompletion({
+      apiKey: 'sk', model: 'auto', taskId: 't1', gwSessionId: 'gw-1',
+      resumeRequest: resumed ? { sessionId: 'gw-1', requestId: 'interrupted-1' } : undefined,
+      messages: [{ role: 'user', content: 'hi' }],
+    })
+
+    expect(result.content).toBe('ok')
+    expect(result.resolvedModel).toBe('winner-b')
+    expect(result.resumed ?? false).toBe(resumed)
+    expect(upstream).toHaveBeenCalledTimes(resumed ? 0 : 1)
+    if (resumed) expect(pending).toHaveBeenCalledExactlyOnceWith('gw-1', 'sk', 'interrupted-1')
+  })
+
+  it.each(['', 'data: [DONE]\n\n', 'data: {"error":{"message":"interrupted"}}\n\ndata: [DONE]\n\n'])(
+    'keeps an interrupted stream model out of the completed result (%j)', async (terminal) => {
+      const body = 'data: {"choices":[{"delta":{"content":"partial"}}]}\n\n: gw-routed-model-preview: "winner-b"\n\n' + terminal
+      vi.doMock('../api', () => ({
+        createGatewaySession: vi.fn(async () => ({ session_id: 'gw-1' })),
+        getPendingResponse: vi.fn(async () => ({ status: 'not_found' })),
+      }))
+      globalThis.fetch = vi.fn(async () => new Response(body, { headers: {
+        'Content-Type': 'text/event-stream', 'X-Request-Id': 'interrupted-1', 'X-Gw-Session-Id-Resume': 'gw-rebound',
+      } }))
+
+      const { chatCompletion } = await import('./useChatCompletions')
+      const onRoutedModel = vi.fn()
+      const onStartedRequest = vi.fn()
+      const result = await chatCompletion({
+        apiKey: 'sk', model: 'auto', taskId: 't1', gwSessionId: 'gw-1', onRoutedModel, onStartedRequest,
+        messages: [{ role: 'user', content: 'hi' }],
+      })
+
+      expect(result.content).toBe('partial')
+      expect(onRoutedModel).toHaveBeenCalledExactlyOnceWith('winner-b')
+      expect(result.resolvedModel).toBeNull()
+      expect(result.interrupted).toBe(true)
+      expect(onStartedRequest).toHaveBeenCalledExactlyOnceWith({ sessionId: 'gw-rebound', requestId: 'interrupted-1' })
+    },
+  )
 
   it('throws AbortError when signal already aborted', async () => {
     vi.doMock('../api', () => ({

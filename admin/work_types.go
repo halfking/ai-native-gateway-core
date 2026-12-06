@@ -121,6 +121,10 @@ func (h *WorkTypeHandlers) handleSub(w http.ResponseWriter, r *http.Request) {
 		suffix = parts[1]
 	}
 
+	if suffix == "route-learning" {
+		h.handleRouteLearning(w, r, key)
+		return
+	}
 	if suffix == "routes" {
 		if r.Method == http.MethodPut {
 			h.putRoutes(w, r, key)
@@ -877,16 +881,6 @@ func (h *WorkTypeHandlers) putRoutes(w http.ResponseWriter, r *http.Request, key
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
-	var exists bool
-	if err := h.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM work_type_config WHERE key = $1)`, key).Scan(&exists); err != nil {
-		writeAutoRouteInternalErr(w, err)
-		return
-	}
-	if !exists {
-		writeJSONErrCtx(w, r, http.StatusNotFound, "admin_work_type_not_found")
-		return
-	}
-
 	tx, err := h.db.Begin(ctx)
 	if err != nil {
 		writeAutoRouteInternalErr(w, err)
@@ -894,6 +888,18 @@ func (h *WorkTypeHandlers) putRoutes(w http.ResponseWriter, r *http.Request, key
 	}
 	//nolint:errcheck // deferred rollback, best-effort
 	defer tx.Rollback(ctx)
+
+	// ACC sync upserts the same parent row before changing routes. Lock it
+	// here so concurrent writers serialize even when the route list is empty.
+	var lockedKey string
+	if err := tx.QueryRow(ctx, `SELECT key FROM work_type_config WHERE key = $1 FOR UPDATE`, key).Scan(&lockedKey); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeJSONErrCtx(w, r, http.StatusNotFound, "admin_work_type_not_found")
+			return
+		}
+		writeAutoRouteInternalErr(w, err)
+		return
+	}
 
 	// Full replace for this key, deliberately unqualified by source: an
 	// operator editing a key in the UI is claiming it. Restricting this

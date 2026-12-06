@@ -9,6 +9,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/domains/authentication"
 	"github.com/kaixuan/llm-gateway-go/internal/jsonbody"
+	"github.com/kaixuan/llm-gateway-go/internal/routedmodel"
 )
 
 // KeyVerifier 是 Handler 用来验证 API key 的抽象。
@@ -63,6 +64,7 @@ type PendingEntry struct {
 	Status       string
 	Body         string
 	ContentType  string
+	RoutedModel  string
 	ProviderID   int
 	CredentialID int
 	IsStream     bool
@@ -458,6 +460,9 @@ func (h *Handler) getPendingResponse(w http.ResponseWriter, r *http.Request, ses
 		w.Header().Set("X-Gw-Pending-Replay", "true")
 		w.Header().Set("X-Gw-Pending-Session", entry.SessionID)
 		w.Header().Set("X-Gw-Pending-Request", entry.RequestID)
+		if model := routedmodel.Canonical(entry.RoutedModel); model != "" {
+			w.Header().Set(routedmodel.Header, model)
+		}
 		contentType := entry.ContentType
 		if contentType == "" {
 			contentType = "application/json"

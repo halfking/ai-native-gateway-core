@@ -299,6 +299,22 @@ func (c *RequestLogContext) SetUpstreamStatus(statusCode int) {
 	c.UpstreamStatusCode = &statusCode
 }
 
+func (c *RequestLogContext) captureExecutionFailure(err error) {
+	if c == nil {
+		return
+	}
+	var executed *executors.ExecuteError
+	if errors.As(err, &executed) && executed != nil {
+		c.ApplyQueueTimestampsFromError(executed)
+		if n := len(executed.Attempts); n > 0 {
+			c.SetUpstreamStatus(executed.Attempts[n-1].HTTPStatus)
+		}
+	}
+	if upstream, ok := extractUpstreamError(err); ok {
+		c.SetUpstreamStatus(upstream.StatusCode)
+	}
+}
+
 // SetClientStatus records the HTTP status the client is about to receive (or has
 // received) on this connection. It is the client-facing counterpart of
 // SetUpstreamStatus and is the only source of truth for gateway-authored
@@ -499,7 +515,7 @@ func (c *RequestLogContext) SetFailureDetailOverride(code string) {
 	c.FailureDetailOverride = strings.TrimSpace(code)
 }
 
-// SetWorkType stores the X-Gw-Work-Type header for _request_logs.work_type.
+// SetWorkType records a declared or inferred work type for request telemetry.
 func (c *RequestLogContext) SetWorkType(wt string) {
 	c.WorkType = strings.TrimSpace(wt)
 }
@@ -935,6 +951,9 @@ func (c *RequestLogContext) SetAutoDecision(wire *autoRouteDecision) {
 	c.AutoProfile = wire.Profile
 	c.AutoConfidence = wire.Confidence
 	c.AutoSignals = wire.signals
+	if wire.workType != "" {
+		c.SetWorkType(wire.workType)
+	}
 	// D5: extract the ordered, canonical fallback sequence. The process-local
 	// tier plan is preferred because the wire CandidatesTop3 is an audit view
 	// and may omit lower tiers; the wire list remains the compatibility fallback.

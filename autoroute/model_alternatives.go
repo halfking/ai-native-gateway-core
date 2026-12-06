@@ -42,12 +42,16 @@ func (d *Decider) RecommendModelAlternatives(ctx context.Context, req ModelAlter
 	if topN < 1 {
 		topN = 1
 	}
-	recommended := idx.RecommendV2(ctx, req.Task, req.Signals, req.Profile, req.SessionID, topN)
+	hasModelPlan := len(req.PreferredModels) > 0
+	recommended := idx.RecommendV2WithHints(ctx, req.Task, req.Signals, req.Profile, req.SessionID, topN,
+		DecisionHints{FullCandidateSet: hasModelPlan})
 	task, profile := string(req.Task), string(req.Profile)
 	if d.overrideStore != nil {
 		recommended = d.overrideStore.FilterBanned(recommended, task, profile)
 	}
-	if d.workTypeRouteStore != nil {
+	// Admission already ordered the plan across tiers. Reapplying the
+	// highest tier here lets an exhausted primary hide later fallbacks.
+	if !hasModelPlan && d.workTypeRouteStore != nil {
 		pins := []string(nil)
 		if d.overrideStore != nil {
 			pins = d.overrideStore.GetPins(task, profile)

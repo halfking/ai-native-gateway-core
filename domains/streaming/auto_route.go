@@ -343,6 +343,7 @@ type autoRouteDecision struct {
 	// See autoroute/reselect.go for the rationale.
 	reselectModels []string
 	signals        autoroute.ClassificationSignals
+	workType       string
 
 	// Process-local selection snapshot fields. The wire candidate list is an
 	// intentionally small audit view; these values preserve the exact winner
@@ -615,12 +616,7 @@ func (h *ChatHandler) maybeResolveAuto(reqBody *chatRequestBody, rawBody []byte,
 		reqCtx = autoroute.WithOriginActor(reqCtx, actor)
 	}
 
-	if workType := strings.TrimSpace(r.Header.Get(autoWorkTypeHeader)); workType != "" {
-		if l1, ok := h.decider.ResolveWorkType(workType); ok {
-			taskHint = l1
-			reqCtx = autoroute.WithWorkType(reqCtx, workType)
-		}
-	}
+	reqCtx, taskHint, workType := autoWorkTypeContext(reqCtx, h.decider, r, sigs.LastUserPrompt, taskHint)
 
 	// Extract X-Gw-Agent-Depth header for tier selection degradation.
 	// Depth >= 2 triggers tier-c (economy) for nested agent cost optimization.
@@ -667,6 +663,7 @@ func (h *ChatHandler) maybeResolveAuto(reqBody *chatRequestBody, rawBody []byte,
 	if wire != nil {
 		wire.failoverModels = append([]string(nil), decision.TierFailoverModels...)
 		wire.signals = sigs
+		wire.workType = workType
 	}
 
 	// Record the selection for the feedback loop. IDs and numbers only — no

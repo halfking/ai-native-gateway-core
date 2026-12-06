@@ -23,6 +23,7 @@ import {
   defaultChatSessionSettings,
   formatSessionModelLabel,
   useChatSessions,
+  type ChatMessage,
   type ChatResponseMode,
   type ChatSessionSettings,
 } from '../composables/useChatSessions'
@@ -44,6 +45,7 @@ interface SendOptions {
   skipAppendUser?: boolean
   isAutoRetry?: boolean
   skipTitleGen?: boolean
+  resumeRequest?: ChatMessage['pendingResponse']
 }
 
 const {
@@ -73,6 +75,10 @@ const modelDisplayMap = computed(() => {
 const input = ref('')
 const sending = ref(false)
 const waitingChat = ref(false)
+const turnRoutedModel = ref<{ sessionId: string; model: string } | null>(null)
+const activeTurnRoutedModel = computed(() =>
+  turnRoutedModel.value?.sessionId === activeSession.value?.id ? turnRoutedModel.value?.model : null,
+)
 const summarizing = ref(false)
 const sendError = ref('')
 const messagesEl = ref<HTMLElement | null>(null)
@@ -226,11 +232,11 @@ async function maybeGenerateTitle(
   if (titleGenInFlight.value) return
   titleGenInFlight.value = true
   try {
-    const { title, usage, resolvedModel } = await generateSessionTitle({
+    const { title, usage } = await generateSessionTitle({
       apiKey: key, model, firstUserMessage: firstUserText, taskId, gwSessionId,
     })
     if (activeSession.value?.id !== sessionId || !title) return
-    accumulateUsage({ title, ...(resolvedModel ? { lastResolvedModel: resolvedModel } : {}) }, usage)
+    accumulateUsage({ title }, usage)
   } catch { /* non-critical */ } finally {
     titleGenInFlight.value = false
   }
@@ -254,13 +260,14 @@ async function send(opts?: SendOptions) {
     openKeyModal('manual')
     return
   }
-  if (!selectedKeyId.value) {
+  const keyId = selectedKeyId.value
+  if (!keyId) {
     sendError.value = t('chat.selectKeyRequired')
     openKeyModal('manual')
     return
   }
 
-  const { gwSessionId, taskId } = ensureSessionApiKey(selectedKeyId.value)
+  const { gwSessionId, taskId } = ensureSessionApiKey(keyId)
   const session = activeSession.value!
   const settings = session.settings
   const modelForTurn = pickerModel.value
@@ -279,6 +286,7 @@ async function send(opts?: SendOptions) {
 
   await scrollToBottom()
   sending.value = true
+  turnRoutedModel.value = null
   waitingChat.value = !stream
   abortCtrl = new AbortController()
   const assistantIdx = nextMessages.length
@@ -292,6 +300,7 @@ async function send(opts?: SendOptions) {
       messages: nextMessages,
       taskId,
       gwSessionId,
+      resumeRequest: opts?.resumeRequest?.apiKeyId === keyId ? opts.resumeRequest : undefined,
       stream,
       signal: abortCtrl.signal,
       maxTokens: settings.maxTokens,
@@ -301,6 +310,19 @@ async function send(opts?: SendOptions) {
       frequencyPenalty: settings.frequencyPenalty,
       stop: settings.stop,
       systemPrompt: settings.systemPrompt,
+      onStartedRequest: (request) => {
+        const current = activeSession.value
+        if (!current || current.id !== session.id) return
+        const msgs = [...current.messages]
+        const user = msgs[assistantIdx - 1]
+        if (user?.role === 'user') {
+          msgs[assistantIdx - 1] = { ...user, pendingResponse: { ...request, apiKeyId: keyId } }
+          updateActive({ messages: msgs })
+        }
+      },
+      onRoutedModel: (model) => {
+        if (activeSession.value?.id === session.id) turnRoutedModel.value = { sessionId: session.id, model }
+      },
       onDelta: (delta) => {
         const current = activeSession.value
         if (!current || current.id !== session.id) return
@@ -312,7 +334,12 @@ async function send(opts?: SendOptions) {
       },
     })
 
-    const finalMsgs = [...(activeSession.value?.messages ?? withPlaceholder)]
+    if (activeSession.value?.id !== session.id) return
+    const finalMsgs = [...activeSession.value.messages]
+    const user = finalMsgs[assistantIdx - 1]
+    if (user?.pendingResponse && !result.interrupted) {
+      finalMsgs[assistantIdx - 1] = { ...user, pendingResponse: undefined }
+    }
     if (finalMsgs[assistantIdx]) {
       finalMsgs[assistantIdx] = {
         role: 'assistant',
@@ -323,7 +350,7 @@ async function send(opts?: SendOptions) {
       }
     }
     accumulateUsage(
-      { messages: finalMsgs, ...(result.resolvedModel ? { lastResolvedModel: result.resolvedModel } : {}) },
+      { messages: finalMsgs, lastResolvedModel: result.resolvedModel },
       result.usage,
     )
     if (result.gwSessionId) setGwSessionId(result.gwSessionId, selectedKeyId.value)
@@ -333,6 +360,7 @@ async function send(opts?: SendOptions) {
       void maybeGenerateTitle(session.id, text, key, modelForTurn, taskId, result.gwSessionId)
     }
   } catch (e: unknown) {
+    if (activeSession.value?.id !== session.id) return
     if (isAbortError(e)) {
       sendError.value = t('chat.aborted')
       const errMsgs = [...(activeSession.value?.messages ?? withPlaceholder)]
@@ -362,6 +390,7 @@ async function send(opts?: SendOptions) {
   } finally {
     sending.value = false
     waitingChat.value = false
+    turnRoutedModel.value = null
     abortCtrl = null
     await scrollToBottom()
   }
@@ -375,11 +404,12 @@ function titleFromTruncated(text: string): string {
 async function resendUserMessage(userIdx: number) {
   const msg = messages.value[userIdx]
   if (!msg || msg.role !== 'user' || sending.value) return
+  const resumeRequest = msg.requestedModel === pickerModel.value ? msg.pendingResponse : undefined
   const kept = messages.value.slice(0, userIdx + 1).map((m, i) =>
-    i === userIdx ? { ...m, requestedModel: pickerModel.value } : m,
+    i === userIdx ? { ...m, requestedModel: pickerModel.value, pendingResponse: resumeRequest } : m,
   )
   updateActive({ messages: kept })
-  await send({ text: msg.content, skipAppendUser: true, skipTitleGen: true })
+  await send({ text: msg.content, skipAppendUser: true, skipTitleGen: true, resumeRequest })
 }
 
 function clearChat() {
@@ -440,7 +470,6 @@ async function runSummarize() {
       {
         summary: result.summary,
         ...(result.title ? { title: result.title } : {}),
-        ...(result.resolvedModel ? { lastResolvedModel: result.resolvedModel } : {}),
       },
       result.usage,
     )
@@ -575,11 +604,14 @@ async function runSummarize() {
             <span class="mode-badge">
               {{ sessionSettings.mode === 'chat' ? t('chat.mode.badgeChat') : t('chat.mode.badgeStream') }}
             </span>
-            <span class="chat-session-bar__model">
+            <span class="chat-session-bar__model" aria-live="polite">
               {{ t('chat.session.current', {
                 model: pickerModel === 'auto' ? t('chat.auto') : (modelDisplayMap.get(pickerModel) || pickerModel),
               }) }}
-              <template v-if="activeSession.lastResolvedModel">
+              <template v-if="activeTurnRoutedModel">
+                · {{ modelDisplayMap.get(activeTurnRoutedModel) || activeTurnRoutedModel }}
+              </template>
+              <template v-else-if="activeSession.lastResolvedModel">
                 · {{ t('chat.session.lastResolved', {
                   model: modelDisplayMap.get(activeSession.lastResolvedModel) || activeSession.lastResolvedModel,
                 }) }}

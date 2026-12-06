@@ -67,6 +67,7 @@ func (a *pendingStoreAdapter) toEntry(r *pending.Response) *session.PendingEntry
 		Status:       string(r.Status),
 		Body:         r.Body,
 		ContentType:  r.ContentType,
+		RoutedModel:  r.RoutedModel,
 		ProviderID:   r.ProviderID,
 		CredentialID: r.CredentialID,
 		IsStream:     r.IsStream,

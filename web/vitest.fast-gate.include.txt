@@ -18,7 +18,7 @@
 #   `internal/vitestfastguard/gate_test.go`
 #   ⇒ ★ 清单与规则算出的集合不一致 ⇒ **门红** ★
 #
-# ★ 规则 A ｜ 命中 208 文件 ｜ 用例 1926 ｜ 扫描 662 文件
+# ★ 规则 A ｜ 命中 213 文件 ｜ 用例 1947 ｜ 扫描 669 文件
 # ★ ★ **数字会漂**（★ 仓库一变就过期 ★）⇒ ★ **别拿它当事实源** ★
 # ★ ★ 事实源 = 规则当前算出的集合 ★（★ 由门断言 ★）★
 src/App.route-transition.spec.ts
@@ -27,6 +27,7 @@ src/api/_core.test.ts
 src/api/admin-proxy.test.ts
 src/api/dashboard-trend-normalize.test.ts
 src/api/envelope_code.test.ts
+src/api/pending-cache.test.ts
 src/api/probe-lane.test.ts
 src/api/providers.lifecycle.test.ts
 src/api/reportrollup.test.ts
@@ -122,11 +123,13 @@ src/config/window-class.spec.ts
 src/hooks/degradeConsumersParity.test.ts
 src/i18n/arrayMessage.test.ts
 src/i18n/batchDeleteDeadKeysScope.test.ts
+src/i18n/callSitePlaceholderArgs.test.ts
 src/i18n/callSitePlaceholderCoverage.test.ts
 src/i18n/emptyStateKeyResolution.test.ts
 src/i18n/errorSurface.test.ts
 src/i18n/glyphIconsLocale.test.ts
 src/i18n/hardcodedCjk.maskInvariance.test.ts
+src/i18n/hardcodedCjkBaselineGovernance.test.ts
 src/i18n/hardcoded_cjk.baseline.test.ts
 src/i18n/keys_referenced.test.ts
 src/i18n/localeKeyParity.test.ts
@@ -154,9 +157,11 @@ src/lib/piAnalysisStats.test.ts
 src/lib/shell/hyper/back.spec.ts
 src/lib/shell/hyper/capabilities.spec.ts
 src/lib/shell/hyper/context.spec.ts
+src/lib/shell/hyper/degraded.spec.ts
 src/lib/shell/hyper/dragDismiss.test.ts
 src/lib/shell/hyper/gates.spec.ts
 src/lib/shell/hyper/hyperPages.spec.ts
+src/lib/shell/hyper/pluginIframeBridge.spec.ts
 src/lib/shell/hyper/title.spec.ts
 src/lib/stageTreeGlyphs.designParity.test.ts
 src/operations.permissions.test.ts

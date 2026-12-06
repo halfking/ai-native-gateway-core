@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/kaixuan/llm-gateway-go/internal/routedmodel"
 	"github.com/kaixuan/llm-gateway-go/provider"
 	"github.com/kaixuan/llm-gateway-go/ratelimit"
 )
@@ -30,7 +31,7 @@ type QualitySignals struct {
 // net/http server's automatic Content-Length inference.
 func copyNonStreamResponseHeaders(dst, src http.Header, bodyLength int) {
 	for k, vs := range src {
-		if ratelimit.IsGatewayRateLimitScopeHeader(k) {
+		if ratelimit.IsGatewayRateLimitScopeHeader(k) || strings.EqualFold(k, routedmodel.Header) {
 			continue
 		}
 		if strings.EqualFold(k, "Content-Length") ||

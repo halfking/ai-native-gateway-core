@@ -2,8 +2,24 @@ package executors
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 )
+
+func TestImplicitContinuationSkipsWebAndUtilityRequests(t *testing.T) {
+	for _, purpose := range []string{"", "chat_reply", "session_title", "session_summary"} {
+		r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+		r.Header.Set("X-Gw-Request-Purpose", purpose)
+		if got, want := usesImplicitContinuation(r), purpose == ""; got != want {
+			t.Fatalf("purpose=%q allows implicit continuation=%t, want %t", purpose, got, want)
+		}
+		r.Header.Set("X-Gw-Is-Auto", "true")
+		if usesImplicitContinuation(r) {
+			t.Fatalf("internal utility purpose=%q allows implicit continuation", purpose)
+		}
+	}
+}
 
 // TestContinuationTrim_LongCorpusNotFlagged is the regression guard for the
 // 2026-08-06 classifier fix.

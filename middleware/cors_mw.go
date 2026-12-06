@@ -3,6 +3,8 @@ package middleware
 import (
 	"net/http"
 	"strings"
+
+	"github.com/kaixuan/llm-gateway-go/internal/routedmodel"
 )
 
 type CORSMiddleware struct {
@@ -52,6 +54,7 @@ func (m *CORSMiddleware) Wrap(next http.Handler) http.Handler {
 
 		w.Header().Set("Access-Control-Allow-Methods", m.allowMethods)
 		w.Header().Set("Access-Control-Allow-Headers", m.allowHeaders)
+		w.Header().Add("Access-Control-Expose-Headers", routedmodel.Header)
 		w.Header().Set("Access-Control-Max-Age", m.maxAge)
 
 		if r.Method == http.MethodOptions {

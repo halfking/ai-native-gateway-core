@@ -490,8 +490,11 @@ func (d *Decider) Decide(ctx context.Context, sigs ClassificationSignals, apiKey
 			requestedWorkType = ""
 		}
 	}
-	// Step 0: check session intent cache (skip if no sessionID or cache disabled)
-	if sessionID != "" && d.intentCache != nil {
+	learningActive := len(d.workTypeRouteStore.learnedCandidates(requestedWorkType)) > 0
+	// A cached winner cannot carry the learned recovery plan. Bypassing the
+	// cache for learned work also keeps the winner out of cache on opt-out.
+	useIntentCache := !learningActive && sessionID != "" && d.intentCache != nil
+	if useIntentCache {
 		// 2026-07-27 concurrency fix: use IncrementHit so the read-modify-write
 		// of HitCount happens under a single write lock. The previous
 		// Get→HitCount++→Put pattern raced across concurrent requests on the
@@ -731,8 +734,13 @@ func (d *Decider) Decide(ctx context.Context, sigs ClassificationSignals, apiKey
 	if d.overrideStore != nil {
 		pins = d.overrideStore.GetPins(task, prof)
 	}
-	if d.workTypeRouteStore != nil {
-		recommended = d.workTypeRouteStore.ApplyTierPolicyWithWorkType(recommended, task, requestedWorkType, append(pins, rolePrefs...))
+	var tierFailoverModels []string
+	if store := d.workTypeRouteStore; store != nil {
+		routes := store.routesForPolicy(task, requestedWorkType)
+		if learningActive {
+			tierFailoverModels = store.tierFailoverModelsWithRoutes(recommended, routes)
+		}
+		recommended = store.applyTierPolicyWithRoutes(recommended, routes, append(pins, rolePrefs...))
 	}
 
 	// Step 3b（R48, 2026-09-20）: role × kind promotion —— work-type tier
@@ -756,6 +764,7 @@ func (d *Decider) Decide(ctx context.Context, sigs ClassificationSignals, apiKey
 			recordRoleFallbackLayer(roleFallbackLayer)
 			if hit != preRoleWinner {
 				routingSource = "role_route"
+				tierFailoverModels = withRoleFailoverHead(tierFailoverModels, rolePrefs, recommended)
 			}
 		}
 	}
@@ -769,6 +778,7 @@ func (d *Decider) Decide(ctx context.Context, sigs ClassificationSignals, apiKey
 	}
 	if len(recommended) > 0 && recommended[0].Candidate.CanonicalName != beforePinWinner {
 		routingSource = "override_pin"
+		tierFailoverModels = withRoleFailoverHead(tierFailoverModels, []string{recommended[0].Candidate.CanonicalName}, recommended)
 	}
 	if len(recommended) > resultTopN {
 		recommended = recommended[:resultTopN]
@@ -779,6 +789,9 @@ func (d *Decider) Decide(ctx context.Context, sigs ClassificationSignals, apiKey
 	}
 
 	winner := recommended[0]
+	if winner.Breakdown.RouteTier == "learned" && routingSource != "override_pin" && routingSource != "role_route" {
+		routingSource = "work_type_route"
+	}
 
 	decision := &Decision{
 		ChosenModel:        winner.Candidate.CanonicalName,
@@ -791,6 +804,7 @@ func (d *Decider) Decide(ctx context.Context, sigs ClassificationSignals, apiKey
 		Reason:             cls.Reason,
 		ExternalUsage:      cls.ExternalUsage,
 		CandidatesTopN:     recommended,
+		TierFailoverModels: tierFailoverModels,
 		// 根修 5：宽退路池（48h 热度榜 LIMIT 32）——V1 与 V2 同款字段语义，
 		// 避免 V1/V2 退路能力分叉（V1 不是默认路径，但字段契约一致）。
 		ReselectCandidates: reselectCandidatesForAccessor(ctx, d.index, winner.Candidate.CanonicalName, ReselectPoolLimit),
@@ -825,8 +839,11 @@ func (d *Decider) Decide(ctx context.Context, sigs ClassificationSignals, apiKey
 				decision.Tier = tierResult.Tier
 				decision.TierReason = tierResult.Reason
 				decision.TierSource = tierResult.ConfigSource
-				// TierFailoverModels will be populated from tierResult by the caller
-				decision.TierFailoverModels = tierResult.FallbackTiers
+				// The learned recovery plan already contains the canonical
+				// model names required by dispatch.
+				if len(decision.TierFailoverModels) == 0 {
+					decision.TierFailoverModels = tierResult.FallbackTiers
+				}
 			}
 		}
 	}
@@ -836,8 +853,8 @@ func (d *Decider) Decide(ctx context.Context, sigs ClassificationSignals, apiKey
 	// P2.2: fire-and-forget feedback for the learning loop (fresh decisions only).
 	d.recordFeedbackAsync(ctx, decision, apiKeyID, sessionID, sigs.ClientType)
 
-	// Step 4: cache the intent for this session
-	if sessionID != "" && d.intentCache != nil {
+	// A refresh may have supplied learned routes after the cache check.
+	if useIntentCache && winner.Breakdown.RouteTier != "learned" {
 		cachedPut := CachedIntent{
 			TaskType:     decision.TaskType,
 			WorkType:     requestedWorkType,

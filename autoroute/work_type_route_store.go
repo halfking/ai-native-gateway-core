@@ -23,6 +23,7 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -37,17 +38,19 @@ type WorkTypeRoute struct {
 	Weight           float64
 	MinScore         float64
 	TaskQualityScore float64
-	Tier             string // "primary" | "secondary" | "fallback"
+	Tier             string // "primary" | "secondary" | "fallback" | "learned"
 }
 
 // wtRouteSnapshot is the immutable point-in-time view indexed by both the
 // legacy L1 task type and the exact enabled work type key.
 type wtRouteSnapshot struct {
-	byTaskType    map[string][]WorkTypeRoute
-	byWorkTypeKey map[string][]WorkTypeRoute
-	workTypeL1    map[string]string
-	LoadedAt      time.Time
-	Version       uint64
+	byTaskType       map[string][]WorkTypeRoute
+	byWorkTypeKey    map[string][]WorkTypeRoute
+	workTypeL1       map[string]string
+	workTypePrompts  map[string]workTypePromptRules
+	configuredModels map[string]map[string]struct{}
+	LoadedAt         time.Time
+	Version          uint64
 }
 
 // WorkTypeRouteStore loads and exposes work_type_model_route rows.
@@ -55,6 +58,9 @@ type WorkTypeRouteStore struct {
 	pool     *pgxpool.Pool
 	snapshot atomic.Pointer[wtRouteSnapshot]
 	version  atomic.Uint64
+
+	learningMu sync.Mutex
+	learning   atomic.Pointer[workTypeLearningSnapshot]
 }
 
 // NewWorkTypeRouteStore constructs an empty store. Call Reload before first use.
@@ -91,7 +97,7 @@ func (s *WorkTypeRouteStore) Reload(ctx context.Context) error {
 	}
 
 	configRows, err := s.pool.Query(ctx, `
-		SELECT key, l1_task_type
+		SELECT key, label, l1_task_type, prompt_keywords
 		FROM work_type_config
 		WHERE enabled = TRUE
 	`)
@@ -101,30 +107,43 @@ func (s *WorkTypeRouteStore) Reload(ctx context.Context) error {
 	defer configRows.Close()
 
 	snap := &wtRouteSnapshot{
-		byTaskType:    make(map[string][]WorkTypeRoute),
-		byWorkTypeKey: make(map[string][]WorkTypeRoute),
-		workTypeL1:    make(map[string]string),
-		LoadedAt:      time.Now(),
+		byTaskType:       make(map[string][]WorkTypeRoute),
+		byWorkTypeKey:    make(map[string][]WorkTypeRoute),
+		workTypeL1:       make(map[string]string),
+		workTypePrompts:  make(map[string]workTypePromptRules),
+		configuredModels: make(map[string]map[string]struct{}),
+		LoadedAt:         time.Now(),
 	}
 	for configRows.Next() {
-		var key, l1TaskType string
-		if err := configRows.Scan(&key, &l1TaskType); err != nil {
+		var key, label, l1TaskType string
+		var keywords []string
+		if err := configRows.Scan(&key, &label, &l1TaskType, &keywords); err != nil {
 			return err
 		}
 		snap.workTypeL1[key] = l1TaskType
+		if isSupportedTaskType(l1TaskType) {
+			rules := workTypePromptRules{label: strings.ToLower(strings.TrimSpace(label))}
+			for _, keyword := range keywords {
+				if keyword = strings.ToLower(strings.TrimSpace(keyword)); keyword != "" {
+					rules.keywords = append(rules.keywords, keyword)
+				}
+			}
+			snap.workTypePrompts[key] = rules
+		}
 	}
 	if err := configRows.Err(); err != nil {
 		return err
 	}
+	snap.markDistinctiveWorkTypeKeywords()
 
 	rows, err := s.pool.Query(ctx, `
 		SELECT r.work_type_key, c.l1_task_type, r.canonical_name,
 		       COALESCE(r.weight, 1.0), COALESCE(r.min_score, 0),
 		       COALESCE(r.task_quality_score, 0),
-		       COALESCE(r.tier, 'secondary')
+		       COALESCE(r.tier, 'secondary'), r.enabled
 		FROM work_type_model_route r
 		JOIN work_type_config c ON c.key = r.work_type_key
-		WHERE r.enabled = TRUE AND c.enabled = TRUE
+		WHERE c.enabled = TRUE
 		ORDER BY c.l1_task_type,
 		         CASE r.tier WHEN 'primary' THEN 0 WHEN 'secondary' THEN 1 WHEN 'fallback' THEN 2 ELSE 3 END,
 		         r.weight DESC, r.work_type_key
@@ -136,9 +155,19 @@ func (s *WorkTypeRouteStore) Reload(ctx context.Context) error {
 
 	for rows.Next() {
 		var r WorkTypeRoute
+		var enabled bool
 		if err := rows.Scan(&r.WorkTypeKey, &r.L1TaskType, &r.CanonicalName,
-			&r.Weight, &r.MinScore, &r.TaskQualityScore, &r.Tier); err != nil {
+			&r.Weight, &r.MinScore, &r.TaskQualityScore, &r.Tier, &enabled); err != nil {
 			return err
+		}
+		names := snap.configuredModels[r.WorkTypeKey]
+		if names == nil {
+			names = make(map[string]struct{})
+			snap.configuredModels[r.WorkTypeKey] = names
+		}
+		names[normalizeCanonicalName(r.CanonicalName)] = struct{}{}
+		if !enabled {
+			continue
 		}
 		snap.workTypeL1[r.WorkTypeKey] = r.L1TaskType
 		snap.byWorkTypeKey[r.WorkTypeKey] = append(snap.byWorkTypeKey[r.WorkTypeKey], r)
@@ -268,10 +297,15 @@ func (s *WorkTypeRouteStore) routesForPolicy(taskType, workType string) []WorkTy
 	if s == nil {
 		return nil
 	}
-	if routes, ok := s.RoutesForWorkType(workType); ok && len(routes) > 0 {
-		return routes
+	snapshot := s.current()
+	workType = strings.TrimSpace(workType)
+	if isSupportedTaskType(snapshot.workTypeL1[workType]) {
+		routes := s.withLearnedRoutes(snapshot.byWorkTypeKey[workType], snapshot.configuredModels[workType], workType)
+		if len(routes) > 0 {
+			return routes
+		}
 	}
-	return s.current().byTaskType[taskType]
+	return snapshot.byTaskType[taskType]
 }
 
 func (s *WorkTypeRouteStore) applyTierPolicy(scored []ScoredCandidate, taskType string, pinned []string) []ScoredCandidate {
@@ -341,7 +375,7 @@ func (s *WorkTypeRouteStore) tierFailoverModelsWithRoutes(scored []ScoredCandida
 
 	models := make([]string, 0, len(eligibleTierByModel))
 	seen := make(map[string]struct{}, len(eligibleTierByModel))
-	for rank := activeRank; rank <= 2; rank++ {
+	for rank := activeRank; rank <= routeTierRank("learned"); rank++ {
 		for _, candidate := range scored {
 			name := normalizeCanonicalName(candidate.Candidate.CanonicalName)
 			candidateRank, eligible := eligibleTierByModel[name]
@@ -371,7 +405,7 @@ func eligibleTierByModel(scored []ScoredCandidate, routes []WorkTypeRoute, exclu
 				continue
 			}
 			rank := routeTierRank(route.Tier)
-			if rank > 2 {
+			if rank == 4 {
 				continue
 			}
 			if previous, ok := eligible[name]; !ok || rank < previous {
@@ -400,13 +434,15 @@ func routeTierRank(tier string) int {
 		return 1
 	case "fallback":
 		return 2
-	default:
+	case "learned":
 		return 3
+	default:
+		return 4
 	}
 }
 
 func routeTierName(rank int) string {
-	return []string{"primary", "secondary", "fallback"}[rank]
+	return []string{"primary", "secondary", "fallback", "learned"}[rank]
 }
 
 // ApplyBoost modifies scored candidates in-place. It is idempotent for a
