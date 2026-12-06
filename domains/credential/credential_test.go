@@ -447,8 +447,10 @@ func TestWriter_NewWriter_EnabledAndErrors(t *testing.T) {
 		t.Error("nil writer should report Enabled()=false")
 	}
 	// All Writer methods on a nil writer return ErrNoDatabase.
-	if err := w.RestoreOnSuccess(context.Background(), 1, ""); err != ErrNoDatabase {
+	if changed, err := w.RestoreOnSuccess(context.Background(), 1, ""); err != ErrNoDatabase {
 		t.Errorf("nil RestoreOnSuccess: want ErrNoDatabase, got %v", err)
+	} else if changed {
+		t.Errorf("nil RestoreOnSuccess: want changed=false, got true")
 	}
 	if err := w.WriteOnError(context.Background(), 1, "m", Failure{Kind: errorsx.KindNetwork}); err != ErrNoDatabase {
 		t.Errorf("nil WriteOnError: want ErrNoDatabase, got %v", err)

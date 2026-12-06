@@ -48,9 +48,9 @@ type fakeNodeHealthState struct {
 
 func (f *fakeNodeHealthState) Enabled() bool { return f.enabled }
 
-func (f *fakeNodeHealthState) RestoreOnSuccess(context.Context, int, string) error {
+func (f *fakeNodeHealthState) RestoreOnSuccess(context.Context, int, string) (bool, error) {
 	f.restoreOnSuccessCall++
-	return nil
+	return false, nil
 }
 
 func (f *fakeNodeHealthState) WriteOnError(context.Context, int, string, credential.Failure) error {

@@ -96,6 +96,27 @@ done
 unset __d __p
 
 echo "==> [3/3] 部署 (docker-compose.v4-local.yml)"
+
+# ★ L381 轮（★ owner 显式授权）：★ 部署前把 L373 轮坐实的四条前提做成**逐条诊断** ★
+#   ⇒ ★ 预检脚本是**只读**的（★ 不建网络、不起容器、不建目录、不改权限 ★）
+#   ⇒ ★ 退出码：0 = 无阻塞项（★ 继续部署 ★）；78 = 本机没有 docker ⇒ **本轮不可验**
+#     （★ 继续、★ 但那不是「前提满足」★）；★ 其它非零 = 有阻塞项 ⇒ **中止、★
+#     不进入部署** ★
+#   ⇒ ★ 为什么放在 bind 目录建好**之后**：★ L376 那条修法把目录建出来并放开权限 ★
+#     ⇒ ★ 预检看到的是**修法之后**的真实状态、★ 而不是修法之前 ⇒ ★ 它的判红才
+#     ★ 真的意味着「还差什么」 ★
+__preflight_rc=0
+if [ ! -f "$REPO_ROOT/scripts/local-v4-preflight.sh" ]; then
+  echo "!! 找不到部署预检脚本：★ $REPO_ROOT/scripts/local-v4-preflight.sh ★" >&2
+  exit 1
+fi
+bash "$REPO_ROOT/scripts/local-v4-preflight.sh" || __preflight_rc=$?
+if [ "$__preflight_rc" -ne 0 ] && [ "$__preflight_rc" -ne 78 ]; then
+  echo "!! 部署前可达性预检未通过（★ 退出码 ${__preflight_rc} ★）⇒ ★ 中止、★ 不进入部署 ★" >&2
+  exit "$__preflight_rc"
+fi
+unset __preflight_rc
+
 docker compose -f docker-compose.v4-local.yml up -d
 
 echo "==> 完成。健康检查: curl http://127.0.0.1:18781/healthz"
