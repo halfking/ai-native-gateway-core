@@ -461,4 +461,24 @@ export default {
     loadFailed: '月账单没能加载出来，请重试',
     exportFailed: '账单 CSV 没能导出，请重试',
   },
+  maas: {
+    pool: {
+      subscriptionQuota: '订阅额度',
+      granted: '信用积分',
+      purchased: '充值积分',
+    },
+    orderStatus: {
+      pending: '待支付',
+      paid: '已支付',
+      cancelled: '已取消',
+      expired: '已过期',
+    },
+    ledgerType: {
+      consume: '消耗',
+      topup: '充值',
+      subscribe: '订阅',
+      adjust: '调整',
+      refund: '退款',
+    },
+  },
 }

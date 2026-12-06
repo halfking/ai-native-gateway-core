@@ -448,4 +448,24 @@ export default {
     loadFailed: '月帳單未能載入，請重試',
     exportFailed: '帳單 CSV 未能匯出，請重試',
   },
+  maas: {
+    pool: {
+      subscriptionQuota: '訂閱額度',
+      granted: '信用積分',
+      purchased: '儲值積分',
+    },
+    orderStatus: {
+      pending: '等待付款',
+      paid: '付款完成',
+      cancelled: '已取消訂單',
+      expired: '已過期',
+    },
+    ledgerType: {
+      consume: '使用扣減',
+      topup: '儲值',
+      subscribe: '訂閱',
+      adjust: '調整',
+      refund: '退款作業',
+    },
+  },
 }

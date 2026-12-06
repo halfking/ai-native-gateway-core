@@ -123,9 +123,6 @@ vi.mock('../../api', () => {
       return payload()
     }),
     getAdminMaasAccount: vi.fn(async () => payload()),
-    MAAS_LEDGER_TYPE_LABELS: { consume: '消耗', topup: '充值', subscribe: '订阅', adjust: '调整', refund: '退款' },
-    MAAS_POOL_LABELS: { subscription_quota: '订阅额度', granted: '信用积分', purchased: '充值积分' },
-    MAAS_ORDER_STATUS_LABELS: { pending: '待支付', paid: '已支付', cancelled: '已取消', expired: '已过期' },
   }
 })
 
@@ -172,6 +169,11 @@ const i18n = createI18n({
           ledgerBalance: '余额', ledgerNote: '备注', consumptionStats: '消耗统计', goBuy: '去购买',
           walletQuotaRemaining: '剩余订阅额度', walletGrantedBalance: '赠送积分',
           walletPurchasedBalance: '充值积分', walletTotalAvailable: '可用总额',
+        },
+        maas: {
+          pool: { subscriptionQuota: '订阅额度', granted: '信用积分', purchased: '充值积分' },
+          orderStatus: { pending: '待支付', paid: '已支付', cancelled: '已取消', expired: '已过期' },
+          ledgerType: { consume: '消耗', topup: '充值', subscribe: '订阅', adjust: '调整', refund: '退款' },
         },
       },
       hyper: { dataView: { table: '表格', cards: '卡片' } },
