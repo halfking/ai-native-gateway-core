@@ -3,6 +3,7 @@ package billing
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -74,7 +75,7 @@ func newFakePackStore(packs ...*Pack) *fakePackStore {
 	return f
 }
 
-func (f *fakePackStore) Exec(_ context.Context, _ string, args ...any) (pgconn.CommandTag, error) {
+func (f *fakePackStore) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
 	amount, _ := args[0].(int64)
 	packID, _ := args[1].(int64)
 
@@ -88,24 +89,39 @@ func (f *fakePackStore) Exec(_ context.Context, _ string, args ...any) (pgconn.C
 		f.beforeExec(packID, amount)
 	}
 	bal, ok := f.balances[packID]
-	if !ok || !f.active[packID] || bal < amount {
+	if !ok {
+		return pgconn.NewCommandTag("UPDATE 0"), nil
+	}
+	// ★ ★ 【★ 关键：★ 守卫【★ 只按收到的 SQL 里实际写了什么 ★】施加 ★】★★★：
+	// ★ ★ 这不是装饰 —— ★ ★ **先前这一版 fake 把 SQL 整个忽略、★ 自己硬塞了
+	// 守卫** ⇒ ⇒ **而那会让「★ 有人把守卫从 SQL 里删掉 ★」这件事【★ 完全测不到 ★】**
+	// （★ 实测：★ 删掉 `remaining_amount >= $1` 后、★ 无库腿【★ 16 条全绿 ★】★
+	// ⇒ ★ ⇒ **假绿 ★**）★ ⇒ ⇒ 所以这里改成：**SQL 里没有的守卫、fake 就不施加** ★
+	// ⇒ ⇒ **放松守卫 ⇒ 无库腿当场打红** ★ ｜｜★★ ★ 【★ 三条守卫的判据 ★】★★：
+	// ★ ① 余额守卫 `remaining_amount >= $1` ★；★ ② 状态守卫 `status = 'active'` ★；
+	// ★ ③ 扣空置 `'depleted'` ★
+	if strings.Contains(sql, "status = 'active'") && !f.active[packID] {
+		return pgconn.NewCommandTag("UPDATE 0"), nil
+	}
+	if strings.Contains(sql, "remaining_amount >= $1") && bal < amount {
 		// ★ 守卫失配 ⇒ 0 行（★ Postgres 的 UPDATE 语义 ★）
 		return pgconn.NewCommandTag("UPDATE 0"), nil
 	}
 	f.balances[packID] = bal - amount
-	if f.balances[packID] <= 0 {
+	if strings.Contains(sql, "'depleted'") && f.balances[packID] <= 0 {
 		f.active[packID] = false
 	}
 	return pgconn.NewCommandTag("UPDATE 1"), nil
 }
 
-func (f *fakePackStore) QueryRow(_ context.Context, _ string, args ...any) pgx.Row {
+func (f *fakePackStore) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
 	packID, _ := args[0].(int64)
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.readCalls++
-	if !f.active[packID] {
+	// ★ 同上：★ 只按收到的 SQL 里实际写了什么施加 ★
+	if strings.Contains(sql, "status = 'active'") && !f.active[packID] {
 		// ★ 已 depleted／expired 的包读出来是 0 行 ★
 		return fakePackRow{found: false}
 	}
@@ -124,6 +140,30 @@ func (f *fakePackStore) execAmounts() []int64 {
 	out := make([]int64, len(f.execCalls))
 	copy(out, f.execCalls)
 	return out
+}
+
+// TestPackDeductSQLKeepsGuards 把两条 SQL 的守卫**钉成文本指纹**。
+//
+// ★ 【★ 为什么需要这条 ★】★★★：★ fake store 现在**按收到的 SQL 里实际写了
+// 什么**施加守卫 ⇒ ⇒ 「放松守卫 ⇒ 无库腿打红」这件事已经由 fake 承担 ★
+// ⇒ ⇒ 而**这条**把「★ 守卫确实就写在 SQL 里 ★」也变成**逐字可判**的读数 ★
+// ⇒ ⇒ 两道合起来 ⇒ **扣减 SQL 的守卫被谁动过、这条腿都会红** ★
+//
+// ★ 【★ 而【★ 它的实测依据 ★】★★：★ 顾问复核用 `go test -overlay` 做过四个
+// 变异体 ★ ⇒ ★ 删掉 `AND remaining_amount >= $1`（★ 变异体 B ★）时、★ **旧版
+// fake 的无库腿 16 条全绿**（★ 假绿 ★）★ ⇒ ★ 而**真库腿**会红（★ 表上的
+// `CHECK (remaining_amount >= 0)` 兜住、★ 于是扣成负数前就报错 ★）★ ⇒ ⇒
+// **无库腿当时对「守卫被放松」是瞎的** ★ ⇒ ★ ⇒ 本条＋fake 的守卫生效化就是
+// 为补这个洞 ★ ★★
+func TestPackDeductSQLKeepsGuards(t *testing.T) {
+	assert.Contains(t, packDeductSQL, "remaining_amount >= $1",
+		"★ 扣减语句必须带余额守卫（★ 放松它＝放松超卖不变量 ★）★")
+	assert.Contains(t, packDeductSQL, "status = 'active'",
+		"★ 扣减语句必须带状态守卫（★ 否则已 depleted 的包会被再扣 ★）★")
+	assert.Contains(t, packDeductSQL, "'depleted'",
+		"★ 扣空必须置 depleted（★ 否则 GetPacks 仍会把它当有效包 ★）★")
+	assert.Contains(t, packReadRemainingSQL, "status = 'active'",
+		"★ 重读只看仍 active 的包（★ 否则已 depleted 的包会读出余额 ★）★")
 }
 
 // TestNextDeductAfterMiss 钉住「失配之后下一次扣多少」的三档口径。
