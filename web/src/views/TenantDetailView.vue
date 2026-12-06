@@ -653,7 +653,7 @@ watch(() => route.params.tenantId, loadTenant)
     <div v-else-if="tenant">
       <!-- Header -->
       <div class="tenant-header">
-        <button class="btn-back" @click="router.push('/tenants')">← 返回租户列表</button>
+        <button class="btn-back" @click="router.push('/tenants')">← {{ $t('tenants.detail.backToTenants') }}</button>
         <div class="header-main">
           <h1>
             <strong>{{ tenant.name }}</strong>
@@ -672,15 +672,15 @@ watch(() => route.params.tenantId, loadTenant)
       <!-- Tabs -->
       <div class="tabs">
         <button :class="{ active: activeTab === 'overview' }" @click="switchTab('overview')">{{ $t('tenants.detail.tabs.overview') }}</button>
-        <button :class="{ active: activeTab === 'users' }" @click="switchTab('users')">用户 ({{ tenant.user_count }})</button>
-        <button :class="{ active: activeTab === 'keys' }" @click="switchTab('keys')">密钥 ({{ tenant.api_key_count }})</button>
-        <button :class="{ active: activeTab === 'model-policies' }" @click="switchTab('model-policies')">模型管控</button>
+        <button :class="{ active: activeTab === 'users' }" @click="switchTab('users')">{{ $t('tenants.detail.tabs.users') }} ({{ tenant.user_count }})</button>
+        <button :class="{ active: activeTab === 'keys' }" @click="switchTab('keys')">{{ $t('tenants.detail.tabs.keys') }} ({{ tenant.api_key_count }})</button>
+        <button :class="{ active: activeTab === 'model-policies' }" @click="switchTab('model-policies')">{{ $t('tenants.detail.tabs.modelPolicies') }}</button>
         <button :class="{ active: activeTab === 'stats' }" @click="switchTab('stats')">{{ $t('tenants.detail.tabs.stats') }}</button>
- <button :class="{ active: activeTab === 'billing' }" @click="switchTab('billing')">计费审计</button>
-        <button :class="{ active: activeTab === 'wallet' }" @click="switchTab('wallet')">钱包</button>
- <button :class="{ active: activeTab === 'orders' }" @click="switchTab('orders')">订单</button>
- <button :class="{ active: activeTab === 'ledger' }" @click="switchTab('ledger')">账本</button>
-        <button :class="{ active: activeTab === 'org-quotas' }" @click="switchTab('org-quotas')">组织与用户配额</button>
+ <button :class="{ active: activeTab === 'billing' }" @click="switchTab('billing')">{{ $t('tenants.detail.tabs.billing') }}</button>
+        <button :class="{ active: activeTab === 'wallet' }" @click="switchTab('wallet')">{{ $t('tenants.detail.tabs.wallet') }}</button>
+ <button :class="{ active: activeTab === 'orders' }" @click="switchTab('orders')">{{ $t('tenants.detail.tabs.orders') }}</button>
+ <button :class="{ active: activeTab === 'ledger' }" @click="switchTab('ledger')">{{ $t('tenants.detail.tabs.ledger') }}</button>
+        <button :class="{ active: activeTab === 'org-quotas' }" @click="switchTab('org-quotas')">{{ $t('tenants.detail.tabs.orgQuotas') }}</button>
       </div>
 
       <!-- Overview Tab（2026-09-30 统计 UI 优化轮：KPI 升级为 主值+副指标+sparkline） -->
@@ -789,7 +789,7 @@ watch(() => route.params.tenantId, loadTenant)
               </td>
             </tr>
             <tr v-if="users.length === 0">
-              <td colspan="11" style="text-align:center; padding:40px; color: var(--muted)">无用户</td>
+              <td colspan="11" style="text-align:center; padding:40px; color: var(--muted)">{{ $t('tenants.detail.users.emptyNoResult') }}</td>
             </tr>
           </tbody>
         </table>
@@ -798,13 +798,13 @@ watch(() => route.params.tenantId, loadTenant)
       <!-- Keys Tab -->
       <div v-if="activeTab === 'keys'" class="tab-content">
         <div v-if="keyAppFilter || keyOwnerFilter" class="stats-asof">
-          <span v-if="keyAppFilter">应用 {{ keyAppFilter }}</span>
-          <span v-if="keyOwnerFilter">账号 {{ keyOwnerFilter }}</span>
-          <button type="button" class="btn btn-ghost btn-sm" @click="keyAppFilter = ''; keyOwnerFilter = ''">清除过滤</button>
+          <span v-if="keyAppFilter">{{ $t('tenants.detail.keys.filterApp', { v: keyAppFilter }) }}</span>
+          <span v-if="keyOwnerFilter">{{ $t('tenants.detail.keys.filterOwner', { v: keyOwnerFilter }) }}</span>
+          <button type="button" class="btn btn-ghost btn-sm" @click="keyAppFilter = ''; keyOwnerFilter = ''">{{ $t('tenants.detail.keys.clearFilter') }}</button>
         </div>
         <table class="table" style="width:100%">
           <thead>
-            <tr><th>ID</th><th>密钥前缀</th><th>别名</th><th>{{ $t('common.terms.application') }}</th><th>{{ $t('common.terms.status') }}</th><th>{{ $t('common.terms.requestCount') }}</th><th>{{ $t('common.terms.fee') }}</th><th>创建</th></tr>
+            <tr><th>ID</th><th>{{ $t('tenants.detail.keys.colKeyPrefix') }}</th><th>{{ $t('tenants.detail.keys.colAlias') }}</th><th>{{ $t('common.terms.application') }}</th><th>{{ $t('common.terms.status') }}</th><th>{{ $t('common.terms.requestCount') }}</th><th>{{ $t('common.terms.fee') }}</th><th>{{ $t('tenants.detail.keys.colCreated') }}</th></tr>
           </thead>
           <tbody>
             <tr v-for="k in sortedVisibleKeys" :key="k.id" :class="{ 'highlight-row': highlightKeyId === k.id }">
@@ -821,7 +821,7 @@ watch(() => route.params.tenantId, loadTenant)
               <td class="mono">{{ fmtTime(k.created_at) }}</td>
             </tr>
             <tr v-if="visibleKeys.length === 0">
-              <td colspan="8" style="text-align:center; padding:40px; color: var(--muted)">无密钥</td>
+              <td colspan="8" style="text-align:center; padding:40px; color: var(--muted)">{{ $t('tenants.detail.keys.emptyNoResult') }}</td>
             </tr>
           </tbody>
         </table>
