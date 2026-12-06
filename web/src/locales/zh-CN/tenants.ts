@@ -118,6 +118,14 @@ export default {
     tabs: {
       overview: '概览',
       stats: '统计',
+      users: '用户',
+      keys: '密钥',
+      modelPolicies: '模型管控',
+      billing: '计费审计',
+      wallet: '钱包',
+      orders: '订单',
+      ledger: '账本',
+      orgQuotas: '组织与用户配额',
     },
     overview: {
       userCount: '用户数',
@@ -168,6 +176,19 @@ export default {
       byCredits: '按积分',
       emptyNoResult: '窗口内无请求',
       appDistributionTitle: '应用分布 · Top 20',
+    },
+    backToTenants: '返回租户列表',
+    users: {
+      emptyNoResult: '无用户',
+    },
+    keys: {
+      emptyNoResult: '无密钥',
+      filterApp: '应用 {v}',
+      filterOwner: '账号 {v}',
+      clearFilter: '清除过滤',
+      colKeyPrefix: '密钥前缀',
+      colAlias: '别名',
+      colCreated: '创建',
     },
   },
   dashboard: {

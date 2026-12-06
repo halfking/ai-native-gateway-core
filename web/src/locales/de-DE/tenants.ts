@@ -115,6 +115,14 @@ export default {
     tabs: {
       overview: 'Übersicht',
       stats: 'Statistik',
+      users: 'Benutzer',
+      keys: 'API-Schlüssel',
+      modelPolicies: 'Modellrichtlinien',
+      billing: 'Abrechnungsprüfung',
+      wallet: 'Guthaben',
+      orders: 'Bestellungen',
+      ledger: 'Hauptbuch',
+      orgQuotas: 'Organisationen & Benutzerkontingente',
     },
     overview: {
       userCount: 'Benutzer',
@@ -165,6 +173,19 @@ export default {
       byCredits: 'Nach Credits',
       emptyNoResult: 'Keine Anfragen im Zeitfenster',
       appDistributionTitle: 'Anwendungsverteilung · Top 20',
+    },
+    backToTenants: 'Zurück zur Tenant-Liste',
+    users: {
+      emptyNoResult: 'Keine Benutzer',
+    },
+    keys: {
+      emptyNoResult: 'Keine API-Schlüssel',
+      filterApp: 'Anwendung {v}',
+      filterOwner: 'Konto {v}',
+      clearFilter: 'Filter zurücksetzen',
+      colKeyPrefix: 'Schlüsselpräfix',
+      colAlias: 'Bezeichnung',
+      colCreated: 'Erstellt',
     },
   },
   dashboard: {

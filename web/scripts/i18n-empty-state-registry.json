@@ -161,6 +161,14 @@
     {
       "key": "tenants.detail.stats.emptyNoResult",
       "kind": "NoResult"
+    },
+    {
+      "key": "tenants.detail.users.emptyNoResult",
+      "kind": "NoResult"
+    },
+    {
+      "key": "tenants.detail.keys.emptyNoResult",
+      "kind": "NoResult"
     }
   ]
 }
