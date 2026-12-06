@@ -221,8 +221,20 @@ func TestClientIPFromRequest(t *testing.T) {
 		addr    string
 		want    string
 	}{
-		{"xff preferred", map[string]string{"X-Forwarded-For": "10.0.0.1, 10.0.0.2"}, "1.1.1.1:1234", "10.0.0.1"},
-		{"xri fallback", map[string]string{"X-Real-IP": "10.0.0.3"}, "1.1.1.1:1234", "10.0.0.3"},
+		// ★★ L361 轮（★ 2026-12-06）★★：★ 前两例的期望值被**改写** ★
+		//
+		// ★ 原期望是「XFF 左most 优先」★ 而那**正是被修掉的缺陷**：★
+		// ★ nginx 用 $proxy_add_x_forwarded_for ⇒ **左most 由客户端控制** ★
+		// ★ ⇒ ★ 实测（245／154）：★ 每次换伪造 XFF 连错 ⇒ **连错 6 次全是 401、★
+		// ★   永不进验证码闸门** ★ ⇒ ★ **闸门可被完全绕过** ★
+		//
+		// ★ 而【正确的判定仓内早就有】：★ middleware.OriginMiddleware#resolveClientIP
+		// ★ —— 仅当直接 TCP 对端在 trusted-proxy allowlist 内才信 XFF ★
+		// ★ ⇒ ★ 本函数改为**优先**取中间件结论、★ 否则回落到 RemoteAddr ★
+		//
+		// ★ 所以这里的期望是「**未经中间件判定 ⇒ 不信头、★ 回落到对端**」★
+		{"xff ignored without trusted proxy", map[string]string{"X-Forwarded-For": "10.0.0.1, 10.0.0.2"}, "1.1.1.1:1234", "1.1.1.1"},
+		{"xri ignored without trusted proxy", map[string]string{"X-Real-IP": "10.0.0.3"}, "1.1.1.1:1234", "1.1.1.1"},
 		// RemoteAddr 带端口时剥掉端口，避免 "ip:port" 与 "ip" 拆成两个限流桶
 		{"remote addr fallback strips port", nil, "1.1.1.1:1234", "1.1.1.1"},
 	}
