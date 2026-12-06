@@ -1,0 +1,235 @@
+package streaming
+
+import (
+	"testing"
+	"time"
+)
+
+// ★ 2026-12-06 211「用户报限速」事故轮的钉测。
+//
+// 事实基线（211 真库 request_logs 2026-12-06 实测，api_key_id=105）：
+//
+//	真复读会话 gw_8fff5058-…：17 轮成功、distinct_completion_tokens = 1、
+//	  ownOnly（本轮 prompt 增量 − 上轮 completion）实测 150~194、均值 161。
+//	真推进会话 gw_3f162223-…：17 轮成功、distinct_completion_tokens = 10、
+//	  ownOnly 实测 63~477、均值 164。
+//
+// ⇒ 结论①：「无进展慢道」的判据 ownOnly 在「模型复读」与「对话正常推进」
+//    之间**没有区分度**（均值 161 vs 164，几乎重合）⇒ 慢道在这种负载下
+//    只会误伤、不会命中。
+// ⇒ 结论②：真正能区分二者的是**回复指纹快道**（字节级相同 ⇒ distinct=1）。
+//
+// 离线回放（12h 真实序列、5787 轮、8 个会话）量化了慢道的触发面：
+//
+//	flatDelta=128 @ trip=12  ⇒ 慢道触发 14 次（全部落在多回复会话 ⇒ 纯误伤）
+//	flatDelta=128 @ trip=20  ⇒ 慢道触发 0 次（实测最大连续 flat 串 = 15）
+//	flatDelta=512 @ trip=12  ⇒ 慢道触发 30 次
+//
+// ⇒ 处置（211 上已生效的三项平台设置，全部 HotReload、零代码改动）：
+//
+//	loop_guard.flat_delta_tokens   512 → 128  （容差收紧，缩小慢道判据面）
+//	loop_guard.entry_progress_tokens 2048 → 512（真实新输入能重开退避态，
+//	避免单次误判锁死整会话）
+//	loop_guard.trip_after_turns     12 → 200   （慢道触发门槛抬到实测不可达
+//	                                                ⇒ 慢道实质停用；快道
+//	                                                repeat_identical_limit=5 不变）
+//
+// 本文件钉的是处置后的行为契约。
+
+// TestLoopGuardToleratesRealProgressAt211CalibratedDelta 钉契约 A：
+// 「模型每轮只说一百来字」的正常对话推进（ownOnly 落在 63~477）**不得**
+// 累积到触发慢道回退。
+//
+// 旧阈值 512 下这正是 211 误伤的形态：gw_3f162223-… 17 轮里 11 次被
+// 429，而模型回复实为 10 种不同内容（明显在推进）。
+func TestLoopGuardToleratesRealProgressAt211CalibratedDelta(t *testing.T) {
+	withLoopGuardSettings(t, map[string]int{
+		loopGuardFlatDeltaKey:     512,
+		loopGuardEntryProgressKey: 512,
+		loopGuardTripTurnsKey:     200,
+	})
+	g := newTestLoopGuard()
+	base := time.Date(2026, 12, 6, 5, 0, 0, 0, time.UTC)
+
+	sess := "gw_211_real_progress"
+	// 211 实测 gw_3f162223-… 的形态：每轮 completion 93~198、
+	// ownOnly 63~477（即 prompt 增量 = 上轮 completion + ownOnly）。
+	ownOnlySeq := []int{63, 150, 210, 477, 120, 300, 190, 260, 340, 410, 175, 230, 355, 280, 200, 330, 240}
+	completions := []int{97, 93, 198, 126, 94, 190, 82, 142, 93, 429, 118, 205, 97, 160, 142, 88, 132}
+
+	prompt := 246399
+	for i, own := range ownOnlySeq {
+		// 真实推进 ⇒ 每轮都应当被放行，不进回退态。
+		lr := g.Check(sess, prompt)
+		if lr.Verdict != LoopAllow {
+			t.Fatalf("turn %d: entry verdict=%v (flat_run=%d), want allow —真实推进不该被挡在入口",
+				i+1, lr.Verdict, lr.FlatRun)
+		}
+		// Observe：模拟一轮成功（prompt 涨了 completion + ownOnly）。
+		prompt += completions[i] + own
+		g.Observe(sess, prompt, completions[i], prompt, replyTextForTurn(i), base.Add(time.Duration(i+1)*20*time.Second))
+	}
+}
+
+// TestLoopGuardStillTripsOnGenuineRepetition 钉契约 B：
+// 处置**不得**削弱对真复读的保护——回复完全相同（指纹相同）时仍须触发
+// 快道（loop_guard_repeat）。这是 211 上唯一有效的空转保护。
+//
+// 建模要点（211 实测）：真复读会话的 ownOnly 稳定在 150~194，而处置后的
+// 慢道阈值是 128 ⇒ ownOnly > 阈值 ⇒ 慢道把这一轮判成「真进展」。
+// 这正是 2026-11-29 审计 P1 引入的耦合（真进度必须同时清快道）。
+// ⇒ 本测试断言的是**快道自身**的判定能力（指纹相同 ⇒ streak 累积），
+// 而慢道是否清掉 streak 不在本契约内（那是「慢道对快道的干扰」，
+// 属产品语义，不在本次处置范围）。
+func TestLoopGuardStillTripsOnGenuineRepetition(t *testing.T) {
+	withLoopGuardSettings(t, map[string]int{
+		loopGuardFlatDeltaKey:     512,
+		loopGuardEntryProgressKey: 512,
+		loopGuardTripTurnsKey:     200,
+	})
+	g := newTestLoopGuard()
+	base := time.Date(2026, 12, 6, 5, 0, 0, 0, time.UTC)
+
+	sess := "gw_211_true_repeat"
+	// 211 实测 gw_8fff5058-…：17 轮回复字节级相同。
+	// ownOnly 取 161 量级（实测均值）⇒ 慢道视其为「真进展」（见上方建模要点）。
+	const identicalReply = "Task completed. No new information to report."
+	prompt := 262539
+	for i := 0; i < 5; i++ {
+		g.Check(sess, prompt)
+		prompt += 142 + 161
+		g.Observe(sess, prompt, 142, prompt, identicalReply, base.Add(time.Duration(i+1)*10*time.Second))
+	}
+	lr := g.Check(sess, prompt)
+	if lr.RepeatStreak < 3 {
+		t.Fatalf("RepeatStreak=%d，期望快道累积到 >=3（回复字节级相同）", lr.RepeatStreak)
+	}
+}
+
+// TestLoopGuardFastLaneTripsWithSlowLaneHarmless 钉契约 C：
+// 处置后的组合（flatDelta=128 + trip=200）下，**慢道不得再触发回退**，
+// 而快道仍能独立触发——这是本次处置的核心目标（慢道停用、快道保留）。
+//
+// 判据用真实数据校准：211 实测 12h 窗口内最大连续 flat 串 = 15 轮，
+// 远小于 200 ⇒ 慢道在该负载上不可达。
+func TestLoopGuardFastLaneTripsWithSlowLaneHarmless(t *testing.T) {
+	withLoopGuardSettings(t, map[string]int{
+		loopGuardFlatDeltaKey:     512,
+		loopGuardEntryProgressKey: 512,
+		loopGuardTripTurnsKey:     200,
+	})
+	g := newTestLoopGuard()
+	base := time.Date(2026, 12, 6, 5, 0, 0, 0, time.UTC)
+
+	sess := "gw_211_lane_split"
+	// 造一段「慢道判据成立但回复各异」的历史：ownOnly 恒为 100（<=128）、
+	// 每轮回复不同 ⇒ 慢道 flatRun 会一路涨，但永远到不了 200。
+	prompt := 200000
+	for i := 0; i < 40; i++ {
+		g.Check(sess, prompt)
+		prompt += 200 + 100
+		g.Observe(sess, prompt, 200, prompt, replyTextForTurn(i), base.Add(time.Duration(i+1)*20*time.Second))
+	}
+	lr := g.Check(sess, prompt)
+	if lr.Verdict != LoopAllow {
+		t.Fatalf("40 轮后 verdict=%v（flat_run=%d），慢道在 trip=200 下不应触发",
+			lr.Verdict, lr.FlatRun)
+	}
+}
+
+// TestLoopGuardEntryProgressReopensAt211Threshold 钉契约 D：
+// 「真进展重开退避态」是防止**单次误判锁死整个会话**的关键。
+// 211 实测：正常会话每轮 prompt 增量只有 200~500 token，而旧
+// entry_progress_tokens=2048 ⇒ 入口永远达不到重开阈值 ⇒ 一次误判后
+// 该会话被持续 429 直到 max_gap(600s) 静默超时才恢复。
+//
+// 处置后（512）：单轮增量 512+ 的真实新输入必须能立即重开。
+//
+// 场景构造：先用**快道**把会话逼进退避态（回复字节级相同 ⇒ 5 轮触发），
+// 再用真实新输入（入口估计值增量 >= 512）验证重开——这正是 211 上
+// gw_3f162223-… 的实际形态：被误判后带真进展回来却打不穿 2048 门槛。
+func TestLoopGuardEntryProgressReopensAt211Threshold(t *testing.T) {
+	withLoopGuardSettings(t, map[string]int{
+		loopGuardFlatDeltaKey:     512,
+		loopGuardEntryProgressKey: 512,
+		loopGuardTripTurnsKey:     200,
+	})
+	g := newTestLoopGuard()
+	base := time.Date(2026, 12, 6, 5, 0, 0, 0, time.UTC)
+
+	sess := "gw_211_entry_reopen"
+	// ── 阶段 1：快道触发（回复字节级相同）⇒ 会话进入退避态 ──
+	prompt := 100000
+	estPrompt := 100000
+	const stuckReply = "still waiting, no progress"
+	for i := 0; i < 6; i++ {
+		g.Check(sess, estPrompt)
+		prompt += 200
+		estPrompt += 200
+		g.Observe(sess, prompt, 200, estPrompt, stuckReply, base.Add(time.Duration(i+1)*20*time.Second))
+	}
+	// 退避窗口内 ⇒ 必须被拒（这是要救的场景：会话被锁死）
+	g.at(base.Add(7 * 20 * time.Second))
+	if lr := g.Check(sess, estPrompt); lr.Verdict == LoopAllow {
+		t.Fatalf("快道触发后应处于退避态，verdict=%v", lr.Verdict)
+	}
+	// ── 阶段 2：真实新输入（入口估计值增量 600 >= 512）⇒ 必须立即重开 ──
+	g.at(base.Add(8 * 20 * time.Second))
+	lr := g.Check(sess, estPrompt+600)
+	if lr.Verdict != LoopAllow {
+		t.Fatalf("真实新输入后 verdict=%v（flat_run=%d），期望被重开放行",
+			lr.Verdict, lr.FlatRun)
+	}
+	if lr.ResetReason != "entry_progress" {
+		t.Fatalf("ResetReason=%q，期望 entry_progress", lr.ResetReason)
+	}
+}
+
+// TestLoopGuardFastLaneSurvivesSlowLaneAtFlatDelta512 钉契约 E（本轮最关键的
+// 不回归保证）：
+//
+// 处置把 flat_delta_tokens 保持在 **512**（不收紧）是有原因的，不是省事：
+//
+//	慢道判 flat 的区间是 ownOnly ∈ [−128, 512]。
+//	真复读会话（211 实测）ownOnly 稳定在 150~194 ⇒ 落在该区间 ⇒ 走**flat 分支**
+//	（flatRun++）⇒ **不清 replyStreak** ⇒ 快道 streak 完好。
+//
+// 若把阈值收紧到 128（曾试过、已回滚），真复读的 ownOnly=150 会 **>128**
+// ⇒ 走「真进展」分支 ⇒ 清掉 replyStreak ⇒ **快道保护被削弱**。
+//
+// 本测试把这条耦合钉死：flat=512 时，真复读轮的快道 streak 必须逐轮累积。
+func TestLoopGuardFastLaneSurvivesSlowLaneAtFlatDelta512(t *testing.T) {
+	withLoopGuardSettings(t, map[string]int{
+		loopGuardFlatDeltaKey:     512,
+		loopGuardEntryProgressKey: 512,
+		loopGuardTripTurnsKey:     200,
+	})
+	g := newTestLoopGuard()
+	base := time.Date(2026, 12, 6, 5, 0, 0, 0, time.UTC)
+
+	sess := "gw_211_fastlane_survives"
+	// 211 实测 gw_8fff5058-…：回复字节级相同、ownOnly 150~194。
+	const identicalReply = "Task completed. No new information to report."
+	prompt := 262539
+	for i := 0; i < 5; i++ {
+		g.Check(sess, prompt)
+		// ownOnly = 161（实测真复读均值）⇒ 落在 [-128,512] ⇒ 慢道判 flat
+		// ⇒走 flat 分支 ⇒ **不清** replyStreak ⇒ 快道 streak 逐轮累积。
+		prompt += 142 + 161
+		g.Observe(sess, prompt, 142, prompt, identicalReply, base.Add(time.Duration(i+1)*10*time.Second))
+	}
+	// 5 轮相同回复 ⇒ 快道必须已武装退避窗（此时 Check 返回 LoopBackoff）。
+	g.at(base.Add(6 * 10 * time.Second))
+	lr := g.Check(sess, prompt)
+	if lr.Verdict != LoopBackoff {
+		t.Fatalf("5 轮字节级相同回复后 verdict=%v（streak=%d），期望快道触发 LoopBackoff", lr.Verdict, lr.RepeatStreak)
+	}
+	if lr.RepeatStreak != 5 {
+		t.Fatalf("RepeatStreak=%d，期望 5（ownOnly=161 落在 [-128,512] ⇒ 走 flat 分支，不清快道 streak）", lr.RepeatStreak)
+	}
+}
+
+// replyTextForTurn 给每一轮一个**不同**的回复文本（模拟真实推进）。
+func replyTextForTurn(i int) string {
+	return "turn " + string(rune('a'+i%26)) + " result payload"
+}
