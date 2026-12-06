@@ -1,14 +1,19 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { surfaceError } from '../i18n/errorSurface'
-import { updateTenant, TENANT_STATUSES, TENANT_STATUS_LABELS } from '../api'
+import { updateTenant, TENANT_STATUSES } from '../api'
 import type { Tenant } from '../api'
+import { useTenantStatusLabel } from '../composables/useTenantStatusLabel'
 
 const props = defineProps<{ tenant: Tenant }>()
 const emit = defineEmits<{
   (e: 'close'): void
   (e: 'updated'): void
 }>()
+
+const { t } = useI18n()
+const { tenantStatusLabel } = useTenantStatusLabel()
 
 const form = ref({
   name: props.tenant.name,
@@ -30,7 +35,7 @@ watch(() => props.tenant, (t) => {
 
 async function handleSubmit() {
   if (!form.value.name) {
-    error.value = '请填写 name'
+    error.value = t('tenants.edit.nameRequired')
     return
   }
   submitting.value = true
@@ -55,32 +60,32 @@ async function handleSubmit() {
 <template>
   <div class="modal-backdrop" @click.self="emit('close')">
     <div class="modal-card">
-      <h3>编辑租户 - {{ tenant.code }}</h3>
+      <h3>{{ t('tenants.edit.title', { code: tenant.code }) }}</h3>
       <div v-if="error" class="alert alert-danger">{{ error }}</div>
       <form @submit.prevent="handleSubmit">
         <div class="form-group">
-          <label>租户名称 *</label>
+          <label>{{ t('tenants.edit.nameLabel') }} *</label>
           <input v-model="form.name" required />
         </div>
         <div class="form-group">
-          <label>状态</label>
+          <label>{{ t('tenants.edit.statusLabel') }}</label>
           <select v-model="form.status">
-            <option v-for="s in TENANT_STATUSES" :key="s" :value="s">{{ TENANT_STATUS_LABELS[s] }}</option>
+            <option v-for="s in TENANT_STATUSES" :key="s" :value="s">{{ tenantStatusLabel(s) }}</option>
           </select>
         </div>
         <div class="form-group">
-          <label>联系邮箱</label>
+          <label>{{ t('tenants.edit.contactLabel') }}</label>
           <input v-model="form.contact_email" type="email" />
         </div>
         <div class="form-group">
-          <label>描述</label>
+          <label>{{ t('tenants.edit.descLabel') }}</label>
           <textarea v-model="form.description" rows="3" />
         </div>
         <div class="modal-actions">
           <button type="submit" class="btn btn-primary" :disabled="submitting">
-            {{ submitting ? '保存中…' : '保存' }}
+            {{ submitting ? t('common.saving') : t('common.save') }}
           </button>
-          <button type="button" class="btn btn-ghost" @click="emit('close')">取消</button>
+          <button type="button" class="btn btn-ghost" @click="emit('close')">{{ t('common.cancel') }}</button>
         </div>
       </form>
     </div>

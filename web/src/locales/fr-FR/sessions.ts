@@ -31,7 +31,7 @@ export default {
     projectCostUsd: 'Coût USD',
     projectCredits: 'Crédits',
     projectsEmpty: 'Aucune donnée de projet pour cet utilisateur.',
-    projectsSourceNote: 'Les statistiques par projet proviennent de request_metrics. Les montants en USD et les crédits sont affichés séparément.',
+    projectsSourceNote: 'Les statistiques par projet proviennent du relevé d’utilisation. Les montants en USD et les crédits sont affichés séparément.',
     createdAt: "Créé le",
     empty: "Aucun profil utilisateur",
     /**
@@ -70,7 +70,7 @@ export default {
     loading: 'Chargement…',
     modelUsageLoadFailed: 'Échec du chargement des statistiques de modèles',
     listHelp: {
-      windowSection: 'Période de statistiques',      identityDesc: '« Sessions / Coût total / Coût moyen / Utilisateurs finaux » proviennent de l\'agrégation session_owners (tout l\'historique) ; « Requêtes / Jetons / coûts interne et externe / Modèles » couvrent uniquement la période choisie. L\'en-tête de colonne fait foi.'
+      windowSection: 'Période de statistiques',      
   }
   },
   userProfileSearchPlaceholder: "Rechercher un identifiant…",
@@ -102,7 +102,7 @@ export default {
     modelCostNote: 'Cette colonne est déployée par session : lorsqu’une session utilise plusieurs modèles, son coût est compté une fois dans chaque ligne de modèle ; la somme de la colonne dépasse donc le KPI du panneau et ne doit pas lui être ajoutée.',
     scopeNoticeTitle: 'Précision sur le périmètre :',
     scopeHintLabel: 'Périmètre',
-    scopeNoticeBody: "Les requêtes, les jetons, les crédits et les coûts en USD des {days} jours calendaires sélectionnés proviennent de request_metrics.",
+    scopeNoticeBody: 'Les requêtes, les jetons, les crédits et les coûts en USD des {days} jours calendaires sélectionnés proviennent du relevé d’utilisation.',
     scopeNoticeHint: "Chaque session est comptée une fois par locataire et identifiant de session. Les requêtes associées sont comptées dans la période choisie. Le trafic de sonde est exclu par défaut.",
     loading: "Chargement des statistiques de session…",    sessionCount: "Nombre de sessions",
     topClients: "Top 5 clients (par coût)",
@@ -134,7 +134,7 @@ export default {
     probeScopeLabel: 'Inclure les sondes',
     probeScopeBadge: 'avec sondes',
     probeScopeHint: 'Par défaut, les sessions de sonde/auto-contrôle sont exclues (même univers que l\'analyse de sessions) ; l\'activation revient à l\'univers complet historique (les chiffres augmentent nettement)',
-    probeScopeDegraded: 'Dépendances de l\'univers de sessions (sessions/session_dim) non prêtes ; cette réponse a utilisé l\'univers complet (sondes incluses)',
+    probeScopeDegraded: 'Dépendances de l’univers de sessions non prêtes ; cette réponse a utilisé l’univers complet (sondes incluses)',
     alignedTitle: 'Indicateurs alignés sur l\'analyse de sessions',
     alignedSource: 'cache de vue matérialisée · 15 min',
     alignedOpen: 'Ouvrir l\'analyse de sessions',

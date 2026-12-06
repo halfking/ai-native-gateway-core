@@ -12,7 +12,19 @@ export default {
     chat: "Chat",
     plugins: "Plugins",
     advanced: 'Avancé',
-    opsplatform: "Centre des opérations"
+    opsplatform: "Centre des opérations",
+    overview: 'Aperçu & observabilité',
+    access: 'Accès',
+    modelsProviders: 'Modèles & fournisseurs',
+    usageBilling: 'Usage & facturation',
+    identity: 'Identité & locataires',
+    reliability: 'Routage & fiabilité',
+    security: 'Sécurité & conformité',
+    commerce: 'Commerce',
+    system: 'Paramètres système',
+    extensions: 'Extensions',
+    help: 'Aide',
+
   },
   item: {
     operationsOverview: 'Vue d\'ensemble opérationnelle',
@@ -104,13 +116,18 @@ export default {
     chat: "Chat",
     opsOverview: "Vue d’ensemble des opérations",
     opsLicenses: "Gestion des licences",
-    opsDownloads: "Versions et téléchargements",
+    opsDownloads: 'Versions et téléchargements',
+    opsReleases: 'Centre de publication',
+    opsUpgradeTasks: 'Orchestration des mises à niveau',
+    opsTelemetrySampling: 'Échantillonnage télémétrie',
+    opsSubscriptions: 'Gestion des abonnements',
+    opsSettings: 'Paramètres du centre',
     opsFaults: "Gestion des pannes",
-    opsAutoUpdate: "Mise à jour automatique",
+    opsAutoUpdate: "Déploiement progressif",
     opsCenter: "Opérations du centre",
     opsVibeCoding: "VibeCoding",
     opsProductEntry: "Product Entry",
-    updateActivate: 'Mettre à jour et activer',
+    updateActivate: 'Mise à jour, activation et auto-màj',
     selfUpdate: 'Mise à jour automatique',
     // 2026-09-04: 未激活时替换「自动更新」等入口的激活 CTA 文案 (parity backfill)
 
@@ -143,5 +160,13 @@ export default {
   // 2026-09-21: 导航徽标 tooltip
   badge: {
     formatAnomalies: 'Anomalies de requête non résolues',
+  },
+
+  iaPreview: {
+    tryNext: 'Essayer la nouvelle console',
+    backCurrent: 'Revenir à la console classique',
+    badge: 'Nouvel aperçu IA',
+    hintNext: 'Aperçu de la navigation par tâches ; les routes restent inchangées. Revenez à tout moment.',
+    hintCurrent: 'Aperçu de l’architecture d’information cible (le mode par défaut reste classique).',
   },
 }

@@ -1848,3 +1848,4 @@ docs/架构优化v6/08-dispatch-executor-loop.md	362f2b88db6fc0540afe54c5b2092ca
 docs/架构优化v6/09-ir-class-journal-decoupling.md	362f2b88db6fc0540afe54c5b2092cab4b21f18a	2026-08-27	9	0	
 docs/架构优化v6/10-dual-backend-queue.md	362f2b88db6fc0540afe54c5b2092cab4b21f18a	2026-08-27	3	0	
 docs/测试/01-selfcheck-timely-recovery/cases.md	978a50d17bb7e92d29b98ce126df8ea2ce7e8a77	2026-09-09	2	0	
+docs/audit/2026-12/2026-12-07-L407-母语者校对工作单.md	179e655230c0b01dfe3519bc18085d1e35fb8cb5	2026-12-07	7	7	★ 2026-12-07 L407／第 278 轮：★ 交接文档第 ⑤ 项「★ 请母语者校对本轮补译的 36 处 ★」本车道**无法独力完成**⇒ ★ 本文件是**给母语者过目的材料**、★ 不是校对结论 ★ ★ ⇒ ★ 16 键（ar-SA 16／de-DE 6／es-ES 5／fr-FR 5／ja-JP 5）× 7 语种的**当前树运行时真值**（★ 复用仓内 scanner.ts 的 loadLocale／vm 求值口径 ★）★ ⇒ ★ 机器已判掉的部分（★ 句首大写、★ 原生文字、★ 登记册覆盖 ★）＋ 两处请重点看（★ ar 的 iaPreview 5 键 ＋ nav.group 9 键；★ fr 的 commerce／extensions ★）＋ 回报格式 ★ ⇒ ★ 台账 L407 块「未闭合项①」的落点 ★

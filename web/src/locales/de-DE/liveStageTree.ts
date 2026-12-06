@@ -238,7 +238,7 @@ export default {
       title: 'Bezugsgröße',
       scope: 'Bezugsgröße sind die unter der Filterleiste sichtbaren Anfragen (Live-Fenster im Speicher), nicht die vollständige Datenbankhistorie.',
       coverage: 'Anfragen ohne gemeldete Latenz, Token oder Kosten gehen nicht in die Summen ein (nie als null gezählt).',
-      cost: 'Die Kosten stammen aus cost_usd des Frames. Gebühr (gegenüber dem Nutzer) und Kosten (Einkauf upstream) haben verschiedene Einheiten und dürfen nicht verrechnet werden.',
+      cost: 'Die Kosten stammen aus dem Kostenfeld des Frames. Gebühr (gegenüber dem Nutzer) und Kosten (Einkauf upstream) haben verschiedene Einheiten und dürfen nicht verrechnet werden.',
       cache: 'Der Nenner der Cache-Quote hängt vom Upstream-Protokoll ab (OpenAI inklusiv, Anthropic parallel). Bei beiden Konventionen gleichzeitig wird keine Zahl angezeigt.',
       db: 'Der aufklappbare Bereich ist eine direkte Datenbankabfrage (letzte 5 Minuten / 1 Stunde, Tagesbucket) – ein anderes Maß als das Speicherfenster oben.',
     },

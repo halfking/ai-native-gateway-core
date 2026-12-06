@@ -51,6 +51,42 @@
       "key": "batchRecoverFailed",
       "category": "reason-slot",
       "reason": "同上：ps('batchRecoverFailed', { msg }) —— 命名空间助手 ps ⇒ 实际键 providerDetail.settings.batchRecoverFailed"
+    },
+    {
+      "file": "src/views/admin/error-playbook/ErrorPlaybookDetailView.vue",
+      "key": "errorPlaybook.error.execListFailed",
+      "category": "reason-slot",
+      "reason": "原始 message 落在 SaStateBanner 的 **reason 槽**（模板 :reason=\"execError\"）；主文案是同一块 banner 的 :title=t('errorPlaybook.error.execListFailed')（执行留痕没能加载出来，请重试）⇒ 合规（源侧那一行已用注释点名承载它的主文案键，门的自证窗口里能查到）"
+    },
+    {
+      "file": "src/views/admin/error-playbook/ErrorPlaybookDetailView.vue",
+      "key": "errorPlaybook.banner.validationTitle",
+      "category": "reason-slot",
+      "reason": "同上：原始 message 是「保存被拒（业务校验未通过）」这条本地化主文案的 reason 槽（saveError 两处 + executeError 一处共用同一块 banner；源侧三行都已用注释点名承载它们的主文案键）"
+    },
+    {
+      "file": "src/views/admin/error-playbook/ErrorPlaybookDetailView.vue",
+      "key": "errorPlaybook.error.revertFailed",
+      "category": "reason-slot",
+      "reason": "同上：原始 message 是「按快照回滚没能完成，请重试」那条本地化主文案的 reason 槽"
+    },
+    {
+      "file": "src/views/admin/error-playbook/ErrorPlaybookDetailView.vue",
+      "key": "errorPlaybook.error.deleteFailed",
+      "category": "reason-slot",
+      "reason": "同上：原始 message 是「条目没能删除，请重试」那条本地化主文案的 reason 槽"
+    },
+    {
+      "file": "src/views/admin/error-playbook/ErrorPlaybookListView.vue",
+      "key": "errorPlaybook.banner.validationTitle",
+      "category": "reason-slot",
+      "reason": "同上：原始 message 是「保存被拒（业务校验未通过）」那条本地化主文案的 reason 槽；后端 422 的门控原文按设计原样透出（作为**原因**，不作主文案）"
+    },
+    {
+      "file": "src/components/plugin/PluginMount.vue",
+      "key": "navigate-back-failed",
+      "category": "machine-ack",
+      "reason": "★ 这条原始 message **不是界面文案**：它是 iframe 宿主桥 postMessage 的 ack 载荷（buildBridgeAck(requestId, ok, error) ⇒ 机器对机器）；同行的 reportError(...) 走的是后端上报通道，也不是用户可见文案⇒ 不构成「原始 message 当主文案」"
     }
   ]
 }

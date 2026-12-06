@@ -11,7 +11,7 @@ export default {
     label: 'Bestätigungscode',
     placeholder: 'Bestätigungscode eingeben',
     required: 'Bitte Bestätigungscode eingeben, um sich anzumelden',
-    refresh: 'Code aktualisieren',    loadFailed: 'Bestätigungscode konnte nicht geladen werden',
+    refresh: 'Code aktualisieren',    loadFailed: 'Der Bestätigungscode konnte nicht geladen werden. Bitte erneut versuchen.',
     imageAlt: 'Bestätigungscode-Bild',
     hint: 'Nach mehreren fehlgeschlagenen Anmeldeversuchen ist ein Bestätigungscode erforderlich',
   },

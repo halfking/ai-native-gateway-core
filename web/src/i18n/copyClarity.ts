@@ -15,8 +15,8 @@
 //
 // ★ 作用域：**界面层**（src/App.vue + views/ + components/ + composables/ + hooks/）。
 //   api/ types/ utils/ 不在视野内（那不是界面文案；语言包内容由 copy-quality-audit 管）。
-//   ⇒ 已知未覆盖：api/admin.ts 的 TENANT_STATUS_LABELS、types/quality-api.ts 的
-//     ERROR_MESSAGES 等**接口层**中文 —— 它们仍在人工清单里，只是门看不见。
+//   ⇒ 已知未覆盖：types/quality-api.ts 的 ERROR_MESSAGES 等**接口层**中文
+//     —— 它们仍在人工清单里，只是门看不见。
 
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

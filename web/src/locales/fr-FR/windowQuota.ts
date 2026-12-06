@@ -82,6 +82,7 @@ export default {
     invalidLimit: 'La limite de quota de {window} doit être supérieure ou égale à 0',
     invalidPolicy: 'La politique de dépassement de {window} est invalide, veuillez sélectionner une politique valide',
     notTokenPlanModeWithMode: 'Le locataire actuel est en mode de facturation {mode} et ne peut pas utiliser les quotas par fenêtre',
+    usageLoadFailed: 'L’utilisation du quota de fenêtre n’a pas pu être chargée. Veuillez réessayer.',
   },
   
   note: {

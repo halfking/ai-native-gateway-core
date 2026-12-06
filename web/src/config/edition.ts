@@ -125,12 +125,17 @@ export const LOCAL_OPS_MENU: OpsMenuGroup[] = [
     id: 'opsplatform',
     labelKey: 'nav.group.opsplatform',
     items: [
+      // 中心专属（无自动更新——菜单归属网关系统设置，见 docs/product-ia/10）
       { path: '/maintain/ops/overview', labelKey: 'nav.item.opsOverview', icon: '🧭', super: true, hide_for_tenant: true, external: true },
       { path: '/maintain/ops/center', labelKey: 'nav.item.opsCenter', icon: '🖥️', super: true, hide_for_tenant: true, external: true },
+      { path: '/maintain/ops/releases', labelKey: 'nav.item.opsReleases', icon: '🚀', super: true, hide_for_tenant: true, external: true },
       { path: '/maintain/ops/downloads', labelKey: 'nav.item.opsDownloads', icon: '📦', super: true, hide_for_tenant: true, external: true },
       { path: '/maintain/ops/licenses', labelKey: 'nav.item.opsLicenses', icon: '🔑', super: true, hide_for_tenant: true, external: true },
       { path: '/maintain/ops/faults', labelKey: 'nav.item.opsFaults', icon: '⚠️', super: true, hide_for_tenant: true, external: true },
-      { path: '/maintain/ops/autoupdate', labelKey: 'nav.item.opsAutoUpdate', icon: '🛰️', super: true, hide_for_tenant: true, external: true },
+      { path: '/maintain/ops/upgrade-tasks', labelKey: 'nav.item.opsUpgradeTasks', icon: '📋', super: true, hide_for_tenant: true, external: true },
+      { path: '/maintain/ops/telemetry-sampling', labelKey: 'nav.item.opsTelemetrySampling', icon: '📶', super: true, hide_for_tenant: true, external: true },
+      { path: '/maintain/ops/subscriptions', labelKey: 'nav.item.opsSubscriptions', icon: '💳', super: true, hide_for_tenant: true, external: true },
+      { path: '/maintain/ops/settings', labelKey: 'nav.item.opsSettings', icon: '⚙️', super: true, hide_for_tenant: true, external: true },
     ],
   },
 ]

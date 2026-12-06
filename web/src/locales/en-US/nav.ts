@@ -15,6 +15,17 @@ export default {
     chat: 'Chat',
     plugins: 'Plugins',
     advanced: 'Advanced',
+    overview: 'Overview & observability',
+    access: 'Access',
+    modelsProviders: 'Models & providers',
+    usageBilling: 'Usage & billing',
+    identity: 'Identity & tenants',
+    reliability: 'Routing & reliability',
+    security: 'Security & compliance',
+    commerce: 'Commerce',
+    system: 'System settings',
+    extensions: 'Extensions',
+    help: 'Help',
   },
 
   item: {
@@ -103,7 +114,7 @@ export default {
     autoConfig: 'Auto setup',
     helpManual: 'Help Manual',
     chat: 'Chat',
-    updateActivate: 'Update & Activate',
+    updateActivate: 'Update, Activate & Self-Update',
     selfUpdate: 'Self-update and upgrade',
     licenseActivate: 'License Activation',
     // 2026-09-04: activate CTA shown in place of gated ops entries (e.g. Auto Update) when not activated
@@ -116,11 +127,16 @@ export default {
     telemetryScope: 'Data Collection Scope',
     opsLicenses: 'License Management',
     opsFaults: 'Fault Management',
-    opsAutoUpdate: 'Auto Update',
+    opsAutoUpdate: 'Upgrade rollout',
     opsCenter: 'Center Operations',
     opsVibeCoding: 'VibeCoding',
     opsOverview: 'Ops Overview',
     opsDownloads: 'Releases & Downloads',
+    opsReleases: 'Release center',
+    opsUpgradeTasks: 'Upgrade orchestration',
+    opsTelemetrySampling: 'Telemetry sampling',
+    opsSubscriptions: 'Subscription admin',
+    opsSettings: 'Center settings',
     opsProductEntry: 'Product Entry',
     supportDonate: 'Sponsorship & Donation',
   },
@@ -141,5 +157,13 @@ export default {
   // 2026-09-21: 导航徽标 tooltip
   badge: {
     formatAnomalies: 'Unresolved request-side anomalies',
+  },
+
+  iaPreview: {
+    tryNext: 'Try new console',
+    backCurrent: 'Back to classic',
+    badge: 'New IA preview',
+    hintNext: 'Previewing task-based nav; routes unchanged. Switch back anytime.',
+    hintCurrent: 'Preview the target information architecture (default stays classic).',
   },
 }

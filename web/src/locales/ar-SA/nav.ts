@@ -12,7 +12,19 @@ export default {
     chat: "محادثة",
     plugins: "الإضافات",
     advanced: 'متقدم',
-    opsplatform: "مركز العمليات"
+    opsplatform: "مركز العمليات",
+    overview: 'نظرة عامة وقابلية الملاحظة',
+    access: 'الوصول',
+    modelsProviders: 'النماذج والمزوّدون',
+    usageBilling: 'الاستخدام والفوترة',
+    identity: 'الهوية والمستأجرون',
+    reliability: 'التوجيه والموثوقية',
+    security: 'الأمن والامتثال',
+    commerce: 'التجارة',
+    system: 'إعدادات النظام',
+    extensions: 'الامتدادات',
+    help: 'المساعدة',
+
   },
   item: {
     operationsOverview: 'نظرة عامة على العمليات',
@@ -102,13 +114,18 @@ export default {
     chat: "محادثة",
     opsOverview: "نظرة عامة على العمليات",
     opsLicenses: "إدارة التراخيص",
-    opsDownloads: "الإصدارات والتنزيلات",
+    opsDownloads: 'الإصدارات والتنزيلات',
+    opsReleases: 'مركز الإصدارات',
+    opsUpgradeTasks: 'تنسيق الترقيات',
+    opsTelemetrySampling: 'أخذ عينات القياس عن بعد',
+    opsSubscriptions: 'إدارة الاشتراكات',
+    opsSettings: 'إعدادات المركز',
     opsFaults: "إدارة الأعطال",
-    opsAutoUpdate: "التحديث التلقائي",
+    opsAutoUpdate: "طرح الترقية التدريجي",
     opsCenter: "العمليات المركزية",
     opsVibeCoding: "VibeCoding",
     opsProductEntry: "Product Entry",
-    updateActivate: 'التحديث والتفعيل',
+    updateActivate: 'التحديث والتفعيل والتحديث الذاتي',
     selfUpdate: 'التحديث الذاتي',
     // 2026-09-04: 未激活时替换「自动更新」等入口的激活 CTA 文案 (parity backfill)
     activateAction: 'تفعيل',
@@ -143,5 +160,18 @@ export default {
   // 2026-09-21: 导航徽标 tooltip
   badge: {
     formatAnomalies: 'شذوذ الطلبات غير المحلول',
+  },
+
+  iaPreview: {
+    tryNext: 'جرّب وحدة التحكم الجديدة',
+    backCurrent: 'العودة إلى الواجهة الكلاسيكية',
+    // ★ 2026-12-07（L407）★ 这一条曾被对侧 merge 覆盖成英文 'New IA preview (RTL layout)'
+    //   （★ 那句 "(RTL layout)" 是并行车道写给自己看的批注、★ 却被当成用户可见文案上了屏 ★）。
+    //   ⇒ 它躲过了两道门：★ 「与 en-US 逐字相同」这个口径下它**不算**未译（★ 多了一个后缀 ★），
+    //   ★ 而 L404 的按键回填也因为「当前值仍等于 en-US」这个前置条件而漏掉了它。
+    //   ⇒ 现按 L404 原译文（c4fd17d30c）恢复：★ 'معاينة IA جديدة' ★（★ 与兄弟语种同构 ★）。
+    badge: 'معاينة IA جديدة',
+    hintNext: 'معاينة قائمة مبنية على المهام؛ المسارات دون تغيير، ويمكنك العودة في أي وقت.',
+    hintCurrent: 'عاين بنية المعلومات المستهدفة (الوضع الافتراضي يبقى كلاسيكيًا).',
   },
 }

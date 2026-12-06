@@ -98,7 +98,7 @@ export default {
     promptInjection: 'Defensa de inyección',
     piAnalysis: 'Análisis IA de errores',
     pluginSettings: 'Ajustes de plugins',
-    selfUpdate: 'Autoactualización',
+    updateActivate: 'Actualizar, activar y autoactualización',
     proxy: 'Gestión de proxies',
     examples: 'Ejemplos de integración',
     helpManual: 'Manual de ayuda',

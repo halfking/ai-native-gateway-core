@@ -12,8 +12,7 @@ import {
   getAdminMaasWallet, getAdminMaasLedger, adjustAdminMaasCredits, grantAdminMaasCredits,
   getAdminMaasTenantOrders, confirmAdminMaasOrder,
   getAdminMaasConsumptionDetail,
-  MAAS_LEDGER_TYPE_LABELS, MAAS_POOL_LABELS, MAAS_ORDER_STATUS_LABELS,
-  TENANT_STATUS_LABELS, TENANT_STATUS_COLORS,
+  TENANT_STATUS_COLORS,
 } from '../api'
 import { getThreeTierQuotaSummary, getRemainingQuota, isOverLimitAnyTier } from '../api/windowQuota'
 import type { ThreeTierQuotaSummary, OrgQuotaInfo, UserQuotaInfo } from '../api/windowQuota'
@@ -32,9 +31,13 @@ import { useSpanDaysRange } from '../composables/useSpanDaysRange'
 import { chartColors, createComboChartConfig, useChart } from '../composables/useChart'
 import { useRaceGuard } from '../composables/useRaceGuard'
 import { isPlatformOpsView } from '../store'
+import { useEnumLabel } from '../composables/useEnumLabel'
+import { useTenantStatusLabel } from '../composables/useTenantStatusLabel'
 import { Clock, Cpu, CreditCard, Document, Message, Money, TrendCharts, Wallet } from '@element-plus/icons-vue'
 
 const { t } = useI18n()
+const enumLabel = useEnumLabel()
+const { tenantStatusLabel } = useTenantStatusLabel()
 
 const route = useRoute()
 const router = useRouter()
@@ -435,7 +438,7 @@ async function loadQuotaSummary() {
 async function submitAdjust() {
   const amount = parseInt(adjustAmount.value, 10)
   if (!amount || Number.isNaN(amount)) {
-    error.value = '请输入有效的积分数量'
+    error.value = t('tenants.detail.wallet.invalidAdjustAmount')
     return
   }
   adjustSaving.value = true
@@ -455,7 +458,7 @@ async function submitAdjust() {
 async function submitGrant() {
   const amount = parseInt(grantAmount.value, 10)
   if (!amount || Number.isNaN(amount) || amount <= 0) {
-    error.value = '请输入有效的信用积分数量'
+    error.value = t('tenants.detail.wallet.invalidGrantAmount')
     return
   }
   grantSaving.value = true
@@ -476,6 +479,13 @@ async function confirmOrder(orderId: number) {
   confirmSaving.value = orderId
   error.value = ''
   try {
+    // ★ 这里的 note 是【落库的审计数据】（后端 maas/orders.go:465 写入
+    //   billing_orders.note），**不是界面文案** ⇒ 刻意保持中文、不本地化：
+    //   ① 该字段在前端【无任何显示点】（MaasBillingOrder 类型里没有 note 字段）；
+    //   ② 账本 tab 的备注列读的是 ledger 表的另一列（该处 note 传的是空串）；
+    //   ③ 本地化它＝【落库内容随操作者当时的界面语言变化】⇒ 同一笔操作在不同语言下
+    //      会写入不同文本 ⇒ 审计数据不再语言无关。
+    //   ⇒ 若将来要把这条备注显示出来（例如加订单备注列），再一并做本地化。
     await confirmAdminMaasOrder(orderId, '管理员手动确认到账')
     await Promise.all([loadOrders(), loadWallet(), loadLedger()])
   } catch (e: unknown) {
@@ -487,11 +497,11 @@ async function confirmOrder(orderId: number) {
 
 function poolLabel(p: string | null | undefined) {
   if (!p) return '—'
-  return MAAS_POOL_LABELS[p] || p
+  return enumLabel('tenants.maas.pool.', p)
 }
 
 function orderStatusLabel(s: string) {
-  return MAAS_ORDER_STATUS_LABELS[s] || s
+  return enumLabel('tenants.maas.orderStatus.', s)
 }
 
 function fmtPrice(cents: number) {
@@ -504,7 +514,7 @@ function fmtCredits(n: number) {
 }
 
 function ledgerTypeLabel(t: string) {
-  return MAAS_LEDGER_TYPE_LABELS[t] || t
+  return enumLabel('tenants.maas.ledgerType.', t)
 }
 
 const tenantTabs = ['overview', 'users', 'keys', 'stats', 'billing', 'wallet', 'ledger', 'orders', 'model-policies', 'org-quotas'] as const
@@ -621,7 +631,7 @@ function statusColor(s: string) {
 }
 
 function statusLabel(s: string) {
-  return TENANT_STATUS_LABELS[s] || s
+  return tenantStatusLabel(s)
 }
 
 function fmtTime(s: string) {
@@ -1086,9 +1096,9 @@ watch(() => route.params.tenantId, () => {
         <table class="table" style="width:100%">
           <thead>
             <tr>
-              <th>订单号</th>
+              <th>{{ $t('tenants.detail.orders.orderIdCol') }}</th>
               <th>{{ $t('common.terms.type') }}</th>
-              <th>金额</th>
+              <th>{{ $t('tenants.detail.orders.amountCol') }}</th>
               <th>{{ $t('common.unit.credits') }}</th>
               <th>{{ $t('common.terms.status') }}</th>
               <th>{{ $t('common.time') }}</th>
@@ -1098,7 +1108,7 @@ watch(() => route.params.tenantId, () => {
           <tbody>
             <tr v-for="o in maasOrders" :key="o.id">
               <td class="mono">{{ o.order_no }}</td>
-              <td>{{ o.order_type === 'subscribe' ? '订阅' : '加油包' }}</td>
+              <td>{{ o.order_type === 'subscribe' ? $t('tenants.detail.orders.typeSubscribe') : $t('tenants.detail.orders.typeTopup') }}</td>
               <td>¥{{ fmtPrice(o.amount_cents) }}</td>
               <td>{{ fmtNum(o.credits) }}</td>
               <td>{{ orderStatusLabel(o.status) }}</td>
@@ -1110,13 +1120,13 @@ watch(() => route.params.tenantId, () => {
                   :disabled="confirmSaving === o.id"
                   @click="confirmOrder(o.id)"
                 >
-                  {{ confirmSaving === o.id ? '确认中…' : '确认到账' }}
+                  {{ confirmSaving === o.id ? $t('tenants.detail.orders.confirmingPayment') : $t('tenants.detail.orders.confirmPayment') }}
                 </button>
                 <span v-else>—</span>
               </td>
             </tr>
             <tr v-if="maasOrders.length === 0">
-              <td colspan="7" style="text-align:center; padding:40px; color: var(--muted)">暂无订单</td>
+              <td colspan="7" style="text-align:center; padding:40px; color: var(--muted)">{{ $t('tenants.detail.orders.emptyNoResult') }}</td>
             </tr>
           </tbody>
         </table>
@@ -1129,10 +1139,10 @@ watch(() => route.params.tenantId, () => {
      <tr>
 <th>{{ $t('common.time') }}</th>
        <th>{{ $t('common.terms.type') }}</th>
-       <th>池</th>
-       <th style="text-align:right">变动</th>
-<th style="text-align:right">余额</th>
-       <th>关联</th>
+       <th>{{ $t('tenants.detail.ledger.poolCol') }}</th>
+       <th style="text-align:right">{{ $t('tenants.detail.ledger.changeCol') }}</th>
+<th style="text-align:right">{{ $t('tenants.detail.ledger.balanceCol') }}</th>
+       <th>{{ $t('tenants.detail.ledger.referenceCol') }}</th>
        <th>{{ $t('common.terms.remark') }}</th>
      </tr>
           </thead>
@@ -1147,7 +1157,7 @@ watch(() => route.params.tenantId, () => {
        <td>{{ e.note || '—' }}</td>
      </tr>
             <tr v-if="maasLedger.length === 0">
-       <td colspan="7" style="text-align:center; padding:40px; color: var(--muted)">暂无账本记录</td>
+       <td colspan="7" style="text-align:center; padding:40px; color: var(--muted)">{{ $t('tenants.detail.ledger.emptyNoResult') }}</td>
      </tr>
    </tbody>
         </table>

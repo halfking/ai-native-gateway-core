@@ -174,7 +174,7 @@ export default {
     revokeKey: '吊销',
     revokeKeyConfirm: '确认吊销密钥 {prefix}**** 吗？此操作不可恢复。',
     keyRevoked: '密钥已吊销',
-    revokeKeyFailed: '密钥没能吊销，请重试',
+    revokeKeyFailed: '吊销该用户密钥的操作没能完成，请重试。',
     enableKey: '启用',
     disableKey: '禁用',
     keyEnabled: '密钥已启用',

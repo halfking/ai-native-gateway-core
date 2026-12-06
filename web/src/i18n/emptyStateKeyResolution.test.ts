@@ -80,8 +80,13 @@ describe('空状态新键的运行时解析（键 → 译文，不是键路径�
     // 2026-12-06：dashboard.board.emptyNoResultDiscovery/Probe 两条死键从登记簿移除
     //   （848b6bb191 死键清理已从 8 语种删掉它们的 locale 词条、全仓视图零引用
     //   ⇒ 留在登记簿只会让 8 语种解析门假红）⇒ 36 → 34。
+    // 2026-12-07 L405 轮：★ 远端 force push 后重新落地本车道 L402–L404 的 i18n 链 ⇒
+    //   ★ 登记簿随之带回 L402 轮新增的两条（tenants.detail.orders.emptyNoResult /
+    //   tenants.detail.ledger.emptyNoResult，★ 均为 NoResult 口径 ★）
+    //   ★ 而【★ 那两轮的登记簿改动漏了这条期望值 ★】⇒ ★ 登记簿 38 → 40 ★
+    //   ★ ⇒ **本车道自己欠的红、★ 当场补上**（★ 门判的是「登记簿与期望值是否同步」★ ★）。
     expect(REGISTERED_KEYS.length).toBeGreaterThan(0)
-    expect(REGISTERED_KEYS.length).toBe(34)
+    expect(REGISTERED_KEYS.length).toBe(40)
   })
 
   for (const locale of LOCALES) {

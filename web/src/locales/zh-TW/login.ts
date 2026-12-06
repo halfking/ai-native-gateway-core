@@ -11,7 +11,7 @@ export default {
     label: '驗證碼',
     placeholder: '請輸入驗證碼',
     required: '請輸入驗證碼後再登入',
-    refresh: '刷新驗證碼',    loadFailed: '驗證碼載入失敗',
+    refresh: '刷新驗證碼',    loadFailed: '驗證碼沒能載入出來，請重試。',
     imageAlt: '驗證碼圖片',
     hint: '多次登入失敗後需要輸入驗證碼',
   },

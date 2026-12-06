@@ -82,6 +82,7 @@ export default {
     invalidLimit: 'يجب أن يكون حد حصة {window} أكبر من أو يساوي 0',
     invalidPolicy: 'سياسة إفراط {window} غير صحيحة، يرجى تحديد سياسة صحيحة',
     notTokenPlanModeWithMode: 'المستأجر الحالي في وضع الفوترة {mode} ولا يمكنه استخدام ميزات حصة النافذة',
+    usageLoadFailed: 'تعذّر تحميل استخدام حصة النافذة. أعد المحاولة.',
   },
   
   note: {

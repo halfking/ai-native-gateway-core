@@ -173,6 +173,14 @@
     {
       "key": "tenants.detail.billing.emptyNoResult",
       "kind": "NoResult"
+    },
+    {
+      "key": "tenants.detail.orders.emptyNoResult",
+      "kind": "NoResult"
+    },
+    {
+      "key": "tenants.detail.ledger.emptyNoResult",
+      "kind": "NoResult"
     }
   ]
 }

@@ -17,7 +17,7 @@ export default {
       other: '其他',
     },
     categoryAll: '全部',
-    loadFailed: '加载环境变量失败',
+    loadFailed: '环境变量没能加载出来，请重试。',
     title: '环境变量',
     hint: '网关进程运行时的 CASDOOR_*/LLM_GATEWAY_* 等环境变量（敏感值打码）',
     colKey: '变量名',

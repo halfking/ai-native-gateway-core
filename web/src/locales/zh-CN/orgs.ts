@@ -46,7 +46,7 @@ export default {
     membersTitle: '组织成员',
     noMembers: '暂无成员',
     loadFailed: '组织详情没能加载出来，请重试',
-    updateFailed: '组织状态更新失败',
-    deleteFailed: '组织删除失败',
+    updateFailed: '组织状态没能更新，请重试。',
+    deleteFailed: '组织没能删除，请重试。',
   },
 }

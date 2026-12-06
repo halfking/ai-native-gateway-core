@@ -19,7 +19,7 @@ export default {
       other: 'Autres',
     },
     categoryAll: 'Toutes',
-    loadFailed: 'Échec du chargement des variables d\'environnement',
+    loadFailed: 'Les variables d’environnement n’ont pas pu être chargées. Veuillez réessayer.',
     title: 'Variables d\'environnement',
     hint: 'Variables d\'environnement d\'exécution du processus passerelle (CASDOOR_*/LLM_GATEWAY_* etc. ; valeurs sensibles masquées)',
     colKey: 'Nom de variable',

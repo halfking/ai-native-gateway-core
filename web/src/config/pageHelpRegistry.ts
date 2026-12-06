@@ -159,7 +159,8 @@ const entries: PageHelpEntry[] = [
   { match: '/admin/prompt-injection', id: 'prompt-injection', titleKey: 'pageHelp.title.promptInjection' },
   { match: '/admin/pi-analysis', id: 'pi-analysis', titleKey: 'pageHelp.title.piAnalysis' },
   { match: '/admin/plugin-settings', id: 'plugin-settings', titleKey: 'pageHelp.title.pluginSettings' },
-  { match: '/admin/self-update', id: 'self-update', titleKey: 'pageHelp.title.selfUpdate' },
+  // 自更新并入更新与激活；保留 match 兼容旧书签 → 实际页为 update-activate
+  { match: '/customer/update-activate', id: 'update-activate', titleKey: 'pageHelp.title.updateActivate' },
   { match: '/admin/proxy', id: 'proxy', titleKey: 'pageHelp.title.proxy' },
 
   // ── 接入指南 ──

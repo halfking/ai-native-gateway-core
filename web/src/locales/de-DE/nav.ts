@@ -12,7 +12,19 @@ export default {
     chat: "Chat",
     plugins: "Plugins",
     advanced: 'Erweitert',
-    opsplatform: "Ops-Zentrum"
+    opsplatform: "Ops-Zentrum",
+    overview: 'Übersicht & Beobachtbarkeit',
+    access: 'Zugang',
+    modelsProviders: 'Modelle & Anbieter',
+    usageBilling: 'Nutzung & Abrechnung',
+    identity: 'Identität & Mandanten',
+    reliability: 'Routing & Zuverlässigkeit',
+    security: 'Sicherheit & Compliance',
+    commerce: 'Handel',
+    system: 'Systemeinstellungen',
+    extensions: 'Erweiterungen',
+    help: 'Hilfe',
+
   },
   item: {
     operationsOverview: 'Betriebsübersicht',
@@ -104,13 +116,18 @@ export default {
     chat: "Chat",
     opsOverview: "Betriebsübersicht",
     opsLicenses: "Lizenzverwaltung",
-    opsDownloads: "Releases und Downloads",
+    opsDownloads: 'Releases und Downloads',
+    opsReleases: 'Release-Center',
+    opsUpgradeTasks: 'Upgrade-Orchestrierung',
+    opsTelemetrySampling: 'Telemetrie-Sampling',
+    opsSubscriptions: 'Aboverwaltung',
+    opsSettings: 'Zentraleinstellungen',
     opsFaults: "Fehlermanagement",
-    opsAutoUpdate: "Automatische Updates",
+    opsAutoUpdate: "Upgrade-Rollout",
     opsCenter: "Zentrumsbetrieb",
     opsVibeCoding: "VibeCoding",
     opsProductEntry: "Product Entry",
-    updateActivate: 'Aktualisieren und Aktivieren',
+    updateActivate: 'Aktualisieren, Aktivieren & Selbstupdate',
     selfUpdate: 'Selbstaktualisierung',
     // 2026-09-04: 未激活时替换「自动更新」等入口的激活 CTA 文案 (parity backfill)
 
@@ -143,5 +160,13 @@ export default {
   // 2026-09-21: 导航徽标 tooltip
   badge: {
     formatAnomalies: 'Ungelöste anfrageseitige Anomalien',
+  },
+
+  iaPreview: {
+    tryNext: 'Neue Konsole testen',
+    backCurrent: 'Zurück zur klassischen Ansicht',
+    badge: 'Neue IA-Vorschau',
+    hintNext: 'Vorschau der aufgabenbasierten Navigation; Routen bleiben unverändert. Jederzeit zurückwechselbar.',
+    hintCurrent: 'Vorschau der Ziel-Informationsarchitektur (Standard bleibt klassisch).',
   },
 }

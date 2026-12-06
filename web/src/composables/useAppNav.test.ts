@@ -18,12 +18,19 @@ vi.mock('../store', () => ({
 }))
 
 // 运维中心远端菜单（null = 未覆盖走本地；数组 = mergeRemoteOps 接管）
-const opsState = vi.hoisted(() => ({ remote: null as unknown }))
+const opsState = vi.hoisted(() => ({
+  remote: null as unknown,
+  /** 中心节点（maintain 可达）开关；与 showOpsPlatform / isCoreNode 对齐 */
+  showOps: false,
+}))
 vi.mock('../config/edition', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../config/edition')>()
   return {
     ...actual,
     resolveOpsMenu: async () => opsState.remote as never,
+    showOpsPlatform: () => opsState.showOps,
+    isCoreNode: () => opsState.showOps,
+    probeMaintainAvailable: async () => opsState.showOps,
   }
 })
 
@@ -61,6 +68,7 @@ describe('useAppNav', () => {
     roleState.platformOps = true
     roleState.providerConsole = true
     opsState.remote = null
+    opsState.showOps = false
     _resetUseAppNavForTests()
   })
 
@@ -105,6 +113,7 @@ describe('useAppNav', () => {
   })
 
   it('远端运维菜单合并：本地 opsplatform 组被远端条目替换', async () => {
+    opsState.showOps = true
     opsState.remote = [
       {
         id: 'opsplatform',
@@ -134,6 +143,7 @@ describe('useAppNav', () => {
   // 2026-11-23 owner 指令：隐藏「运维中心」下的「赞助与捐赠」。
   // 线上实测远端运维菜单含该条目（path=/maintain/ops/donations）⇒ 合并时按路径剔除。
   it('远端运维菜单合并：捐赠条目被隐藏，其余远端条目保留（管理视角）', async () => {
+    opsState.showOps = true
     opsState.remote = [
       {
         id: 'opsplatform',
@@ -176,10 +186,51 @@ describe('useAppNav', () => {
   //   user / 非 default 租户）必须**整组不合并**，不能只靠逐条路径隐藏。
   //   同轮口径收敛：管理视角 = isPlatformOps（super ∧ default 租户），
   //   tenant_admin（哪怕在 default 租户）也算被裁剪对象。
-  it('非管理视角：远端运维菜单整组不合并（tenant_admin 也不可见）', async () => {
+  
+  it('边缘节点：maintain 不可达时远端菜单不融合（中心门控）', async () => {
+    opsState.showOps = false
+    opsState.remote = [
+      {
+        id: 'opsplatform',
+        label: '运维中心(远端)',
+        items: [
+          { path: '/maintain/ops/releases', label: '发版中心', labelKey: undefined, icon: '🚀', super: true, hide_for_tenant: true, external: true },
+        ],
+      },
+    ]
+    const w = mountNav()
+    await new Promise((r) => setTimeout(r, 0))
+    const nav = w.vm.nav as ReturnType<typeof useAppNav>
+    expect(nav.navGroups.value.map((g) => g.id)).not.toContain('opsplatform')
+  })
+
+  it('中心节点：远端菜单融合后保留本地 VibeCoding，并含发版中心', async () => {
+    opsState.showOps = true
+    opsState.remote = [
+      {
+        id: 'opsplatform',
+        label: '运维中心(远端)',
+        items: [
+          { path: '/maintain/ops/overview', label: '运维总览', labelKey: undefined, icon: '🧭', super: true, hide_for_tenant: true, external: true },
+          { path: '/maintain/ops/releases', label: '发版中心', labelKey: undefined, icon: '🚀', super: true, hide_for_tenant: true, external: true },
+        ],
+      },
+    ]
+    const w = mountNav()
+    await new Promise((r) => setTimeout(r, 0))
+    const nav = w.vm.nav as ReturnType<typeof useAppNav>
+    const ops = nav.navGroups.value.find((g) => g.id === 'opsplatform')
+    expect(ops).toBeTruthy()
+    const paths = ops!.items.map(({ item }) => item.path)
+    expect(paths).toContain('/maintain/ops/releases')
+    expect(paths).toContain('/ops/vibecoding')
+  })
+
+it('非管理视角：远端运维菜单整组不合并（tenant_admin 也不可见）', async () => {
     roleState.superAdmin = false
     roleState.platformOps = false
     roleState.providerConsole = false
+    opsState.showOps = true
     opsState.remote = [
       {
         id: 'opsplatform',

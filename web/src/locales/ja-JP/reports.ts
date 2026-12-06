@@ -21,7 +21,7 @@ export default {
     load: 'エビデンスを読み込む',
     loading: '照合エビデンスを読み込み中…',
     loadFailed: 'エビデンスを読み込めませんでした。日付、タイムゾーン、権限を確認してください。',
-    exportFailed: 'CSVをエクスポートできませんでした。',
+    exportFailed: '日次照合エビデンスをエクスポートできませんでした。再試行してください。',
     previousPage: '前のページ',
     nextPage: '次のページ',
     exportSummary: '日次サマリーCSVをエクスポート',

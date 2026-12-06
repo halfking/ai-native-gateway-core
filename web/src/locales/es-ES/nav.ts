@@ -12,7 +12,19 @@ export default {
     chat: "Chat",
     plugins: "Complementos",
     advanced: 'Avanzado',
-    opsplatform: "Centro de operaciones"
+    opsplatform: "Centro de operaciones",
+    overview: 'Resumen y observabilidad',
+    access: 'Acceso',
+    modelsProviders: 'Modelos y proveedores',
+    usageBilling: 'Uso y facturación',
+    identity: 'Identidad y tenants',
+    reliability: 'Enrutado y fiabilidad',
+    security: 'Seguridad y cumplimiento',
+    commerce: 'Comercio',
+    system: 'Ajustes del sistema',
+    extensions: 'Extensiones',
+    help: 'Ayuda',
+
   },
   item: {
     operationsOverview: 'Resumen operativo',
@@ -103,13 +115,18 @@ export default {
     chat: "Chat",
     opsOverview: "Resumen de operaciones",
     opsLicenses: "Gestión de licencias",
-    opsDownloads: "Lanzamientos y descargas",
+    opsDownloads: 'Lanzamientos y descargas',
+    opsReleases: 'Centro de publicaciones',
+    opsUpgradeTasks: 'Orquestación de actualizaciones',
+    opsTelemetrySampling: 'Muestreo de telemetría',
+    opsSubscriptions: 'Administración de suscripciones',
+    opsSettings: 'Ajustes del centro',
     opsFaults: "Gestión de fallos",
-    opsAutoUpdate: "Actualización automática",
+    opsAutoUpdate: "Despliegue gradual",
     opsCenter: "Operaciones del centro",
     opsVibeCoding: "VibeCoding",
     opsProductEntry: "Product Entry",
-    updateActivate: 'Actualizar y activar',
+    updateActivate: 'Actualizar, activar y autoactualización',
     selfUpdate: 'Actualización automática',
     // 2026-09-04: 未激活时替换「自动更新」等入口的激活 CTA 文案 (parity backfill)
     activateActionTip: 'Activar esta instancia',
@@ -143,5 +160,13 @@ export default {
   // 2026-09-21: 导航徽标 tooltip
   badge: {
     formatAnomalies: 'Anomalías de solicitud sin resolver',
+  },
+
+  iaPreview: {
+    tryNext: 'Probar la nueva consola',
+    backCurrent: 'Volver a la consola clásica',
+    badge: 'Nueva vista previa de IA',
+    hintNext: 'Vista previa de la navegación por tareas; las rutas no cambian. Puedes volver en cualquier momento.',
+    hintCurrent: 'Vista previa de la arquitectura de información objetivo (el valor predeterminado sigue siendo clásico).',
   },
 }

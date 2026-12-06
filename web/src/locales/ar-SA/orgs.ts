@@ -46,7 +46,7 @@ export default {
     membersTitle: 'الأعضاء',
     noMembers: 'لا يوجد أعضاء',
     loadFailed: 'فشل تحميل تفاصيل المؤسسة',
-    updateFailed: 'فشل تحديث المؤسسة',
-    deleteFailed: 'فشل حذف المؤسسة',
+    updateFailed: 'تعذّر تحديث حالة المؤسسة. أعد المحاولة.',
+    deleteFailed: 'تعذّر حذف المؤسسة. أعد المحاولة.',
   },
 }

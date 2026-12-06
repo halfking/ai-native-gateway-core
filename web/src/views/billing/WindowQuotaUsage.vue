@@ -98,7 +98,7 @@ async function fetchUsageSummary() {
     usageSummary.value = summary
   } catch (error) {
     console.error('Failed to fetch window quota usage:', error)
-    ElMessage.error(t('windowQuota.error.saveFailed'))
+    ElMessage.error(t('windowQuota.error.usageLoadFailed'))
   } finally {
     loading.value = false
   }

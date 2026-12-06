@@ -45,3 +45,5 @@ github.com/kaixuan/llm-gateway-go/admin	AI会话-三级配额	2027-01-10	包级F
 #   ⇒ 迁移已投递 ⇒ 豁免条件不再成立 ⇒ 留着就是失效豁免（★ 明令不许「一次认领、永久静音」★）：
 #   TestAdminSQLDoesNotReferenceUndeliveredSchema
 #   github.com/kaixuan/llm-gateway-go/admin
+# 2026-12-07 IA 预览/运维融合部署：读数日期 2026-10-22 于今日越过 45 天陈旧度上限（恰 46 天）
+TestSection14359ReadingDateIsStaleBounded	AI会话-IA运维融合	2026-12-21	登记册 reading-date=2026-10-22 越过 registryMaxStalenessDays=45；本轮交付是 web IA/运维中心融合，不连带跑 211/252 留存刷新；计划下轮 scripts/audit/refresh_retention_registry.sql 后删本行

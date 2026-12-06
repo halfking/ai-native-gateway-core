@@ -46,7 +46,7 @@ export default {
     membersTitle: 'Members',
     noMembers: 'No members',
     loadFailed: 'Failed to load organization, please retry',
-    updateFailed: 'Failed to update organization',
-    deleteFailed: 'Failed to delete organization',
+    updateFailed: 'The organization status could not be updated. Please retry.',
+    deleteFailed: 'The organization could not be deleted. Please retry.',
   },
 }

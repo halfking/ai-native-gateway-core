@@ -173,7 +173,7 @@ export default {
     revokeKey: 'إبطال',
     revokeKeyConfirm: 'هل تريد إبطال المفتاح {prefix}****؟ لا يمكن التراجع عن هذا الإجراء.',
     keyRevoked: 'تم إبطال مفتاح API',
-    revokeKeyFailed: 'تعذّر إبطال مفتاح API. أعد المحاولة.',
+    revokeKeyFailed: 'تعذّر إبطال مفتاح API لهذا المستخدم. أعد المحاولة.',
     enableKey: 'تفعيل',
     disableKey: 'تعطيل',
     keyEnabled: 'تم تفعيل مفتاح API',

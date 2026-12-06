@@ -21,7 +21,7 @@ export default {
     load: 'Belege laden',
     loading: 'Belege werden geladen…',
     loadFailed: 'Belege konnten nicht geladen werden. Bitte Datum, Zeitzone und Berechtigungen prüfen.',
-    exportFailed: 'CSV konnte nicht exportiert werden.',
+    exportFailed: 'Die täglichen Abgleichsbelege konnten nicht exportiert werden. Bitte erneut versuchen.',
     previousPage: 'Vorherige Seite',
     nextPage: 'Nächste Seite',
     exportSummary: 'Tageszusammenfassung als CSV exportieren',

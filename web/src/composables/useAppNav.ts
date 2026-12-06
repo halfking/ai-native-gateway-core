@@ -22,9 +22,14 @@ import {
   visibleNavItems,
   mergeRemotePluginNav,
   resolveNavItemActivation,
+
   type NavGroup,
+  type NavItem,
 } from '../config/appNav'
-import { buildSimpleNav } from '../config/simpleNav'
+import { mapExternalMaintainForNextIa } from '../config/maintainHost'
+import { buildSimpleNav, SIMPLE_GROUP_PATHS_NEXT } from '../config/simpleNav'
+import { NAV_GROUPS_NEXT, NAV_PRIMARY_ITEMS_NEXT } from '../config/appNav.next'
+import { useIaPreview } from './useIaPreview'
 import {
   onPIAnalysisAvailabilityChange,
   probePIAnalysisAvailable,
@@ -37,6 +42,8 @@ import {
   onMaintainAvailabilityChange,
   resolveOpsMenu,
   type OpsMenuGroup,
+  showOpsPlatform,
+  probeMaintainAvailable,
 } from '../config/edition'
 import { isHiddenNavPath } from '../config/navHidden'
 import { isSuperAdmin as checkSuperAdmin, isPlatformOpsView as checkPlatformOps, isProviderConsoleView as checkProviderConsole } from '../store'
@@ -71,9 +78,16 @@ async function checkActivationStatus() {
 
 async function refreshOpsMenu() {
   try {
+    // 先探 maintain：边缘节点不可达 ⇒ 清空覆盖，让本地 opsPlatform 标记隐藏整组。
+    // 成功的 /menu/ops 拉取本身也会把 maintainState 标为 available（见 edition.ts）。
+    await probeMaintainAvailable()
+    if (!showOpsPlatform()) {
+      opsMenuOverrides.value = null
+      return
+    }
     opsMenuOverrides.value = await resolveOpsMenu()
   } catch {
-    opsMenuOverrides.value = LOCAL_OPS_MENU
+    opsMenuOverrides.value = showOpsPlatform() ? LOCAL_OPS_MENU : null
   }
 }
 
@@ -108,6 +122,10 @@ export function _resetUseAppNavForTests() {
 
 export function mergeRemoteOps(localGroups: NavGroup[], remote: OpsMenuGroup[] | null): NavGroup[] {
   if (!remote || !remote.length) return localGroups
+  // ★ 中心服务器门控：运维中心仅当 ai-native-maintain 可达（isCoreNode /
+  //   showOpsPlatform；与 edition.ts / ModuleEntitlementsPanel 同口径）。
+  //   边缘节点 healthz 失败时不得用 LOCAL_OPS 兜底把菜单「假注入」出来。
+  if (!showOpsPlatform()) return localGroups
   // ★ 2026-11-27 非管理员菜单重构轮（owner 指令「非管理员不需要运维中心」）：
   //   远端运维菜单是 refreshOpsMenu **后台无凭据拉取**的整组管理面数据——
   //   它对所有角色拉取，合并与否是纯前端决策 ⇒ 非管理视角必须**整组不合并**
@@ -115,6 +133,7 @@ export function mergeRemoteOps(localGroups: NavGroup[], remote: OpsMenuGroup[] |
   //   远端条目没有本地 NavItem 可挂标记，只能在合并入口处按视角拦截）。
   //   ❌ 不能只靠 isHiddenNavPath 逐条筛：那只藏单条路径，藏不住整组。
   if (!checkPlatformOps()) return localGroups
+  const localOps = localGroups.find((g) => g.id === 'opsplatform')
   const merged: NavGroup[] = []
   for (const g of localGroups) {
     if (g.id === 'opsplatform') continue
@@ -125,23 +144,38 @@ export function mergeRemoteOps(localGroups: NavGroup[], remote: OpsMenuGroup[] |
     //   （没有本地 NavItem 可挂标记）⇒ 隐藏只能按**路径**执行。
     //   线上实测该组含 `/maintain/ops/donations`（赞助与捐赠）⇒ 在此剔除。
     //   剔除后整组为空则不渲染（避免留下一个空下拉）。
-    const items = g.items
+    // ★ 显式 NavItem[]：远端 map 若写成「label: string | undefined」必填字段，
+    //   本地 keep（label?）push 会触发 TS2345；与 appNav.NavItem 可选 label 对齐。
+    const items: NavItem[] = g.items
       .filter((it) => !isHiddenNavPath(it.path))
-      .map((it) => ({
+      .map((it): NavItem => ({
         path: it.path,
         label: it.label,
-        labelKey: it.labelKey,
+        labelKey: it.labelKey || (it as { label_key?: string }).label_key,
         icon: it.icon || '•',
         super: it.super,
         hideForTenant: it.hide_for_tenant,
         external: it.external,
         exact: false,
+        // 与本地运维条目对齐：中心可达 + 管理视角双重门控（防御纵深）
+        opsPlatform: true,
+        management: true,
       }))
+    // maintain 的 menu/ops 故意不含 VibeCoding；本地 opsplatform 保留的
+    // gateway-only 项（如 /ops/vibecoding）在替换组后追加，避免融合后丢入口。
+    const remotePaths = new Set(items.map((it) => it.path))
+    if (localOps) {
+      for (const keep of localOps.items) {
+        if (remotePaths.has(keep.path) || isHiddenNavPath(keep.path)) continue
+        items.push(keep)
+        remotePaths.add(keep.path)
+      }
+    }
     if (items.length === 0) continue
     merged.push({
       id: g.id,
       label: g.label,
-      labelKey: g.labelKey,
+      labelKey: g.labelKey || 'nav.group.opsplatform',
       items,
     })
   }
@@ -155,6 +189,7 @@ export function useAppNav() {
 
   // 2026-11-17：拉一次平台默认 gateway.mode，否则本机无覆盖时永远落 expert。
   const { isSimple, refreshPlatformDefault } = useWorkMode()
+  const { isNextIa } = useIaPreview()
   if (!platformModeRefreshStarted) {
     platformModeRefreshStarted = true
     void refreshPlatformDefault()
@@ -190,9 +225,15 @@ export function useAppNav() {
   // (e.g. 'requests-sessions') or in a synthetic 'plugins' group if no match.
   const { pluginNav } = usePluginNav()
 
-  const expertPrimary = computed(() => visibleNavItems(NAV_PRIMARY_ITEMS, visibilityOpts.value))
+  const sourcePrimary = computed(() =>
+    isNextIa.value ? NAV_PRIMARY_ITEMS_NEXT : NAV_PRIMARY_ITEMS,
+  )
+  const sourceGroups = computed(() =>
+    isNextIa.value ? NAV_GROUPS_NEXT : NAV_GROUPS,
+  )
+  const expertPrimary = computed(() => visibleNavItems(sourcePrimary.value, visibilityOpts.value))
   const expertGroups = computed(() => {
-    let local = visibleNavGroups(NAV_GROUPS, visibilityOpts.value)
+    let local = visibleNavGroups(sourceGroups.value, visibilityOpts.value)
     local = mergeRemotePluginNav(local, pluginNav.value)
     return opsMenuOverrides.value ? mergeRemoteOps(local, opsMenuOverrides.value) : local
   })
@@ -201,7 +242,11 @@ export function useAppNav() {
     if (!isSimple.value) {
       return { direct: expertPrimary.value, groups: expertGroups.value }
     }
-    return buildSimpleNav(expertPrimary.value, expertGroups.value)
+    return buildSimpleNav(
+      expertPrimary.value,
+      expertGroups.value,
+      isNextIa.value ? { groupPaths: SIMPLE_GROUP_PATHS_NEXT } : undefined,
+    )
   })
 
   // 2026-09-02: 在渲染前一次性把每个菜单项解析成最终 path / 是否为激活动作,
@@ -209,7 +254,10 @@ export function useAppNav() {
   const navPrimaryResolved = computed(() =>
     projected.value.direct.map((item) => ({
       item,
-      resolved: resolveNavItemActivation(item, { isActivated: isActivated.value }),
+      resolved: mapExternalMaintainForNextIa(
+        resolveNavItemActivation(item, { isActivated: isActivated.value }),
+        isNextIa.value,
+      ),
     })),
   )
 
@@ -218,7 +266,10 @@ export function useAppNav() {
       ...g,
       items: g.items.map((item) => ({
         item,
-        resolved: resolveNavItemActivation(item, { isActivated: isActivated.value }),
+        resolved: mapExternalMaintainForNextIa(
+          resolveNavItemActivation(item, { isActivated: isActivated.value }),
+          isNextIa.value,
+        ),
       })),
     })),
   )
@@ -242,6 +293,7 @@ export function useAppNav() {
     isTenantPortal,
     isProviderConsole,
     isActivated,
+    isNextIa,
     navPrimaryResolved,
     navGroups,
     navLabel,

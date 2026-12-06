@@ -238,7 +238,7 @@ export default {
       title: 'Base de calcul',
       scope: 'La base est l’ensemble des requêtes visibles sous la barre de filtres (fenêtre en mémoire), pas l’historique complet de la base.',
       coverage: 'Les requêtes sans latence, jetons ni coût déclarés sont exclues des totaux (jamais comptées comme zéro).',
-      cost: 'Le coût vient du champ cost_usd de la trame. Les frais (facturés à l’utilisateur) et le coût (acheté en amont) n’ont pas la même unité : on ne les soustrait pas.',
+      cost: 'Le coût vient du champ de coût de la trame. Les frais (facturés à l’utilisateur) et le coût (acheté en amont) n’ont pas la même unité : on ne les soustrait pas.',
       cache: 'Le dénominateur du taux de cache dépend du protocole amont (OpenAI inclusif, Anthropic parallèle). Si les deux conventions coexistent, aucun chiffre n’est affiché.',
       db: 'La section repliable ci-dessous est une lecture directe de la base (5 dernières minutes / 1 heure, seau du jour), ce n’est pas la même référence que la fenêtre mémoire ci-dessus.',
     },

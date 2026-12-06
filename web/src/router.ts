@@ -16,6 +16,7 @@ import ForbiddenView from './views/ForbiddenView.vue'
 
 // All other views are lazy-loaded to reduce initial bundle size
 const MaintainUnavailableView = () => import('./views/MaintainUnavailableView.vue')
+const MaintainHostView = () => import('./views/maintain/MaintainHostView.vue')
 // 2026-11-26 数据权限审计 P2：用户级端点页面（我的会话 / 我的用量）。
 const MySessionsView = () => import('./views/MySessionsView.vue')
 const MyUsageView = () => import('./views/MyUsageView.vue')
@@ -101,7 +102,6 @@ const UsageEnhancedView = () => import('./views/admin/UsageEnhancedView.vue')
 const WindowQuotaUsageView = () => import('./views/billing/WindowQuotaUsage.vue')
 // 2026-11-16：自更新管理页（自动检索最新版本 → 提醒 → 点击安装升级）。
 // 后端契约见 web/src/api/selfUpdate.ts（/api/admin/releases 族，super admin 档）。
-const SelfUpdateView = () => import('./views/admin/SelfUpdateView.vue')
 // 批 158c：P2 boardOperational 独立详细页（独立深链，呈现 background_tasks + selfcheck 全字段）
 // ⚠️ 后端 tenant 隔离未落实（属主拍板），前端仅"呈现已就位数据"，不参与授权判断
 const BoardOperationalView = () => import('./views/BoardOperationalView.vue')
@@ -456,7 +456,8 @@ export const router = createRouter({
     //      ⇒ super_admin 粗粒度闸门会把「租户内团队的真正主人」tenant_admin 挡在门外。
     { path: '/admin/teams', name: 'team-list', component: TeamListView, meta: { requiresAuth: true } },
     { path: '/admin/teams/:id', name: 'team-detail', component: TeamDetailView, meta: { requiresAuth: true } },
-    { path: '/admin/self-update', component: SelfUpdateView, meta: { requiresSuper: true } }, // 自更新与升级（检索最新版本 → 提醒 → 安装升级，2026-11-16）
+    // 2026-12-07：自更新并入「更新与激活」；旧路径保留跳转（hash 定位本地自更新面板）
+    { path: '/admin/self-update', redirect: '/customer/update-activate#self-update' },
     { path: '/operations/sales', component: SalesWorkbenchView, meta: { requiresAuth: true } }, // 报价系统 MVP 工作台（2026-11-05 W1-T2；供给/需求/报价三页签；内部运营面 requiresAuth，写权限应用层闸）
     { path: '/operations/marketing', component: OperationsMarketingView, meta: { requiresPlatformOps: true } }, // 2026-11-09 运营审计轮项4：营销管理（套餐/加油包/优惠码/活动）；2026-11-12 A-8 权限对齐（定稿 M3-T4）：super-only → platformOps（与 /pricing 同档；服务端仍 superAdmin 闸——platformOps=super_admin@default，中间件无需改动）
     { path: '/operations/market-prices', component: MarketPricesView, meta: { requiresPlatformOps: true } }, // 2026-11-13 A-17 收口 M3-T1：市场价格采集面（平台注册表 958 管理 + 940 同步台账；服务端 superAdmin 闸，与 /operations/marketing 同档）
@@ -490,6 +491,13 @@ export const router = createRouter({
     { path: '/customer/agreement', redirect: '/customer/update-activate' },
     { path: '/customer/offline-activation', component: CustomerOfflineActivationView, meta: { public: true } },
 
+    // 新 IA 壳内嵌 maintain（LGG-1）：必须排在 /maintain 不可用页之前。
+    // requiresAuth：与运维中心门控一致；fillViewport 让 iframe 吃满主栏，避免壳层抖动。
+    {
+      path: '/maintain-host/:pathMatch(.*)*',
+      component: MaintainHostView,
+      meta: { requiresAuth: true, fillViewport: true },
+    },
     // Maintain paths must never fall through to the Gateway catch-all.
     { path: '/maintain', component: MaintainUnavailableView, meta: { public: true } },
     { path: '/maintain/:pathMatch(.*)*', component: MaintainUnavailableView, meta: { public: true } },
@@ -497,7 +505,8 @@ export const router = createRouter({
     // Operations Platform — legacy /ops/* bookmarks → maintain SPA (full page)
     externalMaintainRedirect('/ops/licenses', '/maintain/ops/licenses'),
     externalMaintainRedirect('/ops/faults', '/maintain/ops/faults'),
-    externalMaintainRedirect('/ops/autoupdate', '/maintain/ops/autoupdate'),
+    // 升级灰度并入发版中心：旧短路经跳到 releases?section=gray（maintain 内再跳）
+    externalMaintainRedirect('/ops/autoupdate', '/maintain/ops/releases?section=gray'),
     externalMaintainRedirect('/ops/center', '/maintain/ops/center'),
     externalMaintainRedirect('/ops', '/maintain/ops/overview'),
     { path: '/ops/vibecoding', component: VibeCodingView, meta: { requiresSuper: true, requiresOpsPlatform: true } },

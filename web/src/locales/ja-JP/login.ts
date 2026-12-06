@@ -11,7 +11,7 @@ export default {
     label: '認証コード',
     placeholder: '認証コードを入力',
     required: 'ログインには認証コードの入力が必要です',
-    refresh: 'コードを更新',    loadFailed: '認証コードの読み込みに失敗しました',
+    refresh: 'コードを更新',    loadFailed: '認証コードを読み込めませんでした。再試行してください。',
     imageAlt: '認証コード画像',
     hint: 'ログインに複数回失敗すると認証コードが必要になります',
   },

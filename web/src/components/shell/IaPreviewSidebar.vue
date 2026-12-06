@@ -1,0 +1,234 @@
+<script setup lang="ts">
+/**
+ * IaPreviewSidebar — ?ia=next 桌面左侧任务面导航。
+ * 数据与 AppTopbar / AppNavDrawer 同源（useAppNav）。
+ * 仅在预览 IA + 非移动布局下由 App.vue 挂载；旧 IA 不渲染。
+ */
+import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useAppNav } from '../../composables/useAppNav'
+import { useRequestAnomalyBadge } from '../../composables/useRequestAnomalyBadge'
+import { isNavItemActive } from '../../config/appNav'
+import { navActivePath } from '../../config/maintainHost'
+
+const { t } = useI18n()
+const { route, navGroups, navPrimaryResolved, navLabel } = useAppNav()
+const { totalUnresolved } = useRequestAnomalyBadge()
+const requestAnomalyCount = totalUnresolved
+
+type ResolvedItem = {
+  item: { path: string; label?: string; icon?: string; exact?: boolean; labelKey?: string }
+  resolved: { path: string; external?: boolean; activateAction?: boolean }
+}
+
+const expanded = ref<Set<string>>(new Set())
+
+const sections = computed(() => [
+  {
+    id: '__primary',
+    flat: true as const,
+    items: navPrimaryResolved.value as unknown as ResolvedItem[],
+  },
+  ...navGroups.value.map((g) => ({
+    id: g.id,
+    flat: false as const,
+    label: g.label,
+    labelKey: g.labelKey,
+    items: g.items as unknown as ResolvedItem[],
+  })),
+])
+
+function groupActive(items: ResolvedItem[]): boolean {
+  const cur = navActivePath(route.path)
+  return items.some(({ item }) => isNavItemActive(item.path, cur, item.exact))
+}
+
+function ensureActiveGroupsExpanded() {
+  const next = new Set(expanded.value)
+  for (const s of sections.value) {
+    if (!s.flat && s.items.length > 0 && groupActive(s.items)) next.add(s.id)
+  }
+  expanded.value = next
+}
+
+watch(
+  () => route.path,
+  () => ensureActiveGroupsExpanded(),
+  { immediate: true },
+)
+
+function toggleGroup(id: string) {
+  const next = new Set(expanded.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  expanded.value = next
+}
+
+function itemLabel(entry: ResolvedItem): string {
+  return navLabel(
+    entry.resolved.activateAction ? undefined : entry.item.labelKey,
+    entry.resolved.activateAction ? t('nav.item.activateAction') : entry.item.label,
+  )
+}
+
+function showAnomalyBadge(path: string): boolean {
+  return path === '/format-anomalies' && requestAnomalyCount.value > 0
+}
+
+/** 活性：对照真源 path（/maintain/...），兼容宿主路由 /maintain-host/... */
+function linkActive(entry: ResolvedItem): boolean {
+  const cur = navActivePath(route.path)
+  // resolved.path 在新 IA 下可能是 /maintain-host/...；item.path 仍是真源
+  return (
+    isNavItemActive(entry.item.path, cur, entry.item.exact) ||
+    isNavItemActive(entry.resolved.path, route.path, entry.item.exact)
+  )
+}
+</script>
+
+<template>
+  <aside class="ia-sidebar" :aria-label="t('nav.mainAria')" data-testid="ia-preview-sidebar">
+    <nav class="ia-sidebar__nav">
+      <div v-for="section in sections" :key="section.id" class="ia-sidebar__section">
+        <template v-if="section.flat">
+          <template v-for="entry in section.items" :key="entry.item.path">
+            <a
+              v-if="entry.resolved.external"
+              :href="entry.resolved.path"
+              class="ia-sidebar__link"
+              :class="{ active: linkActive(entry) }"
+            >{{ itemLabel(entry) }}</a>
+            <router-link
+              v-else
+              :to="entry.resolved.path"
+              class="ia-sidebar__link"
+              :class="{ active: linkActive(entry) }"
+            >{{ itemLabel(entry) }}</router-link>
+          </template>
+        </template>
+        <template v-else>
+          <button
+            type="button"
+            class="ia-sidebar__group-btn"
+            :class="{ 'is-open': expanded.has(section.id), 'has-active': groupActive(section.items) }"
+            :aria-expanded="expanded.has(section.id)"
+            @click="toggleGroup(section.id)"
+          >
+            <span>{{ section.labelKey ? t(section.labelKey) : section.label }}</span>
+            <span class="ia-sidebar__caret" aria-hidden="true">{{ expanded.has(section.id) ? '▾' : '▸' }}</span>
+          </button>
+          <div v-show="expanded.has(section.id)" class="ia-sidebar__group-body">
+            <template v-for="entry in section.items" :key="entry.item.path + (entry.item.labelKey || '')">
+              <a
+                v-if="entry.resolved.external"
+                :href="entry.resolved.path"
+                class="ia-sidebar__link ia-sidebar__link--child"
+                :class="{ active: linkActive(entry) }"
+              >
+                {{ itemLabel(entry) }}
+                <span
+                  v-if="showAnomalyBadge(entry.item.path)"
+                  class="ia-sidebar__badge"
+                >{{ requestAnomalyCount }}</span>
+              </a>
+              <router-link
+                v-else
+                :to="entry.resolved.path"
+                class="ia-sidebar__link ia-sidebar__link--child"
+                :class="{ active: linkActive(entry) }"
+              >
+                {{ itemLabel(entry) }}
+                <span
+                  v-if="showAnomalyBadge(entry.item.path)"
+                  class="ia-sidebar__badge"
+                >{{ requestAnomalyCount }}</span>
+              </router-link>
+            </template>
+          </div>
+        </template>
+      </div>
+    </nav>
+  </aside>
+</template>
+
+<style scoped>
+.ia-sidebar {
+  width: 248px;
+  flex-shrink: 0;
+  border-inline-end: 1px solid var(--kx-border, var(--border, #e4e7ec));
+  background: var(--kx-sidebar, var(--kx-surface, #fff));
+  overflow: auto;
+  height: calc(100vh - var(--app-topbar-h, 64px));
+  position: sticky;
+  top: var(--app-topbar-h, 64px);
+  align-self: flex-start;
+}
+.ia-sidebar__nav {
+  padding: 10px 8px 24px;
+}
+.ia-sidebar__section {
+  margin-bottom: 6px;
+}
+.ia-sidebar__group-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--kx-muted, #667085);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 8px 10px 4px;
+  cursor: pointer;
+  text-align: start;
+}
+.ia-sidebar__group-btn.has-active {
+  color: var(--kx-primary, #1e4fd6);
+}
+.ia-sidebar__caret {
+  font-size: 10px;
+  opacity: 0.7;
+}
+.ia-sidebar__link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  color: var(--kx-text, #1b1f24);
+  text-decoration: none;
+  font-size: 13px;
+}
+.ia-sidebar__link:hover {
+  background: var(--kx-surface-soft, #f5f7fa);
+}
+.ia-sidebar__link.active {
+  background: var(--kx-primary-soft, #e8f0ff);
+  color: var(--kx-primary, #1e4fd6);
+  font-weight: 600;
+}
+.ia-sidebar__link--child {
+  padding-inline-start: 16px;
+  font-size: 13px;
+}
+.ia-sidebar__badge {
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--kx-warning-soft, #fffaeb);
+  color: var(--kx-warning, #b54708);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+@media (max-width: 1023px) {
+  .ia-sidebar {
+    display: none;
+  }
+}
+</style>

@@ -13,7 +13,7 @@ export default {
   daily: {
     title: 'Daily reconciliation evidence', section: 'Evidence', day: 'Reconciliation date', timezone: 'Time zone (IANA)',
     tenantRequired: 'Tenant ID (required)', tenantOptional: 'Tenant ID (optional)', load: 'Load evidence', loading: 'Loading evidence…',
-    loadFailed: 'Evidence could not be loaded. Check the date, time zone, and permissions.', exportFailed: 'CSV could not be exported.',
+    loadFailed: 'Evidence could not be loaded. Check the date, time zone, and permissions.', exportFailed: 'The daily reconciliation evidence could not be exported. Please retry.',
     previousPage: 'Previous page', nextPage: 'Next page', exportSummary: 'Export daily summary CSV', exportPage: 'Export this page CSV',
     details: 'Evidence details', amountBreakdown: 'Supplier amounts by currency and traffic class',
     window: '{start} to {end} (exclusive), {zone}', readAt: 'Read at {at}', exactInCSV: 'Exact value in CSV', yes: 'Yes', no: 'No',

@@ -17,7 +17,7 @@ export default {
       other: 'Other',
     },
     categoryAll: 'All',
-    loadFailed: 'Failed to load environment variables',
+    loadFailed: 'The environment variables could not be loaded. Please retry.',
     title: 'Environment Variables',
     hint: 'Runtime environment variables of the gateway process (CASDOOR_*/LLM_GATEWAY_* etc.; sensitive values masked)',
     colKey: 'Variable',

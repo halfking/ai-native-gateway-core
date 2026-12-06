@@ -12,7 +12,19 @@ export default {
     chat: "チャット",
     plugins: "プラグイン",
     advanced: '上級',
-    opsplatform: "運用保守センター"
+    opsplatform: "運用保守センター",
+    overview: '概要と観測',
+    access: 'アクセス',
+    modelsProviders: 'モデルとプロバイダー',
+    usageBilling: '使用量と請求',
+    identity: 'ID とテナント',
+    reliability: 'ルーティングと信頼性',
+    security: 'セキュリティとコンプライアンス',
+    commerce: 'コマース',
+    system: 'システム設定',
+    extensions: '拡張',
+    help: 'ヘルプ',
+
   },
   item: {
     operationsOverview: '運営サマリー',
@@ -102,13 +114,18 @@ export default {
     chat: "チャット",
     opsOverview: "運用概要",
     opsLicenses: "ライセンス管理",
-    opsDownloads: "リリースとダウンロード",
+    opsDownloads: 'リリースとダウンロード',
+    opsReleases: 'リリースセンター',
+    opsUpgradeTasks: 'アップグレード編成',
+    opsTelemetrySampling: 'テレメトリサンプリング',
+    opsSubscriptions: 'サブスクリプション管理',
+    opsSettings: 'センター設定',
     opsFaults: "障害管理",
-    opsAutoUpdate: "自動更新",
+    opsAutoUpdate: "アップグレード段階公開",
     opsCenter: "運用センター",
     opsVibeCoding: "VibeCoding",
     opsProductEntry: "Product Entry",
-    updateActivate: '更新とアクティベーション',
+    updateActivate: '更新・有効化・自己更新',
     selfUpdate: 'セルフアップデート',
     // 2026-09-04: 未激活时替换「自动更新」等入口的激活 CTA 文案 (parity backfill)
     activateAction: 'アクティベート',
@@ -143,5 +160,13 @@ export default {
   // 2026-09-21: 导航徽标 tooltip
   badge: {
     formatAnomalies: '未解決のリクエスト側異常',
+  },
+
+  iaPreview: {
+    tryNext: '新しいコンソールを試す',
+    backCurrent: '従来版に戻る',
+    badge: '新しい IA プレビュー',
+    hintNext: 'タスクベースのナビゲーションをプレビューしています。ルートは変更されていません。いつでも戻せます。',
+    hintCurrent: '目標の情報設計をプレビューします（既定は従来版のままです）。',
   },
 }

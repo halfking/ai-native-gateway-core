@@ -21,7 +21,7 @@ export default {
     load: 'تحميل الأدلة',
     loading: 'جارٍ تحميل الأدلة…',
     loadFailed: 'تعذّر تحميل الأدلة. تحقق من التاريخ والمنطقة الزمنية والصلاحيات.',
-    exportFailed: 'تعذّر تصدير CSV.',
+    exportFailed: 'تعذّر تصدير أدلة التسوية اليومية. أعد المحاولة.',
     previousPage: 'الصفحة السابقة',
     nextPage: 'الصفحة التالية',
     exportSummary: 'تصدير ملخص اليوم CSV',

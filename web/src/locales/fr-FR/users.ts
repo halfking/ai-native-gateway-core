@@ -173,7 +173,7 @@ export default {
     revokeKey: 'Révoquer',
     revokeKeyConfirm: 'Révoquer la clé {prefix}**** ? Cette action est irréversible.',
     keyRevoked: 'Clé API révoquée',
-    revokeKeyFailed: 'La clé API n’a pas pu être révoquée. Veuillez réessayer.',
+    revokeKeyFailed: 'La révocation de la clé API de cet utilisateur n’a pas pu aboutir. Veuillez réessayer.',
     enableKey: 'Activer',
     disableKey: 'Désactiver',
     keyEnabled: 'Clé API activée',

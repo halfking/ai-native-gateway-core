@@ -1,7 +1,7 @@
 {
   "metric": "CJK runs after stripping parser-detected comments; src/**/*.{vue,ts,tsx,js,mjs}; excludes src/locales, src/i18n, *.test/spec",
-  "count": 4356,
-  "updated": "2026-12-06",
+  "count": 4316,
+  "updated": "2026-12-07",
   "lowerReason": "2026-11-1904:30档首次合法下调4480→4328（4活文件 i18n化 +死页删除）；05:53档复量4369——对拍 a65d1b07b树（scripts/tmp_cjk_perfile.mts）证明无任何文件 CJK计数高于基点树（a65d 合计4652 →工作区4369，全部只降不升），4328 是上一档读数偏差，本轮以同实现同口径复量4369 为准。；2026-12-03 复量 4374——上游 2026-11-20~12-02 期间 web 提交（Casdoor 组织映射 d0df00443 等）净增 5 条非注释 CJK（主要在新组件的字段语义字面量），基线棘轮未随行 ⇒ 本轮实测裁决后显式上调，归属上游、不代改其文案。",
   "lowerHistory": [
     {
@@ -51,6 +51,30 @@
       "from": 4375,
       "to": 4356,
       "reason": "L399 轮（第 270 轮）：TenantDetailView.vue 的钱包 tab（★ 4 张 stat 卡标签 ＋ 授予信用积分表单（标题／标签／placeholder／按钮状态）＋ 调整充值积分表单（标题／标签／placeholder／按钮状态）★）⇒ 硬编码中文计数 4375 → 4356（★ −19 ★）"
+    },
+    {
+      "date": "2026-12-06",
+      "from": 4356,
+      "to": 4344,
+      "reason": "L402 轮：订单 tab + 账本 tab i18n 化，12 runs 清零"
+    },
+    {
+      "date": "2026-12-07",
+      "from": 4344,
+      "to": 4332,
+      "reason": "L402 轮（续）：删除 api/maas.ts 三个死标签表（MAAS_LEDGER_TYPE_LABELS/MAAS_POOL_LABELS/MAAS_ORDER_STATUS_LABELS），标签改由 tenants.maas.* 语言包承担，12 个硬编码中文值清零"
+    },
+    {
+      "date": "2026-12-07",
+      "from": 4332,
+      "to": 4330,
+      "reason": "L404 轮：钱包 tab 两处输入校验提示（行 438/458）i18n 化，2 个硬编码中文值清零（行 479 的订单确认审计备注是落库数据、刻意保持中文）"
+    },
+    {
+      "date": "2026-12-07",
+      "from": 4330,
+      "to": 4316,
+      "reason": "2026-12-07（L406／第 277 轮）下调 14 条：TenantEditDialog.vue 整个对话框的硬编码中文（标题「编辑租户 -」、三个字段标签「租户名称」「状态」「联系邮箱」「描述」、按钮「保存中…」「保存」「取消」、以及校验文案「请填写 name」）随该对话框 i18n 化一并移除 ⇒ 硬编码中文计数 4330 → 4316。"
     }
   ],
   "raiseHistory": [

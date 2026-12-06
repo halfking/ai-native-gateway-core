@@ -816,11 +816,6 @@
       "subject": "强制切流",
       "new": "强制切流没能完成，请重试"
     },
-    "reports.rerunFailed": {
-      "kind": "operation",
-      "subject": "重跑",
-      "new": "重跑没能完成，请重试"
-    },
     "routeIncidentDrawer.exportFailedPrep": {
       "kind": "export",
       "subject": "导出",
@@ -1071,11 +1066,6 @@
       "subject": "该用户密钥的启停",
       "new": "该用户密钥的启停操作没能完成，请重试"
     },
-    "sessionAnalytics.error.overviewFailed": {
-      "kind": "load",
-      "subject": "会话总览",
-      "new": "会话总览没能加载出来，请重试"
-    },
     "sessionAnalytics.error.userRankingFailed": {
       "kind": "load",
       "subject": "人员排行",
@@ -1105,6 +1095,76 @@
       "kind": "load",
       "subject": "模型排行",
       "new": "模型排行没能加载出来，请重试"
+    },
+    "orgs.detail.updateFailed": {
+      "kind": "update",
+      "subject": "组织状态",
+      "new": "组织状态没能更新，请重试"
+    },
+    "orgs.detail.deleteFailed": {
+      "kind": "delete",
+      "subject": "组织",
+      "new": "组织没能删除，请重试"
+    },
+    "priceCompare.loadFailed": {
+      "kind": "load",
+      "subject": "定价评分数据",
+      "new": "定价评分数据没能加载出来，请重试"
+    },
+    "priceCompare.suggestLoadFailed": {
+      "kind": "load",
+      "subject": "定价建议",
+      "new": "定价建议没能加载出来，请重试"
+    },
+    "priceCompare.suggestApplyFailed": {
+      "kind": "operation",
+      "subject": "定价建议",
+      "new": "定价建议没能执行，请重试"
+    },
+    "plugin.providerConfig.loadFailed": {
+      "kind": "load",
+      "subject": "插件提供商配置",
+      "new": "插件提供商配置没能加载出来，请重试"
+    },
+    "plugin.providerConfig.updateFailed": {
+      "kind": "update",
+      "subject": "插件提供商配置",
+      "new": "插件提供商配置没能更新，请重试"
+    },
+    "plugin.providerConfig.testFailed": {
+      "kind": "test",
+      "subject": "插件连接测试",
+      "new": "插件连接测试没能通过，请重试"
+    },
+    "marketPrices.loadFailed": {
+      "kind": "load",
+      "subject": "平台注册表",
+      "new": "平台注册表没能加载出来，请重试"
+    },
+    "marketPrices.saveFailed": {
+      "kind": "save",
+      "subject": "平台注册表配置",
+      "new": "平台注册表配置没能保存，请重试"
+    },
+    "settings.envVars.loadFailed": {
+      "kind": "load",
+      "subject": "环境变量",
+      "new": "环境变量没能加载出来，请重试"
+    },
+    "login.captcha.loadFailed": {
+      "kind": "load",
+      "subject": "验证码",
+      "new": "验证码没能加载出来，请重试"
+    },
+    "reports.daily.exportFailed": {
+      "kind": "export",
+      "subject": "日对账证据",
+      "new": "日对账证据没能导出，请重试"
+    },
+    "windowQuota.error.usageLoadFailed": {
+      "kind": "load",
+      "subject": "窗口配额用量",
+      "new": "窗口配额用量没能加载出来，请重试"
     }
   },
   "exemptions": {
@@ -1143,6 +1203,26 @@
     "routingOverride.table.deleteFailed": {
       "category": "runtime-reason",
       "reason": "值以「删除失败：」结尾，具体原因在运行时拼在后面 ⇒ 值只是前缀"
+    },
+    "common.piAnalysis.detail.applyFailed": {
+      "category": "runtime-reason",
+      "reason": "调用点在后面拼了具体原因（HTTP 状态码 + 响应体前 300 字）⇒ 值本身只是前缀"
+    },
+    "common.piAnalysis.detail.revertFailed": {
+      "category": "runtime-reason",
+      "reason": "调用点在后面拼了具体原因（HTTP 状态码 + 响应体前 300 字）⇒ 值本身只是前缀"
+    },
+    "common.piAnalysis.detail.loadFailed": {
+      "category": "runtime-reason",
+      "reason": "调用点在后面拼了具体原因（异常对象）⇒ 值本身只是前缀"
+    },
+    "windowQuota.error.saveFailed": {
+      "category": "runtime-reason",
+      "reason": "配置页调用点在后面拼了具体原因（`+ ': ' + e.message`）⇒ 值本身只是前缀"
+    },
+    "simpleMode.overview.statFailures": {
+      "category": "count-summary",
+      "reason": "成功率卡下方的**失败笔数**（计数项名，不是错误陈述）"
     }
   }
 }
