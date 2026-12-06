@@ -4269,8 +4269,19 @@ else:
 
 v = json.load(open(path))
 date = time.strftime("%Y%m%d")
+# ★ 版本串末段必须是**发布序号**，不是目标机号（2026-12-06 自更新审计轮修）。
+#
+#   三端约定统一为 "<tag>-<sha>-<date>-<seq>"：
+#     · systemd 形态（245/154）＝ scripts/bump-version.sh 的 NEW_VERSION；
+#     · docker 形态（211）＝ 本块。
+#   ★ 为什么 docker 路径原来写的是 target：target 同样是**纯数字**
+#     （211 / 245 / 154），⇒ autoupdate/version.go#splitBuildTag 按
+#     「末段纯数字 ⇒ 该段是发布序号」判别时，会把 **211（目标机号）**
+#     读成 build_seq=211（211 真机实测 build_seq 其实是 3420）
+#     ⇒ 同一个版本身份在两套计数器之间被误读，跨环境版本不可比。
+#   ★ 目标机号在 version.json 里另有 "target" 字段承载（不必挤进版本串）。
 v.update(git_sha=sha, build_date=date, target=target, build_seq=new_seq,
-         version="%s-%s-%s-%s" % (v.get("git_tag", "dev"), sha, date, target))
+         version="%s-%s-%s-%s" % (v.get("git_tag", "dev"), sha, date, new_seq))
 json.dump(v, open(path, "w"), indent=2)
 print("build_seq bumped: %d -> %d (base=seed/other-slot/floor max, floor=%s)" % (base, new_seq, "locked" if got_hold else "degraded"), file=sys.stderr)
 print(new_seq)

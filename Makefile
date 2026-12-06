@@ -877,7 +877,7 @@ guards-archive-tool: ## 归档工具自测门（快门 · 跑 `scripts/tools/arc
 	@bash $(CURDIR)/scripts/tools/test_archive_declare_commit.sh
 	@bash $(CURDIR)/tests/archive_tool_ci_wiring_test.sh
 
-guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-deploy-ledger-selftest guards-select-star-order-selftest guards-maestro-flow-anchor guards-deploy-site-domain guards-freellm-landing guards-trusted-proxy-cidrs ## 运行**CI 预算内**的审计守卫（快门 + **Maestro flow 锚点存在性门** + installer 跨模块门 + shell 门 + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门 + **部署通道覆盖门的夹具测试（方案 C · 七臂 · 纯 shell 零依赖）** + **站点域声明门（★ L357 轮接进快门 ⇒ 此前无调用方从未自动跑 ★）** + **FreeLLM 落点单一真源门（★ L361 轮接进快门 ⇒ 守「启动期与请求期不共用解析」那个形态 ★）**；不含 ursmcheck 慢门）
+guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-deploy-ledger-selftest guards-select-star-order-selftest guards-maestro-flow-anchor guards-deploy-site-domain guards-freellm-landing guards-trusted-proxy-cidrs guards-push-ff-guard ## 运行**CI 预算内**的审计守卫（快门 + **Maestro flow 锚点存在性门** + installer 跨模块门 + shell 门 + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门 + **部署通道覆盖门的夹具测试（方案 C · 七臂 · 纯 shell 零依赖）** + **站点域声明门（★ L357 轮接进快门 ⇒ 此前无调用方从未自动跑 ★）** + **FreeLLM 落点单一真源门（★ L361 轮接进快门 ⇒ 守「启动期与请求期不共用解析」那个形态 ★）** + **推送快进前置检查门（★ L384 轮接进快门 ⇒ 守「强推会覆盖对侧提交」那个形态 ★）**；不含 ursmcheck 慢门）
 	$(GO) test $(GUARD_PACKAGES) -count=1 -timeout=600s
 
 # scripts/deploy-seamless-site_domain_test.sh —— 站点域声明门（★ 2026-12-04 落仓、
@@ -950,6 +950,60 @@ guards-freellm-landing: ## FreeLLM 落点单一真源门（快门 · 纯 bash3.2
 .PHONY: guards-trusted-proxy-cidrs
 guards-trusted-proxy-cidrs: ## trusted-proxy 白名单配置契约门（快门 · 纯 bash3.2 · 零依赖 · L361 轮接进 CI 快门族）
 	@bash $(CURDIR)/tests/freellm_trusted_proxy_cidrs_test.sh
+
+# scripts/checks/push-ff-guard.sh —— 「推送必须快进」的可执行前置检查
+# （★ 2026-12-06 L384 轮落仓并接线 ★）。
+#
+# ★★ 为什么这道门必须存在（★ 一条我自己实测出来的事故机制 ★★）★★
+#   ★ 本仓是**多车道共享仓**（origin=codeup 部署链 ＋ github 本车道链 ＋
+#   ★ codeup 与 origin 同 URL）⇒ ★ **同一个 main 上有并发车道在推** ★
+#   ★ ⇒ ★ 推之前必须确认「我这次推是快进」⇒ ★ 否则会覆盖对侧提交 ★
+#
+#   ★★★ 而【实测坐实的三件事】★★★（★ 不是推断 ★）：
+#   ① 普通 `git push`（非快进）⇒ **git 自己会拦**（rc=1、报
+#      `! [rejected] ... (non-fast-forward)`）⇒ ★ ⇒ **普通 push 不需要这道门**
+#   ② `git push --force` ⇒ **git 不会拦**（rc=0、报 `(forced update)`）
+#      ⇒ ★ ★ 远端 tip 被直接改写、★ 对侧提交无声消失 ★ ★
+#   ③ `git push --force-with-lease` ⇒ **同样不会拦**（rc=0）⇒ ★ ★ 而它的
+#      「lease」拿的是【本地陈旧的 remote-tracking ref】⇒ ★ **对侧刚推的
+#      提交、★ 只要本机还没 fetch、★ lease 就认为「没人动过」** ⇒ ★ ⇒
+#      **它给人「我加了保护」的安全感、★ 而实际保护的是陈旧状态** ★ ★
+#
+#   ★★ ⇒ ★ **真正的洞**＝「我以为加了 lease 就安全了」＋「本机没先 fetch」
+#   ★★ ⇒ ★★ **两个条件同时成立 ⇒ 对侧提交被覆盖、★ 而没有任何门会红** ★★
+#   ★★ ⇒ ★★ 而【我自己就是这么出的事故】（★ 2026-12-06 那次强推覆盖了对侧
+#   ★★   的 README 压缩更新 ★★ ⇒ ★★ 事后靠 `git show <sha>:README.md` 手工恢复 ★）
+#
+#   ★★ ⇒ ★★ 而【本仓现有的一切守卫都拦不住它】★★：
+#   ★   · `.githooks/pre-push` ⇒ ★ **实测未安装**（★ 全部 4 个 worktree 的
+#   ★     `core.hooksPath` 都未设、★ `.git/hooks/pre-push` 都不存在 ★）
+#   ★   · 且它第 45–46 行 `if [[ "$remote_url" != *"github.com"* ]]; then exit 0`
+#   ★     ⇒ ★ ★ **推 origin/codeup（★ 部署链 ★）时全部守卫早退** ★
+#   ★   · `scripts/dual-remote-check.sh` ⇒ ★ 实测**只报告不拦**、★ 且**无任何
+#   ★     调用方** ⇒ ★ 连「报告」都不在执行路径上 ★
+#   ★ ⇒ ★★ ⇒ **一道门都没有** ★★
+#
+# ★★ 而【本门的设计要点】★★（★ 每条都是实测逼出来的 ★）：
+#   ① **用 `git ls-remote` 拿远端真值**、★ **不用** remote-tracking
+#      ⇒ ★ 因为 remote-tracking 陈旧**正是那个洞的成因**
+#   ② **只拦非快进覆盖**、★ 不拦正常 FF 推送 ⇒ ★ 零误报
+#   ③ **只对【已存在的远端 ref】裁决**；★ 新分支首推不拦
+#   ④ **对侧车道（github）不在裁决面内** ⇒ ★ 推它与推 origin 互不覆盖
+#   ⑤ **只读**：★ 全程不写远端、★ 不 merge、★ 不改工作树 ⇒ ★ 零风险
+#
+# ★★ 而【为什么这个 target 【只提供检查、★ 不自动改任何东西】】★★
+#   ★ 它是一个**前置检查**（★ 人或 CI 在推之前调用 ★）⇒ ★ 它**报告并给出
+#   ★   正确动作**、★ **绝不代替人去 merge** ★ ⇒ ★ 合并策略属 owner 裁决 ★
+#
+# ★ 门判什么（★ 12 条判据、★ 含真负控 ★）：★ ① 被验脚本存在可执行 ★
+# ★ ② 行为臂三形态（★ 落后/分叉 ⇒ rc=1；★ 真快进 ⇒ rc=0；★ 新分支 ⇒ rc=0 ★）
+# ★ ③ **远端真值臂**（★ tracking 故意陈旧时仍必须判红 ⇒ ★ 若实现改用
+# ★   tracking、★ 这一臂就假绿 ★）★ ④ 载体臂（★ 本门在真载体里有非注释行
+# ★   调用方 ★）★ ⑤ 恒绿护栏 ★ ⑥ **负控自证**（★ 把被测对象换成「恒放行」
+# ★   变异体、★ 用同一组判据重跑本门 ⇒ ★ 本门必须整体红 ★）★
+.PHONY: guards-push-ff-guard
+guards-push-ff-guard: ## 推送快进前置检查门（快门 · 纯 bash3.2 + git · 零外部依赖 · L384 轮接进 CI 快门族）
+	@bash $(CURDIR)/tests/push_ff_guard_test.sh
 
 # scripts/guards/check-shell-fullwidth-var.sh —— 「裸 $VAR 紧跟非 ASCII 字节」门。
 #

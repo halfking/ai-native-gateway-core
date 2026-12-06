@@ -143,13 +143,34 @@ func TestInitStorageModeFullHotZoneDisabledMatchesLegacy(t *testing.T) {
 	rt.disableRedisEnv() // no-op
 	rt.Shutdown()        // no-op
 
-	// mode 未设置 / 非法：同样 nil（未启用双模式，行为零变化）。
-	for _, mode := range []string{"", "weird"} {
-		empty := &config.StorageConfig{Mode: mode}
-		rt, err := initStorageMode(nil, empty)
-		require.NoError(t, err)
-		require.Nil(t, rt, "mode=%q 应保持历史 nil runtime", mode)
-	}
+	// mode 未设置：仍然 nil runtime（未启用双模式，行为零变化）。
+	rt, err = initStorageMode(nil, &config.StorageConfig{Mode: ""})
+	require.NoError(t, err)
+	require.Nil(t, rt, "mode 未设置应保持历史 nil runtime")
+
+	// mode 非法：**fail-closed**（拒绝启动），不得静默当成某个模式跑起来。
+	//
+	// ★ 2026-12-06 部署闸门修复轮：本断言此前钉的是**旧契约**
+	//   （非法 mode ⇒ 静默 nil runtime），而该契约已被 816f56749
+	//   （feat(storage): 存储后端选择落成策略层——…非法 mode fail-closed，
+	//   2026-12-05）取代 ⇒ 旧断言变红 ⇒ 该红**不在豁免表内**
+	//   ⇒ 被闸门判成「基线红未认领」⇒ **拒绝上线**
+	//   （实测：211 部署被拦在测试闸门，基线 origin/main 上同一个红也在）。
+	//   ⇒ 修法不是加豁免（豁免＝代认领，属 owner 决策），而是把断言
+	//   **订正到当前契约**：非法 mode 必须 fail-closed；
+	//   逃生口是显式声明 LLM_GATEWAY_STORAGE_MODE_FALLBACK=full。
+	_, err = initStorageMode(nil, &config.StorageConfig{Mode: "weird"})
+	require.Error(t, err, "非法存储模式必须 fail-closed（不得静默当成某个模式跑起来）")
+	require.Contains(t, err.Error(), "非法存储模式")
+
+	// 逃生口：显式声明 LLM_GATEWAY_STORAGE_MODE_FALLBACK=full ⇒ 放行并回落 full。
+	t.Setenv("LLM_GATEWAY_STORAGE_MODE_FALLBACK", "full")
+	fallbackCfg := fullHotZoneConfigForTest(t)
+	fallbackCfg.HotZone.Enabled = &off
+	fallbackCfg.Mode = "weird"
+	rt, err = initStorageMode(nil, fallbackCfg)
+	require.NoError(t, err, "声明 FALLBACK=full 时非法 mode 不得拒绝启动")
+	require.Nil(t, rt, "回落 full 且热区关闭 ⇒ 仍是历史 nil runtime")
 }
 
 // TestInitStorageModeFullHotZoneEnvKillSwitch 一键关闭的环境通道端到端：
