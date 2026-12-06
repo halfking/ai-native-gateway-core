@@ -107,6 +107,33 @@ sudo bash scripts/configure-autoupdate.sh --target 154 --apply
 - **检索面**（`autoupdate/checker.go`）：远端给候选 ⇒ 网关用同一把尺子复核 ⇒ 不是真更新就判「已是最新」，**不落库、不提醒、不告警、不作为安装目标**。
 - **安装面**（`autoupdate/executor.go`）：安装入口是独立 HTTP 面（不经过检索面）⇒ 再挡一次 ⇒ 目标不比本机新 ⇒ **拒绝安装**（报「拒绝安装：… ⇒ 这是降级安装」）。
 
+### 3.1 版本串末段必须是**发布序号**（2026-12-06 第二轮修）
+
+三端版本串统一为 `<semver>-<git>-<YYYYMMDD>-<seq>`：
+
+| 环境 | 组装者 | 末段含义 |
+|---|---|---|
+| 245 / 154（systemd） | `scripts/bump-version.sh` | 发布序号（`${NEW_SEQ}`） |
+| 211（容器） | `scripts/deploy-seamless-docker.sh` | 发布序号（`new_seq`）★2026-12-06 起 |
+
+★ 211 的 docker 路径此前把**目标机号**写进末段（`…-20261206-211`）⇒ 末段是纯数字 ⇒ 被 `autoupdate/version.go#splitBuildTag` 按「末段纯数字 ⇒ 发布序号」读成 `build_seq=211`（211 真机实际是 3421）⇒ **同一版本身份在两套计数器之间被误读、跨环境不可比**。目标机号由 `version.json` 的 `target` 字段承载（不必挤进版本串）。
+
+### 3.2 管理面端点在 211 上**先过 maintain 兼容代理**（2026-12-06 第二轮修）
+
+211 的容器 env 里有 `MAINTAIN_SERVICE_URL` ⇒ `/api/admin/releases/*` 等 legacy 前缀**先打给 maintain**，只有 maintain 不能服务时才回落网关自己的实现。回落口径（`cmd/gateway/maintain_proxy.go`）：
+
+| 上游状态 | 行为 |
+|---|---|
+| 2xx | 采用上游（这才是「迁移」） |
+| 404 / 401 / 403 / **405** | **回落网关自己的实现** |
+| 5xx | 统一 503 信封（`maintain.upstream_unavailable`），**不回落** |
+
+★ **405 这一格是本轮补上的**：maintain 用 Go 1.22 的方法化 ServeMux（`GET /admin/releases/{version}` 等），对「路径存在、方法不匹配」回 405（带 `Allow` 头）⇒ 代理若照单全收，网关自己注册的 `POST /api/admin/releases/check`（自更新「立即检查」）与 `POST /api/admin/releases/rollback` **永远不会被执行**（211 真机实测 405，`Allow: DELETE, GET, HEAD, PUT`）。
+
+★ 另一条同源的坑：`httputil.ReverseProxy` 转发时会**消费原始请求体** ⇒ 回落时网关自己的 handler 拿到的是**空 body** ⇒ 所有带 JSON body 的管理端点（建发布版本 / 点安装 / source-build / gray）绑定失败。现在回落路径先把 body 读入内存，上游与网关各拿一份独立读者。
+
+★ 排障口诀：**211 上管理面端点返回 405 且带 `Allow` 头 ⇒ 先怀疑兼容代理遮蔽，而不是「路由没注册」**；直连端口（`127.0.0.1:8783`）与走 nginx（`https://llm.itestu.cn`）会得到同样的 405（nginx 不是原因）。
+
 ---
 
 ## 4. 验证（每个环境各自的真机读法）
@@ -114,16 +141,24 @@ sudo bash scripts/configure-autoupdate.sh --target 154 --apply
 ### 4.1 211（容器）
 
 ```bash
+# ★ 容器名带**槽位**（a / b），蓝绿切换后会变 ⇒ 下面先取当前在跑的容器
+GW=$(ssh 211 'docker ps --format "{{.Names}}" | grep -E "^llm-gateway-211-[ab]$" | head -1')
+
 # 容器里有没有接线
-ssh 211 'docker exec llm-gateway-211-a env | grep LLM_GATEWAY_UPDATE'
+ssh 211 "docker exec $GW env | grep LLM_GATEWAY_UPDATE"
 # 期望：LLM_GATEWAY_UPDATE_SOURCE_URL=http://172.21.0.1:8082、LLM_GATEWAY_UPDATE_CHECK_INTERVAL=1h
 
 # 容器内能不能连到发版源（容器里的 127.0.0.1 是容器自己 ⇒ 必须用 docker 网络网关）
-ssh 211 'docker exec llm-gateway-211-a sh -c "wget -qO- --timeout=8 \"http://172.21.0.1:8082/api/v1/updates/latest?current_version=2.6.20&channel=stable\""'
+ssh 211 "docker exec $GW sh -c 'wget -qO- --timeout=8 \"http://172.21.0.1:8082/api/v1/updates/latest?current_version=2.6.20&channel=stable\"'"
 
 # 网关日志（容器 stdout）
-ssh 211 'docker logs llm-gateway-211-a 2>&1 | grep -i autoupdate | tail -5'
+ssh 211 "docker logs $GW 2>&1 | grep -i autoupdate | tail -5"
 # 期望：autoupdate: version source configured, source_url=http://172.21.0.1:8082, interval=1h0m0s
+
+# ★ 管理面「立即检查」端点（2026-12-06 第二轮修前：这里恒 405）
+#   症状：405 + Allow: DELETE, GET, HEAD, PUT ⇒ 被 maintain 兼容代理遮蔽
+ssh 211 'curl -s -o /dev/null -w "%{http_code}\n" -X POST http://127.0.0.1:8783/api/admin/releases/check'
+# 期望（未带登录态）：401（说明请求已落到网关自己的 handler，而不是被上游 405 遮住）
 ```
 
 ### 4.2 154 / 245（systemd）
