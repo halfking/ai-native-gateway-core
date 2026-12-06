@@ -26,7 +26,7 @@
       "date": "2026-12-06",
       "from": 4443,
       "to": 4382,
-      "reason": "L388 轮：TenantDetailView.vue 概览 tab + 统计 tab 的硬编码中文清零（含统计 tab 的 chart 图例），硬编码中文计数 4443 → 4382"
+      "reason": "L392 轮：TenantDetailView.vue 概览 tab + 统计 tab 的硬编码中文清零（含统计 tab 的 chart 图例），硬编码中文计数 4443 → 4382"
     }
   ],
   "raiseHistory": [
