@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/dispatch"
+	"github.com/kaixuan/llm-gateway-go/middleware"
 	"github.com/kaixuan/llm-gateway-go/ratelimit"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
@@ -483,10 +484,37 @@ func (h *Handler) dbSettingsStore() (*settings.StoreDB, bool) {
 }
 
 // authIdentity extracts user, role, client_ip from the admin auth context.
+//
+// ★★ L361 轮（★ 2026-12-06）★★：★ client_ip 改用【中间件已算好的真实客户端 IP】★★
+//
+// ★ 【原实现的问题（★ 真机实测坐实 ★）】：★ `ip = r.RemoteAddr` ★ 是**直接 TCP 对端** ★
+//
+//	★ ⇒ ★ 而 nginx 与网关**同机**（★ 三台部署形态都是 ★）★ ⇒ ★ 审计里记下的永远是
+//	★ **nginx 的地址**（★ 211 实测＝★ `172.21.0.1:40050` ★）★ ★
+//	★ ⇒ ★ 而且它**带临时端口** ⇒ ★ 同一个人每次操作都产生一个新值
+//	★ ⇒ ★ ⇒ ★ **⇒ 【按 IP 聚合审计彻底不可用】、★ 且【看到的是反代、不是人】** ★
+//
+// ★ 而【真实客户端 IP 是拿得到的】★：★ `middleware.OriginMiddleware` 已按
+// ★ trusted-proxy 策略解析出真实客户端 IP 并放进 ctx（★ `origin.client_ip` ★）★
+// ★ ⇒ ★ 而 nginx 侧已正确设 ★ `X-Real-IP $remote_addr` ★（★ 三台实测 ★）★
+//
+// ★ ★⇒ ★ 【本函数改用它】★★：★ ① 优先 ★ `middleware.ContextClientIP(ctx)` ★；
+// ★ ② 它为空（★ 例如请求未经中间件 ★）⇒ ★ 回落 ★ `r.RemoteAddr` ★（★ 保持旧行为 ★）
+//
+// ★★ 而【为什么这条不能顺带把 trusted-proxy 白名单收紧】★★：★ ★ 审计取值【与
+// ★ trusted-proxy 判定无关】（★ 它取的是 ctx 里【已算好的】那个值 ★）★ ⇒ ★ ★
+// ★ ★⇒ ★ 【改审计不会影响验证码闸门的判定】、★ 反之亦然 ★ ★ ⇒ ★ ★ 两件事【正交】★★ ★
 func authIdentity(r *http.Request) (user, role, ip string) {
 	user = "unknown"
 	role = "anonymous"
+	// ★ 优先用中间件按 trusted-proxy 策略解析出的真实客户端 IP ★
+	// ★ （★ 回落到 r.RemoteAddr、★ 保持旧行为不变 ★）
 	ip = r.RemoteAddr
+	if r != nil {
+		if resolved := middleware.ContextClientIP(r.Context()); resolved != "" {
+			ip = resolved
+		}
+	}
 	if claims := GetAuthContext(r); claims != nil {
 		if claims.Username != "" {
 			user = claims.Username
