@@ -251,6 +251,16 @@ func (s *HotCronScheduler) runOnce(ctx context.Context) {
 		//
 		// ⇒ 探针让「函数没了」变成一条 INFO 的 SKIP，同时保留真正执行失败
 		// 时的 ERROR 语义（这是本门要守的不变量：噪声不得冒充故障）。
+		//
+		// ★ 2026-12-06（211 生产取证补强）：探针升级为「函数 **AND** 表」双条件。
+		//   211 实测（acc-pg17/llm_gateway）：890 只 DROP 了表，promote 函数
+		//   **遗留**在库（promote_request_logs_hot_to_partition 仍在 pg_proc），
+		//   而旧探针只查函数 ⇒ 误判「族还在」⇒ 每轮 cron 照调 promote ⇒
+		//   函数体内 SELECT FROM request_logs_hot 必然 42P01 ⇒ 每轮一条
+		//   「hot cron failed for table after retries」ERROR（24h 窗口实测 2 条）
+		//   ——探针自己挡不住的噪声，正是它设计要挡的那类。
+		//   ⇒ 探针加 to_regclass(table) IS NOT NULL：表真不在 ⇒ SKIP（INFO），
+		//   函数遗留不再冒充可执行。
 		fnName := hotPromoteTableMap[table]
 		var fnPresent bool
 		if err := s.db.QueryRow(ctx, `
@@ -264,6 +274,18 @@ func (s *HotCronScheduler) runOnce(ctx context.Context) {
 		}
 		if !fnPresent {
 			slog.Info("data-lifecycle: hot cron skip table (promote function absent — table/family retired)",
+				"table", table, "function", fnName)
+			continue
+		}
+		var tblPresent bool
+		if err := s.db.QueryRow(ctx, `SELECT to_regclass('public.' || $1) IS NOT NULL`, table).
+			Scan(&tblPresent); err != nil {
+			slog.Warn("data-lifecycle: hot cron skip table (table probe failed)",
+				"table", table, "error", err)
+			continue
+		}
+		if !tblPresent {
+			slog.Info("data-lifecycle: hot cron skip table (table absent — promote function is a leftover)",
 				"table", table, "function", fnName)
 			continue
 		}
