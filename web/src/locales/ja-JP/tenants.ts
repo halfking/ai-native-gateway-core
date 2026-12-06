@@ -41,7 +41,9 @@ export default {
     credAdmin: "管理者",
     credPassword: "初期パスワード",
     goDetail: "テナント詳細へ",
-    close: "閉じる"
+    close: "閉じる",
+    invalidCode: 'コードは小文字、数字、アンダースコア、ハイフンのみ使用でき、2 文字から 64 文字の間で入力してください',
+    invalidEmail: 'メールアドレスの形式が正しくありません。確認して入力し直してください',
   },
   detail: {
     estimatedRevenue: '推定収益',
@@ -484,5 +486,6 @@ export default {
     contactLabel: '連絡先メール',
     descLabel: '説明',
     nameRequired: 'テナント名を入力してください',
+    invalidEmail: 'メールアドレスの形式が正しくありません。修正して入力し直してください',
   },
 }

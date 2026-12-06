@@ -5,6 +5,7 @@ import { surfaceError } from '../i18n/errorSurface'
 import { updateTenant, TENANT_STATUSES } from '../api'
 import type { Tenant } from '../api'
 import { useTenantStatusLabel } from '../composables/useTenantStatusLabel'
+import { isValidContactEmail } from '../utils/tenantFormValidation'
 
 const props = defineProps<{ tenant: Tenant }>()
 const emit = defineEmits<{
@@ -38,6 +39,13 @@ async function handleSubmit() {
     error.value = t('tenants.edit.nameRequired')
     return
   }
+  // ★ 应用层接管（2026-12-07 第 284 轮）：表单已加 `novalidate`，
+  //   原生 `type="email"` 不再生效 ⇒ 邮箱格式约束搬到这里，
+  //   错误文案走语言包 ⇒ 随 app locale 一起变。
+  if (!isValidContactEmail(form.value.contact_email)) {
+    error.value = t('tenants.edit.invalidEmail')
+    return
+  }
   submitting.value = true
   error.value = ''
   try {
@@ -62,7 +70,7 @@ async function handleSubmit() {
     <div class="modal-card">
       <h3>{{ t('tenants.edit.title', { code: tenant.code }) }}</h3>
       <div v-if="error" class="alert alert-danger">{{ error }}</div>
-      <form @submit.prevent="handleSubmit">
+      <form @submit.prevent="handleSubmit" novalidate>
         <div class="form-group">
           <label>{{ t('tenants.edit.nameLabel') }} *</label>
           <input v-model="form.name" required />

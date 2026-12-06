@@ -41,7 +41,9 @@ export default {
     credAdmin: "Administrateur",
     credPassword: "Mot de passe initial",
     goDetail: "Accéder au détail du locataire",
-    close: "Fermer"
+    close: "Fermer",
+    invalidCode: 'Veuillez saisir à nouveau le code du locataire avec des lettres minuscules, des chiffres, des tirets bas ou des tirets, entre 2 et 64 caractères',
+    invalidEmail: 'Le format de l\'adresse e-mail de contact est incorrect. Veuillez le vérifier et le saisir à nouveau',
   },
   detail: {
     estimatedRevenue: 'Revenu estimé',
@@ -484,5 +486,6 @@ export default {
     contactLabel: 'E-mail de contact',
     descLabel: 'Description',
     nameRequired: 'Veuillez saisir le nom du locataire',
+    invalidEmail: 'Le format de l\'adresse e-mail de contact est incorrect. Veuillez le corriger et le saisir à nouveau',
   },
 }

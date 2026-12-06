@@ -41,7 +41,9 @@ export default {
     credAdmin: "管理員",
     credPassword: "初始密碼",
     goDetail: "進入租戶詳情",
-    close: "關閉"
+    close: "關閉",
+    invalidCode: '請用小寫字母、數字、底線或連字號重新填寫租戶 code，長度在 2 到 64 個字元之間',
+    invalidEmail: '聯絡信箱格式不正確，請檢查後重新填寫',
   },
   detail: {
     estimatedRevenue: '估算收入',
@@ -484,5 +486,6 @@ export default {
     contactLabel: '聯絡郵箱',
     descLabel: '描述',
     nameRequired: '請填寫租戶名稱',
+    invalidEmail: '聯絡信箱格式不正確，請修改後重新填寫',
   },
 }

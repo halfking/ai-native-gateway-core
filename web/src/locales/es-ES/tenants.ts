@@ -41,7 +41,9 @@ export default {
     credAdmin: "Administrador",
     credPassword: "Contraseña inicial",
     goDetail: "Entrar al detalle del inquilino",
-    close: "Cerrar"
+    close: "Cerrar",
+    invalidCode: 'Por favor, vuelva a introducir el código del inquilino con letras minúsculas, dígitos, guiones bajos o guiones, entre 2 y 64 caracteres',
+    invalidEmail: 'El formato del correo de contacto es incorrecto. Por favor, compruébelo e introdúzcalo de nuevo',
   },
   detail: {
     estimatedRevenue: 'Ingresos estimados',
@@ -484,5 +486,6 @@ export default {
     contactLabel: 'Correo de contacto',
     descLabel: 'Descripción',
     nameRequired: 'Introduce el nombre del inquilino',
+    invalidEmail: 'El formato del correo de contacto es incorrecto. Por favor, corríjalo e introdúzcalo de nuevo',
   },
 }

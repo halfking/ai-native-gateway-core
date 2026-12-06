@@ -45,6 +45,8 @@ export default {
     credPassword: '初始密码',
     goDetail: '进入租户详情',
     close: '关闭',
+    invalidCode: '请用小写字母、数字、下划线或连字符重新填写租户 code，长度在 2 到 64 个字符之间',
+    invalidEmail: '联系邮箱格式不正确，请检查后重新填写',
   },
   detail: {
     estimatedRevenue: '测算收入',
@@ -497,5 +499,6 @@ export default {
     contactLabel: '联系邮箱',
     descLabel: '描述',
     nameRequired: '请填写租户名称',
+    invalidEmail: '联系邮箱格式不正确，请修改后重新填写',
   },
 }

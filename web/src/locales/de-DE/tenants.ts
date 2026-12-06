@@ -41,7 +41,9 @@ export default {
     credAdmin: "Admin",
     credPassword: "Initiales Passwort",
     goDetail: "Zur Mandantendetailseite",
-    close: "Schließen"
+    close: "Schließen",
+    invalidCode: 'Bitte den Code des Mandanten mit Kleinbuchstaben, Ziffern, Unterstrichen oder Bindestrichen erneut eingeben, zwischen 2 und 64 Zeichen',
+    invalidEmail: 'Das Format der Kontakt-E-Mail ist nicht korrekt. Bitte prüfen Sie sie und geben Sie sie erneut ein',
   },
   detail: {
     estimatedRevenue: 'Geschätzter Umsatz',
@@ -484,5 +486,6 @@ export default {
     contactLabel: 'Kontakt-E-Mail',
     descLabel: 'Beschreibung',
     nameRequired: 'Bitte den Mandantennamen eingeben',
+    invalidEmail: 'Das Format der Kontakt-E-Mail ist nicht korrekt. Bitte korrigieren Sie sie und geben Sie sie erneut ein',
   },
 }

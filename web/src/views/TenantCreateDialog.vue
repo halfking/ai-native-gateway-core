@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n'
 import { createTenant, TENANT_STATUSES } from '../api'
 import type { CreateTenantResponse } from '../api'
 import { useTenantStatusLabel } from '../composables/useTenantStatusLabel'
+import { isValidContactEmail, isValidTenantCode } from '../utils/tenantFormValidation'
 
 const emit = defineEmits<{
   (e: 'close'): void
@@ -33,6 +34,17 @@ const codeHint = computed(() =>
 async function handleSubmit() {
   if (!form.value.code || !form.value.name) {
     error.value = t('tenants.create.codeAndNameRequired')
+    return
+  }
+  // ★ 应用层接管（2026-12-07 第 284 轮）：表单已加 `novalidate`，
+  //   原生 `pattern` / `type="email"` 不再生效 ⇒ 约束搬到这里，
+  //   错误文案走语言包 ⇒ 随 app locale 一起变（浏览器原生气泡不随 locale 变）。
+  if (!isValidTenantCode(form.value.code)) {
+    error.value = t('tenants.create.invalidCode')
+    return
+  }
+  if (!isValidContactEmail(form.value.contact_email)) {
+    error.value = t('tenants.create.invalidEmail')
     return
   }
   submitting.value = true
@@ -67,7 +79,7 @@ function goDetail() {
       <template v-if="!createdResult">
         <h3>{{ t('tenants.create.title') }}</h3>
         <div v-if="error" class="alert alert-danger">{{ error }}</div>
-        <form @submit.prevent="handleSubmit">
+        <form @submit.prevent="handleSubmit" novalidate>
           <div class="form-group">
             <label>{{ t('tenants.create.codeLabel') }}</label>
             <input v-model="form.code" :placeholder="t('tenants.create.codePlaceholder')" pattern="[a-z0-9_-]+" required />

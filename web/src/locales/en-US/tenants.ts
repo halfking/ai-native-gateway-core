@@ -46,6 +46,8 @@ export default {
     credPassword: 'Initial password',
     goDetail: 'Enter tenant detail',
     close: 'Close',
+    invalidCode: 'Please re-enter the tenant code with lowercase letters, digits, underscores, or hyphens, between 2 and 64 characters',
+    invalidEmail: 'The contact email format is incorrect. Please check it and enter it again',
   },
   detail: {
     estimatedRevenue: 'Estimated revenue',
@@ -494,5 +496,6 @@ export default {
     contactLabel: 'Contact email',
     descLabel: 'Description',
     nameRequired: 'Please enter the tenant name',
+    invalidEmail: 'The contact email format is incorrect. Please correct it and enter it again',
   },
 }
