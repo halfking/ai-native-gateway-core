@@ -450,7 +450,7 @@ export default {
   },
   maas: {
     pool: {
-      subscriptionQuota: '訂閱額度',
+      subscription_quota: '訂閱額度',
       granted: '信用積分',
       purchased: '儲值積分',
     },

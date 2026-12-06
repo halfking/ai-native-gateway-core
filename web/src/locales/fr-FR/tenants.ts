@@ -450,7 +450,7 @@ export default {
   },
   maas: {
     pool: {
-      subscriptionQuota: 'Quota d\'abonnement',
+      subscription_quota: 'Quota d\'abonnement',
       granted: 'Crédits accordés',
       purchased: 'Crédits achetés',
     },

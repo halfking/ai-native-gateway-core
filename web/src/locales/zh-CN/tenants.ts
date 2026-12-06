@@ -463,7 +463,7 @@ export default {
   },
   maas: {
     pool: {
-      subscriptionQuota: '订阅额度',
+      subscription_quota: '订阅额度',
       granted: '信用积分',
       purchased: '充值积分',
     },

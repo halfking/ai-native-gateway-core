@@ -450,7 +450,7 @@ export default {
   },
   maas: {
     pool: {
-      subscriptionQuota: 'サブスクリプション枠',
+      subscription_quota: 'サブスクリプション枠',
       granted: '付与クレジット',
       purchased: '購入クレジット',
     },
