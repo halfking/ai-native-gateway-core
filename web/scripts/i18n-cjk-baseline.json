@@ -1,6 +1,6 @@
 {
   "metric": "CJK runs after stripping parser-detected comments; src/**/*.{vue,ts,tsx,js,mjs}; excludes src/locales, src/i18n, *.test/spec",
-  "count": 4375,
+  "count": 4356,
   "updated": "2026-12-06",
   "lowerReason": "2026-11-1904:30档首次合法下调4480→4328（4活文件 i18n化 +死页删除）；05:53档复量4369——对拍 a65d1b07b树（scripts/tmp_cjk_perfile.mts）证明无任何文件 CJK计数高于基点树（a65d 合计4652 →工作区4369，全部只降不升），4328 是上一档读数偏差，本轮以同实现同口径复量4369 为准。；2026-12-03 复量 4374——上游 2026-11-20~12-02 期间 web 提交（Casdoor 组织映射 d0df00443 等）净增 5 条非注释 CJK（主要在新组件的字段语义字面量），基线棘轮未随行 ⇒ 本轮实测裁决后显式上调，归属上游、不代改其文案。",
   "lowerHistory": [
@@ -45,6 +45,12 @@
       "from": 4394,
       "to": 4375,
       "reason": "L398 轮（第 269 轮）：TenantDetailView.vue 的计费审计 tab（★ 页头筛选框 placeholder ＋ 6 张 stat 卡标签 ＋ 5 个表头 ＋ 3 处「未标记」回退 ＋ 1 处空态 ★）⇒ 硬编码中文计数 4394 → 4375（★ −19 ★）"
+    },
+    {
+      "date": "2026-12-06",
+      "from": 4375,
+      "to": 4356,
+      "reason": "L399 轮（第 270 轮）：TenantDetailView.vue 的钱包 tab（★ 4 张 stat 卡标签 ＋ 授予信用积分表单（标题／标签／placeholder／按钮状态）＋ 调整充值积分表单（标题／标签／placeholder／按钮状态）★）⇒ 硬编码中文计数 4375 → 4356（★ −19 ★）"
     }
   ],
   "raiseHistory": [
