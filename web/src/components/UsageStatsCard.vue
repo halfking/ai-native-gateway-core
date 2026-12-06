@@ -1,0 +1,242 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+export interface UsageStats {
+  model_count?: number      // 使用的模型数
+  total_requests?: number   // 总请求数
+  total_tokens?: number     // 总token量
+  input_tokens?: number     // 输入token
+  output_tokens?: number    // 输出token
+  cache_tokens?: number     // 缓存token
+  cache_rate?: number       // 缓存率（百分比 0-100）
+  success_rate?: number     // 成功率（百分比 0-100）
+  consumed_credits?: number // 消耗积分数
+}
+
+interface Props {
+  stats?: UsageStats
+  loading?: boolean
+}
+
+withDefaults(defineProps<Props>(), {
+  loading: false
+})
+
+const { t, locale } = useI18n()
+
+// 格式化大数字
+function formatNum(val?: number): string {
+  if (val === undefined || val === null) return '-'
+  if (val >= 1_000_000) return (val / 1_000_000).toFixed(1) + 'M'
+  if (val >= 1_000) return (val / 1_000).toFixed(1) + 'K'
+  return val.toFixed(0)
+}
+
+// 格式化百分比
+function formatPercent(val?: number): string {
+  if (val === undefined || val === null) return '-'
+  return val.toFixed(1) + '%'
+}
+
+// 多语言标签映射
+const labels = {
+  'zh-CN': {
+    modelCount: '使用模型数',
+    totalRequests: '总请求数',
+    totalTokens: '总Token数',
+    inputTokens: '输入Token',
+    outputTokens: '输出Token',
+    cacheTokens: '缓存Token',
+    cacheRate: '缓存率',
+    successRate: '成功率',
+    consumedCredits: '消耗积分'
+  },
+  'en': {
+    modelCount: 'Models Used',
+    totalRequests: 'Total Requests',
+    totalTokens: 'Total Tokens',
+    inputTokens: 'Input Tokens',
+    outputTokens: 'Output Tokens',
+    cacheTokens: 'Cache Tokens',
+    cacheRate: 'Cache Rate',
+    successRate: 'Success Rate',
+    consumedCredits: 'Consumed Credits'
+  },
+  'zh-TW': {
+    modelCount: '使用模型數',
+    totalRequests: '總請求數',
+    totalTokens: '總Token數',
+    inputTokens: '輸入Token',
+    outputTokens: '輸出Token',
+    cacheTokens: '快取Token',
+    cacheRate: '快取率',
+    successRate: '成功率',
+    consumedCredits: '消耗積分'
+  },
+  'ja': {
+    modelCount: '使用モデル数',
+    totalRequests: '総リクエスト数',
+    totalTokens: '総トークン数',
+    inputTokens: '入力トークン',
+    outputTokens: '出力トークン',
+    cacheTokens: 'キャッシュトークン',
+    cacheRate: 'キャッシュ率',
+    successRate: '成功率',
+    consumedCredits: '消費ポイント'
+  },
+  'de': {
+    modelCount: 'Verwendete Modelle',
+    totalRequests: 'Gesamtanfragen',
+    totalTokens: 'Gesamttoken',
+    inputTokens: 'Input-Token',
+    outputTokens: 'Output-Token',
+    cacheTokens: 'Cache-Token',
+    cacheRate: 'Cache-Rate',
+    successRate: 'Erfolgsquote',
+    consumedCredits: 'Verbrauchte Credits'
+  },
+  'fr': {
+    modelCount: 'Modèles utilisés',
+    totalRequests: 'Requêtes totales',
+    totalTokens: 'Tokens totaux',
+    inputTokens: 'Tokens d\'entrée',
+    outputTokens: 'Tokens de sortie',
+    cacheTokens: 'Tokens en cache',
+    cacheRate: 'Taux de cache',
+    successRate: 'Taux de succès',
+    consumedCredits: 'Crédits consommés'
+  },
+  'es': {
+    modelCount: 'Modelos utilizados',
+    totalRequests: 'Solicitudes totales',
+    totalTokens: 'Tokens totales',
+    inputTokens: 'Tokens de entrada',
+    outputTokens: 'Tokens de salida',
+    cacheTokens: 'Tokens en caché',
+    cacheRate: 'Tasa de caché',
+    successRate: 'Tasa de éxito',
+    consumedCredits: 'Créditos consumidos'
+  },
+  'ar': {
+    modelCount: 'النماذج المستخدمة',
+    totalRequests: 'إجمالي الطلبات',
+    totalTokens: 'إجمالي الرموز',
+    inputTokens: 'رموز الإدخال',
+    outputTokens: 'رموز الإخراج',
+    cacheTokens: 'رموز ذاكرة التخزين',
+    cacheRate: 'معدل ذاكرة التخزين',
+    successRate: 'معدل النجاح',
+    consumedCredits: 'الرصيد المستهلك'
+  }
+}
+
+function getLabel(key: keyof typeof labels['zh-CN']): string {
+  const lang = locale.value as keyof typeof labels
+  return labels[lang]?.[key] || labels['en'][key]
+}
+
+// 卡片数据（9个统计指标）
+const cardItems = computed(() => {
+  const { stats } = defineProps()
+  return [
+    { label: getLabel('modelCount'), value: stats?.model_count ?? '-', unit: '' },
+    { label: getLabel('totalRequests'), value: formatNum(stats?.total_requests), unit: '' },
+    { label: getLabel('totalTokens'), value: formatNum(stats?.total_tokens), unit: '' },
+    { label: getLabel('inputTokens'), value: formatNum(stats?.input_tokens), unit: '' },
+    { label: getLabel('outputTokens'), value: formatNum(stats?.output_tokens), unit: '' },
+    { label: getLabel('cacheTokens'), value: formatNum(stats?.cache_tokens), unit: '' },
+    { label: getLabel('cacheRate'), value: formatPercent(stats?.cache_rate), unit: '' },
+    { label: getLabel('successRate'), value: formatPercent(stats?.success_rate), unit: '' },
+    { label: getLabel('consumedCredits'), value: formatNum(stats?.consumed_credits), unit: '' }
+  ]
+})
+</script>
+
+<template>
+  <div class="usage-stats-card" :class="{ loading }">
+    <div class="stats-grid">
+      <div v-for="(item, idx) in cardItems" :key="idx" class="stat-item">
+        <div class="stat-label">{{ item.label }}</div>
+        <div class="stat-value">
+   <span class="value">{{ item.value }}</span>
+   <span v-if="item.unit" class="unit">{{ item.unit }}</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped lang="scss">
+.usage-stats-card {
+  background: white;
+  border-radius: 4px;
+  padding: 16px;
+  margin-bottom: 16px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+
+  &.loading {
+    opacity: 0.6;
+    pointer-events: none;
+  }
+
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 16px;
+  }
+
+  .stat-item {
+    display: flex;
+    flex-direction: column;
+    padding: 12px;
+    background: #f5f7fa;
+    border-radius: 4px;
+    border-left: 3px solid #409eff;
+
+    .stat-label {
+      font-size: 12px;
+      color: #909399;
+      margin-bottom: 8px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .stat-value {
+      display: flex;
+      align-items: baseline;
+      gap: 4px;
+
+      .value {
+ font-size: 18px;
+        font-weight: 600;
+        color: #303133;
+      }
+
+      .unit {
+        font-size: 12px;
+        color: #909399;
+      }
+    }
+  }
+
+  @media (max-width: 1200px) {
+    .stats-grid {
+      grid-template-columns: repeat(3, 1fr);
+    }
+  }
+
+  @media (max-width: 768px) {
+    .stats-grid {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+
+  @media (max-width: 480px) {
+    .stats-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+}
+</style>
