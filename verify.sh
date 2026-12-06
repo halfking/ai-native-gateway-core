@@ -158,6 +158,13 @@ python3 tests/mock_only_dockerignore_context_test.py
 # ★ 零外部依赖：纯 python3 标准库，不调 docker、不跑 go build。
 echo "[verify] local arm64 image build path contract"
 python3 tests/mock_only_local_arm64_build_path_test.py
+# 2026-12-06（L376 轮）：本地 v4 **部署前提**契约——L373 轮实测坐实两条会在首次
+# 部署时真炸的前提（① 四个 bind 源目录不存在时 docker 建成 root:root、而镜像跑
+# 在非 root 的 appuser ⇒ permission denied；② compose 把口令原样拼进 DSN ⇒ 裸
+# @ / / / # 会让 DSN 分段错切）⇒ L376 轮在 scripts/local-v4-build.sh 里修了这两条
+# ⇒ 本门守住「修法在不在、顺序对不对、脚本与 compose 两边对不对得上」＋ 四条负控。
+echo "[verify] local v4 deploy prerequisite contract"
+python3 tests/local_v4_deploy_prereq_test.py
 echo "[verify] deploy session write environment contracts"
 bash tests/deploy_session_write_env_test.sh
 echo "[verify] rollback running-service verification"
