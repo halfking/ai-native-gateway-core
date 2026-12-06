@@ -126,6 +126,12 @@ type fakeHotCronDB struct {
 	panicOnProbe bool   // 能力探针处注入 panic
 	panicNow     string // panic 的来源标记（用于在堆栈里定位）
 
+	// ★ 2026-12-06（211 取证补强）：表探针（to_regclass）。零值=false 恰好
+	//   对应 211 的真实形态（promote 函数遗留、表已删）⇒ 函数存在但表不在
+	//   的用例无需额外开关；要测「表在」的用例显式置 true。
+	tblPresent bool
+	tblCalls   []string // 表探针查过的表名
+
 	probeCalls   []string // 探针查过的函数名
 	promoteCalls []string // promote 调用过的函数名
 }
@@ -140,6 +146,10 @@ func (f *fakeHotCronDB) QueryRow(ctx context.Context, sql string, args ...any) p
 		}
 		f.probeCalls = append(f.probeCalls, fmt.Sprint(args...))
 		return fakeHotCronRow{value: f.probePresent, err: f.probeErr}
+	}
+	if strings.Contains(sql, "to_regclass") {
+		f.tblCalls = append(f.tblCalls, fmt.Sprint(args...))
+		return fakeHotCronRow{value: f.tblPresent, err: f.probeErr}
 	}
 	f.promoteCalls = append(f.promoteCalls, sql)
 	return fakeHotCronRow{value: f.promoteRows, err: f.promoteErr}
@@ -239,7 +249,9 @@ func TestHotCron_ProbeErrorIsWarnSkipNotError(t *testing.T) {
 // promote」这条正路（此前零行为覆盖）。
 func TestHotCron_PromoteRunsWhenFunctionPresent(t *testing.T) {
 	logs := captureHotCronLogs(t)
-	db := &fakeHotCronDB{probePresent: true, promoteRows: 0}
+	// ★ 2026-12-06：探针升级为「函数 AND 表」双条件 ⇒ 函数在的用例还必须
+	//   表在（tblPresent: true）才会走 promote。
+	db := &fakeHotCronDB{probePresent: true, tblPresent: true, promoteRows: 0}
 	s := newHotCronForTest(db)
 
 	s.runOnce(context.Background())
@@ -251,7 +263,7 @@ func TestHotCron_PromoteRunsWhenFunctionPresent(t *testing.T) {
 		t.Fatalf("want %d 次探针，got %d", len(hotPromoteTableMap), len(probeCalls))
 	}
 	if len(promoteCalls) != len(hotPromoteTableMap) {
-		t.Fatalf("函数存在时应逐族调用 promote：want %d 次，got %d", len(hotPromoteTableMap), len(promoteCalls))
+		t.Fatalf("函数与表都在时应逐族调用 promote：want %d 次，got %d", len(hotPromoteTableMap), len(promoteCalls))
 	}
 	// promote 必须按清单里的函数名调用（不是随便一个名字）。
 	for table, fn := range hotPromoteTableMap {
@@ -335,5 +347,41 @@ func TestHotCron_NoDatabaseHandleIsErrorNotPanic(t *testing.T) {
 	}
 	if !strings.Contains(text, "level=ERROR") {
 		t.Fatalf("没有 DB 句柄是**真故障**（不是噪声）⇒ 必须是 ERROR；日志：\n%s", text)
+	}
+}
+
+// TestHotCron_FunctionLeftoverTableGoneIsSkipNotError —— 2026-12-06（211 生产取证）
+// 的钉测：890 只 DROP 了表、promote 函数**遗留**在库 ⇒ 旧探针（只查函数）
+// 误判「族还在」⇒ 每轮 cron 照调 promote ⇒ 42P01 ERROR 噪声。
+// 修法＝探针升级为「函数 AND 表」双条件；本钉测钉住：函数在、表不在 ⇒
+// INFO 的 SKIP、零 ERROR、绝不真调 promote。
+func TestHotCron_FunctionLeftoverTableGoneIsSkipNotError(t *testing.T) {
+	logs := captureHotCronLogs(t)
+	db := &fakeHotCronDB{probePresent: true, tblPresent: false} // 211 实测形态
+	s := newHotCronForTest(db)
+
+	s.runOnce(context.Background())
+
+	text := logs.String()
+	_, promoteCalls := db.snapshot()
+
+	// ① 表探针必须被走到（函数探针通过了 ⇒ 才轮到表探针）。
+	db.mu.Lock()
+	tblCalls := len(db.tblCalls)
+	db.mu.Unlock()
+	if tblCalls != len(hotPromoteTableMap) {
+		t.Fatalf("表探针应覆盖清单里的每个族：want %d 次，got %d", len(hotPromoteTableMap), tblCalls)
+	}
+	// ② 表不在 ⇒ 记一条带「table absent」的 SKIP（INFO）。
+	if !strings.Contains(text, "table absent") {
+		t.Fatalf("表不存在（函数遗留）时必须记一条 SKIP；日志：\n%s", text)
+	}
+	// ③ 整轮零 ERROR（探针升级要挡的正是这条噪声）。
+	if strings.Contains(text, "level=ERROR") {
+		t.Fatalf("函数遗留+表已删不得产生 ERROR；日志：\n%s", text)
+	}
+	// ④ 绝不真调 promote。
+	if len(promoteCalls) != 0 {
+		t.Fatalf("表不存在时不得调用 promote，却调了 %d 次", len(promoteCalls))
 	}
 }
