@@ -63,6 +63,11 @@ func (sc *StreamCapture) ObserveChunk(chunk *ir.StreamChunk) {
 			// Capture text content
 			if chunk.Delta.Content != "" {
 				sc.appendText(chunk.Delta.Content)
+				// ★ 2026-12-06（211「用户报限速」事故轮）：**只把最终答案正文**
+				// 追加到 answerContent —— reasoning 不进去。守卫的「回复指纹」
+				// 快道用 answerContent 判真复读；用它去比含 reasoning 的
+				// textContent 会导致指纹每轮都不同 ⇒ 快道永久失效。
+				sc.appendAnswer(chunk.Delta.Content)
 			}
 
 			// Capture tool calls (both textContent for preview AND structured ToolCalls)
@@ -75,6 +80,15 @@ func (sc *StreamCapture) ObserveChunk(chunk *ir.StreamChunk) {
 				}
 				if tc.Arguments != "" {
 					sc.appendText(tc.Arguments)
+				}
+				// 答案面同步累积 tool 文本（与 textContent 同形，但不含 reasoning）。
+				if tc.Name != "" {
+					sc.appendAnswer("\n[Tool Call: ")
+					sc.appendAnswer(tc.Name)
+					sc.appendAnswer("]\n")
+				}
+				if tc.Arguments != "" {
+					sc.appendAnswer(tc.Arguments)
 				}
 
 				// 2026-06-23: Structured tool_calls accumulation (migration 042).

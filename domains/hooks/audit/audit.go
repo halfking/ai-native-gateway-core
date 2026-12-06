@@ -171,10 +171,21 @@ type StreamCapture struct {
 	supplierTimeoutReason string
 	preview               []byte
 	textContent           []byte
-	promptTokens          *int
-	completionTokens      *int
-	cacheReadTokens       *int
-	cacheWriteTokens      *int
+	// answerContent 只收**最终答案正文**（content + tool 文本），**不含
+	// reasoning**。textContent 仍按原样保留 reasoning（审计面需要区分两个
+	// 段落），但它不能直接喂给「回复是否逐字相同」的判据。
+	//
+	// 2026-12-06（211「用户报限速」事故轮）：会话无进展守卫的快道用回复指纹
+	// 判「模型是否复读」。此前喂进去的是 textContent —— 含
+	// "<reasoning>…</reasoning>" 段 ⇒ **带 reasoning 的模型每轮 reasoning
+	// 都不同 ⇒ 指纹永不相同 ⇒ 快道永久失效**，真复读（211 实测确有会话
+	// 连续多轮 completion 恒为 67/84/142）反而抓不住。
+	// ⇒ 守卫改用本字段：只比正文，reasoning 不参与判定。
+	answerContent    []byte
+	promptTokens     *int
+	completionTokens *int
+	cacheReadTokens  *int
+	cacheWriteTokens *int
 	// 缓存写入的 TTL 分档（2026-10-27 缓存监测轮）。只进监测面
 	// （SummaryAsMap / 结构化日志）；台账列是既有的读写总量两列。
 	// Anthropic ephemeral_5m→Short / ephemeral_1h→Long；
@@ -412,6 +423,7 @@ func (sc *StreamCapture) Reset() {
 	// finalFinish is intentionally reset only by a new request, not by retry.
 	sc.preview = sc.preview[:0]
 	sc.textContent = sc.textContent[:0]
+	sc.answerContent = sc.answerContent[:0]
 	sc.promptTokens = nil
 	sc.completionTokens = nil
 	sc.cacheReadTokens = nil
@@ -578,6 +590,24 @@ func (sc *StreamCapture) TextContentSnapshot() string {
 	return string(sc.textContent)
 }
 
+// AnswerContentSnapshot returns the accumulated **final answer text only**
+// (content + tool text, **no reasoning**). TextContentSnapshot keeps the
+// reasoning block because auditors need to distinguish the two sections;
+// callers that compare "did the model reply identically this time" must use
+// this getter instead — reasoning differs on every turn even when the answer
+// is byte-identical, which would defeat such a comparison.
+//
+// See the answerContent field comment for the incident that motivated it
+// (2026-12-06, 211 session-loop-guard misfire).
+func (sc *StreamCapture) AnswerContentSnapshot() string {
+	if sc == nil {
+		return ""
+	}
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	return string(sc.answerContent)
+}
+
 // PreviewSnapshot returns the first ~2 KiB of the raw SSE wire observed
 // so far. Safe to call concurrently with the streaming goroutine.
 // Returns "" if the capture is nil or no payload has been recorded.
@@ -629,6 +659,25 @@ func (sc *StreamCapture) appendText(s string) {
 	// landed in textContent, so the mid-stream rule and the final
 	// completion-time rule see identical input.
 	sc.notifyTextObserver(s)
+}
+
+// appendAnswer appends s to answerContent（**只收最终答案正文**，不含
+// reasoning）。截断策略与 appendText 一致（rune-aware、总字节上限），
+// 但**不喂完整性观察器** —— 完整性判据看的是含 reasoning 的完整文本。
+//
+// 用途：会话无进展守卫的「回复指纹」快道（见 answerContent 字段注释）。
+func (sc *StreamCapture) appendAnswer(s string) {
+	if s == "" {
+		return
+	}
+	remaining := maxTextContentBytes - len(sc.answerContent)
+	if remaining <= 0 {
+		return
+	}
+	if len(s) > remaining {
+		s = safeTruncateUTF8(s, remaining)
+	}
+	sc.answerContent = append(sc.answerContent, s...)
 }
 
 // safeTruncateUTF8 returns the longest valid-UTF-8 prefix of s whose byte
