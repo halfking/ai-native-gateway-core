@@ -47,7 +47,7 @@ docs/04-implementation/analysis/2026-08-27-sse-bandwidth-analysis-audit.md	9e629
 docs/04-implementation/analysis/2026-08-27-sse-bandwidth-optimization-analysis.md	aab72fc971ee1e681b33401e7473ccb9540d5173	2026-08-27	11	0	
 docs/04-implementation/analysis/2026-08-27-sse-bandwidth-optimization-implementation.md	f01cc6f2f5ac92448ba5b886e02b64151fb83b6d	2026-09-07	4	0	
 docs/04-implementation/analysis/client-link-stability-and-attempt-logging-2026-08-17.md	ee2bd188b9b2301d81930a0e69f3450de215bb10	2026-08-18	17	0	
-docs/04-implementation/audit/2026-11-25-插件架构与微前端审计规划.md	eff4869fb3e9c22a313121ebc8109840de983113	2026-11-25	1	0	
+docs/04-implementation/audit/2026-11-25-插件架构与微前端审计规划.md	470c6b12340791eca27d811ff82e2e2801f542c6	2026-12-06	3	0	
 docs/04-implementation/changes/ICR-20260825-redis-audit-optimization.md	f01cc6f2f5ac92448ba5b886e02b64151fb83b6d	2026-09-07	6	0	
 docs/04-implementation/deliverables/2026-11-26-audio-converse-endpoint.md	4f5b0be72c1fa55bf4221ecd530466f05e58da88	2026-11-26	3	0	
 docs/04-implementation/plan/2026-08-20-dashboard-overview-node-optimization-plan.md	e4fc6306657207d307e43aea3ab6ab36a0a4791f	2026-08-22	26	0	
