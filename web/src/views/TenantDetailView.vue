@@ -1033,50 +1033,50 @@ watch(() => route.params.tenantId, () => {
       <div v-if="activeTab === 'wallet'" class="tab-content">
         <div v-if="maasWallet" class="stat-cards">
           <div class="stat-card">
-            <div class="stat-label">订阅额度</div>
+            <div class="stat-label">{{ $t('tenants.account.walletQuotaRemaining') }}</div>
             <div class="stat-value">{{ fmtNum(maasWallet.quota_remaining) }}</div>
           </div>
           <div class="stat-card">
-            <div class="stat-label">信用积分</div>
+            <div class="stat-label">{{ $t('tenants.account.walletGrantedBalance') }}</div>
             <div class="stat-value">{{ fmtNum(maasWallet.granted_balance) }}</div>
           </div>
           <div class="stat-card">
-            <div class="stat-label">充值积分</div>
+            <div class="stat-label">{{ $t('tenants.account.walletPurchasedBalance') }}</div>
             <div class="stat-value">{{ fmtNum(maasWallet.purchased_balance) }}</div>
           </div>
           <div class="stat-card">
-            <div class="stat-label">可用总额</div>
+            <div class="stat-label">{{ $t('tenants.account.walletTotalAvailable') }}</div>
             <div class="stat-value">{{ fmtNum(maasWallet.total_available) }}</div>
           </div>
         </div>
 
         <div class="adjust-form">
-          <h3>授予信用积分</h3>
+          <h3>{{ $t('tenants.detail.wallet.grantTitle') }}</h3>
           <div class="adjust-row">
-            <label>积分数量</label>
-            <input v-model="grantAmount" type="number" min="1" placeholder="正整数" />
+            <label>{{ $t('tenants.detail.wallet.grantAmountLabel') }}</label>
+            <input v-model="grantAmount" type="number" min="1" :placeholder="$t('tenants.detail.wallet.grantAmountPlaceholder')" />
           </div>
           <div class="adjust-row">
             <label>{{ $t('common.terms.remark') }}</label>
-            <input v-model="grantNote" type="text" placeholder="授予原因（可选）" />
+            <input v-model="grantNote" type="text" :placeholder="$t('tenants.detail.wallet.grantReasonPlaceholder')" />
           </div>
           <button class="btn btn-primary btn-sm" :disabled="grantSaving" @click="submitGrant">
-            {{ grantSaving ? '提交中…' : '授予信用积分' }}
+            {{ grantSaving ? $t('tenants.detail.wallet.grantSubmitting') : $t('tenants.detail.wallet.grantButton') }}
           </button>
         </div>
 
         <div class="adjust-form">
-          <h3>调整充值积分</h3>
+          <h3>{{ $t('tenants.detail.wallet.adjustTitle') }}</h3>
           <div class="adjust-row">
-            <label>变动数量</label>
-            <input v-model="adjustAmount" type="number" placeholder="正数充值，负数扣减" />
+            <label>{{ $t('tenants.detail.wallet.adjustAmountLabel') }}</label>
+            <input v-model="adjustAmount" type="number" :placeholder="$t('tenants.detail.wallet.adjustAmountPlaceholder')" />
           </div>
           <div class="adjust-row">
             <label>{{ $t('common.terms.remark') }}</label>
-            <input v-model="adjustNote" type="text" placeholder="调整原因（可选）" />
+            <input v-model="adjustNote" type="text" :placeholder="$t('tenants.detail.wallet.adjustReasonPlaceholder')" />
           </div>
           <button class="btn btn-primary btn-sm" :disabled="adjustSaving" @click="submitAdjust">
-            {{ adjustSaving ? '提交中…' : '提交调整' }}
+            {{ adjustSaving ? $t('tenants.detail.wallet.adjustSubmitting') : $t('tenants.detail.wallet.adjustButton') }}
           </button>
         </div>
       </div>
