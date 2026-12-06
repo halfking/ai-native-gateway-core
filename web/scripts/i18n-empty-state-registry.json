@@ -157,6 +157,10 @@
     {
       "key": "errorPlaybook.empty.noResultExecutions",
       "kind": "NoResult"
+    },
+    {
+      "key": "tenants.detail.stats.emptyNoResult",
+      "kind": "NoResult"
     }
   ]
 }
