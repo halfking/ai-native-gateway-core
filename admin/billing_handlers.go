@@ -56,6 +56,12 @@ func (h *Handler) registerBillingRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/admin/billing/quotas/", h.superAdmin(h.handleBillingQuota))
 	mux.HandleFunc("/api/admin/billing/booster-packs", h.superAdmin(h.handleBillingPackCreate))
 	mux.HandleFunc("/api/admin/billing/booster-packs/", h.superAdmin(h.handleBillingPackList))
+	
+	// 2026-12-06 套餐产品管理（tokenplan/api 两种类型）
+	mux.HandleFunc("/api/admin/subscription-plans", h.superAdmin(h.handleSubscriptionPlans))
+	mux.HandleFunc("/api/admin/subscription-plans/", h.superAdmin(h.handleSubscriptionPlans))
+	mux.HandleFunc("POST /api/admin/tenants/{tenant_id}/subscribe", h.superAdmin(h.handleTenantSubscribe))
+	mux.HandleFunc("GET /api/admin/tenants/{tenant_id}/subscription", h.superAdmin(h.handleTenantSubscription))
 }
 
 // billingAPI 取桥接的 AdminAPI；未装配时写 503 并返回 nil。
