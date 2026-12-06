@@ -37,6 +37,17 @@ describe('appNav.next (IA preview source)', () => {
     expect(NAV_GROUPS_NEXT.some((g) => g.id === 'opsplatform')).toBe(true)
   })
 
+  it('upgrade rollout lives under system; opsplatform is center-only', () => {
+    const system = NAV_GROUPS_NEXT.find((g) => g.id === 'system')!
+    const ops = NAV_GROUPS_NEXT.find((g) => g.id === 'opsplatform')!
+    const help = NAV_GROUPS_NEXT.find((g) => g.id === 'help')!
+    expect(system.items.some((i) => i.path === '/maintain/ops/autoupdate')).toBe(true)
+    expect(ops.items.some((i) => i.path === '/maintain/ops/autoupdate')).toBe(false)
+    expect(help.items.some((i) => i.path === '/maintain/ops/autoupdate')).toBe(false)
+    expect(ops.items.some((i) => i.path === '/maintain/ops/releases')).toBe(true)
+    expect(ops.items.some((i) => i.path === '/maintain/ops/settings')).toBe(true)
+  })
+
   it('simple-mode derivation keeps every next-IA item (no silent drop)', () => {
     const primary = NAV_PRIMARY_ITEMS_NEXT
     const groups = NAV_GROUPS_NEXT

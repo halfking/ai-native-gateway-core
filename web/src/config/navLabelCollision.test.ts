@@ -89,18 +89,14 @@ const KNOWN_LABEL_COLLISIONS: Record<string, string> = {
   //   已腐烂移除 —— owner 指令把 /admin/session-analytics/users/overview
   //   更名「会话分析」（菜单名 = 页面名），同名对自然消解；/my/sessions
   //   本就已在 navHidden 隐藏清单（渲染层）。
-  'nav.item.opsAutoUpdate|nav.item.opsAutoUpdate':
-    '上游既有：「自动更新」路径 /maintain/ops/autoupdate 跨 opsplatform 与 guide 两组各挂一次（同一路径、同一 labelKey）。' +
-    '该事实已被 navCounts.test.ts 显式钉住（EXPECTED_ITEMS 67 / EXPECTED_PATHS 66，差值 1 即此条）；' +
-    '且本地 opsplatform 组在 ai-native-maintain 远端运维菜单可达时被 mergeRemoteOps 整组替换 ⇒ 生产不同时渲染。',
+  // ★ 2026-12-07 中心/网关菜单拆分：
+  //   - opsAutoUpdate 跨组重复挂载已消除（只挂 data-ops / system）。
+  //   - opsAutoUpdate 文案改为「升级灰度 / Upgrade rollout / Déploiement progressif …」，
+  //     与 selfUpdate「自更新」不再撞车，故撤掉该登记项。
   'nav.item.operationsOverview|nav.item.opsOverview':
     '上游译文撞车：运营总览（/admin/board-operational）与运维总览（/maintain/ops/overview）是两个不同页面，' +
     '但 de-DE 译作「Betriebsübersicht」、ar-SA 译作「نظرة عامة على العمليات」⇒ 同名。' +
     '属上游语种包文案问题（2026-11-23 前既已存在），本轮只登记不改译文（改文案属上游列车口径）。',
-  'nav.item.opsAutoUpdate|nav.item.selfUpdate':
-    '上游译文撞车：maintain 侧的「自动更新」（/maintain/ops/autoupdate 外链）与本站二进制的「自更新」' +
-    '（/admin/self-update）是两个不同功能，但 fr-FR 译作「Mise à jour automatique」、es-ES 译作「Actualización automática」⇒ 同名。' +
-    '同属上游语种包文案问题，本轮只登记。',
 }
 
 /** `t('nav.item.sessionAnalytics')` 在 messages 里的解析。 */

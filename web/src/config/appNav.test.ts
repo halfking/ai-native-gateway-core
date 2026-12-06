@@ -120,8 +120,8 @@ describe('opsplatform maintain external links', () => {  const ops = NAV_GROUPS.
 })
 
 describe('resolveNavItemActivation', () => {
-  it('redirects autoupdate to ACTIVATE_REDIRECT_PATH when not activated', () => {
-    const autoUpdate = NAV_GROUPS.find((g) => g.id === 'opsplatform')!.items.find(
+  it('redirects autoupdate (system settings) to ACTIVATE_REDIRECT_PATH when not activated', () => {
+    const autoUpdate = NAV_GROUPS.find((g) => g.id === 'data-ops')!.items.find(
       (i) => i.path === '/maintain/ops/autoupdate',
     )!
     const resolved = resolveNavItemActivation(autoUpdate, { isActivated: false })
@@ -131,7 +131,7 @@ describe('resolveNavItemActivation', () => {
   })
 
   it('keeps original path when isActivated is true', () => {
-    const autoUpdate = NAV_GROUPS.find((g) => g.id === 'opsplatform')!.items.find(
+    const autoUpdate = NAV_GROUPS.find((g) => g.id === 'data-ops')!.items.find(
       (i) => i.path === '/maintain/ops/autoupdate',
     )!
     const resolved = resolveNavItemActivation(autoUpdate, { isActivated: true })
@@ -149,7 +149,7 @@ describe('resolveNavItemActivation', () => {
   })
 
   it('does not redirect when isActivated is undefined (treats undefined as not false)', () => {
-    const autoUpdate = NAV_GROUPS.find((g) => g.id === 'opsplatform')!.items.find(
+    const autoUpdate = NAV_GROUPS.find((g) => g.id === 'data-ops')!.items.find(
       (i) => i.path === '/maintain/ops/autoupdate',
     )!
     const resolved = resolveNavItemActivation(autoUpdate, {})
@@ -159,20 +159,23 @@ describe('resolveNavItemActivation', () => {
 })
 
 /**
- * 2026-09-04: 接入指南(guide)子菜单回归保护。
- * 验证从 ai-native-maintain 迁移过来的「自动更新」与「赞助与捐赠」菜单项
- * 配置正确：均为 external 跳转,且 donate 不带 opsPlatform 门控(所有登录用户可见)。
+ * 2026-09-04 / 2026-12-07: 接入指南(guide)子菜单回归保护。
+ * 「自动更新/升级灰度」已迁出 guide → 系统设置(data-ops)；guide 仅保留捐赠等。
+ * donate 不带 opsPlatform 门控(所有登录用户可见；渲染层另由 navHidden 隐藏)。
  */
 describe('guide group migrated items', () => {
   const guide = NAV_GROUPS.find((g) => g.id === 'guide')!
 
-  it('contains the migrated 自动更新 entry pointing to maintain', () => {
-    const autoUpdate = guide.items.find((i) => i.path === '/maintain/ops/autoupdate')
-    expect(autoUpdate).toBeTruthy()
-    expect(autoUpdate!.labelKey).toBe('nav.item.opsAutoUpdate')
-    expect(autoUpdate!.external).toBe(true)
-    expect(autoUpdate!.opsPlatform).toBe(true)
-    expect(autoUpdate!.activateWhenNotActivated).toBe(true)
+  it('does not keep 升级灰度 / autoupdate (moved to data-ops / system settings)', () => {
+    expect(guide.items.find((i) => i.path === '/maintain/ops/autoupdate')).toBeUndefined()
+    const inSystem = NAV_GROUPS.find((g) => g.id === 'data-ops')!.items.find(
+      (i) => i.path === '/maintain/ops/autoupdate',
+    )
+    expect(inSystem).toBeTruthy()
+    expect(inSystem!.labelKey).toBe('nav.item.opsAutoUpdate')
+    expect(inSystem!.external).toBe(true)
+    expect(inSystem!.opsPlatform).toBe(true)
+    expect(inSystem!.activateWhenNotActivated).toBe(true)
   })
 
   it('contains the migrated 赞助与捐赠 entry pointing to maintain', () => {
@@ -199,12 +202,13 @@ describe('guide group migrated items', () => {
     expect(guide.items[1].label).toBeUndefined()
   })
 
-  it('redirects guide 自动更新 to ACTIVATE_REDIRECT_PATH when not activated', () => {
-    const autoUpdate = guide.items.find((i) => i.path === '/maintain/ops/autoupdate')!
-    const resolved = resolveNavItemActivation(autoUpdate, { isActivated: false })
-    expect(resolved.path).toBe('/customer/update-activate')
-    expect(resolved.activateAction).toBe(true)
-    expect(resolved.originalPath).toBe('/maintain/ops/autoupdate')
+  it('opsplatform center menu excludes autoupdate (gateway system settings owns it)', () => {
+    const ops = NAV_GROUPS.find((g) => g.id === 'opsplatform')!
+    expect(ops.items.find((i) => i.path === '/maintain/ops/autoupdate')).toBeUndefined()
+    const paths = ops.items.map((i) => i.path)
+    expect(paths).toContain('/maintain/ops/releases')
+    expect(paths).toContain('/maintain/ops/upgrade-tasks')
+    expect(paths).toContain('/maintain/ops/settings')
   })
 
   // 2026-11-16：帮助手册入口（下载/安装/部署/供应商/凭据/租户/用户/API Key/

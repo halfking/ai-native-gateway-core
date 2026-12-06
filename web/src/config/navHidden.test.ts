@@ -57,12 +57,10 @@ describe('菜单隐藏清单（2026-11-23 owner 指令）', () => {
     const guide = visibleNavGroups(NAV_GROUPS, SUPER).find((g) => g.id === 'guide')!
     const rendered = new Set(guide!.items.map((i) => i.path))
     const missing = source.items.filter((i) => !rendered.has(i.path)).map((i) => i.path)
-    // 两项未渲染各有归因：捐赠项＝隐藏清单；「自动更新」＝opsPlatform 可用性闸门
-    // （maintain 不可达时不渲染，生产上可见），**不是**被隐藏清单带走的
-    expect(missing.sort()).toEqual(['/maintain/donate', '/maintain/ops/autoupdate'])
+    // 2026-12-07：自动更新已迁出 guide；本组内唯一未渲染的是捐赠项＝隐藏清单
+    expect(missing.sort()).toEqual(['/maintain/donate'])
     expect(isHiddenNavPath('/maintain/donate')).toBe(true)
     expect(isHiddenNavPath('/maintain/ops/autoupdate')).toBe(false)
-    expect(source.items.find((i) => i.path === '/maintain/ops/autoupdate')!.opsPlatform).toBe(true)
   })
 
   it('顶栏合并（mergeNav）里「接入指南」组仍在、捐赠项已不在', () => {
@@ -87,7 +85,7 @@ describe('菜单隐藏清单（2026-11-23 owner 指令）', () => {
     const guide = NAV_GROUPS.find((g) => g.id === 'guide')!
     expect(guide).toBeTruthy()
     expect(guide.items.map((i) => i.path)).toContain('/maintain/donate')
-    expect(guide.items.length).toBe(5)
+    expect(guide.items.length).toBe(4) // 2026-12-07: autoupdate moved out
   })
 
   it('路径级隐藏不挑人：任何角色组合下捐赠入口都不可见', () => {

@@ -145,6 +145,8 @@ export const NAV_GROUPS_NEXT: NavGroup[] = [
     items: items(
       '/admin/system-config',
       '/admin/self-update',
+      // 升级灰度：菜单在系统设置；页面暂仍 /maintain/ops/autoupdate
+      '/maintain/ops/autoupdate',
       '/admin/proxy',
       '/admin/data-lifecycle',
       '/admin/modules',
@@ -156,17 +158,21 @@ export const NAV_GROUPS_NEXT: NavGroup[] = [
       '/maintain/tenant/telemetry',
     ),
   },
-  // id 必须仍是 opsplatform —— mergeRemoteOps 依赖
+  // id 必须仍是 opsplatform —— mergeRemoteOps 依赖（中心项；无 autoupdate）
   {
     id: 'opsplatform',
     labelKey: 'nav.group.opsplatform',
     items: items(
       '/maintain/ops/overview',
       '/maintain/ops/center',
+      '/maintain/ops/releases',
       '/maintain/ops/downloads',
       '/maintain/ops/licenses',
       '/maintain/ops/faults',
-      '/maintain/ops/autoupdate',
+      '/maintain/ops/upgrade-tasks',
+      '/maintain/ops/telemetry-sampling',
+      '/maintain/ops/subscriptions',
+      '/maintain/ops/settings',
     ),
   },
   {
@@ -180,8 +186,6 @@ export const NAV_GROUPS_NEXT: NavGroup[] = [
     items: items(
       '/help',
       '/maintain/donate',
-      // 与默认树一致：指南里另有一条同 path 的自动更新入口
-      '/maintain/ops/autoupdate',
     ),
   },
 ]

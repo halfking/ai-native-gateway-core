@@ -382,6 +382,19 @@
           "pluginScope": "*"
         },
         {
+          "path": "/maintain/ops/autoupdate",
+          "labelKey": "nav.item.opsAutoUpdate",
+          "icon": "🛰️",
+          "super": true,
+          "hideForTenant": true,
+          "opsPlatform": true,
+          "external": true,
+          "activateWhenNotActivated": true,
+          "management": true,
+          "tenantScope": "default",
+          "pluginScope": "*"
+        },
+        {
           "path": "/admin/proxy",
           "labelKey": "nav.item.proxy",
           "icon": "🌐",
@@ -587,6 +600,18 @@
           "pluginScope": "*"
         },
         {
+          "path": "/maintain/ops/releases",
+          "labelKey": "nav.item.opsReleases",
+          "icon": "🚀",
+          "super": true,
+          "hideForTenant": true,
+          "opsPlatform": true,
+          "external": true,
+          "management": true,
+          "tenantScope": "default",
+          "pluginScope": "*"
+        },
+        {
           "path": "/maintain/ops/downloads",
           "labelKey": "nav.item.opsDownloads",
           "icon": "📦",
@@ -623,14 +648,49 @@
           "pluginScope": "*"
         },
         {
-          "path": "/maintain/ops/autoupdate",
-          "labelKey": "nav.item.opsAutoUpdate",
-          "icon": "🚀",
+          "path": "/maintain/ops/upgrade-tasks",
+          "labelKey": "nav.item.opsUpgradeTasks",
+          "icon": "📋",
           "super": true,
           "hideForTenant": true,
           "opsPlatform": true,
           "external": true,
-          "activateWhenNotActivated": true,
+          "management": true,
+          "tenantScope": "default",
+          "pluginScope": "*"
+        },
+        {
+          "path": "/maintain/ops/telemetry-sampling",
+          "labelKey": "nav.item.opsTelemetrySampling",
+          "icon": "📶",
+          "super": true,
+          "hideForTenant": true,
+          "opsPlatform": true,
+          "external": true,
+          "management": true,
+          "tenantScope": "default",
+          "pluginScope": "*"
+        },
+        {
+          "path": "/maintain/ops/subscriptions",
+          "labelKey": "nav.item.opsSubscriptions",
+          "icon": "💳",
+          "super": true,
+          "hideForTenant": true,
+          "opsPlatform": true,
+          "external": true,
+          "management": true,
+          "tenantScope": "default",
+          "pluginScope": "*"
+        },
+        {
+          "path": "/maintain/ops/settings",
+          "labelKey": "nav.item.opsSettings",
+          "icon": "⚙️",
+          "super": true,
+          "hideForTenant": true,
+          "opsPlatform": true,
+          "external": true,
           "management": true,
           "tenantScope": "default",
           "pluginScope": "*"
@@ -674,16 +734,6 @@
           "icon": "📖",
           "tenantScope": "*",
           "pluginScope": "*"
-        },
-        {
-          "path": "/maintain/ops/autoupdate",
-          "labelKey": "nav.item.opsAutoUpdate",
-          "icon": "🚀",
-          "external": true,
-          "opsPlatform": true,
-          "activateWhenNotActivated": true,
-          "tenantScope": "*",
-          "pluginScope": "*"
         }
       ],
       "tenantScope": "*",
@@ -705,5 +755,5 @@
       "pluginScope": "*"
     }
   ],
-  "exported_fingerprint": "sha256:f18dde464914b6f0"
+  "exported_fingerprint": "sha256:3c4846e487387b0c"
 }

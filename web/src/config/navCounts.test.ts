@@ -91,8 +91,8 @@ const DOC_DIR = join(REPO, 'docs/03-design/02-feature-design')
  *  2026-11-26 数据权限审计 P2：+2（/my/sessions、/my/usage）⇒ 68→70；
  *  2026-11-27 三级配额制轮：+1（/orgs 组织管理入口）⇒ 70→71。 */
 const EXPECTED_ITEMS = LOCK.items
-/** 落地路径数。比条目少 1：「自动更新」跨两组重复挂载，算两条目一条路径。
- *  2026-11-27 三级配额制轮：/orgs 新路径 ⇒ 69→70。 */
+/** 落地路径数。2026-12-07 菜单拆分后与条目数相同（不再有跨组重复 path）。
+ *  2026-11-27 三级配额制轮：/orgs 新路径 ⇒ 69→70；2026-12-07 ⇒ 75。 */
 const EXPECTED_PATHS = LOCK.paths
 /** 顶栏分组数。 */
 const EXPECTED_GROUPS = LOCK.groups
@@ -215,16 +215,12 @@ describe('A 真源：appNav.ts 的菜单规模', () => {
     expect(NAV_PRIMARY_ITEMS.length).toBe(EXPECTED_PRIMARY)
   })
 
-  it('条目数与落地路径数差的 1 条，是「自动更新」跨两组重复挂载', () => {
-    // 为什么单独钉这一条：路径数少于条目数只有一个合法原因 ——
-    // 同一条路径在两个分组里各登记一次。少了这条断言，将来某个分组
-    // 不小心多挂一次、或漏挂一次，门都只看到「差 1」而不会指出是谁。
+  it('无跨组重复 path；升级灰度仅挂在系统设置(data-ops)', () => {
     const dup = sourcePaths.filter((p, i) => sourcePaths.indexOf(p) !== i)
-    expect(dup).toEqual(['/maintain/ops/autoupdate'])
-    expect(sourceItems.filter((i) => i.path === '/maintain/ops/autoupdate').map((i) => i.group)).toEqual([
-      'opsplatform',
-      'guide',
-    ])
+    expect(dup).toEqual([])
+    expect(EXPECTED_ITEMS).toBe(EXPECTED_PATHS)
+    const homes = sourceItems.filter((i) => i.path === '/maintain/ops/autoupdate').map((i) => i.group)
+    expect(homes).toEqual(['data-ops'])
   })
 })
 
@@ -477,7 +473,7 @@ describe('D 文档：概念稿的归属表逐条对拍真源与实现', () => {
 
   it('每行的「专家分组」与真源分组一致（含重复挂载的条目）', () => {
     // 为什么比对「路径 + 分组」的**配对全量**而不是逐行 find()：
-    // 「自动更新」跨运维中心与接入指南两组各挂一次 ⇒ 台账里两行同路径不同分组。
+    // 2026-12-07：升级灰度仅挂系统设置；台账 path+分组与真源一一对应，无跨组重复。
     // 逐行 find() 只会拿到第一条，于是第二行必然误判；反过来，
     // 两行的分组写反了，逐行 find() 也发现不了。配对全量两种错都抓。
     const srcPairs = sourceItems.map((i) => `${i.path}\t${expertGroupCn(i.group)}`).sort()
