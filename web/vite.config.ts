@@ -45,6 +45,7 @@ function llmgwDeploySeq(): Plugin {
 // and vitest.config.ts. This also means `vite build` and `vitest run`
 // share the same plugin list (vue), avoiding drift.
 export default defineConfig({
+  base: '/admin/',
   plugins: [vue(), llmgwDeploySeq()],
   resolve: {
     alias: {

@@ -220,6 +220,15 @@
 | `maestro/flows/16-three-tier-quota-verification.yaml` | **三级配额制（组织 / 用户钱包 ＋ 租户额度列）**（`/tenants`、`/orgs`） | 2 | 是 | ★ 2026-11-27 L138 轮交付验收新增（★ **补登记**：★ 该 flow 落地时**没有**登记进本表 ★）：验 admin 登录、`/tenants` 列表带「余额 / 信用额度」列、`/orgs` 组织管理列表页可达（导航入口 + 「新建组织」按钮在位）、并**从列表页点进**组织详情页（钱包卡 + 成员表 + 调整表单）。openLink 步数 3（`/?login=1`、`/tenants`、`/orgs`×2）。★ **详情页 `/orgs/:orgId` 只能从列表页点击到达** ⇒ 该动态段路由**未被任何 flow 的 `openLink` 直接打开** ⇒ 见 §3.13。 |
 | `maestro/flows/_shared/login.yaml` | 共享登录流 | 1（`/login`） | — | 被其它 flow 用 `runFlow` 调 |
 
+> ★ **2026-12-06 新增 Casdoor OAuth 与组织管理测试 flows**：
+>   - `maestro/flows/10-casdoor-oauth.yaml` — Casdoor OAuth 认证集成验证（混合策略：UI + API + 手动）
+>   - `maestro/flows/11-manual-org-assignment.yaml` — 手动 org_id 分配与管理（`/orgs`、`/tenants/:code`）
+>   - `maestro/flows/12-org-isolation.yaml` — 组织级权限隔离验证（多用户测试）
+>   
+>   详细文档见 `maestro/CASDOOR_FLOWS_README.md` 和 `maestro/CASDOOR_FLOWS_DESIGN.md`。
+>   配套工具：`maestro/tools/verify-org-assignment.sh`、`maestro/tools/test-org-isolation.sh`。
+>   ★ **这三个 flow 未计入上述路由清单**（它们主要验证功能逻辑而非页面覆盖）。
+
 合计：**运行时路由 141 条**（§1.1 口径）。
 
 > ★ **2026-11-20 订正（会话分析前端交付轮）**：原记「**112 条路由 = 112 条在 11 个功能 flow 里**
