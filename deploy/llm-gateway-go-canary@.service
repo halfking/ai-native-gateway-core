@@ -55,7 +55,16 @@ Environment=LLM_GATEWAY_DB_BOOT_RETRY_SECONDS=600s
 #
 # The candidate is pinned to its immutable slot so pre-warm never mutates
 # current or changes the running service's binary/version identity.
-ExecStart=/usr/bin/env LLM_GATEWAY_LISTEN=:%i LLM_GATEWAY_VERSION_FILE=/opt/llm-gateway-go/slots/%i/version.json LLM_GATEWAY_LOG_FILE=/opt/llm-gateway-go/logs/gateway-canary-%i.log /opt/llm-gateway-go/slots/%i/llm-gateway-go
+#
+# ★ 2026-12-06（自更新审计轮）：自更新**安装面**的两个落点也钉在 ExecStart 上
+#   （与上面同一个理由：systemd 不能在 EnvironmentFile= 里展开 %i）：
+#   · LLM_GATEWAY_UPDATE_BIN_PATH —— 安装器替换的二进制必须是**本实例槽位**里的那个
+#     （写死端口会在蓝绿切换后指向另一个槽位 ⇒ 装到"不是自己在跑"的文件上）；
+#   · LLM_GATEWAY_UPDATE_SERVICE_NAME —— 重启目标必须是**本实例**的单元
+#     （systemctl restart llm-gateway-go-canary@<port>）。
+#   ★ 发布源与检查间隔**不在**这里：它们是环境级声明，落在 SSOT
+#     （/etc/llm-gateway-go/env）⇒ 运维手工改也在同一份文件里。
+ExecStart=/usr/bin/env LLM_GATEWAY_LISTEN=:%i LLM_GATEWAY_VERSION_FILE=/opt/llm-gateway-go/slots/%i/version.json LLM_GATEWAY_LOG_FILE=/opt/llm-gateway-go/logs/gateway-canary-%i.log LLM_GATEWAY_UPDATE_BIN_PATH=/opt/llm-gateway-go/slots/%i/llm-gateway-go LLM_GATEWAY_UPDATE_SERVICE_NAME=llm-gateway-go-canary@%i /opt/llm-gateway-go/slots/%i/llm-gateway-go
 Restart=on-failure
 RestartSec=5s
 # Leave margin above the 75s DB boot retry budget so systemd does not kill

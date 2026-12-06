@@ -18,6 +18,14 @@ services:
       - LLM_GATEWAY_RAW_LOG_DIR=/app/data/raw-logs
       - LLM_GATEWAY_BACKUP_DIR=/app/data/backups
       - LLM_GATEWAY_LOG_FILE=/app/logs/gateway.log
+      # ── 自更新接线（2026-12-06 自更新审计轮）──────────────────────────
+      # 本地 docker 形态与 211 同属**容器形态** ⇒ 只接**检索面**（发布源 + 间隔），
+      # 不接安装面（容器内无 systemd、二进制在镜像内、运行身份非 root ⇒
+      # 「换二进制 + 重启服务」这套动作在容器里不成立）。
+      # 默认发布源 = 发版中心（211 上的 maintain，实测 /api/v1/updates/latest 200）；
+      # 本机不通该地址时置空即可退回「未接线」＝不自动检查（设计内降级）。
+      - LLM_GATEWAY_UPDATE_SOURCE_URL=${LLM_GATEWAY_UPDATE_SOURCE_URL:-http://192.168.31.211:8082}
+      - LLM_GATEWAY_UPDATE_CHECK_INTERVAL=${LLM_GATEWAY_UPDATE_CHECK_INTERVAL:-1h}
     volumes:
       - ./logs:/app/logs
       - ${HOST_ATTACHMENT_DIR:-./data/attachments}:/app/data/attachments

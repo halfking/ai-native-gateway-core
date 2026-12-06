@@ -1,376 +1,203 @@
-# 配置和测试自更新功能 - 操作指南
+# 自更新（autoupdate）配置与排障指南
 
-**目标**：在 211 服务器上配置 llm-gateway-go 的自更新环境变量并测试版本检查功能
-
-**前提条件**：
-- SSH 访问 211 服务器的权限
-- sudo 权限
-- llm-gateway-go 服务正在运行
+> ★ 本文件在 **2026-12-06 自更新审计轮**整体重写：旧版的前提（变量名、发布源、211 的形态、env 落点、鉴权模型）经三端实测**逐条证伪**，继续按旧版操作会写出「没人读的文件」并误判故障。
+> 审计过程与逐条订正见 `AUTOUPDATE-AUDIT-2026-12-06.md`。
 
 ---
 
-## 方案 A：使用自动化脚本（推荐）
+## 0. 一句话现状（2026-12-06 实测基线）
 
-### 步骤 1：上传配置脚本到 211 服务器
+| 环境 | 形态 | 自更新**检索面** | 自更新**安装面** | 发版源 |
+|---|---|---|---|---|
+| 211 | Docker 容器（`llm-gateway-211-{a,b}`） | ✅ 可用 | ❌ **不成立**（容器内无 systemd、二进制在镜像内、运行身份非 root） | 宿主 maintain `http://172.21.0.1:8082` |
+| 245 | systemd 蓝绿（`llmgo-245-canary@8782.service`） | ✅ 可用 | ✅ 可用（槽位跟随） | `http://192.168.31.211:8082` |
+| 154 | systemd 蓝绿（`llm-gateway-go-canary@8781.service`） | ✅ 可用 | ✅ 可用（槽位跟随） | `http://192.168.31.211:8082` |
+| 本机 | Docker Compose | ✅ 可用 | ❌ 同 211 | `http://192.168.31.211:8082` |
 
-```bash
-# 在本地（有 git 仓库的机器上）
-cd C:\workspace\ai-native-tools\llm-gateway\llm-gateway-go
+★ **发版源只有一个**：**211 上的 maintain** 载有已发布版本（`maintain.releases` 最新 `2.6.20 / build_seq 3220`）。
+245/154 **本机**的 maintain 里**没有任何已发布版本**（实测 `/api/v1/updates/latest?current_version=0.0.1` ⇒ HTTP 200 且响应里**没有** `version` 字段）⇒ 指向本机 maintain 等于永远查不到更新。
 
-# 使用 scp 上传脚本到 211 服务器
-scp scripts/configure-autoupdate.sh user@211.server:/tmp/
-
-# 或者使用 git pull（如果 211 服务器上有仓库）
-ssh user@211.server
-cd /path/to/llm-gateway-go
-git pull
-```
-
-### 步骤 2：在 211 服务器上执行脚本
-
-```bash
-# SSH 到 211 服务器
-ssh user@211.server
-
-# 执行配置脚本
-sudo bash /tmp/configure-autoupdate.sh
-
-# 或者从 git 仓库执行
-cd /path/to/llm-gateway-go
-sudo bash scripts/configure-autoupdate.sh
-```
-
-**脚本会提示输入**：
-1. 是否配置认证令牌（如果有 super_admin 令牌则输入，否则跳过）
-2. 检查间隔（建议测试时使用 `1h` 或 `30m`）
-
-### 步骤 3：验证配置
-
-脚本执行完成后会自动重启服务。验证方法：
-
-```bash
-# 1. 检查服务状态
-systemctl status llm-gateway-go
-
-# 2. 查看启动日志
-journalctl -u llm-gateway-go --since "2 minutes ago" | grep -i autoupdate
-
-# 3. 查看实时日志
-journalctl -u llm-gateway-go -f
-```
+★ **不需要令牌**：`/api/v1/updates/latest` 是 maintain 的**公开路由**（`ai-native-maintain/internal/httpapi/server.go:310`，注册在公开 mux 上、无鉴权中间件）⇒ 实测 200。
+⇒ **不要**给 `LLM_GATEWAY_UPDATE_SOURCE_TOKEN` 配 super_admin 令牌（旧版指南的建议方向错了，见 §6）。
 
 ---
 
-## 方案 B：手动配置（适合已有配置文件）
+## 1. 正路：接线在**仓内构建/部署链路**里（不要再 SSH 手改 env）
 
-### 步骤 1：SSH 到 211 服务器
+★ 用户口径（本轮硬指令）：**编译与配置随环境走**（本机按环境用 docker 或其它方式构建）⇒ 配置必须是**仓内产物**，否则「在某台机器上手工配置」既不属于构建流程、也留不下痕迹。
+
+| 落点 | 文件 | 管什么 |
+|---|---|---|
+| 211 / 容器 | `scripts/deploy-seamless-docker.sh`（`AUTOUPDATE-ENV-BLOCK` + `GW_ENV` 数组） | `LLM_GATEWAY_UPDATE_SOURCE_URL`、`LLM_GATEWAY_UPDATE_CHECK_INTERVAL` |
+| 245 / 154 / systemd | `scripts/deploy-seamless.sh`（`_ensure_autoupdate_env`） | 同上两个键 **＋ `LLM_GATEWAY_UPDATE_ENV_FILE`**，落点是 **SSOT** `/etc/llm-gateway-go/env` |
+| 安装面落点（槽位跟随） | `deploy/llm-gateway-go-canary@.service`、`deploy/llmgo-245-canary@.service` 的 `ExecStart` | `LLM_GATEWAY_UPDATE_BIN_PATH`、`LLM_GATEWAY_UPDATE_SERVICE_NAME`（都用 `%i` ⇒ 跟随蓝绿槽位） |
+| 本地容器 | `docker-compose.yml` | `LLM_GATEWAY_UPDATE_SOURCE_URL`、`LLM_GATEWAY_UPDATE_CHECK_INTERVAL` |
+
+### ★ 为什么必须落在这些位置（手改为什么活不下来）
+
+- **211**：env 文件由 `deploy-seamless-docker.sh` 的 `GATEWAY-ENV-WRITE` 块**整文件重写** ⇒ 手改的值**下次部署即丢**。
+- **245**：运行时副本 `/opt/llm-gateway-go/.env` 每次部署都被 SSOT `/etc/llm-gateway-go/env` **整文件覆盖** ⇒ 写在副本里的声明**每次部署都会被抹掉** ⇒ **唯一持久位置是 SSOT**。
+- **安装面落点必须跟随槽位**：蓝绿切换后活跃端口在 8781/8782 之间交替 ⇒ 写死端口的 `BIN_PATH` 会让安装器去替换**另一个槽位**的二进制 ⇒ 落点钉在 unit 的 `ExecStart` 里、用 `%i` 展开。
+
+### 常规操作
 
 ```bash
-ssh user@211.server
+# 用标准部署脚本（不要手工拼 docker run / 不要 SSH 手改 env）
+bash scripts/deploy-211.sh     # 211（macOS 上需 bash ≥ 4：本机 /opt/homebrew/bin/bash）
+bash scripts/deploy-245.sh     # 245（预发门禁）
+bash scripts/deploy-154.sh     # 154（生产）
 ```
 
-### 步骤 2：编辑配置文件
+### 应急与诊断
 
 ```bash
-# 查找配置文件（可能的位置）
-ls -la /opt/llm-gateway-go/.env
-ls -la /opt/llm-gateway-go/config/.env
-ls -la /etc/llm-gateway-go/.env
+# 只读诊断：把「这台机器此刻的接线」和「发布源可达性」读出来（不改任何东西）
+sudo bash scripts/configure-autoupdate.sh --check
 
-# 编辑配置文件（假设在 /opt/llm-gateway-go/.env）
-sudo vim /opt/llm-gateway-go/.env
-```
+# 应急注入（**只允许 systemd 形态**；写入 SSOT，不碰运行时副本）
+sudo bash scripts/configure-autoupdate.sh --target 245 --apply
+sudo bash scripts/configure-autoupdate.sh --target 154 --apply
 
-### 步骤 3：添加自更新配置
-
-在配置文件中添加以下内容：
-
-```bash
-# ========== 自更新配置 ==========
-# 远端源 URL（ai-native-maintain）
-LLM_GATEWAY_UPDATE_SOURCE_URL=https://maintain.kxpms.cn
-
-# 认证令牌（可选，如果没有则使用 LICENSE_AUTHORITY_URL fallback）
-# LLM_GATEWAY_UPDATE_SOURCE_TOKEN=your_super_admin_token_here
-
-# 检查间隔（测试建议 1h，生产建议 6h）
-LLM_GATEWAY_UPDATE_CHECK_INTERVAL=1h
-# ====================================
-```
-
-### 步骤 4：重启服务
-
-```bash
-# 重启 llm-gateway-go 服务
-sudo systemctl restart llm-gateway-go
-
-# 等待 5 秒
-sleep 5
-
-# 检查服务状态
-sudo systemctl status llm-gateway-go
-
-# 查看启动日志
-sudo journalctl -u llm-gateway-go --since "1 minute ago" | tail -50
+# 容器形态（211）**拒绝** --apply（exit 3）⇒ 那里没有 systemd 安装面，
+#   而且 env 文件每次部署都被整文件重写 ⇒ 只能走 deploy-211.sh。
 ```
 
 ---
 
-## 验证自更新功能
+## 2. 变量清单（**真实名字**，代码读的就是这些）
 
-### 验证 1：检查启动日志
+登记处：`cmd/gateway/autoupdate_init.go:42#autoupdateEnvNames`（共 12 个）。
+
+| 变量 | 默认值 | 语义 | 谁注入 |
+|---|---|---|---|
+| `LLM_GATEWAY_UPDATE_SOURCE_URL` | 空（空 ⇒ 回落到 `LICENSE_AUTHORITY_URL`；两者都空 ⇒ **自更新面不启用**） | 发版源根地址（后面自动接 `/api/v1/updates/latest` 与 `/api/v1/updates/manifest`，**路径不可配**） | 部署脚本 |
+| `LLM_GATEWAY_UPDATE_CHECK_INTERVAL` | **6h**（代码默认，`autoupdate_init.go:71`） | 周期检索间隔（支持 `1h` / `30m` / 秒数） | 部署脚本（现取 `1h`） |
+| `LLM_GATEWAY_UPDATE_BIN_PATH` | `/opt/llm-gateway-go/llm-gateway-go` | 安装器替换的二进制 | **unit 模板**（`slots/%i/…`） |
+| `LLM_GATEWAY_UPDATE_SERVICE_NAME` | `llm-gateway-go` | 重启的 systemd 单元 | **unit 模板**（`…@%i`） |
+| `LLM_GATEWAY_UPDATE_ENV_FILE` | `<DATA_DIR>/.env` | 升级配置合同写「主机配置变更」的目标文件 | 部署脚本（指向 **SSOT**） |
+| `LLM_GATEWAY_UPDATE_BACKUP_DIR` | `/opt/llm-gateway-go/backups` | 安装备份目录 | 默认可用 |
+| `LLM_GATEWAY_UPDATE_DATA_DIR` | `/opt/llm-gateway-go` | 数据目录 | 默认可用 |
+| `LLM_GATEWAY_UPDATE_DOWNLOAD_DIR` | `/opt/llm-gateway-go/downloads` | 下载目录 | 默认可用 |
+| `LLM_GATEWAY_UPDATE_DISABLED` | 空（非真值 ⇒ 启用） | 关闭整个自更新面 | 运维 |
+| `LLM_GATEWAY_UPDATE_SOURCE_TOKEN` | 空（空 ⇒ 回落 `~/.kx-gateway/instance_token`） | 访问发布源的 Bearer 令牌 | **不需要**（公开路由） |
+| `LLM_GATEWAY_UPDATE_SOURCE_DIR` | 空 | 本机源码构建模式的源码目录 | 可选 |
+| `LLM_GATEWAY_UPDATE_ARTIFACT_URL_TEMPLATE` | `https://llm.kxpms.cn/releases/{version}/llm-gateway-go` | 制品地址模板 | 默认可用（检索层优先用 manifest 的票签地址） |
+
+★ **旧版指南写的 `UPDATE_SOURCE_URL` / `UPDATE_CHECK_INTERVAL`（无 `LLM_GATEWAY_` 前缀）是不存在的名字** ⇒ 照抄等于什么都没配。
+
+---
+
+## 3. 版本「有没有更新」的判定尺子（2026-12-06 修掉的缺陷）
+
+部署产物的版本串形态是 `<semver>-<git>-<YYYYMMDD>-<seq>`（例：`2.6.20-3d8fcb9f-20261205-3244`）。
+这类后缀是**构建元数据**、不是 semver 的预发布标签。
+
+**旧口径（只比 semver 前缀）**：`2.6.20`（正式版）被判成比 `2.6.20-3d8fcb9f-…-3244` **更新**
+⇒ 154（跑 3244）对发布源最新（2.6.20/3220）每小时报一次「有新版」⇒ **点安装就是降级**。
+
+**新口径（两段，顺序不可换）**：
+
+1. **版本线优先**：版本线核心（semver）不同 ⇒ 由 semver 决定 ⇒ 候选的版本线更旧 ⇒ 永远是降级。
+2. **同一条版本线 ⇒ 比 `build_seq`**：发布序号在同一条版本线内单调 ⇒ 大的更新；两侧都缺失 ⇒ 判「无法区分」，不猜。
+
+★ 为什么**不**单独用 `build_seq` 决定：`build_seq` 是**机器级**计数器（`scripts/bump-version.sh` 头注：211 的 docker 路径在目标机上自增、245/154 在部署机上自增 ⇒ 两套计数器互不可见、**跨环境序号不可比**）⇒ 只在**同一条版本线内**用它做 tie-break。
+
+两道防线：
+
+- **检索面**（`autoupdate/checker.go`）：远端给候选 ⇒ 网关用同一把尺子复核 ⇒ 不是真更新就判「已是最新」，**不落库、不提醒、不告警、不作为安装目标**。
+- **安装面**（`autoupdate/executor.go`）：安装入口是独立 HTTP 面（不经过检索面）⇒ 再挡一次 ⇒ 目标不比本机新 ⇒ **拒绝安装**（报「拒绝安装：… ⇒ 这是降级安装」）。
+
+---
+
+## 4. 验证（每个环境各自的真机读法）
+
+### 4.1 211（容器）
 
 ```bash
-# 查找自更新相关日志
-sudo journalctl -u llm-gateway-go --since "2 minutes ago" | grep -i "autoupdate\|update.*source\|version.*check"
+# 容器里有没有接线
+ssh 211 'docker exec llm-gateway-211-a env | grep LLM_GATEWAY_UPDATE'
+# 期望：LLM_GATEWAY_UPDATE_SOURCE_URL=http://172.21.0.1:8082、LLM_GATEWAY_UPDATE_CHECK_INTERVAL=1h
+
+# 容器内能不能连到发版源（容器里的 127.0.0.1 是容器自己 ⇒ 必须用 docker 网络网关）
+ssh 211 'docker exec llm-gateway-211-a sh -c "wget -qO- --timeout=8 \"http://172.21.0.1:8082/api/v1/updates/latest?current_version=2.6.20&channel=stable\""'
+
+# 网关日志（容器 stdout）
+ssh 211 'docker logs llm-gateway-211-a 2>&1 | grep -i autoupdate | tail -5'
+# 期望：autoupdate: version source configured, source_url=http://172.21.0.1:8082, interval=1h0m0s
 ```
 
-**期望看到类似**：
-```
-[INFO] autoupdate: checker initialized, interval=1h, source=https://maintain.kxpms.cn
-[INFO] autoupdate: background checker started
-```
+### 4.2 154 / 245（systemd）
 
-### 验证 2：访问管理界面
-
-打开浏览器访问：`https://llmgo.kxpms.cn/admin/self-update`
-
-**点击 "立即检查更新" 按钮**
-
-### 验证 3：观察状态变化
-
-#### 情况 A：配置成功（有令牌或使用 fallback）
-
-**页面显示应该从**：
-```
-版本状态未知
-本次版本检查未能得到结论：authentication required
-```
-
-**变为**（如果已是最新版）：
-```
-当前已是最新版本
-当前版本: 2.6.20-xxx
-最新版本: 2.6.20-xxx
-最近检查时间: 2026-12-06 04:15:23
-```
-
-**或者**（如果有新版本）：
-```
-发现新版本
-当前版本: 2.6.20-xxx
-最新版本: 2.6.21-yyy
-[安装新版本] 按钮
-```
-
-#### 情况 B：仍显示 authentication required
-
-**可能的原因**：
-1. `UPDATE_SOURCE_TOKEN` 无效或过期
-2. `UPDATE_SOURCE_URL` 配置错误
-3. 网络连接问题
-
-**解决方案**：
-
-**方案 1：配置有效的认证令牌**
-
-在 ai-native-maintain 中生成 super_admin 令牌：
 ```bash
-# 在 ai-native-maintain 服务器上
-# 生成令牌（需要查看 ai-native-maintain 的文档）
+# 进程真实环境（比看文件可靠）
+ssh 154 'for p in $(pgrep -f "slots/.*/llm-gateway-go" | head -1); do tr "\0" "\n" < /proc/$p/environ | grep LLM_GATEWAY_UPDATE; done'
+
+# 检索结论（journal 逐字）
+ssh 154 'journalctl --since "24 hours ago" | grep -i autoupdate | tail -5'
+# 期望（修完后）：autoupdate: up to date, version=…, note="remote candidate 2.6.20 (build_seq=3220) is not newer than current … (build_seq=3244) — not offered as an upgrade target"
+
+# 245 经 252 跳板
+ssh root@115.29.212.252 'ssh -p 25022 root@8.136.114.245 "journalctl --since \"24 hours ago\" | grep -i autoupdate | tail -3"'
 ```
 
-**方案 2：使用 LICENSE_AUTHORITY_URL fallback**
+### 4.3 管理台（浏览器）
 
-如果没有 super_admin 令牌，可以配置 LICENSE_AUTHORITY_URL 作为 fallback：
+`https://llm.itestu.cn/admin/usage-enhanced` 之外的**自更新页**（`/admin/self-update`）：
+
+- 状态卡应显示「当前已是最新版本」；**不应**出现「安装新版本」按钮（当前没有比本机更新的发布）。
+- 「立即检查更新」失败时页面显示的是**失败原因**（`checkError`），不是「已是最新」——这是产品既有纪律（`web/src/api/selfUpdate.ts` 注释）。
+
+### 4.4 API
+
 ```bash
-# 编辑配置文件
-sudo vim /opt/llm-gateway-go/.env
+# 客户面（无需鉴权、有 60s 节流）
+curl https://llm.itestu.cn/api/system/upgrade/status
+curl -X POST https://llm.itestu.cn/api/system/upgrade/check
 
-# 添加
-LICENSE_AUTHORITY_URL=https://maintain.kxpms.cn
-```
-
-然后重启服务：
-```bash
-sudo systemctl restart llm-gateway-go
+# 管理面（**需要登录态**；无 cookie ⇒ 401 {"error":"authentication required"}）
+curl -b "$COOKIE" https://llm.itestu.cn/api/admin/releases/check-status
+curl -b "$COOKIE" -X POST https://llm.itestu.cn/api/admin/releases/check
 ```
 
 ---
 
-## 测试版本检查 API
+## 5. 排障（三段式：现象 → 首查项 → 修正动作）
 
-### 测试管理员 API（需要登录）
-
-```bash
-# 获取检查状态
-curl -H "Cookie: your_session_cookie" \
-     https://llmgo.kxpms.cn/api/admin/releases/check-status
-
-# 立即检查更新
-curl -X POST \
-     -H "Cookie: your_session_cookie" \
-     https://llmgo.kxpms.cn/api/admin/releases/check
-```
-
-### 测试公开 API（无需认证，有节流）
-
-```bash
-# 检查更新（60 秒内会复用缓存）
-curl https://llmgo.kxpms.cn/api/system/upgrade/check
-```
+| 现象 | 首查项 | 修正动作 |
+|---|---|---|
+| 启动日志逐字报 `autoupdate: no remote version source configured — automatic version check and reminders are disabled` | 进程环境里有没有 `LLM_GATEWAY_UPDATE_SOURCE_URL`（或 `LICENSE_AUTHORITY_URL`） | 该环境的**仓内落点**没生效：245/154 ⇒ 查 SSOT `/etc/llm-gateway-go/env`（**不是** `/opt/llm-gateway-go/.env`，那份每次部署被覆盖）；211 ⇒ 查 `docker exec <容器> env`。修法：跑标准部署脚本（`deploy-245.sh` / `deploy-154.sh` / `deploy-211.sh`） |
+| 页面显示「版本状态未知」+ `authentication required` | 这是**网关自己的 admin 族 401**（`cmd/gateway/main_jwt_middleware.go:93` 的逐字文案）⇒ **不是**远端要认证 | 重新登录管理台再点「立即检查更新」；**不要**去给 `LLM_GATEWAY_UPDATE_SOURCE_TOKEN` 配令牌（发布源是公开路由） |
+| 页面显示「版本状态未知」+ `remote source is not configured` | `GET /api/admin/releases/check-status` 返回 `{"configured": false}` ⇒ 该节点没配发布源 | 同第一行 |
+| 检索失败（`request ...: HTTP 5xx` / 超时） | 从**该节点**测到发布源：`curl -s -m 5 "$SOURCE_URL/api/v1/updates/latest?current_version=0.0.1&channel=stable"` | ① 连不上 ⇒ 网络/防火墙；② 连得上但响应**没有** `version` 字段 ⇒ 那个 maintain 里**没有已发布版本**（154/245 本机 maintain 就是这种）⇒ 改指 211 的 maintain `http://192.168.31.211:8082` |
+| 明明是最新版却报「有新版」 | 远端候选的 `build_seq` 与本机 `build_seq`（`/proc/<pid>/environ` 或 `version.json`） | 这是 2026-12-06 修掉的旧缺陷；修后「不更新的候选」会被否掉并写进日志 `note=remote candidate … is not newer than current …`。若仍出现 ⇒ 两侧版本不同源（发布源不是 211 的 maintain） |
+| 点了「安装新版本」报 `拒绝安装：目标版本 … 不比本机 … 新 ⇒ 这是降级安装` | 同上 | **正常保护**：那个候选比本机旧。别绕过它；要升级就发一个**版本线更高**的发布 |
+| 245/154 改了 env 但重启后没生效 | 改的是不是 SSOT：`/etc/llm-gateway-go/env` | 245 的运行时副本 `/opt/llm-gateway-go/.env` 由 SSOT 整文件覆盖 ⇒ 改 SSOT，或跑 `deploy-245.sh` 让同步+重启统一做 |
+| 211 上点安装必然失败 | 容器内 `which systemctl` ⇒ `NO_SYSTEMCTL` | 预期行为：211 是**检索面**环境，升级动作走 `deploy-211.sh`（标准部署脚本） |
 
 ---
 
-## 查看详细日志
+## 6. 旧版指南的四处错误前提（勿再照抄）
 
-### 实时日志
-
-```bash
-# 查看实时日志
-sudo journalctl -u llm-gateway-go -f
-
-# 过滤自更新相关日志
-sudo journalctl -u llm-gateway-go -f | grep -i "autoupdate\|version.*check\|upgrade"
-```
-
-### 历史日志
-
-```bash
-# 查看最近 1 小时的日志
-sudo journalctl -u llm-gateway-go --since "1 hour ago"
-
-# 查看最近 50 行
-sudo journalctl -u llm-gateway-go -n 50
-
-# 搜索错误
-sudo journalctl -u llm-gateway-go | grep -i error
-```
+| # | 旧版说法 | 实测事实 |
+|---|---|---|
+| 1 | 环境变量叫 `UPDATE_SOURCE_URL` / `UPDATE_CHECK_INTERVAL` | 真实名字带 `LLM_GATEWAY_` 前缀（`LLM_GATEWAY_UPDATE_*`，12 个） |
+| 2 | 默认检查间隔 1 小时 | 代码默认 **6h**（`autoupdate_init.go:71`）；1h 是本轮部署脚本显式注入的值 |
+| 3 | 发布源 = `https://maintain.kxpms.cn`，且需要 super_admin 令牌 | 该域名从本机/154/252 **都不可达或 404**；且发布路由**无鉴权**（实测 200）。正确发布源 = 211 上的 maintain `http://192.168.31.211:8082`（**唯一载有已发布版本**的那台） |
+| 4 | 「在 211 上 `sudo bash scripts/configure-autoupdate.sh`」 | 211 是容器形态：**没有** `llm-gateway-go.service` 单元、env 文件路径也完全不同 ⇒ 旧脚本会写一个**没人读的文件**并重启一个**不存在的单元**。正路 = 仓内部署链路 |
 
 ---
 
-## 常见问题排查
+## 7. 验证清单（每环境一份）
 
-### 问题 1：服务重启失败
-
-**症状**：
-```bash
-sudo systemctl restart llm-gateway-go
-# Job for llm-gateway-go.service failed
-```
-
-**排查**：
-```bash
-# 查看失败原因
-sudo journalctl -u llm-gateway-go -xe
-
-# 检查配置文件语法
-# 确保没有多余的引号、空格等
-```
-
-### 问题 2：仍显示 "authentication required"
-
-**排查步骤**：
-
-1. **检查配置是否生效**
-```bash
-# 检查进程环境变量
-ps aux | grep llm-gateway-go
-# 获取 PID
-sudo cat /proc/<PID>/environ | tr '\0' '\n' | grep UPDATE
-```
-
-2. **检查网络连接**
-```bash
-# 测试到 ai-native-maintain 的连接
-curl -I https://maintain.kxpms.cn/maintain-api/distribution/version-check
-
-# 应该返回 200 OK
-```
-
-3. **查看详细错误日志**
-```bash
-sudo journalctl -u llm-gateway-go --since "10 minutes ago" | grep -A 5 -B 5 "authentication"
-```
-
-### 问题 3：检查间隔不生效
-
-**症状**：配置了 1h，但实际检查频率不对
-
-**排查**：
-```bash
-# 查看 Checker 初始化日志
-sudo journalctl -u llm-gateway-go --since "10 minutes ago" | grep "checker initialized"
-
-# 应该看到：
-# checker initialized, interval=1h
-```
+- [ ] 进程/容器环境里有 `LLM_GATEWAY_UPDATE_SOURCE_URL` 与 `LLM_GATEWAY_UPDATE_CHECK_INTERVAL`
+- [ ] 从该节点能取到发布源的 `/api/v1/updates/latest`（HTTP 200）
+- [ ] 该发布源的响应里**有** `version` 字段（= 载有已发布版本）
+- [ ] 日志出现 `autoupdate: version source configured`，且后续结论是 `up to date`（**不是** `update available`）
+- [ ] 客户面 `GET /api/system/upgrade/status` 的 `has_update=false`
+- [ ] 管理面 `/admin/self-update` 显示「当前已是最新版本」，**无**「安装新版本」按钮
+- [ ] 管理面 API（带登录态）`GET /api/admin/releases/check-status` 返回 `configured=true` 且 `result.up_to_date=true`
+- [ ] 211 额外：容器内 `which systemctl` 仍为 `NO_SYSTEMCTL`（说明安装面确实没被误接线）
 
 ---
 
-## 验证清单
-
-- [ ] SSH 到 211 服务器
-- [ ] 配置环境变量（UPDATE_SOURCE_URL + UPDATE_SOURCE_TOKEN 或 LICENSE_AUTHORITY_URL）
-- [ ] 重启 llm-gateway-go 服务
-- [ ] 检查服务状态（systemctl status）
-- [ ] 查看启动日志（确认自更新模块启动）
-- [ ] 访问管理界面（https://llmgo.kxpms.cn/admin/self-update）
-- [ ] 点击 "立即检查更新" 按钮
-- [ ] 观察状态变化（从 unknown 到 upToDate/available）
-- [ ] 测试 API 端点（可选）
-- [ ] 查看实时日志（确认无错误）
-
----
-
-## 预期结果
-
-✅ **成功配置后**：
-
-1. **页面显示**：
-   - 当前版本：2.6.20-f49b4a0b-20261204-3235
-   - 最新版本：2.6.20-xxx（或更高版本）
-   - 最近检查时间：显示具体时间
-   - 检查间隔：1h（或配置的值）
-   - 版本状态：已是最新 / 有新版本可用
-
-2. **日志显示**：
-   ```
-   [INFO] autoupdate: checker initialized
-   [INFO] autoupdate: background checker started
-   [INFO] autoupdate: check completed, update_available=false
-   ```
-
-3. **API 响应**：
-   ```json
-   {
-     "configured": true,
-     "checked": true,
-     "interval_secs": 3600,
-     "current_version": "2.6.20-xxx",
-     "result": {
-       "update_available": false,
-       "latest_version": "2.6.20-xxx",
-       "checked_at": "2026-12-06T04:15:23Z"
-     }
-   }
-   ```
-
----
-
-## 下一步
-
-配置成功后，可以测试完整的升级流程：
-
-1. **模拟新版本发布**（在 ai-native-maintain 中）
-2. **等待自动检查**（或手动点击检查）
-3. **查看升级提醒**
-4. **点击安装新版本**
-5. **观察安装进度**
-6. **验证升级后的版本**
-
----
-
-**文档创建时间**：2026-12-06  
-**目标服务器**：211 服务器  
-**相关文件**：scripts/configure-autoupdate.sh
+**相关文件**：`scripts/configure-autoupdate.sh`、`scripts/deploy-seamless-docker.sh`、`scripts/deploy-seamless.sh`、`deploy/llm-gateway-go-canary@.service`、`deploy/llmgo-245-canary@.service`、`docker-compose.yml`、`tests/autoupdate_env_wiring_contract_test.sh`、`autoupdate/checker.go`、`autoupdate/executor.go`、`autoupdate/version.go`

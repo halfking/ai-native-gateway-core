@@ -349,6 +349,9 @@ bash tests/selfcheck_diagnostics_contract_test.sh
 bash tests/bump_version_collision_test.sh
 bash tests/deploy_blue_green_contract_test.sh
 bash tests/deploy_unit_env_writepath_contract_test.sh
+# ★ 2026-12-06（自更新审计轮）：自更新接线必须进仓内构建/部署链路（新增，≈0.2s）
+#   ★ 钉住 211（容器）/ 245·154（systemd）/ 本地 compose 三种形态的接线落点
+bash tests/autoupdate_env_wiring_contract_test.sh
 bash tests/deploy_lock_test.sh
 bash tests/deploy_port_rotation_test.sh
 bash tests/deploy_promotion_test.sh
