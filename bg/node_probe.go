@@ -291,6 +291,14 @@ type NodeProbeWorker struct {
 	// Candidate cache invalidation keeps a direct probe result visible to the
 	// next routing decision instead of waiting for the provider cache TTL.
 	invalidateCandidateCache func(credentialID int)
+	// invalidateCandidateCacheDemoting 是「**降级**」语义的失效注入点
+	// （2026-12-06 · L385 轮 · 保留区降级边界轮）。
+	//
+	// ★ 与上面的注入点**分开**（★ 方向相反的两件事 ★）：★ 「判定变了」
+	// ★ 的方向**未知** ⇒ ★ 中性事件 **不动**兜底保留区的排除集 ★；
+	// ★ 「这个绑定**刚被判死**」⇒ ★ 兜底保留区把该凭据**列入排除集** ★
+	// ★ ⇒ ★ 末次兜底**不会** serve 一条含刚被降级凭据的旧计划 ★。
+	invalidateCandidateCacheDemoting func(credentialID int)
 	// recordCircuitSuccess closes the in-memory breaker as soon as the direct
 	// provider probe confirms recovery.
 	//
@@ -551,6 +559,26 @@ func (w *NodeProbeWorker) SetInvalidateCandidateCache(fn func(credentialID int))
 	if w != nil {
 		w.invalidateCandidateCache = fn
 	}
+}
+
+// SetInvalidateCandidateCacheDemoting wires the **降级**语义的失效器。
+//
+// ★ 2026-12-06（L385 轮 · 保留区降级边界轮）：★ 探针**判死**绑定的那一支
+// ★ 走这个注入点 ★ ⇒ ⇒ 兜底保留区把该凭据**列入排除集** ★ ⇒ ⇒ 末次兜底
+// ★ **不会** serve 含刚被降级凭据的旧计划 ★。
+func (w *NodeProbeWorker) SetInvalidateCandidateCacheDemoting(fn func(credentialID int)) {
+	if w != nil {
+		w.invalidateCandidateCacheDemoting = fn
+	}
+}
+
+// invalidateCandidateCacheDemotingForCredential 把「该凭据**刚被判死**」
+// 通知出去。nil 注入 ⇒ 静默跳过（★ 与中性注入点同款降级语义 ★）。
+func (w *NodeProbeWorker) invalidateCandidateCacheDemotingForCredential(credentialID int) {
+	if w == nil || w.invalidateCandidateCacheDemoting == nil || credentialID == 0 {
+		return
+	}
+	w.invalidateCandidateCacheDemoting(credentialID)
 }
 
 // SetGatewayPlanLookup wires the routing layer's own candidate resolver into
@@ -3016,6 +3044,14 @@ func (w *NodeProbeWorker) runOne(ctx context.Context, credID int, model, trigger
 			if isAuthProbeKind(kind) && attempt >= 2 {
 				w.updateCredentialAuthSurface(ctx, credID, kind, direct.errDetail)
 			}
+			// ★ 2026-12-06（L385 轮 · 保留区降级边界轮）：★ 这一支**真的写了
+			// ★ 不可用**（★ 绑定面 + 凭据面 ★）⇒ ⇒ 走**降级**注入点 ★ ⇒ ⇒
+			// ★ 兜底保留区把该凭据**列入排除集** ★ ⇒ ⇒ 末次兜底**不会**
+			// ★ serve 含刚被降级凭据的旧计划 ★。
+			//
+			// ★ 而下面那句**中性**失效照旧保留（★ 判定变了、★ 方向未知 ★）★
+			// ★ ⇒ ★ 排除集**不动** ★（★ 中性事件不得把刚降级的凭据放回兜底 ★）。
+			w.invalidateCandidateCacheDemotingForCredential(credID)
 		}
 	}
 	if w.invalidateCandidateCache != nil {

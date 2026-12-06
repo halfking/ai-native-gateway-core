@@ -445,6 +445,24 @@ type cacheEntry[T any] struct {
 	expires time.Time
 }
 
+// candidateReserveEntry 是兜底保留区里的**一条**条目。
+//
+// ★ 2026-12-06（L385 轮 · 保留区降级边界轮）：★ 在原条目之外**多带一个排除集**
+// ★ —— ★ 「末次兜底**不得 serve**」的凭据 ID 集合 ★。
+//
+// ★ 为什么需要它（★ 事实依据 ★）：★ 降级失效（★ 凭据被摘掉 ★）与还原失效
+// ★ （★ 凭据刚被恢复 ★）**走同一条失效路径** ★ ⇒ ★ 若保留区**不区分**二者，
+// ★ 则末次兜底会 serve 一条「**含刚被降级凭据**」的旧计划 ★ ⇒ ★ 该请求会在那个
+// ★ 凭据上吃一次失败 ★（★ 随后按计划里的下一个候选继续 failover ★）。
+//
+// ★ 口径（★ 刻意只挡「**假包含**」★）：★ 排除集**只在降级失效时**增长 ★；
+// ★ 而「凭据变得可用」的失效**不列** ★ ⇒ ★ 不会因为一次密钥轮换就让兜底
+// ★ 少一个可用候选 ★（★ 那会把「兜底」变成「没有兜底」★）。
+type candidateReserveEntry struct {
+	entry    cacheEntry[*resolveResponse]
+	excluded map[int]struct{}
+}
+
 // decryptFailureCacheTTL bounds how long we remember a decryption failure
 // for a (credential_id) so repeated upstream requests don't keep re-trying
 // the same broken secret. Short enough that an operator fixing the secret
@@ -558,7 +576,13 @@ type Client struct {
 	// ★ ② **遵守 staleCandidateCacheUsable** —— ★ 保留区条目同样受
 	// ★    TTL + candidateCacheStaleGrace 窗口约束 ★ ⇒ ★ 过期即不可 serve ★。
 	// ★ ③ **有界** —— ★ 失效时顺带清掉已过窗口的保留条目 ★。
-	candReserve    map[string]cacheEntry[*resolveResponse]
+	//
+	// ★ 2026-12-06（L385 轮 · 保留区降级边界轮）：★ 每条保留条目**多带一个排除集**
+	// ★ —— ★ 「**末次兜底不得 serve**」的凭据集合 ★。★ 降级失效（★ 凭据被摘掉 ★）
+	// ★ 会把该凭据列进去 ⇒ ★ 兜底**不会**serve 一条「含刚被降级凭据」的旧计划 ★；
+	// ★ 而**还原/轮换/探针恢复**这类「凭据变得可用」的失效**不列** ★ ⇒ ★ 兜底
+	// ★ 照常能用它 ★（★ 刻意只挡「假包含」、★ 不制造「假排除」★）。
+	candReserve    map[string]candidateReserveEntry
 	candGeneration uint64
 	polCache       cacheEntry[*Policy]
 	keyCache       map[int]cacheEntry[string]
@@ -610,7 +634,7 @@ func (c *Client) fallbackSnapshot() CandidateFallbackSource {
 func NewClient() *Client {
 	c := &Client{
 		candCache:     make(map[string]cacheEntry[*resolveResponse]),
-		candReserve:   make(map[string]cacheEntry[*resolveResponse]),
+		candReserve:   make(map[string]candidateReserveEntry),
 		keyCache:      make(map[int]cacheEntry[string]),
 		keyGeneration: make(map[int]uint64),
 	}
@@ -660,7 +684,7 @@ func (c *Client) invalidateAllCandidateCacheLocal() {
 	c.candCache = make(map[string]cacheEntry[*resolveResponse])
 	// ★ 整库失效时保留区**一起清空** ★ —— 保留区的存在理由只是「让末次兜底
 	// ★ 有一条可 serve 的条目」★，★ 而整库失效意味着**全部**条目都不可信 ★。
-	c.candReserve = make(map[string]cacheEntry[*resolveResponse])
+	c.candReserve = make(map[string]candidateReserveEntry)
 	c.mu.Unlock()
 }
 
@@ -713,9 +737,67 @@ func (c *Client) InvalidateCandidateCacheForCredential(credentialID int) {
 	publishCandidateCacheInvalidation(credentialID)
 }
 
+// InvalidateCandidateCacheForCredentialDemoting (2026-12-06 · L385 轮 · 保留区降级边界轮)
+// 标记「这次失效是因为**凭据被降级**」⇒ 兜底保留区条目**排除**该凭据。
+//
+// ★ 为什么需要它（★ 与普通失效的差别 ★）：★ 降级失效与还原失效**走同一条**
+// ★ 失效路径 ★ ⇒ ★ 若兜底保留区**不区分**二者 ★ ⇒ ★ 末次兜底会 serve 一条
+// ★ 「**含刚被降级凭据**」的旧计划 ★ ⇒ ★ 该请求会在那个凭据上吃一次失败 ★
+// ★ （★ 随后按计划里的下一个候选继续 failover ★）。
+//
+// ★ 口径（★ 刻意只挡「**假包含**」★）：★ 降级 ⇒ **列入排除集** ★；
+// ★ 还原/轮换/探针恢复 ⇒ **不列** ★ ⇒ ★ 不会因为一次密钥轮换就让兜底
+// ★ 少一个可用候选 ★（★ 那会把「兜底」变成「没有兜底」★）。
+func (c *Client) InvalidateCandidateCacheForCredentialDemoting(credentialID int) {
+	if c == nil || credentialID == 0 {
+		return
+	}
+	c.invalidateCandidateCacheLocalMode(credentialID, true)
+	// ★ 跨实例：降级**意图**必须随载荷一起走 ★ ⇒ ★ 否则别的实例的保留区
+	// ★ 仍会 serve 一条含刚被降级凭据的旧计划 ★（★ 跨实例才是裸奔的那一侧 ★）。
+	publishCandidateCacheInvalidationMode(credentialID, true)
+}
+
+// InvalidateCandidateCacheForCredentialDemoting 包级入口（降级语义）：
+// 凭据被摘掉 ⇒ 兜底保留区条目**排除**该凭据。
+func InvalidateCandidateCacheForCredentialDemoting(credentialID int) {
+	if defaultClient == nil {
+		return
+	}
+	defaultClient.InvalidateCandidateCacheForCredentialDemoting(credentialID)
+}
+
 // invalidateCandidateCacheLocal 只清本实例里 PlanOrder 含该凭据的缓存条目，
 // 返回被删的条目数。**不广播**（跨实例失效桥的订阅端调用它 ⇒ 无回环）。
+//
+// ★ 语义＝「该凭据的判定变了」（**可能是变得可用**）★ ⇒ ★ 兜底保留区
+// ★ **不排除**该凭据 ★（★ 见 invalidateCandidateCacheLocalMode 的 demoting 分支 ★）。
 func (c *Client) invalidateCandidateCacheLocal(credentialID int) int {
+	return c.invalidateCandidateCacheLocalMode(credentialID, false)
+}
+
+// invalidateCandidateCacheLocalMode 是本地失效的**唯一**实现，
+// demoting 决定「兜底保留区要不要排除该凭据」。
+//
+// ★ demoting == true（**凭据被降级**）★：★ 条目移进保留区**并**把该凭据
+// ★ **列入排除集** ★ ⇒ ★ 末次兜底**不会** serve 一条含刚被降级凭据的旧计划 ★。
+// ★ demoting == false（**中性**事件：★ 轮换、路由参数变更、探针恢复、
+// ★ 凭据级判定变化但方向未知 ★）★：★ **不动**排除集 ★。
+//
+// ★ 为什么「变得可用」**不**去摘排除集（★ 本轮坐实的取舍 ★）：
+// ★ 方向未知的中性失效**大量存在**（★ 探针的混合方向回调、密钥轮换、
+// ★ 路由参数变更、凭据恢复扫描 ★）⇒ ★ 若让它们顺手摘排除集 ★ ⇒ ★
+// ★ 「假包含」立刻回来（★ 一次中性失效就把刚降级的凭据放回兜底 ★）★；
+// ★ 而「让降级摘排除」也**不行**（★ 中性事件与恢复事件形状相同 ★）。
+// ★ ⇒ ★ 排除集在保留条目的生命周期内**只增不减** ★。
+//
+// ★ 那它会不会**永久**卡住一个凭据？★ 不会 ★ —— ★ 排除集长在**保留条目**
+// ★ 上 ★ ⇒ ★ 条目被替换（★ 新鲜条目落库 ⇒ delete(c.candReserve, key) ★）
+// ★ 或过期（★ staleCandidateCacheUsable ★）⇒ ★ 排除集随之消失 ★
+// ★ ⇒ ★ 它的寿命 ≤ 候选缓存 TTL + grace ★ ⇒ ★ **有界** ★。
+// ★ 且实战里更短：★ 降级后**下一次**该模型的候选查询就会取到新鲜计划 ★
+// ★ ⇒ ★ 新鲜条目落库 ⇒ 那条保留条目（连同排除集）当场被删 ★。
+func (c *Client) invalidateCandidateCacheLocalMode(credentialID int, demoting bool) int {
 	if c == nil || credentialID == 0 {
 		return 0
 	}
@@ -740,6 +822,11 @@ func (c *Client) invalidateCandidateCacheLocal(credentialID int) int {
 			}
 		}
 	}
+	// ★ 降级 ⇒ 该凭据进入**所有**用到它的保留条目的排除集 ★
+	// ★（★ 含本次刚移进去的那条 ★）★ ⇒ ★ 排除集**累积** ★。
+	if demoting {
+		c.excludeCredentialInReserveLocked(credentialID)
+	}
 	if deleted > 0 {
 		c.candGeneration++
 	}
@@ -748,9 +835,42 @@ func (c *Client) invalidateCandidateCacheLocal(credentialID int) int {
 		slog.Debug("candidate cache invalidated for credential",
 			"credential_id", credentialID,
 			"entries_deleted", deleted,
+			"demoting", demoting,
 		)
 	}
 	return deleted
+}
+
+// reserveEntryUsesCredential 断言保留区条目**用到**该凭据。
+//
+// ★ 判据＝PlanOrder ★（★ 与失效扫描同一判据 ★）★ ⇒ ★ 与
+// ★ enrichWithAPIKeys 的候选过滤（★ 候选集 ⊆ PlanOrder 的凭据集 ★）一致
+// ★ ⇒ ★ 排除集**不会**漏掉任何会被 serve 的候选 ★。
+func reserveEntryUsesCredential(entry candidateReserveEntry, credentialID int) bool {
+	if entry.entry.value == nil {
+		return false
+	}
+	for _, p := range entry.entry.value.PlanOrder {
+		if p.CredentialID == credentialID {
+			return true
+		}
+	}
+	return false
+}
+
+// excludeCredentialInReserveLocked 把凭据**列入**保留区条目的排除集（降级语义）。
+// 调用方必须持有 c.mu。
+func (c *Client) excludeCredentialInReserveLocked(credentialID int) {
+	for key, entry := range c.candReserve {
+		if !reserveEntryUsesCredential(entry, credentialID) {
+			continue
+		}
+		if entry.excluded == nil {
+			entry.excluded = make(map[int]struct{})
+		}
+		entry.excluded[credentialID] = struct{}{}
+		c.candReserve[key] = entry
+	}
 }
 
 // reserveCandidateEntryLocked 把一条被失效的缓存条目**移进**兜底保留区。
@@ -759,17 +879,22 @@ func (c *Client) invalidateCandidateCacheLocal(credentialID int) int {
 // ★ 口径（★ 与 client.go 里 candReserve 字段的注释同源 ★）：
 // ★ ① 保留区**只**被末次兜底读 ⇒ **不进命中路径** ★；
 // ★ ② 保留区条目**同样受** staleCandidateCacheUsable 的 TTL+grace 窗口约束 ★；
-// ★ ③ 保留区**有界** ⇒ 每次写入时顺带清掉已过窗口的条目 ★。
+// ★ ③ 保留区**有界** ⇒ 每次写入时顺带清掉已过窗口的条目 ★；
+// ★ ④（★ L385 轮 ★）每条条目**带一个排除集** ★ —— ★ 「末次兜底**不得
+// ★   serve**」的凭据 ID 集合 ★ ⇒ ★ 降级失效会把该凭据列进去 ★。
 func (c *Client) reserveCandidateEntryLocked(key string, entry cacheEntry[*resolveResponse]) {
 	if c.candReserve == nil {
-		c.candReserve = make(map[string]cacheEntry[*resolveResponse])
+		c.candReserve = make(map[string]candidateReserveEntry)
 	}
 	if _, exists := c.candReserve[key]; !exists {
-		c.candReserve[key] = entry
+		c.candReserve[key] = candidateReserveEntry{
+			entry:    entry,
+			excluded: make(map[int]struct{}),
+		}
 	}
 	now := time.Now()
 	for k, e := range c.candReserve {
-		if !staleCandidateCacheUsable(e, now) {
+		if !staleCandidateCacheUsable(e.entry, now) {
 			delete(c.candReserve, k)
 		}
 	}
@@ -1135,19 +1260,27 @@ func (c *Client) getCandidates(ctx context.Context, model, profile, tenantID, mo
 // getCandidates after candidateGenerationTries consecutive invalidations:
 // serve a stale-but-usable cached entry instead of a hard 500. Reports
 // whether it served.
+//
+// ★ 2026-12-06（L385 轮 · 保留区降级边界轮）：★ 兜底**不得** serve 一条
+// ★ 「含刚被降级凭据」的旧计划 ★ ⇒ ★ serve 前按**排除集**过滤候选 ★
+// ★（★ 过滤后为空 ⇒ ★ 整条计划不可用 ⇒ ★ **不 serve** ★）。
 func (c *Client) serveStaleOnGenerationExhausted(ctx context.Context, key string, invalidatedErr error) ([]Candidate, *Policy, bool) {
 	if invalidatedErr == nil || ctx.Err() != nil {
 		return nil, nil, false
 	}
 	c.mu.RLock()
 	staleEntry, ok := c.candCache[key]
+	// ★ 2026-12-06（L385 轮 · 保留区降级边界轮）：★ 保留区条目多带一个
+	// ★ **排除集** ★ ⇒ ★ 降级的凭据**不得**被兜底 serve ★。
+	// ★ 排除集在锁内**拷贝**出来 ★（★ 锁外读会与排除集写入竞态 ★）。
+	var excluded []int
 	if !ok {
-		// ★ 2026-12-06（L381 轮 · S12 修法③ · 顺带②）：★ 兜底保留区 ★
-		// ★ —— 失效动作把条目从 candCache 移走时、★ 它**没有**消失、★ 而是
-		// ★ 躺在保留区里 ★ ⇒ ★ 末次兜底**仍能 serve** ★。
-		// ★ ★ 保留区**只**在这里被读 ⇒ ★ **不进命中路径** ★；
-		// ★ ★ 下面同样过 staleCandidateCacheUsable ⇒ ★ **遵守 TTL+grace** ★。
-		staleEntry, ok = c.candReserve[key]
+		reserve, inReserve := c.candReserve[key]
+		staleEntry = reserve.entry
+		ok = inReserve
+		for id := range reserve.excluded {
+			excluded = append(excluded, id)
+		}
 	}
 	c.mu.RUnlock()
 	if !ok || !staleCandidateCacheUsable(staleEntry, time.Now()) {
@@ -1156,6 +1289,30 @@ func (c *Client) serveStaleOnGenerationExhausted(ctx context.Context, key string
 	cands := c.enrichWithAPIKeys(ctx, staleEntry.value)
 	if len(cands) == 0 {
 		return nil, nil, false
+	}
+	if len(excluded) > 0 {
+		drop := make(map[int]struct{}, len(excluded))
+		for _, id := range excluded {
+			drop[id] = struct{}{}
+		}
+		kept := make([]Candidate, 0, len(cands))
+		for _, cand := range cands {
+			if _, isDropped := drop[cand.CredentialID]; isDropped {
+				continue
+			}
+			kept = append(kept, cand)
+		}
+		if len(kept) == 0 {
+			// ★ 计划里的候选**全部**是刚被降级的凭据 ⇒ ★ 兜底**不 serve** ★
+			// ★ ⇒ ★ 调用方走正常的失败路径 ★（★ 宁可明确失败 ★ 也不把
+			// ★ 请求路由到已判死的桶上 ★）。
+			slog.Warn("[candidate_diag] stale fallback skipped: every candidate was demoted",
+				"cache_key", key,
+				"demoted_credentials", len(drop),
+			)
+			return nil, nil, false
+		}
+		cands = kept
 	}
 	recordCandidateDiagnostic("generation_exhausted_stale")
 	slog.Warn("[candidate_diag] candidate lookup repeatedly invalidated, serving stale cache",

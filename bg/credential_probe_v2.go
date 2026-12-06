@@ -2766,7 +2766,10 @@ func (c *CredentialProbeV2) writeBindingUnavailable(ctx context.Context, credID 
 			"error", err)
 		return
 	}
-	provider.InvalidateCandidateCacheForCredential(credID)
+	// ★ 2026-12-06（L385 轮 · 保留区降级边界轮）：★ 绑定被判死 ⇒ ★ 这是
+	// ★ **降级**语义 ★ ⇒ ★ 兜底保留区把该凭据**列入排除集** ★ ⇒ ★
+	// ★ 末次兜底**不会** serve 含刚被降级凭据的旧计划 ★。
+	provider.InvalidateCandidateCacheForCredentialDemoting(credID)
 }
 
 // restoreBindingOnProbeSuccess closes the binding-only self-check loop. It
