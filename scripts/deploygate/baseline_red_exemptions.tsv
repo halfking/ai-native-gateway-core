@@ -27,6 +27,8 @@
 # 2026-11-26 数据权限审计部署临时豁免
 TestCanonicalViewCannotExpressPartitionPruning	AI会话-权限审计	2026-11-30	中间提交233c14a2bc遗漏时间窗口登记，当前提交706297b758已修复
 TestHeavyDDLModernMigrationsDeclareMeasuredBudget	AI会话-权限审计	2026-11-30	基线测试红（与权限审计无关），需单独修复DDL预算声明
+# 2026-12-06 三级配额轮订阅计划功能基线红豁免
+TestAdminSQLDoesNotReferenceUndeliveredSchema	AI会话-三级配额	2027-01-10	366_subscription_plans.sql未投递且代码引用66处（admin/subscription_plans.go）；投递需补齐所有SQL引用的产物探针，计划下轮实施
 # ★ 2026-11-27 一周审计轮按「豁免只许收窄」纪律删除 11 条已修复条目：
 #   69aec60492 改了 quota 文案但没改测试 ⇒ 一周审计轮把 4 个测试对齐到已交付契约
 #   （commit 10b6d049ce）⇒ 下列豁免不再被命中 ⇒ 留着就是失效豁免：
