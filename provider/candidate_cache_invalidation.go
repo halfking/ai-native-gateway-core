@@ -339,7 +339,7 @@ func (b *candidateInvalidationBridge) runSubscriber(ctx context.Context) {
 				continue
 			}
 			// ★ 只做本地失效，**不再广播** ⇒ 不会回环。
-			// ★ 模式随载荷一起到（★ 降级 ⇒ ★ 列入兜底保留区排除集 ★）。
+			// ★ 模式随载荷一起到（★ 降级 ⇒ ★ 记进**客户端级降级台账** ★）。
 			b.client.invalidateCandidateCacheLocalMode(credentialID, demoting)
 		}
 
