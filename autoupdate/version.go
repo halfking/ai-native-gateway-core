@@ -198,3 +198,100 @@ func validatePreRelease(pre string) error {
 func FormatVersion(v string) string {
 	return strings.TrimPrefix(v, "v")
 }
+
+// ── 构建元数据版本（2026-12-06 自更新审计轮）────────────────────────────
+//
+// 部署产物的版本串形态是 "<semver>-<git>-<YYYYMMDD>-<seq>"
+// （cmd/gateway/version.go#FullVersion），例如 "2.6.20-3d8fcb9f-20261205-3244"。
+//
+// ★ 这类后缀是**构建元数据**、不是 semver 的预发布标签：
+//
+//	把它当预发布标签 ⇒ "2.6.20"（正式版，pre 为空 ⇒ priority 100）
+//	会被判成比 "2.6.20-3d8fcb9f-20261205-3244"（pre 非空且名字未知 ⇒ priority 0）**更新**
+//	⇒ 升级面把「同一条版本线的更早构建」当成新版 ⇒ 点安装就是**降级**。
+//	★ 真机读数（2026-12-06）：154 跑 build_seq 3244，
+//	  maintain 发布源最新只有 2.6.20/3220 ⇒ 检索面每小时报一次「有新版」⇒ 装下去即降级。
+//
+// 判别形态（不靠猜）：**末段是纯数字** ⇒ 该后缀是构建序号 ⇒ 剥掉即得版本线核心。
+//	"2.6.20-rc.1"     ⇒ 末段 "rc.1" 非纯数字 ⇒ 保留预发布语义（core = 原串）
+//	"2.6.20"          ⇒ 无后缀 ⇒ core = 原串
+//	"1.13.0-770"      ⇒ 末段纯数字 ⇒ core = "1.13.0"、seq = 770
+//	"247-gaa92c0a0"   ⇒ 末段非纯数字 ⇒ core = 原串（git-describe 兜底形态）
+func splitBuildTag(v string) (core string, seq int) {
+	core = strings.TrimSpace(strings.TrimPrefix(v, "v"))
+	if core == "" {
+		return "", 0
+	}
+	parts := strings.Split(core, "-")
+	if len(parts) < 2 {
+		return core, 0
+	}
+	last := parts[len(parts)-1]
+	if last == "" {
+		return core, 0
+	}
+	for _, r := range last {
+		if r < '0' || r > '9' {
+			return core, 0
+		}
+	}
+	n, err := strconv.Atoi(last)
+	if err != nil {
+		return core, 0
+	}
+	return parts[0], n
+}
+
+// VersionCore 返回版本串的**版本线核心**（剥掉构建元数据后缀）。
+//
+//	"2.6.20-3d8fcb9f-20261205-3244" ⇒ "2.6.20"
+//	"2.6.20-rc.1"                   ⇒ "2.6.20-rc.1"（预发布语义保留）
+func VersionCore(v string) string {
+	core, _ := splitBuildTag(v)
+	return core
+}
+
+// ExtractBuildSeq 从版本串的构建元数据里取发布序号（取不到 ⇒ 0）。
+//
+//	"2.6.20-3d8fcb9f-20261205-3244" ⇒ 3244
+//	"2.6.20"                        ⇒ 0
+func ExtractBuildSeq(v string) int {
+	_, seq := splitBuildTag(v)
+	return seq
+}
+
+// CompareRelease 比较「本机」与「远端候选发布」的新旧关系。
+//
+// 返回: -1（本机更旧 ⇒ 候选是更新）、0（无法区分/同一条）、1（本机更新 ⇒ 候选是降级）。
+//
+// ★ 判定尺子（两段，顺序不可换）：
+//
+//	① **版本线优先**：版本线核心（semver）不同 ⇒ 由 semver 决定。
+//	   ⇒ 候选的版本线比本机旧 ⇒ 永远是「降级」，无论 build_seq 多大。
+//	② **同一条版本线 ⇒ 比 build_seq**：发布序号在同一条版本线内单调 ⇒ 大的更新。
+//	   两侧 seq 缺失（0）⇒ 判 0（无法区分），不猜。
+//
+// ★ 为什么不用纯 semver：见本文件上方「构建元数据版本」的真机读数。
+// ★ 为什么**不**直接用 build_seq 单独比较：build_seq 是**机器级**计数器
+//   （scripts/bump-version.sh 头注：211 的 docker 蓝绿路径在目标机上自增、
+//   245/154 在部署机上自增 ⇒ 两套计数器互不可见、跨环境序号不可比）
+//   ⇒ 只在**同一条版本线内**用它做 tie-break，跨版本线一律以 semver 为准。
+func CompareRelease(currentVersion string, currentSeq int, relVersion string, relSeq int) int {
+	if c := CompareVersions(VersionCore(currentVersion), VersionCore(relVersion)); c != 0 {
+		return c
+	}
+	if currentSeq > 0 && relSeq > 0 {
+		switch {
+		case currentSeq < relSeq:
+			return -1
+		case currentSeq > relSeq:
+			return 1
+		}
+	}
+	return 0
+}
+
+// IsReleaseNewer 判断远端候选 rel 是否真的比本机新（= 可以作为升级目标）。
+func IsReleaseNewer(currentVersion string, currentSeq int, relVersion string, relSeq int) bool {
+	return CompareRelease(currentVersion, currentSeq, relVersion, relSeq) < 0
+}

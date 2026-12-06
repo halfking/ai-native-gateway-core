@@ -569,6 +569,64 @@ _env_file_for_target() {
   esac
 }
 
+# ── 自更新接线（2026-12-06 自更新审计轮）──────────────────────────────────
+# 把「发布源 + 检查间隔 + 主机配置文件」写进 **SSOT**（/etc/llm-gateway-go/env）。
+#
+# ★ 为什么写 SSOT 而不是运行时副本（245 的 /opt/llm-gateway-go/.env）：
+#   245 的运行时副本每次部署都被 SSOT **整文件覆盖**（[0/9] 段同步块）
+#   ⇒ 写运行时副本等于白写 ⇒ 唯一持久位置是 SSOT。
+#
+# ★ 为什么 SOURCE_URL 默认指向 211 的 maintain（发版中心）：
+#   真机实测（2026-12-06）：154/245 **本机**的 maintain 里**没有任何已发布版本**
+#   （/api/v1/updates/latest?current_version=0.0.1 ⇒ 200 且**无 version 字段**）
+#   ⇒ 只有 211 的 maintain 载有发版真源（2.6.20 / build_seq 3220）
+#   ⇒ 三端统一指向它（154 已经是这个值 ⇒ 本段对 154 是幂等确认）。
+#
+# ★ 已声明的值不覆盖（运维声明优先），只补缺失项；唯一例外是
+#   LLM_GATEWAY_UPDATE_ENV_FILE：它必须指向 SSOT，否则升级配置合同写进去的
+#   「主机配置变更」会被下次部署的 SSOT 整文件覆盖抹掉（⇒ 订正并打印日志）。
+#
+# ★ 不注入 BIN_PATH/SERVICE_NAME：那两个键是**安装面**的落点，而安装面必须
+#   跟随**蓝绿槽位**（%i）⇒ 它们落在 unit 模板的 ExecStart 里（见 deploy/*.service）。
+_ensure_autoupdate_env() {
+  local target="${1:-$TARGET}"
+  local ssot="/etc/llm-gateway-go/env"
+  local default_source="${LLM_GATEWAY_UPDATE_SOURCE_URL:-http://192.168.31.211:8082}"
+  local default_interval="${LLM_GATEWAY_UPDATE_CHECK_INTERVAL:-1h}"
+  local cur_source cur_interval cur_envfile
+
+  if ! $SSH_CMD "test -f '$ssot'" 2>/dev/null; then
+    warn "SSOT $ssot 不存在（$target 无 SSOT）⇒ 跳过自更新接线（不凭空造一份 env）"
+    return 0
+  fi
+
+  cur_source="$($SSH_CMD "sed -nE 's/^(export )?LLM_GATEWAY_UPDATE_SOURCE_URL=(.*)$/\2/p' '$ssot' | tail -1" 2>/dev/null | tr -d '\r' || true)"
+  cur_interval="$($SSH_CMD "sed -nE 's/^(export )?LLM_GATEWAY_UPDATE_CHECK_INTERVAL=(.*)$/\2/p' '$ssot' | tail -1" 2>/dev/null | tr -d '\r' || true)"
+  cur_envfile="$($SSH_CMD "sed -nE 's/^(export )?LLM_GATEWAY_UPDATE_ENV_FILE=(.*)$/\2/p' '$ssot' | tail -1" 2>/dev/null | tr -d '\r' || true)"
+
+  if [[ -z "$cur_source" ]]; then
+    $SSH_CMD "printf '%s\n' 'LLM_GATEWAY_UPDATE_SOURCE_URL=$default_source' >> '$ssot'" \
+      && ok "自更新发布源已注入 SSOT（$target）：LLM_GATEWAY_UPDATE_SOURCE_URL=$default_source" \
+      || warn "自更新发布源注入失败（$target）"
+  else
+    ok "自更新发布源已声明（$target）：LLM_GATEWAY_UPDATE_SOURCE_URL=$cur_source（保留运维声明）"
+  fi
+
+  if [[ -z "$cur_interval" ]]; then
+    $SSH_CMD "printf '%s\n' 'LLM_GATEWAY_UPDATE_CHECK_INTERVAL=$default_interval' >> '$ssot'" \
+      && ok "自更新检查间隔已注入 SSOT（$target）：$default_interval" \
+      || warn "自更新检查间隔注入失败（$target）"
+  else
+    ok "自更新检查间隔已声明（$target）：$cur_interval（保留运维声明）"
+  fi
+
+  if [[ "$cur_envfile" != "$ssot" ]]; then
+    $SSH_CMD "sed -i -e '/^LLM_GATEWAY_UPDATE_ENV_FILE=/d' -e '/^export LLM_GATEWAY_UPDATE_ENV_FILE=/d' '$ssot' && printf '%s\n' 'LLM_GATEWAY_UPDATE_ENV_FILE=$ssot' >> '$ssot'" \
+      && ok "自更新主机配置文件已订正为 SSOT（$target）：${cur_envfile:-（缺失）} → $ssot" \
+      || warn "自更新主机配置文件订正失败（$target）"
+  fi
+}
+
 # 确认 current、systemd MainPID 和运行二进制都属于目标 release。
 _verify_running_release() {
   local expected_version=$1 service_name=${2:-$SERVICE_NAME}
@@ -954,6 +1012,12 @@ do_deploy() {
 
   log "[0/9] 目标机身份校验"
   deploy_preflight_target_identity || exit 2
+
+  # 2026-12-06（自更新审计轮）：自更新接线**先于** SSOT 同步落进 SSOT ⇒
+  # ① 245 的运行时副本（/opt/llm-gateway-go/.env）在本次部署的同步块里就带上它；
+  # ② 154 的运行时文件就是 SSOT 本身 ⇒ 直接生效。
+  log "[0/9] 自更新接线（SSOT）"
+  _ensure_autoupdate_env "$TARGET"
 
   # 2026-11-29 handoff P1 配置 SSOT：245/154 都有 /etc/llm-gateway-go/env（SSOT）
   # 与运行时 env（systemd EnvironmentFile 读的那份）两个文件；运维改 /etc、

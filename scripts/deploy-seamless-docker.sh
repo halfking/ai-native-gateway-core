@@ -3547,6 +3547,29 @@ _dd_http_get() {
 
 dd_maintain_env "$ENV_FILE"
 
+# ── AUTOUPDATE-ENV-BLOCK:BEGIN ──
+# 2026-12-06（自更新审计轮）：211 的**自更新接线**进仓内构建/部署链路。
+#
+# ★ 为什么必须落在脚本里（而不是「登录 211 手改 env 文件」）：
+#   · 本段 env 文件是**整文件重写**的（GATEWAY-ENV-WRITE 块）⇒ 手改的下次部署即丢；
+#   · 用户口径：编译与配置随环境走（本机按环境构建/部署）⇒ 配置必须是**仓内产物**，
+#     否则「在 211 上手工配置」这一步既不属于构建流程、也留不下痕迹。
+#
+# ★ 211 的形态边界（真机实测 2026-12-06）：
+#   · **检索面可用**：容器内可达宿主机的 maintain
+#     （http://<docker 网络网关>:8082 ⇒ 实测 /api/v1/updates/latest 返回 200）；
+#   · **安装面不可用**：容器内没有 systemctl（which systemctl ⇒ NO_SYSTEMCTL）、
+#     二进制在镜像内 /app/llm-gateway、运行身份 uid=65532(llmgw) 非 root
+#     ⇒ 安装器「换二进制 + systemd 重启」这套动作在容器里不成立。
+#   ⇒ 因此这里**只注入检索面需要的两个键**；**不注入** BIN_PATH/SERVICE_NAME
+#     （那两个键一旦被注入，界面就会给出「点安装即失败」的假承诺）。
+#
+# ★ 取值优先级：显式 LLM_GATEWAY_UPDATE_SOURCE_URL > MAINTAIN_SERVICE_URL
+#   （同一个 maintain 服务 ⇒ 同一份发版真源；maintain 为空 = 不接线 = 旧行为）。
+DD_UPDATE_SOURCE_URL="${LLM_GATEWAY_UPDATE_SOURCE_URL:-${MAINTAIN_SERVICE_URL:-}}"
+DD_UPDATE_CHECK_INTERVAL="${LLM_GATEWAY_UPDATE_CHECK_INTERVAL:-1h}"
+# ── AUTOUPDATE-ENV-BLOCK:END ──
+
 
 # ── GATEWAY-ENV-WRITE:BEGIN ──
 {
@@ -3593,6 +3616,13 @@ dd_maintain_env "$ENV_FILE"
   # 保留**（运维手工指定的地址下次部署还在）；空 = 不接线。
   if [[ -n "${MAINTAIN_SERVICE_URL:-}" ]]; then
     printf 'export MAINTAIN_SERVICE_URL=%q\n' "$MAINTAIN_SERVICE_URL"
+  fi
+  # 自更新接线（2026-12-06 自更新审计轮）：只写检索面（SOURCE_URL + 检查间隔）。
+  # ★ 写进 env 文件是为了**跨部署保留**（与 MAINTAIN_SERVICE_URL 同一口径）；
+  #   ★ 不写 BIN_PATH/SERVICE_NAME：容器形态没有 systemd ⇒ 安装面不成立（见 AUTOUPDATE-ENV-BLOCK）。
+  if [[ -n "${DD_UPDATE_SOURCE_URL:-}" ]]; then
+    printf 'export LLM_GATEWAY_UPDATE_SOURCE_URL=%q\n' "$DD_UPDATE_SOURCE_URL"
+    printf 'export LLM_GATEWAY_UPDATE_CHECK_INTERVAL=%q\n' "$DD_UPDATE_CHECK_INTERVAL"
   fi
   if [[ -n "$ASM_INTERNAL_ENDPOINT" ]]; then
     printf 'export ASM_INTERNAL_ENDPOINT=%q\n' "$ASM_INTERNAL_ENDPOINT"
@@ -3823,6 +3853,20 @@ else
   log "maintain 未接线（未发现可用的 maintain 服务）—— /maintain-api/* 仍返回 503 maintain.not_configured（设计内降级）"
 fi
 # ── MAINTAIN-ENV-INJECT:END ──
+
+# ── AUTOUPDATE-ENV-INJECT:BEGIN ──
+# 2026-12-06（自更新审计轮）：211 的自更新**检索面**接线。
+# ★ 只注入两个键：发布源 + 检查间隔；不注入安装面（容器无 systemd，见 AUTOUPDATE-ENV-BLOCK）。
+if [[ -n "${DD_UPDATE_SOURCE_URL:-}" ]]; then
+  GW_ENV+=( -e "LLM_GATEWAY_UPDATE_SOURCE_URL=${DD_UPDATE_SOURCE_URL}" )
+  GW_ENV+=( -e "LLM_GATEWAY_UPDATE_CHECK_INTERVAL=${DD_UPDATE_CHECK_INTERVAL}" )
+  log "自更新检索面已接线：LLM_GATEWAY_UPDATE_SOURCE_URL=${DD_UPDATE_SOURCE_URL}（间隔 ${DD_UPDATE_CHECK_INTERVAL}）"
+  log "  ★ 安装面**有意不接线**：211 是容器形态（容器内无 systemctl、二进制在镜像内、运行身份非 root）"
+  log "    ⇒ 升级动作走标准部署脚本（deploy-211.sh），不由网关自更新安装器执行。"
+else
+  log "自更新检索面未接线（发布源为空）—— 自动版本检查与提醒保持关闭（设计内降级）"
+fi
+# ── AUTOUPDATE-ENV-INJECT:END ──
 
 if [[ -n "${LLM_GW_TEST_MODE_TOKEN:-}" ]]; then
   GW_ENV+=( -e "LLM_GW_TEST_MODE_TOKEN=${LLM_GW_TEST_MODE_TOKEN}" )

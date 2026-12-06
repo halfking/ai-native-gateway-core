@@ -190,6 +190,27 @@ func (c *Checker) CheckOnce(ctx context.Context) *CheckResult {
 		return result
 	}
 
+	// ★ 远端候选的**本地复核**（2026-12-06 自更新审计轮）：
+	//
+	//	远端源（maintain /license-authority）按「semver 前缀」判定有没有新版，
+	//	而本机版本串是 "<semver>-<git>-<date>-<seq>" ⇒ 同一个版本线的**更早构建**
+	//	会被判成「更新」⇒ 点安装就是降级。
+	//	真机读数：154 跑 3244，发布源最新只有 2.6.20/3220 ⇒ 检索面每小时报一次
+	//	「有新版」⇒ 装下去即降级（且该发布还带测试用 config_updates）。
+	//
+	//	⇒ 这里用**同一把尺子**（版本线优先、同线比 build_seq）复核一次：
+	//	  不是真的更新 ⇒ 判为「已是最新」，**不落库、不提醒、不告警、不作为安装目标**。
+	//	  （不落库是刻意的：本地 releases 表是检索器的产物 ⇒ 不落它，
+	//	   客户面 /api/system/upgrade/status 也就不会把这行读成「有更新」。）
+	if cmp := CompareRelease(currentVersion, currentSeq, rel.Version, rel.BuildSeq); cmp >= 0 {
+		result.UpToDate = true
+		result.Warning = fmt.Sprintf(
+			"remote candidate %s (build_seq=%d) is not newer than current %s (build_seq=%d) — not offered as an upgrade target",
+			rel.Version, rel.BuildSeq, currentVersion, currentSeq)
+		c.record(result)
+		return result
+	}
+
 	result.Latest = rel
 	result.UpToDate = false
 
@@ -342,7 +363,14 @@ func (c *Checker) Run(ctx context.Context) {
 			case result.Error != "":
 				slog.Warn("autoupdate: version check failed", "error", result.Error)
 			case result.UpToDate:
-				slog.Info("autoupdate: up to date", "version", result.CurrentVersion)
+				if result.Warning != "" {
+					// ★ 把「远端候选被本地复核否掉」的原因也写进日志：
+					//   否则运维只看到一句「已是最新」，看不出发布源其实给了一个候选、
+					//   以及它为什么没被采纳（这正是 2026-12-06 审计轮的排查盲区）。
+					slog.Info("autoupdate: up to date", "version", result.CurrentVersion, "note", result.Warning)
+				} else {
+					slog.Info("autoupdate: up to date", "version", result.CurrentVersion)
+				}
 			default:
 				slog.Info("autoupdate: update available",
 					"current", result.CurrentVersion,

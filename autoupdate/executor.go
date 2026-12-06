@@ -208,6 +208,27 @@ func (e *Executor) run(ctx context.Context, req InstallRequest, job *InstallJob)
 		return
 	}
 
+	// ★ 降级安装守卫（2026-12-06 自更新审计轮）：
+	//
+	//	检索面（Checker）已经复核过「远端候选是不是真的更新」，但**安装入口是独立的
+	//	HTTP 面**（POST /api/admin/releases/:version/install）⇒ 不经过检索面 ⇒
+	//	⇒ 这里用**同一把尺子**再挡一次：目标不比本机新 ⇒ 拒绝安装。
+	//
+	//	★ 为什么必须挡：真机读数（2026-12-06）——154 跑 build_seq 3244，
+	//	  发布源最新只有 2.6.20/3220 ⇒ 那是一次**降级**，且该发布还带测试用
+	//	  config_updates（会往主机 env 写探针键）⇒ 装下去既降级又污染配置。
+	//
+	//	★ 判据只挡「严格更旧」：同一条版本线、同一个 build_seq 的重装（修复用途）仍然允许。
+	if e.version != nil {
+		curVer, curSeq := e.version()
+		if cmp := CompareRelease(curVer, curSeq, release.Version, release.BuildSeq); cmp > 0 {
+			e.finish(ctx, job, logID, StatusFailed, fmt.Sprintf(
+				"拒绝安装：目标版本 %s（build_seq=%d）不比本机 %s（build_seq=%d）新 ⇒ 这是降级安装",
+				release.Version, release.BuildSeq, curVer, curSeq))
+			return
+		}
+	}
+
 	if e.installer == nil {
 		e.finish(ctx, job, logID, StatusFailed, "installer is not configured")
 		return
