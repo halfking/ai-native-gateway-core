@@ -42,6 +42,7 @@ func setupAuthAndMediaHandlers(dbConn *db.DB, cfg *config.Config, providerClient
 	upClient *upstream.Client, supplierAttemptRecorder reconciliation.AttemptStore,
 	modelPolicy *modelpolicy.Checker, resolver *resolve.Resolver, redisClientForCache *session.RedisClient,
 	storageRt *storageRuntime, chatHandler *streaming.ChatHandler, modelsHandler *streaming.ModelsHandler,
+	accountHandler *streaming.AccountHandler, usersMeHandler *streaming.UsersMeHandler,
 ) (*authentication.KeyVerifier, func(),
 	*streaming.EmbeddingsHandler, *streaming.AudioService,
 	*streaming.AudioTranscriptionsHandler, *streaming.AudioSpeechHandler, *streaming.AudioMCPHandler,
@@ -116,6 +117,11 @@ func setupAuthAndMediaHandlers(dbConn *db.DB, cfg *config.Config, providerClient
 		// sk-* 故意放行（Rule 20 §2），于是任意 sk- 开头的字符串都能拉到全量
 		// 模型清单。补上这一节委托链，详见 streaming/models.go 的 SetAuth。
 		modelsHandler.SetAuth(keyVerifier)
+		// 2026-12-07: /v1/account 与 /v1/users/me（Claude Code CLI 启动期探活）
+		// 同样落在「中间件对 sk-* 放行 ⇒ handler 自验」这条委托链上，漏接就是
+		// 无鉴权端点。详见 streaming/account.go 头注。
+		accountHandler.SetAuth(keyVerifier)
+		usersMeHandler.SetAuth(keyVerifier)
 		// /v1/embeddings handler (22 章 §22.2). providerClient + upClient
 		// are both ready by this point.
 		embeddingsHandler = streaming.NewEmbeddingsHandler(providerClient, upClient)
