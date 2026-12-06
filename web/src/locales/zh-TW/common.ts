@@ -317,7 +317,7 @@ export default {
    title: 'PI錯誤分析',
    triggering: '分析中…',
    triggerManual: '手動觸發分析',
-   refresh: '重新整理',   statAnalyzed: '已完成分析',tabQueue: '錯誤佇列',
+   refresh: '重新整理',   statPending: '待分析',   statAnalyzed: '已完成分析',tabQueue: '錯誤佇列',
    tabResults: '分析結果',
    filterAllStatus: '全部狀態',
    colErrorType: '錯誤類型',

@@ -79,12 +79,18 @@ export default {
   error: {
     notTokenPlanMode: "El inquilino actual no ha activado el modo de facturación token_plan y no puede usar las funciones de cuota de ventana",
     saveFailed: 'Error al guardar',
-    invalidLimit: "El límite de cuota debe ser mayor o iguala 0",
-    invalidPolicy: "Por favor seleccione una política de exceso válida",
+    invalidLimit: 'El límite de cuota de {window} debe ser mayor o igual que 0',
+    invalidPolicy: 'La política de exceso de {window} no es válida, seleccione una política válida',
+    notTokenPlanModeWithMode: 'El inquilino actual está en el modo de facturación {mode} y no puede usar las funciones de cuota por ventana',
   },
   
   note: {
     configApplies: 'La configuración se aplica inmediatamente, afectando todas las solicitudes que usan las claves API de este inquilino',
     overagePolicies: 'Descripción de política de exceso:facturar=facturar y continuar servicio, advertir=permitir exceso y registrar, bloquear=rechazar solicitudes',
+  },
+  window: {
+    fiveHour: 'Ventana de 5 horas',
+    weekly: 'Ventana semanal',
+    monthly: 'Ventana mensual',
   },
 };

@@ -796,6 +796,29 @@ def remote_claims_for(root, tag, lane, archive_path=None):
 # ★ ★★ **★ 而【为什么不直接 push 当前 HEAD】★★：★ push 当前 HEAD 会把【所有本地提交】
 #   ★ 一起推上去 ⇒ ★ ⇒ **可能推走别人已经提交、但还没推的提交** ⇒ ★ ⇒ **而【那不是本工具该做的事】**
 #   ★ ⇒ ★ ⇒ **⇒ 所以本函数【自己造一笔提交】（★ 只含声明册 ★）、★ 再【单独推那一笔】★★ ★★
+def worktree_in_flight_state(root):
+    """查【这个 worktree】是不是正处在合并／拣选／变基／回滚中（★ 返回原因或空串 ★）。
+
+    ★ ★★ **★ 为什么要按【worktree 自己的 git dir】查、而不是按【仓根】查 ★★★：
+    ★   ★ 合并／拣选／变基／回滚的标记都落在**各自的 worktree 私有 git dir** 里 ★
+    ★   ⇒ ★ ★★ **主工作树在合并中、并不代表 linked worktree 也在合并中** ★★
+    ★   ⇒ ★ ⇒ **查错地方 ⇒ 误拒（把干净的 linked worktree 也拒掉）、★ 或是【漏掉真正的在途】** ★
+    ★   ⇒ ★ ⇒ **判据必须落在【本 worktree 的 git dir】上** ★
+    """
+    rc, gd_out, _err = _git(['rev-parse', '--absolute-git-dir'], root)
+    if rc != 0 or not gd_out.strip():
+        return ''
+    gd = gd_out.strip()
+    for name, why in (('MERGE_HEAD', '合并'), ('CHERRY_PICK_HEAD', '拣选'),
+                      ('REBASE_HEAD', '变基'), ('REVERT_HEAD', '回滚')):
+        if os.path.exists(os.path.join(gd, name)):
+            return why
+    for d in ('rebase-merge', 'rebase-apply'):
+        if os.path.isdir(os.path.join(gd, d)):
+            return '变基'
+    return ''
+
+
 def commit_claim_only(root, ledger_rel, message, branch='main'):
     """只提交声明册那一个文件（★ 返回 (ok, 说明, 新提交 SHA) ★）。
 
@@ -881,6 +904,28 @@ def commit_claim_only(root, ledger_rel, message, branch='main'):
             head = subprocess.run(['git', '-C', root, 'rev-parse', 'HEAD'],
                                   capture_output=True, text=True, env=env).stdout.strip()
             return True, f'声明已在册且【已提交】（★ 本次无新改动 ★）', head
+        # ★ ★★ **★ 守卫③（★ L369 轮补 ★）：★ 目标 worktree 正处在【合并／拣选／变基】中 ⇒ ★ 直接拒绝 ★★
+        #
+        #	★ 起因（★ **实测事故**、★ 不是推断 ★）：★ L366 轮跑本工具时、★ 主工作树正处在**并行车道的
+        #	  在途合并**（★ `MERGE_HEAD` 在、★ 四处 `UU` 冲突 ★）⇒ ★ ⇒ 本工具的提交动作把**别人的在途
+        #	  合并**拖成了本车道的一笔合并提交 ⇒ ★ ⇒ **那是「毁别人在途」** ★
+        #	⇒ ⇒ ★ ⇒ 故：★ **提交前必须查【这个 worktree 的 git dir 里有没有在途标记】** ★
+        #	  （★ `MERGE_HEAD`／`CHERRY_PICK_HEAD`／`REBASE_HEAD`／`REVERT_HEAD`／`rebase-merge`／
+        #	    `rebase-apply` ★）⇒ ★ ⇒ **命中任一 ⇒ 拒绝提交、★ 并说明那是别人的活** ★
+        #
+        #	★ 而【为什么守卫①顶不上这道】★★：★ 守卫①只守【工作树脏】⇒ ★ 而**合并冲突进行中时工作树
+        #	  本来就是脏的** ⇒ ★ ⇒ 守卫①会先以「工作树脏」为由拒绝（★ 拒绝对了、★ 但**理由误导** ★）
+        #	  ⇒ ★ ⇒ **而【合并【还没冲突】的阶段】工作树是干净的** ⇒ ★ ⇒ 守卫①放行 ⇒ ★ ⇒
+        #	  **那一提交会把别人的合并直接结掉** ⇒ ★ ⇒ **必须另立一道「在途状态」判据** ★★
+        #
+        #	★ 而【为什么按【worktree 的 git dir】查、而不是按【仓根】查】★★：★ 合并／拣选／变基的标记
+        #	  都落在**各自的 worktree 私有 git dir** 里 ⇒ ★ ⇒ **主工作树在合并中、并不代表 linked
+        #	  worktree 也在合并中** ⇒ ★ ⇒ **查错地方 ⇒ 误拒、★ 或是【漏掉真正的在途】** ★
+        in_flight = worktree_in_flight_state(root)
+        if in_flight:
+            return False, (f'目标 worktree 正处在【{in_flight}】中（★ 那是**别人的在途** ★）'
+                           f'⇒ ★ **拒绝提交**（★ 提交会把别人的合并／拣选／变基**直接结掉** ★）'
+                           f'⇒ ★ 请换一个干净的 worktree 再跑本工具 ★'), ''
         r = subprocess.run(['git', '-C', root, 'commit', '-q', '-m', message],
                            capture_output=True, text=True, env=env)
         if r.returncode != 0:
@@ -926,6 +971,25 @@ def commit_claim_only(root, ledger_rel, message, branch='main'):
 
 
 # ★ ★★ **★ declare 子命令（★ L300 轮新增 ★）★★ ★★
+def default_lane_identity(root):
+    """取本仓的 git 身份（★ 优先 `user.email` ★）⇒ ★ 用作声明册的默认 lane 标识 ★。
+
+    ★ ★★ **★ 为什么要有这个默认值（★ L372 轮补 ★）★★★：
+    ★   ★ 声明册的 `lane` 字段是【跨车道查重】的**唯一依据**（★ 工具按它判断「这条声明
+    ★     是不是别的车道写的」★）⇒ ★ ⇒ ★ **两条车道一旦共用同一个标识、★ 那道查重就
+    ★     分不出车道** ⇒ ★ ⇒ **谁声明的、谁都当成自己声明的** ⇒ ★ ⇒ **撞车防护形同虚设** ★
+    ★   ⇒ ★ ⇒ **默认取提交者自己的身份** ⇒ ★ ⇒ **不同车道默认就写出不同的标识** ⇒ ★ ⇒
+    ★     **那道查重才真正起作用** ★
+    ★   ⇒ ★ ⇒ ★ 而【显式给了 lane、★ 但它与本仓 git 身份不一致】★ ⇒ ★ ⇒ **当场告警**
+    ★     （★ 不拦、★ 只提示 ★）⇒ ★ ⇒ **拦下来会打断对侧的在途动作、★ 而提示足够** ★
+    """
+    for key in ('user.email', 'user.name'):
+        rc, out, _err = _git(['config', '--get', key], root)
+        if rc == 0 and out.strip():
+            return out.strip()
+    return 'unknown'
+
+
 def cmd_declare(args):
     """登记一条「本车道将归档哪一块」的声明（★ 追加进声明册 ★）。
 
@@ -934,6 +998,22 @@ def cmd_declare(args):
     ★   ⇒ ★ 写进仓内、★ 提交并推上去 ⇒ ★ ⇒ 对方 **fetch 就能看见** ★★
     """
     root = repo_root()
+    # ★ ★★ **★ lane 的取值口径（★ L372 轮补 ★）★★：
+    #   ★ **省略 ⇒ 默认取本仓 git 身份**（★ 那样不同车道默认就写出不同标识 ★）
+    #   ★ **给了但与 git 身份不一致 ⇒ 当场告警**（★ 不拦、★ 只提示 ★）
+    _lane_given = (args.lane or '').strip()
+    _lane_mine = default_lane_identity(root)
+    if not _lane_given:
+        args.lane = _lane_mine
+        print(f'★ 未给 lane ⇒ ★ **默认取本仓 git 身份**（★ {args.lane} ★）'
+              f'⇒ ★ 不同车道默认就写出不同标识、★ 跨车道查重才分得出车道 ★', file=sys.stderr)
+    else:
+        args.lane = _lane_given
+        if _lane_mine and args.lane != _lane_mine:
+            print(f'★ ★★ **注意**：★ 你给的 lane（★ {args.lane} ★）与本仓 git 身份'
+                  f'（★ {_lane_mine} ★）不一致 ⇒ ★ ⇒ **跨车道查重按 lane 字段判「是不是本车道」**'
+                  f' ⇒ ★ ⇒ **若多车道共用同一标识、★ 那道查重就分不出车道** ★',
+                  file=sys.stderr)
     path = os.path.join(root, args.ledger)
     rows = parse_declare_ledger(open(path, encoding='utf-8').read()
  if os.path.exists(path) else '')
@@ -2306,7 +2386,8 @@ def main(argv):
 
     p = sub.add_parser('declare', help='★ 登记「本车道将归档哪一块」的声明（★ L300 轮新增 ★）')
     p.add_argument('tag', help='★ 要归档的块号（★ 例：L277 ★）')
-    p.add_argument('lane', help='★ 声明方标识（★ 例：lane-a ★）')
+    p.add_argument('lane', nargs='?', default='',
+                   help='★ 声明方标识（★ 省略时默认取本仓 git 身份 user.email ★）★ 例：lane-a ★')
     p.add_argument('--ledger', default=DECLARE_LEDGER_REL, help='★ 声明册路径（★ 相对仓根 ★）')
     p.add_argument('--at', default='', help='★ 声明时间（★ ISO格式 ★；★ 默认取当前时间 ★）')
     p.add_argument('--note', default='', help='★ 理由（★ 可空 ★）')

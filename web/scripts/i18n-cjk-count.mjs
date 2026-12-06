@@ -18,10 +18,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 function parseArgs(argv) {
-  const opts = { json: false, updateBaseline: false }
-  for (const a of argv) {
+  const opts = { json: false, updateBaseline: false, reason: undefined }
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
     if (a === '--json') opts.json = true
     else if (a === '--update-baseline') opts.updateBaseline = true
+    // ★ 2026-12-06（L378 轮 · D8）：下调/上调的理由必须能进基线的治理登记
+    //   ⇒ 加 --reason ⇒ 否则新登记条目的 reason 只会写「(未给理由)」。
+    else if (a === '--reason') opts.reason = argv[++i]
   }
   return opts
 }
@@ -42,9 +46,13 @@ async function main() {
       process.exit(2)
     }
     const { count, files } = countAll()
+    // ★ 2026-12-06（L378 轮 · D8）：--reason 的值透传给 writeBaseline
+    //   ⇒ 基线的 lowerHistory / raiseHistory 登记条目里才有「为什么」。
+    const reasonIdx = process.argv.indexOf('--reason')
+    const reason = reasonIdx >= 0 ? process.argv[reasonIdx + 1] : undefined
     if (process.argv.includes('--update-baseline')) {
-      const b = writeBaseline(count)
-      process.stdout.write(JSON.stringify({ updated: b.count }))
+      const b = writeBaseline(count, undefined, reason)
+      process.stdout.write(JSON.stringify({ updated: b.count, reason: reason ?? null }))
     } else if (process.argv.includes('--json')) {
       const baseline = readBaseline()
       process.stdout.write(JSON.stringify({ count, baseline: baseline ? baseline.count : null, top: files.slice(0, 20) }, null, 2))

@@ -79,12 +79,18 @@ export default {
   error: {
     notTokenPlanMode: "現在のテナントはtoken_plan課金モードを有効にしていないため、ウィンドウクォータ機能を使用できません",
     saveFailed: '保存に失敗しました',
-    invalidLimit: "クォータリミットは0以上である必要があります",
-    invalidPolicy: "有効な超過ポリシーを選択してください",
+    invalidLimit: '{window} のクォータ上限は 0 以上である必要があります',
+    invalidPolicy: '{window} の超過ポリシーが無効です。有効なポリシーを選択してください',
+    notTokenPlanModeWithMode: '現在のテナントは {mode} 課金モードであり、ウィンドウクォータ機能を使用できません',
   },
   
   note: {
     configApplies: '設定は即座に有効になり、このテナントのAPIキーを使用するすべてのリクエストに影響します',
     overagePolicies: '超過ポリシーの説明：請求=請求し続行、警告=超過を許可し記録、ブロック=リクエスト拒否',
+  },
+  window: {
+    fiveHour: '5時間ウィンドウ',
+    weekly: '週間ウィンドウ',
+    monthly: '月間ウィンドウ',
   },
 };
