@@ -22,6 +22,8 @@
     "i18n:check:strict": "I18N_STRICT=1 vitest run src/i18n/keys_referenced.test.ts && vitest run src/i18n/hardcoded_cjk.baseline.test.ts && vitest run src/i18n/localeValueQuality.test.ts && vitest run src/i18n/localePlaceholderParity.test.ts && vitest run src/i18n/callSitePlaceholderCoverage.test.ts && vitest run src/i18n/localeKeyParity.test.ts && vitest run src/i18n/plainAttrBinding.test.ts",
     "i18n:cjk:check": "node scripts/i18n-cjk-count.mjs",
     "i18n:cjk:update-baseline": "node scripts/i18n-cjk-count.mjs --update-baseline",
+    "i18n:cjk-native-simplified:check": "node scripts/i18n-cjk-native-simplified-guard.mjs",
+    "i18n:cjk-native-simplified:selftest": "node scripts/i18n-cjk-native-simplified-guard.mjs --selftest",
     "i18n:locale-value:check": "node scripts/i18n-locale-value-count.mjs",
     "i18n:locale-value:update-baseline": "node scripts/i18n-locale-value-count.mjs --update-baseline",
     "i18n:key-parity:check": "node scripts/i18n-key-parity-count.mjs",

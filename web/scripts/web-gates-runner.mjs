@@ -79,6 +79,10 @@ const GATES = [
   'i18n:check',
   'i18n:check:strict',
   'i18n:cjk:check',
+  // ── CJK 原生语种的简体残留（2026-12-07 第 280 轮后补接入 · 此前一直是红的）──
+  //   「ja-JP / zh-TW 的值里混进了简体原文」——★ 这道门此前**从未进过清单** ⇒
+  //   「一道门没人跑的守卫是文档，不是门」（web-gates-runner 的头注原话）
+  'i18n:cjk-native-simplified:check',
   'i18n:locale-value:check',
   'i18n:key-parity:check',
   'i18n:hidden-key:check',
@@ -118,6 +122,7 @@ const SELFTESTS = [
   'i18n:error-outlet:selftest',
   'i18n:jargon:selftest',
   'i18n:jargon:runtime:selftest',
+  'i18n:cjk-native-simplified:selftest',
   'copy-quality:selftest',
   'copy-clarity:selftest',
   'copy-clarity-locale:selftest',

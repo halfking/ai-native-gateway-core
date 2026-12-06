@@ -107,7 +107,7 @@ export default {
   suggestCredits: '提案 credits/1M',
   suggestCNY: '提案価格',
   suggestPlatforms: 'プラットフォーム {n}',
-  suggestHint: '「一括適用」は自社販売価格（クレジット费率の手動上書き）へ書き込み、価格変更履歴を記録します。自動同期は請求面へ書き戻しません。',
+  suggestHint: '「一括適用」は自社販売価格（クレジットレートの手動上書き）へ書き込み、価格変更履歴を記録します。自動同期は請求面へ書き戻しません。',
   suggestHistoryTitle: '価格変更履歴（提案バッチ）',
   suggestHistoryFailed: '変更履歴の読み込みに失敗しました。',
   suggestHistoryEmpty: '価格提案のバッチはまだありません。',
