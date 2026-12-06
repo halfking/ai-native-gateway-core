@@ -486,7 +486,15 @@ func (h *Handler) handleNodeToggle(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, cid := range credIDs {
-		provider.InvalidateCandidateCacheForCredential(cid)
+		// ★ 2026-12-06（L385 轮 · 保留区降级边界轮）：★ 方向由 req.Enabled
+		// ★ 决定 ★ ⇒ ★ **停用**是**降级**语义（★ 兜底保留区把该凭据**列入
+		// ★ 排除集** ★ ⇒ ★ 末次兜底**不会** serve 含它的旧计划 ★）；
+		// ★ **启用**是中性事件（★ 排除集**不动** ★）。
+		if req.Enabled {
+			provider.InvalidateCandidateCacheForCredential(cid)
+		} else {
+			provider.InvalidateCandidateCacheForCredentialDemoting(cid)
+		}
 	}
 
 	// 2026-09-06: provider 级批量启停也需要同步 URSM v2 manual_hold，

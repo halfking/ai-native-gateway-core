@@ -1383,7 +1383,10 @@ func (h *Handler) deleteProvider(w http.ResponseWriter, r *http.Request, id int)
 	provider.InvalidateAllCandidateCache()
 	for _, cid := range cascadedCredIDs {
 		provider.InvalidateCredentialKeyCache(cid)
-		provider.InvalidateCandidateCacheForCredential(cid)
+		// ★ 2026-12-06（L385 轮 · 保留区降级边界轮）：★ provider 被删 ⇒
+		// ★ 下面的凭据**不再存在** ⇒ ★ 这是**降级**语义 ★ ⇒ ★ 兜底保留区
+		// ★ 把它们**列入排除集** ★ ⇒ ★ 末次兜底**不会** serve 含它们的旧计划 ★。
+		provider.InvalidateCandidateCacheForCredentialDemoting(cid)
 		provider.ResetKeyRotatorForCredential(cid)
 		if h.stickyCache != nil {
 			if cleared, scErr := h.stickyCache.ClearForCredential(cid); scErr != nil {
