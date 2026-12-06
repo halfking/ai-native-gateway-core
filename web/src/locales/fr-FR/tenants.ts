@@ -141,7 +141,7 @@ export default {
       lastNDays: '{n} derniers jours',
       dataAsOf: 'Données au {t}',
       totalRequests: 'Requêtes totales',
-      failedRate: '({p} %)',
+      failedRate: ' ({p} %)',
       totalTokens: 'Jetons au total',
       tokenBreakdown: 'Entrée {input} · Sortie {output} · Lecture du cache {cacheRead} · Écriture du cache {cacheWrite}',
       totalFee: 'Frais au total',

@@ -141,7 +141,7 @@ export default {
       lastNDays: 'آخر {n} يومًا',
       dataAsOf: 'البيانات حتى {t}',
       totalRequests: 'إجمالي الطلبات',
-      failedRate: '({p}٪)',
+      failedRate: ' ({p}٪)',
       totalTokens: 'إجمالي الرموز',
       tokenBreakdown: 'إدخال {input} · إخراج {output} · قراءة ذاكرة التخزين المؤقت {cacheRead} · الكتابة في ذاكرة التخزين المؤقت {cacheWrite}',
       totalFee: 'إجمالي الرسوم',
