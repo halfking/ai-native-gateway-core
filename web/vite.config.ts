@@ -45,7 +45,7 @@ function llmgwDeploySeq(): Plugin {
 // and vitest.config.ts. This also means `vite build` and `vitest run`
 // share the same plugin list (vue), avoiding drift.
 export default defineConfig({
-  base: '/admin/',
+  // 2026-12-06: base路径已移除，StaticHandler挂载在'/'处理所有静态资源
   plugins: [vue(), llmgwDeploySeq()],
   resolve: {
     alias: {
