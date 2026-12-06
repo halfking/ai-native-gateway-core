@@ -289,8 +289,31 @@ func (a executorNodeHealthAdapter) ApplyNodeHealthDecision(ctx context.Context, 
 			}
 		case nodehealth.EffectRestoreBinding:
 			if state := e.nodeHealthStateWriter(); state != nil && state.Enabled() {
-				if err := state.RestoreOnSuccess(ctx, int(decision.Node.CredentialID), decision.Node.Model); err != nil {
+				// ★ 2026-12-06（L381 轮 · S12 修法③ · owner 授权）：★ 候选缓存
+				// ★ 的失效**搬进**这一支、★ 且**只在「真改了计划可见状态」时**才做 ★。
+				//
+				// ★ 此前（2026-12-06 之前）：★ reducer 的成功分支**无条件**发
+				// ★ EffectInvalidateCandidateCache ★ ⇒ ★ 每一个成功请求都把
+				// ★ provider 侧候选代次 +1 ★ ⇒ ★ 并发中的候选查询看到代次漂移
+				// ★ ⇒ ★ 重试 ⇒ ★ 代次再漂 ⇒ ★ 三次用尽 ⇒ ★ **兜底条目已被
+				// ★ 自己的成因删掉** ⇒ ★ 500 ★（★ L367 轮坐实的根因链 ★）。
+				//
+				// ★ 现在：★ 还原动作本身是**条件式 UPDATE** ★（★ 凭据不在 cooling/
+				// ★ rate_limited/unreachable、★ 绑定本就 available ⇒ 命中 0 行 ★）
+				// ★ ⇒ changed=false ★ ⇒ **不翻代次** ★ ⇒ 常规成功零失效 ★。
+				//
+				// ★ 而「真降级后被还原」的那一次（★ changed=true ★）★ 仍要失效 ——
+				// ★ 因为候选计划里那条被摘掉的桶必须重新入列 ★。
+				changed, err := state.RestoreOnSuccess(ctx, int(decision.Node.CredentialID), decision.Node.Model)
+				if err != nil {
 					errs = append(errs, err)
+				}
+				if changed {
+					e.invalidateCandidateCacheForCredential(int(decision.Node.CredentialID))
+					slog.Info("candidate cache invalidated after binding restore",
+						"credential_id", int(decision.Node.CredentialID),
+						"raw_model", decision.Node.Model,
+					)
 				}
 			}
 		case nodehealth.EffectPersistNodeStatus:
@@ -384,7 +407,8 @@ func isCredentialWideNodeHealthEffect(kind nodehealth.EffectKind) bool {
 
 func (e *Executor) nodeHealthStateWriter() interface {
 	Enabled() bool
-	RestoreOnSuccess(context.Context, int, string) error
+	// ★ 2026-12-06（L381 轮 · S12 修法③）：★ bool = 「真改了计划可见状态」 ★
+	RestoreOnSuccess(context.Context, int, string) (bool, error)
 	WriteOnError(context.Context, int, string, credential.Failure) error
 	SetCredentialUnavailable(context.Context, int, credential.Failure) error
 } {
@@ -468,8 +492,18 @@ func (e *Executor) applyNodeHealthDegradeEffect(ctx context.Context, decision no
 			}
 		}
 	case nodehealth.EffectInvalidateCandidateCache:
-		provider.InvalidateCandidateCacheForCredential(int(decision.Node.CredentialID))
+		e.invalidateCandidateCacheForCredential(int(decision.Node.CredentialID))
 	}
+}
+
+// ★ 2026-12-06（L381 轮 · S12 修法③）：★ 候选缓存失效的**唯一**出口 ★
+// ★ —— 注入点（invalidateCandidateCache）未设时走生产默认 ★。
+func (e *Executor) invalidateCandidateCacheForCredential(credentialID int) {
+	if e != nil && e.invalidateCandidateCache != nil {
+		e.invalidateCandidateCache(credentialID)
+		return
+	}
+	provider.InvalidateCandidateCacheForCredential(credentialID)
 }
 
 // scheduleFlashBlipConfirm runs the deferred degrade behind the double

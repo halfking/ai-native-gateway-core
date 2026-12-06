@@ -381,19 +381,15 @@ func TestServeStaleOnGenerationExhausted(t *testing.T) {
 }
 
 // TestCandidateInvalidationDefeatsStaleFallback (2026-12-05 L349 轮·S12 定性)
-// 刻画**现状**（characterization，**不是**对期望行为的断言）：
-//
-//	getCandidates 的重试循环（provider/client.go:838-1046）在候选缓存代次被
-//	并发失效时最多重试 candidateGenerationTries(=3) 次；重试耗尽后走
-//	「供陈旧条目」兜底（serveStaleOnGenerationExhausted，:1042/:1052）。
-//	★ 但**凭据失效本身就会把缓存条目删掉**（invalidateCandidateCacheLocal，
-//	  :677-708：删条目 + 推进代次）⇒ 兜底手里**没有条目可供** ⇒ 只能返回
-//	  candidateGenerationRetryError ⇒ **客户端拿到 500**。
-//	★ 这解释了 mock-only 压测 S12（2000@c100）的 37 个 500（1.85%，
-//	  判定线是成功率 ≥99% ⇒ 该场景判红），也与本文件上方注释里记录的
-//	  「3–21% of raw requests under 10-way concurrency」量级一致。
-//	★ 该路径属**路由核心路径** ⇒ 本轮按 owner 裁决项登记，**未代改**；
-//	  若 owner 拍板改掉这条路径，本测试必须随之改写。
+// ★★ 2026-12-06（L381 轮 · S12 修法③ · owner 拍板）：★★ 本条**刻画测试的
+// ★★ 断言已被改写** ★★ —— owner 裁决「③ 只在 EffectRestoreBinding 真改了
+// ★★ 绑定状态时才失效候选缓存」★ ★，★ 而**失效动作本身也不再把条目直接
+// ★★ 丢弃**（★ 条目移进兜底保留区 candReserve ★）★ ★ ⇒ ★ 末次兜底**不再**
+// ★★ 被自己的成因击穿 ★★。
+// ★★ 根因链与实测读数见：★ docs/audit/2026-12/2026-12-06-L381-S12修法3与
+// ★★ 兜底保留区.md ★★。
+// ★★ 改写后的断言在：★ provider/candidate_cache_reserve_test.go
+// ★★ 的 TestCandidateInvalidationKeepsReserveForStaleFallback ★★。
 func TestCandidateInvalidationDefeatsStaleFallback(t *testing.T) {
 	client := &Client{
 		candCache: map[string]cacheEntry[*resolveResponse]{
@@ -406,7 +402,7 @@ func TestCandidateInvalidationDefeatsStaleFallback(t *testing.T) {
 		t.Fatal("stale fallback must serve before invalidation")
 	}
 
-	// 凭据失效：条目被删、代次推进。
+	// 凭据失效：条目**移进保留区**、代次推进。
 	if deleted := client.invalidateCandidateCacheLocal(1); deleted != 1 {
 		t.Fatalf("invalidate deleted %d entries, want 1", deleted)
 	}
@@ -414,9 +410,10 @@ func TestCandidateInvalidationDefeatsStaleFallback(t *testing.T) {
 		t.Fatal("invalidation must advance the candidate generation")
 	}
 
-	// 失效之后：兜底手里没有条目了 ⇒ 重试耗尽只能失败。
-	if _, _, ok := client.serveStaleOnGenerationExhausted(context.Background(), "model", errCandidateCacheInvalidated); ok {
-		t.Fatal("after invalidation the stale fallback has no entry left to serve; the request must fail instead")
+	// 失效之后：兜底**仍能** serve —— ★ 这与 2026-12-05 的刻画相反 ★
+	// ★ （★ 那正是 L367 轮坐实的 500 根因链的最后一环 ★）。
+	if _, _, ok := client.serveStaleOnGenerationExhausted(context.Background(), "model", errCandidateCacheInvalidated); !ok {
+		t.Fatal("after invalidation the stale fallback must still serve from the reserve area")
 	}
 }
 
