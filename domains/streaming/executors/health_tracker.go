@@ -44,7 +44,10 @@ func NewHealthTracker(
 	// binding until TTL expiry. (2026-06-22 audit, Fix C1.)
 	checkerCfg := credentialhealth.DefaultCheckerConfig()
 	checkerCfg.Prober = prober
-	checkerCfg.InvalidateCandidateCache = provider.InvalidateCandidateCacheForCredential
+	// ★ 2026-12-06（L385 轮 · 保留区降级边界轮）：★ 这一路是「连续失败翻判
+	// ★ ⇒ **降级**语义 ★ ⇒ ★ 兜底保留区把该凭据**列入排除集** ★ ⇒ ★
+	// ★ 末次兜底**不会** serve 一条含刚被降级凭据的旧计划 ★。
+	checkerCfg.InvalidateCandidateCache = provider.InvalidateCandidateCacheForCredentialDemoting
 	checker := credentialhealth.NewChecker(recorder, db, checkerCfg)
 
 	return &HealthTracker{
