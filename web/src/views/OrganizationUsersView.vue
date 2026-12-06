@@ -50,17 +50,24 @@ function formatQuota(value: number | undefined): string {
 }
 
 // 格式化使用率
+// ★ 口径（2026-12-06 契约对拍轮 D6 实测订正）：后端 utilization 已经是
+//   **0–100 的百分比**（admin/billing_three_tier.go#utilizationPtr 算的是
+//   balance/limit*100）。原实现再乘一次 100 ⇒ 界面显示 10000.0% 这类废数。
+//   与 TenantDetailView 的两处同款缺陷一并订正（后端口径为准）。
 function formatUtilization(value: number | undefined): string {
   if (value === undefined || value === null) {
     return '-'
   }
-  return `${(value * 100).toFixed(1)}%`
+  return `${value.toFixed(1)}%`
 }
 
 // 获取使用率样式
+// ★ 阈值同步到 0–100 口径：原阈值 0.5 / 0.8 是按 0–1 写的，
+//   配 0–100 的数据 ⇒ 恒落第一档（绿）⇒ 超限也显示绿色。
 function getUtilizationStyle(utilization: number | undefined): Record<string, string> {
-  if (!utilization || utilization < 0.5) return { color: '#67C23A' }
-  if (utilization < 0.8) return { color: '#E6A23C' }
+  if (utilization === undefined || utilization === null) return { color: '#909399' }
+  if (utilization < 50) return { color: '#67C23A' }
+  if (utilization < 80) return { color: '#E6A23C' }
   return { color: '#F56C6C' }
 }
 </script>

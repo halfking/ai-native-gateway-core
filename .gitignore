@@ -532,3 +532,14 @@ localtest/casdoor-e2e/gateway.env
 localtest/casdoor-e2e/casdoor/app.conf
 localtest/casdoor-e2e/casdoor/init_data.json
 localtest/casdoor-e2e/casdoor/logs/
+
+# ★ 2026-12-06 契约对拍轮：★ k6 压测**原始输出**（★ 57MB + 21MB ★）★
+#   这两个是 k6 的完整采样明细（★ 每条请求的逐项字段 ★）⇒ 体积巨大
+#   ⇒ 全仓 grep 实测**零引用**（★ 无任何代码／脚本／门／文档读它们 ★）
+#   ⇒ 且它们是**可再生的运行产物**（★ 重跑压测即得 ★）⇒ 不入库。
+#   ★ 保留的同目录小体积摘要（local-web-load-summary.json /
+#     prod211-web-load-summary.json）与 md/txt 报告**继续入库** ——
+#     它们才是有阅读价值的结论面。
+#   ★ 历史里的 blob 仍在（★ 彻底瘦身需历史改写 ⇒ 属 owner 裁决 ★）。
+test-reports/k6/02-spike-test.json
+test-reports/k6/01-api-load.json
