@@ -20,7 +20,7 @@ export default {
     identity: 'Identität & Mandanten',
     reliability: 'Routing & Zuverlässigkeit',
     security: 'Sicherheit & Compliance',
-    commerce: 'Commerce',
+    commerce: 'Handel',
     system: 'Systemeinstellungen',
     extensions: 'Erweiterungen',
     help: 'Hilfe',
@@ -159,10 +159,10 @@ export default {
   },
 
   iaPreview: {
-    tryNext: 'Try new console',
-    backCurrent: 'Back to classic',
-    badge: 'New IA preview',
-    hintNext: 'Previewing task-based nav; routes unchanged. Switch back anytime.',
-    hintCurrent: 'Preview the target information architecture (default stays classic).',
+    tryNext: 'Neue Konsole testen',
+    backCurrent: 'Zurück zur klassischen Ansicht',
+    badge: 'Neue IA-Vorschau',
+    hintNext: 'Vorschau der aufgabenbasierten Navigation; Routen bleiben unverändert. jederzeit zurückwechselbar.',
+    hintCurrent: 'Vorschau der Ziel-Informationsarchitektur (Standard bleibt klassisch).',
   },
 }

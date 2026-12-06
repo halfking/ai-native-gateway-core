@@ -159,10 +159,10 @@ export default {
   },
 
   iaPreview: {
-    tryNext: 'Try new console',
-    backCurrent: 'Back to classic',
-    badge: 'New IA preview',
-    hintNext: 'Previewing task-based nav; routes unchanged. Switch back anytime.',
-    hintCurrent: 'Preview the target information architecture (default stays classic).',
+    tryNext: '新しいコンソールを試す',
+    backCurrent: '従来版に戻る',
+    badge: '新しい IA プレビュー',
+    hintNext: 'タスクベースのナビゲーションをプレビューしています。ルートは変更されていません。いつでも戻せます。',
+    hintCurrent: '目標の情報設計をプレビューします（既定は従来版のままです）。',
   },
 }
