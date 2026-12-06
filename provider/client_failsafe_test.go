@@ -392,8 +392,9 @@ func TestServeStaleOnGenerationExhausted(t *testing.T) {
 //	★ 这解释了 mock-only 压测 S12（2000@c100）的 37 个 500（1.85%，
 //	  判定线是成功率 ≥99% ⇒ 该场景判红），也与本文件上方注释里记录的
 //	  「3–21% of raw requests under 10-way concurrency」量级一致。
-//	★ 该路径属**路由核心路径** ⇒ 本轮按 owner 裁决项登记，**未代改**；
-//	  若 owner 拍板改掉这条路径，本测试必须随之改写。
+//	★ 2026-12-06 owner 裁决 A 已实施：末次尝试豁免代次复检（见下方
+//	  TestCandidateLastAttempt… 两条钉测）；本测试刻画的「兜底无条目」
+//	  交互仍是事实——豁免的意义正在于末次不再依赖这个兜底。
 func TestCandidateInvalidationDefeatsStaleFallback(t *testing.T) {
 	client := &Client{
 		candCache: map[string]cacheEntry[*resolveResponse]{
@@ -417,6 +418,90 @@ func TestCandidateInvalidationDefeatsStaleFallback(t *testing.T) {
 	// 失效之后：兜底手里没有条目了 ⇒ 重试耗尽只能失败。
 	if _, _, ok := client.serveStaleOnGenerationExhausted(context.Background(), "model", errCandidateCacheInvalidated); ok {
 		t.Fatal("after invalidation the stale fallback has no entry left to serve; the request must fail instead")
+	}
+}
+
+// TestCandidateLastAttemptExemptsGenerationRecheck (2026-12-06 owner 裁决 A·S12 收口·钉测①)
+// 末次尝试豁免代次复检的两半判据：
+//
+//	(a) 判定函数本身：只有末次（attempt == candidateGenerationTries-1）豁免；
+//	(b) 行为机制：末次 serve 的「刚查到的结果」不写缓存——写缓存的唯一位置在
+//	    fetchCandidateGeneration 的未失效分支里；invalidated+resp 分支
+//	    （fetch 成功但代次已变）同样不写缓存。豁免路径复用后者语义，缓存里
+//	    不会出现「新代次名下的旧查询计划」。
+func TestCandidateLastAttemptExemptsGenerationRecheck(t *testing.T) {
+	if candidateGenerationTries != 3 {
+		t.Fatalf("candidateGenerationTries = %d, test assumes 3", candidateGenerationTries)
+	}
+	if candidateLastAttempt(0) || candidateLastAttempt(1) {
+		t.Fatal("attempts 0 and 1 must still re-check the generation (front two attempts keep the anti-stale-write semantics)")
+	}
+	if !candidateLastAttempt(2) {
+		t.Fatal("the final attempt must be exempt from the generation re-check")
+	}
+	if candidateLastAttempt(3) {
+		t.Fatal("out-of-range attempt index must not silently widen the exemption")
+	}
+
+	// (b) invalidated+resp 分支不写缓存：调用后缓存里不得出现该键。
+	client := &Client{candCache: map[string]cacheEntry[*resolveResponse]{}}
+	fetchCalled := false
+	resp, _, err := client.fetchCandidateGeneration("model", 0, func() (*resolveResponse, error) {
+		fetchCalled = true
+		// 模拟「fetch 成功之后、闭包代次检查之前被并发失效」：删条目 + 推进代次。
+		client.mu.Lock()
+		client.candCache["model"] = cacheEntry[*resolveResponse]{value: nonEmptyResolveResponse(), expires: time.Now().Add(time.Minute)}
+		client.candGeneration = 0
+		client.mu.Unlock()
+		client.invalidateCandidateCacheLocal(1)
+		return nonEmptyResolveResponse(), nil
+	})
+	if err == nil {
+		t.Fatal("invalidated fetch must surface the invalidated error")
+	}
+	if !errors.Is(err, errCandidateCacheInvalidated) {
+		t.Fatalf("error = %v, want errCandidateCacheInvalidated", err)
+	}
+	if !fetchCalled || resp == nil {
+		t.Fatal("a successful fetch must keep its response alongside the invalidated error")
+	}
+	client.mu.RLock()
+	_, cached := client.candCache["model"]
+	client.mu.RUnlock()
+	if cached {
+		t.Fatal("the invalidated fetch path must not write the cache — the last-attempt exemption serves from it uncached")
+	}
+}
+
+// TestCandidateFreshFetchRecheckGuardIsWired (2026-12-06 owner 裁决 A·S12 收口·钉测②)
+// 结构钉测（仓内惯例，同 TestCandidateFamilyScan_Binding）：fresh-fetch 成功路径
+// 的代次复检必须被 candidateLastAttempt 守卫（末次豁免），且该守卫必须长在
+// 「fetch 成功」那条 return 之前——而不是别的复检点。防止后续重构把豁免
+// 静默删掉（删掉即回到 37/2000 的 500 形态）或挪到会误伤前两次尝试的位置。
+func TestCandidateFreshFetchRecheckGuardIsWired(t *testing.T) {
+	src := readProviderFile(t, "client.go")
+
+	// fresh-fetch 成功路径的锚：singleflight 返回后的正常供出分支。
+	fnAt := strings.Index(src, "singleflight_shared\", shared,")
+	if fnAt < 0 {
+		t.Fatal("fresh-fetch success branch anchor not found")
+	}
+	body := src[:fnAt]
+	// 该分支里的复检行必须带 candidateLastAttempt 守卫。
+	recheckAt := strings.LastIndex(body, "if !candidateLastAttempt(attempt) && !c.candidateGenerationIsCurrent(queryGeneration) {")
+	if recheckAt < 0 {
+		t.Fatal("fresh-fetch re-check must be guarded by candidateLastAttempt(attempt) — " +
+			"the last attempt must serve the just-fetched result without the generation re-check (owner decision A)")
+	}
+	// 守卫与供出 return 之间不得出现缓存写入（「且不写缓存」判据）。
+	after := src[recheckAt:]
+	returnAt := strings.Index(after, "return cands, policy, nil")
+	if returnAt < 0 {
+		t.Fatal("fresh-fetch branch return not found")
+	}
+	segment := after[:returnAt]
+	if strings.Contains(segment, "c.candCache[") {
+		t.Fatal("the exemption path must not write the candidate cache between the re-check guard and the return")
 	}
 }
 

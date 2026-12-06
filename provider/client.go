@@ -497,6 +497,15 @@ func candidateGenerationRetryError(tries int, cause error) error {
 	return fmt.Errorf("candidate lookup invalidated after %d attempts: %w", tries, cause)
 }
 
+// candidateLastAttempt reports whether an attempt index inside the
+// getCandidates retry loop is the final try. On the final try a just-fetched
+// fresh result is served without the generation re-check (owner decision A,
+// 2026-12-06, S12 收口): discarding it would push the request into a 500 when
+// the invalidation also removed the cached entry the stale fallback needs.
+func candidateLastAttempt(attempt int) bool {
+	return attempt == candidateGenerationTries-1
+}
+
 type Client struct {
 	dbPool              *pgxpool.Pool
 	redis               *redis.Client
@@ -1015,7 +1024,12 @@ func (c *Client) getCandidates(ctx context.Context, model, profile, tenantID, mo
 
 		policy, _ := c.getPolicyCached(ctx)
 		cands := c.enrichWithAPIKeys(ctx, resp)
-		if !c.candidateGenerationIsCurrent(queryGeneration) {
+		// 2026-12-06 (owner 裁决 A，S12 收口): 末次尝试豁免代次复检——重试循环
+		// 已到最后一次时，fetch 刚从 DB 取回新鲜结果，丢弃它只会把请求推向
+		// 「兜底无条目 ⇒ 500」（mock-only 压测 S12 2000@c100 实测 37 个 500）。
+		// 代次复检防的是「把可能已陈旧的计划写进缓存」；这条路从不写缓存，无
+		// 陈旧风险。前两次尝试仍复检，保住既有防陈旧语义（见钉测两条）。
+		if !candidateLastAttempt(attempt) && !c.candidateGenerationIsCurrent(queryGeneration) {
 			invalidatedErr = c.candidateGenerationInvalidatedError(queryGeneration)
 			continue
 		}
