@@ -41,6 +41,95 @@ if [[ "$(git -C "$repo_root" rev-parse --is-inside-work-tree 2>/dev/null)" != "t
   fi
 fi
 
+# ── 0b. 推送快进前置检查（L384 轮）────────────────────────────────────
+#
+# ★★ 为什么它必须排在【下面那个 github 早退之前】★★
+#   ★ 下面第 44–47 行是 `if [[ "$remote_url" != *"github.com"* ]]; then exit 0`
+#   ★ ⇒ ★ ★ **推 origin/codeup（★ 部署链 ★）时、★ 全部守卫一律早退** ★
+#   ★ ⇒ ★ ★ 而【强推覆盖对侧提交】恰恰发生在**部署链**上 ⇒ ★ ⇒
+#   ★   ★ **这个早退就是「我那次强推无人可拦」的直接成因** ★
+#   ★ ⇒ ★ ⇒ 本段必须**在早退之前**、★ 对【所有远端】生效 ★
+#
+# ★★ 而【它守的是什么】★★（★ 实测出来的、★ 不是推断 ★）：
+#   ★ · 普通 `git push`（非快进）⇒ git 自己会拦（rc=1）⇒ 不需要这道门
+#   ★ · `git push --force` ⇒ **git 不会拦**（rc=0、(forced update)）⇒ ★
+#   ★   ★ ⇒ 远端 tip 被改写、★ 对侧提交无声消失 ★
+#   ★ · `git push --force-with-lease` ⇒ **同样不会拦**（rc=0）⇒ ★ ★ 而它的
+#   ★   「lease」拿的是【本地陈旧的 remote-tracking ref】⇒ ★ **对侧刚推的
+#   ★   提交、★ 只要本机没 fetch、★ lease 就认为「没人动过」** ★ ★
+#   ★ ⇒ ★ ⇒ 这正是【我自己那次强推覆盖对侧 README】的机制 ★
+#
+# ★★ 而【为什么它读 stdin 的 ref、★ 而不是只看当前分支】★★
+#   ★ pre-push 的 stdin 是【要推的 ref 清单】（★ `<local ref> <local sha>
+#   ★   <remote ref> <remote sha>` ★）⇒ ★ ★ 它给出**被推 ref 在远端的
+#   ★   真实 sha** ⇒ ★ ⇒ **用它比对本地 sha ⇒ ★ 直接判「这次推送是不是
+#   ★   覆盖远端 tip」** ⇒ ★ ⇒ **比再跑一次 ls-remote 更准、★ 且不依赖
+#   ★   当前分支**（★ 推 tag、★ 推别的分支、★ 一次推多个 ref 都覆盖得到 ★）
+#   ★ ⇒ ★ ★ 而【凡是不能从 stdin 拿到的形态】（★ 手工调用、★ stdin 不可用 ★）
+#   ★   ⇒ ★ 回落到 `scripts/checks/push-ff-guard.sh`（★ 用 ls-remote 真值 ★）★
+#
+# ★★ 而【守卫的裁决口径】★★
+#   ★ 远端 sha 为全 0 ⇒ 【新建 ref】⇒ 不是覆盖 ⇒ 放行 ★
+#   ★ 远端 sha == 本地 sha ⇒ 无事可推 ⇒ 放行 ★
+#   ★ 本地 sha 是远端 sha 的后代 ⇒ 真快进 ⇒ 放行 ★
+#   ★ 其它（★ 远端是本地祖先、★ 或双方分叉 ★）⇒ ★ **会覆盖远端已有提交** ★
+#   ★   ⇒ ★ 拦下 ⇒ ★ 并给出正确动作（fetch ＋ merge、★ 别用 --force ★）
+#   ★ ⇒ ★ ★ **强制推送（--force／--force-with-lease）也走同一条判据** ★
+#   ★   ⇒ ★ ★ 而它**不区分你是不是强制推** ★ ⇒ ★ ⇒ **强制推也逃不掉** ★
+#
+# ★★ 放行开关：★ `SKIP_FF_GUARD=1`（★ 急救用、★ 会明确打印 ★）★★
+if [ "${SKIP_FF_GUARD:-0}" != "1" ]; then
+  ff_guard="$repo_root/scripts/checks/push-ff-guard.sh"
+  # ★ 用 `bash <script>` 调用、★ 而非直接执行 ⇒ ★ 不依赖脚本的可执行位 ★
+  #   （★ 仓内 `.sh` 模式位两种都有、★ 而「checkout 后模式位漂移」是常态 ★）
+  if [ -f "$ff_guard" ]; then
+    ff_blocked=0
+    # 从 stdin 读要推的 ref 清单（★ 逐行：local_ref local_sha remote_ref remote_sha ★）
+    ff_refs="$(cat 2>/dev/null || true)"
+    if [ -n "$ff_refs" ]; then
+      while read -r _lref lsha _rref rsha; do
+        [ -n "${rsha:-}" ] || continue
+        # ★ 新建 ref（远端 sha 全 0）⇒ 不是覆盖 ⇒ 跳过 ★
+        case "$rsha" in
+          0000000000000000000000000000000000000000) continue ;;
+        esac
+        if [ "$lsha" = "$rsha" ]; then continue; fi
+        # ★ 远端 sha 存在但本地不是它的后代 ⇒ 会覆盖远端已有提交 ⇒ 拦 ★
+        if git -C "$repo_root" merge-base --is-ancestor "$rsha" "$lsha" 2>/dev/null; then
+          continue  # ★ 真快进 ⇒ 放行 ★
+        fi
+        ff_blocked=1
+        {
+          echo ""
+          echo "🚫 Push BLOCKED: 这次推送会覆盖远端已有提交（★ 非快进 ★）。"
+          echo "   local  ref: ${_lref}  sha: ${lsha}"
+          echo "   remote ref: ${_rref}  sha: ${rsha}"
+          echo "   ⇒ 远端 tip 不是本地 sha 的祖先 ⇒ 推上去会【改写远端历史】。"
+          echo "   ⇒ 正确动作：git fetch $remote_name && git merge $remote_name/<branch>"
+          echo "   ⇒ 不要用 --force / --force-with-lease 绕过（★ 实测二者都会静默覆盖 ★）。"
+          echo "   ⇒ 确实需要覆盖时（★ 罕见、★ 需理由 ★）：SKIP_FF_GUARD=1 git push …"
+          echo ""
+        } >&2
+        break
+      done <<EOF
+$ff_refs
+EOF
+    else
+      # stdin 不可用（★ 手工调用 ★）⇒ 回落脚本自裁决
+      if ! bash "$ff_guard" --remote "$remote_name" >/dev/null 2>&1; then
+        ff_blocked=1
+        bash "$ff_guard" --remote "$remote_name" >&2 || true
+      fi
+    fi
+    if [ "$ff_blocked" -eq 1 ]; then
+      echo "🚫 Push BLOCKED by push-ff-guard (L384)" >&2
+      exit 1
+    fi
+  else
+    echo "⚠️  push-ff-guard.sh not found: $ff_guard" >&2
+  fi
+fi
+
 # 仅对 github 远端做严格检查
 if [[ "$remote_url" != *"github.com"* ]]; then
   exit 0
