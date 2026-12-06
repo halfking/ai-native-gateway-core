@@ -16,6 +16,7 @@ import ForbiddenView from './views/ForbiddenView.vue'
 
 // All other views are lazy-loaded to reduce initial bundle size
 const MaintainUnavailableView = () => import('./views/MaintainUnavailableView.vue')
+const MaintainHostView = () => import('./views/maintain/MaintainHostView.vue')
 // 2026-11-26 数据权限审计 P2：用户级端点页面（我的会话 / 我的用量）。
 const MySessionsView = () => import('./views/MySessionsView.vue')
 const MyUsageView = () => import('./views/MyUsageView.vue')
@@ -490,6 +491,13 @@ export const router = createRouter({
     { path: '/customer/agreement', redirect: '/customer/update-activate' },
     { path: '/customer/offline-activation', component: CustomerOfflineActivationView, meta: { public: true } },
 
+    // 新 IA 壳内嵌 maintain（LGG-1）：必须排在 /maintain 不可用页之前。
+    // requiresAuth：与运维中心门控一致；fillViewport 让 iframe 吃满主栏，避免壳层抖动。
+    {
+      path: '/maintain-host/:pathMatch(.*)*',
+      component: MaintainHostView,
+      meta: { requiresAuth: true, fillViewport: true },
+    },
     // Maintain paths must never fall through to the Gateway catch-all.
     { path: '/maintain', component: MaintainUnavailableView, meta: { public: true } },
     { path: '/maintain/:pathMatch(.*)*', component: MaintainUnavailableView, meta: { public: true } },

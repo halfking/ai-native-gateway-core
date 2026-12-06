@@ -9,6 +9,7 @@ import { useI18n } from 'vue-i18n'
 import { useAppNav } from '../../composables/useAppNav'
 import { useRequestAnomalyBadge } from '../../composables/useRequestAnomalyBadge'
 import { isNavItemActive } from '../../config/appNav'
+import { navActivePath } from '../../config/maintainHost'
 
 const { t } = useI18n()
 const { route, navGroups, navPrimaryResolved, navLabel } = useAppNav()
@@ -38,7 +39,8 @@ const sections = computed(() => [
 ])
 
 function groupActive(items: ResolvedItem[]): boolean {
-  return items.some(({ item }) => isNavItemActive(item.path, route.path, item.exact))
+  const cur = navActivePath(route.path)
+  return items.some(({ item }) => isNavItemActive(item.path, cur, item.exact))
 }
 
 function ensureActiveGroupsExpanded() {
@@ -72,6 +74,16 @@ function itemLabel(entry: ResolvedItem): string {
 function showAnomalyBadge(path: string): boolean {
   return path === '/format-anomalies' && requestAnomalyCount.value > 0
 }
+
+/** 活性：对照真源 path（/maintain/...），兼容宿主路由 /maintain-host/... */
+function linkActive(entry: ResolvedItem): boolean {
+  const cur = navActivePath(route.path)
+  // resolved.path 在新 IA 下可能是 /maintain-host/...；item.path 仍是真源
+  return (
+    isNavItemActive(entry.item.path, cur, entry.item.exact) ||
+    isNavItemActive(entry.resolved.path, route.path, entry.item.exact)
+  )
+}
 </script>
 
 <template>
@@ -84,13 +96,13 @@ function showAnomalyBadge(path: string): boolean {
               v-if="entry.resolved.external"
               :href="entry.resolved.path"
               class="ia-sidebar__link"
-              :class="{ active: isNavItemActive(entry.resolved.path, route.path, entry.item.exact) }"
+              :class="{ active: linkActive(entry) }"
             >{{ itemLabel(entry) }}</a>
             <router-link
               v-else
               :to="entry.resolved.path"
               class="ia-sidebar__link"
-              :class="{ active: isNavItemActive(entry.resolved.path, route.path, entry.item.exact) }"
+              :class="{ active: linkActive(entry) }"
             >{{ itemLabel(entry) }}</router-link>
           </template>
         </template>
@@ -111,7 +123,7 @@ function showAnomalyBadge(path: string): boolean {
                 v-if="entry.resolved.external"
                 :href="entry.resolved.path"
                 class="ia-sidebar__link ia-sidebar__link--child"
-                :class="{ active: isNavItemActive(entry.resolved.path, route.path, entry.item.exact) }"
+                :class="{ active: linkActive(entry) }"
               >
                 {{ itemLabel(entry) }}
                 <span
@@ -123,7 +135,7 @@ function showAnomalyBadge(path: string): boolean {
                 v-else
                 :to="entry.resolved.path"
                 class="ia-sidebar__link ia-sidebar__link--child"
-                :class="{ active: isNavItemActive(entry.resolved.path, route.path, entry.item.exact) }"
+                :class="{ active: linkActive(entry) }"
               >
                 {{ itemLabel(entry) }}
                 <span

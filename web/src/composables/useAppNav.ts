@@ -22,9 +22,11 @@ import {
   visibleNavItems,
   mergeRemotePluginNav,
   resolveNavItemActivation,
+
   type NavGroup,
   type NavItem,
 } from '../config/appNav'
+import { mapExternalMaintainForNextIa } from '../config/maintainHost'
 import { buildSimpleNav, SIMPLE_GROUP_PATHS_NEXT } from '../config/simpleNav'
 import { NAV_GROUPS_NEXT, NAV_PRIMARY_ITEMS_NEXT } from '../config/appNav.next'
 import { useIaPreview } from './useIaPreview'
@@ -252,7 +254,10 @@ export function useAppNav() {
   const navPrimaryResolved = computed(() =>
     projected.value.direct.map((item) => ({
       item,
-      resolved: resolveNavItemActivation(item, { isActivated: isActivated.value }),
+      resolved: mapExternalMaintainForNextIa(
+        resolveNavItemActivation(item, { isActivated: isActivated.value }),
+        isNextIa.value,
+      ),
     })),
   )
 
@@ -261,7 +266,10 @@ export function useAppNav() {
       ...g,
       items: g.items.map((item) => ({
         item,
-        resolved: resolveNavItemActivation(item, { isActivated: isActivated.value }),
+        resolved: mapExternalMaintainForNextIa(
+          resolveNavItemActivation(item, { isActivated: isActivated.value }),
+          isNextIa.value,
+        ),
       })),
     })),
   )

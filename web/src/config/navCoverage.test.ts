@@ -54,6 +54,7 @@ const KNOWN_ORPHANS: Record<string, string> = {
   '/forbidden': '403 页面，仅由路由守卫在无权限时跳转进入，不应出现在菜单',
   '/routing': '纯 redirect 路由（→ /routing-v2?tab=resolve），无 component；供旧书签兼容，不占菜单项',
   '/maintain/:pathMatch(.*)*': 'ai-native-maintain SPA 的同源子路径兜底；由 appNav 的 external 入口整体进入，非单条菜单项',
+  '/maintain-host/:pathMatch(.*)*': 'LGG-1 新 IA 壳内嵌 maintain SPA（2026-12-07）：菜单仍宣传 /maintain/*；宿主路由无独立菜单入口 ⇒ 静态扫描判孤儿',
   '/:pathMatch(.*)*': 'vue-router 404 兜底路由，匹配一切未命中路径；按设计永不可从菜单到达',
   '/free-pool': '2026-11-02 S0 归档：菜单改指 https://freellm.itestu.cn；路由暂留深链/回滚',
   '/free-discovery': '2026-11-02 S0 归档：菜单改指 https://freellm.itestu.cn；路由暂留深链/回滚',
