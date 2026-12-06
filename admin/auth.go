@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/kaixuan/llm-gateway-go/middleware"
 	"github.com/kaixuan/llm-gateway-go/pkg/authplugin"
 	"github.com/kaixuan/llm-gateway-go/pkg/identity"
 )
@@ -597,11 +598,12 @@ func (h *Handler) generateAdminKey(secretKey string) (raw, hash, prefix, ciphert
 // empty tenantID" constraint.
 //
 // ★ 2026-11-27 非管理员菜单重构轮：普通 role=user 也放行读（菜单本轮对
-//   非管理员放开「格式异常监控」）。数据面安全性由既有租户收窄承载：
-//   EffectiveTenantIDAll 对 user 走 GetTenantID 分支前的判定不足——
-//   本轮在 formatAnomalyTenantID 收口（user → 本租户，绝不返回空串 =
-//   绝不 bypass RLS）；resolve 写端点保持 super_admin-only。
-//   （原实现直接 403 拒 user——菜单放开后按三档口径放宽读、收数据。）
+//
+//	非管理员放开「格式异常监控」）。数据面安全性由既有租户收窄承载：
+//	EffectiveTenantIDAll 对 user 走 GetTenantID 分支前的判定不足——
+//	本轮在 formatAnomalyTenantID 收口（user → 本租户，绝不返回空串 =
+//	绝不 bypass RLS）；resolve 写端点保持 super_admin-only。
+//	（原实现直接 403 拒 user——菜单放开后按三档口径放宽读、收数据。）
 func FormatAnomalyTenantAdminMiddleware(next http.HandlerFunc, db *pgxpool.Pool, secretKey string) http.HandlerFunc {
 	return formatAnomalyOrSuperAdmin(next, db, secretKey)
 }
@@ -677,11 +679,11 @@ func tenantAdminOrSuperAdmin(next http.HandlerFunc, db *pgxpool.Pool, secretKey,
 }
 
 // formatAnomalyOrSuperAdmin 是 tenantAdminOrSuperAdmin 的四档变体
-//（2026-11-27 非管理员菜单重构轮）：前三档（super_admin / admin_key /
+// （2026-11-27 非管理员菜单重构轮）：前三档（super_admin / admin_key /
 // tenant_admin）与共享实现逐字同链（认证 → 撤销探针 → 改密拦截）；
 // 第四档放行**普通 role=user 的读**——「格式异常监控」菜单本轮对非管理员
 // 放开（owner 指令），数据面由 formatAnomalyTenantID 收进本租户
-//（绝不返回空串 ⇒ 绝不 bypass RLS）；写端点（resolve）在
+// （绝不返回空串 ⇒ 绝不 bypass RLS）；写端点（resolve）在
 // handleFormatAnomalySubrouter 内另有 super 闸，与本中间件无关。
 func formatAnomalyOrSuperAdmin(next http.HandlerFunc, db *pgxpool.Pool, secretKey string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -753,7 +755,7 @@ func formatAnomalyOrSuperAdmin(next http.HandlerFunc, db *pgxpool.Pool, secretKe
 }
 
 // modelCatalogReadGate 是「模型与目录」页非管理员读面的统一闸
-//（2026-11-27 非管理员菜单重构轮第二轮）：
+// （2026-11-27 非管理员菜单重构轮第二轮）：
 //
 //	super_admin / admin_key / tenant_admin → 全放行（GET/HEAD；写面在
 //	  handler 侧由 RequireSuperAdminForWrite 兜底，ta 无租户绑定拒）
@@ -761,16 +763,17 @@ func formatAnomalyOrSuperAdmin(next http.HandlerFunc, db *pgxpool.Pool, secretKe
 //	  其他角色（channel 等）→ 403 维持旧口径
 //
 // ★ 为什么需要它：「模型与目录」页（owner 指令对非管理员放开）调用四个
-//   元数据端点，其中 /api/catalog、/api/routing/featured、/api/tags 原先
-//   挂 SuperAdminMiddleware —— ta 落在该页默认「提供商目录」页签即 403
-//   （真机实证：GET /api/catalog → 403 "super_admin role required"）。
-//   三个端点均为**纯读元数据**（供应商目录模板 / 精选模型列表 / 标签
-//   命名空间），不含凭据、key、租户敏感数据；featured 的 PATCH（写）由
-//   本闸 method 判定拦下（仅 super 有写权），catalog/tags 的写方法由
-//   handler 侧判定兜底（handleCatalog/handleTags 只分 GET，其余
-//   405/404；handleCatalogRoot 纯 GET）。数据面收窄沿用各 handler 既有
-//   口径：catalog 全量公开目录、featured 是 default 租户的路由策略
-//   配置、tags 是模型标签聚合（均为「模型与目录」页展示所需的最小面）。
+//
+//	元数据端点，其中 /api/catalog、/api/routing/featured、/api/tags 原先
+//	挂 SuperAdminMiddleware —— ta 落在该页默认「提供商目录」页签即 403
+//	（真机实证：GET /api/catalog → 403 "super_admin role required"）。
+//	三个端点均为**纯读元数据**（供应商目录模板 / 精选模型列表 / 标签
+//	命名空间），不含凭据、key、租户敏感数据；featured 的 PATCH（写）由
+//	本闸 method 判定拦下（仅 super 有写权），catalog/tags 的写方法由
+//	handler 侧判定兜底（handleCatalog/handleTags 只分 GET，其余
+//	405/404；handleCatalogRoot 纯 GET）。数据面收窄沿用各 handler 既有
+//	口径：catalog 全量公开目录、featured 是 default 租户的路由策略
+//	配置、tags 是模型标签聚合（均为「模型与目录」页展示所需的最小面）。
 func modelCatalogReadGate(next http.HandlerFunc, db *pgxpool.Pool, secretKey string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		tokenStr, ok := extractBearerOrCookieToken(r)
@@ -883,19 +886,41 @@ func SuperAdminMiddleware(next http.HandlerFunc, db *pgxpool.Pool, secretKey str
 }
 
 // clientIPFromRequest extracts the client IP for login rate-limit / captcha.
-// Order: X-Forwarded-For (left-most) → X-Real-IP → RemoteAddr host.
-// Strips :port so "192.168.1.2:54321" and "192.168.1.2" share one bucket.
+//
+// ★★ L361 轮（★ 2026-12-06）★★：★ 本函数原先**无条件**信 X-Forwarded-For 的
+// **左most**（★ `X-Forwarded-For (left-most) → X-Real-IP → RemoteAddr` ★）★
+//
+//	★ 而 nginx 用的是 ★ `$proxy_add_x_forwarded_for` ★ ⇒ ★ 该头是
+//	★ **「客户端自带 XFF ＋ $remote_addr」拼接** ★ ⇒ ★ **左most 由客户端控制** ★
+//
+//	★ ⇒ ⇒ **实测坐实（★ 245／154 两台 ★）**：★ 每次换一个伪造 XFF 连错口令 ⇒
+//	★ **连错 6 次全是 401、★ 永不进验证码闸门** ★（★ 而固定 XFF 时第 4 次进 ★）
+//	★ ⇒ ⇒ **⇒ 验证码闸门可被完全绕过、★ 口令爆破的速率限制形同虚设** ★
+//
+// ★★ 而【仓内早就有一份正确的实现】★★：★ `middleware.OriginMiddleware#resolveClientIP`
+// ★ **仅当直接 TCP 对端在 trusted-proxy allowlist 内才信 XFF／X-Real-IP**、
+// ★ 否则回落到 RemoteAddr（★ 附 `net.ParseIP` 形态校验 ★）★
+//
+// ★★ 修法（★ 不新造机制、★ 复用既有正确实现 ★）★★：★ ① **优先**取中间件已算好的
+// ★ `middleware.ContextClientIP(ctx)`（★ 它就是上面那份判定 ★）；★ ② 它为空时
+// ★ **回落到 RemoteAddr**（★ ★ **绝不无条件信 XFF** ★）★
+//
+// ★★ 而【为什么这不会把三台的生产行为改坏】★★：★ 那三台【未配置】
+// ★ `LLM_GATEWAY_TRUSTED_PROXY_CIDRS` ⇒ ★ 中间件的判定是「无可信代理 ⇒ 不信 XFF」
+// ★ ⇒ ★ ⇒ **失败计数会落到 RemoteAddr（★ 即 nginx 的 IP ★）** ★
+// ★ ⇒ ★ ⇒ **⇒ 这三台需要同时把 nginx 来源网段配进该 env**（★ 属配置变更、★ 本轮不代改 ★）
+// ★ ⇒ ★ ⇒ **而【不配的后果】必须说清**：★ 所有人共用一个桶 ⇒ ★ **一个人输错会锁住所有人**
+// ★ ⇒ ★ ⇒ **⇒ 所以配置与代码必须【成对】落地** ★ ★
 func clientIPFromRequest(r *http.Request) string {
-	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-		if i := strings.IndexByte(xff, ','); i >= 0 {
-			xff = strings.TrimSpace(xff[:i])
-		}
-		if xff != "" {
-			return stripHostPort(xff)
+	// ① 优先：中间件按 trusted-proxy allowlist 解析出的客户端 IP。
+	if r != nil {
+		if ip := middleware.ContextClientIP(r.Context()); ip != "" {
+			return ip
 		}
 	}
-	if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
-		return stripHostPort(xri)
+	// ② 回落：直接对端（★ **不再无条件信 X-Forwarded-For** ★）。
+	if r == nil {
+		return ""
 	}
 	return stripHostPort(r.RemoteAddr)
 }
