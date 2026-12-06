@@ -9,14 +9,15 @@ import { localeRef } from '../../i18n'
 import { useRoute } from 'vue-router'
 import {
   getMaasOrder,
-  MAAS_ORDER_STATUS_LABELS,
 } from '../../api'
 import type { MaasBillingOrder } from '../../api'
 import { useMaasTenantContext } from '../../composables/useMaasTenantContext'
+import { useEnumLabel } from '../../composables/useEnumLabel'
 import PageBackLink from '../../components/PageBackLink.vue'
 import { Iphone } from '@element-plus/icons-vue'
 
 const { t } = useI18n()
+const enumLabel = useEnumLabel()
 const route = useRoute()
 const { maasBackLink } = useMaasTenantContext()
 const orderId = computed(() => Number(route.params.id))
@@ -41,7 +42,7 @@ function fmtTime(s: string) {
 }
 
 function statusLabel(s: string) {
-  return MAAS_ORDER_STATUS_LABELS[s] || s
+  return enumLabel('tenants.maas.orderStatus.', s)
 }
 
 function statusClass(s: string) {

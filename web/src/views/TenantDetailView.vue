@@ -12,7 +12,6 @@ import {
   getAdminMaasWallet, getAdminMaasLedger, adjustAdminMaasCredits, grantAdminMaasCredits,
   getAdminMaasTenantOrders, confirmAdminMaasOrder,
   getAdminMaasConsumptionDetail,
-  MAAS_LEDGER_TYPE_LABELS, MAAS_POOL_LABELS, MAAS_ORDER_STATUS_LABELS,
   TENANT_STATUS_LABELS, TENANT_STATUS_COLORS,
 } from '../api'
 import { getThreeTierQuotaSummary, getRemainingQuota, isOverLimitAnyTier } from '../api/windowQuota'
@@ -32,9 +31,11 @@ import { useSpanDaysRange } from '../composables/useSpanDaysRange'
 import { chartColors, createComboChartConfig, useChart } from '../composables/useChart'
 import { useRaceGuard } from '../composables/useRaceGuard'
 import { isPlatformOpsView } from '../store'
+import { useEnumLabel } from '../composables/useEnumLabel'
 import { Clock, Cpu, CreditCard, Document, Message, Money, TrendCharts, Wallet } from '@element-plus/icons-vue'
 
 const { t } = useI18n()
+const enumLabel = useEnumLabel()
 
 const route = useRoute()
 const router = useRouter()
@@ -487,11 +488,11 @@ async function confirmOrder(orderId: number) {
 
 function poolLabel(p: string | null | undefined) {
   if (!p) return '—'
-  return MAAS_POOL_LABELS[p] || p
+  return enumLabel('tenants.maas.pool.', p)
 }
 
 function orderStatusLabel(s: string) {
-  return MAAS_ORDER_STATUS_LABELS[s] || s
+  return enumLabel('tenants.maas.orderStatus.', s)
 }
 
 function fmtPrice(cents: number) {
@@ -504,7 +505,7 @@ function fmtCredits(n: number) {
 }
 
 function ledgerTypeLabel(t: string) {
-  return MAAS_LEDGER_TYPE_LABELS[t] || t
+  return enumLabel('tenants.maas.ledgerType.', t)
 }
 
 const tenantTabs = ['overview', 'users', 'keys', 'stats', 'billing', 'wallet', 'ledger', 'orders', 'model-policies', 'org-quotas'] as const

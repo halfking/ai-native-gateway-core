@@ -11,17 +11,16 @@ import {
   getMaasAccount,
   getAdminMaasAccount,
   type MaasAccount,
-  MAAS_LEDGER_TYPE_LABELS,
-  MAAS_POOL_LABELS,
-  MAAS_ORDER_STATUS_LABELS,
 } from '../../api'
 import { useMaasTenantContext } from '../../composables/useMaasTenantContext'
+import { useEnumLabel } from '../../composables/useEnumLabel'
 import { useWindowClass } from '../../composables/useWindowClass'
 import ResponsiveDataView from '../../components/ui/ResponsiveDataView.vue'
 import type { CardField } from '../../components/ui/CardList.vue'
 import PageBackLink from '../../components/PageBackLink.vue'
 
 const { t } = useI18n()
+const enumLabel = useEnumLabel()
 const { isCompact } = useWindowClass()
 
 const { tenantLabel, tenantCode, isAdminTenantView, pageTitle: ctxPageTitle, maasBackLink } = useMaasTenantContext()
@@ -59,16 +58,16 @@ function fmtPrice(cents: number) {
 }
 
 function ledgerTypeLabel(t: string) {
-  return MAAS_LEDGER_TYPE_LABELS[t] || t
+  return enumLabel('tenants.maas.ledgerType.', t)
 }
 
 function poolLabel(p: string | null | undefined) {
   if (!p) return '—'
-  return MAAS_POOL_LABELS[p] || p
+  return enumLabel('tenants.maas.pool.', p)
 }
 
 function orderStatusLabel(s: string) {
-  return MAAS_ORDER_STATUS_LABELS[s] || s
+  return enumLabel('tenants.maas.orderStatus.', s)
 }
 
 function orderTypeLabel(orderType: string) {
