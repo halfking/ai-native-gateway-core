@@ -1,6 +1,7 @@
 package streaming
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -283,6 +284,66 @@ func TestLoopGuardErrorCodeNamesTheLaneThatTripped(t *testing.T) {
 	}
 	if !strings.Contains(msg, "identical reply") {
 		t.Fatalf("文案未提及重复回复：%q", msg)
+	}
+}
+
+// TestLoopGuardRejectionTypeIsNotRateLimit 钉契约 G（第四个缺陷的钉测）：
+//
+// 211「用户报限速」事故的最直接一环：客户端（ai-sdk 系）按 error.type
+// 判断「是不是被限速」，拿到 "rate_limit_error" 就渲染成「您的模型供应商
+// xxx 暂时限制了请求」。而 loop guard 的 429 **不是限速**——它是「会话
+// 无进展 / 模型复读」被暂停。⇒ 用户明明用着不限速的 key，却被告知
+// 「供应商限速」，且据此去找错了方向（去查 key 的限速配额）。
+//
+// 本测试钉的是：三个协议面的 loop guard 拒绝，其 error.type 必须是
+// loop guard 自己的 code（loop_guard_repeat / loop_guard_backoff /
+// loop_guard_terminated），**不得**借用 "rate_limit_error"。
+//
+// 口径与既有 TestSessionLoopGuardRejectionsUseRateLimitedPipeline 一致
+// （源码契约型）：该测试钉「三个面都走 rate-limited 管线」，本测试钉
+// 「三个面的 type 都不再冒充限速」。
+func TestLoopGuardRejectionTypeIsNotRateLimit(t *testing.T) {
+	for _, f := range []string{"handler.go", "messages.go", "responses.go"} {
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatalf("read %s: %v", f, err)
+		}
+		body := string(src)
+		idx := strings.Index(body, `w.Header().Set("X-Gw-Loop-Guard", lgCode)`)
+		if idx < 0 {
+			t.Fatalf("%s: 找不到 loop guard 拒绝的响应写入点", f)
+		}
+		// 窗口 = 从设头行往后**第一个非注释的响应写入调用行**（本次改动处
+		// 有一段较长的解释性注释，按行数截窗会漏掉真正的调用点）。
+		// 注释行一律跳过（注释里会提到 "rate_limit_error" —— 那是要解释的
+		// 背景，不是缺陷）。
+		var call string
+		for _, line := range strings.Split(body[idx:], "\n") {
+			trimmed := strings.TrimSpace(line)
+			if trimmed == "" || strings.HasPrefix(trimmed, "//") {
+				continue
+			}
+			if strings.Contains(trimmed, "writeErrorJSON(") ||
+				strings.Contains(trimmed, "writeAnthropicError(") ||
+				strings.Contains(trimmed, "writeResponsesError(") {
+				call = trimmed
+				break
+			}
+		}
+		if call == "" {
+			t.Fatalf("%s: 找不到 loop guard 拒绝的响应写入调用", f)
+		}
+		window := call
+		if strings.Contains(window, `"rate_limit_error"`) {
+			t.Fatalf("%s: loop guard 拒绝仍把 error.type 写成 \"rate_limit_error\" —— 客户端会据此渲染成「供应商限速」（211 事故轮：用户明明用的是不限速的 key）", f)
+		}
+		// 期望的调用形状：type 与 code 都取 lgCode（聊天面是
+		// writeErrorJSON(..., lgMsg, lgCode, lgCode)；messages 面是
+		// writeAnthropicError(..., lgCode, lgMsg)——两个协议的参数序不同，
+		// 这里只要求「lgCode 出现在 type 与 code 位置上」。
+		if !strings.Contains(window, "lgCode, lgCode") && !strings.Contains(window, ", lgCode, lgMsg)") {
+			t.Fatalf("%s: loop guard 拒绝的 type 未使用 lgCode（期望 type=lgCode, code=lgCode）", f)
+		}
 	}
 }
 
