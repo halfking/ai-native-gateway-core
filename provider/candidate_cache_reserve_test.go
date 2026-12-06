@@ -72,13 +72,11 @@ func TestCandidateInvalidationKeepsReserveForStaleFallback(t *testing.T) {
 func TestCandidateReserveIsNotUsedAsCurrentCache(t *testing.T) {
 	client := &Client{
 		candCache:   map[string]cacheEntry[*resolveResponse]{},
-		candReserve: map[string]candidateReserveEntry{},
+		candReserve: map[string]cacheEntry[*resolveResponse]{},
 	}
-	client.candReserve["model"] = candidateReserveEntry{
-		entry: cacheEntry[*resolveResponse]{
-			value:   nonEmptyResolveResponse(),
-			expires: time.Now().Add(time.Minute),
-		},
+	client.candReserve["model"] = cacheEntry[*resolveResponse]{
+		value:   nonEmptyResolveResponse(),
+		expires: time.Now().Add(time.Minute),
 	}
 
 	fresh := &resolveResponse{}
@@ -98,13 +96,11 @@ func TestCandidateReserveIsNotUsedAsCurrentCache(t *testing.T) {
 func TestCandidateReserveDroppedWhenFreshEntryLands(t *testing.T) {
 	client := &Client{
 		candCache:   map[string]cacheEntry[*resolveResponse]{},
-		candReserve: map[string]candidateReserveEntry{},
+		candReserve: map[string]cacheEntry[*resolveResponse]{},
 	}
-	client.candReserve["model"] = candidateReserveEntry{
-		entry: cacheEntry[*resolveResponse]{
-			value:   nonEmptyResolveResponse(),
-			expires: time.Now().Add(time.Minute),
-		},
+	client.candReserve["model"] = cacheEntry[*resolveResponse]{
+		value:   nonEmptyResolveResponse(),
+		expires: time.Now().Add(time.Minute),
 	}
 
 	resp, _, err := client.fetchCandidateGeneration("model", client.candGeneration, func() (*resolveResponse, error) {
@@ -133,13 +129,11 @@ func TestCandidateReserveDroppedWhenFreshEntryLands(t *testing.T) {
 func TestCandidateReserveRespectsStaleGrace(t *testing.T) {
 	client := &Client{
 		candCache:   map[string]cacheEntry[*resolveResponse]{},
-		candReserve: map[string]candidateReserveEntry{},
+		candReserve: map[string]cacheEntry[*resolveResponse]{},
 	}
-	client.candReserve["model"] = candidateReserveEntry{
-		entry: cacheEntry[*resolveResponse]{
-			value:   nonEmptyResolveResponse(),
-			expires: time.Now().Add(-(candidateCacheStaleGrace + time.Minute)),
-		},
+	client.candReserve["model"] = cacheEntry[*resolveResponse]{
+		value:   nonEmptyResolveResponse(),
+		expires: time.Now().Add(-(candidateCacheStaleGrace + time.Minute)),
 	}
 	if _, _, ok := client.serveStaleOnGenerationExhausted(context.Background(), "model", errCandidateCacheInvalidated); ok {
 		t.Fatal("reserve entry past the stale grace must not serve")
@@ -153,12 +147,10 @@ func TestCandidateReservePrunedWhenOutOfWindow(t *testing.T) {
 		candCache: map[string]cacheEntry[*resolveResponse]{
 			"model": {value: nonEmptyResolveResponse(), expires: time.Now().Add(time.Minute)},
 		},
-		candReserve: map[string]candidateReserveEntry{
+		candReserve: map[string]cacheEntry[*resolveResponse]{
 			"expired": {
-				entry: cacheEntry[*resolveResponse]{
-					value:   nonEmptyResolveResponse(),
-					expires: time.Now().Add(-(candidateCacheStaleGrace + time.Minute)),
-				},
+				value:   nonEmptyResolveResponse(),
+				expires: time.Now().Add(-(candidateCacheStaleGrace + time.Minute)),
 			},
 		},
 	}
