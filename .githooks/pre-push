@@ -78,6 +78,20 @@ fi
 #   ★   ⇒ ★ ★ 而它**不区分你是不是强制推** ★ ⇒ ★ ⇒ **强制推也逃不掉** ★
 #
 # ★★ 放行开关：★ `SKIP_FF_GUARD=1`（★ 急救用、★ 会明确打印 ★）★★
+#
+# ★★★ ★★ 而【★ 这段的判据口径、★ 是本轮实测改的 ★】★★★ ★★
+# ★ ★★ 【★ 第一版写的是「读 stdin 里的 remote sha 来判覆盖」★★ ⇒ ★ ⇒
+# ★ ★★ 【★ 而那是错的 ★】★★ ⇒ ★ ⇒ ★★ 实测（★ 真实 `git push` ★）：★★
+# ★ ★★ git 传给 pre-push 的 stdin 里、★ 【★ remote sha 可能是全零 ★】★★
+# ★ ★★ （★ 实测逐字：★ `refs/heads/main 71f6… refs/heads/main 0000000000000000000000000000000000000000` ★）
+# ★ ★★ ⇒ ★ ⇒ ★ **全零【★ 不代表「远端没有这个 ref」★、★ 只代表「git 在 push 前【★ 没查远端 ★】」】★★
+# ★ ★★ ⇒ ★ ⇒ ★ **⇒ ★ ★★ 而【★ 按全零当「新建 ref」跳过 ★】★ ⇒ ★ ⇒ ★
+# ★ ★★ 【★ 守卫在【★ 真正的覆盖场景 ★】里【★ 恰好被跳过 ★】★★ ⇒ ★ ⇒ ★
+# ★ ★★ 【★ 守卫【★ 对最需要它的那个形态失效 ★】★★ ★ ★★
+# ★ ⇒ ★ ⇒ ★ **修法：★ stdin 【只用来取「要推的 ref 名」】、★ 覆盖判定【一律走
+# ★ `git ls-remote` 拿远端真值】★★ ⇒ ★ ⇒ ★ 而那正是 `push-ff-guard.sh`
+# ★ 本来就在做的事（★ ★ 它用 ls-remote、★ 不用 remote-tracking ★ ★）★★ ★★
+# ★ ⇒ ★ ⇒ ★ ★★ ⇒ ★ **本段改为：★ 逐个要推的 ref、★ 交给守卫脚本用真值裁决 ★** ★★
 if [ "${SKIP_FF_GUARD:-0}" != "1" ]; then
   ff_guard="$repo_root/scripts/checks/push-ff-guard.sh"
   # ★ 用 `bash <script>` 调用、★ 而非直接执行 ⇒ ★ 不依赖脚本的可执行位 ★
@@ -85,32 +99,28 @@ if [ "${SKIP_FF_GUARD:-0}" != "1" ]; then
   if [ -f "$ff_guard" ]; then
     ff_blocked=0
     # 从 stdin 读要推的 ref 清单（★ 逐行：local_ref local_sha remote_ref remote_sha ★）
+    # ★ ★ 只取【★ remote_ref ★】⇒ ★ 不采信 stdin 里的 remote sha（★ ★ 它不可靠 ★ ★）★
     ff_refs="$(cat 2>/dev/null || true)"
     if [ -n "$ff_refs" ]; then
-      while read -r _lref lsha _rref rsha; do
-        [ -n "${rsha:-}" ] || continue
-        # ★ 新建 ref（远端 sha 全 0）⇒ 不是覆盖 ⇒ 跳过 ★
-        case "$rsha" in
-          0000000000000000000000000000000000000000) continue ;;
-        esac
-        if [ "$lsha" = "$rsha" ]; then continue; fi
-        # ★ 远端 sha 存在但本地不是它的后代 ⇒ 会覆盖远端已有提交 ⇒ 拦 ★
-        if git -C "$repo_root" merge-base --is-ancestor "$rsha" "$lsha" 2>/dev/null; then
-          continue  # ★ 真快进 ⇒ 放行 ★
+      while read -r _lref _lsha _rref _rsha; do
+        [ -n "${_rref:-}" ] || continue
+        ff_branch="${_rref#refs/heads/}"
+        # ★ 只裁决分支 ref（★ tag 等由 git 自己按 ref 语义处理 ★）
+        [ -n "$ff_branch" ] || continue
+        if ! bash "$ff_guard" --remote "$remote_name" --branch "$ff_branch" >/dev/null 2>&1; then
+          ff_blocked=1
+          {
+            echo ""
+            echo "🚫 Push BLOCKED: 这次推送会覆盖远端已有提交（★ 非快进 ★）。"
+            echo "   ref: ${_rref}  local sha: ${_lsha}"
+            echo "   ⇒ 远端 tip 不是本地 sha 的后代 ⇒ 推上去会【改写远端历史】。"
+            echo "   ⇒ 正确动作：git fetch $remote_name && git merge $remote_name/$ff_branch"
+            echo "   ⇒ 不要用 --force / --force-with-lease 绕过（★ 实测二者都会静默覆盖 ★）。"
+            echo "   ⇒ 确实需要覆盖时（★ 罕见、★ 需理由 ★）：SKIP_FF_GUARD=1 git push …"
+            echo ""
+          } >&2
+          break
         fi
-        ff_blocked=1
-        {
-          echo ""
-          echo "🚫 Push BLOCKED: 这次推送会覆盖远端已有提交（★ 非快进 ★）。"
-          echo "   local  ref: ${_lref}  sha: ${lsha}"
-          echo "   remote ref: ${_rref}  sha: ${rsha}"
-          echo "   ⇒ 远端 tip 不是本地 sha 的祖先 ⇒ 推上去会【改写远端历史】。"
-          echo "   ⇒ 正确动作：git fetch $remote_name && git merge $remote_name/<branch>"
-          echo "   ⇒ 不要用 --force / --force-with-lease 绕过（★ 实测二者都会静默覆盖 ★）。"
-          echo "   ⇒ 确实需要覆盖时（★ 罕见、★ 需理由 ★）：SKIP_FF_GUARD=1 git push …"
-          echo ""
-        } >&2
-        break
       done <<EOF
 $ff_refs
 EOF
@@ -122,7 +132,7 @@ EOF
       fi
     fi
     if [ "$ff_blocked" -eq 1 ]; then
-      echo "🚫 Push BLOCKED by push-ff-guard (L384)" >&2
+      echo "🚫 Push BLOCKED by push-ff-guard (L387)" >&2
       exit 1
     fi
   else

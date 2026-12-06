@@ -331,15 +331,105 @@ else
     else
       bad "★ hook 端到端：新建 ref 形态 rc=${E3}（应为 0）⇒ ★ ★ 误拦新分支首推 ★ ★"
     fi
+
+    # ── 形态 E4（★ 本轮实测抓到的那个缺陷的钉测 ★）──────────────────
+    # ★★ 【★ stdin 里的 remote sha 【全零】、★ 而远端【真实】有提交 ★】★★
+    # ★★ ⇒ ★ ★ 守卫【必须仍然判红】★★ ⇒ ★ ⇒ **若实现采信 stdin 的
+    # ★★   remote sha、★ 就会把它当「新建 ref」放过 ⇒ ★ ⇒ 守卫对最需要
+    # ★★   它的那个形态失效 ★★★★
+    # ★ ★ 实测依据：★ 真实 `git push` 时 git 传给 pre-push 的 stdin 里、★
+    # ★   remote sha **可能是全零**（★ 逐字：`refs/heads/main 71f6… refs/heads/main 0000…` ★）
+    # ★   ⇒ ★ 全零**不代表**「远端没有这个 ref」、★ 只代表「git 在 push 前没查远端」★
+    # ★ ★ ★ 而【★ 状态必须【★ 重建 ★】★★：★ ★ 形态 E2 刚把仓切到了
+    # ★   「真快进」态（★ ff2 分支 ★）⇒ ★ 若直接复用、★ ★ 守卫【正确地】
+    # ★   放行、★ 而门会误判成「实现有洞」★★ ⇒ ★ ⇒ ★ **E4 单独重建覆盖态 ★**
+    E4D="$TMP/e4"
+    mkdir -p "$E4D/work/scripts/checks"
+    cp "$ROOT/scripts/checks/push-ff-guard.sh" "$E4D/work/scripts/checks/" 2>/dev/null || true
+    (
+      cd "$E4D/work" || exit 1
+      git init -q . 2>/dev/null || true
+      git config user.email t@t; git config user.name t
+      git config commit.gpgsign false
+      echo base > f; git add f; git commit -qm base
+      git checkout -q -B main
+      git init -q --bare "$E4D/remote.git"
+      git remote add origin "$E4D/remote.git"
+      git push -q origin main:refs/heads/main
+      git fetch -q origin
+      git checkout -q -B side origin/main
+      echo side > s; git add s; git commit -qm side
+      git push -q origin side:refs/heads/main
+      git checkout -q main
+      git checkout -q -B mine origin/main~1
+      echo mine > m; git add m; git commit -qm mine
+    ) >/dev/null 2>&1
+    cp "$HOOK" "$E4D/work/.git/hooks/pre-push" 2>/dev/null || true
+    chmod +x "$E4D/work/.git/hooks/pre-push" 2>/dev/null || true
+    E4_LOCAL="$(cd "$E4D/work" && git rev-parse HEAD 2>/dev/null)"
+    E4_REMOTE="$(cd "$E4D/work" && git ls-remote origin refs/heads/main 2>/dev/null | awk 'NR==1{print $1}')"
+    if [ -n "$E4_LOCAL" ] && [ -n "$E4_REMOTE" ] && [ "$E4_LOCAL" != "$E4_REMOTE" ]; then
+      ok "E4 夹具成立（★ 本地 ${E4_LOCAL:0:8} ≠ 远端 ${E4_REMOTE:0:8} ★）"
+    else
+      bad "E4 夹具没造起来（★ 量具失效 ★）"
+    fi
+    ( cd "$E4D/work" && printf 'refs/heads/main %s refs/heads/main %s\n' \
+        "$E4_LOCAL" "0000000000000000000000000000000000000000" \
+        | .git/hooks/pre-push origin git@example.com:x.git ) >"$TMP/e4.log" 2>&1
+    E4=$?
+    if [ "${E4}" -eq 1 ]; then
+      ok "hook 端到端：stdin remote sha 全零、★ 而远端真实有提交 ⇒ rc=1 仍判红"
+    else
+      bad "★ hook 端到端：stdin remote sha 全零形态 rc=${E4}（应为 1）⇒ ★ ★ 实现采信了 stdin 的 remote sha ★ ★"
+      sed 's/^/      /' "$TMP/e4.log" | head -12
+    fi
   fi
+fi
+
+# ── ④e. 真实 `git push --force` 端到端（★ 本轮最核心的那一条 ★）──────
+# ★★ 为什么这条臂必需 ★★
+#   ★ ★★ 【★ git 自己【不会】拦的形态、★ 只有守卫能拦 ★】★★
+#   ★ · 普通 `git push`（非快进）⇒ **git 自己会拦**（★ 实测 rc=1、
+#   ★   报文逐字 `! [rejected] ... (non-fast-forward)` ★）⇒ ★ ⇒ ★ **实测：
+#   ★   git 在这种情形下【根本不调用 pre-push】⇒ ★ 守卫无机会介入 ★**
+#   ★ · `git push --force` ⇒ **git 不会拦**（★ 实测 rc=0、(forced update) ★）
+#   ★ ⇒ ★ ⇒ ★ **⇒ 这才是守卫存在的【★ 唯一理由 ★】★ ⇒ ★ ⇒ 本臂必须验它 ★**
+#   ★ ★ ⇒ ★ 而【★ 本臂还多验一层 ★】：★ **远端 tip 必须【未被改写】】★★
+#   ★   （★ 「hook 返回 1」不等于「远端没变」⇒ ★ ⇒ 必看远端真值 ★）
+head_ "④e. 真实 push --force 端到端：★ git 自己不拦、★ 只有守卫能拦 ★"
+if [ -d "$TMP/e4/work/.git" ] && [ -x "$TMP/e4/work/.git/hooks/pre-push" ]; then
+  # ★ 先把远端 tip 记下来（★ 用来证明「没被改写」★）
+  TIP_BEFORE="$(cd "$TMP/e4/work" && git ls-remote origin refs/heads/main 2>/dev/null | awk 'NR==1{print $1}')"
+  # ★ ★ 关键：★ 用**真实** `git push --force`（★ 不是 dry-run、★ 不是手工喂 stdin ★）★★
+  ( cd "$TMP/e4/work" && git push --force origin main ) >"$TMP/force.log" 2>&1
+  FR=$?
+  TIP_AFTER="$(cd "$TMP/e4/work" && git ls-remote origin refs/heads/main 2>/dev/null | awk 'NR==1{print $1}')"
+  if [ "${FR}" -ne 0 ]; then
+    ok "真实 push --force ⇒ rc=${FR} 拦下（★ git 自己【不会】拦这个形态 ★）"
+  else
+    bad "★ 真实 push --force rc=0（★ 未拦下 ★）⇒ ★ ★ 守卫对强推无效 ★ ★"
+    sed 's/^/      /' "$TMP/force.log" | head -12
+  fi
+  if [ "$TIP_BEFORE" = "$TIP_AFTER" ]; then
+    ok "远端 tip 未被改写（★ ${TIP_BEFORE} ⇒ ${TIP_AFTER} ★）⇒ ★ 对侧提交仍在"
+  else
+    bad "★ 远端 tip 被改写（★ ${TIP_BEFORE} ⇒ ${TIP_AFTER} ★）⇒ ★ ★ 守卫拦了却已改写历史 ★ ★"
+  fi
+  if grep -q "push-ff-guard" "$TMP/force.log" 2>/dev/null; then
+    ok "拦下的消息点明了是 push-ff-guard 拦的（★ 可归因 ★）"
+  else
+    bad "★ 拦下消息里没有 push-ff-guard 字样 ⇒ ★ 拦的人不明 ⇒ ★ 归因不清"
+  fi
+else
+  bad "④e 夹具不可用（★ ④d 的夹具没造起来 ★）"
 fi
 
 # ── ⑤ 恒绿护栏 ───────────────────────────────────────────────────────
 head_ "⑤ 恒绿护栏：判据必须真的跑起来"
-if [ "${PASS}" -ge 13 ]; then
+if [ "${PASS}" -ge 17 ]; then
   ok "本门已执行 ${PASS} 条判据（⇒ 量具有牙）"
 else
-  bad "本门只执行了 ${PASS} 条判据（< 13）⇒ ★ 量具可能失效 ★"
+  bad "本门只执行了 ${PASS} 条判据（< 17）⇒ ★ 量具可能失效 ★"
 fi
 
 # ── ⑥ 负控自证（★ 用【同一组判据】重跑本门 ★）─────────────────────
