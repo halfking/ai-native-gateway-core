@@ -17,6 +17,7 @@
 package main
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -207,5 +208,151 @@ func TestMaintainCompatUnconfiguredStillServesLegacy(t *testing.T) {
 	}
 	if response.Code != http.StatusTeapot {
 		t.Errorf("status = %d，期望 %d", response.Code, http.StatusTeapot)
+	}
+}
+
+// ── 门 7：上游 405/501 ⇒ 回落（**方法不匹配**也是「上游没服务这个请求」）──
+//
+// ★ 2026-12-06 211 真机实证（这条门守的就是那个真缺陷）：
+//
+//	211 设了 MAINTAIN_SERVICE_URL ⇒ /api/admin/releases/* 先走兼容代理。
+//	maintain 用 Go 1.22 方法化 ServeMux（"GET /admin/releases/{version}" 等），
+//	于是 POST /maintain-api/admin/releases/check 被它当成
+//	「路径存在、方法不匹配」⇒ 回 405（Allow: DELETE, GET, HEAD, PUT）。
+//	★ 405 此前不在回落名单里 ⇒ 网关直接采用上游的 405 ⇒ 网关自己注册的
+//	  POST /api/admin/releases/check（自更新「立即检查」）永远不会被执行。
+//	★ 只认 2xx 的旧契约在这里是**错**的：405 的语义是「上游不能服务这个请求」，
+//	  与 404 同族 ⇒ 必须回落，否则网关自己的端点被上游遮蔽。
+func TestMaintainCompatFallsBackOnMethodNotAllowed(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}))
+	t.Setenv("MAINTAIN_SERVICE_URL", upstream.URL)
+	legacyCalled := false
+	handler := newMaintainCompatHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		legacyCalled = true
+		w.WriteHeader(http.StatusTeapot)
+	}))
+
+	request := httptest.NewRequest(http.MethodPost, "/api/admin/releases/check", nil)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	upstream.Close()
+
+	if !legacyCalled {
+		t.Error("上游 405 时没有回落：网关自己的端点被上游的「方法不匹配」遮蔽了")
+	}
+	if response.Code != http.StatusTeapot {
+		t.Errorf("status = %d，期望 %d（回落后的响应）", response.Code, http.StatusTeapot)
+	}
+}
+
+// ── 门 7b：上游 5xx（含 501）⇒ **不**回落（5xx 已被统一改写成 503）────
+//
+// ★ 这条门是为了钉住一个**曾经写错**的实现：把 501 加进回落名单时，
+//
+//	门 7 会判红 —— 因为 ModifyResponse 把所有 5xx 改写成 503 信封，
+//	501 **根本到不了**回落判定 ⇒ 写进名单是**不可达代码**。
+//
+// ★ 口径：5xx 是「上游故障」⇒ 如实报 503，不静默换实现（与 404/405 相反）。
+func TestMaintainCompatDoesNotFallBackOnUpstream5xxIncluding501(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotImplemented)
+	}))
+	defer upstream.Close()
+
+	t.Setenv("MAINTAIN_SERVICE_URL", upstream.URL)
+	legacyCalled := false
+	handler := newMaintainCompatHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		legacyCalled = true
+		w.WriteHeader(http.StatusTeapot)
+	}))
+
+	request := httptest.NewRequest(http.MethodPost, "/api/admin/releases/check", nil)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+
+	if legacyCalled {
+		t.Error("上游 501 时回落了：上游故障必须如实报 503，不能静默换实现")
+	}
+	if response.Code != http.StatusServiceUnavailable {
+		t.Errorf("status = %d，期望 503（5xx 统一信封）", response.Code)
+	}
+}
+
+// ── 门 8：上游 2xx ⇒ 仍然采用上游（**回落名单不得扩大成「什么都回落」）**─
+//
+// ★ 门 7 的反向腿：把 405 纳入回落**不等于**把上游的 2xx 也丢掉。
+//
+//	（「遮蔽型假绿」：只放宽一层不会让门叫——所以反向腿必须单列。）
+func TestMaintainCompatStillAdoptsUpstreamOn2xxAfterMethodFallback(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("maintain"))
+	}))
+	defer upstream.Close()
+
+	t.Setenv("MAINTAIN_SERVICE_URL", upstream.URL)
+	legacyCalled := false
+	handler := newMaintainCompatHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		legacyCalled = true
+		w.WriteHeader(http.StatusTeapot)
+	}))
+
+	request := httptest.NewRequest(http.MethodPost, "/api/admin/releases/check", nil)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+
+	if legacyCalled {
+		t.Error("上游 2xx 时却回落了：迁移语义被门 7 的放宽带坏")
+	}
+	if response.Code != http.StatusOK {
+		t.Errorf("status = %d，期望 200", response.Code)
+	}
+}
+
+// ── 门 9：回落时**请求体不丢**（反代会消费 body）───────────────────────
+//
+// ★ 2026-12-06 审计发现：反代会把 r.Body 读空（httputil.ReverseProxy 转发时
+//
+//	直接消费原始 body 读者）⇒ 回落时 legacy 拿到的是**空 body**。
+//
+// ★ 后果（autoupdate 管理面）：211 上 POST /api/admin/releases（建发布版本）、
+//
+//	POST /api/admin/releases/:version/install（点安装）、…/source-build、
+//	…/gray 全都带 JSON body ⇒ 回落后 body 为空 ⇒ 绑定失败（「invalid request」）。
+//	⇒ 与门 7 是**同一条链上的第二个遮蔽**：一个遮蔽方法、一个遮蔽载荷。
+func TestMaintainCompatFallbackPreservesRequestBody(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer upstream.Close()
+
+	t.Setenv("MAINTAIN_SERVICE_URL", upstream.URL)
+	var gotBody string
+	var gotMethod string
+	handler := newMaintainCompatHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("读 legacy body 失败: %v", err)
+		}
+		gotBody = string(raw)
+		gotMethod = r.Method
+		w.WriteHeader(http.StatusTeapot)
+	}))
+
+	payload := `{"version":"2.6.20","build_seq":3430,"channel":"stable","title":"t","image_tag":"i","created_by":"admin"}`
+	request := httptest.NewRequest(http.MethodPost, "/api/admin/releases", strings.NewReader(payload))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+
+	if gotMethod != http.MethodPost {
+		t.Errorf("legacy 收到的 method = %q，期望 POST", gotMethod)
+	}
+	if gotBody != payload {
+		t.Errorf("回落后 legacy 收到的 body = %q（长度 %d），期望原文（长度 %d）\n"+
+			"★ body 被反代消费了 ⇒ 带 body 的管理端点在 211 上会绑定失败",
+			gotBody, len(gotBody), len(payload))
 	}
 }

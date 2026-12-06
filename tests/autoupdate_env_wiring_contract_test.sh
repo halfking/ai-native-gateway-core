@@ -206,7 +206,44 @@ for (( i=0; i<SH_COUNT; i++ )); do
   fi
 done
 
-# ── 判据 5（负控 ×3）：门必须真的有牙 ────────────────────────────────────
+# ── 判据 7：版本身份约定（三端统一）——末段必须是**发布序号**，不是目标机号 ──
+#
+# ★ 2026-12-06 自更新审计轮的真缺陷（211 真机读数）：
+#     211（docker 形态）的版本串 = "2.6.20-6c5bfa1b-20261206-211"
+#     154（systemd 形态）        = "2.6.20-6c5bfa1b-20261206-3238"
+#   ⇒ **同一个字段位，两种含义**：docker 路径写的是 target（211/245/154 都是
+#     纯数字！），systemd 路径写的是 build_seq。
+#   ⇒ 后果：autoupdate/version.go#splitBuildTag 按「末段纯数字 ⇒ 该段是发布
+#     序号」判别时，211 的 build_seq 被读成 **211**（真机值其实是 3420）
+#     ⇒ 同一个版本身份在两套计数器之间被误读 ⇒ 跨环境版本不可比。
+#   ⇒ 目标机号另有 version.json 的 "target" 字段承载（不必挤进版本串）。
+if [[ -f "$DOCKER_SH" ]]; then
+  if grep -q 'version="%s-%s-%s-%s" % (v.get("git_tag", "dev"), sha, date, new_seq)' "$DOCKER_SH"; then
+    ok "211：版本串末段用发布序号 new_seq（与 245/154 的 bump-version.sh 同一约定）"
+  else
+    err "211：版本串末段不是发布序号 ⇒ docker 与 systemd 两套约定不一致 ⇒ 跨环境版本身份不可比"
+  fi
+  if grep -q 'version="%s-%s-%s-%s" % (v.get("git_tag", "dev"), sha, date, target)' "$DOCKER_SH"; then
+    err "211：版本串末段仍是目标机号（target）⇒ 末段纯数字会被读成 build_seq（211 真机实测：读成 211，实际 3420）"
+  else
+    ok "211：版本串末段不是目标机号（target 另有字段承载）"
+  fi
+  if grep -q 'v.update(git_sha=sha, build_date=date, target=target, build_seq=new_seq' "$DOCKER_SH"; then
+    ok "211：version.json 仍记录 target 与 build_seq 两个字段（目标机号没有丢）"
+  else
+    err "211：version.json 的 update 块形态变了 ⇒ target / build_seq 字段可能丢失"
+  fi
+fi
+
+if [[ -f "scripts/bump-version.sh" ]]; then
+  if grep -q 'NEW_VERSION="\${GIT_TAG_PATCH}-\${HEAD_SHA}-\${HEAD_DATE}-\${NEW_SEQ}"' scripts/bump-version.sh; then
+    ok "245/154：版本串末段用发布序号 NEW_SEQ（与 211 同一约定）"
+  else
+    err "245/154：bump-version.sh 的版本串末段不是 NEW_SEQ ⇒ 两套约定不一致"
+  fi
+fi
+
+# ── 判据 5（负控 ×5）：门必须真的有牙 ────────────────────────────────────
 NEG_TMP="$(mktemp -d)"
 trap 'rm -rf "$NEG_TMP"' EXIT
 
@@ -248,6 +285,20 @@ if [[ -f "$SEAMLESS_SH" ]]; then
     err "负控失败：把 \$x 后面接全角括号后，判据 6 仍判绿 ⇒ 门没有牙"
   else
     ok "负控：把 \$x 后面接全角括号后，判据 6 如期翻红（门有牙）"
+  fi
+fi
+
+# 负控 5：把 211 的版本串末段改回目标机号 ⇒ 判据 7 必须翻红。
+if [[ -f "$DOCKER_SH" ]]; then
+  sed 's#date, new_seq))#date, target))#' "$DOCKER_SH" > "$NEG_TMP/docker_ver.sh"
+  if grep -q 'date, target))' "$NEG_TMP/docker_ver.sh"; then
+    if grep -q 'date, new_seq))' "$NEG_TMP/docker_ver.sh"; then
+      err "负控失败：把 211 版本串末段换成目标机号后，判据 7 仍判绿 ⇒ 门没有牙"
+    else
+      ok "负控：把 211 版本串末段换成目标机号后，判据 7 如期翻红（门有牙）"
+    fi
+  else
+    err "负控失败：变异脚本没生效（sed 形态与仓内不符）⇒ 负控无效"
   fi
 fi
 
