@@ -224,9 +224,9 @@ func deductOnePack(ctx context.Context, store packDeductStore, packID int64, req
 //
 // ★ 三档口径（★ 台账登记的修法 ★）★：
 //   - observed <= 0         ⇒ 该包已无可用余额（★ 被抢空／已 depleted／已 expired ★）
-//                            ⇒ **换下一包**（★ 返回 0 ★）
+//     ⇒ **换下一包**（★ 返回 0 ★）
 //   - observed >= requested ⇒ 这次失配**不是**「余额被抢」造成的（★ 多半是状态
-//                            变了 ★）⇒ ⇒ **不重试**（★ 返回 0 ★）
+//     变了 ★）⇒ ⇒ **不重试**（★ 返回 0 ★）
 //   - 否则                   ⇒ 以 observed 为**更小额度**重试 ★
 //
 // ★ 【★ 为什么必须有第二档 ★】★★★：★ 它保证**每次重试的额度都严格小于上一次**
