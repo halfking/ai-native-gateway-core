@@ -234,10 +234,27 @@ func newMaintainCompatHandler(legacy http.Handler) http.Handler {
 
 // maintainCompatFallbackHandler 把 legacy 前缀的请求先给 maintain（路径改写），
 // 只有 2xx 才采用它的响应；否则回落到 legacy（网关自己的 in-process handler）。
+//
+// ★ 2026-12-06（211 真机审计）：**回落时请求体必须保全**。
+//
+//	httputil.ReverseProxy 转发时直接消费原始 r.Body ⇒ 回落时 legacy 拿到的是
+//	**空 body** ⇒ 带 JSON body 的管理端点在 211 上会绑定失败
+//	（POST /api/admin/releases 建发布版本、POST /api/admin/releases/:version/install
+//	 点安装、…/source-build、…/gray 全都带 body）。
+//	★ 与「405 遮蔽方法」是**同一条链上的第二个遮蔽**：一个遮蔽方法、一个遮蔽载荷。
+//	★ 做法：先整体读入内存（带上限），上游与 legacy 各拿一份独立的读者；
+//	  超过上限或读失败 ⇒ 不做「先打上游再回落」，直接交给 legacy，
+//	  并把已读部分与剩余流拼回去 ⇒ legacy 仍能拿到**完整** body。
 func maintainCompatFallbackHandler(proxy http.Handler, legacy http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if legacy == nil {
 			proxy.ServeHTTP(w, r)
+			return
+		}
+		body, ok := maintainCompatBufferBody(r)
+		if !ok {
+			// body 过大或读失败 ⇒ 交给 legacy（网关自己能处理大 body）。
+			legacy.ServeHTTP(w, r)
 			return
 		}
 		// 路径改写：/api/... → /maintain-api/...
@@ -247,12 +264,14 @@ func maintainCompatFallbackHandler(proxy http.Handler, legacy http.Handler) http
 		} else if r.URL.Path == "/api" {
 			rewritten.URL.Path = maintainAPIPrefix
 		}
+		// 上游拿**独立**的一份 body 读者（反代会消费它）。
+		rewritten.Body = io.NopCloser(bytes.NewReader(body))
 
 		buffer := &maintainResponseBuffer{header: http.Header{}}
 		proxy.ServeHTTP(buffer, rewritten)
 
 		if maintainEndpointNotServed(buffer.status) {
-			// 上游没能服务这个端点 ⇒ 回落到网关自己的实现。
+			// 回落：r.Body 已被复位成一份全新的读者（见 maintainCompatBufferBody）。
 			slog.Debug("maintain compat: upstream did not serve the endpoint; falling back to in-process handler",
 				"path", r.URL.Path, "upstream_status", buffer.status)
 			legacy.ServeHTTP(w, r)
@@ -260,6 +279,33 @@ func maintainCompatFallbackHandler(proxy http.Handler, legacy http.Handler) http
 		}
 		buffer.flushTo(w)
 	})
+}
+
+// maintainCompatMaxBufferedBody 限制回落路径上一次读入内存的请求体上限。
+//
+// ★ 32 MiB：legacy 前缀里最大的载荷是 license 离线激活文件（MB 级），
+//
+//	远低于此 ⇒ 正常路径不会触发降级；触发时按「直接交给 legacy」处理。
+const maintainCompatMaxBufferedBody = 32 << 20
+
+// maintainCompatBufferBody 把请求体读入内存并**复位** r.Body。
+//
+// 返回 (body, true)：body 是完整内容，r.Body 已复位为可重读的读者。
+// 返回 (nil, false)：超出上限或读失败 —— 此时 r.Body 被复位为
+// 「已读前缀 + 未读剩余」的拼接流 ⇒ legacy 仍能读到完整 body。
+func maintainCompatBufferBody(r *http.Request) ([]byte, bool) {
+	if r.Body == nil || r.Body == http.NoBody {
+		return nil, true
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maintainCompatMaxBufferedBody+1))
+	if err != nil || len(raw) > maintainCompatMaxBufferedBody {
+		// 读失败或超限：把已读前缀接回剩余流，body 不丢。
+		r.Body = io.NopCloser(io.MultiReader(bytes.NewReader(raw), r.Body))
+		return nil, false
+	}
+	_ = r.Body.Close()
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	return raw, true
 }
 
 // maintainEndpointNotServed 判断上游状态码是否意味着「maintain 没有服务这个
@@ -275,9 +321,33 @@ func maintainCompatFallbackHandler(proxy http.Handler, legacy http.Handler) http
 //
 //	⇒ 对 legacy 客户端就是「拒绝」；回落到网关自己的 handler 后，
 //	鉴权仍由网关自己的逻辑把关（不构成越权），且端点不会被打断。
+//
+// ★ 405/501（2026-12-06 211 真机实证，**此前漏掉 ⇒ 网关自己的端点被整个遮蔽**）：
+//
+//	maintain 侧用 Go 1.22 的方法化 ServeMux 模式（"GET /admin/releases/{version}" 等），
+//	于是它对**路径存在但方法不匹配**的请求回 405（Go 自动带 Allow 头）。
+//	而 legacy 前缀里有 /api/admin/releases ⇒ 网关会把
+//	POST /api/admin/releases/check 改写成 POST /maintain-api/admin/releases/check
+//	⇒ maintain 把 "check" 当成 {version} 命中了 GET/PUT/DELETE 模式 ⇒ 回 405
+//	（实测 Allow: DELETE, GET, HEAD, PUT）。
+//	★ 405 此前**不在**回落名单里 ⇒ 网关直接采用上游的 405 ⇒ 网关自己注册的
+//	  POST /api/admin/releases/check（自更新「立即检查」）与
+//	  POST /api/admin/releases/rollback **永远不会被执行**。
+//	★ 211 真机读数（2026-12-06）：
+//	  POST /api/admin/releases/check         → 405（Allow: DELETE, GET, HEAD, PUT）
+//	  POST /api/admin/releases/rollback       → 405（同上）
+//	  POST /api/admin/releases/2.6.20/publish  → 401（回落正常 ⇒ 只有「方法不匹配」这一类被遮蔽）
+//	  154（同款二进制、无 MAINTAIN_SERVICE_URL ⇒ 走 legacy）→ 401（正常）
+//	★ 口径：405 与 404 同属「**上游没服务这个请求**」⇒ 同样回落。
+//	  5xx（含 501）仍然**不**回落 —— 它们在 ModifyResponse 里已被统一改写成
+//	  503 信封（maintain.upstream_unavailable），到不了本函数 ⇒ 501 写在这里
+//	  是**不可达代码**（门 7 实测判红过这一点：只放宽 501 不会让门叫）。
 func maintainEndpointNotServed(status int) bool {
 	switch status {
-	case http.StatusNotFound, http.StatusUnauthorized, http.StatusForbidden:
+	case http.StatusNotFound,
+		http.StatusUnauthorized,
+		http.StatusForbidden,
+		http.StatusMethodNotAllowed:
 		return true
 	default:
 		return false
