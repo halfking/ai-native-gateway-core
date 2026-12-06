@@ -23,7 +23,13 @@ package db
 // ★ ⇒ ★ 未编码也能往返 ⇒ ★ ⇒ ★ **「encode 之后一定更安全」是错的、★
 // ★ 「encode 之后一定更正确」才是对的** ★ ★★
 
-import "testing"
+import (
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
+	"testing"
+)
 
 // dsnEncodingCase 是一条「口令原文 ↔ 部署脚本产出的 percent-encoded 形态」。
 //
@@ -114,34 +120,44 @@ func TestNewPoolConfigRawPasswordMisparses(t *testing.T) {
 }
 
 // TestDSNEncodingQuoteMatchesPythonQuote 是**跨语言口径**判据：
-// ★ Go 侧记的 quoted 值必须与 **Python 的 `urllib.parse.quote(s, safe="")`** 一致 ★
+// ★ Go 侧记的 quoted 值必须与 **部署脚本实际跑的那行 python** 跑出来的结果一致 ★
 // ★ ⇒ ★ 部署脚本（★ python ★）与网关（★ Go ★）用的是同一套编码规则 ★
 //
-// ★ ★ 为什么要在 Go 里再钉一遍 python 的口径：★ ★
-// ★   部署脚本用 python3 算编码、★ 网关用 Go 解码 ⇒ ★ 两边规则一旦漂移、★
-// ★   **单边测试都绿、★ 合起来就是坏的** ⇒ ★ 这里把 python 的实测输出钉成常量 ★
+// ★ ★ 为什么不能只比两张手抄表（★ L377 轮第一版的缺陷 ★）★★
+// ★   两张表都是手写的 ⇒ ★ **改掉其中一张、★ 测试照样绿** ⇒ ★ 它守不住任何东西 ★
+// ★   ⇒ ★ 本版改成：**当场跑脚本里那行 python**、★ 再拿它的输出对表 ★
+// ★   ⇒ ★ python 不在 ⇒ ★ 显式 Skip（★ 而不是假装通过 ★）
+//
+// ★ ★ 而且还要守住「脚本那行 python 本身没被换掉」：★★
+// ★   脚本若把 `urllib.parse.quote` 换成别的编码器、★ 本测试跑的仍是旧表达式 ★
+// ★   ⇒ ★ 那就又变成「单边绿、合起来坏」⇒ ★ 故先从脚本里**抽出**那行表达式、
+// ★   ★ 拿它去跑 ★ ⇒ ★ 脚本换编码器时本测试会红 ★★
 func TestDSNEncodingQuoteMatchesPythonQuote(t *testing.T) {
-	// ★ 这张表就是「裸口令 → python3 urllib.parse.quote(raw, safe="")」的实测输出 ★
-	want := map[string]string{
-		"p@ss/w#rd":     "p%40ss%2Fw%23rd",
-		"a%b":           "a%25b",
-		"x y":           "x%20y",
-		"q?r":           "q%3Fr",
-		"s&t":           "s%26t",
-		"u:v":           "u%3Av",
-		"p+ss":          "p%2Bss",
-		"Aa1!Zz9_-.~":   "Aa1%21Zz9_-.~",
-		"tab\there":     "tab%09here",
-		"quote'and\"dq": "quote%27and%22dq",
+	const scriptRel = "../scripts/local-v4-build.sh"
+	raw, err := os.ReadFile(scriptRel)
+	if err != nil {
+		t.Fatalf("★ 读部署脚本失败（★ %v ★）★", err)
 	}
-	if len(want) != len(dsnEncodingCases) {
-		t.Fatalf("★ 用例数对不上：★ 表 %d 条、★ 清单 %d 条 ★", len(want), len(dsnEncodingCases))
+	m := regexp.MustCompile(`python3\s+-c\s+'([^']+)'`).FindSubmatch(raw)
+	if m == nil {
+		t.Fatalf("★ 部署脚本里找不到 `python3 -c '…'` 那行（★ 编码器被换掉了？ ★）★")
+	}
+	expr := string(m[1])
+
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skipf("★ 本机没有 python3 ⇒ ★ 跨语言口径判据**跳过**（★ 不当成通过 ★）：★ %v ★", err)
 	}
 	for _, tc := range dsnEncodingCases {
-		if got, ok := want[tc.raw]; !ok {
-			t.Errorf("★ 用例 %q 不在 python 实测表里 ★", tc.raw)
-		} else if got != tc.quoted {
-			t.Errorf("★ 用例 %q：★ 清单里是 %q、★ python 实测是 %q ★", tc.raw, tc.quoted, got)
+		cmd := exec.Command(py, "-c", expr, tc.raw)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("★ 用脚本那行 python 算 %q 失败：★ %v ★", tc.raw, err)
+		}
+		got := strings.TrimRight(string(out), "\n")
+		if got != tc.quoted {
+			t.Errorf("★ 用例 %q：★ Go 侧记的是 %q、★ **脚本那行 python 实跑是 %q** ★（★ 跨语言口径漂了 ★）★",
+				tc.raw, tc.quoted, got)
 		}
 	}
 }
