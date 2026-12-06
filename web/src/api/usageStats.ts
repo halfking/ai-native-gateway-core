@@ -1,4 +1,4 @@
-import { apiUrl } from './config'
+import { req } from './_core'
 
 export interface UsageStats {
   model_count?: number
@@ -28,14 +28,6 @@ export async function getUsageStats(opts: {
   if (opts.start) params.set('start', opts.start)
   if (opts.end) params.set('end', opts.end)
 
-  const response = await fetch(
-    `${apiUrl()}/admin/billing/usage-stats${params.toString() ? '?' + params.toString() : ''}`,
-    { credentials: 'include' }
-  )
-  
-  if (!response.ok) {
-    throw new Error(`Failed to fetch usage stats: ${response.statusText}`)
-  }
-  
-  return response.json()
+  const qs = params.toString() ? '?' + params.toString() : ''
+  return req('GET', `/admin/billing/usage-stats${qs}`)
 }
