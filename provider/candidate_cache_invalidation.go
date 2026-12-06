@@ -38,6 +38,31 @@ package provider
 // ⇒ 跨进程传「哪个凭据变了」就够了，且与本地语义**逐字一致**，
 // 不引入第二套「按模型失效」的语义。
 //
+// ── 为什么载荷还要带「降级与否」（2026-12-06 L385 轮）──────────────────────
+//
+// 兜底保留区（candReserve）要区分两件**方向相反**的事：
+//
+//	① **降级**（凭据被摘掉）⇒ ★ 兜底**不得** serve 一条含它的旧计划 ★
+//	② **其它**（轮换 / 路由参数变更 / 探针恢复 / 方向未知）⇒ ★ 排除集
+//	   **不动** ★（★ 排除集在保留条目的生命周期内**只增不减** ★ ⇒ ★ 它的
+//	   寿命 ≤ 候选缓存 TTL + grace ⇒ ★ **有界** ★）
+//
+// ⇒ 若载荷只有 credential_id ⇒ ★ 订阅端**分不出**这两者 ★ ⇒ ★ 刚被降级
+// ★ 的凭据会被照常 serve（★ 「假包含」★）⇒ ★ 那正是本轮要关掉的边界 ★。
+//
+// ⇒ 载荷带一个**模式位**：★ "42" ⇒ 中性（★ 与旧版本逐字兼容 ★）；
+// ★ "42:demote" ⇒ 降级 ★。
+//
+// ★ 桥**自回环**的坑（★ 本轮坐实 ★）：★ 发布进程同时订阅同一通道 ★ ⇒
+// ★ 本地失效会被应用两次（★ 一次精确、★ 一次桥回环 ★）⇒ ★ 若回环一律
+// ★ 按「降级」处理 ★ ⇒ ★ 中性失效也会变成排除 ★ ⇒ ★ **误伤**单候选
+// ★ 计划的兜底 ★ ⇒ ★ **载荷必须携带意图** ★。
+//
+// ★ 滚动升级的兼容处理（★ 本轮坐实 ★）：★ 降级事件**发两条** ★ ——
+// ★ 旧形态（★ "42" ★）让**旧实例**照常失效（★ 旧实例没有排除集的概念 ★
+// ★ ⇒ ★ 它的兜底边界在升级窗口内**仍开着** ★ ⇒ ★ 如实登记 ★）；
+// ★ 新形态（★ "42:demote" ★）让**新实例**把该凭据列入排除集 ★。
+//
 // ── 失败语义（重要）────────────────────────────────────────────────────────
 //
 //	· **发布失败**（Redis 不可达 / 通道不存在）⇒ 只记日志，**不影响本地失效**，
@@ -71,6 +96,16 @@ const (
 	// candidateCacheInvalidationAll 是「整库失效」的载荷（对应 InvalidateAllCandidateCache）。
 	candidateCacheInvalidationAll = "all"
 
+	// candidateCacheInvalidationDemoteSuffix 是「降级」模式位的后缀。
+	//
+	// ★ 载荷形态：★ "42" ⇒ 中性（★ 该凭据的判定变了、★ 但方向未知 ★）
+	// ★ ⇒ ★ 排除集**不动** ★；★ "42:demote" ⇒ 该凭据**被降级** ★ ⇒ ★
+	// ★ 订阅端要把该凭据列入兜底保留区的排除集 ★。
+	// ★ 旧载荷（★ "42" ★）**不带**模式位 ⇒ ★ 必须按「中性」解析 ★
+	// ★ （★ 向后兼容：★ 升级期间新旧实例混跑 ⇒ ★ 新实例收到旧实例的
+	// ★ 载荷时**不得**把它当成降级 ★ ⇒ ★ 否则会「假排除」★）。
+	candidateCacheInvalidationDemoteSuffix = ":demote"
+
 	// candidateCacheInvalidationPublishTimeout 是单次发布的超时上限。
 	// 走后台发布器，**不在请求热路径上**，所以给一个不短也不长的额度。
 	candidateCacheInvalidationPublishTimeout = 200 * time.Millisecond
@@ -83,46 +118,66 @@ const (
 	candidateCacheInvalidationReconnectBase = 100 * time.Millisecond
 )
 
-// encodeCandidateCacheInvalidation 把「哪个凭据的判定变了」编码成线上载荷。
+// encodeCandidateCacheInvalidation 把「哪个凭据的判定变了 + 方向」编码成线上载荷。
 //
 // credentialID <= 0 ⇒ 整库失效（与 InvalidateAllCandidateCache 语义一致）。
-func encodeCandidateCacheInvalidation(credentialID int) string {
+// demoting == true ⇒ 该凭据**被降级** ⇒ 订阅端要把它列入兜底保留区的排除集。
+func encodeCandidateCacheInvalidation(credentialID int, demoting bool) string {
 	if credentialID <= 0 {
 		return candidateCacheInvalidationAll
+	}
+	if demoting {
+		return strconv.Itoa(credentialID) + candidateCacheInvalidationDemoteSuffix
 	}
 	return strconv.Itoa(credentialID)
 }
 
 // decodeCandidateCacheInvalidation 解析线上载荷。
 //
-// 返回 (credentialID, ok)：
+// 返回 (credentialID, demoting, ok)：
 //   - credentialID == 0 且 ok=true ⇒ 整库失效
-//   - credentialID > 0 且 ok=true ⇒ 该凭据的判定变了
+//   - credentialID > 0 且 ok=true ⇒ 该凭据的判定变了；★ demoting 标方向 ★
 //   - ok=false ⇒ 载荷不可解析，调用方**跳过**该条（不阻断通道）
-func decodeCandidateCacheInvalidation(payload string) (int, bool) {
+//
+// ★ 旧载荷（★ 纯数字 ★）**没有**模式位 ⇒ ★ 按「中性」解析 ★
+// ★ （★ 向后兼容 ★）。
+func decodeCandidateCacheInvalidation(payload string) (int, bool, bool) {
 	p := strings.TrimSpace(payload)
 	if p == "" {
-		return 0, false
+		return 0, false, false
 	}
 	if p == candidateCacheInvalidationAll {
-		return 0, true
+		return 0, false, true
+	}
+	demoting := false
+	if strings.HasSuffix(p, candidateCacheInvalidationDemoteSuffix) {
+		p = strings.TrimSuffix(p, candidateCacheInvalidationDemoteSuffix)
+		demoting = true
 	}
 	id, err := strconv.Atoi(p)
 	if err != nil || id <= 0 {
-		return 0, false
+		return 0, false, false
 	}
-	return id, true
+	return id, demoting, true
+}
+
+// candidateInvalidationEvent 是待广播的一次失效事件。
+//
+// ★ demoting 标方向（★ 降级 ⇒ 订阅端把该凭据列入兜底保留区排除集 ★）。
+type candidateInvalidationEvent struct {
+	credentialID int
+	demoting     bool
 }
 
 // candidateInvalidationBridge 持有「发布器 + 订阅者」两侧的运行时状态。
 //
 //	client —— 本桥服务的缓存实例（订阅端清的是**它自己那一份**）
-//	queue  —— 本进程待广播的失效事件（凭据 ID；0 = 整库）
+//	queue  —— 本进程待广播的失效事件（★ 凭据 ID + 方向 ★；0 = 整库）
 //	rdb    —— 通道用的 Redis 连接
 type candidateInvalidationBridge struct {
 	client *Client
 	rdb    *redis.Client
-	queue  chan int
+	queue  chan candidateInvalidationEvent
 	stop   context.CancelFunc
 	wg     sync.WaitGroup
 }
@@ -155,7 +210,7 @@ func StartCandidateCacheInvalidationBridge(ctx context.Context, c *Client, rdb *
 	b := &candidateInvalidationBridge{
 		client: c,
 		rdb:    rdb,
-		queue:  make(chan int, candidateCacheInvalidationQueueSize),
+		queue:  make(chan candidateInvalidationEvent, candidateCacheInvalidationQueueSize),
 		stop:   cancel,
 	}
 
@@ -193,12 +248,21 @@ func StopCandidateCacheInvalidationBridge() {
 // ★ 不带 client 参数：广播的内容是**全局事实**（「凭据 X 的判定变了」），
 //   与「谁发布的」无关 ⇒ ⇒ 任何实例都可以发布同一条事件。
 func publishCandidateCacheInvalidation(credentialID int) {
+	publishCandidateCacheInvalidationMode(credentialID, false)
+}
+
+// publishCandidateCacheInvalidationMode 广播一次带**方向**的失效事件。
+//
+// ★ demoting == true ⇒ 「该凭据被降级」⇒ ⇒ 订阅端要把该凭据列入兜底
+// ★ 保留区的排除集 ★ ⇒ ⇒ 别的实例的末次兜底**不会** serve 一条含它的
+// ★ 旧计划 ★（★ 跨实例才是裸奔的那一侧 ★）。
+func publishCandidateCacheInvalidationMode(credentialID int, demoting bool) {
 	b := candidateInvalidationActive.Load()
 	if b == nil {
 		return
 	}
 	select {
-	case b.queue <- credentialID:
+	case b.queue <- candidateInvalidationEvent{credentialID: credentialID, demoting: demoting}:
 	default:
 		slog.Debug("candidate cache invalidation queue full; dropping broadcast",
 			"credential_id", credentialID)
@@ -212,20 +276,32 @@ func (b *candidateInvalidationBridge) runPublisher(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case credentialID := <-b.queue:
-			b.publishOne(ctx, credentialID)
+		case event := <-b.queue:
+			b.publishOne(ctx, event)
 		}
 	}
 }
 
-func (b *candidateInvalidationBridge) publishOne(ctx context.Context, credentialID int) {
+func (b *candidateInvalidationBridge) publishOne(ctx context.Context, event candidateInvalidationEvent) {
 	pubCtx, cancel := context.WithTimeout(ctx, candidateCacheInvalidationPublishTimeout)
 	defer cancel()
-	if err := b.rdb.Publish(pubCtx, candidateCacheInvalidationChannel,
-		encodeCandidateCacheInvalidation(credentialID)).Err(); err != nil {
-		// ★ 发布失败**不阻断**本地失效：本地已经清了，远端最多多活 30s。
-		slog.Warn("candidate cache invalidation broadcast failed",
-			"credential_id", credentialID, "error", err)
+	// ★ 降级事件**发两条**（★ 2026-12-06 L385 轮 ★）：
+	// ★ ① 旧形态（★ "42" ★）⇒ ★ **旧版本实例**（★ 不认识模式位 ★）仍会
+	// ★   解析并失效（★ 滚动升级期间不丢跨实例失效 ★）；
+	// ★ ② 新形态（★ "42:demote" ★）⇒ ★ 新版本实例据此把该凭据**列入**兜底
+	// ★   保留区的排除集 ★。
+	// ★ 新实例收到 ① 时按「中性」处理（★ 不动排除集 ★）⇒ ★ 两条**顺序无关**
+	// ★ ⇒ ★ 幂等 ★。
+	payloads := []string{encodeCandidateCacheInvalidation(event.credentialID, false)}
+	if event.demoting {
+		payloads = append(payloads, encodeCandidateCacheInvalidation(event.credentialID, true))
+	}
+	for _, payload := range payloads {
+		if err := b.rdb.Publish(pubCtx, candidateCacheInvalidationChannel, payload).Err(); err != nil {
+			// ★ 发布失败**不阻断**本地失效：本地已经清了，远端最多多活 30s。
+			slog.Warn("candidate cache invalidation broadcast failed",
+				"credential_id", event.credentialID, "payload", payload, "error", err)
+		}
 	}
 }
 
@@ -253,7 +329,7 @@ func (b *candidateInvalidationBridge) runSubscriber(ctx context.Context) {
 			if err != nil {
 				break
 			}
-			credentialID, ok := decodeCandidateCacheInvalidation(msg.Payload)
+			credentialID, demoting, ok := decodeCandidateCacheInvalidation(msg.Payload)
 			if !ok {
 				// 脏载荷：跳过该条，**不阻断**通道。
 				continue
@@ -263,7 +339,8 @@ func (b *candidateInvalidationBridge) runSubscriber(ctx context.Context) {
 				continue
 			}
 			// ★ 只做本地失效，**不再广播** ⇒ 不会回环。
-			b.client.invalidateCandidateCacheLocal(credentialID)
+			// ★ 模式随载荷一起到（★ 降级 ⇒ ★ 记进**客户端级降级台账** ★）。
+			b.client.invalidateCandidateCacheLocalMode(credentialID, demoting)
 		}
 
 		_ = pubsub.Close()

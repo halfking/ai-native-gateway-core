@@ -492,8 +492,24 @@ func (e *Executor) applyNodeHealthDegradeEffect(ctx context.Context, decision no
 			}
 		}
 	case nodehealth.EffectInvalidateCandidateCache:
-		e.invalidateCandidateCacheForCredential(int(decision.Node.CredentialID))
+		// ★ 2026-12-06（L385 轮 · 保留区降级边界轮）：★ 降级臂的失效走
+		// ★ **降级语义**的 API ★ ⇒ ★ 兜底保留区把该凭据**列入排除集** ★
+		// ★ ⇒ ★ 末次兜底**不会** serve 一条含刚被降级凭据的旧计划 ★。
+		//
+		// ★ 而「还原」那一臂（★ EffectRestoreBinding ★）★ 走**普通**失效 ★
+		// ★（★ 凭据变得可用 ⇒ ★ 不列排除 ★）。
+		e.invalidateCandidateCacheDemotingForCredential(int(decision.Node.CredentialID))
 	}
+}
+
+// ★ 2026-12-06（L385 轮 · 保留区降级边界轮）：★ **降级**语义的候选缓存失效
+// ★ 出口 ★ —— 注入点（invalidateCandidateCacheDemoting）未设时走生产默认 ★。
+func (e *Executor) invalidateCandidateCacheDemotingForCredential(credentialID int) {
+	if e != nil && e.invalidateCandidateCacheDemoting != nil {
+		e.invalidateCandidateCacheDemoting(credentialID)
+		return
+	}
+	provider.InvalidateCandidateCacheForCredentialDemoting(credentialID)
 }
 
 // ★ 2026-12-06（L381 轮 · S12 修法③）：★ 候选缓存失效的**唯一**出口 ★

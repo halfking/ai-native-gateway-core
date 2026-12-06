@@ -103,6 +103,15 @@ type Manager struct {
 	// Candidate cache invalidator scoped to a credential. Per-state
 	// transitions must not flush unrelated models and tenants back to the DB.
 	invalidateCandidateCache func(credentialID int)
+	// invalidateCandidateCacheDemoting is the **degradation**-flavoured
+	// invalidator (2026-12-06 · L385 round · reserve-area demotion boundary).
+	//
+	// ★ Direction matters: ★ a degradation invalidation makes the provider
+	// ★ reserve area **exclude** the credential ⇒ ⇒ the last-resort fallback
+	// ★ will not serve a stale plan that still contains it ★.
+	// ★ A recovery invalidation (★ Available false → true ★) must NOT do that
+	// ★ ⇒ ⇒ the two directions are **separate** outlets ★.
+	invalidateCandidateCacheDemoting func(credentialID int)
 
 	noCandidatesMu         sync.Mutex
 	noCandidatesDispatched map[string]time.Time
@@ -206,6 +215,37 @@ func (m *Manager) SetActiveProbeSubmitter(fn func(credID int, model string, tena
 // global invalidator in provider.
 func (m *Manager) SetInvalidateCandidateCache(fn func(credentialID int)) {
 	m.invalidateCandidateCache = fn
+}
+
+// SetInvalidateCandidateCacheDemoting wires the **degradation**-flavoured
+// invalidator.
+//
+// ★ 2026-12-06 (L385 round · reserve-area demotion boundary): ★ the two
+// ★ permanent-failure / cooling transitions below are **demotions** ★ ⇒ ⇒
+// ★ they go through this outlet ★ ⇒ ⇒ the provider reserve area excludes the
+// ★ credential ⇒ ⇒ the last-resort fallback will not serve a stale plan that
+// ★ still contains it ★.
+func (m *Manager) SetInvalidateCandidateCacheDemoting(fn func(credentialID int)) {
+	m.invalidateCandidateCacheDemoting = fn
+}
+
+// invalidateCandidateCacheDemotingForCredential notifies the cache that the
+// credential was **just taken out of rotation**.
+//
+// ★ The demoting outlet is preferred; ★ when it is not wired (★ embedders
+// ★ that only wire the neutral one ★) we fall back to it ⇒ ⇒ the invalidation
+// ★ still happens, ★ only the reserve-area exclusion is lost ★.
+func (m *Manager) invalidateCandidateCacheDemotingForCredential(credID int) {
+	if m == nil {
+		return
+	}
+	if m.invalidateCandidateCacheDemoting != nil {
+		m.invalidateCandidateCacheDemoting(credID)
+		return
+	}
+	if m.invalidateCandidateCache != nil {
+		m.invalidateCandidateCache(credID)
+	}
 }
 
 // UpdateOnSuccess 请求成功时更新状态
@@ -422,9 +462,10 @@ func (m *Manager) UpdateOnFailure(ctx context.Context, credID int, model string,
 
 		// 2026-07-03: Bug #8 fix - invalidate candidate cache when marking unavailable
 		// Without this, the router sees stale candidate list for 30s (cache TTL)
-		if m.invalidateCandidateCache != nil {
-			m.invalidateCandidateCache(credID)
-		}
+		//
+		// ★ 2026-12-06 (L385 round): ★ this is a **demotion** ⇒ ⇒ the demoting
+		// ★ outlet ⇒ ⇒ the provider reserve area excludes the credential ★.
+		m.invalidateCandidateCacheDemotingForCredential(credID)
 
 	} else if isTransient && state.ConsecutiveFails >= 3 {
 		// 2026-07-14: 免费凭据（billing_mode=free）对 transient 错误容忍。
@@ -468,9 +509,11 @@ func (m *Manager) UpdateOnFailure(ctx context.Context, credID int, model string,
 				"cooling_seconds", int(transientCooling.Seconds()),
 				"recover_at", nextRetry)
 
-			if m.invalidateCandidateCache != nil {
-				m.invalidateCandidateCache(credID)
-			}
+			// ★ 2026-12-06 (L385 round): ★ cooling is a **demotion** ⇒ ⇒ the
+			// ★ demoting outlet ⇒ ⇒ the provider reserve area excludes the
+			// ★ credential ⇒ ⇒ the last-resort fallback will not serve a stale
+			// ★ plan that still contains it ★.
+			m.invalidateCandidateCacheDemotingForCredential(credID)
 
 			// 递增退避探测 (30s → 2m → 5m)：探测用于在 cooling 期间提前发现
 			// 凭据恢复，探测成功后 UpdateFromProbe 会立即恢复路由。

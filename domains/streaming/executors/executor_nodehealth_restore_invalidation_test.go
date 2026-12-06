@@ -112,10 +112,19 @@ func TestRestoreBindingDoesNotInvalidateWhenStateWriterDisabled(t *testing.T) {
 
 // TestInvalidateCandidateCacheEffectStillInvalidates 断言：**失败路径**的
 // 失效效果**原样保留** —— 降级确实改了绑定/凭据状态，候选计划必须重算。
+//
+// ★ 2026-12-06（L385 轮 · 保留区降级边界轮）：★ 降级臂的失效现在走
+// ★ **降级**语义的注入点（★ invalidateCandidateCacheDemoting ★）★ ⇒ ★
+// ★ 兜底保留区把该凭据**列入排除集** ★ ⇒ ★ 末次兜底**不会** serve 一条
+// ★ 含刚被降级凭据的旧计划 ★。
+// ★ 而**还原**臂（★ EffectRestoreBinding ★）★ 走**普通**注入点 ★
+// ★（★ 凭据变得可用 ⇒ ★ 不列排除 ★）★ —— ★ 方向相反的两件事 ★。
 func TestInvalidateCandidateCacheEffectStillInvalidates(t *testing.T) {
 	e := &Executor{}
 	invalidated := 0
+	demoted := 0
 	e.invalidateCandidateCache = func(int) { invalidated++ }
+	e.invalidateCandidateCacheDemoting = func(int) { demoted++ }
 
 	adapter := executorNodeHealthAdapter{executor: e}
 	decision := nodehealth.Decision{
@@ -125,7 +134,39 @@ func TestInvalidateCandidateCacheEffectStillInvalidates(t *testing.T) {
 	if err := adapter.ApplyNodeHealthDecision(context.Background(), decision); err != nil {
 		t.Fatalf("ApplyNodeHealthDecision failed: %v", err)
 	}
+	if demoted != 1 {
+		t.Fatalf("demoting candidate cache invalidations = %d, want 1", demoted)
+	}
+	if invalidated != 0 {
+		t.Fatalf("plain candidate cache invalidations = %d, want 0 (the degrade arm must use the demoting outlet)", invalidated)
+	}
+}
+
+// TestRestoreBindingUsesPlainInvalidationOutlet 断言：**还原**臂走**普通**
+// 失效出口（★ 不列排除 ★）★ —— ★ 方向相反的两件事 ★。
+//
+// ★ 为什么这条必须钉：★ 若还原也走降级出口 ★ ⇒ ★ 凭据刚恢复就被列入
+// ★ 排除集 ★ ⇒ ★ 单候选计划的兜底**永远**失效 ⇒ ★ 500 回归 ★。
+func TestRestoreBindingUsesPlainInvalidationOutlet(t *testing.T) {
+	state := &restoreChangedStateFake{enabled: true, changed: true}
+	e := &Executor{NodeHealthState: state}
+	invalidated := 0
+	demoted := 0
+	e.invalidateCandidateCache = func(int) { invalidated++ }
+	e.invalidateCandidateCacheDemoting = func(int) { demoted++ }
+
+	adapter := executorNodeHealthAdapter{executor: e}
+	decision := nodehealth.Decision{
+		Node:    nodehealth.NodeKey{CredentialID: 42, Model: "model-a"},
+		Effects: []nodehealth.Effect{{Kind: nodehealth.EffectRestoreBinding}},
+	}
+	if err := adapter.ApplyNodeHealthDecision(context.Background(), decision); err != nil {
+		t.Fatalf("ApplyNodeHealthDecision failed: %v", err)
+	}
 	if invalidated != 1 {
-		t.Fatalf("candidate cache invalidations = %d, want 1", invalidated)
+		t.Fatalf("plain candidate cache invalidations = %d, want 1", invalidated)
+	}
+	if demoted != 0 {
+		t.Fatalf("demoting candidate cache invalidations = %d, want 0 (a restored credential must not be excluded)", demoted)
 	}
 }

@@ -360,7 +360,10 @@ func (h *PIAnalysisHandler) invalidateOpsCaches(records []AppliedOpsRecord) {
 		}
 		if raw, ok := rec.New["credentials_disabled"].([]int64); ok {
 			for _, cid := range raw {
-				provider.InvalidateCandidateCacheForCredential(int(cid))
+				// ★ 2026-12-06（L385 轮 · 保留区降级边界轮）：★ disable_node
+				// ★ 是**降级**语义（★ 凭据被摘掉 ★）⇒ ★ 兜底保留区把该凭据
+				// ★ **列入排除集** ★ ⇒ ★ 末次兜底**不会** serve 含它的旧计划 ★。
+				provider.InvalidateCandidateCacheForCredentialDemoting(int(cid))
 			}
 		}
 	}

@@ -133,6 +133,14 @@ type ModelProbeRunner struct {
 	// ★ nil 可空：未注入时（单测/非网关进程）本 runner 照旧工作，
 	//   只是不做缓存失效 ⇒ **不构成新的失败模式**。
 	invalidateCandidateCache func(credentialID int)
+	// invalidateCandidateCacheDemoting 是「**降级**」语义的失效注入点
+	// （2026-12-06 · L385 轮 · 保留区降级边界轮）。
+	//
+	// ★ 与上面的注入点**分开**（★ 方向相反的两件事 ★）：★ 「判定变了」
+	// ★ 的方向**未知** ⇒ ★ 中性事件 **不动**兜底保留区的排除集 ★；
+	// ★ 「这个绑定**刚被判死**」⇒ ★ 兜底保留区把该凭据**列入排除集** ★
+	// ★ ⇒ ★ 末次兜底**不会** serve 一条含刚被降级凭据的旧计划 ★。
+	invalidateCandidateCacheDemoting func(credentialID int)
 }
 
 type manualProbeTask struct {
@@ -175,6 +183,27 @@ func (r *ModelProbeRunner) invalidateCandidateCacheForCredential(credentialID in
 		return
 	}
 	r.invalidateCandidateCache(credentialID)
+}
+
+// SetInvalidateCandidateCacheDemoting wires the **降级**语义的失效器。
+//
+// ★ 2026-12-06（L385 轮 · 保留区降级边界轮）：★ broken_confirmed 那一臂
+// ★ 写的是「绑定被判死」（★ cmb.available=FALSE ★）⇒ ⇒ 兜底保留区必须把
+// ★ 该凭据**列入排除集** ★ ⇒ ★ 末次兜底**不会** serve 含它的旧计划 ★。
+func (r *ModelProbeRunner) SetInvalidateCandidateCacheDemoting(fn func(credentialID int)) {
+	if r == nil {
+		return
+	}
+	r.invalidateCandidateCacheDemoting = fn
+}
+
+// invalidateCandidateCacheDemotingForCredential 把「该凭据**刚被判死**」
+// 通知出去。nil 注入 ⇒ 静默跳过（★ 与中性注入点同款降级语义 ★）。
+func (r *ModelProbeRunner) invalidateCandidateCacheDemotingForCredential(credentialID int) {
+	if r == nil || r.invalidateCandidateCacheDemoting == nil || credentialID == 0 {
+		return
+	}
+	r.invalidateCandidateCacheDemoting(credentialID)
 }
 
 // SetResponsesCapabilitySink wires durable capability feedback from native
@@ -1340,6 +1369,11 @@ func (r *ModelProbeRunner) applyResult(
 		// 2026-11-11（缓存与路由状态即时同步轮）：绑定被标成不可用 ⇒
 		//   **候选计划的候选集变了** ⇒ ⇒ 缓存里那条计划必须立刻作废
 		//   ⇒ ⇒ 否则已被判死的桶还能再被选中最多 30s（candidateCacheTTL）。
+		//
+		// ★ 2026-12-06（L385 轮 · 保留区降级边界轮）：★ 这一臂是**降级**
+		// ★ （★ 绑定被判死 ★）⇒ ⇒ 走**降级**注入点 ★ ⇒ ⇒ 兜底保留区把
+		// ★ 该凭据**列入排除集** ★ ⇒ ⇒ 末次兜底**不会** serve 含它的旧计划 ★。
+		r.invalidateCandidateCacheDemotingForCredential(t.CredentialID)
 		r.invalidateCandidateCacheForCredential(t.CredentialID)
 	case "healthy_confirmed":
 		_, err := r.db.Exec(ctx, `
