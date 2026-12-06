@@ -255,14 +255,28 @@ func TestDataInitToken_RejectsTamperedToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("issue failed: %v", err)
 	}
-	rawPart, macPart, _ := strings.Cut(token, ".")
-	// 换掉载荷（保留原签名）⇒ 必须被拒。
-	tampered := "00" + rawPart[2:] + "." + macPart
+	rawPart, macPart, ok := strings.Cut(token, ".")
+	if !ok || rawPart == "" || macPart == "" {
+		t.Fatalf("issue returned malformed token %q", token)
+	}
+	rawBytes, err := hex.DecodeString(rawPart)
+	if err != nil || len(rawBytes) == 0 {
+		t.Fatalf("payload hex decode failed: %v (raw=%q)", err, rawPart)
+	}
+	// 换掉载荷第一字节（保留原签名）⇒ 必须被拒。
+	// ★ 不用 "00"+rawPart[2:]：若载荷恰以 00 开头则「篡改」是空操作，
+	//   会偶发绿变红（deploy-gate 误判为新红）。XOR 保证字节一定变。
+	rawBytes[0] ^= 0xff
+	tampered := hex.EncodeToString(rawBytes) + "." + macPart
 	if err := verifyDataInitToken(tampered, p, []string{"request_records"}); err == nil {
 		t.Fatal("expected tampered token to be rejected")
 	}
-	// 换掉签名 ⇒ 必须被拒。
-	tampered2 := rawPart + "." + "00" + macPart[2:]
+	macBytes, err := hex.DecodeString(macPart)
+	if err != nil || len(macBytes) == 0 {
+		t.Fatalf("mac hex decode failed: %v (mac=%q)", err, macPart)
+	}
+	macBytes[0] ^= 0xff
+	tampered2 := rawPart + "." + hex.EncodeToString(macBytes)
 	if err := verifyDataInitToken(tampered2, p, []string{"request_records"}); err == nil {
 		t.Fatal("expected bad signature to be rejected")
 	}
