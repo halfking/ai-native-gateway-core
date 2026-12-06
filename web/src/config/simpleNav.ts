@@ -57,6 +57,20 @@ export const SIMPLE_GROUP_PATHS: Record<string, readonly string[]> = {
  * 简易模式点击时跳到两字段签发页 `/simple/keys`。
  * ★ 改写表的 key 必须是专家面 path；value 可以是专家面没有的简化页。
  */
+
+/**
+ * 预览 IA（next）下的简易模式分组投影。
+ * key = NAV_GROUPS_NEXT 的组 id；value = 该组在简易模式下保留的 path。
+ * 直链仍用 SIMPLE_DIRECT_PATHS（path 与默认相同）。
+ */
+export const SIMPLE_GROUP_PATHS_NEXT: Record<string, readonly string[]> = {
+  access: ['/keys', '/examples', '/examples#auto-config'],
+  'models-providers': ['/models', '/providers'],
+  'usage-billing': ['/tenant/usage'],
+  identity: ['/users', '/tenants'],
+  help: ['/help'],
+}
+
 export const SIMPLE_HREF_REWRITE: Readonly<Record<string, string>> = {
   '/keys': '/simple/keys',
 }
@@ -90,7 +104,9 @@ export interface SimpleNavResult {
 export function buildSimpleNav(
   primaryItems: NavItem[],
   groups: NavGroup[],
+  opts?: { groupPaths?: Record<string, readonly string[]> },
 ): SimpleNavResult {
+  const groupPaths = opts?.groupPaths ?? SIMPLE_GROUP_PATHS
   // ① 展平成有序条目流：先主链接，后分组（保持专家面顺序）
   const ordered: { item: NavItem; groupId: string }[] = []
   for (const item of primaryItems) ordered.push({ item, groupId: 'primary' })
@@ -110,8 +126,8 @@ export function buildSimpleNav(
       direct.push(rendered)
       continue
     }
-    const target = Object.keys(SIMPLE_GROUP_PATHS).find((gid) =>
-      SIMPLE_GROUP_PATHS[gid].includes(item.path),
+    const target = Object.keys(groupPaths).find((gid) =>
+      groupPaths[gid].includes(item.path),
     )
     if (target) {
       const bucket = byGroup.get(target) ?? []

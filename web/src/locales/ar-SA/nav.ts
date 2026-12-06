@@ -12,7 +12,19 @@ export default {
     chat: "محادثة",
     plugins: "الإضافات",
     advanced: 'متقدم',
-    opsplatform: "مركز العمليات"
+    opsplatform: "مركز العمليات",
+    overview: 'Overview & observability',
+    access: 'Access',
+    modelsProviders: 'Models & providers',
+    usageBilling: 'Usage & billing',
+    identity: 'Identity & tenants',
+    reliability: 'Routing & reliability',
+    security: 'Security & compliance',
+    commerce: 'Commerce',
+    system: 'System settings',
+    extensions: 'Extensions',
+    help: 'Help',
+
   },
   item: {
     operationsOverview: 'نظرة عامة على العمليات',
@@ -143,5 +155,13 @@ export default {
   // 2026-09-21: 导航徽标 tooltip
   badge: {
     formatAnomalies: 'شذوذ الطلبات غير المحلول',
+  },
+
+  iaPreview: {
+    tryNext: 'Try new console',
+    backCurrent: 'Back to classic',
+    badge: 'New IA preview (RTL layout)',
+    hintNext: 'Previewing task-based nav; routes unchanged. Switch back anytime.',
+    hintCurrent: 'Preview the target information architecture (default stays classic).',
   },
 }

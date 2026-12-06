@@ -12,7 +12,19 @@ export default {
     chat: "對話",
     plugins: "外掛",
     advanced: '進階',
-    opsplatform: "維運平台"
+    opsplatform: "維運平台",
+    overview: '總覽與觀測',
+    access: '接入',
+    modelsProviders: '模型與供應商',
+    usageBilling: '用量與帳單',
+    identity: '身份與租戶',
+    reliability: '路由與可靠性',
+    security: '安全與合規',
+    commerce: '經營中心',
+    system: '系統設定',
+    extensions: '擴充',
+    help: '說明',
+
   },
   item: {
     operationsOverview: '營運總覽',
@@ -143,5 +155,13 @@ export default {
   // 2026-09-21: 导航徽标 tooltip
   badge: {
     formatAnomalies: '未解決的請求側異常',
+  },
+
+  iaPreview: {
+    tryNext: '試用新控制台',
+    backCurrent: '返回舊版',
+    badge: '新 IA 預覽',
+    hintNext: '正在預覽任務面選單；路徑未變，可隨時返回舊版',
+    hintCurrent: '切換到目標資訊架構選單預覽（不影響預設使用者）',
   },
 }

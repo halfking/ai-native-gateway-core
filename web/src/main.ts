@@ -16,6 +16,8 @@ import './styles/responsive-base.css'
 import './styles/hyper.css'
 import './styles/foldable.css'
 import { initErrorReporter, createVueErrorHandler } from './utils/errorReporter'
+// IA preview boot（与 theme 同构：模块加载即 detect + data-ia / localStorage）
+import './composables/useIaPreview'
 
 // 初始化全局错误上报
 initErrorReporter()

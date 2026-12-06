@@ -32,7 +32,7 @@ describe('AppTopbar responsive navigation', () => {
     // 汉堡分支：v-if="isMobile" 的按钮，点击打开共享抽屉开关
     expect(source).toMatch(/<button[^]*v-if="isMobile"[\s\S]*?class="app-topbar__hamburger"[\s\S]*?@click="navDrawerOpen = true"/)
     // 桌面分支：nav 用 v-else 渲染，>=1024 DOM 结构与改造前一致
-    expect(source).toMatch(/<nav v-else class="app-topbar__nav"/)
+    expect(source).toMatch(/<nav v-else(?:-if="!isNextIa")? class="app-topbar__nav"/)
   })
 
   // 2026-10-12 审计（2543 轮 GUI 验收，1280 视口实测）：EN 菜单总宽 ~922px，

@@ -12,7 +12,19 @@ export default {
     chat: "Chat",
     plugins: "Plugins",
     advanced: 'Avancé',
-    opsplatform: "Centre des opérations"
+    opsplatform: "Centre des opérations",
+    overview: 'Aperçu & observabilité',
+    access: 'Accès',
+    modelsProviders: 'Modèles & fournisseurs',
+    usageBilling: 'Usage & facturation',
+    identity: 'Identité & locataires',
+    reliability: 'Routage & fiabilité',
+    security: 'Sécurité & conformité',
+    commerce: 'Commerce',
+    system: 'Paramètres système',
+    extensions: 'Extensions',
+    help: 'Aide',
+
   },
   item: {
     operationsOverview: 'Vue d\'ensemble opérationnelle',
@@ -143,5 +155,13 @@ export default {
   // 2026-09-21: 导航徽标 tooltip
   badge: {
     formatAnomalies: 'Anomalies de requête non résolues',
+  },
+
+  iaPreview: {
+    tryNext: 'Try new console',
+    backCurrent: 'Back to classic',
+    badge: 'New IA preview',
+    hintNext: 'Previewing task-based nav; routes unchanged. Switch back anytime.',
+    hintCurrent: 'Preview the target information architecture (default stays classic).',
   },
 }

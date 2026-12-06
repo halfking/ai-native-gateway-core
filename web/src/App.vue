@@ -12,12 +12,14 @@ import ChangePasswordDialog from './components/ChangePasswordDialog.vue'
 import UserInfoDialog from './components/UserInfoDialog.vue'
 import LanguageSelector from './components/LanguageSelector.vue'
 import ThemeToggle from './components/ThemeToggle.vue'
+import IaPreviewSidebar from './components/shell/IaPreviewSidebar.vue'
 import AppTopbar from './components/shell/AppTopbar.vue'
 // 2026-10-15 r1033：流量数据地平线告示（前一代 v1 停更横幅已退役）——
 // 判据基于 session_turns 新鲜度 × hub 流量信号，全局横幅，且取不到时
 // 也要显示（见 composable 的三态说明）。
 import DataHorizonBanner from './components/shell/DataHorizonBanner.vue'
 import { refreshDataHorizon } from './composables/useDataHorizon'
+import { useIaPreview, syncIaPreviewFromLocation } from './composables/useIaPreview'
 import { fetchSystemTimezone } from './utils/systemTimezone'
 // 2026-10-05 部署序号更新提示（docs/UI规范/18 §4 / §10.3 步骤 4）：
 // 桌面侧只接 deploy-seq 检查 + 非阻塞提示条，不接 SW。
@@ -232,6 +234,16 @@ watch(isLoggedIn, (loggedIn) => {
 // 2026-09-13 方案 §4.4 P1c：访客壳 <768px 收纳为汉堡 + AppNavDrawer。
 // guest-nav 桌面态（>=768）不动；断点用 isTablet(>=768) 而非 isMobile(<1024)。
 const { isTablet } = useBreakpoint()
+const { isNextIa } = useIaPreview()
+
+// URL ?ia= 在任意页切换时立即覆盖并写入 localStorage（与 theme 同构）
+watch(
+  () => route.query.ia,
+  () => {
+    syncIaPreviewFromLocation()
+  },
+)
+
 
 // 现有 guest-nav 的 6 个静态链接数组化（抽屉数据源）
 const guestNavLinks = [
@@ -310,6 +322,8 @@ async function handleChangePasswordSuccess() {
       @logout="logout"
     />
     <DataHorizonBanner />
+    <div class="app-body" :class="{ 'app-body--ia-next': isNextIa }">
+    <IaPreviewSidebar v-if="isNextIa" />
     <main class="main-content">
       <div v-if="passwordSuccessMessage" class="main-banner">
         <div class="alert alert-success header-alert">{{ passwordSuccessMessage }}</div>
@@ -328,6 +342,7 @@ async function handleChangePasswordSuccess() {
         </RouterView>
       </section>
     </main>
+    </div>
     <!-- 移动导航抽屉挂载点（Teleport 到 body；遮罩 z-index 对齐既有弹层约定） -->
     <AppNavDrawer />
 
@@ -404,6 +419,37 @@ async function handleChangePasswordSuccess() {
 </template>
 
 <style scoped>
+
+.app-body {
+  display: flex;
+  align-items: stretch;
+  min-height: 0;
+  flex: 1;
+}
+.app-body--ia-next .main-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.app-layout--topbar .app-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.app-layout--topbar .app-body .main-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.app-layout {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
 /*
  * compact 路由转场（docs/UI规范/12 §7，2026-10-05）。
  * 只动 opacity（GPU 合成，禁 layout 属性）；160ms 与 web-mobile 的 page-fade 对齐。
@@ -468,6 +514,7 @@ async function handleChangePasswordSuccess() {
 .app-layout--topbar {
   flex-direction: column;
   overflow: visible;
+  --app-topbar-h: 64px;
 }
 .app-layout--topbar .main-content {
   flex: 1 1 auto;

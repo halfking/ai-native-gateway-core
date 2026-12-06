@@ -15,6 +15,17 @@ export default {
     chat: 'Chat',
     plugins: 'Plugins',
     advanced: 'Advanced',
+    overview: 'Overview & observability',
+    access: 'Access',
+    modelsProviders: 'Models & providers',
+    usageBilling: 'Usage & billing',
+    identity: 'Identity & tenants',
+    reliability: 'Routing & reliability',
+    security: 'Security & compliance',
+    commerce: 'Commerce',
+    system: 'System settings',
+    extensions: 'Extensions',
+    help: 'Help',
   },
 
   item: {
@@ -141,5 +152,13 @@ export default {
   // 2026-09-21: 导航徽标 tooltip
   badge: {
     formatAnomalies: 'Unresolved request-side anomalies',
+  },
+
+  iaPreview: {
+    tryNext: 'Try new console',
+    backCurrent: 'Back to classic',
+    badge: 'New IA preview',
+    hintNext: 'Previewing task-based nav; routes unchanged. Switch back anytime.',
+    hintCurrent: 'Preview the target information architecture (default stays classic).',
   },
 }
