@@ -877,7 +877,7 @@ guards-archive-tool: ## 归档工具自测门（快门 · 跑 `scripts/tools/arc
 	@bash $(CURDIR)/scripts/tools/test_archive_declare_commit.sh
 	@bash $(CURDIR)/tests/archive_tool_ci_wiring_test.sh
 
-guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-deploy-ledger-selftest guards-select-star-order-selftest guards-maestro-flow-anchor guards-deploy-site-domain guards-freellm-landing ## 运行**CI 预算内**的审计守卫（快门 + **Maestro flow 锚点存在性门** + installer 跨模块门 + shell 门 + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门 + **部署通道覆盖门的夹具测试（方案 C · 七臂 · 纯 shell 零依赖）** + **站点域声明门（★ L357 轮接进快门 ⇒ 此前无调用方从未自动跑 ★）** + **FreeLLM 落点单一真源门（★ L361 轮接进快门 ⇒ 守「启动期与请求期不共用解析」那个形态 ★）**；不含 ursmcheck 慢门）
+guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-deploy-ledger-selftest guards-select-star-order-selftest guards-maestro-flow-anchor guards-deploy-site-domain guards-freellm-landing guards-trusted-proxy-cidrs ## 运行**CI 预算内**的审计守卫（快门 + **Maestro flow 锚点存在性门** + installer 跨模块门 + shell 门 + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门 + **部署通道覆盖门的夹具测试（方案 C · 七臂 · 纯 shell 零依赖）** + **站点域声明门（★ L357 轮接进快门 ⇒ 此前无调用方从未自动跑 ★）** + **FreeLLM 落点单一真源门（★ L361 轮接进快门 ⇒ 守「启动期与请求期不共用解析」那个形态 ★）**；不含 ursmcheck 慢门）
 	$(GO) test $(GUARD_PACKAGES) -count=1 -timeout=600s
 
 # scripts/deploy-seamless-site_domain_test.sh —— 站点域声明门（★ 2026-12-04 落仓、
@@ -925,6 +925,31 @@ guards-deploy-site-domain: ## 站点域声明门（快门 · 纯 bash3.2 · 零�
 .PHONY: guards-freellm-landing
 guards-freellm-landing: ## FreeLLM 落点单一真源门（快门 · 纯 bash3.2 · 零依赖 · L361 轮接进 CI 快门族）
 	@bash $(CURDIR)/scripts/freellm-landing-single-source_test.sh
+
+# tests/freellm_trusted_proxy_cidrs_test.sh —— 「trusted-proxy 白名单」配置契约门
+# （★ 2026-12-06 L361 轮落仓并接线 ★）。
+#
+# ★★ 为什么必须接进 guards-fast（★ 否则这批判据在 CI 上是死的 ★）★★
+#   · 本仓唯一在跑的载体是 `.workflow/main-verify.yml` ⇒ ★ 它跑的是 `make guards-fast`
+#   · ★ 而这条门守的正是【L361 轮实测出来的一个真实配置缺陷】★★
+#
+# ★★ 那条缺陷（★ 逐条实测 ★）★★
+#   ★ 内置默认表（★ `config/config.go#defaultTrustedProxyCIDRs` ★）＝
+#   ★ `127.0.0.1/32,::1/128`（★ loopback ★）
+#   ★ 而【本仓三台的 nginx 与网关【都同机】】（★ 实测：★ upstream 逐字是
+#   ★ `127.0.0.1:8781` ★）⇒ ★ **nginx 转发时的直接对端就是 loopback** ★
+#   ★ ⇒ ★ ⇒ **⇒ 白名单不含 loopback ⇒ nginx 设的 `X-Real-IP $remote_addr`
+#   ★   （★ 真实客户端 IP ★）永远不被采信** ★
+#   ★ ⇒ ★ ⇒ 而【L361 轮之前、★ 仓内 env 样例给的正是
+#   ★ `10.0.0.0/8,192.168.0.0/16`】★ ⇒ ★ ★ **照样例部署、★ 就【必然】
+#   ★   拿不到真实客户端 IP** ★ ★
+#
+# ★ 门判什么（★ 4 项 ★）：★ ① 样例不得设成不含 loopback 的宽泛网段 ★
+# ★ ② 样例不得设成宽泛内网段（★ 会让该网段内任何主机都能伪造 XFF ★）
+# ★ ③ 内置默认表必须覆盖 loopback ★ ④ 负控自证（★ 改回宽泛网段 ⇒ 本门红 ★）
+.PHONY: guards-trusted-proxy-cidrs
+guards-trusted-proxy-cidrs: ## trusted-proxy 白名单配置契约门（快门 · 纯 bash3.2 · 零依赖 · L361 轮接进 CI 快门族）
+	@bash $(CURDIR)/tests/freellm_trusted_proxy_cidrs_test.sh
 
 # scripts/guards/check-shell-fullwidth-var.sh —— 「裸 $VAR 紧跟非 ASCII 字节」门。
 #
