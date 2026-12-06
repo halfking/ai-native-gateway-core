@@ -477,4 +477,12 @@ export default {
     expired: 'Caducado',
     disabled: 'Desactivado',
   },
+  edit: {
+    title: 'Editar inquilino - {code}',
+    nameLabel: 'Nombre del inquilino',
+    statusLabel: 'Estado',
+    contactLabel: 'Correo de contacto',
+    descLabel: 'Descripción',
+    nameRequired: 'Introduce el nombre del inquilino',
+  },
 }

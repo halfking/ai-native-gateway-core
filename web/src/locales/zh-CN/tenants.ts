@@ -490,4 +490,12 @@ export default {
     expired: '过期',
     disabled: '已禁用',
   },
+  edit: {
+    title: '编辑租户 - {code}',
+    nameLabel: '租户名称',
+    statusLabel: '状态',
+    contactLabel: '联系邮箱',
+    descLabel: '描述',
+    nameRequired: '请填写租户名称',
+  },
 }

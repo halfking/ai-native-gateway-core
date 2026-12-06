@@ -477,4 +477,12 @@ export default {
     expired: '有効期限切れ',
     disabled: '無効化',
   },
+  edit: {
+    title: 'テナントを編集 - {code}',
+    nameLabel: 'テナント名',
+    statusLabel: 'ステータス',
+    contactLabel: '連絡先メール',
+    descLabel: '説明',
+    nameRequired: 'テナント名を入力してください',
+  },
 }

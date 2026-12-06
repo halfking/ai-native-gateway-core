@@ -477,4 +477,12 @@ export default {
     expired: 'Expiré',
     disabled: 'Désactivé',
   },
+  edit: {
+    title: 'Modifier le locataire - {code}',
+    nameLabel: 'Nom du locataire',
+    statusLabel: 'Statut',
+    contactLabel: 'E-mail de contact',
+    descLabel: 'Description',
+    nameRequired: 'Veuillez saisir le nom du locataire',
+  },
 }

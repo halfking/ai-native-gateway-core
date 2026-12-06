@@ -477,4 +477,12 @@ export default {
     expired: 'Abgelaufen',
     disabled: 'Deaktiviert',
   },
+  edit: {
+    title: 'Mandant bearbeiten - {code}',
+    nameLabel: 'Mandantenname',
+    statusLabel: 'Status',
+    contactLabel: 'Kontakt-E-Mail',
+    descLabel: 'Beschreibung',
+    nameRequired: 'Bitte den Mandantennamen eingeben',
+  },
 }

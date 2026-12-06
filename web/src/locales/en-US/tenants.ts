@@ -487,4 +487,12 @@ export default {
     expired: 'Expired',
     disabled: 'Disabled',
   },
+  edit: {
+    title: 'Edit tenant - {code}',
+    nameLabel: 'Tenant name',
+    statusLabel: 'Status',
+    contactLabel: 'Contact email',
+    descLabel: 'Description',
+    nameRequired: 'Please enter the tenant name',
+  },
 }

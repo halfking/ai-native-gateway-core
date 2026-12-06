@@ -477,4 +477,12 @@ export default {
     expired: '過期',
     disabled: '已停用',
   },
+  edit: {
+    title: '編輯租戶 - {code}',
+    nameLabel: '租戶名稱',
+    statusLabel: '狀態',
+    contactLabel: '聯絡郵箱',
+    descLabel: '描述',
+    nameRequired: '請填寫租戶名稱',
+  },
 }

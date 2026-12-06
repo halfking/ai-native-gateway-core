@@ -477,4 +477,12 @@ export default {
     expired: 'منتهي الصلاحية',
     disabled: 'معطّل',
   },
+  edit: {
+    title: 'تحرير المستأجر - {code}',
+    nameLabel: 'اسم المستأجر',
+    statusLabel: 'الحالة',
+    contactLabel: 'البريد الإلكتروني للتواصل',
+    descLabel: 'الوصف',
+    nameRequired: 'يرجى إدخال اسم المستأجر',
+  },
 }

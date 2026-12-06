@@ -848,13 +848,6 @@ export function getUserStats(userId: number, days = 30) {
 }
 
 export const TENANT_STATUSES = ['active', 'trial', 'suspended', 'expired', 'disabled'] as const
-export const TENANT_STATUS_LABELS: Record<string, string> = {
-  active: '正常',
-  trial: '试用',
-  suspended: '暂停',
-  expired: '过期',
-  disabled: '已禁用',
-}
 export const TENANT_STATUS_COLORS: Record<string, string> = {
   active: 'badge-green',
   trial: 'badge-blue',
