@@ -743,10 +743,17 @@ type Executor struct {
 	// scope contracts observable without a real PostgreSQL pool.
 	NodeHealthState interface {
 		Enabled() bool
-		RestoreOnSuccess(context.Context, int, string) error
+		// ★ 2026-12-06（L381 轮 · S12 修法③）：★ RestoreOnSuccess 额外回报
+		// ★ 「本次是否真改了计划可见状态」★（★ bool = changed ★）★
+		// ★ ⇒ 执行器只在「真改了」时才失效候选缓存 ★。
+		RestoreOnSuccess(context.Context, int, string) (bool, error)
 		WriteOnError(context.Context, int, string, credential.Failure) error
 		SetCredentialUnavailable(context.Context, int, credential.Failure) error
 	}
+	// ★ 2026-12-06（L381 轮 · S12 修法③）：★ 候选缓存失效的注入点 ★
+	// ★ —— nil 时走 provider.InvalidateCandidateCacheForCredential（★ 生产默认 ★）
+	// ★ —— 单测用它观察「执行器到底有没有发起失效」★
+	invalidateCandidateCache func(credentialID int)
 	// NodeOutcomeReducer is the dispatch-attempt node-health authority. Main may
 	// inject a process-shared reducer; when nil, the executor constructs one
 	// lazily on first dispatch attempt. NodeHealthAdapter is optional; when nil,

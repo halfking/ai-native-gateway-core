@@ -87,8 +87,14 @@ func TestRestoreOnSuccessResetsProbeBackoffLadder(t *testing.T) {
 		WillReturnResult(pgxmock.NewResult("UPDATE", 1))
 	mockDB.ExpectCommit()
 
-	if err := w.RestoreOnSuccess(t.Context(), 31, ""); err != nil {
+	changed, err := w.RestoreOnSuccess(t.Context(), 31, "")
+	if err != nil {
 		t.Fatalf("RestoreOnSuccess failed: %v", err)
+	}
+	// ★ 本例的夹具：★ availability_state 那条命中 1 行、★ 绑定那条也命中 1 行
+	// ★ ⇒ ★ 真改了计划可见状态 ⇒ changed=true ★。
+	if !changed {
+		t.Fatalf("RestoreOnSuccess changed = false, want true (availability/binding rows were updated)")
 	}
 	if err := mockDB.ExpectationsWereMet(); err != nil {
 		t.Fatalf("RestoreOnSuccess SQL mismatch: %v", err)

@@ -60,19 +60,32 @@ func (w *Writer) Enabled() bool {
 // rawModel is the model that just succeeded. If empty, every binding on
 // the credential is restored (legacy behaviour for callers that don't
 // know the model — only used by tests).
-func (w *Writer) RestoreOnSuccess(ctx context.Context, credentialID int, rawModel string) error {
+//
+// ★ 2026-12-06（L381 轮 · S12 修法③）：★ 返回值 changed 回报「本次是否**真的**
+// 改了计划可见状态」 ★ —— ★ 即 credentials.availability_state 或绑定列
+// credential_model_bindings.available **至少有一列真被改写** ★。
+// ★ 「真改了」的判据取自路由资格视图 v_routable_credential_models
+// （availability_state='ready' 与 cmb.available=true 是那张资格合取里的两项）★
+// ★ ⇒ 连续失败计数（consecutive_failures / probe_consecutive_failures）这种
+// ★ **账本类**复位**不算**「改了计划可见状态」 ★（★ 它们不参与候选计划的
+// ★ 可路由性判定 ★）★。
+// ★ 用途：★ 执行器只在「真改了」时才失效候选缓存 ★ ⇒ 常规成功（什么都没改）
+// ★ 不再逐请求翻候选代次 ★。
+func (w *Writer) RestoreOnSuccess(ctx context.Context, credentialID int, rawModel string) (bool, error) {
 	if !w.Enabled() {
-		return ErrNoDatabase
+		return false, ErrNoDatabase
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	tx, err := w.dbPool.Begin(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	//nolint:errcheck // deferred rollback, best-effort
 	defer tx.Rollback(ctx)
-	if _, err = tx.Exec(ctx, `
+	// availabilityRows：★ 凭据级可用位复位命中行数 ★（★ 路由资格面的一列 ★）。
+	availabilityRows := int64(0)
+	tag, err := tx.Exec(ctx, `
 		UPDATE credentials
 		SET availability_state      = 'ready',
 		    availability_recover_at = NULL,
@@ -80,9 +93,11 @@ func (w *Writer) RestoreOnSuccess(ctx context.Context, credentialID int, rawMode
 		    state_updated_at        = now()
 		WHERE id = $1
 		  AND availability_state IN ('cooling', 'rate_limited', 'unreachable')
-	`, credentialID); err != nil {
-		return err
+	`, credentialID)
+	if err != nil {
+		return false, err
 	}
+	availabilityRows = tag.RowsAffected()
 	if _, err = tx.Exec(ctx, `
 		UPDATE credentials
 		SET circuit_state        = 'closed',
@@ -91,7 +106,7 @@ func (w *Writer) RestoreOnSuccess(ctx context.Context, credentialID int, rawMode
 		WHERE id = $1
 		  AND consecutive_failures > 0
 	`, credentialID); err != nil {
-		return err
+		return false, err
 	}
 	// 2026-09-13 closeout (P2): real-traffic success also resets the probe
 	// backoff ladder, so a credential the vendor has unblocked recovers its
@@ -103,13 +118,15 @@ func (w *Writer) RestoreOnSuccess(ctx context.Context, credentialID int, rawMode
 		WHERE id = $1
 		  AND COALESCE(probe_consecutive_failures, 0) > 0
 	`, credentialID); err != nil {
-		return err
+		return false, err
 	}
+	// bindingRows：★ 绑定可用位复位命中行数 ★（★ 路由资格面的另一列 ★）。
+	bindingRows := int64(0)
 	// Restore the specific (credential, model) binding. Skip rows that
 	// are admin-pinned. If rawModel is empty, restore every binding on
 	// the credential (legacy path).
 	if rawModel == "" {
-		if _, err = tx.Exec(ctx, `
+		tag, err := tx.Exec(ctx, `
 			UPDATE credential_model_bindings cmb
 			SET available          = TRUE,
 			    unavailable_reason = NULL,
@@ -122,17 +139,19 @@ func (w *Writer) RestoreOnSuccess(ctx context.Context, credentialID int, rawMode
 			  AND cmb.available = FALSE
 			  AND COALESCE(cmb.unavailable_reason, '') NOT LIKE 'manual%'
 			  AND COALESCE(cmb.admin_protected, FALSE) = FALSE
-		`, credentialID); err != nil {
-			return err
+		`, credentialID)
+		if err != nil {
+			return false, err
 		}
+		bindingRows = tag.RowsAffected()
 		// model_offers is a VIEW over credential_model_bindings, so it
 		// automatically reflects the update above. No separate UPDATE needed.
 	} else {
 		rawModel, err = modelbinding.ResolveRawBinding(ctx, tx, credentialID, rawModel)
 		if err != nil {
-			return err
+			return false, err
 		}
-		if _, err = tx.Exec(ctx, `
+		tag, err := tx.Exec(ctx, `
 			UPDATE credential_model_bindings cmb
 			SET available          = TRUE,
 			    unavailable_reason = NULL,
@@ -146,13 +165,18 @@ func (w *Writer) RestoreOnSuccess(ctx context.Context, credentialID int, rawMode
 			  AND cmb.available = FALSE
 			  AND COALESCE(cmb.unavailable_reason, '') NOT LIKE 'manual%'
 			  AND COALESCE(cmb.admin_protected, FALSE) = FALSE
-		`, credentialID, rawModel); err != nil {
-			return err
+		`, credentialID, rawModel)
+		if err != nil {
+			return false, err
 		}
+		bindingRows = tag.RowsAffected()
 		// model_offers is a VIEW over credential_model_bindings, so it
 		// automatically reflects the update above. No separate UPDATE needed.
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	return availabilityRows > 0 || bindingRows > 0, nil
 }
 
 // SetCredentialUnavailable applies a credential-wide failure only after the
