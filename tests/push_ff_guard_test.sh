@@ -424,6 +424,56 @@ else
   bad "④e 夹具不可用（★ ④d 的夹具没造起来 ★）"
 fi
 
+# ── ④f. hook 的 timeout 降级路径臂（★ 跨平台可运行性 ★）──────────────
+# ★★ 为什么这条臂必需 ★★
+#   ★ `.githooks/pre-push` 的 suite 循环原先**直接调 `timeout`** ⇒ ★ ★ 而
+#   ★   **timeout 不是 POSIX 命令**（★ macOS 自带 bash 3.2 没有、★ 它只在
+#   ★   ★ GNU coreutils（★ Linux ★）里 ★）⇒ ★ ★ **在没装 coreutils 的机器上
+#   ★   （★ CI 精简镜像、★ 纯净容器 ★）⇒ 命令找不到 ⇒ rc=127 ⇒ ★ ★ **每套都
+#   ★   判 FAIL** ⇒ ★ ⇒ **hook 会把所有推送全拦下来** ★ ★ ★
+#   ★ ⇒ ★ ★ ★ 而【★ 这条对【★ 本轮交付 ★】是致命的 ★】★★：★ 本轮把守卫接进
+#   ★ ★ 了这个 hook ⇒ ★ ★ 若 hook 在那些机器上跑不起来 ⇒ ★ ⇒ **「守卫已生效」
+#   ★ ★ 这句话【★ 在那里是假的 ★】★★ ⇒ ★ ⇒ 必须守它 ★ ★
+#   ★ ⇒ ★ ⇒ 本臂【★ 用 PATH 垫片把 timeout/gtimeout 屏蔽掉 ★】⇒ ★ ⇒ **实测
+#   ★   降级路径必须能真的把测试跑完（★ 而不是 127 假 FAIL ★）** ★ ★
+head_ "④f. hook 的 timeout 降级路径：★ 没有 timeout/gtimeout 时也能跑 ★"
+NO_TIMEOUT_DIR="$TMP/nobin"
+mkdir -p "$NO_TIMEOUT_DIR"
+for _c in bash git grep sed awk find head tail basename chmod rm mktemp printf cat cut tr; do
+  _p="$(command -v "$_c" 2>/dev/null || true)"
+  [ -n "$_p" ] && ln -sf "$_p" "$NO_TIMEOUT_DIR/$_c" 2>/dev/null || true
+done
+# ★ 确认垫片 PATH 里【真的没有】timeout/gtimeout ★
+if PATH="$NO_TIMEOUT_DIR:/usr/bin:/bin" command -v timeout >/dev/null 2>&1 \
+   || PATH="$NO_TIMEOUT_DIR:/usr/bin:/bin" command -v gtimeout >/dev/null 2>&1; then
+  bad "★ 垫片 PATH 里仍有 timeout/gtimeout ⇒ ★ 本臂测不到降级路径 ★"
+else
+  ok "垫具成立：★ PATH 里无 timeout/gtimeout ★"
+  # ★ 把 hook 里那段 suite 循环的【★ 判定逻辑 ★】抽出来单独跑（★ 真实
+  # ★   hook 里那段文本、★ 不重新实现 ★ ⇒ ★ 免得「门测的是另一份东西」★）
+  HOOK_SRC="$TMP/loop_extract.sh"
+  awk '/if command -v timeout >\/dev\/null 2>&1; then/,/^    fi$/' "$HOOK" > "$HOOK_SRC" 2>/dev/null || true
+  if [ ! -s "$HOOK_SRC" ]; then
+    bad "★ 没从 hook 里抽到 timeout 判定段（★ 量具失效 ★）"
+  else
+    # ★ 造一个「最小可跑」的 suite：★ 一个必定成功的脚本 ★
+    echo 'echo "summary: ok"' > "$TMP/fake_suite.sh"
+    ( cd "$ROOT" && PATH="$NO_TIMEOUT_DIR:/usr/bin:/bin" \
+        suite_timeout=60 t="$TMP/fake_suite.sh" log_file="$TMP/loop.log" \
+        bash -c "
+          source '$HOOK_SRC'
+          _run_suite
+        " ) >/dev/null 2>&1
+    LOOP_RC=$?
+    if [ "${LOOP_RC}" -eq 0 ] && grep -q "summary: ok" "$TMP/loop.log" 2>/dev/null; then
+      ok "降级路径：★ 没有 timeout/gtimeout 时、★ 测试仍真跑完（★ 而非 127 假 FAIL ★）★"
+    else
+      bad "★ 降级路径 rc=${LOOP_RC}、★ 日志未见「summary: ok」⇒ ★ 没有 timeout 时 hook 会假 FAIL ★"
+      sed 's/^/      /' "$TMP/loop.log" 2>/dev/null | head -5
+    fi
+  fi
+fi
+
 # ── ⑤ 恒绿护栏 ───────────────────────────────────────────────────────
 head_ "⑤ 恒绿护栏：判据必须真的跑起来"
 if [ "${PASS}" -ge 17 ]; then
