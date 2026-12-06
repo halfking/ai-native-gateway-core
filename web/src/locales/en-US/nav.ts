@@ -132,6 +132,7 @@ export default {
     opsVibeCoding: 'VibeCoding',
     opsOverview: 'Ops Overview',
     opsDownloads: 'Releases & Downloads',
+    opsReleases: 'Release center',
     opsProductEntry: 'Product Entry',
     supportDonate: 'Sponsorship & Donation',
   },
