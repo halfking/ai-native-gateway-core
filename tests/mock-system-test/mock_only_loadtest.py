@@ -788,10 +788,19 @@ def scenario_s01_baseline(quick: bool) -> None:
     recs = burst(total, conc, model="mock-model-fast",
                  messages=[{"role": "user", "content": "s1-baseline"}], max_tokens=32)
     s = summarize(recs, "baseline")
-    passed = (s["success_rate"] >= 99.0 and s["latency_ms"]["p95"] < 5000
+    # 2026-12-06（owner 裁决·S01 判据冷暖分档）：「p95<5s」与「全新卷冷启动」
+    # 实测矛盾——冷启动两轮 p95 7,337.2ms／5,280.7ms 恒过线，暖卷实测
+    # 4,321.8ms／3,409.2ms 恒达标。判据改为暖卷口径 p95<5s；冷启动（本进程
+    # 内第一次 S01，即此前没有跑过任何压测场景）单列豁免：只记录读数、
+    # 不因 p95 判红（成功率与供应商命中两臂不变）。
+    cold_start = not SCENARIOS  # 本轮尚未跑过任何场景 ⇒ 第一次 S01 = 冷启动
+    p95_ok = s["latency_ms"]["p95"] < 5000
+    passed = (s["success_rate"] >= 99.0 and (p95_ok or cold_start)
               and len(s["vendors"]) >= 2 and clean["e2e_recovered"])
-    record("S01_baseline", passed, {"summary": s, "reset": clean},
-           notes="全 healthy：成功率≥99%，p95<5s，≥2 个 mock 供应商被命中，管理端恢复通道可用")
+    record("S01_baseline", passed, {"summary": s, "reset": clean,
+                                    "cold_start": cold_start, "p95_ok": p95_ok},
+           notes="全 healthy：成功率≥99%，p95<5s（暖卷口径；冷启动首跑单列豁免只记录），"
+                 "≥2 个 mock 供应商被命中，管理端恢复通道可用")
 
 
 def scenario_s02_single_5xx(quick: bool) -> None:
