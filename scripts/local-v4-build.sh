@@ -40,6 +40,26 @@ fi
 
 : "${LLM_GATEWAY_DB_PASSWORD:?set LLM_GATEWAY_DB_PASSWORD or create .env.local}"
 
+# ★ L376 轮（★ 2026-12-06）：★ compose 把口令**原样**拼进 DSN
+#   （postgres://llm_gateway:<口令>@llm-gateway-pg:5432/llm_gateway）⇒ ★ 而 pgx
+#   走 url.Parse（★ vendor/github.com/jackc/pgx/v5/pgconn/config.go 里逐字实测 ★）
+#   ⇒ ★ **未转义的裸 @ / / / # 会把 host 段错切**（★ 口令里的 %xx 会被 pgx 自己
+#   解码、★ 语义不变 ★）⇒ ★ ⇒ 这里先 percent-encode 再交给 compose。
+#   ★ 为什么在脚本里做而不是 compose 里：★ compose 不跑 shell（★ 没有命令替换 ★）★
+#   ⇒ ★ 只能由脚本算好、★ 再用**同一个变量名**传给 compose（★ 兼容既有 .env.local
+#   与「直接手跑 compose」的用法 ★）。
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "!! python3 不可用：★ 无法 percent-encode 口令（★ 口令含裸 @ / / / # 时 DSN 会错切 ★）" >&2
+  exit 1
+fi
+__enc_pwd="$(python3 -c 'import sys,urllib.parse;sys.stdout.write(urllib.parse.quote(sys.argv[1],safe=""))' "$LLM_GATEWAY_DB_PASSWORD")"
+if [ -z "$__enc_pwd" ]; then
+  echo "!! 口令 percent-encode 失败（★ 拒绝把未编码的口令交给 compose ★）" >&2
+  exit 1
+fi
+export LLM_GATEWAY_DB_PASSWORD="$__enc_pwd"
+unset __enc_pwd
+
 IMAGE_TAG="llm-gateway-go:v4-local"
 
 echo "==> [1/3] 编译 linux/arm64 二进制 (vendor 模式)"
@@ -54,6 +74,26 @@ fi
 
 echo "==> [2/3] 构建镜像 $IMAGE_TAG"
 docker build -t "$IMAGE_TAG" -f Dockerfile.local-arm64 .
+
+# ★ L376 轮：★ compose 的四个 bind 源目录（★ 与 docker-compose.v4-local.yml 一致 ★）
+#   在宿主上不存在时、★ docker 会**自动创建、★ 属主 root:root** ★ ⇒ 而镜像跑在
+#   非 root 的 appuser（★ Dockerfile.local-arm64 第 35 行 USER appuser ★）⇒ ⇒
+#   **首次部署即 permission denied**（★ L373 轮实测、★ 证据见 docs/audit/2026-12/ ★）。
+#   ⇒ 这里先把目录建好。★ 属主改不动（★ chown 到别的 uid 要 root ★）⇒ ⇒ 只对
+#   **本脚本新建的**目录放开写权限（★ 0777 ★ —— ★ 跨 uid 的 bind 目录在
+#   Docker Desktop 上属主映射由 docker 决定、★ 宿主侧无法可靠 chown ★）。
+#   ⇒ **已存在的目录一律不动**（★ 不擅自改宿主既有目录的权限 ★）—— ★ 那种情况
+#   靠「容器里写不进去」的报错暴露、★ 由人决定怎么处理。
+LOCAL_DATA_ROOT="${HOME}/Downloads/kaixuan/llm-gateway"
+for __d in attachments raw-logs logs backups; do
+  __p="$LOCAL_DATA_ROOT/$__d"
+  if [ ! -d "$__p" ]; then
+    mkdir -p "$__p" || { echo "!! 建目录失败：★ $__p ★" >&2; exit 1; }
+    chmod 0777 "$__p" || echo "!! chmod 0777 失败：★ $__p ★（★ 容器可能写不进去 ★）" >&2
+    echo "==> 已建 bind 目录（★ 0777 ★）：★ $__p ★"
+  fi
+done
+unset __d __p
 
 echo "==> [3/3] 部署 (docker-compose.v4-local.yml)"
 docker compose -f docker-compose.v4-local.yml up -d

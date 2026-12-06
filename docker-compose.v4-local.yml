@@ -5,6 +5,13 @@
 #   docker compose -f docker-compose.v4-local.yml up -d
 #   curl http://127.0.0.1:18781/healthz
 #
+# ★ L376 轮（★ 2026-12-06）：★ 走 scripts/local-v4-build.sh 部署（★ 它会**先建好
+#   下面那四个 bind 目录**、★ 并**把口令 percent-encode 后**再交进来 ★）⇒ ★
+#   直接手跑本文件时：★ ① 四个 bind 源目录**必须已存在且对容器内那个非 root
+#   用户可写**（★ 不存在时 docker 会建成 root:root、★ 容器写不进去 ★ —— ★ 实测
+#   见 docs/audit/2026-12/2026-12-06-L373-…md ★）；★ ② `LLM_GATEWAY_DB_PASSWORD`
+#   必须是**已 percent-encode** 的形态（★ 裸 @ / / / # 会让 DSN 分段错切 ★）。
+#
 # 依赖的宿主实例（均已在运行，不重建）:
 #   - llm-gateway-pg   (kx-citus-pg17:offline-arm64, 0.0.0.0:5432 自 2026-09-18
 #                       起 LAN 可达，scram 密码认证；citus 13.3 + citus_columnar,

@@ -870,10 +870,11 @@ guards-win-baseline: ## Windows 全量测试基线门（bash scripts/guards/chec
 #   ⇒ ⇒ ★ ⇒ ★ ⇒ ★ ⇒ ⇒ **★ 本门在 `guards-fast` 里 ⇒ ★ 所以它**进载体** ★（★ 沿 L199 轮那条教训：★
 #   ⇒ ⇒ ★ ⇒ ★ ⇒ ★ ⇒ ⇒ 「★ 新加的步永远轮不到跑 ★」★）★★
 .PHONY: guards-archive-tool
-guards-archive-tool: ## 归档工具自测门（快门 · 跑 `scripts/tools/archive_block.py selftest` 的全量样例（★ 条数运行时数出 ★）＋ **归档车道可用性门** ＋ **段头形态归属门** ＋ **本门自己的 CI 接线自证**）
+guards-archive-tool: ## 归档工具自测门（快门 · 跑 `scripts/tools/archive_block.py selftest` 的全量样例（★ 条数运行时数出 ★）＋ **归档车道可用性门** ＋ **段头形态归属门** ＋ **声明提交路径门（★ L369 轮接进 ⇒ 此前无调用方从未自动跑 ★）** ＋ **本门自己的 CI 接线自证**）
 	@python3 $(CURDIR)/scripts/tools/archive_block.py selftest
 	@bash $(CURDIR)/tests/archive_tool_liveness_test.sh
 	@bash $(CURDIR)/tests/archive_tool_forms_test.sh
+	@bash $(CURDIR)/scripts/tools/test_archive_declare_commit.sh
 	@bash $(CURDIR)/tests/archive_tool_ci_wiring_test.sh
 
 guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-deploy-ledger-selftest guards-select-star-order-selftest guards-maestro-flow-anchor guards-deploy-site-domain guards-freellm-landing ## 运行**CI 预算内**的审计守卫（快门 + **Maestro flow 锚点存在性门** + installer 跨模块门 + shell 门 + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门 + **部署通道覆盖门的夹具测试（方案 C · 七臂 · 纯 shell 零依赖）** + **站点域声明门（★ L357 轮接进快门 ⇒ 此前无调用方从未自动跑 ★）** + **FreeLLM 落点单一真源门（★ L361 轮接进快门 ⇒ 守「启动期与请求期不共用解析」那个形态 ★）**；不含 ursmcheck 慢门）
