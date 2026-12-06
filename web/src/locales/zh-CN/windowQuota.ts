@@ -81,6 +81,7 @@ confirmReset: '确认重置为默认配置吗？此操作无法撤销。',
     invalidLimit: '{window} 的配额上限必须大于等于 0',
     invalidPolicy: '{window} 的超额策略无效，请选择有效的策略',
     notTokenPlanModeWithMode: '当前租户处于 {mode} 计费模式，无法使用窗口配额功能',
+    usageLoadFailed: '窗口配额用量没能加载出来，请重试。',
   },
   
   note: {

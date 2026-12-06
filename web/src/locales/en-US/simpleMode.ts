@@ -99,7 +99,7 @@ export default {
       inUse: 'Called today'
   },
     statUnavailable: 'Unavailable',
-    statFailures: '{n} failed',
+    statFailures: '{failed} failures',
     issueAction: 'Handle',
     action: {
       addProvider: 'Connect an upstream',

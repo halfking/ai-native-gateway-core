@@ -11,7 +11,7 @@ export default {
     label: 'Código de verificación',
     placeholder: 'Introduce el código de verificación',
     required: 'Introduce el código de verificación para iniciar sesión',
-    refresh: 'Actualizar código',    loadFailed: 'Error al cargar el código de verificación',
+    refresh: 'Actualizar código',    loadFailed: 'No se pudo cargar el código de verificación. Vuelva a intentarlo.',
     imageAlt: 'Imagen del código de verificación',
     hint: 'Se requiere un código de verificación después de varios intentos fallidos de inicio de sesión',
   },

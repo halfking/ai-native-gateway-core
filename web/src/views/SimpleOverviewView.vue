@@ -369,7 +369,7 @@ function openSelfCheck(): void {
 function statSub(stat: OverviewStat): string {
   const scopeText = stat.scope ? t(`simpleMode.overview.statScope.${stat.scope}`) : ''
   if (stat.key === 'successRate' && stat.failures) {
-    const failuresText = t('simpleMode.overview.statFailures', { n: stat.failures })
+    const failuresText = t('simpleMode.overview.statFailures', { failed: stat.failures })
     return scopeText ? `${failuresText} · ${scopeText}` : failuresText
   }
   return scopeText

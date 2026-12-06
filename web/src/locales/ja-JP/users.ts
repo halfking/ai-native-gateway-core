@@ -173,7 +173,7 @@ export default {
     revokeKey: '失効',
     revokeKeyConfirm: 'キー {prefix}**** を失効しますか？この操作は元に戻せません。',
     keyRevoked: 'キーを失効しました',
-    revokeKeyFailed: 'キーを失効できませんでした。再試行してください。',
+    revokeKeyFailed: 'そのユーザーのキーの失効を完了できませんでした。再試行してください。',
     enableKey: '有効化',
     disableKey: '無効化',
     keyEnabled: 'キーを有効化しました',

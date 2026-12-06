@@ -82,6 +82,7 @@ export default {
     invalidLimit: '{window} 的配額上限必須大於等於 0',
     invalidPolicy: '{window} 的超額策略無效，請選擇有效的策略',
     notTokenPlanModeWithMode: '目前租戶處於 {mode} 計費模式，無法使用視窗配額功能',
+    usageLoadFailed: '視窗配額用量沒能載入出來，請重試。',
   },
   
   note: {

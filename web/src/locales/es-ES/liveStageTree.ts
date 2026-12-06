@@ -238,7 +238,7 @@ export default {
       title: 'Base de cálculo',
       scope: 'La base son las solicitudes visibles bajo la barra de filtros (ventana en memoria), no el histórico completo de la base de datos.',
       coverage: 'Las solicitudes sin latencia, tokens ni coste declarados quedan fuera de los totales (nunca se cuentan como cero).',
-      cost: 'El coste viene del campo cost_usd del fotograma. La tarifa (cobrada al usuario) y el coste (comprado al proveedor) usan unidades distintas: no se restan.',
+      cost: 'El coste viene del campo de coste del fotograma. La tarifa (cobrada al usuario) y el coste (comprado al proveedor) usan unidades distintas: no se restan.',
       cache: 'El denominador de la tasa de caché depende del protocolo del proveedor (OpenAI inclusivo, Anthropic paralelo). Si conviven las dos convenciones no se muestra cifra.',
       db: 'La sección plegable es una lectura directa de la base de datos (últimos 5 minutos / 1 hora, cubo del día): no es la misma referencia que la ventana en memoria.',
     },

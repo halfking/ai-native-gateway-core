@@ -368,6 +368,7 @@ async function loadExecutions(): Promise<void> {
     const res = await listExecutions({ entry_id: entryId.value, limit: 50 })
     executions.value = res.executions ?? []
   } catch (err) {
+    // 原因槽：主文案由模板的 t('errorPlaybook.error.execListFailed') 承载，这里只放原始 detail
     execError.value = err instanceof Error ? err.message : String(err)
   } finally {
     execLoading.value = false
@@ -385,6 +386,7 @@ async function saveFlag(field: 'enabled' | 'auto_execute', value: boolean): Prom
     entry.value = await updateEntry(entry.value.id, body)
     saveOk.value = true
   } catch (e) {
+    // 原因槽：主文案由模板的 t('errorPlaybook.banner.validationTitle') 承载，这里只放原始 detail
     saveError.value = e instanceof Error ? e.message : String(e)
     await load()
   }
@@ -413,6 +415,7 @@ async function savePlan(): Promise<void> {
     saveOk.value = true
     planEditorKey.value++ // 重挂编辑器，吃服务端归一化后的形状
   } catch (e) {
+    // 原因槽：主文案由模板的 t('errorPlaybook.banner.validationTitle') 承载，这里只放原始 detail
     saveError.value = e instanceof Error ? e.message : String(e)
   } finally {
     saving.value = false
@@ -439,6 +442,7 @@ async function submitExecute(): Promise<void> {
     }
     await load()
   } catch (e) {
+    // 原因槽：主文案由模板的 t('errorPlaybook.banner.validationTitle') 承载，这里只放原始 detail
     executeError.value = e instanceof Error ? e.message : String(e)
   } finally {
     executing.value = false
@@ -452,6 +456,7 @@ async function revert(x: PlaybookExecution): Promise<void> {
     await revertExecution(x.id)
     await loadExecutions()
   } catch (e) {
+    // 原因槽：主文案由模板的 t('errorPlaybook.error.revertFailed') 承载，这里只放原始 detail
     revertError.value = e instanceof Error ? e.message : String(e)
   } finally {
     revertingId.value = null
@@ -467,6 +472,7 @@ async function submitDelete(): Promise<void> {
     deleteOpen.value = false
     goBack()
   } catch (e) {
+    // 原因槽：主文案由模板的 t('errorPlaybook.error.deleteFailed') 承载，这里只放原始 detail
     deleteError.value = e instanceof Error ? e.message : String(e)
   } finally {
     deleting.value = false

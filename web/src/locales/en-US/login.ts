@@ -10,7 +10,7 @@ export default {
     label: 'Verification code',
     placeholder: 'Enter verification code',
     required: 'Please enter the verification code to sign in',
-    refresh: 'Refresh code',    loadFailed: 'Failed to load verification code',
+    refresh: 'Refresh code',    loadFailed: 'The verification code could not be loaded. Please retry.',
     imageAlt: 'Verification code image',
     hint: 'Verification code is required after multiple failed login attempts',
   },

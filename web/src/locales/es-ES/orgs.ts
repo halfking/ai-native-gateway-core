@@ -46,7 +46,7 @@ export default {
     membersTitle: 'Miembros',
     noMembers: 'Sin miembros',
     loadFailed: 'No se pudo cargar la organización',
-    updateFailed: 'No se pudo actualizar la organización',
-    deleteFailed: 'No se pudo eliminar la organización',
+    updateFailed: 'No se pudo actualizar el estado de la organización. Vuelva a intentarlo.',
+    deleteFailed: 'No se pudo eliminar la organización. Vuelva a intentarlo.',
   },
 }

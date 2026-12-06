@@ -21,7 +21,7 @@ export default {
     load: 'Charger les preuves',
     loading: 'Chargement des preuves…',
     loadFailed: 'Impossible de charger les preuves. Vérifiez la date, le fuseau horaire et les autorisations.',
-    exportFailed: 'Impossible d’exporter le CSV.',
+    exportFailed: 'Les preuves de rapprochement quotidien n’ont pas pu être exportées. Veuillez réessayer.',
     previousPage: 'Page précédente',
     nextPage: 'Page suivante',
     exportSummary: 'Exporter le résumé quotidien en CSV',

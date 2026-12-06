@@ -173,7 +173,7 @@ export default {
     revokeKey: 'Revoke',
     revokeKeyConfirm: 'Revoke key {prefix}****? This action cannot be undone.',
     keyRevoked: 'API key revoked',
-    revokeKeyFailed: 'The API key could not be revoked. Please retry.',
+    revokeKeyFailed: 'Revoking that user\'s API key did not complete. Please retry.',
     enableKey: 'Enable',
     disableKey: 'Disable',
     keyEnabled: 'API key enabled',

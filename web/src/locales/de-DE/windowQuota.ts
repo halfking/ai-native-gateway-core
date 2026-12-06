@@ -82,6 +82,7 @@ export default {
     invalidLimit: 'Das Kontingentlimit für {window} muss größer oder gleich 0 sein',
     invalidPolicy: 'Die Überschreitungsrichtlinie für {window} ist ungültig, bitte wählen Sie eine gültige Richtlinie',
     notTokenPlanModeWithMode: 'Der aktuelle Mandant befindet sich im Abrechnungsmodus {mode} und kann Fensterkontingent-Funktionen nicht verwenden',
+    usageLoadFailed: 'Die Nutzung des Fensterkontingents konnte nicht geladen werden. Bitte erneut versuchen.',
   },
   
   note: {

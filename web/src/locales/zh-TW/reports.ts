@@ -21,7 +21,7 @@ export default {
     load: '載入證據',
     loading: '正在載入對帳證據…',
     loadFailed: '無法載入對帳證據。請檢查日期、時區與權限。',
-    exportFailed: '無法匯出 CSV。',
+    exportFailed: '每日對帳證據沒能匯出，請重試。',
     previousPage: '上一頁',
     nextPage: '下一頁',
     exportSummary: '匯出當日彙總 CSV',

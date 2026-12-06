@@ -10,7 +10,7 @@ export default {
     label: '验证码',
     placeholder: '请输入验证码',
     required: '请输入验证码后再登录',
-    refresh: '刷新验证码',    loadFailed: '验证码加载失败',
+    refresh: '刷新验证码',    loadFailed: '验证码没能加载出来，请重试。',
     imageAlt: '验证码图片',
     hint: '多次登录失败后需要输入验证码',
   },

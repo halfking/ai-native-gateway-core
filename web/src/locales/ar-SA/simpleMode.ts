@@ -101,7 +101,7 @@ export default {
       inUse: 'استُدعيت اليوم',
     },
     statUnavailable: 'غير متاح',
-    statFailures: '{n} فشلت',
+    statFailures: '{failed} فشلت',
     issueAction: 'معالجة',
     action: {
       addProvider: 'ربط مصدر',

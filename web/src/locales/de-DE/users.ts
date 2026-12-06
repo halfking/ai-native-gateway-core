@@ -173,7 +173,7 @@ export default {
     revokeKey: 'Widerrufen',
     revokeKeyConfirm: 'Schlüssel {prefix}**** widerrufen? Diese Aktion kann nicht rückgängig gemacht werden.',
     keyRevoked: 'API-Schlüssel widerrufen',
-    revokeKeyFailed: 'Der API-Schlüssel konnte nicht widerrufen werden. Bitte erneut versuchen.',
+    revokeKeyFailed: 'Der Widerruf des API-Schlüssels dieses Benutzers konnte nicht abgeschlossen werden. Bitte erneut versuchen.',
     enableKey: 'Aktivieren',
     disableKey: 'Deaktivieren',
     keyEnabled: 'API-Schlüssel aktiviert',

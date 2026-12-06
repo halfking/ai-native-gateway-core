@@ -11,7 +11,7 @@ export default {
     label: 'Code de vérification',
     placeholder: 'Entrez le code de vérification',
     required: 'Veuillez saisir le code de vérification pour vous connecter',
-    refresh: 'Actualiser le code',    loadFailed: 'Échec du chargement du code de vérification',
+    refresh: 'Actualiser le code',    loadFailed: 'Le code de vérification n’a pas pu être chargé. Veuillez réessayer.',
     imageAlt: 'Image du code de vérification',
     hint: 'Un code de vérification est requis après plusieurs tentatives de connexion échouées',
   },

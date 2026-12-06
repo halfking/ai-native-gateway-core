@@ -237,8 +237,8 @@
     {
       "identifier": "context_length_exceeded",
       "category": "ui-visible-term",
-      "reason": "上游 4xx 错误码，压缩策略的说明里要点名它",
-      "witness": "src/views/SettingsView.vue"
+      "reason": "上游 4xx 错误码，压缩策略的说明里要点名它；★ 证人改指真正定义它的那份前端码（错误码 → 本地化标签的映射表）",
+      "witness": "src/utils/errorVocab.ts"
     },
     {
       "identifier": "model_forbidden",
@@ -305,6 +305,34 @@
       "identifier": "custom_injection_1",
       "category": "example-value",
       "reason": "输入框占位符里的示例值（用户照着编一个），不是系统内部名"
+    },
+    {
+      "identifier": "is_ours",
+      "category": "payload-field",
+      "reason": "平台注册表表单里的**载荷字段名**（管理员在编辑表单里勾选/取消该开关，请求体里带的也是它）⇒ 用户要照着这个字段名对照，不是内部黑话",
+      "witness": "src/views/operations/MarketPricesView.vue"
+    },
+    {
+      "identifier": "owner_user",
+      "category": "payload-field",
+      "reason": "会话分析的**筛选字段名**（占位符里点名它，用户据此知道这一栏筛的是哪个 API 参数；该字段的值也在密钥列表里原样展示）",
+      "witness": "src/components/GatewayApiKeyPicker.vue"
+    },
+    {
+      "identifier": "client_secret",
+      "category": "payload-field",
+      "reason": "Casdoor/OIDC 连接参数的**载荷字段名**（配置表单里就是这个输入框，提交体里的字段名也一模一样）⇒ 管理员要照着它填",
+      "witness": "src/views/management/PluginSettingsPage.vue"
+    },
+    {
+      "identifier": "rate_limit",
+      "category": "error-code",
+      "reason": "错误剧本表单里让用户照着填的**上游错误码**（如 auth / rate_limit / context_budget_exceeded），前端代码里本来就没有它的定义 ⇒ 用户要按它对齐上游日志"
+    },
+    {
+      "identifier": "context_budget_exceeded",
+      "category": "error-code",
+      "reason": "错误剧本表单里让用户照着填的**上游错误码**，前端代码里本来就没有它的定义 ⇒ 用户要按它对齐上游日志"
     }
   ]
 }

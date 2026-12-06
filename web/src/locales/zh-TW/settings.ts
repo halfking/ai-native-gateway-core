@@ -19,7 +19,7 @@ export default {
       other: '其餘類別',
     },
     categoryAll: '全部類別',
-    loadFailed: '載入環境變數失敗',
+    loadFailed: '環境變數沒能載入出來，請重試。',
     title: '環境變數',
     hint: '閘道程序執行時的 CASDOOR_*/LLM_GATEWAY_* 等環境變數（敏感值打碼）',
     colKey: '變數名',

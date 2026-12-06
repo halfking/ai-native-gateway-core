@@ -240,7 +240,7 @@ export default {
       coverage:
         'Requests that did not report latency, tokens or cost are left out of the totals (never counted as zero); coverage is stated per metric.',
       cost:
-        'Cost comes from the request frame cost_usd. Fee (charged to the user) and cost (paid upstream) use different units and must not be subtracted.',
+        'Cost comes from the cost field of the request frame. Fee (charged to the user) and cost (paid upstream) use different units and must not be subtracted.',
       cache:
         'The cache hit rate denominator depends on the upstream protocol (OpenAI inclusive, Anthropic parallel). When both conventions appear, no number is shown.',
       db: 'The collapsible section below is a straight database query (last 5 minutes / 1 hour, daily bucket for today) — not the same yardstick as the in-memory window above.',

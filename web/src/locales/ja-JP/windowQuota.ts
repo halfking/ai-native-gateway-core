@@ -82,6 +82,7 @@ export default {
     invalidLimit: '{window} のクォータ上限は 0 以上である必要があります',
     invalidPolicy: '{window} の超過ポリシーが無効です。有効なポリシーを選択してください',
     notTokenPlanModeWithMode: '現在のテナントは {mode} 課金モードであり、ウィンドウクォータ機能を使用できません',
+    usageLoadFailed: 'ウィンドウクォータの使用状況を読み込めませんでした。再試行してください。',
   },
   
   note: {

@@ -99,7 +99,7 @@ export default {
       inUse: "Appelés aujourd'hui"
   },
     statUnavailable: 'Indisponible',
-    statFailures: '{n} échecs',
+    statFailures: '{failed} échecs',
     issueAction: 'Traiter',
     action: {
       addProvider: 'Connecter une source',

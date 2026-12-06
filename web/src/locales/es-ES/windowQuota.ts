@@ -82,6 +82,7 @@ export default {
     invalidLimit: 'El límite de cuota de {window} debe ser mayor o igual que 0',
     invalidPolicy: 'La política de exceso de {window} no es válida, seleccione una política válida',
     notTokenPlanModeWithMode: 'El inquilino actual está en el modo de facturación {mode} y no puede usar las funciones de cuota por ventana',
+    usageLoadFailed: 'No se pudo cargar el uso de la cuota de ventana. Vuelva a intentarlo.',
   },
   
   note: {

@@ -81,6 +81,7 @@ export default {
     invalidLimit: 'The {window} quota limit must be greater than or equal to 0',
     invalidPolicy: 'The {window} overage policy is invalid, please select a valid policy',
     notTokenPlanModeWithMode: 'The current tenant is in {mode} billing mode and cannot use window quota features',
+    usageLoadFailed: 'The window quota usage could not be loaded. Please retry.',
   },
   
   note: {

@@ -13,7 +13,7 @@ export default {
   daily: {
     title: '日对账证据', section: '证据类型', day: '对账日期', timezone: '时区（IANA）',
     tenantRequired: '租户 ID（必填）', tenantOptional: '租户 ID（选填）', load: '查询证据', loading: '正在读取对账证据…',
-    loadFailed: '无法读取对账证据。请检查账期、时区和权限。', exportFailed: '无法导出 CSV。',
+    loadFailed: '无法读取对账证据。请检查账期、时区和权限。', exportFailed: '日对账证据没能导出，请重试。',
     previousPage: '上一页', nextPage: '下一页', exportSummary: '导出当日汇总 CSV', exportPage: '导出本页明细 CSV',
     details: '对账证据明细', amountBreakdown: '按币种和流量归属汇总的供应商金额',
     window: '{start} 至 {end}（不含结束时刻），{zone}', readAt: '读取时间 {at}', exactInCSV: '精确值见 CSV', yes: '是', no: '否',

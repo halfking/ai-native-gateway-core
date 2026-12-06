@@ -99,7 +99,7 @@ export default {
       inUse: '今日有调用的模型'
   },
     statUnavailable: '暂不可用',
-    statFailures: '失败 {n} 笔',
+    statFailures: '失败 {failed} 笔',
     issueAction: '去处理',
     action: {
       addProvider: '接一个上游',

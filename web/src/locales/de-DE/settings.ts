@@ -19,7 +19,7 @@ export default {
       other: 'Sonstige',
     },
     categoryAll: 'Alle',
-    loadFailed: 'Umgebungsvariablen konnten nicht geladen werden',
+    loadFailed: 'Die Umgebungsvariablen konnten nicht geladen werden. Bitte erneut versuchen.',
     title: 'Umgebungsvariablen',
     hint: 'Laufzeit-Umgebungsvariablen des Gateway-Prozesses (CASDOOR_*/LLM_GATEWAY_* usw.; sensible Werte maskiert)',
     colKey: 'Variablenname',

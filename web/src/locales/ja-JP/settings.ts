@@ -19,7 +19,7 @@ export default {
       other: 'その他',
     },
     categoryAll: 'すべて',
-    loadFailed: '環境変数の読み込みに失敗しました',
+    loadFailed: '環境変数を読み込めませんでした。再試行してください。',
     title: '環境変数',
     hint: 'ゲートウェイプロセスの実行時環境変数（CASDOOR_*/LLM_GATEWAY_* など、機密値はマスク）',
     colKey: '変数名',

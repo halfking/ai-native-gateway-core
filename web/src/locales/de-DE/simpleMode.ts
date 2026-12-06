@@ -99,7 +99,7 @@ export default {
       inUse: 'Heute aufgerufen'
   },
     statUnavailable: 'Nicht verfügbar',
-    statFailures: '{n} fehlgeschlagen',
+    statFailures: '{failed} Fehlschläge',
     issueAction: 'Behandeln',
     action: {
       addProvider: 'Gegenstelle verbinden',

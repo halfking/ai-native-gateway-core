@@ -99,7 +99,7 @@ export default {
       inUse: 'Con llamadas hoy'
   },
     statUnavailable: 'No disponible',
-    statFailures: '{n} fallidas',
+    statFailures: '{failed} fallidas',
     issueAction: 'Atender',
     action: {
       addProvider: 'Conectar un origen',

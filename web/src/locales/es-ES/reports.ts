@@ -21,7 +21,7 @@ export default {
     load: 'Cargar evidencia',
     loading: 'Cargando evidencia…',
     loadFailed: 'No se pudo cargar la evidencia. Compruebe la fecha, la zona horaria y los permisos.',
-    exportFailed: 'No se pudo exportar el CSV.',
+    exportFailed: 'No se pudo exportar la evidencia de conciliación diaria. Vuelva a intentarlo.',
     previousPage: 'Página anterior',
     nextPage: 'Página siguiente',
     exportSummary: 'Exportar CSV del resumen diario',

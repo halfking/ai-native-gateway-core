@@ -99,7 +99,7 @@ export default {
       inUse: '本日呼び出しあり'
   },
     statUnavailable: '取得できません',
-    statFailures: '{n} 件失敗',
+    statFailures: '{failed} 件失敗',
     issueAction: '対処へ',
     action: {
       addProvider: '上流を接続',

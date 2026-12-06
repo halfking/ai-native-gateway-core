@@ -46,7 +46,7 @@ export default {
     membersTitle: 'メンバー',
     noMembers: 'メンバーなし',
     loadFailed: '組織詳細を読み込めませんでした',
-    updateFailed: '組織の更新に失敗しました',
-    deleteFailed: '組織の削除に失敗しました',
+    updateFailed: '組織の状態を更新できませんでした。再試行してください。',
+    deleteFailed: '組織を削除できませんでした。再試行してください。',
   },
 }

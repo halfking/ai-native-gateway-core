@@ -18,7 +18,7 @@ export default {
       other: 'Otras',
     },
     categoryAll: 'Todas',
-    loadFailed: 'Error al cargar variables de entorno',
+    loadFailed: 'No se pudieron cargar las variables de entorno. Vuelva a intentarlo.',
     title: 'Variables de entorno',
     hint: 'Variables de entorno en tiempo de ejecución del proceso de la puerta de enlace (CASDOOR_*/LLM_GATEWAY_* etc.; valores sensibles enmascarados)',
     colKey: 'Nombre de variable',

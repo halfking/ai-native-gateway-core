@@ -173,7 +173,7 @@ export default {
     revokeKey: '吊銷',
     revokeKeyConfirm: '確認吊銷密鑰 {prefix}**** 嗎？此操作不可復原。',
     keyRevoked: '密鑰已吊銷',
-    revokeKeyFailed: '密鑰沒能吊銷，請重試',
+    revokeKeyFailed: '吊銷該使用者密鑰的操作沒能完成，請重試。',
     enableKey: '啟用',
     disableKey: '停用',
     keyEnabled: '密鑰已啟用',

@@ -555,6 +555,7 @@ async function submitCreate(): Promise<void> {
     await load()
   } catch (e) {
     // 后端 422 的门控原文（error_type is required / 路由未登记 …）原样透出
+    // 原因槽：主文案由模板的 t('errorPlaybook.banner.validationTitle') 承载，这里只放原始 detail
     createError.value = e instanceof Error ? e.message : String(e)
   } finally {
     creating.value = false
