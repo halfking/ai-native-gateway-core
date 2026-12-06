@@ -284,7 +284,30 @@ else
     # 每套独立日志（三十七轮续五）：此前共写 /tmp/test-$$.log，多套同败时
     # 互相覆盖只剩最后一套；失败日志保留供排障，通过即清。
     log_file="/tmp/test-${test_name}-$$.log"
-    if timeout "$suite_timeout" bash "$t" > "$log_file" 2>&1; then
+    # ★ ★★ 2026-12-06（L390 轮）：★★ **「timeout 命令不存在」这条修掉** ★ ★
+    #   ★ 原写法直接调 `timeout "$suite_timeout" bash "$t"` ⇒ ★ ★ 而 **timeout
+    #   ★   不是 POSIX 命令**（★ macOS 自带 bash 3.2 没有、★ 而它只在
+    #   ★   ★ GNU coreutils（★ Linux ★）里 ★）⇒ ★ ★ **在没装 coreutils 的
+    #   ★   机器上（★ CI 精简镜像、★ 纯净容器 ★）⇒ 命令找不到 ⇒ rc=127 ⇒
+    #   ★   ★ **每套都判 FAIL** ⇒ ★ ⇒ **hook 会把所有推送全拦下来** ★ ★ ★
+    #   ★ ⇒ ★ ⇒ 修法（★ ★ 沿仓内先例 `scripts/audit/
+    #   ★   verify_gateway_log_coldstart_evidence.sh:45` ★ ★）：★★
+    #   ★   ★ ① `timeout` ⇒ ② `gtimeout`（★ brew coreutils ★）⇒ ③ **降级为
+    #   ★   ★   无超时直跑**（★ ★ 降级只失去「超时上限」、★ 不失去「跑测试」
+    #   ★   ★   这个语义、★ 比「每套假 FAIL」好得多 ★ ★）★★
+    #   ★ ★★ 而【★ 为什么【★ 不用数组 ★】★★】：★ bash 3.2 下 `set -u` ＋
+    #   ★   **空数组展开会报 `unbound variable`**（★ 实测逐字：★ `_t[@]: unbound
+    #   ★   variable` ★）⇒ ★ ⇒ 而降级路径【★ 恰好就是空数组 ★】⇒ ★ ⇒
+    #   ★   ⇒ 用**三条独立分支**、★ 不用数组展开 ★ ★
+    if command -v timeout >/dev/null 2>&1; then
+      _run_suite() { timeout "$suite_timeout" bash "$t" > "$log_file" 2>&1; }
+    elif command -v gtimeout >/dev/null 2>&1; then
+      _run_suite() { gtimeout "$suite_timeout" bash "$t" > "$log_file" 2>&1; }
+    else
+      echo "    ⚠️  no timeout/gtimeout ⇒ 去掉每套的「超时上限」（★ 只失去上限、★ 不失去「跑测试」★）" >&2
+      _run_suite() { bash "$t" > "$log_file" 2>&1; }
+    fi
+    if _run_suite; then
       summary=$(grep -E "summary:" "$log_file" | tail -1)
       [[ -n "$summary" ]] && summary="  $summary"
       echo "PASS${summary}"

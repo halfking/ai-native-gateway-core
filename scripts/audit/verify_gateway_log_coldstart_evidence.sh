@@ -42,13 +42,21 @@ SSH_TIMEOUT="${SSH_TIMEOUT:-240}"
 #   ⇒ 优先 `timeout`（GNU/Linux）→ 其次 `gtimeout`（brew coreutils）
 #   ⇒ 都没有就**直接跑**（只失去「SSH 超时上限」这一个保护，脚本本身仍可用）
 #   ⇒ ⇒ 并把这件事**显式说出来**（不能让「没有超时保护」被当成「有」）。
+#
+# ★★★ 2026-12-06（L390 轮）★★：**这段的数组写法在 bash 3.2 上会崩** ★★★
+#   ★ 原写法用**数组**装命令（★ `_timeout_cmd=(timeout ...)` ★）⇒ ★ ★ 而
+#   ★   **bash 3.2 下 `set -u` ＋ 空数组展开会报 `unbound variable`**（★ 实测
+#   ★   逐字：★ `_timeout_cmd[@]: unbound variable` ★）⇒ ★ ⇒ ★ **而【★ 降级
+#   ★   路径【★ 恰好就是空数组 ★】★★ ⇒ ★ ⇒ **⇒ 【★ 本脚本自己的降级路径
+#   ★   【★ 从来没跑通过 ★】★★** ⇒ ★ ⇒ ★ **⇒ 改用【★ 三条独立分支 ★】、
+#   ★   不用数组展开 ★ ★**（★ ★ 与 `.githooks/pre-push` 的同款修法一致 ★ ★）
 if command -v timeout >/dev/null 2>&1; then
-  _timeout_cmd=(timeout "$SSH_TIMEOUT")
+  _run_ssh() { timeout "$SSH_TIMEOUT" ssh 154 "$@"; }
 elif command -v gtimeout >/dev/null 2>&1; then
-  _timeout_cmd=(gtimeout "$SSH_TIMEOUT")
+  _run_ssh() { gtimeout "$SSH_TIMEOUT" ssh 154 "$@"; }
 else
-  _timeout_cmd=()
   echo "WARN: 本机没有 timeout/gtimeout ⇒ 去掉 SSH 超时上限（SSH_TIMEOUT=${SSH_TIMEOUT} 不生效）" >&2
+  _run_ssh() { ssh 154 "$@"; }
 fi
 
 # ★ 自证：窗口参数必须是正整数（★ 避免 "80 min ago" 被拼成非法表达式而静默空跑）
@@ -59,7 +67,7 @@ esac
 
 echo "=== §143.80 取证：154 网关日志（★ 只读；窗口 ${WINDOW_MIN} 分钟）==="
 
-"${_timeout_cmd[@]}" ssh 154 "set +u;
+_run_ssh "set +u;
   journalctl -u llm-gateway-go-canary@8782.service --no-pager --since '${WINDOW_MIN} min ago' 2>/dev/null \
   | grep 'session_compressor: v2 cache loaded successfully' > /tmp/p14380_v2cache.txt || true
   echo '--- 采集到的冷启动条数 ---'
