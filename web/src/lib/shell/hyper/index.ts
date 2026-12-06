@@ -10,7 +10,8 @@ import { overlays } from './overlay'
 import { navigation, persistNavigation, restoreNavigation, clearNavigation } from './context'
 import { titleResolver } from './title'
 import { back, clearPendingPop, consumePendingPop, type NavigationPort } from './back'
-import { capabilities, detectCapabilities, setCapabilities, type DetectOptions } from './capabilities'
+import { capabilities, detectCapabilities, setCapabilities, WEB_CAPABILITIES, type DetectOptions } from './capabilities'
+import { reportHyperDegraded } from './degraded'
 import { isDesktopOnlyAllowed, type WindowClass } from '../../../config/window-class'
 import type { HyperCapabilities, NavigationScope, Presentation } from './types'
 
@@ -57,6 +58,13 @@ export {
   WEB_CAPABILITIES,
   type DetectOptions,
 } from './capabilities'
+export {
+  reportHyperDegraded,
+  getDegradedLog,
+  DEGRADED_LOG_MAX,
+  type HyperDegradedStep,
+  type HyperDegradedEntry,
+} from './degraded'
 
 /** 恢复历史里**允许保留**的 query 由 context.ts 白名单控制；此处只做兜底上限。 */
 const MAX_PERSISTED_ROUTE = 512
@@ -93,17 +101,32 @@ let unbindEscape: (() => void) | null = null
  */
 export async function installHyper(router: Router, opts: InstallHyperOptions): Promise<void> {
   // 1) 能力先探，决定后续降级口径
-  const caps: HyperCapabilities = await detectCapabilities(opts.capabilitiesOptions)
+  let caps: HyperCapabilities
+  try {
+    caps = await detectCapabilities(opts.capabilitiesOptions)
+  } catch (err) {
+    // detectCapabilities 自身永不 reject；这里防的是将来改动破坏该纪律。
+    caps = { ...WEB_CAPABILITIES }
+    reportHyperDegraded('capabilities', err)
+  }
   setCapabilities(caps)
 
   // 2) 隔离域。首次声明会清空历史 —— 这是刻意的。
   navigation.setScope(opts.scope)
-  if (opts.hyperActive) restoreNavigation(opts.scope)
+  if (opts.hyperActive) {
+    try {
+      restoreNavigation(opts.scope)
+    } catch (err) {
+      // 历史恢复失败：放弃恢复（等价于冷启动），壳照常工作。
+      reportHyperDegraded('restore-navigation', err)
+    }
+  }
 
   // 3) 路由适配器：只在导航**成功后**提交条目。桌面不挂。
   if (opts.hyperActive && !routerHookInstalled) {
     routerHookInstalled = true
-    router.afterEach((to, from, failure) => {
+    try {
+      router.afterEach((to, from, failure) => {
       // 守卫拒绝 / 导航失败：不提交、不动 cursor
       if (failure) {
         clearPendingPop()
@@ -153,6 +176,10 @@ export async function installHyper(router: Router, opts: InstallHyperOptions): P
       titleResolver.bumpEpoch(id)
       persistNavigation()
     })
+    } catch (err) {
+      // 适配器装配失败：条目链与持久化退化为不工作，路由导航本身不受影响。
+      reportHyperDegraded('router-adapter', err)
+    }
   }
 
   // 4) 返回端口
@@ -161,7 +188,8 @@ export async function installHyper(router: Router, opts: InstallHyperOptions): P
       try {
         await router.back()
         return true
-      } catch {
+      } catch (err) {
+        reportHyperDegraded('back-port', err)
         return false
       }
     },
@@ -169,7 +197,8 @@ export async function installHyper(router: Router, opts: InstallHyperOptions): P
       try {
         await router.replace(path)
         return true
-      } catch {
+      } catch (err) {
+        reportHyperDegraded('back-port', err)
         return false
       }
     },
@@ -181,17 +210,28 @@ export async function installHyper(router: Router, opts: InstallHyperOptions): P
       return capabilities().platform !== 'web' && capabilities().back !== 'none'
     },
   }
-  back.setPort(port)
+  try {
+    back.setPort(port)
+  } catch (err) {
+    // 端口注入失败：BackDispatcher 无 port ⇒ request() 返回 unsupported，
+    // 壳退回纯路由导航。降级要留痕。
+    reportHyperDegraded('back-port', err)
+  }
 
   // 5) Esc。仅关可关闭的上层，**不**默认退出整个 App。桌面不挂（现状行为不变）。
   if (opts.hyperActive && (opts.bindEscape ?? true) && !unbindEscape) {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      if (overlays.depth === 0) return
-      void back.request('escape')
+    try {
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key !== 'Escape') return
+        if (overlays.depth === 0) return
+        void back.request('escape')
+      }
+      window.addEventListener('keydown', onKey)
+      unbindEscape = () => window.removeEventListener('keydown', onKey)
+    } catch (err) {
+      // 键盘绑定失败：Esc 关层不可用，其余不受影响。
+      reportHyperDegraded('escape-binding', err)
     }
-    window.addEventListener('keydown', onKey)
-    unbindEscape = () => window.removeEventListener('keydown', onKey)
   }
 
   installed = true
