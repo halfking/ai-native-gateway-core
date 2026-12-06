@@ -24,7 +24,9 @@ import {
   resolveNavItemActivation,
   type NavGroup,
 } from '../config/appNav'
-import { buildSimpleNav } from '../config/simpleNav'
+import { buildSimpleNav, SIMPLE_GROUP_PATHS_NEXT } from '../config/simpleNav'
+import { NAV_GROUPS_NEXT, NAV_PRIMARY_ITEMS_NEXT } from '../config/appNav.next'
+import { useIaPreview } from './useIaPreview'
 import {
   onPIAnalysisAvailabilityChange,
   probePIAnalysisAvailable,
@@ -155,6 +157,7 @@ export function useAppNav() {
 
   // 2026-11-17：拉一次平台默认 gateway.mode，否则本机无覆盖时永远落 expert。
   const { isSimple, refreshPlatformDefault } = useWorkMode()
+  const { isNextIa } = useIaPreview()
   if (!platformModeRefreshStarted) {
     platformModeRefreshStarted = true
     void refreshPlatformDefault()
@@ -190,9 +193,15 @@ export function useAppNav() {
   // (e.g. 'requests-sessions') or in a synthetic 'plugins' group if no match.
   const { pluginNav } = usePluginNav()
 
-  const expertPrimary = computed(() => visibleNavItems(NAV_PRIMARY_ITEMS, visibilityOpts.value))
+  const sourcePrimary = computed(() =>
+    isNextIa.value ? NAV_PRIMARY_ITEMS_NEXT : NAV_PRIMARY_ITEMS,
+  )
+  const sourceGroups = computed(() =>
+    isNextIa.value ? NAV_GROUPS_NEXT : NAV_GROUPS,
+  )
+  const expertPrimary = computed(() => visibleNavItems(sourcePrimary.value, visibilityOpts.value))
   const expertGroups = computed(() => {
-    let local = visibleNavGroups(NAV_GROUPS, visibilityOpts.value)
+    let local = visibleNavGroups(sourceGroups.value, visibilityOpts.value)
     local = mergeRemotePluginNav(local, pluginNav.value)
     return opsMenuOverrides.value ? mergeRemoteOps(local, opsMenuOverrides.value) : local
   })
@@ -201,7 +210,11 @@ export function useAppNav() {
     if (!isSimple.value) {
       return { direct: expertPrimary.value, groups: expertGroups.value }
     }
-    return buildSimpleNav(expertPrimary.value, expertGroups.value)
+    return buildSimpleNav(
+      expertPrimary.value,
+      expertGroups.value,
+      isNextIa.value ? { groupPaths: SIMPLE_GROUP_PATHS_NEXT } : undefined,
+    )
   })
 
   // 2026-09-02: 在渲染前一次性把每个菜单项解析成最终 path / 是否为激活动作,
@@ -242,6 +255,7 @@ export function useAppNav() {
     isTenantPortal,
     isProviderConsole,
     isActivated,
+    isNextIa,
     navPrimaryResolved,
     navGroups,
     navLabel,

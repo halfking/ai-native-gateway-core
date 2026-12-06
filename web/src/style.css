@@ -1471,3 +1471,21 @@ tbody tr:hover { background: var(--row-hover); }
   }
   .btn-success:hover:not(:disabled) { transform: none; }
 }
+
+
+/* ==========================================================================
+ * IA preview shell micro-diff (Pack B, 2026-12-06)
+ * Scoped to html[data-ia='next'] only — default theme tokens untouched.
+ * ========================================================================== */
+html[data-ia='next'] .app-topbar--ia-next {
+  gap: 12px;
+}
+html[data-ia='next'] .ia-sidebar {
+  background: var(--kx-sidebar, var(--sidebar, var(--kx-surface, #fff)));
+}
+html[data-ia='next'] .ia-sidebar__group-btn {
+  letter-spacing: 0.03em;
+}
+html[data-ia='next'] .ia-sidebar__link--child {
+  padding-inline-start: 18px;
+}

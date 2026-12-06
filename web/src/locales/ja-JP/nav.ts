@@ -12,7 +12,19 @@ export default {
     chat: "チャット",
     plugins: "プラグイン",
     advanced: '上級',
-    opsplatform: "運用保守センター"
+    opsplatform: "運用保守センター",
+    overview: '概要と観測',
+    access: 'アクセス',
+    modelsProviders: 'モデルとプロバイダー',
+    usageBilling: '使用量と請求',
+    identity: 'ID とテナント',
+    reliability: 'ルーティングと信頼性',
+    security: 'セキュリティとコンプライアンス',
+    commerce: 'コマース',
+    system: 'システム設定',
+    extensions: '拡張',
+    help: 'ヘルプ',
+
   },
   item: {
     operationsOverview: '運営サマリー',
@@ -143,5 +155,13 @@ export default {
   // 2026-09-21: 导航徽标 tooltip
   badge: {
     formatAnomalies: '未解決のリクエスト側異常',
+  },
+
+  iaPreview: {
+    tryNext: 'Try new console',
+    backCurrent: 'Back to classic',
+    badge: 'New IA preview',
+    hintNext: 'Previewing task-based nav; routes unchanged. Switch back anytime.',
+    hintCurrent: 'Preview the target information architecture (default stays classic).',
   },
 }

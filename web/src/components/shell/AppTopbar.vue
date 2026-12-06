@@ -7,7 +7,7 @@
  *
  * 2026-07-21: 统一三项目导航规范（llm-gateway-go / ai-native-maintain / ai-session-manager）。
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {computed, nextTick, onBeforeUnmount, onMounted, ref, watch, onUnmounted} from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import LanguageSelector from '../LanguageSelector.vue'
@@ -15,6 +15,7 @@ import ThemeToggle from '../ThemeToggle.vue'
 import SystemStatusIndicator from '../SystemStatusIndicator.vue'
 import UserMenuDropdown from './UserMenuDropdown.vue'
 import WorkModeSwitch from './WorkModeSwitch.vue'
+import IaPreviewSwitch from './IaPreviewSwitch.vue'
 // 2026-11-20: 页面级帮助（右上角 ? 图标 + 抽屉讲数据口径）。图标随路由解析；
 // 未登记路由不渲染图标（resolvedEntry 为 null）。
 import PageHelpDrawer from '../help/PageHelpDrawer.vue'
@@ -71,7 +72,7 @@ onBeforeUnmount(() => {
 
 // 菜单数据与激活状态解析来自 useAppNav（共享单例，运维中心/插件菜单
 // 的后台加载也由其统一触发，见 composable 内 startBackgroundLoading）。
-const { navGroups, navPrimaryResolved, navLabel } = useAppNav()
+const { navGroups, navPrimaryResolved, navLabel, isNextIa } = useAppNav()
 // 2026-09-21: 「格式异常监控」导航徽标。2026-11-20 口径修正（owner 报障
 // 页面与徽标数字不匹配）：页面有两个数据源（响应格式异常 + 请求错误），
 // 徽标改为两源未解决数之和（与页面统计卡的「未解决」同口径），60s 轮询、仅 super_admin。
@@ -174,10 +175,42 @@ function groupActive(id: string): boolean {
     .some(({ item }) => isNavItemActive(item.path, route.path, item.exact)) ?? false
 }
 
+
+const topbarEl = ref<HTMLElement | null>(null)
+let topbarRo: ResizeObserver | null = null
+
+function publishTopbarHeight() {
+  const el = topbarEl.value
+  if (!el || typeof document === 'undefined') return
+  const h = Math.ceil(el.getBoundingClientRect().height) || 64
+  document.documentElement.style.setProperty('--app-topbar-h', `${h}px`)
+  const layout = el.closest('.app-layout') as HTMLElement | null
+  if (layout) layout.style.setProperty('--app-topbar-h', `${h}px`)
+}
+
+onMounted(() => {
+  publishTopbarHeight()
+  if (typeof ResizeObserver !== 'undefined' && topbarEl.value) {
+    topbarRo = new ResizeObserver(() => publishTopbarHeight())
+    topbarRo.observe(topbarEl.value)
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('resize', publishTopbarHeight)
+  }
+})
+
+onUnmounted(() => {
+  topbarRo?.disconnect()
+  topbarRo = null
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('resize', publishTopbarHeight)
+  }
+})
+
 </script>
 
 <template>
-  <header class="app-topbar">
+  <header ref="topbarEl" class="app-topbar" :class="{ 'app-topbar--ia-next': isNextIa }">
     <!-- 品牌区跳产品首页（ai-native-maintain /maintain/home），不是总览 /dashboard -->
     <a href="/maintain/home" class="app-topbar__brand" :title="t('app.brand.siteTitle')">
       <img
@@ -210,7 +243,7 @@ function groupActive(id: string): boolean {
       <span class="app-topbar__hamburger-bar" aria-hidden="true"></span>
     </button>
 
-    <nav v-else class="app-topbar__nav" :aria-label="t('nav.mainAria')">
+    <nav v-else-if="!isNextIa" class="app-topbar__nav" :aria-label="t('nav.mainAria')">
       <template v-for="{ item, resolved } in navPrimaryResolved" :key="item.path">
         <a
           v-if="resolved.external"
@@ -320,6 +353,7 @@ function groupActive(id: string): boolean {
       </div>
       <!-- 2026-11-17：简易/专家本机切换（只改 UI 投影，不改平台默认） -->
       <WorkModeSwitch />
+      <IaPreviewSwitch />
       <ThemeToggle />
       <LanguageSelector />
       <UserMenuDropdown

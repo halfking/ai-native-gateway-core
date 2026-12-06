@@ -16,6 +16,17 @@ export default {
     chat: '对话',
     plugins: '插件',
     advanced: '高级',
+    overview: '总览与观测',
+    access: '接入',
+    modelsProviders: '模型与供应商',
+    usageBilling: '用量与账单',
+    identity: '身份与租户',
+    reliability: '路由与可靠性',
+    security: '安全与合规',
+    commerce: '经营中心',
+    system: '系统设置',
+    extensions: '扩展',
+    help: '帮助',
   },
 
   item: {
@@ -142,5 +153,13 @@ export default {
   // 2026-09-21: 导航徽标 tooltip
   badge: {
     formatAnomalies: '未解决的请求侧异常',
+  },
+
+  iaPreview: {
+    tryNext: '试用新控制台',
+    backCurrent: '返回旧版',
+    badge: '新 IA 预览',
+    hintNext: '正在预览任务面菜单；路径未变，可随时返回旧版',
+    hintCurrent: '切换到目标信息架构菜单预览（不影响默认用户）',
   },
 }
