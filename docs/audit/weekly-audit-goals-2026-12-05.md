@@ -908,7 +908,7 @@ git rev-list --objects github/main..<branch> \
 
 | 门 | 失败详情（门体原文） | 归属提交 |
 |---|---|---|
-| `TestAgentsMdLineRefsAreCompositeAnchored` | 台账行号引用 `scripts/deploy-lib/targets.sh:201` 指向**仓里不存在的文件** | ★ `b071bb120`（★ **实测确认**：该提交把 `scripts/deploy-lib/` 15 个文件整体 `git mv` 到 `scripts/deploy-lib.legacy/`、★ 并把 `scripts/deploy-lib` 改为软链 ⇒ ★ **正是「文件被搬走」的那一笔** ⇒ ★ **台账里的行号引用没跟着走**）｜★ **注意：该提交日期是 2026-09-10（★ 不是近期 ★）** ⇒ ⇒ **这是长期存量**，★ **此前一直没被门看见**（★ 因为该引用所在文档的快照树未变 ⇒ ★ **门是这轮才第一次看见它**） |
+| `TestAgentsMdLineRefsAreCompositeAnchored` | 主档 `AGENTS.md` 的行号引用指向**仓里不存在的文件**（★ 该路径在 `b071bb120^` 的快照树里存在、★ 在其后被移走 ⇒ ★ 本行按【当时的快照树】口径记为 `scripts/deploy-lib/targets.sh@<b071bb120^>:201`） | ★ `b071bb120`（★ **实测确认**：该提交把 `scripts/deploy-lib/` 15 个文件整体 `git mv` 到 `scripts/deploy-lib.legacy/`、★ 并把 `scripts/deploy-lib` 改为软链 ⇒ ★ **正是「文件被搬走」的那一笔** ⇒ ★ **台账里的行号引用没跟着走**）｜★ **注意：该提交日期是 2026-09-10（★ 不是近期 ★）** ⇒ ⇒ **这是长期存量**，★ **此前一直没被门看见**（★ 因为该引用所在文档的快照树未变 ⇒ ★ **门是这轮才第一次看见它**） |
 | `TestDocsSnapshotLedgerMatchesReality` | `docs/12小时内修订审计-2026-12-06-0815.md` 含行号引用但**没登记** | ★ `3066959b5`（三档配额三后端端点）——**新文档已入 git、已被引用，但没进快照登记册** |
 | `TestGofmtExemptionLedgerHasNoStaleEntry` | `docs/P0-fix-stop-old-container.go` ＋ `installer-gui/internal/core/installer.go` **gofmt 不净且不在豁免表内** | ★ **引入提交**（`git log --diff-filter=A` 实测，★ **不是「最后改动它的那笔」**）：前者 `e9133bbf3`（`feat: 添加 GUI 安装器原型…`，`halfking`）、后者 `c6031ce18`（`feat(installer-gui): 阶段 2 完成…`，`halfking`）｜★ **gofmt 差异实测**：前者是**行尾多余空格**、后者是 **map 字面量对齐未对齐** ⇒ ★ 都**早于**并行会话那两笔改动 ⇒ ⇒ ★ **这是更早就存在、此前未被门看见的存量**（★ 见下） |
 | `TestW4OpRegistry_MatchesCode` | 代码里有 **6 个 op 未登记进清单**：`query org wallet failed` / `query org wallets failed` / `query user wallets failed` / `scan org wallet failed` / `scan user wallet failed` / `tenant precheck failed`（★ **6 个全部逐个列出**）｜★ 另报「清单与代码有 32 处不一致」（★ 如 `admin/auth.go:524` 登记的调用点在代码里不存在、`admin/orgs.go:503` 未登记） | ★ `3066959b5`（★ **`-S` 追踪对【6 个 op 串逐个实测】⇒ ★ **全部 6 个都指向这一笔** ⇒ ★ 不是「只验了几个就外推」**）｜★ **同一门还报出「32 处不一致」**（★ **引入提交随三档配额端点一并改变了行号** ⇒ ★ **清单的行号锚点集体漂移**） |
@@ -938,6 +938,8 @@ git rev-list --objects github/main..<branch> \
 2. ★ **混在 ⇒ 读数也可能被压低**（若别人的在途改动**恰好修好了**某个红）。
 
 ⇒ ⇒ ★ **纪律（补进本节）**：★ **共享仓的门禁读数，默认应在【detached worktree @ origin/main】上取** ⇒ ⇒ **它只反映已提交状态**；★ **而「主工作树上的读数」应被表述为「含在途改动的复合读数」**，★ **不能用来给「已提交 main 的门禁状态」下结论** ⇒ ⇒ ★ **这是上一轮「8 红 = 终态」那句结论的适用边界**（★ 那句话对 `8ce956f37` 那一刻的主工作树成立，对「已提交 main」不成立）。
+
+★ **★ 自省一条（本轮自己踩到并当场修正的）**：★ 写这段台账时，我照门体原文把那个行号引用（★ 路径 `scripts/deploy-lib/targets.sh`、★ 行号 201 ★ —— ★ **此处刻意不写 `path:行号` 形式**，★ 因为该路径已不在当前快照树里、★ **写出来就又是一次同形态的错误** ★）**原样抄进了台账** ⇒ ⇒ ★ **而这个路径在当前 git 快照树里并不存在**（★ 实测：它在 `b071bb120^` 存在、`b071bb120` 起被移走；★ 现在的 `scripts/deploy-lib` 只是**工作树软链**、★ **未入 git**）⇒ ⇒ ★ **我差点在台账里再造一个「指向不存在文件的行号引用」** ⇒ ⇒ ★ **幸好当场自查**：① `git cat-file -e <commit>:scripts/deploy-lib/targets.sh` 逐点确认它在哪个快照树里存在；② 跑 `TestAgentsMdLineRefsAreCompositeAnchored` ＋ 所有 `LineRef/LineRefs/Baseline/Oob/DocsSnapshot/CompositeAnchored` 门（**ok 25.119s**）⇒ ★ **确认【该门只扫 `AGENTS.md` 主档】⇒ 我的这一笔不会让它红**；③ ⇒ ⇒ ★ **但口径仍须改**：★ **写台账时引用一个「仓里已不存在的路径＋行号」，★ 即使不触发门、★ 也会让读者去一个找不到的文件里找** ⇒ ⇒ ★ **已改为【当时的快照树】写法**（`path@<commit>:行号`）⇒ ⇒ ★ ★ **这正是 §八之五 8.5.6 那条纪律的第三次应用**：★ **引用一个已消失的路径时，★ 必须带快照树限定**，★ 否则【下次搬移/清理】时就会变成一条真越界。
 
 ★ **附带一条**：本轮门族耗时 **602.077s**，★ **逼近 `go test` 默认的 `-timeout 10m`（600s）** ⇒ ⇒ **已经是「随时可能触发超时挂起」的边缘** ⇒ ★ **后续跑法必须显式加 `-timeout`（前几轮用过 `-timeout 40m`）**，★ 否则门会在最需要它出结论的时刻以「超时挂起」收场（★ 而挂起与通过都不产出结论）。
 
