@@ -910,8 +910,8 @@ git rev-list --objects github/main..<branch> \
 |---|---|---|
 | `TestAgentsMdLineRefsAreCompositeAnchored` | 台账行号引用 `scripts/deploy-lib/targets.sh:201` 指向**仓里不存在的文件** | ★ `b071bb120`（`scripts/deploy-lib` 转软链 ＋ legacy 归档）——**文件被搬走了，台账里的行号引用没跟着走** |
 | `TestDocsSnapshotLedgerMatchesReality` | `docs/12小时内修订审计-2026-12-06-0815.md` 含行号引用但**没登记** | ★ `3066959b5`（三档配额三后端端点）——**新文档已入 git、已被引用，但没进快照登记册** |
-| `TestGofmtExemptionLedgerHasNoStaleEntry` | `docs/P0-fix-stop-old-container.go` ＋ `installer-gui/internal/core/installer.go` **gofmt 不净且不在豁免表内** | ★ 前者 `c3db2e1a8`、后者 `ce9ca8169` |
-| `TestW4OpRegistry_MatchesCode` | 代码里有 **6 个 op 未登记进清单**（`query org wallet failed` 等） | ★ `3066959b5` 引入的三档配额端点 |
+| `TestGofmtExemptionLedgerHasNoStaleEntry` | `docs/P0-fix-stop-old-container.go` ＋ `installer-gui/internal/core/installer.go` **gofmt 不净且不在豁免表内** | ★ **引入提交**（`git log --diff-filter=A` 实测，★ **不是「最后改动它的那笔」**）：前者 `e9133bbf3`（`feat: 添加 GUI 安装器原型…`，`halfking`）、后者 `c6031ce18`（`feat(installer-gui): 阶段 2 完成…`，`halfking`）｜★ **gofmt 差异实测**：前者是**行尾多余空格**、后者是 **map 字面量对齐未对齐** ⇒ ★ 都**早于**并行会话那两笔改动 ⇒ ⇒ ★ **这是更早就存在、此前未被门看见的存量**（★ 见下） |
+| `TestW4OpRegistry_MatchesCode` | 代码里有 **6 个 op 未登记进清单**（`query org wallet failed` 等） | ★ `3066959b5`（用 `git log -S"query org wallet failed" --oneline` 逐个 op 实测，★ 4 个 op **全部**指向这一笔） |
 
 ⇒ ⇒ ★ **4 个红全部落在并行会话的提交上**（区间 `8ce956f37..3d8a8fabf` 共 **44 笔**，作者 `huangzhouzixuan`）⇒ ⇒ **本会话这轮仍零新增红点** ⇒ ★ **登记不代改**（属他车道）。
 
@@ -958,6 +958,36 @@ git rev-list --objects github/main..<branch> \
 3. ★ **合并前 stash 的处置纪律**：★ 为让合并进行而 stash 的并行会话在途改动，★ **合并后要先核对「stash 版是否已被对方更新版取代」再决定恢复还是丢弃** ⇒ ★ 本轮实测：3 个文件里 **1 个（`session_loop_guard.go`）stash 版与工作树逐字节一致 ⇒ 无需恢复**；**另 2 个已被对方更新版取代 ⇒ 恢复会覆盖对方的新工作 ⇒ 丢弃** ⇒ ⇒ ★ **丢弃前逐文件验证「stash 有而 HEAD/工作树无的行数」，确认内容确已被吸收，才可安全 drop**（★ 本轮逐项验完：AGENTS.md 缺的 1 行已被 HEAD 的「未闭合项」新版取代；测试文件缺的 30 行已被新版取代）⇒ ⇒ ★ **「stash 保全」不等于「必须 pop」**。
 
 ★ **另记两处遗留面（登记不代清）**：① 本机有 **91 个历史 stash**（`git stash list` 实测）⇒ 属他人历轮在途，★ **本轮不逐个处置**；② 本机残留 **2 个 exited 容器**（`dt-audit-pg` 创建于 12-04、`bm-geo-publish-pg` 创建于 11-28，★ **均非本轮产生**、★ 可能是他人的取证现场）⇒ **不擅自删除**。
+
+## 八之九、同日续轮五末尾之二：**丢弃 stash 前的逐行验证**（★ 一条差点出事、靠纪律救回来的口径 ★）
+
+### 8.9.1 事件经过
+
+★ 为让 `git merge origin/main` 能进行（★ 并行会话的 `AGENTS.md` 等未提交改动挡住了合并），按惯例把在途改动 `git stash push` 保全 ⇒ 合并完成、门族复绿、推送完成后，我判定那 3 个文件"已被并行会话的更新版取代" ⇒ **丢弃了那份 stash**（`git stash drop`）。
+
+★ **丢掉之后，advisor 追问了一句**：★ **「被丢弃的 stash 可能含独有行」** ⇒ ⇒ ★ **这一问逼出了本节**。
+
+### 8.9.2 逐行验证：结论是「零丢失」，但**理由必须换成可复核的**
+
+★ `git stash drop` 之后，**stash 的提交对象仍在**（★ `git cat-file -e b6718a2340…` 实测为真 ⇒ ★ **未 gc ⇒ 可完整取回**）⇒ ⇒ ★ **这意味着那次 drop 是可逆的**，★ 但**当时并不知道这一点就 drop 了** ⇒ ⇒ ★ **纪律**：★ **drop 前必须先确认「stash 对象可寻址」＋「内容已被吸收」两件事**。
+
+★ **「内容已被吸收」的验证方法（可复用）**：把 stash 版与【当前 HEAD ＋ 当前工作树】做**行级集合差**，对每一条「stash 有而当前没有」的行走归属：
+
+| 文件 | stash 独有行数 | 逐行归属实测 | 结论 |
+|---|---|---|---|
+| `domains/streaming/session_loop_guard.go` | **0** | ★ 与当前工作树**逐字节一致** | 无丢失 |
+| `AGENTS.md` | **9** | ★ 7 行在**归档档** `AGENTS-archive-20261031.md`（★ 如 `L333` 段实测在第 24467 行、★ 且 `archive_declare_ledger.tsv` 第 45 行有它的归档声明）、★ 2 行在当前 HEAD | ★ **全部被「归档/更新」取代** |
+| `domains/streaming/session_loop_guard_211_calibration_test.go` | **2** | ★ 2 行是**旧版探针时刻**（`g.at(base.Add(40*20*time.Second))` ＋ 注释「退避窗口内 ⇒ 被拒」）⇒ 当前工作树已改成 `g.at(base.Add(35*20*time.Second + time.Second))` ＋ 更完整注释（★ **新版本才是修正后的正确版**） | ★ 被新版取代 |
+
+⇒ ⇒ ★ **结论：零丢失** ⇒ ⇒ ★ **但「零丢失」不是靠「看起来一样」得出的，是靠「每一条差异行都能在仓里找到它的归档位置或更新版」得出的** ⇒ ⇒ ★ **这才是可复核的结论形态**。
+
+### 8.9.3 ★ 三条可复用口径
+
+1. ★ **「stash 保全」≠「必须 pop」**：★ 合并前的 stash 只是**为了让合并能进行**的临时手段 ⇒ ★ **合并后要先判「它是否已被对方吸收」** ⇒ ★ **吸收了就 drop**（★ 否则 stash 列表越积越多，★ 而本机已积到 **91 个**）；
+2. ★ **「被吸收」的判据是【行级归属】，不是【看起来像】**：★ 对每条差异行答出「它在仓里的哪个位置被归档/被谁更新」⇒ ★ 答不出来 ⇒ **不许 drop**；
+3. ★ **drop 之前先确认「对象可寻址」**：★ `git stash drop` 只删引用、**不删对象**（★ 实测对象仍在）⇒ ★ ⇒ **后悔药存在** ⇒ ★ **但不要依赖它** —— ★ **依赖「还没 gc」当保险，是把「可逆」误当「安全」**。
+
+★ **附带一条实测**：本轮 stash 合并期间**还撞上了「同一行被两侧各补一遍」的合并坑**（22 条重复行），★ 已在 §8.8.6 记录 ⇒ ★ **两条坑的共同点是【共享仓的登记册是【多写者共同维护】的】⇒ ⇒ 单写者假设在任何共享账目上都不成立**。
 
 ---
 
