@@ -108,7 +108,13 @@ async function take(name, path, pick, fallback = null) {
 }
 
 // ── 租户 ──────────────────────────────────────────────────────────────────
-await take('TENANT_CODE', '/api/admin/tenants', (j) => j?.[0]?.code, 'default')
+// ★ 整站租户 default 优先，不取列表首项：列表按 code 字母序返回，一旦栈里有 acme / chenb
+//   这类 fixture 租户（maestro/tools/seed-mock-fixtures.mjs 会种），首项就不再是 default
+//   ⇒ 租户详情页 / 租户门户类 flow 会被打到别的租户上（断言红在「租户不对」，与页面无关）。
+await take('TENANT_CODE', '/api/admin/tenants', (j) => {
+  const list = Array.isArray(j) ? j : Array.isArray(j?.items) ? j.items : []
+  return (list.find((t) => t?.code === 'default') ?? list[0])?.code
+}, 'default')
 values.TENANT_ID = values.TENANT_CODE // 路由参数就是租户 code（TenantDetailView.vue:33）
 
 // ── 供应商 / 密钥 ─────────────────────────────────────────────────────────
@@ -179,6 +185,26 @@ await take('WORK_TYPE_KEY', '/api/admin/work-types', (j) => j?.[0]?.key)
 // 取值口径 = 探活看板里的 raw_model_name（ProbeHealthDetailView 用它调
 // /api/admin/probe/model/<name>/nodes）。
 await take('MODEL_NAME', '/api/admin/probe/dashboard', (j) => j?.models?.[0]?.raw_model_name)
+
+// ── 请求日志「今天」档位 ─────────────────────────────────────────────────
+// ★ 19-request-logs-time-ranges 断言「切到今天后列表有数据」。凌晨整点后「今天」可能确实
+//   还没有请求 ⇒ 那是预期内的空集、不是缺陷 ⇒ 这里按 API 实况把该档换成「昨天」
+//   （口径与 maestro/run-request-logs-time-ranges.sh#compute_today_preset 相同；
+//    后者对着 211 时靠预置会话的 cookie，这里靠上面登录拿到的 token）。
+{
+  const pad = (n) => String(n).padStart(2, '0')
+  const now = new Date()
+  const localMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const isoLocal = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  const offsetMin = -now.getTimezoneOffset()
+  const sign = offsetMin >= 0 ? '+' : '-'
+  const offset = `${sign}${pad(Math.floor(Math.abs(offsetMin) / 60))}:${pad(Math.abs(offsetMin) % 60)}`
+  const q = new URLSearchParams({ from: isoLocal(localMidnight) + offset, to: now.toISOString().replace(/\.\d{3}Z$/, 'Z'), page_size: '1' })
+  const r = await api(`/api/logs?${q}`, { token })
+  const count = Number(r.json?.count)
+  values.TODAY_PRESET_ID = Number.isFinite(count) && count > 0 ? 'kx-dr-preset-today' : 'kx-dr-preset-yesterday'
+  if (!(Number.isFinite(count) && count > 0)) missing.push('TODAY_PRESET_ID  ← 今天还没有请求（已换成「昨天」档）')
+}
 
 // ── 审批 / 订单（本机可能压根没有数据） ────────────────────────────────────
 await take('APPROVAL_ID', '/api/admin/approvals', (j) => j?.items?.[0]?.id, '0')

@@ -184,7 +184,33 @@ fi
 # Maestro 的 ${} 只做字符串替换 ⇒ 不喂真值就会打开 "/providers/" 这种打不开的 URL，
 # 断言必然红、而红的原因与被测页面无关。⇒ 从活着的网关上解析真值。
 mkdir -p "${REPORT_ROOT}"
+# ★ 视口按 flow 对齐各自专用 runner 的口径（README §6.6：web 驱动只看得到视口内的元素）。
+#   下面这些 flow 的判据落在折叠线以下，在默认的 1440x1400 下会红在「没滚到」；它们的专用
+#   runner 早就用更高的视口跑。通用 runner 全量跑时在这里对齐同一口径，免得同一份 flow 两套结果。
+#   （取值逐个抄自对应 runner 的 SCREEN_SIZE / --screen-size；改那边时记得同步这里。）
+screen_size_for() {
+  case "$(basename "$1" .yaml)" in
+    11-simple-overview|19-request-logs-time-ranges)  printf '1440x2200' ;;   # run-simple-overview.sh / run-request-logs-time-ranges.sh
+    15-board-probe-scope)                           printf '1440x2000' ;;   # run-board-probe-scope.sh
+    16-session-analytics-system)                    printf '1440x4800' ;;   # run-session-analytics.sh
+    18-stats-range-and-scope-hint)                  printf '1440x3600' ;;   # run-stats-range-picker.sh
+    # ★ 2026-12-07 实测：手册条目现在是 11 条（995 的 5 条 ＋ 6 条长标题的「数据维护｜…」）⇒ 标题列被撑宽，
+    #   第 11 列「查看详情」在 1440 宽视口下被横向挤出可视区（1440 不可见 / 1920 可见，逐档探针实测）。
+    #   表格在内部容器里横向滚 ⇒ 驱动滚不到 ⇒ 按宽视口跑。
+    17-error-playbook)                              printf '1920x1400' ;;
+    *)                                              printf '%s' "${SCREEN_SIZE}" ;;
+  esac
+}
+
 OUT="$(mktemp -d "${REPORT_ROOT}/$(date +%Y%m%d-%H%M%S).XXXXXX")"
+
+# ★ 第二层 CDP 探针登记表（flow 文件 ⇒ maestro/tools 下的探针），与 run-mock-only.sh 保持同一份：
+#   有些判据（DOM 属性 / URL / 页面自己发出的请求）Maestro 2.11 的 web 驱动断不到。
+cdp_probe_for() {
+  case "$(basename "$1" .yaml)" in
+    22-reconciliation-business-traffic-toggle) printf '%s' "${ROOT}/maestro/tools/assert-reconciliation-business-toggle.mjs" ;;
+  esac
+}
 ID_ARGS=()
 if node "${ROOT}/maestro/tools/resolve-ids.mjs" >"${OUT}/route-ids.txt" 2>"${OUT}/route-ids.err"; then
   while IFS= read -r line; do
@@ -212,7 +238,7 @@ for flow in "${FLOWS[@]}"; do
     --driver-host-port "${DRIVER_PORT}" \
     --headless \
     --no-ansi \
-    --screen-size "${SCREEN_SIZE}" \
+    --screen-size "$(screen_size_for "${flow}")" \
     --test-output-dir "${OUT}/${name}" \
     -e "BASE_URL=${BASE_URL}" \
     -e "ADMIN_USER=${LLM_GATEWAY_ADMIN_USER}" \
@@ -227,6 +253,29 @@ for flow in "${FLOWS[@]}"; do
   printf '%-28s rc=%-3s FAILED=%-4s WARNED=%s\n' "${name}" "${rc}" "${failed}" "${warned}" >>"${SUMMARY}"
   echo "--- ${name}: rc=${rc} FAILED=${failed} WARNED=${warned}"
   [ "${rc}" -ne 0 ] && overall=1
+  # ★ 第二层（CDP 探针）：与 run-mock-only.sh 同一登记表、同一口径（见那边的注释）。
+  probe="$(cdp_probe_for "${flow}")"
+  if [ -n "${probe}" ]; then
+    echo "--- ${name}：第二层 CDP 探针（$(basename "${probe}")）"
+    if ! curl -s --max-time 3 "http://127.0.0.1:${DRIVER_PORT}/json/version" >/dev/null 2>&1; then
+      prc=2
+      echo "   量具失效：CDP :${DRIVER_PORT} 上没有浏览器 ⇒ 探针没跑（这不是产品缺陷）" | tee "${OUT}/${name}.cdp-probe.txt"
+    else
+      set +e
+      ADMIN_USER="${LLM_GATEWAY_ADMIN_USER}" ADMIN_PASSWORD="${LLM_GATEWAY_ADMIN_PASSWORD}" node "${probe}" \
+        --cdp "http://127.0.0.1:${DRIVER_PORT}" --url "${BASE_URL}" >"${OUT}/${name}.cdp-probe.txt" 2>&1 </dev/null
+      prc=$?
+      set -e
+      sed 's/^/   /' "${OUT}/${name}.cdp-probe.txt"
+    fi
+    case "${prc}" in
+      0) ptxt="PASS" ;;
+      1) ptxt="FAIL（产品红）"; overall=1 ;;
+      *) ptxt="量具失效（没测到）"; overall=1 ;;
+    esac
+    printf '%-28s cdp-probe rc=%-3s %s\n' "${name}" "${prc}" "${ptxt}" >>"${SUMMARY}"
+    echo "--- ${name}: cdp-probe rc=${prc} ${ptxt}"
+  fi
 done
 
 echo
