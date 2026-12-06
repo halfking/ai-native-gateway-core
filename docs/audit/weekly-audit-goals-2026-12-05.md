@@ -913,7 +913,7 @@ git rev-list --objects github/main..<branch> \
 | `TestGofmtExemptionLedgerHasNoStaleEntry` | `docs/P0-fix-stop-old-container.go` ＋ `installer-gui/internal/core/installer.go` **gofmt 不净且不在豁免表内** | ★ **引入提交**（`git log --diff-filter=A` 实测，★ **不是「最后改动它的那笔」**）：前者 `e9133bbf3`（`feat: 添加 GUI 安装器原型…`，`halfking`）、后者 `c6031ce18`（`feat(installer-gui): 阶段 2 完成…`，`halfking`）｜★ **gofmt 差异实测**：前者是**行尾多余空格**、后者是 **map 字面量对齐未对齐** ⇒ ★ 都**早于**并行会话那两笔改动 ⇒ ⇒ ★ **这是更早就存在、此前未被门看见的存量**（★ 见下） |
 | `TestW4OpRegistry_MatchesCode` | 代码里有 **6 个 op 未登记进清单**：`query org wallet failed` / `query org wallets failed` / `query user wallets failed` / `scan org wallet failed` / `scan user wallet failed` / `tenant precheck failed`（★ **6 个全部逐个列出**）｜★ 另报「清单与代码有 32 处不一致」（★ 如 `admin/auth.go:524` 登记的调用点在代码里不存在、`admin/orgs.go:503` 未登记） | ★ `3066959b5`（★ **`-S` 追踪对【6 个 op 串逐个实测】⇒ ★ **全部 6 个都指向这一笔** ⇒ ★ 不是「只验了几个就外推」**）｜★ **同一门还报出「32 处不一致」**（★ **引入提交随三档配额端点一并改变了行号** ⇒ ★ **清单的行号锚点集体漂移**） |
 
-⇒ ⇒ ★ **4 个红全部落在并行会话的提交上**（区间 `8ce956f37..3d8a8fabf` 共 **44 笔**，作者 `huangzhouzixuan`）⇒ ⇒ **本会话这轮仍零新增红点** ⇒ ★ **登记不代改**（属他车道）。
+⇒ ⇒ ★ **【测点限定】** ★ **这 4 个红是在【干净树】上测到的** ⇒ ★ 其中 `TestAgentsMdLineRefsAreCompositeAnchored` **在主工作树上是绿的**（★ 原因：该门用 `os.Stat` 判路径存在、★ 而 `scripts/deploy-lib` 是**工作树软链**、★ **相对路径的解析结果随 worktree 深度而变** ⇒ ⇒ **同一提交两处结论相反**）⇒ ★ **详见 §八之十** ⇒ ⇒ ★ **4 个红全部落在并行会话的提交上**（区间 `8ce956f37..3d8a8fabf` 共 **44 笔**，作者 `huangzhouzixuan`）⇒ ⇒ **本会话这轮仍零新增红点** ⇒ ★ **登记不代改**（属他车道）。
 
 ### 8.8.4 ★ 这 4 个红暴露的是一类**可复用的模式**：★ 改了事实源，账没跟着改
 
