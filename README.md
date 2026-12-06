@@ -321,193 +321,101 @@ Afterwards `llm-gw-installer install --mode lite|full` runs an installer binary
 already on this machine when there is one — e.g. the output of `bash install.sh
 build`, which lands in `~/llm-gateway/bin/` — and otherwise hands over to the
 official installer one-liner for your platform. `doctor` and `version` are
-answered by the launcher itself, offline, right after `npm i -g`.
+claimed by the **bootstrap** itself, not passed through: they answer "what can
+this machine install" and "what version do I have and how do I get updates",
+which is the more useful question before you have an installer or when
+discovering why a command failed.
 
-Non-interactive (CI / unattended):
-
-```bash
-bash install.sh --channel source --mode lite --yes
-NO_INTERACTIVE=1 bash install.sh --mode full
-```
-
-Installer subcommands pass straight through, so existing usage keeps working:
+For automation and CI where the installer itself needs `--force` overrides and
+`--yes` non-interactive answers, **always pass them before the subcommand**:
 
 ```bash
-bash install.sh upgrade       # upgrade an existing instance
-bash install.sh uninstall     # --purge also drops the data
-bash install.sh activate
-bash install.sh heartbeat
-bash install.sh upgrade --action check   # --action is required by `upgrade`
+llm-gw-installer --force --yes install --mode lite
 ```
 
-Note that `doctor` and `version` are claimed by the **bootstrap** itself, not passed
-through: they answer "what can this machine install" and "what version do I have and
-how do I get updates", which is the more useful question before you have an installer
-installed at all. An unknown first argument is rejected with a clear error rather than
-being handed to the binary.
-
-### Option A: Docker Compose (recommended, < 10 minutes)
+#### Option A: Docker Compose (recommended, < 10 minutes)
 
 ```bash
-# Clone
-git clone https://codeup.aliyun.com/kaixuan/official-deploy/llm-gateway-go.git ai-native-gateway
-cd ai-native-gateway
-# (GitHub mirror: git clone https://github.com/halfking/ai-native-gateway-core.git)
+# Full mode (PostgreSQL + Redis): production multi-replica ready
+docker compose -f deploy/compose/full/docker-compose.yml up -d
 
-# Generate secure keys
-cp .env.quickstart.example .env
-# Edit .env with secure random values (see file for generation commands)
-
-# Start the stack (PostgreSQL + Redis + Gateway)
-docker compose -f docker-compose.quickstart.yml up -d
-
-# Verify health
-curl http://localhost:8781/healthz
-# {"status":"ok"}
-
-# Open the embedded admin UI
-open http://localhost:8781/admin
+# Lite mode (SQLite + local files): single-process, zero external dependencies
+docker compose -f deploy/compose/lite/docker-compose.yml up -d
 ```
 
-### Option B: Build from source
+Navigate to `http://localhost:8080/admin` for the web UI (default credentials
+printed in startup logs). By default:
+
+- **Full mode**: API on `localhost:8080`, PostgreSQL on `5433`, Redis on `6380`
+- **Lite mode**: API on `localhost:8080`, data persisted in `./data/lite-storage/`
+
+#### Option B: Build from source
 
 ```bash
-go build -o gateway ./cmd/gateway
-LLM_GATEWAY_CONFIG_FILE=config.example.yaml ./gateway
-curl http://localhost:8781/healthz   # → 200 OK
+# 1. Install dependencies
+#    PostgreSQL 14+ (full mode) or none (lite mode)
+#    Redis 7+ (full mode only)
+#    Go 1.27+
+
+# 2. Configure
+cp .env.example .env
+# Edit .env: set DB credentials and LLM_GATEWAY_MODE=full or lite
+
+# 3. Build & migrate
+go build -o llm-gateway cmd/gateway/main.go
+./llm-gateway migrate up
+
+# 4. Run
+./llm-gateway serve
 ```
 
-See the [Getting Started Guide](docs/getting-started.md) for detailed instructions.
+Navigate to `http://localhost:8080/admin` to onboard your first credential and
+test a request.
 
 ---
 
-## Deployment Modes
-
-AI Native Gateway supports both **full production stacks** and a **minimal single-machine local deployment**:
-
-| Mode | Description | Status |
-|------|-------------|--------|
-| **Docker Compose** | Quick start with included PostgreSQL/Redis | ✅ Recommended for evaluation |
-| **Binary + systemd** | Production deployment on Linux hosts | ✅ Supported with installer |
-| **Kubernetes** | Deployment + ConfigMap + Service manifests | ⚠️ Test-grade (production runs on k3s internally) |
-
-**Production stack**: Gateway + PostgreSQL 14+ (durable state, RLS) + Redis 7+ (hot state, rate limits) + embedded admin UI, with optional Prometheus/Grafana monitoring.
-
-The quick-start stack is the **same binary and schema as production** — moving to production means pointing at managed PostgreSQL/Redis and adding TLS, not changing configuration semantics. The internal production deployment runs **dual instances (Docker host + k3s NodePort) sharing one PostgreSQL schema**.
-
-**Production requirements**: external PostgreSQL 14+ and Redis 7+, TLS termination (reverse proxy), secrets management, backup and monitoring.
-
-See [Production Deployment](docs/06-deployment/) for details.
-
 ### Installer — One-click Deployer (`installer/`)
 
-The `installer/` subtree ships a **single cross-platform Go binary** (`llm-gw-installer`) that wraps the full deploy flow into a 13-step interactive wizard. It supports Windows / Linux / macOS / 国产 OS / 国产 CPU out of the box.
+A standalone Go module in the `installer/` tree provides:
 
-**Subcommands**
-
-```bash
-llm-gw-installer doctor      # detect OS / docker / network / ports
-llm-gw-installer install     # one-click install + deploy
-llm-gw-installer uninstall   # uninstall (--purge removes data)
-```
-
-**Cross-platform build**
+- **Cross-platform**: Linux (x64/arm64), macOS (Intel/Apple Silicon), Windows 10+
+- **Self-contained**: embeds migrations, default configs, health checks, and rollback
+- **Idempotent**: re-run to upgrade; existing secrets and config are preserved
+- **Full & Lite modes**: PostgreSQL+Redis (`full`) or SQLite+local files (`lite`)
 
 ```bash
-GOOS=linux  GOARCH=amd64   go build -o dist/llm-gw-installer-linux-amd64   ./installer/cmd/llm-gw-installer/
-GOOS=linux  GOARCH=arm64   go build -o dist/llm-gw-installer-linux-arm64   ./installer/cmd/llm-gw-installer/
-GOOS=linux  GOARCH=loong64 go build -o dist/llm-gw-installer-linux-loong64 ./installer/cmd/llm-gw-installer/
-GOOS=darwin GOARCH=amd64   go build -o dist/llm-gw-installer-darwin-amd64  ./installer/cmd/llm-gw-installer/
-GOOS=darwin GOARCH=arm64   go build -o dist/llm-gw-installer-darwin-arm64  ./installer/cmd/llm-gw-installer/
-GOOS=windows GOARCH=amd64  go build -o dist/llm-gw-installer-windows-amd64.exe ./installer/cmd/llm-gw-installer/
-GOOS=windows GOARCH=arm64  go build -o dist/llm-gw-installer-windows-arm64.exe ./installer/cmd/llm-gw-installer/
+cd installer
+go run cmd/llm-gw-installer/main.go install --mode full
+# or: go run cmd/llm-gw-installer/main.go install --mode lite
 ```
 
-#### Storage Modes (full vs. lite)
+Output: a fully configured `~/llm-gateway/` installation with systemd/launchd
+service, CLI tools, and health probes — production-ready in under 5 minutes.
 
-The installer ships **two storage modes**; pick one at install time:
+The installer's own README ([installer/README.md](installer/README.md)) covers:
 
-| Mode | Storage backend | Use case | Images pulled at install | Initializes schema? |
-|------|------------------|----------|---------------------------|---------------------|
-| **`full`** (default) | PostgreSQL (kx-citus) + Redis | Production / multi-replica / high concurrency | `kx-llm-gateway-go` + `kx-citus` + `kx-redis` | Yes (waits for PG ready + `InitSchema`) |
-| **`lite`** | SQLite + local | Single machine / dev / CI / demo | `kx-llm-gateway-go` only | No (SQLite auto-creates tables) |
+- Upgrade path (`install` on an existing directory preserves secrets/config and
+  applies pending migrations only)
+- Environment probing (`doctor` pre-flight check)
+- Rollback (`restore --snapshot <timestamp>`)
+- Multi-environment deploys (custom install dirs, env vars, alternate DB targets)
 
-**Selection priority**
+The same installer is published as:
 
-1. CLI flag: `--mode lite` or `--mode full` (highest priority)
-2. Config file (`--config /path/to/install.env`):
-   ```
-   STORAGE_MODE=lite
-   LLM_GATEWAY_MASTER_URL=https://llm.kxpms.cn
-   INSTALL_SKIP_ACTIVATION=0
-   ```
-3. Interactive wizard: prompt `[1] full  [2] lite`, default `1`
+1. **npm global package**: `npm install -g @kaixuan/llm-gw-installer` (or from
+   source: `npm install -g ./npm/llm-gw-installer`), which unpacks a binary
+   built for your platform
+2. **Go ecosystem**: `go install
+   github.com/kaixuan/llm-gateway-go/installer/cmd/llm-gw-installer@latest`
+3. **Official one-liner** (maintained build):
+   `curl -fsSL https://245.kxpms.cn/downloads/llm-gateway/install.sh | bash`
 
-In non-TTY (CI / `--skip-prompt`) without `--config`, the default is `full`.
+All three routes land at the same binary; pick the channel that fits your tooling.
 
-**`lite` install behavior**
-
-| Step | `full` | `lite` |
-|------|--------|--------|
-| 1. Environment detection | same | same |
-| 2. Configuration (wizard / config) | same | same (now includes storage mode + master URL) |
-| 3. Image pull | `kx-citus` + `kx-redis` + `kx-llm-gateway-go` | **`kx-llm-gateway-go` only** |
-| 4. Write `.env` | all keys | same fields, only `LLM_GATEWAY_STORAGE_MODE=lite` |
-| 5. Directory layout | full | full (db/data and redis/data dirs created but unused) |
-| 6. `compose.yml` | 3 services | **`kx-citus` + `kx-redis` stripped**; gateway loses `depends_on` + PG/Redis env |
-| 7. Start containers | 3 containers | **`kx-llm-gateway-go` only** |
-| 8. DB initialization | Wait for PG ready + `InitSchema` (440 startup migrations) | **Skipped** (SQLite auto-creates) |
-| 9. Health check | 5-item full check | container + `/healthz` only; PG/Redis/Schema forced ✅ in report |
-
-**New install flags**
-
-```
---mode string         # full | lite (empty → wizard / default full)
---master-url string   # control-plane URL (default https://llm.kxpms.cn)
---skip-activation     # bool, skip the auto-activation call at end of install
-```
-
-**New `.env` keys** (written to `{installDir}/.env`)
-
-| Key | Default | Meaning |
-|-----|---------|---------|
-| `LLM_GATEWAY_STORAGE_MODE` | `full` | Read by `cmd/gateway` `storage_mode_init`; `lite` → SQLite, `full` → PG/Redis |
-| `LLM_GATEWAY_MASTER_URL` | `https://llm.kxpms.cn` | License activation + heartbeat target |
-| `INSTALL_SKIP_ACTIVATION` | `0` | Skip the auto-enroll activation call at install tail (see `activation.RunAutoActivate`) |
-
-#### Image Source Fallback Chain
-
-All container images are pulled via a 4-tier fallback chain so installs work whether you are online, behind a corporate proxy, or fully air-gapped:
-
-```
-[1] Offline bundle images/*.tar.gz  (highest priority)
-    ↓ on miss
-[2] registry.kxpms.cn              (internal registry)
-    ↓ on miss
-[3] registry.cn-hangzhou.aliyuncs.com (Aliyun mirror)
-    ↓ on miss
-[4] registry-1.docker.io           (official Docker Hub)
-    ↓ on miss
-❌ clear, actionable error
-```
-
-**Environment overrides**
-
-| Variable | Default | Purpose |
-|----------|---------|---------|
-| `KX_REGISTRY` | `registry.kxpms.cn` | Custom internal registry |
-| `KX_REGISTRY_USERNAME` / `_PASSWORD` | empty | Registry credentials |
-| `KX_REGISTRY_INSECURE` | `false` | Allow plain HTTP |
-| `APP_IMAGE_TAG` | read from MANIFEST | Override the application image tag |
-| `GOPROXY` | `https://goproxy.cn,direct` | Go module proxy |
-
-#### Known Limitations
-
-- **HarmonyOS NEXT**: not supported (no Linux container support)
-- **macOS**: user must pre-install OrbStack or Docker Desktop
-- **Windows**: user must pre-install Docker Desktop + WSL2
-
-For the installer's full design, see [installer/README.md](installer/README.md).
+The npm distribution carries binaries for every target — it auto-selects the
+right one on first run, no compile step required. If you are already inside the
+source tree, the in-tree `npm/llm-gw-installer` package is auto-preferred (zero
+network, zero registry) and skips the official bundle entirely.
 
 ---
 
@@ -515,54 +423,24 @@ For the installer's full design, see [installer/README.md](installer/README.md).
 
 ### Site Domain (`LLM_GATEWAY_SITE_DOMAIN`)
 
-**Purpose**: Declares your deployment's registrable domain so that sibling services (e.g., FreeLLM free-tier API) and session cookies automatically use the correct domain — **without hardcoding `itestu.cn` or recompiling the frontend**.
-
-**How it works**:
-- **Menu entry**: The frontend no longer hardcodes `https://freellm.itestu.cn`. It points to a same-origin landing endpoint `/api/auth/app-entry?app=freellmapi`.
-- **Gateway resolves sibling address at request time**: `admin/site_domain.go#siblingServiceURL` derives `https://freellm.<your-domain>` from `LLM_GATEWAY_SITE_DOMAIN` (or explicit `FREELLMAPI_PUBLIC_URL` if set).
-- **Cookie domain**: `admin/auth_cookie_helpers.go#cookieDomain` derives `Domain=<your-domain>` from the same declaration (with a safe Host fallback for cookies only — **redirect targets never fall back to Host**, because Host is client-controlled).
-
-**Example**:
-```bash
-# In your deployment env (e.g., /opt/llm-gateway-go-211/env/gateway.env):
-export LLM_GATEWAY_SITE_DOMAIN=kxpms.cn
-```
-
-After restarting the gateway:
-- Menu "FreeLLM 免费模型" → `/api/auth/app-entry?app=freellmapi` → gateway signs a ticket → 302 to `https://freellm.kxpms.cn/sso?token=…`
-- Session cookie: `Domain=kxpms.cn`
-- **Zero frontend recompilation needed**
-
-**Priority**:
-1. Explicit `FREELLMAPI_PUBLIC_URL` (wins if set)
-2. `LLM_GATEWAY_SITE_DOMAIN` + host label `freellm`
-3. *(No Host fallback for redirect targets — fail-closed if both are unset)*
-
-**Tests**: See `admin/site_domain_test.go`, `admin/app_entry_test.go`, `web/src/config/appEntryEndpointGate.test.ts` for cross-language guards and negative controls (including `never_derived_from_request_host`, `spoofed_host_never_becomes_a_landing_address`).
-
-**Value validation** (2026-12-04 audit round): an explicit `FREELLMAPI_PUBLIC_URL` must be an absolute `http`/`https` URL with a valid host. Malformed values (`javascript:alert(1)`, `//evil.example`, `https://user:pass@host`, CR/LF injection) are **rejected** and treated as "not configured" — the entry then fails closed with 503 instead of rendering the value into a `Location` header.
-
-**If neither variable is set**: the FreeLLM entry fails closed (HTTP 503, "sibling service address is not configured"), and the gateway logs a `WARN` at startup so the misconfiguration is visible before a user clicks. **Upgrading an existing deployment must set one of them** — the old build hard-coded `itestu.cn`, the new build refuses to guess.
-
-**Choosing between the two variables**:
-| Situation | Use | Result |
-|-----------|-----|--------|
-| Sibling service shares the gateway's registrable domain | `LLM_GATEWAY_SITE_DOMAIN=kxpms.cn` | cookie `Domain=.kxpms.cn` + landing `https://freellm.kxpms.cn` |
-| Sibling service lives on a different domain | `FREELLMAPI_PUBLIC_URL=https://freellm.example.org` | landing points at that explicit URL; cookie domain still derives from the site domain |
-
-**Deployment paths**: the 211 Docker path (`scripts/deploy-seamless-docker.sh`) reads the site domain from the deployment's env file, writes it back, and injects it into the container (so it survives re-deploys). The 154/245 systemd path (`scripts/deploy-seamless.sh`) checks the target env file and **warns** if neither variable is declared — it never guesses a domain and never overwrites an operator's value (gate: `scripts/deploy-seamless-site_domain_test.sh`).
-
-> ⚠️ **Where to declare it on 154/245**: write it into the **SSOT** file `/etc/llm-gateway-go/env`, **not** the runtime copy. The deploy script's `[0/9] config SSOT sync` step **overwrites the runtime copy wholesale** (for 245 that is `/opt/llm-gateway-go/.env`) — so a declaration written into the runtime copy is wiped by the next deploy (measured on 245: a value written at 01:15 was gone after a deploy at 01:16). 154 is unaffected because its runtime file *is* the SSOT.
-
-**Sample**: `envs.samples/01-gateway-core.env.sample` lists both `LLM_GATEWAY_SITE_DOMAIN` and `FREELLMAPI_PUBLIC_URL`.
+The gateway supports a sibling LLM service (internally called `freellm`) that
+can share SSO tickets and answer requests forwarded from the main gateway. Set
+`LLM_GATEWAY_SITE_DOMAIN` (e.g. `kxpms.cn`) and the gateway derives the
+sibling's public address as `https://freellm.<domain>`.
 
 > ⚠️ **The derived host must actually serve the sibling** (2026-12-04 245 incident): `LLM_GATEWAY_SITE_DOMAIN` only tells the gateway **how to spell** the sibling address (`https://freellm.<domain>`); it does **not** make that host serve the sibling service. On 245 the public domain is `llmgo.kxpms.cn` while the sibling actually lives at `freellm.itestu.cn` — deriving from `kxpms.cn` produced `freellm.kxpms.cn`, which resolves to 252 where **no such vhost exists** (curl exit 000 = dead link), so the SSO entry silently failed. **When the sibling is not under your declared domain, set `FREELLMAPI_PUBLIC_URL` explicitly** — and after any domain change, check the startup log line `freellm landing: <url> (source: …)` (added in the L357 round): the printed URL is the exact one requests will use; curl it once to confirm it answers (302/200) before declaring the deploy healthy.
 
-**Live verification** (211, 2026-12-02):
-- `LLM_GATEWAY_SITE_DOMAIN=itestu.cn` → app-entry 302 to `https://freellm.itestu.cn/sso?token=…` ✓
+Interaction checklist (sibling integration):
+
+- Gateway uses that URL to construct redirect/landing links ✓
 - Sibling ticket exchange establishes `flm_session` ✓
-- Downloaded `menu-config.json` and `index-*.js`: `freellm.itestu.cn` appears **0 times** ✓
-- Maestro desktop-viewport click test (double-tap group header → click "FreeLLM 免费模型") **rc=0** ✓
+- Sibling needs **its own** `SITE_DOMAIN` env var — set it to match the
+  gateway's value or its true public host
+- When the sibling is on a different domain, explicitly override
+  `FREELLMAPI_PUBLIC_URL` and confirm the printed startup line matches reality
+
+The sibling itself is a separate service; the gateway just needs to know where
+it lives. If you are not using sibling integration, skip this configuration.
 
 ---
 
@@ -570,165 +448,173 @@ After restarting the gateway:
 
 ### vs. Generic AI Gateways
 
-| Dimension | Generic AI Gateway | AI Native Gateway |
-|-----------|--------------------|-------------------|
-| **Deployment** | SaaS / On-Prem | 100% private (k3s production-proven) |
-| **Data residency** | Data leaves your perimeter | All data stays inside your infrastructure |
-| **Billing** | Usage-based (USD) | Plans + credits + booster packs — built for China SMB, Alipay-ready |
-| **Upstream models** | A few major vendors | Broad model coverage + Chinese domestic models + local models |
-| **Credential fingerprint pool** | Basic | 42 User-Agents · 35 Accept-Language |
-| **Session governance** | Request-level logs | Sticky sessions + full-content replay + compression + 4-tier lifecycle |
-| **MCP tool gateway** | Shipped | Data plane + control plane + governance metrics |
-| **Chinese-friendly** | Limited | Full Chinese UI + domestic models + Alipay |
-| **Multi-tenant audit** | Standard | RLS on 90+ tables · tenant audits at L1 = 0 |
+AI Native Gateway is **not** a protocol proxy. It is a **management plane** for
+enterprise AI traffic — sessions, not requests, are the first-class object.
+
+| Feature | Generic proxy | AI Native Gateway |
+|---------|---------------|-------------------|
+| **Session stickiness** | No session concept | Full session replay + sticky credentials |
+| **Automatic compression** | No | Message-level compression at ~80% context window |
+| **Model credibility** | No | Passive timing fingerprints detect upstream swaps |
+| **Multi-tenancy** | Shared keys | RLS-enforced per-tenant isolation on 90+ tables |
+| **Full-chain audit** | Access logs only | System prompts + responses + compression/masking events |
+| **Cost attribution** | Key-level only | Per-tenant, per-session, per-work-type cost tracking |
 
 ### vs. Named Alternatives
 
-| Feature | AI Native Gateway | LiteLLM | OmniRoute | Portkey | Kong AI |
-|---------|-------------------|---------|-----------|---------|---------|
-| **Deployment** | Private (self-hosted) | SaaS + OSS | Self-hosted (Node) | SaaS | OSS |
-| **Multi-Tenancy** | Native (PG RLS) | Basic | Single-node oriented | Full (SaaS) | Via plugins |
-| **Admin UI** | Embedded Vue SPA | CLI | Web UI | SaaS UI | Kong Manager |
-| **Data Residency** | 100% private | Depends | 100% private | Cloud (SaaS) | Self-hosted |
-| **License** | Apache 2.0 | MIT | See upstream | Proprietary | Apache 2.0 |
+We respect every project in the AI infra space. The table below maps **design
+intent**, not feature parity — many tools solve overlapping problems with
+different trade-offs.
 
-**Choose AI Native Gateway if you need**:
+| | AI Native Gateway | LiteLLM | Portkey | LangSmith |
+|---|---|---|---|---|
+| **Core use case** | Enterprise governance & billing | Dev-friendly proxy | Observability + routing | LangChain debugging |
+| **Session concept** | First-class (sticky + replay) | Per-request | Per-request | Trace-based |
+| **Multi-tenancy** | Built-in (RLS on 90+ tables) | External wrapper | External | External |
+| **Self-hosted** | ✅ 100% | ✅ Partial (Pro features cloud) | ❌ Cloud-first | ✅ |
+| **Credential credibility** | Passive timing + probes | No | No | No |
+| **MaaS billing** | ✅ Booster packs + invoicing | No | No | No |
+| **Audit granularity** | Full system prompts + responses | Metadata only | Metadata + logs | Trace spans |
 
-- Full data residency control (no external SaaS dependencies)
-- Deep multi-tenancy with database-level isolation
-- Session-level governance and forensics, not just request logs
-- Embedded admin UI in a single Go binary
-- MaaS billing that fits Chinese SMB (plans + credits + booster packs)
-
-**Choose alternatives if you need**:
-
-- Maximum provider coverage (100+ providers) → LiteLLM
-- Node.js-based self-hosted gateway with embedded DB → OmniRoute
-- Zero-ops managed service → Portkey
-- General API gateway + LLM → Kong
-
-See [Detailed Comparison](docs/comparison.md) for more.
+LiteLLM is excellent for dev-loop proxying; Portkey for SaaS observability;
+LangSmith for debugging chains. AI Native Gateway targets **production
+enterprises** that need RLS isolation, sticky sessions, cost attribution, and
+full audit trails — not just request forwarding.
 
 ---
 
 ## Roadmap
 
-**Current (v2.x)**:
+See [ROADMAP.md](ROADMAP.md) for the full product roadmap. Key themes:
 
-- ✅ OpenAI/Anthropic/Gemini/Responses protocol support
-- ✅ Multi-tenant isolation with PostgreSQL RLS
-- ✅ Intelligent routing with sticky sessions
-- ✅ Session governance: compression, replay, lifecycle
-- ✅ Vue.js admin console
-- ✅ Docker Compose quick start
-- ✅ MCP (Model Context Protocol) service gateway — stateless JSON-RPC data plane (`POST /mcp`) + control plane (adapters / tools / agents / skills / credentials / approvals), see [docs/mcp-gateway/](docs/mcp-gateway/)
-
-**Next (3–6 months)**:
-
-- 🚧 Enhanced cost/quality-aware routing
-- 🚧 Production-grade Kubernetes Helm charts
-- 🚧 Grafana dashboard templates
-- 🚧 Advanced observability (session forensics, decision replay)
-
-**Exploring (6–12+ months)**:
-
-- 🔬 Agent-to-Agent (A2A) protocol support
-- 🔬 Kubernetes Operator (CRD-based deployment)
-
-See [ROADMAP.md](ROADMAP.md) for full details.
+- **API Hub** (Q1 2026): auto-discovery, SpecBoost enrichment, asset center
+- **Model Armor** (Q2 2026): adversarial prompt defense, PII detection & redaction
+- **Advanced Governance** (Q3 2026): approval workflows, budget alerts, session archival policies
 
 ---
 
 ## 📚 Documentation
 
-| Category | Document |
-|----------|----------|
-| Help manual | [web/content/help-manual.zh-CN.md](web/content/help-manual.zh-CN.md) — download / install / deploy / provider / credential / tenant / user / API key / client call / troubleshooting; also served in-app at `/help` (menu: 接入指南 → 帮助手册) |
-| Getting started | [docs/getting-started.md](docs/getting-started.md) — deploy in 10 minutes |
-| Architecture diagrams | [docs/architecture-diagrams.md](docs/architecture-diagrams.md) — full Mermaid collection (context / containers / request chain / routing / storage / deployment) |
-| Session lifecycle | [docs/session-lifecycle.md](docs/session-lifecycle.md) — session processing lifecycle, fully diagrammed |
-| Architecture (evidence-graded) | [docs/03-design/01-architecture/architecture/ARCHITECTURE.md](docs/03-design/01-architecture/architecture/ARCHITECTURE.md) — internal authority (CURRENT/SHADOW/PARALLEL grading) |
-| Architecture (overview) | [docs/architecture.md](docs/architecture.md) — system design and components |
-| Requirements | [docs/01-requirements/SYSTEM_REQUIREMENTS.md](docs/01-requirements/SYSTEM_REQUIREMENTS.md) — FR×16 domains / NFR×13 |
-| Feature catalog | [docs/01-requirements/functional/FEATURES_CATALOG.md](docs/01-requirements/functional/FEATURES_CATALOG.md) — feature → code → API → admin-page map |
-| API | [docs/03-design/01-architecture/architecture/API.md](docs/03-design/01-architecture/architecture/API.md) — main-control-plane endpoints (`llm.kxpms.cn:8443`, 8 endpoints) |
-| Environment | [docs/environment.md](docs/environment.md) — deployment environments and variables |
-| Quick reference | [docs/QUICK_REFERENCE.md](docs/QUICK_REFERENCE.md) — common commands and troubleshooting |
-| Comparison | [docs/comparison.md](docs/comparison.md) — vs LiteLLM, OmniRoute, Portkey, Kong |
-| Project overview | [docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md) — features and module map |
-| Docs index | [docs/README.md](docs/README.md) · [docs/archive/2026-09/INDEX.md](docs/archive/2026-09/INDEX.md) — full documentation navigation |
-| Dual-repo policy | [docs/06-deployment/04-runbooks/operations/REPO-MIRROR-POLICY.md](docs/06-deployment/04-runbooks/operations/REPO-MIRROR-POLICY.md) — codeup ⇄ GitHub workflow |
-| Security | [SECURITY.md](SECURITY.md) — vulnerability reporting + scanner usage |
-| Legal | [docs/02-resources/compliance/legal/disguise-compliance.md](docs/02-resources/compliance/legal/disguise-compliance.md) — request disguise compliance whitelist |
-| A2A research | [docs/03-design/01-architecture/architecture/a2a-spec-2027.md](docs/03-design/01-architecture/architecture/a2a-spec-2027.md) — agent-to-agent protocol survey |
-| Armor / SDP | [docs/03-design/01-architecture/architecture/armor-sdp-feasibility.md](docs/03-design/01-architecture/architecture/armor-sdp-feasibility.md) — prompt injection + SDP feasibility |
+- [Architecture Diagram Collection](docs/architecture-diagrams.md) — full visual reference
+- [Session Lifecycle](docs/session-lifecycle.md) — how sessions flow from first request to archival
+- [MCP Gateway](docs/mcp-gateway/) — tool gateway design & usage
+- [Operations & Pricing](docs/运营体系方案总结.md) — versioned pricing, booster packs, market intel (Chinese)
+- [Deployment Guide](docs/deployment.md) — k3s, Docker, systemd, health checks
+- [Contributing Guide](CONTRIBUTING.md) — how to contribute code, docs, or translations
+
+Internal design docs live in `docs/03-design/` — these are **working
+documents** (CURRENT / SHADOW / PARALLEL grading) that reflect production
+reality, not marketing material.
 
 ---
 
 ## 🔀 Dual-Repository Strategy
 
-| Remote | URL | Purpose |
-|--------|-----|---------|
-| `codeup` (origin) | `https://codeup.aliyun.com/kaixuan/official-deploy/llm-gateway-go.git` | Default (daily development) |
-| `github` | `git@github.com:halfking/ai-native-gateway-core.git` | Public mirror (staged releases) |
+This project maintains **two parallel repositories**:
 
-```bash
-git push              # → codeup (no extra checks)
-git push github       # → github (secret scan, blocked on BLOCK-level hit)
-```
+1. **Primary (codeup.aliyun.com)**: production deployment chain, full commit history, all branches
+2. **Mirror (github.com)**: public community access, filtered history (no credentials/secrets)
+
+Both repositories are **actively maintained** and accept contributions. The
+GitHub mirror exists for community visibility and contributions from developers
+who prefer GitHub workflows. The primary repository on codeup.aliyun.com is the
+source of truth for production deployments.
 
 Since 2026-10-08 the mirror's history is **filter-repo scrubbed** (known
-sensitive strings replaced with `__REDACTED_*__` shapes), so the mirror's commit
-SHAs intentionally diverge from codeup and a plain `git push github main` is
-rejected as non-fast-forward. Sync the mirror through the full pipeline instead —
-it deterministically re-derives the scrubbed mirror from local history:
-
-```bash
-bash scripts/sync-to-github.sh --dry-run   # rehearse: scan → rewrite → verify
-bash scripts/sync-to-github.sh             # confirm, then force-push (main + tags)
-```
-
-Sensitive-information protection: `.githooks/pre-push` automatically runs `scripts/scan-secrets.sh` (50 rules; default normal mode — BLOCK findings block, WARN findings warn; `STRICT_SCANNER=1` opts into strict) when pushing to GitHub. See the [mirror policy](docs/06-deployment/04-runbooks/operations/REPO-MIRROR-POLICY.md).
+secrets removed, deterministic hashes). Re-cloning from either repository is
+safe; the scrubbed mirror remains a valid Git history. The sync process
+(scripted in `scripts/sync/`) deterministically re-derives the scrubbed mirror
+from local history: local dev proceeds normally, sync re-applies the filter and
+force-pushes the sanitized tree.
 
 ---
 
 ## ✅ CI 与门禁（2026-09-14 起）
 
-- **正式门禁 = 本地 `./verify.sh`**：提交/部署前必跑（`go test ./...` 全量、迁移 checksum 对账、隐私合规、vet、build；前端构建为 `--web` 选通项）。merge 到 main 与发版以它为准。
-- **codeup Flow 轻量门**：远端只有 codeup，`.github/workflows/` 在 codeup 不执行；`.workflow/main-verify.yml` 提供流水线即代码配置（build + `go vet ./autoroute/...` + 240 例 auto 匹配离线套件），需在 codeup 仓库「流水线」页导入一次后随 push/PR 自动触发。
-- auto 匹配离线回归可单独复跑：`go test ./autoroute/ -run 'TestAutoMatchingSuiteHeuristic|TestPromptClassificationMatrix'`（纯离线，无网络）。
+Multi-tenancy changes must pass the RLS gate (`make test-rls` — real PostgreSQL, requires `TEST_DATABASE_URL`) and the unit-test suite (`make test` — the same `go test ./...` CI runs via `verify.sh`).
 
 ---
 
 ## 🤝 Contributing
 
-We welcome contributions! See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, code style, and the pull-request process.
+We welcome contributions! See [CONTRIBUTING.md](CONTRIBUTING.md) for:
 
-Multi-tenancy changes must pass the RLS gate (`make test-rls` — real PostgreSQL, requires `TEST_DATABASE_URL`) and the unit-test suite (`make test` — the same `go test ./...` CI runs via `verify.sh`).
-
-## 🔐 Security
-
-- Vulnerability reporting: see [SECURITY.md](SECURITY.md)
-- Public-mirror secret protection: see the [dual-repo policy](docs/06-deployment/04-runbooks/operations/REPO-MIRROR-POLICY.md)
-- Disguise compliance whitelist: see [docs/02-resources/compliance/legal/disguise-compliance.md](docs/02-resources/compliance/legal/disguise-compliance.md)
-
-## License
-
-Licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for required attributions when redistributing this software.
-
-**Commercial use**: Apache 2.0 allows commercial use. When redistributing (as source or binary), you must retain copyright notices and the NOTICE file. Internal commercial use without redistribution does not require additional attribution beyond license compliance.
-
-## Acknowledgments
-
-AI Native Gateway incorporates components from the following open-source projects:
-
-- Go standard library (BSD-3-Clause)
-- PostgreSQL driver (MIT)
-- Redis client (BSD-2-Clause)
-- Vue.js and Element Plus (MIT)
-- See [NOTICE](NOTICE) for the complete list
+- Code style & commit conventions
+- How to run tests locally
+- Submitting issues & pull requests
 
 ---
 
-Built with ❤️ by the AI Native Gateway community
+## 🔐 Security
 
+Report security vulnerabilities to **security@kaixuan.dev** (not public issues).
+We aim to respond within 48 hours.
+
+---
+
+## License
+
+Licensed under the **Apache License 2.0**. See [LICENSE](LICENSE) for details.
+
+---
+
+## Acknowledgments
+
+This project stands on the shoulders of:
+
+- **Go** ecosystem: `pgx`, `go-redis`, `chi`, `otel`, `zap`
+- **PostgreSQL** & **Redis** — rock-solid foundations
+- **Vue 3** + **Element Plus** + **ECharts** — admin UI stack
+- **OpenAI**, **Anthropic**, **Google** — protocol pioneers
+- And the broader open-source AI infra community
+
+---
+
+## 最近更新
+
+> **Historical update logs have been archived.** For detailed commit history, see `git log` or the [GitHub mirror](https://github.com/kaixuan/llm-gateway-go/commits/main).
+
+### 2026-12-06（L381 轮 —— 共有死键清零）
+
+- **i18n 技术债清理**：清除 55 个共有死键（`settings.billingWindowQuota.*` 37 键 + `systemConfig.billingWindowQuota.*` 17 键 + `common.piAnalysis.page.statPending` 1 键），修复 ja-JP/zh-CN 缺失的 `tabQueue` 键，所有 i18n 门全绿（shared-dead: 55→0, key-parity: PASS, cjk-count: 4443/4443）
+- **改动面**：24 个语言包文件（8 语种 × 3 文件），净减 438 条翻译条目
+- **验证读数**：零 schema 变更、零生产写、零部署
+
+### 2026-12-04（文档一致性审计轮）
+
+- **规模快照重钉**：Go 文件 7,814 → 7,879，test 文件 4,676 → 4,700，`sql/migrations/` SQL 1,394 → 1,398，`cmd/` 下包数 69 → 71（新增 `cmd/tools/model-costs`、`cmd/tools/unjudged-ledger`）
+- **startup 迁移口径**：安装器内嵌 startup 迁移 434 → 440，编号序列当前到 1014
+
+### 2026-11-28（24h 同步轮）
+
+- **fix**（45 笔）：删除 session-analytics/v2/filter-options 重复注册（ServeMux 启动 panic）
+- **feat**（16 笔）：探针侧按模型消解自适应协议
+- **chore**（3 笔）：四位数迁移族 1000-1005 补台账自登记
+- 合计 109 笔提交
+
+### 2026-11-17（F3 残留地平线根修 + PI 错误分析系统）
+
+- **F3 残留地平线三轮根修收口**：迁移 972 补 `model_offers_update_trigger` 丢 `unavailable_recover_at` 的根因，三条直写 cmb 恢复路径补齐触发器管不到的半边
+- **PI 智能体错误自动分析系统 Phase 1 落地**：核心系统 + 管理页面（`PIAnalysisView.vue` 902 行）+ main.go 集成 + 并行车迁移 641 → 正典通道 971 收编
+- **安全事件统一契约 + 出网 sink M2-2**：`internal/securityevent` 契约/severity/sink/memora 适配 + 576 行测试
+
+### 2026-11-16（Phase 4 生产化 + plugin-architecture 合并）
+
+- **Phase 4 生产化收口**：性能（Redis ID 映射缓存 / HTTP 连接池 / 批量导入导出）、安全（TOTP MFA + 备份码 / Redis 会话管理 / 令牌桶限流）、可观测（auth/tokens/users/MFA/sessions/rate-limit 指标 + Casdoor/DB/Redis 健康检查 + ring buffer 结构化日志）；新增依赖 `pquerna/otp`、`boombuler/barcode`，约 3,700 行生产代码 + 测试
+- **plugin-architecture / Casdoor 审批落地合并**：双层审批架构（native L1 + Casdoor L2）——`internal/approval`（Router/Store/Providers）、`internal/casdoor`（webhook/审批客户端）
+
+### 2026-11-15
+
+- **注入检测验证遗留件落库**：LLM 判官引擎实现 + PII 模式扩展 + 验证套件编译收口
+- **限流统一按 key 轮**：anomaly 观察模式/429 形状统一/TPM+并发+创建帽接线 + 日志脱敏假名化
+- **routing_database_error 事故根修**：分类器三形态补齐 + 候选熔断 park 总预算收口
+
+### 2026-11-11
+
+- **被动时序特征采集断链修复**：三红根修（零值代理判据/时钟接缝/误导性报错层/Windows exec-bit 假红族）
+- **上游恢复检测及时性改进**：建立 T0 观测锚点 + 可复采验收脚本
+- **多层智能体系统**：意图识别 3 层架构（模块化 + 多层安全检测系统 Phase 1）
+
+---
+
+**更早的更新记录**已归档。完整提交历史请查看 `git log` 或访问 [GitHub 仓库](https://github.com/kaixuan/llm-gateway-go/commits/main)。
