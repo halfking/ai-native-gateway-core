@@ -62,6 +62,9 @@ func (h *Handler) registerBillingRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/admin/subscription-plans/", h.superAdmin(h.handleSubscriptionPlans))
 	mux.HandleFunc("POST /api/admin/tenants/{tenant_id}/subscribe", h.superAdmin(h.handleTenantSubscribe))
 	mux.HandleFunc("GET /api/admin/tenants/{tenant_id}/subscription", h.superAdmin(h.handleTenantSubscription))
+	
+	// 2026-12-06 用量统计汇总（租户/组织/用户三级）
+	mux.HandleFunc("GET /api/admin/billing/usage-stats", h.superAdmin(h.handleUsageStats))
 }
 
 // billingAPI 取桥接的 AdminAPI；未装配时写 503 并返回 nil。
