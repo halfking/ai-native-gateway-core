@@ -136,6 +136,52 @@ else
   bad "负控自证失败：★ 变异没被命中 ⇒ ① 号判据没牙"
 fi
 
+head_ "⑧ 启动期可见性必须**真的被调用**（★ L361 轮实测的缺口 ★）"
+# ★★ 为什么这一项必须守（★ 一条实测出来的真空 ★★）：
+#
+#   ★ L361 轮实测：★ 把 `cmd/gateway/main.go` 里的 `logFreeLLMLanding()` **删掉** ★
+#   ★ ⇒ ★ 本门 7/7 仍绿、★ 启动日志钉测 28/28 仍绿 ★
+#   ★ ⇒ ★ **没有任何门守「它还在被调用」** ★
+#   ★ ⇒ ⇒ 启动期可见性可以**静默消失**而门族全绿 ★
+#   ★ ⇒ ⇒ 而这正是本轮修的那个缺陷的**同一类**（★ 「形态缺失」★）
+#
+# ★ 判据：**main.go 里必须有未被注释的调用**（★ 注释掉的不算 ★）
+#
+# ★★ 为什么【不】判「调用必须在某个路由注册之前」★★：
+#   ★ L361 轮第一版判据加了「调用行号 < 首个 HandleFunc 行号」⇒ ★ **当场翻红** ★
+#   ★ ⇒ ★ 查下去才发现：★ main.go 里 6851 行的 HandleFunc 是**早期注册的健康端点**
+#   ★   （★ `/api/health/system` ★）、★ 而调用在 8012 ★ ⇒ ★ 「在路由注册之前」那句
+#   ★   **注释本身就不准确**（★ 它指的是【admin 路由】注册之前 ★）★
+#   ★ ⇒ ★ 而**顺序本来就无关**：★ 落点只读进程 env（★ `os.Getenv`／`LookupEnv` ★）、
+#   ★   env 在**进程启动时**就已在 `os.Environ()` 里 ⇒ ★ **不需要等配置加载** ★
+#   ★ ⇒ ★ ⇒ ★ 判据只留「调用存在且未被注释」、★ **不臆造一个顺序要求** ★
+MAIN_GO="$ROOT/cmd/gateway/main.go"
+if [[ ! -f "$MAIN_GO" ]]; then
+  bad "缺 $MAIN_GO"
+elif ! grep -qE '^[[:space:]]*logFreeLLMLanding\(\)[[:space:]]*$' "$MAIN_GO"; then
+  bad "main.go 里没有【未被注释】的 logFreeLLMLanding() 调用 ⇒ 启动期可见性会静默消失"
+else
+  ok "main.go 里有未被注释的 logFreeLLMLanding() 调用"
+fi
+
+head_ "⑨ 负控自证：★ 变异（**删掉 main.go 的接线**）⇒ 本门必须红 ★"
+# ★ 复制一份 main.go 到临时目录、★ 注释掉调用、★ 用同一套判据跑一遍 ★
+TMP2="$(mktemp -d)"
+trap 'rm -rf "$TMP" "$TMP2"' EXIT
+cp "$MAIN_GO" "$TMP2/main.go"
+python3 - "$TMP2/main.go" <<'PYEOF'
+import sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8").read()
+s = s.replace("\tlogFreeLLMLanding()", "\t// logFreeLLMLanding()  // 变异：删掉接线")
+open(p, "w", encoding="utf-8").write(s)
+PYEOF
+if grep -qE '^[[:space:]]*logFreeLLMLanding\(\)[[:space:]]*$' "$TMP2/main.go"; then
+  bad "负控自证失败：★ 变异没被命中 ⇒ ⑧ 号判据没牙"
+else
+  ok "负控自证：★ 变异（删掉接线）后 ⑧ 号判据命中（★ 门有牙 ★）"
+fi
+
 echo
 echo "════ 汇总 ════"
 echo "通过 $PASS / 失败 $FAIL"
