@@ -1263,6 +1263,57 @@ Maestro 的 `visible:` 是**全匹配**，且**不 trim**、取的是元素的 `
 `.*套餐与充值.*` 均 COMPLETED，而 `.*绝不存在的文案ZZZQQQ.*` **FAILED**
 ⇒ 不是「什么都能过」。
 
+### 8.5 ★ mock-only 栈全量跑：`maestro/run-mock-only.sh`（2026-12-07 Maestro 全量轮）
+
+**入口**（先用 `tests/mock-system-test/run-mock-only.sh up` 把栈起起来）：
+
+```bash
+bash maestro/run-mock-only.sh                        # 默认 01..09
+bash maestro/run-mock-only.sh maestro/flows/*.yaml   # 全量（10-mcp-gateway 自动剔除并在汇总里指路）
+```
+
+每轮固定动作：栈门（`gate`）→ 解析动态 ID（`resolve-ids.mjs`）→ 种前置数据（`seed-mock-fixtures.mjs`）→ 逐 flow 实跑。
+
+**前置数据**（`maestro/tools/seed-mock-fixtures.mjs`，幂等；口令只走环境变量、不落仓）：
+
+| 前置 | 服务的 flow | 说明 |
+|---|---|---|
+| 租户 acme / chenb、组织「平台组」、账号 demoadmin / demo / chenb | 13-user-auth ×2、11-manual、12-org-isolation、16 / 17-three-tier、20 / 21 | 栈自带种子只有 default 租户 ＋ admin |
+| 有用户归属的会话流量 | 13 / 16-session-analytics | fixture 账号名下的 key ＋ 带会话头的真实请求；**需要身份模式**（见下） |
+| 历史日流量（`maestro/tools/seed-mock-history.sql`） | 19-request-logs-time-ranges、19-closed-day | 栈只有「今天」⇒ 昨天（对照夹具：无会话业务 1 笔 $0.0500 ＋ 付费探测 1 笔 $0.0600）与上月（真实流量克隆）要补；按日 / 按月自动重新落锚，行全部记在 `_maestro_history_fixture` 里可整体删除 |
+| 端点协议夹具供应商 | 23-provider-endpoint-table | flow 自己不建数据，且每跑一次删掉非主端点那行 ⇒ 每轮补齐 |
+
+**身份模式**（可选）：给栈设 `MOCK_SECRET_KEY` ＋ `MOCK_STATIC_KEY=sk-…` ⇒ 网关的密钥验证器启用 ⇒
+请求才带密钥身份（owner_user 落库）、error-playbook 等管理端点才注册。
+不设则任何 `sk-*` 令牌放行、密钥身份不落库（会话分析一族页面是空的）。
+
+**私有实例**：并行车道不要共用共享栈 —— `MOCK_PROJECT=… MOCK_GATEWAY_PORT=… MOCK_PG_VOLUME=… MOCK_NETWORK=… MOCK_NO_BUILD=1`
+起一套完全隔离的实例；种子工具与 runner 里的 SQL 都跟着 `MOCK_PROJECT` 走（容器名 = `<project>-pg`）。
+
+**第二层 CDP 探针登记表**（`cdp_probe_for`，`run-mock-only.sh` 与 `run-local.sh` **各持一份、必须逐字一致**）：
+有些判据（DOM 属性 / URL / 页面自己发出的请求）web 驱动断不到 ⇒ 这类 flow 跑完第一层后，
+runner 自动接到**同一个** Chrome（CDP 口 = `DRIVER_PORT`）上跑登记的探针；探针的退出码走 `result.mjs` 的三态
+（0 绿 / 1 红 / 2 量具失效），后两种都让这一轮不过。当前登记：
+`22-reconciliation-business-traffic-toggle` → `maestro/tools/assert-reconciliation-business-toggle.mjs`
+（18 条；`--negate` 是量具自证：正常跑必须 rc=0、`--negate` 必须 rc=1）。
+
+**`10-mcp-gateway.yaml`** 不在通用 runner 里跑：它验的是 MCP 网关自带的运营看板，由专用 harness
+`bash tests/mcp-gateway-maestro/run.sh` 自起网关并跑三层（L1 `go test ./mcp/...` / L2 API 场景 / L3 浏览器 flow）。
+`MAESTRO_DRIVER_PORT` 默认 9222，与别的 runner 并行时记得换口。
+
+**本轮实测补到的驱动边界**（接 §6.6 / §8.4）：
+
+1. **`assertTrue` 的 condition 求值抛异常 ⇒ 整轮静默中止**：rc=1、`FAILED=0`、没有任何断言输出。
+   （例：表达式里引用驱动侧不存在的 `window` / `document`。）⇒ 汇总里「rc=1 且 FAILED=0」要当回事，不是「没断言失败」。
+2. **`wait` 不是这个版本的命令**（`Invalid Command: wait` ⇒ flow 根本没跑起来）⇒ 用 `extendedWaitUntil` 等状态。
+3. **同页常驻的文本会让行级断言失真**：`assertNotVisible` 恒红（例：供应商设置页「自适应可用协议」清单里常驻四个协议字面量）、
+   `assertVisible` 恒真（同例的 `openai-completions` 与端点表有没有这一行无关）⇒ 行级判据要用**只有该行才有**的文本
+   （端点行用它的 base_url，经 `-e` 注入），并且每条否定断言配一条同选择器的肯定断言。
+4. **输入框 / 下拉的 label 文本驱动选不到**（「仅已解析」「全部置信度」「含同族变体」「定价策略」实测全选不到）
+   ⇒ 等该页签独有的**按钮 / 静态文案**。
+5. **chip 的文本带着它自己的移除钮**（`gpt-5.4 ×`）⇒ 全匹配的 `"gpt-5.4"` 只在有表格单元格的页签上命中；用包容正则。
+6. **表格列多 ⇒ 右侧列被横向挤出视口**（内部容器横滚，驱动滚不到）⇒ 在 `screen_size_for` 里给该 flow 宽视口（`17-error-playbook` 用 1920x1400）。
+
 
 ---
 
@@ -1328,6 +1379,7 @@ maestro/
 ├── run-stage-tree.sh          ← 请求阶段树入口（--screen-size 1440x1400，2026-11-17 新增）
 ├── run-stats-range-picker.sh  ← ★ 时间范围统一 + 统计说明（三层：flow 18 / 主探针 / 自定义区间补充）
 ├── run-request-logs-time-ranges.sh  ← ★ 请求日志「时间范围 / 超时 / 加载态」（两层：flow 19 / CDP 探针，2026-11-25）
+├── run-mock-only.sh          ← ★ mock-only 栈全量入口（栈门 → 动态 ID → 前置数据 → 逐 flow；带第二层 CDP 探针登记表，§8.5）
 ├── flows/
 │   ├── _shared/login.yaml     ← 共享登录流（被 runFlow 调）
 │   ├── _shared/switch-simple-mode.yaml ← 幂等切到简易模式
@@ -1357,6 +1409,9 @@ maestro/
     ├── assert-board-op-custom-range.mjs ← ★ 运营面板**自定义区间 + 7 档位逐个**对拍（5 条，2026-11-25）
     ├── assert-board-op-list-deeplink.mjs ← ★ 运营看板**列表页深链**对拍（4 条：start/end 深链到达后端 / 显示=数据 / 深链优先于 days / 默认 7 天，2026-11-25 第 30 轮）
     ├── assert-request-logs-time-ranges.mjs ← ★ 请求日志「窗口 / 界面 / 中止 / 加载态 / 多条件矩阵」语义对拍（2026-11-25 根修轮）
+    ├── assert-reconciliation-business-toggle.mjs ← ★ 对账页「仅业务流量」按钮的状态语义（aria-pressed / URL / 页面请求；四组互为对照，2026-12-07）
+    ├── seed-mock-fixtures.mjs  ← ★ mock 栈的前置数据（租户 / 组织 / 账号 / 归属流量 / 历史日 / 端点夹具；幂等，§8.5）
+    ├── seed-mock-history.sql   ← 历史日流量（昨天对照夹具 ＋ 上月克隆；按日 / 月重新落锚，2026-12-07）
     ├── probe-selectors.mjs    ← 选择器语义实测探针（2026-11-17 新增）
     ├── seed-session.mjs       ← 无口令路径：CDP 预置登录态（★ `--reuse-tab`：接管**已有**的页而不新建 ⇒ 用来给「Maestro 自起的那个 Chrome」注入）
     └── slow-pages.mjs         ← 从运行产物里筛「>2 秒」的页面
