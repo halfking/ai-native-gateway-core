@@ -99,6 +99,7 @@ export default {
     piAnalysis: 'KI-Fehleranalyse',
     pluginSettings: 'Plugin-Einstellungen',
     selfUpdate: 'Selbstupdate',
+    updateActivate: 'Aktualisieren, Aktivieren & Selbstupdate',
     proxy: 'Proxy-Verwaltung',
     examples: 'Integrationsbeispiele',
     helpManual: 'Handbuch',

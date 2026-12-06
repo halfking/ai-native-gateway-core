@@ -99,6 +99,7 @@ export default {
     piAnalysis: '錯誤智能分析',
     pluginSettings: '外掛配置',
     selfUpdate: '自更新',
+    updateActivate: '更新啟用與自更新頁說明',
     proxy: '代理管理',
     examples: '接入示例',
     helpManual: '幫助手冊',

@@ -372,29 +372,6 @@
           "pluginScope": "*"
         },
         {
-          "path": "/admin/self-update",
-          "labelKey": "nav.item.selfUpdate",
-          "icon": "⬆️",
-          "super": true,
-          "hideForTenant": true,
-          "management": true,
-          "tenantScope": "default",
-          "pluginScope": "*"
-        },
-        {
-          "path": "/maintain/ops/autoupdate",
-          "labelKey": "nav.item.opsAutoUpdate",
-          "icon": "🛰️",
-          "super": true,
-          "hideForTenant": true,
-          "opsPlatform": true,
-          "external": true,
-          "activateWhenNotActivated": true,
-          "management": true,
-          "tenantScope": "default",
-          "pluginScope": "*"
-        },
-        {
           "path": "/admin/proxy",
           "labelKey": "nav.item.proxy",
           "icon": "🌐",

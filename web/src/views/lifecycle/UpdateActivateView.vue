@@ -7,6 +7,8 @@ import UpdateActivateSiteCard from '../../components/lifecycle/UpdateActivateSit
 import UpdateActivateVersionsCard from '../../components/lifecycle/UpdateActivateVersionsCard.vue'
 import UpdateActivateModulesCard from '../../components/lifecycle/UpdateActivateModulesCard.vue'
 import UpdateActivateLicenseCard from '../../components/lifecycle/UpdateActivateLicenseCard.vue'
+import SelfUpdatePanel from '../../components/lifecycle/SelfUpdatePanel.vue'
+import { isSuperAdmin } from '../../store'
 import {
   bootstrapApi,
   markBootstrapActivated,
@@ -61,6 +63,8 @@ const canActivate = computed(
 )
 
 const isActivated = computed(() => status.value?.activated === true)
+/** 本地安装/源码构建/重启仅对 super 开放；匿名激活流不渲染该面板。 */
+const canShowSelfUpdate = computed(() => isSuperAdmin())
 
 function readDeviceName(): string {
   try {
@@ -323,12 +327,22 @@ async function onUpgradeSwitch({ version }: { version: string }) {
   void version
 }
 
+function scrollToSelfUpdateIfNeeded() {
+  if (typeof window === 'undefined') return
+  if (window.location.hash !== '#self-update') return
+  if (!canShowSelfUpdate.value) return
+  nextTick(() => {
+    document.getElementById('self-update')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  })
+}
+
 onMounted(async () => {
   await refreshAll()
   // 未激活场景下，下次访问仍强制弹窗。
   if (!status.value?.activated) {
     await nextTick()
   }
+  scrollToSelfUpdateIfNeeded()
 })
 </script>
 
@@ -423,6 +437,8 @@ onMounted(async () => {
         />
       </div>
     </div>
+
+    <SelfUpdatePanel v-if="canShowSelfUpdate" embedded />
 
     <OperationAgreementDialog
       v-model="showAgreement"

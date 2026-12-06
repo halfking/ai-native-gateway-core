@@ -114,7 +114,7 @@ export default {
     autoConfig: 'Auto setup',
     helpManual: 'Help Manual',
     chat: 'Chat',
-    updateActivate: 'Update & Activate',
+    updateActivate: 'Update, Activate & Self-Update',
     selfUpdate: 'Self-update and upgrade',
     licenseActivate: 'License Activation',
     // 2026-09-04: activate CTA shown in place of gated ops entries (e.g. Auto Update) when not activated

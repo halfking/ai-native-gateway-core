@@ -99,6 +99,7 @@ export default {
     piAnalysis: 'エラーAI分析',
     pluginSettings: 'プラグイン設定',
     selfUpdate: 'セルフアップデート',
+    updateActivate: '更新・有効化・自己更新',
     proxy: 'プロキシ管理',
     examples: '接続サンプル',
     helpManual: 'ヘルプマニュアル',

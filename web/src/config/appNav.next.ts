@@ -144,9 +144,7 @@ export const NAV_GROUPS_NEXT: NavGroup[] = [
     labelKey: 'nav.group.system',
     items: items(
       '/admin/system-config',
-      '/admin/self-update',
-      // 升级灰度：菜单在系统设置；页面暂仍 /maintain/ops/autoupdate
-      '/maintain/ops/autoupdate',
+      // 升级灰度并入发版中心；系统设置不再单列
       '/admin/proxy',
       '/admin/data-lifecycle',
       '/admin/modules',

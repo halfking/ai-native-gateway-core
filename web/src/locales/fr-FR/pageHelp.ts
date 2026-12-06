@@ -99,6 +99,7 @@ export default {
     piAnalysis: 'Analyse IA des erreurs',
     pluginSettings: 'Réglages des plugins',
     selfUpdate: 'Mise à jour auto',
+    updateActivate: 'Mise à jour, activation et auto-màj',
     proxy: 'Gestion des proxys',
     examples: 'Exemples d’intégration',
     helpManual: 'Manuel d’aide',

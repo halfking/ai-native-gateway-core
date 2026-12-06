@@ -40,14 +40,26 @@ describe('maintainHost path mapping', () => {
   })
 
   it('iframe src strips ia query but keeps other params', () => {
+    expect(maintainIframeSrcFromHostPath('/maintain-host/ops/releases')).toBe(
+      '/maintain/ops/releases',
+    )
+    expect(
+      maintainIframeSrcFromHostPath(
+        '/maintain-host/ops/releases',
+        '/maintain-host/ops/releases?ia=next&tab=rules',
+      ),
+    ).toBe('/maintain/ops/releases?tab=rules')
+  })
+
+  it('rewrites retired autoupdate host path to releases gray section', () => {
     expect(maintainIframeSrcFromHostPath('/maintain-host/ops/autoupdate')).toBe(
-      '/maintain/ops/autoupdate',
+      '/maintain/ops/releases?section=gray',
     )
     expect(
       maintainIframeSrcFromHostPath(
         '/maintain-host/ops/autoupdate',
         '/maintain-host/ops/autoupdate?ia=next&tab=rules',
       ),
-    ).toBe('/maintain/ops/autoupdate?tab=rules')
+    ).toBe('/maintain/ops/releases?section=gray')
   })
 })

@@ -120,22 +120,35 @@ describe('opsplatform maintain external links', () => {  const ops = NAV_GROUPS.
 })
 
 describe('resolveNavItemActivation', () => {
-  it('redirects autoupdate (system settings) to ACTIVATE_REDIRECT_PATH when not activated', () => {
-    const autoUpdate = NAV_GROUPS.find((g) => g.id === 'data-ops')!.items.find(
-      (i) => i.path === '/maintain/ops/autoupdate',
-    )!
-    const resolved = resolveNavItemActivation(autoUpdate, { isActivated: false })
-    expect(resolved.path).toBe('/customer/update-activate')
+  it('no longer lists autoupdate or self-update in system settings (Phase B merge)', () => {
+    const system = NAV_GROUPS.find((g) => g.id === 'data-ops')!
+    expect(system.items.find((i) => i.path === '/maintain/ops/autoupdate')).toBeUndefined()
+    expect(system.items.find((i) => i.path === '/admin/self-update')).toBeUndefined()
+    expect(system.items.find((i) => i.path === '/customer/update-activate')).toBeTruthy()
+  })
+
+  it('redirects activateWhenNotActivated items to ACTIVATE_REDIRECT_PATH when not activated', () => {
+    const item = {
+      path: '/fixture/gated',
+      labelKey: 'nav.item.updateActivate',
+      icon: '🔄',
+      activateWhenNotActivated: true,
+    }
+    const resolved = resolveNavItemActivation(item, { isActivated: false })
+    expect(resolved.path).toBe(ACTIVATE_REDIRECT_PATH)
     expect(resolved.activateAction).toBe(true)
-    expect(resolved.originalPath).toBe('/maintain/ops/autoupdate')
+    expect(resolved.originalPath).toBe('/fixture/gated')
   })
 
   it('keeps original path when isActivated is true', () => {
-    const autoUpdate = NAV_GROUPS.find((g) => g.id === 'data-ops')!.items.find(
-      (i) => i.path === '/maintain/ops/autoupdate',
-    )!
-    const resolved = resolveNavItemActivation(autoUpdate, { isActivated: true })
-    expect(resolved.path).toBe('/maintain/ops/autoupdate')
+    const item = {
+      path: '/fixture/gated',
+      labelKey: 'nav.item.updateActivate',
+      icon: '🔄',
+      activateWhenNotActivated: true,
+    }
+    const resolved = resolveNavItemActivation(item, { isActivated: true })
+    expect(resolved.path).toBe('/fixture/gated')
     expect(resolved.activateAction).toBe(false)
   })
 
@@ -149,11 +162,14 @@ describe('resolveNavItemActivation', () => {
   })
 
   it('does not redirect when isActivated is undefined (treats undefined as not false)', () => {
-    const autoUpdate = NAV_GROUPS.find((g) => g.id === 'data-ops')!.items.find(
-      (i) => i.path === '/maintain/ops/autoupdate',
-    )!
-    const resolved = resolveNavItemActivation(autoUpdate, {})
-    expect(resolved.path).toBe('/maintain/ops/autoupdate')
+    const item = {
+      path: '/fixture/gated',
+      labelKey: 'nav.item.updateActivate',
+      icon: '🔄',
+      activateWhenNotActivated: true,
+    }
+    const resolved = resolveNavItemActivation(item, {})
+    expect(resolved.path).toBe('/fixture/gated')
     expect(resolved.activateAction).toBe(false)
   })
 })
@@ -166,16 +182,17 @@ describe('resolveNavItemActivation', () => {
 describe('guide group migrated items', () => {
   const guide = NAV_GROUPS.find((g) => g.id === 'guide')!
 
-  it('does not keep 升级灰度 / autoupdate (moved to data-ops / system settings)', () => {
+  it('does not keep 升级灰度 / autoupdate (folded into 发版中心)', () => {
     expect(guide.items.find((i) => i.path === '/maintain/ops/autoupdate')).toBeUndefined()
-    const inSystem = NAV_GROUPS.find((g) => g.id === 'data-ops')!.items.find(
+    expect(NAV_GROUPS.find((g) => g.id === 'data-ops')!.items.find(
       (i) => i.path === '/maintain/ops/autoupdate',
-    )
-    expect(inSystem).toBeTruthy()
-    expect(inSystem!.labelKey).toBe('nav.item.opsAutoUpdate')
-    expect(inSystem!.external).toBe(true)
-    expect(inSystem!.opsPlatform).toBe(true)
-    expect(inSystem!.activateWhenNotActivated).toBe(true)
+    )).toBeUndefined()
+    expect(NAV_GROUPS.find((g) => g.id === 'data-ops')!.items.find(
+      (i) => i.path === '/maintain/ops/autoupdate',
+    )).toBeUndefined()
+    expect(NAV_GROUPS.find((g) => g.id === 'opsplatform')!.items.find(
+      (i) => i.path === '/maintain/ops/releases',
+    )).toBeTruthy()
   })
 
   it('contains the migrated 赞助与捐赠 entry pointing to maintain', () => {
@@ -202,7 +219,7 @@ describe('guide group migrated items', () => {
     expect(guide.items[1].label).toBeUndefined()
   })
 
-  it('opsplatform center menu excludes autoupdate (gateway system settings owns it)', () => {
+  it('opsplatform center menu excludes autoupdate (folded into releases)', () => {
     const ops = NAV_GROUPS.find((g) => g.id === 'opsplatform')!
     expect(ops.items.find((i) => i.path === '/maintain/ops/autoupdate')).toBeUndefined()
     const paths = ops.items.map((i) => i.path)

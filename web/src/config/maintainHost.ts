@@ -52,11 +52,23 @@ export function navActivePath(currentPath: string): string {
   return isMaintainHostPath(currentPath) ? fromMaintainHostPath(currentPath) : currentPath
 }
 
+/** 旧升级灰度路径 → 发版中心灰度分区（iframe / 书签兼容）。 */
+export function rewriteRetiredMaintainPath(maintainPath: string): string {
+  const pathOnly = maintainPath.split('?')[0] || maintainPath
+  if (pathOnly === '/maintain/ops/autoupdate') {
+    return '/maintain/ops/releases?section=gray'
+  }
+  return maintainPath
+}
+
 /** iframe src：同源 /maintain/<rest>，保留 query（不含网关 ?ia= 干扰时由调用方决定）。 */
 export function maintainIframeSrcFromHostPath(hostPath: string, fullPath?: string): string {
-  const maintainPath = fromMaintainHostPath(hostPath.split('?')[0] || hostPath)
+  let maintainPath = fromMaintainHostPath(hostPath.split('?')[0] || hostPath)
+  maintainPath = rewriteRetiredMaintainPath(maintainPath)
   // 宿主 fullPath 的 query 一般含 ia=next；iframe 内 maintain SPA 不读该键，
   // 传入无害。为减少噪音，剥离 ia。
+  // 若已改写为 releases?section=gray，不再叠加旧 query（避免互相覆盖）。
+  if (maintainPath.includes('?')) return maintainPath
   if (!fullPath || !fullPath.includes('?')) return maintainPath
   const q = fullPath.indexOf('?')
   const params = new URLSearchParams(fullPath.slice(q + 1))
