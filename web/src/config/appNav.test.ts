@@ -245,13 +245,26 @@ describe('V5.1 plugin nav (remote merge)', () => {
   it('appends plugin entry to the matching static group', () => {
     const merged = mergeRemotePluginNav(NAV_GROUPS, [asmEntry])
     const target = merged.find((g) => g.id === 'requests-sessions')!
-    const hasPlugin = target.items.some((it) => it.path === '/plugins/ai-session-manager/sessions')
+    const hasPlugin = target.items.some((it) => it.path === '/plugins-host/ai-session-manager/sessions')
     expect(hasPlugin).toBe(true)
   })
 
-  it('marks plugin nav items external so AppTopbar renders <a>', () => {
+  // P2-4 形态门（2026-12-06，docs/architecture/plugin-ui-runtime.md）：
+  // data 页必须落在 iframe 宿主路由 /plugins-host/* 之下且 external=false
+  // （走 RouterLink 进壳）；settings 页维持 external 整页跳转。
+  it('routes data pages through the iframe host form and settings pages stay external', () => {
     const items = remoteNavToNavItems([asmEntry])
-    expect(items[0].external).toBe(true)
+    expect(items[0].path).toBe('/plugins-host/ai-session-manager/sessions')
+    expect(items[0].external).toBe(false)
+
+    const settingsEntry: RemoteNavEntry = { ...asmEntry, page_type: 'settings', route_url: '/plugins/ai-session-manager/settings' }
+    const settingsItems = remoteNavToNavItems([settingsEntry])
+    expect(settingsItems[0].path).toBe('/plugins/ai-session-manager/settings')
+    expect(settingsItems[0].external).toBe(true)
+  })
+
+  it('marks plugin nav items with plugin id so the bridge can attribute them', () => {
+    const items = remoteNavToNavItems([asmEntry])
     expect(items[0].plugin).toBe('ai-session-manager')
   })
 
@@ -260,7 +273,7 @@ describe('V5.1 plugin nav (remote merge)', () => {
     const merged = mergeRemotePluginNav(NAV_GROUPS, [odd])
     const synthetic = merged.find((g) => g.id === 'plugins')
     expect(synthetic).toBeTruthy()
-    expect(synthetic!.items.some((it) => it.path === '/plugins/x/foo')).toBe(true)
+    expect(synthetic!.items.some((it) => it.path === '/plugins-host/x/foo')).toBe(true)
   })
 
   it('returns the original groups unchanged when no entries are provided', () => {

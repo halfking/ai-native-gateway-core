@@ -114,6 +114,15 @@ const KNOWN_ORPHANS: Record<string, string> = {
   //   本条登记是**双保险**：若将来该视图链接也消失，门仍指向这里的处置口径
   //   （菜单归一整合页，不回加列表页菜单项），防止有人「顺手」把菜单加回来。
   '/admin/session-analytics/users': '2026-12-02 会话分析弹窗选择器轮（owner 指令）：「会话分析中心」菜单项移除（对应页面没有意义），唯一入口归一整合页 /admin/session-analytics/users/overview；路由与用户画像列表页保留（直链/SessionStatsPanel 链接可达），只删菜单宣传；登记防止菜单项被顺手加回',
+  // ── 2026-12-06 登记：P2-4 插件页 iframe 宿主 ──
+  //   事实（逐条核过）：/plugins-host/:pluginId/:pagePath(.*) 由本日 P2-4 轮注册
+  //   （router.ts，视图 PluginMount，docs/architecture/plugin-ui-runtime.md）。
+  //   它的入口**不是静态菜单项**，而是运行期的插件导航条目：
+  //   /api/v1/plugin-nav 返回的 page_type='data' 条目经
+  //   remoteNavToNavItems（appNav.ts）把 route_url 的 /plugins/ 段映射成
+  //   /plugins-host/ ⇒ navCoverage 的静态扫描判据识别不到运行期条目 ⇒ 判孤儿。
+  //   形态正确性由 appNav.test.ts 的「iframe host form」形态门钉住。
+  '/plugins-host/:pluginId/:pagePath(.*)': 'P2-4 插件页 iframe 宿主（2026-12-06，docs/architecture/plugin-ui-runtime.md）：入口是运行期插件导航条目（/api/v1/plugin-nav 的 data 页经 remoteNavToNavItems 映射 /plugins/→/plugins-host/），静态扫描识别不到 ⇒ 判孤儿；形态由 appNav.test.ts 形态门钉住',
 }
 
 /** 扫描器不得腐化：路由数掉到这个量级说明解析正则坏了（沿用 metricguard「声明数<100 即红」）。 */
