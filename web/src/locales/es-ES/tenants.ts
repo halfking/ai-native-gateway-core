@@ -115,6 +115,14 @@ export default {
     tabs: {
       overview: 'Resumen',
       stats: 'Estadísticas',
+      users: 'Usuarios',
+      keys: 'Claves API',
+      modelPolicies: 'Directivas de modelos',
+      billing: 'Auditoría de facturación',
+      wallet: 'Cartera',
+      orders: 'Pedidos',
+      ledger: 'Libro mayor',
+      orgQuotas: 'Organizaciones y cuotas de usuario',
     },
     overview: {
       userCount: 'Usuarios',
@@ -165,6 +173,19 @@ export default {
       byCredits: 'Por créditos',
       emptyNoResult: 'Sin solicitudes en la ventana',
       appDistributionTitle: 'Distribución de aplicaciones · Top 20',
+    },
+    backToTenants: 'Volver a la lista de inquilinos',
+    users: {
+      emptyNoResult: 'Sin usuarios',
+    },
+    keys: {
+      emptyNoResult: 'Sin claves API',
+      filterApp: 'Aplicación {v}',
+      filterOwner: 'Cuenta {v}',
+      clearFilter: 'Limpiar filtros',
+      colKeyPrefix: 'Prefijo de clave',
+      colAlias: 'Nombre',
+      colCreated: 'Creado',
     },
   },
   dashboard: {

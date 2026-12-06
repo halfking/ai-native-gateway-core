@@ -115,6 +115,14 @@ export default {
     tabs: {
       overview: 'نظرة عامة',
       stats: 'الإحصاءات',
+      users: 'المستخدمون',
+      keys: 'مفاتيح API',
+      modelPolicies: 'سياسات النماذج',
+      billing: 'تدقيق الفوترة',
+      wallet: 'المحفظة',
+      orders: 'الطلبات',
+      ledger: 'سجل الحسابات',
+      orgQuotas: 'المنظمات وحصص المستخدمين',
     },
     overview: {
       userCount: 'عدد المستخدمين',
@@ -165,6 +173,19 @@ export default {
       byCredits: 'حسب الرصيد',
       emptyNoResult: 'لا توجد طلبات في النافذة',
       appDistributionTitle: 'توزيع التطبيقات · Top 20',
+    },
+    backToTenants: 'العودة إلى قائمة المستأجرين',
+    users: {
+      emptyNoResult: 'لا يوجد مستخدمون',
+    },
+    keys: {
+      emptyNoResult: 'لا توجد مفاتيح API',
+      filterApp: 'التطبيق {v}',
+      filterOwner: 'الحساب {v}',
+      clearFilter: 'مسح عوامل التصفية',
+      colKeyPrefix: 'بادئة المفتاح',
+      colAlias: 'الاسم المستعار',
+      colCreated: 'تاريخ الإنشاء',
     },
   },
   dashboard: {

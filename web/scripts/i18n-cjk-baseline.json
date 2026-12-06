@@ -1,6 +1,6 @@
 {
   "metric": "CJK runs after stripping parser-detected comments; src/**/*.{vue,ts,tsx,js,mjs}; excludes src/locales, src/i18n, *.test/spec",
-  "count": 4381,
+  "count": 4394,
   "updated": "2026-12-06",
   "lowerReason": "2026-11-1904:30档首次合法下调4480→4328（4活文件 i18n化 +死页删除）；05:53档复量4369——对拍 a65d1b07b树（scripts/tmp_cjk_perfile.mts）证明无任何文件 CJK计数高于基点树（a65d 合计4652 →工作区4369，全部只降不升），4328 是上一档读数偏差，本轮以同实现同口径复量4369 为准。；2026-12-03 复量 4374——上游 2026-11-20~12-02 期间 web 提交（Casdoor 组织映射 d0df00443 等）净增 5 条非注释 CJK（主要在新组件的字段语义字面量），基线棘轮未随行 ⇒ 本轮实测裁决后显式上调，归属上游、不代改其文案。",
   "lowerHistory": [
@@ -33,6 +33,12 @@
       "from": 4382,
       "to": 4381,
       "reason": "L392 轮（真机复验后）：FeeCostCell.vue 的硬编码「成本」改用既有键 common.terms.cost ⇒ 硬编码中文计数 4382 → 4381"
+    },
+    {
+      "date": "2026-12-06",
+      "from": 4381,
+      "to": 4364,
+      "reason": "L396 轮：TenantDetailView.vue 的页头返回按钮 ＋ 8 个 tab 按钮标签 ＋ users/keys 两 tab 的空态、筛选与列头，硬编码中文计数 4381 → 4364（-17）"
     }
   ],
   "raiseHistory": [
@@ -59,6 +65,12 @@
       "to": 4498,
       "date": "2026-12-04",
       "reason": "i18n Phase 4：新增 billingWindowQuota 命名空间，37 键×8 语种（zh-CN/en-US/fr-FR/de-DE/es-ES/ja-JP/zh-TW/ar-SA）到 web/src/locales/*/settings.ts；硬编码中文字符基线棘轮随之上调 +37"
+    },
+    {
+      "date": "2026-12-06",
+      "from": 4364,
+      "to": 4394,
+      "reason": "对侧 691319b7e5 等 6 笔新增 web/src/components/UsageStatsCard.vue（★ 实测贡献 +31 条非注释 CJK ★）＋ 前一批 4 笔净 −1 条 ⇒ 合并后实测 4364 → 4394；★ 归属对侧、★ 显式上调（★ 本轮不代改其文案 ★）；★ 本车道本轮改动净 −17（★ 4381 → 4364 ★）已另行登记在 lowerHistory ★"
     }
   ]
 }

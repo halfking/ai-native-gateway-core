@@ -119,6 +119,14 @@ export default {
     tabs: {
       overview: 'Overview',
       stats: 'Statistics',
+      users: 'Users',
+      keys: 'API keys',
+      modelPolicies: 'Model policies',
+      billing: 'Billing audit',
+      wallet: 'Wallet',
+      orders: 'Orders',
+      ledger: 'Ledger',
+      orgQuotas: 'Organizations & user quotas',
     },
     overview: {
       userCount: 'Users',
@@ -169,6 +177,19 @@ export default {
       byCredits: 'By credits',
       emptyNoResult: 'No requests in the window',
       appDistributionTitle: 'Application distribution · Top 20',
+    },
+    backToTenants: 'Back to tenant list',
+    users: {
+      emptyNoResult: 'No users',
+    },
+    keys: {
+      emptyNoResult: 'No API keys',
+      filterApp: 'Application {v}',
+      filterOwner: 'Account {v}',
+      clearFilter: 'Clear filters',
+      colKeyPrefix: 'Key prefix',
+      colAlias: 'Alias',
+      colCreated: 'Created',
     },
   },
   dashboard: {

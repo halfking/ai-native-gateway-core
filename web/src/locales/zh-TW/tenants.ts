@@ -115,6 +115,14 @@ export default {
     tabs: {
       overview: '概覽',
       stats: '統計',
+      users: '使用者',
+      keys: 'API 金鑰',
+      modelPolicies: '模型規範',
+      billing: '計費審計',
+      wallet: '錢包',
+      orders: '訂單',
+      ledger: '帳本',
+      orgQuotas: '組織與使用者配額',
     },
     overview: {
       userCount: '使用者數',
@@ -165,6 +173,19 @@ export default {
       byCredits: '依積分',
       emptyNoResult: '視窗內無請求',
       appDistributionTitle: '應用分佈 · Top 20',
+    },
+    backToTenants: '返回租戶列表',
+    users: {
+      emptyNoResult: '無使用者',
+    },
+    keys: {
+      emptyNoResult: '無 API 金鑰',
+      filterApp: '應用 {v}',
+      filterOwner: '帳號 {v}',
+      clearFilter: '清除篩選',
+      colKeyPrefix: '金鑰前綴',
+      colAlias: '別名',
+      colCreated: '建立日期',
     },
   },
   dashboard: {
