@@ -296,35 +296,53 @@ export interface ThreeTierQuotaSummary {
 }
 
 /**
- * 获取租户的所有组织配额信息
- * 
- * @param tenantId 租户 ID
- * @returns 组织配额列表
+ * 获取单个组织的配额信息（org 钱包读数）
+ *
+ * ★ 路径口径（2026-12-06 契约对拍轮 D6 实测订正）：
+ *   后端注册的是 `/api/admin/orgs/{id}/quotas`（admin/handler.go:1257 注册
+ *   `/api/admin/orgs/` 前缀，admin/orgs.go#handleOrgs 按 sub 分流到
+ *   handleOrgQuotasList），**不是** `/api/admin/billing/orgs/...`。
+ *   原前端路径 `/api/admin/billing/orgs/{id}/quotas` 实测在真实 mux 上
+ *   匹配到的 registered-pattern 为空 ⇒ 404 ⇒ 接口恒失败。
+ *
+ * @param orgId 组织 ID（后端按 organizations.id 查，不是租户码）
+ * @returns 组织配额列表（后端返回单元素数组）
  */
-export async function getOrgQuotas(tenantId: string): Promise<OrgQuotaInfo[]> {
+export async function getOrgQuotas(orgId: number): Promise<OrgQuotaInfo[]> {
   return req<OrgQuotaInfo[]>(
     'GET',
-    `/api/admin/billing/orgs/${tenantId}/quotas`
+    `/api/admin/orgs/${orgId}/quotas`
   )
 }
 
 /**
  * 获取指定组织的所有用户配额信息
- * 
+ *
+ * ★ 路径口径（同上）：`/api/admin/orgs/{id}/users/quotas`。
+ *
  * @param orgId 组织 ID
  * @returns 用户配额列表
  */
 export async function getUserQuotasByOrg(orgId: number): Promise<UserQuotaInfo[]> {
   return req<UserQuotaInfo[]>(
     'GET',
-    `/api/admin/billing/orgs/${orgId}/users/quotas`
+    `/api/admin/orgs/${orgId}/users/quotas`
   )
 }
 
 /**
  * 获取租户的三级配额聚合视图
- * 
- * @param tenantId 租户 ID
+ *
+ * ★ 路径口径（2026-12-06 契约对拍轮 D6 实测订正）：
+ *   三级聚合在后端是 `/api/admin/billing/quotas/{tenant}/summary`
+ *   （admin/billing_handlers.go#handleBillingQuota 按两段 split 分流到
+ *   handleBillingThreeTierSummary）。原前端路径
+ *   `/api/admin/billing/quotas/{tenant}?tier=all` 只有**一段** ⇒ 走
+ *   billingAPI.GetQuotaUsage 分支 ⇒ 返回的是「配额使用」形状，
+ *   **不含 organizations/users** ⇒ 调用点读到 undefined ⇒ 界面静默为空
+ *   （不报错，最难发现的一类）。
+ *
+ * @param tenantId 租户码（tenant code）
  * @returns 三级配额聚合信息
  */
 export async function getThreeTierQuotaSummary(
@@ -332,7 +350,7 @@ export async function getThreeTierQuotaSummary(
 ): Promise<ThreeTierQuotaSummary> {
   return req<ThreeTierQuotaSummary>(
     'GET',
-    `/api/admin/billing/quotas/${tenantId}?tier=all`
+    `/api/admin/billing/quotas/${tenantId}/summary`
   )
 }
 
