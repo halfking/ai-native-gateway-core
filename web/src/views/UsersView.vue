@@ -14,7 +14,7 @@ import { getUsers, createUser, updateUser, deleteUser, resetUserPassword, getTen
 import type { Tenant, UserUsageSummaryItem } from '../api'
 import { getThreeTierQuotaSummary } from '../api/windowQuota'
 import type { ThreeTierQuotaSummary } from '../api/windowQuota'
-import { store, isReadOnlyMode, isTenantAdmin } from '../store'
+import { store, isReadOnlyMode, isTenantAdmin, isSuperAdmin } from '../store'
 import { checkPasswordPolicy, passwordsMatch } from '../utils/passwordPolicy'
 import { confirmDialog } from '../composables/useConfirmDialog'
 import CollapsibleFilterSection from '../components/ui/CollapsibleFilterSection.vue'
@@ -243,6 +243,64 @@ const statBar = computed(() => {
 function usageOf(u: User): UserUsageSummaryItem | undefined {
   return usageByUser.value.get(accountKey(u))
 }
+
+// ── 三级配额余额列（2026-12-06 契约对拍轮 D6）────────────────
+// ★ 这列此前是**硬编码 '—' 占位符**（26a2785483 引入），界面上永远显示
+//   占位符 ⇒ 「数据链路打通」不成立。
+// ★ 数据源：GET /api/admin/billing/quotas/{tenant}/summary（三级聚合）。
+//   该端点是 **super_admin 专属**（admin/billing_handlers.go 注册时套了
+//   superAdmin 中间件），而 /users 路由没有 requiresSuper ⇒ 非超管访问
+//   会 403 ⇒ 本列对非超管一律显示 '—'，且**不把 403 冒泡成页面错误**
+//   （列表仍要能用）。
+// ★ 按租户分组拉取：本页跨租户（filterTenant 可切租户），而 summary 的
+//   入参是**租户码** ⇒ 每个可见租户一次请求 ⇒ 命中同一租户的用户共用
+//   一份 summary。
+const quotaReady = ref(false)
+const quotaByUser = ref<Map<string, number>>(new Map())
+
+function quotaKey(tenantId: string, username: string): string {
+  return JSON.stringify([tenantId, username])
+}
+
+/** 取某用户的配额余额（credits）；取不到 ⇒ undefined ⇒ 列显示 '—'。 */
+function quotaOf(u: User): number | undefined {
+  if (!quotaReady.value) return undefined
+  return quotaByUser.value.get(quotaKey(u.tenant_id, u.username))
+}
+
+/** 拉取可见租户的三级配额聚合并摊到用户名上（失败降级，不阻塞列表）。 */
+async function loadQuotaBalances(list: User[]): Promise<void> {
+  quotaReady.value = false
+  quotaByUser.value = new Map()
+  // ★ 配额读面是 super_admin 专属 ⇒ 非超管直接不拉（省一次必然 403 的请求）。
+  if (!isSuperAdmin()) return
+  const tenantIds = Array.from(new Set(list.map((u) => u.tenant_id))).filter(Boolean)
+  if (tenantIds.length === 0) return
+  const m = new Map<string, number>()
+  try {
+    const results = await Promise.all(
+      tenantIds.map(async (tid) => {
+        try {
+          return await getThreeTierQuotaSummary(tid)
+        } catch {
+          // ★ 单个租户失败不影响其它租户（逐租户独立兜底）。
+          return undefined
+        }
+      })
+    )
+    for (const summary of results) {
+      if (!summary?.users) continue
+      for (const u of summary.users) {
+        m.set(quotaKey(summary.tenant_id, u.username), u.balance_credits)
+      }
+    }
+    quotaByUser.value = m
+    quotaReady.value = true
+  } catch {
+    quotaReady.value = false
+    quotaByUser.value = new Map()
+  }
+}
 function fmtNum(n: number | null | undefined): string {
   return (n ?? 0).toLocaleString('en-US')
 }
@@ -348,6 +406,9 @@ async function load() {
       usageReady.value = false
       usageItems.value = []
     }
+    // 三级配额余额独立拉取：失败不阻塞列表（列显示 —）。
+    // ★ 与用量统计同款「失败不阻塞」纪律：配额是附加读面，不是列表主数据。
+    await loadQuotaBalances(users.value)
   } catch (e: unknown) {
     error.value = surfaceError(e, { key: 'users.error.loadFailed' })
   } finally {
@@ -561,7 +622,7 @@ onMounted(() => { load(); loadTenants() })
           <td class="col-num">{{ usageOf(u) ? fmtNum(usageOf(u)!.requests) : '—' }}</td>
           <td class="col-num">{{ usageOf(u) ? fmtTokensCompact(usageOf(u)!.tokens) : '—' }}</td>
           <td class="col-num">{{ usageOf(u) ? fmtNum(usageOf(u)!.credits) : '—' }}</td>
-   <td class="col-num mono" style="font-size: 0.85rem; color: var(--muted);">—</td>
+   <td class="col-num mono" style="font-size: 0.85rem; color: var(--muted);">{{ quotaOf(u) !== undefined ? fmtNum(quotaOf(u)) : '—' }}</td>
    <td class="mono-time">{{ fmtDateTime24h(u.last_login_at) }}</td>
           <td :class="usageOf(u) && usageOf(u)!.last_active_at ? 'txt-ok' : 'txt-muted'">
             {{ fmtLastActive(usageOf(u)?.last_active_at) }}

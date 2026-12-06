@@ -1181,7 +1181,7 @@ watch(() => route.params.tenantId, loadTenant)
            </td>
     <td class="mono" style="text-align:right">{{ fmtNum(org.balance_credits) }}</td>
     <td class="mono" style="text-align:right">{{ org.limit_credits !== undefined ? fmtNum(org.limit_credits) : $t('tenants.detail.orgQuota.unlimited') }}</td>
-           <td class="mono" style="text-align:right">{{ org.utilization !== undefined ? (org.utilization * 100).toFixed(1) : '—' }}%</td>
+           <td class="mono" style="text-align:right">{{ org.utilization !== undefined ? org.utilization.toFixed(1) : '—' }}%</td>
     <td>
       <span 
  v-if="org.balance_credits < 0"
@@ -1225,7 +1225,7 @@ watch(() => route.params.tenantId, loadTenant)
            <td class="mono">{{ user.username }}</td>
            <td class="mono" style="text-align:right">{{ fmtNum(user.balance_credits) }}</td>
            <td class="mono" style="text-align:right">{{ user.limit_credits !== undefined ? fmtNum(user.limit_credits) : $t('tenants.detail.orgQuota.unlimited') }}</td>
-    <td class="mono" style="text-align:right">{{ user.utilization !== undefined ? (user.utilization * 100).toFixed(1) : '—' }}%</td>
+    <td class="mono" style="text-align:right">{{ user.utilization !== undefined ? user.utilization.toFixed(1) : '—' }}%</td>
     <td>
       <span 
         v-if="user.balance_credits < 0"
