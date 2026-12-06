@@ -230,7 +230,32 @@ compute either way. Configure the delegation with
 
 ## 🚀 Quick Start
 
-### Install (one command, two scales)
+### Production Installer (Recommended for First-Time Users)
+
+For quick production deployment, use our pre-built cross-platform installers:
+
+**One-Click Install**:
+
+```bash
+# Linux / macOS
+curl -fsSL https://245.kxpms.cn/downloads/llm-gateway/install.sh | bash
+
+# Windows (PowerShell - Administrator)
+irm https://245.kxpms.cn/downloads/llm-gateway/install.ps1 | iex
+```
+
+**Manual Download**:
+
+Visit [Download Page](https://245.kxpms.cn/downloads/llm-gateway/) to download the installer for your platform:
+- ✅ Windows 10/11 (amd64 / arm64)
+- ✅ macOS 10.15+ (Intel / Apple Silicon)  
+- ✅ Linux (amd64 / arm64)
+
+The production installers are maintained in a [separate repository](https://codeup.aliyun.com/kaixuan/official-deploy/llm-gateway-installer) for streamlined distribution.
+
+---
+
+### Install from Source (one command, two scales)
 
 Every install method below is available **from this source tree** — clone and go, no
 release bundle required. The entry point asks which *scale* you want before it does
