@@ -216,6 +216,8 @@ export default {
       adjustReasonPlaceholder: 'Grund (optional)',
       adjustSubmitting: 'Wird übermittelt…',
       adjustButton: 'Anpassung übermitteln',
+      invalidAdjustAmount: 'Bitte eine gültige Anzahl Credits eingeben',
+      invalidGrantAmount: 'Bitte eine gültige Anzahl gewährter Credits eingeben',
     },
     orders: {
       orderIdCol: 'Bestellnummer',

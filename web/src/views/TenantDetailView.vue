@@ -436,7 +436,7 @@ async function loadQuotaSummary() {
 async function submitAdjust() {
   const amount = parseInt(adjustAmount.value, 10)
   if (!amount || Number.isNaN(amount)) {
-    error.value = '请输入有效的积分数量'
+    error.value = t('tenants.detail.wallet.invalidAdjustAmount')
     return
   }
   adjustSaving.value = true
@@ -456,7 +456,7 @@ async function submitAdjust() {
 async function submitGrant() {
   const amount = parseInt(grantAmount.value, 10)
   if (!amount || Number.isNaN(amount) || amount <= 0) {
-    error.value = '请输入有效的信用积分数量'
+    error.value = t('tenants.detail.wallet.invalidGrantAmount')
     return
   }
   grantSaving.value = true
@@ -477,6 +477,13 @@ async function confirmOrder(orderId: number) {
   confirmSaving.value = orderId
   error.value = ''
   try {
+    // ★ 这里的 note 是【落库的审计数据】（后端 maas/orders.go:465 写入
+    //   billing_orders.note），**不是界面文案** ⇒ 刻意保持中文、不本地化：
+    //   ① 该字段在前端【无任何显示点】（MaasBillingOrder 类型里没有 note 字段）；
+    //   ② 账本 tab 的备注列读的是 ledger 表的另一列（该处 note 传的是空串）；
+    //   ③ 本地化它＝【落库内容随操作者当时的界面语言变化】⇒ 同一笔操作在不同语言下
+    //      会写入不同文本 ⇒ 审计数据不再语言无关。
+    //   ⇒ 若将来要把这条备注显示出来（例如加订单备注列），再一并做本地化。
     await confirmAdminMaasOrder(orderId, '管理员手动确认到账')
     await Promise.all([loadOrders(), loadWallet(), loadLedger()])
   } catch (e: unknown) {

@@ -216,6 +216,8 @@ export default {
       adjustReasonPlaceholder: '調整原因（選填）',
       adjustSubmitting: '送出中…',
       adjustButton: '送出調整',
+      invalidAdjustAmount: '請輸入有效的積分數量',
+      invalidGrantAmount: '請輸入有效的信用積分數量',
     },
     orders: {
       orderIdCol: '訂單號',

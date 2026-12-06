@@ -220,6 +220,8 @@ export default {
       adjustReasonPlaceholder: 'Reason (optional)',
       adjustSubmitting: 'Submitting…',
       adjustButton: 'Submit adjustment',
+      invalidAdjustAmount: 'Enter a valid number of credits',
+      invalidGrantAmount: 'Enter a valid number of granted credits',
     },
     orders: {
       orderIdCol: 'Order ID',
