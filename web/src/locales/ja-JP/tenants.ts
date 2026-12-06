@@ -448,4 +448,24 @@ export default {
     loadFailed: '月次請求を読み込めませんでした。再試行してください',
     exportFailed: 'CSV を書き出せませんでした。再試行してください',
   },
+  maas: {
+    pool: {
+      subscription_quota: 'サブスクリプション枠',
+      granted: '付与クレジット',
+      purchased: '購入クレジット',
+    },
+    orderStatus: {
+      pending: '支払待ち',
+      paid: '支払済み',
+      cancelled: 'キャンセル済み',
+      expired: '期限切れ',
+    },
+    ledgerType: {
+      consume: '消費',
+      topup: 'チャージ',
+      subscribe: 'サブスクリプション',
+      adjust: '調整',
+      refund: '返金',
+    },
+  },
 }

@@ -102,6 +102,19 @@ const LEDGER = [
     note: '',
     created_at: '2026-10-05T05:15:30.000Z',
   },
+  {
+    // ★ pool 为后端真实取值 `subscription_quota`（maas/service.go:85
+    //   `PoolSubscription CreditPool = "subscription_quota"`）⇒
+    //   语言包里的键名必须与它**逐字**对齐，否则 enumLabel 的 te() 会失败、
+    //   界面回落成原始字符串（而不是本地化标签）。
+    id: 13,
+    entry_type: 'subscribe',
+    amount: 5000,
+    balance_after: 23500,
+    pool: 'subscription_quota',
+    note: '订阅额度入账',
+    created_at: '2026-10-05T06:15:30.000Z',
+  },
 ]
 
 vi.mock('../../api', () => {
@@ -123,9 +136,6 @@ vi.mock('../../api', () => {
       return payload()
     }),
     getAdminMaasAccount: vi.fn(async () => payload()),
-    MAAS_LEDGER_TYPE_LABELS: { consume: '消耗', topup: '充值', subscribe: '订阅', adjust: '调整', refund: '退款' },
-    MAAS_POOL_LABELS: { subscription_quota: '订阅额度', granted: '信用积分', purchased: '充值积分' },
-    MAAS_ORDER_STATUS_LABELS: { pending: '待支付', paid: '已支付', cancelled: '已取消', expired: '已过期' },
   }
 })
 
@@ -172,6 +182,11 @@ const i18n = createI18n({
           ledgerBalance: '余额', ledgerNote: '备注', consumptionStats: '消耗统计', goBuy: '去购买',
           walletQuotaRemaining: '剩余订阅额度', walletGrantedBalance: '赠送积分',
           walletPurchasedBalance: '充值积分', walletTotalAvailable: '可用总额',
+        },
+        maas: {
+          pool: { subscription_quota: '订阅额度', granted: '信用积分', purchased: '充值积分' },
+          orderStatus: { pending: '待支付', paid: '已支付', cancelled: '已取消', expired: '已过期' },
+          ledgerType: { consume: '消耗', topup: '充值', subscribe: '订阅', adjust: '调整', refund: '退款' },
         },
       },
       hyper: { dataView: { table: '表格', cards: '卡片' } },
@@ -267,12 +282,16 @@ describe('MaaSAccountView：桌面两张表零回归', () => {
   it('流水行：正数带 + 号、负数不带、pool 为 null 与空 note 都出破折号', async () => {
     const w = await factory()
     const rows = listsOf(w)[1]!.findAll('tbody tr')
-    expect(rows).toHaveLength(2)
+    expect(rows).toHaveLength(3)
     expect(rows[0]!.findAll('td')[3]!.text()).toBe('-1,500')
     expect(rows[1]!.findAll('td')[3]!.text()).toBe('+10,000')
     expect(rows[0]!.findAll('td')[2]!.text()).toBe('信用积分')
     expect(rows[1]!.findAll('td')[2]!.text()).toBe('—')
     expect(rows[1]!.findAll('td')[5]!.text()).toBe('—')
+    // ★★ 钉测：pool 为 `subscription_quota`（后端真实取值）时**必须出本地化标签**、
+    //   而**不是原始字符串** ⇒ 这条钉住「语言包键名必须与 API 取值逐字对齐」这条不变量。
+    expect(rows[2]!.findAll('td')[2]!.text()).toBe('订阅额度')
+    expect(rows[2]!.findAll('td')[2]!.text()).not.toBe('subscription_quota')
     // 反向约束：只有那两格是破折号，别的一律不是
     const all = rows.flatMap((tr) => tr.findAll('td').map((td) => td.text()))
     expect(all.filter((x) => x === '—')).toHaveLength(2)

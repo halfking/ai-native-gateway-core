@@ -448,4 +448,24 @@ export default {
     loadFailed: 'No se pudieron cargar las facturas. Inténtelo de nuevo',
     exportFailed: 'No se pudo exportar el CSV. Inténtelo de nuevo',
   },
+  maas: {
+    pool: {
+      subscription_quota: 'Cuota de suscripción',
+      granted: 'Créditos concedidos',
+      purchased: 'Créditos comprados',
+    },
+    orderStatus: {
+      pending: 'Pago pendiente',
+      paid: 'Pagado',
+      cancelled: 'Cancelado',
+      expired: 'Caducado',
+    },
+    ledgerType: {
+      consume: 'Consumo',
+      topup: 'Recarga',
+      subscribe: 'Suscripción',
+      adjust: 'Ajuste',
+      refund: 'Reembolso',
+    },
+  },
 }

@@ -448,4 +448,24 @@ export default {
     loadFailed: 'Monatsrechnungen konnten nicht geladen werden. Bitte erneut versuchen',
     exportFailed: 'CSV-Export fehlgeschlagen. Bitte erneut versuchen',
   },
+  maas: {
+    pool: {
+      subscription_quota: 'Abonnement-Kontingent',
+      granted: 'Gewährte Credits',
+      purchased: 'Gekaufte Credits',
+    },
+    orderStatus: {
+      pending: 'Zahlung ausstehend',
+      paid: 'Bezahlt',
+      cancelled: 'Abgebrochen',
+      expired: 'Abgelaufen',
+    },
+    ledgerType: {
+      consume: 'Verbrauch',
+      topup: 'Aufladung',
+      subscribe: 'Abonnement',
+      adjust: 'Anpassung',
+      refund: 'Erstattung',
+    },
+  },
 }

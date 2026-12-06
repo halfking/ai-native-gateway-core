@@ -12,13 +12,13 @@ import {
   getAdminMaasLedger,
   getMaasUsageSummary,
   getAdminMaasUsageSummary,
-  MAAS_LEDGER_TYPE_LABELS,
 } from '../../api'
 import type { MaasLedgerEntry, MaasUsageSummary } from '../../api'
 import type { UsageSummary, UsageTrendModelSeries, UsageTrendMetric, UsageTrendFilterQuery } from '../../api'
 import { getUsageTrendSeries, getUsageSummary } from '../../api'
 import { USAGE_TREND_METRICS, usageTrendMetricLabelKey } from '../../utils/usageTrend'
 import { useMaasTenantContext } from '../../composables/useMaasTenantContext'
+import { useEnumLabel } from '../../composables/useEnumLabel'
 import PageBackLink from '../../components/PageBackLink.vue'
 import KxDateRangePicker from '../../components/ui/KxDateRangePicker.vue'
 import { useSpanDaysRange } from '../../composables/useSpanDaysRange'
@@ -31,6 +31,7 @@ import FeeCostCell from '../../components/FeeCostCell.vue'
 import ModelTrendChart from '../../components/analytics/ModelTrendChart.vue'
 
 const { t } = useI18n()
+const enumLabel = useEnumLabel()
 const { isCompact } = useWindowClass()
 
 const { tenantLabel, tenantCode, isAdminTenantView, pageTitle: ctxPageTitle, maasBackLink } = useMaasTenantContext()
@@ -102,7 +103,7 @@ function fmtTime(s: string) {
 }
 
 function typeLabel(entryType: string) {
-  return MAAS_LEDGER_TYPE_LABELS[entryType] || entryType
+  return enumLabel('tenants.maas.ledgerType.', entryType)
 }
 
 function typeBadgeClass(entryType: string) {

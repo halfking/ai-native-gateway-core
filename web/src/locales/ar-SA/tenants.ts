@@ -448,4 +448,24 @@ export default {
     loadFailed: 'تعذر تحميل الفواتير الشهرية. يرجى المحاولة مرة أخرى',
     exportFailed: 'تعذر تصدير CSV. يرجى المحاولة مرة أخرى',
   },
+  maas: {
+    pool: {
+      subscription_quota: 'حصة الاشتراك',
+      granted: 'أرصدة ممنوحة',
+      purchased: 'أرصدة مشتراة',
+    },
+    orderStatus: {
+      pending: 'الدفع معلّق',
+      paid: 'مدفوع',
+      cancelled: 'ملغى',
+      expired: 'منتهي الصلاحية',
+    },
+    ledgerType: {
+      consume: 'استهلاك',
+      topup: 'إعادة شحن',
+      subscribe: 'اشتراك',
+      adjust: 'تعديل',
+      refund: 'استرداد',
+    },
+  },
 }

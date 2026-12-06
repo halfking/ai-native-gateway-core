@@ -458,4 +458,24 @@ export default {
     loadFailed: 'Monthly bills could not be loaded. Please try again',
     exportFailed: 'The bills CSV could not be exported. Please try again',
   },
+  maas: {
+    pool: {
+      subscription_quota: 'Subscription quota',
+      granted: 'Granted credits',
+      purchased: 'Purchased credits',
+    },
+    orderStatus: {
+      pending: 'Pending payment',
+      paid: 'Paid',
+      cancelled: 'Cancelled',
+      expired: 'Expired',
+    },
+    ledgerType: {
+      consume: 'Consumption',
+      topup: 'Top-up',
+      subscribe: 'Subscription',
+      adjust: 'Adjustment',
+      refund: 'Refund',
+    },
+  },
 }

@@ -98,13 +98,6 @@ function ledgerPayload() {
 }
 
 vi.mock('../../api', () => ({
-  MAAS_LEDGER_TYPE_LABELS: {
-    consume: '消耗',
-    topup: '充值',
-    subscribe: '订阅',
-    adjust: '调整',
-    refund: '退款',
-  },
   getMaasLedger: vi.fn(async (limit: number) => {
     ctrl.calls.push({ fn: 'getMaasLedger', args: [limit] })
     if (ctrl.fail) throw new Error('ledger boom')
@@ -225,6 +218,15 @@ const i18n = createI18n({
           goBuyCredits: '去购买积分',
         },
         maasUsageView: { ledgerTotalLabel: '流水消耗合计', ledgerTotalHint: '最近 {limit} 条里 {count} 笔消耗' },
+        maas: {
+          ledgerType: {
+            consume: '消耗',
+            topup: '充值',
+            subscribe: '订阅',
+            adjust: '调整',
+            refund: '退款',
+          },
+        },
       },
       hyper: { dataView: { table: '表格', cards: '卡片' }, list: { empty: '默认空态文案' } },
     },
@@ -346,7 +348,7 @@ describe('MaaSUsageView：桌面账本表零回归', () => {
       r.findAll('.badge').map((b) => b.classes().filter((c) => c.startsWith('badge-')).join('')).join(''),
     )
     expect(cls).toEqual(['badge-red', 'badge-green', 'badge-blue', 'badge-blue', 'badge-blue', 'badge-red'])
-    // 标签文本取自 MAAS_LEDGER_TYPE_LABELS，不是裸 entry_type
+    // 标签文本取自 tenants.maas.ledgerType.*，不是裸 entry_type
     expect(w.findAll('.table-card table tbody tr').map((r) => r.find('.badge').text())).toEqual([
       '消耗',
       '充值',

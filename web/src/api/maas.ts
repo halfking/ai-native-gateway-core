@@ -12,8 +12,9 @@ import { req } from './_core'
 // wallet/account/orders access, manual credit adjust + grant, order
 // confirmation (for manual / stub payment channels).
 //
-// The trailing constants (MAAS_LEDGER_TYPE_LABELS etc.) are static UI
-// label maps; keeping them here avoids a separate strings file.
+// The static UI label maps that used to live here (MAAS_LEDGER_TYPE_LABELS etc.)
+// were moved to the locale packs on 2026-12-07 (tenants.maas.*), so that the
+// labels switch with the UI language instead of being hardcoded Chinese.
 
 // ★ L227 轮修正：★ 租户面**只返回三个键**（★ `admin/maas_handlers.go` 的 `handleMaasPublicSettings` ★
 //   ★ 注释明写「tenants see conversion knobs only, not internal cost data」★）★
@@ -713,27 +714,6 @@ export function getAdminMaasTenantOrders(tenantCode: string, limit = 20) {
 
 export function confirmAdminMaasOrder(orderId: number, note = '') {
   return req<{ status: string }>('POST', `/api/admin/maas/orders/${orderId}/confirm`, { note })
-}
-
-export const MAAS_LEDGER_TYPE_LABELS: Record<string, string> = {
-  consume: '消耗',
-  topup: '充值',
-  subscribe: '订阅',
-  adjust: '调整',
-  refund: '退款',
-}
-
-export const MAAS_POOL_LABELS: Record<string, string> = {
-  subscription_quota: '订阅额度',
-  granted: '信用积分',
-  purchased: '充值积分',
-}
-
-export const MAAS_ORDER_STATUS_LABELS: Record<string, string> = {
-  pending: '待支付',
-  paid: '已支付',
-  cancelled: '已取消',
-  expired: '已过期',
 }
 
 
