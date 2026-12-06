@@ -98,7 +98,6 @@ export default {
     promptInjection: 'الدفاع من الحقن',
     piAnalysis: 'تحليل الأخطاء بالذكاء',
     pluginSettings: 'إعدادات الإضافات',
-    selfUpdate: 'التحديث الذاتي',
     updateActivate: 'التحديث والتفعيل والتحديث الذاتي',
     proxy: 'إدارة البروكسي',
     examples: 'أمثلة التكامل',

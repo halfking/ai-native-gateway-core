@@ -98,7 +98,6 @@ export default {
     promptInjection: 'Prompt injection defense',
     piAnalysis: 'AI error analysis',
     pluginSettings: 'Plugin settings',
-    selfUpdate: 'Self-update',
     updateActivate: 'Update, activate & self-update',
     proxy: 'Proxy management',
     examples: 'Integration examples',

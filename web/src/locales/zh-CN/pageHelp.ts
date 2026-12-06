@@ -101,7 +101,6 @@ export default {
     promptInjection: '提示注入防护页数据说明',
     piAnalysis: '错误智能分析页数据说明',
     pluginSettings: '插件配置页数据说明',
-    selfUpdate: '自更新页数据说明',
     updateActivate: '更新激活与自更新页说明',
     proxy: '代理管理页数据说明',
     examples: '接入示例页数据说明',
