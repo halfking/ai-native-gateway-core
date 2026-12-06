@@ -704,7 +704,10 @@ func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request
 			*attemptLogged = true
 			w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())))
 			w.Header().Set("X-Gw-Loop-Guard", lgCode)
-			writeResponsesError(w, http.StatusTooManyRequests, lgMsg, "rate_limit_error", lgCode)
+			// 2026-12-06（211「用户报限速」事故轮）：type 不再借用
+			// "rate_limit_error"（那会让客户端把「会话空转被暂停」渲染成
+			// 「供应商限速」）。三个协议面口径一致，见 handler.go 同处注释。
+			writeResponsesError(w, http.StatusTooManyRequests, lgMsg, lgCode, lgCode)
 			return
 		}
 	}

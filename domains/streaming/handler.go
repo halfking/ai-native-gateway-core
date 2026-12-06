@@ -3091,7 +3091,19 @@ func (h *ChatHandler) serveWithExecutor(
 			captureAndEmitRateLimited(lgCode, lgMsg, nil, nil)
 			w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())))
 			w.Header().Set("X-Gw-Loop-Guard", lgCode)
-			writeErrorJSON(w, http.StatusTooManyRequests, requestID, lgMsg, "rate_limit_error", lgCode)
+			// 2026-12-06（211「用户报限速」事故轮）：error.type 用 loop guard
+			// 自己的 code，**不再**借用 "rate_limit_error"。
+			//
+			// ★ 成因：客户端（ai-sdk 系）按 error.type 判断「是不是被限速」，
+			//  拿到 "rate_limit_error" 就渲染成「您的模型供应商 xxx 暂时限制了
+			//   请求」。而 loop guard 的 429 **不是限速**——它是「会话无进展 /
+			//   模型复读」被暂停（HTTP 状态码是 429，但语义不同）。⇒ 用户明明
+			//   用着不限速的 key，却被告知「供应商限速」。
+			// ★ 兼容性：type 从 "rate_limit_error" 变成 "loop_guard_*" 后，
+			//   依赖 type 做退避重试的客户端不再自动重试——**这对 loop guard 是
+			//   正确的**：它要的是「带真实新输入回来」，不是「原样重试」。
+			//   响应头 X-Gw-Loop-Guard 与 error.code 仍给出具体判定。
+			writeErrorJSON(w, http.StatusTooManyRequests, requestID, lgMsg, lgCode, lgCode)
 			return
 		}
 	}
