@@ -501,6 +501,8 @@ See [ROADMAP.md](ROADMAP.md) for the full product roadmap. Key themes:
 - [Operations & Pricing](docs/运营体系方案总结.md) — versioned pricing, booster packs, market intel (Chinese)
 - [Deployment Guide](docs/deployment.md) — k3s, Docker, systemd, health checks
 - [Contributing Guide](CONTRIBUTING.md) — how to contribute code, docs, or translations
+- **[Bootstrap Architecture](internal/bootstrap/README.md)** — new Stage-based startup flow (灰度验证中)
+- **[Bootstrap Migration Report](docs/refactor/main-bootstrap-migration.md)** — Phase 1-3 完整总结
 
 Internal design docs live in `docs/03-design/` — these are **working
 documents** (CURRENT / SHADOW / PARALLEL grading) that reflect production
