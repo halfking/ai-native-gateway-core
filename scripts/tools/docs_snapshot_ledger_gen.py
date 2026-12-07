@@ -69,6 +69,7 @@
 """
 
 import argparse
+import hashlib
 import os
 import re
 import subprocess
@@ -204,12 +205,79 @@ def sha_date(sha):
     return r.stdout.strip()
 
 
+# ★★ ★★ 【★ L418 轮新增：★ 内容核验 ＋ 逐文件权威回退 ★】★★
+#
+# ★ **为什么要有这一段（★ 本轮实测、★ 不是推测 ★）★★：
+#
+#   ★ ① 批量口径 `git log --name-only -z` **看不见 merge 提交改的文件**
+#     （★ merge 默认不输出 `--name-only` ★）⇒ ★ **它的「首次命中」可能是【更早】的那笔**
+#   ★ ⇒ ★ 实测台账里有 **20 份文档**、★ 批量口径给的是**更早**的一笔
+#     ⇒ ★ ★ ⇒ **那 20 行的 snapshot_sha 指向的树里、★ 该文件的内容 ≠ 当前内容** ★
+#   ★ ⇒ ★ **门 `docs_snapshot_freshness_gate_test.go` 会红**（★ 它判的是「内容一致」 ★）
+#   ★ ⇒ ★ ⇒ **本生成器必须自己把这一段补上**（★ 否则每轮都要手工救火 ★）
+#
+#   ★ ② 符号链接：★ **git 的树里存的是【链接目标文本】**、★ 而 `git hash-object`
+#     **会跟随链接**算目标文件的内容 ⇒ ★ ⇒ **核验时必须按 git 的口径算** ★
+#
+# ★ **这一段的口径（★ 与门 `docs_snapshot_freshness_gate_test.go` 同款 ★）★★：
+#
+#   ★ 「登记的 sha 所在树里、★ 该文件的 blob」必须等于「当前工作树里、★ 该文件的 blob」
+#   ★ ⇒ ★ 不匹配时 ⇒ ★ **回退到逐文件权威口径** `git log -1 -- <path>`（★ 含 merge ★）
+#   ★ ⇒ ★ 仍不匹配 ⇒ ★ **保留原值**（★ 让门红、★ 而不是悄悄放过 ★）
+def blob_at(sha, rel):
+    """该 sha 所在树里、该路径的 blob（★ 空串 ＝ 没有该路径 ★）。"""
+    if not sha:
+        return ''
+    p = subprocess.run(
+        ['git', 'cat-file', '--batch-check'], cwd=REPO, capture_output=True,
+        text=True, input='%s:%s\n' % (sha, rel))
+    f = p.stdout.split()
+    if len(f) >= 3 and f[1] == 'blob':
+        return f[0]
+    return ''
+
+
+def worktree_blob(rel):
+    """当前工作树里该文件的 blob（★ 按 git 的口径：★ 符号链接算链接目标文本 ★）。"""
+    p = os.path.join(REPO, rel)
+    try:
+        if os.path.islink(p):
+            data = os.readlink(p).encode('utf-8')
+        else:
+            with open(p, 'rb') as fh:
+                data = fh.read()
+    except OSError:
+        return ''
+    h = hashlib.sha1()
+    h.update(b'blob %d\x00' % len(data))
+    h.update(data)
+    return h.hexdigest()
+
+
+def content_verified_sha(rel, sha):
+    """核验 sha 的内容口径；★ 不匹配则回退到逐文件权威口径 ★。"""
+    if not sha:
+        return sha, ''
+    want = worktree_blob(rel)
+    if not want:
+        return sha, ''
+    if blob_at(sha, rel) == want:
+        return sha, ''
+    # ★ 回退：★ 逐文件权威口径（含 merge）★
+    alt = last_change_sha(rel)
+    if alt and blob_at(alt, rel) == want:
+        return alt, 'bulk-missed-merge'
+    return sha, 'unresolved'
+
+
 def build():
     files = docs_with_refs()
     bulk = bulk_last_change(files)
     print(f'★ 批量口径命中 {len(bulk)} 个文件', file=sys.stderr)
     rows = []
     slow = 0
+    repaired = 0
+    unresolved = 0
     for i, rel in enumerate(files):
         p = os.path.join(REPO, rel)
         with open(p, encoding='utf-8') as f:
@@ -230,7 +298,55 @@ def build():
         if (i + 1) % 400 == 0:
             print(f'  ★ 进度 {i+1}/{len(files)}', file=sys.stderr)
     print(f'★ 逐文件补齐 {slow} 个', file=sys.stderr)
+    # ★ ★★ **L418 轮新增：★ 内容核验 ＋ 逐文件权威回退 ★** ★★
+    rows = verify_content(rows)
+    print(f'★ 内容核验：★ 回退到逐文件权威口径 {REPAIRED[0]} 个、★ 仍不匹配 {UNRESOLVED[0]} 个',
+          file=sys.stderr)
     return rows
+
+
+# REPAIRED／UNRESOLVED ＝ 核验过程的计数（★ 供 build 打印 ★）。
+REPAIRED = [0]
+UNRESOLVED = [0]
+
+
+def verify_content(rows):
+    """内容核验：★ 登记的树里该文件的 blob 必须等于当前内容 ★。
+
+    ★ **批量核验（★ 一次进程问完全部 ★）**：★ `git cat-file --batch-check` ★
+    ★ **只对不匹配的行做逐文件权威回退**（★ 实测 1,856 行里只有 20 行需要 ★）★
+    """
+    if not rows:
+        return rows
+    pairs = [(r[1], r[0]) for r in rows if r[1]]
+    tree = {}
+    if pairs:
+        inp = ''.join('%s:%s\n' % (sha, rel) for sha, rel in pairs)
+        pr = subprocess.run(
+            ['git', 'cat-file', '--batch-check'], cwd=REPO, capture_output=True,
+            text=True, input=inp)
+        lines = pr.stdout.rstrip('\n').split('\n')
+        for i, line in enumerate(lines):
+            if i >= len(pairs):
+                break
+            f = line.split()
+            if len(f) >= 3 and f[1] == 'blob':
+                tree[pairs[i][1]] = f[0]
+    out = []
+    for rel, sha, date, refs, anchored in rows:
+        want = worktree_blob(rel)
+        got = tree.get(rel, '')
+        if not sha or not want or got == want:
+            out.append((rel, sha, date, refs, anchored))
+            continue
+        alt = last_change_sha(rel)
+        if alt and blob_at(alt, rel) == want:
+            REPAIRED[0] += 1
+            out.append((rel, alt, sha_date(alt), refs, anchored))
+            continue
+        UNRESOLVED[0] += 1
+        out.append((rel, sha, date, refs, anchored))
+    return out
 
 
 def render(rows):
