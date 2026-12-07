@@ -3939,7 +3939,17 @@ func mayRetryInterruptedStream(params *ExecParams, interrupted *streamInterrupte
 		return false
 	}
 	if params.Capture != nil {
-		if sent, _ := params.Capture.ChunkCountersSnapshot(); sent > 0 {
+		// 2026-12-07（211 生产取证轮）：判据是「**助手答案**是否已到客户端」，
+		// 不是「有没有帧到客户端」。reasoning 帧不是助手答案 ⇒ 它不阻断
+		// failover（此前 chunksSent 把 reasoning 也算进去 ⇒ 第一个
+		// reasoning 帧就焊死换候选 ⇒ reasoning-only 的回合必然
+		// 「all 1 candidates failed」）。
+		//
+		// 三态口径（capture.AnswerVisibility）：
+		//   - ClientAnswerVisible      ⇒ 答案已出 ⇒ 拒绝透明重试；
+		//   - ClientAnswerReasoningOnly ⇒ 只有思考 ⇒ 允许透明重试；
+		//   - ClientAnswerNothingVisible ⇒ 什么都没有 ⇒ 允许透明重试。
+		if params.Capture.AnswerVisibility() == audit.ClientAnswerVisible {
 			return false
 		}
 	}

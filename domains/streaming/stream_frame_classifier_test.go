@@ -34,9 +34,23 @@ func TestClassifyClientFrameTable(t *testing.T) {
 		{"chat text delta", ProtocolOpenAIChat,
 			`data: {"choices":[{"delta":{"content":"hi"}}]}` + "\n\n",
 			FrameClassContent},
+		// 2026-12-07（211 生产取证轮）：reasoning-only 帧归 FrameClassReasoning
+		// ——它**照发到客户端**（thinking 通道是产品可见行为）但**不占 commit
+		// 槽**（它不是助手答案）。旧契约是 FrameClassContent ⇒ 第一个
+		// reasoning 帧就 commit ⇒ reasoning-only 的回合换不了候选 ⇒
+		// 客户端看到「upstream completed without an assistant answer」。
 		{"chat reasoning delta", ProtocolOpenAIChat,
 			`data: {"choices":[{"delta":{"reasoning_content":"hm"}}]}` + "\n\n",
+			FrameClassReasoning},
+		// 同时带答案与思考的帧是**答案帧**（思考搭车）⇒ FrameClassContent。
+		{"chat content+reasoning delta", ProtocolOpenAIChat,
+			`data: {"choices":[{"delta":{"content":"answer","reasoning_content":"hm"}}]}` + "\n\n",
 			FrameClassContent},
+		// Ollama 方言的 `reasoning` 同样归 reasoning（internal/ir 的 alias
+		// 把两个方言统一了，判据必须同形）。
+		{"chat ollama reasoning delta", ProtocolOpenAIChat,
+			`data: {"choices":[{"delta":{"reasoning":"hm"}}]}` + "\n\n",
+			FrameClassReasoning},
 		{"chat tool_calls delta", ProtocolOpenAIChat,
 			`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"f1"}]}}]}` + "\n\n",
 			FrameClassToolCall},

@@ -87,12 +87,53 @@ func TestReasoningChatTerminalMatrix(t *testing.T) {
 							if err := gw.Finish(); !errors.Is(err, ErrAttemptDiscarded) || rec.Body.Len() != 0 {
 								t.Fatalf("discarded terminal escaped on Finish: err=%v wire=%q", err, rec.Body.String())
 							}
-						} else if out.Resumable || !out.TerminalRendered || !gate.TerminalRendered() ||
-							strings.Count(rec.Body.String(), `"error":`) != 1 || strings.Count(rec.Body.String(), "data: [DONE]") != 1 {
-							t.Fatalf("committed empty attempt needs one error terminal: out=%+v wire=%q", out, rec.Body.String())
+							return
 						}
-						if count > 50 {
-							(&SurvivalCoordinator{Terminal: func(TaskDecision, bool) { t.Fatal("coordinator added a second terminal") }}).renderTerminal(TaskDecision{Action: TaskActionResumeBlocked, Reason: "committed_output"}, gate, true)
+						// 2026-12-07（211 生产取证轮）：**契约变更**。
+						//
+						// 此前（缺陷态）：reasoning-only 的回合在**第一个** reasoning
+						// 帧就 commit（生产日志逐字「attempt_commit_gate: committing
+						// on first semantic frame」、frame_class=4＝FrameClassContent）
+						// ⇒ 该尝试被判「已提交」⇒ 判空时不可恢复 ⇒ 渲染一个 error
+						// 终态 ⇒ 换不了候选（生产实测「all 1 candidates failed」）
+						// ⇒ 客户端看到「upstream completed without an assistant
+						// answer」。
+						//
+						// 现在（修正态）：reasoning 帧**不占 commit 槽** ⇒
+						// reasoning-only 的尝试**永不 commit** ⇒ 判空时仍
+						// Resumable ⇒ **不渲染** error 终态 ⇒ 交由执行器透明换候选。
+						// ⇒ 无论 reasoning 帧有多少（count>50 时 holdback 的 50 帧
+						// 上限已过、reasoning 已实时可见），**契约一致**。
+						//
+						// ★ 可见性取舍（刻意）：count>50 时客户端会先看到一段思考、
+						// 随后看到**另一个候选**的答案。reasoning 不是助手答案
+						// （r1029 属主裁决 2026-10-17）⇒ 把它焊死成「已提交」才是
+						// 缺陷本身。
+						if !out.Resumable || out.ChunkCount != 0 || out.TerminalRendered || gate.TerminalRendered() {
+							t.Fatalf("reasoning-only attempt must stay revocable (no terminal, failover allowed): out=%+v gate_terminal=%v", out, gate.TerminalRendered())
+						}
+						if strings.Contains(rec.Body.String(), `"error":`) {
+							t.Fatalf("reasoning-only attempt must not render an error terminal: wire=%q", rec.Body.String())
+						}
+						if err := gate.Discard(); err != nil {
+							t.Fatalf("reasoning-only attempt cannot be discarded: %v", err)
+						}
+						if err := gw.Finish(); !errors.Is(err, ErrAttemptDiscarded) {
+							t.Fatalf("discarded reasoning-only terminal escaped on Finish: err=%v", err)
+						}
+						// ★ 生产形态核对（2026-12-07）：reasoning-only 的尝试在
+						// 生产里**不会**走到「已提交 ⇒ resume_blocked ⇒ 补终态」
+						// 那条路 —— survival_coordinator.go 的 uncommitted 分支是
+						// **Discard掉整段、继续下一候选**（见该文件 ~917 行的
+						// 「Uncommitted by construction … Discard defensively」）。
+						// ⇒ 修正态下 reasoning-only 永远到不了 coordinator 的
+						// renderTerminal；此断言钉住「不会被补第二个终态」。
+						//
+						// 与生产的可观察差别（刻意）：生产里客户端会先收到一段
+						// 思考、随后收到**另一个候选**的答案；旧契约下客户端只
+						// 收到一个 error 终态且整轮失败。
+						if gate.TerminalRendered() {
+							t.Fatal("reasoning-only attempt rendered a terminal; the attempt must stay revocable")
 						}
 					})
 				}
@@ -110,8 +151,11 @@ func TestReasoningOnlyDisconnectedCaptureIsFailed(t *testing.T) {
 	resp := &http.Response{Body: io.NopCloser(strings.NewReader(reasoningTerminalBody(60, false, true))), Request: httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)}
 	out := StreamChatWithPendingCapture(context.Background(), gw, resp, "minimax-m3", "minimax-m3", NewNormalizer(), nil, false, nil, pc)
 	_, state, ok := pc.Snapshot()
-	if !out.Interrupted || out.Resumable || out.TerminalRendered || gate.TerminalRendered() || !ok || state.Status != "failed" || writer.writes != 2 {
-		t.Fatalf("disconnected reasoning-only turn became a replayable success: out=%+v state=%+v writes=%d", out, state, writer.writes)
+	// 2026-12-07（211 生产取证轮）：reasoning-only 的尝试**永不 commit**
+	// ⇒ 判空结局保持 Resumable（可透明换候选）⇒ 不渲染终态。
+	// pending capture 仍必须是 failed（没有可重放的完整答案）。
+	if !out.Interrupted || !out.Resumable || out.TerminalRendered || gate.TerminalRendered() || !ok || state.Status != "failed" {
+		t.Fatalf("disconnected reasoning-only turn lost its revocable-empty verdict: out=%+v state=%+v", out, state)
 	}
 }
 
@@ -168,9 +212,13 @@ func TestReasoningDoneAfterHoldbackTimeWithoutFinish(t *testing.T) {
 				reasoningTimedReader{strings.NewReader(reasoningProgressFrame + "data: [DONE]\n\n"), func() { now.Store(initial + int64(11*time.Second)) }})
 			resp := &http.Response{Body: io.NopCloser(body), Request: httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)}
 			out := StreamChatWithPendingCapture(t.Context(), gw, resp, "minimax-m3", "minimax-m3", NewNormalizer(), nil, false, nil, nil)
-			if !gate.Committed() || !out.Interrupted || out.Kind != errorsx.KindEmptyResponse || out.Resumable || !gate.TerminalRendered() ||
-				strings.Count(rec.Body.String(), `"error":`) != 1 || strings.Count(rec.Body.String(), "data: [DONE]") != 1 {
-				t.Fatalf("time boundary without finish returned an empty success: out=%+v wire=%q", out, rec.Body.String())
+			// 2026-12-07（211 生产取证轮）：时间边界（holdback 窗口到期）
+			// 不再把 reasoning-only 的尝试判成「已提交」⇒ 仍是可恢复的判空
+			// 结局（Resumable=true、无终态）⇒ 执行器可透明换候选。
+			if gate.Committed() || !out.Interrupted || out.Kind != errorsx.KindEmptyResponse || !out.Resumable ||
+				out.TerminalRendered || gate.TerminalRendered() ||
+				strings.Contains(rec.Body.String(), `"error":`) {
+				t.Fatalf("time boundary without finish committed a reasoning-only attempt: out=%+v committed=%v wire=%q", out, gate.Committed(), rec.Body.String())
 			}
 		})
 	}

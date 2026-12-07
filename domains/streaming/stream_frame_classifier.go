@@ -68,6 +68,45 @@ const (
 	// FrameClassAttemptMetadata is per-attempt protocol opening metadata
 	// (envelope IDs, block starts, role frames). Droppable until commit.
 	FrameClassAttemptMetadata
+	// FrameClassReasoning is model deliberation (reasoning_content /
+	// reasoning / thinking deltas). It is **relayed to the client** — the
+	// thinking channel is part of the product's observable behavior — but it
+	// is **NOT an assistant answer**, so it must not occupy the semantic
+	// commit slot.
+	//
+	// ★ 2026-12-07（211 生产取证轮）：本类的存在是为了修一个在役缺陷。
+	// 211 在役实测（请求 e438f799…，11906 字节，minimax-m3.1-flash）：
+	// 上游吐了 **2821 个 reasoning delta、0 个 content delta**，
+	// finish_reason=length、completion_tokens=8192（整个输出预算被思考吃光），
+	// 网关在**第一个 reasoning 帧**就 commit（生产日志逐字
+	// 「attempt_commit_gate: committing on first semantic frame」、
+	// frame_class=4＝FrameClassContent）⇒ 后续 643KB 全部落到客户端 ⇒
+	// 到 [DONE] 时 sawSemanticOutput=false ⇒ 判 openai_empty_response，
+	// 但字节已出 ⇒ 非可恢复 ⇒ ADR-Disp-003 禁止换节点 ⇒
+	// 「all 1 candidates failed」⇒客户端看到 ZCode 报的
+	// 「upstream completed without an assistant answer」。
+	//
+	// ★ 归因与属主裁决（r1029，2026-10-17；仓内审计 68bd6c29d 复核）：
+	// **reasoning 不是 assistant 答案** ⇒ reasoning-only 的回合仍然判空、
+	// 仍然必须 failover。仓内审计早已点名同一根因与同一修法位置
+	// （「stream_frame_classifier.go:184-186，reasoning_content delta 现被归
+	// FrameClassContent=首语义帧即 commit」），但三轮文档都宣称「已修」
+	// ⇒ 本类把那次 no-op 落地。
+	//
+	// ★ 为什么「照发但不 commit」而不是「缓冲住」：reasoning 是**增量**流
+	// （211 实测：帧长非累积，首 3 字节、末 25 字节量级），实测一条失败流
+	// 就有 2821 帧 / 643KB / 259s ⇒ 任何「缓冲 reasoning 等答案」的方案都
+	// 必然撑爆 attempt缓冲（上限 64KB / 30s）并把整条流拖死。
+	// 而「照发不 commit」不新增任何缓冲：字节照旧实时到客户端（与今天
+	// 完全一致），只是**不占 commit 槽**。
+	//
+	// ★ 与既有不变量的关系（逐条说明，避免被误读为新语义）：
+	//   - internal/emptyoutcome 的空/非空判定**未改**：reasoning 仍不算
+	//     assistant答案（r1029 裁决不动），本类**只管 commit 时机**；
+	//   - 客户端可见字节**未改**：reasoning 仍在流中实时可见；
+	//   - 改的只有一件事：**当上游最终没给出答案时，这次尝试仍可被丢弃、
+	//     可透明换候选**（此前被第一个 reasoning 帧提前焊死）。
+	FrameClassReasoning
 	// FrameClassContent is semantic model text output.
 	FrameClassContent
 	// FrameClassToolCall is non-continuable semantic output: tool calls,
@@ -168,12 +207,19 @@ func classifyChatDataPayload(payload string) FrameClass {
 		Error   *json.RawMessage `json:"error"`
 		Choices []struct {
 			Delta struct {
-				Role         string          `json:"role"`
-				Content      json.RawMessage `json:"content"`
-				Reasoning    json.RawMessage `json:"reasoning_content"`
-				ToolCalls    json.RawMessage `json:"tool_calls"`
-				Audio        json.RawMessage `json:"audio"`
-				FunctionCall json.RawMessage `json:"function_call"`
+				Role      string          `json:"role"`
+				Content   json.RawMessage `json:"content"`
+				Reasoning json.RawMessage `json:"reasoning_content"`
+				// ReasoningAlias is the Ollama /v1 dialect's name for the very
+				// same thinking trace (internal/ir's alias unifies the two
+				// dialects, so the commit-timing judgment must be identical
+				// for both). A plain string is a trace; an object (the
+				// Responses-style `reasoning` config) is not — nonEmptyJSONString
+				// rejects non-strings, so the config object is ignored.
+				ReasoningAlias json.RawMessage `json:"reasoning"`
+				ToolCalls      json.RawMessage `json:"tool_calls"`
+				Audio          json.RawMessage `json:"audio"`
+				FunctionCall   json.RawMessage `json:"function_call"`
 			} `json:"delta"`
 		} `json:"choices"`
 		Usage json.RawMessage `json:"usage"`
@@ -195,11 +241,20 @@ func classifyChatDataPayload(payload string) FrameClass {
 	// "null"/"[]" mean no tool calls: several vendors emit an explicit null
 	// on role-only chunks and that must stay droppable metadata.
 	hasToolCalls := len(d.ToolCalls) > 0 && string(d.ToolCalls) != "null" && string(d.ToolCalls) != "[]"
+	hasContent := nonEmptyJSONString(d.Content)
+	hasReasoning := nonEmptyJSONString(d.Reasoning) || nonEmptyJSONString(d.ReasoningAlias)
 	switch {
 	case hasToolCalls, len(d.Audio) > 0, len(d.FunctionCall) > 0:
 		return FrameClassToolCall
-	case nonEmptyJSONString(d.Content), nonEmptyJSONString(d.Reasoning):
+	case hasContent:
+		// A frame that carries BOTH content and reasoning is an answer ⇒
+		// semantic content (the reasoning rides along with the answer).
 		return FrameClassContent
+	case hasReasoning:
+		// 2026-12-07（211 生产取证轮）：**只有** reasoning 的帧是「模型在
+		// 思考」，不是「模型答了」⇒ 归 FrameClassReasoning（照发不 commit）。
+		// 见 FrameClassReasoning 的完整归因与实测读数。
+		return FrameClassReasoning
 	default:
 		// role-only structural opening frame ("content":"" or null carries
 		// no semantic text and must stay droppable metadata)

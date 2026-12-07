@@ -517,6 +517,55 @@ func (g *AttemptCommitGate) WriteFrame(frame string) error {
 		return g.writer.FlushError()
 	}
 
+	// 2026-12-07（211 生产取证轮）：reasoning 帧**不占 commit 槽**。
+	//
+	// ★ 它仍走**与语义帧完全相同的缓冲路径**（L1 holdback / L2 对齐重放 /
+	// attempt 缓冲），唯一区别是：**它自己不推进 commit state**。
+	// ⇒ 缓冲期内它仍然**不可见**（L1 holdback 的「客户端零感知」不变式
+	//   保持成立）⇒ 窗口内出问题时整段仍可丢弃、隐形重放。
+	//
+	// ★ 为什么不能像 keepalive 那样「直接写穿」：L1 holdback 的语义就是
+	// 「窗口内的帧先别让客户端看到」，keepalive 是**传输层**帧（不承载
+	// 模型输出），穿过去不违反该语义；reasoning 是**模型输出**，穿过去
+	// 会让客户端先看到一段思考、再看到别的候选的答案 ⇒ 破坏「窗口内
+	// 不可见 ⇒ 可隐形重放」这条不变式。
+	//
+	// ★ 为什么不能「缓冲住等答案」：reasoning 是**增量**流（211 实测帧长
+	// 非累积），一条失败流就有 2821 帧 / 643KB / 259s ⇒ 任何等答案的
+	// 方案都必然撑爆 attempt 缓冲（上限 64KB / 30s）。而本方案**不新增
+	// 任何缓冲**：帧照旧进既有的 attempt 缓冲，**缓冲上限与寿命不变**。
+	//
+	// ★ 与既有不变量的关系：
+	//   - internal/emptyoutcome 的空/非空判定**未改**：reasoning 仍不算
+	//     assistant 答案（r1029 裁决不动），本类**只管 commit 时机**；
+	//   - 客户端可见字节**未改**：reasoning 仍在流中实时可见（提交后）；
+	//   - 改的只有一件事：**当上游最终没给出答案时，这次尝试仍可被丢弃、
+	//     可透明换候选**（此前被第一个 reasoning 帧提前焊死）。
+	//
+	// ★ L2 对齐重放（g.align != nil）：本分支**不**绕过 align 分支 ——
+	//   对齐器只认 isSemanticClass 的帧，而 FrameClassReasoning 不在其中
+	//   ⇒ 思考段不进前缀缓存 ⇒ 重放比对的是**答案**前缀，不是思考前缀
+	//   （与「思考不是助手答案」的口径一致）。
+	// ⇒ 故 align启用时（g.align != nil）reasoning 帧继续往下走 align 分支；
+	//   align 未启用时本分支直接处理（写穿但不推进 commit state）。
+	if class == FrameClassReasoning && g.align == nil {
+		// L1 holdback：窗口开着就把帧留在 attempt 缓冲里（不可见、可丢弃）；
+		// 窗口关闭后落到下面的常规路径——此时仍**不**推进 commit state。
+		if g.mode == GateModeBuffered && !g.committed {
+			held, err := g.holdbackTryHoldLocked(frame)
+			if held || err != nil {
+				g.mu.Unlock()
+				return err
+			}
+		}
+		// 窗口已关（或非缓冲模式）：帧照旧写出，但不推进 commit state。
+		g.mu.Unlock()
+		if _, err := g.writer.Write([]byte(frame)); err != nil {
+			return err
+		}
+		return g.writer.FlushError()
+	}
+
 	// FR-12 L2 aligned-continuation replay (ReplayAlignment armed): frames
 	// buffer suppressed while PrefixAligner decides whether the replay
 	// reproduces the committed prefix; only the keepalives handled above may

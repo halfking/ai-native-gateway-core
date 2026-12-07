@@ -85,6 +85,33 @@ func isEmptySemanticDelta(payload string) bool {
 	return emptyoutcome.ChatSemanticDelta(payload)
 }
 
+// chatLineIsReasoningOnly reports whether a chat SSE payload carries model
+// deliberation but **no** assistant answer (no content, no named tool call,
+// no audio).
+//
+// 2026-12-07（211 生产取证轮）：这是「客户端只看到思考、没看到答案」这个
+// 状态的**可证**判据 —— 它让 attempt 的可丢弃性（⇒ 可透明换候选）成为
+// 读数而不是推断。与 internal/emptyoutcome 的口径一致：reasoning 不是
+// assistant答案（属主裁决 2026-10-17）。
+//
+// 两种方言都认：OpenAI 标准的 `reasoning_content` 与 Ollama 风格的
+// `reasoning`（internal/ir 的 alias 已统一读入 IR）。
+func chatLineIsReasoningOnly(payload string) bool {
+	if payload == "" || payload == "[DONE]" {
+		return false
+	}
+	chunk, err := ir.ParseOpenAIStreamChunk("data: " + payload + "\n\n")
+	if err != nil || chunk == nil || chunk.Delta == nil {
+		return false
+	}
+	if chunk.Delta.ReasoningContent == "" {
+		return false
+	}
+	// Reasoning AND an answer in the same frame ⇒ it is an answer frame
+	// (the reasoning rides along) ⇒ not reasoning-only.
+	return !emptyoutcome.ChatChunkHasOutput(payload)
+}
+
 // gateBufferedFinishWithoutOutput reports whether the empty-stream gate's
 // buffer carries a finish_reason with zero agent-visible output — the
 // MiniMax "close after finish_reason, no [DONE]" shape while still buffering.
@@ -1246,6 +1273,14 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 					chunkCount++
 					if capture != nil {
 						capture.RecordChunkSent()
+						// 2026-12-07（211 生产取证轮）：把「客户端已收到什么」
+						// 拆成答案 / 思考两个口径 ⇒ reasoning-only 的回合在
+						// 上游没给答案时仍可透明换候选。
+						if chunkHasContent(p) {
+							capture.RecordSemanticChunkSent()
+						} else if chatLineIsReasoningOnly(p) {
+							capture.RecordReasoningChunkSent()
+						}
 					}
 				}
 				if clientWriteFailure() {
@@ -1265,6 +1300,14 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 				chunkCount++ // Count first chunk
 				if capture != nil {
 					capture.RecordChunkSent()
+					// 2026-12-07（211 生产取证轮）：答案 / 思考两个口径
+					// （详见 RecordSemanticChunkSent）。
+					firstPayload := extractPayload(firstLine)
+					if chunkHasContent(firstPayload) {
+						capture.RecordSemanticChunkSent()
+					} else if chatLineIsReasoningOnly(firstPayload) {
+						capture.RecordReasoningChunkSent()
+					}
 				}
 			}
 			if clientWriteFailure() {
@@ -1827,6 +1870,14 @@ func StreamChatWithPendingCaptureAndDiagnosticsWithVendor(
 			chunkCount++ // Track chunks accepted by the client-facing gate
 			if capture != nil {
 				capture.RecordChunkSent()
+				// 2026-12-07（211 生产取证轮）：答案 / 思考两个口径 ⇒
+				// reasoning-only 的回合在上游没给出答案时仍可透明换候选。
+				linePayload := extractPayload(line)
+				if chunkHasContent(linePayload) {
+					capture.RecordSemanticChunkSent()
+				} else if chatLineIsReasoningOnly(linePayload) {
+					capture.RecordReasoningChunkSent()
+				}
 			}
 		}
 		if clientWriteFailure() {

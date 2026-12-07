@@ -154,17 +154,28 @@ func isSupplierTimeoutCode(s string) bool {
 }
 
 type StreamCapture struct {
-	mu           sync.Mutex
-	startTime    time.Time
-	chunkCount   int
-	chunksSent   int // Chunks successfully sent to client (vs chunkCount = chunks received from upstream)
-	chunkErrors  int // 2026-07-28 §5.5: chunks the bridge or executor failed to emit
-	firstChunkMs int
-	doneReceived bool
-	interrupted  bool
-	finalized    bool // 2026-07-28 §5.5: pinned at MarkDone / MarkInterrupted
-	checksum     [32]byte
-	finalFinish  string // Finish reason for the current attempt.
+	mu          sync.Mutex
+	startTime   time.Time
+	chunkCount  int
+	chunksSent  int // Chunks successfully sent to client (vs chunkCount = chunks received from upstream)
+	chunkErrors int // 2026-07-28 §5.5: chunks the bridge or executor failed to emit
+	// semanticChunksSent counts only **assistant-answer** chunks sent to the
+	// client (content / tool_call / audio). reasoning 帧**不计入** ——
+	// 2026-12-07（211 生产取证轮）：chunksSent 把 reasoning 也算进去，而
+	// 它是「字节已到客户端」的权威判据 ⇒ 第一个 reasoning 帧就焊死
+	// failover ⇒ 上游没给答案时换不了候选。详见 RecordSemanticChunkSent。
+	semanticChunksSent int
+	// reasoningChunksSent counts **reasoning-only** frames sent to the
+	// client. 与 semanticChunksSent 合起来把「客户端已收到什么」拆成
+	// 三个互斥口径（答案 / 思考 / 都没到），使「只有思考没有答案」成为
+	// 一个**可证**的状态而不是推断。详见 RecordReasoningChunkSent。
+	reasoningChunksSent int
+	firstChunkMs        int
+	doneReceived        bool
+	interrupted         bool
+	finalized           bool // 2026-07-28 §5.5: pinned at MarkDone / MarkInterrupted
+	checksum            [32]byte
+	finalFinish         string // Finish reason for the current attempt.
 	// supplierTimeoutReason is request-scoped evidence that survives credential
 	// retries. It remains separate because a later successful attempt may set
 	// finalFinish to a normal reason such as "stop".
@@ -326,6 +337,126 @@ func (sc *StreamCapture) RecordChunkSent() {
 	sc.chunksSent++
 }
 
+// RecordReasoningChunkSent increments the count of **reasoning-only** frames
+// (model deliberation) sent to the client.
+//
+// 2026-12-07（211 生产取证轮）：配合 RecordSemanticChunkSent，把
+// 「客户端已收到什么」拆成**三个互斥口径**：
+//
+//   - semanticChunksSent > 0 ⇒ **助手答案**已出 ⇒ 不可透明重试；
+//   - reasoningChunksSent > 0 且 semanticChunksSent == 0 ⇒ 客户端只看到
+//     **思考**、没看到答案 ⇒ 该尝试仍可丢弃、可透明换候选
+//     （这正是 211 在役缺陷的形态：2821 个 reasoning 帧、0 个答案）；
+//   - 两者的语义判定都未接入该腿 ⇒ 退回旧判据（保守，拒重试）。
+func (sc *StreamCapture) RecordReasoningChunkSent() {
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	if sc.finalized {
+		return
+	}
+	sc.reasoningChunksSent++
+}
+
+// SemanticChunkCountersSnapshot returns the count of assistant-answer chunks
+// sent to the client (see RecordSemanticChunkSent). A zero value means no
+// assistant answer has reached the client — the attempt is still discardable
+// and a transparent failover to another candidate is safe.
+func (sc *StreamCapture) SemanticChunkCountersSnapshot() int {
+	if sc == nil {
+		return 0
+	}
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	return sc.semanticChunksSent
+}
+
+// ReasoningChunkCountersSnapshot returns the count of reasoning-only frames
+// sent to the client (see RecordReasoningChunkSent).
+func (sc *StreamCapture) ReasoningChunkCountersSnapshot() int {
+	if sc == nil {
+		return 0
+	}
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	return sc.reasoningChunksSent
+}
+
+// ClientAnswerVisibility reports what the client has actually received for
+// this attempt, as a **three-way** classification rather than a byte count:
+//
+//   - AnswerVisible  — an assistant answer (content / tool_call / audio) has
+//     reached the client ⇒ the attempt can NOT be transparently replayed to
+//     another candidate (that would duplicate client-visible content);
+//   - ReasoningOnly  — the client received model deliberation but NO answer
+//     ⇒ the attempt is still discardable and a transparent failover is safe
+//     (2026-12-07, 211 production evidence: 2821 reasoning frames, 0 answers);
+//   - NothingVisible — nothing of substance reached the client ⇒ failover is
+//     safe.
+//
+// The distinction matters because reasoning is not an assistant answer
+// (owner decision 2026-10-17, internal/emptyoutcome): a reasoning-only turn
+// carries no answer, so a later failover cannot duplicate anything the client
+// would mistake for the reply.
+type ClientAnswerVisibility int
+
+const (
+	// ClientAnswerNothingVisible — no assistant answer reached the client.
+	ClientAnswerNothingVisible ClientAnswerVisibility = iota
+	// ClientAnswerReasoningOnly — only model deliberation reached the client.
+	ClientAnswerReasoningOnly
+	// ClientAnswerVisible — an assistant answer reached the client.
+	ClientAnswerVisible
+)
+
+// AnswerVisibility classifies what the client received for this attempt.
+//
+// The legs that do not feed the semantic/reasoning counters (the Anthropic
+// passthrough leg and friends) report ClientAnswerVisible whenever any frame
+// was counted — staying conservative there, because those legs never
+// distinguish "only reasoning" from "an answer".
+func (sc *StreamCapture) AnswerVisibility() ClientAnswerVisibility {
+	if sc == nil {
+		return ClientAnswerNothingVisible
+	}
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	switch {
+	case sc.semanticChunksSent > 0:
+		return ClientAnswerVisible
+	case sc.reasoningChunksSent > 0:
+		return ClientAnswerReasoningOnly
+	case sc.chunksSent > 0:
+		// Frames were counted but neither counter was fed — a leg without
+		// semantic accounting. Treat as visible (conservative).
+		return ClientAnswerVisible
+	default:
+		return ClientAnswerNothingVisible
+	}
+}
+
+// RecordSemanticChunkSent increments the count of **assistant-answer** chunks
+// (content / tool_call / audio) successfully sent to the client.
+//
+// 2026-12-07（211 生产取证轮）：chunksSent 把 **reasoning 帧也算进去**，而
+// 该计数器是「字节是否已到客户端」的**权威判据**（executors.mayRetryInterruptedStream
+// 与 executor_dispatch 的 bytesSent 都读它）⇒ 第一个 reasoning 帧就把
+// 「已出语义字节」焊死 ⇒ 后续上游没给答案时**换不了候选**（生产实测
+// 「all 1 candidates failed」）。
+//
+// ⇒ 本计数器**只数助手答案**（content / tool_call / audio），reasoning
+// 帧不计入 ⇒ 上游没给出答案时该尝试仍可丢弃、可透明换候选。
+//
+// ★ 与 chunksSent 的关系：chunksSent 保持原义（客户端可见帧总数，喂遥测
+// 「stream_chunks_sent」）**逐字不变**；本计数器是新增的第二个口径。
+func (sc *StreamCapture) RecordSemanticChunkSent() {
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	if sc.finalized {
+		return
+	}
+	sc.semanticChunksSent++
+}
+
 // MarkThinkingBlock records one thinking content block: sets HasThinking and
 // bumps ThinkingBlocksN under sc.mu.
 //
@@ -413,6 +544,8 @@ func (sc *StreamCapture) Reset() {
 	sc.chunkCount = 0
 	sc.chunksSent = 0
 	sc.chunkErrors = 0
+	sc.semanticChunksSent = 0
+	sc.reasoningChunksSent = 0
 	sc.firstChunkMs = 0
 	sc.doneReceived = false
 	sc.interrupted = false

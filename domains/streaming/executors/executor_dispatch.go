@@ -15,6 +15,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/autoroute"
 	"github.com/kaixuan/llm-gateway-go/credentialfpslot"
 	"github.com/kaixuan/llm-gateway-go/domains/dispatch"
+	"github.com/kaixuan/llm-gateway-go/domains/hooks/audit"
 	"github.com/kaixuan/llm-gateway-go/domains/transformation"
 	"github.com/kaixuan/llm-gateway-go/errorsx"
 	"github.com/kaixuan/llm-gateway-go/hotconfig"
@@ -1035,7 +1036,11 @@ func forwardCommittedBytes(params *ExecParams) bool {
 		return true
 	}
 	if params.IsStream && params.Capture != nil {
-		if sent, _ := params.Capture.ChunkCountersSnapshot(); sent > 0 {
+		// 2026-12-07（211 生产取证轮）：同 mayRetryInterruptedStream 的三态
+		// 口径 —— 只有「助手答案已出客户端」才禁止换兄弟节点重试；
+		// 只有 reasoning（思考）出客户端时，重试不会重复任何客户端会误认
+		// 为「回答」的内容 ⇒ 允许重试。
+		if params.Capture.AnswerVisibility() == audit.ClientAnswerVisible {
 			return true
 		}
 	}
@@ -1466,7 +1471,10 @@ func (e *Executor) forwardForDispatch(dctx *dispatchCtx, cand provider.Candidate
 
 	bytesSent := params.ClientSemanticBytesVisible != nil && params.ClientSemanticBytesVisible.Load()
 	if !bytesSent && params.IsStream && params.Capture != nil {
-		if sent, _ := params.Capture.ChunkCountersSnapshot(); sent > 0 {
+		// 2026-12-07（211 生产取证轮）：「字节已出」判据改为**助手答案是否已出**
+		// ——reasoning 帧不是助手答案，不构成「不可重复发送」的客户端可见内容
+		// （见 capture.AnswerVisibility 的三态口径）。
+		if params.Capture.AnswerVisibility() == audit.ClientAnswerVisible {
 			bytesSent = true
 		}
 	}
