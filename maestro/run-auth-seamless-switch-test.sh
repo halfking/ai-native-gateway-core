@@ -187,7 +187,8 @@ body=$(echo "$config_response" | sed '$d')
 
 if [ "$http_code" = "200" ]; then
     INITIAL_MODE=$(echo "$body" | grep -o '"mode":"[^"]*"' | cut -d'"' -f4 || echo "native")
-    HAS_CASDOOR=$(echo "$body" | grep -q '"casdoor_endpoint"' && echo "true" || echo "false")
+    # Check for nested casdoor.configured field
+    HAS_CASDOOR=$(echo "$body" | grep -o '"configured":[^,}]*' | head -1 | grep -q "true" && echo "true" || echo "false")
 
     echo "   初始模式: $INITIAL_MODE"
     echo "   Casdoor 配置: $HAS_CASDOOR"
@@ -348,7 +349,7 @@ if [ "$NO_RESTORE" = false ] && [ "$SKIP_API" = false ]; then
             echo "   当前模式: $current_mode"
             echo "   恢复到: $INITIAL_MODE"
 
-            restore_response=$(curl -s -w "\n%{http_code}" -X POST "$BASE_URL/api/admin/auth-config/switch-mode" \
+            restore_response=$(curl -s -w "\n%{http_code}" -X POST "$BASE_URL/api/admin/auth-config/switch" \
                 -H "Authorization: Bearer $ADMIN_TOKEN" \
                 -H "Content-Type: application/json" \
                 -d "{\"mode\":\"$INITIAL_MODE\"}" 2>&1 || true)
