@@ -89,16 +89,16 @@ if [ "$MODE" = "native" ]; then
     echo ""
 
     # Native 登录端点
-    test_endpoint "Native 登录端点" "POST" "/api/admin/login" "400,401,200"
+    test_endpoint "Native 登录端点" "POST" "/api/auth/token" "400,401,200"
 
     # Native 登出端点
     test_endpoint "Native 登出端点" "POST" "/api/admin/logout" "401,200"
 
     # 验证码端点
-    test_endpoint "验证码端点" "GET" "/api/admin/captcha" "200,404"
+    test_endpoint "验证码端点" "GET" "/api/auth/captcha" "200,404"
 
     # 公共端点 - 获取配置
-    test_endpoint "获取认证配置" "GET" "/api/admin/auth/config" "401,200"
+    test_endpoint "获取认证配置" "GET" "/api/admin/auth-config" "401,200"
 
 elif [ "$MODE" = "casdoor" ]; then
     echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
@@ -116,7 +116,7 @@ elif [ "$MODE" = "casdoor" ]; then
     test_endpoint "登出端点" "POST" "/api/admin/logout" "401,200"
 
     # 公共端点 - 获取配置
-    test_endpoint "获取认证配置" "GET" "/api/admin/auth/config" "401,200"
+    test_endpoint "获取认证配置" "GET" "/api/admin/auth-config" "401,200"
 
 else
     echo -e "${RED}错误: 未知的认证模式 '$MODE'${NC}"
