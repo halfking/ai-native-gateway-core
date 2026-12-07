@@ -884,3 +884,14 @@
 /v2/chat/completions	ANY	cmd/gateway/main_v2_pipeline.go:369	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /v2/healthz	ANY	cmd/gateway/main_v2_pipeline.go:412	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /version	ANY	cmd/gateway/main.go:6609	unknown				not-probed-unresolved	★ 静态分级：解析不出
+#gen_append	2026-12-07 L417／第 288 轮 —— 补 10 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；★ 既有 828 行**逐字保留**、★ 含人工改判 ★）—— ★ 成因＝★ 本轮用 `scripts/audit/extract-admin-routes.sh --update-snapshot` 刷新了路由快照（★ 828 → **838** 行 ★）⇒ ★ 路由清单**净增 10 个注册点**（★ 逐条 diff 可查：★ `installer-gui/cmd/http-gui/main.go` **3** 条、★ `admin/billing_handlers.go` **5** 条、★ `cmd/gateway/main.go` **2** 条 ★）⇒ ★ 本 10 行由仓内生成器 `scripts/audit/post-surface-probe.sh ledger` 产出（★ 静态分级来自 `scripts/audit/post-surface-classify.py`、★ 裁决按 `verdict=derive(class,bucket,excluded)` 推导 ★）★★
+/	ANY	installer-gui/cmd/http-gui/main.go:70	unknown				not-probed-unresolved	★ 静态分级：解析不出
+/api/admin/billing/usage-stats	GET	admin/billing_handlers.go:67	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/api/admin/subscription-plans	ANY	admin/billing_handlers.go:61	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/api/admin/subscription-plans/	ANY	admin/billing_handlers.go:62	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/api/admin/tenants/{tenant_id}/subscribe	POST	admin/billing_handlers.go:63	write	r.Body			not-probed-writes	★ 静态分级：写库
+/api/admin/tenants/{tenant_id}/subscription	GET	admin/billing_handlers.go:64	read	json-decode			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/api/install	ANY	installer-gui/cmd/http-gui/main.go:73	external	r.Body			not-probed-external	★ 静态分级：出网调用
+/api/validate	ANY	installer-gui/cmd/http-gui/main.go:74	external	r.Body			not-probed-external	★ 静态分级：出网调用
+/v1/account	ANY	cmd/gateway/main.go:7618	unknown				not-probed-unresolved	★ 静态分级：解析不出
+/v1/users/me	ANY	cmd/gateway/main.go:7619	unknown				not-probed-unresolved	★ 静态分级：解析不出

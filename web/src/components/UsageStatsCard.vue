@@ -220,7 +220,17 @@ const cardItems = computed(() => {
     }
   }
 
-  @media (max-width: 1200px) {
+/*
+  ★ 2026-12-07 L417 轮订正：原写 1200px（白名单外）⇒ 收敛到白名单值 1440。
+  ★ 依据＝同族同款栅格先例 `components/board/BoardProviderSection.vue:581` 与
+  ★ `components/board/BoardDistGrid.vue:449`（base 多列 → ≤1440 收 3 列 →
+  ★ ≤768 收 2 列），本卡 9 个卡片项与它们同族。
+  ★ 值 1200→1440 的方向＝【更早收拢】、不是放宽：base 是 auto-fit minmax(120px,1fr)
+  ★ ⇒ 视口越宽 auto-fit 铺得越多列（1201px 视口铺 8 列、9 项 ⇒ 8+1 换行）★，
+  ★ 原 1200 断点只挡住了 ≤1200、1201–1440 区间仍在拥挤形态 ⇒ 收敛到 1440
+  ★ 把「拥挤区间」压到 >1440 的超宽屏，与同族先例逐档一致。
+*/
+  @media (max-width: 1440px) {
     .stats-grid {
       grid-template-columns: repeat(3, 1fr);
     }

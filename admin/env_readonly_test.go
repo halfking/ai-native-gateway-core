@@ -88,6 +88,7 @@ func TestFileWritableByProcess_StatfsFailureIsNotBlocked(t *testing.T) {
 // stubStatfsReadOnly 把 mountIsReadOnly 的 statfs 结果替换成指定值。
 //
 // ★ 为什么用「可测缝」而不是真去 mount 只读 ★
+//
 //	真造只读挂载需要 root（mount -o remount,ro）⇒ 门在普通开发者机器上跑不起来
 //	⇒ 门会因「环境不具备」而恒红或恒跳过 ⇒ 门就废了。
 //	⇒ 而本门要守的是**判据接线**（只读 ⇒ 不可写），不是内核的 statfs 行为。

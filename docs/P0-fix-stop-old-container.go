@@ -23,17 +23,17 @@ import (
 // 行为：非强制性停止（失败不阻塞主流程），保留容器定义供后续检查
 func stopOldContainerIfExists(installDir string) error {
 	composePath := filepath.Join(installDir, "compose.yml")
-	
+
 	// 检查 compose.yml 是否存在（表示之前有安装过）
 	if _, err := os.Stat(composePath); os.IsNotExist(err) {
 		// 新安装，没有旧容器
 		return nil
 	}
-	
+
 	// 检查容器是否在运行
 	logInfo("检查已安装的容器状态...")
 	compose := dockerutil.NewCompose(composePath, "llm-gateway-go", installDir)
-	
+
 	// 查询容器状态
 	status, err := compose.Status()
 	if err != nil {
@@ -41,12 +41,12 @@ func stopOldContainerIfExists(installDir string) error {
 		logWarn(fmt.Sprintf("无法查询容器状态（非致命）: %v", err))
 		return nil
 	}
-	
+
 	// 检查是否有运行的容器
 	if status.IsRunning {
 		logStep("预处理", "停止旧容器")
 		logInfo(fmt.Sprintf("检测到旧容器已运行 (%d 个), 正在停止...", len(status.RunningContainers)))
-		
+
 		// 停止旧容器，但保留数据
 		// 参数：logFunc, purge=false（保留数据）
 		if err := compose.Down(logInfo, false); err != nil {
@@ -54,12 +54,12 @@ func stopOldContainerIfExists(installDir string) error {
 			logWarn(fmt.Sprintf("停止旧容器失败（非致命，继续安装）: %v", err))
 			return nil
 		}
-		
+
 		logInfo("✅ 旧容器已停止（配置和数据已保留）")
 	} else {
 		logInfo("✅ 未检测到运行的容器")
 	}
-	
+
 	return nil
 }
 
@@ -68,13 +68,13 @@ func stopOldContainerIfExists(installDir string) error {
 //
 // func runInstall(opts installOpts) error {
 //     printBanner()
-//     
+//
 //     // ★ 新增：在环境检测和配置生成之前停止旧容器
 //     if err := stopOldContainerIfExists(installDir); err != nil {
 //         logWarn(fmt.Sprintf("预检查失败（非致命）: %v", err))
 //         // 继续安装，不阻塞主流程
 //     }
-//     
+//
 //     // 后续的正常安装流程...
 //     // 检测环境 → 生成配置 → 拉取镜像 → 启动容器
 // }

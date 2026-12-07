@@ -26,6 +26,7 @@ import (
 //	★ ⑤ **路径不得重复**（★ 与 ③ 互为对照：★ ③ 报重复行、★ ⑤ 报重复路径）。
 //
 // ★ 判据不许有牙的形态：★ **空集 ⇒ rc≠0 守卫** ——
+//
 //	★ 若登记册读出来是 0 行数据行 ⇒ 那是「册空了」而不是「册很干净」⇒ **必须判红**。
 func TestDocsSnapshotLedgerShapeIsIntact(t *testing.T) {
 	root := docsSnapRoot(t)

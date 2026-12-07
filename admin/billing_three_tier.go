@@ -124,6 +124,14 @@ func (h *Handler) handleBillingThreeTierSummary(w http.ResponseWriter, r *http.R
 			orgLimitAgg += *limit
 		}
 	}
+	// ★ 2026-12-07 L417 轮补：rows 迭代终检（R66 门「每个 rows 循环必须有
+	// ★ 终结检查或跳行留痕」★）。原先此处直接 rows.Close() ⇒ 迭代被服务端
+	// ★ 错误/连接断开打断时会**静默返回半截数据** ⇒ 用仓内统一 helper
+	// ★ writeAggRowsErr 分类（42P01→503 / 取消→499 / 超时→503 / 其余→500）。
+	if writeAggRowsErr(w, r.Context(), "billingThreeTier.handleSummary.orgWallets", rows.Err()) {
+		rows.Close()
+		return
+	}
 	rows.Close()
 
 	// ② org 成员的钱包（同 listOrgMembers 的数据面，按租户码聚合全租户成员）。
@@ -154,6 +162,11 @@ func (h *Handler) handleBillingThreeTierSummary(w http.ResponseWriter, r *http.R
 		if limit != nil {
 			userLimitAgg += *limit
 		}
+	}
+	// ★ 2026-12-07 L417 轮补：同上一处（R66 门要求的 rows 迭代终检）。
+	if writeAggRowsErr(w, r.Context(), "billingThreeTier.handleSummary.userWallets", rows.Err()) {
+		rows.Close()
+		return
 	}
 	rows.Close()
 
@@ -249,6 +262,10 @@ func (h *Handler) handleOrgUserQuotas(w http.ResponseWriter, r *http.Request, or
 		}
 		q.Utilization = utilizationPtr(q.BalanceCredits, limit)
 		out = append(out, q)
+	}
+	// ★ 2026-12-07 L417 轮补：同族第三处（R66 门要求的 rows 迭代终检）。
+	if writeAggRowsErr(w, r.Context(), "billingThreeTier.handleOrgQuotasList", rows.Err()) {
+		return
 	}
 	writeJSONOk(w, out)
 }

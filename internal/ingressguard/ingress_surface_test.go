@@ -452,6 +452,34 @@ var registry = []surface{
 			"⇒ RPM 限流是**待补项**（补上后把本行改成 gateOwn 并删掉本理由）",
 	},
 	{
+		// ★ 2026-12-07 L417 轮补登：账户探活面
+		// （9f2fcf68e6「feat(v1): add /v1/account and /v1/users/me account-probe
+		// endpoints」★ 对侧 L410／第 281 轮 ★）此前**漏登记** ⇒
+		// TestIngressSurfaceRegistryCoversEveryRoute 在 main 上就红
+		// （pristine origin/main 复现：「2 个未登记：[/v1/account /v1/users/me]」）。
+		//
+		// ★ 姊妹门 cmd/gateway/dataplane_guard_surface_test.go 的 routeLedger 已于
+		// ★ e7d0e25fa7 把这两端点登记为 classExempt（理由「账户探活面（Claude CLI
+		// ★ 启动期），无内容出上游」）★★ ⇒ 本门是**同一遗漏的第二实例** ⇒ 本轮补齐。
+		//
+		// Plane 判定：**控制面**（查本节点账户与用量快照，不调上游、不消耗上游额度）
+		// ⇒ 按本表的二分类落 planeControl（不要求对闸表态）。
+		// ★ 但「不要求表态」≠「没有闸」⇒ 这里仍把两道闸的现状**显式写出来**，
+		// ★ 与 /v1/userscript/captures 同款写法。
+		Plane:       planeControl,
+		Routes:      []string{"/v1/account", "/v1/users/me"},
+		HandlerVars: []string{"accountHandler", "usersMeHandler"},
+		File:        "../../domains/streaming/account.go",
+		Budget:      gateNone,
+		RateLimit:   gateNone,
+		BudgetWhy:   "账户探活面：查本节点账户与用量快照，**不调上游** ⇒ 无累计配额闸（现状如此）",
+		RateLimitWhy: "★ 现状：**没有 RPM 限流**（main.go 的 mux 是裸 http.ServeMux，" +
+			"无全局限流中间件；account.go 内实测 checkGatewayRateLimit / CheckBudget 均为 0 处）★。" +
+			"⇒ 现有保护是三道：① Bearer api key（数据面 KeyVerifier → tenant）；" +
+			"② 端点仅返回本节点账户快照、**无内容出上游**；③ 响应体固定三字段。" +
+			"★ RPM 限流是**待补项**（补上后把本行改成 gateOwn 并删掉本理由）",
+	},
+	{
 		Plane:        planeControl,
 		Routes:       []string{"/v1/hosted-tasks", "/v1/hosted-tasks/"},
 		HandlerVars:  []string{"htHandler"},

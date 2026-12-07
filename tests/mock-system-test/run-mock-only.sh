@@ -317,7 +317,7 @@ ensure_static_system_key() {
   if [[ -z "${MOCK_SECRET_KEY:-}" ]]; then return 0; fi
   case "$STATIC_KEY" in
     sk-*) ;;
-    *) die "MOCK_SECRET_KEY 已设置（身份模式），但 MOCK_STATIC_KEY 不是 sk- 前缀（当前：$STATIC_KEY）⇒ 数据面会 401。请设 MOCK_STATIC_KEY=sk-mock-only-gateway-key" ;;
+    *) die "MOCK_SECRET_KEY 已设置（身份模式），但 MOCK_STATIC_KEY 不是 sk- 前缀（当前：${STATIC_KEY}）⇒ 数据面会 401。请设 MOCK_STATIC_KEY=sk-mock-only-gateway-key" ;;
   esac
   docker exec -i "$PG_C" psql -U mocktest -d llm_gateway_mock -v ON_ERROR_STOP=1 -q \
     -v static_key="$STATIC_KEY" -v secret_key="$MOCK_SECRET_KEY" >/dev/null <<'EOSQL' || die "登记静态系统键失败"

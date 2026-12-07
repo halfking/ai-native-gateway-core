@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# requires-bash: 4
+# ★ 本脚本用了 bash 4+ 特性（★ 第 115 行 mapfile）⇒ macOS 自带 bash 3.2 跑不了
+# ★ ⇒ 运行前提是 bash ≥ 4（Linux 主机）★。
+# ★ 2026-12-07 L417 轮补：★ 此前未声明 ⇒ 按仓内约定「没有声明 ⇒ 必须能在
+# ★ bash 3.2 上跑」⇒ sql/schema 的 shell_bash_prereq_declaration_gate_test.go 判红。
 # run-billing-realdb-gate —— maas/billing 包的**真库**判据专用入口。
 #
 # ★ 为什么它必须独立于 scripts/run-realdb-gate.sh ★：

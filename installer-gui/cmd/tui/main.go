@@ -10,7 +10,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	
+
 	"github.com/kxpms/llm-gateway-go/installer-gui/internal/core"
 	"github.com/kxpms/llm-gateway-go/installer-gui/internal/database"
 	"github.com/kxpms/llm-gateway-go/installer-gui/internal/service"
@@ -38,26 +38,26 @@ const (
 
 // 配置
 type config struct {
-	Mode         installMode
-	InstallPath  string
-	Port         string
-	AdminUser    string
-	AdminPass    string
-	DataDir      string
+	Mode        installMode
+	InstallPath string
+	Port        string
+	AdminUser   string
+	AdminPass   string
+	DataDir     string
 }
 
 // 模型
 type model struct {
-	step          step
-	config        config
-	cursor        int
-	textInputs    []textinput.Model
-	progress      progress.Model
-	installStep   int
-	installSteps  []string
-	err           error
-	quitting      bool
-	installError  string
+	step         step
+	config       config
+	cursor       int
+	textInputs   []textinput.Model
+	progress     progress.Model
+	installStep  int
+	installSteps []string
+	err          error
+	quitting     bool
+	installError string
 }
 
 // 样式（保持不变）
@@ -97,32 +97,32 @@ var (
 func initialModel() model {
 	// 创建文本输入
 	inputs := make([]textinput.Model, 5)
-	
+
 	inputs[0] = textinput.New()
 	inputs[0].Placeholder = "C:\\Program Files\\LLM Gateway"
 	inputs[0].SetValue("C:\\Program Files\\LLM Gateway")
 	inputs[0].CharLimit = 256
 	inputs[0].Width = 50
-	
+
 	inputs[1] = textinput.New()
 	inputs[1].Placeholder = "8781"
 	inputs[1].SetValue("8781")
 	inputs[1].CharLimit = 5
 	inputs[1].Width = 10
-	
+
 	inputs[2] = textinput.New()
 	inputs[2].Placeholder = "admin"
 	inputs[2].SetValue("admin")
 	inputs[2].CharLimit = 32
 	inputs[2].Width = 30
-	
+
 	inputs[3] = textinput.New()
 	inputs[3].Placeholder = "••••••••"
 	inputs[3].EchoMode = textinput.EchoPassword
 	inputs[3].EchoCharacter = '•'
 	inputs[3].CharLimit = 64
 	inputs[3].Width = 30
-	
+
 	inputs[4] = textinput.New()
 	inputs[4].Placeholder = "C:\\ProgramData\\LLM Gateway\\data"
 	inputs[4].SetValue("C:\\ProgramData\\LLM Gateway\\data")
@@ -206,7 +206,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.step = stepComplete
 				return m, nil
 			}
-			
+
 			m.installStep++
 			if m.installStep < len(m.installSteps) {
 				return m, tickCmd()
@@ -235,21 +235,21 @@ func (m *model) executeInstallStep() error {
 		AdminEmail:  "",
 		DataDir:     m.config.DataDir,
 	}
-	
+
 	installer := core.NewInstaller(cfg)
-	
+
 	switch m.installStep {
 	case 0: // 创建目录结构
 		return installer.CreateDirectories()
-	
+
 	case 1: // 复制二进制文件
 		// 在实际环境中，这里应该从安装包中复制真实的二进制
 		// 现在我们跳过这一步
 		return nil
-	
+
 	case 2: // 生成配置文件
 		return installer.GenerateConfig()
-	
+
 	case 3: // 初始化数据库
 		dbPath := filepath.Join(cfg.DataDir, "db", "llm-gateway.db")
 		dbCfg := &database.Config{
@@ -259,24 +259,24 @@ func (m *model) executeInstallStep() error {
 			AdminEmail: cfg.AdminEmail,
 		}
 		return database.Initialize(dbCfg)
-	
+
 	case 4: // 应用数据库迁移（已在上一步完成）
 		return nil
-	
+
 	case 5: // 创建管理员账号（已在初始化时完成）
 		return nil
-	
+
 	case 6: // 安装系统服务
 		// 在实际环境中安装服务
 		// 现在我们模拟这一步
 		_ = service.InstallService
 		return nil
-	
+
 	case 7: // 启动服务
 		// 在实际环境中启动服务
 		return nil
 	}
-	
+
 	return nil
 }
 
@@ -320,13 +320,13 @@ func (m *model) validateConfig() bool {
 	if m.textInputs[3].Value() == "" {
 		return false
 	}
-	
+
 	m.config.InstallPath = m.textInputs[0].Value()
 	m.config.Port = m.textInputs[1].Value()
 	m.config.AdminUser = m.textInputs[2].Value()
 	m.config.AdminPass = m.textInputs[3].Value()
 	m.config.DataDir = m.textInputs[4].Value()
-	
+
 	return true
 }
 
@@ -362,13 +362,13 @@ func (m model) viewWelcome() string {
 	content += "构建：2026-12-05\n\n"
 	content += "本向导将引导您完成安装过程。\n\n"
 	content += helpStyle.Render("按 Enter 继续，Ctrl+C 退出")
-	
+
 	return boxStyle.Render(content)
 }
 
 func (m model) viewMode() string {
 	content := titleStyle.Render("选择安装模式") + "\n\n"
-	
+
 	modes := []struct {
 		name string
 		desc []string
@@ -400,7 +400,7 @@ func (m model) viewMode() string {
 			style = selectedStyle
 			cursor = "→ "
 		}
-		
+
 		content += cursor + style.Render(mode.name) + "\n"
 		for _, line := range mode.desc {
 			if i == m.cursor {
@@ -411,15 +411,15 @@ func (m model) viewMode() string {
 		}
 		content += "\n"
 	}
-	
+
 	content += helpStyle.Render("↑/↓ 选择  Enter 确认  Ctrl+C 退出")
-	
+
 	return boxStyle.Render(content)
 }
 
 func (m model) viewConfig() string {
 	content := titleStyle.Render("配置设置") + "\n\n"
-	
+
 	labels := []string{
 		"安装路径：",
 		"服务端口：",
@@ -427,7 +427,7 @@ func (m model) viewConfig() string {
 		"管理员密码：",
 		"数据目录：",
 	}
-	
+
 	for i, label := range labels {
 		cursor := "  "
 		if i == m.cursor {
@@ -436,48 +436,48 @@ func (m model) viewConfig() string {
 		content += cursor + label + "\n"
 		content += "  " + m.textInputs[i].View() + "\n\n"
 	}
-	
+
 	content += helpStyle.Render("Tab/↑/↓ 切换  Enter 下一步  Ctrl+C 退出")
-	
+
 	return boxStyle.Render(content)
 }
 
 func (m model) viewConfirm() string {
 	content := titleStyle.Render("安装确认") + "\n\n"
-	
+
 	mode := "Lite 模式"
 	if m.config.Mode == modeFull {
 		mode = "Full 模式"
 	}
-	
+
 	content += "请确认以下配置：\n\n"
 	content += fmt.Sprintf("安装模式：  %s\n", mode)
 	content += fmt.Sprintf("安装路径：  %s\n", m.config.InstallPath)
 	content += fmt.Sprintf("服务端口：  %s\n", m.config.Port)
 	content += fmt.Sprintf("管理员用户：%s\n", m.config.AdminUser)
 	content += fmt.Sprintf("数据目录：  %s\n\n", m.config.DataDir)
-	
+
 	diskSpace := "~500 MB"
 	if m.config.Mode == modeFull {
 		diskSpace = "~5 GB"
 	}
 	content += fmt.Sprintf("磁盘空间需求：%s\n\n", diskSpace)
-	
+
 	content += helpStyle.Render("Enter 开始安装  Ctrl+C 取消")
-	
+
 	return boxStyle.Render(content)
 }
 
 func (m model) viewInstalling() string {
 	content := titleStyle.Render("正在安装 LLM Gateway...") + "\n\n"
-	
+
 	percent := float64(m.installStep) / float64(len(m.installSteps))
 	content += m.progress.ViewAs(percent) + "\n\n"
-	
+
 	if m.installStep < len(m.installSteps) {
 		content += fmt.Sprintf("当前步骤：%s\n\n", m.installSteps[m.installStep])
 	}
-	
+
 	content += "已完成：\n"
 	for i, step := range m.installSteps {
 		if i < m.installStep {
@@ -488,7 +488,7 @@ func (m model) viewInstalling() string {
 			content += "  ⌛ " + step + "\n"
 		}
 	}
-	
+
 	return boxStyle.Render(content)
 }
 
@@ -500,25 +500,25 @@ func (m model) viewComplete() string {
 		content += helpStyle.Render("按 Enter 退出")
 		return boxStyle.Render(content)
 	}
-	
+
 	content := titleStyle.Render("✅ 安装成功完成！") + "\n\n"
-	
+
 	content += "LLM Gateway 已成功安装到您的系统。\n\n"
 	content += "访问地址：\n"
 	content += successStyle.Render(fmt.Sprintf("🌐 http://localhost:%s\n\n", m.config.Port))
-	
+
 	content += "管理员账号：\n"
 	content += fmt.Sprintf("👤 用户名：%s\n", m.config.AdminUser)
 	content += "🔑 密码：（您设置的密码）\n\n"
-	
+
 	content += "安装位置：\n"
 	content += fmt.Sprintf("📁 %s\n\n", m.config.InstallPath)
-	
+
 	content += "服务状态：\n"
 	content += successStyle.Render("🟢 LLM Gateway Service - 已安装\n\n")
-	
+
 	content += helpStyle.Render("按 Enter 退出")
-	
+
 	return boxStyle.Render(content)
 }
 

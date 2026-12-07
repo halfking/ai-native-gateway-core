@@ -21,7 +21,7 @@ func TestSubscriptionPlansListAndDetail(t *testing.T) {
 		// 由于没有真实DB，这里模拟返回预定义数据
 		plans := []map[string]interface{}{
 			{
-				"id": 1,
+				"id":        1,
 				"plan_code": "basic-tokenplan",
 				"plan_type": "tokenplan",
 				"display_name": map[string]string{
@@ -104,10 +104,10 @@ func TestTenantSubscribe(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 		json.NewEncoder(w).Encode(map[string]interface{}{
 			"billing_config_id": 123,
-			"plan_id":    int(planID),
-			"plan_code":  "basic-tokenplan",
+			"plan_id":           int(planID),
+			"plan_code":         "basic-tokenplan",
 			"started_at":        time.Now().Format(time.RFC3339),
-			"message":    "subscription activated successfully",
+			"message":           "subscription activated successfully",
 		})
 	})
 
@@ -132,20 +132,20 @@ func TestTenantSubscribe(t *testing.T) {
 // TestSubscriptionPlansErrorHandling 测试错误处理
 func TestSubscriptionPlansErrorHandling(t *testing.T) {
 	tests := []struct {
-		name    string
-		path    string
+		name           string
+		path           string
 		method         string
 		expectedStatus int
 	}{
 		{
-			name:    "invalid plan id",
+			name:           "invalid plan id",
 			path:           "/api/admin/subscription-plans/abc",
 			method:         http.MethodGet,
 			expectedStatus: http.StatusBadRequest,
 		},
 		{
 			name:           "unsupported method",
-			path:    "/api/admin/subscription-plans",
+			path:           "/api/admin/subscription-plans",
 			method:         http.MethodDelete,
 			expectedStatus: http.StatusMethodNotAllowed,
 		},
@@ -201,16 +201,16 @@ func TestSubscriptionPlansErrorHandling(t *testing.T) {
 func TestBillingConfigIntegration(t *testing.T) {
 	// 模拟订阅产生的账单配置
 	config := map[string]interface{}{
-		"tenant_id":        "test-tenant",
-		"subscription_plan_id":    1,
-		"plan_started_at":  time.Now().Format(time.RFC3339),
-		"plan_expires_at":         nil,
-		"billing_mode":     "token_plan",
-		"base_price_cents":        100000,
-		"monthly_quota":    10000000,
-		"remaining_quota":         10000000,
-		"reset_at":  time.Now().AddDate(0, 1, 0).Format(time.RFC3339),
-		"overage_policy":   "warn", // "block" or "warn"
+		"tenant_id":            "test-tenant",
+		"subscription_plan_id": 1,
+		"plan_started_at":      time.Now().Format(time.RFC3339),
+		"plan_expires_at":      nil,
+		"billing_mode":         "token_plan",
+		"base_price_cents":     100000,
+		"monthly_quota":        10000000,
+		"remaining_quota":      10000000,
+		"reset_at":             time.Now().AddDate(0, 1, 0).Format(time.RFC3339),
+		"overage_policy":       "warn", // "block" or "warn"
 	}
 
 	// 验证配置字段
@@ -276,20 +276,20 @@ func parsePlanID(idStr string) (int64, error) {
 // BenchmarkSubscriptionPlansListing 性能测试：列表查询
 func BenchmarkSubscriptionPlansListing(b *testing.B) {
 	mux := http.NewServeMux()
-	
+
 	// 模拟返回100个套餐
 	mux.HandleFunc("/api/admin/subscription-plans", func(w http.ResponseWriter, r *http.Request) {
 		plans := make([]map[string]interface{}, 100)
 		for i := 0; i < 100; i++ {
 			plans[i] = map[string]interface{}{
-				"id":  i,
-				"plan_code":  fmt.Sprintf("plan-%d", i),
-				"plan_type":         "tokenplan",
-				"display_name":      map[string]string{"zh": fmt.Sprintf("套餐%d", i)},
-				"billing_mode":      "token_plan",
-				"base_price_cents":  int64(i) * 10000,
-				"monthly_quota":     int64(i) * 1000000,
-				"is_active":  true,
+				"id":               i,
+				"plan_code":        fmt.Sprintf("plan-%d", i),
+				"plan_type":        "tokenplan",
+				"display_name":     map[string]string{"zh": fmt.Sprintf("套餐%d", i)},
+				"billing_mode":     "token_plan",
+				"base_price_cents": int64(i) * 10000,
+				"monthly_quota":    int64(i) * 1000000,
+				"is_active":        true,
 			}
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -313,7 +313,7 @@ func BenchmarkSubscriptionPlansListing(b *testing.B) {
 // BenchmarkTenantSubscribe 性能测试：订阅操作
 func BenchmarkTenantSubscribe(b *testing.B) {
 	mux := http.NewServeMux()
-	
+
 	mux.HandleFunc("/api/admin/tenants/", func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "/subscribe") && r.Method == http.MethodPost {
 			var req map[string]interface{}
@@ -323,8 +323,8 @@ func BenchmarkTenantSubscribe(b *testing.B) {
 			w.WriteHeader(http.StatusOK)
 			json.NewEncoder(w).Encode(map[string]interface{}{
 				"billing_config_id": 123,
-				"plan_id":    req["plan_id"],
-				"message":    "subscription activated successfully",
+				"plan_id":           req["plan_id"],
+				"message":           "subscription activated successfully",
 			})
 		}
 	})

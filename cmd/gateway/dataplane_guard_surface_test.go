@@ -72,16 +72,16 @@ var routeLedger = map[string]struct {
 	class  guardClass
 	reason string
 }{
-	"chatRouteHandler":                {classChatPipeline, "chat/completions+completions 经 ChatHandler 管道"},
-	"v2DispatchHandler":               {classChatPipeline, "v2 分发包装（管线默认关；包装的三路由处理器均为 chat 家族）"},
-	"messagesRouteHandler":            {classChatPipeline, "messages 经 ChatHandler（手动应用 sanitizeInputMiddleware）"},
-	"responsesRouteHandler":           {classChatPipeline, "responses 经 ChatHandler 管道"},
-	"chatHandler":                     {classChatPipeline, "handoffs/confirm 直接走 ChatHandler"},
-	"geminiHandler":                   {classChatPipeline, "Gemini 合成请求委托 chatHandler.ServeHTTP"},
-	"imagesGenerationsHandler":        {classMediaPaired, "§704 P2 收口：成对装配（2026-11-13）"},
-	"videosGenerationsHandler":        {classMediaPaired, "§704 P2 收口：成对装配（2026-11-13）"},
-	"summarizeHandler":                {classLoopbackChat, "summarize/classify 模型路由完全交给环回 chat 面（summarize.go:86）"},
-	"modelsHandler":                   {classExempt, "模型清单/列表面，无内容出上游"},
+	"chatRouteHandler":         {classChatPipeline, "chat/completions+completions 经 ChatHandler 管道"},
+	"v2DispatchHandler":        {classChatPipeline, "v2 分发包装（管线默认关；包装的三路由处理器均为 chat 家族）"},
+	"messagesRouteHandler":     {classChatPipeline, "messages 经 ChatHandler（手动应用 sanitizeInputMiddleware）"},
+	"responsesRouteHandler":    {classChatPipeline, "responses 经 ChatHandler 管道"},
+	"chatHandler":              {classChatPipeline, "handoffs/confirm 直接走 ChatHandler"},
+	"geminiHandler":            {classChatPipeline, "Gemini 合成请求委托 chatHandler.ServeHTTP"},
+	"imagesGenerationsHandler": {classMediaPaired, "§704 P2 收口：成对装配（2026-11-13）"},
+	"videosGenerationsHandler": {classMediaPaired, "§704 P2 收口：成对装配（2026-11-13）"},
+	"summarizeHandler":         {classLoopbackChat, "summarize/classify 模型路由完全交给环回 chat 面（summarize.go:86）"},
+	"modelsHandler":            {classExempt, "模型清单/列表面，无内容出上游"},
 	// ★ 2026-12-07（L410 轮，Claude CLI 账户探活端点）：两端点不走 DB、
 	// 无 LLM 内容往返（回答「这把 key 是否有效」，keyVerifier.Verify 已回答）
 	// ⇒ 与 modelsHandler 同类，exempt。

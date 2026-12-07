@@ -80,10 +80,10 @@ type UpdatePlanRequest struct {
 
 // SubscribeRequest 租户订阅套餐请求
 type SubscribeRequest struct {
-	PlanID      int64      `json:"plan_id"`
-	StartAt     *time.Time `json:"start_at,omitempty"`     // 默认立即生效
-	ExpireAt    *time.Time `json:"expire_at,omitempty"`    // NULL = 永久有效
-	Overrides   *PlanOverrides `json:"overrides,omitempty"` // 覆盖套餐默认值（可选）
+	PlanID    int64          `json:"plan_id"`
+	StartAt   *time.Time     `json:"start_at,omitempty"`  // 默认立即生效
+	ExpireAt  *time.Time     `json:"expire_at,omitempty"` // NULL = 永久有效
+	Overrides *PlanOverrides `json:"overrides,omitempty"` // 覆盖套餐默认值（可选）
 }
 
 // PlanOverrides 套餐配置覆盖（允许客户在标准套餐基础上微调）
@@ -95,12 +95,12 @@ type PlanOverrides struct {
 
 // TenantSubscription 租户订阅信息
 type TenantSubscription struct {
-	TenantID         string                 `json:"tenant_id"`
-	Plan             *SubscriptionPlan      `json:"plan"`
-	PlanStartedAt    time.Time              `json:"plan_started_at"`
-	PlanExpiresAt    *time.Time             `json:"plan_expires_at,omitempty"`
-	EffectiveConfig  map[string]interface{} `json:"effective_config"` // 实际生效的配置（套餐默认值 + 覆盖值）
-	BillingConfigID  int64                  `json:"billing_config_id"`
+	TenantID        string                 `json:"tenant_id"`
+	Plan            *SubscriptionPlan      `json:"plan"`
+	PlanStartedAt   time.Time              `json:"plan_started_at"`
+	PlanExpiresAt   *time.Time             `json:"plan_expires_at,omitempty"`
+	EffectiveConfig map[string]interface{} `json:"effective_config"` // 实际生效的配置（套餐默认值 + 覆盖值）
+	BillingConfigID int64                  `json:"billing_config_id"`
 }
 
 // handleSubscriptionPlans 处理套餐列表相关路由
@@ -113,7 +113,7 @@ func (h *Handler) handleSubscriptionPlans(w http.ResponseWriter, r *http.Request
 	// 检查是否有 ID 路径（例如 /api/admin/subscription-plans/123）
 	path := strings.TrimPrefix(r.URL.Path, "/api/admin/subscription-plans")
 	path = strings.Trim(path, "/")
-	
+
 	if path != "" {
 		// 有 ID，处理单个套餐操作
 		h.handleSubscriptionPlanDetail(w, r, path)
@@ -132,7 +132,7 @@ func (h *Handler) handleSubscriptionPlans(w http.ResponseWriter, r *http.Request
 }
 
 // handleSubscriptionPlanDetail 处理单个套餐的操作
-func (h *Handler)handleSubscriptionPlanDetail(w http.ResponseWriter, r *http.Request, idStr string) {
+func (h *Handler) handleSubscriptionPlanDetail(w http.ResponseWriter, r *http.Request, idStr string) {
 	planID, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid plan ID")
@@ -152,7 +152,7 @@ func (h *Handler)handleSubscriptionPlanDetail(w http.ResponseWriter, r *http.Req
 }
 
 // getSubscriptionPlan 获取单个套餐详情
-func (h *Handler)getSubscriptionPlan(w http.ResponseWriter, r *http.Request, planID int64) {
+func (h *Handler) getSubscriptionPlan(w http.ResponseWriter, r *http.Request, planID int64) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
@@ -193,7 +193,7 @@ func (h *Handler)getSubscriptionPlan(w http.ResponseWriter, r *http.Request, pla
 }
 
 // updateSubscriptionPlan 更新套餐
-func (h *Handler)updateSubscriptionPlan(w http.ResponseWriter, r *http.Request, planID int64) {
+func (h *Handler) updateSubscriptionPlan(w http.ResponseWriter, r *http.Request, planID int64) {
 	var req UpdatePlanRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalidrequest body")
@@ -204,27 +204,27 @@ func (h *Handler)updateSubscriptionPlan(w http.ResponseWriter, r *http.Request, 
 	defer cancel()
 
 	// 构建动态更新语句
-	updates:= []string{}
+	updates := []string{}
 	args := []interface{}{planID}
 	argCount := 1
 
 	if req.DisplayName != nil {
 		argCount++
-		updates= append(updates, fmt.Sprintf("display_name = $%d", argCount))
+		updates = append(updates, fmt.Sprintf("display_name = $%d::text::jsonb", argCount))
 		displayNameJSON, _ := json.Marshal(req.DisplayName)
-		args = append(args, displayNameJSON)
+		args = append(args, string(displayNameJSON))
 	}
 	if req.Description != nil {
 		argCount++
-		updates = append(updates, fmt.Sprintf("description = $%d", argCount))
+		updates = append(updates, fmt.Sprintf("description = $%d::text::jsonb", argCount))
 		descJSON, _ := json.Marshal(req.Description)
-		args = append(args, descJSON)
+		args = append(args, string(descJSON))
 	}
 	if req.Features != nil {
 		argCount++
-		updates = append(updates, fmt.Sprintf("features = $%d", argCount))
+		updates = append(updates, fmt.Sprintf("features = $%d::text::jsonb", argCount))
 		featuresJSON, _ := json.Marshal(req.Features)
-		args = append(args, featuresJSON)
+		args = append(args, string(featuresJSON))
 	}
 	if req.BasePriceCents != nil {
 		argCount++
@@ -233,7 +233,7 @@ func (h *Handler)updateSubscriptionPlan(w http.ResponseWriter, r *http.Request, 
 	}
 	if req.MonthlyQuota != nil {
 		argCount++
-		updates= append(updates, fmt.Sprintf("monthly_quota = $%d", argCount))
+		updates = append(updates, fmt.Sprintf("monthly_quota = $%d", argCount))
 		args = append(args, *req.MonthlyQuota)
 	}
 	if req.OverageRateCents != nil {
@@ -243,13 +243,13 @@ func (h *Handler)updateSubscriptionPlan(w http.ResponseWriter, r *http.Request, 
 	}
 	if req.WindowQuotas != nil {
 		argCount++
-		updates = append(updates, fmt.Sprintf("window_quotas = $%d", argCount))
+		updates = append(updates, fmt.Sprintf("window_quotas = $%d::text::jsonb", argCount))
 		windowQuotasJSON, _ := json.Marshal(req.WindowQuotas)
-		args = append(args, windowQuotasJSON)
+		args = append(args, string(windowQuotasJSON))
 	}
 	if req.IsActive != nil {
 		argCount++
-		updates= append(updates, fmt.Sprintf("is_active = $%d", argCount))
+		updates = append(updates, fmt.Sprintf("is_active = $%d", argCount))
 		args = append(args, *req.IsActive)
 	}
 	if req.IsFeatured != nil {
@@ -277,19 +277,19 @@ func (h *Handler)updateSubscriptionPlan(w http.ResponseWriter, r *http.Request, 
 
 	_, err := h.policyDB().Exec(ctx, query, args...)
 	if err != nil {
-		writeInternalErr(w, "update subscription plan failed", err)
+		writeInternalWriteErr(w, "update subscription plan failed", err)
 		return
 	}
 
 	writeJSONOk(w, map[string]interface{}{
-		"id":planID,
+		"id":      planID,
 		"message": "subscription plan updated successfully",
 	})
 }
 
 // deleteSubscriptionPlan 删除（软删除）套餐
 func (h *Handler) deleteSubscriptionPlan(w http.ResponseWriter, r *http.Request, planID int64) {
-	ctx, cancel :=context.WithTimeout(r.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
 	_, err := h.policyDB().Exec(ctx, `
@@ -298,12 +298,12 @@ func (h *Handler) deleteSubscriptionPlan(w http.ResponseWriter, r *http.Request,
 		WHEREid = $1
 	`, planID)
 	if err != nil {
-		writeInternalErr(w, "delete subscription plan failed", err)
+		writeInternalWriteErr(w, "delete subscription plan failed", err)
 		return
 	}
 
 	writeJSONOk(w, map[string]interface{}{
-		"id":planID,
+		"id":      planID,
 		"message": "subscription plan deactivated successfully",
 	})
 }
@@ -382,6 +382,11 @@ func (h *Handler) listSubscriptionPlans(w http.ResponseWriter, r *http.Request) 
 
 		plans = append(plans, p)
 	}
+	// ★ 2026-12-07 L417 轮补：rows 迭代终检（R66 门「每个 rows 循环必须有
+	// ★ 终结检查或跳行留痕」★）⇒ 迭代被打断时不再静默返回半截列表。
+	if writeAggRowsErr(w, r.Context(), "subscriptionPlans.list", rows.Err()) {
+		return
+	}
 
 	writeJSONOk(w, plans)
 }
@@ -439,16 +444,17 @@ func (h *Handler) createSubscriptionPlan(w http.ResponseWriter, r *http.Request)
 			plan_code, plan_type, display_name, description, features,
 			billing_mode, base_price_cents, currency, monthly_quota, overage_rate_cents,
 			window_quotas, is_active, is_featured, display_order
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+		) VALUES ($1, $2, $3::text::jsonb, $4::text::jsonb, $5::text::jsonb,
+		          $6, $7, $8, $9, $10, $11::text::jsonb, $12, $13, $14)
 		RETURNING id
 	`,
-		req.PlanCode, req.PlanType, displayNameJSON, descJSON, featuresJSON,
+		req.PlanCode, req.PlanType, string(displayNameJSON), string(descJSON), string(featuresJSON),
 		req.BillingMode, req.BasePriceCents, req.Currency, req.MonthlyQuota, req.OverageRateCents,
-		windowQuotasJSON, isActive, isFeatured, displayOrder,
+		string(windowQuotasJSON), isActive, isFeatured, displayOrder,
 	).Scan(&planID)
 
 	if err != nil {
-		writeInternalErr(w, "create subscription plan failed", err)
+		writeInternalWriteErr(w, "create subscription plan failed", err)
 		return
 	}
 
@@ -522,7 +528,7 @@ func (h *Handler) handleTenantSubscribe(w http.ResponseWriter, r *http.Request) 
 	}
 
 	engineConfig["base_price"] = float64(plan.BasePriceCents)
-	
+
 	if plan.OverageRateCents != nil {
 		overageRate := float64(*plan.OverageRateCents) / 100.0 // 转换为分/单位
 		if req.Overrides != nil && req.Overrides.OverageRateCents != nil {
@@ -555,7 +561,7 @@ func (h *Handler) handleTenantSubscribe(w http.ResponseWriter, r *http.Request) 
 		INSERT INTO billing_configs (
 			tenant_id, billing_mode, engine_config, subscription_plan_id,
 			plan_started_at, plan_expires_at, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())
+		) VALUES ($1, $2, $3::text::jsonb, $4, $5, $6, NOW(), NOW())
 		ON CONFLICT (tenant_id) DO UPDATE SET
 			billing_mode = EXCLUDED.billing_mode,
 			engine_config = EXCLUDED.engine_config,
@@ -565,7 +571,7 @@ func (h *Handler) handleTenantSubscribe(w http.ResponseWriter, r *http.Request) 
 			updated_at = NOW()
 		RETURNING id
 	`,
-		tenantID, plan.BillingMode, engineConfigJSON, plan.ID,
+		tenantID, plan.BillingMode, string(engineConfigJSON), plan.ID,
 		startAt, req.ExpireAt,
 	).Scan(&configID)
 

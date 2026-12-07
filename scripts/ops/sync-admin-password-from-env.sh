@@ -102,7 +102,7 @@ if ! PREFLIGHT_OUT="$(ssh_run "
 fi
 # 预检探到的活跃端口：后续登录必须打同一个端口。
 SYNC_PORT="$(printf '%s\n' "$PREFLIGHT_OUT" | grep -o '^ok:[0-9]*' | head -1 | cut -d: -f2)"
-[[ -n "$SYNC_PORT" ]] || { echo "[sync-admin] ✗ 预检未解析出可用端口（输出：$PREFLIGHT_OUT）" >&2; exit 1; }
+[[ -n "$SYNC_PORT" ]] || { echo "[sync-admin] ✗ 预检未解析出可用端口（输出：${PREFLIGHT_OUT}）" >&2; exit 1; }
 echo "[sync-admin] 活跃端口探测结果: $SYNC_PORT"
 
 echo "[sync-admin] 远端核对 admin 口令 (env ↔ users.password_hash；已一致 ⇒ 零写) ($TARGET)..."

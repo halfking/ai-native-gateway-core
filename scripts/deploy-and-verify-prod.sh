@@ -103,7 +103,7 @@ if [ "$PLAN_COUNT" -lt 5 ]; then
     log_error "套餐数量不足: 期望≥5，实际$PLAN_COUNT"
     exit 1
 fi
-log_success "套餐已插入: $PLAN_COUNT行"
+log_success "套餐已插入: ${PLAN_COUNT}行"
 
 echo ""
 
@@ -172,7 +172,10 @@ echo ""
 
 # 测试未认证访问
 log_info "测试1: 未认证访问"
-HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8781/api/admin/subscription-plans 2>/dev/null)
+# ★ L417 轮：★ 原本这条赋值**没有兜底** ⇒ ★ 网关没起来时 curl 退出 7 ⇒ ★ `set -e` 下
+#   ★ 脚本在「测试1: 未认证访问」这一步**以裸 curl 退出码中止** ⇒ ★ 走不到下面那句友好的
+#   ★ `log_warn` ⇒ ★ 加 `|| true` 让它走正常的判定分支（★ 事实源仍是 HTTP_CODE ★）
+HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8781/api/admin/subscription-plans 2>/dev/null || true)
 if [ "$HTTP_CODE" = "401" ] || [ "$HTTP_CODE" = "403" ]; then
     log_success "返回 $HTTP_CODE (权限验证正确)"
 else

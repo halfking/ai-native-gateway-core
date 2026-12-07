@@ -352,9 +352,11 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★ `Add(middleware.NewSecurityHeadersMiddleware())` **:8724**
 		// ★ ⇒ ★ 本门按现状重钉为 [8704,8724]（★ 前值 8684-8704 ★）
 		// ★ 漂移归属：★ **本轮改动**（★ 语义锚与判据不变、★ 只是位置平移 ★★）★★
-// ★ 2026-12-06 第四十六次重钉（L386／第 257 轮·兼容代理遮蔽轮全量门收口）：★ 随链体再平移 ⇒ ★ 逐锚点实测：链体起点 `middleware.NewBuilder()` **:8740**、★ `Add(middleware.NewRecoveryMiddleware())` **:8741**、★ `Add(middleware.NewAuthMiddleware(cfg.APIKey))` **:8757**、★ `Add(middleware.NewSecurityHeadersMiddleware())` **:8760**⇒ ★ 本门按现状重钉（★ 语义锚与判据不变、★ 只是位置平移 ★★）★★
+		// ★ 2026-12-06 第四十六次重钉（L386／第 257 轮·兼容代理遮蔽轮全量门收口）：★ 随链体再平移 ⇒ ★ 逐锚点实测：链体起点 `middleware.NewBuilder()` **:8740**、★ `Add(middleware.NewRecoveryMiddleware())` **:8741**、★ `Add(middleware.NewAuthMiddleware(cfg.APIKey))` **:8757**、★ `Add(middleware.NewSecurityHeadersMiddleware())` **:8760**⇒ ★ 本门按现状重钉（★ 语义锚与判据不变、★ 只是位置平移 ★★）★★
 		// ★ 漂移归属：★ **上游带入**（★ 本车道未改 `cmd/gateway/main.go` ★；★ 2026-12-05 审计归档已把这条门记为「红｜远端带入」★）★★
-		file: "cmd/gateway/main.go", from: 8740, to: 8760, // ★★ 2026-12-01 第四十次重钉（L268 轮·本地推理服务自动感知）：★ 本轮在
+		// ★ 2026-12-07 第四十七次重钉（L417／第 288 轮·全量对齐轮）：★ 随链体再平移 +34 ⇒ ★ 逐锚点实测：链体起点 `middleware.NewBuilder()` **:8774**、★ `Add(middleware.NewRecoveryMiddleware())` **:8775**、★ `Add(middleware.NewAuthMiddleware(cfg.APIKey))` **:8791**、★ `Add(middleware.NewSecurityHeadersMiddleware())` **:8794**⇒ ★ 本门按现状重钉（★ 语义锚与判据不变、★ 只是位置平移 ★★）★★
+		// ★ 漂移归属：★ **上游带入**（★ 对侧 `9f2fcf68e6`「feat(v1): add /v1/account and /v1/users/me account-probe endpoints（L410／第 281 轮）」于 2026-12-07 往 `cmd/gateway/main.go` 净增 34 行、★ 本车道本轮未改该文件 ★）★★
+		file: "cmd/gateway/main.go", from: 8774, to: 8794, // ★★ 2026-12-01 第四十次重钉（L268 轮·本地推理服务自动感知）：★ 本轮在
 		// ★ `cmd/gateway/main.go` 的 worker 接线处（★ `bg.NewLocalServiceWorker` ★）净增 **27 行**
 		// ★ ⇒ ★ 逐锚点实测 Recovery **:9435**、Auth **:9451**、SecurityHeaders **:9454**
 		// ★ ⇒ ★ 本门按现状重钉为 [9435,9454]（★ 前值 9408-9427 ★）★★
@@ -446,8 +448,9 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★（★ 仍是那 8 行的自陈注释块、★ 语义对象未变 ★★）。
 		// ★ 2026-12-05 第四十五次重钉（L345 敏感 env 三件事轮）：★ 随链体再平移 +21 ⇒ ★ 重钉 [8707,8714]
 		// ★（★ 仍是那 8 行的自陈注释块、★ 语义对象未变 ★★；★ 逐字实测「Logging 必须排在 Auth」在 **:8707** ★）。
-// ★ 2026-12-06 第四十六次重钉（L386／第 257 轮）：★ 随链体再平移 ⇒ ★ 逐字实测「Logging 必须排在 Auth」在 **:8743** ⇒ ★ 重钉 [8743,8750]（★ 仍是那 8 行的自陈注释块、★ 语义对象未变 ★★；★ 前值 8707-8714 ★）★
-		file: "cmd/gateway/main.go", from: 8743, to: 8750,
+		// ★ 2026-12-06 第四十六次重钉（L386／第 257 轮）：★ 随链体再平移 ⇒ ★ 逐字实测「Logging 必须排在 Auth」在 **:8743** ⇒ ★ 重钉 [8743,8750]（★ 仍是那 8 行的自陈注释块、★ 语义对象未变 ★★；★ 前值 8707-8714 ★）★
+		// ★ 2026-12-07 第四十七次重钉（L417／第 288 轮）：★ 随链体再平移 +34 ⇒ ★ 逐字实测「Logging 必须排在 Auth」在 **:8777** ⇒ ★ 重钉 [8777,8784]（★ 仍是那 8 行注释块、★ 语义锚与判据不变 ★★；★ 前值 8743-8750 ★）★
+		file: "cmd/gateway/main.go", from: 8777, to: 8784,
 		mustContain: "Logging 必须排在 Auth", kind: evidenceComment,
 		why: "「Logging 必须在 Auth 之外」的**自陈注释**",
 	},
@@ -519,8 +522,9 @@ var requestSurfaceDocEvidence = []docEvidence{
 		// ★（★ 仍是那 6 行注释块、★ 语义锚与判据不变 ★★）。
 		// ★ 2026-12-05 第四十五次重钉（L345 敏感 env 三件事轮）：★ 随链体再平移 +21 ⇒ ★ 重钉 [8660,8665]
 		// ★（★ 仍是那 6 行注释块、★ 语义锚与判据不变 ★★；★ 逐字实测「maintain 与 mobile」在 **:8660** ★）。
-// ★ 2026-12-06 第四十六次重钉（L386／第 257 轮）：★ 随链体再平移 ⇒ ★ 逐字实测「maintain 与 mobile」在 **:8696** ⇒ ★ 重钉 [8696,8701]（★ 仍是那 6 行注释块、★ 语义锚与判据不变 ★★；★ 前值 8660-8665 ★）★
-		file: "cmd/gateway/main.go", from: 8696, to: 8701,
+		// ★ 2026-12-06 第四十六次重钉（L386／第 257 轮）：★ 随链体再平移 ⇒ ★ 逐字实测「maintain 与 mobile」在 **:8696** ⇒ ★ 重钉 [8696,8701]（★ 仍是那 6 行注释块、★ 语义锚与判据不变 ★★；★ 前值 8660-8665 ★）★
+		// ★ 2026-12-07 第四十七次重钉（L417／第 288 轮）：★ 随链体再平移 +34 ⇒ ★ 逐字实测「maintain 与 mobile」在 **:8730** ⇒ ★ 重钉 [8730,8735]（★ 仍是那 6 行注释块、★ 语义锚与判据不变 ★★；★ 前值 8696-8701 ★）★
+		file: "cmd/gateway/main.go", from: 8730, to: 8735,
 		// ★★★ 【2026-11-24 合并并行车后】：★ 并行车也独立重钉过同一锚点、
 		// ★★★ 其区间写作 **[9161,9166]**（★ 正好是那 6 行注释块）★★
 		// ★★★ ⇒ ★★ **本门保留 [9161,9168]**（★ 与设计页

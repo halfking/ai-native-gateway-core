@@ -61,6 +61,17 @@
 /routing-opt/ml	bare-ident	1
 /slow/	func-lit	1
 /stats	func-lit	1
+# ★ 2026-12-07 L417 轮补登：★ 对侧 L410 轮（9f2fcf68e6「feat(v1): add /v1/account
+# ★ and /v1/users/me account-probe endpoints」）★ 挂载的两条路由 ★ 形态是
+# ★ bare-ident（mux.Handle("/v1/account", accountHandler) ⇒ handler 是具名变量
+# ★ 而非函数字面量）★ ⇒ 路由索引看不见它们 ★。
+# ★ ★ 姊妹门 cmd/gateway/dataplane_guard_surface_test.go 的 routeLedger 已于
+# ★ e7d0e25fa7 把这两条登记为 classExempt（理由「账户探活面（Claude CLI 启动期），
+# ★ 无内容出上游」）★★ ⇒ 本门此前只是**漏登** ⇒ 本轮补齐。
+# ★ ★ 诚实标注：★ 这里是【记账】不是【修盲区】★ —— 真修法是把注册写成函数字面量
+# ★ （mux.Handle("/v1/account", accountHandler.ServeAccount)）★ 让索引看得见 ★，
+# ★ 但那要改 cmd/gateway/main.go 的注册形态 ⇒ 属产品代码变更 ⇒ 登记为未闭合项。
+/v1/account	bare-ident	1
 /v1/audio/analyze	call	1
 /v1/audio/converse	call	1
 /v1/audio/refine	call	1
@@ -93,6 +104,9 @@
 /v1/sessions/	bare-ident	1
 /v1/summarize	call	1
 /v1/summarize/title	call	1
+# ★ 2026-12-07 L417 轮补登：★ 同上（/v1/users/me ★ 对侧 L410 轮 9f2fcf68e6 挂载 ★
+# ★ 形态 bare-ident ⇒ 路由索引看不见）★ ⇒ 与 /v1/account 同批补齐 ★。
+/v1/users/me	bare-ident	1
 /v1/userscript/captures	bare-ident	1
 /v1beta/models/	bare-ident	1
 /v2/	call	1

@@ -88,9 +88,9 @@ func cookieDomain(r *http.Request) string {
 		//   host-only 一定被浏览器接受；而「跨注册域共享」本来就不可能靠
 		//   Domain 属性实现（浏览器同样拒收非父域）⇒ 这条降级不牺牲任何
 		//   **本来就成立**的能力。
-	slog.Warn("admin session cookie: 解析出的 cookie 域不覆盖请求 Host ⇒ 降级 host-only",
-		"cookie_domain", domain, "host", host,
-		"hint", "检查 LLM_GATEWAY_COOKIE_DOMAIN / LLM_GATEWAY_SITE_DOMAIN 是否为该部署的真实域名")
+		slog.Warn("admin session cookie: 解析出的 cookie 域不覆盖请求 Host ⇒ 降级 host-only",
+			"cookie_domain", domain, "host", host,
+			"hint", "检查 LLM_GATEWAY_COOKIE_DOMAIN / LLM_GATEWAY_SITE_DOMAIN 是否为该部署的真实域名")
 		return ""
 	}
 	return domain

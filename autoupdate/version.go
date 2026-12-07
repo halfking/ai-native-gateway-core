@@ -213,6 +213,7 @@ func FormatVersion(v string) string {
 //	  maintain 发布源最新只有 2.6.20/3220 ⇒ 检索面每小时报一次「有新版」⇒ 装下去即降级。
 //
 // 判别形态（不靠猜）：**末段是纯数字** ⇒ 该后缀是构建序号 ⇒ 剥掉即得版本线核心。
+//
 //	"2.6.20-rc.1"     ⇒ 末段 "rc.1" 非纯数字 ⇒ 保留预发布语义（core = 原串）
 //	"2.6.20"          ⇒ 无后缀 ⇒ core = 原串
 //	"1.13.0-770"      ⇒ 末段纯数字 ⇒ core = "1.13.0"、seq = 770
@@ -273,9 +274,10 @@ func ExtractBuildSeq(v string) int {
 //
 // ★ 为什么不用纯 semver：见本文件上方「构建元数据版本」的真机读数。
 // ★ 为什么**不**直接用 build_seq 单独比较：build_seq 是**机器级**计数器
-//   （scripts/bump-version.sh 头注：211 的 docker 蓝绿路径在目标机上自增、
-//   245/154 在部署机上自增 ⇒ 两套计数器互不可见、跨环境序号不可比）
-//   ⇒ 只在**同一条版本线内**用它做 tie-break，跨版本线一律以 semver 为准。
+//
+//	（scripts/bump-version.sh 头注：211 的 docker 蓝绿路径在目标机上自增、
+//	245/154 在部署机上自增 ⇒ 两套计数器互不可见、跨环境序号不可比）
+//	⇒ 只在**同一条版本线内**用它做 tie-break，跨版本线一律以 semver 为准。
 func CompareRelease(currentVersion string, currentSeq int, relVersion string, relSeq int) int {
 	if c := CompareVersions(VersionCore(currentVersion), VersionCore(relVersion)); c != 0 {
 		return c

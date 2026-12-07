@@ -18,7 +18,7 @@
 #   `internal/vitestfastguard/gate_test.go`
 #   ⇒ ★ 清单与规则算出的集合不一致 ⇒ **门红** ★
 #
-# ★ 规则 A ｜ 命中 213 文件 ｜ 用例 1947 ｜ 扫描 669 文件
+# ★ 规则 A ｜ 命中 216 文件 ｜ 用例 1968 ｜ 扫描 673 文件
 # ★ ★ **数字会漂**（★ 仓库一变就过期 ★）⇒ ★ **别拿它当事实源** ★
 # ★ ★ 事实源 = 规则当前算出的集合 ★（★ 由门断言 ★）★
 src/App.route-transition.spec.ts
@@ -93,6 +93,7 @@ src/composables/useDataViewMode.spec.ts
 src/composables/useDegradationMarker.test.ts
 src/composables/useDeploySeqUpdate.spec.ts
 src/composables/useEmergencyDiagnostic.test.ts
+src/composables/useIaPreview.test.ts
 src/composables/useIncidentDiagnosis.test.ts
 src/composables/useLiveStreamFilters.test.ts
 src/composables/useModelRecentStatusStrip.test.ts
@@ -109,7 +110,9 @@ src/composables/useTurnTitleSummary.test.ts
 src/composables/useWorkMode.test.ts
 src/composables/useWorkTypes.test.ts
 src/config/appEntryEndpointGate.test.ts
+src/config/appNav.next.test.ts
 src/config/appNav.test.ts
+src/config/maintainHost.test.ts
 src/config/menuConfigSync.test.ts
 src/config/navCounts.test.ts
 src/config/navCoverage.test.ts

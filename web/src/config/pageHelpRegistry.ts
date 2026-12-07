@@ -159,8 +159,18 @@ const entries: PageHelpEntry[] = [
   { match: '/admin/prompt-injection', id: 'prompt-injection', titleKey: 'pageHelp.title.promptInjection' },
   { match: '/admin/pi-analysis', id: 'pi-analysis', titleKey: 'pageHelp.title.piAnalysis' },
   { match: '/admin/plugin-settings', id: 'plugin-settings', titleKey: 'pageHelp.title.pluginSettings' },
-  // 自更新并入更新与激活；保留 match 兼容旧书签 → 实际页为 update-activate
-  { match: '/customer/update-activate', id: 'update-activate', titleKey: 'pageHelp.title.updateActivate' },
+  // 自更新并入更新与激活（2026-12-07 IA 合并轮）；match 指向实际页。
+  // ★ id 仍是内容键 `self-update`（= content/page-help/self-update.<locale>.md，
+  //   ★ 那份正文讲的就是本页内嵌的自更新面板）★，titleKey 用对侧的
+  //   `pageHelp.title.updateActivate`（抽屉标题＝「更新激活与自更新页说明」）。
+  //   ★ id 与 titleKey 允许不同是本注册表的既有口径（见 pageHelpRegistry.test.ts
+  //   ★ 「同一 id 的多条登记…titleKey 可按页面语境不同」）★。
+  // ★ 2026-12-07 L417 轮订正：IA 合并轮把 id 改成了 `update-activate`、却没有
+  //   同步新增/重命名正文 ⇒ 门「缺内容文件 update-activate」＋「孤儿内容文件
+  //   self-update」双红。此处只改回 id、**不动 7 份已翻译正文**（避免再扩大
+  //   待母语校对面）；「更新与激活」页的 license 激活部分仍无独立正文 ⇒
+  //   登记为未闭合项，不在本轮补写。
+  { match: '/customer/update-activate', id: 'self-update', titleKey: 'pageHelp.title.updateActivate' },
   { match: '/admin/proxy', id: 'proxy', titleKey: 'pageHelp.title.proxy' },
 
   // ── 接入指南 ──

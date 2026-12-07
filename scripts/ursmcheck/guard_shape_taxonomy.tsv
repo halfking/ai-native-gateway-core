@@ -47,6 +47,7 @@ scripts/check-frontend-lockfiles.sh	gate	true	自判成败的检查脚本：★ 
 scripts/check-skills-package.py	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 scripts/checks/guards-sync.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 scripts/checks/session-analytics-checklist-gate.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/deploy-and-verify-prod.sh	gate	true	自判成败的**生产部署＋验证**脚本：★ 四段（环境／迁移／重启／API）各带 `exit 1` ⇒ ★ 末尾按 `ALL_FOUND` 决定 `exit 0`／`exit 1` ⇒ ★ 退出码承载判据语义；★ L417 轮补登（★ 本轮同时给第 175 行的 curl 赋值补 `|| true` ⇒ ★ 免得网关没起来时以裸 curl 退出码 7 中止 ★）
 scripts/deploy-seamless-dd_unq_guard_test.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 scripts/diagnose_selfcheck.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 scripts/dual-remote-check.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
@@ -57,6 +58,7 @@ scripts/guards/check-shell-vacuous-assertion.sh	gate	true	自判成败的检查�
 scripts/guards/check-win-test-baseline.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 scripts/health-check-154.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 scripts/migration-precheck.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/monitoring/check-local-providers.sh	census	false	只出事实/报告、★ 不判成败 ⇒ 无红出口是**正确**的：★ 逐个 curl 本地推理服务的 `/v1/models`、★ 把结果**打印成文字**（★ 「✅ OK」／「❌ FAIL」／「⚠️」 ★）⇒ ★ ⇒ ★ **脚本本身永远以 0 退出**（★ 本轮实测：★ 本地 8082／1234／8086 都没在跑、★ 它照样打印一堆 FAIL、★ 退出码仍是 0 ★）⇒ ★ ⇒ **失败信息只给��看、★ 不参与任何 CI 判据** ⇒ ★ ⇒ 定性为 census
 scripts/monitoring/passive-fingerprint-check.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 scripts/mutate-14336-board-single-scan-gate.py	mutator	true	变异注入器：★ 故意把树改坏、★ 让**别的**门红 ⇒ 它自己的红出口只表示「变异没生效」⇒ ≠ 判据语义
 scripts/partition/check-partition-health.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
@@ -73,6 +75,8 @@ scripts/test-pg-instance-sync-guardrails.sh	gate	true	自判成败的检查脚�
 scripts/test-verify-ursm-v2-rollout.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 scripts/verify-211-deployment.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 scripts/verify-245-per-model.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-auto-model-switching.sh	gate	true	显式校验构建、测试和本地网关探测。失败时 fail 退出 1。
+scripts/verify-batch-delete.sh	gate	true	自判成败的验证脚本：聚合各步结果进 EXIT_CODE 并 `exit "$EXIT_CODE"`（含类型检查警告降级为非阻塞）⇒ 退出码承载判据语义
 scripts/verify-bodies-hot-schema-offline.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 scripts/verify-bodies-hot-schema.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 scripts/verify-build-contents.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
@@ -98,7 +102,9 @@ scripts/verify-pricing-management-211.sh	gate	true	自判成败的检查脚本�
 scripts/verify-privacy-compliance.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 scripts/verify-statistics-api-endpoints.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 scripts/verify-statistics-pages.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-subscription-plans-api.sh	gate	true	自判成败的**套餐 API 验证**脚本：★ L417 轮**修掉了它原本的哑弹** —— 此前 `--connect-timeout5`／`-w "%{http_code}""$API_URL"`／`Bearer$ADMIN_TOKEN`／`"base_price_cents""is_active"` 四处缺空格 ⇒ ★ 脚本在第 0 步就退出 1／2／**永远验不到任何东西** ⇒ ★ 另有失败分支只 `echo ❌` 不改退出码 ⇒ ★ 本轮改成失败计数（`FAIL_COUNT=$((FAIL_COUNT + 1))`）＋ 末尾 `exit 1` ⇒ ★ 退出码现在真的承载判据语义
 scripts/verify-ursm-v2-rollout.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-window-quota-metrics.sh	gate	true	自判成败的指标验证脚本：curl /metrics 探测窗口配额指标存在性，缺依赖/缺指标时显式 `exit 1` ⇒ 退出码承载判据语义（Week 1 Day 2 交付物）
 scripts/verify_partition_architecture.sh	gate	true	自判成败的分区架构验证：★ 原本就**对**（★ `check_xxx … || local_ok=false` 把失败吸收成计数、★ main 按计数 return ★）⇒ ★ 本轮只把 `exit $?` 写成**显式**形态、★ 让机械口径能认出来 ★
 scripts/verify_sanitize_optimization.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 web-mobile/scripts/anchor-check.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
@@ -153,7 +159,3 @@ web/scripts/i18n-jargon-runtime-check.mjs	gate	true	自判成败的检查脚本�
 web/scripts/public-render-check.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 web/scripts/responsive-audit.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 web/scripts/ui-audit.mjs	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
-scripts/monitoring/check-local-providers.sh	census	false	只出事实/报告、★ 不判成败 ⇒ 无红出口是**正确**的：★ 逐个 curl 本地推理服务的 `/v1/models`、★ 把结果**打印成文字**（★ 「✅ OK」／「❌ FAIL」／「⚠️」 ★）⇒ ★ ⇒ ★ **脚本本身永远以 0 退出**（★ 本轮实测：★ 本地 8082／1234／8086 都没在跑、★ 它照样打印一堆 FAIL、★ 退出码仍是 0 ★）⇒ ★ ⇒ **失败信息只给��看、★ 不参与任何 CI 判据** ⇒ ★ ⇒ 定性为 census
-scripts/verify-auto-model-switching.sh	gate	true	显式校验构建、测试和本地网关探测。失败时 fail 退出 1。
-scripts/verify-batch-delete.sh	gate	true	自判成败的验证脚本：聚合各步结果进 EXIT_CODE 并 `exit "$EXIT_CODE"`（含类型检查警告降级为非阻塞）⇒ 退出码承载判据语义
-scripts/verify-window-quota-metrics.sh	gate	true	自判成败的指标验证脚本：curl /metrics 探测窗口配额指标存在性，缺依赖/缺指标时显式 `exit 1` ⇒ 退出码承载判据语义（Week 1 Day 2 交付物）

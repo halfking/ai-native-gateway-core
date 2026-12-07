@@ -9,7 +9,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
-	
+
 	"github.com/kxpms/llm-gateway-go/installer-gui/internal/core"
 	"github.com/kxpms/llm-gateway-go/installer-gui/internal/database"
 	"github.com/kxpms/llm-gateway-go/installer-gui/internal/service"

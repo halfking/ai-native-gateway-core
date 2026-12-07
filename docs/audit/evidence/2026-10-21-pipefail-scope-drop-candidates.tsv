@@ -117,6 +117,7 @@ scripts/local-models/modelctl.sh	54	is_running	var-write	bare	bulk	real-defect-c
 scripts/local-r112-smoke.sh	49	check	var-write	judgment	unknown	needs-human-read	grep-q	consumed	if echo "$out" | grep -q "$expected"; then
 scripts/local-r112-smoke.sh	54	check	var-write	bare	unknown	needs-human-read	head	discarded	echo "    actual: $(echo "$out" | head -3 | tr '\n' ' ' | cut -c1-200)"
 scripts/local-r112-smoke.sh	59	check	var-write	bare	unknown	needs-human-read	head	discarded	echo "    output: $(echo "$out" | head -3 | tr '\n' ' ' | cut -c1-200)"
+scripts/local-v4-preflight.sh	96	check_external_networks	var-write	judgment	unknown	needs-human-read	grep-q	consumed	if printf '%s\n' "$DOCKER_NETWORKS" | grep -qx "$n"; then
 scripts/pre-commit-check.sh	96	run_check	var-write	bare	unknown	needs-human-read	head	discarded	echo "$out" | head -10 | sed 's/^/         /'
 scripts/rollback-154.sh	100	check_backup_exists	var-write	value	scalar	safe-single-line	head	consumed	local latest_backup=$(echo "$backups" | head -1)
 scripts/rollback-154.sh	242	verify_rollback	var-write	judgment	scalar	safe-single-line	grep-q	consumed	if [[ -n "$health" ]] && echo "$health" | grep -q "healthy"; then
@@ -178,13 +179,13 @@ tests/deploy_sops_test.sh	294	test_scan_secrets_does_not_exempt_non_sops	var-wri
 tests/functional/web-ui-test.sh	96	test_html_content	var-write	judgment	bulk	real-defect-candidate	grep-q	consumed	if echo "$response" | grep -q "$content"; then
 tests/git_enumeration_quote_path_contract_test.sh	99	is_z_line	var-write	bare	unknown	needs-human-read	grep-q	discarded	printf '%s' "${l}" | grep -qE '(^|[[:space:]"'"'"'])-z([[:space:]"'"'"',;)]|$)'
 tests/lib/fake-remote-host.sh	123	fake_host_setup	var-write	bare	scalar	safe-single-line	grep-q	consumed	echo "$base" | grep -qE '^[0-9]{3}_' || continue
-tests/mock-system-test/run-mock-only.sh	320	run_gates	var-write	judgment	bulk	real-defect-candidate	grep-q	consumed	if echo "$body" | grep -q 'mock-vendor-'; then
-tests/mock-system-test/run-mock-only.sh	323	run_gates	var-write	value	bulk	real-defect-candidate	head	consumed	echo "G4 FAILED: body=$(echo "$body" | head -c 400)"
-tests/mock-system-test/run-mock-only.sh	332	run_gates	var-write	judgment	bulk	real-defect-candidate	grep-q	consumed	if echo "$admin_body" | grep -qE '"(access_token|token)"[[:space:]]*:[[:space:]]*"[^"]+"'; then
-tests/mock-system-test/run-mock-only.sh	335	run_gates	var-write	bare	bulk	real-defect-candidate	head	discarded	echo "G5 FAILED: admin login 没拿到 token: $(echo "$admin_body" | head -c 300)"
-tests/mock-system-test/run-mock-only.sh	373	run_gates	var-write	value	scalar	safe-single-line	head	consumed	echo "G6 FAILED: day=$g6_yesterday 的日报口径不对 code=$g6_code version='$g6_ver' projection.source='$g6_src' body=$(echo "$g6_body" | head -c 300)"
-tests/mock-system-test/run-mock-only.sh	446	stack_smoke	var-write	judgment	bulk	real-defect-candidate	grep-q	consumed	if echo "$body" | grep -q 'data: \[DONE\]'; then
-tests/mock-system-test/run-mock-only.sh	449	stack_smoke	var-write	bare	bulk	real-defect-candidate	head	discarded	die "stream smoke failed: $(echo "$body" | head -c 300)"
+tests/mock-system-test/run-mock-only.sh	417	run_gates	var-write	judgment	bulk	real-defect-candidate	grep-q	consumed	if echo "$body" | grep -q 'mock-vendor-'; then
+tests/mock-system-test/run-mock-only.sh	420	run_gates	var-write	value	bulk	real-defect-candidate	head	consumed	echo "G4 FAILED: body=$(echo "$body" | head -c 400)"
+tests/mock-system-test/run-mock-only.sh	429	run_gates	var-write	judgment	bulk	real-defect-candidate	grep-q	consumed	if echo "$admin_body" | grep -qE '"(access_token|token)"[[:space:]]*:[[:space:]]*"[^"]+"'; then
+tests/mock-system-test/run-mock-only.sh	432	run_gates	var-write	bare	bulk	real-defect-candidate	head	discarded	echo "G5 FAILED: admin login 没拿到 token: $(echo "$admin_body" | head -c 300)"
+tests/mock-system-test/run-mock-only.sh	470	run_gates	var-write	value	scalar	safe-single-line	head	consumed	echo "G6 FAILED: day=$g6_yesterday 的日报口径不对 code=$g6_code version='$g6_ver' projection.source='$g6_src' body=$(echo "$g6_body" | head -c 300)"
+tests/mock-system-test/run-mock-only.sh	643	stack_smoke	var-write	judgment	bulk	real-defect-candidate	grep-q	consumed	if echo "$body" | grep -q 'data: \[DONE\]'; then
+tests/mock-system-test/run-mock-only.sh	646	stack_smoke	var-write	bare	bulk	real-defect-candidate	head	discarded	die "stream smoke failed: $(echo "$body" | head -c 300)"
 tests/rotate_credentials_test.sh	133	test_list	var-write	judgment	unknown	needs-human-read	grep-q	consumed	if echo "$out" | grep -q "SSH_PASS_252" && echo "$out" | grep -q "PG_PASS_KAIXUAN1"; then
 tests/rotate_credentials_test.sh	183	test_dry_run_no_io	var-write	judgment	unknown	needs-human-read	grep-q	consumed	if ! echo "$out" | grep -q "Dry-run:.*1"; then
 tests/routing/layer1_direct/test_protocol_conversion.sh	191	test_streaming_conversion	var-write	judgment	bulk	real-defect-candidate	grep-q	consumed	if echo "$output" | grep -q '"choices"'; then

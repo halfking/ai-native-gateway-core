@@ -226,7 +226,18 @@ function linkActive(entry: ResolvedItem): boolean {
   font-weight: 700;
   text-align: center;
 }
-@media (max-width: 1023px) {
+/*
+  ★ 2026-12-07 L417 轮订正：原写 1023px（白名单外）⇒ 收敛到白名单值 1024。
+  ★ 依据＝仓内 CSS 断点惯例：`config/breakpoints.ts` 的 desktop 档＝1024，
+  ★ 全仓 36 处 `max-width: 1024px`（含本壳同族 `components/ui/FilterBar.vue:277`
+  ★ 与 `components/shell/AppTopbar.vue` 体系）★，白名单值 480/640/768/1024/1440。
+  ★ ★ 1px 边界语义：1023 → 1024 后，恰好 1024px 视口由「显示侧栏」变为「隐藏侧栏」★
+  ★ ⇒ ★ 这不是纯读数订正、★ 是行为微调（1px 断点差）★。
+  ★ 选它而非 767.98 分数写法：分数边界是 window-class 层（compact 上界）的专用形态，
+  ★ `styles/hyper.css` 那两处有专门的门豁免（见 gates.spec.ts:78）★；本处是
+  ★ 「desktop 档以下不显示侧栏」⇒ 与 desktop=1024 档位对齐最贴切。
+*/
+@media (max-width: 1024px) {
   .ia-sidebar {
     display: none;
   }

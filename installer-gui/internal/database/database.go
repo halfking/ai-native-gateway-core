@@ -94,11 +94,14 @@ func Initialize(cfg *Config) error {
 //
 // 为什么：原实现是两次独立 Exec —— ① 执行迁移文件 ② 往 schema_migrations 插版本行。
 // ⇒ 若 ① 成功而 ② 失败（磁盘满 / 进程被杀 / 并发实例同时启动），
-//   下次启动会**重新执行**同一份迁移 ⇒
-//   · 迁移本身幂等（IF NOT EXISTS / ON CONFLICT）⇒ 侥幸没事；
-//   · 迁移**不幂等**（带 INSERT/UPDATE/ALTER）⇒ 直接写坏数据。
+//
+//	下次启动会**重新执行**同一份迁移 ⇒
+//	· 迁移本身幂等（IF NOT EXISTS / ON CONFLICT）⇒ 侥幸没事；
+//	· 迁移**不幂等**（带 INSERT/UPDATE/ALTER）⇒ 直接写坏数据。
+//
 // ⇒ 而本仓的迁移文件里**已经有** CREATE INDEX / INSERT 这类非幂等语句，
-//   ⇒ 「侥幸没事」不成立 ⇒ 必须事务化。
+//
+//	⇒ 「侥幸没事」不成立 ⇒ 必须事务化。
 func applyMigrations(db *sql.DB) error {
 	// 创建迁移记录表
 	_, err := db.Exec(`

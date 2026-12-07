@@ -111,14 +111,14 @@ func (i *Installer) GenerateConfig() error {
 	configPath := filepath.Join(i.config.InstallPath, ".env")
 
 	values := map[string]string{
-		"LLM_GATEWAY_MODE":      i.config.Mode,
-		"LLM_GATEWAY_PORT":      i.config.Port,
-		"LLM_GATEWAY_DATA_DIR":  i.config.DataDir,
-		"LLM_GATEWAY_DB_PATH":   filepath.Join(i.config.DataDir, "db", "llm-gateway.db"),
-		"ADMIN_USER":            i.config.AdminUser,
-		"ADMIN_EMAIL":           i.config.AdminEmail,
-		"LOG_LEVEL":             "info",
-		"LOG_DIR":               filepath.Join(i.config.DataDir, "logs"),
+		"LLM_GATEWAY_MODE":     i.config.Mode,
+		"LLM_GATEWAY_PORT":     i.config.Port,
+		"LLM_GATEWAY_DATA_DIR": i.config.DataDir,
+		"LLM_GATEWAY_DB_PATH":  filepath.Join(i.config.DataDir, "db", "llm-gateway.db"),
+		"ADMIN_USER":           i.config.AdminUser,
+		"ADMIN_EMAIL":          i.config.AdminEmail,
+		"LOG_LEVEL":            "info",
+		"LOG_DIR":              filepath.Join(i.config.DataDir, "logs"),
 	}
 	for k, v := range values {
 		if strings.ContainsAny(v, "\n\r") {

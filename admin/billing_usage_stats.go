@@ -23,7 +23,7 @@ type UsageStats struct {
 // GET /api/admin/billing/usage-stats?scope=tenant|org|user&tenant_id=...&org_id=...&user_id=...
 func (h *Handler) handleUsageStats(w http.ResponseWriter, r *http.Request) {
 	// 获取查询参数
-	scope := r.URL.Query().Get("scope")     // tenant|org|user，默认 tenant
+	scope := r.URL.Query().Get("scope") // tenant|org|user，默认 tenant
 	tenantID := r.URL.Query().Get("tenant_id")
 	orgID := r.URL.Query().Get("org_id")
 	userID := r.URL.Query().Get("user_id")

@@ -47,7 +47,9 @@ func captureReasoningThenAnswer(reasoning, answer string) *audit.StreamCapture {
 //
 // 真实形态（211 实测）：模型连续多轮回复**逐字相同**，但每轮 reasoning 不同。
 // ⇒ 若 capture 把 reasoning 混进指纹 ⇒指纹每轮都不同 ⇒ 快道永久失效
-//   ⇒ 真复读反而抓不住（★ 这就是缺陷 A ★）。
+//
+//	⇒ 真复读反而抓不住（★ 这就是缺陷 A ★）。
+//
 // ⇒ 本测试把**真实 capture** 接进 guard，断言快道仍能识别复读。
 func TestLoopGuardFastLaneOverRealCapture(t *testing.T) {
 	withLoopGuardSettings(t, map[string]int{
@@ -93,11 +95,14 @@ func TestLoopGuardFastLaneOverRealCapture(t *testing.T) {
 // TestLoopGuardRealCaptureExcludesReasoning 钉契约 J 的第二面（口径自证）：
 //
 // 同一批 capture，**断言正文面与审计面确实不同** ——
-//   · AnswerContentSnapshot（喂 guard 的那份）⇒ 只有正文、无 reasoning
-//   · TextContentSnapshot（审计面那份）      ⇒ 含 reasoning（审计需要区分段落）
+//
+//	· AnswerContentSnapshot（喂 guard 的那份）⇒ 只有正文、无 reasoning
+//	· TextContentSnapshot（审计面那份）      ⇒ 含 reasoning（审计需要区分段落）
+//
 // ⇒ 这条把「两个 getter 的口径差异」钉死：若哪天有人让两者等价，
-//  审计面会丢 reasoning（审计回归）；若让两者都含 reasoning，
-//   守卫快道又会失效（缺陷 A 复现）。
+//
+//	审计面会丢 reasoning（审计回归）；若让两者都含 reasoning，
+//	 守卫快道又会失效（缺陷 A 复现）。
 func TestLoopGuardRealCaptureExcludesReasoning(t *testing.T) {
 	sc := captureReasoningThenAnswer("这段思考不该进指纹。", "这段才是正文。")
 

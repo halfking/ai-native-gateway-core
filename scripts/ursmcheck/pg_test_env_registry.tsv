@@ -60,6 +60,7 @@ LLM_GATEWAY_PROVIDER_COST_RECONCILIATION_ENABLED	component	特性开关：成本
 LLM_GATEWAY_REALDB_ALLOW_ANY_DSN	dangerous	授权开关：=1 才允许 sales realdb 腿连任意 DSN（一次性容器）；缺省时库名守卫 fail-closed 只认 test/scratch/realdb（2026-11-08 报价审计轮 W1 腿登记）
 LLM_GATEWAY_REDIS_ADDR	component	Redis 地址（host:port），绝不能填 PG DSN
 LLM_GATEWAY_RUN_LIVE_OBSERVATION	component	允许打线上观测（布尔），与真库腿无关
+LLM_GATEWAY_SITE_DOMAIN	component	站点域（★ 生产侧 `cmd/gateway/freellm_visibility_init.go` 读它派生 FreeLLM 落地 URL、★ 测试侧 `admin/auth_cookie_domain_test.go` 读它做 cookie Domain 往返断言 ★）⇒ ★ 与「连哪个库」无关、★ 不选 PG 目标、★ 不取消连库保护 ⇒ 故不进事实源（★ L417 轮补登记：★ 对侧 `935fb996cb`「feat(auth,nav): freellm SSO cookie Domain=.itestu.cn + FreeLLM 外链菜单」（2026-11-02）引入该 env、★ 当时未登记 ★）
 LLM_GATEWAY_SSOT_DRAFT	component	草稿文件路径（SSOT 导入用）
 LLM_GATEWAY_TESTDB_SIGNAL_CHILD	component	子进程模式标记（=1 时该进程走「建一次性库并阻塞等信号」分支，是父进程 spawn 出来的夹具参数）：不决定连哪个库、不取消任何保护 ⇒ 既非 DSN 也非隔离开关
 LLM_GATEWAY_USE_NEW_PROBE_MODE	component	特性开关：新探针模式
