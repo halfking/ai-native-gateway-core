@@ -7,7 +7,7 @@ import (
 
 type RoutingStage struct {
 	configResult *ConfigResult
-	dbStage      *DatabaseStage
+	dbResult     *DatabaseResult
 	workersStage *WorkersStage
 	handler      http.Handler
 }
@@ -15,7 +15,7 @@ type RoutingStage struct {
 func NewRoutingStage(configResult *ConfigResult, dbStage *DatabaseStage, workersStage *WorkersStage) *RoutingStage {
 	return &RoutingStage{
 		configResult: configResult,
-		dbStage:      dbStage,
+		dbResult:     dbStage.Result(),
 		workersStage: workersStage,
 	}
 }

@@ -9,7 +9,7 @@ import (
 
 type ShutdownStage struct {
 	configResult *ConfigResult
-	dbStage      *DatabaseStage
+	dbResult     *DatabaseResult
 	serverStage  *ServerStage
 	done         chan struct{}
 }
@@ -17,7 +17,7 @@ type ShutdownStage struct {
 func NewShutdownStage(configResult *ConfigResult, dbStage *DatabaseStage, serverStage *ServerStage) *ShutdownStage {
 	return &ShutdownStage{
 		configResult: configResult,
-		dbStage:      dbStage,
+		dbResult:     dbStage.Result(),
 		serverStage:  serverStage,
 		done:         make(chan struct{}),
 	}

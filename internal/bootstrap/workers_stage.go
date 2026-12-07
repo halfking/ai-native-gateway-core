@@ -4,13 +4,13 @@ import "context"
 
 type WorkersStage struct {
 	configResult *ConfigResult
-	dbStage      *DatabaseStage
+	dbResult     *DatabaseResult
 }
 
 func NewWorkersStage(configResult *ConfigResult, dbStage *DatabaseStage) *WorkersStage {
 	return &WorkersStage{
 		configResult: configResult,
-		dbStage:      dbStage,
+		dbResult:     dbStage.Result(),
 	}
 }
 
