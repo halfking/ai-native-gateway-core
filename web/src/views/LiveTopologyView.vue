@@ -701,16 +701,16 @@ function onSelectModel(model: string) {
   }
 
   .live-topology__body {
-    /* ★ 2026-12-08 左列收窄：260px → 220px，扩大中央拓扑区域 */
-    grid-template-columns: 220px minmax(0, 1fr);
+    /* ★ 2026-12-08 左列再次收窄：220px → 200px，进一步扩大中央拓扑区域 */
+    grid-template-columns: 200px minmax(0, 1fr);
     /* 行收进视口：第一行（左栏+拓扑）吃满剩余高度，第二行（右栏横排）
       由内容自定（max-height 240px 封顶）。
       ★ 下限 min(320px, 50vh) 见上方「行下限」注释：统计面板挤占空间时
-      第 1 行不许塌 0（塌 0 ⇒ 拓扑不可见 + 摘要浮层缩成一条缝）。
+      第 1 行不许塌 0（塌0 ⇒ 拓扑不可见 + 摘要浮层缩成一条缝）。
       ★★ 第 2 行同样要下限（2026-10-31 部署后原生复测补的）：面板本体是
       flex 列 + flex:1/min-height:0 的子面板 ⇒ 其 max-content 贡献 ≈ 0，
       auto 行在空间不足时整行塌 0 ⇒ 右栏摘要浮层照样缩成 16px 一条缝
-      （1280×713 部署后实测：左 296px / 右 16px）。下限取 min(240px,40vh)
+     （1280×713 部署后实测：左 296px / 右 16px）。下限取 min(240px,40vh)
       与该行 max-height: 240px 封顶对齐。 */
     /* ★ 2026-11-23 第十九轮调整：用户要求间隔至少 30+，增加间距。
      * 行下限从 760px 提升到 820px，确保各层之间有足够的间距（30+）。 */
@@ -719,7 +719,7 @@ function onSelectModel(model: string) {
 
   .live-topology__right {
     grid-column: 1 / -1;
-    max-height: 240px;
+    max-height:240px;
   }
 
   .live-topology__clients {
@@ -736,13 +736,13 @@ function onSelectModel(model: string) {
     min-height: min(320px, 50vh);
     /* 桌面行高已收进视口，限高交给栅格行；65vh 帽子只在窄屏起作用。 */
     max-height: none;
-  }
+ }
 }
 
 @media (min-width: 1440px) {
   .live-topology__body {
-    /* ★ 2026-12-08 左右列收窄：280px→240px, 300px→240px，扩大中央拓扑区域 */
-    grid-template-columns: 240px minmax(0, 1fr) 240px;
+    /* ★ 2026-12-08 左右列再次收窄：240px→220px, 240px→220px，进一步扩大中央拓扑区域 */
+    grid-template-columns: 220px minmax(0, 1fr) 220px;
     /* 三列单行：行高 = 本体高度 ⇒ 三列都在视口内，浮层锚列底必然可见。
        ★ 同样带 320px 下限：矮窗（如 1440×768）下统计面板挤占后剩余空间
        若小于下限，行保住 320px、交给 .main-body 滚动兜底。 */
@@ -755,7 +755,7 @@ function onSelectModel(model: string) {
   }
 
   .live-topology__right {
-    grid-column: auto;
+    grid-column:auto;
     max-height: none;
   }
 }
