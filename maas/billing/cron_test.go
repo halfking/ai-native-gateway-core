@@ -152,7 +152,7 @@ func TestShouldPreload(t *testing.T) {
 
 // TestSetupCronJobs_AllNil 测试全部组件为 nil 时的 no-op 行为。
 func TestSetupCronJobs_AllNil(t *testing.T) {
-	cj := SetupCronJobs(nil, nil, nil, nil, nil, nil)
+	cj := SetupCronJobs(nil, nil, nil, nil, nil, nil, nil)
 	if cj == nil {
 		t.Fatal("expected non-nil CronJobs handle")
 	}

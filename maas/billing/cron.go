@@ -61,6 +61,8 @@ type CronJobs struct {
 //   - windowReader: 窗口配额读取器（nil 时跳过窗口配额采集，2026-12-04 L332）
 //   - windowConfigLister: 窗口配额**配置**查询器（nil 时跳过窗口配额采集，
 //     2026-12-05 L341）
+//   - subscriptionResetter: 订阅配额重置器（nil 时跳过按订阅周期重置，
+//     2026-12-08；非 nil 时优先使用，替代旧的每月1号统一重置）
 //
 // ★ ★★ **★ 为什么【窗口配置查询器】要【单独成一个参数】、★ 而不像原来那样
 // ★ 对 lister 做类型断言 ★★（★ 2026-12-05 L341 轮实测出的真缺陷 ★）：
@@ -88,9 +90,10 @@ func SetupCronJobs(
 	packManager PackManager,
 	windowReader WindowQuotaReader,
 	windowConfigLister WindowQuotaConfigLister,
+	subscriptionResetter *SubscriptionQuotaResetter,
 ) *CronJobs {
 	if lister == nil && preloader == nil && quotaManager == nil && packManager == nil &&
-		windowReader == nil && windowConfigLister == nil {
+		windowReader == nil && windowConfigLister == nil && subscriptionResetter == nil {
 		slog.Warn("billing cron: all components nil, no jobs scheduled")
 		return &CronJobs{} // no-op
 	}
@@ -100,7 +103,7 @@ func SetupCronJobs(
 		done:     make(chan struct{}),
 	}
 
-	go cj.run(lister, preloader, quotaManager, packManager, windowReader, windowConfigLister)
+	go cj.run(lister, preloader, quotaManager, packManager, windowReader, windowConfigLister, subscriptionResetter)
 	slog.Info("billing cron jobs started")
 	return cj
 }
@@ -123,6 +126,7 @@ func (cj *CronJobs) run(
 	packManager PackManager,
 	windowReader WindowQuotaReader,
 	windowConfigLister WindowQuotaConfigLister,
+	subscriptionResetter *SubscriptionQuotaResetter,
 ) {
 	defer close(cj.done)
 
@@ -139,9 +143,24 @@ func (cj *CronJobs) run(
 		case <-cj.stopChan:
 			return
 		case now := <-ticker.C:
-			// 任务 1: 配额重置（每月 1 号 0 点）
-			if lister != nil && quotaManager != nil && shouldResetQuota(now, lastQuotaReset) {
-				slog.Info("billing cron: starting monthly quota reset")
+			// 任务 1: 配额重置（2026-12-08 改进：优先使用按订阅周期重置）
+			//
+			// ★ 旧实现：每月 1 号统一重置所有租户 ⇒ 流量尖峰 + 用户预期不符
+			// ★ 新实现：每天检查，只重置到了订阅周期的租户（如：15 号订阅 ⇒ 每月 15 号重置）
+			//
+			// 优先级：subscriptionResetter（新） > 旧的统一重置（向后兼容）
+			if subscriptionResetter != nil && shouldCheckPackExpiry(now, lastQuotaReset) {
+				// 每天 0 点检查是否有租户到了重置日
+				slog.Info("billing cron: starting subscription-based quota reset")
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+				if err := subscriptionResetter.ResetDueSubscriptions(ctx); err != nil {
+					slog.Error("billing cron: subscription quota reset failed", "error", err)
+				}
+				cancel()
+				lastQuotaReset = now
+			} else if lister != nil && quotaManager != nil && shouldResetQuota(now, lastQuotaReset) {
+				// fallback：旧的每月 1 号统一重置（向后兼容，subscriptionResetter 为 nil 时使用）
+				slog.Info("billing cron: starting legacy monthly quota reset (all tenants on day 1)")
 				resetMonthlyQuotas(lister, quotaManager)
 				lastQuotaReset = now
 			}
