@@ -288,7 +288,63 @@ src/components/live-topology/TopologyCanvas.vue(28,35): error TS2307:
 
 ---
 
-## 九、未闭合项
+## 九、部署与真机复验（2026-12-08 03:0x–03:3x）
+
+### 9.1 部署落点
+
+| 项 | 读数 |
+|---|---|
+| 部署脚本 | `bash scripts/deploy-211.sh`（`DD_SKIP_WEB_BUILD=1 DD_ALLOW_STALE_WEB=1`，纯 API 形态） |
+| 活跃槽 | `llm-gateway-211-a` @ `127.0.0.1:8781` |
+| 线上版本 | `2.6.20-9cad126c-dirty-20261208-3441` |
+| 版本身份核验 | `git show 9cad126c:internal/contextbudget/inspect.go` 含放行判据 1 处；`.../context_budget.go` 含 `ContextBudgetClientMessage` 2 处 ⇒ **线上含本轮修复** |
+| 线上二进制实测 | `grep -ac "external state the gateway cannot measure" /app/llm-gateway` = **1**（新 uncountable 文案在位）；旧文案 1 处 = tokens/bytes 分支的正确文案（符合设计） |
+
+★ **并行会话把本轮提交 rebase 改了号**：原提交 `35b18be5f2` → 新谱系里是
+`feb9d20825`（内容逐字一致，`git log -S` 定位确认）⇒ 以**内容**为准核对线上，
+不以提交号为准。
+
+### 9.2 真机复验（用 211 归档的真实请求体打线上）
+
+凭据路径：`/root/.llm-gateway-211.env` 的 `DD_ADMIN_PASSWORD` → 登录
+`/api/auth/token` → admin token → `GET /api/keys/105/reveal` 取 Codex 用的
+入站 key（`sk-jyb…`，与库 `key_prefix` 一致）⇒ 打
+`http://127.0.0.1:8781/v1/responses`。
+
+**对照实验（同一请求体，只改 tools[]）**：
+
+| 变体 | HTTP | 结果 |
+|---|---|---|
+| A 保留 `web_search`（真实形态，含 `tool_search`） | 503 / 400 | **不再 422 预算错误**；失败在**上游**（`unknown variant tool_search`） |
+| B 去掉 `web_search` | 400 | 同样失败在**上游**（`unknown variant tool_search`） |
+| C 再去掉 `tool_search` | **200** | 成功，`resp_ee3a528f…`，77072 token |
+| D 保留 `web_search`、去掉 `tool_search` | 400 | 失败在**上游**（`unknown variant web_search`） |
+| E 同 D 但去掉 `web_search` | **200** | 成功，`resp_b3c36b5c…` |
+
+★ **判读**：修复前 A/B/C/D 全部是 **422 `input cannot fit the selected
+bucket budget`**（网关本地预算门拦下，请求根本没出网关）；修复后它们
+**全部走到了上游**（错误来自上游的反序列化），E 成功 ⇒ **网关预算门不再
+误拒**。
+
+★ **残留的 `unknown variant web_search` 是另一件事**：`web_search` 作为
+provider-specific 工具类型原样透传给上游，而 `glm-5.3-flash` 的上游不认
+这个工具类型 ⇒ 上游 400。这**不是**本轮的预算门问题（请求已过本地门），
+而是「provider-specific 工具的透传兼容性」问题，属独立议题（见未闭合项 5）。
+
+### 9.3 线上 Codex 流量读数
+
+| 口径 | 读数 |
+|---|---|
+| 部署后（02:00 起）Codex 请求 | **75 成功 / 7 失败** |
+| 其中 `context_budget_exceeded` | **0**（部署前近 7 天基线 = **73**） |
+| 失败的 7 笔 | `model_not_found` 2 + `request_rejected` 2 + `provider_error` 等 ⇒ **均非预算类** |
+
+★ 部署后真实 Codex 流量里出现 `minimax-m3.1-flash` 的 **666900 token**
+成功请求 ⇒ 说明大上下文会话也不再被误拒。
+
+---
+
+## 十、未闭合项
 
 1. **真机复验**：读数全部来自**仓库级门 + 211 真实请求体的本地复现**
    + 211 DB 取证；部署后的线上验证结果见下方「部署与复验」小节。
@@ -300,10 +356,25 @@ src/components/live-topology/TopologyCanvas.vue(28,35): error TS2307:
    引用（如 `previous_response_id` + 已知上界），仍需补该字段。
 4. **同步清单剪枝**：本轮曾短暂加过 `liveTopologyTextTruncate*` 剪枝，
    已**完全撤回**（`git diff scripts/deploy-seamless-docker.sh` 为空）⇒ 无遗留。
+5. **provider-specific 工具的透传兼容性**（**独立议题**，本轮未处理）：
+   `web_search` 作为 Responses 的 provider-specific 工具被原样透传给上游
+   （`internal/ir/serialize_openai.go#serializeOpenAITools`），而
+   `glm-5.3-flash` 的上游不认这个工具类型 ⇒ 上游 400
+   `unknown variant 'web_search', expected 'function' or 'custom'`。
+   ★ 这是**上游兼容**问题（请求已过网关预算门），与本轮修的预算门无关；
+   但它意味着「Codex 用 Responses 协议 + 带 web_search + 走上游不支持该
+   工具的模型」仍会失败。
+   ⇒ 候选修法：① 上游侧透传前把 provider-specific 工具降级为 function；
+   ② 路由侧按候选能力过滤 provider-specific 工具；③ 维持现状（由
+   `tool_search`/`web_search` 客户端侧执行语义兜底）。**属 owner 裁决**，
+   本轮**登记不代改**。
+6. **其余 external 工具族未逐个核实执行方**：`web_fetch` / `file_search` /
+   `code_interpreter` / `code_execution` / `mcp` 维持 fail-closed。若其中有
+   客户端执行的，仍会误拒（未观察到生产案例）。
 
 ---
 
-## 十、关联
+## 十一、关联
 
 - 前序：`docs/audit/2026-11-14-多模态modality批判审计-inline媒体计量根修.md`
   —— 同族根修（inline 媒体从 remote 清单移出）；本轮是**同一类分类错误**
