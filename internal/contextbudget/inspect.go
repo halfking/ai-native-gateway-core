@@ -389,9 +389,38 @@ func externalTools(value any) bool {
 	for _, tool := range tools {
 		definition, _ := tool.(map[string]any)
 		typ, _ := definition["type"].(string)
-		for _, prefix := range []string{"web_search", "web_fetch", "file_search", "code_interpreter", "code_execution", "mcp"} {
-			if strings.HasPrefix(typ, prefix) {
-				return true
+		// 2026-12-07（211 生产取证轮，Codex `input cannot fit the selected
+		// bucket budget` 事故）：`web_search` **不是**上游托管的远端态。
+		//
+		// 事实：Codex 客户端在 tools[] 里声明 `{"type":"web_search",
+		// "external_web_access":true}`，由**客户端自己**执行搜索，结果由
+		// 客户端以 `web_search_call` item 回传（网关只对该 item 做 sanitize
+		// 清洗，见 security/sanitize/input_protocols.go）。网关既不执行该
+		// 工具、也不经手它取回的字节 ⇒ 把它归入「网关看不见的远端态」是
+		// **分类错误**，不是安全语义。
+		//
+		// 后果（211 实测）：Codex 走 /v1/responses 时，tools[] 里带
+		// web_search 的请求一律被 fail-closed 判成
+		// `context_budget_uncountable` ⇒ 客户端收到 422
+		// 「input cannot fit the selected bucket budget」—— 而请求其实
+		// 只有几万 token，根本没超预算。近 7 天 73 笔 Codex 请求这样失败。
+		//
+		// 与 `web_fetch` 的区别：web_fetch 的取回内容确实由上游执行并注入，
+		// 网关看不到那段字节 ⇒ 维持 fail-closed。web_search 的取回内容由
+		// 客户端持有并在下一轮回传 ⇒ 网关能计量 ⇒ 不再 fail-closed。
+		//
+		// ★ 键级判据**不放行**：googleSearch / urlContext 等键是 Gemini
+		// grounding 形态——由**上游**执行检索并把结果注入上下文，网关同样
+		// 看不到那段字节 ⇒ 维持 fail-closed。即使 type 同时写着 web_search，
+		// 键级判据仍生效（键是更具体的执行方证据）。
+		//
+		// ⇒ 放行 web_search 的实现形态：跳过**前缀**判据这一项，但**键级**
+		// 判据照常执行（故 googleSearch + web_search 的组合仍 fail-closed）。
+		if !strings.HasPrefix(typ, "web_search") {
+			for _, prefix := range []string{"web_fetch", "file_search", "code_interpreter", "code_execution", "mcp"} {
+				if strings.HasPrefix(typ, prefix) {
+					return true
+				}
 			}
 		}
 		for _, key := range []string{"googleSearch", "google_search", "googleSearchRetrieval", "retrieval", "urlContext", "url_context"} {
