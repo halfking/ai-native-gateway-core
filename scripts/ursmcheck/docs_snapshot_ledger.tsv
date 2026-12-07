@@ -894,7 +894,7 @@ docs/audit/2026-10-24-R76-compression-sessions生产恒500根因与修复.md	4ba
 docs/audit/2026-10-24-R80-端点变快但数据变错-截断摘要被当完整结果缓存.md	9c9995d21d8954e540f222b2f1a52da8733c7965	2026-10-24	2	0	
 docs/audit/2026-10-24-R82-备份摘要读法回归-53个文件单遍gzip读不出.md	8ccde02c640520c38668cc75318535bc1a5f234a	2026-10-24	2	0	
 docs/audit/2026-10-24-R84-turns-sessions-500-排序键无索引可提供.md	588d85b84804e1ce72acd0e1e680f6e1147b7a59	2026-10-24	1	0	
-docs/audit/2026-10-24-magpie-v0.1.1367-改造落地审计.md	a91e707b0ce47d28db7930a8ce586e018756c2b1	2026-12-07	82	0	
+docs/audit/2026-10-24-magpie-v0.1.1367-改造落地审计.md	1dfcc485ca0b26ab39f0999be0dc8d98a860a4a6	2026-12-08	82	0	
 docs/audit/2026-10-25-R153-变异脚本隔离副本化与迁移顺序门.md	a9ae7aa50fe754a62921f1a4e1483c2c859d659e	2026-10-25	1	0	
 docs/audit/2026-10-25-文案门扩源码面与普通属性插值门.md	92802ad69b52c9a894ce824e4ac56b2ac77402cf	2026-10-25	2	0	
 docs/audit/2026-10-25-移动端破折号清零与判据盲区.md	259a61cedaf70a65dc1fee81e7afbac4d91f8e35	2026-10-25	1	0	
@@ -1563,7 +1563,7 @@ docs/statistics-standardization-implementation-plan.md	57a2332aac93b80dd70a7082b
 docs/storage/2026-09-24-hotzone-dual-mode-plan.md	4e0298a734e84168e71fae95b2b35e8be54c5882	2026-10-05	6	0	
 docs/storage/deployment-guide.md	42288f465e515012c438fc6ecd645cf8c1ca2d3f	2026-10-01	1	0	
 docs/subscription-plans-completion-checklist.md	ec601cc5dfb28fd88613df0770eb31140ec7a14a	2026-12-06	2	0	
-docs/subsystems/request-surface.md	a91e707b0ce47d28db7930a8ce586e018756c2b1	2026-12-07	3	0	
+docs/subsystems/request-surface.md	1dfcc485ca0b26ab39f0999be0dc8d98a860a4a6	2026-12-08	3	0	
 docs/task-audit-and-revised-plan.md	94600dd43b928222c4210b8e02f537d2e3ffe427	2026-11-23	1	0	
 docs/test-results-analysis-2026-12-02.md	d73718938ad27ef6b0b7615857c22be0cb465bfa	2026-12-02	2	0	
 docs/testing/mobile-audit-report-2026-11-11.md	526b7190c81f320a3eb201b09928c26e21b736c6	2026-11-11	1	0	
