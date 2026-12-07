@@ -1,0 +1,183 @@
+```mermaid
+graph TB
+    %% LLM Gateway Go 架构依赖图
+    %% 生成时间: 2026-12-07
+
+    subgraph Entry["🚀 入口层"]
+        CMD[cmd/gateway/main.go<br/>9217行 超级函数<br/>⚠️ P0 重构优先]
+    end
+
+    subgraph Domains["🏢 业务领域层 (2687文件)"]
+        STREAM[streaming<br/>流式处理<br/>⚠️ 1191复杂度]
+        BATCH[batch<br/>批处理<br/>⚠️ 243复杂度]
+        AUTH[authentication<br/>认证鉴权<br/>⚠️ 218复杂度]
+        RATE[ratelimit<br/>限流控制<br/>⚠️ 231复杂度]
+        CONTEXT[smartcontext<br/>智能上下文<br/>⚠️ 286复杂度]
+        DISPATCH[dispatch<br/>请求分发<br/>⚠️ 371复杂度]
+        INFRA[infraagent<br/>基础设施代理<br/>⚠️ 396复杂度]
+        OPS[opswrapper<br/>运维包装<br/>⚠️ 467复杂度]
+        OTHERS[60+ 其他领域...]
+    end
+
+    subgraph Internal["🔧 内部工具层 (969文件)"]
+        HTTPW[httpwrite<br/>830 fan-in<br/>⚠️ 单点风险]
+        HTTPE[httpwrite::writeError<br/>821 fan-in<br/>⚠️ 单点风险]
+        HTTP[httpx<br/>HTTP工具]
+        LOG[logging<br/>日志]
+        OBS[observability<br/>可观测]
+        GUARD[各类 guard<br/>30+ 守卫包]
+    end
+
+    subgraph Data["💾 数据层"]
+        SQL[sql/<br/>215文件<br/>SQL脚本]
+        DB[db/<br/>123文件<br/>数据库工具]
+    end
+
+    subgraph Frontend["🖥️ 前端层"]
+        WEB[web/<br/>1705文件<br/>Vue.js]
+        MOBILE[web-mobile/<br/>427文件<br/>移动端]
+        ADMIN[admin/<br/>1038文件<br/>管理后台]
+
+        subgraph WebAPI["Web API 客户端"]
+            WEBCORE[api/_core.ts<br/>104 fan-in<br/>⚠️ 高耦合]
+            MOBILECORE[api/client.ts<br/>121 fan-in<br/>⚠️ 极高耦合]
+        end
+    end
+
+    subgraph Support["🛠️ 支撑层"]
+        SCRIPTS[scripts/<br/>1107文件<br/>工具脚本]
+        BG[bg/<br/>519文件<br/>后台任务]
+        TESTS[tests/<br/>244文件]
+    end
+
+    %% 依赖关系
+    CMD --> STREAM
+    CMD --> BATCH
+    CMD --> AUTH
+    CMD --> RATE
+    CMD --> DISPATCH
+
+    STREAM --> CONTEXT
+    STREAM --> HTTPW
+    DISPATCH --> INFRA
+    DISPATCH --> OPS
+
+    STREAM --> HTTP
+    BATCH --> HTTP
+    AUTH --> HTTP
+    RATE --> HTTP
+    CONTEXT --> HTTP
+    DISPATCH --> HTTP
+    INFRA --> HTTP
+    OPS --> HTTP
+
+    STREAM --> HTTPE
+    BATCH --> HTTPE
+    AUTH --> HTTPE
+    RATE --> HTTPE
+    DISPATCH --> HTTPE
+
+    HTTP --> LOG
+    HTTP --> OBS
+    STREAM --> GUARD
+    BATCH --> GUARD
+    AUTH --> GUARD
+
+    STREAM --> DB
+    BATCH --> DB
+    AUTH --> DB
+    RATE --> DB
+
+    DB --> SQL
+
+    WEB --> WEBCORE
+    MOBILE --> MOBILECORE
+    ADMIN --> WEBCORE
+
+    WEBCORE -.HTTP请求.-> CMD
+    MOBILECORE -.HTTP请求.-> CMD
+
+    SCRIPTS -.管理.-> CMD
+    BG -.异步任务.-> STREAM
+    BG -.异步任务.-> BATCH
+
+    TESTS -.测试.-> CMD
+    TESTS -.测试.-> Domains
+    TESTS -.测试.-> Internal
+
+    %% 样式定义
+    classDef critical fill:#ff6b6b,stroke:#c92a2a,stroke-width:3px,color:#fff
+    classDef high fill:#ffa94d,stroke:#e67700,stroke-width:2px
+    classDef normal fill:#51cf66,stroke:#2b8a3e,stroke-width:1px
+    classDef support fill:#748ffc,stroke:#4c6ef5,stroke-width:1px
+
+    class CMD,STREAM,OPS,INFRA critical
+    class HTTPW,HTTPE,WEBCORE,MOBILECORE,DISPATCH,CONTEXT high
+    class HTTP,LOG,OBS,DB,SQL normal
+    class SCRIPTS,BG,TESTS,OTHERS,GUARD support
+```
+
+## 依赖图说明
+
+### 🔴 关键路径 (Critical Path)
+
+1. **主入口 → 流式处理**
+   - `cmd/gateway/main.go` (9217行) → `streaming/handler.go` (4517行)
+   - 这是系统最核心的调用链，复杂度极高
+   - 任何改动都会影响整个系统
+
+2. **请求分发 → 基础设施代理**
+   - `dispatch/runtime.go` (371复杂度) → `infraagent/v2/agent.go` (396复杂度)
+   - 实验性包装器 `opswrapper/wrapper.go` (467复杂度) 在此路径上
+
+### ⚠️ 高风险依赖 (High Risk)
+
+1. **httpwrite 单点**
+   - `writeJSON`: 830 个调用方
+   - `writeError`: 821 个调用方
+   - 修改影响面覆盖整个系统
+
+2. **前端 API 客户端过度耦合**
+   - `web-mobile/src/api/client.ts`: 被 121 个组件依赖
+   - `web/src/api/_core.ts`: 被 104 个组件依赖
+   - 任何 API 变更都会引发大规模改动
+
+### 🟢 健康依赖 (Healthy)
+
+1. **无循环依赖**: 所有依赖都是单向的
+2. **清晰分层**: 入口 → 领域 → 工具 → 数据
+3. **测试隔离**: 测试层独立，不被业务代码依赖
+
+### 📊 耦合度分析
+
+| 组件 | Fan-in | Fan-out | 耦合度 | 风险等级 |
+|------|--------|---------|--------|----------|
+| web-mobile/api/client.ts | 121 | 1 | 122 | 🔴 极高 |
+| web/api/_core.ts | 104 | 3 | 107 | 🔴 极高 |
+| httpwrite::writeJSON | 830 | 0 | 830 | 🔴 极高 |
+| httpwrite::writeError | 821 | 0 | 821 | 🔴 极高 |
+| streaming/handler.go | 多个 | 多个 | 高 | 🟡 高 |
+| web/store.ts | 32 | 1 | 33 | 🟡 中 |
+
+### 🎯 重构优先级
+
+**P0 (立即行动)**:
+- `cmd/gateway/main.go` - 拆解超级函数
+- `streaming/handler.go` - 重构 serveWithExecutor
+- `httpwrite` - 解耦单点依赖
+
+**P1 (本月内)**:
+- `web-mobile/api/client.ts` - 解耦前端客户端
+- `web/api/_core.ts` - 解耦核心 API
+- `dispatch/runtime.go` - 降低分发器复杂度
+
+**P2 (本季度)**:
+- `opswrapper/wrapper.go` - 重构实验性包装器
+- `infraagent/v2/agent.go` - 重构基础设施代理
+- `smartcontext/composed.go` - 降低上下文过滤器复杂度
+
+---
+
+**更新频率**: 每周一自动更新
+**生成工具**: CodeGraph v3.7.0 + Mermaid
+**查看方式**: GitHub、GitLab、VS Code Markdown Preview

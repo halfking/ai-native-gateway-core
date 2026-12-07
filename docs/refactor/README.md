@@ -34,10 +34,28 @@
 ## 附加产出
 
 - `00-architecture-map.md` —— 后端架构总览（Layer 2 的架构面）
+- `01-dependency-graph.mmd` —— 架构依赖图（Mermaid，含 fan-in 单点风险标注）
 - `02-complexity-hotspots.md` —— 复杂度热点清单（跨层汇总）
+- `03-main-refactor-plan.md` —— `main()` 函数拆分方案（7 个模块）
 - `04-streaming-refactor-plan.md` —— `serveWithExecutor()` 7 阶段 Pipeline 拆分方案
+- `progress.md` —— 五阶段进度追踪（扫描 / P0 / P1 / CI-CD / 持续监控）
+
+> ★ **两份重构方案的分工**：★ `03` 针对**入口层 `main()`**（★ 9,700 行量级 ★），
+> ★ `04` 针对**流式核心 `serveWithExecutor()`**（★ 4,500 行量级 ★）
+> ⇒ ★ **两者覆盖的是两个不同函数、★ 不重复 ★**。
+>
+> ★ **使用前必读**：★ `03` 的【★ 行段索引已随 `main.go` 增长而失准 ★】
+> ★（★ 入库核验时实测 9,217 → 9,726 行 ★）⇒ ★ 按符号名重新锚定后再动手 ★；
+> ★ 详见 `03-main-refactor-plan.md` 开头的【★ 入库核验警告 ★】。
+> ★ `02-complexity-hotspots.md` 同样附有 codegraph 快照 vs 实测的对照表。
 
 ## 进度跟踪
 
-本轮扫描已全部完成，各层报告的进度记录在**各报告文件内部**。
-（原 README 指向的 `progress.md` 未随本轮产出落盘，故不保留该指针。）
+五阶段进度见 `progress.md`（★ 扫描 / P0 / P1 / CI-CD / 持续监控 ★）。
+各层扫描报告的细项进度记录在**各报告文件内部**。
+
+> ★ **入库时的两处订正**：★
+> ① 原 README 写「★ 详见 `progress.md` ★」但该文件当时只存在于另一工作树
+> ★ （★ 未随本轮产出一起落盘 ★）⇒ ★ 本轮已把它补入本目录 ★ ⇒ **指针恢复有效** ★。
+> ② 原清单的 7 层名（★ Layer 4 = API 契约、★ Layer 5 = 环境变量 ★）
+> ★ 与实际报告标题不符 ⇒ ★ 按实际产出口径校正（★ 见上方说明 ★）。
