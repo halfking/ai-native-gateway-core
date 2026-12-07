@@ -709,7 +709,8 @@ function onSelectModel(model: string) {
   }
 
   .live-topology__body {
-    grid-template-columns: 260px minmax(0, 1fr);
+    /* ★ 2026-12-08 左列收窄：260px → 220px，扩大中央拓扑区域 */
+    grid-template-columns: 220px minmax(0, 1fr);
     /* 行收进视口：第一行（左栏+拓扑）吃满剩余高度，第二行（右栏横排）
       由内容自定（max-height 240px 封顶）。
       ★ 下限 min(320px, 50vh) 见上方「行下限」注释：统计面板挤占空间时
@@ -748,7 +749,8 @@ function onSelectModel(model: string) {
 
 @media (min-width: 1440px) {
   .live-topology__body {
-    grid-template-columns: 280px minmax(0, 1fr) 300px;
+    /* ★ 2026-12-08 左右列收窄：280px→240px, 300px→240px，扩大中央拓扑区域 */
+    grid-template-columns: 240px minmax(0, 1fr) 240px;
     /* 三列单行：行高 = 本体高度 ⇒ 三列都在视口内，浮层锚列底必然可见。
        ★ 同样带 320px 下限：矮窗（如 1440×768）下统计面板挤占后剩余空间
        若小于下限，行保住 320px、交给 .main-body 滚动兜底。 */

@@ -3,17 +3,20 @@
  * IaPreviewSidebar — ?ia=next 桌面左侧任务面导航。
  * 数据与 AppTopbar / AppNavDrawer 同源（useAppNav）。
  * 仅在预览 IA + 非移动布局下由 App.vue 挂载；旧 IA 不渲染。
+ * 2026-12-08: 支持折叠/展开状态（useSidebarCollapse）。
  */
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppNav } from '../../composables/useAppNav'
 import { useRequestAnomalyBadge } from '../../composables/useRequestAnomalyBadge'
+import { useSidebarCollapse } from '../../composables/useSidebarCollapse'
 import { isNavItemActive } from '../../config/appNav'
 import { navActivePath } from '../../config/maintainHost'
 
 const { t } = useI18n()
 const { route, navGroups, navPrimaryResolved, navLabel } = useAppNav()
 const { totalUnresolved } = useRequestAnomalyBadge()
+const { sidebarCollapsed } = useSidebarCollapse()
 const requestAnomalyCount = totalUnresolved
 
 type ResolvedItem = {
@@ -87,7 +90,12 @@ function linkActive(entry: ResolvedItem): boolean {
 </script>
 
 <template>
-  <aside class="ia-sidebar" :aria-label="t('nav.mainAria')" data-testid="ia-preview-sidebar">
+  <aside 
+    class="ia-sidebar" 
+    :class="{ 'ia-sidebar--collapsed': sidebarCollapsed }"
+    :aria-label="t('nav.mainAria')" 
+    data-testid="ia-preview-sidebar"
+  >
     <nav class="ia-sidebar__nav">
       <div v-for="section in sections" :key="section.id" class="ia-sidebar__section">
         <template v-if="section.flat">
@@ -97,13 +105,19 @@ function linkActive(entry: ResolvedItem): boolean {
               :href="entry.resolved.path"
               class="ia-sidebar__link"
               :class="{ active: linkActive(entry) }"
-            >{{ itemLabel(entry) }}</a>
+              :title="sidebarCollapsed ? itemLabel(entry) : undefined"
+            >
+              <span class="ia-sidebar__link-text">{{ itemLabel(entry) }}</span>
+            </a>
             <router-link
               v-else
               :to="entry.resolved.path"
               class="ia-sidebar__link"
               :class="{ active: linkActive(entry) }"
-            >{{ itemLabel(entry) }}</router-link>
+              :title="sidebarCollapsed ? itemLabel(entry) : undefined"
+            >
+              <span class="ia-sidebar__link-text">{{ itemLabel(entry) }}</span>
+            </router-link>
           </template>
         </template>
         <template v-else>
@@ -112,9 +126,10 @@ function linkActive(entry: ResolvedItem): boolean {
             class="ia-sidebar__group-btn"
             :class="{ 'is-open': expanded.has(section.id), 'has-active': groupActive(section.items) }"
             :aria-expanded="expanded.has(section.id)"
+            :title="sidebarCollapsed ? (section.labelKey ? t(section.labelKey) : section.label) : undefined"
             @click="toggleGroup(section.id)"
           >
-            <span>{{ section.labelKey ? t(section.labelKey) : section.label }}</span>
+            <span class="ia-sidebar__group-text">{{ section.labelKey ? t(section.labelKey) : section.label }}</span>
             <span class="ia-sidebar__caret" aria-hidden="true">{{ expanded.has(section.id) ? '▾' : '▸' }}</span>
           </button>
           <div v-show="expanded.has(section.id)" class="ia-sidebar__group-body">
@@ -124,8 +139,9 @@ function linkActive(entry: ResolvedItem): boolean {
                 :href="entry.resolved.path"
                 class="ia-sidebar__link ia-sidebar__link--child"
                 :class="{ active: linkActive(entry) }"
+                :title="sidebarCollapsed ? itemLabel(entry) : undefined"
               >
-                {{ itemLabel(entry) }}
+                <span class="ia-sidebar__link-text">{{ itemLabel(entry) }}</span>
                 <span
                   v-if="showAnomalyBadge(entry.item.path)"
                   class="ia-sidebar__badge"
@@ -136,8 +152,9 @@ function linkActive(entry: ResolvedItem): boolean {
                 :to="entry.resolved.path"
                 class="ia-sidebar__link ia-sidebar__link--child"
                 :class="{ active: linkActive(entry) }"
+                :title="sidebarCollapsed ? itemLabel(entry) : undefined"
               >
-                {{ itemLabel(entry) }}
+                <span class="ia-sidebar__link-text">{{ itemLabel(entry) }}</span>
                 <span
                   v-if="showAnomalyBadge(entry.item.path)"
                   class="ia-sidebar__badge"
@@ -162,6 +179,11 @@ function linkActive(entry: ResolvedItem): boolean {
   position: sticky;
   top: var(--app-topbar-h, 64px);
   align-self: flex-start;
+  transition: width 0.2s var(--kx-motion-ease-out);
+}
+.ia-sidebar--collapsed {
+  width: 56px;
+  overflow: hidden;
 }
 .ia-sidebar__nav {
   padding: 10px 8px 24px;
@@ -189,9 +211,23 @@ function linkActive(entry: ResolvedItem): boolean {
 .ia-sidebar__group-btn.has-active {
   color: var(--kx-primary, #1e4fd6);
 }
+.ia-sidebar__group-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ia-sidebar--collapsed .ia-sidebar__group-text {
+  opacity: 0;
+  width: 0;
+}
 .ia-sidebar__caret {
   font-size: 10px;
   opacity: 0.7;
+  flex-shrink: 0;
+}
+.ia-sidebar--collapsed .ia-sidebar__caret {
+  opacity: 0;
+  width: 0;
 }
 .ia-sidebar__link {
   display: flex;
@@ -212,9 +248,27 @@ function linkActive(entry: ResolvedItem): boolean {
   color: var(--kx-primary, #1e4fd6);
   font-weight: 600;
 }
+.ia-sidebar__link-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+.ia-sidebar--collapsed .ia-sidebar__link-text {
+  opacity: 0;
+  width: 0;
+}
+.ia-sidebar--collapsed .ia-sidebar__link {
+  padding: 8px 12px;
+  justify-content: center;
+}
 .ia-sidebar__link--child {
   padding-inline-start: 16px;
   font-size: 13px;
+}
+.ia-sidebar--collapsed .ia-sidebar__link--child {
+  padding-inline-start: 12px;
 }
 .ia-sidebar__badge {
   min-width: 18px;
@@ -225,6 +279,16 @@ function linkActive(entry: ResolvedItem): boolean {
   font-size: 11px;
   font-weight: 700;
   text-align: center;
+  flex-shrink: 0;
+}
+.ia-sidebar--collapsed .ia-sidebar__badge {
+  opacity: 0;
+  width: 0;
+  min-width: 0;
+  padding: 0;
+}
+.ia-sidebar--collapsed .ia-sidebar__group-body {
+  display: none;
 }
 /*
   ★ 2026-12-07 L417 轮订正：原写 1023px（白名单外）⇒ 收敛到白名单值 1024。

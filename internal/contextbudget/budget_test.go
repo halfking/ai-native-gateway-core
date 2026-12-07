@@ -205,7 +205,6 @@ func TestUncountedExternalContextFailsClosed(t *testing.T) {
 		`{"contents":[],"cachedContent":"cachedContents/one"}`,
 		`{"messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"https://example.invalid/image"}}]}]}`,
 		`{"prompt":"hi","images":["AA=="]}`,
-		`{"input":"hi","tools":[{"type":"web_search"}]}`,
 		`{"input":[{"type":"reasoning","encrypted_content":"opaque"}]}`,
 		`{"input":[{"type":"item_reference","id":"item_1"}]}`,
 		`{"prompt":{"id":"pmpt_1"},"input":"hi"}`,
@@ -224,6 +223,57 @@ func TestUncountedExternalContextFailsClosed(t *testing.T) {
 	got, err := Check(body, Spec{ContextWindow: 128000, ExternalInputKnown: true, ExternalInputTokens: 1000})
 	if err != nil || got.Tokens < 1000+len(body) || got.Counter != "calibrated_json_estimator" {
 		t.Fatalf("trusted external count must stay in the advisory receipt: %+v, %v", got, err)
+	}
+}
+
+// TestClientExecutedWebSearchToolIsNotUncountable 钉住 2026-12-07（211 Codex
+// 事故轮）的分类根修：`web_search` 是**客户端自己执行**的搜索工具——Codex 在
+// tools[] 里声明它、由客户端执行搜索、结果由客户端以 `web_search_call` item
+// 回传（网关只对该 item 做 sanitize 清洗）。网关既不执行它、也不经手它取回
+// 的字节 ⇒ 把它归入「网关看不见的远端态」是分类错误，不是安全语义。
+//
+// 真实事故形状：Codex 走 /v1/responses，tools[] 带
+// {"type":"web_search","external_web_access":true} ⇒ 一律被 fail-closed 判成
+// `context_budget_uncountable` ⇒ 客户端收到 422「input cannot fit the
+// selected bucket budget」——而请求只有几万 token，根本没超预算
+// （211 实测近 7 天 73 笔 Codex 请求这样失败）。
+func TestClientExecutedWebSearchToolIsNotUncountable(t *testing.T) {
+	for _, body := range []string{
+		// Codex 的真实形态（211 取证的出站体逐字）。
+		`{"model":"auto/minimax-m3.1-flash","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}],"tools":[{"type":"web_search","external_web_access":true}]}`,
+		// 旧测试里的裸形态。
+		`{"input":"hi","tools":[{"type":"web_search"}]}`,
+		// 预览族（web_search_preview 等）同族放行。
+		`{"input":"hi","tools":[{"type":"web_search_preview"}]}`,
+	} {
+		got, err := Check([]byte(body), Spec{ContextWindow: 128000})
+		if err != nil {
+			t.Fatalf("client-executed web_search tool must not fail closed: %s: %v", body, err)
+		}
+		if got.Tokens <= 0 {
+			t.Fatalf("client-executed web_search tool request must be metered: %s: %+v", body, got)
+		}
+	}
+}
+
+// TestOtherExternalToolsStillFailClosed 钉住 2026-12-07 修复的**边界**：
+// 本次只放行 `web_search` 族（客户端执行、结果回流可计量）。其余 external
+// 工具的取回内容由**上游**执行并注入，网关看不到那段字节 ⇒ 维持
+// fail-closed。这条钉测防止后续把 web_search 的放行扩大成整族放行。
+func TestOtherExternalToolsStillFailClosed(t *testing.T) {
+	for _, body := range []string{
+		`{"input":"hi","tools":[{"type":"web_fetch"}]}`,
+		`{"input":"hi","tools":[{"type":"file_search"}]}`,
+		`{"input":"hi","tools":[{"type":"code_interpreter"}]}`,
+		`{"input":"hi","tools":[{"type":"code_execution"}]}`,
+		`{"input":"hi","tools":[{"type":"mcp"}]}`,
+		`{"input":"hi","tools":[{"type":"web_search","googleSearch":{}}]}`,
+	} {
+		_, err := Check([]byte(body), Spec{ContextWindow: 128000})
+		var budgetErr *Error
+		if !errors.As(err, &budgetErr) || budgetErr.Kind != Uncountable {
+			t.Fatalf("upstream-executed external tool must stay fail-closed: %s: %v", body, err)
+		}
 	}
 }
 

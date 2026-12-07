@@ -1,65 +1,90 @@
 package ursm_test
 
 // docs_snapshot_freshness_gate_test.go —— docs 快照登记册的「登记不许陈旧」门
-// （★ 2026-12-02 L294 轮 ★）
+// （★ 2026-12-02 L294 轮 ★ ／ ★★ 2026-12-08 L418 轮改判据 ★★）
 //
 // # ★★ 这道门补的是哪块缺口 ★★
 //
 // ★ L290 块 ⑧⑧ 登记了一处「**有登记、但没有门**」的不变量：
 //
-//	★ docs 快照登记册的 `snapshot_sha`【应当等于最后一次改它的提交】
-//	  ⇒ ★★ **⇒ 而那扇门只判【可寻址】、★ 不判【是不是最后一次】★★**
+//	★ docs 快照登记册的 `snapshot_sha`【应当指向那份文档最后一次被改的那笔提交】
+//	  ⇒ ★★ **⇒ 而那扇门只判【可寻址】、★ 不判【快照是不是还成立】★★**
 //	  ⇒ ⇒ ★★ **⇒ 所以【登记册可以静默陈旧】、而没有任何东西会红 ★★**
 //
-// ★★ **本轮实测把这条缺口坐实了（★ 不是推测、★ 是变异当场存活 ★）★★：
+// ★★ **本轮（L418）把判据从「sha 逐字相等」改成「内容一致」★★
 //
-//	★ **变异 M1**：★ 把 `docs/01-requirements/SYSTEM_REQUIREMENTS.md` 那行的
-//	  `snapshot_sha` 从 `100e6f83…` 改成 `2d586a2a…`（★ 一个【旧的但仍可寻址】的提交 ★）
-//	  ⇒ ★★ **⇒ 既有门 `TestDocsSnapshotLedgerMatchesReality` 仍然绿（★ 实测 EXIT=0、★ 2.749s ★）★★**
-//	  ⇒ ⇒ ★★ **⇒ 精确证实：★ 那道门【判不了陈旧】 ★★**
+//	★★ **为什么必须改（★ 本轮实测、★ 不是推测 ★）★★：
 //
-// ★★ **而【这条不变量今天成立】、★ 是实测出来的（★ 不是假想 ★）★★：
+//	★ 原判据 ＝ 「登记的 sha ＝ 该文件最后一次被改的提交（★ 逐字相等 ★）」
+//	★ ⇒ ★ 本仓**历史谱系被改写过**（★ 本地与远端是两套被重写过的谱系 ★）
+//	★ ⇒ ★ 实测台账 1,851 行里、★ **1,847 行**的「登记 sha」与「按现谱系实测的
+//	  最后修改提交」**不一致** ⇒ ★ 原判据红 1,847 行
+//	★ ⇒ ★ **而那 1,847 行绝大多数不是债** ★：★ 逐条实测它们的
+//	  **登记 sha 所在树里该文件的 blob** 与 **当前工作树里该文件的 blob**
+//	  **逐字节相同**（★ 实测 1,845/1,845 全同 ★）
+//	★ ⇒ ★ ⇒ ★ **成因 ＝ 谱系被改写后的「同笔提交、两个 sha」** ★：
+//	  ★ 旧新两个 sha 的**作者／作者日期／提交信息逐字相同**（★ 实测 ✓ ★）、
+//	  ★ **该文件的 blob 逐字节相同**（★ 实测 ✓ ★）
+//	  ⇒ ★ ⇒ ★ ★ ⇒ **「sha 逐字相等」这个判据在谱系被改写后必然全红、★ 而内容
+//	    毫发无损** ⇒ ★ ⇒ **门判错了** ⇒ ★ ⇒ **判据应当对准「登记的那棵树里的
+//	    内容、是不是当前内容」** ★
 //
-//	★ 台账 1,786 条 × 两个**独立**口径 ⇒ ★★ **零分歧 ★★**
-//	  （★ 口径 A ＝ 批量扫 `git log --name-only -z` ＋ 逐文件补齐 ★／
-//	    ★ 口径 B ＝ 逐文件 `git log -1 -- <path>` ★）
-//	★ ⇒ ⇒ ★★ **⇒ 所以今天【可以】把这条不变量变成门、★ 而不会常红 ★★**
+//	★★ **新判据 C1（L418）★★：
 //
-// # ★★ 判据（★ 3 条 ★）★★
+//	★ 「登记的 sha 所在树里、★ 该文件的 blob」必须等于
+//	  「当前工作树里、★ 该文件的 blob」
+//	★ ⇒ ★ **语义不变、★ 而抗谱系改写** ★：★
+//	  ① **有人改了文档却没更新登记** ⇒ ★ blob 变 ⇒ ★ **红**（★ 判据仍有牙 ★）
+//	  ② **谱系被改写但内容没动** ⇒ ★ blob 不变 ⇒ ★ **绿**（★ 不再假红 ★）
+//	  ③ ★ **工作树里改了文档但还没提交** ⇒ ★ blob 变 ⇒ ★ **红**
+//	    （★ 原判据判不出来、★ 因为它只看提交 ★）
 //
-//	C1 ★ **登记不许陈旧**：★ 每行的 `snapshot_sha` 必须等于该文件**最后一次被改**的提交
-//	   （★ 口径＝【批量扫优先 ＋ 逐文件补齐】、★ 与 `scripts/tools/docs_snapshot_ledger_gen.py`
-//	     的口径**逐字同款** ★）
-//	   ⇒ ★★ **⇒ 有人改了文档却没更新登记 ⇒ 红（★ 债不许偷偷溜进来 ★）★★**
+// ★★ **C1a（★ 不许静默跳过 ★）★★：
 //
-//	C2 ★ **口径不许自说自话**：★ 本门**自己**独立算出「最后一次被改」⇒ ★
-//	   **不读** `docs_snapshot_ledger_gen.py` 的输出、★ 不调用它
-//	   ⇒ ★★ **⇒ 量具与被验对象【互不依赖】 ★★**
+//	★ 「登记的 sha 所在树里【根本没有这个路径】」⇒ ★ **判红**（★ 不是跳过 ★）
+//	★ ⇒ ★ 实测台账里有 **870 行**是这一类（★ 登记的 sha 多半是「把文档**搬走／
+//	  删除**」的那笔 ⇒ ★ 那一行登记的树**压根不含这份文档** ★）★
+//	  ⇒ ★ ⇒ ★ **这 870 行是实打实的债**（★ 登记无效 ★）★ ⇒ ★ **本轮已重钉** ★
+//	★ ⇒ ★ **不跳过的理由**：★ 原实现「算不出来 ⇒ continue」⇒ ★ 那 870 行会
+//	  **静默逃过** ⇒ ★ ⇒ **门就成了一道【判不全】的门、★ 而它自己看不出来** ★
 //
-//	C3 ★ **负控**：★ 把某行的 sha 改成【旧的但可寻址】的提交 ⇒ 必须报红。
+// ★★ **C1b（★ 过期行也要判红 ★）★★：
 //
-// # ★★ 为什么【批量扫优先 ＋ 逐文件补齐】是唯一正确的口径 ★★
+//	★ 文件已不在工作树里 ⇒ ★ 那一行是**过期行** ⇒ ★ 判红（★ 必须删 ★）
+//	  （★ 那 2 行由既有门 `docs_snapshot_gate_test.go` 的 C2「死行红」覆盖 ★
+//	    ⇒ ★ 本门也判、★ 两道门互为兜底 ★）
 //
-// ★ ① **批量扫**（★ `git log --name-only -z --format=%x01%H` ★）：★ 全历史一次扫、★
-//   **从新到旧**、★ **首次命中即答案** ⇒ ★ 含 merge 提交 ★
-// ★ ② **merge 提交默认不输出 `--name-only`** ⇒ ★ 批量会漏掉「最后修改发生在 merge 里」的文件
-//   ⇒ ★ 实测 **2** 处（★ `docs/handoff/2026-11-28-session-handoff.md` ／
-//     ★ `docs/archive/process/session-logs-collection/2026/08/2026-08-17-b3-pr1-journey-unification.md` ★）
-//   ⇒ ★ ★ ⇒ ★ **那 2 处必须逐文件补齐**（★ `git log -1 -- <path>` 的原样 ★）
-// ★ ③ **不要加 `--first-parent`**（★ 实测：★ 加了会让台账大量不符 ★）
-//   ⇒ ★ 因为 `git log` 是按**拓扑序**排的、★ merge 提交排在其父之前 ★
-// ★ ④ **不要加 `--no-merges`**（★ 实测：★ 加了会让含 merge 的那几行给出别的值 ★）
+// # ★★ C2 ★ 口径不许自说自话 ★★
+//
+// ★ 本门**自己**独立算出两侧的 blob ⇒ ★ **不读** `docs_snapshot_ledger_gen.py`
+//   的输出、★ **不调用**它 ⇒ ★ ⇒ ★ **量具与被验对象互不依赖** ★★
+//
+// # ★★ C3 ★ 负控（★ 两侧各一、★ 证明判据真有牙 ★）★★
+//
+// ★ 负控 ①（★ **登记侧** ★）：★ 把某行的 `snapshot_sha` 改成【该文件更早的一笔
+//   提交】⇒ ★ 那棵树里的内容与当前不同 ⇒ ★ **必须报红** ★
+// ★ 负控 ②（★ **内容侧、★ 逐行** ★）：★ 把**每一行**的当前内容 blob 换成一个
+//   【保证不同】的值 ⇒ ★ **每一行都必须报红**（★ 证明没有行能静默逃逸 ★）
 //
 // # ★★ 诚实边界 ★★
 //
-// ★ 本门依赖**全历史** ⇒ ★ **浅克隆下判不了**（★ 载体事实、★ 不在仓里 ★）
-//   ⇒ ★ 此时本门**跳过**（★ `t.Skip` ★）⇒ ★ **不把「判不了」写成「绿」** ★
-// ★ 本门只判「登记的 sha 是不是最后一次修改」⇒ ★ **不判**「那棵树上的行号指不指得到东西」
-//   ⇒ ★ 那是 `docs_snapshot_line_gate_test.go` 的职责 ★
-// ★ 本门**不判** `refs`／`anchored_refs` ⇒ ★ 那是既有 `docs_snapshot_gate_test.go` 的职责 ★
+// ★ 本门**不判**「登记的 sha 是不是最后一次修改的提交」（★ 那是 sha 口径 ★
+//   ⇒ ★ **在谱系被改写后、★ 它是一个会被历史改写反复弄坏的判据** ★）
+//   ⇒ ★ 本门判的是**内容**：★ **登记的那棵树里的这份文档、是不是当前这份文档** ★
+// ★ 本门**不判**「那棵树上的行号指不指得到东西」★ ⇒ ★ 那是
+//   `docs_snapshot_line_gate_test.go` 的职责 ★
+// ★ 本门**不判** `refs`／`anchored_refs` ⇒ ★ 那是既有 `docs_snapshot_gate_test.go`
+//   的职责 ★
+// ★ 本门**依赖历史树可寻址** ⇒ ★ 那是既有门的 C4 ★
+// ★ 本门**不依赖全历史扫描**（★ 只需要「登记的 sha 所在树」★）⇒ ★ 比 L294 轮那版
+//   更快、★ 且**不受浅克隆影响**（★ 只要求登记的 sha 可寻址 ★）
 import (
+	"crypto/sha1"
+	"encoding/hex"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -81,6 +106,17 @@ type docsFreshRow struct {
 	SHA  string
 }
 
+// docsFreshKey ＝ 「(登记 sha, 路径)」的复合键（★ L418 轮新增 ★）。
+//
+// ★★★ **为什么必须带 sha、★ 而不能只用路径 ★★★：
+//
+//	★ 负控 ① 要把某行的 sha 改成【更早的一笔提交】⇒ ★ 那棵树里的 blob 就变了
+//	  ⇒ ★ ⇒ ★ **如果键里没有 sha、★ 判据根本看不见这次改动** ★
+//	  ⇒ ★ ⇒ ★ **⇒ 键必须是 (sha, 路径) 而不是路径** ★
+//
+// ★ 分隔符用 `\x00`（★ NUL ★）⇒ ★ 路径里不会出现 NUL ⇒ ★ **键无歧义** ★。
+func docsFreshKey(sha, file string) string { return sha + "\x00" + file }
+
 // docsFreshReadLedger 读登记册（★ 只取 file/snapshot_sha 两列 ★）。
 //
 // ★★ 为什么【复用既有门的解析器】而不是自己写一份 ★★：
@@ -98,133 +134,179 @@ func docsFreshReadLedger(t *testing.T, root string) ([]docsFreshRow, []string) {
 	return out, bad
 }
 
-// docsFreshScan 独立算出「每个文件最后一次被改的提交」**外加**该文件【更早的一笔历史提交】
-// （★ 供负控零成本取用 ★）。
+// docsFreshWorktreeBlobs 返回「**当前工作树**里各文件的 blob」（★ 键 ＝ 路径 ★）。
 //
-// ★★★ **口径 ＝ 批量扫优先 ＋ 逐文件补齐（★ 与 `docs_snapshot_ledger_gen.py` 同款 ★）** ★★★
+// ★ ★★ **口径：★ `git hash-object --stdin-paths`（★ 一次进程、★ 批量 ★）★★
 //
-// ★ ① 批量段：★ `git log --name-only -z --format=%x01%H` ★
-//
-//	★ `-z` ⇒ **非 ASCII 路径不被加引号转义**（★ 坑① ★）
-//	★ sha 用 **\x01** 前缀 ⇒ **与文件名列表的 NUL 分隔不会混淆**（★ 坑② ★）
-//	★ 文件名**剥掉前导换行**（★ git 在 sha 与文件名之间放了一个 `\n` ★）（★ 坑③ ★）
-//	★ **从新到旧、首次命中即答案** ⇒ ★ 含 merge 提交 ★
-//
-// ★ ② 补齐段：★ 批量没命中的 ⇒ `git log -1 -- <path>` 的原样
-//
-//	⇒ ★ **不加** `--first-parent`／`--no-merges`（★ 实测都会让台账不符 ★）
-//
-// ★★ **本函数【不读】也不【调用】生成器** ⇒ ★ 量具与被验对象互不依赖（★ 判据 C2 ★）★★
-func docsFreshScan(t *testing.T, root string, files []string) (last map[string]string, older map[string]string) {
+//	★ 它读的是**磁盘上现在的内容**（★ 不是索引、★ 不是某棵树 ★）
+//	  ⇒ ★ ⇒ ★ **它反映的是「这份文档现在长什么样」** ★
+//	★ 为什么不用「逐文件 `git hash-object -- <path>`」：★ 台账 1,851 行
+//	  ⇒ ★ 逐文件要 1,851 次进程 ⇒ ★ 实测太慢 ⇒ ★ ⇒ **必须批量** ★
+//	★ **文件不存在 ⇒ 那一行不进 map**（★ 由判据判成「过期行」★）
+//	  ⇒ ★ 而**不是**让 `git hash-object` 整批报错（★ 那会连累其余 1,849 行 ★）
+func docsFreshWorktreeBlobs(t *testing.T, root string, files []string) map[string]string {
 	t.Helper()
-	last = map[string]string{}
-	older = map[string]string{}
-
-	// ── ① 批量段 ──
-	cmd := exec.Command("git", "log", "--name-only", "-z", "--format=%x01%H")
-	cmd.Dir = root
-	var stdout strings.Builder
-	cmd.Stdout = &stdout
-	if err := cmd.Run(); err != nil {
-		// ★ 浅克隆 / 无历史 ⇒ 判不了 ⇒ 上层跳过（★ 不把「判不了」写成「绿」 ★）
-		t.Skipf("★ git log 跑不通（★ 浅克隆或无历史？★）：%v", err)
-	}
-	raw := stdout.String()
-	// ★★★ **收集【全部】历史提交、★ 不只第一个 ★★★：
-	//   ★ 第一次命中 ＝ 最后一次修改（★ 主判据 ★）
-	//   ★ 第二次命中 ＝ 更早的一笔（★ 负控要用的「旧的但可寻址」的 sha ★）
-	//   ⇒ ★ 两者【来自同一次扫描】⇒ ★ 负控零额外 git 开销 ★
-	//   ⇒ ★ ★★ 而【不是】逐行再跑一次 `git log`（★ 第一次写这扇门时那样做过、★ 实测太慢 ★）★★
-	hitCount := map[string]int{}
-	curSHA := ""
-	for _, part := range strings.Split(raw, "\x00") {
-		if part == "" {
-			continue
-		}
-		if strings.HasPrefix(part, "\x01") {
-			cand := strings.TrimSpace(part[1:])
-			if docsFreshSHARe.MatchString(cand) {
-				curSHA = cand
-			} else {
-				curSHA = ""
-			}
-			continue
-		}
-		name := strings.TrimPrefix(part, "\n")
-		if name == "" {
-			continue
-		}
-		if curSHA == "" {
-			continue
-		}
-		switch hitCount[name] {
-		case 0:
-			last[name] = curSHA
-			hitCount[name] = 1
-		case 1:
-			if _, ok := older[name]; !ok {
-				older[name] = curSHA
-				hitCount[name] = 2
-			}
-		}
-	}
-	if len(last) == 0 {
-		t.Skip("★ 批量扫一条都没命中（★ 浅克隆？★）")
-	}
-
-	// ── ② 补齐段 ＋ 组装 ──
+	out := map[string]string{}
+	existing := make([]string, 0, len(files))
 	for _, f := range files {
-		if _, ok := last[f]; ok {
-			continue
-		}
-		// ★ 逐文件补齐（★ 批量漏掉的、★ 实测是「最后修改发生在 merge 里」的那些 ★）
-		// ★★★ **必须设 `cmd.Dir = root`** ★★★：
-		//   ★ 否则 git 在**测试进程的工作目录**里跑 ⇒ ★ 找不到仓 ⇒ ★ **补齐段静默失效**
-		//   ★ ⇒ ★★ **⇒ 而那正是本轮第一次写这扇门时的真 bug**（★ 覆盖率断言当场把它抓住 ★）
-		//     ★★★ 教训（★ 沿 L257 轮那条「两个实现给出两个数时、★ 差的是输入规范化」 ★）★★★：
-		//     ★ **静默失效的量具最危险** ⇒ ★ ⇒ **必须有一条【覆盖率 100%】的断言** ★★ ★
-		cmd := exec.Command("git", "log", "--format=%H", "--", f)
-		cmd.Dir = root
-		out, err := cmd.Output()
+		p := filepath.Join(root, f)
+		fi, err := os.Lstat(p)
 		if err != nil {
+			continue // ★ 文件已不在仓里 ⇒ 判据 C1b 负责报红 ★
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			// ★★★ **符号链接必须单独处理（★ 本轮实测踩到的第二个量具坑 ★）** ★★★
+			//
+			//	★ **git 的树里存的是【链接目标文本】**（★ 实测：`git show HEAD:<path>`
+			//	  输出的是 `"../../../fixes/…md"` 那一行、★ 而 `git rev-parse HEAD:<path>`
+			//	  给的 blob ＝ `sha1("blob 59\0../../../fixes/…md")` ★）
+			//	★ ⇒ ★ **而 `git hash-object -- <path>` 会【跟随链接】、★ 算目标文件的内容**
+			//	  （★ 实测两者不同 ★）⇒ ★ ⇒ **拿它当「工作树侧的口径」就是错的** ★
+			//	★ ⇒ ★ ⇒ **本门对符号链接改用 git 的真实口径：★ 链接目标文本的 blob ★**
+			target, err := os.Readlink(p)
+			if err != nil {
+				continue
+			}
+			out[f] = docsFreshBlobHash([]byte(target))
 			continue
 		}
-		shas := strings.Fields(string(out))
-		if len(shas) == 0 {
+		existing = append(existing, f)
+	}
+	if len(existing) == 0 {
+		return out
+	}
+	cmd := exec.Command("git", "hash-object", "--stdin-paths")
+	cmd.Dir = root
+	cmd.Stdin = strings.NewReader(strings.Join(existing, "\n") + "\n")
+	raw, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("★ git hash-object --stdin-paths 跑不通：%v", err)
+	}
+	hashes := strings.Fields(string(raw))
+	if len(hashes) != len(existing) {
+		t.Fatalf("★ hash-object 输出 %d 条、★ 输入 %d 条 ⇒ 解析口径不对",
+			len(hashes), len(existing))
+	}
+	for i, f := range existing {
+		if !docsFreshSHARe.MatchString(hashes[i]) {
+			t.Fatalf("★ hash-object 输出不是 40 位十六进制：%s", hashes[i])
+		}
+		out[f] = hashes[i]
+	}
+	return out
+}
+
+// docsFreshTreeBlobs 返回「**登记的 sha 所在树**里各文件的 blob」
+// （★ 键 ＝ `sha\x00路径`、★ 值 ＝ blob hash ★）。
+//
+// ★ ★★ **口径：★ `git cat-file --batch-check`（★ 一次进程、★ 批量 ★）★★
+//
+//	★ 输入每行一个 `<sha>:<路径>` ⇒ ★ 输出每行一个
+//	  `<解析出的 blob sha> blob <字节数>` 或 `<输入> missing`
+//	★ ⇒ ★ ⇒ **一次进程问完 1,851 个 (sha, 路径) 对**（★ 实测秒级 ★）
+//	★ 为什么不用「逐个 `git ls-tree -r <sha>`」：★ 那要按唯一 sha 分组、★
+//	  **近千次进程**（★ 实测几十秒 ★）⇒ ★ ⇒ **批量接口更快** ★
+//	★ 为什么不用 `git rev-parse`：★ 实测**路径不存在时它直接 fatal、★ 整批中止**
+//	  （★ exit 128 ★）⇒ ★ ⇒ **`cat-file --batch-check` 才是能批量问「在不在」的接口** ★
+func docsFreshTreeBlobs(t *testing.T, root string, rows []docsFreshRow) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	if len(rows) == 0 {
+		return out
+	}
+	var in strings.Builder
+	for _, r := range rows {
+		in.WriteString(r.SHA)
+		in.WriteString(":")
+		in.WriteString(r.File)
+		in.WriteString("\n")
+	}
+	cmd := exec.Command("git", "cat-file", "--batch-check")
+	cmd.Dir = root
+	cmd.Stdin = strings.NewReader(in.String())
+	raw, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("★ git cat-file --batch-check 跑不通：%v", err)
+	}
+	lines := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+	if len(lines) != len(rows) {
+		t.Fatalf("★ cat-file 输出 %d 行、★ 输入 %d 行 ⇒ 解析口径不对", len(lines), len(rows))
+	}
+	for i, line := range lines {
+		f := strings.Fields(line)
+		if len(f) == 0 {
 			continue
 		}
-		last[f] = shas[0]
-		if len(shas) > 1 {
-			older[f] = shas[1]
+		if f[len(f)-1] == "missing" {
+			// ★ 该 (sha, 路径) 在树里不存在 ⇒ 判据 C1a 负责报红、★ 这里不记 ★
+			continue
+		}
+		if len(f) >= 3 && f[1] == "blob" && docsFreshSHARe.MatchString(f[0]) {
+			out[docsFreshKey(rows[i].SHA, rows[i].File)] = f[0]
 		}
 	}
-	return last, older
+	return out
+}
+
+// docsFreshBlobHash ＝ 算一份内容的 **git blob hash**（★ Go 内算、★ 不调 git ★）。
+//
+// ★ ★★ **口径（★ git 的 blob 对象格式 ★）★★：
+//
+//	★ `blob <字节数>\0<内容>` ⇒ ★ 对它的内容做 SHA-1 ⇒ ★ 取 40 位十六进制 ★
+//
+// ★ 它用来做「**内容侧负控**」：★ 把某行的工作树 blob 换成一个
+//
+//	**保证与真实内容不同**、★ 但**形态完全合法**的 blob hash ★
+//
+// ★ ⇒ ★ ⇒ **判据必须报红**（★ 而不是因为「值非法」才报红 ★）
+//
+// ★ ★★ **必须与 git 对拍（★ `TestDocsSnapshotFreshnessBlobHashMatchesGit` ★）★★
+//
+//	★ 自算哈希最危险的失败模式是「**算错了、★ 而没人发现**」★
+//	  ⇒ ★ ⇒ **本门自带一条与 git 逐条对拍的测试** ★
+func docsFreshBlobHash(content []byte) string {
+	h := sha1.New()
+	fmt.Fprintf(h, "blob %d\x00", len(content))
+	h.Write(content)
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // docsFreshJudge 是判据主体（★ 纯函数：★ 主判据与负控共用同一条路 ★）。
 //
-// ★ 参数 `expected` ＝ 【实测算出来的】「最后一次被改的提交」；
-// ★ 参数 `rows` ＝ 登记册的 (file, sha) 行。
+// ★ 参数 `rows`  ＝ 登记册的 (file, sha) 行。
+// ★ 参数 `work`  ＝ 【实测出来的】「路径 ⇒ 当前工作树里它的 blob」。
+// ★ 参数 `tree`  ＝ 【实测出来的】「(sha, 路径) ⇒ 登记 sha 所在树里它的 blob」。
+//
 // ★ ⇒ ★ 主判据与负控**共用这一条比对** ⇒ ★ 负控能证明它有牙 ★。
-func docsFreshJudge(rows []docsFreshRow, expected map[string]string) []string {
+func docsFreshJudge(rows []docsFreshRow, work, tree map[string]string) []string {
 	var bad []string
 	for _, r := range rows {
-		want, ok := expected[r.File]
+		tb, ok := tree[docsFreshKey(r.SHA, r.File)]
 		if !ok {
-			// ★ 实测算不出来（★ 该文件在仓里不存在？★）⇒ 不归本门判
+			bad = append(bad, fmt.Sprintf(
+				"台账 %s：登记的 sha %s 所在树里【**没有这个路径**】"+
+					"⇒ ⇒ ★ **这一行登记的是一棵不含这份文档的树**"+
+					"（★ 该 sha 多半是「把文档搬走／删除」的那笔 ★）⇒ ★ **登记无效** ★",
+				r.File, r.SHA))
 			continue
 		}
-		if r.SHA != want {
+		wb, ok := work[r.File]
+		if !ok {
 			bad = append(bad, fmt.Sprintf(
-				"台账 %s：snapshot_sha %s **不是最后一次改它的提交**（★ 实测是 %s ★）"+
-					"⇒ ⇒ ★ 登记册**陈旧了**（★ 有人改了文档却没更新登记 ★）★",
-				r.File, r.SHA, want))
+				"台账 %s：★ 该文件**已不在工作树里** ⇒ 这一行是**过期行**（★ 必须删 ★）", r.File))
+			continue
+		}
+		if tb != wb {
+			bad = append(bad, fmt.Sprintf(
+				"台账 %s：登记的 sha %s 所在树里该文件的 blob 是 %s、★ 而当前工作树里是 %s"+
+					"⇒ ⇒ ★ **登记册陈旧了**（★ 有人改了文档却没更新登记 ★）★",
+				r.File, r.SHA, tb, wb))
 		}
 	}
 	return bad
 }
 
-// TestDocsSnapshotLedgerIsFresh —— 登记册的 snapshot_sha 不许陈旧。
+// TestDocsSnapshotLedgerIsFresh —— 登记册不许陈旧（★ L418 轮判据＝内容一致 ★）。
 func TestDocsSnapshotLedgerIsFresh(t *testing.T) {
 	root := docsSnapRoot(t)
 	rows, ledgerBad := docsFreshReadLedger(t, root)
@@ -239,55 +321,98 @@ func TestDocsSnapshotLedgerIsFresh(t *testing.T) {
 	for _, r := range rows {
 		files = append(files, r.File)
 	}
-	expected, _ := docsFreshScan(t, root, files)
+	work := docsFreshWorktreeBlobs(t, root, files)
+	tree := docsFreshTreeBlobs(t, root, rows)
 
-	// ★ 覆盖率守卫：★ 实测必须能算出**每一条**（★ 算不出来 ⇒ 量具没牙 ★）
+	// ★ 覆盖率守卫：★ 量具必须**每一条都问得出答案** ★
 	//
-	// ★★ **为什么要求【每一条】而不是【绝大多数】★★**：
+	// ★★ **为什么要求【每一条】而不是【绝大多数】★★：
 	//
-	//	★ 实测那 2 条【批量扫算不出】的（★ `docs/handoff/2026-11-28-session-handoff.md` ／
-	//	  ★ `docs/archive/process/session-logs-collection/2026/08/2026-08-17-b3-pr1-journey-unification.md` ★）
-	//	  ★ 成因是【它们最后修改发生在 merge 提交里】⇒ ★ 批量扫（★ merge 默认不输出 `--name-only` ★）
-	//	  ★ 漏掉它们 ⇒ ★ **但逐文件补齐能算出来** ⇒ ★ ⇒ **两段口径合起来【全覆盖】** ★
-	//	★ ⇒ ★★ **⇒ 所以【每一行都必须被算出来、★ 也必须被逐条判过】★★**
-	//	  ⇒ ★ 而【不是】「算不出来的那些跳过就算」⇒ ★ ★★ **⇒ 否则陈旧的那几条会被
-	//	    【静默跳过】⇒ ★ ⇒ **⇒ 那就又是一道【判不全】的门、★ 而它自己看不出来 ★★** ★
-	covered := 0
-	for _, f := range files {
-		if _, ok := expected[f]; ok {
-			covered++
-		}
+	//	★ 「问不出答案」有两种：★ ① 文件已不在仓里（★ 那本身就是债 ★）
+	//	  ② 登记的 sha 所在树里没有这个路径（★ 那本身就是债 ★）
+	//	★ ⇒ ★ 两种在判据里都**判红**（★ C1a／C1b ★）⇒ ★ ⇒ **不存在「静默跳过」**
+	//	★ ⇒ ★ ★ ⇒ **这里的守卫只查「量具自己有没有跑起来」**（★ 而不是查债 ★）
+	if len(tree) == 0 && len(rows) > 0 {
+		t.Fatal("★ 一条都没问出结果 ⇒ 量具失效（★ 不能把「量具坏了」写成「台账没问题」★）")
 	}
-	if covered != len(files) {
-		var missing []string
-		for _, f := range files {
-			if _, ok := expected[f]; !ok {
-				missing = append(missing, f)
-			}
-		}
-		t.Fatalf("★ 实测只算出 %d/%d 条（★ 算不出来的 %d 条：%v ★）"+
-			"⇒ ⇒ ★ 量具覆盖不全（★ 不能把「算不出」写成「绿」★）",
-			covered, len(files), len(missing), missing)
+	if len(work) == 0 && len(rows) > 0 {
+		t.Fatal("★ 工作树侧一个 blob 都没算出来 ⇒ 量具失效")
 	}
-	t.Logf("★ 台账 %d 条 ／ 实测**逐条**算出 %d 条（★ 覆盖率 100%% ★）", len(rows), covered)
+	t.Logf("★ 台账 %d 条 ／ 工作树侧算出 %d 条 ／ 快照树侧算出 %d 条",
+		len(rows), len(work), len(tree))
 
-	bad := docsFreshJudge(rows, expected)
+	// ★ ★★ **量具自检（★ 两侧口径必须对得上 ★）★★：
+	//
+	//	★ 取一行、★ **独立地**再问 git 一次「这份文件当前内容的 blob 是多少」★
+	//	  ⇒ ★ 与批量口径的结果**逐字比对** ★
+	//	★ ⇒ ★ **证明「批量解析没解析歪」**（★ 这正是 L257 轮那条
+	//	  「两个实现给出两个数时、★ 差的是输入规范化」★）★★
+	for _, r := range rows {
+		got, ok := work[r.File]
+		if !ok {
+			continue
+		}
+		if fi, err := os.Lstat(filepath.Join(root, r.File)); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			continue // ★ 符号链接的口径不同、★ 下面单独对拍 ★
+		}
+		cmd := exec.Command("git", "hash-object", "--", r.File)
+		cmd.Dir = root
+		raw, err := cmd.Output()
+		if err != nil {
+			continue
+		}
+		if strings.TrimSpace(string(raw)) != got {
+			t.Fatalf("★ 量具自检失败：%s ⇒ 批量口径 %s、★ 单问口径 %s",
+				r.File, got, strings.TrimSpace(string(raw)))
+		}
+		t.Logf("★ 量具自检通过：%s ⇒ 两侧口径一致（%s）", r.File, got)
+		break
+	}
+	// ★ 符号链接的单独对拍（★ 本轮实测踩到的坑、★ 必须有独立自检 ★）：
+	// ★ 本门按 git 的真实口径（★ 链接目标文本 ★）算 ⇒ ★ 与「把链接文本喂给
+	//   `git hash-object --stdin`」逐字比对 ★ ⇒ ★ 证明本门没算错 ★
+	for _, r := range rows {
+		p := filepath.Join(root, r.File)
+		fi, err := os.Lstat(p)
+		if err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			continue
+		}
+		target, err := os.Readlink(p)
+		if err != nil {
+			continue
+		}
+		cmd := exec.Command("git", "hash-object", "--stdin")
+		cmd.Dir = root
+		cmd.Stdin = strings.NewReader(target)
+		raw, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("★ 符号链接对拍跑不通：%v", err)
+		}
+		if got := strings.TrimSpace(string(raw)); got != work[r.File] {
+			t.Fatalf("★ 符号链接口径自检失败：%s ⇒ 本门算 %s、★ git 算 %s",
+				r.File, work[r.File], got)
+		}
+		t.Logf("★ 符号链接口径自检通过：%s ⇒ 与 git 逐字一致（%s）", r.File, work[r.File])
+		break
+	}
+
+	bad := docsFreshJudge(rows, work, tree)
 	if len(bad) > 0 {
 		for _, b := range bad {
 			t.Errorf("%s", b)
 		}
-		t.Fatalf("★ 登记册有 %d 条陈旧（★ snapshot_sha ≠ 最后一次修改的提交 ★）", len(bad))
+		t.Fatalf("★ 登记册有 %d 条陈旧（★ 登记的快照内容 ≠ 当前内容 ★）", len(bad))
 	}
-	t.Logf("★ 登记册 %d 条**逐条等于**最后一次改它的提交（★ 零陈旧 ★）", len(rows))
+	t.Logf("★ 登记册 %d 条**逐条**内容一致（★ 零陈旧 ★）", len(rows))
 }
 
-// TestDocsSnapshotFreshnessJudgeHasTeeth —— 负控：把 sha 改成【旧的但可寻址】的提交 ⇒ 必须红。
+// TestDocsSnapshotFreshnessJudgeHasTeeth —— 负控：★ 两侧各一、★ 证明判据真有牙 ★。
 //
-// ★★★ **为什么负控取【旧的但可寻址】而不是【不存在的 sha】★★**：
+// ★★★ **为什么负控不能只取一个臂 ★★★：
 //
-//	★ 那个不存在的 sha 会被**既有门**的 C4（★ 可寻址性 ★）抓住 ⇒ ★ **抓不到本门**
-//	  ⇒ ★ ⇒ 负控必须绕开既有门的覆盖面、★ **只命中本门这一条判据** ★
-//	  ⇒ ★ ★ ⇒ 负控才真正证明的是「**本门**能判陈旧」、★ 而不是「别的门也能判 ★★**
+//	★ 臂①（★ **登记侧** ★）证的是「★ 登记指向了另一棵树、★ 而本门看得见 ★」
+//	★ 臂②（★ **内容侧** ★）证的是「★ 文档内容变了、★ 而本门看得见 ★」
+//	★ ⇒ ★ ★ ⇒ **两臂缺一、★ 判据就只长了一半的牙** ★
 func TestDocsSnapshotFreshnessJudgeHasTeeth(t *testing.T) {
 	root := docsSnapRoot(t)
 	rows, ledgerBad := docsFreshReadLedger(t, root)
@@ -301,75 +426,161 @@ func TestDocsSnapshotFreshnessJudgeHasTeeth(t *testing.T) {
 	for _, r := range rows {
 		files = append(files, r.File)
 	}
-	expected, older := docsFreshScan(t, root, files)
-
-	// ★ 找一个【有实测值、且历史不止一笔】的行做靶子。
-	// ★★ **为什么必须挑【历史不止一笔】的行 ★★**：★ 负控要造出「旧的但可寻址」的 sha
-	//   ⇒ ★ 那个 sha 得是【该文件更早的一笔】⇒ ★ 只有一个 commit 的文件**造不出来**
-	//   ⇒ ★ ⇒ 靶子必须按「有 ≥2 笔历史」筛（★ 第一次写这扇门时踩到了这个坑：★
-	//     ★ 靶子恰好是只有一笔历史的文件 ⇒ ★ 负控 SKIP、★ 门看起来绿、★ 其实没验过 ★）★★
-	var target docsFreshRow
-	var targetOlder string
-	for _, r := range rows {
-		if _, ok := expected[r.File]; !ok {
-			continue
-		}
-		o, ok := older[r.File]
-		if !ok || o == "" {
-			continue
-		}
-		target = r
-		targetOlder = o
-		break
-	}
-	if target.SHA == "" {
-		t.Skip("★ 找不到【历史 ≥2 笔】的靶子行 ⇒ 造不出负控")
-	}
+	work := docsFreshWorktreeBlobs(t, root, files)
+	tree := docsFreshTreeBlobs(t, root, rows)
 
 	// ★ 基线：★ 不改 ⇒ 绿（★ 证明「红」不是因为别的毛病 ★）
-	if bad := docsFreshJudge(rows, expected); len(bad) != 0 {
-		t.Fatalf("★ 基线就不绿（★ %d 条 ★）⇒ 靶子选错了", len(bad))
+	if bad := docsFreshJudge(rows, work, tree); len(bad) != 0 {
+		t.Fatalf("★ 基线就不绿（★ %d 条 ★）⇒ 靶子选错了、★ 或台账本身有债", len(bad))
 	}
 
-	// ★ 负控 1：★ 把靶子那行的 sha 改成【一个确实存在、但不是最后一次修改】的提交。
-	//   ★ 取法：★ 同一次扫描里该文件的【第二新】那笔（★ 必定可寻址、★ 且必定 ≠ 最后一次 ★）。
+	// ★★ **臂①（★ 登记侧 ★）：★ 把靶子那行的 sha 改成【该文件更早的一笔提交】★★
+	//
+	// ★ 靶子挑选口径（★ 必须满足三条 ★）：
+	//
+	//	★ ① 该文件的历史**不止一笔**（★ 否则造不出「更早的一笔」★）
+	//	★ ② 那笔更早的提交**树里仍有这个路径**（★ 否则取不到 blob ★）
+	//	★ ③ 那笔更早的提交里的内容**与当前不同**（★ 否则改了也不会红 ★）
+	//
+	// ★ ⇒ ★ 三条都要**实测**、★ 不满足就换下一个候选（★ 最多试 20 个 ★）
+	var (
+		targetFile  string
+		targetOlder string
+		targetBlob  string
+		tried       int
+	)
+	for _, r := range rows {
+		if tried >= 20 {
+			break
+		}
+		tried++
+		cmd := exec.Command("git", "log", "--format=%H", "--", r.File)
+		cmd.Dir = root
+		raw, err := cmd.Output()
+		if err != nil {
+			continue
+		}
+		shas := strings.Fields(string(raw))
+		if len(shas) < 2 {
+			continue
+		}
+		older := shas[1]
+		// ★ 那笔更早的提交里、★ 这个路径的 blob（★ 一次批量问 ★）
+		probe := docsFreshTreeBlobs(t, root, []docsFreshRow{{File: r.File, SHA: older}})
+		blob, ok := probe[docsFreshKey(older, r.File)]
+		if !ok {
+			continue // ★ 那笔提交里没有这个路径（★ 多半是删除／搬走 ★）⇒ 换下一个
+		}
+		if blob == work[r.File] {
+			continue // ★ 内容一样 ⇒ 改了也不会红 ⇒ 换下一个
+		}
+		targetFile, targetOlder, targetBlob = r.File, older, blob
+		break
+	}
+	if targetFile == "" {
+		t.Skip("★ 找不到满足三条的靶子行 ⇒ 负控臂①造不出来")
+	}
+
+	// ★ 负控臂①：★ 把靶子那行的登记 sha 改成那笔更早的提交 ★
 	mutated := make([]docsFreshRow, len(rows))
 	copy(mutated, rows)
+	tree2 := map[string]string{}
+	for k, v := range tree {
+		tree2[k] = v
+	}
+	tree2[docsFreshKey(targetOlder, targetFile)] = targetBlob
 	for i := range mutated {
-		if mutated[i].File == target.File {
+		if mutated[i].File == targetFile {
 			mutated[i].SHA = targetOlder
 			break
 		}
 	}
-	bad := docsFreshJudge(mutated, expected)
+	bad := docsFreshJudge(mutated, work, tree2)
 	if len(bad) == 0 {
-		t.Fatalf("★ 负控存活（★ 把 %s 的 sha 改成 %s 仍然绿 ★）⇒ 本门无牙", target.File, targetOlder)
+		t.Fatalf("★ 负控臂①存活（★ 把 %s 的登记 sha 改成 %s 仍然绿 ★）⇒ 本门无牙",
+			targetFile, targetOlder)
 	}
-	t.Logf("★ 负控当场红：%s", bad[0])
+	t.Logf("★ 负控臂①当场红：%s", bad[0])
 
-	// ★ 负控 2：★ 逐行覆盖（★ 不只是第一行 ★）⇒ ★ 把【每一行】都改成旧的 ⇒ 必须每行都红。
-	//   ★★★ **零额外 git 调用**（★ 用同一次扫描的 `older` map ★）
-	//   ★★★ 而【不是】逐行再跑一次 `git log`（★ 第一次写这扇门时那样做过、★
-	//     ★ 实测太慢、★ 跑了几分钟没跑完 ⇒ ★ 改成抽样 ★）★★
-	allBad := 0
-	tried := 0
-	for i := range rows {
-		o, ok := older[rows[i].File]
-		if !ok || o == "" {
+	// ★★ **臂②（★ 内容侧、★ 逐行 ★）：★ 把每一行的当前内容 blob 换掉 ★★
+	//
+	// ★ 换成什么：★ 一个**保证与真实内容不同**、★ 但**形态完全合法**的 blob hash
+	//   （★ 算的是 `L418-negctl:<路径>` 这份内容的 blob ★）
+	// ★ ⇒ ★ ⇒ **判据必须逐行报红**（★ 证明没有行能静默逃逸 ★）
+	work2 := map[string]string{}
+	for k, v := range work {
+		work2[k] = v
+	}
+	for _, r := range rows {
+		work2[r.File] = docsFreshBlobHash([]byte("L418-negctl:" + r.File))
+	}
+	allBad := docsFreshJudge(rows, work2, tree)
+	if len(allBad) != len(rows) {
+		t.Fatalf("★ 负控臂②：%d 行里只有 %d 行报红 ⇒ ★ 判据对部分行失效 ★",
+			len(rows), len(allBad))
+	}
+	t.Logf("★ 负控臂②逐行当场红：%d/%d 行全部报红", len(allBad), len(rows))
+}
+
+// TestDocsSnapshotFreshnessBlobHashMatchesGit —— Go 内自算的 blob 哈希必须与 git 一致。
+//
+// ★ ★★ **为什么这条要有（★ 自算哈希最危险的失败模式 ★）★★：
+//
+//	★ 「自算哈希算错了、★ 而门一直绿」⇒ ★ **⇒ 门变成假绿** ★
+//	★ ⇒ ★ ⇒ **必须有一条与 git 逐条对拍的测试** ★
+//
+// ★ 对拍口径：★ 取台账里的文件、★ **读它的真实内容**、★ Go 内算 blob hash
+//
+//	⇒ ★ 与 git 算出来的（★ 同一份内容、★ 同一个算法 ★）**逐字比对** ★
+func TestDocsSnapshotFreshnessBlobHashMatchesGit(t *testing.T) {
+	root := docsSnapRoot(t)
+	rows, _ := docsFreshReadLedger(t, root)
+	if len(rows) == 0 {
+		t.Fatal("★ 台账一条都没有 ⇒ 量具失效")
+	}
+	files := make([]string, 0, len(rows))
+	for _, r := range rows {
+		files = append(files, r.File)
+	}
+	work := docsFreshWorktreeBlobs(t, root, files)
+
+	checked := 0
+	for _, r := range rows {
+		got, ok := work[r.File]
+		if !ok {
 			continue
 		}
-		tried++
-		one := make([]docsFreshRow, len(rows))
-		copy(one, rows)
-		one[i].SHA = o
-		if len(docsFreshJudge(one, expected)) > 0 {
-			allBad++
+		var content []byte
+		p := filepath.Join(root, r.File)
+		if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			// ★ 符号链接：★ git 的口径是【链接目标文本】★（★ 而 `git hash-object`
+			//   跟随链接、★ 算的是目标文件的内容 ★ ⇒ ★ 两者不是一回事 ★）
+			target, err := os.Readlink(p)
+			if err != nil {
+				continue
+			}
+			content = []byte(target)
+		} else {
+			b, err := os.ReadFile(p)
+			if err != nil {
+				continue
+			}
+			content = b
+		}
+		want := docsFreshBlobHash(content)
+		if want != got {
+			t.Fatalf("★ Go 内算的 blob 哈希与 git 不一致：%s ⇒ Go=%s git=%s",
+				r.File, want, got)
+		}
+		checked++
+		if checked >= 25 {
+			break
 		}
 	}
-	t.Logf("★ 逐行负控：★ 可造负控的 %d 行里、★ %d 行全部当场红", tried, allBad)
-	if allBad == 0 {
-		t.Fatal("★ 逐行负控一条都没红 ⇒ 本门无牙")
+	if checked == 0 {
+		t.Fatal("★ 一条都没对拍上 ⇒ 量具失效")
 	}
+	t.Logf("★ Go 内 blob 哈希与 git 逐条一致（★ 抽 %d 条 ★）", checked)
 }
 
 // TestDocsSnapshotFreshnessScopeIsPinned —— 作用域不许漂移（★ 门自己守自己 ★）。
@@ -381,7 +592,7 @@ func TestDocsSnapshotFreshnessScopeIsPinned(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for _, r := range rows {
-		if !strings.HasPrefix(r.File, "docs/") {
+		if !strings.HasPrefix(r.File, docsFreshDocsRoot+"/") {
 			t.Errorf("★ 台账里有非 docs/ 路径：%s", r.File)
 		}
 		if seen[r.File] {
