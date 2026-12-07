@@ -435,39 +435,28 @@ function onSelectModel(model: string) {
     <div class="live-topology__body">
       <div class="live-topology__left">
         <ClientRequestPanel
-          class="live-topology__clients"
-          :requests="topo.clientRequests.value"
+   class="live-topology__clients"
+   :requests="topo.clientRequests.value"
           :active-request-id="selectedRequestId ?? undefined"
           @select-request="onSelectRequest"
           @zoom="(entry) => onZoomRequest(entry, 'left')"
-          @open-page="onOpenPage"
-        />
-        <!-- 内联摘要浮层（两步交互第一步）：点左栏请求时弹在本列，
-             靠 .live-topology__left 的 position:relative 当定位基准。 -->
-        <RequestZoomPanel
-          v-if="zoomEntry && zoomSide === 'left'"
-          ref="zoomPanelRef"
-          side="left"
-          :entry="zoomEntry"
-          :decisions="zoomDecisions"
-          @close="zoomEntry = null"
-          @open-page="onOpenPage"
+   @open-page="onOpenPage"
         />
       </div>
 
       <div class="live-topology__stage">
         <TopologyCanvas
-          :graph="topo.graph.value"
-          :spawns="spawns"
-          :highlight-edges="highlightEdges"
-          :selected-node-id="selectedNodeId ?? undefined"
+   :graph="topo.graph.value"
+   :spawns="spawns"
+   :highlight-edges="highlightEdges"
+   :selected-node-id="selectedNodeId ?? undefined"
           :selected-module="selectedModule"
-          :gateway-stats="topo.gatewayStats.value"
-          :plugins="topo.plugins.value"
-          :queue-depth="queueDepth"
+   :gateway-stats="topo.gatewayStats.value"
+   :plugins="topo.plugins.value"
+   :queue-depth="queueDepth"
           :selection="topo.selectionStats.value"
-          :direct-measured="topo.localProviderCodes.value !== undefined"
-          :local-provider-codes="topo.localProviderCodes.value"
+   :direct-measured="topo.localProviderCodes.value !== undefined"
+   :local-provider-codes="topo.localProviderCodes.value"
           @select-node="onSelectNode"
           @select-module="onSelectModule"
         />
@@ -480,20 +469,23 @@ function onSelectModel(model: string) {
           :active-request-id="selectedRequestId ?? undefined"
           @select-request="onSelectRequest"
           @zoom="(entry) => onZoomRequest(entry, 'right')"
-          @open-page="onOpenPage"
-        />
-        <!-- 内联摘要浮层（两步交互第一步）：点右栏请求时弹在本列，absolute
-             定位靠本列的 position:relative 当定位基准（丢了基准会退到视口盖满整屏）。 -->
-        <RequestZoomPanel
-          v-if="zoomEntry && zoomSide === 'right'"
-          ref="zoomPanelRef"
-          :entry="zoomEntry"
-          :decisions="zoomDecisions"
-          @close="zoomEntry = null"
-          @open-page="onOpenPage"
+   @open-page="onOpenPage"
         />
       </div>
     </div>
+
+    <!-- 摘要浮层提升到顶层：不再嵌入左右列，改为置顶覆盖所有内容（2026-12-08）。
+         靠 .live-topology 的 position:relative 当定位基准 —— 浮层 absolute 定位
+         相对于整个拓扑区域，不受左右列宽度限制。 -->
+    <RequestZoomPanel
+      v-if="zoomEntry"
+      ref="zoomPanelRef"
+      :side="zoomSide"
+      :entry="zoomEntry"
+      :decisions="zoomDecisions"
+      @close="zoomEntry = null"
+      @open-page="onOpenPage"
+    />
   </div>
 </template>
 
