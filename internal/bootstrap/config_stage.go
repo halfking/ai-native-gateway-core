@@ -24,7 +24,9 @@ type ConfigStage struct {
 }
 
 func NewConfigStage() *ConfigStage {
-	return &ConfigStage{}
+	return &ConfigStage{
+		result: &ConfigResult{},
+	}
 }
 
 func (s *ConfigStage) Name() string { return "Config" }
