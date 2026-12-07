@@ -123,13 +123,13 @@ func (s *ModelFailoverState) GetState() map[string]interface{} {
 	defer s.mu.RUnlock()
 
 	return map[string]interface{}{
-		"original_model":   s.OriginalModel,
-		"current_model":    s.CurrentModel,
-		"is_failed_over":   s.IsFailedOver,
-		"failover_reason":  s.FailoverReason,
-		"failover_time":    s.FailoverTime,
-		"last_check_time":  s.LastCheckTime,
-		"check_count":      s.CheckCount,
+		"original_model":  s.OriginalModel,
+		"current_model":   s.CurrentModel,
+		"is_failed_over":  s.IsFailedOver,
+		"failover_reason": s.FailoverReason,
+		"failover_time":   s.FailoverTime,
+		"last_check_time": s.LastCheckTime,
+		"check_count":     s.CheckCount,
 	}
 }
 

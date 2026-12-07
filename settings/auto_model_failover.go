@@ -34,7 +34,7 @@ const (
 )
 
 var (
-	autoModelFailoverOnce sync.Once
+	autoModelFailoverOnce  sync.Once
 	autoModelFailoverCache = struct {
 		enabled       bool
 		checkInterval int

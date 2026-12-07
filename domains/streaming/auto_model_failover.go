@@ -172,10 +172,10 @@ func (c *AutoModelFailoverCoordinator) findFirstAvailableAlternative(
 	// Find 方法内部已经按优先级排序，我们直接使用结果
 	result := c.alternativesFinder.Find(
 		ctx,
-		requestedModel,  // 要排除的模型
-		"default",       // tenantID - 使用默认租户
+		requestedModel,   // 要排除的模型
+		"default",        // tenantID - 使用默认租户
 		string(taskType), // 任务类型
-		"",              // requestModality - 不过滤模态
+		"",               // requestModality - 不过滤模态
 	)
 
 	if len(result.Alternatives) == 0 {
@@ -215,9 +215,9 @@ func (c *AutoModelFailoverCoordinator) findNextAlternative(
 	result := c.alternativesFinder.Find(
 		ctx,
 		originalModel,
-		"default",       // tenantID
+		"default", // tenantID
 		string(taskType),
-		"",              // requestModality
+		"", // requestModality
 	)
 
 	if len(result.Alternatives) == 0 {
@@ -259,8 +259,8 @@ func (c *AutoModelFailoverCoordinator) checkModelRecovered(
 	candidates := c.index.Recommend(
 		taskType,
 		autoroute.ClassificationSignals{}, // 空信号，仅检查可用性
-		autoroute.ProfileSmart,             // 使用默认 smart profile
-		10,                                  // 获取10个候选以提高找到目标模型的概率
+		autoroute.ProfileSmart,            // 使用默认 smart profile
+		10,                                // 获取10个候选以提高找到目标模型的概率
 	)
 
 	if len(candidates) == 0 {
