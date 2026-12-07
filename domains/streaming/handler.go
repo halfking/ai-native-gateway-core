@@ -5675,13 +5675,17 @@ goalRetryLoopDone:
 		}
 
 		if executors.IsContextBudgetError(execErr) {
-			logCtx.failAndMark("context_budget_exceeded", execErr.Error(), providerID, credentialID, clientStatusForPrewarmed(preStreamPrepared, http.StatusUnprocessableEntity))
+			// 2026-12-07（211 Codex 事故轮）：文案按 budget kind 分流 ——
+			// 「装不下」只对 tokens/bytes 超限为真；uncountable（引用了网关
+			// 无法计量的远端态）再说装不下就是假话 ⇒ 客户端与排障都会被带偏。
+			message := executors.ContextBudgetClientMessage(execErr)
+			logCtx.failAndMark("context_budget_exceeded", message, providerID, credentialID, clientStatusForPrewarmed(preStreamPrepared, http.StatusUnprocessableEntity))
 			markLogged()
 			if preStreamPrepared {
-				writePrewarmedStreamError(w, "input cannot fit the selected bucket budget", "invalid_request_error", "context_budget_exceeded")
+				writePrewarmedStreamError(w, message, "invalid_request_error", "context_budget_exceeded")
 				return
 			}
-			writeErrorJSONWithKindProto(protocolOfRequest(r), w, http.StatusUnprocessableEntity, requestID, "input cannot fit the selected bucket budget", "invalid_request_error", "context_budget_exceeded", "context_budget_exceeded", map[string]any{"stage": "execution", "retryable": false})
+			writeErrorJSONWithKindProto(protocolOfRequest(r), w, http.StatusUnprocessableEntity, requestID, message, "invalid_request_error", "context_budget_exceeded", "context_budget_exceeded", map[string]any{"stage": "execution", "retryable": false})
 			return
 		}
 		errCode := "provider_error"

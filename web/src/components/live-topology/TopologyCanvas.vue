@@ -547,7 +547,7 @@ function getNodeTitle(node: TopoNode): string {
   
   // 进行中的请求
   if (node.metric.inFlight) {
-    parts.push(`${t('liveTopology.metric.inFlight')}: ${node.metric.inFlight}`)
+    parts.push(`${t('liveTopology.stats.inFlight')}: ${node.metric.inFlight}`)
   }
   
   return parts.join(' · ')

@@ -28,6 +28,51 @@ func IsContextBudgetError(err error) bool {
 	return errors.As(err, &budgetErr)
 }
 
+// ContextBudgetKind returns the underlying contextbudget kind (e.g.
+// "context_budget_exceeded", "context_budget_uncountable") carried by err.
+//
+// 2026-12-07（211 Codex 事故轮）：客户端文案此前对**所有** kind 一律写
+// 「input cannot fit the selected bucket budget」。而 uncountable 分支
+// 的真实含义是「请求引用了网关无法计量的远端态」——**不是**装不下。
+// 把它说成装不下 ⇒ 客户端与排障都指向错误方向（真按「太大了」去裁剪
+// 请求体也无济于事）。本访问器让上层能按 kind 说实话。
+func ContextBudgetKind(err error) string {
+	var budgetErr *ContextBudgetError
+	if !errors.As(err, &budgetErr) {
+		return ""
+	}
+	var kindErr *contextbudget.Error
+	if errors.As(budgetErr.Cause, &kindErr) {
+		return kindErr.Kind
+	}
+	return ""
+}
+
+// ContextBudgetClientMessage renders the client-facing sentence for a budget
+// rejection, per kind.
+//
+// 2026-12-07（211 Codex 事故轮）：此前三处 handler（chat/messages/responses）
+// 各自硬编码同一句「input cannot fit the selected bucket budget」，把
+// uncountable（引用了无法计量的远端态）也说成「装不下」⇒ 客户端收到的是
+// 不实描述。统一到此函数后：
+//
+//	· tokens/bytes 超限 ⇒ 保持原句（那句话对这些 kind 是真的）；
+//	· uncountable ⇒ 说清是「请求引用了网关无法计量的外部状态」；
+//	· 其余（invalid_request / invalid_spec 等）⇒ 透出真实原因。
+func ContextBudgetClientMessage(err error) string {
+	switch ContextBudgetKind(err) {
+	case contextbudget.TokensExceeded, contextbudget.BytesExceeded:
+		return "input cannot fit the selected bucket budget"
+	case contextbudget.Uncountable:
+		return "request references external state the gateway cannot measure; remove remote-state references or send them inline"
+	default:
+		if err == nil {
+			return "input cannot fit the selected bucket budget"
+		}
+		return err.Error()
+	}
+}
+
 func (e *Executor) candidateBudgetSpec(params *ExecParams, cand provider.Candidate) (contextbudget.Spec, bool) {
 	ctx := context.Background()
 	if params != nil && params.R != nil {

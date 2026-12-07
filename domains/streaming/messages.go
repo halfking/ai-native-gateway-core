@@ -1224,7 +1224,9 @@ func (h *MessagesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request)
 			rt.Emit(state.EventFailed)
 		}
 		if executors.IsContextBudgetError(execErr) {
-			message := "input cannot fit the selected bucket budget"
+			// 2026-12-07（211 Codex 事故轮）：文案按 budget kind 分流（见
+			// executors.ContextBudgetClientMessage 的口径说明）。
+			message := executors.ContextBudgetClientMessage(execErr)
 			logCtx.failAndMark("context_budget_exceeded", message, attemptProviderID, attemptCredentialID, clientStatusForPrewarmed(preStreamPrepared, http.StatusUnprocessableEntity))
 			*attemptLogged = true
 			if preStreamPrepared {

@@ -576,7 +576,11 @@ func (h *Handler) handleTenantSubscribe(w http.ResponseWriter, r *http.Request) 
 	).Scan(&configID)
 
 	if err != nil {
-		writeInternalErr(w, "create or update billing config failed", err)
+		// 2026-12-08 12h 审计补网：此处是 INSERT/UPSERT 写路径，写超时必须
+		// 走 writeInternalWriteErr（非可重试语义），用 writeInternalErr
+		// 会返回 503 诱导客户端重试一次可能已提交的非幂等订阅写。
+		// 同缺陷 a91e707b0c ⑩（3 处）已修，此处是该轮漏网的第 4 处。
+		writeInternalWriteErr(w, "create or update billing config failed", err)
 		return
 	}
 
