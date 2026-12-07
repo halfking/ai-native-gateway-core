@@ -10,6 +10,7 @@
 import {computed, nextTick, onBeforeUnmount, onMounted, ref, watch, onUnmounted} from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
+import { Expand, Fold } from '@element-plus/icons-vue'
 import LanguageSelector from '../LanguageSelector.vue'
 import ThemeToggle from '../ThemeToggle.vue'
 import SystemStatusIndicator from '../SystemStatusIndicator.vue'
@@ -21,6 +22,7 @@ import IaPreviewSwitch from './IaPreviewSwitch.vue'
 import PageHelpDrawer from '../help/PageHelpDrawer.vue'
 import { resolvePageHelp } from '../../config/pageHelpRegistry'
 import { useWorkMode } from '../../composables/useWorkMode'
+import { useSidebarCollapse } from '../../composables/useSidebarCollapse'
 import { currentTheme, detectTheme, logoSrc } from '../../theme'
 import { SITE_LOGO_SIZE, SITE_TITLE_LINE_ONE } from '../../config/brand'
 import { isNavItemActive } from '../../config/appNav'
@@ -54,6 +56,9 @@ const route = useRoute()
 
 const brandLogo = ref(logoSrc(detectTheme()))
 let logoObserver: MutationObserver | null = null
+
+// 2026-12-08: 侧栏折叠功能（仅新 IA 下显示按钮）
+const { sidebarCollapsed, toggle: toggleSidebar } = useSidebarCollapse()
 
 onMounted(() => {
   brandLogo.value = logoSrc(detectTheme())
@@ -225,6 +230,19 @@ onUnmounted(() => {
         <span>{{ t('app.brand.siteTitleLineTwo') }}</span>
       </span>
     </a>
+
+    <!-- 2026-12-08: 新 IA 侧栏折叠按钮（仅桌面档且新 IA 下显示） -->
+    <button
+      v-if="isNextIa && !isMobile"
+      type="button"
+      class="app-topbar__sidebar-toggle"
+      :aria-label="sidebarCollapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar')"
+      :title="sidebarCollapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar')"
+      @click="toggleSidebar"
+    >
+      <Expand v-if="sidebarCollapsed" />
+      <Fold v-else />
+    </button>
 
     <!-- 2026-09-13 方案 §4.4：<1024（isMobile 布局决策口径）菜单区替换为汉堡
          按钮，抽屉导航（AppNavDrawer，App.vue 挂载）接管；>=1024 渲染保持
@@ -424,6 +442,31 @@ onUnmounted(() => {
   max-width: min(40vw, 320px);
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 2026-12-08: 侧栏折叠按钮（仅新 IA 且桌面档显示） */
+.app-topbar__sidebar-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--kx-muted, var(--muted));
+  font-size: 18px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: color 0.15s var(--kx-motion-ease-out), background 0.15s var(--kx-motion-ease-out);
+  flex-shrink: 0;
+}
+.app-topbar__sidebar-toggle:hover {
+  color: var(--kx-text, var(--text));
+  background: var(--kx-primary-soft, var(--bg-subtle));
+}
+.app-topbar__sidebar-toggle:active {
+  background: var(--kx-primary-softer, var(--bg-card));
 }
 
 .app-topbar__nav {
