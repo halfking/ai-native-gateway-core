@@ -114,6 +114,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/anomaly"
 	"github.com/kaixuan/llm-gateway-go/internal/attachmentmirror"
 	"github.com/kaixuan/llm-gateway-go/internal/auth"
+	"github.com/kaixuan/llm-gateway-go/internal/bootstrap"
 	"github.com/kaixuan/llm-gateway-go/internal/dbx"
 	"github.com/kaixuan/llm-gateway-go/internal/handlers"
 	"github.com/kaixuan/llm-gateway-go/internal/handlers/pluginapi"
@@ -9723,4 +9724,37 @@ func reconciliationShadowDecision(env string, poolReady bool) (enabled bool, rea
 	default:
 		return true, ""
 	}
+}
+
+// mainNew is the new staged bootstrap architecture (Phase 2 refactor).
+// Currently a no-op skeleton; will incrementally replace main() logic.
+// Once complete, main() will call mainNew() and be deprecated.
+func mainNew() {
+	ctx := context.Background()
+
+	// Phase 2.1: ConfigStage (empty skeleton for now)
+	configStage := bootstrap.NewConfigStage()
+	dbStage := bootstrap.NewDatabaseStage(configStage.Result())
+	workersStage := bootstrap.NewWorkersStage(configStage.Result(), dbStage)
+	routingStage := bootstrap.NewRoutingStage(configStage.Result(), dbStage, workersStage)
+	serverStage := bootstrap.NewServerStage(configStage.Result(), routingStage)
+	shutdownStage := bootstrap.NewShutdownStage(configStage.Result(), dbStage, serverStage)
+
+	orchestrator := bootstrap.NewOrchestrator(
+		configStage,
+		dbStage,
+		workersStage,
+		routingStage,
+		serverStage,
+		shutdownStage,
+	)
+
+	if err := orchestrator.Run(ctx); err != nil {
+		slog.Error("bootstrap failed", "error", err)
+		os.Exit(1)
+	}
+
+	// Wait for shutdown signal
+	shutdownStage.Wait()
+	slog.Info("gateway shutting down gracefully")
 }

@@ -2,12 +2,22 @@ package bootstrap
 
 import "context"
 
-type WorkersStage struct{}
+type WorkersStage struct {
+	configResult *ConfigResult
+	dbStage      *DatabaseStage
+}
+
+func NewWorkersStage(configResult *ConfigResult, dbStage *DatabaseStage) *WorkersStage {
+	return &WorkersStage{
+		configResult: configResult,
+		dbStage:      dbStage,
+	}
+}
 
 func (s *WorkersStage) Name() string { return "Workers" }
 
 func (s *WorkersStage) Initialize(ctx context.Context) error {
-	// TODO: 从 main() 提取 workers 初始化逻辑
+	// TODO: Phase 2.3 - 从 main() 提取 workers 初始化逻辑
 	return nil
 }
 
