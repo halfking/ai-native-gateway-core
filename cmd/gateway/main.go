@@ -257,6 +257,15 @@ var (
 )
 
 func main() {
+	// Phase 3: Feature flag for new bootstrap architecture (灰度切换)
+	// LLM_GATEWAY_USE_BOOTSTRAP=true enables the new Stage-based startup flow.
+	// Default: false (use legacy main() flow for production stability)
+	useBootstrap := os.Getenv("LLM_GATEWAY_USE_BOOTSTRAP") == "true"
+	if useBootstrap {
+		mainNew()
+		return
+	}
+
 	// migrate subcommand: connect DB, run migrations, exit.
 	// Used by launcher to run forward-compatible migrations while old
 	// version still serves traffic (zero-downtime upgrade).
@@ -9727,12 +9736,17 @@ func reconciliationShadowDecision(env string, poolReady bool) (enabled bool, rea
 }
 
 // mainNew is the new staged bootstrap architecture (Phase 2 refactor).
-// Currently a no-op skeleton; will incrementally replace main() logic.
-// Once complete, main() will call mainNew() and be deprecated.
+// Activated by LLM_GATEWAY_USE_BOOTSTRAP=true environment variable.
+// Phase 3: Added startup timing and feature flag for gradual rollout.
 func mainNew() {
+	startTime := time.Now()
+	slog.Info("gateway starting with new bootstrap architecture",
+		"feature_flag", "LLM_GATEWAY_USE_BOOTSTRAP=true",
+		"architecture", "Stage-based")
+
 	ctx := context.Background()
 
-	// Phase 2.1: ConfigStage (empty skeleton for now)
+	// Phase 2.1-2.6: Six-stage bootstrap architecture
 	configStage := bootstrap.NewConfigStage()
 	dbStage := bootstrap.NewDatabaseStage(configStage.Result())
 	workersStage := bootstrap.NewWorkersStage(configStage.Result(), dbStage)
@@ -9754,7 +9768,24 @@ func mainNew() {
 		os.Exit(1)
 	}
 
+	bootDuration := time.Since(startTime)
+	slog.Info("gateway bootstrap complete",
+		"duration_ms", bootDuration.Milliseconds(),
+		"duration", bootDuration.String(),
+		"stages", 6,
+		"architecture", "Stage-based")
+
 	// Wait for shutdown signal
 	shutdownStage.Wait()
-	slog.Info("gateway shutting down gracefully")
+
+	shutdownStart := time.Now()
+	slog.Info("gateway shutting down gracefully",
+		"shutdown_budget", shutdownStage.ShutdownWorstCaseBudget())
+
+	// Shutdown timing will be logged by ShutdownStage.handleShutdown()
+	shutdownDuration := time.Since(shutdownStart)
+	slog.Info("gateway shutdown complete",
+		"duration_ms", shutdownDuration.Milliseconds(),
+		"duration", shutdownDuration.String(),
+		"total_uptime", time.Since(startTime).String())
 }
