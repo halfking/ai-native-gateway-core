@@ -169,7 +169,7 @@ func buildGoRouteIndex(root string) (*goRouteIndex, error) {
 		}
 		if d.IsDir() {
 			switch d.Name() {
-			case "vendor", ".git", "node_modules", "dist", "build", "third_party", ".venv":
+			case "vendor", ".git", "node_modules", "dist", "build", "third_party", ".venv", "installer-gui":
 				return filepath.SkipDir
 			}
 			return nil

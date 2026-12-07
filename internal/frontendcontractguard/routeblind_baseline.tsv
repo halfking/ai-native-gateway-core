@@ -3,7 +3,7 @@
 # ★ 键**不含行号**（★ L177 纪律 ★）⇒ ★ 别的路由增删**不会**让本表过期 ★★
 # ★ ★ 新增一条盲区 ⇒ 门红（★ 请登记它、★ 或修掉它 ★）★
 # ★ ★ 少了一条盲区 ⇒ 门红（★ 请更新本表 ★）★
-/	bare-ident	4
+/	bare-ident	3
 /	func-lit	1
 /.well-known/oauth-protected-resource	bare-ident	1
 /.well-known/oauth-protected-resource	func-lit	1
@@ -21,8 +21,6 @@
 /api/admin/tenant-approval-config/	func-lit	1
 /api/agents/	func-lit	1
 /api/health/system	func-lit	1
-/api/install	bare-ident	1
-/api/validate	bare-ident	1
 /api/providers/	bare-ident	1
 /api/quality/	bare-ident	1
 /api/system/bootstrap/	bare-ident	1
