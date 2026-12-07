@@ -1535,6 +1535,12 @@ docs/prs/2026-08-23-telemetry-step56.md	13974c5d0714463a269962d38e1603b11c4601f2
 docs/refactor/00-architecture-map.md	314fea76343fe2e08d2af340bc9ff9efa43e3719	2026-12-07	18	0	
 docs/refactor/layer-3-data-scan.md	314fea76343fe2e08d2af340bc9ff9efa43e3719	2026-12-07	3	0	
 docs/refactor/layer-5-quality-scan.md	314fea76343fe2e08d2af340bc9ff9efa43e3719	2026-12-07	10	0	
+docs/refactor/stage1/01-config-flags.md	8be4493f08adb4d8c24aec2121a0a68f376400ad	2026-12-08	18	0	
+docs/refactor/stage1/02-logging.md	8be4493f08adb4d8c24aec2121a0a68f376400ad	2026-12-08	8	0	
+docs/refactor/stage1/03-version-info.md	8be4493f08adb4d8c24aec2121a0a68f376400ad	2026-12-08	4	0	
+docs/refactor/stage1/04-signal-shutdown.md	8be4493f08adb4d8c24aec2121a0a68f376400ad	2026-12-08	2	0	
+docs/refactor/stage1/05-profiling.md	8be4493f08adb4d8c24aec2121a0a68f376400ad	2026-12-08	6	0	
+docs/refactor/stage1/06-orchestration.md	8be4493f08adb4d8c24aec2121a0a68f376400ad	2026-12-08	1	0	
 docs/research/2026-10-14-magpie优化执行规划.md	c2497e74df2ff70e998372dec9b4097de111aa11	2026-10-15	11	0	
 docs/research/2026-10-14-magpie对比与优化方案.md	b48aa02055ab808c66f86c623f0245181b1320a9	2026-10-16	33	0	
 docs/research/2026-10-24-magpie-v0.1.1367-能力刷新与网关流程优化（含插件扩展点专题）.md	fdea3ab64710d6e2c9fac3d8ecff6536d862ef92	2026-10-24	81	0	
