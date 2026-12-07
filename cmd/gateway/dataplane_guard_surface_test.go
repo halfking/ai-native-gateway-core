@@ -82,6 +82,11 @@ var routeLedger = map[string]struct {
 	"videosGenerationsHandler":        {classMediaPaired, "§704 P2 收口：成对装配（2026-11-13）"},
 	"summarizeHandler":                {classLoopbackChat, "summarize/classify 模型路由完全交给环回 chat 面（summarize.go:86）"},
 	"modelsHandler":                   {classExempt, "模型清单/列表面，无内容出上游"},
+	// ★ 2026-12-07（L410 轮，Claude CLI 账户探活端点）：两端点不走 DB、
+	// 无 LLM 内容往返（回答「这把 key 是否有效」，keyVerifier.Verify 已回答）
+	// ⇒ 与 modelsHandler 同类，exempt。
+	"accountHandler":                  {classExempt, "账户探活面（Claude CLI 启动期），无内容出上游"},
+	"usersMeHandler":                  {classExempt, "账户身份探活面（Claude CLI 启动期），无内容出上游"},
 	"streaming.NewCountTokensHandler": {classExempt, "token 计数面，无上游生成往返"},
 	"sessionHandler":                  {classExempt, "会话管理面，无模型内容往返"},
 	"goalRunHandler":                  {classExempt, "goal 运行管理面"},
