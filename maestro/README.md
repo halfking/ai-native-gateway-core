@@ -221,9 +221,9 @@
 | `maestro/flows/_shared/login.yaml` | 共享登录流 | 1（`/login`） | — | 被其它 flow 用 `runFlow` 调 |
 
 > ★ **2026-12-06 新增 Casdoor OAuth 与组织管理测试 flows**：
->   - `maestro/flows/10-casdoor-oauth.yaml` — Casdoor OAuth 认证集成验证（混合策略：UI + API + 手动）
->   - `maestro/flows/11-manual-org-assignment.yaml` — 手动 org_id 分配与管理（`/orgs`、`/tenants/:code`）
->   - `maestro/flows/12-org-isolation.yaml` — 组织级权限隔离验证（多用户测试）
+>   - `maestro/flows/24-casdoor-oauth.yaml` — Casdoor OAuth 认证集成验证（混合策略：UI + API + 手动）
+>   - `maestro/flows/25-manual-org-assignment.yaml` — 手动 org_id 分配与管理（`/orgs`、`/tenants/:code`）
+>   - `maestro/flows/26-org-isolation.yaml` — 组织级权限隔离验证（多用户测试）
 >   
 >   详细文档见 `maestro/CASDOOR_FLOWS_README.md` 和 `maestro/CASDOOR_FLOWS_DESIGN.md`。
 >   配套工具：`maestro/tools/verify-org-assignment.sh`、`maestro/tools/test-org-isolation.sh`。
