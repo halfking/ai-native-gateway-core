@@ -26,8 +26,8 @@ CREATE TABLE subscription_plans (
     currency VARCHAR(8) DEFAULT 'CNY',
     
     -- tokenplan 专用字段
-    monthly_quota BIGINT,                       -- 月度配额（tokens/credits），NULL 表示不限
-    overage_rate_cents BIGINT,                 -- 超额费率（分/单位，乘以 100 存储，例如 0.015 分/token 存为 15）
+    monthly_quota BIGINT,                       -- 月度配额（credits），NULL 表示不限；1 credit = 1分人民币
+    overage_rate_cents BIGINT,                 -- 超额费率（分/credit，乘以 100 存储，例如 0.015 分/credit 存为 15）
     
     -- 窗口限额配置（JSONB，所有套餐类型都可用）
     -- 格式：{"five_hour": {"limit": 100000, "policy": "warn"}, "weekly": {...}, "monthly": {...}}
@@ -46,7 +46,7 @@ COMMENT ON TABLE subscription_plans IS '套餐产品表：定义标准套餐模�
 COMMENT ON COLUMN subscription_plans.plan_type IS '套餐类型：tokenplan（包月套餐，月度配额+窗口限额）| api（按量付费，仅窗口限额）';
 COMMENT ON COLUMN subscription_plans.billing_mode IS '计费引擎：pay_as_you_go（PAYG，逐请求扣费）| token_plan（套餐制，月配额+超额计费）| booster_pack（增值包）';
 COMMENT ON COLUMN subscription_plans.window_quotas IS '窗口限额：five_hour/weekly/monthly 三种窗口，每种可设 limit 和 policy（warn|block）';
-COMMENT ON COLUMN subscription_plans.overage_rate_cents IS '超额费率（分/单位）：存储时乘以 100，例如 0.015 分/token 存为 15';
+COMMENT ON COLUMN subscription_plans.overage_rate_cents IS '超额费率（分/credit）：存储时乘以 100，例如 0.015 分/credit 存为 15';
 
 CREATE INDEX idx_subscription_plans_active ON subscription_plans(is_active, display_order);
 CREATE INDEX idx_subscription_plans_type ON subscription_plans(plan_type, is_active);
