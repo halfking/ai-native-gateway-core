@@ -255,7 +255,9 @@ func docsFreshTreeBlobs(t *testing.T, root string, rows []docsFreshRow) map[stri
 //	★ `blob <字节数>\0<内容>` ⇒ ★ 对它的内容做 SHA-1 ⇒ ★ 取 40 位十六进制 ★
 //
 // ★ 它用来做「**内容侧负控**」：★ 把某行的工作树 blob 换成一个
-//   **保证与真实内容不同**、★ 但**形态完全合法**的 blob hash ★
+//
+//	**保证与真实内容不同**、★ 但**形态完全合法**的 blob hash ★
+//
 // ★ ⇒ ★ ⇒ **判据必须报红**（★ 而不是因为「值非法」才报红 ★）
 //
 // ★ ★★ **必须与 git 对拍（★ `TestDocsSnapshotFreshnessBlobHashMatchesGit` ★）★★
@@ -442,10 +444,10 @@ func TestDocsSnapshotFreshnessJudgeHasTeeth(t *testing.T) {
 	//
 	// ★ ⇒ ★ 三条都要**实测**、★ 不满足就换下一个候选（★ 最多试 20 个 ★）
 	var (
-		targetFile   string
-		targetOlder  string
-		targetBlob   string
-		tried        int
+		targetFile  string
+		targetOlder string
+		targetBlob  string
+		tried       int
 	)
 	for _, r := range rows {
 		if tried >= 20 {
@@ -528,7 +530,8 @@ func TestDocsSnapshotFreshnessJudgeHasTeeth(t *testing.T) {
 //	★ ⇒ ★ ⇒ **必须有一条与 git 逐条对拍的测试** ★
 //
 // ★ 对拍口径：★ 取台账里的文件、★ **读它的真实内容**、★ Go 内算 blob hash
-//   ⇒ ★ 与 git 算出来的（★ 同一份内容、★ 同一个算法 ★）**逐字比对** ★
+//
+//	⇒ ★ 与 git 算出来的（★ 同一份内容、★ 同一个算法 ★）**逐字比对** ★
 func TestDocsSnapshotFreshnessBlobHashMatchesGit(t *testing.T) {
 	root := docsSnapRoot(t)
 	rows, _ := docsFreshReadLedger(t, root)
