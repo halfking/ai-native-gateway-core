@@ -8808,6 +8808,9 @@ func main() {
 		Add(middleware.NewTracingMiddleware()).
 		Add(streaming.NewGatewayAdmissionObserver(requestLogger, supplierAttemptRecorder != nil, reconciliationLinks)).
 		Add(middleware.NewAuthMiddleware(cfg.APIKey)).
+		// 2026-12-08: Three-tier quota check (tenant→org→user)
+		// Must come after Auth which injects tenant_id and owner_user into context
+		Add(middleware.NewQuotaCheckMiddleware(dbConn.Pool())).
 		Add(middleware.NewOriginMiddlewareWithTrustedProxies(
 			middleware.ParseTrustedProxyCIDRs(cfg.TrustedProxyCIDRs))).
 		Add(middleware.NewSecurityHeadersMiddleware()).
