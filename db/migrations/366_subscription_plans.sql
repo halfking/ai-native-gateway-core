@@ -74,12 +74,12 @@ INSERT INTO subscription_plans (
     'basic-tokenplan',
     'tokenplan',
     '{"zh": "基础套餐", "en": "Basic Plan"}'::jsonb,
-    '{"zh": "适合个人和小团队，每月 1000 万 tokens", "en": "For individuals and small teams, 10M tokens/month"}'::jsonb,
+    '{"zh": "适合个人和小团队，每月 1000 万积分", "en": "For individuals and small teams, 10M credits/month"}'::jsonb,
     'token_plan',
     100000,  -- ¥1000/月（100000 分）
     'CNY',
-    10000000,  -- 1000 万 tokens/月
-    15,  -- 0.15 分/token 超额费率（15/100 = 0.15）
+    10000000,  -- 1000 万积分/月（通过 model_price_versions 换算 token 消耗）
+    15,  -- 0.15 分/积分 超额费率（15/100 = 0.15）
     '{
         "five_hour": {"limit": 100000, "policy": "warn"},
         "weekly": {"limit": 2000000, "policy": "warn"},
@@ -99,12 +99,12 @@ INSERT INTO subscription_plans (
     'pro-tokenplan',
     'tokenplan',
     '{"zh": "专业套餐", "en": "Professional Plan"}'::jsonb,
-    '{"zh": "适合中型企业，每月 1 亿 tokens", "en": "For medium businesses, 100M tokens/month"}'::jsonb,
+    '{"zh": "适合中型企业，每月 1 亿积分", "en": "For medium businesses, 100M credits/month"}'::jsonb,
     'token_plan',
     500000,  -- ¥5000/月
     'CNY',
-    100000000,  -- 1 亿 tokens/月
-    10,  -- 0.10 分/token 超额费率
+    100000000,  -- 1 亿积分/月（通过 model_price_versions 换算 token 消耗）
+    10,  -- 0.10 分/积分 超额费率（10/100 = 0.10）
     '{
         "five_hour": {"limit": 1000000, "policy": "warn"},
         "weekly": {"limit": 20000000, "policy": "warn"},
@@ -124,12 +124,12 @@ INSERT INTO subscription_plans (
     'enterprise-tokenplan',
     'tokenplan',
     '{"zh": "企业套餐", "en": "Enterprise Plan"}'::jsonb,
-    '{"zh": "适合大型企业，每月 10 亿 tokens", "en": "For large enterprises, 1B tokens/month"}'::jsonb,
+    '{"zh": "适合大型企业，每月 10 亿积分", "en": "For large enterprises, 1B credits/month"}'::jsonb,
     'token_plan',
     5000000,  -- ¥50000/月
     'CNY',
-    1000000000,  -- 10 亿 tokens/月
-    5,  -- 0.05 分/token 超额费率（量大优惠）
+    1000000000,  -- 10 亿积分/月（通过 model_price_versions 换算 token 消耗）
+    5,  -- 0.05 分/积分 超额费率（5/100 = 0.05，量大优惠）
     '{
         "five_hour": {"limit": 10000000, "policy": "warn"},
         "weekly": {"limit": 200000000, "policy": "warn"},
