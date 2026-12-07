@@ -25,6 +25,7 @@ import { ParticlePool } from '../../lib/liveTopologyParticles'
 import type { ParticleSpawn } from '../../lib/liveTopologyParticles'
 import type { TopoGraph } from '../../lib/liveTopologyGraph'
 import { clientDisplayName } from '../../lib/liveTopologyGraph'
+import { truncateNodeLabel } from '../../lib/liveTopologyTextTruncate'
 import {
   GATEWAY_CORE_ID,
   type GatewayCoreBox,
@@ -510,6 +511,48 @@ function displayLabel(node: TopoNode): string {
   return clientDisplayName(node.label)
 }
 
+/** 获取节点的显示标签（带智能截断）。
+ *  2026-12-08：为模型和供应商节点应用文本压缩策略，降低宽度以容纳更多节点。 */
+function getTruncatedLabel(node: TopoNode): string {
+  const fullLabel = node.column === 'client' ? displayLabel(node) : node.label
+  // 只对模型和供应商节点应用截断
+  if (node.column === 'model' || node.column === 'provider') {
+    return truncateNodeLabel(fullLabel, node.column)
+  }
+  return fullLabel
+}
+
+/** 生成节点的 tooltip 内容（显示完整信息）。 */
+function getNodeTitle(node: TopoNode): string {
+  const parts: string[] = []
+  
+  // 完整名称
+  const fullLabel = node.column === 'client' ? displayLabel(node) : node.label
+  parts.push(fullLabel)
+  
+  // 副标题
+  const subLine = node.column === 'client' ? clientSubLine(node) : node.sub
+  if (subLine) {
+    parts.push(subLine)
+  }
+  
+  // 健康状态
+  if (node.health) {
+    const healthText = t(`liveTopology.health.${node.health}`)
+    parts.push(healthText)
+  }
+  
+  // 请求统计
+  parts.push(t('liveTopology.node.requests', { n: node.metric.requests }))
+  
+  // 进行中的请求
+  if (node.metric.inFlight) {
+    parts.push(`${t('liveTopology.metric.inFlight')}: ${node.metric.inFlight}`)
+  }
+  
+  return parts.join(' · ')
+}
+
 /** 客户端卡片的副行（owner 2026-10-18 更易懂）：`类型 · 主导协议`
  *  —— 协议来自该客户端→网关边上的分布（与连线 chip 同源）。 */
 function clientSubLine(node: TopoNode): string {
@@ -596,6 +639,7 @@ function onBlankClick() {
           { 'is-selected': node.id === selectedNodeId, 'is-dimmed': hoveredId && hoveredId !== node.id && !isRelated(node.id), 'is-model': node.column === 'model' },
         ]"
         :style="{ left: `${node.x}px`, top: `${node.y}px`, width: `${node.w}px`, height: `${node.h}px` }"
+        :title="getNodeTitle(node)"
         tabindex="0"
         role="button"
         :aria-label="nodeLabel(node)"
@@ -606,7 +650,7 @@ function onBlankClick() {
         @click="onNodeClick(node, $event)"
         @keydown.enter.prevent="onNodeClick(node, $event)"
       >
-        <span class="topo-node__label">{{ node.column === 'client' ? displayLabel(node) : node.label }}</span>
+        <span class="topo-node__label">{{ getTruncatedLabel(node) }}</span>
         <span v-if="node.column === 'client' ? clientSubLine(node) : node.sub" class="topo-node__sub">
           {{ node.column === 'client' ? clientSubLine(node) : node.sub }}
         </span>
@@ -737,11 +781,12 @@ function onBlankClick() {
 
 /* 2026-11-23 第十四轮：模型节点标签允许换行，限制最大宽度约 10 字符（120px）。
    模型名称可能很长，允许换行显示以提升可读性。 */
+/* 2026-12-08 第二阶段优化：宽度收窄后调整 max-width: 126px → 86px */
 .topo-node.is-model .topo-node__label {
   white-space: normal;
   word-break: break-word;
   overflow-wrap: break-word;
-  max-width: 126px; /* NODE_W (150) - padding (24) ≈ 126px，约 10 个中文字符或 15-20 个英文字符 */
+  max-width: 86px; /* NODE_W (110) - padding (24) ≈ 86px，约 7 个中文字符或 12 个英文字符 */
   line-height: 1.3;
 }
 
