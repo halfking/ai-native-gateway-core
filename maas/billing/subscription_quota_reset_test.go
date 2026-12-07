@@ -12,11 +12,11 @@ import (
 // TestShouldResetToday 测试重置日判定逻辑
 func TestShouldResetToday(t *testing.T) {
 	tests := []struct {
-		name           string
-		now            time.Time
-		planStartedAt  time.Time
-		expectedReset  bool
-		description    string
+		name          string
+		now           time.Time
+		planStartedAt time.Time
+		expectedReset bool
+		description   string
 	}{
 		{
 			name:          "exact match - 15th",
@@ -80,12 +80,12 @@ func TestShouldResetToday(t *testing.T) {
 // TestCalculateBillingPeriod 测试账单周期计算
 func TestCalculateBillingPeriod(t *testing.T) {
 	tests := []struct {
-		name            string
-		now             time.Time
-		planStartedAt   time.Time
-		expectedStart   time.Time
-		expectedEnd     time.Time
-		description     string
+		name          string
+		now           time.Time
+		planStartedAt time.Time
+		expectedStart time.Time
+		expectedEnd   time.Time
+		description   string
 	}{
 		{
 			name:          "mid-month subscription",
@@ -116,11 +116,11 @@ func TestCalculateBillingPeriod(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			period := calculateBillingPeriod(tt.now, tt.planStartedAt)
-			
+
 			assert.Equal(t, tt.expectedStart.Year(), period.Start.Year())
 			assert.Equal(t, tt.expectedStart.Month(), period.Start.Month())
 			assert.Equal(t, tt.expectedStart.Day(), period.Start.Day())
-			
+
 			assert.Equal(t, tt.expectedEnd.Year(), period.End.Year())
 			assert.Equal(t, tt.expectedEnd.Month(), period.End.Month())
 			assert.Equal(t, tt.expectedEnd.Day(), period.End.Day())
@@ -161,7 +161,7 @@ func (m *MockQuotaManager) GetRemainingQuota(ctx context.Context, tenantID strin
 func TestSubscriptionQuotaResetter_Integration(t *testing.T) {
 	// 此测试需要真实数据库，CI 环境可能没有
 	t.Skip("Integration test: requires real database, run manually with TEST_DATABASE_URL")
-	
+
 	// 以下代码仅作为示例，实际运行需要配置数据库
 	dbURL := "postgres://user:pass@localhost/testdb"
 	db, err := pgxpool.New(context.Background(), dbURL)
@@ -169,10 +169,10 @@ func TestSubscriptionQuotaResetter_Integration(t *testing.T) {
 		t.Fatalf("failed to connect to test database: %v", err)
 	}
 	defer db.Close()
-	
+
 	mockQuotaMgr := &MockQuotaManager{}
 	resetter := NewSubscriptionQuotaResetter(db, mockQuotaMgr)
-	
+
 	err = resetter.ResetDueSubscriptions(context.Background())
 	assert.NoError(t, err)
 }

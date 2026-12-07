@@ -171,7 +171,7 @@ create failed	read	admin/models.go:413,admin/providers.go:1052,admin/providers.g
 create license failed	read	licensing/admin_api.go:106
 create node	write	admin/proxy.go:707
 create offline request failed	write	licensing/center_api.go:103,licensing/customer_api.go:590
-create or update billing config failed	read	admin/subscription_plans.go:579
+create or update billing config failed	write	admin/subscription_plans.go:583
 create org failed	write	admin/orgs.go:265
 create org wallet failed	write	admin/orgs.go:276
 create rule failed	write	fault/admin_api.go:51

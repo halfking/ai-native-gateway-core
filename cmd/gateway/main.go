@@ -3230,9 +3230,18 @@ func main() {
 				// no-op 句柄。2026-12-04 L332：添加 Windows 窗口配额采集。
 				// 2026-12-05 L341：窗口配额**配置**查询器改成显式第 6 参
 				//（原先对 lister 做类型断言 ⇒ 生产恒失败 ⇒ 指标静默不出数）。
+				// ★ 2026-12-08 L419（第 290 轮）：★ 对侧 `6d2fef5026` 把
+				// `SetupCronJobs` 加到第 7 参（订阅配额重置器）★ 但**没改本调用点** ★
+				// ⇒ ★ **origin/main 编译不过**（★ `go vet ./cmd/gateway/` ⇒
+				// ★ 「not enough arguments in call to billing.SetupCronJobs」★）★
+				// ⇒ ★ 本轮**只补齐参数个数**（★ 传 nil ★）★ ★ **不接线该重置器** ★ ★
+				// ⇒ ★ 理由：★ 该重置器的 SQL 读 `billing_configs.plan_started_at`／
+				// `subscription_plans.monthly_quota`／`plan_type`／`is_active` ★
+				// ⇒ ★ **正典通道零定义**（★ 只有冻结通道的 `db/migrations/366_subscription_plans.sql` 定义 ★）★
+				// ⇒ ★ 接线＝把「运行时 42703」引进**每日 cron** ★ ⇒ ★ **待 366 投递通道 owner 裁决后再接线** ★
 				billingCronJobs = billing.SetupCronJobs(billingStack.Loader, billingStack.Loader,
 					billingStack.QuotaManager, billingStack.PackManager, billingStack.Windows,
-					billingStack.WindowConfigLister)
+					billingStack.WindowConfigLister, nil)
 			} else {
 				// 兜底形态：db-only（管理面各端点按组件缺失各自 503）。
 				slog.Warn("billing stack setup failed; falling back to db-only surface", "error", stackErr)
