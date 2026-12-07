@@ -2,6 +2,16 @@
 graph TB
     %% LLM Gateway Go 架构依赖图
     %% 生成时间: 2026-12-07
+    %%
+    %% ★★★ 入库核验注记（2026-12-07 入 main 时实测）★★★
+    %%   本图里的「fan-in」数字取自 codegraph 的静态调用图口径，
+    %%   与「grep 得到的调用点出现次数」不是同一把尺：
+    %%     httpwrite::writeJSON —— 本图称 830，main 实测 1,391 次调用 / 254 文件
+    %%     httpwrite::writeError —— 本图称 821，main 实测 2,923 次调用 / 230 文件
+    %%   ⇒ 两者同一量级且**方向一致**（确实是被广泛依赖的单点风险），
+    %% 但**具体数值不可直接引用**；要引用请用实测值。
+    %%   复核命令：git grep -c 'writeJSON(' origin/main -- '*.go'
+    %%
 
     subgraph Entry["🚀 入口层"]
         CMD[cmd/gateway/main.go<br/>9217行 超级函数<br/>⚠️ P0 重构优先]
