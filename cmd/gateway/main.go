@@ -3230,9 +3230,15 @@ func main() {
 				// no-op 句柄。2026-12-04 L332：添加 Windows 窗口配额采集。
 				// 2026-12-05 L341：窗口配额**配置**查询器改成显式第 6 参
 				//（原先对 lister 做类型断言 ⇒ 生产恒失败 ⇒ 指标静默不出数）。
+				// 2026-12-08：添加第 7 参 SubscriptionQuotaResetter（订阅套餐
+				// 配额按周期重置，替代旧的每月 1 号统一重置）。
+				var subscriptionResetter *billing.SubscriptionQuotaResetter
+				if adminDB != nil && billingStack.QuotaManager != nil {
+					subscriptionResetter = billing.NewSubscriptionQuotaResetter(adminDB, billingStack.QuotaManager)
+				}
 				billingCronJobs = billing.SetupCronJobs(billingStack.Loader, billingStack.Loader,
 					billingStack.QuotaManager, billingStack.PackManager, billingStack.Windows,
-					billingStack.WindowConfigLister)
+					billingStack.WindowConfigLister, subscriptionResetter)
 			} else {
 				// 兜底形态：db-only（管理面各端点按组件缺失各自 503）。
 				slog.Warn("billing stack setup failed; falling back to db-only surface", "error", stackErr)
