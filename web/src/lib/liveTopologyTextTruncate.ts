@@ -1,139 +1,36 @@
 /**
- * liveTopologyTextTruncate.ts — 拓扑节点文本缩写工具
+ * liveTopologyTextTruncate.ts — 拓扑节点文本处理工具（简化版）
  * 
- * 用途：为模型和供应商名称生成简短但可识别的缩写，
- * 配合 tooltip 展示完整信息，降低节点宽度以显示更多内容。
+ * 用途：纯字符长度截断，配合 CSS ellipsis 和 tooltip 展示完整信息。
  * 
- * 设计原则：
- * 1. 保持唯一性：同一组节点的缩写不重复
- * 2. 保持可识别性：保留品牌/核心关键字
- * 3. 保留版本号：数字信息对识别很重要
+ * 设计原则（2026-12-08 简化版）：
+ * 1. 简单截断：超过长度限制直接截断加省略号
+ * 2. 依赖 tooltip：完整信息通过悬停展示
+ * 3. 不做复杂缩写：避免过度处理
  */
 
 /**
- * 供应商名称缩写策略
- * 
- * 规则：
- * - 单词首字母大写组合（NVIDIA NIM → NVDA）
- * - 保留知名品牌简称（MiniMax → MMax）
- * - 短名称保持原样（如已经 ≤6 字符）
+ * 供应商名称截断
+ * 超过14字符截断
  */
 export function truncateProviderName(name: string): string {
   if (!name) return ''
-  
-  // 已经很短的直接返回
-  if (name.length <= 6) return name
-  
-  // 特殊品牌映射
-  const brandMap: Record<string, string> = {
-    'NVIDIA NIM': 'NVDA',
-    'nvidia-latest': 'NVDA',
-    'MiniMax': 'MMax',
-    'apiclaude': 'apiC',
-    'endless': 'endl',
-    '1309ao-cache': '1309',
-    'qwen3-embedding': 'qw3e',
-  }
-  
-  const mapped = brandMap[name]
-  if (mapped) return mapped
-  
-  // 多词组合：取每个单词首字母
-  if (name.includes(' ') || name.includes('-')) {
-    const words = name.split(/[\s-]+/).filter(w => w.length > 0)
-    if (words.length >= 2) {
-      // 取前4个单词的首字母（防止过长）
-      return words
-        .slice(0, 4)
-        .map(w => w[0].toUpperCase())
-        .join('')
-    }
-  }
-  
-  // 单词：保留前4-6个字符
-  return name.slice(0, 6)
+  const maxLen = 14
+  return name.length > maxLen ? name.slice(0, maxLen) + '…' : name
 }
 
 /**
- * 模型名称缩写策略
- * 
- * 规则：
- * - 保留系列前缀（claude → C, glm → glm, minimax → mm）
- * - 保留版本号（数字部分）
- * - 简化后缀（flash → f, turbo → t, preview → p）
+ * 模型名称截断
+ * 超过16字符截断
  */
 export function truncateModelName(name: string): string {
   if (!name) return ''
-  
-  // 已经很短的直接返回
-  if (name.length <= 10) return name
-  
-  // 识别模型系列
-  const seriesMap: Record<string, string> = {
-    'claude': 'C',
-    'glm': 'glm',
-    'minimax': 'mm',
-    'qwen': 'qw',
-    'deepseek': 'ds',
-    'gpt': 'gpt',
-  }
-  
-  // 后缀简化
-  const suffixMap: Record<string, string> = {
-    'flash': 'f',
-    'turbo': 't',
-    'preview': 'p',
-    'embedding': 'emb',
-    'instruct': 'i',
-  }
-  
-  // 分割成部分
-  const parts = name.split('-')
-  const result: string[] = []
-  
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i]
-    
-    // 第一部分：检查是否是系列名
-    if (i === 0 && seriesMap[part.toLowerCase()]) {
-      result.push(seriesMap[part.toLowerCase()])
-      continue
-    }
-    
-    // 数字版本号：保留
-    if (/^\d+(\.\d+)?[a-z]?$/.test(part)) {
-      result.push(part)
-      continue
-    }
-    
-    // 检查是否是可简化的后缀
-    if (suffixMap[part.toLowerCase()]) {
-      result.push(suffixMap[part.toLowerCase()])
-      continue
-    }
-    
-    // 其他：保留前3个字符
-    if (part.length > 3) {
-      result.push(part.slice(0, 3))
-    } else {
-      result.push(part)
-    }
-  }
-  
-  // 组合结果，用短横线连接
-  const truncated = result.join('-')
-  
-  // 如果结果仍然太长（>12），进一步压缩
-  if (truncated.length > 12) {
-    // 移除中间的连接符
-    return result.join('').slice(0, 12)
-  }
-  
-  return truncated
+  const maxLen = 16
+  return name.length > maxLen ? name.slice(0, maxLen) + '…' : name
 }
 
 /**
- * 通用缩写函数：根据节点列类型选择合适的策略
+ * 通用处理函数：根据节点列类型选择合适的策略
  */
 export function truncateNodeLabel(label: string, column: 'client' | 'gateway' | 'model' | 'provider'): string {
   switch (column) {
