@@ -567,5 +567,13 @@ export default {
 
   dialog: {
     confirmTitle: 'Bitte bestätigen',
-  }
+  },
+  statusLoading: 'Wird geladen…',
+  lastCheckedJustNow: 'Gerade eben',
+  tasksBadgeTitleLoggedOut: 'Aufgaben (nach der Anmeldung sichtbar)',
+  tasksBadgeTitleAlive: 'Aufgaben ({alive}/{total} aktiv)',
+  statusLoadFailed: 'Der Systemstatus konnte nicht geladen werden. Bitte versuchen Sie es erneut.',
+  secondsAgo: 'vor {count} Sekunden',
+  minutesAgo: 'vor {count} Minuten',
+  hoursAgo: 'vor {count} Stunden',
 }

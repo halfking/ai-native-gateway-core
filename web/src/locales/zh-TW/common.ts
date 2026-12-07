@@ -571,5 +571,13 @@ export default {
 
   dialog: {
     confirmTitle: '請確認',
-  }
+  },
+  statusLoading: '載入中…',
+  lastCheckedJustNow: '剛剛',
+  tasksBadgeTitleLoggedOut: '任務（登入後查看）',
+  tasksBadgeTitleAlive: '任務（{alive}/{total} 存活）',
+  statusLoadFailed: '系統狀態沒能載入出來，請重試',
+  secondsAgo: '{count} 秒前',
+  minutesAgo: '{count} 分鐘前',
+  hoursAgo: '{count} 小時前',
 }

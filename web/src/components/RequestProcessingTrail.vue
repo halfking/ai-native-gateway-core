@@ -7,9 +7,12 @@
 // （最新动作的 credential_id）。动作事件未推送时退回快照文案，
 // 不造第二状态机、不用零值冒充。
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { requestsRef, getRequestActions, type ActionEvent, type LiveRequest } from '../composables/liveStreamStore'
 import { actionEventLabel } from '../composables/liveStreamDisplay'
 import { credentialDisplayName, useCredentialLabels } from '../composables/useCredentialLabels'
+
+const { t } = useI18n()
 
 const { labelRevision } = useCredentialLabels()
 function nodeLabel(id: number | null): string {
@@ -27,10 +30,10 @@ function requestLabel(request: LiveRequest) {
 }
 
 function statusLabel(request: LiveRequest) {
-  if (request.status === 'success') return '已完成'
-  if (request.status === 'failure') return '失败'
-  if (request.status === 'rate_limited') return '受限'
-  return '处理中'
+  if (request.status === 'success') return t('requestJourneys.processingTrail.statusSuccess')
+  if (request.status === 'failure') return t('requestJourneys.processingTrail.statusFailure')
+  if (request.status === 'rate_limited') return t('requestJourneys.processingTrail.statusRateLimited')
+  return t('requestJourneys.processingTrail.statusProcessing')
 }
 
 function statusClass(request: LiveRequest) {
@@ -61,11 +64,11 @@ function currentNode(requestId?: string): number | null {
 <template>
   <section class="processing-trail">
     <div class="trail-header">
-      <span class="trail-title">最近请求处理轨迹</span>
-      <span class="trail-note">动作事件驱动</span>
+      <span class="trail-title">{{ t('requestJourneys.processingTrail.title') }}</span>
+      <span class="trail-note">{{ t('requestJourneys.processingTrail.note') }}</span>
     </div>
 
-    <div v-if="recentRequests.length === 0" class="trail-empty">等待新请求进入网关</div>
+    <div v-if="recentRequests.length === 0" class="trail-empty">{{ t('requestJourneys.processingTrail.empty') }}</div>
     <div v-else class="trail-list">
       <article
         v-for="request in recentRequests"
@@ -75,13 +78,13 @@ function currentNode(requestId?: string): number | null {
       >
         <div class="trail-request-header">
           <span class="trail-request-id">#{{ requestLabel(request) }}</span>
-          <span class="trail-model">{{ request.model || '未知模型' }}</span>
+          <span class="trail-model">{{ request.model || t('requestJourneys.processingTrail.unknownModel') }}</span>
           <span class="trail-status">{{ statusLabel(request) }}</span>
           <span v-if="request.latency_ms != null" class="trail-latency">{{ request.latency_ms }}ms</span>
         </div>
         <div class="trail-steps">
           <!-- 左端：客户端侧（协议），管道两端解耦（26号 §2） -->
-          <span class="trail-step trail-step--client">{{ request.client_protocol || '客户端' }}</span>
+          <span class="trail-step trail-step--client">{{ request.client_protocol || t('requestJourneys.processingTrail.clientFallback') }}</span>
           <i aria-hidden="true">→</i>
           <template v-if="latestAction(request.request_id)">
             <!-- stage 徽标：仅后端上报 stage 时渲染（禁止猜测值冒充） -->
@@ -93,14 +96,14 @@ function currentNode(requestId?: string): number | null {
             </template>
           </template>
           <template v-else>
-            <span class="trail-step">进入网关</span>
+            <span class="trail-step">{{ t('requestJourneys.processingTrail.stepEnterGateway') }}</span>
             <i aria-hidden="true">→</i>
-            <span class="trail-step">路由选择</span>
+            <span class="trail-step">{{ t('requestJourneys.processingTrail.stepRoutingChoice') }}</span>
             <i aria-hidden="true">→</i>
-            <span class="trail-step trail-step--provider">{{ request.provider_code || '选择节点' }}</span>
+            <span class="trail-step trail-step--provider">{{ request.provider_code || t('requestJourneys.processingTrail.stepNodeChoice') }}</span>
           </template>
           <i aria-hidden="true">→</i>
-          <span class="trail-step">{{ request.status === 'in_progress' ? '等待响应' : statusLabel(request) }}</span>
+          <span class="trail-step">{{ request.status === 'in_progress' ? t('requestJourneys.processingTrail.stepWaitingResponse') : statusLabel(request) }}</span>
         </div>
       </article>
     </div>

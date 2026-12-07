@@ -573,5 +573,13 @@ export default {
 
   dialog: {
     confirmTitle: '请确认',
-  }
+  },
+  statusLoading: '加载中…',
+  lastCheckedJustNow: '刚刚',
+  tasksBadgeTitleLoggedOut: '任务（登录后查看）',
+  tasksBadgeTitleAlive: '任务（{alive}/{total} 存活）',
+  statusLoadFailed: '系统状态没能加载出来，请重试',
+  secondsAgo: '{count} 秒前',
+  minutesAgo: '{count} 分钟前',
+  hoursAgo: '{count} 小时前',
 }

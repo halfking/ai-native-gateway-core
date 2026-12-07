@@ -566,5 +566,13 @@ export default {
 
   dialog: {
     confirmTitle: '確認',
-  }
+  },
+  statusLoading: '読み込み中…',
+  lastCheckedJustNow: 'たった今',
+  tasksBadgeTitleLoggedOut: 'タスク（サインイン後に表示されます）',
+  tasksBadgeTitleAlive: 'タスク（{alive}/{total} 稼働中）',
+  statusLoadFailed: 'システム状態を読み込めませんでした。再試行してください',
+  secondsAgo: '{count} 秒前',
+  minutesAgo: '{count} 分前',
+  hoursAgo: '{count} 時間前',
 }

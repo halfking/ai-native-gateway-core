@@ -12,6 +12,7 @@ import { clearCredentialLabels, loadCredentialLabels } from '../composables/useC
 import { i18n as appI18n } from '../i18n'
 import { getCredentialMonitorSummary } from '../api/credential-monitor'
 import { getRequestLogTopModels } from '../api/logs'
+import zhCN from '../locales/zh-CN'
 
 // 2026-10-06 flaky 病灶根因（确定性取证，非推测）：本文件 40+ 次 mountPanel()
 // 全部没有 unmount，每个实例在 onMounted 里留下两个**真实**定时器：
@@ -83,34 +84,16 @@ vi.mock('../api/providers', () => ({
   CREDENTIAL_LIFECYCLE_STATUSES: ['active', 'disabled', 'suspended', 'retired'],
 }))
 
+// ★ 2026-12-07（L414 轮）：改挂**真实 zh-CN 语言包**（SessionSummaryBar.test.ts 先例）——
+//   此前这里挂的是只覆盖 requestJourneys 顶层 23 键的局部实例，而本轮 i18n 化把文案
+//   搬进了 requestJourneys.queuePerspective.* / processingTrail.* 子命名空间 ⇒
+//   局部实例缺键 ⇒ vue-i18n 静默回退渲染**键路径本身**（界面上出现
+//   「requestJourneys.queuePerspective.title」这种字面量）⇒ 断言全部红、且掩盖了
+//   「键真的在语言包里吗」这个问题。⇒ 挂真实语言包后，键缺了直接让测试失败。
 const i18n = createI18n({
   legacy: false,
   locale: 'zh-CN',
-  messages: { 'zh-CN': { requestJourneys: {
-    modelScopeLoading: '正在加载特色模型和近 3 天热门模型…',
-    queueAwaitingStream: '正在连接实时流，连接后本区数据自动加载…',
-    refreshScope: '刷新范围',
-    modelGroupLayerTitle: '按模型分组的可用节点',
-    modelGroupCount: '{count} 个模型',
-    modelScopeSaving: '正在保存…',
-    outOfScopeModels: '{models} 有节点，但不在「特色 / 近 3 天热门」范围内（本面板只展示范围内模型），故未列出分组。',
-    statusFilterLabel: '状态过滤',
-    statusFilterActive: '在用',
-    statusFilterDegraded: '降级',
-    statusFilterManualDisabled: '人工禁用',
-    statusFilterExhausted: '耗尽',
-    filterEmptyState: '当前过滤条件下没有可用节点。请调整状态过滤多选框。',
-    featuredTag: '特色',
-    hotTag: '热门 {count}',
-    nodesCount: '{count} 节点',
-    currentRequestsTitle: '{count} 当前请求',
-    reorderEnabled: '拖动调整优先级',
-    reorderDisabled: '优先级排序不可用',
-    modelScopeError: '模型范围暂不可用，未展示模型节点。',
-    noModelNodes: '当前特色/热门模型没有实时节点绑定。',
-    nodeDetailHint: '点击节点可查看完整明细、近期窗口、请求记录和维护设置。',
-    noNodeRequests: '当前没有关联到该模型节点的实时请求。',
-  } } },
+  messages: { 'zh-CN': zhCN as any },
 })
 
 function mountPanel() {
@@ -211,7 +194,7 @@ describe('QueuePerspectivePanel', () => {
     const wrapper = mountPanel()
 
     expect(wrapper.text()).toContain('当前无排队请求')
-    expect(wrapper.text()).not.toContain('队列数据未接入')
+    expect(wrapper.text()).not.toContain('队列数据尚未接入')
   })
 
   it('shows the latest request processing path', () => {
@@ -286,8 +269,10 @@ describe('QueuePerspectivePanel', () => {
     }
     const wrapper = mountPanel()
 
-    expect(wrapper.text()).toContain('240ms')
-    expect(wrapper.text()).toContain('1890ms')
+    // ★ L414 轮：p50/p95 的文案搬进了语言包（requestJourneys.queuePerspective.statP50/P95），
+    //   值形态是「p50 {ms} ms」⇒ 断言随之从「240ms」改为「p50 240 ms」。
+    expect(wrapper.text()).toContain('p50 240 ms')
+    expect(wrapper.text()).toContain('p95 1890 ms')
     expect(wrapper.find('.qp-stat-degraded').exists()).toBe(true)
     expect(wrapper.text()).toContain('降级')
   })
@@ -932,7 +917,9 @@ describe('QueuePerspectivePanel', () => {
     expect(reqList.text()).toContain('p/#5')
     expect(reqList.text()).toContain('r-A-12345678…')
     expect(reqList.find('.qp-rq-id').attributes('title')).toBe('r-A-1234567890')
-    expect(reqList.find('.qp-model-group-request').attributes('title')).toContain('请求ID: r-A-1234567890')
+    // ★ L414 轮：tooltip 的标签文案搬进了语言包（…queuePerspective.tooltipRequestId），
+    //   zh-CN 按该语种既有惯例（242 条全角「：」）用全角冒号。
+    expect(reqList.find('.qp-model-group-request').attributes('title')).toContain('请求ID：r-A-1234567890')
     expect(reqList.text()).toContain('对话 m-1 @zcode')
     expect(reqList.text()).toContain('success')
     expect(reqList.text()).toContain('410ms')
@@ -1403,7 +1390,7 @@ describe('QueuePerspectivePanel', () => {
     await flushPromises()
 
     // 队列层空态仍然可见（口径诚实，不冒充畅通）
-    expect(wrapper.text()).toContain('队列数据未接入')
+    expect(wrapper.text()).toContain('队列数据尚未接入')
     // 但模型分组与请求轨迹分区不再被 hasData 门控
     expect(wrapper.find('.qp-layer--model-groups').exists()).toBe(true)
     expect(wrapper.text()).toContain('按模型分组的可用节点')
@@ -1426,7 +1413,7 @@ describe('QueuePerspectivePanel', () => {
       expect(wrapper.find('.qp-empty-text--loading').exists(),
         `conn=${conn} delivered=${delivered} 时空态区必须有加载标记`).toBe(true)
       expect(wrapper.text()).toContain('正在连接实时流')
-      expect(wrapper.text(), `conn=${conn} 时不得抢跑「未接入」误报`).not.toContain('队列数据未接入')
+      expect(wrapper.text(), `conn=${conn} 时不得抢跑「未接入」误报`).not.toContain('队列数据尚未接入')
       wrapper.unmount()
     }
 
@@ -1436,7 +1423,7 @@ describe('QueuePerspectivePanel', () => {
     liveStreamState.initialDataReceived = true
     const deliveredPanel = mountPanel()
     await flushPromises()
-    expect(deliveredPanel.text()).toContain('队列数据未接入')
+    expect(deliveredPanel.text()).toContain('队列数据尚未接入')
     expect(deliveredPanel.find('.qp-empty-text--loading').exists()).toBe(false)
   })
 

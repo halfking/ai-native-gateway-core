@@ -151,12 +151,18 @@ const congestionHint = computed(() => {
   const maxModel = topModels.value[0]
   const maxCred = topCredentials.value[0]
   if (maxCred && (maxCred.depth || 0) >= (maxModel?.depth || 0)) {
-    return `节点队列拥堵：${credLabelById(maxCred.credential)} 深度 ${maxCred.depth}`
+    return t('requestJourneys.queuePerspective.congestionNodeQueue', {
+      label: credLabelById(maxCred.credential),
+      depth: maxCred.depth,
+    })
   }
   if (maxModel) {
-    return `模型队列拥堵：${maxModel.model} 深度 ${maxModel.depth}`
+    return t('requestJourneys.queuePerspective.congestionModelQueue', {
+      model: maxModel.model,
+      depth: maxModel.depth,
+    })
   }
-  return '总队列拥堵'
+  return t('requestJourneys.queuePerspective.congestionTotal')
 })
 
 const hasData = computed(() => queue.value !== null && queue.value.wired)
@@ -413,7 +419,9 @@ async function loadModelScope() {
   modelCandidatesByRawModel.value = candidatesByRawModel
   reorderRevisionsByCanonical.value = revisionsByCanonical
   reorderRevisionsByRawModel.value = revisionsByRawModel
-  if (featured.status === 'rejected' && hot.status === 'rejected') modelScopeError.value = '模型范围暂不可用，未展示模型节点。'
+  // ★ 该 ref 只作「出错态」的真值标志（模板文案另走 t('requestJourneys.modelScopeError')），
+  //   但值本身仍会被 CJK 门计数 ⇒ 这里也用语言包值，保持「用户看到的文本随 locale 变」。
+  if (featured.status === 'rejected' && hot.status === 'rejected') modelScopeError.value = t('requestJourneys.modelScopeError')
   modelScopeLoading.value = false
 }
 
@@ -716,13 +724,13 @@ function canReorder(group: ModelGroup): boolean {
 }
 
 function dragDisabledHint(group: ModelGroup): string {
-  if (!isSuperAdmin()) return '仅超级管理员可以调整优先级。'
-  if (dragSaving.value) return '正在保存优先级调整。'
+  if (!isSuperAdmin()) return t('requestJourneys.queuePerspective.dragHintSuperAdminOnly')
+  if (dragSaving.value) return t('requestJourneys.queuePerspective.dragHintSaving')
   if (group.reorderCanonicalId == null && (group.reorderRawModel == null || group.reorderRawModel === '')) {
-    return '该模型分组合并了多个规范模型或多个原始模型，或存在不在候选集中的实时节点，无法安全调整优先级。'
+    return t('requestJourneys.queuePerspective.dragHintAmbiguousGroup')
   }
-  if (!group.reorderRevision) return '尚未拿到后端修订版本，请等待数据加载完成后再试。'
-  return '拖动节点以调整优先级，越靠前优先级越高。隐藏状态的节点会保持原有相对位置。'
+  if (!group.reorderRevision) return t('requestJourneys.queuePerspective.dragHintNoRevision')
+  return t('requestJourneys.queuePerspective.dragHintGuide')
 }
 
 /** Map a reordered visible subset back onto the full candidate list. */
@@ -861,7 +869,7 @@ async function onDrop(event: DragEvent, group: ModelGroup, targetCredentialId: n
     // 409 stale / incomplete / transient ordering conflict — surface a
     // user-friendly hint and refetch so the UI catches up with the server.
     if (error instanceof ApiError && error.status === 409) {
-      dragError.value = '排序已过期，已自动刷新候选列表，请重试。'
+      dragError.value = t('requestJourneys.queuePerspective.dragErrorStale')
       void loadModelScope()
     } else {
       dragError.value = fallback
@@ -874,8 +882,8 @@ async function onDrop(event: DragEvent, group: ModelGroup, targetCredentialId: n
   } catch (error) {
     // Server already accepted the new order — keep optimistic UI, do not roll back.
     dragError.value = error instanceof Error
-      ? `已保存排序，但刷新候选列表失败：${error.message}`
-      : '已保存排序，但刷新候选列表失败，请手动刷新。'
+      ? t('requestJourneys.queuePerspective.dragErrorSavedButRefreshFailed', { reason: error.message })
+      : t('requestJourneys.queuePerspective.dragErrorSavedButRefreshFailedPlain')
   } finally {
     dragSaving.value = false
   }
@@ -923,14 +931,16 @@ const outOfScopeFilterModels = computed<string[]>(() => {
 
 function nodeStatusSummary(n: LiveNodeStatus): string {
   const parts: string[] = []
-  if (n.manual_disabled) parts.push('手工禁用')
-  if (n.circuit_state === 'open') parts.push('熔断')
-  else if (n.circuit_state === 'half_open') parts.push('半开')
-  if (n.fp_disabled) parts.push('fpslot 禁用')
-  if (n.disable_kind === 'system') parts.push('系统降级')
-  if ((n.quota_state ?? '').includes('exhausted')) parts.push('配额耗尽')
-  if (n.availability_state === 'suspended') parts.push('暂停')
-  if (parts.length === 0) parts.push('可用')
+  // 「手工禁用 / 熔断 / 可用」复用 common.terms.nodeState（跨页单一真值源），
+  // 其余状态是本面板独有的判定结果，落在 requestJourneys.queuePerspective.*。
+  if (n.manual_disabled) parts.push(t('common.terms.nodeState.manualDisabled'))
+  if (n.circuit_state === 'open') parts.push(t('common.terms.nodeState.circuitOpen'))
+  else if (n.circuit_state === 'half_open') parts.push(t('requestJourneys.queuePerspective.nodeStateHalfOpen'))
+  if (n.fp_disabled) parts.push(t('requestJourneys.queuePerspective.nodeStateFpDisabled'))
+  if (n.disable_kind === 'system') parts.push(t('requestJourneys.queuePerspective.nodeStateSystemDegraded'))
+  if ((n.quota_state ?? '').includes('exhausted')) parts.push(t('requestJourneys.queuePerspective.nodeStateQuotaExhausted'))
+  if (n.availability_state === 'suspended') parts.push(t('requestJourneys.queuePerspective.nodeStateSuspended'))
+  if (parts.length === 0) parts.push(t('common.terms.nodeState.available'))
   return parts.join(' / ')
 }
 
@@ -1199,13 +1209,23 @@ function formatTs(ts: string | undefined): string {
 // 完整 ID 悬停可见。标题 = 子请求类型徽标 + 模型名 + 客户端（agent_name），
 // 与 RequestTile 的 CHILD_TYPE_SHORT 缩写保持一致，让操作员不看详情页
 // 也能分辨"是谁发的什么请求"。
-const REQUEST_TYPE_SHORT: Record<string, string> = {
-  title: '标题',
-  summary: '总结',
-  sensitive_word: '敏感词',
-  probe: '探测',
-  chat: '对话',
-  unknown: '未知',
+//
+// ★ 类型短标签走语言包（requestJourneys.queuePerspective.requestType.*），
+//   而不是一个模块级常量表 —— 后者会把中文焊死在源码里。
+// ★★ 判据用**静态 t('...') 字面量**而不是「查表 + t(key)」：
+//   动态键（t(key)）对运行时无碍，但静态门（locale-value 的引用集、
+//   hidden-key / shared-dead 的死键判定）解析不出 t(key) ⇒
+//   这些键会被当成「没人用」而误报。⇒ 逐分支写字面量调用，让所有门都看得见。
+function requestTypeLabel(requestType: string): string {
+  switch (requestType) {
+    case 'title': return t('requestJourneys.queuePerspective.requestTypeTitle')
+    case 'summary': return t('requestJourneys.queuePerspective.requestTypeSummary')
+    case 'sensitive_word': return t('requestJourneys.queuePerspective.requestTypeSensitiveWord')
+    case 'probe': return t('requestJourneys.queuePerspective.requestTypeProbe')
+    case 'chat': return t('requestJourneys.queuePerspective.requestTypeChat')
+    case 'unknown': return t('requestJourneys.queuePerspective.requestTypeUnknown')
+    default: return requestType
+  }
 }
 
 function shortRequestId(requestId: string | undefined): string {
@@ -1216,7 +1236,7 @@ function shortRequestId(requestId: string | undefined): string {
 
 function requestDisplayTitle(request: LiveRequest): string {
   const parts: string[] = []
-  if (request.requestType) parts.push(REQUEST_TYPE_SHORT[request.requestType] ?? request.requestType)
+  if (request.requestType) parts.push(requestTypeLabel(request.requestType))
   parts.push(request.model || '—')
   const agent = (request.agent_name ?? '').trim()
   if (agent) parts.push(`@${agent}`)
@@ -1224,11 +1244,21 @@ function requestDisplayTitle(request: LiveRequest): string {
 }
 
 function requestTitleTooltip(request: LiveRequest): string {
-  const lines: string[] = [`请求ID: ${request.request_id || '—'}`]
-  if (request.requestType) lines.push(`类型: ${request.requestType}`)
-  if (request.model) lines.push(`模型: ${request.model}`)
-  if (request.agent_name) lines.push(`客户端: ${request.agent_name}`)
-  if (request.status) lines.push(`状态: ${request.status}`)
+  const lines: string[] = [
+    t('requestJourneys.queuePerspective.tooltipRequestId', { id: request.request_id || '—' }),
+  ]
+  if (request.requestType) {
+    lines.push(t('requestJourneys.queuePerspective.tooltipType', { type: request.requestType }))
+  }
+  if (request.model) {
+    lines.push(t('requestJourneys.queuePerspective.tooltipModel', { model: request.model }))
+  }
+  if (request.agent_name) {
+    lines.push(t('requestJourneys.queuePerspective.tooltipClient', { client: request.agent_name }))
+  }
+  if (request.status) {
+    lines.push(t('requestJourneys.queuePerspective.tooltipStatus', { status: request.status }))
+  }
   return lines.join('\n')
 }
 </script>
@@ -1236,9 +1266,9 @@ function requestTitleTooltip(request: LiveRequest): string {
 <template>
   <div class="queue-perspective">
     <div class="qp-header">
-      <span class="qp-title">队列透视</span>
+      <span class="qp-title">{{ t('requestJourneys.queuePerspective.title') }}</span>
       <span v-if="congested" class="qp-badge qp-badge--warn">{{ congestionHint }}</span>
-      <span v-else-if="hasData" class="qp-badge qp-badge--ok">畅通</span>
+      <span v-else-if="hasData" class="qp-badge qp-badge--ok">{{ t('requestJourneys.queuePerspective.badgeOk') }}</span>
     </div>
 
     <!-- 空态：只声明队列链路未接入。下方模型分组/请求轨迹分区独立渲染，
@@ -1251,7 +1281,7 @@ function requestTitleTooltip(request: LiveRequest): string {
         <i class="qp-loading-dot" aria-hidden="true" />
         {{ t('requestJourneys.queueAwaitingStream') }}
       </span>
-      <span v-else class="qp-empty-text">队列数据未接入（dispatch 未启用或未 wired）</span>
+      <span v-else class="qp-empty-text">{{ t('requestJourneys.queuePerspective.emptyNotConnected') }}</span>
     </div>
 
     <!-- 紧凑指标条：调度链路（BE3 缺省隐藏对应项）+ 节点健康度 一行看完 -->
@@ -1259,32 +1289,32 @@ function requestTitleTooltip(request: LiveRequest): string {
       <template v-if="hasData">
       <div class="qp-stats">
         <span v-if="pipeline" class="qp-stat">
-          <span class="qp-stat-label">调度链路</span>
-          <span class="qp-stat-value">排队 {{ pipeline.depth }} · 在途 {{ pipeline.inFlight }}<template v-if="typeof pipeline.waitingMsP50 === 'number'"> · p50 {{ pipeline.waitingMsP50 }}ms</template><template v-if="typeof pipeline.waitingMsP95 === 'number'"> · p95 {{ pipeline.waitingMsP95 }}ms</template><template v-if="pipeline.degraded"> · <em class="qp-stat-degraded">降级</em></template></span>
+          <span class="qp-stat-label">{{ t('requestJourneys.queuePerspective.statPipelineLabel') }}</span>
+          <span class="qp-stat-value">{{ t('requestJourneys.queuePerspective.statPipelineValue', { depth: pipeline.depth, count: pipeline.inFlight }) }}<template v-if="typeof pipeline.waitingMsP50 === 'number'"> · {{ t('requestJourneys.queuePerspective.statP50', { ms: pipeline.waitingMsP50 }) }}</template><template v-if="typeof pipeline.waitingMsP95 === 'number'"> · {{ t('requestJourneys.queuePerspective.statP95', { ms: pipeline.waitingMsP95 }) }}</template><template v-if="pipeline.degraded"> · <em class="qp-stat-degraded">{{ t('requestJourneys.queuePerspective.statDegraded') }}</em></template></span>
         </span>
         <span class="qp-stat">
-          <span class="qp-stat-label">节点</span>
-          <span class="qp-stat-value">{{ nodeStats.total }} 总 · {{ nodeStats.ready }} 可用<template v-if="nodeStats.suspended > 0"> · {{ nodeStats.suspended }} 暂停</template><template v-if="nodeStats.exhausted > 0"> · {{ nodeStats.exhausted }} 配额耗尽</template></span>
+          <span class="qp-stat-label">{{ t('requestJourneys.queuePerspective.statNodesLabel') }}</span>
+          <span class="qp-stat-value">{{ t('requestJourneys.queuePerspective.statNodesValue', { total: nodeStats.total, ready: nodeStats.ready }) }}<template v-if="nodeStats.suspended > 0"> · {{ t('requestJourneys.queuePerspective.statNodesSuspended', { count: nodeStats.suspended }) }}</template><template v-if="nodeStats.exhausted > 0"> · {{ t('requestJourneys.queuePerspective.statNodesExhausted', { count: nodeStats.exhausted }) }}</template></span>
         </span>
       </div>
 
       <div v-if="isIdle" class="qp-idle">
-        ✅ 当前无排队请求，调度链路畅通
+        {{ t('requestJourneys.queuePerspective.idleHint') }}
       </div>
 
       <!-- 队列深度（诊断信息，默认折叠；拥堵时自动展开） -->
       <div class="qp-layer">
         <button type="button" class="qp-layer-header qp-depth-toggle" :aria-expanded="queueDepthOpen" @click="toggleQueueDepth">
-          <span class="qp-layer-name">队列深度</span>
+          <span class="qp-layer-name">{{ t('requestJourneys.queuePerspective.layerQueueDepth') }}</span>
           <span class="qp-depth-summary">
             <span class="qp-layer-depth" :class="{ 'qp-depth--high': totalDepth > CONGESTION_THRESHOLD * 3 }">{{ totalDepth }}</span>
-            <span class="qp-layer-count">{{ queue?.models.length || 0 }} 模型 · {{ queue?.credentials.length || 0 }} 节点</span>
+            <span class="qp-layer-count">{{ t('requestJourneys.queuePerspective.layerCounts', { models: queue?.models.length || 0, nodes: queue?.credentials.length || 0 }) }}</span>
           </span>
           <span class="qp-model-group-caret" :class="{ 'qp-model-group-caret--open': queueDepthOpen }"><CaretRight /></span>
         </button>
         <div v-if="queueDepthOpen" class="qp-depth-body">
           <div class="qp-row">
-            <span class="qp-row-label qp-row-label--total">总队列</span>
+            <span class="qp-row-label qp-row-label--total">{{ t('requestJourneys.queuePerspective.rowLabelTotalQueue') }}</span>
             <div class="qp-bar">
               <div
                 class="qp-bar-fill qp-bar-fill--total"
@@ -1425,10 +1455,10 @@ function requestTitleTooltip(request: LiveRequest): string {
                     @dragend.stop="clearDragState"
                   ><Rank /></span>
                   <span class="qp-node-card-title">
-                    <span v-if="isPriorityNode(group, node)" class="qp-node-priority-flag" title="优先节点：额度用完前优先路由"><StarFilled /></span>
+                    <span v-if="isPriorityNode(group, node)" class="qp-node-priority-flag" :title="t('requestJourneys.queuePerspective.nodePriorityTitle')"><StarFilled /></span>
                     {{ nodeCardTitle(node, group) }}
                   </span>
-                  <span class="qp-node-card-dots" :title="`熔断 ${node.circuit_state || '未知'} · 可用性 ${node.availability_state || '未知'} · 配额 ${node.quota_state || '未知'} · 健康 ${node.health_status || '未知'}`">
+                  <span class="qp-node-card-dots" :title="t('requestJourneys.queuePerspective.nodeStateTitle', { circuit: node.circuit_state || t('requestJourneys.queuePerspective.unknownState'), availability: node.availability_state || t('requestJourneys.queuePerspective.unknownState'), quota: node.quota_state || t('requestJourneys.queuePerspective.unknownState'), health: node.health_status || t('requestJourneys.queuePerspective.unknownState') })">
                     <i class="qp-dot" :class="dotClass(circuitOk(node))" /><i class="qp-dot" :class="dotClass(availabilityOk(node))" /><i class="qp-dot" :class="dotClass(quotaOk(node))" /><i class="qp-dot" :class="dotClass(healthOk(node))" />
                     <span class="qp-node-rank">{{ nodePriorityLabel(group, node, nodeIndex) }}</span>
                   </span>
@@ -1443,7 +1473,7 @@ function requestTitleTooltip(request: LiveRequest): string {
                       <span class="qp-stat-fail">✗—</span>
                       <span class="qp-stat-window">· {{ WINDOW_MINUTES }}m</span>
                     </template>
-                    <template v-if="node.in_flight"> · 在途 {{ node.in_flight }}</template>
+                    <template v-if="node.in_flight">{{ t('requestJourneys.queuePerspective.nodeInFlight', { count: node.in_flight }) }}</template>
                   </span>
                   <div
                     v-if="windowEntriesFor(group, node.credential_id).length"

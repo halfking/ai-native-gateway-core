@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { getHealth, getReadyz, getBackgroundTasksStatus, type HealthResponse, type BackgroundTasksStatus } from '../api/system'
 import { isAuthenticated } from '../store'
 import { Warning } from '@element-plus/icons-vue'
+
+const { t } = useI18n()
 
 const health = ref<HealthResponse | null>(null)
 const bgTasks = ref<BackgroundTasksStatus | null>(null)
@@ -93,9 +96,12 @@ const tasksBadgeState = computed<'ok' | 'warning' | 'unknown'>(() => {
 
 const tasksBadgeTitle = computed(() => {
   if (aliveTasksCount.value === null) {
-    return 'Tasks (登录后查看)'
+    return t('common.tasksBadgeTitleLoggedOut')
   }
-  return `Tasks (${aliveTasksCount.value.alive}/${aliveTasksCount.value.total} alive)`
+  return t('common.tasksBadgeTitleAlive', {
+    alive: aliveTasksCount.value.alive,
+    total: aliveTasksCount.value.total,
+  })
 })
 
 function formatLatency(latency?: string): string {
@@ -118,11 +124,11 @@ function updateTimeSinceCheck() {
 
   const seconds = Math.floor((Date.now() - lastChecked.value.getTime()) / 1000)
   if (seconds < 60) {
-    timeSinceCheck.value = `${seconds}秒前`
+    timeSinceCheck.value = t('common.secondsAgo', { count: seconds })
   } else if (seconds < 3600) {
-    timeSinceCheck.value = `${Math.floor(seconds / 60)}分钟前`
+    timeSinceCheck.value = t('common.minutesAgo', { count: Math.floor(seconds / 60) })
   } else {
-    timeSinceCheck.value = `${Math.floor(seconds / 3600)}小时前`
+    timeSinceCheck.value = t('common.hoursAgo', { count: Math.floor(seconds / 3600) })
   }
 }
 
@@ -159,7 +165,7 @@ async function loadStatus() {
     lastChecked.value = new Date()
     updateTimeSinceCheck()
   } catch (e: any) {
-    error.value = e.message || '系统状态没能加载出来，请重试'
+    error.value = e.message || t('common.statusLoadFailed')
     console.error('Failed to load system status:', e)
   } finally {
     loading.value = false
@@ -206,7 +212,7 @@ onUnmounted(() => {
           @click.stop
         >
           <div class="status-popover">
-            <div v-if="loading && !health" class="status-loading">加载中...</div>
+            <div v-if="loading && !health" class="status-loading">{{ t('common.statusLoading') }}</div>
 
             <div v-else-if="error" class="status-error">
               <div class="error-icon"><Warning /></div>
@@ -263,7 +269,7 @@ onUnmounted(() => {
               </div>
 
               <div class="status-footer">
-                <span class="last-checked">{{ timeSinceCheck || '刚刚' }}</span>
+                <span class="last-checked">{{ timeSinceCheck || t('common.lastCheckedJustNow') }}</span>
                 <button class="refresh-btn" @click="loadStatus" :disabled="loading">
                   <span :class="{ rotating: loading }">↻</span>
                 </button>

@@ -571,4 +571,12 @@ export default {
   dialog: {
     confirmTitle: 'يرجى التأكيد',
   },
+  statusLoading: 'جاري التحميل…',
+  lastCheckedJustNow: 'للتو',
+  tasksBadgeTitleLoggedOut: 'المهام (تظهر بعد تسجيل الدخول)',
+  tasksBadgeTitleAlive: 'المهام ({alive}/{total} نشطة)',
+  statusLoadFailed: 'تعذّر تحميل حالة النظام. يرجى إعادة المحاولة.',
+  secondsAgo: 'قبل {count} ثانية',
+  minutesAgo: 'قبل {count} دقيقة',
+  hoursAgo: 'قبل {count} ساعة',
 }

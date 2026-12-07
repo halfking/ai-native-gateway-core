@@ -1,6 +1,6 @@
 {
   "metric": "CJK runs after stripping parser-detected comments; src/**/*.{vue,ts,tsx,js,mjs}; excludes src/locales, src/i18n, *.test/spec",
-  "count": 4316,
+  "count": 4221,
   "updated": "2026-12-07",
   "lowerReason": "2026-11-1904:30档首次合法下调4480→4328（4活文件 i18n化 +死页删除）；05:53档复量4369——对拍 a65d1b07b树（scripts/tmp_cjk_perfile.mts）证明无任何文件 CJK计数高于基点树（a65d 合计4652 →工作区4369，全部只降不升），4328 是上一档读数偏差，本轮以同实现同口径复量4369 为准。；2026-12-03 复量 4374——上游 2026-11-20~12-02 期间 web 提交（Casdoor 组织映射 d0df00443 等）净增 5 条非注释 CJK（主要在新组件的字段语义字面量），基线棘轮未随行 ⇒ 本轮实测裁决后显式上调，归属上游、不代改其文案。",
   "lowerHistory": [
@@ -75,6 +75,12 @@
       "from": 4330,
       "to": 4316,
       "reason": "2026-12-07（L406／第 277 轮）下调 14 条：TenantEditDialog.vue 整个对话框的硬编码中文（标题「编辑租户 -」、三个字段标签「租户名称」「状态」「联系邮箱」「描述」、按钮「保存中…」「保存」「取消」、以及校验文案「请填写 name」）随该对话框 i18n 化一并移除 ⇒ 硬编码中文计数 4330 → 4316。"
+    },
+    {
+      "date": "2026-12-07",
+      "from": 4316,
+      "to": 4221,
+      "reason": "L414 轮（第 285 轮 · 真机复验硬编码清零轮）：把 L413 轮真机抓到的 13 处硬编码文案（扩到同三个文件全部 26 处 / 68 键）全部 i18n 化 —— QueuePerspectivePanel.vue 44 段、SystemStatusIndicator.vue 5 段硬编码中文清零（脚本内 helper 文案：拥堵根因提示、拖拽排序提示、节点状态摘要、请求类型短标签、请求 tooltip 标签、相对时间、错误兜底）；硬编码中文计数 4316 → 4221（净减 95）★ 净减 95 段**全部来自本轮**：L413 轮末态（694703eb90）实测 4316、其中本轮三个文件占 95 段（QueuePerspectivePanel.vue 74 段 + SystemStatusIndicator.vue 8 段 + RequestProcessingTrail.vue 13 段）⇒ ★ 本轮把这 95 段全部搬进语言包 ⇒ 4316 → 4221；★ ★ 拆解：① 本轮后补的 31 键那批带走 49 段（QueuePerspectivePanel.vue 44 + SystemStatusIndicator.vue 5）② 本轮先落地的 37 键那批带走 46 段（★ L413 轮末态那三个文件里的模板层文案 ★）★ ★ ★ 两批**都是本轮的**（★ git show c5e0da4ab8 --stat 实测：L413 轮提交**不含任何 locale 文件**、★ 那 37 键是 L414 轮开工时写入工作树但未提交的 ★）★"
     }
   ],
   "raiseHistory": [

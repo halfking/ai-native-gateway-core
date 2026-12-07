@@ -566,5 +566,13 @@ export default {
 
   dialog: {
     confirmTitle: 'Por favor, confirme',
-  }
+  },
+  statusLoading: 'Cargando…',
+  lastCheckedJustNow: 'Ahora mismo',
+  tasksBadgeTitleLoggedOut: 'Tareas (visibles tras iniciar sesión)',
+  tasksBadgeTitleAlive: 'Tareas ({alive}/{total} activas)',
+  statusLoadFailed: 'No se ha podido cargar el estado del sistema. Vuelva a intentarlo.',
+  secondsAgo: 'hace {count} segundos',
+  minutesAgo: 'hace {count} minutos',
+  hoursAgo: 'hace {count} horas',
 }

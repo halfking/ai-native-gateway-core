@@ -574,5 +574,13 @@ c: 'Fair',
 
   dialog: {
     confirmTitle: 'Please confirm',
-  }
+  },
+  statusLoading: 'Loading…',
+  lastCheckedJustNow: 'Just now',
+  tasksBadgeTitleLoggedOut: 'Tasks (visible after sign-in)',
+  tasksBadgeTitleAlive: 'Tasks ({alive}/{total} alive)',
+  statusLoadFailed: 'The system status could not be loaded. Please retry.',
+  secondsAgo: '{count} seconds ago',
+  minutesAgo: '{count} minutes ago',
+  hoursAgo: '{count} hours ago',
 }
