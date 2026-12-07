@@ -25,7 +25,8 @@ import { ParticlePool } from '../../lib/liveTopologyParticles'
 import type { ParticleSpawn } from '../../lib/liveTopologyParticles'
 import type { TopoGraph } from '../../lib/liveTopologyGraph'
 import { clientDisplayName } from '../../lib/liveTopologyGraph'
-import { truncateNodeLabel } from '../../lib/liveTopologyTextTruncate'
+// 2026-12-08：移除 truncateNodeLabel import，不再需要缩写功能
+// import { truncateNodeLabel } from '../../lib/liveTopologyTextTruncate'
 import {
   GATEWAY_CORE_ID,
   type GatewayCoreBox,
@@ -511,14 +512,15 @@ function displayLabel(node: TopoNode): string {
   return clientDisplayName(node.label)
 }
 
-/** 获取节点的显示标签（带智能截断）。
- *  2026-12-08：为模型和供应商节点应用文本压缩策略，降低宽度以容纳更多节点。 */
+/** 获取节点的显示标签（2026-12-08 回退缩写：显示完整名称）。
+ *  移除之前的文本压缩策略，让模型和供应商节点显示完整名称以提高可读性。
+ *  左右列宽已调窄，中央拓扑区域已扩大，可容纳更长的完整名称。 */
 function getTruncatedLabel(node: TopoNode): string {
   const fullLabel = node.column === 'client' ? displayLabel(node) : node.label
-  // 只对模型和供应商节点应用截断
-  if (node.column === 'model' || node.column === 'provider') {
-    return truncateNodeLabel(fullLabel, node.column)
-  }
+  // 2026-12-08：移除对模型和供应商节点的缩写，显示完整名称
+  // if (node.column === 'model' || node.column === 'provider') {
+  //   return truncateNodeLabel(fullLabel, node.column)
+  // }
   return fullLabel
 }
 
