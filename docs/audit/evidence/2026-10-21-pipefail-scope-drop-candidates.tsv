@@ -78,6 +78,7 @@
 #   与 `scripts/audit/probe-pipefail-harm-conditions.sh`（段十四）
 #   （它的测试管道**故意**要制造 SIGPIPE ⇒ 命中被测形态是【设计如此】
 #     ⇒ 不排除的话，消费方会把它当成待修的缺陷 ⇒ ★ 扫描面必须显式排除量具自身）
+maestro/tools/test-auth-endpoints.sh	74	test_endpoint	var-write	judgment	scalar	safe-single-line	grep-q	consumed	if echo "$expected_codes" | grep -q "$http_code"; then
 scripts/.coverage-820-probe.sh	33	covered	var-write	bare	unknown	needs-human-read	grep-q	consumed	printf '%s\n' "$startup_files"  | grep -Fxq "$name" && { echo StartupFiles; return; }
 scripts/.coverage-820-probe.sh	34	covered	var-write	bare	unknown	needs-human-read	grep-q	consumed	printf '%s\n' "$sequence_files" | grep -Fxq "$name" && { echo sequence; return; }
 scripts/.coverage-820-probe.sh	35	covered	var-write	bare	unknown	needs-human-read	grep-q	consumed	printf '%s\n' "$ensure_allowlist" | grep -Fxq "$name" && { echo ensure_allowlist; return; }
