@@ -138,7 +138,7 @@ function itemIcon(entry: ResolvedItem): string {
             :title="sidebarCollapsed ? (section.labelKey ? t(section.labelKey) : section.label) : undefined"
             @click="toggleGroup(section.id)"
           >
-            <span class="ia-sidebar__group-icon" aria-hidden="true">{{ (section.labelKey ? t(section.labelKey) : section.label).charAt(0) }}</span>
+            <span class="ia-sidebar__group-icon" aria-hidden="true">{{ navLabel(section.labelKey, section.label).charAt(0) }}</span>
             <span class="ia-sidebar__group-text">{{ section.labelKey ? t(section.labelKey) : section.label }}</span>
             <span class="ia-sidebar__caret" aria-hidden="true">{{ expanded.has(section.id) ? '▾' : '▸' }}</span>
           </button>
