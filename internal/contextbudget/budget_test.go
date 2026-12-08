@@ -226,40 +226,71 @@ func TestUncountedExternalContextFailsClosed(t *testing.T) {
 	}
 }
 
-// TestClientExecutedWebSearchToolIsNotUncountable 钉住 2026-12-07（211 Codex
-// 事故轮）的分类根修：`web_search` 是**客户端自己执行**的搜索工具——Codex 在
-// tools[] 里声明它、由客户端执行搜索、结果由客户端以 `web_search_call` item
-// 回传（网关只对该 item 做 sanitize 清洗）。网关既不执行它、也不经手它取回
-// 的字节 ⇒ 把它归入「网关看不见的远端态」是分类错误，不是安全语义。
+// TestWebSearchToolFamilyIsNotUncountable 钉住 2026-12-07（211 Codex 事故轮）
+// 的分类根修 + 2026-12-08（批判式审计轮）的判据订正。
+//
+// ★ 判据（2026-12-08 订正后的准确表述）：**不是**「谁执行这个工具」，而是
+//
+//	「网关能不能计量这个工具带进上下文的字节」。两件事在事实层是分开的：
+//	(1) tools[] 里的**工具声明**只是一段 schema，网关逐字节看得见 ⇒ 声明
+//	    本身从不构成「网关看不见的远端态」；
+//	(2) 检索工具取回的字节才是关键 —— 上游托管（web_search /
+//	    web_search_preview）与客户端执行（Codex 侧）**两条路径**的结果都由
+//	    客户端以 `web_search_call` / `web_search_tool_result` item 回传进
+//	    下一轮 input ⇒ 下一轮按**普通文本**计量（inspect.go 的
+//	    classifyExternal 不把它们列为 remote）⇒ 网关能计量。
+//
+// ⇒ 所以 `web_search` **族**（含 OpenAI 的 web_search_preview）都放行；
+//
+//	而 `web_fetch` / `file_search` / `code_interpreter` / `code_execution`
+//	的取回内容**不回到客户端手里**、直接注入上游侧模型上下文 ⇒ 网关看不见
+//	⇒ 维持 fail-closed（见 TestOtherExternalToolsStillFailClosed）。
 //
 // 真实事故形状：Codex 走 /v1/responses，tools[] 带
 // {"type":"web_search","external_web_access":true} ⇒ 一律被 fail-closed 判成
 // `context_budget_uncountable` ⇒ 客户端收到 422「input cannot fit the
 // selected bucket budget」——而请求只有几万 token，根本没超预算
 // （211 实测近 7 天 73 笔 Codex 请求这样失败）。
-func TestClientExecutedWebSearchToolIsNotUncountable(t *testing.T) {
+func TestWebSearchToolFamilyIsNotUncountable(t *testing.T) {
 	for _, body := range []string{
 		// Codex 的真实形态（211 取证的出站体逐字）。
 		`{"model":"auto/minimax-m3.1-flash","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}],"tools":[{"type":"web_search","external_web_access":true}]}`,
 		// 旧测试里的裸形态。
 		`{"input":"hi","tools":[{"type":"web_search"}]}`,
-		// 预览族（web_search_preview 等）同族放行。
+		// OpenAI 上游托管族：同族放行（取回结果同样回传进下一轮 input）。
 		`{"input":"hi","tools":[{"type":"web_search_preview"}]}`,
+		// OpenAI GA 族（含 filters 等上游托管配置键）⇒ 键级判据不误伤。
+		`{"input":"hi","tools":[{"type":"web_search_2025_08_26","external_web_access":true,"search_context_size":"medium"}]}`,
 	} {
 		got, err := Check([]byte(body), Spec{ContextWindow: 128000})
 		if err != nil {
-			t.Fatalf("client-executed web_search tool must not fail closed: %s: %v", body, err)
+			t.Fatalf("web_search tool declaration must not fail closed: %s: %v", body, err)
 		}
 		if got.Tokens <= 0 {
-			t.Fatalf("client-executed web_search tool request must be metered: %s: %+v", body, got)
+			t.Fatalf("web_search tool request must be metered: %s: %+v", body, got)
 		}
 	}
 }
 
-// TestOtherExternalToolsStillFailClosed 钉住 2026-12-07 修复的**边界**：
-// 本次只放行 `web_search` 族（客户端执行、结果回流可计量）。其余 external
-// 工具的取回内容由**上游**执行并注入，网关看不到那段字节 ⇒ 维持
-// fail-closed。这条钉测防止后续把 web_search 的放行扩大成整族放行。
+// TestOtherExternalToolsStillFailClosed 钉住 2026-12-07 修复 + 2026-12-08
+// （批判式审计轮）订正后的**边界**：
+//
+//	· 只放行 `web_search` **族**（工具声明网关可见、检索结果回传进下一轮
+//	  input 按普通文本计量 ⇒ 网关能计量）；
+//	· 其余 external 工具（web_fetch / file_search / code_interpreter /
+//	  code_execution / mcp）的取回内容由**上游**执行并直接注入模型上下文，
+//	  不回到客户端手里 ⇒ 网关看不见那段字节 ⇒ 维持 fail-closed。
+//	· **键级判据优先于前缀放行**：Gemini grounding 形态（googleSearch /
+//	  urlContext / retrieval）由上游直接注入 ⇒ 即便 type 是 web_search
+//	  家族成员，也必须 fail-closed。
+//
+// ★ 2026-12-08 变异验证抓到的洞（此前钉测不够强）：
+//
+//	把实现从 `HasPrefix(typ,"web_search")` 改成 `typ != "web_search"`
+//	（即只放行精确 type）时，**旧钉测不翻红** —— 因为 web_search_preview
+//	仍会走**键级判据**那条路而放行 ⇒ 两条放行路径重叠 ⇒ 钉测失明。
+//	⇒ 本次补入「同族 + 键级键」的组合用例：它们必须 fail-closed
+//	⇒ 只有「键级判据真的先于前缀放行生效」时才成立。
 func TestOtherExternalToolsStillFailClosed(t *testing.T) {
 	for _, body := range []string{
 		`{"input":"hi","tools":[{"type":"web_fetch"}]}`,
@@ -267,7 +298,15 @@ func TestOtherExternalToolsStillFailClosed(t *testing.T) {
 		`{"input":"hi","tools":[{"type":"code_interpreter"}]}`,
 		`{"input":"hi","tools":[{"type":"code_execution"}]}`,
 		`{"input":"hi","tools":[{"type":"mcp"}]}`,
+		// 键级判据优先：type 是 web_search 族，但形态是 Gemini grounding
+		// ⇒ 上游直接注入 ⇒ 必须 fail-closed。
 		`{"input":"hi","tools":[{"type":"web_search","googleSearch":{}}]}`,
+		// ★ 同族 + 键级键（2026-12-08 变异补入）：preview 族成员带 grounding
+		// 键 ⇒ 必须 fail-closed（钉住「键级判据先于前缀放行」）。
+		`{"input":"hi","tools":[{"type":"web_search_preview","googleSearch":{}}]}`,
+		`{"input":"hi","tools":[{"type":"web_search_preview","urlContext":{}}]}`,
+		// 同族 + retrieval 键（Gemini URL 上下文 grounding）。
+		`{"input":"hi","tools":[{"type":"web_search_2025_08_26","retrieval":{}}]}`,
 	} {
 		_, err := Check([]byte(body), Spec{ContextWindow: 128000})
 		var budgetErr *Error
