@@ -146,7 +146,7 @@ INITIAL_MODE=""
 if [ -z "$ADMIN_TOKEN" ]; then
     echo "🔑 正在获取管理员 token..."
 
-    login_response=$(curl -s -w "\n%{http_code}" -X POST "$BASE_URL/api/admin/login" \
+    login_response=$(curl -s -w "\n%{http_code}" -X POST "$BASE_URL/api/auth/token" \
         -H "Content-Type: application/json" \
         -d "{\"username\":\"$ADMIN_USER\",\"password\":\"$ADMIN_PASSWORD\"}" 2>&1 || true)
 
@@ -179,7 +179,7 @@ fi
 echo ""
 echo "📋 获取当前认证模式..."
 
-config_response=$(curl -s -w "\n%{http_code}" -X GET "$BASE_URL/api/admin/auth/config" \
+config_response=$(curl -s -w "\n%{http_code}" -X GET "$BASE_URL/api/admin/auth-config" \
     -H "Authorization: Bearer $ADMIN_TOKEN" 2>&1 || true)
 
 http_code=$(echo "$config_response" | tail -n 1)
@@ -187,7 +187,8 @@ body=$(echo "$config_response" | sed '$d')
 
 if [ "$http_code" = "200" ]; then
     INITIAL_MODE=$(echo "$body" | grep -o '"mode":"[^"]*"' | cut -d'"' -f4 || echo "native")
-    HAS_CASDOOR=$(echo "$body" | grep -q '"casdoor_endpoint"' && echo "true" || echo "false")
+    # Check for nested casdoor.configured field
+    HAS_CASDOOR=$(echo "$body" | grep -o '"configured":[^,}]*' | head -1 | grep -q "true" && echo "true" || echo "false")
 
     echo "   初始模式: $INITIAL_MODE"
     echo "   Casdoor 配置: $HAS_CASDOOR"
@@ -281,7 +282,10 @@ if [ "$SKIP_UI" = false ]; then
 
         if [ -f "$SCRIPT_DIR/flows/13-user-auth-verification.yaml" ]; then
             if maestro test "$SCRIPT_DIR/flows/13-user-auth-verification.yaml" \
-                -e BASE_URL="$BASE_URL" &> /tmp/maestro-user-auth.log; then
+                -e BASE_URL="$BASE_URL" \
+                -e ADMIN_USER="$ADMIN_USER" \
+                -e ADMIN_PASSWORD="$ADMIN_PASSWORD" \
+                -e ADMIN_DISPLAY_NAME="系统管理员" &> /tmp/maestro-user-auth.log; then
                 echo -e "${GREEN}✓ 测试通过: 多用户认证验证${NC}"
                 PASSED_TESTS=$((PASSED_TESTS + 1))
             else
@@ -332,7 +336,7 @@ if [ "$NO_RESTORE" = false ] && [ "$SKIP_API" = false ]; then
     echo "🔄 恢复初始认证模式..."
 
     # 重新获取当前模式
-    config_response=$(curl -s -w "\n%{http_code}" -X GET "$BASE_URL/api/admin/auth/config" \
+    config_response=$(curl -s -w "\n%{http_code}" -X GET "$BASE_URL/api/admin/auth-config" \
         -H "Authorization: Bearer $ADMIN_TOKEN" 2>&1 || true)
 
     http_code=$(echo "$config_response" | tail -n 1)
@@ -345,7 +349,7 @@ if [ "$NO_RESTORE" = false ] && [ "$SKIP_API" = false ]; then
             echo "   当前模式: $current_mode"
             echo "   恢复到: $INITIAL_MODE"
 
-            restore_response=$(curl -s -w "\n%{http_code}" -X POST "$BASE_URL/api/admin/auth/switch-mode" \
+            restore_response=$(curl -s -w "\n%{http_code}" -X POST "$BASE_URL/api/admin/auth-config/switch" \
                 -H "Authorization: Bearer $ADMIN_TOKEN" \
                 -H "Content-Type: application/json" \
                 -d "{\"mode\":\"$INITIAL_MODE\"}" 2>&1 || true)

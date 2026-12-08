@@ -75,7 +75,7 @@ fail_test() {
 # 1. 获取当前认证配置
 run_test "获取当前认证配置"
 
-response=$(curl -s -w "\n%{http_code}" -X GET "$BASE_URL/api/admin/auth/config" \
+response=$(curl -s -w "\n%{http_code}" -X GET "$BASE_URL/api/admin/auth-config" \
     -H "Authorization: Bearer $ADMIN_TOKEN" 2>&1 || true)
 
 http_code=$(echo "$response" | tail -n 1)
@@ -89,7 +89,8 @@ fi
 
 # 提取当前模式
 INITIAL_MODE=$(echo "$body" | grep -o '"mode":"[^"]*"' | cut -d'"' -f4 || echo "native")
-HAS_CASDOOR=$(echo "$body" | grep -q '"casdoor_endpoint"' && echo "true" || echo "false")
+# Check for nested casdoor.configured field
+HAS_CASDOOR=$(echo "$body" | grep -o '"configured":[^,}]*' | head -1 | grep -q "true" && echo "true" || echo "false")
 
 pass_test "当前模式: $INITIAL_MODE"
 if [ "$HAS_CASDOOR" = "true" ]; then
@@ -103,7 +104,7 @@ if [ "$INITIAL_MODE" = "native" ] && [ "$HAS_CASDOOR" = "true" ]; then
     # 测试 Native → Casdoor
     run_test "模式切换: Native → Casdoor"
 
-    response=$(curl -s -w "\n%{http_code}" -X POST "$BASE_URL/api/admin/auth/switch-mode" \
+    response=$(curl -s -w "\n%{http_code}" -X POST "$BASE_URL/api/admin/auth-config/switch" \
         -H "Authorization: Bearer $ADMIN_TOKEN" \
         -H "Content-Type: application/json" \
         -d '{"mode":"casdoor"}' 2>&1 || true)
@@ -120,7 +121,7 @@ if [ "$INITIAL_MODE" = "native" ] && [ "$HAS_CASDOOR" = "true" ]; then
 
     # 验证持久化
     sleep 2
-    response=$(curl -s -w "\n%{http_code}" -X GET "$BASE_URL/api/admin/auth/config" \
+    response=$(curl -s -w "\n%{http_code}" -X GET "$BASE_URL/api/admin/auth-config" \
         -H "Authorization: Bearer $ADMIN_TOKEN" 2>&1 || true)
 
     http_code=$(echo "$response" | tail -n 1)
@@ -138,7 +139,7 @@ if [ "$INITIAL_MODE" = "native" ] && [ "$HAS_CASDOOR" = "true" ]; then
     fi
 
     # 验证会话保护 - token 仍然有效
-    response=$(curl -s -w "\n%{http_code}" -X GET "$BASE_URL/api/admin/auth/config" \
+    response=$(curl -s -w "\n%{http_code}" -X GET "$BASE_URL/api/admin/auth-config" \
         -H "Authorization: Bearer $ADMIN_TOKEN" 2>&1 || true)
 
     http_code=$(echo "$response" | tail -n 1)
@@ -152,7 +153,7 @@ if [ "$INITIAL_MODE" = "native" ] && [ "$HAS_CASDOOR" = "true" ]; then
     # 切换回 Native
     run_test "模式切换: Casdoor → Native"
 
-    response=$(curl -s -w "\n%{http_code}" -X POST "$BASE_URL/api/admin/auth/switch-mode" \
+    response=$(curl -s -w "\n%{http_code}" -X POST "$BASE_URL/api/admin/auth-config/switch" \
         -H "Authorization: Bearer $ADMIN_TOKEN" \
         -H "Content-Type: application/json" \
         -d '{"mode":"native"}' 2>&1 || true)
@@ -169,7 +170,7 @@ if [ "$INITIAL_MODE" = "native" ] && [ "$HAS_CASDOOR" = "true" ]; then
 
     # 验证持久化
     sleep 2
-    response=$(curl -s -w "\n%{http_code}" -X GET "$BASE_URL/api/admin/auth/config" \
+    response=$(curl -s -w "\n%{http_code}" -X GET "$BASE_URL/api/admin/auth-config" \
         -H "Authorization: Bearer $ADMIN_TOKEN" 2>&1 || true)
 
     http_code=$(echo "$response" | tail -n 1)
@@ -190,7 +191,7 @@ elif [ "$INITIAL_MODE" = "casdoor" ]; then
     # 测试 Casdoor → Native
     run_test "模式切换: Casdoor → Native"
 
-    response=$(curl -s -w "\n%{http_code}" -X POST "$BASE_URL/api/admin/auth/switch-mode" \
+    response=$(curl -s -w "\n%{http_code}" -X POST "$BASE_URL/api/admin/auth-config/switch" \
         -H "Authorization: Bearer $ADMIN_TOKEN" \
         -H "Content-Type: application/json" \
         -d '{"mode":"native"}' 2>&1 || true)
@@ -207,7 +208,7 @@ elif [ "$INITIAL_MODE" = "casdoor" ]; then
 
     # 验证持久化和会话
     sleep 2
-    response=$(curl -s -w "\n%{http_code}" -X GET "$BASE_URL/api/admin/auth/config" \
+    response=$(curl -s -w "\n%{http_code}" -X GET "$BASE_URL/api/admin/auth-config" \
         -H "Authorization: Bearer $ADMIN_TOKEN" 2>&1 || true)
 
     http_code=$(echo "$response" | tail -n 1)
@@ -229,7 +230,7 @@ elif [ "$INITIAL_MODE" = "casdoor" ]; then
     if [ "$HAS_CASDOOR" = "true" ]; then
         run_test "模式切换: Native → Casdoor (恢复)"
 
-        response=$(curl -s -w "\n%{http_code}" -X POST "$BASE_URL/api/admin/auth/switch-mode" \
+        response=$(curl -s -w "\n%{http_code}" -X POST "$BASE_URL/api/admin/auth-config/switch" \
             -H "Authorization: Bearer $ADMIN_TOKEN" \
             -H "Content-Type: application/json" \
             -d '{"mode":"casdoor"}' 2>&1 || true)

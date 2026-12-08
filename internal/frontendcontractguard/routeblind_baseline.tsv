@@ -41,7 +41,7 @@
 /fast/	func-lit	1
 /health	func-lit	4
 /healthz	bare-ident	1
-/healthz	func-lit	2
+/healthz	func-lit	3
 /internal/remediation/v1/suggest	bare-ident	1
 /maintain	bare-ident	2
 /maintain-api	bare-ident	2

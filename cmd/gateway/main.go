@@ -114,6 +114,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/anomaly"
 	"github.com/kaixuan/llm-gateway-go/internal/attachmentmirror"
 	"github.com/kaixuan/llm-gateway-go/internal/auth"
+	"github.com/kaixuan/llm-gateway-go/internal/bootstrap"
 	"github.com/kaixuan/llm-gateway-go/internal/dbx"
 	"github.com/kaixuan/llm-gateway-go/internal/handlers"
 	"github.com/kaixuan/llm-gateway-go/internal/handlers/pluginapi"
@@ -256,6 +257,23 @@ var (
 )
 
 func main() {
+	// Phase 3: Feature flag for new bootstrap architecture (灰度切换)
+	// LLM_GATEWAY_USE_BOOTSTRAP=true enables the new Stage-based startup flow.
+	// Default: false (use legacy main() flow for production stability)
+	//
+	// 2026-12-08 12h 审计轮 F3：6 个 Stage 的 Initialize 目前全部是 TODO
+	// 占位符（ConfigStage 不加载配置、DatabaseStage 不建连接、ServerStage
+	// 不监听端口）⇒ flag=true 时进程空壳运行、等信号，网关完全不服务。
+	// 在 Stage 迁移完成前，该 flag 是「自杀开关」⇒ 加硬闸拒绝启动，
+	// 迁移完成后由负责 Phase 4 的 owner 移除本闸。
+	useBootstrap := os.Getenv("LLM_GATEWAY_USE_BOOTSTRAP") == "true"
+	if useBootstrap {
+		slog.Error("LLM_GATEWAY_USE_BOOTSTRAP=true is not safe yet: " +
+			"bootstrap stages are placeholders (no config/db/server wiring); " +
+			"refusing to start. Unset the flag to use the legacy main() flow.")
+		os.Exit(78) // EX_CONFIG：配置要求的启动形态不可用
+	}
+
 	// migrate subcommand: connect DB, run migrations, exit.
 	// Used by launcher to run forward-compatible migrations while old
 	// version still serves traffic (zero-downtime upgrade).
@@ -8798,6 +8816,9 @@ func main() {
 		Add(middleware.NewTracingMiddleware()).
 		Add(streaming.NewGatewayAdmissionObserver(requestLogger, supplierAttemptRecorder != nil, reconciliationLinks)).
 		Add(middleware.NewAuthMiddleware(cfg.APIKey)).
+		// 2026-12-08: Three-tier quota check (tenant→org→user)
+		// Must come after Auth which injects tenant_id and owner_user into context
+		Add(middleware.NewQuotaCheckMiddleware(dbConn.Pool())).
 		Add(middleware.NewOriginMiddlewareWithTrustedProxies(
 			middleware.ParseTrustedProxyCIDRs(cfg.TrustedProxyCIDRs))).
 		Add(middleware.NewSecurityHeadersMiddleware()).
@@ -9732,4 +9753,59 @@ func reconciliationShadowDecision(env string, poolReady bool) (enabled bool, rea
 	default:
 		return true, ""
 	}
+}
+
+// mainNew is the new staged bootstrap architecture (Phase 2 refactor).
+// Activated by LLM_GATEWAY_USE_BOOTSTRAP=true environment variable.
+// Phase 3: Added startup timing and feature flag for gradual rollout.
+func mainNew() {
+	startTime := time.Now()
+	slog.Info("gateway starting with new bootstrap architecture",
+		"feature_flag", "LLM_GATEWAY_USE_BOOTSTRAP=true",
+		"architecture", "Stage-based")
+
+	ctx := context.Background()
+
+	// Phase 2.1-2.6: Six-stage bootstrap architecture
+	configStage := bootstrap.NewConfigStage()
+	dbStage := bootstrap.NewDatabaseStage(configStage.Result())
+	workersStage := bootstrap.NewWorkersStage(configStage.Result(), dbStage)
+	routingStage := bootstrap.NewRoutingStage(configStage.Result(), dbStage, workersStage)
+	serverStage := bootstrap.NewServerStage(configStage.Result(), routingStage)
+	shutdownStage := bootstrap.NewShutdownStage(configStage.Result(), dbStage, serverStage)
+
+	orchestrator := bootstrap.NewOrchestrator(
+		configStage,
+		dbStage,
+		workersStage,
+		routingStage,
+		serverStage,
+		shutdownStage,
+	)
+
+	if err := orchestrator.Run(ctx); err != nil {
+		slog.Error("bootstrap failed", "error", err)
+		os.Exit(1)
+	}
+
+	bootDuration := time.Since(startTime)
+	slog.Info("gateway bootstrap complete",
+		"duration_ms", bootDuration.Milliseconds(),
+		"duration", bootDuration.String(),
+		"stages", 6,
+		"architecture", "Stage-based")
+
+	// Wait for shutdown signal
+	shutdownStage.Wait()
+
+	shutdownStart := time.Now()
+	slog.Info("gateway shutting down gracefully",
+		"shutdown_budget", shutdownStage.ShutdownWorstCaseBudget())
+
+	// Shutdown timing will be logged by ShutdownStage.handleShutdown()
+	shutdownDuration := time.Since(shutdownStart)
+	slog.Info("gateway shutdown complete",
+		"duration_ms", shutdownDuration.Milliseconds(),
+		"duration", shutdownDuration.String(),
+		"total_uptime", time.Since(startTime).String())
 }

@@ -158,6 +158,7 @@ logs/
 *.bak
 *.bak.*
 *.bak-*
+*.bak2
 *.backup
 
 # Vendored kx-design (use services/shared/kx-design instead)
@@ -543,3 +544,14 @@ localtest/casdoor-e2e/casdoor/logs/
 #   ★ 历史里的 blob 仍在（★ 彻底瘦身需历史改写 ⇒ 属 owner 裁决 ★）。
 test-reports/k6/02-spike-test.json
 test-reports/k6/01-api-load.json
+
+# Maestro 本地测试运行产物（瞬时输出，不入库）
+maestro-test-results-*.xml
+
+# ★ 本地构建产物（★ 可再生、★ 不入库 ★）
+# ★ binaries/ —— 本地跨平台编译输出（实测曾达 7.2GB）★
+# ★ .build-test/ —— 本地编译验证目录（实测曾达 746MB）★
+# ★ version.txt —— 构建期版本临时文件（★ SSOT 是 VERSION ＋ version.json ★）
+binaries/
+.build-test/
+version.txt
