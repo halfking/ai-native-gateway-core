@@ -1162,6 +1162,13 @@ func (h *Handler) superAdmin(fn http.HandlerFunc) http.HandlerFunc {
 	return SuperAdminMiddleware(fn, h.db, h.secret)
 }
 
+// subscriptionPlanTenantAdmin wraps the subscription-plan handler with the
+// dual-role middleware: super_admin / admin_key keep full access; tenant_admin
+// gets read-only access to the plan catalog (2026-12-08).
+func (h *Handler) subscriptionPlanTenantAdmin(fn http.HandlerFunc) http.HandlerFunc {
+	return SubscriptionPlanTenantAdminMiddleware(fn, h.db, h.secret)
+}
+
 // formatAnomalyTenantAdmin wraps the format-anomalies handler with the
 // new dual-role middleware: super_admin (and admin_key) keep full
 // access; tenant_admin gets read-only access via RLS policy isolation.

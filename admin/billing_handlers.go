@@ -58,8 +58,10 @@ func (h *Handler) registerBillingRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/admin/billing/booster-packs/", h.superAdmin(h.handleBillingPackList))
 
 	// 2026-12-06 套餐产品管理（tokenplan/api 两种类型）
-	mux.HandleFunc("/api/admin/subscription-plans", h.superAdmin(h.handleSubscriptionPlans))
-	mux.HandleFunc("/api/admin/subscription-plans/", h.superAdmin(h.handleSubscriptionPlans))
+	// 2026-12-08: 由 h.superAdmin 改为双角色中间件（super_admin/admin_key 全权；
+	// tenant_admin 只读套餐目录）—— 语义见 subscriptionPlanAccessDecision。
+	mux.HandleFunc("/api/admin/subscription-plans", h.subscriptionPlanTenantAdmin(h.handleSubscriptionPlans))
+	mux.HandleFunc("/api/admin/subscription-plans/", h.subscriptionPlanTenantAdmin(h.handleSubscriptionPlans))
 	mux.HandleFunc("POST /api/admin/tenants/{tenant_id}/subscribe", h.superAdmin(h.handleTenantSubscribe))
 	mux.HandleFunc("GET /api/admin/tenants/{tenant_id}/subscription", h.superAdmin(h.handleTenantSubscription))
 

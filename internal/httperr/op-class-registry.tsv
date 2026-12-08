@@ -171,12 +171,12 @@ create failed	read	admin/models.go:413,admin/providers.go:1052,admin/providers.g
 create license failed	read	licensing/admin_api.go:106
 create node	write	admin/proxy.go:707
 create offline request failed	write	licensing/center_api.go:103,licensing/customer_api.go:590
-create or update billing config failed	write	admin/subscription_plans.go:583
+create or update billing config failed	write	admin/subscription_plans.go:616
 create org failed	write	admin/orgs.go:265
 create org wallet failed	write	admin/orgs.go:276
 create rule failed	write	fault/admin_api.go:51
 create subscription	write	admin/proxy.go:402
-create subscription plan failed	write	admin/subscription_plans.go:457
+create subscription plan failed	write	admin/subscription_plans.go:490
 create tenant failed	write	admin/tenants.go:451
 create user failed	write	admin/users.go:814
 credential enumeration aborted	read	admin/diagnostics_routing.go:313
@@ -205,7 +205,7 @@ delete org failed	write	admin/orgs.go:425
 delete policy failed	read	admin/org_model_policies.go:434
 delete provider failed	write	admin/providers.go:1339
 delete rule failed	write	fault/admin_api.go:119
-delete subscription plan failed	write	admin/subscription_plans.go:301
+delete subscription plan failed	write	admin/subscription_plans.go:334
 delete title	write	admin/session_title.go:588
 demote competing aliases failed	write	admin/models.go:1049
 device lookup failed	read	licensing/customer_api.go:288
@@ -327,7 +327,7 @@ kpi query failed	read	admin/user_usage_stats.go:345
 license lookup failed	read	licensing/customer_api.go:220,licensing/customer_api.go:275,licensing/customer_api.go:611
 license lookup write failed	write	licensing/customer_api.go:565
 list approvals failed	read	admin/session_approval.go:126
-list billing modes failed	read	admin/billing_handlers.go:139
+list billing modes failed	read	admin/billing_handlers.go:141
 list devices failed	read	licensing/admin_api.go:242
 list events failed	read	admin/route_incidents.go:210,fault/admin_api.go:137
 list failed	read	admin/handoff_logs_handler.go:188,admin/handoff_logs_handler.go:195
@@ -339,9 +339,9 @@ list module features failed	read	licensing/module_api.go:35
 list modules failed	read	licensing/module_api.go:31
 list nodes	read	admin/proxy.go:1093,admin/proxy.go:543,admin/proxy.go:589
 list offline requests failed	read	licensing/admin_api.go:287
-list packs failed	read	admin/billing_handlers.go:265
+list packs failed	read	admin/billing_handlers.go:267
 list parse-failed results failed	read	admin/pi_analysis_forensics.go:338
-list plans failed	read	admin/billing_handlers.go:157
+list plans failed	read	admin/billing_handlers.go:159
 list query failed	read	admin/format_anomalies.go:187,admin/model_integrity.go:221,admin/request_anomalies.go:72
 list reconciliation records failed	read	admin/provider_cost_reconciliation.go:153
 list rules failed	read	fault/admin_api.go:70
@@ -381,7 +381,7 @@ online update failed	write	admin/credential_monitor.go:1621
 org precheck failed	read	admin/orgs.go:460
 panorama load failed	read	admin/session_panorama_handler.go:133
 parameters saved but Casdoor provider rebuild failed. Selection unchanged. Restart required to apply	write	admin/plugin_config_handler.go:259
-parse display_name failed	read	admin/subscription_plans.go:370
+parse display_name failed	read	admin/subscription_plans.go:403
 password hash failed	read	admin/users.go:1243
 persist failed	write	admin/identity_pool.go:76
 persist policy	write	admin/proxy.go:997
@@ -432,7 +432,7 @@ query self-check models overview failed	read	admin/self_check_handlers.go:1020
 query self-check round results failed	read	admin/self_check_handlers.go:265
 query self-check runs failed	read	admin/self_check_handlers.go:164
 query sessions failed	read	admin/turns_sessions.go:294
-query subscription plans failed	read	admin/subscription_plans.go:346
+query subscription plans failed	read	admin/subscription_plans.go:379
 query total failed	read	admin/dashboard_session_stats.go:129
 query turn bodies failed	read	admin/session_turns_v2.go:642
 query turns failed	read	admin/session_turns_v2.go:143,admin/turns_list.go:146,admin/turns_sessions.go:372
@@ -499,7 +499,7 @@ scan failed	read	admin/channels.go:138,admin/channels.go:331,admin/credential_ke
 scan org usage trend point failed	read	admin/org_usage_trends.go:117
 scan org user failed	read	admin/org_usage_trends.go:256
 scan org wallet failed	read	admin/billing_three_tier.go:117
-scan plan failed	read	admin/subscription_plans.go:364
+scan plan failed	read	admin/subscription_plans.go:397
 scan session failed	read	admin/turns_sessions.go:324
 scan turn body failed	read	admin/session_turns_v2.go:655
 scan turn failed	read	admin/session_turns_v2.go:166,admin/turns_list.go:167
@@ -577,7 +577,7 @@ update rule failed	write	fault/admin_api.go:107
 update self-check settings failed	write	admin/self_check_handlers.go:473
 update settings failed	write	admin/maas_handlers.go:107
 update subscription	write	admin/proxy.go:483
-update subscription plan failed	write	admin/subscription_plans.go:280
+update subscription plan failed	write	admin/subscription_plans.go:313
 upsert license module failed	read	licensing/module_api.go:150
 usage summary scan failed	read	admin/user_usage_stats.go:187
 usage trend-models query failed	read	admin/usage_trend_series.go:381
