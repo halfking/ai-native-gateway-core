@@ -87,6 +87,13 @@ function linkActive(entry: ResolvedItem): boolean {
     isNavItemActive(entry.resolved.path, route.path, entry.item.exact)
   )
 }
+
+/** 获取菜单项的图标（使用首字母作为fallback） */
+function itemIcon(entry: ResolvedItem): string {
+  if (entry.item.icon) return entry.item.icon
+  const label = itemLabel(entry)
+  return label.charAt(0).toUpperCase()
+}
 </script>
 
 <template>
@@ -107,6 +114,7 @@ function linkActive(entry: ResolvedItem): boolean {
               :class="{ active: linkActive(entry) }"
               :title="sidebarCollapsed ? itemLabel(entry) : undefined"
             >
+              <span class="ia-sidebar__link-icon" aria-hidden="true">{{ itemIcon(entry) }}</span>
               <span class="ia-sidebar__link-text">{{ itemLabel(entry) }}</span>
             </a>
             <router-link
@@ -116,6 +124,7 @@ function linkActive(entry: ResolvedItem): boolean {
               :class="{ active: linkActive(entry) }"
               :title="sidebarCollapsed ? itemLabel(entry) : undefined"
             >
+              <span class="ia-sidebar__link-icon" aria-hidden="true">{{ itemIcon(entry) }}</span>
               <span class="ia-sidebar__link-text">{{ itemLabel(entry) }}</span>
             </router-link>
           </template>
@@ -129,6 +138,7 @@ function linkActive(entry: ResolvedItem): boolean {
             :title="sidebarCollapsed ? (section.labelKey ? t(section.labelKey) : section.label) : undefined"
             @click="toggleGroup(section.id)"
           >
+            <span class="ia-sidebar__group-icon" aria-hidden="true">{{ (section.labelKey ? t(section.labelKey) : section.label).charAt(0) }}</span>
             <span class="ia-sidebar__group-text">{{ section.labelKey ? t(section.labelKey) : section.label }}</span>
             <span class="ia-sidebar__caret" aria-hidden="true">{{ expanded.has(section.id) ? '▾' : '▸' }}</span>
           </button>
@@ -141,6 +151,7 @@ function linkActive(entry: ResolvedItem): boolean {
                 :class="{ active: linkActive(entry) }"
                 :title="sidebarCollapsed ? itemLabel(entry) : undefined"
               >
+                <span class="ia-sidebar__link-icon" aria-hidden="true">{{ itemIcon(entry) }}</span>
                 <span class="ia-sidebar__link-text">{{ itemLabel(entry) }}</span>
                 <span
                   v-if="showAnomalyBadge(entry.item.path)"
@@ -154,6 +165,7 @@ function linkActive(entry: ResolvedItem): boolean {
                 :class="{ active: linkActive(entry) }"
                 :title="sidebarCollapsed ? itemLabel(entry) : undefined"
               >
+                <span class="ia-sidebar__link-icon" aria-hidden="true">{{ itemIcon(entry) }}</span>
                 <span class="ia-sidebar__link-text">{{ itemLabel(entry) }}</span>
                 <span
                   v-if="showAnomalyBadge(entry.item.path)"
@@ -211,10 +223,28 @@ function linkActive(entry: ResolvedItem): boolean {
 .ia-sidebar__group-btn.has-active {
   color: var(--kx-primary, #1e4fd6);
 }
+.ia-sidebar__group-icon {
+  display: none;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  background: var(--kx-surface-soft, #f5f7fa);
+  color: var(--kx-text, #1b1f24);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  align-items: center;
+  justify-content: center;
+}
+.ia-sidebar--collapsed .ia-sidebar__group-icon {
+  display: flex;
+}
 .ia-sidebar__group-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  flex: 1;
 }
 .ia-sidebar--collapsed .ia-sidebar__group-text {
   opacity: 0;
@@ -232,7 +262,7 @@ function linkActive(entry: ResolvedItem): boolean {
 .ia-sidebar__link {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 8px;
   padding: 8px 10px;
   border-radius: 7px;
@@ -247,6 +277,24 @@ function linkActive(entry: ResolvedItem): boolean {
   background: var(--kx-primary-soft, #e8f0ff);
   color: var(--kx-primary, #1e4fd6);
   font-weight: 600;
+}
+.ia-sidebar__link-icon {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  background: var(--kx-surface-soft, #f5f7fa);
+  color: var(--kx-muted, #667085);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ia-sidebar__link.active .ia-sidebar__link-icon {
+  background: var(--kx-primary-softer, #f0f5ff);
+  color: var(--kx-primary, #1e4fd6);
 }
 .ia-sidebar__link-text {
   overflow: hidden;

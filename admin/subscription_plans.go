@@ -103,10 +103,43 @@ type TenantSubscription struct {
 	BillingConfigID int64                  `json:"billing_config_id"`
 }
 
+// subscriptionPlanAccessDecision —— 判定本次请求在「套餐目录」上的权限。
+//
+// 为什么不写在 handler 里直接判：原先的内联判定
+// （`auth.Role != "super_admin" && auth.Role != "admin_key"` ⇒ 403）
+// **即使把中间件换成 h.admin 也仍然会 403** —— 中间件只是「能不能进 handler」，
+// handler 自己还有第二道闸 ⇒ 只改中间件是**无效改动**（2026-12-08 实测纠正）。
+//
+// 语义（2026-12-08，owner 已拍板：**tenant_admin 只读**）：
+// super_admin / admin_key ⇒ 全权（读写）
+// tenant_admin ⇒ **只读**套餐目录；必须带租户绑定
+// 其它角色 ⇒ 403
+// 返回 (allowed, status, message)；allowed=true 时 status/message 无意义。
+func subscriptionPlanAccessDecision(auth *AuthContext, method string) (bool, int, string) {
+	if auth == nil {
+		return false, http.StatusUnauthorized, "authentication required"
+	}
+	switch auth.Role {
+	case "super_admin", "admin_key":
+		return true, 0, ""
+	case "tenant_admin":
+		if auth.TenantID == "" {
+			// 没有租户绑定 ⇒ 无法安全隔离 ⇒ 拒绝（与 model-integrity / format-anomaly 同口径）
+			return false, http.StatusForbidden, "tenant_admin must have a tenant binding to access subscription-plans"
+		}
+		if method != http.MethodGet {
+			return false, http.StatusForbidden, "tenant_admin has read-only access to subscription-plans"
+		}
+		return true, 0, ""
+	default:
+		return false, http.StatusForbidden, "super_admin or tenant_admin role required for this endpoint"
+	}
+}
+
 // handleSubscriptionPlans 处理套餐列表相关路由
 func (h *Handler) handleSubscriptionPlans(w http.ResponseWriter, r *http.Request) {
-	if auth := GetAuthContext(r); auth != nil && auth.Role != "super_admin" && auth.Role != "admin_key" {
-		writeError(w, http.StatusForbidden, "super_admin role required")
+	if allowed, status, msg := subscriptionPlanAccessDecision(GetAuthContext(r), r.Method); !allowed {
+		writeError(w, status, msg)
 		return
 	}
 

@@ -99,6 +99,19 @@ func scanV1BodiesReaders(t *testing.T, root string) map[string]int {
 	skipDir := map[string]bool{
 		".git": true, "docs": true, "node_modules": true, "vendor": true,
 		".audit": true, ".audit-validation": true, ".audit-workspace": true,
+		// ★ 2026-12-08 L419 轮补：★ `.build-local` 是**构建 scratch 层**
+		// （★ `.gitignore` 已忽略 ★／★ `internal/gocache` 的专用缓存目录就在这层下 ★）
+		// ⇒ ★ 里面的内容**不是源码**（★ bodies 读方只可能写在源码里 ★）⇒ ★ 跳过它不改变任何判据 ★
+		//
+		// ★ ★ 而**必须跳**的实测理由：★ `scripts/ursmcheck` 的编译门在跑的时候会
+		// ★ 剪自己的专用缓存（★ `internal/gocache.Prune` ⇒ `os.RemoveAll` 整个
+		// ★ `.build-local/.gocache-compile-gate` ★）⇒ ★ 而 Go 构建缓存按 2 位十六进制分桶
+		// ★ （★ `0f`／`9d`／… ★）⇒ ★ 剪枝期间那些桶目录**逐个消失** ★
+		// ⇒ ★ 而本扫描器从**仓根**起走 ⇒ ★ 撞上就会报
+		// ★ 「open .../.gocache-compile-gate/9d: no such file or directory」
+		// ⇒ ★★ 那是**遍历竞态**、★ 不是判据失败 ★★（★ L419 轮全量跑实测命中 3 条 ★）
+		// ⇒ ⇒ **假红比没有门更糟** ⇒ ⇒ 跳过整层 scratch ★
+		".build-local": true,
 	}
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {

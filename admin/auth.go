@@ -615,6 +615,22 @@ func ModelIntegrityTenantAdminMiddleware(next http.HandlerFunc, db *pgxpool.Pool
 	return tenantAdminOrSuperAdmin(next, db, secretKey, "model-integrity")
 }
 
+// SubscriptionPlanTenantAdminMiddleware guards /api/admin/subscription-plans*:
+// super_admin / admin_key keep full access; tenant_admin gets **read-only**
+// access to the plan catalog; other roles get 403.
+//
+// 数据面说明（2026-12-08）：`subscription_plans` 是**平台级目录表**
+// （同 936 的 `subscription_plan_entitlements` 一族：「平台表，不加 RLS」），
+// 行本身**不含租户数据** ⇒ tenant_admin 只读不需要租户收窄；
+// 真正按租户隔离的是 `billing_configs`（tenant_id → 账单配置），
+// 那条写路径**不在本中间件覆盖范围内**，仍由 superAdmin 保护。
+//
+// 写操作对 tenant_admin 一律 403（只读语义），判定见
+// subscriptionPlanAccessDecision。
+func SubscriptionPlanTenantAdminMiddleware(next http.HandlerFunc, db *pgxpool.Pool, secretKey string) http.HandlerFunc {
+	return tenantAdminOrSuperAdmin(next, db, secretKey, "subscription-plans")
+}
+
 // tenantAdminOrSuperAdmin is the shared three-case dispatch (super_admin
 // / tenant_admin / 其它 403). The label is purely for error messages.
 func tenantAdminOrSuperAdmin(next http.HandlerFunc, db *pgxpool.Pool, secretKey, label string) http.HandlerFunc {

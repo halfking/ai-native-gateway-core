@@ -69,7 +69,29 @@ func ContextBudgetClientMessage(err error) string {
 		if err == nil {
 			return "input cannot fit the selected bucket budget"
 		}
-		return err.Error()
+		// ★ 2026-12-08（12h 审计轮 P2-2）：★ 此前 default 分支**直接返回
+		//   `err.Error()`** ⇒ 而 ContextBudgetError.Error() 的形状是
+		//
+		//	"context_budget_exceeded: model <模型名>: <内部 detail> (actual=N limit=M)"
+		//
+		//   ⇒ ★ **模型名 + 内部 detail + 计数器**被写进了**客户端可见**的
+		//     错误正文（★ 三个 handler 都把本函数的返回值直接写进响应体
+		//     与 SSE 错误帧 ★）⇒ ★ 这是一条**信息泄漏**路径。
+		//
+		// ★ 现在只透出 **kind**：★ 它是稳定的判别串、★ 与响应体里本来就有的
+		//   `kind`/`code` 字段**同源**（★ handler 写的是常量
+		//   "context_budget_exceeded" ★）⇒ ★ 不新增暴露面、但仍保留
+		//   「真实原因」这一层可判别性。
+		//
+		// ★ **不丢排障能力**：★ 原始错误在服务端**已经**被完整记录 ——
+		//   handler.go 的 `requestLogger.UpdateSync{Error: execErr.Error()}`
+		//   ＋ `slog.Error("executor failed", "error", execErr)` ★
+		//   ⇒ ★ 客户端脱敏、服务器留痕，两边各取所需。
+		kind := ContextBudgetKind(err)
+		if kind == "" {
+			return "request rejected by the context budget check"
+		}
+		return "request rejected by the context budget check (kind=" + kind + ")"
 	}
 }
 

@@ -8,10 +8,16 @@
 
 ## 一、结论（一句话）
 
-**不是「装不下」，是「数不清」。** 网关把 Codex 客户端**自己执行**的 `web_search`
-工具误判成「上游托管的远端态」⇒ fail-closed 判成 `context_budget_uncountable`
+**不是「装不下」，是「数不清」。** 网关把 `tools[]` 里的 **`web_search` 工具
+声明**误判成「上游托管的远端态」⇒ fail-closed 判成 `context_budget_uncountable`
 ⇒ 但三处 handler 把**所有** budget kind 一律渲染成同一句
 「input cannot fit the selected bucket budget」⇒ 客户端与排障都被带偏。
+
+★ **判据（2026-12-08 批判式审计轮订正）**：不是「谁执行这个工具」，而是
+「**网关能不能计量这个工具带进上下文的字节**」。工具**声明**只是一段
+schema（网关逐字节可见）；检索**结果**由客户端以 `web_search_call` /
+`web_search_tool_result` item 回传进下一轮 input ⇒ 按普通文本计量 ⇒
+网关能计量 ⇒ 该族**不是**远端态。详见 §三环2 与 §十。
 
 近 7 天实测：**73 笔** Codex 请求这样失败（而同期 Codex 成功 1228 笔）。
 
@@ -103,16 +109,41 @@ for _, prefix := range []string{"web_search", "web_fetch", "file_search", ...} {
 原注释写的是「upstream fetches/executes these; bytes never transit the gateway」。
 **这句话对 `web_search` 是假的。**
 
-### 环2：执行方事实 —— `web_search` 由**客户端**执行
+### 环2：计量面事实 —— 工具**声明**网关可见，检索**结果**回流可计量
 
-- Codex 在 `tools[]` 里声明 `{"type":"web_search","external_web_access":true}`；
-- 搜索由**客户端自己**跑；结果由客户端以 `web_search_call` item 回传；
+> ★ **2026-12-08 批判式审计轮订正**：本节原先写的是「`web_search` 由**客户端**
+> 执行」⇒ **该叙述不准确**。`external_web_access` 是 OpenAI 官方 `web_search`
+> 工具的**上游托管开关**（据 OpenAI web-search 指南与 SDK 类型：
+> `web_search_preview` 忽略该开关、`web_search` 尊重它），**不是**「客户端
+> 执行」标记。`web_search_call` 回传只证明 Responses 协议会把检索结果带进
+> 下一轮历史，**不能**据此断定「谁执行」。
+>
+> ★ 正确的判据不是「谁执行这个工具」，而是「**网关能不能计量这个工具带进
+> 上下文的字节**」—— 这两件事在事实层是分开的：
+
+| 面 | 网关能否计量 | 证据 |
+|---|---|---|
+| `tools[]` 里的**工具声明** | **能** | 声明只是一段 schema（几 KB 的 JSON），网关逐字节看得见，由校准估计器的 blob/文本分支计量 |
+| 检索工具**取回的字节** | **能**（两条路径都回流） | 上游托管路径：结果由上游注入**响应**，客户端再以 `web_search_call` / `web_search_tool_result` item 回传进下一轮 input ⇒ 下一轮按**普通文本**计量（`inspect.go` 的 `classifyExternal` 不把它们列为 remote）；客户端执行路径：同样以 `web_search_call` item 回传 ⇒ 同上 |
+
+⇒ 因此：**`web_search` 族（`web_search` / `web_search_preview` /
+`web_search_2025_08_26`）不是「网关看不见的远端态」** ⇒ 归进去是**分类错误**
+（与 2026-11-14 的 inline 媒体根修同族：都是「网关其实看得见，却被当成看不见」）。
+
+- Codex 在 `tools[]` 里声明的实测形态（211 三个归档请求体**逐字一致**）：
+  `{"type":"web_search","external_web_access":true}`；
 - 网关对该 item 只做 sanitize 清洗（`security/sanitize/input_protocols.go:345`
   `sanitizeWebSearchCallItem`：洗 `action.query` 与 `action.results`）；
 - 网关**既不执行该工具、也不经手它取回的字节**。
 
-⇒ 把它归入「网关看不见的远端态」是**分类错误**，不是安全语义。
-（对照：`web_fetch` 的取回内容确实由上游执行并注入 ⇒ 维持 fail-closed。）
+（对照：`web_fetch` / `file_search` / `code_interpreter` / `code_execution` 的
+取回内容**不回到客户端手里**，而是直接注入上游侧模型上下文 ⇒ 网关既看不见
+也量不到 ⇒ 维持 fail-closed。`mcp` 族视部署而定，未逐个核实 ⇒ 维持原判。）
+
+★ **为什么 Gemini grounding 形态（`googleSearch` / `urlContext` / `retrieval`
+键）必须维持 fail-closed**：它们的检索结果由**上游直接注入模型上下文**，
+不经客户端回传 ⇒ 网关看不见那段字节 ⇒ 与 `web_search` 族在计量面上
+**确实不同** ⇒ 键级判据**优先于**前缀放行。
 
 ### 环3：执法环 —— `internal/contextbudget/budget.go#CheckWithCounter`
 
@@ -157,9 +188,11 @@ if !strings.HasPrefix(typ, "web_search") {
 // 键级判据不变（googleSearch + web_search 的组合仍 fail-closed）
 ```
 
-★ **边界**：本次**只**放行 `web_search` 一族。其余 external 工具的执行方
-逐个不同（`web_fetch` 上游执行、`file_search` 上游托管、`code_interpreter`
-上游沙箱、`mcp` 视部署而定），未逐个核实前维持原判。
+★ **边界**：本次**只**放行 `web_search` **族**（`web_search` /
+`web_search_preview` / `web_search_2025_08_26`）。其余 external 工具的
+取回路径逐个不同（`web_fetch` / `file_search` / `code_interpreter` /
+`code_execution` 的结果**不回到客户端手里**、直接注入上游侧模型上下文；
+`mcp` 视部署而定），未逐个核实前维持原判。
 （`tool_search` / `namespace` / `custom` 实测**不是**触发点 —— 它们不在
 externalTools 的前缀表里。）
 
@@ -172,35 +205,41 @@ externalTools 的前缀表里。）
 |---|---|
 | `TokensExceeded` / `BytesExceeded` | `input cannot fit the selected bucket budget`（原句，对这些 kind 是真的） |
 | `Uncountable` | `request references external state the gateway cannot measure; remove remote-state references or send them inline` |
-| 其余 | 透出真实原因 |
+| 其余 | **只透出稳定的 kind 判别串**（不回显模型名 / 内部 detail / 计数器）—— ★ 2026-12-08 采纳并行车道 P2-2 的泄漏面修缮（见 §十 10.5） |
 
-⇒ 「装不下」这句话从此只出现在**真的装不下**的时候。
+⇒ 「装不下」这句话从此只出现在**真的装不下**的时候；
+⇒ 且客户端看不到模型名与内部 detail（服务端仍完整留痕）。
 
 ---
 
 ## 五、钉测与变异（证明门有牙）
 
-新增/改写 5 条：
+新增/改写 5 条（★ 2026-12-08 批判式审计轮改名并补强，见 §十 10.3）：
 
 | 钉测 | 位置 | 钉住什么 |
 |---|---|---|
-| `TestClientExecutedWebSearchToolIsNotUncountable` | `internal/contextbudget/budget_test.go` | web_search 不再 fail-closed 且被计量 |
-| `TestOtherExternalToolsStillFailClosed` | 同上 | **边界**：web_fetch / file_search / code_interpreter / code_execution / mcp / googleSearch 组合仍 fail-closed |
-| `TestContextBudgetClientMessagePerKind` | `domains/streaming/executors/context_budget_client_message_test.go` | 文案逐 kind 分流；uncountable **不得**出现「装不下」 |
-| `TestContextBudgetClientExecutedWebSearchToolPasses` | 同上 | executor 层端到端：web_search 请求过预算门 |
+| `TestWebSearchToolFamilyIsNotUncountable` | `internal/contextbudget/budget_test.go` | web_search **族**（含 `web_search_preview` / `web_search_2025_08_26`）不再 fail-closed 且被计量 |
+| `TestOtherExternalToolsStillFailClosed` | 同上 | **边界**：web_fetch / file_search / code_interpreter / code_execution / mcp 仍 fail-closed；**且键级判据优先于前缀放行**（同族 + grounding 键的组合用例） |
+| `TestContextBudgetClientMessagePerKind` | `domains/streaming/executors/context_budget_client_message_test.go` | 文案逐 kind 分流；uncountable **不得**出现「装不下」；default 分支**不得**回显模型名/内部 detail |
+| `TestContextBudgetWebSearchToolPasses` | 同上 | executor 层端到端：web_search 请求过预算门 |
 | `TestUncountedExternalContextFailsClosed`（改写） | `internal/contextbudget/budget_test.go` | 旧 fail-closed 清单移除 web_search 一项（其余不变） |
 
-★ **变异验证（两条，各精确翻红）**：
+★ **变异验证**：
 
-- 变异①（把 `web_search` 放回 fail-closed）⇒ 翻红 2 条
-  （层1 `TestClientExecutedWebSearchToolIsNotUncountable` +
-  层2 `TestContextBudgetClientExecutedWebSearchToolPasses`）；
-- 变异②（文案分流退化为一刀切「装不下」）⇒ 翻红
-  `TestContextBudgetClientMessagePerKind/uncountable_must_not_claim_the_input_is_too_large`。
+| 变异 | 效果 | 结论 |
+|---|---|---|
+| 变异①（把 `web_search` 族放回 fail-closed） | 翻红 2 条（层1 + 层2） | ✔ 有效 |
+| 变异②（文案分流退化为一刀切「装不下」） | 翻红 `.../uncountable_must_not_claim_the_input_is_too_large` | ✔ 有效 |
+| 变异B（只放行精确 type，不放行 prefix） | **不翻红** | ⚠ **变异无效**（两条放行路径重叠 ⇒ 行为等价）⇒ 由此发现钉测失明并补强（§十 10.3） |
+| 变异C（让前缀放行**短路**键级判据） | 翻红 `TestOtherExternalToolsStillFailClosed` | ✔ 有效（补强后的钉测有牙） |
 
 ★ 变异① 曾抓出**真实边界漏洞**：`googleSearch` 键与 `web_search` type
 并存时，键级判据（Gemini grounding）必须继续生效 ⇒ 实现形态因此是
 「跳过前缀、保留键级」，而不是整族放行。
+
+★ 变异B/C 的对照是本轮最可复用的方法论：**「变异不翻红」有两种含义 ——
+① 钉测有洞；② 变异本身无效。** 本例是 ②。判别方法：构造能区分两条路径的
+输入再变异；若仍不翻红才是 ①（此时要补钉测，如本轮所做）。
 
 ---
 
@@ -344,17 +383,92 @@ provider-specific 工具类型原样透传给上游，而 `glm-5.3-flash` 的上
 
 ---
 
-## 十、未闭合项
+## 十、批判式审计轮（2026-12-08，本轮）
+
+> 用户要求「对此任务进行批判式审计，结合现有的方案，修正发现的问题」。
+> 本节记录**审计方法、三条发现、每条的处置与证据**。
+
+### 10.1 审计方法（不只看结论，看「事实层是否成立」）
+
+| 审计动作 | 目的 | 手段 |
+|---|---|---|
+| **叙事核对** | 上一轮的根因叙述是否有事实错误 | 查 OpenAI 官方 web-search 指南与 SDK 类型；核对 `external_web_access` 的真实语义 |
+| **边界穷举** | 放行判据是否过宽/过窄 | 枚举 `web_search` 前缀能匹配到的全部类型名；逐个查其执行方 |
+| **实现冗余检查** | 是否存在两条重叠路径（导致钉测失明） | 对实现做**语义变异**并观察钉测是否翻红 |
+| **变异有效性检查** | 变异本身是否真的改变行为 | 变异B（只放行精确 type）**不翻红** ⇒ 判定该变异**无效**（两条放行路径重叠），另造变异C |
+| **影响面量化** | 修复是否引入新暴露面 | 211 线上 12 小时 `request_rejected` / `model_not_found` 分布 + 上游错误原文 |
+| **代码事实核验** | 计量路径是否真的可计量 | 查 `inspect.go` 的 `classifyExternal` 是否把 `web_search_call` / `web_search_tool_result` 列为 remote |
+
+### 10.2 发现 1（根因叙述错误 —— **已修正**）
+
+| 项 | 内容 |
+|---|---|
+| 原文叙述 | 「`web_search` 由**客户端自己**执行（`external_web_access` 是客户端执行标记）」 |
+| 事实 | `external_web_access` 是 OpenAI 官方 `web_search` 工具的**上游托管开关**（`web_search_preview` 忽略它、`web_search` 尊重它）；`web_search_call` 回传只证明 Responses 会把检索结果带进下一轮历史，**不能**据此断定「谁执行」 |
+| 危害 | 注释与文档会把后来人引向错误判据（「按执行方分类」），而正确判据是「按**计量面**分类」 |
+| 处置 | **已改**：代码注释 + 文档 §三环2 + 钉测注释全部改成计量面表述；判据改为「工具声明网关可见 + 检索结果回流可计量」 |
+
+★ 关键修正：判据从「谁执行」换成「**网关能不能计量这个工具带进上下文的字节**」
+⇒ 这个判据同时解释了为什么 `web_search_preview`（上游托管）**也**该放行 ——
+它的结果同样回流进下一轮 input、按普通文本计量。
+
+### 10.3 发现 2（钉测失明 —— **已修正**）
+
+| 项 | 内容 |
+|---|---|
+| 现象 | 变异B（实现从 `HasPrefix(typ,"web_search")` 改成 `typ != "web_search"`，即只放行精确 type）⇒ **钉测不翻红** |
+| 根因 | `web_search_preview` 在变异B 下仍走**键级判据**那条路而放行 ⇒ **两条放行路径重叠** ⇒ 钉测看不出差异 |
+| 处置 | 补入「**同族 + 键级键**」组合用例（`web_search_preview`+`googleSearch` / `+urlContext` / `web_search_2025_08_26`+`retrieval`）⇒ 钉住「键级判据**优先于**前缀放行」 |
+| 验证 | 变异C（让前缀放行**短路**键级判据）⇒ `TestOtherExternalToolsStillFailClosed` **精确翻红** ✔ |
+
+★ 沉淀：**「变异不翻红」有两种含义 —— ① 钉测有洞；② 变异本身无效。**
+本例是 ②（两条路径重叠 ⇒ 行为等价）。判别方法：手工构造一个**能区分两条路径**
+的用例（即要求二者结果不同的输入），再变异；若仍不翻红才是 ①。
+
+### 10.4 发现 3（新暴露面：provider-specific 工具透传给不支持的上游）
+
+| 项 | 内容 |
+|---|---|
+| 现象 | 修复后请求能出网关，但 provider-specific 工具被**原样透传**给上游；上游不认该工具类型 ⇒ 400 `unknown variant 'web_search', expected 'function' or 'custom'` |
+| 定性 | **不是**本轮预算门的问题（请求已过本地门）⇒ 属「上游兼容」独立议题 |
+| 影响面量化 | 211 线上 12 小时 `request_rejected` 23 笔 **全部**是 `claude-sonnet-5-5` / 凭据 38 的上游 400 `bad_response_status_code` ⇒ **与本发现不同源**（非工具类型反序列化错误） |
+| 处置 | **登记不代改**。修法需要新增「候选是否支持 provider-specific 工具」的能力位（`credential_model_capabilities` 现有能力位里**没有**这一位：只有 `prompt_caching` / `native_responses` / `native_responses_stream`）+ 探测 + 降级逻辑 ⇒ 改动面大、属上游兼容域 ⇒ 交 owner 裁决 |
+
+### 10.5 发现 4（并行会话已修的泄漏面 —— 本轮采纳）
+
+并行车道（12h 审计轮 P2-2）在 `context_budget.go` 上发现并已修：上一轮
+`ContextBudgetClientMessage` 的 **default 分支直接返回 `err.Error()`** ⇒
+而 `ContextBudgetError.Error()` 的形状是
+`context_budget_exceeded: model <模型名>: <内部 detail> (actual=N limit=M)`
+⇒ **模型名 + 内部 detail + 计数器**被写进了**客户端可见**的错误正文
+（三个 handler 都把本函数返回值直接写进响应体与 SSE 错误帧）⇒ 信息泄漏路径。
+
+★ 处置：**采纳并行车道的修缮**（default 分支只透出稳定的 `kind` 判别串，
+原始错误在服务端已由 `requestLogger.UpdateSync{Error: execErr.Error()}`
+＋ `slog.Error("executor failed", ...)` 完整留痕 ⇒ 客户端脱敏、服务器留痕）。
+★ 该修缮落在本轮要提交的范围内 ⇒ 随本轮一并入仓（不重复实现、不覆盖）。
+
+### 10.6 本轮合并与冲突处置
+
+- `git fetch origin` ⇒ 远端 `faea047811`（本地落后 2 笔）；
+- 并行车道的在途改动（21 文件 + 5 未跟踪，含 `context_budget.go` 的 P2-2 修缮）
+  先 `git stash push -u` 暂存 ⇒ `git merge origin/main` 得 **Fast-forward，
+  无冲突** ⇒ `git stash pop` 恢复 ⇒ **零冲突、零改动丢失**。
+
+---
+
+## 十一、未闭合项
 
 1. **真机复验**：读数全部来自**仓库级门 + 211 真实请求体的本地复现**
    + 211 DB 取证；部署后的线上验证结果见下方「部署与复验」小节。
 2. **其余 external 工具族未逐个核实**（`web_fetch` / `file_search` /
-   `code_interpreter` / `code_execution` / `mcp`）：本次只放行 `web_search`，
-   其余维持原判 ⇒ 它们若也是客户端执行，仍会误拒（未观察到生产案例）。
+   `code_interpreter` / `code_execution` / `mcp`）：本次只放行 `web_search` 族，
+   其余维持原判 ⇒ 它们若也是「结果回流进下一轮 input」的形态，仍会误拒
+   （未观察到生产案例；判别口径见 §十 10.1「计量面」判据）。
 3. **`ExternalInputTokens` 全仓无生产填充点**：本次是绕开（改分类），
    不是补上「可信外部 token 上界」这条正路。若后续出现真正的远端托管态
    引用（如 `previous_response_id` + 已知上界），仍需补该字段。
-4. **同步清单剪枝**：本轮曾短暂加过 `liveTopologyTextTruncate*` 剪枝，
+4. **同步清单剪枝**：上一轮曾短暂加过 `liveTopologyTextTruncate*` 剪枝，
    已**完全撤回**（`git diff scripts/deploy-seamless-docker.sh` 为空）⇒ 无遗留。
 5. **provider-specific 工具的透传兼容性**（**独立议题**，本轮未处理）：
    `web_search` 作为 Responses 的 provider-specific 工具被原样透传给上游
@@ -365,16 +479,18 @@ provider-specific 工具类型原样透传给上游，而 `glm-5.3-flash` 的上
    但它意味着「Codex 用 Responses 协议 + 带 web_search + 走上游不支持该
    工具的模型」仍会失败。
    ⇒ 候选修法：① 上游侧透传前把 provider-specific 工具降级为 function；
-   ② 路由侧按候选能力过滤 provider-specific 工具；③ 维持现状（由
-   `tool_search`/`web_search` 客户端侧执行语义兜底）。**属 owner 裁决**，
-   本轮**登记不代改**。
-6. **其余 external 工具族未逐个核实执行方**：`web_fetch` / `file_search` /
-   `code_interpreter` / `code_execution` / `mcp` 维持 fail-closed。若其中有
-   客户端执行的，仍会误拒（未观察到生产案例）。
+   ② 路由侧按候选能力过滤 provider-specific 工具；③ 维持现状。
+   **属 owner 裁决**，本轮**登记不代改**。
+   ★ 能力位缺口：`credential_model_capabilities` 现有能力位只有
+   `prompt_caching` / `native_responses` / `native_responses_stream`
+   ⇒ **没有**「支持 provider-specific 工具」这一位 ⇒ 修法②需要先加位。
+6. **审计轮遗留的方法论条目**：「变异不翻红」的两种含义已沉淀进 §十 10.3 ——
+   后续做变异验证时，须先确认该变异**真的改变行为**（构造能区分两条路径的
+   输入），否则会误判成「钉测有洞」。
 
 ---
 
-## 十一、关联
+## 十二、关联
 
 - 前序：`docs/audit/2026-11-14-多模态modality批判审计-inline媒体计量根修.md`
   —— 同族根修（inline 媒体从 remote 清单移出）；本轮是**同一类分类错误**

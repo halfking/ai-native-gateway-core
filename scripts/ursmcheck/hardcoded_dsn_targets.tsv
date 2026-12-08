@@ -5,6 +5,7 @@
 #   ★ role=target 的行**不许**留 pending（门 ②）⇒ 门推动真正的修复。
 # 用 `go test ./scripts/ursmcheck/ -run TestHardcodedDSNTargets -update` 重算骨架。
 ../../admin/live_stream_async_test.go	postgres://tester:tester@127.0.0.1:1/unused?sslmode=disable	cd391d3407	probe	pending	端口 1 = 必连不上；构造「连不上」的池
+../../admin/routing_popular_models_test.go	postgres://fixture@127.0.0.1:1/fixture?sslmode=disable	ac67c913bf	probe	pending	端口 1 = 必连不上；pgxpool.New 惰性建池，构造非 nil pool 走测试桩分支 ⇒ 任何机器上都连不上真实库
 ../../admin/storage_degraded_surfaces_r27_test.go	host=127.0.0.1 port=1 user=audit dbname=audit sslmode=disable connect_timeout=1 pool_max_conns=1	9974bc4286	probe	pending	端口 1；函数名 newDeadPool ⇒ 故意连不上的死池
 ../../admin/usage_enhanced_test.go	postgres://localhost/llm_gateway_test?sslmode=disable	ddbf707c2e	target	env:TEST_DATABASE_URL	原写死且**完全无视 env** ⇒ 本机有那个库就会真连上；连不上则静默 SKIP 被记成绿（R69 §19.18）⇒ R70 改成认事实源
 ../../admin/user_usage_summary_observation_test.go	postgres://127.0.0.1:54318/postgres?sslmode=disable	cb2b754096	probe	pending	注释自证「this unit test never connects」⇒ 假 DSN 只为构造 pool
@@ -24,4 +25,4 @@
 ../../domains/ursm/v2/persist/shutdown_pool_probe_test.go	postgres://127.0.0.1:1/none?connect_timeout=1	436abc09f6	probe	pending	端口 1 + connect_timeout=1
 ../../internal/outbox/writer_test.go	postgres://localhost/llm_gateway_test?sslmode=disable	ddbf707c2e	target	env:TEST_DATABASE_URL	原写死且无视 env；**写入型**（好在包在 tx 里且 defer tx.Rollback() ⇒ 不留残留）⇒ R70 改成认事实源
 ../../internal/quality/integration_test.go	postgres://user:pass@localhost/db	f1b76be42d	sample	pending	Example 文档示例（godoc 用），不是被测连接
-../../admin/routing_popular_models_test.go	postgres://fixture@127.0.0.1:1/fixture?sslmode=disable	ac67c913bf	probe	pending	端口 1 = 必连不上；pgxpool.New 惰性建池，构造非 nil pool 走测试桩分支 ⇒ 任何机器上都连不上真实库
+../../maas/billing/subscription_quota_reset_test.go	postgres://user:pass@localhost/testdb	b30d68af23	sample	pending	无条件 t.Skip（同文件 :163）⇒ 该代码块永不执行 ⇒ 不会连任何库；★ 文件自述「以下代码仅作为示例」（:165）⇒ 定性 sample；★★ 留痕：★ 同文件 :160 的文档注释写「跳过条件：环境变量 TEST_DATABASE_URL 未设置」⇒ 但实现是**无条件** t.Skip ⇒ 文档与实现不一致（★ 对侧 6d2fef5026 引入 ★）⇒ ★ 本轮**不代改对侧代码**（★ 改成认 env 会让该测试在有真库时真跑 ResetDueSubscriptions ⇒ 有写库风险 ★）⇒ 登记为未闭合项、★ 留待 owner 裁决 ★
