@@ -238,6 +238,16 @@
 >   配套工具：`maestro/tools/verify-org-assignment.sh`、`maestro/tools/test-org-isolation.sh`。
 >   ★ **这三个 flow 未计入上述路由清单**（它们主要验证功能逻辑而非页面覆盖）。
 
+> ★ **2026-12-08 新增认证体系无缝切换测试套件**：
+>   - `maestro/flows/27-auth-mode-switch.yaml` — 认证模式切换 UI 流程验证（native ⇄ casdoor）
+>   - `maestro/tools/verify-auth-mode-switch.sh` — API 层模式切换和配置持久化验证
+>   - `maestro/tools/test-auth-endpoints.sh` — Native/Casdoor 端点功能测试（两种模式）
+>   - `maestro/run-auth-seamless-switch-test.sh` — 完整测试套件主脚本（串联 API + UI 层）
+>   
+>   详细文档见 `maestro/AUTH_SEAMLESS_SWITCH_TEST_PLAN.md`（测试方案、执行指南、故障排查）。
+>   **验证目标**：native 和 Casdoor 两种认证模式能够无缝切换，配置持久化正确，切换过程不破坏现有会话。
+>   ★ **测试覆盖**：6 个 API 测试用例 + 3 个 UI 测试用例，涵盖端点功能、模式切换、会话保护、审计日志。
+
 合计：**运行时路由 141 条**（§1.1 口径）。
 
 > ★ **2026-11-20 订正（会话分析前端交付轮）**：原记「**112 条路由 = 112 条在 11 个功能 flow 里**
