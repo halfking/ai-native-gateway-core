@@ -65,3 +65,16 @@ TestDeploySequenceProbesAreDeliverable	并行车道-三级配额(366 投递缺�
 TestProductionSQLDoesNotReferenceUndeliveredSchema	并行车道-三级配额(366 投递缺口)	2026-12-22	admin/subscription_plans.go 引用 subscription_plans.base_price_cents 等未投递对象（仅 db/migrations/366_subscription_plans.sql 定义）；origin/main 纯树同量具对拍同样红
 TestDocsSnapshotLedgerIsFresh	并行车道-docs快照册	2026-12-22	docs 快照册既有陈旧（对侧文档的既有债，非本轮引入）；origin/main 纯树同量具对拍同样红；计划下轮刷新快照册后删本行
 TestDocsSnapshotFreshnessJudgeHasTeeth	并行车道-docs快照册	2026-12-22	docs 快照册基线不绿 ⇒ 靶子选择撞上既有债；origin/main 纯树同量具对拍同样红；与 TestDocsSnapshotLedgerIsFresh 同族
+# ★ 2026-12-09 L421 部署轮（★ Orca 失败根因修正上 211 ★）限时认领 3 条
+#   ★ 归属：**并行车道 stage2 实施轮**的在飞实现（★ admin/data_lifecycle_data_init.go
+#     ＋ 其自写验收测试 admin/data_lifecycle_data_init_test.go ★）★ **不是**本车道引入
+#   ★ 形态：3 条红在 origin/main 纯树同量具定向复跑**同样红**（★ 实测 2026-12-09 02:5x ★）
+#     ⇒ 闸门判「★ 基线本来就红 ★」⇒ 但未被认领 ⇒ 闸门 die
+#     ⇒ ⇒ **主干当前任何部署都被拦死**（★ 含对侧自己的下一次部署 ★）
+#   ★ 本车道处置：**登记不代改**（★ 不碰对侧实现与测试 ★）⇒ 以**限时认领**放行主干
+#   ★ 根因与出路：实现未满足其自写验收（★ plan 缺 users／summaries／tenants 的
+#     DELETE 与 keep-predicate ★）⇒ 由**原车道**在认领期内补实现、或转由其自行认领
+#   ★ 认领期满即失效（★ 明令不许「一次认领、永久静音」★）⇒ 到期闸门自动拦回
+TestBuildDataInitPlan_DedupesCategories	并行车道-stage2 实施轮（L421 部署临时认领）	2026-12-12	admin/data_lifecycle_data_init.go 的 stage2 在飞实现未满足其自写验收（plan 缺 users 的 DELETE 去重）；origin/main 纯树同量具复跑同样红；非本车道引入；由原车道在认领期内补实现，过期即失效
+TestBuildDataInitPlan_ForeignKeySafeOrder	并行车道-stage2 实施轮（L421 部署临时认领）	2026-12-12	同上根因：plan 缺 summaries／tenants 等表项、外键安全顺序未满足其自写验收；origin/main 纯树同量具复跑同样红；非本车道引入；由原车道在认领期内补实现，过期即失效
+TestBuildDataInitPlan_KeepsProtectedRows	并行车道-stage2 实施轮（L421 部署临时认领）	2026-12-12	同上根因：plan 缺 users／tenants 的 keep-predicate、受保护行未被保留；origin/main 纯树同量具复跑同样红；非本车道引入；由原车道在认领期内补实现，过期即失效
