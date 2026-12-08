@@ -68,6 +68,12 @@
   "no_candidate_cause_not_registered": {
     "other": "模型未登記"
   },
+  "no_candidate_cause_cooldown": {
+    "other": "所有健康的上游憑據在上游故障後處於短暫冷卻視窗中（會自動恢復）"
+  },
+  "no_candidate_blocked_temporary": {
+    "other": "模型 '{{.Model}}' 目前沒有可用供應商：所有健康候選在上游故障後處於短暫冷卻視窗中（{{.Causes}}）。這會自動恢復——請稍後重試。"
+  },
   "ingress_preprocess_timeout": {
     "other": "網關未能在 {{.Budget}} 內預處理完這個請求（請求體 {{.Size}}）。這是網關側的處理能力限制，並不是拒絕了你的輸入——可以稍後重試。如果反覆逾時，表示會話歷史大到無法在時限內準備好：請新開會話或精簡歷史。"
   },

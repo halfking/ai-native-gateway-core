@@ -878,6 +878,8 @@ func (h *MessagesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request)
 		status := statusCodeForNoCandidateCause(noCandCause.Causes)
 		code := errorCodeForNoCandidateCause(noCandCause.Causes)
 		errType := anthropicErrorType(ingressErrorType(status), code)
+		// ★ 2026-12-09：瞬时冷却 ⇒ 503 + Retry-After（客户端知道该等多久）。
+		setNoCandidateRetryAfter(w, noCandCause)
 		writeAnthropicError(w, status, errType, clientMsg, noCandCause.extras())
 		return
 	}

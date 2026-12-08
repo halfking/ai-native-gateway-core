@@ -68,6 +68,12 @@
   "no_candidate_cause_not_registered": {
     "other": "model not registered"
   },
+  "no_candidate_cause_cooldown": {
+    "other": "all healthy upstream credentials are temporarily in a cooling window after an upstream failure (recovers automatically)"
+  },
+  "no_candidate_blocked_temporary": {
+    "other": "No available provider for model '{{.Model}}' right now: every healthy candidate is temporarily in a cooling window after an upstream failure ({{.Causes}}). This recovers on its own — retry shortly."
+  },
   "no_candidate_not_registered": {
     "other": "Model '{{.Model}}' is not registered in this gateway. Please check the model name, or contact the gateway operator."
   },

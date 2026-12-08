@@ -32,6 +32,7 @@ package streaming
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -68,14 +69,31 @@ type noCandidateCause struct {
 	Causes []string
 	// Message 是本地化的人读句子；Causes 为空时必为空串。
 	Message string
+	// RetryAfterSeconds > 0 ⇒ 这是**可自愈**的暂时性不可用，客户端应等这么多秒再重试。
+	//
+	// ★ 2026-12-09 事故轮新增：被上游 503 触发的绑定级冷却是可自愈的，
+	// ★ 客户端需要一个**具体**的等待值，而不是「重试无用」这种反向指引。
+	// ★ 取值来源＝诊断查询给出的**最晚**恢复时刻（provider 侧
+	// ★ EmptyCandidateBreakdown.TransientCooldownRecoverAt）⇒ 不会低估。
+	RetryAfterSeconds int
 }
 
 // empty 返回 true 表示「归因解释不了这次空」⇒ 调用方维持通用文案。
 func (d noCandidateCause) empty() bool { return len(d.Causes) == 0 }
 
-// retryable：被状态闸挡住不是「稍后再试」能解决的——要等人充值 / 启用。
-// 状态闸全开（原因不明）的空候选不走本归因，仍是既有的可重试 503。
-func (d noCandidateCause) retryable() bool { return false }
+// retryable：这次空**重试有没有用**。
+//
+// ★ 2026-12-09 事故轮：此前恒为 false（"被状态闸挡住 ⇒ 要人处理"）。
+// ★ 但「上游触发的绑定级瞬时冷却」是**会自己好**的 ⇒ 重试有效 ⇒ 必须为 true，
+// ★ 否则客户端拿到的 extras.retryable=false 与「等几分钟就好」的事实相反。
+func (d noCandidateCause) retryable() bool {
+	for _, c := range d.Causes {
+		if c == provider.ClientCauseUpstreamCooling {
+			return true
+		}
+	}
+	return false
+}
 
 // causeToken 是进错误信封旁键的机器可读值：多因按主因优先用 "+" 连接。
 func (d noCandidateCause) causeToken() string { return strings.Join(d.Causes, "+") }
@@ -83,25 +101,29 @@ func (d noCandidateCause) causeToken() string { return strings.Join(d.Causes, "+
 // detailCode 是这条归因在 **request_logs.failure_detail_code** 上的取值。
 //
 // ★ 为什么此前「看不到详情」（2026-11-26，211 事故复盘）：归因令牌此前只进了
-//   **响应体**（extras 的 cause 旁键）⇒ 落库路径拿不到它 ⇒
-//   mapGatewayErrorToDetail("no_candidate") 恒返回泛化码 "gw_no_candidate"
-//   ⇒ 库里 164 笔/24h（openai-responses 66 / openai-chat 55 / anthropic 43）
-//   的 no_candidate 行**全部**同码 ⇒ 运维既分不出「上游额度耗尽」与
-//   「供应商被停用」，也点不出「哪一个成因在拖后腿」。
+//
+//	**响应体**（extras 的 cause 旁键）⇒ 落库路径拿不到它 ⇒
+//	mapGatewayErrorToDetail("no_candidate") 恒返回泛化码 "gw_no_candidate"
+//	⇒ 库里 164 笔/24h（openai-responses 66 / openai-chat 55 / anthropic 43）
+//	的 no_candidate 行**全部**同码 ⇒ 运维既分不出「上游额度耗尽」与
+//	「供应商被停用」，也点不出「哪一个成因在拖后腿」。
 //
 // ★ 只取**主因**（Causes[0]）：明细码是**单值**列，运维要能「按成因分组 /
-//   精确过滤」⇒ 主因 = 命中 offer 数最多的那道闸（provider 侧 rankedGates 的
-//   排序口径：命中数降序 ⇒ 处理它能恢复最多 offer）⇒ 取值集合有界
-//   （provider.ClientCause* 那 5 个令牌）⇒ GROUP BY 有意义、WHERE 能命中。
-//   ★ 次因不丢：完整令牌（"a+b"）进服务端日志一行（见调用点）＋ 客户端响应体
-//   的 cause 字段。
+//
+//	精确过滤」⇒ 主因 = 命中 offer 数最多的那道闸（provider 侧 rankedGates 的
+//	排序口径：命中数降序 ⇒ 处理它能恢复最多 offer）⇒ 取值集合有界
+//	（provider.ClientCause* 那 5 个令牌）⇒ GROUP BY 有意义、WHERE 能命中。
+//	★ 次因不丢：完整令牌（"a+b"）进服务端日志一行（见调用点）＋ 客户端响应体
+//	的 cause 字段。
 //
 // ★ 词表单一事实源：取值**不是新造的字符串**，就是 provider.ClientCause* 这组
-//   **既有**令牌 ⇒ 与客户端响应体的 cause 字段同源 ⇒ 运维拿客户端报的 cause
-//   去库里比对，拿到的是同一套词。
+//
+//	**既有**令牌 ⇒ 与客户端响应体的 cause 字段同源 ⇒ 运维拿客户端报的 cause
+//	去库里比对，拿到的是同一套词。
 //
 // ★ 只覆盖 failure_detail_code ⇒ error_kind / request_status / 既有计数
-//   **零变化**（与限流闸的分型口径一致，见 FailureDetailOverride 的字段注释）。
+//
+//	**零变化**（与限流闸的分型口径一致，见 FailureDetailOverride 的字段注释）。
 func (d noCandidateCause) detailCode() string {
 	if d.empty() {
 		return ""
@@ -158,6 +180,8 @@ func noCandidateCauseMessageKey(cause string) string {
 	switch cause {
 	case provider.ClientCauseQuota:
 		return i18n.MsgNoCandidateCauseQuota
+	case provider.ClientCauseUpstreamCooling:
+		return i18n.MsgNoCandidateCauseCooldown
 	case provider.ClientCauseDisabled:
 		return i18n.MsgNoCandidateCauseDisabled
 	case provider.ClientCauseCredentialMissing:
@@ -208,19 +232,69 @@ func (h *ChatHandler) diagnoseNoCandidateCause(ctx context.Context, clientModel,
 		return noCandidateCause{}
 	}
 	// 2026-11-23：「模型未登记」时没有候选，不应说"全部候选节点都被挡住"。
-	// 有候选被挡 ⇒ 用 MsgNoCandidateBlocked；无候选（只有 not_registered）⇒ 用专用模板。
 	msgKey := i18n.MsgNoCandidateBlocked
 	if len(causes) == 1 && causes[0] == provider.ClientCauseNotRegistered {
 		msgKey = i18n.MsgNoCandidateNotRegistered
 	}
+	// ★ 2026-12-09 事故轮：瞬时冷却**换一套文案** ——
+	// ★ MsgNoCandidateBlocked 说的是「被永久性闸挡住 ⇒ 重试无用」，
+	// ★ 而瞬时冷却**会自己好** ⇒ 重试有效 ⇒ 必须换句子 + 给 Retry-After。
+	retryAfter := 0
+	if causeContains(causes, provider.ClientCauseUpstreamCooling) {
+		msgKey = i18n.MsgNoCandidateBlockedTemporary
+		retryAfter = retryAfterSeconds(b.TransientCooldownRecoverAt())
+	}
 	return noCandidateCause{
-		Causes: causes,
+		Causes:            causes,
+		RetryAfterSeconds: retryAfter,
 		Message: i18n.T(ctx, msgKey, map[string]any{
 			"Model":  clientModel,
 			"Causes": strings.Join(parts, causeListJoiner(i18n.LocaleFromContext(ctx))),
 		}),
 	}
 }
+
+// causeContains 判断原因令牌列表里是否含某个令牌。
+func causeContains(causes []string, want string) bool {
+	for _, c := range causes {
+		if c == want {
+			return true
+		}
+	}
+	return false
+}
+
+// setNoCandidateRetryAfter 在「可自愈」的空候选应答上写 Retry-After 头。
+//
+// ★ 2026-12-09 事故轮：客户端拿到「暂时不可用」时，最需要的是**等多久**。
+// ★ 没有这个头，客户端只能盲猜（SDK 默认退避往往远短于真实冷却时长
+// ★ ⇒ 客户端反复打进来，每次都撞在冷却上）。
+// ★ 恢复时刻未知 ⇒ **不发这个头**（宁可不给，也不给错值）。
+func setNoCandidateRetryAfter(w http.ResponseWriter, d noCandidateCause) {
+	if w == nil || d.RetryAfterSeconds <= 0 {
+		return
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(d.RetryAfterSeconds))
+}
+
+// retryAfterSeconds 把「恢复时刻」换算成给客户端的 Retry-After 秒数。
+//
+// ★ 0 = 恢复时刻未知 ⇒ 不发 Retry-After 头（宁可不给，也不给错值）。
+// ★ 已知时夹在 [1, 3600]：太短没有意义，太长会让客户端等过界。
+func retryAfterSeconds(recoverAt time.Time) int {
+	if recoverAt.IsZero() {
+		return 0
+	}
+	s := int(time.Until(recoverAt).Seconds())
+	if s < 1 {
+		return 1
+	}
+	if s > 3600 {
+		return 3600
+	}
+	return s
+}
+
 // statusCodeForNoCandidateCause 根据归因令牌返回 HTTP 状态码。
 //
 // 2026-11-23：owner 明确要求「候选被永久性原因挡空时，需要更换成4xx，并且要
@@ -231,11 +305,23 @@ func (h *ChatHandler) diagnoseNoCandidateCause(ctx context.Context, clientModel,
 //   - model_not_registered（模型未登记）→ 404
 //   - provider_not_in_tenant（租户隔离）→ 403
 //   - upstream_quota_exhausted（上游配额耗尽）→ 429
+//   - upstream_temporarily_unavailable（**瞬时冷却**，可自愈）→ 503 ★ 2026-12-09 新增
 //   - provider_disabled / credential_missing → 503（但 error type 改为 api_error）
 //   - 无归因 → 503（保持原行为）
+//
+// ★ 2026-12-09 事故轮：瞬时冷却**必须**走 503（可重试语义），**不能**跟着
+// ★ 配额一起落到 429 —— 429 + 「配额耗尽 / 重试无用」是**事实错误**
+// ★ （2026-12-09 实测：被挡的是 5 分钟可自愈的绑定冷却）。
+// ★ 503 在 Anthropic 面经 anthropicErrorType 自然落到 "overloaded_error"
+// ★ ⇒ SDK 读到的正是「暂时过载，请重试」。
 func statusCodeForNoCandidateCause(causes []string) int {
 	if len(causes) == 0 {
 		return http.StatusServiceUnavailable
+	}
+	// ★ 瞬时冷却优先判（它排在 Causes[0]，但这里显式先判，避免将来排序变化
+	// ★ 让它被配额令牌盖回 429 —— 那正是本次事故的错误形态）。
+	if causeContains(causes, provider.ClientCauseUpstreamCooling) {
+		return http.StatusServiceUnavailable // 503 + Retry-After
 	}
 	// 按优先级检查（从最具体到最通用）
 	for _, c := range causes {
@@ -260,6 +346,13 @@ func statusCodeForNoCandidateCause(causes []string) int {
 // Anthropic 面的 type 由 anthropicErrorType(type, code) 映射，优先看 code。
 func errorCodeForNoCandidateCause(causes []string) string {
 	if len(causes) == 0 {
+		return "no_candidate"
+	}
+	// ★ 2026-12-09 事故轮：瞬时冷却 ⇒ 保持 "no_candidate" ⇒ Anthropic 面经
+	// ★ anthropicErrorType 的兜底落到 "overloaded_error"（=「暂时过载，请重试」），
+	// ★ **不能**落到配额那条路的 "rate_limit_error"（那会把「等几分钟就好」
+	// ★ 说成「你的额度用完了」）。
+	if causeContains(causes, provider.ClientCauseUpstreamCooling) {
 		return "no_candidate"
 	}
 	for _, c := range causes {

@@ -68,6 +68,12 @@
   "no_candidate_cause_not_registered": {
     "other": "modèle non enregistré"
   },
+  "no_candidate_cause_cooldown": {
+    "other": "toutes les identifiants amont sains sont temporairement dans une fenêtre de refroidissement après une panne amont (récupération automatique)"
+  },
+  "no_candidate_blocked_temporary": {
+    "other": "Aucun fournisseur disponible pour le modèle '{{.Model}}' pour le moment : tous les candidats sains sont temporairement dans une fenêtre de refroidissement après une panne amont ({{.Causes}}). Cela se rétablit tout seul — réessayez sous peu."
+  },
   "ingress_preprocess_timeout": {
     "other": "La passerelle n'a pas pu terminer le prétraitement de cette requête en {{.Budget}} (corps de la requête : {{.Size}}). Il s'agit d'une limite de capacité côté passerelle et non d'un rejet de votre saisie — vous pouvez réessayer plus tard. Si le délai est encore dépassé, l'historique de la conversation est trop volumineux pour être préparé à temps : ouvrez une nouvelle session ou réduisez l'historique."
   },

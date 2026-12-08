@@ -883,6 +883,8 @@ func (h *ResponsesHandler) serveHTTPInner(w http.ResponseWriter, r *http.Request
 			// error type，以便客户端 SDK 能正确识别"不可重试"的永久性失败。
 			status := statusCodeForNoCandidateCause(noCandCause.Causes)
 			code := errorCodeForNoCandidateCause(noCandCause.Causes)
+			// ★ 2026-12-09：瞬时冷却 ⇒ 503 + Retry-After（客户端知道该等多久）。
+			setNoCandidateRetryAfter(w, noCandCause)
 			writeResponsesError(w, status, clientMsg, ingressErrorType(status), code, noCandCause.extras())
 			return
 		}

@@ -68,6 +68,12 @@
   "no_candidate_cause_not_registered": {
     "other": "modelo no registrado"
   },
+  "no_candidate_cause_cooldown": {
+    "other": "todas las credenciales upstream sanas están temporalmente en una ventana de enfriamiento tras un fallo upstream (se recupera automáticamente)"
+  },
+  "no_candidate_blocked_temporary": {
+    "other": "Ahora mismo no hay proveedor disponible para el modelo '{{.Model}}': todos los candidatos sanos están temporalmente en una ventana de enfriamiento tras un fallo upstream ({{.Causes}}). Esto se recupera solo — reinténtalo en breve."
+  },
   "ingress_preprocess_timeout": {
     "other": "El gateway no pudo terminar el preprocesamiento de esta solicitud en {{.Budget}} (cuerpo de la solicitud: {{.Size}}). Es un límite de capacidad del gateway, no un rechazo de su entrada; puede reintentarlo más tarde. Si sigue agotando el tiempo, el historial de la conversación es demasiado grande para prepararlo a tiempo: inicie una sesión nueva o recorte el historial."
   },

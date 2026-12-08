@@ -241,7 +241,6 @@ domains/streaming/executors/protocol_fallback.go	AI会话-L331轮	2026-12-31	★
 domains/streaming/executors/protocol_fallback_test.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★
 domains/streaming/executors/strategy.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★
 domains/streaming/identification_nonchat_test.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★
-domains/streaming/no_candidate_cause.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★
 domains/streaming/no_candidate_cause_test.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★
 domains/streaming/r1037_policy_rule_terminal_test.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★
 domains/streaming/responses_bridge.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★

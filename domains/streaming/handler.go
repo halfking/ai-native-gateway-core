@@ -9602,6 +9602,8 @@ func writeNoCandidateWithAlternatives(
 	}
 
 	if protocolOfRequest(r) == "anthropic" {
+		// ★ 2026-12-09：瞬时冷却 ⇒ 503 + Retry-After（客户端知道该等多久）。
+		setNoCandidateRetryAfter(w, cause)
 		writeErrorAnthropicWithAlternatives(w, http.StatusServiceUnavailable,
 			requestID, msg, "no_candidate", alts, cause)
 		return
@@ -9620,6 +9622,8 @@ func writeNoCandidateWithAlternatives(
 	if requestID != "" {
 		w.Header().Set("X-Request-Id", requestID)
 	}
+	// ★ 2026-12-09：瞬时冷却 ⇒ 503 + Retry-After（客户端知道该等多久）。
+	setNoCandidateRetryAfter(w, cause)
 	w.WriteHeader(http.StatusServiceUnavailable)
 	//nolint:errcheck // HTTP write error non-recoverable
 	json.NewEncoder(w).Encode(map[string]any{"error": errObj})
@@ -9646,6 +9650,8 @@ func writeNoCandidateWithCause(proto string, w http.ResponseWriter, requestID, m
 
 	// 根据归因令牌返回对应的状态码（404/403/429/503）
 	status := statusCodeForNoCandidateCause(cause.Causes)
+	// ★ 2026-12-09：瞬时冷却 ⇒ 503 + Retry-After（客户端知道该等多久）。
+	setNoCandidateRetryAfter(w, cause)
 	w.WriteHeader(status)
 
 	// 根据归因令牌获取更精确的 error code

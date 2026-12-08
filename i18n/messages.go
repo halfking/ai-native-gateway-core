@@ -78,6 +78,14 @@ const (
 	MsgNoCandidateCauseCredentialMissing = "no_candidate_cause_credential_missing" // "credential records missing"
 	MsgNoCandidateCauseOtherTenant       = "no_candidate_cause_other_tenant"       // "providers belong to another tenant"
 	MsgNoCandidateCauseNotRegistered     = "no_candidate_cause_not_registered"     // "model not registered"
+	// MsgNoCandidateCauseCooldown (2026-12-09 事故轮)：所有**本来健康**的候选
+	// 都被上游触发的**瞬时冷却**临时挡住了 ⇒ 会自己恢复 ⇒ 重试有效。
+	MsgNoCandidateCauseCooldown = "no_candidate_cause_cooldown" // "all healthy upstream credentials are temporarily in a cooling window after an upstream failure (recovers automatically)"
+	// MsgNoCandidateBlockedTemporary (2026-12-09 事故轮)：与 MsgNoCandidateBlocked
+	// 同为「模型登记了但候选全被挡住」，但**处置方向相反** ——
+	// blocked 说「重试无用，去充值/换模型」，temporary 说「等一下就好，重试有用」。
+	// ★ 混用两句就是把「等 5 分钟」说成「永远失败」（2026-12-09 实测的误导形态）。
+	MsgNoCandidateBlockedTemporary = "no_candidate_blocked_temporary" // "No available provider for model '{{.Model}}' right now: every healthy candidate is temporarily in a cooling window after an upstream failure ({{.Causes}}). This recovers on its own — retry shortly."
 	// MsgNoCandidateNotRegistered 用于模型未登记且无候选的唯一原因情况。
 	// 与 MsgNoCandidateBlocked 的区别：后者说"全部候选节点都被挡住"（隐含至少有候选），
 	// 而未登记的模型根本没有候选 ⇒ 不能说"都被挡住"。

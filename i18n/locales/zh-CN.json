@@ -68,6 +68,12 @@
   "no_candidate_cause_not_registered": {
     "other": "模型未登记"
   },
+  "no_candidate_cause_cooldown": {
+    "other": "所有健康的上游凭据在上游故障后处于短暂冷却窗口中（会自动恢复）"
+  },
+  "no_candidate_blocked_temporary": {
+    "other": "模型 '{{.Model}}' 当前没有可用供应商：所有健康候选在上游故障后处于短暂冷却窗口中（{{.Causes}}）。这会自动恢复——请稍后重试。"
+  },
   "ingress_preprocess_timeout": {
     "other": "网关未能在 {{.Budget}} 内预处理完这个请求（请求体 {{.Size}}）。这是网关侧的处理能力限制，并不是拒绝了你的输入——可以稍后重试。如果反复超时，说明会话历史大到无法在时限内准备好：请新开会话或精简历史。"
   },

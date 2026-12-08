@@ -11,27 +11,27 @@ type RoutingResult struct {
 	Handler http.Handler // Main HTTP handler (typically *http.ServeMux)
 
 	// Routing components for shutdown/cleanup
-	MCPGateway           interface{} // MCP gateway instance
-	ContextAgent         interface{} // Context agent instance
-	AdminHandler         interface{} // Admin handler instance
-	ChatHandler          interface{} // Chat handler instance
-	SensitiveWordEngine  interface{} // Sensitive word engine
-	SanitizeDetector     interface{} // Sanitize pattern detector
+	MCPGateway          interface{} // MCP gateway instance
+	ContextAgent        interface{} // Context agent instance
+	AdminHandler        interface{} // Admin handler instance
+	ChatHandler         interface{} // Chat handler instance
+	SensitiveWordEngine interface{} // Sensitive word engine
+	SanitizeDetector    interface{} // Sanitize pattern detector
 }
 
 type RoutingStage struct {
-	configResult *ConfigResult
-	dbResult     *DatabaseResult
+	configResult  *ConfigResult
+	dbResult      *DatabaseResult
 	workersResult *WorkersResult
-	result       *RoutingResult
+	result        *RoutingResult
 }
 
 func NewRoutingStage(configResult *ConfigResult, dbStage *DatabaseStage, workersStage *WorkersStage) *RoutingStage {
 	return &RoutingStage{
-		configResult: configResult,
-		dbResult:     dbStage.Result(),
+		configResult:  configResult,
+		dbResult:      dbStage.Result(),
 		workersResult: workersStage.Result(),
-		result:       &RoutingResult{},
+		result:        &RoutingResult{},
 	}
 }
 

@@ -148,11 +148,16 @@ func TestEmptyCandidateBreakdownSQLMatchesGatePredicates(t *testing.T) {
 // EmptyCandidateBreakdown 的**字段声明序**（= Scan 传参序的规范来源）逐位
 // 对齐：加列不改 Scan / 改 Scan 不加列 / 调列序，任一漂移当场红。
 func TestEmptyCandidateBreakdownScanOrderPinned(t *testing.T) {
-	// 取最后一段 SELECT（终端投影段）到 FROM matched 之间。
+	// 取最后一段 SELECT（终端投影段）到它的 FROM 段之间。
+	//
+	// ★ 2026-12-09 事故轮：归因 SQL 改成「matched（基础列）→ flags（逐闸布尔）
+	// ★ → 终端 SELECT（聚合）」三层 ⇒ 终端 FROM 段的名字从 matched 变成 flags。
+	// ★ ⇒ 这里按**第一个换行 FROM** 定位，不再钉 CTE 名字；**判据面不变**
+	// ★ （仍是「终端投影的 AS 别名序 ↔ Scan 目标序」逐位比对）。
 	tail := emptyCandidateBreakdownSQL[strings.LastIndex(emptyCandidateBreakdownSQL, "\nSELECT"):]
-	end := strings.Index(tail, "FROM matched")
+	end := strings.Index(tail, "\nFROM ")
 	if end < 0 {
-		t.Fatalf("归因 SQL 缺少终端 FROM matched 段")
+		t.Fatalf("归因 SQL 缺少终端 FROM 段")
 	}
 	tail = tail[:end]
 	re := regexp.MustCompile(`AS (\w+)`)

@@ -68,6 +68,12 @@
   "no_candidate_cause_not_registered": {
     "other": "Modell nicht registriert"
   },
+  "no_candidate_cause_cooldown": {
+    "other": "alle gesunden Upstream-Anmeldedaten befinden sich nach einem Upstream-Fehler in einem kurzen Abkühlfenster (erholt sich automatisch)"
+  },
+  "no_candidate_blocked_temporary": {
+    "other": "Für das Modell '{{.Model}}' ist derzeit kein Anbieter verfügbar: alle gesunden Kandidaten befinden sich nach einem Upstream-Fehler in einem kurzen Abkühlfenster ({{.Causes}}). Das erholt sich von selbst — bitte in Kürze erneut versuchen."
+  },
   "ingress_preprocess_timeout": {
     "other": "Das Gateway konnte diese Anfrage nicht innerhalb von {{.Budget}} vorverarbeiten (Anfragetext: {{.Size}}). Das ist eine Kapazitätsgrenze auf Gateway-Seite und keine Ablehnung Ihrer Eingabe — Sie können es später erneut versuchen. Wiederholt sich der Zeitablauf, ist der Gesprächsverlauf zu groß, um rechtzeitig aufbereitet zu werden: Starten Sie eine neue Sitzung oder kürzen Sie den Verlauf."
   },

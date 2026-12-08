@@ -34,6 +34,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -67,6 +68,59 @@ type EmptyCandidateBreakdown struct {
 	BlockedByUnavailableReason int
 	// BlockedByCredentialMissing：凭据行不存在/被删（LEFT JOIN 为空）。
 	BlockedByCredentialMissing int
+
+	// ★★★ 以下 6 个字段是 2026-12-09「Orca 大量请求失败」事故轮补齐的闸 ★★★
+	//
+	// ★ 补它们的理由（**实测**：211 真库 claude-sonnet-5-5 的 13 条 offer）：
+	// ★ 旧口径只统计 8 道闸 ⇒ 4 条**本来健康**的 offer 被「绑定级瞬时冷却」
+	// ★ （cmb.available=FALSE + unavailable_reason='auto_concurrent'）挡住这件事，
+	// ★ 旧口径**一条都没数到** ⇒ 归因报「配额耗尽 6 条 ⇒ 处置：充值/解封」，
+	// ★ 而真相是「上游 503 触发的 5 分钟可自愈冷却」⇒ **归因把运维引向了错误的动作**。
+	// ★ 补齐后同一场景报「4 条被瞬时冷却挡住（可自愈，重试有效）」。
+
+	// BlockedByCredentialAvailabilityState：被 `credentials.availability_state` 闸滤掉
+	//（视图口径：`c.availability_state = 'ready'` 才可路由 ⇒ cooling /
+	//  rate_limited / auth_failed / unreachable / suspended 全部挡住）。
+	BlockedByCredentialAvailabilityState int
+	// BlockedByCredentialHealth：被 `credentials.health_status` 闸滤掉
+	//（视图口径：`COALESCE(c.health_status,'unknown') IN ('healthy','unknown')`）。
+	BlockedByCredentialHealth int
+	// BlockedByModelUnavailable：被 `provider_models.available` 闸滤掉
+	//（视图口径：`pm.available = TRUE`）。
+	BlockedByModelUnavailable int
+	// BlockedByBindingUnavailable：被 **绑定级** 不可用挡住
+	//（`cmb.available=FALSE` 且**不是**瞬时冷却那几种原因）。
+	//
+	// ★ 为什么与「瞬时冷却」分开计数：绑定不可用有两种截然不同的性质 ——
+	// ★ ① 瞬时冷却（auto_concurrent / auto_rate_limit / auto_stream_timeout /
+	// ★    auto_no_available_channel）：**可自愈**，几分钟后自己回来 ⇒ 重试有效；
+	// ★ ② 其余（auto_probe_model_binding / probe_http_503 / manual-*）：
+	// ★    要人处理 ⇒ 重试无效。
+	// ★ 混在一起计数会把「等 5 分钟就好」说成「要人工修复」。
+	BlockedByBindingUnavailable int
+	// BlockedByNodeProbeFailed：被 node_probe 闸滤掉（直连探测失败且未到重试时间）。
+	BlockedByNodeProbeFailed int
+	// BlockedByTransientCooldownOnly：**本来健康、只被瞬时冷却挡住**的 offer 数。
+	//
+	// ★ 这是本次「候选为空」的**直接原因**：这些 offer 在这次空之前是可路由的，
+	// ★ 是上游 503 触发的绑定级冷却把它们临时摘掉了 ⇒ 等冷却结束即恢复。
+	// ★ 与「结构性欠债」（配额耗尽/人工停用）**必须分开** —— 后者不解释一次
+	// ★ **突发**中断，前者才解释。
+	BlockedByTransientCooldownOnly int
+	// TransientCooldownRecoverAtUnix：上述瞬时冷却里**最晚**的恢复时刻
+	//（epoch 秒；0 = 本次没有瞬时冷却）。
+	//
+	// ★ 用途：给客户端一个**具体的** Retry-After（秒）⇒ 客户端不必猜。
+	TransientCooldownRecoverAtUnix int64
+}
+
+// TransientCooldownRecoverAt 返回瞬时冷却的最晚恢复时刻（time.Time 形态；
+// 本次没有瞬时冷却时返回零值）。
+func (b EmptyCandidateBreakdown) TransientCooldownRecoverAt() time.Time {
+	if b.TransientCooldownRecoverAtUnix <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(b.TransientCooldownRecoverAtUnix, 0).UTC()
 }
 
 // emptyCandidateGate 是一道状态闸在归因里的全部表述：分类、人读标签、
@@ -117,6 +171,29 @@ func (b EmptyCandidateBreakdown) gates() []emptyCandidateGate {
 			func(offers, n int) string {
 				return fmt.Sprintf("模型已登记（%d offer），但 %d 条属于其他租户的供应商（候选 SQL 限定 p.tenant_id=$tenant）⇒ 处置：为当前租户登记模型/凭据，或核对请求租户", offers, n)
 			}},
+		// ★ 以下 5 道闸是 2026-12-09 事故轮补的：旧口径漏统计它们 ⇒ 归因把
+		// ★ 「瞬时冷却」误报成「配额耗尽」。顺序接在既有 8 道之后 ⇒ 打平时
+		// ★ 既有闸的主因地位不变（不破坏既有日志/测试的确定性）。
+		{CauseClassCredentialAvailabilityState, "credentials.availability_state 闸", "恢复该凭据的可用态（cooling / suspended / auth_failed 等）",
+			func(offers, n int) string {
+				return fmt.Sprintf("模型已登记（%d offer），但 %d 条被 credentials.availability_state 闸滤掉（凭据不在 ready 态）⇒ 处置：恢复该凭据的可用态", offers, n)
+			}},
+		{CauseClassCredentialHealth, "credentials.health_status 闸", "复探该凭据并确认健康态",
+			func(offers, n int) string {
+				return fmt.Sprintf("模型已登记（%d offer），但 %d 条被 credentials.health_status 闸滤掉（health_status 不在 healthy/unknown）⇒ 处置：复探该凭据并确认健康态", offers, n)
+			}},
+		{CauseClassModelUnavailable, "provider_models.available 闸", "重新启用该模型条目",
+			func(offers, n int) string {
+				return fmt.Sprintf("模型已登记（%d offer），但 %d 条的模型条目本身不可用（provider_models.available=FALSE）⇒ 处置：重新启用该模型条目", offers, n)
+			}},
+		{CauseClassBindingUnavailable, "绑定级不可用（cmb.available）", "恢复该 (凭据,模型) 绑定或下线该 offer",
+			func(offers, n int) string {
+				return fmt.Sprintf("模型已登记（%d offer），但 %d 条的 (凭据,模型) 绑定处于不可用态（cmb.available=FALSE 且非瞬时冷却）⇒ 处置：恢复该绑定或下线该 offer", offers, n)
+			}},
+		{CauseClassNodeProbeFailed, "node_probe_failed 闸", "等待节点探针恢复或人工复位该节点",
+			func(offers, n int) string {
+				return fmt.Sprintf("模型已登记（%d offer），但 %d 条被 node_probe 闸滤掉（直连探测失败且未到重试时间）⇒ 处置：等待节点探针恢复或人工复位该节点", offers, n)
+			}},
 	}
 }
 
@@ -126,6 +203,11 @@ func (b EmptyCandidateBreakdown) activeGates() []rankedGate {
 		b.BlockedByCredentialMissing, b.BlockedByCredentialStatus, b.BlockedByCredentialManualDisabled,
 		b.BlockedByCredentialLifecycle, b.BlockedByCredentialQuota, b.BlockedByProviderDisabled,
 		b.BlockedByUnavailableReason, b.BlockedByProviderTenant,
+		// ★ 2026-12-09 事故轮补的 5 道闸（顺序与 gates() 尾部一一对应 ★
+		// ★ 这个数组与 gates() 的对应关系由既有门 TestEmptyCandidateBreakdownScanOrderPinned
+		// ★ 同族纪律盯着：加闸不同步改这里 ⇒ 计数错位 ⇒ 测试红）。
+		b.BlockedByCredentialAvailabilityState, b.BlockedByCredentialHealth,
+		b.BlockedByModelUnavailable, b.BlockedByBindingUnavailable, b.BlockedByNodeProbeFailed,
 	}
 	all := b.gates()
 	out := make([]rankedGate, 0, len(all))
@@ -170,6 +252,23 @@ func (b EmptyCandidateBreakdown) Summarize() string {
 		return "模型未登记（offers_total=0）⇒ 处置：登记模型 / 核对模型名"
 	}
 	ranked := b.rankedGates()
+	// ★ 瞬时冷却**优先报**（2026-12-09 事故轮）：它是本次空的直接原因 ——
+	// ★ 那些 offer 本来健康，是上游 503 触发的绑定级冷却把它们临时摘掉了。
+	// ★ 其它闸挡住的是「本来就不可用」的 offer ⇒ 那是并存的结构性欠债，
+	// ★ 混在主因里会让运维去充值/改配置，而真正该做的是「等冷却结束」。
+	if b.BlockedByTransientCooldownOnly > 0 {
+		head := fmt.Sprintf("模型已登记（%d offer），其中 %d 条**本来健康**的 offer 只被「瞬时冷却」挡住（可自愈 ⇒ 重试有效，最晚 %s 恢复）⇒ 本次空的直接原因=瞬时冷却",
+			b.OffersTotal, b.BlockedByTransientCooldownOnly, b.transientRecoverAtText())
+		if len(ranked) == 0 {
+			return head
+		}
+		parts := make([]string, 0, len(ranked))
+		for _, g := range ranked {
+			parts = append(parts, fmt.Sprintf("%s %d 条", g.label, g.count))
+		}
+		return fmt.Sprintf("%s；并存的结构性欠债（与本次突发中断无直接因果）：%s ⇒ 处置：%s",
+			head, strings.Join(parts, " > "), ranked[0].action)
+	}
 	switch len(ranked) {
 	case 0:
 		return fmt.Sprintf("模型已登记（%d offer）且状态闸全开 ⇒ 状态不是原因 ⇒ 继续查租户/档位/模态/客户端档匹配", b.OffersTotal)
@@ -182,6 +281,15 @@ func (b EmptyCandidateBreakdown) Summarize() string {
 	}
 	return fmt.Sprintf("模型已登记（%d offer），但候选被 %d 道状态闸滤空（一条 offer 可被多道闸同时挡住，计数有重叠）；按命中 offer 数：%s ⇒ 主因=%s ⇒ 处置：%s",
 		b.OffersTotal, len(ranked), strings.Join(parts, " > "), ranked[0].label, ranked[0].action)
+}
+
+// transientRecoverAtText 是瞬时冷却恢复时刻的人读文本（本地时区）。
+func (b EmptyCandidateBreakdown) transientRecoverAtText() string {
+	t := b.TransientCooldownRecoverAt()
+	if t.IsZero() {
+		return "若干分钟后"
+	}
+	return t.Local().Format("2006-01-02 15:04:05")
 }
 
 // CauseClass 是归因的**有界分类**（R-76-3 批判审计补，2026-11-17）。
@@ -218,10 +326,34 @@ const (
 	CauseClassUnavailableReason = "unavailable_reason"
 	// CauseClassProviderTenant：offer 属于其他租户的供应商。
 	CauseClassProviderTenant = "provider_tenant"
+	// ★★★ 以下 5 个类是 2026-12-09 事故轮补的闸（此前**未分类、未计数**）★★★
+	//
+	// CauseClassCredentialAvailabilityState：被 credentials.availability_state 滤掉。
+	CauseClassCredentialAvailabilityState = "cred_availability_state"
+	// CauseClassCredentialHealth：被 credentials.health_status 滤掉。
+	CauseClassCredentialHealth = "cred_health"
+	// CauseClassModelUnavailable：被 provider_models.available 滤掉。
+	CauseClassModelUnavailable = "model_unavailable"
+	// CauseClassBindingUnavailable：被 (凭据,模型) 绑定级不可用滤掉（非瞬时冷却）。
+	CauseClassBindingUnavailable = "binding_unavailable"
+	// CauseClassNodeProbeFailed：被 node_probe 闸滤掉。
+	CauseClassNodeProbeFailed = "node_probe_failed"
 	// CauseClassGatesOpen：模型已登记且状态闸全开 ⇒ 状态不是原因。
 	CauseClassGatesOpen = "gates_open"
 	// CauseClassDiagError：归因查询本身失败（拿不到 breakdown）。
 	CauseClassDiagError = "diag_error"
+	// CauseClassBindingCooldown：**本来健康、只被瞬时冷却挡住**的 offer 挡住了路由。
+	//
+	// ★ 为什么它是**独立的类**而不是普通闸（2026-12-09 事故轮）：
+	// ★ ① 它与其它闸**性质相反** —— 其它闸挡的是「本来就不可用」的 offer
+	// ★    （配额耗尽、人工停用、租户不符…）⇒ 那些是**结构性欠债**，
+	// ★    它们不解释一次**突发**中断；瞬时冷却挡的是「**本来健康**、这次被
+	// ★    上游 503 临时摘掉」的 offer ⇒ 它**就是**这次中断的直接原因。
+	// ★ ② 处置方向相反 —— 其它闸要人去充值/启用/修配置；瞬时冷却**等几分钟就好**，
+	// ★    对客户端而言「重试是有效的」。
+	// ★ ⇒ 归因若把它算进别的闸（或干脆不算），客户端就会收到
+	// ★ 「配额耗尽，重试无用」这种**事实错误**的文案（2026-12-09 实测即如此）。
+	CauseClassBindingCooldown = "binding_cooldown"
 )
 
 // CauseClass 返回归因的**有界分类**。
@@ -231,6 +363,11 @@ const (
 func (b EmptyCandidateBreakdown) CauseClass() string {
 	if b.OffersTotal == 0 {
 		return CauseClassNotRegistered
+	}
+	// ★ 瞬时冷却优先（2026-12-09 事故轮）：它是本次空的**直接原因**
+	// ★ （那些 offer 本来健康）⇒ 与 Summarize 的头条保持一致。
+	if b.BlockedByTransientCooldownOnly > 0 {
+		return CauseClassBindingCooldown
 	}
 	ranked := b.rankedGates()
 	if len(ranked) == 0 {
@@ -266,25 +403,68 @@ func (b EmptyCandidateBreakdown) CauseClass() string {
 // ★ ★★ 且没有**再包一层括号**，解析器会在逗号处报
 // ★ ★★ `syntax error at or near ","`（LOCATION: scanner_yyerror）—— ★★ 词法器级错误，
 // ★ ★★ 不是语法结构错 ⇒ ★★ 故下面写成 COALESCE( (可用性判定), FALSE )：**双层括号**。
+// emptyCandidateBreakdownSQL 是归因查询。
+//
+// ★★ 口径必须与 provider/client.go 的候选 SQL 逐条对齐 ★★
+//
+// ★ 2026-12-09 事故轮（211 真机 claude-sonnet-5-5 大量请求失败）**实测出 5 道漏统计的闸**：
+// ★ 旧口径只数 8 道闸 ⇒ 4 条**本来健康**的 offer 被「绑定级瞬时冷却」挡住这件事，
+// ★ 旧口径一条都没数到 ⇒ 归因报「凭据配额态 6 条 ⇒ 处置：充值/解封」，
+// ★ 而真相是「上游 503 触发的 5 分钟可自愈冷却」⇒ **归因把运维引向了错误的动作**。
+// ★ 补齐后同一场景报「4 条本来健康的 offer 被瞬时冷却挡住（重试有效）」。
+//
+// ★ 闸的集合逐条对齐 v_routable_credential_models.is_routable（迁移 417）：
+// ★   · credentials.status / lifecycle_status / manual_disabled
+// ★   · credentials.availability_state = 'ready'      ★★ 2026-12-09 补
+// ★   · credentials.quota_state NOT IN (permanently_exhausted, balance_exhausted)
+// ★   · credentials.health_status IN (healthy, unknown) ★★ 2026-12-09 补
+// ★   · providers.enabled / manual_disabled / base_url / protocol
+// ★   · provider_models.available = TRUE                ★★ 2026-12-09 补
+// ★   · credential_model_bindings.available = TRUE      ★★ 2026-12-09 补
+// ★   · node_probe_state 的 last_direct_ok/next_retry_at 闸 ★★ 2026-12-09 补
+// ★   · model_offers.unavailable_reason LIKE 'manual%%'
+//
+// ★ ★★ 「模型匹配」这一段用**同一套 4 路矩阵**（canonical_raw_name / standardized_name /
+// ★ ★★ models_canonical.canonical_name / model_aliases）—— ★★ 否则会出现
+// ★ ★★ 「诊断说模型没登记、实际模型登记在别名上」的假归因。
+//
+// ★ ★★ 租户闸用候选 SQL 的同一条可用性判定（共享件 candidateDiagTenantUsableSQL）。
+//
+// ★ ★★ 连接键（2026-12-09 实测确认）：`model_offers` **本身就是**视图
+// ★ ★★ （credential_model_bindings × provider_models）⇒ `mo.id` **就是** `cmb.id`
+// ★ ★★ ⇒ 绑定级闸（cmb.available / cmb.unavailable_reason / cmb.unavailable_recover_at）
+// ★ ★★ 可以直接取到，不需要再猜「哪个绑定属于这个 offer」。
 const emptyCandidateBreakdownSQL = `
 WITH matched AS (
     SELECT mo.id AS offer_id,
            mo.credential_id,
-           c.id IS NULL AS credential_missing,
-           COALESCE(c.status, 'active')                AS c_status,
-           COALESCE(c.lifecycle_status, 'active')      AS c_lifecycle,
-           COALESCE(c.quota_state, 'ok')               AS c_quota,
-           COALESCE(c.manual_disabled, FALSE)          AS c_manual_disabled,
-           COALESCE(p.enabled, FALSE)                  AS p_enabled,
-           COALESCE(p.manual_disabled, FALSE)          AS p_manual_disabled,
-           COALESCE(p.base_url, '')                    AS p_base_url,
-           COALESCE(p.protocol, '')                    AS p_protocol,
-           p.tenant_id                                 AS p_tenant_id,
-           COALESCE(mo.unavailable_reason, '')         AS unavailable_reason
+           c.id IS NULL                                       AS credential_missing,
+           COALESCE(c.status, 'active')                       AS c_status,
+           COALESCE(c.lifecycle_status, 'active')             AS c_lifecycle,
+           COALESCE(c.quota_state, 'ok')                      AS c_quota,
+           COALESCE(c.manual_disabled, FALSE)                 AS c_manual_disabled,
+           COALESCE(c.health_status, 'unknown')               AS c_health,
+           COALESCE(c.availability_state, 'ready')            AS c_avail_state,
+           COALESCE(p.enabled, FALSE)                         AS p_enabled,
+           COALESCE(p.manual_disabled, FALSE)                 AS p_manual_disabled,
+           COALESCE(p.base_url, '')                           AS p_base_url,
+           COALESCE(p.protocol, '')                           AS p_protocol,
+           p.tenant_id                                        AS p_tenant_id,
+           COALESCE(pm.available, TRUE)                       AS pm_available,
+           COALESCE(cmb.available, TRUE)                      AS cmb_available,
+           COALESCE(cmb.unavailable_reason, '')               AS cmb_reason,
+           cmb.unavailable_recover_at                         AS cmb_recover_at,
+           COALESCE(nps.last_direct_ok, TRUE)                 AS nps_direct_ok,
+           nps.next_retry_at                                  AS nps_next_retry_at
     FROM model_offers mo
     LEFT JOIN credentials c ON c.id = mo.credential_id
     LEFT JOIN providers  p ON p.id = c.provider_id
     LEFT JOIN models_canonical mc ON mc.id = mo.canonical_id
+    LEFT JOIN credential_model_bindings cmb ON cmb.id = mo.id
+    LEFT JOIN provider_models pm ON pm.id = cmb.provider_model_id
+    LEFT JOIN node_probe_state nps
+           ON nps.credential_id = mo.credential_id
+          AND nps.raw_model_name = mo.raw_model_name
     WHERE (
         mo.canonical_raw_name = $1
         OR mo.standardized_name = $1
@@ -296,18 +476,61 @@ WITH matched AS (
               AND (mo.canonical_id IS NOT NULL AND ma.canonical_id = mo.canonical_id)
         )
     )
+),
+flags AS (
+    SELECT m.*,
+           (NOT credential_missing AND c_status <> 'active')   AS g_cred_status,
+           (NOT credential_missing AND c_manual_disabled)      AS g_cred_manual_disabled,
+           (NOT credential_missing AND c_lifecycle <> 'active') AS g_cred_lifecycle,
+           (NOT credential_missing AND c_quota IN ('permanently_exhausted', 'balance_exhausted')) AS g_cred_quota,
+           (NOT credential_missing AND (NOT p_enabled OR p_manual_disabled OR p_base_url = '' OR p_protocol = '')) AS g_provider_disabled,
+           (NOT credential_missing AND NOT COALESCE(` + candidateDiagTenantUsableSQL + `, FALSE)) AS g_provider_tenant,
+           (NOT credential_missing AND cmb_reason LIKE 'manual%%') AS g_unavailable_reason,
+           (NOT credential_missing AND NOT pm_available)        AS g_model_unavailable,
+           (NOT credential_missing AND c_avail_state <> 'ready') AS g_cred_avail_state,
+           (NOT credential_missing AND c_health NOT IN ('healthy', 'unknown')) AS g_cred_health,
+           -- 绑定级不可用（**非**瞬时冷却的那部分：人工下线 / 探测判死 / 永久下线）
+           (NOT credential_missing AND NOT cmb_available
+            AND cmb_reason NOT IN ('auto_concurrent', 'auto_rate_limit', 'auto_stream_timeout', 'auto_no_available_channel')) AS g_binding_unavailable,
+           (NOT credential_missing AND NOT nps_direct_ok AND nps_next_retry_at > now()) AS g_node_probe_failed,
+           -- ★★★ 本次空的**直接原因**：本来健康、只被瞬时冷却挡住（可自愈 ⇒ 重试有效）
+           (NOT credential_missing
+            AND c_status = 'active'
+            AND NOT c_manual_disabled
+            AND c_lifecycle = 'active'
+            AND c_avail_state = 'ready'
+            AND c_health IN ('healthy', 'unknown')
+            AND p_enabled
+            AND NOT p_manual_disabled
+            AND p_base_url <> ''
+            AND p_protocol <> ''
+            AND COALESCE(` + candidateDiagTenantUsableSQL + `, FALSE)
+            AND pm_available
+            AND cmb_reason IS DISTINCT FROM 'manual'
+            AND NOT (NOT nps_direct_ok AND nps_next_retry_at > now())
+            AND NOT cmb_available
+            AND cmb_reason IN ('auto_concurrent', 'auto_rate_limit', 'auto_stream_timeout', 'auto_no_available_channel')
+           ) AS g_transient_only
+    FROM matched m
 )
 SELECT
     COUNT(*)::int AS offers_total,
     COUNT(*) FILTER (WHERE credential_missing)::int AS blocked_by_credential_missing,
-    COUNT(*) FILTER (WHERE NOT credential_missing AND c_status <> 'active')::int AS blocked_by_credential_status,
-    COUNT(*) FILTER (WHERE NOT credential_missing AND c_manual_disabled)::int AS blocked_by_credential_manual_disabled,
-    COUNT(*) FILTER (WHERE NOT credential_missing AND c_lifecycle <> 'active')::int AS blocked_by_credential_lifecycle,
-    COUNT(*) FILTER (WHERE NOT credential_missing AND c_quota IN ('permanently_exhausted','balance_exhausted','periodic_exhausted'))::int AS blocked_by_credential_quota,
-    COUNT(*) FILTER (WHERE NOT credential_missing AND (NOT p_enabled OR p_manual_disabled OR p_base_url = '' OR p_protocol = ''))::int AS blocked_by_provider_disabled,
-    COUNT(*) FILTER (WHERE NOT credential_missing AND NOT COALESCE(` + candidateDiagTenantUsableSQL + `, FALSE))::int AS blocked_by_provider_tenant,
-    COUNT(*) FILTER (WHERE NOT credential_missing AND unavailable_reason LIKE 'manual%%')::int AS blocked_by_unavailable_reason
-FROM matched`
+    COUNT(*) FILTER (WHERE g_cred_status)::int AS blocked_by_credential_status,
+    COUNT(*) FILTER (WHERE g_cred_manual_disabled)::int AS blocked_by_credential_manual_disabled,
+    COUNT(*) FILTER (WHERE g_cred_lifecycle)::int AS blocked_by_credential_lifecycle,
+    COUNT(*) FILTER (WHERE g_cred_quota)::int AS blocked_by_credential_quota,
+    COUNT(*) FILTER (WHERE g_provider_disabled)::int AS blocked_by_provider_disabled,
+    COUNT(*) FILTER (WHERE g_provider_tenant)::int AS blocked_by_provider_tenant,
+    COUNT(*) FILTER (WHERE g_unavailable_reason)::int AS blocked_by_unavailable_reason,
+    COUNT(*) FILTER (WHERE g_cred_avail_state)::int AS blocked_by_credential_availability_state,
+    COUNT(*) FILTER (WHERE g_cred_health)::int AS blocked_by_credential_health,
+    COUNT(*) FILTER (WHERE g_model_unavailable)::int AS blocked_by_model_unavailable,
+    COUNT(*) FILTER (WHERE g_binding_unavailable)::int AS blocked_by_binding_unavailable,
+    COUNT(*) FILTER (WHERE g_node_probe_failed)::int AS blocked_by_node_probe_failed,
+    COUNT(*) FILTER (WHERE g_transient_only)::int AS blocked_by_transient_cooldown_only,
+    COALESCE(floor(EXTRACT(EPOCH FROM (MAX(cmb_recover_at) FILTER (WHERE g_transient_only))))::bigint, 0) AS transient_cooldown_recover_at_unix
+FROM flags`
 
 // 客户端可见的「候选为空」原因令牌。**有界**、**不含 offer 计数**——计数是
 // 运营侧信息（有多少条上游凭据），只进日志与管理面；给客户端的是「哪一类
@@ -324,14 +547,26 @@ const (
 	ClientCauseOtherTenant = "provider_not_in_tenant"
 	// ClientCauseNotRegistered：模型未登记。
 	ClientCauseNotRegistered = "model_not_registered"
+	// ClientCauseUpstreamCooling：候选**本来健康**，但被上游触发的**瞬时冷却**
+	// 临时挡住 ⇒ **重试是有效的**（等冷却结束即可）。
+	//
+	// ★ 2026-12-09 事故轮新增。此前这类空候选被报成 ClientCauseQuota
+	// ★ （「上游配额/余额耗尽」）＋ 文案「Retrying the same request will not help」
+	// ★ ⇒ **事实错误**：211 真机实测被挡住的是 5 分钟可自愈的绑定冷却，
+	// ★ 客户端照着「重试无用」的文案放弃，而等 5 分钟就能成。
+	ClientCauseUpstreamCooling = "upstream_temporarily_unavailable"
 )
 
 func clientCauseFor(class string) string {
 	switch class {
 	case CauseClassCredentialQuota:
 		return ClientCauseQuota
+	case CauseClassBindingCooldown:
+		return ClientCauseUpstreamCooling
 	case CauseClassCredentialStatus, CauseClassCredentialManualDisabled,
-		CauseClassCredentialLifecycle, CauseClassProviderDisabled, CauseClassUnavailableReason:
+		CauseClassCredentialLifecycle, CauseClassProviderDisabled, CauseClassUnavailableReason,
+		CauseClassCredentialAvailabilityState, CauseClassCredentialHealth,
+		CauseClassModelUnavailable, CauseClassBindingUnavailable, CauseClassNodeProbeFailed:
 		return ClientCauseDisabled
 	case CauseClassCredentialMissing:
 		return ClientCauseCredentialMissing
@@ -366,6 +601,11 @@ func (b EmptyCandidateBreakdown) ClientCauses() []string {
 	if b.OffersTotal == 0 {
 		add(CauseClassNotRegistered)
 		return out
+	}
+	// ★ 瞬时冷却**排在最前**（2026-12-09 事故轮）：它是本次空的直接原因，
+	// ★ 且是**唯一可重试**的那一类 ⇒ 客户端拿到的第一个原因必须能指导它重试。
+	if b.BlockedByTransientCooldownOnly > 0 {
+		add(CauseClassBindingCooldown)
 	}
 	for _, g := range b.rankedGates() {
 		add(g.class)
@@ -442,5 +682,14 @@ func emptyCandidateScanTargets(b *EmptyCandidateBreakdown) []any {
 		&b.BlockedByProviderDisabled,
 		&b.BlockedByProviderTenant,
 		&b.BlockedByUnavailableReason,
+		// ★ 2026-12-09 事故轮补的 5 道闸 + 瞬时冷却计数（顺序与 SQL 终端
+		// ★ SELECT 逐位同序 ★ 加列不改这里 / 改这里不加列 / 调序 ⇒ 任一漂移当场红）。
+		&b.BlockedByCredentialAvailabilityState,
+		&b.BlockedByCredentialHealth,
+		&b.BlockedByModelUnavailable,
+		&b.BlockedByBindingUnavailable,
+		&b.BlockedByNodeProbeFailed,
+		&b.BlockedByTransientCooldownOnly,
+		&b.TransientCooldownRecoverAtUnix,
 	}
 }

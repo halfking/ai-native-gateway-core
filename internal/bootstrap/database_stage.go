@@ -10,9 +10,9 @@ import (
 
 // DatabaseResult holds all database connections and clients.
 type DatabaseResult struct {
-	DBConn             *db.DB        // PostgreSQL connection pool
-	FpSlotRedis        *redis.Client // Fingerprint slot Redis client
-	RedisClientForCache interface{}  // Redis client wrapper for session cache
+	DBConn              *db.DB        // PostgreSQL connection pool
+	FpSlotRedis         *redis.Client // Fingerprint slot Redis client
+	RedisClientForCache interface{}   // Redis client wrapper for session cache
 }
 
 type DatabaseStage struct {
