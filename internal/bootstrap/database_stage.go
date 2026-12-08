@@ -2,7 +2,9 @@ package bootstrap
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"time"
 
 	"github.com/kaixuan/llm-gateway-go/db"
 	"github.com/redis/go-redis/v9"
@@ -30,28 +32,34 @@ func NewDatabaseStage(configResult *ConfigResult) *DatabaseStage {
 func (s *DatabaseStage) Name() string { return "Database" }
 
 func (s *DatabaseStage) Initialize(ctx context.Context) error {
-	// TODO: Phase 2.2 - 从 main() 提取数据库初始化逻辑
-	// 1. PostgreSQL: openDBWithBootRetry
-	// 2. Redis: setupRedisSessionDeps
+	// #2 Fix: Explicit dependency validation
+	if s.configResult == nil {
+		return errors.New("database stage: configResult is nil, ConfigStage must run first")
+	}
 
 	cfg := s.configResult.Config
 	if cfg == nil {
-		slog.Warn("database stage: config not loaded, skipping initialization")
-		return nil
+		return errors.New("database stage: config not loaded, ConfigStage.Initialize() must succeed first")
 	}
+
+	// #6 Fix: Add timeout control for database operations
+	initCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 
 	// PostgreSQL initialization (placeholder)
 	bootDatabaseURL := cfg.DatabaseURL
 	if bootDatabaseURL != "" {
-		// TODO: Call openDBWithBootRetry logic
+		// TODO: Call openDBWithBootRetry logic with initCtx
 		slog.Info("database stage: PostgreSQL initialization placeholder", "url", maskDBURL(bootDatabaseURL))
 	}
 
 	// Redis initialization (placeholder)
 	if cfg.RedisAddr != "" {
-		// TODO: Call setupRedisSessionDeps logic
+		// TODO: Call setupRedisSessionDeps logic with initCtx
 		slog.Info("database stage: Redis initialization placeholder", "addr", cfg.RedisAddr)
 	}
+
+	_ = initCtx // Will be used when actual DB init logic is migrated
 
 	return nil
 }
