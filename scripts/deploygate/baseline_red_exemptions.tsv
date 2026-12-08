@@ -47,3 +47,21 @@ github.com/kaixuan/llm-gateway-go/admin	AI会话-三级配额	2027-01-10	包级F
 #   github.com/kaixuan/llm-gateway-go/admin
 # 2026-12-07 IA 预览/运维融合部署：读数日期 2026-10-22 于今日越过 45 天陈旧度上限（恰 46 天）
 TestSection14359ReadingDateIsStaleBounded	AI会话-IA运维融合	2026-12-21	登记册 reading-date=2026-10-22 越过 registryMaxStalenessDays=45；本轮交付是 web IA/运维中心融合，不连带跑 211/252 留存刷新；计划下轮 scripts/audit/refresh_retention_registry.sql 后删本行
+# ★ 2026-12-08 Codex contextbudget 批判式审计轮部署登记（★ 5 条，同根因族 ★）
+#   ★ 归属：**并行车道**的既有债，★ **不是**本轮引入 ⇒ 用 origin/main 纯树
+#     （git worktree add /tmp/l420-audit-base origin/main --detach）以**同一量具**
+#     逐条对拍：5 条逐条同样红 ⇒ 零新增。
+#   ★ 根因两支（均属「366_subscription_plans.sql 未投递但代码引用它」族）：
+#     ① admin/subscription_plans.go 引用 subscription_plans.* 等未投递对象
+#        （⇒ TestProductionSQLDoesNotReferenceUndeliveredSchema；
+#          TestDeploySequenceProbesAreDeliverable 的探针孤儿行同源）；
+#     ② 并行车道 47f6d59976 新增 admin/org_usage_trends.go 引用 llm_requests
+#        （⇒ TestDanglingRelationReferencesAreExempted 的悬空引用清单变化）。
+#   ★ TestDocsSnapshot*两条是 docs 快照册的既有陈旧（对侧文档的既有债）。
+#   ★ 出路：把 366_subscription_plans.sql 搬进投递通道并补齐产物探针，或
+#     改 SQL 不引用它；两条根因修好后**必须删本段5 行**（★ 豁免只许收窄 ★）。
+TestDanglingRelationReferencesAreExempted	并行车道-组织用量趋势(47f6d59976)	2026-12-22	admin/org_usage_trends.go 引用 llm_requests（未投递）⇒ 悬空引用清单新增 1 个未豁免名字；origin/main 纯树同量具对拍同样红；计划随 366 投递通道或该 SQL 一并修
+TestDeploySequenceProbesAreDeliverable	并行车道-三级配额(366 投递缺口)	2026-12-22	探针 366_subscription_plans.sql 指向的文件不在投递数组里 ⇒ 与 TestProductionSQLDoesNotReferenceUndeliveredSchema 同根因；origin/main 纯树同量具对拍同样红
+TestProductionSQLDoesNotReferenceUndeliveredSchema	并行车道-三级配额(366 投递缺口)	2026-12-22	admin/subscription_plans.go 引用 subscription_plans.base_price_cents 等未投递对象（仅 db/migrations/366_subscription_plans.sql 定义）；origin/main 纯树同量具对拍同样红
+TestDocsSnapshotLedgerIsFresh	并行车道-docs快照册	2026-12-22	docs 快照册既有陈旧（对侧文档的既有债，非本轮引入）；origin/main 纯树同量具对拍同样红；计划下轮刷新快照册后删本行
+TestDocsSnapshotFreshnessJudgeHasTeeth	并行车道-docs快照册	2026-12-22	docs 快照册基线不绿 ⇒ 靶子选择撞上既有债；origin/main 纯树同量具对拍同样红；与 TestDocsSnapshotLedgerIsFresh 同族

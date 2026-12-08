@@ -301,11 +301,16 @@ func (h *Handler) updateSubscriptionPlan(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	updates = append(updates, "updated_at= NOW()")
+	updates = append(updates, "updated_at = NOW()")
+	// 2026-12-08（12h 审计轮 P1-6）：原为 `SET%s` / `WHEREid = $1`。
+	// ★ PostgreSQL 分词器把 `SET` 与 `%s` 之间的空白当作必需分隔，
+	//   而 `WHEREid` 被读成**单一标识符**「WHEREid」⇒ 语句在 `=` 处语法错
+	//   ⇒ UPDATE 100% 失败 ⇒ 套餐编辑/软删端点全红。
+	// ★ 修法：SET 与列名之间补空格、WHERE 与 id 之间补空格。
 	query := fmt.Sprintf(`
 		UPDATE subscription_plans
-		SET%s
-		WHEREid = $1
+		SET %s
+		WHERE id = $1
 	`, strings.Join(updates, ", "))
 
 	_, err := h.policyDB().Exec(ctx, query, args...)
@@ -325,10 +330,12 @@ func (h *Handler) deleteSubscriptionPlan(w http.ResponseWriter, r *http.Request,
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
+	// 2026-12-08（12h 审计轮 P1-6）：原为 `SETis_active` / `WHEREid`，
+	// ★ 两者各被 PostgreSQL 读成单一标识符 ⇒ 软删语句 100% 语法错。
 	_, err := h.policyDB().Exec(ctx, `
 		UPDATE subscription_plans
-		SETis_active = false, updated_at = NOW()
-		WHEREid = $1
+		SET is_active = false, updated_at = NOW()
+		WHERE id = $1
 	`, planID)
 	if err != nil {
 		writeInternalWriteErr(w, "delete subscription plan failed", err)

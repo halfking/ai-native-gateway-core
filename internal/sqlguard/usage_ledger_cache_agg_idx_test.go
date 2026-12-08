@@ -136,8 +136,10 @@ func TestMigration873HotArmGetsSameShape(t *testing.T) {
 }
 
 // TestMigration873KeyColumnsAreTsTenant —— 列序沿用 856 的取舍：键 (ts, tenant_id)。
-//   超管（无 tenant 过滤）：ts 范围即可定位 ⇒ index-only
-//   租户档（AND tenant_id = $2）：tenant_id 是第二列 ⇒ 同样 index-only
+//
+//	超管（无 tenant 过滤）：ts 范围即可定位 ⇒ index-only
+//	租户档（AND tenant_id = $2）：tenant_id 是第二列 ⇒ 同样 index-only
+//
 // 若把 tenant_id 挪进 INCLUDE，索引会宽一截而收益相同。
 func TestMigration873KeyColumnsAreTsTenant(t *testing.T) {
 	_, code := loadMigration873(t)

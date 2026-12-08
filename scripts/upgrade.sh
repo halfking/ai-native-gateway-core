@@ -58,7 +58,7 @@ CHECK_ONLY=false
 
 # 解析参数
 while [[ $# -gt 0 ]]; do
-    case $1in
+    case $1 in
         --auto)
      AUTO_MODE=true
      shift
@@ -76,7 +76,12 @@ done
 
 # 获取当前版本
 CURRENT_VERSION=$(cat VERSION 2>/dev/null || echo "unknown")
-if[ "$CURRENT_VERSION" = "unknown" ]; then
+# ★ 2026-12-08（12h 审计轮 P2-14 顺带修）：★ 原为 `if[ ... ]` ⇒
+#   ★ `if` 与 `[` 之间少一个空格 ⇒ ★ bash 解析不过 ⇒ ★★ 整个升级脚本
+#   ★★ **一行都跑不了** ⇒ ★★ 「升级路径」实际上是断的 ★★
+#   ★ ★ 与同批修的 `case $1in`（★ 同一文件、★ 同一形态：**相邻 token 粘连** ★）
+#   ★   是同一个缺陷类的两处 ⇒ ★ 修完这两处，这个脚本才真的能被解析。
+if [ "$CURRENT_VERSION" = "unknown" ]; then
   log_error "无法读取当前版本"
     exit 1
 fi

@@ -88,9 +88,12 @@ if [ "$http_code" != "200" ]; then
 fi
 
 # 提取当前模式
-INITIAL_MODE=$(echo "$body" | grep -o '"mode":"[^"]*"' | cut -d'"' -f4 || echo "native")
-# Check for nested casdoor.configured field
-HAS_CASDOOR=$(echo "$body" | grep -o '"configured":[^,}]*' | head -1 | grep -q "true" && echo "true" || echo "false")
+INITIAL_MODE=$(echo "$body" | grep -o '"mode":[[:space:]]*"[^"]*"' | head -1 | cut -d'"' -f4 || echo "native")
+# ★ 2026-12-08（12h 审计轮 P2-12）：★ 原写法取 **body 里第一个** `configured`
+#   ⇒ 不保证落在 casdoor 对象里 ⇒ 改成**结构化**取（★ 切出 casdoor 对象再
+#   在它里面找 configured ★）。★ 依据 admin/auth_config.go 的
+#   AuthConfigResponse：casdoor 段字段全是标量 ⇒ `[^}]*` 足以框住整个对象。
+HAS_CASDOOR=$(echo "$body" | grep -o '"casdoor":[[:space:]]*{[^}]*}' | head -1 | grep -q '"configured":[[:space:]]*true' && echo "true" || echo "false")
 
 pass_test "当前模式: $INITIAL_MODE"
 if [ "$HAS_CASDOOR" = "true" ]; then

@@ -105,9 +105,10 @@ func teamStripFullLineComments(src string, marker string, keepGoEmbed bool) stri
 // teamEnableRLS 判「有没有 ALTER TABLE <表> ENABLE ROW LEVEL SECURITY」。
 //
 // ★ 为什么不用裸词匹配（★ 两个实测坑）：
-//  ① 迁移头的注释里就写着这句话 ⇒ 裸词匹配会把**注释**当成语句 ⇒ 假红；
-//  ② `public.` 前缀**可有可无** ⇒ ★ 上游 055-058 的 canonical **不带** public.
-//     限定、★ 而我方原版带 ⇒ ★ 判据必须**两种形态都认** ⇒ 否则会对上游那套假红。
+//
+//	① 迁移头的注释里就写着这句话 ⇒ 裸词匹配会把**注释**当成语句 ⇒ 假红；
+//	② `public.` 前缀**可有可无** ⇒ ★ 上游 055-058 的 canonical **不带** public.
+//	   限定、★ 而我方原版带 ⇒ ★ 判据必须**两种形态都认** ⇒ 否则会对上游那套假红。
 func teamEnableRLS(exec string, table string) bool {
 	for _, form := range []string{
 		"ALTER TABLE public." + table + " ENABLE ROW LEVEL SECURITY",

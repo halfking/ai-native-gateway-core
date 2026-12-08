@@ -138,6 +138,10 @@ TOTAL_TESTS=0
 PASSED_TESTS=0
 FAILED_TESTS=0
 SKIPPED_TESTS=0
+# ★ 2026-12-08（12h 审计轮 P2-13）：★ 「资产缺失」**单独计数** ⇒
+#   ★ 它不再混进「跳过」里（★ 「跳过」读起来像「可选」、
+#   ★ 而资产缺失是【这条测试从未跑过】 ★）⇒ ★ 汇总里必须能看见。
+MISSING_ASSET_TESTS=0
 
 # 记录初始模式
 INITIAL_MODE=""
@@ -186,9 +190,17 @@ http_code=$(echo "$config_response" | tail -n 1)
 body=$(echo "$config_response" | sed '$d')
 
 if [ "$http_code" = "200" ]; then
-    INITIAL_MODE=$(echo "$body" | grep -o '"mode":"[^"]*"' | cut -d'"' -f4 || echo "native")
-    # Check for nested casdoor.configured field
-    HAS_CASDOOR=$(echo "$body" | grep -o '"configured":[^,}]*' | head -1 | grep -q "true" && echo "true" || echo "false")
+    INITIAL_MODE=$(echo "$body" | grep -o '"mode":[[:space:]]*"[^"]*"' | head -1 | cut -d'"' -f4 || echo "native")
+    # ★ 2026-12-08（12h 审计轮 P2-12）：★ 原写法是
+    #   grep -o '"configured":[^,}]*' | head -1
+    #   ⇒ ★ 取的是 **body 里第一个** `configured` ⇒ ★ 它**不保证**落在
+    #   `casdoor` 对象里（★ 如今恰好落在 casdoor 里，只是因为 native 段
+    #   的字段是 enabled/user_count、★ 而 native 排在 casdoor 前面 ★）
+    #   ⇒ ★ native 段一旦也出现 `configured`（或字段顺序变化）⇒ 误判。
+    # ★ 改成**结构化**取：先切出 casdoor 对象，再在它里面找 configured。
+    #   ★ 依据 admin/auth_config.go 的 AuthConfigResponse：casdoor 段的
+    #   字段全是标量（无嵌套对象）⇒ `[^}]*` 足以框住整个对象。
+    HAS_CASDOOR=$(echo "$body" | grep -o '"casdoor":[[:space:]]*{[^}]*}' | head -1 | grep -q '"configured":[[:space:]]*true' && echo "true" || echo "false")
 
     echo "   初始模式: $INITIAL_MODE"
     echo "   Casdoor 配置: $HAS_CASDOOR"
@@ -271,8 +283,14 @@ if [ "$SKIP_UI" = false ]; then
                 FAILED_TESTS=$((FAILED_TESTS + 1))
             fi
         else
-            echo -e "${YELLOW}⊘ 跳过: flow 文件不存在${NC}"
-            SKIPPED_TESTS=$((SKIPPED_TESTS + 1))
+            # ★ 2026-12-08（12h 审计轮 P2-13）：★ 原写法把它记成普通「跳过」
+            #   ⇒ ★ 读起来像「可选」、实际是【这条 UI 测试从未真正跑过】。
+            # ★ 现在它是**单列的已知缺口**（★ 登记在
+            #   scripts/checks/maestro-flow-asset-gate.sh 的登记册里 ★）
+            #   ⇒ ★ 单独计数、单独打印 ⇒ ★ 汇总里一眼能看见。
+            echo -e "${YELLOW}⊘ 已知缺口: flow 资产不存在 ⇒ 该 UI 流程**从未真正跑过**${NC}"
+            echo "   缺口登记: scripts/checks/maestro-flow-asset-gate.sh（★ 在册缺口 ★）"
+            MISSING_ASSET_TESTS=$((MISSING_ASSET_TESTS + 1))
         fi
         TOTAL_TESTS=$((TOTAL_TESTS + 1))
 
@@ -380,11 +398,21 @@ echo "  总计: $TOTAL_TESTS"
 echo "  通过: $PASSED_TESTS"
 echo "  失败: $FAILED_TESTS"
 echo "  跳过: $SKIPPED_TESTS"
+# ★ 2026-12-08（12h 审计轮 P2-13）：★ 资产缺失**单列** ⇒ ★ 不再混进「跳过」。
+if [ "$MISSING_ASSET_TESTS" -ne 0 ]; then
+    echo -e "  ${YELLOW}已知缺口（资产未落地 ⇒ 该测试从未跑过）: $MISSING_ASSET_TESTS${NC}"
+fi
 echo ""
 
 if [ $FAILED_TESTS -eq 0 ]; then
     echo "=========================================="
-    echo -e "${GREEN}✓ 所有测试通过！${NC}"
+    if [ "$MISSING_ASSET_TESTS" -ne 0 ]; then
+        # ★ 2026-12-08（12h 审计轮 P2-13）：★ 有资产缺失时**不许**说
+        #   「所有测试通过」⇒ ★ 那会把【没跑的测试】说成【通过了】。
+        echo -e "${YELLOW}✓ 已执行的测试全部通过（★ 另有 $MISSING_ASSET_TESTS 条因资产缺失**未执行** ★）${NC}"
+    else
+        echo -e "${GREEN}✓ 所有测试通过！${NC}"
+    fi
     echo "=========================================="
     echo ""
     echo "认证体系无缝切换功能验证完成："
