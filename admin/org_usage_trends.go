@@ -2,13 +2,18 @@ package admin
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"strconv"
 	"time"
-
-	"github.com/go-chi/chi/v5"
 )
+
+// ★ 2026-12-08 L419 轮修（★ 对侧 `c15082ac00` 新增本文件 ★）：★ 原实现用 `chi.URLParam(r, "org_id")` ★
+// ★ 而 **`github.com/go-chi/chi/v5` 在本仓 `go.mod`／`go.sum`／`vendor/`／模块缓存里全都没有** ★
+// ★ ⇒ ★ **origin/main 直接编译不过**（★ `import lookup disabled by -mod=vendor` ★）★★
+// ★ ★★ 修法（★ 行为等价的最小改法、★ **不引入新依赖** ★★）：★★
+// ★ ① 路由注册用的是 **stdlib `http.ServeMux` 的路径通配**（★ `mux.HandleFunc("GET /api/org/{org_id}/usage-trends", ...)` ★）
+// ★ ② ⇒ ★ 路径参数的 stdlib 取法就是 **`r.PathValue("org_id")`**（★ Go 1.22+ ★）
+// ★ ③ ⇒ ★ 两处替换 + 去掉 chi 导入 ⇒ ★ **不碰 go.mod／vendor**（★ 避免整树 vendor 重生成 ★）★★
 
 // org_usage_trends.go —— 组织用量趋势端点（2026-12-08 P1任务）。
 //
@@ -31,7 +36,7 @@ import (
 // orgUsageTrendsHandler handles GET /api/org/{org_id}/usage-trends
 func (h *Handler) orgUsageTrendsHandler(w http.ResponseWriter, r *http.Request) {
 	// 1. 参数解析
-	orgIDStr := chi.URLParam(r, "org_id")
+	orgIDStr := r.PathValue("org_id")
 	if orgIDStr == "" {
 		writeError(w, http.StatusBadRequest, "missing org_id")
 		return
@@ -127,8 +132,8 @@ func (h *Handler) orgUsageTrendsHandler(w http.ResponseWriter, r *http.Request) 
 	}
 
 	resp := orgUsageTrendsResponse{
-		OrgID:   orgID,
-		OrgName: orgName,
+		OrgID:    orgID,
+		OrgName:  orgName,
 		TenantID: tenantID,
 		TimeRange: timeRange{
 			Start: startTime.Format(time.RFC3339),
@@ -148,12 +153,12 @@ func (h *Handler) orgUsageTrendsHandler(w http.ResponseWriter, r *http.Request) 
 
 // orgUsageTrendsResponse 组织用量趋势响应
 type orgUsageTrendsResponse struct {
-	OrgID     int64            `json:"org_id"`
-	OrgName   string           `json:"org_name"`
-	TenantID  string           `json:"tenant_id"`
-	TimeRange timeRange        `json:"time_range"`
+	OrgID     int64                `json:"org_id"`
+	OrgName   string               `json:"org_name"`
+	TenantID  string               `json:"tenant_id"`
+	TimeRange timeRange            `json:"time_range"`
 	Series    []orgUsageTrendPoint `json:"series"`
-	Summary   orgUsageSummary  `json:"summary"`
+	Summary   orgUsageSummary      `json:"summary"`
 }
 
 // orgUsageTrendPoint 单个时间点的用量数据
@@ -183,7 +188,7 @@ type orgUsageSummary struct {
 // 列出组织下的用户及其配额信息
 func (h *Handler) orgUsersListHandler(w http.ResponseWriter, r *http.Request) {
 	// 1. 参数解析
-	orgIDStr := chi.URLParam(r, "org_id")
+	orgIDStr := r.PathValue("org_id")
 	if orgIDStr == "" {
 		writeError(w, http.StatusBadRequest, "missing org_id")
 		return
@@ -278,16 +283,19 @@ type orgUsersListResponse struct {
 
 // orgUserEntry 组织用户条目
 type orgUserEntry struct {
-	UserID         int64   `json:"user_id"`
-	Username       string  `json:"username"`
-	Email          string  `json:"email"`
-	BalanceCredits int64   `json:"balance_credits"`
-	CreditLimit    *int64  `json:"credit_limit,omitempty"`
-	CreditPolicy   string  `json:"credit_policy"` // "warn" or "block"
-	CreatedAt      string  `json:"created_at"`    // RFC3339格式
+	UserID         int64  `json:"user_id"`
+	Username       string `json:"username"`
+	Email          string `json:"email"`
+	BalanceCredits int64  `json:"balance_credits"`
+	CreditLimit    *int64 `json:"credit_limit,omitempty"`
+	CreditPolicy   string `json:"credit_policy"` // "warn" or "block"
+	CreatedAt      string `json:"created_at"`    // RFC3339格式
 }
 
-// writeInternalErr 写入500错误响应
-func writeInternalErr(w http.ResponseWriter, msg string, err error) {
-	writeError(w, http.StatusInternalServerError, fmt.Sprintf("%s: %v", msg, err))
-}
+// ★ 2026-12-08 L419 轮修（★ 第二处同源编译错 ★）：★ 本文件原**重复定义**了包里已有的
+// ★ `writeInternalErr`（★ 对侧 `c15082ac00` 引入 ★）⇒ ★ 与 `admin/internal_error.go:92`
+// ★ **重名冲突** ⇒ ★ **编译不过**（★ `writeInternalErr redeclared in this block` ★）★★
+// ★ ⇒ ★ 处置：**删掉本文件这份重复定义**（★ 仓内纪律：「同名两份必然漂移」★）⇒
+// ★ ★ 本文件 6 处 `writeInternalErr(w, op, err)` 调用点归到**包里那份标准实现** ★★
+// ★ ⇒ ★ 行为差异（★ 如实登记 ★）：★ 标准实现**按 err 链分类状态码**（★ 500／503／499 ★）
+// ★ 且**响应体不带 err 原文**（★ 标准形状 `{"error":{"detail":op}}` ★）⇒ ★ 与 admin 其余端点同形 ✔
