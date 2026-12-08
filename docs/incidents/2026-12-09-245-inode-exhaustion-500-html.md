@@ -243,6 +243,11 @@ root: 259526/6532624 files (1.9% non-contiguous), 7982796/26162427 blocks
 | `movie.itestu.cn` | ★ **500 HTML** ★ | ★ **02:28 已补** ★ |
 | `pms.kxpms.cn` / `price.itestu.cn` / `www.kxpms.cn` | ★ **500 HTML** ★ | ★ **02:28 已补** ★ |
 
+★ ★ **而【★ 处置时序有【★ 一条独立佐证 ★】★★：★★ 逐分钟统计 245 全部 error log 的 ENOSPC：★★
+★ **02:09–02:17 连续 9 分钟、每分钟 1–8 条**（★ 全部来自 `llmgo.kxpms.cn` —— ★ **说明另一个租户当时正在踩同一个坑** ★）
+★ ⇒ ★ **02:25 llmgo 补完** ⇒ ★ **02:26 补完 freellm／k3s／api 三条** ⇒ ★
+★ **02:26:26 之后【★ ENOSPC 计数 = 0 ★】** ★（★ 而 02:25／02:26 那 5 条是本轮自己的探针、★ 属修前快照 ★）★ ★
+
 ★ ★ **处置后的全量复核（★ 11 个 vhost × 1.6 MB body × 逐个实测 ★）**：★★
 ★ `llm.itestu.cn` 401 JSON、★ `llmgo.kxpms.cn` 401 JSON、★ `llm.kxpms.cn` 401 JSON、
 ★ `freellm.itestu.cn` 401 JSON、★ `acc.kxpms.cn` 401 JSON、★ `api.kxpms.cn` 503 JSON、
