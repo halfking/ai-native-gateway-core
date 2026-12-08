@@ -224,7 +224,16 @@
 >   - `maestro/flows/24-casdoor-oauth.yaml` — Casdoor OAuth 认证集成验证（混合策略：UI + API + 手动）
 >   - `maestro/flows/25-manual-org-assignment.yaml` — 手动 org_id 分配与管理（`/orgs`、`/tenants/:code`）
 >   - `maestro/flows/26-org-isolation.yaml` — 组织级权限隔离验证（多用户测试）
->   
+>
+>   ★ **2026-12-08（12h 审计轮 P2-13）实测订正**：★ 上面这三个 **`.yaml`
+>     在仓内并不存在**（★ 实测 `git log --all --diff-filter=A` ⇒ **0 命中** ★）
+>     ⇒ ★ 仓里只有**包裹它们的壳脚本**（★ `maestro/flows/24-casdoor-oauth.sh`、
+>     `25-manual-org-assignment.sh`、`26-org-isolation.sh` ★）
+>     ⇒ ★ 而这三个壳**没有任何调用方**（★ 实测全仓检索 ⇒ 0 命中 ★）
+>     ⇒ ⇒ ★★ **它们是孤儿资产** ⇒ ★★ 已登记进
+>     `scripts/checks/maestro-flow-asset-gate.sh` 的**已知缺口登记册**
+>     ⇒ ★ 该门每次运行都会把这条缺口**打印出来** ⇒ ★ 缺口可见、
+>     而**新的**缺口会当场判红。
 >   详细文档见 `maestro/CASDOOR_FLOWS_README.md` 和 `maestro/CASDOOR_FLOWS_DESIGN.md`。
 >   配套工具：`maestro/tools/verify-org-assignment.sh`、`maestro/tools/test-org-isolation.sh`。
 >   ★ **这三个 flow 未计入上述路由清单**（它们主要验证功能逻辑而非页面覆盖）。

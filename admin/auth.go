@@ -44,11 +44,17 @@ type keyCreatedResponse struct {
 	KeyPrefix string `json:"key_prefix"`
 }
 
+// getAdminPassword returns the admin password from LLM_GATEWAY_ADMIN_PASSWORD.
+// SECURITY (rule 10 §2.1 fail-closed): Returns empty string if unset, causing
+// authentication to fail. This prevents the previous fail-open default "admin"
+// password from being used in production.
 func getAdminPassword() string {
-	if p := os.Getenv("LLM_GATEWAY_ADMIN_PASSWORD"); p != "" {
-		return p
+	p := os.Getenv("LLM_GATEWAY_ADMIN_PASSWORD")
+	if strings.TrimSpace(p) == "" {
+		slog.Warn("LLM_GATEWAY_ADMIN_PASSWORD not set, legacy admin authentication will fail")
+		return "" // fail-closed: empty password will never match user input
 	}
-	return "admin"
+	return p
 }
 
 // hashAPIKey hashes an API key using HMAC-SHA256 (used in keys.go for sk-* generation).

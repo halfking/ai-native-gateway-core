@@ -35,7 +35,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/kaixuan/llm-gateway-go/internal/logging"
 	"log/slog"
 	"net"
 	"net/http"
@@ -46,6 +45,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/kaixuan/llm-gateway-go/internal/logging"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kaixuan/llm-gateway-go/config"
@@ -142,6 +143,12 @@ func loadConfig() *v2Config {
 	}
 	cfg.PluginsDir = pluginsDir
 	cfg.AdminAPIKey = getEnv("LLM_GATEWAY_ADMIN_API_KEY", "")
+
+	// ✅ P0 修复 #2：清除环境变量中的敏感凭据，防止子进程继承或内存泄露
+	// 配置已加载到内存结构后，立即从 os.Environ() 中清除明文凭据
+	os.Unsetenv("LLM_GATEWAY_API_KEY")
+	os.Unsetenv("LLM_GATEWAY_ADMIN_API_KEY")
+	slog.Debug("credential environment variables cleared from process context")
 
 	return cfg
 }

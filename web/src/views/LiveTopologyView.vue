@@ -494,6 +494,17 @@ function onSelectModel(model: string) {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  /* ★ 2026-12-08（12h 审计轮 P2-11）：★ 摘要浮层 RequestZoomPanel 已于同日
+     从「左右列内」提升为 **.live-topology 的直接子元素**（★ 见模板注释 ★），
+     而 .zoom 是 position:absolute ⇒ ★ 它的 containing block 必须是
+     .live-topology ⇒ ★ 本行就是那根基准。
+     ★ 此前**本选择器没有 position**（★ position:relative 只在下面三列上 ★）
+     ⇒ ★ containing block 退到**视口** ⇒ ★ right/bottom 锚到视口右下、
+       width/max-height 的 100% 也按视口算 ⇒ ★ 窄屏下 460px 面板几乎占满
+       整屏、盖住拓扑区与左栏（★ 正是下方三列注释警告的形态 ★）。
+     ★ 加 position:relative **不改变任何流式布局**（三列仍是 flex 子项、
+       浮层仍是 absolute）⇒ ★ 纯补基准、零布局副作用。 */
+  position: relative;
   /* 窄屏（<1024）：高度自然增长、由 .main-body 整页滚动 —— 钉死 100% 会把
      内容压进视口（栅格行塌成等分三段、列表 0 高，2026-10-28 实测）。
      桌面（≥1024）：100% 铺满主区，配合栅格行 minmax(min(320px,50vh),1fr)

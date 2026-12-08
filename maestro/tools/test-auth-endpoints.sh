@@ -92,7 +92,11 @@ if [ "$MODE" = "native" ]; then
     test_endpoint "Native 登录端点" "POST" "/api/auth/token" "400,401,200"
 
     # Native 登出端点
-    test_endpoint "Native 登出端点" "POST" "/api/admin/logout" "401,200"
+    # ★ 2026-12-08（12h 审计轮 P2-10）：★ 原为 `/api/admin/logout` ——
+    #   ★ 后端**没有**这个路由（★ 实测 admin/handler.go:1200 注册的是
+    #   `POST /api/auth/logout` ★）⇒ ★ 本脚本测的是一个**不存在的端点**
+    #   ⇒ ★ 测出来永远是 404 ⇒ ★ 「端点可用」这件事**从未被验证过**。
+    test_endpoint "Native 登出端点" "POST" "/api/auth/logout" "401,200"
 
     # 验证码端点
     test_endpoint "验证码端点" "GET" "/api/auth/captcha" "200,404"
@@ -113,7 +117,9 @@ elif [ "$MODE" = "casdoor" ]; then
     test_endpoint "Casdoor OAuth 回调" "GET" "/api/auth/casdoor/callback" "400,401,302"
 
     # 通用登出端点
-    test_endpoint "登出端点" "POST" "/api/admin/logout" "401,200"
+    # ★ 2026-12-08（12h 审计轮 P2-10）：★ 同上，改为后端真实注册的
+    #   `POST /api/auth/logout`（★ admin/handler.go:1200 ★）。
+    test_endpoint "登出端点" "POST" "/api/auth/logout" "401,200"
 
     # 公共端点 - 获取配置
     test_endpoint "获取认证配置" "GET" "/api/admin/auth-config" "401,200"

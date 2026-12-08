@@ -112,7 +112,11 @@ func (c *AutoModelFailoverCoordinator) EvaluateFailover(
 		decision.ShouldCheckRecovery = true
 
 		// 检查原模型是否有可用节点
-		originalModel := failoverState.OriginalModel
+		// ★ 2026-12-08（12h 审计轮 P1-2）：★ 改走**带锁 getter** ——
+		//   此前直接读导出字段 `failoverState.OriginalModel` ⇒ 无锁读一个
+		//   由 mu 保护的字段 ⇒ 与 RecordFailover/RecordRecovery 的写并发
+		//   ⇒ 数据竞争。
+		originalModel := failoverState.GetOriginalModel()
 		recovered := c.checkModelRecovered(ctx, originalModel, taskType)
 
 		if recovered {
@@ -122,22 +126,26 @@ func (c *AutoModelFailoverCoordinator) EvaluateFailover(
 
 			slog.InfoContext(ctx, "auto_model_failover_recovered",
 				"original_model", originalModel,
-				"previous_model", failoverState.CurrentModel,
-				"check_count", failoverState.CheckCount,
+				"previous_model", failoverState.GetCurrentModel(),
+				"check_count", failoverState.GetCheckCount(),
 			)
 		} else {
 			slog.DebugContext(ctx, "auto_model_failover_check_recovery",
 				"original_model", originalModel,
 				"still_unavailable", true,
-				"check_count", failoverState.CheckCount,
+				"check_count", failoverState.GetCheckCount(),
 			)
 		}
 	}
 
 	// 场景3：当前备选模型也失败，尝试下一个备选
 	if len(candidates) == 0 && !decision.RecoveredToOriginal {
-		currentModel := failoverState.CurrentModel
-		alternative, err := c.findNextAlternative(ctx, failoverState.OriginalModel, currentModel, taskType)
+		// ★ 2026-12-08（12h 审计轮 P1-2）：★ 同上，改走带锁 getter。
+		//   ★ 本分支只在**已处于故障转移态**时可达（★ 场景1 在
+		//   `!IsInFailoverState()` 分支里就 return 了 ★）⇒
+		//   GetCurrentModel() 返回的就是 CurrentModel，**语义不变**。
+		currentModel := failoverState.GetCurrentModel()
+		alternative, err := c.findNextAlternative(ctx, failoverState.GetOriginalModel(), currentModel, taskType)
 		if err != nil {
 			return nil, fmt.Errorf("find next alternative failed: %w", err)
 		}
@@ -148,10 +156,10 @@ func (c *AutoModelFailoverCoordinator) EvaluateFailover(
 			decision.Reason = fmt.Sprintf("current model %s also failed, switching to next alternative", currentModel)
 
 			// 更新故障转移状态到新的备选模型
-			failoverState.RecordFailover(failoverState.OriginalModel, alternative, decision.Reason)
+			failoverState.RecordFailover(failoverState.GetOriginalModel(), alternative, decision.Reason)
 
 			slog.WarnContext(ctx, "auto_model_failover_cascade",
-				"original_model", failoverState.OriginalModel,
+				"original_model", failoverState.GetOriginalModel(),
 				"failed_model", currentModel,
 				"next_model", alternative,
 			)

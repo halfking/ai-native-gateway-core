@@ -61,6 +61,36 @@ func (s *ModelFailoverState) GetCurrentModel() string {
 	return s.OriginalModel
 }
 
+// GetOriginalModel 获取用户请求的原始模型（并发安全）
+//
+// ★ 2026-12-08（12h 审计轮 P1-2）：★ 此前**没有**这个取值器 ⇒
+//
+//	domains/streaming/auto_model_failover.go 只能直接读导出字段
+//	`failoverState.OriginalModel` ⇒ ★ **无锁读**一个由 mu 保护的字段
+//	⇒ ★ 与 RecordFailover / RecordRecovery / UpdateCheckTime 的写并发
+//	⇒ ★ **数据竞争**（★ `go test -race` 实测可复现 ★）。
+//
+// ★ 本仓的既有纪律是「**所有**状态读取都走带锁 getter」（★ GetCurrentModel /
+//
+//	IsInFailoverState / ShouldCheckRecovery / GetState 都是这一形态 ★）
+//	⇒ ★ 本取值器把这条纪律补齐，而不是另开一条口径。
+func (s *ModelFailoverState) GetOriginalModel() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.OriginalModel
+}
+
+// GetCheckCount 获取恢复检查次数（并发安全）
+//
+// ★ 2026-12-08（12h 审计轮 P1-2）：★ 同上——此前**无锁读** CheckCount。
+func (s *ModelFailoverState) GetCheckCount() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.CheckCount
+}
+
 // IsInFailoverState 返回是否处于故障转移状态（并发安全）
 func (s *ModelFailoverState) IsInFailoverState() bool {
 	s.mu.RLock()

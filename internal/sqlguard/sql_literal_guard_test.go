@@ -38,18 +38,73 @@ import (
 // statement. Requiring a statement keyword at the start (rather than anywhere
 // in the text) keeps ordinary Go strings that merely mention SELECT out of
 // scope.
+//
+// ★ 2026-12-08（12h 审计轮）修一处**判据缺陷**：★ 原式写的是
+//
+//		UPDATE\s+\w   与   WITH\s+\w
+//
+//	  而整条正则末尾还有**一个** `\b` ⇒ ★ `\w` 只吃**一个**字符、且它后面
+//	  紧跟的必须是**非词字符**才算边界 ⇒ ⇒
+//
+//		"UPDATE subscription_plans"   ⇒ 不匹配（"s" 后面紧跟 "u" ⇒ 无边界）
+//		"WITH recurring AS (...)"     ⇒ 不匹配（同上）
+//
+//	  ⇒ ★★ **UPDATE / WITH 语句只要第一个标识符是【多字符】就整个不被认成 SQL**
+//	     ⇒ ★★ 本门**一直漏扫**这一族 ⇒ ★★ 门是绿的，但覆盖面上有个洞。
+//
+//	  ★ 实测影响（★ 同一棵树、只改这一处 ★）：★ 被扫的 SQL 字面量
+//	    **7420 → 8864 条（+1444 条，+19.5%）** ⇒ ★ 新纳入的 1444 条里
+//	    **零条含 `//`** ⇒ ★ 修它**不引入任何新红**、纯扩大覆盖。
+//	  ★ 修法：`\w` → `\w+`（★ 吃完整标识符，末尾的 `\b` 才有意义 ★）。
 var stmtStart = regexp.MustCompile(
-	`(?i)^\s*(SELECT|INSERT\s+INTO|UPDATE\s+\w|DELETE\s+FROM|WITH\s+\w|` +
+	`(?i)^\s*(SELECT|INSERT\s+INTO|UPDATE\s+\w+|DELETE\s+FROM|WITH\s+\w+|` +
 		`CREATE|ALTER|DROP|TRUNCATE|PREPARE|REFRESH|COMMENT\s+ON|GRANT|REVOKE)\b`,
 )
 
+// TestStmtStartRecognizesMultiCharIdentifiers —— 把上面那处判据缺陷钉住。
+//
+// ★ 为什么单独写一条：★ 判据一旦被改回 `\w`（★ 那是个**看起来更严谨**
+//
+//	的写法 ★）⇒ 本门会**静默**退回漏扫 ⇒ ★ 必须有一条断言把它钉住。
+func TestStmtStartRecognizesMultiCharIdentifiers(t *testing.T) {
+	cases := []struct {
+		name string
+		line string
+		want bool
+	}{
+		{"UPDATE 多字符表名", "UPDATE subscription_plans", true},
+		{"UPDATE 单字符表名", "UPDATE t SET a = 1", true},
+		{"WITH 多字符别名", "WITH recurring AS (SELECT 1) SELECT * FROM recurring", true},
+		{"WITH 单字符别名", "WITH x AS (SELECT 1) SELECT * FROM x", true},
+		{"SELECT", "SELECT id FROM t", true},
+		{"INSERT INTO", "INSERT INTO t VALUES (1)", true},
+		{"DELETE FROM", "DELETE FROM t WHERE id = $1", true},
+		{"非语句", "the row was SELECTed", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := stmtStart.MatchString(tc.line); got != tc.want {
+				t.Errorf("stmtStart 对 %q 的判定=%v，期望=%v", tc.line, got, tc.want)
+			}
+		})
+	}
+}
+
 // skipDirs are trees we do not own or that intentionally hold SQL fragments
 // in non-executable form.
+//
+// ★ 2026-12-08（12h 审计轮）：补 `binaries` 与 `.build-test` ——
+//
+//	两者是**本仓的构建产物目录**（★ 实测 `binaries/` 约 7.2G、`.build-test/`
+//	约 746M ★）⇒ 里面**零个被 git 跟踪的 .go 文件**（★ 实测 ★）
+//	⇒ 扫它们纯属浪费 ⇒ 本表由**两道 SQL 门共用**（★ 同一条规定只写一份 ★）。
 var skipDirs = map[string]bool{
 	"vendor":       true,
 	"testdata":     true,
 	"node_modules": true,
 	".git":         true,
+	"binaries":     true,
+	".build-test":  true,
 }
 
 // TestNoGoCommentsInSQLLiterals walks every .go file in the repository, finds

@@ -203,7 +203,8 @@ func TestPi971MigrationIsIdempotent(t *testing.T) {
 // TestPi971CreatesEveryTableThePICodeUses —— 代码↔迁移锚定。
 //
 // ★ 为什么要有这条：迁移建了表但代码没查，或代码查了表但迁移没建，
-//   **两边各自单测都绿** ⇒ 只有交叉对拍能抓住。
+//
+//	**两边各自单测都绿** ⇒ 只有交叉对拍能抓住。
 func TestPi971CreatesEveryTableThePICodeUses(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(pi971CanonicalDir, pi971UpFile))
 	if err != nil {
@@ -244,12 +245,14 @@ func TestPi971CreatesEveryTableThePICodeUses(t *testing.T) {
 // TestDomainMigrationDirRejectsNewMigrations —— 把逃逸口**焊死**。
 //
 // ★ 事故形态（2026-11-17 实测）：迁移 641 落在 sql/migrations/domain/ ⇒
-//   ① 没有任何执行器会应用它（死文件区）；② 本仓两道投递门都扫不到它
-//   （三通道覆盖门只扫 startup/；embed 强制门只管 ≥849）；
-//   ⇒ 「没登记」在 CI 里**不会变红** ⇒ 迁移静默永不落地。
+//
+//	① 没有任何执行器会应用它（死文件区）；② 本仓两道投递门都扫不到它
+//	（三通道覆盖门只扫 startup/；embed 强制门只管 ≥849）；
+//	⇒ 「没登记」在 CI 里**不会变红** ⇒ 迁移静默永不落地。
 //
 // ⇒ 这条门让「把新迁移放进 domain/」这个动作**当场变红**，而不是等到
-//   某天有人在生产上发现表不存在。
+//
+//	某天有人在生产上发现表不存在。
 func TestDomainMigrationDirRejectsNewMigrations(t *testing.T) {
 	entries, err := os.ReadDir(pi971DomainDir)
 	if err != nil {

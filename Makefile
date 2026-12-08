@@ -314,7 +314,7 @@ GUARD_PACKAGES := ./internal/lineanchorguard ./internal/frontendcacheguard ./int
 GUARD_PACKAGES_SLOW := ./scripts/ursmcheck ./admin
 
 .PHONY: guards
-guards: guards-archive-tool guards-installer guards-ursmcheck guards-hollowout guards-shell guards-deploy guards-deploy-state-machine guards-fresh-install guards-deploy-ledger guards-select-star-order guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-maestro-flow-anchor guards-sa-front-end-contracts ## 运行全部审计守卫（快速、无外部依赖；含 **Maestro flow 锚点存在性门**；含 installer 跨模块门 + ursmcheck 全量门 + 掏空门专用通道 + shell 全角变量门 + 切流锁两门 + 切流状态机慢门 + **空库新装烟测慢门** + **部署通道投递面↔权威账覆盖慢门（方案 C）** + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门）
+guards: guards-archive-tool guards-installer guards-ursmcheck guards-hollowout guards-shell guards-deploy guards-deploy-state-machine guards-fresh-install guards-deploy-ledger guards-select-star-order guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-maestro-flow-anchor guards-maestro-flow-asset guards-sa-front-end-contracts ## 运行全部审计守卫（快速、无外部依赖；含 **Maestro flow 锚点存在性门**；含 installer 跨模块门 + ursmcheck 全量门 + 掏空门专用通道 + shell 全角变量门 + 切流锁两门 + 切流状态机慢门 + **空库新装烟测慢门** + **部署通道投递面↔权威账覆盖慢门（方案 C）** + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门）
 	$(GO) test $(GUARD_PACKAGES) -count=1 -timeout=600s
 
 # ★★ 2026-11-09 r1050 轮复核：**快门预算由 120s 提到 600s**（★ `guards` 与
@@ -755,6 +755,35 @@ guards-select-star-order-selftest: ## 列序对拍门的夹具测试（★ 十�
 guards-maestro-flow-anchor: ## Maestro flow 锚点存在性门（★ 快门 · 纯 python3 · 零外部依赖 · 进 CI 快门族）
 	@bash scripts/checks/maestro-flow-anchor-gate.sh
 
+# ── Maestro flow **资产存在性**门（★ 2026-12-08 12h 审计轮 P2-13 新增 · 快门 · 纯 shell · 零外部依赖）──
+#
+# ★★ 为什么要有这道门（★ 与上面那道**判的不是一件事** ★★）：
+#   ★ maestro-flow-anchor-gate.sh 判【flow **里面**的锚点是否存在于前端】；
+#   ★ maestro-id-selector-shadow-gate.sh 判【锚点是否**可命中**】；
+#   ★ ★★ 而本门判【**脚本引用的 flow 文件本身在不在仓里**】★★
+#   ⇒ ★ 实测：★ maestro/run-auth-seamless-switch-test.sh 引用
+#     `maestro/flows/27-auth-mode-switch.yaml`，★ 而它**在全谱系历史里
+#     从未被添加过** ⇒ ★ 脚本 `if [ -f ... ]` 一包 ⇒ **静默跳过**
+#     ⇒ ★★ 「认证模式切换的 UI 流程」这条测试**从未真正跑过** ★★
+#     ⇒ ★ 而**没有任何东西会红** ⇒ ★⇒ 这一类缺口**天然静默** ★★
+#
+# ★ 判据：★ 脚本引用的 flow 要么在仓里、★ 要么在门的**已知缺口登记册**里
+#   （★ 登记时必须写清理由 ★）⇒ ★ 已知缺口不判红（★ 恒红的门等于没有门 ★）
+#   但**新的**缺口当场判红 ⇒ ★ 这一类静默跳过不会再无声扩散。
+#
+# ★ 运行时依赖：**只有 bash + grep + find + sed** ⇒ 进 CI 快门族。
+.PHONY: guards-maestro-flow-asset
+guards-maestro-flow-asset: guards-maestro-flow-asset-selftest ## Maestro flow 资产存在性门（★ 快门 · 纯 shell · 零外部依赖 · 进 CI 快门族）
+	@bash scripts/checks/maestro-flow-asset-gate.sh
+
+# ★★ 本门**自身**的夹具测试（★ 六臂 · 快门 · 纯 shell · 零外部依赖 ★★）
+# ★ 六臂：① 新缺口⇒红 ② 在册缺口⇒绿（★ 不恒红 ★）③ 全对得上⇒绿
+#        ④ 扫描面为空⇒ABORT ⑤ 登记册过期⇒红（★ 台账不许空转 ★）
+#        ⑥ 形态 B（`${SCRIPT_DIR}/x.yaml`）⇒红（★ 只抓一种形态会漏 ★）
+.PHONY: guards-maestro-flow-asset-selftest
+guards-maestro-flow-asset-selftest: ## flow 资产存在性门的夹具测试（★ 六臂 · 快门 · 零外部依赖 · 进 CI 快门族）
+	@bash scripts/checks/maestro-flow-asset-gate.test.sh
+
 # ── 会话分析「前端 API 路径 × 后端真实路由」交叉对拍门（L34 十轮新增）────
 #
 # ★ 这是**会话分析 E2E 离线半的第二层**（★ 第一层＝L34 九轮的锚点存在性 ★★）：
@@ -887,7 +916,7 @@ guards-archive-tool: ## 归档工具自测门（快门 · 跑 `scripts/tools/arc
 	@bash $(CURDIR)/scripts/tools/test_archive_declare_commit.sh
 	@bash $(CURDIR)/tests/archive_tool_ci_wiring_test.sh
 
-guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-deploy-ledger-selftest guards-select-star-order-selftest guards-maestro-flow-anchor guards-deploy-site-domain guards-freellm-landing guards-trusted-proxy-cidrs guards-push-ff-guard ## 运行**CI 预算内**的审计守卫（快门 + **Maestro flow 锚点存在性门** + installer 跨模块门 + shell 门 + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门 + **部署通道覆盖门的夹具测试（方案 C · 七臂 · 纯 shell 零依赖）** + **站点域声明门（★ L357 轮接进快门 ⇒ 此前无调用方从未自动跑 ★）** + **FreeLLM 落点单一真源门（★ L361 轮接进快门 ⇒ 守「启动期与请求期不共用解析」那个形态 ★）** + **推送快进前置检查门（★ L384 轮接进快门 ⇒ 守「强推会覆盖对侧提交」那个形态 ★）**；不含 ursmcheck 慢门）
+guards-fast: guards-archive-tool guards-installer guards-shell guards-audit-ledger guards-gate-scripts guards-baseline-copies guards-ir-conversion guards-candidate-cache-sync guards-deploy-ledger-selftest guards-select-star-order-selftest guards-maestro-flow-anchor guards-maestro-flow-asset guards-deploy-site-domain guards-freellm-landing guards-trusted-proxy-cidrs guards-push-ff-guard ## 运行**CI 预算内**的审计守卫（快门 + **Maestro flow 锚点存在性门** + installer 跨模块门 + shell 门 + 跨文档登记册门 + 门脚本接线门 + **归档工具自测门（★ 全量 selftest 样例、★ 条数运行时数出 ★）** + 基线副本一致性门 + IR 协议转换层门 + 跨实例候选缓存同步门 + **部署通道覆盖门的夹具测试（方案 C · 七臂 · 纯 shell 零依赖）** + **站点域声明门（★ L357 轮接进快门 ⇒ 此前无调用方从未自动跑 ★）** + **FreeLLM 落点单一真源门（★ L361 轮接进快门 ⇒ 守「启动期与请求期不共用解析」那个形态 ★）** + **推送快进前置检查门（★ L384 轮接进快门 ⇒ 守「强推会覆盖对侧提交」那个形态 ★）**；不含 ursmcheck 慢门）
 	$(GO) test $(GUARD_PACKAGES) -count=1 -timeout=600s
 
 # scripts/deploy-seamless-site_domain_test.sh —— 站点域声明门（★ 2026-12-04 落仓、
