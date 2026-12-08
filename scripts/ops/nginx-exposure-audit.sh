@@ -43,6 +43,8 @@ CONF=""
 CONF_DIR=""
 JSON=0
 THRESHOLD=""
+EXCLUDE=()
+INCLUDE_GLOB=()
 
 usage() {
     sed -n '2,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
@@ -55,6 +57,8 @@ while [[ $# -gt 0 ]]; do
         --conf) CONF="$2"; shift 2 ;;
         --conf-dir) CONF_DIR="$2"; shift 2 ;;
         --buffer-threshold) THRESHOLD="$2"; shift 2 ;;
+        --exclude) EXCLUDE+=("$2"); shift 2 ;;
+        --include-glob) INCLUDE_GLOB+=("$2"); shift 2 ;;
         --json) JSON=1; shift ;;
         -h|--help) usage ;;
         *) echo "nginx-exposure-audit: 未知参数 $1" >&2; usage ;;
@@ -67,23 +71,27 @@ if [[ -z "$CONF" && -z "$CONF_DIR" ]]; then
     usage
 fi
 
-# ★ 远端：★ 判定器从 stdin 进（★ 远端零落盘 ★）
-if [[ -n "$HOST" ]]; then
-    args=()
-    [[ -n "$CONF" ]] && args+=(--main "$CONF")
-    [[ -n "$CONF_DIR" ]] && args+=(--conf "$CONF_DIR")
-    [[ -n "$THRESHOLD" ]] && args+=(--buffer-threshold "$THRESHOLD")
-    [[ "$JSON" == "1" ]] && args+=(--json)
-    # ★ 注意：★ 退出码由远端 python 决定（★ 1 = 有暴露面 ★）★
-    ssh "$HOST" "python3 - ${args[*]}" < "$TOOL"
-    exit $?
-fi
-
-# ★ 本地 ★
+# ★ 组装判定器参数（★ 本地与远端同款 ★）
 args=()
 [[ -n "$CONF" ]] && args+=(--main "$CONF")
 [[ -n "$CONF_DIR" ]] && args+=(--conf "$CONF_DIR")
 [[ -n "$THRESHOLD" ]] && args+=(--buffer-threshold "$THRESHOLD")
+for e in "${EXCLUDE[@]:-}"; do [[ -n "$e" ]] && args+=(--exclude "$e"); done
+for g in "${INCLUDE_GLOB[@]:-}"; do [[ -n "$g" ]] && args+=(--include-glob "$g"); done
 [[ "$JSON" == "1" ]] && args+=(--json)
+
+# ★ 远端：★ 判定器从 stdin 进（★ 远端零落盘 ★）
+if [[ -n "$HOST" ]]; then
+    # ★ 参数逐个 shell 引用（★ 否则带空格的路径会被拆开 ★）
+    remote_cmd="python3 -"
+    for a in "${args[@]}"; do
+        remote_cmd+=" $(printf '%q' "$a")"
+    done
+    # ★ 注意：★ 退出码由远端 python 决定（★ 1 = 有暴露面 ★）★
+    ssh "$HOST" "$remote_cmd" < "$TOOL"
+    exit $?
+fi
+
+# ★ 本地 ★
 python3 "$TOOL" "${args[@]}"
 exit $?
