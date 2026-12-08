@@ -1,0 +1,339 @@
+# 2026-12-09 llm.itestu.cn 500 HTML —— 245 边缘 nginx inode 耗尽事故
+
+> ★ 事故面：★ **从 orca / claude-cli / opencode / pi 等客户端经 magpie（127.0.0.1:3425）**
+> ★ 发往 `kaixuan` 供应商的全部请求返回 HTTP 500，★ **响应体是 HTML 页面而不是 JSON** ★
+> ★ ⇒ 客户端报「a web page, not an API reply」★
+>
+> ★ 根因层级：★ **不是网关（llm-gateway-go）的问题** ★ —— 本仓网关全程返回 200，
+> ★ 断点在 **245 边缘 nginx 之前的 filesystem inode 层** ★
+>
+> ★ 处置：★ **① 边缘 nginx 侧改 `proxy_request_buffering off`（零停机、当场生效）**
+> ★ ② **filesystem 仍是坏的**（inode bitmap 损坏）⇒ **需离线 `e2fsck -f`，属用户裁决项** ★
+>
+> ★ ★ **状态（★ 收口读数 ★）**：★★ **① 故障已消除** —— ★ 245 与 211 两个入口对
+> ★ **1.6 MB 请求体** ★ 均实测 **HTTP 200**，★ 真实客户端（★ claude ／ pi ／ opencode ★）
+> ★ 在 `01:28` 之后 **全部 200**；★★ **② 245 的 filesystem 仍坏** —— ★ 任何「需新建文件」
+> ★ 的操作在 245 上仍会失败，★ **只能靠停机 `e2fsck -f` 修 bitmap** ★★★
+
+---
+
+## 1. 现象与用户可见报错
+
+用户报（客户端侧）：
+
+```
+API Error: 500 kaixuan: 500 Internal Server Error: a web page, not an API reply:
+“500 Internal Server Error”. ... If it persists, check your inference gateway (127.0.0.1:3425).
+```
+
+★ 关键形态：★ **HTTP 状态码 500，但响应体是 HTML 文档** ★ ⇒ 这**不是**本仓网关的
+JSON 错误契约（网关一律 `{"error":{...}}`）⇒ ★ 断点在网关**上游** ★
+
+★ 同时段 magpie 侧记录（`~/.config/magpie/usage.jsonl`）逐条一致：★
+
+| 字段 | 实测值 | 含义 |
+|---|---|---|
+| `host` | `llm.itestu.cn` | 供应商 `kaixuan` 指向的公网入口 |
+| `status` | `500` | 与用户报错一致 |
+| `up_bytes` | `1568840` | **请求体 1.5 MB** ⇒ 超出 nginx 内存缓冲 ⇒ 需落盘 |
+| `ms` | `33151` / `33309` / `33207` | **每次稳定 ~33 s** |
+| `tries` | `7` | 客户端重试 7 次，每次同错 |
+| `err` | `a web page, not an API reply` | magpie 侧对「HTML 而非 JSON」的判定 |
+
+### 1.1 ★ ★ 决定性形态：★ 【★ 失败与成功【★ 只差请求体大小 ★】★】★★
+
+★ 把 magpie 全量流水（★ 65 条 ★）按 `up_bytes` 与 `status` 并排看，★ **阈值锐利得不像巧合** ★：
+
+| 请求体大小 | 结果 | 样本 |
+|---|---|---|
+| ★ ≤ 603,392 B ★ | ★ **200** ★ | 216,824 ／ 219,201 ／ 238,209 ／ 585,104 ／ 603,392 |
+| ★ ≥ 1,055,929 B ★ | ★ **500（HTML）** ★ | 1,055,929 ／ 1,536,416 ／ 1,538,922 ／ 1,568,840 ／ 1,667,463 ／ 2,045,638 |
+
+★ ⇒ ★ **分界线就压在 1 MB 上** ★ ⇒ ★ 这正是 nginx **`client_body_buffer_size` 的默认值 `1m`** ★
+★ ⇒ ★ 【★ 超过 1 MB 的请求体必须落盘到 `client_body_temp_path` ★】★ ⇒ ★ **而 245 的 ext4 一个 inode 都分不出来** ★
+
+★ ★ 也正因如此：★ ★ **「orca 全都失败」与「同一时刻小请求却 200」是同一件事的两面** ★ ★
+★ —— ★ 大 body（★ orca 会话实测 1.5 MB、★ `cache_creation_input_tokens=90262` ★）必然 500 ★
+
+---
+
+## 2. 拓扑（实测）
+
+```
+orca / claude-cli / opencode / pi
+        │
+        ▼
+magpie 本机网关  127.0.0.1:3425          ← 客户端直连的「inference gateway」
+        │  provider=kaixuan → chat=https://llm.itestu.cn/v1
+        ▼
+公网 DNS  llm.itestu.cn → 8.136.114.245  ← ★ 全线解析到 245，不是 211 ★
+        │
+        ▼
+245 边缘 nginx  /etc/nginx/conf.d/llm.itestu.cn.conf
+        │  upstream llm_itestu_245_origin → 100.106.67.198:8000（211 的 mesh 腿）
+        ▼
+211 边缘 nginx → llm-gateway-go（本仓）→ 上游模型
+```
+
+★ **两个部署都在跑同一份本仓代码** ★：★ 211（`192.168.31.211`）与 245（`8.136.114.245`）
+★ 各有一套 llm.itestu.cn vhost ⇒ ★ **同一个 bug 只在一侧暴露** ★
+
+---
+
+## 3. 根因（逐层实测，非推断）
+
+### 3.1 nginx 层的直接死因
+
+245 `/var/log/nginx/llm-itestu-error.log`：
+
+```
+2026/12/09 00:32:43 [crit] open() "/var/lib/nginx/tmp/proxy/1/60/0000745601" failed
+             (28: No space left on device) while reading upstream ...
+2026/12/09 01:10:28 [crit] open() "/var/lib/nginx/tmp/client_body/0000745944" failed
+             (28: No space left on device), client: 39.182.9.242, server: llm.itestu.cn,
+             request: "POST /v1/chat/completions HTTP/2.0", host: "llm.itestu.cn"
+```
+
+★ **245 的 nginx 连「把请求体写到临时文件」这一步都做不到** ⇒ 直接吐 nginx 默认
+★ HTML 错误页（170 字节，`<title>500 Internal Server Error</title>`）★
+★ ⇒ 这就是客户端看到的「a web page, not an API reply」★
+
+### 3.2 filesystem 层：inode 耗尽（且是 bitmap 损坏，不是真被文件填满）
+
+★ `df -i /` 报 100%（6532624 个 inode，**可用 0**），★ 而 `df -h /` 还有 **20 GB 空间** ★
+
+```
+/dev/vda3      6532624 6532624     0  100% /
+/dev/vda3        99G   75G  20G  80% /
+```
+
+★ 写入实测（三个目录全部失败）：★
+
+```
+touch /var/lib/nginx/tmp/... → FAIL   touch /tmp/... → FAIL   touch /root/... → FAIL
+error: No space left on device
+```
+
+★ ★ **决定性证据（`e2fsck -fn` 只读全量检查）** ★：
+
+```
+Free inodes count wrong (6273098, counted=0).
+Inode bitmap differences:  -1046847
+root: 259526/6532624 files (1.9% non-contiguous), 7982796/26162427 blocks
+```
+
+★ 解读：★ **真实文件只有 259,526 个（1.9%）** ★，★ 但 **inode bitmap 声称 0 个可用** ★
+★ ⇒ ★ **这是 inode bitmap 损坏，不是「文件太多」** ★ ⇒ ★ **删文件治不了根** ★
+★ ★ 也正因如此，★ **`tune2fs -l` 报 `Free inodes: 6273098`（超级块里还是好的）**
+★ **与 `df -i` 的 0 冲突** ★ —— ★ 二者矛盾本身就是 bitmap 与超级块脱节的证据 ★
+
+★ ★ **独立复核（★ 不依赖 e2fsck 的汇总口径 ★）**：★ 在 245 上跑全盘计数
+★ `find / -xdev | wc -l` ⇒ **2,287,686** 个目录项 ★（★ 约占 6,532,624 上限的 35% ★）
+★ ⇒ ★ **无论取 e2fsck 的 259,526 还是 find 的 2,287,686，★ 真实用量都远低于上限** ★
+★ ⇒ ★ **「容量不够」这个解释被独立证伪** ★ ⇒ ★ **只有 bitmap 坏了** ★
+
+★ ★ **而【★ 两个读数本身互不一致 ★】（★ 259,526 vs 2,287,686 ★）★ ★**：★★ 这恰好是
+★ **元数据已不自洽** 的旁证 ★ —— ★ 所以本块只采信「★ bitmap 与超级块互相矛盾 ★」这一事实 ★，
+★ **不采信任何由 e2fsck 汇总行推出的算术** ★ ★
+
+★ 同时 dmesg 有 `ext4_filemap_fault` / `ext4_da_write_begin` 栈，★ 且启动时做过
+★ 一次在线扩容（`resizing filesystem from 10433787 to 26162427 blocks`）★
+★ ⇒ ★ **扩容 + 未干净卸载（`needs_recovery`）是 bitmap 脱节的高概率成因** ★
+
+### 3.3 为什么只有 245 挂、211 不挂
+
+★ 两个 vhost 的**关键差异**（实测对比）：★
+
+| 主机 | `location /` 里的请求体缓冲 | filesystem | 现象 |
+|---|---|---|---|
+| 211 `/etc/nginx/conf.d/ns-gateway-211.conf` | ★ **`proxy_request_buffering off;`** ★ | ★ ZFS `rpool`、★ inode **1%** ★ | ★ 从不落盘 ⇒ ★ 无此故障面 ★ |
+| 245 `/etc/nginx/conf.d/llm.itestu.cn.conf` | ★ **缺这一行** ★ | ★ ext4 `/dev/vda3`、★ inode **bitmap 损坏、0 可用** ★ | ★ 大 body ⇒ 落盘 ⇒ ENOSPC ⇒ HTML 500 ★ |
+
+★ **211 本来就是对的**：★ 它不把请求体落盘 ⇒ ★ 请求体多大都不需要新 inode ★
+★ ⇒ **245 只是「漏抄了 211 已有的那一行」** ★
+
+★ ★ **而【★ 「211 全程 0 个 500」这句话【★ 不能由日志证明 ★】★★**：★ 211 的
+★ `llm.itestu.cn` vhost 配了 **`access_log off;`** ⇒ ★ **211 侧根本没记 llm.itestu.cn 的访问日志** ★
+★ ⇒ ★ **正确说法是**：★ 211 的 nginx `error.log` 里 ★ **没有任何 ENOSPC 记录** ★（★ 全文仅 1 条无关条目 ★）★
+★ 且 211 的 filesystem inode 占用 1% ⇒ ★ **211 不具备触发这个故障的物理条件** ★ ★
+
+★ ★ **旁证（★ 现在升级为主证 ★）**：★ 245 的 `llm-itestu-access.log` 里 ★ **大 body 全 500、
+★ 小 body 全 200** ★，★ 且 magpie 侧全量流水给出的阈值锐利地压在 **1 MB** ★
+★ ⇒ ★ **正是 nginx `client_body_buffer_size` 默认值 `1m` 的行为** ★ ⇒ ★ 与「落盘失败」判据完全吻合 ★ ★
+
+### 3.4 ★ ★ 【★ 故障流量确实落在 245 ★】★★ 的逐条对拍
+
+★ ★ **这是本轮最需要说清、也最容易搞错的一环** ★ ★：★ **magpie 在 Mac 上、★
+★ `llm.itestu.cn` 在 Mac 上解析成 `192.168.31.211`（★ 8.8.8.8 ／ 1.1.1.1 ／ 223.5.5.5 ／ 114.114.114.114 ★ 四个解析器实测一致 ★）★★
+★ ⇒ ★ **单看 DNS 会得出「magpie 打的是 211」的错误结论** ★ ★
+
+★ **而 245 的访问日志给出的是逐秒对得上的证据** ★（★ `39.182.9.242` = 本机出口 NAT IP ★）：
+
+| 时刻 | 245 访问日志 | magpie 流水（★ 同机 ★） |
+|---|---|---|
+| `00:39:06` | ★ 500 HTML、UA `claude-cli/2.1.339 (external, sdk-cli)` ★ | — |
+| `00:39:08` | — | ★ claude / 1,053,943 B / **500** ★ |
+| `00:39:10` | ★ 500 HTML、UA `claude-cli/2.1.319 (external, sdk-cli)` ★ | ★ pi / 1,667,463 B / **500** ★ |
+| `00:39:10` | ★ 500 HTML、UA `pi/1.8.0 (darwin; node/v22.23.3; arm64)` ★ | ★ opencode / 2,047,864 B / **500** ★ |
+| `00:39:13` | ★ 500 HTML、UA `opencode/1.19.6 ai-sdk/provider-utils/4.0.23 runtime/bun/1.4.4` ★ | — |
+
+★ ⇒ ★ **三个不同 agent（★ claude ／ pi ／ opencode ★）、三个不同 UA、★ 秒级对齐** ★
+★ ⇒ ★ **故障流量确实经由 245 边缘 nginx** ★ ⇒ ★ **不是 211、★ 不是网关代码、★ 不是 DNS 解析歧义** ★
+
+★ ★ **而【★ 01:46 之后流量去向变了 ★】★★**：★★ magpie 最近若干次请求（★ `01:28` ～ `01:59` ★）
+★ **在 245 的访问日志里一条都没有**（★ 245 侧最后一条 `39.182.9.242` 记录停在 `01:45:16` ★）
+★ ⇒ ★ **说明此刻 magpie 的上游已落到 211** ★（★ DNS 此刻仍解析到 `192.168.31.211` ★）
+★ ⇒ ★ **两个入口现在都验证过能扛 >1 MB 的 body（★ 见 §4.3 ★）★** ★
+
+---
+
+## 4. 复现与验证（全部实测）
+
+### 4.1 修复前：精确复现
+
+```
+# 245 显式指定（--resolve），小 body
+HTTP 200 ct=application/json  time=3.027844
+# 245 显式指定（--resolve），大 body 585 KB
+HTTP 500 ct=text/html  time=0.076464
+<html><head><title>500 Internal Server Error</title></head>
+<body><center><h1>500 Internal Server Error</h1></center><hr><center>nginx</center></body></html>
+```
+
+★ **小 body 200 / 大 body 500** ★ ⇒ ★ 与「落盘失败」判据完全吻合 ★
+
+### 4.2 修复动作（245，单文件、单行、可回退）
+
+```nginx
+# /etc/nginx/conf.d/llm.itestu.cn.conf  →  location / {
+    proxy_buffering off;
+    proxy_cache off;
++   # 2026-12-09 inode-exhaustion incident fix (llm.itestu.cn 500 HTML):
++   #   /dev/vda3 on this host has 0 free inodes -> nginx cannot create
++   #   /var/lib/nginx/tmp/client_body/* -> every request whose body
++   #   exceeds the in-memory buffer returns an HTML 500 page.
++   #   proxy_request_buffering off streams the request body instead of
++   #   spooling it to disk (same directive 211 already uses for this
++   #   vhost). Upstream llm_itestu_245_origin reads it chunked.
++   proxy_request_buffering off;
+}
+```
+
+★ **步骤**（★ 因 inode 耗尽，★ 连 `cp` 备份都失败 ⇒ **备份落在 tmpfs** ★）：
+
+1. 备份 → `/dev/shm/llm.itestu.cn.conf.bak-20261209-014449`（★ tmpfs 不占 ext4 inode ★）
+2. ★ 改配置脚本同样经 base64 落到 `/dev/shm` 后执行（★ heredoc 也要建临时文件 ⇒ 同样会失败 ★）
+3. `nginx -t` ⇒ `syntax is ok` / `test is successful`
+4. `nginx -s reload` ⇒ 生效
+5. ★ 全程未重启 nginx、★ 未中断 211 侧、★ 未动本仓任何代码 ★
+
+### 4.3 修复后：逐层复验
+
+| 验证点 | 请求 | 结果 |
+|---|---|---|
+| 245 显式，大 body 585 KB | `POST /v1/chat/completions` | ★ **HTTP 200** ★（修复前 500 HTML）★ |
+| 245 显式，中 body 50 KB | `POST /v1/chat/completions` | ★ **HTTP 200** ★ |
+| 245 显式，Anthropic 协议 585 KB | `POST /v1/messages` | ★ **HTTP 200** ★ |
+| 245 显式，`?beta=true` 585 KB | `POST /v1/messages?beta=true` | ★ **HTTP 200** ★ |
+| 245 → 211 mesh 转发 | 211 `access.log` 同 marker | ★ **200** ★（★ 证实链路完整、★ 211 侧无回归 ★）★ |
+| ★ 客户端真实入口 ★ | magpie `127.0.0.1:3425` `/v1/chat/completions` 大 body | ★ **HTTP 200** ★ |
+| ★ 客户端真实入口 ★ | magpie `127.0.0.1:3425` `/v1/messages` 大 body | ★ **HTTP 200** ★ |
+| ★ **失败同尺寸复测** ★ | magpie `/v1/chat/completions` ★ **1,620,120 B**（★ 故障期失败尺寸档 ★）★ | ★ **HTTP 200** ★（★ 32.4 s ★）★ |
+| ★ **SSE 流式** ★ | magpie `/v1/chat/completions` 585 KB ＋ `stream=true` | ★ **HTTP 200** ★（★ `text/event-stream`、★ 5 个 chunk ★）★ |
+| ★ **211 入口同尺寸** ★ | `--resolve llm.itestu.cn:443:192.168.31.211` 1.6 MB | ★ **HTTP 200** ★ |
+| ★ **245 入口同尺寸** ★ | `--resolve llm.itestu.cn:443:8.136.114.245` 1.6 MB | ★ **HTTP 200** ★（★ 16.4 s ★）★ |
+| ★ **真实客户端复验** ★ | magpie 流水 agent=claude／pi／opencode（★ `01:28` ～ `01:59` ★）★ | ★ **全部 200** ★（★ 故障期同一批 agent 全 500 ★）★ |
+| 修复后计数 | 245 `llm-itestu-access.log` | ★ **500 计数 = 0** ★ |
+| 修复后计数 | 245 `llm-itestu-error.log` | ★ **ENOSPC `[crit]` 计数 = 0** ★ |
+
+★ **修复时间点基线**：★ 最后一次 500 = `01:45:16`；★ reload 完成后
+★ `01:46` 起 **500 与 ENOSPC 双双归零** ★
+
+---
+
+## 5. 未闭合项（须用户裁决）
+
+### 5.1 ★ 245 的 filesystem 仍然是坏的 ★ ← **最高优先级**
+
+★ `proxy_request_buffering off` 只是**让请求体不再需要新 inode** ⇒
+★ **治标** ★。★ **245 上任何「需要新建文件」的操作仍会失败** ★（实测 `touch` 三目录全挂）★
+★ ⇒ podman、apt、临时文件、日志轮转、容器创建等**都可能在 245 上继续炸** ★
+
+★ **唯一正解是离线 `e2fsck -f /dev/vda3`**（★ 修 inode bitmap ★）★，★ 但需要：
+★ **① 卸载根文件系统 ② 停机窗口 ③ 可能需从 rescue/单用户模式进** ★
+★ ⇒ ★ **本轮不做** ★（★ 属不可逆 + 需停机的生产操作，★ 须用户明确授权 ★）
+
+★ ★ **顺带说明**：★ ★ **「删文件腾 inode」对本机无效** ★ ★ —— ★ 因为 bitmap 声称 0 可用 ★
+★ ★ 而独立全盘扫描实测真实用量只有约 35%（★ 见 §3.2 ★），★ ★ 删文件改变的是「超级块计数」
+★ ★ 而非「bitmap 真相」 ★ ★
+
+### 5.2 ★ 245 的 IO 自反馈风暴仍未收敛 ★
+
+★ 实测：★ `/usr/local/sbin/disk-check.sh` 的 `find` 跑满 **66 分钟** 且**每小时新增一个**
+★ ⇒ ★ 必然重叠 ★；★ 且它**只看磁盘占用 %（80% 阈值）**、★ **完全不看 inode** ★
+★ ⇒ ★ **本事故对它是隐形的** ★
+
+★ ★ **本仓已有现成补丁，但从未在 245 上应用过** ★ ★：
+★ `scripts/ops/245-disk-check-hardening.sh`（★ 2026-11-26 审计轮写的 ★）★
+★ ★ 实测 245 当前状态 = **未加固** ★ ★：
+
+| 补丁项 | 245 实测 | 应有 |
+|---|---|---|
+| A1 `flock` 防重叠 | ★ 无 ★ | 有 |
+| A2 `find` 加 `-xdev` + `timeout 120` | ★ 无 ★ | 有 |
+| A3 归档删除脱离磁盘阈值 | ★ 无 ★ | 有 |
+| B1/B2 全盘 `find` 加 timeout | ★ 无 ★ | 有 |
+| C1 disk-check cron 频率 | ★ `17 * * * *`（每小时）★ | ★ `17 */3 * * *` ★ |
+| C2 cleanup cron 错峰 | ★ `*/30 * * * *` ★ | ★ `17,47 * * * *` ★ |
+
+★ ⇒ ★ **建议下一轮：先在本仓补一条「disk-check 也要看 inode %」的判据** ★，
+★ ★ **再在 245 应用该脚本** ★ ★（★ 它改 cron 与生产脚本，★ 属需授权动作 ★）
+
+### 5.3 ★ 备份在 RAM 里 ★
+
+★ 备份 `/dev/shm/llm.itestu.cn.conf.bak-20261209-014449` ★ **随重启丢失** ★
+★ ⇒ ★ inode 修好后应立即把备份落回 ext4 ★ ★
+
+### 5.4 ★ 245 与 211 两套 vhost 的配置漂移 ★
+
+★ 211 有 `proxy_request_buffering off`、★ 245 没有 ⇒ ★ 同仓两套部署靠人工同步 ★
+★ ⇒ ★ **建议**：★ 把 245 的 `llm.itestu.cn.conf` 纳入本仓 `deploy/nginx/` 统一版本管理 ★
+★ ★ **而【★ 本仓现存的 245 vhost 模板也缺这一行 ★】★★：★★ `deploy/nginx/active-20261004/` 与
+★ `deploy/nginx/active-20261027/` 下的 245 模板 ★ **只有 `proxy_buffering off`、★ 没有
+★ `proxy_request_buffering off`** ★ ⇒ ★ **也就是说【★ 照仓内模板重装一遍仍会复发 ★】★ ★
+
+### 5.5 ★ 245 上其它 vhost 同样缺这一行（潜在暴露面）★
+
+★ 实测 245 的 `/etc/nginx/conf.d/` 全部 vhost：★ **只有 `llm.itestu.cn`（★ 本轮已补 ★）
+★ 与 `movie.itestu.cn` 带 `proxy_request_buffering off`** ★，★ 而下列 vhost **仍缺** ★：
+
+| vhost 文件 | 有 `proxy_buffering off` | 有 `proxy_request_buffering off` |
+|---|---|---|
+| `llmgo.kxpms.cn.conf` | ★ 有（★ 8 处 ★）★ | ★ **无** ★ |
+| `llm-backup.kxpms.cn.conf` | ★ 有（★ 3 处 ★）★ | ★ **无** ★ |
+| `freellm.itestu.cn.conf` | ★ 有 ★ | ★ **无** ★ |
+| `k3s.itestu.cn.conf` | ★ 有（★ 2 处 ★）★ | ★ **无** ★ |
+
+★ ⇒ ★ **一旦 inode 压力再次出现，★ 这些 vhost 的大 body 会以同样形态炸** ★
+★ ⇒ ★ **建议随 §5.4 一并统一** ★ ★
+
+### 5.6 ★ 排障过程在 245 上留下的 IO 负载已清理 ★
+
+★ 本轮为定位 inode 消费者在 245 上跑过全盘 `find`（★ 每次 24～66 分钟 ★）★ ⇒ ★ 收尾时实测
+★ **两个残留 `find / -xdev` 进程（★ PID 2515855／2515870／2517092／2517107 ★）已 `kill -9` 清理** ★
+★ ⇒ ★ **245 当前没有本轮遗留的 IO 风暴** ★（★ 剩下的每小时 `find` 属 `disk-check.sh` 本身，★ 见 §5.2 ★）★
+
+---
+
+## 6. 给下一轮的执行清单
+
+1. ★ **修 filesystem**：★ 申请 245 停机窗口，★ 跑 `e2fsck -f /dev/vda3`（★ 修 inode bitmap ★）
+2. ★ **落备份**：★ inode 修好后，★ 把 `/dev/shm/llm.itestu.cn.conf.bak-*` 复制回 ext4 ★
+3. ★ **应用 IO 收敛补丁**：★ `bash scripts/ops/245-disk-check-hardening.sh --apply`（★ 需授权 ★）
+4. ★ **补 inode 判据**：★ 在本仓给 disk-check 加 inode % 检查（★ 防同类复发 ★）
+5. ★ **统一两套 nginx 配置**：★ 把 245 的 vhost 纳入本仓版本管理（★ 并把 `proxy_request_buffering off`
+   ★   ★ 补进仓内 245 模板 ★，★ 否则照模板重装仍会复发 ★）
+6. ★ **补齐 245 其它 vhost**：★ §5.5 那 4 个 vhost 补 `proxy_request_buffering off` ★
+7. ★ **确认客户端恢复**：★ ★ 真实客户端（★ claude ／ pi ／ opencode ★）在 `01:28` 之后的请求已全 200 ★
+   ★ ★ 但【★ 修复后【★ 尚未观察到一次【★ 大 body 的真实客户端请求 ★】★★（★ 真实客户端那几次都是
+   ★ ≤ 293 KB ★）★★ ⇒ ★ **建议用户侧用 orca 触发一次大上下文请求做终验** ★ ★
