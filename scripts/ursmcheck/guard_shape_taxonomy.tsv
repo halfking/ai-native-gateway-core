@@ -85,6 +85,7 @@ scripts/verify-columnar-sync.sh	gate	true	自判成败的检查脚本：★ 失�
 scripts/verify-config.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 scripts/verify-data-init-execute-contract.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 scripts/verify-data-permissions.sh	gate	true	自判成败的权限验证：★ **本轮修的哑弹** —— 之前只 `echo "❌"`、★ 末尾是几句建议 ⇒ ★ 永远退出 0 ⇒ ★ 现在失败计数 ＋ 末尾 `exit 1` ★
+scripts/verify-deploy-sidebar-collapse.sh	census	false	部署验证**报告**脚本、★ 只打印文字报告（★ 「侧栏折叠功能部署验证报告」 ★）⇒ ★ 全文件**无任何 `exit`**（★ 本轮实测：★ `grep -n exit` 零命中 ★）⇒ ★ 它的退出码不承载判据语义（★ `set -e` 下任一子命令失败会带出非零码、★ 但脚本本身不判定成败 ★）⇒ ⇒ 定性为 census
 scripts/verify-deployment-switch.sh	gate	true	自判成败的部署切换验证：★ **本轮修的哑弹** —— 之前 `((errors++))` 在 `set -e` 下第一次失败就中止（★ 计数器自己撞了 set -e ★）⇒ ★ 末尾的失败汇总分支是**死代码** ⇒ ★ 现在改成赋值式计数 ＋ 末尾 `exit $?` ★
 scripts/verify-deployment.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 scripts/verify-f3-quota-attribution.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
@@ -100,6 +101,8 @@ scripts/verify-per-model-breaker.sh	gate	true	自判成败的检查脚本：★ 
 scripts/verify-pricing-audit-fixes.sh	gate	true	自判成败的**生产环境**验证：★ **本轮修的哑弹** —— 之前只 `echo "❌"` ⇒ ★ 永远退出 0 ⇒ ★ 而它验的是生产 ⇒ ★ 最不该「验不过却绿」⇒ ★ 现在失败计数 ＋ 末尾 `exit 1` ★
 scripts/verify-pricing-management-211.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 scripts/verify-privacy-compliance.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
+scripts/verify-quota-integrity.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出（★ 本轮实测：★ 8 处 `exit 1` ★）⇒ 退出码承载判据语义
+scripts/verify-sidebar-collapse.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出（★ 本轮实测：★ 4 处 `exit 1` ★）⇒ 退出码承载判据语义
 scripts/verify-statistics-api-endpoints.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 scripts/verify-statistics-pages.sh	gate	true	自判成败的检查脚本：★ 失败时以非零码退出 ⇒ 退出码承载判据语义
 scripts/verify-subscription-plans-api.sh	gate	true	自判成败的**套餐 API 验证**脚本：★ L417 轮**修掉了它原本的哑弹** —— 此前 `--connect-timeout5`／`-w "%{http_code}""$API_URL"`／`Bearer$ADMIN_TOKEN`／`"base_price_cents""is_active"` 四处缺空格 ⇒ ★ 脚本在第 0 步就退出 1／2／**永远验不到任何东西** ⇒ ★ 另有失败分支只 `echo ❌` 不改退出码 ⇒ ★ 本轮改成失败计数（`FAIL_COUNT=$((FAIL_COUNT + 1))`）＋ 末尾 `exit 1` ⇒ ★ 退出码现在真的承载判据语义

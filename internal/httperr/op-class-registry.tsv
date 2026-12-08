@@ -314,6 +314,8 @@ invalid session filter options	read	admin/session_filter_options_v2.go:54
 invalid session personnel statistics	write	admin/session_people_v2.go:123
 iterate error analysis queue failed	read	admin/pi_analysis_handler.go:381
 iterate error analysis results failed	read	admin/pi_analysis_handler.go:507
+iterate org usage trend rows failed	read	admin/org_usage_trends.go:130
+iterate org users failed	read	admin/org_usage_trends.go:264
 iterate parse-failed results failed	read	admin/pi_analysis_forensics.go:350
 iterate routing health checks failed	read	admin/health_check_handlers.go:80
 iterate self-check model stats failed	read	admin/self_check_handlers.go:881
@@ -325,7 +327,7 @@ kpi query failed	read	admin/user_usage_stats.go:345
 license lookup failed	read	licensing/customer_api.go:220,licensing/customer_api.go:275,licensing/customer_api.go:611
 license lookup write failed	write	licensing/customer_api.go:565
 list approvals failed	read	admin/session_approval.go:126
-list billing modes failed	read	admin/billing_handlers.go:134
+list billing modes failed	read	admin/billing_handlers.go:139
 list devices failed	read	licensing/admin_api.go:242
 list events failed	read	admin/route_incidents.go:210,fault/admin_api.go:137
 list failed	read	admin/handoff_logs_handler.go:188,admin/handoff_logs_handler.go:195
@@ -337,9 +339,9 @@ list module features failed	read	licensing/module_api.go:35
 list modules failed	read	licensing/module_api.go:31
 list nodes	read	admin/proxy.go:1093,admin/proxy.go:543,admin/proxy.go:589
 list offline requests failed	read	licensing/admin_api.go:287
-list packs failed	read	admin/billing_handlers.go:260
+list packs failed	read	admin/billing_handlers.go:265
 list parse-failed results failed	read	admin/pi_analysis_forensics.go:338
-list plans failed	read	admin/billing_handlers.go:152
+list plans failed	read	admin/billing_handlers.go:157
 list query failed	read	admin/format_anomalies.go:187,admin/model_integrity.go:221,admin/request_anomalies.go:72
 list reconciliation records failed	read	admin/provider_cost_reconciliation.go:153
 list rules failed	read	fault/admin_api.go:70
@@ -417,6 +419,8 @@ query error analysis stats failed	read	admin/pi_analysis_handler.go:934
 query failed	read	admin/audit_log.go:107,admin/audit_operations.go:225,admin/candidate_failure_handlers.go:193,admin/candidate_failure_handlers.go:268,admin/candidate_failure_handlers.go:338,admin/catalog.go:90,admin/compression_sessions.go:141,admin/compression_stats.go:400,admin/credential_keys.go:102,admin/credential_keys.go:209,admin/credential_models.go:64,admin/data_lifecycle.go:296,admin/data_lifecycle.go:331,admin/data_lifecycle.go:490,admin/data_lifecycle_attachments.go:242,admin/data_lifecycle_attachments.go:337,admin/data_lifecycle_attachments.go:427,admin/data_lifecycle_metrics.go:127,admin/free_pool_extra.go:1251,admin/keys.go:1552,admin/keys.go:1779,admin/keys.go:512,admin/keys.go:541,admin/keys.go:595,admin/keys.go:767,admin/keys.go:923,admin/logs.go:1000,admin/logs.go:1101,admin/logs_summary.go:106,admin/logs_summary.go:496,admin/model_policies.go:215,admin/no_topic_session.go:249,admin/org_model_policies.go:228,admin/orgs.go:200,admin/pricing.go:132,admin/pricing.go:378,admin/pricing.go:751,admin/pricing.go:975,admin/probe_history.go:118,admin/probe_history.go:176,admin/probe_history.go:408,admin/probe_history.go:584,admin/probe_lane_read.go:162,admin/probe_lane_read.go:223,admin/probe_lane_read.go:290,admin/provider_credential.go:1294,admin/provider_credential.go:256,admin/provider_diagnose.go:89,admin/provider_models.go:295,admin/provider_models.go:592,admin/provider_models.go:61,admin/provider_offer_force_recover.go:1065,admin/provider_offer_force_recover.go:1110,admin/provider_offer_force_recover.go:456,admin/providers.go:641,admin/providers.go:80,admin/routing.go:1965,admin/routing.go:2017,admin/routing.go:2102,admin/routing.go:2372,admin/routing.go:2548,admin/routing.go:2795,admin/routing.go:3253,admin/routing.go:3466,admin/routing.go:3585,admin/routing.go:3706,admin/routing.go:410,admin/routing.go:5015,admin/session_analytics_breakdown.go:141,admin/session_analytics_breakdown.go:189,admin/session_analytics_breakdown.go:244,admin/session_analytics_timeseries.go:223,admin/session_analytics_timeseries.go:299,admin/session_analytics_timeseries.go:370,admin/session_analytics_timeseries.go:475,admin/session_analytics_top.go:175,admin/session_analytics_top.go:264,admin/session_audit.go:562,admin/session_clusters_handler.go:110,admin/session_health_api.go:121,admin/session_online.go:143,admin/session_online.go:391,admin/session_online.go:406,admin/session_state_handlers.go:276,admin/session_turns_tree.go:183,admin/settings.go:369,admin/tenants.go:285,admin/tenants.go:653,admin/tenants.go:716,admin/usage.go:1107,admin/usage.go:945,admin/usage_provider_detail.go:109,admin/usage_provider_detail.go:176,admin/usage_provider_models.go:125,admin/usage_provider_models.go:74,admin/user_profile.go:1059,admin/user_profile.go:1310,admin/user_profile.go:1483,admin/user_profile.go:446,admin/user_usage_stats.go:147,admin/user_usage_stats.go:174,admin/user_usage_stats.go:195,admin/users.go:676
 query log	read	admin/feishu_handlers.go:418
 query members failed	read	admin/orgs.go:311,admin/orgs.go:329
+query org usage trends failed	read	admin/org_usage_trends.go:103
+query org users failed	read	admin/org_usage_trends.go:237
 query org wallet failed	read	admin/billing_three_tier.go:211
 query org wallets failed	read	admin/billing_three_tier.go:108
 query queue item failed	read	admin/pi_analysis_fix_apply.go:376
@@ -492,6 +496,8 @@ save title	write	admin/session_title.go:498
 scan	read	admin/feishu_handlers.go:135,admin/feishu_handlers.go:429,admin/model_credibility.go:149,admin/model_iq.go:109,admin/model_iq.go:178,admin/model_iq.go:242
 scan catalog failed	read	admin/provider_offer_force_recover.go:475
 scan failed	read	admin/channels.go:138,admin/channels.go:331,admin/credential_keys.go:124,admin/credential_models.go:81,admin/model_credibility.go:294,admin/model_credibility.go:319,admin/provider_models.go:136,admin/provider_models.go:352,admin/session_clusters_handler.go:120
+scan org usage trend point failed	read	admin/org_usage_trends.go:117
+scan org user failed	read	admin/org_usage_trends.go:256
 scan org wallet failed	read	admin/billing_three_tier.go:117
 scan plan failed	read	admin/subscription_plans.go:364
 scan session failed	read	admin/turns_sessions.go:324

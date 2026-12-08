@@ -56,8 +56,12 @@
 #gen_append	2026-12-04 审计轮 —— 补 13 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 812 行逐字保留，含人工改判）
 #gen_append	2026-12-04 L330 轮 —— 补 1 条新增路由（★ 上游 1526cae03e「增强系统配置管理功能」带入的 /api/admin/system-config-unified；★ 无探测观测 ⇒ 裁决按静态分级推导；★ 既有 825 行逐字保留 ★）
 #gen_append	2026-10-29 审计轮 —— 补 2 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 826 行逐字保留，含人工改判）
+#gen_append	2026-12-07 L417／第 288 轮 —— 补 10 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；★ 既有 828 行**逐字保留**、★ 含人工改判 ★）—— ★ 成因＝★ 本轮用 `scripts/audit/extract-admin-routes.sh --update-snapshot` 刷新了路由快照（★ 828 → **838** 行 ★）⇒ ★ 路由清单**净增 10 个注册点**（★ 逐条 diff 可查：★ `installer-gui/cmd/http-gui/main.go` **3** 条、★ `admin/billing_handlers.go` **5** 条、★ `cmd/gateway/main.go` **2** 条 ★）⇒ ★ 本 10 行由仓内生成器 `scripts/audit/post-surface-probe.sh ledger` 产出（★ 静态分级来自 `scripts/audit/post-surface-classify.py`、★ 裁决按 `verdict=derive(class,bucket,excluded)` 推导 ★）★★
+#gen_append	2026-10-29 审计轮 —— 补 1 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 838 行逐字保留，含人工改判）
+#gen_append	2026-10-29 审计轮 —— 补 2 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 839 行逐字保留，含人工改判）
 /	ANY	cmd/gateway/main.go:7193	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /	ANY	cmd/gateway/main.go:7196	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
+/	ANY	installer-gui/cmd/http-gui/main.go:70	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /.well-known/oauth-protected-resource	GET	mcp/http.go:46	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /.well-known/oauth-protected-resource	GET	mcp/http.go:46	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /.well-known/oauth-protected-resource	GET	mcp/http.go:46	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
@@ -142,6 +146,7 @@
 /api/admin/billing/modes	ANY	admin/billing_handlers.go:54	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET 可用计费模式（super_admin）
 /api/admin/billing/plans	ANY	admin/billing_handlers.go:55	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET/POST 套餐（super_admin）
 /api/admin/billing/quotas/	ANY	admin/billing_handlers.go:56	read		200	not-executed	not-probed-not-reached	★ 2026-11-29 billing 接线包新增：GET 配额使用（super_admin；读 Redis 配额视图，未装配 503）
+/api/admin/billing/usage-stats	GET	admin/billing_handlers.go:67	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/admin/bills	GET	admin/handler.go:1891	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/admin/bills/batch-mark-paid	POST	admin/handler.go:1890	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/admin/bills/{id}	GET	admin/handler.go:1892	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
@@ -477,6 +482,8 @@
 /api/admin/storage/config	ANY	admin/handler.go:1238	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/storage/config/test-path	ANY	admin/handler.go:1239	write	400-guard			not-probed-writes	★ 静态分级：写库
 /api/admin/storage/migration-state	ANY	admin/handler.go:1241	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
+/api/admin/subscription-plans	ANY	admin/billing_handlers.go:61	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/api/admin/subscription-plans/	ANY	admin/billing_handlers.go:62	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/admin/system-config-unified	ANY	admin/system_config_unified.go:58	read				not-probed-not-reached	★ 静态分级 read（★ 分类器 post-surface-classify.py 实测；★ handler 只 GET、非 GET 返 405 ⇒ 无写库调用 ★）；★ 未探测 ⇒ 需查
 /api/admin/system-config-unified/env/reveal	ANY	admin/system_config_env.go:133	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/admin/system-config-unified/env/write	ANY	admin/system_config_env.go:134	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
@@ -514,6 +521,8 @@
 /api/admin/tenants	ANY	admin/handler.go:1028	read		400	validated	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/tenants/	ANY	admin/handler.go:1029	read		400	validated	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/tenants/v2/{code}/stats	ANY	admin/handler.go:1185	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/api/admin/tenants/{tenant_id}/subscribe	POST	admin/billing_handlers.go:63	write	r.Body			not-probed-writes	★ 静态分级：写库
+/api/admin/tenants/{tenant_id}/subscription	GET	admin/billing_handlers.go:64	read	json-decode			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/admin/tools/get	ANY	cmd/gateway/main.go:7570	read	400-guard	405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/tools/list	ANY	cmd/gateway/main.go:7569	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/admin/tools/reload	ANY	cmd/gateway/main.go:7568	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
@@ -625,6 +634,7 @@
 /api/free-pool/temp-email	ANY	admin/handler.go:1462	external	json-decode			not-probed-external	★ 静态分级：出网调用
 /api/free-pool/temp-email/poll	ANY	admin/handler.go:1463	external	json-decode			not-probed-external	★ 静态分级：出网调用
 /api/health/system	ANY	cmd/gateway/main.go:6614	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
+/api/install	ANY	installer-gui/cmd/http-gui/main.go:73	external	r.Body			not-probed-external	★ 静态分级：出网调用
 /api/key-applications	ANY	admin/handler.go:1387	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/key-applications/	ANY	admin/handler.go:1388	read	400-guard	405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/keys	ANY	admin/handler.go:1385	read		409	validated	post-verified-no-side-effect	★ 可证明零副作用
@@ -665,6 +675,8 @@
 /api/models/name-mapping	ANY	admin/handler.go:1391	read		400	validated	post-verified-no-side-effect	★ 可证明零副作用
 /api/models/name-mapping/	ANY	admin/handler.go:1392	read		404	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/my/profile	ANY	admin/handler.go:1218	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/api/org/{org_id}/usage-trends	GET	admin/billing_handlers.go:71	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/api/org/{org_id}/users	GET	admin/billing_handlers.go:72	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/pricing/	ANY	admin/handler.go:1487	read		404	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/providers	ANY	admin/handler.go:1354	read		400	validated	post-verified-no-side-effect	★ 可证明零副作用
 /api/providers/	ANY	admin/handler.go:1355	read	400-guard	400	validated	post-verified-no-side-effect	★ 可证明零副作用
@@ -765,6 +777,7 @@
 /api/v1/plugins/{id}/uninstall	POST	cmd/gateway/main.go:6832	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/v1/prompts/optimize	ANY	cmd/prompt-optimizer/main.go:285	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查；★ 本条属【独立服务进程】cmd/prompt-optimizer（不接网关公网面，见 docs/hooks/prompt-optimization.md）
 /api/v2/capabilities	ANY	cmd/gateway/main.go:6633	unknown				not-probed-unresolved	★ 静态分级：解析不出
+/api/validate	ANY	installer-gui/cmd/http-gui/main.go:74	external	r.Body			not-probed-external	★ 静态分级：出网调用
 /api/vendors/credentials/{id}/error-detail	ANY	admin/handler.go:1384	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/webhooks/casdoor/approval	ANY	examples/approval_integration/main.go:192	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/webhooks/dingtalk/approval-callback	POST	api/dingtalk_callback.go:307	unknown				not-probed-unresolved	★ 静态分级：解析不出
@@ -788,6 +801,7 @@
 /health	GET	mcp/control.go:116	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /healthz	ANY	cmd/gateway/main.go:6602	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /healthz	GET	mcp/control.go:109	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/healthz	GET	mcp/control.go:117	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /healthz/full	ANY	cmd/gateway/main.go:6603	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /internal/telemetry/fallback-buffer/	ANY	cmd/gateway/main.go:6668	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /internal/v1-write-liveness	ANY	cmd/gateway/main.go:6677	unknown				not-probed-unresolved	★ 静态分级：解析不出
@@ -839,6 +853,7 @@
 /tools/{name}	PUT	mcp/control.go:125	read	r.Body			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /tools/{name}	PUT	mcp/control.go:125	read	r.Body			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /tools/{name}	PUT	mcp/control.go:125	read	r.Body			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
+/v1/account	ANY	cmd/gateway/main.go:7618	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /v1/approvals/	ANY	admin/handler.go:1322	read	400-guard	405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /v1/audio/analyze	ANY	cmd/gateway/main.go:6975	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /v1/audio/converse	ANY	cmd/gateway/main.go:7814	unknown				not-probed-unresolved	★ 静态分级：解析不出
@@ -877,6 +892,7 @@
 /v1/sessions/	ANY	cmd/gateway/main.go:7083	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /v1/summarize	ANY	cmd/gateway/main.go:6979	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /v1/summarize/title	ANY	cmd/gateway/main.go:6980	unknown				not-probed-unresolved	★ 静态分级：解析不出
+/v1/users/me	ANY	cmd/gateway/main.go:7619	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /v1/userscript/captures	ANY	cmd/gateway/main.go:7016	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /v1/videos/generations	ANY	cmd/gateway/main.go:6988	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /v1beta/models	ANY	cmd/gateway/main.go:7018	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
@@ -884,14 +900,3 @@
 /v2/chat/completions	ANY	cmd/gateway/main_v2_pipeline.go:369	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /v2/healthz	ANY	cmd/gateway/main_v2_pipeline.go:412	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /version	ANY	cmd/gateway/main.go:6609	unknown				not-probed-unresolved	★ 静态分级：解析不出
-#gen_append	2026-12-07 L417／第 288 轮 —— 补 10 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；★ 既有 828 行**逐字保留**、★ 含人工改判 ★）—— ★ 成因＝★ 本轮用 `scripts/audit/extract-admin-routes.sh --update-snapshot` 刷新了路由快照（★ 828 → **838** 行 ★）⇒ ★ 路由清单**净增 10 个注册点**（★ 逐条 diff 可查：★ `installer-gui/cmd/http-gui/main.go` **3** 条、★ `admin/billing_handlers.go` **5** 条、★ `cmd/gateway/main.go` **2** 条 ★）⇒ ★ 本 10 行由仓内生成器 `scripts/audit/post-surface-probe.sh ledger` 产出（★ 静态分级来自 `scripts/audit/post-surface-classify.py`、★ 裁决按 `verdict=derive(class,bucket,excluded)` 推导 ★）★★
-/	ANY	installer-gui/cmd/http-gui/main.go:70	unknown				not-probed-unresolved	★ 静态分级：解析不出
-/api/admin/billing/usage-stats	GET	admin/billing_handlers.go:67	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
-/api/admin/subscription-plans	ANY	admin/billing_handlers.go:61	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
-/api/admin/subscription-plans/	ANY	admin/billing_handlers.go:62	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
-/api/admin/tenants/{tenant_id}/subscribe	POST	admin/billing_handlers.go:63	write	r.Body			not-probed-writes	★ 静态分级：写库
-/api/admin/tenants/{tenant_id}/subscription	GET	admin/billing_handlers.go:64	read	json-decode			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
-/api/install	ANY	installer-gui/cmd/http-gui/main.go:73	external	r.Body			not-probed-external	★ 静态分级：出网调用
-/api/validate	ANY	installer-gui/cmd/http-gui/main.go:74	external	r.Body			not-probed-external	★ 静态分级：出网调用
-/v1/account	ANY	cmd/gateway/main.go:7618	unknown				not-probed-unresolved	★ 静态分级：解析不出
-/v1/users/me	ANY	cmd/gateway/main.go:7619	unknown				not-probed-unresolved	★ 静态分级：解析不出

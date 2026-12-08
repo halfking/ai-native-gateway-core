@@ -68,7 +68,8 @@ docs/06-deployment/04-runbooks/runbooks/2026-10-04-ursm-snapshot-partitioning-de
 docs/06-deployment/04-runbooks/runbooks/2026-10-04-ursm-write-amplification-measurement.md	4a77e098344f808e1c1252ee0d54d5f9182f43e0	2026-10-31	533	0	
 docs/12小时内修订审计-2026-12-06-0745.md	a91e707b0ce47d28db7930a8ce586e018756c2b1	2026-12-07	19	0	
 docs/12小时内修订审计-2026-12-06-0815.md	ee5047cba7822304a49050c51569d47fe7365442	2026-12-06	3	0	
-docs/12小时内修订审计-2026-12-08-0146.md	51294854f2c27562fe8469d1f2a490f472e97efc	2026-12-08	1	0	
+docs/12小时内修订审计-2026-12-08-0146.md	7983ee5303ddf2a486ba7cda4818b5389378b0cf	2026-12-08	2	0	
+docs/12小时内修订审计-2026-12-08-0806.md	e145dbc9d482a898e981b8383a64fd3096d3171e	2026-12-08	3	0	
 docs/2026-11-09-项目现状分析与整理.md	27914d678408476612b93fb0fb7ef872d75314c1	2026-11-09	39	0	
 docs/2026-11-23-production-verification-report.md	3f3823cfab760af16c4c2c8e64fc922307fecbd2	2026-11-23	1	0	
 docs/2026-11-23-tiered-security-final-verification.md	111b884c04020efa9466cd44e61e08bdc5b0fcc2	2026-11-23	1	0	
@@ -894,7 +895,7 @@ docs/audit/2026-10-24-R76-compression-sessions生产恒500根因与修复.md	4ba
 docs/audit/2026-10-24-R80-端点变快但数据变错-截断摘要被当完整结果缓存.md	9c9995d21d8954e540f222b2f1a52da8733c7965	2026-10-24	2	0	
 docs/audit/2026-10-24-R82-备份摘要读法回归-53个文件单遍gzip读不出.md	8ccde02c640520c38668cc75318535bc1a5f234a	2026-10-24	2	0	
 docs/audit/2026-10-24-R84-turns-sessions-500-排序键无索引可提供.md	588d85b84804e1ce72acd0e1e680f6e1147b7a59	2026-10-24	1	0	
-docs/audit/2026-10-24-magpie-v0.1.1367-改造落地审计.md	1dfcc485ca0b26ab39f0999be0dc8d98a860a4a6	2026-12-08	82	0	
+docs/audit/2026-10-24-magpie-v0.1.1367-改造落地审计.md	1e59a5a5f96d49d09a1f3fc8101b12b85a4e4dcd	2026-12-08	82	0	
 docs/audit/2026-10-25-R153-变异脚本隔离副本化与迁移顺序门.md	a9ae7aa50fe754a62921f1a4e1483c2c859d659e	2026-10-25	1	0	
 docs/audit/2026-10-25-文案门扩源码面与普通属性插值门.md	92802ad69b52c9a894ce824e4ac56b2ac77402cf	2026-10-25	2	0	
 docs/audit/2026-10-25-移动端破折号清零与判据盲区.md	259a61cedaf70a65dc1fee81e7afbac4d91f8e35	2026-10-25	1	0	
@@ -1144,7 +1145,7 @@ docs/audit/2026-11-30-双周审计-行号锚复合锚根治.md	d4b2f0e8b2e6bcf0c
 docs/audit/2026-11-30-根目录48份存量md迁移排期与引用清单.md	660252a80d219a5f2aeec5d1270f32b08b134917	2026-11-30	30	0	
 docs/audit/2026-11-30-行号锚根治形态方案与影响面清单.md	660252a80d219a5f2aeec5d1270f32b08b134917	2026-11-30	34	0	
 docs/audit/2026-12-04-legacy-items-investigation.md	f2b4d79a6cadfaa7d785827e106e2bb8164f053e	2026-12-05	5	0	
-docs/audit/2026-12-07-Codex-web_search误判为远端态-根修.md	4860cabbce80192bf0b240cc930a390908c502d0	2026-12-08	4	0	
+docs/audit/2026-12-07-Codex-web_search误判为远端态-根修.md	76ef2ccaf60a56da42d5a8330c7b833044d8dd3e	2026-12-08	4	0	
 docs/audit/2026-12/2026-12-04-L332-owner拍板项落地轮-交接文档.md	42de9d54fdbffef0ef14b0835e56dc3f99eab711	2026-12-04	1	0	
 docs/audit/2026-12/2026-12-05-mock-only压测报告-14场景-URSM-shadow口径-L356-口径与归因.md	1066c8c84f19d345d98fbb9d2c209f4e27097473	2026-12-05	3	3	
 docs/audit/2026-12/2026-12-05-简易与专家模式切换审计.md	97c4920a09104e74eb65f4fc68d9a4b2c1b856bf	2026-12-05	26	0	
@@ -1164,7 +1165,7 @@ docs/audit/2026-12/2026-12-06-L385-保留区降级边界.md	dda41d403a60d8bc52ed
 docs/audit/2026-12/2026-12-06-L395-读缓存与降级失效竞态.md	a4241e1f1e211943a1a1791edc4ad9971d321196	2026-12-06	19	19	
 docs/audit/2026-12/2026-12-07-L407-母语者校对工作单.md	179e655230c0b01dfe3519bc18085d1e35fb8cb5	2026-12-07	7	7	★ 2026-12-07 L407／第 278 轮：★ 交接文档第 ⑤ 项「★ 请母语者校对本轮补译的 36 处 ★」本车道**无法独力完成**⇒ ★ 本文件是**给母语者过目的材料**、★ 不是校对结论 ★ ★ ⇒ ★ 16 键（ar-SA 16／de-DE 6／es-ES 5／fr-FR 5／ja-JP 5）× 7 语种的**当前树运行时真值**（★ 复用仓内 scanner.ts 的 loadLocale／vm 求值口径 ★）★ ⇒ ★ 机器已判掉的部分（★ 句首大写、★ 原生文字、★ 登记册覆盖 ★）＋ 两处请重点看（★ ar 的 iaPreview 5 键 ＋ nav.group 9 键；★ fr 的 commerce／extensions ★）＋ 回报格式 ★ ⇒ ★ 台账 L407 块「未闭合项①」的落点 ★
 docs/audit/2026-12/2026-12-07-L417-全量对齐轮读数.md	79f0dc92ab87bb059a0e27197aaa5537bed44568	2026-12-07	11	3	
-docs/audit/2026-12/2026-12-08-L418-366投递通道裁决单.md	dc78d6d08b84b9fd57d77bf2d4ae25dcb0245c44	2026-12-08	1	0	
+docs/audit/2026-12/2026-12-08-L418-366投递通道裁决单.md	e145dbc9d482a898e981b8383a64fd3096d3171e	2026-12-08	1	0	
 docs/audit/2026-12/2026-12-08-L418-接班三条收口读数.md	3b3caaf10f88ed7e24b38080c6fca0b45e4fb7e4	2026-12-08	10	10	
 docs/audit/245-154-chase-blockers-2026-11-28.md	20ab493a5f71e8d76ee1772ae471ed1a75280d3a	2026-11-30	1	0	
 docs/audit/CRITICAL-AUDIT-2026-10-29-identification-round.md	1f5f4445890bb4f04dcf51ef7cb50e2524aa57c7	2026-10-29	5	0	
@@ -1563,7 +1564,7 @@ docs/statistics-standardization-implementation-plan.md	57a2332aac93b80dd70a7082b
 docs/storage/2026-09-24-hotzone-dual-mode-plan.md	4e0298a734e84168e71fae95b2b35e8be54c5882	2026-10-05	6	0	
 docs/storage/deployment-guide.md	42288f465e515012c438fc6ecd645cf8c1ca2d3f	2026-10-01	1	0	
 docs/subscription-plans-completion-checklist.md	ec601cc5dfb28fd88613df0770eb31140ec7a14a	2026-12-06	2	0	
-docs/subsystems/request-surface.md	1dfcc485ca0b26ab39f0999be0dc8d98a860a4a6	2026-12-08	3	0	
+docs/subsystems/request-surface.md	1e59a5a5f96d49d09a1f3fc8101b12b85a4e4dcd	2026-12-08	3	0	
 docs/task-audit-and-revised-plan.md	94600dd43b928222c4210b8e02f537d2e3ffe427	2026-11-23	1	0	
 docs/test-results-analysis-2026-12-02.md	d73718938ad27ef6b0b7615857c22be0cb465bfa	2026-12-02	2	0	
 docs/testing/mobile-audit-report-2026-11-11.md	526b7190c81f320a3eb201b09928c26e21b736c6	2026-11-11	1	0	
