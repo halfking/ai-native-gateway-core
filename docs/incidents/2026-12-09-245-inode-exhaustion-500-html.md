@@ -544,3 +544,99 @@ touch: cannot touch '/tmp/x_probe': No space left on device
 1. ★ **154 的只读 `e2fsck -fn` 未取到读数**：★ 跑超 1.5 h 仍在占用那台生产机的 IO、★ 本轮**主动停止** ★
    ⇒ ★ **车队表 154 那一行留空、★ 不猜** ★
 2. ★ **252 的 10 个 vhost 补丁仍未落地**：★ 生产配置未动、★ 等授权 ★
+
+---
+
+## 8. ★ 复发面收口（★ 2026-12-09 03:0x–03:2x ★）：★ 把判据做成工具 ★
+
+> ★★★ 本节回答 §5.4／§6 第 8 条留下的缺口：★ 「★ 仓内模板缺这一行 ⇒ 照模板重装仍会复发 ★」
+> ★★★ ⇒ ★ **已收口、★ 且顺带在 245 上挖出 9 处此前遗漏的活暴露面并已修** ★★★
+
+### 8.1 ★ 为什么必须做成工具：★ 手工判据漏了 http 级继承 ★
+
+★ L422 轮的手工判据是「★ `client_max_body_size` > 1 MB ⇒ 请求体必落盘 ★」，★ 扫的时候是**逐文件** grep ★
+★ ⇒ ★ **漏掉了 http 级继承** ★：★ 实测 245 的 `/etc/nginx/nginx.conf` 在 http 级就有 `client_max_body_size 100m;`
+★ ⇒ ★ **凡是没有自己写 `client_max_body_size` 的 vhost、★ 实际生效值是 100m ★**
+★ ⇒ ★ 「★ 文件里没有这行 ★」**不等于**「★ 这个 vhost 不暴露 ★」 ★
+
+★ ⇒ ★ 判定器：`scripts/tools/nginx_exposure_audit.py`（★ 按 http → server → location 三层**继承后**的有效值算 ★）
+
+```
+暴露 ⇔ 有 proxy_pass ∧ 有效 client_max_body_size > 1 MiB ∧ 有效 proxy_request_buffering ≠ off
+```
+
+★ ⇒ ★ 配套：`scripts/ops/nginx-exposure-audit.sh`（★ 只读、★ 远端把判定器从 stdin 喂进去、★ 远端零落盘 ★）
+
+### 8.2 ★ ★ 【★ 工具自带两个 bug、★ 都被验证抓出来了 ★】★★
+
+★ **诚实登记**：★ 判定器第一版有两个错、★ 而**两个都是靠交叉语料抓到的** ★
+
+| bug | 症状 | 抓它的语料 | 修法 |
+|---|---|---|---|
+| ★ include 展开**只返回嵌套 include**、★ 顶层 include 全丢 ★ | ★ `--main` 口径下**一个文件都没读到**、★ 却报「无暴露面」＝**假绿** ★ | ★ 252 上 `--main` 得 0、★ `--conf` 直扫得 912 ★ | ★ 把**命中文件本身**也纳入 ★ |
+| ★ 目录扫描把 `.bak` / `.disabled` / `.pre-hardening` 也当配置 ★ | ★ 252 上审出 912 处、★ 其中绝大多数**不是 nginx 会加载的文件** ★ | ★ 对照 nginx 的 `include /etc/nginx/conf.d/*.conf` 口径 ★ | ★ 目录扫描只认 `*.conf`、★ 快照要用 `--include-glob` 显式加 ★ |
+
+★ ⇒ ★ **而这两个 bug 各自都造出过一次「★ 假绿 ★」**：★ 第一版曾把 245 判成「无暴露面」★ —— ★ **那个结论是错的** ★
+★ ⇒ ★ **改用正确口径后、★ 245 的真实读数是「★ 9 处暴露面 ★」（★ 见 §8.3 ★）** ★
+
+### 8.3 ★ ★ 【★ 245 上挖出 9 处此前遗漏的活暴露面、★ 已修 ★】★★
+
+★ 判定器在**活着的 245** 上（★ `--main /etc/nginx/nginx.conf`、★ 17 个文件 ★）报出 **9 处**暴露面
+★ ⇒ ★ **全部集中在 `llmgo.kxpms.cn.conf`**、★ 而 L422 轮修过的 10 个 location 都在 `proxy_buffering off` 的那一批里
+★ ⇒ ★ **漏掉的全是「★ 只有 proxy_pass、★ 没有 buffering 三件套 ★」的薄 location ★**：
+
+`/healthz`、★ `/readyz`、★ `/version`、★ `/metrics`、★ `/maintain-api/healthz`、★ `/maintain-api/readyz`、★ `/m/`、★ `/m-assets/`、★ `/plugins/ai-session-manager/api/`
+
+★ **而它是真的会炸**（★ 现场实测、★ 不是推断 ★）：★ POST 1.62 MB 到 `/healthz` ⇒ ★ **HTTP 500 `text/html`** ★
+★ ⇒ ★ llmgo vhost **自己的** error log 里有对应的一行：
+
+```
+2026/12/09 03:11:24 [crit] open() "/var/lib/nginx/tmp/client_body/0000746032" failed (28: No space left on device),
+client: 8.136.114.245, server: llmgo.kxpms.cn, request: "POST /healthz HTTP/2.0"
+```
+
+★ **处置**（★ 与 L422 轮同款协议 ★）：★ 备份到 `/dev/shm` → ★ 逐处插 `proxy_request_buffering off;`（★ 9 处 ★）
+★ → `nginx -t` ⇒ **syntax is ok ／ test is successful** → `nginx -s reload`（★ **未重启 nginx** ★）
+
+★ **复验**：★ 重新审计 245 ⇒ **17 个文件、0 处暴露面** ★；★ 9 个 location 逐个用 2 MB body 实测 ⇒
+★ **200 json ／ 401 json ／ 405 ／ 404 ／ 200 text/html（★ SPA 页、★ 不是 nginx 错误页 ★）**、★ **无一例 500 HTML** ★；
+★ 且 **03:11:24 之后没有新的 `(28: No space left on device)`** ★
+
+### 8.4 ★ ★ 【★ 一处口径订正：★ nginx 日志里没有「ENOSPC」字样 ★】★★
+
+★ ★★ 本轮前半段我报告过「★ 245 的 ENOSPC 计数 = 0 ★」—— ★ **那个读数是空的** ★ ★★
+★ ⇒ ★ nginx 的日志写的是 `open() "…" failed (28: No space left on device)`、★ **日志里根本不出现 "ENOSPC" 这个词**
+★ ⇒ ★ `grep -c ENOSPC` **恒等于 0**、★ **跟有没有出事无关** ★
+
+★ **正确口径的逐日志读数**（★ 245、★ 2026-12-09 03:1x ★）：
+
+| error log | `(28: No space left on device)` 条数 | 最后一条 |
+|---|---|---|
+| ★ `llm-itestu-error.log` ★ | ★ **508** ★ | ★ `01:45:16`（★ 修复前 ★）★ |
+| ★ `llmgo.kxpms.cn-error.log` ★ | ★ **290** ★ | ★ `03:11:24`（★ **本轮修前探针** ★）★ |
+| ★ `pms-kxpms-error.log` ★ | ★ **1** ★ | ★ `01:43:50`（★ **响应落盘那一路** ★、★ `tmp/proxy` ★）★ |
+| ★ `error.log` ★ | ★ **1** ★ | ★ `00:32:43`（★ **响应落盘那一路** ★、★ `tmp/proxy` ★）★ |
+| ★ `freellm-itestu-error.log` / `k3s-console-error.log` / `pms-api-error.log` ★ | ★ 各 **1** ★ | ★ 均 `02:26:26`（★ **L422 轮自己的修前探针** ★）★ |
+
+★ ⇒ ★ **「★ 修复后归零 ★」这个结论仍然成立、★ 但成立的是上表而不是那个空 grep ★** ★
+★ ⇒ ★ 而**响应落盘那一路（★ `tmp/proxy` ★）确实炸过两次**（★ `00:32:43` ／ `01:43:50` ★）★ ⇒ ★ §5.10 那一项**仍然开着** ★
+
+### 8.5 ★ 仓内收口（★ 纯仓内改动、★ 零生产写 ★）
+
+| 文件 | 改动 |
+|---|---|
+| ★ `deploy/llmgo-245.nginx.conf` ★ | ★ 443 server 级补 `proxy_request_buffering off;`（★ 原 12 处 `proxy_pass` 全覆盖 ★）★ |
+| ★ `deploy/download.kxpms.cn.nginx.conf` ★ | ★ 同款（★ 原 2 处 `proxy_pass` ★）★ |
+| ★ `scripts/tools/nginx_exposure_audit.py` ★ | ★ **新增**：★ 判定器（★ 继承口径、★ include 展开、★ `--json`／`--exclude`／`--include-glob` ★）★ |
+| ★ `scripts/ursmcheck/nginx_request_buffering_gate_test.go` ★ | ★ **新增**：★ 门（★ C1 负控有牙 ＋ C2 安装源零暴露面 ＋ C3 不许空跑 ★）★ |
+| ★ `scripts/ops/nginx-exposure-audit.sh` ★ | ★ **新增**：★ 只读审计器（★ 本地与远端同款口径 ★）★ |
+
+★ ⇒ ★ 门跑的是**同一个判定器**、★ 而判定器已被 **245 修前／修后副本 ＋ 活机 ＋ 252** 四个语料交叉验过 ★
+
+### 8.6 ★ 仍然开着的（★ 本轮未动、★ 逐条登记 ★）
+
+1. ★ **归档快照仍带暴露面**：★ `deploy/nginx/active-*/` 下的「★ 改前备份 ★」**不代改**（★ 改它等于改写历史 ★）
+   ★ ⇒ ★ 但它们**在 `FIX-405-AUTH-TOKEN-20260827.md` 里是被 `scp` 用的部署来源** ★ ⇒ ★ **谁要拿它装机、★ 先跑本工具** ★
+2. ★ **252**：★ 按同一口径**仍暴露**、★ 本轮**未动**（★ 待授权 ★）
+3. ★ **响应落盘那一路**：★ `tmp/proxy` 炸过两次、★ 只有 `acc.kxpms.cn` 补了 `proxy_max_temp_file_size 0`、★ 其余待裁决
+4. ★ **245 的 filesystem 仍是坏的**：★ `df -i /` 仍 0 free、★ `touch` 仍 ENOSPC ⇒ ★ 唯一根治仍是停机 `e2fsck -f`
