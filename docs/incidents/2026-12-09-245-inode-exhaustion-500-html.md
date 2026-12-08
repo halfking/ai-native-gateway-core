@@ -484,7 +484,21 @@ length limit ..."}
 ```
 
 ★ ⇒ ★ 这是**上游模型服务的业务级规则**（★ 「★ 会话内容超过长度上限 ★」★），★ 与本次 500 HTML 事故**无关** ★
-★ ⇒ ★ 它之所以在客户端侧表现为 400，★ 是因为 211 网关把上游的错误体**转成了 200 ＋ 错误体**（★ 见 §7.1 的 `st=200` ★）★
+
+★ **而这条 400 的上游一手证据在 211 侧（★ 不是推断、★ 是日志原字 ★）★★
+
+```json
+{"msg":"upstream_http_attempt","provider_id":587,"upstream_url":"https://apiclaude.cc/v1/messages",
+ "body_bytes":2030330,"upstream_status":400}
+{"msg":"anthropic streaming upstream error","status":400,"kind":"request_rejected",
+ "body_preview":"{\"error\":{\"message\":\"Conversation exceeds the length limit\nThe current conversation ..."}
+{"msg":"request_flow","stage":"dispatch","reason":"request_rejected","retryable":true,
+ "attempt":1,"from_credential_id":31,"to_credential_id":99036}
+```
+
+★ ⇒ ★ **上游（★ `apiclaude.cc` ★）对 2,030,330 B 的请求体自己回了 400** ★
+★ ⇒ ★ 网关随后**换了节点重试**（★ `reason=request_rejected`、★ `retryable=true` ★），★ 最后**7 个候选全部失败**（★ 与 magpie 那句「★ all 7 candidates failed ★」逐字对上 ★）★
+★ ⇒ ★ 而 245 的 nginx 对客户端记的仍是 **200**（★ `02:45:06`、★ 922 B ★）⇒ ★ **网关把上游的错误体原样带回、★ 状态码却是 200** ★（★ 这也解释了 magpie 为什么看到的是 400 而 nginx 记的是 200 ★）★
 
 ### 7.3 ★ ★ 【★ 两条阈值线量的是【★ 不同的东西 ★】★★ ★
 
@@ -498,7 +512,7 @@ length limit ..."}
 | 请求体 | in-tokens | 结果 | 时间 |
 |---|---|---|---|
 | ★ `1,620,112 B` ★ | ★ **380,898** ★ | ★ **200** ★ | ★ `02:31` ／ `02:38` ／ `02:40`（★ 三次一致 ★）★ |
-| ★ `2,290,782 B` ★ | ★ **9,021** ★ | ★ **200** ★ | ★ `02:24:45` ★ |
+| ★ `2,290,782 B` ★ | ★ **9,021** ★ | ★ **200** ★ | ★ `02:24:45`（★ magpie 记 `agent=claude`、★ `client_ip=127.0.0.1`；★ **具体发起进程未定位** ★）★ |
 | ★ `2,030,746 B` ★ | ★ 大量填充 ★ | ★ **400 会话长度上限** ★ | ★ `02:43:16` ／ `02:45:06` ★ |
 
 ★ ⇒ ★ **字节大 ≠ token 多**（★ 空白填充极便宜 ★）★ ⇒ ★ **上游那道上限卡的是 token、★ 不是字节** ★
