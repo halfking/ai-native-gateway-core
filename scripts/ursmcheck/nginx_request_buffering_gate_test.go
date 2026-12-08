@@ -63,9 +63,12 @@ package ursm_test
 //
 // ★★ 而判定器本身的正确性由**实测语料**兜底（★ 2026-12-09 ★）★★
 //
-//	★ 修前副本（★ 12 份、★ 245 上改前备份 ★）⇒ ★ 报出 **45 处**暴露面 ★
-//	★ 修后副本（★ 11 份、★ 245 上改后配置 ★）⇒ ★ **0 处** ★
-//	★ ⇒ ★ 同一份工具、★ 同一套口径、★ 前后两个读数都能复现 ★
+//	★ 修前副本（★ 12 份、★ 245 上 L422 轮改前备份 ★）⇒ ★ 报出 **45 处**暴露面 ★
+//	★ 修后副本（★ 11 份、★ 245 上 L422 轮改后配置 ★）⇒ ★ **9 处**
+//	  （★ **不是 0** ★：★ 那 9 处全在 llmgo 的**薄 location**（★ /healthz 等 ★）★
+//	  ⇒ ★ **它们在活着的 245 上现场复现过 500 HTML、★ 本轮已补齐 ★）★
+//	★ 本轮再处置后的活机 ⇒ ★ **0 处**（★ 17 个文件 ★）★
+//	★ ⇒ ★ 同一份工具、★ 同一套口径、★ 三个读数都能复现 ★
 
 import (
 	"encoding/json"
@@ -172,6 +175,37 @@ func TestNginxRequestBufferingJudgeHasTeeth(t *testing.T) {
 	if err := os.WriteFile(fixed, []byte(fixedBody), 0o600); err != nil {
 		t.Fatalf("写不了好样例：%v", err)
 	}
+	// ★ --main 口径的负控：★ nginx.conf 用 include 引入 vhost ★
+	// ★ 这一条专门盯「★ include 展开丢顶层 ⇒ 一个文件都没读到 ⇒ 却报无暴露面 ★」
+	// ★ 那个假绿（★ 2026-12-09 本轮实测到过一次 ★）
+	mainConf := filepath.Join(dir, "nginx.conf")
+	mainBody := "http {\n    include vhost.conf;\n}\n"
+	if err := os.WriteFile(mainConf, []byte(mainBody), 0o600); err != nil {
+		t.Fatalf("写不了 nginx.conf 夹具：%v", err)
+	}
+	vhostConf := filepath.Join(dir, "vhost.conf")
+	vhostBody := `server {
+    listen 443 ssl;
+    client_max_body_size 256m;
+    location / {
+        proxy_pass http://upstream_backend;
+    }
+}
+`
+	if err := os.WriteFile(vhostConf, []byte(vhostBody), 0o600); err != nil {
+		t.Fatalf("写不了 vhost 夹具：%v", err)
+	}
+	mainFindings, mainScanned, mainErr := ngxExpRun(t, "--main", mainConf)
+	if mainErr == nil {
+		t.Errorf("★ --main 负控失效：★ include 进来的 vhost 有暴露面、★ 判定器却退出 0 ★")
+	}
+	if len(mainFindings) == 0 {
+		t.Errorf("★ --main 负控失效：★ 判定器没报出 include 进来的暴露面 ★")
+	}
+	if mainScanned < 1 {
+		t.Errorf("★ --main 负控失效：★ files_scanned=%d ⇒ ★ include 展开**没读到任何文件** ★", mainScanned)
+	}
+
 	cleanFindings, _, err := ngxExpRun(t, "--conf", fixed)
 	if err != nil {
 		t.Errorf("★ 负控失效：★ 写好的配置被判成有暴露面：%v（★ 读数：%+v ★）", err, cleanFindings)

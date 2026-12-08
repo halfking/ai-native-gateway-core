@@ -248,8 +248,20 @@ def server_label(server):
     return "(no server_name)"
 
 
-def audit_server(server, http_ctx, buffer_threshold, out):
+def included_files(pattern, base_dir):
+    """★ 解析一个 include 模式 ⇒ 返回命中的文件（★ 相对路径按所在文件的目录解 ★）。"""
+    import glob as _glob
+    if not pattern:
+        return []
+    if not os.path.isabs(pattern):
+        pattern = os.path.join(base_dir, pattern)
+    return [p for p in sorted(_glob.glob(pattern)) if os.path.isfile(p)]
+
+
+def audit_server(server, http_ctx, buffer_threshold, out, seen=None):
     """审计一个 server 块。"""
+    if seen is None:
+        seen = set()
     srv_cmbs = effective(server, "client_max_body_size", http_ctx.get("cmbs"))
     srv_prb = effective(server, "proxy_request_buffering", http_ctx.get("prb"))
     srv_has_pass = bool(find_directives(server, "proxy_pass"))
@@ -283,6 +295,21 @@ def audit_server(server, http_ctx, buffer_threshold, out):
         elif child.kind == "directive" and child.name == "proxy_pass":
             # ★ server 级 proxy_pass：★ 它对 server 下所有 location 生效 ★
             check(server, "server", "", child.line)
+        elif child.kind == "directive" and child.name == "include":
+            # ★ server 块内的 include：★ 里面的 location 属于本 server、★
+            # ★ 不解析就会**整类漏掉**（★ 245 的 00-security-hardening.snippet、★
+            # ★ 252 的 default.d／snippets 都是这一类 ★）
+            pat = child.args.split()[0] if child.args else ""
+            base = os.path.dirname(server.src) or "."
+            for inc in included_files(pat, base):
+                if inc in seen:
+                    continue
+                seen.add(inc)
+                for r in parse_file(inc):
+                    if r.kind == "location":
+                        check(r, "location", r.args, r.line)
+                    elif r.kind == "server":
+                        audit_server(r, http_ctx, buffer_threshold, out, seen)
 
 
 def collect_includes(path, seen, depth=0):
