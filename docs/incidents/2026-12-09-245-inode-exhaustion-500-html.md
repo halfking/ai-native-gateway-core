@@ -185,6 +185,28 @@ root: 259526/6532624 files (1.9% non-contiguous), 7982796/26162427 blocks
 ★ ⇒ ★ **说明此刻 magpie 的上游已落到 211** ★（★ DNS 此刻仍解析到 `192.168.31.211` ★）
 ★ ⇒ ★ **两个入口现在都验证过能扛 >1 MB 的 body（★ 见 §4.3 ★）★** ★
 
+### 3.5 ★ ★ 【★ 车队扫描：★ 同一缺陷在 252 上也存在（★ 休眠态 ★）★★】★★
+
+★ 对全车队（★ 245／211／252／154／115 ★）逐台只读核查 `llm.itestu.cn` vhost：★
+
+| 主机 | `llm.itestu.cn` vhost | `proxy_request_buffering off` | inode 余量 | 判定 |
+|---|---|---|---|---|
+| 245 | ★ 有 ★ | ★ **本轮已补** ★ | ★ **0（bitmap 损坏）★** | ★ **已止血、★ 根未除** ★ |
+| 211 | ★ 有 ★ | ★ 有 ★ | 1%（ZFS `rpool`） | ★ 天然免疫 ★ |
+| 252 | ★ 有（★ `:9443` proxy_protocol ＋ `:80` ★）★ | ★ **无** ★ | 12,058,404 free（8%） | ★ **同一缺陷、★ 但休眠态** ★ |
+| 154 | ★ 无 ★ | — | 2,417,711 free（64%） | ★ 不服务该域名 ★（★ 且 `client_body_buffer_size 10M` ★）★ |
+| 115 | ★ 无 ★ | — | 12,458,925 free（5%） | ★ 不服务该域名 ★ |
+
+★ 252 的 `location /` 有 `proxy_buffering off;` ＋ `proxy_cache off;`、★ **唯独缺 `proxy_request_buffering off;`** ★，
+★ 且它**没有**覆盖 `client_body_buffer_size`（★ ⇒ 仍是默认 `1m` ★）★ ⇒ ★ **一旦该机 inode 压力出现，
+★ 会以完全相同的形态炸** ★（★ 实测 252 的 nginx `error.log` 无任何 ENOSPC 记录、★ 近期 access 日志里
+★ `llm.itestu.cn` 命中 0 次 ⇒ ★ 当前是休眠态 ★）★
+
+★ ★ **而【★ 本轮已把补丁在 tmpfs 副本上验证到「语法通过」★】★★：★★ 在 252 上把整份 `/etc/nginx`
+★ 拷到 `/dev/shm`、★ 只在副本的 `llm.itestu.cn.conf` 里加同一行、★ 再用副本跑
+★ `nginx -t -c /dev/shm/ngtest-l422/nginx.conf` ⇒ **syntax is ok ／ test is successful** ★★
+★ ⇒ ★ **补丁已备好、★ 待授权即可应用** ★（★ **生产配置未被改动** ★）★ ★
+
 ---
 
 ## 4. 复现与验证（全部实测）
@@ -323,6 +345,22 @@ HTTP 500 ct=text/html  time=0.076464
 ★ **两个残留 `find / -xdev` 进程（★ PID 2515855／2515870／2517092／2517107 ★）已 `kill -9` 清理** ★
 ★ ⇒ ★ **245 当前没有本轮遗留的 IO 风暴** ★（★ 剩下的每小时 `find` 属 `disk-check.sh` 本身，★ 见 §5.2 ★）★
 
+### 5.7 ★ 252 上同一缺陷仍在（★ 补丁已备好、★ 待授权 ★）
+
+★ 见 §3.5：★ 252 的 `llm.itestu.cn` vhost **缺同一行** ★，★ 补丁已在 tmpfs 副本上验证
+★ `nginx -t` **syntax is ok ／ test is successful** ★ ★
+
+★ **应用形态与 245 完全相同**（★ 单文件单行 ＋ `nginx -t` ＋ `nginx -s reload`、★ 可用备份回退 ★）★
+★ ⇒ ★ **待用户一句授权即可落地** ★ ★
+
+### 5.8 ★ 一条客户端侧绕行点（★ 与本事故无关、★ 但值得登记 ★）
+
+★ `~/.codex/config.toml` 里名为 `local (llm.itestu.cn)` 的 provider 其
+★ `base_url = https://llm.itestu.cn/v1` ⇒ ★ **绕过了本机 magpie**（★ 其同级 provider 全走
+★ `http://127.0.0.1:3425/v1` ★）★ ⇒ ★ 这类流量**直接打到公网入口 245／211** ★
+
+★ **本轮未改**（★ 属客户端路由策略、★ 非本事故根因 ★）★ ★
+
 ---
 
 ## 6. 给下一轮的执行清单
@@ -337,3 +375,4 @@ HTTP 500 ct=text/html  time=0.076464
 7. ★ **确认客户端恢复**：★ ★ 真实客户端（★ claude ／ pi ／ opencode ★）在 `01:28` 之后的请求已全 200 ★
    ★ ★ 但【★ 修复后【★ 尚未观察到一次【★ 大 body 的真实客户端请求 ★】★★（★ 真实客户端那几次都是
    ★ ≤ 293 KB ★）★★ ⇒ ★ **建议用户侧用 orca 触发一次大上下文请求做终验** ★ ★
+8. ★ **给 252 补同一行**：★ 应用 §5.7 的补丁（★ 已过 `nginx -t` 校验、★ 待授权 ★）
