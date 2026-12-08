@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -130,8 +131,21 @@ func (e *CommandExecutor) executeCollectLogs(ctx context.Context, cmd *Command) 
 		lines = "100"
 	}
 
+	// ✅ P0 修复：验证 lines 参数为纯数字（防止命令注入）
+	lineNum, err := strconv.Atoi(lines)
+	if err != nil {
+		result.Error = "invalid lines parameter: must be a valid integer"
+		slog.Warn("collect_logs rejected: invalid lines parameter", "command_id", cmd.CommandID, "lines", lines, "error", err)
+		return result
+	}
+	if lineNum < 1 || lineNum > 10000 {
+		result.Error = "lines parameter out of range: must be between 1 and 10000"
+		slog.Warn("collect_logs rejected: lines out of range", "command_id", cmd.CommandID, "lines", lineNum)
+		return result
+	}
+
 	// 收集最近的日志
-	execCmd := exec.CommandContext(ctx, "tail", "-n", lines, "/var/log/llm-gateway.log")
+	execCmd := exec.CommandContext(ctx, "tail", "-n", strconv.Itoa(lineNum), "/var/log/llm-gateway.log")
 	output, err := execCmd.CombinedOutput()
 	if err != nil {
 		result.Error = err.Error()
@@ -141,7 +155,7 @@ func (e *CommandExecutor) executeCollectLogs(ctx context.Context, cmd *Command) 
 	result.Success = true
 	result.Output = string(output)
 
-	slog.Info("collect_logs command executed", "command_id", cmd.CommandID, "lines", lines)
+	slog.Info("collect_logs command executed", "command_id", cmd.CommandID, "lines", lineNum)
 	return result
 }
 

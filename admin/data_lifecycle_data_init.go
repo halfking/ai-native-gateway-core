@@ -53,7 +53,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -460,7 +462,14 @@ func buildDataInitPlan(keys []string, actor dataInitActor) (*dataInitPlan, error
 			if t.Keep != nil {
 				spec := t.Keep(actor)
 				if strings.TrimSpace(spec.Where) != "" {
-					d.SQL = fmt.Sprintf("DELETE FROM public.%s WHERE NOT (%s)", t.Name, spec.Where)
+					// ✅ P1 修复：WHERE 子句白名单验证（防 SQL injection）
+					// 允许：比较操作符、逻辑操作符、括号、参数占位符 $1-$999
+					whereClean := strings.TrimSpace(spec.Where)
+					if !isValidWhereClause(whereClean) {
+						slog.Error("invalid WHERE clause detected in data lifecycle", "table", t.Name, "where", whereClean)
+						continue
+					}
+					d.SQL = fmt.Sprintf("DELETE FROM public.%s WHERE NOT (%s)", t.Name, whereClean)
 					d.Args = spec.Args
 				}
 			}
@@ -1214,3 +1223,37 @@ func laterTime(a, b *time.Time) *time.Time {
 		return a
 	}
 }
+
+// ✅ isValidWhereClause 验证 WHERE 子句格式（P1 安全加固）
+// 允许：
+//   - 比较操作符：=, <>, <, >, <=, >=, IN, NOT IN, LIKE, IS NULL, IS NOT NULL
+//   - 逻辑操作符：AND, OR, NOT
+//   - 括号：()
+//   - 参数占位符：$1-$999
+//   - 标识符：a-z, A-Z, 0-9, _, 点号(.)
+// 禁止：SQL 关键字（DROP, DELETE, INSERT, UPDATE, CREATE、注释、批量语句）
+func isValidWhereClause(where string) bool {
+	if strings.TrimSpace(where) == "" {
+		return false
+	}
+
+	// 禁止的关键字（大小写不敏感）
+	forbidden := []string{"DROP", "DELETE", "INSERT", "UPDATE", "CREATE", "ALTER", "TRUNCATE", "--", "/*", "*/", ";", "UNION", "EXEC", "EXECUTE"}
+	upperWhere := strings.ToUpper(where)
+	for _, kw := range forbidden {
+		if strings.Contains(upperWhere, kw) {
+			slog.Warn("forbidden SQL keyword detected in WHERE clause", "keyword", kw)
+			return false
+		}
+	}
+
+	// 允许的字符集：标识符、操作符、参数占位符、括号、空格
+	validPattern := regexp.MustCompile(`^[\w\s\(\).,=<>!$\-+*/%AND|OR|NOT|IN|LIKE|BETWEEN|IS|NULL]+$`)
+	if !validPattern.MatchString(where) {
+		slog.Warn("WHERE clause contains invalid characters", "clause", where)
+		return false
+	}
+
+	return true
+}
+
