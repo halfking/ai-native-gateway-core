@@ -15,9 +15,9 @@ type WorkersResult struct {
 	UrsmPersistWriter    interface{}
 
 	// Billing and recovery workers
-	BillingRetryWorker  interface{}
-	DurableWorker       interface{}
-	DiscoveryService    interface{}
+	BillingRetryWorker interface{}
+	DurableWorker      interface{}
+	DiscoveryService   interface{}
 
 	// Credential and probe workers
 	V1WriteLivenessWorker    interface{}
