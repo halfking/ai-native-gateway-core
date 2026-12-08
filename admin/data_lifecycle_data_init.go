@@ -1231,6 +1231,7 @@ func laterTime(a, b *time.Time) *time.Time {
 //   - 括号：()
 //   - 参数占位符：$1-$999
 //   - 标识符：a-z, A-Z, 0-9, _, 点号(.)
+//
 // 禁止：SQL 关键字（DROP, DELETE, INSERT, UPDATE, CREATE、注释、批量语句）
 func isValidWhereClause(where string) bool {
 	if strings.TrimSpace(where) == "" {
@@ -1256,4 +1257,3 @@ func isValidWhereClause(where string) bool {
 
 	return true
 }
-
