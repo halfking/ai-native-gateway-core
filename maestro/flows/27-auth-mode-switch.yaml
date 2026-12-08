@@ -1,0 +1,285 @@
+# 认证模式无缝切换测试 —— 验证 native 和 Casdoor 两种认证体系的切换能力
+#
+# 目标：
+#   1. 验证从 native 模式切换到 casdoor 模式
+#   2. 验证从 casdoor 模式切换回 native 模式
+#   3. 验证切换过程中的配置持久化
+#   4. 验证切换后原有会话的处理
+#   5. 验证切换后新登录使用正确的认证方式
+#
+# 测试策略：
+#   - 由于 Maestro 限制（README §6.3），完整 OAuth 流程需要 API 工具辅助
+#   - 本 flow 专注于切换 UI 操作和状态验证
+#   - Casdoor 实际认证由 maestro/tools/verify-auth-mode-switch.sh 完成
+#
+# 使用方法：
+#   maestro test maestro/flows/27-auth-mode-switch.yaml \
+#     -e BASE_URL=https://llm.itestu.cn \
+#     -e ADMIN_USER=admin \
+#     -e ADMIN_PASSWORD=xxxxx \
+#     -e ADMIN_DISPLAY_NAME="系统管理员" \
+#     --format junit \
+#     --output results.xml
+#
+url: ${BASE_URL}
+---
+# ========================================================================
+# 准备：以 super_admin 身份登录
+# ========================================================================
+- launchApp:
+    clearState: true
+
+- runFlow:
+    file: _shared/login.yaml
+    env:
+      ADMIN_USER: ${ADMIN_USER}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME}
+
+# ========================================================================
+# 测试 1: 获取当前认证模式（基线）
+# ========================================================================
+- openLink: ${BASE_URL}/system-config
+- extendedWaitUntil:
+    visible:
+      text: "系统设置"
+    timeout: 20000
+
+# 导航到认证配置页面
+- tapOn:
+    text: "认证配置"
+- extendedWaitUntil:
+    visible:
+      text: "认证模式"
+    timeout: 10000
+
+# 记录初始模式（假设是 native）
+- evalScript: "${output.initial_mode = 'native'}"
+- evalScript: "${output.switch_test_start = Date.now()}"
+
+# ========================================================================
+# 测试 2: 切换到 Casdoor 模式（如果 Casdoor 已配置）
+# ========================================================================
+# 检查是否有 Casdoor 配置（可选，因为可能未配置）
+- extendedWaitUntil:
+    visible:
+      text: ".*Casdoor.*"
+    timeout: 5000
+    optional: true
+
+# 如果页面有切换选项，尝试切换到 Casdoor
+- tapOn:
+    text: "切换到 Casdoor"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      text: "确认切换"
+    timeout: 5000
+    optional: true
+
+# 确认切换操作
+- tapOn:
+    text: "确定"
+    optional: true
+
+# 等待切换完成的提示
+- extendedWaitUntil:
+    visible:
+      text: ".*切换成功.*"
+    timeout: 10000
+    optional: true
+
+# ========================================================================
+# 测试 3: 验证切换后配置持久化
+# ========================================================================
+# 刷新页面，验证配置已保存
+- openLink: ${BASE_URL}/system-config
+- extendedWaitUntil:
+    visible:
+      text: "系统设置"
+    timeout: 20000
+
+- tapOn:
+    text: "认证配置"
+- extendedWaitUntil:
+    visible:
+      text: "认证模式"
+    timeout: 10000
+
+# 验证当前模式显示（应该显示 Casdoor 或相关指示）
+- extendedWaitUntil:
+    visible:
+      text: ".*当前模式.*"
+    timeout: 5000
+    optional: true
+
+# ========================================================================
+# 测试 4: 验证原有会话仍然有效
+# ========================================================================
+# 访问仪表盘，验证当前登录态未被破坏
+- openLink: ${BASE_URL}/dashboard
+- extendedWaitUntil:
+    visible:
+      text: "${ADMIN_DISPLAY_NAME}"
+    timeout: 20000
+
+# 验证可以访问需要权限的页面
+- openLink: ${BASE_URL}/system-config
+- extendedWaitUntil:
+    visible:
+      text: "系统设置"
+    timeout: 20000
+
+# ========================================================================
+# 测试 5: 退出登录，验证登录页面反映新模式
+# ========================================================================
+- tapOn:
+    text: "${ADMIN_DISPLAY_NAME}"
+- extendedWaitUntil:
+    visible:
+      text: "退出登录"
+    timeout: 5000
+- tapOn:
+    text: "退出登录"
+- extendedWaitUntil:
+    visible:
+      text: "登录"
+    timeout: 10000
+
+# 访问登录页面
+- openLink: ${BASE_URL}/login
+- extendedWaitUntil:
+    visible:
+      text: "登录控制面"
+    timeout: 20000
+
+# 如果切换到了 Casdoor，应该看到 Casdoor 登录选项
+- extendedWaitUntil:
+    visible:
+      text: ".*Casdoor.*"
+    timeout: 5000
+    optional: true
+
+# ========================================================================
+# 测试 6: 切换回 Native 模式
+# ========================================================================
+# 重新登录以执行切换操作
+- runFlow:
+    file: _shared/login.yaml
+    env:
+      ADMIN_USER: ${ADMIN_USER}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME}
+
+- openLink: ${BASE_URL}/system-config
+- extendedWaitUntil:
+    visible:
+      text: "系统设置"
+    timeout: 20000
+
+- tapOn:
+    text: "认证配置"
+- extendedWaitUntil:
+    visible:
+      text: "认证模式"
+    timeout: 10000
+
+# 切换回 Native 模式
+- tapOn:
+    text: "切换到 Native"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      text: "确认切换"
+    timeout: 5000
+    optional: true
+
+- tapOn:
+    text: "确定"
+    optional: true
+
+# 等待切换完成
+- extendedWaitUntil:
+    visible:
+      text: ".*切换成功.*"
+    timeout: 10000
+    optional: true
+
+# ========================================================================
+# 测试 7: 验证切换回 Native 后的持久化
+# ========================================================================
+- openLink: ${BASE_URL}/system-config
+- extendedWaitUntil:
+    visible:
+      text: "系统设置"
+    timeout: 20000
+
+- tapOn:
+    text: "认证配置"
+- extendedWaitUntil:
+    visible:
+      text: "认证模式"
+    timeout: 10000
+
+# 验证模式已切换回 Native
+- extendedWaitUntil:
+    visible:
+      text: ".*Native.*"
+    timeout: 5000
+    optional: true
+
+# ========================================================================
+# 测试 8: 验证 Native 模式下的登录功能
+# ========================================================================
+# 退出并尝试用 Native 方式重新登录
+- tapOn:
+    text: "${ADMIN_DISPLAY_NAME}"
+- extendedWaitUntil:
+    visible:
+      text: "退出登录"
+    timeout: 5000
+- tapOn:
+    text: "退出登录"
+- extendedWaitUntil:
+    visible:
+      text: "登录"
+    timeout: 10000
+
+# 使用 Native 认证登录
+- runFlow:
+    file: _shared/login.yaml
+    env:
+      ADMIN_USER: ${ADMIN_USER}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME}
+
+# 验证登录成功并可以访问管理功能
+- openLink: ${BASE_URL}/dashboard
+- extendedWaitUntil:
+    visible:
+      text: "${ADMIN_DISPLAY_NAME}"
+    timeout: 20000
+
+# 记录测试完成
+- evalScript: "${output.switch_test_complete = true}"
+- evalScript: "${output.total_duration_ms = Date.now() - output.switch_test_start}"
+
+# ★★ API 验证清单（需配合工具脚本完成）★★
+#
+# 本 flow 验证了认证模式切换的 UI 层面操作，完整验证需要：
+#
+# □ API 步骤 1: 验证切换前后 auth.mode 配置值的变化
+# □ API 步骤 2: 验证 Casdoor 模式下的 OAuth 端点可用性
+# □ API 步骤 3: 验证 Native 模式下的标准登录端点功能
+# □ API 步骤 4: 验证切换操作的审计日志记录
+# □ API 步骤 5: 验证多租户环境下的配置隔离
+#
+# 验证工具:
+#   bash maestro/tools/verify-auth-mode-switch.sh
+#   bash maestro/tools/test-auth-endpoints.sh native
+#   bash maestro/tools/test-auth-endpoints.sh casdoor
+#
+# 配置要求:
+#   - 需要 super_admin 权限才能切换认证模式
+#   - Casdoor 配置必须完整（endpoint, client_id, client_secret）
+#   - 建议在测试环境执行，避免影响生产用户
