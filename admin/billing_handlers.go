@@ -65,6 +65,11 @@ func (h *Handler) registerBillingRoutes(mux *http.ServeMux) {
 
 	// 2026-12-06 用量统计汇总（租户/组织/用户三级）
 	mux.HandleFunc("GET /api/admin/billing/usage-stats", h.superAdmin(h.handleUsageStats))
+
+	// 2026-12-08 组织用量趋势API（三级配额体系 P1 任务 #1）
+	// 组织管理员查看本组织的用量趋势和用户列表
+	mux.HandleFunc("GET /api/org/{org_id}/usage-trends", h.admin(h.orgUsageTrendsHandler))
+	mux.HandleFunc("GET /api/org/{org_id}/users", h.admin(h.orgUsersListHandler))
 }
 
 // billingAPI 取桥接的 AdminAPI；未装配时写 503 并返回 nil。
