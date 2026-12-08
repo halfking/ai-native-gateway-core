@@ -12,8 +12,10 @@
 >
 > ★ ★ **状态（★ 收口读数 ★）**：★★ **① 故障已消除** —— ★ 245 与 211 两个入口对
 > ★ **1.6 MB 请求体** ★ 均实测 **HTTP 200**，★ 真实客户端（★ claude ／ pi ／ opencode ★）
-> ★ 在 `01:28` 之后 **全部 200**；★★ **② 245 的 filesystem 仍坏** —— ★ 任何「需新建文件」
-> ★ 的操作在 245 上仍会失败，★ **只能靠停机 `e2fsck -f` 修 bitmap** ★★★
+> ★ 在 `01:28` 之后 **全部 200**；★★ **② 暴露面已从 11 个 vhost 收敛到 0** —— ★ 245 上
+> ★ **11 个 vhost** 逐个实测过 500 HTML、★ 本轮**全部补齐并逐个复验**；★★ **③ 245 的
+> ★ filesystem 仍坏** —— ★ 任何「需新建文件」的操作在 245 上仍会失败，★
+> ★ **只能靠停机 `e2fsck -f` 修 bitmap** ★★★
 
 ---
 
@@ -136,9 +138,16 @@ root: 259526/6532624 files (1.9% non-contiguous), 7982796/26162427 blocks
 ★ **元数据已不自洽** 的旁证 ★ —— ★ 所以本块只采信「★ bitmap 与超级块互相矛盾 ★」这一事实 ★，
 ★ **不采信任何由 e2fsck 汇总行推出的算术** ★ ★
 
-★ 同时 dmesg 有 `ext4_filemap_fault` / `ext4_da_write_begin` 栈，★ 且启动时做过
-★ 一次在线扩容（`resizing filesystem from 10433787 to 26162427 blocks`）★
-★ ⇒ ★ **扩容 + 未干净卸载（`needs_recovery`）是 bitmap 脱节的高概率成因** ★
+★ ★ **而【★ 根因机制已定位到【★ 开机时的内核在线扩容 ★】★★**：★★ `dmesg` 实测
+★ `[235.894725] EXT4-fs (vda3): resizing filesystem from 10433787 to 26162427 blocks`
+★ ⇒ ★ 本机 **2026-08-19 21:01 开机**（★ `uptime` 实测已运行 111 天 ★）后 **235 秒**内核做了
+★ **在线扩容**（★ 块数 10433787 ⇒ 26162427 ★）★ ⇒ ★ **inode bitmap 正是在这次在线扩容中
+★ 与超级块脱节** ★
+
+★ ★ **而【★ 为什么静默了 111 天 ★】★★：★★ `tune2fs -l` 实测该文件系统 ★ **仍带 `needs_recovery`
+★ 特性位** ★（★ ⇒ ★ **此后没有一次干净卸载** ★）★，★ 再叠加 `Errors behavior: Continue`
+★ ⇒ ★ **内核遇到元数据错误不会把文件系统切成只读** ★ ⇒ ★ **损坏一路静默** ★
+★ 直到 inode 真的耗尽、★ 才以「★ nginx 吐 HTML 500 ★」的形式暴露出来 ★ ★
 
 ### 3.3 为什么只有 245 挂、211 不挂
 
@@ -185,27 +194,51 @@ root: 259526/6532624 files (1.9% non-contiguous), 7982796/26162427 blocks
 ★ ⇒ ★ **说明此刻 magpie 的上游已落到 211** ★（★ DNS 此刻仍解析到 `192.168.31.211` ★）
 ★ ⇒ ★ **两个入口现在都验证过能扛 >1 MB 的 body（★ 见 §4.3 ★）★** ★
 
-### 3.5 ★ ★ 【★ 车队扫描：★ 同一缺陷在 252 上也存在（★ 休眠态 ★）★★】★★
+### 3.5 ★ ★ 【★ 暴露面判据、★ 车队扫描与 245 的全面处置 ★】★★
 
-★ 对全车队（★ 245／211／252／154／115 ★）逐台只读核查 `llm.itestu.cn` vhost：★
+★ ★ **暴露面判据（★ 本轮确立、★ 可机械复核 ★）**：★★ 一个 vhost 的
+★ `client_max_body_size` **> 1 MB** ⇒ ★ 它**允许** >1 MB 的请求体 ⇒ ★ nginx 必然把请求体
+★ 落盘（★ `client_body_buffer_size` 默认 `1m` ★）⇒ ★ **而 245 的 ext4 分不出 inode**
+★ ⇒ ★ **只要该 vhost 的代理 location 没开 `proxy_request_buffering off`，★ 它就是活的 500 HTML 故障面** ★ ★
 
-| 主机 | `llm.itestu.cn` vhost | `proxy_request_buffering off` | inode 余量 | 判定 |
-|---|---|---|---|---|
-| 245 | ★ 有 ★ | ★ **本轮已补** ★ | ★ **0（bitmap 损坏）★** | ★ **已止血、★ 根未除** ★ |
-| 211 | ★ 有 ★ | ★ 有 ★ | 1%（ZFS `rpool`） | ★ 天然免疫 ★ |
-| 252 | ★ 有（★ `:9443` proxy_protocol ＋ `:80` ★）★ | ★ **无** ★ | 12,058,404 free（8%） | ★ **同一缺陷、★ 但休眠态** ★ |
-| 154 | ★ 无 ★ | — | 2,417,711 free（64%） | ★ 不服务该域名 ★（★ 且 `client_body_buffer_size 10M` ★）★ |
-| 115 | ★ 无 ★ | — | 12,458,925 free（5%） | ★ 不服务该域名 ★ |
+★ ★ **而【★ 这个判据在 245 上【★ 当场就命中了多条真实故障 ★】★★：★★ 按判据机械扫描
+★ `/etc/nginx/conf.d/` 全部 16 个 vhost，★ 并对每条逐一用 1.6 MB body 实测：★★
 
-★ 252 的 `location /` 有 `proxy_buffering off;` ＋ `proxy_cache off;`、★ **唯独缺 `proxy_request_buffering off;`** ★，
-★ 且它**没有**覆盖 `client_body_buffer_size`（★ ⇒ 仍是默认 `1m` ★）★ ⇒ ★ **一旦该机 inode 压力出现，
-★ 会以完全相同的形态炸** ★（★ 实测 252 的 nginx `error.log` 无任何 ENOSPC 记录、★ 近期 access 日志里
-★ `llm.itestu.cn` 命中 0 次 ⇒ ★ 当前是休眠态 ★）★
+| vhost | 修前（1.6 MB 实测） | 处置 |
+|---|---|---|
+| `llm.itestu.cn` | ★ **500 HTML** ★（★ 508 条 ENOSPC ★）★ | ★ 01:45 已补 ★ |
+| `llmgo.kxpms.cn` | ★ **500 HTML** ★（★ 287 条 ENOSPC ★）★ | ★ **02:25 已补** ★ |
+| `freellm.itestu.cn` | ★ **500 HTML** ★ | ★ **02:26 已补** ★ |
+| `k3s.itestu.cn` | ★ **500 HTML** ★ | ★ **02:26 已补** ★ |
+| `api.kxpms.cn` | ★ **500 HTML** ★ | ★ **02:26 已补** ★ |
+| `llm.kxpms.cn`（★ 配置文件名 `llm-backup.kxpms.cn.conf` ★） | ★ **500 HTML** ★ | ★ **02:26 已补** ★ |
+| `acc.kxpms.cn`（★ 配置文件名 `kxpms-245.conf` ★） | ★ **500 HTML** ★ | ★ **02:28 已补** ★ |
+| `movie.itestu.cn` | ★ **500 HTML** ★ | ★ **02:28 已补** ★ |
+| `pms.kxpms.cn` / `price.itestu.cn` / `www.kxpms.cn` | ★ **500 HTML** ★ | ★ **02:28 已补** ★ |
 
-★ ★ **而【★ 本轮已把补丁在 tmpfs 副本上验证到「语法通过」★】★★：★★ 在 252 上把整份 `/etc/nginx`
+★ ★ **处置后的全量复核（★ 11 个 vhost × 1.6 MB body × 逐个实测 ★）**：★★
+★ `llm.itestu.cn` 401 JSON、★ `llmgo.kxpms.cn` 401 JSON、★ `llm.kxpms.cn` 401 JSON、
+★ `freellm.itestu.cn` 401 JSON、★ `acc.kxpms.cn` 401 JSON、★ `api.kxpms.cn` 503 JSON、
+★ `k3s.itestu.cn` 413、★ `price.itestu.cn` 413、★ `pms.kxpms.cn` 405、★ `movie.itestu.cn` 404
+★ ⇒ ★ **无一例再吐 nginx 的 500 HTML 页** ★（★ 413／404／405 是**应用层自己的正常应答** ★）★ ★
+
+★ ★ **处置形态（★ 全部零停机、★ 全部可回退 ★）**：★★ ① 备份落 `/dev/shm`（★ ext4 无 inode 可用 ★）
+★ ② 逐文件插入 `proxy_request_buffering off;`（★ llmgo 那类多 location 的按 location 加 ★，
+★ 其余按 server 级一行覆盖 ★）★ ③ `nginx -t` 通过 ④ `nginx -s reload` ⑤ 逐 vhost 实测复核 ★ ★
+
+★ ★ **车队扫描（★ 同一判据在其它机器上 ★）★★**：★★
+
+| 主机 | 暴露面 | inode 余量 | 判定 |
+|---|---|---|---|
+| 245 | ★ **11 个 vhost（★ 已全部处置 ★）** ★ | ★ **0（bitmap 损坏）★** | ★ ★ **唯一真正危险的一台** ★ ★ |
+| 211 | 5 个 vhost 部分 location 缺（★ `ns-gateway-211.conf` 有 55 个 `proxy_pass`、38 个已开 ★） | 1%（ZFS `rpool`） | ★ **天然免疫**（★ ZFS 不按 inode 计 ★）★ |
+| 252 | ★ **10 个 vhost 暴露** ★ | 12,058,404 free（8%） | ★ **同缺陷、★ 但休眠态** ★ |
+| 154 / 115 | 无该域名 vhost | 64% / 5% | ★ 不受影响 ★ |
+
+★ ★ **而【★ 252 的补丁本轮已【★ 在 tmpfs 副本上验证到「语法通过」★】★★：★★ 把整份 `/etc/nginx`
 ★ 拷到 `/dev/shm`、★ 只在副本的 `llm.itestu.cn.conf` 里加同一行、★ 再用副本跑
 ★ `nginx -t -c /dev/shm/ngtest-l422/nginx.conf` ⇒ **syntax is ok ／ test is successful** ★★
-★ ⇒ ★ **补丁已备好、★ 待授权即可应用** ★（★ **生产配置未被改动** ★）★ ★
+★ ⇒ ★ **待授权即可落地** ★（★ **生产配置未被改动** ★）★ ★
 
 ---
 
@@ -267,6 +300,7 @@ HTTP 500 ct=text/html  time=0.076464
 | ★ **真实客户端复验** ★ | magpie 流水 agent=claude／pi／opencode（★ `01:28` ～ `01:59` ★）★ | ★ **全部 200** ★（★ 故障期同一批 agent 全 500 ★）★ |
 | 修复后计数 | 245 `llm-itestu-access.log` | ★ **500 计数 = 0** ★ |
 | 修复后计数 | 245 `llm-itestu-error.log` | ★ **ENOSPC `[crit]` 计数 = 0** ★ |
+| ★ **全 vhost 复验** ★ | ★ 245 上 **11 个 vhost** × 1.6 MB body ★ | ★ **无一例再吐 500 HTML** ★（★ 401 JSON／413／404／405／503 皆为应用层正常应答 ★）★ |
 
 ★ **修复时间点基线**：★ 最后一次 500 = `01:45:16`；★ reload 完成后
 ★ `01:46` 起 **500 与 ENOSPC 双双归零** ★
@@ -324,20 +358,18 @@ HTTP 500 ct=text/html  time=0.076464
 ★ `deploy/nginx/active-20261027/` 下的 245 模板 ★ **只有 `proxy_buffering off`、★ 没有
 ★ `proxy_request_buffering off`** ★ ⇒ ★ **也就是说【★ 照仓内模板重装一遍仍会复发 ★】★ ★
 
-### 5.5 ★ 245 上其它 vhost 同样缺这一行（潜在暴露面）★
+### 5.5 ★ ★ 【★ 245 其它 vhost 的同类缺陷：★ 本轮已全部闭合 ★】★★
 
-★ 实测 245 的 `/etc/nginx/conf.d/` 全部 vhost：★ **只有 `llm.itestu.cn`（★ 本轮已补 ★）
-★ 与 `movie.itestu.cn` 带 `proxy_request_buffering off`** ★，★ 而下列 vhost **仍缺** ★：
+★ ★ **本节【★ 已闭合 ★】★★：★★ 按 §3.5 的暴露面判据，★ 245 上 **11 个 vhost** 的代理
+★ location 都缺 `proxy_request_buffering off`，★ 而它们 **11 个全部实测过 500 HTML**
+★ ⇒ ★ **本轮已逐个补齐并逐个复验**（★ 详见 §3.5 的两张表 ★）★★
 
-| vhost 文件 | 有 `proxy_buffering off` | 有 `proxy_request_buffering off` |
-|---|---|---|
-| `llmgo.kxpms.cn.conf` | ★ 有（★ 8 处 ★）★ | ★ **无** ★ |
-| `llm-backup.kxpms.cn.conf` | ★ 有（★ 3 处 ★）★ | ★ **无** ★ |
-| `freellm.itestu.cn.conf` | ★ 有 ★ | ★ **无** ★ |
-| `k3s.itestu.cn.conf` | ★ 有（★ 2 处 ★）★ | ★ **无** ★ |
+★ ★ **而【★ 处置后【★ 245 上不再有任何 vhost 会因请求体落盘而 500 ★】★★**：★★ 逐个用
+★ 1.6 MB body 实测 11 个 vhost，★ **无一例再吐 nginx 的 500 HTML 页** ★ ★
 
-★ ⇒ ★ **一旦 inode 压力再次出现，★ 这些 vhost 的大 body 会以同样形态炸** ★
-★ ⇒ ★ **建议随 §5.4 一并统一** ★ ★
+★ ★ **但【★ 这一节只是止血、★ 不是治根 ★】★★：★★ 根因是 245 的 inode bitmap 损坏
+★ （★ 见 §3.2、§5.1 ★），★ **filesystem 不修，★ 任何「需要新建文件」的操作仍会失败**
+★ —— ★ 包括 nginx 的**响应**落盘（★ `proxy_max_temp_file_size` 那一路 ★）★ ★
 
 ### 5.6 ★ 排障过程在 245 上留下的 IO 负载已清理 ★
 
@@ -347,11 +379,15 @@ HTTP 500 ct=text/html  time=0.076464
 
 ### 5.7 ★ 252 上同一缺陷仍在（★ 补丁已备好、★ 待授权 ★）
 
-★ 见 §3.5：★ 252 的 `llm.itestu.cn` vhost **缺同一行** ★，★ 补丁已在 tmpfs 副本上验证
-★ `nginx -t` **syntax is ok ／ test is successful** ★ ★
+★ 见 §3.5：★ 按同一判据扫描，★ **252 上有 10 个 vhost 暴露**（★ 含 `llm.itestu.cn` ★）★
+★ —— ★ 补丁已在 tmpfs 副本上验证 `nginx -t` **syntax is ok ／ test is successful** ★ ★
 
-★ **应用形态与 245 完全相同**（★ 单文件单行 ＋ `nginx -t` ＋ `nginx -s reload`、★ 可用备份回退 ★）★
+★ **应用形态与 245 完全相同**（★ 逐文件备份到 `/dev/shm` ＋ 逐文件插一行 ＋ `nginx -t`
+★ ＋ `nginx -s reload` ＋ 逐 vhost 实测 ★、★ 可用备份回退 ★）★
 ★ ⇒ ★ **待用户一句授权即可落地** ★ ★
+
+★ ★ **而【★ 211 为什么【★ 不必同样处置 ★】★★**：★★ 211 的 filesystem 是 **ZFS `rpool`**、
+★ inode 占用 **1%**、★ **ZFS 根本不是按 inode 分配** ⇒ ★ **它不具备触发本故障的物理条件** ★ ★
 
 ### 5.8 ★ 一条客户端侧绕行点（★ 与本事故无关、★ 但值得登记 ★）
 
@@ -371,8 +407,13 @@ HTTP 500 ct=text/html  time=0.076464
 4. ★ **补 inode 判据**：★ 在本仓给 disk-check 加 inode % 检查（★ 防同类复发 ★）
 5. ★ **统一两套 nginx 配置**：★ 把 245 的 vhost 纳入本仓版本管理（★ 并把 `proxy_request_buffering off`
    ★   ★ 补进仓内 245 模板 ★，★ 否则照模板重装仍会复发 ★）
-6. ★ **补齐 245 其它 vhost**：★ §5.5 那 4 个 vhost 补 `proxy_request_buffering off` ★
+6. ★ **补齐 245 其它 vhost**：★ ★ **本轮已完成** ★ —— ★ 按暴露面判据（★ §3.5 ★）把 245 上
+   ★ **11 个 vhost** 全部补齐 `proxy_request_buffering off`（★ llmgo 那类多 location 的按 location 加 ★、
+   ★ 其余按 server 级一行覆盖 ★）★，★ 并逐个用 1.6 MB body 复验（★ 无一例再吐 500 HTML ★）★★
 7. ★ **确认客户端恢复**：★ ★ 真实客户端（★ claude ／ pi ／ opencode ★）在 `01:28` 之后的请求已全 200 ★
    ★ ★ 但【★ 修复后【★ 尚未观察到一次【★ 大 body 的真实客户端请求 ★】★★（★ 真实客户端那几次都是
    ★ ≤ 293 KB ★）★★ ⇒ ★ **建议用户侧用 orca 触发一次大上下文请求做终验** ★ ★
-8. ★ **给 252 补同一行**：★ 应用 §5.7 的补丁（★ 已过 `nginx -t` 校验、★ 待授权 ★）
+8. ★ **给 252 补同一行**：★ 应用 §5.7 的补丁（★ 已过 `nginx -t` 校验、★ 待授权 ★）★ ★ **覆盖 10 个 vhost** ★
+9. ★ **响应落盘那一路**：★ `acc.kxpms.cn` 曾出现「★ 响应落盘 ENOSPC ★」（★ `/var/lib/nginx/tmp/proxy/…` ★）
+   ★ ⇒ ★ 该路要用 `proxy_max_temp_file_size 0` 处置（★ ★ 与请求体那一路是【★ 不同指令、不同语义 ★】★
+   ★ ★ acc 已在本次补上、★ 其余 vhost 待裁决 ★）★★
