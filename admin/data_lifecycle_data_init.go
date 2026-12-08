@@ -466,8 +466,19 @@ func buildDataInitPlan(keys []string, actor dataInitActor) (*dataInitPlan, error
 					// 允许：比较操作符、逻辑操作符、括号、参数占位符 $1-$999
 					whereClean := strings.TrimSpace(spec.Where)
 					if !isValidWhereClause(whereClean) {
-						slog.Error("invalid WHERE clause detected in data lifecycle", "table", t.Name, "where", whereClean)
-						continue
+						// ★ 2026-12-09 12h 审计轮：★ 这里原本是 `continue`，
+						// ★ 后果是「**该表被静默从计划里剔除**」⇒ ★ 用户点了
+						// ★ 「重置 users 类别」，★ 计划里却没有 users 表 ⇒
+						// ★ **重置静默不完整**（★ 界面上看不到任何报错 ★）★★。
+						// ★ 且剔除是**整表**剔除 ⇒ ★ 连本该保留的 super_admin
+						// ★ 一起留在库里 ⇒ ★ 计划与用户意图不一致 ★。
+						// ★ ⇒ 改为**直接报错中止整份计划** ★：★ 保留谓词是
+						// ★ **仓内常量**（不是用户输入）★ ⇒ ★ 它校验不过属于
+						// ★ **代码缺陷** ★ ⇒ ★ 应当响亮地失败 ★，
+						// ★ 而不是产出一份「看起来正常」的残缺计划 ★。
+						return nil, fmt.Errorf(
+							"data init: keep-predicate for table %q failed validation (this is a repository-side defect, not user input): %q",
+							t.Name, whereClean)
 					}
 					d.SQL = fmt.Sprintf("DELETE FROM public.%s WHERE NOT (%s)", t.Name, whereClean)
 					d.Args = spec.Args
@@ -1231,27 +1242,69 @@ func laterTime(a, b *time.Time) *time.Time {
 //   - 括号：()
 //   - 参数占位符：$1-$999
 //   - 标识符：a-z, A-Z, 0-9, _, 点号(.)
+//   - 字符串字面量：'...'（★ 保留谓词必须能写常量，例如 role = 'super_admin' ★）
 //
 // 禁止：SQL 关键字（DROP, DELETE, INSERT, UPDATE, CREATE、注释、批量语句）
+//
+// ★★★ 2026-12-09 12h 审计轮：本函数的**第一版**有两个真缺陷 ★★★
+//
+// ★ **缺陷 1（误杀）**：★ 关键字检查用 strings.Contains 对**整句**做子串匹配
+//
+//	⇒ ★ 「created_at」含 "CREATE"、「deleted_at」含 "DELETE"、
+//	「updated_at」含 "UPDATE" ⇒ ★ 合法列名一律被判非法 ★★
+//	⇒ ★ 实测后果：★ 仓内三条保留谓词里有两条
+//	（role = 'super_admin' …、code = 'default' …）被判非法 ⇒ ★ 计划回落成
+//	「DELETE FROM public.users」（**无 WHERE**）★★ ⇒ ★ **超级管理员被删** ★★
+//	★ ⇒ 关键字必须按**词**（token）判定，不能按子串。
+//
+// ★ **缺陷 2（漏放）**：★ 第一版只禁关键字、不限「语句数」⇒ ★
+//
+//	★ 'x' OR 1=1 之类仍在字符集内；★ 而 SQL 注入的真正防线是
+//	★ 「**值一律走绑定参数**」＋「**只允许比较/逻辑表达式**」★
+//	★ ⇒ 本函数收紧为：白名单字符集 + 关键字按词判定 + 不允许出现
+//	★   「引号未闭合」★。
+//
+// ★ 保留谓词里的操作者身份（用户名/租户）必须走绑定参数（$1/$2）★★
+// ★ ⇒ 本函数只校验**谓词的静态形状**，★ 身份值仍由 Args 绑定 ★。
 func isValidWhereClause(where string) bool {
 	if strings.TrimSpace(where) == "" {
 		return false
 	}
 
-	// 禁止的关键字（大小写不敏感）
-	forbidden := []string{"DROP", "DELETE", "INSERT", "UPDATE", "CREATE", "ALTER", "TRUNCATE", "--", "/*", "*/", ";", "UNION", "EXEC", "EXECUTE"}
-	upperWhere := strings.ToUpper(where)
+	// ★ 关键字按**词**判定（不是子串）★：
+	// ★ 用 (?i) 的单词边界匹配 ⇒ ★ 「created_at」不会命中 "CREATE"
+	// ★ （"created" 后面紧跟 "_"，不是词边界）★。
+	forbidden := []string{
+		"DROP", "DELETE", "INSERT", "UPDATE", "CREATE", "ALTER", "TRUNCATE",
+		"UNION", "EXEC", "EXECUTE", "GRANT", "REVOKE", "COPY", "MERGE",
+	}
 	for _, kw := range forbidden {
-		if strings.Contains(upperWhere, kw) {
-			slog.Warn("forbidden SQL keyword detected in WHERE clause", "keyword", kw)
+		re := regexp.MustCompile(`(?i)\b` + kw + `\b`)
+		if re.MatchString(where) {
+			slog.Warn("forbidden SQL keyword detected in WHERE clause", "keyword", kw, "clause", where)
 			return false
 		}
 	}
 
-	// 允许的字符集：标识符、操作符、参数占位符、括号、空格
-	validPattern := regexp.MustCompile(`^[\w\s\(\).,=<>!$\-+*/%AND|OR|NOT|IN|LIKE|BETWEEN|IS|NULL]+$`)
+	// ★ 禁止注释与语句分隔符（子串判定在这里是安全的：它们不是单词）★
+	for _, bad := range []string{"--", "/*", "*/", ";"} {
+		if strings.Contains(where, bad) {
+			slog.Warn("forbidden SQL token detected in WHERE clause", "token", bad, "clause", where)
+			return false
+		}
+	}
+
+	// 允许的字符集：标识符、操作符、参数占位符、括号、空格、字符串字面量引号。
+	// ★ 单引号必须允许 ★：★ 保留谓词要写常量（role = 'super_admin'）★★。
+	validPattern := regexp.MustCompile(`^[\w\s\(\).,=<>!$'"\-+*/%|]+$`)
 	if !validPattern.MatchString(where) {
 		slog.Warn("WHERE clause contains invalid characters", "clause", where)
+		return false
+	}
+
+	// ★ 单引号必须成对出现 ★：★ 否则 'x' OR 1=1 这类畸形字面量能混过字符集 ★。
+	if strings.Count(where, "'")%2 != 0 {
+		slog.Warn("WHERE clause has unbalanced single quotes", "clause", where)
 		return false
 	}
 

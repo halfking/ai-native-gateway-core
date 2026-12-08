@@ -45,16 +45,61 @@ type keyCreatedResponse struct {
 }
 
 // getAdminPassword returns the admin password from LLM_GATEWAY_ADMIN_PASSWORD.
-// SECURITY (rule 10 §2.1 fail-closed): Returns empty string if unset, causing
-// authentication to fail. This prevents the previous fail-open default "admin"
-// password from being used in production.
+//
+// SECURITY (rule 10 §2.1 fail-closed): 未设置时返回空字符串。
+//
+// ★★★ 为什么「返回空字符串」不等于 fail-closed ★★★
+// ★ 2026-12-09 12h 审计轮实测：★ 空密码**并不能**自动挡住登录 ——
+// ★ 判定式是
+//
+//	subtle.ConstantTimeCompare([]byte(req.Password), []byte(getAdminPassword()))
+//
+// ★ 而 crypto/subtle.ConstantTimeCompare 对**两个空切片**返回 **1**
+//
+//	（长度相同 0==0、异或和为 0 ⇒ 判定为「相等」）★
+//
+// ★ ⇒ ★ 未设置 LLM_GATEWAY_ADMIN_PASSWORD 时，★ 提交
+//
+//	{"username":"admin","password":""} 即可通过 legacy admin 校验，
+//	并走到签发新 admin API key 的分支 ★★ ⇒ ★ 这是 P0 认证绕过 ★★
+//
+// ★ 所以 fail-closed 必须落在「**比较之前**」★★：
+// ★ ★ ① 未配置 ⇒ 直接判否（不进入比较）；★★
+// ★ ★ ② 已配置 ⇒ 提交的密码为空 ⇒ 也判否（空密码永远不是合法口令）★★。
+// ★ 详见 legacyAdminCredentialsMatch。
 func getAdminPassword() string {
 	p := os.Getenv("LLM_GATEWAY_ADMIN_PASSWORD")
 	if strings.TrimSpace(p) == "" {
 		slog.Warn("LLM_GATEWAY_ADMIN_PASSWORD not set, legacy admin authentication will fail")
-		return "" // fail-closed: empty password will never match user input
+		return "" // fail-closed：空密码。**注意**：空密码本身不构成拒绝，
+		// 必须由 legacyAdminCredentialsMatch 在比较前显式挡住（见其注释）。
 	}
 	return p
+}
+
+// legacyAdminCredentialsMatch 判定 legacy admin 登录凭据是否匹配。
+//
+// ★ 这是 P0 认证绕过的守门点（2026-12-09 12h 审计轮实测修）★。
+// ★ 三个条件全部成立才算通过 ★：
+// ★   ① 用户名恒为 "admin"（常量时间比较）；
+// ★   ② **配置的密码非空** —— ★ 未配置时直接判否 ★（否则空密码会被
+// ★      ConstantTimeCompare("", "") == 1 判为「相等」⇒ 绕过 ★）；
+// ★   ③ **提交的口令非空** —— ★ 空口令永远是拒绝 ★（同理，
+// ★      ConstantTimeCompare("", "") == 1）。
+func legacyAdminCredentialsMatch(username, password string) bool {
+	if subtle.ConstantTimeCompare([]byte(username), []byte("admin")) != 1 {
+		return false
+	}
+	configured := getAdminPassword()
+	if configured == "" {
+		// 未配置 ⇒ 恒否。★ 不能落到比较里：空 vs 空会被判为相等 ★。
+		return false
+	}
+	if password == "" {
+		// 空口令 ⇒ 恒否（理由同上：空 vs 空会被判为相等）。
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(password), []byte(configured)) == 1
 }
 
 // hashAPIKey hashes an API key using HMAC-SHA256 (used in keys.go for sk-* generation).
@@ -514,8 +559,12 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	// ── Fall back to legacy admin key auth ────────────────────────────
 	// This path is preserved exactly as-is for backward compatibility
-	if subtle.ConstantTimeCompare([]byte(req.Username), []byte("admin")) != 1 ||
-		subtle.ConstantTimeCompare([]byte(req.Password), []byte(getAdminPassword())) != 1 {
+	//
+	// ★ 2026-12-09 12h 审计轮：★ 原判定式把「未配置密码」的空串直接送进
+	//   ConstantTimeCompare ⇒ ★ ConstantTimeCompare("", "") == 1 ⇒ 空密码
+	//   通过校验 ⇒ ★ P0 认证绕过 ★★ ⇒ ★ 改为经 legacyAdminCredentialsMatch，
+	//   ★ 由它在比较**之前**挡住「未配置」与「空口令」两种情形 ★。
+	if !legacyAdminCredentialsMatch(req.Username, req.Password) {
 		recordLoginFailure(clientIP)
 		writeError(w, http.StatusUnauthorized, "Invalid credentials")
 		return
