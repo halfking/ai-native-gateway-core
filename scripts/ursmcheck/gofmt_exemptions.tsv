@@ -339,10 +339,6 @@ internal/sessionfamily/turns_reads.go	AI会话-L331轮	2026-12-31	★ 上游既�
 internal/sessionv2mirror/final_success_turn_realdb_test.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★
 internal/sessionv2mirror/r1041_consent_generation_test.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★
 internal/sessionv2mirror/session_summary_dim_retired_switch_guard_test.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★
-internal/sqlguard/migration_055_058_team_foundation_delivery_test.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★
-internal/sqlguard/migration_971_delivery_six_points_test.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★
-internal/sqlguard/migration_artifact_probe_scope_gate_test.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★
-internal/sqlguard/usage_ledger_cache_agg_idx_test.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★
 internal/taskbus/asm_event_handler.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★
 internal/taskbus/store_memory.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★
 internal/taskbus/store_memory_reclaim_test.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★

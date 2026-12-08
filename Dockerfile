@@ -47,7 +47,21 @@ COPY . .
 RUN find . -type f \( -name '._*' -o -name '.DS_Store' \) -delete
 
 # 2026-12-06: 前端构建（三级配额制UI）
-RUN apk --no-cache add nodejs npm && \
+# ★ 2026-12-09（L421 部署轮）：★ 本阶段**必须自己切源** ⇒ 理由有二 ★
+#   ① 原实现直接 `apk --no-cache add nodejs npm` ⇒ 用基础镜像里**预置的源**
+#      （211 的 kx-base-golang 实测是 **mirrors.tuna.tsinghua.edu.cn**）★
+#      ⇒ 而下一段编译阶段那句 `sed 's/dl-cdn.alpinelinux.org/mirrors.aliyun.com/g'`
+#      对**清华源 URL 不匹配** ⇒ **是空操作** ⇒ 两段用的其实是同一个源 ★
+#   ② 2026-12-09 实测（211 真机）：**清华源 v3.24 的索引与包体不同步** ⇒
+#      `sqlite-libs-3.54.1-r0`（nodejs 的依赖）**HTTP 404** ⇒
+#      前端构建阶段必然失败 ⇒ **全仓任何 Docker 镜像都构建不出来**（★ 211 部署实测两次翻车 ★）
+#      ⇒ 切**阿里云源**后同一条命令实测 `OK: 279.8 MiB in 55 packages` ⇒ 通过 ★
+#   ⇒ 故本阶段显式切源（★ 两种源都覆盖、★ 对已是阿里云的镜像幂等 ★）
+RUN sed -i -e 's|dl-cdn.alpinelinux.org|mirrors.aliyun.com|g' \
+          -e 's|mirrors.tuna.tsinghua.edu.cn|mirrors.aliyun.com|g' \
+          /etc/apk/repositories && \
+    apk update && \
+    apk --no-cache add nodejs npm && \
     cd /app/web && \
     npm install && \
     npm run build && \
