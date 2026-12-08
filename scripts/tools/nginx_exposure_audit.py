@@ -149,8 +149,20 @@ def tokenize(text: str):
     return tokens
 
 
-def parse_tokens(tokens, src):
-    """把 token 流解析成块树。"""
+def parse_tokens(tokens, src, seen=None):
+    """把 token 流解析成块树。
+
+    ★★ include 的语义 ★★：★ nginx 的 include 是**就地展开** ⇒ ★ 被包含文件的块
+    ★ 就是**所在块的孩子**（★ http 级 include ⇒ 它的 server 继承 http 级的
+    ★ client_max_body_size／proxy_request_buffering ★；★ server 级 include ⇒
+    ★ 它的 location 继承该 server 的设置 ★）★
+    ★ ⇒ ★ 所以这里必须**把被包含文件的块拼进当前节点** ★
+    ★ ⇒ ★ **不能**把被包含文件当成独立根来解析（★ 那样会丢掉 http 级继承 ★
+    ★ ⇒ ★ 那些「自己没写 client_max_body_size 的 vhost」会被**静默跳过** ★
+    ★ ⇒ ★ **那正是本工具第一版把 245 判成「无暴露面」的假绿根因** ★）
+    """
+    if seen is None:
+        seen = set()
     pos = 0
 
     def parse_block(kind, name, args, line):
@@ -183,7 +195,18 @@ def parse_tokens(tokens, src):
                 continue
             if p < len(tokens) and tokens[p][0] == ";":
                 pos = p + 1
-                node.children.append(Node("directive", words[0], " ".join(words[1:]), tline, src))
+                if words[0] == "include":
+                    # ★ include：★ 就地展开被包含文件的块 ★
+                    pattern = words[1] if len(words) > 1 else ""
+                    for inc in included_files(pattern, os.path.dirname(src) or "."):
+                        if inc in seen:
+                            continue
+                        seen.add(inc)
+                        inc_roots = parse_file(inc, seen)
+                        for r in inc_roots:
+                            node.children.append(r)
+                else:
+                    node.children.append(Node("directive", words[0], " ".join(words[1:]), tline, src))
                 continue
             pos = p
         return node
@@ -248,14 +271,6 @@ def server_label(server):
     return "(no server_name)"
 
 
-def included_files(pattern, base_dir):
-    """★ 解析一个 include 模式 ⇒ 返回命中的文件（★ 相对路径按所在文件的目录解 ★）。"""
-    import glob as _glob
-    if not pattern:
-        return []
-    if not os.path.isabs(pattern):
-        pattern = os.path.join(base_dir, pattern)
-    return [p for p in sorted(_glob.glob(pattern)) if os.path.isfile(p)]
 
 
 def audit_server(server, http_ctx, buffer_threshold, out, seen=None):
@@ -272,10 +287,20 @@ def audit_server(server, http_ctx, buffer_threshold, out, seen=None):
         has_pass = bool(find_directives(loc, "proxy_pass")) or srv_has_pass
         if not has_pass:
             return
-        size = parse_size(cmbs) if cmbs else None
-        if size is None:
-            return  # ★ 解析不了就当没暴露（★ 不猜 ★）
-        if size <= buffer_threshold:
+        raw = (cmbs or "").strip()
+        if raw == "0":
+            # ★ client_max_body_size 0 = **不检查上限**（★ nginx 语义 ★）
+            # ★ ⇒ 任何大小的请求体都收 ⇒ ★ > 1 MiB 的必然要落盘 ⇒ ★ 暴露 ★
+            size = None
+            unlimited = True
+        else:
+            unlimited = False
+            size = parse_size(raw) if raw else None
+            if size is None:
+                return  # ★ 解析不了就当没暴露（★ 不猜 ★）
+            if size <= buffer_threshold:
+                return
+        if unlimited is False and size is None:
             return
         if (prb or "").lower() == "off":
             return
@@ -284,8 +309,8 @@ def audit_server(server, http_ctx, buffer_threshold, out, seen=None):
             "line": loc.line,
             "server": server_label(server),
             "location": "%s %s" % (loc_kind, loc_args) if loc_args else loc_kind,
-            "client_max_body_size": cmbs,
-            "client_max_body_size_bytes": size,
+            "client_max_body_size": cmbs or "(none)",
+            "client_max_body_size_bytes": size if size is not None else -1,
             "proxy_request_buffering": prb or "(default: on)",
         })
 
@@ -312,35 +337,6 @@ def audit_server(server, http_ctx, buffer_threshold, out, seen=None):
                         audit_server(r, http_ctx, buffer_threshold, out, seen)
 
 
-def collect_includes(path, seen, depth=0):
-    """展开 include（★ 只读、★ 深度受限 ★）。"""
-    if depth > 5 or path in seen:
-        return []
-    seen.add(path)
-    try:
-        with open(path, "r", encoding="utf-8", errors="replace") as fh:
-            text = fh.read()
-    except OSError:
-        return []
-    out = []
-    for raw in text.splitlines():
-        line = strip_comment(raw).strip()
-        if not line.startswith("include"):
-            continue
-        pattern = line[len("include"):].strip().rstrip(";").strip()
-        if not pattern:
-            continue
-        pattern = os.path.expandvars(pattern)
-        if not os.path.isabs(pattern):
-            pattern = os.path.join(os.path.dirname(path), pattern)
-        for hit in sorted(glob.glob(pattern)):
-            if os.path.isfile(hit):
-                # ★ 命中的文件本身**也要审**（★ 只审它的嵌套 include 会把整个 conf.d 漏掉 ★）
-                if hit not in seen:
-                    seen.add(hit)
-                    out.append(hit)
-                out.extend(collect_includes(hit, seen, depth + 1))
-    return out
 
 
 def audit_roots(roots, buffer_threshold):
@@ -362,15 +358,31 @@ def audit_roots(roots, buffer_threshold):
     return out
 
 
-def parse_file(path):
+def included_files(pattern, base_dir):
+    """★ 解析一个 include 模式 ⇒ 返回命中的文件（★ 相对路径按所在文件的目录解 ★）。"""
+    import glob as _glob
+    if not pattern:
+        return []
+    if not os.path.isabs(pattern):
+        pattern = os.path.join(base_dir, pattern)
+    return [p for p in sorted(_glob.glob(pattern)) if os.path.isfile(p)]
+
+
+# ★ PARSED_FILES 记录**真正读过**的文件（★ 供 files_scanned 如实上报 ★）
+PARSED_FILES = []
+
+
+def parse_file(path, seen=None):
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as fh:
             text = fh.read()
     except OSError as exc:
         print("nginx_exposure_audit: 读不到 %s（%s）" % (path, exc), file=sys.stderr)
         return []
+    if path not in PARSED_FILES:
+        PARSED_FILES.append(path)
     tokens = tokenize(_strip_comments(text))
-    return parse_tokens(tokens, path)
+    return parse_tokens(tokens, path, seen)
 
 
 def _strip_comments(text):
@@ -441,19 +453,14 @@ def main(argv=None):
         return 2
 
     roots = []
-    scanned = []
     for main_path in args.main:
-        roots.extend(parse_file(main_path))
-        for inc in collect_includes(main_path, set()):
-            roots.extend(parse_file(inc))
-            scanned.append(inc)
+        roots.extend(parse_file(main_path, set()))
     globs = tuple(["*.conf"] + list(args.include_glob))
     for conf in collect_conf_files(args.conf, args.exclude, globs):
-        roots.extend(parse_file(conf))
-        scanned.append(conf)
-    scanned = sorted(set(scanned))
+        roots.extend(parse_file(conf, set()))
 
     findings = audit_roots(roots, args.buffer_threshold)
+    scanned = sorted(set(PARSED_FILES))
 
     if args.json:
         print(json.dumps({"threshold": args.buffer_threshold,

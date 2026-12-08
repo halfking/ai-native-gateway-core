@@ -67,8 +67,21 @@ package ursm_test
 //	★ 修后副本（★ 11 份、★ 245 上 L422 轮改后配置 ★）⇒ ★ **9 处**
 //	  （★ **不是 0** ★：★ 那 9 处全在 llmgo 的**薄 location**（★ /healthz 等 ★）★
 //	  ⇒ ★ **它们在活着的 245 上现场复现过 500 HTML、★ 本轮已补齐 ★）★
-//	★ 本轮再处置后的活机 ⇒ ★ **0 处**（★ 17 个文件 ★）★
-//	★ ⇒ ★ 同一份工具、★ 同一套口径、★ 三个读数都能复现 ★
+//	★ 活机 245（★ 判定器修好「★ http 级继承 ★」与「★ cmbs=0 ★」两处口径后 ★）★
+//	  ⇒ ★ **又挖出 3 处**（★ `brandmind:9088` ／ `pms:8090` ／ `registry:443` ★）
+//	  ⇒ ★ 其中 `:8090` **被真实外部客户端踩中过**（★ 245 error.log `03:47:02` ★）
+//	★ 处置后的活机 ⇒ ★ **0 处**（★ 21 个文件 ★）★
+//	★ ⇒ ★ 同一份工具、★ 同一套口径、★ 四个读数都能复现 ★
+//
+// ★★ 而【★ 上面那三个 bug、★ 每一个都造出过一次假绿 ★】★★
+//
+//	★ ① include 展开只返回嵌套 include ⇒ `--main` 口径下**空跑**并报「无暴露面」
+//	★ ② 目录扫描把 `.bak`／`.disabled` 也当配置 ⇒ 读数被未加载的快照污染
+//	★ ③ include **必须就地拼进所在块** ⇒ 否则被包含文件**丢掉 http 级继承**
+//	  ⇒ ★ **「★ 245 零暴露面 ★」那个结论就是这么来的**（★ 而它被现场复现推翻 ★）
+//	★ ④ `client_max_body_size 0` ＝ **不检查上限**（★ nginx 语义 ★）★
+//	  ⇒ ★ 早先被当成「小」⇒ ★ 漏掉 `registry.kxpms.cn` ★
+//	★ ⑤ `files_scanned` 必须按**真读过的文件**计数 ★
 
 import (
 	"encoding/json"
@@ -204,6 +217,50 @@ func TestNginxRequestBufferingJudgeHasTeeth(t *testing.T) {
 	}
 	if mainScanned < 1 {
 		t.Errorf("★ --main 负控失效：★ files_scanned=%d ⇒ ★ include 展开**没读到任何文件** ★", mainScanned)
+	}
+
+	// ★ 负控之二：★ http 级 client_max_body_size 的继承 ★
+	// ★ 被包含的 vhost **自己没写** client_max_body_size ⇒ ★ 生效值是 http 级的 ★
+	// ★ 若判定器不把 include 就地拼进 http 块 ⇒ ★ 这一例会被**静默跳过** ★
+	inheritMain := filepath.Join(dir, "inherit.conf")
+	inheritMainBody := "http {\n    client_max_body_size 100m;\n    include inherit_vhost.conf;\n}\n"
+	if err := os.WriteFile(inheritMain, []byte(inheritMainBody), 0o600); err != nil {
+		t.Fatalf("写不了继承夹具：%v", err)
+	}
+	inheritVhost := filepath.Join(dir, "inherit_vhost.conf")
+	inheritVhostBody := `server {
+    listen 443 ssl;
+    server_name inherit.example.com;
+    location / {
+        proxy_pass http://upstream_backend;
+    }
+}
+`
+	if err := os.WriteFile(inheritVhost, []byte(inheritVhostBody), 0o600); err != nil {
+		t.Fatalf("写不了继承夹具：%v", err)
+	}
+	inheritFindings, _, inheritErr := ngxExpRun(t, "--main", inheritMain)
+	if inheritErr == nil || len(inheritFindings) == 0 {
+		t.Errorf("★ 继承负控失效：★ vhost 自己没写 client_max_body_size、★ 但继承 http 的 100m ⇒ ★ 必须判成暴露 ★")
+	}
+
+	// ★ 负控之三：★ client_max_body_size 0 ＝ **不检查上限**（★ nginx 语义 ★）★
+	unlimited := filepath.Join(dir, "unlimited.conf")
+	unlimitedBody := `server {
+    listen 443 ssl;
+    server_name unlimited.example.com;
+    client_max_body_size 0;
+    location / {
+        proxy_pass http://upstream_backend;
+    }
+}
+`
+	if err := os.WriteFile(unlimited, []byte(unlimitedBody), 0o600); err != nil {
+		t.Fatalf("写不了 unlimited 夹具：%v", err)
+	}
+	unlimitedFindings, _, unlimitedErr := ngxExpRun(t, "--conf", unlimited)
+	if unlimitedErr == nil || len(unlimitedFindings) == 0 {
+		t.Errorf("★ unlimited 负控失效：★ client_max_body_size 0 ＝ 不检查上限 ⇒ ★ 必须判成暴露 ★")
 	}
 
 	cleanFindings, _, err := ngxExpRun(t, "--conf", fixed)
