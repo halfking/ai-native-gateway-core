@@ -9466,8 +9466,10 @@ func main() {
 
 		// Task 4.2: 双模式存储运行时收尾。lite 模式：停 cache/bodies trimmers
 		// 并关闭存储工厂（排空 bodies 异步写队列保证落盘）；full/未启用时
-		// storageRt 为 nil，Shutdown 是 no-op。nil-safe 且幂等。
-		storageRt.Shutdown()
+		// storageRt 为 nil，跳过 Shutdown 调用。
+		if storageRt != nil {
+			storageRt.Shutdown()
+		}
 
 		close(stopDone)
 	}()
