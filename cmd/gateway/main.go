@@ -260,10 +260,18 @@ func main() {
 	// Phase 3: Feature flag for new bootstrap architecture (灰度切换)
 	// LLM_GATEWAY_USE_BOOTSTRAP=true enables the new Stage-based startup flow.
 	// Default: false (use legacy main() flow for production stability)
+	//
+	// 2026-12-08 12h 审计轮 F3：6 个 Stage 的 Initialize 目前全部是 TODO
+	// 占位符（ConfigStage 不加载配置、DatabaseStage 不建连接、ServerStage
+	// 不监听端口）⇒ flag=true 时进程空壳运行、等信号，网关完全不服务。
+	// 在 Stage 迁移完成前，该 flag 是「自杀开关」⇒ 加硬闸拒绝启动，
+	// 迁移完成后由负责 Phase 4 的 owner 移除本闸。
 	useBootstrap := os.Getenv("LLM_GATEWAY_USE_BOOTSTRAP") == "true"
 	if useBootstrap {
-		mainNew()
-		return
+		slog.Error("LLM_GATEWAY_USE_BOOTSTRAP=true is not safe yet: " +
+			"bootstrap stages are placeholders (no config/db/server wiring); " +
+			"refusing to start. Unset the flag to use the legacy main() flow.")
+		os.Exit(78) // EX_CONFIG：配置要求的启动形态不可用
 	}
 
 	// migrate subcommand: connect DB, run migrations, exit.

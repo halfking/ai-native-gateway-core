@@ -150,18 +150,21 @@ func (m *QuotaCheckMiddleware) checkThreeTierQuota(
 	}
 
 	// 2. 检查租户配额
-	var tenantBalance, tenantUsed int64
+	// 2026-12-08 12h 审计轮 F1：原 SELECT 引用 used_credits 列，
+	// 但 tenant_credit_wallets（007 建 + 1000 补列）全通道均无该列
+	// ⇒ QueryRow 恒报 42703 ⇒ Wrap 降级放行 ⇒ 中间件已接线却生产恒失效。
+	// 判定只依赖 balance_credits，used_credits 引用属画蛇添足 ⇒ 删列引用。
+	var tenantBalance int64
 	var tenantLimit *int64
 	var tenantPolicy string
 	err = m.pool.QueryRow(ctx, `
 		SELECT
 			COALESCE(balance_credits, 0),
-			COALESCE(used_credits, 0),
 			credit_limit_credits,
 			COALESCE(credit_policy, 'warn')
 		FROM tenant_credit_wallets
 		WHERE tenant_id = $1
-	`, tenantID).Scan(&tenantBalance, &tenantUsed, &tenantLimit, &tenantPolicy)
+	`, tenantID).Scan(&tenantBalance, &tenantLimit, &tenantPolicy)
 	if err != nil {
 		// 租户钱包不存在，允许通过（降级策略）
 		slog.Warn("tenant wallet not found, allowing request",
