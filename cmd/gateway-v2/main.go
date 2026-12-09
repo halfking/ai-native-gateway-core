@@ -1334,7 +1334,7 @@ func startMockProbeRunner(ctx context.Context, cfg *v2Config) (*mockprobe.Runner
 			slog.Warn("mock probe: invalid DATABASE_URL, history disabled", "err", err)
 		} else {
 			poolCfg.MaxConns = 2 // 历史写入是单 goroutine 低频路径
-			p, err := pgxpool.NewWithConfig(ctx, poolCfg)
+			p, err := connectDBWithRetry(ctx, poolCfg)
 			if err != nil {
 				slog.Warn("mock probe: DB pool unavailable, history disabled", "err", err)
 			} else {
@@ -1352,6 +1352,49 @@ func startMockProbeRunner(ctx context.Context, cfg *v2Config) (*mockprobe.Runner
 		slog.Warn("mock probe runner failed to start (shutdown in progress?)")
 	}
 	return runner, pool
+}
+
+// connectDBWithRetry attempts to connect to PostgreSQL with exponential backoff.
+// P0 Fix: Addresses connection_refused issue by retrying up to 3 times
+// with delays of 1s, 2s, 4s between attempts to handle transient network issues.
+// Returns the pool on success, or the last error after all retries exhausted.
+func connectDBWithRetry(ctx context.Context, poolCfg *pgxpool.Config) (*pgxpool.Pool, error) {
+	const maxAttempts = 3
+	var lastErr error
+	
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
+		if err == nil {
+			if attempt > 0 {
+				slog.Info("database connection successful after retry",
+					"attempt", attempt+1,
+					"total_attempts", maxAttempts)
+			}
+			return pool, nil
+		}
+		
+		lastErr = err
+		
+		// Don't sleep after the last attempt
+		if attempt < maxAttempts-1 {
+			// Exponential backoff: 1s, 2s, 4s
+			backoff := time.Duration(1<<uint(attempt)) * time.Second
+			slog.Warn("database connection failed, retrying",
+				"attempt", attempt+1,
+				"max_attempts", maxAttempts,
+				"backoff_seconds", backoff.Seconds(),
+				"error", err)
+			
+			select {
+			case <-time.After(backoff):
+				// Continue to next attempt
+			case <-ctx.Done():
+				return nil, fmt.Errorf("context cancelled during retry backoff: %w", ctx.Err())
+			}
+		}
+	}
+	
+	return nil, fmt.Errorf("failed to connect to database after %d attempts: %w", maxAttempts, lastErr)
 }
 
 // 编译期检查：确保新包被使用
