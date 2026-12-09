@@ -296,7 +296,7 @@ web-mobile/src/api/platformSettings.ts:176 settings/audit.go:72	api/platformSett
 web-mobile/src/api/platformSettings.ts:19 admin/handler.go:1123	api/platformSettings.ts	19	admin/handler.go:1123	admin/handler.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/api/platformSettings.ts:419 admin/settings.go:108-109	api/platformSettings.ts	419	admin/settings.go:108-109	admin/settings.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/api/platformSettings.ts:44 admin/settings.go:106	api/platformSettings.ts	44	admin/settings.go:106	admin/settings.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
-web-mobile/src/api/platformSettings.ts:48 admin/auth.go:85	api/platformSettings.ts	48	admin/auth.go:85	admin/auth.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
+web-mobile/src/api/platformSettings.ts:48 admin/auth.go:85	api/platformSettings.ts	48	admin/auth.go:85	admin/auth.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
 web-mobile/src/api/platformSettings.ts:83 admin/settings.go:205	api/platformSettings.ts	83	admin/settings.go:205	admin/settings.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/api/reportRollup.test.ts:1168 domains/reportrollup/report.go:27-33	api/reportRollup.test.ts	1168	domains/reportrollup/report.go:27-33	domains/reportrollup/report.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/api/reportRollup.test.ts:60 admin/handler.go:1067	api/reportRollup.test.ts	60	admin/handler.go:1067	admin/handler.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
@@ -525,7 +525,7 @@ web-mobile/src/config/appNav.ts:695 admin/handler.go:960	config/appNav.ts	695	ad
 web-mobile/src/config/appNav.ts:735 admin/handler.go:1132	config/appNav.ts	735	admin/handler.go:1132	admin/handler.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/config/appNav.ts:757 admin/handler.go:959	config/appNav.ts	757	admin/handler.go:959	admin/handler.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
 web-mobile/src/config/appNav.ts:763 admin/handler.go:959	config/appNav.ts	763	admin/handler.go:959	admin/handler.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
-web-mobile/src/config/appNav.ts:800 admin/auth.go:85	config/appNav.ts	800	admin/auth.go:85	admin/auth.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
+web-mobile/src/config/appNav.ts:800 admin/auth.go:85	config/appNav.ts	800	admin/auth.go:85	admin/auth.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
 web-mobile/src/config/appNav.ts:825 admin/handler.go:72-74	config/appNav.ts	825	admin/handler.go:72-74	admin/handler.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/hyper/scroll/continuousList.ts:42 admin/credential_monitor.go:657	hyper/scroll/continuousList.ts	42	admin/credential_monitor.go:657	admin/credential_monitor.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
 web-mobile/src/i18n/dynamicKeys.spec.ts:179 domains/errorplaybook/playbook.go:58-62	i18n/dynamicKeys.spec.ts	179	domains/errorplaybook/playbook.go:58-62	domains/errorplaybook/playbook.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
@@ -627,10 +627,10 @@ web-mobile/src/views/NodesView.vue:786 credential_monitor.go:1785	views/NodesVie
 web-mobile/src/views/OpsOverviewView.spec.ts:82 admin/ops_overview.go:211-218	views/OpsOverviewView.spec.ts	82	admin/ops_overview.go:211-218	admin/ops_overview.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/views/OpsOverviewView.vue:6 admin/ops_overview.go:78-130	views/OpsOverviewView.vue	6	admin/ops_overview.go:78-130	admin/ops_overview.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/views/PlatformSettingsView.spec.ts:46 admin/settings.go:236	views/PlatformSettingsView.spec.ts	46	admin/settings.go:236	admin/settings.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
-web-mobile/src/views/PlatformSettingsView.spec.ts:50 admin/auth.go:85	views/PlatformSettingsView.spec.ts	50	admin/auth.go:85	admin/auth.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
+web-mobile/src/views/PlatformSettingsView.spec.ts:50 admin/auth.go:85	views/PlatformSettingsView.spec.ts	50	admin/auth.go:85	admin/auth.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
 web-mobile/src/views/PlatformSettingsView.vue:13 admin/settings.go:24	views/PlatformSettingsView.vue	13	admin/settings.go:24	admin/settings.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/views/PlatformSettingsView.vue:21 admin/settings.go:236	views/PlatformSettingsView.vue	21	admin/settings.go:236	admin/settings.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
-web-mobile/src/views/PlatformSettingsView.vue:25 admin/auth.go:85	views/PlatformSettingsView.vue	25	admin/auth.go:85	admin/auth.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
+web-mobile/src/views/PlatformSettingsView.vue:25 admin/auth.go:85	views/PlatformSettingsView.vue	25	admin/auth.go:85	admin/auth.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
 web-mobile/src/views/ProvidersView.spec.ts:11 admin/handler.go:1224	views/ProvidersView.spec.ts	11	admin/handler.go:1224	admin/handler.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
 web-mobile/src/views/ReportRollupView.spec.ts:38 grainreport.go:945-951	views/ReportRollupView.spec.ts	38	grainreport.go:945-951	domains/reportrollup/grainreport.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/views/ReportRollupView.spec.ts:693 domains/reportrollup/report.go:143-145	views/ReportRollupView.spec.ts	693	domains/reportrollup/report.go:143-145	domains/reportrollup/report.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
@@ -663,8 +663,8 @@ web-mobile/src/views/TuningProposalsView.vue:14 admin/auto_route_tuning.go:188	v
 web-mobile/src/views/TurnsFilterOptionsView.vue:21 admin/turns_filter_options.go:125	views/TurnsFilterOptionsView.vue	21	admin/turns_filter_options.go:125	admin/turns_filter_options.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/views/TurnsView.vue:7 admin/handler.go:1187	views/TurnsView.vue	7	admin/handler.go:1187	admin/handler.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
 web-mobile/src/views/UsageEnhancedView.spec.ts:37 admin/handler.go:1339	views/UsageEnhancedView.spec.ts	37	admin/handler.go:1339	admin/handler.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
-web-mobile/src/views/UsageEnhancedView.spec.ts:40 admin/auth.go:86	views/UsageEnhancedView.spec.ts	40	admin/auth.go:86	admin/auth.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
-web-mobile/src/views/UsageEnhancedView.vue:20 admin/auth.go:85	views/UsageEnhancedView.vue	20	admin/auth.go:85	admin/auth.go	no-anchor	同行无 Go 符号级锚点（★ 被引区间仍有活代码 ⇒ 补个锚即可判定 ★）
+web-mobile/src/views/UsageEnhancedView.spec.ts:40 admin/auth.go:86	views/UsageEnhancedView.spec.ts	40	admin/auth.go:86	admin/auth.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
+web-mobile/src/views/UsageEnhancedView.vue:20 admin/auth.go:85	views/UsageEnhancedView.vue	20	admin/auth.go:85	admin/auth.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
 web-mobile/src/views/UsageTrendSeriesView.spec.ts:275 admin/usage.go:1469	views/UsageTrendSeriesView.spec.ts	275	admin/usage.go:1469	admin/usage.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
 web-mobile/src/views/UsageTrendSeriesView.vue:28 admin/usage.go:1469	views/UsageTrendSeriesView.vue	28	admin/usage.go:1469	admin/usage.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
 web-mobile/src/views/UsageTrendSeriesView.vue:283 admin/usage.go:1468	views/UsageTrendSeriesView.vue	283	admin/usage.go:1468	admin/usage.go	anchorless-void	无符号锚 ＋ 被引区间已无活代码（★ 引用所指已不在原地 ⇒ 真债形态 ★）
