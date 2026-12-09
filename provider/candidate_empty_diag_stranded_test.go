@@ -30,6 +30,16 @@ import (
 
 // retryableReasonFamily 是「**可重试**」（冷却到点会被重新探针、上游恢复即翻回）
 // 的 reason 名单。诊断 SQL 的三桶必须逐字使用它。
+//
+// ★ 2026-12-09（L426 轮）扩：名单**按探针自己的 kind 分类**补齐
+// （bg/probe_recovery_policy.go#classifyProbeErrCode 的瞬时族）——
+// ★   timeout / stream_timeout / network_error / network / dns_error /
+// ★   connection_error / http_000 / http_429 / rate_limit / upstream_down /
+// ★   empty_response
+// ★ 而 **5xx 族**不再手列（500/502/503/504/520/521/524…）⇒ 改用模式
+// ★ `probe_http_5%`（见 retryableReasonPatterns）⇒ **从根上堵住**
+// ★ 「手列名单总会漏族」这条路（L425 轮实测：node_probe_state.last_err_code
+// ★ 里 timeout 2 条 / upstream_down 2 条 / network 1 条**不在**旧名单）。
 var retryableReasonFamily = []string{
 	"auto_concurrent",
 	"auto_rate_limit",
@@ -38,11 +48,22 @@ var retryableReasonFamily = []string{
 	"auto_credential_rate_limit",
 	"auto_credential_transient",
 	"probe_http_429",
-	"probe_http_500",
-	"probe_http_502",
-	"probe_http_503",
+	"probe_rate_limit",
+	"probe_timeout",
+	"probe_stream_timeout",
 	"probe_network_error",
+	"probe_network",
+	"probe_dns_error",
 	"probe_connection_error",
+	"probe_http_000",
+	"probe_upstream_down",
+	"probe_empty_response",
+}
+
+// retryableReasonPatterns 是「可重试族」里**开放**的那一类（5xx 任意状态码）。
+// 三桶必须逐字使用它。
+var retryableReasonPatterns = []string{
+	"probe_http_5%",
 }
 
 // TestEmptyCandidateBreakdownSQLHasThreeDisjointBuckets —— 三桶必须在 SQL 里
@@ -69,6 +90,18 @@ func TestEmptyCandidateBreakdownSQLHasThreeDisjointBuckets(t *testing.T) {
 		if n := strings.Count(sql, "'"+reason+"'"); n < 3 {
 			t.Errorf("可重试族 reason %q 在归因 SQL 里只出现 %d 次（应 ≥3：三桶各一次）⇒ 名单漂移 ⇒ 会出现「两桶都算/都不算」的行",
 				reason, n)
+		}
+	}
+	// ②′ 开放族（5xx 任意状态码）同样必须三桶一致 ⇒ 否则「手列名单漏族」复发。
+	for _, pat := range retryableReasonPatterns {
+		if n := strings.Count(sql, "'"+pat+"'"); n < 3 {
+			t.Errorf("可重试族模式 %q 在归因 SQL 里只出现 %d 次（应 ≥3：三桶各一次）⇒ 名单漂移 ⇒ 5xx 家族会漏桶", pat, n)
+		}
+	}
+	// ②″ 5xx 族**不得**再手列具体状态码（手列就是漏族的根源）。
+	for _, dead := range []string{"'probe_http_500'", "'probe_http_502'", "'probe_http_503'"} {
+		if strings.Contains(sql, dead) {
+			t.Errorf("归因 SQL 仍手列 %s ⇒ 5xx 家族仍会漏（应改用模式 probe_http_5%%）", dead)
 		}
 	}
 	// ③ 瞬时冷却那桶必须要求**冷却仍在**（否则过期行会被误报成「可重试」）。
