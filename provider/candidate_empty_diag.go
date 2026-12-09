@@ -107,6 +107,13 @@ type EmptyCandidateBreakdown struct {
 	// ★ 与「结构性欠债」（配额耗尽/人工停用）**必须分开** —— 后者不解释一次
 	// ★ **突发**中断，前者才解释。
 	BlockedByTransientCooldownOnly int
+	// BlockedByExpiredUnrecovered：**冷却已到期却仍未恢复**（搁浅绑定）的 offer 数。
+	//
+	// ★ 2026-12-09（L424 轮）补：此前这类行**既不算**「瞬时冷却」、**也不算**
+	// ★ 「绑定级不可用」⇒ 归因**看不见它们** ⇒ 而客户端拿到的却是
+	// ★ 「瞬时冷却 ⇒ 503 ＋ Retry-After ＋ 重试有效」的**错误引导**
+	// ★ （它**不会**自行恢复：冷却到点只是「允许再探针」，探针成功才会翻回来）。
+	BlockedByExpiredUnrecovered int
 	// TransientCooldownRecoverAtUnix：上述瞬时冷却里**最晚**的恢复时刻
 	//（epoch 秒；0 = 本次没有瞬时冷却）。
 	//
@@ -194,6 +201,18 @@ func (b EmptyCandidateBreakdown) gates() []emptyCandidateGate {
 			func(offers, n int) string {
 				return fmt.Sprintf("模型已登记（%d offer），但 %d 条被 node_probe 闸滤掉（直连探测失败且未到重试时间）⇒ 处置：等待节点探针恢复或人工复位该节点", offers, n)
 			}},
+		// ★ 2026-12-09（L424 轮）补的第 14 道闸：「冷却已到期却仍未恢复」。
+		//
+		// ★ 为什么必须单独一道：搁浅绑定（冷却到点、探针没把它翻回来）**不是**
+		// ★ 「瞬时冷却」（那会告诉客户端「等几分钟就好、重试有效」），
+		// ★ 也**不是**普通的人工/配额欠债（那是「本来就不可用」）。
+		// ★ 它是**第三种东西**：本来健康 ⇒ 被上游临时摘掉 ⇒ 冷却到点 ⇒ **没人翻回来**。
+		// ★ 不单独分类 ⇒ 它要么被误报成「瞬时冷却」（客户端被错误引导去重试）
+		// ★ 要么被误报成「结构性欠债」（运维去充值/改配置、查错方向）。
+		{CauseClassExpiredUnrecovered, "冷却已到期仍未恢复（搁浅绑定）", "触发该绑定的恢复探针／人工复位该绑定",
+			func(offers, n int) string {
+				return fmt.Sprintf("模型已登记（%d offer），但 %d 条绑定的冷却**已到期却仍未恢复**（搁浅：不会自行恢复 ⇒ 重试无效）⇒ 处置：触发该绑定的恢复探针或人工复位该绑定", offers, n)
+			}},
 	}
 }
 
@@ -208,6 +227,8 @@ func (b EmptyCandidateBreakdown) activeGates() []rankedGate {
 		// ★ 同族纪律盯着：加闸不同步改这里 ⇒ 计数错位 ⇒ 测试红）。
 		b.BlockedByCredentialAvailabilityState, b.BlockedByCredentialHealth,
 		b.BlockedByModelUnavailable, b.BlockedByBindingUnavailable, b.BlockedByNodeProbeFailed,
+		// ★ L424 轮补的第 14 道闸（顺序与 gates() 尾部一一对应 ★）。
+		b.BlockedByExpiredUnrecovered,
 	}
 	all := b.gates()
 	out := make([]rankedGate, 0, len(all))
@@ -354,6 +375,15 @@ const (
 	// ★ ⇒ 归因若把它算进别的闸（或干脆不算），客户端就会收到
 	// ★ 「配额耗尽，重试无用」这种**事实错误**的文案（2026-12-09 实测即如此）。
 	CauseClassBindingCooldown = "binding_cooldown"
+	// CauseClassExpiredUnrecovered：**冷却已到期却仍未恢复**（搁浅绑定）的 offer 挡住了路由。
+	//
+	// ★ 2026-12-09（L424 轮）补：搁浅绑定是**第三种**东西 ——
+	// ★   · 不是「瞬时冷却」（那类**会**自行恢复 ⇒ 客户端该被告知「重试有效」）
+	// ★   · 也不是「结构性欠债」（那类**本来就**不可用 ⇒ 要人去充值/改配置）
+	// ★ 它是「本来健康 ⇒ 被上游临时摘掉 ⇒ 冷却到点 ⇒ **没人翻回来**」。
+	// ★ 不单列 ⇒ 要么被误报成瞬时冷却（**客户端被错误引导去重试**）、
+	// ★ 要么被误报成结构性欠债（**运维查错方向**）。
+	CauseClassExpiredUnrecovered = "expired_unrecovered"
 )
 
 // CauseClass 返回归因的**有界分类**。
@@ -489,9 +519,21 @@ flags AS (
            (NOT credential_missing AND NOT pm_available)        AS g_model_unavailable,
            (NOT credential_missing AND c_avail_state <> 'ready') AS g_cred_avail_state,
            (NOT credential_missing AND c_health NOT IN ('healthy', 'unknown')) AS g_cred_health,
-           -- 绑定级不可用（**非**瞬时冷却的那部分：人工下线 / 探测判死 / 永久下线）
+           -- ★★★ 绑定级不可用的**三桶**口径（L424 轮）★★★
+           --
+           -- ★ 可重试族 R（下面三处名单必须**逐字一致**）：
+           -- ★   writer 写的瞬时类（并发/限流/首字节超时/无可用通道）
+           -- ★   ＋ 凭据级瞬时（auto_credential_rate_limit / auto_credential_transient）
+           -- ★   ＋ 探针写的瞬时类（probe_http_429/500/502/503、network、connection）
+           -- ★ 桶①「**仍在冷却**」⇒ g_transient_only（会自行恢复 ⇒ 重试有效）
+           -- ★ 桶②「**冷却已到期却仍未恢复**」（搁浅）⇒ g_expired_unrecovered
+           -- ★ 桶③「**永久证据族**」（人工下线 / 探测判死 / 配额永久 / 410·404 等）⇒ g_binding_unavailable
+           -- ★ ⇒ 三桶**互斥**，每条冻结行必落其一 ⇒ 归因不再有「看不见的行」。
            (NOT credential_missing AND NOT cmb_available
-            AND cmb_reason NOT IN ('auto_concurrent', 'auto_rate_limit', 'auto_stream_timeout', 'auto_no_available_channel')) AS g_binding_unavailable,
+            AND cmb_reason NOT IN ('auto_concurrent', 'auto_rate_limit', 'auto_stream_timeout', 'auto_no_available_channel',
+                                   'auto_credential_rate_limit', 'auto_credential_transient',
+                                   'probe_http_429', 'probe_http_500', 'probe_http_502', 'probe_http_503',
+                                   'probe_network_error', 'probe_connection_error')) AS g_binding_unavailable,
            (NOT credential_missing AND NOT nps_direct_ok AND nps_next_retry_at > now()) AS g_node_probe_failed,
            -- ★★★ 本次空的**直接原因**：本来健康、只被瞬时冷却挡住（可自愈 ⇒ 重试有效）
            (NOT credential_missing
@@ -509,8 +551,23 @@ flags AS (
             AND cmb_reason IS DISTINCT FROM 'manual'
             AND NOT (NOT nps_direct_ok AND nps_next_retry_at > now())
             AND NOT cmb_available
-            AND cmb_reason IN ('auto_concurrent', 'auto_rate_limit', 'auto_stream_timeout', 'auto_no_available_channel')
-           ) AS g_transient_only
+            -- ★ 可重试族 R（与 g_binding_unavailable 的 NOT IN 名单**逐字一致** ★）。
+            AND cmb_reason IN ('auto_concurrent', 'auto_rate_limit', 'auto_stream_timeout', 'auto_no_available_channel',
+                               'auto_credential_rate_limit', 'auto_credential_transient',
+                               'probe_http_429', 'probe_http_500', 'probe_http_502', 'probe_http_503',
+                               'probe_network_error', 'probe_connection_error')
+            -- ★ L424 轮补：冷却**已到期**的行**不是**「瞬时冷却」——它不会自行恢复
+            -- （到点只是「允许再探针」，探针成功才会翻回来）⇒ 客户端不该被告知
+            -- 「等几分钟就好、重试有效」⇒ 那类行改归「已到期未恢复」闸。
+            AND (cmb_recover_at IS NULL OR cmb_recover_at > now())
+           ) AS g_transient_only,
+           -- ★ L424 轮补的第 14 道闸：冷却**已到期却仍未恢复**（搁浅绑定）。
+           (NOT credential_missing AND NOT cmb_available
+            AND cmb_reason IN ('auto_concurrent', 'auto_rate_limit', 'auto_stream_timeout', 'auto_no_available_channel',
+                               'auto_credential_rate_limit', 'auto_credential_transient',
+                               'probe_http_429', 'probe_http_500', 'probe_http_502', 'probe_http_503',
+                               'probe_network_error', 'probe_connection_error')
+            AND cmb_recover_at IS NOT NULL AND cmb_recover_at <= now()) AS g_expired_unrecovered
     FROM matched m
 )
 SELECT
@@ -529,7 +586,9 @@ SELECT
     COUNT(*) FILTER (WHERE g_binding_unavailable)::int AS blocked_by_binding_unavailable,
     COUNT(*) FILTER (WHERE g_node_probe_failed)::int AS blocked_by_node_probe_failed,
     COUNT(*) FILTER (WHERE g_transient_only)::int AS blocked_by_transient_cooldown_only,
-    COALESCE(floor(EXTRACT(EPOCH FROM (MAX(cmb_recover_at) FILTER (WHERE g_transient_only))))::bigint, 0) AS transient_cooldown_recover_at_unix
+    COALESCE(floor(EXTRACT(EPOCH FROM (MAX(cmb_recover_at) FILTER (WHERE g_transient_only))))::bigint, 0) AS transient_cooldown_recover_at_unix,
+    -- ★ L424 轮补的第 14 道闸计数（追加在最后一列 ⇒ 扫描顺序门同步盯住 ★）。
+    COUNT(*) FILTER (WHERE g_expired_unrecovered)::int AS blocked_by_expired_unrecovered
 FROM flags`
 
 // 客户端可见的「候选为空」原因令牌。**有界**、**不含 offer 计数**——计数是
@@ -566,7 +625,10 @@ func clientCauseFor(class string) string {
 	case CauseClassCredentialStatus, CauseClassCredentialManualDisabled,
 		CauseClassCredentialLifecycle, CauseClassProviderDisabled, CauseClassUnavailableReason,
 		CauseClassCredentialAvailabilityState, CauseClassCredentialHealth,
-		CauseClassModelUnavailable, CauseClassBindingUnavailable, CauseClassNodeProbeFailed:
+		CauseClassModelUnavailable, CauseClassBindingUnavailable, CauseClassNodeProbeFailed,
+		// ★ L424 轮补：搁浅绑定**不会自行恢复** ⇒ 归入「重试无用」那一桶
+		// ★ （与「瞬时冷却 ⇒ 重试有效」严格相反 ★）。
+		CauseClassExpiredUnrecovered:
 		return ClientCauseDisabled
 	case CauseClassCredentialMissing:
 		return ClientCauseCredentialMissing
@@ -691,5 +753,7 @@ func emptyCandidateScanTargets(b *EmptyCandidateBreakdown) []any {
 		&b.BlockedByNodeProbeFailed,
 		&b.BlockedByTransientCooldownOnly,
 		&b.TransientCooldownRecoverAtUnix,
+		// ★ L424 轮补的第 14 道闸（追加在最后一列 ⇒ 与 SQL 终端 SELECT 逐位同序 ★）。
+		&b.BlockedByExpiredUnrecovered,
 	}
 }
