@@ -41,16 +41,24 @@ func (f *fakeDiagQuerier) QueryRow(_ context.Context, sql string, args ...any) p
 	return fakeDiagRow{}
 }
 
-// fakeDiagRow 把 9 个 *int 扫描目标全部置零。
+// fakeDiagRow 把扫描目标全部置零。
+//
+// ★ 2026-12-09（L421 轮）修：归因 SQL 的终端投影里多了一列 **int64**
+// ★ （transient_cooldown_recover_at_unix）⇒ 旧写法只认 *int ⇒ 这道门
+// ★ **从 L421 起就一直是红的**（"unexpected scan target *int64"）★
+// ★ ⇒ 本轮顺手收口本车道自己的债（不是对侧的车道债）。
 type fakeDiagRow struct{}
 
 func (fakeDiagRow) Scan(dest ...any) error {
 	for _, d := range dest {
-		p, ok := d.(*int)
-		if !ok {
+		switch p := d.(type) {
+		case *int:
+			*p = 0
+		case *int64:
+			*p = 0
+		default:
 			return fmt.Errorf("unexpected scan target %T", d)
 		}
-		*p = 0
 	}
 	return nil
 }
