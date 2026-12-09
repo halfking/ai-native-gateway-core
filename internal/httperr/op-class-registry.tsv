@@ -15,7 +15,7 @@
 # 格式：op<TAB>分类<TAB>调用点（逗号分隔）
 #   分类 ∈ read / write / mixed（★ 同一 op 同时出现在两侧）
 
-Admin application not initialized	read	admin/auth.go:525
+Admin application not initialized	read	admin/auth.go:580
 Database error	read	admin/channels.go:113,admin/channels.go:31
 Failed to count compliance records	read	admin/output_compliance_handler.go:864
 Failed to count detections	read	admin/prompt_injection_handler.go:904
@@ -171,12 +171,12 @@ create failed	read	admin/models.go:413,admin/providers.go:1052,admin/providers.g
 create license failed	read	licensing/admin_api.go:106
 create node	write	admin/proxy.go:707
 create offline request failed	write	licensing/center_api.go:103,licensing/customer_api.go:590
-create or update billing config failed	write	admin/subscription_plans.go:616
+create or update billing config failed	write	admin/subscription_plans.go:623
 create org failed	write	admin/orgs.go:265
 create org wallet failed	write	admin/orgs.go:276
 create rule failed	write	fault/admin_api.go:51
 create subscription	write	admin/proxy.go:402
-create subscription plan failed	write	admin/subscription_plans.go:490
+create subscription plan failed	write	admin/subscription_plans.go:497
 create tenant failed	write	admin/tenants.go:451
 create user failed	write	admin/users.go:814
 credential enumeration aborted	read	admin/diagnostics_routing.go:313
@@ -188,9 +188,9 @@ current period query failed	read	admin/usage_enhanced.go:401
 daily query failed	read	admin/user_usage_stats.go:391,admin/user_usage_stats.go:396
 daily scan failed	read	admin/user_usage_stats.go:384
 dashboard query failed	read	admin/usage.go:362
-data-init catalog	read	admin/data_lifecycle_data_init.go:843
-data-init execute	write	admin/data_lifecycle_data_init.go:1130
-data-init preview	read	admin/data_lifecycle_data_init.go:1048,admin/data_lifecycle_data_init.go:1074
+data-init catalog	read	admin/data_lifecycle_data_init.go:863
+data-init execute	write	admin/data_lifecycle_data_init.go:1150
+data-init preview	read	admin/data_lifecycle_data_init.go:1068,admin/data_lifecycle_data_init.go:1094
 database error	read	admin/permission_fix_examples.go:113,admin/permission_fix_examples.go:219,admin/permission_fix_examples.go:267,admin/permission_fix_examples.go:29
 database query failed	read	admin/provider_settings.go:46
 deactivate device failed	write	licensing/admin_api.go:278
@@ -205,7 +205,7 @@ delete org failed	write	admin/orgs.go:425
 delete policy failed	read	admin/org_model_policies.go:434
 delete provider failed	write	admin/providers.go:1339
 delete rule failed	write	fault/admin_api.go:119
-delete subscription plan failed	write	admin/subscription_plans.go:334
+delete subscription plan failed	write	admin/subscription_plans.go:341
 delete title	write	admin/session_title.go:588
 demote competing aliases failed	write	admin/models.go:1049
 device lookup failed	read	licensing/customer_api.go:288
@@ -381,7 +381,7 @@ online update failed	write	admin/credential_monitor.go:1621
 org precheck failed	read	admin/orgs.go:460
 panorama load failed	read	admin/session_panorama_handler.go:133
 parameters saved but Casdoor provider rebuild failed. Selection unchanged. Restart required to apply	write	admin/plugin_config_handler.go:259
-parse display_name failed	read	admin/subscription_plans.go:403
+parse display_name failed	read	admin/subscription_plans.go:410
 password hash failed	read	admin/users.go:1243
 persist failed	write	admin/identity_pool.go:76
 persist policy	write	admin/proxy.go:997
@@ -432,7 +432,7 @@ query self-check models overview failed	read	admin/self_check_handlers.go:1020
 query self-check round results failed	read	admin/self_check_handlers.go:265
 query self-check runs failed	read	admin/self_check_handlers.go:164
 query sessions failed	read	admin/turns_sessions.go:294
-query subscription plans failed	read	admin/subscription_plans.go:379
+query subscription plans failed	read	admin/subscription_plans.go:386
 query total failed	read	admin/dashboard_session_stats.go:129
 query turn bodies failed	read	admin/session_turns_v2.go:642
 query turns failed	read	admin/session_turns_v2.go:143,admin/turns_list.go:146,admin/turns_sessions.go:372
@@ -499,7 +499,7 @@ scan failed	read	admin/channels.go:138,admin/channels.go:331,admin/credential_ke
 scan org usage trend point failed	read	admin/org_usage_trends.go:117
 scan org user failed	read	admin/org_usage_trends.go:256
 scan org wallet failed	read	admin/billing_three_tier.go:117
-scan plan failed	read	admin/subscription_plans.go:397
+scan plan failed	read	admin/subscription_plans.go:404
 scan session failed	read	admin/turns_sessions.go:324
 scan turn body failed	read	admin/session_turns_v2.go:655
 scan turn failed	read	admin/session_turns_v2.go:166,admin/turns_list.go:167
@@ -577,7 +577,7 @@ update rule failed	write	fault/admin_api.go:107
 update self-check settings failed	write	admin/self_check_handlers.go:473
 update settings failed	write	admin/maas_handlers.go:107
 update subscription	write	admin/proxy.go:483
-update subscription plan failed	write	admin/subscription_plans.go:313
+update subscription plan failed	write	admin/subscription_plans.go:318
 upsert license module failed	read	licensing/module_api.go:150
 usage summary scan failed	read	admin/user_usage_stats.go:187
 usage trend-models query failed	read	admin/usage_trend_series.go:381
