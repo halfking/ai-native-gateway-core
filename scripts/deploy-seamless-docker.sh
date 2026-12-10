@@ -2185,117 +2185,115 @@ dd_slot_ready() {
 
 dd_require_211_live_primary() {
   [[ "$DD_TARGET" == 211 ]] || return 0
-  local _primary _slot_name _ready_response _ready_state
+  local _primary _slot_name _ready_response _container_status _attempt
   
   # 步骤 1: 读取 nginx upstream 端口
   if ! _primary="$(dd_upstream_port)"; then
-    cat >&2 <<EOF
-[211] FATAL: 无法从 nginx 配置读取当前活跃槽端口
-  · nginx 配置文件: $DD_NGINX_CONF
-  · upstream 名称: $DD_NGINX_UPSTREAM
-  
-  可能原因：
-    1. nginx 配置文件不存在或不可读
-    2. upstream 块配置格式异常
-    3. 辅助脚本 $DD_UPSTREAM_PORT_HELPER 不存在
-  
-  诊断命令：
-    bash scripts/diagnose-211-slot-status.sh
-  
-  修复建议：
-    1. 检查 nginx 配置是否存在: ssh $DD_SSH_TARGET "cat $DD_NGINX_CONF"
-    2. 确认 upstream 块格式正确（包含 'server 127.0.0.1:<端口>;' 行）
-EOF
-    exit 1
+    die "无法从 nginx 配置读取当前活跃槽端口（配置文件: $DD_NGINX_CONF, upstream: $DD_NGINX_UPSTREAM）"
   fi
   
   # 步骤 2: 验证端口是已知的槽位端口
   if [[ "$_primary" != "$DD_SLOT_A_PORT" && "$_primary" != "$DD_SLOT_B_PORT" ]]; then
-    cat >&2 <<EOF
-[211] FATAL: nginx upstream 指向未知端口
-  · 当前 upstream 端口: $_primary
-  · 已知槽位端口: a=$DD_SLOT_A_PORT, b=$DD_SLOT_B_PORT
-  
-  这是配置异常的信号——upstream 端口应该始终指向其中一个槽位。
-  
-  修复建议：
-    1. 检查是否有手工修改过 nginx 配置
-    2. 使用 --rollback 命令恢复到已知的槽位：
-       bash scripts/deploy-211.sh --rollback a   # 或 --rollback b
-EOF
-    exit 1
+    die "nginx upstream 指向未知端口 $_primary（已知槽位: a=$DD_SLOT_A_PORT, b=$DD_SLOT_B_PORT）"
   fi
   
-  # 确定槽位名称（用于更友好的错误消息）
+  # 确定槽位名称
   if [[ "$_primary" == "$DD_SLOT_A_PORT" ]]; then
     _slot_name="a"
   else
     _slot_name="b"
   fi
   
+  log "检查活跃槽状态: 槽位 $_slot_name (端口 $_primary)"
+  
   # 步骤 3: 检查该槽位是否就绪
-  if ! dd_slot_ready "$_primary"; then
-    # 尝试获取详细的健康状态信息
-    _ready_response="$(curl -q --noproxy '*' -fsS --max-time 2 \
-      "http://127.0.0.1:${_primary}/readyz" 2>/dev/null || echo '')"
-    
-    if [[ -z "$_ready_response" ]]; then
-      cat >&2 <<EOF
-[211] FATAL: 活跃槽 $_slot_name (端口 $_primary) 健康检查失败
-  · /readyz 端点: http://127.0.0.1:${_primary}/readyz
-  · 检查结果: 连接失败或超时（2秒）
-  
-  可能原因：
-    1. 容器 llm-gateway-211-$_slot_name 未运行
-    2. 容器正在启动中（ensure 链未完成）
-    3. 应用进程崩溃
-  
-  诊断命令：
-    # 1. 查看容器状态
-    ssh $DD_SSH_TARGET 'docker ps -a | grep llm-gateway-211'
-    
-    # 2. 查看容器日志
-    ssh $DD_SSH_TARGET 'docker logs --tail 50 llm-gateway-211-$_slot_name'
-    
-    # 3. 运行完整诊断
-    bash scripts/diagnose-211-slot-status.sh
-  
-  快速修复（如果容器只是停止了）：
-    ssh $DD_SSH_TARGET 'docker start llm-gateway-211-$_slot_name'
-    
-  或者使用回滚（如果容器损坏）：
-    bash scripts/deploy-211.sh --rollback $_slot_name
-EOF
-    else
-      # 解析 ready_state
-      _ready_state="$(python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('ready_state','unknown'))" <<<"$_ready_response" 2>/dev/null || echo "parse_error")"
-      
-      cat >&2 <<EOF
-[211] FATAL: 活跃槽 $_slot_name (端口 $_primary) 健康检查未通过
-  · /readyz 端点: http://127.0.0.1:${_primary}/readyz
-  · 检查结果: 端点可访问，但 ready_state 不是 "ok"
-  · ready_state: $_ready_state
-  · 完整响应: $_ready_response
-  
-  这表明容器在运行，但应用未就绪（可能仍在启动或遇到错误）。
-  
-  诊断命令：
-    # 查看容器日志中的错误
-    ssh $DD_SSH_TARGET 'docker logs --tail 100 llm-gateway-211-$_slot_name | grep -i error'
-    
-    # 运行完整诊断
-    bash scripts/diagnose-211-slot-status.sh
-  
-  如果问题持续，考虑：
-    1. 重启容器: ssh $DD_SSH_TARGET 'docker restart llm-gateway-211-$_slot_name'
-    2. 或回滚到上一个已知好版本: bash scripts/deploy-211.sh --rollback $_slot_name
-EOF
-    fi
-    exit 1
+  if dd_slot_ready "$_primary"; then
+    log "活跃槽状态检查通过: 槽位 $_slot_name (端口 $_primary) 健康"
+    return 0
   fi
   
-  # 所有检查通过
-  log "活跃槽状态检查通过: 槽位 $_slot_name (端口 $_primary) 健康"
+  # 健康检查失败，尝试自动修复
+  warn "活跃槽健康检查失败，尝试自动修复..."
+  
+  # 检查容器状态
+  _container_status="$(ssh -o BatchMode=yes -n "$DD_SSH_TARGET" \
+    "docker inspect ${DD_CONTAINER_PREFIX}-${_slot_name} --format '{{.State.Status}}' 2>/dev/null" || echo 'not_found')"
+  
+  if [[ "$_container_status" == "not_found" ]]; then
+    die "容器 ${DD_CONTAINER_PREFIX}-${_slot_name} 不存在，无法自动修复。建议使用 --rollback $_slot_name"
+  fi
+  
+  if [[ "$_container_status" != "running" ]]; then
+    # 容器停止了，尝试启动
+    warn "容器状态: $_container_status，正在启动容器..."
+    if ssh -o BatchMode=yes -n "$DD_SSH_TARGET" \
+      "docker start ${DD_CONTAINER_PREFIX}-${_slot_name}" >/dev/null 2>&1; then
+      log "容器已启动，等待应用就绪..."
+    else
+      die "无法启动容器 ${DD_CONTAINER_PREFIX}-${_slot_name}，请检查容器状态"
+    fi
+  else
+    # 容器正在运行但未就绪，可能是启动中
+    log "容器正在运行但未就绪，等待应用启动..."
+  fi
+  
+  # 等待健康检查通过（最多等待 ${PROBE_TIMEOUT_SECS} 秒，默认 240 秒）
+  local _timeout="${PROBE_TIMEOUT_SECS:-240}"
+  local _start_time="$(date +%s)"
+  local _elapsed=0
+  _attempt=0
+  
+  while (( _elapsed < _timeout )); do
+    _attempt=$(( _attempt + 1 ))
+    
+    if dd_slot_ready "$_primary"; then
+      log "✓ 活跃槽恢复成功: 槽位 $_slot_name (端口 $_primary) 现在健康（尝试 $_attempt 次，耗时 ${_elapsed}s）"
+      return 0
+    fi
+    
+    # 每 10 次尝试（约 20 秒）报告一次进度
+    if (( _attempt % 10 == 0 )); then
+      log "  等待活跃槽就绪... (尝试 $_attempt, 已等待 ${_elapsed}s/${_timeout}s)"
+    fi
+    
+    sleep 2
+    _elapsed=$(( $(date +%s) - _start_time ))
+  done
+  
+  # 超时后仍未就绪，尝试获取详细状态用于错误报告
+  _ready_response="$(curl -q --noproxy '*' -fsS --max-time 2 \
+    "http://127.0.0.1:${_primary}/readyz" 2>/dev/null || echo '')"
+  
+  if [[ -n "$_ready_response" ]]; then
+    # 容器响应了但状态不对
+    cat >&2 <<EOF
+[211] FATAL: 活跃槽 $_slot_name (端口 $_primary) 在 ${_timeout}s 内未能就绪
+  · 容器正在运行但应用未就绪
+  · 健康检查响应: $_ready_response
+  
+  诊断建议：
+    1. 查看容器日志: ssh $DD_SSH_TARGET 'docker logs --tail 100 ${DD_CONTAINER_PREFIX}-${_slot_name}'
+    2. 检查依赖服务: PG 和 Redis 是否可访问
+    3. 检查资源: 内存/磁盘是否充足
+    
+  如果问题持续，考虑使用 --rollback $_slot_name 回滚到上一个版本
+EOF
+  else
+    # 完全无响应
+    cat >&2 <<EOF
+[211] FATAL: 活跃槽 $_slot_name (端口 $_primary) 在 ${_timeout}s 内未能就绪
+  · 容器无响应（连接失败或超时）
+  
+  诊断建议：
+    1. 检查容器状态: ssh $DD_SSH_TARGET 'docker ps -a | grep ${DD_CONTAINER_PREFIX}'
+    2. 查看容器日志: ssh $DD_SSH_TARGET 'docker logs --tail 100 ${DD_CONTAINER_PREFIX}-${_slot_name}'
+    3. 检查容器是否反复重启: docker inspect ${DD_CONTAINER_PREFIX}-${_slot_name}
+    
+  如果容器反复崩溃，考虑使用 --rollback $_slot_name 回滚到上一个版本
+EOF
+  fi
+  
+  exit 1
 }
 
 dd_slot_identity() {
