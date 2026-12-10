@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <?define ProductName = "LLM Gateway"?>
+  <?define ProductVersion = "2.6.20"?>
+  <?define ProductManufacturer = "Kaixuan"?>
+  <?define ProductUpgradeCode = "12345678-1234-1234-1234-123456789012"?>
+
+  <Product
+    Id="*"
+    Name="$(var.ProductName)"
+    Language="1033"
+    Version="$(var.ProductVersion)"
+    Manufacturer="$(var.ProductManufacturer)"
+    UpgradeCode="$(var.ProductUpgradeCode)">
+
+    <Package
+      InstallerVersion="500"
+      Compressed="yes"
+      InstallScope="perMachine"
+      Description="Install $(var.ProductName)"
+      Manufacturer="$(var.ProductManufacturer)" />
+
+    <Icon Id="ProductIcon.ico" SourceFile="llm-gateway.ico" />
+    <Property Id="ARPPRODUCTICON" Value="ProductIcon.ico" />
+
+    <!-- Registry entries for environment variables and app paths -->
+    <RegistryKey Root="HKLM" Key="Software\Kaixuan\$(var.ProductName)">
+      <RegistryValue Type="string" Name="InstallPath" Value="[INSTALLFOLDER]" />
+      <RegistryValue Type="string" Name="Version" Value="$(var.ProductVersion)" />
+    </RegistryKey>
+
+    <!-- Add to PATH -->
+    <RegistryKey Root="HKLM" Key="System\CurrentControlSet\Control\Session Manager\Environment">
+      <RegistryValue Type="expandable" Name="Path" Value="[INSTALLFOLDER];[~]" Action="append" />
+    </RegistryKey>
+
+    <!-- Features: CLI and GUI (user-selectable) -->
+    <Feature Id="ProductFeature" Title="$(var.ProductName)" Level="1">
+      <Feature Id="CLIFeature" Title="Command Line Interface" Level="1">
+        <ComponentRef Id="CLIBinary" />
+        <ComponentRef Id="CLIShortcut" />
+      </Feature>
+      <Feature Id="GUIFeature" Title="GUI Application" Level="1">
+        <ComponentRef Id="GUIBinary" />
+        <ComponentRef Id="GUIShortcut" />
+      </Feature>
+      <Feature Id="DocumentationFeature" Title="Documentation" Level="1">
+ <ComponentRef Id="ReadmeFile" />
+      </Feature>
+    </Feature>
+
+    <!-- Directory structure -->
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFilesFolder">
+        <Directory Id="INSTALLFOLDER" Name="llm-gateway" />
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ApplicationProgramsFolder" Name="LLM Gateway" />
+      </Directory>
+      <Directory Id="DesktopFolder" Name="Desktop" />
+    </Directory>
+
+    <!-- Components -->
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="CLIBinary" Guid="12345678-1234-1234-1234-111111111111">
+ <File Id="CLIExe" Source="llm-gw-installer.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="GUIBinary" Guid="12345678-1234-1234-1234-222222222222">
+ <File Id="GUIExe" Source="llm-gateway-gui.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="ReadmeFile" Guid="12345678-1234-1234-1234-333333333333">
+ <File Id="ReadmeTxt" Source="README.md" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <!-- Start menu shortcuts -->
+    <DirectoryRef Id="ApplicationProgramsFolder">
+      <Component Id="CLIShortcut" Guid="12345678-1234-1234-1234-444444444444">
+ <Shortcut Id="CLIShortcutId" Target="[INSTALLFOLDER]llm-gw-installer.exe" Name="LLM Gateway (CLI)" />
+        <RemoveFolder Id="ApplicationProgramsFolderRemove" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\Microsoft\Internet Explorer\Main\Start Page" Value="1" Type="integer" KeyPath="yes" />
+      </Component>
+      <Component Id="GUIShortcut" Guid="12345678-1234-1234-1234-555555555555">
+        <Shortcut Id="GUIShortcutId" Target="[INSTALLFOLDER]llm-gateway-gui.exe" Name="LLM Gateway (GUI)" />
+        <RemoveFolder Id="ApplicationProgramsFolderRemove2" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\Current Version\Run" Name="LLMGateway" Value="[INSTALLFOLDER]llm-gateway-gui.exe" Type="string" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <!-- Desktop shortcut for GUI -->
+    <DirectoryRef Id="DesktopFolder">
+      <Component Id="DesktopShortcut" Guid="12345678-1234-1234-1234-666666666666">
+        <Shortcut Id="DesktopShortcutId" Target="[INSTALLFOLDER]llm-gateway-gui.exe" Name="LLM Gateway" />
+        <RegistryValue Root="HKCU" Key="Software\Kaixuan\$(var.ProductName)\Desktop" Value="1" Type="integer" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <!-- Media/Cab configuration -->
+    <Media Id="1" Cabinet="media.cab" EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- UI -->
+    <UIRef Id="WixUI_InstallScope" />
+    <UIRef Id="WixUI_ErrorProgressText" />
+    <WixVariable Id="WixUIBannerBmp" Value="Banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="Dialog.bmp" />
+    <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
+
+    <!-- Upgrade/Downgrade behavior -->
+    <Upgrade Id="$(var.ProductUpgradeCode)">
+      <UpgradeVersion
+        Minimum="0.0.0"
+        Maximum="$(var.ProductVersion)"
+        Property="PREVIOUSINSTALLEDVERSION"
+ IncludeMinimum="yes"
+        IncludeMaximum="no" />
+    </Upgrade>
+    <InstallExecuteSequence>
+      <RemoveExistingProducts After="InstallInitialize" />
+    </InstallExecuteSequence>
+
+  </Product>
+</Wix>

@@ -1,0 +1,5 @@
+/etc/llm-gateway/.env
+/etc/llm-gateway/docker-compose.yml
+/etc/llm-gateway/config.yaml
+/etc/systemd/system/llm-gateway.service
+/etc/systemd/system/llm-gateway.socket

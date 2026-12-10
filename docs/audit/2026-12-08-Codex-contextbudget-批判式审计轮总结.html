@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Codex context_budget_exceeded 根修 · 批判式审计轮总结</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --line:#30363d; --fg:#e6edf3; --dim:#8b949e;
+    --ok:#3fb950; --warn:#d29922; --bad:#f85149; --info:#58a6ff; --accent:#a371f7;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:32px 20px 64px}
+  h1{font-size:24px;margin:0 0 6px;letter-spacing:.3px}
+  h2{font-size:17px;margin:34px 0 14px;padding-bottom:8px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:9px}
+  h2 .n{display:inline-flex;width:22px;height:22px;border-radius:6px;background:var(--accent);color:#fff;font-size:12px;align-items:center;justify-content:center;flex:none}
+  h3{font-size:14px;margin:20px 0 10px;color:var(--fg)}
+  p{margin:9px 0}
+  .sub{color:var(--dim);font-size:13px;margin-bottom:22px}
+  .grid{display:grid;gap:14px}
+  .g4{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+  .g2{grid-template-columns:repeat(auto-fit,minmax(330px,1fr))}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:15px 17px}
+  .kpi .v{font-size:25px;font-weight:650;letter-spacing:.5px;line-height:1.25}
+  .kpi .l{color:var(--dim);font-size:12px;margin-top:3px}
+  .kpi.ok .v{color:var(--ok)} .kpi.warn .v{color:var(--warn)} .kpi.bad .v{color:var(--bad)} .kpi.info .v{color:var(--info)}
+  table{width:100%;border-collapse:collapse;margin:10px 0;font-size:13px}
+  th,td{text-align:left;padding:8px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--dim);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.4px}
+  tbody tr:hover{background:#1c2128}
+  code{background:#21262d;padding:1.5px 6px;border-radius:4px;font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#ffa657}
+  pre{background:#0b0f14;border:1px solid var(--line);border-radius:8px;padding:13px 15px;overflow-x:auto;font-size:12.5px;line-height:1.6}
+  pre code{background:none;padding:0;color:var(--fg)}
+  .tag{display:inline-block;padding:1.5px 8px;border-radius:20px;font-size:11.5px;font-weight:600;white-space:nowrap}
+  .t-ok{background:rgba(63,185,80,.15);color:var(--ok);border:1px solid rgba(63,185,80,.35)}
+  .t-warn{background:rgba(210,153,34,.15);color:var(--warn);border:1px solid rgba(210,153,34,.35)}
+  .t-bad{background:rgba(248,81,73,.15);color:var(--bad);border:1px solid rgba(248,81,73,.35)}
+  .t-info{background:rgba(88,166,255,.15);color:var(--info);border:1px solid rgba(88,166,255,.35)}
+  .t-mut{background:#21262d;color:var(--dim);border:1px solid var(--line)}
+  .flow{display:flex;align-items:stretch;gap:0;flex-wrap:wrap;margin:14px 0}
+  .step{flex:1;min-width:150px;background:var(--panel);border:1px solid var(--line);padding:12px 14px;position:relative}
+  .step:first-child{border-radius:9px 0 0 9px} .step:last-child{border-radius:0 9px 9px 0}
+  .step+.step{border-left:none}
+  .step .t{font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.5px}
+  .step .h{font-weight:640;margin:5px 0 4px;font-size:13px}
+  .step .d{font-size:12px;color:var(--dim);line-height:1.5}
+  .arrow{align-self:center;color:var(--dim);padding:0 7px;font-size:17px}
+  .bars{display:flex;flex-direction:column;gap:9px;margin:12px 0}
+  .bar{display:grid;grid-template-columns:210px 1fr 66px;gap:11px;align-items:center;font-size:12.5px}
+  .bar .nm{color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .bar .tr{background:#21262d;height:19px;border-radius:4px;overflow:hidden}
+  .bar .fl{height:100%;border-radius:4px}
+  .bar .vl{text-align:right;color:var(--dim);font-variant-numeric:tabular-nums}
+  ul{margin:8px 0 8px 20px;padding:0} li{margin:5px 0}
+  .note{border-left:3px solid var(--info);background:rgba(88,166,255,.06);padding:11px 14px;margin:12px 0;border-radius:0 7px 7px 0}
+  .note.warn{border-left-color:var(--warn);background:rgba(210,153,34,.06)}
+  .note.bad{border-left-color:var(--bad);background:rgba(248,81,73,.06)}
+  .note.ok{border-left-color:var(--ok);background:rgba(63,185,80,.06)}
+  .foot{color:var(--dim);font-size:12px;margin-top:34px;padding-top:16px;border-top:1px solid var(--line)}
+  @media (max-width:640px){.bar{grid-template-columns:120px 1fr 56px;font-size:11.5px}.arrow{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>Codex「input cannot fit the selected bucket budget」· 根修与批判式审计</h1>
+  <div class="sub">
+    目标机 <code>192.168.31.211</code>（主）→ 154 / 245 晋级 ·
+    提交 <code>b8f67e1876</code>（修复）+ <code>52af2995b6</code>（含豁免登记，远端 main） ·
+    2026-12-08
+  </div>
+
+  <div class="grid g4">
+    <div class="card kpi bad"><div class="v">73</div><div class="l">修复前 7 天 Codex 预算失败（笔）</div></div>
+    <div class="card kpi ok"><div class="v">0</div><div class="l">部署后 context_budget_exceeded（笔）</div></div>
+    <div class="card kpi ok"><div class="v">4</div><div class="l">变异验证（各精确翻红）</div></div>
+    <div class="card kpi info"><div class="v">5</div><div class="l">本轮审计发现（条）</div></div>
+  </div>
+
+  <h2><span class="n">1</span>结论与根因</h2>
+
+  <div class="note ok">
+    <b>结论：不是「装不下」，是「数不清」。</b>
+    网关把 <code>tools[]</code> 里的 <b><code>web_search</code> 工具声明</b>误判成
+    「上游托管的远端态」⇒ fail-closed 判成 <code>context_budget_uncountable</code>
+    ⇒ 但三处 handler 把<b>所有</b> budget kind 一律渲染成同一句
+    「input cannot fit the selected bucket budget」⇒ 客户端与排障都被带偏。
+  </div>
+
+  <h3>判据（2026-12-08 批判式审计轮订正）</h3>
+  <p>不是「谁执行这个工具」，而是「<b>网关能不能计量这个工具带进上下文的字节</b>」—— 这两件事在事实层是分开的：</p>
+
+  <table>
+    <thead><tr><th>面</th><th>网关能计量？</th><th>证据</th></tr></thead>
+    <tbody>
+      <tr><td><code>tools[]</code> 里的<b>工具声明</b></td><td><span class="tag t-ok">能</span></td>
+          <td>声明只是一段 schema（几 KB JSON），网关逐字节可见，由校准估计器的 blob/文本分支计量 ⇒ 声明本身<b>从不</b>构成远端态</td></tr>
+      <tr><td>检索工具<b>取回的字节</b></td><td><span class="tag t-ok">能</span></td>
+          <td>两条取回路径（上游托管 / 客户端执行）都由客户端以 <code>web_search_call</code> / <code>web_search_tool_result</code> item 回传进下一轮 input ⇒ 按<b>普通文本</b>计量（<code>inspect.go</code> 的 <code>classifyExternal</code> 不把它们列为 remote）</td></tr>
+      <tr><td><code>web_fetch</code> / <code>file_search</code> / <code>code_interpreter</code> / <code>code_execution</code></td><td><span class="tag t-bad">不能</span></td>
+          <td>取回内容<b>不回到客户端手里</b>，直接注入上游侧模型上下文 ⇒ 维持 fail-closed</td></tr>
+      <tr><td>Gemini grounding（<code>googleSearch</code> / <code>urlContext</code> / <code>retrieval</code> 键）</td><td><span class="tag t-bad">不能</span></td>
+          <td>上游直接注入模型上下文，不经客户端回传 ⇒ <b>键级判据优先于前缀放行</b></td></tr>
+    </tbody>
+  </table>
+
+  <h3>四环根因链</h3>
+  <div class="flow">
+    <div class="step"><div class="t">环 1 · 分类</div><div class="h">externalTools()</div>
+      <div class="d"><code>web_search*</code> 前缀被归入「网关看不见的远端态」⇒ <code>info.remote=true</code></div></div>
+    <div class="arrow">→</div>
+    <div class="step"><div class="t">环 2 · 计量面</div><div class="h">声明其实可见</div>
+      <div class="d">工具声明是 schema、检索结果回流可计量 ⇒ 归类是<b>分类错误</b></div></div>
+    <div class="arrow">→</div>
+    <div class="step"><div class="t">环 3 · 执法</div><div class="h">fail-closed</div>
+      <div class="d"><code>ExternalInputTokens</code> 全仓无填充点 ⇒ 一旦命中必 422</div></div>
+    <div class="arrow">→</div>
+    <div class="step"><div class="t">环 4 · 文案</div><div class="h">一刀切</div>
+      <div class="d">三处 handler 硬编码同一句 ⇒ uncountable 也被说成「装不下」</div></div>
+  </div>
+
+  <h2><span class="n">2</span>取证链（每步都有读数）</h2>
+  <div class="grid g2">
+    <div class="card">
+      <h3 style="margin-top:0">211 现场</h3>
+      <ul>
+        <li>容器 stdout 命中 <code>bucket budget</code>：<b>0</b>（报错在容器重启前，stdout 已覆盖）</li>
+        <li>⇒ 改走 DB：<code>session_turns.error_kind</code></li>
+        <li>近 7 天 <code>context_budget_exceeded</code>：<b>39</b> 笔；Codex 口径：<b>73</b> 笔</li>
+        <li>同期 Codex 成功：<b>1228</b> 笔</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">决定性反证</h3>
+      <ul>
+        <li>其中一笔<b>只有 8 条 message / 77571 token</b></li>
+        <li>而该模型窗口 128k–512k ⇒「装不下」<b>与事实矛盾</b></li>
+        <li>用 211 归档真实请求体（<code>internal/largebody</code> 帧解码）+ 仓内 <code>contextbudget.Check</code> 本地复现</li>
+        <li>逐项消融：删 custom / namespace / tool_search <b>都无效</b>，删 <code>web_search</code> 即通过 ⇒ <b>触发点唯一</b></li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>Codex 成功/失败的分水岭（协议 × 工具声明）</h3>
+  <table>
+    <thead><tr><th>样本</th><th>客户端协议</th><th>出站体含 <code>web_search</code> 工具</th><th>修复前结果</th><th>修复后结果</th></tr></thead>
+    <tbody>
+      <tr><td><code>d7e39a72…</code></td><td>chat</td><td><span class="tag t-mut">否</span></td><td>success</td><td><span class="tag t-ok">success</span></td></tr>
+      <tr><td><code>aa94e4f7…</code></td><td>responses</td><td><span class="tag t-bad">是</span></td><td><span class="tag t-bad">422 预算错误</span></td><td><span class="tag t-ok">过网关门</span></td></tr>
+      <tr><td>Codex 真实流量（部署后）</td><td>responses</td><td>是</td><td>73 笔全败</td><td><span class="tag t-ok">0 笔预算失败</span></td></tr>
+    </tbody>
+  </table>
+
+  <h2><span class="n">3</span>改动文件与关键行为</h2>
+  <table>
+    <thead><tr><th>文件</th><th>改动</th><th>关键行为</th></tr></thead>
+    <tbody>
+      <tr><td><code>internal/contextbudget/inspect.go</code></td><td>放行 <code>web_search</code> <b>族</b>前缀判据</td>
+          <td>工具声明不再被判远端态；<b>键级判据保留且优先</b>（Gemini grounding 仍 fail-closed）</td></tr>
+      <tr><td><code>domains/streaming/executors/context_budget.go</code></td><td>新增 <code>ContextBudgetKind</code> / <code>ContextBudgetClientMessage</code></td>
+          <td>文案按 kind 分流；default 分支<b>只透出稳定 kind</b>，不回显模型名/内部 detail/计数器</td></tr>
+      <tr><td><code>domains/streaming/handler.go</code></td><td>出口改用新函数</td><td>「装不下」只出现在<b>真的装不下</b>时</td></tr>
+      <tr><td><code>domains/streaming/messages.go</code></td><td>同上</td><td>三面（chat/messages/responses）对称</td></tr>
+      <tr><td><code>domains/streaming/responses.go</code></td><td>同上</td><td>—</td></tr>
+      <tr><td><code>internal/contextbudget/budget_test.go</code></td><td>钉测改名 + 补族成员 + 补边界组合</td>
+          <td>钉住「族放行」与「键级判据优先」两条边界</td></tr>
+      <tr><td><code>domains/streaming/executors/context_budget_client_message_test.go</code></td><td>改名 + 新增泄漏面钉测</td><td>钉住「文案不回显内部信息」</td></tr>
+      <tr><td><code>docs/audit/2026-12-07-Codex-web_search误判为远端态-根修.md</code></td><td>新增 §十 批判式审计轮</td><td>订正 §一/§三环2/§四/§五；更新未闭合项</td></tr>
+      <tr><td><code>scripts/deploygate/baseline_red_exemptions.tsv</code></td><td>登记 5 条并行车道既有基线红</td><td>认领人写来源 commit、过期日 2026-12-22（非 N/A）、注明修好后必删</td></tr>
+    </tbody>
+  </table>
+
+  <h2><span class="n">4</span>批判式审计发现（5 条）</h2>
+  <table>
+    <thead><tr><th>#</th><th>发现</th><th>定性</th><th>处置</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>根因叙述错误：<code>external_web_access</code> 被写成「客户端执行标记」，实际是 OpenAI 官方 <code>web_search</code> 的<b>上游托管开关</b></td>
+          <td><span class="tag t-bad">事实错误</span></td>
+          <td><b>已改</b>：判据换成「计量面」；代码注释 + 文档 + 钉测注释同步订正</td></tr>
+      <tr><td>2</td><td>钉测失明：变异B（只放行精确 type）<b>不翻红</b> ⇒ 实为「变异无效」（两条放行路径重叠）</td>
+          <td><span class="tag t-warn">量具洞</span></td>
+          <td><b>已补强</b>：补入「同族 + 键级键」组合用例；变异C 精确翻红</td></tr>
+      <tr><td>3</td><td>新暴露面：provider-specific 工具原样透传给不支持的上游 ⇒ 上游 400</td>
+          <td><span class="tag t-warn">独立议题</span></td>
+          <td><b>登记不代改</b>：属上游兼容域；能力位缺「支持 provider-specific 工具」这一位 ⇒ 交 owner</td></tr>
+      <tr><td>4</td><td>文案 default 分支回显 <code>err.Error()</code> ⇒ 模型名 + 内部 detail + 计数器泄漏进客户端</td>
+          <td><span class="tag t-bad">信息泄漏</span></td>
+          <td><b>采纳并行车道 P2-2 修缮</b>并补其缺失的钉测；变异D 精确翻红</td></tr>
+      <tr><td>5</td><td>合并与部署受阻：闸门 5 条未认领红灯（并行车道既有债）</td>
+          <td><span class="tag t-info">流程</span></td>
+          <td><b>纯树对拍</b>证实非本轮引入 ⇒ 按推荐项登记豁免</td></tr>
+    </tbody>
+  </table>
+
+  <h3>变异验证（4 条，各精确翻红）</h3>
+  <div class="bars">
+    <div class="bar"><div class="nm">A · 撤销 web_search 族放行</div>
+      <div class="tr"><div class="fl" style="width:100%;background:var(--bad)"></div></div><div class="vl">2 条红</div></div>
+    <div class="bar"><div class="nm">B · 只放行精确 type</div>
+      <div class="tr"><div class="fl" style="width:0%;background:var(--dim)"></div></div><div class="vl">0 条红 ⚠</div></div>
+    <div class="bar"><div class="nm">C · 前缀放行短路键级判据</div>
+      <div class="tr"><div class="fl" style="width:100%;background:var(--bad)"></div></div><div class="vl">1 条红</div></div>
+    <div class="bar"><div class="nm">D · 文案回显 err.Error()（泄漏回归）</div>
+      <div class="tr"><div class="fl" style="width:100%;background:var(--bad)"></div></div><div class="vl">1 条红</div></div>
+  </div>
+  <div class="note warn">
+    <b>可复用方法论</b>：「变异不翻红」有两种含义 —— ① 钉测有洞；② <b>变异本身无效</b>。
+    变异B 属 ②（两条路径重叠 ⇒ 行为等价）。判别方法：<b>先</b>构造能区分两条路径的输入
+    （如「同族 + 键级键」），<b>再</b>变异；若仍不翻红才是 ①（此时补钉测，如本轮所做）。
+  </div>
+
+  <h2><span class="n">5</span>测试命令与结果</h2>
+  <table>
+    <thead><tr><th>命令</th><th>结果</th></tr></thead>
+    <tbody>
+      <tr><td><code>go build ./internal/contextbudget/... ./domains/streaming/... ./errorsx/...</code></td><td><span class="tag t-ok">EXIT=0</span></td></tr>
+      <tr><td><code>gofmt -l &lt;本轮 7 文件&gt;</code></td><td><span class="tag t-ok">空（零新增不合规）</span></td></tr>
+      <tr><td><code>go vet ./internal/contextbudget/... ./domains/streaming/...</code></td><td><span class="tag t-ok">无输出</span></td></tr>
+      <tr><td><code>go test ./internal/contextbudget/...</code></td><td><span class="tag t-ok">ok</span></td></tr>
+      <tr><td><code>go test ./errorsx/...</code></td><td><span class="tag t-ok">ok（1.4s）</span></td></tr>
+      <tr><td><code>go test ./domains/streaming/...</code></td><td><span class="tag t-ok">ok（110.4s / executors 30.0s / integrity 1.9s / state 1.4s）</span></td></tr>
+      <tr><td>变异 A / C / D</td><td><span class="tag t-ok">各精确翻红且已复原（无 MUTANT 残留）</span></td></tr>
+      <tr><td>211 真机复验（真实归档请求体打线上）</td><td><span class="tag t-ok">含 web_search 不再 422 预算错误；去掉后 200</span></td></tr>
+      <tr><td>211 线上流量（部署后 02:00 起）</td><td><span class="tag t-ok">Codex 75→274 成功；context_budget_exceeded = 0</span></td></tr>
+    </tbody>
+  </table>
+
+  <h2><span class="n">6</span>部署与晋级</h2>
+  <div class="grid g4">
+    <div class="card kpi ok"><div class="v">211</div><div class="l">蓝绿 · 槽 b · 含修复已按内容核验</div></div>
+    <div class="card kpi info"><div class="v">154</div><div class="l">生产 · 待本轮晋级</div></div>
+    <div class="card kpi info"><div class="v">245</div><div class="l">预生产 · 待本轮晋级</div></div>
+    <div class="card kpi ok"><div class="v">0</div><div class="l">部署后 Codex 预算失败（笔）</div></div>
+  </div>
+
+  <div class="note">
+    <b>合并与推送</b>：<code>git fetch</code> → 并行车道在途改动 <code>stash push -u</code> 暂存 →
+    <code>git merge origin/main</code> 得 <b>Fast-forward、零冲突</b> → <code>stash pop</code> 恢复 →
+    <code>git push</code> ⇒ 远端与本地 <code>ls-remote</code> 对拍一致。
+  </div>
+  <div class="note warn">
+    <b>闸门受阻轮</b>：<code>scripts/ursmcheck</code> 5 条未认领红灯拦住上线。
+    处置 = <code>git worktree add /tmp/l420-audit-base origin/main --detach</code> 建<b>纯树</b>，
+    以<b>同一量具</b>逐条对拍 ⇒ 5 条<b>逐条同样红</b> ⇒ 零新增 ⇒ 按推荐项登记豁免
+    （认领人写来源 commit、过期日 2026-12-22、注明修好后必删 ⇒ 守住「豁免只许收窄」）。
+  </div>
+
+  <h2><span class="n">7</span>遗留风险</h2>
+  <table>
+    <thead><tr><th>#</th><th>风险</th><th>影响面</th><th>处置建议</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><b>provider-specific 工具透传兼容性</b>：<code>web_search</code> 原样透传给不支持它的上游 ⇒ 上游 400 <code>unknown variant</code></td>
+          <td>Codex（Responses 协议）走上游不支持该工具的模型时仍失败</td>
+          <td>需先加能力位「候选是否支持 provider-specific 工具」（现有位只有 <code>prompt_caching</code> / <code>native_responses</code> / <code>native_responses_stream</code>）⇒ 再做路由侧过滤或透传前降级。<b>owner 裁决</b></td></tr>
+      <tr><td>2</td><td><b>其余 external 工具族未逐个核实</b>：<code>web_fetch</code> / <code>file_search</code> / <code>code_interpreter</code> / <code>code_execution</code> / <code>mcp</code> 维持 fail-closed</td>
+          <td>若其中有「结果回流进下一轮 input」的形态，仍会误拒（未观察到生产案例）</td>
+          <td>按 §十 10.1「计量面」判据逐个核实 ⇒ 该回流的放行、不回流的维持</td></tr>
+      <tr><td>3</td><td><b><code>ExternalInputTokens</code> 全仓无生产填充点</b></td>
+          <td>真正的远端托管态引用（如 <code>previous_response_id</code> + 已知上界）仍无法计量</td>
+          <td>本轮是绕开（改分类），不是补「可信外部 token 上界」正路 ⇒ 后续仍需补该字段</td></tr>
+      <tr><td>4</td><td><b>5 条豁免到期</b>（2026-12-22）</td>
+          <td>过期后闸门会重新 die ⇒ 挡住所有部署</td>
+          <td>根因修好（366 投递通道 / <code>llm_requests</code> 引用 / docs 快照册刷新）后<b>必须删这 5 行</b></td></tr>
+      <tr><td>5</td><td><b>全仓 <code>go build ./...</code> 当前红</b>：并行车道在途的 <code>admin/env_source_unix.go</code> 等文件重复声明</td>
+          <td>与本轮无关（本轮相关包单独编译与测试均通过）</td>
+          <td>由并行车道收敛；本轮不代改</td></tr>
+      <tr><td>6</td><td><b>部署受阻轮的剪枝教训</b>：曾用同步清单剪枝绕过前端构建 ⇒ 第三次即因剪掉 src 打断 <code>TopologyCanvas.vue</code> 引用而失败</td>
+          <td>已<b>完全撤回</b>（<code>git diff scripts/deploy-seamless-docker.sh</code> 为空）</td>
+          <td>别人在途的半成品挡路 ⇒ 等它收敛，不替它剪枝也不替它改</td></tr>
+    </tbody>
+  </table>
+
+  <div class="foot">
+    证据源：211 生产 DB（<code>session_turns</code> / <code>request_logs_with_current_month</code> / <code>candidate_failure_logs_with_current_month</code>）·
+    211 会话归档原始请求体（<code>internal/largebody</code> 帧解码）·
+    211 容器 stdout 与线上二进制 ·
+    仓内 <code>internal/contextbudget</code> / <code>domains/streaming</code> 代码与测试 ·
+    <code>origin/main</code> 纯树同量具对拍 ·
+    完整审计文档 <code>docs/audit/2026-12-07-Codex-web_search误判为远端态-根修.md</code>
+  </div>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,475 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  LLM Gateway Windows MSI Installer Configuration
+
+  This WiX source file defines the complete Windows installer package for LLM Gateway.
+
+  Build with:
+    candle.exe -o Product.wixobj Product.wxs
+    light.exe -o LlmGateway.msi Product.wixobj
+
+  Or use the PowerShell build script:
+    powershell -ExecutionPolicy Bypass -File build-msi.ps1 -Version 2.6.20
+-->
+
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi"
+     xmlns:bal="http://schemas.microsoft.com/wix/BalExtension">
+
+  <!-- Product definition -->
+  <Product Id="$(var.ProductId)"
+           Name="LLM Gateway"
+    Language="1033"
+           Version="$(var.ProductVersion)"
+    Manufacturer="Official Deploy"
+           UpgradeCode="$(var.ProductUpgradeCode)">
+
+    <!-- Package information -->
+    <Package InstallerVersion="500"
+      Compressed="yes"
+      AdminImage="no"
+      Platform="x64"
+      Keywords="LLM Gateway API" />
+
+    <!-- Media (single cab) -->
+    <Media Id="1"
+           Cabinet="LlmGateway.cab"
+    EmbedCab="yes"
+    CompressionLevel="high" />
+
+    <!-- Installation directory structure -->
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <!-- Program Files 64-bit -->
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="LLM Gateway">
+          <!-- bin subdirectory for executables -->
+   <Directory Id="BINFOLDER" Name="bin">
+     <Component Id="Executables"
+         Guid="$(var.ExecutablesGuid)"
+         Win64="yes">
+       <!-- Main service executable -->
+<File Id="LlmGatewayExe"
+      Name="llm-gateway.exe"
+      Source="$(var.BinariesDir)\llm-gateway.exe"
+      Vital="yes"
+      KeyPath="yes" />
+
+       <!-- Installer CLI executable -->
+       <File Id="LlmGatewayInstallerExe"
+      Name="llm-gw-installer.exe"
+      Source="$(var.BinariesDir)\llm-gw-installer.exe"
+      Vital="yes" />
+
+<!-- GUI application (Wails) if available -->
+       <File Id="LlmGatewayGuiExe"
+      Name="llm-gateway-gui.exe"
+      Source="$(var.BinariesDir)\llm-gateway-gui.exe"
+      Vital="no" />
+     </Component>
+
+     <!-- Runtime dependencies (bundled) -->
+     <Component Id="RuntimeDependencies"
+  Guid="$(var.RuntimeDepsGuid)"
+  Win64="yes">
+       <File Id="MsvcrtDll"
+      Name="vcruntime140.dll"
+      Source="$(var.BinariesDir)\vcruntime140.dll"
+      Vital="yes"
+      KeyPath="yes" />
+<File Id="MsvcrtDbgDll"
+      Name="vcruntime140_1.dll"
+      Source="$(var.BinariesDir)\vcruntime140_1.dll"
+      Vital="no" />
+     </Component>
+   </Directory>
+
+   <!-- config subdirectory for configuration files -->
+   <Directory Id="CONFIGFOLDER" Name="config">
+     <Component Id="ConfigFiles"
+         Guid="$(var.ConfigGuid)"
+  Win64="yes">
+       <!-- Default configuration template -->
+       <File Id="DefaultConfigJson"
+      Name="config.example.json"
+      Source="$(var.ConfigDir)\config.example.json"
+      Vital="yes"
+      KeyPath="yes" />
+
+       <!-- Provider configuration example -->
+       <File Id="ProvidersConfigJson"
+      Name="providers.example.json"
+      Source="$(var.ConfigDir)\providers.example.json"
+      Vital="no" />
+     </Component>
+   </Directory>
+
+          <!-- lib subdirectory for plugins and libraries -->
+          <Directory Id="LIBFOLDER" Name="lib">
+     <Component Id="SharedLibraries"
+         Guid="$(var.LibGuid)"
+         Win64="yes">
+<RemoveFolder Id="LIBFOLDER" On="uninstall" />
+     </Component>
+          </Directory>
+
+   <!-- docs subdirectory for documentation -->
+   <Directory Id="DOCSFOLDER" Name="docs">
+     <Component Id="DocumentationFiles"
+  Guid="$(var.DocsGuid)"
+  Win64="yes">
+       <!-- README -->
+       <File Id="ReadmeFile"
+      Name="README.md"
+      Source="$(var.ProjectRoot)\README.md"
+      Vital="no"
+      KeyPath="yes" />
+
+       <!-- LICENSE -->
+       <File Id="LicenseFile"
+      Name="LICENSE.txt"
+      Source="$(var.LicenseFile)"
+      Vital="no" />
+
+<!-- CHANGELOG -->
+       <File Id="ChangelogFile"
+      Name="CHANGELOG.md"
+      Source="$(var.ProjectRoot)\CHANGELOG.md"
+      Vital="no" />
+     </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+
+      <!-- Windows Start Menu Programs Folder -->
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ApplicationProgramsFolder" Name="LLM Gateway" />
+      </Directory>
+
+      <!-- Desktop folder for shortcut -->
+      <Directory Id="DesktopFolder" Name="Desktop" />
+
+      <!-- Windows registry hive for configuration -->
+      <Directory Id="ALLUSERSPROFILE">
+        <Directory Id="APPDATA" Name="AppData">
+          <Directory Id="ROAMING" Name="Roaming">
+            <Directory Id="VENDORDIR" Name="Official Deploy">
+       <Directory Id="LLMGATEWAYDIR" Name="LLM Gateway" />
+     </Directory>
+   </Directory>
+ </Directory>
+      </Directory>
+
+      <!-- Logs directory (ProgramData) -->
+      <Directory Id="CommonAppDataFolder">
+        <Directory Id="LOGDIR" Name="LLM Gateway">
+          <Directory Id="LOGSUB" Name="logs" />
+ </Directory>
+      </Directory>
+    </Directory>
+
+    <!-- Features definition -->
+    <Feature Id="ProductFeature"
+      Title="LLM Gateway"
+      Level="1"
+      Display="expand"
+      ConfigurableDirectory="INSTALLFOLDER">
+
+      <!-- Core feature (required) -->
+      <Feature Id="CoreFeature"
+        Title="Core Application"
+        Level="1"
+        Absent="disallow"
+        AllowAdvertise="no"
+ InstallDefault="local"
+        Description="LLM Gateway service and utilities (required)">
+ <ComponentRef Id="Executables" />
+        <ComponentRef Id="RuntimeDependencies" />
+ <ComponentRef Id="ConfigFiles" />
+        <ComponentRef Id="DocumentationFiles" />
+      </Feature>
+
+      <!-- GUI feature (optional) -->
+      <Feature Id="GuiFeature"
+ Title="GUI Application"
+ Level="2"
+ AllowAdvertise="no"
+        InstallDefault="local"
+        Description="LLM Gateway graphical interface (Wails-based)">
+        <!-- GUI component is included in Executables -->
+      </Feature>
+
+      <!-- Windows Service feature (optional) -->
+      <Feature Id="ServiceFeature"
+        Title="Windows Service"
+        Level="2"
+        AllowAdvertise="no"
+ InstallDefault="local"
+ Description="Install LLM Gateway as Windows service (automatically started)">
+        <ComponentRef Id="ServiceInstallation" />
+      </Feature>
+
+      <!-- Docker integration feature (optional) -->
+      <Feature Id="DockerFeature"
+ Title="Docker Integration"
+        Level="3"
+        AllowAdvertise="no"
+ InstallDefault="followParent"
+        Description="Enable Docker support and container utilities">
+ <ComponentRef Id="DockerScripts" />
+      </Feature>
+
+      <!-- Development tools feature (optional) -->
+      <Feature Id="DevToolsFeature"
+        Title="Development Tools"
+ Level="3"
+ AllowAdvertise="no"
+        InstallDefault="followParent"
+        Description="Include CLI tools and development utilities">
+        <ComponentRef Id="SharedLibraries" />
+      </Feature>
+    </Feature>
+
+    <!-- Service installation component -->
+    <Component Id="ServiceInstallation"
+ Guid="$(var.ServiceGuid)"
+        Win64="yes"
+        Directory="BINFOLDER">
+      <!-- Service registration (reference to executable in Executables component) -->
+      <ServiceInstall Id="LlmGatewayService"
+ Name="LlmGateway"
+ DisplayName="LLM Gateway API Server"
+ Description="LLM API Gateway for Large Language Models"
+        Type="ownProcess"
+        Vital="yes"
+ Start="auto"
+        ErrorControl="normal"
+ Arguments="" />
+
+      <!-- Service control -->
+      <ServiceControl Id="StartService"
+ Name="LlmGateway"
+ Start="install"
+ Stop="both"
+        Remove="uninstall"
+        Wait="yes" />
+    </Component>
+
+    <!-- Docker scripts component -->
+    <Component Id="DockerScripts"
+        Guid="$(var.DockerScriptsGuid)"
+ Win64="yes"
+        Directory="BINFOLDER">
+      <File Id="DockerComposeYml"
+     Name="docker-compose.yml"
+            Source="$(var.BinariesDir)\docker-compose.yml"
+            Vital="no" />
+      <File Id="DockerfileFile"
+     Name="Dockerfile"
+     Source="$(var.BinariesDir)\Dockerfile"
+     Vital="no" />
+      <File Id="DockerBuildBat"
+     Name="docker-build.bat"
+     Source="$(var.BinariesDir)\docker-build.bat"
+     Vital="no" />
+    </Component>
+
+    <!-- Registry entries -->
+    <Component Id="RegistryEntries"
+        Guid="$(var.RegistryGuid)"
+        Win64="yes"
+ Directory="INSTALLFOLDER">
+
+      <!-- HKLM registry key for uninstall information -->
+      <RegistryKey Root="HKLM"
+            Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\[ProductCode]"
+     ForceCreateOnInstall="yes"
+     ForceDeleteOnUninstall="yes">
+
+ <!-- Uninstall string -->
+ <RegistryValue Type="string"
+  Name="UninstallString"
+  Value="[SystemFolder]msiexec.exe /x [ProductCode]" />
+
+        <!-- Display name and version -->
+        <RegistryValue Type="string"
+         Name="DisplayName"
+  Value="LLM Gateway $(var.ProductVersion)" />
+ <RegistryValue Type="string"
+         Name="DisplayVersion"
+         Value="$(var.ProductVersion)" />
+
+        <!-- Manufacturer -->
+        <RegistryValue Type="string"
+         Name="Publisher"
+         Value="Official Deploy" />
+
+        <!-- Help link -->
+        <RegistryValue Type="string"
+  Name="HelpLink"
+  Value="https://github.com/official-deploy/llm-gateway/issues" />
+ <RegistryValue Type="string"
+  Name="URLInfoAbout"
+         Value="https://github.com/official-deploy/llm-gateway" />
+
+        <!-- Icon -->
+ <RegistryValue Type="string"
+         Name="DisplayIcon"
+  Value="[INSTALLFOLDER]bin\llm-gateway.exe,0" />
+
+ <!-- Estimated size -->
+        <RegistryValue Type="integer"
+         Name="EstimatedSize"
+         Value="52428" />
+      </RegistryKey>
+
+      <!-- HKCU (current user) application paths for CLI -->
+      <RegistryKey Root="HKCU"
+     Key="Software\Official Deploy\LLM Gateway"
+            ForceCreateOnInstall="yes">
+        <RegistryValue Type="string"
+  Name="InstallPath"
+         Value="[INSTALLFOLDER]" />
+ <RegistryValue Type="string"
+  Name="Version"
+         Value="$(var.ProductVersion)" />
+ <RegistryValue Type="integer"
+  Name="Installed"
+  Value="1" />
+      </RegistryKey>
+
+      <!-- Add to PATH environment variable -->
+      <Environment Id="PATH"
+     Name="PATH"
+     Value="[BINFOLDER]"
+     Permanent="no"
+     Part="last"
+     Action="set"
+     System="no" />
+    </Component>
+
+    <!-- Start menu shortcuts -->
+    <Component Id="StartMenuShortcuts"
+        Guid="$(var.ShortcutsGuid)"
+        Win64="no"
+        Directory="ApplicationProgramsFolder">
+
+      <!-- Application launch shortcut -->
+      <Shortcut Id="ApplicationShortcut"
+         Name="LLM Gateway"
+  Description="Start LLM Gateway server"
+         Target="[BINFOLDER]llm-gateway.exe"
+  WorkingDirectory="INSTALLFOLDER"
+         Icon="LlmGatewayIcon.exe"
+  IconIndex="0" />
+
+      <!-- GUI launch shortcut -->
+      <Shortcut Id="GuiApplicationShortcut"
+         Name="LLM Gateway GUI"
+         Description="Open LLM Gateway interface"
+  Target="[BINFOLDER]llm-gateway-gui.exe"
+         WorkingDirectory="INSTALLFOLDER"
+         Icon="LlmGatewayGuiIcon.exe"
+         IconIndex="0" />
+
+      <!-- Configuration explorer shortcut -->
+      <Shortcut Id="ConfigFolderShortcut"
+         Name="Configuration Files"
+  Description="Open configuration directory"
+         Target="[CONFIGFOLDER]"
+  WorkingDirectory="INSTALLFOLDER" />
+
+      <!-- Uninstall shortcut -->
+      <Shortcut Id="UninstallShortcut"
+  Name="Uninstall"
+  Description="Remove LLM Gateway"
+         Target="[SystemFolder]msiexec.exe"
+         Arguments="/x [ProductCode]"
+  WorkingDirectory="INSTALLFOLDER" />
+
+      <!-- Registry cleanup on uninstall -->
+      <RemoveFolder Id="ApplicationProgramsFolder" On="uninstall" />
+    </Component>
+
+    <!-- Desktop shortcut -->
+    <Component Id="DesktopShortcut"
+        Guid="$(var.DesktopShortcutGuid)"
+        Win64="no"
+        Directory="DesktopFolder">
+      <Shortcut Id="DesktopApplicationShortcut"
+         Name="LLM Gateway"
+  Description="Start LLM Gateway server"
+         Target="[BINFOLDER]llm-gateway.exe"
+  WorkingDirectory="INSTALLFOLDER"
+         Icon="LlmGatewayIcon.exe"
+  IconIndex="0" />
+      <RemoveFolder Id="DesktopFolder" On="uninstall" />
+      <RegistryValue Root="HKCU"
+Key="Software\Official Deploy\LLM Gateway"
+       Name="DesktopShortcut"
+       Type="integer"
+       Value="1"
+KeyPath="yes" />
+    </Component>
+
+    <!-- Finish page icon -->
+    <Icon Id="LlmGatewayIcon.exe"
+          SourceFile="$(var.BinariesDir)\llm-gateway.exe" />
+    <Icon Id="LlmGatewayGuiIcon.exe"
+          SourceFile="$(var.BinariesDir)\llm-gateway-gui.exe" />
+
+    <!-- UI behavior -->
+    <UIRef Id="WixUI_FeatureTree" />
+
+    <!-- License agreement -->
+    <WixVariable Id="WixUILicenseRtf"
+   Value="$(var.LicenseFile)" />
+
+    <!-- Installer branding -->
+    <WixVariable Id="WixUIBannerBmp"
+   Value="$(var.BannerBmp)" Overridable="yes" />
+    <WixVariable Id="WixUIDialogBmp"
+   Value="$(var.DialogBmp)" Overridable="yes" />
+
+    <!-- Installation scope and behavior -->
+    <InstallScope Scope="perMachine" />
+
+    <!-- Upgrade behavior (allowing in-place upgrades) -->
+    <Upgrade Id="$(var.ProductUpgradeCode)">
+      <!-- Find versions with the same upgrade code and remove them -->
+      <UpgradeVersion OnlyDetect="no"
+        Property="PREVIOUSINSTALLATION"
+ Minimum="0.0.0"
+        Maximum="$(var.ProductVersion)"
+ IncludeMinimum="yes"
+        IncludeMaximum="no" />
+
+      <!-- Prevent downgrading to earlier versions -->
+      <UpgradeVersion OnlyDetect="yes"
+        Property="NEWERVERSIONDETECTED"
+        Minimum="$(var.ProductVersion)"
+ IncludeMinimum="no" />
+    </Upgrade>
+
+    <!-- Custom action to prevent downgrading -->
+    <CustomAction Id="PreventDowngrade"
+    Error="A newer version of LLM Gateway is already installed." />
+
+    <!-- Custom action sequence -->
+    <InstallExecuteSequence>
+      <Custom Action="PreventDowngrade"
+       After="FindRelatedProducts">NEWERVERSIONDETECTED</Custom>
+      <RemoveExistingProducts After="InstallInitialize" />
+    </InstallExecuteSequence>
+
+    <!-- Feature tree display (shown during installation) -->
+    <FeatureRef Id="ProductFeature">
+      <!-- Empty - WixUI_FeatureTree handles display -->
+    </FeatureRef>
+
+    <!-- Registry entries for feature components -->
+    <ComponentRef Id="RegistryEntries" />
+    <ComponentRef Id="StartMenuShortcuts" />
+    <ComponentRef Id="DesktopShortcut" />
+
+  </Product>
+
+</Wix>

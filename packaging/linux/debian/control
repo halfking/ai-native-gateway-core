@@ -1,0 +1,21 @@
+Package: llm-gateway
+Version: 2.6.20
+Architecture: amd64
+Maintainer: Kaixuan Team <team@kxpms.cn>
+Installed-Size: 50000
+Depends: libc6 (>= 2.17), openssl
+Recommends: systemd
+Homepage: https://github.com/official-deploy/llm-gateway
+Description: LLM Gateway - API Gateway for Large Language Models
+ LLM Gateway is a cloud-native API gateway for LLM services with
+ multi-provider support and intelligent routing. It provides
+ high-performance request routing, rate limiting, monitoring,
+ and advanced features for large language models.
+ .
+ Features:
+  - Multi-provider LLM support (OpenAI, Claude, Gemini, etc.)
+  - Intelligent request routing and load balancing
+  - Rate limiting and quota management
+  - Request/response logging and monitoring
+  - Cost tracking and billing
+  - Easy deployment with Docker and Kubernetes

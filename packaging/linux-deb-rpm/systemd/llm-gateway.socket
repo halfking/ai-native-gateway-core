@@ -1,0 +1,63 @@
+[Unit]
+Description=LLM Gateway Service Socket
+Documentation=https://codeup.aliyun.com/kaixuan/official-deploy/llm-gateway-go
+Before=llm-gateway.service
+
+[Socket]
+# ── Socket Binding Configuration ───────────────────────────────────────────
+# Listen on all IPv4 addresses, port 8781
+ListenStream=0.0.0.0:8781
+
+# Also listen on IPv6 if available
+ListenStream=[::]:8781
+
+# ── Socket Options ────────────────────────────────────────────────────────
+# Accept connections
+Accept=false
+
+# TCP socket options
+NoDelay=true
+ReusePort=true
+SocketMode=0666
+
+# TCP keepalive to detect dead connections
+KeepAlive=true
+KeepAliveIntervalSec=10
+KeepAliveProbes=10
+KeepAliveTimeSec=300
+
+# ── Backlog and Connection Settings ────────────────────────────────────────
+# Maximum pending connections
+Backlog=4096
+
+# Service to activate on connection
+Service=llm-gateway.service
+
+# ── Security and Permissions ──────────────────────────────────────────────
+# Directory where the socket files are created
+RuntimeDirectory=llm-gateway
+RuntimeDirectoryMode=0755
+
+# Default permissions for socket
+SocketUser=root
+SocketGroup=llmgw
+SocketMode=0660
+
+# ── Wrapper Script for Socket Activation ──────────────────────────────────
+# Optional: Use ExecStartPost to log socket activation events
+ExecStartPost=/bin/sh -c 'logger -t llm-gateway[socket] "Socket activated and listening"'
+
+# ── Additional Socket Options ─────────────────────────────────────────────
+# TCP_FASTOPEN: Enable TCP fast open for faster connection establishment
+#
+TriggerLimitBurst=200
+TriggerLimitIntervalSec=2s
+
+# ── Failure Handling ───────────────────────────────────────────────────────
+# If socket activation fails
+OnFailure=
+OnFailureModeActive=action
+
+[Install]
+# This socket should be enabled together with the service
+WantedBy=sockets.target

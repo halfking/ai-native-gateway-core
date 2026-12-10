@@ -1,0 +1,14 @@
+#!/bin/bash
+set -e
+
+# Pre-removal script for llm-gateway DEB package
+
+# Stop service before removing (if systemd is available)
+if command -v systemctl &>/dev/null; then
+  if systemctl is-enabled llm-gateway.service &>/dev/null 2>&1; then
+    systemctl stop llm-gateway.service || true
+    systemctl disable llm-gateway.service || true
+  fi
+fi
+
+echo "LLM Gateway will be removed."
