@@ -21,6 +21,7 @@ type Server struct {
 	commercialSvc *commercial.Service
 	tradingSvc    *trading.Service
 	ledgerSvc     *ledger.Service
+	startTime     time.Time // 服务启动时间，用于计算 uptime
 }
 
 // NewServer creates a new API server with all domain services
@@ -31,6 +32,7 @@ func NewServer(pool *pgxpool.Pool) *Server {
 		commercialSvc: commercial.NewService(pool),
 		tradingSvc:    trading.NewService(pool),
 		ledgerSvc:     ledger.NewService(pool),
+		startTime:     time.Now(),
 	}
 }
 
@@ -44,6 +46,9 @@ func (s *Server) SetupRouter() *gin.Engine {
 	// API v1
 	v1 := r.Group("/api/v1")
 	{
+		// Health status endpoint
+		v1.GET("/health", s.healthStatus)
+
 		// Inventory endpoints
 		inventory := v1.Group("/inventory")
 		{
