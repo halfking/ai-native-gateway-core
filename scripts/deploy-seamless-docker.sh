@@ -2185,12 +2185,117 @@ dd_slot_ready() {
 
 dd_require_211_live_primary() {
   [[ "$DD_TARGET" == 211 ]] || return 0
-  local _primary
-  if ! _primary="$(dd_upstream_port)" ||
-     [[ "$_primary" != "$DD_SLOT_A_PORT" && "$_primary" != "$DD_SLOT_B_PORT" ]] ||
-     ! dd_slot_ready "$_primary"; then
-    die "当前主槽未就绪，拒绝常规蓝绿发布"
+  local _primary _slot_name _ready_response _ready_state
+  
+  # 步骤 1: 读取 nginx upstream 端口
+  if ! _primary="$(dd_upstream_port)"; then
+    cat >&2 <<EOF
+[211] FATAL: 无法从 nginx 配置读取当前活跃槽端口
+  · nginx 配置文件: $DD_NGINX_CONF
+  · upstream 名称: $DD_NGINX_UPSTREAM
+  
+  可能原因：
+    1. nginx 配置文件不存在或不可读
+    2. upstream 块配置格式异常
+    3. 辅助脚本 $DD_UPSTREAM_PORT_HELPER 不存在
+  
+  诊断命令：
+    bash scripts/diagnose-211-slot-status.sh
+  
+  修复建议：
+    1. 检查 nginx 配置是否存在: ssh $DD_SSH_TARGET "cat $DD_NGINX_CONF"
+    2. 确认 upstream 块格式正确（包含 'server 127.0.0.1:<端口>;' 行）
+EOF
+    exit 1
   fi
+  
+  # 步骤 2: 验证端口是已知的槽位端口
+  if [[ "$_primary" != "$DD_SLOT_A_PORT" && "$_primary" != "$DD_SLOT_B_PORT" ]]; then
+    cat >&2 <<EOF
+[211] FATAL: nginx upstream 指向未知端口
+  · 当前 upstream 端口: $_primary
+  · 已知槽位端口: a=$DD_SLOT_A_PORT, b=$DD_SLOT_B_PORT
+  
+  这是配置异常的信号——upstream 端口应该始终指向其中一个槽位。
+  
+  修复建议：
+    1. 检查是否有手工修改过 nginx 配置
+    2. 使用 --rollback 命令恢复到已知的槽位：
+       bash scripts/deploy-211.sh --rollback a   # 或 --rollback b
+EOF
+    exit 1
+  fi
+  
+  # 确定槽位名称（用于更友好的错误消息）
+  if [[ "$_primary" == "$DD_SLOT_A_PORT" ]]; then
+    _slot_name="a"
+  else
+    _slot_name="b"
+  fi
+  
+  # 步骤 3: 检查该槽位是否就绪
+  if ! dd_slot_ready "$_primary"; then
+    # 尝试获取详细的健康状态信息
+    _ready_response="$(curl -q --noproxy '*' -fsS --max-time 2 \
+      "http://127.0.0.1:${_primary}/readyz" 2>/dev/null || echo '')"
+    
+    if [[ -z "$_ready_response" ]]; then
+      cat >&2 <<EOF
+[211] FATAL: 活跃槽 $_slot_name (端口 $_primary) 健康检查失败
+  · /readyz 端点: http://127.0.0.1:${_primary}/readyz
+  · 检查结果: 连接失败或超时（2秒）
+  
+  可能原因：
+    1. 容器 llm-gateway-211-$_slot_name 未运行
+    2. 容器正在启动中（ensure 链未完成）
+    3. 应用进程崩溃
+  
+  诊断命令：
+    # 1. 查看容器状态
+    ssh $DD_SSH_TARGET 'docker ps -a | grep llm-gateway-211'
+    
+    # 2. 查看容器日志
+    ssh $DD_SSH_TARGET 'docker logs --tail 50 llm-gateway-211-$_slot_name'
+    
+    # 3. 运行完整诊断
+    bash scripts/diagnose-211-slot-status.sh
+  
+  快速修复（如果容器只是停止了）：
+    ssh $DD_SSH_TARGET 'docker start llm-gateway-211-$_slot_name'
+    
+  或者使用回滚（如果容器损坏）：
+    bash scripts/deploy-211.sh --rollback $_slot_name
+EOF
+    else
+      # 解析 ready_state
+      _ready_state="$(python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('ready_state','unknown'))" <<<"$_ready_response" 2>/dev/null || echo "parse_error")"
+      
+      cat >&2 <<EOF
+[211] FATAL: 活跃槽 $_slot_name (端口 $_primary) 健康检查未通过
+  · /readyz 端点: http://127.0.0.1:${_primary}/readyz
+  · 检查结果: 端点可访问，但 ready_state 不是 "ok"
+  · ready_state: $_ready_state
+  · 完整响应: $_ready_response
+  
+  这表明容器在运行，但应用未就绪（可能仍在启动或遇到错误）。
+  
+  诊断命令：
+    # 查看容器日志中的错误
+    ssh $DD_SSH_TARGET 'docker logs --tail 100 llm-gateway-211-$_slot_name | grep -i error'
+    
+    # 运行完整诊断
+    bash scripts/diagnose-211-slot-status.sh
+  
+  如果问题持续，考虑：
+    1. 重启容器: ssh $DD_SSH_TARGET 'docker restart llm-gateway-211-$_slot_name'
+    2. 或回滚到上一个已知好版本: bash scripts/deploy-211.sh --rollback $_slot_name
+EOF
+    fi
+    exit 1
+  fi
+  
+  # 所有检查通过
+  log "活跃槽状态检查通过: 槽位 $_slot_name (端口 $_primary) 健康"
 }
 
 dd_slot_identity() {
