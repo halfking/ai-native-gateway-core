@@ -230,28 +230,70 @@ compute either way. Configure the delegation with
 
 ## 🚀 Quick Start
 
-### Production Installer (Recommended for First-Time Users)
+### Cross-Platform Installer (Recommended for First-Time Users)
 
-For quick production deployment, use our pre-built cross-platform installers (v1.0.0):
+We provide **unified, easy-to-use installers** for Windows, macOS, and Linux with a complete interactive setup experience.
 
-**One-Click Install**:
+#### 🖥️ Download & Install
+
+**Official Download**: [https://get.llm-gw.io](https://get.llm-gw.io)
+
+| Platform | Installer | Size | Features |
+|----------|-----------|------|----------|
+| **Windows 10/11** | `LLM-Gateway-Installer.exe` (MSI) | 60 MB | GUI wizard, auto-launch, system integration |
+| **macOS 10.15+** | `LLM-Gateway-Installer.dmg` | 45 MB | Native GUI, Launchpad integration, CLI tool |
+| **Linux** | `llm-gw-installer.deb` / `.rpm` | 35 MB | Package manager, systemd service, TUI setup |
+
+#### ⚡ One-Click Install (Linux / macOS / Windows)
 
 ```bash
-# Linux / macOS
-curl -fsSL https://download.kxpms.cn/llm-gateway-go/latest/install.sh | bash
+# Linux / macOS (auto-detects OS)
+curl -sSL https://get.llm-gw.io/install | bash
 
-# Windows (PowerShell - Administrator)
-irm https://download.kxpms.cn/llm-gateway-go/latest/install.ps1 | iex
+# Windows PowerShell (run as Administrator)
+(New-Object Net.WebClient).DownloadString('https://get.llm-gw.io/install.ps1') | PowerShell.exe -
 ```
 
-**Manual Download**:
+#### 📦 Package Manager
 
-Visit [Download Page](https://download.kxpms.cn/llm-gateway-go/latest/) to download the installer for your platform:
-- ✅ Windows 10/11 (amd64 / arm64)
-- ✅ macOS 10.15+ (Intel / Apple Silicon)  
-- ✅ Linux (amd64 / arm64)
+```bash
+# Ubuntu / Debian
+sudo apt-add-repository ppa:kxpms/llm-gateway
+sudo apt-get install llm-gw-installer
 
-The production installers (v1.0.0) support all major platforms with one-click deployment. Download from [https://download.kxpms.cn/llm-gateway-go/latest/](https://download.kxpms.cn/llm-gateway-go/latest/).
+# CentOS / RHEL
+sudo dnf copr enable kxpms/llm-gateway
+sudo dnf install llm-gw-installer
+
+# macOS Homebrew
+brew install kxpms/tap/llm-gateway-installer
+
+# npm (for developers)
+npm install -g @kxpms/llm-gw-installer
+```
+
+#### 🎯 Installation Features
+
+✅ **Interactive Setup Wizard**
+- Platform-specific GUI (Windows/macOS) or TUI (Linux)
+- Auto-detect Docker & system requirements
+- Real-time form validation
+
+✅ **Two Deployment Modes**
+- **Lite** (default): SQLite-based, single binary, < 30s startup, great for demos
+- **Full** (production): PostgreSQL + Redis, multi-replica ready, complete feature set
+
+✅ **Configuration & Security**
+- Interactive port & path selection
+- Auto-generated strong passwords (or bring your own)
+- Automatic License activation (trial / online / offline)
+
+✅ **Post-Install Verification**
+- Auto-run health checks (containers, database, endpoints)
+- One-click open to admin dashboard: `http://localhost:8080`
+- Installation report saved for troubleshooting
+
+**📖 Full installer documentation**: See [docs/INSTALLER_COMPREHENSIVE_PLAN.md](docs/INSTALLER_COMPREHENSIVE_PLAN.md) for complete flow, [docs/INSTALLER_UI_UX_DESIGN.md](docs/INSTALLER_UI_UX_DESIGN.md) for UI/UX details.
 
 ---
 
