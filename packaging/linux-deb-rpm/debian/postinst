@@ -1,0 +1,373 @@
+#!/bin/bash
+# llm-gateway-go Debian post-installation script
+# Executed after package installation to set up system integration
+
+set -e
+
+LOG_FILE="/var/log/llm-gateway-install.log"
+LLMGW_USER="llmgw"
+LLMGW_GROUP="llmgw"
+LLMGW_UID=1800
+LLMGW_GID=1800
+LLMGW_HOME="/var/lib/llm-gateway"
+LLMGW_CONFIG_DIR="/etc/llm-gateway"
+LLMGW_DATA_DIR="/var/lib/llm-gateway"
+LLMGW_LOG_DIR="/var/log/llm-gateway"
+LLMGW_RUN_DIR="/run/llm-gateway"
+
+# Utility functions
+log_info() {
+    echo "[$(date +'%Y-%m-%d %H:%M:%S')] INFO: $*" | tee -a "$LOG_FILE"
+}
+
+log_warn() {
+    echo "[$(date +'%Y-%m-%d %H:%M:%S')] WARN: $*" | tee -a "$LOG_FILE" >&2
+}
+
+log_error() {
+    echo "[$(date +'%Y-%m-%d %H:%M:%S')] ERROR: $*" | tee -a "$LOG_FILE" >&2
+}
+
+# Initialize log file
+mkdir -p "$(dirname "$LOG_FILE")"
+touch "$LOG_FILE" 2>/dev/null || true
+chmod 644 "$LOG_FILE" 2>/dev/null || true
+
+log_info "Beginning llm-gateway-go post-installation setup (Debian package: $1 $2)"
+
+# ════════════════════════════════════════════════════════════════════════════
+# Step 1: Create System User and Group
+# ════════════════════════════════════════════════════════════════════════════
+
+setup_user_group() {
+    log_info "Setting up system user and group..."
+
+    # Create group if it doesn't exist
+    if ! getent group "$LLMGW_GROUP" >/dev/null 2>&1; then
+        log_info "Creating system group '$LLMGW_GROUP' (GID: $LLMGW_GID)"
+        groupadd --system --gid "$LLMGW_GID" "$LLMGW_GROUP" 2>/dev/null || {
+     # If GID is taken, let the system choose
+            log_warn "GID $LLMGW_GID unavailable, using system default"
+     groupadd --system "$LLMGW_GROUP" 2>/dev/null || true
+        }
+    fi
+
+    # Create user if it doesn't exist
+    if ! id "$LLMGW_USER" >/dev/null 2>&1; then
+ log_info "Creating system user '$LLMGW_USER' (UID: $LLMGW_UID)"
+        useradd --system \
+  --uid "$LLMGW_UID" \
+  --gid "$LLMGW_GROUP" \
+  --home "$LLMGW_HOME" \
+  --shell /usr/sbin/nologin \
+         --comment "LLM Gateway service account" \
+         "$LLMGW_USER" 2>/dev/null || {
+     log_warn "UID $LLMGW_UID unavailable, using system default"
+     useradd --system \
+      --gid "$LLMGW_GROUP" \
+      --home "$LLMGW_HOME" \
+      --shell /usr/sbin/nologin \
+      --comment "LLM Gateway service account" \
+      "$LLMGW_USER" 2>/dev/null || true
+        }
+    else
+        log_info "User '$LLMGW_USER' already exists"
+    fi
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+# Step 2: Create Directory Structure
+# ════════════════════════════════════════════════════════════════════════════
+
+create_directories() {
+    log_info "Creating directory structure..."
+
+    local dirs=(
+        "$LLMGW_CONFIG_DIR"
+ "$LLMGW_DATA_DIR"
+        "$LLMGW_DATA_DIR/db/data"
+        "$LLMGW_DATA_DIR/db/init"
+        "$LLMGW_DATA_DIR/redis/data"
+        "$LLMGW_DATA_DIR/attachments"
+        "$LLMGW_DATA_DIR/backups"
+        "$LLMGW_LOG_DIR"
+        "$LLMGW_RUN_DIR"
+    )
+
+    for dir in "${dirs[@]}"; do
+        if [ ! -d "$dir" ]; then
+     log_info "Creating directory: $dir"
+     mkdir -p "$dir" || {
+  log_error "Failed to create directory: $dir"
+         return 1
+     }
+ fi
+    done
+
+    log_info "✓ Directories created"
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+# Step 3: Set Directory Permissions
+# ════════════════════════════════════════════════════════════════════════════
+
+set_permissions() {
+    log_info "Setting directory permissions..."
+
+    # Configuration directory: readable by root and llmgw
+    chown -R root:"$LLMGW_GROUP" "$LLMGW_CONFIG_DIR"
+    chmod 750 "$LLMGW_CONFIG_DIR"
+
+    # Data directory: owned by llmgw with restricted permissions
+    chown -R "$LLMGW_USER:$LLMGW_GROUP" "$LLMGW_DATA_DIR"
+    chmod 700 "$LLMGW_DATA_DIR"
+
+    # Subdirectories
+    chmod 700 "$LLMGW_DATA_DIR/db/data"
+    chmod 755 "$LLMGW_DATA_DIR/db/init"
+    chmod 700 "$LLMGW_DATA_DIR/redis/data"
+    chmod 755 "$LLMGW_DATA_DIR/attachments"
+    chmod 755 "$LLMGW_DATA_DIR/backups"
+
+    # Log directory: writable by llmgw
+    chown -R "$LLMGW_USER:$LLMGW_GROUP" "$LLMGW_LOG_DIR"
+    chmod 755 "$LLMGW_LOG_DIR"
+
+    # Runtime directory: owned by llmgw
+    chown -R "$LLMGW_USER:$LLMGW_GROUP" "$LLMGW_RUN_DIR"
+    chmod 755 "$LLMGW_RUN_DIR"
+
+    log_info "✓ Permissions configured"
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+# Step 4: Environment File Template
+# ════════════════════════════════════════════════════════════════════════════
+
+setup_env_file() {
+    log_info "Setting up environment file template..."
+
+    local env_file="$LLMGW_CONFIG_DIR/.env"
+
+    if [ ! -f "$env_file" ]; then
+        log_info "Creating environment file template: $env_file"
+
+ cat > "$env_file" <<'EOF'
+# LLM Gateway Environment Configuration
+# This file is sourced by systemd service and docker-compose
+#
+# SECURITY: This file contains sensitive credentials and must be protected
+# Default permissions: 0600 (readable only by owner)
+
+# ── Application Configuration ─────────────────────────────────────────
+# LLM_GATEWAY_LISTEN=:8781
+# LLM_GATEWAY_LOG_LEVEL=info
+# LLM_GATEWAY_DEPLOY_ENV=production
+# LLM_GATEWAY_RUNTIME_ROLE=active
+
+# ── Storage Configuration (PostgreSQL + Redis) ─────────────────────────
+# PostgreSQL Configuration
+# POSTGRES_USER=kxuser
+# POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+# POSTGRES_DB=llm_gateway
+# PG_PORT=5432
+
+# Redis Configuration
+# REDIS_PASSWORD=${REDIS_PASSWORD}
+# REDIS_PORT=6379
+
+# LLM Gateway Storage URLs (must match PostgreSQL/Redis above)
+# DATABASE_URL=postgresql://kxuser:${POSTGRES_PASSWORD}@127.0.0.1:5432/llm_gateway?sslmode=disable
+# LLM_GATEWAY_REDIS_ADDR=127.0.0.1:6379
+# LLM_GATEWAY_REDIS_PASSWORD=${REDIS_PASSWORD}
+
+# ── Attachment Storage ────────────────────────────────────────────────
+# LLM_GATEWAY_ATTACHMENT_DIR=/var/lib/llm-gateway/attachments
+# LLM_GATEWAY_MAX_ATTACHMENT_SIZE_MB=100
+
+# ── Logging Configuration ─────────────────────────────────────────────
+# LLM_GATEWAY_RAW_LOG_DIR=/var/log/llm-gateway
+# LLM_GATEWAY_LOG_RETENTION_DAYS=30
+
+# ── Feature Flags ─────────────────────────────────────────────────────
+# LLM_GATEWAY_REQUEST_SURVIVAL_ENABLED=false
+# LLM_GATEWAY_STREAM_RETRY_ENABLED=false
+
+# ── API Integrations (Provider Credentials) ──────────────────────────
+# Configure these for each LLM provider you need to support
+# OPENAI_API_KEY=${OPENAI_API_KEY}
+# ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+# GOOGLE_API_KEY=${GOOGLE_API_KEY}
+
+# ── Monitoring and Observability ──────────────────────────────────────
+# LLM_GATEWAY_METRICS_ENABLED=true
+# LLM_GATEWAY_TRACING_ENABLED=false
+EOF
+
+        # Set strict permissions (readable only by root and llmgw)
+ chown root:"$LLMGW_GROUP" "$env_file"
+        chmod 640 "$env_file"
+
+        log_info "⚠ Please edit $env_file to configure credentials and settings"
+    else
+ log_info "Environment file already exists: $env_file"
+    fi
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+# Step 5: Setup Systemd Service
+# ════════════════════════════════════════════════════════════════════════════
+
+setup_systemd() {
+    log_info "Setting up systemd service integration..."
+
+    if ! command -v systemctl &> /dev/null; then
+        log_warn "systemctl not found; manual service management required"
+        return 0
+    fi
+
+    local service_file="/etc/systemd/system/llm-gateway.service"
+
+    if [ -f "$service_file" ]; then
+ log_info "Reloading systemd daemon due to service file changes"
+        systemctl daemon-reload 2>/dev/null || log_warn "Failed to reload systemd daemon"
+    fi
+
+    log_info "✓ Systemd integration configured"
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+# Step 6: Docker and Compose Verification
+# ════════════════════════════════════════════════════════════════════════════
+
+verify_docker() {
+    log_info "Verifying Docker installation..."
+
+    if ! command -v docker &> /dev/null; then
+ log_warn "Docker not installed; will be installed as package dependency"
+ return 0
+    fi
+
+    # Verify Docker daemon is running
+    if ! systemctl is-active --quiet docker 2>/dev/null; then
+ log_warn "Docker daemon is not running; starting it..."
+        systemctl start docker 2>/dev/null || log_warn "Failed to start Docker daemon"
+    fi
+
+    # Check Docker version
+    docker_version=$(docker --version 2>/dev/null | awk '{print $3}' | sed 's/,//')
+    log_info "✓ Docker version: $docker_version"
+
+    # Verify docker-compose is available
+    if ! command -v docker-compose &> /dev/null && ! docker compose version &> /dev/null; then
+        log_warn "docker-compose not found in PATH"
+    else
+ log_info "✓ docker-compose is available"
+    fi
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+# Step 7: Security Hardening
+# ════════════════════════════════════════════════════════════════════════════
+
+security_hardening() {
+    log_info "Applying security hardening..."
+
+    # Create sudoers snippet for safe management commands (optional)
+    local sudoers_snippet="/etc/sudoers.d/llm-gateway"
+    if [ ! -f "$sudoers_snippet" ]; then
+        cat > "$sudoers_snippet" <<EOF
+# Allow admin group to manage llm-gateway service
+%admin ALL=(ALL) NOPASSWD: /bin/systemctl start llm-gateway
+%admin ALL=(ALL) NOPASSWD: /bin/systemctl stop llm-gateway
+%admin ALL=(ALL) NOPASSWD: /bin/systemctl restart llm-gateway
+%admin ALL=(ALL) NOPASSWD: /bin/systemctl status llm-gateway
+%admin ALL=(ALL) NOPASSWD: /bin/systemctl enable llm-gateway
+%admin ALL=(ALL) NOPASSWD: /bin/systemctl disable llm-gateway
+EOF
+        chmod 440 "$sudoers_snippet"
+        log_info "✓ Sudoers configuration added"
+    fi
+
+    # Enable AppArmor profile if available (optional)
+    if command -v apparmor_parser &> /dev/null; then
+        log_info "AppArmor is available; consider creating a profile for llm-gateway"
+    fi
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+# Step 8: Post-Installation Information
+# ════════════════════════════════════════════════════════════════════════════
+
+print_next_steps() {
+    log_info "=========================================="
+    log_info "LLM Gateway Installation Complete"
+    log_info "=========================================="
+    log_info ""
+    log_info "Next steps:"
+    log_info ""
+    log_info "1. Configure environment and credentials:"
+    log_info "   sudo nano $LLMGW_CONFIG_DIR/.env"
+    log_info ""
+    log_info "2. Start the service:"
+    log_info "   sudo systemctl start llm-gateway"
+    log_info ""
+    log_info "3. Enable auto-start on boot:"
+    log_info "   sudo systemctl enable llm-gateway"
+    log_info ""
+    log_info "4. Check service status:"
+    log_info "   sudo systemctl status llm-gateway"
+    log_info ""
+    log_info "5. View logs:"
+    log_info "   sudo journalctl -u llm-gateway -f"
+    log_info ""
+    log_info "Documentation:"
+    log_info "  Config: $LLMGW_CONFIG_DIR"
+    log_info "  Data:   $LLMGW_DATA_DIR"
+    log_info "  Logs:   $LLMGW_LOG_DIR"
+    log_info "  Install Log: $LOG_FILE"
+    log_info ""
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+# Main Execution
+# ════════════════════════════════════════════════════════════════════════════
+
+main() {
+    local all_steps_passed=true
+
+    setup_user_group || all_steps_passed=false
+    create_directories || all_steps_passed=false
+    set_permissions || all_steps_passed=false
+    setup_env_file || all_steps_passed=false
+    setup_systemd || all_steps_passed=false
+    verify_docker || all_steps_passed=false
+    security_hardening || all_steps_passed=false
+
+    print_next_steps
+
+    if [ "$all_steps_passed" = false ]; then
+ log_error "Some post-installation steps failed; check $LOG_FILE"
+        exit 1
+    fi
+
+    log_info "✓ Post-installation setup completed successfully"
+    exit 0
+}
+
+# Handle different dpkg phases
+case "$1" in
+    configure)
+        # Fresh install or upgrade
+        main
+        ;;
+    abort-upgrade|abort-remove|abort-deconfigure)
+        # Failure during upgrade/removal, skip further operations
+ log_info "Post-inst: installation phase aborted"
+        exit 0
+        ;;
+    *)
+        log_info "Post-inst: unknown action '$1', skipping"
+        exit 0
+ ;;
+esac

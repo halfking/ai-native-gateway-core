@@ -1,0 +1,152 @@
+[Unit]
+Description=LLM Gateway - API aggregation and routing service
+Documentation=https://codeup.aliyun.com/kaixuan/official-deploy/llm-gateway-go
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+# Allow socket activation
+Requires=llm-gateway.socket
+After=llm-gateway.socket
+
+[Service]
+# ── Service Type and Process Management ─────────────────────────────────────
+Type=exec
+Restart=always
+RestartSec=5
+StartLimitInterval=600
+StartLimitBurst=5
+
+# ── User and Security ───────────────────────────────────────────────────────
+# Run as dedicated non-root user for security
+User=llmgw
+Group=llmgw
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=true
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+
+# Allow read access to necessary directories
+ReadWritePaths=%h/db/data %h/redis/data %h/attachments %h/backups
+
+# ── Environment and Configuration ───────────────────────────────────────────
+# Source configuration from environment file
+EnvironmentFile=/etc/llm-gateway/.env
+EnvironmentFile=/etc/llm-gateway/.env.local
+
+# Set standard variables
+Environment="LLM_GATEWAY_LISTEN=:8781"
+Environment="LLM_GATEWAY_CONFIG_DIR=/etc/llm-gateway"
+Environment="LLM_GATEWAY_DATA_DIR=%h"
+Environment="LLM_GATEWAY_LOG_DIR=/var/log/llm-gateway"
+Environment="LLM_GATEWAY_RUN_DIR=/run/llm-gateway"
+
+# ── Working Directory ──────────────────────────────────────────────────────
+WorkingDirectory=%h
+RuntimeDirectory=llm-gateway
+RuntimeDirectoryMode=0755
+StateDirectory=llm-gateway
+StateDirectoryMode=0700
+LogsDirectory=llm-gateway
+LogsDirectoryMode=0755
+CacheDirectory=llm-gateway
+CacheDirectoryMode=0750
+
+# ── Service Execution ──────────────────────────────────────────────────────
+# Execute docker-compose from the data directory
+# This assumes docker-compose.yml is in /etc/llm-gateway
+ExecStartPre=/bin/sh -c 'cp -f /etc/llm-gateway/docker-compose.yml %h/docker-compose.yml'
+ExecStartPre=/bin/sh -c 'cp -f /etc/llm-gateway/.env %h/.env'
+ExecStart=/usr/bin/docker-compose -f %h/docker-compose.yml up
+
+# Graceful shutdown
+ExecStop=/usr/bin/docker-compose -f %h/docker-compose.yml down
+TimeoutStopSec=60
+
+# Restart handler on systemd reload (keep running during configuration changes)
+ExecReload=/bin/kill -HUP $MAINPID
+
+# ── Logging ────────────────────────────────────────────────────────────────
+# StandardOutput and StandardError go to journal
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=llm-gateway
+# Log buffer limit (32 MB max)
+LogLevelMax=info
+
+# ── Health Checks ──────────────────────────────────────────────────────────
+# Monitor for service crashes (journal-based)
+Type=simple
+
+# ── Resource Limits ───────────────────────────────────────────────────────
+# CPU and memory constraints
+# Docker containers will have their own resource limits
+# but we also set systemd-level constraints for the service
+CPUAccounting=yes
+MemoryAccounting=yes
+
+# Reasonable memory limit for the service (containers manage their own)
+# This is for the docker-compose process itself, not the containers
+MemoryLimit=1G
+
+# CPU quota (200% = 2 CPU cores worth of time)
+CPUQuota=200%
+
+# ── Sandboxing ────────────────────────────────────────────────────────────
+# File system read-write for persistent storage
+ReadWritePaths=-%h
+
+# Allow reading system configuration
+ReadOnlyPaths=/etc
+ReadOnlyPaths=/usr
+
+# Network access allowed (gateway needs internet for LLM provider APIs)
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNetworkRaw=yes
+
+# Device access
+PrivateDevices=no
+DevicePolicy=closed
+DeviceAllow=/dev/null rw
+DeviceAllow=/dev/zero rw
+DeviceAllow=/dev/full rw
+DeviceAllow=/dev/random r
+DeviceAllow=/dev/urandom r
+
+# ── Capabilities (systemd-style security) ──────────────────────────────────
+# Drop all capabilities since docker handles privilege separation
+CapabilityBoundingSet=
+
+# ── Delegate to Docker ────────────────────────────────────────────────────
+# Allow service to use cgroups for containers
+Delegate=yes
+
+# ── Socket Activation ──────────────────────────────────────────────────────
+# If socket unit activates this service, inherit socket file descriptors
+StandardInput=socket
+
+# ── Failure Handling ───────────────────────────────────────────────────────
+# Start action type: "simple" = ExecStart creates the main process
+# Restart when service fails
+Restart=on-failure
+RestartForceExitStatus=1
+
+# Failure action: restart after delay
+RestartSec=5
+
+# Max restarts in interval before giving up
+StartLimitBurst=5
+StartLimitIntervalSec=600
+
+[Install]
+# Enable this service by default for multi-user systems
+WantedBy=multi-user.target
+
+# Also enable socket activation if available
+Also=llm-gateway.socket

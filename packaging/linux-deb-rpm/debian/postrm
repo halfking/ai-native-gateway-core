@@ -1,0 +1,210 @@
+#!/bin/bash
+# llm-gateway-go Debian post-removal script
+# Executed after package removal for cleanup
+
+set -e
+
+LOG_FILE="/var/log/llm-gateway-uninstall.log"
+LLMGW_USER="llmgw"
+LLMGW_GROUP="llmgw"
+LLMGW_CONFIG_DIR="/etc/llm-gateway"
+LLMGW_DATA_DIR="/var/lib/llm-gateway"
+LLMGW_LOG_DIR="/var/log/llm-gateway"
+
+# Utility functions
+log_info() {
+    echo "[$(date +'%Y-%m-%d %H:%M:%S')] INFO: $*" | tee -a "$LOG_FILE"
+}
+
+log_warn() {
+    echo "[$(date +'%Y-%m-%d %H:%M:%S')] WARN: $*" | tee -a "$LOG_FILE" >&2
+}
+
+log_error() {
+    echo "[$(date +'%Y-%m-%d %H:%M:%S')] ERROR: $*" | tee -a "$LOG_FILE" >&2
+}
+
+# Initialize log file
+mkdir -p "$(dirname "$LOG_FILE")"
+touch "$LOG_FILE" 2>/dev/null || true
+chmod 644 "$LOG_FILE" 2>/dev/null || true
+
+log_info "Beginning llm-gateway-go post-removal cleanup (Debian package: $1)"
+
+# ════════════════════════════════════════════════════════════════════════════
+# Step 1: Stop and Disable Service
+# ════════════════════════════════════════════════════════════════════════════
+
+cleanup_service() {
+    log_info "Cleaning up systemd service..."
+
+    if ! command -v systemctl &> /dev/null; then
+ log_info "systemctl not available, skipping service cleanup"
+        return 0
+    fi
+
+    # Stop the service if running
+    if systemctl is-active --quiet llm-gateway 2>/dev/null; then
+        log_info "Stopping llm-gateway service..."
+        systemctl stop llm-gateway 2>/dev/null || log_warn "Failed to stop service"
+    fi
+
+    # Disable service from auto-start
+    if systemctl is-enabled --quiet llm-gateway 2>/dev/null; then
+ log_info "Disabling llm-gateway auto-start..."
+        systemctl disable llm-gateway 2>/dev/null || log_warn "Failed to disable service"
+    fi
+
+    # Reload systemd daemon
+    systemctl daemon-reload 2>/dev/null || log_warn "Failed to reload systemd daemon"
+
+    log_info "✓ Service cleanup completed"
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+# Step 2: Remove Sudoers Configuration
+# ════════════════════════════════════════════════════════════════════════════
+
+cleanup_sudoers() {
+    log_info "Removing sudoers configuration..."
+
+    local sudoers_snippet="/etc/sudoers.d/llm-gateway"
+
+    if [ -f "$sudoers_snippet" ]; then
+ log_info "Removing sudoers snippet: $sudoers_snippet"
+        rm -f "$sudoers_snippet" 2>/dev/null || log_warn "Failed to remove sudoers snippet"
+    fi
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+# Step 3: User and Group Cleanup (Remove only if explicitly requested)
+# ════════════════════════════════════════════════════════════════════════════
+
+cleanup_user_group() {
+    log_info "Checking system user/group status..."
+
+    # By default, keep the user/group for security (may be referenced by backups)
+    # This can be manually removed by administrator if needed
+
+    if id "$LLMGW_USER" >/dev/null 2>&1; then
+ log_info "System user '$LLMGW_USER' remains (can be manually removed with: userdel -r llmgw)"
+    fi
+
+    if getent group "$LLMGW_GROUP" >/dev/null 2>&1; then
+        log_info "System group '$LLMGW_GROUP' remains (can be manually removed with: groupdel llmgw)"
+    fi
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+# Step 4: Configuration Files Handling
+# ════════════════════════════════════════════════════════════════════════════
+
+cleanup_config() {
+    log_info "Handling configuration files..."
+
+    if [ -d "$LLMGW_CONFIG_DIR" ]; then
+ # Debian policy: keep config files in /etc even after package removal
+        # They are marked as conffiles and dpkg handles them specially
+ log_info "Configuration directory preserved: $LLMGW_CONFIG_DIR"
+        log_info "⚠ To remove: sudo rm -rf $LLMGW_CONFIG_DIR"
+    fi
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+# Step 5: Data Directory Handling
+# ════════════════════════════════════════════════════════════════════════════
+
+cleanup_data() {
+    log_info "Handling data directory..."
+
+    if [ -d "$LLMGW_DATA_DIR" ]; then
+ # Debian policy: preserve user data after package removal
+        log_info "Data directory preserved: $LLMGW_DATA_DIR"
+        log_info "⚠ To remove all data: sudo rm -rf $LLMGW_DATA_DIR"
+        log_info "   This will delete databases, Redis data, attachments, and backups"
+
+ # Archive logs for future reference
+        if [ -d "$LLMGW_LOG_DIR" ]; then
+     log_info "Logs directory preserved: $LLMGW_LOG_DIR"
+        fi
+    fi
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+# Step 6: Document Cleanup Instructions
+# ════════════════════════════════════════════════════════════════════════════
+
+print_cleanup_info() {
+    log_info "============================================"
+    log_info "LLM Gateway Removal Complete"
+    log_info "============================================"
+    log_info ""
+    log_info "The following directories remain on the system:"
+    log_info "  - Configuration: $LLMGW_CONFIG_DIR"
+    log_info "  - Data:          $LLMGW_DATA_DIR"
+    log_info "  - Logs:   $LLMGW_LOG_DIR"
+    log_info ""
+    log_info "To completely remove llm-gateway:"
+    log_info ""
+    log_info "  # 1. Stop any running instances:"
+    log_info "  sudo systemctl stop llm-gateway"
+    log_info ""
+    log_info "  # 2. Remove configuration (if no longer needed):"
+    log_info "  sudo rm -rf $LLMGW_CONFIG_DIR"
+    log_info ""
+    log_info "  # 3. Remove all data and backups:"
+    log_info "  sudo rm -rf $LLMGW_DATA_DIR"
+    log_info ""
+    log_info "  # 4. Remove system user and group (optional):"
+    log_info "  sudo userdel -r $LLMGW_USER"
+    log_info "  sudo groupdel $LLMGW_GROUP"
+    log_info ""
+    log_info "Uninstall log: $LOG_FILE"
+    log_info ""
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+# Main Execution
+# ════════════════════════════════════════════════════════════════════════════
+
+main() {
+    log_info "Performing post-removal cleanup..."
+
+    cleanup_service
+    cleanup_sudoers
+    cleanup_user_group
+    cleanup_config
+    cleanup_data
+    print_cleanup_info
+
+    log_info "✓ Post-removal cleanup completed"
+}
+
+# Handle different dpkg phases
+# See: https://www.debian.org/doc/debian-policy/ch-maintainerscripts.html
+case "$1" in
+    remove)
+ # Package is being removed (keep config and data per Debian policy)
+ main
+ ;;
+    purge)
+        # Package is being completely purged (admin can manually remove /etc and /var)
+ log_info "Package purge requested; user must manually remove remaining directories"
+        main
+        ;;
+    disappear)
+        # Package is being replaced by another version
+ log_info "Package is being replaced by another version"
+        cleanup_service
+        ;;
+    abort-install|abort-upgrade)
+        # Installation/upgrade was aborted
+        log_info "Installation/upgrade was aborted"
+        ;;
+    *)
+        log_info "Post-removal: unknown action '$1'"
+        exit 0
+        ;;
+esac
+
+exit 0

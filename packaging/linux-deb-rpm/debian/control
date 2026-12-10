@@ -1,0 +1,38 @@
+Source: llm-gateway-go
+Section: web
+Priority: optional
+Maintainer: LLM Gateway Team <gateway-team@kxpms.cn>
+Build-Depends: debhelper-compat (= 13), golang-go (>= 1.21)
+Standards-Version: 4.6.1
+Homepage: https://codeup.aliyun.com/kaixuan/official-deploy/llm-gateway-go
+Vcs-Git: https://codeup.aliyun.com/kaixuan/official-deploy/llm-gateway-go.git
+Vcs-Browser: https://codeup.aliyun.com/kaixuan/official-deploy/llm-gateway-go
+
+Package: llm-gateway-go
+Architecture: amd64 arm64
+Depends: ${shlibs:Depends}, ${misc:Depends},
+ docker.io (>= 20.10),
+ docker-compose (>= 1.29) | docker-compose-plugin (>= 2.0),
+ postgresql-client (>= 12),
+ redis-tools (>= 6.0),
+ curl (>= 7.68),
+ jq (>= 1.6),
+ systemd (>= 247)
+Recommends: docker-ce-cli, postgresql-client
+Suggests: llm-gateway-go-doc
+Description: LLM Gateway - API aggregation and routing service
+ llm-gateway-go is a comprehensive API gateway for Large Language Models,
+ providing request routing, rate limiting, authentication, and monitoring
+ capabilities.
+ .
+ Features:
+  - Multi-provider LLM support (OpenAI, Anthropic, etc.)
+  - Request/response routing and optimization
+  - Built-in rate limiting and quota management
+  - Authentication and authorization
+  - Comprehensive monitoring and logging
+  - Blue-green deployment support
+  - Stateful request survival and recovery
+ .
+ This package includes Docker Compose setup with PostgreSQL and Redis
+ integration for production deployments.

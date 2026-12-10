@@ -1,0 +1,32 @@
+#!/bin/bash
+set -e
+
+# Post-installation script for llm-gateway DEB package
+
+# Create service user if doesn't exist
+if ! id llm-gateway &>/dev/null 2>&1; then
+  useradd --system --no-create-home --shell /usr/sbin/nologin llm-gateway || true
+fi
+
+# Create configuration directory with proper permissions
+mkdir -p /etc/llm-gateway
+chown llm-gateway:llm-gateway /etc/llm-gateway
+chmod 750 /etc/llm-gateway
+
+# Create systemd service file (optional, user can enable manually)
+if [[ -f /lib/systemd/system/llm-gateway.service ]] && command -v systemctl &>/dev/null; then
+  systemctl daemon-reload || true
+  echo ""
+  echo "LLM Gateway installed successfully!"
+  echo ""
+  echo "To start the service, run:"
+  echo "  sudo systemctl start llm-gateway"
+  echo ""
+  echo "To enable auto-start on boot:"
+  echo "  sudo systemctl enable llm-gateway"
+else
+  echo "LLM Gateway installed successfully!"
+  echo ""
+  echo "Start the application with:"
+  echo "  /opt/llm-gateway/bin/llm-gw-installer"
+fi

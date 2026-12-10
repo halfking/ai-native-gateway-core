@@ -1,0 +1,222 @@
+name: Build Installers
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to build (e.g., v2.6.20)'
+        required: false
+ default: 'latest'
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup version
+        shell: powershell
+        run: |
+   $version = "${{ github.ref_name }}" -replace "v",""
+   if ("${{ inputs.version }}" -ne "") { $version = "${{ inputs.version }}" -replace "v","" }
+   Add-Content -Path $env:GITHUB_ENV -Value "VERSION=$version"
+
+      - name: Setup WiX Toolset
+ run: |
+          nuget install WiX -Version 3.14.0 -OutputDirectory ./wix
+
+      - name: Build installer binaries
+ shell: powershell
+        run: |
+   cd installer
+          $version = $env:VERSION
+          GOOS=windows GOARCH=amd64 go build -ldflags="-s -w -X main.Version=$version" `
+     -o ../packaging/windows/dist/llm-gw-installer.exe ./cmd/llm-gw-installer/
+   cd ..
+
+      - name: Build MSI
+        shell: powershell
+ run: |
+          cd packaging/windows
+   .\build-msi.ps1 -Version $env:VERSION -OutputDir ./dist
+   cd ../..
+
+      - name: Generate checksum
+        shell: powershell
+        run: |
+          $file = "packaging/windows/dist/llm-gateway-$env:VERSION-amd64.msi"
+   if (Test-Path $file) {
+     $hash = (Get-FileHash -Path $file -Algorithm SHA256).Hash
+     Add-Content -Path "$file.sha256" -Value "$hash  $(Split-Path $file -Leaf)"
+          }
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+   name: windows-installers
+   path: |
+     packaging/windows/dist/*.msi
+     packaging/windows/dist/*.sha256
+
+  build-macos:
+    runs-on: macos-latest
+    strategy:
+      matrix:
+ arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v4
+        with:
+   go-version: '1.21'
+
+      - name: Setup Wails
+ run: |
+          go install github.com/wailsapp/wails/v2/cmd/wails@latest
+
+      - name: Setup version
+        run: |
+          VERSION="${{ github.ref_name }}"
+   VERSION="${VERSION#v}"
+          if [ -n "${{ inputs.version }}" ]; then
+     VERSION="${{ inputs.version }}"
+     VERSION="${VERSION#v}"
+   fi
+   echo "VERSION=$VERSION" >> $GITHUB_ENV
+
+      - name: Build DMG
+ run: |
+          bash scripts/build-dmg.sh
+        env:
+   VERSION: ${{ env.VERSION }}
+          ARCH: ${{ matrix.arch }}
+
+      - name: Generate checksum
+        run: |
+          file="dist/llm-gateway-$VERSION.dmg"
+   if [ -f "$file" ]; then
+     shasum -a 256 "$file" > "$file.sha256"
+     cat "$file.sha256"
+   fi
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+   name: macos-installers-${{ matrix.arch }}
+          path: |
+     dist/*.dmg
+     dist/*.sha256
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Go
+ uses: actions/setup-go@v4
+ with:
+          go-version: '1.21'
+
+      - name: Setup build tools
+        run: |
+   sudo apt-get update
+   sudo apt-get install -y dpkg-dev rpm
+
+      - name: Setup version
+        run: |
+          VERSION="${{ github.ref_name }}"
+   VERSION="${VERSION#v}"
+          if [ -n "${{ inputs.version }}" ]; then
+     VERSION="${{ inputs.version }}"
+     VERSION="${VERSION#v}"
+   fi
+   echo "VERSION=$VERSION" >> $GITHUB_ENV
+
+      - name: Build installer binary
+ run: |
+          cd installer
+   GOOS=linux GOARCH=amd64 go build -ldflags="-s -w -X main.Version=$VERSION" \
+     -o ../dist/llm-gw-installer ./cmd/llm-gw-installer/
+   cd ..
+
+      - name: Build Linux packages
+        run: |
+   bash packaging/linux/build-linux-packages.sh dist
+
+      - name: Generate checksums
+        run: |
+   cd dist
+   sha256sum llm-gateway-* > checksums.sha256
+          cat checksums.sha256
+   cd ..
+
+      - name: Upload artifacts
+ uses: actions/upload-artifact@v4
+ with:
+          name: linux-installers
+   path: |
+     dist/*.deb
+            dist/*.rpm
+     dist/*.tar.gz
+     dist/checksums.sha256
+
+  release:
+    needs: [build-windows, build-macos, build-linux]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+   path: artifacts
+
+      - name: Merge checksums
+ run: |
+          cd artifacts
+   > final-checksums.sha256
+   find . -name "*.sha256" -exec cat {} >> final-checksums.sha256 \;
+          cat final-checksums.sha256
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v1
+        with:
+   files: |
+     artifacts/**/*.msi
+     artifacts/**/*.dmg
+     artifacts/**/*.deb
+     artifacts/**/*.rpm
+     artifacts/**/*.tar.gz
+     artifacts/final-checksums.sha256
+   body: |
+     # LLM Gateway Installer Release
+
+     Version: ${{ github.ref_name }}
+
+            ## Downloads
+
+     - **Windows**: llm-gateway-*.msi
+     - **macOS**: llm-gateway-*.dmg
+     - **Linux**:
+       - Debian/Ubuntu: llm-gateway-*.deb
+       - RedHat/CentOS: llm-gateway-*.rpm
+       - Universal: llm-gateway-*.tar.gz
+
+     ## Installation
+
+     See README.md for installation instructions for your platform.
+
+     ## Checksums
+
+     Verify downloaded files using SHA256 checksums from final-checksums.sha256
+
+            ```bash
+            sha256sum -c final-checksums.sha256
+            ```
+        env:
+   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,216 @@
+#!/bin/bash
+# llm-gateway-go Debian pre-installation script
+# Executed before package installation to validate system state and prepare environment
+
+set -e
+
+LOG_FILE="/var/log/llm-gateway-install.log"
+
+# Utility functions
+log_info() {
+    echo "[$(date +'%Y-%m-%d %H:%M:%S')] INFO: $*" | tee -a "$LOG_FILE"
+}
+
+log_warn() {
+    echo "[$(date +'%Y-%m-%d %H:%M:%S')] WARN: $*" | tee -a "$LOG_FILE" >&2
+}
+
+log_error() {
+    echo "[$(date +'%Y-%m-%d %H:%M:%S')] ERROR: $*" | tee -a "$LOG_FILE" >&2
+}
+
+# Initialize log file
+touch "$LOG_FILE" 2>/dev/null || true
+chmod 644 "$LOG_FILE" 2>/dev/null || true
+
+log_info "Beginning llm-gateway-go pre-installation checks (Debian package: $1 $2)"
+
+# ════════════════════════════════════════════════════════════════════════════
+# Check 1: Operating System Compatibility
+# ════════════════════════════════════════════════════════════════════════════
+
+check_os_compatibility() {
+    log_info "Checking OS compatibility..."
+
+    if [ ! -f /etc/os-release ]; then
+        log_error "Cannot determine OS (missing /etc/os-release)"
+        return 1
+    fi
+
+    . /etc/os-release
+
+    case "$ID" in
+        debian)
+     if [ "$VERSION_ID" -lt 11 ]; then
+  log_error "Debian $VERSION_ID is not supported (minimum: 11 Bullseye)"
+         return 1
+     fi
+     log_info "✓ Debian $VERSION_ID is supported"
+            ;;
+        ubuntu)
+     if [ "$VERSION_ID" \< "20.04" ]; then
+  log_error "Ubuntu $VERSION_ID is not supported (minimum: 20.04 LTS)"
+         return 1
+            fi
+     log_info "✓ Ubuntu $VERSION_ID is supported"
+     ;;
+        *)
+     log_warn "Unknown/unsupported OS: $ID $VERSION_ID (continuing anyway)"
+     ;;
+    esac
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+# Check 2: Disk Space
+# ════════════════════════════════════════════════════════════════════════════
+
+check_disk_space() {
+    log_info "Checking disk space requirements..."
+
+    # Minimum required: 10 GiB for application + DB + Redis
+    MIN_DISK_MB=$((10 * 1024))
+
+    # Check root filesystem
+    AVAILABLE_MB=$(df / | tail -1 | awk '{print $4}')
+    if [ "$AVAILABLE_MB" -lt "$MIN_DISK_MB" ]; then
+        log_error "Insufficient disk space: $(($AVAILABLE_MB / 1024)) GiB available, $((MIN_DISK_MB / 1024)) GiB required"
+        return 1
+    fi
+
+    log_info "✓ Disk space check passed: $(($AVAILABLE_MB / 1024)) GiB available"
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+# Check 3: Required Commands
+# ════════════════════════════════════════════════════════════════════════════
+
+check_required_commands() {
+    log_info "Checking required commands..."
+
+    local required_cmds=("docker" "docker-compose" "curl" "jq" "systemctl")
+    local missing_cmds=()
+
+    for cmd in "${required_cmds[@]}"; do
+        if ! command -v "$cmd" &> /dev/null; then
+     missing_cmds+=("$cmd")
+        fi
+    done
+
+    if [ ${#missing_cmds[@]} -gt 0 ]; then
+        log_warn "Missing commands: ${missing_cmds[*]}"
+ log_info "These will be installed as package dependencies"
+    else
+        log_info "✓ All required commands are available"
+    fi
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+# Check 4: Port Availability
+# ════════════════════════════════════════════════════════════════════════════
+
+check_port_availability() {
+    log_info "Checking required ports..."
+
+    local required_ports=(8781 5432 6379)
+    local busy_ports=()
+
+    for port in "${required_ports[@]}"; do
+ if netstat -tuln 2>/dev/null | grep -q ":$port " || \
+           ss -tuln 2>/dev/null | grep -q ":$port "; then
+     busy_ports+=("$port")
+        fi
+    done
+
+    if [ ${#busy_ports[@]} -gt 0 ]; then
+        log_warn "Ports already in use: ${busy_ports[*]}"
+ log_info "If upgrading, existing services will be restarted"
+        log_info "If fresh install, verify no conflicts and configure custom ports in .env"
+    else
+        log_info "✓ All required ports are available (8781, 5432, 6379)"
+    fi
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+# Check 5: User/Group Creation Preparation
+# ════════════════════════════════════════════════════════════════════════════
+
+check_user_group_preparation() {
+    log_info "Checking system user/group configuration..."
+
+    # Verify we can create users (uid/gid availability)
+    local llmgw_uid=1800
+    local llmgw_gid=1800
+
+    if id -u llmgw >/dev/null 2>&1; then
+        log_info "User 'llmgw' already exists"
+    else
+ # Check if UID is available
+        if id -u "$llmgw_uid" >/dev/null 2>&1; then
+            log_warn "UID $llmgw_uid is already taken, will use next available UID"
+        else
+     log_info "✓ UID $llmgw_uid available for 'llmgw' user"
+        fi
+    fi
+
+    if getent group llmgw >/dev/null 2>&1; then
+        log_info "Group 'llmgw' already exists"
+    else
+ if getent group "$llmgw_gid" >/dev/null 2>&1; then
+     log_warn "GID $llmgw_gid is already taken, will use next available GID"
+        else
+     log_info "✓ GID $llmgw_gid available for 'llmgw' group"
+        fi
+    fi
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+# Check 6: Systemd Availability
+# ════════════════════════════════════════════════════════════════════════════
+
+check_systemd() {
+    log_info "Checking systemd availability..."
+
+    if [ -d /run/systemd/system ]; then
+        log_info "✓ systemd is active and available"
+    else
+ log_warn "systemd not detected; manual service management may be required"
+    fi
+}
+
+# ════════════════════════════════════════════════════════════════════════════
+# Main Execution
+# ════════════════════════════════════════════════════════════════════════════
+
+main() {
+    local all_checks_passed=true
+
+    check_os_compatibility || all_checks_passed=false
+    check_disk_space || all_checks_passed=false
+    check_required_commands
+    check_port_availability
+    check_user_group_preparation
+    check_systemd
+
+    if [ "$all_checks_passed" = false ]; then
+        log_error "Pre-installation checks failed"
+        exit 1
+    fi
+
+    log_info "✓ All critical pre-installation checks passed"
+    exit 0
+}
+
+# Handle different dpkg phases
+case "$1" in
+    install|upgrade)
+        main
+        ;;
+    abort-upgrade)
+        log_info "Upgrade aborted"
+        exit 0
+        ;;
+    *)
+        log_info "Pre-inst: unknown action '$1', skipping checks"
+        exit 0
+        ;;
+esac
