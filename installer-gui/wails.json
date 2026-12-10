@@ -1,0 +1,17 @@
+{
+  "name": "llm-gateway-installer",
+  "outputfilename": "LLM-Gateway-Installer",
+  "debounceMS": 10,
+  "devServer": "http://localhost:5173",
+  "frontend": {
+    "dir": "frontend",
+    "wailsjs": "frontend/src/wailsjs"
+  },
+  "build": {
+    "apptype": "desktop",
+    "arch": "common",
+    "platform": "windows",
+    "obfuscated": false,
+    "garbleargs": ""
+  }
+}
