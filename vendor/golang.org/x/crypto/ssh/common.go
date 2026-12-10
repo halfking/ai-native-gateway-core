@@ -284,7 +284,7 @@ func hashFunc(format string) (crypto.Hash, error) {
 		// ML-DSA doesn't pre-hash. This case is not build tagged, availability
 		// is decided by mldsaKeyAlgos.
 		return 0, nil
-	case KeyAlgoRSA:
+	case KeyAlgoRSA, InsecureKeyAlgoDSA:
 		if fips140.Enabled() {
 			return 0, fmt.Errorf("ssh: hash algorithm for format %q not allowed in FIPS 140 mode", format)
 		}

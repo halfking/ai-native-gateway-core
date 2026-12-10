@@ -38,8 +38,8 @@
 //
 // The [NewImporter], [Find], and [NewReader] functions are deprecated
 // and should not be used in new code.
-// The [WriteBundle] and [ReadBundle] functions are obsolete experiments
-// and are no longer supported (https://go.dev/issue/69573).
+// The [WriteBundle] and [ReadBundle] functions are experimental, and
+// there is an open proposal to deprecate them (https://go.dev/issue/69573).
 package gcexportdata
 
 import (
@@ -175,8 +175,7 @@ func Read(in io.Reader, fset *token.FileSet, imports map[string]*types.Package, 
 
 		case 'i':
 			// indexed, produced by cmd/compile till go1.19,
-			// and also by [Write]. Starting with go1.28,
-			// go list -export runs cmd/export, which emits this format.
+			// and also by [Write].
 			return gcimporter.IImportData(fset, imports, data[1:], path)
 
 		case 'u':
