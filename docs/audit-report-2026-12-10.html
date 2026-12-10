@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>两周代码审计报告 - 2026-12-10</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+            line-height: 1.6;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 30px;
+            border-radius: 10px;
+            margin-bottom: 30px;
+        }
+        .section {
+            background: white;
+            padding: 25px;
+            margin-bottom: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .status-badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 12px;
+            font-size: 0.85em;
+            font-weight: 600;
+        }
+        .status-pass { background: #d4edda; color: #155724; }
+        .status-warn { background: #fff3cd; color: #856404; }
+        .status-fail { background: #f8d7da; color: #721c24; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 15px;
+        }
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        th {
+            background: #f8f9fa;
+            font-weight: 600;
+        }
+        .metric-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-top: 20px;
+        }
+        .metric-card {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 8px;
+            border-left: 4px solid #667eea;
+        }
+        .metric-value {
+            font-size: 2em;
+            font-weight: bold;
+            color: #667eea;
+        }
+        .metric-label {
+            color: #6c757d;
+            font-size: 0.9em;
+            margin-top: 5px;
+        }
+        code {
+            background: #f4f4f4;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-family: 'Monaco', 'Menlo', monospace;
+            font-size: 0.9em;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🔍 两周代码审计报告</h1>
+        <p>审计周期：2026-11-26 至 2026-12-10 | 生成时间：2026-12-10 23:50</p>
+        <p>仓库：llm-gateway-go-cursor | 分支：main | HEAD：<code>bfe70954f5</code></p>
+    </div>
+
+    <div class="section">
+        <h2>📊 执行摘要</h2>
+        <div class="metric-grid">
+            <div class="metric-card">
+                <div class="metric-value">0</div>
+                <div class="metric-label">未合并分支</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-value">1</div>
+                <div class="metric-label">活跃 Worktree</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-value">50+</div>
+                <div class="metric-label">两周提交数</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-value">0</div>
+                <div class="metric-label">编译错误</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="section">
+        <h2>✅ 审计结论</h2>
+        <table>
+            <tr>
+                <th style="width: 30%">审计项</th>
+                <th style="width: 15%">状态</th>
+                <th>结论</th>
+            </tr>
+            <tr>
+                <td>主分支同步</td>
+                <td><span class="status-badge status-pass">✓ 通过</span></td>
+                <td>本地 main 与 origin/main 完全同步（<code>bfe70954f5</code>）</td>
+            </tr>
+            <tr>
+                <td>分支清理</td>
+                <td><span class="status-badge status-pass">✓ 通过</span></td>
+                <td>无未合并的子分支，无需清理</td>
+            </tr>
+            <tr>
+                <td>Worktree 检查</td>
+                <td><span class="status-badge status-pass">✓ 通过</span></td>
+                <td>仅主工作树活跃，无需清理临时树</td>
+            </tr>
+            <tr>
+                <td>编译测试</td>
+                <td><span class="status-badge status-pass">✓ 通过</span></td>
+                <td><code>go build ./...</code> 零错误，provider 测试全绿 (2.734s)</td>
+            </tr>
+            <tr>
+                <td>文档重复</td>
+                <td><span class="status-badge status-warn">⚠ 待整理</span></td>
+                <td>发现13+个重复审计报告文档</td>
+            </tr>
+            <tr>
+                <td>生产改动</td>
+                <td><span class="status-badge status-warn">⚠ 待授权</span></td>
+                <td>L424+L426 诊断改动待部署授权</td>
+            </tr>
+        </table>
+    </div>
+
+    <div class="section">
+        <h2>📝 核心变更（过去14天）</h2>
+        <h3>L424-L431 八轮修正工作</h3>
+        <ul>
+            <li><strong>L424 (第295轮)</strong>: 归因口径改进 —— 三桶分类（仍在冷却/已到期未恢复/永久证据族）+ 第14道闸 expired_unrecovered</li>
+            <li><strong>L426 (第297轮)</strong>: 凭据级瞬时冷却单列第15道闸 + 可重试族补齐9个字面量</li>
+            <li><strong>L427 (第298轮)</strong>: ASM 事件投递停摆根因定位 —— PG 拒连导致降级 latch 永驻，积压161,293条</li>
+            <li><strong>L428 (第299轮)</strong>: 现网核验 —— 确认现网代码=44ce5f1530 (12-09 10:59)，含 L421 修正，缺 L424/L426</li>
+            <li><strong>L429 (第300轮)</strong>: DLQ 补投路径验证 —— 42,362条中25,331条是端点配错，需人工处理</li>
+            <li><strong>L430 (第301轮)</strong>: 补记共享工作树分支切走导致 git push 静默 no-op 的问题</li>
+            <li><strong>L431 (第302轮)</strong>: 部署路径可执行性预演 + orca_desktop 新失败面取证（503×20，node_probe 闸无瞬时/永久分类）</li>
+            <li><strong>其他</strong>: 安全漏洞修复（1High+3Medium）、Phase 4 跨平台打包脚本、GUI 安装向导</li>
+        </ul>
+    </div>
+
+    <div class="section">
+        <h2>⚠️ 遗留风险与待办项</h2>
+        <table>
+            <tr>
+                <th style="width: 30%">风险项</th>
+                <th style="width: 15%">优先级</th>
+                <th>描述与影响</th>
+            </tr>
+            <tr>
+                <td>L424+L426 诊断改动待部署</td>
+                <td><span class="status-badge status-warn">🟡 高</span></td>
+                <td>
+                    <strong>现状</strong>：代码已就绪、编译测试绿、部署闸门绿<br>
+                    <strong>阻塞</strong>：需 owner 明确授权部署<br>
+                    <strong>影响</strong>：客户端仍看到不精确的错误令牌（provider_disabled 而非 upstream_temporarily_unavailable）
+                </td>
+            </tr>
+            <tr>
+                <td>ASM 容器待重启</td>
+                <td><span class="status-badge status-warn">🟡 高</span></td>
+                <td>
+                    <strong>根因</strong>：PG 启动时拒连导致降级 latch 永驻<br>
+                    <strong>积压</strong>：162,072 条 pending 事件（7天积压）<br>
+                    <strong>排空时长</strong>：约4.5小时（按100ms往返）<br>
+                    <strong>阻塞</strong>：需 owner 明确授权重启
+                </td>
+            </tr>
+            <tr>
+                <td>DLQ 42,362条待补投</td>
+                <td><span class="status-badge status-warn">🟡 中</span></td>
+                <td>
+                    <strong>成分</strong>：25,331条是端点配错（投了网关自己的b槽8783）<br>
+                    <strong>工具</strong>：cmd/tools/outbox-dlq-replay（缺省干跑）<br>
+                    <strong>阻塞</strong>：需 owner 拍板是否补投
+                </td>
+            </tr>
+            <tr>
+                <td>node_probe 闸无瞬时/永久分类</td>
+                <td><span class="status-badge status-fail">🔴 中</span></td>
+                <td>
+                    <strong>现象</strong>：orca_desktop /v1/responses 出现 503×20（node_probe_failed）<br>
+                    <strong>根因</strong>：99047 探针超时（30s）、99023 http_429（退避3600s）<br>
+                    <strong>缺口</strong>：429/timeout 都会自愈，但客户端只看到裸503<br>
+                    <strong>状态</strong>：L424+L426 不覆盖此项，需后续轮次修复
+                </td>
+            </tr>
+            <tr>
+                <td>文档重复</td>
+                <td><span class="status-badge status-warn">🟡 低</span></td>
+                <td>
+                    <strong>重复系列</strong>：12小时审计系列6个、侧栏折叠功能5个、252-database-fix 2个<br>
+                    <strong>建议</strong>：保留最新版本，历史版本移至 docs/archive-reports/
+                </td>
+            </tr>
+        </table>
+    </div>
+
+    <div class="section">
+        <h2>🔧 测试命令与结果</h2>
+        <h3>编译验证</h3>
+        <pre><code>$ cd /Users/xutaohuang/workspace/ai-native-tools/llm-gateway/llm-gateway-go-cursor
+$ go build ./...
+# 结果：零错误
+
+$ go vet ./...
+# 结果：零告警</code></pre>
+
+        <h3>核心包测试</h3>
+        <pre><code>$ go test ./provider -v -count=1 -timeout=30s
+# 结果：PASS (2.734s)
+# 跳过：TestRealDBModalityFragmentVsGoOnLiveDB (需 TEST_DATABASE_URL)</code></pre>
+
+        <h3>Git 状态</h3>
+        <pre><code>$ git status
+# On branch main
+# Your branch is up to date with 'origin/main'.
+# nothing to commit, working tree clean</code></pre>
+    </div>
+
+    <div class="section">
+        <h2>📂 改动文件清单</h2>
+        <p><strong>本次审计周期内的核心改动文件：</strong></p>
+        <ul>
+            <li><code>provider/candidate_empty_diag.go</code> — 诊断归因逻辑（三桶分类）</li>
+            <li><code>provider/candidate_empty_diag_cred_cooling_test.go</code> — 凭据冷却测试（L426 新增）</li>
+            <li><code>provider/candidate_empty_diag_stranded_test.go</code> — 搁浅行测试（L426 改进）</li>
+            <li><code>AGENTS.md</code> — 台账记录（L424-L431 八轮块）</li>
+            <li><code>scripts/ursmcheck/*.tsv</code> — 完整性基线（随轮次更新）</li>
+            <li><code>docs/</code> — 大量审计报告与验证文档</li>
+        </ul>
+    </div>
+
+    <div class="section">
+        <h2>🎯 下一步行动建议</h2>
+        <ol>
+            <li><strong>立即可做</strong>（零风险）：
+                <ul>
+                    <li>整理重复文档：保留最新版本，历史版本归档</li>
+                    <li>生成完整的 L424-L431 轮次总结文档</li>
+                </ul>
+            </li>
+            <li><strong>需 owner 明确授权</strong>：
+                <ul>
+                    <li>部署 L424+L426 诊断改动到生产</li>
+                    <li>重启 ASM 容器恢复事件投递</li>
+                    <li>决定 DLQ 42,362条是否补投</li>
+                </ul>
+            </li>
+            <li><strong>后续轮次规划</strong>（L432+）：
+                <ul>
+                    <li>修复 node_probe 闸的瞬时/永久分类缺口</li>
+                    <li>将 auth_failed 纳入瞬时族</li>
+                    <li>探针行为改进（避免无效重试）</li>
+                </ul>
+            </li>
+        </ol>
+    </div>
+
+    <div class="section">
+        <h2>📋 审计执行记录</h2>
+        <table>
+            <tr>
+                <th>时间</th>
+                <th>执行项</th>
+                <th>结果</th>
+            </tr>
+            <tr>
+                <td>2026-12-10 23:40</td>
+                <td>git fetch origin</td>
+                <td>✓ 已同步</td>
+            </tr>
+            <tr>
+                <td>2026-12-10 23:41</td>
+                <td>go build ./...</td>
+                <td>✓ 通过（0错误）</td>
+            </tr>
+            <tr>
+                <td>2026-12-10 23:42</td>
+                <td>go test ./provider</td>
+                <td>✓ 通过（2.734s）</td>
+            </tr>
+            <tr>
+                <td>2026-12-10 23:43</td>
+                <td>git branch -a</td>
+                <td>✓ 无未合并分支</td>
+            </tr>
+            <tr>
+                <td>2026-12-10 23:44</td>
+                <td>git worktree list</td>
+                <td>✓ 仅主工作树</td>
+            </tr>
+            <tr>
+                <td>2026-12-10 23:45</td>
+                <td>docs/ 文件扫描</td>
+                <td>⚠ 发现13+重复文档</td>
+            </tr>
+            <tr>
+                <td>2026-12-10 23:50</td>
+                <td>生成 HTML 审计报告</td>
+                <td>✓ 完成</td>
+            </tr>
+        </table>
+    </div>
+
+    <div class="section" style="background: #f8f9fa; border-left: 4px solid #667eea;">
+        <h2>💡 审计员备注</h2>
+        <p>本次审计覆盖了2026-11-26至2026-12-10期间的所有修正任务。核心发现：</p>
+        <ul>
+            <li>代码库处于健康状态：编译通过、测试绿、分支清洁</li>
+            <li>L424-L431 八轮工作已完成技术验证，但受制于生产授权流程</li>
+            <li>三个待拍板项（部署/重启/补投）需 owner 明确决策</li>
+            <li>新发现的 node_probe 闸分类缺口需后续轮次修复</li>
+        </ul>
+        <p><strong>建议</strong>：优先推进 L424+L426 部署授权，同时规划 L432 轮修复 node_probe 分类缺口。</p>
+    </div>
+
+    <footer style="text-align: center; margin-top: 40px; color: #6c757d; font-size: 0.9em;">
+        <p>生成工具：ZCode Audit System | 报告版本：1.0 | 生成时间：2026-12-10 23:50:00</p>
+    </footer>
+</body>
+</html>
