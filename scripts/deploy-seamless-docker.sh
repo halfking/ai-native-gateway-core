@@ -4430,7 +4430,6 @@ docker run -d --name "$DD_CANDIDATE_CONTAINER" --restart unless-stopped \
   --cap-add=NET_BIND_SERVICE \
   --read-only=true \
   --tmpfs /tmp:noexec,nosuid,nodev,size=100m \
-
   --network "$DD_NETWORK" \
   -p "${DD_CANDIDATE_PORT}:8781" \
   "${GW_MOUNTS[@]}" \
