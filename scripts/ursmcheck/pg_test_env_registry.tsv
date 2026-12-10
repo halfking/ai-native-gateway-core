@@ -135,3 +135,4 @@ MAINTAIN_LIVE_BASE_URL	component	autoupdate/maintain_live_test.go 的活体 main
 MAINTAIN_LIVE_OLD_VERSION	component	autoupdate/maintain_live_test.go 的旧版本号夹具（不设即 skip）；与 PG/DSN 无关，不涉真库腿
 GO_WANT_OLLAMA_HELPER	component	ollama 启动测试的 helper 子进程哨兵（localservice/start_launch_test.go）：父测试设 GO_WANT_OLLAMA_HELPER=1 把自身二进制当作 ollama 二进制拉起 helper；与 PG/DSN 无关，不涉真库腿
 OLLAMA_HOST	component	上一行 helper 的监听地址夹具（localservice/start_launch_test.go）：helper 从该变量读 host:port 并扮演 ollama server；与 PG/DSN 无关，不涉真库腿
+LLM_GATEWAY_ADMIN_PASSWORD	component	admin legacy 认证口令 env（仅 admin/security_p0_auth_bypass_regression_test.go 的 P0 回归钉测读写：用 Setenv 夹具值 s3cret-pass 自测「空口令不得绕过」，不读宿主真实值、不选 PG 目标、不取消任何保护 ⇒ 故不进事实源（2026-12-10 12h 审计轮补登记，归属对侧车道 cdcc61f18d 引入））
