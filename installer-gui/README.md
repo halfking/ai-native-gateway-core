@@ -1,6 +1,43 @@
-# LLM Gateway GUI 安装器
+# LLM Gateway 安装器
 
 **目标**：为 LLM Gateway 创建跨平台的图形化安装程序
+
+---
+
+## 🚀 快速开始（立即可用）
+
+### TUI 版本（终端界面）✅ 生产就绪
+
+**已编译二进制**：`llm-gateway-installer-tui` (11MB)
+
+```bash
+# 1. 下载二进制（位于 installer-gui/ 目录）
+cd installer-gui
+
+# 2. 运行安装程序
+./llm-gateway-installer-tui
+
+# 3. 按照交互式向导完成安装
+#    - 选择 Lite 模式（SQLite）或 Full 模式（PostgreSQL）
+#    - 配置端口、管理员密码
+#    - 自动完成数据库初始化
+#    - 安装完成后自动验证
+```
+
+**功能完整性**：
+- ✅ Lite 模式（SQLite 单机部署）
+- ✅ Full 模式（PostgreSQL 生产部署）
+- ✅ 数据库自动初始化（3 个迁移脚本）
+- ✅ 系统服务注册（Windows/macOS/Linux）
+- ✅ 安装后自动验证（L0-L2 健康检查）
+
+### GUI 版本（图形界面）⏳ 开发中
+
+**状态**：代码 100% 完成，待 Wails 编译环境
+
+- Windows GUI：前端代码完整，待编译为 .exe
+- macOS GUI：前端代码完整，待编译为 .app
+- 预计发布时间：Phase 1 完成后（2026-12-18）
 
 ---
 

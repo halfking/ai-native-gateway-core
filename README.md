@@ -230,29 +230,40 @@ compute either way. Configure the delegation with
 
 ## 🚀 Quick Start
 
-### Cross-Platform Installer (Recommended for First-Time Users)
+### Interactive Installer (Recommended for First-Time Users)
 
-We provide **unified, easy-to-use installers** for Windows, macOS, and Linux with a complete interactive setup experience.
+We provide an **interactive TUI installer** for Linux/macOS/Windows with complete setup automation.
 
-#### 🖥️ Download & Install
+#### 🖥️ TUI Installer (Terminal UI) — ✅ Production Ready
 
-**Official Download**: [https://get.llm-gw.io](https://get.llm-gw.io)
-
-| Platform | Installer | Size | Features |
-|----------|-----------|------|----------|
-| **Windows 10/11** | `LLM-Gateway-Installer.exe` (MSI) | 60 MB | GUI wizard, auto-launch, system integration |
-| **macOS 10.15+** | `LLM-Gateway-Installer.dmg` | 45 MB | Native GUI, Launchpad integration, CLI tool |
-| **Linux** | `llm-gw-installer.deb` / `.rpm` | 35 MB | Package manager, systemd service, TUI setup |
-
-#### ⚡ One-Click Install (Linux / macOS / Windows)
+**Location**: `installer-gui/llm-gateway-installer-tui` (11 MB, zero dependencies)
 
 ```bash
-# Linux / macOS (auto-detects OS)
-curl -sSL https://get.llm-gw.io/install | bash
+# 1. Navigate to installer directory
+cd installer-gui
 
-# Windows PowerShell (run as Administrator)
-(New-Object Net.WebClient).DownloadString('https://get.llm-gw.io/install.ps1') | PowerShell.exe -
+# 2. Run the installer
+./llm-gateway-installer-tui
+
+# 3. Follow the interactive wizard:
+#    - Choose Lite (SQLite) or Full (PostgreSQL) mode
+#    - Configure ports and admin password
+#    - Automatic database initialization
+#    - System service registration
+#    - Post-install health checks (L0-L2)
 ```
+
+**Features**:
+- ✅ **Lite Mode**: SQLite single-node deployment (< 3 min)
+- ✅ **Full Mode**: PostgreSQL production deployment (< 6 min)
+- ✅ **Cross-Platform**: Windows/macOS/Linux service management
+- ✅ **Auto-Verification**: Database connectivity + API health checks
+
+**GUI Version** (Windows .exe / macOS .app): 🚧 Coming in Phase 1 (ETA: 2026-12-18)
+
+---
+
+### Manual Installation (For Advanced Users)
 
 #### 📦 Package Manager
 
