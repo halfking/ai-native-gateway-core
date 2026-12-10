@@ -4425,6 +4425,12 @@ unset _e _e_len
 # 候选槽占用的是**另一个端口**（槽位与端口绑定），所以两个容器可以并存；
 # 流量仍由 nginx upstream 指向旧槽，直到切流那一步。
 docker run -d --name "$DD_CANDIDATE_CONTAINER" --restart unless-stopped \
+  --security-opt=no-new-privileges:true \
+  --cap-drop=ALL \
+  --cap-add=NET_BIND_SERVICE \
+  --read-only=true \
+  --tmpfs /tmp:noexec,nosuid,nodev,size=100m \
+
   --network "$DD_NETWORK" \
   -p "${DD_CANDIDATE_PORT}:8781" \
   "${GW_MOUNTS[@]}" \
