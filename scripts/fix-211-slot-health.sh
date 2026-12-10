@@ -34,16 +34,12 @@ echo "检查 nginx upstream 配置..."
 UPSTREAM_PORT=$(ssh "$SSH_TARGET" "
     conf_file='/etc/nginx/conf.d/ns-gateway-211.conf'
     [[ -f \"\$conf_file\" ]] || exit 1
-    awk '
-        /^[[:space:]]*upstream[[:space:]]+ns_llm_gateway_upstream/ { in_block=1 }
-        in_block && /^[[:space:]]*server[[:space:]]+127\.0\.0\.1:/ {
-            if (\$0 !~ /^[[:space:]]*#/) {
-                match(\$0, /127\.0\.0\.1:([0-9]+)/, arr)
-                if (arr[1] != \"\") print arr[1]
-            }
-        }
-        in_block && /^[[:space:]]*}/ { in_block=0 }
-    ' \"\$conf_file\" | head -1
+    # 使用 grep + sed 替代 awk（兼容性更好）
+    grep -A 5 'upstream ns_llm_gateway_upstream' \"\$conf_file\" | \
+        grep 'server 127.0.0.1' | \
+        grep -v '^[[:space:]]*#' | \
+        sed 's/.*127\.0\.0\.1:\([0-9]*\).*/\1/' | \
+        head -1
 " 2>/dev/null || echo "")
 
 if [[ -z "$UPSTREAM_PORT" ]]; then
@@ -126,9 +122,9 @@ for attempt in {1..30}; do
         response=\$(curl -fsS --max-time 2 'http://127.0.0.1:$UPSTREAM_PORT/readyz' 2>/dev/null) || echo 'FAILED'
         if [[ \"\$response\" != 'FAILED' ]]; then
             http_code=200
-            ready_state=\$(echo \"\$response\" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get(\"ready_state\",\"unknown\"))' 2>/dev/null || echo 'unknown')
+            status=\$(echo \"\$response\" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get(\"status\",\"unknown\"))' 2>/dev/null || echo 'unknown')
             echo \"HTTP:\$http_code\"
-            echo \"STATE:\$ready_state\"
+            echo \"STATE:\$status\"
         else
             echo 'FAILED'
         fi
@@ -141,9 +137,9 @@ for attempt in {1..30}; do
     fi
     
     HTTP_CODE=$(echo "$HEALTH_STATUS" | grep "^HTTP:" | cut -d: -f2)
-    READY_STATE=$(echo "$HEALTH_STATUS" | grep "^STATE:" | cut -d: -f2)
+    STATUS=$(echo "$HEALTH_STATUS" | grep "^STATE:" | cut -d: -f2)
     
-    if [[ "$HTTP_CODE" == "200" ]] && [[ "$READY_STATE" == "ok" ]]; then
+    if [[ "$HTTP_CODE" == "200" ]] && [[ "$STATUS" == "ready" || "$STATUS" == "ok" || "$STATUS" == "healthy" ]]; then
         echo "  ✓ 健康检查通过 (尝试 $attempt/30)"
         echo
         echo "=== 修复完成 ==="
@@ -153,7 +149,7 @@ for attempt in {1..30}; do
         echo "  bash scripts/deploy-211.sh"
         exit 0
     else
-        echo "  尝试 $attempt/30: HTTP=$HTTP_CODE, ready_state=$READY_STATE (等待 ok)"
+        echo "  尝试 $attempt/30: HTTP=$HTTP_CODE, status=$STATUS (等待 ready/ok/healthy)"
         sleep 2
     fi
 done

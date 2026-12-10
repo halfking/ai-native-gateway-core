@@ -34,16 +34,12 @@ UPSTREAM_PORT=$(ssh "$SSH_TARGET" "
         exit 1
     fi
     # 提取 upstream ns_llm_gateway_upstream 块中的 server 端口（排除注释）
-    awk '
-        /^[[:space:]]*upstream[[:space:]]+ns_llm_gateway_upstream/ { in_block=1 }
-        in_block && /^[[:space:]]*server[[:space:]]+127\.0\.0\.1:/ {
-            if (\$0 !~ /^[[:space:]]*#/) {
-                match(\$0, /127\.0\.0\.1:([0-9]+)/, arr)
-                if (arr[1] != \"\") print arr[1]
-            }
-        }
-        in_block && /^[[:space:]]*}/ { in_block=0 }
-    ' \"\$conf_file\" | head -1
+    # 使用 grep + sed 替代 awk 的 match() 函数（某些 awk 版本不支持）
+    grep -A 5 'upstream ns_llm_gateway_upstream' \"\$conf_file\" | \
+        grep 'server 127.0.0.1' | \
+        grep -v '^[[:space:]]*#' | \
+        sed 's/.*127\.0\.0\.1:\([0-9]*\).*/\1/' | \
+        head -1
 " 2>/dev/null)
 
 if [[ "$UPSTREAM_PORT" == "CONFIG_NOT_FOUND" ]]; then
@@ -123,14 +119,14 @@ for port in 8781 8783; do
             echo "      ✓ HTTP 200"
             echo "      响应: $body"
             
-            # 检查是否包含 "ok" 状态
-            if echo "$body" | grep -q '"ready_state":"ok"'; then
-                echo "      ✓ ready_state: ok"
+            # 检查是否包含 "ok" 或 "ready" 状态
+            if echo "$body" | grep -qE '"status":"(ready|ok|healthy)"'; then
+                echo "      ✓ status: ready/ok/healthy"
                 if [[ "$port" == "$UPSTREAM_PORT" ]]; then
                     echo "      ✓✓ 这是活跃槽，健康检查通过"
                 fi
             else
-                echo "      ⚠ ready_state 不是 ok"
+                echo "      ⚠ status 不是 ready/ok/healthy"
             fi
         else
             echo "      ✗ HTTP $http_code（期望 200）"
@@ -156,13 +152,13 @@ if [[ -n "$UPSTREAM_PORT" ]] && [[ "$ACTIVE_SLOT" != "unknown" ]]; then
     ACTIVE_HEALTH=$(ssh "$SSH_TARGET" "
         response=\$(curl -fsS --max-time 2 'http://127.0.0.1:${UPSTREAM_PORT}/readyz' 2>/dev/null) || echo 'FAILED'
         if [[ \"\$response\" != 'FAILED' ]]; then
-            echo \"\$response\" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get(\"ready_state\",\"unknown\"))'
+            echo \"\$response\" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get(\"status\",\"unknown\"))'
         else
             echo 'FAILED'
         fi
     " 2>/dev/null || echo "FAILED")
     
-    if [[ "$ACTIVE_HEALTH" != "ok" ]]; then
+    if [[ "$ACTIVE_HEALTH" != "ready" ]] && [[ "$ACTIVE_HEALTH" != "ok" ]] && [[ "$ACTIVE_HEALTH" != "healthy" ]]; then
         CAN_DEPLOY=0
         ERROR_MSGS+=("活跃槽 $ACTIVE_SLOT (端口 $UPSTREAM_PORT) 健康检查失败")
     fi
