@@ -1866,3 +1866,5 @@ docs/架构优化v6/08-dispatch-executor-loop.md	dc8b968837cc91c4d81fbd0e253a193
 docs/架构优化v6/09-ir-class-journal-decoupling.md	dc8b968837cc91c4d81fbd0e253a1936287d242d	2026-08-27	9	0	
 docs/架构优化v6/10-dual-backend-queue.md	dc8b968837cc91c4d81fbd0e253a1936287d242d	2026-08-27	3	0	
 docs/测试/01-selfcheck-timely-recovery/cases.md	0ced57ec80e40818625c97edfa0da8d34fa38e26	2026-09-09	2	0	
+docs/refactor/writeJSON-scan-result.md	91efa19da02a651a4d0c7bf63e2fc00b447c773a	2026-12-09	1	0	2026-12-10 12h审计轮补登记（91efa19da0引入的扫描证据留存文档）
+docs/12小时内修订审计-2026-12-09-0717.md	52af2995b6d5577e0ee1e551fd9ac3c76482e0c6	2026-12-09	1	0	2026-12-10 12h审计轮补登记（91efa19da0引入/52af2995b6补§七的审计文档）
