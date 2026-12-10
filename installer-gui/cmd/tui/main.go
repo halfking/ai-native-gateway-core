@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/charmbracelet/bubbles/progress"
@@ -20,7 +21,8 @@ import (
 type step int
 
 const (
-	stepWelcome step = iota
+	stepPrivilegeCheck step = iota
+	stepWelcome
 	stepMode
 	stepConfig
 	stepConfirm
@@ -32,7 +34,7 @@ const (
 type installMode int
 
 const (
-	modeLite installMode = iota
+	modePortable installMode = iota
 	modeFull
 )
 
@@ -58,9 +60,10 @@ type model struct {
 	err          error
 	quitting     bool
 	installError string
+	isAdmin      bool
 }
 
-// 样式（保持不变）
+// 样式
 var (
 	titleStyle = lipgloss.NewStyle().
 			Bold(true).
@@ -91,10 +94,17 @@ var (
 	errorStyle = lipgloss.NewStyle().
 			Foreground(lipgloss.Color("#FF0000")).
 			Bold(true)
+
+	warningStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#FFA500")).
+			Bold(true)
 )
 
 // 初始化
 func initialModel() model {
+	// Check admin privileges
+	isAdmin, _ := core.IsAdmin()
+
 	// 创建文本输入
 	inputs := make([]textinput.Model, 5)
 
@@ -143,11 +153,12 @@ func initialModel() model {
 	}
 
 	return model{
-		step:         stepWelcome,
-		config:       config{Mode: modeLite},
+		step:         stepPrivilegeCheck,
+		config:       config{Mode: modePortable},
 		textInputs:   inputs,
 		progress:     prog,
 		installSteps: steps,
+		isAdmin:      isAdmin,
 	}
 }
 
@@ -224,79 +235,38 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// executeInstallStep 执行实际的安装步骤
-func (m *model) executeInstallStep() error {
-	cfg := &core.InstallConfig{
-		Mode:        "lite",
-		InstallPath: m.config.InstallPath,
-		Port:        m.config.Port,
-		AdminUser:   m.config.AdminUser,
-		AdminPass:   m.config.AdminPass,
-		AdminEmail:  "",
-		DataDir:     m.config.DataDir,
-	}
-
-	installer := core.NewInstaller(cfg)
-
-	switch m.installStep {
-	case 0: // 创建目录结构
-		return installer.CreateDirectories()
-
-	case 1: // 复制二进制文件
-		// 在实际环境中，这里应该从安装包中复制真实的二进制
-		// 现在我们跳过这一步
-		return nil
-
-	case 2: // 生成配置文件
-		return installer.GenerateConfig()
-
-	case 3: // 初始化数据库
-		dbPath := filepath.Join(cfg.DataDir, "db", "llm-gateway.db")
-		dbCfg := &database.Config{
-			DBPath:     dbPath,
-			AdminUser:  cfg.AdminUser,
-			AdminPass:  cfg.AdminPass,
-			AdminEmail: cfg.AdminEmail,
-		}
-		return database.Initialize(dbCfg)
-
-	case 4: // 应用数据库迁移（已在上一步完成）
-		return nil
-
-	case 5: // 创建管理员账号（已在初始化时完成）
-		return nil
-
-	case 6: // 安装系统服务
-		// 在实际环境中安装服务
-		// 现在我们模拟这一步
-		_ = service.InstallService
-		return nil
-
-	case 7: // 启动服务
-		// 在实际环境中启动服务
-		return nil
-	}
-
-	return nil
-}
-
+// handleEnter 处理回车键
 func (m model) handleEnter() (tea.Model, tea.Cmd) {
 	switch m.step {
+	case stepPrivilegeCheck:
+		m.step = stepWelcome
 	case stepWelcome:
 		m.step = stepMode
-		m.cursor = 0
 	case stepMode:
-		m.config.Mode = installMode(m.cursor)
+		if m.cursor == 0 {
+			m.config.Mode = modePortable
+		} else {
+			m.config.Mode = modeFull
+		}
+		
+		// 如果选择完整模式但没有管理员权限，显示错误
+		if m.config.Mode == modeFull && !m.isAdmin {
+			m.installError = "完整模式需要管理员权限。请以管理员身份运行或选择便携模式。"
+			m.step = stepComplete
+			return m, nil
+		}
+		
 		m.step = stepConfig
-		m.cursor = 0
 		m.textInputs[0].Focus()
 	case stepConfig:
-		if m.validateConfig() {
-			m.step = stepConfirm
-		}
+		m.config.InstallPath = m.textInputs[0].Value()
+		m.config.Port = m.textInputs[1].Value()
+		m.config.AdminUser = m.textInputs[2].Value()
+		m.config.AdminPass = m.textInputs[3].Value()
+		m.config.DataDir = m.textInputs[4].Value()
+		m.step = stepConfirm
 	case stepConfirm:
 		m.step = stepInstalling
-		m.installStep = 0
 		return m, tickCmd()
 	case stepComplete:
 		m.quitting = true
@@ -305,38 +275,80 @@ func (m model) handleEnter() (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// updateInputs 更新输入框
 func (m *model) updateInputs(msg tea.Msg) tea.Cmd {
 	cmds := make([]tea.Cmd, len(m.textInputs))
+
 	for i := range m.textInputs {
 		m.textInputs[i], cmds[i] = m.textInputs[i].Update(msg)
 	}
+
 	return tea.Batch(cmds...)
 }
 
-func (m *model) validateConfig() bool {
-	if m.textInputs[0].Value() == "" {
-		return false
-	}
-	if m.textInputs[3].Value() == "" {
-		return false
+// executeInstallStep 执行实际的安装步骤
+func (m *model) executeInstallStep() error {
+	modeStr := "portable"
+	if m.config.Mode == modeFull {
+		modeStr = "full"
 	}
 
-	m.config.InstallPath = m.textInputs[0].Value()
-	m.config.Port = m.textInputs[1].Value()
-	m.config.AdminUser = m.textInputs[2].Value()
-	m.config.AdminPass = m.textInputs[3].Value()
-	m.config.DataDir = m.textInputs[4].Value()
+	cfg := &core.InstallConfig{
+		Mode:        modeStr,
+		InstallPath: m.config.InstallPath,
+		Port:        m.config.Port,
+		AdminUser:   m.config.AdminUser,
+		AdminPass:   m.config.AdminPass,
+		DataDir:     m.config.DataDir,
+	}
 
-	return true
+	installer := core.NewInstaller(cfg)
+
+	switch m.installStep {
+	case 0: // 创建目录结构
+		return installer.CreateDirectories()
+	case 1: // 复制二进制文件
+		exePath, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		return installer.CopyBinary(exePath)
+	case 2: // 生成配置文件
+		return installer.GenerateConfig()
+	case 3: // 初始化 SQLite 数据库
+		dbCfg := &database.Config{
+			DBPath:     filepath.Join(m.config.DataDir, "db", "llm-gateway.db"),
+			AdminUser:  m.config.AdminUser,
+			AdminPass:  m.config.AdminPass,
+			AdminEmail: "",
+		}
+		return database.Initialize(dbCfg)
+	case 4, 5: // 数据库迁移和管理员账号（已在初始化中完成）
+		return nil
+	case 6: // 安装系统服务（仅在完整模式且有管理员权限时）
+		if m.config.Mode == modeFull && m.isAdmin {
+			return service.InstallService(m.config.InstallPath, m.config.Port)
+		}
+		return nil
+	case 7: // 启动服务
+		if m.config.Mode == modeFull && m.isAdmin {
+			// Service already started by InstallService
+		}
+		return nil
+	}
+
+	return nil
 }
 
-// View 函数保持之前的实现
+// 视图
 func (m model) View() string {
 	if m.quitting {
-		return ""
+		return "再见！\n"
 	}
 
 	switch m.step {
+	case stepPrivilegeCheck:
+		return m.viewPrivilegeCheck()
 	case stepWelcome:
 		return m.viewWelcome()
 	case stepMode:
@@ -354,14 +366,41 @@ func (m model) View() string {
 	return ""
 }
 
-// 其他视图函数保持不变...
+func (m model) viewPrivilegeCheck() string {
+	content := titleStyle.Render("🔒 权限检查") + "\n\n"
+
+	if m.isAdmin {
+		content += successStyle.Render("✓ 已检测到管理员权限\n\n")
+		content += "您可以选择：\n"
+		content += "• 完整模式（包含系统服务）\n"
+		content += "• 便携模式（无需服务）\n\n"
+	} else {
+		content += warningStyle.Render("⚠ 未以管理员身份运行\n\n")
+		content += "当前限制：\n"
+		content += "• 只能使用便携模式\n"
+		content += "• 无法安装为系统服务\n"
+		content += "• 功能受限\n\n"
+
+		if runtime.GOOS == "windows" {
+			content += "建议操作：\n"
+			content += "1. 关闭当前程序\n"
+			content += "2. 右键点击安装程序\n"
+			content += "3. 选择\"以管理员身份运行\"\n\n"
+		}
+	}
+
+	content += helpStyle.Render("按 Enter 继续  Ctrl+C 退出")
+
+	return boxStyle.Render(content)
+}
+
 func (m model) viewWelcome() string {
 	content := titleStyle.Render("🚀 LLM Gateway 安装向导") + "\n\n"
 	content += "欢迎使用 LLM Gateway 安装程序\n\n"
 	content += "版本：v2.6.20\n"
 	content += "构建：2026-12-05\n\n"
 	content += "本向导将引导您完成安装过程。\n\n"
-	content += helpStyle.Render("按 Enter 继续，Ctrl+C 退出")
+	content += helpStyle.Render("按 Enter 继续  Ctrl+C 退出")
 
 	return boxStyle.Render(content)
 }
@@ -370,26 +409,31 @@ func (m model) viewMode() string {
 	content := titleStyle.Render("选择安装模式") + "\n\n"
 
 	modes := []struct {
-		name string
-		desc []string
+		name     string
+		desc     []string
+		disabled bool
 	}{
 		{
-			"Lite 模式（推荐）",
+			"便携模式（推荐）",
 			[]string{
 				"✓ 单机部署，无需 Docker",
 				"✓ 内置 SQLite 数据库",
 				"✓ 5 分钟快速安装",
+				"✓ 无需管理员权限",
 				"磁盘需求：~500 MB",
 			},
+			false,
 		},
 		{
-			"Full 模式",
+			"完整模式",
 			[]string{
 				"✓ 生产级部署",
-				"✓ PostgreSQL + Redis",
-				"需要：Docker Desktop",
-				"磁盘需求：~5 GB",
+				"✓ 安装为系统服务",
+				"✓ 自动启动",
+				"需要：管理员权限",
+				"磁盘需求：~1 GB",
 			},
+			!m.isAdmin,
 		},
 	}
 
@@ -401,12 +445,19 @@ func (m model) viewMode() string {
 			cursor = "→ "
 		}
 
-		content += cursor + style.Render(mode.name) + "\n"
-		for _, line := range mode.desc {
-			if i == m.cursor {
-				content += "  " + style.Render(line) + "\n"
-			} else {
-				content += "  " + unselectedStyle.Render(line) + "\n"
+		if mode.disabled {
+			content += "  " + unselectedStyle.Render("✗ "+mode.name+" (需要管理员权限)") + "\n"
+			for _, line := range mode.desc {
+				content += "    " + unselectedStyle.Render(line) + "\n"
+			}
+		} else {
+			content += cursor + style.Render(mode.name) + "\n"
+			for _, line := range mode.desc {
+				if i == m.cursor {
+					content += "  " + style.Render(line) + "\n"
+				} else {
+					content += "  " + unselectedStyle.Render(line) + "\n"
+				}
 			}
 		}
 		content += "\n"
@@ -445,9 +496,9 @@ func (m model) viewConfig() string {
 func (m model) viewConfirm() string {
 	content := titleStyle.Render("安装确认") + "\n\n"
 
-	mode := "Lite 模式"
+	mode := "便携模式"
 	if m.config.Mode == modeFull {
-		mode = "Full 模式"
+		mode = "完整模式（包含系统服务）"
 	}
 
 	content += "请确认以下配置：\n\n"
@@ -459,7 +510,7 @@ func (m model) viewConfirm() string {
 
 	diskSpace := "~500 MB"
 	if m.config.Mode == modeFull {
-		diskSpace = "~5 GB"
+		diskSpace = "~1 GB"
 	}
 	content += fmt.Sprintf("磁盘空间需求：%s\n\n", diskSpace)
 
@@ -480,6 +531,11 @@ func (m model) viewInstalling() string {
 
 	content += "已完成：\n"
 	for i, step := range m.installSteps {
+		// Skip service-related steps in portable mode
+		if m.config.Mode == modePortable && (i == 6 || i == 7) {
+			continue
+		}
+
 		if i < m.installStep {
 			content += successStyle.Render("  ✓ ") + step + "\n"
 		} else if i == m.installStep {
@@ -503,7 +559,17 @@ func (m model) viewComplete() string {
 
 	content := titleStyle.Render("✅ 安装成功完成！") + "\n\n"
 
-	content += "LLM Gateway 已成功安装到您的系统。\n\n"
+	if m.config.Mode == modePortable {
+		content += "LLM Gateway 已成功安装（便携模式）。\n\n"
+		content += warningStyle.Render("注意：") + " 便携模式未安装系统服务\n"
+		content += "您需要手动启动程序：\n"
+		content += fmt.Sprintf("  cd \"%s\"\n", m.config.InstallPath)
+		content += "  .\\llm-gateway-go.exe\n\n"
+	} else {
+		content += "LLM Gateway 已成功安装为系统服务。\n\n"
+		content += successStyle.Render("🟢 服务已自动启动\n\n")
+	}
+
 	content += "访问地址：\n"
 	content += successStyle.Render(fmt.Sprintf("🌐 http://localhost:%s\n\n", m.config.Port))
 
@@ -513,9 +579,6 @@ func (m model) viewComplete() string {
 
 	content += "安装位置：\n"
 	content += fmt.Sprintf("📁 %s\n\n", m.config.InstallPath)
-
-	content += "服务状态：\n"
-	content += successStyle.Render("🟢 LLM Gateway Service - 已安装\n\n")
 
 	content += helpStyle.Render("按 Enter 退出")
 
@@ -531,6 +594,22 @@ func tickCmd() tea.Cmd {
 }
 
 func main() {
+	// Early privilege check for immediate feedback
+	isAdmin, err := core.IsAdmin()
+	if err != nil {
+		fmt.Printf("❌ 权限检查失败: %v\n", err)
+		os.Exit(1)
+	}
+
+	if !isAdmin && runtime.GOOS == "windows" {
+		fmt.Println(warningStyle.Render("⚠️  警告: 未以管理员身份运行"))
+		fmt.Println()
+		fmt.Println(core.RequireAdminMessage())
+		fmt.Println()
+		fmt.Println("您仍然可以继续，但只能使用便携模式（无系统服务）。")
+		fmt.Println()
+	}
+
 	p := tea.NewProgram(initialModel())
 	if _, err := p.Run(); err != nil {
 		fmt.Printf("错误: %v\n", err)
