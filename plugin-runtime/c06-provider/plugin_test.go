@@ -630,12 +630,12 @@ func TestPlugin_Execute_ConcurrentRequests(t *testing.T) {
 		],
 		"health_check": {"enabled": false}
 	}`
-	
+
 	p := New()
 	if err := p.Init(context.Background(), json.RawMessage(config)); err != nil {
 		t.Fatalf("Init failed: %v", err)
 	}
-	
+
 	var wg sync.WaitGroup
 	for i := 0; i < 100; i++ {
 		wg.Add(1)
@@ -649,4 +649,333 @@ func TestPlugin_Execute_ConcurrentRequests(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+// === C-06 覆盖率冲刺：新增 3 个测试用例 ===
+
+func TestPlugin_ReloadConfig(t *testing.T) {
+	// 1. 创建初始插件（round-robin, 2 upstreams）
+	initialConfig := `{
+		"strategy": "round-robin",
+		"upstreams": [
+			{"name": "openai", "url": "https://api.openai.com"},
+			{"name": "anthropic", "url": "https://api.anthropic.com"}
+		],
+		"health_check": {"enabled": false}
+	}`
+
+	p := New()
+	if err := p.Init(context.Background(), json.RawMessage(initialConfig)); err != nil {
+		t.Fatalf("Init failed: %v", err)
+	}
+
+	// 2. 执行请求验证旧配置生效
+	req1 := &Request{RequestID: "test1", ModelID: "gpt-4"}
+	modifiedReq1, err := p.Execute(context.Background(), req1)
+	if err != nil {
+		t.Fatalf("Execute before reload failed: %v", err)
+	}
+	if modifiedReq1.Metadata["c06_upstream"] != "openai" {
+		t.Errorf("Expected openai, got %s", modifiedReq1.Metadata["c06_upstream"])
+	}
+
+	// 3. 热重载新配置（weighted, 3 upstreams）
+	newConfig := `{
+		"strategy": "weighted",
+		"upstreams": [
+			{"name": "openai", "weight": 50, "url": "https://api.openai.com"},
+			{"name": "anthropic", "weight": 30, "url": "https://api.anthropic.com"},
+			{"name": "google", "weight": 20, "url": "https://api.google.com"}
+		],
+		"health_check": {"enabled": false}
+	}`
+
+	err = p.ReloadConfig(context.Background(), json.RawMessage(newConfig))
+	if err != nil {
+		t.Fatalf("ReloadConfig failed: %v", err)
+	}
+
+	// 4. 验证新配置生效（策略改变 + 上游数量改变）
+	if p.config.Strategy != "weighted" {
+		t.Errorf("Expected weighted strategy, got %s", p.config.Strategy)
+	}
+	if len(p.config.Upstreams) != 3 {
+		t.Errorf("Expected 3 upstreams, got %d", len(p.config.Upstreams))
+	}
+
+	// 5. 执行请求验证新 balancer 工作
+	selections := make(map[string]int)
+	for i := 0; i < 100; i++ {
+		req := &Request{RequestID: "test", ModelID: "gpt-4"}
+		modifiedReq, err := p.Execute(context.Background(), req)
+		if err != nil {
+			t.Fatalf("Execute after reload failed: %v", err)
+		}
+		selections[modifiedReq.Metadata["c06_upstream"]]++
+	}
+
+	// 验证 weighted 分布（应该有 google 出现）
+	if selections["google"] == 0 {
+		t.Error("Expected google to be selected after reload")
+	}
+}
+
+func TestPlugin_ReloadConfig_InvalidConfig(t *testing.T) {
+	config := `{
+		"strategy": "round-robin",
+		"upstreams": [{"name": "test", "url": "http://test"}],
+		"health_check": {"enabled": false}
+	}`
+
+	p := New()
+	if err := p.Init(context.Background(), json.RawMessage(config)); err != nil {
+		t.Fatalf("Init failed: %v", err)
+	}
+
+	// 尝试重载无效配置（空 upstreams）
+	invalidConfig := `{
+		"strategy": "round-robin",
+		"upstreams": [],
+		"health_check": {"enabled": false}
+	}`
+
+	err := p.ReloadConfig(context.Background(), json.RawMessage(invalidConfig))
+	if err == nil {
+		t.Error("Expected error for empty upstreams")
+	}
+
+	// 验证旧配置仍然有效
+	req := &Request{RequestID: "test", ModelID: "gpt-4"}
+	_, err = p.Execute(context.Background(), req)
+	if err != nil {
+		t.Error("Old config should still work after failed reload")
+	}
+}
+
+func TestPlugin_GetMetrics(t *testing.T) {
+	config := `{
+		"strategy": "round-robin",
+		"upstreams": [
+			{"name": "openai", "url": "https://api.openai.com"},
+			{"name": "anthropic", "url": "https://api.anthropic.com"}
+		],
+		"health_check": {"enabled": false}
+	}`
+
+	p := New()
+	if err := p.Init(context.Background(), json.RawMessage(config)); err != nil {
+		t.Fatalf("Init failed: %v", err)
+	}
+
+	// 执行若干请求（模拟成功和失败）
+	for i := 0; i < 10; i++ {
+		req := &Request{RequestID: "test", ModelID: "gpt-4"}
+		_, err := p.Execute(context.Background(), req)
+		if err != nil {
+			t.Fatalf("Execute failed: %v", err)
+		}
+	}
+
+	// 手动增加错误计数（通过访问插件内部状态模拟）
+	p.mu.Lock()
+	p.errorCount = 3
+	p.mu.Unlock()
+
+	// 获取指标
+	metrics := p.GetMetrics()
+
+	// 验证 8 个 KPI
+	if metrics["total_requests"] != uint64(10) {
+		t.Errorf("Expected total_requests=10, got %v", metrics["total_requests"])
+	}
+
+	if metrics["total_errors"] != uint64(3) {
+		t.Errorf("Expected total_errors=3, got %v", metrics["total_errors"])
+	}
+
+	if metrics["success_count"] != uint64(7) {
+		t.Errorf("Expected success_count=7, got %v", metrics["success_count"])
+	}
+
+	successRate := metrics["success_rate"].(float64)
+	expectedRate := 0.7
+	if successRate < expectedRate-0.01 || successRate > expectedRate+0.01 {
+		t.Errorf("Expected success_rate≈%.2f, got %.2f", expectedRate, successRate)
+	}
+
+	if metrics["balancer_strategy"] != "round-robin" {
+		t.Errorf("Expected balancer_strategy=round-robin, got %v", metrics["balancer_strategy"])
+	}
+
+	upstreamHealth, ok := metrics["upstream_health"].(map[string]bool)
+	if !ok {
+		t.Error("upstream_health should be map[string]bool")
+	}
+	if len(upstreamHealth) != 2 {
+		t.Errorf("Expected 2 upstreams in health map, got %d", len(upstreamHealth))
+	}
+
+	configuredUpstreams, ok := metrics["configured_upstreams"].([]string)
+	if !ok {
+		t.Error("configured_upstreams should be []string")
+	}
+	if len(configuredUpstreams) != 2 {
+		t.Errorf("Expected 2 configured upstreams, got %d", len(configuredUpstreams))
+	}
+
+	if metrics["enabled"] != true {
+		t.Error("Expected enabled=true")
+	}
+}
+
+func TestPlugin_GetMetrics_ZeroRequests(t *testing.T) {
+	config := `{
+		"strategy": "weighted",
+		"upstreams": [{"name": "test", "url": "http://test"}],
+		"health_check": {"enabled": false}
+	}`
+
+	p := New()
+	if err := p.Init(context.Background(), json.RawMessage(config)); err != nil {
+		t.Fatalf("Init failed: %v", err)
+	}
+
+	// 未执行任何请求，直接获取指标
+	metrics := p.GetMetrics()
+
+	if metrics["total_requests"] != uint64(0) {
+		t.Error("Expected total_requests=0")
+	}
+
+	successRate := metrics["success_rate"].(float64)
+	if successRate != 0.0 {
+		t.Errorf("Expected success_rate=0.0, got %.2f", successRate)
+	}
+}
+
+func TestPlugin_ReleaseConnection(t *testing.T) {
+	// 使用 least-conn 策略
+	config := `{
+		"strategy": "least-conn",
+		"upstreams": [
+			{"name": "a", "url": "http://a"},
+			{"name": "b", "url": "http://b"}
+		],
+		"health_check": {"enabled": false}
+	}`
+
+	p := New()
+	if err := p.Init(context.Background(), json.RawMessage(config)); err != nil {
+		t.Fatalf("Init failed: %v", err)
+	}
+
+	// 1. 选择第一个上游（连接计数 +1）
+	req1 := &Request{RequestID: "test1", ModelID: "gpt-4"}
+	modifiedReq1, err := p.Execute(context.Background(), req1)
+	if err != nil {
+		t.Fatalf("Execute failed: %v", err)
+	}
+	firstUpstream := modifiedReq1.Metadata["c06_upstream"]
+
+	// 2. 选择第二个上游（连接计数 +1）
+	req2 := &Request{RequestID: "test2", ModelID: "gpt-4"}
+	modifiedReq2, err := p.Execute(context.Background(), req2)
+	if err != nil {
+		t.Fatalf("Execute failed: %v", err)
+	}
+	secondUpstream := modifiedReq2.Metadata["c06_upstream"]
+
+	// 验证两次选择不同（least-conn 应该平衡）
+	if firstUpstream == secondUpstream {
+		t.Error("Expected different upstreams for least-conn")
+	}
+
+	// 3. 释放第一个上游的连接（连接计数 -1）
+	p.ReleaseConnection(firstUpstream)
+
+	// 4. 再次选择，应该优先选择已释放的上游
+	req3 := &Request{RequestID: "test3", ModelID: "gpt-4"}
+	modifiedReq3, err := p.Execute(context.Background(), req3)
+	if err != nil {
+		t.Fatalf("Execute failed: %v", err)
+	}
+	thirdUpstream, ok := modifiedReq3.Metadata["c06_upstream"]
+	if !ok {
+		t.Fatal("c06_upstream not found in metadata")
+	}
+
+	if thirdUpstream != firstUpstream {
+		t.Errorf("Expected %s after release, got %s", firstUpstream, thirdUpstream)
+	}
+}
+
+func TestPlugin_ReleaseConnection_NonLeastConn(t *testing.T) {
+	// 使用 round-robin 策略（非 least-conn）
+	config := `{
+		"strategy": "round-robin",
+		"upstreams": [{"name": "test", "url": "http://test"}],
+		"health_check": {"enabled": false}
+	}`
+
+	p := New()
+	if err := p.Init(context.Background(), json.RawMessage(config)); err != nil {
+		t.Fatalf("Init failed: %v", err)
+	}
+
+	// 调用 ReleaseConnection 应该不报错（但无操作）
+	p.ReleaseConnection("test")
+
+	// 验证插件仍然工作
+	req := &Request{RequestID: "test", ModelID: "gpt-4"}
+	_, err := p.Execute(context.Background(), req)
+	if err != nil {
+		t.Error("Plugin should still work after ReleaseConnection on non-least-conn")
+	}
+}
+
+func TestHealthChecker_AutomaticCheckAll(t *testing.T) {
+	// 创建 HTTP Mock Server
+	requestCount := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestCount++
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	
+	upstreams := []Upstream{
+		{Name: "test1", URL: server.URL},
+		{Name: "test2", URL: server.URL},
+	}
+	
+	config := HealthCheckConfig{
+		Enabled:       true,
+		IntervalSec:   1, // 1 秒触发一次
+		TimeoutMs:     1000,
+		FailThreshold: 2,
+	}
+	
+	checker := NewHealthChecker(upstreams, config)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	
+	// 启动健康检查（会定时调用 checkAll）
+	go checker.Start(ctx)
+	
+	// 等待至少 2 个周期让 checkAll 被触发
+	time.Sleep(2500 * time.Millisecond)
+	
+	// 停止健康检查
+	checker.Stop()
+	cancel()
+	
+	// 验证 checkAll 被调用（通过 HTTP 请求计数）
+	// 预期至少 4 次请求（2 个上游 × 2 个周期）
+	if requestCount < 4 {
+		t.Errorf("Expected at least 4 health checks, got %d", requestCount)
+	}
+	
+	// 验证健康状态正常
+	if !checker.IsHealthy("test1") || !checker.IsHealthy("test2") {
+		t.Error("Expected all upstreams to be healthy after successful checks")
+	}
 }

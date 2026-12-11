@@ -102,6 +102,8 @@ const UsageEnhancedView = () => import('./views/admin/UsageEnhancedView.vue')
 const WindowQuotaUsageView = () => import('./views/billing/WindowQuotaUsage.vue')
 // 插件管理页面（2026-12-11）
 const PluginManagementView = () => import('./views/PluginManagement.vue')
+// 插件市场页面（2026-12-11）
+const MarketplaceView = () => import('./views/Marketplace.vue')
 // 2026-11-16：自更新管理页（自动检索最新版本 → 提醒 → 点击安装升级）。
 // 后端契约见 web/src/api/selfUpdate.ts（/api/admin/releases 族，super admin 档）。
 // 批 158c：P2 boardOperational 独立详细页（独立深链，呈现 background_tasks + selfcheck 全字段）
