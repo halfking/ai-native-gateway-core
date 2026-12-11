@@ -248,14 +248,14 @@ func (m model) handleEnter() (tea.Model, tea.Cmd) {
 		} else {
 			m.config.Mode = modeFull
 		}
-		
+
 		// 如果选择完整模式但没有管理员权限，显示错误
 		if m.config.Mode == modeFull && !m.isAdmin {
 			m.installError = "完整模式需要管理员权限。请以管理员身份运行或选择便携模式。"
 			m.step = stepComplete
 			return m, nil
 		}
-		
+
 		m.step = stepConfig
 		m.textInputs[0].Focus()
 	case stepConfig:

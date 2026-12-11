@@ -80,7 +80,7 @@ func TestSafeJoinPath(t *testing.T) {
 					t.Errorf("SafeJoinPath() unexpected error = %v", err)
 					return
 				}
-				
+
 				// Verify result contains the base path (may be symlink-resolved)
 				// We use Contains instead of HasPrefix to handle symlink resolution
 				cleanBase := filepath.Clean(tt.basePath)
@@ -215,7 +215,7 @@ func TestServeFile(t *testing.T) {
 					t.Errorf("ServeFile() unexpected error = %v", err)
 					return
 				}
-				
+
 				// Verify result contains base directory component
 				if !strings.Contains(result, filepath.Base(tt.baseDir)) {
 					t.Errorf("ServeFile() result %v doesn't contain base component", result)
@@ -228,31 +228,31 @@ func TestServeFile(t *testing.T) {
 func TestSafeJoinPath_RealFilesystem(t *testing.T) {
 	// Create a temporary directory for testing
 	tmpDir := t.TempDir()
-	
+
 	// Create a safe subdirectory
 	safeDir := filepath.Join(tmpDir, "safe")
 	if err := os.MkdirAll(safeDir, 0755); err != nil {
 		t.Fatalf("Failed to create test directory: %v", err)
 	}
-	
+
 	// Create a file in the safe directory
 	safeFile := filepath.Join(safeDir, "test.txt")
 	if err := os.WriteFile(safeFile, []byte("safe content"), 0644); err != nil {
 		t.Fatalf("Failed to create test file: %v", err)
 	}
-	
+
 	// Test accessing the safe file
 	result, err := SafeJoinPath(safeDir, "test.txt")
 	if err != nil {
 		t.Errorf("SafeJoinPath() failed for valid file: %v", err)
 	}
-	
+
 	// Verify the result points to the correct file (may be symlink-resolved)
 	// Check that the file exists at the returned path
 	if _, err := os.Stat(result); err != nil {
 		t.Errorf("SafeJoinPath() returned path that doesn't exist: %v", err)
 	}
-	
+
 	// Verify it's the same file by reading content
 	content, err := os.ReadFile(result)
 	if err != nil {
@@ -261,7 +261,7 @@ func TestSafeJoinPath_RealFilesystem(t *testing.T) {
 	if string(content) != "safe content" {
 		t.Errorf("File content mismatch: got %s, want 'safe content'", string(content))
 	}
-	
+
 	// Try to escape using ../
 	_, err = SafeJoinPath(safeDir, "../test.txt")
 	if err == nil {
@@ -271,18 +271,18 @@ func TestSafeJoinPath_RealFilesystem(t *testing.T) {
 
 func TestSafeJoinPath_CommonAttackVectors(t *testing.T) {
 	baseDir := "/app/uploads"
-	
+
 	attackVectors := []string{
 		"../../../etc/passwd",
-		"..\\..\\..\\windows\\system32\\config\\sam",  // Windows-style
-		"....//....//....//etc/passwd",                 // Double encoding attempt
-		"..%2F..%2F..%2Fetc%2Fpasswd",                 // URL encoded
+		"..\\..\\..\\windows\\system32\\config\\sam", // Windows-style
+		"....//....//....//etc/passwd",               // Double encoding attempt
+		"..%2F..%2F..%2Fetc%2Fpasswd",                // URL encoded
 		"../../../../../../etc/passwd",
 		"../",
 		"../../",
 		"./../../etc/passwd",
 	}
-	
+
 	for _, attack := range attackVectors {
 		t.Run("attack_"+attack, func(t *testing.T) {
 			_, err := SafeJoinPath(baseDir, attack)
@@ -325,7 +325,7 @@ func TestSafeJoinPath_EdgeCases(t *testing.T) {
 			wantErr:  false,
 		},
 	}
-	
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := SafeJoinPath(tt.basePath, tt.userPath)

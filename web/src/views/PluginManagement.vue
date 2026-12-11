@@ -1,16 +1,16 @@
 <template>
   <div class="plugin-management">
     <div class="page-header">
-      <h1>插件管理</h1>
-      <p class="subtitle">管理和配置已安装的插件</p>
+      <h1>{{ t('plugin.management.title') }}</h1>
+      <p class="subtitle">{{ t('plugin.management.subtitle') }}</p>
     </div>
 
     <el-tabs v-model="activeTab" class="plugin-tabs">
-      <el-tab-pane label="插件列表" name="list">
+      <el-tab-pane :label="t('plugin.management.tabList')" name="list">
         <PluginList />
       </el-tab-pane>
 
-      <el-tab-pane label="健康状态" name="health">
+      <el-tab-pane :label="t('plugin.management.tabHealth')" name="health">
         <PluginHealth />
       </el-tab-pane>
     </el-tabs>
@@ -19,8 +19,12 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { PluginList, PluginHealth } from '@/components/plugin'
 
+// ★ 2026-12-12 12h 审计轮：页面标题/副标题/页签此前是**硬编码中文**
+// ★ ⇒ 非中文语种下这三个文案仍是中文 ⇒ i18n 化。
+const { t } = useI18n()
 const activeTab = ref('list')
 </script>
 
@@ -37,7 +41,7 @@ const activeTab = ref('list')
   margin: 0 0 8px 0;
   font-size: 28px;
   font-weight: 600;
-  color: #303133;
+  color: #303333;
 }
 
 .subtitle {

@@ -6,25 +6,42 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"sync/atomic"
 )
 
 // Plugin implements the C-06 provider pool plugin
 type Plugin struct {
-	mu        sync.RWMutex
-	config    *Config
-	balancer  LoadBalancer
-	health    *HealthChecker
-	enabled   bool
-	
-	// Metrics
-	requestCount uint64
-	errorCount   uint64
+	mu       sync.RWMutex
+	config   *Config
+	balancer LoadBalancer
+	health   *HealthChecker
+	enabled  bool
+
+	// healthCancel 取消健康检查 goroutine。
+	//
+	// ★ 2026-12-12 12h 审计轮 D-17（异步处理异常 / goroutine 生命周期）：
+	// ★ 原实现 `go health.Start(ctx)` 用的是 **Init / ReloadConfig 的入参 ctx**。
+	// ★ Init 的 ctx 一般是插件启动 ctx（尚可），
+	// ★ 但 ReloadConfig 的 ctx 是**单次调用**的 ctx ⇒ 调用一返回，
+	// ★ 健康检查 goroutine 就随 ctx 取消而退出 ⇒ **热重载之后健康检查静默停摆**
+	// ★ （表现＝熔断/摘除再也没人做，而 UI 仍显示"健康检查已开启"）。
+	// ★ 现由插件自己持一份可取消的 ctx，生命周期跟 Shutdown 走。
+	healthCancel context.CancelFunc
+
+	// Metrics（原子计数）
+	//
+	// ★ D-18（并发锁控制 / data race）：原实现 Execute() 持的是 p.mu.**RLock**
+	// ★ 却写 p.requestCount++ / p.errorCount++ ⇒ **读锁下写共享计数器**
+	// ★ ⇒ 多请求并发时计数丢失且 -race 必红。
+	// ★ 现改为 atomic.Uint64，与锁无关。
+	requestCount atomic.Uint64
+	errorCount   atomic.Uint64
 }
 
 // Config holds the plugin configuration
 type Config struct {
-	Strategy   string     `json:"strategy"`   // round-robin, weighted, least-conn
-	Upstreams  []Upstream `json:"upstreams"`
+	Strategy    string            `json:"strategy"` // round-robin, weighted, least-conn
+	Upstreams   []Upstream        `json:"upstreams"`
 	HealthCheck HealthCheckConfig `json:"health_check"`
 }
 
@@ -37,10 +54,10 @@ type Upstream struct {
 
 // HealthCheckConfig defines health check parameters
 type HealthCheckConfig struct {
-	Enabled       bool   `json:"enabled"`
-	IntervalSec   int    `json:"interval_sec"`
-	TimeoutMs     int    `json:"timeout_ms"`
-	FailThreshold int    `json:"fail_threshold"`
+	Enabled       bool `json:"enabled"`
+	IntervalSec   int  `json:"interval_sec"`
+	TimeoutMs     int  `json:"timeout_ms"`
+	FailThreshold int  `json:"fail_threshold"`
 }
 
 // New creates a new C-06 provider pool plugin
@@ -55,11 +72,21 @@ func (p *Plugin) Name() string {
 	return "c06-provider-pool"
 }
 
+// startHealthChecker 起一个健康检查 goroutine，返回它的取消函数。
+//
+// ★ 独立于调用方 ctx（D-17）⇒ 调用方 ctx 结束不会带走健康检查。
+func startHealthChecker(upstreams []Upstream, cfg HealthCheckConfig) (*HealthChecker, context.CancelFunc) {
+	health := NewHealthChecker(upstreams, cfg)
+	if !cfg.Enabled {
+		return health, func() {}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	go health.Start(ctx)
+	return health, cancel
+}
+
 // Init initializes the plugin with configuration
 func (p *Plugin) Init(ctx context.Context, cfg json.RawMessage) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
 	var config Config
 	if err := json.Unmarshal(cfg, &config); err != nil {
 		return fmt.Errorf("failed to parse config: %w", err)
@@ -83,14 +110,24 @@ func (p *Plugin) Init(ctx context.Context, cfg json.RawMessage) error {
 	}
 
 	// Initialize health checker
-	health := NewHealthChecker(config.Upstreams, config.HealthCheck)
-	if config.HealthCheck.Enabled {
-		go health.Start(ctx)
-	}
+	health, cancel := startHealthChecker(config.Upstreams, config.HealthCheck)
 
+	p.mu.Lock()
+	oldHealth := p.health
+	oldCancel := p.healthCancel
 	p.config = &config
 	p.balancer = balancer
 	p.health = health
+	p.healthCancel = cancel
+	p.mu.Unlock()
+
+	// 旧健康检查器停掉（Stop 幂等，D-9）。
+	if oldHealth != nil {
+		oldHealth.Stop()
+	}
+	if oldCancel != nil {
+		oldCancel()
+	}
 
 	return nil
 }
@@ -98,25 +135,32 @@ func (p *Plugin) Init(ctx context.Context, cfg json.RawMessage) error {
 // Execute processes the request through the plugin
 func (p *Plugin) Execute(ctx context.Context, req *Request) (*Request, error) {
 	p.mu.RLock()
-	defer p.mu.RUnlock()
+	enabled := p.enabled
+	balancer := p.balancer
+	health := p.health
+	p.mu.RUnlock()
 
-	if !p.enabled {
+	if !enabled {
 		return req, nil
+	}
+	if balancer == nil {
+		p.errorCount.Add(1)
+		return nil, fmt.Errorf("no upstream available")
 	}
 
 	// Select upstream
-	upstream := p.balancer.Select()
+	upstream := balancer.Select()
 	if upstream == nil {
-		p.errorCount++
+		p.errorCount.Add(1)
 		return nil, fmt.Errorf("no upstream available")
 	}
 
 	// Check health
-	if p.health != nil && !p.health.IsHealthy(upstream.Name) {
+	if health != nil && !health.IsHealthy(upstream.Name) {
 		// Try next upstream
-		upstream = p.balancer.Select()
-		if upstream == nil || !p.health.IsHealthy(upstream.Name) {
-			p.errorCount++
+		upstream = balancer.Select()
+		if upstream == nil || !health.IsHealthy(upstream.Name) {
+			p.errorCount.Add(1)
 			return nil, fmt.Errorf("no healthy upstream available")
 		}
 	}
@@ -133,18 +177,25 @@ func (p *Plugin) Execute(ctx context.Context, req *Request) (*Request, error) {
 	req.ModelID = fmt.Sprintf("%s/%s", upstream.Name, originalModel)
 	req.Metadata["c06_original_model"] = originalModel
 
-	p.requestCount++
+	p.requestCount.Add(1)
 	return req, nil
 }
 
 // Shutdown gracefully shuts down the plugin
 func (p *Plugin) Shutdown(ctx context.Context) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-
 	p.enabled = false
-	if p.health != nil {
-		p.health.Stop()
+	health := p.health
+	cancel := p.healthCancel
+	p.healthCancel = nil
+	p.mu.Unlock()
+
+	// ★ 停健康检查：cancel ctx（让 Start 的 select 退出）+ Stop（幂等关 stopChan）。
+	if cancel != nil {
+		cancel()
+	}
+	if health != nil {
+		health.Stop()
 	}
 
 	return nil
@@ -182,21 +233,22 @@ func (p *Plugin) ReloadConfig(ctx context.Context, cfg json.RawMessage) error {
 		return fmt.Errorf("unknown strategy: %s", newConfig.Strategy)
 	}
 
-	newHealth := NewHealthChecker(newConfig.Upstreams, newConfig.HealthCheck)
-	if newConfig.HealthCheck.Enabled {
-		go newHealth.Start(ctx)
-	}
+	newHealth, newCancel := startHealthChecker(newConfig.Upstreams, newConfig.HealthCheck)
 
 	p.mu.Lock()
-	defer p.mu.Unlock()
-
 	oldHealth := p.health
+	oldCancel := p.healthCancel
 	p.config = &newConfig
 	p.balancer = newBalancer
 	p.health = newHealth
+	p.healthCancel = newCancel
+	p.mu.Unlock()
 
 	if oldHealth != nil {
 		oldHealth.Stop()
+	}
+	if oldCancel != nil {
+		oldCancel()
 	}
 
 	return nil
@@ -205,42 +257,56 @@ func (p *Plugin) ReloadConfig(ctx context.Context, cfg json.RawMessage) error {
 // GetMetrics returns current plugin metrics
 func (p *Plugin) GetMetrics() map[string]interface{} {
 	p.mu.RLock()
-	defer p.mu.RUnlock()
+	config := p.config
+	health := p.health
+	enabled := p.enabled
+	p.mu.RUnlock()
 
 	healthStatus := make(map[string]bool)
-	if p.health != nil {
-		healthStatus = p.health.GetHealthStatus()
+	if health != nil {
+		healthStatus = health.GetHealthStatus()
 	}
 
-	successCount := p.requestCount - p.errorCount
+	totalRequests := p.requestCount.Load()
+	totalErrors := p.errorCount.Load()
+	successCount := totalRequests - totalErrors
 	successRate := float64(0)
-	if p.requestCount > 0 {
-		successRate = float64(successCount) / float64(p.requestCount)
+	if totalRequests > 0 {
+		successRate = float64(successCount) / float64(totalRequests)
 	}
 
-	upstreamNames := make([]string, len(p.config.Upstreams))
-	for i, u := range p.config.Upstreams {
-		upstreamNames[i] = u.Name
+	// ★ D-19（nil 解引用）：原实现直接 `p.config.Upstreams` / `p.config.Strategy`
+	//   ⇒ Init 未调用或 Init 失败时 config 为 nil ⇒ **panic**。
+	//   （GetMetrics 通常被监控/健康端点调用 ⇒ 网关进程直接挂。）
+	upstreamNames := []string{}
+	strategy := ""
+	if config != nil {
+		upstreamNames = make([]string, len(config.Upstreams))
+		for i, u := range config.Upstreams {
+			upstreamNames[i] = u.Name
+		}
+		strategy = config.Strategy
 	}
 
 	return map[string]interface{}{
-		"total_requests":       p.requestCount,
-		"total_errors":         p.errorCount,
+		"total_requests":       totalRequests,
+		"total_errors":         totalErrors,
 		"success_count":        successCount,
 		"success_rate":         successRate,
-		"balancer_strategy":    p.config.Strategy,
+		"balancer_strategy":    strategy,
 		"upstream_health":      healthStatus,
 		"configured_upstreams": upstreamNames,
-		"enabled":              p.enabled,
+		"enabled":              enabled,
 	}
 }
 
 // ReleaseConnection releases a connection for least-conn balancer
 func (p *Plugin) ReleaseConnection(upstreamName string) {
 	p.mu.RLock()
-	defer p.mu.RUnlock()
+	balancer := p.balancer
+	p.mu.RUnlock()
 
-	if lc, ok := p.balancer.(*LeastConnBalancer); ok {
+	if lc, ok := balancer.(*LeastConnBalancer); ok {
 		lc.ReleaseConnection(upstreamName)
 	}
 }

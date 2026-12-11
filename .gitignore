@@ -556,3 +556,8 @@ binaries/
 .build-test/
 version.txt
 localctl/
+
+# installer-gui TUI 编译产物（★ 2026-12-11 12h 审计：ddc51c6584 把 11MB darwin/arm64
+# Mach-O 提交进仓 ⇒ tracked_binary_artifact_gate 红 ⇒ 与 2026-11-03 A14 / 12-10 localctl
+# 同族 ⇒ git rm --cached ＋ 补此行；产物由 `cd installer-gui && go build ./cmd/tui` 产出）
+installer-gui/llm-gateway-installer-tui

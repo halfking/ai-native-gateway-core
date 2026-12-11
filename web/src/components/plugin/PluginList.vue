@@ -3,20 +3,20 @@
     <div class="plugin-list__filters">
       <el-input
         v-model="filters.search"
-        placeholder="搜索插件"
+        :placeholder="t('plugin.list.searchPlaceholder')"
         clearable
         style="width: 300px"
       />
 
       <el-select
         v-model="filters.enabledFilter"
-        placeholder="全部"
+        :placeholder="t('plugin.list.filterAll')"
         clearable
         style="width: 150px"
       >
-        <el-option label="全部" :value="null" />
-        <el-option label="已启用" :value="true" />
-        <el-option label="已停用" :value="false" />
+        <el-option :label="t('plugin.list.filterAll')" :value="null" />
+        <el-option :label="t('plugin.list.filterEnabled')" :value="true" />
+        <el-option :label="t('plugin.list.filterDisabled')" :value="false" />
       </el-select>
     </div>
 
@@ -38,7 +38,7 @@
 
     <el-empty
       v-if="!loading && filteredPlugins.length === 0"
-      description="暂无插件"
+      :description="t('plugin.list.empty')"
     />
   </div>
 </template>
@@ -51,6 +51,8 @@ import PluginCard from './PluginCard.vue'
 import { listPlugins, activatePlugin, deactivatePlugin } from '@/api/plugins'
 import type { PluginInfo } from '@/types/plugin.types'
 
+// ★ 2026-12-12 12h 审计轮：筛选项/空态/反馈文案此前是**硬编码中文**
+// ★ ⇒ 非中文语种下仍是中文 ⇒ i18n 化。
 const { t } = useI18n()
 const plugins = ref<PluginInfo[]>([])
 const loading = ref(false)
@@ -83,7 +85,7 @@ async function loadPlugins() {
   try {
     plugins.value = await listPlugins()
   } catch (error) {
-    ElMessage.error('加载插件列表失败')
+    ElMessage.error(t('plugin.list.loadFailed'))
     console.error('Failed to load plugins:', error)
   } finally {
     loading.value = false
@@ -94,20 +96,20 @@ async function handleToggle(pluginId: string, enabled: boolean) {
   try {
     if (enabled) {
       await activatePlugin(pluginId)
-      ElMessage.success('插件已启用')
+      ElMessage.success(t('plugin.list.enableSuccess'))
     } else {
       await deactivatePlugin(pluginId)
-      ElMessage.success('插件已停用')
+      ElMessage.success(t('plugin.list.disableSuccess'))
     }
     await loadPlugins()
   } catch (error) {
-    ElMessage.error('切换插件状态失败')
+    ElMessage.error(t('plugin.list.toggleFailed'))
     console.error('Failed to toggle plugin:', error)
   }
 }
 
 function handleViewDetails(plugin: PluginInfo) {
-  ElMessage.info(`查看 ${plugin.display_name} 详情`)
+  ElMessage.info(t('plugin.list.viewDetails', { name: plugin.display_name }))
 }
 
 onMounted(() => {
@@ -116,6 +118,10 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.plugin-list {
+  width: 100%;
+}
+
 .plugin-list__filters {
   display: flex;
   gap: 16px;

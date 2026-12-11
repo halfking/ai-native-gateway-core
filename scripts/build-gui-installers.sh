@@ -37,7 +37,7 @@ if [ ! -d "$FRONTEND_DIR/dist" ]; then
     exit 1
 fi
 FRONTEND_BUILD_TIME=$(stat -f "%Sm" -t "%Y-%m-%d %H:%M:%S" "$FRONTEND_DIR/dist")
-echo "✅ 前端构建完成（时间：$FRONTEND_BUILD_TIME）"
+echo "✅ 前端构建完成（时间：${FRONTEND_BUILD_TIME}）"
 echo ""
 
 # Step 4: 编译 Windows GUI
@@ -50,7 +50,7 @@ if [ ! -f "$WINDOWS_EXE" ]; then
     exit 1
 fi
 WINDOWS_BUILD_TIME=$(stat -f "%Sm" -t "%Y-%m-%d %H:%M:%S" "$WINDOWS_EXE")
-echo "✅ Windows GUI 编译完成（时间：$WINDOWS_BUILD_TIME）"
+echo "✅ Windows GUI 编译完成（时间：${WINDOWS_BUILD_TIME}）"
 echo ""
 
 # Step 5: 编译 macOS GUI
@@ -63,7 +63,7 @@ if [ ! -d "$MACOS_APP" ]; then
     exit 1
 fi
 MACOS_BUILD_TIME=$(stat -f "%Sm" -t "%Y-%m-%d %H:%M:%S" "$MACOS_APP")
-echo "✅ macOS GUI 编译完成（时间：$MACOS_BUILD_TIME）"
+echo "✅ macOS GUI 编译完成（时间：${MACOS_BUILD_TIME}）"
 echo ""
 
 # Step 6: 时间戳验证（确保 GUI 使用最新前端）

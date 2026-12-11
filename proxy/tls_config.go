@@ -21,15 +21,15 @@ func configureTLSForUpstream(upstreamURL string) *tls.Config {
 	tlsConfig := &tls.Config{
 		// ServerName (SNI) must match the certificate CN or SAN
 		ServerName: extractHostnameFromURL(upstreamURL),
-		
+
 		// MinVersion and MaxVersion for security
 		MinVersion: tls.VersionTLS12,
 		MaxVersion: tls.VersionTLS13,
-		
+
 		// In production, verify certificates. Set to true only for testing.
 		InsecureSkipVerify: shouldInsecureSkipVerify(),
 	}
-	
+
 	// Load system root certificates for verification
 	rootCAs, err := x509.SystemCertPool()
 	if err != nil {
@@ -39,13 +39,13 @@ func configureTLSForUpstream(upstreamURL string) *tls.Config {
 	} else {
 		tlsConfig.RootCAs = rootCAs
 	}
-	
+
 	// Add certificate verification hook for detailed logging
 	tlsConfig.VerifyPeerCertificate = func(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) error {
 		slog.Debug("TLS peer certificate verification",
 			"cert_count", len(rawCerts),
 			"verified_chain_count", len(verifiedChains))
-		
+
 		for i, certBytes := range rawCerts {
 			cert, err := x509.ParseCertificate(certBytes)
 			if err != nil {
@@ -54,7 +54,7 @@ func configureTLSForUpstream(upstreamURL string) *tls.Config {
 					"error", err)
 				continue
 			}
-			
+
 			slog.Debug("certificate details",
 				"subject", cert.Subject.String(),
 				"issuer", cert.Issuer.String(),
@@ -62,11 +62,11 @@ func configureTLSForUpstream(upstreamURL string) *tls.Config {
 				"not_after", cert.NotAfter.Format(time.RFC3339),
 				"dns_names", cert.DNSNames)
 		}
-		
+
 		// Returning nil means the verification passed (or we're accepting it anyway)
 		return nil
 	}
-	
+
 	return tlsConfig
 }
 
@@ -79,13 +79,13 @@ func extractHostnameFromURL(urlStr string) string {
 			"error", err)
 		return ""
 	}
-	
+
 	host := u.Host
 	if idx := strings.LastIndex(host, ":"); idx != -1 {
 		// Remove port if present
 		host = host[:idx]
 	}
-	
+
 	return host
 }
 
@@ -106,7 +106,7 @@ func shouldInsecureSkipVerify() bool {
 // P0 Fix: Uses configureTLSForUpstream to properly handle certificate chains.
 func newHTTPClientWithTLS(upstreamURL string, timeout time.Duration) *http.Client {
 	tlsConfig := configureTLSForUpstream(upstreamURL)
-	
+
 	transport := &http.Transport{
 		TLSClientConfig: tlsConfig,
 		DialContext: (&net.Dialer{
@@ -114,13 +114,13 @@ func newHTTPClientWithTLS(upstreamURL string, timeout time.Duration) *http.Clien
 			KeepAlive: 30 * time.Second,
 		}).DialContext,
 		IdleConnTimeout:       90 * time.Second,
-		MaxIdleConns:   100,
+		MaxIdleConns:          100,
 		MaxIdleConnsPerHost:   10,
 		DisableCompression:    false,
 		DisableKeepAlives:     false,
 		ExpectContinueTimeout: 1 * time.Second,
 	}
-	
+
 	return &http.Client{
 		Transport: transport,
 		Timeout:   timeout,

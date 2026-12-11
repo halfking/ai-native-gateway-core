@@ -1,5 +1,47 @@
 // plugin.ts — W2 pluginrt admin form + hello i18n slots
+// ★ 2026-12-12 12h 审计轮：补齐插件管理页（列表 / 卡片 / 健康面板 / 管理页）
+// ★ 的键族。补齐前这些键在 8 个 locale 全缺 ⇒ localeKeyParity 门红、
+// ★ 且 PluginCard 的状态标签会把 'plugin.status.available' 这类**原始键路径**
+// ★ 直接渲染到界面上（vue-i18n 找不到键时回显键本身）。
+
 export default {
+  // ── 插件管理（列表 / 卡片 / 健康面板 / 管理页）──
+  essential: "أساسي",
+  version: "الإصدار",
+  details: "التفاصيل",
+  status: {
+    available: "متاح",
+    disabled: "معطّل",
+    error: "خطأ",
+  },
+  list: {
+    searchPlaceholder: "البحث عن الإضافات",
+    filterAll: "الكل",
+    filterEnabled: "مفعّلة",
+    filterDisabled: "معطّلة",
+    empty: "لا توجد إضافات بعد",
+    loadFailed: "فشل تحميل قائمة الإضافات",
+    enableSuccess: "تم تفعيل الإضافة",
+    disableSuccess: "تم تعطيل الإضافة",
+    toggleFailed: "فشل تبديل حالة الإضافة",
+    viewDetails: "عرض تفاصيل {name}",
+  },
+  health: {
+    total: "إجمالي الإضافات",
+    enabled: "مفعّلة",
+    disabled: "معطّلة",
+    errorCount: "عدد الأخطاء",
+    columnName: "اسم الإضافة",
+    columnHealth: "الحالة",
+    healthy: "سليم",
+    stopped: "متوقف",
+  },
+  management: {
+    title: "إدارة الإضافات",
+    subtitle: "إدارة الإضافات المثبتة وتهيئتها",
+    tabList: "قائمة الإضافات",
+    tabHealth: "حالة الصحة",
+  },
   settings: {
     save: "حفظ الإعدادات",
     noSchema: "لا توجد إعدادات قابلة للضبط لهذا الملحق بعد",

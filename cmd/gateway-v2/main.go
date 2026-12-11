@@ -1361,7 +1361,7 @@ func startMockProbeRunner(ctx context.Context, cfg *v2Config) (*mockprobe.Runner
 func connectDBWithRetry(ctx context.Context, poolCfg *pgxpool.Config) (*pgxpool.Pool, error) {
 	const maxAttempts = 3
 	var lastErr error
-	
+
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
 		if err == nil {
@@ -1372,9 +1372,9 @@ func connectDBWithRetry(ctx context.Context, poolCfg *pgxpool.Config) (*pgxpool.
 			}
 			return pool, nil
 		}
-		
+
 		lastErr = err
-		
+
 		// Don't sleep after the last attempt
 		if attempt < maxAttempts-1 {
 			// Exponential backoff: 1s, 2s, 4s
@@ -1384,7 +1384,7 @@ func connectDBWithRetry(ctx context.Context, poolCfg *pgxpool.Config) (*pgxpool.
 				"max_attempts", maxAttempts,
 				"backoff_seconds", backoff.Seconds(),
 				"error", err)
-			
+
 			select {
 			case <-time.After(backoff):
 				// Continue to next attempt
@@ -1393,7 +1393,7 @@ func connectDBWithRetry(ctx context.Context, poolCfg *pgxpool.Config) (*pgxpool.
 			}
 		}
 	}
-	
+
 	return nil, fmt.Errorf("failed to connect to database after %d attempts: %w", maxAttempts, lastErr)
 }
 

@@ -11,7 +11,7 @@ import (
 func TestAuthRoutes_PublicPathsAccessible(t *testing.T) {
 	apiKey := "test-api-key"
 	mw := NewAuthMiddleware(apiKey)
-	
+
 	publicPaths := []string{
 		"/healthz",
 		"/healthz/full",
@@ -25,19 +25,19 @@ func TestAuthRoutes_PublicPathsAccessible(t *testing.T) {
 		"/theme-init.js",
 		"/user-agreement.html",
 	}
-	
+
 	handler := mw.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("OK"))
 	}))
-	
+
 	for _, path := range publicPaths {
 		t.Run(path, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, path, nil)
 			w := httptest.NewRecorder()
-			
+
 			handler.ServeHTTP(w, req)
-			
+
 			if w.Code != http.StatusOK {
 				t.Errorf("Public path %s should be accessible without auth, got status %d", path, w.Code)
 			}
@@ -50,7 +50,7 @@ func TestAuthRoutes_PublicPathsAccessible(t *testing.T) {
 func TestAuthRoutes_ProtectedPathsRequireAuth(t *testing.T) {
 	apiKey := "test-api-key"
 	mw := NewAuthMiddleware(apiKey)
-	
+
 	protectedPaths := []string{
 		"/v1/chat/completions",
 		"/v1/messages",
@@ -58,31 +58,31 @@ func TestAuthRoutes_ProtectedPathsRequireAuth(t *testing.T) {
 		"/some/random/path",
 		"/data/sensitive.json",
 	}
-	
+
 	handler := mw.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("OK"))
 	}))
-	
+
 	for _, path := range protectedPaths {
 		t.Run(path+"_without_auth", func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, path, nil)
 			w := httptest.NewRecorder()
-			
+
 			handler.ServeHTTP(w, req)
-			
+
 			if w.Code == http.StatusOK {
 				t.Errorf("Protected path %s should require auth but was accessible", path)
 			}
 		})
-		
+
 		t.Run(path+"_with_valid_auth", func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, path, nil)
 			req.Header.Set("Authorization", "Bearer "+apiKey)
 			w := httptest.NewRecorder()
-			
+
 			handler.ServeHTTP(w, req)
-			
+
 			if w.Code != http.StatusOK {
 				t.Errorf("Protected path %s with valid auth should be accessible, got status %d", path, w.Code)
 			}
@@ -94,37 +94,37 @@ func TestAuthRoutes_ProtectedPathsRequireAuth(t *testing.T) {
 func TestAuthRoutes_PrefixBypassPaths(t *testing.T) {
 	apiKey := "test-api-key"
 	mw := NewAuthMiddleware(apiKey)
-	
+
 	// These paths should bypass auth at the global level
 	// (but may have their own auth at handler level)
 	bypassPrefixes := map[string][]string{
-		"/api/":           {"/api/health", "/api/v1/users"},
-		"/admin/":         {"/admin/dashboard", "/admin/settings"},
-		"/assets/":        {"/assets/style.css", "/assets/app.js"},
-		"/maintain/":      {"/maintain/status", "/maintain/config"},
-		"/maintain-api/":  {"/maintain-api/endpoints"},
-		"/plugins/":       {"/plugins/list", "/plugins/install"},
-		"/mock/":          {"/mock/v1/chat/completions"},
-		"/m/":             {"/m/dashboard"},
-		"/m-assets/":      {"/m-assets/mobile.css"},
-		"/mcp":            {"/mcp/tools", "/mcp/control/status"},
+		"/api/":          {"/api/health", "/api/v1/users"},
+		"/admin/":        {"/admin/dashboard", "/admin/settings"},
+		"/assets/":       {"/assets/style.css", "/assets/app.js"},
+		"/maintain/":     {"/maintain/status", "/maintain/config"},
+		"/maintain-api/": {"/maintain-api/endpoints"},
+		"/plugins/":      {"/plugins/list", "/plugins/install"},
+		"/mock/":         {"/mock/v1/chat/completions"},
+		"/m/":            {"/m/dashboard"},
+		"/m-assets/":     {"/m-assets/mobile.css"},
+		"/mcp":           {"/mcp/tools", "/mcp/control/status"},
 	}
-	
+
 	handler := mw.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("OK"))
 	}))
-	
+
 	for prefix, paths := range bypassPrefixes {
 		for _, path := range paths {
 			t.Run(path, func(t *testing.T) {
 				req := httptest.NewRequest(http.MethodGet, path, nil)
 				w := httptest.NewRecorder()
-				
+
 				handler.ServeHTTP(w, req)
-				
+
 				if w.Code != http.StatusOK {
-					t.Errorf("Prefix bypass path %s (prefix %s) should bypass global auth, got status %d", 
+					t.Errorf("Prefix bypass path %s (prefix %s) should bypass global auth, got status %d",
 						path, prefix, w.Code)
 				}
 			})
@@ -137,39 +137,39 @@ func TestAuthRoutes_PrefixBypassPaths(t *testing.T) {
 func TestAuthRoutes_SPANavigationBypass(t *testing.T) {
 	apiKey := "test-api-key"
 	mw := NewAuthMiddleware(apiKey)
-	
+
 	spaRoutes := []string{
 		"/dashboard",
 		"/login",
 		"/routing-v2/models",
 		"/users/profile",
 	}
-	
+
 	handler := mw.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("OK"))
 	}))
-	
+
 	for _, route := range spaRoutes {
 		t.Run(route+"_browser_navigation", func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, route, nil)
 			req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9")
 			w := httptest.NewRecorder()
-			
+
 			handler.ServeHTTP(w, req)
-			
+
 			if w.Code != http.StatusOK {
 				t.Errorf("SPA route %s with Accept: text/html should bypass auth, got status %d", route, w.Code)
 			}
 		})
-		
+
 		t.Run(route+"_api_request", func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, route, nil)
 			req.Header.Set("Accept", "application/json")
 			w := httptest.NewRecorder()
-			
+
 			handler.ServeHTTP(w, req)
-			
+
 			// API requests (non-HTML Accept) should require auth
 			if w.Code == http.StatusOK {
 				t.Errorf("SPA route %s with Accept: application/json should require auth", route)
@@ -183,18 +183,18 @@ func TestAuthRoutes_SPANavigationBypass(t *testing.T) {
 func TestAuthRoutes_AnthropicAPIKeyHeader(t *testing.T) {
 	apiKey := "test-api-key"
 	mw := NewAuthMiddleware(apiKey)
-	
+
 	handler := mw.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("OK"))
 	}))
-	
+
 	req := httptest.NewRequest(http.MethodPost, "/v1/messages", nil)
 	req.Header.Set("x-api-key", apiKey)
 	w := httptest.NewRecorder()
-	
+
 	handler.ServeHTTP(w, req)
-	
+
 	if w.Code != http.StatusOK {
 		t.Errorf("Request with valid x-api-key should be authenticated, got status %d", w.Code)
 	}
@@ -204,12 +204,12 @@ func TestAuthRoutes_AnthropicAPIKeyHeader(t *testing.T) {
 func TestAuthRoutes_InvalidCredentialsRejected(t *testing.T) {
 	apiKey := "correct-api-key"
 	mw := NewAuthMiddleware(apiKey)
-	
+
 	handler := mw.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("OK"))
 	}))
-	
+
 	tests := []struct {
 		name   string
 		header string
@@ -231,15 +231,15 @@ func TestAuthRoutes_InvalidCredentialsRejected(t *testing.T) {
 			value:  "Invalid format",
 		},
 	}
-	
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 			req.Header.Set(tt.header, tt.value)
 			w := httptest.NewRecorder()
-			
+
 			handler.ServeHTTP(w, req)
-			
+
 			if w.Code == http.StatusOK {
 				t.Errorf("Request with invalid credentials should be rejected, got status %d", w.Code)
 			}
@@ -251,17 +251,17 @@ func TestAuthRoutes_InvalidCredentialsRejected(t *testing.T) {
 // all requests pass through (auth disabled)
 func TestAuthRoutes_NoAuthWhenKeyEmpty(t *testing.T) {
 	mw := NewAuthMiddleware("") // Empty API key = auth disabled
-	
+
 	handler := mw.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("OK"))
 	}))
-	
+
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 	w := httptest.NewRecorder()
-	
+
 	handler.ServeHTTP(w, req)
-	
+
 	if w.Code != http.StatusOK {
 		t.Errorf("When API key is empty, auth should be disabled, got status %d", w.Code)
 	}
@@ -272,12 +272,12 @@ func TestAuthRoutes_NoAuthWhenKeyEmpty(t *testing.T) {
 func TestAuthRoutes_SecurityBoundary(t *testing.T) {
 	apiKey := "test-api-key"
 	mw := NewAuthMiddleware(apiKey)
-	
+
 	handler := mw.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("OK"))
 	}))
-	
+
 	tests := []struct {
 		path         string
 		requiresAuth bool
@@ -294,14 +294,14 @@ func TestAuthRoutes_SecurityBoundary(t *testing.T) {
 		{"/logo-icon.png", false, "public asset"},
 		{"/some-random-path.json", true, "unknown paths require auth"},
 	}
-	
+
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, tt.path, nil)
 			w := httptest.NewRecorder()
-			
+
 			handler.ServeHTTP(w, req)
-			
+
 			if tt.requiresAuth {
 				if w.Code == http.StatusOK {
 					t.Errorf("%s (%s) should require auth but was accessible", tt.path, tt.description)

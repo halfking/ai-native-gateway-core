@@ -2189,12 +2189,12 @@ dd_require_211_live_primary() {
   
   # 步骤 1: 读取 nginx upstream 端口
   if ! _primary="$(dd_upstream_port)"; then
-    die "无法从 nginx 配置读取当前活跃槽端口（配置文件: $DD_NGINX_CONF, upstream: $DD_NGINX_UPSTREAM）"
+    die "无法从 nginx 配置读取当前活跃槽端口（配置文件: ${DD_NGINX_CONF}, upstream: ${DD_NGINX_UPSTREAM}）"
   fi
   
   # 步骤 2: 验证端口是已知的槽位端口
   if [[ "$_primary" != "$DD_SLOT_A_PORT" && "$_primary" != "$DD_SLOT_B_PORT" ]]; then
-    die "nginx upstream 指向未知端口 $_primary（已知槽位: a=$DD_SLOT_A_PORT, b=$DD_SLOT_B_PORT）"
+    die "nginx upstream 指向未知端口 ${_primary}（已知槽位: a=${DD_SLOT_A_PORT}, b=${DD_SLOT_B_PORT}）"
   fi
   
   # 确定槽位名称
@@ -2225,7 +2225,7 @@ dd_require_211_live_primary() {
   
   if [[ "$_container_status" != "running" ]]; then
     # 容器停止了，尝试启动
-    warn "容器状态: $_container_status，正在启动容器..."
+    warn "容器状态: ${_container_status}，正在启动容器..."
     if ssh -o BatchMode=yes -n "$DD_SSH_TARGET" \
       "docker start ${DD_CONTAINER_PREFIX}-${_slot_name}" >/dev/null 2>&1; then
       log "容器已启动，等待应用就绪..."

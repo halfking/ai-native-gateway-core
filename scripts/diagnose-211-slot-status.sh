@@ -129,7 +129,7 @@ for port in 8781 8783; do
                 echo "      ⚠ status 不是 ready/ok/healthy"
             fi
         else
-            echo "      ✗ HTTP $http_code（期望 200）"
+            echo "      ✗ HTTP ${http_code}（期望 200）"
         fi
     fi
     echo

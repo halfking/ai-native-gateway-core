@@ -53,12 +53,20 @@ func (s *pluginSettingsSaver) SaveAndReconcile(pluginID string, config map[strin
 	pluginSettingsMu.Lock()
 	defer pluginSettingsMu.Unlock()
 	ymlPath := pluginruntime.ResolvePluginsYMLPath(s.pluginsDir)
-	f, _, err := pluginruntime.LoadPluginsFile(ymlPath)
+	// ★ 2026-12-12 12h 审计轮 D-6（并发锁控制 / 丢更新）：
+	//   文件的「读-改-写」改由 pluginruntime.UpdatePluginsFile 承担 ——
+	//   它用的是 **pluginruntime.PluginsYMLMu**，与 admin 插件管理 handler 的
+	//   activate/deactivate（同一轮新增）**共用同一把锁**。
+	//   此前本路径用 cmd/gateway 私有的 pluginSettingsMu，而 admin 路径**完全无锁**
+	//   ⇒ 两把锁互不可见 ⇒ 两个写者各读各的旧快照再写回 ⇒ 并发改不同插件时
+	//   后写者用陈旧快照覆盖前者（丢更新）。
+	//   ★ pluginSettingsMu 的职责收窄为「reconciler 指针互斥」（D-9），
+	//   文件互斥下沉到数据的家（plugin-runtime）。
+	f, err := pluginruntime.UpdatePluginsFile(ymlPath, func(f *pluginruntime.PluginsFile) error {
+		pluginruntime.UpsertPluginConfig(f, pluginID, okConfig)
+		return nil
+	})
 	if err != nil {
-		return http.StatusInternalServerError, fmt.Sprintf("plugins.yml load failed: %v", err)
-	}
-	pluginruntime.UpsertPluginConfig(&f, pluginID, okConfig)
-	if err := pluginruntime.SavePluginsFile(ymlPath, f); err != nil {
 		return http.StatusInternalServerError, fmt.Sprintf("plugins.yml write failed: %v", err)
 	}
 	// 复用现有 reconciler 在位状态（Active 插件不重启，仅配置刷新）；legacy
@@ -72,7 +80,7 @@ func (s *pluginSettingsSaver) SaveAndReconcile(pluginID string, config map[strin
 		}
 	}
 	if rt != nil {
-		cs := pluginruntime.ComposeDesired(s.manifests, f)
+		cs := pluginruntime.ComposeDesired(s.manifests, *f)
 		on, cfg := pluginruntime.DesiredMaps(cs)
 		rt.Reconcile(on, cfg)
 	}

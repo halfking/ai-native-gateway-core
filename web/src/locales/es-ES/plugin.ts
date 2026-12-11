@@ -1,5 +1,47 @@
 // plugin.ts — W2 pluginrt admin form + hello i18n slots
+// ★ 2026-12-12 12h 审计轮：补齐插件管理页（列表 / 卡片 / 健康面板 / 管理页）
+// ★ 的键族。补齐前这些键在 8 个 locale 全缺 ⇒ localeKeyParity 门红、
+// ★ 且 PluginCard 的状态标签会把 'plugin.status.available' 这类**原始键路径**
+// ★ 直接渲染到界面上（vue-i18n 找不到键时回显键本身）。
+
 export default {
+  // ── 插件管理（列表 / 卡片 / 健康面板 / 管理页）──
+  essential: "Esencial",
+  version: "Versión",
+  details: "Detalles",
+  status: {
+    available: "Disponible",
+    disabled: "Deshabilitado",
+    error: "Error",
+  },
+  list: {
+    searchPlaceholder: "Buscar plugins",
+    filterAll: "Todos",
+    filterEnabled: "Activados",
+    filterDisabled: "Deshabilitados",
+    empty: "Todavía no hay plugins",
+    loadFailed: "No se pudo cargar la lista de plugins",
+    enableSuccess: "Plugin activado",
+    disableSuccess: "Plugin desactivado",
+    toggleFailed: "No se pudo cambiar el estado del plugin",
+    viewDetails: "Ver detalles de {name}",
+  },
+  health: {
+    total: "Total de plugins",
+    enabled: "Activados",
+    disabled: "Deshabilitados",
+    errorCount: "Errores",
+    columnName: "Nombre del plugin",
+    columnHealth: "Estado",
+    healthy: "Correcto",
+    stopped: "Detenido",
+  },
+  management: {
+    title: "Gestión de plugins",
+    subtitle: "Gestionar y configurar los plugins instalados",
+    tabList: "Lista de plugins",
+    tabHealth: "Estado de salud",
+  },
   settings: {
     save: "Guardar ajustes",
     noSchema: "Este complemento aún no tiene ajustes",

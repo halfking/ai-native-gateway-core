@@ -102,8 +102,14 @@ const UsageEnhancedView = () => import('./views/admin/UsageEnhancedView.vue')
 const WindowQuotaUsageView = () => import('./views/billing/WindowQuotaUsage.vue')
 // 插件管理页面（2026-12-11）
 const PluginManagementView = () => import('./views/PluginManagement.vue')
-// 插件市场页面（2026-12-11）
-const MarketplaceView = () => import('./views/Marketplace.vue')
+// ★ 2026-12-12 12h 审计轮（Marketplace 未接线）：此前这里 import 了
+//   MarketplaceView 却**从未注册路由** ⇒ 整个插件市场页面不可达；
+//   而后端 `/api/v1/marketplace/*` 在 Go 侧**没有任何实现**
+//   （grep -rn marketplace --include=*.go 零命中）⇒ 组件里是硬编码占位数据。
+//   ⇒ 现摘掉这个死 import（路由一旦注册就会指向一个必然 404 的页面 ⇒
+//   「假装可用」）；待属主拍板「落地后端 or 摘除整条链」后再一并接上。
+//   ★ 视图与组件仍留在仓里（views/Marketplace.vue、components/marketplace/*、
+//   ★ api/marketplace.ts），未删除，便于后续接线。
 // 2026-11-16：自更新管理页（自动检索最新版本 → 提醒 → 点击安装升级）。
 // 后端契约见 web/src/api/selfUpdate.ts（/api/admin/releases 族，super admin 档）。
 // 批 158c：P2 boardOperational 独立详细页（独立深链，呈现 background_tasks + selfcheck 全字段）

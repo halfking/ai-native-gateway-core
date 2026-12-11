@@ -4,7 +4,7 @@
       <el-col :xs="24" :sm="12" :md="6">
         <el-card>
           <div class="metric">
-            <h3>插件总数</h3>
+            <h3>{{ t('plugin.health.total') }}</h3>
             <p class="metric__value">{{ plugins.length }}</p>
           </div>
         </el-card>
@@ -13,7 +13,7 @@
       <el-col :xs="24" :sm="12" :md="6">
         <el-card>
           <div class="metric">
-            <h3>已启用</h3>
+            <h3>{{ t('plugin.health.enabled') }}</h3>
             <p class="metric__value metric__value--success">{{ enabledCount }}</p>
           </div>
         </el-card>
@@ -22,7 +22,7 @@
       <el-col :xs="24" :sm="12" :md="6">
         <el-card>
           <div class="metric">
-            <h3>已停用</h3>
+            <h3>{{ t('plugin.health.disabled') }}</h3>
             <p class="metric__value metric__value--warning">{{ disabledCount }}</p>
           </div>
         </el-card>
@@ -31,7 +31,7 @@
       <el-col :xs="24" :sm="12" :md="6">
         <el-card>
           <div class="metric">
-            <h3>错误数</h3>
+            <h3>{{ t('plugin.health.errorCount') }}</h3>
             <p class="metric__value metric__value--danger">{{ errorCount }}</p>
           </div>
         </el-card>
@@ -40,9 +40,9 @@
 
     <el-card class="plugin-health__table">
       <el-table v-loading="loading" :data="plugins" stripe>
-        <el-table-column prop="display_name" label="插件名称" min-width="150" />
-        
-        <el-table-column label="状态" width="120">
+        <el-table-column prop="display_name" :label="t('plugin.health.columnName')" min-width="150" />
+
+        <el-table-column :label="t('common.table.status')" width="120">
           <template #default="{ row }">
             <el-tag :type="getStatusType(row.status)">
               {{ getStatusText(row.status) }}
@@ -50,20 +50,20 @@
           </template>
         </el-table-column>
 
-        <el-table-column label="健康" width="120">
+        <el-table-column :label="t('plugin.health.columnHealth')" width="120">
           <template #default="{ row }">
             <el-tag :type="row.enabled ? 'success' : 'info'">
-              {{ row.enabled ? '健康' : '已停止' }}
+              {{ row.enabled ? t('plugin.health.healthy') : t('plugin.health.stopped') }}
             </el-tag>
           </template>
         </el-table-column>
 
-        <el-table-column prop="version" label="版本" width="120" />
+        <el-table-column prop="version" :label="t('plugin.version')" width="120" />
 
-        <el-table-column label="操作" width="100">
+        <el-table-column :label="t('common.table.actions')" width="100">
           <template #default="{ row }">
             <el-button size="small" @click="handleViewDetails(row)">
-              详情
+              {{ t('plugin.details') }}
             </el-button>
           </template>
         </el-table-column>
@@ -79,6 +79,10 @@ import { useI18n } from 'vue-i18n'
 import { listPlugins } from '@/api/plugins'
 import type { PluginInfo } from '@/types/plugin.types'
 
+// ★ 2026-12-12 12h 审计轮：指标卡标题/列头/状态文案/反馈此前是**硬编码中文**
+// ★ ⇒ 非中文语种下仍是中文 ⇒ i18n 化。
+// ★ 状态文案改用 plugin.status.* 键族 ⇒ 与 PluginCard 的状态标签**同一口径**
+// ★ （此前两处各写一套中文，且前端 TS 类型只有 available|disabled|error 三态）。
 const { t } = useI18n()
 const plugins = ref<PluginInfo[]>([])
 const loading = ref(false)
@@ -98,9 +102,9 @@ function getStatusType(status: string) {
 
 function getStatusText(status: string) {
   switch (status) {
-    case 'available': return '可用'
-    case 'disabled': return '已停用'
-    case 'error': return '错误'
+    case 'available': return t('plugin.status.available')
+    case 'disabled': return t('plugin.status.disabled')
+    case 'error': return t('plugin.status.error')
     default: return status
   }
 }
@@ -112,7 +116,7 @@ async function loadPlugins() {
     plugins.value = result || []
   } catch (error) {
     plugins.value = []
-    ElMessage.error('加载插件列表失败')
+    ElMessage.error(t('plugin.list.loadFailed'))
     console.error('Failed to load plugins:', error)
   } finally {
     loading.value = false
@@ -120,7 +124,7 @@ async function loadPlugins() {
 }
 
 function handleViewDetails(plugin: PluginInfo) {
-  ElMessage.info(`查看 ${plugin.display_name} 详情`)
+  ElMessage.info(t('plugin.list.viewDetails', { name: plugin.display_name }))
 }
 
 onMounted(() => {

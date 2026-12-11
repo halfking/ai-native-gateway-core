@@ -3,6 +3,12 @@
 # ★ 键**不含行号**（★ L177 纪律 ★）⇒ ★ 别的路由增删**不会**让本表过期 ★★
 # ★ ★ 新增一条盲区 ⇒ 门红（★ 请登记它、★ 或修掉它 ★）★
 # ★ ★ 少了一条盲区 ⇒ 门红（★ 请更新本表 ★）★
+# ★ 2026-12-12（12h 审计轮·C06 插件接线轮）：C06 把插件路由从 `servePluginAPI` catch-all
+# ★ 改接线到 `pluginMgmtHandler.RegisterPluginRoutes` ⇒ 登记形态随之变化：
+# ★   · `/api/v1/plugins`（bare-ident）与 `/api/v1/plugins/`（bare-ident）实测归零
+# ★     （旧的两处 `mux.HandleFunc("/api/v1/plugins", …)` 恒等形态已不存在）⇒ 本表删除这两条；
+# ★   · `/api/v1/plugins/`（func-lit）实测 2→3（新接线多一处 func 字面量形态）；
+# ★   · `/api/v1/plugins/{id}/settings`（bare-ident）实测 1→2（settings 读与写两条独立挂载）。
 /	bare-ident	3
 /	func-lit	1
 /.well-known/oauth-protected-resource	bare-ident	1
@@ -31,12 +37,10 @@
 /api/tenant/	bare-ident	1
 /api/v1/approvals/	func-lit	1
 /api/v1/healthz	func-lit	1
-/api/v1/plugins	bare-ident	1
 /api/v1/plugins	func-lit	1
-/api/v1/plugins/	bare-ident	1
-/api/v1/plugins/	func-lit	2
+/api/v1/plugins/	func-lit	3
 /api/v1/plugins/events	bare-ident	1
-/api/v1/plugins/{id}/settings	bare-ident	1
+/api/v1/plugins/{id}/settings	bare-ident	2
 /error/	func-lit	1
 /fast/	func-lit	1
 /health	func-lit	4

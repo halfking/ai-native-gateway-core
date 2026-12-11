@@ -7020,6 +7020,11 @@ func main() {
 		slog.Error("plugin runtime configuration invalid", "error", runtimeConfigErr)
 		os.Exit(1)
 	}
+	// 防御性默认值：当环境变量和配置都未设置时，使用 ./plugins
+	if pluginsDir == "" {
+		pluginsDir = "./plugins"
+		slog.Info("plugin directory defaulting to ./plugins", "reason", "LLM_GATEWAY_PLUGINS_DIR unset")
+	}
 	var pluginController *controller.Controller
 	var sup *pluginruntime.Supervisor // P12: hoisted so the install handler can use it when plugins are enabled
 	var pluginManifests []*pluginruntime.Manifest
@@ -7194,66 +7199,48 @@ func main() {
 	)
 	// SSE endpoint: GET /api/v1/plugins/events (public for Shell consumption)
 	pluginEventsSSE := pluginapi.ServePluginEventsSSE(pluginEventBus)
-	// activate/deactivate需鉴权；wrap为AdminMiddleware handler
-	activateHandler := admin.AdminMiddleware(
-		http.HandlerFunc(pluginapiHandler.ActivatePluginHandler),
-		dbConn.Pool(), cfg.SecretKey,
-	)
-	deactivateHandler := admin.AdminMiddleware(
-		http.HandlerFunc(pluginapiHandler.DeactivatePluginHandler),
-		dbConn.Pool(), cfg.SecretKey,
-	)
 
-	servePluginAPI := func(w http.ResponseWriter, r *http.Request) {
-		rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/plugins"), "/")
-		// POST activate/deactivate: 需admin权限
-		if r.Method == http.MethodPost {
-			switch {
-			case strings.HasSuffix(rest, "/activate"):
-				activateHandler.ServeHTTP(w, r)
-				return
-			case strings.HasSuffix(rest, "/deactivate"):
-				deactivateHandler.ServeHTTP(w, r)
-				return
-			default:
-				// 其他POST请求（如settings）走settingsHandler
-				settingsHandler.ServeHTTP(w, r)
-				return
-			}
-		}
-		if r.Method != http.MethodGet {
-			// ★ 2026-11-30 12h 审计轮 D-1 收口：此前**所有**非 GET 方法都落到
-			//   只支持 GET 的 settingsHandler ⇒ PUT /settings 恒 405（特性不可达）。
-			//   现只保留 POST（activate/deactivate 的兜底），PUT/DELETE 交专属路由；
-			//   专属 pattern（"PUT /api/v1/plugins/{id}/settings"）本就是更具体
-			//   的匹配、恒胜出本 catch-all，此处收窄是为多段畸形 URL 不被误吞。
-			if r.Method == http.MethodPost {
-				settingsHandler.ServeHTTP(w, r)
-				return
-			}
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		// GET请求：list/get公开，settings需鉴权
-		switch {
-		case rest == "" || rest == "manifests":
-			pluginapiHandler.ListPluginsHandler(w, r)
-		case strings.HasSuffix(rest, "/settings"):
-			settingsHandler.ServeHTTP(w, r)
-		default:
-			pluginapiHandler.GetPluginHandler(w, r)
-		}
-	}
+	// servePluginAPI 已移除 - 由 pluginMgmtHandler.RegisterPluginRoutes 替代（持久化版本）
 
-	mux.HandleFunc("GET /api/v1/plugins", servePluginAPI)
+	// Plugin Management API (B 轨：后端插件管理) - 持久化版本
+	// 核心的 list/get/activate/deactivate/nav 端点由 pluginMgmtHandler 处理（持久化到 plugins.yml）
+	//
+	// ★ 2026-12-12 12h 审计轮 D-5：handler 改为收 **pluginsDir**（而不是构造期
+	//   算死的 plugins.yml 路径）⇒ 每次读都按加载器同一套规则解析路径
+	//   （先同级、再 inside），避免「另写一份到加载器不读的位置」。
+	pluginMgmtHandler := admin.NewPluginManagementHandler(pluginRegistry, sup, pluginsDir)
+	// ★ D-8（流程闭环）：activate/deactivate 写完 plugins.yml 后立即重算并应用
+	//   期望态 ⇒ 写盘即生效（此前只在进程启动时 reconcile 一次 ⇒ 要等重启）。
+	pluginMgmtHandler.SetReconcile(func() error {
+		rt := reconcilePluginsFromYML(sup, pluginRegistry, pluginManifests, pluginsDir)
+		if rt == nil {
+			return fmt.Errorf("reconcile produced no reconciler")
+		}
+		return nil
+	})
+	pluginMgmtHandler.RegisterPluginRoutes(mux, func(h http.HandlerFunc) http.HandlerFunc {
+		return admin.AdminMiddleware(h, dbConn.Pool(), cfg.SecretKey)
+	})
+	// ★ D-20（流程闭环）：C06 接线把 activate/deactivate 改到了 pluginMgmtHandler
+	//   （写 plugins.yml 期望态）⇒ pluginapi 的**运行期停用覆盖层**不再被写
+	//   ⇒ `pluginDisabledGate`（= pluginapiHandler.IsDisabled）恒 false
+	//   ⇒ HealthLoop 的 ShouldCheck 恒放行 ⇒ **管理员手动停用的插件会被健康循环复活**
+	//   （D-S1 保护原样回归）⇒ 现把期望态变化同步回该覆盖层。
+	pluginMgmtHandler.SetDesiredChangeHook(func(pluginID string, enabled bool) {
+		pluginapiHandler.SetDisabled(pluginID, !enabled)
+	})
+
+	// 独立路由：events SSE（公开）和老 plugin-nav API（需鉴权）
 	mux.HandleFunc("GET /api/v1/plugins/events", pluginEventsSSE)
-	mux.HandleFunc("/api/v1/plugins/", servePluginAPI)
 	mux.Handle("/api/v1/plugin-nav", admin.AdminMiddleware(
 		func(w http.ResponseWriter, r *http.Request) {
 			pluginruntime.NavHandler(pluginRegistry, pluginruntime.ViewerFromRequest).ServeHTTP(w, r)
 		},
 		dbConn.Pool(), cfg.SecretKey,
 	))
+
+	// Settings 读取：GET /api/v1/plugins/{id}/settings（需鉴权）
+	mux.Handle("GET /api/v1/plugins/{id}/settings", settingsHandler)
 
 	// P12: plugin installer — manual install trigger via admin API.
 	// Catalog base URL + platform/arch come from env; gateway version from version.json.
@@ -7292,20 +7279,8 @@ func main() {
 	if pluginController != nil {
 		lifecycle = configManagedPluginControl{}
 	}
-	// D-S4（2026-11-14 审计轮）：activate/deactivate 路由归一。此前 dedicated
-	// 单段路由（{id}/activate）按 ServeMux 优先级恒胜出 servePluginAPI 的
-	// catch-all 分发，pluginapi 的编排+disabled 覆盖层只在多段畸形 URL 可达，
-	// 且 lifecycle 路径从不更新 disabled ⇒ GET 清单恒报 Enabled=true。
-	// 现两条路径统一委派 pluginapiHandler（幂等 activate + disabled 覆盖层），
-	// uninstall 仍走 lifecycle（pluginapi 无此动作）。
-	mux.Handle("POST /api/v1/plugins/{id}/activate", admin.AdminMiddleware(
-		http.HandlerFunc(pluginapiHandler.ActivatePluginHandler),
-		dbConn.Pool(), cfg.SecretKey,
-	))
-	mux.Handle("POST /api/v1/plugins/{id}/deactivate", admin.AdminMiddleware(
-		http.HandlerFunc(pluginapiHandler.DeactivatePluginHandler),
-		dbConn.Pool(), cfg.SecretKey,
-	))
+	// activate/deactivate 已由 pluginMgmtHandler.RegisterPluginRoutes 注册（持久化到 plugins.yml）
+	// 移除此前的 pluginapiHandler 路由（内存状态版本）以避免冲突
 	mux.Handle("POST /api/v1/plugins/{id}/uninstall", admin.AdminMiddleware(
 		makePluginUninstallHandler(lifecycle),
 		dbConn.Pool(), cfg.SecretKey,

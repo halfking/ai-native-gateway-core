@@ -7,9 +7,55 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"gopkg.in/yaml.v3"
 )
+
+// PluginsYMLMu 串行化 plugins.yml 的「读-改-写」全序列。
+//
+// ★ 2026-12-12 12h 审计轮 D-6（并发锁控制）：
+// ★ plugins.yml 是**多个写者**共享的一份文件：
+// ★   ① `cmd/gateway/plugin_reconcile_init.go` 的 settings-save handler
+// ★      （此前用**包内私有**的 pluginSettingsMu 串行化）；
+// ★   ② `admin.PluginManagementHandler` 的 activate/deactivate
+// ★      （2026-12-11 新增，**完全没有锁**）。
+// ★ 两把锁互不可见 ⇒ 两个写者各自 load→mutate→save ⇒ **丢更新**
+// ★ （A 改插件 x、B 改插件 y，A 的写回覆盖 B 的改动）。
+// ★ ⇒ 把锁**下沉到本包**（数据的家），让所有写者共用一把。
+//
+// ★ 粒度：覆盖 load→mutate→save **全序列**（不是只包住 save）
+// ★ ⇒ 读到的快照与写出的内容之间不允许别的写者插入。
+var PluginsYMLMu sync.Mutex
+
+// UpdatePluginsFile 在**全局锁**内完成 plugins.yml 的「读-改-写」全序列。
+//
+// mutate 收到的是读到的快照；它就地修改即可。返回写出的文件内容。
+//
+// ★ 为什么不让调用方自己拿锁：锁必须覆盖 load→mutate→save 三步，
+// ★ 若调用方只锁住 save，前面两步仍会交错 ⇒ 丢更新。
+// ★ 本函数把这三步封在一把锁里，调用方无法漏。
+func UpdatePluginsFile(path string, mutate func(f *PluginsFile) error) (*PluginsFile, error) {
+	PluginsYMLMu.Lock()
+	defer PluginsYMLMu.Unlock()
+
+	f, exists, err := LoadPluginsFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		f = PluginsFile{Plugins: []PluginsRow{}}
+	}
+	if mutate != nil {
+		if err := mutate(&f); err != nil {
+			return nil, err
+		}
+	}
+	if err := SavePluginsFile(path, f); err != nil {
+		return nil, err
+	}
+	return &f, nil
+}
 
 // plugins.yml is the desired-state SSOT for which plugins are on and each
 // one's config (magpie semantics). Path is beside the plugins install dir

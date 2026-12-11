@@ -1,5 +1,47 @@
 // plugin.ts — W2 pluginrt admin form + hello i18n slots
+// ★ 2026-12-12 12h 审计轮：补齐插件管理页（列表 / 卡片 / 健康面板 / 管理页）
+// ★ 的键族。补齐前这些键在 8 个 locale 全缺 ⇒ localeKeyParity 门红、
+// ★ 且 PluginCard 的状态标签会把 'plugin.status.available' 这类**原始键路径**
+// ★ 直接渲染到界面上（vue-i18n 找不到键时回显键本身）。
+
 export default {
+  // ── 插件管理（列表 / 卡片 / 健康面板 / 管理页）──
+  essential: "核心",
+  version: "版本",
+  details: "詳情",
+  status: {
+    available: "可用",
+    disabled: "已停用",
+    error: "錯誤",
+  },
+  list: {
+    searchPlaceholder: "搜尋外掛",
+    filterAll: "全部",
+    filterEnabled: "已啟用",
+    filterDisabled: "已停用",
+    empty: "暫無外掛",
+    loadFailed: "載入外掛清單失敗",
+    enableSuccess: "外掛已啟用",
+    disableSuccess: "外掛已停用",
+    toggleFailed: "切換外掛狀態失敗",
+    viewDetails: "查看 {name} 詳情",
+  },
+  health: {
+    total: "外掛總數",
+    enabled: "已啟用",
+    disabled: "已停用",
+    errorCount: "錯誤數",
+    columnName: "外掛名稱",
+    columnHealth: "健康",
+    healthy: "健康",
+    stopped: "已停止",
+  },
+  management: {
+    title: "外掛管理",
+    subtitle: "管理與設定已安裝的外掛",
+    tabList: "外掛清單",
+    tabHealth: "健康狀態",
+  },
   settings: {
     save: "儲存設定",
     noSchema: "這個外掛還沒有可設定的選項",

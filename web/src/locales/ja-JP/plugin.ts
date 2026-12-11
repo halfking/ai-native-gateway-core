@@ -1,5 +1,47 @@
 // plugin.ts — W2 pluginrt admin form + hello i18n slots
+// ★ 2026-12-12 12h 审计轮：补齐插件管理页（列表 / 卡片 / 健康面板 / 管理页）
+// ★ 的键族。补齐前这些键在 8 个 locale 全缺 ⇒ localeKeyParity 门红、
+// ★ 且 PluginCard 的状态标签会把 'plugin.status.available' 这类**原始键路径**
+// ★ 直接渲染到界面上（vue-i18n 找不到键时回显键本身）。
+
 export default {
+  // ── 插件管理（列表 / 卡片 / 健康面板 / 管理页）──
+  essential: "必須",
+  version: "バージョン",
+  details: "詳細",
+  status: {
+    available: "利用可能",
+    disabled: "無効",
+    error: "エラー",
+  },
+  list: {
+    searchPlaceholder: "プラグインを検索",
+    filterAll: "すべて",
+    filterEnabled: "有効",
+    filterDisabled: "無効",
+    empty: "プラグインがまだありません",
+    loadFailed: "プラグイン一覧の読み込みに失敗しました",
+    enableSuccess: "プラグインを有効にしました",
+    disableSuccess: "プラグインを無効にしました",
+    toggleFailed: "プラグイン状態の切り替えに失敗しました",
+    viewDetails: "{name} の詳細を表示",
+  },
+  health: {
+    total: "プラグイン総数",
+    enabled: "有効",
+    disabled: "無効",
+    errorCount: "エラー数",
+    columnName: "プラグイン名",
+    columnHealth: "状態",
+    healthy: "正常",
+    stopped: "停止",
+  },
+  management: {
+    title: "プラグイン管理",
+    subtitle: "インストール済みプラグインの管理と設定",
+    tabList: "プラグイン一覧",
+    tabHealth: "ヘルスステータス",
+  },
   settings: {
     save: "設定を保存",
     noSchema: "このプラグインには設定項目がありません",

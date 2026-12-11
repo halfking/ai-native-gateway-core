@@ -49,7 +49,7 @@ func (a *App) CheckAdminPrivilege() map[string]interface{} {
 
 // InstallConfig 安装配置
 type InstallConfig struct {
-	Mode        string `json:"mode"`        // "full" or "portable"
+	Mode        string `json:"mode"` // "full" or "portable"
 	InstallPath string `json:"installPath"`
 	Port        string `json:"port"`
 	AdminUser   string `json:"adminUser"`

@@ -64,9 +64,15 @@ func TestAdminHandlersAreWired(t *testing.T) {
 	//    现在：Set*Handler 抓实参；第④类收敛为显式组装汇点的实参
 	//    （构造器 New*/new*、Wrap/Handle/HandleFunc/Use/Mount），变量被
 	//    log.Println 之类「使用」不再算接线。
+	//
+	//    ★ 2026-12-12（12h 审计轮·C06 插件接线轮）补第①条的一处缺口：
+	//    C06 的插件管理 handler 用的是 `RegisterPluginRoutes`（**不是** `RegisterRoutes`）
+	//    ⇒ 原来的字面量模式 `x\.RegisterRoutes\(` 匹配不到 ⇒ 该门把一个**确实已接线**
+	//    的 handler 报成「未接线」⇒ 门给出假红（量具缺口，不是代码缺陷）。
+	//    ⇒ 现把模式放宽成 `Register[A-Za-z0-9_]*Routes`（仍要求以 Routes 结尾）。
 	used := map[string]bool{}
 	for _, pat := range []string{
-		`([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*RegisterRoutes\s*\(`,
+		`([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*Register[A-Za-z0-9_]*Routes\s*\(`,
 		`([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*[A-Z][A-Za-z0-9_]*\s*\)`,
 		`\.Set[A-Za-z0-9_]*Handler\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)`,
 	} {

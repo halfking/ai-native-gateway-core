@@ -104,6 +104,33 @@ func (h *PluginAPIHandler) IsDisabled(pluginID string) bool {
 	return h.disabled[pluginID]
 }
 
+// SetDisabled 同步「管理性停用」覆盖层（★ 2026-12-12 12h 审计轮 D-20）。
+//
+// ★ 背景：C06 接线（ddd478f1f14 + 本轮接线）把 activate/deactivate 从
+// ★ 本包的 setEnabled 改到了 `admin.PluginManagementHandler`
+// ★（写 plugins.yml 期望态 ＋ 触发 reconcile）⇒ **setEnabled 不再被调用**
+// ★ ⇒ h.disabled 永远为空 ⇒ `pluginDisabledGate`（= IsDisabled）恒 false
+// ★ ⇒ HealthLoop 的 ShouldCheck 恒放行 ⇒ **管理员手动停用的插件会被健康循环复活**
+// ★ ⇒ D-S1 保护原样回归（守卫 cmd/gateway/plugin_lifecycle_wiring_guard_test.go
+// ★ 也因「dedicated 路由不再委托给 pluginapi」而红）。
+//
+// ★ 修法（保持单一事实源）：plugins.yml 是期望态的 SSOT，但**运行期豁免**
+// ★ 仍需要一个廉价的内存读点 ⇒ 由期望态的写入方（admin handler）
+// ★ 在写盘成功后回调本方法，把「运维的 say」同步进覆盖层。
+// ★ 幂等：重复设置同一状态无副作用。
+func (h *PluginAPIHandler) SetDisabled(pluginID string, disabled bool) {
+	if pluginID == "" {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if disabled {
+		h.disabled[pluginID] = true
+		return
+	}
+	delete(h.disabled, pluginID)
+}
+
 // PluginRegistry is an interface for plugin registry operations
 type PluginRegistry interface {
 	ListPlugins() ([]PluginInfo, error)

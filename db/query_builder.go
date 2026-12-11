@@ -13,27 +13,27 @@ var AllowedColumns = map[string]bool{
 	"created_at": true,
 	"updated_at": true,
 	"deleted_at": true,
-	
+
 	// User related
 	"user_id":  true,
 	"username": true,
 	"email":    true,
 	"role":     true,
 	"status":   true,
-	
+
 	// Tenant related
 	"tenant_id":   true,
 	"tenant_name": true,
-	
+
 	// Model related
 	"model_id":   true,
 	"model_name": true,
 	"provider":   true,
-	
+
 	// API key related
 	"api_key_id": true,
 	"key_name":   true,
-	
+
 	// Request log related
 	"request_id":    true,
 	"method":        true,
@@ -42,7 +42,7 @@ var AllowedColumns = map[string]bool{
 	"response_time": true,
 	"tokens_used":   true,
 	"cost":          true,
-	
+
 	// Quota related
 	"quota_id":    true,
 	"quota_limit": true,
@@ -77,13 +77,13 @@ func (qf *QueryFilter) Validate() error {
 	if !AllowedColumns[qf.Column] {
 		return fmt.Errorf("invalid column name: %s", qf.Column)
 	}
-	
+
 	// Validate operator
 	upperOp := strings.ToUpper(qf.Operator)
 	if !AllowedOperators[upperOp] {
 		return fmt.Errorf("invalid operator: %s", qf.Operator)
 	}
-	
+
 	return nil
 }
 
@@ -111,11 +111,11 @@ func (qb *QueryBuilder) AddFilter(column, operator string, value interface{}) er
 		Operator: operator,
 		Value:    value,
 	}
-	
+
 	if err := filter.Validate(); err != nil {
 		return err
 	}
-	
+
 	qb.filters = append(qb.filters, filter)
 	return nil
 }
@@ -125,7 +125,7 @@ func (qb *QueryBuilder) SetOrderBy(column string, desc bool) error {
 	if !AllowedColumns[column] {
 		return fmt.Errorf("invalid order by column: %s", column)
 	}
-	
+
 	qb.orderBy = column
 	if desc {
 		qb.orderBy += " DESC"
@@ -153,10 +153,10 @@ func (qb *QueryBuilder) BuildQuery() (string, []interface{}, error) {
 	if qb.table == "" {
 		return "", nil, fmt.Errorf("table name is required")
 	}
-	
+
 	query := fmt.Sprintf("SELECT * FROM %s", qb.table)
 	args := make([]interface{}, 0)
-	
+
 	// Build WHERE clause
 	if len(qb.filters) > 0 {
 		whereClauses := make([]string, 0, len(qb.filters))
@@ -167,22 +167,22 @@ func (qb *QueryBuilder) BuildQuery() (string, []interface{}, error) {
 		}
 		query += " WHERE " + strings.Join(whereClauses, " AND ")
 	}
-	
+
 	// Add ORDER BY
 	if qb.orderBy != "" {
 		query += " ORDER BY " + qb.orderBy
 	}
-	
+
 	// Add LIMIT
 	if qb.limit > 0 {
 		query += fmt.Sprintf(" LIMIT %d", qb.limit)
 	}
-	
+
 	// Add OFFSET
 	if qb.offset > 0 {
 		query += fmt.Sprintf(" OFFSET %d", qb.offset)
 	}
-	
+
 	return query, args, nil
 }
 
@@ -191,10 +191,10 @@ func (qb *QueryBuilder) BuildCountQuery() (string, []interface{}, error) {
 	if qb.table == "" {
 		return "", nil, fmt.Errorf("table name is required")
 	}
-	
+
 	query := fmt.Sprintf("SELECT COUNT(*) FROM %s", qb.table)
 	args := make([]interface{}, 0)
-	
+
 	// Build WHERE clause
 	if len(qb.filters) > 0 {
 		whereClauses := make([]string, 0, len(qb.filters))
@@ -204,6 +204,6 @@ func (qb *QueryBuilder) BuildCountQuery() (string, []interface{}, error) {
 		}
 		query += " WHERE " + strings.Join(whereClauses, " AND ")
 	}
-	
+
 	return query, args, nil
 }

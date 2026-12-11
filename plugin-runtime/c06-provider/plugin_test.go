@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -509,13 +510,13 @@ func TestHealthChecker_StartStop(t *testing.T) {
 
 	checker := NewHealthChecker(upstreams, config)
 	ctx, cancel := context.WithCancel(context.Background())
-	
+
 	go checker.Start(ctx)
 	time.Sleep(100 * time.Millisecond)
-	
+
 	checker.Stop()
 	cancel()
-	
+
 	// Should not panic
 }
 
@@ -524,7 +525,7 @@ func TestHealthChecker_UnknownUpstream(t *testing.T) {
 	config := HealthCheckConfig{Enabled: false}
 
 	checker := NewHealthChecker(upstreams, config)
-	
+
 	if !checker.IsHealthy("unknown") {
 		t.Error("Unknown upstream should default to healthy")
 	}
@@ -533,7 +534,7 @@ func TestHealthChecker_UnknownUpstream(t *testing.T) {
 func TestLeastConnBalancer_ReleaseNonexistent(t *testing.T) {
 	upstreams := []Upstream{{Name: "test", URL: "http://test"}}
 	balancer := NewLeastConnBalancer(upstreams)
-	
+
 	// Should not panic
 	balancer.ReleaseConnection("nonexistent")
 }
@@ -543,16 +544,16 @@ func TestWeightedBalancer_ZeroWeight(t *testing.T) {
 		{Name: "a", URL: "http://a", Weight: 0},
 		{Name: "b", URL: "http://b", Weight: -1},
 	}
-	
+
 	balancer := NewWeightedBalancer(upstreams)
-	
+
 	// All should get default weight of 1
 	selections := make(map[string]int)
 	for i := 0; i < 100; i++ {
 		selected := balancer.Select()
 		selections[selected.Name]++
 	}
-	
+
 	if len(selections) != 2 {
 		t.Error("Expected both upstreams to be selected")
 	}
@@ -564,12 +565,12 @@ func TestPlugin_Init_LeastConn(t *testing.T) {
 		"upstreams": [{"name": "test", "url": "http://test"}],
 		"health_check": {"enabled": false}
 	}`
-	
+
 	p := New()
 	if err := p.Init(context.Background(), json.RawMessage(config)); err != nil {
 		t.Fatalf("Init failed: %v", err)
 	}
-	
+
 	if p.balancer == nil {
 		t.Error("Balancer should be initialized")
 	}
@@ -581,23 +582,23 @@ func TestPlugin_Execute_WithNilMetadata(t *testing.T) {
 		"upstreams": [{"name": "test", "url": "http://test"}],
 		"health_check": {"enabled": false}
 	}`
-	
+
 	p := New()
 	if err := p.Init(context.Background(), json.RawMessage(config)); err != nil {
 		t.Fatalf("Init failed: %v", err)
 	}
-	
+
 	req := &Request{
 		RequestID: "test",
 		ModelID:   "gpt-4",
 		Metadata:  nil,
 	}
-	
+
 	modifiedReq, err := p.Execute(context.Background(), req)
 	if err != nil {
 		t.Fatalf("Execute failed: %v", err)
 	}
-	
+
 	if modifiedReq.Metadata == nil {
 		t.Error("Metadata should be initialized")
 	}
@@ -606,9 +607,9 @@ func TestPlugin_Execute_WithNilMetadata(t *testing.T) {
 func TestHealthChecker_DefaultConfig(t *testing.T) {
 	upstreams := []Upstream{{Name: "test", URL: "http://test"}}
 	config := HealthCheckConfig{}
-	
+
 	checker := NewHealthChecker(upstreams, config)
-	
+
 	if config.IntervalSec != 0 && checker.config.IntervalSec != 10 {
 		t.Error("Default interval should be 10")
 	}
@@ -777,9 +778,9 @@ func TestPlugin_GetMetrics(t *testing.T) {
 	}
 
 	// 手动增加错误计数（通过访问插件内部状态模拟）
-	p.mu.Lock()
-	p.errorCount = 3
-	p.mu.Unlock()
+	// ★ 2026-12-12 12h 审计轮 D-18：计数器改用 atomic.Uint64，
+	//   这里改用原子写（不再走 p.mu 写锁 —— 读锁下写计数器是原缺陷本身）。
+	p.errorCount.Store(3)
 
 	// 获取指标
 	metrics := p.GetMetrics()
@@ -935,45 +936,49 @@ func TestPlugin_ReleaseConnection_NonLeastConn(t *testing.T) {
 
 func TestHealthChecker_AutomaticCheckAll(t *testing.T) {
 	// 创建 HTTP Mock Server
-	requestCount := 0
+	//
+	// ★ 2026-12-12 12h 审计轮：requestCount 原是普通 int，
+	//   由 HTTP handler goroutine 写、由测试 goroutine 读 ⇒ **测试自身的 data race**
+	//   （-race 下必红，会把真正的生产缺陷淹没在噪声里）⇒ 改用原子计数。
+	var requestCount atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requestCount++
+		requestCount.Add(1)
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
-	
+
 	upstreams := []Upstream{
 		{Name: "test1", URL: server.URL},
 		{Name: "test2", URL: server.URL},
 	}
-	
+
 	config := HealthCheckConfig{
 		Enabled:       true,
 		IntervalSec:   1, // 1 秒触发一次
 		TimeoutMs:     1000,
 		FailThreshold: 2,
 	}
-	
+
 	checker := NewHealthChecker(upstreams, config)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	
+
 	// 启动健康检查（会定时调用 checkAll）
 	go checker.Start(ctx)
-	
+
 	// 等待至少 2 个周期让 checkAll 被触发
 	time.Sleep(2500 * time.Millisecond)
-	
+
 	// 停止健康检查
 	checker.Stop()
 	cancel()
-	
+
 	// 验证 checkAll 被调用（通过 HTTP 请求计数）
 	// 预期至少 4 次请求（2 个上游 × 2 个周期）
-	if requestCount < 4 {
-		t.Errorf("Expected at least 4 health checks, got %d", requestCount)
+	if got := requestCount.Load(); got < 4 {
+		t.Errorf("Expected at least 4 health checks, got %d", got)
 	}
-	
+
 	// 验证健康状态正常
 	if !checker.IsHealthy("test1") || !checker.IsHealthy("test2") {
 		t.Error("Expected all upstreams to be healthy after successful checks")
