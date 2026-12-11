@@ -236,7 +236,13 @@ We provide an **interactive TUI installer** for Linux/macOS/Windows with complet
 
 #### 🖥️ TUI Installer (Terminal UI) — ✅ Production Ready
 
-**Location**: `installer-gui/llm-gateway-installer-tui` (11 MB, zero dependencies)
+**Download** (Version 2.6.20):
+- **Linux** (amd64): [llm-gateway-installer-linux-amd64](https://files.kxpms.cn/release/llm-gateway-go/2.6.20/install/linux/llm-gateway-installer-linux-amd64) (15 MB)
+- **Windows** (amd64): [llm-gateway-installer-windows-amd64.exe](https://files.kxpms.cn/release/llm-gateway-go/2.6.20/install/windows/llm-gateway-installer-windows-amd64.exe) (12 MB)
+- **macOS** (arm64/M1+): [llm-gateway-installer-darwin-arm64](https://files.kxpms.cn/release/llm-gateway-go/2.6.20/install/darwin/llm-gateway-installer-darwin-arm64) (11 MB)
+- **macOS** (amd64/Intel): [llm-gateway-installer-darwin-amd64](https://files.kxpms.cn/release/llm-gateway-go/2.6.20/install/darwin/llm-gateway-installer-darwin-amd64) (15 MB)
+
+**Alternative**: Clone from source: `installer-gui/llm-gateway-installer-tui` (zero dependencies)
 
 ```bash
 # 1. Navigate to installer directory
