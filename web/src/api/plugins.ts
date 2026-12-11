@@ -1,55 +1,101 @@
-// plugins.ts — plugin-runtime 的 web client。
-export interface NavEntry {
-  plugin_id: string
-  plugin_version: string
-  page_path: string
-  page_type: 'settings' | 'data'
-  nav_group: string
-  label_key: string
-  icon?: string
-  super: boolean
-  platform_ops: boolean
-  tenant_only: boolean
-  order: number
-  route_url: string
+// Plugin management APIs
+import type { PluginInfo, PluginListResponse, PluginActionResponse } from '../types/plugin.types'
+import type { RemoteNavEntry } from '../config/appNav'
+
+export type { RemoteNavEntry as NavEntry }
+
+export async function fetchPluginNav(): Promise<RemoteNavEntry[]> {
+  const response = await fetch('/api/v1/plugins/nav', { credentials: 'include' })
+
+  if (!response.ok) {
+    return []
+  }
+
+  const data = await response.json()
+
+  if (!data.success) {
+    return []
+  }
+
+  return data.data || []
 }
 
-export async function fetchPluginNav(): Promise<NavEntry[]> {
-  const resp = await fetch('/api/v1/plugin-nav', { credentials: 'include' })
-  if (!resp.ok) return []
-  const body = await resp.json().catch(() => ({ items: [] }))
-  return (body.items ?? []) as NavEntry[]
+export async function listPlugins(filters?: {
+  enabled?: boolean
+  status?: string
+}): Promise<PluginInfo[]> {
+  const params = new URLSearchParams()
+  if (filters?.enabled !== undefined) {
+    params.append('enabled', String(filters.enabled))
+  }
+  if (filters?.status) {
+    params.append('status', filters.status)
+  }
+
+  const url = `/api/v1/plugins${params.toString() ? '?' + params.toString() : ''}`
+  const response = await fetch(url, { credentials: 'include' })
+  
+  if (!response.ok) {
+    throw new Error(`Failed to load plugins: ${response.statusText}`)
+  }
+  
+  const data: PluginListResponse = await response.json()
+  
+  if (!data.success) {
+    throw new Error(data.error || 'Failed to load plugins')
+  }
+
+  return data.data || []
 }
 
-export interface SettingsProperty {
-  type: 'boolean' | 'integer' | 'number' | 'string'
-  title?: string
-  title_key?: string
-  description?: string
-  description_key?: string
-  enum?: Array<string | number | boolean>
-  minimum?: number
-  maximum?: number
-  default?: unknown
-}
-
-export interface SettingsSchema {
-  type: 'object'
-  properties: Record<string, SettingsProperty>
-  'x-order'?: string[]
-}
-
-export interface PluginSettingsPayload {
-  plugin_id: string
-  settings_schema: SettingsSchema | null
-  config?: Record<string, unknown>
-}
-
-/** Fetch schema-driven settings for one plugin (host-rendered form; no plugin-specific UI). */
-export async function fetchPluginSettings(pluginId: string): Promise<PluginSettingsPayload | null> {
-  const resp = await fetch(`/api/v1/plugins/${encodeURIComponent(pluginId)}/settings`, {
-    credentials: 'include',
+export async function getPlugin(pluginId: string): Promise<PluginInfo> {
+  const response = await fetch(`/api/v1/plugins/${encodeURIComponent(pluginId)}`, {
+    credentials: 'include'
   })
-  if (!resp.ok) return null
-  return (await resp.json().catch(() => null)) as PluginSettingsPayload | null
+  
+  if (!response.ok) {
+    throw new Error(`Failed to load plugin: ${response.statusText}`)
+  }
+  
+  const data = await response.json()
+  
+  if (!data.success) {
+    throw new Error(data.error || 'Failed to load plugin')
+  }
+  
+  return data.data
+}
+
+export async function activatePlugin(pluginId: string): Promise<void> {
+  const response = await fetch(`/api/v1/plugins/${encodeURIComponent(pluginId)}/activate`, {
+    method: 'POST',
+    credentials: 'include'
+  })
+  
+  if (!response.ok) {
+    throw new Error(`Failed to activate plugin: ${response.statusText}`)
+  }
+  
+  const data: PluginActionResponse = await response.json()
+  
+  if (!data.success) {
+    throw new Error(data.error || 'Failed to activate plugin')
+  }
+}
+
+export async function deactivatePlugin(pluginId: string): Promise<void> {
+  const response = await fetch(`/api/v1/plugins/${encodeURIComponent(pluginId)}/deactivate`, {
+    method: 'POST',
+    credentials: 'include'
+  })
+  
+  if (!response.ok) {
+    throw new Error(`Failed to deactivate plugin: ${response.statusText}`)
+  }
+  
+  const data: PluginActionResponse = await response.json()
+  
+  if (!data.success) {
+    throw new Error(data.error || 'Failed to deactivate plugin')
+  }
 }

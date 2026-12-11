@@ -1,4 +1,5 @@
 import { createApp } from 'vue'
+import ElementPlus from 'element-plus'
 import App from './App.vue'
 import { router } from './router'
 import { i18n } from './i18n'
@@ -27,4 +28,4 @@ const app = createApp(App)
 // 配置 Vue 错误处理器
 app.config.errorHandler = createVueErrorHandler()
 
-app.use(router).use(i18n).mount('#app')
+app.use(ElementPlus).use(router).use(i18n).mount('#app')

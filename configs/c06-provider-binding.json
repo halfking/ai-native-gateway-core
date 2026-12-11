@@ -1,0 +1,40 @@
+{
+  "binding_id": "c06-provider-pool",
+  "phase": "transform",
+  "capabilities": ["request.mutate"],
+  "tenant_scope": [],
+  "model_scope": [],
+  "priority": 300,
+  "timeout_ms": 3000,
+  "concurrency_limit": 100,
+  "failure_policy": "fail_closed",
+  "dto_profile": "redacted",
+  "enabled": true,
+  "sandbox_available": false,
+  "config": {
+    "strategy": "weighted",
+    "upstreams": [
+      {
+        "name": "openai",
+        "url": "https://api.openai.com/v1",
+        "weight": 60
+      },
+      {
+        "name": "anthropic",
+        "url": "https://api.anthropic.com/v1",
+        "weight": 30
+      },
+      {
+        "name": "google",
+        "url": "https://generativelanguage.googleapis.com/v1",
+        "weight": 10
+      }
+    ],
+    "health_check": {
+      "enabled": true,
+      "interval_sec": 10,
+      "timeout_ms": 5000,
+      "fail_threshold": 3
+    }
+  }
+}

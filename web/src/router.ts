@@ -100,6 +100,8 @@ const UsageTrendExplorerView = () => import('./views/admin/UsageTrendExplorer.vu
 const UsageEnhancedView = () => import('./views/admin/UsageEnhancedView.vue')
 // 窗口配额使用情况页面（计费模块）
 const WindowQuotaUsageView = () => import('./views/billing/WindowQuotaUsage.vue')
+// 插件管理页面（2026-12-11）
+const PluginManagementView = () => import('./views/PluginManagement.vue')
 // 2026-11-16：自更新管理页（自动检索最新版本 → 提醒 → 点击安装升级）。
 // 后端契约见 web/src/api/selfUpdate.ts（/api/admin/releases 族，super admin 档）。
 // 批 158c：P2 boardOperational 独立详细页（独立深链，呈现 background_tasks + selfcheck 全字段）
@@ -334,6 +336,7 @@ export const router = createRouter({
     { path: '/models',             component: ModelsView, meta: { requiresAuth: true } }, // 2026-11-27 非管理员菜单轮：菜单放开（userFacing）；后端 /api/models 读 admin 档、写 RequireSuperAdminForWrite；页内写按钮守卫本轮补
     { path: '/pricing',            component: PricingManagementView, meta: { requiresPlatformOps: true } },
     { path: '/model-pricing',      component: StandardModelPricingView, meta: { requiresPlatformOps: true } },
+    { path: '/plugins',     component: PluginManagementView, meta: { requiresAuth: true } }, // 2026-12-11 插件管理界面
 
     // Tenant portal (non-default tenant self-service; admin uses ?tenant=code)
     { path: '/tenant/models',      component: TenantModelsView },
