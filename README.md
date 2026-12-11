@@ -265,7 +265,13 @@ cd installer-gui
 - ✅ **Cross-Platform**: Windows/macOS/Linux service management
 - ✅ **Auto-Verification**: Database connectivity + API health checks
 
-**GUI Version** (Windows .exe / macOS .app): 🚧 Coming in Phase 1 (ETA: 2026-12-18)
+#### 🖼️ GUI Installer (Windows / macOS) — ✅ Production Ready
+
+**Download** (Version 2.6.20):
+- **Windows** (amd64): [LLM-Gateway-Installer.exe](https://files.kxpms.cn/release/llm-gateway-go/2.6.20/gui/windows/LLM-Gateway-Installer.exe) (16 MB)
+- **macOS** (Universal): [llm-gateway-installer.app](https://files.kxpms.cn/release/llm-gateway-go/2.6.20/gui/darwin/llm-gateway-installer.app/) (26 MB, supports Intel & Apple Silicon)
+
+**Features**: Same as TUI, but with native graphical user interface for Windows and macOS.
 
 ---
 
