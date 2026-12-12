@@ -848,10 +848,59 @@ export function getUserStats(userId: number, days = 30) {
 }
 
 export const TENANT_STATUSES = ['active', 'trial', 'suspended', 'expired', 'disabled'] as const
+export const TENANT_STATUS_LABELS: Record<string, string> = {
+  active: '正常',
+  trial: '试用',
+  suspended: '暂停',
+  expired: '过期',
+  disabled: '已禁用',
+}
 export const TENANT_STATUS_COLORS: Record<string, string> = {
   active: 'badge-green',
   trial: 'badge-blue',
   suspended: 'badge-yellow',
   expired: 'badge-gray',
   disabled: 'badge-red',
+}
+
+// ── Request Cost Analysis (2026-12-12) ──
+
+export interface CostStats {
+  mean: number
+  p95: number
+  p5: number
+}
+
+export interface TopCostRequest {
+  request_id: string
+  tenant_id: number
+  user_id?: number
+  model: string
+  cost_cents: number
+  cost_usd: number
+  input_tokens: number
+  output_tokens: number
+  timestamp: string
+  success: boolean
+  latency_ms: number
+}
+
+export interface RequestCostAnalysisResponse {
+  cost_stats: CostStats
+  top_requests: TopCostRequest[]
+}
+
+export function getRequestCostAnalysis(params: {
+  start_time: string
+  end_time: string
+  tenant_id?: number
+}) {
+  const query = new URLSearchParams({
+    start_time: params.start_time,
+    end_time: params.end_time,
+  })
+  if (params.tenant_id !== undefined) {
+    query.append('tenant_id', params.tenant_id.toString())
+  }
+  return req<RequestCostAnalysisResponse>('GET', `/api/admin/request-cost-analysis?${query}`)
 }

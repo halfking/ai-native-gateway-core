@@ -1162,13 +1162,6 @@ func (h *Handler) superAdmin(fn http.HandlerFunc) http.HandlerFunc {
 	return SuperAdminMiddleware(fn, h.db, h.secret)
 }
 
-// subscriptionPlanTenantAdmin wraps the subscription-plan handler with the
-// dual-role middleware: super_admin / admin_key keep full access; tenant_admin
-// gets read-only access to the plan catalog (2026-12-08).
-func (h *Handler) subscriptionPlanTenantAdmin(fn http.HandlerFunc) http.HandlerFunc {
-	return SubscriptionPlanTenantAdminMiddleware(fn, h.db, h.secret)
-}
-
 // formatAnomalyTenantAdmin wraps the format-anomalies handler with the
 // new dual-role middleware: super_admin (and admin_key) keep full
 // access; tenant_admin gets read-only access via RLS policy isolation.
@@ -1363,6 +1356,9 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 		// TEMPORARY DEBUG: snapshot_refresh validation (added 2026-07-26, TODO: remove when no longer needed)
 		mux.HandleFunc("/api/admin/live-stream/trigger-snapshot", admin(h.liveStreamHub.HandleTriggerSnapshot))
 	}
+
+	// 2026-12-12: 请求成本分析端点
+	mux.HandleFunc("/api/admin/request-cost-analysis", h.superAdmin(h.HandleRequestCostAnalysis))
 
 	// 2026-08-18: 会话优化 v4（T4）连接注册表只读投影 + 请求 action
 	// 时间线 REST 回退（liveactions Redis LIST 有界扫描，(request_id,seq)

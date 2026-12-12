@@ -244,6 +244,20 @@ export function useReconciliationPage(active: Readonly<Ref<boolean>>) {
     return query
   }
 
+  function goToCostAnalysis() {
+    const [start, end] = range.value
+    const startTime = new Date(`${start}T00:00:00Z`).toISOString()
+    const endTime = new Date(`${end}T23:59:59Z`).toISOString()
+    const query: Record<string, string> = {
+      start_time: startTime,
+      end_time: endTime,
+    }
+    if (filters.value.tenant_id) {
+      query.tenant_id = filters.value.tenant_id
+    }
+    router.push({ path: '/admin/request-cost-analysis', query })
+  }
+
   function sameQuery(query: Record<string, string>): boolean {
     return snapshotQueryKeys.every((key) => String(route.query[key] ?? '') === (query[key] ?? ''))
   }
@@ -321,6 +335,6 @@ export function useReconciliationPage(active: Readonly<Ref<boolean>>) {
     report, dims, view, filters, showCost, hasData, kxRange, dailyDetailQuery, coverageText, legacyDays,
     reasons, moneyMode, primaryRows, modelRows, personRows, dayRows, primaryHeaders, modelHeaders,
     personHeaders, dayHeaders, patchFilters, clearExtra, onPrimaryRow, onPersonRow, onReason,
-    applyRange, exportXlsx, reload, clearReason, setView, setMetric, setPersonPage,
+    applyRange, exportXlsx, reload, clearReason, setView, setMetric, setPersonPage, goToCostAnalysis,
   }
 }

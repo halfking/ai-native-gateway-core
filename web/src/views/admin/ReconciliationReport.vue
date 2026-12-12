@@ -29,7 +29,7 @@ const {
   report, dims, view, filters, showCost, hasData, kxRange, dailyDetailQuery, coverageText, legacyDays,
   reasons, moneyMode, primaryRows, modelRows, personRows, dayRows, primaryHeaders, modelHeaders,
   personHeaders, dayHeaders, patchFilters, clearExtra, onPrimaryRow, onPersonRow, onReason,
-  applyRange, exportXlsx, reload, clearReason, setView, setMetric, setPersonPage,
+  applyRange, exportXlsx, reload, clearReason, setView, setMetric, setPersonPage, goToCostAnalysis,
 } = useReconciliationPage(showSnapshots)
 
 watch(() => snapshotQueryKeys.map(key => route.query[key]), () => {
@@ -84,6 +84,12 @@ onBeforeUnmount(() => {
       @export="exportXlsx"
       @clear="clearExtra"
     />
+
+    <div v-if="showSnapshots" class="cost-analysis-link">
+      <el-button type="primary" plain size="small" @click="goToCostAnalysis">
+        查看请求成本分析
+      </el-button>
+    </div>
 
     <DailyReconciliationPanel
       v-if="platform && (mode === 'daily' || (showSnapshots && !primaryCalendar))"
@@ -216,6 +222,10 @@ onBeforeUnmount(() => {
 .reconciliation-mode { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .reconciliation-mode [aria-pressed="true"] { font-weight: 700; }
 .block { margin-top: 16px; }
+.cost-analysis-link {
+  margin-top: 12px;
+  margin-bottom: 8px;
+}
 .section-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; margin: 8px 0; }
 .section-head h2, .panel h3 { margin: 0 0 8px; font-size: 16px; }
 .hint { color: var(--text-muted, var(--el-text-color-secondary)); font-size: 12px; }
