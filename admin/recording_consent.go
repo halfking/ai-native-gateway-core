@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -32,12 +33,12 @@ func (h *Handler) handleTenantRecordingConsent(w http.ResponseWriter, r *http.Re
 	case r.Method == http.MethodPost && rest == "clear":
 		h.handleRecordingConsentClear(w, r, tid)
 	default:
-		writeError(w, http.StatusNotFound, "unknown recording-consent endpoint")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown recording-consent endpoint", nil)
 	}
 }
 
 func (h *Handler) handleRecordingConsentGet(w http.ResponseWriter, tid string) {
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"tenant_id":     tid,
 		"consent":       settings.RecordingConsentEnabled(tid),
 		"generation":    settings.RecordingConsentGeneration(tid),
@@ -54,16 +55,16 @@ type recordingConsentPutBody struct {
 func (h *Handler) handleRecordingConsentPut(w http.ResponseWriter, r *http.Request, tid string) {
 	var body recordingConsentPutBody
 	if err := readJSONRequired(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	if body.Consent == nil {
-		writeError(w, http.StatusBadRequest, "consent bool required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "consent bool required", nil)
 		return
 	}
 	store, ok := h.dbSettingsStore()
 	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "settings store unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings store unavailable", nil)
 		return
 	}
 	wasOn := settings.RecordingConsentEnabled(tid)
@@ -89,7 +90,7 @@ func (h *Handler) handleRecordingConsentPut(w http.ResponseWriter, r *http.Reque
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"tenant_id":       tid,
 		"consent":         *body.Consent,
 		"generation":      gen,
@@ -101,7 +102,7 @@ func (h *Handler) handleRecordingConsentPut(w http.ResponseWriter, r *http.Reque
 func (h *Handler) handleRecordingConsentClear(w http.ResponseWriter, r *http.Request, tid string) {
 	store, ok := h.dbSettingsStore()
 	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "settings store unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings store unavailable", nil)
 		return
 	}
 	if _, err := store.SetTenant(tid, settings.KeySessionRecordingConsent, false); err != nil {
@@ -118,7 +119,7 @@ func (h *Handler) handleRecordingConsentClear(w http.ResponseWriter, r *http.Req
 		writeInternalWriteErr(w, "clear bodies failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"tenant_id":       tid,
 		"consent":         false,
 		"generation":      gen,
@@ -152,8 +153,8 @@ func (h *Handler) clearSessionBodies(ctx context.Context, tenantID string) (int,
 }
 
 func writeRecordingUnavailable(w http.ResponseWriter) {
-	writeErrorWithCode(w, http.StatusConflict, RecordingUnavailableCode,
-		"session body recording is off for this tenant; enable session_recording_consent to capture bodies")
+	respPkg.WriteJSONErrorWithCode(w, http.StatusConflict, RecordingUnavailableCode,
+		"session body recording is off for this tenant; enable session_recording_consent to capture bodies", nil)
 }
 
 func requireRecordingConsent(w http.ResponseWriter, tenantID string) bool {

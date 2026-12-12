@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kaixuan/llm-gateway-go/domains/session"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // ============================================================================
@@ -62,27 +63,27 @@ import (
 // 权限：用户只能操作自己租户下的会话
 func (h *Handler) HandleSessionTitleRegenerate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	// 权限检查
 	auth := GetAuthContext(r)
 	if auth == nil {
-		writeError(w, http.StatusUnauthorized, "authentication required")
+		respPkg.WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
 		return
 	}
 
 	tenantID := tenantFromQueryOrContext(r)
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "tenant_id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tenant_id is required", nil)
 		return
 	}
 
 	// 提取 session_id
 	sessionID := extractSessionIDFromPath(r.URL.Path, "/api/sessions/", "/title/regenerate")
 	if sessionID == "" {
-		writeError(w, http.StatusBadRequest, "session_id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "session_id is required", nil)
 		return
 	}
 
@@ -107,7 +108,7 @@ func (h *Handler) HandleSessionTitleRegenerate(w http.ResponseWriter, r *http.Re
 		session.VariantTechnical:   true,
 	}
 	if !validVariants[reqBody.Variant] {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("invalid variant: %s", reqBody.Variant))
+		respPkg.WriteJSONError(w, http.StatusBadRequest, fmt.Sprintf("invalid variant: %s", reqBody.Variant), nil)
 		return
 	}
 
@@ -117,7 +118,7 @@ func (h *Handler) HandleSessionTitleRegenerate(w http.ResponseWriter, r *http.Re
 	firstTurn, err := h.getSessionFirstTurn(ctx, tenantID, sessionID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "session not found or no conversation turns")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "session not found or no conversation turns", nil)
 			slog.Warn("session not found for title generation",
 				"session_id", sessionID,
 				"tenant_id", tenantID)
@@ -139,7 +140,7 @@ func (h *Handler) HandleSessionTitleRegenerate(w http.ResponseWriter, r *http.Re
 		newVersion, err := h.updateSessionTitle(ctx, tenantID, sessionID, simpleTitle, false)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				writeError(w, http.StatusNotFound, "session not found")
+				respPkg.WriteJSONError(w, http.StatusNotFound, "session not found", nil)
 				return
 			}
 			slog.Error("failed to update session title",
@@ -181,7 +182,7 @@ func (h *Handler) HandleSessionTitleRegenerate(w http.ResponseWriter, r *http.Re
 	newVersion, err := h.updateSessionTitle(ctx, tenantID, sessionID, result.Title, false)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "session not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "session not found", nil)
 			return
 		}
 		slog.Error("failed to update session title",
@@ -227,27 +228,27 @@ func (h *Handler) HandleSessionTitleRegenerate(w http.ResponseWriter, r *http.Re
 //   - 500: {"error": "internal error"}
 func (h *Handler) HandleSessionTitleUpdate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPut {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	// 权限检查
 	auth := GetAuthContext(r)
 	if auth == nil {
-		writeError(w, http.StatusUnauthorized, "authentication required")
+		respPkg.WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
 		return
 	}
 
 	tenantID := tenantFromQueryOrContext(r)
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "tenant_id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tenant_id is required", nil)
 		return
 	}
 
 	// 提取 session_id
 	sessionID := extractSessionIDFromPath(r.URL.Path, "/api/sessions/", "/title")
 	if sessionID == "" {
-		writeError(w, http.StatusBadRequest, "session_id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "session_id is required", nil)
 		return
 	}
 
@@ -256,18 +257,18 @@ func (h *Handler) HandleSessionTitleUpdate(w http.ResponseWriter, r *http.Reques
 		Title string `json:"title"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&reqBody); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON body", nil)
 		return
 	}
 
 	// 验证标题
 	title := strings.TrimSpace(reqBody.Title)
 	if title == "" {
-		writeError(w, http.StatusBadRequest, "title is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "title is required", nil)
 		return
 	}
 	if utf8.RuneCountInString(title) > 50 {
-		writeError(w, http.StatusBadRequest, "title too long (max 50 chars)")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "title too long (max 50 chars)", nil)
 		return
 	}
 
@@ -276,7 +277,7 @@ func (h *Handler) HandleSessionTitleUpdate(w http.ResponseWriter, r *http.Reques
 	// 更新数据库（标记为手动设置）
 	if _, err := h.updateSessionTitle(ctx, tenantID, sessionID, title, true); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "session not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "session not found", nil)
 			return
 		}
 		slog.Error("failed to update session title",
@@ -313,27 +314,27 @@ func (h *Handler) HandleSessionTitleUpdate(w http.ResponseWriter, r *http.Reques
 //   - 500: {"error": "internal error"}
 func (h *Handler) HandleSessionTitleGet(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	// 权限检查
 	auth := GetAuthContext(r)
 	if auth == nil {
-		writeError(w, http.StatusUnauthorized, "authentication required")
+		respPkg.WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
 		return
 	}
 
 	tenantID := tenantFromQueryOrContext(r)
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "tenant_id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tenant_id is required", nil)
 		return
 	}
 
 	// 提取 session_id
 	sessionID := extractSessionIDFromPath(r.URL.Path, "/api/sessions/", "/title")
 	if sessionID == "" {
-		writeError(w, http.StatusBadRequest, "session_id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "session_id is required", nil)
 		return
 	}
 
@@ -343,7 +344,7 @@ func (h *Handler) HandleSessionTitleGet(w http.ResponseWriter, r *http.Request) 
 	titleInfo, err := h.getSessionTitleInfo(ctx, tenantID, sessionID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "session not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "session not found", nil)
 			return
 		}
 		slog.Error("failed to query session title",
@@ -354,7 +355,7 @@ func (h *Handler) HandleSessionTitleGet(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if titleInfo.Title == "" {
-		writeError(w, http.StatusNotFound, "title not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "title not found", nil)
 		return
 	}
 
@@ -565,9 +566,10 @@ func (h *Handler) HandleSessionTitleRouter(w http.ResponseWriter, r *http.Reques
 
 	// 检查路径是否包含 /title，如果不包含，说明这不是 title 相关的请求
 	if !strings.Contains(path, "/title") {
-		// 不是 title 相关请求，返回 404
-		// 注意：这种情况不应该发生，因为其他 /api/sessions/ 路由应该已经匹配了
-		writeError(w, http.StatusNotFound, "endpoint not found")
+		respPkg.
+			// 不是 title 相关请求，返回 404
+			// 注意：这种情况不应该发生，因为其他 /api/sessions/ 路由应该已经匹配了
+			WriteJSONError(w, http.StatusNotFound, "endpoint not found", nil)
 		return
 	}
 
@@ -579,7 +581,8 @@ func (h *Handler) HandleSessionTitleRouter(w http.ResponseWriter, r *http.Reques
 	} else if strings.HasSuffix(path, "/title") || strings.HasSuffix(path, "/title/") {
 		h.HandleSessionTitleGet(w, r)
 	} else {
-		// 未知的 title 子路径
-		writeError(w, http.StatusNotFound, "unknown title endpoint")
+		respPkg.
+			// 未知的 title 子路径
+			WriteJSONError(w, http.StatusNotFound, "unknown title endpoint", nil)
 	}
 }

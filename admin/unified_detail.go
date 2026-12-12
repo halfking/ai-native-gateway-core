@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
 	"github.com/kaixuan/llm-gateway-go/domains/requestdetail"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -470,27 +471,27 @@ func anyToRaw(v any) json.RawMessage {
 
 func (h *Handler) handleUnifiedRequestDetail(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.requestDetailLocator == nil {
-		writeError(w, http.StatusServiceUnavailable, "request detail store not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request detail store not configured", nil)
 		return
 	}
 	prefix := "/api/admin/request-detail/"
 	if !strings.HasPrefix(r.URL.Path, prefix) {
-		writeError(w, http.StatusNotFound, "not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "not found", nil)
 		return
 	}
 	requestID := strings.Trim(strings.TrimPrefix(r.URL.Path, prefix), "/")
 	if err := requestdetail.ValidateRequestID(requestID); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request id", nil)
 		return
 	}
 	// Idle heartbeat tiles are Redis markers (idle-*), not persisted requests.
 	// Reject before locator so deep links do not 404-spin as "missing detail".
 	if isIdleMarkerRequestID(requestID) {
-		writeError(w, http.StatusBadRequest, "idle_marker: not a persisted request")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "idle_marker: not a persisted request", nil)
 		return
 	}
 	omitBody := r.URL.Query().Get("omit_body") == "1" || r.URL.Query().Get("omit_body") == "true"
@@ -510,14 +511,15 @@ func (h *Handler) handleUnifiedRequestDetail(w http.ResponseWriter, r *http.Requ
 			writeInternalErr(w, "failed to load request detail", probeErr)
 			return
 		} else {
-			writeError(w, http.StatusNotFound, "request detail not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "request detail not found", nil)
 			return
 		}
 	} else if errors.Is(err, requestdetail.ErrBodyTooLarge) {
-		// 2026-08-29 (audit follow-up): a body that exceeds MaxBodyFileSize
-		// is a request-level constraint violation, not a server failure.
-		// Mapping to 500 misleads operators and clients; 413 is correct.
-		writeError(w, http.StatusRequestEntityTooLarge, "request body exceeds 10MB limit")
+		respPkg.
+			// 2026-08-29 (audit follow-up): a body that exceeds MaxBodyFileSize
+			// is a request-level constraint violation, not a server failure.
+			// Mapping to 500 misleads operators and clients; 413 is correct.
+			WriteJSONError(w, http.StatusRequestEntityTooLarge, "request body exceeds 10MB limit", nil)
 		return
 	} else if err != nil {
 		slog.Error("request detail lookup failed", "request_id", requestID, "error", err)
@@ -536,7 +538,7 @@ func (h *Handler) handleUnifiedRequestDetail(w http.ResponseWriter, r *http.Requ
 	if !IsSuperAdminOrLegacy(r) {
 		tenant := GetTenantID(r)
 		if detail.Meta.TenantID == "" || detail.Meta.TenantID != tenant {
-			writeError(w, http.StatusNotFound, "request detail not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "request detail not found", nil)
 			return
 		}
 	}
@@ -546,5 +548,5 @@ func (h *Handler) handleUnifiedRequestDetail(w http.ResponseWriter, r *http.Requ
 	//   ⇒ 与会话族三路列表同口径同字段名（session_recording_consent 的租户级值）。
 	consent := settings.RecordingConsentEnabled(detail.Meta.TenantID)
 	detail.RecordingConsent = &consent
-	writeJSON(w, http.StatusOK, detail)
+	respPkg.WriteJSON(w, http.StatusOK, detail)
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/metrics"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -46,7 +47,7 @@ func (h *Handler) handleSessionDimensionV2(w http.ResponseWriter, r *http.Reques
 	if q.Get("start_time") != "" || q.Get("end_time") != "" {
 		start, end, err := parseExactUsageWindow(q.Get("start_time"), q.Get("end_time"))
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
 		scope.start, scope.end = start, end
@@ -60,11 +61,11 @@ func (h *Handler) handleSessionDimensionV2(w http.ResponseWriter, r *http.Reques
 		limit = 50
 	}
 	if offset < 0 || offset > 2147483647 {
-		writeError(w, http.StatusBadRequest, "invalid pagination offset")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid pagination offset", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "request metrics are unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are unavailable", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
@@ -89,18 +90,18 @@ func (h *Handler) handleSessionDimensionV2(w http.ResponseWriter, r *http.Reques
 	})
 	if err != nil {
 		if IsMissingRelationError(err) {
-			writeError(w, http.StatusServiceUnavailable, "request metrics are not initialized")
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are not initialized", nil)
 			return
 		}
 		writeInternalErr(w, "session dimension statistics unavailable", err)
 		return
 	}
 	if !result.Ready {
-		writeError(w, http.StatusServiceUnavailable, "request metrics backfill is in progress")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics backfill is in progress", nil)
 		return
 	}
 	if len(result.Payload) == 0 {
-		writeError(w, http.StatusNotFound, "dimension has no requests in the selected range")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "dimension has no requests in the selected range", nil)
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -121,5 +122,5 @@ func (h *Handler) handleSessionDimensionV2(w http.ResponseWriter, r *http.Reques
 	for key, value := range data {
 		response[key] = value
 	}
-	writeJSON(w, http.StatusOK, response)
+	respPkg.WriteJSON(w, http.StatusOK, response)
 }

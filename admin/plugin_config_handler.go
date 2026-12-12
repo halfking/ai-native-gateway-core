@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/pkg/authplugin"
 	"github.com/kaixuan/llm-gateway-go/secret"
 )
@@ -83,18 +84,18 @@ func (h *PluginConfigHandler) configQuerier() pluginConfigDB {
 // Returns the current plugin provider configuration.
 func (h *PluginConfigHandler) GetPluginConfig(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	if h.registry == nil {
-		writeError(w, http.StatusServiceUnavailable, "plugin registry not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "plugin registry not available", nil)
 		return
 	}
 
 	config := h.registry.Config()
 	if config == nil {
-		writeError(w, http.StatusInternalServerError, "failed to get plugin config")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to get plugin config", nil)
 		return
 	}
 
@@ -139,8 +140,7 @@ func (h *PluginConfigHandler) GetPluginConfig(w http.ResponseWriter, r *http.Req
 			"certificate":     config.Casdoor.Certificate,
 		}
 	}
-
-	writeJSON(w, http.StatusOK, response)
+	respPkg.WriteJSON(w, http.StatusOK, response)
 }
 
 // UpdatePluginConfig handles PUT /api/admin/plugin-config
@@ -159,12 +159,12 @@ func (h *PluginConfigHandler) GetPluginConfig(w http.ResponseWriter, r *http.Req
 //     （重启后表优先级高于 env ⇒ 重启收敛，PUT 面响应里如实说明）。
 func (h *PluginConfigHandler) UpdatePluginConfig(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPut {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	if h.registry == nil {
-		writeError(w, http.StatusServiceUnavailable, "plugin registry not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "plugin registry not available", nil)
 		return
 	}
 
@@ -177,7 +177,7 @@ func (h *PluginConfigHandler) UpdatePluginConfig(w http.ResponseWriter, r *http.
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 
@@ -193,7 +193,7 @@ func (h *PluginConfigHandler) UpdatePluginConfig(w http.ResponseWriter, r *http.
 		TenantManager:    req.TenantManager,
 		ApprovalProvider: req.ApprovalProvider,
 	}); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -228,12 +228,12 @@ func (h *PluginConfigHandler) UpdatePluginConfig(w http.ResponseWriter, r *http.
 	if req.CasdoorParams != nil {
 		mc, err := h.mergeCasdoorParams(current.Casdoor, req.CasdoorParams)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
 		if mc != nil {
 			if err := validateCasdoorParamsShape(mc); err != nil {
-				writeError(w, http.StatusBadRequest, fmt.Sprintf("casdoor_params: %v", err))
+				respPkg.WriteJSONError(w, http.StatusBadRequest, fmt.Sprintf("casdoor_params: %v", err), nil)
 				return
 			}
 			mergedCasdoor = mc
@@ -260,10 +260,11 @@ func (h *PluginConfigHandler) UpdatePluginConfig(w http.ResponseWriter, r *http.
 				return
 			}
 		} else if casdoorSecretChanged || casdoorParamsDiffer(current.Casdoor, mergedCasdoor) {
-			// 无重建回调（测试/退化装配）且参数真的变了 ⇒ 拒绝热切换谎报。
-			// 表已落库 ⇒ 重启后生效；这里如实说明而不是假装热切换成功。
-			writeError(w, http.StatusInternalServerError,
-				"parameters saved but no casdoor rebuilder is wired; restart required to apply")
+			respPkg.
+				// 无重建回调（测试/退化装配）且参数真的变了 ⇒ 拒绝热切换谎报。
+				// 表已落库 ⇒ 重启后生效；这里如实说明而不是假装热切换成功。
+				WriteJSONError(w, http.StatusInternalServerError,
+					"parameters saved but no casdoor rebuilder is wired; restart required to apply", nil)
 			return
 		}
 		h.registry.SwapCasdoorConfig(mergedCasdoor, merged.AuthProvider, merged.UserManager, merged.TenantManager, merged.ApprovalProvider)
@@ -278,8 +279,7 @@ func (h *PluginConfigHandler) UpdatePluginConfig(w http.ResponseWriter, r *http.
 		"approval_provider", merged.ApprovalProvider,
 		"casdoor_params_updated", mergedCasdoor != nil,
 	)
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "plugin configuration updated and hot-switched (no restart required)",
 		"config": map[string]string{
@@ -295,18 +295,17 @@ func (h *PluginConfigHandler) UpdatePluginConfig(w http.ResponseWriter, r *http.
 // Returns status information for all registered providers.
 func (h *PluginConfigHandler) GetProviderStatus(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	if h.registry == nil {
-		writeError(w, http.StatusServiceUnavailable, "plugin registry not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "plugin registry not available", nil)
 		return
 	}
 
 	status := h.checkProviderStatus()
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"providers": status,
 		"summary":   h.registry.Summary(),
 	})

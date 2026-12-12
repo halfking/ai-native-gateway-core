@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kaixuan/llm-gateway-go/errorsx"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 type vendorCredentialErrorDB interface {
@@ -117,18 +118,18 @@ type vendorQualityScore struct {
 
 func (h *vendorCredentialErrorHandlers) getVendorCredentialErrorDetail(w http.ResponseWriter, r *http.Request) {
 	if h == nil || h.db == nil {
-		writeErrorWithCode(w, http.StatusServiceUnavailable, "db_not_configured", "database is not configured")
+		respPkg.WriteJSONErrorWithCode(w, http.StatusServiceUnavailable, "db_not_configured", "database is not configured", nil)
 		return
 	}
 
 	credentialID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || credentialID <= 0 {
-		writeErrorWithCode(w, http.StatusBadRequest, "invalid_credential_id", "credential id must be a positive integer")
+		respPkg.WriteJSONErrorWithCode(w, http.StatusBadRequest, "invalid_credential_id", "credential id must be a positive integer", nil)
 		return
 	}
 	hours, err := parseVendorErrorHours(r.URL.Query().Get("hours"))
 	if err != nil {
-		writeErrorWithCode(w, http.StatusBadRequest, "invalid_hours", err.Error())
+		respPkg.WriteJSONErrorWithCode(w, http.StatusBadRequest, "invalid_hours", err.Error(), nil)
 		return
 	}
 
@@ -140,11 +141,11 @@ func (h *vendorCredentialErrorHandlers) getVendorCredentialErrorDetail(w http.Re
 	credential, err := h.loadVendorCredentialMeta(ctx, credentialID, tenantID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeErrorWithCode(w, http.StatusNotFound, "credential_not_found", "credential not found")
+			respPkg.WriteJSONErrorWithCode(w, http.StatusNotFound, "credential_not_found", "credential not found", nil)
 			return
 		}
 		slog.Error("load vendor credential detail failed", "operation", "load credential", "credential_id", credentialID, "error", err)
-		writeErrorWithCode(w, http.StatusInternalServerError, "credential_query_failed", "failed to load credential detail")
+		respPkg.WriteJSONErrorWithCode(w, http.StatusInternalServerError, "credential_query_failed", "failed to load credential detail", nil)
 		return
 	}
 
@@ -166,8 +167,7 @@ func (h *vendorCredentialErrorHandlers) getVendorCredentialErrorDetail(w http.Re
 		writeInternalErrWithCode(w, "quality_scores_query_failed", "failed to load quality scores", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"credential_id":     credentialID,
 		"credential_label":  credential.Label,
 		"credential":        credential,

@@ -42,6 +42,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/httpx"
 	"github.com/kaixuan/llm-gateway-go/internal/jsonbody"
 	"github.com/kaixuan/llm-gateway-go/internal/reqprobe"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/internal/securityevent"
 	"github.com/kaixuan/llm-gateway-go/internal/securitypattern"
 	"github.com/kaixuan/llm-gateway-go/internal/summarystore" //nolint:depguard // 2026-08-06 auto summary persistence
@@ -2079,14 +2080,14 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]any{
+	respPkg.WriteJSON(w, status, map[string]any{
 		"error": map[string]string{"detail": msg},
 	})
 }
 
 // writeErrorWithCode 返回带 error_code 的错误响应（V3.2 契约）。
 func writeErrorWithCode(w http.ResponseWriter, status int, code, msg string) {
-	writeJSON(w, status, map[string]any{
+	respPkg.WriteJSON(w, status, map[string]any{
 		"error": map[string]string{
 			"code":   code,
 			"detail": msg,
@@ -2172,12 +2173,12 @@ func (h *Handler) handleDefaultLimits(w http.ResponseWriter, r *http.Request) {
 		h.getDefaultLimits(w, r)
 	case http.MethodPut:
 		if !IsSuperAdminOrLegacy(r) {
-			writeError(w, http.StatusForbidden, "super_admin role required to modify default limits")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin role required to modify default limits", nil)
 			return
 		}
 		h.setDefaultLimits(w, r)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -2207,8 +2208,7 @@ func (h *Handler) getDefaultLimits(w http.ResponseWriter, r *http.Request) {
 			tpm = &v
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"rate_limit_rpm":        rpm,
 		"rate_limit_concurrent": concurrent,
 		"rate_limit_tpm":        tpm,
@@ -2222,38 +2222,37 @@ func (h *Handler) setDefaultLimits(w http.ResponseWriter, r *http.Request) {
 		RateLimitTPM        *int `json:"rate_limit_tpm"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 
 	if h.settingsStore == nil || settings.Global == nil {
-		writeError(w, http.StatusServiceUnavailable, "settings store unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings store unavailable", nil)
 		return
 	}
 
 	if req.RateLimitRPM != nil {
 		if _, err := h.settingsStore.Set(settings.ScopePlatform, keyDefaultRateLimitRPM, *req.RateLimitRPM); err != nil {
 			slog.Error("setDefaultLimits rpm failed", "error", err)
-			writeError(w, http.StatusInternalServerError, "failed to save default.rate_limit_rpm")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to save default.rate_limit_rpm", nil)
 			return
 		}
 	}
 	if req.RateLimitConcurrent != nil {
 		if _, err := h.settingsStore.Set(settings.ScopePlatform, keyDefaultRateLimitConcurrent, *req.RateLimitConcurrent); err != nil {
 			slog.Error("setDefaultLimits concurrent failed", "error", err)
-			writeError(w, http.StatusInternalServerError, "failed to save default.rate_limit_concurrent")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to save default.rate_limit_concurrent", nil)
 			return
 		}
 	}
 	if req.RateLimitTPM != nil {
 		if _, err := h.settingsStore.Set(settings.ScopePlatform, keyDefaultRateLimitTPM, *req.RateLimitTPM); err != nil {
 			slog.Error("setDefaultLimits tpm failed", "error", err)
-			writeError(w, http.StatusInternalServerError, "failed to save default.rate_limit_tpm")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to save default.rate_limit_tpm", nil)
 			return
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":                "ok",
 		"rate_limit_rpm":        req.RateLimitRPM,
 		"rate_limit_concurrent": req.RateLimitConcurrent,

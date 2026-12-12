@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/internal/jsonbody"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	providercatalog "github.com/kaixuan/llm-gateway-go/provider/catalog"
 )
 
@@ -70,8 +71,7 @@ func (h *Handler) getProviderSettings(w http.ResponseWriter, r *http.Request, pr
 	if writeAggRowsErr(w, r.Context(), "providerSettings.list", rows.Err()) {
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"provider_id": providerID,
 		"settings":    settings,
 	})
@@ -90,7 +90,7 @@ func (h *Handler) handleProviderSetting(w http.ResponseWriter, r *http.Request, 
 	case http.MethodDelete:
 		h.deleteProviderSetting(w, r, providerID, settingKey)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -108,11 +108,10 @@ func (h *Handler) getProviderSetting(w http.ResponseWriter, r *http.Request, pro
 	`, providerID, settingKey).Scan(&value, &enabled)
 
 	if err != nil {
-		writeError(w, http.StatusNotFound, "setting not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "setting not found", nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"key":     settingKey,
 		"value":   value,
 		"enabled": enabled,
@@ -142,7 +141,7 @@ func isWritableSettingKey(key string) bool {
 // setProviderSetting sets or updates a provider-level setting override.
 func (h *Handler) setProviderSetting(w http.ResponseWriter, r *http.Request, providerID int, settingKey string) {
 	if !isWritableSettingKey(settingKey) {
-		writeError(w, http.StatusBadRequest, "invalid setting key: "+settingKey)
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid setting key: "+settingKey, nil)
 		return
 	}
 
@@ -151,18 +150,18 @@ func (h *Handler) setProviderSetting(w http.ResponseWriter, r *http.Request, pro
 		Enabled *bool           `json:"enabled,omitempty"`
 	}
 	if err := jsonbody.DecodeRequest(r, &body, jsonbody.MaxRequiredBody, true); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 
 	if len(body.Value) == 0 {
-		writeError(w, http.StatusBadRequest, "value is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "value is required", nil)
 		return
 	}
 
 	// Validate value format based on key
 	if err := validateSettingValue(settingKey, body.Value); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid value: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid value: "+err.Error(), nil)
 		return
 	}
 
@@ -191,7 +190,7 @@ func (h *Handler) setProviderSetting(w http.ResponseWriter, r *http.Request, pro
 
 	if err != nil {
 		slog.Error("setProviderSetting failed", "error", err, "provider_id", providerID, "key", settingKey)
-		writeError(w, http.StatusInternalServerError, "database update failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "database update failed", nil)
 		return
 	}
 
@@ -199,8 +198,7 @@ func (h *Handler) setProviderSetting(w http.ResponseWriter, r *http.Request, pro
 	if h.providerSettingsResolver != nil {
 		h.providerSettingsResolver.ClearProviderCache(providerID)
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message": "setting updated",
 		"key":     settingKey,
 	})
@@ -217,13 +215,13 @@ func (h *Handler) deleteProviderSetting(w http.ResponseWriter, r *http.Request, 
 	`, providerID, settingKey)
 
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database delete failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "database delete failed", nil)
 		return
 	}
 
 	rowsAffected := result.RowsAffected()
 	if rowsAffected == 0 {
-		writeError(w, http.StatusNotFound, "setting not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "setting not found", nil)
 		return
 	}
 
@@ -231,8 +229,7 @@ func (h *Handler) deleteProviderSetting(w http.ResponseWriter, r *http.Request, 
 	if h.providerSettingsResolver != nil {
 		h.providerSettingsResolver.ClearProviderCache(providerID)
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message": "setting deleted",
 		"key":     settingKey,
 	})

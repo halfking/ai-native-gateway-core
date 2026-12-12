@@ -19,6 +19,7 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"strconv"
 	"strings"
@@ -49,11 +50,11 @@ type applicationAllowedModelsPatchReq struct {
 // /api/admin/applications/{id}/allowed-models（GET/PATCH）。
 func (h *Handler) handleApplicationAllowedModels(w http.ResponseWriter, r *http.Request) {
 	if auth := GetAuthContext(r); auth != nil && auth.Role != "super_admin" && auth.Role != "admin_key" {
-		writeError(w, http.StatusForbidden, "super_admin role required for this endpoint")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin role required for this endpoint", nil)
 		return
 	}
 	if h.policyDB() == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -61,12 +62,12 @@ func (h *Handler) handleApplicationAllowedModels(w http.ResponseWriter, r *http.
 	path = strings.Trim(path, "/")
 	parts := strings.Split(path, "/")
 	if len(parts) != 2 || parts[1] != "allowed-models" {
-		writeError(w, http.StatusNotFound, "expected /api/admin/applications/{id}/allowed-models")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "expected /api/admin/applications/{id}/allowed-models", nil)
 		return
 	}
 	id, err := strconv.ParseInt(parts[0], 10, 64)
 	if err != nil || id <= 0 {
-		writeError(w, http.StatusBadRequest, "invalid application id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid application id", nil)
 		return
 	}
 
@@ -76,7 +77,7 @@ func (h *Handler) handleApplicationAllowedModels(w http.ResponseWriter, r *http.
 	case http.MethodPatch:
 		h.patchApplicationAllowedModels(w, r, id)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -91,7 +92,7 @@ func (h *Handler) getApplicationAllowedModels(w http.ResponseWriter, r *http.Req
 		`SELECT allowed_models_json FROM applications WHERE id = $1`, id,
 	).Scan(&raw)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "application not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "application not found", nil)
 		return
 	}
 
@@ -102,15 +103,15 @@ func (h *Handler) getApplicationAllowedModels(w http.ResponseWriter, r *http.Req
 		// 视为未启用而不是 500（读面 fail-open 与判定体同纪律）。
 		_ = json.Unmarshal(raw, &out.AllowedModels)
 	}
-	writeJSON(w, http.StatusOK, out)
+	respPkg.WriteJSON(w, http.StatusOK, out)
 }
 
 // patchApplicationAllowedModels 覆盖写入 allowlist；空数组落 NULL
-//（清除 = 未启用）。写后 InvalidateApplication。
+// （清除 = 未启用）。写后 InvalidateApplication。
 func (h *Handler) patchApplicationAllowedModels(w http.ResponseWriter, r *http.Request, id int64) {
 	var req applicationAllowedModelsPatchReq
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 
@@ -122,13 +123,13 @@ func (h *Handler) patchApplicationAllowedModels(w http.ResponseWriter, r *http.R
 			continue
 		}
 		if len(name) > applicationAllowedModelsMaxNameLen {
-			writeError(w, http.StatusBadRequest, "model name exceeds length limit")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "model name exceeds length limit", nil)
 			return
 		}
 		seen[name] = true
 		normalized = append(normalized, name)
 		if len(normalized) > applicationAllowedModelsMaxEntries {
-			writeError(w, http.StatusBadRequest, "too many allowed models")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "too many allowed models", nil)
 			return
 		}
 	}
@@ -142,7 +143,7 @@ func (h *Handler) patchApplicationAllowedModels(w http.ResponseWriter, r *http.R
 		`SELECT EXISTS (SELECT 1 FROM applications WHERE id = $1)`, id,
 	).Scan(&exists)
 	if err != nil || !exists {
-		writeError(w, http.StatusNotFound, "application not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "application not found", nil)
 		return
 	}
 
@@ -168,8 +169,7 @@ func (h *Handler) patchApplicationAllowedModels(w http.ResponseWriter, r *http.R
 	if h.modelPolicy != nil {
 		h.modelPolicy.InvalidateApplication(id)
 	}
-
-	writeJSON(w, http.StatusOK, applicationAllowedModelsWire{
+	respPkg.WriteJSON(w, http.StatusOK, applicationAllowedModelsWire{
 		ApplicationID: id,
 		AllowedModels: normalized,
 	})

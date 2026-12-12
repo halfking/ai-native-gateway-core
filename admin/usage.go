@@ -9,12 +9,13 @@ import (
 	"strings"
 	"time"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
 func (h *Handler) handleUsage(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -55,12 +56,12 @@ func (h *Handler) HandleUsageAdmin(w http.ResponseWriter, r *http.Request) {
 		// These legacy reports treat an empty SQL tenant as all tenants.
 		// Only platform admins or a tenant admin with a resolved tenant may use them.
 		if _, ok := requestReconciliationScope(r, ""); !ok {
-			writeError(w, http.StatusForbidden, "usage reporting requires administrator access")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "usage reporting requires administrator access", nil)
 			return
 		}
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -80,13 +81,13 @@ func (h *Handler) HandleUsageAdmin(w http.ResponseWriter, r *http.Request) {
 		// 2026-11-21：Top5 用量排行（模型/客户端/用户/API Key/项目/任务）
 		h.usageTopRankings(w, r)
 	default:
-		writeError(w, http.StatusNotFound, "endpoint not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "endpoint not found", nil)
 	}
 }
 
 func (h *Handler) handleUsageSummary(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	h.usageSummary(w, r)
@@ -182,7 +183,7 @@ func (h *Handler) usageSummary(w http.ResponseWriter, r *http.Request) {
 	); err != nil {
 		if IsMissingRelationError(err) {
 			view := ReportMissingRelation(slog.Default(), "usageSummary", err)
-			writeJSON(w, http.StatusOK, map[string]any{
+			respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 				"total_requests":          0,
 				"total_prompt_tokens":     0,
 				"total_completion_tokens": 0,
@@ -229,7 +230,7 @@ func (h *Handler) usageSummary(w http.ResponseWriter, r *http.Request) {
 			AvgLatencyMs: summary.AvgLatencyMs,
 		},
 	)
-	writeJSON(w, http.StatusOK, summary)
+	respPkg.WriteJSON(w, http.StatusOK, summary)
 }
 
 func (h *Handler) usageDashboard(w http.ResponseWriter, r *http.Request) {
@@ -341,7 +342,7 @@ func (h *Handler) usageDashboard(w http.ResponseWriter, r *http.Request) {
 	); err != nil {
 		if IsMissingRelationError(err) {
 			view := ReportMissingRelation(slog.Default(), "usageDashboard", err)
-			writeJSON(w, http.StatusOK, map[string]any{
+			respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 				"total_api_keys":            0,
 				"active_api_keys":           0,
 				"active_api_keys_in_window": 0,
@@ -362,7 +363,7 @@ func (h *Handler) usageDashboard(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "dashboard query failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, overview)
+	respPkg.WriteJSON(w, http.StatusOK, overview)
 }
 
 func (h *Handler) usageHotKeys(w http.ResponseWriter, r *http.Request) {
@@ -437,9 +438,10 @@ func (h *Handler) usageHotKeys(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if IsMissingRelationError(err) {
 			view := ReportMissingRelation(slog.Default(), "usageHotKeys", err)
-			// 2026-10-03: 原为 `[]` —— 数组载荷无处放降级标记，抽屉会把
-			// 「聚合视图没迁移」渲染成「没有热点 key」。
-			writeJSON(w, http.StatusOK, degradedList(view))
+			respPkg.
+				// 2026-10-03: 原为 `[]` —— 数组载荷无处放降级标记，抽屉会把
+				// 「聚合视图没迁移」渲染成「没有热点 key」。
+				WriteJSON(w, http.StatusOK, degradedList(view))
 			return
 		}
 		// ★ 2026-11-30 12h 审计轮 B-1 收口：查询错误改走与 rows 错误同口径的
@@ -481,13 +483,13 @@ func (h *Handler) usageHotKeys(w http.ResponseWriter, r *http.Request) {
 	if writeAggRowsErr(w, r.Context(), "usageHotKeys", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, keys)
+	respPkg.WriteJSON(w, http.StatusOK, keys)
 }
 
 func (h *Handler) usageByProvider(w http.ResponseWriter, r *http.Request) {
 	startTime, endTime, rangeErr := resolveUsageTimeRange(r, 1)
 	if rangeErr != nil {
-		writeError(w, http.StatusBadRequest, rangeErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, rangeErr.Error(), nil)
 		return
 	}
 	limit := queryInt(r, "limit", 50)
@@ -551,7 +553,7 @@ func (h *Handler) usageByProvider(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if IsMissingRelationError(err) {
 			view := ReportMissingRelation(slog.Default(), "usageByProvider", err)
-			writeJSON(w, http.StatusOK, degradedList(view))
+			respPkg.WriteJSON(w, http.StatusOK, degradedList(view))
 			return
 		}
 		writeInternalErr(w, "by-provider query failed", err)
@@ -585,7 +587,7 @@ func (h *Handler) usageByProvider(w http.ResponseWriter, r *http.Request) {
 	if writeAggRowsErr(w, r.Context(), "usageByProvider", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, usage)
+	respPkg.WriteJSON(w, http.StatusOK, usage)
 }
 
 func (h *Handler) usageByModel(w http.ResponseWriter, r *http.Request) {
@@ -653,7 +655,7 @@ func (h *Handler) usageByModel(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if IsMissingRelationError(err) {
 			view := ReportMissingRelation(slog.Default(), "usageByModel", err)
-			writeJSON(w, http.StatusOK, degradedList(view))
+			respPkg.WriteJSON(w, http.StatusOK, degradedList(view))
 			return
 		}
 		writeInternalErr(w, "by-model query failed", err)
@@ -688,7 +690,7 @@ func (h *Handler) usageByModel(w http.ResponseWriter, r *http.Request) {
 	if writeAggRowsErr(w, r.Context(), "usageByModel", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, usage)
+	respPkg.WriteJSON(w, http.StatusOK, usage)
 }
 
 func (h *Handler) usageByKey(w http.ResponseWriter, r *http.Request) {
@@ -781,7 +783,7 @@ func (h *Handler) usageByKey(w http.ResponseWriter, r *http.Request) {
 	if writeAggRowsErr(w, r.Context(), "usageByKey", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, usage)
+	respPkg.WriteJSON(w, http.StatusOK, usage)
 }
 
 func (h *Handler) usageKeyDetail(w http.ResponseWriter, r *http.Request) {
@@ -795,7 +797,7 @@ func (h *Handler) usageKeyDetail(w http.ResponseWriter, r *http.Request) {
 	keyIDStr := parts[0]
 	keyID, err := strconv.Atoi(keyIDStr)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid key id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid key id", nil)
 		return
 	}
 	// tenant_admin can only view usage for their own tenant's keys (Fix 8)
@@ -834,7 +836,7 @@ func (h *Handler) usageKeyDetail(w http.ResponseWriter, r *http.Request) {
 	// so custom-range data was always showing the last 7 days.
 	startTime, endTime, rangeErr := resolveUsageTimeRange(r, 7)
 	if rangeErr != nil {
-		writeError(w, http.StatusBadRequest, rangeErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, rangeErr.Error(), nil)
 		return
 	}
 
@@ -900,7 +902,7 @@ func (h *Handler) usageKeyDetail(w http.ResponseWriter, r *http.Request) {
 	if lastAt != nil {
 		resp["last_request_at"] = lastAt.Format(time.RFC3339)
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (h *Handler) usageKeyModels(w http.ResponseWriter, r *http.Request, keyID int) {
@@ -927,7 +929,7 @@ func (h *Handler) usageKeyModels(w http.ResponseWriter, r *http.Request, keyID i
 
 	startTime, endTime, rangeErr := resolveUsageTimeRange(r, 7)
 	if rangeErr != nil {
-		writeError(w, http.StatusBadRequest, rangeErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, rangeErr.Error(), nil)
 		return
 	}
 
@@ -981,7 +983,7 @@ func (h *Handler) usageKeyModels(w http.ResponseWriter, r *http.Request, keyID i
 	if writeAggRowsErr(w, r.Context(), "usageKeyModels", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, usage)
+	respPkg.WriteJSON(w, http.StatusOK, usage)
 }
 
 func validateUsageTrendPeriod(period string) (string, error) {
@@ -1048,7 +1050,7 @@ func (h *Handler) usageKeyTrend(w http.ResponseWriter, r *http.Request, keyID in
 	}
 	period, periodErr := validateUsageTrendPeriod(queryString(r, "period"))
 	if periodErr != nil {
-		writeError(w, http.StatusBadRequest, periodErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, periodErr.Error(), nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -1062,11 +1064,11 @@ func (h *Handler) usageKeyTrend(w http.ResponseWriter, r *http.Request, keyID in
 
 	startTime, endTime, rangeErr := resolveUsageTimeRange(r, 30)
 	if rangeErr != nil {
-		writeError(w, http.StatusBadRequest, rangeErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, rangeErr.Error(), nil)
 		return
 	}
 	if windowErr := validateTrendGranularityWindow(startTime, endTime, period); windowErr != nil {
-		writeError(w, http.StatusBadRequest, windowErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, windowErr.Error(), nil)
 		return
 	}
 
@@ -1129,7 +1131,7 @@ func (h *Handler) usageKeyTrend(w http.ResponseWriter, r *http.Request, keyID in
 	if writeAggRowsErr(w, r.Context(), "usageKeyTrend", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, trends)
+	respPkg.WriteJSON(w, http.StatusOK, trends)
 }
 
 // usageKeyTraffic returns per-5-minute request counts from _request_logs for
@@ -1145,7 +1147,7 @@ func (h *Handler) usageKeyTraffic(w http.ResponseWriter, r *http.Request, keyID 
 
 	startTime, endTime, rangeErr := resolveUsageTimeRange(r, 7)
 	if rangeErr != nil {
-		writeError(w, http.StatusBadRequest, rangeErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, rangeErr.Error(), nil)
 		return
 	}
 
@@ -1197,8 +1199,7 @@ func (h *Handler) usageKeyTraffic(w http.ResponseWriter, r *http.Request, keyID 
 	if writeAggRowsErr(w, r.Context(), "usageKeyTraffic", rows.Err()) {
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"key_id":           keyID,
 		"bucket_minutes":   5,
 		"window_start":     startTime.Format(time.RFC3339),
@@ -1267,7 +1268,7 @@ func (h *Handler) usageByApplication(w http.ResponseWriter, r *http.Request) {
 	if writeAggRowsErr(w, r.Context(), "usageByApplication", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, usage)
+	respPkg.WriteJSON(w, http.StatusOK, usage)
 }
 
 func (h *Handler) usageKeyRemaining(w http.ResponseWriter, r *http.Request, keyID int) {
@@ -1283,7 +1284,7 @@ func (h *Handler) usageKeyRemaining(w http.ResponseWriter, r *http.Request, keyI
 		FROM api_keys WHERE id = $1 AND COALESCE(status, 'active') <> 'revoked'
 	`, keyID).Scan(&keyPrefix, &budgetUSD)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "API key not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "API key not found", nil)
 		return
 	}
 
@@ -1306,8 +1307,7 @@ func (h *Handler) usageKeyRemaining(w http.ResponseWriter, r *http.Request, keyI
 		remainingUSD = &rem
 		quotaOK = rem > 0
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"key_id":        keyID,
 		"key_prefix":    keyPrefix,
 		"budget_usd":    budgetUSD,
@@ -1324,7 +1324,7 @@ func (h *Handler) usageByTenant(w http.ResponseWriter, r *http.Request) {
 		tenantID = GetTenantID(r)
 	}
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "tenant parameter required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tenant parameter required", nil)
 		return
 	}
 	days := queryInt(r, "days", 30)
@@ -1371,7 +1371,7 @@ func (h *Handler) usageByTenant(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "tenant usage query failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, u)
+	respPkg.WriteJSON(w, http.StatusOK, u)
 }
 
 func (h *Handler) listTenants(w http.ResponseWriter, r *http.Request) {
@@ -1415,7 +1415,7 @@ func (h *Handler) listTenants(w http.ResponseWriter, r *http.Request) {
 		if writeAggRowsErr(w, r.Context(), "listTenants.cached", rows.Err()) {
 			return
 		}
-		writeJSON(w, http.StatusOK, tenants)
+		respPkg.WriteJSON(w, http.StatusOK, tenants)
 		return
 	}
 
@@ -1458,7 +1458,7 @@ func (h *Handler) listTenants(w http.ResponseWriter, r *http.Request) {
 	if writeAggRowsErr(w, r.Context(), "listTenants", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, tenants)
+	respPkg.WriteJSON(w, http.StatusOK, tenants)
 }
 
 // resolveUsageTimeRange parses the start/end and days query parameters
@@ -1533,7 +1533,7 @@ func resolveUsageTimeRangeInLocation(r *http.Request, defaultDays int, location 
 func (h *Handler) usageTopRankings(w http.ResponseWriter, r *http.Request) {
 	startTime, endTime, rangeErr := resolveUsageTimeRange(r, 7)
 	if rangeErr != nil {
-		writeError(w, http.StatusBadRequest, rangeErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, rangeErr.Error(), nil)
 		return
 	}
 
@@ -1658,17 +1658,18 @@ func (h *Handler) usageTopRankings(w http.ResponseWriter, r *http.Request) {
 	if entries, err := queryTopN("models", "rl.outbound_model", defaultLimit); err == nil {
 		response.TopModels = entries
 	} else if IsMissingRelationError(err) {
-		// ★ 2026-11-22 审计轮修正（降级标记门 TestDegradePayloadsCarryMarker 红）：
-		//	canonical 视图缺失 ⇒ 载荷必须带 degraded 标记，否则调用方无法区分
-		//	「算不出来」与「真的没有数据」。
-		//	⚠ 形状必须是**结构体字面量**（"Degraded: true"）：仓内的降级标记门
-		//	（admin/degrade_marker_test.go 的 markerPatterns）只认构造期写法，
-		//	不认事后赋值 `response.Degraded = true` ⇒ 事后赋值会被门判「未标记」。
-		//	⇒ 这里直接写出降级载荷并返回（同一视图缺失时其余 5 个维度同样算不出来）。
-		writeJSON(w, http.StatusOK, TopRankingsResponse{
-			Degraded:       true,
-			DegradedReason: "request_logs view not available",
-		})
+		respPkg.
+			// ★ 2026-11-22 审计轮修正（降级标记门 TestDegradePayloadsCarryMarker 红）：
+			//	canonical 视图缺失 ⇒ 载荷必须带 degraded 标记，否则调用方无法区分
+			//	「算不出来」与「真的没有数据」。
+			//	⚠ 形状必须是**结构体字面量**（"Degraded: true"）：仓内的降级标记门
+			//	（admin/degrade_marker_test.go 的 markerPatterns）只认构造期写法，
+			//	不认事后赋值 `response.Degraded = true` ⇒ 事后赋值会被门判「未标记」。
+			//	⇒ 这里直接写出降级载荷并返回（同一视图缺失时其余 5 个维度同样算不出来）。
+			WriteJSON(w, http.StatusOK, TopRankingsResponse{
+				Degraded:       true,
+				DegradedReason: "request_logs view not available",
+			})
 		return
 	} else {
 		slog.Warn("usageTopRankings: top models query failed", "error", err)
@@ -1813,6 +1814,5 @@ func (h *Handler) usageTopRankings(w http.ResponseWriter, r *http.Request) {
 		response.Degraded = true
 		response.DegradedReason = "top tasks ranking unavailable"
 	}
-
-	writeJSON(w, http.StatusOK, response)
+	respPkg.WriteJSON(w, http.StatusOK, response)
 }

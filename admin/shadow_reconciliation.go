@@ -14,6 +14,7 @@ package admin
 
 import (
 	"context"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"io"
 	"net/http"
 	"net/url"
@@ -34,13 +35,13 @@ func shadowReconciliationUpstream() string {
 // body；上游失败按上游状态透传，网络错误 502）。
 func (h *Handler) handleShadowReconciliation(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "GET only")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "GET only", nil)
 		return
 	}
 	base := shadowReconciliationUpstream()
 	if base == "" {
-		writeError(w, http.StatusServiceUnavailable,
-			"shadow reconciliation report unavailable: ASM_INTERNAL_ENDPOINT not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable,
+			"shadow reconciliation report unavailable: ASM_INTERNAL_ENDPOINT not configured", nil)
 		return
 	}
 	target := base + "/internal/diagnostics/shadow-reconciliation"
@@ -65,14 +66,14 @@ func (h *Handler) handleShadowReconciliation(w http.ResponseWriter, r *http.Requ
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "ASM unreachable: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadGateway, "ASM unreachable: "+err.Error(), nil)
 		return
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "read ASM response: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadGateway, "read ASM response: "+err.Error(), nil)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

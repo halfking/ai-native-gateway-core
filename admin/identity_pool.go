@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -22,29 +23,29 @@ import (
 
 func (h *Handler) getIdentityPoolStats(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.identityPool == nil {
-		writeError(w, http.StatusServiceUnavailable, "identity pool not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "identity pool not configured", nil)
 		return
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 	stats := h.identityPool.Stats(ctx)
-	writeJSON(w, http.StatusOK, stats)
+	respPkg.WriteJSON(w, http.StatusOK, stats)
 }
 
 // setIdentityPoolMax updates the global identity cap. This is the
 // system-wide total of distinct fingerprints allowed simultaneously.
 func (h *Handler) setIdentityPoolMax(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.identityPool == nil {
-		writeError(w, http.StatusServiceUnavailable, "identity pool not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "identity pool not configured", nil)
 		return
 	}
 
@@ -52,11 +53,11 @@ func (h *Handler) setIdentityPoolMax(w http.ResponseWriter, r *http.Request) {
 		MaxIdentities *int `json:"max_identities"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	if req.MaxIdentities == nil || *req.MaxIdentities < 0 {
-		writeError(w, http.StatusBadRequest, "max_identities must be >= 0")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "max_identities must be >= 0", nil)
 		return
 	}
 
@@ -79,8 +80,7 @@ func (h *Handler) setIdentityPoolMax(w http.ResponseWriter, r *http.Request) {
 
 	// In-memory update for immediate effect (next Acquire uses new cap).
 	h.identityPool.SetMaxIdentities(newMax)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"max_identities": newMax,
 		"message":        "updated",
 	})

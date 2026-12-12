@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // topologyModelsTodayRow 是一行模型当天聚合（DB 行 → API 行）。
@@ -142,7 +143,7 @@ const modelsTodayLimit = 500
 // 被并成 1 行），而图上 modelKeyOf 对 canonical 空的请求按**原始名分节点**
 // ⇒ 图上 N 个模型、栏里 1 行，恰违背本注释自己写的「图栏对账」理由。
 // 分组键与图口径对齐：canonical>0 按 canonical_id（别名仍合并）；
-// canonical_id=0 按 raw_model_name 各自成行（NULL/'' 同组）。
+// canonical_id=0 按 raw_model_name 各自成行（NULL/” 同组）。
 const modelsTodaySQL = `
 WITH agg AS (
 	SELECT canonical_id,
@@ -252,7 +253,7 @@ ORDER BY k.model_requests DESC, a.canonical_id, a.raw_model_name, a.requests DES
 // handleTopologyModelsToday 服务实时拓扑「当天模型请求/token/缓存汇总」。
 func (h *Handler) handleTopologyModelsToday(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	tenant := statsTenantScope(r)
@@ -260,7 +261,7 @@ func (h *Handler) handleTopologyModelsToday(w http.ResponseWriter, r *http.Reque
 
 	querier := h.topologyStatsQuerier()
 	if querier == nil {
-		writeJSON(w, http.StatusOK, topologyModelsTodayResponse{
+		respPkg.WriteJSON(w, http.StatusOK, topologyModelsTodayResponse{
 			GeneratedAt: time.Now().UTC().Format(time.RFC3339),
 			DayUTC:      day.Format("2006-01-02"),
 			Items:       []topologyModelTodayItem{},
@@ -295,7 +296,7 @@ func (h *Handler) handleTopologyModelsToday(w http.ResponseWriter, r *http.Reque
 	rows, err := querier.Query(r.Context(), sqlStr, args...)
 	if err != nil {
 		if isMissingStatsRelation(err) {
-			writeJSON(w, http.StatusOK, topologyModelsTodayResponse{
+			respPkg.WriteJSON(w, http.StatusOK, topologyModelsTodayResponse{
 				GeneratedAt: time.Now().UTC().Format(time.RFC3339),
 				DayUTC:      day.Format("2006-01-02"),
 				Items:       []topologyModelTodayItem{},
@@ -304,7 +305,7 @@ func (h *Handler) handleTopologyModelsToday(w http.ResponseWriter, r *http.Reque
 			})
 			return
 		}
-		writeJSON(w, http.StatusOK, topologyModelsTodayResponse{
+		respPkg.WriteJSON(w, http.StatusOK, topologyModelsTodayResponse{
 			GeneratedAt: time.Now().UTC().Format(time.RFC3339),
 			DayUTC:      day.Format("2006-01-02"),
 			Items:       []topologyModelTodayItem{},
@@ -388,7 +389,7 @@ func (h *Handler) handleTopologyModelsToday(w http.ResponseWriter, r *http.Reque
 		resp.RollupCadence = "realtime"
 		resp.Window = topologyWindowLabel(win)
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // handleTopologyModelsTodayByProvider 是 ?by=provider 的折叠实现：
@@ -407,7 +408,7 @@ func (h *Handler) handleTopologyModelsTodayByProvider(
 	rows, err := querier.Query(r.Context(), modelsTodayByProviderSQL, day, strings.TrimSpace(tenant), limit)
 	if err != nil {
 		if isMissingStatsRelation(err) {
-			writeJSON(w, http.StatusOK, topologyModelsTodayResponse{
+			respPkg.WriteJSON(w, http.StatusOK, topologyModelsTodayResponse{
 				GeneratedAt: time.Now().UTC().Format(time.RFC3339),
 				DayUTC:      day.Format("2006-01-02"),
 				Items:       []topologyModelTodayItem{},
@@ -416,7 +417,7 @@ func (h *Handler) handleTopologyModelsTodayByProvider(
 			})
 			return
 		}
-		writeJSON(w, http.StatusOK, topologyModelsTodayResponse{
+		respPkg.WriteJSON(w, http.StatusOK, topologyModelsTodayResponse{
 			GeneratedAt: time.Now().UTC().Format(time.RFC3339),
 			DayUTC:      day.Format("2006-01-02"),
 			Items:       []topologyModelTodayItem{},
@@ -528,8 +529,7 @@ func (h *Handler) handleTopologyModelsTodayByProvider(
 			}
 		}
 	}
-
-	writeJSON(w, http.StatusOK, topologyModelsTodayResponse{
+	respPkg.WriteJSON(w, http.StatusOK, topologyModelsTodayResponse{
 		DayUTC:              day.Format("2006-01-02"),
 		TenantScope:         tenant,
 		GeneratedAt:         time.Now().UTC().Format(time.RFC3339),

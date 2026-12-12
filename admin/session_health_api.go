@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
@@ -58,17 +59,17 @@ type SessionHealthResponse struct {
 // 返回单会话的健康评分详情。若会话尚未计算健康分，则实时计算并写入。
 func (h *Handler) HandleSessionHealth(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 
 	gwSessionID := pathSegment(r.URL.Path, "/api/admin/sessions/", 0)
 	if gwSessionID == "" || gwSessionID == "health" {
-		writeError(w, http.StatusBadRequest, "gw_session_id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "gw_session_id is required", nil)
 		return
 	}
 
@@ -79,14 +80,13 @@ func (h *Handler) HandleSessionHealth(w http.ResponseWriter, r *http.Request) {
 	health, err := h.getOrComputeHealth(ctx, gwSessionID, tenantID, "api")
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			writeError(w, http.StatusNotFound, "session not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "session not found", nil)
 		} else {
 			writeInternalErr(w, "failed to get health", err)
 		}
 		return
 	}
-
-	writeJSON(w, http.StatusOK, health)
+	respPkg.WriteJSON(w, http.StatusOK, health)
 }
 
 // HandleRecomputeSessionHealth POST /api/admin/sessions/<id>/recompute-health
@@ -94,17 +94,17 @@ func (h *Handler) HandleSessionHealth(w http.ResponseWriter, r *http.Request) {
 // 强制重新计算会话健康分（管理员手动触发）。
 func (h *Handler) HandleRecomputeSessionHealth(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 
 	gwSessionID := pathSegment(r.URL.Path, "/api/admin/sessions/", 0)
 	if gwSessionID == "" {
-		writeError(w, http.StatusBadRequest, "gw_session_id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "gw_session_id is required", nil)
 		return
 	}
 
@@ -116,7 +116,7 @@ func (h *Handler) HandleRecomputeSessionHealth(w http.ResponseWriter, r *http.Re
 	summary, err := h.fetchSessionSummaryByID(ctx, gwSessionID, tenantID)
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			writeError(w, http.StatusNotFound, "session not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "session not found", nil)
 		} else {
 			writeInternalErr(w, "query failed", err)
 		}
@@ -147,8 +147,7 @@ func (h *Handler) HandleRecomputeSessionHealth(w http.ResponseWriter, r *http.Re
 		ComputedAt:    time.Now(),
 		Penalties:     health.Penalties,
 	}
-
-	writeJSON(w, http.StatusOK, response)
+	respPkg.WriteJSON(w, http.StatusOK, response)
 }
 
 // ── Helper Functions ──────────────────────────────────────────────────
@@ -324,17 +323,17 @@ type SessionInspectorStatsResponse struct {
 // 优先从 env.Metadata 读取（在线最新），未命中则从 session_audit 等持久层读取历史。
 func (h *Handler) HandleSessionInspectorFindings(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 
 	gwSessionID := pathSegment(r.URL.Path, "/api/admin/sessions/", 0)
 	if gwSessionID == "" || gwSessionID == "health" || gwSessionID == "inspector-findings" {
-		writeError(w, http.StatusBadRequest, "gw_session_id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "gw_session_id is required", nil)
 		return
 	}
 
@@ -346,7 +345,7 @@ func (h *Handler) HandleSessionInspectorFindings(w http.ResponseWriter, r *http.
 	dim, err := h.fetchSessionDim(ctx, gwSessionID, tenantID)
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			writeError(w, http.StatusNotFound, "session not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "session not found", nil)
 		} else {
 			writeInternalErr(w, "fetch session dim failed", err)
 		}
@@ -372,7 +371,7 @@ func (h *Handler) HandleSessionInspectorFindings(w http.ResponseWriter, r *http.
 		GeneratedAt:    time.Now(),
 		ConfigSnapshot: cfgSnapshot,
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // HandleSessionInspectorStats GET /api/admin/sessions/inspector-stats
@@ -380,11 +379,11 @@ func (h *Handler) HandleSessionInspectorFindings(w http.ResponseWriter, r *http.
 // 返回平台级 session_inspector 统计，供 admin dashboard 总览卡片使用。
 func (h *Handler) HandleSessionInspectorStats(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 
@@ -401,7 +400,7 @@ func (h *Handler) HandleSessionInspectorStats(w http.ResponseWriter, r *http.Req
 		return
 	}
 	stats.GeneratedAt = time.Now()
-	writeJSON(w, http.StatusOK, stats)
+	respPkg.WriteJSON(w, http.StatusOK, stats)
 }
 
 // HandleSessionRecycle POST /api/admin/sessions/<id>/recycle
@@ -410,21 +409,21 @@ func (h *Handler) HandleSessionInspectorStats(w http.ResponseWriter, r *http.Req
 // 仅 super_admin 可操作。
 func (h *Handler) HandleSessionRecycle(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 	if !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "super_admin required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin required", nil)
 		return
 	}
 
 	gwSessionID := pathSegment(r.URL.Path, "/api/admin/sessions/", 0)
 	if gwSessionID == "" || gwSessionID == "recycle" {
-		writeError(w, http.StatusBadRequest, "gw_session_id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "gw_session_id is required", nil)
 		return
 	}
 
@@ -466,8 +465,7 @@ func (h *Handler) HandleSessionRecycle(w http.ResponseWriter, r *http.Request) {
 		"gw_session_id", gwSessionID,
 		"operator", body.Operator,
 		"reason", body.Reason)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":        "ok",
 		"gw_session_id": gwSessionID,
 		"recycled":      tag.RowsAffected() > 0,

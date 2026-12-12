@@ -39,6 +39,7 @@ import (
 	// 别名而非直接 db：本文件的 querySessionTimeline 有名为 db 的参数
 	// （sessionTimelineDB），直接导入 db 会被参数遮蔽。
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // OnlineSession 是在线会话列表的一项。
@@ -63,14 +64,14 @@ type OnlineSession struct {
 //   - freshness：data_source + freshness_ms + stale
 func (h *Handler) handleSessionsOnline(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	// 1. Tenant 隔离（契约：从认证上下文取，忽略 query 覆盖）
 	auth := GetAuthContext(r)
 	if auth == nil {
-		writeError(w, http.StatusUnauthorized, "authentication required")
+		respPkg.WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
 		return
 	}
 	tenantID := auth.TenantID
@@ -92,13 +93,13 @@ func (h *Handler) handleSessionsOnline(w http.ResponseWriter, r *http.Request) {
 	// 3. 解析 cursor
 	pageCursor, err := parseOnlineSessionCursor(params.Cursor)
 	if err != nil {
-		writeErrorWithCode(w, http.StatusBadRequest, "session.pagination_invalid_cursor", "invalid cursor")
+		respPkg.WriteJSONErrorWithCode(w, http.StatusBadRequest, "session.pagination_invalid_cursor", "invalid cursor", nil)
 		return
 	}
 
 	// 4. 查询数据库（tenant 过滤 + cursor 分页 + freshness）
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -199,11 +200,10 @@ func (h *Handler) handleSessionsOnline(w http.ResponseWriter, r *http.Request) {
 	// 5. 构建分页响应
 	pagination, err := buildOnlineSessionPaginationResponse(hasMore, lastKey.UpdatedAt, lastKey.SessionID)
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "pagination cursor unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "pagination cursor unavailable", nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"sessions":    out,
 		"count":       len(out),
 		"next_cursor": pagination.NextCursor,
@@ -332,21 +332,21 @@ func deriveTurnOutcome(status string, isFinalSuccess, sessionHasFinalSuccess boo
 //  3. 标注唯一成功行（is_final_success）与被取代原因。
 func (h *Handler) handleSessionTimeline(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	pathValue := r.PathValue("id")
 	if pathValue == "" {
-		writeError(w, http.StatusBadRequest, "session id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "session id required", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	auth := GetAuthContext(r)
 	if auth == nil {
-		writeError(w, http.StatusUnauthorized, "authentication required")
+		respPkg.WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
 		return
 	}
 
@@ -358,7 +358,7 @@ func (h *Handler) handleSessionTimeline(w http.ResponseWriter, r *http.Request) 
 	tenantScope := ""
 	if !IsSuperAdminOrLegacy(r) {
 		if auth.TenantID == "" {
-			writeError(w, http.StatusUnauthorized, "tenant_id required")
+			respPkg.WriteJSONError(w, http.StatusUnauthorized, "tenant_id required", nil)
 			return
 		}
 		tenantScope = auth.TenantID
@@ -369,7 +369,7 @@ func (h *Handler) handleSessionTimeline(w http.ResponseWriter, r *http.Request) 
 	if pkStr := r.URL.Query().Get("session_pk"); pkStr != "" {
 		pk, err := strconv.ParseInt(pkStr, 10, 64)
 		if err != nil || pk <= 0 {
-			writeError(w, http.StatusBadRequest, "session_pk must be a positive numeric sessions.id")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "session_pk must be a positive numeric sessions.id", nil)
 			return
 		}
 		resolved, err := resolveSessionIDByPK(ctx, h.db, tenantScope, pk)
@@ -378,7 +378,7 @@ func (h *Handler) handleSessionTimeline(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if resolved == "" {
-			writeJSON(w, http.StatusNotFound, map[string]any{"error": "session not found", "session_pk": pk})
+			respPkg.WriteJSON(w, http.StatusNotFound, map[string]any{"error": "session not found", "session_pk": pk})
 			return
 		}
 		sessionID = resolved
@@ -409,8 +409,7 @@ func (h *Handler) handleSessionTimeline(w http.ResponseWriter, r *http.Request) 
 			}
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"session_id":        sessionID,
 		"session_pk":        sessionPK,
 		"session_id_source": sessionIDSource,

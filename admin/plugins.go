@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	pluginruntime "github.com/kaixuan/llm-gateway-go/plugin-runtime"
 )
 
@@ -125,7 +126,7 @@ type pluginListResponse struct {
 // ★ ⇒ 对象会被 `||` 判为真 ⇒ `new Error(object)` ⇒ 页面显示 "[object Object]"。
 // ★ 故本 handler 族统一走这个字符串 error 的信封。
 func writePluginError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, pluginListResponse{
+	respPkg.WriteJSON(w, status, pluginListResponse{
 		Success: false,
 		Data:    []PluginInfo{},
 		Error:   msg,
@@ -348,8 +349,7 @@ func (h *PluginManagementHandler) HandleListPlugins(w http.ResponseWriter, r *ht
 
 		plugins = append(plugins, info)
 	}
-
-	writeJSON(w, http.StatusOK, pluginListResponse{
+	respPkg.WriteJSON(w, http.StatusOK, pluginListResponse{
 		Success: true,
 		Data:    plugins,
 		Total:   len(plugins),
@@ -412,7 +412,7 @@ func (h *PluginManagementHandler) HandleGetPlugin(w http.ResponseWriter, r *http
 		// ★ 与列表走**同一套合成逻辑**（期望态 + 状态词表），
 		// ★ 否则详情页与列表页会对同一插件给出两个不同的 enabled/status。
 		info := h.viewFor(st, manifests[i], desired)
-		writeJSON(w, http.StatusOK, pluginGetResponse{Success: true, Data: &info})
+		respPkg.WriteJSON(w, http.StatusOK, pluginGetResponse{Success: true, Data: &info})
 		return
 	}
 
@@ -533,7 +533,7 @@ func (h *PluginManagementHandler) HandleActivatePlugin(w http.ResponseWriter, r 
 		resp.Warning = "desired state saved but apply failed; it applies on the next reconcile"
 		resp.Message = fmt.Sprintf("plugin %q activated (desired state saved; applies on next reconcile)", pluginID)
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // HandleDeactivatePlugin 处理 POST /api/v1/plugins/:id/deactivate
@@ -614,7 +614,7 @@ func (h *PluginManagementHandler) HandleDeactivatePlugin(w http.ResponseWriter, 
 		resp.Warning = "desired state saved but apply failed; it applies on the next reconcile"
 		resp.Message = fmt.Sprintf("plugin %q deactivated (desired state saved; applies on next reconcile)", pluginID)
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // pluginNavResponse 是插件导航菜单的响应信封。
@@ -675,14 +675,15 @@ func (h *PluginManagementHandler) HandlePluginNav(w http.ResponseWriter, r *http
 			RouteURL:      entry.RouteURL,
 		})
 	}
+	respPkg.
 
-	// ★ 前端 `fetchPluginNav()` 读 `data.success` / `data.data`
-	// ★ ⇒ 与其它插件端点同一套信封（此前吐 {nav_entries,total} ⇒ 恒空菜单）。
-	writeJSON(w, http.StatusOK, pluginNavResponse{
-		Success: true,
-		Data:    entries,
-		Total:   len(entries),
-	})
+		// ★ 前端 `fetchPluginNav()` 读 `data.success` / `data.data`
+		// ★ ⇒ 与其它插件端点同一套信封（此前吐 {nav_entries,total} ⇒ 恒空菜单）。
+		WriteJSON(w, http.StatusOK, pluginNavResponse{
+			Success: true,
+			Data:    entries,
+			Total:   len(entries),
+		})
 }
 
 // RegisterPluginRoutes 注册插件管理路由到 mux。

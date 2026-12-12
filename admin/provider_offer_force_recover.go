@@ -38,6 +38,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/kaixuan/llm-gateway-go/domains/ursm/v2/api"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/modelname"
 	"github.com/kaixuan/llm-gateway-go/provider"
 )
@@ -54,14 +55,14 @@ type offerQuerier interface {
 
 func (h *Handler) handleProviderModelOffer(w http.ResponseWriter, r *http.Request, providerID int, offerPath string) {
 	if offerPath == "" {
-		writeError(w, http.StatusBadRequest, "offer_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "offer_id required", nil)
 		return
 	}
 
 	parts := splitPath(offerPath)
 	offerID, err := strconv.Atoi(parts[0])
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid offer_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid offer_id", nil)
 		return
 	}
 
@@ -79,7 +80,7 @@ func (h *Handler) handleProviderModelOffer(w http.ResponseWriter, r *http.Reques
 	if r.Method == http.MethodPatch {
 		h.updateModelOffer(w, r, providerID, offerID)
 	} else {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -118,7 +119,7 @@ func serveUpdateModelOffer(w http.ResponseWriter, r *http.Request, db offerQueri
 	}
 
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 
@@ -133,7 +134,7 @@ func serveUpdateModelOffer(w http.ResponseWriter, r *http.Request, db offerQueri
 		WHERE mo.id = $1 AND c.provider_id = $2
 	`, offerID, providerID).Scan(&currentID, &rawName)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "offer not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "offer not found", nil)
 		return
 	}
 
@@ -178,7 +179,7 @@ func serveUpdateModelOffer(w http.ResponseWriter, r *http.Request, db offerQueri
 		var canonName string
 		err := db.QueryRow(ctx, `SELECT canonical_name FROM models_canonical WHERE id = $1`, *req.CanonicalID).Scan(&canonName)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "canonical model not found")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "canonical model not found", nil)
 			return
 		}
 		if _, err := db.Exec(ctx, `UPDATE model_offers SET canonical_id = $1 WHERE id = $2`, *req.CanonicalID, offerID); err != nil {
@@ -277,7 +278,7 @@ func serveUpdateModelOffer(w http.ResponseWriter, r *http.Request, db offerQueri
 
 	if req.UnitPriceInPer1M != nil || req.UnitPriceOutPer1M != nil || req.CacheReadPricePer1M != nil || req.CacheWritePricePer1M != nil || req.BillingMode != nil {
 		if req.BillingMode != nil && *req.BillingMode != "" && !isValidBillingMode(*req.BillingMode) {
-			writeError(w, http.StatusBadRequest, "invalid billing_mode")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid billing_mode", nil)
 			return
 		}
 		if _, err := db.Exec(ctx, `
@@ -289,7 +290,7 @@ func serveUpdateModelOffer(w http.ResponseWriter, r *http.Request, db offerQueri
 				    billing_mode = COALESCE(NULLIF($5, ''), billing_mode), updated_at = now()
 				WHERE id = $6
 			`, req.UnitPriceInPer1M, req.UnitPriceOutPer1M, req.CacheReadPricePer1M, req.CacheWritePricePer1M, req.BillingMode, offerID); err != nil {
-			writeError(w, http.StatusInternalServerError, "update pricing failed")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "update pricing failed", nil)
 			return
 		}
 		invalidateRoutingCaches(r.Context(), db, "credential_model_bindings", offerID)
@@ -377,13 +378,13 @@ func serveUpdateModelOffer(w http.ResponseWriter, r *http.Request, db offerQueri
 	// R16: partial branch failures ride along as partial_errors — the 200
 	// read-back alone could reflect stale values when a branch failed.
 	if len(partialErrors) > 0 {
-		writeJSON(w, http.StatusOK, struct {
+		respPkg.WriteJSON(w, http.StatusOK, struct {
 			offerUpdateResult
 			PartialErrors []string `json:"partial_errors"`
 		}{offerUpdateResult: result, PartialErrors: partialErrors})
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	respPkg.WriteJSON(w, http.StatusOK, result)
 }
 
 // offerUpdateResult is the read-back payload of serveUpdateModelOffer.
@@ -444,7 +445,7 @@ func serveModelOfferSuggestions(w http.ResponseWriter, r *http.Request, db offer
 		WHERE mo.id = $1 AND c.provider_id = $2
 	`, offerID, providerID).Scan(&rawName, &canonicalCleared)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "offer not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "offer not found", nil)
 		return
 	}
 
@@ -515,8 +516,7 @@ func serveModelOfferSuggestions(w http.ResponseWriter, r *http.Request, db offer
 			break
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"offer_id":               offerID,
 		"raw_model_name":         rawName,
 		"rule_based":             ruleBased,
@@ -531,7 +531,7 @@ func serveModelOfferSuggestions(w http.ResponseWriter, r *http.Request, db offer
 
 func (h *Handler) toggleModelOfferState(w http.ResponseWriter, r *http.Request, providerID, offerID int) {
 	if r.Method != http.MethodPatch {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -539,7 +539,7 @@ func (h *Handler) toggleModelOfferState(w http.ResponseWriter, r *http.Request, 
 		Available bool `json:"available"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 
@@ -553,7 +553,7 @@ func (h *Handler) toggleModelOfferState(w http.ResponseWriter, r *http.Request, 
 		WHERE mo.id = $1 AND c.provider_id = $2
 	`, offerID, providerID).Scan(&credID)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "offer not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "offer not found", nil)
 		return
 	}
 
@@ -570,7 +570,7 @@ func (h *Handler) toggleModelOfferState(w http.ResponseWriter, r *http.Request, 
 			WHERE id = $1
 		`, offerID)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "update failed")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "update failed", nil)
 			return
 		}
 	} else {
@@ -592,8 +592,7 @@ func (h *Handler) toggleModelOfferState(w http.ResponseWriter, r *http.Request, 
 		WHERE id = $1 AND lifecycle_status = 'active'
 		AND availability_state IN ('cooling', 'rate_limited', 'unreachable')
 	`, credID)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":   "offer state updated",
 		"offer_id":  offerID,
 		"available": req.Available,
@@ -648,7 +647,7 @@ func (h *Handler) pinAdminProtectedOffers(ctx context.Context, credentialID int,
 
 func (h *Handler) handleForceRecover(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -664,7 +663,7 @@ func (h *Handler) handleForceRecover(w http.ResponseWriter, r *http.Request) {
 
 	credID, err := strconv.Atoi(parts[0])
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid credential id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid credential id", nil)
 		return
 	}
 
@@ -711,10 +710,10 @@ func (h *Handler) handleForceRecover(w http.ResponseWriter, r *http.Request) {
 	`, credID, detail).Scan(&providerID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "credential not found or not active")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found or not active", nil)
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "update failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "update failed", nil)
 		return
 	}
 
@@ -739,8 +738,7 @@ func (h *Handler) handleForceRecover(w http.ResponseWriter, r *http.Request) {
 	provider.ResetKeyRotatorForCredential(credID)
 	h.resetInMemoryNodeState(ctx, credID, providerID, "", true)
 	invalidateRoutingCaches(r.Context(), h.db, "credentials", credID)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"triggered":     true,
 		"credential_id": credID,
 		"actor":         actor,
@@ -762,7 +760,7 @@ func (h *Handler) setProviderManualDisabled(w http.ResponseWriter, r *http.Reque
 		Reason         string `json:"reason"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	// 2026-06-23: reason is required (matches handleSetManualDisabled).
@@ -771,7 +769,7 @@ func (h *Handler) setProviderManualDisabled(w http.ResponseWriter, r *http.Reque
 	// business context, which made the minimax-prod-1 06-23 incident
 	// root-cause work much harder. Validation runs before any DB work.
 	if strings.TrimSpace(req.Reason) == "" {
-		writeError(w, http.StatusBadRequest, "reason is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "reason is required", nil)
 		return
 	}
 	actor := forceRecoverActor(r)
@@ -784,11 +782,11 @@ func (h *Handler) setProviderManualDisabled(w http.ResponseWriter, r *http.Reque
 		WHERE id = $2 AND tenant_id = 'default'
 	`, req.ManualDisabled, providerID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "update failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "update failed", nil)
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "provider not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "provider not found", nil)
 		return
 	}
 
@@ -815,8 +813,7 @@ func (h *Handler) setProviderManualDisabled(w http.ResponseWriter, r *http.Reque
 	// (re)enabled provider's credentials show up within ~5s rather than
 	// waiting up to 5 min for the periodic refresh.
 	invalidateRoutingCaches(r.Context(), h.db, "providers", providerID)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":         "updated",
 		"manual_disabled": req.ManualDisabled,
 		"actor":           actor,
@@ -832,7 +829,7 @@ func (h *Handler) setCredentialManualDisabled(w http.ResponseWriter, r *http.Req
 		Reason         string `json:"reason"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	// 2026-06-23: reason is required (matches handleSetManualDisabled).
@@ -841,7 +838,7 @@ func (h *Handler) setCredentialManualDisabled(w http.ResponseWriter, r *http.Req
 	// business context, which made the minimax-prod-1 06-23 incident
 	// root-cause work much harder. Validation runs before any DB work.
 	if strings.TrimSpace(req.Reason) == "" {
-		writeError(w, http.StatusBadRequest, "reason is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "reason is required", nil)
 		return
 	}
 	actor := forceRecoverActor(r)
@@ -854,11 +851,11 @@ func (h *Handler) setCredentialManualDisabled(w http.ResponseWriter, r *http.Req
 		WHERE id = $2 AND provider_id = $3
 	`, req.ManualDisabled, credID, providerID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "update failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "update failed", nil)
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "credential not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 		return
 	}
 
@@ -891,8 +888,7 @@ func (h *Handler) setCredentialManualDisabled(w http.ResponseWriter, r *http.Req
 	// every bound raw_model because this endpoint is credential-scoped (no
 	// model). Best-effort: failures are logged, never block the HTTP response.
 	ursmApplied := h.applyURSMManualDisabled(ctx, credID, req.ManualDisabled, req.Reason, actor)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":         "updated",
 		"manual_disabled": req.ManualDisabled,
 		"actor":           actor,
@@ -982,7 +978,7 @@ func (h *Handler) setDefaultProbeModel(w http.ResponseWriter, r *http.Request, p
 		Reason string  `json:"reason"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	actor := forceRecoverActor(r)
@@ -994,7 +990,7 @@ func (h *Handler) setDefaultProbeModel(w http.ResponseWriter, r *http.Request, p
 		`SELECT COALESCE(default_probe_model, '') FROM credentials WHERE id = $1 AND provider_id = $2`,
 		credID, providerID,
 	).Scan(&oldModel); err != nil {
-		writeError(w, http.StatusNotFound, "credential not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 		return
 	}
 
@@ -1012,7 +1008,7 @@ func (h *Handler) setDefaultProbeModel(w http.ResponseWriter, r *http.Request, p
 		SET default_probe_model = $1, default_probe_model_source = $2, default_probe_model_picked_at = now()
 		WHERE id = $3 AND provider_id = $4
 	`, newModel, source, credID, providerID); err != nil {
-		writeError(w, http.StatusInternalServerError, "update failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "update failed", nil)
 		return
 	}
 
@@ -1024,8 +1020,7 @@ func (h *Handler) setDefaultProbeModel(w http.ResponseWriter, r *http.Request, p
 		    (tenant_id, credential_id, source, old_model, new_model, actor, reason)
 		VALUES ('default', $1, $2, $3, $4, $5, $6)
 	`, credID, source, oldModel, newModel, actorCopy, reqCopy.Reason)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":   "updated",
 		"old_model": oldModel,
 		"new_model": newModel,
@@ -1049,7 +1044,7 @@ func (h *Handler) pickDefaultProbeModel(w http.ResponseWriter, r *http.Request, 
 	}
 
 	if result.Model == "" {
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"message": "no candidate found",
 			"model":   "",
 			"source":  "",
@@ -1071,7 +1066,7 @@ func (h *Handler) pickDefaultProbeModel(w http.ResponseWriter, r *http.Request, 
 		SET default_probe_model = $1, default_probe_model_source = $2, default_probe_model_picked_at = now()
 		WHERE id = $3
 	`, result.Model, result.Source, credID); err != nil {
-		writeError(w, http.StatusInternalServerError, "update failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "update failed", nil)
 		return
 	}
 
@@ -1082,8 +1077,7 @@ func (h *Handler) pickDefaultProbeModel(w http.ResponseWriter, r *http.Request, 
 		    (tenant_id, credential_id, source, old_model, new_model, actor, reason)
 		VALUES ('default', $1, $2, $3, $4, $5, $6)
 	`, credID, result.Source, oldModel, result.Model, actorCopy, "admin immediate pick")
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":   "picked",
 		"model":     result.Model,
 		"source":    result.Source,
@@ -1131,8 +1125,7 @@ func (h *Handler) getRoutableSummary(w http.ResponseWriter, r *http.Request, pro
 	if writeAggRowsErr(w, r.Context(), "routing.routableSummary", rows.Err()) {
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"provider_id":           providerID,
 		"total_bindings":        total,
 		"routable_bindings":     routable,

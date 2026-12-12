@@ -23,6 +23,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/jsonbody"
 	"github.com/kaixuan/llm-gateway-go/internal/jsoncol"
 	"github.com/kaixuan/llm-gateway-go/internal/observability"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 const noTopicSessionPrefix = "/api/system/no-topic-session/"
@@ -48,36 +49,36 @@ func (h *Handler) handleNoTopicSessionRoutes(w http.ResponseWriter, r *http.Requ
 	rest := strings.TrimPrefix(r.URL.Path, noTopicSessionPrefix)
 	rest = strings.Trim(rest, "/")
 	if rest == "" {
-		writeError(w, http.StatusNotFound, "route required")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "route required", nil)
 		return
 	}
 	switch rest {
 	case "messages":
 		if r.Method != http.MethodGet {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.handleNoTopicSessionMessages(w, r)
 	case "summarize-title":
 		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.handleNoTopicSessionSummarizeTitle(w, r)
 	case "extract-to-memora":
 		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.handleNoTopicSessionExtractToMemora(w, r)
 	case "extraction-status":
 		if r.Method != http.MethodGet {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.handleNoTopicSessionExtractionStatus(w, r)
 	default:
-		writeError(w, http.StatusNotFound, "unknown no-topic-session route")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown no-topic-session route", nil)
 	}
 }
 
@@ -103,12 +104,12 @@ func noTopicLogsWhere(prefix string, hours int, r *http.Request) (clause string,
 
 func (h *Handler) handleNoTopicSessionMessages(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	prefix, hours, hourStart := noTopicSessionParams(r)
 	if prefix == "" {
-		writeError(w, http.StatusBadRequest, "prefix required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "prefix required", nil)
 		return
 	}
 
@@ -225,18 +226,17 @@ func (h *Handler) handleNoTopicSessionMessages(w http.ResponseWriter, r *http.Re
 	if title, ok := h.loadStoredSessionTitle(ctx, virtualTaskID, ""); ok {
 		resp["title"] = title
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (h *Handler) handleNoTopicSessionSummarizeTitle(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	prefix, hours, hourStart := noTopicSessionParams(r)
 	if prefix == "" {
-		writeError(w, http.StatusBadRequest, "prefix required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "prefix required", nil)
 		return
 	}
 
@@ -250,19 +250,19 @@ func (h *Handler) handleNoTopicSessionSummarizeTitle(w http.ResponseWriter, r *h
 		return
 	}
 	if len(logs) < 1 {
-		writeError(w, http.StatusBadRequest, "该会话暂无请求记录，无法生成标题")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "该会话暂无请求记录，无法生成标题", nil)
 		return
 	}
 
 	corpus := buildSummaryCorpus(logs)
 	if len(strings.TrimSpace(corpus)) < sessionTitleMinCorpusLen {
-		writeError(w, http.StatusBadRequest, "会话有效语料不足，无法生成可靠标题")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "会话有效语料不足，无法生成可靠标题", nil)
 		return
 	}
 
 	keyID, apiKey, err := h.pickFirstAvailableAPIKey(ctx, r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -277,22 +277,21 @@ func (h *Handler) handleNoTopicSessionSummarizeTitle(w http.ResponseWriter, r *h
 		// 十七轮审计：502 回显上游 LLM 错误串（可能含端点细节），与 500
 		// 收口政策对齐——真实错误进 slog，客户端给固定文案。
 		slog.Error("no_topic session: title generation failed", "virtual_task_id", virtualTaskID, "err", err)
-		writeError(w, http.StatusBadGateway, "标题生成失败，请稍后重试")
+		respPkg.WriteJSONError(w, http.StatusBadGateway, "标题生成失败，请稍后重试", nil)
 		return
 	}
 	title := normalizeSessionTitle(llmRes.Content)
 	model := llmRes.ResolvedModel
 	if !isValidSessionTitle(title) {
-		writeError(w, http.StatusBadGateway, "标题结果无效，请稍后重试")
+		respPkg.WriteJSONError(w, http.StatusBadGateway, "标题结果无效，请稍后重试", nil)
 		return
 	}
 
 	if err := h.upsertSessionTitle(ctx, virtualTaskID, "", title, model, keyID); err != nil {
-		writeError(w, http.StatusInternalServerError, "保存标题失败")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "保存标题失败", nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, sessionTitleResponse{
+	respPkg.WriteJSON(w, http.StatusOK, sessionTitleResponse{
 		Title: title,
 		Meta: sessionTitleMeta{
 			TaskID:      virtualTaskID,
@@ -349,22 +348,22 @@ func (h *Handler) loadNoTopicTaskLogsForTitle(ctx context.Context, prefix string
 
 func (h *Handler) handleNoTopicSessionExtractToMemora(w http.ResponseWriter, r *http.Request) {
 	if !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "super_admin role required for extract-to-memora")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin role required for extract-to-memora", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	writer := h.memoraWriteClient()
 	if writer == nil || writer.Disabled() {
-		writeError(w, http.StatusServiceUnavailable, "memora not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "memora not configured", nil)
 		return
 	}
 
 	prefix, hours, hourStart := noTopicSessionParams(r)
 	if prefix == "" {
-		writeError(w, http.StatusBadRequest, "prefix required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "prefix required", nil)
 		return
 	}
 
@@ -386,13 +385,13 @@ func (h *Handler) handleNoTopicSessionExtractToMemora(w http.ResponseWriter, r *
 
 	apiKeyID, tenantID, err := h.noTopicAPIKeyAndTenant(ctx, prefix, hours, r)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "no logs found for this no-topic session")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "no logs found for this no-topic session", nil)
 		return
 	}
 
 	userID := memory.UserID(tenantID, apiKeyID, virtualTaskID)
 	if userID == "" {
-		writeError(w, http.StatusBadRequest, "cannot derive memora user_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "cannot derive memora user_id", nil)
 		return
 	}
 
@@ -437,7 +436,7 @@ func (h *Handler) handleNoTopicSessionExtractToMemora(w http.ResponseWriter, r *
 	}
 
 	if body.DryRun || len(stats.Candidates) == 0 {
-		writeJSON(w, http.StatusOK, resp)
+		respPkg.WriteJSON(w, http.StatusOK, resp)
 		return
 	}
 
@@ -472,7 +471,7 @@ func (h *Handler) handleNoTopicSessionExtractToMemora(w http.ResponseWriter, r *
 			_ = h.upsertExtractionLog(ctx, virtualTaskID, written, stats.SkippedNoise, stats.SkippedDuplicate, status, map[string]any{
 				"error": writeErr.Error(),
 			})
-			writeError(w, http.StatusBadGateway, "memora write failed: "+writeErr.Error())
+			respPkg.WriteJSONError(w, http.StatusBadGateway, "memora write failed: "+writeErr.Error(), nil)
 			return
 		}
 		resp["error"] = writeErr.Error()
@@ -480,17 +479,17 @@ func (h *Handler) handleNoTopicSessionExtractToMemora(w http.ResponseWriter, r *
 	_ = h.upsertExtractionLog(ctx, virtualTaskID, written, stats.SkippedNoise, stats.SkippedDuplicate, status, map[string]any{
 		"samples": resp["samples"],
 	})
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (h *Handler) handleNoTopicSessionExtractionStatus(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	prefix, _, hourStart := noTopicSessionParams(r)
 	if prefix == "" {
-		writeError(w, http.StatusBadRequest, "prefix required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "prefix required", nil)
 		return
 	}
 	virtualTaskID := noTopicSessionKey(prefix, hourStart)
@@ -508,7 +507,7 @@ func (h *Handler) handleNoTopicSessionExtractionStatus(w http.ResponseWriter, r 
 		WHERE task_id = $1
 	`, virtualTaskID).Scan(&extractedAt, &written, &skippedNoise, &skippedDuplicate, &status, &detail)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"task_id":   virtualTaskID,
 			"extracted": false,
 		})
@@ -516,7 +515,7 @@ func (h *Handler) handleNoTopicSessionExtractionStatus(w http.ResponseWriter, r 
 	}
 	var detailObj any
 	jsoncol.Decode("admin.noTopicSession.extractionStatus/detail", detail, &detailObj)
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"task_id":           virtualTaskID,
 		"extracted":         true,
 		"extracted_at":      extractedAt.UTC().Format(time.RFC3339),

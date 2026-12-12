@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/metrics"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 type analyticsDetailV2Payload struct {
@@ -22,26 +23,26 @@ type analyticsDetailV2Payload struct {
 
 func (h *Handler) handleAnalyticsDetailV2(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	tenant, owner, allowed := requestStatsV2Scope(r)
 	if !allowed {
-		writeError(w, http.StatusForbidden, "request statistics require a resolved identity")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "request statistics require a resolved identity", nil)
 		return
 	}
 	dimension, identifier := r.PathValue("dimension"), strings.TrimSpace(r.PathValue("identifier"))
 	if !isValidDimension(dimension) || identifier == "" {
-		writeError(w, http.StatusBadRequest, "a supported dimension and an identifier are required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "a supported dimension and an identifier are required", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "request metrics are unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are unavailable", nil)
 		return
 	}
 	tr, err := projectedBoardTimeRange(r)
 	if err != nil || !tr.End.After(tr.Start) {
-		writeError(w, http.StatusBadRequest, "invalid statistics window")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid statistics window", nil)
 		return
 	}
 	query := metrics.BoardQuery{
@@ -66,7 +67,7 @@ func (h *Handler) handleAnalyticsDetailV2(w http.ResponseWriter, r *http.Request
 		query.Agent = identifier
 	case "tenant":
 		if tenant != "" && tenant != identifier {
-			writeError(w, http.StatusForbidden, "tenant is outside the request scope")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "tenant is outside the request scope", nil)
 			return
 		}
 		query.TenantID = identifier
@@ -76,7 +77,7 @@ func (h *Handler) handleAnalyticsDetailV2(w http.ResponseWriter, r *http.Request
 	board, err := metrics.ReadRequestBoard(ctx, h.db, query)
 	if err != nil {
 		if IsMissingRelationError(err) {
-			writeError(w, http.StatusServiceUnavailable, "request metrics are not initialized")
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are not initialized", nil)
 			return
 		}
 		writeInternalErr(w, "request metrics analytics failed", err)
@@ -87,7 +88,7 @@ func (h *Handler) handleAnalyticsDetailV2(w http.ResponseWriter, r *http.Request
 		writeInternalErr(w, "request metrics analytics response failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, payload)
+	respPkg.WriteJSON(w, http.StatusOK, payload)
 }
 
 func projectedAnalyticsPayload(board metrics.RequestBoard, tr boardTimeRange, dimension, identifier string) (analyticsDetailV2Payload, error) {

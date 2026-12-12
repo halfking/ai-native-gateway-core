@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"os"
 	"strconv"
@@ -167,7 +168,7 @@ func invalidateVersionCache() {
 
 func (h *Handler) handleTags(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -185,13 +186,13 @@ func (h *Handler) handleTags(w http.ResponseWriter, r *http.Request) {
 		// admin_key。tenant_admin 与 user 在闸层已带 AuthContext 进来，
 		// 此处按角色拦。
 		if !IsSuperAdminOrLegacy(r) {
-			writeError(w, http.StatusForbidden, "write operations require super_admin")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "write operations require super_admin", nil)
 			return
 		}
 		h.createTag(ctx, w, r)
 		return
 	}
-	writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 }
 
 // listTagsSQL 是「标签列表」API 的 SQL。提成包级常量是为了让**真库执行门**
@@ -231,7 +232,7 @@ const listTagsSQL = `
 func (h *Handler) listTags(ctx context.Context, w http.ResponseWriter) {
 	rows, err := h.db.Query(ctx, listTagsSQL)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"namespaces": []any{}})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"namespaces": []any{}})
 		return
 	}
 	defer rows.Close()
@@ -273,7 +274,7 @@ func (h *Handler) listTags(ctx context.Context, w http.ResponseWriter) {
 	if namespaces == nil {
 		namespaces = []namespaceInfo{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"namespaces": namespaces})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"namespaces": namespaces})
 }
 
 func (h *Handler) createTag(ctx context.Context, w http.ResponseWriter, r *http.Request) {
@@ -282,11 +283,11 @@ func (h *Handler) createTag(ctx context.Context, w http.ResponseWriter, r *http.
 		Models []int  `json:"models,omitempty"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	if req.Tag == "" {
-		writeError(w, http.StatusBadRequest, "tag required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tag required", nil)
 		return
 	}
 
@@ -298,8 +299,7 @@ func (h *Handler) createTag(ctx context.Context, w http.ResponseWriter, r *http.
 			WHERE id = ANY($2)
 		`, fmt.Sprintf(`["%s"]`, req.Tag), req.Models)
 	}
-
-	writeJSON(w, http.StatusCreated, map[string]any{
+	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 		"tag":     req.Tag,
 		"models":  len(req.Models),
 		"message": "tag created",
@@ -308,11 +308,11 @@ func (h *Handler) createTag(ctx context.Context, w http.ResponseWriter, r *http.
 
 func (h *Handler) handleSystemTasks(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -419,8 +419,7 @@ func (h *Handler) handleSystemTasks(w http.ResponseWriter, r *http.Request) {
 		"alive":         h.credCycler != nil,
 		"last_check_at": lastCyclerVal,
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"discovery":     discovery,
 		"probe_loop":    probeLoop,
 		"cycler":        cycler,
@@ -432,10 +431,10 @@ func (h *Handler) handleSystemTasks(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleSystemVersion(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	info := loadVersionInfo()
-	writeJSON(w, http.StatusOK, info)
+	respPkg.WriteJSON(w, http.StatusOK, info)
 }

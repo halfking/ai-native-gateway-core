@@ -8,6 +8,7 @@
 package admin
 
 import (
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 )
@@ -25,8 +26,8 @@ func analyticsViewMigrationHint(relation string) string {
 func writeAnalyticsQueryErr(w http.ResponseWriter, op string, err error) {
 	if IsMissingRelationError(err) {
 		ReportMissingRelation(slog.Default(), op, err)
-		writeErrorWithCode(w, http.StatusServiceUnavailable, "analytics_view_missing",
-			analyticsViewMigrationHint(ExtractMissingRelationName(err)))
+		respPkg.WriteJSONErrorWithCode(w, http.StatusServiceUnavailable, "analytics_view_missing",
+			analyticsViewMigrationHint(ExtractMissingRelationName(err)), nil)
 		return
 	}
 	writeInternalErr(w, op, err)
@@ -38,11 +39,11 @@ func writeAnalyticsQueryErr(w http.ResponseWriter, op string, err error) {
 func writeAnalyticsDetailErr(w http.ResponseWriter, notFoundMsg string, err error) {
 	if IsMissingRelationError(err) {
 		ReportMissingRelation(slog.Default(), "analytics detail", err)
-		writeErrorWithCode(w, http.StatusServiceUnavailable, "analytics_view_missing",
-			analyticsViewMigrationHint(ExtractMissingRelationName(err)))
+		respPkg.WriteJSONErrorWithCode(w, http.StatusServiceUnavailable, "analytics_view_missing",
+			analyticsViewMigrationHint(ExtractMissingRelationName(err)), nil)
 		return
 	}
-	writeError(w, http.StatusNotFound, notFoundMsg)
+	respPkg.WriteJSONError(w, http.StatusNotFound, notFoundMsg, nil)
 }
 
 // ── 陈旧度门（2026-10-07）─────────────────────────────────────────────
@@ -91,10 +92,10 @@ func requireFreshSessionViewsWith(w http.ResponseWriter, path string, budgeted s
 		// 去看日志确认。写进服务端而不只留在响应里。
 		slog.Warn("session analytics view is stale or missing, refusing to serve",
 			"view", view, "budget", sessionMvFreshnessBudget.String(), "path", path)
-		writeErrorWithCode(w, http.StatusServiceUnavailable, "analytics_view_stale",
+		respPkg.WriteJSONErrorWithCode(w, http.StatusServiceUnavailable, "analytics_view_stale",
 			"聚合视图 "+view+" 的数据已超出新鲜度预算（"+
 				sessionMvFreshnessBudget.String()+
-				"）或尚未被刷新——刷新器未运行。已拒绝返回过期数字，请稍后重试。")
+				"）或尚未被刷新——刷新器未运行。已拒绝返回过期数字，请稍后重试。", nil)
 		return false
 	}
 	return true

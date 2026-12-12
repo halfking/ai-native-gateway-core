@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kaixuan/llm-gateway-go/domains/reportrollup"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -18,28 +19,28 @@ func (h *Handler) handleReportRollupV2(w http.ResponseWriter, r *http.Request) {
 	section := r.PathValue("section")
 	prepareDownload := r.Method == http.MethodHead && section == "export"
 	if r.Method != http.MethodGet && !prepareDownload {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if section != "summary" && section != "dimensions" && section != "export" && section != "daily" {
-		writeError(w, http.StatusNotFound, "unknown report-rollup resource")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown report-rollup resource", nil)
 		return
 	}
 	if section == "export" {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "request metrics are unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are unavailable", nil)
 		return
 	}
 	start, end, err := projectedReportRange(r, time.Now())
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	view, filter, err := reportViewFilter(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	switch r.URL.Query().Get("traffic_scope") {
@@ -47,7 +48,7 @@ func (h *Handler) handleReportRollupV2(w http.ResponseWriter, r *http.Request) {
 	case "business":
 		filter.BusinessOnly = true
 	default:
-		writeError(w, http.StatusBadRequest, "traffic_scope must be business or all")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "traffic_scope must be business or all", nil)
 		return
 	}
 	trafficScope := "all"
@@ -58,7 +59,7 @@ func (h *Handler) handleReportRollupV2(w http.ResponseWriter, r *http.Request) {
 	if section == "export" {
 		group, err = reportrollup.ParseGrainGroup(r.URL.Query().Get("group"))
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
 	}
@@ -67,14 +68,14 @@ func (h *Handler) handleReportRollupV2(w http.ResponseWriter, r *http.Request) {
 	scope := reportrollup.ProjectedSummaryScope(params.Get("summary_scope"))
 	if scope != "" && (section != "summary" || daily ||
 		(scope != reportrollup.ProjectedSummaryTotals && scope != reportrollup.ProjectedSummaryDistribution)) {
-		writeError(w, http.StatusBadRequest, "summary_scope must be totals or distribution on a summary without daily detail")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "summary_scope must be totals or distribution on a summary without daily detail", nil)
 		return
 	}
 	var personPage int32
 	if params.Has("person_page") {
 		page, err := strconv.ParseInt(params.Get("person_page"), 10, 32)
 		if err != nil || page < 1 || view != reportrollup.ViewInternal || scope != reportrollup.ProjectedSummaryDistribution {
-			writeError(w, http.StatusBadRequest, "person_page must be a positive integer on an internal distribution summary")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "person_page must be a positive integer on an internal distribution summary", nil)
 			return
 		}
 		personPage = int32(page)
@@ -109,7 +110,7 @@ func (h *Handler) handleReportRollupV2(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		fillReportDimensionNames(dims, h.dimensionNames(ctx))
-		writeJSON(w, http.StatusOK, map[string]any{"dimensions": dims, "source": reportrollup.ProjectedSource, "projection": coverage, "traffic_scope": trafficScope})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"dimensions": dims, "source": reportrollup.ProjectedSource, "projection": coverage, "traffic_scope": trafficScope})
 		return
 	}
 	var rep *reportrollup.GrainReport
@@ -145,7 +146,7 @@ func (h *Handler) handleReportRollupV2(w http.ResponseWriter, r *http.Request) {
 		writeReportRollupWorkbook(w, rep, group, daily, start, end)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"report": rep, "traffic_scope": trafficScope})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"report": rep, "traffic_scope": trafficScope})
 }
 
 func (h *Handler) handleProjectedDailyPage(ctx context.Context, w http.ResponseWriter, r *http.Request, start, end time.Time, view reportrollup.View, filter reportrollup.GrainFilter, trafficScope string) {
@@ -153,19 +154,19 @@ func (h *Handler) handleProjectedDailyPage(ctx context.Context, w http.ResponseW
 	dayValue := params.Get("day")
 	day, err := settings.ParseSystemDate(dayValue)
 	if err != nil || day.Format(time.DateOnly) != dayValue || day.Before(start) || day.After(end) {
-		writeError(w, http.StatusBadRequest, "day must be a YYYY-MM-DD date in the report range")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "day must be a YYYY-MM-DD date in the report range", nil)
 		return
 	}
 	group, err := reportrollup.ParseGrainGroup(params.Get("group"))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	var number int64 = 1
 	if params.Has("page") {
 		number, err = strconv.ParseInt(params.Get("page"), 10, 32)
 		if err != nil || number < 1 {
-			writeError(w, http.StatusBadRequest, "page must be a positive integer")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "page must be a positive integer", nil)
 			return
 		}
 	}
@@ -189,7 +190,7 @@ func (h *Handler) handleProjectedDailyPage(ctx context.Context, w http.ResponseW
 		return
 	}
 	h.fillProjectedDailyLabels(ctx, group, page.Rows)
-	writeJSON(w, http.StatusOK, map[string]any{"day": day.Format(time.DateOnly), "group": group,
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"day": day.Format(time.DateOnly), "group": group,
 		"page": page, "projection": coverage, "source": reportrollup.ProjectedSource, "traffic_scope": trafficScope})
 }
 
@@ -250,13 +251,13 @@ func (h *Handler) readProjectedReport(ctx context.Context, start, end time.Time,
 func writeProjectedReportError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, reportrollup.ErrProjectionBackfill):
-		writeError(w, http.StatusServiceUnavailable, err.Error())
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, err.Error(), nil)
 	case reportDegraded(err):
-		writeError(w, http.StatusServiceUnavailable, "request metrics projection schema is unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics projection schema is unavailable", nil)
 	case errors.Is(err, context.DeadlineExceeded):
-		writeError(w, http.StatusGatewayTimeout, "request metrics report timed out")
+		respPkg.WriteJSONError(w, http.StatusGatewayTimeout, "request metrics report timed out", nil)
 	default:
 		slog.Error("projected report rollup failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "request metrics report failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "request metrics report failed", nil)
 	}
 }

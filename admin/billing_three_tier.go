@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"reflect"
 	"time"
@@ -71,7 +72,7 @@ func (h *Handler) handleBillingThreeTierSummary(w http.ResponseWriter, r *http.R
 	// ★ policyDB() 在零值 Handler 上返回「非nil接口包nil指针」⇒ 直接拿去
 	//   QueryRow 才 panic；判空须连同底层指针一起看（与 Handler.db 的判据对齐）。
 	if h == nil || h.policyDB() == nil || isNilDB(h.policyDB()) {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -85,7 +86,7 @@ func (h *Handler) handleBillingThreeTierSummary(w http.ResponseWriter, r *http.R
 		return
 	}
 	if !exists {
-		writeError(w, http.StatusNotFound, "tenant not found: "+tenantCode)
+		respPkg.WriteJSONError(w, http.StatusNotFound, "tenant not found: "+tenantCode, nil)
 		return
 	}
 
@@ -176,8 +177,7 @@ func (h *Handler) handleBillingThreeTierSummary(w http.ResponseWriter, r *http.R
 		l := orgLimitAgg + userLimitAgg
 		summary.TenantLimit = &l
 	}
-
-	writeJSONOk(w, summary)
+	respPkg.WriteJSON(w, http.StatusOK, summary)
 }
 
 // handleOrgQuotasList 处理 GET /api/admin/billing/orgs/{id}/quotas（单 org 钱包读数）。
@@ -185,7 +185,7 @@ func (h *Handler) handleOrgQuotasList(w http.ResponseWriter, r *http.Request, or
 	// ★ policyDB() 在零值 Handler 上返回「非nil接口包nil指针」⇒ 直接拿去
 	//   QueryRow 才 panic；判空须连同底层指针一起看（与 Handler.db 的判据对齐）。
 	if h == nil || h.policyDB() == nil || isNilDB(h.policyDB()) {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -194,7 +194,7 @@ func (h *Handler) handleOrgQuotasList(w http.ResponseWriter, r *http.Request, or
 	var exists bool
 	if err := h.policyDB().QueryRow(ctx,
 		`SELECT EXISTS(SELECT 1 FROM organizations WHERE id = $1)`, orgID).Scan(&exists); err != nil || !exists {
-		writeError(w, http.StatusNotFound, "org not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "org not found", nil)
 		return
 	}
 
@@ -211,7 +211,7 @@ func (h *Handler) handleOrgQuotasList(w http.ResponseWriter, r *http.Request, or
 		writeInternalErr(w, "query org wallet failed", err)
 		return
 	}
-	writeJSONOk(w, []threeTierOrgQuota{{
+	respPkg.WriteJSON(w, http.StatusOK, []threeTierOrgQuota{{
 		OrgID:          id,
 		OrgName:        name,
 		BalanceCredits: balance,
@@ -226,7 +226,7 @@ func (h *Handler) handleOrgUserQuotas(w http.ResponseWriter, r *http.Request, or
 	// ★ policyDB() 在零值 Handler 上返回「非nil接口包nil指针」⇒ 直接拿去
 	//   QueryRow 才 panic；判空须连同底层指针一起看（与 Handler.db 的判据对齐）。
 	if h == nil || h.policyDB() == nil || isNilDB(h.policyDB()) {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -235,7 +235,7 @@ func (h *Handler) handleOrgUserQuotas(w http.ResponseWriter, r *http.Request, or
 	var exists bool
 	if err := h.policyDB().QueryRow(ctx,
 		`SELECT EXISTS(SELECT 1 FROM organizations WHERE id = $1)`, orgID).Scan(&exists); err != nil || !exists {
-		writeError(w, http.StatusNotFound, "org not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "org not found", nil)
 		return
 	}
 
@@ -267,7 +267,7 @@ func (h *Handler) handleOrgUserQuotas(w http.ResponseWriter, r *http.Request, or
 	if writeAggRowsErr(w, r.Context(), "billingThreeTier.handleOrgQuotasList", rows.Err()) {
 		return
 	}
-	writeJSONOk(w, out)
+	respPkg.WriteJSON(w, http.StatusOK, out)
 }
 
 // isNilDB 判断 policyDB() 返回的接口是否包着 nil 指针。

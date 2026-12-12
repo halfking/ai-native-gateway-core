@@ -25,6 +25,7 @@ import (
 	"strconv"
 
 	"github.com/kaixuan/llm-gateway-go/internal/httperr"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // slogCaller returns "file:line" of the first caller outside the error-helper
@@ -82,24 +83,28 @@ func slogCaller() string {
 //	客户端取消 ⇒ 499 / 读超时 ⇒ 503 / 其余 ⇒ 500（不变）
 //
 // ★ 为什么这样收窄就够（不需要逐处判 op 语义）：判据挂在 **err 的来源**
-//   上（err 链上有没有 ctx 哨兵），不是挂在 op 字符串上 ⇒
-//   - 故意用 500 表达业务失败的端点（「触发探测失败」「创建任务失败」…）
-//     它们的 err 是**业务错误**、链上无 ctx 哨兵 ⇒ 恒落 500 ⇒ **语义不变**；
-//   - 真读超时的 err 由本进程 ctx 产生 ⇒ 链上带 DeadlineExceeded ⇒ 落 503。
+//
+//	上（err 链上有没有 ctx 哨兵），不是挂在 op 字符串上 ⇒
+//	- 故意用 500 表达业务失败的端点（「触发探测失败」「创建任务失败」…）
+//	  它们的 err 是**业务错误**、链上无 ctx 哨兵 ⇒ 恒落 500 ⇒ **语义不变**；
+//	- 真读超时的 err 由本进程 ctx 产生 ⇒ 链上带 DeadlineExceeded ⇒ 落 503。
+//
 // ⇒ 一处改，全族生效；业务 500 零误伤。
 // ★ 响应**形状**不变：仍是 writeError 的嵌套 {"error":{"detail":op}}，
-//   只换状态码（形状是端点契约，见本文件顶部约定）。
+//
+//	只换状态码（形状是端点契约，见本文件顶部约定）。
 func writeInternalErr(w http.ResponseWriter, op string, err error) {
 	slog.Error("admin handler internal error", "op", op, "caller", slogCaller(), "err", err)
-	writeError(w, httperr.Classify(err).Status(), op)
+	respPkg.WriteJSONError(w, httperr.Classify(err).Status(), op, nil)
 }
 
 // writeInternalTextErr is the text/plain twin for handlers that answer via
 // http.Error (the response shape is part of those endpoints' contract).
 //
 // ★ 2026-11-30 W-4 收口：与 writeInternalErr 同分类（取消⇒499 / 超时⇒503
-//   / 其余⇒500）。★ **text/plain 形状是端点契约** ⇒ 只换状态码，
-//   响应体仍是 http.Error 的 "op\n" 形态。
+//
+//	/ 其余⇒500）。★ **text/plain 形状是端点契约** ⇒ 只换状态码，
+//	响应体仍是 http.Error 的 "op\n" 形态。
 func writeInternalTextErr(w http.ResponseWriter, op string, err error) {
 	slog.Error("admin handler internal error", "op", op, "caller", slogCaller(), "err", err)
 	http.Error(w, op, httperr.Classify(err).Status())
@@ -110,10 +115,11 @@ func writeInternalTextErr(w http.ResponseWriter, op string, err error) {
 // shape, only the leaked err.Error() suffix is replaced by the fixed op copy.
 //
 // ★ 2026-11-30 W-4 收口：与 writeInternalErr 同分类。★ **扁平 {"error":…}
-//   形状是端点契约** ⇒ 只换状态码。
+//
+//	形状是端点契约** ⇒ 只换状态码。
 func writeInternalErrStr(w http.ResponseWriter, op string, err error) {
 	slog.Error("admin handler internal error", "op", op, "caller", slogCaller(), "err", err)
-	writeJSON(w, httperr.Classify(err).Status(), map[string]string{"error": op})
+	respPkg.WriteJSON(w, httperr.Classify(err).Status(), map[string]string{"error": op})
 }
 
 // writeInternalErrWithCode 是【带 error_code 的嵌套 JSON】形态的读路径 helper。
@@ -127,7 +133,7 @@ func writeInternalErrStr(w http.ResponseWriter, op string, err error) {
 // ★ ★★ **只换状态码**（★ 读超时 ⇒ 503）★★。
 func writeInternalErrWithCode(w http.ResponseWriter, code, op string, err error) {
 	slog.Error("admin handler internal error", "op", op, "caller", slogCaller(), "err", err)
-	writeErrorWithCode(w, httperr.Classify(err).Status(), code, op)
+	respPkg.WriteJSONErrorWithCode(w, httperr.Classify(err).Status(), code, op, nil)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -145,8 +151,9 @@ func writeInternalErrWithCode(w http.ResponseWriter, code, op string, err error)
 // ★★ **判据怎么挂（★ 与本轮的核心方法论一致）**：★★
 // 判据挂在 **err 的来源**上（这次是「err 来自写调用还是读调用」），
 // ★★ **不是**挂在 op 字符串上 ⇒ ⇒
-//  -写路径的 err（Exec/Commit 的 ctx 到期）⇒ 落 **500**（不承诺可重试）；
-//  - 读路径的 err（Query/QueryRow 的 ctx 到期）⇒ 落 **503**（可安全重试）。
+//
+//	-写路径的 err（Exec/Commit 的 ctx 到期）⇒ 落 **500**（不承诺可重试）；
+//	- 读路径的 err（Query/QueryRow 的 ctx 到期）⇒ 落 **503**（可安全重试）。
 //
 // ★★ **这三个 helper 的形状与 writeInternalErr* **逐字相同**（★ 形状是端点契约）：
 // ★★ writeInternalWriteErr ⇒ 嵌套 JSON ｜ writeInternalWriteErrStr ⇒ 扁平 JSON
@@ -157,7 +164,7 @@ func writeInternalErrWithCode(w http.ResponseWriter, code, op string, err error)
 // ⇒ ⇒ ★★ **改动面小、语义明确、可被门守住**。
 func writeInternalWriteErr(w http.ResponseWriter, op string, err error) {
 	slog.Error("admin handler internal error", "op", op, "caller", slogCaller(), "err", err)
-	writeError(w, httperr.StatusWriteFor(err), op)
+	respPkg.WriteJSONError(w, httperr.StatusWriteFor(err), op, nil)
 }
 
 // writeInternalWriteErrStr is the flat-JSON twin of writeInternalWriteErr.
@@ -165,7 +172,7 @@ func writeInternalWriteErr(w http.ResponseWriter, op string, err error) {
 // ★ 形状与 writeInternalErrStr 逐字相同（扁平 {"error":op} 是端点契约）。
 func writeInternalWriteErrStr(w http.ResponseWriter, op string, err error) {
 	slog.Error("admin handler internal error", "op", op, "caller", slogCaller(), "err", err)
-	writeJSON(w, httperr.StatusWriteFor(err), map[string]string{"error": op})
+	respPkg.WriteJSON(w, httperr.StatusWriteFor(err), map[string]string{"error": op})
 }
 
 // writeInternalWriteTextErr is the text/plain twin of writeInternalWriteErr.

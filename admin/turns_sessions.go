@@ -42,6 +42,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/db"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 const (
@@ -228,11 +229,11 @@ func resolveTurnsSessionsTenant(r *http.Request) string {
 // handleTurnsSessions 处理 GET /api/admin/turns/sessions。
 func (h *Handler) handleTurnsSessions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -254,11 +255,11 @@ func (h *Handler) handleTurnsSessions(w http.ResponseWriter, r *http.Request) {
 	if encoded := r.URL.Query().Get("cursor"); encoded != "" {
 		decoded, err := decodeCursor(encoded, []byte(h.secret))
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid cursor")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid cursor", nil)
 			return
 		}
 		if decoded.TenantID != tenantID {
-			writeError(w, http.StatusBadRequest, "cursor mismatch")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "cursor mismatch", nil)
 			return
 		}
 		beforeTS = decoded.TS
@@ -384,8 +385,7 @@ func (h *Handler) handleTurnsSessions(w http.ResponseWriter, r *http.Request) {
 			TS:        last.UpdatedAt,
 		}, []byte(h.secret))
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"items":       sessions,
 		"has_more":    hasMore,
 		"next_cursor": nextCursor,

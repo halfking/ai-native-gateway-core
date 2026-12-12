@@ -25,6 +25,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/kaixuan/llm-gateway-go/internal/observability"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // StorageStatusUnavailable 是降级响应体里 storage_status 字段的取值。
@@ -113,17 +114,18 @@ func WriteStorageDegraded(w http.ResponseWriter, component string, err error) {
 // writeStorageDegradedBody 只负责写响应体，便于单测直接断言而不必关心
 // 打点与日志副作用。
 func writeStorageDegradedBody(w http.ResponseWriter, component string) {
-	// 会话列表/详情/轮次三个端点历史上分别用 writeJSON / writeError /
-	// writeExportJSONError 三种写出器，响应体外壳不一致。这里统一用
-	// writeJSON + 固定字段，不再掺各端点自有的 error 包装。
-	writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-		"status":         "error",
-		"storage_status": StorageStatusUnavailable,
-		"component":      component,
-		"message":        "session storage is temporarily unavailable, please retry",
-		// 显式给出可重试语义，客户端不必靠猜状态码。
-		"retryable": true,
-	})
+	respPkg.
+		// 会话列表/详情/轮次三个端点历史上分别用 writeJSON / writeError /
+		// writeExportJSONError 三种写出器，响应体外壳不一致。这里统一用
+		// writeJSON + 固定字段，不再掺各端点自有的 error 包装。
+		WriteJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"status":         "error",
+			"storage_status": StorageStatusUnavailable,
+			"component":      component,
+			"message":        "session storage is temporarily unavailable, please retry",
+			// 显式给出可重试语义，客户端不必靠猜状态码。
+			"retryable": true,
+		})
 }
 
 // logStorageDegraded 把降级原因写进服务端日志。抽成独立函数是为了让

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // HealthCheckHandler serves /admin/api/v1/health-checks/*
@@ -103,8 +104,7 @@ func (h *HealthCheckHandler) List(w http.ResponseWriter, r *http.Request) {
 			slog.Warn("health check list: summary rows iteration aborted; counts partial", "error", err)
 		}
 	}
-
-	writeJSON(w, 200, map[string]any{"items": results, "summary": summary})
+	respPkg.WriteJSON(w, 200, map[string]any{"items": results, "summary": summary})
 }
 
 // Dismiss marks a finding as intentionally ignored.
@@ -115,11 +115,11 @@ func (h *HealthCheckHandler) Dismiss(w http.ResponseWriter, r *http.Request) {
 		Reason string `json:"reason"`
 	}
 	if err := readJSONRequired(r, &body); err != nil {
-		writeJSON(w, 400, map[string]any{"error": "invalid json"})
+		respPkg.WriteJSON(w, 400, map[string]any{"error": "invalid json"})
 		return
 	}
 	if body.ID == 0 || body.By == "" {
-		writeJSON(w, 400, map[string]any{"error": "id and by are required"})
+		respPkg.WriteJSON(w, 400, map[string]any{"error": "id and by are required"})
 		return
 	}
 	tag, err := h.db.Exec(r.Context(), `
@@ -131,10 +131,10 @@ func (h *HealthCheckHandler) Dismiss(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		writeJSON(w, 404, map[string]any{"error": "not found or already closed"})
+		respPkg.WriteJSON(w, 404, map[string]any{"error": "not found or already closed"})
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true})
+	respPkg.WriteJSON(w, 200, map[string]any{"ok": true})
 }
 
 // cannedFix maps a finding's entity_type to the parameterized statement that
@@ -172,11 +172,11 @@ func (h *HealthCheckHandler) ExecuteFix(w http.ResponseWriter, r *http.Request) 
 		ID int64 `json:"id"`
 	}
 	if err := readJSONRequired(r, &body); err != nil {
-		writeJSON(w, 400, map[string]any{"error": "invalid json"})
+		respPkg.WriteJSON(w, 400, map[string]any{"error": "invalid json"})
 		return
 	}
 	status, resp := runHealthCheckFix(r.Context(), h.db, body.ID)
-	writeJSON(w, status, resp)
+	respPkg.WriteJSON(w, status, resp)
 }
 
 // runHealthCheckFix is the pgxExecRower-parameterized core of ExecuteFix so

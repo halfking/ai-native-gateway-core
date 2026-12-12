@@ -33,6 +33,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/jsonbody"
 
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // AutoRouteHandlers groups the 5 admin endpoints for autoroute.
@@ -260,7 +261,7 @@ func (h *AutoRouteHandlers) handleDecisions(w http.ResponseWriter, r *http.Reque
 	if writeAggRowsErr(w, r.Context(), "autoRoute.decisions", rows.Err()) {
 		return
 	}
-	writeJSONOk(w, out)
+	respPkg.WriteJSON(w, http.StatusOK, out)
 }
 
 // autoRouteIndexSnapshotSQL —— 取「每个 (credential_id, raw_model) 对的
@@ -386,11 +387,12 @@ func (h *AutoRouteHandlers) handleIndexSnapshot(w http.ResponseWriter, r *http.R
 		return
 	}
 	if !anyRows {
-		// Empty — return [] with warning so the admin UI shows
-		// "waiting for first refresh" instead of an error.
-		writeJSONOk(w, []map[string]interface{}{
-			{"warning": "credential_model_index is empty; awaiting first bg worker refresh (within 5 minutes of gateway start)"},
-		})
+		respPkg.
+			// Empty — return [] with warning so the admin UI shows
+			// "waiting for first refresh" instead of an error.
+			WriteJSON(w, http.StatusOK, []map[string]interface{}{
+				{"warning": "credential_model_index is empty; awaiting first bg worker refresh (within 5 minutes of gateway start)"},
+			})
 		return
 	}
 
@@ -489,7 +491,7 @@ func (h *AutoRouteHandlers) handleIndexSnapshot(w http.ResponseWriter, r *http.R
 	if writeAggRowsErr(w, r.Context(), "autoRoute.indexSnapshot", rows.Err()) {
 		return
 	}
-	writeJSONOk(w, out)
+	respPkg.WriteJSON(w, http.StatusOK, out)
 }
 
 // handleSetProfile sets an API key's sticky profile preference.
@@ -511,7 +513,7 @@ func (h *AutoRouteHandlers) handleSetProfile(w http.ResponseWriter, r *http.Requ
 			Profile  string `json:"profile"`
 		}
 		if err := jsonbody.DecodeRequest(r, &body, jsonbody.MaxOptionalBody, false); err != nil {
-			writeJSONErr(w, http.StatusBadRequest, "invalid request body")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 			return
 		}
 		if body.APIKeyID > 0 {
@@ -523,11 +525,11 @@ func (h *AutoRouteHandlers) handleSetProfile(w http.ResponseWriter, r *http.Requ
 	}
 	apiKeyID, err := strconv.Atoi(apiKeyIDStr)
 	if err != nil || apiKeyID <= 0 {
-		writeJSONErr(w, http.StatusBadRequest, "api_key_id must be a positive integer")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "api_key_id must be a positive integer", nil)
 		return
 	}
 	if profile != "smart" && profile != "speed_first" && profile != "cost_first" {
-		writeJSONErr(w, http.StatusBadRequest, "profile must be one of: smart, speed_first, cost_first")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "profile must be one of: smart, speed_first, cost_first", nil)
 		return
 	}
 
@@ -546,7 +548,7 @@ func (h *AutoRouteHandlers) handleSetProfile(w http.ResponseWriter, r *http.Requ
 		writeAutoRouteInternalErr(w, err)
 		return
 	}
-	writeJSONOk(w, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"api_key_id": apiKeyID,
 		"profile":    profile,
 		"updated":    true,
@@ -854,8 +856,7 @@ func (h *AutoRouteHandlers) handleAudit(w http.ResponseWriter, r *http.Request) 
 	// so a reader can tell "the numbers are low" from "the numbers stopped being
 	// produced". Additive key: existing consumers ignore it.
 	out["outcome_source"] = queryOutcomeFreshness(ctx, h.db, time.Now())
-
-	writeJSONOk(w, out)
+	respPkg.WriteJSON(w, http.StatusOK, out)
 }
 
 // buildAutoRouteTaskDistQuery assembles the non-MV fallback task
@@ -895,8 +896,8 @@ func (h *AutoRouteHandlers) handleRefresh(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if h.indexRefresher == nil {
-		writeJSONErr(w, http.StatusServiceUnavailable,
-			"index refresher not wired; running outside gateway main?")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable,
+			"index refresher not wired; running outside gateway main?", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -913,14 +914,14 @@ func (h *AutoRouteHandlers) handleRefresh(w http.ResponseWriter, r *http.Request
 			return
 		}
 		if skipped {
-			writeJSONOk(w, map[string]interface{}{
+			respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 				"refreshed": false,
 				"skipped":   true,
 				"reason":    "a refresh is already in flight or coalesced into the current 5-min bucket; the change lands via the deferred retry / next bucket",
 			})
 			return
 		}
-		writeJSONOk(w, map[string]interface{}{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 			"refreshed":    true,
 			"refreshed_at": time.Now().UTC().Format(time.RFC3339),
 		})
@@ -930,7 +931,7 @@ func (h *AutoRouteHandlers) handleRefresh(w http.ResponseWriter, r *http.Request
 		writeAutoRouteInternalErr(w, err)
 		return
 	}
-	writeJSONOk(w, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"refreshed":    true,
 		"refreshed_at": time.Now().UTC().Format(time.RFC3339),
 	})
@@ -1048,7 +1049,7 @@ func (h *AutoRouteHandlers) handleCustomerCost(w http.ResponseWriter, r *http.Re
 	if writeAggRowsErr(w, r.Context(), "autoRoute.customerCost", rows.Err()) {
 		return
 	}
-	writeJSONOk(w, out)
+	respPkg.WriteJSON(w, http.StatusOK, out)
 }
 
 // handleModelCost returns per-model aggregated cost (last 7 days).
@@ -1138,7 +1139,7 @@ func (h *AutoRouteHandlers) handleModelCost(w http.ResponseWriter, r *http.Reque
 	if writeAggRowsErr(w, r.Context(), "autoRoute.modelCost", rows.Err()) {
 		return
 	}
-	writeJSONOk(w, out)
+	respPkg.WriteJSON(w, http.StatusOK, out)
 }
 
 // writeJSONOk serialises v as JSON and writes 200. Errors are swallowed.
@@ -1240,12 +1241,12 @@ type affinityRankingRow struct {
 func (h *AutoRouteHandlers) HandleAffinityRanking(w http.ResponseWriter, r *http.Request) {
 	taskType := strings.TrimSpace(r.URL.Query().Get("task_type"))
 	if taskType == "" {
-		writeJSONErr(w, http.StatusBadRequest, "task_type query param is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "task_type query param is required", nil)
 		return
 	}
 	profile := r.URL.Query().Get("profile")
 	if profile != "" && profile != "smart" && profile != "speed_first" && profile != "cost_first" {
-		writeJSONErr(w, http.StatusBadRequest, "profile must be one of '', smart, speed_first, cost_first")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "profile must be one of '', smart, speed_first, cost_first", nil)
 		return
 	}
 	tenantID := strings.TrimSpace(r.URL.Query().Get("tenant_id"))
@@ -1254,7 +1255,7 @@ func (h *AutoRouteHandlers) HandleAffinityRanking(w http.ResponseWriter, r *http
 	if v := r.URL.Query().Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 500 {
-			writeJSONErr(w, http.StatusBadRequest, "limit must be 1..500")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "limit must be 1..500", nil)
 			return
 		}
 		limit = n
@@ -1312,8 +1313,7 @@ func (h *AutoRouteHandlers) HandleAffinityRanking(w http.ResponseWriter, r *http
 		writeAutoRouteInternalErr(w, err)
 		return
 	}
-
-	writeJSONOk(w, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"task_type":      taskType,
 		"profile":        profile,
 		"tenant_id":      tenantID,
@@ -1333,14 +1333,14 @@ func (h *AutoRouteHandlers) HandleAffinityRanking(w http.ResponseWriter, r *http
 func (h *AutoRouteHandlers) handleAffinitySelections(w http.ResponseWriter, r *http.Request) {
 	sessionID := strings.TrimSpace(r.URL.Query().Get("session_id"))
 	if sessionID == "" {
-		writeJSONErr(w, http.StatusBadRequest, "session_id query param is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "session_id query param is required", nil)
 		return
 	}
 	limit := 50
 	if v := r.URL.Query().Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 500 {
-			writeJSONErr(w, http.StatusBadRequest, "limit must be 1..500")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "limit must be 1..500", nil)
 			return
 		}
 		limit = n
@@ -1416,8 +1416,7 @@ func (h *AutoRouteHandlers) handleAffinitySelections(w http.ResponseWriter, r *h
 		writeAutoRouteInternalErr(w, err)
 		return
 	}
-
-	writeJSONOk(w, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"session_id":     sessionID,
 		"rows":           out,
 		"outcome_source": queryOutcomeFreshness(ctx, h.db, time.Now()),

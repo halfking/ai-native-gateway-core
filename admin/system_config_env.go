@@ -45,6 +45,7 @@ import (
 	"os"
 	"path/filepath"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"strings"
 	"syscall"
 	"time"
@@ -142,7 +143,7 @@ func (h *Handler) registerSystemConfigEnvRoutes(mux *http.ServeMux) {
 // POST /api/admin/system-config-unified/env/reveal
 func (h *Handler) handleEnvSecretReveal(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var req envSecretRequest
@@ -151,23 +152,23 @@ func (h *Handler) handleEnvSecretReveal(w http.ResponseWriter, r *http.Request) 
 	}
 	key := strings.TrimSpace(req.Key)
 	if key == "" {
-		writeError(w, http.StatusBadRequest, "key is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "key is required", nil)
 		return
 	}
 	if !h.envSecretRevealAllowed(key) {
-		writeError(w, http.StatusForbidden, "key is not in the reveal allowlist")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "key is not in the reveal allowlist", nil)
 		return
 	}
 	value, ok := os.LookupEnv(key)
 	if !ok {
-		writeError(w, http.StatusNotFound, "env var is not set in this process")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "env var is not set in this process", nil)
 		return
 	}
 
 	// ★ 明文响应绝不可被缓存（浏览器/代理/中间层都不许留）。
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
-	writeJSON(w, http.StatusOK, envSecretResponse{Key: key, Value: value})
+	respPkg.WriteJSON(w, http.StatusOK, envSecretResponse{Key: key, Value: value})
 
 	// ★ 审计写在响应之后（同 revealKey 口径）；**只记 key，绝不记值**。
 	h.envAudit(r, "envvar.secret_revealed", map[string]any{"key": key})
@@ -232,7 +233,7 @@ func envKeyLooksSensitive(key string) bool {
 //	phase=apply   → 校验 token 后落笔
 func (h *Handler) handleEnvSecretWrite(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var req envWriteRequest
@@ -241,22 +242,22 @@ func (h *Handler) handleEnvSecretWrite(w http.ResponseWriter, r *http.Request) {
 	}
 	key := strings.TrimSpace(req.Key)
 	if key == "" {
-		writeError(w, http.StatusBadRequest, "key is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "key is required", nil)
 		return
 	}
 	if !envKeyLooksSensitive(key) {
-		writeError(w, http.StatusBadRequest, "refusing to write a non-sensitive key through this endpoint")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "refusing to write a non-sensitive key through this endpoint", nil)
 		return
 	}
 	if err := validateEnvValue(req.Value); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
 	res := envSourceResolverFactory()
 	targets := res.writeTargets()
 	if len(targets) == 0 {
-		writeError(w, http.StatusConflict, "no writable environment file was located for this deployment")
+		respPkg.WriteJSONError(w, http.StatusConflict, "no writable environment file was located for this deployment", nil)
 		return
 	}
 
@@ -266,7 +267,7 @@ func (h *Handler) handleEnvSecretWrite(w http.ResponseWriter, r *http.Request) {
 	case "apply":
 		h.envWriteApply(w, r, res, key, req.Value, targets, req.ConfirmToken)
 	default:
-		writeError(w, http.StatusBadRequest, "phase must be preview or apply")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "phase must be preview or apply", nil)
 	}
 }
 
@@ -274,16 +275,16 @@ func (h *Handler) handleEnvSecretWrite(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) envWritePreview(w http.ResponseWriter, r *http.Request, res *envSourceResolver, key, value string, targets []string) {
 	plan, err := h.planEnvWrite(res, key, value, targets)
 	if err != nil {
-		writeError(w, http.StatusConflict, err.Error())
+		respPkg.WriteJSONError(w, http.StatusConflict, err.Error(), nil)
 		return
 	}
 	token, err := h.issueEnvWriteToken(key, value, targets)
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, err.Error())
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, err.Error(), nil)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, envWritePreviewResponse{
+	respPkg.WriteJSON(w, http.StatusOK, envWritePreviewResponse{
 		Key:            key,
 		ConfirmToken:   token,
 		Targets:        plan,
@@ -297,16 +298,16 @@ func (h *Handler) envWritePreview(w http.ResponseWriter, r *http.Request, res *e
 // envWriteApply 校验 confirm_token 后落笔。
 func (h *Handler) envWriteApply(w http.ResponseWriter, r *http.Request, res *envSourceResolver, key, value string, targets []string, token string) {
 	if strings.TrimSpace(token) == "" {
-		writeError(w, http.StatusBadRequest, "confirm_token is required; run preview first")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "confirm_token is required; run preview first", nil)
 		return
 	}
 	if err := h.verifyEnvWriteToken(token, key, value, targets); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	plan, err := h.planEnvWrite(res, key, value, targets)
 	if err != nil {
-		writeError(w, http.StatusConflict, err.Error())
+		respPkg.WriteJSONError(w, http.StatusConflict, err.Error(), nil)
 		return
 	}
 	var results []envWriteResult
@@ -320,7 +321,7 @@ func (h *Handler) envWriteApply(w http.ResponseWriter, r *http.Request, res *env
 	//   第二段中途失败 ⇒ 用刚落笔前的备份**逐个回退**已落地的文件。
 	for _, t := range plan {
 		if !t.Writable {
-			writeError(w, http.StatusForbidden, "target file is not writable by this process: "+t.Path)
+			respPkg.WriteJSONError(w, http.StatusForbidden, "target file is not writable by this process: "+t.Path, nil)
 			return
 		}
 	}
@@ -341,7 +342,7 @@ func (h *Handler) envWriteApply(w http.ResponseWriter, r *http.Request, res *env
 	}
 	src := res.sourceFor(key)
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, envWriteApplyResponse{
+	respPkg.WriteJSON(w, http.StatusOK, envWriteApplyResponse{
 		Key:            key,
 		Written:        results,
 		Backups:        backups,
@@ -844,15 +845,15 @@ func decodeEnvJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, envWriteBodyLimit)
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "request body is too large or unreadable")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "request body is too large or unreadable", nil)
 		return false
 	}
 	if len(raw) == 0 {
-		writeError(w, http.StatusBadRequest, "request body is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "request body is required", nil)
 		return false
 	}
 	if err := json.Unmarshal(raw, dst); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON body", nil)
 		return false
 	}
 	return true

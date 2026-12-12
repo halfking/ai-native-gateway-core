@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // user_usage_stats.go — /users 页面用户级统计端点（2026-09-30 统计 UI 优化轮）。
@@ -96,14 +97,14 @@ func (o usageSummaryObservation) attrs(stat *pgxpool.Stat, ctxErr, err error) []
 // 顶部统计（活跃账号数等）由前端拿 items 对用户列表 reduce 得出。
 func (h *Handler) handleUserUsageSummary(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if !requireUserManager(w, r) {
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 
@@ -121,7 +122,7 @@ func (h *Handler) handleUserUsageSummary(w http.ResponseWriter, r *http.Request)
 	if IsTenantAdmin(r) && !IsSuperAdminOrLegacy(r) {
 		tenantID := GetTenantID(r)
 		if tenantID == "" {
-			writeError(w, http.StatusForbidden, "tenant scope unavailable")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "tenant scope unavailable", nil)
 			return
 		}
 		where = " AND f.tenant_id = $2"
@@ -196,7 +197,7 @@ func (h *Handler) handleUserUsageSummary(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	observe("complete", nil)
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // userStatsKpi — 单用户画像 KPI。
@@ -250,14 +251,14 @@ type userStatsResponse struct {
 // usage_facts 聚合；无用量用户返回零值 KPI + 全零 daily（前端空态）。
 func (h *Handler) handleUserStats(w http.ResponseWriter, r *http.Request, id int) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if !requireUserManager(w, r) {
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 
@@ -285,7 +286,7 @@ func (h *Handler) handleUserStats(w http.ResponseWriter, r *http.Request, id int
 	var username, tenantID string
 	err = tx.QueryRow(ctx, `SELECT username, tenant_id FROM users WHERE id = $1`, id).Scan(&username, &tenantID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "user not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "user not found", nil)
 		return
 	}
 	if err != nil {
@@ -296,14 +297,15 @@ func (h *Handler) handleUserStats(w http.ResponseWriter, r *http.Request, id int
 	if IsTenantAdmin(r) && !IsSuperAdminOrLegacy(r) {
 		myTenant := GetTenantID(r)
 		if myTenant == "" {
-			writeError(w, http.StatusForbidden, "tenant scope unavailable")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "tenant scope unavailable", nil)
 			return
 		}
 		if myTenant != tenantID {
-			// 跨租户目标与不存在统一 404 掩蔽（R36-A4，对齐兄弟实现
-			// requireSessionTaskAccess 的口径）：先 403 会构成跨租户用户
-			// ID 存在性 oracle。
-			writeError(w, http.StatusNotFound, "user not found")
+			respPkg.
+				// 跨租户目标与不存在统一 404 掩蔽（R36-A4，对齐兄弟实现
+				// requireSessionTaskAccess 的口径）：先 403 会构成跨租户用户
+				// ID 存在性 oracle。
+				WriteJSONError(w, http.StatusNotFound, "user not found", nil)
 			return
 		}
 	}
@@ -506,7 +508,7 @@ func (h *Handler) handleUserStats(w http.ResponseWriter, r *http.Request, id int
 		writeInternalWriteErr(w, "commit user stats snapshot", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // handleUserStatsDispatcher — /api/admin/users/{id}/stats 的路径分发
@@ -516,12 +518,12 @@ func (h *Handler) handleUserStatsDispatcher(w http.ResponseWriter, r *http.Reque
 	path = strings.TrimSuffix(path, "/")
 	parts := strings.SplitN(path, "/", 2)
 	if len(parts) != 2 || parts[1] != "stats" {
-		writeError(w, http.StatusNotFound, "not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "not found", nil)
 		return
 	}
 	id, err := strconv.Atoi(parts[0])
 	if err != nil || id <= 0 {
-		writeError(w, http.StatusBadRequest, "invalid user id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid user id", nil)
 		return
 	}
 	h.handleUserStats(w, r, id)

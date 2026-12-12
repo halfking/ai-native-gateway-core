@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/sanitizerules"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // handleHardBlockRules 处理硬阻断清单的读/写。
@@ -46,13 +47,13 @@ import (
 // ——那是 env 语法里 "-" 的等价物，要求显式。
 func (h *Handler) handleHardBlockRules(w http.ResponseWriter, r *http.Request) {
 	if !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "only super_admin can view or change the hard block allowlist")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "only super_admin can view or change the hard block allowlist", nil)
 		return
 	}
 	switch r.Method {
 	case http.MethodGet:
 		allows := sanitizerules.HardBlockAllows()
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"rules": allows,
 			// 2026-10-29 拦截持久化轮：管理面保存的清单已落库（迁移 917 的
 			// sanitize_hardblock_state），重启后仍是这份；env 只在从未用管理面
@@ -76,14 +77,14 @@ func (h *Handler) handleHardBlockRules(w http.ResponseWriter, r *http.Request) {
 		switch req.Preset {
 		case "":
 			if len(req.Rules) == 0 && !req.ConfirmDisableAll {
-				writeError(w, http.StatusBadRequest, "empty rules would disable every hard block including the input-side fail-closed guard; pass confirm_disable_all=true to do that explicitly")
+				respPkg.WriteJSONError(w, http.StatusBadRequest, "empty rules would disable every hard block including the input-side fail-closed guard; pass confirm_disable_all=true to do that explicitly", nil)
 				return
 			}
 			allows = make([]sanitizerules.HardBlockAllow, 0, len(req.Rules))
 			for _, raw := range req.Rules {
 				parsed, err := sanitizerules.ParseHardBlockAllows(raw)
 				if err != nil {
-					writeError(w, http.StatusBadRequest, err.Error())
+					respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 					return
 				}
 				allows = append(allows, parsed...)
@@ -92,12 +93,12 @@ func (h *Handler) handleHardBlockRules(w http.ResponseWriter, r *http.Request) {
 			allows = sanitizerules.BuiltinHardBlockAll()
 		case "none":
 			if !req.ConfirmDisableAll {
-				writeError(w, http.StatusBadRequest, "preset none disables every hard block including the input-side fail-closed guard; pass confirm_disable_all=true to do that explicitly")
+				respPkg.WriteJSONError(w, http.StatusBadRequest, "preset none disables every hard block including the input-side fail-closed guard; pass confirm_disable_all=true to do that explicitly", nil)
 				return
 			}
 			allows = nil
 		default:
-			writeError(w, http.StatusBadRequest, "preset must be all or none")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "preset must be all or none", nil)
 			return
 		}
 		// 写穿透：进程内立即生效 + DB 持久化（重启后仍是这份清单，env 退化为
@@ -105,7 +106,7 @@ func (h *Handler) handleHardBlockRules(w http.ResponseWriter, r *http.Request) {
 		sanitizerules.SaveHardBlockStatePersistent(r.Context(), allows, sanitizeRuleActor(GetAuthContext(r)))
 		auditLog := strings.TrimSpace(req.Comment)
 		writeSanitizeRuleAudit("hardblock_allowlist_updated", auditLog, allows)
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"rules":   sanitizerules.HardBlockAllows(),
 			"comment": auditLog,
 			"source":  "managed-state",
@@ -113,7 +114,7 @@ func (h *Handler) handleHardBlockRules(w http.ResponseWriter, r *http.Request) {
 		})
 	default:
 		w.Header().Set("Allow", "GET, PUT")
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -153,12 +154,12 @@ func (h *Handler) handleBlockedReviews(w http.ResponseWriter, r *http.Request, a
 	case path == "" || path == "/":
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		status := strings.TrimSpace(r.URL.Query().Get("status"))
 		if status != "" && status != sanitizerules.BlockReviewPending && status != sanitizerules.BlockReviewApproved && status != sanitizerules.BlockReviewRejected {
-			writeError(w, http.StatusBadRequest, "invalid review status filter")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid review status filter", nil)
 			return
 		}
 		limit, ok := sanitizeRuleLimit(w, r)
@@ -196,7 +197,7 @@ func (h *Handler) handleBlockedReviews(w http.ResponseWriter, r *http.Request, a
 			}
 			releases = filtered
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"reviews": rows,
 			// ★ 放行表口径不变（★ 租户过滤同 reviews）。
 			"releases":     releases,
@@ -209,17 +210,17 @@ func (h *Handler) handleBlockedReviews(w http.ResponseWriter, r *http.Request, a
 	case strings.HasPrefix(path, "/") && strings.HasSuffix(path, "/review"):
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		if !super {
-			writeError(w, http.StatusForbidden, "only super_admin can decide a blocked review")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "only super_admin can decide a blocked review", nil)
 			return
 		}
 		idStr := strings.TrimSuffix(strings.TrimPrefix(path, "/"), "/review")
 		id, err := strconv.ParseInt(idStr, 10, 64)
 		if err != nil || id < 1 {
-			writeError(w, http.StatusBadRequest, "invalid review ID")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid review ID", nil)
 			return
 		}
 		var req struct {
@@ -231,7 +232,7 @@ func (h *Handler) handleBlockedReviews(w http.ResponseWriter, r *http.Request, a
 		}
 		approve := req.Decision == "approve"
 		if !approve && req.Decision != "reject" {
-			writeError(w, http.StatusBadRequest, "decision must be approve or reject")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "decision must be approve or reject", nil)
 			return
 		}
 		decidedBy := sanitizeRuleActor(auth)
@@ -245,8 +246,8 @@ func (h *Handler) handleBlockedReviews(w http.ResponseWriter, r *http.Request, a
 			writeSanitizeRuleError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, review)
+		respPkg.WriteJSON(w, http.StatusOK, review)
 	default:
-		writeError(w, http.StatusNotFound, "sanitize rule endpoint not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "sanitize rule endpoint not found", nil)
 	}
 }

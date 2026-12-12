@@ -8,6 +8,7 @@ import (
 	"sort"
 	"time"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -83,12 +84,12 @@ func (h *Handler) registerSystemConfigUnifiedRoutes(mux *http.ServeMux) {
 // GET /api/admin/system-config-unified
 func (h *Handler) handleSystemConfigUnified(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	if settings.Global == nil {
-		writeError(w, http.StatusServiceUnavailable, "settings not initialized")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings not initialized", nil)
 		return
 	}
 
@@ -101,8 +102,7 @@ func (h *Handler) handleSystemConfigUnified(w http.ResponseWriter, r *http.Reque
 		AuthConfig:  h.getAuthConfigSection(ctx),
 		CollectedAt: nowUTC(),
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // getTimezoneConfig retrieves current timezone configuration.

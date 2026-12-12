@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kaixuan/llm-gateway-go/domains/metrics"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -32,12 +33,12 @@ func prepareSessionRankingScope(w http.ResponseWriter, r *http.Request, db *pgxp
 	var scope sessionRankingScope
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return scope, false
 	}
 	auth := GetAuthContext(r)
 	if auth == nil {
-		writeError(w, http.StatusUnauthorized, "authentication required")
+		respPkg.WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
 		return scope, false
 	}
 	q := r.URL.Query()
@@ -50,7 +51,7 @@ func prepareSessionRankingScope(w http.ResponseWriter, r *http.Request, db *pgxp
 		role, bypass = "super_admin", "true"
 	case "tenant_admin":
 		if auth.TenantID == "" || (tenant != "" && tenant != auth.TenantID) {
-			writeError(w, http.StatusForbidden, "tenant scope required")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "tenant scope required", nil)
 			return scope, false
 		}
 		tenant = auth.TenantID
@@ -63,27 +64,27 @@ func prepareSessionRankingScope(w http.ResponseWriter, r *http.Request, db *pgxp
 		//      owner 恒注入本人 username ⇒ people 排行只看自己
 		//      （rank_peers=false），rankings 维聚合 handler 侧按 owner 过滤。
 		if auth.TenantID == "" {
-			writeError(w, http.StatusForbidden, "user must have a tenant binding to access session analytics")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "user must have a tenant binding to access session analytics", nil)
 			return scope, false
 		}
 		if tenant != "" && tenant != auth.TenantID {
-			writeError(w, http.StatusForbidden, "tenant scope required")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "tenant scope required", nil)
 			return scope, false
 		}
 		tenant = auth.TenantID
 		owner = auth.Username
 		ownerIsUser = true
 	default:
-		writeError(w, http.StatusForbidden, "admin role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "admin role required", nil)
 		return scope, false
 	}
 	start, end, err := settings.SystemDayRangeUtc(q.Get("start_date"), q.Get("end_date"))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return scope, false
 	}
 	if end.After(start.In(settings.SystemTimezoneLocation()).AddDate(0, 0, 366)) {
-		writeError(w, http.StatusBadRequest, "date range cannot exceed 366 days")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "date range cannot exceed 366 days", nil)
 		return scope, false
 	}
 	// 用户收窄（2026-12-02 会话分析弹窗选择器轮）：管理员档可传 owner
@@ -92,7 +93,7 @@ func prepareSessionRankingScope(w http.ResponseWriter, r *http.Request, db *pgxp
 	// owner 是越权收窄（看别人）⇒ 403 而不是静默采纳。
 	ownerParam := ""
 	if auth.Role == "user" && strings.TrimSpace(q.Get("owner")) != "" {
-		writeError(w, http.StatusForbidden, "owner scope requires an administrator role")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "owner scope requires an administrator role", nil)
 		return scope, false
 	}
 	if auth.Role != "user" {
@@ -117,11 +118,11 @@ func prepareSessionRankingScope(w http.ResponseWriter, r *http.Request, db *pgxp
 			err := db.QueryRow(r.Context(),
 				`SELECT tenant_id FROM organizations WHERE id::text = $1`, org).Scan(&orgTenant)
 			if err != nil || orgTenant != auth.TenantID {
-				writeError(w, http.StatusForbidden, "org scope is outside the tenant")
+				respPkg.WriteJSONError(w, http.StatusForbidden, "org scope is outside the tenant", nil)
 				return scope, false
 			}
 		default:
-			writeError(w, http.StatusForbidden, "org scope requires an administrator role")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "org scope requires an administrator role", nil)
 			return scope, false
 		}
 	}
@@ -172,11 +173,11 @@ func (h *Handler) handleSessionRequestRankingV2(w http.ResponseWriter, r *http.R
 	}[r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]]
 	sortBy, order := q.Get("sort_by"), q.Get("order")
 	if !metrics.ValidSessionRankingSort(dimension, sortBy) || (order != "" && order != "asc" && order != "desc") {
-		writeError(w, http.StatusBadRequest, "invalid ranking sort")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid ranking sort", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "request metrics are unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are unavailable", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
@@ -190,21 +191,21 @@ func (h *Handler) handleSessionRequestRankingV2(w http.ResponseWriter, r *http.R
 	result, err := metrics.ReadSessionRequestRanking(ctx, tx, buildSessionRankingQuery(scope, dimension, sortBy, order))
 	if err != nil {
 		if IsMissingRelationError(err) {
-			writeError(w, http.StatusServiceUnavailable, "request metrics are not initialized")
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are not initialized", nil)
 			return
 		}
 		writeInternalErr(w, "session request ranking unavailable", err)
 		return
 	}
 	if !result.Ready {
-		writeError(w, http.StatusServiceUnavailable, "request metrics backfill is in progress")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics backfill is in progress", nil)
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
 		writeInternalWriteErr(w, "commit session request ranking failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		dimension: result.Payload, "source": "request_metrics", "timezone": settings.SystemTimezoneName(),
 		"period_start": scope.start, "period_end": scope.end, "updated_at": result.UpdatedAt, "pending_since": result.PendingSince,
 	})

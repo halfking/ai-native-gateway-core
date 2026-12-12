@@ -44,6 +44,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kaixuan/llm-gateway-go/domains/hooks/observability/telemetry"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	met "github.com/kaixuan/llm-gateway-go/metrics"
 	"github.com/redis/go-redis/v9"
 )
@@ -2573,7 +2574,7 @@ func (h *LiveStreamSSEHub) fanOutIncidentUpdates() {
 // header; credentials are never accepted in a query string.
 func (h *LiveStreamSSEHub) HandleLiveStream(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -2597,7 +2598,7 @@ func (h *LiveStreamSSEHub) HandleLiveStream(w http.ResponseWriter, r *http.Reque
 
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		writeError(w, http.StatusInternalServerError, "streaming not supported")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "streaming not supported", nil)
 		return
 	}
 
@@ -2606,7 +2607,7 @@ func (h *LiveStreamSSEHub) HandleLiveStream(w http.ResponseWriter, r *http.Reque
 	if origin != "" {
 		o := strings.TrimPrefix(strings.TrimPrefix(origin, "https://"), "http://")
 		if o != r.Host && !strings.HasPrefix(o, r.Host+":") && !strings.HasPrefix(r.Host, o+":") {
-			writeError(w, http.StatusForbidden, "origin not allowed")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "origin not allowed", nil)
 			return
 		}
 	}
@@ -2735,7 +2736,7 @@ func (h *LiveStreamSSEHub) HandleLiveStream(w http.ResponseWriter, r *http.Reque
 // Route: POST /api/admin/live-stream/trigger-snapshot
 func (h *LiveStreamSSEHub) HandleTriggerSnapshot(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	h.PushFullSnapshots()

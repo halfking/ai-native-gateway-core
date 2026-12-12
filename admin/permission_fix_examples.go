@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // ═══════════════════════════════════════════════════════════════════
@@ -56,7 +57,7 @@ func (h *Handler) handleSessionsListAfter(w http.ResponseWriter, r *http.Request
 
 	rows, err := h.db.Query(r.Context(), query, args...)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database error")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "database error", nil)
 		return
 	}
 	defer rows.Close()
@@ -83,7 +84,7 @@ func (h *Handler) handleSessionDetailBefore(w http.ResponseWriter, r *http.Reque
 		sessionID).Scan(&session.ID, &session.Title, &session.UserID, &session.TenantID)
 
 	if err == pgx.ErrNoRows {
-		writeError(w, http.StatusNotFound, "session not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "session not found", nil)
 		return
 	}
 
@@ -106,7 +107,7 @@ func (h *Handler) handleSessionDetailAfter(w http.ResponseWriter, r *http.Reques
 		sessionID).Scan(&session.ID, &session.Title, &session.UserID, &session.TenantID)
 
 	if err == pgx.ErrNoRows {
-		writeError(w, http.StatusNotFound, "session not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "session not found", nil)
 		return
 	}
 	if err != nil {
@@ -116,7 +117,7 @@ func (h *Handler) handleSessionDetailAfter(w http.ResponseWriter, r *http.Reques
 
 	// ✅ 2. 检查访问权限
 	if !CanAccessUserData(r, session.UserID, session.TenantID) {
-		writeError(w, http.StatusForbidden, "access denied")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "access denied", nil)
 		return
 	}
 
@@ -157,7 +158,7 @@ func (h *Handler) handleMySessionsNew(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := h.db.Query(r.Context(), query, args...)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database error")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "database error", nil)
 		return
 	}
 	defer rows.Close()
@@ -175,7 +176,7 @@ func (h *Handler) handleUpdateSessionBefore(w http.ResponseWriter, r *http.Reque
 		Title string `json:"title"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request", nil)
 		return
 	}
 
@@ -185,7 +186,7 @@ func (h *Handler) handleUpdateSessionBefore(w http.ResponseWriter, r *http.Reque
 		req.Title, sessionID)
 
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "update failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "update failed", nil)
 		return
 	}
 
@@ -198,7 +199,7 @@ func (h *Handler) handleUpdateSessionAfter(w http.ResponseWriter, r *http.Reques
 		Title string `json:"title"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request", nil)
 		return
 	}
 
@@ -212,7 +213,7 @@ func (h *Handler) handleUpdateSessionAfter(w http.ResponseWriter, r *http.Reques
 		sessionID).Scan(&session.UserID, &session.TenantID)
 
 	if err == pgx.ErrNoRows {
-		writeError(w, http.StatusNotFound, "session not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "session not found", nil)
 		return
 	}
 	if err != nil {
@@ -222,7 +223,7 @@ func (h *Handler) handleUpdateSessionAfter(w http.ResponseWriter, r *http.Reques
 
 	// ✅ 2. 检查写权限
 	if !CanAccessUserData(r, session.UserID, session.TenantID) {
-		writeError(w, http.StatusForbidden, "access denied")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "access denied", nil)
 		return
 	}
 
@@ -232,7 +233,7 @@ func (h *Handler) handleUpdateSessionAfter(w http.ResponseWriter, r *http.Reques
 		req.Title, sessionID)
 
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "update failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "update failed", nil)
 		return
 	}
 
@@ -260,7 +261,7 @@ func (h *Handler) handleDeleteSessionAfter(w http.ResponseWriter, r *http.Reques
 		sessionID).Scan(&session.UserID, &session.TenantID)
 
 	if err == pgx.ErrNoRows {
-		writeError(w, http.StatusNotFound, "session not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "session not found", nil)
 		return
 	}
 	if err != nil {
@@ -270,7 +271,7 @@ func (h *Handler) handleDeleteSessionAfter(w http.ResponseWriter, r *http.Reques
 
 	// ✅ 3. 检查归属权限（super_admin 可以删除任意会话）
 	if !CanAccessUserData(r, session.UserID, session.TenantID) {
-		writeError(w, http.StatusForbidden, "access denied")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "access denied", nil)
 		return
 	}
 
@@ -280,7 +281,7 @@ func (h *Handler) handleDeleteSessionAfter(w http.ResponseWriter, r *http.Reques
 		sessionID)
 
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "delete failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "delete failed", nil)
 		return
 	}
 
@@ -315,7 +316,7 @@ func (h *Handler) handleUsageStatsAfter(w http.ResponseWriter, r *http.Request) 
 
 	rows, err := h.db.Query(r.Context(), query, args...)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "database error")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "database error", nil)
 		return
 	}
 	defer rows.Close()

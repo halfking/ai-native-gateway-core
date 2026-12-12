@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/kaixuan/llm-gateway-go/domains/sanitizerules"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // r1039（D4 收尾，2026-10-20）：egress 放行路径的**管理面写入点**。
@@ -67,10 +68,10 @@ func (h *Handler) handleEgressReleases(w http.ResponseWriter, r *http.Request, a
 			}
 			releases = filtered
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"releases": releases})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"releases": releases})
 	case http.MethodPost:
 		if !super {
-			writeError(w, http.StatusForbidden, "only super_admin can grant an egress release")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "only super_admin can grant an egress release", nil)
 			return
 		}
 		var release sanitizerules.EgressRelease
@@ -81,7 +82,7 @@ func (h *Handler) handleEgressReleases(w http.ResponseWriter, r *http.Request, a
 			release.ApprovedBy = sanitizeRuleActor(auth)
 		}
 		if err := sanitizerules.ValidateEgressRelease(release); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
 		if release.Source == "" {
@@ -90,10 +91,10 @@ func (h *Handler) handleEgressReleases(w http.ResponseWriter, r *http.Request, a
 		// 2026-10-29 持久化轮：放行写穿透（进程内 + DB）。管理员手动授予默认
 		// 不过期；要给时限就在 body 里带 expires_at。
 		if err := sanitizerules.AddEgressReleasePersistent(r.Context(), release); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
-		writeJSON(w, http.StatusCreated, map[string]any{
+		respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 			"message":     "egress release granted",
 			"tenant_id":   release.TenantID,
 			"scope":       release.Scope,
@@ -104,7 +105,7 @@ func (h *Handler) handleEgressReleases(w http.ResponseWriter, r *http.Request, a
 		})
 	case http.MethodDelete:
 		if !super {
-			writeError(w, http.StatusForbidden, "only super_admin can revoke an egress release")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "only super_admin can revoke an egress release", nil)
 			return
 		}
 		q := r.URL.Query()
@@ -113,19 +114,19 @@ func (h *Handler) handleEgressReleases(w http.ResponseWriter, r *http.Request, a
 		rule := strings.TrimSpace(q.Get("rule"))
 		digest := strings.TrimSpace(q.Get("payload_digest"))
 		if tenant == "" || scope == "" || rule == "" {
-			writeError(w, http.StatusBadRequest, "tenant_id, scope and rule are required")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "tenant_id, scope and rule are required", nil)
 			return
 		}
 		// 2026-10-29 持久化轮：撤销写穿透（进程内 + DB；digest 为空删该键下
 		// 全部摘要粒度的行）。
 		removed := sanitizerules.RemoveEgressReleasePersistent(r.Context(), tenant, scope, rule, digest)
 		if !removed {
-			writeError(w, http.StatusNotFound, "no such egress release")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "no such egress release", nil)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"message": "egress release revoked"})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"message": "egress release revoked"})
 	default:
 		w.Header().Set("Allow", "GET, POST, DELETE")
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }

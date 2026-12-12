@@ -11,6 +11,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/domains/metrics"
 	"github.com/kaixuan/llm-gateway-go/domains/reconciliation"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -19,21 +20,21 @@ const usageV2Path = "/api/usage/v2"
 
 func (h *Handler) handleRequestStatsV2(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	tenant, owner, ok := requestStatsV2Scope(r)
 	if !ok {
-		writeError(w, http.StatusForbidden, "request statistics require administrator access")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "request statistics require administrator access", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "request metrics are unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are unavailable", nil)
 		return
 	}
 	query, err := parseRequestStatsV2(r, tenant)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	query.Owner = owner
@@ -42,7 +43,7 @@ func (h *Handler) handleRequestStatsV2(w http.ResponseWriter, r *http.Request) {
 	result, err := metrics.ReadRequestStats(ctx, h.db, query)
 	if err != nil {
 		if IsMissingRelationError(err) {
-			writeError(w, http.StatusServiceUnavailable, "request metrics are not initialized")
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are not initialized", nil)
 			return
 		}
 		writeInternalErr(w, "request metrics query failed", err)
@@ -52,7 +53,7 @@ func (h *Handler) handleRequestStatsV2(w http.ResponseWriter, r *http.Request) {
 		writeUsageMetricsV2(w, r, result)
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	respPkg.WriteJSON(w, http.StatusOK, result)
 }
 
 // Regular users can read their own traffic. A requested tenant can only narrow
@@ -247,7 +248,7 @@ func writeUsageMetricsV2(w http.ResponseWriter, r *http.Request, result metrics.
 	detail := r.PathValue("provider_id") != "" || r.PathValue("api_key_id") != ""
 	export := strings.HasSuffix(r.URL.Path, "/export")
 	if !result.Ready && (detail || export) {
-		writeError(w, http.StatusServiceUnavailable, "request metrics backfill is running")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics backfill is running", nil)
 		return
 	}
 	if result.Group == "summary" || result.Group == "provider-summary" || result.Group == "key-summary" {
@@ -279,7 +280,7 @@ func writeUsageMetricsV2(w http.ResponseWriter, r *http.Request, result metrics.
 			fields["degraded_reason"] = json.RawMessage(`"request_metrics_backfill"`)
 			fields["missing_view"] = json.RawMessage(`"request_metrics"`)
 		}
-		writeJSON(w, http.StatusOK, fields)
+		respPkg.WriteJSON(w, http.StatusOK, fields)
 		return
 	}
 	for i, raw := range result.Items {
@@ -313,7 +314,7 @@ func writeUsageMetricsV2(w http.ResponseWriter, r *http.Request, result metrics.
 		return
 	}
 	if detail {
-		writeJSON(w, http.StatusOK, result.Items)
+		respPkg.WriteJSON(w, http.StatusOK, result.Items)
 		return
 	}
 	payload := map[string]any{
@@ -323,7 +324,7 @@ func writeUsageMetricsV2(w http.ResponseWriter, r *http.Request, result metrics.
 	if !result.Ready {
 		payload["degraded_reason"] = "request_metrics_backfill"
 	}
-	writeJSON(w, http.StatusOK, payload)
+	respPkg.WriteJSON(w, http.StatusOK, payload)
 }
 
 func writeProviderMetricsCSV(w http.ResponseWriter, result metrics.RequestStats) {

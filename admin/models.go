@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/kaixuan/llm-gateway-go/catalog"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/internal/runctx"
 	"github.com/kaixuan/llm-gateway-go/modelname"
 )
@@ -57,7 +58,7 @@ const aliasDemoteCompetitorsSQL = `
 
 func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -75,7 +76,7 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 		case http.MethodPost:
 			h.createModel(w, r)
 		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 		return
 	}
@@ -103,7 +104,7 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 			} else if r.Method == http.MethodPost {
 				h.triggerDiscover(w, r)
 			} else {
-				writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+				respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			}
 		default:
 			http.NotFound(w, r)
@@ -119,19 +120,19 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 		case http.MethodPatch:
 			h.updateModel(w, r, id)
 		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case subPath == "aliases":
 		if r.Method == http.MethodPost {
 			h.handleModelAliases(w, r, id)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case subPath == "aliases/bulk":
 		if r.Method == http.MethodPost {
 			h.createAliasesBulk(w, r, id)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case len(subPath) > 8 && subPath[:8] == "aliases/":
 		aliasRemaining := subPath[8:]
@@ -140,19 +141,19 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPatch {
 			h.updateModelTags(w, r, id)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case subPath == "tags/reset":
 		if r.Method == http.MethodPost {
 			h.resetModelTags(w, r, id)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case subPath == "modality":
 		if r.Method == http.MethodPatch {
 			h.updateModelModality(w, r, id)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	default:
 		http.NotFound(w, r)
@@ -161,7 +162,7 @@ func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleModelsRoot(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	// Block write operations for tenant_admin
@@ -174,7 +175,7 @@ func (h *Handler) handleModelsRoot(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		h.createModel(w, r)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -320,7 +321,7 @@ func (h *Handler) listModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Info("listModels result", "count", len(models))
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"total": len(models),
 		"items": models,
 	})
@@ -335,7 +336,7 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 		OutputPriceCNY *float64 `json:"output_price_cny"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -343,7 +344,7 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 
 	canonicalName := strings.TrimSpace(req.CanonicalName)
 	if canonicalName == "" {
-		writeError(w, http.StatusBadRequest, "canonical_name is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "canonical_name is required", nil)
 		return
 	}
 
@@ -378,8 +379,8 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 	var existing string
 	err := h.db.QueryRow(ctx, modelname.DedupCanonicalNameSQL, canonicalName).Scan(&existing)
 	if err == nil {
-		writeError(w, http.StatusConflict,
-			"duplicate canonical model: "+canonicalName+" already exists as "+existing)
+		respPkg.WriteJSONError(w, http.StatusConflict,
+			"duplicate canonical model: "+canonicalName+" already exists as "+existing, nil)
 		return
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
@@ -397,23 +398,25 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			// DB 兜底（F19）：SELECT-then-INSERT 并发窗口的胜者仲裁交给
-			// 唯一约束。当前生效的是 exact-name 唯一（23505 同码）；
-			// 折叠表达式唯一索引（uq_models_canonical_active_folded_name）
-			// 待真库 6 组重复对数据对账后建（R51），届时本分支同样兜住
-			// 折叠拼写竞态。
-			writeError(w, http.StatusConflict, "duplicate canonical model: "+canonicalName)
+			respPkg.
+				// DB 兜底（F19）：SELECT-then-INSERT 并发窗口的胜者仲裁交给
+				// 唯一约束。当前生效的是 exact-name 唯一（23505 同码）；
+				// 折叠表达式唯一索引（uq_models_canonical_active_folded_name）
+				// 待真库 6 组重复对数据对账后建（R51），届时本分支同样兜住
+				// 折叠拼写竞态。
+				WriteJSONError(w, http.StatusConflict, "duplicate canonical model: "+canonicalName, nil)
 			return
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
-			// Exact-name race lost between the gate above and the insert.
-			writeError(w, http.StatusConflict, "duplicate canonical model: "+canonicalName)
+			respPkg.
+				// Exact-name race lost between the gate above and the insert.
+				WriteJSONError(w, http.StatusConflict, "duplicate canonical model: "+canonicalName, nil)
 			return
 		}
 		writeInternalErr(w, "create failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"id": id, "message": "ok"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"id": id, "message": "ok"})
 }
 
 func (h *Handler) getModel(w http.ResponseWriter, r *http.Request, id int) {
@@ -477,7 +480,7 @@ func (h *Handler) getModel(w http.ResponseWriter, r *http.Request, id int) {
 		&m.ReleasedAt, &m.Strengths, &m.VersionRank, &m.CostTier,
 		&m.ModalitySource, &m.ModalityVerifiedAt, &m.ModalityEvidence)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "model not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "model not found", nil)
 		return
 	}
 
@@ -627,7 +630,7 @@ func (h *Handler) getModel(w http.ResponseWriter, r *http.Request, id int) {
 		"aliases":              aliases,
 		"offers":               offers,
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request, id int) {
@@ -648,7 +651,7 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request, id int) {
 		ReasoningCaps json.RawMessage `json:"reasoning_caps"` // 2026-08-11: reasoncap tier-1 热更新
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -723,7 +726,7 @@ func (h *Handler) updateModel(w http.ResponseWriter, r *http.Request, id int) {
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"message": "updated"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "updated"})
 }
 
 // errFoldedConflict marks a 23505 on models_canonical — with 735 active this
@@ -733,11 +736,11 @@ var errFoldedConflict = errors.New("folded canonical name conflict")
 
 func (h *Handler) writeUpdateModelError(w http.ResponseWriter, err error) {
 	if errors.Is(err, errFoldedConflict) {
-		writeError(w, http.StatusConflict, "duplicate canonical model: active folded-name conflict (see uq_models_canonical_active_folded_name)")
+		respPkg.WriteJSONError(w, http.StatusConflict, "duplicate canonical model: active folded-name conflict (see uq_models_canonical_active_folded_name)", nil)
 		return
 	}
 	slog.Error("admin updateModel exec failed", "error", err)
-	writeError(w, http.StatusInternalServerError, "update failed")
+	respPkg.WriteJSONError(w, http.StatusInternalServerError, "update failed", nil)
 }
 
 func parseModelTags(raw string) []string { //nolint:unused
@@ -820,7 +823,7 @@ func (h *Handler) listModelFamilies(w http.ResponseWriter, r *http.Request) {
 	`)
 	if err != nil {
 		slog.Error("listModelFamilies query failed", "error", err)
-		writeJSON(w, http.StatusOK, map[string]any{"items": []any{}})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": []any{}})
 		return
 	}
 	for rows.Next() {
@@ -898,7 +901,7 @@ func (h *Handler) listModelFamilies(w http.ResponseWriter, r *http.Request) {
 		}
 		return di < dj
 	})
-	writeJSON(w, http.StatusOK, map[string]any{"items": list})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": list})
 }
 
 func (h *Handler) getTagMatrix(w http.ResponseWriter, r *http.Request) {
@@ -930,7 +933,7 @@ func (h *Handler) getTagMatrix(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.db.Query(ctx, query, params...)
 	if err != nil {
 		slog.Warn("tag matrix query failed", "error", err)
-		writeJSON(w, http.StatusOK, map[string]any{"items": []any{}, "error": err.Error()})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": []any{}, "error": err.Error()})
 		return
 	}
 	defer rows.Close()
@@ -974,7 +977,7 @@ func (h *Handler) getTagMatrix(w http.ResponseWriter, r *http.Request) {
 	for _, v := range matrix {
 		items = append(items, v)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"items":      items,
 		"total":      len(items),
 		"by_tag":     tagParam != nil,
@@ -985,15 +988,15 @@ func (h *Handler) getTagMatrix(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) getDiscoverStatus(w http.ResponseWriter, r *http.Request) {
 	if h.discSvc != nil {
 		status := h.discSvc.Status()
-		writeJSON(w, http.StatusOK, status)
+		respPkg.WriteJSON(w, http.StatusOK, status)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": "idle", "last_run": nil})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"status": "idle", "last_run": nil})
 }
 
 func (h *Handler) triggerDiscover(w http.ResponseWriter, r *http.Request) {
 	if h.discSvc == nil {
-		writeError(w, http.StatusServiceUnavailable, "discovery service not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "discovery service not available", nil)
 		return
 	}
 	go func() {
@@ -1001,7 +1004,7 @@ func (h *Handler) triggerDiscover(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		_ = h.discSvc.RunOnce(ctx, 0)
 	}()
-	writeJSON(w, http.StatusAccepted, map[string]string{"status": "started"})
+	respPkg.WriteJSON(w, http.StatusAccepted, map[string]string{"status": "started"})
 }
 
 func (h *Handler) handleModelAliases(w http.ResponseWriter, r *http.Request, modelID int) {
@@ -1012,11 +1015,11 @@ func (h *Handler) handleModelAliases(w http.ResponseWriter, r *http.Request, mod
 		Notes        *string `json:"notes"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	if req.RawName == "" {
-		writeError(w, http.StatusBadRequest, "raw_name required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "raw_name required", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -1049,7 +1052,7 @@ func (h *Handler) handleModelAliases(w http.ResponseWriter, r *http.Request, mod
 		writeInternalWriteErr(w, "demote competing aliases failed", err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{
+	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 		"id":           aliasID,
 		"canonical_id": modelID,
 		"raw_name":     req.RawName,
@@ -1067,7 +1070,7 @@ func (h *Handler) createAliasesBulk(w http.ResponseWriter, r *http.Request, mode
 		ClientProfiles []string `json:"client_profiles"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -1099,7 +1102,7 @@ func (h *Handler) createAliasesBulk(w http.ResponseWriter, r *http.Request, mode
 			"notes":           notes,
 		})
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{
+	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 		"created": created,
 		"count":   len(created),
 	})
@@ -1107,12 +1110,12 @@ func (h *Handler) createAliasesBulk(w http.ResponseWriter, r *http.Request, mode
 
 func (h *Handler) handleAliasSubPath(w http.ResponseWriter, r *http.Request, modelID int, remaining string) {
 	if r.Method != http.MethodPatch {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	aliasID, err := strconv.Atoi(remaining)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid alias id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid alias id", nil)
 		return
 	}
 	h.patchAlias(w, r, modelID, aliasID)
@@ -1126,7 +1129,7 @@ func (h *Handler) patchAlias(w http.ResponseWriter, r *http.Request, canonicalID
 		Notes        *string `json:"notes"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -1144,10 +1147,10 @@ func (h *Handler) patchAlias(w http.ResponseWriter, r *http.Request, canonicalID
 		RETURNING id, canonical_id, raw_name, COALESCE(quantization,''), COALESCE(surface,''), status, COALESCE(notes,'')
 	`, req.Quantization, req.Surface, req.Status, req.Notes, aliasID, canonicalID).Scan(&id, &cid, &rawName, &quant, &surf, &status, &notes)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "alias not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "alias not found", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"id": id, "canonical_id": cid, "raw_name": rawName,
 		"quantization": quant, "surface": surf, "status": status, "notes": notes,
 	})
@@ -1158,14 +1161,14 @@ func (h *Handler) updateModelTags(w http.ResponseWriter, r *http.Request, id int
 		Tags []string `json:"tags"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	// Full-replacement endpoint: an absent/null tags field binds a nil
 	// []string and would NULL the column. Require the field explicitly —
 	// a genuine clear is [] (or POST tags/reset).
 	if req.Tags == nil {
-		writeError(w, http.StatusBadRequest, "tags field is required (use [] to clear)")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tags field is required (use [] to clear)", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -1180,14 +1183,14 @@ func (h *Handler) updateModelTags(w http.ResponseWriter, r *http.Request, id int
 		req.Tags, id)
 	if err != nil {
 		slog.Warn("updateModelTags: exec failed", "id", id, "error", err)
-		writeError(w, http.StatusInternalServerError, "update failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "update failed", nil)
 		return
 	}
 	if res.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "model not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "model not found", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"message": "updated"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "updated"})
 }
 
 func (h *Handler) resetModelTags(w http.ResponseWriter, r *http.Request, id int) {
@@ -1199,12 +1202,12 @@ func (h *Handler) resetModelTags(w http.ResponseWriter, r *http.Request, id int)
 		`UPDATE models_canonical SET tags = '{}', tags_updated_at = NOW() WHERE id = $1`, id)
 	if err != nil {
 		slog.Warn("resetModelTags: exec failed", "id", id, "error", err)
-		writeError(w, http.StatusInternalServerError, "reset failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "reset failed", nil)
 		return
 	}
 	if res.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "model not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "model not found", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"message": "reset"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "reset"})
 }

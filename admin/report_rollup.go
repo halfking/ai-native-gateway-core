@@ -35,6 +35,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kaixuan/llm-gateway-go/domains/reportrollup"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -97,11 +98,11 @@ func (h *Handler) handleReportRollup(w http.ResponseWriter, r *http.Request) {
 	// 全部依赖 PG——按仓库约定在请求时 503，而非 nil pool panic
 	//（对齐 bg/audit_trimmer.go 的显式 nil-pool 守卫先例，R65）。
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not available", nil)
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	switch {
@@ -114,7 +115,7 @@ func (h *Handler) handleReportRollup(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(r.URL.Path, "/run"):
 		h.handleReportRollupRun(w, r)
 	default:
-		writeError(w, http.StatusNotFound, "unknown report-rollup resource")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown report-rollup resource", nil)
 	}
 }
 
@@ -301,17 +302,17 @@ func reportDegraded(err error) bool {
 
 func (h *Handler) handleReportRollupSummary(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	start, end, err := reportRange(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	view, filter, err := reportViewFilter(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	var rep *reportrollup.GrainReport
@@ -322,14 +323,14 @@ func (h *Handler) handleReportRollupSummary(w http.ResponseWriter, r *http.Reque
 		return berr
 	}); err != nil {
 		if reportDegraded(err) {
-			writeJSON(w, http.StatusOK, map[string]any{"degraded": true, "error_code": "REPORT_SNAPSHOTS_NOT_MIGRATED"})
+			respPkg.WriteJSON(w, http.StatusOK, map[string]any{"degraded": true, "error_code": "REPORT_SNAPSHOTS_NOT_MIGRATED"})
 			return
 		}
 		slog.Error("report rollup summary failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "report summary failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "report summary failed", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"report": rep})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"report": rep})
 }
 
 // handleReportRollupDimensions 返回筛选栏的候选项：区间内各维度实际出现过的
@@ -339,17 +340,17 @@ func (h *Handler) handleReportRollupSummary(w http.ResponseWriter, r *http.Reque
 // 其它供应商就从候选里消失，用户没法横向切换——这是筛选栏最常见的自锁坑。
 func (h *Handler) handleReportRollupDimensions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	start, end, err := reportRange(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	view, _, err := reportViewFilter(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	var dims *reportrollup.DimensionOptions
@@ -359,16 +360,16 @@ func (h *Handler) handleReportRollupDimensions(w http.ResponseWriter, r *http.Re
 		return berr
 	}); err != nil {
 		if reportDegraded(err) {
-			writeJSON(w, http.StatusOK, map[string]any{"degraded": true, "error_code": "REPORT_SNAPSHOTS_NOT_MIGRATED"})
+			respPkg.WriteJSON(w, http.StatusOK, map[string]any{"degraded": true, "error_code": "REPORT_SNAPSHOTS_NOT_MIGRATED"})
 			return
 		}
 		slog.Error("report rollup dimensions failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "report dimensions failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "report dimensions failed", nil)
 		return
 	}
 	// 就地补展示名（不新增往返）。
 	fillReportDimensionNames(dims, h.dimensionNames(r.Context()))
-	writeJSON(w, http.StatusOK, map[string]any{"dimensions": dims})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"dimensions": dims})
 }
 
 func fillReportDimensionNames(dims *reportrollup.DimensionOptions, names reportrollup.Names) {
@@ -393,17 +394,17 @@ func fillReportDimensionNames(dims *reportrollup.DimensionOptions, names reportr
 
 func (h *Handler) handleReportRollupExport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	start, end, err := reportRange(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	view, filter, err := reportViewFilter(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	// ?group= 决定「按天×X」那张 sheet 按哪个维度拆。缺省 model（保持旧行为）。
@@ -411,7 +412,7 @@ func (h *Handler) handleReportRollupExport(w http.ResponseWriter, r *http.Reques
 	// 那种错，只有在这里喊出来。
 	group, err := reportrollup.ParseGrainGroup(r.URL.Query().Get("group"))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	// 导出永远取明细口径：汇总数据是明细的前端折叠，明细可再聚合而汇总
@@ -426,11 +427,11 @@ func (h *Handler) handleReportRollupExport(w http.ResponseWriter, r *http.Reques
 		// 与 summary 同款降级：report_snapshots 缺表（未迁移）时导出
 		// 也返回 degraded JSON 而非 500（R65 对齐文件头降级语义）。
 		if reportDegraded(err) {
-			writeJSON(w, http.StatusOK, map[string]any{"degraded": true, "error_code": "REPORT_SNAPSHOTS_NOT_MIGRATED"})
+			respPkg.WriteJSON(w, http.StatusOK, map[string]any{"degraded": true, "error_code": "REPORT_SNAPSHOTS_NOT_MIGRATED"})
 			return
 		}
 		slog.Error("report rollup export query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "report export query failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "report export query failed", nil)
 		return
 	}
 	// 导出口径：显式 detail=summary/false 时只出「汇总」一张表。**缺省 true**
@@ -446,7 +447,7 @@ func writeReportRollupWorkbook(w http.ResponseWriter, rep *reportrollup.GrainRep
 	xlsxBytes, err := reportrollup.BuildGrainWorkbookBytes(rep, group, detail)
 	if err != nil {
 		slog.Error("report rollup xlsx build failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "report xlsx build failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "report xlsx build failed", nil)
 		return
 	}
 	filename := reportrollup.ExportFilename(rep.View, start, end)
@@ -458,18 +459,18 @@ func writeReportRollupWorkbook(w http.ResponseWriter, rep *reportrollup.GrainRep
 
 func (h *Handler) handleReportRollupRun(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.reportRollupWorker == nil {
-		writeError(w, http.StatusServiceUnavailable, "report rollup worker not wired")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "report rollup worker not wired", nil)
 		return
 	}
 	var req struct {
 		Date string `json:"date"`
 	}
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 	// 时区审计轮（2026-11-21）F1：缺省「昨日」与日期串解析切系统时区，
@@ -479,7 +480,7 @@ func (h *Handler) handleReportRollupRun(w http.ResponseWriter, r *http.Request) 
 	if req.Date != "" {
 		parsed, err := settings.ParseSystemDate(req.Date)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid date (want YYYY-MM-DD)")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid date (want YYYY-MM-DD)", nil)
 			return
 		}
 		day = parsed
@@ -489,11 +490,12 @@ func (h *Handler) handleReportRollupRun(w http.ResponseWriter, r *http.Request) 
 	stats, err := h.reportRollupWorker.RollupDateDetached(day)
 	if err != nil {
 		slog.Error("report rollup manual run failed", "date", day, "error", err)
-		// R65：错误细节（可含 SQL/约束信息）只进日志，不透传响应体。
-		writeError(w, http.StatusInternalServerError, "report rollup run failed")
+		respPkg.
+			// R65：错误细节（可含 SQL/约束信息）只进日志，不透传响应体。
+			WriteJSONError(w, http.StatusInternalServerError, "report rollup run failed", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"date":          day.Format("2006-01-02"),
 		"rows_written":  stats.RowsWritten,
 		"requests_seen": stats.RequestsSeen,

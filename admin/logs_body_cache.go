@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/ursm/v2/cache"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // bodyFetchEntry 是单条缓存值的容器。requestBody/responseBody 已经是
@@ -123,11 +124,11 @@ func (c *bodyFetchCache) Stats() (size, hits, misses, evictions int) {
 // 503 when 缓存未初始化（h.bodyFetchCache == nil, 理论上 NewHandler 总会初始化）。
 func (h *Handler) handleBodyFetchCacheStats(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.bodyFetchCache == nil {
-		writeError(w, http.StatusServiceUnavailable, "body cache not initialized")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "body cache not initialized", nil)
 		return
 	}
 	size, hits, misses, evictions := h.bodyFetchCache.Stats()
@@ -136,7 +137,7 @@ func (h *Handler) handleBodyFetchCacheStats(w http.ResponseWriter, r *http.Reque
 	if total > 0 {
 		hitRate = float64(hits) / float64(total)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"size":      size,
 		"hits":      hits,
 		"misses":    misses,

@@ -11,6 +11,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/domains/sessionaudit" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/internal/jsonbody"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // ApprovalListRequest 审批列表请求
@@ -71,7 +72,7 @@ type ApprovalStatusResponse struct {
 // GET /api/admin/session-approvals?status=pending&limit=50&offset=0
 func (h *Handler) handleApprovalList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -106,7 +107,7 @@ func (h *Handler) handleApprovalList(w http.ResponseWriter, r *http.Request) {
 	callerTenant := GetTenantID(r)
 	isSuper := IsSuperAdminOrLegacy(r)
 	if !isSuper && req.TenantID != "" && req.TenantID != callerTenant {
-		writeError(w, http.StatusForbidden, "cross-tenant access denied")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "cross-tenant access denied", nil)
 		return
 	}
 	// tenant_admin 的 ?tenant_id= 缺失 → 锁定自己 tenant
@@ -160,8 +161,7 @@ func (h *Handler) handleApprovalList(w http.ResponseWriter, r *http.Request) {
 
 		items = append(items, item)
 	}
-
-	writeJSON(w, http.StatusOK, &ApprovalListResponse{
+	respPkg.WriteJSON(w, http.StatusOK, &ApprovalListResponse{
 		Approvals: items,
 		Total:     len(items), // 简化实现，未查询总数
 		Limit:     req.Limit,
@@ -176,13 +176,13 @@ func (h *Handler) handleApprovalList(w http.ResponseWriter, r *http.Request) {
 // 租户隔离：admin 调用方的 tenant 必须等于行 tenant，否则 403。
 func (h *Handler) handleApprovalGet(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	approvalID := extractPathParam(r.URL.Path, "/api/admin/session-approvals/")
 	if approvalID == "" {
-		writeError(w, http.StatusBadRequest, "missing approval_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing approval_id", nil)
 		return
 	}
 
@@ -196,7 +196,7 @@ func (h *Handler) handleApprovalGet(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, sessionaudit.ErrNotFound):
 			status = http.StatusNotFound
 		}
-		writeError(w, status, fmt.Sprintf("approval not found: %v", err))
+		respPkg.WriteJSONError(w, status, fmt.Sprintf("approval not found: %v", err), nil)
 		return
 	}
 
@@ -216,8 +216,7 @@ func (h *Handler) handleApprovalGet(w http.ResponseWriter, r *http.Request) {
 	if record.Snapshot != nil {
 		item.ClientInfo = &record.Snapshot.ClientInfo
 	}
-
-	writeJSON(w, http.StatusOK, item)
+	respPkg.WriteJSON(w, http.StatusOK, item)
 }
 
 // handleApprovalApprove 批准审批
@@ -226,21 +225,21 @@ func (h *Handler) handleApprovalGet(w http.ResponseWriter, r *http.Request) {
 // Body: {"reason": "reviewed and approved"}
 func (h *Handler) handleApprovalApprove(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	approvalID := extractPathParam(r.URL.Path, "/api/admin/session-approvals/")
 	approvalID = extractPathParam(approvalID, "/approve")
 	if approvalID == "" {
-		writeError(w, http.StatusBadRequest, "missing approval_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing approval_id", nil)
 		return
 	}
 
 	// 解析请求体
 	var req ApprovalActionRequest
 	if err := jsonbody.DecodeRequest(r, &req, jsonbody.MaxRequiredBody, true); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 
@@ -262,11 +261,10 @@ func (h *Handler) handleApprovalApprove(w http.ResponseWriter, r *http.Request) 
 		case errors.Is(err, sessionaudit.ErrAlreadyDecided):
 			status = http.StatusConflict
 		}
-		writeError(w, status, fmt.Sprintf("approve failed: %v", err))
+		respPkg.WriteJSONError(w, status, fmt.Sprintf("approve failed: %v", err), nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, &ApprovalActionResponse{
+	respPkg.WriteJSON(w, http.StatusOK, &ApprovalActionResponse{
 		Success:    true,
 		ApprovalID: approvalID,
 		Status:     "approved",
@@ -280,21 +278,21 @@ func (h *Handler) handleApprovalApprove(w http.ResponseWriter, r *http.Request) 
 // Body: {"reason": "violates policy"}
 func (h *Handler) handleApprovalReject(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	approvalID := extractPathParam(r.URL.Path, "/api/admin/session-approvals/")
 	approvalID = extractPathParam(approvalID, "/reject")
 	if approvalID == "" {
-		writeError(w, http.StatusBadRequest, "missing approval_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing approval_id", nil)
 		return
 	}
 
 	// 解析请求体
 	var req ApprovalActionRequest
 	if err := jsonbody.DecodeRequest(r, &req, jsonbody.MaxRequiredBody, true); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 
@@ -316,11 +314,10 @@ func (h *Handler) handleApprovalReject(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, sessionaudit.ErrAlreadyDecided):
 			status = http.StatusConflict
 		}
-		writeError(w, status, fmt.Sprintf("reject failed: %v", err))
+		respPkg.WriteJSONError(w, status, fmt.Sprintf("reject failed: %v", err), nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, &ApprovalActionResponse{
+	respPkg.WriteJSON(w, http.StatusOK, &ApprovalActionResponse{
 		Success:    true,
 		ApprovalID: approvalID,
 		Status:     "rejected",
@@ -342,22 +339,23 @@ func (h *Handler) handleApprovalReject(w http.ResponseWriter, r *http.Request) {
 // 必须依靠 tenant 隔离 + 错误响应一致性来增加攻击成本。
 func (h *Handler) handleApprovalStatus(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	approvalID := extractPathParam(r.URL.Path, "/v1/approvals/")
 	approvalID = extractPathParam(approvalID, "/status")
 	if approvalID == "" {
-		writeError(w, http.StatusBadRequest, "missing approval_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing approval_id", nil)
 		return
 	}
 
 	// 从 JWT/AuthContext 拿租户，绝不信客户端 header。
 	callerTenant := ApprovalCallerTenantID(r)
 	if callerTenant == "" || callerTenant == "default" {
-		// 没有任何 auth context —— 视为匿名窥探，统一 404 不暴露信息
-		writeError(w, http.StatusNotFound, "approval not found")
+		respPkg.
+			// 没有任何 auth context —— 视为匿名窥探，统一 404 不暴露信息
+			WriteJSONError(w, http.StatusNotFound, "approval not found", nil)
 		return
 	}
 
@@ -368,7 +366,7 @@ func (h *Handler) handleApprovalStatus(w http.ResponseWriter, r *http.Request) {
 		// 详细错误保留在服务端 slog。
 		slog.Debug("approval status lookup failed", "approval_id", approvalID,
 			"caller_tenant", callerTenant, "error", err)
-		writeError(w, http.StatusNotFound, "approval not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "approval not found", nil)
 		return
 	}
 
@@ -386,8 +384,7 @@ func (h *Handler) handleApprovalStatus(w http.ResponseWriter, r *http.Request) {
 			resp.TimeLeft = "已超时"
 		}
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // formatDuration 已被提取到 admin/helpers.go，避免与 session_list.go
@@ -400,12 +397,12 @@ func (h *Handler) handleApprovalStatus(w http.ResponseWriter, r *http.Request) {
 //   - POST   /api/admin/session-approvals/{id}/reject      → handleApprovalReject
 func (h *Handler) handleApprovalSubrouter(w http.ResponseWriter, r *http.Request) {
 	if h.approvalMgr == nil {
-		writeError(w, http.StatusServiceUnavailable, "approval manager not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "approval manager not configured", nil)
 		return
 	}
 	rest := extractPathParam(r.URL.Path, "/api/admin/session-approvals/")
 	if rest == "" {
-		writeError(w, http.StatusBadRequest, "missing approval_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing approval_id", nil)
 		return
 	}
 	switch {
@@ -416,7 +413,7 @@ func (h *Handler) handleApprovalSubrouter(w http.ResponseWriter, r *http.Request
 	case strings.HasSuffix(rest, "/reject"):
 		h.handleApprovalReject(w, r)
 	default:
-		writeError(w, http.StatusNotFound, "unknown action")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown action", nil)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/kaixuan/llm-gateway-go/internal/jsoncol"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // ModelIntegrityRecord is the JSON shape returned by the events
@@ -70,12 +71,12 @@ func (h *Handler) handleModelIntegrity(w http.ResponseWriter, r *http.Request) {
 	// be able to mark model integrity events as resolved.
 	if len(parts) == 3 && parts[0] == "events" && parts[2] == "resolve" {
 		if !IsSuperAdminOrLegacy(r) {
-			writeError(w, http.StatusForbidden, "super_admin role required to resolve model integrity events")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin role required to resolve model integrity events", nil)
 			return
 		}
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	// 批 157 (2026-10-16): tenant isolation. The four read sub-handlers
@@ -112,7 +113,7 @@ func (h *Handler) handleModelIntegrityList(w http.ResponseWriter, r *http.Reques
 	// unused outside the dispatcher.
 	tenantID := EffectiveTenantIDAll(r)
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	limit := queryInt(r, "limit", 100)
@@ -221,8 +222,7 @@ func (h *Handler) handleModelIntegrityList(w http.ResponseWriter, r *http.Reques
 		writeInternalErr(w, "list query failed", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"events": items,
 		"count":  total,
 		"limit":  limit,
@@ -232,7 +232,7 @@ func (h *Handler) handleModelIntegrityList(w http.ResponseWriter, r *http.Reques
 
 func (h *Handler) handleModelIntegritySummary(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	// 批 157 (2026-10-16): tenant isolation.
@@ -287,7 +287,7 @@ func (h *Handler) handleModelIntegritySummary(w http.ResponseWriter, r *http.Req
 		writeInternalErr(w, "summary query failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"summaries": summaries,
 		"count":     len(summaries),
 		"hours":     hours,
@@ -296,12 +296,12 @@ func (h *Handler) handleModelIntegritySummary(w http.ResponseWriter, r *http.Req
 
 func (h *Handler) handleModelIntegrityResolve(w http.ResponseWriter, r *http.Request, idStr string) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil || id <= 0 {
-		writeError(w, http.StatusBadRequest, "invalid integrity id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid integrity id", nil)
 		return
 	}
 	var body struct {
@@ -321,14 +321,14 @@ func (h *Handler) handleModelIntegrityResolve(w http.ResponseWriter, r *http.Req
 		`, id, body.ResolutionNotes, EffectiveTenantIDAll(r))
 		return execErr
 	}); err != nil {
-		writeError(w, http.StatusInternalServerError, "update failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "update failed", nil)
 		return
 	}
 	if ct.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "integrity event not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "integrity event not found", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"message": "integrity event marked as resolved",
 	})
@@ -340,7 +340,7 @@ func (h *Handler) handleModelIntegrityResolve(w http.ResponseWriter, r *http.Req
 // bg/integrity_fingerprint_drift worker.
 func (h *Handler) handleModelIntegrityFingerprintDrift(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	// 批 157 (2026-10-16): tenant isolation.
@@ -404,7 +404,7 @@ func (h *Handler) handleModelIntegrityFingerprintDrift(w http.ResponseWriter, r 
 		writeInternalErr(w, "drift query failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"events": items,
 		"count":  len(items),
 		"days":   days,

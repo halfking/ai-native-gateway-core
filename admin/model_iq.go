@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"fmt"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"strconv"
 	"time"
@@ -45,7 +46,7 @@ type nodeIQLatestRow struct {
 // "节点智商" column and by the catalog view.
 func (h *Handler) handleModelIQNodeLatest(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	q := r.URL.Query()
@@ -54,7 +55,7 @@ func (h *Handler) handleModelIQNodeLatest(w http.ResponseWriter, r *http.Request
 	if v := q.Get("provider_id"); v != "" {
 		pid, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || pid <= 0 {
-			writeError(w, http.StatusBadRequest, "invalid provider_id")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid provider_id", nil)
 			return
 		}
 		args = append(args, pid)
@@ -63,7 +64,7 @@ func (h *Handler) handleModelIQNodeLatest(w http.ResponseWriter, r *http.Request
 	if v := q.Get("canonical_id"); v != "" {
 		cid, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || cid <= 0 {
-			writeError(w, http.StatusBadRequest, "invalid canonical_id")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid canonical_id", nil)
 			return
 		}
 		args = append(args, cid)
@@ -117,7 +118,7 @@ func (h *Handler) handleModelIQNodeLatest(w http.ResponseWriter, r *http.Request
 	if writeAggRowsErr(w, r.Context(), "modelIQ.latest", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	respPkg.WriteJSON(w, http.StatusOK, out)
 }
 
 // iqHistoryPoint is one row of GET /history.
@@ -138,18 +139,18 @@ type iqHistoryPoint struct {
 // model list.
 func (h *Handler) handleModelIQHistory(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	q := r.URL.Query()
 	credID, err := strconv.ParseInt(q.Get("credential_id"), 10, 64)
 	if err != nil || credID <= 0 {
-		writeError(w, http.StatusBadRequest, "credential_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "credential_id required", nil)
 		return
 	}
 	rawModel := q.Get("raw_model_name")
 	if rawModel == "" {
-		writeError(w, http.StatusBadRequest, "raw_model_name required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "raw_model_name required", nil)
 		return
 	}
 	limit := 50
@@ -183,7 +184,7 @@ func (h *Handler) handleModelIQHistory(w http.ResponseWriter, r *http.Request) {
 	if writeAggRowsErr(w, r.Context(), "modelIQ.history", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	respPkg.WriteJSON(w, http.StatusOK, out)
 }
 
 // catalogIQRow is one row of GET /catalog.
@@ -205,7 +206,7 @@ type catalogIQRow struct {
 // global model catalog page (standard IQ column + node-average column).
 func (h *Handler) handleModelIQCatalog(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	rows, err := h.db.Query(r.Context(), `
@@ -251,7 +252,7 @@ func (h *Handler) handleModelIQCatalog(w http.ResponseWriter, r *http.Request) {
 	if writeAggRowsErr(w, r.Context(), "modelIQ.catalog", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	respPkg.WriteJSON(w, http.StatusOK, out)
 }
 
 // triggerReq is the body of POST /api/admin/model-iq/trigger.
@@ -265,20 +266,20 @@ type triggerReq struct {
 // callers are expected to gate frequency on the client side.
 func (h *Handler) handleModelIQTrigger(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "POST required")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "POST required", nil)
 		return
 	}
 	if h.modelQualityBackend == nil {
-		writeError(w, http.StatusServiceUnavailable, "model-quality worker not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "model-quality worker not configured", nil)
 		return
 	}
 	var req triggerReq
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("invalid body: %v", err))
+		respPkg.WriteJSONError(w, http.StatusBadRequest, fmt.Sprintf("invalid body: %v", err), nil)
 		return
 	}
 	if req.CredentialID <= 0 || req.RawModelName == "" {
-		writeError(w, http.StatusBadRequest, "credential_id and raw_model_name required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "credential_id and raw_model_name required", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
@@ -288,5 +289,5 @@ func (h *Handler) handleModelIQTrigger(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "test failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, score)
+	respPkg.WriteJSON(w, http.StatusOK, score)
 }

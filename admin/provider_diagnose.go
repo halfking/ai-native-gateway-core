@@ -24,6 +24,7 @@ import (
 
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
 	"github.com/kaixuan/llm-gateway-go/internal/probeutil"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/internal/upstreamurl"
 )
 
@@ -38,7 +39,7 @@ func (h *Handler) diagnoseProvider(w http.ResponseWriter, r *http.Request, provi
 		FROM providers WHERE id = $1 AND tenant_id = 'default' AND deleted_at IS NULL
 	`, providerID).Scan(&providerCode, &baseURL, &protocol, &enabled)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "provider not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "provider not found", nil)
 		return
 	}
 
@@ -329,8 +330,7 @@ func (h *Handler) diagnoseProvider(w http.ResponseWriter, r *http.Request, provi
 		"error_classification": ec,
 		"health_scores":        scores,
 	}
-
-	writeJSON(w, http.StatusOK, result)
+	respPkg.WriteJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) startDiagnose(w http.ResponseWriter, r *http.Request, providerID int) {
@@ -344,8 +344,7 @@ func (h *Handler) startDiagnose(w http.ResponseWriter, r *http.Request, provider
 	}
 
 	go h.runDiagnose(providerID, taskID)
-
-	writeJSON(w, http.StatusAccepted, map[string]any{"task_id": taskID, "status": "running"})
+	respPkg.WriteJSON(w, http.StatusAccepted, map[string]any{"task_id": taskID, "status": "running"})
 }
 
 func (h *Handler) getDiagnoseResult(w http.ResponseWriter, r *http.Request, providerID int) {
@@ -354,10 +353,10 @@ func (h *Handler) getDiagnoseResult(w http.ResponseWriter, r *http.Request, prov
 
 	result, err := getLatestDiagnoseResult(ctx, h.db, providerID)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "no completed diagnose result found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "no completed diagnose result found", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	respPkg.WriteJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) runDiagnose(providerID int, taskID int64) {

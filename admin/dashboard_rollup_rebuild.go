@@ -22,6 +22,7 @@ package admin
 
 import (
 	"fmt"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 	"time"
@@ -43,15 +44,15 @@ func (h *Handler) SetStatsMinuteRebuilder(w statsRebuildWorker) {
 
 func (h *Handler) handleDashboardRollupRebuild(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not available", nil)
 		return
 	}
 	if h.statsMinuteRebuilder == nil {
-		writeError(w, http.StatusServiceUnavailable, "stats minute rollup worker not wired")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "stats minute rollup worker not wired", nil)
 		return
 	}
 
@@ -60,13 +61,13 @@ func (h *Handler) handleDashboardRollupRebuild(w http.ResponseWriter, r *http.Re
 		To   string `json:"to"`
 	}
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 
 	from, to, err := statsRebuildRange(req.From, req.To)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -79,8 +80,7 @@ func (h *Handler) handleDashboardRollupRebuild(w http.ResponseWriter, r *http.Re
 			return
 		}
 	}()
-
-	writeJSON(w, http.StatusAccepted, map[string]any{
+	respPkg.WriteJSON(w, http.StatusAccepted, map[string]any{
 		"status":    "accepted",
 		"from":      from.Format("2006-01-02"),
 		"to":        to.Format("2006-01-02"),

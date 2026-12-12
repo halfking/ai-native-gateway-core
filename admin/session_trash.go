@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // W1.5 session trash/restore — aligned with magpie gateway_delete / Restore:
@@ -24,7 +25,7 @@ func (h *Handler) handleSessionTrash(w http.ResponseWriter, r *http.Request, ses
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	tenantID := tenantFromQueryOrContext(r)
@@ -32,33 +33,33 @@ func (h *Handler) handleSessionTrash(w http.ResponseWriter, r *http.Request, ses
 	switch action {
 	case "trash":
 		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "POST required")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "POST required", nil)
 			return
 		}
 		res, err := h.trashSession(ctx, tenantID, sessionID)
 		if errors.Is(err, errSessionActive) {
-			writeErrorWithCode(w, http.StatusConflict, "session_active", err.Error())
+			respPkg.WriteJSONErrorWithCode(w, http.StatusConflict, "session_active", err.Error(), nil)
 			return
 		}
 		if err != nil {
 			writeInternalWriteErr(w, "trash failed", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, res)
+		respPkg.WriteJSON(w, http.StatusOK, res)
 	case "restore":
 		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "POST required")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "POST required", nil)
 			return
 		}
 		res, err := h.restoreSession(ctx, tenantID, sessionID)
 		if err != nil {
-			writeError(w, http.StatusConflict, err.Error())
+			respPkg.WriteJSONError(w, http.StatusConflict, err.Error(), nil)
 			return
 		}
-		writeJSON(w, http.StatusOK, res)
+		respPkg.WriteJSON(w, http.StatusOK, res)
 	case "purge":
 		if r.Method != http.MethodPost && r.Method != http.MethodDelete {
-			writeError(w, http.StatusMethodNotAllowed, "POST or DELETE required")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "POST or DELETE required", nil)
 			return
 		}
 		res, err := h.purgeSessionTrash(ctx, tenantID, sessionID)
@@ -66,9 +67,9 @@ func (h *Handler) handleSessionTrash(w http.ResponseWriter, r *http.Request, ses
 			writeInternalWriteErr(w, "purge failed", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, res)
+		respPkg.WriteJSON(w, http.StatusOK, res)
 	default:
-		writeError(w, http.StatusNotFound, "unknown trash action")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown trash action", nil)
 	}
 }
 

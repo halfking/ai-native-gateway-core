@@ -55,6 +55,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // topProblemsItem is one row in the top-problems report.
@@ -87,7 +88,7 @@ const (
 //   - kind (optional filter: "credential" | "model", default: both)
 func (h *Handler) handleTopProblems(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), topProblemsQueryTimeout)
@@ -96,16 +97,16 @@ func (h *Handler) handleTopProblems(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
 	start, ok := parseQueryTimeStrict(r, "from", now.Add(-24*time.Hour))
 	if !ok {
-		writeError(w, http.StatusBadRequest, "invalid 'from' timestamp")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid 'from' timestamp", nil)
 		return
 	}
 	end, ok := parseQueryTimeStrict(r, "to", now)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "invalid 'to' timestamp")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid 'to' timestamp", nil)
 		return
 	}
 	if !end.After(start) {
-		writeError(w, http.StatusBadRequest, "to must be after from")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "to must be after from", nil)
 		return
 	}
 	limit := queryInt(r, "limit", 20)
@@ -118,7 +119,7 @@ func (h *Handler) handleTopProblems(w http.ResponseWriter, r *http.Request) {
 	kindFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("kind")))
 
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "admin database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "admin database not configured", nil)
 		return
 	}
 
@@ -171,7 +172,7 @@ func (h *Handler) handleTopProblems(w http.ResponseWriter, r *http.Request) {
 	if len(errs) > 0 {
 		resp["errors"] = errs
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // queryTopProblemCredentials ranks credentials by total failure_count over

@@ -38,6 +38,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/bg"
 	"github.com/kaixuan/llm-gateway-go/domains/promptinjection"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // piRequireSuperAdminForWrite 是本处理面所有**写**动作的统一闸门（在派发点调用）。
@@ -170,7 +171,7 @@ func (h *PIAnalysisHandler) handleQueueEvidence(w http.ResponseWriter, r *http.R
 	if !IsSuperAdminOrLegacy(r) {
 		piScopeServiceLogsToRequest(bundle, item)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"queue_id":          item.ID,
 		"request_id":        nullablePIString(item.RequestID),
 		"session_id":        nullablePIString(item.SessionID),
@@ -273,7 +274,7 @@ func (h *PIAnalysisHandler) handleQueueAnalyze(w http.ResponseWriter, r *http.Re
 			slog.Warn("pi_analysis: targeted analysis failed", "queue_id", queueID, "error", err)
 		}
 	})
-	writeJSON(w, http.StatusAccepted, map[string]any{"queue_id": queueID, "status": "queued"})
+	respPkg.WriteJSON(w, http.StatusAccepted, map[string]any{"queue_id": queueID, "status": "queued"})
 }
 
 // ── POST /results/{id}/reparse ／ POST /results/reparse-failed ─────────────
@@ -295,7 +296,7 @@ func (h *PIAnalysisHandler) handleResultReparse(w http.ResponseWriter, r *http.R
 		writeInternalTextErr(w, "re-parse analysis result failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"queue_id":         queueID,
 		"mode":             diag.Mode,
 		"truncated":        diag.Truncated,
@@ -371,7 +372,7 @@ func (h *PIAnalysisHandler) handleReparseFailed(w http.ResponseWriter, r *http.R
 	slog.Info("pi_analysis: bulk re-parse of parse-failed results done",
 		"scanned", summary.Scanned, "reparsed", summary.Reparsed,
 		"still_unparsable", summary.StillUnparsable, "failed", summary.Failed, "by", piAppliedBy(r))
-	writeJSON(w, http.StatusOK, summary)
+	respPkg.WriteJSON(w, http.StatusOK, summary)
 }
 
 // ── POST /queue/{id}/verify ────────────────────────────────────────────────
@@ -444,7 +445,7 @@ func (h *PIAnalysisHandler) handleQueueVerify(w http.ResponseWriter, r *http.Req
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, record)
+	respPkg.WriteJSON(w, http.StatusOK, record)
 }
 
 // runVerification 跑全部适用的检查项并聚合结论。
@@ -748,5 +749,5 @@ func (h *PIAnalysisHandler) writeResultWithPlan(w http.ResponseWriter, result an
 		return
 	}
 	out["fix_plan_view"] = h.fixPlanView(out)
-	writeJSON(w, http.StatusOK, out)
+	respPkg.WriteJSON(w, http.StatusOK, out)
 }

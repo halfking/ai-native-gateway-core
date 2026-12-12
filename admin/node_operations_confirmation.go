@@ -7,6 +7,7 @@ package admin
 import (
 	"context"
 	"fmt"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"time"
 )
@@ -23,7 +24,7 @@ type nodeEnableRequest struct {
 func (h *Handler) checkNodeToggleConfirmation(w http.ResponseWriter, r *http.Request, providerID int) (string, string, string, bool) {
 	// 二次确认门禁：X-Confirm header 必须为 "yes"
 	if r.Header.Get("X-Confirm") != "yes" {
-		writeError(w, http.StatusPreconditionRequired, "X-Confirm: yes header required for enable operation")
+		respPkg.WriteJSONError(w, http.StatusPreconditionRequired, "X-Confirm: yes header required for enable operation", nil)
 		return "", "", "", false
 	}
 
@@ -33,7 +34,7 @@ func (h *Handler) checkNodeToggleConfirmation(w http.ResponseWriter, r *http.Req
 		// 检查 24h 内是否已执行过
 		cached, err := h.checkIdempotencyCache(r.Context(), idempotencyKey)
 		if err == nil && cached {
-			writeError(w, http.StatusConflict, fmt.Sprintf("idempotency key already used within 24h: %s", idempotencyKey))
+			respPkg.WriteJSONError(w, http.StatusConflict, fmt.Sprintf("idempotency key already used within 24h: %s", idempotencyKey), nil)
 			return "", "", "", false
 		}
 	}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/domains/approval"
 	"github.com/kaixuan/llm-gateway-go/internal/jsonbody"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/pkg/authplugin"
 )
 
@@ -79,25 +80,25 @@ func (h *ApprovalConfigHandler) getApprovalProvider() approvalProviderAdapter {
 // Returns the approval configuration for a tenant.
 func (h *ApprovalConfigHandler) GetConfig(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	tenantID := h.extractTenantID(r.URL.Path)
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "missing tenant_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing tenant_id", nil)
 		return
 	}
 
 	// Check authorization - only tenant admin or super admin can access
 	if !h.canAccessTenant(r, tenantID) {
-		writeError(w, http.StatusForbidden, "access denied")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "access denied", nil)
 		return
 	}
 
 	provider := h.getApprovalProvider()
 	if provider == nil {
-		writeError(w, http.StatusServiceUnavailable, "approval provider not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "approval provider not available", nil)
 		return
 	}
 
@@ -107,27 +108,26 @@ func (h *ApprovalConfigHandler) GetConfig(w http.ResponseWriter, r *http.Request
 		writeInternalErr(w, "failed to get config", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, config)
+	respPkg.WriteJSON(w, http.StatusOK, config)
 }
 
 // UpdateConfig handles PUT /api/admin/tenants/{tenant_id}/approval-config
 // Updates the approval configuration for a tenant.
 func (h *ApprovalConfigHandler) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPut {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	tenantID := h.extractTenantID(r.URL.Path)
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "missing tenant_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing tenant_id", nil)
 		return
 	}
 
 	// Check authorization - only tenant admin can modify
 	if !h.canModifyTenant(r, tenantID) {
-		writeError(w, http.StatusForbidden, "only tenant admin can modify configuration")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "only tenant admin can modify configuration", nil)
 		return
 	}
 
@@ -138,17 +138,16 @@ func (h *ApprovalConfigHandler) UpdateConfig(w http.ResponseWriter, r *http.Requ
 
 	provider := h.getApprovalProvider()
 	if provider == nil {
-		writeError(w, http.StatusServiceUnavailable, "approval provider not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "approval provider not available", nil)
 		return
 	}
 
 	if err := provider.UpdateConfig(r.Context(), tenantID, &config); err != nil {
 		slog.Error("failed to update approval config", "tenant_id", tenantID, "error", err)
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "configuration updated successfully",
 		"config":  config,
@@ -159,24 +158,24 @@ func (h *ApprovalConfigHandler) UpdateConfig(w http.ResponseWriter, r *http.Requ
 // Returns the list of approvers for a tenant.
 func (h *ApprovalConfigHandler) GetApprovers(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	tenantID := h.extractTenantID(r.URL.Path)
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "missing tenant_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing tenant_id", nil)
 		return
 	}
 
 	if !h.canAccessTenant(r, tenantID) {
-		writeError(w, http.StatusForbidden, "access denied")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "access denied", nil)
 		return
 	}
 
 	provider := h.getApprovalProvider()
 	if provider == nil {
-		writeError(w, http.StatusServiceUnavailable, "approval provider not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "approval provider not available", nil)
 		return
 	}
 
@@ -186,8 +185,7 @@ func (h *ApprovalConfigHandler) GetApprovers(w http.ResponseWriter, r *http.Requ
 		writeInternalErr(w, "failed to get approvers", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"approvers": approvers,
 		"count":     len(approvers),
 	})
@@ -197,18 +195,18 @@ func (h *ApprovalConfigHandler) GetApprovers(w http.ResponseWriter, r *http.Requ
 // Adds a new approver to a tenant.
 func (h *ApprovalConfigHandler) AddApprover(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	tenantID := h.extractTenantID(r.URL.Path)
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "missing tenant_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing tenant_id", nil)
 		return
 	}
 
 	if !h.canModifyTenant(r, tenantID) {
-		writeError(w, http.StatusForbidden, "only tenant admin can add approvers")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "only tenant admin can add approvers", nil)
 		return
 	}
 
@@ -219,17 +217,16 @@ func (h *ApprovalConfigHandler) AddApprover(w http.ResponseWriter, r *http.Reque
 
 	provider := h.getApprovalProvider()
 	if provider == nil {
-		writeError(w, http.StatusServiceUnavailable, "approval provider not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "approval provider not available", nil)
 		return
 	}
 
 	if err := provider.AddApprover(r.Context(), tenantID, &approver); err != nil {
 		slog.Error("failed to add approver", "tenant_id", tenantID, "user_id", approver.UserID, "error", err)
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
-
-	writeJSON(w, http.StatusCreated, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusCreated, map[string]interface{}{
 		"success":  true,
 		"message":  "approver added successfully",
 		"approver": approver,
@@ -240,24 +237,24 @@ func (h *ApprovalConfigHandler) AddApprover(w http.ResponseWriter, r *http.Reque
 // Updates an existing approver.
 func (h *ApprovalConfigHandler) UpdateApprover(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPut {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	tenantID := h.extractTenantID(r.URL.Path)
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "missing tenant_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing tenant_id", nil)
 		return
 	}
 
 	userID := h.extractUserID(r.URL.Path)
 	if userID == "" {
-		writeError(w, http.StatusBadRequest, "missing user_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing user_id", nil)
 		return
 	}
 
 	if !h.canModifyTenant(r, tenantID) {
-		writeError(w, http.StatusForbidden, "only tenant admin can update approvers")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "only tenant admin can update approvers", nil)
 		return
 	}
 
@@ -268,17 +265,16 @@ func (h *ApprovalConfigHandler) UpdateApprover(w http.ResponseWriter, r *http.Re
 
 	provider := h.getApprovalProvider()
 	if provider == nil {
-		writeError(w, http.StatusServiceUnavailable, "approval provider not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "approval provider not available", nil)
 		return
 	}
 
 	if err := provider.UpdateApprover(r.Context(), tenantID, userID, &approver); err != nil {
 		slog.Error("failed to update approver", "tenant_id", tenantID, "user_id", userID, "error", err)
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"success":  true,
 		"message":  "approver updated successfully",
 		"approver": approver,
@@ -289,40 +285,39 @@ func (h *ApprovalConfigHandler) UpdateApprover(w http.ResponseWriter, r *http.Re
 // Removes an approver from a tenant.
 func (h *ApprovalConfigHandler) DeleteApprover(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	tenantID := h.extractTenantID(r.URL.Path)
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "missing tenant_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing tenant_id", nil)
 		return
 	}
 
 	userID := h.extractUserID(r.URL.Path)
 	if userID == "" {
-		writeError(w, http.StatusBadRequest, "missing user_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing user_id", nil)
 		return
 	}
 
 	if !h.canModifyTenant(r, tenantID) {
-		writeError(w, http.StatusForbidden, "only tenant admin can delete approvers")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "only tenant admin can delete approvers", nil)
 		return
 	}
 
 	provider := h.getApprovalProvider()
 	if provider == nil {
-		writeError(w, http.StatusServiceUnavailable, "approval provider not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "approval provider not available", nil)
 		return
 	}
 
 	if err := provider.RemoveApprover(r.Context(), tenantID, userID); err != nil {
 		slog.Error("failed to delete approver", "tenant_id", tenantID, "user_id", userID, "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to delete approver")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to delete approver", nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "approver deleted successfully",
 	})
@@ -332,24 +327,24 @@ func (h *ApprovalConfigHandler) DeleteApprover(w http.ResponseWriter, r *http.Re
 // Returns the list of approval rules for a tenant.
 func (h *ApprovalConfigHandler) GetRules(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	tenantID := h.extractTenantID(r.URL.Path)
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "missing tenant_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing tenant_id", nil)
 		return
 	}
 
 	if !h.canAccessTenant(r, tenantID) {
-		writeError(w, http.StatusForbidden, "access denied")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "access denied", nil)
 		return
 	}
 
 	provider := h.getApprovalProvider()
 	if provider == nil {
-		writeError(w, http.StatusServiceUnavailable, "approval provider not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "approval provider not available", nil)
 		return
 	}
 
@@ -359,8 +354,7 @@ func (h *ApprovalConfigHandler) GetRules(w http.ResponseWriter, r *http.Request)
 		writeInternalErr(w, "failed to get rules", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"rules": rules,
 		"count": len(rules),
 	})
@@ -370,18 +364,18 @@ func (h *ApprovalConfigHandler) GetRules(w http.ResponseWriter, r *http.Request)
 // Adds a new approval rule to a tenant.
 func (h *ApprovalConfigHandler) AddRule(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	tenantID := h.extractTenantID(r.URL.Path)
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "missing tenant_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing tenant_id", nil)
 		return
 	}
 
 	if !h.canModifyTenant(r, tenantID) {
-		writeError(w, http.StatusForbidden, "only tenant admin can add rules")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "only tenant admin can add rules", nil)
 		return
 	}
 
@@ -392,17 +386,16 @@ func (h *ApprovalConfigHandler) AddRule(w http.ResponseWriter, r *http.Request) 
 
 	provider := h.getApprovalProvider()
 	if provider == nil {
-		writeError(w, http.StatusServiceUnavailable, "approval provider not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "approval provider not available", nil)
 		return
 	}
 
 	if err := provider.AddRule(r.Context(), tenantID, &rule); err != nil {
 		slog.Error("failed to add rule", "tenant_id", tenantID, "rule_name", rule.Name, "error", err)
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
-
-	writeJSON(w, http.StatusCreated, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusCreated, map[string]interface{}{
 		"success": true,
 		"message": "rule added successfully",
 		"rule":    rule,
@@ -413,40 +406,39 @@ func (h *ApprovalConfigHandler) AddRule(w http.ResponseWriter, r *http.Request) 
 // Removes an approval rule from a tenant.
 func (h *ApprovalConfigHandler) DeleteRule(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	tenantID := h.extractTenantID(r.URL.Path)
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "missing tenant_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing tenant_id", nil)
 		return
 	}
 
 	ruleName := h.extractRuleName(r.URL.Path)
 	if ruleName == "" {
-		writeError(w, http.StatusBadRequest, "missing rule_name")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing rule_name", nil)
 		return
 	}
 
 	if !h.canModifyTenant(r, tenantID) {
-		writeError(w, http.StatusForbidden, "only tenant admin can delete rules")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "only tenant admin can delete rules", nil)
 		return
 	}
 
 	provider := h.getApprovalProvider()
 	if provider == nil {
-		writeError(w, http.StatusServiceUnavailable, "approval provider not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "approval provider not available", nil)
 		return
 	}
 
 	if err := provider.RemoveRule(r.Context(), tenantID, ruleName); err != nil {
 		slog.Error("failed to delete rule", "tenant_id", tenantID, "rule_name", ruleName, "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to delete rule")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to delete rule", nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "rule deleted successfully",
 	})
@@ -456,24 +448,24 @@ func (h *ApprovalConfigHandler) DeleteRule(w http.ResponseWriter, r *http.Reques
 // Returns statistics about the approval configuration.
 func (h *ApprovalConfigHandler) GetConfigStats(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	tenantID := h.extractTenantID(r.URL.Path)
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "missing tenant_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing tenant_id", nil)
 		return
 	}
 
 	if !h.canAccessTenant(r, tenantID) {
-		writeError(w, http.StatusForbidden, "access denied")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "access denied", nil)
 		return
 	}
 
 	provider := h.getApprovalProvider()
 	if provider == nil {
-		writeError(w, http.StatusServiceUnavailable, "approval provider not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "approval provider not available", nil)
 		return
 	}
 
@@ -483,8 +475,7 @@ func (h *ApprovalConfigHandler) GetConfigStats(w http.ResponseWriter, r *http.Re
 		writeInternalErr(w, "failed to get stats", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, stats)
+	respPkg.WriteJSON(w, http.StatusOK, stats)
 }
 
 // Helper methods

@@ -28,6 +28,7 @@ import (
 	"strconv"
 	"strings"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/maas"
 )
 
@@ -72,12 +73,12 @@ func myOwnerScope(r *http.Request) (ownerUser string, identified bool) {
 
 func (h *Handler) handleMaasMyUsage(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	svc := h.maasSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	days := 7
@@ -88,7 +89,7 @@ func (h *Handler) handleMaasMyUsage(w http.ResponseWriter, r *http.Request) {
 	}
 	ownerUser, identified := myOwnerScope(r)
 	if !identified {
-		writeError(w, http.StatusUnauthorized, "authentication required")
+		respPkg.WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
 		return
 	}
 	tenantID := GetTenantID(r)
@@ -97,17 +98,17 @@ func (h *Handler) handleMaasMyUsage(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "internal error (see server logs)", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, detail)
+	respPkg.WriteJSON(w, http.StatusOK, detail)
 }
 
 func (h *Handler) handleMaasMyRequests(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	svc := h.maasSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	q := r.URL.Query()
@@ -130,7 +131,7 @@ func (h *Handler) handleMaasMyRequests(w http.ResponseWriter, r *http.Request) {
 	}
 	ownerUser, identified := myOwnerScope(r)
 	if !identified {
-		writeError(w, http.StatusUnauthorized, "authentication required")
+		respPkg.WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
 		return
 	}
 	pageData, err := svc.QueryMyRequests(r.Context(), GetTenantID(r), ownerUser, days, strings.TrimSpace(q.Get("model")), page, pageSize)
@@ -138,23 +139,23 @@ func (h *Handler) handleMaasMyRequests(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "internal error (see server logs)", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, pageData)
+	respPkg.WriteJSON(w, http.StatusOK, pageData)
 }
 
 func (h *Handler) handleMaasMyBillByID(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	svc := h.maasSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	idStr := strings.TrimPrefix(r.URL.Path, "/api/maas/my/bills/")
 	billID, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil || billID <= 0 {
-		writeError(w, http.StatusBadRequest, "invalid bill id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid bill id", nil)
 		return
 	}
 	bill, err := svc.GetMonthlyBill(r.Context(), GetTenantID(r), billID)
@@ -168,13 +169,13 @@ func (h *Handler) handleMaasMyBillByID(w http.ResponseWriter, r *http.Request) {
 		writeLookupErr(w, "bill not found", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, bill)
+	respPkg.WriteJSON(w, http.StatusOK, bill)
 }
 
 func (h *Handler) handleMaasMyBudget(w http.ResponseWriter, r *http.Request) {
 	svc := h.maasSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	tenantID := GetTenantID(r)
@@ -185,7 +186,7 @@ func (h *Handler) handleMaasMyBudget(w http.ResponseWriter, r *http.Request) {
 			writeInternalErr(w, "internal error (see server logs)", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, budget)
+		respPkg.WriteJSON(w, http.StatusOK, budget)
 	case http.MethodPut:
 		var body struct {
 			MonthlyBudgetCents    *int64         `json:"monthly_budget_cents"`
@@ -195,7 +196,7 @@ func (h *Handler) handleMaasMyBudget(w http.ResponseWriter, r *http.Request) {
 			EnforcementMode       *string        `json:"enforcement_mode"`
 		}
 		if err := readJSONRequired(r, &body); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 			return
 		}
 		cur, err := svc.GetTenantBudget(r.Context(), tenantID)
@@ -230,23 +231,23 @@ func (h *Handler) handleMaasMyBudget(w http.ResponseWriter, r *http.Request) {
 		}
 		budget, err := svc.UpsertTenantBudget(r.Context(), tenantID, budgetCents, balanceAlert, quotaAlert, channels, enforcementMode)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
-		writeJSON(w, http.StatusOK, budget)
+		respPkg.WriteJSON(w, http.StatusOK, budget)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
 func (h *Handler) handleMaasCampaigns(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	svc := h.maasSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	items, err := svc.ListActiveCampaigns(r.Context())
@@ -254,7 +255,7 @@ func (h *Handler) handleMaasCampaigns(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "internal error (see server logs)", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 // handleMaasCampaignRedeem redeems a campaign for the caller's tenant.
@@ -262,19 +263,19 @@ func (h *Handler) handleMaasCampaigns(w http.ResponseWriter, r *http.Request) {
 // campaign_id ledger）在 maas.RedeemCampaign 的事务里。
 func (h *Handler) handleMaasCampaignRedeem(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	svc := h.maasSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/api/maas/campaigns/")
 	path = strings.TrimSuffix(path, "/redeem")
 	code := strings.TrimSpace(path)
 	if code == "" || strings.Contains(code, "/") {
-		writeError(w, http.StatusBadRequest, "invalid campaign code")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid campaign code", nil)
 		return
 	}
 	ownerUser := ""
@@ -283,10 +284,10 @@ func (h *Handler) handleMaasCampaignRedeem(w http.ResponseWriter, r *http.Reques
 	}
 	red, err := svc.RedeemCampaign(r.Context(), code, GetTenantID(r), ownerUser)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, red)
+	respPkg.WriteJSON(w, http.StatusOK, red)
 }
 
 // registerMaasMyRoutes wires the user self-service surface (W3).

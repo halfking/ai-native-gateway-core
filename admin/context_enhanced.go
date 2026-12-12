@@ -1,6 +1,7 @@
 package admin
 
 import (
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 )
 
@@ -32,7 +33,7 @@ func EffectiveUserID(r *http.Request) int {
 func RequireUserOrHigher(w http.ResponseWriter, r *http.Request) bool {
 	auth := GetAuthContext(r)
 	if auth == nil || auth.UserID == 0 {
-		writeError(w, http.StatusUnauthorized, "authentication required")
+		respPkg.WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
 		return true
 	}
 	return false
@@ -96,10 +97,10 @@ func RequireTenantMatch(w http.ResponseWriter, r *http.Request, resourceTenantID
 	if IsSuperAdminOrLegacy(r) {
 		return false // super_admin 可跨租户
 	}
-	
+
 	auth := GetAuthContext(r)
 	if auth == nil || auth.TenantID != resourceTenantID {
-		writeError(w, http.StatusForbidden, "access denied: resource belongs to different tenant")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "access denied: resource belongs to different tenant", nil)
 		return true
 	}
 	return false
@@ -110,7 +111,7 @@ func RequireTenantMatch(w http.ResponseWriter, r *http.Request, resourceTenantID
 // 返回 true 表示已拒绝请求（调用方应立即 return）。
 func RequireUserMatch(w http.ResponseWriter, r *http.Request, resourceUserID int, resourceTenantID string) bool {
 	if !CanAccessUserData(r, resourceUserID, resourceTenantID) {
-		writeError(w, http.StatusForbidden, "access denied: insufficient permissions to access this user's data")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "access denied: insufficient permissions to access this user's data", nil)
 		return true
 	}
 	return false

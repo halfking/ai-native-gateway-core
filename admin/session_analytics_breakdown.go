@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -107,18 +108,18 @@ type HealthDistributionResponse struct {
 // 长尾处理：占比 <2% 的合并为"其他"。
 func (h *Handler) HandleModelBreakdown(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
 	// 解析通用过滤器参数
 	filters, err := parseAnalyticsFilters(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -145,8 +146,7 @@ func (h *Handler) HandleModelBreakdown(w http.ResponseWriter, r *http.Request) {
 	// 长尾合并（<2%）
 	byModel = mergeLongTail(byModel, 0.02)
 	byProvider = mergeProviderLongTail(byProvider, 0.02)
-
-	writeJSON(w, http.StatusOK, ModelBreakdownResponse{
+	respPkg.WriteJSON(w, http.StatusOK, ModelBreakdownResponse{
 		ByModel:    byModel,
 		ByProvider: byProvider,
 	})
@@ -157,17 +157,17 @@ func (h *Handler) HandleModelBreakdown(w http.ResponseWriter, r *http.Request) {
 // 会话形态分布：按请求数（quick/standard/deep/marathon）和时长分桶。
 func (h *Handler) HandleSessionShape(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
 	filters, err := parseAnalyticsFilters(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -189,8 +189,7 @@ func (h *Handler) HandleSessionShape(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "query failed", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, SessionShapeResponse{
+	respPkg.WriteJSON(w, http.StatusOK, SessionShapeResponse{
 		RequestCountBuckets: requestBuckets,
 		DurationBuckets:     durationBuckets,
 	})
@@ -202,17 +201,17 @@ func (h *Handler) HandleSessionShape(w http.ResponseWriter, r *http.Request) {
 // 依赖 Phase 0 的 health_grade/outcome 列。
 func (h *Handler) HandleHealthDistribution(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
 	filters, err := parseAnalyticsFilters(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -244,8 +243,7 @@ func (h *Handler) HandleHealthDistribution(w http.ResponseWriter, r *http.Reques
 		writeInternalErr(w, "query failed", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, response)
+	respPkg.WriteJSON(w, http.StatusOK, response)
 }
 
 // ── 查询逻辑 ────────────────────────────────────────────────────────

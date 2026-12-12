@@ -17,6 +17,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // writeAggRowsErr 分类聚合 rows 迭代错误（rows.Err() 产物）：
@@ -48,8 +49,8 @@ func writeAggRowsErr(w http.ResponseWriter, ctx context.Context, op string, err 
 	}
 	if IsMissingRelationError(err) {
 		ReportMissingRelation(slog.Default(), op, err)
-		writeErrorWithCode(w, http.StatusServiceUnavailable, "analytics_view_missing",
-			analyticsViewMigrationHint(ExtractMissingRelationName(err)))
+		respPkg.WriteJSONErrorWithCode(w, http.StatusServiceUnavailable, "analytics_view_missing",
+			analyticsViewMigrationHint(ExtractMissingRelationName(err)), nil)
 		return true
 	}
 	if isAggCanceled(ctx, err) {
@@ -79,8 +80,8 @@ func writeAggQueryErr(w http.ResponseWriter, ctx context.Context, op string, err
 	}
 	if IsMissingRelationError(err) {
 		ReportMissingRelation(slog.Default(), op, err)
-		writeErrorWithCode(w, http.StatusServiceUnavailable, "analytics_view_missing",
-			analyticsViewMigrationHint(ExtractMissingRelationName(err)))
+		respPkg.WriteJSONErrorWithCode(w, http.StatusServiceUnavailable, "analytics_view_missing",
+			analyticsViewMigrationHint(ExtractMissingRelationName(err)), nil)
 		return true
 	}
 	if isAggCanceled(ctx, err) {
@@ -173,7 +174,7 @@ func writeAggregateTimeoutOrCancel(w http.ResponseWriter, ctx context.Context, o
 		return
 	}
 	slog.Error("admin aggregate read timed out", "op", op, "caller", slogCaller(), "err", err)
-	writeError(w, http.StatusServiceUnavailable, "aggregate read timed out")
+	respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "aggregate read timed out", nil)
 }
 
 // warnRowSkip 给聚合循环内 rows.Scan 失败跳行留服务端痕迹（R35-N1）。
@@ -190,13 +191,13 @@ func warnRowSkip(op string, err error) {
 // 替换"一切 err 都 404"的旧写法（全族扫描 19 处）。
 func writeLookupErr(w http.ResponseWriter, notFoundMsg string, err error) {
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, notFoundMsg)
+		respPkg.WriteJSONError(w, http.StatusNotFound, notFoundMsg, nil)
 		return
 	}
 	if IsMissingRelationError(err) {
 		ReportMissingRelation(slog.Default(), "admin lookup", err)
-		writeErrorWithCode(w, http.StatusServiceUnavailable, "analytics_view_missing",
-			analyticsViewMigrationHint(ExtractMissingRelationName(err)))
+		respPkg.WriteJSONErrorWithCode(w, http.StatusServiceUnavailable, "analytics_view_missing",
+			analyticsViewMigrationHint(ExtractMissingRelationName(err)), nil)
 		return
 	}
 	writeInternalErr(w, "lookup failed", err)

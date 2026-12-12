@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/dbdegradation"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 type degradationControl struct {
@@ -53,7 +54,7 @@ func truncateReason(s string) string {
 
 func (h *Handler) handleDegradationStatus(w http.ResponseWriter, r *http.Request) {
 	if h.degradation == nil {
-		writeError(w, http.StatusServiceUnavailable, "degradation control not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "degradation control not configured", nil)
 		return
 	}
 	// ★ R79 轮：有界预算（见 degradationStatusBudget 的理由）
@@ -110,22 +111,22 @@ func (h *Handler) handleDegradationStatus(w http.ResponseWriter, r *http.Request
 	if len(reasons) > 0 {
 		response["degraded_reason"] = strings.Join(reasons, "；")
 	}
-	writeJSON(w, http.StatusOK, response)
+	respPkg.WriteJSON(w, http.StatusOK, response)
 }
 func (h *Handler) handleDegradationControl(w http.ResponseWriter, r *http.Request) {
 	if h.degradation == nil {
-		writeError(w, http.StatusServiceUnavailable, "degradation control not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "degradation control not configured", nil)
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var req struct {
 		Action string `json:"action"`
 	}
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request", nil)
 		return
 	}
 	// enter/exit/ttl 字段在 WireDegradationControl 后不可变,无需锁保护。
@@ -163,19 +164,19 @@ func (h *Handler) handleDegradationControl(w http.ResponseWriter, r *http.Reques
 		}
 		h.degradation.manual.Store(false)
 	default:
-		writeError(w, http.StatusBadRequest, "action must be enter or exit")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "action must be enter or exit", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "manual": h.degradation.manual.Load()})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"status": "ok", "manual": h.degradation.manual.Load()})
 }
 
 func (h *Handler) handleDegradationRecovery(w http.ResponseWriter, r *http.Request) {
 	if h.degradation == nil || h.degradation.reader == nil || h.degradation.generic == nil {
-		writeError(w, http.StatusServiceUnavailable, "degradation recovery not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "degradation recovery not configured", nil)
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var req struct {
@@ -183,26 +184,26 @@ func (h *Handler) handleDegradationRecovery(w http.ResponseWriter, r *http.Reque
 		Archive  bool   `json:"archive"`
 	}
 	if err := readJSONRequired(r, &req); err != nil || req.Filename == "" {
-		writeError(w, http.StatusBadRequest, "filename required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "filename required", nil)
 		return
 	}
 	taskID, err := h.degradation.generic.Recover(r.Context(), req.Filename, req.Archive)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"task_id": taskID, "status": "pending"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"task_id": taskID, "status": "pending"})
 }
 
 func (h *Handler) handleDegradationRecoveryTask(w http.ResponseWriter, r *http.Request) {
 	if h.degradation == nil || h.degradation.generic == nil {
-		writeError(w, http.StatusServiceUnavailable, "degradation recovery not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "degradation recovery not configured", nil)
 		return
 	}
 	task, ok := h.degradation.generic.Status(r.PathValue("task_id"))
 	if !ok {
-		writeError(w, http.StatusNotFound, "task not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "task not found", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, task)
+	respPkg.WriteJSON(w, http.StatusOK, task)
 }

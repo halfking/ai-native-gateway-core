@@ -28,6 +28,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kaixuan/llm-gateway-go/internal/jsoncol"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // feishuRouteRule 对应 feishu_bot_routing_rules 单行。
@@ -87,7 +88,7 @@ type feishuSendLogEntry struct {
 //   - limit: int（默认 100，上限 500）
 func (h *Handler) handleFeishuRoutingList(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not initialised")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not initialised", nil)
 		return
 	}
 	tenantID := strings.TrimSpace(r.URL.Query().Get("tenant_id"))
@@ -144,7 +145,7 @@ func (h *Handler) handleFeishuRoutingList(w http.ResponseWriter, r *http.Request
 	if writeAggRowsErr(w, r.Context(), "feishu.routingList", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"items":     out,
 		"count":     len(out),
 		"tenant_id": tenantID,
@@ -170,7 +171,7 @@ func (h *Handler) handleFeishuRoutingList(w http.ResponseWriter, r *http.Request
 //   - open_id 不能为空
 func (h *Handler) handleFeishuRoutingCreate(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not initialised")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not initialised", nil)
 		return
 	}
 	var req struct {
@@ -184,12 +185,12 @@ func (h *Handler) handleFeishuRoutingCreate(w http.ResponseWriter, r *http.Reque
 		Note        string   `json:"note"`
 	}
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid json: "+err.Error(), nil)
 		return
 	}
 	req.OpenID = strings.TrimSpace(req.OpenID)
 	if req.OpenID == "" {
-		writeError(w, http.StatusBadRequest, "open_id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "open_id is required", nil)
 		return
 	}
 	if req.TenantID == "" {
@@ -199,7 +200,7 @@ func (h *Handler) handleFeishuRoutingCreate(w http.ResponseWriter, r *http.Reque
 		req.UserRole = "member"
 	}
 	if req.UserRole != "admin" && req.UserRole != "member" && req.UserRole != "auditor" {
-		writeError(w, http.StatusBadRequest, "user_role must be admin|member|auditor")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "user_role must be admin|member|auditor", nil)
 		return
 	}
 	if len(req.RiskLevels) == 0 {
@@ -228,7 +229,7 @@ func (h *Handler) handleFeishuRoutingCreate(w http.ResponseWriter, r *http.Reque
 	if err := row.Scan(&id, &createdAt, &updatedAt); err != nil {
 		// 唯一约束冲突
 		if strings.Contains(err.Error(), "uq_feishu_route_openid") {
-			writeError(w, http.StatusConflict, "rule for (tenant_id, open_id) already exists")
+			respPkg.WriteJSONError(w, http.StatusConflict, "rule for (tenant_id, open_id) already exists", nil)
 			return
 		}
 		writeInternalWriteErr(w, "insert", err)
@@ -236,8 +237,7 @@ func (h *Handler) handleFeishuRoutingCreate(w http.ResponseWriter, r *http.Reque
 	}
 	h.auditLog(userFromContext(r), "feishubot.routing.create", "feishu_bot_routing_rules",
 		0, "open_id="+req.OpenID)
-
-	writeJSON(w, http.StatusCreated, map[string]any{
+	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 		"id":         id,
 		"tenant_id":  req.TenantID,
 		"open_id":    req.OpenID,
@@ -253,20 +253,20 @@ func (h *Handler) handleFeishuRoutingCreate(w http.ResponseWriter, r *http.Reque
 //	{ "user_role": "admin", "priority": 50, "enabled": false, "risk_levels": ["critical"] }
 func (h *Handler) handleFeishuRoutingUpdate(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not initialised")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not initialised", nil)
 		return
 	}
 	idStr := strings.TrimPrefix(r.URL.Path, "/api/admin/feishubot/routing-rules/")
 	idStr = strings.Split(idStr, "/")[0]
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil || id <= 0 {
-		writeError(w, http.StatusBadRequest, "invalid id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid id", nil)
 		return
 	}
 
 	var req map[string]any
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid json: "+err.Error(), nil)
 		return
 	}
 
@@ -277,7 +277,7 @@ func (h *Handler) handleFeishuRoutingUpdate(w http.ResponseWriter, r *http.Reque
 	if v, ok := req["user_role"]; ok {
 		s, _ := v.(string)
 		if s != "admin" && s != "member" && s != "auditor" {
-			writeError(w, http.StatusBadRequest, "user_role must be admin|member|auditor")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "user_role must be admin|member|auditor", nil)
 			return
 		}
 		sets = append(sets, "user_role = $"+strconv.Itoa(idx))
@@ -322,7 +322,7 @@ func (h *Handler) handleFeishuRoutingUpdate(w http.ResponseWriter, r *http.Reque
 		idx++
 	}
 	if len(sets) == 0 {
-		writeError(w, http.StatusBadRequest, "no fields to update")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "no fields to update", nil)
 		return
 	}
 	args = append(args, id)
@@ -335,25 +335,25 @@ func (h *Handler) handleFeishuRoutingUpdate(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "rule not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "rule not found", nil)
 		return
 	}
 	h.auditLog(userFromContext(r), "feishubot.routing.update", "feishu_bot_routing_rules",
 		int(id), "fields="+strconv.Itoa(len(sets)))
-	writeJSON(w, http.StatusOK, map[string]any{"id": id, "updated": true})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"id": id, "updated": true})
 }
 
 // handleFeishuRoutingDelete DELETE /api/admin/feishubot/routing-rules/{id}
 func (h *Handler) handleFeishuRoutingDelete(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not initialised")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not initialised", nil)
 		return
 	}
 	idStr := strings.TrimPrefix(r.URL.Path, "/api/admin/feishubot/routing-rules/")
 	idStr = strings.Split(idStr, "/")[0]
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil || id <= 0 {
-		writeError(w, http.StatusBadRequest, "invalid id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid id", nil)
 		return
 	}
 
@@ -364,12 +364,12 @@ func (h *Handler) handleFeishuRoutingDelete(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "rule not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "rule not found", nil)
 		return
 	}
 	h.auditLog(userFromContext(r), "feishubot.routing.delete", "feishu_bot_routing_rules",
 		int(id), "")
-	writeJSON(w, http.StatusOK, map[string]any{"id": id, "deleted": true})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"id": id, "deleted": true})
 }
 
 // handleFeishuSendLogList GET /api/admin/feishubot/send-log
@@ -381,7 +381,7 @@ func (h *Handler) handleFeishuRoutingDelete(w http.ResponseWriter, r *http.Reque
 //   - limit: int（默认 50，上限 200）
 func (h *Handler) handleFeishuSendLogList(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not initialised")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not initialised", nil)
 		return
 	}
 	tenantID := strings.TrimSpace(r.URL.Query().Get("tenant_id"))
@@ -437,7 +437,7 @@ func (h *Handler) handleFeishuSendLogList(w http.ResponseWriter, r *http.Request
 	if writeAggRowsErr(w, r.Context(), "feishu.sendLogList", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"items":     out,
 		"count":     len(out),
 		"tenant_id": tenantID,
@@ -481,11 +481,11 @@ func userFromContext(r *http.Request) string {
 //   - 上限 1000 行/次
 func (h *Handler) handleFeishuRoutingRulesImport(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not initialised")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not initialised", nil)
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "POST only")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "POST only", nil)
 		return
 	}
 
@@ -494,35 +494,35 @@ func (h *Handler) handleFeishuRoutingRulesImport(w http.ResponseWriter, r *http.
 	if strings.HasPrefix(contentType, "multipart/form-data") {
 		// 解析 multipart（10 MB 上限）
 		if err := r.ParseMultipartForm(10 << 20); err != nil {
-			writeError(w, http.StatusBadRequest, "parse multipart: "+err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "parse multipart: "+err.Error(), nil)
 			return
 		}
 		file, _, err := r.FormFile("file")
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "missing 'file' field: "+err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "missing 'file' field: "+err.Error(), nil)
 			return
 		}
 		defer file.Close()
 		parsed, perr := parseFeishuRouteRulesCSV(file)
 		if perr != nil {
-			writeError(w, http.StatusBadRequest, "parse CSV: "+perr.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "parse CSV: "+perr.Error(), nil)
 			return
 		}
 		rules = parsed
 	} else {
 		// JSON 数组
 		if err := readJSONRequired(r, &rules); err != nil {
-			writeError(w, http.StatusBadRequest, "parse json: "+err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "parse json: "+err.Error(), nil)
 			return
 		}
 	}
 
 	if len(rules) == 0 {
-		writeError(w, http.StatusBadRequest, "no rules to import")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "no rules to import", nil)
 		return
 	}
 	if len(rules) > 1000 {
-		writeError(w, http.StatusBadRequest, "too many rules (limit 1000)")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "too many rules (limit 1000)", nil)
 		return
 	}
 
@@ -600,8 +600,7 @@ func (h *Handler) handleFeishuRoutingRulesImport(w http.ResponseWriter, r *http.
 
 	h.auditLog(currentUser, "feishubot.routing.bulk_import", "feishu_bot_routing_rules",
 		0, fmt.Sprintf("imported=%d skipped=%d", imported, len(errors)))
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"imported": imported,
 		"skipped":  skipped,
 		"errors":   errors,

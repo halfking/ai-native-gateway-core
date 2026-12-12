@@ -1,6 +1,7 @@
 package admin
 
 import (
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"os"
 	"sort"
@@ -17,46 +18,46 @@ type EnvVarItem struct {
 	Sensitive   bool   `json:"sensitive"`
 	Source      string `json:"source"`
 	// 新增字段：增强运维友好度
-	Impact       string   `json:"impact"`        // 影响范围说明
-	DefaultValue string   `json:"default_value"` // 默认值或推荐值
-	Required     bool     `json:"required"`      // 是否必需
-	RestartNeeded bool    `json:"restart_needed"` // 修改后是否需要重启
-	RelatedVars  []string `json:"related_vars,omitempty"` // 相关联的其他变量
-	Examples     []string `json:"examples,omitempty"` // 配置示例
-	SecurityLevel string  `json:"security_level"` // 安全级别：critical/high/medium/low
+	Impact        string   `json:"impact"`                 // 影响范围说明
+	DefaultValue  string   `json:"default_value"`          // 默认值或推荐值
+	Required      bool     `json:"required"`               // 是否必需
+	RestartNeeded bool     `json:"restart_needed"`         // 修改后是否需要重启
+	RelatedVars   []string `json:"related_vars,omitempty"` // 相关联的其他变量
+	Examples      []string `json:"examples,omitempty"`     // 配置示例
+	SecurityLevel string   `json:"security_level"`         // 安全级别：critical/high/medium/low
 }
 
 // EnvVarConfigFile represents a configuration file with its variables.
 type EnvVarConfigFile struct {
-	Path        string         `json:"path"`
-	Exists      bool           `json:"exists"`
-	Description string         `json:"description"`
-	Variables   []EnvVarItem   `json:"variables"`
-	Template    string         `json:"template,omitempty"` // 配置模板
+	Path        string       `json:"path"`
+	Exists      bool         `json:"exists"`
+	Description string       `json:"description"`
+	Variables   []EnvVarItem `json:"variables"`
+	Template    string       `json:"template,omitempty"` // 配置模板
 }
 
 // EnvVarsResponse represents the complete environment variables report.
 type EnvVarsResponse struct {
-	Items             []EnvVarItem       `json:"items"`
-	ConfigFiles       []EnvVarConfigFile `json:"config_files"`
-	SecurityAudit     SecurityAuditInfo  `json:"security_audit"`
-	DeploymentGuide   DeploymentGuide    `json:"deployment_guide"`
-	CollectedAt       time.Time          `json:"collected_at"`
+	Items           []EnvVarItem       `json:"items"`
+	ConfigFiles     []EnvVarConfigFile `json:"config_files"`
+	SecurityAudit   SecurityAuditInfo  `json:"security_audit"`
+	DeploymentGuide DeploymentGuide    `json:"deployment_guide"`
+	CollectedAt     time.Time          `json:"collected_at"`
 }
 
 // SecurityAuditInfo contains security-critical configuration audit.
 type SecurityAuditInfo struct {
-	CriticalVars   []string `json:"critical_vars"`    // 关键变量列表
-	MissingVars    []string `json:"missing_vars"`     // 缺失的必需变量
-	WeakConfig     []string `json:"weak_config"`      // 弱配置警告
-	Recommendations []string `json:"recommendations"`  // 安全建议
+	CriticalVars    []string `json:"critical_vars"`   // 关键变量列表
+	MissingVars     []string `json:"missing_vars"`    // 缺失的必需变量
+	WeakConfig      []string `json:"weak_config"`     // 弱配置警告
+	Recommendations []string `json:"recommendations"` // 安全建议
 }
 
 // DeploymentGuide provides deployment instructions.
 type DeploymentGuide struct {
-	QuickStart     string            `json:"quick_start"`      // 快速开始指南
-	EnvFileTemplate string           `json:"env_file_template"` // .env 文件模板
-	CommonIssues   []DeploymentIssue `json:"common_issues"`    // 常见问题
+	QuickStart      string            `json:"quick_start"`       // 快速开始指南
+	EnvFileTemplate string            `json:"env_file_template"` // .env 文件模板
+	CommonIssues    []DeploymentIssue `json:"common_issues"`     // 常见问题
 }
 
 // DeploymentIssue describes a common deployment issue.
@@ -78,7 +79,7 @@ func (h *Handler) registerEnvVarsRoutes(mux *http.ServeMux) {
 // GET /api/admin/env-vars
 func (h *Handler) handleEnvVars(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -113,8 +114,7 @@ func (h *Handler) handleEnvVars(w http.ResponseWriter, r *http.Request) {
 		DeploymentGuide: deploymentGuide,
 		CollectedAt:     time.Now().UTC(),
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // handleEnvVarsSecurityAudit returns security audit for environment variables.
@@ -122,14 +122,13 @@ func (h *Handler) handleEnvVars(w http.ResponseWriter, r *http.Request) {
 // GET /api/admin/env-vars/security-audit
 func (h *Handler) handleEnvVarsSecurityAudit(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	items := collectEnvVarsEnhanced()
 	audit := performSecurityAudit(items)
-
-	writeJSON(w, http.StatusOK, audit)
+	respPkg.WriteJSON(w, http.StatusOK, audit)
 }
 
 // handleEnvVarsDeploymentGuide returns deployment guide.
@@ -137,13 +136,12 @@ func (h *Handler) handleEnvVarsSecurityAudit(w http.ResponseWriter, r *http.Requ
 // GET /api/admin/env-vars/deployment-guide
 func (h *Handler) handleEnvVarsDeploymentGuide(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	guide := generateDeploymentGuide()
-
-	writeJSON(w, http.StatusOK, guide)
+	respPkg.WriteJSON(w, http.StatusOK, guide)
 }
 
 // collectEnvVarsEnhanced scans environment variables and returns enhanced items.

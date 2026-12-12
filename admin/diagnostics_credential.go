@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/provider"
 )
 
@@ -61,14 +62,14 @@ type diagCredential struct {
 // GET /api/admin/diagnostics/credential?id={credID}&minutes=15
 func (h *Handler) handleCredentialDiagnostic(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	q := r.URL.Query()
 	credIDStr := q.Get("id")
 	credID, err := strconv.Atoi(credIDStr)
 	if err != nil || credID <= 0 {
-		writeError(w, http.StatusBadRequest, "missing or invalid id query parameter")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing or invalid id query parameter", nil)
 		return
 	}
 	minutes := 15
@@ -87,10 +88,10 @@ func (h *Handler) handleCredentialDiagnostic(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if diag == nil {
-		writeError(w, http.StatusNotFound, "credential not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, diag)
+	respPkg.WriteJSON(w, http.StatusOK, diag)
 }
 
 func buildCredentialDiagnostic(ctx context.Context, db *pgxpool.Pool, credID, minutes int) (*diagCredential, error) {
@@ -347,12 +348,12 @@ var ErrForceRecoverNotFound = errors.New("credential not found or not active")
 // POST /api/admin/diagnostics/credential/force-recover?id={credID}
 func (h *Handler) handleForceRecoverSingle(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	credID, err := strconv.Atoi(r.URL.Query().Get("id"))
 	if err != nil || credID <= 0 {
-		writeError(w, http.StatusBadRequest, "missing or invalid id query parameter")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing or invalid id query parameter", nil)
 		return
 	}
 
@@ -362,14 +363,13 @@ func (h *Handler) handleForceRecoverSingle(w http.ResponseWriter, r *http.Reques
 	steps, err := h.ForceRecoverCredential(ctx, int64(credID))
 	if err != nil {
 		if errors.Is(err, ErrForceRecoverNotFound) {
-			writeError(w, http.StatusNotFound, "credential not found or not active")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found or not active", nil)
 			return
 		}
 		writeInternalWriteErr(w, "force-recover failed", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"triggered":             true,
 		"credential_id":         credID,
 		"timestamp":             time.Now().UTC().Format(time.RFC3339),

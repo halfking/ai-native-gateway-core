@@ -34,6 +34,7 @@ package admin
 
 import (
 	"context"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -109,7 +110,7 @@ const blobOutboundSizeExpr = `(COALESCE(pg_column_size(sb.outbound_body),0))`
 // handleDataLifecycleBlobTop GET /api/admin/data-lifecycle/blobs/top
 func (h *Handler) handleDataLifecycleBlobTop(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -178,8 +179,7 @@ func (h *Handler) handleDataLifecycleBlobTop(w http.ResponseWriter, r *http.Requ
 	if writeAggRowsErr(w, r.Context(), "dataLifecycle.blobs.top", rows.Err()) {
 		return
 	}
-
-	writeJSON(w, http.StatusOK, blobTopResponse{
+	respPkg.WriteJSON(w, http.StatusOK, blobTopResponse{
 		Rows:        out,
 		TotalBytes:  totalBytes,
 		TotalHuman:  humanBytes(totalBytes),
@@ -199,16 +199,16 @@ func (h *Handler) handleDataLifecycleBlobCleanupExecute(w http.ResponseWriter, r
 
 func (h *Handler) handleBlobCleanup(w http.ResponseWriter, r *http.Request, execute bool) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var req blobCleanupRequest
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 	if req.OlderThanDays <= 0 && req.LargerThanKB <= 0 {
-		writeError(w, http.StatusBadRequest, "请至少指定 older_than_days 或 larger_than_kb 之一")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "请至少指定 older_than_days 或 larger_than_kb 之一", nil)
 		return
 	}
 
@@ -221,7 +221,7 @@ func (h *Handler) handleBlobCleanup(w http.ResponseWriter, r *http.Request, exec
 		scope = "current"
 	}
 	if isTenantAdmin && scope == "all" {
-		writeError(w, http.StatusForbidden, "租户管理员只能清理自己租户的数据")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "租户管理员只能清理自己租户的数据", nil)
 		return
 	}
 
@@ -306,5 +306,5 @@ func (h *Handler) handleBlobCleanup(w http.ResponseWriter, r *http.Request, exec
 	}
 
 	resp.FinishedAt = time.Now().UTC().Format(time.RFC3339)
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }

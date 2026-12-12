@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/sessiondigest"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/internal/sessionfamily"
 )
 
@@ -51,11 +52,11 @@ type TurnInList struct {
 // handleTurnsList 处理 GET /api/admin/turns。
 func (h *Handler) handleTurnsList(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -85,9 +86,9 @@ func (h *Handler) handleTurnsList(w http.ResponseWriter, r *http.Request) {
 		decoded, err := validateCursor(encoded, []byte(h.secret), tenantID, "")
 		if err != nil {
 			if errors.Is(err, errCursorMismatch) {
-				writeError(w, http.StatusBadRequest, "cursor mismatch")
+				respPkg.WriteJSONError(w, http.StatusBadRequest, "cursor mismatch", nil)
 			} else {
-				writeError(w, http.StatusBadRequest, "invalid cursor")
+				respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid cursor", nil)
 			}
 			return
 		}
@@ -196,8 +197,7 @@ func (h *Handler) handleTurnsList(w http.ResponseWriter, r *http.Request) {
 			TS:        last.Ts,
 		}, []byte(h.secret))
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"items":       items,
 		"has_more":    hasMore,
 		"next_cursor": nextCursor,

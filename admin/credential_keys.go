@@ -11,6 +11,7 @@ import (
 	"log/slog"
 
 	"github.com/jackc/pgx/v5"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/provider"
 )
 
@@ -68,19 +69,19 @@ func (h *Handler) handleCredentialKeys(w http.ResponseWriter, r *http.Request, p
 	case kidStr != "" && r.Method == http.MethodDelete:
 		kid, err := strconv.Atoi(kidStr)
 		if err != nil || kid < 1 {
-			writeError(w, http.StatusBadRequest, "invalid kid_index (must be >= 1)")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid kid_index (must be >= 1)", nil)
 			return
 		}
 		h.deleteCredentialKey(w, r, providerID, credID, kid)
 	case kidStr != "" && r.Method == http.MethodPatch:
 		kid, err := strconv.Atoi(kidStr)
 		if err != nil || kid < 1 {
-			writeError(w, http.StatusBadRequest, "invalid kid_index (must be >= 1)")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid kid_index (must be >= 1)", nil)
 			return
 		}
 		h.resetCredentialKey(w, r, providerID, credID, kid)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -146,7 +147,7 @@ func (h *Handler) listCredentialKeys(w http.ResponseWriter, r *http.Request, pro
 	if keys == nil {
 		keys = []keyInfo{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"keys": keys})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"keys": keys})
 }
 
 // addCredentialKey appends a new extra key to a credential.
@@ -156,24 +157,24 @@ func (h *Handler) addCredentialKey(w http.ResponseWriter, r *http.Request, provi
 		Label  string `json:"label"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	req.APIKey = strings.TrimSpace(req.APIKey)
 	if req.APIKey == "" {
-		writeError(w, http.StatusBadRequest, "api_key required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "api_key required", nil)
 		return
 	}
 
 	// 2026-09-07 本地托管供应商：凭据由系统自动管理，不允许追加 extra key。
 	if isLocalKind(h.providerKindByID(r.Context(), providerID)) {
-		writeError(w, http.StatusBadRequest, errLocalCredentialImmutable)
+		respPkg.WriteJSONError(w, http.StatusBadRequest, errLocalCredentialImmutable, nil)
 		return
 	}
 
 	encrypted, err := h.encryptCred([]byte(req.APIKey))
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "encryption failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "encryption failed", nil)
 		return
 	}
 
@@ -182,7 +183,7 @@ func (h *Handler) addCredentialKey(w http.ResponseWriter, r *http.Request, provi
 
 	tx, err := h.db.Begin(ctx)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "begin transaction failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "begin transaction failed", nil)
 		return
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // harmless after successful Commit
@@ -195,7 +196,7 @@ func (h *Handler) addCredentialKey(w http.ResponseWriter, r *http.Request, provi
 		FOR UPDATE
 	`, credID, providerID).Scan(&credTenant)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "credential not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 		return
 	}
 
@@ -216,11 +217,11 @@ func (h *Handler) addCredentialKey(w http.ResponseWriter, r *http.Request, provi
 		VALUES ($1, $2, $3, 'active', NULLIF($4,''), $5)
 	`, credID, newKid, encrypted, req.Label, credTenant)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "insert failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "insert failed", nil)
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
-		writeError(w, http.StatusInternalServerError, "commit failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "commit failed", nil)
 		return
 	}
 
@@ -228,7 +229,7 @@ func (h *Handler) addCredentialKey(w http.ResponseWriter, r *http.Request, provi
 	// re-enriches/rebuilds from the current DB key set.
 	provider.InvalidateCandidateCacheForCredential(credID)
 	provider.ResetKeyRotatorForCredential(credID)
-	writeJSON(w, http.StatusOK, map[string]any{"kid_index": newKid, "message": "ok"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"kid_index": newKid, "message": "ok"})
 }
 
 // deleteCredentialKey removes an extra key by kid_index. The transaction holds
@@ -241,7 +242,7 @@ func (h *Handler) deleteCredentialKey(w http.ResponseWriter, r *http.Request, pr
 
 	tx, err := beginCredKeyTx(ctx, h)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "begin transaction failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "begin transaction failed", nil)
 		return
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // harmless after successful Commit
@@ -258,7 +259,7 @@ func (h *Handler) deleteCredentialKey(w http.ResponseWriter, r *http.Request, pr
 		WHERE id = $1 AND provider_id = $2 AND status <> 'deleted'
 		FOR UPDATE
 	`, credID, providerID).Scan(&credTenant); err != nil {
-		writeError(w, http.StatusNotFound, "credential not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 		return
 	}
 	tag, err := tx.Exec(ctx, `
@@ -266,22 +267,22 @@ func (h *Handler) deleteCredentialKey(w http.ResponseWriter, r *http.Request, pr
 		WHERE credential_id = $1 AND kid_index = $2
 	`, credID, kid)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "delete failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "delete failed", nil)
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "key not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "key not found", nil)
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
-		writeError(w, http.StatusInternalServerError, "commit failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "commit failed", nil)
 		return
 	}
 	provider.InvalidateCandidateCacheForCredential(credID)
 	// Deleting a key changes the *set* (not just one slot's status), so wipe
 	// the rotator entirely so the next EnsureCred rebuilds from the new DB set.
 	provider.ResetKeyRotatorForCredential(credID)
-	writeJSON(w, http.StatusOK, map[string]any{"message": "deleted"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"message": "deleted"})
 }
 
 // resetCredentialKey marks an invalid/terminal key active again (e.g. after
@@ -300,7 +301,7 @@ func (h *Handler) resetCredentialKey(w http.ResponseWriter, r *http.Request, pro
 		req.Status = "active"
 	}
 	if req.Status != "active" && req.Status != "invalid" {
-		writeError(w, http.StatusBadRequest, "status must be 'active' or 'invalid'")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "status must be 'active' or 'invalid'", nil)
 		return
 	}
 
@@ -309,7 +310,7 @@ func (h *Handler) resetCredentialKey(w http.ResponseWriter, r *http.Request, pro
 
 	tx, err := beginCredKeyTx(ctx, h)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "begin transaction failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "begin transaction failed", nil)
 		return
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
@@ -321,7 +322,7 @@ func (h *Handler) resetCredentialKey(w http.ResponseWriter, r *http.Request, pro
 		WHERE id = $1 AND provider_id = $2 AND status <> 'deleted'
 		FOR UPDATE
 	`, credID, providerID).Scan(&credTenant); err != nil {
-		writeError(w, http.StatusNotFound, "credential not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 		return
 	}
 	tag, err := tx.Exec(ctx, `
@@ -330,15 +331,15 @@ func (h *Handler) resetCredentialKey(w http.ResponseWriter, r *http.Request, pro
 		WHERE credential_id = $1 AND kid_index = $2
 	`, credID, kid, req.Status)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "update failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "update failed", nil)
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "key not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "key not found", nil)
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
-		writeError(w, http.StatusInternalServerError, "commit failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "commit failed", nil)
 		return
 	}
 	provider.InvalidateCandidateCacheForCredential(credID)
@@ -347,5 +348,5 @@ func (h *Handler) resetCredentialKey(w http.ResponseWriter, r *http.Request, pro
 	provider.ResetKeyRotatorKey(credID, kid)
 	slog.Info("credential key status reset",
 		"credential_id", credID, "kid_index", kid, "status", req.Status)
-	writeJSON(w, http.StatusOK, map[string]any{"message": "updated", "status": req.Status})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"message": "updated", "status": req.Status})
 }

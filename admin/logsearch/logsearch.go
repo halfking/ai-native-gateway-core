@@ -21,6 +21,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/internal/httpx"
 	"github.com/kaixuan/llm-gateway-go/internal/logging"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // Response is the JSON envelope returned by GET /api/admin/logs/search.
@@ -87,7 +88,7 @@ func HandleSearch(w http.ResponseWriter, r *http.Request) {
 
 	idx := logging.CurrentBleveIndexer()
 	if idx == nil {
-		writeJSON(w, http.StatusOK, Response{
+		respPkg.WriteJSON(w, http.StatusOK, Response{
 			Enabled: false,
 			Stats: map[string]interface{}{
 				"reason": "fan-out disabled (set LLM_GATEWAY_LOG_BLEVE_ENABLED=true)",
@@ -102,8 +103,7 @@ func HandleSearch(w http.ResponseWriter, r *http.Request) {
 		writeInternalTextErr(w, "bleve search error", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, Response{
+	respPkg.WriteJSON(w, http.StatusOK, Response{
 		Enabled: true,
 		Total:   env.Total,
 		TookMs:  env.TookMs,
@@ -123,10 +123,10 @@ func HandleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	idx := logging.CurrentBleveIndexer()
 	if idx == nil {
-		writeJSON(w, http.StatusOK, map[string]interface{}{"enabled": false})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"enabled": false})
 		return
 	}
-	writeJSON(w, http.StatusOK, idx.Stats())
+	respPkg.WriteJSON(w, http.StatusOK, idx.Stats())
 }
 
 func isTruthy(v string) bool {

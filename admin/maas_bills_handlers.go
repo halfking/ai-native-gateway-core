@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"time"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/maas"
 )
 
@@ -26,7 +27,7 @@ func (h *Handler) registerMaasBillingRoutes(mux *http.ServeMux) {
 func (h *Handler) handleAdminMaasCoupons(w http.ResponseWriter, r *http.Request) {
 	svc := h.maasSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	switch r.Method {
@@ -42,11 +43,11 @@ func (h *Handler) handleAdminMaasCoupons(w http.ResponseWriter, r *http.Request)
 			writeInternalErr(w, "internal error (see server logs)", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"items": items})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 	case http.MethodPost:
 		var body maas.CreateCouponRequest
 		if err := readJSONRequired(r, &body); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid json")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid json", nil)
 			return
 		}
 		if body.CreatedBy == "" {
@@ -54,23 +55,23 @@ func (h *Handler) handleAdminMaasCoupons(w http.ResponseWriter, r *http.Request)
 		}
 		c, err := svc.CreateCoupon(r.Context(), body)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
-		writeJSON(w, http.StatusCreated, c)
+		respPkg.WriteJSON(w, http.StatusCreated, c)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
 func (h *Handler) handleAdminMaasBillsIssue(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	svc := h.maasSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	var body struct {
@@ -79,7 +80,7 @@ func (h *Handler) handleAdminMaasBillsIssue(w http.ResponseWriter, r *http.Reque
 		All      bool   `json:"all"`
 	}
 	if err := readJSONRequired(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid json", nil)
 		return
 	}
 	if body.All {
@@ -88,7 +89,7 @@ func (h *Handler) handleAdminMaasBillsIssue(w http.ResponseWriter, r *http.Reque
 			writeInternalErr(w, "internal error (see server logs)", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"issued":  issued,
 			"skipped": skipped,
 			"period":  maas.PreviousPeriodYM(time.Now().UTC(), time.UTC),
@@ -96,31 +97,31 @@ func (h *Handler) handleAdminMaasBillsIssue(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if body.TenantID == "" || body.PeriodYM == "" {
-		writeError(w, http.StatusBadRequest, "tenant_id and period_ym required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tenant_id and period_ym required", nil)
 		return
 	}
 	bill, err := svc.IssueMonthlyBill(r.Context(), body.TenantID, body.PeriodYM)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, bill)
+	respPkg.WriteJSON(w, http.StatusOK, bill)
 }
 
 func (h *Handler) handleAdminMaasBillsReconcile(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	svc := h.maasSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	tenantID := r.URL.Query().Get("tenant_id")
 	periodYM := r.URL.Query().Get("period_ym")
 	if tenantID == "" || periodYM == "" {
-		writeError(w, http.StatusBadRequest, "tenant_id and period_ym required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tenant_id and period_ym required", nil)
 		return
 	}
 	reading, err := svc.ReconcileTripartite(r.Context(), tenantID, periodYM)
@@ -128,22 +129,22 @@ func (h *Handler) handleAdminMaasBillsReconcile(w http.ResponseWriter, r *http.R
 		writeInternalErr(w, "internal error (see server logs)", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, reading)
+	respPkg.WriteJSON(w, http.StatusOK, reading)
 }
 
 func (h *Handler) handleMaasBills(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	svc := h.maasSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	tenantID := GetTenantID(r)
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "tenant required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tenant required", nil)
 		return
 	}
 	limit := 24
@@ -157,22 +158,22 @@ func (h *Handler) handleMaasBills(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "internal error (see server logs)", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 func (h *Handler) handleMaasBillsExport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	svc := h.maasSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	tenantID := GetTenantID(r)
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "tenant required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tenant required", nil)
 		return
 	}
 	items, err := svc.ListMonthlyBills(r.Context(), tenantID, 120)
@@ -189,42 +190,42 @@ func (h *Handler) handleMaasBillsExport(w http.ResponseWriter, r *http.Request) 
 
 func (h *Handler) handleMaasCouponActivate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	svc := h.maasSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	tenantID := GetTenantID(r)
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "tenant required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tenant required", nil)
 		return
 	}
 	var body struct {
 		Code string `json:"code"`
 	}
 	if err := readJSONRequired(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid json", nil)
 		return
 	}
 	red, err := svc.ActivateCoupon(r.Context(), tenantID, body.Code)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, red)
+	respPkg.WriteJSON(w, http.StatusOK, red)
 }
 
 func (h *Handler) handleMaasCouponRedemptions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	svc := h.maasSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	tenantID := GetTenantID(r)
@@ -233,22 +234,22 @@ func (h *Handler) handleMaasCouponRedemptions(w http.ResponseWriter, r *http.Req
 		writeInternalErr(w, "internal error (see server logs)", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 func (h *Handler) handleMaasInvoicesPlaceholder(w http.ResponseWriter, r *http.Request) {
 	svc := h.maasSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	tenantID := GetTenantID(r)
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "tenant required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tenant required", nil)
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var body struct {
@@ -257,9 +258,8 @@ func (h *Handler) handleMaasInvoicesPlaceholder(w http.ResponseWriter, r *http.R
 	_ = readJSONRequired(r, &body)
 	inv, err := svc.CreateInvoicePlaceholder(r.Context(), tenantID, body.BillID)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, inv)
+	respPkg.WriteJSON(w, http.StatusAccepted, inv)
 }
-

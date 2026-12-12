@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/storage"
 )
 
@@ -21,7 +22,7 @@ func (h *Handler) SetLiteSessionsReader(r LiteSessionsReader) {
 
 func (h *Handler) handleLiteSessions(w http.ResponseWriter, r *http.Request) {
 	if h.liteSessions == nil {
-		writeError(w, http.StatusServiceUnavailable, "lite storage not active: this gateway is not running in lite (sqlite) storage mode")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "lite storage not active: this gateway is not running in lite (sqlite) storage mode", nil)
 		return
 	}
 	if r.Method != http.MethodGet {
@@ -48,5 +49,5 @@ func (h *Handler) handleLiteSessions(w http.ResponseWriter, r *http.Request) {
 	if sessions == nil {
 		sessions = []*storage.Session{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sessions": sessions, "count": len(sessions)})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"sessions": sessions, "count": len(sessions)})
 }

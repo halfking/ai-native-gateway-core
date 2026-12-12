@@ -36,6 +36,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/db"
 	"github.com/kaixuan/llm-gateway-go/internal/jsonbody"
 	"github.com/kaixuan/llm-gateway-go/internal/observability"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // SessionSummaryV2API 提供会话总结端点
@@ -177,7 +178,7 @@ func (api *SessionSummaryV2API) writeSummaryError(w http.ResponseWriter, err err
 	// session_bodies_batch.go 的并发闸注释。
 	if errors.Is(err, ErrBodyFetchSaturated) {
 		slog.Warn("session summary rejected: body fetch saturated", "err", err, "limit", maxConcurrentBodyFetches)
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+		respPkg.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{
 			"status":  "error",
 			"message": "Session body data is temporarily unavailable — too many concurrent scans. Retry shortly.",
 			"code":    "session_body_fetch_saturated",

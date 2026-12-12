@@ -8,16 +8,17 @@ import (
 	"strconv"
 
 	"github.com/kaixuan/llm-gateway-go/domains/reconciliation"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 func (h *Handler) handleSupplierContractRates(w http.ResponseWriter, r *http.Request) {
 	if !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "supplier contract rates require platform access")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "supplier contract rates require platform access", nil)
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		w.Header().Set("Allow", "GET, POST")
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -29,26 +30,26 @@ func (h *Handler) handleSupplierContractRates(w http.ResponseWriter, r *http.Req
 	}
 	var input reconciliation.SupplierRateInput
 	if err := readJSONRequired(r, &input); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid supplier rate JSON")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid supplier rate JSON", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	out, err := reconciliation.ImportSupplierRate(ctx, h.db, input, platformEvidenceActor(r))
 	switch {
 	case errors.Is(err, reconciliation.ErrInvalidSupplierRate):
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 	case errors.Is(err, reconciliation.ErrSupplierRateConflict):
-		writeError(w, http.StatusConflict, err.Error())
+		respPkg.WriteJSONError(w, http.StatusConflict, err.Error(), nil)
 	case err != nil:
 		slog.ErrorContext(ctx, "supplier contract rate import failed", "provider_id", input.ProviderID, "error", err)
-		writeError(w, http.StatusServiceUnavailable, "supplier rate import unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "supplier rate import unavailable", nil)
 	case out.Created:
-		writeJSON(w, http.StatusCreated, out)
+		respPkg.WriteJSON(w, http.StatusCreated, out)
 	default:
-		writeJSON(w, http.StatusOK, out)
+		respPkg.WriteJSON(w, http.StatusOK, out)
 	}
 }
 
@@ -69,20 +70,20 @@ func (h *Handler) listSupplierContractRates(ctx context.Context, w http.Response
 		}
 	}
 	if providerErr != nil || credentialErr != nil || provider <= 0 || credential <= 0 || model == "" || limit < 1 || limit > 500 || offset < 0 {
-		writeError(w, http.StatusBadRequest, "positive provider_id, credential_id, model and valid paging are required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "positive provider_id, credential_id, model and valid paging are required", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	items, err := reconciliation.ListSupplierRates(ctx, h.db, provider, credential, model, limit, offset)
 	if errors.Is(err, reconciliation.ErrInvalidSupplierRate) {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 	} else if err != nil {
 		slog.ErrorContext(ctx, "supplier contract rate list failed", "provider_id", provider, "error", err)
-		writeError(w, http.StatusServiceUnavailable, "supplier rate list unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "supplier rate list unavailable", nil)
 	} else {
-		writeJSON(w, http.StatusOK, map[string]any{"items": items, "limit": limit, "offset": offset})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "limit": limit, "offset": offset})
 	}
 }

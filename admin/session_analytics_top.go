@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // ── 响应类型 ────────────────────────────────────────────────────────
@@ -64,17 +65,17 @@ type FilterOptionsResponse struct {
 //   - model / provider / compliance_status: 可选过滤
 func (h *Handler) HandleTopSessions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 
 	filters, err := parseAnalyticsFilters(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -101,7 +102,7 @@ func (h *Handler) HandleTopSessions(w http.ResponseWriter, r *http.Request) {
 	case "cost":
 		orderCol = "total_cost_usd"
 	default:
-		writeError(w, http.StatusBadRequest, "invalid metric: must be cost|tokens|latency|duration")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid metric: must be cost|tokens|latency|duration", nil)
 		return
 	}
 
@@ -175,8 +176,7 @@ func (h *Handler) HandleTopSessions(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "query failed", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, TopSessionsResponse{
+	respPkg.WriteJSON(w, http.StatusOK, TopSessionsResponse{
 		Metric:   metric,
 		Sessions: sessions,
 	})
@@ -189,11 +189,11 @@ func (h *Handler) HandleTopSessions(w http.ResponseWriter, r *http.Request) {
 // UNNEST），而非硬编码——这样新模型/提供商接入后自动出现在过滤器中。
 func (h *Handler) HandleFilterOptions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 
@@ -264,8 +264,7 @@ func (h *Handler) HandleFilterOptions(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "query failed", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, FilterOptionsResponse{
+	respPkg.WriteJSON(w, http.StatusOK, FilterOptionsResponse{
 		Models:    models,
 		Providers: providers,
 	})

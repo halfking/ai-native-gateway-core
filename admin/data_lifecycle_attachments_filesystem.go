@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"fmt"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -62,7 +63,7 @@ type AttachmentFilesystemCleanupResponse struct {
 // GET /api/admin/attachments/filesystem/stats
 func (h *Handler) handleAttachmentFilesystemStats(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -140,8 +141,7 @@ func (h *Handler) handleAttachmentFilesystemStats(w http.ResponseWriter, r *http
 		DiskUsagePercent: diskUsagePercent,
 		DiskWarningLevel: warningLevel,
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // handleAttachmentFilesystemCleanup 按时间清理附件文件
@@ -157,18 +157,18 @@ func (h *Handler) handleAttachmentFilesystemStats(w http.ResponseWriter, r *http
 // the success response carries audit_rows=0 so they can spot the gap).
 func (h *Handler) handleAttachmentFilesystemCleanup(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	var req AttachmentFilesystemCleanupRequest
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON: "+err.Error(), nil)
 		return
 	}
 
 	if req.OlderThanDays <= 0 {
-		writeError(w, http.StatusBadRequest, "older_than_days must be positive")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "older_than_days must be positive", nil)
 		return
 	}
 
@@ -297,6 +297,5 @@ func (h *Handler) handleAttachmentFilesystemCleanup(w http.ResponseWriter, r *ht
 	if err != nil {
 		resp.Error = err.Error()
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }

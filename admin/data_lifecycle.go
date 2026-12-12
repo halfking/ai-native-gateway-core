@@ -9,6 +9,7 @@ import (
 	"time"
 
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // dataLifecycleCompressedExists 是「这一轮带出站正文」的判据，供带租户
@@ -249,7 +250,7 @@ func dataLifecycleTrendSQL(tenantFilter string) string {
 
 func (h *Handler) handleDataLifecycleStats(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -333,7 +334,7 @@ func (h *Handler) handleDataLifecycleStats(w http.ResponseWriter, r *http.Reques
 	}
 	if !gotAll {
 		slog.Warn("data_lifecycle_stats dedup rows missing grand-total scope")
-		writeError(w, http.StatusInternalServerError, "query failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "query failed", nil)
 		return
 	}
 
@@ -432,18 +433,18 @@ type cleanupPreviewResponse struct {
 
 func (h *Handler) handleDataLifecycleCleanupPreview(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	var req cleanupPreviewRequest
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request", nil)
 		return
 	}
 
 	if req.Action != "trim" && req.Action != "archive" && req.Action != "delete" {
-		writeError(w, http.StatusBadRequest, "invalid action")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid action", nil)
 		return
 	}
 

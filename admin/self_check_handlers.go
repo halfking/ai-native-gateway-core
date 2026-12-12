@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // selfCheckDB is the subset of a pgx pool used by self-check handlers.
@@ -111,7 +112,7 @@ type scRun struct {
 
 func (h *SelfCheckHandler) handleListRuns(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
 		return
 	}
 	model := r.URL.Query().Get("model")
@@ -194,26 +195,25 @@ func (h *SelfCheckHandler) handleListRuns(w http.ResponseWriter, r *http.Request
 		writeInternalErrStr(w, "internal error (see server logs)", err)
 		return
 	}
-
-	writeJSON(w, 200, map[string]any{"items": items, "total": total})
+	respPkg.WriteJSON(w, 200, map[string]any{"items": items, "total": total})
 }
 
 // --- Get Run ---
 
 func (h *SelfCheckHandler) handleGetRun(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
 		return
 	}
 	// Extract ID from path: /api/self-check/runs/{id}
 	idStr := r.URL.Path[len("/api/self-check/runs/"):]
 	if idStr == "" {
-		writeJSON(w, 400, map[string]any{"error": "missing run id"})
+		respPkg.WriteJSON(w, 400, map[string]any{"error": "missing run id"})
 		return
 	}
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil {
-		writeJSON(w, 400, map[string]any{"error": "invalid run id"})
+		respPkg.WriteJSON(w, 400, map[string]any{"error": "invalid run id"})
 		return
 	}
 
@@ -244,7 +244,7 @@ func (h *SelfCheckHandler) handleGetRun(w http.ResponseWriter, r *http.Request) 
 		&run.UpstreamResult, &run.UpstreamLatencyMs, &run.UpstreamError,
 		&run.SelectionStrategy, &run.AttemptedModels)
 	if err != nil {
-		writeJSON(w, 404, map[string]any{"error": "run not found"})
+		respPkg.WriteJSON(w, 404, map[string]any{"error": "run not found"})
 		return
 	}
 	run.CredentialID = credentialIDFromSelfCheckLabel(run.ModelName)
@@ -298,8 +298,7 @@ func (h *SelfCheckHandler) handleGetRun(w http.ResponseWriter, r *http.Request) 
 		writeInternalErrStr(w, "internal error (see server logs)", err)
 		return
 	}
-
-	writeJSON(w, 200, map[string]any{"run": run, "rounds": rounds})
+	respPkg.WriteJSON(w, 200, map[string]any{"run": run, "rounds": rounds})
 }
 
 // --- Settings ---
@@ -321,7 +320,7 @@ func (h *SelfCheckHandler) ensureSelfCheckSettingsRow(ctx context.Context) error
 
 func (h *SelfCheckHandler) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
 		return
 	}
 	var s struct {
@@ -349,7 +348,7 @@ func (h *SelfCheckHandler) handleGetSettings(w http.ResponseWriter, r *http.Requ
 		if errors.Is(err, pgx.ErrNoRows) {
 			if seedErr := h.ensureSelfCheckSettingsRow(r.Context()); seedErr != nil {
 				slog.Error("self_check: seed default settings failed", "error", seedErr)
-				writeJSON(w, 500, map[string]any{"error": "settings not initialized"})
+				respPkg.WriteJSON(w, 500, map[string]any{"error": "settings not initialized"})
 				return
 			}
 			// Re-query after seeding.
@@ -365,16 +364,16 @@ func (h *SelfCheckHandler) handleGetSettings(w http.ResponseWriter, r *http.Requ
 		if err != nil {
 			// Still failing — likely the table itself doesn't exist yet.
 			slog.Error("self_check: load settings failed", "error", err)
-			writeJSON(w, 500, map[string]any{"error": "self_check_settings table unavailable"})
+			respPkg.WriteJSON(w, 500, map[string]any{"error": "self_check_settings table unavailable"})
 			return
 		}
 	}
-	writeJSON(w, 200, s)
+	respPkg.WriteJSON(w, 200, s)
 }
 
 func (h *SelfCheckHandler) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPut {
-		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		respPkg.WriteJSON(w, 405, map[string]any{"error": "method not allowed"})
 		return
 	}
 	var body struct {
@@ -387,7 +386,7 @@ func (h *SelfCheckHandler) handleUpdateSettings(w http.ResponseWriter, r *http.R
 		FeaturedModels json.RawMessage `json:"featured_model_ids"`
 	}
 	if err := readJSONRequired(r, &body); err != nil {
-		writeJSON(w, 400, map[string]any{"error": "invalid json"})
+		respPkg.WriteJSON(w, 400, map[string]any{"error": "invalid json"})
 		return
 	}
 
@@ -403,7 +402,7 @@ func (h *SelfCheckHandler) handleUpdateSettings(w http.ResponseWriter, r *http.R
 	}
 	if body.NormalInterval != nil {
 		if *body.NormalInterval < 10 || *body.NormalInterval > 600 {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "normal interval must be between 10 and 600 seconds"})
+			respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "normal interval must be between 10 and 600 seconds"})
 			return
 		}
 		sets = append(sets, "normal_interval_seconds=$"+strconv.Itoa(argIdx))
@@ -412,7 +411,7 @@ func (h *SelfCheckHandler) handleUpdateSettings(w http.ResponseWriter, r *http.R
 	}
 	if body.FaultInterval != nil {
 		if *body.FaultInterval < 5 || *body.FaultInterval > 300 {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "fault interval must be between 5 and 300 seconds"})
+			respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "fault interval must be between 5 and 300 seconds"})
 			return
 		}
 		sets = append(sets, "fault_interval_seconds=$"+strconv.Itoa(argIdx))
@@ -421,7 +420,7 @@ func (h *SelfCheckHandler) handleUpdateSettings(w http.ResponseWriter, r *http.R
 	}
 	if body.ModelSource != nil {
 		if *body.ModelSource != "top10" && *body.ModelSource != "featured" && *body.ModelSource != "both" {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "model source must be top10, featured, or both"})
+			respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "model source must be top10, featured, or both"})
 			return
 		}
 		sets = append(sets, "model_source=$"+strconv.Itoa(argIdx))
@@ -430,7 +429,7 @@ func (h *SelfCheckHandler) handleUpdateSettings(w http.ResponseWriter, r *http.R
 	}
 	if body.MaxModels != nil {
 		if *body.MaxModels < 1 || *body.MaxModels > 50 {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "max models must be between 1 and 50"})
+			respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "max models must be between 1 and 50"})
 			return
 		}
 		sets = append(sets, "max_models=$"+strconv.Itoa(argIdx))
@@ -439,7 +438,7 @@ func (h *SelfCheckHandler) handleUpdateSettings(w http.ResponseWriter, r *http.R
 	}
 	if body.MaxTokens != nil {
 		if *body.MaxTokens < 1000 || *body.MaxTokens > 1000000 {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "max tokens must be between 1000 and 1000000"})
+			respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "max tokens must be between 1000 and 1000000"})
 			return
 		}
 		sets = append(sets, "max_tokens_per_run=$"+strconv.Itoa(argIdx))
@@ -449,7 +448,7 @@ func (h *SelfCheckHandler) handleUpdateSettings(w http.ResponseWriter, r *http.R
 	if len(body.FeaturedModels) > 0 {
 		var featured []string
 		if string(body.FeaturedModels) == "null" || json.Unmarshal(body.FeaturedModels, &featured) != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "featured_model_ids must be a JSON string array"})
+			respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "featured_model_ids must be a JSON string array"})
 			return
 		}
 		sets = append(sets, "featured_model_ids=$"+strconv.Itoa(argIdx))
@@ -458,7 +457,7 @@ func (h *SelfCheckHandler) handleUpdateSettings(w http.ResponseWriter, r *http.R
 	}
 
 	if len(sets) == 0 {
-		writeJSON(w, 400, map[string]any{"error": "no fields to update"})
+		respPkg.WriteJSON(w, 400, map[string]any{"error": "no fields to update"})
 		return
 	}
 
@@ -473,7 +472,7 @@ func (h *SelfCheckHandler) handleUpdateSettings(w http.ResponseWriter, r *http.R
 		writeInternalWriteErrStr(w, "update self-check settings failed", err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true})
+	respPkg.WriteJSON(w, 200, map[string]any{"ok": true})
 }
 
 // --- Trigger ---
@@ -491,7 +490,7 @@ func (h *SelfCheckHandler) handleUpdateSettings(w http.ResponseWriter, r *http.R
 // Route: GET /api/self-check/trigger/availability (admin).
 func (h *SelfCheckHandler) handleTriggerAvailability(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
 		return
 	}
 	available := h.worker != nil || h.probeEnqueue != nil
@@ -515,19 +514,19 @@ func (h *SelfCheckHandler) handleTriggerAvailability(w http.ResponseWriter, r *h
 			resp["error_code"] = "self_check.trigger.worker_unavailable"
 		}
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (h *SelfCheckHandler) handleTrigger(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		respPkg.WriteJSON(w, 405, map[string]any{"error": "method not allowed"})
 		return
 	}
 	var body struct {
 		Model string `json:"model"`
 	}
 	if err := readJSONRequired(r, &body); err != nil && err != io.EOF {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid json"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid json"})
 		return
 	}
 	if h.worker == nil {
@@ -559,7 +558,7 @@ func (h *SelfCheckHandler) handleTrigger(w http.ResponseWriter, r *http.Request)
 						// Seed default settings if missing.
 						if seedErr := h.ensureSelfCheckSettingsRow(ctx); seedErr != nil {
 							slog.Error("self_check: trigger failed", "stage", "settings not initialized", "error", seedErr)
-							writeJSON(w, 500, map[string]any{"error": "trigger failed", "message": "settings not initialized"})
+							respPkg.WriteJSON(w, 500, map[string]any{"error": "trigger failed", "message": "settings not initialized"})
 							return
 						}
 						// Retry after seeding.
@@ -570,19 +569,19 @@ func (h *SelfCheckHandler) handleTrigger(w http.ResponseWriter, r *http.Request)
 					}
 					if err != nil {
 						slog.Error("self_check: trigger failed", "stage", "failed to load settings", "error", err)
-						writeJSON(w, 500, map[string]any{"error": "trigger failed", "message": "failed to load settings"})
+						respPkg.WriteJSON(w, 500, map[string]any{"error": "trigger failed", "message": "failed to load settings"})
 						return
 					}
 					if !settings.Enabled {
-						writeJSON(w, http.StatusConflict, map[string]any{"error": "trigger failed", "message": "self-check is disabled in current settings"})
+						respPkg.WriteJSON(w, http.StatusConflict, map[string]any{"error": "trigger failed", "message": "self-check is disabled in current settings"})
 						return
 					}
 					if settings.MaxModels <= 0 {
-						writeJSON(w, http.StatusBadRequest, map[string]any{"error": "trigger failed", "message": "max_models must be greater than zero"})
+						respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "trigger failed", "message": "max_models must be greater than zero"})
 						return
 					}
 					if settings.ModelSource != "featured" && settings.ModelSource != "top10" && settings.ModelSource != "both" {
-						writeJSON(w, http.StatusBadRequest, map[string]any{"error": "trigger failed", "message": "invalid model_source in settings: " + settings.ModelSource})
+						respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "trigger failed", "message": "invalid model_source in settings: " + settings.ModelSource})
 						return
 					}
 				}
@@ -602,7 +601,7 @@ func (h *SelfCheckHandler) handleTrigger(w http.ResponseWriter, r *http.Request)
 					  AND COALESCE(p.manual_disabled, FALSE) = FALSE`)
 				if err != nil {
 					slog.Error("self_check: trigger failed", "stage", "failed to select eligible models", "error", err)
-					writeJSON(w, 500, map[string]any{"error": "trigger failed", "message": "failed to select eligible models"})
+					respPkg.WriteJSON(w, 500, map[string]any{"error": "trigger failed", "message": "failed to select eligible models"})
 					return
 				}
 				for rows.Next() {
@@ -610,7 +609,7 @@ func (h *SelfCheckHandler) handleTrigger(w http.ResponseWriter, r *http.Request)
 					if err := rows.Scan(&model); err != nil {
 						rows.Close()
 						slog.Error("self_check: trigger failed", "stage", "failed to read eligible models", "error", err)
-						writeJSON(w, 500, map[string]any{"error": "trigger failed", "message": "failed to read eligible models"})
+						respPkg.WriteJSON(w, 500, map[string]any{"error": "trigger failed", "message": "failed to read eligible models"})
 						return
 					}
 					if strings.TrimSpace(model) != "" {
@@ -620,7 +619,7 @@ func (h *SelfCheckHandler) handleTrigger(w http.ResponseWriter, r *http.Request)
 				if err := rows.Err(); err != nil {
 					rows.Close()
 					slog.Error("self_check: trigger failed", "stage", "failed to read eligible models", "error", err)
-					writeJSON(w, 500, map[string]any{"error": "trigger failed", "message": "failed to read eligible models"})
+					respPkg.WriteJSON(w, 500, map[string]any{"error": "trigger failed", "message": "failed to read eligible models"})
 					return
 				}
 				rows.Close()
@@ -642,7 +641,7 @@ func (h *SelfCheckHandler) handleTrigger(w http.ResponseWriter, r *http.Request)
 				var featured []string
 				if err := json.Unmarshal(settings.FeaturedModels, &featured); err != nil && len(settings.FeaturedModels) > 0 {
 					slog.Error("self_check: trigger failed", "stage", "invalid featured_model_ids", "error", err)
-					writeJSON(w, 500, map[string]any{"error": "trigger failed", "message": "invalid featured_model_ids"})
+					respPkg.WriteJSON(w, 500, map[string]any{"error": "trigger failed", "message": "invalid featured_model_ids"})
 					return
 				}
 				if settings.ModelSource == "featured" || settings.ModelSource == "both" {
@@ -666,7 +665,7 @@ func (h *SelfCheckHandler) handleTrigger(w http.ResponseWriter, r *http.Request)
 						LIMIT $1`, settings.MaxModels)
 					if err != nil {
 						slog.Error("self_check: trigger failed", "stage", "failed to select top models", "error", err)
-						writeJSON(w, 500, map[string]any{"error": "trigger failed", "message": "failed to select top models"})
+						respPkg.WriteJSON(w, 500, map[string]any{"error": "trigger failed", "message": "failed to select top models"})
 						return
 					}
 					for rows.Next() {
@@ -674,7 +673,7 @@ func (h *SelfCheckHandler) handleTrigger(w http.ResponseWriter, r *http.Request)
 						if err := rows.Scan(&model); err != nil {
 							rows.Close()
 							slog.Error("self_check: trigger failed", "stage", "failed to read top models", "error", err)
-							writeJSON(w, 500, map[string]any{"error": "trigger failed", "message": "failed to read top models"})
+							respPkg.WriteJSON(w, 500, map[string]any{"error": "trigger failed", "message": "failed to read top models"})
 							return
 						}
 						addModel(model)
@@ -682,13 +681,13 @@ func (h *SelfCheckHandler) handleTrigger(w http.ResponseWriter, r *http.Request)
 					if err := rows.Err(); err != nil {
 						rows.Close()
 						slog.Error("self_check: trigger failed", "stage", "failed to read top models", "error", err)
-						writeJSON(w, 500, map[string]any{"error": "trigger failed", "message": "failed to read top models"})
+						respPkg.WriteJSON(w, 500, map[string]any{"error": "trigger failed", "message": "failed to read top models"})
 						return
 					}
 					rows.Close()
 				}
 				if len(models) == 0 {
-					writeJSON(w, 400, map[string]any{"error": "trigger failed", "message": "no models to test based on current settings"})
+					respPkg.WriteJSON(w, 400, map[string]any{"error": "trigger failed", "message": "no models to test based on current settings"})
 					return
 				}
 
@@ -746,7 +745,7 @@ func (h *SelfCheckHandler) handleTrigger(w http.ResponseWriter, r *http.Request)
 			if topLevelError != "" {
 				response["error"] = topLevelError
 			}
-			writeJSON(w, status, response)
+			respPkg.WriteJSON(w, status, response)
 			return
 		}
 		// 410 Gone: this endpoint is intentionally retired under the new
@@ -762,17 +761,17 @@ func (h *SelfCheckHandler) handleTrigger(w http.ResponseWriter, r *http.Request)
 		} else {
 			resp["error_code"] = "self_check.trigger.worker_unavailable"
 		}
-		writeJSON(w, http.StatusGone, resp)
+		respPkg.WriteJSON(w, http.StatusGone, resp)
 		return
 	}
 	if err := h.worker.TriggerManualRun(body.Model); err != nil {
 		// R73 D-10：503 体不回显 err.Error()（与 500 收口同型泄漏）；
 		// 真实原因走服务端日志。
 		slog.Error("self-check manual trigger failed", "err", err, "model", body.Model)
-		writeJSON(w, 503, map[string]any{"error": "trigger failed"})
+		respPkg.WriteJSON(w, 503, map[string]any{"error": "trigger failed"})
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true, "message": "manual trigger queued", "model": body.Model})
+	respPkg.WriteJSON(w, 200, map[string]any{"ok": true, "message": "manual trigger queued", "model": body.Model})
 }
 
 // scNewProbeMode mirrors cmd/gateway.useNewProbeMode() without taking on a
@@ -790,7 +789,7 @@ func scNewProbeMode() bool {
 
 func (h *SelfCheckHandler) handleStats(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
 		return
 	}
 	rangeParam := r.URL.Query().Get("range")
@@ -987,8 +986,7 @@ func (h *SelfCheckHandler) handleStats(w http.ResponseWriter, r *http.Request) {
 	probeSystem["executing"] = qs.Running > 0
 	probeSystem["healthy"] = qs.ReadyExpired == 0 &&
 		(qs.Running > 0 || qs.LastActivity == nil || time.Since(*qs.LastActivity) < 15*time.Minute)
-
-	writeJSON(w, 200, map[string]any{
+	respPkg.WriteJSON(w, 200, map[string]any{
 		"range":           rangeParam,
 		"summary":         s,
 		"by_model":        byModel,
@@ -1002,7 +1000,7 @@ func (h *SelfCheckHandler) handleStats(w http.ResponseWriter, r *http.Request) {
 
 func (h *SelfCheckHandler) handleModels(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
 		return
 	}
 	// 2026-10-16 audit #155: tenant scope.
@@ -1040,7 +1038,7 @@ func (h *SelfCheckHandler) handleModels(w http.ResponseWriter, r *http.Request) 
 		writeInternalErrStr(w, "internal error (see server logs)", err)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"models": models})
+	respPkg.WriteJSON(w, 200, map[string]any{"models": models})
 }
 
 // joinStringsSC is a package-local join helper.

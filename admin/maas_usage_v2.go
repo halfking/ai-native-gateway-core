@@ -12,6 +12,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/domains/metrics"
 	"github.com/kaixuan/llm-gateway-go/domains/reconciliation"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/maas"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
@@ -66,7 +67,7 @@ func maasUsageScopeV2(r *http.Request, personal bool) (tenant, owner string, ok 
 
 func (h *Handler) handleMaaSUsageV2(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	adminTenant := strings.HasPrefix(r.URL.Path, "/api/admin/maas/v2/tenants/")
@@ -76,14 +77,14 @@ func (h *Handler) handleMaaSUsageV2(w http.ResponseWriter, r *http.Request) {
 	includeCost := false
 	if adminTenant {
 		if !IsSuperAdminOrLegacy(r) {
-			writeError(w, http.StatusForbidden, "platform administrator required")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "platform administrator required", nil)
 			return
 		}
 		tenant = strings.TrimSpace(r.PathValue("code"))
 		allowed, includeCost = tenant != "", true
 		owner = strings.TrimSpace(r.URL.Query().Get("owner_user"))
 		if section != "summary" && section != "detail" {
-			writeError(w, http.StatusNotFound, "unknown usage section")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "unknown usage section", nil)
 			return
 		}
 	} else if !personal {
@@ -94,20 +95,20 @@ func (h *Handler) handleMaaSUsageV2(w http.ResponseWriter, r *http.Request) {
 	} else if section == "usage" {
 		section = "detail"
 	} else if section != "requests" {
-		writeError(w, http.StatusNotFound, "unknown usage section")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown usage section", nil)
 		return
 	}
 	if !allowed || (r.URL.Query().Get("tenant_id") != "" && r.URL.Query().Get("tenant_id") != tenant) {
-		writeError(w, http.StatusForbidden, "MaaS tenant or owner scope unavailable")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "MaaS tenant or owner scope unavailable", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "request metrics are unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are unavailable", nil)
 		return
 	}
 	query, days, page, err := parseMaaSUsageV2(r, tenant, owner, section, includeCost)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	query.MatchModelAliases = personal
@@ -119,7 +120,7 @@ func (h *Handler) handleMaaSUsageV2(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !result.Ready {
-		writeError(w, http.StatusServiceUnavailable, "request metrics backfill is running")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics backfill is running", nil)
 		return
 	}
 	fields := map[string]any{}
@@ -159,7 +160,7 @@ func (h *Handler) handleMaaSUsageV2(w http.ResponseWriter, r *http.Request) {
 	fields["window_start"], fields["window_end"], fields["timezone"] = query.Start, query.End, query.Timezone
 	fields["tenant_id"], fields["owner_user"], fields["days"] = tenant, owner, days
 	fields["updated_at"], fields["pending_since"] = result.UpdatedAt, result.PendingSince
-	writeJSON(w, http.StatusOK, fields)
+	respPkg.WriteJSON(w, http.StatusOK, fields)
 }
 
 func parseMaaSUsageV2(r *http.Request, tenant, owner, section string, includeCost bool) (metrics.MaaSQuery, int, int, error) {

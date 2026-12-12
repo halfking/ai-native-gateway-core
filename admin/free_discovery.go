@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/freediscovery"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/secret"
 )
 
@@ -82,16 +83,16 @@ func (h *Handler) SetScanSchedulerStatus(p ScanSchedulerStatusProvider) {
 // handleFreeDiscoveryScanSchedulerStatus returns the worker liveness snapshot.
 func (h *Handler) handleFreeDiscoveryScanSchedulerStatus(w http.ResponseWriter, r *http.Request) {
 	if h.scanSchedulerStatus == nil {
-		writeError(w, http.StatusServiceUnavailable, "scan-scheduler is not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "scan-scheduler is not available", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, h.scanSchedulerStatus.Status())
+	respPkg.WriteJSON(w, http.StatusOK, h.scanSchedulerStatus.Status())
 }
 
 // fdDeps retrieves dependencies; writes 503 and returns nil when not wired.
 func (h *Handler) fdDeps(w http.ResponseWriter) *freeDiscoveryDeps {
 	if h.freeDiscovery == nil {
-		writeError(w, http.StatusServiceUnavailable, "free-discovery is not available (database disabled)")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "free-discovery is not available (database disabled)", nil)
 		return nil
 	}
 	return h.freeDiscovery
@@ -121,7 +122,7 @@ func (h *Handler) handleFreeDiscoveryTemplates(w http.ResponseWriter, r *http.Re
 		if tpls == nil {
 			tpls = []*freediscovery.ProviderTemplate{}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"templates": tpls})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"templates": tpls})
 
 	case http.MethodPost:
 		if RequireSuperAdminForWrite(w, r) {
@@ -129,7 +130,7 @@ func (h *Handler) handleFreeDiscoveryTemplates(w http.ResponseWriter, r *http.Re
 		}
 		var req freediscovery.CreateTemplateRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error(), nil)
 			return
 		}
 		req.CreatedBy = fdActor(r)
@@ -138,10 +139,10 @@ func (h *Handler) handleFreeDiscoveryTemplates(w http.ResponseWriter, r *http.Re
 			writeFDErr(w, "free discovery request failed", err)
 			return
 		}
-		writeJSON(w, http.StatusCreated, tpl)
+		respPkg.WriteJSON(w, http.StatusCreated, tpl)
 
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -153,7 +154,7 @@ func (h *Handler) handleFreeDiscoveryTemplateByID(w http.ResponseWriter, r *http
 	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid template id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid template id", nil)
 		return
 	}
 
@@ -164,7 +165,7 @@ func (h *Handler) handleFreeDiscoveryTemplateByID(w http.ResponseWriter, r *http
 			writeFDErr(w, "free discovery request failed", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, tpl)
+		respPkg.WriteJSON(w, http.StatusOK, tpl)
 
 	case http.MethodPut, http.MethodPatch:
 		if RequireSuperAdminForWrite(w, r) {
@@ -172,7 +173,7 @@ func (h *Handler) handleFreeDiscoveryTemplateByID(w http.ResponseWriter, r *http
 		}
 		var req freediscovery.UpdateTemplateRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error(), nil)
 			return
 		}
 		tpl, err := deps.templates.Update(r.Context(), h.fdTenant(r), id, &req)
@@ -180,7 +181,7 @@ func (h *Handler) handleFreeDiscoveryTemplateByID(w http.ResponseWriter, r *http
 			writeFDErr(w, "free discovery request failed", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, tpl)
+		respPkg.WriteJSON(w, http.StatusOK, tpl)
 
 	case http.MethodDelete:
 		if RequireSuperAdminForWrite(w, r) {
@@ -190,17 +191,17 @@ func (h *Handler) handleFreeDiscoveryTemplateByID(w http.ResponseWriter, r *http
 			writeFDErr(w, "free discovery request failed", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "id": id})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"deleted": true, "id": id})
 
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
 // handleFreeDiscoveryPresets GET the built-in provider presets (Groq/OpenRouter/...).
 func (h *Handler) handleFreeDiscoveryPresets(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.fdDeps(w) == nil {
@@ -231,7 +232,7 @@ func (h *Handler) handleFreeDiscoveryPresets(w http.ResponseWriter, r *http.Requ
 			TosNotes:     p.TosNotes,
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"presets": out})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"presets": out})
 }
 
 // handleFreeDiscoveryImportOrbi POST imports Orbi pi-providers JSON templates.
@@ -242,7 +243,7 @@ func (h *Handler) handleFreeDiscoveryImportOrbi(w http.ResponseWriter, r *http.R
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if RequireSuperAdminForWrite(w, r) {
@@ -252,11 +253,11 @@ func (h *Handler) handleFreeDiscoveryImportOrbi(w http.ResponseWriter, r *http.R
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // 1 MiB
 	var file freediscovery.OrbiProviderFile
 	if err := json.NewDecoder(r.Body).Decode(&file); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid Orbi template JSON: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid Orbi template JSON: "+err.Error(), nil)
 		return
 	}
 	if len(file.Providers) == 0 {
-		writeError(w, http.StatusBadRequest, "no providers found in Orbi template")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "no providers found in Orbi template", nil)
 		return
 	}
 
@@ -304,7 +305,7 @@ func (h *Handler) handleFreeDiscoveryImportOrbi(w http.ResponseWriter, r *http.R
 	} else if failed > 0 && created == 0 {
 		status = "failed"
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"created": created, "failed": failed, "errors": errs, "status": status,
 	})
 }
@@ -318,7 +319,7 @@ func (h *Handler) handleFreeDiscoveryScan(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if RequireSuperAdminForWrite(w, r) {
@@ -328,11 +329,11 @@ func (h *Handler) handleFreeDiscoveryScan(w http.ResponseWriter, r *http.Request
 		TemplateID int64 `json:"template_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error(), nil)
 		return
 	}
 	if body.TemplateID <= 0 {
-		writeError(w, http.StatusBadRequest, "template_id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "template_id is required", nil)
 		return
 	}
 
@@ -353,13 +354,13 @@ func (h *Handler) handleFreeDiscoveryScan(w http.ResponseWriter, r *http.Request
 		// the task body so the UI can show failure details instead of treating the
 		// background failure as an HTTP error.
 		if task != nil && task.Status == freediscovery.TaskStatusFailed {
-			writeJSON(w, http.StatusOK, task)
+			respPkg.WriteJSON(w, http.StatusOK, task)
 			return
 		}
 		writeFDErr(w, "free discovery request failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, task)
+	respPkg.WriteJSON(w, http.StatusOK, task)
 }
 
 // handleFreeDiscoveryTasks GET lists tasks.
@@ -369,7 +370,7 @@ func (h *Handler) handleFreeDiscoveryTasks(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
@@ -383,7 +384,7 @@ func (h *Handler) handleFreeDiscoveryTasks(w http.ResponseWriter, r *http.Reques
 	if tasks == nil {
 		tasks = []*freediscovery.DiscoveryTask{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"tasks": tasks})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"tasks": tasks})
 }
 
 // handleFreeDiscoveryTask GET retrieves a single discovery task by id.
@@ -395,12 +396,12 @@ func (h *Handler) handleFreeDiscoveryTask(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid task id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid task id", nil)
 		return
 	}
 	task, err := deps.engine.GetTask(r.Context(), h.fdTenant(r), id)
@@ -408,7 +409,7 @@ func (h *Handler) handleFreeDiscoveryTask(w http.ResponseWriter, r *http.Request
 		writeFDErr(w, "free discovery request failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, task)
+	respPkg.WriteJSON(w, http.StatusOK, task)
 }
 
 // handleFreeDiscoveryTaskResults GET lists results of a task (?status=pending|all).
@@ -418,12 +419,12 @@ func (h *Handler) handleFreeDiscoveryTaskResults(w http.ResponseWriter, r *http.
 		return
 	}
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid task id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid task id", nil)
 		return
 	}
 	status := r.URL.Query().Get("status")
@@ -439,7 +440,7 @@ func (h *Handler) handleFreeDiscoveryTaskResults(w http.ResponseWriter, r *http.
 	if results == nil {
 		results = []*freediscovery.DiscoveryResult{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"results": results})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"results": results})
 }
 
 // handleFreeDiscoveryImport POST batch-imports results into free_resource_catalog.
@@ -449,7 +450,7 @@ func (h *Handler) handleFreeDiscoveryImport(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if RequireSuperAdminForWrite(w, r) {
@@ -457,13 +458,13 @@ func (h *Handler) handleFreeDiscoveryImport(w http.ResponseWriter, r *http.Reque
 	}
 	var req freediscovery.ImportRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error(), nil)
 		return
 	}
 	req.TenantID = h.fdTenant(r)
 	req.ImportedBy = fdActor(r)
 	if req.TaskID <= 0 {
-		writeError(w, http.StatusBadRequest, "task_id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "task_id is required", nil)
 		return
 	}
 
@@ -472,7 +473,7 @@ func (h *Handler) handleFreeDiscoveryImport(w http.ResponseWriter, r *http.Reque
 		writeFDErr(w, "free discovery request failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, summary)
+	respPkg.WriteJSON(w, http.StatusOK, summary)
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────
@@ -500,7 +501,7 @@ func writeFDErr(w http.ResponseWriter, op string, err error) {
 		writeInternalErr(w, op, err)
 		return
 	}
-	writeError(w, st, err.Error())
+	respPkg.WriteJSONError(w, st, err.Error(), nil)
 }
 
 // fdStatusFor maps domain errors to HTTP status codes.

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // ── Panorama ──────────────────────────────────────────────────────────
@@ -85,16 +86,16 @@ type SessionClusterMembership struct {
 // HandleSessionPanorama GET /api/admin/session-analytics/<id>/panorama
 func (h *Handler) HandleSessionPanorama(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 	gwSessionID := pathSegment(r.URL.Path, "/api/admin/session-analytics/", 0)
 	if gwSessionID == "" {
-		writeError(w, http.StatusBadRequest, "gw_session_id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "gw_session_id is required", nil)
 		return
 	}
 	tenantID := effectiveScopeTenant(r)
@@ -134,7 +135,7 @@ func (h *Handler) HandleSessionPanorama(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if notFound {
-		writeError(w, http.StatusNotFound, "session not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "session not found", nil)
 		return
 	}
 
@@ -148,7 +149,7 @@ func (h *Handler) HandleSessionPanorama(w http.ResponseWriter, r *http.Request) 
 		Cluster:       h.loadClusterMembership(ctx, gwSessionID, tenantID),
 		ModuleEnabled: true, // 路由可达即说明模块已启用（前端另有 /modules 检测）
 	}
-	writeJSON(w, http.StatusOK, panorama)
+	respPkg.WriteJSON(w, http.StatusOK, panorama)
 }
 
 // loadSessionDetailDataInTx loads summary + timeline + analysis using the
@@ -188,11 +189,11 @@ func (h *Handler) loadSessionDetailDataInTx(ctx context.Context, tx pgx.Tx, tena
 func (h *Handler) HandleSessionTags(w http.ResponseWriter, r *http.Request) {
 	gwSessionID := pathSegment(r.URL.Path, "/api/admin/session-analytics/", 0)
 	if gwSessionID == "" {
-		writeError(w, http.StatusBadRequest, "gw_session_id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "gw_session_id is required", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 	tenantID := effectiveScopeTenant(r)
@@ -205,7 +206,7 @@ func (h *Handler) HandleSessionTags(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, http.StatusOK, map[string]any{"tags": h.loadTags(ctx, gwSessionID, tenantID)})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"tags": h.loadTags(ctx, gwSessionID, tenantID)})
 	case http.MethodPost:
 		if RequireSuperAdminForWrite(w, r) {
 			return
@@ -215,11 +216,11 @@ func (h *Handler) HandleSessionTags(w http.ResponseWriter, r *http.Request) {
 			TagValue string `json:"tag_value"`
 		}
 		if err := readJSONRequired(r, &body); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid body")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 			return
 		}
 		if body.TagKey == "" || body.TagValue == "" {
-			writeError(w, http.StatusBadRequest, "tag_key and tag_value required")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "tag_key and tag_value required", nil)
 			return
 		}
 		tid := tenantID
@@ -235,9 +236,9 @@ func (h *Handler) HandleSessionTags(w http.ResponseWriter, r *http.Request) {
 			writeInternalWriteErr(w, "save tag", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"status": "ok"})
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -255,7 +256,7 @@ func (h *Handler) HandleSessionTagDelete(w http.ResponseWriter, r *http.Request)
 	case http.MethodDelete:
 		h.handleSessionTagDelete(w, r)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -270,7 +271,7 @@ func (h *Handler) handleSessionTagDelete(w http.ResponseWriter, r *http.Request)
 	}
 	tagID, err := strconv.ParseInt(tagIDStr, 10, 64)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid tag id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid tag id", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -287,7 +288,7 @@ func (h *Handler) handleSessionTagDelete(w http.ResponseWriter, r *http.Request)
 		writeInternalWriteErr(w, "delete failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"status": "ok"})
 }
 
 // handleSessionTagUpdate is the PUT half of
@@ -307,7 +308,7 @@ func (h *Handler) handleSessionTagUpdate(w http.ResponseWriter, r *http.Request)
 	}
 	tagID, err := strconv.ParseInt(tagIDStr, 10, 64)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid tag id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid tag id", nil)
 		return
 	}
 
@@ -316,11 +317,11 @@ func (h *Handler) handleSessionTagUpdate(w http.ResponseWriter, r *http.Request)
 		TagValue string `json:"tag_value"`
 	}
 	if err := readJSONRequired(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	if strings.TrimSpace(body.TagValue) == "" {
-		writeError(w, http.StatusBadRequest, "tag_value required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tag_value required", nil)
 		return
 	}
 
@@ -336,7 +337,7 @@ func (h *Handler) handleSessionTagUpdate(w http.ResponseWriter, r *http.Request)
 	`, tagID, gwSessionID).Scan(&curKey, &curValue)
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			writeError(w, http.StatusNotFound, "tag not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "tag not found", nil)
 			return
 		}
 		writeInternalErr(w, "load tag", err)
@@ -355,13 +356,13 @@ func (h *Handler) handleSessionTagUpdate(w http.ResponseWriter, r *http.Request)
 	`, tagID, gwSessionID, newKey, newValue, getUsername(r))
 	if err != nil {
 		if isUniqueViolation(err) {
-			writeError(w, http.StatusConflict, "tag with this key+value already exists on this session")
+			respPkg.WriteJSONError(w, http.StatusConflict, "tag with this key+value already exists on this session", nil)
 			return
 		}
 		writeInternalWriteErr(w, "update failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":    "ok",
 		"id":        tagID,
 		"tag_key":   newKey,
@@ -379,7 +380,7 @@ func (h *Handler) handleSessionTagUpdate(w http.ResponseWriter, r *http.Request)
 // HandleSessionSuggestions GET /api/admin/session-analytics/<id>/suggestions
 func (h *Handler) HandleSessionSuggestions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	gwSessionID := pathSegment(r.URL.Path, "/api/admin/session-analytics/", 0)
@@ -389,13 +390,13 @@ func (h *Handler) HandleSessionSuggestions(w http.ResponseWriter, r *http.Reques
 	if !requireSessionOwnerAccess(w, r, ctx, h.db, gwSessionID) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"suggestions": h.loadSuggestions(ctx, gwSessionID, tenantID)})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"suggestions": h.loadSuggestions(ctx, gwSessionID, tenantID)})
 }
 
 // HandleSessionSuggestionApply POST /api/admin/session-analytics/<id>/suggestions/<sid>/apply
 func (h *Handler) HandleSessionSuggestionApply(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if RequireSuperAdminForWrite(w, r) {
@@ -408,7 +409,7 @@ func (h *Handler) HandleSessionSuggestionApply(w http.ResponseWriter, r *http.Re
 	sidStr := pathSegment(r.URL.Path, "/api/admin/session-analytics/", 3)
 	sid, err := strconv.ParseInt(sidStr, 10, 64)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid suggestion id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid suggestion id", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -428,7 +429,7 @@ func (h *Handler) HandleSessionSuggestionApply(w http.ResponseWriter, r *http.Re
 		writeInternalWriteErr(w, "apply failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"status": "ok"})
 }
 
 // ── Cluster load helpers ──────────────────────────────────────────────

@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"strconv"
 	"time"
@@ -38,12 +39,12 @@ func (h *Handler) orgUsageTrendsHandler(w http.ResponseWriter, r *http.Request) 
 	// 1. 参数解析
 	orgIDStr := r.PathValue("org_id")
 	if orgIDStr == "" {
-		writeError(w, http.StatusBadRequest, "missing org_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing org_id", nil)
 		return
 	}
 	orgID, err := strconv.ParseInt(orgIDStr, 10, 64)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid org_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid org_id", nil)
 		return
 	}
 
@@ -61,7 +62,7 @@ func (h *Handler) orgUsageTrendsHandler(w http.ResponseWriter, r *http.Request) 
 
 	// 3. 数据库检查
 	if h.policyDB() == nil || isNilDB(h.policyDB()) {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -78,7 +79,7 @@ func (h *Handler) orgUsageTrendsHandler(w http.ResponseWriter, r *http.Request) 
 		FROM organizations WHERE id = $1
 	`, orgID).Scan(&orgExists, &orgName, &tenantID)
 	if err != nil || !orgExists {
-		writeError(w, http.StatusNotFound, "organization not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "organization not found", nil)
 		return
 	}
 
@@ -147,8 +148,7 @@ func (h *Handler) orgUsageTrendsHandler(w http.ResponseWriter, r *http.Request) 
 			TotalCostUSD:  totalCostUSD,
 		},
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // orgUsageTrendsResponse 组织用量趋势响应
@@ -190,18 +190,18 @@ func (h *Handler) orgUsersListHandler(w http.ResponseWriter, r *http.Request) {
 	// 1. 参数解析
 	orgIDStr := r.PathValue("org_id")
 	if orgIDStr == "" {
-		writeError(w, http.StatusBadRequest, "missing org_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing org_id", nil)
 		return
 	}
 	orgID, err := strconv.ParseInt(orgIDStr, 10, 64)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid org_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid org_id", nil)
 		return
 	}
 
 	// 2. 数据库检查
 	if h.policyDB() == nil || isNilDB(h.policyDB()) {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -214,7 +214,7 @@ func (h *Handler) orgUsersListHandler(w http.ResponseWriter, r *http.Request) {
 		SELECT EXISTS(SELECT 1 FROM organizations WHERE id = $1)
 	`, orgID).Scan(&orgExists)
 	if err != nil || !orgExists {
-		writeError(w, http.StatusNotFound, "organization not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "organization not found", nil)
 		return
 	}
 
@@ -270,8 +270,7 @@ func (h *Handler) orgUsersListHandler(w http.ResponseWriter, r *http.Request) {
 		Users: users,
 		Total: len(users),
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // orgUsersListResponse 组织用户列表响应

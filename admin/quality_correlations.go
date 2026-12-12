@@ -38,6 +38,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // QualityCorrelationRow is a single bucket row.
@@ -80,7 +81,7 @@ func (h *AutoRouteHandlers) handleQualityCorrelations(w http.ResponseWriter, r *
 	// ★ 2026-11-23 时间范围静默改写收口轮：改用 parseStatsTimeRange 支持真实区间
 	tr, err := parseStatsTimeRange(r, 7)
 	if err != nil {
-		writeJSONErr(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -96,7 +97,7 @@ func (h *AutoRouteHandlers) handleQualityCorrelations(w http.ResponseWriter, r *
 		"language":      true,
 	}
 	if !allowedBy[by] {
-		writeJSONErr(w, http.StatusBadRequest, "by must be prompt_length|tools|images|code_block|language")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "by must be prompt_length|tools|images|code_block|language", nil)
 		return
 	}
 
@@ -150,8 +151,7 @@ func (h *AutoRouteHandlers) handleQualityCorrelations(w http.ResponseWriter, r *
 	if totalSamples(breakdown) >= 30 {
 		insights = computeAllInsights(r.Context(), h.db, r, tr)
 	}
-
-	writeJSON(w, http.StatusOK, QualityCorrelationResponse{
+	respPkg.WriteJSON(w, http.StatusOK, QualityCorrelationResponse{
 		WindowDays:  tr.Days,
 		By:          by,
 		Breakdown:   breakdown,

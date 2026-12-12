@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/metrics"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -46,16 +47,16 @@ func (row projectedOwnerStats) costWithEvidence() *float64 {
 
 func (h *Handler) handleUserProfilesV2(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	tenant, owner, allowed := requestStatsV2Scope(r)
 	if !allowed {
-		writeError(w, http.StatusForbidden, "request statistics require a resolved identity")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "request statistics require a resolved identity", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "request metrics are unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are unavailable", nil)
 		return
 	}
 	params := r.URL.Query()
@@ -64,7 +65,7 @@ func (h *Handler) handleUserProfilesV2(w http.ResponseWriter, r *http.Request) {
 		group, startKey, endKey = "owner-models", "start_date", "end_date"
 		if selected := strings.TrimSpace(params.Get("owner")); selected != "" {
 			if owner != "" && selected != owner {
-				writeError(w, http.StatusForbidden, "user profile is outside the request scope")
+				respPkg.WriteJSONError(w, http.StatusForbidden, "user profile is outside the request scope", nil)
 				return
 			}
 			owner = selected
@@ -72,7 +73,7 @@ func (h *Handler) handleUserProfilesV2(w http.ResponseWriter, r *http.Request) {
 	}
 	start, end, err := projectedOwnerUsageWindow(params.Get(startKey), params.Get(endKey), time.Now())
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	query := metrics.RequestStatsQuery{
@@ -86,7 +87,7 @@ func (h *Handler) handleUserProfilesV2(w http.ResponseWriter, r *http.Request) {
 	result, err := metrics.ReadRequestStats(ctx, h.db, query)
 	if err != nil {
 		if IsMissingRelationError(err) {
-			writeError(w, http.StatusServiceUnavailable, "request metrics are not initialized")
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are not initialized", nil)
 			return
 		}
 		writeInternalErr(w, "request metrics user profiles failed", err)
@@ -97,7 +98,7 @@ func (h *Handler) handleUserProfilesV2(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "request metrics user profile response failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, payload)
+	respPkg.WriteJSON(w, http.StatusOK, payload)
 }
 
 func projectedOwnerUsageWindow(from, to string, now time.Time) (time.Time, time.Time, error) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 	"time"
@@ -14,7 +15,7 @@ func (h *Handler) handleV1KeysApply(w http.ResponseWriter, r *http.Request) {
 		h.v1ApplyForkey(w, r)
 		return
 	}
-	writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 }
 
 func (h *Handler) handleV1KeysApplyStatus(w http.ResponseWriter, r *http.Request) { //nolint:unused
@@ -22,12 +23,12 @@ func (h *Handler) handleV1KeysApplyStatus(w http.ResponseWriter, r *http.Request
 		h.v1GetApplicationStatus(w, r)
 		return
 	}
-	writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 }
 
 func (h *Handler) v1ApplyForkey(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	var req struct {
@@ -35,11 +36,11 @@ func (h *Handler) v1ApplyForkey(w http.ResponseWriter, r *http.Request) {
 		Purpose *string `json:"purpose"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 	if req.Contact == "" {
-		writeError(w, http.StatusBadRequest, "contact is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "contact is required", nil)
 		return
 	}
 
@@ -94,7 +95,7 @@ func (h *Handler) v1ApplyForkey(w http.ResponseWriter, r *http.Request) {
 			resp["key_prefix"] = keyPrefix
 			resp["message"] = "申请已通过，请联系管理员获取完整密钥"
 		}
-		writeJSON(w, http.StatusCreated, resp)
+		respPkg.WriteJSON(w, http.StatusCreated, resp)
 		return
 	}
 
@@ -110,11 +111,10 @@ func (h *Handler) v1ApplyForkey(w http.ResponseWriter, r *http.Request) {
 	`, clientIP, fp, req.Contact, purpose).Scan(&appID)
 	if err != nil {
 		slog.Error("failed to create key application", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to submit application")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to submit application", nil)
 		return
 	}
-
-	writeJSON(w, http.StatusCreated, map[string]any{
+	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 		"application_id": appID,
 		"status":         "pending",
 		"poll_url":       "/v1/keys/apply/" + appID,
@@ -124,12 +124,12 @@ func (h *Handler) v1ApplyForkey(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) v1GetApplicationStatus(w http.ResponseWriter, r *http.Request) { //nolint:unused
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	remaining := r.URL.Path[len("/v1/keys/apply/"):]
 	if remaining == "" {
-		writeError(w, http.StatusBadRequest, "application_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "application_id required", nil)
 		return
 	}
 
@@ -145,7 +145,7 @@ func (h *Handler) v1GetApplicationStatus(w http.ResponseWriter, r *http.Request)
 		FROM key_applications WHERE id::text = $1
 	`, remaining).Scan(&id, &status, &contact, &createdAt, &expiresAt, &issuedKeyID)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "申请记录不存在")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "申请记录不存在", nil)
 		return
 	}
 
@@ -175,6 +175,5 @@ func (h *Handler) v1GetApplicationStatus(w http.ResponseWriter, r *http.Request)
 	case "expired":
 		resp["message"] = "申请已过期，请重新提交"
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }

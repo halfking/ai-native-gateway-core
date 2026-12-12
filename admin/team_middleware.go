@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kaixuan/llm-gateway-go/domains/team"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // TeamMembershipCheck verifies if the authenticated user has the required role in a team
@@ -23,7 +24,7 @@ func (h *Handler) requireTeamMember(teamID int64, minRole team.UserTeamRole) fun
 		return func(w http.ResponseWriter, r *http.Request) {
 			auth := GetAuthContext(r)
 			if auth == nil {
-				writeError(w, http.StatusUnauthorized, "authentication required")
+				respPkg.WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
 				return
 			}
 
@@ -32,7 +33,7 @@ func (h *Handler) requireTeamMember(teamID int64, minRole team.UserTeamRole) fun
 
 			repo := h.teamRepo()
 			if repo == nil {
-				writeError(w, http.StatusServiceUnavailable, "database not configured")
+				respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 				return
 			}
 
@@ -47,7 +48,7 @@ func (h *Handler) requireTeamMember(teamID int64, minRole team.UserTeamRole) fun
 			t, err := repo.GetTeamByID(ctx, tx, teamID)
 			if err != nil {
 				if errors.Is(err, pgx.ErrNoRows) {
-					writeError(w, http.StatusNotFound, "team not found")
+					respPkg.WriteJSONError(w, http.StatusNotFound, "team not found", nil)
 					return
 				}
 				writeInternalErr(w, "failed to get team", err)
@@ -69,7 +70,7 @@ func (h *Handler) requireTeamMember(teamID int64, minRole team.UserTeamRole) fun
 
 			if err != nil {
 				if errors.Is(err, pgx.ErrNoRows) {
-					writeError(w, http.StatusForbidden, "not a team member")
+					respPkg.WriteJSONError(w, http.StatusForbidden, "not a team member", nil)
 					return
 				}
 				writeInternalErr(w, "failed to check team membership", err)
@@ -79,7 +80,7 @@ func (h *Handler) requireTeamMember(teamID int64, minRole team.UserTeamRole) fun
 			// Verify role meets minimum requirement
 			memberRole := team.UserTeamRole(userRole)
 			if !hasRequiredRole(memberRole, minRole) {
-				writeError(w, http.StatusForbidden, "insufficient permissions")
+				respPkg.WriteJSONError(w, http.StatusForbidden, "insufficient permissions", nil)
 				return
 			}
 

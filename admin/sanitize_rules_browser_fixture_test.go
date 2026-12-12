@@ -16,6 +16,7 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kaixuan/llm-gateway-go/domains/sanitizerules"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/security/sanitize"
 	"github.com/kaixuan/llm-gateway-go/settings"
 	"github.com/redis/go-redis/v9"
@@ -101,12 +102,14 @@ func TestSanitizeRulesBrowserFixture(t *testing.T) {
 			t.Fatal(err)
 		}
 		http.SetCookie(w, &http.Cookie{Name: "llmgw_session", Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
-		writeJSON(w, 200, map[string]any{"access_token": token, "expires_at": expiry, "user": map[string]any{"id": 1, "username": "browser-admin", "role": "super_admin", "tenant_id": "default"}})
+		respPkg.WriteJSON(w, 200, map[string]any{"access_token": token, "expires_at": expiry, "user": map[string]any{"id": 1, "username": "browser-admin", "role": "super_admin", "tenant_id": "default"}})
 	})
 	mux.HandleFunc("/api/auth/me", h.admin(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]any{"id": 1, "username": "browser-admin", "role": "super_admin", "tenant_id": "default"})
+		respPkg.WriteJSON(w, 200, map[string]any{"id": 1, "username": "browser-admin", "role": "super_admin", "tenant_id": "default"})
 	}))
-	mux.HandleFunc("/api/system/bootstrap/status", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]any{"activated": true}) })
+	mux.HandleFunc("/api/system/bootstrap/status", func(w http.ResponseWriter, r *http.Request) {
+		respPkg.WriteJSON(w, 200, map[string]any{"activated": true})
+	})
 	mux.HandleFunc("/api/fixture/evaluate", h.admin(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			Text string `json:"text"`
@@ -127,7 +130,7 @@ func TestSanitizeRulesBrowserFixture(t *testing.T) {
 			}
 			results = append(results, map[string]any{"instance": i, "version": m.Current().Version, "output": safe, "blocked": err != nil})
 		}
-		writeJSON(w, 200, results)
+		respPkg.WriteJSON(w, 200, results)
 	}))
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {

@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // topologyClientsTodayRow 是一行客户端聚合（DB 行 → API 行）。
@@ -140,7 +141,7 @@ func rollupWatermarkForDay(querier topologyStatsDB, ctx context.Context, day tim
 // handleTopologyClientsToday 服务实时拓扑头部统计面板的「客户端组」。
 func (h *Handler) handleTopologyClientsToday(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	tenant := statsTenantScope(r)
@@ -149,7 +150,7 @@ func (h *Handler) handleTopologyClientsToday(w http.ResponseWriter, r *http.Requ
 
 	querier := h.topologyStatsQuerier()
 	if querier == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+		respPkg.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{
 			"degraded":   true,
 			"error_code": "TOPOLOGY_STATS_UNAVAILABLE",
 			"items":      []topologyClientTodayItem{},
@@ -178,15 +179,16 @@ func (h *Handler) handleTopologyClientsToday(w http.ResponseWriter, r *http.Requ
 
 	rows, err := querier.Query(r.Context(), clientsTodaySQL, lower, strings.TrimSpace(tenant), upperArg, limit)
 	if err != nil {
-		// request_logs 直查失败与家族口径一致：degraded 信封（前端渲染
-		// 「统计不可用」），不把故障说成 0 流量。
-		writeJSON(w, http.StatusOK, topologyClientsTodayResponse{
-			DayUTC:      day.Format("2006-01-02"),
-			GeneratedAt: time.Now().UTC().Format(time.RFC3339),
-			Items:       []topologyClientTodayItem{},
-			Degraded:    true,
-			ErrorCode:   "QUERY_FAILED",
-		})
+		respPkg.
+			// request_logs 直查失败与家族口径一致：degraded 信封（前端渲染
+			// 「统计不可用」），不把故障说成 0 流量。
+			WriteJSON(w, http.StatusOK, topologyClientsTodayResponse{
+				DayUTC:      day.Format("2006-01-02"),
+				GeneratedAt: time.Now().UTC().Format(time.RFC3339),
+				Items:       []topologyClientTodayItem{},
+				Degraded:    true,
+				ErrorCode:   "QUERY_FAILED",
+			})
 		return
 	}
 	defer rows.Close()
@@ -249,5 +251,5 @@ func (h *Handler) handleTopologyClientsToday(w http.ResponseWriter, r *http.Requ
 	} else {
 		resp.SourceHighWatermark = upper
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }

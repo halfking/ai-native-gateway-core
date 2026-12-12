@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/licensing"
 )
 
@@ -79,7 +80,7 @@ func withCommunityMode(t *testing.T, on bool) func() {
 func TestCommunityMode_HTTP403(t *testing.T) {
 	rr := httptest.NewRecorder()
 	e := &CommunityTenantLimitError{Current: 2, Max: 2}
-	writeError(rr, http.StatusForbidden, e.Error())
+	respPkg.WriteJSONError(rr, http.StatusForbidden, e.Error(), nil)
 
 	if rr.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", rr.Code)

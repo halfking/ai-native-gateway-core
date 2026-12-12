@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/kaixuan/llm-gateway-go/domains/sanitizerules"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/security/sensitive"
 )
 
@@ -40,29 +41,28 @@ func (h *SensitiveWordsHandler) RegisterRoutes(mux *http.ServeMux, adminWrap fun
 // handleReload POST 从配置文件重新加载敏感词。
 func (h *SensitiveWordsHandler) handleReload(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 		return
 	}
 
 	if managed, ok := h.patternDetector.(interface{ RuleManager() *sanitizerules.Manager }); ok && managed.RuleManager() != nil {
-		writeError(w, http.StatusConflict, "publish a managed sanitize rule version instead of reloading local files")
+		respPkg.WriteJSONError(w, http.StatusConflict, "publish a managed sanitize rule version instead of reloading local files", nil)
 		return
 	}
 
 	if err := h.engine.ReloadFromFile(); err != nil {
 		slog.Error("sensitive word reload failed", "error", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Sensitive word reload failed"})
+		respPkg.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "Sensitive word reload failed"})
 		return
 	}
 	if h.patternDetector != nil {
 		if err := h.patternDetector.ReloadFromFile(); err != nil {
 			slog.Error("sensitive pattern reload failed", "error", err)
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Sensitive pattern reload failed"})
+			respPkg.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "Sensitive pattern reload failed"})
 			return
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"message":    "Sensitive words reloaded",
 		"word_count": h.engine.LoadedWordCount(),
 		"categories": len(h.engine.Categories()),
@@ -72,7 +72,7 @@ func (h *SensitiveWordsHandler) handleReload(w http.ResponseWriter, r *http.Requ
 // handleStatus GET 返回引擎当前状态。
 func (h *SensitiveWordsHandler) handleStatus(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 		return
 	}
 
@@ -90,8 +90,7 @@ func (h *SensitiveWordsHandler) handleStatus(w http.ResponseWriter, r *http.Requ
 			Level: c.Level.String(),
 		})
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"word_count": h.engine.LoadedWordCount(),
 		"categories": catList,
 	})
@@ -105,13 +104,13 @@ type MatchRequest struct {
 // handleMatch POST 对给定文本执行敏感词匹配。
 func (h *SensitiveWordsHandler) handleMatch(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 		return
 	}
 
 	var req MatchRequest
 	if err := readJSONRequired(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request body"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request body"})
 		return
 	}
 
@@ -133,8 +132,7 @@ func (h *SensitiveWordsHandler) handleMatch(w http.ResponseWriter, r *http.Reque
 			Level:    m.Category.Level.String(),
 		})
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"matched": len(info) > 0,
 		"count":   len(info),
 		"results": info,

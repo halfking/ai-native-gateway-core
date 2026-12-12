@@ -7,6 +7,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 type SessionServiceClaims struct {
@@ -33,7 +34,7 @@ func SessionAnalyticsMiddleware(next http.HandlerFunc, db *pgxpool.Pool, adminSe
 			return
 		}
 		if claims.TenantID == "" || !hasScope(claims.Scope, "session:read") {
-			writeError(w, http.StatusForbidden, "session service scope or tenant missing")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "session service scope or tenant missing", nil)
 			return
 		}
 		authReq := SetAuthContext(r, &AuthContext{

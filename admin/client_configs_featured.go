@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"strconv"
 	"time"
@@ -32,16 +33,16 @@ func (h *Handler) handleClientConfigFeatured(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	id, err := strconv.Atoi(r.URL.Query().Get("key_id"))
 	if err != nil || id <= 0 {
-		writeError(w, http.StatusBadRequest, "valid key_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "valid key_id required", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	if !h.assertKeyTenantScope(w, r, id) {
@@ -80,8 +81,8 @@ func (h *Handler) handleClientConfigFeatured(w http.ResponseWriter, r *http.Requ
 		models = append(models, item)
 	}
 	if rows.Err() != nil {
-		writeError(w, http.StatusInternalServerError, "featured models query failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "featured models query failed", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"featured_models": names, "models": models})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"featured_models": names, "models": models})
 }

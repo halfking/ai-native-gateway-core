@@ -31,6 +31,7 @@ import (
 	"strings"
 
 	"github.com/kaixuan/llm-gateway-go/internal/instanceid"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -65,11 +66,11 @@ func (h *Handler) registerBasicConfigRoutes(mux *http.ServeMux) {
 
 func (h *Handler) basicConfigGet(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if settings.Global == nil {
-		writeError(w, http.StatusServiceUnavailable, "settings registry not initialised")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings registry not initialised", nil)
 		return
 	}
 
@@ -128,8 +129,7 @@ func (h *Handler) basicConfigGet(w http.ResponseWriter, r *http.Request) {
 		}
 		groupsOut = append(groupsOut, map[string]any{"id": g, "items": items})
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"groups": groupsOut,
 		"infra":  basicInfraFacts(),
 	})

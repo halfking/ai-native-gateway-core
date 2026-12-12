@@ -39,6 +39,7 @@ import (
 	"time"
 
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // AutoRouteCorrelationsResponse is the JSON wire format returned by
@@ -95,7 +96,7 @@ func (h *AutoRouteHandlers) handleAutoRouteCorrelations(w http.ResponseWriter, r
 	// ★ 2026-11-23 时间范围静默改写收口轮：改用 parseStatsTimeRange 支持真实区间
 	tr, err := parseStatsTimeRange(r, 7)
 	if err != nil {
-		writeJSONErr(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -103,7 +104,7 @@ func (h *AutoRouteHandlers) handleAutoRouteCorrelations(w http.ResponseWriter, r
 	if m := r.URL.Query().Get("min_samples"); m != "" {
 		v, err := strconv.Atoi(m)
 		if err != nil || v < 1 || v > 1000 {
-			writeJSONErr(w, http.StatusBadRequest, "min_samples must be 1-1000")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "min_samples must be 1-1000", nil)
 			return
 		}
 		minSamples = v
@@ -293,8 +294,7 @@ func (h *AutoRouteHandlers) handleAutoRouteCorrelations(w http.ResponseWriter, r
 	// `resp.by_model.length` —— null.length 抛 TypeError，/correlations 整页白屏。
 	// 收敛在写出口而不是逐个查询处初始化：字段以后还会加，漏一个就白屏一次。
 	normalizeCorrelationsResponse(&resp)
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 	slog.Debug("auto-route correlations computed",
 		"window_label", tr.label(), "by_model", len(resp.ByModel),
 		"by_strategy", len(resp.ByStrategy),

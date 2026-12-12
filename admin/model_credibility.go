@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/modelcredibility"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // model_credibility.go — admin HTTP handlers for the model credibility
@@ -37,7 +38,7 @@ func (h *Handler) credibilityStore() *modelcredibility.Store {
 // handleModelCredibilityList returns the current verdict rows.
 func (h *Handler) handleModelCredibilityList(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	q := r.URL.Query()
@@ -45,7 +46,7 @@ func (h *Handler) handleModelCredibilityList(w http.ResponseWriter, r *http.Requ
 	if v := q.Get("provider_id"); v != "" {
 		pid, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || pid <= 0 {
-			writeError(w, http.StatusBadRequest, "invalid provider_id")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid provider_id", nil)
 			return
 		}
 		f.ProviderID = pid
@@ -53,7 +54,7 @@ func (h *Handler) handleModelCredibilityList(w http.ResponseWriter, r *http.Requ
 	if v := q.Get("credential_id"); v != "" {
 		cid, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || cid <= 0 {
-			writeError(w, http.StatusBadRequest, "invalid credential_id")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid credential_id", nil)
 			return
 		}
 		f.CredentialID = cid
@@ -61,15 +62,15 @@ func (h *Handler) handleModelCredibilityList(w http.ResponseWriter, r *http.Requ
 	if v := q.Get("canonical_id"); v != "" {
 		cid, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || cid <= 0 {
-			writeError(w, http.StatusBadRequest, "invalid canonical_id")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid canonical_id", nil)
 			return
 		}
 		f.CanonicalID = cid
 	}
 	if v := q.Get("verdict"); v != "" {
 		if !modelcredibility.ValidVerdict(v) {
-			writeError(w, http.StatusBadRequest,
-				"verdict must be one of verified/suspected/diluted/unknown")
+			respPkg.WriteJSONError(w, http.StatusBadRequest,
+				"verdict must be one of verified/suspected/diluted/unknown", nil)
 			return
 		}
 		f.Verdict = v
@@ -77,7 +78,7 @@ func (h *Handler) handleModelCredibilityList(w http.ResponseWriter, r *http.Requ
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n <= 0 {
-			writeError(w, http.StatusBadRequest, "invalid limit")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid limit", nil)
 			return
 		}
 		f.Limit = n
@@ -87,22 +88,22 @@ func (h *Handler) handleModelCredibilityList(w http.ResponseWriter, r *http.Requ
 		writeInternalErr(w, "query", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, rows)
+	respPkg.WriteJSON(w, http.StatusOK, rows)
 }
 
 // credibilityCatalogRow is one row of GET /catalog.
 type credibilityCatalogRow struct {
-	CanonicalID      int64   `json:"canonical_id"`
-	CanonicalName    string  `json:"canonical_name"`
-	StandardIQ       float64 `json:"standard_iq"`
-	NodeCount        int     `json:"node_count"`
-	VerifiedCount    int     `json:"verified_count"`
-	SuspectedCount   int     `json:"suspected_count"`
-	DilutedCount     int     `json:"diluted_count"`
-	UnknownCount     int     `json:"unknown_count"`
-	MinCredibility   *float64 `json:"min_credibility"`
-	AvgCredibility   *float64 `json:"avg_credibility"`
-	ProviderCount    int     `json:"provider_count"`
+	CanonicalID    int64    `json:"canonical_id"`
+	CanonicalName  string   `json:"canonical_name"`
+	StandardIQ     float64  `json:"standard_iq"`
+	NodeCount      int      `json:"node_count"`
+	VerifiedCount  int      `json:"verified_count"`
+	SuspectedCount int      `json:"suspected_count"`
+	DilutedCount   int      `json:"diluted_count"`
+	UnknownCount   int      `json:"unknown_count"`
+	MinCredibility *float64 `json:"min_credibility"`
+	AvgCredibility *float64 `json:"avg_credibility"`
+	ProviderCount  int      `json:"provider_count"`
 }
 
 // handleModelCredibilityCatalog returns a per-canonical-model rollup: how many
@@ -113,7 +114,7 @@ type credibilityCatalogRow struct {
 // 5 providers where 1 is diluted must NOT look average-healthy.
 func (h *Handler) handleModelCredibilityCatalog(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	rows, err := h.db.Query(r.Context(), `
@@ -154,35 +155,35 @@ func (h *Handler) handleModelCredibilityCatalog(w http.ResponseWriter, r *http.R
 	if writeAggRowsErr(w, r.Context(), "modelCredibility.catalog", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	respPkg.WriteJSON(w, http.StatusOK, out)
 }
 
 // handleModelCredibilityDetail returns the current verdict of one node plus
 // the evidence blob.
 func (h *Handler) handleModelCredibilityDetail(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	q := r.URL.Query()
 	credentialID, err := strconv.ParseInt(q.Get("credential_id"), 10, 64)
 	if err != nil || credentialID <= 0 {
-		writeError(w, http.StatusBadRequest, "credential_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "credential_id required", nil)
 		return
 	}
 	rawModel := q.Get("raw_model_name")
 	if rawModel == "" {
-		writeError(w, http.StatusBadRequest, "raw_model_name required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "raw_model_name required", nil)
 		return
 	}
-		var (
-			credibility, identity, capability, consistency, reference *float64
-			verdict, status, reportedModel, fingerprint               string
-			measuredDims                                              int
-			evidence, anomalies                                       []byte
-			measuredAt                                                *string
-		)
-		err = h.db.QueryRow(r.Context(), `
+	var (
+		credibility, identity, capability, consistency, reference *float64
+		verdict, status, reportedModel, fingerprint               string
+		measuredDims                                              int
+		evidence, anomalies                                       []byte
+		measuredAt                                                *string
+	)
+	err = h.db.QueryRow(r.Context(), `
 			SELECT credibility_score::float8,
 			       identity_score::float8,
 			       capability_score::float8,
@@ -202,53 +203,53 @@ func (h *Handler) handleModelCredibilityDetail(w http.ResponseWriter, r *http.Re
 			&verdict, &status, &reportedModel, &fingerprint,
 			&measuredDims, &evidence, &anomalies, &measuredAt)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "no credibility verdict for this node")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "no credibility verdict for this node", nil)
 		return
 	}
 	out := map[string]any{
-		"credential_id":     credentialID,
-		"raw_model_name":   rawModel,
-		"credibility_score": credibility,
-		"identity_score":    identity,
-		"capability_score":  capability,
-		"consistency_score": consistency,
-		"reference_score":   reference,
-		"verdict":           verdict,
-		"status":            status,
-		"reported_model":    reportedModel,
-		"system_fingerprint": fingerprint,
+		"credential_id":       credentialID,
+		"raw_model_name":      rawModel,
+		"credibility_score":   credibility,
+		"identity_score":      identity,
+		"capability_score":    capability,
+		"consistency_score":   consistency,
+		"reference_score":     reference,
+		"verdict":             verdict,
+		"status":              status,
+		"reported_model":      reportedModel,
+		"system_fingerprint":  fingerprint,
 		"measured_dimensions": measuredDims,
-		"evidence":          jsonRaw(evidence),
-		"anomalies":         jsonRaw(anomalies),
+		"evidence":            jsonRaw(evidence),
+		"anomalies":           jsonRaw(anomalies),
 	}
 	if measuredAt != nil {
 		out["measured_at"] = *measuredAt
 	}
-	writeJSON(w, http.StatusOK, out)
+	respPkg.WriteJSON(w, http.StatusOK, out)
 }
 
 // handleModelCredibilityHistory returns the verdict time-series of one node.
 func (h *Handler) handleModelCredibilityHistory(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	q := r.URL.Query()
 	credentialID, err := strconv.ParseInt(q.Get("credential_id"), 10, 64)
 	if err != nil || credentialID <= 0 {
-		writeError(w, http.StatusBadRequest, "credential_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "credential_id required", nil)
 		return
 	}
 	rawModel := q.Get("raw_model_name")
 	if rawModel == "" {
-		writeError(w, http.StatusBadRequest, "raw_model_name required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "raw_model_name required", nil)
 		return
 	}
 	limit := 50
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n <= 0 {
-			writeError(w, http.StatusBadRequest, "invalid limit")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid limit", nil)
 			return
 		}
 		limit = n
@@ -258,7 +259,7 @@ func (h *Handler) handleModelCredibilityHistory(w http.ResponseWriter, r *http.R
 		writeInternalErr(w, "query", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, runs)
+	respPkg.WriteJSON(w, http.StatusOK, runs)
 }
 
 // modelCredibilityTriggerReq is the body of POST /trigger.
@@ -271,20 +272,20 @@ type modelCredibilityTriggerReq struct {
 // node. Costs one small upstream request.
 func (h *Handler) handleModelCredibilityTrigger(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "POST required")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "POST required", nil)
 		return
 	}
 	if h.modelCredibilityBackend == nil {
-		writeError(w, http.StatusServiceUnavailable, "model-credibility worker not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "model-credibility worker not configured", nil)
 		return
 	}
 	var req modelCredibilityTriggerReq
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("invalid body: %v", err))
+		respPkg.WriteJSONError(w, http.StatusBadRequest, fmt.Sprintf("invalid body: %v", err), nil)
 		return
 	}
 	if req.CredentialID <= 0 || req.RawModelName == "" {
-		writeError(w, http.StatusBadRequest, "credential_id and raw_model_name required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "credential_id and raw_model_name required", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
@@ -294,7 +295,7 @@ func (h *Handler) handleModelCredibilityTrigger(w http.ResponseWriter, r *http.R
 		writeInternalErr(w, "scan failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	respPkg.WriteJSON(w, http.StatusOK, res)
 }
 
 // handleModelCredibilityScan runs a full scan over all active nodes.
@@ -304,11 +305,11 @@ func (h *Handler) handleModelCredibilityTrigger(w http.ResponseWriter, r *http.R
 // likely to trip upstream rate limits (which would poison the results).
 func (h *Handler) handleModelCredibilityScan(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "POST required")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "POST required", nil)
 		return
 	}
 	if h.modelCredibilityBackend == nil {
-		writeError(w, http.StatusServiceUnavailable, "model-credibility worker not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "model-credibility worker not configured", nil)
 		return
 	}
 	// A full scan may take a while (one request per node, serial).
@@ -319,7 +320,7 @@ func (h *Handler) handleModelCredibilityScan(w http.ResponseWriter, r *http.Requ
 		writeInternalErr(w, "scan failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"scanned": scanned})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"scanned": scanned})
 }
 
 // jsonRaw returns the raw JSON bytes as a decoded value so the response

@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -13,7 +14,7 @@ import (
 // Path: /api/models/name-mapping
 func (h *Handler) handleModelNameMapping(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -31,7 +32,7 @@ func (h *Handler) handleModelNameMapping(w http.ResponseWriter, r *http.Request)
 		case http.MethodPost:
 			h.createModelNameMapping(w, r)
 		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 		return
 	}
@@ -67,7 +68,7 @@ func (h *Handler) handleModelNameMapping(w http.ResponseWriter, r *http.Request)
 	case http.MethodDelete:
 		h.deleteModelNameMapping(w, r, id)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -120,7 +121,7 @@ func (h *Handler) listModelNameMappings(w http.ResponseWriter, r *http.Request) 
 	err := h.db.QueryRow(ctx, countQuery, countArgs...).Scan(&total)
 	if err != nil {
 		slog.Warn("model_name_mapping count failed", "error", err)
-		writeJSON(w, http.StatusOK, map[string]any{"items": []any{}, "total": 0, "error": err.Error()})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": []any{}, "total": 0, "error": err.Error()})
 		return
 	}
 
@@ -147,7 +148,7 @@ func (h *Handler) listModelNameMappings(w http.ResponseWriter, r *http.Request) 
 	rows, err := h.db.Query(ctx, listQuery, listArgs...)
 	if err != nil {
 		slog.Warn("model_name_mapping list failed", "error", err)
-		writeJSON(w, http.StatusOK, map[string]any{"items": []any{}, "total": total, "error": err.Error()})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": []any{}, "total": total, "error": err.Error()})
 		return
 	}
 	defer rows.Close()
@@ -175,8 +176,7 @@ func (h *Handler) listModelNameMappings(w http.ResponseWriter, r *http.Request) 
 	if pageCount < 1 {
 		pageCount = 1
 	}
-
-	writeJSON(w, http.StatusOK, modelNameMappingListResponse{
+	respPkg.WriteJSON(w, http.StatusOK, modelNameMappingListResponse{
 		Items:     items,
 		Total:     total,
 		Page:      page,
@@ -195,7 +195,7 @@ type createModelNameMappingRequest struct {
 func (h *Handler) createModelNameMapping(w http.ResponseWriter, r *http.Request) {
 	var req createModelNameMappingRequest
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON in request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON in request body", nil)
 		return
 	}
 
@@ -203,7 +203,7 @@ func (h *Handler) createModelNameMapping(w http.ResponseWriter, r *http.Request)
 	req.StandardizedName = strings.TrimSpace(req.StandardizedName)
 
 	if req.RawModelName == "" || req.StandardizedName == "" {
-		writeError(w, http.StatusBadRequest, "raw_model_name and standardized_name are required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "raw_model_name and standardized_name are required", nil)
 		return
 	}
 
@@ -223,11 +223,10 @@ func (h *Handler) createModelNameMapping(w http.ResponseWriter, r *http.Request)
 	`, req.RawModelName, req.StandardizedName, req.Description, getUsername(r)).Scan(&id)
 	if err != nil {
 		slog.Warn("create model_name_mapping failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "insert failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "insert failed", nil)
 		return
 	}
-
-	writeJSON(w, http.StatusCreated, map[string]any{"id": id, "message": "created"})
+	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{"id": id, "message": "created"})
 }
 
 // getModelNameMapping returns a single model name mapping
@@ -249,11 +248,10 @@ func (h *Handler) getModelNameMapping(w http.ResponseWriter, r *http.Request, id
 		&item.CreatedAt, &item.UpdatedAt, &item.CreatedBy,
 	)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "not found", nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, item)
+	respPkg.WriteJSON(w, http.StatusOK, item)
 }
 
 type updateModelNameMappingRequest struct {
@@ -266,7 +264,7 @@ type updateModelNameMappingRequest struct {
 func (h *Handler) updateModelNameMapping(w http.ResponseWriter, r *http.Request, id int) {
 	var req updateModelNameMappingRequest
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON in request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON in request body", nil)
 		return
 	}
 
@@ -295,7 +293,7 @@ func (h *Handler) updateModelNameMapping(w http.ResponseWriter, r *http.Request,
 	}
 
 	if len(setClauses) == 0 {
-		writeError(w, http.StatusBadRequest, "nothing to update")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "nothing to update", nil)
 		return
 	}
 
@@ -318,7 +316,7 @@ func (h *Handler) updateModelNameMapping(w http.ResponseWriter, r *http.Request,
 		// Delete old and insert new
 		_, err = h.db.Exec(ctx, "DELETE FROM model_name_mapping WHERE id = $1", id)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "delete failed")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "delete failed", nil)
 			return
 		}
 
@@ -330,15 +328,14 @@ func (h *Handler) updateModelNameMapping(w http.ResponseWriter, r *http.Request,
 			RETURNING id
 		`, newRaw, currentStd, currentDesc, getUsername(r)).Scan(&newID)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "insert failed")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "insert failed", nil)
 			return
 		}
 		if newID == 0 {
-			writeError(w, http.StatusConflict, "raw_model_name already exists")
+			respPkg.WriteJSONError(w, http.StatusConflict, "raw_model_name already exists", nil)
 			return
 		}
-
-		writeJSON(w, http.StatusOK, map[string]any{"id": newID, "message": "updated"})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"id": newID, "message": "updated"})
 		return
 	}
 
@@ -349,11 +346,10 @@ func (h *Handler) updateModelNameMapping(w http.ResponseWriter, r *http.Request,
 	_, updateErr := h.db.Exec(ctx, query, args...)
 	if updateErr != nil {
 		slog.Warn("update model_name_mapping failed", "error", updateErr)
-		writeError(w, http.StatusInternalServerError, "update failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "update failed", nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{"message": "updated"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"message": "updated"})
 }
 
 // deleteModelNameMapping deletes a model name mapping
@@ -370,22 +366,21 @@ func (h *Handler) deleteModelNameMapping(w http.ResponseWriter, r *http.Request,
 	}
 
 	if autoGenerated {
-		writeError(w, http.StatusForbidden, "cannot delete auto-generated mapping")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "cannot delete auto-generated mapping", nil)
 		return
 	}
 
 	result, err := h.db.Exec(ctx, "DELETE FROM model_name_mapping WHERE id = $1", id)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "delete failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "delete failed", nil)
 		return
 	}
 
 	if result.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "not found", nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{"message": "deleted"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"message": "deleted"})
 }
 
 // syncModelNameMappings syncs mappings from provider_models.standardized_name
@@ -411,8 +406,7 @@ func (h *Handler) syncModelNameMappings(w http.ResponseWriter, r *http.Request) 
 		writeInternalWriteErr(w, "sync failed", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":         "synced",
 		"provider_models": tag1.RowsAffected(),
 	})

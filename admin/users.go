@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -437,7 +438,7 @@ func (h *Handler) handleUsers(w http.ResponseWriter, r *http.Request) {
 		case http.MethodPost:
 			h.createUser(w, r)
 		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 		return
 	}
@@ -448,11 +449,11 @@ func (h *Handler) handleUsers(w http.ResponseWriter, r *http.Request) {
 		idStr = strings.TrimSuffix(idStr, "/password")
 		id, err := strconv.Atoi(idStr)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid user id")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid user id", nil)
 			return
 		}
 		if r.Method != http.MethodPut {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.resetUserPassword(w, r, id)
@@ -465,12 +466,12 @@ func (h *Handler) handleUsers(w http.ResponseWriter, r *http.Request) {
 		parts := strings.SplitN(idStr, "/model-policies", 2)
 		id, cerr := strconv.Atoi(parts[0])
 		if cerr != nil || id <= 0 {
-			writeError(w, http.StatusBadRequest, "invalid user id")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid user id", nil)
 			return
 		}
 		// 策略管理是平台级配置（跨租户影响数据面），限 super_admin。
 		if auth := GetAuthContext(r); auth != nil && !auth.HasRole("super_admin") && !auth.HasRole("admin_key") {
-			writeError(w, http.StatusForbidden, "super_admin role required for model policy management")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin role required for model policy management", nil)
 			return
 		}
 		h.handleUserModelPolicies(w, r, id, strings.TrimSuffix(parts[1], "/"))
@@ -482,11 +483,11 @@ func (h *Handler) handleUsers(w http.ResponseWriter, r *http.Request) {
 		parts := strings.SplitN(idStr, "/wallet", 2)
 		id, cerr := strconv.Atoi(parts[0])
 		if cerr != nil || id <= 0 {
-			writeError(w, http.StatusBadRequest, "invalid user id")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid user id", nil)
 			return
 		}
 		if r.Method != http.MethodPatch && r.Method != http.MethodPut {
-			writeError(w, http.StatusMethodNotAllowed, "wallet requires PATCH")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "wallet requires PATCH", nil)
 			return
 		}
 		h.updateUserWallet(w, r, id)
@@ -495,7 +496,7 @@ func (h *Handler) handleUsers(w http.ResponseWriter, r *http.Request) {
 
 	id, err := strconv.Atoi(idStr)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid user id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid user id", nil)
 		return
 	}
 
@@ -505,7 +506,7 @@ func (h *Handler) handleUsers(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.deleteUser(w, r, id)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -515,13 +516,13 @@ func (h *Handler) handleUsers(w http.ResponseWriter, r *http.Request) {
 func requireUserManager(w http.ResponseWriter, r *http.Request) bool {
 	auth := GetAuthContext(r)
 	if auth != nil && auth.HasRole("tenant_admin") && strings.TrimSpace(auth.TenantID) == "" {
-		writeError(w, http.StatusForbidden, "tenant scope unavailable")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "tenant scope unavailable", nil)
 		return false
 	}
 	if auth != nil && (auth.Role == "super_admin" || auth.HasRole("tenant_admin") || auth.Role == "admin_key") {
 		return true
 	}
-	writeError(w, http.StatusForbidden, "administrator role required")
+	respPkg.WriteJSONError(w, http.StatusForbidden, "administrator role required", nil)
 	return false
 }
 
@@ -586,16 +587,16 @@ type updateUserWalletRequest struct {
 func (h *Handler) updateUserWallet(w http.ResponseWriter, r *http.Request, id int) {
 	var req updateUserWalletRequest
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 	if req.CreditPolicy != nil && *req.CreditPolicy != "warn" && *req.CreditPolicy != "block" {
-		writeError(w, http.StatusBadRequest, "credit_policy must be 'warn' or 'block'")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "credit_policy must be 'warn' or 'block'", nil)
 		return
 	}
 	limitVal, setNull, keep, perr := parseCreditLimit(req.CreditLimitCredits)
 	if perr != nil {
-		writeError(w, http.StatusBadRequest, perr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, perr.Error(), nil)
 		return
 	}
 
@@ -644,11 +645,11 @@ func (h *Handler) updateUserWallet(w http.ResponseWriter, r *http.Request, id in
 		SELECT COALESCE(balance_credits, 0), credit_limit_credits, COALESCE(credit_policy, 'warn')
 		FROM user_credit_wallets WHERE user_id = $1
 	`, id).Scan(&balance, &limit, &policy); err != nil {
-		writeError(w, http.StatusNotFound, "user not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "user not found", nil)
 		return
 	}
 	b := balance
-	writeJSON(w, http.StatusOK, map[string]any{"wallet": orgWalletInfo{BalanceCredits: &b, CreditLimitCredits: limit, CreditPolicy: policy}})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"wallet": orgWalletInfo{BalanceCredits: &b, CreditLimitCredits: limit, CreditPolicy: policy}})
 }
 
 func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
@@ -708,25 +709,25 @@ func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
 	if users == nil {
 		users = []userInfo{}
 	}
-	writeJSON(w, http.StatusOK, users)
+	respPkg.WriteJSON(w, http.StatusOK, users)
 }
 
 func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 	var req createUserRequest
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 	if req.Username == "" || req.Password == "" {
-		writeError(w, http.StatusBadRequest, "username and password are required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "username and password are required", nil)
 		return
 	}
 	if len(req.Password) < 8 {
-		writeError(w, http.StatusBadRequest, "password must be at least 8 characters")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "password must be at least 8 characters", nil)
 		return
 	}
 	if err := ValidatePasswordComplexity(req.Password); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	if req.TenantID == "" {
@@ -735,11 +736,11 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 	// tenant_admin can only create users in their own tenant, and only with role tenant_admin
 	if IsTenantAdmin(r) {
 		if req.TenantID != GetTenantID(r) {
-			writeError(w, http.StatusForbidden, "tenant_admin can only create users in own tenant")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin can only create users in own tenant", nil)
 			return
 		}
 		if req.Role == RoleSuperAdmin {
-			writeError(w, http.StatusForbidden, "tenant_admin cannot create super_admin users")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin cannot create super_admin users", nil)
 			return
 		}
 	}
@@ -749,11 +750,11 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 	err := h.userDB().QueryRow(ctxCheck, `SELECT status FROM tenants WHERE code = $1`, req.TenantID).Scan(&tenantStatus)
 	cancelCheck()
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "tenant does not exist: "+req.TenantID)
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tenant does not exist: "+req.TenantID, nil)
 		return
 	}
 	if tenantStatus == "disabled" {
-		writeError(w, http.StatusBadRequest, "cannot create user in disabled tenant: "+req.TenantID)
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "cannot create user in disabled tenant: "+req.TenantID, nil)
 		return
 	}
 	if req.Role == "" {
@@ -763,7 +764,7 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 	//   super_admin 只允许落在 default 租户 ⇒ 非 default 租户只能建
 	//   tenant_admin 或 user。
 	if err := ValidateAssignableRole(req.Role, req.TenantID); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	// ★ 授予层级链（2026-12-02 用户综合信息轮）：只能授**低于自己**的角色。
@@ -772,7 +773,7 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 	grantChainRole := actorGrantRole(r)
 	if grantChainRole != "" {
 		if err := ValidateRoleGrant(grantChainRole, req.Role); err != nil {
-			writeError(w, http.StatusForbidden, err.Error())
+			respPkg.WriteJSONError(w, http.StatusForbidden, err.Error(), nil)
 			return
 		}
 	}
@@ -781,19 +782,19 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 	createRoles := effectiveLoginRoles(req.Role, req.Roles)
 	for _, r := range createRoles {
 		if err := ValidateAssignableRole(r, req.TenantID); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
 		if grantChainRole != "" {
 			if err := ValidateRoleGrant(grantChainRole, r); err != nil {
-				writeError(w, http.StatusForbidden, err.Error())
+				respPkg.WriteJSONError(w, http.StatusForbidden, err.Error(), nil)
 				return
 			}
 		}
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "password hash failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "password hash failed", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -808,14 +809,14 @@ func (h *Handler) createUser(w http.ResponseWriter, r *http.Request) {
 	)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
-			writeError(w, http.StatusConflict, "username already exists")
+			respPkg.WriteJSONError(w, http.StatusConflict, "username already exists", nil)
 			return
 		}
 		writeInternalWriteErr(w, "create user failed", err)
 		return
 	}
 	h.writeAuditLog(r, "user.create", "user", u.ID, fmt.Sprintf("username=%s role=%s tenant=%s", u.Username, u.Role, u.TenantID))
-	writeJSON(w, http.StatusCreated, u)
+	respPkg.WriteJSON(w, http.StatusCreated, u)
 }
 
 func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
@@ -824,7 +825,7 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 	}
 	var req updateUserRequest
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 	// 目标用户的租户与当前角色：租户边界判定、角色不变量、审计「旧角色→新角色」
@@ -845,7 +846,7 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 	}
 	// tenant_admin can only update users in their own tenant
 	if IsTenantAdmin(r) && targetTenant != GetTenantID(r) {
-		writeError(w, http.StatusForbidden, "tenant_admin can only update users in own tenant")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin can only update users in own tenant", nil)
 		return
 	}
 	// ⑥ 操作对象层级闸（2026-12-04 审计轮，授予链的对偶面）：tenant_admin
@@ -854,19 +855,19 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 	//   super_admin）不受影响。
 	if actorRole := actorGrantRole(r); actorRole != "" && targetRole != "" {
 		if err := ValidateActorOverTarget(actorRole, targetRole); err != nil {
-			writeError(w, http.StatusForbidden, err.Error())
+			respPkg.WriteJSONError(w, http.StatusForbidden, err.Error(), nil)
 			return
 		}
 	}
 	if req.Role != nil {
 		// ② tenant_admin 永远不能授予 super_admin（与租户无关）。
 		if *req.Role == RoleSuperAdmin && IsTenantAdmin(r) {
-			writeError(w, http.StatusForbidden, "tenant_admin cannot set super_admin role")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin cannot set super_admin role", nil)
 			return
 		}
 		// ① 角色闭集 + ③ 租户不变量（与 createUser 同一份口径）。
 		if err := ValidateAssignableRole(*req.Role, targetTenant); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
 		// ⑤ 授予层级链（2026-12-02 用户综合信息轮）：只能授**低于自己**的角色
@@ -874,7 +875,7 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 		//   与租户不变量是两条独立闸：先层级、后租户。
 		if actorRole := actorGrantRole(r); actorRole != "" {
 			if err := ValidateRoleGrant(actorRole, *req.Role); err != nil {
-				writeError(w, http.StatusForbidden, err.Error())
+				respPkg.WriteJSONError(w, http.StatusForbidden, err.Error(), nil)
 				return
 			}
 		}
@@ -885,7 +886,7 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 			err := h.userDB().QueryRow(ctxOthers, `SELECT count(*) FROM users WHERE role = $1 AND enabled AND id <> $2`, RoleSuperAdmin, id).Scan(&others)
 			cancelOthers()
 			if err == nil && others == 0 {
-				writeError(w, http.StatusConflict, "cannot demote the last super_admin")
+				respPkg.WriteJSONError(w, http.StatusConflict, "cannot demote the last super_admin", nil)
 				return
 			}
 		}
@@ -905,13 +906,13 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 		grantChainRole := actorGrantRole(r)
 		for _, r := range normalized {
 			if err := ValidateAssignableRole(r, targetTenant); err != nil {
-				writeError(w, http.StatusBadRequest, err.Error())
+				respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 				return
 			}
 			// 授予层级链（同主角色口径）：逐成员判「授低于自己」。
 			if grantChainRole != "" {
 				if err := ValidateRoleGrant(grantChainRole, r); err != nil {
-					writeError(w, http.StatusForbidden, err.Error())
+					respPkg.WriteJSONError(w, http.StatusForbidden, err.Error(), nil)
 					return
 				}
 			}
@@ -954,7 +955,7 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 	// 组织的钱包/模型策略全按 tenant_id 隔离，跨租户 org_id 等于租户逃逸通道）。
 	if req.OrgID != nil {
 		if *req.OrgID < 0 {
-			writeError(w, http.StatusBadRequest, "org_id must be >= 0 (0 = clear org membership)")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "org_id must be >= 0 (0 = clear org membership)", nil)
 			return
 		}
 		if *req.OrgID > 0 {
@@ -966,8 +967,8 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 				return
 			}
 			if !ok {
-				writeError(w, http.StatusBadRequest,
-					"org not found in user's tenant or disabled (org_id must reference an enabled organization in the same tenant)")
+				respPkg.WriteJSONError(w, http.StatusBadRequest,
+					"org not found in user's tenant or disabled (org_id must reference an enabled organization in the same tenant)", nil)
 				return
 			}
 		}
@@ -981,16 +982,16 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 	}
 	if req.Password != nil {
 		if len(*req.Password) < 8 {
-			writeError(w, http.StatusBadRequest, "password must be at least 8 characters")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "password must be at least 8 characters", nil)
 			return
 		}
 		if err := ValidatePasswordComplexity(*req.Password); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
 		hash, err := bcrypt.GenerateFromPassword([]byte(*req.Password), bcrypt.DefaultCost)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "password hash failed")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "password hash failed", nil)
 			return
 		}
 		sets = append(sets, "password_hash = $"+strconv.Itoa(argIdx), "must_change_password = TRUE")
@@ -998,7 +999,7 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 		argIdx++
 	}
 	if len(sets) == 0 {
-		writeError(w, http.StatusBadRequest, "no fields to update")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "no fields to update", nil)
 		return
 	}
 	sets = append(sets, "updated_at = now()")
@@ -1019,7 +1020,7 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 	)
 	if err != nil {
 		slog.Warn("admin updateUser: update scan failed", "user_id", id, "error", err)
-		writeError(w, http.StatusNotFound, "user not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "user not found", nil)
 		return
 	}
 	// org_id → org 精简引用（与 listOrgMembers 的 orgRef 同形状；NULL = 无组织）。
@@ -1052,7 +1053,7 @@ func (h *Handler) updateUser(w http.ResponseWriter, r *http.Request, id int) {
 		auditDetail += " password_changed=true"
 	}
 	h.writeAuditLog(r, "user.update", "user", u.ID, auditDetail)
-	writeJSON(w, http.StatusOK, u)
+	respPkg.WriteJSON(w, http.StatusOK, u)
 }
 
 func (h *Handler) deleteUser(w http.ResponseWriter, r *http.Request, id int) {
@@ -1068,11 +1069,11 @@ func (h *Handler) deleteUser(w http.ResponseWriter, r *http.Request, id int) {
 			return
 		}
 		if userTenant != GetTenantID(r) {
-			writeError(w, http.StatusForbidden, "tenant_admin can only delete users in own tenant")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin can only delete users in own tenant", nil)
 			return
 		}
 		if err := ValidateActorOverTarget(RoleTenantAdmin, userRole); err != nil {
-			writeError(w, http.StatusForbidden, err.Error())
+			respPkg.WriteJSONError(w, http.StatusForbidden, err.Error(), nil)
 			return
 		}
 	}
@@ -1084,11 +1085,11 @@ func (h *Handler) deleteUser(w http.ResponseWriter, r *http.Request, id int) {
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "user not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "user not found", nil)
 		return
 	}
 	h.writeAuditLog(r, "user.delete", "user", id, fmt.Sprintf("user_id=%d", id))
-	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
 func (h *Handler) resetUserPassword(w http.ResponseWriter, r *http.Request, id int) {
@@ -1104,11 +1105,11 @@ func (h *Handler) resetUserPassword(w http.ResponseWriter, r *http.Request, id i
 			return
 		}
 		if userTenant != GetTenantID(r) {
-			writeError(w, http.StatusForbidden, "tenant_admin can only reset passwords for users in own tenant")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin can only reset passwords for users in own tenant", nil)
 			return
 		}
 		if err := ValidateActorOverTarget(RoleTenantAdmin, userRole); err != nil {
-			writeError(w, http.StatusForbidden, err.Error())
+			respPkg.WriteJSONError(w, http.StatusForbidden, err.Error(), nil)
 			return
 		}
 	}
@@ -1116,20 +1117,20 @@ func (h *Handler) resetUserPassword(w http.ResponseWriter, r *http.Request, id i
 		Password string `json:"password"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 	if len(req.Password) < 8 {
-		writeError(w, http.StatusBadRequest, "password must be at least 8 characters")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "password must be at least 8 characters", nil)
 		return
 	}
 	if err := ValidatePasswordComplexity(req.Password); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "password hash failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "password hash failed", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -1140,7 +1141,7 @@ func (h *Handler) resetUserPassword(w http.ResponseWriter, r *http.Request, id i
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "user not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "user not found", nil)
 		return
 	}
 	// R56 audit: an admin-forced reset (e.g. credential-leak response) must
@@ -1155,24 +1156,25 @@ func (h *Handler) resetUserPassword(w http.ResponseWriter, r *http.Request, id i
 		)
 	}
 	h.writeAuditLog(r, "user.reset_password", "user", id, fmt.Sprintf("user_id=%d password_reset_by_admin", id))
-	writeJSON(w, http.StatusOK, map[string]string{"status": "password_reset"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"status": "password_reset"})
 }
 
 func (h *Handler) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	auth := GetAuthContext(r)
 	if auth == nil {
-		writeError(w, http.StatusUnauthorized, "not authenticated")
+		respPkg.WriteJSONError(w, http.StatusUnauthorized, "not authenticated", nil)
 		return
 	}
 	if h.db == nil {
-		// Without DB we can't load the user, but the JWT is valid. Return
-		// a minimal userInfo synthesized from the JWT claims so the SPA can
-		// keep working in offline / no-DB mode.
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.
+			// Without DB we can't load the user, but the JWT is valid. Return
+			// a minimal userInfo synthesized from the JWT claims so the SPA can
+			// keep working in offline / no-DB mode.
+			WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	// AdminMiddleware now only accepts JWT (no sk-* fallback), so auth.IsJWT is always true
@@ -1184,7 +1186,7 @@ func (h *Handler) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 		FROM users WHERE id = $1
 	`, auth.UserID).Scan(&u.ID, &u.TenantID, &u.Username, &u.DisplayName, &u.Email, &u.Role, &u.Roles, &u.Enabled, &u.MustChangePassword, &u.LastLoginAt, &u.CreatedAt)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "user not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "user not found", nil)
 		return
 	}
 
@@ -1194,13 +1196,14 @@ func (h *Handler) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 	// but no JWT in localStorage (e.g., logged in before the unified-auth change).
 	token, expiresAt, signErr := SignTokenWithRoles(u.ID, u.TenantID, u.Username, u.Role, effectiveLoginRoles(u.Role, u.Roles), h.secret, u.MustChangePassword)
 	if signErr != nil {
-		// Don't fail the /me call if signing fails — just return user info
-		writeJSON(w, http.StatusOK, u)
+		respPkg.
+			// Don't fail the /me call if signing fails — just return user info
+			WriteJSON(w, http.StatusOK, u)
 		return
 	}
 	// Refresh the HttpOnly cookie too
 	setSessionCookie(w, r, token, expiresAt)
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"access_token": token,
 		"expires_at":   expiresAt.Format(time.RFC3339),
 		"user":         u,
@@ -1209,21 +1212,21 @@ func (h *Handler) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPut {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	auth := GetAuthContext(r)
 	if auth == nil || !auth.IsJWT {
-		writeError(w, http.StatusUnauthorized, "jwt authentication required")
+		respPkg.WriteJSONError(w, http.StatusUnauthorized, "jwt authentication required", nil)
 		return
 	}
 	var req changePasswordRequest
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 	if len(req.NewPassword) < 8 {
-		writeError(w, http.StatusBadRequest, "new password must be at least 8 characters")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "new password must be at least 8 characters", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -1235,7 +1238,7 @@ func (h *Handler) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(currentHash), []byte(req.OldPassword)); err != nil {
-		writeError(w, http.StatusForbidden, "old password is incorrect")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "old password is incorrect", nil)
 		return
 	}
 	newHash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
@@ -1245,7 +1248,7 @@ func (h *Handler) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	_, err = h.policyDB().Exec(ctx, `UPDATE users SET password_hash = $1, must_change_password = FALSE, updated_at = now() WHERE id = $2`, string(newHash), auth.UserID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "update failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "update failed", nil)
 		return
 	}
 	// B4 (2026-09-22): revoke every token issued before now — old JWTs stay
@@ -1260,5 +1263,5 @@ func (h *Handler) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		)
 	}
 	h.writeAuditLog(r, "user.change_password", "user", auth.UserID, "self")
-	writeJSON(w, http.StatusOK, map[string]string{"status": "password_changed"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"status": "password_changed"})
 }

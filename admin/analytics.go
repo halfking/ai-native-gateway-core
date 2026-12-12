@@ -29,6 +29,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kaixuan/llm-gateway-go/internal/probekind"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // SpecifiedModelTaskKey is the synthetic task_type label used to bucket
@@ -343,7 +344,7 @@ func (h *AnalyticsHandlers) handleMatrix(w http.ResponseWriter, r *http.Request)
 
 	windowLabel, windowDur, err := parseAnalyticsWindow(r.URL.Query().Get("window"))
 	if err != nil {
-		writeJSONErr(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -351,7 +352,7 @@ func (h *AnalyticsHandlers) handleMatrix(w http.ResponseWriter, r *http.Request)
 	// 此前 start/end 被静默忽略 ⇒ 前端组件里选的自定义区间拿到的是别的窗口。
 	statsRange, rangeErr := parseStatsTimeRange(r, 7)
 	if rangeErr != nil {
-		writeJSONErr(w, http.StatusBadRequest, rangeErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, rangeErr.Error(), nil)
 		return
 	}
 	customRange := statsRange.Custom
@@ -364,12 +365,12 @@ func (h *AnalyticsHandlers) handleMatrix(w http.ResponseWriter, r *http.Request)
 		rowDim = "task_type"
 	}
 	if rowDim != "task_type" && rowDim != "work_type" {
-		writeJSONErr(w, http.StatusBadRequest, "row must be task_type or work_type")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "row must be task_type or work_type", nil)
 		return
 	}
 	metric, err := parseAnalyticsMetric(r.URL.Query().Get("metric"))
 	if err != nil {
-		writeJSONErr(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -388,7 +389,7 @@ func (h *AnalyticsHandlers) handleMatrix(w http.ResponseWriter, r *http.Request)
 	if useMV {
 		query, err = buildMatrixQueryMaterialized(rowDim, metric)
 		if err != nil {
-			writeJSONErr(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
 		tenantFrag, tenantArgs, _ := tenantLogsClause(r, 1)
@@ -417,7 +418,7 @@ func (h *AnalyticsHandlers) handleMatrix(w http.ResponseWriter, r *http.Request)
 		}
 		query, err = buildMatrixQuery(rowDim, metric, timeWhere)
 		if err != nil {
-			writeJSONErr(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
 		if tenantFrag != "" {
@@ -506,8 +507,7 @@ func (h *AnalyticsHandlers) handleMatrix(w http.ResponseWriter, r *http.Request)
 			cells[i][j] = sum
 		}
 	}
-
-	writeJSONOk(w, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"rows":  rowKeys,
 		"cols":  colKeys,
 		"cells": cells,
@@ -531,7 +531,7 @@ func (h *AnalyticsHandlers) handleFlow(w http.ResponseWriter, r *http.Request) {
 
 	windowLabel, windowDur, err := parseAnalyticsWindow(r.URL.Query().Get("window"))
 	if err != nil {
-		writeJSONErr(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -539,7 +539,7 @@ func (h *AnalyticsHandlers) handleFlow(w http.ResponseWriter, r *http.Request) {
 	// 此前 start/end 被静默忽略 ⇒ 前端组件里选的自定义区间拿到的是别的窗口。
 	statsRange, rangeErr := parseStatsTimeRange(r, 7)
 	if rangeErr != nil {
-		writeJSONErr(w, http.StatusBadRequest, rangeErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, rangeErr.Error(), nil)
 		return
 	}
 	customRange := statsRange.Custom
@@ -744,8 +744,7 @@ func (h *AnalyticsHandlers) handleFlow(w http.ResponseWriter, r *http.Request) {
 		}
 		return nodes[i].Label < nodes[j].Label
 	})
-
-	writeJSONOk(w, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"nodes": nodes,
 		"links": links,
 		"meta": map[string]string{
@@ -777,7 +776,7 @@ func (h *AnalyticsHandlers) handleModelTaskIndex(w http.ResponseWriter, r *http.
 		return
 	}
 	if !latestBucket.Valid {
-		writeJSONOk(w, map[string]interface{}{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 			"bucket":  nil,
 			"items":   []map[string]interface{}{},
 			"warning": "model_task_index is empty; awaiting first bg worker refresh",
@@ -862,8 +861,7 @@ func (h *AnalyticsHandlers) handleModelTaskIndex(w http.ResponseWriter, r *http.
 	if writeAggRowsErr(w, r.Context(), "analytics model-task index", rows.Err()) {
 		return
 	}
-
-	writeJSONOk(w, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"bucket": bucket.Format(time.RFC3339),
 		"items":  items,
 	})
@@ -880,7 +878,7 @@ func (h *AnalyticsHandlers) handleDecisionReplay(w http.ResponseWriter, r *http.
 	prefix := "/api/admin/auto-route/analytics/decision/"
 	reqID := strings.TrimSpace(strings.TrimPrefix(r.URL.Path, prefix))
 	if reqID == "" {
-		writeJSONErr(w, http.StatusBadRequest, "request_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "request_id required", nil)
 		return
 	}
 
@@ -1081,8 +1079,7 @@ func (h *AnalyticsHandlers) handleDecisionReplay(w http.ResponseWriter, r *http.
 		writeAutoRouteInternalErr(w, rdlErr)
 		return
 	}
-
-	writeJSONOk(w, out)
+	respPkg.WriteJSON(w, http.StatusOK, out)
 }
 
 // handleFunnel aggregates L2 credential funnel stats for a model in a time window.
@@ -1101,12 +1098,12 @@ func (h *AnalyticsHandlers) handleFunnel(w http.ResponseWriter, r *http.Request)
 	}
 	model := strings.TrimSpace(r.URL.Query().Get("model"))
 	if model == "" {
-		writeJSONErr(w, http.StatusBadRequest, "model parameter required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "model parameter required", nil)
 		return
 	}
 	windowLabel, windowDur, err := parseAnalyticsWindow(r.URL.Query().Get("window"))
 	if err != nil {
-		writeJSONErr(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	// 2026-11-23 批判式审计轮：同时接受真实区间 ?start=&end=（同 matrix/flow）。
@@ -1114,7 +1111,7 @@ func (h *AnalyticsHandlers) handleFunnel(w http.ResponseWriter, r *http.Request)
 	// 否则 funnel 内部的 exact/approximate/mixed 口径会互相打架。
 	statsRange, rangeErr := parseStatsTimeRange(r, 7)
 	if rangeErr != nil {
-		writeJSONErr(w, http.StatusBadRequest, rangeErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, rangeErr.Error(), nil)
 		return
 	}
 	customRange := statsRange.Custom
@@ -1144,7 +1141,7 @@ func (h *AnalyticsHandlers) handleFunnel(w http.ResponseWriter, r *http.Request)
 	// 两个不同历史区间会撞同一把键 ⇒ 串数据。宁可多查一次。
 	if !customRange {
 		if cached, ok := globalFunnelCache.get(cacheKey); ok {
-			writeJSONOk(w, cached)
+			respPkg.WriteJSON(w, http.StatusOK, cached)
 			return
 		}
 	}
@@ -1350,7 +1347,7 @@ func (h *AnalyticsHandlers) handleFunnel(w http.ResponseWriter, r *http.Request)
 	if !customRange {
 		globalFunnelCache.set(cacheKey, out)
 	}
-	writeJSONOk(w, out)
+	respPkg.WriteJSON(w, http.StatusOK, out)
 }
 
 // uuidVariants 返回同一请求 id 在两条腿上的可能形态，供 = ANY 匹配

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -78,7 +79,7 @@ func (h *Handler) systemTimezoneRouter(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPut:
 		h.systemTimezonePut(w, r)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -115,7 +116,7 @@ func (h *Handler) systemTimezoneGet(w http.ResponseWriter) {
 	view := timezoneView(name)
 	view["default"] = settings.DefaultSystemTimezone
 	view["choices"] = systemTimezoneChoices()
-	writeJSON(w, http.StatusOK, view)
+	respPkg.WriteJSON(w, http.StatusOK, view)
 }
 
 func (h *Handler) systemTimezonePut(w http.ResponseWriter, r *http.Request) {
@@ -123,22 +124,22 @@ func (h *Handler) systemTimezonePut(w http.ResponseWriter, r *http.Request) {
 		Timezone string `json:"timezone"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON body", nil)
 		return
 	}
 	name := strings.TrimSpace(body.Timezone)
 	if err := settings.ValidateTimezoneExported(name); err != nil {
-		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		respPkg.WriteJSONError(w, http.StatusUnprocessableEntity, err.Error(), nil)
 		return
 	}
 
 	if settings.Global == nil || h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "settings not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings not available", nil)
 		return
 	}
 	store, ok := h.dbSettingsStore()
 	if !ok {
-		writeError(w, http.StatusInternalServerError, "settings store not wired")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "settings store not wired", nil)
 		return
 	}
 
@@ -161,6 +162,5 @@ func (h *Handler) systemTimezonePut(w http.ResponseWriter, r *http.Request) {
 		OperatorRole: role,
 		ClientIP:     ip,
 	})
-
-	writeJSON(w, http.StatusOK, timezoneView(settings.SystemTimezoneName()))
+	respPkg.WriteJSON(w, http.StatusOK, timezoneView(settings.SystemTimezoneName()))
 }

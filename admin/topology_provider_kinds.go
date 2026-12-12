@@ -18,6 +18,7 @@ package admin
 // 成「未测量」而不是「没有直连供应商」。
 
 import (
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"time"
 )
@@ -29,17 +30,17 @@ type TopologyProviderKind struct {
 }
 
 type topologyProviderKindsResponse struct {
-	GeneratedAt time.Time               `json:"generated_at"`
-	Items       []TopologyProviderKind  `json:"items"`
-	Degraded    bool                    `json:"degraded"`
-	ErrorCode   string                  `json:"error_code,omitempty"`
+	GeneratedAt time.Time              `json:"generated_at"`
+	Items       []TopologyProviderKind `json:"items"`
+	Degraded    bool                   `json:"degraded"`
+	ErrorCode   string                 `json:"error_code,omitempty"`
 }
 
 // handleTopologyProviderKinds 投影 providers.code/kind 全表。
 // 表行数量级是几十（供应商目录），全量返回不需要分页/过滤参数。
 func (h *Handler) handleTopologyProviderKinds(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	// 注入口优先（单测 pgxmock），回落真实连接池 —— topologyStatsQuerier 同款。
@@ -56,7 +57,7 @@ func (h *Handler) handleTopologyProviderKinds(w http.ResponseWriter, r *http.Req
 	if querier == nil {
 		out.Degraded = true
 		out.ErrorCode = "db_unavailable"
-		writeJSON(w, http.StatusOK, out)
+		respPkg.WriteJSON(w, http.StatusOK, out)
 		return
 	}
 	// tenant_id='default'：供应商目录挂在 default 租户（与 providers.go 全部
@@ -65,7 +66,7 @@ func (h *Handler) handleTopologyProviderKinds(w http.ResponseWriter, r *http.Req
 	if err != nil {
 		out.Degraded = true
 		out.ErrorCode = "query_failed"
-		writeJSON(w, http.StatusOK, out)
+		respPkg.WriteJSON(w, http.StatusOK, out)
 		return
 	}
 	defer rows.Close()
@@ -75,7 +76,7 @@ func (h *Handler) handleTopologyProviderKinds(w http.ResponseWriter, r *http.Req
 			out.Degraded = true
 			out.ErrorCode = "scan_failed"
 			out.Items = []TopologyProviderKind{}
-			writeJSON(w, http.StatusOK, out)
+			respPkg.WriteJSON(w, http.StatusOK, out)
 			return
 		}
 		out.Items = append(out.Items, item)
@@ -83,8 +84,8 @@ func (h *Handler) handleTopologyProviderKinds(w http.ResponseWriter, r *http.Req
 	if err := rows.Err(); err != nil {
 		out.Degraded = true
 		out.ErrorCode = "rows_iter_failed"
-		writeJSON(w, http.StatusOK, out)
+		respPkg.WriteJSON(w, http.StatusOK, out)
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	respPkg.WriteJSON(w, http.StatusOK, out)
 }

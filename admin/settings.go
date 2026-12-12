@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/dispatch"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/middleware"
 	"github.com/kaixuan/llm-gateway-go/ratelimit"
 	"github.com/kaixuan/llm-gateway-go/settings"
@@ -39,7 +40,7 @@ func (h *Handler) registerSettingsRoutes(mux *http.ServeMux) {
 // GET /api/admin/fp-slot-policy
 func (h *Handler) getFpSlotPolicy(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
@@ -54,7 +55,7 @@ func (h *Handler) getFpSlotPolicy(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "failed to load fp_slot policy", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"enabled":            enabled,
 		"max_per_credential": maxPerCred,
 		"default_ratio":      defaultRatio,
@@ -80,7 +81,7 @@ func (h *Handler) fpSlotPolicyRouter(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/api/admin/fp-slot-policy/")
 	parts := strings.Split(rest, "/")
 	if len(parts) == 0 || parts[0] == "" {
-		writeError(w, http.StatusNotFound, "unknown fp-slot-policy endpoint")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown fp-slot-policy endpoint", nil)
 		return
 	}
 	key := "llmgw_" + parts[0] // normalize: UI sends "fp_slot_enabled" → "llmgw_fp_slot_enabled"
@@ -90,7 +91,7 @@ func (h *Handler) fpSlotPolicyRouter(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPut:
 		h.settingsPut(w, r, key, false, "")
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -113,7 +114,7 @@ func (h *Handler) settingsRouter(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && sub == "rollback":
 		h.settingsRollback(w, r, key, false, "")
 	default:
-		writeError(w, http.StatusNotFound, "unknown settings endpoint")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown settings endpoint", nil)
 	}
 }
 
@@ -124,7 +125,7 @@ func (h *Handler) tenantSettingsRouter(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/api/admin/tenant-settings/")
 	parts := strings.Split(rest, "/")
 	if len(parts) < 2 || parts[0] == "" || parts[1] == "" {
-		writeError(w, http.StatusNotFound, "unknown tenant settings endpoint")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown tenant settings endpoint", nil)
 		return
 	}
 	tid := parts[0]
@@ -135,7 +136,7 @@ func (h *Handler) tenantSettingsRouter(w http.ResponseWriter, r *http.Request) {
 	}
 	// Tenant settings require super_admin (Q3).
 	if !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "super_admin required for tenant settings")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin required for tenant settings", nil)
 		return
 	}
 	switch {
@@ -148,14 +149,14 @@ func (h *Handler) tenantSettingsRouter(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && sub == "rollback":
 		h.settingsRollback(w, r, key, true, tid)
 	default:
-		writeError(w, http.StatusNotFound, "unknown tenant settings endpoint")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown tenant settings endpoint", nil)
 	}
 }
 
 // settingsList returns all registered Specs with their effective values.
 func (h *Handler) settingsList(w http.ResponseWriter, r *http.Request) {
 	if settings.Global == nil {
-		writeError(w, http.StatusServiceUnavailable, "settings registry not initialised")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings registry not initialised", nil)
 		return
 	}
 	category := r.URL.Query().Get("category")
@@ -193,18 +194,18 @@ func (h *Handler) settingsList(w http.ResponseWriter, r *http.Request) {
 			"observability": sp.Observability,
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 // settingsGet returns a single setting with its effective value.
 func (h *Handler) settingsGet(w http.ResponseWriter, r *http.Request, key string, tenant bool, tid string) {
 	if settings.Global == nil {
-		writeError(w, http.StatusServiceUnavailable, "settings registry not initialised")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings registry not initialised", nil)
 		return
 	}
 	sp := settings.Global.Spec(key)
 	if sp == nil {
-		writeError(w, http.StatusNotFound, "unknown setting "+key)
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown setting "+key, nil)
 		return
 	}
 	// Platform view of a tenant-scoped spec: values live per tenant, there is
@@ -219,7 +220,7 @@ func (h *Handler) settingsGet(w http.ResponseWriter, r *http.Request, key string
 			writeInternalErr(w, "internal error (see server logs)", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"spec":   sp,
 			"value":  json.RawMessage(def),
 			"source": "default",
@@ -235,7 +236,7 @@ func (h *Handler) settingsGet(w http.ResponseWriter, r *http.Request, key string
 		writeInternalErr(w, "internal error (see server logs)", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"spec":   sp,
 		"value":  json.RawMessage(raw),
 		"source": src,
@@ -245,24 +246,24 @@ func (h *Handler) settingsGet(w http.ResponseWriter, r *http.Request, key string
 // settingsPut writes a value with validation and audit.
 func (h *Handler) settingsPut(w http.ResponseWriter, r *http.Request, key string, tenant bool, tid string) {
 	if settings.Global == nil {
-		writeError(w, http.StatusServiceUnavailable, "settings registry not initialised")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings registry not initialised", nil)
 		return
 	}
 	sp := settings.Global.Spec(key)
 	if sp == nil {
-		writeError(w, http.StatusNotFound, "unknown setting "+key)
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown setting "+key, nil)
 		return
 	}
 	// Platform route has no tenant context: a tenant-scoped spec cannot be
 	// written here (StoreDB.Set rejects ScopeTenant). Point at the tenant
 	// endpoint instead of surfacing a raw internal error.
 	if !tenant && sp.Scope == settings.ScopeTenant {
-		writeError(w, http.StatusBadRequest,
-			"tenant-scoped setting: use /api/admin/tenant-settings/{tid}/"+key)
+		respPkg.WriteJSONError(w, http.StatusBadRequest,
+			"tenant-scoped setting: use /api/admin/tenant-settings/{tid}/"+key, nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "settings not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings not available", nil)
 		return
 	}
 	// Permission gate.
@@ -272,7 +273,7 @@ func (h *Handler) settingsPut(w http.ResponseWriter, r *http.Request, key string
 	//   修复口径：任何写 PUT/POST 都要求 super_admin（settings 是平台级面，
 	//   没有「租户内自服务」语义；Safe 级的读不受影响）。
 	if !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "super_admin required for this setting")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin required for this setting", nil)
 		return
 	}
 
@@ -281,22 +282,22 @@ func (h *Handler) settingsPut(w http.ResponseWriter, r *http.Request, key string
 		ConfirmToken string          `json:"confirm_token,omitempty"`
 	}
 	if err := readJSONRequired(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	var v any
 	if err := json.Unmarshal(body.Value, &v); err != nil {
-		writeError(w, http.StatusBadRequest, "value is not valid JSON")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "value is not valid JSON", nil)
 		return
 	}
 	if err := sp.Validate(v); err != nil {
-		writeError(w, http.StatusBadRequest, "validation: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "validation: "+err.Error(), nil)
 		return
 	}
 
 	store, ok := h.dbSettingsStore()
 	if !ok {
-		writeError(w, http.StatusInternalServerError, "settings store not wired")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "settings store not wired", nil)
 		return
 	}
 
@@ -316,7 +317,7 @@ func (h *Handler) settingsPut(w http.ResponseWriter, r *http.Request, key string
 	}
 	if err != nil {
 		if errors.Is(err, settings.ErrNoRequestWriteSource) {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
 		writeInternalWriteErr(w, "save failed", err)
@@ -345,8 +346,7 @@ func (h *Handler) settingsPut(w http.ResponseWriter, r *http.Request, key string
 		OperatorRole: role,
 		ClientIP:     ip,
 	})
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":     "ok",
 		"old_value":  json.RawMessage(oldVal),
 		"new_value":  body.Value,
@@ -357,7 +357,7 @@ func (h *Handler) settingsPut(w http.ResponseWriter, r *http.Request, key string
 // settingsHistory returns the last 50 audit entries for a setting.
 func (h *Handler) settingsHistory(w http.ResponseWriter, r *http.Request, key, tid string) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not wired")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not wired", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -369,7 +369,7 @@ func (h *Handler) settingsHistory(w http.ResponseWriter, r *http.Request, key, t
 		writeInternalErr(w, "query failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": entries})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": entries})
 }
 
 // settingsRollback reverts a setting to its previous value.
@@ -391,18 +391,18 @@ func (h *Handler) settingsRollback(w http.ResponseWriter, r *http.Request, key s
 	//   更不该在 db 正常时吐一个误导性的「没有可回滚的历史值」。
 	if settings.Global != nil && !tenant {
 		if sp := settings.Global.Spec(key); sp != nil && sp.Scope == settings.ScopeTenant {
-			writeError(w, http.StatusBadRequest,
-				"tenant-scoped setting: use /api/admin/tenant-settings/{tid}/"+key)
+			respPkg.WriteJSONError(w, http.StatusBadRequest,
+				"tenant-scoped setting: use /api/admin/tenant-settings/{tid}/"+key, nil)
 			return
 		}
 	}
 	if settings.Global == nil || h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "settings not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings not available", nil)
 		return
 	}
 	store, ok := h.dbSettingsStore()
 	if !ok {
-		writeError(w, http.StatusInternalServerError, "settings store not wired")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "settings store not wired", nil)
 		return
 	}
 
@@ -411,7 +411,7 @@ func (h *Handler) settingsRollback(w http.ResponseWriter, r *http.Request, key s
 
 	sp := settings.Global.Spec(key)
 	if sp == nil {
-		writeError(w, http.StatusNotFound, "unknown setting "+key)
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown setting "+key, nil)
 		return
 	}
 	scope := sp.Scope
@@ -420,7 +420,7 @@ func (h *Handler) settingsRollback(w http.ResponseWriter, r *http.Request, key s
 	}
 	newVal, err := store.Rollback(scope, key, tid)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	if !tenant {
@@ -438,8 +438,7 @@ func (h *Handler) settingsRollback(w http.ResponseWriter, r *http.Request, key s
 		OperatorRole: role,
 		ClientIP:     ip,
 	})
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":         "ok",
 		"rolled_back_to": newVal,
 	})

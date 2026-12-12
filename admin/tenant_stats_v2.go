@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/kaixuan/llm-gateway-go/domains/metrics"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 type tenantStatsV2 struct {
@@ -31,21 +32,21 @@ type tenantStatsV2 struct {
 
 func (h *Handler) handleTenantStatsV2(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	code := r.PathValue("code")
 	if code == "" || (r.URL.Query().Get("tenant_id") != "" && r.URL.Query().Get("tenant_id") != code) {
-		writeError(w, http.StatusBadRequest, "tenant does not match the requested statistics scope")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tenant does not match the requested statistics scope", nil)
 		return
 	}
 	query, err := parseRequestStatsV2WithDefaultDays(r, code, 7)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "request metrics are unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are unavailable", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), usageAggregateTimeout)
@@ -56,7 +57,7 @@ func (h *Handler) handleTenantStatsV2(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !exists {
-		writeError(w, http.StatusNotFound, "tenant not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "tenant not found", nil)
 		return
 	}
 	result, err := metrics.ReadProjectedTenantActivity(ctx, h.db, query.MetricsFilter, query.Timezone)
@@ -65,7 +66,7 @@ func (h *Handler) handleTenantStatsV2(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !result.Ready {
-		writeError(w, http.StatusServiceUnavailable, "request metrics backfill is running")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics backfill is running", nil)
 		return
 	}
 	payload, err := projectedTenantStatsPayload(result, query)
@@ -73,7 +74,7 @@ func (h *Handler) handleTenantStatsV2(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "tenant request metrics response failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, payload)
+	respPkg.WriteJSON(w, http.StatusOK, payload)
 }
 
 func projectedTenantStatsPayload(result metrics.ProjectedAccountActivity, query metrics.RequestStatsQuery) (tenantStatsV2, error) {

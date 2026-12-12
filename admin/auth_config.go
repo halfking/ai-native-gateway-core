@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -79,7 +80,7 @@ func (h *Handler) handleAuthConfig(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPut:
 		h.updateAuthConfig(w, r)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -88,7 +89,7 @@ func (h *Handler) handleAuthConfig(w http.ResponseWriter, r *http.Request) {
 // GET /api/admin/auth-config
 func (h *Handler) getAuthConfig(w http.ResponseWriter, r *http.Request) {
 	if settings.Global == nil {
-		writeError(w, http.StatusServiceUnavailable, "settings not initialized")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings not initialized", nil)
 		return
 	}
 
@@ -121,8 +122,7 @@ func (h *Handler) getAuthConfig(w http.ResponseWriter, r *http.Request) {
 		},
 		Casdoor: casdoorCfg,
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // getCasdoorConfig retrieves Casdoor configuration from settings.
@@ -164,18 +164,18 @@ func (h *Handler) getCasdoorConfig() CasdoorAuthConfig {
 func (h *Handler) updateAuthConfig(w http.ResponseWriter, r *http.Request) {
 	// Permission check: only super_admin can update auth config.
 	if !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "super_admin required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin required", nil)
 		return
 	}
 
 	if settings.Global == nil {
-		writeError(w, http.StatusServiceUnavailable, "settings not initialized")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings not initialized", nil)
 		return
 	}
 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "failed to read request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "failed to read request body", nil)
 		return
 	}
 
@@ -183,13 +183,13 @@ func (h *Handler) updateAuthConfig(w http.ResponseWriter, r *http.Request) {
 		Casdoor CasdoorTestConfig `json:"casdoor"`
 	}
 	if err := json.Unmarshal(body, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON", nil)
 		return
 	}
 
 	store, ok := h.dbSettingsStore()
 	if !ok {
-		writeError(w, http.StatusInternalServerError, "settings store not wired")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "settings store not wired", nil)
 		return
 	}
 
@@ -236,8 +236,7 @@ func (h *Handler) updateAuthConfig(w http.ResponseWriter, r *http.Request) {
 	_, _ = store.Set(settings.ScopePlatform, "auth.casdoor.test_status", "untested")
 	_, _ = store.Set(settings.ScopePlatform, "auth.casdoor.test_message", "")
 	_, _ = store.Set(settings.ScopePlatform, "auth.casdoor.test_time", "")
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":  "ok",
 		"message": "Casdoor configuration updated successfully",
 	})
@@ -248,30 +247,30 @@ func (h *Handler) updateAuthConfig(w http.ResponseWriter, r *http.Request) {
 // POST /api/admin/auth-config/test
 func (h *Handler) handleAuthConfigTest(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	// Permission check: only super_admin can test auth config.
 	if !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "super_admin required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin required", nil)
 		return
 	}
 
 	if settings.Global == nil {
-		writeError(w, http.StatusServiceUnavailable, "settings not initialized")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings not initialized", nil)
 		return
 	}
 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "failed to read request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "failed to read request body", nil)
 		return
 	}
 
 	var req CasdoorTestRequest
 	if err := json.Unmarshal(body, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON", nil)
 		return
 	}
 
@@ -279,7 +278,7 @@ func (h *Handler) handleAuthConfigTest(w http.ResponseWriter, r *http.Request) {
 	if req.Config.Endpoint == "" || req.Config.ClientID == "" ||
 		req.Config.ClientSecret == "" || req.Config.Organization == "" ||
 		req.Config.Application == "" {
-		writeError(w, http.StatusBadRequest, "missing required Casdoor configuration fields")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing required Casdoor configuration fields", nil)
 		return
 	}
 
@@ -315,8 +314,7 @@ func (h *Handler) handleAuthConfigTest(w http.ResponseWriter, r *http.Request) {
 		Message: message,
 		Details: details,
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // testCasdoorConnection performs a connection test to Casdoor.
@@ -391,36 +389,36 @@ func (h *Handler) testCasdoorConnection(cfg CasdoorTestConfig) (bool, string, ma
 // POST /api/admin/auth-config/switch
 func (h *Handler) handleAuthConfigSwitch(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	// Permission check: only super_admin can switch auth mode.
 	if !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "super_admin required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin required", nil)
 		return
 	}
 
 	if settings.Global == nil {
-		writeError(w, http.StatusServiceUnavailable, "settings not initialized")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings not initialized", nil)
 		return
 	}
 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "failed to read request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "failed to read request body", nil)
 		return
 	}
 
 	var req AuthModeSwitchRequest
 	if err := json.Unmarshal(body, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON", nil)
 		return
 	}
 
 	// Validate mode.
 	if req.Mode != "native" && req.Mode != "casdoor" {
-		writeError(w, http.StatusBadRequest, "invalid auth mode: must be 'native' or 'casdoor'")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid auth mode: must be 'native' or 'casdoor'", nil)
 		return
 	}
 
@@ -432,14 +430,14 @@ func (h *Handler) handleAuthConfigSwitch(w http.ResponseWriter, r *http.Request)
 		}
 
 		if testStatus != "success" {
-			writeError(w, http.StatusBadRequest, "cannot switch to Casdoor: connection test not passed")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "cannot switch to Casdoor: connection test not passed", nil)
 			return
 		}
 	}
 
 	// Confirm token check (simple version: require non-empty).
 	if req.ConfirmToken == "" {
-		writeError(w, http.StatusBadRequest, "confirm_token required for safety")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "confirm_token required for safety", nil)
 		return
 	}
 
@@ -449,14 +447,14 @@ func (h *Handler) handleAuthConfigSwitch(w http.ResponseWriter, r *http.Request)
 	_ = json.Unmarshal(oldModeRaw, &oldMode)
 
 	if oldMode == req.Mode {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("already in %s mode", req.Mode))
+		respPkg.WriteJSONError(w, http.StatusBadRequest, fmt.Sprintf("already in %s mode", req.Mode), nil)
 		return
 	}
 
 	// Perform the switch.
 	store, ok := h.dbSettingsStore()
 	if !ok {
-		writeError(w, http.StatusInternalServerError, "settings store not wired")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "settings store not wired", nil)
 		return
 	}
 
@@ -480,8 +478,7 @@ func (h *Handler) handleAuthConfigSwitch(w http.ResponseWriter, r *http.Request)
 		OperatorRole: role,
 		ClientIP:     ip,
 	})
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"success":      true,
 		"old_mode":     oldMode,
 		"new_mode":     req.Mode,

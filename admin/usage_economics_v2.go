@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/metrics"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 type usageEconomicsMetaV2 struct {
@@ -121,26 +122,26 @@ func parseEconomicsQuery(r *http.Request, tenant string, cache bool) (metrics.Re
 
 func (h *Handler) handleUsageEconomicsV2(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	tenant, owner, allowed := requestStatsV2Scope(r)
 	if !allowed {
-		writeError(w, http.StatusForbidden, "request statistics require a resolved identity")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "request statistics require a resolved identity", nil)
 		return
 	}
 	cache := strings.HasSuffix(r.URL.Path, "/cache-economics")
 	query, group, err := parseEconomicsQuery(r, tenant, cache)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	if owner != "" && group == "intent" {
-		writeError(w, http.StatusForbidden, "session intent reporting requires administrator access")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "session intent reporting requires administrator access", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "request metrics are unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are unavailable", nil)
 		return
 	}
 	query.Owner = owner
@@ -149,7 +150,7 @@ func (h *Handler) handleUsageEconomicsV2(w http.ResponseWriter, r *http.Request)
 	result, err := metrics.ReadRequestStats(ctx, h.db, query)
 	if err != nil {
 		if IsMissingRelationError(err) {
-			writeError(w, http.StatusServiceUnavailable, "request metrics are not initialized")
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are not initialized", nil)
 			return
 		}
 		writeInternalErr(w, "request economics query failed", err)
@@ -160,7 +161,7 @@ func (h *Handler) handleUsageEconomicsV2(w http.ResponseWriter, r *http.Request)
 		writeInternalErr(w, "request economics response failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, payload)
+	respPkg.WriteJSON(w, http.StatusOK, payload)
 }
 
 func projectedEconomicsPayload(result metrics.RequestStats, group string) (any, error) {

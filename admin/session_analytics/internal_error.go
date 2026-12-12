@@ -18,11 +18,12 @@ import (
 	"net/http"
 
 	"github.com/kaixuan/llm-gateway-go/internal/httperr"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // writeInternalErr 落「统一 500 收口」的响应：★ 读超时 ⇒ 503 / 取消 ⇒ 499 /
 // 其余 ⇒ 500。★ **形状与 writeError 逐字相同**。
 func writeInternalErr(w http.ResponseWriter, op string, err error) {
 	slog.Error("sessionanalytics handler internal error", "op", op, "err", err)
-	writeError(w, httperr.Classify(err).Status(), op)
+	respPkg.WriteJSONError(w, httperr.Classify(err).Status(), op, nil)
 }

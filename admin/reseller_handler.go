@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // Reseller 渠道商模型（W4.3 渠道商门户）。
@@ -85,7 +86,8 @@ func (h *Handler) handleResellerDetail(w http.ResponseWriter, r *http.Request) {
 // resellerDBOr503 取 DB 面；**没有 DB 时回 503 并返回 false**。
 //
 // ★ 与仓内既有纪律同款：admin/keys.go:1475 遇 db==nil ⇒ 回 503
-//   「database not configured」⇒ ★ 不 panic、不假装成功 ★
+//
+//	「database not configured」⇒ ★ 不 panic、不假装成功 ★
 func (h *Handler) resellerDBOr503(w http.ResponseWriter) (resellerDB, bool) {
 	db := h.getResellerDB()
 	if db == nil {
@@ -136,8 +138,7 @@ func (h *Handler) listResellers(w http.ResponseWriter, r *http.Request) {
 		writeInternalErrStr(w, "Failed to iterate reseller rows", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, list)
+	respPkg.WriteJSON(w, http.StatusOK, list)
 }
 
 // getResellerDB 返回渠道商 DB 查询面（nil 注入面 → 用 h.db）。
@@ -229,8 +230,7 @@ func (h *Handler) createReseller(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}
-
-	writeJSON(w, http.StatusOK, rs)
+	respPkg.WriteJSON(w, http.StatusOK, rs)
 }
 
 // GET /api/resellers/:id：获取渠道商详情。
@@ -264,8 +264,7 @@ func (h *Handler) getResellerDetail(w http.ResponseWriter, r *http.Request, id s
 		writeInternalErrStr(w, "Failed to query reseller", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, &rs)
+	respPkg.WriteJSON(w, http.StatusOK, &rs)
 }
 
 // PUT /api/resellers/:id：更新渠道商（整单替换）。
@@ -350,6 +349,5 @@ func (h *Handler) updateReseller(w http.ResponseWriter, r *http.Request, id stri
 		writeInternalErrStr(w, "Failed to query updated reseller", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, &rs)
+	respPkg.WriteJSON(w, http.StatusOK, &rs)
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // HandoffLogsHandler — read-only admin endpoints over the handoff_logs table
@@ -59,16 +60,16 @@ func (h *HandoffLogsHandler) registerHandoffLogRoutes(mux *http.ServeMux, wrap f
 func (h *HandoffLogsHandler) handleSubrouter(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/api/admin/handoff/logs/")
 	if rest == "" || strings.Contains(rest, "/") {
-		writeError(w, http.StatusNotFound, "unknown handoff log endpoint")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown handoff log endpoint", nil)
 		return
 	}
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	id, err := strconv.Atoi(rest)
 	if err != nil || id <= 0 {
-		writeError(w, http.StatusBadRequest, "id must be a positive integer")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "id must be a positive integer", nil)
 		return
 	}
 	h.handleGet(w, r, id)
@@ -77,7 +78,7 @@ func (h *HandoffLogsHandler) handleSubrouter(w http.ResponseWriter, r *http.Requ
 // handleList returns a paginated list of handoff log rows, newest first.
 func (h *HandoffLogsHandler) handleList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	q := r.URL.Query()
@@ -175,7 +176,7 @@ func (h *HandoffLogsHandler) handleList(w http.ResponseWriter, r *http.Request) 
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"items":  out,
 			"limit":  limit,
 			"offset": offset,
@@ -222,12 +223,12 @@ func (h *HandoffLogsHandler) handleGet(w http.ResponseWriter, r *http.Request, i
 			&summaryEngine, &skillName, &durationMs, &newSessionID, &createdAt,
 			&summaryText, &handoffPrompt); err != nil {
 			if err == pgx.ErrNoRows {
-				writeError(w, http.StatusNotFound, "handoff log not found")
+				respPkg.WriteJSONError(w, http.StatusNotFound, "handoff log not found", nil)
 				return nil
 			}
 			return err
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"id":                  outID,
 			"session_id":          sessionID,
 			"tenant_id":           tenantID,
@@ -268,7 +269,7 @@ func (h *HandoffLogsHandler) handleGet(w http.ResponseWriter, r *http.Request, i
 // per day for the last `days` days (default 7).
 func (h *HandoffLogsHandler) handleStats(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	q := r.URL.Query()
@@ -380,8 +381,7 @@ func (h *HandoffLogsHandler) handleStats(w http.ResponseWriter, r *http.Request)
 		if err := engineRows.Err(); err != nil {
 			return err
 		}
-
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"days":         days,
 			"by_reason":    reasons,
 			"by_day":       daily,

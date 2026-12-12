@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/proxy"
 )
 
@@ -198,7 +199,7 @@ func undialableWarning(total, dialable int) string {
 
 func (h *Handler) handleProxySubscriptionsRoot(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	switch r.Method {
@@ -207,13 +208,13 @@ func (h *Handler) handleProxySubscriptionsRoot(w http.ResponseWriter, r *http.Re
 	case http.MethodPost:
 		h.createProxySubscription(w, r)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
 func (h *Handler) handleProxySubscriptions(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	remaining := strings.Trim(r.URL.Path[len("/api/proxy/subscriptions/"):], "/")
@@ -225,14 +226,14 @@ func (h *Handler) handleProxySubscriptions(w http.ResponseWriter, r *http.Reques
 	parts := strings.Split(remaining, "/")
 	id, err := parsePositiveID(parts[0])
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid subscription id: "+parts[0])
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid subscription id: "+parts[0], nil)
 		return
 	}
 
 	// /api/proxy/subscriptions/{id}/refresh
 	if len(parts) == 2 && parts[1] == "refresh" {
 		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.refreshProxySubscription(w, r, id)
@@ -241,14 +242,14 @@ func (h *Handler) handleProxySubscriptions(w http.ResponseWriter, r *http.Reques
 	// /api/proxy/subscriptions/{id}/health-check  POST
 	if len(parts) == 2 && parts[1] == "health-check" {
 		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.healthCheckProxySubscription(w, r, id)
 		return
 	}
 	if len(parts) != 1 {
-		writeError(w, http.StatusNotFound, "unknown proxy subscription route")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown proxy subscription route", nil)
 		return
 	}
 
@@ -260,13 +261,13 @@ func (h *Handler) handleProxySubscriptions(w http.ResponseWriter, r *http.Reques
 	case http.MethodDelete:
 		h.deleteProxySubscription(w, r, id)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
 func (h *Handler) handleProxyNodesRoot(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	switch r.Method {
@@ -275,13 +276,13 @@ func (h *Handler) handleProxyNodesRoot(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		h.createProxyNode(w, r)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
 func (h *Handler) handleProxyNodes(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	remaining := strings.Trim(r.URL.Path[len("/api/proxy/nodes/"):], "/")
@@ -293,14 +294,14 @@ func (h *Handler) handleProxyNodes(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(remaining, "/")
 	id, err := parsePositiveID(parts[0])
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid node id: "+parts[0])
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid node id: "+parts[0], nil)
 		return
 	}
 
 	// /api/proxy/nodes/{id}/health-check
 	if len(parts) == 2 && parts[1] == "health-check" {
 		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.healthCheckProxyNode(w, r, id)
@@ -309,14 +310,14 @@ func (h *Handler) handleProxyNodes(w http.ResponseWriter, r *http.Request) {
 	// /api/proxy/nodes/{id}/region-ban  PUT (覆盖节点层禁用地区)
 	if len(parts) == 2 && parts[1] == "region-ban" {
 		if r.Method != http.MethodPut {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.handleProxyNodeRegionBan(w, r, id)
 		return
 	}
 	if len(parts) != 1 {
-		writeError(w, http.StatusNotFound, "unknown proxy node route")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown proxy node route", nil)
 		return
 	}
 
@@ -326,7 +327,7 @@ func (h *Handler) handleProxyNodes(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.deleteProxyNode(w, r, id)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -340,7 +341,7 @@ func (h *Handler) listProxySubscriptions(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	items := toProxySubscriptionViews(subs)
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": len(items)})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "total": len(items)})
 }
 
 func (h *Handler) createProxySubscription(w http.ResponseWriter, r *http.Request) {
@@ -353,17 +354,17 @@ func (h *Handler) createProxySubscription(w http.ResponseWriter, r *http.Request
 		BannedRegions []string `json:"banned_regions"`
 	}
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body: "+err.Error(), nil)
 		return
 	}
 	req.Name = strings.TrimSpace(req.Name)
 	req.SubscribeURL = strings.TrimSpace(req.SubscribeURL)
 	if req.Name == "" {
-		writeError(w, http.StatusBadRequest, "name is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "name is required", nil)
 		return
 	}
 	if err := validateSubscribeURL(req.SubscribeURL); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	status := strings.TrimSpace(req.Status)
@@ -371,13 +372,13 @@ func (h *Handler) createProxySubscription(w http.ResponseWriter, r *http.Request
 		status = "active"
 	}
 	if !isValidSubscriptionStatus(status) {
-		writeError(w, http.StatusBadRequest, "status must be one of active/disabled/error")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "status must be one of active/disabled/error", nil)
 		return
 	}
 	// R47：Priority 与 manual_priority 同口径（[0,99]，小值优先）——此前
 	// 直通入库，负值会成为"最高优先级"越过所有未设置（0）订阅。
 	if req.Priority < 0 || req.Priority > 99 {
-		writeError(w, http.StatusBadRequest, "priority must be in [0,99]")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "priority must be in [0,99]", nil)
 		return
 	}
 
@@ -406,7 +407,7 @@ func (h *Handler) createProxySubscription(w http.ResponseWriter, r *http.Request
 	if mgr, _ := h.proxyRuntime(); mgr != nil {
 		mgr.ReloadCache()
 	}
-	writeJSON(w, http.StatusCreated, toProxySubscriptionView(sub))
+	respPkg.WriteJSON(w, http.StatusCreated, toProxySubscriptionView(sub))
 }
 
 func (h *Handler) getProxySubscription(w http.ResponseWriter, r *http.Request, id int) {
@@ -416,7 +417,7 @@ func (h *Handler) getProxySubscription(w http.ResponseWriter, r *http.Request, i
 		writeProxyLookupError(w, err, "subscription")
 		return
 	}
-	writeJSON(w, http.StatusOK, toProxySubscriptionView(sub))
+	respPkg.WriteJSON(w, http.StatusOK, toProxySubscriptionView(sub))
 }
 
 func (h *Handler) updateProxySubscription(w http.ResponseWriter, r *http.Request, id int) {
@@ -429,7 +430,7 @@ func (h *Handler) updateProxySubscription(w http.ResponseWriter, r *http.Request
 		BannedRegions *[]string `json:"banned_regions"`
 	}
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body: "+err.Error(), nil)
 		return
 	}
 
@@ -443,7 +444,7 @@ func (h *Handler) updateProxySubscription(w http.ResponseWriter, r *http.Request
 	if req.Name != nil {
 		name := strings.TrimSpace(*req.Name)
 		if name == "" {
-			writeError(w, http.StatusBadRequest, "name must not be empty")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "name must not be empty", nil)
 			return
 		}
 		sub.Name = name
@@ -451,7 +452,7 @@ func (h *Handler) updateProxySubscription(w http.ResponseWriter, r *http.Request
 	if req.SubscribeURL != nil {
 		u := strings.TrimSpace(*req.SubscribeURL)
 		if err := validateSubscribeURL(u); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
 		sub.SubscribeURL = u
@@ -459,7 +460,7 @@ func (h *Handler) updateProxySubscription(w http.ResponseWriter, r *http.Request
 	if req.Status != nil {
 		st := strings.TrimSpace(*req.Status)
 		if !isValidSubscriptionStatus(st) {
-			writeError(w, http.StatusBadRequest, "status must be one of active/disabled/error")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "status must be one of active/disabled/error", nil)
 			return
 		}
 		sub.Status = st
@@ -467,7 +468,7 @@ func (h *Handler) updateProxySubscription(w http.ResponseWriter, r *http.Request
 	if req.Priority != nil {
 		// R47：与 create/manual_priority 同口径（[0,99]）。
 		if *req.Priority < 0 || *req.Priority > 99 {
-			writeError(w, http.StatusBadRequest, "priority must be in [0,99]")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "priority must be in [0,99]", nil)
 			return
 		}
 		sub.Priority = *req.Priority
@@ -490,7 +491,7 @@ func (h *Handler) updateProxySubscription(w http.ResponseWriter, r *http.Request
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, toProxySubscriptionView(sub))
+	respPkg.WriteJSON(w, http.StatusOK, toProxySubscriptionView(sub))
 }
 
 func (h *Handler) deleteProxySubscription(w http.ResponseWriter, r *http.Request, id int) {
@@ -505,20 +506,20 @@ func (h *Handler) deleteProxySubscription(w http.ResponseWriter, r *http.Request
 	}
 	// 节点由外键 ON DELETE CASCADE 一并删除，缓存需同步失效。
 	if mgr == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 		return
 	}
 	if err := mgr.ReloadCache(); err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id, "cache_reload_error": proxy.SanitizeSecrets(err.Error())})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id, "cache_reload_error": proxy.SanitizeSecrets(err.Error())})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
 
 func (h *Handler) refreshProxySubscription(w http.ResponseWriter, r *http.Request, id int) {
 	mgr, store := h.proxyRuntime()
 	if mgr == nil || store == nil {
-		writeError(w, http.StatusServiceUnavailable, "proxy runtime not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "proxy runtime not configured", nil)
 		return
 	}
 
@@ -534,7 +535,7 @@ func (h *Handler) refreshProxySubscription(w http.ResponseWriter, r *http.Reques
 		if subscribeURL != "" {
 			message = proxy.SanitizeSubscriptionError(message, subscribeURL)
 		}
-		writeError(w, http.StatusBadGateway, "refresh subscription: "+message)
+		respPkg.WriteJSONError(w, http.StatusBadGateway, "refresh subscription: "+message, nil)
 		return
 	}
 
@@ -566,7 +567,7 @@ func (h *Handler) refreshProxySubscription(w http.ResponseWriter, r *http.Reques
 	if warn := undialableWarning(len(nodes), dialable); warn != "" {
 		resp["warning"] = warn
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // ── 节点 ──────────────────────────────────────────────────────────────────
@@ -578,7 +579,7 @@ func (h *Handler) listProxyNodes(w http.ResponseWriter, r *http.Request) {
 	if raw := strings.TrimSpace(r.URL.Query().Get("subscription_id")); raw != "" {
 		id, err := parsePositiveID(raw)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid subscription_id: "+raw)
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid subscription_id: "+raw, nil)
 			return
 		}
 		subFilter = &id
@@ -595,7 +596,7 @@ func (h *Handler) listProxyNodes(w http.ResponseWriter, r *http.Request) {
 	if raw := strings.TrimSpace(r.URL.Query().Get("dialable")); raw != "" {
 		v, err := strconv.ParseBool(raw)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid dialable filter: "+raw)
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid dialable filter: "+raw, nil)
 			return
 		}
 		dialableFilter = &v
@@ -625,7 +626,7 @@ func (h *Handler) listProxyNodes(w http.ResponseWriter, r *http.Request) {
 	if warn := undialableWarning(len(nodes), dialableTotal); warn != "" {
 		resp["warning"] = warn
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // createProxyNode 手工登记节点。最主要的用途是登记本地 mihomo/xray 网桥入口
@@ -645,7 +646,7 @@ func (h *Handler) createProxyNode(w http.ResponseWriter, r *http.Request) {
 		Status         string   `json:"status"`
 	}
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body: "+err.Error(), nil)
 		return
 	}
 
@@ -653,23 +654,23 @@ func (h *Handler) createProxyNode(w http.ResponseWriter, r *http.Request) {
 	req.Protocol = strings.ToLower(strings.TrimSpace(req.Protocol))
 	req.Server = strings.TrimSpace(req.Server)
 	if req.Name == "" {
-		writeError(w, http.StatusBadRequest, "name is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "name is required", nil)
 		return
 	}
 	if req.Server == "" {
-		writeError(w, http.StatusBadRequest, "server is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "server is required", nil)
 		return
 	}
 	if req.Port <= 0 || req.Port > 65535 {
-		writeError(w, http.StatusBadRequest, "port must be in 1..65535")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "port must be in 1..65535", nil)
 		return
 	}
 	switch req.Protocol {
 	case proxy.ProtocolHTTP, proxy.ProtocolHTTPS, proxy.ProtocolSOCKS5:
 	default:
-		writeError(w, http.StatusBadRequest,
+		respPkg.WriteJSONError(w, http.StatusBadRequest,
 			"protocol must be one of http/https/socks5 — 只有这三种能被 Go 的 HTTP 客户端直接使用；"+
-				"trojan/vless 等请先经本地 mihomo/xray 转换为 http 或 socks5 入口")
+				"trojan/vless 等请先经本地 mihomo/xray 转换为 http 或 socks5 入口", nil)
 		return
 	}
 	status := strings.TrimSpace(req.Status)
@@ -677,7 +678,7 @@ func (h *Handler) createProxyNode(w http.ResponseWriter, r *http.Request) {
 		status = "active"
 	}
 	if !isValidNodeStatus(status) {
-		writeError(w, http.StatusBadRequest, "status must be one of active/disabled/unhealthy")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "status must be one of active/disabled/unhealthy", nil)
 		return
 	}
 	healthCheckURL := strings.TrimSpace(req.HealthCheckURL)
@@ -685,7 +686,7 @@ func (h *Handler) createProxyNode(w http.ResponseWriter, r *http.Request) {
 		healthCheckURL = "https://www.google.com/generate_204"
 	}
 	if err := validateHealthCheckURL(healthCheckURL); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid health_check_url: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid health_check_url: "+err.Error(), nil)
 		return
 	}
 
@@ -711,7 +712,7 @@ func (h *Handler) createProxyNode(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "reload cache", err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, toProxyNodeView(node))
+	respPkg.WriteJSON(w, http.StatusCreated, toProxyNodeView(node))
 }
 
 func (h *Handler) getProxyNode(w http.ResponseWriter, r *http.Request, id int) {
@@ -721,7 +722,7 @@ func (h *Handler) getProxyNode(w http.ResponseWriter, r *http.Request, id int) {
 		writeProxyLookupError(w, err, "node")
 		return
 	}
-	writeJSON(w, http.StatusOK, toProxyNodeView(node))
+	respPkg.WriteJSON(w, http.StatusOK, toProxyNodeView(node))
 }
 
 func (h *Handler) deleteProxyNode(w http.ResponseWriter, r *http.Request, id int) {
@@ -740,20 +741,20 @@ func (h *Handler) deleteProxyNode(w http.ResponseWriter, r *http.Request, id int
 		mgr.InvalidateTransport(existing.SubscriptionID)
 	}
 	if mgr == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 		return
 	}
 	if err := mgr.ReloadCache(); err != nil {
 		writeInternalErr(w, "reload cache", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
 
 func (h *Handler) healthCheckProxyNode(w http.ResponseWriter, r *http.Request, id int) {
 	mgr, store := h.proxyRuntime()
 	if mgr == nil || store == nil {
-		writeError(w, http.StatusServiceUnavailable, "proxy runtime not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "proxy runtime not configured", nil)
 		return
 	}
 
@@ -763,7 +764,7 @@ func (h *Handler) healthCheckProxyNode(w http.ResponseWriter, r *http.Request, i
 		return
 	}
 	if !node.Dialable() {
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"ok":       false,
 			"id":       id,
 			"dialable": false,
@@ -796,7 +797,7 @@ func (h *Handler) healthCheckProxyNode(w http.ResponseWriter, r *http.Request, i
 	if checkErr != nil {
 		resp["error"] = proxy.SanitizeSecrets(checkErr.Error())
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // healthCheckProxySubscription POST /api/proxy/subscriptions/{id}/health-check
@@ -804,7 +805,7 @@ func (h *Handler) healthCheckProxyNode(w http.ResponseWriter, r *http.Request, i
 func (h *Handler) healthCheckProxySubscription(w http.ResponseWriter, r *http.Request, id int) {
 	mgr, store := h.proxyRuntime()
 	if mgr == nil || store == nil {
-		writeError(w, http.StatusServiceUnavailable, "proxy runtime not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "proxy runtime not configured", nil)
 		return
 	}
 	if _, err := store.GetSubscription(r.Context(), id); err != nil {
@@ -819,7 +820,7 @@ func (h *Handler) healthCheckProxySubscription(w http.ResponseWriter, r *http.Re
 		return
 	}
 	_ = mgr.ReloadCache()
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"ok":              true,
 		"subscription_id": id,
 		"total":           summary.Total,
@@ -835,19 +836,19 @@ func (h *Handler) healthCheckProxySubscription(w http.ResponseWriter, r *http.Re
 // 立即对所有节点做并发探活，跳过智能间隔节流；适合 admin "立即重新探活"按钮。
 func (h *Handler) handleProxyHealthCheckAll(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	mgr, _ := h.proxyRuntime()
 	if mgr == nil {
-		writeError(w, http.StatusServiceUnavailable, "proxy runtime not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "proxy runtime not configured", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
 	summary := mgr.HealthCheckAllNodesNow(ctx)
 	_ = mgr.ReloadCache()
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"ok":             true,
 		"total":          summary.Total,
 		"ok_count":       summary.OK,
@@ -861,12 +862,12 @@ func (h *Handler) handleProxyHealthCheckAll(w http.ResponseWriter, r *http.Reque
 // handleProxySwap POST /api/proxy/swap  强制重新选择最优节点，可选 body {"subscription_id":N}
 func (h *Handler) handleProxySwap(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	mgr, _ := h.proxyRuntime()
 	if mgr == nil {
-		writeError(w, http.StatusServiceUnavailable, "proxy runtime not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "proxy runtime not configured", nil)
 		return
 	}
 	var req struct {
@@ -877,7 +878,7 @@ func (h *Handler) handleProxySwap(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	node, err := mgr.ForceSwap(ctx, req.SubscriptionID)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "force swap: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadGateway, "force swap: "+err.Error(), nil)
 		return
 	}
 	resp := map[string]any{
@@ -885,7 +886,7 @@ func (h *Handler) handleProxySwap(w http.ResponseWriter, r *http.Request) {
 		"selected":   toProxyNodeView(node),
 		"swap_state": mgr.CurrentSelection(),
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // handleProxyPolicy dispatches GET/PUT to canonical /api/proxy/policy path.
@@ -897,7 +898,7 @@ func (h *Handler) handleProxyPolicy(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPut:
 		h.handleProxySetPolicy(w, r)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -905,17 +906,17 @@ func (h *Handler) handleProxyPolicy(w http.ResponseWriter, r *http.Request) {
 // 返回 405 而不是让 net/http 默认 404（trailing-slash 路径不会被 mux 默认
 // 路由到无尾斜杠的处理函数；之前会被 mux 当成 404）。
 func (h *Handler) handleProxyPolicySlash(w http.ResponseWriter, r *http.Request) {
-	writeError(w, http.StatusMethodNotAllowed, "method not allowed; canonical path is /api/proxy/policy (no trailing slash)")
+	respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed; canonical path is /api/proxy/policy (no trailing slash)", nil)
 }
 
 // handleProxyGetPolicy GET /api/proxy/policy  返回当前策略 + 切流状态。
 func (h *Handler) handleProxyGetPolicy(w http.ResponseWriter, r *http.Request) {
 	mgr, _ := h.proxyRuntime()
 	if mgr == nil {
-		writeError(w, http.StatusServiceUnavailable, "proxy runtime not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "proxy runtime not configured", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"ok":                 true,
 		"policy":             mgr.GetSelectionPolicy(),
 		"swap_state":         mgr.CurrentSelection(),
@@ -935,7 +936,7 @@ const proxySelectionAdvisory = "load_balance_strategy/location_affinity 目前�
 func (h *Handler) handleProxySetPolicy(w http.ResponseWriter, r *http.Request) {
 	mgr, store := h.proxyRuntime()
 	if mgr == nil {
-		writeError(w, http.StatusServiceUnavailable, "proxy runtime not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "proxy runtime not configured", nil)
 		return
 	}
 	var req struct {
@@ -948,7 +949,7 @@ func (h *Handler) handleProxySetPolicy(w http.ResponseWriter, r *http.Request) {
 		SwapFailureThreshold int    `json:"swap_failure_threshold"`
 	}
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body: "+err.Error(), nil)
 		return
 	}
 	current := mgr.GetSelectionPolicy()
@@ -959,7 +960,7 @@ func (h *Handler) handleProxySetPolicy(w http.ResponseWriter, r *http.Request) {
 			proxy.StrategyLeastConnections, proxy.StrategyConsistentHash:
 			policy.LoadBalanceStrategy = proxy.LoadBalanceStrategy(req.LoadBalanceStrategy)
 		default:
-			writeError(w, http.StatusBadRequest, "unknown load_balance_strategy")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "unknown load_balance_strategy", nil)
 			return
 		}
 	}
@@ -968,7 +969,7 @@ func (h *Handler) handleProxySetPolicy(w http.ResponseWriter, r *http.Request) {
 		case proxy.AffinityAny, proxy.AffinityPreferSame, proxy.AffinityRequireSame:
 			policy.LocationAffinity = proxy.LocationAffinityPolicy(req.LocationAffinity)
 		default:
-			writeError(w, http.StatusBadRequest, "unknown location_affinity")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "unknown location_affinity", nil)
 			return
 		}
 	}
@@ -983,7 +984,7 @@ func (h *Handler) handleProxySetPolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.SwapCheckIntervalMs > 0 {
 		if req.SwapCheckIntervalMs < 1000 {
-			writeError(w, http.StatusBadRequest, "swap_check_interval_ms must be >= 1000")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "swap_check_interval_ms must be >= 1000", nil)
 			return
 		}
 		policy.SwapCheckIntervalMs = req.SwapCheckIntervalMs
@@ -999,7 +1000,7 @@ func (h *Handler) handleProxySetPolicy(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	mgr.SetSelectionPolicy(policy)
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"ok":                 true,
 		"policy":             policy,
 		"selection_advisory": proxySelectionAdvisory,
@@ -1009,12 +1010,12 @@ func (h *Handler) handleProxySetPolicy(w http.ResponseWriter, r *http.Request) {
 // handleProxyRegions GET /api/proxy/regions  返回按地区聚合的统计。
 func (h *Handler) handleProxyRegions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	mgr, _ := h.proxyRuntime()
 	if mgr == nil {
-		writeError(w, http.StatusServiceUnavailable, "proxy runtime not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "proxy runtime not configured", nil)
 		return
 	}
 	regions, err := mgr.RegionStatsReport(r.Context())
@@ -1022,18 +1023,18 @@ func (h *Handler) handleProxyRegions(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "region stats", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": regions, "total": len(regions)})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": regions, "total": len(regions)})
 }
 
 // handleProxyNodeRegionBan PUT /api/proxy/nodes/{id}/region-ban  覆盖节点层禁用地区。
 func (h *Handler) handleProxyNodeRegionBan(w http.ResponseWriter, r *http.Request, id int) {
 	if r.Method != http.MethodPut {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	mgr, store := h.proxyRuntime()
 	if mgr == nil || store == nil {
-		writeError(w, http.StatusServiceUnavailable, "proxy runtime not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "proxy runtime not configured", nil)
 		return
 	}
 	node, err := store.GetNode(r.Context(), id)
@@ -1045,7 +1046,7 @@ func (h *Handler) handleProxyNodeRegionBan(w http.ResponseWriter, r *http.Reques
 		BannedRegions []string `json:"banned_regions"`
 	}
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body: "+err.Error(), nil)
 		return
 	}
 	node.BannedRegions = normalizeRegionList(req.BannedRegions)
@@ -1057,7 +1058,7 @@ func (h *Handler) handleProxyNodeRegionBan(w http.ResponseWriter, r *http.Reques
 		writeInternalErr(w, "reload cache", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"ok":             true,
 		"id":             id,
 		"banned_regions": node.BannedRegions,
@@ -1068,17 +1069,17 @@ func (h *Handler) handleProxyNodeRegionBan(w http.ResponseWriter, r *http.Reques
 
 func (h *Handler) handleProxyStatus(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	mgr, store := h.proxyRuntime()
 	if mgr == nil || store == nil {
-		writeError(w, http.StatusServiceUnavailable, "proxy runtime not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "proxy runtime not configured", nil)
 		return
 	}
 	ctx := r.Context()
@@ -1144,7 +1145,7 @@ func (h *Handler) handleProxyStatus(w http.ResponseWriter, r *http.Request) {
 	if warn := undialableWarning(len(nodes), dialable); warn != "" {
 		resp["warning"] = warn
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // ── 辅助 ──────────────────────────────────────────────────────────────────
@@ -1241,10 +1242,10 @@ func normalizeRegionList(in []string) []string {
 func writeProxyLookupError(w http.ResponseWriter, err error, kind string) {
 	msg := err.Error()
 	if strings.Contains(msg, "no rows") || strings.Contains(strings.ToLower(msg), "not found") {
-		writeError(w, http.StatusNotFound, kind+" not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, kind+" not found", nil)
 		return
 	}
-	writeError(w, http.StatusInternalServerError, kind+" lookup failed: "+msg)
+	respPkg.WriteJSONError(w, http.StatusInternalServerError, kind+" lookup failed: "+msg, nil)
 }
 
 // EgressProxyManager exposes the subscription node-pool manager for the

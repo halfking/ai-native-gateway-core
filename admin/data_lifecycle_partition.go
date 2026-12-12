@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 	"time"
@@ -92,7 +93,7 @@ type partitionTableStatus struct {
 // Returns status of all partitioned tables and their partitions
 func (h *Handler) handleDataLifecyclePartitions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -293,13 +294,13 @@ type archivePartitionResponse struct {
 
 func (h *Handler) handleDataLifecycleArchivePartition(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	var req archivePartitionRequest
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request", nil)
 		return
 	}
 
@@ -312,19 +313,19 @@ func (h *Handler) handleDataLifecycleArchivePartition(w http.ResponseWriter, r *
 		}
 	}
 	if tableConfig == nil {
-		writeError(w, http.StatusBadRequest, "unsupported table")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "unsupported table", nil)
 		return
 	}
 
 	if !tableConfig.HasArchiveFunc {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("archive function not available for %s", req.TableName))
+		respPkg.WriteJSONError(w, http.StatusBadRequest, fmt.Sprintf("archive function not available for %s", req.TableName), nil)
 		return
 	}
 
 	// Parse archive month
 	archiveDate, err := time.Parse("2006-01", req.ArchiveMonth)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid archive_month format, expected YYYY-MM")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid archive_month format, expected YYYY-MM", nil)
 		return
 	}
 
@@ -419,13 +420,13 @@ type archiveBatchResponse struct {
 
 func (h *Handler) handleDataLifecycleArchiveBatch(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	var req archiveBatchRequest
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request", nil)
 		return
 	}
 

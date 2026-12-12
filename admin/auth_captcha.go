@@ -39,6 +39,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"image"
 	"image/color"
 	"image/png"
@@ -185,15 +186,17 @@ const (
 // 成功一次即清零。用途是决定验证码是否**强制**（见 CaptchaFailureThreshold）。
 //
 // ★★ 2026-11-25（第 30 轮候选实现，★ **待 owner 放行** ★）：★★ 加了**存活窗口**
-//   （CaptchaFailureTTL）★★ ⇒ 在此之前计数**永不过期** ⇒ 而 captcha 闸门挂在
-//   **任何 DB 查询与 bcrypt 之前**（admin/auth.go:229）⇒ captcha_required 时
-//   **走不到密码校验** ⇒ **成功不可达** ⇒ 计数**永不清** ⇒ 某个 IP 连错到阈值后
-//   被**永久锁死**（直到进程重启；仓内无任何端点能重置它）。
-//   ⇒ 加窗口后：最近一次失败超出窗口 ⇒ 计数视为 0 ⇒ 闸门**会自愈**。
+//
+//	（CaptchaFailureTTL）★★ ⇒ 在此之前计数**永不过期** ⇒ 而 captcha 闸门挂在
+//	**任何 DB 查询与 bcrypt 之前**（admin/auth.go:229）⇒ captcha_required 时
+//	**走不到密码校验** ⇒ **成功不可达** ⇒ 计数**永不清** ⇒ 某个 IP 连错到阈值后
+//	被**永久锁死**（直到进程重启；仓内无任何端点能重置它）。
+//	⇒ 加窗口后：最近一次失败超出窗口 ⇒ 计数视为 0 ⇒ 闸门**会自愈**。
 //
 // ★ 语义是**滑动窗口**（每来一次失败就重置窗口起点）⇒ 防爆破被弱化成
-//   「窗口内 N 次」的**速率限制** ⇒ ★ 这是**有意的取舍**、★ 不是 bug
-//   （要更强 ⇒ 改用「固定窗口」或加管理端点重置 ⇒ 属 owner 决策）。
+//
+//	「窗口内 N 次」的**速率限制** ⇒ ★ 这是**有意的取舍**、★ 不是 bug
+//	（要更强 ⇒ 改用「固定窗口」或加管理端点重置 ⇒ 属 owner 决策）。
 type loginFailureCounter struct {
 	mu     sync.Mutex
 	counts map[string]int
@@ -499,22 +502,22 @@ func abs(n int) int {
 // 标成必填并在未填时拦下提交，避免用户提交后才收到 400。
 func (h *Handler) handleCaptcha(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	clientIP := clientIPFromRequest(r)
 	if !captchaRateLimiterCache.Allow(clientIP) {
-		writeError(w, http.StatusTooManyRequests, "too many captcha requests, try again later")
+		respPkg.WriteJSONError(w, http.StatusTooManyRequests, "too many captcha requests, try again later", nil)
 		return
 	}
 
 	id, answer, ok := captchaStoreGlobal.store()
 	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "captcha service busy, try again later")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "captcha service busy, try again later", nil)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"captcha_id":  id,
 		"image":       renderCaptchaPNG(answer),
 		"expires_at":  time.Now().Add(CaptchaTTL).Format(time.RFC3339),
@@ -536,13 +539,13 @@ func (h *Handler) verifyLoginCaptcha(w http.ResponseWriter, clientIP, captchaID,
 	required := loginFailuresGlobal.required(clientIP)
 	if captchaID == "" && captchaCode == "" {
 		if required {
-			writeErrorWithCode(w, http.StatusBadRequest, "captcha_required", "captcha required after repeated failed logins")
+			respPkg.WriteJSONErrorWithCode(w, http.StatusBadRequest, "captcha_required", "captcha required after repeated failed logins", nil)
 			return false
 		}
 		return true
 	}
 	if captchaID == "" || captchaCode == "" {
-		writeErrorWithCode(w, http.StatusBadRequest, "captcha_invalid", "captcha answer is incomplete")
+		respPkg.WriteJSONErrorWithCode(w, http.StatusBadRequest, "captcha_invalid", "captcha answer is incomplete", nil)
 		return false
 	}
 	verdict := captchaStoreGlobal.verify(captchaID, captchaCode)
@@ -561,7 +564,7 @@ func (h *Handler) verifyLoginCaptcha(w http.ResponseWriter, clientIP, captchaID,
 	h.auditLog("", "authentication.captcha_rejected", "user", 0, map[string]any{
 		"ip": clientIP, "captcha_id": captchaID, "reason": reason,
 	})
-	writeErrorWithCode(w, http.StatusBadRequest, "captcha_invalid", "captcha answer is incorrect or expired")
+	respPkg.WriteJSONErrorWithCode(w, http.StatusBadRequest, "captcha_invalid", "captcha answer is incorrect or expired", nil)
 	return false
 }
 

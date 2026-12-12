@@ -15,6 +15,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domains/requestjourney"
 
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 const attemptQualityAPIPath = "/api/admin/quality/attempts"
@@ -43,11 +44,11 @@ func NewAttemptQualityAPIWithPool(pool *pgxpool.Pool) *AttemptQualityAPI {
 
 func (api *AttemptQualityAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if api == nil || (api.analyzer == nil && api.pool == nil) {
-		writeError(w, http.StatusServiceUnavailable, "attempt quality analytics unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "attempt quality analytics unavailable", nil)
 		return
 	}
 	auth := GetAuthContext(r)
@@ -56,22 +57,22 @@ func (api *AttemptQualityAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		tenantID = strings.TrimSpace(auth.TenantID)
 	}
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "tenant is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tenant is required", nil)
 		return
 	}
 	hours, err := positiveIntQuery(r, "hours", 24, 168)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	providerID, err := optionalPositiveInt64Query(r, "provider_id")
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	credentialID, err := optionalPositiveInt64Query(r, "credential_id")
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	end := api.now().UTC()
@@ -87,7 +88,7 @@ func (api *AttemptQualityAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		if metricsErr != nil {
 			return metricsErr
 		}
-		writeJSON(w, http.StatusOK, attemptQualityResponse{
+		respPkg.WriteJSON(w, http.StatusOK, attemptQualityResponse{
 			TenantID: tenantID, Start: start, End: end, Hours: hours,
 			SampleSize: attemptQualitySampleSize(filtered), Aggregates: filtered,
 			ObservationStatus:   attemptQualityObservationStatus(filtered),
@@ -103,7 +104,7 @@ func (api *AttemptQualityAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		err = serve(api.analyzer, nil)
 	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "attempt quality analytics unavailable")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "attempt quality analytics unavailable", nil)
 	}
 }
 

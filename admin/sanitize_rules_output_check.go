@@ -42,6 +42,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/sanitizerules"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -66,12 +67,12 @@ const outputCheckSettingKey = "sanitize.output_check_enabled"
 //	  就固定了检查状态 ⇒ 中途改开关不影响它（这是既有契约，不是本轮新增）。
 func (h *Handler) handleOutputCheckSwitch(w http.ResponseWriter, r *http.Request) {
 	if !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "only super_admin can view or change the output check switch")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "only super_admin can view or change the output check switch", nil)
 		return
 	}
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, http.StatusOK, h.outputCheckSwitchState())
+		respPkg.WriteJSON(w, http.StatusOK, h.outputCheckSwitchState())
 	case http.MethodPut:
 		var req struct {
 			Enabled *bool  `json:"enabled"`
@@ -81,29 +82,29 @@ func (h *Handler) handleOutputCheckSwitch(w http.ResponseWriter, r *http.Request
 			return
 		}
 		if req.Enabled == nil {
-			writeError(w, http.StatusBadRequest, "enabled is required (true = on, false = off)")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "enabled is required (true = on, false = off)", nil)
 			return
 		}
 		if settings.Global == nil {
-			writeError(w, http.StatusServiceUnavailable, "settings registry not initialised")
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings registry not initialised", nil)
 			return
 		}
 		sp := settings.Global.Spec(outputCheckSettingKey)
 		if sp == nil {
-			writeError(w, http.StatusServiceUnavailable, "output check setting is not registered")
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "output check setting is not registered", nil)
 			return
 		}
 		if err := sp.Validate(*req.Enabled); err != nil {
-			writeError(w, http.StatusBadRequest, "validation: "+err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "validation: "+err.Error(), nil)
 			return
 		}
 		store, ok := h.dbSettingsStore()
 		if !ok {
-			writeError(w, http.StatusServiceUnavailable, "settings store not available")
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings store not available", nil)
 			return
 		}
 		if _, err := store.Set(settings.ScopePlatform, outputCheckSettingKey, *req.Enabled); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to persist the output check switch")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to persist the output check switch", nil)
 			return
 		}
 		// ★ 变更立刻对后续请求生效：设置层有缓存（InvalidatePlatformValue 在
@@ -111,10 +112,10 @@ func (h *Handler) handleOutputCheckSwitch(w http.ResponseWriter, r *http.Request
 		//   settings.StoreDB.Set 自己会 InvalidatePlatformValue）。
 		comment := strings.TrimSpace(req.Comment)
 		writeSanitizeRuleAudit("output_check_switch_changed", comment, nil)
-		writeJSON(w, http.StatusOK, h.outputCheckSwitchState())
+		respPkg.WriteJSON(w, http.StatusOK, h.outputCheckSwitchState())
 	default:
 		w.Header().Set("Allow", "GET, PUT")
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -171,12 +172,12 @@ func (h *Handler) outputCheckSwitchState() map[string]any {
 //	同租户同规则的误报标注累计到阈值 ⇒ 自动写入该租户该规则的 7 天放行。
 func (h *Handler) handleBlockReviewLabel(w http.ResponseWriter, r *http.Request, auth *AuthContext) {
 	if !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "only super_admin can label a blocked review")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "only super_admin can label a blocked review", nil)
 		return
 	}
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	// ★ 路径是 /api/admin/sanitize-rules/blocked-reviews/{id}/label ⇒ 先剥
@@ -186,7 +187,7 @@ func (h *Handler) handleBlockReviewLabel(w http.ResponseWriter, r *http.Request,
 	idStr := strings.Trim(rest, "/")
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil || id < 1 {
-		writeError(w, http.StatusBadRequest, "invalid review ID")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid review ID", nil)
 		return
 	}
 	var req struct {
@@ -197,8 +198,8 @@ func (h *Handler) handleBlockReviewLabel(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	if !sanitizerules.ValidBlockReviewLabel(req.Label) {
-		writeError(w, http.StatusBadRequest,
-			"label must be one of: "+strings.Join(sanitizerules.BlockReviewLabels(), ", "))
+		respPkg.WriteJSONError(w, http.StatusBadRequest,
+			"label must be one of: "+strings.Join(sanitizerules.BlockReviewLabels(), ", "), nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -208,7 +209,7 @@ func (h *Handler) handleBlockReviewLabel(w http.ResponseWriter, r *http.Request,
 		writeSanitizeRuleError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, review)
+	respPkg.WriteJSON(w, http.StatusOK, review)
 }
 
 // handleBlockReviewInsights 返回按规则聚合的复核读数（规则优化的输入面）。
@@ -228,7 +229,7 @@ func (h *Handler) handleBlockReviewInsights(w http.ResponseWriter, r *http.Reque
 	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
 		parsed, err := strconv.Atoi(raw)
 		if err != nil || parsed < 1 || parsed > 200 {
-			writeError(w, http.StatusBadRequest, "limit must be within 1..200")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "limit must be within 1..200", nil)
 			return
 		}
 		limit = parsed
@@ -239,11 +240,11 @@ func (h *Handler) handleBlockReviewInsights(w http.ResponseWriter, r *http.Reque
 		// 看不到「哪一列不存在 / 哪个连接池被关 / 权限不足」⇒ 定位只能靠猜。
 		slog.Warn("sanitize block review insights read failed",
 			"error", err, "root_cause", sanitizerules.StoreErrorDetail(err))
-		writeError(w, http.StatusServiceUnavailable, "failed to read block review insights")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "failed to read block review insights", nil)
 		return
 	}
 	threshold := sanitizerules.AutoRelaxThreshold()
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"insights": insights,
 		// 自动优化的阈值随读数一起给出 ⇒ 运维看得懂「为什么这条规则还没被
 		// 自动放行」（还差几条误报标注）。

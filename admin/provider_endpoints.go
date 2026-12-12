@@ -39,6 +39,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kaixuan/llm-gateway-go/internal/jsonbody"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/provider"
 	providercatalog "github.com/kaixuan/llm-gateway-go/provider/catalog"
 )
@@ -105,17 +106,17 @@ func scanProviderEndpoint(row pgx.Row) (providerEndpointWire, error) {
 // sub 是 "endpoints" 之后的剩余片段（可为空）。
 func (h *Handler) handleProviderEndpoints(w http.ResponseWriter, r *http.Request, providerID int, sub string) {
 	if auth := GetAuthContext(r); auth != nil && auth.Role != "super_admin" && auth.Role != "admin_key" {
-		writeError(w, http.StatusForbidden, "super_admin role required for this endpoint")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin role required for this endpoint", nil)
 		return
 	}
 	if h.policyDB() == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	sub = strings.Trim(sub, "/")
 	if sub == "" {
 		if r.Method != http.MethodGet {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.listProviderEndpoints(w, r, providerID)
@@ -123,7 +124,7 @@ func (h *Handler) handleProviderEndpoints(w http.ResponseWriter, r *http.Request
 	}
 	protocol, err := providercatalog.NormalizeProviderProtocol(sub)
 	if err != nil || !isProviderEndpointProtocol(protocol) {
-		writeError(w, http.StatusBadRequest, "invalid endpoint protocol: "+sub)
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid endpoint protocol: "+sub, nil)
 		return
 	}
 	switch r.Method {
@@ -132,7 +133,7 @@ func (h *Handler) handleProviderEndpoints(w http.ResponseWriter, r *http.Request
 	case http.MethodDelete:
 		h.deleteProviderEndpoint(w, r, providerID, protocol)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -166,7 +167,7 @@ func (h *Handler) listProviderEndpoints(w http.ResponseWriter, r *http.Request, 
 		writeInternalErr(w, "providerEndpoints.list.rows", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"provider_id": providerID,
 		"endpoints":   out,
 	})
@@ -203,15 +204,15 @@ func validateProviderEndpointBaseURL(raw string, local bool) string {
 func (h *Handler) putProviderEndpoint(w http.ResponseWriter, r *http.Request, providerID int, protocol string) {
 	var req providerEndpointPutReq
 	if err := jsonbody.DecodeRequest(r, &req, jsonbody.MaxRequiredBody, true); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 	if req.Weight != nil && (*req.Weight < providerEndpointMinWeight || *req.Weight > providerEndpointMaxWeight) {
-		writeError(w, http.StatusBadRequest, "weight must be between 1 and 999")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "weight must be between 1 and 999", nil)
 		return
 	}
 	if req.Notes != nil && len(*req.Notes) > providerEndpointMaxNotes {
-		writeError(w, http.StatusBadRequest, "notes too long")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "notes too long", nil)
 		return
 	}
 
@@ -237,7 +238,7 @@ func (h *Handler) putProviderEndpoint(w http.ResponseWriter, r *http.Request, pr
 				return
 			}
 			if !known {
-				writeError(w, http.StatusBadRequest, "vendor_native must match a model family (models_canonical.family vocabulary): "+hint)
+				respPkg.WriteJSONError(w, http.StatusBadRequest, "vendor_native must match a model family (models_canonical.family vocabulary): "+hint, nil)
 				return
 			}
 		}
@@ -247,7 +248,7 @@ func (h *Handler) putProviderEndpoint(w http.ResponseWriter, r *http.Request, pr
 	var kind string
 	if err := db.QueryRow(ctx, `SELECT COALESCE(kind,'') FROM providers WHERE id = $1`, providerID).Scan(&kind); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "provider not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "provider not found", nil)
 			return
 		}
 		writeInternalErr(w, "providerEndpoints.provider", err)
@@ -285,21 +286,21 @@ func (h *Handler) putProviderEndpoint(w http.ResponseWriter, r *http.Request, pr
 		baseURL = strings.TrimSpace(*req.BaseURL)
 	}
 	if msg := validateProviderEndpointBaseURL(baseURL, isLocalKind(kind)); msg != "" {
-		writeError(w, http.StatusBadRequest, msg)
+		respPkg.WriteJSONError(w, http.StatusBadRequest, msg, nil)
 		return
 	}
 
 	if exists && curPrimary && req.IsPrimary != nil && !*req.IsPrimary {
-		writeError(w, http.StatusConflict, "cannot demote the primary endpoint; promote another endpoint first")
+		respPkg.WriteJSONError(w, http.StatusConflict, "cannot demote the primary endpoint; promote another endpoint first", nil)
 		return
 	}
 	if exists && curPrimary && req.Enabled != nil && !*req.Enabled {
-		writeError(w, http.StatusConflict, "cannot disable the primary endpoint; promote another endpoint first")
+		respPkg.WriteJSONError(w, http.StatusConflict, "cannot disable the primary endpoint; promote another endpoint first", nil)
 		return
 	}
 	wantPrimary := req.IsPrimary != nil && *req.IsPrimary
 	if wantPrimary && req.Enabled != nil && !*req.Enabled {
-		writeError(w, http.StatusBadRequest, "a primary endpoint cannot be disabled")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "a primary endpoint cannot be disabled", nil)
 		return
 	}
 
@@ -362,7 +363,7 @@ func (h *Handler) putProviderEndpoint(w http.ResponseWriter, r *http.Request, pr
 	if !exists {
 		status = http.StatusCreated
 	}
-	writeJSON(w, status, out)
+	respPkg.WriteJSON(w, status, out)
 }
 
 func (h *Handler) deleteProviderEndpoint(w http.ResponseWriter, r *http.Request, providerID int, protocol string) {
@@ -376,14 +377,14 @@ func (h *Handler) deleteProviderEndpoint(w http.ResponseWriter, r *http.Request,
 	`, providerID, protocol).Scan(&isPrimary)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "endpoint not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "endpoint not found", nil)
 			return
 		}
 		writeInternalErr(w, "providerEndpoints.delete.lookup", err)
 		return
 	}
 	if isPrimary {
-		writeError(w, http.StatusConflict, "cannot delete the primary endpoint; promote another endpoint first")
+		respPkg.WriteJSONError(w, http.StatusConflict, "cannot delete the primary endpoint; promote another endpoint first", nil)
 		return
 	}
 	tag, err := h.policyDB().Exec(ctx, `
@@ -398,11 +399,11 @@ func (h *Handler) deleteProviderEndpoint(w http.ResponseWriter, r *http.Request,
 	// 提升为主端点，`AND is_primary = false` 于是命中 0 行。报 200 等于告诉运营「删了」
 	// 而实际没删，比显式冲突更危险。
 	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusConflict, "cannot delete the primary endpoint; promote another endpoint first")
+		respPkg.WriteJSONError(w, http.StatusConflict, "cannot delete the primary endpoint; promote another endpoint first", nil)
 		return
 	}
 	provider.InvalidateAllCandidateCache()
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":     "endpoint deleted",
 		"provider_id": providerID,
 		"protocol":    protocol,

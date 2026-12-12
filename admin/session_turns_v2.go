@@ -16,6 +16,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/domains/sessiondigest"
 	"github.com/kaixuan/llm-gateway-go/internal/observability"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -91,7 +92,7 @@ func (h *Handler) serveSessionTurnsList(w http.ResponseWriter, r *http.Request, 
 // cursor 签名 key 显式传入，集成测试用 pgxmock 注入而不构造完整 Handler。
 func serveSessionTurnsListDB(db sessionTurnsDB, secret string, w http.ResponseWriter, r *http.Request, sessionID string) {
 	if db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	tenantID := tenantFromQueryOrContext(r)
@@ -106,9 +107,9 @@ func serveSessionTurnsListDB(db sessionTurnsDB, secret string, w http.ResponseWr
 		decoded, err := validateCursor(encoded, []byte(secret), tenantID, sessionID)
 		if err != nil {
 			if errors.Is(err, errCursorMismatch) {
-				writeError(w, http.StatusBadRequest, "cursor mismatch")
+				respPkg.WriteJSONError(w, http.StatusBadRequest, "cursor mismatch", nil)
 			} else {
-				writeError(w, http.StatusBadRequest, "invalid cursor")
+				respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid cursor", nil)
 			}
 			return
 		}
@@ -202,15 +203,16 @@ func serveSessionTurnsListDB(db sessionTurnsDB, secret string, w http.ResponseWr
 			TurnNo: items[len(items)-1].TurnNo, TS: time.Now(),
 		}, []byte(secret))
 	}
-	// W1.3: list is metadata-primary, but body_status collapses "never captured"
-	// with "consent off". Surface consent explicitly so UI is not silently empty.
-	writeJSON(w, http.StatusOK, map[string]any{
-		"session_id":        sessionID,
-		"turns":             items,
-		"has_more":          hasMore,
-		"next_cursor":       nextCursor,
-		"recording_consent": settings.RecordingConsentEnabled(tenantID),
-	})
+	respPkg.
+		// W1.3: list is metadata-primary, but body_status collapses "never captured"
+		// with "consent off". Surface consent explicitly so UI is not silently empty.
+		WriteJSON(w, http.StatusOK, map[string]any{
+			"session_id":        sessionID,
+			"turns":             items,
+			"has_more":          hasMore,
+			"next_cursor":       nextCursor,
+			"recording_consent": settings.RecordingConsentEnabled(tenantID),
+		})
 }
 
 // turnDetailV2Response 是 serveSessionTurnDetail 返回给前端 SessionTurnDrawer 的嵌套形状。
@@ -283,11 +285,11 @@ func (h *Handler) serveSessionTurnDetail(w http.ResponseWriter, r *http.Request,
 func serveSessionTurnDetailDB(db sessionTurnsDB, w http.ResponseWriter, r *http.Request, sessionID, turnNoStr string) {
 	turnNo, err := strconv.Atoi(turnNoStr)
 	if err != nil || turnNo <= 0 {
-		writeError(w, http.StatusBadRequest, "invalid turn_no")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid turn_no", nil)
 		return
 	}
 	if db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	tenantID := tenantFromQueryOrContext(r)
@@ -359,10 +361,10 @@ func serveSessionTurnDetailDB(db sessionTurnsDB, w http.ResponseWriter, r *http.
 			return
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "turn not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "turn not found", nil)
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "query turn failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "query turn failed", nil)
 		return
 	}
 
@@ -427,7 +429,7 @@ func serveSessionTurnDetailDB(db sessionTurnsDB, w http.ResponseWriter, r *http.
 	if costUSD != nil {
 		resp.CostUSD = *costUSD
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // digestFallbackReason classifies why persistedDigestOrFallback could not use
@@ -611,11 +613,11 @@ type turnBodyItem struct {
 // GET /api/admin/sessions/<id>/turns/bodies?limit=
 func (h *Handler) serveSessionTurnsBodies(w http.ResponseWriter, r *http.Request, sessionID string) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	tenantID := tenantFromQueryOrContext(r)
@@ -672,7 +674,7 @@ func (h *Handler) serveSessionTurnsBodies(w http.ResponseWriter, r *http.Request
 	if hasMore {
 		items = items[:limit]
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"session_id": sessionID,
 		"turns":      items,
 		"has_more":   hasMore,
@@ -745,7 +747,7 @@ type sessionSnapshotV2 struct {
 // 在 instant-summary 端点被手动触发前会一直显示空白。
 func (h *Handler) serveSessionSnapshot(w http.ResponseWriter, r *http.Request, sessionID string) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	tenantID := tenantFromQueryOrContext(r)
@@ -810,12 +812,12 @@ func (h *Handler) serveSessionSnapshot(w http.ResponseWriter, r *http.Request, s
 		&saStatus, &saSchemaVersion, &saInputHash, &saSourceTaskID, &saUpdatedAt, &saPayloadRaw)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeJSON(w, http.StatusOK, map[string]any{"session_id": sessionID, "tenant_id": tenantID})
+			respPkg.WriteJSON(w, http.StatusOK, map[string]any{"session_id": sessionID, "tenant_id": tenantID})
 			return
 		}
 		slog.ErrorContext(r.Context(), "serveSessionSnapshot query failed",
 			"session_id", sessionID, "tenant_id", tenantID, "error", err.Error())
-		writeError(w, http.StatusInternalServerError, "query snapshot failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "query snapshot failed", nil)
 		return
 	}
 	// LEFT JOIN miss → 所有分析列为 NULL, 用空串作为 "未分析" 哨兵。
@@ -837,7 +839,7 @@ func (h *Handler) serveSessionSnapshot(w http.ResponseWriter, r *http.Request, s
 		snap.SessionAnalysis = &view
 	}
 	snap.UserTags = userTags
-	writeJSON(w, http.StatusOK, snap)
+	respPkg.WriteJSON(w, http.StatusOK, snap)
 }
 
 // serveSessionInstantSummary 触发会话即时总结，返回生成的标题/总结/生成时间。
@@ -846,11 +848,11 @@ func (h *Handler) serveSessionSnapshot(w http.ResponseWriter, r *http.Request, s
 // 轮询感知新鲜度（public.sessions 是分区表，UPDATE 需 ORDER BY LIMIT 1）。
 func (h *Handler) serveSessionInstantSummary(w http.ResponseWriter, r *http.Request, sessionID string) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	tenantID := tenantFromQueryOrContext(r)
@@ -875,7 +877,7 @@ func (h *Handler) serveSessionInstantSummary(w http.ResponseWriter, r *http.Requ
 			WriteStorageDegraded(w, observability.StorageComponentSummary, err)
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "summary failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "summary failed", nil)
 		return
 	}
 
@@ -899,15 +901,14 @@ func (h *Handler) serveSessionInstantSummary(w http.ResponseWriter, r *http.Requ
 			WriteStorageDegraded(w, observability.StorageComponentSummary, uerr)
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "update snapshot failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "update snapshot failed", nil)
 		return
 	}
 	if result.RowsAffected() == 0 {
 		// 会话记录不存在（V2 影子写可能未写入），但总结结果仍返回给前端。
 		now = time.Time{}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"title":                summary.Title,
 		"summary":              summary.Summary,
 		"turns_analyzed":       summary.TurnsAnalyzed,

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -222,7 +223,7 @@ func TestHandleNodeToggleConfirmation(t *testing.T) {
 			// 测试门禁逻辑
 			if tt.confirmHeader != "yes" && tt.confirmHeader != "" {
 				if req.Header.Get("X-Confirm") != "yes" {
-					writeError(w, http.StatusPreconditionRequired, "X-Confirm: yes header required")
+					respPkg.WriteJSONError(w, http.StatusPreconditionRequired, "X-Confirm: yes header required", nil)
 					if w.Code != tt.wantStatus {
 						t.Errorf("got status %d, want %d", w.Code, tt.wantStatus)
 					}
@@ -231,9 +232,9 @@ func TestHandleNodeToggleConfirmation(t *testing.T) {
 			}
 
 			if tt.confirmHeader == "" {
-				writeError(w, http.StatusPreconditionRequired, "X-Confirm: yes header required")
+				respPkg.WriteJSONError(w, http.StatusPreconditionRequired, "X-Confirm: yes header required", nil)
 			} else if tt.reason == "" {
-				writeError(w, http.StatusBadRequest, "reason is required")
+				respPkg.WriteJSONError(w, http.StatusBadRequest, "reason is required", nil)
 			}
 
 			if w.Code != tt.wantStatus {

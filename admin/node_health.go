@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"fmt"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -139,35 +140,35 @@ func formatProbeNote(model, trigger string) string {
 // handleNodeHealthTimeline serves GET /api/admin/node-health/{credential_id}/timeline.
 func (h *Handler) handleNodeHealthTimeline(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	rawID := r.PathValue("credential_id")
 	credID, err := strconv.ParseInt(strings.TrimSpace(rawID), 10, 64)
 	if err != nil || credID <= 0 {
-		writeError(w, http.StatusBadRequest, "invalid credential_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid credential_id", nil)
 		return
 	}
 	since, err := parseTimelineSince(r.URL.Query().Get("since"))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
 	events, err := h.loadNodeHealthTimeline(r.Context(), credID, since)
 	if err != nil {
 		slog.Error("node-health timeline query failed", "credential_id", credID, "error", err)
-		writeError(w, http.StatusServiceUnavailable, "node-health timeline unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "node-health timeline unavailable", nil)
 		return
 	}
 	if events == nil {
 		events = []nodeRecoveryEvent{}
 	}
-	writeJSON(w, http.StatusOK, nodeRecoveryTimelineResponse{
+	respPkg.WriteJSON(w, http.StatusOK, nodeRecoveryTimelineResponse{
 		CredentialID:      strconv.FormatInt(credID, 10),
 		ObservationStatus: "complete",
 		Events:            events,

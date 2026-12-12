@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/csv"
 	"fmt"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -14,7 +15,7 @@ import (
 // handleUsageProviderRoutes serves /api/usage/providers/* (detail, trend, export).
 func (h *Handler) handleUsageProviderRoutes(w http.ResponseWriter, r *http.Request, remaining string) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	path := strings.TrimPrefix(remaining, "providers/")
@@ -24,12 +25,12 @@ func (h *Handler) handleUsageProviderRoutes(w http.ResponseWriter, r *http.Reque
 	}
 	parts := splitPath(path)
 	if len(parts) == 0 {
-		writeError(w, http.StatusNotFound, "provider not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "provider not found", nil)
 		return
 	}
 	id, err := strconv.Atoi(parts[0])
 	if err != nil || id <= 0 {
-		writeError(w, http.StatusBadRequest, "invalid provider id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid provider id", nil)
 		return
 	}
 	if len(parts) == 1 {
@@ -46,7 +47,7 @@ func (h *Handler) handleUsageProviderRoutes(w http.ResponseWriter, r *http.Reque
 	case "export":
 		h.usageProviderDetailExport(w, r, id)
 	default:
-		writeError(w, http.StatusNotFound, "endpoint not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "endpoint not found", nil)
 	}
 }
 
@@ -69,12 +70,12 @@ func (h *Handler) usageProviderSummary(w http.ResponseWriter, r *http.Request, p
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	if !h.providerExists(ctx, providerID) {
-		writeError(w, http.StatusNotFound, "provider not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "provider not found", nil)
 		return
 	}
 	startTime, endTime, rangeErr := resolveUsageTimeRange(r, 30)
 	if rangeErr != nil {
-		writeError(w, http.StatusBadRequest, rangeErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, rangeErr.Error(), nil)
 		return
 	}
 	tid := EffectiveTenantIDAll(r)
@@ -111,28 +112,28 @@ func (h *Handler) usageProviderSummary(w http.ResponseWriter, r *http.Request, p
 	}
 	summary.WindowStart = startTime.UTC().Format(time.RFC3339)
 	summary.WindowEnd = endTime.UTC().Format(time.RFC3339)
-	writeJSON(w, http.StatusOK, summary)
+	respPkg.WriteJSON(w, http.StatusOK, summary)
 }
 
 func (h *Handler) usageProviderTrend(w http.ResponseWriter, r *http.Request, providerID int) {
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
 	if !h.providerExists(ctx, providerID) {
-		writeError(w, http.StatusNotFound, "provider not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "provider not found", nil)
 		return
 	}
 	period, periodErr := validateUsageTrendPeriod(queryString(r, "period"))
 	if periodErr != nil {
-		writeError(w, http.StatusBadRequest, periodErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, periodErr.Error(), nil)
 		return
 	}
 	startTime, endTime, rangeErr := resolveUsageTimeRange(r, 30)
 	if rangeErr != nil {
-		writeError(w, http.StatusBadRequest, rangeErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, rangeErr.Error(), nil)
 		return
 	}
 	if windowErr := validateTrendGranularityWindow(startTime, endTime, period); windowErr != nil {
-		writeError(w, http.StatusBadRequest, windowErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, windowErr.Error(), nil)
 		return
 	}
 	dateFormat := trendPeriodDateFormat(period)
@@ -197,7 +198,7 @@ func (h *Handler) usageProviderTrend(w http.ResponseWriter, r *http.Request, pro
 	if writeAggRowsErr(w, r.Context(), "usageProviderTrend", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	respPkg.WriteJSON(w, http.StatusOK, out)
 }
 
 func (h *Handler) providerExists(ctx context.Context, providerID int) bool {
@@ -211,7 +212,7 @@ func (h *Handler) usageProvidersExport(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	startTime, endTime, rangeErr := resolveUsageTimeRange(r, 1)
 	if rangeErr != nil {
-		writeError(w, http.StatusBadRequest, rangeErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, rangeErr.Error(), nil)
 		return
 	}
 	tid := EffectiveTenantIDAll(r)

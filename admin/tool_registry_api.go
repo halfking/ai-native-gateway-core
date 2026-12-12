@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/registry"
 )
 
@@ -35,8 +36,7 @@ func (api *ToolRegistryAPI) HandleReload(w http.ResponseWriter, r *http.Request)
 		writeInternalErrStr(w, "Failed to reload tool registry", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":  "ok",
 		"message": "Tool registry reloaded successfully",
 		"stats":   api.toolRegistry.Stats(),
@@ -65,8 +65,7 @@ func (api *ToolRegistryAPI) HandleList(w http.ResponseWriter, r *http.Request) {
 			writeInternalErrStr(w, "Failed to list tools", err)
 			return
 		}
-
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"tools":     tools,
 			"count":     len(tools),
 			"tenant_id": tenantID,
@@ -75,7 +74,7 @@ func (api *ToolRegistryAPI) HandleList(w http.ResponseWriter, r *http.Request) {
 	} else {
 		// Return stats only (no full list without category)
 		stats := api.toolRegistry.Stats()
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"status":    "ok",
 			"message":   "Specify category parameter to list tools",
 			"stats":     stats,
@@ -96,7 +95,7 @@ func (api *ToolRegistryAPI) HandleGet(w http.ResponseWriter, r *http.Request) {
 
 	toolID := r.URL.Query().Get("tool_id")
 	if toolID == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{
 			"status":  "error",
 			"message": "tool_id parameter is required",
 		})
@@ -113,7 +112,7 @@ func (api *ToolRegistryAPI) HandleGet(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if tool == nil {
-		writeJSON(w, http.StatusNotFound, map[string]any{
+		respPkg.WriteJSON(w, http.StatusNotFound, map[string]any{
 			"status":    "error",
 			"message":   "Tool not found",
 			"tenant_id": tenantID,
@@ -121,6 +120,5 @@ func (api *ToolRegistryAPI) HandleGet(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-
-	writeJSON(w, http.StatusOK, tool)
+	respPkg.WriteJSON(w, http.StatusOK, tool)
 }

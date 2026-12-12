@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/discovery"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/modelcatalog"
 	"github.com/kaixuan/llm-gateway-go/modelname"
 )
@@ -44,7 +45,7 @@ func (h *Handler) handleCredentialModels(w http.ResponseWriter, r *http.Request,
 	case http.MethodDelete:
 		h.clearCredentialModels(w, r, ctx, credentialID)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -81,7 +82,7 @@ func serveListCredentialModels(w http.ResponseWriter, ctx context.Context, db of
 		writeInternalErr(w, "scan failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, offers)
+	respPkg.WriteJSON(w, http.StatusOK, offers)
 }
 
 func (h *Handler) clearCredentialModels(w http.ResponseWriter, r *http.Request, ctx context.Context, credentialID int) {
@@ -99,7 +100,7 @@ func (h *Handler) clearCredentialModels(w http.ResponseWriter, r *http.Request, 
 		WHERE credential_id = $1 AND admin_protected = TRUE
 	`, credentialID).Scan(&protectedKept)
 	InvalidateAvailableModelsCache()
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":           "ok",
 		"deleted":           int(deleted),
 		"include_protected": includeProtected,
@@ -110,12 +111,12 @@ func (h *Handler) clearCredentialModels(w http.ResponseWriter, r *http.Request, 
 func (h *Handler) createCredentialModel(w http.ResponseWriter, r *http.Request, ctx context.Context, credentialID int) {
 	var req createCredentialModelReq
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	raw := strings.TrimSpace(req.RawModelName)
 	if raw == "" {
-		writeError(w, http.StatusBadRequest, "raw_model_name required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "raw_model_name required", nil)
 		return
 	}
 
@@ -135,7 +136,7 @@ func (h *Handler) createCredentialModel(w http.ResponseWriter, r *http.Request, 
 	} else {
 		var exists int
 		if err := h.db.QueryRow(ctx, `SELECT 1 FROM models_canonical WHERE id = $1`, *canonicalID).Scan(&exists); err != nil {
-			writeError(w, http.StatusBadRequest, "canonical model not found")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "canonical model not found", nil)
 			return
 		}
 	}
@@ -173,7 +174,7 @@ func (h *Handler) createCredentialModel(w http.ResponseWriter, r *http.Request, 
 	}
 
 	InvalidateAvailableModelsCache()
-	writeJSON(w, http.StatusCreated, map[string]any{
+	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 		"id":             bindingID,
 		"credential_id":  credentialID,
 		"raw_model_name": raw,
@@ -189,11 +190,11 @@ func (h *Handler) createProviderOffer(w http.ResponseWriter, r *http.Request, pr
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	if err := json.Unmarshal(body, &peek); err != nil || peek.CredentialID == nil || *peek.CredentialID <= 0 {
-		writeError(w, http.StatusBadRequest, "credential_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "credential_id required", nil)
 		return
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
@@ -208,7 +209,7 @@ func (h *Handler) createProviderOffer(w http.ResponseWriter, r *http.Request, pr
 
 func (h *Handler) refreshCredentialModels(w http.ResponseWriter, r *http.Request, providerID, credentialID int) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
@@ -221,7 +222,7 @@ func (h *Handler) refreshCredentialModels(w http.ResponseWriter, r *http.Request
 
 	target, err := h.loadCredentialRowLite(ctx, providerID, credentialID)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "credential not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 		return
 	}
 
@@ -249,8 +250,7 @@ func (h *Handler) refreshCredentialModels(w http.ResponseWriter, r *http.Request
 	} else if uerr != nil {
 		msg = "partial: " + uerr.Error()
 	}
-
-	writeJSON(w, status, map[string]any{
+	respPkg.WriteJSON(w, status, map[string]any{
 		"message":            msg,
 		"models_upserted":    upserted,
 		"models_failed":      failed,

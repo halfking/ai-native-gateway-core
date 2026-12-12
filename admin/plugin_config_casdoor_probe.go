@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/pkg/authplugin"
 )
 
@@ -57,18 +58,18 @@ type CasdoorProbeParams struct {
 // HandleCasdoorTestConnection implements POST /api/admin/plugin-config/casdoor/test-connection.
 func (h *PluginConfigHandler) HandleCasdoorTestConnection(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.registry == nil {
-		writeError(w, http.StatusServiceUnavailable, "plugin registry not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "plugin registry not available", nil)
 		return
 	}
 
 	var req CasdoorProbeParams
 	if r.Body != nil && r.ContentLength != 0 {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 			return
 		}
 	}
@@ -91,13 +92,13 @@ func (h *PluginConfigHandler) HandleCasdoorTestConnection(w http.ResponseWriter,
 	// 必填判定（探针能跑的最小集；application 不参与 get-organization 但
 	// 属于完整配置面，缺失只提示不阻断 —— 组织探针不需要它）。
 	if merged.Endpoint == "" || merged.ClientID == "" || merged.ClientSecret == "" || merged.Organization == "" {
-		writeError(w, http.StatusBadRequest,
-			"casdoor probe needs endpoint/client_id/client_secret/organization (give them in the request body or save them first)")
+		respPkg.WriteJSONError(w, http.StatusBadRequest,
+			"casdoor probe needs endpoint/client_id/client_secret/organization (give them in the request body or save them first)", nil)
 		return
 	}
 
 	result := probeCasdoorConnection(r.Context(), h.probeHTTPClient(), merged, paramSource)
-	writeJSON(w, http.StatusOK, result)
+	respPkg.WriteJSON(w, http.StatusOK, result)
 }
 
 // probeHTTPClient 返回探针用的 http.Client（独立方法便于测试注入超时）。

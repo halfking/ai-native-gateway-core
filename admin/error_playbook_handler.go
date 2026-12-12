@@ -27,6 +27,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kaixuan/llm-gateway-go/domains/errorplaybook"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // ErrorPlaybookHandler 是错误处理手册的管理面处理器。
@@ -161,7 +162,7 @@ func (h *ErrorPlaybookHandler) listEntries(w http.ResponseWriter, r *http.Reques
 		h.writeStoreErr(w, "list playbook entries", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"entries": entries,
 		"total":   total,
 	})
@@ -230,7 +231,7 @@ func (h *ErrorPlaybookHandler) createEntry(w http.ResponseWriter, r *http.Reques
 	}
 	slog.Info("error_playbook: entry upserted via admin API",
 		"entry", entry.ID, "error_type", entry.ErrorType, "by", piAppliedBy(r))
-	writeJSON(w, http.StatusOK, entry)
+	respPkg.WriteJSON(w, http.StatusOK, entry)
 }
 
 func (h *ErrorPlaybookHandler) getEntry(w http.ResponseWriter, r *http.Request, id int64) {
@@ -239,7 +240,7 @@ func (h *ErrorPlaybookHandler) getEntry(w http.ResponseWriter, r *http.Request, 
 		h.writeStoreErr(w, "get playbook entry", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, entry)
+	respPkg.WriteJSON(w, http.StatusOK, entry)
 }
 
 func (h *ErrorPlaybookHandler) updateEntry(w http.ResponseWriter, r *http.Request, id int64) {
@@ -290,7 +291,7 @@ func (h *ErrorPlaybookHandler) updateEntry(w http.ResponseWriter, r *http.Reques
 		h.writeStoreErr(w, "update playbook entry flags", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, entry)
+	respPkg.WriteJSON(w, http.StatusOK, entry)
 }
 
 func (h *ErrorPlaybookHandler) deleteEntry(w http.ResponseWriter, r *http.Request, id int64) {
@@ -298,7 +299,7 @@ func (h *ErrorPlaybookHandler) deleteEntry(w http.ResponseWriter, r *http.Reques
 		h.writeStoreErr(w, "delete playbook entry", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{"deleted": true, "id": id})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"deleted": true, "id": id})
 }
 
 // executeEntry 手动按标准模式执行一条条目（管理员显式触发 ⇒ 不看
@@ -333,19 +334,19 @@ func (h *ErrorPlaybookHandler) executeEntry(w http.ResponseWriter, r *http.Reque
 		// 业务性失败（步骤失败）⇒ 执行留痕已记录，如实带状态回给管理面。
 		var inv *errorplaybook.ErrPlanInvalid
 		if errors.As(execErr, &inv) {
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]interface{}{
+			respPkg.WriteJSON(w, http.StatusUnprocessableEntity, map[string]interface{}{
 				"execution": rec,
 				"error":     inv.Error(),
 			})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]interface{}{
+		respPkg.WriteJSON(w, http.StatusInternalServerError, map[string]interface{}{
 			"execution": rec,
 			"error":     "execution failed (see server log)",
 		})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{"execution": rec})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"execution": rec})
 }
 
 // handleExecutions 派发 /executions 列表。
@@ -368,7 +369,7 @@ func (h *ErrorPlaybookHandler) handleExecutions(w http.ResponseWriter, r *http.R
 		h.writeStoreErr(w, "list playbook executions", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"executions": execs,
 		"total":      total,
 	})
@@ -409,7 +410,7 @@ func (h *ErrorPlaybookHandler) handleExecutionItem(w http.ResponseWriter, r *htt
 		h.writeStoreErr(w, "get playbook execution", errorplaybook.ErrNotFound)
 		return
 	}
-	writeJSON(w, http.StatusOK, rec)
+	respPkg.WriteJSON(w, http.StatusOK, rec)
 }
 
 func canViewRecommendations(r *http.Request) bool {
@@ -442,14 +443,14 @@ func (h *ErrorPlaybookHandler) revertExecution(w http.ResponseWriter, r *http.Re
 	}
 	results, err := h.engine.RevertExecution(r.Context(), rec)
 	if err != nil {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]interface{}{
+		respPkg.WriteJSON(w, http.StatusUnprocessableEntity, map[string]interface{}{
 			"reverted": results,
 			"error":    err.Error(),
 		})
 		return
 	}
 	slog.Info("error_playbook: execution reverted", "execution", id, "steps", len(results), "by", piAppliedBy(r))
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"reverted": results,
 	})
 }
@@ -497,7 +498,7 @@ func (h *ErrorPlaybookHandler) handleAnalyze(w http.ResponseWriter, r *http.Requ
 		writeInternalTextErr(w, "analyze unknown error failed", err)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusAccepted, map[string]interface{}{
 		"message": "analysis completed; entry recorded into playbook",
 	})
 }
@@ -537,7 +538,7 @@ func (h *ErrorPlaybookHandler) handleStats(w http.ResponseWriter, r *http.Reques
 	} else {
 		stats["provisioned"] = true
 	}
-	writeJSON(w, http.StatusOK, stats)
+	respPkg.WriteJSON(w, http.StatusOK, stats)
 }
 
 // writeStoreErr 把存储层错误分流成 404/503/500。

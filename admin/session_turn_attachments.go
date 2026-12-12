@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -81,7 +82,7 @@ func (h *AttachmentHandler) signURL(w http.ResponseWriter, r *http.Request, sess
 		return
 	}
 	h.auditLog("sign", tenant, sessionID, turnNo, attID, r.RemoteAddr)
-	writeJSON(w, 200, map[string]any{"url": "/signed?p=" + signed, "expires_at": p.ExpiresAt})
+	respPkg.WriteJSON(w, 200, map[string]any{"url": "/signed?p=" + signed, "expires_at": p.ExpiresAt})
 }
 func (h *AttachmentHandler) revoke(w http.ResponseWriter, r *http.Request, sessionID, turnNoText, attID string) {
 	tenant := r.Header.Get("X-Tenant-ID")

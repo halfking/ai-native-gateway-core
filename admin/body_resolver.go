@@ -13,6 +13,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/internal/userscriptcapture"
 )
 
@@ -183,8 +184,7 @@ func (h *Handler) handleControlledBody(w http.ResponseWriter, r *http.Request) {
 		writeControlledBodyError(w, http.StatusNotFound)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, controlledBodyResponse{
+	respPkg.WriteJSON(w, http.StatusOK, controlledBodyResponse{
 		BodyRef:     ref,
 		Role:        role,
 		Content:     content,
@@ -207,7 +207,7 @@ func (h *Handler) serveCaptureBody(w http.ResponseWriter, r *http.Request, ref, 
 		writeControlledBodyError(w, http.StatusNotFound)
 		return
 	}
-	writeJSON(w, http.StatusOK, controlledBodyResponse{
+	respPkg.WriteJSON(w, http.StatusOK, controlledBodyResponse{
 		BodyRef:     ref,
 		Role:        row.Role,
 		Content:     row.Content,

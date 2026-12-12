@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"sort"
 	"strings"
@@ -316,7 +317,7 @@ func (r *jobRegistry) cancel(id string) bool {
 // 列出所有通用异步任务（running + history）。
 func (h *Handler) handleLifecycleJobs(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	running, history := h.listJobs(50)
@@ -334,7 +335,7 @@ func (h *Handler) handleLifecycleJobByID(w http.ResponseWriter, r *http.Request)
 	id := strings.TrimPrefix(r.URL.Path, "/api/admin/data-lifecycle/jobs/")
 	id = strings.TrimSpace(id)
 	if id == "" {
-		writeError(w, http.StatusBadRequest, "job id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "job id is required", nil)
 		return
 	}
 
@@ -343,7 +344,7 @@ func (h *Handler) handleLifecycleJobByID(w http.ResponseWriter, r *http.Request)
 		registry := h.getJobRegistry()
 		ok := registry.cancel(id)
 		if !ok {
-			writeError(w, http.StatusNotFound, "job not found or already in terminal state")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "job not found or already in terminal state", nil)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -355,13 +356,13 @@ func (h *Handler) handleLifecycleJobByID(w http.ResponseWriter, r *http.Request)
 	}
 
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	job := h.getJob(id)
 	if job == nil {
-		writeError(w, http.StatusNotFound, "job not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "job not found", nil)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
