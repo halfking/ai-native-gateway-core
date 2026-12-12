@@ -12,26 +12,26 @@ import (
 
 // MarketplacePlugin represents a plugin available in the marketplace
 type MarketplacePlugin struct {
-	ID           string    `json:"id"`
-	Name         string    `json:"name"`
-	DisplayName  string    `json:"display_name"`
-	Description  string    `json:"description"`
-	Version      string    `json:"version"`
-	Author       string    `json:"author"`
-	AuthorAvatar string    `json:"author_avatar"`
-	Category     string    `json:"category"`
-	Tags         []string  `json:"tags"`
-	IconURL      string    `json:"icon_url"`
-	Screenshots  []string  `json:"screenshots"`
-	DownloadURL  string    `json:"download_url"`
-	Homepage     string    `json:"homepage"`
-	Repository   string    `json:"repository"`
-	Pricing      Pricing   `json:"pricing"`
-	Stats        Stats     `json:"stats"`
+	ID            string        `json:"id"`
+	Name          string        `json:"name"`
+	DisplayName   string        `json:"display_name"`
+	Description   string        `json:"description"`
+	Version       string        `json:"version"`
+	Author        string        `json:"author"`
+	AuthorAvatar  string        `json:"author_avatar"`
+	Category      string        `json:"category"`
+	Tags          []string      `json:"tags"`
+	IconURL       string        `json:"icon_url"`
+	Screenshots   []string      `json:"screenshots"`
+	DownloadURL   string        `json:"download_url"`
+	Homepage      string        `json:"homepage"`
+	Repository    string        `json:"repository"`
+	Pricing       Pricing       `json:"pricing"`
+	Stats         Stats         `json:"stats"`
 	Compatibility Compatibility `json:"compatibility"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
-	Featured     bool      `json:"featured"`
+	CreatedAt     time.Time     `json:"created_at"`
+	UpdatedAt     time.Time     `json:"updated_at"`
+	Featured      bool          `json:"featured"`
 }
 
 // Pricing represents plugin pricing information
@@ -44,26 +44,26 @@ type Pricing struct {
 
 // Stats represents plugin statistics
 type Stats struct {
-	Downloads    int     `json:"downloads"`
-	ActiveUsers  int     `json:"active_users"`
-	Rating       float64 `json:"rating"`
-	ReviewCount  int     `json:"review_count"`
+	Downloads   int     `json:"downloads"`
+	ActiveUsers int     `json:"active_users"`
+	Rating      float64 `json:"rating"`
+	ReviewCount int     `json:"review_count"`
 }
 
 // Compatibility represents plugin compatibility requirements
 type Compatibility struct {
-	MinVersion     string   `json:"min_version"`
-	MaxVersion     string   `json:"max_version,omitempty"`
+	MinVersion      string   `json:"min_version"`
+	MaxVersion      string   `json:"max_version,omitempty"`
 	RequiredPlugins []string `json:"required_plugins,omitempty"`
 }
 
 // MyPlugin represents a purchased/installed plugin
 type MyPlugin struct {
-	PluginID      string    `json:"plugin_id"`
-	PurchasedAt   time.Time `json:"purchased_at"`
-	InstalledAt   *time.Time `json:"installed_at,omitempty"`
-	LicenseKey    string    `json:"license_key,omitempty"`
-	Status        string    `json:"status"` // purchased, installed, active
+	PluginID    string     `json:"plugin_id"`
+	PurchasedAt time.Time  `json:"purchased_at"`
+	InstalledAt *time.Time `json:"installed_at,omitempty"`
+	LicenseKey  string     `json:"license_key,omitempty"`
+	Status      string     `json:"status"` // purchased, installed, active
 }
 
 // PurchaseRequest represents a plugin purchase request

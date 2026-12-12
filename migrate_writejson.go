@@ -16,11 +16,11 @@ import (
 
 // MigrationStats tracks migration statistics
 type MigrationStats struct {
-	FilesProcessed    int
-	FilesModified     int
-	CallsConverted    int
-	ImportsAdded      int
-	Errors            []string
+	FilesProcessed int
+	FilesModified  int
+	CallsConverted int
+	ImportsAdded   int
+	Errors         []string
 }
 
 func main() {
@@ -293,7 +293,7 @@ func addImport(file *ast.File, path string) {
 	if importDecl == nil {
 		// Create new import declaration
 		importDecl = &ast.GenDecl{
-			Tok: token.IMPORT,
+			Tok:   token.IMPORT,
 			Specs: []ast.Spec{newImport},
 		}
 		// Insert after package declaration
