@@ -7296,6 +7296,28 @@ func main() {
 	// pattern 恒胜出 "/api/v1/plugins/" catch-all）。
 	mux.Handle("PUT /api/v1/plugins/{id}/settings", pluginSettingsSaveHandler)
 
+	// Marketplace API routes (MCP plugin discovery, purchase, installation)
+	mux.Handle("GET /api/v1/marketplace/plugins", admin.AdminMiddleware(
+		http.HandlerFunc(admin.HandleListMarketplacePlugins),
+		dbConn.Pool(), cfg.SecretKey,
+	))
+	mux.Handle("GET /api/v1/marketplace/plugins/{id}", admin.AdminMiddleware(
+		http.HandlerFunc(admin.HandleGetMarketplacePlugin),
+		dbConn.Pool(), cfg.SecretKey,
+	))
+	mux.Handle("POST /api/v1/marketplace/purchase", admin.AdminMiddleware(
+		http.HandlerFunc(admin.HandlePurchasePlugin),
+		dbConn.Pool(), cfg.SecretKey,
+	))
+	mux.Handle("POST /api/v1/marketplace/install", admin.AdminMiddleware(
+		http.HandlerFunc(admin.HandleInstallPlugin),
+		dbConn.Pool(), cfg.SecretKey,
+	))
+	mux.Handle("GET /api/v1/marketplace/my-plugins", admin.AdminMiddleware(
+		http.HandlerFunc(admin.HandleListMyPlugins),
+		dbConn.Pool(), cfg.SecretKey,
+	))
+
 	// canonical API for plugin processes (signed context, not admin cookie).
 	// Reuses admin.HandleSessionAnalyticsList under a tenant-scoped AuthContext.
 	// Only mount when the admin handler is available (requires DB). The plugin
