@@ -283,6 +283,7 @@ failed to query task summary	read	admin/session_task_project_api.go:127
 failed to query title	read	admin/session_title_handler.go:352
 failed to remove member	write	admin/team_handlers.go:505
 failed to save configuration	write	admin/plugin_config_handler.go:247
+failed to save plugins.yml	write	admin/plugins.go:516,admin/plugins.go:597
 failed to save setting	write	admin/system_settings.go:562
 failed to scan session	read	admin/my_endpoints.go:100,admin/session_management_api.go:241
 failed to start transaction	read	admin/team_handlers.go:137,admin/team_handlers.go:205,admin/team_handlers.go:255,admin/team_handlers.go:308,admin/team_handlers.go:390,admin/team_handlers.go:479,admin/team_handlers.go:566,admin/team_handlers.go:636,admin/team_handlers.go:96,admin/team_middleware.go:41

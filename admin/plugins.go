@@ -509,7 +509,11 @@ func (h *PluginManagementHandler) HandleActivatePlugin(w http.ResponseWriter, r 
 	// ★ admin 包的 internal_error 守卫禁这条路径（admin/internal_error_guard_test.go）
 	// ★ ⇒ 真实错误只进 slog，客户端只见固定 op 文案。
 	if err := setPluginEnabledInYML(h.ymlPath(), pluginID, true); err != nil {
-		writeInternalErrStr(w, "failed to save plugins.yml", err)
+		// ★ 写路径 helper（★ 不是 writeInternalErrStr）：★ 判据是「err 来自写调用还是读调用」
+		//   （★ 见 admin/internal_error.go 的 W-4 分类口径）★ ⇒ 写 plugins.yml 失败属**写** ⇒
+		//   落 500（★ 不承诺可重试）★ 而不是读路径的 503（★ 503 在本仓约定里＝可安全重试
+		//   ⇒ 对一个「写期望态」的端点说可重试 ⇒ 会诱导客户端重复写）。
+		writeInternalWriteErrStr(w, "failed to save plugins.yml", err)
 		return
 	}
 
@@ -589,7 +593,8 @@ func (h *PluginManagementHandler) HandleDeactivatePlugin(w http.ResponseWriter, 
 	//
 	// ★ 同上：真实错误只进 slog，不进响应体。
 	if err := setPluginEnabledInYML(h.ymlPath(), pluginID, false); err != nil {
-		writeInternalErrStr(w, "failed to save plugins.yml", err)
+		// ★ 同上：写路径 helper（★ 写期望态失败 ⇒ 500，不承诺可重试）。
+		writeInternalWriteErrStr(w, "failed to save plugins.yml", err)
 		return
 	}
 

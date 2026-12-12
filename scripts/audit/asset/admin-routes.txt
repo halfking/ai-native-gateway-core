@@ -705,13 +705,13 @@
 /api/v1/optimize/batch	ANY	cmd/prompt-optimizer/main.go:294
 /api/v1/optimize/evaluate	ANY	cmd/prompt-optimizer/main.go:295
 /api/v1/plugin-nav	ANY	cmd/gateway/main.go:7235
-/api/v1/plugins	ANY	admin/plugins.go:675
+/api/v1/plugins	ANY	admin/plugins.go:691
 /api/v1/plugins	ANY	internal/handlers/pluginapi/example/integration.go:19
-/api/v1/plugins/	ANY	admin/plugins.go:682
+/api/v1/plugins/	ANY	admin/plugins.go:698
 /api/v1/plugins/	ANY	internal/handlers/pluginapi/example/integration.go:20
 /api/v1/plugins/events	GET	cmd/gateway/main.go:7234
 /api/v1/plugins/install	POST	cmd/gateway/main.go:7268
-/api/v1/plugins/nav	ANY	admin/plugins.go:678
+/api/v1/plugins/nav	ANY	admin/plugins.go:694
 /api/v1/plugins/{id}/settings	GET	cmd/gateway/main.go:7243
 /api/v1/plugins/{id}/settings	PUT	cmd/gateway/main.go:7292
 /api/v1/plugins/{id}/uninstall	POST	cmd/gateway/main.go:7284
