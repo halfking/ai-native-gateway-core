@@ -36,6 +36,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { PluginInfo } from '@/types/plugin.types'
+import { ElButton, ElCard, ElSwitch, ElTag } from 'element-plus'
 
 interface Props {
   plugin: PluginInfo
@@ -59,8 +60,10 @@ const statusType = computed(() => {
   }
 })
 
-function handleToggle(enabled: boolean) {
-  emit('toggle', props.plugin.plugin_id, enabled)
+// el-switch 的 change 回调签名是 string | number | boolean（组件库口径）；
+// 这里的 model-value 是布尔，所以只会收到布尔值。
+function handleToggle(val: string | number | boolean) {
+  emit('toggle', props.plugin.plugin_id, val === true)
 }
 
 function handleViewDetails() {

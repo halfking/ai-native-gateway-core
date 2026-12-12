@@ -353,6 +353,12 @@ dd_gate_packages_from_files() {
   if [[ -n "$changed" ]]; then
     while IFS= read -r dir; do
       [[ -n "$dir" ]] || continue
+      # ★ vendor/ 是 `go mod vendor` 生成的第三方只读副本：它的 _test.go 不在
+      # ★ 本仓的测试面里，且常带平台约束（2026-12-13 实测：依赖升降级后
+      # ★ vendor/golang.org/x/sys/windows 被选中 ⇒ 部署机上必然 setup failed
+      # ★ ⇒ 基线树同红、豁免表无人认领 ⇒ 闸门拒绝上线）。依赖能否编译由
+      # ★ docker build（go build）把守，这里不选。守卫：scripts/deploygate。
+      [[ "$dir" == vendor || "$dir" == vendor/* ]] && continue
       if compgen -G "$dir/*_test.go" >/dev/null 2>&1; then
         out+=("./$dir")
       fi

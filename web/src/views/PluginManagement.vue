@@ -21,6 +21,7 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { PluginList, PluginHealth } from '@/components/plugin'
+import { ElTabPane, ElTabs } from 'element-plus'
 
 // ★ 2026-12-12 12h 审计轮：页面标题/副标题/页签此前是**硬编码中文**
 // ★ ⇒ 非中文语种下这三个文案仍是中文 ⇒ i18n 化。

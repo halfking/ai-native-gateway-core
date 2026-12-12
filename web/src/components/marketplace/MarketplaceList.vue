@@ -79,7 +79,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElButton, ElCard, ElCol, ElEmpty, ElInput, ElMessage, ElOption, ElRow, ElSelect, ElTag } from 'element-plus'
 
 interface MarketplacePlugin {
   plugin_id: string

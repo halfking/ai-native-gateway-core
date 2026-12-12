@@ -62,7 +62,7 @@
 
         <el-table-column :label="t('common.table.actions')" width="100">
           <template #default="{ row }">
-            <el-button size="small" @click="handleViewDetails(row)">
+            <el-button size="small" @click="handleViewDetails(row as PluginInfo)">
               {{ t('plugin.details') }}
             </el-button>
           </template>
@@ -74,7 +74,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElButton, ElCard, ElCol, ElMessage, ElRow, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { listPlugins } from '@/api/plugins'
 import type { PluginInfo } from '@/types/plugin.types'

@@ -134,7 +134,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElButton, ElCard, ElCol, ElDivider, ElImage, ElLink, ElMessage, ElRate, ElRow, ElTag } from 'element-plus'
 
 interface MarketplacePlugin {
   plugin_id: string

@@ -191,10 +191,9 @@ onMounted(() => {
 </template>
 
 <style scoped>
+/* 契约 A（全屏）：页面根容器不得收窄/居中 —— 管理台其它统计页同款 */
 .request-cost-analysis-view {
   padding: 20px;
-  max-width: 1600px;
-  margin: 0 auto;
 }
 
 .page-header {

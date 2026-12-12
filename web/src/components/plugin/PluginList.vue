@@ -14,7 +14,9 @@
         clearable
         style="width: 150px"
       >
-        <el-option :label="t('plugin.list.filterAll')" :value="null" />
+        <!-- 「全部」用空串而不是 null：el-option 的 value 不收 null；
+             清空按钮落回的也是空值 ⇒ 下面的过滤只在值是布尔时才生效 -->
+        <el-option :label="t('plugin.list.filterAll')" value="" />
         <el-option :label="t('plugin.list.filterEnabled')" :value="true" />
         <el-option :label="t('plugin.list.filterDisabled')" :value="false" />
       </el-select>
@@ -45,7 +47,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElCol, ElEmpty, ElInput, ElMessage, ElOption, ElRow, ElSelect } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import PluginCard from './PluginCard.vue'
 import { listPlugins, activatePlugin, deactivatePlugin } from '@/api/plugins'
@@ -58,7 +60,7 @@ const plugins = ref<PluginInfo[]>([])
 const loading = ref(false)
 const filters = ref({
   search: '',
-  enabledFilter: null as boolean | null
+  enabledFilter: '' as '' | boolean
 })
 
 const filteredPlugins = computed(() => {
@@ -70,8 +72,10 @@ const filteredPlugins = computed(() => {
       }
     }
 
-    if (filters.value.enabledFilter !== null) {
-      if (plugin.enabled !== filters.value.enabledFilter) {
+    // 只在选中「启用/停用」时过滤；「全部」与清空后的空值都不过滤。
+    const enabledFilter = filters.value.enabledFilter
+    if (typeof enabledFilter === 'boolean') {
+      if (plugin.enabled !== enabledFilter) {
         return false
       }
     }

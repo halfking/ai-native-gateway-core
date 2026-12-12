@@ -33,6 +33,7 @@
 import { ref } from 'vue'
 import { MarketplaceList, MarketplaceDetail } from '../components/marketplace'
 import PluginList from '../components/plugin/PluginList.vue'
+import { ElTabPane, ElTabs } from 'element-plus'
 
 const activeTab = ref('list')
 const selectedPluginId = ref<string | null>(null)

@@ -59,7 +59,8 @@ const gateScriptPath = "../../scripts/deploy-test-gate.sh"
 // gateBaselineDiffLine —— ★ 选包第④路的那一行（★ 变异自证要精确命中它）。
 //
 // ★ 形态刻意挑成「整条命令」而不是「某个关键字」：★ 对照臂要能**精确**把这一路
-//   摘掉、且摘掉后 bash 语法仍合法（★ 保留 if 壳、只把命令换成 `true`）。
+//
+//	摘掉、且摘掉后 bash 语法仍合法（★ 保留 if 壳、只把命令换成 `true`）。
 const gateBaselineDiffLine = `git diff --name-only -z "$base_commit" HEAD 2>/dev/null || true`
 
 // readGateScript —— 读闸门脚本全文。
@@ -75,8 +76,9 @@ func readGateScript(t *testing.T) string {
 // gateSelectorBundle —— 把选包判据需要的全部块**原样**抽出来，凑成一个可执行脚本。
 //
 // ★ 抽的块：守卫域映射表 + 守卫域函数 + 基线 commit 函数 + 改动清单函数 + 选包函数。
-//   ★ 「原样抽出来」是本仓既有做法（★ 见 deploy_gate_guard_domain_selection_gate_test.go）
-//   ⇒ ⇒ 测的就是**脚本里那段真代码**，不是复制品。
+//
+//	★ 「原样抽出来」是本仓既有做法（★ 见 deploy_gate_guard_domain_selection_gate_test.go）
+//	⇒ ⇒ 测的就是**脚本里那段真代码**，不是复制品。
 func gateSelectorBundle(t *testing.T) string {
 	t.Helper()
 	return extractBlock(t, "DD_GUARDED_DOMAINS=(", ")") + "\n" +
@@ -89,9 +91,11 @@ func gateSelectorBundle(t *testing.T) string {
 // gateRepo —— 造一个**真 git 仓库**，返回目录与三笔 commit 的 sha。
 //
 // ★ 三笔提交的场景是刻意设计的（★ 关键）：
-//   · commit1（★ 当 BASE_REF）：建 `admin/x.go` + `admin/x_test.go` + `ratelimit/y.go`
-//   · commit2（★ 碰了 admin，★ **但不是最后一笔**）：改 `admin/x.go`
-//   · commit3（★ HEAD，★ **不碰 admin**）：改 `ratelimit/y.go`
+//
+//	· commit1（★ 当 BASE_REF）：建 `admin/x.go` + `admin/x_test.go` + `ratelimit/y.go`
+//	· commit2（★ 碰了 admin，★ **但不是最后一笔**）：改 `admin/x.go`
+//	· commit3（★ HEAD，★ **不碰 admin**）：改 `ratelimit/y.go`
+//
 // ⇒ ⇒ `HEAD~1..HEAD` ＝ commit2..commit3 ＝ **只有 ratelimit/y.go**
 // ⇒ ⇒ 旧判据**必然**选不出 `./admin` ⇒ ⇒ 新判据的价值才测得到。
 func gateRepo(t *testing.T) (dir string, baseCommit string, headCommit string) {
@@ -254,8 +258,9 @@ func TestDeployGateBaseRefSelectionHasTeeth(t *testing.T) {
 // TestDeployGateBaseRefDegradesSafely —— 判据③【退化安全】。
 //
 // ★ `BASE_REF` 指向**不存在的 ref** ⇒ `git merge-base` 失败 ⇒
-//   ★ 第④路必须**安静跳过**（★ 不得 unbound、不得让整个闸门崩），
-//   ★ 且兜底（`HEAD~1..HEAD`）仍须可用（★ 脚本整体退出码 0）。
+//
+//	★ 第④路必须**安静跳过**（★ 不得 unbound、不得让整个闸门崩），
+//	★ 且兜底（`HEAD~1..HEAD`）仍须可用（★ 脚本整体退出码 0）。
 func TestDeployGateBaseRefDegradesSafely(t *testing.T) {
 	dir, _, _ := gateRepo(t)
 	out, code := runGateSelector(t, dir, gateSelectorBundle(t), "refs/heads/__no_such_ref__")
@@ -270,8 +275,9 @@ func TestDeployGateBaseRefDegradesSafely(t *testing.T) {
 // gateCodeOnly —— ★ 去掉**注释行**后的脚本正文。
 //
 // ★ 为什么必须去注释：★ 脚本的说明注释里**引用过** `git merge-base HEAD "$BASE_REF"`
-//   这个形态（★ 用来讲历史缺陷）⇒ ★ 若按全文计数，那一处**注释**会被当成
-//   「第二个旁路」⇒ ⇒ 门会误报 ⇒ ⇒ ★ 门自己的误报比没门更坏。
+//
+//	这个形态（★ 用来讲历史缺陷）⇒ ★ 若按全文计数，那一处**注释**会被当成
+//	「第二个旁路」⇒ ⇒ 门会误报 ⇒ ⇒ ★ 门自己的误报比没门更坏。
 func gateCodeOnly(src string) string {
 	var b strings.Builder
 	for _, ln := range strings.Split(src, "\n") {
@@ -287,13 +293,14 @@ func gateCodeOnly(src string) string {
 // TestDeployGateBaselineUsesSameBaseCommit —— 判据④【口径统一】。
 //
 // ★ ★ 判据不是「某处调用了 dd_gate_base_commit」（★ 那样只存在一处就放行、
-//   ★ 基线对照那一处单独被改回旧形态仍会绿 ⇒ ★ 门没牙齿），
-//   ★ 而是**唯一入口约束**（★ 三条同时成立）：
-//   (a) `git merge-base HEAD "$BASE_REF"` 这个**直接调用形态**在**可执行代码**里
-//       **恰好出现一次** ⇒ ★ 出现两次＝有一处旁路 ⇒ 两套口径会漂移 ⇒ 门红；
-//   (b) `$(dd_gate_base_commit)`（★ **调用**形态、★ 不含定义行）**至少出现两次**
-//       ⇒ ★ 选包 + 基线对照**两处都走它** ⇒ 口径不可能分叉；
-//   (c) (a) 那唯一的一次**落在 dd_gate_base_commit 函数体内**（★ 不是旁路）。
+//
+//	★ 基线对照那一处单独被改回旧形态仍会绿 ⇒ ★ 门没牙齿），
+//	★ 而是**唯一入口约束**（★ 三条同时成立）：
+//	(a) `git merge-base HEAD "$BASE_REF"` 这个**直接调用形态**在**可执行代码**里
+//	    **恰好出现一次** ⇒ ★ 出现两次＝有一处旁路 ⇒ 两套口径会漂移 ⇒ 门红；
+//	(b) `$(dd_gate_base_commit)`（★ **调用**形态、★ 不含定义行）**至少出现两次**
+//	    ⇒ ★ 选包 + 基线对照**两处都走它** ⇒ 口径不可能分叉；
+//	(c) (a) 那唯一的一次**落在 dd_gate_base_commit 函数体内**（★ 不是旁路）。
 //
 // ★ ★ 计数一律在**去注释**后的正文上做（★ 见 gateCodeOnly 的理由）。
 func TestDeployGateBaselineUsesSameBaseCommit(t *testing.T) {
@@ -337,8 +344,9 @@ func TestDeployGateBaselineUsesSameBaseCommit(t *testing.T) {
 // TestDeployGateBaselineSameBaseCommitHasTeeth —— 判据④的【变异自证】。
 //
 // ★ 把**基线对照那一处**换回旧形态（★ 直接调 git merge-base）⇒
-//   ★ (a) 直接调用次数 1→2、(b) 调用次数 2→1 ⇒ ★ 契约检查必须**失败**
-//   ⇒ ⇒ 证明判据④有牙齿（★ 不是恒绿）。
+//
+//	★ (a) 直接调用次数 1→2、(b) 调用次数 2→1 ⇒ ★ 契约检查必须**失败**
+//	⇒ ⇒ 证明判据④有牙齿（★ 不是恒绿）。
 func TestDeployGateBaselineSameBaseCommitHasTeeth(t *testing.T) {
 	src := readGateScript(t)
 

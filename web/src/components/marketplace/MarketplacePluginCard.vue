@@ -73,6 +73,7 @@
 <script setup lang="ts">
 import { Download, ChatDotRound } from '@element-plus/icons-vue'
 import type { MarketplacePlugin } from '@/types/marketplace.types'
+import { ElAvatar, ElButton, ElCard, ElIcon, ElRate, ElTag } from 'element-plus'
 
 defineProps<{
   plugin: MarketplacePlugin
