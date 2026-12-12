@@ -223,7 +223,3 @@ func TestHotPromoteTableMap(t *testing.T) {
 		t.Errorf("expected %d tables, got %d", len(expected), len(hotPromoteTableMap))
 	}
 }
-
-func timePtr(t time.Time) *time.Time {
-	return &t
-}
