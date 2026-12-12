@@ -30,6 +30,10 @@ set -euo pipefail
 # Configuration
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+
+# Use dedicated GOCACHE for build isolation
+. "${PROJECT_ROOT}/scripts/lib/gocache.sh"
+gocache_use macos-dmg-build || true
 BUILD_DIR="${PROJECT_ROOT}/build/macos"
 SOURCE_APP="${1:-.}"
 OUTPUT_DIR="${2:-.}"

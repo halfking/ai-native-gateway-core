@@ -59,6 +59,7 @@
 #gen_append	2026-12-07 L417／第 288 轮 —— 补 10 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；★ 既有 828 行**逐字保留**、★ 含人工改判 ★）—— ★ 成因＝★ 本轮用 `scripts/audit/extract-admin-routes.sh --update-snapshot` 刷新了路由快照（★ 828 → **838** 行 ★）⇒ ★ 路由清单**净增 10 个注册点**（★ 逐条 diff 可查：★ `installer-gui/cmd/http-gui/main.go` **3** 条、★ `admin/billing_handlers.go` **5** 条、★ `cmd/gateway/main.go` **2** 条 ★）⇒ ★ 本 10 行由仓内生成器 `scripts/audit/post-surface-probe.sh ledger` 产出（★ 静态分级来自 `scripts/audit/post-surface-classify.py`、★ 裁决按 `verdict=derive(class,bucket,excluded)` 推导 ★）★★
 #gen_append	2026-10-29 审计轮 —— 补 1 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 838 行逐字保留，含人工改判）
 #gen_append	2026-10-29 审计轮 —— 补 2 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 839 行逐字保留，含人工改判）
+#gen_append	2026-10-29 审计轮 —— 补 3 条新增路由（★ 无探测观测 ⇒ 裁决按静态分级推导；既有 839 行逐字保留，含人工改判）
 /	ANY	cmd/gateway/main.go:7193	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /	ANY	cmd/gateway/main.go:7196	read		200	executed	post-executes-on-empty-body	★ 空 body 就执行（★ 需逐条裁决）
 /	ANY	installer-gui/cmd/http-gui/main.go:70	unknown				not-probed-unresolved	★ 静态分级：解析不出
@@ -385,6 +386,7 @@
 /api/admin/report-rollup/v2/{section}	ANY	admin/handler.go:1370	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/admin/request-anomalies	ANY	admin/handler.go:1020	read		405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/request-anomalies/	ANY	admin/handler.go:1021	read		404	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
+/api/admin/request-cost-analysis	ANY	admin/handler.go:1368	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/admin/request-detail/	ANY	admin/handler.go:1402	read	400-guard	405	method-not-registered	post-verified-no-side-effect	★ 可证明零副作用
 /api/admin/request-journeys/	ANY	cmd/gateway/main.go:7522	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/admin/request-journeys/queues	ANY	cmd/gateway/main.go:7521	unknown				not-probed-unresolved	★ 静态分级：解析不出
@@ -771,9 +773,9 @@
 /api/v1/plugins/	ANY	internal/handlers/pluginapi/example/integration.go:20	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/v1/plugins/events	GET	cmd/gateway/main.go:7277	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/v1/plugins/install	POST	cmd/gateway/main.go:6813	unknown				not-probed-unresolved	★ 静态分级：解析不出
-/api/v1/plugins/{id}/activate	POST	cmd/gateway/main.go:6824	unknown				not-probed-unresolved	★ 静态分级：解析不出
-/api/v1/plugins/{id}/deactivate	POST	cmd/gateway/main.go:6828	unknown				not-probed-unresolved	★ 静态分级：解析不出
+/api/v1/plugins/nav	ANY	admin/plugins.go:694	read				not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查
 /api/v1/plugins/{id}/settings	PUT	cmd/gateway/main.go:7690	unknown				not-probed-unresolved	★ 2026-11-30 12h 审计轮 D-1：W2.4 设置保存写路由（a9ceabcc09 交付写侧全链但从未挂载 ⇒ 恒 405，本轮补挂载）。★ 静态分级：解析不出（func-not-indexed），与同族 activate/deactivate/install 同款待真探测；class 取官方分类器 post-surface-classify.py 现算值 unknown ⇒ 裁决 not-probed-unresolved（随输入推导）
+/api/v1/plugins/{id}/settings	PUT	cmd/gateway/main.go:7297	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/v1/plugins/{id}/uninstall	POST	cmd/gateway/main.go:6832	unknown				not-probed-unresolved	★ 静态分级：解析不出
 /api/v1/prompts/optimize	ANY	cmd/prompt-optimizer/main.go:285	read	400-guard			not-probed-not-reached	★ ★ 分级说只读却没探测到 ⇒ 需查；★ 本条属【独立服务进程】cmd/prompt-optimizer（不接网关公网面，见 docs/hooks/prompt-optimization.md）
 /api/v2/capabilities	ANY	cmd/gateway/main.go:6633	unknown				not-probed-unresolved	★ 静态分级：解析不出
