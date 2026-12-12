@@ -245,13 +245,11 @@ export function useReconciliationPage(active: Readonly<Ref<boolean>>) {
   }
 
   function goToCostAnalysis() {
+    // 直接透传日历日（YYYY-MM-DD），由成本分析端点按系统时区解释成
+    // [start 00:00, end+1 日 00:00)；与对账报表本页取数窗口一致。
+    // （旧写法把本地日期当 UTC 零点再转 ISO，UTC+8 下窗口整体偏 8 小时。）
     const [start, end] = range.value
-    const startTime = new Date(`${start}T00:00:00Z`).toISOString()
-    const endTime = new Date(`${end}T23:59:59Z`).toISOString()
-    const query: Record<string, string> = {
-      start_time: startTime,
-      end_time: endTime,
-    }
+    const query: Record<string, string> = { start, end }
     if (filters.value.tenant_id) {
       query.tenant_id = filters.value.tenant_id
     }

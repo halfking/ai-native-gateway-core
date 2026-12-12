@@ -2,202 +2,219 @@ package admin
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
-	"fmt"
 	"net/http"
-	"strconv"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
-// CostStats 成本统计数据
-type CostStats struct {
+// 请求成本分析端点（2026-12-12 引入；2026-12-13 三日修订审计轮重写）。
+//
+// 原实现（c1790da63b）三处不可用，逐条取证如下：
+//
+//	① 对 *pgxpool.Pool 调 database/sql 的 QueryRowContext/QueryContext，且
+//	  "encoding/json" 导入未使用 ⇒ admin 包编译红（干净树 go build ./... 实测）。
+//	② SQL 读 `FROM request_logs` —— 该表已被迁移 890 整族删除（211 真库
+//	  information_schema 实测只剩 session_turns / session_turns_hot 与 canonical
+//	  视图 request_logs_with_current_month）⇒ 即使编译过，每次调用也恒 42P01。
+//	③ 与前端契约不一致：后端必填 view/start/end、回 {stats, top_requests[{id,…}]}；
+//	  前端发 start_time/end_time、读 cost_stats 与 top_requests[].request_id …
+//	  ⇒ 恒 400（或恒空卡片）。
+//	④ 空区间 AVG/PERCENTILE_CONT 返回 NULL，直接 Scan 进 float64 ⇒ 500。
+//
+// 本版按前端页面真实读数的字段重定契约（见 RequestCostAnalysisResponse），
+// 数据源只用 canonical 视图，时间范围走 parseStatsTimeRange（系统时区日历日、
+// 跨度上限与其它统计端点同口径），错误分类走聚合读面统一守卫。
+
+// requestCostAnalysisDefaultDays 是未给 start/end 时的默认滚动窗口（天）。
+const requestCostAnalysisDefaultDays = 7
+
+// requestCostAnalysisTopLimit 是高成本请求列表的固定条数上限。
+const requestCostAnalysisTopLimit = 50
+
+// requestCostQueryTimeout 是单次查询（统计 + 明细各一次）的时间预算。
+const requestCostQueryTimeout = 30 * time.Second
+
+// RequestCostStats 单请求 cost_usd（USD）在窗口内的均值与分位数。
+type RequestCostStats struct {
 	Mean float64 `json:"mean"`
 	P95  float64 `json:"p95"`
 	P5   float64 `json:"p5"`
 }
 
-// TopRequest 高成本请求
-type TopRequest struct {
-	ID        string    `json:"id"`
-	Timestamp time.Time `json:"timestamp"`
-	Model     string    `json:"model"`
-	Tokens    int       `json:"tokens"`
-	CostUSD   float64   `json:"cost_usd"`
-	Caller    string    `json:"caller"`
+// TopCostRequest 高成本请求行。tenant_id / user 在 canonical 视图里都是 text
+// （不是数字 ID）；user 取 owner_user（没有数值 user_id 列）。
+type TopCostRequest struct {
+	RequestID    string    `json:"request_id"`
+	TenantID     string    `json:"tenant_id"`
+	User         string    `json:"user"`
+	Model        string    `json:"model"`
+	CostUSD      float64   `json:"cost_usd"`
+	InputTokens  int       `json:"input_tokens"`
+	OutputTokens int       `json:"output_tokens"`
+	Timestamp    time.Time `json:"timestamp"`
+	Success      bool      `json:"success"`
+	LatencyMs    int       `json:"latency_ms"`
 }
 
-// CostAnalysisResponse API 响应
-type CostAnalysisResponse struct {
-	Stats       CostStats    `json:"stats"`
-	TopRequests []TopRequest `json:"top_requests"`
+// RequestCostAnalysisResponse 是 GET /api/admin/request-cost-analysis 的响应体
+// （与 web/src/api/admin.ts 的 RequestCostAnalysisResponse 逐字段对齐）。
+type RequestCostAnalysisResponse struct {
+	CostStats   RequestCostStats `json:"cost_stats"`
+	TopRequests []TopCostRequest `json:"top_requests"`
 }
 
-// HandleRequestCostAnalysis 处理请求成本分析 API
+// HandleRequestCostAnalysis 处理请求成本分析：
+// GET /api/admin/request-cost-analysis?start=YYYY-MM-DD&end=YYYY-MM-DD[&tenant_id=…]
+// （或 ?days=N 走滚动窗口；两者口径见 parseStatsTimeRange）。
+//
+// 权限：superAdmin（路由注册处）。只读聚合，不写库。
 func (h *Handler) HandleRequestCostAnalysis(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 
-	// 解析查询参数
-	view := r.URL.Query().Get("view")
-	providerID := r.URL.Query().Get("provider_id")
-	tenantID := r.URL.Query().Get("tenant_id")
-	applicationID := r.URL.Query().Get("application_id")
-	startStr := r.URL.Query().Get("start")
-	endStr := r.URL.Query().Get("end")
-
-	// 验证必需参数
-	if view == "" || startStr == "" || endStr == "" {
-		writeError(w, http.StatusBadRequest, "missing required parameters: view, start, end")
-		return
-	}
-
-	// 解析时间
-	start, err := time.Parse("2006-01-02", startStr)
+	tr, err := parseStatsTimeRange(r, requestCostAnalysisDefaultDays)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid start date format, use YYYY-MM-DD")
+		writeJSONErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	end, err := time.Parse("2006-01-02", endStr)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid end date format, use YYYY-MM-DD")
+	var start, end time.Time
+	if tr.Custom {
+		start, end = tr.Start, tr.End
+	} else {
+		end = time.Now()
+		start = end.Add(-time.Duration(tr.Hours) * time.Hour)
+	}
+	// tenant_id 在 canonical 视图里是 text：原样按字符串过滤，不做数值转换。
+	tenantID := queryString(r, "tenant_id")
+
+	if h.db == nil {
+		writeError(w, http.StatusServiceUnavailable, "database not available")
 		return
 	}
 
-	// 查询数据
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), requestCostQueryTimeout)
 	defer cancel()
 
-	stats, err := h.getCostStats(ctx, view, providerID, tenantID, applicationID, start, end)
-	if err != nil {
-		writeInternalErr(w, "failed to get cost stats", err)
+	stats, err := queryRequestCostStats(ctx, h.db, start, end, tenantID)
+	if writeAggQueryErr(w, ctx, "request cost analysis stats", err) {
+		return
+	}
+	top, err := queryTopCostRequests(ctx, h.db, start, end, tenantID)
+	if writeAggQueryErr(w, ctx, "request cost analysis top requests", err) {
 		return
 	}
 
-	topRequests, err := h.getTopRequests(ctx, view, providerID, tenantID, applicationID, start, end, 50)
-	if err != nil {
-		writeInternalErr(w, "failed to get top requests", err)
-		return
-	}
-
-	response := CostAnalysisResponse{
-		Stats:       stats,
-		TopRequests: topRequests,
-	}
-
-	writeJSON(w, http.StatusOK, response)
+	writeJSON(w, http.StatusOK, RequestCostAnalysisResponse{CostStats: stats, TopRequests: top})
 }
 
-// getCostStats 计算成本统计（mean, P95, P5）
-func (h *Handler) getCostStats(ctx context.Context, view, providerID, tenantID, applicationID string, start, end time.Time) (CostStats, error) {
-	if h.db == nil {
-		return CostStats{}, fmt.Errorf("database not available")
+// requestCostQueryer 是两条查询需要的最小读面：*pgxpool.Pool 与测试替身
+// （pgxmock）都满足（与本包 firstTurnQueryer 等既有写法同款）。
+type requestCostQueryer interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+// 四条查询各写成**整条字面量**（不在运行期拼接 WHERE 片段）：canonical 视图读点
+// 登记簿（admin/canonical_read_points_registry_test.go）按字面量统计每个读点
+// 引用到的列，拼接片段会让登记的列集合不完整。
+// 占位符：$1=start、$2=end；带租户过滤的变体多一个 $3=tenant_id。
+const requestCostStatsSQL = `
+	SELECT
+		COALESCE(AVG(cost_usd), 0)::float8                                          AS mean,
+		COALESCE(PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY cost_usd), 0)::float8 AS p95,
+		COALESCE(PERCENTILE_CONT(0.05) WITHIN GROUP (ORDER BY cost_usd), 0)::float8 AS p5
+	FROM request_logs_with_current_month
+	WHERE ts >= $1 AND ts < $2 AND cost_usd IS NOT NULL`
+
+const requestCostStatsTenantSQL = `
+	SELECT
+		COALESCE(AVG(cost_usd), 0)::float8                                          AS mean,
+		COALESCE(PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY cost_usd), 0)::float8 AS p95,
+		COALESCE(PERCENTILE_CONT(0.05) WITHIN GROUP (ORDER BY cost_usd), 0)::float8 AS p5
+	FROM request_logs_with_current_month
+	WHERE ts >= $1 AND ts < $2 AND cost_usd IS NOT NULL AND tenant_id = $3`
+
+const topCostRequestsSQL = `
+	SELECT
+		request_id,
+		COALESCE(tenant_id, ''),
+		COALESCE(owner_user, ''),
+		COALESCE(outbound_model, client_model, ''),
+		COALESCE(prompt_tokens, 0),
+		COALESCE(completion_tokens, 0),
+		cost_usd,
+		COALESCE(success, false),
+		COALESCE(latency_ms, 0),
+		ts
+	FROM request_logs_with_current_month
+	WHERE ts >= $1 AND ts < $2 AND cost_usd IS NOT NULL
+	ORDER BY cost_usd DESC, ts DESC, request_id
+	LIMIT $3`
+
+const topCostRequestsTenantSQL = `
+	SELECT
+		request_id,
+		COALESCE(tenant_id, ''),
+		COALESCE(owner_user, ''),
+		COALESCE(outbound_model, client_model, ''),
+		COALESCE(prompt_tokens, 0),
+		COALESCE(completion_tokens, 0),
+		cost_usd,
+		COALESCE(success, false),
+		COALESCE(latency_ms, 0),
+		ts
+	FROM request_logs_with_current_month
+	WHERE ts >= $1 AND ts < $2 AND cost_usd IS NOT NULL AND tenant_id = $3
+	ORDER BY cost_usd DESC, ts DESC, request_id
+	LIMIT $4`
+
+// queryRequestCostStats 计算窗口内单请求成本的 mean / P95 / P5。
+// 空窗口时聚合返回 NULL ⇒ 全部 COALESCE 成 0（不把「没数据」表达成 500）。
+func queryRequestCostStats(ctx context.Context, q requestCostQueryer, start, end time.Time, tenantID string) (RequestCostStats, error) {
+	query, args := requestCostStatsSQL, []any{start, end}
+	if tenantID != "" {
+		query, args = requestCostStatsTenantSQL, []any{start, end, tenantID}
 	}
 
-	// 构建 WHERE 子句
-	where := "ts >= $1 AND ts < $2"
-	args := []interface{}{start, end}
-	argIndex := 3
-
-	if view == "provider" && providerID != "" {
-		where += fmt.Sprintf(" AND provider_id = $%d", argIndex)
-		pid, _ := strconv.ParseInt(providerID, 10, 64)
-		args = append(args, pid)
-		argIndex++
-	} else if view == "tenant" && tenantID != "" {
-		where += fmt.Sprintf(" AND tenant_id = $%d", argIndex)
-		args = append(args, tenantID)
-		argIndex++
-	} else if view == "application" && applicationID != "" {
-		where += fmt.Sprintf(" AND application_id = $%d", argIndex)
-		aid, _ := strconv.ParseInt(applicationID, 10, 64)
-		args = append(args, aid)
-	}
-
-	query := fmt.Sprintf(`
-		SELECT
-			AVG(cost_usd) as mean,
-			PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY cost_usd) as p95,
-			PERCENTILE_CONT(0.05) WITHIN GROUP (ORDER BY cost_usd) as p5
-		FROM request_logs
-		WHERE %s AND cost_usd IS NOT NULL
-	`, where)
-
-	var stats CostStats
-	err := h.db.QueryRowContext(ctx, query, args...).Scan(&stats.Mean, &stats.P95, &stats.P5)
-	if err == sql.ErrNoRows {
-		return CostStats{}, nil
-	}
+	var stats RequestCostStats
+	err := q.QueryRow(ctx, query, args...).Scan(&stats.Mean, &stats.P95, &stats.P5)
 	if err != nil {
-		return CostStats{}, fmt.Errorf("query cost stats: %w", err)
+		return RequestCostStats{}, err
 	}
-
 	return stats, nil
 }
 
-// getTopRequests 获取高成本请求列表
-func (h *Handler) getTopRequests(ctx context.Context, view, providerID, tenantID, applicationID string, start, end time.Time, limit int) ([]TopRequest, error) {
-	if h.db == nil {
-		return nil, fmt.Errorf("database not available")
+// queryTopCostRequests 取窗口内成本最高的前 requestCostAnalysisTopLimit 条请求
+// （按 cost_usd 降序）。无数据时返回空切片（JSON 编码成 []，而不是 null）。
+func queryTopCostRequests(ctx context.Context, q requestCostQueryer, start, end time.Time, tenantID string) ([]TopCostRequest, error) {
+	query, args := topCostRequestsSQL, []any{start, end, requestCostAnalysisTopLimit}
+	if tenantID != "" {
+		query, args = topCostRequestsTenantSQL, []any{start, end, tenantID, requestCostAnalysisTopLimit}
 	}
 
-	// 构建 WHERE 子句
-	where := "ts >= $1 AND ts < $2"
-	args := []interface{}{start, end}
-	argIndex := 3
-
-	if view == "provider" && providerID != "" {
-		where += fmt.Sprintf(" AND provider_id = $%d", argIndex)
-		pid, _ := strconv.ParseInt(providerID, 10, 64)
-		args = append(args, pid)
-		argIndex++
-	} else if view == "tenant" && tenantID != "" {
-		where += fmt.Sprintf(" AND tenant_id = $%d", argIndex)
-		args = append(args, tenantID)
-		argIndex++
-	} else if view == "application" && applicationID != "" {
-		where += fmt.Sprintf(" AND application_id = $%d", argIndex)
-		aid, _ := strconv.ParseInt(applicationID, 10, 64)
-		args = append(args, aid)
-		argIndex++
-	}
-
-	args = append(args, limit)
-
-	query := fmt.Sprintf(`
-		SELECT
-			request_id,
-			ts,
-			COALESCE(outbound_model, client_model, '') as model,
-			COALESCE(total_tokens, 0) as tokens,
-			cost_usd,
-			COALESCE(owner_user, tenant_id, '') as caller
-		FROM request_logs
-		WHERE %s AND cost_usd IS NOT NULL
-		ORDER BY cost_usd DESC
-		LIMIT $%d
-	`, where, argIndex)
-
-	rows, err := h.db.QueryContext(ctx, query, args...)
+	rows, err := q.Query(ctx, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("query top requests: %w", err)
+		return nil, err
 	}
 	defer rows.Close()
 
-	var requests []TopRequest
+	requests := make([]TopCostRequest, 0, requestCostAnalysisTopLimit)
 	for rows.Next() {
-		var req TopRequest
-		if err := rows.Scan(&req.ID, &req.Timestamp, &req.Model, &req.Tokens, &req.CostUSD, &req.Caller); err != nil {
-			return nil, fmt.Errorf("scan row: %w", err)
+		var req TopCostRequest
+		if err := rows.Scan(
+			&req.RequestID, &req.TenantID, &req.User, &req.Model,
+			&req.InputTokens, &req.OutputTokens, &req.CostUSD,
+			&req.Success, &req.LatencyMs, &req.Timestamp,
+		); err != nil {
+			return nil, err
 		}
 		requests = append(requests, req)
 	}
-
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate rows: %w", err)
+		return nil, err
 	}
-
 	return requests, nil
 }

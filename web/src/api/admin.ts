@@ -863,7 +863,7 @@ export const TENANT_STATUS_COLORS: Record<string, string> = {
   disabled: 'badge-red',
 }
 
-// ── Request Cost Analysis (2026-12-12) ──
+// ── Request Cost Analysis (2026-12-12；2026-12-13 按后端重写对齐契约) ──
 
 export interface CostStats {
   mean: number
@@ -871,12 +871,14 @@ export interface CostStats {
   p5: number
 }
 
+/** 与后端 admin/request_cost_analysis.go 的 TopCostRequest 逐字段对齐。 */
 export interface TopCostRequest {
   request_id: string
-  tenant_id: number
-  user_id?: number
+  /** canonical 视图里 tenant_id 是 text，不是数字 ID。 */
+  tenant_id: string
+  /** owner_user（视图里没有数值 user_id 列）。 */
+  user: string
   model: string
-  cost_cents: number
   cost_usd: number
   input_tokens: number
   output_tokens: number
@@ -890,17 +892,14 @@ export interface RequestCostAnalysisResponse {
   top_requests: TopCostRequest[]
 }
 
-export function getRequestCostAnalysis(params: {
-  start_time: string
-  end_time: string
-  tenant_id?: number
-}) {
-  const query = new URLSearchParams({
-    start_time: params.start_time,
-    end_time: params.end_time,
-  })
-  if (params.tenant_id !== undefined) {
-    query.append('tenant_id', params.tenant_id.toString())
+/**
+ * start / end 为 YYYY-MM-DD（系统时区日历日，闭区间）；后端按
+ * [start 00:00, end+1 日 00:00) 取数，跨度上限与其它统计端点一致（90 天）。
+ */
+export function getRequestCostAnalysis(params: { start: string; end: string; tenant_id?: string }) {
+  const query = new URLSearchParams({ start: params.start, end: params.end })
+  if (params.tenant_id) {
+    query.append('tenant_id', params.tenant_id)
   }
   return req<RequestCostAnalysisResponse>('GET', `/api/admin/request-cost-analysis?${query}`)
 }

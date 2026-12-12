@@ -314,6 +314,28 @@ type canonicalReadPointFile struct {
 // ⚠ 本表**不**按「每行 SQL」登记：一行可能只是拼接的碎片，一段可能是一整条
 // 读点。登记的粒度是**读点**（一条 SQL 字面量 / 一个 Go 持有点）。
 var canonicalReadPointRegistry = map[string]canonicalReadPointFile{
+	// 2026-12-13 三日修订审计轮登记（请求成本分析端点重写带入的 canonical 读点）：
+	// 原实现（c1790da63b）读 v1 表 request_logs —— 迁移 890 之后该表已不存在 ⇒
+	// 恒 42P01；重写后四个读点全部直接读 canonical 视图，各带 ts 范围谓词
+	// （ts >= $1 AND ts < $2）与 cost_usd 非空谓词；带租户过滤的两个变体多读
+	// tenant_id。列的投影来源按迁移 890 的权威投影逐列核定（owner_user /
+	// client_model 来自 details 腿 d.*，其余都是底表直映 t.*）。
+	"admin/request_cost_analysis.go": {
+		Form:  formDirectLiteralSQL,
+		Class: classNeedsDetailsLeg,
+		Note: "请求成本分析（superAdmin 只读聚合）：① 窗口内单请求成本 mean/P95/P5（两个变体：全量 / 按租户）；" +
+			"② 高成本请求 TOP 50（两个变体：全量 / 按租户）。★ 四个读点都带 ts 范围谓词且【直接读 canonical 视图】" +
+			"⇒ 经该视图读时【无法】表达分区下界 ⇒ 已登记进 canonicalTimeWindowedReadPoints；" +
+			"★ 明细读点读 owner_user / client_model 两列（details 腿 d.*）⇒ 窄投影须带 details LEFT JOIN ⇒ classNeedsDetailsLeg；" +
+			"★ 统计读点只读 cost_usd / ts / tenant_id 三个底表直映列 ⇒ classNarrowMigratable。" +
+			"211 真库只读实测（2026-12-13）：7 天统计 151ms、30 天统计 590ms、TOP 列表 223ms",
+		Points: []canonicalReadPoint{
+			{Kind: "read", Columns: []string{"cost_usd:base", "ts:base"}, Holder: "", Class: classNarrowMigratable, Exempt: false, ExemptReason: "", Note: "成本统计（全量）：AVG / PERCENTILE_CONT(0.95) / PERCENTILE_CONT(0.05) over cost_usd，ts 范围谓词；本读点只读 cost_usd:base,ts:base ⇒ 全部是底表直映列 ⇒ 底表两臂窄投影可等价供给"},
+			{Kind: "read", Columns: []string{"cost_usd:base", "tenant_id:base", "ts:base"}, Holder: "", Class: classNarrowMigratable, Exempt: false, ExemptReason: "", Note: "成本统计（按租户）：同上，另加 tenant_id = $3 过滤；本读点只读 cost_usd:base,tenant_id:base,ts:base ⇒ 全部是底表直映列 ⇒ 底表两臂窄投影可等价供给"},
+			{Kind: "read", Columns: []string{"client_model:detail", "completion_tokens:base", "cost_usd:base", "latency_ms:base", "outbound_model:base", "owner_user:detail", "prompt_tokens:base", "request_id:base", "success:base", "tenant_id:base", "ts:base"}, Holder: "", Class: classNeedsDetailsLeg, Exempt: false, ExemptReason: "", Note: "高成本请求 TOP 50（全量）：按 cost_usd 降序取请求 ID / 租户 / 用户 / 模型 / token / 成本 / 成功位 / 时延 / 时间；本读点读 owner_user:detail 与 client_model:detail 两列 details 腿列 ⇒ 窄投影须带 details LEFT JOIN ⇒ classNeedsDetailsLeg"},
+			{Kind: "read", Columns: []string{"client_model:detail", "completion_tokens:base", "cost_usd:base", "latency_ms:base", "outbound_model:base", "owner_user:detail", "prompt_tokens:base", "request_id:base", "success:base", "tenant_id:base", "ts:base"}, Holder: "", Class: classNeedsDetailsLeg, Exempt: false, ExemptReason: "", Note: "高成本请求 TOP 50（按租户）：同上，另加 tenant_id = $3 过滤；本读点读 owner_user:detail 与 client_model:detail 两列 details 腿列 ⇒ 窄投影须带 details LEFT JOIN ⇒ classNeedsDetailsLeg"},
+		},
+	},
 	// 2026-12-04 审计轮补登（上游 e9fb85106「feat(costs): measure model and
 	// supplier costs from history」带入的 canonical 读点）：路由经济学历史
 	// 量测的 CTE（recentFactsSQL）——带 ts 范围谓词（ts >= $1 AND ts < $2）
@@ -2774,6 +2796,7 @@ func canonicalTimeWindowedReadPointFiles(t *testing.T, root string) map[string]b
 // ★   ⇒ 那是**登记错误**（★ 口径是文件级）⇒ ⇒ 要么改口径、要么把它移出清单 ⇒
 // ★   ⇒ ★★ **不许用「例外」把它藏起来**：★ 藏起来就等于门看不见它。★★
 var canonicalTimeWindowedReadPoints = map[string]string{
+	"admin/request_cost_analysis.go":             "请求成本分析（2026-12-13 三日修订审计轮重写带入）：① 成本 mean/P95/P5；② 高成本请求 TOP 50（各有全量 / 按租户两个变体）；★ 该文件有 ts 范围谓词（ts >= $1 AND ts < $2，跨度上限 90 天）且【直接读 canonical 视图】⇒ ⇒ 经该视图读时【无法】表达分区下界 ⇒ ⇒ 受本缺陷影响（★ 211 真库只读实测：30 天统计 590ms ★）",
 	"admin/channels.go":                          "W4.3 渠道商/客户视角：① 客户维度 30 天聚合；② 渠道下全部客户汇总；③ 客户最近会话列表；★ 该文件有 ts 范围谓词且【直接读 canonical 视图】⇒ ⇒ 经该视图读时【无法】表达分区下界 ⇒ ⇒ 受本缺陷影响（★ 2026-11-26 审计轮代上游收口：★ 读点从已被 890 物理删除的 v1 底表改指到 canonical 视图 ⇒ ★ 本文件因此进入本簿 ★）",
 	"admin/compression_stats.go":                 "压缩带统计（token_band / success / ts）；★ 该文件有 ts 范围谓词且【直接读 canonical 视图】⇒ ⇒ 经该视图读时【无法】表达分区下界 ⇒ ⇒ 受本缺陷影响",
 	"admin/credential_monitor.go":                "凭据监控：① live P95 回退；② 按凭据统计行数；③ 滑窗明细；★ 该文件有 ts 范围谓词且【直接读 canonical 视图】⇒ ⇒ 经该视图读时【无法】表达分区下界 ⇒ ⇒ 受本缺陷影响",

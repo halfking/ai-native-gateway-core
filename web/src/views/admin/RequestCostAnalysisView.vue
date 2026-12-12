@@ -14,14 +14,15 @@ const loading = ref(false)
 const error = ref('')
 const data = ref<RequestCostAnalysisResponse | null>(null)
 
-// 从路由参数获取时间范围
-const startTime = ref(route.query.start_time as string || '')
-const endTime = ref(route.query.end_time as string || '')
-const tenantId = ref(route.query.tenant_id ? Number(route.query.tenant_id) : undefined)
+// 从路由参数获取时间范围（YYYY-MM-DD，系统时区日历日；对账报表跳转时带入）
+const startDate = ref(typeof route.query.start === 'string' ? route.query.start : '')
+const endDate = ref(typeof route.query.end === 'string' ? route.query.end : '')
+// tenant_id 在库里是 text：原样透传，不做数值转换。
+const tenantId = ref(typeof route.query.tenant_id === 'string' ? route.query.tenant_id : undefined)
 
 // 加载数据
 const loadData = async () => {
-  if (!startTime.value || !endTime.value) {
+  if (!startDate.value || !endDate.value) {
     error.value = '缺少时间范围参数'
     return
   }
@@ -31,13 +32,14 @@ const loadData = async () => {
 
   try {
     data.value = await getRequestCostAnalysis({
-      start_time: startTime.value,
-      end_time: endTime.value,
+      start: startDate.value,
+      end: endDate.value,
       tenant_id: tenantId.value,
     })
   } catch (e) {
     console.error('Request cost analysis fetch error:', e)
-    error.value = surfaceError(e, { key: 'requestCostAnalysis.errors.fetch' })
+    // 语言包里没有 requestCostAnalysis.* 键 ⇒ 走状态层兜底（不引用不存在的键）。
+    error.value = surfaceError(e)
   } finally {
     loading.value = false
   }
@@ -76,7 +78,7 @@ onMounted(() => {
       <h2>请求成本分析</h2>
       <div class="time-range">
         <span class="label">时间范围：</span>
-        <span class="value">{{ new Date(startTime).toLocaleDateString() }} - {{ new Date(endTime).toLocaleDateString() }}</span>
+        <span class="value">{{ startDate }} - {{ endDate }}</span>
       </div>
     </div>
 
@@ -176,11 +178,11 @@ onMounted(() => {
           </template>
         </el-table-column>
 
-        <el-table-column prop="tenant_id" label="租户 ID" width="100" align="right" />
+        <el-table-column prop="tenant_id" label="租户 ID" width="140" />
 
-        <el-table-column prop="user_id" label="用户 ID" width="100" align="right">
+        <el-table-column prop="user" label="用户" width="160">
           <template #default="{ row }">
-            {{ row.user_id ?? '—' }}
+            {{ row.user || '—' }}
           </template>
         </el-table-column>
       </el-table>
