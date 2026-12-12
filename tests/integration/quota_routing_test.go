@@ -127,7 +127,8 @@ func TestQuotaRouting_Scenario2_MultipleTokenPlans(t *testing.T) {
 // Given: tenant_test_3 has anthropic tokenplan (120K used, 100K quota) and minimax PAYG
 // When: ScoreSuppliers is called with candidates ["anthropic", "minimax"]
 // Then: anthropic scores medium (0.5, over quota), minimax scores low (0.2, PAYG)
-//       But anthropic still preferred over PAYG (0.5 > 0.2)
+//
+//	But anthropic still preferred over PAYG (0.5 > 0.2)
 func TestQuotaRouting_Scenario3_MixedMode(t *testing.T) {
 	ctx := context.Background()
 

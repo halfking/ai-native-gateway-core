@@ -9,9 +9,9 @@ import (
 // DefaultQuotaAwareRouter is the default implementation of QuotaAwareRouter.
 //
 // It scores supplier candidates based on their quota availability, prioritizing:
-//   1. Tokenplan suppliers with remaining quota (score 0.9-1.0)
-//   2. Tokenplan suppliers over quota (score ~0.5)
-//   3. PAYG suppliers or unknown suppliers (score ~0.2)
+//  1. Tokenplan suppliers with remaining quota (score 0.9-1.0)
+//  2. Tokenplan suppliers over quota (score ~0.5)
+//  3. PAYG suppliers or unknown suppliers (score ~0.2)
 type DefaultQuotaAwareRouter struct {
 	aggregator SupplierQuotaAggregator
 }

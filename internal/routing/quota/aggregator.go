@@ -61,13 +61,13 @@ func (a *DefaultSupplierQuotaAggregator) GetQuotaStatuses(ctx context.Context, t
 
 	for rows.Next() {
 		var (
-			tenantIDCol    string
-			supplierID     string
-			billingMode    string
-			monthlyQuota   int64
-			usedQuota      int64
-			overageRate    float64
-			lastUpdated    time.Time
+			tenantIDCol  string
+			supplierID   string
+			billingMode  string
+			monthlyQuota int64
+			usedQuota    int64
+			overageRate  float64
+			lastUpdated  time.Time
 		)
 
 		err := rows.Scan(

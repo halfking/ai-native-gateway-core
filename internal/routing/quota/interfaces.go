@@ -4,9 +4,9 @@
 // by 15-25% and improve quota utilization to 90%+.
 //
 // Priority Rules:
-//   1. Tokenplan suppliers with remaining quota (highest priority)
-//   2. Tokenplan suppliers over quota (medium priority, overage charges apply)
-//   3. PAYG suppliers (lowest priority, full rate charges)
+//  1. Tokenplan suppliers with remaining quota (highest priority)
+//  2. Tokenplan suppliers over quota (medium priority, overage charges apply)
+//  3. PAYG suppliers (lowest priority, full rate charges)
 package quota
 
 import (

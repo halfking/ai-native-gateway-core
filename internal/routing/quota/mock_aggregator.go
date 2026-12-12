@@ -8,9 +8,9 @@ import (
 
 // MockSupplierQuotaAggregator is a mock implementation of SupplierQuotaAggregator
 // for unit testing. It returns fixed test data representing the three priority tiers:
-//   1. Tokenplan with remaining quota (openai)
-//   2. Tokenplan over quota (anthropic)
-//   3. PAYG (deepseek)
+//  1. Tokenplan with remaining quota (openai)
+//  2. Tokenplan over quota (anthropic)
+//  3. PAYG (deepseek)
 type MockSupplierQuotaAggregator struct {
 	// Statuses to return (can be customized per test)
 	Statuses []SupplierQuotaStatus
@@ -43,10 +43,10 @@ func NewMockSupplierQuotaAggregator() *MockSupplierQuotaAggregator {
 				SupplierID:     "anthropic",
 				TenantID:       "test-tenant-001",
 				BillingMode:    BillingModeTokenPlan,
-				MonthlyQuota:   500000,  // 500K tokens
-				UsedQuota:      600000,  // 600K used (120%)
-				RemainingQuota: 0,       // Over quota
-				OverageRate:    2.0,     // 200% rate for overage
+				MonthlyQuota:   500000, // 500K tokens
+				UsedQuota:      600000, // 600K used (120%)
+				RemainingQuota: 0,      // Over quota
+				OverageRate:    2.0,    // 200% rate for overage
 				IsOverQuota:    true,
 				LastUpdated:    now,
 			},
