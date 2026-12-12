@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -56,6 +57,29 @@ type Dispatcher struct {
 	bpMu          sync.Mutex
 	bpPausedUntil time.Time
 	bpCooldown    time.Duration
+
+	// 毒事件延后（PoisonDefer，2026-12-13 三日修订审计轮；缺省关）。
+	//
+	// ★ 上面「背压是目的地的全局属性」这条假设被 211 现网证伪了：
+	// asm 的 processBatch（internal/gatewayevents/ingress.go）对**单条事件**
+	// 处理失败（非终态错误，例如缺父会话的 request.completed）也回同一个
+	// 503 event_retryable。2026-12-11 21:44–23:43 实测：10 条这类事件排在
+	// 队头（attempts 143–598），每条失败都熔断整个循环 64s；10 条的退避窗口
+	// 首尾相接 ⇒ ORDER BY occurred_at 的 claim 永远轮不到后面的 203,503 条
+	// pending（全部 attempts=0）⇒ 投递停摆。
+	//
+	// ★ 判据（只认时间先后，不猜原因）：某事件上一次失败是背压码，且在它
+	// 上次失败之后**本进程**成功投递过别的事件，它这次仍然以背压码失败 ⇒
+	// 这条事件自己有问题 ⇒ 单独延后（1h 起指数翻倍、封顶 poisonDeferCap），
+	// 不熔断、不停批。全局故障下不会有「中间的成功」，所以熔断语义对所有
+	// 其它情形原样保留（含进程刚启动、还没成功过的那几次探测）。
+	// 时钟假设：last_attempt_at 由库的 NOW() 写入、lastSentAt 取进程时钟 ——
+	// 网关与库同机时同源；即便有偏差，判错的两个方向都只是「多暂停一次
+	// cooldown」或「多延后一条合法事件一个周期」，都不会丢事件。
+	poisonDefer bool
+	poisonMu    sync.Mutex
+	// lastSentAt 是本进程最近一次成功投递的时刻（零值＝进程启动后还没成功过）。
+	lastSentAt time.Time
 }
 
 // DispatcherConfig holds configuration for Dispatcher.
@@ -82,7 +106,10 @@ type DispatcherConfig struct {
 	// 盲区换不来任何额外减压（暂停期间本来就是 0 req/s），只会把「门已重开」
 	// 的发现延迟最多 10 分钟。两个常数语义不同，解耦就是防漂移。
 	BackpressureCooldown time.Duration
-	Logger               *slog.Logger
+	// PoisonDefer 开启「毒事件延后」（见 Dispatcher.poisonDefer 的注释）。
+	// 缺省 false：行为与引入前逐字一致（claim SQL、熔断时机都不变）。
+	PoisonDefer bool
+	Logger      *slog.Logger
 }
 
 // NewDispatcher creates a new OutboxDispatcher.
@@ -111,13 +138,14 @@ func NewDispatcher(cfg DispatcherConfig) *Dispatcher {
 
 	httpClient := &http.Client{Timeout: cfg.HTTPTimeout}
 	return &Dispatcher{
-		onEventSent: cfg.OnEventSent,
+		onEventSent:  cfg.OnEventSent,
 		db:           cfg.DB,
 		asmEndpoint:  cfg.ASMEndpoint,
 		hmacSecret:   cfg.HMACSecret,
 		pollInterval: cfg.PollInterval,
 		maxAttempts:  cfg.MaxAttempts,
 		bpCooldown:   cfg.BackpressureCooldown,
+		poisonDefer:  cfg.PoisonDefer,
 		deliverer: NewHTTPDeliverer(HTTPDelivererConfig{
 			Endpoint:        cfg.ASMEndpoint,
 			Secret:          cfg.HMACSecret,
@@ -140,6 +168,7 @@ func (d *Dispatcher) Start(ctx context.Context) error {
 		"poll_interval", d.pollInterval,
 		"max_attempts", d.maxAttempts,
 		"asm_endpoint", d.asmEndpoint,
+		"poison_defer", d.poisonDefer,
 	)
 
 	ticker := time.NewTicker(d.pollInterval)
@@ -229,9 +258,9 @@ func (d *Dispatcher) dispatchBatch(ctx context.Context) error {
 type dispatchOutcome int
 
 const (
-	dispatchOutcomeNone dispatchOutcome = iota // no claimable event remaining
-	dispatchOutcomeSent                        // delivered + marked sent
-	dispatchOutcomeFailed                      // delivery failed + marked failed/dlq
+	dispatchOutcomeNone   dispatchOutcome = iota // no claimable event remaining
+	dispatchOutcomeSent                          // delivered + marked sent
+	dispatchOutcomeFailed                        // delivery failed + marked failed/dlq
 	// dispatchOutcomeBackpressure: the destination gate is closed (503 +
 	// asm backpressure code). The event was marked with backpressure
 	// semantics; the batch must stop and the loop pauses for one cooldown.
@@ -330,6 +359,19 @@ func (d *Dispatcher) dispatchOne(ctx context.Context) (dispatchOutcome, error) {
 		RecordEventFailed(classifyError(err))
 		switch {
 		case IsBackpressure(err):
+			// 毒事件（开关开启时才判）：这条事件上次就是背压码失败，其后别的
+			// 事件已经投递成功 ⇒ 失败与目的地无关 ⇒ 只延后它自己，返回
+			// dispatchOutcomeFailed 让批继续往下排。
+			if d.poisonDefer && d.poisonConfirmed(ctx, tx, id, status, lastError) {
+				until, n := d.markPoisonDeferred(ctx, tx, id, attempts+1, err.Error(), lastError.String)
+				if err := tx.Commit(); err != nil {
+					return dispatchOutcomeNone, fmt.Errorf("commit (poison-defer mark): %w", err)
+				}
+				d.logger.Warn("outbox event deferred: poison confirmed",
+					"event_id", eventID, "event_type", eventType, "confirmations", n,
+					"retry_at", until.UTC().Format(time.RFC3339), "error", err)
+				return dispatchOutcomeFailed, nil
+			}
 			// ★ 下游背压（asm 就绪门抖动 ⇒ 503 ingress_unavailable / event_retryable）
 			//   不是「这条事件有问题」，是「目的地暂时关门」⇒ 永不 DLQ：
 			//   2026-10-28 生产审计实测：asm runner 就绪门的抖动以分钟计，而
@@ -375,6 +417,7 @@ func (d *Dispatcher) dispatchOne(ctx context.Context) (dispatchOutcome, error) {
 	if err := tx.Commit(); err != nil {
 		return dispatchOutcomeNone, fmt.Errorf("commit (sent mark): %w", err)
 	}
+	d.noteSent(time.Now())
 	return dispatchOutcomeSent, nil
 }
 
@@ -488,6 +531,110 @@ func (d *Dispatcher) markBackpressure(ctx context.Context, ex execer, id int64, 
 	if _, err := ex.ExecContext(ctx, query, newAttempts, errMsg, time.Now().Add(backoff), id); err != nil {
 		d.logger.Error("mark backpressure failed", "id", id, "error", err)
 	}
+}
+
+// 毒事件延后的退避：1h 起、每次确认翻倍、封顶 24h。只作用于「已确认的毒
+// 事件」—— 合法事件在目的地关门时仍走 backpressureBackoff（8s 起、封顶
+// 10min），两者互不影响。基数取 1h 是因为毒事件的成因（asm 侧缺父事件）
+// 只有人工补投 DLQ 才会消失，分钟级重试换不回任何进展，只会每轮多一次
+// 503 ＋ 一条 WARN。
+const (
+	poisonDeferFloor = time.Hour
+	poisonDeferCap   = 24 * time.Hour
+	poisonDeferMark  = "[poison-defer "
+)
+
+// poisonDeferBackoff 由该事件已被确认的次数推导退避时长。
+func poisonDeferBackoff(confirmations int) time.Duration {
+	shift := confirmations - 1
+	if shift < 0 {
+		shift = 0
+	}
+	if shift > 20 {
+		shift = 20
+	}
+	backoff := poisonDeferFloor << uint(shift)
+	if backoff > poisonDeferCap || backoff <= 0 {
+		return poisonDeferCap
+	}
+	return backoff
+}
+
+// poisonConfirmations 从上一次写下的 last_error 里读出该事件已被确认的次数
+// （标记形如 `[poison-defer 3] <err>`）；没有标记 ⇒ 0。
+func poisonConfirmations(prevErr string) int {
+	if !strings.HasPrefix(prevErr, poisonDeferMark) {
+		return 0
+	}
+	rest := prevErr[len(poisonDeferMark):]
+	end := strings.IndexByte(rest, ']')
+	if end < 0 {
+		return 0
+	}
+	n, err := strconv.Atoi(rest[:end])
+	if err != nil || n <= 0 {
+		return 0
+	}
+	return n
+}
+
+// poisonConfirmed 判定一条刚以背压码失败的事件是不是毒事件。三个条件缺一
+// 不可：status='failed'（被投递过）、上次失败也是背压码（last_error 里有
+// asm 的背压码）、且上次尝试早于本进程最近一次成功投递。
+// last_attempt_at 不在 claim 的列里（claim SQL 刻意不动），所以在这里按主键
+// 回读一次 —— 行锁已被本事务持有，读是即时的；且只在背压失败路径上发生。
+func (d *Dispatcher) poisonConfirmed(ctx context.Context, tx *sql.Tx, id int64, status string, prevErr sql.NullString) bool {
+	if status != "failed" || !prevErr.Valid {
+		return false
+	}
+	if !strings.Contains(prevErr.String, asmCodeIngressUnavailable) &&
+		!strings.Contains(prevErr.String, asmCodeEventRetryable) {
+		return false
+	}
+	d.poisonMu.Lock()
+	lastSentAt := d.lastSentAt
+	d.poisonMu.Unlock()
+	if lastSentAt.IsZero() {
+		return false
+	}
+	var lastAttemptAt sql.NullTime
+	err := tx.QueryRowContext(ctx,
+		`SELECT last_attempt_at FROM outbox_events WHERE id = $1`, id).Scan(&lastAttemptAt)
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			d.logger.Error("poison confirm read failed", "id", id, "error", err)
+		}
+		return false
+	}
+	return lastAttemptAt.Valid && lastAttemptAt.Time.Before(lastSentAt)
+}
+
+// markPoisonDeferred 给已确认的毒事件记账：status 仍为 'failed'、永不 DLQ，
+// next_retry_at 推到 poisonDeferBackoff 之后，last_error 带上
+// `[poison-defer N]` 标记（N＝累计确认次数，下次翻倍的依据，也是运维按
+// `last_error LIKE '[poison-defer %'` 一把捞出全部毒事件的钥匙）。
+// 返回新的重试时刻与累计确认次数（供日志）。
+func (d *Dispatcher) markPoisonDeferred(ctx context.Context, ex execer, id int64, newAttempts int, errMsg, prevErr string) (time.Time, int) {
+	n := poisonConfirmations(prevErr) + 1
+	until := time.Now().Add(poisonDeferBackoff(n))
+	const query = `
+		UPDATE outbox_events
+		SET status = 'failed', attempts = $1, last_error = $2,
+		    last_attempt_at = NOW(), next_retry_at = $3, updated_at = NOW()
+		WHERE id = $4
+	`
+	marked := fmt.Sprintf("%s%d] %s", poisonDeferMark, n, errMsg)
+	if _, err := ex.ExecContext(ctx, query, newAttempts, marked, until, id); err != nil {
+		d.logger.Error("mark poison deferred failed", "id", id, "error", err)
+	}
+	return until, n
+}
+
+// noteSent 记下本进程最近一次成功投递的时刻（毒事件判据的时间基准）。
+func (d *Dispatcher) noteSent(at time.Time) {
+	d.poisonMu.Lock()
+	d.lastSentAt = at
+	d.poisonMu.Unlock()
 }
 
 // tripBackpressurePause 挂起整个派发循环一个 cooldown。已在 paused 期间内的

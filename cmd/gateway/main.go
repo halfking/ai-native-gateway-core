@@ -585,6 +585,10 @@ func main() {
 		} else {
 			dispatcherCtx, cancel := context.WithCancel(context.Background())
 			outboxDispatcherStop = cancel
+			// OUTBOX_POISON_DEFER=1 开启毒事件延后（缺省关，见
+			// outbox.Dispatcher.poisonDefer 的注释）：asm 对单条事件回 503
+			// event_retryable 时不再当成「目的地全局关门」而熔断整个派发
+			// 循环 —— 2026-12 现网 10 条这类事件排在队头 ⇒ 20 万条积压停摆。
 			dispatcherCfg := outbox.DispatcherConfig{
 				DB:           dbConn.Stdlib(),
 				ASMEndpoint:  asmEndpoint,
@@ -592,6 +596,7 @@ func main() {
 				PollInterval: positiveDurationEnv("OUTBOX_POLL_INTERVAL", 5*time.Second),
 				MaxAttempts:  positiveIntEnv("OUTBOX_MAX_ATTEMPTS", 5),
 				HTTPTimeout:  positiveDurationEnv("OUTBOX_HTTP_TIMEOUT", 10*time.Second),
+				PoisonDefer:  os.Getenv("OUTBOX_POISON_DEFER") == "1",
 				Logger:       slog.Default(),
 			}
 			// P1-1 S1 灰度双写桥（TASKBUS_ASM_BRIDGE=1，默认关）：outbox
