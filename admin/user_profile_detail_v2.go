@@ -8,26 +8,27 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/metrics"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
 func (h *Handler) handleUserProfileDetailV2(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	tenant, self, allowed := requestStatsV2Scope(r)
 	owner := strings.TrimSpace(r.PathValue("owner"))
 	if !allowed || (self != "" && self != owner) {
-		writeError(w, http.StatusForbidden, "user profile is outside the request scope")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "user profile is outside the request scope", nil)
 		return
 	}
 	if owner == "" {
-		writeError(w, http.StatusBadRequest, "owner_user is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "owner_user is required", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "request metrics are unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are unavailable", nil)
 		return
 	}
 	r = sessionAnalyticsWithDefaultDates(r, time.Now())
@@ -37,7 +38,7 @@ func (h *Handler) handleUserProfileDetailV2(w http.ResponseWriter, r *http.Reque
 		start, end, err = parseExactUsageWindow(params.Get("start_time"), params.Get("end_time"))
 	}
 	if err != nil || end.After(start.In(settings.SystemTimezoneLocation()).AddDate(0, 0, 90)) {
-		writeError(w, http.StatusBadRequest, "invalid profile date range")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid profile date range", nil)
 		return
 	}
 	scope := sessionRankingScope{tenant: tenant, role: "tenant_admin", bypass: "false"}
@@ -63,14 +64,14 @@ func (h *Handler) handleUserProfileDetailV2(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if !selected.Ready {
-		writeError(w, http.StatusServiceUnavailable, "request metrics backfill is in progress")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics backfill is in progress", nil)
 		return
 	}
 	if selected.MatchingTenants != 1 {
 		if selected.MatchingTenants > 1 {
-			writeError(w, http.StatusConflict, "owner is present in multiple tenants; tenant_id is required")
+			respPkg.WriteJSONError(w, http.StatusConflict, "owner is present in multiple tenants; tenant_id is required", nil)
 		} else {
-			writeError(w, http.StatusNotFound, "owner is unavailable")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "owner is unavailable", nil)
 		}
 		return
 	}
@@ -140,12 +141,12 @@ func (h *Handler) handleUserProfileDetailV2(w http.ResponseWriter, r *http.Reque
 		writeInternalWriteErr(w, "user profile unavailable", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, response)
+	respPkg.WriteJSON(w, http.StatusOK, response)
 }
 
 func writeUserProfileV2ReadError(w http.ResponseWriter, err error) {
 	if IsMissingRelationError(err) {
-		writeError(w, http.StatusServiceUnavailable, "request metrics are not initialized")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are not initialized", nil)
 		return
 	}
 	writeInternalWriteErr(w, "user profile unavailable", err)

@@ -2,6 +2,7 @@ package admin
 
 import (
 	"encoding/json"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"time"
 )
@@ -44,12 +45,12 @@ func (h *Handler) handleUsageStats(w http.ResponseWriter, r *http.Request) {
 		var err error
 		start, err = time.Parse("2006-01-02", startStr)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid start date"})
+			respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid start date"})
 			return
 		}
 		end, err = time.Parse("2006-01-02", endStr)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid end date"})
+			respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid end date"})
 			return
 		}
 	}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/domains/metrics"
 	"github.com/kaixuan/llm-gateway-go/domains/reconciliation"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -30,16 +31,16 @@ type usageDimensionChangeV2 struct {
 
 func (h *Handler) handleUsagePeriodCompareV2(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	tenant, owner, allowed := requestStatsV2Scope(r)
 	if !allowed {
-		writeError(w, http.StatusForbidden, "request statistics require a resolved identity")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "request statistics require a resolved identity", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "request metrics are unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are unavailable", nil)
 		return
 	}
 	params := r.URL.Query()
@@ -53,12 +54,12 @@ func (h *Handler) handleUsagePeriodCompareV2(w http.ResponseWriter, r *http.Requ
 			period.Start, period.End, err = parsePeriod(period.Period)
 		}
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "current and previous must use YYYY-MM or YYYY-MM-DD")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "current and previous must use YYYY-MM or YYYY-MM-DD", nil)
 			return
 		}
 	}
 	if len(current.Period) != len(previous.Period) {
-		writeError(w, http.StatusBadRequest, "current and previous must have the same calendar resolution")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "current and previous must have the same calendar resolution", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), usageAggregateTimeout)
@@ -68,7 +69,7 @@ func (h *Handler) handleUsagePeriodCompareV2(w http.ResponseWriter, r *http.Requ
 	}, previous.Start, previous.End, owner)
 	if err != nil {
 		if IsMissingRelationError(err) {
-			writeError(w, http.StatusServiceUnavailable, "request metrics are not initialized")
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are not initialized", nil)
 			return
 		}
 		writeInternalErr(w, "request metrics period comparison failed", err)
@@ -77,7 +78,7 @@ func (h *Handler) handleUsagePeriodCompareV2(w http.ResponseWriter, r *http.Requ
 	byDimension := map[string][]usageDimensionChangeV2{}
 	if result.Ready {
 		if len(result.Periods) != 2 || result.Periods[0].Ordinal != 0 || result.Periods[1].Ordinal != 1 {
-			writeError(w, http.StatusInternalServerError, "request metrics returned incomplete period totals")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "request metrics returned incomplete period totals", nil)
 			return
 		}
 		setUsagePeriodV2Totals(&current, result.Periods[0])
@@ -101,7 +102,7 @@ func (h *Handler) handleUsagePeriodCompareV2(w http.ResponseWriter, r *http.Requ
 	if !result.Ready {
 		payload["degraded_reason"] = "request_metrics_backfill_incomplete"
 	}
-	writeJSON(w, http.StatusOK, payload)
+	respPkg.WriteJSON(w, http.StatusOK, payload)
 }
 
 func setUsagePeriodV2Totals(dst *usagePeriodV2, totals metrics.RequestPeriodTotals) {

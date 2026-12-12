@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"time"
 )
@@ -48,11 +49,11 @@ type SwimLaneStats struct {
 // GET /api/admin/dashboard/swim-lane-init?hours=1
 func (h *Handler) HandleSwimLaneInit(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)

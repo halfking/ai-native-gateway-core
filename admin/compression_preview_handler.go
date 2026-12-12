@@ -32,7 +32,8 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/kaixuan/llm-gateway-go/domains/hooks/compression" //nolint:depguard // C7 preview reuses the compression primitives directly
+	"github.com/kaixuan/llm-gateway-go/domains/hooks/compression"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response" //nolint:depguard // C7 preview reuses the compression primitives directly
 )
 
 // maxPreviewBodyBytes caps the accepted payload. Compression previews are
@@ -104,17 +105,17 @@ type compressionPreviewRequest struct {
 // LLM-summary caveat when that path would have fired.
 func (h *CompressionPreviewHandler) handlePreview(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "only POST is supported"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "only POST is supported"})
 		return
 	}
 
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxPreviewBodyBytes+1))
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "failed to read request body"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "failed to read request body"})
 		return
 	}
 	if len(raw) > maxPreviewBodyBytes {
-		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
+		respPkg.WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
 			"error":     "payload too large",
 			"max_bytes": maxPreviewBodyBytes,
 		})
@@ -123,7 +124,7 @@ func (h *CompressionPreviewHandler) handlePreview(w http.ResponseWriter, r *http
 
 	var req compressionPreviewRequest
 	if err := json.Unmarshal(raw, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid JSON payload"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid JSON payload"})
 		return
 	}
 
@@ -137,7 +138,7 @@ func (h *CompressionPreviewHandler) handlePreview(w http.ResponseWriter, r *http
 		}
 	}
 	if len(previewBody) == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "field 'body' is required"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "field 'body' is required"})
 		return
 	}
 
@@ -154,7 +155,7 @@ func (h *CompressionPreviewHandler) handlePreview(w http.ResponseWriter, r *http
 
 	result := compression.Preview(previewBody, opts)
 	if result == nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "preview produced no result"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "preview produced no result"})
 		return
 	}
 
@@ -169,8 +170,7 @@ func (h *CompressionPreviewHandler) handlePreview(w http.ResponseWriter, r *http
 			"so the reported strategy/bytes reflect the mechanical-trim fallback that applies " +
 			"when the summary fails or the C1 breaker is open. Actual savings are typically larger."
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"preview": result,
 		"note":    note,
 	})

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"time"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/maas"
 )
 
@@ -14,7 +15,7 @@ func (h *Handler) registerBillPaymentRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/admin/maas/bills/mark-paid", h.superAdmin(h.handleMarkBillPaid))
 	mux.HandleFunc("/api/admin/maas/bills/void", h.superAdmin(h.handleVoidBill))
 	mux.HandleFunc("/api/admin/maas/bills/batch-mark-paid", h.superAdmin(h.handleBatchMarkBillsPaid))
-	
+
 	// 账单查询
 	// ★ 2026-11-27 12h 审计轮（W9 收口）：list/details 此前走 h.admin（任意
 	//   JWT）——同一组账单数据在 /api/admin/bills 族是 superAdmin 闸（财务
@@ -28,13 +29,13 @@ func (h *Handler) registerBillPaymentRoutes(mux *http.ServeMux) {
 // POST /api/admin/maas/bills/mark-paid
 func (h *Handler) handleMarkBillPaid(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	svc := h.maasSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "maas service disabled")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "maas service disabled", nil)
 		return
 	}
 
@@ -48,7 +49,7 @@ func (h *Handler) handleMarkBillPaid(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid json", nil)
 		return
 	}
 
@@ -60,19 +61,19 @@ func (h *Handler) handleMarkBillPaid(w http.ResponseWriter, r *http.Request) {
 
 	// 验证必填字段
 	if req.BillID <= 0 {
-		writeError(w, http.StatusBadRequest, "bill_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "bill_id required", nil)
 		return
 	}
 	if req.PaymentDate.IsZero() {
-		writeError(w, http.StatusBadRequest, "payment_date required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "payment_date required", nil)
 		return
 	}
 	if req.PaymentMethod == "" {
-		writeError(w, http.StatusBadRequest, "payment_method required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "payment_method required", nil)
 		return
 	}
 	if req.PaymentAmountCents <= 0 {
-		writeError(w, http.StatusBadRequest, "payment_amount_cents must be positive")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "payment_amount_cents must be positive", nil)
 		return
 	}
 
@@ -94,14 +95,13 @@ func (h *Handler) handleMarkBillPaid(w http.ResponseWriter, r *http.Request) {
 
 	if err != nil {
 		if err.Error() == "bill not found or already paid" {
-			writeError(w, http.StatusNotFound, err.Error())
+			respPkg.WriteJSONError(w, http.StatusNotFound, err.Error(), nil)
 		} else {
 			writeInternalWriteErr(w, "failed to mark bill as paid", err)
 		}
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "Bill marked as paid successfully",
 		"bill_id": req.BillID,
@@ -112,13 +112,13 @@ func (h *Handler) handleMarkBillPaid(w http.ResponseWriter, r *http.Request) {
 // POST /api/admin/maas/bills/void
 func (h *Handler) handleVoidBill(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	svc := h.maasSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "maas service disabled")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "maas service disabled", nil)
 		return
 	}
 
@@ -129,7 +129,7 @@ func (h *Handler) handleVoidBill(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid json", nil)
 		return
 	}
 
@@ -141,11 +141,11 @@ func (h *Handler) handleVoidBill(w http.ResponseWriter, r *http.Request) {
 
 	// 验证必填字段
 	if req.BillID <= 0 {
-		writeError(w, http.StatusBadRequest, "bill_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "bill_id required", nil)
 		return
 	}
 	if req.Reason == "" {
-		writeError(w, http.StatusBadRequest, "reason required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "reason required", nil)
 		return
 	}
 
@@ -158,7 +158,7 @@ func (h *Handler) handleVoidBill(w http.ResponseWriter, r *http.Request) {
 		"other":      true,
 	}
 	if !validReasons[req.Reason] {
-		writeError(w, http.StatusBadRequest, "invalid reason (must be: dispute, adjustment, duplicate, error, or other)")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid reason (must be: dispute, adjustment, duplicate, error, or other)", nil)
 		return
 	}
 
@@ -177,14 +177,13 @@ func (h *Handler) handleVoidBill(w http.ResponseWriter, r *http.Request) {
 
 	if err != nil {
 		if err.Error() == "bill not found or cannot be voided (must be in issued status)" {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		} else {
 			writeInternalWriteErr(w, "failed to void bill", err)
 		}
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "Bill voided successfully",
 		"bill_id": req.BillID,
@@ -195,13 +194,13 @@ func (h *Handler) handleVoidBill(w http.ResponseWriter, r *http.Request) {
 // POST /api/admin/maas/bills/batch-mark-paid
 func (h *Handler) handleBatchMarkBillsPaid(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	svc := h.maasSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "maas service disabled")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "maas service disabled", nil)
 		return
 	}
 
@@ -216,22 +215,22 @@ func (h *Handler) handleBatchMarkBillsPaid(w http.ResponseWriter, r *http.Reques
 	}
 
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid json", nil)
 		return
 	}
 
 	if len(req.Bills) == 0 {
-		writeError(w, http.StatusBadRequest, "bills array cannot be empty")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "bills array cannot be empty", nil)
 		return
 	}
 
 	if len(req.Bills) > 100 {
-		writeError(w, http.StatusBadRequest, "cannot process more than 100 bills at once")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "cannot process more than 100 bills at once", nil)
 		return
 	}
 
 	if req.PaymentMethod == "" {
-		writeError(w, http.StatusBadRequest, "payment_method required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "payment_method required", nil)
 		return
 	}
 
@@ -263,8 +262,7 @@ func (h *Handler) handleBatchMarkBillsPaid(w http.ResponseWriter, r *http.Reques
 		writeInternalWriteErr(w, "batch operation failed", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"success":   true,
 		"message":   "Batch operation completed",
 		"succeeded": succeeded,
@@ -277,19 +275,19 @@ func (h *Handler) handleBatchMarkBillsPaid(w http.ResponseWriter, r *http.Reques
 // GET /api/admin/maas/bills/list?tenant_id=xxx&status=issued&overdue=true&limit=50&offset=0
 func (h *Handler) handleListBills(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	svc := h.maasSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "maas service disabled")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "maas service disabled", nil)
 		return
 	}
 
 	// 解析查询参数
 	query := r.URL.Query()
-	
+
 	filter := maas.ListBillsFilter{
 		TenantID:   query.Get("tenant_id"),
 		Status:     query.Get("status"),
@@ -316,8 +314,7 @@ func (h *Handler) handleListBills(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "failed to query bills", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"bills":  bills,
 		"total":  total,
 		"limit":  filter.Limit,
@@ -351,20 +348,20 @@ func (errBillIDRequired) Error() string { return "bill_id required" }
 // GET /api/admin/bills/{id} 或 GET /api/admin/maas/bills/details?bill_id=123
 func (h *Handler) handleGetBillDetails(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	svc := h.maasSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "maas service disabled")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "maas service disabled", nil)
 		return
 	}
 
 	// 解析bill_id（路径 {id} 优先，query 后备 —— W8 契约对齐）
 	billID, err := resolveBillID(r)
 	if err != nil || billID <= 0 {
-		writeError(w, http.StatusBadRequest, "bill_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "bill_id required", nil)
 		return
 	}
 
@@ -372,28 +369,28 @@ func (h *Handler) handleGetBillDetails(w http.ResponseWriter, r *http.Request) {
 	bill, auditLogs, err := svc.GetBillDetails(r.Context(), billID)
 	if err != nil {
 		if err.Error() == "bill not found" {
-			writeError(w, http.StatusNotFound, err.Error())
+			respPkg.WriteJSONError(w, http.StatusNotFound, err.Error(), nil)
 		} else {
 			writeInternalErr(w, "failed to query bill details", err)
 		}
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"bill":        bill,
-		"audit_logs":  auditLogs,
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
+		"bill":       bill,
+		"audit_logs": auditLogs,
 	})
 }
 
 // getAdminEmail 从请求中获取管理员身份（辅助函数）。
 //
 // ★ 2026-11-27 12h 审计轮（P1-E 根修）：此前优先取客户端可伪造的
-//   X-Admin-Email header（注释自承「临时实现」）⇒ mark-paid/void/batch 的
-//   maas_bill_status_audit.action_by 可被任意 super_admin 请求伪造，
-//   1001 迁移建的审计触发器失去可信主体。改为以 AdminMiddleware 注入的
-//   AuthContext（GetAuthContext，admin/context.go:31）为准——Username 是
-//   验签后的 JWT 主体；header 仅在无 AuthContext 时作为 legacy admin-key
-//   请求的补充记录，且格式上带 header: 前缀以免与真实用户名混淆。
+//
+//	X-Admin-Email header（注释自承「临时实现」）⇒ mark-paid/void/batch 的
+//	maas_bill_status_audit.action_by 可被任意 super_admin 请求伪造，
+//	1001 迁移建的审计触发器失去可信主体。改为以 AdminMiddleware 注入的
+//	AuthContext（GetAuthContext，admin/context.go:31）为准——Username 是
+//	验签后的 JWT 主体；header 仅在无 AuthContext 时作为 legacy admin-key
+//	请求的补充记录，且格式上带 header: 前缀以免与真实用户名混淆。
 func getAdminEmail(r *http.Request) string {
 	if auth := GetAuthContext(r); auth != nil && auth.Username != "" {
 		return auth.Username

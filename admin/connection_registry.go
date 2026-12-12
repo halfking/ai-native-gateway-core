@@ -5,6 +5,7 @@ import (
 	"sync/atomic"
 
 	"github.com/kaixuan/llm-gateway-go/domains/streaming"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // connection_registry.go — 会话优化 v4 R1.6 / §13.5 API（T4）
@@ -47,11 +48,11 @@ func CurrentConnectionRegistry() *streaming.ConnectionRegistry {
 func (h *Handler) handleConnectionRegistryList(w http.ResponseWriter, r *http.Request) {
 	reg := connectionRegistry.Load()
 	if reg == nil {
-		writeError(w, http.StatusServiceUnavailable, "connection registry not wired")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "connection registry not wired", nil)
 		return
 	}
 	live := reg.List()
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"live":       live,
 		"live_count": len(live),
 		"capacity":   reg.Capacity(),
@@ -65,18 +66,18 @@ func (h *Handler) handleConnectionRegistryList(w http.ResponseWriter, r *http.Re
 func (h *Handler) handleConnectionRegistryGet(w http.ResponseWriter, r *http.Request) {
 	reg := connectionRegistry.Load()
 	if reg == nil {
-		writeError(w, http.StatusServiceUnavailable, "connection registry not wired")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "connection registry not wired", nil)
 		return
 	}
 	requestID := r.PathValue("request_id")
 	if requestID == "" {
-		writeError(w, http.StatusBadRequest, "missing request_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing request_id", nil)
 		return
 	}
 	snap, ok := reg.Lookup(requestID)
 	if !ok {
-		writeError(w, http.StatusNotFound, "request not registered")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "request not registered", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, snap)
+	respPkg.WriteJSON(w, http.StatusOK, snap)
 }

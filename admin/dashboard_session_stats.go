@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -64,7 +65,7 @@ type TaskRankItem struct {
 //	普通用户              → 本租户 + 仅自己名下 owner
 func (h *Handler) handleDashboardSessionOverview(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -344,6 +345,5 @@ func (h *Handler) handleDashboardSessionOverview(w http.ResponseWriter, r *http.
 	if resp.TopTasks == nil {
 		resp.TopTasks = []TaskRankItem{}
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }

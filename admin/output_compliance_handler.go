@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/lib/pq"
 )
 
@@ -189,13 +190,13 @@ func (h *OutputComplianceHandler) handlePolicy(w http.ResponseWriter, r *http.Re
 	case http.MethodPut, http.MethodPost:
 		h.updatePolicy(w, r)
 	default:
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 	}
 }
 
 func (h *OutputComplianceHandler) getPolicy(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 		return
 	}
 
@@ -205,8 +206,7 @@ func (h *OutputComplianceHandler) getPolicy(w http.ResponseWriter, r *http.Reque
 		writeInternalErrStr(w, "Failed to get policy", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, policy)
+	respPkg.WriteJSON(w, http.StatusOK, policy)
 }
 
 func (h *OutputComplianceHandler) fetchPolicy(ctx context.Context, tenantID string) (*OutputCompliancePolicy, error) {
@@ -286,12 +286,12 @@ func (h *OutputComplianceHandler) updatePolicy(w http.ResponseWriter, r *http.Re
 
 	var req OutputCompliancePolicy
 	if err := readJSONRequired(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request: " + err.Error()})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request: " + err.Error()})
 		return
 	}
 
 	if req.EnforcementMode != "" && req.EnforcementMode != "observe" && req.EnforcementMode != "enforce" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "enforcement_mode must be observe or enforce"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "enforcement_mode must be observe or enforce"})
 		return
 	}
 
@@ -363,8 +363,7 @@ func (h *OutputComplianceHandler) updatePolicy(w http.ResponseWriter, r *http.Re
 		writeInternalWriteErrStr(w, "Failed to update policy", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{"message": "Policy updated successfully", "policy_id": policyID})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"message": "Policy updated successfully", "policy_id": policyID})
 }
 
 func defaultVal[T comparable](v, def T) T {
@@ -384,7 +383,7 @@ func (h *OutputComplianceHandler) handleKeywords(w http.ResponseWriter, r *http.
 	case http.MethodPost:
 		h.createKeyword(w, r)
 	default:
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 	}
 }
 
@@ -398,7 +397,7 @@ func (h *OutputComplianceHandler) handleKeywordSubrouter(w http.ResponseWriter, 
 	rest := strings.TrimPrefix(path, "/api/admin/output-compliance/keywords/")
 	parts := strings.Split(rest, "/")
 	if len(parts) == 0 || parts[0] == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing keyword ID"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing keyword ID"})
 		return
 	}
 
@@ -406,7 +405,7 @@ func (h *OutputComplianceHandler) handleKeywordSubrouter(w http.ResponseWriter, 
 		h.deleteKeyword(w, r)
 		return
 	}
-	writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+	respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 }
 
 func (h *OutputComplianceHandler) listKeywords(w http.ResponseWriter, r *http.Request) {
@@ -442,8 +441,7 @@ func (h *OutputComplianceHandler) listKeywords(w http.ResponseWriter, r *http.Re
 		writeInternalErrStr(w, "Failed to iterate keywords", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{"keywords": keywords})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"keywords": keywords})
 }
 
 func scanKeyword(rows pgx.Rows) (*OutputComplianceKeyword, error) {
@@ -461,15 +459,15 @@ func (h *OutputComplianceHandler) createKeyword(w http.ResponseWriter, r *http.R
 
 	var req OutputComplianceKeyword
 	if err := readJSONRequired(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request: " + err.Error()})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request: " + err.Error()})
 		return
 	}
 	if req.Keyword == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "keyword is required"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "keyword is required"})
 		return
 	}
 	if req.Severity < 1 || req.Severity > 10 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "severity must be 1-10"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "severity must be 1-10"})
 		return
 	}
 
@@ -488,8 +486,7 @@ func (h *OutputComplianceHandler) createKeyword(w http.ResponseWriter, r *http.R
 		writeInternalWriteErrStr(w, "Failed to save keyword", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{"message": "Keyword saved successfully", "id": id})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"message": "Keyword saved successfully", "id": id})
 }
 
 func (h *OutputComplianceHandler) deleteKeyword(w http.ResponseWriter, r *http.Request) {
@@ -500,7 +497,7 @@ func (h *OutputComplianceHandler) deleteKeyword(w http.ResponseWriter, r *http.R
 	idStr := extractPathParam(r.URL.Path, "/api/admin/output-compliance/keywords/")
 	id, err := strconv.Atoi(idStr)
 	if err != nil || id <= 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid keyword ID"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid keyword ID"})
 		return
 	}
 
@@ -509,8 +506,7 @@ func (h *OutputComplianceHandler) deleteKeyword(w http.ResponseWriter, r *http.R
 		writeInternalWriteErrStr(w, "Failed to delete keyword", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{"message": "Keyword deleted"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"message": "Keyword deleted"})
 }
 
 func (h *OutputComplianceHandler) toggleKeyword(w http.ResponseWriter, r *http.Request) {
@@ -521,14 +517,14 @@ func (h *OutputComplianceHandler) toggleKeyword(w http.ResponseWriter, r *http.R
 	idStr := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/admin/output-compliance/keywords/"), "/toggle")
 	id, err := strconv.Atoi(idStr)
 	if err != nil || id <= 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid keyword ID"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid keyword ID"})
 		return
 	}
 
 	var current bool
 	err = h.pool.QueryRow(r.Context(), "SELECT enabled FROM output_compliance_custom_keywords WHERE id=$1 AND tenant_id=$2", id, tenantID).Scan(&current)
 	if err == pgx.ErrNoRows {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Keyword not found"})
+		respPkg.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "Keyword not found"})
 		return
 	}
 	if err != nil {
@@ -541,8 +537,7 @@ func (h *OutputComplianceHandler) toggleKeyword(w http.ResponseWriter, r *http.R
 		writeInternalWriteErrStr(w, "Failed to toggle keyword", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{"id": id, "enabled": !current})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"id": id, "enabled": !current})
 }
 
 // ==================== 复核队列 ====================
@@ -552,7 +547,7 @@ func (h *OutputComplianceHandler) handleReviewQueue(w http.ResponseWriter, r *ht
 	case http.MethodGet:
 		h.listReviewQueue(w, r)
 	default:
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 	}
 }
 
@@ -562,7 +557,7 @@ func (h *OutputComplianceHandler) handleReviewQueueSubrouter(w http.ResponseWrit
 		h.reviewItem(w, r)
 		return
 	}
-	writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown endpoint"})
+	respPkg.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "unknown endpoint"})
 }
 
 func (h *OutputComplianceHandler) listReviewQueue(w http.ResponseWriter, r *http.Request) {
@@ -599,8 +594,7 @@ func (h *OutputComplianceHandler) listReviewQueue(w http.ResponseWriter, r *http
 		writeInternalErrStr(w, "Failed to iterate review queue", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{"items": items, "status": status, "limit": limit, "offset": offset})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"items": items, "status": status, "limit": limit, "offset": offset})
 }
 
 func scanReviewQueueItem(rows pgx.Rows) (*OutputComplianceReviewQueueItem, error) {
@@ -615,7 +609,7 @@ func scanReviewQueueItem(rows pgx.Rows) (*OutputComplianceReviewQueueItem, error
 
 func (h *OutputComplianceHandler) reviewItem(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 		return
 	}
 	tenantID := GetTenantID(r)
@@ -631,7 +625,7 @@ func (h *OutputComplianceHandler) reviewItem(w http.ResponseWriter, r *http.Requ
 	idStr = strings.TrimSuffix(strings.TrimSuffix(idStr, "/approve"), "/reject")
 	id, err := strconv.Atoi(idStr)
 	if err != nil || id <= 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid review queue ID"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid review queue ID"})
 		return
 	}
 
@@ -652,8 +646,7 @@ func (h *OutputComplianceHandler) reviewItem(w http.ResponseWriter, r *http.Requ
 		writeInternalWriteErrStr(w, "Failed to update review item", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{"id": id, "status": status})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"id": id, "status": status})
 }
 
 // ==================== 反馈 ====================
@@ -667,7 +660,7 @@ func (h *OutputComplianceHandler) handleFeedback(w http.ResponseWriter, r *http.
 		h.createFeedback(w, r)
 		return
 	}
-	writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+	respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 }
 
 func (h *OutputComplianceHandler) listFeedback(w http.ResponseWriter, r *http.Request) {
@@ -708,8 +701,7 @@ func (h *OutputComplianceHandler) listFeedback(w http.ResponseWriter, r *http.Re
 		writeInternalErrStr(w, "Failed to iterate feedback", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{"feedback": items, "limit": limit, "offset": offset})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"feedback": items, "limit": limit, "offset": offset})
 }
 
 func (h *OutputComplianceHandler) createFeedback(w http.ResponseWriter, r *http.Request) {
@@ -718,11 +710,11 @@ func (h *OutputComplianceHandler) createFeedback(w http.ResponseWriter, r *http.
 
 	var req OutputComplianceFeedback
 	if err := readJSONRequired(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request: " + err.Error()})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request: " + err.Error()})
 		return
 	}
 	if req.AuditID == 0 || req.FeedbackType == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "audit_id and feedback_type are required"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "audit_id and feedback_type are required"})
 		return
 	}
 
@@ -734,15 +726,14 @@ func (h *OutputComplianceHandler) createFeedback(w http.ResponseWriter, r *http.
 		writeInternalWriteErrStr(w, "Failed to save feedback", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{"id": id, "message": "Feedback recorded"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"id": id, "message": "Feedback recorded"})
 }
 
 // ==================== 统计 ====================
 
 func (h *OutputComplianceHandler) handleStats(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 		return
 	}
 	tenantID := GetTenantID(r)
@@ -796,8 +787,7 @@ func (h *OutputComplianceHandler) handleStats(w http.ResponseWriter, r *http.Req
 	if lastDetected != nil {
 		lastUpdated = lastDetected.UTC().Format(time.RFC3339)
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		// 原有字段保持不变（可能有别的调用方）
 		"total_issues":    totalIssues,
 		"blocked":         blocked,
@@ -839,7 +829,7 @@ const complianceRecordPreviewLimit = 120
 // original_output。
 func (h *OutputComplianceHandler) handleRecords(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 		return
 	}
 	tenantID := GetTenantID(r)
@@ -925,8 +915,7 @@ func (h *OutputComplianceHandler) handleRecords(w http.ResponseWriter, r *http.R
 		writeInternalErrStr(w, "Failed to iterate compliance records", rerr)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"records": records,
 		"total":   total,
 		"limit":   limit,

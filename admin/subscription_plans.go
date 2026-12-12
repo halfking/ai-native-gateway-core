@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"strconv"
 	"strings"
@@ -139,7 +140,7 @@ func subscriptionPlanAccessDecision(auth *AuthContext, method string) (bool, int
 // handleSubscriptionPlans 处理套餐列表相关路由
 func (h *Handler) handleSubscriptionPlans(w http.ResponseWriter, r *http.Request) {
 	if allowed, status, msg := subscriptionPlanAccessDecision(GetAuthContext(r), r.Method); !allowed {
-		writeError(w, status, msg)
+		respPkg.WriteJSONError(w, status, msg, nil)
 		return
 	}
 
@@ -160,7 +161,7 @@ func (h *Handler) handleSubscriptionPlans(w http.ResponseWriter, r *http.Request
 	case http.MethodPost:
 		h.createSubscriptionPlan(w, r)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -168,7 +169,7 @@ func (h *Handler) handleSubscriptionPlans(w http.ResponseWriter, r *http.Request
 func (h *Handler) handleSubscriptionPlanDetail(w http.ResponseWriter, r *http.Request, idStr string) {
 	planID, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid plan ID")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid plan ID", nil)
 		return
 	}
 
@@ -180,7 +181,7 @@ func (h *Handler) handleSubscriptionPlanDetail(w http.ResponseWriter, r *http.Re
 	case http.MethodDelete:
 		h.deleteSubscriptionPlan(w, r, planID)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -207,7 +208,7 @@ func (h *Handler) getSubscriptionPlan(w http.ResponseWriter, r *http.Request, pl
 		&p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "subscription plan not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "subscription plan not found", nil)
 		return
 	}
 
@@ -221,15 +222,14 @@ func (h *Handler) getSubscriptionPlan(w http.ResponseWriter, r *http.Request, pl
 	if windowQuotasJSON != nil {
 		json.Unmarshal(windowQuotasJSON, &p.WindowQuotas)
 	}
-
-	writeJSONOk(w, p)
+	respPkg.WriteJSON(w, http.StatusOK, p)
 }
 
 // updateSubscriptionPlan 更新套餐
 func (h *Handler) updateSubscriptionPlan(w http.ResponseWriter, r *http.Request, planID int64) {
 	var req UpdatePlanRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalidrequest body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalidrequest body", nil)
 		return
 	}
 
@@ -297,7 +297,7 @@ func (h *Handler) updateSubscriptionPlan(w http.ResponseWriter, r *http.Request,
 	}
 
 	if len(updates) == 0 {
-		writeError(w, http.StatusBadRequest, "no fields to update")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "no fields to update", nil)
 		return
 	}
 
@@ -318,8 +318,7 @@ func (h *Handler) updateSubscriptionPlan(w http.ResponseWriter, r *http.Request,
 		writeInternalWriteErr(w, "update subscription plan failed", err)
 		return
 	}
-
-	writeJSONOk(w, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"id":      planID,
 		"message": "subscription plan updated successfully",
 	})
@@ -341,8 +340,7 @@ func (h *Handler) deleteSubscriptionPlan(w http.ResponseWriter, r *http.Request,
 		writeInternalWriteErr(w, "delete subscription plan failed", err)
 		return
 	}
-
-	writeJSONOk(w, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"id":      planID,
 		"message": "subscription plan deactivated successfully",
 	})
@@ -427,32 +425,31 @@ func (h *Handler) listSubscriptionPlans(w http.ResponseWriter, r *http.Request) 
 	if writeAggRowsErr(w, r.Context(), "subscriptionPlans.list", rows.Err()) {
 		return
 	}
-
-	writeJSONOk(w, plans)
+	respPkg.WriteJSON(w, http.StatusOK, plans)
 }
 
 // createSubscriptionPlan 创建新套餐
 func (h *Handler) createSubscriptionPlan(w http.ResponseWriter, r *http.Request) {
 	var req CreatePlanRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 
 	// 验证必填字段
 	if req.PlanCode == "" || req.PlanType == "" || req.BillingMode == "" {
-		writeError(w, http.StatusBadRequest, "plan_code, plan_type and billing_mode are required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "plan_code, plan_type and billing_mode are required", nil)
 		return
 	}
 
 	if req.PlanType != "tokenplan" && req.PlanType != "api" {
-		writeError(w, http.StatusBadRequest, "plan_type must be 'tokenplan' or 'api'")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "plan_type must be 'tokenplan' or 'api'", nil)
 		return
 	}
 
 	// tokenplan 类型必须有 monthly_quota
 	if req.PlanType == "tokenplan" && req.MonthlyQuota == nil {
-		writeError(w, http.StatusBadRequest, "monthly_quota is required for tokenplan type")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "monthly_quota is required for tokenplan type", nil)
 		return
 	}
 
@@ -497,8 +494,7 @@ func (h *Handler) createSubscriptionPlan(w http.ResponseWriter, r *http.Request)
 		writeInternalWriteErr(w, "create subscription plan failed", err)
 		return
 	}
-
-	writeJSONOk(w, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"id":      planID,
 		"message": "subscription plan created successfully",
 	})
@@ -507,7 +503,7 @@ func (h *Handler) createSubscriptionPlan(w http.ResponseWriter, r *http.Request)
 // handleTenantSubscribe 处理租户订阅套餐
 func (h *Handler) handleTenantSubscribe(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -516,13 +512,13 @@ func (h *Handler) handleTenantSubscribe(w http.ResponseWriter, r *http.Request) 
 	tenantID = strings.TrimSuffix(tenantID, "/subscribe")
 	tenantID = strings.Trim(tenantID, "/")
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "tenant_id is required in path")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tenant_id is required in path", nil)
 		return
 	}
 
 	var req SubscribeRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 
@@ -544,12 +540,12 @@ func (h *Handler) handleTenantSubscribe(w http.ResponseWriter, r *http.Request) 
 		&plan.MonthlyQuota, &plan.OverageRateCents, &windowQuotasJSON, &plan.IsActive,
 	)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "subscription plan not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "subscription plan not found", nil)
 		return
 	}
 
 	if !plan.IsActive {
-		writeError(w, http.StatusBadRequest, "subscription plan is not active")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "subscription plan is not active", nil)
 		return
 	}
 
@@ -623,8 +619,7 @@ func (h *Handler) handleTenantSubscribe(w http.ResponseWriter, r *http.Request) 
 		writeInternalWriteErr(w, "create or update billing config failed", err)
 		return
 	}
-
-	writeJSONOk(w, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"billing_config_id": configID,
 		"plan_id":           plan.ID,
 		"plan_code":         plan.PlanCode,
@@ -637,7 +632,7 @@ func (h *Handler) handleTenantSubscribe(w http.ResponseWriter, r *http.Request) 
 // handleTenantSubscription 获取租户当前订阅
 func (h *Handler) handleTenantSubscription(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -646,7 +641,7 @@ func (h *Handler) handleTenantSubscription(w http.ResponseWriter, r *http.Reques
 	tenantID = strings.TrimSuffix(tenantID, "/subscription")
 	tenantID = strings.Trim(tenantID, "/")
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "tenant_id is required in path")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tenant_id is required in path", nil)
 		return
 	}
 
@@ -671,7 +666,7 @@ func (h *Handler) handleTenantSubscription(w http.ResponseWriter, r *http.Reques
 	)
 
 	if err != nil {
-		writeError(w, http.StatusNotFound, "no active subscription found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "no active subscription found", nil)
 		return
 	}
 
@@ -689,6 +684,5 @@ func (h *Handler) handleTenantSubscription(w http.ResponseWriter, r *http.Reques
 	}
 
 	json.Unmarshal(engineConfigJSON, &sub.EffectiveConfig)
-
-	writeJSONOk(w, sub)
+	respPkg.WriteJSON(w, http.StatusOK, sub)
 }

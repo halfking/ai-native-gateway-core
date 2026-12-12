@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/metrics"
 )
 
@@ -21,7 +22,7 @@ import (
 // their response contracts while consumers migrate to this shared source.
 func (h *Handler) handleStats(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	kind := strings.TrimPrefix(r.URL.Path, "/api/admin/stats/")
@@ -30,7 +31,7 @@ func (h *Handler) handleStats(w http.ResponseWriter, r *http.Request) {
 	}
 	start, end, err := statsRange(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	tenant := statsTenantScope(r)
@@ -50,7 +51,7 @@ func (h *Handler) handleStats(w http.ResponseWriter, r *http.Request) {
 	case "reconciliation/approve":
 		h.handleStatsReconciliationApprove(w, r)
 	default:
-		writeError(w, http.StatusNotFound, "unknown stats resource")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown stats resource", nil)
 	}
 }
 
@@ -115,11 +116,11 @@ func (h *Handler) handleStatsSummary(w http.ResponseWriter, r *http.Request, sta
 		&total, &credits, &cost, &inputCost, &outputCost, &latencyCount, &latencySum, &ttftCount, &ttftSum)
 	if err != nil {
 		if isMissingStatsRelation(err) {
-			writeJSON(w, http.StatusOK, map[string]any{"degraded": true, "error_code": "STATS_NOT_MIGRATED", "summary": map[string]any{}})
+			respPkg.WriteJSON(w, http.StatusOK, map[string]any{"degraded": true, "error_code": "STATS_NOT_MIGRATED", "summary": map[string]any{}})
 			return
 		}
 		slog.Error("stats summary query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "stats summary query failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "stats summary query failed", nil)
 		return
 	}
 	avgLatency := float64(0)
@@ -130,7 +131,7 @@ func (h *Handler) handleStatsSummary(w http.ResponseWriter, r *http.Request, sta
 	if ttftCount > 0 {
 		avgTTFT = float64(ttftSum) / float64(ttftCount)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"source": "stats_usage_daily", "as_of": time.Now().UTC().Format(time.RFC3339),
 		"summary": map[string]any{
 			"requests":          requests,
@@ -198,7 +199,7 @@ func (h *Handler) handleStatsTrend(w http.ResponseWriter, r *http.Request, start
 	if writeAggRowsErr(w, r.Context(), "stats.trend", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"source": "stats_usage_daily", "items": items})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"source": "stats_usage_daily", "items": items})
 }
 
 func (h *Handler) handleStatsMonthly(w http.ResponseWriter, r *http.Request, start, end time.Time, tenant string) {
@@ -229,7 +230,7 @@ func (h *Handler) handleStatsMonthly(w http.ResponseWriter, r *http.Request, sta
 	if writeAggRowsErr(w, r.Context(), "stats.monthly", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"source": "stats_usage_monthly", "items": items})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"source": "stats_usage_monthly", "items": items})
 }
 
 func (h *Handler) handleStatsBreakdown(w http.ResponseWriter, r *http.Request, start, end time.Time, tenant string) {
@@ -270,7 +271,7 @@ func (h *Handler) handleStatsBreakdown(w http.ResponseWriter, r *http.Request, s
 	if writeAggRowsErr(w, r.Context(), "stats.breakdown", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"source": "stats_usage_daily", "dimension": dimension, "items": items})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"source": "stats_usage_daily", "dimension": dimension, "items": items})
 }
 
 func (h *Handler) handleStatsErrors(w http.ResponseWriter, r *http.Request, start, end time.Time, tenant string) {
@@ -297,7 +298,7 @@ func (h *Handler) handleStatsErrors(w http.ResponseWriter, r *http.Request, star
 	if writeAggRowsErr(w, r.Context(), "stats.errors", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"source": "stats_usage_daily", "items": items})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"source": "stats_usage_daily", "items": items})
 }
 
 func (h *Handler) handleStatsReconciliation(w http.ResponseWriter, r *http.Request) {
@@ -372,18 +373,18 @@ func (h *Handler) handleStatsReconciliation(w http.ResponseWriter, r *http.Reque
 	if writeAggRowsErr(w, r.Context(), "stats.reconciliation.diffs", diffRows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"runs": runItems, "diffs": diffItems})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"runs": runItems, "diffs": diffItems})
 }
 
 func (h *Handler) handleStatsReconciliationApprove(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	auth := GetAuthContext(r)
 	if auth == nil || (!auth.HasRole("super_admin") && !auth.HasRole("admin_key")) {
-		writeError(w, http.StatusForbidden, "only super_admin or admin_key can approve reconciliation diffs")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "only super_admin or admin_key can approve reconciliation diffs", nil)
 		return
 	}
 
@@ -395,17 +396,17 @@ func (h *Handler) handleStatsReconciliationApprove(w http.ResponseWriter, r *htt
 	}
 
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 
 	if len(req.DiffIDs) == 0 {
-		writeError(w, http.StatusBadRequest, "diff_ids is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "diff_ids is required", nil)
 		return
 	}
 
 	if req.Action != "approve" && req.Action != "reject" {
-		writeError(w, http.StatusBadRequest, "action must be 'approve' or 'reject'")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "action must be 'approve' or 'reject'", nil)
 		return
 	}
 
@@ -420,7 +421,7 @@ func (h *Handler) handleStatsReconciliationApprove(w http.ResponseWriter, r *htt
 	ctx := r.Context()
 	tx, err := beginApprovalTx(ctx, h)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "begin transaction failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "begin transaction failed", nil)
 		return
 	}
 	defer tx.Rollback(ctx)
@@ -471,7 +472,7 @@ func (h *Handler) handleStatsReconciliationApprove(w http.ResponseWriter, r *htt
 			// R35-N1 分类门：ErrNoRows 才是"diff 不存在"；连接故障/缺表
 			// （42P01）等数据库错误此前一并吞成 404，误导运维排查方向。
 			if errors.Is(err, pgx.ErrNoRows) {
-				writeError(w, http.StatusNotFound, "reconciliation diff not found")
+				respPkg.WriteJSONError(w, http.StatusNotFound, "reconciliation diff not found", nil)
 			} else {
 				writeInternalErr(w, "reconciliation diff lookup failed", err)
 			}
@@ -484,7 +485,7 @@ func (h *Handler) handleStatsReconciliationApprove(w http.ResponseWriter, r *htt
 				slog.Warn("tenant access violation in reconciliation approval",
 					"diff_id", diffID, "diff_tenant", tenantID, "user_tenant", auth.TenantID)
 				recordFailedAccounting()
-				writeError(w, http.StatusForbidden, "access denied")
+				respPkg.WriteJSONError(w, http.StatusForbidden, "access denied", nil)
 				return
 			}
 		}
@@ -509,7 +510,7 @@ func (h *Handler) handleStatsReconciliationApprove(w http.ResponseWriter, r *htt
 			if err != nil {
 				slog.Error("failed to update diff resolution", "diff_id", diffID, "error", err)
 				recordFailedAccounting()
-				writeError(w, http.StatusInternalServerError, "failed to process approval")
+				respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to process approval", nil)
 				return
 			}
 
@@ -538,7 +539,7 @@ func (h *Handler) handleStatsReconciliationApprove(w http.ResponseWriter, r *htt
 				// closure cannot see this diff. Emit a single failed accounting
 				// record directly so the committed/failed split stays truthful.
 				metrics.RecordStatsAdjustment("approve", "failed", 1)
-				writeError(w, http.StatusInternalServerError, "failed to create adjustment record")
+				respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to create adjustment record", nil)
 				return
 			}
 
@@ -556,7 +557,7 @@ func (h *Handler) handleStatsReconciliationApprove(w http.ResponseWriter, r *htt
 			if err != nil {
 				slog.Error("failed to reject diff", "diff_id", diffID, "error", err)
 				recordFailedAccounting()
-				writeError(w, http.StatusInternalServerError, "failed to process rejection")
+				respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to process rejection", nil)
 				return
 			}
 			slog.Info("reconciliation diff rejected", "diff_id", diffID, "operator", operator)
@@ -567,14 +568,13 @@ func (h *Handler) handleStatsReconciliationApprove(w http.ResponseWriter, r *htt
 	if err := tx.Commit(ctx); err != nil {
 		slog.Error("failed to commit reconciliation approval transaction", "error", err)
 		recordFailedAccounting()
-		writeError(w, http.StatusInternalServerError, "transaction commit failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "transaction commit failed", nil)
 		return
 	}
 
 	metrics.RecordStatsAdjustment("approve", "committed", int64(approved))
 	metrics.RecordStatsAdjustment("reject", "committed", int64(rejected))
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"approved": approved,
 		"rejected": rejected,
 		"operator": operator,

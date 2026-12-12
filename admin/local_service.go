@@ -26,6 +26,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/localservice"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
@@ -52,7 +53,7 @@ const localServiceScanTimeout = 20 * time.Second
 // 连同「DB 里现有的本地供应商」一起报出来。
 func (h *Handler) handleLocalServicesScan(w http.ResponseWriter, r *http.Request) {
 	if h.localServiceQuerier() == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not available", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), localServiceScanTimeout)
@@ -68,8 +69,7 @@ func (h *Handler) handleLocalServicesScan(w http.ResponseWriter, r *http.Request
 	}
 	report := h.scanLocalServices(ctx, cat)
 	providers := h.listLocalProviders(ctx)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"services":  localServiceReportItems(report),
 		"attempts":  report.Attempts,
 		"providers": providers,
@@ -110,7 +110,7 @@ func localServiceTiers(cat *localservice.Catalog) map[string][]int {
 // 扫 ⇒ 把认出来的服务幂等注册成供应商 ⇒ 触发模型发现。
 func (h *Handler) handleLocalServicesRegister(w http.ResponseWriter, r *http.Request) {
 	if h.localServiceQuerier() == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not available", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
@@ -130,7 +130,7 @@ func (h *Handler) handleLocalServicesRegister(w http.ResponseWriter, r *http.Req
 		writeInternalWriteErr(w, "register local services failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"registered": results,
 		"services":   localServiceReportItems(report),
 	})
@@ -151,17 +151,17 @@ func (h *Handler) handleLocalServicesStart(w http.ResponseWriter, r *http.Reques
 		Host string `json:"host"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	kind := strings.TrimSpace(strings.ToLower(req.Kind))
 	if kind == "" {
-		writeError(w, http.StatusBadRequest, "kind required (e.g. ollama)")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "kind required (e.g. ollama)", nil)
 		return
 	}
 	rt, ok := localservice.RuntimeByKind(kind)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "unknown local runtime kind: "+kind)
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "unknown local runtime kind: "+kind, nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
@@ -169,10 +169,10 @@ func (h *Handler) handleLocalServicesStart(w http.ResponseWriter, r *http.Reques
 
 	res, err := localservice.Start(ctx, rt, h.localServiceStartOptions(req.Host, req.Port))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"runtime":         rt.Kind,
 		"started":         res.Started,
 		"already_running": res.AlreadyRunning,
@@ -189,7 +189,8 @@ func (h *Handler) handleLocalServicesStart(w http.ResponseWriter, r *http.Reques
 // ★ **与扫描那套主机口径保持一致**（★ 同一把尺子 ★）：★ 扫描用
 // `local_service.hosts` 设置 ＋ 默认候选（★ 容器内含 host.docker.internal ★）⇒
 // ★ 启动也用同一套 ⇒ ★★ 否则会出现「扫描认得出它、★ 启动却说它没在跑」★★
-//   —— 两句话互相打架、★ 而事实只有一句 ★★
+//
+//	—— 两句话互相打架、★ 而事实只有一句 ★★
 //
 // ★ 显式给了 host ⇒ **只探那一个**（★ 沿扫描器「显式即排他」那条口径 ★）。
 func (h *Handler) localServiceStartOptions(host string, port int) localservice.StartOptions {

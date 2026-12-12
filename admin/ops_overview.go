@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"fmt"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"sync"
 	"time"
@@ -47,18 +48,18 @@ func (c *opsOverviewCache) set(payload map[string]any) {
 // endpoint for OpsOverviewView to avoid 9 parallel round-trips.
 func (h *Handler) handleOpsOverview(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
 	cache := h.ensureOpsOverviewCache()
 	if cached, ok := cache.get(); ok {
 		w.Header().Set("Cache-Control", "private, max-age=15")
-		writeJSON(w, http.StatusOK, cached)
+		respPkg.WriteJSON(w, http.StatusOK, cached)
 		return
 	}
 
@@ -72,7 +73,7 @@ func (h *Handler) handleOpsOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	cache.set(payload)
 	w.Header().Set("Cache-Control", "private, max-age=15")
-	writeJSON(w, http.StatusOK, payload)
+	respPkg.WriteJSON(w, http.StatusOK, payload)
 }
 
 func (h *Handler) buildOpsOverviewPayload(ctx context.Context) (map[string]any, error) {

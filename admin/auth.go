@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/middleware"
 	"github.com/kaixuan/llm-gateway-go/pkg/authplugin"
 	"github.com/kaixuan/llm-gateway-go/pkg/identity"
@@ -114,11 +115,11 @@ func hashAPIKey(secretKey, rawKey string) string {
 // handleLogout clears the session cookie (rule 20 §6.1).
 func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	clearSessionCookie(w, r)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // legacyAdapter returns an identity.LegacyVerifier that delegates to
@@ -163,12 +164,12 @@ func AdminMiddleware(next http.HandlerFunc, db *pgxpool.Pool, secretKey string) 
 				// password change is revoked. Only local (legacy) tokens —
 				// cross-project principals have foreign user_id semantics.
 				if p.Source == "legacy" && authRevocationProbe(r.Context(), db, p.UserID, p.IssuedAt) {
-					writeError(w, http.StatusUnauthorized, "session revoked: password changed")
+					respPkg.WriteJSONError(w, http.StatusUnauthorized, "session revoked: password changed", nil)
 					return
 				}
 				if p.MustChangePassword {
 					if !isPasswordChangeAllowedPath(r.URL.Path) {
-						writeError(w, http.StatusForbidden, errPasswordChangeRequired.Error())
+						respPkg.WriteJSONError(w, http.StatusForbidden, errPasswordChangeRequired.Error(), nil)
 						return
 					}
 				}
@@ -188,9 +189,10 @@ func AdminMiddleware(next http.HandlerFunc, db *pgxpool.Pool, secretKey string) 
 				return
 			}
 		}
+		respPkg.
 
-		// No valid JWT → 401
-		writeError(w, http.StatusUnauthorized, "authentication required")
+			// No valid JWT → 401
+			WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
 	}
 }
 
@@ -265,7 +267,7 @@ func enforceMustChangePassword(w http.ResponseWriter, r *http.Request, claims *J
 	if isPasswordChangeAllowedPath(r.URL.Path) {
 		return false
 	}
-	writeError(w, http.StatusForbidden, errPasswordChangeRequired.Error())
+	respPkg.WriteJSONError(w, http.StatusForbidden, errPasswordChangeRequired.Error(), nil)
 	return true
 }
 
@@ -293,11 +295,12 @@ func (h *Handler) authDB() loginDB {
 // shadow mapping, cookie handling, and the 2026-07-09 no-fallback policy.
 func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
-	if h.authDB() == nil { //窄口注入（单测pgxmock）或真实连接池，二者其一非nil即可
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+	if h.authDB() == nil {
+		respPkg. //窄口注入（单测pgxmock）或真实连接池，二者其一非nil即可
+				WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -305,13 +308,13 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 	clientIP := clientIPFromRequest(r)
 	if !loginLimiter.Allow(clientIP) {
 		h.auditLog("unknown", "authentication.rate_limited", "user", 0, map[string]any{"ip": clientIP})
-		writeError(w, http.StatusTooManyRequests, "too many login attempts, try again later")
+		respPkg.WriteJSONError(w, http.StatusTooManyRequests, "too many login attempts, try again later", nil)
 		return
 	}
 
 	var req loginRequest
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 
@@ -375,22 +378,22 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 					case errors.Is(authErr, authplugin.ErrUserDisabled):
 						h.auditLog(req.Username, "authentication.login_failed", "user", userID, fmt.Sprintf("method=plugin reason=user_disabled ip=%s", clientIP))
 						recordLoginFailure(clientIP)
-						writeError(w, http.StatusForbidden, "User account is disabled")
+						respPkg.WriteJSONError(w, http.StatusForbidden, "User account is disabled", nil)
 						return
 					case errors.Is(authErr, authplugin.ErrTenantDisabled):
 						h.auditLog(req.Username, "authentication.login_failed", "user", userID, fmt.Sprintf("method=plugin reason=tenant_disabled ip=%s", clientIP))
 						recordLoginFailure(clientIP)
-						writeError(w, http.StatusForbidden, "tenant is disabled, contact your administrator")
+						respPkg.WriteJSONError(w, http.StatusForbidden, "tenant is disabled, contact your administrator", nil)
 						return
 					case errors.Is(authErr, authplugin.ErrInvalidCredentials):
 						h.auditLog(req.Username, "authentication.login_failed", "user", userID, fmt.Sprintf("method=plugin reason=invalid_password ip=%s", clientIP))
 						recordLoginFailure(clientIP)
-						writeError(w, http.StatusUnauthorized, "Invalid credentials: password does not match the users table record (env admin password is not used when this username exists)")
+						respPkg.WriteJSONError(w, http.StatusUnauthorized, "Invalid credentials: password does not match the users table record (env admin password is not used when this username exists)", nil)
 						return
 					default:
 						h.auditLog(req.Username, "authentication.login_failed", "user", userID, fmt.Sprintf("method=plugin reason=auth_error ip=%s error=%v", clientIP, authErr))
 						recordLoginFailure(clientIP)
-						writeError(w, http.StatusUnauthorized, "Authentication failed")
+						respPkg.WriteJSONError(w, http.StatusUnauthorized, "Authentication failed", nil)
 						return
 					}
 				}
@@ -427,7 +430,7 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 					local, exp, signErr := SignTokenWithRoles(result.UserID, result.TenantID, result.Username, result.Role, result.Roles, h.secret, result.MustChangePassword)
 					if signErr != nil {
 						slog.Error("handleLogin: re-sign plugin token failed", "provider", authProvider.Name(), "error", signErr)
-						writeError(w, http.StatusInternalServerError, "token generation failed")
+						respPkg.WriteJSONError(w, http.StatusInternalServerError, "token generation failed", nil)
 						return
 					}
 					sessionToken, expiresAt = local, exp
@@ -437,8 +440,7 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 				// Dual-write (rule 20 §6.1): set HttpOnly cookie AND return access_token。
 				// remember_me=false → 会话级 cookie（无 Max-Age/Expires，关掉即失效）。
 				setSessionCookieRemember(w, r, sessionToken, expiresAt, req.RememberMe)
-
-				writeJSON(w, http.StatusOK, map[string]any{
+				respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 					"access_token": sessionToken,
 					"token_type":   result.TokenType,
 					"expires_at":   expiresAt.Format(time.RFC3339),
@@ -488,7 +490,7 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 				if !u.Enabled {
 					h.auditLog(req.Username, "authentication.login_failed", "user", u.ID, fmt.Sprintf("method=jwt reason=user_disabled ip=%s", clientIP))
 					recordLoginFailure(clientIP)
-					writeError(w, http.StatusForbidden, "User account is disabled")
+					respPkg.WriteJSONError(w, http.StatusForbidden, "User account is disabled", nil)
 					return
 				}
 				// 验证密码
@@ -496,7 +498,7 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 					// 密码错误 — users 表存在则不回退 env LLM_GATEWAY_ADMIN_PASSWORD
 					h.auditLog(req.Username, "authentication.login_failed", "user", u.ID, fmt.Sprintf("method=jwt reason=invalid_password ip=%s", clientIP))
 					recordLoginFailure(clientIP)
-					writeError(w, http.StatusUnauthorized, "Invalid credentials: password does not match the users table record (env admin password is not used when this username exists)")
+					respPkg.WriteJSONError(w, http.StatusUnauthorized, "Invalid credentials: password does not match the users table record (env admin password is not used when this username exists)", nil)
 					return
 				}
 				// 密码正确，检查租户状态
@@ -506,7 +508,7 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 					if err != nil || tenantStatus == "disabled" {
 						h.auditLog(req.Username, "authentication.login_failed", "user", u.ID, fmt.Sprintf("method=jwt reason=tenant_disabled tenant=%s ip=%s", u.TenantID, clientIP))
 						recordLoginFailure(clientIP)
-						writeError(w, http.StatusForbidden, "tenant is disabled, contact your administrator")
+						respPkg.WriteJSONError(w, http.StatusForbidden, "tenant is disabled, contact your administrator", nil)
 						return
 					}
 				}
@@ -517,7 +519,7 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 				token, expiresAt, signErr := SignTokenWithRoles(u.ID, u.TenantID, u.Username, u.Role, effectiveLoginRoles(u.Role, u.Roles), h.secret, u.MustChangePassword)
 				if signErr != nil {
 					slog.Error("handleLogin: sign jwt failed", "error", signErr)
-					writeError(w, http.StatusInternalServerError, "token generation failed")
+					respPkg.WriteJSONError(w, http.StatusInternalServerError, "token generation failed", nil)
 					return
 				}
 
@@ -535,7 +537,7 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 				// Dual-write (rule 20 §6.1): set HttpOnly cookie AND return access_token。
 				// remember_me=false → 会话级 cookie（无 Max-Age/Expires，关掉即失效）。
 				setSessionCookieRemember(w, r, token, expiresAt, req.RememberMe)
-				writeJSON(w, http.StatusOK, map[string]any{
+				respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 					"access_token": token,
 					"token_type":   "Bearer",
 					"expires_at":   expiresAt.Format(time.RFC3339),
@@ -566,7 +568,7 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 	//   ★ 由它在比较**之前**挡住「未配置」与「空口令」两种情形 ★。
 	if !legacyAdminCredentialsMatch(req.Username, req.Password) {
 		recordLoginFailure(clientIP)
-		writeError(w, http.StatusUnauthorized, "Invalid credentials")
+		respPkg.WriteJSONError(w, http.StatusUnauthorized, "Invalid credentials", nil)
 		return
 	}
 
@@ -599,7 +601,7 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 			loginLimiter.Reset(clientIP)
 			clearLoginFailures(clientIP)
 			h.auditLog("admin", "authentication.login", "user", 0, fmt.Sprintf("method=legacy_key ip=%s", clientIP))
-			writeJSON(w, http.StatusOK, keyCreatedResponse{
+			respPkg.WriteJSON(w, http.StatusOK, keyCreatedResponse{
 				APIKey:    decrypted,
 				KeyPrefix: prefix + "****",
 			})
@@ -616,11 +618,10 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 	`, appID, keyHash, keyPrefix, keyCiphertext)
 	if err != nil {
 		slog.Error("failed to create admin key", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to create key")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to create key", nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, keyCreatedResponse{
+	respPkg.WriteJSON(w, http.StatusOK, keyCreatedResponse{
 		APIKey:    raw,
 		KeyPrefix: keyPrefix,
 	})
@@ -694,12 +695,12 @@ func tenantAdminOrSuperAdmin(next http.HandlerFunc, db *pgxpool.Pool, secretKey,
 		// is byte-for-byte the access it had before this middleware existed.
 		tokenStr, ok := extractBearerOrCookieToken(r)
 		if !ok {
-			writeError(w, http.StatusUnauthorized, "authentication required")
+			respPkg.WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
 			return
 		}
 		claims, err := VerifyToken(tokenStr, secretKey)
 		if err != nil || claims.UserID <= 0 {
-			writeError(w, http.StatusUnauthorized, "authentication required")
+			respPkg.WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
 			return
 		}
 		issuedAt := time.Time{}
@@ -707,7 +708,7 @@ func tenantAdminOrSuperAdmin(next http.HandlerFunc, db *pgxpool.Pool, secretKey,
 			issuedAt = claims.IssuedAt.Time
 		}
 		if authRevocationProbe(r.Context(), db, claims.UserID, issuedAt) {
-			writeError(w, http.StatusUnauthorized, "session revoked: password changed")
+			respPkg.WriteJSONError(w, http.StatusUnauthorized, "session revoked: password changed", nil)
 			return
 		}
 		if enforceMustChangePassword(w, r, claims) {
@@ -727,9 +728,10 @@ func tenantAdminOrSuperAdmin(next http.HandlerFunc, db *pgxpool.Pool, secretKey,
 			return
 		case claims.Role == "tenant_admin":
 			if claims.TenantID == "" {
-				// tenant_admin without a tenant binding cannot be safely
-				// isolated — refuse rather than risk bypass.
-				writeError(w, http.StatusForbidden, "tenant_admin must have a tenant binding to access "+label)
+				respPkg.
+					// tenant_admin without a tenant binding cannot be safely
+					// isolated — refuse rather than risk bypass.
+					WriteJSONError(w, http.StatusForbidden, "tenant_admin must have a tenant binding to access "+label, nil)
 				return
 			}
 			authReq := SetAuthContext(r, &AuthContext{
@@ -743,7 +745,7 @@ func tenantAdminOrSuperAdmin(next http.HandlerFunc, db *pgxpool.Pool, secretKey,
 			next(w, authReq)
 			return
 		default:
-			writeError(w, http.StatusForbidden, "super_admin or tenant_admin role required for this endpoint")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin or tenant_admin role required for this endpoint", nil)
 			return
 		}
 	}
@@ -760,12 +762,12 @@ func formatAnomalyOrSuperAdmin(next http.HandlerFunc, db *pgxpool.Pool, secretKe
 	return func(w http.ResponseWriter, r *http.Request) {
 		tokenStr, ok := extractBearerOrCookieToken(r)
 		if !ok {
-			writeError(w, http.StatusUnauthorized, "authentication required")
+			respPkg.WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
 			return
 		}
 		claims, err := VerifyToken(tokenStr, secretKey)
 		if err != nil || claims.UserID <= 0 {
-			writeError(w, http.StatusUnauthorized, "authentication required")
+			respPkg.WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
 			return
 		}
 		issuedAt := time.Time{}
@@ -773,7 +775,7 @@ func formatAnomalyOrSuperAdmin(next http.HandlerFunc, db *pgxpool.Pool, secretKe
 			issuedAt = claims.IssuedAt.Time
 		}
 		if authRevocationProbe(r.Context(), db, claims.UserID, issuedAt) {
-			writeError(w, http.StatusUnauthorized, "session revoked: password changed")
+			respPkg.WriteJSONError(w, http.StatusUnauthorized, "session revoked: password changed", nil)
 			return
 		}
 		if enforceMustChangePassword(w, r, claims) {
@@ -782,9 +784,10 @@ func formatAnomalyOrSuperAdmin(next http.HandlerFunc, db *pgxpool.Pool, secretKe
 		switch {
 		case claims.Role == "super_admin" || claims.Role == "admin_key" || claims.Role == "tenant_admin":
 			if claims.Role == "tenant_admin" && claims.TenantID == "" {
-				// 同 tenantAdminOrSuperAdmin：无租户绑定的 tenant_admin
-				// 无法安全隔离 ⇒ 拒绝而非冒 bypass 风险。
-				writeError(w, http.StatusForbidden, "tenant_admin must have a tenant binding to access format-anomalies")
+				respPkg.
+					// 同 tenantAdminOrSuperAdmin：无租户绑定的 tenant_admin
+					// 无法安全隔离 ⇒ 拒绝而非冒 bypass 风险。
+					WriteJSONError(w, http.StatusForbidden, "tenant_admin must have a tenant binding to access format-anomalies", nil)
 				return
 			}
 			authReq := SetAuthContext(r, &AuthContext{
@@ -802,13 +805,14 @@ func formatAnomalyOrSuperAdmin(next http.HandlerFunc, db *pgxpool.Pool, secretKe
 			// method 判定兜底（format-anomalies 读 handler 只接受 GET；
 			// resolve 是 POST 且另有 super 闸）。
 			if r.Method != http.MethodGet && r.Method != http.MethodHead {
-				writeError(w, http.StatusForbidden, "write operations require super_admin")
+				respPkg.WriteJSONError(w, http.StatusForbidden, "write operations require super_admin", nil)
 				return
 			}
 			if claims.TenantID == "" {
-				// user 档必须有租户绑定：无租户 ⇒ 无法收窄 ⇒ 拒绝
-				//（否则 formatAnomalyTenantID 会退化为空串 = bypass RLS）。
-				writeError(w, http.StatusForbidden, "user must have a tenant binding to access format-anomalies")
+				respPkg.
+					// user 档必须有租户绑定：无租户 ⇒ 无法收窄 ⇒ 拒绝
+					//（否则 formatAnomalyTenantID 会退化为空串 = bypass RLS）。
+					WriteJSONError(w, http.StatusForbidden, "user must have a tenant binding to access format-anomalies", nil)
 				return
 			}
 			authReq := SetAuthContext(r, &AuthContext{
@@ -849,12 +853,12 @@ func modelCatalogReadGate(next http.HandlerFunc, db *pgxpool.Pool, secretKey str
 	return func(w http.ResponseWriter, r *http.Request) {
 		tokenStr, ok := extractBearerOrCookieToken(r)
 		if !ok {
-			writeError(w, http.StatusUnauthorized, "authentication required")
+			respPkg.WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
 			return
 		}
 		claims, err := VerifyToken(tokenStr, secretKey)
 		if err != nil || claims.UserID <= 0 {
-			writeError(w, http.StatusUnauthorized, "authentication required")
+			respPkg.WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
 			return
 		}
 		issuedAt := time.Time{}
@@ -862,7 +866,7 @@ func modelCatalogReadGate(next http.HandlerFunc, db *pgxpool.Pool, secretKey str
 			issuedAt = claims.IssuedAt.Time
 		}
 		if authRevocationProbe(r.Context(), db, claims.UserID, issuedAt) {
-			writeError(w, http.StatusUnauthorized, "session revoked: password changed")
+			respPkg.WriteJSONError(w, http.StatusUnauthorized, "session revoked: password changed", nil)
 			return
 		}
 		if enforceMustChangePassword(w, r, claims) {
@@ -871,7 +875,7 @@ func modelCatalogReadGate(next http.HandlerFunc, db *pgxpool.Pool, secretKey str
 		switch {
 		case claims.Role == "super_admin" || claims.Role == "admin_key" || claims.Role == "tenant_admin":
 			if claims.Role == "tenant_admin" && claims.TenantID == "" {
-				writeError(w, http.StatusForbidden, "tenant_admin must have a tenant binding to access model catalog")
+				respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin must have a tenant binding to access model catalog", nil)
 				return
 			}
 			authReq := SetAuthContext(r, &AuthContext{
@@ -887,12 +891,13 @@ func modelCatalogReadGate(next http.HandlerFunc, db *pgxpool.Pool, secretKey str
 		case claims.Role == "user":
 			// 普通 role=user：仅 GET/HEAD（读）。
 			if r.Method != http.MethodGet && r.Method != http.MethodHead {
-				writeError(w, http.StatusForbidden, "write operations require super_admin")
+				respPkg.WriteJSONError(w, http.StatusForbidden, "write operations require super_admin", nil)
 				return
 			}
 			if claims.TenantID == "" {
-				// user 档必须有租户绑定（与 formatAnomalyOrSuperAdmin 同判据）。
-				writeError(w, http.StatusForbidden, "user must have a tenant binding to access model catalog")
+				respPkg.
+					// user 档必须有租户绑定（与 formatAnomalyOrSuperAdmin 同判据）。
+					WriteJSONError(w, http.StatusForbidden, "user must have a tenant binding to access model catalog", nil)
 				return
 			}
 			authReq := SetAuthContext(r, &AuthContext{
@@ -906,7 +911,7 @@ func modelCatalogReadGate(next http.HandlerFunc, db *pgxpool.Pool, secretKey str
 			next(w, authReq)
 			return
 		default:
-			writeError(w, http.StatusForbidden, "super_admin role required for this endpoint")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin role required for this endpoint", nil)
 			return
 		}
 	}
@@ -922,7 +927,7 @@ func SuperAdminMiddleware(next http.HandlerFunc, db *pgxpool.Pool, secretKey str
 			claims, err := VerifyToken(tokenStr, secretKey)
 			if err == nil && claims.UserID > 0 {
 				if claims.Role != "super_admin" {
-					writeError(w, http.StatusForbidden, "super_admin role required for this endpoint")
+					respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin role required for this endpoint", nil)
 					return
 				}
 				// B4 (2026-09-22): password-change revocation, same gate as
@@ -932,7 +937,7 @@ func SuperAdminMiddleware(next http.HandlerFunc, db *pgxpool.Pool, secretKey str
 					issuedAt = claims.IssuedAt.Time
 				}
 				if authRevocationProbe(r.Context(), db, claims.UserID, issuedAt) {
-					writeError(w, http.StatusUnauthorized, "session revoked: password changed")
+					respPkg.WriteJSONError(w, http.StatusUnauthorized, "session revoked: password changed", nil)
 					return
 				}
 				if enforceMustChangePassword(w, r, claims) {
@@ -950,9 +955,10 @@ func SuperAdminMiddleware(next http.HandlerFunc, db *pgxpool.Pool, secretKey str
 				return
 			}
 		}
+		respPkg.
 
-		// No valid JWT → 401
-		writeError(w, http.StatusUnauthorized, "authentication required")
+			// No valid JWT → 401
+			WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
 	}
 }
 

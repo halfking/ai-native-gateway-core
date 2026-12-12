@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"math"
 	"net/http"
@@ -190,11 +191,11 @@ func mergeModelStatusRows(
 // GET /api/admin/model-status
 func (h *Handler) handleModelStatus(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 

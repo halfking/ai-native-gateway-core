@@ -13,7 +13,8 @@ import (
 	"time"
 
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
-	"github.com/kaixuan/llm-gateway-go/domains/memory" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
+	"github.com/kaixuan/llm-gateway-go/domains/memory"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 )
 
 const (
@@ -79,22 +80,22 @@ type sessionLogForSummary struct {
 
 func (h *Handler) handleSessionSummary(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
 	var req sessionSummaryRequest
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	req.GwSessionID = strings.TrimSpace(req.GwSessionID)
 	if req.GwSessionID == "" {
-		writeError(w, http.StatusBadRequest, "gw_session_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "gw_session_id required", nil)
 		return
 	}
 
@@ -107,19 +108,19 @@ func (h *Handler) handleSessionSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(logs) < 2 {
-		writeError(w, http.StatusBadRequest, "日志条数不足，至少需要 2 条同会话记录")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "日志条数不足，至少需要 2 条同会话记录", nil)
 		return
 	}
 
 	corpus := buildSummaryCorpus(logs)
 	if len(strings.TrimSpace(corpus)) < sessionSummaryMinCorpusLen {
-		writeError(w, http.StatusBadRequest, "日志有效语料不足，无法生成可靠总结")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "日志有效语料不足，无法生成可靠总结", nil)
 		return
 	}
 
 	keyID, apiKey, err := h.pickFirstAvailableAPIKey(ctx, r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	model := adminLLMModelAuto
@@ -137,7 +138,7 @@ func (h *Handler) handleSessionSummary(w http.ResponseWriter, r *http.Request) {
 				APIKeyID:    cs.KeyID,
 				Model:       cs.Model,
 			}
-			writeJSON(w, http.StatusOK, sessionSummaryResponse{
+			respPkg.WriteJSON(w, http.StatusOK, sessionSummaryResponse{
 				Summary:   cs.Summary,
 				KeyPoints: cs.KeyPoints,
 				Meta:      meta,
@@ -149,14 +150,14 @@ func (h *Handler) handleSessionSummary(w http.ResponseWriter, r *http.Request) {
 	summary, keyPoints, resolvedModel, err := h.callSessionSummaryLLM(ctx, r, apiKey, req.GwSessionID, corpus)
 	if err != nil {
 		slog.Error("session summary: generation failed", "gw_session_id", req.GwSessionID, "err", err)
-		writeError(w, http.StatusBadGateway, "总结生成失败，请稍后重试")
+		respPkg.WriteJSONError(w, http.StatusBadGateway, "总结生成失败，请稍后重试", nil)
 		return
 	}
 	if resolvedModel != "" {
 		model = resolvedModel
 	}
 	if !isValidSummary(summary, keyPoints) {
-		writeError(w, http.StatusBadGateway, "总结结果无效，请稍后重试")
+		respPkg.WriteJSONError(w, http.StatusBadGateway, "总结结果无效，请稍后重试", nil)
 		return
 	}
 
@@ -178,7 +179,7 @@ func (h *Handler) handleSessionSummary(w http.ResponseWriter, r *http.Request) {
 		APIKeyID:    keyID,
 		Model:       model,
 	}
-	writeJSON(w, http.StatusOK, sessionSummaryResponse{
+	respPkg.WriteJSON(w, http.StatusOK, sessionSummaryResponse{
 		Summary:   summary,
 		KeyPoints: keyPoints,
 		Meta:      meta,
@@ -464,27 +465,27 @@ type memoraWriteResult struct {
 
 func (h *Handler) handleSessionSummaryToMemora(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	writer := h.memoraWriteClient()
 	if writer == nil || writer.Disabled() {
-		writeError(w, http.StatusServiceUnavailable, "memora not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "memora not configured", nil)
 		return
 	}
 
 	var req sessionSummaryRequest
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	req.GwSessionID = strings.TrimSpace(req.GwSessionID)
 	if req.GwSessionID == "" {
-		writeError(w, http.StatusBadRequest, "gw_session_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "gw_session_id required", nil)
 		return
 	}
 
@@ -497,19 +498,19 @@ func (h *Handler) handleSessionSummaryToMemora(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if len(logs) < 2 {
-		writeError(w, http.StatusBadRequest, "日志条数不足，至少需要 2 条同会话记录")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "日志条数不足，至少需要 2 条同会话记录", nil)
 		return
 	}
 
 	corpus := buildSummaryCorpus(logs)
 	if len(strings.TrimSpace(corpus)) < sessionSummaryMinCorpusLen {
-		writeError(w, http.StatusBadRequest, "日志有效语料不足，无法生成可靠总结")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "日志有效语料不足，无法生成可靠总结", nil)
 		return
 	}
 
 	keyID, apiKey, err := h.pickFirstAvailableAPIKey(ctx, r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	model := adminLLMModelAuto
@@ -529,14 +530,14 @@ func (h *Handler) handleSessionSummaryToMemora(w http.ResponseWriter, r *http.Re
 		summary, keyPoints, resolvedModel, err = h.callSessionSummaryLLM(ctx, r, apiKey, req.GwSessionID, corpus)
 		if err != nil {
 			slog.Error("session summary: generation failed", "gw_session_id", req.GwSessionID, "err", err)
-			writeError(w, http.StatusBadGateway, "总结生成失败，请稍后重试")
+			respPkg.WriteJSONError(w, http.StatusBadGateway, "总结生成失败，请稍后重试", nil)
 			return
 		}
 		if resolvedModel != "" {
 			model = resolvedModel
 		}
 		if !isValidSummary(summary, keyPoints) {
-			writeError(w, http.StatusBadGateway, "总结结果无效，请稍后重试")
+			respPkg.WriteJSONError(w, http.StatusBadGateway, "总结结果无效，请稍后重试", nil)
 			return
 		}
 		sessionSummaryCache.Store(cacheKey, &cachedSessionSummary{
@@ -615,8 +616,7 @@ func (h *Handler) handleSessionSummaryToMemora(w http.ResponseWriter, r *http.Re
 	} else {
 		mResult.Status = "ok"
 	}
-
-	writeJSON(w, http.StatusOK, sessionSummaryToMemoraResponse{
+	respPkg.WriteJSON(w, http.StatusOK, sessionSummaryToMemoraResponse{
 		Summary:   summary,
 		KeyPoints: keyPoints,
 		Meta:      meta,

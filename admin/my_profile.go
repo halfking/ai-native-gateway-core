@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 type myWalletInfo struct {
@@ -86,7 +87,7 @@ func (h *Handler) myDB() myProfileDB {
 // handleMyProfile GET /api/my/profile —— 当前认证用户的综合信息只读自查。
 func (h *Handler) handleMyProfile(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if RequireUserOrHigher(w, r) {
@@ -94,7 +95,7 @@ func (h *Handler) handleMyProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	auth := GetAuthContext(r)
 	if h.myDB() == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -113,7 +114,7 @@ func (h *Handler) handleMyProfile(w http.ResponseWriter, r *http.Request) {
 	var displayName string
 	if err := h.myDB().QueryRow(ctx, `SELECT display_name, org_id FROM users WHERE id = $1`, auth.UserID).
 		Scan(&displayName, &orgID); err != nil {
-		writeError(w, http.StatusNotFound, "user not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "user not found", nil)
 		return
 	}
 	resp.DisplayName = displayName

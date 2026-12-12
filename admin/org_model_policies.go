@@ -32,6 +32,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // modelPolicyMode validates the policy mode.
@@ -47,7 +48,7 @@ func isValidPolicyMode(mode string) bool {
 }
 
 // orgPolicyDB 是 org/user 级模型策略 + org/user 钱包读写路径的窄注入面
-//（2026-11-27 三级配额制轮）。nil ⇒ h.db。作用：db 字段是具体
+// （2026-11-27 三级配额制轮）。nil ⇒ h.db。作用：db 字段是具体
 // *pgxpool.Pool，单测里无法注入 pgxmock —— 按 pluginConfigDB 同款范式开窄口，
 // 让「落库形状」「调用点存在」这类判据可以在单测里被钉住。
 type orgPolicyDB interface {
@@ -67,16 +68,16 @@ func (h *Handler) policyDB() orgPolicyDB {
 
 // modelPolicyWire is the wire shape shared by org/user policy rows.
 type modelPolicyWire struct {
-	ID           int64      `json:"id"`
-	SubjectID    int        `json:"subject_id"`
-	Mode         string     `json:"mode"`
-	CanonicalName string    `json:"canonical_name"`
-	Reason       string     `json:"reason"`
-	CreatedBy    string     `json:"created_by"`
-	DeletedAt    *time.Time `json:"deleted_at,omitempty"`
-	DeletedBy    *string    `json:"deleted_by,omitempty"`
-	CreatedAt    time.Time  `json:"created_at"`
-	UpdatedAt    time.Time  `json:"updated_at"`
+	ID            int64      `json:"id"`
+	SubjectID     int        `json:"subject_id"`
+	Mode          string     `json:"mode"`
+	CanonicalName string     `json:"canonical_name"`
+	Reason        string     `json:"reason"`
+	CreatedBy     string     `json:"created_by"`
+	DeletedAt     *time.Time `json:"deleted_at,omitempty"`
+	DeletedBy     *string    `json:"deleted_by,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
 }
 
 type modelPolicyCreateReq struct {
@@ -105,7 +106,7 @@ func (h *Handler) handleUserModelPolicies(w http.ResponseWriter, r *http.Request
 // rest is the path tail after "model-policies".
 func (h *Handler) handleSubjectModelPolicies(w http.ResponseWriter, r *http.Request, scope string, subjectID int, rest string) {
 	if h.policyDB() == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -116,7 +117,7 @@ func (h *Handler) handleSubjectModelPolicies(w http.ResponseWriter, r *http.Requ
 		case http.MethodPost:
 			h.createSubjectModelPolicy(w, r, scope, subjectID)
 		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 		return
 	}
@@ -130,7 +131,7 @@ func (h *Handler) handleSubjectModelPolicies(w http.ResponseWriter, r *http.Requ
 
 	id, err := strconv.ParseInt(head, 10, 64)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "expected numeric policy id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "expected numeric policy id", nil)
 		return
 	}
 	switch tail {
@@ -141,16 +142,16 @@ func (h *Handler) handleSubjectModelPolicies(w http.ResponseWriter, r *http.Requ
 		case http.MethodDelete:
 			h.deleteSubjectModelPolicy(w, r, scope, subjectID, id)
 		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "undelete":
 		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "undelete requires POST")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "undelete requires POST", nil)
 			return
 		}
 		h.undeleteSubjectModelPolicy(w, r, scope, subjectID, id)
 	default:
-		writeError(w, http.StatusNotFound, "unknown sub-path: "+tail)
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown sub-path: "+tail, nil)
 	}
 }
 
@@ -204,11 +205,11 @@ func (h *Handler) listSubjectModelPolicies(w http.ResponseWriter, r *http.Reques
 
 	table, idCol, _, err := subjectTables(scope)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	if !h.subjectExists(ctx, scope, subjectID) {
-		writeError(w, http.StatusNotFound, scope+" not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, scope+" not found", nil)
 		return
 	}
 
@@ -243,7 +244,7 @@ func (h *Handler) listSubjectModelPolicies(w http.ResponseWriter, r *http.Reques
 	if writeAggRowsErr(w, r.Context(), scope+"Policies.list", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"policies": out,
 		"count":    len(out),
 	})
@@ -253,17 +254,17 @@ func (h *Handler) listSubjectModelPolicies(w http.ResponseWriter, r *http.Reques
 func (h *Handler) createSubjectModelPolicy(w http.ResponseWriter, r *http.Request, scope string, subjectID int) {
 	var req modelPolicyCreateReq
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 	canonical := strings.TrimSpace(req.CanonicalName)
 	if canonical == "" {
-		writeError(w, http.StatusBadRequest, "canonical_name is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "canonical_name is required", nil)
 		return
 	}
 	mode := modelPolicyMode(strings.TrimSpace(req.Mode))
 	if !isValidPolicyMode(mode) {
-		writeError(w, http.StatusBadRequest, "mode must be 'allow' or 'deny'")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "mode must be 'allow' or 'deny'", nil)
 		return
 	}
 	reason := strings.TrimSpace(req.Reason)
@@ -273,11 +274,11 @@ func (h *Handler) createSubjectModelPolicy(w http.ResponseWriter, r *http.Reques
 
 	table, idCol, label, err := subjectTables(scope)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	if !h.subjectExists(ctx, scope, subjectID) {
-		writeError(w, http.StatusNotFound, scope+" not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, scope+" not found", nil)
 		return
 	}
 
@@ -312,8 +313,8 @@ func (h *Handler) createSubjectModelPolicy(w http.ResponseWriter, r *http.Reques
 		&p.DeletedAt, &p.DeletedBy, &p.CreatedAt, &p.UpdatedAt)
 	if err != nil {
 		if isUniqueViolation(err) {
-			writeError(w, http.StatusConflict,
-				"a policy for this "+label+" + canonical_name already exists (or was soft-deleted; restore or use a new name)")
+			respPkg.WriteJSONError(w, http.StatusConflict,
+				"a policy for this "+label+" + canonical_name already exists (or was soft-deleted; restore or use a new name)", nil)
 			return
 		}
 		writeInternalWriteErr(w, "insert failed", err)
@@ -326,15 +327,14 @@ func (h *Handler) createSubjectModelPolicy(w http.ResponseWriter, r *http.Reques
 
 	h.invalidateSubject(scope, subjectID)
 	h.writeAuditLog(r, "model_policy."+scope+".create", "model_policy", int(p.ID), auditDetails(map[string]any{
-		scope + "_id":      subjectID,
-		"canonical_name":   canonical,
-		"mode":             mode,
-		"reason":           reason,
-		"ip":               clientIP(r),
-		"ua":               r.UserAgent(),
+		scope + "_id":    subjectID,
+		"canonical_name": canonical,
+		"mode":           mode,
+		"reason":         reason,
+		"ip":             clientIP(r),
+		"ua":             r.UserAgent(),
 	}))
-
-	writeJSON(w, http.StatusCreated, map[string]any{
+	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 		"id":      p.ID,
 		"status":  "created",
 		"policy":  p,
@@ -346,11 +346,11 @@ func (h *Handler) createSubjectModelPolicy(w http.ResponseWriter, r *http.Reques
 func (h *Handler) patchSubjectModelPolicy(w http.ResponseWriter, r *http.Request, scope string, subjectID int, id int64) {
 	var req modelPolicyPatchReq
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 	if req.Mode != nil && !isValidPolicyMode(strings.TrimSpace(*req.Mode)) {
-		writeError(w, http.StatusBadRequest, "mode must be 'allow' or 'deny'")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "mode must be 'allow' or 'deny'", nil)
 		return
 	}
 	reason := ""
@@ -367,7 +367,7 @@ func (h *Handler) patchSubjectModelPolicy(w http.ResponseWriter, r *http.Request
 
 	table, idCol, _, err := subjectTables(scope)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -402,7 +402,7 @@ func (h *Handler) patchSubjectModelPolicy(w http.ResponseWriter, r *http.Request
 		&p.DeletedAt, &p.DeletedBy, &p.CreatedAt, &p.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "policy not found (or soft-deleted)")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "policy not found (or soft-deleted)", nil)
 			return
 		}
 		writeInternalWriteErr(w, "update failed", err)
@@ -419,8 +419,7 @@ func (h *Handler) patchSubjectModelPolicy(w http.ResponseWriter, r *http.Request
 		"policy_id":   id,
 		"ip":          clientIP(r),
 	}))
-
-	writeJSON(w, http.StatusOK, map[string]any{"status": "updated", "policy": p})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"status": "updated", "policy": p})
 }
 
 // deleteSubjectModelPolicy: DELETE .../model-policies/{id}（软删）。
@@ -435,7 +434,7 @@ func (h *Handler) deleteSubjectModelPolicy(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if n == 0 {
-		writeError(w, http.StatusNotFound, "policy not found (or already deleted)")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "policy not found (or already deleted)", nil)
 		return
 	}
 	h.invalidateSubject(scope, subjectID)
@@ -444,7 +443,7 @@ func (h *Handler) deleteSubjectModelPolicy(w http.ResponseWriter, r *http.Reques
 		"policy_id":   id,
 		"ip":          clientIP(r),
 	}))
-	writeJSON(w, http.StatusOK, map[string]any{"status": "deleted", "id": id})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"status": "deleted", "id": id})
 }
 
 // undeleteSubjectModelPolicy: POST .../model-policies/{id}/undelete。
@@ -459,7 +458,7 @@ func (h *Handler) undeleteSubjectModelPolicy(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if n == 0 {
-		writeError(w, http.StatusNotFound, "policy not found (nothing to restore)")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "policy not found (nothing to restore)", nil)
 		return
 	}
 	h.invalidateSubject(scope, subjectID)
@@ -468,7 +467,7 @@ func (h *Handler) undeleteSubjectModelPolicy(w http.ResponseWriter, r *http.Requ
 		"policy_id":   id,
 		"ip":          clientIP(r),
 	}))
-	writeJSON(w, http.StatusOK, map[string]any{"status": "restored", "id": id})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"status": "restored", "id": id})
 }
 
 // softDeleteSubjectPolicy flips deleted_at for one scoped policy row.

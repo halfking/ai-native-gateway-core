@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kaixuan/llm-gateway-go/domains/promptinjection"
 	"github.com/kaixuan/llm-gateway-go/internal/jsoncol"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/lib/pq"
 )
 
@@ -247,7 +248,7 @@ func (h *PromptInjectionHandler) handlePolicy(w http.ResponseWriter, r *http.Req
 	case http.MethodPut, http.MethodPost:
 		h.updatePolicy(w, r)
 	default:
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 	}
 }
 
@@ -298,7 +299,7 @@ func (h *PromptInjectionHandler) getPolicy(w http.ResponseWriter, r *http.Reques
 			ActionOnLowRisk: "log", ActionOnMediumRisk: "warn", ActionOnHighRisk: "block",
 			WhitelistPatterns: []string{}, WhitelistUsers: []string{},
 		}
-		writeJSON(w, http.StatusOK, policy)
+		respPkg.WriteJSON(w, http.StatusOK, policy)
 		return
 	}
 
@@ -306,8 +307,7 @@ func (h *PromptInjectionHandler) getPolicy(w http.ResponseWriter, r *http.Reques
 		writeInternalErrStr(w, "Failed to get policy", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, policy)
+	respPkg.WriteJSON(w, http.StatusOK, policy)
 }
 
 // PromptInjectionPolicyUpdate 是 **PUT /api/admin/prompt-injection/policy**
@@ -358,7 +358,7 @@ func (h *PromptInjectionHandler) updatePolicy(w http.ResponseWriter, r *http.Req
 
 	var req PromptInjectionPolicyUpdate
 	if err := readJSONRequired(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request: " + err.Error()})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request: " + err.Error()})
 		return
 	}
 
@@ -367,7 +367,7 @@ func (h *PromptInjectionHandler) updatePolicy(w http.ResponseWriter, r *http.Req
 		req.ScoreThresholdWarn < 0 || req.ScoreThresholdWarn > 10 ||
 		req.ScoreThresholdSanitize < 0 || req.ScoreThresholdSanitize > 10 ||
 		req.ScoreThresholdBlock < 0 || req.ScoreThresholdBlock > 10 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Score thresholds must be between 0-10"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Score thresholds must be between 0-10"})
 		return
 	}
 
@@ -415,8 +415,7 @@ func (h *PromptInjectionHandler) updatePolicy(w http.ResponseWriter, r *http.Req
 		writeInternalWriteErrStr(w, "Failed to update policy", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{"message": "Policy updated successfully", "policy_id": policyID})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"message": "Policy updated successfully", "policy_id": policyID})
 }
 
 // ==================== 检测规则 ====================
@@ -508,7 +507,7 @@ func (h *PromptInjectionHandler) handleRules(w http.ResponseWriter, r *http.Requ
 	case http.MethodPost:
 		h.createRule(w, r)
 	default:
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 	}
 }
 
@@ -523,7 +522,7 @@ func (h *PromptInjectionHandler) handleRuleSubrouter(w http.ResponseWriter, r *h
 	// 提取 rule ID
 	parts := strings.Split(strings.TrimPrefix(path, "/api/admin/prompt-injection/rules/"), "/")
 	if len(parts) == 0 || parts[0] == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing rule ID"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing rule ID"})
 		return
 	}
 
@@ -535,7 +534,7 @@ func (h *PromptInjectionHandler) handleRuleSubrouter(w http.ResponseWriter, r *h
 	case http.MethodDelete:
 		h.deleteRule(w, r, parts[0])
 	default:
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 	}
 }
 
@@ -555,14 +554,13 @@ func (h *PromptInjectionHandler) getRule(w http.ResponseWriter, r *http.Request,
 		&rule.IsSystem, &rule.ActionOverride, &rule.Tags, &rule.Examples,
 		&rule.CreatedAt, &rule.UpdatedAt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": "Rule not found"})
+			respPkg.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "Rule not found"})
 			return
 		}
 		writeInternalErrStr(w, "Failed to get rule", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, rule)
+	respPkg.WriteJSON(w, http.StatusOK, rule)
 }
 
 func (h *PromptInjectionHandler) listRules(w http.ResponseWriter, r *http.Request) {
@@ -625,19 +623,18 @@ func (h *PromptInjectionHandler) listRules(w http.ResponseWriter, r *http.Reques
 		writeInternalErrStr(w, "Failed to iterate rules", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{"rules": rules, "count": len(rules)})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"rules": rules, "count": len(rules)})
 }
 
 func (h *PromptInjectionHandler) createRule(w http.ResponseWriter, r *http.Request) {
 	var req PromptInjectionRule
 	if err := readJSONRequired(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request: " + err.Error()})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request: " + err.Error()})
 		return
 	}
 
 	if req.RuleName == "" || req.Pattern == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "rule_name and pattern are required"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "rule_name and pattern are required"})
 		return
 	}
 
@@ -656,8 +653,7 @@ func (h *PromptInjectionHandler) createRule(w http.ResponseWriter, r *http.Reque
 		writeInternalWriteErrStr(w, "Failed to create rule", err)
 		return
 	}
-
-	writeJSON(w, http.StatusCreated, map[string]interface{}{"message": "Rule created", "rule_id": ruleID})
+	respPkg.WriteJSON(w, http.StatusCreated, map[string]interface{}{"message": "Rule created", "rule_id": ruleID})
 }
 
 func (h *PromptInjectionHandler) updateRule(w http.ResponseWriter, r *http.Request, ruleID string) {
@@ -666,7 +662,7 @@ func (h *PromptInjectionHandler) updateRule(w http.ResponseWriter, r *http.Reque
 	// PromptInjectionRulePatch 的注释）。全量载荷仍然照旧生效。
 	var patch PromptInjectionRulePatch
 	if err := readJSONRequired(r, &patch); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request: " + err.Error()})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request: " + err.Error()})
 		return
 	}
 
@@ -701,10 +697,11 @@ func (h *PromptInjectionHandler) updateRule(w http.ResponseWriter, r *http.Reque
 		add("examples", pq.Array(*patch.Examples))
 	}
 	if len(sets) == 0 {
-		// 空补丁：旧实现会把整行清零（pattern=''、enabled=false…）。现在明确拒绝。
-		writeJSON(w, http.StatusBadRequest, map[string]string{
-			"error": "no updatable fields supplied (expected at least one of: pattern, description, severity, enabled, case_sensitive, action_override, tags, examples)",
-		})
+		respPkg.
+			// 空补丁：旧实现会把整行清零（pattern=''、enabled=false…）。现在明确拒绝。
+			WriteJSON(w, http.StatusBadRequest, map[string]string{
+				"error": "no updatable fields supplied (expected at least one of: pattern, description, severity, enabled, case_sensitive, action_override, tags, examples)",
+			})
 		return
 	}
 
@@ -721,11 +718,10 @@ func (h *PromptInjectionHandler) updateRule(w http.ResponseWriter, r *http.Reque
 
 	rowsAffected := result.RowsAffected()
 	if rowsAffected == 0 {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Rule not found or is a system rule"})
+		respPkg.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "Rule not found or is a system rule"})
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]string{"message": "Rule updated"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "Rule updated"})
 }
 
 func (h *PromptInjectionHandler) deleteRule(w http.ResponseWriter, r *http.Request, ruleID string) {
@@ -739,16 +735,15 @@ func (h *PromptInjectionHandler) deleteRule(w http.ResponseWriter, r *http.Reque
 
 	rowsAffected := result.RowsAffected()
 	if rowsAffected == 0 {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Rule not found or is a system rule"})
+		respPkg.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "Rule not found or is a system rule"})
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]string{"message": "Rule deleted"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "Rule deleted"})
 }
 
 func (h *PromptInjectionHandler) toggleRule(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 		return
 	}
 
@@ -757,7 +752,7 @@ func (h *PromptInjectionHandler) toggleRule(w http.ResponseWriter, r *http.Reque
 	path = strings.TrimSuffix(path, "/toggle")
 	parts := strings.Split(strings.TrimPrefix(path, "/api/admin/prompt-injection/rules/"), "/")
 	if len(parts) == 0 || parts[0] == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing rule ID"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing rule ID"})
 		return
 	}
 	ruleID := parts[0]
@@ -766,7 +761,7 @@ func (h *PromptInjectionHandler) toggleRule(w http.ResponseWriter, r *http.Reque
 		Enabled bool `json:"enabled"`
 	}
 	if err := readJSONRequired(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request"})
 		return
 	}
 
@@ -780,11 +775,10 @@ func (h *PromptInjectionHandler) toggleRule(w http.ResponseWriter, r *http.Reque
 
 	rowsAffected := result.RowsAffected()
 	if rowsAffected == 0 {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Rule not found"})
+		respPkg.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "Rule not found"})
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]string{"message": "Rule toggled"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "Rule toggled"})
 }
 
 // ==================== 检测日志 ====================
@@ -820,7 +814,7 @@ type PromptInjectionDetection struct {
 
 func (h *PromptInjectionHandler) handleDetections(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 		return
 	}
 
@@ -935,8 +929,7 @@ func (h *PromptInjectionHandler) handleDetections(w http.ResponseWriter, r *http
 		writeInternalErrStr(w, "Failed to iterate detections", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"detections": detections, "page": page, "page_size": pageSize, "total": total,
 	})
 }
@@ -962,7 +955,7 @@ type DetectionStats struct {
 
 func (h *PromptInjectionHandler) handleStats(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 		return
 	}
 
@@ -984,8 +977,7 @@ func (h *PromptInjectionHandler) handleStats(w http.ResponseWriter, r *http.Requ
 		writeInternalErrStr(w, "Failed to get stats", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, stats)
+	respPkg.WriteJSON(w, http.StatusOK, stats)
 }
 
 // ==================== LLM 引擎管理 ====================
@@ -1023,7 +1015,7 @@ func (h *PromptInjectionHandler) handleEngines(w http.ResponseWriter, r *http.Re
 	case http.MethodPost:
 		h.createEngine(w, r)
 	default:
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 	}
 }
 
@@ -1032,7 +1024,7 @@ func (h *PromptInjectionHandler) handleEngineSubrouter(w http.ResponseWriter, r 
 	parts := strings.Split(path, "/")
 
 	if len(parts) == 0 || parts[0] == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing engine ID"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing engine ID"})
 		return
 	}
 
@@ -1051,7 +1043,7 @@ func (h *PromptInjectionHandler) handleEngineSubrouter(w http.ResponseWriter, r 
 	case http.MethodDelete:
 		h.deleteEngine(w, r, engineID)
 	default:
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 	}
 }
 
@@ -1095,8 +1087,7 @@ func (h *PromptInjectionHandler) listEngines(w http.ResponseWriter, r *http.Requ
 		writeInternalErrStr(w, "Failed to iterate engines", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{"engines": engines, "count": len(engines)})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"engines": engines, "count": len(engines)})
 }
 
 func (h *PromptInjectionHandler) getEngine(w http.ResponseWriter, r *http.Request, engineID string) {
@@ -1121,15 +1112,14 @@ func (h *PromptInjectionHandler) getEngine(w http.ResponseWriter, r *http.Reques
 		&e.LastCalledAt, &e.CreatedAt, &e.UpdatedAt)
 
 	if err == pgx.ErrNoRows {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Engine not found"})
+		respPkg.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "Engine not found"})
 		return
 	}
 	if err != nil {
 		writeInternalErrStr(w, "Failed to get engine", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, e)
+	respPkg.WriteJSON(w, http.StatusOK, e)
 }
 
 func (h *PromptInjectionHandler) createEngine(w http.ResponseWriter, r *http.Request) {
@@ -1138,12 +1128,12 @@ func (h *PromptInjectionHandler) createEngine(w http.ResponseWriter, r *http.Req
 
 	var req LLMEngine
 	if err := readJSONRequired(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request: " + err.Error()})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request: " + err.Error()})
 		return
 	}
 
 	if req.EngineName == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "engine_name is required"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "engine_name is required"})
 		return
 	}
 
@@ -1164,14 +1154,13 @@ func (h *PromptInjectionHandler) createEngine(w http.ResponseWriter, r *http.Req
 		writeInternalWriteErrStr(w, "Failed to create engine", err)
 		return
 	}
-
-	writeJSON(w, http.StatusCreated, map[string]interface{}{"message": "Engine created", "engine_id": engineID})
+	respPkg.WriteJSON(w, http.StatusCreated, map[string]interface{}{"message": "Engine created", "engine_id": engineID})
 }
 
 func (h *PromptInjectionHandler) updateEngine(w http.ResponseWriter, r *http.Request, engineID string) {
 	var req LLMEngine
 	if err := readJSONRequired(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request: " + err.Error()})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request: " + err.Error()})
 		return
 	}
 
@@ -1194,11 +1183,10 @@ func (h *PromptInjectionHandler) updateEngine(w http.ResponseWriter, r *http.Req
 
 	rowsAffected := result.RowsAffected()
 	if rowsAffected == 0 {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Engine not found"})
+		respPkg.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "Engine not found"})
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]string{"message": "Engine updated"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "Engine updated"})
 }
 
 func (h *PromptInjectionHandler) deleteEngine(w http.ResponseWriter, r *http.Request, engineID string) {
@@ -1212,16 +1200,15 @@ func (h *PromptInjectionHandler) deleteEngine(w http.ResponseWriter, r *http.Req
 
 	rowsAffected := result.RowsAffected()
 	if rowsAffected == 0 {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Engine not found"})
+		respPkg.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "Engine not found"})
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]string{"message": "Engine deleted"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "Engine deleted"})
 }
 
 func (h *PromptInjectionHandler) testEngine(w http.ResponseWriter, r *http.Request, engineID string) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 		return
 	}
 
@@ -1229,7 +1216,7 @@ func (h *PromptInjectionHandler) testEngine(w http.ResponseWriter, r *http.Reque
 		TestInput string `json:"test_input"`
 	}
 	if err := readJSONRequired(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request"})
 		return
 	}
 
@@ -1241,18 +1228,19 @@ func (h *PromptInjectionHandler) testEngine(w http.ResponseWriter, r *http.Reque
 	).Scan(&e.ID, &e.EngineName, &e.ModelCanonicalID, &e.SystemPrompt, &e.DetectionPrompt)
 
 	if err == pgx.ErrNoRows {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Engine not found"})
+		respPkg.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "Engine not found"})
 		return
 	}
+	respPkg.
 
-	// TODO: 调用 LLM 进行测试
-	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"engine_id":   e.ID,
-		"engine_name": e.EngineName,
-		"test_input":  req.TestInput,
-		"status":      "pending",
-		"message":     "LLM test integration pending",
-	})
+		// TODO: 调用 LLM 进行测试
+		WriteJSON(w, http.StatusOK, map[string]interface{}{
+			"engine_id":   e.ID,
+			"engine_name": e.EngineName,
+			"test_input":  req.TestInput,
+			"status":      "pending",
+			"message":     "LLM test integration pending",
+		})
 }
 
 // ==================== 严重等级矩阵 ====================
@@ -1313,13 +1301,12 @@ func (h *PromptInjectionHandler) handleSeverityMatrix(w http.ResponseWriter, r *
 			writeInternalErrStr(w, "Failed to iterate severity matrix", err)
 			return
 		}
-
-		writeJSON(w, http.StatusOK, map[string]interface{}{"matrix": matrix})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"matrix": matrix})
 
 	case http.MethodPut:
 		var req []SeverityAction
 		if err := readJSONRequired(r, &req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request"})
+			respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request"})
 			return
 		}
 
@@ -1342,11 +1329,10 @@ func (h *PromptInjectionHandler) handleSeverityMatrix(w http.ResponseWriter, r *
 				return
 			}
 		}
-
-		writeJSON(w, http.StatusOK, map[string]string{"message": "Severity matrix updated"})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "Severity matrix updated"})
 
 	default:
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 	}
 }
 
@@ -1458,7 +1444,7 @@ func (h *PromptInjectionHandler) handleCanaryTokens(w http.ResponseWriter, r *ht
 	case http.MethodPost:
 		h.createCanaryToken(w, r)
 	default:
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 	}
 }
 
@@ -1467,7 +1453,7 @@ func (h *PromptInjectionHandler) handleCanaryTokenSubrouter(w http.ResponseWrite
 	parts := strings.Split(path, "/")
 
 	if len(parts) == 0 || parts[0] == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing token ID"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Missing token ID"})
 		return
 	}
 
@@ -1479,7 +1465,7 @@ func (h *PromptInjectionHandler) handleCanaryTokenSubrouter(w http.ResponseWrite
 	case http.MethodPut:
 		h.updateCanaryToken(w, r, tokenID)
 	default:
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 	}
 }
 
@@ -1514,8 +1500,7 @@ func (h *PromptInjectionHandler) listCanaryTokens(w http.ResponseWriter, r *http
 		writeInternalErrStr(w, "Failed to iterate tokens", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{"tokens": tokens, "count": len(tokens)})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"tokens": tokens, "count": len(tokens)})
 }
 
 func (h *PromptInjectionHandler) createCanaryToken(w http.ResponseWriter, r *http.Request) {
@@ -1524,7 +1509,7 @@ func (h *PromptInjectionHandler) createCanaryToken(w http.ResponseWriter, r *htt
 
 	var req CanaryTokenUpdate
 	if err := readJSONRequired(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request"})
 		return
 	}
 
@@ -1532,7 +1517,7 @@ func (h *PromptInjectionHandler) createCanaryToken(w http.ResponseWriter, r *htt
 	// 不能悄悄落一个错的时刻（此前这条路径由 PG 侧做文本转型）。
 	expiresAt, err := expiresAtOrNil(req.ExpiresAt)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 
@@ -1555,20 +1540,19 @@ func (h *PromptInjectionHandler) createCanaryToken(w http.ResponseWriter, r *htt
 		writeInternalWriteErrStr(w, "Failed to create token", err)
 		return
 	}
-
-	writeJSON(w, http.StatusCreated, map[string]interface{}{"message": "Token created", "token_id": tokenID, "token_value": tokenValue})
+	respPkg.WriteJSON(w, http.StatusCreated, map[string]interface{}{"message": "Token created", "token_id": tokenID, "token_value": tokenValue})
 }
 
 func (h *PromptInjectionHandler) updateCanaryToken(w http.ResponseWriter, r *http.Request, tokenID string) {
 	var req CanaryTokenUpdate
 	if err := readJSONRequired(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request"})
 		return
 	}
 
 	expiresAt, err := expiresAtOrNil(req.ExpiresAt)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 
@@ -1580,8 +1564,7 @@ func (h *PromptInjectionHandler) updateCanaryToken(w http.ResponseWriter, r *htt
 		writeInternalWriteErrStr(w, "Failed to update token", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]string{"message": "Token updated"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "Token updated"})
 }
 
 func (h *PromptInjectionHandler) deleteCanaryToken(w http.ResponseWriter, r *http.Request, tokenID string) {
@@ -1593,11 +1576,10 @@ func (h *PromptInjectionHandler) deleteCanaryToken(w http.ResponseWriter, r *htt
 
 	rowsAffected := result.RowsAffected()
 	if rowsAffected == 0 {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Token not found"})
+		respPkg.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "Token not found"})
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]string{"message": "Token deleted"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "Token deleted"})
 }
 
 // 审批相关功能已迁移到现有审批系统 (/api/admin/session-approvals)
@@ -1638,7 +1620,7 @@ type AttackVector struct {
 
 func (h *PromptInjectionHandler) handleAttackVectors(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 		return
 	}
 
@@ -1682,8 +1664,7 @@ func (h *PromptInjectionHandler) handleAttackVectors(w http.ResponseWriter, r *h
 		writeInternalErrStr(w, "Failed to iterate attack vectors", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{"vectors": vectors, "page": page, "page_size": pageSize})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"vectors": vectors, "page": page, "page_size": pageSize})
 }
 
 // ==================== 辅助函数 ====================

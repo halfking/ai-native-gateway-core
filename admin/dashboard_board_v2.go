@@ -15,25 +15,28 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/kaixuan/llm-gateway-go/domains/metrics"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
 // boardAggregateErrorKind 是 board 聚合失败的分类（可单测的纯判定）。
 //
 // ★ 2026-11-30 真机审计轮（手机 4c308e2e）修的缺陷：
-//   客户端在切页/换路由时用 AbortController 取消了**在途**的 board 聚合请求，
-//   服务端把「context canceled」当成内部错误回 500 —— nginx access log 记500
-//   ＋ admin error 日志记一条 "request metrics board failed"，于是
-//   「用户自己取消了慢查询」被记成服务端故障，污染故障面（真机实测两次：
-//   duration4.8s 的 context canceled 与 duration 30.0s 的 deadline exceeded）。
 //
-//   分类口径（沿 admin/logs.go:1967 的 499 先例）：
-//     - canceled        ⇒ 客户端关闭 ⇒ 499（客户端已断开，写回无处可去）
-//     - deadline        ⇒ 30s 聚合超时 ⇒ 503（可重试的过载语义，不是内部错误）
-//     - internal        ⇒ 其它 ⇒ 500（真内部错误，保持原语义）
+//	客户端在切页/换路由时用 AbortController 取消了**在途**的 board 聚合请求，
+//	服务端把「context canceled」当成内部错误回 500 —— nginx access log 记500
+//	＋ admin error 日志记一条 "request metrics board failed"，于是
+//	「用户自己取消了慢查询」被记成服务端故障，污染故障面（真机实测两次：
+//	duration4.8s 的 context canceled 与 duration 30.0s 的 deadline exceeded）。
+//
+//	分类口径（沿 admin/logs.go:1967 的 499 先例）：
+//	  - canceled        ⇒ 客户端关闭 ⇒ 499（客户端已断开，写回无处可去）
+//	  - deadline        ⇒ 30s 聚合超时 ⇒ 503（可重试的过载语义，不是内部错误）
+//	  - internal        ⇒ 其它 ⇒ 500（真内部错误，保持原语义）
 //
 // ⚠️ 判「取消」要**两个来源都查**：err 自身链上可能没有 %w 包裹的 sentinel
-//   （loader/DB 层常见），此时只有 r.Context().Err() 能看出客户端已走。
+//
+//	（loader/DB 层常见），此时只有 r.Context().Err() 能看出客户端已走。
 type boardAggregateErrorKind int
 
 const (
@@ -85,7 +88,7 @@ func writeBoardAggregateError(w http.ResponseWriter, r *http.Request, op string,
 	case boardErrCanceled:
 		w.WriteHeader(499) // Client closed the request.
 	case boardErrDeadline:
-		writeError(w, http.StatusServiceUnavailable, "request metrics aggregation timed out")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics aggregation timed out", nil)
 	default:
 		writeInternalErr(w, op, err)
 	}
@@ -129,21 +132,21 @@ func projectedBoardQuery(r *http.Request, tenant, owner string) (metrics.BoardQu
 
 func (h *Handler) handleDashboardBoardV2(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	tenant, owner, allowed := requestStatsV2Scope(r)
 	if !allowed {
-		writeError(w, http.StatusForbidden, "request statistics require a resolved identity")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "request statistics require a resolved identity", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "request metrics are unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are unavailable", nil)
 		return
 	}
 	query, tr, err := projectedBoardQuery(r, tenant, owner)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), usageAggregateTimeout)
@@ -152,7 +155,7 @@ func (h *Handler) handleDashboardBoardV2(w http.ResponseWriter, r *http.Request)
 	board, err := metrics.ReadRequestBoard(ctx, h.db, query)
 	if err != nil {
 		if IsMissingRelationError(err) {
-			writeError(w, http.StatusServiceUnavailable, "request metrics are not initialized")
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are not initialized", nil)
 			return
 		}
 		writeBoardAggregateError(w, r, "request metrics board failed", err)
@@ -173,7 +176,7 @@ func (h *Handler) handleDashboardBoardV2(w http.ResponseWriter, r *http.Request)
 			payload["operational"] = h.boardOperationalPayload(ctx)
 		}
 	}
-	writeJSON(w, http.StatusOK, payload)
+	respPkg.WriteJSON(w, http.StatusOK, payload)
 }
 
 func projectedBoardPayload(board metrics.RequestBoard, query metrics.BoardQuery, tr boardTimeRange) (map[string]any, error) {
@@ -244,22 +247,22 @@ func projectedBoardPayload(board metrics.RequestBoard, query metrics.BoardQuery,
 
 func (h *Handler) handleDashboardBoardErrorDrillV2(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	tenant, owner, allowed := requestStatsV2Scope(r)
 	if !allowed {
-		writeError(w, http.StatusForbidden, "request statistics require a resolved identity")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "request statistics require a resolved identity", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "request metrics are unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are unavailable", nil)
 		return
 	}
 	params := r.URL.Query()
 	kind, dimension := strings.TrimSpace(params.Get("error_kind")), params.Get("dimension")
 	if kind == "" {
-		writeError(w, http.StatusBadRequest, "error_kind required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "error_kind required", nil)
 		return
 	}
 	if dimension == "" {
@@ -268,18 +271,18 @@ func (h *Handler) handleDashboardBoardErrorDrillV2(w http.ResponseWriter, r *htt
 	switch dimension {
 	case "model", "provider", "client":
 	default:
-		writeError(w, http.StatusBadRequest, "unsupported board drill dimension")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "unsupported board drill dimension", nil)
 		return
 	}
 	query, _, err := projectedBoardQuery(r, tenant, owner)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	if from, to := params.Get("window_start"), params.Get("window_end"); from != "" || to != "" {
 		start, end, err := parseExactUsageWindow(from, to)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid board drill window")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid board drill window", nil)
 			return
 		}
 		query.StartTime, query.EndTime = start, end
@@ -289,17 +292,17 @@ func (h *Handler) handleDashboardBoardErrorDrillV2(w http.ResponseWriter, r *htt
 	items, ready, err := metrics.ReadBoardErrorDrill(ctx, h.db, query, kind, dimension)
 	if err != nil {
 		if IsMissingRelationError(err) {
-			writeError(w, http.StatusServiceUnavailable, "request metrics are not initialized")
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are not initialized", nil)
 			return
 		}
 		writeBoardAggregateError(w, r, "request metrics drill failed", err)
 		return
 	}
 	if !ready {
-		writeError(w, http.StatusServiceUnavailable, "request metrics backfill is running")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics backfill is running", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"source": "request_metrics", "error_kind": kind, "dimension": dimension, "items": items,
 	})
 }

@@ -64,6 +64,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // ── 破坏强度分级 ────────────────────────────────────────────────────────────
@@ -849,7 +850,7 @@ func dataInitActorFromRequest(r *http.Request) dataInitActor {
 // 返回每个类别的行数 / 占用 / 时间范围 / 受保护行数。
 func (h *Handler) handleDataInitCatalog(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	store := newPGDataInitStore(h.db)
@@ -863,8 +864,7 @@ func (h *Handler) handleDataInitCatalog(w http.ResponseWriter, r *http.Request) 
 		writeInternalErr(w, "data-init catalog", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, dataInitCatalogResponse{
+	respPkg.WriteJSON(w, http.StatusOK, dataInitCatalogResponse{
 		GeneratedAt: time.Now(),
 		Categories:  cats,
 	})
@@ -1031,23 +1031,23 @@ func dataInitCategoryStats(ctx context.Context, store dataInitStore, actor dataI
 // 预览一次重置：返回将要删除的行数 + 受保护行数 + 副作用告警 + 确认令牌。
 func (h *Handler) handleDataInitPreview(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var req dataInitPreviewRequest
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body: "+err.Error(), nil)
 		return
 	}
 	if len(req.Categories) == 0 {
-		writeError(w, http.StatusBadRequest, "categories is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "categories is required", nil)
 		return
 	}
 
 	actor := dataInitActorFromRequest(r)
 	plan, err := buildDataInitPlan(req.Categories, actor)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -1096,8 +1096,7 @@ func (h *Handler) handleDataInitPreview(w http.ResponseWriter, r *http.Request) 
 	}
 	resp.ConfirmToken = token
 	resp.TokenExpiresAt = expires
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // handleDataInitExecute POST /api/admin/data-lifecycle/data-init/execute
@@ -1105,31 +1104,31 @@ func (h *Handler) handleDataInitPreview(w http.ResponseWriter, r *http.Request) 
 // 执行一次重置。必须带上 preview 签发的 confirm_token。
 func (h *Handler) handleDataInitExecute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var req dataInitExecuteRequest
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body: "+err.Error(), nil)
 		return
 	}
 	if len(req.Categories) == 0 {
-		writeError(w, http.StatusBadRequest, "categories is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "categories is required", nil)
 		return
 	}
 	if strings.TrimSpace(req.ConfirmToken) == "" {
-		writeError(w, http.StatusBadRequest, "confirm_token is required; run preview first")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "confirm_token is required; run preview first", nil)
 		return
 	}
 
 	actor := dataInitActorFromRequest(r)
 	plan, err := buildDataInitPlan(req.Categories, actor)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	if err := verifyDataInitToken(req.ConfirmToken, plan, planCategories(plan)); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -1158,8 +1157,7 @@ func (h *Handler) handleDataInitExecute(w http.ResponseWriter, r *http.Request) 
 	for _, v := range perCat {
 		total += v
 	}
-
-	writeJSON(w, http.StatusOK, dataInitExecuteResponse{
+	respPkg.WriteJSON(w, http.StatusOK, dataInitExecuteResponse{
 		Actor:            actor.Username,
 		TotalRowsDeleted: total,
 		Results:          alignDataInitResults(order, perCat),

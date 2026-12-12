@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -135,11 +136,11 @@ func bootstrapEnvSettings() []SystemSetting {
 //   - 只暴露 platform 作用域键（tenant 键由 /api/admin/settings 承载）。
 func (h *Handler) handleGetAllSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if settings.Global == nil {
-		writeError(w, http.StatusServiceUnavailable, "settings registry not initialised")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings registry not initialised", nil)
 		return
 	}
 
@@ -183,8 +184,7 @@ func (h *Handler) handleGetAllSettings(w http.ResponseWriter, r *http.Request) {
 	for _, s := range bootstrapEnvSettings() {
 		out[s.Key] = s
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"settings":     out,
 		"collected_at": nowUTC(),
 	})
@@ -235,11 +235,11 @@ func dangerLevelName(l settings.DangerLevel) string {
 // 现改为按注册表 spec 真实校验。
 func (h *Handler) handleValidateSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if settings.Global == nil {
-		writeError(w, http.StatusServiceUnavailable, "settings registry not initialised")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings registry not initialised", nil)
 		return
 	}
 
@@ -250,13 +250,13 @@ func (h *Handler) handleValidateSettings(w http.ResponseWriter, r *http.Request)
 	// ★ 不回显解码错误原文（internal_error_guard 的意图是内部错误文本不达客户端；
 	// 该处在 400 上回显 err.Error()，而守卫门只扫 500 ⇒ 属门的盲区，本次一并收口）。
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON body", nil)
 		return
 	}
 
 	sp := settings.Global.Spec(req.Setting)
 	if sp == nil {
-		writeJSON(w, http.StatusOK, map[string]interface{}{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 			"valid":   false,
 			"message": "unknown setting: " + req.Setting,
 		})
@@ -264,21 +264,22 @@ func (h *Handler) handleValidateSettings(w http.ResponseWriter, r *http.Request)
 	}
 	val, ok := req.Config[req.Setting]
 	if !ok {
-		writeJSON(w, http.StatusOK, map[string]interface{}{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 			"valid":   false,
 			"message": "config missing value for " + req.Setting,
 		})
 		return
 	}
 	if err := sp.Validate(val); err != nil {
-		// 校验类文案是给操作者看的（4xx 语义），不含驱动内部串。
-		writeJSON(w, http.StatusOK, map[string]interface{}{
-			"valid":   false,
-			"message": err.Error(),
-		})
+		respPkg.
+			// 校验类文案是给操作者看的（4xx 语义），不含驱动内部串。
+			WriteJSON(w, http.StatusOK, map[string]interface{}{
+				"valid":   false,
+				"message": err.Error(),
+			})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"valid":   true,
 		"message": "validation passed",
 	})
@@ -289,7 +290,7 @@ func (h *Handler) handleValidateSettings(w http.ResponseWriter, r *http.Request)
 // GET /api/admin/fs/browse?path=/data
 func (h *Handler) handleBrowseFileSystem(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -302,7 +303,7 @@ func (h *Handler) handleBrowseFileSystem(w http.ResponseWriter, r *http.Request)
 	// inside a whitelisted root.
 	resolved, ok := resolveAllowedPath(pathParam)
 	if !ok {
-		writeError(w, http.StatusForbidden, "access to this path is not allowed")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "access to this path is not allowed", nil)
 		return
 	}
 
@@ -312,8 +313,7 @@ func (h *Handler) handleBrowseFileSystem(w http.ResponseWriter, r *http.Request)
 		writeInternalErr(w, "failed to browse directory", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, FileSystemBrowseResponse{
+	respPkg.WriteJSON(w, http.StatusOK, FileSystemBrowseResponse{
 		CurrentPath: resolved,
 		ParentPath:  filepath.Dir(resolved),
 		Items:       items,
@@ -485,13 +485,13 @@ func nowUTC() string {
 func (h *Handler) handleSystemSettingRouter(w http.ResponseWriter, r *http.Request) {
 	prefix := "/api/admin/system-settings/"
 	if !strings.HasPrefix(r.URL.Path, prefix) {
-		writeError(w, http.StatusNotFound, "not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "not found", nil)
 		return
 	}
 
 	key := strings.TrimPrefix(r.URL.Path, prefix)
 	if key == "" {
-		writeError(w, http.StatusBadRequest, "setting key required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "setting key required", nil)
 		return
 	}
 
@@ -499,7 +499,7 @@ func (h *Handler) handleSystemSettingRouter(w http.ResponseWriter, r *http.Reque
 	case http.MethodPut:
 		h.handleUpdateSetting(w, r, key)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -523,18 +523,19 @@ func (h *Handler) handleUpdateSetting(w http.ResponseWriter, r *http.Request, ke
 		return
 	}
 	if settings.Global == nil {
-		writeError(w, http.StatusServiceUnavailable, "settings registry not initialised")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings registry not initialised", nil)
 		return
 	}
 
 	sp := settings.Global.Spec(key)
 	if sp == nil {
-		// 不接受未注册键 ⇒ 从根上消灭「写进去没人读」的死配置。
-		writeError(w, http.StatusBadRequest, "unknown setting: "+key)
+		respPkg.
+			// 不接受未注册键 ⇒ 从根上消灭「写进去没人读」的死配置。
+			WriteJSONError(w, http.StatusBadRequest, "unknown setting: "+key, nil)
 		return
 	}
 	if sp.Scope != settings.ScopePlatform {
-		writeError(w, http.StatusBadRequest, "not a platform-scoped setting: "+key)
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "not a platform-scoped setting: "+key, nil)
 		return
 	}
 
@@ -542,17 +543,17 @@ func (h *Handler) handleUpdateSetting(w http.ResponseWriter, r *http.Request, ke
 		Value interface{} `json:"value"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON body", nil)
 		return
 	}
 	if err := sp.Validate(body.Value); err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "invalid value: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusUnprocessableEntity, "invalid value: "+err.Error(), nil)
 		return
 	}
 
 	store, ok := h.dbSettingsStore()
 	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "settings store unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings store unavailable", nil)
 		return
 	}
 
@@ -585,8 +586,7 @@ func (h *Handler) handleUpdateSetting(w http.ResponseWriter, r *http.Request, ke
 		OperatorRole: role,
 		ClientIP:     ip,
 	})
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "setting updated successfully",
 		"key":     key,
@@ -600,7 +600,7 @@ func (h *Handler) handleUpdateSetting(w http.ResponseWriter, r *http.Request, ke
 // Body: {"path": "/data/new_folder", "recursive": false}
 func (h *Handler) handleCreateDirectory(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if RequireSuperAdminForWrite(w, r) {
@@ -612,23 +612,23 @@ func (h *Handler) handleCreateDirectory(w http.ResponseWriter, r *http.Request) 
 		Recursive bool   `json:"recursive"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON body", nil)
 		return
 	}
 	if body.Path == "" {
-		writeError(w, http.StatusBadRequest, "path required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "path required", nil)
 		return
 	}
 
 	// Security: 解析符号链接后仍须落在白名单根内（含「父目录是符号链接」的情形）。
 	resolved, ok := resolveAllowedPath(body.Path)
 	if !ok {
-		writeError(w, http.StatusForbidden, "path not allowed")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "path not allowed", nil)
 		return
 	}
 
 	if _, err := os.Stat(resolved); err == nil {
-		writeError(w, http.StatusConflict, "path already exists")
+		respPkg.WriteJSONError(w, http.StatusConflict, "path already exists", nil)
 		return
 	}
 
@@ -642,8 +642,7 @@ func (h *Handler) handleCreateDirectory(w http.ResponseWriter, r *http.Request) 
 		writeInternalWriteErr(w, "failed to create directory", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "directory created successfully",
 		"path":    resolved,

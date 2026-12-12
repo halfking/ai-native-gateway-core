@@ -28,6 +28,7 @@ import (
 	"strconv"
 	"strings"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/maas"
 )
 
@@ -84,12 +85,12 @@ func paginateCampaignReconciliation(recs []maas.CampaignReconciliation, page, pa
 
 func (h *Handler) handleAdminMaasCampaignReconciliation(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	svc := h.maasSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	q := r.URL.Query()
@@ -112,7 +113,7 @@ func (h *Handler) handleAdminMaasCampaignReconciliation(w http.ResponseWriter, r
 		writeInternalErr(w, "internal error (see server logs)", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, campaignReconciliationResponse(recs, page, pageSize))
+	respPkg.WriteJSON(w, http.StatusOK, campaignReconciliationResponse(recs, page, pageSize))
 }
 
 // registerMaasCampaignReconcileRoutes wires the platform-level campaign

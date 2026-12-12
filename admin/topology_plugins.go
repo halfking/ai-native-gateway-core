@@ -15,6 +15,7 @@ package admin
 // 「插件状态不可用」，绝不渲染成「没有插件」（那会让用户以为治理层是空的）。
 
 import (
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"time"
 )
@@ -60,11 +61,11 @@ func (h *Handler) SetTopologyPlugins(src topologyPluginsSource) {
 // handleTopologyPlugins 服务实时拓扑网关大方块的「在用插件」清单。
 func (h *Handler) handleTopologyPlugins(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h == nil || h.topologyPlugins == nil {
-		writeJSON(w, http.StatusOK, topologyPluginsResponse{
+		respPkg.WriteJSON(w, http.StatusOK, topologyPluginsResponse{
 			GeneratedAt: time.Now().UTC(),
 			Builtin:     []TopologyBuiltinPlugin{},
 			External:    []TopologyExternalPlugin{},
@@ -82,7 +83,7 @@ func (h *Handler) handleTopologyPlugins(w http.ResponseWriter, r *http.Request) 
 	if external == nil {
 		external = []TopologyExternalPlugin{}
 	}
-	writeJSON(w, http.StatusOK, topologyPluginsResponse{
+	respPkg.WriteJSON(w, http.StatusOK, topologyPluginsResponse{
 		GeneratedAt: time.Now().UTC(),
 		Builtin:     builtin,
 		External:    external,

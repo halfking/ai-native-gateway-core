@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/registry"
 )
 
@@ -38,7 +39,7 @@ type PolicyRequest struct {
 // Creates a new tenant tool policy
 func (api *PolicyAPI) HandleCreate(w http.ResponseWriter, r *http.Request) {
 	if api.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -48,7 +49,7 @@ func (api *PolicyAPI) HandleCreate(w http.ResponseWriter, r *http.Request) {
 
 	var req PolicyRequest
 	if err := readJSONRequired(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{
 			"status":  "error",
 			"message": "Invalid request body",
 			"error":   err.Error(),
@@ -59,14 +60,14 @@ func (api *PolicyAPI) HandleCreate(w http.ResponseWriter, r *http.Request) {
 
 	// Validate
 	if req.ToolPattern == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{
 			"status":  "error",
 			"message": "tenant_id and tool_pattern are required",
 		})
 		return
 	}
 	if req.PolicyType != "allow" && req.PolicyType != "deny" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{
 			"status":  "error",
 			"message": "policy_type must be 'allow' or 'deny'",
 		})
@@ -103,8 +104,7 @@ func (api *PolicyAPI) HandleCreate(w http.ResponseWriter, r *http.Request) {
 	if api.toolRegistry != nil {
 		_ = api.toolRegistry.Reload(ctx)
 	}
-
-	writeJSON(w, http.StatusCreated, map[string]any{
+	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 		"status":     "ok",
 		"id":         id,
 		"tenant_id":  req.TenantID,
@@ -117,7 +117,7 @@ func (api *PolicyAPI) HandleCreate(w http.ResponseWriter, r *http.Request) {
 // Lists policies for a tenant
 func (api *PolicyAPI) HandleList(w http.ResponseWriter, r *http.Request) {
 	if api.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	if r.Method != http.MethodGet {
@@ -175,8 +175,7 @@ func (api *PolicyAPI) HandleList(w http.ResponseWriter, r *http.Request) {
 		writeInternalErrStr(w, "Failed to iterate policies", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"policies":  policies,
 		"count":     len(policies),
 		"tenant_id": tenantID,
@@ -187,7 +186,7 @@ func (api *PolicyAPI) HandleList(w http.ResponseWriter, r *http.Request) {
 // Deletes a policy by ID
 func (api *PolicyAPI) HandleDelete(w http.ResponseWriter, r *http.Request) {
 	if api.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	if r.Method != http.MethodDelete {
@@ -197,7 +196,7 @@ func (api *PolicyAPI) HandleDelete(w http.ResponseWriter, r *http.Request) {
 
 	idStr := r.URL.Query().Get("id")
 	if idStr == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{
 			"status":  "error",
 			"message": "id parameter is required",
 		})
@@ -206,7 +205,7 @@ func (api *PolicyAPI) HandleDelete(w http.ResponseWriter, r *http.Request) {
 
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{
 			"status":  "error",
 			"message": "id must be a number",
 		})
@@ -226,8 +225,7 @@ func (api *PolicyAPI) HandleDelete(w http.ResponseWriter, r *http.Request) {
 	if api.toolRegistry != nil {
 		_ = api.toolRegistry.Reload(ctx)
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":        "ok",
 		"deleted_id":    id,
 		"rows_affected": tag.RowsAffected(),
@@ -238,7 +236,7 @@ func (api *PolicyAPI) HandleDelete(w http.ResponseWriter, r *http.Request) {
 // Checks if a tenant is allowed to use a tool (for testing)
 func (api *PolicyAPI) HandleCheck(w http.ResponseWriter, r *http.Request) {
 	if api.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	if r.Method != http.MethodGet {
@@ -250,7 +248,7 @@ func (api *PolicyAPI) HandleCheck(w http.ResponseWriter, r *http.Request) {
 	toolID := r.URL.Query().Get("tool_id")
 
 	if toolID == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{
 			"status":  "error",
 			"message": "tool_id parameter is required",
 		})
@@ -258,7 +256,7 @@ func (api *PolicyAPI) HandleCheck(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if api.toolRegistry == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+		respPkg.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{
 			"status":  "error",
 			"message": "Tool registry not available",
 		})
@@ -266,8 +264,7 @@ func (api *PolicyAPI) HandleCheck(w http.ResponseWriter, r *http.Request) {
 	}
 
 	allowed, reason := api.toolRegistry.IsAllowed(tenantID, toolID)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"tenant_id": tenantID,
 		"tool_id":   toolID,
 		"allowed":   allowed,
@@ -293,7 +290,7 @@ func NewUsageStatsAPI(db *pgxpool.Pool) *UsageStatsAPI {
 // Returns tool usage statistics
 func (api *UsageStatsAPI) HandleStats(w http.ResponseWriter, r *http.Request) {
 	if api.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	if r.Method != http.MethodGet {
@@ -372,8 +369,7 @@ func (api *UsageStatsAPI) HandleStats(w http.ResponseWriter, r *http.Request) {
 		writeInternalErrStr(w, "Failed to iterate usage stats", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"stats":     stats,
 		"count":     len(stats),
 		"days":      days,
@@ -386,7 +382,7 @@ func (api *UsageStatsAPI) HandleStats(w http.ResponseWriter, r *http.Request) {
 // Returns most used tools
 func (api *UsageStatsAPI) HandleTopTools(w http.ResponseWriter, r *http.Request) {
 	if api.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	if r.Method != http.MethodGet {
@@ -466,8 +462,7 @@ func (api *UsageStatsAPI) HandleTopTools(w http.ResponseWriter, r *http.Request)
 		writeInternalErrStr(w, "Failed to iterate top tools", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"tools":     tools,
 		"count":     len(tools),
 		"days":      days,

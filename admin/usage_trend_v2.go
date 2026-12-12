@@ -12,25 +12,26 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kaixuan/llm-gateway-go/domains/metrics"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 func (h *Handler) handleUsageTrendV2(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	tenant, owner, ok := requestStatsV2Scope(r)
 	if !ok {
-		writeError(w, http.StatusForbidden, "request statistics require administrator access")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "request statistics require administrator access", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "request metrics are unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are unavailable", nil)
 		return
 	}
 	tr, err := boardTimeRangeFromRequest(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	f := usageTrendFiltersFromRequest(r)
@@ -70,7 +71,7 @@ func (h *Handler) handleUsageTrendV2(w http.ResponseWriter, r *http.Request) {
 	result, err := metrics.ReadRequestStats(ctx, h.db, query)
 	if err != nil {
 		if IsMissingRelationError(err) {
-			writeError(w, http.StatusServiceUnavailable, "request metrics are not initialized")
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are not initialized", nil)
 			return
 		}
 		writeInternalErr(w, "request metrics trend failed", err)
@@ -108,7 +109,7 @@ func (h *Handler) handleUsageTrendV2(w http.ResponseWriter, r *http.Request) {
 	}
 	start, end := tr.Start.UTC().Format(time.RFC3339), tr.End.UTC().Format(time.RFC3339)
 	if modelsOnly {
-		writeJSON(w, http.StatusOK, usageTrendModelsResponse{
+		respPkg.WriteJSON(w, http.StatusOK, usageTrendModelsResponse{
 			Start: start, End: end, Source: result.Source, Models: models, Degraded: !result.Ready, DegradedReason: reason,
 		})
 		return
@@ -138,7 +139,7 @@ func (h *Handler) handleUsageTrendV2(w http.ResponseWriter, r *http.Request) {
 		resp.Summary = readUsageTrendSummary(sumCtx, h.db, query)
 		sumCancel()
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // usageTrendSummaryTimeout 统计卡汇总的独立预算（12h 审计轮 B-9）。
@@ -152,9 +153,11 @@ type usageTrendSummaryDB interface {
 // readUsageTrendSummary 用与趋势序列**同一份** RequestStatsQuery（只换分组）读统计卡汇总。
 //
 // ★ 为什么不让页面去调 /api/usage/v2/summary：那个端点只认 provider_id/api_key_id 等
-//   少数参数，不认多模型、五维、org/user 深链条件 ⇒ 页面选了供应商，表格与图表已经
-//   按它过滤，统计卡却仍是全站（用户实测：「选择不同供应商，数据没有过滤」）。
-//   同一个查询结构换分组，才能保证卡片与表格的过滤条件逐项一致。
+//
+//	少数参数，不认多模型、五维、org/user 深链条件 ⇒ 页面选了供应商，表格与图表已经
+//	按它过滤，统计卡却仍是全站（用户实测：「选择不同供应商，数据没有过滤」）。
+//	同一个查询结构换分组，才能保证卡片与表格的过滤条件逐项一致。
+//
 // ★ 失败只降级为「不带卡片」：主图表不该因为汇总读失败而整页报错。
 func readUsageTrendSummary(ctx context.Context, db usageTrendSummaryDB, query metrics.RequestStatsQuery) *usageTrendSummary {
 	query.Group, query.BucketMinutes, query.Limit = "summary", 0, 0
@@ -216,7 +219,7 @@ func (h *Handler) writeUsageRankingsV2(ctx context.Context, w http.ResponseWrite
 		result, err := metrics.ReadRequestStats(ctx, tx, query)
 		if err != nil {
 			if IsMissingRelationError(err) {
-				writeError(w, http.StatusServiceUnavailable, "request metrics are not initialized")
+				respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are not initialized", nil)
 				return
 			}
 			writeInternalErr(w, "request metrics rankings failed", err)
@@ -248,5 +251,5 @@ func (h *Handler) writeUsageRankingsV2(ctx context.Context, w http.ResponseWrite
 		writeInternalWriteErr(w, "request metrics rankings commit failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, response)
+	respPkg.WriteJSON(w, http.StatusOK, response)
 }

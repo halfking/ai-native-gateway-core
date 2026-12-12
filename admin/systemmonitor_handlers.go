@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/bg/systemmonitor"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // submitRequest 是 POST /api/admin/system-monitor/submit 的 body schema.
@@ -78,20 +79,20 @@ func (r *submitRequest) normalize() error {
 // (POST /api/admin/system-monitor/submit)
 func (h *Handler) handleSystemMonitorSubmit(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.systemMonitor == nil {
-		writeError(w, http.StatusServiceUnavailable, "system monitor not wired")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "system monitor not wired", nil)
 		return
 	}
 	var req submitRequest
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid json: "+err.Error(), nil)
 		return
 	}
 	if err := req.normalize(); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	if req.ProviderID == 0 {
@@ -109,7 +110,7 @@ func (h *Handler) handleSystemMonitorSubmit(w http.ResponseWriter, r *http.Reque
 		writeInternalErr(w, "submit failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"task_id":      id,
 		"task_type":    req.TaskType,
 		"automaticity": req.Automaticity,
@@ -150,11 +151,11 @@ func buildSystemMonitorTask(req *submitRequest) *SystemMonitorTask {
 // Phase 2: 拆批循环 + SSE queue_full 上报。
 func (h *Handler) handleSystemMonitorStartAll(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.systemMonitor == nil {
-		writeError(w, http.StatusServiceUnavailable, "system monitor not wired")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "system monitor not wired", nil)
 		return
 	}
 	bindings, err := h.expandAllActiveBindings(r.Context())
@@ -163,13 +164,13 @@ func (h *Handler) handleSystemMonitorStartAll(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if len(bindings) > 200 {
-		writeError(w, http.StatusBadRequest,
-			fmt.Sprintf("refusing bulk trigger: %d bindings > 200 limit, please use scoped trigger", len(bindings)))
+		respPkg.WriteJSONError(w, http.StatusBadRequest,
+			fmt.Sprintf("refusing bulk trigger: %d bindings > 200 limit, please use scoped trigger", len(bindings)), nil)
 		return
 	}
 
 	results := batchSubmit(r.Context(), h.systemMonitor, bindings, "button_all", "mandatory")
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"triggered": results.accepted,
 		"failed":    results.failed,
 		"total":     len(bindings),
@@ -184,11 +185,11 @@ func (h *Handler) handleSystemMonitorStartAll(w http.ResponseWriter, r *http.Req
 // Phase 1：只清空队列，不阻断已 claimed 的任务；返回清空数量。
 func (h *Handler) handleSystemMonitorStopAll(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.systemMonitor == nil {
-		writeError(w, http.StatusServiceUnavailable, "system monitor not wired")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "system monitor not wired", nil)
 		return
 	}
 	stats, err := h.systemMonitor.QueueStats(r.Context())
@@ -196,7 +197,7 @@ func (h *Handler) handleSystemMonitorStopAll(w http.ResponseWriter, r *http.Requ
 		writeInternalErr(w, "stats", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"queue_size":  stats.QueueSize,
 		"stopped":     stats.QueueSize, // Phase 1: stop-all 只是清队列；claimed 任务让其自然结束
 		"in_fallback": stats.InFallback,
@@ -207,16 +208,16 @@ func (h *Handler) handleSystemMonitorStopAll(w http.ResponseWriter, r *http.Requ
 // handleSystemMonitorByCredential 入队该凭据下所有 (model) 探测。
 func (h *Handler) handleSystemMonitorByCredential(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.systemMonitor == nil {
-		writeError(w, http.StatusServiceUnavailable, "system monitor not wired")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "system monitor not wired", nil)
 		return
 	}
 	credID, err := parsePathInt(r.URL.Path, "/api/admin/system-monitor/by-credential/")
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "credential_id: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "credential_id: "+err.Error(), nil)
 		return
 	}
 	bindings, err := h.expandCredentialBindings(r.Context(), credID)
@@ -225,7 +226,7 @@ func (h *Handler) handleSystemMonitorByCredential(w http.ResponseWriter, r *http
 		return
 	}
 	results := batchSubmit(r.Context(), h.systemMonitor, bindings, "button_by_credential", "mandatory")
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"credential_id": credID,
 		"triggered":     results.accepted,
 		"failed":        results.failed,
@@ -238,16 +239,16 @@ func (h *Handler) handleSystemMonitorByCredential(w http.ResponseWriter, r *http
 // direct + http_ping 1:1 配对（design §4.4 + §3 决策 1）。
 func (h *Handler) handleSystemMonitorByProvider(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.systemMonitor == nil {
-		writeError(w, http.StatusServiceUnavailable, "system monitor not wired")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "system monitor not wired", nil)
 		return
 	}
 	providerID, err := parsePathInt(r.URL.Path, "/api/admin/system-monitor/by-provider/")
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "provider_id: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "provider_id: "+err.Error(), nil)
 		return
 	}
 	bindings, err := h.expandProviderBindings(r.Context(), providerID)
@@ -263,7 +264,7 @@ func (h *Handler) handleSystemMonitorByProvider(w http.ResponseWriter, r *http.R
 	}
 	results := batchSubmitTyped(r.Context(), h.systemMonitor, doubled, "button_by_provider", "mandatory",
 		"direct_ping", "http_ping")
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"provider_id": providerID,
 		"triggered":   results.accepted,
 		"failed":      results.failed,
@@ -275,16 +276,16 @@ func (h *Handler) handleSystemMonitorByProvider(w http.ResponseWriter, r *http.R
 // handleSystemMonitorByModel 入队该模型下所有 (cred, provider) 探测。
 func (h *Handler) handleSystemMonitorByModel(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.systemMonitor == nil {
-		writeError(w, http.StatusServiceUnavailable, "system monitor not wired")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "system monitor not wired", nil)
 		return
 	}
 	modelName, err := parseModelFromPath(r.URL.Path, "/api/admin/system-monitor/by-model/")
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "model: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "model: "+err.Error(), nil)
 		return
 	}
 	bindings, err := h.expandModelBindings(r.Context(), modelName)
@@ -293,7 +294,7 @@ func (h *Handler) handleSystemMonitorByModel(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	results := batchSubmit(r.Context(), h.systemMonitor, bindings, "button_by_model", "mandatory")
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"model":     modelName,
 		"triggered": results.accepted,
 		"failed":    results.failed,
@@ -329,7 +330,7 @@ const systemMonitorProbeRunCountersSQL = `
 // handleSystemMonitorStats 队列 + running + in_fallback 快照。
 func (h *Handler) handleSystemMonitorStats(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var queueSize, runningSize int64
@@ -377,7 +378,7 @@ func (h *Handler) handleSystemMonitorStats(w http.ResponseWriter, r *http.Reques
 	if statsErr != nil {
 		slog.Warn("system monitor: probe-run counters query failed; counters stay 0", "error", statsErr)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"queue_size":          queueSize,
 		"running_size":        runningSize,
 		"in_fallback":         inFallback,
@@ -393,7 +394,7 @@ func (h *Handler) handleSystemMonitorStats(w http.ResponseWriter, r *http.Reques
 // handleSystemMonitorRecentRuns 从 system_probe_runs 读最近 N 条。
 func (h *Handler) handleSystemMonitorRecentRuns(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	limit := 50
@@ -459,7 +460,7 @@ func (h *Handler) handleSystemMonitorRecentRuns(w http.ResponseWriter, r *http.R
 	if writeAggRowsErr(w, r.Context(), "systemMonitor.recentRuns", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"runs":  out,
 		"total": len(out),
 		"limit": limit,
@@ -473,18 +474,18 @@ func (h *Handler) handleSystemMonitorRecentRuns(w http.ResponseWriter, r *http.R
 // PATCH body: {"monitor_concurrency": 8}
 func (h *Handler) handleSystemMonitorConcurrency(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPatch {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var body struct {
 		MonitorConcurrency int `json:"monitor_concurrency"`
 	}
 	if err := readJSONRequired(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid json: "+err.Error(), nil)
 		return
 	}
 	if body.MonitorConcurrency < 1 || body.MonitorConcurrency > 32 {
-		writeError(w, http.StatusBadRequest, "monitor_concurrency must be 1-32")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "monitor_concurrency must be 1-32", nil)
 		return
 	}
 	// 确保 row 存在
@@ -495,7 +496,7 @@ func (h *Handler) handleSystemMonitorConcurrency(w http.ResponseWriter, r *http.
 		writeInternalWriteErr(w, "update failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"monitor_concurrency": body.MonitorConcurrency,
 		"updated_at":          time.Now().UTC(),
 	})

@@ -20,6 +20,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/internal/distlock"
 	"github.com/kaixuan/llm-gateway-go/internal/observability"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 const (
@@ -44,11 +45,11 @@ type sessionTitleResponse struct {
 
 func (h *Handler) handleSessionSummarizeTitle(w http.ResponseWriter, r *http.Request, taskID string) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -89,7 +90,7 @@ func (h *Handler) handleSessionSummarizeTitle(w http.ResponseWriter, r *http.Req
 			if !lockHandle.IsLeader() {
 				waitErr := lockHandle.Wait(ctx)
 				if waitErr != nil {
-					writeError(w, http.StatusConflict, "标题生成仍在进行，请稍后重试")
+					respPkg.WriteJSONError(w, http.StatusConflict, "标题生成仍在进行，请稍后重试", nil)
 					return
 				}
 				if title, ok := h.loadStoredSessionTitle(ctx, taskID, scopedKey); ok {
@@ -99,10 +100,10 @@ func (h *Handler) handleSessionSummarizeTitle(w http.ResponseWriter, r *http.Req
 						GeneratedAt:     time.Now().UTC().Format(time.RFC3339),
 						Model:           "manual-follower",
 					}
-					writeJSON(w, http.StatusOK, sessionTitleResponse{Title: title, Meta: meta})
+					respPkg.WriteJSON(w, http.StatusOK, sessionTitleResponse{Title: title, Meta: meta})
 					return
 				}
-				writeError(w, http.StatusConflict, "标题生成未完成，请稍后重试")
+				respPkg.WriteJSONError(w, http.StatusConflict, "标题生成未完成，请稍后重试", nil)
 				return
 			}
 		}
@@ -116,23 +117,23 @@ func (h *Handler) handleSessionSummarizeTitle(w http.ResponseWriter, r *http.Req
 			WriteStorageDegraded(w, observability.StorageComponentSummary, err)
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "query failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "query failed", nil)
 		return
 	}
 	if len(logs) < 1 {
-		writeError(w, http.StatusBadRequest, "该会话暂无请求记录，无法生成标题")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "该会话暂无请求记录，无法生成标题", nil)
 		return
 	}
 
 	corpus := buildSummaryCorpus(logs)
 	if len(strings.TrimSpace(corpus)) < sessionTitleMinCorpusLen {
-		writeError(w, http.StatusBadRequest, "会话有效语料不足，无法生成可靠标题")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "会话有效语料不足，无法生成可靠标题", nil)
 		return
 	}
 
 	keyID, apiKey, err := h.pickFirstAvailableAPIKey(ctx, r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -145,25 +146,25 @@ func (h *Handler) handleSessionSummarizeTitle(w http.ResponseWriter, r *http.Req
 	llmRes, err := h.callAdminLLMChat(ctx, r, apiKey, adminLLMTaskSessionTitle, taskID, userContent)
 	if err != nil {
 		slog.Error("session title: generation failed", "task_id", taskID, "err", err)
-		writeError(w, http.StatusBadGateway, "标题生成失败，请稍后重试")
+		respPkg.WriteJSONError(w, http.StatusBadGateway, "标题生成失败，请稍后重试", nil)
 		return
 	}
 	title := llmRes.Content
 	model := llmRes.ResolvedModel
 	title = normalizeSessionTitle(title)
 	if !isValidSessionTitle(title) {
-		writeError(w, http.StatusBadGateway, "标题结果无效，请稍后重试")
+		respPkg.WriteJSONError(w, http.StatusBadGateway, "标题结果无效，请稍后重试", nil)
 		return
 	}
 
 	if lockHandle != nil && lockHandle.IsLeader() {
 		if err := lockHandle.Check(ctx); err != nil {
-			writeError(w, http.StatusConflict, "标题租约已失效，请稍后重试")
+			respPkg.WriteJSONError(w, http.StatusConflict, "标题租约已失效，请稍后重试", nil)
 			return
 		}
 	}
 	if err := h.upsertSessionTitle(ctx, taskID, scopedKey, title, model, keyID); err != nil {
-		writeError(w, http.StatusInternalServerError, "保存标题失败")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "保存标题失败", nil)
 		return
 	}
 
@@ -175,7 +176,7 @@ func (h *Handler) handleSessionSummarizeTitle(w http.ResponseWriter, r *http.Req
 		APIKeyID:        keyID,
 		Model:           model,
 	}
-	writeJSON(w, http.StatusOK, sessionTitleResponse{Title: title, Meta: meta})
+	respPkg.WriteJSON(w, http.StatusOK, sessionTitleResponse{Title: title, Meta: meta})
 }
 
 func (h *Handler) loadTaskLogsForTitle(ctx context.Context, taskID string, sc sessionScope, r *http.Request) ([]sessionLogForSummary, error) {
@@ -410,22 +411,22 @@ type titleUpdateRequest struct {
 // that is now in the database, regardless of who "won" the write.
 func (h *Handler) handleSessionTitleUpdate(w http.ResponseWriter, r *http.Request, taskID string) {
 	if taskID == "" {
-		writeError(w, http.StatusBadRequest, "task_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "task_id required", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
 	var body titleUpdateRequest
 	if err := readJSONRequired(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body: "+err.Error(), nil)
 		return
 	}
 	cleaned := normalizeSessionTitle(body.Title)
 	if !isValidSessionTitle(cleaned) {
-		writeError(w, http.StatusBadRequest, "title must be 2-80 runes, no XML tags, and not all-ASCII")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "title must be 2-80 runes, no XML tags, and not all-ASCII", nil)
 		return
 	}
 
@@ -457,11 +458,11 @@ func (h *Handler) handleSessionTitleUpdate(w http.ResponseWriter, r *http.Reques
 			if !lockHandle.IsLeader() {
 				waitErr := lockHandle.Wait(ctx)
 				if waitErr != nil {
-					writeError(w, http.StatusConflict, "标题生成仍在进行，请稍后重试")
+					respPkg.WriteJSONError(w, http.StatusConflict, "标题生成仍在进行，请稍后重试", nil)
 					return
 				}
 				if title, ok := h.loadStoredSessionTitle(ctx, taskID, scopedKey); ok {
-					writeJSON(w, http.StatusOK, map[string]any{
+					respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 						"task_id":           taskID,
 						"scoped_session_id": scopedKey,
 						"title":             title,
@@ -470,7 +471,7 @@ func (h *Handler) handleSessionTitleUpdate(w http.ResponseWriter, r *http.Reques
 					})
 					return
 				}
-				writeError(w, http.StatusConflict, "标题生成未完成，请稍后重试")
+				respPkg.WriteJSONError(w, http.StatusConflict, "标题生成未完成，请稍后重试", nil)
 				return
 			}
 
@@ -482,7 +483,7 @@ func (h *Handler) handleSessionTitleUpdate(w http.ResponseWriter, r *http.Reques
 	// re-run summarize-title to refresh; the next LLM call will win).
 	if lockHandle != nil && lockHandle.IsLeader() {
 		if err := lockHandle.Check(ctx); err != nil {
-			writeError(w, http.StatusConflict, "标题租约已失效，请稍后重试")
+			respPkg.WriteJSONError(w, http.StatusConflict, "标题租约已失效，请稍后重试", nil)
 			return
 		}
 	}
@@ -498,8 +499,7 @@ func (h *Handler) handleSessionTitleUpdate(w http.ResponseWriter, r *http.Reques
 		writeInternalWriteErr(w, "save title", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"task_id":           taskID,
 		"scoped_session_id": scopedKey,
 		"title":             cleaned,
@@ -521,11 +521,11 @@ func (h *Handler) handleSessionTitleUpdate(w http.ResponseWriter, r *http.Reques
 // state is — guarantees the API consumer sees the row's final state.
 func (h *Handler) handleSessionTitleDelete(w http.ResponseWriter, r *http.Request, taskID string) {
 	if taskID == "" {
-		writeError(w, http.StatusBadRequest, "task_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "task_id required", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -556,18 +556,18 @@ func (h *Handler) handleSessionTitleDelete(w http.ResponseWriter, r *http.Reques
 			if !lockHandle.IsLeader() {
 				waitErr := lockHandle.Wait(ctx)
 				if waitErr != nil {
-					writeError(w, http.StatusConflict, "标题删除仍在进行，请稍后重试")
+					respPkg.WriteJSONError(w, http.StatusConflict, "标题删除仍在进行，请稍后重试", nil)
 					return
 				}
 				if _, ok := h.loadStoredSessionTitle(ctx, taskID, scopedKey); !ok {
-					writeJSON(w, http.StatusOK, map[string]any{
+					respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 						"task_id":           taskID,
 						"scoped_session_id": scopedKey,
 						"deleted":           false,
 					})
 					return
 				}
-				writeError(w, http.StatusConflict, "标题状态已变化，请稍后重试")
+				respPkg.WriteJSONError(w, http.StatusConflict, "标题状态已变化，请稍后重试", nil)
 				return
 			}
 
@@ -576,7 +576,7 @@ func (h *Handler) handleSessionTitleDelete(w http.ResponseWriter, r *http.Reques
 
 	if lockHandle != nil && lockHandle.IsLeader() {
 		if err := lockHandle.Check(ctx); err != nil {
-			writeError(w, http.StatusConflict, "标题租约已失效，请稍后重试")
+			respPkg.WriteJSONError(w, http.StatusConflict, "标题租约已失效，请稍后重试", nil)
 			return
 		}
 	}
@@ -589,7 +589,7 @@ func (h *Handler) handleSessionTitleDelete(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	rows := tag.RowsAffected()
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"task_id":           taskID,
 		"scoped_session_id": scopedKey,
 		"deleted":           rows > 0,
@@ -617,21 +617,21 @@ type titlesBatchRequest struct {
 // have a stored title are simply omitted from the response map.
 func (h *Handler) handleSessionTitlesBatch(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
 	var body titlesBatchRequest
 	if err := readJSONRequired(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body: "+err.Error(), nil)
 		return
 	}
 	if len(body.Keys) == 0 {
-		writeJSON(w, http.StatusOK, map[string]any{"titles": map[string]string{}})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"titles": map[string]string{}})
 		return
 	}
 	if len(body.Keys) > 500 {
-		writeError(w, http.StatusBadRequest, "too many keys (max 500)")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "too many keys (max 500)", nil)
 		return
 	}
 
@@ -679,8 +679,7 @@ func (h *Handler) handleSessionTitlesBatch(w http.ResponseWriter, r *http.Reques
 	titles := h.loadSessionTitlesBatch(ctx, pairs)
 	slog.Debug("admin titles batch lookup",
 		"requested", len(body.Keys), "unique", len(pairs), "found", len(titles))
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"titles": titles,
 	})
 }

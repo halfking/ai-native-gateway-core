@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/internal/httpx"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/middleware"
 	"github.com/kaixuan/llm-gateway-go/sales"
 	"github.com/kaixuan/llm-gateway-go/settings"
@@ -78,7 +79,7 @@ func (h *Handler) registerSalesPublicRoutes(mux *http.ServeMux) {
 
 func (h *Handler) handleSalesPublicQuote(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	// P2-2：真限速（每分钟/IP，settings 热改即生效）。IP 用 origin 中间件的
@@ -91,7 +92,7 @@ func (h *Handler) handleSalesPublicQuote(w http.ResponseWriter, r *http.Request)
 	maxPerMin := settings.GetPlatformInt("sales.public.rate_limit_per_min", 30)
 	if !salesPublicLimiter.allow(ip, maxPerMin) {
 		w.Header().Set("Retry-After", strconv.Itoa(60))
-		writeError(w, http.StatusTooManyRequests, "too many requests")
+		respPkg.WriteJSONError(w, http.StatusTooManyRequests, "too many requests", nil)
 		return
 	}
 	svc := h.salesSvc()

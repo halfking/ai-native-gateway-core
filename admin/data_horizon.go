@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 const DataHorizonHeader = "X-LLM-Gateway-Data-Horizon"
@@ -176,13 +177,13 @@ func (h *Handler) handleDataHorizon(w http.ResponseWriter, r *http.Request) {
 	notice, ok := h.dataHorizonNotice(ctx)
 	applyDataHorizonHeader(w, notice)
 	if ok {
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"data_horizon": notice,
 			"//":           "stale=true 表示本机终态业务 request_id 在容忍窗后仍未进入 session_turns；null 表示近期 canary 已记录或网关空闲。",
 		})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"data_horizon": nil,
 		"//":           "stale=true 表示本机终态业务 request_id 在容忍窗后仍未进入 session_turns；null 表示近期 canary 已记录或网关空闲。",
 	})

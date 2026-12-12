@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/csv"
 	"fmt"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"math"
 	"net/http"
@@ -14,7 +15,7 @@ import (
 
 func (h *Handler) handlePricing(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -232,8 +233,7 @@ func (h *Handler) pricingTree(w http.ResponseWriter, r *http.Request) {
 	for _, fg := range familyMap {
 		families = append(families, *fg)
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{"families": families})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"families": families})
 }
 
 func (h *Handler) pricingSummary(w http.ResponseWriter, r *http.Request) {
@@ -276,13 +276,12 @@ func (h *Handler) pricingSummary(w http.ResponseWriter, r *http.Request) {
 		&summary.CNYOffers, &summary.USDOffers, &summary.FreeOffers,
 		&summary.CanonicalCovered, &summary.TotalCanonical, &summary.FreeCredentials,
 	)
-
-	writeJSON(w, http.StatusOK, summary)
+	respPkg.WriteJSON(w, http.StatusOK, summary)
 }
 
 func (h *Handler) pricingBulkUpdate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -298,7 +297,7 @@ func (h *Handler) pricingBulkUpdate(w http.ResponseWriter, r *http.Request) {
 		} `json:"updates"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 
@@ -350,8 +349,7 @@ func (h *Handler) pricingBulkUpdate(w http.ResponseWriter, r *http.Request) {
 			updated++
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{"updated": updated})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"updated": updated})
 }
 
 func (h *Handler) pricingExport(w http.ResponseWriter, r *http.Request) {
@@ -421,19 +419,20 @@ func (h *Handler) pricingExport(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) pricingImport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	// Parse multipart form
-	if err := r.ParseMultipartForm(10 << 20); err != nil { // 10MB max
-		writeError(w, http.StatusBadRequest, "failed to parse form: "+err.Error())
+	if err := r.ParseMultipartForm(10 << 20); err != nil {
+		respPkg. // 10MB max
+				WriteJSONError(w, http.StatusBadRequest, "failed to parse form: "+err.Error(), nil)
 		return
 	}
 
 	file, _, err := r.FormFile("file")
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "missing 'file' field")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing 'file' field", nil)
 		return
 	}
 	//nolint:errcheck // best-effort close
@@ -442,12 +441,12 @@ func (h *Handler) pricingImport(w http.ResponseWriter, r *http.Request) {
 	reader := csv.NewReader(file)
 	records, err := reader.ReadAll()
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "failed to read CSV: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "failed to read CSV: "+err.Error(), nil)
 		return
 	}
 
 	if len(records) < 2 {
-		writeError(w, http.StatusBadRequest, "CSV must have header + at least one data row")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "CSV must have header + at least one data row", nil)
 		return
 	}
 
@@ -460,7 +459,7 @@ func (h *Handler) pricingImport(w http.ResponseWriter, r *http.Request) {
 
 	offerIDIdx, ok := colMap["offer_id"]
 	if !ok {
-		writeError(w, http.StatusBadRequest, "CSV must have 'offer_id' column")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "CSV must have 'offer_id' column", nil)
 		return
 	}
 
@@ -576,7 +575,7 @@ func (h *Handler) pricingImport(w http.ResponseWriter, r *http.Request) {
 		resp["message"] = "some rows were NOT imported — see rejected_rows; " +
 			"import is incomplete, do not treat `updated` as the whole file"
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (h *Handler) pricingStatsWindow(w http.ResponseWriter, r *http.Request) {
@@ -603,8 +602,9 @@ func (h *Handler) pricingStatsWindow(w http.ResponseWriter, r *http.Request) {
 		WHERE bucket >= now() - INTERVAL '10 minutes'
 	`)
 	if err != nil {
-		// Table might not exist — return empty
-		writeJSON(w, http.StatusOK, map[string]any{"stats": []any{}, "total": 0})
+		respPkg.
+			// Table might not exist — return empty
+			WriteJSON(w, http.StatusOK, map[string]any{"stats": []any{}, "total": 0})
 		return
 	}
 	defer rows.Close()
@@ -649,8 +649,7 @@ func (h *Handler) pricingStatsWindow(w http.ResponseWriter, r *http.Request) {
 	if writeAggRowsErr(w, r.Context(), "pricing.windowStats", rows.Err()) {
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{"stats": stats, "total": len(stats)})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"stats": stats, "total": len(stats)})
 }
 
 func (h *Handler) pricingTable(w http.ResponseWriter, r *http.Request) {
@@ -799,8 +798,7 @@ func (h *Handler) pricingTable(w http.ResponseWriter, r *http.Request) {
 	if writeAggRowsErr(w, r.Context(), "pricing.table", rows.Err()) {
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"items":     items,
 		"total":     total,
 		"page":      page,
@@ -810,7 +808,7 @@ func (h *Handler) pricingTable(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) pricingCopy(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -820,7 +818,7 @@ func (h *Handler) pricingCopy(w http.ResponseWriter, r *http.Request) {
 		CopyFields     []string `json:"copy_fields"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 
@@ -841,7 +839,7 @@ func (h *Handler) pricingCopy(w http.ResponseWriter, r *http.Request) {
 		&source.CacheRead, &source.CacheWrite,
 		&source.Currency, &source.BillingMode)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "source offer not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "source offer not found", nil)
 		return
 	}
 
@@ -922,8 +920,7 @@ func (h *Handler) pricingCopy(w http.ResponseWriter, r *http.Request) {
 			updated++
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"updated":         updated,
 		"source_offer_id": req.SourceOfferID,
 	})
@@ -931,7 +928,7 @@ func (h *Handler) pricingCopy(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) pricingAutoInherit(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -997,7 +994,7 @@ func (h *Handler) pricingAutoInherit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.DryRun {
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"would_inherit": len(pairs),
 			"details":       pairs,
 		})
@@ -1024,8 +1021,7 @@ func (h *Handler) pricingAutoInherit(w http.ResponseWriter, r *http.Request) {
 			inherited++
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{"inherited": inherited})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"inherited": inherited})
 }
 
 func nullableFloat(v *float64) string { //nolint:unused
@@ -1051,11 +1047,11 @@ func (h *Handler) setFreeModels(w http.ResponseWriter, r *http.Request, provider
 		Free          bool     `json:"free"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	if len(req.RawModelNames) == 0 {
-		writeError(w, http.StatusBadRequest, "raw_model_names required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "raw_model_names required", nil)
 		return
 	}
 
@@ -1120,13 +1116,13 @@ func (h *Handler) setFreeModels(w http.ResponseWriter, r *http.Request, provider
 		writeInternalWriteErr(w, "commit", err)
 		return
 	}
+	respPkg.
 
-	// 使路由缓存失效
-	// provider.InvalidateAllCandidateCache() // 已经在 import 中
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"updated":     result.Updated,
-		"free":        req.Free,
-		"model_count": len(req.RawModelNames),
-	})
+		// 使路由缓存失效
+		// provider.InvalidateAllCandidateCache() // 已经在 import 中
+		WriteJSON(w, http.StatusOK, map[string]any{
+			"updated":     result.Updated,
+			"free":        req.Free,
+			"model_count": len(req.RawModelNames),
+		})
 }

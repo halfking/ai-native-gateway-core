@@ -27,6 +27,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/maas/billing"
 )
 
@@ -77,7 +78,7 @@ func (h *Handler) registerBillingRoutes(mux *http.ServeMux) {
 // billingAPI 取桥接的 AdminAPI；未装配时写 503 并返回 nil。
 func (h *Handler) billingAPI(w http.ResponseWriter) *billing.AdminAPI {
 	if h.billingAdmin == nil || h.billingAdmin.api == nil {
-		writeError(w, http.StatusServiceUnavailable, "billing not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "billing not configured", nil)
 		return nil
 	}
 	return h.billingAdmin.api
@@ -93,7 +94,7 @@ func (h *Handler) handleBillingConfig(w http.ResponseWriter, r *http.Request) {
 	tenantID := strings.TrimPrefix(r.URL.Path, "/api/admin/billing/configs/")
 	tenantID = strings.Trim(tenantID, "/")
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "tenant_id is required in path")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tenant_id is required in path", nil)
 		return
 	}
 
@@ -101,27 +102,27 @@ func (h *Handler) handleBillingConfig(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		cfg, err := api.GetBillingConfig(r.Context(), tenantID)
 		if err != nil {
-			writeError(w, http.StatusNotFound, "billing config not found: "+err.Error())
+			respPkg.WriteJSONError(w, http.StatusNotFound, "billing config not found: "+err.Error(), nil)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]*billing.BillingConfig{"config": cfg})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]*billing.BillingConfig{"config": cfg})
 
 	case http.MethodPut:
 		var req billing.UpdateBillingConfigRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON: "+err.Error(), nil)
 			return
 		}
 		// 路径参数是权威（body 里的 tenant_id 忽略，防错位写）。
 		req.TenantID = tenantID
 		if err := api.UpdateBillingConfig(r.Context(), &req); err != nil {
-			writeError(w, http.StatusBadRequest, "update billing config: "+err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "update billing config: "+err.Error(), nil)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "updated"})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]string{"status": "updated"})
 
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -129,7 +130,7 @@ func (h *Handler) handleBillingConfig(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleBillingModes(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	api := h.billingAPI(w)
@@ -141,7 +142,7 @@ func (h *Handler) handleBillingModes(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "list billing modes failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // ── 套餐 ─────────────────────────────────────────────────────────────
@@ -159,23 +160,23 @@ func (h *Handler) handleBillingPlans(w http.ResponseWriter, r *http.Request) {
 			writeInternalErr(w, "list plans failed", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, resp)
+		respPkg.WriteJSON(w, http.StatusOK, resp)
 
 	case http.MethodPost:
 		var req billing.CreatePlanRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON: "+err.Error(), nil)
 			return
 		}
 		id, err := api.CreatePlan(r.Context(), &req)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "create plan: "+err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "create plan: "+err.Error(), nil)
 			return
 		}
-		writeJSON(w, http.StatusCreated, map[string]int64{"plan_id": id})
+		respPkg.WriteJSON(w, http.StatusCreated, map[string]int64{"plan_id": id})
 
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -183,7 +184,7 @@ func (h *Handler) handleBillingPlans(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleBillingQuota(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	// ★ 三档聚合子路径（2026-12-06 12h 审计轮 N1）：GET …/quotas/{tenant}/summary
@@ -198,7 +199,7 @@ func (h *Handler) handleBillingQuota(w http.ResponseWriter, r *http.Request) {
 	}
 	tenantID := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/admin/billing/quotas/"), "/")
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "tenant_id is required in path")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tenant_id is required in path", nil)
 		return
 	}
 	period := r.URL.Query().Get("period")
@@ -210,25 +211,25 @@ func (h *Handler) handleBillingQuota(w http.ResponseWriter, r *http.Request) {
 	if windowParam := r.URL.Query().Get("window"); windowParam != "" {
 		resp, err := api.GetWindowQuotaUsage(r.Context(), tenantID, windowParam)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "get window quota usage: "+err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "get window quota usage: "+err.Error(), nil)
 			return
 		}
-		writeJSON(w, http.StatusOK, resp)
+		respPkg.WriteJSON(w, http.StatusOK, resp)
 		return
 	}
 	resp, err := api.GetQuotaUsage(r.Context(), tenantID, period)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "get quota usage: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "get quota usage: "+err.Error(), nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // ── 增值包 ───────────────────────────────────────────────────────────
 
 func (h *Handler) handleBillingPackCreate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	api := h.billingAPI(w)
@@ -237,20 +238,20 @@ func (h *Handler) handleBillingPackCreate(w http.ResponseWriter, r *http.Request
 	}
 	var req billing.PurchasePackRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON: "+err.Error(), nil)
 		return
 	}
 	id, err := api.PurchasePack(r.Context(), &req)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "purchase pack: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "purchase pack: "+err.Error(), nil)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]int64{"pack_id": id})
+	respPkg.WriteJSON(w, http.StatusCreated, map[string]int64{"pack_id": id})
 }
 
 func (h *Handler) handleBillingPackList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	api := h.billingAPI(w)
@@ -259,7 +260,7 @@ func (h *Handler) handleBillingPackList(w http.ResponseWriter, r *http.Request) 
 	}
 	tenantID := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/admin/billing/booster-packs/"), "/")
 	if tenantID == "" {
-		writeError(w, http.StatusBadRequest, "tenant_id is required in path")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tenant_id is required in path", nil)
 		return
 	}
 	resp, err := api.ListPacks(r.Context(), tenantID)
@@ -267,7 +268,7 @@ func (h *Handler) handleBillingPackList(w http.ResponseWriter, r *http.Request) 
 		writeInternalErr(w, "list packs failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // billingPageParam 保留给后续分页扩展（ListPacks 目前全量返回）。

@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // tenantLogsClause returns an SQL AND-fragment filtering _request_logs by tenant_id
@@ -38,7 +39,7 @@ func requireSessionTaskAccess(w http.ResponseWriter, r *http.Request, ctx contex
 	if assertTaskInTenant(ctx, db, taskID, tenantID) {
 		return true
 	}
-	writeError(w, http.StatusNotFound, "task not found: "+taskID)
+	respPkg.WriteJSONError(w, http.StatusNotFound, "task not found: "+taskID, nil)
 	return false
 }
 
@@ -240,7 +241,7 @@ func requireSessionOwnerAccess(w http.ResponseWriter, r *http.Request, ctx conte
 	tenantID := GetTenantID(r)
 	owner := GetAuthContext(r).Username
 	if owner == "" {
-		writeError(w, http.StatusNotFound, "session not found: "+gwSessionID)
+		respPkg.WriteJSONError(w, http.StatusNotFound, "session not found: "+gwSessionID, nil)
 		return false
 	}
 	var ok bool
@@ -256,7 +257,7 @@ func requireSessionOwnerAccess(w http.ResponseWriter, r *http.Request, ctx conte
 		`, gwSessionID, tenantID, owner).Scan(&ok)
 	})
 	if err != nil || !ok {
-		writeError(w, http.StatusNotFound, "session not found: "+gwSessionID)
+		respPkg.WriteJSONError(w, http.StatusNotFound, "session not found: "+gwSessionID, nil)
 		return false
 	}
 	return true

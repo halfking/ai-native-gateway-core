@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/kaixuan/llm-gateway-go/domains/dbdegradation"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 var backupFilenamePattern = regexp.MustCompile(`^sessions-\d{4}-\d{2}-\d{2}(-\d{2})?\.jsonl\.gz$`)
@@ -51,7 +52,7 @@ func (h *Handler) WireDBDegradation(
 // GET /api/admin/db-status
 func (h *Handler) handleDBStatus(w http.ResponseWriter, r *http.Request) {
 	if h.dbMonitor == nil {
-		writeError(w, http.StatusServiceUnavailable, "db monitor not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db monitor not configured", nil)
 		return
 	}
 
@@ -80,61 +81,58 @@ func (h *Handler) handleDBStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	response["degraded"] = degraded
-
-	writeJSON(w, http.StatusOK, response)
+	respPkg.WriteJSON(w, http.StatusOK, response)
 }
 
 // handleListBackups 列出备份文件
 // GET /api/admin/backups
 func (h *Handler) handleListBackups(w http.ResponseWriter, r *http.Request) {
 	if h.fileReader == nil {
-		writeError(w, http.StatusServiceUnavailable, "file reader not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "file reader not configured", nil)
 		return
 	}
 
 	summary, err := h.fileReader.GetBackupSummary(r.Context())
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to retrieve backup summary")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to retrieve backup summary", nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, summary)
+	respPkg.WriteJSON(w, http.StatusOK, summary)
 }
 
 // handleGetBackupFile 获取单个备份文件详情
 // GET /api/admin/backups/:filename
 func (h *Handler) handleGetBackupFile(w http.ResponseWriter, r *http.Request) {
 	if h.fileReader == nil {
-		writeError(w, http.StatusServiceUnavailable, "file reader not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "file reader not configured", nil)
 		return
 	}
 
 	filename := r.PathValue("filename")
 	if err := validateBackupFilename(filename); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
 	file, err := h.fileReader.GetFileSummary(r.Context(), filename)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "backup file not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "backup file not found", nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, file)
+	respPkg.WriteJSON(w, http.StatusOK, file)
 }
 
 // handleRecoverBackupFile 恢复单个备份文件
 // POST /api/admin/backups/:filename/recover
 func (h *Handler) handleRecoverBackupFile(w http.ResponseWriter, r *http.Request) {
 	if h.recovery == nil {
-		writeError(w, http.StatusServiceUnavailable, "recovery not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "recovery not configured", nil)
 		return
 	}
 
 	filename := r.PathValue("filename")
 	if err := validateBackupFilename(filename); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -142,17 +140,16 @@ func (h *Handler) handleRecoverBackupFile(w http.ResponseWriter, r *http.Request
 		DeleteAfter bool `json:"delete_after"`
 	}
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 
 	taskID, err := h.recovery.RecoverFile(r.Context(), filename, req.DeleteAfter)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to start recovery task")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to start recovery task", nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"task_id": taskID,
 		"status":  "pending",
 	})
@@ -162,7 +159,7 @@ func (h *Handler) handleRecoverBackupFile(w http.ResponseWriter, r *http.Request
 // POST /api/admin/backups/recover-all
 func (h *Handler) handleRecoverAllBackups(w http.ResponseWriter, r *http.Request) {
 	if h.recovery == nil {
-		writeError(w, http.StatusServiceUnavailable, "recovery not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "recovery not configured", nil)
 		return
 	}
 
@@ -170,17 +167,16 @@ func (h *Handler) handleRecoverAllBackups(w http.ResponseWriter, r *http.Request
 		DeleteAfter bool `json:"delete_after"`
 	}
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 
 	taskID, err := h.recovery.RecoverAll(r.Context(), req.DeleteAfter)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to start recovery task")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to start recovery task", nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"task_id": taskID,
 		"status":  "pending",
 	})
@@ -190,48 +186,46 @@ func (h *Handler) handleRecoverAllBackups(w http.ResponseWriter, r *http.Request
 // GET /api/admin/recovery-tasks/:task_id
 func (h *Handler) handleGetRecoveryTask(w http.ResponseWriter, r *http.Request) {
 	if h.recovery == nil {
-		writeError(w, http.StatusServiceUnavailable, "recovery not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "recovery not configured", nil)
 		return
 	}
 
 	taskID := r.PathValue("task_id")
 	if taskID == "" {
-		writeError(w, http.StatusBadRequest, "task_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "task_id required", nil)
 		return
 	}
 
 	task, ok := h.recovery.GetTaskStatus(taskID)
 	if !ok {
-		writeError(w, http.StatusNotFound, "task not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "task not found", nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, task)
+	respPkg.WriteJSON(w, http.StatusOK, task)
 }
 
 // handleValidateBackupFile 验证备份文件
 // POST /api/admin/backups/:filename/validate
 func (h *Handler) handleValidateBackupFile(w http.ResponseWriter, r *http.Request) {
 	if h.fileReader == nil {
-		writeError(w, http.StatusServiceUnavailable, "file reader not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "file reader not configured", nil)
 		return
 	}
 
 	filename := r.PathValue("filename")
 	if err := validateBackupFilename(filename); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
 	if err := h.fileReader.ValidateFile(r.Context(), filename); err != nil {
-		writeJSON(w, http.StatusOK, map[string]interface{}{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 			"valid": false,
 			"error": "file validation failed",
 		})
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"valid": true,
 	})
 }

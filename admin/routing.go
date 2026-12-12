@@ -30,6 +30,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domains/ursm/v2"
 	"github.com/kaixuan/llm-gateway-go/domains/ursm/v2/api"
 	"github.com/kaixuan/llm-gateway-go/internal/jsoncol"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/internal/upstreamurl"
 	met "github.com/kaixuan/llm-gateway-go/metrics" //nolint:depguard // routing credential observability counters
 	"github.com/kaixuan/llm-gateway-go/modelname"
@@ -275,12 +276,12 @@ func sortResolveCandidatesStable(candidates []resolveCandidate) {
 
 func (h *Handler) handleRoutingResolve(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	model := queryString(r, "model")
 	if model == "" {
-		writeError(w, http.StatusBadRequest, "model parameter required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "model parameter required", nil)
 		return
 	}
 	// Resolve is an operator-facing diagnostic surface: always return every
@@ -293,7 +294,7 @@ func (h *Handler) handleRoutingResolve(w http.ResponseWriter, r *http.Request) {
 	// exact-match forms first and adds dot↔dash bridges behind.
 	variants := modelname.NormalizeRouteKeyAliases(model)
 	if len(variants) == 0 {
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"client_model":    model,
 			"canonical_name":  model,
 			"canonical_id":    nil,
@@ -689,7 +690,7 @@ func (h *Handler) handleRoutingResolve(w http.ResponseWriter, r *http.Request) {
 	// 运营在 routing 页看到的"测试可用"与生产选路脱节。live-router 不可用
 	// 时（nil 注入/解析失败）source=unavailable，行为不劣于旧版。
 	planOrder, planSource := h.livePlanOrder(ctx, normalizedModel, EffectiveTenantIDAll(r))
-	
+
 	// 2026-11-26: 根据用户角色脱敏凭据信息
 	// ★ 2026-11-27 12h 审计轮（W2 收敛）：逐字段剥取收敛为 desensitizeCandidates
 	//   单一函数（与 handleRoutingOverview 共用）——两处复制粘贴正是 balance_usd
@@ -712,8 +713,7 @@ func (h *Handler) handleRoutingResolve(w http.ResponseWriter, r *http.Request) {
 		}
 		orderDebug = nil
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"client_model":         model,
 		"canonical_name":       rawModels[0],
 		"canonical_id":         respCanonicalID,
@@ -945,18 +945,18 @@ func blockReason(c interface{}) string { //nolint:unused
 // Audit: every successful write appends a row to routing_audit_log.
 func (h *Handler) handleRoutingCandidateBindingUpdate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPatch {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	credIDStr := strings.TrimPrefix(r.URL.Path, "/api/routing/candidate-binding/")
 	credID, err := strconv.Atoi(credIDStr)
 	if err != nil || credID <= 0 {
-		writeError(w, http.StatusBadRequest, "invalid credential_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid credential_id", nil)
 		return
 	}
 	rawModel := queryString(r, "raw_model")
 	if rawModel == "" {
-		writeError(w, http.StatusBadRequest, "raw_model query parameter required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "raw_model query parameter required", nil)
 		return
 	}
 
@@ -968,29 +968,29 @@ func (h *Handler) handleRoutingCandidateBindingUpdate(w http.ResponseWriter, r *
 		StreamMode     *string `json:"stream_mode"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	if req.ManualPriority == nil && req.RoutingTier == nil && req.Weight == nil && req.Priority == nil && req.StreamMode == nil {
-		writeError(w, http.StatusBadRequest, "at least one of manual_priority / routing_tier / weight / priority / stream_mode required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "at least one of manual_priority / routing_tier / weight / priority / stream_mode required", nil)
 		return
 	}
 	if req.RoutingTier != nil && (*req.RoutingTier < 0 || *req.RoutingTier > 9) {
-		writeError(w, http.StatusBadRequest, "routing_tier must be in [0,9]")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "routing_tier must be in [0,9]", nil)
 		return
 	}
 	if req.Weight != nil && (*req.Weight < 0 || *req.Weight > 10000) {
-		writeError(w, http.StatusBadRequest, "weight must be in [0,10000]")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "weight must be in [0,10000]", nil)
 		return
 	}
 	if req.ManualPriority != nil && (*req.ManualPriority < 0 || *req.ManualPriority > 99) {
-		writeError(w, http.StatusBadRequest, "manual_priority must be in [0,99]")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "manual_priority must be in [0,99]", nil)
 		return
 	}
 	if req.StreamMode != nil {
 		mode, err := provider.ParseStreamMode(*req.StreamMode)
 		if err != nil || *req.StreamMode == "" || string(mode) != *req.StreamMode {
-			writeError(w, http.StatusBadRequest, "stream_mode must be one of both, stream_only, non_stream_only")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "stream_mode must be one of both, stream_only, non_stream_only", nil)
 			return
 		}
 		*req.StreamMode = string(mode)
@@ -1017,7 +1017,7 @@ func (h *Handler) handleRoutingCandidateBindingUpdate(w http.ResponseWriter, r *
 		  AND pm.raw_model_name = $2
 		LIMIT 1
 	`, credID, rawModel).Scan(&bindingID, &providerID, &concurrencyLimit); err != nil {
-		writeError(w, http.StatusNotFound, "binding not found for credential/model pair")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "binding not found for credential/model pair", nil)
 		return
 	}
 
@@ -1083,8 +1083,7 @@ func (h *Handler) handleRoutingCandidateBindingUpdate(w http.ResponseWriter, r *
 		"stream_mode":     req.StreamMode,
 	}
 	h.logAudit(r, "routing_candidate_binding_update", beforeAfter)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":    "updated",
 		"binding_id": bindingID,
 		"actor":      actor,
@@ -1652,22 +1651,22 @@ func validateRoutingCandidateReorder(req routingCandidateReorderRequest) string 
 // rolls back together with the priority change.
 func (h *Handler) handleRoutingCandidateBindingReorder(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPatch {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var req routingCandidateReorderRequest
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	req.RawModel = strings.TrimSpace(req.RawModel)
 	if req.CanonicalID <= 0 && req.RawModel == "" {
-		writeError(w, http.StatusBadRequest, "canonical_id or raw_model is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "canonical_id or raw_model is required", nil)
 		return
 	}
 	req.ExpectedRevision = strings.TrimSpace(req.ExpectedRevision)
 	if req.ExpectedRevision == "" {
-		writeError(w, http.StatusBadRequest, "expected_revision is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "expected_revision is required", nil)
 		return
 	}
 	// Restore the per-item raw_model contract from bc788bfac (atomic
@@ -1680,14 +1679,14 @@ func (h *Handler) handleRoutingCandidateBindingReorder(w http.ResponseWriter, r 
 		case itemRaw == "":
 			req.Items[i].RawModel = req.RawModel
 		case req.RawModel != "" && !strings.EqualFold(itemRaw, req.RawModel):
-			writeError(w, http.StatusBadRequest, "raw_model mismatch between request and item")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "raw_model mismatch between request and item", nil)
 			return
 		default:
 			req.Items[i].RawModel = itemRaw
 		}
 	}
 	if validationErr := validateRoutingCandidateReorder(req); validationErr != "" {
-		writeError(w, http.StatusBadRequest, validationErr)
+		respPkg.WriteJSONError(w, http.StatusBadRequest, validationErr, nil)
 		return
 	}
 
@@ -1695,7 +1694,7 @@ func (h *Handler) handleRoutingCandidateBindingReorder(w http.ResponseWriter, r 
 	defer cancel()
 	tx, err := h.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "begin reorder transaction failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "begin reorder transaction failed", nil)
 		return
 	}
 	defer tx.Rollback(ctx)
@@ -1722,14 +1721,14 @@ func (h *Handler) handleRoutingCandidateBindingReorder(w http.ResponseWriter, r 
 		scope, currentRev, err = fetchReorderScopeByCanonical(ctx, tx, req.CanonicalID, true)
 		if err != nil {
 			if isPgSerializationFailure(err) || isPgDeadlock(err) {
-				writeError(w, http.StatusConflict, "transient ordering conflict, retry")
+				respPkg.WriteJSONError(w, http.StatusConflict, "transient ordering conflict, retry", nil)
 				return
 			}
 			writeInternalErr(w, "load reorder scope failed", err)
 			return
 		}
 		if len(scope) == 0 {
-			writeError(w, http.StatusNotFound, "no candidate bindings found for canonical_id")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "no candidate bindings found for canonical_id", nil)
 			return
 		}
 		scopeLabel = "canonical_id"
@@ -1738,14 +1737,14 @@ func (h *Handler) handleRoutingCandidateBindingReorder(w http.ResponseWriter, r 
 		scope, currentRev, err = fetchReorderScope(ctx, tx, req.RawModel, true)
 		if err != nil {
 			if isPgSerializationFailure(err) || isPgDeadlock(err) {
-				writeError(w, http.StatusConflict, "transient ordering conflict, retry")
+				respPkg.WriteJSONError(w, http.StatusConflict, "transient ordering conflict, retry", nil)
 				return
 			}
 			writeInternalErr(w, "load reorder scope failed", err)
 			return
 		}
 		if len(scope) == 0 {
-			writeError(w, http.StatusNotFound, "no candidate bindings found for raw_model")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "no candidate bindings found for raw_model", nil)
 			return
 		}
 		scopeLabel = "raw_model"
@@ -1757,11 +1756,11 @@ func (h *Handler) handleRoutingCandidateBindingReorder(w http.ResponseWriter, r 
 	// bump, which would indicate the trigger is broken).
 	expectedRev, parseErr := parseScopeRevision(req.ExpectedRevision)
 	if parseErr != nil || !scopeRevisionsEqual(expectedRev, currentRev) {
-		writeError(w, http.StatusConflict, "stale candidate binding set, refetch and retry")
+		respPkg.WriteJSONError(w, http.StatusConflict, "stale candidate binding set, refetch and retry", nil)
 		return
 	}
 	if err := validateReorderCompleteness(scope, req.Items); err != nil {
-		writeError(w, http.StatusConflict, err.Error())
+		respPkg.WriteJSONError(w, http.StatusConflict, err.Error(), nil)
 		return
 	}
 	if err := applyReorderUpdate(ctx, tx, scope, req.Items); err != nil {
@@ -1799,7 +1798,7 @@ func (h *Handler) handleRoutingCandidateBindingReorder(w http.ResponseWriter, r 
 	}
 	if err := tx.Commit(ctx); err != nil {
 		if isPgSerializationFailure(err) || isPgDeadlock(err) {
-			writeError(w, http.StatusConflict, "transient ordering conflict, retry")
+			respPkg.WriteJSONError(w, http.StatusConflict, "transient ordering conflict, retry", nil)
 			return
 		}
 		writeInternalWriteErr(w, "commit reorder failed", err)
@@ -1817,7 +1816,7 @@ func (h *Handler) handleRoutingCandidateBindingReorder(w http.ResponseWriter, r 
 	} else {
 		resp["raw_model"] = req.RawModel
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 const forceEnableCredentialSQL = `
@@ -1849,7 +1848,7 @@ const forceEnableCredentialSQL = `
 // Audit: every successful action appends a row to routing_audit_log.
 func (h *Handler) handleEmergencyRepair(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPatch {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -1860,15 +1859,15 @@ func (h *Handler) handleEmergencyRepair(w http.ResponseWriter, r *http.Request) 
 		Reason       string `json:"reason"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	if req.CredentialID <= 0 {
-		writeError(w, http.StatusBadRequest, "credential_id must be positive")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "credential_id must be positive", nil)
 		return
 	}
 	if req.Reason == "" {
-		writeError(w, http.StatusBadRequest, "reason is required for audit trail")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "reason is required for audit trail", nil)
 		return
 	}
 
@@ -1879,7 +1878,7 @@ func (h *Handler) handleEmergencyRepair(w http.ResponseWriter, r *http.Request) 
 		"reset_errors":  true,
 	}
 	if !validActions[req.Action] {
-		writeError(w, http.StatusBadRequest, "action must be one of: force_enable, force_disable, clear_circuit, reset_errors")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "action must be one of: force_enable, force_disable, clear_circuit, reset_errors", nil)
 		return
 	}
 
@@ -1897,7 +1896,7 @@ func (h *Handler) handleEmergencyRepair(w http.ResponseWriter, r *http.Request) 
 			req.CredentialID,
 		).Scan(&ursmTenantID); err != nil {
 			if err == pgx.ErrNoRows {
-				writeError(w, http.StatusNotFound, "credential not found")
+				respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 			} else {
 				writeInternalErr(w, "credential tenant lookup failed", err)
 			}
@@ -1934,7 +1933,7 @@ func (h *Handler) handleEmergencyRepair(w http.ResponseWriter, r *http.Request) 
 		// the exact same DB + in-memory + URSM v2 reset chain.
 		if err := h.applyForceEnable(ctx, req.CredentialID, req.RawModel, req.Reason, actor, ursmTenantID, beforeAfter); err != nil {
 			if errors.Is(err, errForceEnableCredNotFound) {
-				writeError(w, http.StatusNotFound, "credential not found")
+				respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 			} else {
 				// 提交后部分失败:DB 效果已落地但请求以 5xx 结束,审计照记
 				// (audit_outcome=partial_failed 供消费方过滤)。
@@ -1960,7 +1959,7 @@ func (h *Handler) handleEmergencyRepair(w http.ResponseWriter, r *http.Request) 
 		).Scan(&currentDisabled)
 		if err != nil {
 			if err == pgx.ErrNoRows {
-				writeError(w, http.StatusNotFound, "credential not found")
+				respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 			} else {
 				writeInternalErr(w, "query failed", err)
 			}
@@ -2012,7 +2011,7 @@ func (h *Handler) handleEmergencyRepair(w http.ResponseWriter, r *http.Request) 
 		).Scan(&currentState, &providerID)
 		if err != nil {
 			if err == pgx.ErrNoRows {
-				writeError(w, http.StatusNotFound, "credential not found")
+				respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 			} else {
 				writeInternalErr(w, "query failed", err)
 			}
@@ -2097,7 +2096,7 @@ func (h *Handler) handleEmergencyRepair(w http.ResponseWriter, r *http.Request) 
 		).Scan(&currentFailures)
 		if err != nil {
 			if err == pgx.ErrNoRows {
-				writeError(w, http.StatusNotFound, "credential not found")
+				respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 			} else {
 				writeInternalErr(w, "query failed", err)
 			}
@@ -2173,8 +2172,7 @@ func (h *Handler) handleEmergencyRepair(w http.ResponseWriter, r *http.Request) 
 	cmbAvailable, _ := beforeAfter["cmb_available"].(bool)
 	cmbRows, _ := beforeAfter["cmb_rows_updated"].(int64)
 	probeRows, _ := beforeAfter["node_probe_rows_updated"].(int64)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":                 "emergency repair applied: " + req.Action,
 		"credential_id":           req.CredentialID,
 		"action":                  req.Action,
@@ -2308,7 +2306,7 @@ func (h *Handler) resetInMemoryNodeState(ctx context.Context, credentialID, prov
 
 func (h *Handler) handleRoutingOverview(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -2457,8 +2455,7 @@ func (h *Handler) handleRoutingOverview(w http.ResponseWriter, r *http.Request) 
 	//   是同一口径的两份拷贝——overview 侧按 map 形态走专用的
 	//   desensitizeOverviewRows（同一策略源，见函数注释）。
 	desensitizeOverviewRows(GetAuthContext(r), outRows)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"featured": featured,
 		"rows":     outRows,
 	})
@@ -2488,7 +2485,7 @@ func routingBlockReason(available bool, credStatus, lifecycle, availability, quo
 
 func (h *Handler) handleRoutingModelTree(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -2533,16 +2530,16 @@ func (h *Handler) handleRoutingModelTree(w http.ResponseWriter, r *http.Request)
 	`
 	args := []interface{}{}
 	argIdx := 1
-	
+
 	// Tenant filtering: non-super-admin only see models with credentials available to their tenant
 	if !IsSuperAdminOrLegacy(r) && tenantID != "" {
 		query += fmt.Sprintf(` AND (c.tenant_id = 'default' OR c.tenant_id = $%d)`, argIdx)
 		args = append(args, tenantID)
 		argIdx++
 	}
-	
+
 	query += ` ORDER BY canonical_name, tier ASC, weight DESC, success_rate DESC`
-	
+
 	rows, err := h.db.Query(ctx, query, args...)
 	if err != nil {
 		writeInternalErr(w, "query failed", err)
@@ -2758,7 +2755,7 @@ func (h *Handler) handleRoutingModelTree(w http.ResponseWriter, r *http.Request)
 				simpleList = append(simpleList, ss)
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"featured": featuredModels,
 			"series":   simpleList,
 			"unmapped": unmapped,
@@ -2766,8 +2763,7 @@ func (h *Handler) handleRoutingModelTree(w http.ResponseWriter, r *http.Request)
 		})
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"featured": featuredModels,
 		"series":   seriesList,
 		"unmapped": unmapped,
@@ -2787,7 +2783,7 @@ func (h *Handler) handleRoutingPolicy(w http.ResponseWriter, r *http.Request) {
 		`)
 		var raw string
 		if err := row.Scan(&raw); err != nil || raw == "" {
-			writeJSON(w, http.StatusOK, map[string]any{})
+			respPkg.WriteJSON(w, http.StatusOK, map[string]any{})
 			return
 		}
 		var pol map[string]any
@@ -2795,14 +2791,14 @@ func (h *Handler) handleRoutingPolicy(w http.ResponseWriter, r *http.Request) {
 			writeInternalErr(w, "query failed", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, pol)
+		respPkg.WriteJSON(w, http.StatusOK, pol)
 		return
 	}
 
 	if r.Method == http.MethodPatch {
 		var patch map[string]any
 		if err := readJSON(r, &patch); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid body")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 			return
 		}
 		// Use a static parameterised UPDATE with COALESCE so that only
@@ -2827,14 +2823,13 @@ func (h *Handler) handleRoutingPolicy(w http.ResponseWriter, r *http.Request) {
 			patch["circuit_failure_threshold"],
 			patch["circuit_max_open_seconds"],
 		); err != nil {
-			writeError(w, http.StatusInternalServerError, "update failed")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "update failed", nil)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 		return
 	}
-
-	writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 }
 
 func (h *Handler) handleRoutingFeatured(w http.ResponseWriter, r *http.Request) {
@@ -2854,7 +2849,7 @@ func (h *Handler) handleRoutingFeatured(w http.ResponseWriter, r *http.Request) 
 		if models == nil {
 			models = []string{}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"featured_models": models})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"featured_models": models})
 		return
 	}
 
@@ -2865,7 +2860,7 @@ func (h *Handler) handleRoutingFeatured(w http.ResponseWriter, r *http.Request) 
 		// super_admin / legacy admin_key。tenant_admin 与 user 在闸层已带
 		// AuthContext 进来，此处按角色拦。
 		if !IsSuperAdminOrLegacy(r) {
-			writeError(w, http.StatusForbidden, "write operations require super_admin")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "write operations require super_admin", nil)
 			return
 		}
 		var patch struct {
@@ -2873,24 +2868,23 @@ func (h *Handler) handleRoutingFeatured(w http.ResponseWriter, r *http.Request) 
 			Actor          string   `json:"actor"`
 		}
 		if err := readJSON(r, &patch); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid body")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 			return
 		}
 		_, err := h.db.Exec(ctx, `
 			UPDATE routing_policy SET featured_models = $1 WHERE tenant_id = 'default'
 		`, patch.FeaturedModels)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "update failed")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "update failed", nil)
 			return
 		}
 		// Bust the available-models cache so the new featured list
 		// shows up in the next /api/routing/available-models read.
 		InvalidateAvailableModelsCache()
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 		return
 	}
-
-	writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 }
 
 type availableVersionEntry struct {
@@ -3188,11 +3182,11 @@ func (h *Handler) queryPopularModels(ctx context.Context, featuredModels []strin
 
 func (h *Handler) handleRoutingAvailableModels(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -3209,7 +3203,7 @@ func (h *Handler) handleRoutingAvailableModels(w http.ResponseWriter, r *http.Re
 	if r.Method == http.MethodGet {
 		tenantID := EffectiveTenantIDAll(r)
 		if cached, ok := globalAvailableModelsCache.get(time.Now(), tenantID); ok {
-			writeJSON(w, http.StatusOK, cached)
+			respPkg.WriteJSON(w, http.StatusOK, cached)
 			return
 		}
 	}
@@ -3419,7 +3413,7 @@ func (h *Handler) handleRoutingAvailableModels(w http.ResponseWriter, r *http.Re
 	if r.Method == http.MethodGet {
 		globalAvailableModelsCache.set(time.Now(), tenantID, resp)
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // invalidateAvailableModelsCache is called by paths that mutate the
@@ -3448,7 +3442,7 @@ func getAvailableModelsCacheForTest() (map[string]any, bool) {
 
 func (h *Handler) handleRoutingAvailableModelsRaw(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -3480,12 +3474,12 @@ func (h *Handler) handleRoutingAvailableModelsRaw(w http.ResponseWriter, r *http
 	if writeAggRowsErr(w, r.Context(), "routing.availableModelsRaw", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, names)
+	respPkg.WriteJSON(w, http.StatusOK, names)
 }
 
 func (h *Handler) handleRoutingDecisions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -3517,7 +3511,7 @@ func (h *Handler) handleRoutingDecisions(w http.ResponseWriter, r *http.Request)
 			argIdx++
 		}
 	}
-	
+
 	// 2026-11-26: 用户级过滤（普通用户只看自己的路由决策）
 	// ★ 2026-11-27 12h 审计轮（P1-G 根修）：此前 `rdl.identity_hash = Username`
 	//   恒不匹配——identity_hash 的写入源是客户端指纹 SHA-256 hex
@@ -3674,7 +3668,7 @@ func (h *Handler) handleRoutingDecisions(w http.ResponseWriter, r *http.Request)
 			decisions[i]["cost_usd"] = 0.0
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"total":     total,
 		"offset":    offset,
 		"limit":     limit,
@@ -3684,7 +3678,7 @@ func (h *Handler) handleRoutingDecisions(w http.ResponseWriter, r *http.Request)
 
 func (h *Handler) handleRoutingHealth(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -3737,7 +3731,7 @@ func (h *Handler) handleRoutingHealth(w http.ResponseWriter, r *http.Request) {
 	if writeAggRowsErr(w, r.Context(), "routing.health", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"credentials": creds,
 		"summary": map[string]any{
 			"total":  len(creds),
@@ -3749,7 +3743,7 @@ func (h *Handler) handleRoutingHealth(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleRoutingAudit(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -3767,7 +3761,7 @@ func (h *Handler) handleRoutingAudit(w http.ResponseWriter, r *http.Request) {
 		ORDER BY ts DESC LIMIT $1
 	`, limit)
 	if err != nil {
-		writeJSON(w, http.StatusOK, []any{})
+		respPkg.WriteJSON(w, http.StatusOK, []any{})
 		return
 	}
 	defer rows.Close()
@@ -3804,12 +3798,12 @@ func (h *Handler) handleRoutingAudit(w http.ResponseWriter, r *http.Request) {
 	if audits == nil {
 		audits = []map[string]any{}
 	}
-	writeJSON(w, http.StatusOK, audits)
+	respPkg.WriteJSON(w, http.StatusOK, audits)
 }
 
 func (h *Handler) handleRoutingProbe(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var req struct {
@@ -3819,11 +3813,11 @@ func (h *Handler) handleRoutingProbe(w http.ResponseWriter, r *http.Request) {
 		ClientProfile *string          `json:"client_profile"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	if req.Model == "" {
-		writeError(w, http.StatusBadRequest, "model required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "model required", nil)
 		return
 	}
 	if req.MaxTokens == 0 {
@@ -3866,12 +3860,12 @@ func (h *Handler) handleRoutingProbe(w http.ResponseWriter, r *http.Request) {
 		LIMIT 1
 	`, req.Model)
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "no available provider for model "+req.Model)
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "no available provider for model "+req.Model, nil)
 		return
 	}
 	defer rows.Close()
 	if !rows.Next() {
-		writeError(w, http.StatusServiceUnavailable, "no available provider for model "+req.Model)
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "no available provider for model "+req.Model, nil)
 		return
 	}
 
@@ -3890,7 +3884,7 @@ func (h *Handler) handleRoutingProbe(w http.ResponseWriter, r *http.Request) {
 		var decErr error
 		apiKey, decErr = h.decryptCredStr(string(ciphertext))
 		if decErr != nil {
-			writeError(w, http.StatusInternalServerError, "failed to decrypt credential")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to decrypt credential", nil)
 			return
 		}
 	}
@@ -3978,8 +3972,7 @@ func (h *Handler) handleRoutingProbe(w http.ResponseWriter, r *http.Request) {
 			probeMsg = "probe succeeded"
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"success":        probeOK,
 		"provider_id":    provID,
 		"provider_name":  provName,
@@ -3995,7 +3988,7 @@ func (h *Handler) handleRoutingProbe(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleRoutingManualPriority(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPatch {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var req struct {
@@ -4004,15 +3997,15 @@ func (h *Handler) handleRoutingManualPriority(w http.ResponseWriter, r *http.Req
 		ManualPriority int    `json:"manual_priority"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	if req.ManualPriority < 1 || req.ManualPriority > 99 {
-		writeError(w, http.StatusBadRequest, "manual_priority must be between 1 and 99")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "manual_priority must be between 1 and 99", nil)
 		return
 	}
 	if req.CredentialID == 0 || req.ModelName == "" {
-		writeError(w, http.StatusBadRequest, "credential_id and model_name required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "credential_id and model_name required", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -4029,7 +4022,7 @@ func (h *Handler) handleRoutingManualPriority(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "model offer not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "model offer not found", nil)
 		return
 	}
 
@@ -4038,18 +4031,17 @@ func (h *Handler) handleRoutingManualPriority(w http.ResponseWriter, r *http.Req
 		"model_name":      req.ModelName,
 		"manual_priority": req.ManualPriority,
 	})
-
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func (h *Handler) handleRoutingScoreDetails(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	model := queryString(r, "model")
 	if model == "" {
-		writeError(w, http.StatusBadRequest, "model parameter required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "model parameter required", nil)
 		return
 	}
 	// Normalize model name to match stored model_offers (remove date suffixes like -20250514)
@@ -4202,8 +4194,7 @@ func (h *Handler) handleRoutingScoreDetails(w http.ResponseWriter, r *http.Reque
 			},
 		)
 	})
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"model":      model,
 		"weights":    weights,
 		"candidates": details,
@@ -4240,9 +4231,10 @@ func (h *Handler) handleRoutingScoringWeights(w http.ResponseWriter, r *http.Req
 
 	if r.Method == http.MethodGet {
 		weights := h.getScoringWeights(ctx)
-		// R28 #13: display-only disclosure rides on the GET payload (flat
-		// keys; see scoringWeightsDisplayOnlyPayload).
-		writeJSON(w, http.StatusOK, scoringWeightsDisplayOnlyPayload(weights))
+		respPkg.
+			// R28 #13: display-only disclosure rides on the GET payload (flat
+			// keys; see scoringWeightsDisplayOnlyPayload).
+			WriteJSON(w, http.StatusOK, scoringWeightsDisplayOnlyPayload(weights))
 		return
 	}
 
@@ -4255,7 +4247,7 @@ func (h *Handler) handleRoutingScoringWeights(w http.ResponseWriter, r *http.Req
 		// unknown numeric keys).
 		var patch map[string]any
 		if err := readJSON(r, &patch); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid body")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 			return
 		}
 		patchFloat := func(key string) (float64, bool) {
@@ -4289,7 +4281,7 @@ func (h *Handler) handleRoutingScoringWeights(w http.ResponseWriter, r *http.Req
 			UPDATE routing_policy SET scoring_weights_json = $1::jsonb WHERE tenant_id = 'default'
 		`, string(weightsJSON))
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "update failed")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "update failed", nil)
 			return
 		}
 
@@ -4298,17 +4290,17 @@ func (h *Handler) handleRoutingScoringWeights(w http.ResponseWriter, r *http.Req
 			auditMap[k] = v
 		}
 		h.logAudit(r, "scoring_weights_update", auditMap)
-		// R28 #13: the PATCH response also carries the display-only
-		// disclosure so the actuator answer is honest at the API level.
-		writeJSON(w, http.StatusOK, map[string]any{
-			"status":       "ok",
-			"display_only": true,
-			"note":         scoringWeightsDisplayOnlyNote,
-		})
+		respPkg.
+			// R28 #13: the PATCH response also carries the display-only
+			// disclosure so the actuator answer is honest at the API level.
+			WriteJSON(w, http.StatusOK, map[string]any{
+				"status":       "ok",
+				"display_only": true,
+				"note":         scoringWeightsDisplayOnlyNote,
+			})
 		return
 	}
-
-	writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 }
 
 func scoringWeightsFromMap(m map[string]float64) executors.ScoringWeights {
@@ -4364,7 +4356,7 @@ func (h *Handler) getScoringWeights(ctx context.Context) map[string]float64 {
 
 func (h *Handler) handleRoutingFeaturedModelsDynamic(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -4395,13 +4387,12 @@ func (h *Handler) handleRoutingFeaturedModelsDynamic(w http.ResponseWriter, r *h
 			Source:           p.Source,
 		})
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{"models": models})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"models": models})
 }
 
 func (h *Handler) handleFreePoolStatus(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	// ★ 2026-11-27 12h 审计轮（P1-I 根修）：本端点此前走 h.admin 门（任意 JWT
@@ -4444,7 +4435,7 @@ func (h *Handler) handleFreePoolStatus(w http.ResponseWriter, r *http.Request) {
 		ORDER BY p.display_name
 	`)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"pool": []any{}, "error": err.Error()})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"pool": []any{}, "error": err.Error()})
 		return
 	}
 	defer rows.Close()
@@ -4745,8 +4736,7 @@ func (h *Handler) handleFreePoolStatus(w http.ResponseWriter, r *http.Request) {
 			catalogRegistered++
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"pool":   pool,
 		"models": models,
 		"stats": map[string]any{
@@ -4914,7 +4904,7 @@ func nilOrString(s string) any {
 
 func (h *Handler) handleFreePoolRegister(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var req struct {
@@ -4926,12 +4916,12 @@ func (h *Handler) handleFreePoolRegister(w http.ResponseWriter, r *http.Request)
 		Models      []string `json:"models"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 
 	if req.CatalogCode == "" || req.BaseURL == "" {
-		writeError(w, http.StatusBadRequest, "catalog_code and base_url required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "catalog_code and base_url required", nil)
 		return
 	}
 
@@ -4947,7 +4937,7 @@ func (h *Handler) handleFreePoolRegister(w http.ResponseWriter, r *http.Request)
 	// known aliases and reject unknown values at the write boundary.
 	normalized, normErr := providercatalog.NormalizeProviderProtocol(req.Protocol)
 	if normErr != nil {
-		writeError(w, http.StatusBadRequest, normErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, normErr.Error(), nil)
 		return
 	}
 	req.Protocol = normalized
@@ -4955,7 +4945,7 @@ func (h *Handler) handleFreePoolRegister(w http.ResponseWriter, r *http.Request)
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database unavailable", nil)
 		return
 	}
 	providerID, credentialID, _, err := h.persistFreePoolRegistration(ctx, h.db, freeProviderConfig{
@@ -4965,7 +4955,7 @@ func (h *Handler) handleFreePoolRegister(w http.ResponseWriter, r *http.Request)
 	})
 	if err != nil {
 		slog.Warn("free pool manual registration failed", "catalog_code", req.CatalogCode, "error", err)
-		writeError(w, http.StatusInternalServerError, "free pool registration failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "free pool registration failed", nil)
 		return
 	}
 
@@ -4974,8 +4964,7 @@ func (h *Handler) handleFreePoolRegister(w http.ResponseWriter, r *http.Request)
 		"base_url":     req.BaseURL,
 		"models":       req.Models,
 	})
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":        "registered",
 		"provider_id":   providerID,
 		"credential_id": credentialID,
@@ -4984,7 +4973,7 @@ func (h *Handler) handleFreePoolRegister(w http.ResponseWriter, r *http.Request)
 
 func (h *Handler) handleFreePoolModels(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -5063,8 +5052,7 @@ func (h *Handler) handleFreePoolModels(w http.ResponseWriter, r *http.Request) {
 	if writeAggRowsErr(w, r.Context(), "freePool.models", rows.Err()) {
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"models":   models,
 		"total":    len(models),
 		"routable": routable,
@@ -5073,7 +5061,7 @@ func (h *Handler) handleFreePoolModels(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleFreePoolCatalog(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -5121,15 +5109,14 @@ func (h *Handler) handleFreePoolCatalog(w http.ResponseWriter, r *http.Request) 
 	}
 
 	entries := buildFreePoolCatalog(registeredSet, liveModelsByCode)
-
-	writeJSON(w, http.StatusOK, map[string]any{"providers": entries})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"providers": entries})
 }
 
 // ── Free Pool: available (static catalog) ────────────────────────────────
 
 func (h *Handler) handleFreePoolAvailable(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -5147,15 +5134,14 @@ func (h *Handler) handleFreePoolAvailable(w http.ResponseWriter, r *http.Request
 		{"catalog_code": "nvidia-nim-free", "display_name": "NVIDIA NIM (Free Tier)", "base_url": "https://integrate.api.nvidia.com/v1", "models": []string{"meta/llama-3.3-70b-instruct"}, "rpm_limit": 10, "signup_url": "https://build.nvidia.com", "env_vars": []string{"NVIDIA_API_KEY", "NVIDIA_NIM_API_KEY"}, "needs_key": true},
 		{"catalog_code": "cloudflare-workers-ai-free", "display_name": "Cloudflare Workers AI (Free)", "base_url": "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1", "models": []string{"@cf/meta/llama-3.3-70b-instruct"}, "rpm_limit": 300, "signup_url": "https://dash.cloudflare.com", "env_vars": []string{"CLOUDFLARE_API_TOKEN", "CF_API_TOKEN"}, "needs_key": true},
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{"providers": providers})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"providers": providers})
 }
 
 // ── Free Pool: register-all ──────────────────────────────────────────────
 
 func (h *Handler) handleFreePoolRegisterAll(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -5168,15 +5154,14 @@ func (h *Handler) handleFreePoolRegisterAll(w http.ResponseWriter, r *http.Reque
 		result := h.registerFreeProvider(w, r, cfg)
 		results = append(results, result)
 	}
-
-	writeJSON(w, http.StatusOK, results)
+	respPkg.WriteJSON(w, http.StatusOK, results)
 }
 
 // ── Free Pool: import-env ────────────────────────────────────────────────
 
 func (h *Handler) handleFreePoolImportEnv(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -5191,8 +5176,7 @@ func (h *Handler) handleFreePoolImportEnv(w http.ResponseWriter, r *http.Request
 		}
 		results = append(results, result)
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"mode":       "env",
 		"candidates": len(envConfigs),
 		"registered": registered,
@@ -5204,7 +5188,7 @@ func (h *Handler) handleFreePoolImportEnv(w http.ResponseWriter, r *http.Request
 
 func (h *Handler) handleFreePoolBootstrap(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -5286,8 +5270,7 @@ func (h *Handler) handleFreePoolBootstrap(w http.ResponseWriter, r *http.Request
 			return
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"cleanup": map[string]any{"disabled": cleanupResults},
 		"mirror":  map[string]any{"registered": len(mirrorResults), "results": mirrorResults},
 		"env":     map[string]any{"registered": len(envResults), "results": envResults},
@@ -5299,7 +5282,7 @@ func (h *Handler) handleFreePoolBootstrap(w http.ResponseWriter, r *http.Request
 
 func (h *Handler) handleFreePoolBridgeOAuth(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -5329,8 +5312,7 @@ func (h *Handler) handleFreePoolBridgeOAuth(w http.ResponseWriter, r *http.Reque
 		}
 		results = append(results, result)
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"mode":       "oauth_bridge",
 		"candidates": len(results),
 		"registered": registered,
@@ -5342,7 +5324,7 @@ func (h *Handler) handleFreePoolBridgeOAuth(w http.ResponseWriter, r *http.Reque
 
 func (h *Handler) handleFreePoolDiscover(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -5354,7 +5336,7 @@ func (h *Handler) handleFreePoolDiscover(w http.ResponseWriter, r *http.Request)
 	//nolint:errcheck // scan error non-critical
 	h.db.QueryRow(ctx, `SELECT COUNT(*) FROM credentials WHERE pool_group = 'free' AND status = 'active'`).Scan(&count)
 	if count >= 30 {
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"status":  "skipped",
 			"reason":  "pool_at_capacity",
 			"current": count,
@@ -5371,8 +5353,7 @@ func (h *Handler) handleFreePoolDiscover(w http.ResponseWriter, r *http.Request)
 			registered++
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":     "completed",
 		"registered": registered,
 		"total_pool": count + registered,
@@ -5383,7 +5364,7 @@ func (h *Handler) handleFreePoolDiscover(w http.ResponseWriter, r *http.Request)
 
 func (h *Handler) handleFreePoolBulkRegister(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -5405,7 +5386,7 @@ func (h *Handler) handleFreePoolBulkRegister(w http.ResponseWriter, r *http.Requ
 		BulkMode string `json:"bulk_mode"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	if req.Protocol == "" {
@@ -5453,8 +5434,7 @@ func (h *Handler) handleFreePoolBulkRegister(w http.ResponseWriter, r *http.Requ
 		result["bulk_mode"] = "per_credential"
 		result["pooled_credential"] = true
 		results = append(results, result)
-
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"catalog_code": req.CatalogCode,
 			"bulk_mode":    "per_credential",
 			"total_keys":   len(keys),
@@ -5488,8 +5468,7 @@ func (h *Handler) handleFreePoolBulkRegister(w http.ResponseWriter, r *http.Requ
 		result["bulk_mode"] = "per_key"
 		results = append(results, result)
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"catalog_code": req.CatalogCode,
 		"bulk_mode":    "per_key",
 		"total_keys":   len(keys),

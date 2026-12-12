@@ -16,14 +16,15 @@ import (
 	"time"
 
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
-	"github.com/kaixuan/llm-gateway-go/domains/memory" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
+	"github.com/kaixuan/llm-gateway-go/domains/memory"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 )
 
 // handleMemoraStatus returns the current Memora connectivity status and
 // sink statistics for the admin UI dashboard.
 func (h *Handler) handleMemoraStatus(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	resp := map[string]any{
@@ -95,10 +96,10 @@ func (h *Handler) handleMemoraStatus(w http.ResponseWriter, r *http.Request) {
 	if h.securityPatternSync != nil {
 		st := h.securityPatternSync.Stats()
 		block := map[string]any{
-			"pulls":          st.Pulls,
-			"observations":   st.Observations,
-			"patterns":       st.Patterns,
-			"errors":         st.Errors,
+			"pulls":           st.Pulls,
+			"observations":    st.Observations,
+			"patterns":        st.Patterns,
+			"errors":          st.Errors,
 			"last_success_at": st.LastSuccessAt,
 		}
 		if st.LastError != "" {
@@ -118,18 +119,18 @@ func (h *Handler) handleMemoraStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		resp["security_pattern_sync"] = block
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // handleMemoraPing performs a manual connectivity test against Memora
 // and returns the result with latency.
 func (h *Handler) handleMemoraPing(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.memoraClient == nil || h.memoraClient.Disabled() {
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"connected": false,
 			"error":     "memora not configured",
 		})
@@ -141,12 +142,12 @@ func (h *Handler) handleMemoraPing(w http.ResponseWriter, r *http.Request) {
 	cancel()
 	latency := time.Since(start).Milliseconds()
 	if err == nil {
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"connected":  true,
 			"latency_ms": latency,
 		})
 	} else {
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"connected":  false,
 			"latency_ms": latency,
 			"error":      err.Error(),
@@ -160,22 +161,22 @@ func (h *Handler) handleMemoraPing(w http.ResponseWriter, r *http.Request) {
 // GET /api/system/memora-query/{task_id}?q=...&top_k=...
 func (h *Handler) handleMemoraQuery(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	if h.memoraClient == nil || h.memoraClient.Disabled() {
-		writeError(w, http.StatusServiceUnavailable, "memora not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "memora not configured", nil)
 		return
 	}
 
 	taskID := strings.TrimSpace(strings.TrimPrefix(r.URL.Path, "/api/system/memora-query/"))
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
 	if taskID == "" || query == "" {
-		writeError(w, http.StatusBadRequest, "task_id and q are required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "task_id and q are required", nil)
 		return
 	}
 
@@ -198,11 +199,11 @@ func (h *Handler) handleMemoraQuery(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.ErrorContext(ctx, "memora_query: derive api_key failed",
 			"task_id", taskID, "error", err)
-		writeError(w, http.StatusNotFound, fmt.Sprintf("task not found: %s", taskID))
+		respPkg.WriteJSONError(w, http.StatusNotFound, fmt.Sprintf("task not found: %s", taskID), nil)
 		return
 	}
 	if apiKeyID <= 0 {
-		writeError(w, http.StatusNotFound, "task not found: "+taskID)
+		respPkg.WriteJSONError(w, http.StatusNotFound, "task not found: "+taskID, nil)
 		return
 	}
 	userID := memory.UserID(h.sessionTenantID(ctx, taskID, scope, r), apiKeyID, taskID)
@@ -210,7 +211,7 @@ func (h *Handler) handleMemoraQuery(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.ErrorContext(ctx, "memora_query: smart_search failed",
 			"task_id", taskID, "user_id", userID, "error", err)
-		writeError(w, http.StatusBadGateway, fmt.Sprintf("memora search failed: %v", err))
+		respPkg.WriteJSONError(w, http.StatusBadGateway, fmt.Sprintf("memora search failed: %v", err), nil)
 		return
 	}
 	responseFacts := make([]map[string]any, 0, len(facts))
@@ -223,7 +224,7 @@ func (h *Handler) handleMemoraQuery(w http.ResponseWriter, r *http.Request) {
 			"cube_id": fact.CubeID,
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"task_id": taskID,
 		"query":   query,
 		"facts":   responseFacts,
@@ -234,18 +235,18 @@ func (h *Handler) handleMemoraQuery(w http.ResponseWriter, r *http.Request) {
 // POST body: {"action":"pause"|"resume"}
 func (h *Handler) handleMemoraSinkControl(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.memoraSink == nil {
-		writeError(w, http.StatusServiceUnavailable, "memora sink not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "memora sink not configured", nil)
 		return
 	}
 	var body struct {
 		Action string `json:"action"`
 	}
 	if err := readJSONRequired(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON body", nil)
 		return
 	}
 	switch strings.ToLower(strings.TrimSpace(body.Action)) {
@@ -254,11 +255,11 @@ func (h *Handler) handleMemoraSinkControl(w http.ResponseWriter, r *http.Request
 	case "resume":
 		h.memoraSink.Resume()
 	default:
-		writeError(w, http.StatusBadRequest, "action must be pause or resume")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "action must be pause or resume", nil)
 		return
 	}
 	st := h.memoraSink.Stats()
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"paused": st.Paused,
 		"sink": map[string]any{
 			"queue_len": st.QueueLen,
@@ -294,11 +295,11 @@ type sessionRow struct {
 // (with gw_task_id) and no-topic sessions (aggregated by api_key + hour).
 func (h *Handler) handleMemoraSessions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	hours := 24
@@ -523,8 +524,7 @@ func (h *Handler) handleMemoraSessions(w http.ResponseWriter, r *http.Request) {
 			topicCount++
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"sessions":        sessions,
 		"hours":           hours,
 		"no_topic_window": noTopicWindow,
@@ -635,17 +635,17 @@ func buildMemoraSessionsSQL(r *http.Request, hours, noTopicWindow, limit int) (s
 // (first Memora fact truncated to 60 chars).
 func (h *Handler) handleMemoraContext(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	taskID := strings.TrimPrefix(r.URL.Path, "/api/system/memora-context/")
 	taskID = strings.TrimSpace(taskID)
 	if taskID == "" {
-		writeError(w, http.StatusBadRequest, "task_id required in URL path")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "task_id required in URL path", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	sc := parseSessionScope(r)
@@ -684,11 +684,11 @@ func (h *Handler) handleMemoraContext(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.ErrorContext(ctx, "memora_context: query _request_logs failed",
 			"task_id", taskID, "error", err)
-		writeError(w, http.StatusNotFound, fmt.Sprintf("task not found: %s", taskID))
+		respPkg.WriteJSONError(w, http.StatusNotFound, fmt.Sprintf("task not found: %s", taskID), nil)
 		return
 	}
 	if requestCount == 0 {
-		writeError(w, http.StatusNotFound, "task not found: "+taskID)
+		respPkg.WriteJSONError(w, http.StatusNotFound, "task not found: "+taskID, nil)
 		return
 	}
 
@@ -773,7 +773,7 @@ func (h *Handler) handleMemoraContext(w http.ResponseWriter, r *http.Request) {
 	if extractedAt != nil {
 		resp["extracted_at"] = extractedAt.UTC().Format(time.RFC3339)
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 type requestMessageRow struct {
@@ -802,17 +802,17 @@ type requestMessageRow struct {
 // token counts, latency, cost, and status.
 func (h *Handler) handleSessionMessages(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	taskID := strings.TrimPrefix(r.URL.Path, "/api/system/session-messages/")
 	taskID = strings.TrimSpace(taskID)
 	if taskID == "" {
-		writeError(w, http.StatusBadRequest, "task_id required in URL path")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "task_id required in URL path", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -912,8 +912,7 @@ func (h *Handler) handleSessionMessages(w http.ResponseWriter, r *http.Request) 
 	if messages == nil {
 		messages = []map[string]any{}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"task_id":                 taskID,
 		"session_id":              nilStr(sessionID),
 		"messages":                messages,

@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // ProviderConsoleMiddleware guards the /api/providers/* console tree:
@@ -47,7 +48,7 @@ func ProviderConsoleMiddleware(next http.HandlerFunc, db *pgxpool.Pool, secretKe
 					issuedAt = claims.IssuedAt.Time
 				}
 				if authRevocationProbe(r.Context(), db, claims.UserID, issuedAt) {
-					writeError(w, http.StatusUnauthorized, "session revoked: password changed")
+					respPkg.WriteJSONError(w, http.StatusUnauthorized, "session revoked: password changed", nil)
 					return
 				}
 				switch {
@@ -69,7 +70,7 @@ func ProviderConsoleMiddleware(next http.HandlerFunc, db *pgxpool.Pool, secretKe
 						return
 					}
 					if !providerTenantAdminAllowed(r, db) {
-						writeError(w, http.StatusForbidden, "tenant_admin has read-only provider access; only credential API key rotation is allowed")
+						respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin has read-only provider access; only credential API key rotation is allowed", nil)
 						return
 					}
 					authReq := SetAuthContext(r, &AuthContext{
@@ -82,14 +83,15 @@ func ProviderConsoleMiddleware(next http.HandlerFunc, db *pgxpool.Pool, secretKe
 					next(w, authReq)
 					return
 				default:
-					writeError(w, http.StatusForbidden, "super_admin role required for this endpoint")
+					respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin role required for this endpoint", nil)
 					return
 				}
 			}
 		}
+		respPkg.
 
-		// No valid JWT → 401
-		writeError(w, http.StatusUnauthorized, "authentication required")
+			// No valid JWT → 401
+			WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
 	}
 }
 

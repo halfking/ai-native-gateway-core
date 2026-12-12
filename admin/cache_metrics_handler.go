@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // CacheMetricsHandler handles cache metrics queries (docs/omni-ref3 D2).
@@ -77,7 +78,7 @@ func (h *CacheMetricsHandler) handleSummary(w http.ResponseWriter, r *http.Reque
 
 	err := h.db.QueryRow(r.Context(), query, args...).Scan(&overallHits, &overallMisses, &overallTokensSaved)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "query failed"})
+		respPkg.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "query failed"})
 		return
 	}
 
@@ -106,7 +107,7 @@ func (h *CacheMetricsHandler) handleSummary(w http.ResponseWriter, r *http.Reque
 
 	rows, err := h.db.Query(r.Context(), query, args...)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "query failed"})
+		respPkg.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "query failed"})
 		return
 	}
 	defer rows.Close()
@@ -136,8 +137,7 @@ func (h *CacheMetricsHandler) handleSummary(w http.ResponseWriter, r *http.Reque
 	if writeAggRowsErr(w, r.Context(), "cacheMetrics.handleSummary.byLayer", rows.Err()) {
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"overall": map[string]any{
 			"hits":         overallHits,
 			"misses":       overallMisses,
@@ -214,7 +214,7 @@ func (h *CacheMetricsHandler) handleTimeline(w http.ResponseWriter, r *http.Requ
 
 	rows, err := h.db.Query(r.Context(), query, args...)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "query failed"})
+		respPkg.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "query failed"})
 		return
 	}
 	defer rows.Close()
@@ -246,6 +246,5 @@ func (h *CacheMetricsHandler) handleTimeline(w http.ResponseWriter, r *http.Requ
 	if writeAggRowsErr(w, r.Context(), "cacheMetrics.handleTimeline", rows.Err()) {
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{"buckets": buckets})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"buckets": buckets})
 }

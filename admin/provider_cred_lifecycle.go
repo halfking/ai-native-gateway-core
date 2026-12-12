@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/internal/modelresponse"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/provider"
 )
 
@@ -70,21 +71,21 @@ func (h *Handler) revealCredential(w http.ResponseWriter, r *http.Request, provi
 		WHERE id = $1 AND provider_id = $2 AND status NOT IN ('disabled', 'deleted')
 	`, credID, providerID).Scan(&ciphertext)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "credential not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 		return
 	}
 	if len(ciphertext) == 0 {
-		writeError(w, http.StatusNotFound, "no secret stored")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "no secret stored", nil)
 		return
 	}
 
 	plaintext, err := h.decryptCredStr(string(ciphertext))
 	if err != nil {
 		slog.Warn("credential decrypt failed", "credential_id", credID, "error", err)
-		writeError(w, http.StatusInternalServerError, "decryption failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "decryption failed", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"credential_id": credID,
 		"api_key":       plaintext,
 	})
@@ -98,11 +99,11 @@ func (h *Handler) updateCredentialLifecycle(w http.ResponseWriter, r *http.Reque
 		LifecycleStatus string `json:"lifecycle_status"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	if !isCredentialLifecycleStatus(req.LifecycleStatus) {
-		writeError(w, http.StatusBadRequest, "invalid lifecycle_status")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid lifecycle_status", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -110,15 +111,15 @@ func (h *Handler) updateCredentialLifecycle(w http.ResponseWriter, r *http.Reque
 	updated, err := setCredentialLifecycleStatus(ctx, h.db, providerID, credID, req.LifecycleStatus)
 	if err != nil {
 		slog.Error("update credential lifecycle failed", "provider_id", providerID, "credential_id", credID, "lifecycle_status", req.LifecycleStatus, "error", err)
-		writeError(w, http.StatusInternalServerError, "update credential lifecycle failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "update credential lifecycle failed", nil)
 		return
 	}
 	if !updated {
-		writeError(w, http.StatusNotFound, "credential not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 		return
 	}
 	provider.InvalidateAllCandidateCache()
-	writeJSON(w, http.StatusOK, map[string]string{"message": "updated"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "updated"})
 }
 
 func (h *Handler) resetCredentialAvailability(w http.ResponseWriter, r *http.Request, providerID, credID int) {
@@ -131,15 +132,15 @@ func (h *Handler) resetCredentialAvailability(w http.ResponseWriter, r *http.Req
 		WHERE id = $1 AND provider_id = $2 AND status <> 'deleted'
 	`, credID, providerID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "reset availability failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "reset availability failed", nil)
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "credential not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 		return
 	}
 	provider.InvalidateAllCandidateCache()
-	writeJSON(w, http.StatusOK, map[string]string{"message": "reset"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "reset"})
 }
 
 func (h *Handler) resetCredentialQuota(w http.ResponseWriter, r *http.Request, providerID, credID int) {
@@ -153,15 +154,15 @@ func (h *Handler) resetCredentialQuota(w http.ResponseWriter, r *http.Request, p
 		WHERE id = $1 AND provider_id = $2 AND status <> 'deleted'
 	`, credID, providerID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "reset quota failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "reset quota failed", nil)
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "credential not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 		return
 	}
 	provider.InvalidateAllCandidateCache()
-	writeJSON(w, http.StatusOK, map[string]string{"message": "reset"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "reset"})
 }
 
 func (h *Handler) startCheckCredentialHealth(w http.ResponseWriter, r *http.Request, providerID, credID int) {
@@ -176,8 +177,7 @@ func (h *Handler) startCheckCredentialHealth(w http.ResponseWriter, r *http.Requ
 	}
 
 	go h.runHealthCheck(providerID, credID, model, taskID)
-
-	writeJSON(w, http.StatusAccepted, map[string]any{"task_id": taskID, "status": "running"})
+	respPkg.WriteJSON(w, http.StatusAccepted, map[string]any{"task_id": taskID, "status": "running"})
 }
 
 func (h *Handler) runHealthCheck(providerID, credID int, model string, taskID int64) {
@@ -407,7 +407,7 @@ func (h *Handler) checkCredentialHealth(w http.ResponseWriter, r *http.Request, 
 		writeLookupErr(w, "credential not found", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	respPkg.WriteJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) batchRecoverCredentials(w http.ResponseWriter, r *http.Request, providerID int) {
@@ -425,7 +425,7 @@ func (h *Handler) batchRecoverCredentials(w http.ResponseWriter, r *http.Request
 		  AND status = 'active'
 	`, providerID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "credential recovery failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "credential recovery failed", nil)
 		return
 	}
 	recoveredCreds := int(credTag.RowsAffected())
@@ -446,8 +446,7 @@ func (h *Handler) batchRecoverCredentials(w http.ResponseWriter, r *http.Request
 	if err == nil {
 		recoveredOffers = int(offerTag.RowsAffected())
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"recovered_credentials": recoveredCreds,
 		"recovered_offers":      recoveredOffers,
 	})
@@ -465,7 +464,7 @@ func (h *Handler) getCredentialUsage(w http.ResponseWriter, r *http.Request, cre
 		WHERE c.id = $1 AND c.tenant_id = 'default'
 	`, credID).Scan(&label, &status, &providerName)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "credential not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 		return
 	}
 
@@ -486,8 +485,7 @@ func (h *Handler) getCredentialUsage(w http.ResponseWriter, r *http.Request, cre
 		       COALESCE(SUM(CASE WHEN success THEN 1 ELSE 0 END)::FLOAT / NULLIF(COUNT(*),0), 1.0)
 		FROM `+usageTable+` WHERE credential_id = $1 AND tenant_id = 'default' AND ts >= now() - ($2 * INTERVAL '1 day')
 	`, credID, days).Scan(&reqCount, &promptTok, &compTok, &cost, &avgLatency, &successRate)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"credential_id":     credID,
 		"label":             label,
 		"status":            status,

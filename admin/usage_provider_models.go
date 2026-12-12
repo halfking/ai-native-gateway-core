@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/csv"
 	"fmt"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -33,12 +34,12 @@ func (h *Handler) usageProviderModels(w http.ResponseWriter, r *http.Request, pr
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
 	if !h.providerExists(ctx, providerID) {
-		writeError(w, http.StatusNotFound, "provider not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "provider not found", nil)
 		return
 	}
 	startTime, endTime, rangeErr := resolveUsageTimeRange(r, 30)
 	if rangeErr != nil {
-		writeError(w, http.StatusBadRequest, rangeErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, rangeErr.Error(), nil)
 		return
 	}
 	limit := queryInt(r, "limit", 100)
@@ -88,19 +89,19 @@ func (h *Handler) usageProviderModels(w http.ResponseWriter, r *http.Request, pr
 	if writeAggRowsErr(w, r.Context(), "usage provider models", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	respPkg.WriteJSON(w, http.StatusOK, out)
 }
 
 func (h *Handler) usageProviderDailyModels(w http.ResponseWriter, r *http.Request, providerID int) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	if !h.providerExists(ctx, providerID) {
-		writeError(w, http.StatusNotFound, "provider not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "provider not found", nil)
 		return
 	}
 	startTime, endTime, rangeErr := resolveUsageTimeRange(r, 30)
 	if rangeErr != nil {
-		writeError(w, http.StatusBadRequest, rangeErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, rangeErr.Error(), nil)
 		return
 	}
 	tid := EffectiveTenantIDAll(r)
@@ -138,7 +139,7 @@ func (h *Handler) usageProviderDailyModels(w http.ResponseWriter, r *http.Reques
 	if writeAggRowsErr(w, r.Context(), "usage provider daily models", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	respPkg.WriteJSON(w, http.StatusOK, out)
 }
 
 // usageProviderDetailExport streams per-provider daily model CSV (reconciliation).
@@ -146,7 +147,7 @@ func (h *Handler) usageProviderDetailExport(w http.ResponseWriter, r *http.Reque
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	if !h.providerExists(ctx, providerID) {
-		writeError(w, http.StatusNotFound, "provider not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "provider not found", nil)
 		return
 	}
 	var name, code string
@@ -157,7 +158,7 @@ func (h *Handler) usageProviderDetailExport(w http.ResponseWriter, r *http.Reque
 
 	startTime, endTime, rangeErr := resolveUsageTimeRange(r, 30)
 	if rangeErr != nil {
-		writeError(w, http.StatusBadRequest, rangeErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, rangeErr.Error(), nil)
 		return
 	}
 	tid := EffectiveTenantIDAll(r)

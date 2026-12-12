@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 var partitionNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*_[0-9]{4}_[0-9]{2}$`)
@@ -63,9 +64,10 @@ func rejectRetiredV1Promote(w http.ResponseWriter, table string) bool {
 	if reason == "" {
 		return false
 	}
-	// 409 Conflict: the request is well-formed and the table exists, but the
-	// family is in the retired state. 400 would blame the request instead.
-	writeError(w, http.StatusConflict, reason)
+	respPkg.
+		// 409 Conflict: the request is well-formed and the table exists, but the
+		// family is in the retired state. 400 would blame the request instead.
+		WriteJSONError(w, http.StatusConflict, reason, nil)
 	return true
 }
 
@@ -330,16 +332,16 @@ func (h *Handler) handleDataLifecyclePromoteHotAsync(w http.ResponseWriter, r *h
 
 func (h *Handler) handleDataLifecyclePromoteHotAsyncWithDB(w http.ResponseWriter, r *http.Request, db hotPromoteDB) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var req promoteHotAsyncRequest
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body: "+err.Error(), nil)
 		return
 	}
 	if _, ok := hotPromoteTableMap[req.TableName]; !ok {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("invalid table_name: %s", req.TableName))
+		respPkg.WriteJSONError(w, http.StatusBadRequest, fmt.Sprintf("invalid table_name: %s", req.TableName), nil)
 		return
 	}
 	// Retired v1 family (migration 860 + stop-write): refuse the manual leg
@@ -357,7 +359,7 @@ func (h *Handler) handleDataLifecyclePromoteHotAsyncWithDB(w http.ResponseWriter
 	// cutoff=now() 清空整个 hot 表（迁移 638 已在 SQL 侧加同样 guard），
 	// 这里提前拒绝，错误信息与语义保持一致：必须是正数。
 	if retentionHours <= 0 {
-		writeError(w, http.StatusBadRequest, "retention_hours must be positive")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "retention_hours must be positive", nil)
 		return
 	}
 	if req.BatchSize <= 0 {
@@ -562,7 +564,7 @@ func (h *Handler) findRunningJobForTable(tableName string) *HotPromoteJob {
 // handleDataLifecycleHotJob GET /api/admin/data-lifecycle/hot/job/{id}
 func (h *Handler) handleDataLifecycleHotJob(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	// path 形如 /api/admin/data-lifecycle/hot/job/{id}（由 mux 路由）
@@ -570,12 +572,12 @@ func (h *Handler) handleDataLifecycleHotJob(w http.ResponseWriter, r *http.Reque
 	id := strings.TrimPrefix(r.URL.Path, "/api/admin/data-lifecycle/hot/job/")
 	id = strings.TrimSpace(id)
 	if id == "" {
-		writeError(w, http.StatusBadRequest, "job id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "job id is required", nil)
 		return
 	}
 	job, ok := h.hotJobMgr.get(id)
 	if !ok {
-		writeError(w, http.StatusNotFound, "job not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "job not found", nil)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -590,7 +592,7 @@ func (h *Handler) handleDataLifecycleHotJob(w http.ResponseWriter, r *http.Reque
 // 列出任务；可选 ?table=xxx 过滤指定表的任务。
 func (h *Handler) handleDataLifecycleHotJobs(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	tableFilter := r.URL.Query().Get("table")
@@ -620,23 +622,23 @@ func (h *Handler) handleDataLifecycleHotJobs(w http.ResponseWriter, r *http.Requ
 // runHotPromoteJob 的 select 会捕获并把状态写为 cancelled。
 func (h *Handler) handleDataLifecycleHotJobCancel(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	id := strings.TrimPrefix(r.URL.Path, "/api/admin/data-lifecycle/hot/job/")
 	id = strings.TrimSuffix(id, "/cancel")
 	id = strings.TrimSpace(id)
 	if id == "" {
-		writeError(w, http.StatusBadRequest, "job id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "job id is required", nil)
 		return
 	}
 	job, ok := h.hotJobMgr.get(id)
 	if !ok {
-		writeError(w, http.StatusNotFound, "job not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "job not found", nil)
 		return
 	}
 	if job.Status != HotJobStatusPending && job.Status != HotJobStatusRunning {
-		writeError(w, http.StatusConflict, fmt.Sprintf("job already in terminal state: %s", job.Status))
+		respPkg.WriteJSONError(w, http.StatusConflict, fmt.Sprintf("job already in terminal state: %s", job.Status), nil)
 		return
 	}
 	if job.cancelFn != nil {
@@ -688,12 +690,12 @@ func (h *Handler) handleDataLifecyclePromoteHot(w http.ResponseWriter, r *http.R
 
 func (h *Handler) handleDataLifecyclePromoteHotWithDB(w http.ResponseWriter, r *http.Request, db hotPromoteDB) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var req promoteHotRequest
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body: "+err.Error(), nil)
 		return
 	}
 
@@ -705,7 +707,7 @@ func (h *Handler) handleDataLifecyclePromoteHotWithDB(w http.ResponseWriter, r *
 		retentionHours = *req.RetentionHours
 	}
 	if retentionHours <= 0 {
-		writeError(w, http.StatusBadRequest, "retention_hours must be positive")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "retention_hours must be positive", nil)
 		return
 	}
 	if req.BatchSize == 0 {
@@ -717,7 +719,7 @@ func (h *Handler) handleDataLifecyclePromoteHotWithDB(w http.ResponseWriter, r *
 
 	fnName, ok := hotPromoteTableMap[req.TableName]
 	if !ok {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("invalid table_name: %s", req.TableName))
+		respPkg.WriteJSONError(w, http.StatusBadRequest, fmt.Sprintf("invalid table_name: %s", req.TableName), nil)
 		return
 	}
 	// Retired v1 family — same gate as the async leg above.
@@ -836,7 +838,7 @@ type dropPartitionResponse struct {
 // 前端用于显示 cron 状态卡片。
 func (h *Handler) handleDataLifecycleHotCronStats(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.hotCron == nil {
@@ -853,24 +855,24 @@ func (h *Handler) handleDataLifecycleHotCronStats(w http.ResponseWriter, r *http
 // 同步模式（保留兼容）。推荐使用 /drop-async + GET /jobs/{id} 实现非阻塞。
 func (h *Handler) handleDataLifecycleDropPartition(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var req dropPartitionRequest
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body: "+err.Error(), nil)
 		return
 	}
 	if !req.Confirm {
-		writeError(w, http.StatusBadRequest, "confirm must be true to execute drop operation")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "confirm must be true to execute drop operation", nil)
 		return
 	}
 	if req.PartitionName == "" || !validPartitionName(req.PartitionName) {
-		writeError(w, http.StatusBadRequest, "invalid partition_name")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid partition_name", nil)
 		return
 	}
 	if strings.HasSuffix(req.PartitionName, "_hot") {
-		writeError(w, http.StatusBadRequest, "cannot drop hot tables, use promote instead")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "cannot drop hot tables, use promote instead", nil)
 		return
 	}
 
@@ -953,24 +955,24 @@ type dropPartitionAsyncRequest struct {
 // 前端通过 GET /api/admin/data-lifecycle/jobs/{id} 轮询状态。
 func (h *Handler) handleDataLifecycleDropPartitionAsync(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var req dropPartitionAsyncRequest
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body: "+err.Error(), nil)
 		return
 	}
 	if !req.Confirm {
-		writeError(w, http.StatusBadRequest, "confirm must be true to execute drop operation")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "confirm must be true to execute drop operation", nil)
 		return
 	}
 	if req.PartitionName == "" || !validPartitionName(req.PartitionName) {
-		writeError(w, http.StatusBadRequest, "invalid partition_name")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid partition_name", nil)
 		return
 	}
 	if strings.HasSuffix(req.PartitionName, "_hot") {
-		writeError(w, http.StatusBadRequest, "cannot drop hot tables, use promote instead")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "cannot drop hot tables, use promote instead", nil)
 		return
 	}
 

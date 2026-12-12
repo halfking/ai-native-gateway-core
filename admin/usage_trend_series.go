@@ -55,6 +55,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/maas"
 )
 
@@ -261,16 +262,16 @@ func usageTrendSource(f usageTrendFilters) string {
 
 func (h *Handler) usageTrendSeries(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	tr, rangeErr := boardTimeRangeFromRequest(r)
 	if rangeErr != nil {
-		writeError(w, http.StatusBadRequest, rangeErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, rangeErr.Error(), nil)
 		return
 	}
 	f := usageTrendFiltersFromRequest(r)
@@ -292,7 +293,7 @@ func (h *Handler) usageTrendSeries(w http.ResponseWriter, r *http.Request) {
 			// 全新安装可能还没有 rollup 表/当月视图 —— 返回空序列而不是 500。
 			// 2026-10-03: 原为空序列无标记，图上与「这段时间真的零用量」同形。
 			view := ReportMissingRelation(slog.Default(), "usageTrendSeries", err)
-			writeJSON(w, http.StatusOK, usageTrendSeriesResponse{
+			respPkg.WriteJSON(w, http.StatusOK, usageTrendSeriesResponse{
 				Start:          tr.Start.UTC().Format(time.RFC3339),
 				End:            tr.End.UTC().Format(time.RFC3339),
 				BucketMinutes:  tr.trendBucketMinutes(),
@@ -324,8 +325,7 @@ func (h *Handler) usageTrendSeries(w http.ResponseWriter, r *http.Request) {
 	if series == nil {
 		series = []usageTrendSeries{}
 	}
-
-	writeJSON(w, http.StatusOK, usageTrendSeriesResponse{
+	respPkg.WriteJSON(w, http.StatusOK, usageTrendSeriesResponse{
 		Start:         tr.Start.UTC().Format(time.RFC3339),
 		End:           tr.End.UTC().Format(time.RFC3339),
 		BucketMinutes: tr.trendBucketMinutes(),
@@ -337,16 +337,16 @@ func (h *Handler) usageTrendSeries(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) usageTrendModels(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	tr, rangeErr := boardTimeRangeFromRequest(r)
 	if rangeErr != nil {
-		writeError(w, http.StatusBadRequest, rangeErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, rangeErr.Error(), nil)
 		return
 	}
 	f := usageTrendFiltersFromRequest(r)
@@ -366,7 +366,7 @@ func (h *Handler) usageTrendModels(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if IsMissingRelationError(err) {
 			view := ReportMissingRelation(slog.Default(), "usageTrendModels", err)
-			writeJSON(w, http.StatusOK, usageTrendModelsResponse{
+			respPkg.WriteJSON(w, http.StatusOK, usageTrendModelsResponse{
 				Start:          tr.Start.UTC().Format(time.RFC3339),
 				End:            tr.End.UTC().Format(time.RFC3339),
 				Source:         source,
@@ -384,7 +384,7 @@ func (h *Handler) usageTrendModels(w http.ResponseWriter, r *http.Request) {
 	if models == nil {
 		models = []usageTrendModelEntry{}
 	}
-	writeJSON(w, http.StatusOK, usageTrendModelsResponse{
+	respPkg.WriteJSON(w, http.StatusOK, usageTrendModelsResponse{
 		Start:  tr.Start.UTC().Format(time.RFC3339),
 		End:    tr.End.UTC().Format(time.RFC3339),
 		Source: source,

@@ -8,6 +8,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -182,6 +183,6 @@ func (h *Handler) tryTenantStatsFromDailyRollup(w http.ResponseWriter, ctx conte
 	if s.Daily == nil {
 		s.Daily = []tenantDailyStat{}
 	}
-	writeJSON(w, http.StatusOK, s)
+	respPkg.WriteJSON(w, http.StatusOK, s)
 	return true
 }

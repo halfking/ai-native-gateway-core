@@ -7,6 +7,7 @@
 //     （cost_reconciliation 等），派生自 handler 装配；
 //   - GET /api/v2/capabilities（cmd/gateway/capabilities.go）：平台成熟度
 //     发现文档（GW-0.2），service 级 features 阶梯。
+//
 // 三者同名不同物是历史分层；本端点是唯一消费 internal/capability.Registry
 // 的只读面。
 //
@@ -21,6 +22,7 @@ import (
 	"net/http"
 
 	"github.com/kaixuan/llm-gateway-go/internal/capability"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // capabilityCatalogResponse 是 GET /api/capabilities 的载荷。
@@ -34,13 +36,13 @@ type capabilityCatalogResponse struct {
 // createKey/updateKeyCapabilities 的校验路径同款做法（单一事实源）。
 func (h *Handler) handleCapabilityCatalog(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if !requireUserManager(w, r) {
 		return
 	}
-	writeJSON(w, http.StatusOK, capabilityCatalogResponse{
+	respPkg.WriteJSON(w, http.StatusOK, capabilityCatalogResponse{
 		Capabilities: capability.NewRegistry().List(),
 	})
 }

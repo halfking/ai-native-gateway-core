@@ -16,6 +16,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/credentialhealth"
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
 	"github.com/kaixuan/llm-gateway-go/internal/jsoncol"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/provider"
 	"github.com/redis/go-redis/v9"
 )
@@ -669,7 +670,7 @@ type WindowStats struct {
 // h.db as a public field.
 func (m *CredentialMonitorHandlers) handleMonitorSummary(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -680,7 +681,7 @@ func (m *CredentialMonitorHandlers) handleMonitorSummary(w http.ResponseWriter, 
 	// credential inventory. Same hole audit #154 closed on model-history;
 	// restrict to super_admin / admin_key / tenant_admin.
 	if !IsTenantAdmin(r) && !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "administrator role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "administrator role required", nil)
 		return
 	}
 
@@ -713,7 +714,7 @@ func (m *CredentialMonitorHandlers) handleMonitorSummary(w http.ResponseWriter, 
 	for {
 		if cached, created, expires, ok := monitorSummaryCache.get(cacheKey); ok {
 			cached["meta"] = monitorSummaryMeta(created, expires, true, 0)
-			writeJSON(w, http.StatusOK, cached)
+			respPkg.WriteJSON(w, http.StatusOK, cached)
 			return
 		}
 		flight, leader := monitorSummaryCache.begin(cacheKey)
@@ -724,7 +725,7 @@ func (m *CredentialMonitorHandlers) handleMonitorSummary(w http.ResponseWriter, 
 		select {
 		case <-flight:
 		case <-ctx.Done():
-			writeError(w, http.StatusGatewayTimeout, "monitor summary timed out waiting for refresh")
+			respPkg.WriteJSONError(w, http.StatusGatewayTimeout, "monitor summary timed out waiting for refresh", nil)
 			return
 		}
 	}
@@ -746,7 +747,7 @@ func (m *CredentialMonitorHandlers) handleMonitorSummary(w http.ResponseWriter, 
 	//   ② 在**首次真正访问 db 之前**、且在缓存命中之后
 	//      ⇒ 缓存命中时不需要 DB，不该被 nil-db 拦下。
 	if m == nil || m.h == nil || (m.summaryDB == nil && m.h.db == nil) {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -771,7 +772,7 @@ func (m *CredentialMonitorHandlers) handleMonitorSummary(w http.ResponseWriter, 
 	expiresAt := generatedAt.Add(monitorSummaryCache.ttl)
 	resp["meta"] = monitorSummaryMeta(generatedAt, expiresAt, false, time.Since(queryStart))
 	monitorSummaryCache.set(cacheKey, resp, generatedAt)
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // handleSlidingWindow returns raw sliding window data for a credential.
@@ -796,7 +797,7 @@ func (m *CredentialMonitorHandlers) handleMonitorSummary(w http.ResponseWriter, 
 // session-turn fallback which carries the tenant_id filter.
 func (m *CredentialMonitorHandlers) handleSlidingWindow(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -807,7 +808,7 @@ func (m *CredentialMonitorHandlers) handleSlidingWindow(w http.ResponseWriter, r
 	// any credential_id. Same standard audit #154 applied to model-history;
 	// restrict to super_admin / admin_key / tenant_admin.
 	if !IsTenantAdmin(r) && !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "administrator role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "administrator role required", nil)
 		return
 	}
 
@@ -822,15 +823,15 @@ func (m *CredentialMonitorHandlers) handleSlidingWindow(w http.ResponseWriter, r
 	limit := queryInt(r, "limit", 50) // default 50, show most recent 50 entries
 
 	if credentialID == 0 {
-		writeError(w, http.StatusBadRequest, "credential_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "credential_id required", nil)
 		return
 	}
 	if model == "" {
-		writeError(w, http.StatusBadRequest, "model required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "model required", nil)
 		return
 	}
 	if limit < 1 || limit > 500 {
-		writeError(w, http.StatusBadRequest, "limit must be 1-500")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "limit must be 1-500", nil)
 		return
 	}
 
@@ -863,7 +864,7 @@ func (m *CredentialMonitorHandlers) handleSlidingWindow(w http.ResponseWriter, r
 	if len(entries) == 0 {
 		source = "session_turns"
 		if m.h == nil || m.h.db == nil {
-			writeError(w, http.StatusServiceUnavailable, "database not configured")
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 			return
 		}
 		rlEntries, err := m.slidingWindowFromRequestLogs(ctx, credentialID, model, minutes, limit, tenantID)
@@ -887,8 +888,7 @@ func (m *CredentialMonitorHandlers) handleSlidingWindow(w http.ResponseWriter, r
 	}
 
 	stats := credentialhealth.ComputeStats(entries)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"credential_id":  credentialID,
 		"model":          model,
 		"window_minutes": minutes,
@@ -1173,7 +1173,7 @@ func (m *CredentialMonitorHandlers) slidingWindowFromRequestLogs(ctx context.Con
 // Body: {"credential_id": 123, "reason": "手动恢复"}
 func (m *CredentialMonitorHandlers) handlePromote(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -1187,7 +1187,7 @@ func (m *CredentialMonitorHandlers) handlePromote(w http.ResponseWriter, r *http
 	// 顺序：**角色门在 nil-db 检查之前** —— 未授权者应得 403 而不是 503
 	// （503 会泄露「DB 是否已配置」，与读侧 role gate 判据同一条口径）。
 	if !IsTenantAdmin(r) && !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "administrator role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "administrator role required", nil)
 		return
 	}
 	if RequireSuperAdminForWrite(w, r) {
@@ -1199,12 +1199,12 @@ func (m *CredentialMonitorHandlers) handlePromote(w http.ResponseWriter, r *http
 		Reason       string `json:"reason"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON", nil)
 		return
 	}
 
 	if req.CredentialID == 0 {
-		writeError(w, http.StatusBadRequest, "credential_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "credential_id required", nil)
 		return
 	}
 
@@ -1213,7 +1213,7 @@ func (m *CredentialMonitorHandlers) handlePromote(w http.ResponseWriter, r *http
 
 	// Force recover: set availability_state = 'ready', clear recover_at
 	if m == nil || m.h == nil || m.h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -1236,8 +1236,7 @@ func (m *CredentialMonitorHandlers) handlePromote(w http.ResponseWriter, r *http
 		"reason": req.Reason,
 	})
 	monitorSummaryCache.invalidateCredential(req.CredentialID)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"message": "credential promoted",
 	})
@@ -1248,7 +1247,7 @@ func (m *CredentialMonitorHandlers) handlePromote(w http.ResponseWriter, r *http
 // Body: {"credential_id": 123, "reason": "手动降级", "recover_after_hours": 2}
 func (m *CredentialMonitorHandlers) handleDemote(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -1262,7 +1261,7 @@ func (m *CredentialMonitorHandlers) handleDemote(w http.ResponseWriter, r *http.
 	// 顺序：**角色门在 nil-db 检查之前** —— 未授权者应得 403 而不是 503
 	// （503 会泄露「DB 是否已配置」，与读侧 role gate 判据同一条口径）。
 	if !IsTenantAdmin(r) && !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "administrator role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "administrator role required", nil)
 		return
 	}
 	if RequireSuperAdminForWrite(w, r) {
@@ -1275,12 +1274,12 @@ func (m *CredentialMonitorHandlers) handleDemote(w http.ResponseWriter, r *http.
 		RecoverAfterHours float64 `json:"recover_after_hours"` // default 2
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON", nil)
 		return
 	}
 
 	if req.CredentialID == 0 {
-		writeError(w, http.StatusBadRequest, "credential_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "credential_id required", nil)
 		return
 	}
 	if req.RecoverAfterHours == 0 {
@@ -1293,7 +1292,7 @@ func (m *CredentialMonitorHandlers) handleDemote(w http.ResponseWriter, r *http.
 	recoverAt := time.Now().Add(time.Duration(req.RecoverAfterHours * float64(time.Hour)))
 
 	if m == nil || m.h == nil || m.h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -1318,8 +1317,7 @@ func (m *CredentialMonitorHandlers) handleDemote(w http.ResponseWriter, r *http.
 		"recover_at":          recoverAt.Format(time.RFC3339),
 	})
 	monitorSummaryCache.invalidateCredential(req.CredentialID)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"success":    true,
 		"message":    "credential demoted",
 		"recover_at": recoverAt.Format(time.RFC3339),
@@ -1331,7 +1329,7 @@ func (m *CredentialMonitorHandlers) handleDemote(w http.ResponseWriter, r *http.
 // Body: {"credential_id": 123, "concurrency_limit_auto": 10, "reason": "手动调整"}
 func (m *CredentialMonitorHandlers) handleSetConcurrencyAuto(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -1345,7 +1343,7 @@ func (m *CredentialMonitorHandlers) handleSetConcurrencyAuto(w http.ResponseWrit
 	// 顺序：**角色门在 nil-db 检查之前** —— 未授权者应得 403 而不是 503
 	// （503 会泄露「DB 是否已配置」，与读侧 role gate 判据同一条口径）。
 	if !IsTenantAdmin(r) && !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "administrator role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "administrator role required", nil)
 		return
 	}
 	if RequireSuperAdminForWrite(w, r) {
@@ -1358,16 +1356,16 @@ func (m *CredentialMonitorHandlers) handleSetConcurrencyAuto(w http.ResponseWrit
 		Reason               string `json:"reason"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON", nil)
 		return
 	}
 
 	if req.CredentialID == 0 {
-		writeError(w, http.StatusBadRequest, "credential_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "credential_id required", nil)
 		return
 	}
 	if req.ConcurrencyLimitAuto < 1 {
-		writeError(w, http.StatusBadRequest, "concurrency_limit_auto must be >= 1")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "concurrency_limit_auto must be >= 1", nil)
 		return
 	}
 
@@ -1375,7 +1373,7 @@ func (m *CredentialMonitorHandlers) handleSetConcurrencyAuto(w http.ResponseWrit
 	defer cancel()
 
 	if m == nil || m.h == nil || m.h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -1396,8 +1394,7 @@ func (m *CredentialMonitorHandlers) handleSetConcurrencyAuto(w http.ResponseWrit
 		"reason":                 req.Reason,
 	})
 	monitorSummaryCache.invalidateCredential(req.CredentialID)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"message": "concurrency_limit_auto updated",
 	})
@@ -1474,7 +1471,7 @@ func validateModelToggleRequest(req *modelToggleRequest) error {
 // Body: {"credential_id": 11, "raw_model_name": "gpt-4o", "action": "offline", "reason": "误判 broken"}
 func (m *CredentialMonitorHandlers) handleModelToggle(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -1488,24 +1485,24 @@ func (m *CredentialMonitorHandlers) handleModelToggle(w http.ResponseWriter, r *
 	// 顺序：**角色门在 nil-db 检查之前** —— 未授权者应得 403 而不是 503
 	// （503 会泄露「DB 是否已配置」，与读侧 role gate 判据同一条口径）。
 	if !IsTenantAdmin(r) && !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "administrator role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "administrator role required", nil)
 		return
 	}
 	if RequireSuperAdminForWrite(w, r) {
 		return
 	}
 	if m == nil || m.h == nil || m.h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
 	var req modelToggleRequest
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON", nil)
 		return
 	}
 	if err := validateModelToggleRequest(&req); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	reason := strings.TrimSpace(req.Reason)
@@ -1532,7 +1529,7 @@ func (m *CredentialMonitorHandlers) handleModelToggle(w http.ResponseWriter, r *
 		FOR UPDATE OF cmb
 	`, req.CredentialID, req.RawModel).Scan(&prevAvailable, &prevReason); err != nil {
 		if err == pgx.ErrNoRows {
-			writeError(w, http.StatusNotFound, "binding not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "binding not found", nil)
 			return
 		}
 		writeInternalWriteErr(w, "credential lookup failed", err)
@@ -1599,9 +1596,9 @@ func (m *CredentialMonitorHandlers) handleModelToggle(w http.ResponseWriter, r *
 		// probe consensus and should be re-evaluated by TriggerManual or
 		// a natural cycle, not by an operator clicking "online".
 		if prevReason == nil || *prevReason != "manual_offline" {
-			writeError(w, http.StatusConflict,
+			respPkg.WriteJSONError(w, http.StatusConflict,
 				"binding is not in manual_offline state (current: "+
-					strconvIfaceDeref(prevReason)+"); only manual_offline can be toggled back to online")
+					strconvIfaceDeref(prevReason)+"); only manual_offline can be toggled back to online", nil)
 			return
 		}
 		if _, err := tx.Exec(ctx, `
@@ -1685,8 +1682,7 @@ func (m *CredentialMonitorHandlers) handleModelToggle(w http.ResponseWriter, r *
 	)
 
 	monitorSummaryCache.invalidateCredential(req.CredentialID)
-
-	writeJSON(w, http.StatusOK, ModelToggleResponse{
+	respPkg.WriteJSON(w, http.StatusOK, ModelToggleResponse{
 		Success:           true,
 		Available:         newAvailable,
 		UnavailableReason: newReason,
@@ -1840,7 +1836,7 @@ func runModelHistory(ctx context.Context, db pgxQueryer, credentialID int, rawMo
 // it against a pgxmock pool without exporting h.db as a public field.
 func (m *CredentialMonitorHandlers) handleModelHistory(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	// 2026-10-16 audit #154: role gate (before nil-DB 503 so unauthorised
@@ -1851,11 +1847,11 @@ func (m *CredentialMonitorHandlers) handleModelHistory(w http.ResponseWriter, r 
 	// role=user caller passes "" through and sees every tenant's history.
 	// Restrict to super_admin / admin_key / tenant_admin.
 	if !IsTenantAdmin(r) && !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "administrator role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "administrator role required", nil)
 		return
 	}
 	if m.h == nil || m.h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -1863,15 +1859,15 @@ func (m *CredentialMonitorHandlers) handleModelHistory(w http.ResponseWriter, r 
 	rawModel := queryString(r, "raw_model_name")
 	limit := queryInt(r, "limit", 50)
 	if credentialID == 0 {
-		writeError(w, http.StatusBadRequest, "credential_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "credential_id required", nil)
 		return
 	}
 	if rawModel == "" {
-		writeError(w, http.StatusBadRequest, "raw_model_name required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "raw_model_name required", nil)
 		return
 	}
 	if limit < 1 || limit > 200 {
-		writeError(w, http.StatusBadRequest, "limit must be 1-200")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "limit must be 1-200", nil)
 		return
 	}
 
@@ -1887,8 +1883,7 @@ func (m *CredentialMonitorHandlers) handleModelHistory(w http.ResponseWriter, r 
 		writeInternalErr(w, "internal error (see server logs)", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"credential_id":  credentialID,
 		"raw_model_name": rawModel,
 		"events":         events,
@@ -2034,7 +2029,7 @@ func runCredentialDecisions(ctx context.Context, db pgxQueryer, p credentialDeci
 // public field.
 func (m *CredentialMonitorHandlers) handleCredentialDecisions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -2047,17 +2042,17 @@ func (m *CredentialMonitorHandlers) handleCredentialDecisions(w http.ResponseWri
 	// ⇒ 与审计 #154 在 model-history 上关掉的洞是同一个。
 	// 位置放在 nil-db 门**之前**：未授权者拿 403，不泄露 DB 是否配置。
 	if !IsTenantAdmin(r) && !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "administrator role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "administrator role required", nil)
 		return
 	}
 	if m.h == nil || m.h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
 	credentialID := queryInt(r, "credential_id", 0)
 	if credentialID == 0 {
-		writeError(w, http.StatusBadRequest, "credential_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "credential_id required", nil)
 		return
 	}
 
@@ -2085,8 +2080,7 @@ func (m *CredentialMonitorHandlers) handleCredentialDecisions(w http.ResponseWri
 		writeInternalErr(w, "internal error (see server logs)", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"credential_id": credentialID,
 		"decisions":     decisions,
 		"total":         len(decisions),
@@ -2101,7 +2095,7 @@ func (m *CredentialMonitorHandlers) handleCredentialDecisions(w http.ResponseWri
 // for operators who need to undo a manual disable without going through the full promote flow.
 func (m *CredentialMonitorHandlers) handleClearManualDisabled(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -2115,7 +2109,7 @@ func (m *CredentialMonitorHandlers) handleClearManualDisabled(w http.ResponseWri
 	// 顺序：**角色门在 nil-db 检查之前** —— 未授权者应得 403 而不是 503
 	// （503 会泄露「DB 是否已配置」，与读侧 role gate 判据同一条口径）。
 	if !IsTenantAdmin(r) && !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "administrator role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "administrator role required", nil)
 		return
 	}
 	if RequireSuperAdminForWrite(w, r) {
@@ -2127,15 +2121,15 @@ func (m *CredentialMonitorHandlers) handleClearManualDisabled(w http.ResponseWri
 		Reason       string `json:"reason"`
 	}
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid json", nil)
 		return
 	}
 	if req.CredentialID == 0 {
-		writeError(w, http.StatusBadRequest, "credential_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "credential_id required", nil)
 		return
 	}
 	if req.Reason == "" {
-		writeError(w, http.StatusBadRequest, "reason required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "reason required", nil)
 		return
 	}
 
@@ -2157,13 +2151,13 @@ func (m *CredentialMonitorHandlers) handleClearManualDisabled(w http.ResponseWri
 	var currentDisabled bool
 	checkQ := fmt.Sprintf("SELECT true, COALESCE(manual_disabled, false) FROM credentials WHERE id = $1 %s", tenantCheck)
 	if m == nil || m.h == nil || m.h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
 	if err := m.h.db.QueryRow(ctx, checkQ, checkArgs...).Scan(&exists, &currentDisabled); err != nil {
 		if err == pgx.ErrNoRows {
-			writeError(w, http.StatusNotFound, "credential not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 		} else {
 			writeInternalErr(w, "check failed", err)
 		}
@@ -2207,8 +2201,7 @@ func (m *CredentialMonitorHandlers) handleClearManualDisabled(w http.ResponseWri
 	// concurrency_limit/lifecycle_status). Wake the auto-route refresh +
 	// process candCache so the next /v1 request sees the restored credential.
 	invalidateRoutingCaches(r.Context(), m.h.db, "credentials", req.CredentialID)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"message": fmt.Sprintf("manual_disabled cleared for credential %d", req.CredentialID),
 	})
@@ -2222,7 +2215,7 @@ func (m *CredentialMonitorHandlers) handleClearManualDisabled(w http.ResponseWri
 // interface to enable/disable credentials from the routing pool.
 func (m *CredentialMonitorHandlers) handleSetManualDisabled(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -2236,7 +2229,7 @@ func (m *CredentialMonitorHandlers) handleSetManualDisabled(w http.ResponseWrite
 	// 顺序：**角色门在 nil-db 检查之前** —— 未授权者应得 403 而不是 503
 	// （503 会泄露「DB 是否已配置」，与读侧 role gate 判据同一条口径）。
 	if !IsTenantAdmin(r) && !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "administrator role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "administrator role required", nil)
 		return
 	}
 	if RequireSuperAdminForWrite(w, r) {
@@ -2249,15 +2242,15 @@ func (m *CredentialMonitorHandlers) handleSetManualDisabled(w http.ResponseWrite
 		Reason         string `json:"reason"`
 	}
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid json", nil)
 		return
 	}
 	if req.CredentialID == 0 {
-		writeError(w, http.StatusBadRequest, "credential_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "credential_id required", nil)
 		return
 	}
 	if req.Reason == "" {
-		writeError(w, http.StatusBadRequest, "reason required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "reason required", nil)
 		return
 	}
 
@@ -2279,13 +2272,13 @@ func (m *CredentialMonitorHandlers) handleSetManualDisabled(w http.ResponseWrite
 	var currentDisabled bool
 	checkQ := fmt.Sprintf("SELECT true, COALESCE(manual_disabled, false) FROM credentials WHERE id = $1 %s", tenantCheck)
 	if m == nil || m.h == nil || m.h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
 	if err := m.h.db.QueryRow(ctx, checkQ, checkArgs...).Scan(&exists, &currentDisabled); err != nil {
 		if err == pgx.ErrNoRows {
-			writeError(w, http.StatusNotFound, "credential not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 		} else {
 			writeInternalErr(w, "check failed", err)
 		}
@@ -2339,8 +2332,7 @@ func (m *CredentialMonitorHandlers) handleSetManualDisabled(w http.ResponseWrite
 	if !req.ManualDisabled {
 		statusText = "enabled"
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"message": fmt.Sprintf("manual_disabled %s for credential %d", statusText, req.CredentialID),
 	})

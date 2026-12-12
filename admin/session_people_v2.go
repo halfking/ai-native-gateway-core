@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/metrics"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -47,12 +48,12 @@ func (h *Handler) handleSessionPeopleV2(w http.ResponseWriter, r *http.Request, 
 	switch window.SortBy {
 	case "", "sessions", "tokens", "cost", "last_active":
 	default:
-		writeError(w, http.StatusBadRequest, "invalid personnel statistics sort")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid personnel statistics sort", nil)
 		return
 	}
 	if (window.Order != "" && window.Order != "asc" && window.Order != "desc") ||
 		window.Limit < 1 || window.Limit > 200 || window.Offset < 0 || window.Offset > 2147483647 {
-		writeError(w, http.StatusBadRequest, "invalid personnel statistics pagination or order")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid personnel statistics pagination or order", nil)
 		return
 	}
 	if section == "detail" || section == "overview" {
@@ -69,7 +70,7 @@ func (h *Handler) handleSessionPeopleV2(w http.ResponseWriter, r *http.Request, 
 		window.Project = r.PathValue("project")
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "request metrics are unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are unavailable", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
@@ -96,22 +97,22 @@ func (h *Handler) handleSessionPeopleV2(w http.ResponseWriter, r *http.Request, 
 	}
 	if err != nil {
 		if IsMissingRelationError(err) {
-			writeError(w, http.StatusServiceUnavailable, "request metrics are not initialized")
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are not initialized", nil)
 			return
 		}
 		writeInternalErr(w, "session personnel statistics unavailable", err)
 		return
 	}
 	if !result.Ready {
-		writeError(w, http.StatusServiceUnavailable, "request metrics backfill is in progress")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics backfill is in progress", nil)
 		return
 	}
 	if section != "ranking" && section != "overview" && matchingTenants != 1 {
 		if matchingTenants > 1 {
-			writeError(w, http.StatusConflict, "owner is present in multiple tenants; tenant_id is required")
+			respPkg.WriteJSONError(w, http.StatusConflict, "owner is present in multiple tenants; tenant_id is required", nil)
 			return
 		}
-		writeError(w, http.StatusNotFound, "owner is unavailable")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "owner is unavailable", nil)
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -130,5 +131,5 @@ func (h *Handler) handleSessionPeopleV2(w http.ResponseWriter, r *http.Request, 
 	for key, value := range data {
 		response[key] = value
 	}
-	writeJSON(w, http.StatusOK, response)
+	respPkg.WriteJSON(w, http.StatusOK, response)
 }

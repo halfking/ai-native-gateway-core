@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"fmt"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -101,11 +102,11 @@ type TurnsFilterOptionsResponse struct {
 // handleTurnsFilterOptions 处理 GET /api/admin/turns/sessions/filter-options。
 func (h *Handler) handleTurnsFilterOptions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -204,8 +205,7 @@ func (h *Handler) handleTurnsFilterOptions(w http.ResponseWriter, r *http.Reques
 	for _, dst := range turnGroups {
 		trimFilterOptions(dst)
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // lastActiveSource 组装基于 session_summaries 的热门值内层子查询：

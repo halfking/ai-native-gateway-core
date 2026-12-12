@@ -17,6 +17,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"strconv"
 	"strings"
@@ -37,9 +38,9 @@ type orgInfo struct {
 }
 
 type orgWallet struct {
-	BalanceCredits     *int64 `json:"balance_credits"`                // 与租户钱包不同：可 NULL=未配置（展示层按 0 处理）
-	CreditLimitCredits *int64 `json:"credit_limit_credits"`           // NULL = 不限制
-	CreditPolicy       string `json:"credit_policy"`                  // warn | block
+	BalanceCredits     *int64 `json:"balance_credits"`      // 与租户钱包不同：可 NULL=未配置（展示层按 0 处理）
+	CreditLimitCredits *int64 `json:"credit_limit_credits"` // NULL = 不限制
+	CreditPolicy       string `json:"credit_policy"`        // warn | block
 }
 
 type createOrgRequest struct {
@@ -56,6 +57,7 @@ type updateOrgRequest struct {
 }
 
 // updateOrgWalletRequest 钱包调整。
+//
 //	credit_limit_credits 三态（**int64 双指针在 encoding/json 下无法区分
 //	「缺省」与「null」—— 两者都把外层指针置 nil ⇒ 双指针设计是死的）：
 //	  缺省          = 保持现状
@@ -63,9 +65,9 @@ type updateOrgRequest struct {
 //	  "unlimited"   = 设 NULL（不限制）
 //	解析用 creditLimitPayload：json.RawMessage 先收，再按形态分流。
 type updateOrgWalletRequest struct {
-	BalanceCredits     *int64           `json:"balance_credits"`
-	CreditLimitCredits json.RawMessage  `json:"credit_limit_credits,omitempty"`
-	CreditPolicy       *string          `json:"credit_policy"`
+	BalanceCredits     *int64          `json:"balance_credits"`
+	CreditLimitCredits json.RawMessage `json:"credit_limit_credits,omitempty"`
+	CreditPolicy       *string         `json:"credit_policy"`
 }
 
 // parseCreditLimit resolves the three-state limit payload:
@@ -94,11 +96,11 @@ func isValidOrgCode(code string) bool { return isValidTenantCode(code) }
 // handleOrgs dispatches /api/admin/orgs and /api/admin/orgs/{id}[/{sub}].
 func (h *Handler) handleOrgs(w http.ResponseWriter, r *http.Request) {
 	if auth := GetAuthContext(r); auth != nil && auth.Role != "super_admin" && auth.Role != "admin_key" {
-		writeError(w, http.StatusForbidden, "super_admin role required for this endpoint")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin role required for this endpoint", nil)
 		return
 	}
 	if h.policyDB() == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -112,7 +114,7 @@ func (h *Handler) handleOrgs(w http.ResponseWriter, r *http.Request) {
 		case http.MethodPost:
 			h.createOrg(w, r)
 		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 		return
 	}
@@ -120,7 +122,7 @@ func (h *Handler) handleOrgs(w http.ResponseWriter, r *http.Request) {
 	parts := strings.SplitN(path, "/", 2)
 	id, err := strconv.Atoi(parts[0])
 	if err != nil || id <= 0 {
-		writeError(w, http.StatusNotFound, "invalid org id")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "invalid org id", nil)
 		return
 	}
 	sub := ""
@@ -137,7 +139,7 @@ func (h *Handler) handleOrgs(w http.ResponseWriter, r *http.Request) {
 		case http.MethodDelete:
 			h.deleteOrg(w, r, id)
 		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 		return
 	}
@@ -157,7 +159,7 @@ func (h *Handler) handleOrgs(w http.ResponseWriter, r *http.Request) {
 		// 三级配额制（2026-11-27）：org 级模型策略管理。
 		h.handleOrgModelPolicies(w, r, id, strings.TrimPrefix(sub, "model-policies"))
 	default:
-		writeError(w, http.StatusNotFound, "unknown sub-resource: "+sub)
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown sub-resource: "+sub, nil)
 	}
 }
 
@@ -222,22 +224,22 @@ func (h *Handler) listOrgs(w http.ResponseWriter, r *http.Request) {
 	if orgs == nil {
 		orgs = []orgInfo{}
 	}
-	writeJSON(w, http.StatusOK, orgs)
+	respPkg.WriteJSON(w, http.StatusOK, orgs)
 }
 
 // createOrg: POST /api/admin/orgs —— 建组织 + 空钱包（warn 策略，不限额度）。
 func (h *Handler) createOrg(w http.ResponseWriter, r *http.Request) {
 	var req createOrgRequest
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 	if !isValidOrgCode(req.Code) {
-		writeError(w, http.StatusBadRequest, "invalid org code (2-64 chars, lowercase alphanumeric/-/_)")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid org code (2-64 chars, lowercase alphanumeric/-/_)", nil)
 		return
 	}
 	if req.Name == "" || req.TenantID == "" {
-		writeError(w, http.StatusBadRequest, "tenant_id and name are required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tenant_id and name are required", nil)
 		return
 	}
 
@@ -246,7 +248,7 @@ func (h *Handler) createOrg(w http.ResponseWriter, r *http.Request) {
 
 	var exists bool
 	if err := h.policyDB().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tenants WHERE code = $1)`, req.TenantID).Scan(&exists); err != nil || !exists {
-		writeError(w, http.StatusBadRequest, "tenant not found")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tenant not found", nil)
 		return
 	}
 
@@ -259,7 +261,7 @@ func (h *Handler) createOrg(w http.ResponseWriter, r *http.Request) {
 		&o.ID, &o.TenantID, &o.Code, &o.Name, &o.Description, &o.Enabled, &o.CreatedAt, &o.UpdatedAt)
 	if err != nil {
 		if strings.Contains(err.Error(), "organizations_tenant_code_unique") || strings.Contains(err.Error(), "duplicate key") {
-			writeError(w, http.StatusConflict, "org code already exists in this tenant")
+			respPkg.WriteJSONError(w, http.StatusConflict, "org code already exists in this tenant", nil)
 			return
 		}
 		writeInternalWriteErr(w, "create org failed", err)
@@ -277,7 +279,7 @@ func (h *Handler) createOrg(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	o.Wallet = &orgWallet{BalanceCredits: orgWalletInt64Ptr(0), CreditLimitCredits: nil, CreditPolicy: "warn"}
-	writeJSON(w, http.StatusCreated, o)
+	respPkg.WriteJSON(w, http.StatusCreated, o)
 }
 
 func orgWalletInt64Ptr(v int64) *int64 { return &v }
@@ -301,7 +303,7 @@ func (h *Handler) getOrg(w http.ResponseWriter, r *http.Request, id int) {
 	`, id).Scan(&o.ID, &o.TenantID, &o.Code, &o.Name, &o.Description, &o.Enabled,
 		&o.CreatedAt, &o.UpdatedAt, &o.MemberCount, &balance, &limit, &policy)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "org not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "org not found", nil)
 		return
 	}
 	o.Wallet = scanOrgWallet(o.ID, balance, limit, policy)
@@ -311,7 +313,7 @@ func (h *Handler) getOrg(w http.ResponseWriter, r *http.Request, id int) {
 		writeInternalErr(w, "query members failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"org": o, "members": members})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"org": o, "members": members})
 }
 
 // listOrgMembers: GET /api/admin/orgs/{id}/members —— 成员 + 用户钱包余额。
@@ -321,7 +323,7 @@ func (h *Handler) listOrgMembers(w http.ResponseWriter, r *http.Request, id int)
 
 	var exists bool
 	if err := h.policyDB().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM organizations WHERE id = $1)`, id).Scan(&exists); err != nil || !exists {
-		writeError(w, http.StatusNotFound, "org not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "org not found", nil)
 		return
 	}
 	members, err := h.orgMemberRows(ctx, id)
@@ -329,7 +331,7 @@ func (h *Handler) listOrgMembers(w http.ResponseWriter, r *http.Request, id int)
 		writeInternalErr(w, "query members failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, members)
+	respPkg.WriteJSON(w, http.StatusOK, members)
 }
 
 // orgMemberRows 成员行：用户基础信息 + 用户钱包（余额/限额/策略）+ 组织余额
@@ -368,14 +370,14 @@ func (h *Handler) orgMemberRows(ctx context.Context, orgID int) ([]map[string]an
 			"id": id, "tenant_id": tenantID, "username": username,
 			"display_name": displayName, "email": email, "role": role, "enabled": enabled,
 			"user_wallet": map[string]any{
-				"balance_credits":     uBal,
+				"balance_credits":      uBal,
 				"credit_limit_credits": uLimit,
-				"credit_policy":       uPolicy,
+				"credit_policy":        uPolicy,
 			},
 			"org_wallet": map[string]any{
-				"balance_credits":     oBal,
+				"balance_credits":      oBal,
 				"credit_limit_credits": oLimit,
-				"credit_policy":       oPolicy,
+				"credit_policy":        oPolicy,
 			},
 		})
 	}
@@ -389,7 +391,7 @@ func (h *Handler) orgMemberRows(ctx context.Context, orgID int) ([]map[string]an
 func (h *Handler) updateOrg(w http.ResponseWriter, r *http.Request, id int) {
 	var req updateOrgRequest
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 
@@ -409,7 +411,7 @@ func (h *Handler) updateOrg(w http.ResponseWriter, r *http.Request, id int) {
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "org not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "org not found", nil)
 		return
 	}
 	h.getOrg(w, r, id)
@@ -426,10 +428,10 @@ func (h *Handler) deleteOrg(w http.ResponseWriter, r *http.Request, id int) {
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "org not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "org not found", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": id})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"deleted": id})
 }
 
 // updateOrgWallet: PATCH /api/admin/orgs/{id}/wallet —— 余额/限额/策略调整。
@@ -438,11 +440,11 @@ func (h *Handler) deleteOrg(w http.ResponseWriter, r *http.Request, id int) {
 func (h *Handler) updateOrgWallet(w http.ResponseWriter, r *http.Request, id int) {
 	var req updateOrgWalletRequest
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 	if req.CreditPolicy != nil && *req.CreditPolicy != "warn" && *req.CreditPolicy != "block" {
-		writeError(w, http.StatusBadRequest, "credit_policy must be 'warn' or 'block'")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "credit_policy must be 'warn' or 'block'", nil)
 		return
 	}
 
@@ -461,7 +463,7 @@ func (h *Handler) updateOrgWallet(w http.ResponseWriter, r *http.Request, id int
 		return
 	}
 	if !exists {
-		writeError(w, http.StatusNotFound, "org not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "org not found", nil)
 		return
 	}
 
@@ -471,7 +473,7 @@ func (h *Handler) updateOrgWallet(w http.ResponseWriter, r *http.Request, id int
 	//   本就正确，两面从此同形。
 	limitVal, setNull, keep, perr := parseCreditLimit(req.CreditLimitCredits)
 	if perr != nil {
-		writeError(w, http.StatusBadRequest, perr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, perr.Error(), nil)
 		return
 	}
 
@@ -521,5 +523,5 @@ func (h *Handler) updateOrgWallet(w http.ResponseWriter, r *http.Request, id int
 		writeInternalWriteErr(w, "read org wallet failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"wallet": scanOrgWallet(id, balance, limit, policy)})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"wallet": scanOrgWallet(id, balance, limit, policy)})
 }

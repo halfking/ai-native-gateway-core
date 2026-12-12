@@ -17,6 +17,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/modelresponse"
 	"github.com/kaixuan/llm-gateway-go/internal/providercap"
 	"github.com/kaixuan/llm-gateway-go/internal/providers/mock"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/localservice"
 	"github.com/kaixuan/llm-gateway-go/provider"
 	providercatalog "github.com/kaixuan/llm-gateway-go/provider/catalog"
@@ -135,8 +136,7 @@ func (h *Handler) checkProvider(w http.ResponseWriter, r *http.Request, provider
 	if writeAggRowsErr(w, r.Context(), "providers.checkProvider", rows.Err()) {
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"accepted": true,
 		"reason":   "health check completed",
 		"checked":  checked,
@@ -157,11 +157,11 @@ func (h *Handler) probeURL(w http.ResponseWriter, r *http.Request) {
 		APIKey  string `json:"api_key,omitempty"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	if req.BaseURL == "" {
-		writeError(w, http.StatusBadRequest, "base_url required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "base_url required", nil)
 		return
 	}
 
@@ -169,7 +169,7 @@ func (h *Handler) probeURL(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	result := h.doProbeURL(ctx, req.BaseURL, req.APIKey)
-	writeJSON(w, http.StatusOK, result)
+	respPkg.WriteJSON(w, http.StatusOK, result)
 }
 
 // probeProviderURL (POST /api/providers/{id}/probe-url) probes a
@@ -187,7 +187,7 @@ func (h *Handler) probeProviderURL(w http.ResponseWriter, r *http.Request, provi
 		return
 	}
 	if baseURL == "" {
-		writeJSON(w, http.StatusOK, probeURLResult{Reachable: false, Error: "provider has no base_url"})
+		respPkg.WriteJSON(w, http.StatusOK, probeURLResult{Reachable: false, Error: "provider has no base_url"})
 		return
 	}
 
@@ -214,8 +214,7 @@ func (h *Handler) probeProviderURL(w http.ResponseWriter, r *http.Request, provi
 			result = result2
 		}
 	}
-
-	writeJSON(w, http.StatusOK, result)
+	respPkg.WriteJSON(w, http.StatusOK, result)
 }
 
 // doProbeURL is the shared probe logic. It tries the URL with each
@@ -306,7 +305,7 @@ func probeProvider(ctx context.Context, baseURL, protocol, apiKey string) (bool,
 
 func (h *Handler) handleProvidersRoot(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	switch r.Method {
@@ -315,13 +314,13 @@ func (h *Handler) handleProvidersRoot(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		h.createProvider(w, r)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
 func (h *Handler) handleProviders(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -336,7 +335,7 @@ func (h *Handler) handleProviders(w http.ResponseWriter, r *http.Request) {
 		case http.MethodPost:
 			h.createProvider(w, r)
 		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 		return
 	}
@@ -346,7 +345,7 @@ func (h *Handler) handleProviders(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			h.probeURL(w, r)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 		return
 	}
@@ -362,7 +361,7 @@ func (h *Handler) handleProviders(w http.ResponseWriter, r *http.Request) {
 	}
 	providerID, err := strconv.Atoi(idStr)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid provider id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid provider id", nil)
 		return
 	}
 
@@ -378,25 +377,25 @@ func (h *Handler) handleProviders(w http.ResponseWriter, r *http.Request) {
 		case http.MethodDelete:
 			h.deleteProvider(w, r, providerID)
 		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "probe-url":
 		if r.Method == http.MethodPost {
 			h.probeProviderURL(w, r, providerID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "toggle":
 		if r.Method == http.MethodPatch {
 			h.toggleProvider(w, r, providerID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "check":
 		if r.Method == http.MethodPost {
 			h.checkProvider(w, r, providerID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "diagnose":
 		switch r.Method {
@@ -405,7 +404,7 @@ func (h *Handler) handleProviders(w http.ResponseWriter, r *http.Request) {
 		case http.MethodGet:
 			h.getDiagnoseResult(w, r, providerID)
 		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "models":
 		switch r.Method {
@@ -421,7 +420,7 @@ func (h *Handler) handleProviders(w http.ResponseWriter, r *http.Request) {
 		// `POST /api/providers/{id}/models 500` on environments missing
 		// migration 361. Restored 2026-08-27 after d2cbaf88b reverted it.
 		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "models/":
 		h.handleProviderModelOffer(w, r, providerID, "")
@@ -429,7 +428,7 @@ func (h *Handler) handleProviders(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost || r.Method == http.MethodGet {
 			h.queryProviderModels(w, r, providerID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "refresh-models":
 		switch r.Method {
@@ -438,23 +437,23 @@ func (h *Handler) handleProviders(w http.ResponseWriter, r *http.Request) {
 		case http.MethodGet:
 			h.getRefreshProviderModelsStatus(w, r, providerID)
 		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "logs":
 		if r.Method == http.MethodGet || r.Method == http.MethodPost {
 			h.providerLogs(w, r, providerID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "probe-history":
 		if r.Method != http.MethodGet {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.handleProviderProbeHistory(w, r, providerID)
 	case "probe-history/recent-failures":
 		if r.Method != http.MethodGet {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.handleProviderProbeHistoryRecentFailures(w, r, providerID)
@@ -464,13 +463,13 @@ func (h *Handler) handleProviders(w http.ResponseWriter, r *http.Request) {
 		h.handleProviderProbeHistoryTriggerAll(w, r, providerID)
 	case "node-probe-state/reset":
 		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.handleNodeProbeStateReset(w, r, providerID)
 	case "probe-states":
 		if r.Method != http.MethodGet {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.handleProviderProbeStates(w, r, providerID)
@@ -478,26 +477,26 @@ func (h *Handler) handleProviders(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			h.batchRecoverCredentials(w, r, providerID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "manual-disabled":
 		if r.Method == http.MethodPatch {
 			h.setProviderManualDisabled(w, r, providerID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "routable-summary":
 		if r.Method == http.MethodGet {
 			h.getRoutableSummary(w, r, providerID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "error-stats":
 		// 审计修复 (2026-08-30)：P1-8 - Admin API 错误统计展示
 		if r.Method == http.MethodGet {
 			h.getProviderErrorStats(w, r, providerID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "credentials":
 		h.handleProviderCredentials(w, r, providerID, "")
@@ -505,13 +504,13 @@ func (h *Handler) handleProviders(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			h.setFreeModels(w, r, providerID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "POST required")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "POST required", nil)
 		}
 	case "settings":
 		if r.Method == http.MethodGet {
 			h.getProviderSettings(w, r, providerID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "endpoints":
 		// 协议自适应方案 A4：provider_endpoint_protocols 管理面（admin/provider_endpoints.go）。
@@ -740,7 +739,7 @@ func (h *Handler) listProviders(w http.ResponseWriter, r *http.Request) {
 	if writeAggRowsErr(w, r.Context(), "providers.list", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, providers)
+	respPkg.WriteJSON(w, http.StatusOK, providers)
 }
 
 func (h *Handler) getProvider(w http.ResponseWriter, r *http.Request, id int) {
@@ -845,7 +844,7 @@ func (h *Handler) getProvider(w http.ResponseWriter, r *http.Request, id int) {
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "provider not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "provider not found", nil)
 			return
 		}
 		// 2026-07-07: distinguish "row not found" from real SQL errors. A
@@ -853,10 +852,10 @@ func (h *Handler) getProvider(w http.ResponseWriter, r *http.Request, id int) {
 		// silently returned as 404, hiding the bug from operators.
 		// log and surface as 500 so the failure mode is obvious.
 		slog.Error("getProvider query failed", "id", id, "error", err)
-		writeError(w, http.StatusInternalServerError, "internal error: provider query failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "internal error: provider query failed", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, p)
+	respPkg.WriteJSON(w, http.StatusOK, p)
 }
 
 func (h *Handler) createProvider(w http.ResponseWriter, r *http.Request) {
@@ -869,7 +868,7 @@ func (h *Handler) createProvider(w http.ResponseWriter, r *http.Request) {
 		Notes       *string `json:"notes"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -884,7 +883,7 @@ func (h *Handler) createProvider(w http.ResponseWriter, r *http.Request) {
 	if catalogCode == "__custom__" || catalogCode == "" {
 		code := req.Code
 		if code == "" {
-			writeError(w, http.StatusBadRequest, "code is required for custom provider")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "code is required for custom provider", nil)
 			return
 		}
 		displayName := code
@@ -907,7 +906,7 @@ func (h *Handler) createProvider(w http.ResponseWriter, r *http.Request) {
 			// （见 admin/adaptive_protocol.go），其余严格契约不变。
 			normalized, normErr := normalizeProviderProtocolInput(*req.Protocol)
 			if normErr != nil {
-				writeError(w, http.StatusBadRequest, normErr.Error())
+				respPkg.WriteJSONError(w, http.StatusBadRequest, normErr.Error(), nil)
 				return
 			}
 			protocol = normalized
@@ -940,13 +939,13 @@ func (h *Handler) createProvider(w http.ResponseWriter, r *http.Request) {
 		`, code, displayName, baseURL, protocol).Scan(&id)
 		if err != nil {
 			if strings.Contains(err.Error(), "duplicate key") || errors.Is(err, pgx.ErrNoRows) {
-				writeError(w, http.StatusConflict, "provider already exists: "+code)
+				respPkg.WriteJSONError(w, http.StatusConflict, "provider already exists: "+code, nil)
 				return
 			}
 			writeInternalErr(w, "create failed", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"id": id, "message": "ok"})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"id": id, "message": "ok"})
 		return
 	}
 
@@ -958,7 +957,7 @@ func (h *Handler) createProvider(w http.ResponseWriter, r *http.Request) {
 		FROM provider_catalog WHERE code = $1
 	`, catalogCode).Scan(&catProtocol, &catBaseURL, &catHeaderProfile, &catKind, &catCapabilities)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "unknown catalog code: "+catalogCode)
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "unknown catalog code: "+catalogCode, nil)
 		return
 	}
 
@@ -993,7 +992,7 @@ func (h *Handler) createProvider(w http.ResponseWriter, r *http.Request) {
 		caps := localservice.ParseCapabilities(catCapabilities)
 		baseURL = localservice.RenderLocalBaseURL(baseURL, localservice.PrimaryHost(), caps.DefaultPort)
 		if msg := validateLocalBaseURL(baseURL); msg != "" {
-			writeError(w, http.StatusBadRequest, msg)
+			respPkg.WriteJSONError(w, http.StatusBadRequest, msg, nil)
 			return
 		}
 	}
@@ -1037,7 +1036,7 @@ func (h *Handler) createProvider(w http.ResponseWriter, r *http.Request) {
 			// register-local-provider.sh 可以安全地重复执行。
 			if localKind {
 				if existingID, credID, ok := h.repairLocalProvider(ctx, code, baseURL); ok {
-					writeJSON(w, http.StatusOK, map[string]any{
+					respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 						"id":            existingID,
 						"message":       "ok (repaired existing local provider)",
 						"kind":          LocalProviderKind,
@@ -1046,7 +1045,7 @@ func (h *Handler) createProvider(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
-			writeError(w, http.StatusConflict, "provider already exists: "+code)
+			respPkg.WriteJSONError(w, http.StatusConflict, "provider already exists: "+code, nil)
 			return
 		}
 		writeInternalErr(w, "create failed", err)
@@ -1058,7 +1057,7 @@ func (h *Handler) createProvider(w http.ResponseWriter, r *http.Request) {
 	if localKind {
 		credID = h.ensureLocalCredential(ctx, id, displayName)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"id":            id,
 		"message":       "ok",
 		"kind":          providerKind,
@@ -1081,7 +1080,7 @@ func (h *Handler) updateProvider(w http.ResponseWriter, r *http.Request, id int)
 		QualityFixMode *string  `json:"quality_fix_mode"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -1092,7 +1091,7 @@ func (h *Handler) updateProvider(w http.ResponseWriter, r *http.Request, id int)
 	var alive bool
 	if err := h.db.QueryRow(ctx, `SELECT TRUE FROM providers WHERE id = $1 AND tenant_id = 'default' AND deleted_at IS NULL`, id).Scan(&alive); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "provider not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "provider not found", nil)
 		} else {
 			writeInternalErr(w, "load provider failed", err)
 		}
@@ -1109,12 +1108,12 @@ func (h *Handler) updateProvider(w http.ResponseWriter, r *http.Request, id int)
 	currentKind := h.providerKindByID(ctx, id)
 	isLocal := isLocalKind(currentKind)
 	if isLocal && req.Kind != nil && !isLocalKind(*req.Kind) {
-		writeError(w, http.StatusBadRequest, "cannot change kind of a local provider")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "cannot change kind of a local provider", nil)
 		return
 	}
 	if isLocal && req.BaseURL != nil {
 		if msg := validateLocalBaseURL(*req.BaseURL); msg != "" {
-			writeError(w, http.StatusBadRequest, msg)
+			respPkg.WriteJSONError(w, http.StatusBadRequest, msg, nil)
 			return
 		}
 	}
@@ -1163,7 +1162,7 @@ func (h *Handler) updateProvider(w http.ResponseWriter, r *http.Request, id int)
 		// 2026-11-28 协议自适应：与 create 同一契约（含 'adaptive' 选择器）。
 		normalized, normErr := normalizeProviderProtocolInput(*req.Protocol)
 		if normErr != nil {
-			writeError(w, http.StatusBadRequest, normErr.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, normErr.Error(), nil)
 			return
 		}
 		//nolint:errcheck // best-effort exec, non-critical
@@ -1196,7 +1195,7 @@ func (h *Handler) updateProvider(w http.ResponseWriter, r *http.Request, id int)
 	}
 	if req.QualityFixMode != nil {
 		if _, err := h.db.Exec(ctx, `UPDATE providers SET quality_fix_mode = $1, updated_at = now() WHERE id = $2`, *req.QualityFixMode, id); err != nil {
-			writeError(w, http.StatusBadRequest, "quality_fix_mode update failed: "+err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "quality_fix_mode update failed: "+err.Error(), nil)
 			return
 		}
 	}
@@ -1246,8 +1245,7 @@ func (h *Handler) updateProvider(w http.ResponseWriter, r *http.Request, id int)
 			}
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]string{"message": "updated"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "updated"})
 }
 
 func (h *Handler) toggleProvider(w http.ResponseWriter, r *http.Request, id int) {
@@ -1256,14 +1254,14 @@ func (h *Handler) toggleProvider(w http.ResponseWriter, r *http.Request, id int)
 	// 2026-08-31: 软删除行不参与启停切换。
 	tag, err := h.db.Exec(ctx, `UPDATE providers SET enabled = NOT enabled WHERE id = $1 AND deleted_at IS NULL`, id)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "toggle failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "toggle failed", nil)
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "provider not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "provider not found", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"message": "toggled"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "toggled"})
 }
 
 // deleteProvider 软删除供应商。
@@ -1309,7 +1307,7 @@ func (h *Handler) deleteProvider(w http.ResponseWriter, r *http.Request, id int)
 	`, id).Scan(&existingDeletedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "provider not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "provider not found", nil)
 		} else {
 			writeInternalErr(w, "load provider failed", err)
 		}
@@ -1319,7 +1317,7 @@ func (h *Handler) deleteProvider(w http.ResponseWriter, r *http.Request, id int)
 		if err := tx.Commit(ctx); err != nil {
 			slog.Warn("deleteProvider commit (already deleted) failed", "provider_id", id, "error", err)
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"message":     "already deleted",
 			"provider_id": id,
 			"deleted_at":  existingDeletedAt,
@@ -1403,8 +1401,7 @@ func (h *Handler) deleteProvider(w http.ResponseWriter, r *http.Request, id int)
 		"cascaded_credential_ids": cascadedCredIDs,
 		"deleted_at":              now,
 	})
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":                 "deleted",
 		"provider_id":             id,
 		"deleted_at":              now,
@@ -1414,11 +1411,11 @@ func (h *Handler) deleteProvider(w http.ResponseWriter, r *http.Request, id int)
 
 func (h *Handler) handleSeedFromCatalog(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -1482,8 +1479,7 @@ func (h *Handler) handleSeedFromCatalog(w http.ResponseWriter, r *http.Request) 
 	var total int
 	//nolint:errcheck // scan error non-critical
 	h.db.QueryRow(ctx, `SELECT COUNT(*) FROM providers WHERE tenant_id = 'default' AND deleted_at IS NULL`).Scan(&total)
-
-	writeJSON(w, http.StatusCreated, map[string]any{
+	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 		"message":   fmt.Sprintf("Seeded %d new providers from catalog", len(created)),
 		"created":   len(created),
 		"total":     total,
@@ -1632,7 +1628,7 @@ func (h *Handler) handleProviderCredentials(w http.ResponseWriter, r *http.Reque
 		case http.MethodGet:
 			h.listCredentials(w, r, providerID)
 		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 		return
 	}
@@ -1648,7 +1644,7 @@ func (h *Handler) handleProviderCredentials(w http.ResponseWriter, r *http.Reque
 	}
 	credID, err := strconv.Atoi(credIDStr)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid credential id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid credential id", nil)
 		return
 	}
 	if subPath == "keys" || strings.HasPrefix(subPath, "keys/") {
@@ -1669,19 +1665,19 @@ func (h *Handler) handleProviderCredentials(w http.ResponseWriter, r *http.Reque
 		case http.MethodDelete:
 			h.deleteCredential(w, r, providerID, credID)
 		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "reveal":
 		if r.Method == http.MethodPost {
 			h.revealCredential(w, r, providerID, credID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "rotate-primary-key":
 		if r.Method == http.MethodPost {
 			h.rotateCredentialPrimaryKey(w, r, providerID, credID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "check", "check-health":
 		if r.Method == http.MethodPost {
@@ -1692,19 +1688,19 @@ func (h *Handler) handleProviderCredentials(w http.ResponseWriter, r *http.Reque
 			// 本次接线使其成为真实 API。
 			h.checkCredentialHealth(w, r, providerID, credID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "usage":
 		if r.Method == http.MethodGet {
 			h.getCredentialUsage(w, r, credID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "lifecycle":
 		if r.Method == http.MethodPatch {
 			h.updateCredentialLifecycle(w, r, providerID, credID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "refresh-balance":
 		// Migration 721 (2026-09-18): on-demand vendor balance probe so the
@@ -1714,7 +1710,7 @@ func (h *Handler) handleProviderCredentials(w http.ResponseWriter, r *http.Reque
 		if r.Method == http.MethodPost {
 			h.refreshCredentialBalance(w, r, providerID, credID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "models":
 		// 2026-09-11 audit: handleCredentialModels (credential_models.go:
@@ -1727,55 +1723,55 @@ func (h *Handler) handleProviderCredentials(w http.ResponseWriter, r *http.Reque
 		if r.Method == http.MethodPost {
 			h.refreshCredentialModels(w, r, providerID, credID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "manual-disabled":
 		if r.Method == http.MethodPatch {
 			h.setCredentialManualDisabled(w, r, providerID, credID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "default-probe-model":
 		if r.Method == http.MethodPatch {
 			h.setDefaultProbeModel(w, r, providerID, credID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "pick-default-probe-model":
 		if r.Method == http.MethodPost {
 			h.pickDefaultProbeModel(w, r, providerID, credID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "reset-availability":
 		if r.Method == http.MethodPost {
 			h.resetCredentialAvailability(w, r, providerID, credID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "reset-quota":
 		if r.Method == http.MethodPost {
 			h.resetCredentialQuota(w, r, providerID, credID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "reset-fp-slots":
 		if r.Method == http.MethodPost {
 			h.resetCredentialFpSlots(w, r, providerID, credID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "release-fp-slot":
 		if r.Method == http.MethodPost {
 			h.releaseCredentialFpSlot(w, r, providerID, credID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "fp-slot-stats":
 		if r.Method == http.MethodGet {
 			h.getCredentialFpSlotStats(w, r, providerID, credID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	default:
 		http.NotFound(w, r)
@@ -1784,7 +1780,7 @@ func (h *Handler) handleProviderCredentials(w http.ResponseWriter, r *http.Reque
 
 func (h *Handler) handleTasks(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -1792,13 +1788,13 @@ func (h *Handler) handleTasks(w http.ResponseWriter, r *http.Request) {
 	stripPrefix := "/api/tasks/"
 	remaining := path[len(stripPrefix):]
 	if remaining == "" {
-		writeError(w, http.StatusBadRequest, "task_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "task_id required", nil)
 		return
 	}
 
 	taskID, err := strconv.ParseInt(remaining, 10, 64)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid task_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid task_id", nil)
 		return
 	}
 
@@ -1807,11 +1803,10 @@ func (h *Handler) handleTasks(w http.ResponseWriter, r *http.Request) {
 
 	task, err := getBackgroundTask(ctx, h.db, taskID)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "task not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "task not found", nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, task)
+	respPkg.WriteJSON(w, http.StatusOK, task)
 }
 
 func maxInt(a, b int) int {

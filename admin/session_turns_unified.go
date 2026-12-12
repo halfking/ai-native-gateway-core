@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/internal/observability"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -21,7 +22,7 @@ func (h *Handler) serveSessionTurnsUnified(w http.ResponseWriter, r *http.Reques
 
 func serveSessionTurnsUnifiedDB(db sessionTurnsDB, secret string, w http.ResponseWriter, r *http.Request, sessionID string) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if db == nil {
@@ -39,9 +40,9 @@ func serveSessionTurnsUnifiedDB(db sessionTurnsDB, secret string, w http.Respons
 		p, err := validateCursor(c, []byte(secret), tenantID, sessionID)
 		if err != nil {
 			if errors.Is(err, errCursorMismatch) {
-				writeError(w, http.StatusBadRequest, "cursor mismatch")
+				respPkg.WriteJSONError(w, http.StatusBadRequest, "cursor mismatch", nil)
 			} else {
-				writeError(w, http.StatusBadRequest, "invalid cursor")
+				respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid cursor", nil)
 			}
 			return
 		}
@@ -77,7 +78,7 @@ func serveSessionTurnsUnifiedDB(db sessionTurnsDB, secret string, w http.Respons
 			WriteStorageDegraded(w, observability.StorageComponentTurns, err)
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "query turns failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "query turns failed", nil)
 		return
 	}
 	defer rows.Close()
@@ -100,7 +101,7 @@ func serveSessionTurnsUnifiedDB(db sessionTurnsDB, secret string, w http.Respons
 				WriteStorageDegraded(w, observability.StorageComponentTurns, err)
 				return
 			}
-			writeError(w, http.StatusInternalServerError, "scan turn failed")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "scan turn failed", nil)
 			return
 		}
 		reqBody := decodeStoredJSON("request_delta", requestID, requestRaw)
@@ -124,7 +125,7 @@ func serveSessionTurnsUnifiedDB(db sessionTurnsDB, secret string, w http.Respons
 			WriteStorageDegraded(w, observability.StorageComponentTurns, err)
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "iterate turns failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "iterate turns failed", nil)
 		return
 	}
 	// V2 shadow writes may not exist for older sessions. Read-time fallback keeps
@@ -136,7 +137,7 @@ func serveSessionTurnsUnifiedDB(db sessionTurnsDB, secret string, w http.Respons
 			return
 		}
 		if ok {
-			writeJSON(w, http.StatusOK, map[string]any{"session_id": sessionID, "turns": fallback, "count": len(fallback), "has_more": false, "next_cursor": "", "source": "tree_fallback"})
+			respPkg.WriteJSON(w, http.StatusOK, map[string]any{"session_id": sessionID, "turns": fallback, "count": len(fallback), "has_more": false, "next_cursor": "", "source": "tree_fallback"})
 			return
 		}
 	}
@@ -169,7 +170,7 @@ func serveSessionTurnsUnifiedDB(db sessionTurnsDB, secret string, w http.Respons
 				WriteStorageDegraded(w, observability.StorageComponentTurns, err)
 				return
 			}
-			writeError(w, http.StatusInternalServerError, "query child requests failed")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "query child requests failed", nil)
 			return
 		}
 		defer crows.Close()
@@ -182,7 +183,7 @@ func serveSessionTurnsUnifiedDB(db sessionTurnsDB, secret string, w http.Respons
 					WriteStorageDegraded(w, observability.StorageComponentTurns, err)
 					return
 				}
-				writeError(w, http.StatusInternalServerError, "scan child request failed")
+				respPkg.WriteJSONError(w, http.StatusInternalServerError, "scan child request failed", nil)
 				return
 			}
 			c.RequestType = normalizeChildRequestType(typ, actor)
@@ -202,7 +203,7 @@ func serveSessionTurnsUnifiedDB(db sessionTurnsDB, secret string, w http.Respons
 				WriteStorageDegraded(w, observability.StorageComponentTurns, err)
 				return
 			}
-			writeError(w, http.StatusInternalServerError, "iterate child requests failed")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "iterate child requests failed", nil)
 			return
 		}
 
@@ -211,7 +212,7 @@ func serveSessionTurnsUnifiedDB(db sessionTurnsDB, secret string, w http.Respons
 	if hasMore && len(items) > 0 {
 		next, _ = encodeCursor(cursorPayload{TenantID: tenantID, SessionID: sessionID, TurnNo: items[len(items)-1].TurnNo, TS: time.Now()}, []byte(secret))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"session_id":        sessionID,
 		"turns":             items,
 		"count":             len(items),
@@ -343,7 +344,7 @@ func (h *Handler) handleSessionTurnsDual(w http.ResponseWriter, r *http.Request)
 			w.Header().Add(key, value)
 		}
 	}
-	writeJSON(w, treeRecorder.Code, payload)
+	respPkg.WriteJSON(w, treeRecorder.Code, payload)
 }
 
 func copyRecordedResponse(w http.ResponseWriter, r *httptest.ResponseRecorder) {

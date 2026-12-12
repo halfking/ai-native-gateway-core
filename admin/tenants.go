@@ -12,6 +12,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/sync/errgroup"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/licensing"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
@@ -145,11 +146,11 @@ func isValidTenantCode(code string) bool {
 // All routes are super_admin only (enforced via h.superAdmin() wrapper).
 func (h *Handler) handleTenants(w http.ResponseWriter, r *http.Request) {
 	if auth := GetAuthContext(r); auth != nil && !auth.HasRole("super_admin") && !auth.HasRole("admin_key") {
-		writeError(w, http.StatusForbidden, "super_admin role required for this endpoint")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin role required for this endpoint", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -165,7 +166,7 @@ func (h *Handler) handleTenants(w http.ResponseWriter, r *http.Request) {
 		case http.MethodPost:
 			h.createTenant(w, r)
 		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 		return
 	}
@@ -186,7 +187,7 @@ func (h *Handler) handleTenants(w http.ResponseWriter, r *http.Request) {
 		case http.MethodPatch:
 			h.updateTenant(w, r, code)
 		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 		return
 	}
@@ -206,7 +207,7 @@ func (h *Handler) handleTenants(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	switch sub {
@@ -217,7 +218,7 @@ func (h *Handler) handleTenants(w http.ResponseWriter, r *http.Request) {
 	case "stats":
 		h.getTenantStats(w, r, code)
 	default:
-		writeError(w, http.StatusNotFound, "unknown sub-resource: "+sub)
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown sub-resource: "+sub, nil)
 	}
 }
 
@@ -314,7 +315,7 @@ func (h *Handler) listTenantsAdmin(w http.ResponseWriter, r *http.Request) {
 	usageCtx, usageCancel := context.WithTimeout(r.Context(), 1500*time.Millisecond)
 	defer usageCancel()
 	h.attachTenantUsage7d(usageCtx, tenants)
-	writeJSON(w, http.StatusOK, tenants)
+	respPkg.WriteJSON(w, http.StatusOK, tenants)
 }
 
 // attachTenantUsage7d fills 7-day credits (tenant billing) + cost_usd (upstream) from request_logs.
@@ -375,21 +376,21 @@ func (h *Handler) attachTenantUsage7d(ctx context.Context, tenants []tenantInfo)
 func (h *Handler) createTenant(w http.ResponseWriter, r *http.Request) {
 	var req createTenantRequest
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 	if strings.TrimSpace(req.Code) == "" || strings.TrimSpace(req.Name) == "" {
-		writeError(w, http.StatusBadRequest, "code and name are required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "code and name are required", nil)
 		return
 	}
 	req.Code = strings.TrimSpace(req.Code)
 	req.Name = strings.TrimSpace(req.Name)
 	if !isValidTenantCode(req.Code) {
-		writeError(w, http.StatusBadRequest, "code must be 2-64 chars, lowercase alphanumeric, hyphens or underscores only")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "code must be 2-64 chars, lowercase alphanumeric, hyphens or underscores only", nil)
 		return
 	}
 	if req.Status != "" && !isValidTenantStatus(req.Status) {
-		writeError(w, http.StatusBadRequest, "status must be one of: "+tenantValidStatuses)
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "status must be one of: "+tenantValidStatuses, nil)
 		return
 	}
 	if req.Status == "" {
@@ -407,7 +408,7 @@ func (h *Handler) createTenant(w http.ResponseWriter, r *http.Request) {
 	if err := h.checkCommunityTenantLimit(ctx); err != nil {
 		var cmErr *CommunityTenantLimitError
 		if errors.As(err, &cmErr) {
-			writeError(w, http.StatusForbidden, cmErr.Error())
+			respPkg.WriteJSONError(w, http.StatusForbidden, cmErr.Error(), nil)
 			return
 		}
 		// DB failure — log + 500 (do not silently bypass limit)
@@ -419,7 +420,7 @@ func (h *Handler) createTenant(w http.ResponseWriter, r *http.Request) {
 	initialPassword := GenerateTenantAdminPassword(req.Code)
 	hash, err := bcrypt.GenerateFromPassword([]byte(initialPassword), bcrypt.DefaultCost)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "password hash failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "password hash failed", nil)
 		return
 	}
 
@@ -441,11 +442,11 @@ func (h *Handler) createTenant(w http.ResponseWriter, r *http.Request) {
 	)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
-			writeError(w, http.StatusConflict, "tenant code already exists")
+			respPkg.WriteJSONError(w, http.StatusConflict, "tenant code already exists", nil)
 			return
 		}
 		if strings.Contains(err.Error(), "check constraint") {
-			writeError(w, http.StatusBadRequest, "invalid status value")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid status value", nil)
 			return
 		}
 		writeInternalWriteErr(w, "create tenant failed", err)
@@ -467,7 +468,7 @@ func (h *Handler) createTenant(w http.ResponseWriter, r *http.Request) {
 	)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
-			writeError(w, http.StatusConflict, "default admin username already exists: "+adminUsername)
+			respPkg.WriteJSONError(w, http.StatusConflict, "default admin username already exists: "+adminUsername, nil)
 			return
 		}
 		writeInternalWriteErr(w, "create default admin failed", err)
@@ -492,7 +493,7 @@ func (h *Handler) createTenant(w http.ResponseWriter, r *http.Request) {
 		"tenant":   admin.TenantID,
 		"source":   "tenant.create.auto",
 	})
-	writeJSON(w, http.StatusCreated, createTenantResponse{
+	respPkg.WriteJSON(w, http.StatusCreated, createTenantResponse{
 		tenantInfo:      t,
 		DefaultAdmin:    &admin,
 		InitialPassword: initialPassword,
@@ -511,7 +512,7 @@ func (h *Handler) getTenant(w http.ResponseWriter, r *http.Request, code string)
 		FROM tenants WHERE code = $1
 	`, code).Scan(&t.Code, &t.Name, &t.Status, &t.Description, &t.ContactEmail, &t.CreatedAt, &t.UpdatedAt)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "tenant not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "tenant not found", nil)
 		return
 	}
 
@@ -531,8 +532,7 @@ func (h *Handler) getTenant(w http.ResponseWriter, r *http.Request, code string)
 	_ = h.db.QueryRow(ctx, `
 		SELECT COALESCE(SUM(COALESCE(total_requests, 0)), 0) FROM api_keys WHERE tenant_id = $1
 	`, code).Scan(&t.TotalRequests)
-
-	writeJSON(w, http.StatusOK, t)
+	respPkg.WriteJSON(w, http.StatusOK, t)
 }
 
 // ── updateTenant: PATCH /api/admin/tenants/{code} ──────────────────
@@ -540,16 +540,16 @@ func (h *Handler) getTenant(w http.ResponseWriter, r *http.Request, code string)
 func (h *Handler) updateTenant(w http.ResponseWriter, r *http.Request, code string) {
 	var req updateTenantRequest
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 	if req.Status != nil && !isValidTenantStatus(*req.Status) {
-		writeError(w, http.StatusBadRequest, "status must be one of: "+tenantValidStatuses)
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "status must be one of: "+tenantValidStatuses, nil)
 		return
 	}
 	// The 'default' tenant is the system fallback and must never be disabled.
 	if code == "default" && req.Status != nil && (*req.Status == "disabled" || *req.Status == "suspended") {
-		writeError(w, http.StatusBadRequest, "the default tenant cannot be disabled or suspended")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "the default tenant cannot be disabled or suspended", nil)
 		return
 	}
 
@@ -581,7 +581,7 @@ func (h *Handler) updateTenant(w http.ResponseWriter, r *http.Request, code stri
 		idx++
 	}
 	if len(sets) == 0 {
-		writeError(w, http.StatusBadRequest, "no fields to update")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "no fields to update", nil)
 		return
 	}
 	sets = append(sets, "updated_at = now()")
@@ -596,11 +596,11 @@ func (h *Handler) updateTenant(w http.ResponseWriter, r *http.Request, code stri
 	)
 	if err != nil {
 		if strings.Contains(err.Error(), "no rows") {
-			writeError(w, http.StatusNotFound, "tenant not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "tenant not found", nil)
 			return
 		}
 		if strings.Contains(err.Error(), "check constraint") {
-			writeError(w, http.StatusBadRequest, "invalid status value")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid status value", nil)
 			return
 		}
 		writeInternalWriteErr(w, "update failed", err)
@@ -621,7 +621,7 @@ func (h *Handler) updateTenant(w http.ResponseWriter, r *http.Request, code stri
 		"new_status":  t.Status,
 		"update_keys": sets,
 	})
-	writeJSON(w, http.StatusOK, t)
+	respPkg.WriteJSON(w, http.StatusOK, t)
 }
 
 // ── listTenantUsers: GET /api/admin/tenants/{code}/users ───────────
@@ -634,7 +634,7 @@ func (h *Handler) listTenantUsers(w http.ResponseWriter, r *http.Request, code s
 	var exists bool
 	_ = h.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tenants WHERE code = $1)`, code).Scan(&exists)
 	if !exists {
-		writeError(w, http.StatusNotFound, "tenant not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "tenant not found", nil)
 		return
 	}
 
@@ -686,7 +686,7 @@ func (h *Handler) listTenantUsers(w http.ResponseWriter, r *http.Request, code s
 	if users == nil {
 		users = []userInfo{}
 	}
-	writeJSON(w, http.StatusOK, users)
+	respPkg.WriteJSON(w, http.StatusOK, users)
 }
 
 // ── listTenantKeys: GET /api/admin/tenants/{code}/keys ─────────────
@@ -699,7 +699,7 @@ func (h *Handler) listTenantKeys(w http.ResponseWriter, r *http.Request, code st
 	var exists bool
 	_ = h.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tenants WHERE code = $1)`, code).Scan(&exists)
 	if !exists {
-		writeError(w, http.StatusNotFound, "tenant not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "tenant not found", nil)
 		return
 	}
 
@@ -753,7 +753,7 @@ func (h *Handler) listTenantKeys(w http.ResponseWriter, r *http.Request, code st
 	if keys == nil {
 		keys = []tenantKeyInfo{}
 	}
-	writeJSON(w, http.StatusOK, keys)
+	respPkg.WriteJSON(w, http.StatusOK, keys)
 }
 
 // ── getTenantStats: GET /api/admin/tenants/{code}/stats ───────────
@@ -781,7 +781,7 @@ func (h *Handler) getTenantStats(w http.ResponseWriter, r *http.Request, code st
 		return
 	}
 	if !exists {
-		writeError(w, http.StatusNotFound, "tenant not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "tenant not found", nil)
 		return
 	}
 
@@ -1019,8 +1019,7 @@ func (h *Handler) getTenantStats(w http.ResponseWriter, r *http.Request, code st
 	if s.Daily == nil {
 		s.Daily = []tenantDailyStat{}
 	}
-
-	writeJSON(w, http.StatusOK, s)
+	respPkg.WriteJSON(w, http.StatusOK, s)
 }
 
 // statsStageError carries which parallel stats stage failed so the error
@@ -1048,12 +1047,12 @@ func writeTenantStatsError(w http.ResponseWriter, ctx context.Context, code, sta
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		slog.Warn("tenant stats: stage exceeded context budget",
 			"tenant", code, "stage", stage, "err", err)
-		writeError(w, http.StatusGatewayTimeout,
-			"tenant stats query timed out; retry with a smaller days window")
+		respPkg.WriteJSONError(w, http.StatusGatewayTimeout,
+			"tenant stats query timed out; retry with a smaller days window", nil)
 		return
 	}
 	slog.Error("tenant stats: stage failed", "tenant", code, "stage", stage, "err", err)
-	writeError(w, http.StatusInternalServerError, "tenant stats query failed")
+	respPkg.WriteJSONError(w, http.StatusInternalServerError, "tenant stats query failed", nil)
 }
 
 // getActorFromRequest returns the username from AuthContext, or "unknown".

@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"strconv"
 	"time"
@@ -25,16 +26,16 @@ type boardTrendPoint struct {
 
 func (h *Handler) handleDashboardBoard(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	tr, rangeErr := boardTimeRangeFromRequest(r)
 	if rangeErr != nil {
-		writeError(w, http.StatusBadRequest, rangeErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, rangeErr.Error(), nil)
 		return
 	}
 	days := tr.Days
@@ -56,7 +57,7 @@ func (h *Handler) handleDashboardBoard(w http.ResponseWriter, r *http.Request) {
 	if h.boardCache != nil && !tr.Custom && !includeProbes {
 		payload, err := h.boardCache.GetOrRebuild(ctx, scope, days, providerID)
 		if err != nil {
-			writeError(w, http.StatusServiceUnavailable, "board stats cache: "+err.Error())
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "board stats cache: "+err.Error(), nil)
 			return
 		}
 		if payload["source"] == nil {
@@ -77,7 +78,7 @@ func (h *Handler) handleDashboardBoard(w http.ResponseWriter, r *http.Request) {
 		if includeBoardOperational(r) {
 			payload["operational"] = h.boardOperationalPayload(ctx)
 		}
-		writeJSON(w, http.StatusOK, payload)
+		respPkg.WriteJSON(w, http.StatusOK, payload)
 		return
 	}
 
@@ -166,21 +167,21 @@ func (h *Handler) handleDashboardBoard(w http.ResponseWriter, r *http.Request) {
 		resp["range_end"] = tr.End.Add(-24 * time.Hour).Format("2006-01-02")
 		resp["includes_today"] = tr.includesTodaySystemTz()
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (h *Handler) handleDashboardBoardErrorDrill(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	errorKind := r.URL.Query().Get("error_kind")
 	if errorKind == "" {
-		writeError(w, http.StatusBadRequest, "error_kind required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "error_kind required", nil)
 		return
 	}
 	days := boardDays(r)
@@ -203,10 +204,10 @@ func (h *Handler) handleDashboardBoardErrorDrill(w http.ResponseWriter, r *http.
 				return h.buildErrorDrillMaps(c, tenantFilter, d, ek, dim)
 			})
 		if err != nil {
-			writeError(w, http.StatusServiceUnavailable, "board drill cache: "+err.Error())
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "board drill cache: "+err.Error(), nil)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"error_kind": errorKind,
 			"dimension":  dimension,
 			"items":      items,
@@ -220,7 +221,7 @@ func (h *Handler) handleDashboardBoardErrorDrill(w http.ResponseWriter, r *http.
 		writeInternalErr(w, "internal error (see server logs)", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"error_kind": errorKind,
 		"dimension":  dimension,
 		"items":      items,
@@ -249,8 +250,9 @@ func boardSource(fromMinute bool) string {
 // summary's actual origin.
 //
 // ★ 2026-11-24 第二轮：英雄区主源已从 usage_facts 换成**请求级日志**
-//   （owner 拍板「整页切请求级日志」）⇒ 主源标签是 "request_logs"；
-//   "usage_facts" 分支保留给仍在返回该标签的旧降级载荷（读旧缓存时可能命中）。
+//
+//	（owner 拍板「整页切请求级日志」）⇒ 主源标签是 "request_logs"；
+//	"usage_facts" 分支保留给仍在返回该标签的旧降级载荷（读旧缓存时可能命中）。
 func boardSourceForSummary(summary map[string]any, filled bool) string {
 	if filled {
 		if s, _ := summary["summary_source"].(string); s == "request_logs" {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/admin"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -47,13 +48,13 @@ func (h *Handler) HandleGetOverview(w http.ResponseWriter, r *http.Request) {
 	// 获取查询参数
 	params, err := parseOverviewParamsFromRequest(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
 	// 权限检查：只有管理员可以访问
 	if !isAdminFromRequest(r) {
-		writeError(w, http.StatusForbidden, "admin role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "admin role required", nil)
 		return
 	}
 
@@ -78,8 +79,7 @@ func (h *Handler) HandleGetOverview(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "failed to get overview", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // HandleGetUserRanking 处理用户排行请求
@@ -113,13 +113,13 @@ func (h *Handler) HandleGetUserRanking(w http.ResponseWriter, r *http.Request) {
 	// 获取查询参数
 	params, err := parseUserRankingParamsFromRequest(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
 	// 权限检查
 	if !isAdminFromRequest(r) {
-		writeError(w, http.StatusForbidden, "admin role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "admin role required", nil)
 		return
 	}
 
@@ -154,8 +154,7 @@ func (h *Handler) HandleGetUserRanking(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "failed to get user ranking", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // HandleGetUserDetail 处理用户详情请求
@@ -179,20 +178,20 @@ func (h *Handler) HandleGetUserDetail(w http.ResponseWriter, r *http.Request) {
 	// 从 URL 路径提取 owner
 	owner := extractOwnerFromPath(r.URL.Path)
 	if owner == "" {
-		writeError(w, http.StatusBadRequest, "owner is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "owner is required", nil)
 		return
 	}
 
 	// 获取查询参数
 	params, err := parseUserDetailParamsFromRequest(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
 	// 权限检查
 	if !isAdminFromRequest(r) {
-		writeError(w, http.StatusForbidden, "admin role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "admin role required", nil)
 		return
 	}
 
@@ -207,8 +206,7 @@ func (h *Handler) HandleGetUserDetail(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "failed to get user detail", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // HandleGetUserProjects 处理用户项目列表请求
@@ -234,20 +232,20 @@ func (h *Handler) HandleGetUserProjects(w http.ResponseWriter, r *http.Request) 
 	// 从 URL 路径提取 owner
 	owner := extractOwnerFromPath(r.URL.Path)
 	if owner == "" {
-		writeError(w, http.StatusBadRequest, "owner is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "owner is required", nil)
 		return
 	}
 
 	// 获取查询参数
 	params, err := parseUserProjectsParamsFromRequest(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
 	// 权限检查
 	if !isAdminFromRequest(r) {
-		writeError(w, http.StatusForbidden, "admin role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "admin role required", nil)
 		return
 	}
 
@@ -262,8 +260,7 @@ func (h *Handler) HandleGetUserProjects(w http.ResponseWriter, r *http.Request) 
 		writeInternalErr(w, "failed to get user projects", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // HandleGetProjectTasks 处理项目任务列表请求
@@ -288,20 +285,20 @@ func (h *Handler) HandleGetProjectTasks(w http.ResponseWriter, r *http.Request) 
 	// 从 URL 路径提取 owner 和 project
 	owner, project := extractOwnerAndProjectFromPath(r.URL.Path)
 	if owner == "" || project == "" {
-		writeError(w, http.StatusBadRequest, "owner and project are required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "owner and project are required", nil)
 		return
 	}
 
 	// 获取查询参数
 	params, err := parseProjectTasksParamsFromRequest(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
 	// 权限检查
 	if !isAdminFromRequest(r) {
-		writeError(w, http.StatusForbidden, "admin role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "admin role required", nil)
 		return
 	}
 
@@ -316,8 +313,7 @@ func (h *Handler) HandleGetProjectTasks(w http.ResponseWriter, r *http.Request) 
 		writeInternalErr(w, "failed to get project tasks", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // HandleGetAgentRanking 处理智能体排行请求
@@ -344,13 +340,13 @@ func (h *Handler) HandleGetAgentRanking(w http.ResponseWriter, r *http.Request) 
 	// 获取查询参数
 	params, err := parseAgentRankingParamsFromRequest(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
 	// 权限检查
 	if !isAdminFromRequest(r) {
-		writeError(w, http.StatusForbidden, "admin role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "admin role required", nil)
 		return
 	}
 
@@ -374,8 +370,7 @@ func (h *Handler) HandleGetAgentRanking(w http.ResponseWriter, r *http.Request) 
 		writeInternalErr(w, "failed to get agent ranking", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // HandleGetModelRanking 处理模型排行请求
@@ -402,13 +397,13 @@ func (h *Handler) HandleGetModelRanking(w http.ResponseWriter, r *http.Request) 
 	// 获取查询参数
 	params, err := parseModelRankingParamsFromRequest(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
 	// 权限检查
 	if !isAdminFromRequest(r) {
-		writeError(w, http.StatusForbidden, "admin role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "admin role required", nil)
 		return
 	}
 
@@ -432,8 +427,7 @@ func (h *Handler) HandleGetModelRanking(w http.ResponseWriter, r *http.Request) 
 		writeInternalErr(w, "failed to get model ranking", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // HandleGetProviderRanking 处理供应商排行请求
@@ -456,20 +450,21 @@ func (h *Handler) HandleGetModelRanking(w http.ResponseWriter, r *http.Request) 
 //	500: 服务器错误
 //
 // ★ 2026-11-23 审计轮新增：provider 维度**必须**由 SQL 聚合
-//   model_usage_aggregates.provider 得到——model 列是纯模型名（无 provider 前缀），
-//   前端 split('/') 聚合会把模型名当 provider。
+//
+//	model_usage_aggregates.provider 得到——model 列是纯模型名（无 provider 前缀），
+//	前端 split('/') 聚合会把模型名当 provider。
 func (h *Handler) HandleGetProviderRanking(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
 	params, err := parseProviderRankingParamsFromRequest(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
 	// 权限检查
 	if !isAdminFromRequest(r) {
-		writeError(w, http.StatusForbidden, "admin role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "admin role required", nil)
 		return
 	}
 
@@ -492,8 +487,7 @@ func (h *Handler) HandleGetProviderRanking(w http.ResponseWriter, r *http.Reques
 		writeInternalErr(w, "failed to get provider ranking", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // HandleGetTaskRanking 处理全局任务排行请求
@@ -519,13 +513,13 @@ func (h *Handler) HandleGetTaskRanking(w http.ResponseWriter, r *http.Request) {
 
 	params, err := parseTaskRankingParamsFromRequest(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
 	// 权限检查
 	if !isAdminFromRequest(r) {
-		writeError(w, http.StatusForbidden, "admin role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "admin role required", nil)
 		return
 	}
 
@@ -548,8 +542,7 @@ func (h *Handler) HandleGetTaskRanking(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "failed to get task ranking", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // overviewParams 总体统计查询参数
@@ -676,8 +669,9 @@ func parseTaskRankingParamsFromRequest(r *http.Request) (*taskRankingParams, err
 
 // providerRankingParams 供应商排行查询参数（2026-11-23 新增）。//
 // ★ 与 modelRankingParams 结构相同但独立成型：供应商排行的合法 sort_by
-//   字段集合不同（多 models/users，少 success_rate/cache_rate），
-//   共用一个结构体会让两套白名单互相污染。
+//
+//	字段集合不同（多 models/users，少 success_rate/cache_rate），
+//	共用一个结构体会让两套白名单互相污染。
 type providerRankingParams struct {
 	TenantID  *string
 	StartDate string
@@ -718,11 +712,11 @@ func parseProviderRankingParamsFromRequest(r *http.Request) (*providerRankingPar
 
 	if sortBy := query.Get("sort_by"); sortBy != "" {
 		validSortFields := map[string]bool{
-			"requests": true,
-			"tokens":   true,
-			"cost":     true,
-			"models":   true,
-			"users":    true,
+			"requests":  true,
+			"tokens":    true,
+			"cost":      true,
+			"models":    true,
+			"users":     true,
 			"last_used": true,
 		}
 		if !validSortFields[sortBy] {
@@ -1318,7 +1312,7 @@ func (h *Handler) routeUserRanking(w http.ResponseWriter, r *http.Request) {
 	prefix := RouteUserRanking + "/"
 
 	if !strings.HasPrefix(path, prefix) {
-		writeError(w, http.StatusNotFound, "not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "not found", nil)
 		return
 	}
 
@@ -1348,7 +1342,7 @@ func (h *Handler) routeUserRanking(w http.ResponseWriter, r *http.Request) {
 		// /:owner/projects/:project/tasks - 项目任务列表
 		h.HandleGetProjectTasks(w, r)
 	} else {
-		writeError(w, http.StatusNotFound, "not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "not found", nil)
 	}
 }
 
@@ -1424,20 +1418,20 @@ func (h *Handler) HandleGetUserModelUsage(w http.ResponseWriter, r *http.Request
 	// 从 URL 路径提取 owner
 	owner := extractOwnerFromPath(r.URL.Path)
 	if owner == "" {
-		writeError(w, http.StatusBadRequest, "owner is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "owner is required", nil)
 		return
 	}
 
 	// 获取查询参数
 	params, err := parseUserDetailParamsFromRequest(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
 	// 权限检查
 	if !isAdminFromRequest(r) {
-		writeError(w, http.StatusForbidden, "admin role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "admin role required", nil)
 		return
 	}
 
@@ -1448,11 +1442,10 @@ func (h *Handler) HandleGetUserModelUsage(w http.ResponseWriter, r *http.Request
 		//	⇒ 线上 500 没有 SQLSTATE / relation 名，运维无法自助定位。
 		//	仍不回显 err.Error() 给客户端（仓内错误文案纪律）。
 		slog.Error("sessionAnalytics: user model usage failed", "owner", owner, "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to get user model usage")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to get user model usage", nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // HandleGetUserAPIKeyUsage 处理用户 API Key 用量请求
@@ -1476,20 +1469,20 @@ func (h *Handler) HandleGetUserAPIKeyUsage(w http.ResponseWriter, r *http.Reques
 	// 从 URL 路径提取 owner
 	owner := extractOwnerFromPath(r.URL.Path)
 	if owner == "" {
-		writeError(w, http.StatusBadRequest, "owner is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "owner is required", nil)
 		return
 	}
 
 	// 获取查询参数
 	params, err := parseUserDetailParamsFromRequest(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
 	// 权限检查
 	if !isAdminFromRequest(r) {
-		writeError(w, http.StatusForbidden, "admin role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "admin role required", nil)
 		return
 	}
 
@@ -1501,6 +1494,5 @@ func (h *Handler) HandleGetUserAPIKeyUsage(w http.ResponseWriter, r *http.Reques
 		writeInternalErr(w, "failed to get user api key usage", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }

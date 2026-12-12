@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"fmt"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -11,7 +12,7 @@ import (
 
 func (h *Handler) handleCatalog(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	remaining := r.URL.Path[len("/api/catalog/"):]
@@ -68,7 +69,7 @@ const catalogColumns = `
 
 func (h *Handler) listCatalog(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -173,16 +174,15 @@ func (h *Handler) listCatalog(w http.ResponseWriter, r *http.Request) {
 		for _, k := range keys {
 			grouped = append(grouped, *vendors[k])
 		}
-		writeJSON(w, http.StatusOK, grouped)
+		respPkg.WriteJSON(w, http.StatusOK, grouped)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, entries)
+	respPkg.WriteJSON(w, http.StatusOK, entries)
 }
 
 func (h *Handler) getCatalog(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	remaining := r.URL.Path[len("/api/catalog/"):]
@@ -206,8 +206,8 @@ func (h *Handler) getCatalog(w http.ResponseWriter, r *http.Request) {
 		&e.Notes,
 	)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "catalog entry not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "catalog entry not found", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, e)
+	respPkg.WriteJSON(w, http.StatusOK, e)
 }

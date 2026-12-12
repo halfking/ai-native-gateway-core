@@ -19,6 +19,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 	"time"
@@ -75,7 +76,7 @@ func nullInt64Ptr(v sql.NullInt64) *int64 {
 // Lightweight metrics endpoint for Prometheus scraping (no tenant filtering)
 func (h *Handler) handleDataLifecycleMetrics(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 

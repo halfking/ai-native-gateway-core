@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/modelcatalog"
 )
 
@@ -136,7 +137,7 @@ func serveGetProviderModels(w http.ResponseWriter, r *http.Request, db offerQuer
 		writeInternalErr(w, "scan failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, offers)
+	respPkg.WriteJSON(w, http.StatusOK, offers)
 }
 
 // clearProviderModels hard-deletes all credential_model_bindings for a
@@ -151,7 +152,7 @@ func (h *Handler) clearProviderModels(w http.ResponseWriter, r *http.Request, pr
 	if err := h.db.QueryRow(ctx, `
 		SELECT 1 FROM providers WHERE id = $1 AND tenant_id = 'default' AND deleted_at IS NULL
 	`, providerID).Scan(&exists); err != nil {
-		writeError(w, http.StatusNotFound, "provider not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "provider not found", nil)
 		return
 	}
 
@@ -160,8 +161,7 @@ func (h *Handler) clearProviderModels(w http.ResponseWriter, r *http.Request, pr
 		writeInternalWriteErr(w, "clear failed", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message": "ok",
 		"deleted": int(deleted),
 	})
@@ -203,7 +203,7 @@ func (h *Handler) queryProviderModels(w http.ResponseWriter, r *http.Request, pr
 		PageSize      int      `json:"page_size"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	if req.Page <= 0 {
@@ -352,8 +352,7 @@ func (h *Handler) queryProviderModels(w http.ResponseWriter, r *http.Request, pr
 		writeInternalErr(w, "scan failed", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"items":     offers,
 		"total":     total,
 		"page":      req.Page,
@@ -383,7 +382,7 @@ func (h *Handler) providerLogs(w http.ResponseWriter, r *http.Request, providerI
 
 	if r.Method == http.MethodPost {
 		if err := readJSON(r, &filter); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid body")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 			return
 		}
 	} else {
@@ -640,8 +639,7 @@ func (h *Handler) providerLogs(w http.ResponseWriter, r *http.Request, providerI
 	if writeAggRowsErr(w, r.Context(), "providerModels.logs", rows.Err()) {
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"items":     items,
 		"total":     total,
 		"page":      filter.Page,

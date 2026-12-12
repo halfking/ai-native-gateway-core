@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/provider"
 )
 
@@ -59,13 +60,13 @@ type routingBlockedDiagnostic struct {
 //	GET /api/admin/diagnostics/routing-blocked?provider_id=X
 func (h *Handler) handleRoutingBlockedDiagnostic(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	pidStr := r.URL.Query().Get("provider_id")
 	providerID, err := strconv.Atoi(pidStr)
 	if err != nil || providerID <= 0 {
-		writeError(w, http.StatusBadRequest, "missing or invalid provider_id query parameter")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing or invalid provider_id query parameter", nil)
 		return
 	}
 
@@ -77,7 +78,7 @@ func (h *Handler) handleRoutingBlockedDiagnostic(w http.ResponseWriter, r *http.
 		writeInternalErr(w, "diagnostic failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, diag)
+	respPkg.WriteJSON(w, http.StatusOK, diag)
 }
 
 func buildRoutingBlockedDiagnostic(ctx context.Context, db *pgxpool.Pool, providerID int) (*routingBlockedDiagnostic, error) {
@@ -253,7 +254,7 @@ func buildRoutingBlockedDiagnostic(ctx context.Context, db *pgxpool.Pool, provid
 //	Body: {"provider_id": X}
 func (h *Handler) handleRoutingBlockedFix(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -261,11 +262,11 @@ func (h *Handler) handleRoutingBlockedFix(w http.ResponseWriter, r *http.Request
 		ProviderID int `json:"provider_id"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	if req.ProviderID <= 0 {
-		writeError(w, http.StatusBadRequest, "provider_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "provider_id required", nil)
 		return
 	}
 
@@ -424,8 +425,7 @@ func (h *Handler) handleRoutingBlockedFix(w http.ResponseWriter, r *http.Request
 		h.resetInMemoryNodeState(ctx, cid, req.ProviderID, "", true)
 		inMemoryReset++
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"triggered":                   true,
 		"provider_id":                 req.ProviderID,
 		"timestamp":                   time.Now().UTC().Format(time.RFC3339),

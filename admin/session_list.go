@@ -36,6 +36,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kaixuan/llm-gateway-go/internal/observability"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // ── Session List & Summary API (v4, 2026-06-21) ───────────────────────
@@ -139,14 +140,13 @@ func (api *SessionListAPI) HandleList(w http.ResponseWriter, r *http.Request) {
 		// （本文件原本无任何日志调用）——排障时 500 无迹可查。
 		slog.Error("session_list: load sessions failed",
 			"tenant_id", tenantID, "page", page, "size", size, "error", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{
+		respPkg.WriteJSON(w, http.StatusInternalServerError, map[string]any{
 			"status":  "error",
 			"message": "Failed to load sessions",
 		})
 		return
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // buildSessionListCountSQL / buildSessionListRowsSQL 抽成具名 builder，
@@ -352,7 +352,7 @@ func (api *SessionListAPI) HandleDetail(w http.ResponseWriter, r *http.Request) 
 	tenantID := EffectiveTenantID(r)
 
 	if sessionID == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{
 			"status":  "error",
 			"message": "session_id is required",
 		})
@@ -376,22 +376,21 @@ func (api *SessionListAPI) HandleDetail(w http.ResponseWriter, r *http.Request) 
 		}
 		slog.Error("session_list: load session detail failed",
 			"tenant_id", tenantID, "session_id", sessionID, "error", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{
+		respPkg.WriteJSON(w, http.StatusInternalServerError, map[string]any{
 			"status":  "error",
 			"message": "Failed to load session detail",
 		})
 		return
 	}
 	if detail == nil {
-		writeJSON(w, http.StatusNotFound, map[string]any{
+		respPkg.WriteJSON(w, http.StatusNotFound, map[string]any{
 			"status":     "error",
 			"message":    "Session not found",
 			"session_id": sessionID,
 		})
 		return
 	}
-
-	writeJSON(w, http.StatusOK, detail)
+	respPkg.WriteJSON(w, http.StatusOK, detail)
 }
 
 func (api *SessionListAPI) loadSessionDetail(ctx context.Context, q pgx.Tx, sessionID, tenantID string) (*SessionDetail, error) {

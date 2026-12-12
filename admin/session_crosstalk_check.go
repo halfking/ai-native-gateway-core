@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // handleSessionCrosstalkCheck returns sessions that have been accessed by
@@ -44,11 +45,11 @@ import (
 //	  · 授权前提：本端点挂在 `h.admin(...)` 之后 ⇒ 调用方已是 admin。
 func (h *Handler) handleSessionCrosstalkCheck(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -148,8 +149,7 @@ func (h *Handler) handleSessionCrosstalkCheck(w http.ResponseWriter, r *http.Req
 	if writeAggRowsErr(w, r.Context(), "sessionCrosstalkCheck", rowsErr) {
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"conflicts": conflicts,
 		"count":     len(conflicts),
 		"hours":     hours,

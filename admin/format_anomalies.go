@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/kaixuan/llm-gateway-go/internal/jsoncol"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 type FormatAnomalyRecord struct {
@@ -50,11 +51,11 @@ type FormatAnomalySummary struct {
 
 func (h *Handler) handleFormatAnomalies(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	// 批 157 (2026-10-16): tenant isolation. super_admin/admin_key → ""
@@ -187,8 +188,7 @@ func (h *Handler) handleFormatAnomalies(w http.ResponseWriter, r *http.Request) 
 		writeInternalErr(w, "list query failed", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"anomalies": items,
 		"count":     total,
 		"limit":     limit,
@@ -198,11 +198,11 @@ func (h *Handler) handleFormatAnomalies(w http.ResponseWriter, r *http.Request) 
 
 func (h *Handler) handleFormatAnomalySummary(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	// 批 157 (2026-10-16): tenant isolation, parallel to handleFormatAnomalies.
@@ -265,8 +265,7 @@ func (h *Handler) handleFormatAnomalySummary(w http.ResponseWriter, r *http.Requ
 		writeInternalErr(w, "summary query failed", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"summaries": summaries,
 		"count":     len(summaries),
 		"hours":     hours,
@@ -287,11 +286,11 @@ type FormatAnomalyCounts struct {
 // 的 new_today（Today() = Local 时区 YYYY-MM-DD）口径一致。
 func (h *Handler) handleFormatAnomalyCount(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	tenantID := formatAnomalyTenantID(r)
@@ -310,7 +309,7 @@ func (h *Handler) handleFormatAnomalyCount(w http.ResponseWriter, r *http.Reques
 		writeInternalErr(w, "count query failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, counts)
+	respPkg.WriteJSON(w, http.StatusOK, counts)
 }
 
 func (h *Handler) handleFormatAnomalySubrouter(w http.ResponseWriter, r *http.Request) {
@@ -328,7 +327,7 @@ func (h *Handler) handleFormatAnomalySubrouter(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	// 批 157 (2026-10-16): the resolve write path stays super_admin-only.
@@ -338,23 +337,23 @@ func (h *Handler) handleFormatAnomalySubrouter(w http.ResponseWriter, r *http.Re
 	// before the db-nil guard so a misconfigured deployment doesn't
 	// leak 503 to a role we already want to reject with 403.
 	if !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "super_admin role required to resolve format anomalies")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin role required to resolve format anomalies", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	id, err := strconv.ParseInt(parts[0], 10, 64)
 	if err != nil || id <= 0 {
-		writeError(w, http.StatusBadRequest, "invalid anomaly id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid anomaly id", nil)
 		return
 	}
 	var body struct {
 		ResolutionNotes string `json:"resolution_notes"`
 	}
 	if err := readJSON(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid json body", nil)
 		return
 	}
 	var ct pgconn.CommandTag
@@ -370,14 +369,14 @@ func (h *Handler) handleFormatAnomalySubrouter(w http.ResponseWriter, r *http.Re
 		`, id, body.ResolutionNotes, formatAnomalyTenantID(r))
 		return err
 	}); err != nil {
-		writeError(w, http.StatusInternalServerError, "update failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "update failed", nil)
 		return
 	}
 	if ct.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "anomaly not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "anomaly not found", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"message": "anomaly marked as resolved",
 	})

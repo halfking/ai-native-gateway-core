@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kaixuan/llm-gateway-go/domains/metrics"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 type accountProjectionMeta struct {
@@ -23,7 +24,7 @@ type accountProjectionMeta struct {
 
 func accountUsageQueryV2(w http.ResponseWriter, r *http.Request) (metrics.RequestStatsQuery, bool) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return metrics.RequestStatsQuery{}, false
 	}
 	if !requireUserManager(w, r) {
@@ -31,12 +32,12 @@ func accountUsageQueryV2(w http.ResponseWriter, r *http.Request) (metrics.Reques
 	}
 	tenant, _, allowed := requestStatsV2Scope(r)
 	if !allowed {
-		writeError(w, http.StatusForbidden, "tenant scope unavailable")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "tenant scope unavailable", nil)
 		return metrics.RequestStatsQuery{}, false
 	}
 	query, err := parseRequestStatsV2WithDefaultDays(r, tenant, 30)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return query, false
 	}
 	return query, true
@@ -55,7 +56,7 @@ func (h *Handler) handleUserUsageSummaryV2(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "request metrics are unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are unavailable", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), usageAggregateTimeout)
@@ -65,7 +66,7 @@ func (h *Handler) handleUserUsageSummaryV2(w http.ResponseWriter, r *http.Reques
 		writeAccountUsageErrorV2(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, struct {
+	respPkg.WriteJSON(w, http.StatusOK, struct {
 		accountProjectionMeta
 		Days  int             `json:"days"`
 		Items json.RawMessage `json:"items"`
@@ -79,11 +80,11 @@ func (h *Handler) handleUserStatsV2(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || id <= 0 {
-		writeError(w, http.StatusBadRequest, "invalid user id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid user id", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "request metrics are unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are unavailable", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), usageAggregateTimeout)
@@ -104,7 +105,7 @@ func (h *Handler) handleUserStatsV2(w http.ResponseWriter, r *http.Request) {
 		(SELECT count(*) FROM public.api_keys k WHERE k.tenant_id=u.tenant_id AND k.owner_user=u.username)
 		FROM public.users u WHERE u.id=$1 AND ($2='' OR u.tenant_id=$2)`, id, query.TenantID).Scan(&username, &tenant, &keyCount)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "user not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "user not found", nil)
 		return
 	}
 	if err != nil {
@@ -137,12 +138,12 @@ func (h *Handler) handleUserStatsV2(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, fields)
+	respPkg.WriteJSON(w, http.StatusOK, fields)
 }
 
 func writeAccountUsageErrorV2(w http.ResponseWriter, err error) {
 	if IsMissingRelationError(err) {
-		writeError(w, http.StatusServiceUnavailable, "request metrics are not initialized")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request metrics are not initialized", nil)
 		return
 	}
 	writeInternalErr(w, "request metrics account statistics failed", err)

@@ -25,9 +25,10 @@ import (
 	"net/http"
 
 	"github.com/kaixuan/llm-gateway-go/internal/extpointledger"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // handleExtensionPoints 返回扩展点台账。
 func (h *Handler) handleExtensionPoints(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, extpointledger.BuildPayload(extpointledger.Default()))
+	respPkg.WriteJSON(w, http.StatusOK, extpointledger.BuildPayload(extpointledger.Default()))
 }

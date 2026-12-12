@@ -35,6 +35,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kaixuan/llm-gateway-go/internal/dbx"
 	"github.com/kaixuan/llm-gateway-go/internal/logging"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -166,14 +167,13 @@ type tableSizesResponse struct {
 // 热调用直接命中快照，返回体与直查完全同构（同一 struct、同一 warnings）。
 func (h *Handler) handleDataLifecycleStorage(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), storageRequestTimeout)
 	defer cancel()
-
-	writeJSON(w, http.StatusOK, h.storageOverviewSnapshot(ctx))
+	respPkg.WriteJSON(w, http.StatusOK, h.storageOverviewSnapshot(ctx))
 }
 
 // ── 快照缓存 ────────────────────────────────────────────────────────
@@ -738,7 +738,7 @@ func collectStorageOverview(ctx context.Context, h *Handler) *storageOverview {
 // handleDataLifecycleTableSizes GET /api/admin/data-lifecycle/storage/tables?limit=20
 func (h *Handler) handleDataLifecycleTableSizes(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -760,8 +760,7 @@ func (h *Handler) handleDataLifecycleTableSizes(w http.ResponseWriter, r *http.R
 		writeInternalErr(w, "查询表大小失败", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // ── helpers ────────────────────────────────────────────────────────
@@ -1282,19 +1281,19 @@ func (h *Handler) handleDataLifecycleTableReindex(w http.ResponseWriter, r *http
 // handleTableMaintenanceDispatch 异步分发入口
 func (h *Handler) handleTableMaintenanceDispatch(w http.ResponseWriter, r *http.Request, op string, jobType JobType) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	var req tableMaintenanceRequest
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body: "+err.Error(), nil)
 		return
 	}
 
 	fullName, err := validateTableForMaintenance(req.Schema, req.Table)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -1308,8 +1307,7 @@ func (h *Handler) handleTableMaintenanceDispatch(w http.ResponseWriter, r *http.
 	run := h.StartJob(jobType, params, operator, func(ctx context.Context, run *JobRun) {
 		h.runTableMaintenanceJob(ctx, run, req.Schema, req.Table, op, fullName)
 	})
-
-	writeJSON(w, http.StatusAccepted, tableMaintenanceResponse{
+	respPkg.WriteJSON(w, http.StatusAccepted, tableMaintenanceResponse{
 		Schema:     req.Schema,
 		Table:      req.Table,
 		Operation:  op,

@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -165,17 +166,17 @@ type HealthResponse struct {
 // HandleActivityTrend GET /api/admin/session-analytics/activity
 func (h *Handler) HandleActivityTrend(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 
 	filters, err := parseTimeseriesFilters(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -226,8 +227,7 @@ func (h *Handler) HandleActivityTrend(w http.ResponseWriter, r *http.Request) {
 
 	series = fillMissingActivityDates(series, filters.dateFrom, filters.dateTo, filters.granularity)
 	summary := calculateActivitySummary(series)
-
-	writeJSON(w, http.StatusOK, ActivityResponse{
+	respPkg.WriteJSON(w, http.StatusOK, ActivityResponse{
 		Granularity: filters.granularity,
 		Series:      series,
 		Summary:     summary,
@@ -237,17 +237,17 @@ func (h *Handler) HandleActivityTrend(w http.ResponseWriter, r *http.Request) {
 // HandleCostTrend GET /api/admin/session-analytics/cost-trend
 func (h *Handler) HandleCostTrend(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 
 	filters, err := parseTimeseriesFilters(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -302,8 +302,7 @@ func (h *Handler) HandleCostTrend(w http.ResponseWriter, r *http.Request) {
 
 	series = fillMissingCostDates(series, filters.dateFrom, filters.dateTo, filters.granularity)
 	summary := calculateCostSummary(series)
-
-	writeJSON(w, http.StatusOK, CostResponse{
+	respPkg.WriteJSON(w, http.StatusOK, CostResponse{
 		Granularity: filters.granularity,
 		Series:      series,
 		Summary:     summary,
@@ -313,17 +312,17 @@ func (h *Handler) HandleCostTrend(w http.ResponseWriter, r *http.Request) {
 // HandleLatencyTrend GET /api/admin/session-analytics/latency-trend
 func (h *Handler) HandleLatencyTrend(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 
 	filters, err := parseTimeseriesFilters(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -372,7 +371,7 @@ func (h *Handler) HandleLatencyTrend(w http.ResponseWriter, r *http.Request) {
 	}
 
 	series = fillMissingLatencyDates(series, filters.dateFrom, filters.dateTo, filters.granularity)
-	writeJSON(w, http.StatusOK, LatencyResponse{
+	respPkg.WriteJSON(w, http.StatusOK, LatencyResponse{
 		Granularity: filters.granularity,
 		Series:      series,
 	})
@@ -381,17 +380,17 @@ func (h *Handler) HandleLatencyTrend(w http.ResponseWriter, r *http.Request) {
 // HandleHealthTrend GET /api/admin/session-analytics/health-trend
 func (h *Handler) HandleHealthTrend(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 
 	filters, err := parseTimeseriesFilters(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -477,7 +476,7 @@ func (h *Handler) HandleHealthTrend(w http.ResponseWriter, r *http.Request) {
 	}
 
 	series = fillMissingHealthDates(series, filters.dateFrom, filters.dateTo, filters.granularity)
-	writeJSON(w, http.StatusOK, HealthResponse{
+	respPkg.WriteJSON(w, http.StatusOK, HealthResponse{
 		Granularity: filters.granularity,
 		Series:      series,
 	})

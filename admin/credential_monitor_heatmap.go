@@ -11,6 +11,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/bg"
 	"github.com/kaixuan/llm-gateway-go/db"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // HeatmapBucket represents a single time bucket in the heatmap.
@@ -109,11 +110,11 @@ func parseExcludeSelfTest(r *http.Request) bool {
 
 func (m *CredentialMonitorHandlers) handleCredentialHeatmap(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if m.h == nil || m.h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -127,24 +128,24 @@ func (m *CredentialMonitorHandlers) handleCredentialHeatmap(w http.ResponseWrite
 	excludeSelfTest := parseExcludeSelfTest(r)
 
 	if timeStartStr == "" || timeEndStr == "" {
-		writeError(w, http.StatusBadRequest, "time_start and time_end are required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "time_start and time_end are required", nil)
 		return
 	}
 
 	timeStart, err := time.Parse(time.RFC3339, timeStartStr)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid time_start format (use RFC3339)")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid time_start format (use RFC3339)", nil)
 		return
 	}
 
 	timeEnd, err := time.Parse(time.RFC3339, timeEndStr)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid time_end format (use RFC3339)")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid time_end format (use RFC3339)", nil)
 		return
 	}
 
 	if timeEnd.Before(timeStart) {
-		writeError(w, http.StatusBadRequest, "time_end must be after time_start")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "time_end must be after time_start", nil)
 		return
 	}
 
@@ -152,7 +153,7 @@ func (m *CredentialMonitorHandlers) handleCredentialHeatmap(w http.ResponseWrite
 	// 千万级桶聚合，30s ctx 才能救回来（2026-09-07 审计 P2）。
 	const maxHeatmapWindow = 7 * 24 * time.Hour
 	if timeEnd.Sub(timeStart) > maxHeatmapWindow {
-		writeError(w, http.StatusBadRequest, "time range exceeds maximum of 7d")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "time range exceeds maximum of 7d", nil)
 		return
 	}
 
@@ -162,7 +163,7 @@ func (m *CredentialMonitorHandlers) handleCredentialHeatmap(w http.ResponseWrite
 	}
 	bucketSeconds, err := granularitySeconds(granularity)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -170,7 +171,7 @@ func (m *CredentialMonitorHandlers) handleCredentialHeatmap(w http.ResponseWrite
 	// （7d × 1m = 10080 桶）把响应与前端时间轴撑爆。
 	const maxHeatmapBuckets = 5000
 	if n := int(timeEnd.Sub(timeStart) / (time.Duration(bucketSeconds) * time.Second)); n > maxHeatmapBuckets {
-		writeError(w, http.StatusBadRequest, "bucket count exceeds maximum of 5000, use a coarser granularity")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "bucket count exceeds maximum of 5000, use a coarser granularity", nil)
 		return
 	}
 
@@ -253,8 +254,7 @@ func (m *CredentialMonitorHandlers) handleCredentialHeatmap(w http.ResponseWrite
 	resp.Meta.GeneratedAt = time.Now().Format(time.RFC3339)
 	resp.Meta.ExpiresAt = time.Now().Add(1 * time.Minute).Format(time.RFC3339)
 	resp.Meta.DurationMs = time.Since(startedAt).Milliseconds()
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // recordHeatmapQueryMetrics 记录热图查询的可观测性指标。

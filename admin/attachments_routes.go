@@ -2,6 +2,7 @@ package admin
 
 import (
 	"errors"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"strings"
 )
@@ -31,13 +32,13 @@ var errAttachmentOwnershipNoDB = errors.New("admin: no db pool for attachment ow
 // 列表端点同口径不收敛；校验失败 fail-closed，拒绝以 404 返回（不确认存在性）。
 func (h *Handler) handleAttachmentsDownload(w http.ResponseWriter, r *http.Request) {
 	if h.attachmentHandler == nil {
-		writeError(w, http.StatusServiceUnavailable, "attachment storage is not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "attachment storage is not configured", nil)
 		return
 	}
 	if IsTenantAdmin(r) {
 		relPath := strings.TrimPrefix(r.URL.Path, "/api/attachments/")
 		if relPath == "" {
-			writeError(w, http.StatusNotFound, "not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "not found", nil)
 			return
 		}
 		owned, err := h.attachmentOwnedByTenant(r, relPath, GetTenantID(r))
@@ -48,7 +49,7 @@ func (h *Handler) handleAttachmentsDownload(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		if !owned {
-			writeError(w, http.StatusNotFound, "not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "not found", nil)
 			return
 		}
 	}
@@ -97,12 +98,13 @@ func (h *Handler) attachmentOwnedByTenant(r *http.Request, relPath, tenantID str
 // request_id 查询，可跨租户枚举附件元数据并取得下载路径）。
 func (h *Handler) listRequestAttachments(w http.ResponseWriter, r *http.Request, requestID string) {
 	if h.attachmentHandler == nil {
-		// 用与 ListByRequest 相同的空结构响应，保证前端无需区分"未配置"与"无附件"。
-		writeJSON(w, http.StatusOK, map[string]any{
-			"request_id":  requestID,
-			"attachments": []any{},
-			"count":       0,
-		})
+		respPkg.
+			// 用与 ListByRequest 相同的空结构响应，保证前端无需区分"未配置"与"无附件"。
+			WriteJSON(w, http.StatusOK, map[string]any{
+				"request_id":  requestID,
+				"attachments": []any{},
+				"count":       0,
+			})
 		return
 	}
 	tenantScope := ""

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 var errForbidden = errors.New("forbidden")
@@ -138,8 +139,7 @@ func (h *Handler) listChannelCustomers(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "scan failed", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, customers)
+	respPkg.WriteJSON(w, http.StatusOK, customers)
 }
 
 // getChannelCustomerStats (GET /api/channels/{id}/customers/{customer_id}/stats)
@@ -199,8 +199,7 @@ func (h *Handler) getChannelCustomerStats(w http.ResponseWriter, r *http.Request
 		writeInternalTextErr(w, "Query error", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, s)
+	respPkg.WriteJSON(w, http.StatusOK, s)
 }
 
 // getChannelStats (GET /api/channels/{id}/stats) 返回渠道整体统计（所有客户汇总）。
@@ -251,8 +250,7 @@ func (h *Handler) getChannelStats(w http.ResponseWriter, r *http.Request) {
 		writeInternalTextErr(w, "Query error", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, s)
+	respPkg.WriteJSON(w, http.StatusOK, s)
 }
 
 // listChannelCustomerSessions (GET /api/channels/{id}/customers/{customer_id}/sessions)
@@ -331,6 +329,5 @@ func (h *Handler) listChannelCustomerSessions(w http.ResponseWriter, r *http.Req
 		writeInternalErr(w, "scan failed", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, sessions)
+	respPkg.WriteJSON(w, http.StatusOK, sessions)
 }

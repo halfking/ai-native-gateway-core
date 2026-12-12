@@ -36,6 +36,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // ── Wire types ──────────────────────────────────────────────────────
@@ -86,7 +87,7 @@ type TenantModelPolicyCheckResp struct {
 // Mounted in tenants.go (handleTenants) when sub == "model-policies".
 func (h *Handler) handleTenantModelPolicies(w http.ResponseWriter, r *http.Request, tenantCode string) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -96,7 +97,7 @@ func (h *Handler) handleTenantModelPolicies(w http.ResponseWriter, r *http.Reque
 	// After trim: "{code}/model-policies[/...]"
 	idx := strings.Index(path, "/model-policies")
 	if idx < 0 {
-		writeError(w, http.StatusBadRequest, "expected /model-policies sub-path")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "expected /model-policies sub-path", nil)
 		return
 	}
 	rest := strings.Trim(path[idx+len("/model-policies"):], "/")
@@ -108,7 +109,7 @@ func (h *Handler) handleTenantModelPolicies(w http.ResponseWriter, r *http.Reque
 		case http.MethodPost:
 			h.createTenantModelPolicy(w, r, tenantCode)
 		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 		return
 	}
@@ -123,13 +124,13 @@ func (h *Handler) handleTenantModelPolicies(w http.ResponseWriter, r *http.Reque
 	switch head {
 	case "check":
 		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "check requires POST")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "check requires POST", nil)
 			return
 		}
 		h.checkTenantModelPolicy(w, r, tenantCode)
 	case "audit":
 		if r.Method != http.MethodGet {
-			writeError(w, http.StatusMethodNotAllowed, "audit requires GET")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "audit requires GET", nil)
 			return
 		}
 		h.listTenantModelPoliciesAudit(w, r, tenantCode)
@@ -137,7 +138,7 @@ func (h *Handler) handleTenantModelPolicies(w http.ResponseWriter, r *http.Reque
 		// Expect {id} or {id}/{action}
 		id, err := strconv.ParseInt(head, 10, 64)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "expected numeric policy id")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "expected numeric policy id", nil)
 			return
 		}
 		switch tail {
@@ -148,16 +149,16 @@ func (h *Handler) handleTenantModelPolicies(w http.ResponseWriter, r *http.Reque
 			case http.MethodDelete:
 				h.deleteTenantModelPolicy(w, r, tenantCode, id)
 			default:
-				writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+				respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			}
 		case "undelete":
 			if r.Method != http.MethodPost {
-				writeError(w, http.StatusMethodNotAllowed, "undelete requires POST")
+				respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "undelete requires POST", nil)
 				return
 			}
 			h.undeleteTenantModelPolicy(w, r, tenantCode, id)
 		default:
-			writeError(w, http.StatusNotFound, "unknown sub-path: "+tail)
+			respPkg.WriteJSONError(w, http.StatusNotFound, "unknown sub-path: "+tail, nil)
 		}
 	}
 }
@@ -173,7 +174,7 @@ func (h *Handler) listTenantModelPolicies(w http.ResponseWriter, r *http.Request
 	if err := h.db.QueryRow(ctx,
 		`SELECT EXISTS(SELECT 1 FROM tenants WHERE code = $1)`, tenantCode,
 	).Scan(&exists); err != nil || !exists {
-		writeError(w, http.StatusNotFound, "tenant not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "tenant not found", nil)
 		return
 	}
 
@@ -215,7 +216,7 @@ func (h *Handler) listTenantModelPolicies(w http.ResponseWriter, r *http.Request
 		writeInternalErr(w, "query failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"policies": out,
 		"count":    len(out),
 		"tenant":   tenantCode,
@@ -229,18 +230,18 @@ func (h *Handler) createTenantModelPolicy(w http.ResponseWriter, r *http.Request
 	// only create policies for their own tenant; super_admin can
 	// create for any tenant.
 	if !h.canAdministerTenant(r, tenantCode) {
-		writeError(w, http.StatusForbidden, "cannot create policy for another tenant")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "cannot create policy for another tenant", nil)
 		return
 	}
 
 	var req TenantModelPolicyCreateReq
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 	canonical := strings.TrimSpace(req.CanonicalName)
 	if canonical == "" {
-		writeError(w, http.StatusBadRequest, "canonical_name is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "canonical_name is required", nil)
 		return
 	}
 	reason := strings.TrimSpace(req.Reason)
@@ -253,7 +254,7 @@ func (h *Handler) createTenantModelPolicy(w http.ResponseWriter, r *http.Request
 	if err := h.db.QueryRow(ctx,
 		`SELECT EXISTS(SELECT 1 FROM tenants WHERE code = $1)`, tenantCode,
 	).Scan(&exists); err != nil || !exists {
-		writeError(w, http.StatusNotFound, "tenant not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "tenant not found", nil)
 		return
 	}
 
@@ -291,8 +292,8 @@ func (h *Handler) createTenantModelPolicy(w http.ResponseWriter, r *http.Request
 	)
 	if err != nil {
 		if isUniqueViolation(err) {
-			writeError(w, http.StatusConflict,
-				"a policy for this tenant + canonical_name already exists (or was soft-deleted; restore or use a new name)")
+			respPkg.WriteJSONError(w, http.StatusConflict,
+				"a policy for this tenant + canonical_name already exists (or was soft-deleted; restore or use a new name)", nil)
 			return
 		}
 		writeInternalWriteErr(w, "insert failed", err)
@@ -315,8 +316,7 @@ func (h *Handler) createTenantModelPolicy(w http.ResponseWriter, r *http.Request
 		"ip":             clientIP(r),
 		"ua":             r.UserAgent(),
 	}))
-
-	writeJSON(w, http.StatusCreated, map[string]any{
+	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 		"id":      p.ID,
 		"status":  "created",
 		"policy":  p,
@@ -328,13 +328,13 @@ func (h *Handler) createTenantModelPolicy(w http.ResponseWriter, r *http.Request
 
 func (h *Handler) patchTenantModelPolicy(w http.ResponseWriter, r *http.Request, tenantCode string, id int64) {
 	if !h.canAdministerTenant(r, tenantCode) {
-		writeError(w, http.StatusForbidden, "cannot edit policy for another tenant")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "cannot edit policy for another tenant", nil)
 		return
 	}
 
 	var req TenantModelPolicyPatchReq
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 	reason := strings.TrimSpace(req.Reason)
@@ -376,7 +376,7 @@ func (h *Handler) patchTenantModelPolicy(w http.ResponseWriter, r *http.Request,
 	)
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			writeError(w, http.StatusNotFound, "policy not found or soft-deleted")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "policy not found or soft-deleted", nil)
 			return
 		}
 		writeInternalWriteErr(w, "update failed", err)
@@ -397,15 +397,14 @@ func (h *Handler) patchTenantModelPolicy(w http.ResponseWriter, r *http.Request,
 		"ip":        clientIP(r),
 		"ua":        r.UserAgent(),
 	}))
-
-	writeJSON(w, http.StatusOK, p)
+	respPkg.WriteJSON(w, http.StatusOK, p)
 }
 
 // ── Soft delete (DELETE) ─────────────────────────────────────────
 
 func (h *Handler) deleteTenantModelPolicy(w http.ResponseWriter, r *http.Request, tenantCode string, id int64) {
 	if !h.canAdministerTenant(r, tenantCode) {
-		writeError(w, http.StatusForbidden, "cannot delete policy for another tenant")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "cannot delete policy for another tenant", nil)
 		return
 	}
 
@@ -443,7 +442,7 @@ func (h *Handler) deleteTenantModelPolicy(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "policy not found or already deleted")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "policy not found or already deleted", nil)
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -461,8 +460,7 @@ func (h *Handler) deleteTenantModelPolicy(w http.ResponseWriter, r *http.Request
 		"ip":        clientIP(r),
 		"ua":        r.UserAgent(),
 	}))
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"id":      id,
 		"status":  "soft_deleted",
 		"message": "policy soft-deleted; active view no longer returns it; audit row preserved",
@@ -473,7 +471,7 @@ func (h *Handler) deleteTenantModelPolicy(w http.ResponseWriter, r *http.Request
 
 func (h *Handler) undeleteTenantModelPolicy(w http.ResponseWriter, r *http.Request, tenantCode string, id int64) {
 	if !h.canAdministerTenant(r, tenantCode) {
-		writeError(w, http.StatusForbidden, "cannot restore policy for another tenant")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "cannot restore policy for another tenant", nil)
 		return
 	}
 
@@ -511,7 +509,7 @@ func (h *Handler) undeleteTenantModelPolicy(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "policy not found or not in soft-deleted state")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "policy not found or not in soft-deleted state", nil)
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -529,8 +527,7 @@ func (h *Handler) undeleteTenantModelPolicy(w http.ResponseWriter, r *http.Reque
 		"ip":        clientIP(r),
 		"ua":        r.UserAgent(),
 	}))
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"id":      id,
 		"status":  "active",
 		"message": "policy restored; cache invalidated",
@@ -542,12 +539,12 @@ func (h *Handler) undeleteTenantModelPolicy(w http.ResponseWriter, r *http.Reque
 func (h *Handler) checkTenantModelPolicy(w http.ResponseWriter, r *http.Request, tenantCode string) {
 	var req TenantModelPolicyCheckReq
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 	canonical := strings.TrimSpace(req.CanonicalName)
 	if canonical == "" {
-		writeError(w, http.StatusBadRequest, "canonical_name is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "canonical_name is required", nil)
 		return
 	}
 
@@ -584,7 +581,7 @@ func (h *Handler) checkTenantModelPolicy(w http.ResponseWriter, r *http.Request,
 		writeInternalErr(w, "lookup failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // ── Audit log (GET /audit) ────────────────────────────────────────
@@ -644,7 +641,7 @@ func (h *Handler) listTenantModelPoliciesAudit(w http.ResponseWriter, r *http.Re
 		writeInternalErr(w, "audit query failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"audit": out,
 		"count": len(out),
 	})

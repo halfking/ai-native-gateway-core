@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/kaixuan/llm-gateway-go/internal/reqprobe"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // SetRequestAnomalyStore 注入 reqprobe 存储门面。nil 安全（路由保留，
@@ -30,11 +31,11 @@ func (h *Handler) SetRequestAnomalyStore(c *reqprobe.Coordinator) {
 
 func (h *Handler) handleRequestAnomalies(w http.ResponseWriter, r *http.Request) {
 	if h.requestAnomalies == nil || h.requestAnomalies.Store() == nil {
-		writeError(w, http.StatusServiceUnavailable, "request anomaly store not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request anomaly store not configured", nil)
 		return
 	}
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -72,7 +73,7 @@ func (h *Handler) handleRequestAnomalies(w http.ResponseWriter, r *http.Request)
 		writeInternalErr(w, "list query failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"anomalies": items,
 		"count":     total,
 		"limit":     limit,
@@ -82,11 +83,11 @@ func (h *Handler) handleRequestAnomalies(w http.ResponseWriter, r *http.Request)
 
 func (h *Handler) handleRequestAnomalyCount(w http.ResponseWriter, r *http.Request) {
 	if h.requestAnomalies == nil || h.requestAnomalies.Store() == nil {
-		writeError(w, http.StatusServiceUnavailable, "request anomaly store not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request anomaly store not configured", nil)
 		return
 	}
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	counts, err := h.requestAnomalies.Store().Counts(r.Context())
@@ -94,50 +95,50 @@ func (h *Handler) handleRequestAnomalyCount(w http.ResponseWriter, r *http.Reque
 		writeInternalErr(w, "count query failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, counts)
+	respPkg.WriteJSON(w, http.StatusOK, counts)
 }
 
 func (h *Handler) handleRequestAnomalyResolve(w http.ResponseWriter, r *http.Request, idRaw string) {
 	if h.requestAnomalies == nil || h.requestAnomalies.Store() == nil {
-		writeError(w, http.StatusServiceUnavailable, "request anomaly store not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request anomaly store not configured", nil)
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	id, err := strconv.ParseInt(idRaw, 10, 64)
 	if err != nil || id <= 0 {
-		writeError(w, http.StatusBadRequest, "invalid anomaly id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid anomaly id", nil)
 		return
 	}
 	var body struct {
 		ResolutionNotes string `json:"resolution_notes"`
 	}
 	if err := readJSON(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid json body", nil)
 		return
 	}
 	n, err := h.requestAnomalies.Store().Resolve(r.Context(), []int64{id}, body.ResolutionNotes)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "resolve failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "resolve failed", nil)
 		return
 	}
 	if n == 0 {
-		writeError(w, http.StatusNotFound, "anomaly not found or already resolved")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "anomaly not found or already resolved", nil)
 		return
 	}
 	h.requestAnomalies.InvalidateLearned()
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "message": "request anomaly marked as resolved"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"success": true, "message": "request anomaly marked as resolved"})
 }
 
 func (h *Handler) handleRequestAnomalyBatchResolve(w http.ResponseWriter, r *http.Request) {
 	if h.requestAnomalies == nil || h.requestAnomalies.Store() == nil {
-		writeError(w, http.StatusServiceUnavailable, "request anomaly store not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "request anomaly store not configured", nil)
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var body struct {
@@ -152,7 +153,7 @@ func (h *Handler) handleRequestAnomalyBatchResolve(w http.ResponseWriter, r *htt
 		ResolutionNotes string  `json:"resolution_notes"`
 	}
 	if err := readJSON(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid json body", nil)
 		return
 	}
 	var n int
@@ -176,15 +177,15 @@ func (h *Handler) handleRequestAnomalyBatchResolve(w http.ResponseWriter, r *htt
 		}
 		n, err = h.requestAnomalies.Store().ResolveFilter(r.Context(), f, body.ResolutionNotes)
 	default:
-		writeError(w, http.StatusBadRequest, "ids or all_unresolved required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "ids or all_unresolved required", nil)
 		return
 	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "batch resolve failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "batch resolve failed", nil)
 		return
 	}
 	h.requestAnomalies.InvalidateLearned()
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "resolved": n})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"success": true, "resolved": n})
 }
 
 // handleRequestAnomalySubrouter 分发 /api/admin/request-anomalies/* 子路径。

@@ -23,6 +23,7 @@ package admin
 import (
 	"context"
 	"fmt"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -402,7 +403,7 @@ func purgeOldDir(oldDir string, expectFiles int) (bool, error) {
 // 返回 {running, latest}，与 providerRefresh 状态端点形状一致。
 func (h *Handler) getStorageMigrationState(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	run := h.getMigration()
@@ -417,7 +418,7 @@ func (h *Handler) getStorageMigrationState(w http.ResponseWriter, r *http.Reques
 			resp["latest"] = run
 		}
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // handleMigrationState 是 mux 的分发入口（go http.ServeMux 约定的 Handler

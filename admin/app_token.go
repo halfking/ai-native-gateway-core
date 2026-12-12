@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/pkg/identity"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
@@ -92,30 +93,30 @@ const appTokenTTL = 5 * time.Minute
 // without a front-end round trip.
 func (h *Handler) handleAppToken(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	auth := GetAuthContext(r)
 	if auth == nil {
-		writeError(w, http.StatusUnauthorized, "not authenticated")
+		respPkg.WriteJSONError(w, http.StatusUnauthorized, "not authenticated", nil)
 		return
 	}
 
 	appCode := strings.TrimSpace(r.URL.Query().Get("app"))
 	if appCode == "" {
-		writeError(w, http.StatusBadRequest, "app is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "app is required", nil)
 		return
 	}
 	app, ok := appAudiences[appCode]
 	if !ok {
-		writeError(w, http.StatusNotFound, "unknown app: "+appCode)
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown app: "+appCode, nil)
 		return
 	}
 
 	token, expiresAt, err := h.mintAppToken(r, auth, app)
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, err.Error())
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, err.Error(), nil)
 		return
 	}
 
@@ -140,7 +141,7 @@ func (h *Handler) handleAppToken(w http.ResponseWriter, r *http.Request) {
 	// Header copy for the nginx auth_request path.
 	w.Header().Set("X-LLMGW-App-Token", token)
 	w.Header().Set("X-LLMGW-App-Audience", app.Audience)
-	writeJSON(w, http.StatusOK, payload)
+	respPkg.WriteJSON(w, http.StatusOK, payload)
 }
 
 // mintAppToken signs the audience-scoped ticket for one sibling service.
@@ -241,24 +242,24 @@ func appLandingURL(app appAudience, token string) string {
 //	⇒ 而且这条路径**不依赖共享 cookie**，所以两边的域不必相同注册域。
 func (h *Handler) handleAppEntry(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	appCode := strings.TrimSpace(r.URL.Query().Get("app"))
 	if appCode == "" {
-		writeError(w, http.StatusBadRequest, "app is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "app is required", nil)
 		return
 	}
 	app, ok := appAudiences[appCode]
 	if !ok {
-		writeError(w, http.StatusNotFound, "unknown app: "+appCode)
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown app: "+appCode, nil)
 		return
 	}
 
 	auth := GetAuthContext(r)
 	if auth == nil {
-		writeError(w, http.StatusUnauthorized, "not authenticated")
+		respPkg.WriteJSONError(w, http.StatusUnauthorized, "not authenticated", nil)
 		return
 	}
 
@@ -267,14 +268,14 @@ func (h *Handler) handleAppEntry(w http.ResponseWriter, r *http.Request) {
 	// and a misleading audit row.
 	base := siblingServiceURL(app.URLEnv, app.HostLabel)
 	if base == "" {
-		writeError(w, http.StatusServiceUnavailable,
-			"sibling service address is not configured: set "+app.URLEnv+" or "+EnvSiteDomain)
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable,
+			"sibling service address is not configured: set "+app.URLEnv+" or "+EnvSiteDomain, nil)
 		return
 	}
 
 	token, _, err := h.mintAppToken(r, auth, app)
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, err.Error())
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, err.Error(), nil)
 		return
 	}
 

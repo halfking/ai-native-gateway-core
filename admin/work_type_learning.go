@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kaixuan/llm-gateway-go/autoroute"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 func (h *WorkTypeHandlers) handleRouteLearning(w http.ResponseWriter, r *http.Request, key string) {
@@ -22,7 +23,7 @@ func (h *WorkTypeHandlers) handleRouteLearning(w http.ResponseWriter, r *http.Re
 			writeWorkTypeLearningError(w, r, err)
 			return
 		}
-		writeJSONOk(w, preview)
+		respPkg.WriteJSON(w, http.StatusOK, preview)
 	case http.MethodPut:
 		var input struct {
 			Enabled *bool `json:"enabled"`
@@ -39,7 +40,7 @@ func (h *WorkTypeHandlers) handleRouteLearning(w http.ResponseWriter, r *http.Re
 			writeWorkTypeLearningError(w, r, err)
 			return
 		}
-		writeJSONOk(w, map[string]bool{"enabled": *input.Enabled})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]bool{"enabled": *input.Enabled})
 	default:
 		writeJSONErrCtx(w, r, http.StatusMethodNotAllowed, "admin_method_not_allowed")
 	}

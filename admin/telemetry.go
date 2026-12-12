@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 	filestore "github.com/kaixuan/llm-gateway-go/storage/file"
 	"github.com/redis/go-redis/v9"
@@ -581,12 +582,12 @@ func (t *telemetryIngester) FailCounts() (transient, permanent, retried uint64) 
 
 func (h *Handler) handleTelemetryDecisionLog(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var entry decisionLogInput
 	if err := readJSON(r, &entry); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 
@@ -640,22 +641,21 @@ func (h *Handler) handleTelemetryDecisionLog(w http.ResponseWriter, r *http.Requ
 			entry.ResolutionPath, entry.CanonicalModel, string(rawModelsJSON), string(traceJSON),
 		)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "insert failed")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "insert failed", nil)
 			return
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func (h *Handler) handleTelemetryRequestLog(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var entry requestLogInput
 	if err := readJSON(r, &entry); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 
@@ -666,20 +666,19 @@ func (h *Handler) handleTelemetryRequestLog(w http.ResponseWriter, r *http.Reque
 			slog.Warn("telemetry ingest queue full, dropping request log", "request_id", entry.RequestID)
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]string{"status": "queued"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"status": "queued"})
 }
 
 func (h *Handler) handleTelemetryBatch(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var batch struct {
 		Entries []batchEntry `json:"entries"`
 	}
 	if err := readJSON(r, &batch); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 
@@ -709,8 +708,7 @@ func (h *Handler) handleTelemetryBatch(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":             "ok",
 		"decision_log_count": decCount,
 		"request_log_count":  reqCount,

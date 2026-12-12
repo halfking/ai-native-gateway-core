@@ -12,17 +12,18 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/kaixuan/llm-gateway-go/domains/reconciliation"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
 func (h *Handler) handleProviderInvoices(w http.ResponseWriter, r *http.Request) {
 	if !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "supplier invoice evidence requires platform access")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "supplier invoice evidence requires platform access", nil)
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		w.Header().Set("Allow", "GET, POST")
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -38,11 +39,11 @@ func (h *Handler) handleProviderInvoices(w http.ResponseWriter, r *http.Request)
 func (h *Handler) importProviderInvoice(ctx context.Context, w http.ResponseWriter, r *http.Request) {
 	var input reconciliation.InvoiceInput
 	if err := readJSONRequired(r, &input); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid invoice JSON")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid invoice JSON", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	if input.Day != "" && input.Timezone == "" {
@@ -51,16 +52,16 @@ func (h *Handler) importProviderInvoice(ctx context.Context, w http.ResponseWrit
 	out, err := reconciliation.ImportInvoice(ctx, h.db, input, platformEvidenceActor(r))
 	switch {
 	case errors.Is(err, reconciliation.ErrInvalidInvoice):
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 	case errors.Is(err, reconciliation.ErrInvoiceConflict):
-		writeError(w, http.StatusConflict, err.Error())
+		respPkg.WriteJSONError(w, http.StatusConflict, err.Error(), nil)
 	case err != nil:
 		slog.ErrorContext(ctx, "supplier invoice import failed", "error", err, "provider_id", input.ProviderID)
-		writeError(w, http.StatusServiceUnavailable, "invoice import unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "invoice import unavailable", nil)
 	case out.Created:
-		writeJSON(w, http.StatusCreated, out)
+		respPkg.WriteJSON(w, http.StatusCreated, out)
 	default:
-		writeJSON(w, http.StatusOK, out)
+		respPkg.WriteJSON(w, http.StatusOK, out)
 	}
 }
 
@@ -77,7 +78,7 @@ func (h *Handler) readProviderInvoices(ctx context.Context, w http.ResponseWrite
 	if p.Has("limit") {
 		limit, _ = strconv.Atoi(p.Get("limit"))
 		if limit < 1 || limit > 2000 {
-			writeError(w, http.StatusBadRequest, "limit must be between 1 and 2000")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "limit must be between 1 and 2000", nil)
 			return
 		}
 	}
@@ -85,7 +86,7 @@ func (h *Handler) readProviderInvoices(ctx context.Context, w http.ResponseWrite
 		var err error
 		offset, err = strconv.Atoi(p.Get("offset"))
 		if err != nil || offset < 0 {
-			writeError(w, http.StatusBadRequest, "offset must be a non-negative integer")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "offset must be a non-negative integer", nil)
 			return
 		}
 	}
@@ -93,45 +94,45 @@ func (h *Handler) readProviderInvoices(ctx context.Context, w http.ResponseWrite
 	if raw := p.Get("invoice_id"); raw != "" {
 		id, err := uuid.Parse(raw)
 		if err != nil || id == uuid.Nil || p.Has("month") || p.Has("day") || p.Has("timezone") || p.Has("provider_id") {
-			writeError(w, http.StatusBadRequest, "use a valid invoice_id without period or provider filters")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "use a valid invoice_id without period or provider filters", nil)
 			return
 		}
 		if format != "" && format != "json" && format != "csv" && format != "csv-summary" {
-			writeError(w, http.StatusBadRequest, "format must be json, csv, or csv-summary")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "format must be json, csv, or csv-summary", nil)
 			return
 		}
 		if h.db == nil {
-			writeError(w, http.StatusServiceUnavailable, "database not configured")
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 			return
 		}
 		report, err := reconciliation.ReadInvoiceReport(ctx, h.db, id, limit, offset)
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "invoice not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "invoice not found", nil)
 		} else if err != nil {
 			slog.ErrorContext(ctx, "supplier invoice report failed", "error", err, "invoice_id", id)
-			writeError(w, http.StatusServiceUnavailable, "invoice report unavailable")
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "invoice report unavailable", nil)
 		} else if format == "csv" || format == "csv-summary" {
 			writeProviderInvoiceCSV(w, id, report, format == "csv-summary")
 		} else {
-			writeJSON(w, http.StatusOK, report)
+			respPkg.WriteJSON(w, http.StatusOK, report)
 		}
 		return
 	}
 	month, day, zone := p.Get("month"), p.Get("day"), p.Get("timezone")
 	if p.Has("day") == p.Has("month") || (p.Has("timezone") && !p.Has("day")) {
-		writeError(w, http.StatusBadRequest, "provide exactly one day or month")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "provide exactly one day or month", nil)
 		return
 	}
 	var providerID int64
 	if p.Has("provider_id") {
 		id, err := strconv.ParseInt(p.Get("provider_id"), 10, 64)
 		if err != nil || id <= 0 {
-			writeError(w, http.StatusBadRequest, "provider_id must be a positive integer")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "provider_id must be a positive integer", nil)
 			return
 		}
 		providerID = id
 	} else if p.Has("month") {
-		writeError(w, http.StatusBadRequest, "provider_id is required for a monthly invoice list")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "provider_id is required for a monthly invoice list", nil)
 		return
 	}
 	if zone == "" {
@@ -146,15 +147,15 @@ func (h *Handler) readProviderInvoices(ctx context.Context, w http.ResponseWrite
 		period, bounds = day, reconciliation.NaturalDay
 	}
 	if _, _, err := bounds(period, zone); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	if format != "" && format != "json" {
-		writeError(w, http.StatusBadRequest, "invoice_id is required for CSV export")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invoice_id is required for CSV export", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	var items []json.RawMessage
@@ -172,11 +173,11 @@ func (h *Handler) readProviderInvoices(ctx context.Context, w http.ResponseWrite
 	}
 	if err != nil {
 		slog.ErrorContext(ctx, "supplier invoice list failed", "error", err, "provider_id", providerID)
-		writeError(w, http.StatusServiceUnavailable, "invoice list unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "invoice list unavailable", nil)
 		return
 	}
 	result["items"] = items
-	writeJSON(w, http.StatusOK, result)
+	respPkg.WriteJSON(w, http.StatusOK, result)
 }
 
 func writeProviderInvoiceCSV(w http.ResponseWriter, id uuid.UUID, report reconciliation.InvoiceReport, summary bool) {
@@ -199,7 +200,7 @@ func writeProviderInvoiceCSV(w http.ResponseWriter, id uuid.UUID, report reconci
 			"bucket_video_output_duration_us", "bucket_observed_video_output_duration_us"}, report.Lines)
 	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "invoice export unavailable")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "invoice export unavailable", nil)
 		return
 	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")

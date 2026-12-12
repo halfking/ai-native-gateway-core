@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/credentialhealth"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 const (
@@ -83,7 +84,7 @@ func slidingWindowStatsMap(stats credentialhealth.Stats) map[string]any {
 // Body: {"minutes":5,"include_entries":true,"entry_limit":24,"items":[...]}
 func (m *CredentialMonitorHandlers) handleSlidingWindowBatch(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -91,7 +92,7 @@ func (m *CredentialMonitorHandlers) handleSlidingWindowBatch(w http.ResponseWrit
 	// per-item entries carry cross-tenant per-call detail (Redis fast path has
 	// no tenant tag), so role=user must not reach the batch fan-out either.
 	if !IsTenantAdmin(r) && !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "administrator role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "administrator role required", nil)
 		return
 	}
 
@@ -105,15 +106,15 @@ func (m *CredentialMonitorHandlers) handleSlidingWindowBatch(w http.ResponseWrit
 		} `json:"items"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON", nil)
 		return
 	}
 	if req.Items == nil {
-		writeError(w, http.StatusBadRequest, "items required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "items required", nil)
 		return
 	}
 	if len(req.Items) == 0 {
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"window_minutes": 5,
 			"count":          0,
 			"results":        []any{},
@@ -121,7 +122,7 @@ func (m *CredentialMonitorHandlers) handleSlidingWindowBatch(w http.ResponseWrit
 		return
 	}
 	if len(req.Items) > slidingWindowBatchMaxItems {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("items must be at most %d", slidingWindowBatchMaxItems))
+		respPkg.WriteJSONError(w, http.StatusBadRequest, fmt.Sprintf("items must be at most %d", slidingWindowBatchMaxItems), nil)
 		return
 	}
 
@@ -130,7 +131,7 @@ func (m *CredentialMonitorHandlers) handleSlidingWindowBatch(w http.ResponseWrit
 		minutes = 5
 	}
 	if minutes > 1440 {
-		writeError(w, http.StatusBadRequest, "minutes must be 1-1440")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "minutes must be 1-1440", nil)
 		return
 	}
 
@@ -213,8 +214,7 @@ func (m *CredentialMonitorHandlers) handleSlidingWindowBatch(w http.ResponseWrit
 		}()
 	}
 	wg.Wait()
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"window_minutes": minutes,
 		"count":          len(results),
 		"results":        results,

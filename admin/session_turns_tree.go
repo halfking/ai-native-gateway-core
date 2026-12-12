@@ -38,6 +38,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kaixuan/llm-gateway-go/internal/observability"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -122,17 +123,17 @@ var errSessionTurnsTreeCursor = errors.New("invalid turns cursor")
 //   - 会话不存在 → 404；会话属于其他租户 → 403（参考 session-audit 端点口径）
 func (h *Handler) handleSessionTurnsTree(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	sessionID := r.PathValue("id")
 	if sessionID == "" {
-		writeError(w, http.StatusBadRequest, "session id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "session id required", nil)
 		return
 	}
 	auth := GetAuthContext(r)
 	if auth == nil {
-		writeError(w, http.StatusUnauthorized, "authentication required")
+		respPkg.WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
 		return
 	}
 	tenantID := auth.TenantID
@@ -150,7 +151,7 @@ func (h *Handler) handleSessionTurnsTree(w http.ResponseWriter, r *http.Request)
 	})
 	cursor, err := parseSessionTurnsTreeCursor(params.Cursor, sessionID)
 	if err != nil {
-		writeErrorWithCode(w, http.StatusBadRequest, "session.pagination_invalid_cursor", "invalid cursor")
+		respPkg.WriteJSONErrorWithCode(w, http.StatusBadRequest, "session.pagination_invalid_cursor", "invalid cursor", nil)
 		return
 	}
 
@@ -184,11 +185,11 @@ func (h *Handler) handleSessionTurnsTree(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if result.NotFound {
-		writeError(w, http.StatusNotFound, "session not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "session not found", nil)
 		return
 	}
 	if result.Forbidden {
-		writeError(w, http.StatusForbidden, "session belongs to another tenant")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "session belongs to another tenant", nil)
 		return
 	}
 
@@ -196,17 +197,17 @@ func (h *Handler) handleSessionTurnsTree(w http.ResponseWriter, r *http.Request)
 	if result.HasMore {
 		nextCursor, err = encodeSessionTurnsTreeCursor(result.NextKey, sessionID)
 		if err != nil {
-			// 与 handleSessionsOnline 同口径：cursor 签名不可用视为服务降级
-			writeError(w, http.StatusServiceUnavailable, "pagination cursor unavailable")
+			respPkg.
+				// 与 handleSessionsOnline 同口径：cursor 签名不可用视为服务降级
+				WriteJSONError(w, http.StatusServiceUnavailable, "pagination cursor unavailable", nil)
 			return
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"session_id": sessionID,
-		"turns":      result.Turns,
-		"count":      len(result.Turns),
-		"has_more":   result.HasMore,
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
+		"session_id":  sessionID,
+		"turns":       result.Turns,
+		"count":       len(result.Turns),
+		"has_more":    result.HasMore,
 		"next_cursor": nextCursor,
 		// W1.3（24h 审计第 7 轮补）：211 生产 turns 列表默认走 tree 模式
 		// （sessions_v2.turns_list_routing 缺省 tree）——v2/unified 两路已透出

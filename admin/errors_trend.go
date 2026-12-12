@@ -32,6 +32,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kaixuan/llm-gateway-go/internal/jsoncol"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 type errorsTrendDB interface {
@@ -74,7 +75,7 @@ type errorsTrendResponse struct {
 
 func (h *errorsTrendHandlers) getErrorsTrend(w http.ResponseWriter, r *http.Request) {
 	if h == nil || h.db == nil {
-		writeErrorWithCode(w, http.StatusServiceUnavailable, "db_not_configured", "database is not configured")
+		respPkg.WriteJSONErrorWithCode(w, http.StatusServiceUnavailable, "db_not_configured", "database is not configured", nil)
 		return
 	}
 	// 2026-10-16 audit #154: role gate. Route is registered under AdminMiddleware
@@ -83,13 +84,13 @@ func (h *errorsTrendHandlers) getErrorsTrend(w http.ResponseWriter, r *http.Requ
 	// caller therefore reads cross-tenant aggregates. Restrict to
 	// super_admin / admin_key / tenant_admin.
 	if !IsTenantAdmin(r) && !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "administrator role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "administrator role required", nil)
 		return
 	}
 	q := r.URL.Query()
 	hours, err := parseVendorErrorHours(q.Get("hours"))
 	if err != nil {
-		writeErrorWithCode(w, http.StatusBadRequest, "invalid_hours", err.Error())
+		respPkg.WriteJSONErrorWithCode(w, http.StatusBadRequest, "invalid_hours", err.Error(), nil)
 		return
 	}
 	granularity := q.Get("granularity")
@@ -104,7 +105,7 @@ func (h *errorsTrendHandlers) getErrorsTrend(w http.ResponseWriter, r *http.Requ
 		}
 	}
 	if granularity != "minute" && granularity != "hour" && granularity != "day" {
-		writeErrorWithCode(w, http.StatusBadRequest, "invalid_granularity", "granularity must be minute, hour, or day")
+		respPkg.WriteJSONErrorWithCode(w, http.StatusBadRequest, "invalid_granularity", "granularity must be minute, hour, or day", nil)
 		return
 	}
 
@@ -112,7 +113,7 @@ func (h *errorsTrendHandlers) getErrorsTrend(w http.ResponseWriter, r *http.Requ
 	if raw := q.Get("credential_id"); raw != "" {
 		credentialID, err = strconv.ParseInt(raw, 10, 64)
 		if err != nil || credentialID <= 0 {
-			writeErrorWithCode(w, http.StatusBadRequest, "invalid_credential_id", "credential_id must be a positive integer")
+			respPkg.WriteJSONErrorWithCode(w, http.StatusBadRequest, "invalid_credential_id", "credential_id must be a positive integer", nil)
 			return
 		}
 	}
@@ -150,7 +151,7 @@ func (h *errorsTrendHandlers) getErrorsTrend(w http.ResponseWriter, r *http.Requ
 	resp.Hours = hours
 	resp.Since = since
 	resp.Until = until
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // statsQuery 是趋势查询的过滤参数包。

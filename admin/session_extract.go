@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/kaixuan/llm-gateway-go/domains/memory" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 	"github.com/kaixuan/llm-gateway-go/internal/jsoncol"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 const sessionContextPrefix = "/api/system/session-context/"
@@ -34,7 +35,7 @@ func (h *Handler) handleSessionContextRoutes(w http.ResponseWriter, r *http.Requ
 	rest := strings.TrimPrefix(r.URL.Path, sessionContextPrefix)
 	rest = strings.Trim(rest, "/")
 	if rest == "" {
-		writeError(w, http.StatusNotFound, "task_id required")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "task_id required", nil)
 		return
 	}
 	parts := strings.Split(rest, "/")
@@ -44,7 +45,7 @@ func (h *Handler) handleSessionContextRoutes(w http.ResponseWriter, r *http.Requ
 	// so the literal "titles" segment is not mistaken for a task id.
 	if parts[0] == "titles" && len(parts) == 2 && parts[1] == "batch" {
 		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.handleSessionTitlesBatch(w, r)
@@ -53,29 +54,29 @@ func (h *Handler) handleSessionContextRoutes(w http.ResponseWriter, r *http.Requ
 
 	taskID := strings.TrimSpace(parts[0])
 	if taskID == "" {
-		writeError(w, http.StatusBadRequest, "task_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "task_id required", nil)
 		return
 	}
 	if len(parts) == 1 {
-		writeError(w, http.StatusNotFound, "unknown session-context route")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown session-context route", nil)
 		return
 	}
 	switch parts[1] {
 	case "extract-to-memora":
 		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.handleSessionExtractToMemora(w, r, taskID)
 	case "extraction-status":
 		if r.Method != http.MethodGet {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.handleSessionExtractionStatus(w, r, taskID)
 	case "summarize-title":
 		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.handleSessionSummarizeTitle(w, r, taskID)
@@ -86,10 +87,10 @@ func (h *Handler) handleSessionContextRoutes(w http.ResponseWriter, r *http.Requ
 		case http.MethodDelete:
 			h.handleSessionTitleDelete(w, r, taskID)
 		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	default:
-		writeError(w, http.StatusNotFound, "unknown session-context route")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown session-context route", nil)
 	}
 }
 
@@ -100,16 +101,16 @@ type extractToMemoraRequest struct {
 
 func (h *Handler) handleSessionExtractToMemora(w http.ResponseWriter, r *http.Request, taskID string) {
 	if !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "super_admin role required for extract-to-memora")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin role required for extract-to-memora", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	writer := h.memoraWriteClient()
 	if writer == nil || writer.Disabled() {
-		writeError(w, http.StatusServiceUnavailable, "memora not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "memora not configured", nil)
 		return
 	}
 
@@ -126,7 +127,7 @@ func (h *Handler) handleSessionExtractToMemora(w http.ResponseWriter, r *http.Re
 
 	apiKeyID, err := h.sessionAPIKeyID(ctx, taskID, sc, r)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "task not found: "+taskID)
+		respPkg.WriteJSONError(w, http.StatusNotFound, "task not found: "+taskID, nil)
 		return
 	}
 	// Round 47 compression v7 T13: tenant-namespaced user_id.
@@ -135,7 +136,7 @@ func (h *Handler) handleSessionExtractToMemora(w http.ResponseWriter, r *http.Re
 	tenantID := h.sessionTenantID(ctx, taskID, sc, r)
 	userID := memory.UserID(tenantID, apiKeyID, taskID)
 	if userID == "" {
-		writeError(w, http.StatusBadRequest, "cannot derive memora user_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "cannot derive memora user_id", nil)
 		return
 	}
 
@@ -184,7 +185,7 @@ func (h *Handler) handleSessionExtractToMemora(w http.ResponseWriter, r *http.Re
 	}
 
 	if body.DryRun || len(stats.Candidates) == 0 {
-		writeJSON(w, http.StatusOK, resp)
+		respPkg.WriteJSON(w, http.StatusOK, resp)
 		return
 	}
 
@@ -219,7 +220,7 @@ func (h *Handler) handleSessionExtractToMemora(w http.ResponseWriter, r *http.Re
 			_ = h.upsertExtractionLog(ctx, taskID, written, stats.SkippedNoise, stats.SkippedDuplicate, status, map[string]any{
 				"error": writeErr.Error(),
 			})
-			writeError(w, http.StatusBadGateway, "memora write failed: "+writeErr.Error())
+			respPkg.WriteJSONError(w, http.StatusBadGateway, "memora write failed: "+writeErr.Error(), nil)
 			return
 		}
 		resp["error"] = writeErr.Error()
@@ -227,12 +228,12 @@ func (h *Handler) handleSessionExtractToMemora(w http.ResponseWriter, r *http.Re
 	_ = h.upsertExtractionLog(ctx, taskID, written, stats.SkippedNoise, stats.SkippedDuplicate, status, map[string]any{
 		"samples": resp["samples"],
 	})
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (h *Handler) handleSessionExtractionStatus(w http.ResponseWriter, r *http.Request, taskID string) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -240,7 +241,7 @@ func (h *Handler) handleSessionExtractionStatus(w http.ResponseWriter, r *http.R
 
 	if IsTenantAdmin(r) && GetTenantID(r) != "" && GetTenantID(r) != "default" {
 		if !assertTaskInTenant(ctx, h.db, taskID, GetTenantID(r)) {
-			writeJSON(w, http.StatusOK, map[string]any{
+			respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 				"task_id":   taskID,
 				"extracted": false,
 			})
@@ -262,18 +263,18 @@ func (h *Handler) handleSessionExtractionStatus(w http.ResponseWriter, r *http.R
 		// 其余错误（连接失败/超时/表缺失）是 DB 故障——折叠成 extracted:false
 		// 会把「服务不可用」伪装成「未抽取」（R50 遗留 #4），改 503 如实上报。
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeJSON(w, http.StatusOK, map[string]any{
+			respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 				"task_id":   taskID,
 				"extracted": false,
 			})
 			return
 		}
-		writeError(w, http.StatusServiceUnavailable, "database query failed")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database query failed", nil)
 		return
 	}
 	var detailObj any
 	jsoncol.Decode("admin.sessionExtract.extractionStatus/detail", detail, &detailObj)
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"task_id":           taskID,
 		"extracted":         true,
 		"extracted_at":      extractedAt.UTC().Format(time.RFC3339),

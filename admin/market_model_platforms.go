@@ -8,6 +8,7 @@ package admin
 import (
 	"context"
 	"database/sql"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"strconv"
 	"strings"
@@ -131,12 +132,12 @@ const marketPlatformQuoteDirectorySQL = `
 //	前端此时**必须**显示每行的 canonical_name，否则用户无法分辨哪行是哪个模型。
 func (h *Handler) handleMarketModelPlatforms(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	q := h.marketPlatformsQuerier()
 	if q == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
@@ -144,7 +145,7 @@ func (h *Handler) handleMarketModelPlatforms(w http.ResponseWriter, r *http.Requ
 
 	var present bool
 	if err := q.QueryRow(ctx, "SELECT to_regclass('public.market_price_platform_quotes') IS NOT NULL").Scan(&present); err != nil || !present {
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"available": false,
 			"reason":    "market_price_platform_quotes missing (apply migration 970 + re-run market-price-sync)",
 			"items":     []any{},
@@ -242,8 +243,7 @@ func (h *Handler) handleMarketModelPlatforms(w http.ResponseWriter, r *http.Requ
 			return
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"available": true,
 		"items":     out,
 		"model":     model,

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/internal/jsonbody"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/security/ipblocklist"
 )
 
@@ -18,13 +19,13 @@ func (h *Handler) handleIPBlocklistCollection(w http.ResponseWriter, r *http.Req
 	case http.MethodPost:
 		h.handleIPBlocklistCreate(w, r)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
 func (h *Handler) handleIPBlocklistList(w http.ResponseWriter, r *http.Request) {
 	if h.ipBlocklist == nil {
-		writeError(w, http.StatusServiceUnavailable, "ip blocklist not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "ip blocklist not configured", nil)
 		return
 	}
 	scope := r.URL.Query().Get("scope")
@@ -35,16 +36,16 @@ func (h *Handler) handleIPBlocklistList(w http.ResponseWriter, r *http.Request) 
 		writeInternalErr(w, "internal error (see server logs)", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
 }
 
 func (h *Handler) handleIPBlocklistCreate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.ipBlocklist == nil {
-		writeError(w, http.StatusServiceUnavailable, "ip blocklist not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "ip blocklist not configured", nil)
 		return
 	}
 	var req struct {
@@ -54,7 +55,7 @@ func (h *Handler) handleIPBlocklistCreate(w http.ResponseWriter, r *http.Request
 		ExpiresAt *time.Time `json:"expires_at"`
 	}
 	if err := jsonbody.DecodeRequest(r, &req, 1<<16, true); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid json", nil)
 		return
 	}
 	actor := "system"
@@ -74,19 +75,19 @@ func (h *Handler) handleIPBlocklistCreate(w http.ResponseWriter, r *http.Request
 		return
 	}
 	h.ipBlocklist.AfterMutation(r.Context(), entry.Scope)
-	writeJSON(w, http.StatusCreated, entry)
+	respPkg.WriteJSON(w, http.StatusCreated, entry)
 }
 
 func (h *Handler) handleIPBlocklistItem(w http.ResponseWriter, r *http.Request) {
 	if h.ipBlocklist == nil {
-		writeError(w, http.StatusServiceUnavailable, "ip blocklist not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "ip blocklist not configured", nil)
 		return
 	}
 	idStr := strings.TrimPrefix(r.URL.Path, "/api/admin/security/ip-blocklist/")
 	idStr = strings.Trim(idStr, "/")
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil || id <= 0 {
-		writeError(w, http.StatusBadRequest, "invalid id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid id", nil)
 		return
 	}
 	switch r.Method {
@@ -95,7 +96,7 @@ func (h *Handler) handleIPBlocklistItem(w http.ResponseWriter, r *http.Request) 
 	case http.MethodDelete:
 		h.deleteIPBlocklist(w, r, id)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -106,7 +107,7 @@ func (h *Handler) patchIPBlocklist(w http.ResponseWriter, r *http.Request, id in
 		ExpiresAt *time.Time `json:"expires_at"`
 	}
 	if err := jsonbody.DecodeRequest(r, &req, 1<<16, true); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid json", nil)
 		return
 	}
 	entry, err := h.ipBlocklist.Store.Update(r.Context(), id, ipblocklist.UpdateInput{
@@ -117,7 +118,7 @@ func (h *Handler) patchIPBlocklist(w http.ResponseWriter, r *http.Request, id in
 		return
 	}
 	h.ipBlocklist.AfterMutation(r.Context(), entry.Scope)
-	writeJSON(w, http.StatusOK, entry)
+	respPkg.WriteJSON(w, http.StatusOK, entry)
 }
 
 func (h *Handler) deleteIPBlocklist(w http.ResponseWriter, r *http.Request, id int64) {
@@ -137,11 +138,11 @@ func (h *Handler) deleteIPBlocklist(w http.ResponseWriter, r *http.Request, id i
 
 func (h *Handler) handleIPBlocklistReload(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.ipBlocklist == nil {
-		writeError(w, http.StatusServiceUnavailable, "ip blocklist not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "ip blocklist not configured", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -150,5 +151,5 @@ func (h *Handler) handleIPBlocklistReload(w http.ResponseWriter, r *http.Request
 		writeInternalErr(w, "internal error (see server logs)", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "reloaded"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"status": "reloaded"})
 }

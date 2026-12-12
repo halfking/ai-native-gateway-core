@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -42,7 +43,7 @@ var validModalities = map[string]bool{
 // super_admin can correct the modality manually.
 func (h *Handler) updateModelModality(w http.ResponseWriter, r *http.Request, id int) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	// Write operations require super_admin (matches updateModel / tag handlers).
@@ -55,16 +56,16 @@ func (h *Handler) updateModelModality(w http.ResponseWriter, r *http.Request, id
 		Reason   string `json:"reason,omitempty"`
 	}
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body: "+err.Error(), nil)
 		return
 	}
 	if req.Modality == "" {
-		writeError(w, http.StatusBadRequest, "modality field required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "modality field required", nil)
 		return
 	}
 	if !validModalities[req.Modality] {
-		writeError(w, http.StatusBadRequest,
-			"invalid modality: must be one of text/vision/audio/video/multimodal/embedding")
+		respPkg.WriteJSONError(w, http.StatusBadRequest,
+			"invalid modality: must be one of text/vision/audio/video/multimodal/embedding", nil)
 		return
 	}
 
@@ -77,7 +78,7 @@ func (h *Handler) updateModelModality(w http.ResponseWriter, r *http.Request, id
 		`SELECT COALESCE(modality, '') FROM models_canonical WHERE id = $1`, id).
 		Scan(&oldModality)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "model not found: id="+strconv.Itoa(id))
+		respPkg.WriteJSONError(w, http.StatusNotFound, "model not found: id="+strconv.Itoa(id), nil)
 		return
 	}
 
@@ -109,8 +110,7 @@ func (h *Handler) updateModelModality(w http.ResponseWriter, r *http.Request, id
 		"new_modality", newModality,
 		"reason", req.Reason,
 		"remote_addr", r.RemoteAddr)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"id":           id,
 		"modality":     newModality,
 		"old_modality": oldModality,

@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"time"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -132,7 +133,7 @@ func planCostTrend(groupBy string) (costTrendPlan, bool) {
 
 func (h *Handler) usageCostTrend(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -144,7 +145,7 @@ func (h *Handler) usageCostTrend(w http.ResponseWriter, r *http.Request) {
 
 	plan, ok := planCostTrend(groupBy)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "invalid group_by parameter, must be one of: model, provider, intent, work_type, api_key")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid group_by parameter, must be one of: model, provider, intent, work_type, api_key", nil)
 		return
 	}
 	baseTable, baseAlias, groupColumn := plan.BaseTable, plan.BaseAlias, plan.GroupColumn
@@ -152,7 +153,7 @@ func (h *Handler) usageCostTrend(w http.ResponseWriter, r *http.Request) {
 	// 解析时间范围（使用 resolveUsageTimeRange）
 	startTime, endTime, rangeErr := resolveUsageTimeRange(r, 7)
 	if rangeErr != nil {
-		writeError(w, http.StatusBadRequest, rangeErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, rangeErr.Error(), nil)
 		return
 	}
 
@@ -217,7 +218,7 @@ func (h *Handler) usageCostTrend(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if IsMissingRelationError(err) {
 			reason := ReportMissingRelation(slog.Default(), "usageCostTrend", err)
-			writeJSON(w, http.StatusOK, CostTrendResponse{
+			respPkg.WriteJSON(w, http.StatusOK, CostTrendResponse{
 				GroupBy:    groupBy,
 				DateFrom:   startTime.Format("2006-01-02"),
 				DateTo:     endTime.Format("2006-01-02"),
@@ -285,8 +286,7 @@ func (h *Handler) usageCostTrend(w http.ResponseWriter, r *http.Request) {
 		OtherCost:  otherCost,
 		OtherCount: otherCount,
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -351,7 +351,7 @@ type DimChange struct {
 
 func (h *Handler) usagePeriodCompare(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -360,20 +360,20 @@ func (h *Handler) usagePeriodCompare(w http.ResponseWriter, r *http.Request) {
 	previousPeriod := queryString(r, "previous")
 
 	if currentPeriod == "" || previousPeriod == "" {
-		writeError(w, http.StatusBadRequest, "both 'current' and 'previous' parameters are required (format: YYYY-MM)")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "both 'current' and 'previous' parameters are required (format: YYYY-MM)", nil)
 		return
 	}
 
 	// 解析并验证周期格式
 	currentStart, currentEnd, err := parsePeriod(currentPeriod)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid current period: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid current period: "+err.Error(), nil)
 		return
 	}
 
 	previousStart, previousEnd, err := parsePeriod(previousPeriod)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid previous period: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid previous period: "+err.Error(), nil)
 		return
 	}
 
@@ -389,7 +389,7 @@ func (h *Handler) usagePeriodCompare(w http.ResponseWriter, r *http.Request) {
 			// ReportSchemaBehind 本来就返回原因串，之前被丢弃了 ——
 			// 于是降级载荷与「这段时间真的没花钱」完全同形。
 			reason := ReportSchemaBehind(slog.Default(), "usagePeriodCompare:current", err)
-			writeJSON(w, http.StatusOK, PeriodCompareResponse{
+			respPkg.WriteJSON(w, http.StatusOK, PeriodCompareResponse{
 				Current:        PeriodStats{Period: currentPeriod},
 				Previous:       PeriodStats{Period: previousPeriod},
 				ByDimension:    map[string][]DimChange{},
@@ -407,7 +407,7 @@ func (h *Handler) usagePeriodCompare(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if IsSchemaBehindError(err) {
 			reason := ReportSchemaBehind(slog.Default(), "usagePeriodCompare:previous", err)
-			writeJSON(w, http.StatusOK, PeriodCompareResponse{
+			respPkg.WriteJSON(w, http.StatusOK, PeriodCompareResponse{
 				Current:        PeriodStats{Period: currentPeriod},
 				Previous:       PeriodStats{Period: previousPeriod},
 				ByDimension:    map[string][]DimChange{},
@@ -462,8 +462,7 @@ func (h *Handler) usagePeriodCompare(w http.ResponseWriter, r *http.Request) {
 		Significant: significant,
 		ByDimension: byDimension,
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // parsePeriod 解析周期字符串（YYYY-MM）为时间范围
@@ -635,14 +634,14 @@ const cacheEconomicsCompressedBudget = 3 * time.Second
 
 func (h *Handler) usageCacheEconomics(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	// 解析时间范围
 	startTime, endTime, rangeErr := resolveUsageTimeRange(r, 30) // 默认 30 天
 	if rangeErr != nil {
-		writeError(w, http.StatusBadRequest, rangeErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, rangeErr.Error(), nil)
 		return
 	}
 
@@ -777,7 +776,7 @@ func (h *Handler) usageCacheEconomics(w http.ResponseWriter, r *http.Request) {
 				Degraded:       true,
 				DegradedReason: reason,
 			}
-			writeJSON(w, http.StatusOK, resp)
+			respPkg.WriteJSON(w, http.StatusOK, resp)
 			return
 		}
 		writeInternalErr(w, "cache-economics query failed", err)
@@ -841,6 +840,5 @@ func (h *Handler) usageCacheEconomics(w http.ResponseWriter, r *http.Request) {
 		TotalSaved:         totalSaved,
 		SavingsRate:        savingsRate,
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }

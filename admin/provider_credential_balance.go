@@ -39,6 +39,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kaixuan/llm-gateway-go/internal/providercap"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 const balanceProbeTimeout = 10 * time.Second
@@ -67,25 +68,25 @@ func (h *Handler) refreshCredentialBalance(w http.ResponseWriter, r *http.Reques
 		// infrastructure failures are 500 so they are not misread as "the
 		// credential does not exist" by the drawer.
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "credential not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 			return
 		}
 		slog.Warn("refresh-balance: credential lookup failed",
 			"provider_id", providerID, "credential_id", credID, "error", err)
-		writeError(w, http.StatusInternalServerError, "credential lookup failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "credential lookup failed", nil)
 		return
 	}
 
 	desc := providercap.Resolve(protocol, catalog)
 	balURL := providercap.BalanceURL(baseURL, desc)
 	if balURL == "" {
-		writeError(w, http.StatusBadRequest,
-			"vendor does not expose a balance API (catalog="+catalog+"); plan vendors report via plan_quota_* instead")
+		respPkg.WriteJSONError(w, http.StatusBadRequest,
+			"vendor does not expose a balance API (catalog="+catalog+"); plan vendors report via plan_quota_* instead", nil)
 		return
 	}
 	if blocked, reason := providercap.EgressBlocked(balURL); blocked {
 		providercap.WarnBlocked("admin.refresh-balance", balURL, reason)
-		writeError(w, http.StatusBadRequest, "egress blocked: "+reason)
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "egress blocked: "+reason, nil)
 		return
 	}
 
@@ -93,7 +94,7 @@ func (h *Handler) refreshCredentialBalance(w http.ResponseWriter, r *http.Reques
 	if err != nil || strings.TrimSpace(apiKey) == "" {
 		slog.Warn("refresh-balance: decrypt failed",
 			"provider_id", providerID, "credential_id", credID, "error", err)
-		writeError(w, http.StatusInternalServerError, "credential decrypt failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "credential decrypt failed", nil)
 		return
 	}
 
@@ -119,7 +120,7 @@ func (h *Handler) refreshCredentialBalance(w http.ResponseWriter, r *http.Reques
 			slog.Warn("refresh-balance: error stamp write failed",
 				"credential_id", credID, "error", uerr)
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"success": false,
 			"error":   errMsg,
 		})
@@ -136,12 +137,12 @@ func (h *Handler) refreshCredentialBalance(w http.ResponseWriter, r *http.Reques
 	`, balUSD, credID); err != nil {
 		slog.Warn("refresh-balance: balance write failed",
 			"credential_id", credID, "error", err)
-		writeError(w, http.StatusInternalServerError, "balance write failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "balance write failed", nil)
 		return
 	}
 
 	now := time.Now().UTC()
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"success":            true,
 		"balance_usd":        balUSD,
 		"balance_currency":   "USD",

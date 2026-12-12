@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -76,7 +77,7 @@ type RecentSessionItem struct {
 // GET /api/admin/session-analytics/clients?limit=50&offset=0&order_by=cost
 func (h *Handler) handleClientAnalyticsList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -92,7 +93,7 @@ func (h *Handler) handleClientAnalyticsList(w http.ResponseWriter, r *http.Reque
 
 	// 普通用户暂不可见（物化视图无 owner_user 列，Stage 7 修复）
 	if IsRegularUser(r) {
-		writeError(w, http.StatusForbidden, "client analytics requires admin access")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "client analytics requires admin access", nil)
 		return
 	}
 
@@ -102,7 +103,7 @@ func (h *Handler) handleClientAnalyticsList(w http.ResponseWriter, r *http.Reque
 
 	// 租户访问控制
 	if !isSuper && tenantID != "" && tenantID != callerTenant {
-		writeError(w, http.StatusForbidden, "cross-tenant access denied")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "cross-tenant access denied", nil)
 		return
 	}
 	if !isSuper && tenantID == "" {
@@ -206,8 +207,7 @@ func (h *Handler) handleClientAnalyticsList(w http.ResponseWriter, r *http.Reque
 	if writeAggRowsErr(w, r.Context(), "session analytics clients", rows.Err()) {
 		return
 	}
-
-	writeJSON(w, http.StatusOK, &ClientAnalyticsListResponse{
+	respPkg.WriteJSON(w, http.StatusOK, &ClientAnalyticsListResponse{
 		Clients:     clients,
 		Total:       total,
 		Limit:       limit,
@@ -221,7 +221,7 @@ func (h *Handler) handleClientAnalyticsList(w http.ResponseWriter, r *http.Reque
 // GET /api/admin/session-analytics/clients/:client_id?days=30
 func (h *Handler) handleClientAnalyticsDetail(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -229,7 +229,7 @@ func (h *Handler) handleClientAnalyticsDetail(w http.ResponseWriter, r *http.Req
 	path := strings.TrimPrefix(r.URL.Path, "/api/admin/session-analytics/clients/")
 	clientID := strings.TrimSpace(path)
 	if clientID == "" {
-		writeError(w, http.StatusBadRequest, "client_id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "client_id required", nil)
 		return
 	}
 
@@ -240,7 +240,7 @@ func (h *Handler) handleClientAnalyticsDetail(w http.ResponseWriter, r *http.Req
 
 	// 普通用户暂不可见
 	if IsRegularUser(r) {
-		writeError(w, http.StatusForbidden, "client analytics requires admin access")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "client analytics requires admin access", nil)
 		return
 	}
 
@@ -249,7 +249,7 @@ func (h *Handler) handleClientAnalyticsDetail(w http.ResponseWriter, r *http.Req
 	isSuper := IsSuperAdminOrLegacy(r)
 
 	if !isSuper && tenantID != "" && tenantID != callerTenant {
-		writeError(w, http.StatusForbidden, "cross-tenant access denied")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "cross-tenant access denied", nil)
 		return
 	}
 	if !isSuper && tenantID == "" {
@@ -442,6 +442,5 @@ func (h *Handler) handleClientAnalyticsDetail(w http.ResponseWriter, r *http.Req
 	if resp.RecentSessions == nil {
 		resp.RecentSessions = []RecentSessionItem{}
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }

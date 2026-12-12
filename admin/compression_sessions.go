@@ -13,6 +13,7 @@ import (
 	"time"
 
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 type compressionSessionItem struct {
@@ -35,7 +36,7 @@ type compressionSessionsResponse struct {
 
 func (h *Handler) handleCompressionSessions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -68,7 +69,7 @@ func (h *Handler) handleCompressionSessions(w http.ResponseWriter, r *http.Reque
 		var err error
 		from, err = time.Parse(time.RFC3339, fromStr)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid from")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid from", nil)
 			return
 		}
 	} else {
@@ -79,7 +80,7 @@ func (h *Handler) handleCompressionSessions(w http.ResponseWriter, r *http.Reque
 		var err error
 		to, err = time.Parse(time.RFC3339, toStr)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid to")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid to", nil)
 			return
 		}
 	} else if fromStr != "" {
@@ -116,7 +117,7 @@ func (h *Handler) handleCompressionSessions(w http.ResponseWriter, r *http.Reque
 	var totalCount int
 	if err := h.db.QueryRow(ctx, countSQL, args...).Scan(&totalCount); err != nil {
 		slog.Warn("compression_sessions count query failed", "error", err)
-		writeJSON(w, http.StatusOK, compressionSessionsResponse{Items: make([]compressionSessionItem, 0), Count: 0})
+		respPkg.WriteJSON(w, http.StatusOK, compressionSessionsResponse{Items: make([]compressionSessionItem, 0), Count: 0})
 		return
 	}
 
@@ -182,8 +183,7 @@ func (h *Handler) handleCompressionSessions(w http.ResponseWriter, r *http.Reque
 	if items == nil {
 		items = make([]compressionSessionItem, 0)
 	}
-
-	writeJSON(w, http.StatusOK, compressionSessionsResponse{
+	respPkg.WriteJSON(w, http.StatusOK, compressionSessionsResponse{
 		Items: items,
 		Count: totalCount,
 	})

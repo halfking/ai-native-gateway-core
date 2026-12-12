@@ -56,6 +56,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // attachmentsPresencePredicate 是「该请求有附件」的会话族谓词。
@@ -193,7 +194,7 @@ func runWithRetry(ctx context.Context, attempts int, baseBackoff time.Duration, 
 // tenant; super_admin sees all (or the explicitly requested tenant_id).
 func (h *Handler) handleDataLifecycleAttachments(w http.ResponseWriter, r *http.Request) { //nolint:unused
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database unavailable", nil)
 		return
 	}
 	limit := clampInt(r.URL.Query().Get("limit"), 50, 1, 200)
@@ -261,8 +262,7 @@ func (h *Handler) handleDataLifecycleAttachments(w http.ResponseWriter, r *http.
 	if writeAggRowsErr(w, r.Context(), "dataLifecycle.attachments.list", rows.Err()) {
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"items":  items,
 		"limit":  limit,
 		"offset": offset,
@@ -274,7 +274,7 @@ func (h *Handler) handleDataLifecycleAttachments(w http.ResponseWriter, r *http.
 // 统计附件的类型、大小、数量分布。Same tenant-scope rules as List.
 func (h *Handler) handleDataLifecycleAttachmentStats(w http.ResponseWriter, r *http.Request) { //nolint:unused
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database unavailable", nil)
 		return
 	}
 	since, until := parseTimeRange(r)
@@ -362,8 +362,7 @@ func (h *Handler) handleDataLifecycleAttachmentStats(w http.ResponseWriter, r *h
 	if writeAggRowsErr(w, r.Context(), "dataLifecycle.attachments.stats", rows.Err()) {
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"breakdown":   buckets,
 		"total_count": totalCount,
 		"total_bytes": totalBytes,
@@ -372,19 +371,20 @@ func (h *Handler) handleDataLifecycleAttachmentStats(w http.ResponseWriter, r *h
 
 // handleDataLifecycleAttachmentPolicy GET /api/admin/attachments/policy
 // 返回当前清理策略配置（只读展示）。
-func (h *Handler) handleDataLifecycleAttachmentPolicy(w http.ResponseWriter, r *http.Request) { //nolint:unused
-	writeJSON(w, http.StatusOK, map[string]any{
-		"policy": map[string]any{
-			"retention_days":    30,
-			"max_size_bytes":    20 * 1024 * 1024,
-			"auto_cleanup":      false,
-			"delete_filesystem": false,
-			"description": "附件元数据保留 30 天；默认不自动清理，" +
-				"不删除文件系统实体文件。通过 cleanup/preview + execute 手动操作。",
-		},
-		"note": "策略为内置默认值，暂不支持动态配置。可通过环境变量 " +
-			"LLM_GATEWAY_ATTACHMENT_DISABLED=1 完全关闭附件捕获。",
-	})
+func (h *Handler) handleDataLifecycleAttachmentPolicy(w http.ResponseWriter, r *http.Request) {
+	respPkg. //nolint:unused
+			WriteJSON(w, http.StatusOK, map[string]any{
+			"policy": map[string]any{
+				"retention_days":    30,
+				"max_size_bytes":    20 * 1024 * 1024,
+				"auto_cleanup":      false,
+				"delete_filesystem": false,
+				"description": "附件元数据保留 30 天；默认不自动清理，" +
+					"不删除文件系统实体文件。通过 cleanup/preview + execute 手动操作。",
+			},
+			"note": "策略为内置默认值，暂不支持动态配置。可通过环境变量 " +
+				"LLM_GATEWAY_ATTACHMENT_DISABLED=1 完全关闭附件捕获。",
+		})
 }
 
 // handleDataLifecycleAttachmentCleanupPreview POST /api/admin/attachments/cleanup/preview
@@ -392,7 +392,7 @@ func (h *Handler) handleDataLifecycleAttachmentPolicy(w http.ResponseWriter, r *
 // tenant; super_admin sees all (or the explicit tenant_id).
 func (h *Handler) handleDataLifecycleAttachmentCleanupPreview(w http.ResponseWriter, r *http.Request) { //nolint:unused
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database unavailable", nil)
 		return
 	}
 	olderThanDays := parseOlderThanDays(r, 30)
@@ -427,8 +427,7 @@ func (h *Handler) handleDataLifecycleAttachmentCleanupPreview(w http.ResponseWri
 		writeInternalErr(w, "query failed", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"older_than_days":  olderThanDays,
 		"affected_records": count,
 		"total_bytes":      totalSize,
@@ -461,7 +460,7 @@ func (h *Handler) handleDataLifecycleAttachmentCleanupPreview(w http.ResponseWri
 //     can join the two halves.
 func (h *Handler) handleDataLifecycleAttachmentCleanupExecute(w http.ResponseWriter, r *http.Request) { //nolint:unused
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database unavailable", nil)
 		return
 	}
 	olderThanDays := parseOlderThanDays(r, 30)
@@ -630,7 +629,7 @@ func (h *Handler) handleDataLifecycleAttachmentCleanupExecute(w http.ResponseWri
 	if err != nil {
 		slog.Warn("attachments: cleanup execute failed",
 			"cleanup_run_id", cleanupRunID, "error", err, "duration", time.Since(start))
-		writeError(w, http.StatusInternalServerError, "cleanup failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "cleanup failed", nil)
 		return
 	}
 
@@ -642,8 +641,7 @@ func (h *Handler) handleDataLifecycleAttachmentCleanupExecute(w http.ResponseWri
 		"triggered_by", triggeredBy,
 		"duration", time.Since(start),
 	)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"older_than_days":  olderThanDays,
 		"rows_affected":    affected,
 		"skipped_count":    skipped,
@@ -661,12 +659,12 @@ func (h *Handler) handleDataLifecycleAttachmentCleanupExecute(w http.ResponseWri
 // (not 403, to avoid leaking the existence of cross-tenant rows).
 func (h *Handler) handleDataLifecycleAttachmentItem(w http.ResponseWriter, r *http.Request) { //nolint:unused
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database unavailable", nil)
 		return
 	}
 	requestID := r.URL.Path[len("/api/admin/attachments/"):]
 	if requestID == "" {
-		writeError(w, http.StatusBadRequest, "missing request_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing request_id", nil)
 		return
 	}
 
@@ -696,8 +694,7 @@ func (h *Handler) handleDataLifecycleAttachmentItem(w http.ResponseWriter, r *ht
 		writeLookupErr(w, "request not found", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"request_id":   requestID,
 		"ts":           ts,
 		"tenant_id":    tenantID,

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // ── Response types ────────────────────────────────────────────────────
@@ -230,11 +231,11 @@ func (h *Handler) withSessionAnalyticsReadTx(ctx context.Context, r *http.Reques
 // HandleSessionAnalyticsList GET /api/admin/session-analytics
 func (h *Handler) HandleSessionAnalyticsList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 
@@ -266,7 +267,7 @@ func (h *Handler) HandleSessionAnalyticsList(w http.ResponseWriter, r *http.Requ
 		orderBy = "last_request_at"
 	}
 	if err := ValidateOrderByColumn("session_summaries", orderBy); err != nil {
-		writeError(w, http.StatusBadRequest, "Invalid order_by: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "Invalid order_by: "+err.Error(), nil)
 		return
 	}
 	orderDir := r.URL.Query().Get("order_dir")
@@ -319,7 +320,7 @@ func (h *Handler) HandleSessionAnalyticsList(w http.ResponseWriter, r *http.Requ
 		where, args, argCount, q.Get("task_id"), q.Get("date_from"), q.Get("date_to"),
 	)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -366,8 +367,7 @@ func (h *Handler) HandleSessionAnalyticsList(w http.ResponseWriter, r *http.Requ
 		writeInternalErr(w, "session analytics list failed", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"sessions":  sessions,
 		"page":      page,
 		"page_size": pageSize,
@@ -378,11 +378,11 @@ func (h *Handler) HandleSessionAnalyticsList(w http.ResponseWriter, r *http.Requ
 // HandleSessionAnalyticsStats GET /api/admin/session-analytics/stats
 func (h *Handler) HandleSessionAnalyticsStats(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
@@ -432,23 +432,23 @@ func (h *Handler) HandleSessionAnalyticsStats(w http.ResponseWriter, r *http.Req
 		writeInternalErr(w, "stats query failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, stats)
+	respPkg.WriteJSON(w, http.StatusOK, stats)
 }
 
 // HandleSessionAnalyticsDetail GET /api/admin/session-analytics/<id>
 func (h *Handler) HandleSessionAnalyticsDetail(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 
 	gwSessionID := pathSegment(r.URL.Path, "/api/admin/session-analytics/", 0)
 	if gwSessionID == "" || gwSessionID == "stats" {
-		writeError(w, http.StatusBadRequest, "gw_session_id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "gw_session_id is required", nil)
 		return
 	}
 	tenantID := effectiveScopeTenant(r)
@@ -517,11 +517,10 @@ func (h *Handler) HandleSessionAnalyticsDetail(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if notFound {
-		writeError(w, http.StatusNotFound, "session not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "session not found", nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, AnalyticsSessionDetail{
+	respPkg.WriteJSON(w, http.StatusOK, AnalyticsSessionDetail{
 		Summary:  summary,
 		Timeline: timeline,
 		Analysis: analysis,
@@ -531,17 +530,17 @@ func (h *Handler) HandleSessionAnalyticsDetail(w http.ResponseWriter, r *http.Re
 // HandleSessionAnalyticsExport GET /api/admin/session-analytics/<id>/export
 func (h *Handler) HandleSessionAnalyticsExport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 
 	gwSessionID := pathSegment(r.URL.Path, "/api/admin/session-analytics/", 0)
 	if gwSessionID == "" {
-		writeError(w, http.StatusBadRequest, "gw_session_id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "gw_session_id is required", nil)
 		return
 	}
 	tenantID := effectiveScopeTenant(r)
@@ -567,7 +566,7 @@ func (h *Handler) HandleSessionAnalyticsExport(w http.ResponseWriter, r *http.Re
 	var result []byte
 	err := h.db.QueryRow(ctx, query, args...).Scan(&result)
 	if err == pgx.ErrNoRows {
-		writeError(w, http.StatusNotFound, "session not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "session not found", nil)
 		return
 	}
 	if err != nil {
@@ -753,7 +752,7 @@ func (h *Handler) RouteSessionAnalytics(w http.ResponseWriter, r *http.Request) 
 		// /<id>/suggestions/<sid>/apply
 		h.HandleSessionSuggestionApply(w, r)
 	default:
-		writeError(w, http.StatusNotFound, "unknown session-analytics endpoint")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown session-analytics endpoint", nil)
 	}
 }
 

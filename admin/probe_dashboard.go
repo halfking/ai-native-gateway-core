@@ -25,6 +25,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/bg"
 	redissafe "github.com/kaixuan/llm-gateway-go/internal/redis"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -729,7 +730,7 @@ func (h *Handler) handleProbeDashboard(w http.ResponseWriter, r *http.Request) {
 		)
 		if err != nil {
 			slog.Error("probe dashboard scan failed", "error", err)
-			writeError(w, http.StatusInternalServerError, "internal server error")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "internal server error", nil)
 			return
 		}
 		m.HealthyPercentage = nullFloat64(healthyPercentage)
@@ -801,7 +802,7 @@ func (h *Handler) handleProbeQueueSnapshot(w http.ResponseWriter, r *http.Reques
 		)
 		if err != nil {
 			slog.Error("probe dashboard scan failed", "error", err)
-			writeError(w, http.StatusInternalServerError, "internal server error")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "internal server error", nil)
 			return
 		}
 		queues = append(queues, q)
@@ -1022,7 +1023,7 @@ func (h *Handler) handleProbeModelNodes(w http.ResponseWriter, r *http.Request) 
 		)
 		if err != nil {
 			slog.Error("probe dashboard scan failed", "error", err)
-			writeError(w, http.StatusInternalServerError, "internal server error")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "internal server error", nil)
 			return
 		}
 		if rc, ok := h.redisClient.(*redis.Client); ok {
@@ -1156,7 +1157,7 @@ func (h *Handler) handleProbeAvailabilityTimeline(w http.ResponseWriter, r *http
 	rows, err := h.db.Query(r.Context(), query, args...)
 	if err != nil {
 		slog.Error("probe dashboard db query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "internal server error", nil)
 		return
 	}
 	defer rows.Close()
@@ -1193,7 +1194,7 @@ func (h *Handler) handleProbeAvailabilityTimeline(w http.ResponseWriter, r *http
 		)
 		if err != nil {
 			slog.Error("probe dashboard scan failed", "error", err)
-			writeError(w, http.StatusInternalServerError, "internal server error")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "internal server error", nil)
 			return
 		}
 		timeline = append(timeline, p)
@@ -1251,7 +1252,7 @@ func (h *Handler) handleProviderLatency(w http.ResponseWriter, r *http.Request) 
 	`)
 	if err != nil {
 		slog.Error("probe dashboard db query failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "internal server error", nil)
 		return
 	}
 	defer rows.Close()
@@ -1601,7 +1602,7 @@ func (h *Handler) handleProbeTaskCreate(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if h.probeQueue == nil {
-		writeError(w, http.StatusServiceUnavailable, "unified probe queue not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "unified probe queue not configured", nil)
 		return
 	}
 	var req struct {
@@ -1615,11 +1616,11 @@ func (h *Handler) handleProbeTaskCreate(w http.ResponseWriter, r *http.Request) 
 		RunAfterSec  int    `json:"run_after_seconds"` // schedule in future (0 = now)
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	if req.CredentialID <= 0 || req.RawModel == "" {
-		writeError(w, http.StatusBadRequest, "credential_id and raw_model are required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "credential_id and raw_model are required", nil)
 		return
 	}
 	if req.Command == "" {
@@ -1654,7 +1655,7 @@ func (h *Handler) handleProbeTaskCreate(w http.ResponseWriter, r *http.Request) 
 		writeInternalErr(w, "enqueue failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"queued":    inserted,
 		"task_id":   id,
 		"dedup_key": task.DedupKey,
@@ -1671,7 +1672,7 @@ func (h *Handler) handleProbeTaskCancel(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if h.probeQueue == nil {
-		writeError(w, http.StatusServiceUnavailable, "unified probe queue not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "unified probe queue not configured", nil)
 		return
 	}
 	key := r.URL.Query().Get("key")
@@ -1680,7 +1681,7 @@ func (h *Handler) handleProbeTaskCancel(w http.ResponseWriter, r *http.Request) 
 		rawModel := r.URL.Query().Get("raw_model")
 		credID, err := strconv.ParseInt(credIDStr, 10, 64)
 		if err != nil || credID <= 0 || rawModel == "" {
-			writeError(w, http.StatusBadRequest, "provide ?key=<dedup_key> or ?credential_id=&raw_model=")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "provide ?key=<dedup_key> or ?credential_id=&raw_model=", nil)
 			return
 		}
 		key = bg.BuildProbeDedupKey("node_probe", credID, rawModel)
@@ -1692,7 +1693,7 @@ func (h *Handler) handleProbeTaskCancel(w http.ResponseWriter, r *http.Request) 
 		writeInternalErr(w, "cancel failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"cancelled": n,
 		"dedup_key": key,
 	})
@@ -1850,20 +1851,20 @@ func (h *Handler) handleProbeTaskList(w http.ResponseWriter, r *http.Request) {
 	switch status {
 	case "pending", "in_flight", "completed":
 	default:
-		writeError(w, http.StatusBadRequest, "status must be pending|in_flight|completed")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "status must be pending|in_flight|completed", nil)
 		return
 	}
 	limit := 50
 	if l := r.URL.Query().Get("limit"); l != "" {
 		if n, err := strconv.Atoi(l); err != nil || n <= 0 || n > probeCompletedWindow {
-			writeError(w, http.StatusBadRequest, "limit must be 1..200")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "limit must be 1..200", nil)
 			return
 		} else {
 			limit = n
 		}
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	tasks, err := queryProbeTriStateTasks(r.Context(), h.db, status, limit)
@@ -2004,7 +2005,7 @@ func (h *Handler) handleProbeCacheState(w http.ResponseWriter, r *http.Request) 
 		snap, err := h.availabilityReader.Read(ctx, credID, modelRaw)
 		if err != nil {
 			slog.Error("probe dashboard cache read failed", "credential_id", credID, "error", err)
-			writeError(w, http.StatusInternalServerError, "internal server error")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "internal server error", nil)
 			return
 		}
 		if snap != nil {
@@ -2015,13 +2016,13 @@ func (h *Handler) handleProbeCacheState(w http.ResponseWriter, r *http.Request) 
 		keys, err := h.availabilityReader.ScanKeys(ctx, credID)
 		if err != nil {
 			slog.Error("probe dashboard cache scan failed", "credential_id", credID, "error", err)
-			writeError(w, http.StatusInternalServerError, "internal server error")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "internal server error", nil)
 			return
 		}
 		rc, ok := h.redisClient.(*redis.Client)
 		if !ok || rc == nil {
 			slog.Error("probe dashboard redis client unavailable")
-			writeError(w, http.StatusServiceUnavailable, "redis client unavailable")
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "redis client unavailable", nil)
 			return
 		}
 		for _, key := range keys {
@@ -2050,7 +2051,7 @@ func (h *Handler) handleProbeCacheState(w http.ResponseWriter, r *http.Request) 
 		if entries == nil {
 			entries = []CacheStateEntry{}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"reader":        "redis",
 			"key_prefix":    "llmgw:avail",
 			"credential_id": credID,
@@ -2196,7 +2197,7 @@ func (h *Handler) handleProbeCacheRebuild(w http.ResponseWriter, r *http.Request
 	if r.ContentLength > 0 {
 		if err := readJSONRequired(r, &body); err != nil && err.Error() != "EOF" {
 			slog.Error("probe dashboard invalid json", "error", err)
-			writeError(w, http.StatusBadRequest, "invalid request body")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 			return
 		}
 	}
@@ -2213,7 +2214,7 @@ func (h *Handler) handleProbeCacheRebuild(w http.ResponseWriter, r *http.Request
 			writeInternalErr(w, "internal server error", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"rebuilt":          count,
 			"lookback_seconds": body.LookbackSeconds,
 			"batch_size":       body.BatchSize,
@@ -2226,10 +2227,10 @@ func (h *Handler) handleProbeCacheRebuild(w http.ResponseWriter, r *http.Request
 	count, err := h.availabilityBackfill.RunOnceWithTrigger(ctx, "manual")
 	if err != nil {
 		slog.Error("probe dashboard backfill failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "internal server error", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"rebuilt": count,
 		"mode":    "default",
 	})
@@ -2256,8 +2257,7 @@ func (h *Handler) handleProbeCacheKeys(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	h.availabilityKeyCounter.CountOnce(ctx)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"refreshed": true,
 	})
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/internal/liveactions"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -34,12 +35,12 @@ const requestActionsScanTimeout = 2 * time.Second
 func (h *Handler) handleRequestActions(w http.ResponseWriter, r *http.Request) {
 	requestID := r.PathValue("id")
 	if requestID == "" {
-		writeError(w, http.StatusBadRequest, "missing request id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing request id", nil)
 		return
 	}
 	rc := h.liveActionsRedisClient()
 	if rc == nil {
-		writeError(w, http.StatusServiceUnavailable, "live actions store not wired")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "live actions store not wired", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), requestActionsScanTimeout)
@@ -48,7 +49,7 @@ func (h *Handler) handleRequestActions(w http.ResponseWriter, r *http.Request) {
 	entries, err := rc.LRange(ctx, liveactions.RedisKey, 0, liveactions.RedisMaxLen-1).Result()
 	if err != nil {
 		slog.Debug("request actions: redis read failed", "request_id", requestID, "err", err.Error())
-		writeError(w, http.StatusBadGateway, "live actions store unavailable")
+		respPkg.WriteJSONError(w, http.StatusBadGateway, "live actions store unavailable", nil)
 		return
 	}
 
@@ -73,8 +74,7 @@ func (h *Handler) handleRequestActions(w http.ResponseWriter, r *http.Request) {
 	sort.SliceStable(actions, func(i, j int) bool {
 		return actionEntryLess(actions[i], actions[j])
 	})
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"request_id": requestID,
 		"actions":    actions,
 		"count":      len(actions),

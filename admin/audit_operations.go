@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // AuditOperationEntry 是 admin 节点操作审计的一行 API 投影。
@@ -61,7 +62,7 @@ const (
 // GET /api/admin/audit/node-operations
 func (h *Handler) handleAuditNodeOperations(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -76,7 +77,7 @@ func (h *Handler) handleAuditNodeOperations(w http.ResponseWriter, r *http.Reque
 	if providerIDRaw != "" {
 		parsed, err := strconv.ParseInt(providerIDRaw, 10, 64)
 		if err != nil || parsed <= 0 {
-			writeError(w, http.StatusBadRequest, "invalid provider_id")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid provider_id", nil)
 			return
 		}
 		providerID = parsed
@@ -85,7 +86,7 @@ func (h *Handler) handleAuditNodeOperations(w http.ResponseWriter, r *http.Reque
 	if sinceRaw != "" {
 		parsed, err := time.Parse(time.RFC3339, sinceRaw)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "since must be RFC3339")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "since must be RFC3339", nil)
 			return
 		}
 		since = parsed
@@ -94,7 +95,7 @@ func (h *Handler) handleAuditNodeOperations(w http.ResponseWriter, r *http.Reque
 	if limitRaw != "" {
 		parsed, err := strconv.Atoi(limitRaw)
 		if err != nil || parsed < 1 {
-			writeError(w, http.StatusBadRequest, "invalid limit")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid limit", nil)
 			return
 		}
 		if parsed > maxAuditOperationLimit {
@@ -104,7 +105,7 @@ func (h *Handler) handleAuditNodeOperations(w http.ResponseWriter, r *http.Reque
 	}
 
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -225,8 +226,7 @@ func (h *Handler) handleAuditNodeOperations(w http.ResponseWriter, r *http.Reque
 		writeInternalErr(w, "query failed", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"entries": out,
 		"count":   len(out),
 		"limit":   limit,

@@ -3,6 +3,7 @@ package admin
 import (
 	"context"
 	"fmt"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -80,7 +81,7 @@ type routingLogParams struct {
 // handleCredentialRoutingLog serves GET /api/credentials/routing-log.
 func (m *CredentialMonitorHandlers) handleCredentialRoutingLog(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -90,11 +91,11 @@ func (m *CredentialMonitorHandlers) handleCredentialRoutingLog(w http.ResponseWr
 	// ⇒ role=user 的调用方读到**全租户**的路由/探针/状态变更日志。
 	// 位置放在 nil-db 门**之前**：未授权者拿 403，不泄露 DB 是否配置。
 	if !IsTenantAdmin(r) && !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "administrator role required")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "administrator role required", nil)
 		return
 	}
 	if m.h == nil || m.h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -108,7 +109,7 @@ func (m *CredentialMonitorHandlers) handleCredentialRoutingLog(w http.ResponseWr
 	switch kind {
 	case "all", "routing", "probe", "state_change":
 	default:
-		writeError(w, http.StatusBadRequest, "invalid kind: must be all, routing, probe or state_change")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid kind: must be all, routing, probe or state_change", nil)
 		return
 	}
 
@@ -119,13 +120,13 @@ func (m *CredentialMonitorHandlers) handleCredentialRoutingLog(w http.ResponseWr
 	switch result {
 	case "all", "success", "failed":
 	default:
-		writeError(w, http.StatusBadRequest, "invalid result: must be all, success or failed")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid result: must be all, success or failed", nil)
 		return
 	}
 
 	timeStart, timeEnd, err := parseRoutingLogTimeRange(queryString(r, "time_start"), queryString(r, "time_end"), 24*time.Hour)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -194,7 +195,7 @@ func (m *CredentialMonitorHandlers) handleCredentialRoutingLog(w http.ResponseWr
 			DurationMs: queryDurationMs,
 		},
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // recordRoutingLogQueryMetrics 记录路由日志查询的可观测性指标。

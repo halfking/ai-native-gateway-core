@@ -21,6 +21,7 @@ package admin
 import (
 	"context"
 	"database/sql"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -85,12 +86,12 @@ type marketCompareRow struct {
 // handleMarketCompare GET /api/admin/market/compare?q=&confidence=&limit=
 func (h *Handler) handleMarketCompare(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	q := h.marketPlatformsQuerier()
 	if q == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	// 表缺席（959 未应用 / 评分 job 未跑过 ⇒ smp 空但存在；表本身缺席才是
@@ -104,7 +105,7 @@ func (h *Handler) handleMarketCompare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !present {
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"available": false,
 			"reason":    "supplier_market_position not present (migration 959 / scoring job not applied)",
 			"items":     []marketCompareRow{},
@@ -268,7 +269,7 @@ SELECT price_confidence, count(*)
 		// 缺口直接 影响前端分档摘要的完备性 ⇒ available:false；另补 WARN 留痕）。
 		if serr := sumRows.Err(); serr != nil {
 			slog.Warn("admin/market/compare: summary rows iteration failed (fail-closed available:false)", "error", serr)
-			writeJSON(w, http.StatusOK, map[string]any{
+			respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 				"available": false,
 				"reason":    "summary rows iteration failed",
 				"error":     serr.Error(),
@@ -276,8 +277,7 @@ SELECT price_confidence, count(*)
 			return
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"available": true,
 		"items":     items,
 		"summary":   summary,

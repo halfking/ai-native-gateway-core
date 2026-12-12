@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/internal/logging"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -122,7 +123,7 @@ func (h *Handler) handleLogConfig(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPut:
 		h.logConfigPut(w, r)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -180,14 +181,13 @@ func (h *Handler) logConfigGet(w http.ResponseWriter, r *http.Request) {
 		resp.Enabled = b
 		resp.EnabledSource = src
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (h *Handler) logConfigPut(w http.ResponseWriter, r *http.Request) {
 	store, ok := h.dbSettingsStore()
 	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "settings store unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings store unavailable", nil)
 		return
 	}
 
@@ -202,7 +202,7 @@ func (h *Handler) logConfigPut(w http.ResponseWriter, r *http.Request) {
 		Enabled     *bool   `json:"enabled,omitempty"`   // 显式启用/禁用
 	}
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON: "+err.Error(), nil)
 		return
 	}
 
@@ -293,7 +293,7 @@ func (h *Handler) logConfigPut(w http.ResponseWriter, r *http.Request) {
 // handleLogFiles GET /api/admin/logs/files
 func (h *Handler) handleLogFiles(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	files, err := logging.ListFiles()
@@ -311,27 +311,26 @@ func (h *Handler) handleLogFiles(w http.ResponseWriter, r *http.Request) {
 	if cur := logging.ActiveConfig(); cur.File != "" {
 		dir = filepath.Dir(cur.File)
 	}
-
-	writeJSON(w, http.StatusOK, LogFilesListResponse{Files: out, Total: len(out), Dir: dir})
+	respPkg.WriteJSON(w, http.StatusOK, LogFilesListResponse{Files: out, Total: len(out), Dir: dir})
 }
 
 // handleLogStats GET /api/admin/logs/stats
 func (h *Handler) handleLogStats(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	cur := logging.ActiveConfig()
 	resp := LogStatsResponse{}
 	if cur.File == "" {
-		writeJSON(w, http.StatusOK, resp)
+		respPkg.WriteJSON(w, http.StatusOK, resp)
 		return
 	}
 	dir := filepath.Dir(cur.File)
 	resp.LogDir = dir
 	resp.Exists = dirExists(dir)
 	if !resp.Exists {
-		writeJSON(w, http.StatusOK, resp)
+		respPkg.WriteJSON(w, http.StatusOK, resp)
 		return
 	}
 
@@ -367,8 +366,7 @@ func (h *Handler) handleLogStats(w http.ResponseWriter, r *http.Request) {
 	if pct, _, _, _, err := diskUsageAt(dir); err == nil {
 		resp.DiskUsagePct = pct
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // ── 归档与删除 ────────────────────────────────────────────────────
@@ -377,12 +375,12 @@ func (h *Handler) handleLogStats(w http.ResponseWriter, r *http.Request) {
 // 分层保留 - 温层：把超 N 天的日志打包移到 archive/ 子目录
 func (h *Handler) handleLogArchive(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var req LogArchiveRequest
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON: "+err.Error(), nil)
 		return
 	}
 	if req.OlderThanDays <= 0 {
@@ -391,7 +389,7 @@ func (h *Handler) handleLogArchive(w http.ResponseWriter, r *http.Request) {
 
 	cur := logging.ActiveConfig()
 	if cur.File == "" {
-		writeError(w, http.StatusBadRequest, "file logging is not enabled")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "file logging is not enabled", nil)
 		return
 	}
 	dir := filepath.Dir(cur.File)
@@ -440,7 +438,7 @@ func (h *Handler) handleLogArchive(w http.ResponseWriter, r *http.Request) {
 		archiveDir := filepath.Join(dir, "archive")
 		if err := os.MkdirAll(archiveDir, 0o755); err != nil {
 			resp.Error = "create archive dir: " + err.Error()
-			writeJSON(w, http.StatusOK, resp)
+			respPkg.WriteJSON(w, http.StatusOK, resp)
 			return
 		}
 		// 打包为 tar.gz
@@ -452,7 +450,7 @@ func (h *Handler) handleLogArchive(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := createTarGzFromPaths(archivePath, paths); err != nil {
 			resp.Error = "create archive: " + err.Error()
-			writeJSON(w, http.StatusOK, resp)
+			respPkg.WriteJSON(w, http.StatusOK, resp)
 			return
 		}
 		// 删除原文件
@@ -464,20 +462,19 @@ func (h *Handler) handleLogArchive(w http.ResponseWriter, r *http.Request) {
 			"files", len(candidates), "archive", archivePath,
 			"bytes", resp.BytesFreed)
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // handleLogCleanup POST /api/admin/logs/cleanup
 // 分层保留 - 冷层：删除超 N 天的文件
 func (h *Handler) handleLogCleanup(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var req LogCleanupRequest
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON: "+err.Error(), nil)
 		return
 	}
 	if req.OlderThanDays <= 0 {
@@ -489,7 +486,7 @@ func (h *Handler) handleLogCleanup(w http.ResponseWriter, r *http.Request) {
 
 	cur := logging.ActiveConfig()
 	if cur.File == "" {
-		writeError(w, http.StatusBadRequest, "file logging is not enabled")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "file logging is not enabled", nil)
 		return
 	}
 	dir := filepath.Dir(cur.File)
@@ -559,25 +556,24 @@ func (h *Handler) handleLogCleanup(w http.ResponseWriter, r *http.Request) {
 		slog.Info("logs: cleanup executed",
 			"files", len(candidates), "bytes", resp.BytesFreed, "scope", req.Scope)
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // handleLogArchiveList GET /api/admin/logs/archive/list
 func (h *Handler) handleLogArchiveList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	cur := logging.ActiveConfig()
 	if cur.File == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"archives": []any{}, "total": 0})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"archives": []any{}, "total": 0})
 		return
 	}
 	archiveDir := filepath.Join(filepath.Dir(cur.File), "archive")
 	entries, err := os.ReadDir(archiveDir)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"archives": []any{}, "total": 0, "dir": archiveDir, "exists": false})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"archives": []any{}, "total": 0, "dir": archiveDir, "exists": false})
 		return
 	}
 
@@ -606,7 +602,7 @@ func (h *Handler) handleLogArchiveList(w http.ResponseWriter, r *http.Request) {
 	sort.Slice(items, func(i, j int) bool {
 		return items[i].ModTime.After(items[j].ModTime)
 	})
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"archives": items,
 		"total":    len(items),
 		"dir":      archiveDir,

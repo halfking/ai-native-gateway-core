@@ -26,6 +26,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -124,7 +125,7 @@ func (h *Handler) handleStorageConfig(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPut:
 		h.storageConfigPut(w, r)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -225,8 +226,7 @@ func (h *Handler) storageConfigGet(w http.ResponseWriter, r *http.Request) {
 			resp.MigrationRunID = runID
 		}
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // dirUsable 判断目录是否可用（存在且可写，或不存在但可创建）。
@@ -249,13 +249,13 @@ func dirUsable(dir string) bool {
 func (h *Handler) storageConfigPut(w http.ResponseWriter, r *http.Request) {
 	store, ok := h.dbSettingsStore()
 	if !ok {
-		writeError(w, http.StatusServiceUnavailable, "settings store unavailable (no DB)")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings store unavailable (no DB)", nil)
 		return
 	}
 
 	var req StorageConfigUpdateRequest
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON: "+err.Error(), nil)
 		return
 	}
 
@@ -277,19 +277,19 @@ func (h *Handler) storageConfigPut(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := setInt("storage.attachment_ttl_days", req.TTLDays, 1, 3650); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	if err := setInt("storage.attachment_max_size_mb", req.MaxFileSizeMB, 1, 200); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	if err := setInt("storage.disk_quota_percent", req.DiskQuotaPercent, 50, 99); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	if err := setInt("storage.auto_cleanup_threshold", req.AutoCleanupThreshold, 60, 99); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -322,8 +322,8 @@ func (h *Handler) storageConfigPut(w http.ResponseWriter, r *http.Request) {
 					// 校验目标目录可用（可写或可创建），不可用则不启动迁移，
 					// 直接以错误形式返回，避免配置已改但文件无法落位。
 					if !dirUsable(toAbs) {
-						writeError(w, http.StatusBadRequest,
-							"目标目录不可用（不存在且无法创建，或权限不足）")
+						respPkg.WriteJSONError(w, http.StatusBadRequest,
+							"目标目录不可用（不存在且无法创建，或权限不足）", nil)
 						return
 					}
 					if run, ok := h.startStorageMigration(fromAbs, toAbs); ok {
@@ -332,7 +332,7 @@ func (h *Handler) storageConfigPut(w http.ResponseWriter, r *http.Request) {
 						// 已有迁移在跑：拒绝本次目录变更，回滚覆盖值。
 						_, _ = store.Set(settings.ScopePlatform, "storage.attachment_dir_override",
 							readStringSetting("storage.attachment_dir_override"))
-						writeError(w, http.StatusConflict, "已有目录迁移在进行中，请等待完成后再试")
+						respPkg.WriteJSONError(w, http.StatusConflict, "已有目录迁移在进行中，请等待完成后再试", nil)
 						return
 					}
 				}
@@ -394,28 +394,28 @@ func isPathSafe(absPath string) bool {
 // handleStorageTestPath POST /api/admin/storage/config/test-path
 func (h *Handler) handleStorageTestPath(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var req StorageTestPathRequest
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON: "+err.Error(), nil)
 		return
 	}
 	if req.Path == "" {
-		writeError(w, http.StatusBadRequest, "path is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "path is required", nil)
 		return
 	}
 
 	abs, err := filepath.Abs(req.Path)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid path")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid path", nil)
 		return
 	}
 
 	// 路径白名单验证：防止探测系统敏感目录
 	if !isPathSafe(abs) {
-		writeError(w, http.StatusForbidden, "路径不在允许的安全区域内")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "路径不在允许的安全区域内", nil)
 		return
 	}
 
@@ -461,8 +461,7 @@ func (h *Handler) handleStorageTestPath(w http.ResponseWriter, r *http.Request) 
 	} else {
 		resp.Message = "目录不可用：不存在且无法创建，或权限不足"
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // ─── helpers ─────────────────────────────────────────────────────

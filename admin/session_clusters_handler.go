@@ -7,6 +7,7 @@ package admin
 
 import (
 	"context"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"strconv"
 	"strings"
@@ -71,11 +72,11 @@ func (h *Handler) RouteSessionClusters(w http.ResponseWriter, r *http.Request) {
 // HandleSessionClustersList GET /api/admin/session-clusters
 func (h *Handler) HandleSessionClustersList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 	tenantID := EffectiveTenantIDAll(r)
@@ -129,8 +130,7 @@ func (h *Handler) HandleSessionClustersList(w http.ResponseWriter, r *http.Reque
 	var total int
 	countQ := "SELECT COUNT(*) FROM session_clusters" + where
 	_ = h.db.QueryRow(ctx, countQ, args[:len(args)-2]...).Scan(&total)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"clusters":  items,
 		"page":      page,
 		"page_size": pageSize,
@@ -141,17 +141,17 @@ func (h *Handler) HandleSessionClustersList(w http.ResponseWriter, r *http.Reque
 // HandleSessionClusterDetail GET /api/admin/session-clusters/<id>
 func (h *Handler) HandleSessionClusterDetail(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 	clusterID := strings.TrimPrefix(r.URL.Path, "/api/admin/session-clusters/")
 	clusterID = strings.Split(clusterID, "/")[0]
 	if clusterID == "" || clusterID == "run" {
-		writeError(w, http.StatusBadRequest, "cluster_id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "cluster_id is required", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
@@ -164,7 +164,7 @@ func (h *Handler) HandleSessionClusterDetail(w http.ResponseWriter, r *http.Requ
 		&it.ClusterID, &it.TenantID, &it.CoarseKey, &it.Label,
 		&it.TopicPath, &it.MemberCount, &it.AvgCostUSD, &it.AvgQualityScore, &it.UpdatedAt)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "cluster not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "cluster not found", nil)
 		return
 	}
 
@@ -191,21 +191,20 @@ func (h *Handler) HandleSessionClusterDetail(w http.ResponseWriter, r *http.Requ
 	if writeAggRowsErr(w, r.Context(), "sessionClusterMembers", rows.Err()) {
 		return
 	}
-
-	writeJSON(w, http.StatusOK, SessionClusterDetail{SessionClusterItem: it, Members: members})
+	respPkg.WriteJSON(w, http.StatusOK, SessionClusterDetail{SessionClusterItem: it, Members: members})
 }
 
 // HandleSessionClusterRun POST /api/admin/session-clusters/run
 func (h *Handler) HandleSessionClusterRun(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if RequireSuperAdminForWrite(w, r) {
 		return
 	}
 	if clusterRunnerHolder == nil {
-		writeError(w, http.StatusServiceUnavailable, "cluster runner not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "cluster runner not configured", nil)
 		return
 	}
 	tenantID := EffectiveTenantIDAll(r)
@@ -222,7 +221,7 @@ func (h *Handler) HandleSessionClusterRun(w http.ResponseWriter, r *http.Request
 		writeInternalErr(w, "cluster run failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":         "ok",
 		"clusters_built": count,
 	})

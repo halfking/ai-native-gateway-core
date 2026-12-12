@@ -36,6 +36,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kaixuan/llm-gateway-go/internal/modelresponse"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 func bgPickProbeModel(ctx context.Context, db *pgxpool.Pool, credID int) (pickProbeResult, error) {
@@ -183,7 +184,7 @@ func (h *Handler) getProviderRefresh(providerID int) *providerRefreshRun {
 
 func (h *Handler) startRefreshProviderModels(w http.ResponseWriter, r *http.Request, providerID int) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -200,11 +201,11 @@ func (h *Handler) startRefreshProviderModels(w http.ResponseWriter, r *http.Requ
 		FROM providers WHERE id = $1 AND tenant_id = 'default' AND deleted_at IS NULL
 	`, providerID).Scan(&providerCode, &providerName, &providerEnabled)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "provider not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "provider not found", nil)
 		return
 	}
 	if !providerEnabled {
-		writeError(w, http.StatusConflict, "provider is disabled")
+		respPkg.WriteJSONError(w, http.StatusConflict, "provider is disabled", nil)
 		return
 	}
 
@@ -318,8 +319,7 @@ func (h *Handler) startRefreshProviderModels(w http.ResponseWriter, r *http.Requ
 			"failed", totalFailed,
 		)
 	}()
-
-	writeJSON(w, http.StatusAccepted, map[string]any{
+	respPkg.WriteJSON(w, http.StatusAccepted, map[string]any{
 		"accepted": true,
 		"reason":   "started",
 		"run":      cloneProviderRefreshRun(run),
@@ -339,7 +339,7 @@ func (h *Handler) getRefreshProviderModelsStatus(w http.ResponseWriter, r *http.
 			resp["latest"] = run
 		}
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // credentialRowLite is a slim credential view used only by the per-provider

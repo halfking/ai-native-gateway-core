@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/session"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 type sessionListItem struct {
@@ -50,7 +51,7 @@ type sessionDetailResponse struct {
 
 func (h *Handler) handleListSessions(w http.ResponseWriter, r *http.Request) {
 	if h.sessionManager == nil {
-		writeError(w, http.StatusServiceUnavailable, "session manager not wired")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "session manager not wired", nil)
 		return
 	}
 
@@ -162,14 +163,13 @@ func (h *Handler) handleListSessions(w http.ResponseWriter, r *http.Request) {
 	if len(items) > limit {
 		items = items[:limit]
 	}
-
-	writeJSON(w, http.StatusOK, sessionListResponse{Sessions: items, Total: len(items)})
+	respPkg.WriteJSON(w, http.StatusOK, sessionListResponse{Sessions: items, Total: len(items)})
 }
 
 func (h *Handler) handleSessionSubrouter(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/admin/sessions/")
 	if path == "" {
-		writeError(w, http.StatusBadRequest, "session id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "session id required", nil)
 		return
 	}
 	parts := strings.Split(path, "/")
@@ -233,41 +233,41 @@ func (h *Handler) handleSessionSubrouter(w http.ResponseWriter, r *http.Request)
 			h.serveSessionTurnSubroute(w, r, sessionID, action)
 			return
 		}
-		writeError(w, http.StatusNotFound, "unknown action: "+action)
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown action: "+action, nil)
 	}
 }
 
 func (h *Handler) serveSessionDetail(w http.ResponseWriter, r *http.Request, sessionID string) {
 	if h.sessionManager == nil {
-		writeError(w, http.StatusServiceUnavailable, "session manager not wired")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "session manager not wired", nil)
 		return
 	}
 	sess, err := h.sessionManager.Get(ctxFn(r), sessionID)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "session not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "session not found", nil)
 		return
 	}
 	if !IsSuperAdminOrLegacy(r) && sess.TenantID != GetTenantID(r) {
-		writeError(w, http.StatusForbidden, "access denied")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "access denied", nil)
 		return
 	}
 	stats, _ := h.sessionManager.GetStats(ctxFn(r), sessionID)
 	rotations, _ := h.sessionManager.GetCredRotations(ctxFn(r), sessionID, 100)
-	writeJSON(w, http.StatusOK, sessionDetailResponse{Session: sess, Stats: stats, Rotations: rotations})
+	respPkg.WriteJSON(w, http.StatusOK, sessionDetailResponse{Session: sess, Stats: stats, Rotations: rotations})
 }
 
 func (h *Handler) serveCredRotations(w http.ResponseWriter, r *http.Request, sessionID string) {
 	if h.sessionManager == nil {
-		writeError(w, http.StatusServiceUnavailable, "session manager not wired")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "session manager not wired", nil)
 		return
 	}
 	sess, err := h.sessionManager.Get(ctxFn(r), sessionID)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "session not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "session not found", nil)
 		return
 	}
 	if !IsSuperAdminOrLegacy(r) && sess.TenantID != GetTenantID(r) {
-		writeError(w, http.StatusForbidden, "access denied")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "access denied", nil)
 		return
 	}
 	limit := queryInt(r, "limit", 100)
@@ -276,20 +276,20 @@ func (h *Handler) serveCredRotations(w http.ResponseWriter, r *http.Request, ses
 		writeInternalErr(w, "query failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"session_id": sessionID, "rotations": rotations, "total": len(rotations)})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"session_id": sessionID, "rotations": rotations, "total": len(rotations)})
 }
 
 func (h *Handler) serveStopSession(w http.ResponseWriter, r *http.Request, sessionID string) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.sessionManager == nil {
-		writeError(w, http.StatusServiceUnavailable, "session manager not wired")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "session manager not wired", nil)
 		return
 	}
 	if !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "stop requires super_admin")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "stop requires super_admin", nil)
 		return
 	}
 	reason := r.URL.Query().Get("reason")
@@ -310,20 +310,20 @@ func (h *Handler) serveStopSession(w http.ResponseWriter, r *http.Request, sessi
 	if auth := GetAuthContext(r); auth != nil {
 		h.auditLog(auth.Username, "session.stop", "session", 0, map[string]any{"session_id": sessionID, "reason": reason})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "session_id": sessionID, "stopped_at": time.Now().UTC().Format(time.RFC3339)})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "session_id": sessionID, "stopped_at": time.Now().UTC().Format(time.RFC3339)})
 }
 
 func (h *Handler) serveRecoverSession(w http.ResponseWriter, r *http.Request, sessionID string) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.sessionManager == nil {
-		writeError(w, http.StatusServiceUnavailable, "session manager not wired")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "session manager not wired", nil)
 		return
 	}
 	if !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "recover requires super_admin")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "recover requires super_admin", nil)
 		return
 	}
 	if err := h.sessionManager.RecoverSession(ctxFn(r), sessionID); err != nil {
@@ -333,32 +333,32 @@ func (h *Handler) serveRecoverSession(w http.ResponseWriter, r *http.Request, se
 	if auth := GetAuthContext(r); auth != nil {
 		h.auditLog(auth.Username, "session.recover", "session", 0, map[string]any{"session_id": sessionID})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "session_id": sessionID, "recovered_at": time.Now().UTC().Format(time.RFC3339)})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"ok": true, "session_id": sessionID, "recovered_at": time.Now().UTC().Format(time.RFC3339)})
 }
 
 func (h *Handler) serveUpdateAnnotation(w http.ResponseWriter, r *http.Request, sessionID string) {
 	if r.Method != http.MethodPut {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.sessionManager == nil {
-		writeError(w, http.StatusServiceUnavailable, "session manager not wired")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "session manager not wired", nil)
 		return
 	}
 	if err := h.sessionManager.SetAnnotation(ctxFn(r), sessionID, r.URL.Query().Get("annotation")); err != nil {
 		writeInternalErr(w, "set session annotation failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (h *Handler) serveUpdateTags(w http.ResponseWriter, r *http.Request, sessionID string) {
 	if r.Method != http.MethodPut {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.sessionManager == nil {
-		writeError(w, http.StatusServiceUnavailable, "session manager not wired")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "session manager not wired", nil)
 		return
 	}
 	tagStr := r.URL.Query().Get("tags")
@@ -370,7 +370,7 @@ func (h *Handler) serveUpdateTags(w http.ResponseWriter, r *http.Request, sessio
 		writeInternalErr(w, "set session tags failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func ctxFn(r *http.Request) context.Context {

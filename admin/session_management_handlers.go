@@ -1,6 +1,7 @@
 package admin
 
 import (
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 )
 
@@ -12,7 +13,7 @@ import (
 // GET /api/sessions/list
 func (h *Handler) HandleSessionManagementList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
@@ -26,7 +27,7 @@ func (h *Handler) HandleSessionManagementList(w http.ResponseWriter, r *http.Req
 // GET /api/sessions/detail/{session_key}
 func (h *Handler) HandleSessionManagementDetail(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
@@ -40,7 +41,7 @@ func (h *Handler) HandleSessionManagementDetail(w http.ResponseWriter, r *http.R
 // PATCH /api/sessions/update/{session_key}
 func (h *Handler) HandleSessionManagementUpdate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPatch {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {

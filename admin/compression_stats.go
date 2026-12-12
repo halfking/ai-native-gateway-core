@@ -34,6 +34,7 @@ package admin
 import (
 	"context"
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -319,7 +320,7 @@ func compressionStatsSQL(tenantWhere, bucketExpr string) compressionStatsSQLs {
 
 func (h *Handler) handleCompressionStats(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -342,7 +343,7 @@ func (h *Handler) handleCompressionStats(w http.ResponseWriter, r *http.Request)
 		var err error
 		from, err = time.Parse(time.RFC3339, fromStr)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid from")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid from", nil)
 			return
 		}
 	} else {
@@ -353,7 +354,7 @@ func (h *Handler) handleCompressionStats(w http.ResponseWriter, r *http.Request)
 		var err error
 		to, err = time.Parse(time.RFC3339, toStr)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid to")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid to", nil)
 			return
 		}
 	} else if fromStr != "" {
@@ -406,8 +407,7 @@ func (h *Handler) handleCompressionStats(w http.ResponseWriter, r *http.Request)
 		result.Degraded = true
 		result.DegradedReason = reason
 	}
-
-	writeJSON(w, http.StatusOK, result)
+	respPkg.WriteJSON(w, http.StatusOK, result)
 }
 
 // compressionStatsSteps 产出端点的步骤序列。

@@ -12,6 +12,7 @@ package admin
 // 权限: superAdmin / admin_key (与 /admin/dashboard/board 保持一致)
 
 import (
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"strconv"
 	"time"
@@ -100,7 +101,7 @@ func (h *Handler) handleAnalyticsDetail(w http.ResponseWriter, r *http.Request) 
 
 	// 验证维度
 	if !isValidDimension(dimension) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{
 			"error": "invalid dimension, must be one of: model, provider, client, tenant",
 		})
 		return
@@ -109,7 +110,7 @@ func (h *Handler) handleAnalyticsDetail(w http.ResponseWriter, r *http.Request) 
 	// 解析时间范围
 	tr, err := parseAnalyticsTimeRange(r)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{
 			"error": "invalid time range: " + err.Error(),
 		})
 		return
@@ -121,7 +122,7 @@ func (h *Handler) handleAnalyticsDetail(w http.ResponseWriter, r *http.Request) 
 	// 查询汇总数据
 	summary, summaryOK := h.queryAnalyticsSummary(ctx, dimension, identifier, tr, tenantID)
 	if !summaryOK {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{
+		respPkg.WriteJSON(w, http.StatusInternalServerError, map[string]string{
 			"error": "failed to query summary data",
 		})
 		return
@@ -150,8 +151,7 @@ func (h *Handler) handleAnalyticsDetail(w http.ResponseWriter, r *http.Request) 
 		DegradedTrends: degradedTrends,
 		DegradedCross:  degradedCross,
 	}
-
-	writeJSON(w, http.StatusOK, payload)
+	respPkg.WriteJSON(w, http.StatusOK, payload)
 }
 
 // isValidDimension 验证维度名称

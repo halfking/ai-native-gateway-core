@@ -31,6 +31,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kaixuan/llm-gateway-go/autoroute"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // WorkTypeHandlers serves admin CRUD for work_type_config.
@@ -171,7 +172,7 @@ func (h *WorkTypeHandlers) listL1TaskTypes(w http.ResponseWriter, r *http.Reques
 	// Counts from DB (best-effort; fall back to canonical-only on error)
 	dbCounts, _ := h.fetchL1Counts(ctx)
 	items := mergeL1TaskTypes(dbCounts)
-	writeJSONOk(w, map[string]interface{}{"items": items})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"items": items})
 }
 
 // fetchL1Counts returns a map of l1_task_type → number of work_type_config
@@ -290,7 +291,7 @@ func (h *WorkTypeHandlers) handleStats(w http.ResponseWriter, r *http.Request) {
 	windowInterval := fmt.Sprintf("NOW() - INTERVAL '%d hours'", int(windowDur.Hours()))
 	windowRange, rangeErr := parseStatsTimeRange(r, 1)
 	if rangeErr != nil {
-		writeError(w, http.StatusBadRequest, rangeErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, rangeErr.Error(), nil)
 		return
 	}
 	var windowRangeArgs []any
@@ -523,8 +524,7 @@ func (h *WorkTypeHandlers) handleStats(w http.ResponseWriter, r *http.Request) {
 	}
 	out["top_models"] = topModels
 	out["sync_meta"] = queryWorkTypeSyncMeta(ctx, h.db)
-
-	writeJSONOk(w, out)
+	respPkg.WriteJSON(w, http.StatusOK, out)
 }
 
 func (h *WorkTypeHandlers) handleSyncFromACC(w http.ResponseWriter, r *http.Request) {
@@ -537,7 +537,7 @@ func (h *WorkTypeHandlers) handleSyncFromACC(w http.ResponseWriter, r *http.Requ
 
 	result, err := syncWorkTypesFromACC(ctx, h.db)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]interface{}{
+		respPkg.WriteJSON(w, http.StatusBadGateway, map[string]interface{}{
 			"synced":    false,
 			"message":   result.Message,
 			"source":    "acc",
@@ -545,7 +545,7 @@ func (h *WorkTypeHandlers) handleSyncFromACC(w http.ResponseWriter, r *http.Requ
 		})
 		return
 	}
-	writeJSONOk(w, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"synced":    result.Synced,
 		"message":   result.Message,
 		"source":    result.Source,
@@ -631,7 +631,7 @@ func (h *WorkTypeHandlers) listWorkTypes(w http.ResponseWriter, r *http.Request)
 	for i := range out {
 		out[i].ModelRoutes = routeMap[out[i].Key]
 	}
-	writeJSONOk(w, out)
+	respPkg.WriteJSON(w, http.StatusOK, out)
 }
 
 func (h *WorkTypeHandlers) getWorkType(w http.ResponseWriter, r *http.Request, key string) {
@@ -654,7 +654,7 @@ func (h *WorkTypeHandlers) getWorkType(w http.ResponseWriter, r *http.Request, k
 		return
 	}
 	wt.ModelRoutes = routes
-	writeJSONOk(w, wt)
+	respPkg.WriteJSON(w, http.StatusOK, wt)
 }
 
 func (h *WorkTypeHandlers) createWorkType(w http.ResponseWriter, r *http.Request) {
@@ -665,7 +665,7 @@ func (h *WorkTypeHandlers) createWorkType(w http.ResponseWriter, r *http.Request
 	}
 	req.Key = strings.TrimSpace(req.Key)
 	if req.Key == "" || req.Label == "" || req.Category == "" || req.L1TaskType == "" {
-		writeJSONErr(w, http.StatusBadRequest, "key, label, category, l1_task_type are required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "key, label, category, l1_task_type are required", nil)
 		return
 	}
 	if req.DefaultProfile == "" {
@@ -706,7 +706,7 @@ func (h *WorkTypeHandlers) createWorkType(w http.ResponseWriter, r *http.Request
 		writeAutoRouteInternalErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, wt)
+	respPkg.WriteJSON(w, http.StatusCreated, wt)
 }
 
 func (h *WorkTypeHandlers) updateWorkType(w http.ResponseWriter, r *http.Request, key string) {
@@ -735,7 +735,7 @@ func (h *WorkTypeHandlers) updateWorkType(w http.ResponseWriter, r *http.Request
 		if v, ok := req[jsonKey]; ok {
 			s, ok := v.(string)
 			if !ok {
-				writeJSONErr(w, http.StatusBadRequest, fmt.Sprintf("%s must be a string", jsonKey))
+				respPkg.WriteJSONError(w, http.StatusBadRequest, fmt.Sprintf("%s must be a string", jsonKey), nil)
 				return
 			}
 			if jsonKey == "default_profile" && s != "smart" && s != "speed_first" && s != "cost_first" {
@@ -750,7 +750,7 @@ func (h *WorkTypeHandlers) updateWorkType(w http.ResponseWriter, r *http.Request
 	if v, ok := req["enabled"]; ok {
 		b, ok := v.(bool)
 		if !ok {
-			writeJSONErr(w, http.StatusBadRequest, "enabled must be a boolean")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "enabled must be a boolean", nil)
 			return
 		}
 		setClauses = append(setClauses, fmt.Sprintf("enabled = $%d", argN))
@@ -764,14 +764,14 @@ func (h *WorkTypeHandlers) updateWorkType(w http.ResponseWriter, r *http.Request
 			args = append(args, int(n))
 			argN++
 		default:
-			writeJSONErr(w, http.StatusBadRequest, "sort_order must be a number")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "sort_order must be a number", nil)
 			return
 		}
 	}
 	if v, ok := req["tags"]; ok {
 		tags, err := parseStringSlice(v)
 		if err != nil {
-			writeJSONErr(w, http.StatusBadRequest, "tags must be a string array")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "tags must be a string array", nil)
 			return
 		}
 		setClauses = append(setClauses, fmt.Sprintf("tags = $%d", argN))
@@ -781,7 +781,7 @@ func (h *WorkTypeHandlers) updateWorkType(w http.ResponseWriter, r *http.Request
 	if v, ok := req["prompt_keywords"]; ok {
 		kw, err := parseStringSlice(v)
 		if err != nil {
-			writeJSONErr(w, http.StatusBadRequest, "prompt_keywords must be a string array")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "prompt_keywords must be a string array", nil)
 			return
 		}
 		setClauses = append(setClauses, fmt.Sprintf("prompt_keywords = $%d", argN))
@@ -790,7 +790,7 @@ func (h *WorkTypeHandlers) updateWorkType(w http.ResponseWriter, r *http.Request
 	}
 
 	if len(setClauses) == 1 {
-		writeJSONErr(w, http.StatusBadRequest, "no fields to update")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "no fields to update", nil)
 		return
 	}
 
@@ -811,7 +811,7 @@ func (h *WorkTypeHandlers) updateWorkType(w http.ResponseWriter, r *http.Request
 		writeAutoRouteInternalErr(w, err)
 		return
 	}
-	writeJSONOk(w, wt)
+	respPkg.WriteJSON(w, http.StatusOK, wt)
 }
 
 func (h *WorkTypeHandlers) deleteWorkType(w http.ResponseWriter, r *http.Request, key string) {
@@ -829,13 +829,13 @@ func (h *WorkTypeHandlers) deleteWorkType(w http.ResponseWriter, r *http.Request
 		writeJSONErrCtx(w, r, http.StatusNotFound, "admin_work_type_not_found")
 		return
 	}
-	writeJSONOk(w, map[string]interface{}{"key": key, "enabled": false, "deleted": true})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"key": key, "enabled": false, "deleted": true})
 }
 
 func (h *WorkTypeHandlers) putRoutes(w http.ResponseWriter, r *http.Request, key string) {
 	var routes []modelRoute
 	if err := readJSONRequired(r, &routes); err != nil {
-		writeJSONErr(w, http.StatusBadRequest, "invalid JSON body; expected array of routes")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON body; expected array of routes", nil)
 		return
 	}
 
@@ -941,7 +941,7 @@ func (h *WorkTypeHandlers) putRoutes(w http.ResponseWriter, r *http.Request, key
 		writeAutoRouteInternalErr(w, err)
 		return
 	}
-	writeJSONOk(w, map[string]interface{}{"key": key, "model_routes": out})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"key": key, "model_routes": out})
 }
 
 func (h *WorkTypeHandlers) fetchWorkType(ctx context.Context, key string) (workTypeConfig, error) {

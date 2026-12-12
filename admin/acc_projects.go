@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // accProjectsPath 是 ACC 侧 GET /api/v2/llm/projects 的全路径。
@@ -372,7 +373,7 @@ func (h *ProjectHandlers) handleSyncFromACC(w http.ResponseWriter, r *http.Reque
 	defer cancel()
 	result, err := syncProjectsFromACC(ctx, h.db, tenantID)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]interface{}{
+		respPkg.WriteJSON(w, http.StatusBadGateway, map[string]interface{}{
 			"synced":    false,
 			"message":   result.Message,
 			"source":    "acc",
@@ -380,7 +381,7 @@ func (h *ProjectHandlers) handleSyncFromACC(w http.ResponseWriter, r *http.Reque
 		})
 		return
 	}
-	writeJSONOk(w, map[string]interface{}{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"synced":    result.Synced,
 		"message":   result.Message,
 		"source":    result.Source,
@@ -448,5 +449,5 @@ func (h *ProjectHandlers) handleList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out["projects"] = items
-	writeJSONOk(w, out)
+	respPkg.WriteJSON(w, http.StatusOK, out)
 }

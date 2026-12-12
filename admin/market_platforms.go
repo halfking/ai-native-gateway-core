@@ -36,6 +36,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/kaixuan/llm-gateway-go/internal/jsonbody"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // marketPlatformDB 市场平台注册表读写面（Query/QueryRow/Exec）。pgxmock 与
@@ -77,12 +78,12 @@ is_ours, enabled, notes, updated_at`
 // handleMarketPlatformsList GET /api/admin/market/platforms
 func (h *Handler) handleMarketPlatformsList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	q := h.marketPlatformsQuerier()
 	if q == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -112,7 +113,7 @@ SELECT `+marketPlatformCols+`
 		writeInternalErr(w, "market platforms rows", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 // marketPlatformUpdate 是 PUT body：指针 = 「提交了才改」的部分更新。
@@ -149,17 +150,17 @@ func marketRegistryValidatePair(region, currency string) error {
 // handleMarketPlatformUpdate PUT /api/admin/market/platforms/{platformId}
 func (h *Handler) handleMarketPlatformUpdate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPut {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	q := h.marketPlatformsQuerier()
 	if q == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	platformID := r.PathValue("platformId")
 	if platformID == "" {
-		writeError(w, http.StatusBadRequest, "missing platform id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "missing platform id", nil)
 		return
 	}
 	var body marketPlatformUpdate
@@ -180,7 +181,7 @@ SELECT `+marketPlatformCols+`
 		Scan(&before.PlatformID, &before.PlatformName, &before.Region,
 			&before.NativeCurrency, &before.IsOurs, &before.Enabled, &before.Notes, &beforeAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "platform not found: "+platformID)
+		respPkg.WriteJSONError(w, http.StatusNotFound, "platform not found: "+platformID, nil)
 		return
 	}
 	if err != nil {
@@ -210,7 +211,7 @@ SELECT `+marketPlatformCols+`
 		after.Notes = *body.Notes
 	}
 	if err := marketRegistryValidatePair(after.Region, after.NativeCurrency); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -225,22 +226,23 @@ UPDATE public.market_platform_registry
 		after.PlatformName, after.Region, after.NativeCurrency,
 		after.IsOurs, after.Enabled, after.Notes).Scan(&updatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		// SELECT 与 UPDATE 之间被删 ⇒ 958 无 DELETE 面，这属于并发窗口的
-		// 兜底；按 404 报，不改静默吞。
-		writeError(w, http.StatusNotFound, "platform not found: "+platformID)
+		respPkg.
+			// SELECT 与 UPDATE 之间被删 ⇒ 958 无 DELETE 面，这属于并发窗口的
+			// 兜底；按 404 报，不改静默吞。
+			WriteJSONError(w, http.StatusNotFound, "platform not found: "+platformID, nil)
 		return
 	}
 	if err != nil {
-		// CHECK 约束直穿（理论上前置校验已拦）⇒ 按 400 把 DB 的话带出来。
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.
+			// CHECK 约束直穿（理论上前置校验已拦）⇒ 按 400 把 DB 的话带出来。
+			WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	after.UpdatedAt = updatedAt.UTC().Format(time.RFC3339)
 
 	// ④ 审计（best-effort：审计失败不回滚运营操作，但必须留痕）。
 	h.auditMarketPlatformUpdate(r, before, after)
-
-	writeJSON(w, http.StatusOK, map[string]any{"item": after})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"item": after})
 }
 
 func (h *Handler) auditMarketPlatformUpdate(r *http.Request, before, after marketPlatformRow) {

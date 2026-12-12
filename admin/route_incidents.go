@@ -32,6 +32,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kaixuan/llm-gateway-go/domains/routeincident"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // RouteIncidentsHandler serves the read-only API. The store is the
@@ -80,7 +81,7 @@ func (h *RouteIncidentsHandler) RegisterRoutes(mux *http.ServeMux, superAdmin fu
 // parameter for completeness — when set, the result is filtered.
 func (h *RouteIncidentsHandler) handleList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	q := r.URL.Query()
@@ -109,7 +110,7 @@ func (h *RouteIncidentsHandler) handleList(w http.ResponseWriter, r *http.Reques
 		writeInternalErr(w, "list incidents failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"items": items,
 		"count": len(items),
 	})
@@ -119,14 +120,14 @@ func (h *RouteIncidentsHandler) handleList(w http.ResponseWriter, r *http.Reques
 // detail / events / timeline based on the trailing path.
 func (h *RouteIncidentsHandler) handleSubrouter(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	rest := strings.TrimPrefix(r.URL.Path, "/api/admin/route-incidents/")
 	rest = strings.Trim(rest, "/")
 	parts := strings.SplitN(rest, "/", 2)
 	if len(parts) == 0 || parts[0] == "" {
-		writeError(w, http.StatusNotFound, "not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "not found", nil)
 		return
 	}
 	id := parts[0]
@@ -134,20 +135,20 @@ func (h *RouteIncidentsHandler) handleSubrouter(w http.ResponseWriter, r *http.R
 		if r.Method == http.MethodGet {
 			h.handleDetail(w, r, id)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 		return
 	}
 	switch parts[1] {
 	case "events":
 		if r.Method != http.MethodGet {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.handleEvents(w, r, id)
 	case "timeline":
 		if r.Method != http.MethodGet {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.handleTimeline(w, r, id)
@@ -158,14 +159,14 @@ func (h *RouteIncidentsHandler) handleSubrouter(w http.ResponseWriter, r *http.R
 	case "recover", "reprobe", "release-slot", "reset-slots",
 		"reset-availability", "direct-upstream-test", "through-gateway-test":
 		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.handleAction(w, r, id, parts[1])
 	case "export":
 		h.handleExport(w, r, id)
 	default:
-		writeError(w, http.StatusNotFound, "not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "not found", nil)
 	}
 }
 
@@ -174,7 +175,7 @@ func (h *RouteIncidentsHandler) handleSubrouter(w http.ResponseWriter, r *http.R
 // the difference.
 func (h *RouteIncidentsHandler) handleDetail(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	tenantID := strings.TrimSpace(r.URL.Query().Get("tenant_id"))
@@ -183,15 +184,15 @@ func (h *RouteIncidentsHandler) handleDetail(w http.ResponseWriter, r *http.Requ
 	defer cancel()
 	inc, err := h.store.Get(ctx, tenantID, id)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "get incident failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "get incident failed", nil)
 		return
 	}
 	if inc == nil {
-		writeError(w, http.StatusNotFound, "not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "not found", nil)
 		return
 	}
 	detail := h.buildDetail(ctx, inc)
-	writeJSON(w, http.StatusOK, detail)
+	respPkg.WriteJSON(w, http.StatusOK, detail)
 }
 
 // handleEvents responds to GET /api/admin/route-incidents/{id}/events
@@ -210,7 +211,7 @@ func (h *RouteIncidentsHandler) handleEvents(w http.ResponseWriter, r *http.Requ
 		writeInternalErr(w, "list events failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"items": events,
 		"count": len(events),
 	})
@@ -241,7 +242,7 @@ func (h *RouteIncidentsHandler) handleTimeline(w http.ResponseWriter, r *http.Re
 	if len(points) == 0 {
 		insufficient = append(insufficient, "timeline_24h")
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"items":             points,
 		"count":             len(points),
 		"insufficient_data": insufficient,
@@ -254,7 +255,7 @@ func (h *RouteIncidentsHandler) handleTimeline(w http.ResponseWriter, r *http.Re
 // handler cannot tell missing-vs-cross-tenant apart by design).
 func (h *RouteIncidentsHandler) handleAudit(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	tenantID := strings.TrimSpace(r.URL.Query().Get("tenant_id"))
@@ -264,7 +265,7 @@ func (h *RouteIncidentsHandler) handleAudit(w http.ResponseWriter, r *http.Reque
 	defer cancel()
 	// Verify the incident is in this tenant (404 for cross-tenant).
 	if inc, err := h.store.Get(ctx, tenantID, id); err != nil || inc == nil {
-		writeError(w, http.StatusNotFound, "not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "not found", nil)
 		return
 	}
 	entries, err := h.store.AuditLogList(ctx, tenantID, id, limit)
@@ -272,7 +273,7 @@ func (h *RouteIncidentsHandler) handleAudit(w http.ResponseWriter, r *http.Reque
 		writeInternalErr(w, "audit list failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"items": entries,
 		"count": len(entries),
 	})
@@ -283,7 +284,7 @@ func (h *RouteIncidentsHandler) handleAudit(w http.ResponseWriter, r *http.Reque
 // actions) recorded against this incident.
 func (h *RouteIncidentsHandler) handleRuns(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	tenantID := strings.TrimSpace(r.URL.Query().Get("tenant_id"))
@@ -292,7 +293,7 @@ func (h *RouteIncidentsHandler) handleRuns(w http.ResponseWriter, r *http.Reques
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	if inc, err := h.store.Get(ctx, tenantID, id); err != nil || inc == nil {
-		writeError(w, http.StatusNotFound, "not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "not found", nil)
 		return
 	}
 	runs, err := h.store.DiagnosticRunsList(ctx, tenantID, id, limit)
@@ -300,7 +301,7 @@ func (h *RouteIncidentsHandler) handleRuns(w http.ResponseWriter, r *http.Reques
 		writeInternalErr(w, "runs list failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"items": runs,
 		"count": len(runs),
 	})
@@ -329,13 +330,13 @@ var actionNameMap = map[string]routeincident.ActionKind{
 func (h *RouteIncidentsHandler) handleAction(w http.ResponseWriter, r *http.Request, id, actionSlug string) {
 	kind, ok := actionNameMap[actionSlug]
 	if !ok {
-		writeError(w, http.StatusNotFound, "unknown action")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown action", nil)
 		return
 	}
 	tenantID := strings.TrimSpace(r.URL.Query().Get("tenant_id"))
 	var body routeincident.ActionRequest
 	if err := readJSON(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "malformed request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "malformed request body", nil)
 		return
 	}
 	actor, ipHash := actorFromRequest(r)
@@ -348,19 +349,19 @@ func (h *RouteIncidentsHandler) handleAction(w http.ResponseWriter, r *http.Requ
 	if err != nil {
 		switch {
 		case errors.Is(err, routeincident.ErrStaleState):
-			writeError(w, http.StatusConflict, "stale incident state, refetch and retry")
+			respPkg.WriteJSONError(w, http.StatusConflict, "stale incident state, refetch and retry", nil)
 		case errors.Is(err, routeincident.ErrInvalidInput):
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		case errors.Is(err, routeincident.ErrIdempotencyConflict):
-			writeError(w, http.StatusConflict, "idempotency key conflict")
+			respPkg.WriteJSONError(w, http.StatusConflict, "idempotency key conflict", nil)
 		case errors.Is(err, routeincident.ErrNoDatabase):
-			writeError(w, http.StatusServiceUnavailable, "database unavailable")
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database unavailable", nil)
 		default:
-			writeError(w, http.StatusInternalServerError, "action failed")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "action failed", nil)
 		}
 		return
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // dispatchActionByKind centralises the kind-to-dispatcher routing
@@ -400,13 +401,13 @@ func dispatchActionByKind(
 // audit row, and returns the bundle with an integrity checksum.
 func (h *RouteIncidentsHandler) handleExport(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	tenantID := strings.TrimSpace(r.URL.Query().Get("tenant_id"))
 	runID := strings.TrimSpace(r.URL.Query().Get("run_id"))
 	if runID == "" {
-		writeError(w, http.StatusBadRequest, "run_id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "run_id is required", nil)
 		return
 	}
 	reason := strings.TrimSpace(r.URL.Query().Get("reason"))
@@ -427,32 +428,32 @@ func (h *RouteIncidentsHandler) handleExport(w http.ResponseWriter, r *http.Requ
 	// Confirm the incident belongs to this tenant; otherwise the
 	// export would leak cross-tenant data.
 	if inc, err := h.store.Get(ctx, tenantID, id); err != nil || inc == nil {
-		writeError(w, http.StatusNotFound, "not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "not found", nil)
 		return
 	}
 
 	export, err := h.store.BuildEvidenceExport(ctx, tenantID, runID, actor)
 	if err != nil {
 		if errors.Is(err, routeincident.ErrInvalidInput) {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "export failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "export failed", nil)
 		return
 	}
 	if export == nil {
-		writeError(w, http.StatusNotFound, "not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "not found", nil)
 		return
 	}
 
 	if err := h.store.RecordEvidenceExportAudit(ctx, tenantID, id, actor, reason, confirmToken, idemKey, ipHash, runID); err != nil {
-		// Audit failure must not leak the export — return 500 so
-		// the operator re-tries with an idempotent key.
-		writeError(w, http.StatusInternalServerError, "audit failed")
+		respPkg.
+			// Audit failure must not leak the export — return 500 so
+			// the operator re-tries with an idempotent key.
+			WriteJSONError(w, http.StatusInternalServerError, "audit failed", nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, export)
+	respPkg.WriteJSON(w, http.StatusOK, export)
 }
 
 // handleStats responds to GET /api/admin/route-incidents/stats.
@@ -460,11 +461,11 @@ func (h *RouteIncidentsHandler) handleExport(w http.ResponseWriter, r *http.Requ
 // tell at a glance whether events are being dropped.
 func (h *RouteIncidentsHandler) handleStats(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h == nil || h.store == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"ok": false})
 		return
 	}
 	// We don't have a direct handle to the observer from the
@@ -481,10 +482,10 @@ func (h *RouteIncidentsHandler) handleStats(w http.ResponseWriter, r *http.Reque
 		// 文档声称的 503 契约不符——按文档契约为准，与本文件
 		// ErrNoDatabase 分支同形（writeError + 503）。
 		slog.Error("admin handler internal error", "op", "route incident stats", "err", err)
-		writeError(w, http.StatusServiceUnavailable, "route incident stats")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "route incident stats", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, counts)
+	respPkg.WriteJSON(w, http.StatusOK, counts)
 }
 
 func (h *RouteIncidentsHandler) storeCounters(ctx context.Context) (map[string]any, error) {

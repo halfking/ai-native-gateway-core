@@ -14,6 +14,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/security/sanitize"
 )
 
@@ -42,18 +43,18 @@ var errSanitizeAccessDenied = errors.New("access denied")
 // serveSessionSanitizeMatches handles GET …/sanitize-matches?request_id=.
 func (h *Handler) serveSessionSanitizeMatches(w http.ResponseWriter, r *http.Request, sessionID string) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "GET only")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "GET only", nil)
 		return
 	}
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {
-		writeError(w, http.StatusBadRequest, "session id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "session id required", nil)
 		return
 	}
 
 	tenantID, err := h.resolveSessionTenant(r.Context(), r, sessionID)
 	if err != nil {
-		writeError(w, http.StatusForbidden, err.Error())
+		respPkg.WriteJSONError(w, http.StatusForbidden, err.Error(), nil)
 		return
 	}
 
@@ -68,14 +69,14 @@ func (h *Handler) serveSessionSanitizeMatches(w http.ResponseWriter, r *http.Req
 
 	rc := h.liveActionsRedisClient()
 	if rc == nil {
-		writeJSON(w, http.StatusOK, resp)
+		respPkg.WriteJSON(w, http.StatusOK, resp)
 		return
 	}
 
 	mapRef, vals := loadSanitizeMapForSession(r.Context(), rc, tenantID, sessionID)
 	resp.MapRef = mapRef
 	if len(vals) == 0 {
-		writeJSON(w, http.StatusOK, resp)
+		respPkg.WriteJSON(w, http.StatusOK, resp)
 		return
 	}
 	resp.Source = "redis"
@@ -113,7 +114,7 @@ func (h *Handler) serveSessionSanitizeMatches(w http.ResponseWriter, r *http.Req
 	resp.Entries = entries
 	resp.Placeholder = len(entries)
 	resp.Stats["placeholder_count"] = len(entries)
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 func loadSanitizeMapForSession(ctx context.Context, rc *redis.Client, tenantID, sessionID string) (string, map[string]string) {

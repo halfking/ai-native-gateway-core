@@ -1,6 +1,7 @@
 package admin
 
 import (
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"strconv"
 	"strings"
@@ -21,17 +22,17 @@ func canManageCredentialSecrets(r *http.Request) bool {
 
 func (h *Handler) handleUnifiedCredentialSecrets(w http.ResponseWriter, r *http.Request) {
 	if !canManageCredentialSecrets(r) {
-		writeError(w, http.StatusForbidden, "credential secret management requires a default-tenant administrator")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "credential secret management requires a default-tenant administrator", nil)
 		return
 	}
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	if len(parts) < 4 {
-		writeError(w, http.StatusBadRequest, "invalid credential path")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid credential path", nil)
 		return
 	}
 	credID, err := strconv.Atoi(parts[2])
 	if err != nil || credID <= 0 {
-		writeError(w, http.StatusBadRequest, "invalid credential id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid credential id", nil)
 		return
 	}
 	var providerID int
@@ -42,27 +43,27 @@ func (h *Handler) handleUnifiedCredentialSecrets(w http.ResponseWriter, r *http.
 		JOIN providers p ON p.id = c.provider_id
 		WHERE c.id = $1 AND c.status <> 'deleted' AND p.deleted_at IS NULL
 	`, credID).Scan(&providerID, &tenantID); err != nil {
-		writeError(w, http.StatusNotFound, "credential not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 		return
 	}
 	if IsTenantAdmin(r) && tenantID != "default" {
-		writeError(w, http.StatusForbidden, "credential is outside the default tenant")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "credential is outside the default tenant", nil)
 		return
 	}
 	switch parts[3] {
 	case "reveal":
 		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.revealCredential(w, r, providerID, credID)
 	case "set-key":
 		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.rotateCredentialPrimaryKeyWithOptions(w, r, providerID, credID, true)
 	default:
-		writeError(w, http.StatusNotFound, "unknown credential secret operation")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown credential secret operation", nil)
 	}
 }

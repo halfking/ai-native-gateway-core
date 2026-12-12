@@ -15,6 +15,7 @@ import (
 	"github.com/kaixuan/llm-gateway-go/db"
 	"github.com/kaixuan/llm-gateway-go/internal/jsonbody"
 	"github.com/kaixuan/llm-gateway-go/internal/jsoncol"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // ── Session Compare API (v4, 2026-06-21) ────────────────────────────────
@@ -141,7 +142,7 @@ func (api *SessionCompareAPI) HandleCompare(w http.ResponseWriter, r *http.Reque
 	tenantID := EffectiveTenantID(r)
 
 	if sessionID == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{
 			"status":  "error",
 			"message": "session_id parameter is required",
 		})
@@ -165,7 +166,7 @@ func (api *SessionCompareAPI) HandleCompare(w http.ResponseWriter, r *http.Reque
 		if errors.Is(err, ErrBodyFetchSaturated) {
 			slog.WarnContext(r.Context(), "session compare rejected: body fetch saturated",
 				"session_id", sessionID, "limit", maxConcurrentBodyFetches)
-			writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			respPkg.WriteJSON(w, http.StatusServiceUnavailable, map[string]any{
 				"status":  "error",
 				"message": "Session body data is temporarily unavailable — too many concurrent scans. Retry shortly.",
 				"code":    "session_body_fetch_saturated",
@@ -177,15 +178,14 @@ func (api *SessionCompareAPI) HandleCompare(w http.ResponseWriter, r *http.Reque
 	}
 
 	if data == nil {
-		writeJSON(w, http.StatusNotFound, map[string]any{
+		respPkg.WriteJSON(w, http.StatusNotFound, map[string]any{
 			"status":     "error",
 			"message":    "Session not found",
 			"session_id": sessionID,
 		})
 		return
 	}
-
-	writeJSON(w, http.StatusOK, data)
+	respPkg.WriteJSON(w, http.StatusOK, data)
 }
 
 // compareTurnsSQL is phase 1 of the compare path: the session's turns and their
@@ -886,14 +886,14 @@ func (api *HandoffAPI) HandleHandoff(w http.ResponseWriter, r *http.Request) {
 
 	var req HandoffRequest
 	if err := jsonbody.DecodeRequest(r, &req, jsonbody.MaxRequiredBody, true); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{
 			"status":  "error",
 			"message": "Invalid request body",
 		})
 		return
 	}
 	if req.SessionID == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{
 			"status":  "error",
 			"message": "session_id is required",
 		})
@@ -909,7 +909,7 @@ func (api *HandoffAPI) HandleHandoff(w http.ResponseWriter, r *http.Request) {
 		writeInternalErrStr(w, "Handoff failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (api *HandoffAPI) executeHandoff(ctx context.Context, req HandoffRequest) (*HandoffResponse, error) {

@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/internal/upstreamurl"
 	providercatalog "github.com/kaixuan/llm-gateway-go/provider/catalog"
 )
@@ -324,10 +325,10 @@ var discoveryState = &freePoolDiscoveryState{
 
 func (h *Handler) handleFreePoolMethods(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"methods":     acquisitionMethods,
 		"audit_rules": auditRules,
 		"scheduler": map[string]any{
@@ -340,10 +341,10 @@ func (h *Handler) handleFreePoolMethods(w http.ResponseWriter, r *http.Request) 
 
 func (h *Handler) handleFreePoolDiscoveryStatus(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"interval_sec": discoveryState.IntervalSec,
 		"last_result":  discoveryState.LastResult,
 	})
@@ -351,11 +352,11 @@ func (h *Handler) handleFreePoolDiscoveryStatus(w http.ResponseWriter, r *http.R
 
 func (h *Handler) handleFreePoolSignupHub(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -417,8 +418,7 @@ func (h *Handler) handleFreePoolSignupHub(w http.ResponseWriter, r *http.Request
 			"builtin":     t.Builtin,
 		})
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"platforms":  platforms,
 		"tools":      tools,
 		"workflow":   signupWorkflow,
@@ -449,7 +449,7 @@ func readLimitedBody(body io.Reader, limit int64) ([]byte, error) {
 
 func (h *Handler) handleFreePoolTempEmail(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -459,7 +459,7 @@ func (h *Handler) handleFreePoolTempEmail(w http.ResponseWriter, r *http.Request
 	domainsReq, _ := http.NewRequestWithContext(ctx, http.MethodGet, mailTMBase+"/domains", nil)
 	domainsResp, err := http.DefaultClient.Do(domainsReq)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "mail.tm domains request failed: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadGateway, "mail.tm domains request failed: "+err.Error(), nil)
 		return
 	}
 	//nolint:errcheck // best-effort close
@@ -467,29 +467,29 @@ func (h *Handler) handleFreePoolTempEmail(w http.ResponseWriter, r *http.Request
 
 	bodyBytes, err := readLimitedBody(domainsResp.Body, maxMailResponseBytes)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "invalid domains response: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadGateway, "invalid domains response: "+err.Error(), nil)
 		return
 	}
 	var domainsData struct {
 		Members []map[string]any `json:"hydra:member"`
 	}
 	if err := json.Unmarshal(bodyBytes, &domainsData); err != nil {
-		writeError(w, http.StatusBadGateway, "invalid domains response")
+		respPkg.WriteJSONError(w, http.StatusBadGateway, "invalid domains response", nil)
 		return
 	}
 	if len(domainsData.Members) == 0 {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "no_domains_available"})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "no_domains_available"})
 		return
 	}
 	domain, _ := domainsData.Members[0]["domain"].(string)
 	if domain == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "invalid_domain_response"})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "invalid_domain_response"})
 		return
 	}
 
 	address, password, err := randomMailAddress(domain)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "random address failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "random address failed", nil)
 		return
 	}
 
@@ -502,7 +502,7 @@ func (h *Handler) handleFreePoolTempEmail(w http.ResponseWriter, r *http.Request
 	createReq.Header.Set("Content-Type", "application/json")
 	createResp, err := http.DefaultClient.Do(createReq)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "account create failed: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadGateway, "account create failed: "+err.Error(), nil)
 		return
 	}
 	//nolint:errcheck // best-effort close
@@ -512,8 +512,7 @@ func (h *Handler) handleFreePoolTempEmail(w http.ResponseWriter, r *http.Request
 		if err != nil {
 			bodyBytes = []byte(err.Error())
 		}
-
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"ok":     false,
 			"error":  "account_create_failed",
 			"detail": string(bodyBytes)[:min(200, len(bodyBytes))],
@@ -532,7 +531,7 @@ func (h *Handler) handleFreePoolTempEmail(w http.ResponseWriter, r *http.Request
 	tokenReq.Header.Set("Content-Type", "application/json")
 	tokenResp, err := http.DefaultClient.Do(tokenReq)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "token request failed: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadGateway, "token request failed: "+err.Error(), nil)
 		return
 	}
 	//nolint:errcheck // best-effort close
@@ -542,8 +541,7 @@ func (h *Handler) handleFreePoolTempEmail(w http.ResponseWriter, r *http.Request
 		if err != nil {
 			bodyBytes = []byte(err.Error())
 		}
-
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"ok":     false,
 			"error":  "token_failed",
 			"detail": string(bodyBytes)[:min(200, len(bodyBytes))],
@@ -555,11 +553,10 @@ func (h *Handler) handleFreePoolTempEmail(w http.ResponseWriter, r *http.Request
 		Token string `json:"token"`
 	}
 	if err := json.NewDecoder(tokenResp.Body).Decode(&tokenData); err != nil {
-		writeError(w, http.StatusBadGateway, "token decode failed")
+		respPkg.WriteJSONError(w, http.StatusBadGateway, "token decode failed", nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"ok":           true,
 		"provider":     "mail.tm",
 		"address":      address,
@@ -592,7 +589,7 @@ func randomMailAddress(domain string) (string, string, error) {
 
 func (h *Handler) handleFreePoolTempEmailPoll(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -600,11 +597,11 @@ func (h *Handler) handleFreePoolTempEmailPoll(w http.ResponseWriter, r *http.Req
 		Token string `json:"token"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	if strings.TrimSpace(req.Token) == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "missing_token"})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "missing_token"})
 		return
 	}
 
@@ -615,18 +612,18 @@ func (h *Handler) handleFreePoolTempEmailPoll(w http.ResponseWriter, r *http.Req
 	httpReq.Header.Set("Authorization", "Bearer "+req.Token)
 	resp, err := http.DefaultClient.Do(httpReq)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "mail.tm request failed: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadGateway, "mail.tm request failed: "+err.Error(), nil)
 		return
 	}
 	//nolint:errcheck // best-effort close
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusUnauthorized {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "invalid_token"})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "invalid_token"})
 		return
 	}
 	if resp.StatusCode >= 400 {
-		writeError(w, http.StatusBadGateway, fmt.Sprintf("mail.tm returned %d", resp.StatusCode))
+		respPkg.WriteJSONError(w, http.StatusBadGateway, fmt.Sprintf("mail.tm returned %d", resp.StatusCode), nil)
 		return
 	}
 
@@ -634,7 +631,7 @@ func (h *Handler) handleFreePoolTempEmailPoll(w http.ResponseWriter, r *http.Req
 		Members []map[string]any `json:"hydra:member"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
-		writeError(w, http.StatusBadGateway, "decode failed")
+		respPkg.WriteJSONError(w, http.StatusBadGateway, "decode failed", nil)
 		return
 	}
 
@@ -650,8 +647,7 @@ func (h *Handler) handleFreePoolTempEmailPoll(w http.ResponseWriter, r *http.Req
 			"created_at": row["createdAt"],
 		})
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"ok":       true,
 		"messages": messages,
 		"total":    len(messages),
@@ -716,7 +712,7 @@ func isAllowedPublicURL(rawURL string) bool {
 
 func (h *Handler) handleFreePoolProbe(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -725,12 +721,12 @@ func (h *Handler) handleFreePoolProbe(w http.ResponseWriter, r *http.Request) {
 		APIKey  string `json:"api_key"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 
 	probe, _ := probeOpenAICompatibleBase(req.BaseURL, req.APIKey, 12*time.Second)
-	writeJSON(w, http.StatusOK, map[string]any{"probe": probe})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"probe": probe})
 }
 
 // probeOpenAICompatibleBase 直连探活（默认行为，保持不变）。
@@ -973,11 +969,11 @@ func slugFromURL(rawURL string) string {
 
 func (h *Handler) handleFreePoolQuickEntry(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -1003,7 +999,7 @@ func (h *Handler) handleFreePoolQuickEntry(w http.ResponseWriter, r *http.Reques
 		ProxySubscriptionID *int `json:"proxy_subscription_id"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 
@@ -1043,7 +1039,7 @@ func (h *Handler) handleFreePoolQuickEntry(w http.ResponseWriter, r *http.Reques
 		tr, label, err := h.proxyEgressForProbe(r.Context(), req.ProxySubscriptionID)
 		if err != nil {
 			if !req.ForceSkipProbe {
-				writeError(w, http.StatusBadRequest, "use_proxy 已启用但没有可用代理出口："+err.Error())
+				respPkg.WriteJSONError(w, http.StatusBadRequest, "use_proxy 已启用但没有可用代理出口："+err.Error(), nil)
 				return
 			}
 			// force_skip_probe 时允许继续保存，但探活结果必须诚实反映代理失败。
@@ -1083,7 +1079,7 @@ func (h *Handler) handleFreePoolQuickEntry(w http.ResponseWriter, r *http.Reques
 					} else if statusCode == 401 {
 						errMsg = "API Key 认证失败（401 Unauthorized），请检查 Key 格式"
 					}
-					writeJSON(w, http.StatusOK, map[string]any{
+					respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 						"status": "probe_failed",
 						"probe":  probeResult,
 						"error":  errMsg,
@@ -1092,7 +1088,7 @@ func (h *Handler) handleFreePoolQuickEntry(w http.ResponseWriter, r *http.Reques
 				}
 			}
 			if !probeOK(probeResult) && strings.TrimSpace(req.APIKey) != "" {
-				writeJSON(w, http.StatusOK, map[string]any{
+				respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 					"status": "probe_failed",
 					"probe":  probeResult,
 					"error":  "端点不可达或 Key 无效。如果确认配置正确但因网络环境无法探活（如 GFW），可勾选「强制跳过探活」直接保存",
@@ -1131,7 +1127,7 @@ func (h *Handler) handleFreePoolQuickEntry(w http.ResponseWriter, r *http.Reques
 	}
 
 	if !req.Save {
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"status":       "probed_only",
 			"probe":        probeResult,
 			"catalog_code": catalogCode,
@@ -1141,7 +1137,7 @@ func (h *Handler) handleFreePoolQuickEntry(w http.ResponseWriter, r *http.Reques
 	}
 
 	if req.BaseURL == "" {
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"status": "error",
 			"error":  "base_url required",
 		})
@@ -1203,7 +1199,7 @@ func (h *Handler) handleFreePoolQuickEntry(w http.ResponseWriter, r *http.Reques
 	if req.UseProxy && probeProxyLabel != "" {
 		resp["proxy_node"] = probeProxyLabel
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 func probeOK(p map[string]any) bool {
@@ -1220,11 +1216,11 @@ func probeOK(p map[string]any) bool {
 
 func (h *Handler) handleFreePoolListKeys(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -1302,8 +1298,7 @@ func (h *Handler) handleFreePoolListKeys(w http.ResponseWriter, r *http.Request)
 	if writeAggRowsErr(w, r.Context(), "freePool.listKeys", rows.Err()) {
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"keys":  keys,
 		"total": len(keys),
 	})
@@ -1311,11 +1306,11 @@ func (h *Handler) handleFreePoolListKeys(w http.ResponseWriter, r *http.Request)
 
 func (h *Handler) handleFreePoolAddKey(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -1335,11 +1330,11 @@ func (h *Handler) handleFreePoolAddKey(w http.ResponseWriter, r *http.Request) {
 		ProxySubscriptionID *int `json:"proxy_subscription_id"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	if strings.TrimSpace(req.CatalogCode) == "" {
-		writeError(w, http.StatusBadRequest, "catalog_code required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "catalog_code required", nil)
 		return
 	}
 
@@ -1354,7 +1349,7 @@ func (h *Handler) handleFreePoolAddKey(w http.ResponseWriter, r *http.Request) {
 		baseURL = platform.BaseURL
 	}
 	if baseURL == "" {
-		writeError(w, http.StatusBadRequest, "base_url required for unknown catalog_code")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "base_url required for unknown catalog_code", nil)
 		return
 	}
 	displayName := req.DisplayName
@@ -1375,7 +1370,7 @@ func (h *Handler) handleFreePoolAddKey(w http.ResponseWriter, r *http.Request) {
 	// "openai-responses") and reject unknown values before persistence.
 	normalized, normErr := providercatalog.NormalizeProviderProtocol(protocol)
 	if normErr != nil {
-		writeError(w, http.StatusBadRequest, normErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, normErr.Error(), nil)
 		return
 	}
 	protocol = normalized
@@ -1430,7 +1425,7 @@ func (h *Handler) handleFreePoolAddKey(w http.ResponseWriter, r *http.Request) {
 	result := h.registerFreeProviderWithCtx(ctx, cfg)
 	if status, ok := result["status"].(string); !ok || status != "registered" {
 		h.logAudit(r, "free_pool_add_key_failed", result)
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"status": "error",
 			"error":  result,
 		})
@@ -1442,16 +1437,16 @@ func (h *Handler) handleFreePoolAddKey(w http.ResponseWriter, r *http.Request) {
 	for k, v := range result {
 		resp[k] = v
 	}
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (h *Handler) handleFreePoolAddKeysBulk(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -1465,7 +1460,7 @@ func (h *Handler) handleFreePoolAddKeysBulk(w http.ResponseWriter, r *http.Reque
 		} `json:"keys"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 
@@ -1544,8 +1539,7 @@ func (h *Handler) handleFreePoolAddKeysBulk(w http.ResponseWriter, r *http.Reque
 		"total":      len(req.Keys),
 		"registered": registered,
 	})
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"registered": registered,
 		"total":      len(req.Keys),
 		"results":    results,
@@ -1831,7 +1825,7 @@ func buildFreePoolCatalog(registeredCodes map[string]struct{}, liveModelsByCode 
 
 func (h *Handler) handleFreePoolKeysRouter(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	switch r.Method {
@@ -1840,20 +1834,20 @@ func (h *Handler) handleFreePoolKeysRouter(w http.ResponseWriter, r *http.Reques
 	case http.MethodPost:
 		h.handleFreePoolAddKey(w, r)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
 func (h *Handler) handleFreePoolKeysSubRouter(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	remaining := strings.TrimPrefix(r.URL.Path, "/api/free-pool/keys/")
 	switch remaining {
 	case "bulk":
 		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.handleFreePoolAddKeysBulk(w, r)

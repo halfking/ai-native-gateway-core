@@ -32,6 +32,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kaixuan/llm-gateway-go/bg"
 	"github.com/kaixuan/llm-gateway-go/errorsx"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // candidateFailureDB is the narrow slice of the pool these handlers need —
@@ -119,7 +120,7 @@ func (h *candidateFailureHandlers) withRLSBypassTx(ctx context.Context, sql stri
 // 默认值的普通 bigint，新行 id 为 NULL 属设计内行为（应用层去重）。
 func (h *candidateFailureHandlers) listCandidateFailures(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not configured", nil)
 		return
 	}
 	limit := parseIntQuery(r, "limit", 100, 1, 500)
@@ -193,7 +194,7 @@ func (h *candidateFailureHandlers) listCandidateFailures(w http.ResponseWriter, 
 		writeInternalErr(w, "query failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"data":  out,
 		"count": len(out),
 		"limit": limit,
@@ -205,12 +206,12 @@ func (h *candidateFailureHandlers) listCandidateFailures(w http.ResponseWriter, 
 // a specific credential, ordered by ts DESC.
 func (h *candidateFailureHandlers) getCandidateFailuresByCredential(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not configured", nil)
 		return
 	}
 	credID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid credential id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid credential id", nil)
 		return
 	}
 	limit := parseIntQuery(r, "limit", 50, 1, 200)
@@ -268,7 +269,7 @@ func (h *candidateFailureHandlers) getCandidateFailuresByCredential(w http.Respo
 		writeInternalErr(w, "query failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"data":          out,
 		"count":         len(out),
 		"credential_id": credID,
@@ -281,7 +282,7 @@ func (h *candidateFailureHandlers) getCandidateFailuresByCredential(w http.Respo
 // so the admin UI can show "minimax-m3 / transient: 47 in last 1h".
 func (h *candidateFailureHandlers) getCandidateFailureStats(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not configured", nil)
 		return
 	}
 	since := parseSinceQuery(r, "since", 1*time.Hour)
@@ -338,7 +339,7 @@ func (h *candidateFailureHandlers) getCandidateFailureStats(w http.ResponseWrite
 		writeInternalErr(w, "query failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"data":  out,
 		"count": len(out),
 		"since": since,
@@ -358,7 +359,7 @@ func (h *candidateFailureHandlers) listRecentAlerts(w http.ResponseWriter, r *ht
 	if getter != nil {
 		out = getter()
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"data":  out,
 		"count": len(out),
 	})

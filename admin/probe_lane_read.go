@@ -49,6 +49,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kaixuan/llm-gateway-go/internal/probelane"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // ProbeLaneRequestRow 是 session_turns_probe_hot 的一行（窄投影）。
@@ -109,11 +110,11 @@ const probeLaneDefaultWindow = 24 * time.Hour
 //	车道没开时探测流量**根本不在这张表里**（它在业务表里）。
 func (h *Handler) handleProbeLaneRequests(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -122,7 +123,7 @@ func (h *Handler) handleProbeLaneRequests(w http.ResponseWriter, r *http.Request
 	if v := strings.TrimSpace(r.URL.Query().Get("from")); v != "" {
 		t, err := time.Parse(time.RFC3339, v)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "from must be RFC3339")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "from must be RFC3339", nil)
 			return
 		}
 		from = t.UTC()
@@ -131,13 +132,13 @@ func (h *Handler) handleProbeLaneRequests(w http.ResponseWriter, r *http.Request
 	if v := strings.TrimSpace(r.URL.Query().Get("to")); v != "" {
 		t, err := time.Parse(time.RFC3339, v)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "to must be RFC3339")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "to must be RFC3339", nil)
 			return
 		}
 		to = t.UTC()
 	}
 	if from.After(to) {
-		writeError(w, http.StatusBadRequest, "from must not be after to")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "from must not be after to", nil)
 		return
 	}
 
@@ -145,7 +146,7 @@ func (h *Handler) handleProbeLaneRequests(w http.ResponseWriter, r *http.Request
 	if v := strings.TrimSpace(r.URL.Query().Get("limit")); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n <= 0 {
-			writeError(w, http.StatusBadRequest, "limit must be a positive integer")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "limit must be a positive integer", nil)
 			return
 		}
 		if n > probeLaneRequestLimitMax {
@@ -194,11 +195,11 @@ func (h *Handler) handleProbeLaneRequests(w http.ResponseWriter, r *http.Request
 // 返回 {"requests": [...], "total": N, "lane_enabled": bool}。
 func (h *Handler) handleProbeLaneLiveRequests(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.liveStreamRedisStore == nil {
-		writeError(w, http.StatusServiceUnavailable, "live stream store not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "live stream store not configured", nil)
 		return
 	}
 
@@ -206,7 +207,7 @@ func (h *Handler) handleProbeLaneLiveRequests(w http.ResponseWriter, r *http.Req
 	if v := strings.TrimSpace(r.URL.Query().Get("limit")); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n <= 0 {
-			writeError(w, http.StatusBadRequest, "limit must be a positive integer")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "limit must be a positive integer", nil)
 			return
 		}
 		if n > probeLaneRequestLimitMax {
@@ -251,11 +252,11 @@ func (h *Handler) handleProbeLaneLiveRequests(w http.ResponseWriter, r *http.Req
 //	但**不可**与业务表相加（那是两种流量，物理隔离的目的正是分开）。
 func (h *Handler) handleProbeLaneMinuteStats(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -264,7 +265,7 @@ func (h *Handler) handleProbeLaneMinuteStats(w http.ResponseWriter, r *http.Requ
 	if v := strings.TrimSpace(r.URL.Query().Get("from")); v != "" {
 		t, err := time.Parse(time.RFC3339, v)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "from must be RFC3339")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "from must be RFC3339", nil)
 			return
 		}
 		from = t.UTC()
@@ -273,13 +274,13 @@ func (h *Handler) handleProbeLaneMinuteStats(w http.ResponseWriter, r *http.Requ
 	if v := strings.TrimSpace(r.URL.Query().Get("to")); v != "" {
 		t, err := time.Parse(time.RFC3339, v)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "to must be RFC3339")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "to must be RFC3339", nil)
 			return
 		}
 		to = t.UTC()
 	}
 	if from.After(to) {
-		writeError(w, http.StatusBadRequest, "from must not be after to")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "from must not be after to", nil)
 		return
 	}
 

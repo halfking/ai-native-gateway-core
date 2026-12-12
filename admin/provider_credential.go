@@ -33,6 +33,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kaixuan/llm-gateway-go/credentialfpslot"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/provider"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
@@ -57,7 +58,7 @@ func (h *Handler) addCredential(w http.ResponseWriter, r *http.Request, provider
 		MaxQueueWaitMS  *int    `json:"max_queue_wait_ms"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	// 2026-09-07 本地托管供应商（kind='local'）：本地推理服务不校验
@@ -67,7 +68,7 @@ func (h *Handler) addCredential(w http.ResponseWriter, r *http.Request, provider
 	isLocal := isLocalKind(providerKind)
 	if req.APIKey == "" {
 		if !isLocal {
-			writeError(w, http.StatusBadRequest, "api_key required")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "api_key required", nil)
 			return
 		}
 		req.APIKey = localNoKeyPlaceholder
@@ -75,7 +76,7 @@ func (h *Handler) addCredential(w http.ResponseWriter, r *http.Request, provider
 	planType := "token"
 	if req.PlanType != nil && *req.PlanType != "" {
 		if !isValidPlanType(*req.PlanType) {
-			writeError(w, http.StatusBadRequest, "invalid plan_type; allowed: token, token_plan, code_plan, agent_plan, monthly, free")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid plan_type; allowed: token, token_plan, code_plan, agent_plan, monthly, free", nil)
 			return
 		}
 		planType = *req.PlanType
@@ -83,7 +84,7 @@ func (h *Handler) addCredential(w http.ResponseWriter, r *http.Request, provider
 	routingScope := routingScopeAll
 	if req.RoutingScope != nil && *req.RoutingScope != "" {
 		if !isValidRoutingScope(*req.RoutingScope) {
-			writeError(w, http.StatusBadRequest, "invalid routing_scope; allowed: all, chat_only, media_only")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid routing_scope; allowed: all, chat_only, media_only", nil)
 			return
 		}
 		routingScope = normalizeRoutingScope(*req.RoutingScope)
@@ -91,7 +92,7 @@ func (h *Handler) addCredential(w http.ResponseWriter, r *http.Request, provider
 
 	encrypted, err := h.encryptCred([]byte(req.APIKey))
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "encryption failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "encryption failed", nil)
 		return
 	}
 
@@ -105,7 +106,7 @@ func (h *Handler) addCredential(w http.ResponseWriter, r *http.Request, provider
 		}
 		enc, encErr := h.encryptCred([]byte(k))
 		if encErr != nil {
-			writeError(w, http.StatusInternalServerError, fmt.Sprintf("encrypt extra key %d failed: %v", i, encErr))
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, fmt.Sprintf("encrypt extra key %d failed: %v", i, encErr), nil)
 			return
 		}
 		extraEncrypted = append(extraEncrypted, []byte(enc))
@@ -127,7 +128,7 @@ func (h *Handler) addCredential(w http.ResponseWriter, r *http.Request, provider
 	concurrencyMode := "concurrency"
 	if req.ConcurrencyMode != nil && *req.ConcurrencyMode != "" {
 		if !isValidConcurrencyMode(*req.ConcurrencyMode) {
-			writeError(w, http.StatusBadRequest, "invalid concurrency_mode; allowed: concurrency, rpm, tpm, disabled")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid concurrency_mode; allowed: concurrency, rpm, tpm, disabled", nil)
 			return
 		}
 		concurrencyMode = *req.ConcurrencyMode
@@ -185,7 +186,7 @@ func (h *Handler) addCredential(w http.ResponseWriter, r *http.Request, provider
 	}(providerID, id)
 
 	provider.InvalidateAllCandidateCache()
-	writeJSON(w, http.StatusOK, map[string]any{"id": id, "message": "ok"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"id": id, "message": "ok"})
 }
 
 func (h *Handler) listCredentials(w http.ResponseWriter, r *http.Request, providerID int) {
@@ -427,7 +428,7 @@ func (h *Handler) listCredentials(w http.ResponseWriter, r *http.Request, provid
 	if creds == nil {
 		creds = []cred{}
 	}
-	writeJSON(w, http.StatusOK, creds)
+	respPkg.WriteJSON(w, http.StatusOK, creds)
 }
 
 func parseTags(ns sql.NullString) []string {
@@ -498,43 +499,43 @@ type updateCredentialRequest struct {
 func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, providerID, credID int) {
 	var req updateCredentialRequest
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	if req.Status != nil && !isCredentialStatus(strings.TrimSpace(*req.Status)) {
-		writeError(w, http.StatusBadRequest, "invalid status; allowed: active, cooling, degraded, quarantine, quota_expired, disabled, deleted")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid status; allowed: active, cooling, degraded, quarantine, quota_expired, disabled, deleted", nil)
 		return
 	}
 	if req.ConcurrencyMode != nil && *req.ConcurrencyMode != "" && !isValidConcurrencyMode(*req.ConcurrencyMode) {
-		writeError(w, http.StatusBadRequest, "invalid concurrency_mode; allowed: concurrency, rpm, tpm, disabled")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid concurrency_mode; allowed: concurrency, rpm, tpm, disabled", nil)
 		return
 	}
 	if req.PlanType != nil && !isValidPlanType(*req.PlanType) {
-		writeError(w, http.StatusBadRequest, "invalid plan_type; allowed: token, token_plan, code_plan, agent_plan, monthly, free")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid plan_type; allowed: token, token_plan, code_plan, agent_plan, monthly, free", nil)
 		return
 	}
 	if req.RoutingScope != nil && *req.RoutingScope != "" && !isValidRoutingScope(*req.RoutingScope) {
-		writeError(w, http.StatusBadRequest, "invalid routing_scope; allowed: all, chat_only, media_only")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid routing_scope; allowed: all, chat_only, media_only", nil)
 		return
 	}
 	if req.RPMLimit != nil && *req.RPMLimit < 0 {
-		writeError(w, http.StatusBadRequest, "rpm_limit must be >= 0")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "rpm_limit must be >= 0", nil)
 		return
 	}
 	if req.TPMLimit != nil && *req.TPMLimit < 0 {
-		writeError(w, http.StatusBadRequest, "tpm_limit must be >= 0")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "tpm_limit must be >= 0", nil)
 		return
 	}
 	if req.BalanceFloorUSD != nil && (*req.BalanceFloorUSD < 0 || *req.BalanceFloorUSD > 1e9) {
-		writeError(w, http.StatusBadRequest, "balance_floor_usd must be in [0, 1e9]; 0 clears the floor")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "balance_floor_usd must be in [0, 1e9]; 0 clears the floor", nil)
 		return
 	}
 	if req.QuotaFloorTokens != nil && *req.QuotaFloorTokens < 0 {
-		writeError(w, http.StatusBadRequest, "quota_floor_tokens must be >= 0; 0 clears the floor")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "quota_floor_tokens must be >= 0; 0 clears the floor", nil)
 		return
 	}
 	if req.QuotaFloorPercent != nil && (*req.QuotaFloorPercent < 0 || *req.QuotaFloorPercent > 100) {
-		writeError(w, http.StatusBadRequest, "quota_floor_percent must be in [0, 100]; 0 clears the floor")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "quota_floor_percent must be in [0, 100]; 0 clears the floor", nil)
 		return
 	}
 
@@ -562,7 +563,7 @@ func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, provi
 		WHERE id = $1 AND provider_id = $2
 		FOR UPDATE`, credID, providerID).Scan(&currentConcurrency, &currentFpSlot, &previousPlan, &currentStatus, &currentRevision); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "credential not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 		} else {
 			writeInternalWriteErr(w, "load credential failed", err)
 		}
@@ -571,7 +572,7 @@ func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, provi
 	// 2026-08-31: 'deleted' 是终态。凭据抽屉的状态下拉可以 PATCH 任意
 	// status（含 active），不拦会把已删凭据复活回列表/路由。
 	if currentStatus == "deleted" {
-		writeError(w, http.StatusConflict, "credential is deleted (terminal state); re-create it instead")
+		respPkg.WriteJSONError(w, http.StatusConflict, "credential is deleted (terminal state); re-create it instead", nil)
 		return
 	}
 
@@ -583,12 +584,12 @@ func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, provi
 	if req.FpSlotLimit != nil {
 		finalFpSlot = sql.NullInt32{Int32: int32(*req.FpSlotLimit), Valid: true}
 		if *req.FpSlotLimit < 1 {
-			writeError(w, http.StatusBadRequest, "fp_slot_limit must be >= 1")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "fp_slot_limit must be >= 1", nil)
 			return
 		}
 	}
 	if finalConcurrency.Valid && finalFpSlot.Valid && finalFpSlot.Int32 > finalConcurrency.Int32 {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("fp_slot_limit (%d) cannot exceed concurrency_limit (%d)", finalFpSlot.Int32, finalConcurrency.Int32))
+		respPkg.WriteJSONError(w, http.StatusBadRequest, fmt.Sprintf("fp_slot_limit (%d) cannot exceed concurrency_limit (%d)", finalFpSlot.Int32, finalConcurrency.Int32), nil)
 		return
 	}
 	if req.FpSlotLimit != nil {
@@ -599,7 +600,7 @@ func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, provi
 			maxAllowed = int(sysMax.Int32)
 		}
 		if *req.FpSlotLimit > maxAllowed {
-			writeError(w, http.StatusBadRequest, fmt.Sprintf("fp_slot_limit (%d) exceeds system max (%d)", *req.FpSlotLimit, maxAllowed))
+			respPkg.WriteJSONError(w, http.StatusBadRequest, fmt.Sprintf("fp_slot_limit (%d) exceeds system max (%d)", *req.FpSlotLimit, maxAllowed), nil)
 			return
 		}
 	}
@@ -631,7 +632,7 @@ func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, provi
 	if req.Tags != nil {
 		tagsJSON, mErr := marshalCredentialTags(req.Tags)
 		if mErr != nil {
-			writeError(w, http.StatusBadRequest, "invalid tags")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid tags", nil)
 			return
 		}
 		sets = append(sets, "tags = "+arg(tagsJSON)+"::jsonb")
@@ -710,7 +711,7 @@ func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, provi
 			return
 		}
 		provider.InvalidateAllCandidateCache()
-		writeJSON(w, http.StatusOK, map[string]any{"credential_id": credID, "revision": currentRevision, "message": "updated"})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"credential_id": credID, "revision": currentRevision, "message": "updated"})
 		return
 	}
 	sets = append(sets, "updated_at = NOW()")
@@ -796,7 +797,7 @@ func (h *Handler) updateCredential(w http.ResponseWriter, r *http.Request, provi
 				"credential_id", credID, "cleared", cleared)
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"credential_id": credID, "revision": revision, "message": "updated"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"credential_id": credID, "revision": revision, "message": "updated"})
 }
 
 // rotateCredentialPrimaryKey replaces one credential's primary secret without
@@ -814,12 +815,12 @@ func (h *Handler) rotateCredentialPrimaryKeyWithOptions(w http.ResponseWriter, r
 	r.Body = http.MaxBytesReader(w, r.Body, maxRotateCredentialPrimaryKeyBodyBytes)
 	decoder := json.NewDecoder(r.Body)
 	if err := decoder.Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); err != io.EOF {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	apiKeyBlank := strings.TrimSpace(req.APIKey) == ""
@@ -831,20 +832,20 @@ func (h *Handler) rotateCredentialPrimaryKeyWithOptions(w http.ResponseWriter, r
 	// 用 nil DB 验证"先校验后落库"契约）。
 	if apiKeyBlank || (!allowEmptyModel && req.RawModelName == "") {
 		if apiKeyBlank {
-			writeError(w, http.StatusBadRequest, "api_key required")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "api_key required", nil)
 		} else {
-			writeError(w, http.StatusBadRequest, "api_key and raw_model_name required")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "api_key and raw_model_name required", nil)
 		}
 		return
 	}
 	if isLocalKind(h.providerKindByID(r.Context(), providerID)) {
-		writeError(w, http.StatusBadRequest, errLocalCredentialImmutable)
+		respPkg.WriteJSONError(w, http.StatusBadRequest, errLocalCredentialImmutable, nil)
 		return
 	}
 
 	encrypted, err := h.encryptCred([]byte(req.APIKey))
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "encryption failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "encryption failed", nil)
 		return
 	}
 
@@ -852,7 +853,7 @@ func (h *Handler) rotateCredentialPrimaryKeyWithOptions(w http.ResponseWriter, r
 	defer cancel()
 	tx, err := h.db.Begin(ctx)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "begin rotation failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "begin rotation failed", nil)
 		return
 	}
 	defer func() {
@@ -880,7 +881,7 @@ func (h *Handler) rotateCredentialPrimaryKeyWithOptions(w http.ResponseWriter, r
 			return
 		}
 		if !bindingExists {
-			writeError(w, http.StatusBadRequest, "raw_model_name is not bound to credential")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "raw_model_name is not bound to credential", nil)
 			return
 		}
 	}
@@ -892,15 +893,15 @@ func (h *Handler) rotateCredentialPrimaryKeyWithOptions(w http.ResponseWriter, r
 		  AND provider_id = $3
 		  AND status NOT IN ('deleted', 'disabled')`, encrypted, credID, providerID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "rotate primary key failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "rotate primary key failed", nil)
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "credential not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
-		writeError(w, http.StatusInternalServerError, "commit rotation failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "commit rotation failed", nil)
 		return
 	}
 
@@ -914,7 +915,7 @@ func (h *Handler) rotateCredentialPrimaryKeyWithOptions(w http.ResponseWriter, r
 	})
 
 	probeStatus := h.queueCredentialRotationProbe(credID, req.RawModelName)
-	writeJSON(w, http.StatusAccepted, map[string]any{
+	respPkg.WriteJSON(w, http.StatusAccepted, map[string]any{
 		"message":      "primary key rotated",
 		"probe_status": probeStatus,
 		"probe_queued": probeStatus == "queued",
@@ -971,11 +972,12 @@ func (h *Handler) deleteCredential(w http.ResponseWriter, r *http.Request, provi
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		// 已是 'deleted' 状态；幂等返回 200，避免前端重复点按钮报错。
-		writeJSON(w, http.StatusOK, map[string]any{
-			"message":       "already deleted",
-			"credential_id": credID,
-		})
+		respPkg.
+			// 已是 'deleted' 状态；幂等返回 200，避免前端重复点按钮报错。
+			WriteJSON(w, http.StatusOK, map[string]any{
+				"message":       "already deleted",
+				"credential_id": credID,
+			})
 		return
 	}
 
@@ -995,8 +997,7 @@ func (h *Handler) deleteCredential(w http.ResponseWriter, r *http.Request, provi
 		"soft_deleted": true,
 		"new_status":   "deleted",
 	})
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":       "deleted",
 		"credential_id": credID,
 		"new_status":    "deleted",
@@ -1007,12 +1008,12 @@ func (h *Handler) deleteCredential(w http.ResponseWriter, r *http.Request, provi
 // POST /api/providers/{provider_id}/credentials/{cred_id}/reset-fp-slots
 func (h *Handler) resetCredentialFpSlots(w http.ResponseWriter, r *http.Request, providerID, credID int) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	if h.fpSlots == nil || !h.fpSlots.Enabled() {
-		writeError(w, http.StatusBadRequest, "fingerprint slots not enabled")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "fingerprint slots not enabled", nil)
 		return
 	}
 
@@ -1030,7 +1031,7 @@ func (h *Handler) resetCredentialFpSlots(w http.ResponseWriter, r *http.Request,
 		WHERE id = $1 AND provider_id = $2
 	`, credID, providerID).Scan(&fpSlotLimit, &tenantID)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "credential not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 		return
 	}
 
@@ -1041,8 +1042,7 @@ func (h *Handler) resetCredentialFpSlots(w http.ResponseWriter, r *http.Request,
 		writeInternalErr(w, "reset failed", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":       "reset completed",
 		"deleted_slots": deletedSlots,
 		"deleted_pins":  deletedPins,
@@ -1056,12 +1056,12 @@ func (h *Handler) resetCredentialFpSlots(w http.ResponseWriter, r *http.Request,
 // POST /api/providers/{provider_id}/credentials/{cred_id}/release-fp-slot
 func (h *Handler) releaseCredentialFpSlot(w http.ResponseWriter, r *http.Request, providerID, credID int) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	if h.fpSlots == nil || !h.fpSlots.Enabled() {
-		writeError(w, http.StatusBadRequest, "fingerprint slots not enabled")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "fingerprint slots not enabled", nil)
 		return
 	}
 
@@ -1069,7 +1069,7 @@ func (h *Handler) releaseCredentialFpSlot(w http.ResponseWriter, r *http.Request
 		SlotIndex int `json:"slot_index"`
 	}
 	if err := readJSONRequired(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body: "+err.Error(), nil)
 		return
 	}
 
@@ -1082,7 +1082,7 @@ func (h *Handler) releaseCredentialFpSlot(w http.ResponseWriter, r *http.Request
 		FROM credentials
 		WHERE id = $1 AND provider_id = $2
 	`, credID, providerID).Scan(&tenantID); err != nil {
-		writeError(w, http.StatusNotFound, "credential not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 		return
 	}
 
@@ -1092,8 +1092,7 @@ func (h *Handler) releaseCredentialFpSlot(w http.ResponseWriter, r *http.Request
 		writeInternalErr(w, "release failed", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":    "slot released",
 		"released":   released,
 		"slot_index": body.SlotIndex,
@@ -1111,12 +1110,12 @@ func (h *Handler) releaseCredentialFpSlot(w http.ResponseWriter, r *http.Request
 // a session repeatedly bounces between credentials.
 func (h *Handler) getCredentialFpSlotStats(w http.ResponseWriter, r *http.Request, providerID, credID int) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	if h.fpSlots == nil || !h.fpSlots.Enabled() {
-		writeError(w, http.StatusBadRequest, "fingerprint slots not enabled")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "fingerprint slots not enabled", nil)
 		return
 	}
 
@@ -1131,14 +1130,14 @@ func (h *Handler) getCredentialFpSlotStats(w http.ResponseWriter, r *http.Reques
 		WHERE id = $1 AND provider_id = $2
 	`, credID, providerID).Scan(&fpSlotLimit, &tenantID)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "credential not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 		return
 	}
 
 	limit, holders, details, healthySlots := h.fpSlots.DetailedStatsForTenant(ctx, credID, fpSlotLimit, tenantID)
 
 	if limit == nil {
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"credential_id": credID,
 			"unlimited":     true,
 			"message":       "credential has no fingerprint slot limit",
@@ -1167,8 +1166,7 @@ func (h *Handler) getCredentialFpSlotStats(w http.ResponseWriter, r *http.Reques
 		}
 		enrichedDetails[i] = ed
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"credential_id":  credID,
 		"slot_limit":     *limit,
 		"healthy_slots":  healthySlots,
@@ -1224,7 +1222,7 @@ func (h *Handler) lookupSessionTitles(ctx context.Context, holders []string) map
 //   - resolved: 是否只显示已解决的错误（true/false/all），默认 all
 func (h *Handler) getProviderErrorStats(w http.ResponseWriter, r *http.Request, providerID int) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -1295,7 +1293,7 @@ func (h *Handler) getProviderErrorStats(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	if !exists {
-		writeError(w, http.StatusNotFound, "provider not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "provider not found", nil)
 		return
 	}
 
@@ -1409,8 +1407,7 @@ func (h *Handler) getProviderErrorStats(w http.ResponseWriter, r *http.Request, 
 			resolvedCount++
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"provider_id":       providerID,
 		"time_range_hours":  hours,
 		"credential_id":     nilIfEmpty(credentialFilter),

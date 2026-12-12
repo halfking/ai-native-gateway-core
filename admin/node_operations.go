@@ -31,6 +31,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/internal/jsonbody"
 	"github.com/kaixuan/llm-gateway-go/internal/providercap"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/internal/upstreamurl"
 	"github.com/kaixuan/llm-gateway-go/provider"
 	providercatalog "github.com/kaixuan/llm-gateway-go/provider/catalog"
@@ -49,7 +50,7 @@ type nodeTestNowResponse struct {
 // POST /api/admin/providers/{id}/test-now
 func (h *Handler) handleNodeTestNow(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if RequireSuperAdminForWrite(w, r) {
@@ -71,7 +72,7 @@ func (h *Handler) handleNodeTestNow(w http.ResponseWriter, r *http.Request) {
 	// 取 provider 的 base URLs + 一个可用 credential 的 apiKey
 	baseURLs, apiKey, err := h.nodeProbeTargets(ctx, providerID)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "provider probe targets not found: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusNotFound, "provider probe targets not found: "+err.Error(), nil)
 		return
 	}
 
@@ -83,13 +84,13 @@ func (h *Handler) handleNodeTestNow(w http.ResponseWriter, r *http.Request) {
 		  AND COALESCE(c.manual_disabled, false) = false
 		ORDER BY c.id LIMIT 1`, providerID).Scan(&credentialID)
 	if err != nil {
-		writeError(w, http.StatusNotFound, fmt.Sprintf("no active credential found: %v (provider_id=%d)", err, providerID))
+		respPkg.WriteJSONError(w, http.StatusNotFound, fmt.Sprintf("no active credential found: %v (provider_id=%d)", err, providerID), nil)
 		return
 	}
 
 	// 限流检查：1 req/s per-cred + 10 req/min per-operator
 	if err := h.rateLimiter.checkTestNow(ctx, credentialID, operatorID); err != nil {
-		writeError(w, http.StatusTooManyRequests, err.Error())
+		respPkg.WriteJSONError(w, http.StatusTooManyRequests, err.Error(), nil)
 		return
 	}
 
@@ -122,8 +123,7 @@ func (h *Handler) handleNodeTestNow(w http.ResponseWriter, r *http.Request) {
 
 	// 异步审计（不阻塞响应）
 	h.auditLogger.auditTestNow(providerID, operatorID, resp.Status, latency)
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // nodeProbeTargets 取 provider 的候选 base URL 与一个可用 credential 的解密 apiKey。
@@ -146,7 +146,7 @@ type credentialSessionPingResponse struct {
 // POST /api/admin/credentials/{id}/session-ping {"model":"..."}
 func (h *Handler) handleCredentialSessionPing(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	credentialID, ok := parseProviderIDFromPath(w, r)
@@ -157,12 +157,12 @@ func (h *Handler) handleCredentialSessionPing(w http.ResponseWriter, r *http.Req
 		Model string `json:"model"`
 	}
 	if err := jsonbody.DecodeRequest(r, &req, 4096, true); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON", nil)
 		return
 	}
 	req.Model = strings.TrimSpace(req.Model)
 	if req.Model == "" {
-		writeError(w, http.StatusBadRequest, "model required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "model required", nil)
 		return
 	}
 
@@ -184,18 +184,18 @@ func (h *Handler) handleCredentialSessionPing(w http.ResponseWriter, r *http.Req
 		LIMIT 1
 	`, credentialID, req.Model).Scan(&providerID, &baseURL, &protocol, &catalogCode, &ciphertext)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "credential-model binding not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "credential-model binding not found", nil)
 		return
 	}
 	apiKey, err := h.decryptCredStr(string(ciphertext))
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "decrypt credential failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "decrypt credential failed", nil)
 		return
 	}
 	operatorID := extractOperatorID(r)
 	if h.rateLimiter != nil {
 		if err := h.rateLimiter.checkTestNow(ctx, credentialID, operatorID); err != nil {
-			writeError(w, http.StatusTooManyRequests, err.Error())
+			respPkg.WriteJSONError(w, http.StatusTooManyRequests, err.Error(), nil)
 			return
 		}
 	}
@@ -208,7 +208,7 @@ func (h *Handler) handleCredentialSessionPing(w http.ResponseWriter, r *http.Req
 	if h.auditLogger != nil {
 		h.auditLogger.auditTestNow(providerID, operatorID, status, latency)
 	}
-	writeJSON(w, http.StatusOK, response)
+	respPkg.WriteJSON(w, http.StatusOK, response)
 }
 
 // newCredentialSessionPingResponse 构造 session-ping 响应体。R64（2026-09-25）
@@ -400,7 +400,7 @@ func (h *Handler) nodeProbeTargets(ctx context.Context, providerID int) ([]strin
 //   - Idempotency-Key 24h 缓存（防重复执行）
 func (h *Handler) handleNodeToggle(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPatch && r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if RequireSuperAdminForWrite(w, r) {
@@ -414,19 +414,19 @@ func (h *Handler) handleNodeToggle(w http.ResponseWriter, r *http.Request) {
 
 	// 二次确认门禁：X-Confirm header 必须为 "yes"
 	if r.Header.Get("X-Confirm") != "yes" {
-		writeError(w, http.StatusPreconditionRequired, "X-Confirm: yes header required for enable operation")
+		respPkg.WriteJSONError(w, http.StatusPreconditionRequired, "X-Confirm: yes header required for enable operation", nil)
 		return
 	}
 
 	var req nodeEnableRequest
 	if err := jsonbody.DecodeRequest(r, &req, jsonbody.MaxRequiredBody, true); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid json: "+err.Error(), nil)
 		return
 	}
 
 	// reason 必填
 	if req.Reason == "" {
-		writeError(w, http.StatusBadRequest, "reason is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "reason is required", nil)
 		return
 	}
 
@@ -436,7 +436,7 @@ func (h *Handler) handleNodeToggle(w http.ResponseWriter, r *http.Request) {
 		// 检查 24h 内是否已执行过
 		cached, err := h.checkIdempotencyCache(r.Context(), idempotencyKey)
 		if err == nil && cached {
-			writeError(w, http.StatusConflict, fmt.Sprintf("idempotency key already used within 24h: %s", idempotencyKey))
+			respPkg.WriteJSONError(w, http.StatusConflict, fmt.Sprintf("idempotency key already used within 24h: %s", idempotencyKey), nil)
 			return
 		}
 	}
@@ -460,7 +460,7 @@ func (h *Handler) handleNodeToggle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, fmt.Sprintf("no credentials found under provider (provider_id=%d)", providerID))
+		respPkg.WriteJSONError(w, http.StatusNotFound, fmt.Sprintf("no credentials found under provider (provider_id=%d)", providerID), nil)
 		return
 	}
 
@@ -530,8 +530,7 @@ func (h *Handler) handleNodeToggle(w http.ResponseWriter, r *http.Request) {
 	if idempotencyKey != "" {
 		_ = h.setIdempotencyCache(context.Background(), idempotencyKey, 24*time.Hour)
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"provider_id":             providerID,
 		"enabled":                 req.Enabled,
 		"credentials_affected":    tag.RowsAffected(),
@@ -546,12 +545,12 @@ func (h *Handler) handleNodeToggle(w http.ResponseWriter, r *http.Request) {
 func parseProviderIDFromPath(w http.ResponseWriter, r *http.Request) (int, bool) {
 	idStr := r.PathValue("id")
 	if idStr == "" {
-		writeError(w, http.StatusBadRequest, "provider id required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "provider id required", nil)
 		return 0, false
 	}
 	var id int
 	if _, err := fmt.Sscanf(idStr, "%d", &id); err != nil || id <= 0 {
-		writeError(w, http.StatusBadRequest, "invalid provider id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid provider id", nil)
 		return 0, false
 	}
 	return id, true

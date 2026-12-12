@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"strings"
 	"time"
@@ -40,12 +41,12 @@ type modelRoutingDiagnosticNode struct {
 // GET /api/admin/diagnostics/model-routing?model=gpt-5.6-terra
 func (h *Handler) handleModelRoutingDiagnostic(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	model := strings.TrimSpace(r.URL.Query().Get("model"))
 	if model == "" {
-		writeError(w, http.StatusBadRequest, "model query parameter required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "model query parameter required", nil)
 		return
 	}
 
@@ -148,5 +149,5 @@ func (h *Handler) handleModelRoutingDiagnostic(w http.ResponseWriter, r *http.Re
 		writeInternalErr(w, "model routing diagnostic rows failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"model": model, "nodes": nodes})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"model": model, "nodes": nodes})
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/internal/jsonbody"
 	"github.com/kaixuan/llm-gateway-go/internal/jsoncol"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/ratelimit"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
@@ -777,7 +778,7 @@ func requiredDependencyBlockReason(statuses map[string]ModuleWithStatus, mod Mod
 // GET /api/admin/modules
 func (h *Handler) handleModulesList(w http.ResponseWriter, r *http.Request) {
 	if settings.Global == nil {
-		writeError(w, http.StatusServiceUnavailable, "settings registry not initialised")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings registry not initialised", nil)
 		return
 	}
 	defs := allModuleDefinitions()
@@ -786,7 +787,7 @@ func (h *Handler) handleModulesList(w http.ResponseWriter, r *http.Request) {
 	for _, m := range defs {
 		out = append(out, statusMap[m.Key])
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": out})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": out})
 }
 
 // handleModulesGet returns a single module with full detail and config values.
@@ -794,7 +795,7 @@ func (h *Handler) handleModulesList(w http.ResponseWriter, r *http.Request) {
 // GET /api/admin/modules/{key}
 func (h *Handler) handleModulesGet(w http.ResponseWriter, r *http.Request) {
 	if settings.Global == nil {
-		writeError(w, http.StatusServiceUnavailable, "settings registry not initialised")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings registry not initialised", nil)
 		return
 	}
 	key := strings.TrimPrefix(r.URL.Path, "/api/admin/modules/")
@@ -809,7 +810,7 @@ func (h *Handler) handleModulesGet(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if found == nil {
-		writeError(w, http.StatusNotFound, "unknown module: "+key)
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown module: "+key, nil)
 		return
 	}
 
@@ -834,8 +835,7 @@ func (h *Handler) handleModulesGet(w http.ResponseWriter, r *http.Request) {
 			"spec":   sp,
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"module": statusMap[found.Key],
 		"config": config,
 	})
@@ -847,7 +847,7 @@ func (h *Handler) handleModulesGet(w http.ResponseWriter, r *http.Request) {
 // Body: { "enabled": true }
 func (h *Handler) handleModulesToggle(w http.ResponseWriter, r *http.Request) {
 	if settings.Global == nil || h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "settings not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings not available", nil)
 		return
 	}
 
@@ -855,7 +855,7 @@ func (h *Handler) handleModulesToggle(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/api/admin/modules/")
 	parts := strings.Split(rest, "/")
 	if len(parts) < 2 || parts[0] == "" || parts[1] != "toggle" {
-		writeError(w, http.StatusNotFound, "unknown modules endpoint")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown modules endpoint", nil)
 		return
 	}
 	key := parts[0]
@@ -870,19 +870,19 @@ func (h *Handler) handleModulesToggle(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if found == nil {
-		writeError(w, http.StatusNotFound, "unknown module: "+key)
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown module: "+key, nil)
 		return
 	}
 
 	sp := settings.Global.Spec(found.SettingKey)
 	if sp == nil {
-		writeError(w, http.StatusNotFound, "module has no setting key")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "module has no setting key", nil)
 		return
 	}
 
 	// Permission gate
 	if sp.DangerLevel >= settings.Dangerous && !IsSuperAdminOrLegacy(r) {
-		writeError(w, http.StatusForbidden, "super_admin required for this module")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin required for this module", nil)
 		return
 	}
 
@@ -890,13 +890,13 @@ func (h *Handler) handleModulesToggle(w http.ResponseWriter, r *http.Request) {
 		Enabled bool `json:"enabled"`
 	}
 	if err := jsonbody.DecodeRequest(r, &body, jsonbody.MaxRequiredBody, true); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 
 	store, ok := h.dbSettingsStore()
 	if !ok {
-		writeError(w, http.StatusInternalServerError, "settings store not wired")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "settings store not wired", nil)
 		return
 	}
 
@@ -904,7 +904,7 @@ func (h *Handler) handleModulesToggle(w http.ResponseWriter, r *http.Request) {
 		statusMap := moduleStatusMap(defs)
 		if blockedReason := statusMap[found.Key].BlockedReason; blockedReason != "" {
 			if !r.URL.Query().Has("cascade") {
-				writeError(w, http.StatusConflict, blockedReason)
+				respPkg.WriteJSONError(w, http.StatusConflict, blockedReason, nil)
 				return
 			}
 			cascaded, err := applyCascadeEnable(
@@ -932,13 +932,13 @@ func (h *Handler) handleModulesToggle(w http.ResponseWriter, r *http.Request) {
 				},
 			)
 			if err != nil {
-				writeError(w, http.StatusConflict, err.Error())
+				respPkg.WriteJSONError(w, http.StatusConflict, err.Error(), nil)
 				return
 			}
 			if found.SettingKey == ratelimit.RateLimitGateKey {
 				ratelimit.SetRateLimitEnabled(true)
 			}
-			writeJSON(w, http.StatusOK, map[string]any{
+			respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 				"status":   "ok",
 				"enabled":  true,
 				"module":   found.Key,
@@ -961,7 +961,7 @@ func (h *Handler) handleModulesToggle(w http.ResponseWriter, r *http.Request) {
 	if body.Enabled {
 		statusStr = "启用"
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":  "ok",
 		"enabled": body.Enabled,
 		"module":  found.Key,
@@ -1139,7 +1139,7 @@ func (h *Handler) handleModulesRouter(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/api/admin/modules/")
 	parts := strings.Split(rest, "/")
 	if len(parts) == 0 || parts[0] == "" {
-		writeError(w, http.StatusNotFound, "unknown modules endpoint")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown modules endpoint", nil)
 		return
 	}
 	if r.Method == http.MethodGet && len(parts) == 1 {
@@ -1158,7 +1158,7 @@ func (h *Handler) handleModulesRouter(w http.ResponseWriter, r *http.Request) {
 		h.handleModulesConfig(w, r)
 		return
 	}
-	writeError(w, http.StatusNotFound, "unknown modules endpoint")
+	respPkg.WriteJSONError(w, http.StatusNotFound, "unknown modules endpoint", nil)
 }
 
 // handleModulesTest 模块连通性测试。
@@ -1171,7 +1171,7 @@ func (h *Handler) handleModulesRouter(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleModulesTest(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/admin/modules/"), "/")
 	if len(parts) < 2 || parts[0] == "" {
-		writeError(w, http.StatusNotFound, "missing module key")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "missing module key", nil)
 		return
 	}
 	key := parts[0]
@@ -1180,29 +1180,29 @@ func (h *Handler) handleModulesTest(w http.ResponseWriter, r *http.Request) {
 	case "feishu_bot":
 		h.testFeishuBotWebhook(w, r)
 	default:
-		writeError(w, http.StatusNotImplemented, "test endpoint not implemented for module: "+key)
+		respPkg.WriteJSONError(w, http.StatusNotImplemented, "test endpoint not implemented for module: "+key, nil)
 	}
 }
 
 // testFeishuBotWebhook 向 feishu_bot.webhook_url 发送测试消息。
 func (h *Handler) testFeishuBotWebhook(w http.ResponseWriter, r *http.Request) {
 	if settings.Global == nil {
-		writeError(w, http.StatusServiceUnavailable, "settings not initialised")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings not initialised", nil)
 		return
 	}
 	sp := settings.Global.Spec("feishu_bot.webhook_url")
 	if sp == nil {
-		writeError(w, http.StatusNotFound, "feishu_bot.webhook_url spec not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "feishu_bot.webhook_url spec not found", nil)
 		return
 	}
 	raw, _, err := settings.Global.EffectiveValue(sp.Scope, sp.Key, "")
 	if err != nil || raw == nil {
-		writeError(w, http.StatusBadRequest, "feishu_bot.webhook_url not configured")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "feishu_bot.webhook_url not configured", nil)
 		return
 	}
 	var url string
 	if err := json.Unmarshal(raw, &url); err != nil || url == "" {
-		writeError(w, http.StatusBadRequest, "feishu_bot.webhook_url is empty")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "feishu_bot.webhook_url is empty", nil)
 		return
 	}
 
@@ -1218,7 +1218,7 @@ func (h *Handler) testFeishuBotWebhook(w http.ResponseWriter, r *http.Request) {
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, url, strings.NewReader(string(body)))
 	if err != nil {
 		slog.Error("feishu webhook test: build request failed", "err", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{
+		respPkg.WriteJSON(w, http.StatusInternalServerError, map[string]any{
 			"reachable": false,
 			"error":     "build request failed",
 		})
@@ -1230,7 +1230,7 @@ func (h *Handler) testFeishuBotWebhook(w http.ResponseWriter, r *http.Request) {
 	resp, err := client.Do(req)
 	elapsed := time.Since(start).Milliseconds()
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"reachable":   false,
 			"error":       err.Error(),
 			"response_ms": elapsed,
@@ -1247,7 +1247,7 @@ func (h *Handler) testFeishuBotWebhook(w http.ResponseWriter, r *http.Request) {
 	_ = json.Unmarshal(respBody, &larkResp)
 
 	if resp.StatusCode == http.StatusOK && larkResp.Code == 0 {
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"reachable":   true,
 			"status_code": resp.StatusCode,
 			"response_ms": elapsed,
@@ -1255,7 +1255,7 @@ func (h *Handler) testFeishuBotWebhook(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"reachable":   resp.StatusCode == http.StatusOK,
 		"status_code": resp.StatusCode,
 		"lark_code":   larkResp.Code,
@@ -1274,7 +1274,7 @@ func (h *Handler) testFeishuBotWebhook(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleModulesConfig(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/admin/modules/"), "/")
 	if len(parts) < 2 || parts[0] == "" {
-		writeError(w, http.StatusNotFound, "missing module key")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "missing module key", nil)
 		return
 	}
 	key := parts[0]
@@ -1283,14 +1283,14 @@ func (h *Handler) handleModulesConfig(w http.ResponseWriter, r *http.Request) {
 	case "feishu_bot":
 		h.feishuBotConfigSummary(w, r)
 	default:
-		writeError(w, http.StatusNotImplemented, "config endpoint not implemented for module: "+key)
+		respPkg.WriteJSONError(w, http.StatusNotImplemented, "config endpoint not implemented for module: "+key, nil)
 	}
 }
 
 // feishuBotConfigSummary 返回 feishu_bot 模块的配置摘要 + 依赖状态。
 func (h *Handler) feishuBotConfigSummary(w http.ResponseWriter, r *http.Request) {
 	if settings.Global == nil {
-		writeError(w, http.StatusServiceUnavailable, "settings not initialised")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "settings not initialised", nil)
 		return
 	}
 
@@ -1356,8 +1356,7 @@ func (h *Handler) feishuBotConfigSummary(w http.ResponseWriter, r *http.Request)
 	summary["commands_admin_only"] = readBool("feishu_bot.commands.admin_only")
 	summary["signature_required"] = readBool("feishu_bot.signature_required")
 	summary["timestamp_window_sec"] = readInt("feishu_bot.timestamp_window_seconds")
-
-	writeJSON(w, http.StatusOK, summary)
+	respPkg.WriteJSON(w, http.StatusOK, summary)
 }
 
 // registerFeishuRoutes installs feishu_bot module admin endpoints.

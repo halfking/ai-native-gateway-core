@@ -1,6 +1,9 @@
 package admin
 
-import "net/http"
+import (
+	"net/http"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
+)
 
 type clientConfigAuditRequest struct {
 	Action     string `json:"action"`
@@ -16,22 +19,22 @@ func (h *Handler) handleClientConfigAudit(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	var req clientConfigAuditRequest
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON: "+err.Error(), nil)
 		return
 	}
 
 	if message := validateClientConfigAudit(req); message != "" {
-		writeError(w, http.StatusBadRequest, message)
+		respPkg.WriteJSONError(w, http.StatusBadRequest, message, nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	if !h.assertKeyTenantScope(w, r, req.KeyID) {
@@ -48,7 +51,7 @@ func (h *Handler) handleClientConfigAudit(w http.ResponseWriter, r *http.Request
 		"user_agent":  r.UserAgent(),
 	}
 	h.writeAuditLog(r, "client_config_"+req.Action, "client_config", 0, details)
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func validateClientConfigAudit(entry clientConfigAuditRequest) string {

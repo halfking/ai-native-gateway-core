@@ -25,7 +25,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	met "github.com/kaixuan/llm-gateway-go/metrics" //nolint:depguard // routing credential observability
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response" //nolint:depguard // routing credential observability
+	met "github.com/kaixuan/llm-gateway-go/metrics"
 )
 
 // routingResetStateRequest is the body for POST /api/routing/credentials/{id}/reset-state.
@@ -51,23 +52,23 @@ type routingResetStateRequest struct {
 // human-friendly `message` so on-call engineers can grep their curl output.
 func (h *Handler) handleResetCredentialState(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
 	credID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || credID <= 0 {
-		writeError(w, http.StatusBadRequest, "id path param must be a positive integer")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "id path param must be a positive integer", nil)
 		return
 	}
 
 	var req routingResetStateRequest
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body: "+err.Error(), nil)
 		return
 	}
 	if req.Reason == "" {
-		writeError(w, http.StatusBadRequest, "reason is required for audit trail")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "reason is required for audit trail", nil)
 		return
 	}
 
@@ -82,7 +83,7 @@ func (h *Handler) handleResetCredentialState(w http.ResponseWriter, r *http.Requ
 			credID,
 		).Scan(&ursmTenantID); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				writeError(w, http.StatusNotFound, "credential not found")
+				respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 			} else {
 				writeInternalErr(w, "tenant lookup failed", err)
 			}
@@ -105,7 +106,7 @@ func (h *Handler) handleResetCredentialState(w http.ResponseWriter, r *http.Requ
 
 	if err := h.applyForceEnable(ctx, credID, req.RawModel, req.Reason, actor, ursmTenantID, beforeAfter); err != nil {
 		if errors.Is(err, errForceEnableCredNotFound) {
-			writeError(w, http.StatusNotFound, "credential not found")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found", nil)
 		} else {
 			// 提交后部分失败:DB 效果已落地但请求以 5xx 结束,审计照记
 			// (audit_outcome=partial_failed 供消费方过滤)。
@@ -142,8 +143,7 @@ func (h *Handler) handleResetCredentialState(w http.ResponseWriter, r *http.Requ
 	// Audit. Same channel as emergency-repair; consumers can filter by
 	// endpoint == "reset-state" in beforeAfter.endpoint.
 	h.logAudit(r, "routing_credential_reset_state", beforeAfter)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":         "credential state reset",
 		"credential_id":   credID,
 		"raw_model":       req.RawModel,

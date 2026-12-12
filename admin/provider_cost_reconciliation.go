@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/providerprofile"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // CostReconciliationService 是对账处理器依赖的服务接口（便于测试注入 mock）。
@@ -66,25 +67,25 @@ type importBillRequest struct {
 // handleImportBill 导入供应商月度账单。
 func (h *ProviderCostReconciliationHandler) handleImportBill(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var req importBillRequest
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON body", nil)
 		return
 	}
 	if req.ProviderID <= 0 {
-		writeError(w, http.StatusBadRequest, "provider_id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "provider_id is required", nil)
 		return
 	}
 	if req.InputTokens < 0 || req.OutputTokens < 0 || req.TotalTokens < 0 || req.TotalCost < 0 {
-		writeError(w, http.StatusBadRequest, "bill tokens and cost must be nonnegative")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "bill tokens and cost must be nonnegative", nil)
 		return
 	}
 	month, err := time.Parse("2006-01", req.Month)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "month must be in YYYY-MM format")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "month must be in YYYY-MM format", nil)
 		return
 	}
 
@@ -100,17 +101,17 @@ func (h *ProviderCostReconciliationHandler) handleImportBill(w http.ResponseWrit
 	})
 	if err != nil {
 		slog.Error("provider cost reconciliation: import bill failed", "error", err, "provider_id", req.ProviderID, "month", req.Month)
-		writeError(w, http.StatusInternalServerError, "import bill failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "import bill failed", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, rec)
+	respPkg.WriteJSON(w, http.StatusOK, rec)
 }
 
 // handleList GET /api/admin/provider-cost-reconciliation?month=YYYY-MM。
 // 缺省 month 时使用当前月。
 func (h *ProviderCostReconciliationHandler) handleList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	// 缺省 month 取「当前月的月初」，不是当前时刻。
@@ -140,7 +141,7 @@ func (h *ProviderCostReconciliationHandler) handleList(w http.ResponseWriter, r 
 		//   ② 对账域语义是「日历月」（与上游账单对齐），属独立口径，不跟统计时区。
 		parsed, err := time.Parse("2006-01", v)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "month must be in YYYY-MM format")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "month must be in YYYY-MM format", nil)
 			return
 		}
 		month = time.Date(parsed.Year(), parsed.Month(), 1, 0, 0, 0, 0, time.UTC)
@@ -153,7 +154,7 @@ func (h *ProviderCostReconciliationHandler) handleList(w http.ResponseWriter, r 
 		writeInternalErr(w, "list reconciliation records failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"month": month.Format("2006-01"),
 		"items": items,
 		"count": len(items),

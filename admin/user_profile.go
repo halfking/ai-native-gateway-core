@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -135,7 +136,7 @@ func usageWindowBounds(w http.ResponseWriter, r *http.Request, dateFrom, dateTo 
 			//（RFC3339 带偏移的不受影响，仍按串内偏移）。
 			startTime, err = settings.ParseSystemDate(dateFrom)
 			if err != nil {
-				writeError(w, http.StatusBadRequest, "invalid date_from format, use ISO 8601 or YYYY-MM-DD")
+				respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid date_from format, use ISO 8601 or YYYY-MM-DD", nil)
 				return time.Time{}, time.Time{}, false
 			}
 		}
@@ -145,7 +146,7 @@ func usageWindowBounds(w http.ResponseWriter, r *http.Request, dateFrom, dateTo 
 		if err != nil {
 			endTime, err = settings.ParseSystemDate(dateTo)
 			if err != nil {
-				writeError(w, http.StatusBadRequest, "invalid date_to format, use ISO 8601 or YYYY-MM-DD")
+				respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid date_to format, use ISO 8601 or YYYY-MM-DD", nil)
 				return time.Time{}, time.Time{}, false
 			}
 			// YYYY-MM-DD 语义 = 当天结束（含当日全天），与 models 端点一致。
@@ -155,7 +156,7 @@ func usageWindowBounds(w http.ResponseWriter, r *http.Request, dateFrom, dateTo 
 		endTime = time.Now()
 	}
 	if !startTime.IsZero() && endTime.Sub(startTime) > 90*24*time.Hour {
-		writeError(w, http.StatusBadRequest, "time range cannot exceed 90 days")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "time range cannot exceed 90 days", nil)
 		return time.Time{}, time.Time{}, false
 	}
 	return startTime, endTime, true
@@ -257,11 +258,11 @@ type EndUserRankItem struct {
 //	普通用户              → 仅自己（返回单条）
 func (h *Handler) handleUserAnalyticsList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 
@@ -292,7 +293,7 @@ func (h *Handler) handleUserAnalyticsList(w http.ResponseWriter, r *http.Request
 		// 普通用户只看到自己
 		owner := GetAuthContext(r).Username
 		if owner == "" {
-			writeError(w, http.StatusForbidden, "no user identity")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "no user identity", nil)
 			return
 		}
 		baseWhere = "WHERE " + nullOwnerFilter + " AND a.owner = $1"
@@ -429,18 +430,19 @@ func (h *Handler) handleUserAnalyticsList(w http.ResponseWriter, r *http.Request
 		// schema 落后于代码时返回空列表 + 200，并把原因记进服务端日志。
 		if IsSchemaBehindError(err) {
 			reason := ReportSchemaBehind(slog.Default(), "userProfile.list", err)
-			// degraded 恒发：空列表在页面上与「真的没有用户」同形，
-			// 而 2026-10-03 的 /api/logs 扫描里这条正是「13 条动态路由
-			// 因取不到 ID 而未纳入」的三条之一。至少让调用方知道
-			// 「这是降级，不是没有数据」。
-			writeJSON(w, http.StatusOK, map[string]any{
-				"users":           []UserProfileSummary{},
-				"total":           0,
-				"limit":           limit,
-				"offset":          offset,
-				"degraded":        true,
-				"degraded_reason": reason,
-			})
+			respPkg.
+				// degraded 恒发：空列表在页面上与「真的没有用户」同形，
+				// 而 2026-10-03 的 /api/logs 扫描里这条正是「13 条动态路由
+				// 因取不到 ID 而未纳入」的三条之一。至少让调用方知道
+				// 「这是降级，不是没有数据」。
+				WriteJSON(w, http.StatusOK, map[string]any{
+					"users":           []UserProfileSummary{},
+					"total":           0,
+					"limit":           limit,
+					"offset":          offset,
+					"degraded":        true,
+					"degraded_reason": reason,
+				})
 			return
 		}
 		writeInternalErr(w, "query failed", err)
@@ -485,7 +487,7 @@ func (h *Handler) handleUserAnalyticsList(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		if IsSchemaBehindError(err) {
 			reason := ReportSchemaBehind(slog.Default(), "userProfile.usageWindow", err)
-			writeJSON(w, http.StatusOK, map[string]any{
+			respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 				"users":           users,
 				"total":           total,
 				"limit":           limit,
@@ -503,8 +505,7 @@ func (h *Handler) handleUserAnalyticsList(w http.ResponseWriter, r *http.Request
 			users[i].WindowUsage = u
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"users":  users,
 		"total":  total,
 		"limit":  limit,
@@ -538,11 +539,11 @@ func (h *Handler) handleUserAnalyticsList(w http.ResponseWriter, r *http.Request
 // 路由：如果路径以 /models 结尾，则转发到 handleUserModelUsage
 func (h *Handler) handleUserAnalyticsDetail(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 
@@ -562,7 +563,7 @@ func (h *Handler) handleUserAnalyticsDetail(w http.ResponseWriter, r *http.Reque
 
 	ownerUser := strings.TrimSpace(path)
 	if ownerUser == "" {
-		writeError(w, http.StatusBadRequest, "owner_user is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "owner_user is required", nil)
 		return
 	}
 
@@ -575,7 +576,7 @@ func (h *Handler) handleUserAnalyticsDetail(w http.ResponseWriter, r *http.Reque
 	if IsRegularUser(r) {
 		myOwner := GetAuthContext(r).Username
 		if myOwner == "" || ownerUser != myOwner {
-			writeError(w, http.StatusForbidden, "you can only view your own profile")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "you can only view your own profile", nil)
 			return
 		}
 	}
@@ -617,7 +618,7 @@ func (h *Handler) handleUserAnalyticsDetail(w http.ResponseWriter, r *http.Reque
 		&firstSeenAt, &lastSeenAt, &resp.EndUserCount,
 	)
 	if err == pgx.ErrNoRows {
-		writeError(w, http.StatusNotFound, "owner not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "owner not found", nil)
 		return
 	}
 	if err != nil {
@@ -634,7 +635,7 @@ func (h *Handler) handleUserAnalyticsDetail(w http.ResponseWriter, r *http.Reque
 		// 由编译器保证一致（不会出现「降级时少几个字段」的前端崩溃）。
 		if IsSchemaBehindError(err) {
 			reason := ReportSchemaBehind(slog.Default(), "userProfile.detail", err)
-			writeJSON(w, http.StatusOK, &UserProfileDetailResponse{
+			respPkg.WriteJSON(w, http.StatusOK, &UserProfileDetailResponse{
 				UserProfileSummary: UserProfileSummary{
 					OwnerUser:   ownerUser,
 					ModelsUsed:  []string{},
@@ -880,8 +881,7 @@ func (h *Handler) handleUserAnalyticsDetail(w http.ResponseWriter, r *http.Reque
 	if resp.RecentSessions == nil {
 		resp.RecentSessions = []RecentSessionItem{}
 	}
-
-	writeJSON(w, http.StatusOK, resp)
+	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
 // ── User Model Usage Statistics ───────────────────────────────────────
@@ -905,11 +905,11 @@ type UserModelUsageItem struct {
 // 权限：继承 handleUserAnalyticsDetail 的三层隔离机制。
 func (h *Handler) handleUserModelUsage(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 
@@ -917,12 +917,12 @@ func (h *Handler) handleUserModelUsage(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/admin/session-analytics/users/")
 	parts := strings.Split(path, "/")
 	if len(parts) < 2 || parts[1] != "models" {
-		writeError(w, http.StatusBadRequest, "invalid path")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid path", nil)
 		return
 	}
 	ownerUser := strings.TrimSpace(parts[0])
 	if ownerUser == "" {
-		writeError(w, http.StatusBadRequest, "owner_user is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "owner_user is required", nil)
 		return
 	}
 
@@ -930,7 +930,7 @@ func (h *Handler) handleUserModelUsage(w http.ResponseWriter, r *http.Request) {
 	if IsRegularUser(r) {
 		myOwner := GetAuthContext(r).Username
 		if myOwner == "" || ownerUser != myOwner {
-			writeError(w, http.StatusForbidden, "you can only view your own profile")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "you can only view your own profile", nil)
 			return
 		}
 	}
@@ -963,7 +963,7 @@ func (h *Handler) handleUserModelUsage(w http.ResponseWriter, r *http.Request) {
 				// 尝试 YYYY-MM-DD 格式（时区审计轮 F4：按系统时区解释）。
 				startTime, err = settings.ParseSystemDate(startDate)
 				if err != nil {
-					writeError(w, http.StatusBadRequest, "invalid start_date format, use ISO 8601 or YYYY-MM-DD")
+					respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid start_date format, use ISO 8601 or YYYY-MM-DD", nil)
 					return
 				}
 			}
@@ -976,7 +976,7 @@ func (h *Handler) handleUserModelUsage(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				endTime, err = settings.ParseSystemDate(endDate)
 				if err != nil {
-					writeError(w, http.StatusBadRequest, "invalid end_date format, use ISO 8601 or YYYY-MM-DD")
+					respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid end_date format, use ISO 8601 or YYYY-MM-DD", nil)
 					return
 				}
 				// 对于 YYYY-MM-DD 格式，设置为当天结束
@@ -989,7 +989,7 @@ func (h *Handler) handleUserModelUsage(w http.ResponseWriter, r *http.Request) {
 
 	// 时间范围限制：最多 90 天
 	if endTime.Sub(startTime) > 90*24*time.Hour {
-		writeError(w, http.StatusBadRequest, "time range cannot exceed 90 days")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "time range cannot exceed 90 days", nil)
 		return
 	}
 
@@ -1049,7 +1049,7 @@ func (h *Handler) handleUserModelUsage(w http.ResponseWriter, r *http.Request) {
 		// 降级处理：request_logs 可能不存在或查询失败
 		if IsSchemaBehindError(err) {
 			reason := ReportSchemaBehind(slog.Default(), "userModelUsage", err)
-			writeJSON(w, http.StatusOK, map[string]any{
+			respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 				"models":          []UserModelUsageItem{},
 				"degraded":        true,
 				"degraded_reason": reason,
@@ -1089,8 +1089,7 @@ func (h *Handler) handleUserModelUsage(w http.ResponseWriter, r *http.Request) {
 	if models == nil {
 		models = []UserModelUsageItem{}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"models":     models,
 		"start_date": startTime.Format(time.RFC3339),
 		"end_date":   endTime.Format(time.RFC3339),
@@ -1151,7 +1150,7 @@ func resolveUsageMatrixParams(w http.ResponseWriter, r *http.Request) (usageMatr
 			if err != nil {
 				p.Start, err = settings.ParseSystemDate(startDate) // F4：系统时区
 				if err != nil {
-					writeError(w, http.StatusBadRequest, "invalid start_date format, use ISO 8601 or YYYY-MM-DD")
+					respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid start_date format, use ISO 8601 or YYYY-MM-DD", nil)
 					return p, false
 				}
 			}
@@ -1163,7 +1162,7 @@ func resolveUsageMatrixParams(w http.ResponseWriter, r *http.Request) (usageMatr
 			if err != nil {
 				p.End, err = settings.ParseSystemDate(endDate) // F4：系统时区
 				if err != nil {
-					writeError(w, http.StatusBadRequest, "invalid end_date format, use ISO 8601 or YYYY-MM-DD")
+					respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid end_date format, use ISO 8601 or YYYY-MM-DD", nil)
 					return p, false
 				}
 				p.End = p.End.Add(24 * time.Hour)
@@ -1173,7 +1172,7 @@ func resolveUsageMatrixParams(w http.ResponseWriter, r *http.Request) (usageMatr
 		}
 	}
 	if p.End.Sub(p.Start) > 90*24*time.Hour {
-		writeError(w, http.StatusBadRequest, "time range cannot exceed 90 days")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "time range cannot exceed 90 days", nil)
 		return p, false
 	}
 
@@ -1195,7 +1194,7 @@ func resolveUsageMatrixParams(w http.ResponseWriter, r *http.Request) (usageMatr
 	if IsRegularUser(r) {
 		self := GetAuthContext(r).Username
 		if p.Owner != "" && p.Owner != self {
-			writeError(w, http.StatusForbidden, "you can only view your own usage")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "you can only view your own usage", nil)
 			return p, false
 		}
 		p.Owner = self
@@ -1280,11 +1279,11 @@ func queryUserUsageMatrix(ctx context.Context, db usageQuerier, p usageMatrixPar
 // queryUserUsageMatrix（出处块 usage_meta 随响应回传）。
 func (h *Handler) handleUserUsageMatrix(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 
@@ -1300,7 +1299,7 @@ func (h *Handler) handleUserUsageMatrix(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		if IsSchemaBehindError(err) {
 			reason := ReportSchemaBehind(slog.Default(), "userUsageMatrix", err)
-			writeJSON(w, http.StatusOK, map[string]any{
+			respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 				"rows":            []UserUsageMatrixRow{},
 				"degraded":        true,
 				"degraded_reason": reason,
@@ -1310,8 +1309,7 @@ func (h *Handler) handleUserUsageMatrix(w http.ResponseWriter, r *http.Request) 
 		writeInternalErr(w, "query failed", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"rows":       rowsOut,
 		"start_date": p.Start.Format(time.RFC3339),
 		"end_date":   p.End.Format(time.RFC3339),
@@ -1422,11 +1420,11 @@ func queryUserProjects(ctx context.Context, db usageQuerier, ownerUser, tenantID
 // 缺省 30）。三层隔离复用详情端点的同构逻辑（普通用户只能看自己）。
 func (h *Handler) handleUserOwnerProjects(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "db not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "db not available", nil)
 		return
 	}
 
@@ -1434,7 +1432,7 @@ func (h *Handler) handleUserOwnerProjects(w http.ResponseWriter, r *http.Request
 	ownerUser := strings.TrimSuffix(path, "/projects")
 	ownerUser = strings.TrimSpace(ownerUser)
 	if ownerUser == "" {
-		writeError(w, http.StatusBadRequest, "owner_user is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "owner_user is required", nil)
 		return
 	}
 
@@ -1442,7 +1440,7 @@ func (h *Handler) handleUserOwnerProjects(w http.ResponseWriter, r *http.Request
 	if IsRegularUser(r) {
 		myOwner := GetAuthContext(r).Username
 		if myOwner == "" || ownerUser != myOwner {
-			writeError(w, http.StatusForbidden, "you can only view your own profile")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "you can only view your own profile", nil)
 			return
 		}
 	}
@@ -1473,7 +1471,7 @@ func (h *Handler) handleUserOwnerProjects(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		if IsSchemaBehindError(err) {
 			reason := ReportSchemaBehind(slog.Default(), "userProjects", err)
-			writeJSON(w, http.StatusOK, map[string]any{
+			respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 				"projects":        []UserProjectRow{},
 				"degraded":        true,
 				"degraded_reason": reason,
@@ -1483,8 +1481,7 @@ func (h *Handler) handleUserOwnerProjects(w http.ResponseWriter, r *http.Request
 		writeInternalErr(w, "query failed", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"projects":   projects,
 		"owner_user": ownerUser,
 		"days":       days,

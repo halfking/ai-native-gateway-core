@@ -12,7 +12,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/kaixuan/llm-gateway-go/domains/sessionaudit" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
+	"github.com/kaixuan/llm-gateway-go/domains/sessionaudit"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
 )
 
 // SessionAuditListRequest 审计记录列表请求
@@ -70,7 +71,7 @@ type ThreatStat struct {
 // app.current_tenant 触发 RLS。两层防御。
 func (h *Handler) handleSessionAuditList(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -101,7 +102,7 @@ func (h *Handler) handleSessionAuditList(w http.ResponseWriter, r *http.Request)
 	callerTenant := GetTenantID(r)
 	isSuper := IsSuperAdminOrLegacy(r)
 	if !isSuper && req.TenantID != "" && req.TenantID != callerTenant {
-		writeError(w, http.StatusForbidden, "cross-tenant access denied")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "cross-tenant access denied", nil)
 		return
 	}
 	if !isSuper && req.TenantID == "" {
@@ -188,14 +189,15 @@ func (h *Handler) handleSessionAuditList(w http.ResponseWriter, r *http.Request)
 		writeInternalErr(w, "internal error (see server logs)", err)
 		return
 	}
+	respPkg.
 
-	// 返回响应
-	writeJSON(w, http.StatusOK, &SessionAuditListResponse{
-		Records: records,
-		Total:   total,
-		Limit:   req.Limit,
-		Offset:  req.Offset,
-	})
+		// 返回响应
+		WriteJSON(w, http.StatusOK, &SessionAuditListResponse{
+			Records: records,
+			Total:   total,
+			Limit:   req.Limit,
+			Offset:  req.Offset,
+		})
 }
 
 // handleSessionAuditGet 获取单条审计记录
@@ -206,7 +208,7 @@ func (h *Handler) handleSessionAuditList(w http.ResponseWriter, r *http.Request)
 // app.current_tenant 让 RLS 作为兜底。两次校验失败返回 403/404。
 func (h *Handler) handleSessionAuditGet(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -214,7 +216,7 @@ func (h *Handler) handleSessionAuditGet(w http.ResponseWriter, r *http.Request) 
 	idStr := extractPathParam(r.URL.Path, "/api/admin/session-audit/")
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid id", nil)
 		return
 	}
 
@@ -245,7 +247,7 @@ func (h *Handler) handleSessionAuditGet(w http.ResponseWriter, r *http.Request) 
 		return nil
 	})
 	if errors.Is(qerr, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "record not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "record not found", nil)
 		return
 	}
 	if qerr != nil {
@@ -257,11 +259,10 @@ func (h *Handler) handleSessionAuditGet(w http.ResponseWriter, r *http.Request) 
 	// super_admin / admin_key 可看任意租户；其他角色被锁自己 tenant。
 	callerTenant = GetTenantID(r)
 	if !IsSuperAdminOrLegacy(r) && record.TenantID != callerTenant {
-		writeError(w, http.StatusForbidden, "cross-tenant access denied")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "cross-tenant access denied", nil)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, record)
+	respPkg.WriteJSON(w, http.StatusOK, record)
 }
 
 // handleSessionAuditStats 获取审计统计
@@ -272,7 +273,7 @@ func (h *Handler) handleSessionAuditGet(w http.ResponseWriter, r *http.Request) 
 // SET LOCAL app.current_tenant 触发 RLS。两层防御。
 func (h *Handler) handleSessionAuditStats(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -284,7 +285,7 @@ func (h *Handler) handleSessionAuditStats(w http.ResponseWriter, r *http.Request
 	isSuper := IsSuperAdminOrLegacy(r)
 	callerTenant := GetTenantID(r)
 	if !isSuper && tenantID != "" && tenantID != callerTenant {
-		writeError(w, http.StatusForbidden, "cross-tenant access denied")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "cross-tenant access denied", nil)
 		return
 	}
 	if !isSuper && tenantID == "" {
@@ -417,8 +418,7 @@ func (h *Handler) handleSessionAuditStats(w http.ResponseWriter, r *http.Request
 		writeInternalErr(w, "stats failed", err)
 		return
 	}
-
-	writeJSON(w, http.StatusOK, stats)
+	respPkg.WriteJSON(w, http.StatusOK, stats)
 }
 
 // handleSessionAuditExport 导出审计记录为 CSV
@@ -426,7 +426,7 @@ func (h *Handler) handleSessionAuditStats(w http.ResponseWriter, r *http.Request
 // GET /api/admin/session-audit/export?tenant_id=&session_id=&status=&limit=5000
 func (h *Handler) handleSessionAuditExport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -443,7 +443,7 @@ func (h *Handler) handleSessionAuditExport(w http.ResponseWriter, r *http.Reques
 	callerTenant := GetTenantID(r)
 	isSuper := IsSuperAdminOrLegacy(r)
 	if !isSuper && req.TenantID != "" && req.TenantID != callerTenant {
-		writeError(w, http.StatusForbidden, "cross-tenant access denied")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "cross-tenant access denied", nil)
 		return
 	}
 	if !isSuper {

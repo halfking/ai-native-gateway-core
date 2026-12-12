@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kaixuan/llm-gateway-go/domains/reconciliation"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -28,41 +29,41 @@ func (h *Handler) handleRequestReconciliationV2(w http.ResponseWriter, r *http.R
 func (h *Handler) serveRequestReconciliation(w http.ResponseWriter, r *http.Request, projected bool) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	params := r.URL.Query()
 	scope, ok := requestReconciliationScope(r, params.Get("tenant_id"))
 	if !ok {
-		writeError(w, http.StatusForbidden, "report scope unavailable")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "report scope unavailable", nil)
 		return
 	}
 	query, err := parseRequestReconciliationQuery(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	if projected {
 		if err := requireCompletedReconciliationDay(query, time.Now()); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
 	}
 	if reconciliation.ReportRequiresPlatformAccess(query.Section) && !scope.Platform {
-		writeError(w, http.StatusForbidden, "report section requires platform access")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "report section requires platform access", nil)
 		return
 	}
 	if query.Section == "internal" && scope.TenantID == "" {
-		writeError(w, http.StatusBadRequest, "internal reconciliation requires tenant_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "internal reconciliation requires tenant_id", nil)
 		return
 	}
 	format := params.Get("format")
 	if format != "" && format != "json" && format != "csv" && format != "csv-summary" {
-		writeError(w, http.StatusBadRequest, "format must be json, csv, or csv-summary")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "format must be json, csv, or csv-summary", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), usageAggregateTimeout)
@@ -74,11 +75,11 @@ func (h *Handler) serveRequestReconciliation(w http.ResponseWriter, r *http.Requ
 	report, err := read(ctx, h.db, scope, query)
 	if err != nil {
 		if errors.Is(err, reconciliation.ErrTerminalProjectionBackfill) {
-			writeError(w, http.StatusServiceUnavailable, err.Error())
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, err.Error(), nil)
 			return
 		}
 		slog.WarnContext(ctx, "request reconciliation report read failed", "section", query.Section, "error", err)
-		writeError(w, http.StatusServiceUnavailable, "report data unavailable")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "report data unavailable", nil)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -94,7 +95,7 @@ func (h *Handler) serveRequestReconciliation(w http.ResponseWriter, r *http.Requ
 			w.Header().Set("X-Report-Export", "page")
 		}
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "report export unavailable")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "report export unavailable", nil)
 			return
 		}
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
@@ -125,7 +126,7 @@ func (h *Handler) serveRequestReconciliation(w http.ResponseWriter, r *http.Requ
 		_, _ = w.Write(data)
 		return
 	}
-	writeJSON(w, http.StatusOK, report)
+	respPkg.WriteJSON(w, http.StatusOK, report)
 }
 
 func requireCompletedReconciliationDay(query reconciliation.ReportQuery, now time.Time) error {

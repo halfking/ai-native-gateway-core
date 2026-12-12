@@ -32,6 +32,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/kaixuan/llm-gateway-go/bg"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/provider"
 )
 
@@ -75,7 +76,7 @@ const nodeProbeRunStatusSQL = `CASE
 // (ok | http_4xx | http_5xx | network | auth | skipped)。
 func (h *Handler) handleProviderProbeHistory(w http.ResponseWriter, r *http.Request, providerID int) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	limit := 50
@@ -141,7 +142,7 @@ func (h *Handler) handleProviderProbeHistory(w http.ResponseWriter, r *http.Requ
 	if writeAggRowsErr(w, r.Context(), "probeHistory.listRuns", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"provider_id": providerID,
 		"count":       len(out),
 		"runs":        out,
@@ -152,7 +153,7 @@ func (h *Handler) handleProviderProbeHistory(w http.ResponseWriter, r *http.Requ
 // failure counts per (model, credential) for the model-discovery badge.
 func (h *Handler) handleProviderProbeHistoryRecentFailures(w http.ResponseWriter, r *http.Request, providerID int) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -196,7 +197,7 @@ func (h *Handler) handleProviderProbeHistoryRecentFailures(w http.ResponseWriter
 	if writeAggRowsErr(w, r.Context(), "probeHistory.recentFailures", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"provider_id": providerID,
 		"window":      "6h",
 		"models":      out,
@@ -208,11 +209,11 @@ func (h *Handler) handleProviderProbeHistoryRecentFailures(w http.ResponseWriter
 // "raw_model_name": "glm-5.1"}.
 func (h *Handler) handleProviderProbeHistoryTrigger(w http.ResponseWriter, r *http.Request, providerID int) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.modelProbe == nil {
-		writeError(w, http.StatusServiceUnavailable, "model probe runner not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "model probe runner not configured", nil)
 		return
 	}
 	var req struct {
@@ -220,11 +221,11 @@ func (h *Handler) handleProviderProbeHistoryTrigger(w http.ResponseWriter, r *ht
 		RawModelName string `json:"raw_model_name"`
 	}
 	if err := readJSONRequired(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json: "+err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid json: "+err.Error(), nil)
 		return
 	}
 	if req.CredentialID == 0 || req.RawModelName == "" {
-		writeError(w, http.StatusBadRequest, "credential_id and raw_model_name required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "credential_id and raw_model_name required", nil)
 		return
 	}
 	// Ensure the credential belongs to this provider.
@@ -232,7 +233,7 @@ func (h *Handler) handleProviderProbeHistoryTrigger(w http.ResponseWriter, r *ht
 	if err := h.db.QueryRow(r.Context(),
 		`SELECT tenant_id FROM credentials WHERE id = $1 AND provider_id = $2`,
 		req.CredentialID, providerID).Scan(&tenantID); err != nil {
-		writeError(w, http.StatusNotFound, "credential not found under provider")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found under provider", nil)
 		return
 	}
 	// R36 (2026-09-17 audit): when the unified NodeProbeWorker is wired, route
@@ -250,7 +251,7 @@ func (h *Handler) handleProviderProbeHistoryTrigger(w http.ResponseWriter, r *ht
 			actor = authCtx.Username
 		}
 		h.probeSubmitter(req.CredentialID, req.RawModelName, tenantID, actor)
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"triggered": true, "queued": true, "via": "node_probe_worker",
 		})
 		return
@@ -261,13 +262,13 @@ func (h *Handler) handleProviderProbeHistoryTrigger(w http.ResponseWriter, r *ht
 		// only fires when the credential is genuinely disabled (not a
 		// binding typo).
 		if errors.Is(err, bg.ErrCredentialManuallyDisabled) {
-			writeError(w, http.StatusConflict, "credential is manually disabled")
+			respPkg.WriteJSONError(w, http.StatusConflict, "credential is manually disabled", nil)
 			return
 		}
 		writeInternalErr(w, "trigger failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"triggered": true})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"triggered": true})
 }
 
 // handleProviderProbeHistoryTriggerAll fires synchronous probes for ALL
@@ -278,11 +279,11 @@ func (h *Handler) handleProviderProbeHistoryTrigger(w http.ResponseWriter, r *ht
 // are reported separately from genuine model unavailability.
 func (h *Handler) handleProviderProbeHistoryTriggerAll(w http.ResponseWriter, r *http.Request, providerID int) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.modelProbe == nil {
-		writeError(w, http.StatusServiceUnavailable, "model probe runner not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "model probe runner not configured", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
@@ -307,8 +308,7 @@ func (h *Handler) handleProviderProbeHistoryTriggerAll(w http.ResponseWriter, r 
 			skipped++
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"triggered":         true,
 		"total":             len(results),
 		"ok":                ok,
@@ -346,7 +346,7 @@ func (h *Handler) handleNodeProbeStateReset(w http.ResponseWriter, r *http.Reque
 		if err = h.db.QueryRow(ctx,
 			`SELECT EXISTS (SELECT 1 FROM credentials WHERE id = $1 AND provider_id = $2)`,
 			req.CredentialID, providerID).Scan(&owned); err != nil || !owned {
-			writeError(w, http.StatusNotFound, "credential not found under provider")
+			respPkg.WriteJSONError(w, http.StatusNotFound, "credential not found under provider", nil)
 			return
 		}
 		tag, err = h.db.Exec(ctx, `
@@ -386,7 +386,7 @@ func (h *Handler) handleNodeProbeStateReset(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	provider.InvalidateAllCandidateCache()
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":       "node_probe_state reset",
 		"rows_updated":  tag.RowsAffected(),
 		"credential_id": req.CredentialID,
@@ -399,7 +399,7 @@ func (h *Handler) handleNodeProbeStateReset(w http.ResponseWriter, r *http.Reque
 // Optional ?state=recovering filter.
 func (h *Handler) handleProviderProbeStates(w http.ResponseWriter, r *http.Request, providerID int) {
 	if h.modelProbe == nil {
-		writeError(w, http.StatusServiceUnavailable, "model probe runner not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "model probe runner not configured", nil)
 		return
 	}
 	stateFilter := r.URL.Query().Get("state")
@@ -408,7 +408,7 @@ func (h *Handler) handleProviderProbeStates(w http.ResponseWriter, r *http.Reque
 		writeInternalErr(w, "query failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"provider_id":  providerID,
 		"state_filter": stateFilter,
 		"states":       rows,
@@ -437,7 +437,7 @@ func (h *Handler) handleProviderProbeStates(w http.ResponseWriter, r *http.Reque
 // 就会**同时存在同一逻辑请求，正是那条反连接让它们只出一行。
 func (h *Handler) handleRoutingRecentModelFailures(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	limit := 100
@@ -448,16 +448,16 @@ func (h *Handler) handleRoutingRecentModelFailures(w http.ResponseWriter, r *htt
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	
+
 	// Phase 1.3: Add role-based filtering
 	auth := GetAuthContext(r)
 	tenantID := GetTenantID(r)
-	
+
 	// Build user filter for request_log_failures CTE
 	var userFilterClause string
 	var userFilterArgs []interface{}
 	argOffset := 1 // $1 is used for limit at the end
-	
+
 	if auth != nil && auth.Role == RoleUser {
 		// Regular user: only see failures from their own requests
 		userFilterClause = fmt.Sprintf(` AND EXISTS (
@@ -571,14 +571,14 @@ func (h *Handler) handleRoutingRecentModelFailures(w http.ResponseWriter, r *htt
 		ORDER BY agg.total_failures DESC, agg.last_failed_at DESC
 		LIMIT $1
 	`
-	
+
 	// Build query arguments: user filter args + limit
 	queryArgs := make([]interface{}, 0, len(userFilterArgs)+1)
 	if len(userFilterArgs) > 0 {
 		queryArgs = append(queryArgs, userFilterArgs...)
 	}
 	queryArgs = append(queryArgs, limit)
-	
+
 	rows, err := h.db.Query(ctx, querySQL, queryArgs...)
 	if err != nil {
 		writeInternalErr(w, "query failed", err)
@@ -633,7 +633,7 @@ func (h *Handler) handleRoutingRecentModelFailures(w http.ResponseWriter, r *htt
 	if writeAggRowsErr(w, r.Context(), "routing.recentModelFailures", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"window": "6h",
 		"models": out,
 		"totals": map[string]int{

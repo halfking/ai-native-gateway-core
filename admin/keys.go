@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/kaixuan/llm-gateway-go/internal/capability"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/secret"
 )
 
@@ -223,7 +224,7 @@ func (h *Handler) handleKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -238,7 +239,7 @@ func (h *Handler) handleKeys(w http.ResponseWriter, r *http.Request) {
 		case http.MethodGet:
 			h.listKeys(w, r)
 		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 		return
 	}
@@ -254,12 +255,12 @@ func (h *Handler) handleKeys(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			h.adminApplyForKey(w, r)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 		return
 	case "lookup":
 		if r.Method != http.MethodGet {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		h.lookupKeyConflict(w, r)
@@ -273,7 +274,7 @@ func (h *Handler) handleKeys(w http.ResponseWriter, r *http.Request) {
 	if idStr == "detail" && subPath != "" {
 		id, err := strconv.Atoi(subPath)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid id")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid id", nil)
 			return
 		}
 		h.getKeyDetail(w, r, id)
@@ -284,51 +285,51 @@ func (h *Handler) handleKeys(w http.ResponseWriter, r *http.Request) {
 	case "reveal":
 		id, err := strconv.Atoi(idStr)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid id")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid id", nil)
 			return
 		}
 		h.revealKey(w, r, id)
 	case "approve":
 		id, err := strconv.Atoi(idStr)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid id")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid id", nil)
 			return
 		}
 		h.approveKey(w, r, id)
 	case "disable":
 		id, err := strconv.Atoi(idStr)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid id")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid id", nil)
 			return
 		}
 		h.setKeyEnabled(w, r, id, false)
 	case "enable":
 		id, err := strconv.Atoi(idStr)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid id")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid id", nil)
 			return
 		}
 		h.setKeyEnabled(w, r, id, true)
 	case "limits":
 		if r.Method != http.MethodPatch {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		id, err := strconv.Atoi(idStr)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid id")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid id", nil)
 			return
 		}
 		h.updateKeyLimits(w, r, id)
 	case "capabilities":
 		// W4.2 能力绑 Key：PUT /api/keys/:id/capabilities 整单替换授权清单。
 		if r.Method != http.MethodPut && r.Method != http.MethodPatch {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		id, err := strconv.Atoi(idStr)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "invalid id")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid id", nil)
 			return
 		}
 		h.updateKeyCapabilities(w, r, id)
@@ -337,7 +338,7 @@ func (h *Handler) handleKeys(w http.ResponseWriter, r *http.Request) {
 		if subPath != "" {
 			id, err := strconv.Atoi(subPath)
 			if err != nil {
-				writeError(w, http.StatusBadRequest, "invalid id")
+				respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid id", nil)
 				return
 			}
 			h.getKeyDetail(w, r, id)
@@ -354,7 +355,7 @@ func (h *Handler) handleKeys(w http.ResponseWriter, r *http.Request) {
 		if rest != "" {
 			id, err := strconv.Atoi(rest)
 			if err != nil {
-				writeError(w, http.StatusBadRequest, "invalid id")
+				respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid id", nil)
 				return
 			}
 			h.getKeyDetail(w, r, id)
@@ -371,7 +372,7 @@ func (h *Handler) handleKeys(w http.ResponseWriter, r *http.Request) {
 		if subPath == "" {
 			id, err := strconv.Atoi(idStr)
 			if err != nil {
-				writeError(w, http.StatusBadRequest, "invalid id")
+				respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid id", nil)
 				return
 			}
 			switch r.Method {
@@ -382,7 +383,7 @@ func (h *Handler) handleKeys(w http.ResponseWriter, r *http.Request) {
 			case http.MethodPatch:
 				h.patchKey(w, r, id)
 			default:
-				writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+				respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			}
 		} else {
 			http.NotFound(w, r)
@@ -398,7 +399,7 @@ func (h *Handler) handleKeysRoot(w http.ResponseWriter, r *http.Request) {
 	// 此前缺少 nil-db 守卫，DB 不可用(no-DB 模式)时 listKeys 空指针 panic，
 	// 恢复中间件将其转成 {"code":"panic"} 500。
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	switch r.Method {
@@ -407,7 +408,7 @@ func (h *Handler) handleKeysRoot(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		h.listKeys(w, r)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -446,7 +447,7 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request) {
 		Capabilities []string `json:"capabilities"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	if req.ApplicationCode == "" {
@@ -454,21 +455,21 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request) {
 	}
 	req.TenantID = resolveCreateKeyTenantID(r, req.TenantID)
 	if req.TenantID == "" {
-		writeError(w, http.StatusForbidden, "tenant scope unavailable")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "tenant scope unavailable", nil)
 		return
 	}
 	if (req.BudgetUSD != nil && *req.BudgetUSD < 0) || (req.RateLimitRPM != nil && *req.RateLimitRPM < 0) {
-		writeError(w, http.StatusBadRequest, "budget and rate limit must be nonnegative")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "budget and rate limit must be nonnegative", nil)
 		return
 	}
 	// 2026-11-15：与 updateKeyLimits 同一组帽（keyLimitCaps）——创建路径
 	// 不再照单全收任意大的限流/预算值。
 	if req.RateLimitRPM != nil && *req.RateLimitRPM > maxKeyRPM {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("rate_limit_rpm must be between 0 and %d", maxKeyRPM))
+		respPkg.WriteJSONError(w, http.StatusBadRequest, fmt.Sprintf("rate_limit_rpm must be between 0 and %d", maxKeyRPM), nil)
 		return
 	}
 	if req.BudgetUSD != nil && *req.BudgetUSD > maxKeyBudgetUSD {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("budget_usd must be between 0 and %.0f", maxKeyBudgetUSD))
+		respPkg.WriteJSONError(w, http.StatusBadRequest, fmt.Sprintf("budget_usd must be between 0 and %.0f", maxKeyBudgetUSD), nil)
 		return
 	}
 	// W4.2 能力绑 Key：授权清单整单校验（fail-closed）。任何非法 ID、重复、
@@ -476,14 +477,14 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request) {
 	capsArg := any(nil) // NULL: 语义上与 '[]' 等价（列 DEFAULT '[]'，COALESCE 读取）
 	if len(req.Capabilities) > 0 {
 		if err := capability.NewRegistry().ValidateSet(req.Capabilities); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
 		capsArg = req.Capabilities
 	}
 	// tenant_admin callers may only create keys for their own tenant.
 	if IsTenantAdmin(r) && req.TenantID != GetTenantID(r) {
-		writeError(w, http.StatusForbidden, "forbidden: cannot create key for another tenant")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "forbidden: cannot create key for another tenant", nil)
 		return
 	}
 
@@ -513,7 +514,7 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !allowed {
-			writeError(w, http.StatusForbidden, "forbidden: cannot attach key to this team")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "forbidden: cannot attach key to this team", nil)
 			return
 		}
 		tid := *req.TeamID
@@ -547,16 +548,16 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request) {
 			prefix = prefix[:8]
 		}
 		if existing.IsSystem {
-			writeError(w, http.StatusConflict, fmt.Sprintf(
+			respPkg.WriteJSONError(w, http.StatusConflict, fmt.Sprintf(
 				"该租户+应用+别名组合已存在有效的系统密钥 (id=%d)，请勿重复创建。如需新建，请先禁用或吊销现有系统密钥。",
 				existing.ID,
-			))
+			), nil)
 			return
 		}
-		writeError(w, http.StatusConflict, fmt.Sprintf(
+		respPkg.WriteJSONError(w, http.StatusConflict, fmt.Sprintf(
 			"该租户+应用+别名组合已有可用密钥 (id=%d, prefix=%s****)，请勿重复创建。如需新建，请先禁用或吊销现有密钥。",
 			existing.ID, prefix,
-		))
+		), nil)
 		return
 	}
 
@@ -595,20 +596,21 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "query failed", err)
 		return
 	}
+	respPkg.
 
-	// ★ 2026-11-17（12h 审计）：补上 key_alias / remark。
-	//   简易模式签发页（SimpleKeysView）按「客户端」「备注」两行展示这两个字段，
-	//   前端 API 契约（KeyCreatedResponse）也声明了它们 ⇒ 但本响应从不发 ⇒
-	//   前端读到 undefined ⇒ 「客户端」行永远空白、「备注」行永不渲染。
-	//   数据本来就在手上（alias / remark 就是刚插入的那两个列）⇒ 直接回。
-	writeJSON(w, http.StatusOK, map[string]any{
-		"id":         id,
-		"api_key":    raw,
-		"key_prefix": keyPrefix,
-		"key_alias":  alias,
-		"remark":     remark,
-		"message":    "ok",
-	})
+		// ★ 2026-11-17（12h 审计）：补上 key_alias / remark。
+		//   简易模式签发页（SimpleKeysView）按「客户端」「备注」两行展示这两个字段，
+		//   前端 API 契约（KeyCreatedResponse）也声明了它们 ⇒ 但本响应从不发 ⇒
+		//   前端读到 undefined ⇒ 「客户端」行永远空白、「备注」行永不渲染。
+		//   数据本来就在手上（alias / remark 就是刚插入的那两个列）⇒ 直接回。
+		WriteJSON(w, http.StatusOK, map[string]any{
+			"id":         id,
+			"api_key":    raw,
+			"key_prefix": keyPrefix,
+			"key_alias":  alias,
+			"remark":     remark,
+			"message":    "ok",
+		})
 }
 
 // insertAPIKeySQL 是 createKey 的落库语句；withTeam 为真才带 team_id 列（第 11 个参数）。
@@ -725,16 +727,16 @@ func (h *Handler) callerMayUseTeam(ctx context.Context, r *http.Request, teamID 
 //   - 200 + {conflict: null} when application_code is unknown (no app ⇒ no keys)
 func (h *Handler) lookupKeyConflict(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	appCode, tenantID, alias, vErr := extractLookupParams(r.URL.Query())
 	if vErr != nil {
-		writeError(w, http.StatusBadRequest, vErr.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, vErr.Error(), nil)
 		return
 	}
 
@@ -748,7 +750,7 @@ func (h *Handler) lookupKeyConflict(w http.ResponseWriter, r *http.Request) {
 	).Scan(&appID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			writeJSON(w, http.StatusOK, map[string]any{
+			respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 				"conflict":         nil,
 				"application_code": appCode,
 				"tenant_id":        tenantID,
@@ -757,7 +759,7 @@ func (h *Handler) lookupKeyConflict(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.Error("lookupKeyConflict: applications lookup failed", "error", err, "code", appCode)
-		writeError(w, http.StatusInternalServerError, "query failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "query failed", nil)
 		return
 	}
 
@@ -769,7 +771,7 @@ func (h *Handler) lookupKeyConflict(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if existing == nil {
-		writeJSON(w, http.StatusOK, map[string]any{
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"conflict":         nil,
 			"application_code": appCode,
 			"tenant_id":        tenantID,
@@ -807,8 +809,7 @@ func (h *Handler) lookupKeyConflict(w http.ResponseWriter, r *http.Request) {
 		conflictResp["expires_at"] = expiresAt
 		conflictResp["owner_user"] = derefStr(owner)
 	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"conflict":         conflictResp,
 		"application_code": appCode,
 		"tenant_id":        tenantID,
@@ -875,7 +876,7 @@ func (h *Handler) assertKeyTenantScope(w http.ResponseWriter, r *http.Request, i
 		return false
 	}
 	if tenantID != GetTenantID(r) {
-		writeError(w, http.StatusForbidden, "forbidden: key belongs to another tenant")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "forbidden: key belongs to another tenant", nil)
 		return false
 	}
 	return true
@@ -970,7 +971,7 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request) {
 	if writeAggRowsErr(w, r.Context(), "keys.list", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, keys)
+	respPkg.WriteJSON(w, http.StatusOK, keys)
 }
 
 func (h *Handler) deleteKey(w http.ResponseWriter, r *http.Request, id int) {
@@ -985,15 +986,15 @@ func (h *Handler) deleteKey(w http.ResponseWriter, r *http.Request, id int) {
 		WHERE id = $1 AND COALESCE(status, 'active') <> 'revoked'
 	`, id)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "delete failed")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "delete failed", nil)
 		return
 	}
 	if cmd.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "key not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "key not found", nil)
 		return
 	}
 	h.invalidateKeyCache(id)
-	writeJSON(w, http.StatusOK, map[string]string{"message": "revoked"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "revoked"})
 }
 
 func (h *Handler) revealKey(w http.ResponseWriter, r *http.Request, id int) {
@@ -1009,25 +1010,25 @@ func (h *Handler) revealKey(w http.ResponseWriter, r *http.Request, id int) {
 		WHERE id = $1 AND COALESCE(status, 'active') <> 'revoked'
 	`, id).Scan(&ciphertext)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "key not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "key not found", nil)
 		return
 	}
 	if ciphertext == "" {
-		writeError(w, http.StatusNotFound, "no ciphertext stored")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "no ciphertext stored", nil)
 		return
 	}
 	if !isRevealableKeyCiphertext(ciphertext) {
-		writeError(w, http.StatusConflict, "no ciphertext stored")
+		respPkg.WriteJSONError(w, http.StatusConflict, "no ciphertext stored", nil)
 		return
 	}
 
 	plaintext, err := h.decryptCredStr(ciphertext)
 	if err != nil {
 		slog.Warn("revealKey: decryption failed", "key_id", id, "error", err)
-		writeError(w, http.StatusConflict, "no ciphertext stored")
+		respPkg.WriteJSONError(w, http.StatusConflict, "no ciphertext stored", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"key_id": id, "api_key": plaintext})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"key_id": id, "api_key": plaintext})
 	// 与 credential.secret_revealed 对称（三十七轮审计 P2）：API key 明文
 	// reveal 此前零审计，取证链断裂。审计写在响应之后（同凭据 reveal 口径）。
 	h.writeAuditLog(r, "apikey.secret_revealed", "api_key", id, nil)
@@ -1056,7 +1057,7 @@ func (h *Handler) approveKey(w http.ResponseWriter, r *http.Request, id int) {
 	//nolint:errcheck // best-effort exec, non-critical
 	h.db.Exec(ctx, `UPDATE api_keys SET enabled = TRUE WHERE id = $1`, id)
 	h.invalidateKeyCache(id)
-	writeJSON(w, http.StatusOK, map[string]string{"message": "approved"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "approved"})
 }
 
 func (h *Handler) setKeyEnabled(w http.ResponseWriter, r *http.Request, id int, enabled bool) {
@@ -1084,8 +1085,8 @@ func (h *Handler) setKeyEnabled(w http.ResponseWriter, r *http.Request, id int, 
 			return
 		}
 		if status == "revoked" {
-			writeError(w, http.StatusConflict,
-				"cannot enable a revoked key: revoked is a terminal state, please issue a new key instead")
+			respPkg.WriteJSONError(w, http.StatusConflict,
+				"cannot enable a revoked key: revoked is a terminal state, please issue a new key instead", nil)
 			return
 		}
 	}
@@ -1094,7 +1095,7 @@ func (h *Handler) setKeyEnabled(w http.ResponseWriter, r *http.Request, id int, 
 		return
 	}
 	h.invalidateKeyCache(id)
-	writeJSON(w, http.StatusOK, map[string]string{"message": "updated"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "updated"})
 }
 
 func (h *Handler) updateKeyLimits(w http.ResponseWriter, r *http.Request, id int) {
@@ -1107,24 +1108,24 @@ func (h *Handler) updateKeyLimits(w http.ResponseWriter, r *http.Request, id int
 		RateLimitTPM        limitField `json:"rate_limit_tpm"`
 	}
 	if err := readJSON(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 
 	// 帽值与创建路径共用（keyLimitCaps，2026-11-15 统一口径）。
 	rpmArg, err := body.RateLimitRPM.sqlArg(maxKeyRPM, "rate_limit_rpm")
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	concurrentArg, err := body.RateLimitConcurrent.sqlArg(maxKeyConcurrent, "rate_limit_concurrent")
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	tpmArg, err := body.RateLimitTPM.sqlArg(maxKeyTPM, "rate_limit_tpm")
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -1137,7 +1138,7 @@ func (h *Handler) updateKeyLimits(w http.ResponseWriter, r *http.Request, id int
 		return
 	}
 	if !exists {
-		writeError(w, http.StatusNotFound, "api_key not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "api_key not found", nil)
 		return
 	}
 
@@ -1157,8 +1158,7 @@ func (h *Handler) updateKeyLimits(w http.ResponseWriter, r *http.Request, id int
 	// the credential Limiter resize this key's per-key semaphore (see
 	// Limiter.Key).
 	h.invalidateKeyCache(id)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":                "ok",
 		"id":                    id,
 		"rate_limit_rpm":        rpmArg,
@@ -1181,11 +1181,11 @@ func (h *Handler) updateKeyCapabilities(w http.ResponseWriter, r *http.Request, 
 		Capabilities []string `json:"capabilities"`
 	}
 	if err := readJSON(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	if err := capability.NewRegistry().ValidateSet(body.Capabilities); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 
@@ -1199,7 +1199,7 @@ func (h *Handler) updateKeyCapabilities(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	if !exists {
-		writeError(w, http.StatusNotFound, "api_key not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "api_key not found", nil)
 		return
 	}
 
@@ -1223,8 +1223,7 @@ func (h *Handler) updateKeyCapabilities(w http.ResponseWriter, r *http.Request, 
 	}
 
 	h.invalidateKeyCache(id)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":       "ok",
 		"id":           id,
 		"capabilities": body.Capabilities,
@@ -1251,7 +1250,7 @@ func (h *Handler) verifyKey(w http.ResponseWriter, r *http.Request) {
 		APIKey string `json:"api_key"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	keyHash := hashAPIKey(h.secret, req.APIKey)
@@ -1309,7 +1308,7 @@ func (h *Handler) verifyKey(w http.ResponseWriter, r *http.Request) {
 		//nolint:errcheck // best-effort exec, non-critical
 		h.db.Exec(ctx, `UPDATE api_keys SET last_used_at = now() WHERE id = $1`, id)
 	}
-	writeJSON(w, http.StatusOK, result)
+	respPkg.WriteJSON(w, http.StatusOK, result)
 }
 
 func (h *Handler) budgetCheck(w http.ResponseWriter, r *http.Request) {
@@ -1317,7 +1316,7 @@ func (h *Handler) budgetCheck(w http.ResponseWriter, r *http.Request) {
 		APIKeyID int `json:"api_key_id"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -1339,7 +1338,7 @@ func (h *Handler) budgetCheck(w http.ResponseWriter, r *http.Request) {
 	var budgetUSD *float64
 	err := h.db.QueryRow(ctx, budgetQuery, budgetArgs...).Scan(&budgetUSD)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "api_key not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "api_key not found", nil)
 		return
 	}
 
@@ -1365,13 +1364,13 @@ func (h *Handler) budgetCheck(w http.ResponseWriter, r *http.Request) {
 		// 第八轮只动「哪一种失败可诊断」，fail-closed 这一条一个字没改。
 		status, code, detail := classifyBudgetSpendErr(err)
 		if code == "" {
-			writeError(w, status, detail)
+			respPkg.WriteJSONError(w, status, detail, nil)
 			return
 		}
 		// 42P01 额外走服务端日志通道，与 admin 包内其余三门一致
 		// （此前此处只有客户端响应，服务端无痕）。
 		ReportMissingRelation(slog.Default(), "keys budget-check", err)
-		writeErrorWithCode(w, status, code, detail)
+		respPkg.WriteJSONErrorWithCode(w, status, code, detail, nil)
 		return
 	}
 
@@ -1381,7 +1380,7 @@ func (h *Handler) budgetCheck(w http.ResponseWriter, r *http.Request) {
 		r := *budgetUSD - spent
 		remainingUSD = &r
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"api_key_id":    req.APIKeyID,
 		"budget_usd":    budgetUSD,
 		"spent_usd":     spent,
@@ -1457,23 +1456,23 @@ func (h *Handler) getKeyDetail(w http.ResponseWriter, r *http.Request, id int) {
 		&k.RateLimitConcurrent, &k.RateLimitTPM,
 		&k.ApplicationCode, &k.TenantID, &k.KeyAlias, &k.Capabilities)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "key not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "key not found", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, k)
+	respPkg.WriteJSON(w, http.StatusOK, k)
 }
 
 func (h *Handler) handleKeyApplicationsList(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		h.listKeyApplications(w, r)
 	} else {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
 func (h *Handler) handleKeyApplications(w http.ResponseWriter, r *http.Request) {
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -1482,7 +1481,7 @@ func (h *Handler) handleKeyApplications(w http.ResponseWriter, r *http.Request) 
 		if r.Method == http.MethodGet {
 			h.listKeyApplications(w, r)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 		return
 	}
@@ -1498,7 +1497,7 @@ func (h *Handler) handleKeyApplications(w http.ResponseWriter, r *http.Request) 
 	}
 	appID, err := uuid.Parse(idStr)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid application id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid application id", nil)
 		return
 	}
 
@@ -1507,19 +1506,19 @@ func (h *Handler) handleKeyApplications(w http.ResponseWriter, r *http.Request) 
 		if r.Method == http.MethodPost {
 			h.approveKeyApplication(w, r, appID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	case "reject":
 		if r.Method == http.MethodPost {
 			h.rejectKeyApplication(w, r, appID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	default:
 		if r.Method == http.MethodGet {
 			h.getKeyApplication(w, r, appID)
 		} else {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	}
 }
@@ -1581,7 +1580,7 @@ func (h *Handler) listKeyApplications(w http.ResponseWriter, r *http.Request) {
 	if writeAggRowsErr(w, r.Context(), "keys.listApplications", rows.Err()) {
 		return
 	}
-	writeJSON(w, http.StatusOK, apps)
+	respPkg.WriteJSON(w, http.StatusOK, apps)
 }
 
 func (h *Handler) getKeyApplication(w http.ResponseWriter, r *http.Request, appID uuid.UUID) {
@@ -1610,10 +1609,10 @@ func (h *Handler) getKeyApplication(w http.ResponseWriter, r *http.Request, appI
 		&a.Status, &a.IssuedKeyID, &a.AdminNotes, &a.ReviewedBy,
 		&a.ReviewedAt, &a.CreatedAt, &a.ExpiresAt)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "application not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "application not found", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, a)
+	respPkg.WriteJSON(w, http.StatusOK, a)
 }
 
 func (h *Handler) approveKeyApplication(w http.ResponseWriter, r *http.Request, appID uuid.UUID) {
@@ -1627,7 +1626,7 @@ func (h *Handler) approveKeyApplication(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	if status != "pending" {
-		writeError(w, http.StatusConflict, "can only approve 'pending' applications, current: "+status)
+		respPkg.WriteJSONError(w, http.StatusConflict, "can only approve 'pending' applications, current: "+status, nil)
 		return
 	}
 
@@ -1639,7 +1638,7 @@ func (h *Handler) approveKeyApplication(w http.ResponseWriter, r *http.Request, 
 			VALUES ('default', 'applicant', '自助申请', 'admin') RETURNING id
 		`).Scan(&dbAppID)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to create applicant application")
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to create applicant application", nil)
 			return
 		}
 	}
@@ -1675,10 +1674,10 @@ func (h *Handler) approveKeyApplication(w http.ResponseWriter, r *http.Request, 
 		ORDER BY id ASC LIMIT 1
 	`, dbAppID).Scan(&existingKeyID, &existingPrefix)
 	if err == nil {
-		writeError(w, http.StatusConflict, fmt.Sprintf(
+		respPkg.WriteJSONError(w, http.StatusConflict, fmt.Sprintf(
 			"该申请人的应用已有可用密钥 (id=%d, prefix=%s****)，请勿重复签发。如需新建，请先禁用或吊销现有密钥。",
 			existingKeyID, existingPrefix[:8],
-		))
+		), nil)
 		return
 	}
 
@@ -1689,7 +1688,7 @@ func (h *Handler) approveKeyApplication(w http.ResponseWriter, r *http.Request, 
 		VALUES ($1, 'default', $2, $3, $4, $5, TRUE, 'active', $6) RETURNING id
 	`, dbAppID, keyHash, keyPrefix, keyCiphertext, contact, remark).Scan(&keyID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to create key")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to create key", nil)
 		return
 	}
 
@@ -1699,8 +1698,7 @@ func (h *Handler) approveKeyApplication(w http.ResponseWriter, r *http.Request, 
 		SET status = 'approved', issued_key_id = $1, admin_notes = $2, reviewed_by = $3, reviewed_at = now(), updated_at = now()
 		WHERE id = $4::uuid
 	`, keyID, notes, reviewer, appID.String())
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"application_id": appID.String(),
 		"status":         "approved",
 		"key_id":         keyID,
@@ -1720,7 +1718,7 @@ func (h *Handler) rejectKeyApplication(w http.ResponseWriter, r *http.Request, a
 		return
 	}
 	if status != "pending" {
-		writeError(w, http.StatusConflict, "can only reject 'pending' applications, current: "+status)
+		respPkg.WriteJSONError(w, http.StatusConflict, "can only reject 'pending' applications, current: "+status, nil)
 		return
 	}
 
@@ -1745,8 +1743,7 @@ func (h *Handler) rejectKeyApplication(w http.ResponseWriter, r *http.Request, a
 		SET status = 'rejected', admin_notes = $1, reviewed_by = $2, reviewed_at = now(), updated_at = now()
 		WHERE id = $3::uuid
 	`, notes, reviewer, appID.String())
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"application_id": appID.String(),
 		"status":         "rejected",
 		"message":        "Application rejected",
@@ -1760,7 +1757,7 @@ func (h *Handler) adminApplyForKey(w http.ResponseWriter, r *http.Request) {
 		Description     *string `json:"description"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	if req.ApplicationCode == "" {
@@ -1786,11 +1783,10 @@ func (h *Handler) adminApplyForKey(w http.ResponseWriter, r *http.Request) {
 		VALUES ($1, 'default', $2, $3, $4, $5, FALSE, 'pending') RETURNING id
 	`, appID, keyHash, keyPrefix, keyCiphertext, owner).Scan(&keyID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to create key")
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to create key", nil)
 		return
 	}
-
-	writeJSON(w, http.StatusCreated, map[string]any{
+	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 		"id":               keyID,
 		"key_prefix":       keyPrefix,
 		"application_code": req.ApplicationCode,
@@ -1806,21 +1802,21 @@ func (h *Handler) patchApplicationProfile(w http.ResponseWriter, r *http.Request
 	// explicit role gate is required to prevent a tenant_admin from changing
 	// the default tenant's default_client_profile (cross-tenant write).
 	if IsTenantAdmin(r) {
-		writeError(w, http.StatusForbidden, "super_admin role required to modify application profile")
+		respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin role required to modify application profile", nil)
 		return
 	}
 	var req struct {
 		DefaultClientProfile *string `json:"default_client_profile"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
 	if req.DefaultClientProfile == nil || *req.DefaultClientProfile == "" {
-		writeError(w, http.StatusBadRequest, "default_client_profile required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "default_client_profile required", nil)
 		return
 	}
 
@@ -1833,10 +1829,10 @@ func (h *Handler) patchApplicationProfile(w http.ResponseWriter, r *http.Request
 		RETURNING id, code, default_client_profile
 	`, *req.DefaultClientProfile, code).Scan(&id, &retCode, &retProfile)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "application not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "application not found", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"id":                     id,
 		"code":                   retCode,
 		"default_client_profile": retProfile,
@@ -1858,7 +1854,7 @@ func (h *Handler) patchKey(w http.ResponseWriter, r *http.Request, id int) {
 		KeyAlias             *string `json:"key_alias"`
 	}
 	if err := readJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid body", nil)
 		return
 	}
 
@@ -1890,7 +1886,7 @@ func (h *Handler) patchKey(w http.ResponseWriter, r *http.Request, id int) {
 	}
 
 	if len(sets) == 0 {
-		writeError(w, http.StatusBadRequest, "no fields to update")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "no fields to update", nil)
 		return
 	}
 
@@ -1909,9 +1905,9 @@ func (h *Handler) patchKey(w http.ResponseWriter, r *http.Request, id int) {
 		return
 	}
 	if cmd.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "key not found")
+		respPkg.WriteJSONError(w, http.StatusNotFound, "key not found", nil)
 		return
 	}
 	h.invalidateKeyCache(id)
-	writeJSON(w, http.StatusOK, map[string]string{"message": "updated"})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "updated"})
 }

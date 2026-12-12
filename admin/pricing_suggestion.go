@@ -31,6 +31,7 @@ import (
 	"strconv"
 	"strings"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/maas"
 )
 
@@ -57,16 +58,16 @@ func pricingSuggestionOperator(r *http.Request) string {
 func (h *Handler) handlePricingSuggestions(w http.ResponseWriter, r *http.Request) {
 	svc := h.maasSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var req maas.PricingSuggestionRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid json body", nil)
 		return
 	}
 	req.Operator = pricingSuggestionOperator(r)
@@ -77,13 +78,13 @@ func (h *Handler) handlePricingSuggestions(w http.ResponseWriter, r *http.Reques
 		//   修前一律 writeError(400, err.Error()) ⇒ DB 故障被标成客户端错误，
 		//   且 pgx 原始错误串（表名 / SQLSTATE）直接回显给客户端。
 		if maas.IsPricingRequestError(err) {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
 		writeInternalErr(w, "pricing suggestion failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	respPkg.WriteJSON(w, http.StatusOK, res)
 }
 
 // handlePricingApply POST /api/admin/market/pricing-apply
@@ -91,22 +92,23 @@ func (h *Handler) handlePricingSuggestions(w http.ResponseWriter, r *http.Reques
 func (h *Handler) handlePricingApply(w http.ResponseWriter, r *http.Request) {
 	svc := h.maasSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	var req maas.PricingSuggestionRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid json body", nil)
 		return
 	}
 	if !req.Confirm {
-		// ★ 二次确认闸：前端「一键执行」必须显式带 confirm=true
-		//   ⇒ 误触/被构造的请求不会改价。
-		writeError(w, http.StatusBadRequest, "执行定价建议需要显式确认（confirm=true）")
+		respPkg.
+			// ★ 二次确认闸：前端「一键执行」必须显式带 confirm=true
+			//   ⇒ 误触/被构造的请求不会改价。
+			WriteJSONError(w, http.StatusBadRequest, "执行定价建议需要显式确认（confirm=true）", nil)
 		return
 	}
 	req.Operator = pricingSuggestionOperator(r)
@@ -114,13 +116,13 @@ func (h *Handler) handlePricingApply(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// ★ 2026-11-18 审计轮 P2：同族收口 —— 见 handlePricingSuggest 的说明。
 		if maas.IsPricingRequestError(err) {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
 		writeInternalWriteErr(w, "pricing apply failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	respPkg.WriteJSON(w, http.StatusOK, res)
 }
 
 // handlePricingSuggestionBatches GET /api/admin/market/pricing-batches?limit=
@@ -128,11 +130,11 @@ func (h *Handler) handlePricingApply(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handlePricingSuggestionBatches(w http.ResponseWriter, r *http.Request) {
 	svc := h.maasSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
@@ -141,5 +143,5 @@ func (h *Handler) handlePricingSuggestionBatches(w http.ResponseWriter, r *http.
 		writeInternalErr(w, "internal error (see server logs)", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }

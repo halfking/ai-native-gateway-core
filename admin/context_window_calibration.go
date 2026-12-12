@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // ContextWindowCalibrationHandler handles manual context window override
@@ -50,7 +51,7 @@ func (h *ContextWindowCalibrationHandler) RegisterRoutes(mux *http.ServeMux, adm
 //	}
 func (h *ContextWindowCalibrationHandler) handleContextWindowCalibration(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPut {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "only PUT is supported"})
+		respPkg.WriteJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "only PUT is supported"})
 		return
 	}
 
@@ -58,7 +59,7 @@ func (h *ContextWindowCalibrationHandler) handleContextWindowCalibration(w http.
 	path := strings.TrimPrefix(r.URL.Path, "/api/admin/models/context-window/")
 	canonicalID, err := strconv.Atoi(path)
 	if err != nil || canonicalID <= 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid canonical_id"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid canonical_id"})
 		return
 	}
 
@@ -69,12 +70,12 @@ func (h *ContextWindowCalibrationHandler) handleContextWindowCalibration(w http.
 		Reason        string `json:"reason"` // audit reason
 	}
 	if err := readJSONRequired(r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid JSON"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid JSON"})
 		return
 	}
 
 	if req.ContextWindow <= 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "context_window must be positive"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "context_window must be positive"})
 		return
 	}
 
@@ -82,7 +83,7 @@ func (h *ContextWindowCalibrationHandler) handleContextWindowCalibration(w http.
 		req.Source = "manual"
 	}
 	if req.Source != "manual" && req.Source != "discovery" && req.Source != "probe" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "source must be manual, discovery, or probe"})
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": "source must be manual, discovery, or probe"})
 		return
 	}
 
@@ -96,7 +97,7 @@ func (h *ContextWindowCalibrationHandler) handleContextWindowCalibration(w http.
 	`, canonicalID).Scan(&canonicalName, &oldValue)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "failed to fetch model", "canonical_id", canonicalID, "error", err)
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": "model not found"})
+		respPkg.WriteJSON(w, http.StatusNotFound, map[string]any{"error": "model not found"})
 		return
 	}
 
@@ -111,7 +112,7 @@ func (h *ContextWindowCalibrationHandler) handleContextWindowCalibration(w http.
 	`, canonicalID, req.ContextWindow, req.Source, now)
 	if err != nil {
 		slog.ErrorContext(r.Context(), "failed to update context_window_override", "canonical_id", canonicalID, "error", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "update failed"})
+		respPkg.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "update failed"})
 		return
 	}
 
@@ -126,8 +127,7 @@ func (h *ContextWindowCalibrationHandler) handleContextWindowCalibration(w http.
 		"source", req.Source,
 		"reason", req.Reason,
 	)
-
-	writeJSON(w, http.StatusOK, map[string]any{
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"canonical_id":   canonicalID,
 		"canonical_name": canonicalName,
 		"old_value":      oldValue,

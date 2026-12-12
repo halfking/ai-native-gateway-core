@@ -27,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/sales"
 )
 
@@ -58,12 +59,12 @@ func (h *Handler) registerSalesRoutes(mux *http.ServeMux) {
 
 func (h *Handler) handleSalesSellable(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	svc := h.salesSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	list, err := svc.ListSellable(r.Context(), salesAuthRole(r) == "super_admin")
@@ -71,7 +72,7 @@ func (h *Handler) handleSalesSellable(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "internal error (see server logs)", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, list)
+	respPkg.WriteJSON(w, http.StatusOK, list)
 }
 
 // salesSupplyHandler: GET = list annotations (admin), POST = upsert (super).
@@ -85,7 +86,7 @@ func (h *Handler) salesSupplyHandler() http.HandlerFunc {
 		case http.MethodPost:
 			superFn(w, r)
 		default:
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		}
 	}
 }
@@ -93,7 +94,7 @@ func (h *Handler) salesSupplyHandler() http.HandlerFunc {
 func (h *Handler) handleSalesSupplyList(w http.ResponseWriter, r *http.Request) {
 	svc := h.salesSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	items, err := svc.ListSupplyAnnotations(r.Context(), salesAuthRole(r) == "super_admin")
@@ -101,13 +102,13 @@ func (h *Handler) handleSalesSupplyList(w http.ResponseWriter, r *http.Request) 
 		writeInternalErr(w, "internal error (see server logs)", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 func (h *Handler) handleSalesSupplyUpsert(w http.ResponseWriter, r *http.Request) {
 	svc := h.salesSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	var body struct {
@@ -123,7 +124,7 @@ func (h *Handler) handleSalesSupplyUpsert(w http.ResponseWriter, r *http.Request
 		Notes           string `json:"notes"`
 	}
 	if err := readJSONRequired(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
 	actor := salesAuthUsername(r)
@@ -140,10 +141,10 @@ func (h *Handler) handleSalesSupplyUpsert(w http.ResponseWriter, r *http.Request
 		Notes:           body.Notes,
 	}, actor)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, ann)
+	respPkg.WriteJSON(w, http.StatusOK, ann)
 }
 
 // ── 需求池 ──────────────────────────────────────────────────────────────
@@ -151,7 +152,7 @@ func (h *Handler) handleSalesSupplyUpsert(w http.ResponseWriter, r *http.Request
 func (h *Handler) handleSalesDemandBody(w http.ResponseWriter, r *http.Request) {
 	svc := h.salesSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	switch r.Method {
@@ -161,7 +162,7 @@ func (h *Handler) handleSalesDemandBody(w http.ResponseWriter, r *http.Request) 
 			writeInternalErr(w, "internal error (see server logs)", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"items": cards})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": cards})
 	case http.MethodPost:
 		var body struct {
 			CustomerName string     `json:"customer_name"`
@@ -173,7 +174,7 @@ func (h *Handler) handleSalesDemandBody(w http.ResponseWriter, r *http.Request) 
 			Notes        string     `json:"notes"`
 		}
 		if err := readJSONRequired(r, &body); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 			return
 		}
 		card, err := svc.CreateDemandCard(r.Context(), sales.DemandCard{
@@ -186,12 +187,12 @@ func (h *Handler) handleSalesDemandBody(w http.ResponseWriter, r *http.Request) 
 			Notes:        body.Notes,
 		}, salesAuthUsername(r))
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
-		writeJSON(w, http.StatusOK, card)
+		respPkg.WriteJSON(w, http.StatusOK, card)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -203,23 +204,23 @@ func (h *Handler) salesDemandHandler() http.HandlerFunc {
 // handleSalesDemandAction: POST /api/admin/sales/demand/{id}/{claim|close}.
 func (h *Handler) handleSalesDemandAction(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	svc := h.salesSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	rest := strings.TrimPrefix(r.URL.Path, "/api/admin/sales/demand/")
 	parts := strings.Split(rest, "/")
 	if len(parts) != 2 {
-		writeError(w, http.StatusBadRequest, "invalid demand action path")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid demand action path", nil)
 		return
 	}
 	id, err := strconv.ParseInt(parts[0], 10, 64)
 	if err != nil || id <= 0 {
-		writeError(w, http.StatusBadRequest, "invalid demand card id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid demand card id", nil)
 		return
 	}
 	actor := salesAuthUsername(r)
@@ -228,27 +229,27 @@ func (h *Handler) handleSalesDemandAction(w http.ResponseWriter, r *http.Request
 	case "claim":
 		card, err := svc.ClaimDemandCard(r.Context(), id, actor)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
-		writeJSON(w, http.StatusOK, card)
+		respPkg.WriteJSON(w, http.StatusOK, card)
 	case "close":
 		var body struct {
 			Status string `json:"status"`
 			Reason string `json:"reason"`
 		}
 		if err := readJSONRequired(r, &body); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 			return
 		}
 		card, err := svc.CloseDemandCard(r.Context(), id, body.Status, body.Reason, actor, super)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
-		writeJSON(w, http.StatusOK, card)
+		respPkg.WriteJSON(w, http.StatusOK, card)
 	default:
-		writeError(w, http.StatusBadRequest, "unknown demand action (claim|close)")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "unknown demand action (claim|close)", nil)
 	}
 }
 
@@ -257,7 +258,7 @@ func (h *Handler) handleSalesDemandAction(w http.ResponseWriter, r *http.Request
 func (h *Handler) handleSalesQuotes(w http.ResponseWriter, r *http.Request) {
 	svc := h.salesSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	switch r.Method {
@@ -268,21 +269,21 @@ func (h *Handler) handleSalesQuotes(w http.ResponseWriter, r *http.Request) {
 			writeInternalErr(w, "internal error (see server logs)", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"items": quotes})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": quotes})
 	case http.MethodPost:
 		var in sales.QuoteInput
 		if err := readJSONRequired(r, &in); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 			return
 		}
 		q, err := svc.CreateQuote(r.Context(), in, salesAuthUsername(r))
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
-		writeJSON(w, http.StatusOK, q)
+		respPkg.WriteJSON(w, http.StatusOK, q)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
 
@@ -290,14 +291,14 @@ func (h *Handler) handleSalesQuotes(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleSalesQuoteAction(w http.ResponseWriter, r *http.Request) {
 	svc := h.salesSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	rest := strings.TrimPrefix(r.URL.Path, "/api/admin/sales/quotes/")
 	parts := strings.Split(rest, "/")
 	id, err := strconv.ParseInt(parts[0], 10, 64)
 	if err != nil || id <= 0 {
-		writeError(w, http.StatusBadRequest, "invalid quote id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid quote id", nil)
 		return
 	}
 	actor, unrestricted := salesOwnerScope(r)
@@ -319,19 +320,19 @@ func (h *Handler) handleSalesQuoteAction(w http.ResponseWriter, r *http.Request)
 	// {id}/shares/{sid}/revoke。此前 >2 段静默忽略多余段（POST /quotes/1/shares/5
 	// 会被当成 revise 建新版本）——与 demand action 的恰好 2 段判法对齐。
 	if len(parts) > 2 && !(len(parts) == 4 && parts[1] == "shares" && parts[3] == "revoke") {
-		writeError(w, http.StatusBadRequest, "invalid quote action path")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid quote action path", nil)
 		return
 	}
 	// 分享撤销（2026-11-08 审计缺口收口：RevokeShare 此前没有任何 API 面，
 	// 风暴档 §3.5「可撤销」只有服务半边）：POST .../quotes/{id}/shares/{sid}/revoke
 	if len(parts) == 4 && parts[1] == "shares" && parts[3] == "revoke" {
 		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		shareID, err := strconv.ParseInt(parts[2], 10, 64)
 		if err != nil || shareID <= 0 {
-			writeError(w, http.StatusBadRequest, "invalid share id")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid share id", nil)
 			return
 		}
 		if err := svc.RevokeShare(r.Context(), shareID, actor, unrestricted); err != nil {
@@ -342,7 +343,7 @@ func (h *Handler) handleSalesQuoteAction(w http.ResponseWriter, r *http.Request)
 			writeInternalWriteErr(w, "revoke share failed", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 		return
 	}
 
@@ -352,18 +353,18 @@ func (h *Handler) handleSalesQuoteAction(w http.ResponseWriter, r *http.Request)
 			writeLookupErr(w, "quote not found", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, q)
+		respPkg.WriteJSON(w, http.StatusOK, q)
 		return
 	}
 	// A5（2026-11-05 审计）：只读 action（versions/approvals/shares 的 GET）
 	// 接受 GET——此前统一 POST-only 把三个只读分支变成不可达死代码。
 	readOnlyAction := action == "versions" || action == "approvals" || action == "shares"
 	if r.Method == http.MethodGet && !readOnlyAction {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -371,26 +372,26 @@ func (h *Handler) handleSalesQuoteAction(w http.ResponseWriter, r *http.Request)
 	case "":
 		var in sales.QuoteInput
 		if err := readJSONRequired(r, &in); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 			return
 		}
 		q, err := svc.ReviseQuote(r.Context(), id, in, actor)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
-		writeJSON(w, http.StatusOK, q)
+		respPkg.WriteJSON(w, http.StatusOK, q)
 	case "submit":
 		q, err := svc.SubmitQuote(r.Context(), id, actor)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
-		writeJSON(w, http.StatusOK, q)
+		respPkg.WriteJSON(w, http.StatusOK, q)
 	case "decide":
 		// MVP 单级审批：super / 运营负责人（superAdmin 面在 handler 内判角色）。
 		if salesAuthRole(r) != "super_admin" {
-			writeError(w, http.StatusForbidden, "super_admin role required for approval decisions")
+			respPkg.WriteJSONError(w, http.StatusForbidden, "super_admin role required for approval decisions", nil)
 			return
 		}
 		var body struct {
@@ -398,40 +399,40 @@ func (h *Handler) handleSalesQuoteAction(w http.ResponseWriter, r *http.Request)
 			Comment  string `json:"comment"`
 		}
 		if err := readJSONRequired(r, &body); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 			return
 		}
 		q, err := svc.DecideApproval(r.Context(), id, body.Decision, body.Comment, actor)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
-		writeJSON(w, http.StatusOK, q)
+		respPkg.WriteJSON(w, http.StatusOK, q)
 	case "send":
 		q, err := svc.SendQuote(r.Context(), id, actor)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
-		writeJSON(w, http.StatusOK, q)
+		respPkg.WriteJSON(w, http.StatusOK, q)
 	case "close":
 		var body struct {
 			Status string `json:"status"`
 			Reason string `json:"reason"`
 		}
 		if err := readJSONRequired(r, &body); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 			return
 		}
 		q, err := svc.CloseQuote(r.Context(), id, body.Status, body.Reason, actor)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
-		writeJSON(w, http.StatusOK, q)
+		respPkg.WriteJSON(w, http.StatusOK, q)
 	case "versions":
 		if r.Method != http.MethodGet {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		versions, err := svc.ListQuoteVersions(r.Context(), id)
@@ -439,10 +440,10 @@ func (h *Handler) handleSalesQuoteAction(w http.ResponseWriter, r *http.Request)
 			writeInternalErr(w, "internal error (see server logs)", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"items": versions})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": versions})
 	case "approvals":
 		if r.Method != http.MethodGet {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		approvals, err := svc.ListApprovals(r.Context(), id)
@@ -450,10 +451,10 @@ func (h *Handler) handleSalesQuoteAction(w http.ResponseWriter, r *http.Request)
 			writeInternalErr(w, "internal error (see server logs)", err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"items": approvals})
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": approvals})
 	case "shares":
 		if r.Method != http.MethodGet && r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 			return
 		}
 		if r.Method == http.MethodGet {
@@ -462,7 +463,7 @@ func (h *Handler) handleSalesQuoteAction(w http.ResponseWriter, r *http.Request)
 				writeInternalErr(w, "internal error (see server logs)", err)
 				return
 			}
-			writeJSON(w, http.StatusOK, map[string]any{"items": links})
+			respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": links})
 			return
 		}
 		var body struct {
@@ -471,18 +472,18 @@ func (h *Handler) handleSalesQuoteAction(w http.ResponseWriter, r *http.Request)
 			TTLHours     int    `json:"ttl_hours"`
 		}
 		if err := readJSONRequired(r, &body); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid request body")
+			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
 			return
 		}
 		link, err := svc.CreateShare(r.Context(), id, body.ContactName, body.ContactEmail,
 			time.Duration(body.TTLHours)*time.Hour, actor)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
+			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 			return
 		}
-		writeJSON(w, http.StatusOK, link)
+		respPkg.WriteJSON(w, http.StatusOK, link)
 	default:
-		writeError(w, http.StatusBadRequest, "unknown quote action")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "unknown quote action", nil)
 	}
 }
 
@@ -490,22 +491,22 @@ func (h *Handler) handleSalesQuoteAction(w http.ResponseWriter, r *http.Request)
 
 func (h *Handler) handleSalesApprovals(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	svc := h.salesSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	idStr := r.URL.Query().Get("quote_id")
 	if idStr == "" {
-		writeError(w, http.StatusBadRequest, "quote_id is required")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "quote_id is required", nil)
 		return
 	}
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil || id <= 0 {
-		writeError(w, http.StatusBadRequest, "invalid quote_id")
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid quote_id", nil)
 		return
 	}
 	approvals, err := svc.ListApprovals(r.Context(), id)
@@ -513,19 +514,19 @@ func (h *Handler) handleSalesApprovals(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "internal error (see server logs)", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": approvals})
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"items": approvals})
 }
 
 // ── 管理层漏斗看板（W2-T2，super） ───────────────────────────────────────
 
 func (h *Handler) handleSalesDashboard(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 	svc := h.salesSvc()
 	if svc == nil || !svc.Enabled() {
-		writeError(w, http.StatusServiceUnavailable, "database not configured")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	dash, err := svc.FunnelDashboard(r.Context())
@@ -533,7 +534,7 @@ func (h *Handler) handleSalesDashboard(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "internal error (see server logs)", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, dash)
+	respPkg.WriteJSON(w, http.StatusOK, dash)
 }
 
 // ── auth 小助手 ─────────────────────────────────────────────────────────
