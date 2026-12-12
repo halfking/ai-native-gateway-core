@@ -101,7 +101,13 @@ log "installed $DL_PUB_CRT (expiry: $(openssl x509 -in "$DL_PUB_CRT" -noout -end
 
 if [[ -n "$RELOAD_HOOK" ]]; then
   # 边缘不是 caddy（如 211 宿主 nginx）时用 RELOAD_HOOK 覆盖默认重载动作
-  if bash -c "$RELOAD_HOOK"; then
+  #
+  # 2026-12-07：hook 里若用裸命令（如 `nginx -t -q && nginx -s reload`），
+  #   cron 的 PATH 只有 /usr/bin:/bin，而 nginx 装在 /usr/sbin
+  #   ⇒ hook 报 command not found → 脚本以「reload hook failed」退出
+  #   ⇒ 证书已落盘但运行时仍供旧证（与 115 auth.itestu.cn 到期事故同一机制）。
+  #   这里显式补全 PATH，任何裸命令 hook 都不再踩坑。
+  if PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" bash -c "$RELOAD_HOOK"; then
     log "reload hook ok: $RELOAD_HOOK"
   else
     die "reload hook failed — cert installed but runtime still serves the old one"
