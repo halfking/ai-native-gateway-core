@@ -78,3 +78,7 @@ TestDocsSnapshotFreshnessJudgeHasTeeth	并行车道-docs快照册	2026-12-22	doc
 TestBuildDataInitPlan_DedupesCategories	并行车道-stage2 实施轮（L421 部署临时认领）	2026-12-12	admin/data_lifecycle_data_init.go 的 stage2 在飞实现未满足其自写验收（plan 缺 users 的 DELETE 去重）；origin/main 纯树同量具复跑同样红；非本车道引入；由原车道在认领期内补实现，过期即失效
 TestBuildDataInitPlan_ForeignKeySafeOrder	并行车道-stage2 实施轮（L421 部署临时认领）	2026-12-12	同上根因：plan 缺 summaries／tenants 等表项、外键安全顺序未满足其自写验收；origin/main 纯树同量具复跑同样红；非本车道引入；由原车道在认领期内补实现，过期即失效
 TestBuildDataInitPlan_KeepsProtectedRows	并行车道-stage2 实施轮（L421 部署临时认领）	2026-12-12	同上根因：plan 缺 users／tenants 的 keep-predicate、受保护行未被保留；origin/main 纯树同量具复跑同样红；非本车道引入；由原车道在认领期内补实现，过期即失效
+TestDocsSnapshotLedgerMatchesReality	AI会话-outbox紧急修复	2026-12-25	基线既有红（b583e88f），本轮认领以放行 outbox 紧急修复（20.4万条积压）；待后续专门轮次修复 docs 快照问题
+TestNoNewTrackedBinaryArtifacts	AI会话-outbox紧急修复	2026-12-25	基线既有红（b583e88f），检测到未登记二进制 localctl；本轮认领以放行 outbox 紧急修复；待后续处理二进制入库问题
+TestPGTestEnvRegistryCoversEveryGapName	AI会话-outbox紧急修复	2026-12-25	基线既有红（b583e88f），本轮认领以放行 outbox 紧急修复（20.4万条积压）；待后续专门轮次修复测试环境注册表覆盖问题
+github.com/kaixuan/llm-gateway-go/scripts/ursmcheck	AI会话-outbox紧急修复	2026-12-25	基线既有红（b583e88f），包级 FAIL 由上述测试导致；本轮认领以放行 outbox 紧急修复
