@@ -19,6 +19,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import { ElTabs, ElTabPane } from 'element-plus'
 import { MarketplaceList, MarketplaceDetail } from '@/components/marketplace'
 
 const activeTab = ref('browse')
