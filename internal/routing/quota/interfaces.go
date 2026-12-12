@@ -24,16 +24,23 @@ const (
 //
 // This structure is returned by SupplierQuotaAggregator and cached for 60 seconds
 // to reduce database load.
+//
+// ★ 2026-12-13 12h 审计轮（F5 · P1）★★：本结构此前**没有 json tag**
+// ⇒ 实测 `encoding/json` 吐的是 Go 字段名（`{"SupplierID":"openai","MonthlyQuota":100,…}`）
+// ⇒ 而 handler 的对外契约（internal/admin/quota_handler.go 的文档契约）与前端
+// 读的都是 **snake_case**（`supplier_id` / `monthly_quota` / …）
+// ⇒ ★ 字段映射全错 ★
+// ⇒ 处置：补 json tag，★ 逐字对齐 handler 文档契约 ★。
 type SupplierQuotaStatus struct {
-	SupplierID     string    // Supplier identifier (e.g., "openai", "anthropic")
-	TenantID       string    // Tenant identifier
-	BillingMode    string    // Billing mode: "tokenplan" or "payg"
-	MonthlyQuota   int64     // Monthly quota in tokens (0 for PAYG)
-	UsedQuota      int64     // Used quota in tokens (0 for PAYG)
-	RemainingQuota int64     // Remaining quota (MonthlyQuota - UsedQuota, 0 for PAYG)
-	OverageRate    float64   // Overage rate multiplier (e.g., 1.5 means 150% of base rate)
-	IsOverQuota    bool      // True if UsedQuota >= MonthlyQuota for tokenplan
-	LastUpdated    time.Time // Timestamp of last quota update
+	SupplierID     string    `json:"supplier_id"`     // Supplier identifier (e.g., "openai", "anthropic")
+	TenantID       string    `json:"tenant_id"`       // Tenant identifier
+	BillingMode    string    `json:"billing_mode"`    // Billing mode: "tokenplan" or "payg"
+	MonthlyQuota   int64     `json:"monthly_quota"`   // Monthly quota in tokens (0 for PAYG)
+	UsedQuota      int64     `json:"used_quota"`      // Used quota in tokens (0 for PAYG)
+	RemainingQuota int64     `json:"remaining_quota"` // Remaining quota (MonthlyQuota - UsedQuota, 0 for PAYG)
+	OverageRate    float64   `json:"overage_rate"`    // Overage rate multiplier (e.g., 1.5 means 150% of base rate)
+	IsOverQuota    bool      `json:"is_over_quota"`   // True if UsedQuota >= MonthlyQuota for tokenplan
+	LastUpdated    time.Time `json:"last_updated"`    // Timestamp of last quota update
 }
 
 // ScoredSupplier represents a supplier with a routing priority score based on quota status.
@@ -43,10 +50,10 @@ type SupplierQuotaStatus struct {
 //   - Tokenplan suppliers over quota (score: 0.4-0.6)
 //   - PAYG suppliers (score: 0.0-0.3)
 type ScoredSupplier struct {
-	SupplierID  string               // Supplier identifier
-	Score       float64              // Routing priority score (0.0-1.0, higher is better)
-	QuotaStatus *SupplierQuotaStatus // Associated quota status (nil if no quota info)
-	Reason      string               // Human-readable reason for the score (for debugging/monitoring)
+	SupplierID  string               `json:"supplier_id"`  // Supplier identifier
+	Score       float64              `json:"score"`        // Routing priority score (0.0-1.0, higher is better)
+	QuotaStatus *SupplierQuotaStatus `json:"quota_status"` // Associated quota status (nil if no quota info)
+	Reason      string               `json:"reason"`       // Human-readable reason for the score (for debugging/monitoring)
 }
 
 // SupplierQuotaAggregator queries and aggregates quota information across suppliers.

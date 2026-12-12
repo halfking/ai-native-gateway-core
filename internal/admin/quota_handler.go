@@ -7,6 +7,13 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/routing/quota"
 )
 
+// maxQuotaRequestBodyBytes 是 quota 端点请求体的上限（★ 2026-12-13 12h 审计轮 F9 · P2 ★）。
+//
+// ★ 此前 `json.NewDecoder(r.Body).Decode(…)` **无上限** ⇒ 请求体可以无限大
+// ⇒ 一次性 POST 就能把网关进程的内存吃满（★ 请求数据转换面 ★）。
+// ⇒ 处置：按仓内既有约定（admin/handler.go 的 maxAdminBodySize 等）加 MaxBytesReader。
+const maxQuotaRequestBodyBytes = 1 << 20 // 1 MiB
+
 // GetSupplierQuotasHandler returns an HTTP handler for GET /api/admin/quota/suppliers.
 //
 // This endpoint returns the quota status for all suppliers associated with a tenant.
@@ -100,6 +107,10 @@ func SimulateRoutingHandler(router quota.QuotaAwareRouter) http.HandlerFunc {
 			TenantID   string   `json:"tenant_id"`
 			Candidates []string `json:"candidates"`
 		}
+
+		// ★ 请求体上限（★ 2026-12-13 12h 审计轮 F9 · P2 ★）：此前无上限 ⇒
+		// 一个超大 body 就能把网关进程的内存吃满。
+		r.Body = http.MaxBytesReader(w, r.Body, maxQuotaRequestBodyBytes)
 
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)

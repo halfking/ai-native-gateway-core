@@ -104,6 +104,15 @@ func calculateScore(supplierID string, hasQuota bool, status *SupplierQuotaStatu
 
 	// Tokenplan over quota: medium priority
 	overage := status.UsedQuota - status.MonthlyQuota
-	overagePercent := float64(overage) * 100.0 / float64(status.MonthlyQuota)
-	return 0.5, fmt.Sprintf("tokenplan over quota by %.0f%%", overagePercent)
+	// ★ 2026-12-13 12h 审计轮（F8 · P2）★★：MonthlyQuota 为 0 时，
+	// `float64(overage) * 100.0 / float64(status.MonthlyQuota)` 是 0/0
+	// ⇒ 实测吐 `tokenplan over quota by NaN%`（★ NaN 进了面向人的文案 ★）。
+	// ⇒ 该状态**可达**：migrations/V023__supplier_billing_aggregates.sql 里
+	// monthly_quota DEFAULT 0 且 billing_mode 允许 tokenplan。
+	// ⇒ 处置：除零前判 MonthlyQuota > 0 ⇒ 不再出现 NaN 文案。
+	if status.MonthlyQuota > 0 {
+		overagePercent := float64(overage) * 100.0 / float64(status.MonthlyQuota)
+		return 0.5, fmt.Sprintf("tokenplan over quota by %.0f%%", overagePercent)
+	}
+	return 0.5, "tokenplan over quota (monthly_quota=0 ⇒ 超额比例不可计算)"
 }

@@ -22,6 +22,51 @@ type KnownEntry struct {
 
 var KnownUndelivered = map[string]map[string]KnownEntry{
 	// ── 死代码 ─────────────────────────────────────────────────────────────────
+	// ★ 2026-12-13 12h 审计轮（F2 · P1）—— TokenPlan 额度路由整链（★ 未接线 ★）。
+	//
+	// 缘起：1195c88f65「feat(quota): 添加 Mock 实现和数据库迁移」把
+	// migrations/V023__supplier_billing_aggregates.sql 放在了**仓根 migrations/**。
+	// ⇒ ★ 那个目录**不在任何投递通道**里（internal/schemadelivery 的 RecognizedDirs
+	// 只有 sql/schema 与 installer/migrations；启动迁移的投递位是 sql/migrations/startup/
+	// ＋ 安装器清单 sql/schema/installed_startup_migrations.tsv ★）
+	// ⇒ ★ 部署与新装都不会建这张表 ⇒ 一旦接线即 42703／42P01 ★。
+	//
+	// ★ 为什么按「死代码」登记而不是直接投递迁移（★ 出路二选一 ★）：
+	//   ★ 该整链**目前没有任何生产接线** ⇒ 内部 admin 包的零导入者、
+	//     cmd/gateway/main.go 无 /api/admin/quota/* 注册 ⇒ 只有它自己的 _test.go 引用它。
+	//   ★ 且**读→写闭环缺失**：全仓无任何生产代码写 supplier_billing_aggregates
+	//     ⇒ 即使把表投递了，运行时也只会读到空集。
+	//   ★ ⇒ 本轮**不擅自投递 schema**（★ schema 变更属 owner 决定 ★）、
+	//     也不擅自把整链接线（★ 那是产品决策 ★）⇒ 按「已登记的存量缺口」登记并写明理由。
+	//
+	// 出路（owner 拍板后二选一）：
+	//   ① 接线：把 V023 按五点同步纪律投递（安装器 TSV 清单 ＋ embeddata 副本
+	//      up+down ＋ go:embed ＋ dbinit.Runner.StartupFiles ＋ 部署通道 files=()）
+	//      ＋ 补写侧（否则读到空集）＋ 注册路由 ＋ 补 json tag；
+	//   ② 不接线：删除 internal/routing/quota 整链与 migrations/V023__*.sql，
+	//      然后删掉本条登记。
+	"internal/routing/quota/aggregator.go": {
+		"supplier_billing_aggregates": {
+			Since: "2026-12-13",
+			Reason: "死代码（未接线）：TokenPlan 额度路由整链无任何生产接线（internal/admin 零导入者、" +
+				"cmd/gateway/main.go 无 /api/admin/quota/* 注册）⇒ 运行时到不了这段 SQL。" +
+				"表只在仓根 migrations/V023__supplier_billing_aggregates.sql 里有定义，而该目录不在任何投递通道" +
+				"（RecognizedDirs＝sql/schema、installer/migrations；启动迁移投递位＝sql/migrations/startup/ ＋ 安装器清单）" +
+				"⇒ 部署与新装都不建表 ⇒ 一旦接线即 42703／42P01。" +
+				"另：全仓无任何生产代码写这张表 ⇒ 即使投递也只会读到空集（读→写闭环缺失）。" +
+				"出路：① 接线（投递迁移 ＋ 补写侧 ＋ 注册路由 ＋ 补 json tag）；② 删除整链并删本条登记。",
+			Cols: []string{
+				// ★ 空串 = **整表**登记：aggregator.go 的 SQL 是
+				// `FROM supplier_billing_aggregates WHERE tenant_id = $1` ⇒
+				// **不带列名的整表引用** ⇒ 逐列登记匹配不上（knownEntry 按
+				// 「文件⇒表⇒列」精确匹配）⇒ 整表引用需要空串这一项
+				// （★ 与 admin/channels.go 的 customers/channel_users 同款 ★）。
+				"",
+				"billing_mode", "last_updated", "monthly_quota", "overage_rate",
+				"supplier_id", "tenant_id", "used_quota",
+			},
+		},
+	},
 	"bg/bandit_flusher.go": {
 		"credentials": {
 			Since: "2026-11-26",

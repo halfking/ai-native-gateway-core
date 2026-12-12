@@ -7,6 +7,18 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 OUTPUT_DIR="${1:-.}"
 
+# ★ 2026-12-13 12h 审计轮（F-P1 · 专用构建缓存门）★★：本脚本落在
+# 「在作用域内的编译型脚本」里（★ 真跑 `go build` ★）⇒ 按仓内约定必须指向
+# **专用构建缓存**（scripts/lib/gocache.sh 的 gocache_use）⇒ 否则产物会写进
+# 用户的全局 GOCACHE。
+# ⇒ 失败安全语义与 _fpslot-make-cipher.sh / ia-preview-up.sh 逐字同款：
+# ★ 建不出来就不 export（★ 不因此中断打包 ★）。
+if [ -f "${PROJECT_ROOT}/scripts/lib/gocache.sh" ]; then
+  # shellcheck disable=SC1091
+  . "${PROJECT_ROOT}/scripts/lib/gocache.sh"
+  gocache_use packaging-macos-universal || true
+fi
+
 source "${SCRIPT_DIR}/../common/detect-os.sh"
 source "${SCRIPT_DIR}/../common/version-manager.sh"
 

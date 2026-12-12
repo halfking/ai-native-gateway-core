@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
@@ -182,13 +183,93 @@ var mockMarketplacePlugins = []MarketplacePlugin{
 }
 
 // Mock data for user's purchased/installed plugins
-var mockMyPlugins = []MyPlugin{
-	{
-		PluginID:    "mcp-redis-cache",
-		PurchasedAt: time.Now().AddDate(0, -2, 0),
-		InstalledAt: timePtr(time.Now().AddDate(0, -2, 0)),
-		Status:      "active",
-	},
+//
+// ★ 2026-12-13 12h 审计轮（★ F1 · P0 ★）：本切片此前**无锁**，
+// 而 purchase／install 两个 handler 都会**写**它（append 与原地改字段）
+// ⇒ 两个管理员并发购买时：① `go test -race` 实测报 DATA RACE
+// （写点 marketplace.go:322「mockMyPlugins = append(…)」vs 读点 :300）
+// ② 即便没有 race，append 也不是原子的 ⇒ **丢更新**（两次购买只留一条）。
+// ⇒ 处置：**锁下沉到数据的家**（★ 锁住「读-改-写」全序列 ★），
+// ★ 读写两侧一律走本文件内的 accessor ⇒ 不留裸访问点。
+var (
+	// mockMyPluginsMu 保护 mockMyPlugins 的读-改-写全序列。
+	mockMyPluginsMu sync.Mutex
+
+	mockMyPlugins = []MyPlugin{
+		{
+			PluginID:    "mcp-redis-cache",
+			PurchasedAt: time.Now().AddDate(0, -2, 0),
+			InstalledAt: timePtr(time.Now().AddDate(0, -2, 0)),
+			Status:      "active",
+		},
+	}
+)
+
+// mockMyPluginsSnapshot 返回 mockMyPlugins 的**副本**（★ 拷锁内 ★）。
+//
+// ★ 返回副本而不是切片本身 ⇒ 调用方拿到的切片与包内状态**不再别名**
+// ⇒ 读侧也不必持锁 ⇒ ★ 读侧拿到的始终是一个一致的快照 ★。
+func mockMyPluginsSnapshot() []MyPlugin {
+	mockMyPluginsMu.Lock()
+	defer mockMyPluginsMu.Unlock()
+	out := make([]MyPlugin, len(mockMyPlugins))
+	copy(out, mockMyPlugins)
+	return out
+}
+
+// mockMyPluginsHasPurchased 报告该 plugin_id 是否已购买（★ 拷锁内 ★）。
+func mockMyPluginsHasPurchased(pluginID string) bool {
+	mockMyPluginsMu.Lock()
+	defer mockMyPluginsMu.Unlock()
+	for _, mp := range mockMyPlugins {
+		if mp.PluginID == pluginID {
+			return true
+		}
+	}
+	return false
+}
+
+// mockMyPluginsAppend 在**锁内**追加一条购买记录（★ 读-改-写全序列 ★）。
+//
+// ★ 返回 false ⇒ 该 plugin_id 已被购买（★ 检查与追加在同一临界区 ★
+// ⇒ ★ 两个并发购买不会都成功 ⇒ 不会重复入库 ★）。
+func mockMyPluginsAppend(p MyPlugin) bool {
+	mockMyPluginsMu.Lock()
+	defer mockMyPluginsMu.Unlock()
+	for _, mp := range mockMyPlugins {
+		if mp.PluginID == p.PluginID {
+			return false
+		}
+	}
+	mockMyPlugins = append(mockMyPlugins, p)
+	return true
+}
+
+// mockMyPluginsMutate 对某条已购记录做原地修改（★ 锁内 ★）。
+//
+// ★ 不存在 ⇒ 返回 false（★ 调用方据此报「未购买」★）。
+func mockMyPluginsMutate(pluginID string, fn func(*MyPlugin)) bool {
+	mockMyPluginsMu.Lock()
+	defer mockMyPluginsMu.Unlock()
+	for i := range mockMyPlugins {
+		if mockMyPlugins[i].PluginID == pluginID {
+			fn(&mockMyPlugins[i])
+			return true
+		}
+	}
+	return false
+}
+
+// mockMyPluginsGet 取某条已购记录的**副本**（★ 拷锁内 ★）。
+func mockMyPluginsGet(pluginID string) (MyPlugin, bool) {
+	mockMyPluginsMu.Lock()
+	defer mockMyPluginsMu.Unlock()
+	for _, mp := range mockMyPlugins {
+		if mp.PluginID == pluginID {
+			return mp, true
+		}
+	}
+	return MyPlugin{}, false
 }
 
 func timePtr(t time.Time) *time.Time {
@@ -266,9 +347,18 @@ func HandleGetMarketplacePlugin(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// maxMarketplaceRequestBodyBytes 是 marketplace 端点请求体的上限。
+//
+// ★ 2026-12-13 12h 审计轮（F9 · P2）★★：purchase／install 两个 handler 此前
+// `json.NewDecoder(r.Body).Decode(…)` **无上限** ⇒ 一个超大 body 就能把网关
+// 进程的内存吃满（★ 请求数据转换面 ★）。
+// ⇒ 处置：按仓内既有约定（admin/handler.go 的 maxAdminBodySize 等）加 MaxBytesReader。
+const maxMarketplaceRequestBodyBytes = 1 << 20 // 1 MiB
+
 // HandlePurchasePlugin handles POST /api/v1/marketplace/purchase
 func HandlePurchasePlugin(w http.ResponseWriter, r *http.Request) {
 	var req PurchaseRequest
+	r.Body = http.MaxBytesReader(w, r.Body, maxMarketplaceRequestBodyBytes)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		respPkg.WriteJSONError(w, http.StatusBadRequest, "Invalid request: "+err.Error(), err)
 		return
@@ -297,14 +387,12 @@ func HandlePurchasePlugin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Check if already purchased
-	for _, mp := range mockMyPlugins {
-		if mp.PluginID == req.PluginID {
-			respPkg.WriteJSON(w, http.StatusConflict, map[string]interface{}{
-				"success": false,
-				"error":   "Plugin already purchased",
-			})
-			return
-		}
+	if mockMyPluginsHasPurchased(req.PluginID) {
+		respPkg.WriteJSON(w, http.StatusConflict, map[string]interface{}{
+			"success": false,
+			"error":   "Plugin already purchased",
+		})
+		return
 	}
 
 	// Mock purchase (TODO: integrate with payment system)
@@ -319,7 +407,14 @@ func HandlePurchasePlugin(w http.ResponseWriter, r *http.Request) {
 		newPurchase.LicenseKey = generateMockLicenseKey()
 	}
 
-	mockMyPlugins = append(mockMyPlugins, newPurchase)
+	// ★ 检查与追加在【同一临界区】⇒ 两个并发购买不会都成功（★ 不重复入库 ★）。
+	if !mockMyPluginsAppend(newPurchase) {
+		respPkg.WriteJSON(w, http.StatusConflict, map[string]interface{}{
+			"success": false,
+			"error":   "Plugin already purchased",
+		})
+		return
+	}
 
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
@@ -331,6 +426,7 @@ func HandlePurchasePlugin(w http.ResponseWriter, r *http.Request) {
 // HandleInstallPlugin handles POST /api/v1/marketplace/install
 func HandleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 	var req InstallRequest
+	r.Body = http.MaxBytesReader(w, r.Body, maxMarketplaceRequestBodyBytes)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		respPkg.WriteJSONError(w, http.StatusBadRequest, "Invalid request: "+err.Error(), err)
 		return
@@ -342,15 +438,8 @@ func HandleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Find purchased plugin
-	var myPlugin *MyPlugin
-	for i := range mockMyPlugins {
-		if mockMyPlugins[i].PluginID == req.PluginID {
-			myPlugin = &mockMyPlugins[i]
-			break
-		}
-	}
-
-	if myPlugin == nil {
+	myPlugin, ok := mockMyPluginsGet(req.PluginID)
+	if !ok {
 		respPkg.WriteJSON(w, http.StatusForbidden, map[string]interface{}{
 			"success": false,
 			"error":   "Plugin not purchased. Please purchase before installing.",
@@ -369,8 +458,13 @@ func HandleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 
 	// Mock installation (TODO: integrate with plugin-runtime)
 	now := time.Now()
-	myPlugin.InstalledAt = &now
-	myPlugin.Status = "installed"
+	// ★ 原地改字段在锁内完成（★ 读-改-写全序列 ★）⇒ 不会与并发 purchase 交错。
+	mockMyPluginsMutate(req.PluginID, func(p *MyPlugin) {
+		p.InstalledAt = &now
+		p.Status = "installed"
+	})
+	// 回读最新状态（★ 副本 ★）⇒ 响应体与最终状态一致。
+	myPlugin, _ = mockMyPluginsGet(req.PluginID)
 
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
@@ -388,7 +482,8 @@ func HandleListMyPlugins(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var enriched []EnrichedMyPlugin
-	for _, mp := range mockMyPlugins {
+	// ★ 读侧取【快照副本】⇒ 不与并发 purchase/install 交错（★ 无别名 ★）。
+	for _, mp := range mockMyPluginsSnapshot() {
 		e := EnrichedMyPlugin{
 			MyPlugin: mp,
 		}
