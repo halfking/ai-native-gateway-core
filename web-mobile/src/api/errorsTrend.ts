@@ -118,9 +118,9 @@ import { req, type RequestOptions } from './client'
  *      ⇒ ★ `hours=1 → minute`、`24 → hour`、`168 → day`。
  *
  * (7) ★★★ 错误信封是**嵌套**的，与 `writeError` 的扁平形不同。**
- *      `writeErrorWithCode`（`handler.go:1501-1508`）：
+ *      `respPkg.WriteJSONErrorWithCode`（原 admin 包内的 `writeErrorWithCode`；定义见 `internal/response/error_response.go:94-105`）：
  *      ```go
- *      writeJSON(w, status, map[string]any{"error": map[string]string{"code": code, "detail": msg}})
+ *      respPkg.WriteJSONErrorWithCode(w, status, code, msg, nil) // ⇒ {"error":{"code":code,"detail":msg}}
  *      ```
  *      ⇒ 形状是 `{"error":{"code":"…","detail":"…"}}`。
  *      ⇒ 六个 code：`db_not_configured`（503，`database is not configured`——

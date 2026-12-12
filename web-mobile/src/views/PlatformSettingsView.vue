@@ -10,7 +10,7 @@
 //   ★★★ 而本族原先登记的是**「admin 档，不设 requiresRole」——那条已被订正**，
 //     订正链条见 `api/platformSettings.ts` 的 (1)。这里复述结论与其**逐字**依据：
 //
-//   注册处 `admin/settings.go:24` 是
+//   注册处 `admin/settings.go:25` 是
 //     `mux.HandleFunc("/api/admin/settings/", h.admin(h.settingsRouter))`
 //   ★★ 它包的是**一个会再分发到四个 handler 的 router**，不是叶子 handler
 //     ⇒ ★★★ **`h.admin` 与 URL 前缀都推不出权限**，必须逐个子端点读：

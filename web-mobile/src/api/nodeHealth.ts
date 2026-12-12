@@ -54,7 +54,7 @@ import {
 /** 后端默认 / 上限（admin/node_health.go:20-22）。 */
 export const NODE_HEALTH_DEFAULT_SINCE_HOURS = 24
 export const NODE_HEALTH_MAX_SINCE_HOURS = 7 * 24
-/** 单次返回上限（admin/node_health.go:22 `nodeHealthTimelineCap`），SQL 里 LIMIT 200。 */
+/** 单次返回上限（admin/node_health.go:23 `nodeHealthTimelineCap`），SQL 里 LIMIT 200。 */
 export const NODE_HEALTH_EVENT_CAP = 200
 
 export type { NodeRecoveryEvent, NodeRecoveryTimelineResponse }

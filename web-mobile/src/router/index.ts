@@ -188,7 +188,7 @@ const routes: RouteRecordRaw[] = [
   // /funnel 答「请求进来后被筛掉了多少、这数可不可信」，
   // /proposals 答「系统认为规则该怎么调、哪些已经落地」。
   // 只看规则不知道规则对不对；只看漏斗不知道该怎么改；只看建议不知道哪些已生效。
-  //   调 RegisterAnalyticsRoutes）；proposals 走 admin/auto_route.go:116 的 adminWrap，
+  //   调 RegisterAnalyticsRoutes）；proposals 走 admin/auto_route.go:117 的 adminWrap，
   //   而 RegisterAutoRouteRoutes 本身在 admin/handler.go:1381 就是 h.superAdmin
   //   ⇒ 两条都必挡。
   {
@@ -829,7 +829,7 @@ const routes: RouteRecordRaw[] = [
     //   —— ★ 订正（2026-10-21 行号订正轮）：原引用 `:1134`（那一行逐字是 `/api/admin/dashboard/rollup/rebuild`
     //     的注册）→ 实为 `:1141`；且原写「注册处**确实**是 admin 档」**也已过期** —— 后端批 158e（2026-10-17）
     //     已降为 **superAdmin 档**（`SuperAdminMiddleware`，`admin/auth.go:467-475`：`claims.Role != "super_admin"` 即 403）；
-    //   而 `admin/ops_overview.go:48` 的 `handleOpsOverview` 自己既不读 AuthContext 也不看 role。
+    //   而 `admin/ops_overview.go:49` 的 `handleOpsOverview` 自己既不读 AuthContext 也不看 role。
     // ★★★★ 但**归第三类**：本族**完全没有租户维度** —— 11 条子查询全是全局表，取租户键的代码**根本不存在**（`grep tenant` 打不到不是遗漏）。
     //   ⇒ `requiresRole: 'super_admin'` 现在与后端**同档**（不再是「前端过度限制」那套说法）；理由
     //   不是洁癖：`offline_requests` 每行带别人的 `license_key`/`hardware_hash`/`activation_code`，
@@ -896,7 +896,7 @@ const routes: RouteRecordRaw[] = [
     // ★ 平台设置（2026-10-14，第一百二十一批）。
     //   ★★★★ 权限档**第三类（过度限制）**，且**这一席的过度限制比前三席都硬**：
     //   服务端对 GET /api/admin/settings/{key}/history **零 role 门**
-    //   （admin/settings.go:24 的 h.admin = AdminMiddleware 只认证不检 role，
+    //   （admin/settings.go:25 的 h.admin = AdminMiddleware 只认证不检 role，
     //    settingsHistory 全文无任何 role 判定），而 history 传 tid=""
     //   ⇒ tenant_admin 本可读到**跨租户**的 operator_user / operator_role / client_ip。
     //   ⚠️ meta.requiresRole 仍无人消费 ⇒ 兜底在视图内「不发请求」。
@@ -979,7 +979,7 @@ const routes: RouteRecordRaw[] = [
     //     而**两条分支都不给浏览器用户设角色下限** ——
     //     （甲）session-service JWT 未启用 ⇒ `AdminMiddleware`（`admin/auth.go:85` 起，
     //          **全文无 `claims.Role` 比对**）；
-    //     （乙）已启用 ⇒ `SessionAnalyticsMiddleware`（`admin/session_service_auth.go:18`）
+    //     （乙）已启用 ⇒ `SessionAnalyticsMiddleware`（`admin/session_service_auth.go:19`）
     //          **确实**逐字检了 `hasScope(claims.Scope, "session:read")`，
     //          ★★ 但它把主体强制成 `Role: "tenant_admin"`，是**服务间调用**的门，
     //          **浏览器用户走不到那条分支**。

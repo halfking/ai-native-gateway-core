@@ -256,7 +256,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       // 「规则对不对、该怎么调」。
       // ★ 两条都是 superAdmin 档：funnel 走 admin/handler.go:1866 的 h.superAdmin
       //   （RegisterAnalyticsRoutes 挂载）；proposals 走 admin/handler.go:1817
-      //   传入的 h.superAdmin（admin/auto_route.go:118 的 `RegisterTuningRoutes`
+      //   传入的 h.superAdmin（admin/auto_route.go:119 的 `RegisterTuningRoutes`
       //   经 adminWrap 形参包 proposals）。tenant_admin 必 403 ⇒ 这里必须挡。
       { key: 'funnel', to: '/funnel', icon: 'chart', titleKey: 'nav.funnel', requiresRole: 'super_admin' },
       { key: 'proposals', to: '/proposals', icon: 'check', titleKey: 'nav.proposals', requiresRole: 'super_admin' },
@@ -366,7 +366,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       // ⚠️ 同样要设 `requiresRole: 'admin'` 而不是缺省：这一族的租户键是
       //   **手写内联**的 `tenantID := ""; if IsTenantAdmin(r) { … }`
       //   （admin/credential_monitor.go:1532-1535），与
-      //   `EffectiveTenantIDAll`（★ 定义在 `admin/candidate_failure_handlers.go:134`）语义相同
+      //   `EffectiveTenantIDAll`（★ 定义在 `admin/candidate_failure_handlers.go:135`）语义相同
       //   但**不叫那个名字** ⇒ ★★ grep `EffectiveTenantID` 找不到这一处。
       // ⇒ 缺省会让 effective role 为 `user` 的主体读到全租户模型状态历史。
       // ⚠️ 它**不得**进 `AppDrawer.spec.ts` 的 superAdmin 白名单（tenant_admin 要能看到）。
@@ -592,7 +592,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       //   GET /api/admin/session-analytics/filter-options
       // ⚠️ 与兄弟席 `turns-filter-options` **可见范围方向相反**，两席不能互相套用：
       //   · 兄弟：super_admin 也只看**自己租户**（永远拼 tenantWhere）；
-      //   · 本席：`effectiveScopeTenant`（`admin/session_tenant.go:180`）对 super_admin
+      //   · 本席：`effectiveScopeTenant`（`admin/session_tenant.go:181`）对 super_admin
       //     返回**空串** ⇒ `if tenantID != ""` 不成立 ⇒ ★★ **super_admin 看的是全部租户的聚合**，
       //     且这个端点**没有** `?tenant=` 收窄手段。
       //   ⇒ 视图里对这一档必须显式写明，否则用户会以为「这就是我这个租户的清单」。

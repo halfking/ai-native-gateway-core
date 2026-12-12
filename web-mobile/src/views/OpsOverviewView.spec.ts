@@ -136,7 +136,7 @@ function upgrade(over: Partial<OpsRecentUpgrade> = {}): OpsRecentUpgrade {
 /** 满配响应：十一个子查询键 + generated_at（12 键 = 键数上限）。 */
 function full(over: Partial<OpsOverviewResponse> = {}): OpsOverviewResponse {
   return {
-    // ★ 秒级、无小数（`ops_overview.go:115` 的 `Format(time.RFC3339)`）。
+    // ★ 秒级、无小数（`ops_overview.go:116` 的 `Format(time.RFC3339)`）。
     generated_at: '2026-10-14T02:00:00Z',
     center_stats: { total_instances: 3, online_instances: 2, offline_instances: 1, degraded_instances: 0 },
     region_stats: [region(), placeholder('245'), placeholder('154')],

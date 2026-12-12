@@ -56,7 +56,7 @@ import {
  *      全仓 grep 只有那两行声明 ⇒ 键**永远不存在**。
  *      ⇒ 键缺失**不能**说成「从未清理过」。
  *   ② ★★★★ **`jobs.running` 空时是 `null` 而 `history` 空时是 `[]`** ——
- *      `listJobs` 的 `var running []*JobRun`（data_lifecycle_jobs.go:237）是
+ *      `listJobs` 的 `var running []*JobRun`（data_lifecycle_jobs.go:238）是
  *      nil 切片，无任务时 `append` 一次都不跑 ⇒ 编码成 `null`；
  *      而 `hs := make([]*JobRun, 0, …)`（:247）非 nil ⇒ 恒 `[]`。
  *      「刚重启没起过任务」是常态 ⇒ **`running: null` 是高频合法响应**。
@@ -596,7 +596,7 @@ describe('data-lifecycle / metrics：★ 恒不提供清理/归档时间', () =>
  * ═══════════════════════════════════════════════════════════════════════ */
 
 describe('data-lifecycle / jobs：★ running 空时是 null', () => {
-  it('data_lifecycle_jobs.go:237 `listJobs` running 是 nil 切片 ⇒ 编码为 null，必须被接受', () => {
+  it('data_lifecycle_jobs.go:238 `listJobs` running 是 nil 切片 ⇒ 编码为 null，必须被接受', () => {
     const r = unwrapLifecycleJobs({ running: null, history: [] })
     expect(r.running).toEqual([])
   })

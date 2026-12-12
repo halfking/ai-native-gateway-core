@@ -6,7 +6,7 @@ import { req, type RequestOptions } from './client'
  * GET /api/admin/connection-registry           → admin/handler.go:1083
  * GET /api/admin/connection-registry/{id}      → admin/handler.go:1084
  *
- * 注册在 `admin(admin/connection_registry.go:47 `handleConnectionRegistryList` / :65)` ⇒ **admin 档**，tenant_admin 可用
+ * 注册在 `admin(admin/connection_registry.go:48 `handleConnectionRegistryList` / :65)` ⇒ **admin 档**，tenant_admin 可用
  * ⇒ 抽屉席**不设** `requiresRole`。
  * ⚠️ 但桌面 `web/src/router.ts:284` 与 `web/src/config/appNav.ts:195` 把这条路由
  *   标成了 `requiresSuper: true` / `super: true` —— **前端比后端严**。
@@ -88,7 +88,7 @@ import { req, type RequestOptions } from './client'
  *      ⇒ **同一份载荷里两段的顺序保证相反。**
  *
  * (7) ★★★★ **上限 50 不回显，而且它**不是**历史上限。**
- *      `admin/connection_registry.go:58` 写死 `reg.ClosedHistory(50)` ⇒ 端点只暴露最近 50 条，
+ *      `admin/connection_registry.go:59` 写死 `reg.ClosedHistory(50)` ⇒ 端点只暴露最近 50 条，
  *      响应里**没有任何字段**能说明「还有更早的」。
  *      ★★★★ 但**环形缓冲本身**是 `DefaultClosedHistoryDepth = 256`
  *      （`:65` / `:254`，`:355-356` 裁剪）⇒ **256 > 50，端点永远取不满缓冲区**。

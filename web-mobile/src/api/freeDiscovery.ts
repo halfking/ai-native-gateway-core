@@ -45,20 +45,20 @@
 //   · `admin/free_discovery.go:121-123`  templates ⇒ `if tpls == nil { tpls = []*…{} }`
 //   · `admin/free_discovery.go:383-385 `tasks``  tasks     ⇒ `if tasks == nil { … }`
 //   · `admin/free_discovery.go:439-441 `results``  results   ⇒ `if results == nil { … }`
-//   · `admin/free_discovery.go:218`      presets   ⇒ `var out []`presetView``  ← **没有 guard**
+//   · `admin/free_discovery.go:219`      presets   ⇒ `var out []`presetView``  ← **没有 guard**
 //   ⇒ ★★★ 「空列表」在本族有**两种表示**：另外三条恒为 `[]`，`presets` 为 **`null`**。
 //
 // ★★★★★★★★ 头号缺陷三：**同一个 handler、同一条路径，按方法分档**。
 //   `admin/handler.go:1302-1309`：GET 注册为 `h.admin(...)`；POST/PUT/PATCH/DELETE 注册为
 //   同一个 handler，但 handler 内每个写分支开头都有 `RequireSuperAdminForWrite(w, r)`
-//   （`admin/free_discovery.go:127 `RequireSuperAdminForWrite` / 170 / 186`）。
+//   （`admin/free_discovery.go:128 `RequireSuperAdminForWrite` / 170 / 186`）。
 //   ⇒ **读面 admin 档** ⇒ 抽屉席**不设** `requiresRole`；
 //     但同一路径的写操作 tenant_admin 会拿到 **403**
 //     `tenant_admin has read-only access; write operations require super_admin`。
 //   ⇒ 这是本仓第 N 次「**不能按路径/前缀判权限**」的证据。
 //
 // ★★★★★★ 头号缺陷四：`enabled` 查询参数**只认字面 `"true"`**。
-//   `free_discovery.go:115`：`r.URL.Query().Get("enabled") == "true"`
+//   `free_discovery.go:116`：`r.URL.Query().Get("enabled") == "true"`
 //   ⇒ `"1"` / `"TRUE"` / `"yes"` / 带空格 ⇒ **过滤关闭，返回全部**。
 //
 // ★★★★★★★ 头号缺陷五：`fdTenant` = `EffectiveTenantID`
@@ -90,7 +90,7 @@
 //   `domains/freediscovery/discovery_engine.go:447-449 `limit``：`if limit <= 0 || limit > 200 { limit = 50 }`
 //   · 注释写的是「limit capped at 200」——**注释与实现不符**
 //   · `200` **合法**（就是 200）；**`201` ⇒ 50**（不是 200）
-//   · `limit, _ := strconv.Atoi(...)`（`free_discovery.go:375`）**丢弃 error**
+//   · `limit, _ := strconv.Atoi(...)`（`free_discovery.go:376`）**丢弃 error**
 //     ⇒ `?limit=abc` ⇒ 0 ⇒ 50
 //   ⇒ 本仓**第 11 种限幅语义**。
 //
@@ -129,7 +129,7 @@
 // ★★★ `created_at` / `updated_at` 走 `sql.NullTime`（`template_manager.go:407-408`），
 //   列若为 NULL 则序列化 Go 零值 ⇒ **`created_at` 也可能是 `0001-01-01T00:00:00Z`**。
 //
-// ★★ `templates` GET 是全族**唯一直接 `writeInternalErr`** 的（`free_discovery.go:118`）
+// ★★ `templates` GET 是全族**唯一直接 `writeInternalErr`** 的（`free_discovery.go:119`）
 //   ⇒ 它的 500 detail 是 `internal error (see server logs)`，
 //     而另外五条走 `writeFDErr` ⇒ `free discovery request failed`
 //   ⇒ ★★ **同族两个 500 文案**。
@@ -910,7 +910,7 @@ export function taskNotFoundId(msg: string): string | null {
   return m && m[1] !== undefined ? m[1] : null
 }
 
-/** ★ 同路径写操作的 403（`admin/context.go:84`）——解释「为什么这页只有读」。 */
+/** ★ 同路径写操作的 403（`admin/context.go:85`）——解释「为什么这页只有读」。 */
 export function tenantAdminWriteForbiddenMessage(msg: string): boolean {
   return /tenant_admin has read-only access; write operations require super_admin/i.test(msg)
 }

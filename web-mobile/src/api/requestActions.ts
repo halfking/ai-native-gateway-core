@@ -145,7 +145,7 @@ export const LIVE_ACTIONS_UNAVAILABLE_MESSAGE = 'live actions store unavailable'
 export const LIVE_ACTIONS_REDIS_KEY = 'llmgw:live:actions'
 /** :117 `RedisMaxLen = 5000` —— `LRange` 扫的整个队列上界。 */
 export const LIVE_ACTIONS_REDIS_MAX_LEN = 5000
-/** admin/request_actions.go:31 `requestActionsScanTimeout = 2 * time.Second`。 */
+/** admin/request_actions.go:32 `requestActionsScanTimeout = 2 * time.Second`。 */
 export const LIVE_ACTIONS_SCAN_TIMEOUT_MS = 2000
 
 /**

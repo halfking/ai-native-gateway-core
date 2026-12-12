@@ -6,7 +6,7 @@ import { req, type RequestOptions } from './client'
  * GET /api/credentials/sliding-window?credential_id=X&model=Y&minutes=60&limit=50
  *
  * - **注册**：**第五种注册形态**，`mux.HandleFunc` 在**另一个文件的方法**里
- *   （`admin/credential_monitor.go:158` 的 `RegisterMonitorRoutes`），
+ *   （`admin/credential_monitor.go:159` 的 `RegisterMonitorRoutes`），
  *   由 `admin/handler.go:1528` 现构造并挂载：
  *   ```go
  *   monitorH.RegisterMonitorRoutes(mux, h.admin)   // ★ admin 档

@@ -43,7 +43,7 @@ import { req, type RequestOptions } from './client'
  *     | `GET {key}` | `admin/settings.go:104` | ★★ **零**（`settingsGet` 全文无任何 role 判定）|
  *     | `PUT {key}` | `admin/settings.go:106` | ★ `admin/settings.go:236` **仅当** `sp.DangerLevel >= Dangerous` |
  *     | `GET {key}/history` | `admin/settings.go:108` | ★★ **零**（`settingsHistory` 全文无任何 role 判定）|
- *     | `POST {key}/rollback` | `admin/settings.go:110` | ★★★ **零**（连 `settingsPut` 那道 DangerLevel 门都没有）|
+ *     | `POST {key}/rollback` | `admin/settings.go:111` | ★★★ **零**（连 `settingsPut` 那道 DangerLevel 门都没有）|
  *
  *     ⇒ ★★★★★ **`h.admin` = `AdminMiddleware`（`handler.go:894` → `admin/auth.go:85`）只认证、
  *       不检 role** —— 它的函数体内唯一的 403 是强制改密码

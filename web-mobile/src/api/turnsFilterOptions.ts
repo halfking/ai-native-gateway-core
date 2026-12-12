@@ -321,7 +321,7 @@ export function statusCodeFilterValue(v: string): number | null {
  *
  * ⚠️⚠️★★ **服务端这一层是唯一的门**：
  * 注册 `admin/handler.go:1307` 的 `admin(...)` 是 `admin/handler.go:933` 的局部别名
- * `admin := h.admin` ⇒ `h.admin` = `AdminMiddleware`（`admin/auth.go:85` 起，
+ * `admin := h.admin` ⇒ `h.admin` = `AdminMiddleware`（`admin/auth.go:86` 起，
  * **全文无任何 `claims.Role` 比对**）+ `pkg/identity` 的 `supportedRole` **接受 `"user"`**
  * ⇒ 任何已认证的普通用户都能调到这些**租户级**清单。
  *

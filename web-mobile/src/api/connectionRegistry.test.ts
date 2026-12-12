@@ -148,7 +148,7 @@ function listNoHistory(over: Partial<ConnectionRegistryListResponse> = {}): Reco
 
 describe('常量对齐后端字面量', () => {
   it('注销历史上限是 50', () => {
-    // admin/connection_registry.go:58 `reg.ClosedHistory(50)` 写死
+    // admin/connection_registry.go:59 `reg.ClosedHistory(50)` 写死
     expect(CLOSED_HISTORY_LIMIT).toBe(50)
   })
 

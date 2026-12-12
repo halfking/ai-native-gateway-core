@@ -143,7 +143,7 @@ export function filterOptionValuesAreSortedUnique(values: readonly string[]): bo
  *     （甲）session-service JWT 未启用 ⇒ 落 `admin.AdminMiddleware(fn, ...)`
  *           ⇒ `admin/auth.go:85` 起，**全文无任何 `claims.Role` 比对**（与批 127 同一个事实）
  *     （乙）已启用且 token 验签通过 ⇒ 走 `SessionAnalyticsMiddleware`
- *           （`admin/session_service_auth.go:18 `SessionAnalyticsMiddleware``），它**确实**逐字检了
+ *           （`admin/session_service_auth.go:19 `SessionAnalyticsMiddleware``），它**确实**逐字检了
  *           `hasScope(claims.Scope, "session:read")` 与 `claims.TenantID != ""`
  *           ⇒ ★ 但那是**服务间调用**的门（主体被强制成 `Role: "tenant_admin"`），
  *             **不是浏览器用户**的门；浏览器用户走（甲）那条，**零角色下限**。

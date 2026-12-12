@@ -182,7 +182,7 @@ function emptyState(): Record<string, unknown> {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe('迁移状态 · 顶层形状 (1)', () => {
-  it('顶层是数组时抛错（storage_migration.go:409 `resp` map 而非 slice）', () => {
+  it('顶层是数组时抛错（storage_migration.go:410 `resp` map 而非 slice）', () => {
     expect(() => unwrapMigrationState([])).toThrow(/响应形状不符：期望裸对象，实得 array/)
   })
 
@@ -522,7 +522,7 @@ describe('迁移状态 · fetch', () => {
     expect(s.running).toBeNull()
   })
 
-  it('响应形状不符时 Promise reject（storage_migration.go:409 `resp` 恒为裸对象）', async () => {
+  it('响应形状不符时 Promise reject（storage_migration.go:410 `resp` 恒为裸对象）', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse([]))
     await expect(fetchStorageMigrationState()).rejects.toThrow(/响应形状不符/)
   })
@@ -632,7 +632,7 @@ describe('迁移 run · 进度比 (9)', () => {
     expect(migrationFileProgress(s.running!)).toBeCloseTo(0.4, 10)
   })
 
-  it('★ 空目录成功迁移 files_total 为 0 时进度是 0 而不是 NaN（storage_migration.go:184 `FilesTotal`）', () => {
+  it('★ 空目录成功迁移 files_total 为 0 时进度是 0 而不是 NaN（storage_migration.go:185 `FilesTotal`）', () => {
     const s = unwrapMigrationState(stateWithLatest(emptyDirRunOf(true)))
     const p = migrationFileProgress(s.latest!)
     expect(p).toBe(0)
@@ -660,7 +660,7 @@ describe('迁移 run · 进度比 (9)', () => {
     expect(migrationByteProgress(s.running!)).toBeCloseTo(3100000000 / 8123456789, 12)
   })
 
-  it('★ 空目录 bytes_total 为 0 时字节进度是 0 而不是 NaN（storage_migration.go:185 `BytesTotal`）', () => {
+  it('★ 空目录 bytes_total 为 0 时字节进度是 0 而不是 NaN（storage_migration.go:186 `BytesTotal`）', () => {
     const s = unwrapMigrationState(stateWithLatest(emptyDirRunOf(true)))
     const p = migrationByteProgress(s.latest!)
     expect(p).toBe(0)
@@ -769,7 +769,7 @@ describe('迁移 run · 失败细节 (5)', () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe('迁移状态 · 上游 run_id 关联', () => {
-  it('latest 的 run_id 命中上游 migration_run_id 时关联成功（admin/storage_config.go:346）', () => {
+  it('latest 的 run_id 命中上游 migration_run_id 时关联成功（admin/storage_config.go:347）', () => {
     const s = unwrapMigrationState(stateWithLatest())
     expect(migrationStateContainsRunId(s, 'migration-1759897200111111111')).toBe(true)
   })

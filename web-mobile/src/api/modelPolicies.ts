@@ -7,7 +7,7 @@
 //     标成 `(admin)`，**这是过时的**。真相是 `admin/handler.go:926-927`：
 //         mux.HandleFunc("/api/admin/tenants",  h.superAdmin(h.handleTenants))
 //         mux.HandleFunc("/api/admin/tenants/", h.superAdmin(h.handleTenants))
-//     `handleTenantModelPolicies` **只有**这一个调用点（`admin/tenants.go:201`）
+//     `handleTenantModelPolicies` **只有**这一个调用点（`admin/tenants.go:202`）
 //     ⇒ 整棵子树（含 check 与 audit）**都是 superAdmin 硬门槛**。
 //     ★★ `SuperAdminMiddleware` 只认 JWT，且 `claims.Role != "super_admin"` 即 403；
 //         `sk-...` 那类 legacy Bearer token 走不到 handler，直接 401。
@@ -63,7 +63,7 @@
 // ★★★ `policies` / `audit` 都是 `make([]T, 0)` ⇒ **永不为 null**，空就是 `[]`。
 //     （与 tenants 那族的「裸数组」不同，这里是 `{policies, count, tenant}` 包信封。）
 //
-// ★★★ `include_deleted` 只认**字面** `"true"`（admin/model_policies.go:180
+// ★★★ `include_deleted` 只认**字面** `"true"`（admin/model_policies.go:181
 //     `r.URL.Query().Get("include_deleted") == "true"`）
 //     ⇒ `1` / `TRUE` / `yes` / 空 一律当 **false**，**静默少返回软删除行**，不报错。
 //

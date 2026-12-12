@@ -19,7 +19,7 @@ import { setLocale } from '@/i18n'
  *     ⇒ 第一版视图把 `null` 渲染成「配了但为 null」、把 `[]` 渲染成「空数组」，
  *       **凭空造出两种配置状态**；真出现时也不该说成正常状态，只能说响应异常。
  *
- *  2. ★★★ **`by_work_type` 为空是三义的**（`admin/work_types.go:298` 的
+ *  2. ★★★ **`by_work_type` 为空是三义的**（`admin/work_types.go:299` 的
  *     `if err == nil { … }` 把 `h.db.Query` 的错误整个吞掉，响应仍是 200）：
  *     查询失败 / 真的没有启用的工作类型 / `h.db == nil` —— 三者响应同形。
  *     ⇒ 第一版视图在 `by_work_type` 为空时给**每一行**标「不在 by_work_type 里」，

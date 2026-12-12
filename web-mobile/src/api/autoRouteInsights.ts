@@ -53,7 +53,7 @@ export const TUNING_CATEGORIES = ['', 'keyword_add', 'weight_adjust', 'threshold
 export type TuningStatus = (typeof TUNING_STATUSES)[number]
 export type TuningCategory = (typeof TUNING_CATEGORIES)[number]
 
-/** proposals 的 limit 上限；越界 400 `limit must be 1-500`（admin/auto_route_tuning.go:200 `limit`）。 */
+/** proposals 的 limit 上限；越界 400 `limit must be 1-500`（admin/auto_route_tuning.go:201 `limit`）。 */
 export const TUNING_PROPOSALS_MAX_LIMIT = 500
 /** 后端默认 limit = 50（admin/auto_route_tuning.go:197 `limit` `limit := 50`）。 */
 export const TUNING_PROPOSALS_DEFAULT_LIMIT = 50

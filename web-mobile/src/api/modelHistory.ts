@@ -158,7 +158,7 @@ import { req, type RequestOptions } from './client'
  *
  * (12) ★★★ **超时 5s**（`:1461` `context.WithTimeout(r.Context(), 5*time.Second)`）。
  *
- * (13) ★★★ **错误体是 `{"error":{"detail"}}`**（`writeError`，`admin/handler.go:1517-1523`）
+ * (13) ★★★ **错误体是 `{"error":{"detail"}}`**（`respPkg.WriteJSONError`，原 `writeError`；`admin/handler.go:1517-1523`）
  *      ⇒ 与批 91 的 `writeJSONErrCtx`（`{message, code, type}`）**不是同一种**
  *      ⇒ ★★ 同一个 admin 包里至少有三种错误体（`detail` / `message+code+type` /
  *        `code+detail`），**按「写出层」分支，不按包**。

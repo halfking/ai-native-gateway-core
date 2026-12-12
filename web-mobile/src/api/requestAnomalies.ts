@@ -67,7 +67,7 @@ import { req, type RequestOptions } from './client'
 //     ★ 另注意 `param` 是**逗号连接的多个参数名**（一个请求可能被拒多个参数），
 //       不是单个值 —— 按逗号拆开显示。
 //
-// (9) ★ 错误信封走 `writeError`（`admin/handler.go:1570-1574`）⇒
+// (9) ★ 错误信封走 `respPkg.WriteJSONError`（原 `writeError`；`admin/handler.go:1570-1574`）⇒
 //     `{"error":{"detail":…}}`，键是 **`detail`** 不是 `message`。
 //     ★ 这是本仓库见到的**第三个信封族**：
 //       pending-responses = `{"error":{"message":…,"code":…}}`

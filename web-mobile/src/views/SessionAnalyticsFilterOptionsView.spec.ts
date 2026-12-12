@@ -45,7 +45,7 @@ import {
  * ★★★★★★ **权限档 `'admin'` 的依据比兄弟面多一层**：鉴权是**双模式**的
  *   （`newWrapSessionAnalytics`，`cmd/gateway/main_admin_wrappers.go:42`）：
  *   （甲）session-service JWT 未启用 ⇒ `AdminMiddleware`（**全文无 `claims.Role` 比对**）；
- *   （乙）已启用 ⇒ `SessionAnalyticsMiddleware`（`admin/session_service_auth.go:18`）
+ *   （乙）已启用 ⇒ `SessionAnalyticsMiddleware`（`admin/session_service_auth.go:19`）
  *        **确实**逐字检了 `hasScope(claims.Scope, "session:read")` + `TenantID != ""`。
  *   ⇒ ★★ 容易犯的错：因为（乙）检了 role 就断言「服务端有门」——
  *     但它把主体强制成 `Role: "tenant_admin"`，那是**服务间调用**的门，
