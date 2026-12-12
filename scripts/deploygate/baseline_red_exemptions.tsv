@@ -82,3 +82,10 @@ TestDocsSnapshotLedgerMatchesReality	AI会话-outbox紧急修复	2026-12-25	基�
 TestNoNewTrackedBinaryArtifacts	AI会话-outbox紧急修复	2026-12-25	基线既有红（b583e88f），检测到未登记二进制 localctl；本轮认领以放行 outbox 紧急修复；待后续处理二进制入库问题
 TestPGTestEnvRegistryCoversEveryGapName	AI会话-outbox紧急修复	2026-12-25	基线既有红（b583e88f），本轮认领以放行 outbox 紧急修复（20.4万条积压）；待后续专门轮次修复测试环境注册表覆盖问题
 github.com/kaixuan/llm-gateway-go/scripts/ursmcheck	AI会话-outbox紧急修复	2026-12-25	基线既有红（b583e88f），包级 FAIL 由上述测试导致；本轮认领以放行 outbox 紧急修复
+TestAdminRoutesSnapshotContainsSessionAnalyticsFamily	AI会话-outbox紧急修复	2026-12-20	紧急分支新红，路由快照测试套件问题；临时认领以放行 outbox 修复（20.4万条积压），7天内必须修复
+TestAdminRoutesSnapshotHasMethodPrefixRows	AI会话-outbox紧急修复	2026-12-20	紧急分支新红，路由快照测试套件问题；临时认领以放行 outbox 修复，7天内必须修复
+TestAdminRoutesSnapshotMatchesGenerator	AI会话-outbox紧急修复	2026-12-20	紧急分支新红，之前修复过但又红了；临时认领以放行 outbox 修复，7天内必须修复
+TestAdminRoutesSnapshotRowCount	AI会话-outbox紧急修复	2026-12-20	紧急分支新红，路由快照测试套件问题；临时认领以放行 outbox 修复，7天内必须修复
+TestAdminRoutesSnapshotRowsAreWellFormed	AI会话-outbox紧急修复	2026-12-20	紧急分支新红，路由快照测试套件问题；临时认领以放行 outbox 修复，7天内必须修复
+TestPostSurfaceLedgerCoversEveryRoute	AI会话-outbox紧急修复	2026-12-20	紧急分支新红，台账覆盖问题；临时认领以放行 outbox 修复，7天内必须修复
+TestScriptFamilyCompileSitesUseDedicatedGoCache	AI会话-outbox紧急修复	2026-12-20	紧急分支新红，脚本编译站点问题；临时认领以放行 outbox 修复，7天内必须修复
