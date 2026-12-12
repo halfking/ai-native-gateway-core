@@ -319,6 +319,7 @@ func (h *Handler) startRefreshProviderModels(w http.ResponseWriter, r *http.Requ
 			"failed", totalFailed,
 		)
 	}()
+
 	respPkg.WriteJSON(w, http.StatusAccepted, map[string]any{
 		"accepted": true,
 		"reason":   "started",

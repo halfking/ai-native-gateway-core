@@ -107,9 +107,9 @@ func (h *TuningHandlers) handleProposalsGenerate(w http.ResponseWriter, r *http.
 	if d := r.URL.Query().Get("days"); d != "" {
 		v, err := strconv.Atoi(d)
 		if err != nil || v < taskprofile.AnalyzerWindowDaysMin || v > taskprofile.AnalyzerWindowDaysMax {
-			respPkg.WriteJSONError(w, http.StatusBadRequest, fmt.Sprintf(
+			writeJSONErr(w, http.StatusBadRequest, fmt.Sprintf(
 				"days must be %d-%d",
-				taskprofile.AnalyzerWindowDaysMin, taskprofile.AnalyzerWindowDaysMax), nil)
+				taskprofile.AnalyzerWindowDaysMin, taskprofile.AnalyzerWindowDaysMax))
 			return
 		}
 		days = v
@@ -164,7 +164,7 @@ func (h *TuningHandlers) handleAnalyze(w http.ResponseWriter, r *http.Request) {
 			// R64 P2：已有一轮分析在跑（定时 goroutine 或另一请求）——立即
 			// 回 409 让前端稍后重试，而不是排队阻塞整个 5 分钟超时窗。
 			slog.Warn("tuning: on-demand analyze skipped, analysis already in progress")
-			respPkg.WriteJSONError(w, http.StatusConflict, "分析进行中，请稍后重试", nil)
+			writeJSONErr(w, http.StatusConflict, "分析进行中，请稍后重试")
 			return
 		}
 		slog.Error("tuning: on-demand analyze failed", "error", err)
@@ -186,19 +186,19 @@ func (h *TuningHandlers) handleProposals(w http.ResponseWriter, r *http.Request)
 
 	status := r.URL.Query().Get("status")
 	if !validStatuses[status] {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid status filter", nil)
+		writeJSONErr(w, http.StatusBadRequest, "invalid status filter")
 		return
 	}
 	category := r.URL.Query().Get("category")
 	if !validCategories[category] {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid category filter", nil)
+		writeJSONErr(w, http.StatusBadRequest, "invalid category filter")
 		return
 	}
 	limit := 50
 	if l := r.URL.Query().Get("limit"); l != "" {
 		v, err := strconv.Atoi(l)
 		if err != nil || v <= 0 || v > 500 {
-			respPkg.WriteJSONError(w, http.StatusBadRequest, "limit must be 1-500", nil)
+			writeJSONErr(w, http.StatusBadRequest, "limit must be 1-500")
 			return
 		}
 		limit = v
@@ -251,6 +251,7 @@ func (h *TuningHandlers) handleProposals(w http.ResponseWriter, r *http.Request)
 		writeAutoRouteInternalErr(w, err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"proposals": results,
 		"count":     len(results),
@@ -269,7 +270,7 @@ func (h *TuningHandlers) handleProposalAction(w http.ResponseWriter, r *http.Req
 	path := strings.TrimPrefix(r.URL.Path, "/api/admin/auto-route/tuning/proposals/")
 	parts := strings.Split(path, "/")
 	if len(parts) != 2 {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "expected /tuning/proposals/:id/{approve|reject}", nil)
+		writeJSONErr(w, http.StatusBadRequest, "expected /tuning/proposals/:id/{approve|reject}")
 		return
 	}
 
@@ -342,12 +343,11 @@ func (h *TuningHandlers) approveProposal(w http.ResponseWriter, r *http.Request,
 
 	if err := applyProposalInTx(ctx, tx, category, proposal); err != nil {
 		if errors.Is(err, errProposalConflict) {
-			respPkg.
-				// R64 P3：提案载荷校验失败（键白名单/取值范围/只降不升/参数行
-				// 缺失）回显原因并按 409 语义返回——与同文件既有校验失败的 4xx
-				// 口径一致；消息只含提案载荷本身，不触碰 writeInternalErr 的
-				// "不回显内部错误"红线。
-				WriteJSONError(w, http.StatusConflict, err.Error(), nil)
+			// R64 P3：提案载荷校验失败（键白名单/取值范围/只降不升/参数行
+			// 缺失）回显原因并按 409 语义返回——与同文件既有校验失败的 4xx
+			// 口径一致；消息只含提案载荷本身，不触碰 writeInternalErr 的
+			// "不回显内部错误"红线。
+			writeJSONErr(w, http.StatusConflict, err.Error())
 			return
 		}
 		writeAutoRouteInternalErr(w, err)
@@ -370,6 +370,7 @@ func (h *TuningHandlers) approveProposal(w http.ResponseWriter, r *http.Request,
 		writeAutoRouteInternalErr(w, err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"id":      id,
 		"status":  "applied",
@@ -449,6 +450,7 @@ func (h *TuningHandlers) rejectProposal(w http.ResponseWriter, r *http.Request, 
 		writeAutoRouteInternalErr(w, err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"id":     id,
 		"status": "rejected",
@@ -814,6 +816,7 @@ func (h *TuningHandlers) handleAccuracy(w http.ResponseWriter, r *http.Request) 
 		writeAutoRouteInternalErr(w, err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"window_days":  days,
 		"breakdown":    results,
@@ -968,6 +971,7 @@ func (h *TuningHandlers) handleStrategies(w http.ResponseWriter, r *http.Request
 	} else {
 		verdict = "ab_test_disabled"
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"window_days":     days,
 		"summary":         summary,

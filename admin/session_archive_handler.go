@@ -45,6 +45,7 @@ func (h *SessionArchiveHandler) handleTrigger(w http.ResponseWriter, r *http.Req
 		respPkg.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "archival failed"})
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"archived_count": result.ArchivedCount,
 		"cutoff":         result.Cutoff.Format("2006-01-02T15:04:05Z07:00"),
@@ -75,6 +76,7 @@ func (h *SessionArchiveHandler) handleStats(w http.ResponseWriter, r *http.Reque
 		respPkg.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": "stats query failed"})
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"total_summaries":    stats.TotalSummaries,
 		"archived_summaries": stats.ArchivedSummaries,

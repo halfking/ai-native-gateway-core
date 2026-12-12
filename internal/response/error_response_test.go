@@ -20,9 +20,7 @@ import (
 //	{"status":400,"message":"boom","timestamp":...} ★ ★ ⇒ ★ 前端读不到 ★。
 func TestWriteJSONError_PreservesLegacyErrorEnvelope(t *testing.T) {
 	w := httptest.NewRecorder()
-	if err := WriteJSONError(w, http.StatusBadRequest, "boom", nil); err != nil {
-		t.Fatalf("WriteJSONError: %v", err)
-	}
+	WriteJSONError(w, http.StatusBadRequest, "boom", nil)
 
 	var got map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
@@ -52,9 +50,7 @@ func TestWriteJSONError_PreservesLegacyErrorEnvelope(t *testing.T) {
 // TestWriteJSONErrorWithCode_PreservesCodeField 钉住「带 code 的旧形状」。
 func TestWriteJSONErrorWithCode_PreservesCodeField(t *testing.T) {
 	w := httptest.NewRecorder()
-	if err := WriteJSONErrorWithCode(w, http.StatusForbidden, "captcha_required", "captcha required", nil); err != nil {
-		t.Fatalf("WriteJSONErrorWithCode: %v", err)
-	}
+	WriteJSONErrorWithCode(w, http.StatusForbidden, "captcha_required", "captcha required", nil)
 
 	var got map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
@@ -75,9 +71,7 @@ func TestWriteJSONErrorWithCode_PreservesCodeField(t *testing.T) {
 // TestWriteJSONError_NoCode_OmitsCodeField 钉住「无 code 时不出现空 code 键」。
 func TestWriteJSONError_NoCode_OmitsCodeField(t *testing.T) {
 	w := httptest.NewRecorder()
-	if err := WriteJSONError(w, http.StatusBadRequest, "boom", nil); err != nil {
-		t.Fatalf("WriteJSONError: %v", err)
-	}
+	WriteJSONError(w, http.StatusBadRequest, "boom", nil)
 	var got map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatalf("unmarshal: %v", err)
@@ -88,35 +82,39 @@ func TestWriteJSONError_NoCode_OmitsCodeField(t *testing.T) {
 	}
 }
 
-// TestWriteJSON_MarshalsBeforeWritingHeader 钉住「先 marshal、后写头」。
+// TestWriteJSON_MarshalFailureFallsBackToLegacy500 钉住「编码失败的兜底」。
 //
-// ★★ 若顺序反过来 ⇒ ★ 编码失败时状态码**已经提交** ⇒ ★ 客户端拿到
+// ★★ 先 marshal、后写头 ⇒ ★ 编码失败不会留下「200 + 半截 body」★★
 //
-//	「200 + 半截 body」★★ ⇒ ★ 不可补救 ★。
-func TestWriteJSON_MarshalsBeforeWritingHeader(t *testing.T) {
+// ★ 调用点一律不接返回值 ⇒ ★ 兜底必须由本包自己写完，★ 且与迁移前
+//
+//	admin.writeJSON 的兜底逐字一致 ★（★ 否则客户端拿到 200 + 空 body、
+//
+//	服务端一条日志都没有 ★）。
+func TestWriteJSON_MarshalFailureFallsBackToLegacy500(t *testing.T) {
 	w := httptest.NewRecorder()
 	// channel 是 json.Marshal 的必失败类型。
-	err := WriteJSON(w, http.StatusOK, map[string]any{"bad": make(chan int)})
-	if err == nil {
-		t.Fatal("expected marshal error for a channel value")
+	WriteJSON(w, http.StatusOK, map[string]any{"bad": make(chan int)})
+	if w.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500", w.Code)
 	}
-	// 编码失败 ⇒ 未提交状态码 ⇒ recorder 默认仍是 200 但 body 为空，
-	// 且本实现不应写入任何响应体。
-	if body := w.Body.String(); body != "" {
-		t.Errorf("marshal failure must not write a body, got %q", body)
+	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
+		t.Errorf("Content-Type = %q, want %q", ct, "application/json")
+	}
+	if got, want := w.Body.String(), `{"error":{"detail":"json marshal failed"}}`; got != want {
+		t.Errorf("body = %q, want the pre-migration fallback %q", got, want)
 	}
 }
 
 // TestWriteJSON_SuccessBodyUnchanged 钉住「成功响应体逐字不变」。
 func TestWriteJSON_SuccessBodyUnchanged(t *testing.T) {
 	w := httptest.NewRecorder()
-	if err := WriteJSON(w, http.StatusOK, map[string]any{"ok": true}); err != nil {
-		t.Fatalf("WriteJSON: %v", err)
-	}
+	WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 	if got := w.Body.String(); got != "{\"ok\":true}\n" {
 		t.Errorf("body = %q, want %q", got, "{\"ok\":true}\n")
 	}
-	if ct := w.Header().Get("Content-Type"); ct != "application/json; charset=utf-8" {
+	// ★ 迁移前 admin 各出口写的是不带 charset 的 "application/json" ★。
+	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
 		t.Errorf("Content-Type = %q", ct)
 	}
 	if w.Code != http.StatusOK {

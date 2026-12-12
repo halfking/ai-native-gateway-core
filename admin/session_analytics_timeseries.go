@@ -227,6 +227,7 @@ func (h *Handler) HandleActivityTrend(w http.ResponseWriter, r *http.Request) {
 
 	series = fillMissingActivityDates(series, filters.dateFrom, filters.dateTo, filters.granularity)
 	summary := calculateActivitySummary(series)
+
 	respPkg.WriteJSON(w, http.StatusOK, ActivityResponse{
 		Granularity: filters.granularity,
 		Series:      series,
@@ -302,6 +303,7 @@ func (h *Handler) HandleCostTrend(w http.ResponseWriter, r *http.Request) {
 
 	series = fillMissingCostDates(series, filters.dateFrom, filters.dateTo, filters.granularity)
 	summary := calculateCostSummary(series)
+
 	respPkg.WriteJSON(w, http.StatusOK, CostResponse{
 		Granularity: filters.granularity,
 		Series:      series,

@@ -177,6 +177,7 @@ func (h *Handler) handleBillingThreeTierSummary(w http.ResponseWriter, r *http.R
 		l := orgLimitAgg + userLimitAgg
 		summary.TenantLimit = &l
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, summary)
 }
 

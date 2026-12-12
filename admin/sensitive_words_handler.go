@@ -62,6 +62,7 @@ func (h *SensitiveWordsHandler) handleReload(w http.ResponseWriter, r *http.Requ
 			return
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"message":    "Sensitive words reloaded",
 		"word_count": h.engine.LoadedWordCount(),
@@ -90,6 +91,7 @@ func (h *SensitiveWordsHandler) handleStatus(w http.ResponseWriter, r *http.Requ
 			Level: c.Level.String(),
 		})
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"word_count": h.engine.LoadedWordCount(),
 		"categories": catList,
@@ -132,6 +134,7 @@ func (h *SensitiveWordsHandler) handleMatch(w http.ResponseWriter, r *http.Reque
 			Level:    m.Category.Level.String(),
 		})
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"matched": len(info) > 0,
 		"count":   len(info),

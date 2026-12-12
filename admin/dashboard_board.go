@@ -250,9 +250,8 @@ func boardSource(fromMinute bool) string {
 // summary's actual origin.
 //
 // ★ 2026-11-24 第二轮：英雄区主源已从 usage_facts 换成**请求级日志**
-//
-//	（owner 拍板「整页切请求级日志」）⇒ 主源标签是 "request_logs"；
-//	"usage_facts" 分支保留给仍在返回该标签的旧降级载荷（读旧缓存时可能命中）。
+//   （owner 拍板「整页切请求级日志」）⇒ 主源标签是 "request_logs"；
+//   "usage_facts" 分支保留给仍在返回该标签的旧降级载荷（读旧缓存时可能命中）。
 func boardSourceForSummary(summary map[string]any, filled bool) string {
 	if filled {
 		if s, _ := summary["summary_source"].(string); s == "request_logs" {

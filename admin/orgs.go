@@ -38,9 +38,9 @@ type orgInfo struct {
 }
 
 type orgWallet struct {
-	BalanceCredits     *int64 `json:"balance_credits"`      // 与租户钱包不同：可 NULL=未配置（展示层按 0 处理）
-	CreditLimitCredits *int64 `json:"credit_limit_credits"` // NULL = 不限制
-	CreditPolicy       string `json:"credit_policy"`        // warn | block
+	BalanceCredits     *int64 `json:"balance_credits"`                // 与租户钱包不同：可 NULL=未配置（展示层按 0 处理）
+	CreditLimitCredits *int64 `json:"credit_limit_credits"`           // NULL = 不限制
+	CreditPolicy       string `json:"credit_policy"`                  // warn | block
 }
 
 type createOrgRequest struct {
@@ -57,7 +57,6 @@ type updateOrgRequest struct {
 }
 
 // updateOrgWalletRequest 钱包调整。
-//
 //	credit_limit_credits 三态（**int64 双指针在 encoding/json 下无法区分
 //	「缺省」与「null」—— 两者都把外层指针置 nil ⇒ 双指针设计是死的）：
 //	  缺省          = 保持现状
@@ -65,9 +64,9 @@ type updateOrgRequest struct {
 //	  "unlimited"   = 设 NULL（不限制）
 //	解析用 creditLimitPayload：json.RawMessage 先收，再按形态分流。
 type updateOrgWalletRequest struct {
-	BalanceCredits     *int64          `json:"balance_credits"`
-	CreditLimitCredits json.RawMessage `json:"credit_limit_credits,omitempty"`
-	CreditPolicy       *string         `json:"credit_policy"`
+	BalanceCredits     *int64           `json:"balance_credits"`
+	CreditLimitCredits json.RawMessage  `json:"credit_limit_credits,omitempty"`
+	CreditPolicy       *string          `json:"credit_policy"`
 }
 
 // parseCreditLimit resolves the three-state limit payload:
@@ -370,14 +369,14 @@ func (h *Handler) orgMemberRows(ctx context.Context, orgID int) ([]map[string]an
 			"id": id, "tenant_id": tenantID, "username": username,
 			"display_name": displayName, "email": email, "role": role, "enabled": enabled,
 			"user_wallet": map[string]any{
-				"balance_credits":      uBal,
+				"balance_credits":     uBal,
 				"credit_limit_credits": uLimit,
-				"credit_policy":        uPolicy,
+				"credit_policy":       uPolicy,
 			},
 			"org_wallet": map[string]any{
-				"balance_credits":      oBal,
+				"balance_credits":     oBal,
 				"credit_limit_credits": oLimit,
-				"credit_policy":        oPolicy,
+				"credit_policy":       oPolicy,
 			},
 		})
 	}

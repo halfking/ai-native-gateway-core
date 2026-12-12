@@ -149,6 +149,7 @@ func (h *Handler) handleSessionCrosstalkCheck(w http.ResponseWriter, r *http.Req
 	if writeAggRowsErr(w, r.Context(), "sessionCrosstalkCheck", rowsErr) {
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"conflicts": conflicts,
 		"count":     len(conflicts),

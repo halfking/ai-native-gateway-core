@@ -325,6 +325,7 @@ func (h *Handler) usageTrendSeries(w http.ResponseWriter, r *http.Request) {
 	if series == nil {
 		series = []usageTrendSeries{}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, usageTrendSeriesResponse{
 		Start:         tr.Start.UTC().Format(time.RFC3339),
 		End:           tr.End.UTC().Format(time.RFC3339),

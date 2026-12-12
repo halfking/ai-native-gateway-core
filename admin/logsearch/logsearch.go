@@ -19,7 +19,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kaixuan/llm-gateway-go/internal/httpx"
 	"github.com/kaixuan/llm-gateway-go/internal/logging"
 	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
@@ -103,6 +102,7 @@ func HandleSearch(w http.ResponseWriter, r *http.Request) {
 		writeInternalTextErr(w, "bleve search error", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, Response{
 		Enabled: true,
 		Total:   env.Total,
@@ -135,10 +135,4 @@ func isTruthy(v string) bool {
 		return true
 	}
 	return false
-}
-
-// writeJSON 薄委托 internal/httpx（2026-09-04 writeJSON 收敛）。
-func writeJSON(w http.ResponseWriter, status int, body interface{}) {
-	//nolint:errcheck // best-effort, matches previous streaming helper
-	httpx.WriteJSON(w, status, "application/json", body)
 }

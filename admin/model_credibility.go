@@ -93,17 +93,17 @@ func (h *Handler) handleModelCredibilityList(w http.ResponseWriter, r *http.Requ
 
 // credibilityCatalogRow is one row of GET /catalog.
 type credibilityCatalogRow struct {
-	CanonicalID    int64    `json:"canonical_id"`
-	CanonicalName  string   `json:"canonical_name"`
-	StandardIQ     float64  `json:"standard_iq"`
-	NodeCount      int      `json:"node_count"`
-	VerifiedCount  int      `json:"verified_count"`
-	SuspectedCount int      `json:"suspected_count"`
-	DilutedCount   int      `json:"diluted_count"`
-	UnknownCount   int      `json:"unknown_count"`
-	MinCredibility *float64 `json:"min_credibility"`
-	AvgCredibility *float64 `json:"avg_credibility"`
-	ProviderCount  int      `json:"provider_count"`
+	CanonicalID      int64   `json:"canonical_id"`
+	CanonicalName    string  `json:"canonical_name"`
+	StandardIQ       float64 `json:"standard_iq"`
+	NodeCount        int     `json:"node_count"`
+	VerifiedCount    int     `json:"verified_count"`
+	SuspectedCount   int     `json:"suspected_count"`
+	DilutedCount     int     `json:"diluted_count"`
+	UnknownCount     int     `json:"unknown_count"`
+	MinCredibility   *float64 `json:"min_credibility"`
+	AvgCredibility   *float64 `json:"avg_credibility"`
+	ProviderCount    int     `json:"provider_count"`
 }
 
 // handleModelCredibilityCatalog returns a per-canonical-model rollup: how many
@@ -176,14 +176,14 @@ func (h *Handler) handleModelCredibilityDetail(w http.ResponseWriter, r *http.Re
 		respPkg.WriteJSONError(w, http.StatusBadRequest, "raw_model_name required", nil)
 		return
 	}
-	var (
-		credibility, identity, capability, consistency, reference *float64
-		verdict, status, reportedModel, fingerprint               string
-		measuredDims                                              int
-		evidence, anomalies                                       []byte
-		measuredAt                                                *string
-	)
-	err = h.db.QueryRow(r.Context(), `
+		var (
+			credibility, identity, capability, consistency, reference *float64
+			verdict, status, reportedModel, fingerprint               string
+			measuredDims                                              int
+			evidence, anomalies                                       []byte
+			measuredAt                                                *string
+		)
+		err = h.db.QueryRow(r.Context(), `
 			SELECT credibility_score::float8,
 			       identity_score::float8,
 			       capability_score::float8,
@@ -207,20 +207,20 @@ func (h *Handler) handleModelCredibilityDetail(w http.ResponseWriter, r *http.Re
 		return
 	}
 	out := map[string]any{
-		"credential_id":       credentialID,
-		"raw_model_name":      rawModel,
-		"credibility_score":   credibility,
-		"identity_score":      identity,
-		"capability_score":    capability,
-		"consistency_score":   consistency,
-		"reference_score":     reference,
-		"verdict":             verdict,
-		"status":              status,
-		"reported_model":      reportedModel,
-		"system_fingerprint":  fingerprint,
+		"credential_id":     credentialID,
+		"raw_model_name":   rawModel,
+		"credibility_score": credibility,
+		"identity_score":    identity,
+		"capability_score":  capability,
+		"consistency_score": consistency,
+		"reference_score":   reference,
+		"verdict":           verdict,
+		"status":            status,
+		"reported_model":    reportedModel,
+		"system_fingerprint": fingerprint,
 		"measured_dimensions": measuredDims,
-		"evidence":            jsonRaw(evidence),
-		"anomalies":           jsonRaw(anomalies),
+		"evidence":          jsonRaw(evidence),
+		"anomalies":         jsonRaw(anomalies),
 	}
 	if measuredAt != nil {
 		out["measured_at"] = *measuredAt

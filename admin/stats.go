@@ -574,6 +574,7 @@ func (h *Handler) handleStatsReconciliationApprove(w http.ResponseWriter, r *htt
 
 	metrics.RecordStatsAdjustment("approve", "committed", int64(approved))
 	metrics.RecordStatsAdjustment("reject", "committed", int64(rejected))
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"approved": approved,
 		"rejected": rejected,

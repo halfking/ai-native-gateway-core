@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/kaixuan/llm-gateway-go/domains/sessionaudit"
-	respPkg "github.com/kaixuan/llm-gateway-go/internal/response" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
+	"github.com/kaixuan/llm-gateway-go/domains/sessionaudit" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // SessionAuditListRequest 审计记录列表请求
@@ -189,15 +189,14 @@ func (h *Handler) handleSessionAuditList(w http.ResponseWriter, r *http.Request)
 		writeInternalErr(w, "internal error (see server logs)", err)
 		return
 	}
-	respPkg.
 
-		// 返回响应
-		WriteJSON(w, http.StatusOK, &SessionAuditListResponse{
-			Records: records,
-			Total:   total,
-			Limit:   req.Limit,
-			Offset:  req.Offset,
-		})
+	// 返回响应
+	respPkg.WriteJSON(w, http.StatusOK, &SessionAuditListResponse{
+		Records: records,
+		Total:   total,
+		Limit:   req.Limit,
+		Offset:  req.Offset,
+	})
 }
 
 // handleSessionAuditGet 获取单条审计记录
@@ -262,6 +261,7 @@ func (h *Handler) handleSessionAuditGet(w http.ResponseWriter, r *http.Request) 
 		respPkg.WriteJSONError(w, http.StatusForbidden, "cross-tenant access denied", nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, record)
 }
 
@@ -418,6 +418,7 @@ func (h *Handler) handleSessionAuditStats(w http.ResponseWriter, r *http.Request
 		writeInternalErr(w, "stats failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, stats)
 }
 

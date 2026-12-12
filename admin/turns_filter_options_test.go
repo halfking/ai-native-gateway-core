@@ -173,7 +173,9 @@ func TestFilterOptionsNeverReturns500(t *testing.T) {
 		t.Fatal("找不到 handleTurnsFilterOptions 的结尾，判据锚点失效")
 	}
 	body := src[i : i+end]
-	if strings.Contains(body, "writeError(w, http.StatusInternalServerError") {
+	// 两种写法都算 500 分支：迁移前的 writeError 与迁移后的 respPkg.WriteJSONError。
+	if strings.Contains(body, "writeError(w, http.StatusInternalServerError") ||
+		strings.Contains(body, "WriteJSONError(w, http.StatusInternalServerError") {
 		t.Error("handleTurnsFilterOptions 里仍有 500 分支：任一维度失败都会让整页报错，" +
 			"而修复前 ss 臂正是这样在冷缓存时连出 3 次 500@12.05s")
 	}

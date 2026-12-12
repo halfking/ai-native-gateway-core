@@ -179,6 +179,7 @@ func (h *Handler) handleDataLifecycleBlobTop(w http.ResponseWriter, r *http.Requ
 	if writeAggRowsErr(w, r.Context(), "dataLifecycle.blobs.top", rows.Err()) {
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, blobTopResponse{
 		Rows:        out,
 		TotalBytes:  totalBytes,

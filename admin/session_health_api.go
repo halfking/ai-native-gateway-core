@@ -86,6 +86,7 @@ func (h *Handler) HandleSessionHealth(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, health)
 }
 
@@ -147,6 +148,7 @@ func (h *Handler) HandleRecomputeSessionHealth(w http.ResponseWriter, r *http.Re
 		ComputedAt:    time.Now(),
 		Penalties:     health.Penalties,
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, response)
 }
 
@@ -465,6 +467,7 @@ func (h *Handler) HandleSessionRecycle(w http.ResponseWriter, r *http.Request) {
 		"gw_session_id", gwSessionID,
 		"operator", body.Operator,
 		"reason", body.Reason)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":        "ok",
 		"gw_session_id": gwSessionID,

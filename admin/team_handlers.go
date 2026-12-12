@@ -19,11 +19,11 @@ func (h *Handler) registerTeamRoutes(mux *http.ServeMux) {
 	// Team CRUD
 	mux.HandleFunc("/api/admin/teams", h.admin(h.handleTeams))
 	mux.HandleFunc("/api/admin/teams/", h.admin(h.handleTeamByID))
-
+	
 	// Member management
 	mux.HandleFunc("/api/admin/teams/members/add", h.admin(h.handleAddTeamMember))
 	mux.HandleFunc("/api/admin/teams/members/remove", h.admin(h.handleRemoveTeamMember))
-
+	
 	// Budget management
 	mux.HandleFunc("/api/admin/teams/budget", h.admin(h.handleTeamBudget))
 	mux.HandleFunc("/api/admin/teams/budget/stats", h.admin(h.handleTeamBudgetStats))
@@ -116,6 +116,7 @@ func (h *Handler) handleCreateTeam(w http.ResponseWriter, r *http.Request, repo 
 		writeInternalWriteErr(w, "failed to commit transaction", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusCreated, teamResponse{
 		ID:          newTeam.ID,
 		Name:        newTeam.Name,
@@ -158,6 +159,7 @@ func (h *Handler) handleListTeams(w http.ResponseWriter, r *http.Request, repo t
 			UpdatedAt:   t.UpdatedAt,
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"teams": response})
 }
 
@@ -221,6 +223,7 @@ func (h *Handler) handleGetTeam(w http.ResponseWriter, r *http.Request, repo tea
 		respPkg.WriteJSONError(w, http.StatusForbidden, "access denied", nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, teamResponse{
 		ID:          t.ID,
 		Name:        t.Name,
@@ -284,6 +287,7 @@ func (h *Handler) handleUpdateTeam(w http.ResponseWriter, r *http.Request, repo 
 		writeInternalWriteErr(w, "failed to commit transaction", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, teamResponse{
 		ID:          t.ID,
 		Name:        t.Name,
@@ -412,9 +416,8 @@ func (h *Handler) handleAddTeamMember(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := repo.AddUserToTeam(ctx, tx, userTeam); err != nil {
-		if pgErr, ok := err.(*pgconn.PgError); ok && pgErr.Code == "23505" {
-			respPkg. // unique_violation
-					WriteJSONError(w, http.StatusConflict, "user already in team", nil)
+		if pgErr, ok := err.(*pgconn.PgError); ok && pgErr.Code == "23505" { // unique_violation
+			respPkg.WriteJSONError(w, http.StatusConflict, "user already in team", nil)
 			return
 		}
 		writeInternalWriteErr(w, "failed to add member", err)
@@ -425,6 +428,7 @@ func (h *Handler) handleAddTeamMember(w http.ResponseWriter, r *http.Request) {
 		writeInternalWriteErr(w, "failed to commit transaction", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 		"id":        userTeam.ID,
 		"user_id":   userTeam.UserID,
@@ -591,6 +595,7 @@ func (h *Handler) handleGetTeamBudget(w http.ResponseWriter, r *http.Request, re
 		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"budget": nil})
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"id":                    budget.ID,
 		"team_id":               budget.TeamID,
@@ -665,6 +670,7 @@ func (h *Handler) handleUpsertTeamBudget(w http.ResponseWriter, r *http.Request,
 		writeInternalWriteErr(w, "failed to commit transaction", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"id":                    budget.ID,
 		"team_id":               budget.TeamID,
@@ -720,6 +726,7 @@ func (h *Handler) handleTeamBudgetStats(w http.ResponseWriter, r *http.Request) 
 		})
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"team_id":               teamID,
 		"enforcement_mode":      verdict.EnforcementMode,

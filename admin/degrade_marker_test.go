@@ -294,7 +294,7 @@ func TestDegradeHelperNeedlesCarryNoArgument(t *testing.T) {
 func hasMarkerNear(lines []string, i int) bool {
 	// A missing relation that immediately returns HTTP 503 cannot look like
 	// a successful empty result. Require both the response and the exit.
-	if i+2 < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[i+1]), "writeError(w, http.StatusServiceUnavailable,") &&
+	if i+2 < len(lines) && isImmediateServiceUnavailable(lines[i+1]) &&
 		strings.TrimSpace(lines[i+2]) == "return" {
 		return true
 	}
@@ -305,6 +305,15 @@ func hasMarkerNear(lines []string, i int) bool {
 		}
 	}
 	return false
+}
+
+// isImmediateServiceUnavailable 认「这一行自己就是 503 响应」的两种写法：迁移前的
+// writeError 与迁移后的 respPkg.WriteJSONError。只认其中一种 ⇒ 另一种写法下的站点
+// 会被当成「200 + 空载荷」误报，而真回 200 的站点在它缺席时也无人拦。
+func isImmediateServiceUnavailable(line string) bool {
+	t := strings.TrimSpace(line)
+	return strings.HasPrefix(t, "writeError(w, http.StatusServiceUnavailable,") ||
+		strings.HasPrefix(t, "respPkg.WriteJSONError(w, http.StatusServiceUnavailable,")
 }
 
 // collectGoFiles 返回 root 下所有 .go 源文件的相对路径（跳过 _test.go 与

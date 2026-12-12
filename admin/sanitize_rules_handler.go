@@ -26,18 +26,17 @@ func (h *Handler) registerSanitizeRuleRoutes(mux *http.ServeMux) {
 // AdminMiddleware authenticates ordinary users as well, so role checks belong here.
 //
 // ★ 2026-11-27 非管理员菜单重构轮：读面档位放宽 ——
-//
-//	「敏感信息规则」菜单本轮对非管理员放开（owner 指令），普通 role=user
-//	需要能看「我为什么被拦」：
-//	  - events（拦截事件，本租户）与 blocked-reviews（拦截审核队列，
-//	    本租户）对 user 开放**只读**；
-//	  - 规则管理面（rules/validate/publish/rollback/versions/instances/
-//	    hardblock/egress 写/output-check 写）仍 super_admin-only；
-//	  - tenant_admin 维持原放行面（eventRead/eventReview/egressReleaseRead/
-//	    blockedReviewRead，租户过滤在各 handler 内收本租户）。
-//	租户过滤真值：listSanitizeRuleEvents / handleBlockedReviews /
-//	handleBlockReviewInsights 对「非 super」一律用 auth.TenantID 收口
-//	（本轮把 IsTenantAdmin 分支扩为「非 super 即收租户」，user 同样命中）。
+//   「敏感信息规则」菜单本轮对非管理员放开（owner 指令），普通 role=user
+//   需要能看「我为什么被拦」：
+//     - events（拦截事件，本租户）与 blocked-reviews（拦截审核队列，
+//       本租户）对 user 开放**只读**；
+//     - 规则管理面（rules/validate/publish/rollback/versions/instances/
+//       hardblock/egress 写/output-check 写）仍 super_admin-only；
+//     - tenant_admin 维持原放行面（eventRead/eventReview/egressReleaseRead/
+//       blockedReviewRead，租户过滤在各 handler 内收本租户）。
+//   租户过滤真值：listSanitizeRuleEvents / handleBlockedReviews /
+//   handleBlockReviewInsights 对「非 super」一律用 auth.TenantID 收口
+//   （本轮把 IsTenantAdmin 分支扩为「非 super 即收租户」，user 同样命中）。
 func (h *Handler) handleSanitizeRules(w http.ResponseWriter, r *http.Request) {
 	auth := GetAuthContext(r)
 	if auth == nil {
@@ -100,10 +99,9 @@ func (h *Handler) handleSanitizeRules(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		snap := h.sanitizeRuleManager.Current()
-		respPkg.
-			// ★ 2026-10-29 输出合规误报轮：★ 补上规则**说明**（★ 事实源 = YAML +
-			// 内建目录；★ 历史规则快照里没有说明 ⇒ 不补的话管理面只能显示规则 ID）。
-			WriteJSON(w, 200, map[string]any{"version": snap.Version, "config": sanitizerules.ApplyRuleDescriptions(snap.Config()), "config_digest": snap.ConfigDigest, "status": h.sanitizeRuleManager.Status()})
+		// ★ 2026-10-29 输出合规误报轮：★ 补上规则**说明**（★ 事实源 = YAML +
+		// 内建目录；★ 历史规则快照里没有说明 ⇒ 不补的话管理面只能显示规则 ID）。
+		respPkg.WriteJSON(w, 200, map[string]any{"version": snap.Version, "config": sanitizerules.ApplyRuleDescriptions(snap.Config()), "config_digest": snap.ConfigDigest, "status": h.sanitizeRuleManager.Status()})
 	case "/validate":
 		if !sanitizeRuleMethod(w, r, http.MethodPost) {
 			return
@@ -252,10 +250,9 @@ func (h *Handler) listSanitizeRuleEvents(w http.ResponseWriter, r *http.Request)
 		writeSanitizeRuleError(w, err)
 		return
 	}
-	respPkg.
-		// Enrich with matched_rule snapshots so reviewers (incl. tenant_admin)
-		// can confirm and correct without loading the full rules editor.
-		WriteJSON(w, 200, map[string]any{"events": enrichSanitizeRuleEvents(r.Context(), h.sanitizeRuleManager.Store(), events)})
+	// Enrich with matched_rule snapshots so reviewers (incl. tenant_admin)
+	// can confirm and correct without loading the full rules editor.
+	respPkg.WriteJSON(w, 200, map[string]any{"events": enrichSanitizeRuleEvents(r.Context(), h.sanitizeRuleManager.Store(), events)})
 }
 func (h *Handler) reviewSanitizeRuleEvent(w http.ResponseWriter, r *http.Request) {
 	if !sanitizeRuleMethod(w, r, http.MethodPost) {

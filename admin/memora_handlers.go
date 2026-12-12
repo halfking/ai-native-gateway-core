@@ -16,8 +16,8 @@ import (
 	"time"
 
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
-	"github.com/kaixuan/llm-gateway-go/domains/memory"
-	respPkg "github.com/kaixuan/llm-gateway-go/internal/response" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
+	"github.com/kaixuan/llm-gateway-go/domains/memory" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // handleMemoraStatus returns the current Memora connectivity status and
@@ -96,10 +96,10 @@ func (h *Handler) handleMemoraStatus(w http.ResponseWriter, r *http.Request) {
 	if h.securityPatternSync != nil {
 		st := h.securityPatternSync.Stats()
 		block := map[string]any{
-			"pulls":           st.Pulls,
-			"observations":    st.Observations,
-			"patterns":        st.Patterns,
-			"errors":          st.Errors,
+			"pulls":          st.Pulls,
+			"observations":   st.Observations,
+			"patterns":       st.Patterns,
+			"errors":         st.Errors,
 			"last_success_at": st.LastSuccessAt,
 		}
 		if st.LastError != "" {
@@ -524,6 +524,7 @@ func (h *Handler) handleMemoraSessions(w http.ResponseWriter, r *http.Request) {
 			topicCount++
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"sessions":        sessions,
 		"hours":           hours,
@@ -912,6 +913,7 @@ func (h *Handler) handleSessionMessages(w http.ResponseWriter, r *http.Request) 
 	if messages == nil {
 		messages = []map[string]any{}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"task_id":                 taskID,
 		"session_id":              nilStr(sessionID),

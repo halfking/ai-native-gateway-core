@@ -146,6 +146,7 @@ func (h *Handler) HandleModelBreakdown(w http.ResponseWriter, r *http.Request) {
 	// 长尾合并（<2%）
 	byModel = mergeLongTail(byModel, 0.02)
 	byProvider = mergeProviderLongTail(byProvider, 0.02)
+
 	respPkg.WriteJSON(w, http.StatusOK, ModelBreakdownResponse{
 		ByModel:    byModel,
 		ByProvider: byProvider,
@@ -189,6 +190,7 @@ func (h *Handler) HandleSessionShape(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "query failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, SessionShapeResponse{
 		RequestCountBuckets: requestBuckets,
 		DurationBuckets:     durationBuckets,
@@ -243,6 +245,7 @@ func (h *Handler) HandleHealthDistribution(w http.ResponseWriter, r *http.Reques
 		writeInternalErr(w, "query failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, response)
 }
 

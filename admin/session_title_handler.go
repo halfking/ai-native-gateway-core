@@ -566,10 +566,9 @@ func (h *Handler) HandleSessionTitleRouter(w http.ResponseWriter, r *http.Reques
 
 	// 检查路径是否包含 /title，如果不包含，说明这不是 title 相关的请求
 	if !strings.Contains(path, "/title") {
-		respPkg.
-			// 不是 title 相关请求，返回 404
-			// 注意：这种情况不应该发生，因为其他 /api/sessions/ 路由应该已经匹配了
-			WriteJSONError(w, http.StatusNotFound, "endpoint not found", nil)
+		// 不是 title 相关请求，返回 404
+		// 注意：这种情况不应该发生，因为其他 /api/sessions/ 路由应该已经匹配了
+		respPkg.WriteJSONError(w, http.StatusNotFound, "endpoint not found", nil)
 		return
 	}
 
@@ -581,8 +580,7 @@ func (h *Handler) HandleSessionTitleRouter(w http.ResponseWriter, r *http.Reques
 	} else if strings.HasSuffix(path, "/title") || strings.HasSuffix(path, "/title/") {
 		h.HandleSessionTitleGet(w, r)
 	} else {
-		respPkg.
-			// 未知的 title 子路径
-			WriteJSONError(w, http.StatusNotFound, "unknown title endpoint", nil)
+		// 未知的 title 子路径
+		respPkg.WriteJSONError(w, http.StatusNotFound, "unknown title endpoint", nil)
 	}
 }

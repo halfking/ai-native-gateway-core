@@ -490,9 +490,8 @@ func (h *Handler) handleReportRollupRun(w http.ResponseWriter, r *http.Request) 
 	stats, err := h.reportRollupWorker.RollupDateDetached(day)
 	if err != nil {
 		slog.Error("report rollup manual run failed", "date", day, "error", err)
-		respPkg.
-			// R65：错误细节（可含 SQL/约束信息）只进日志，不透传响应体。
-			WriteJSONError(w, http.StatusInternalServerError, "report rollup run failed", nil)
+		// R65：错误细节（可含 SQL/约束信息）只进日志，不透传响应体。
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "report rollup run failed", nil)
 		return
 	}
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{

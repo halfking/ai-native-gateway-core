@@ -369,6 +369,7 @@ func (h *Handler) handleForceRecoverSingle(w http.ResponseWriter, r *http.Reques
 		writeInternalWriteErr(w, "force-recover failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"triggered":             true,
 		"credential_id":         credID,

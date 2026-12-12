@@ -532,6 +532,7 @@ func (h *Handler) getTenant(w http.ResponseWriter, r *http.Request, code string)
 	_ = h.db.QueryRow(ctx, `
 		SELECT COALESCE(SUM(COALESCE(total_requests, 0)), 0) FROM api_keys WHERE tenant_id = $1
 	`, code).Scan(&t.TotalRequests)
+
 	respPkg.WriteJSON(w, http.StatusOK, t)
 }
 
@@ -1019,6 +1020,7 @@ func (h *Handler) getTenantStats(w http.ResponseWriter, r *http.Request, code st
 	if s.Daily == nil {
 		s.Daily = []tenantDailyStat{}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, s)
 }
 

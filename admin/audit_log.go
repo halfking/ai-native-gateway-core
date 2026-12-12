@@ -130,6 +130,7 @@ func (h *Handler) handleListAuditLogs(w http.ResponseWriter, r *http.Request) {
 	if entries == nil {
 		entries = []auditLogEntry{}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"total":   total,
 		"page":    page,

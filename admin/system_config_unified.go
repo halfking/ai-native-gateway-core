@@ -102,6 +102,7 @@ func (h *Handler) handleSystemConfigUnified(w http.ResponseWriter, r *http.Reque
 		AuthConfig:  h.getAuthConfigSection(ctx),
 		CollectedAt: nowUTC(),
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 

@@ -203,16 +203,15 @@ func serveSessionTurnsListDB(db sessionTurnsDB, secret string, w http.ResponseWr
 			TurnNo: items[len(items)-1].TurnNo, TS: time.Now(),
 		}, []byte(secret))
 	}
-	respPkg.
-		// W1.3: list is metadata-primary, but body_status collapses "never captured"
-		// with "consent off". Surface consent explicitly so UI is not silently empty.
-		WriteJSON(w, http.StatusOK, map[string]any{
-			"session_id":        sessionID,
-			"turns":             items,
-			"has_more":          hasMore,
-			"next_cursor":       nextCursor,
-			"recording_consent": settings.RecordingConsentEnabled(tenantID),
-		})
+	// W1.3: list is metadata-primary, but body_status collapses "never captured"
+	// with "consent off". Surface consent explicitly so UI is not silently empty.
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
+		"session_id":        sessionID,
+		"turns":             items,
+		"has_more":          hasMore,
+		"next_cursor":       nextCursor,
+		"recording_consent": settings.RecordingConsentEnabled(tenantID),
+	})
 }
 
 // turnDetailV2Response 是 serveSessionTurnDetail 返回给前端 SessionTurnDrawer 的嵌套形状。
@@ -908,6 +907,7 @@ func (h *Handler) serveSessionInstantSummary(w http.ResponseWriter, r *http.Requ
 		// 会话记录不存在（V2 影子写可能未写入），但总结结果仍返回给前端。
 		now = time.Time{}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"title":                summary.Title,
 		"summary":              summary.Summary,

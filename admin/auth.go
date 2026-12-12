@@ -189,10 +189,9 @@ func AdminMiddleware(next http.HandlerFunc, db *pgxpool.Pool, secretKey string) 
 				return
 			}
 		}
-		respPkg.
 
-			// No valid JWT → 401
-			WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
+		// No valid JWT → 401
+		respPkg.WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
 	}
 }
 
@@ -298,9 +297,8 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
-	if h.authDB() == nil {
-		respPkg. //窄口注入（单测pgxmock）或真实连接池，二者其一非nil即可
-				WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
+	if h.authDB() == nil { //窄口注入（单测pgxmock）或真实连接池，二者其一非nil即可
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 
@@ -440,6 +438,7 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 				// Dual-write (rule 20 §6.1): set HttpOnly cookie AND return access_token。
 				// remember_me=false → 会话级 cookie（无 Max-Age/Expires，关掉即失效）。
 				setSessionCookieRemember(w, r, sessionToken, expiresAt, req.RememberMe)
+
 				respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 					"access_token": sessionToken,
 					"token_type":   result.TokenType,
@@ -621,6 +620,7 @@ func (h *Handler) handleLogin(w http.ResponseWriter, r *http.Request) {
 		respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to create key", nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, keyCreatedResponse{
 		APIKey:    raw,
 		KeyPrefix: keyPrefix,
@@ -728,10 +728,9 @@ func tenantAdminOrSuperAdmin(next http.HandlerFunc, db *pgxpool.Pool, secretKey,
 			return
 		case claims.Role == "tenant_admin":
 			if claims.TenantID == "" {
-				respPkg.
-					// tenant_admin without a tenant binding cannot be safely
-					// isolated — refuse rather than risk bypass.
-					WriteJSONError(w, http.StatusForbidden, "tenant_admin must have a tenant binding to access "+label, nil)
+				// tenant_admin without a tenant binding cannot be safely
+				// isolated — refuse rather than risk bypass.
+				respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin must have a tenant binding to access "+label, nil)
 				return
 			}
 			authReq := SetAuthContext(r, &AuthContext{
@@ -784,10 +783,9 @@ func formatAnomalyOrSuperAdmin(next http.HandlerFunc, db *pgxpool.Pool, secretKe
 		switch {
 		case claims.Role == "super_admin" || claims.Role == "admin_key" || claims.Role == "tenant_admin":
 			if claims.Role == "tenant_admin" && claims.TenantID == "" {
-				respPkg.
-					// 同 tenantAdminOrSuperAdmin：无租户绑定的 tenant_admin
-					// 无法安全隔离 ⇒ 拒绝而非冒 bypass 风险。
-					WriteJSONError(w, http.StatusForbidden, "tenant_admin must have a tenant binding to access format-anomalies", nil)
+				// 同 tenantAdminOrSuperAdmin：无租户绑定的 tenant_admin
+				// 无法安全隔离 ⇒ 拒绝而非冒 bypass 风险。
+				respPkg.WriteJSONError(w, http.StatusForbidden, "tenant_admin must have a tenant binding to access format-anomalies", nil)
 				return
 			}
 			authReq := SetAuthContext(r, &AuthContext{
@@ -809,10 +807,9 @@ func formatAnomalyOrSuperAdmin(next http.HandlerFunc, db *pgxpool.Pool, secretKe
 				return
 			}
 			if claims.TenantID == "" {
-				respPkg.
-					// user 档必须有租户绑定：无租户 ⇒ 无法收窄 ⇒ 拒绝
-					//（否则 formatAnomalyTenantID 会退化为空串 = bypass RLS）。
-					WriteJSONError(w, http.StatusForbidden, "user must have a tenant binding to access format-anomalies", nil)
+				// user 档必须有租户绑定：无租户 ⇒ 无法收窄 ⇒ 拒绝
+				//（否则 formatAnomalyTenantID 会退化为空串 = bypass RLS）。
+				respPkg.WriteJSONError(w, http.StatusForbidden, "user must have a tenant binding to access format-anomalies", nil)
 				return
 			}
 			authReq := SetAuthContext(r, &AuthContext{
@@ -895,9 +892,8 @@ func modelCatalogReadGate(next http.HandlerFunc, db *pgxpool.Pool, secretKey str
 				return
 			}
 			if claims.TenantID == "" {
-				respPkg.
-					// user 档必须有租户绑定（与 formatAnomalyOrSuperAdmin 同判据）。
-					WriteJSONError(w, http.StatusForbidden, "user must have a tenant binding to access model catalog", nil)
+				// user 档必须有租户绑定（与 formatAnomalyOrSuperAdmin 同判据）。
+				respPkg.WriteJSONError(w, http.StatusForbidden, "user must have a tenant binding to access model catalog", nil)
 				return
 			}
 			authReq := SetAuthContext(r, &AuthContext{
@@ -955,10 +951,9 @@ func SuperAdminMiddleware(next http.HandlerFunc, db *pgxpool.Pool, secretKey str
 				return
 			}
 		}
-		respPkg.
 
-			// No valid JWT → 401
-			WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
+		// No valid JWT → 401
+		respPkg.WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
 	}
 }
 

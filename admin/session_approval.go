@@ -161,6 +161,7 @@ func (h *Handler) handleApprovalList(w http.ResponseWriter, r *http.Request) {
 
 		items = append(items, item)
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, &ApprovalListResponse{
 		Approvals: items,
 		Total:     len(items), // 简化实现，未查询总数
@@ -216,6 +217,7 @@ func (h *Handler) handleApprovalGet(w http.ResponseWriter, r *http.Request) {
 	if record.Snapshot != nil {
 		item.ClientInfo = &record.Snapshot.ClientInfo
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, item)
 }
 
@@ -264,6 +266,7 @@ func (h *Handler) handleApprovalApprove(w http.ResponseWriter, r *http.Request) 
 		respPkg.WriteJSONError(w, status, fmt.Sprintf("approve failed: %v", err), nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, &ApprovalActionResponse{
 		Success:    true,
 		ApprovalID: approvalID,
@@ -317,6 +320,7 @@ func (h *Handler) handleApprovalReject(w http.ResponseWriter, r *http.Request) {
 		respPkg.WriteJSONError(w, status, fmt.Sprintf("reject failed: %v", err), nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, &ApprovalActionResponse{
 		Success:    true,
 		ApprovalID: approvalID,
@@ -353,9 +357,8 @@ func (h *Handler) handleApprovalStatus(w http.ResponseWriter, r *http.Request) {
 	// 从 JWT/AuthContext 拿租户，绝不信客户端 header。
 	callerTenant := ApprovalCallerTenantID(r)
 	if callerTenant == "" || callerTenant == "default" {
-		respPkg.
-			// 没有任何 auth context —— 视为匿名窥探，统一 404 不暴露信息
-			WriteJSONError(w, http.StatusNotFound, "approval not found", nil)
+		// 没有任何 auth context —— 视为匿名窥探，统一 404 不暴露信息
+		respPkg.WriteJSONError(w, http.StatusNotFound, "approval not found", nil)
 		return
 	}
 
@@ -384,6 +387,7 @@ func (h *Handler) handleApprovalStatus(w http.ResponseWriter, r *http.Request) {
 			resp.TimeLeft = "已超时"
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 

@@ -114,6 +114,7 @@ func (h *Handler) v1ApplyForkey(w http.ResponseWriter, r *http.Request) {
 		respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to submit application", nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 		"application_id": appID,
 		"status":         "pending",
@@ -175,5 +176,6 @@ func (h *Handler) v1GetApplicationStatus(w http.ResponseWriter, r *http.Request)
 	case "expired":
 		resp["message"] = "申请已过期，请重新提交"
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }

@@ -32,8 +32,8 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/kaixuan/llm-gateway-go/domains/hooks/compression"
-	respPkg "github.com/kaixuan/llm-gateway-go/internal/response" //nolint:depguard // C7 preview reuses the compression primitives directly
+	"github.com/kaixuan/llm-gateway-go/domains/hooks/compression" //nolint:depguard // C7 preview reuses the compression primitives directly
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // maxPreviewBodyBytes caps the accepted payload. Compression previews are
@@ -170,6 +170,7 @@ func (h *CompressionPreviewHandler) handlePreview(w http.ResponseWriter, r *http
 			"so the reported strategy/bytes reflect the mechanical-trim fallback that applies " +
 			"when the summary fails or the C1 breaker is open. Actual savings are typically larger."
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"preview": result,
 		"note":    note,

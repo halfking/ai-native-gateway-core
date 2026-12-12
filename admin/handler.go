@@ -39,7 +39,6 @@ import (
 	"github.com/kaixuan/llm-gateway-go/domains/stats/boardcache"
 	v2 "github.com/kaixuan/llm-gateway-go/domains/ursm/v2"
 	"github.com/kaixuan/llm-gateway-go/internal/distlock" // 2026-08-19 title-gen per-session distributed lock
-	"github.com/kaixuan/llm-gateway-go/internal/httpx"
 	"github.com/kaixuan/llm-gateway-go/internal/jsonbody"
 	"github.com/kaixuan/llm-gateway-go/internal/reqprobe"
 	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
@@ -2066,38 +2065,6 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	h.RegisterCapabilityRoutes(mux)
 }
 
-// writeJSON 写 JSON 响应；marshal 失败时记日志并返回 500 兜底体。
-// 薄委托 internal/httpx（2026-09-04 writeJSON 收敛），错误分支语义保留在本地。
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	// 2026-10-15（r1033）：v1 停更告示头已从中央出口退役——新判据
-	// （admin/data_horizon.go）要查 DB，不能挂在每个 JSON 响应上；头只在
-	// /api/admin/data-horizon 端点自身携带。
-	if err := httpx.WriteJSON(w, status, "application/json", v); err != nil {
-		slog.Error("json marshal failed", "error", err)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusInternalServerError)
-		//nolint:errcheck // HTTP write error non-recoverable
-		w.Write([]byte(`{"error":{"detail":"json marshal failed"}}`))
-		return
-	}
-}
-
-func writeError(w http.ResponseWriter, status int, msg string) {
-	respPkg.WriteJSON(w, status, map[string]any{
-		"error": map[string]string{"detail": msg},
-	})
-}
-
-// writeErrorWithCode 返回带 error_code 的错误响应（V3.2 契约）。
-func writeErrorWithCode(w http.ResponseWriter, status int, code, msg string) {
-	respPkg.WriteJSON(w, status, map[string]any{
-		"error": map[string]string{
-			"code":   code,
-			"detail": msg,
-		},
-	})
-}
-
 func readJSONRequired(r *http.Request, v any) error {
 	if r == nil || r.Body == nil {
 		return jsonbody.ErrEmptyBody
@@ -2211,6 +2178,7 @@ func (h *Handler) getDefaultLimits(w http.ResponseWriter, r *http.Request) {
 			tpm = &v
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"rate_limit_rpm":        rpm,
 		"rate_limit_concurrent": concurrent,
@@ -2255,6 +2223,7 @@ func (h *Handler) setDefaultLimits(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":                "ok",
 		"rate_limit_rpm":        req.RateLimitRPM,

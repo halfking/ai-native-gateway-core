@@ -177,6 +177,7 @@ func (h *Handler) listCatalog(w http.ResponseWriter, r *http.Request) {
 		respPkg.WriteJSON(w, http.StatusOK, grouped)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, entries)
 }
 

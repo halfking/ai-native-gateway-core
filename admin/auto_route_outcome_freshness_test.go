@@ -359,11 +359,16 @@ func TestAutoRouteFreshnessMountedOnEveryNamedHandler(t *testing.T) {
 //	A. writeJSONOk(w, map[string]any{..., "outcome_source": ...})  — literal
 //	B. out["outcome_source"] = ...; writeJSONOk(w, out)             — index assign
 //
+// Since the writeJSON migration both read respPkg.WriteJSON(w, http.StatusOK, …);
+// responsePayloadOf accepts either spelling.
+//
 // The callee is matched as an *ast.Ident because writeJSONOk is a PACKAGE-level
 // function, not a method. The first version of this guard matched only
 // *ast.SelectorExpr and therefore found zero mounts in a file that had all three
 // — a guard that reports "missing" for something that is present trains its
-// reader to ignore it, which is worse than having no guard.
+// reader to ignore it, which is worse than having no guard. The migration
+// renamed the callee without touching this file and disarmed it the same way,
+// so both the Ident and the qualified form are accepted again.
 //
 // Matching is structural: reformatting, key reordering and re-wrapping do not
 // break it, while deleting the mount does. A substring search over the file
@@ -381,13 +386,14 @@ func hasFreshnessKey(body *ast.BlockStmt) bool {
 	ast.Inspect(body, func(n ast.Node) bool {
 		switch node := n.(type) {
 		case *ast.CallExpr:
-			if !isWriteJSONOk(node) || len(node.Args) != 2 {
+			payload, ok := responsePayloadOf(node)
+			if !ok {
 				return true
 			}
-			if id, ok := node.Args[1].(*ast.Ident); ok {
+			if id, ok := payload.(*ast.Ident); ok {
 				envelopes[id.Name] = true
 			}
-			lit, ok := node.Args[1].(*ast.CompositeLit)
+			lit, ok := payload.(*ast.CompositeLit)
 			if !ok {
 				return true
 			}
@@ -431,18 +437,32 @@ func hasFreshnessKey(body *ast.BlockStmt) bool {
 	return false
 }
 
-// isWriteJSONOk reports whether call is a call to the package-level
-// writeJSONOk helper, matching either an Ident (package func) or a
-// SelectorExpr (a method or a qualified name) so a future move to a method
-// does not silently disarm the guard.
-func isWriteJSONOk(call *ast.CallExpr) bool {
+// responsePayloadOf returns the payload argument of a call that writes the
+// handler's 200 response, in either spelling the package has used:
+//
+//	A. writeJSONOk(w, payload)                       — 2 arguments
+//	B. respPkg.WriteJSON(w, http.StatusOK, payload)  — migrated form, 3 arguments
+//
+// The callee is matched by name through both an Ident (package func) and a
+// SelectorExpr (a method or a qualified name) so a future move does not
+// silently disarm the guard.
+func responsePayloadOf(call *ast.CallExpr) (ast.Expr, bool) {
+	name := ""
 	switch fun := call.Fun.(type) {
 	case *ast.Ident:
-		return fun.Name == "writeJSONOk"
+		name = fun.Name
 	case *ast.SelectorExpr:
-		return fun.Sel.Name == "writeJSONOk"
+		name = fun.Sel.Name
 	}
-	return false
+	switch {
+	case name == "writeJSONOk" && len(call.Args) == 2:
+		return call.Args[1], true
+	case name == "WriteJSON" && len(call.Args) == 3:
+		if status, ok := call.Args[1].(*ast.SelectorExpr); ok && status.Sel.Name == "StatusOK" {
+			return call.Args[2], true
+		}
+	}
+	return nil, false
 }
 
 // TestOutcomeFreshnessKeysAreJSONTagged pins the wire names. These are the API

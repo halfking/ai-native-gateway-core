@@ -13,9 +13,9 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/domains/providerprofile"
 	"github.com/kaixuan/llm-gateway-go/domains/requestjourney"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
-	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 const attemptQualityAPIPath = "/api/admin/quality/attempts"

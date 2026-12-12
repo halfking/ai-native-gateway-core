@@ -139,6 +139,7 @@ func (h *Handler) listChannelCustomers(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "scan failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, customers)
 }
 
@@ -199,6 +200,7 @@ func (h *Handler) getChannelCustomerStats(w http.ResponseWriter, r *http.Request
 		writeInternalTextErr(w, "Query error", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, s)
 }
 
@@ -250,6 +252,7 @@ func (h *Handler) getChannelStats(w http.ResponseWriter, r *http.Request) {
 		writeInternalTextErr(w, "Query error", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, s)
 }
 
@@ -329,5 +332,6 @@ func (h *Handler) listChannelCustomerSessions(w http.ResponseWriter, r *http.Req
 		writeInternalErr(w, "scan failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, sessions)
 }

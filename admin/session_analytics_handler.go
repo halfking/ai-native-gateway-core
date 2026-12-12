@@ -367,6 +367,7 @@ func (h *Handler) HandleSessionAnalyticsList(w http.ResponseWriter, r *http.Requ
 		writeInternalErr(w, "session analytics list failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"sessions":  sessions,
 		"page":      page,
@@ -520,6 +521,7 @@ func (h *Handler) HandleSessionAnalyticsDetail(w http.ResponseWriter, r *http.Re
 		respPkg.WriteJSONError(w, http.StatusNotFound, "session not found", nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, AnalyticsSessionDetail{
 		Summary:  summary,
 		Timeline: timeline,

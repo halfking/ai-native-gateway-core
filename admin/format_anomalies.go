@@ -188,6 +188,7 @@ func (h *Handler) handleFormatAnomalies(w http.ResponseWriter, r *http.Request) 
 		writeInternalErr(w, "list query failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"anomalies": items,
 		"count":     total,
@@ -265,6 +266,7 @@ func (h *Handler) handleFormatAnomalySummary(w http.ResponseWriter, r *http.Requ
 		writeInternalErr(w, "summary query failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"summaries": summaries,
 		"count":     len(summaries),

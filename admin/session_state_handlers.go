@@ -163,6 +163,7 @@ func (h *Handler) handleListSessions(w http.ResponseWriter, r *http.Request) {
 	if len(items) > limit {
 		items = items[:limit]
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, sessionListResponse{Sessions: items, Total: len(items)})
 }
 

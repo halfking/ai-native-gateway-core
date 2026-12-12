@@ -104,6 +104,7 @@ func (h *HealthCheckHandler) List(w http.ResponseWriter, r *http.Request) {
 			slog.Warn("health check list: summary rows iteration aborted; counts partial", "error", err)
 		}
 	}
+
 	respPkg.WriteJSON(w, 200, map[string]any{"items": results, "summary": summary})
 }
 

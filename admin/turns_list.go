@@ -197,6 +197,7 @@ func (h *Handler) handleTurnsList(w http.ResponseWriter, r *http.Request) {
 			TS:        last.Ts,
 		}, []byte(h.secret))
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"items":       items,
 		"has_more":    hasMore,

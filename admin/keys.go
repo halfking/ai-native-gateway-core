@@ -596,21 +596,20 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "query failed", err)
 		return
 	}
-	respPkg.
 
-		// ★ 2026-11-17（12h 审计）：补上 key_alias / remark。
-		//   简易模式签发页（SimpleKeysView）按「客户端」「备注」两行展示这两个字段，
-		//   前端 API 契约（KeyCreatedResponse）也声明了它们 ⇒ 但本响应从不发 ⇒
-		//   前端读到 undefined ⇒ 「客户端」行永远空白、「备注」行永不渲染。
-		//   数据本来就在手上（alias / remark 就是刚插入的那两个列）⇒ 直接回。
-		WriteJSON(w, http.StatusOK, map[string]any{
-			"id":         id,
-			"api_key":    raw,
-			"key_prefix": keyPrefix,
-			"key_alias":  alias,
-			"remark":     remark,
-			"message":    "ok",
-		})
+	// ★ 2026-11-17（12h 审计）：补上 key_alias / remark。
+	//   简易模式签发页（SimpleKeysView）按「客户端」「备注」两行展示这两个字段，
+	//   前端 API 契约（KeyCreatedResponse）也声明了它们 ⇒ 但本响应从不发 ⇒
+	//   前端读到 undefined ⇒ 「客户端」行永远空白、「备注」行永不渲染。
+	//   数据本来就在手上（alias / remark 就是刚插入的那两个列）⇒ 直接回。
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
+		"id":         id,
+		"api_key":    raw,
+		"key_prefix": keyPrefix,
+		"key_alias":  alias,
+		"remark":     remark,
+		"message":    "ok",
+	})
 }
 
 // insertAPIKeySQL 是 createKey 的落库语句；withTeam 为真才带 team_id 列（第 11 个参数）。
@@ -809,6 +808,7 @@ func (h *Handler) lookupKeyConflict(w http.ResponseWriter, r *http.Request) {
 		conflictResp["expires_at"] = expiresAt
 		conflictResp["owner_user"] = derefStr(owner)
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"conflict":         conflictResp,
 		"application_code": appCode,
@@ -1158,6 +1158,7 @@ func (h *Handler) updateKeyLimits(w http.ResponseWriter, r *http.Request, id int
 	// the credential Limiter resize this key's per-key semaphore (see
 	// Limiter.Key).
 	h.invalidateKeyCache(id)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":                "ok",
 		"id":                    id,
@@ -1223,6 +1224,7 @@ func (h *Handler) updateKeyCapabilities(w http.ResponseWriter, r *http.Request, 
 	}
 
 	h.invalidateKeyCache(id)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":       "ok",
 		"id":           id,
@@ -1698,6 +1700,7 @@ func (h *Handler) approveKeyApplication(w http.ResponseWriter, r *http.Request, 
 		SET status = 'approved', issued_key_id = $1, admin_notes = $2, reviewed_by = $3, reviewed_at = now(), updated_at = now()
 		WHERE id = $4::uuid
 	`, keyID, notes, reviewer, appID.String())
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"application_id": appID.String(),
 		"status":         "approved",
@@ -1743,6 +1746,7 @@ func (h *Handler) rejectKeyApplication(w http.ResponseWriter, r *http.Request, a
 		SET status = 'rejected', admin_notes = $1, reviewed_by = $2, reviewed_at = now(), updated_at = now()
 		WHERE id = $3::uuid
 	`, notes, reviewer, appID.String())
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"application_id": appID.String(),
 		"status":         "rejected",
@@ -1786,6 +1790,7 @@ func (h *Handler) adminApplyForKey(w http.ResponseWriter, r *http.Request) {
 		respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to create key", nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 		"id":               keyID,
 		"key_prefix":       keyPrefix,

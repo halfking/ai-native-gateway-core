@@ -151,6 +151,7 @@ func (h *Handler) handleAnalyticsDetail(w http.ResponseWriter, r *http.Request) 
 		DegradedTrends: degradedTrends,
 		DegradedCross:  degradedCross,
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, payload)
 }
 

@@ -36,6 +36,7 @@ func (api *ToolRegistryAPI) HandleReload(w http.ResponseWriter, r *http.Request)
 		writeInternalErrStr(w, "Failed to reload tool registry", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":  "ok",
 		"message": "Tool registry reloaded successfully",
@@ -65,6 +66,7 @@ func (api *ToolRegistryAPI) HandleList(w http.ResponseWriter, r *http.Request) {
 			writeInternalErrStr(w, "Failed to list tools", err)
 			return
 		}
+
 		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"tools":     tools,
 			"count":     len(tools),
@@ -120,5 +122,6 @@ func (api *ToolRegistryAPI) HandleGet(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, tool)
 }

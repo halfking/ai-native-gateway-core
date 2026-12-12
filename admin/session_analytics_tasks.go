@@ -232,6 +232,7 @@ func (h *Handler) handleTaskAnalyticsList(w http.ResponseWriter, r *http.Request
 	if writeAggRowsErr(w, r.Context(), "session analytics tasks", rows.Err()) {
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, &TaskAnalyticsListResponse{
 		Tasks:       tasks,
 		Total:       total,
@@ -462,5 +463,6 @@ func (h *Handler) handleTaskAnalyticsDetail(w http.ResponseWriter, r *http.Reque
 	if resp.RecentSessions == nil {
 		resp.RecentSessions = []RecentSessionItem{}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }

@@ -835,6 +835,7 @@ func (h *Handler) handleModulesGet(w http.ResponseWriter, r *http.Request) {
 			"spec":   sp,
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"module": statusMap[found.Key],
 		"config": config,
@@ -1356,6 +1357,7 @@ func (h *Handler) feishuBotConfigSummary(w http.ResponseWriter, r *http.Request)
 	summary["commands_admin_only"] = readBool("feishu_bot.commands.admin_only")
 	summary["signature_required"] = readBool("feishu_bot.signature_required")
 	summary["timestamp_window_sec"] = readInt("feishu_bot.timestamp_window_seconds")
+
 	respPkg.WriteJSON(w, http.StatusOK, summary)
 }
 

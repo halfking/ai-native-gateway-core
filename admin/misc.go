@@ -299,6 +299,7 @@ func (h *Handler) createTag(ctx context.Context, w http.ResponseWriter, r *http.
 			WHERE id = ANY($2)
 		`, fmt.Sprintf(`["%s"]`, req.Tag), req.Models)
 	}
+
 	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 		"tag":     req.Tag,
 		"models":  len(req.Models),
@@ -419,6 +420,7 @@ func (h *Handler) handleSystemTasks(w http.ResponseWriter, r *http.Request) {
 		"alive":         h.credCycler != nil,
 		"last_check_at": lastCyclerVal,
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"discovery":     discovery,
 		"probe_loop":    probeLoop,

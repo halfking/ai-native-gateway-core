@@ -226,6 +226,7 @@ func (h *Handler) handleNoTopicSessionMessages(w http.ResponseWriter, r *http.Re
 	if title, ok := h.loadStoredSessionTitle(ctx, virtualTaskID, ""); ok {
 		resp["title"] = title
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
@@ -291,6 +292,7 @@ func (h *Handler) handleNoTopicSessionSummarizeTitle(w http.ResponseWriter, r *h
 		respPkg.WriteJSONError(w, http.StatusInternalServerError, "保存标题失败", nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, sessionTitleResponse{
 		Title: title,
 		Meta: sessionTitleMeta{

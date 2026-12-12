@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -20,7 +21,6 @@ import (
 
 	"github.com/kaixuan/llm-gateway-go/internal/distlock"
 	"github.com/kaixuan/llm-gateway-go/internal/observability"
-	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 const (
@@ -499,6 +499,7 @@ func (h *Handler) handleSessionTitleUpdate(w http.ResponseWriter, r *http.Reques
 		writeInternalWriteErr(w, "save title", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"task_id":           taskID,
 		"scoped_session_id": scopedKey,
@@ -679,6 +680,7 @@ func (h *Handler) handleSessionTitlesBatch(w http.ResponseWriter, r *http.Reques
 	titles := h.loadSessionTitlesBatch(ctx, pairs)
 	slog.Debug("admin titles batch lookup",
 		"requested", len(body.Keys), "unique", len(pairs), "found", len(titles))
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"titles": titles,
 	})

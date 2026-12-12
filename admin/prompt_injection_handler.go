@@ -307,6 +307,7 @@ func (h *PromptInjectionHandler) getPolicy(w http.ResponseWriter, r *http.Reques
 		writeInternalErrStr(w, "Failed to get policy", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, policy)
 }
 
@@ -415,6 +416,7 @@ func (h *PromptInjectionHandler) updatePolicy(w http.ResponseWriter, r *http.Req
 		writeInternalWriteErrStr(w, "Failed to update policy", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"message": "Policy updated successfully", "policy_id": policyID})
 }
 
@@ -560,6 +562,7 @@ func (h *PromptInjectionHandler) getRule(w http.ResponseWriter, r *http.Request,
 		writeInternalErrStr(w, "Failed to get rule", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, rule)
 }
 
@@ -623,6 +626,7 @@ func (h *PromptInjectionHandler) listRules(w http.ResponseWriter, r *http.Reques
 		writeInternalErrStr(w, "Failed to iterate rules", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"rules": rules, "count": len(rules)})
 }
 
@@ -653,6 +657,7 @@ func (h *PromptInjectionHandler) createRule(w http.ResponseWriter, r *http.Reque
 		writeInternalWriteErrStr(w, "Failed to create rule", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusCreated, map[string]interface{}{"message": "Rule created", "rule_id": ruleID})
 }
 
@@ -697,11 +702,10 @@ func (h *PromptInjectionHandler) updateRule(w http.ResponseWriter, r *http.Reque
 		add("examples", pq.Array(*patch.Examples))
 	}
 	if len(sets) == 0 {
-		respPkg.
-			// 空补丁：旧实现会把整行清零（pattern=''、enabled=false…）。现在明确拒绝。
-			WriteJSON(w, http.StatusBadRequest, map[string]string{
-				"error": "no updatable fields supplied (expected at least one of: pattern, description, severity, enabled, case_sensitive, action_override, tags, examples)",
-			})
+		// 空补丁：旧实现会把整行清零（pattern=''、enabled=false…）。现在明确拒绝。
+		respPkg.WriteJSON(w, http.StatusBadRequest, map[string]string{
+			"error": "no updatable fields supplied (expected at least one of: pattern, description, severity, enabled, case_sensitive, action_override, tags, examples)",
+		})
 		return
 	}
 
@@ -721,6 +725,7 @@ func (h *PromptInjectionHandler) updateRule(w http.ResponseWriter, r *http.Reque
 		respPkg.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "Rule not found or is a system rule"})
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "Rule updated"})
 }
 
@@ -738,6 +743,7 @@ func (h *PromptInjectionHandler) deleteRule(w http.ResponseWriter, r *http.Reque
 		respPkg.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "Rule not found or is a system rule"})
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "Rule deleted"})
 }
 
@@ -778,6 +784,7 @@ func (h *PromptInjectionHandler) toggleRule(w http.ResponseWriter, r *http.Reque
 		respPkg.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "Rule not found"})
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "Rule toggled"})
 }
 
@@ -929,6 +936,7 @@ func (h *PromptInjectionHandler) handleDetections(w http.ResponseWriter, r *http
 		writeInternalErrStr(w, "Failed to iterate detections", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"detections": detections, "page": page, "page_size": pageSize, "total": total,
 	})
@@ -977,6 +985,7 @@ func (h *PromptInjectionHandler) handleStats(w http.ResponseWriter, r *http.Requ
 		writeInternalErrStr(w, "Failed to get stats", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, stats)
 }
 
@@ -1087,6 +1096,7 @@ func (h *PromptInjectionHandler) listEngines(w http.ResponseWriter, r *http.Requ
 		writeInternalErrStr(w, "Failed to iterate engines", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"engines": engines, "count": len(engines)})
 }
 
@@ -1119,6 +1129,7 @@ func (h *PromptInjectionHandler) getEngine(w http.ResponseWriter, r *http.Reques
 		writeInternalErrStr(w, "Failed to get engine", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, e)
 }
 
@@ -1154,6 +1165,7 @@ func (h *PromptInjectionHandler) createEngine(w http.ResponseWriter, r *http.Req
 		writeInternalWriteErrStr(w, "Failed to create engine", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusCreated, map[string]interface{}{"message": "Engine created", "engine_id": engineID})
 }
 
@@ -1186,6 +1198,7 @@ func (h *PromptInjectionHandler) updateEngine(w http.ResponseWriter, r *http.Req
 		respPkg.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "Engine not found"})
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "Engine updated"})
 }
 
@@ -1203,6 +1216,7 @@ func (h *PromptInjectionHandler) deleteEngine(w http.ResponseWriter, r *http.Req
 		respPkg.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "Engine not found"})
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "Engine deleted"})
 }
 
@@ -1231,16 +1245,15 @@ func (h *PromptInjectionHandler) testEngine(w http.ResponseWriter, r *http.Reque
 		respPkg.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "Engine not found"})
 		return
 	}
-	respPkg.
 
-		// TODO: 调用 LLM 进行测试
-		WriteJSON(w, http.StatusOK, map[string]interface{}{
-			"engine_id":   e.ID,
-			"engine_name": e.EngineName,
-			"test_input":  req.TestInput,
-			"status":      "pending",
-			"message":     "LLM test integration pending",
-		})
+	// TODO: 调用 LLM 进行测试
+	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
+		"engine_id":   e.ID,
+		"engine_name": e.EngineName,
+		"test_input":  req.TestInput,
+		"status":      "pending",
+		"message":     "LLM test integration pending",
+	})
 }
 
 // ==================== 严重等级矩阵 ====================
@@ -1301,6 +1314,7 @@ func (h *PromptInjectionHandler) handleSeverityMatrix(w http.ResponseWriter, r *
 			writeInternalErrStr(w, "Failed to iterate severity matrix", err)
 			return
 		}
+
 		respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"matrix": matrix})
 
 	case http.MethodPut:
@@ -1329,6 +1343,7 @@ func (h *PromptInjectionHandler) handleSeverityMatrix(w http.ResponseWriter, r *
 				return
 			}
 		}
+
 		respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "Severity matrix updated"})
 
 	default:
@@ -1500,6 +1515,7 @@ func (h *PromptInjectionHandler) listCanaryTokens(w http.ResponseWriter, r *http
 		writeInternalErrStr(w, "Failed to iterate tokens", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"tokens": tokens, "count": len(tokens)})
 }
 
@@ -1540,6 +1556,7 @@ func (h *PromptInjectionHandler) createCanaryToken(w http.ResponseWriter, r *htt
 		writeInternalWriteErrStr(w, "Failed to create token", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusCreated, map[string]interface{}{"message": "Token created", "token_id": tokenID, "token_value": tokenValue})
 }
 
@@ -1564,6 +1581,7 @@ func (h *PromptInjectionHandler) updateCanaryToken(w http.ResponseWriter, r *htt
 		writeInternalWriteErrStr(w, "Failed to update token", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "Token updated"})
 }
 
@@ -1579,6 +1597,7 @@ func (h *PromptInjectionHandler) deleteCanaryToken(w http.ResponseWriter, r *htt
 		respPkg.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "Token not found"})
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "Token deleted"})
 }
 
@@ -1664,6 +1683,7 @@ func (h *PromptInjectionHandler) handleAttackVectors(w http.ResponseWriter, r *h
 		writeInternalErrStr(w, "Failed to iterate attack vectors", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"vectors": vectors, "page": page, "page_size": pageSize})
 }
 

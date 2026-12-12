@@ -185,7 +185,7 @@ func TestSessionExtractionStatusDBFailureNotFoldedIntoExtractedFalse(t *testing.
 		// ErrNoRows 是唯一允许返回 extracted:false 的查询错误。
 		`errors.Is(err, pgx.ErrNoRows)`,
 		// 其余错误必须 503（不再是 writeJSON(200, extracted:false)）。
-		`writeError(w, http.StatusServiceUnavailable, "database query failed")`,
+		`respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database query failed", nil)`,
 	} {
 		if !strings.Contains(src, want) {
 			t.Errorf("handleSessionExtractionStatus 缺少故障分形收口要素 %q", want)
@@ -194,7 +194,7 @@ func TestSessionExtractionStatusDBFailureNotFoldedIntoExtractedFalse(t *testing.
 	// 顺序锚定：ErrNoRows 分支必须在 503 分支之前（先业务态后故障态），
 	// 防止有人把两个分支并成一个无条件 503 或恢复无条件 extracted:false。
 	noRowsIdx := strings.Index(src, `errors.Is(err, pgx.ErrNoRows)`)
-	svcIdx := strings.Index(src, `writeError(w, http.StatusServiceUnavailable, "database query failed")`)
+	svcIdx := strings.Index(src, `respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database query failed", nil)`)
 	if noRowsIdx < 0 || svcIdx < 0 || noRowsIdx > svcIdx {
 		t.Errorf("extraction-status 错误分支顺序错误: ErrNoRows@%d, 503@%d", noRowsIdx, svcIdx)
 	}

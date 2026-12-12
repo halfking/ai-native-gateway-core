@@ -69,6 +69,7 @@ func (h *Handler) handleLocalServicesScan(w http.ResponseWriter, r *http.Request
 	}
 	report := h.scanLocalServices(ctx, cat)
 	providers := h.listLocalProviders(ctx)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"services":  localServiceReportItems(report),
 		"attempts":  report.Attempts,
@@ -189,8 +190,7 @@ func (h *Handler) handleLocalServicesStart(w http.ResponseWriter, r *http.Reques
 // ★ **与扫描那套主机口径保持一致**（★ 同一把尺子 ★）：★ 扫描用
 // `local_service.hosts` 设置 ＋ 默认候选（★ 容器内含 host.docker.internal ★）⇒
 // ★ 启动也用同一套 ⇒ ★★ 否则会出现「扫描认得出它、★ 启动却说它没在跑」★★
-//
-//	—— 两句话互相打架、★ 而事实只有一句 ★★
+//   —— 两句话互相打架、★ 而事实只有一句 ★★
 //
 // ★ 显式给了 host ⇒ **只探那一个**（★ 沿扫描器「显式即排他」那条口径 ★）。
 func (h *Handler) localServiceStartOptions(host string, port int) localservice.StartOptions {

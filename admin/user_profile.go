@@ -430,19 +430,18 @@ func (h *Handler) handleUserAnalyticsList(w http.ResponseWriter, r *http.Request
 		// schema 落后于代码时返回空列表 + 200，并把原因记进服务端日志。
 		if IsSchemaBehindError(err) {
 			reason := ReportSchemaBehind(slog.Default(), "userProfile.list", err)
-			respPkg.
-				// degraded 恒发：空列表在页面上与「真的没有用户」同形，
-				// 而 2026-10-03 的 /api/logs 扫描里这条正是「13 条动态路由
-				// 因取不到 ID 而未纳入」的三条之一。至少让调用方知道
-				// 「这是降级，不是没有数据」。
-				WriteJSON(w, http.StatusOK, map[string]any{
-					"users":           []UserProfileSummary{},
-					"total":           0,
-					"limit":           limit,
-					"offset":          offset,
-					"degraded":        true,
-					"degraded_reason": reason,
-				})
+			// degraded 恒发：空列表在页面上与「真的没有用户」同形，
+			// 而 2026-10-03 的 /api/logs 扫描里这条正是「13 条动态路由
+			// 因取不到 ID 而未纳入」的三条之一。至少让调用方知道
+			// 「这是降级，不是没有数据」。
+			respPkg.WriteJSON(w, http.StatusOK, map[string]any{
+				"users":           []UserProfileSummary{},
+				"total":           0,
+				"limit":           limit,
+				"offset":          offset,
+				"degraded":        true,
+				"degraded_reason": reason,
+			})
 			return
 		}
 		writeInternalErr(w, "query failed", err)
@@ -505,6 +504,7 @@ func (h *Handler) handleUserAnalyticsList(w http.ResponseWriter, r *http.Request
 			users[i].WindowUsage = u
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"users":  users,
 		"total":  total,
@@ -881,6 +881,7 @@ func (h *Handler) handleUserAnalyticsDetail(w http.ResponseWriter, r *http.Reque
 	if resp.RecentSessions == nil {
 		resp.RecentSessions = []RecentSessionItem{}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
@@ -1089,6 +1090,7 @@ func (h *Handler) handleUserModelUsage(w http.ResponseWriter, r *http.Request) {
 	if models == nil {
 		models = []UserModelUsageItem{}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"models":     models,
 		"start_date": startTime.Format(time.RFC3339),
@@ -1309,6 +1311,7 @@ func (h *Handler) handleUserUsageMatrix(w http.ResponseWriter, r *http.Request) 
 		writeInternalErr(w, "query failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"rows":       rowsOut,
 		"start_date": p.Start.Format(time.RFC3339),
@@ -1481,6 +1484,7 @@ func (h *Handler) handleUserOwnerProjects(w http.ResponseWriter, r *http.Request
 		writeInternalErr(w, "query failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"projects":   projects,
 		"owner_user": ownerUser,

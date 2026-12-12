@@ -64,10 +64,9 @@ func rejectRetiredV1Promote(w http.ResponseWriter, table string) bool {
 	if reason == "" {
 		return false
 	}
-	respPkg.
-		// 409 Conflict: the request is well-formed and the table exists, but the
-		// family is in the retired state. 400 would blame the request instead.
-		WriteJSONError(w, http.StatusConflict, reason, nil)
+	// 409 Conflict: the request is well-formed and the table exists, but the
+	// family is in the retired state. 400 would blame the request instead.
+	respPkg.WriteJSONError(w, http.StatusConflict, reason, nil)
 	return true
 }
 

@@ -28,6 +28,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/kaixuan/llm-gateway-go/db"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 	"time"
@@ -36,7 +37,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kaixuan/llm-gateway-go/internal/observability"
-	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // ── Session List & Summary API (v4, 2026-06-21) ───────────────────────
@@ -146,6 +146,7 @@ func (api *SessionListAPI) HandleList(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
@@ -390,6 +391,7 @@ func (api *SessionListAPI) HandleDetail(w http.ResponseWriter, r *http.Request) 
 		})
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, detail)
 }
 

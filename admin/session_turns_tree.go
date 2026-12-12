@@ -30,6 +30,7 @@ import (
 	"errors"
 	"fmt"
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"strconv"
 	"strings"
@@ -38,7 +39,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kaixuan/llm-gateway-go/internal/observability"
-	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/settings"
 )
 
@@ -197,17 +197,17 @@ func (h *Handler) handleSessionTurnsTree(w http.ResponseWriter, r *http.Request)
 	if result.HasMore {
 		nextCursor, err = encodeSessionTurnsTreeCursor(result.NextKey, sessionID)
 		if err != nil {
-			respPkg.
-				// 与 handleSessionsOnline 同口径：cursor 签名不可用视为服务降级
-				WriteJSONError(w, http.StatusServiceUnavailable, "pagination cursor unavailable", nil)
+			// 与 handleSessionsOnline 同口径：cursor 签名不可用视为服务降级
+			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "pagination cursor unavailable", nil)
 			return
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
-		"session_id":  sessionID,
-		"turns":       result.Turns,
-		"count":       len(result.Turns),
-		"has_more":    result.HasMore,
+		"session_id": sessionID,
+		"turns":      result.Turns,
+		"count":      len(result.Turns),
+		"has_more":   result.HasMore,
 		"next_cursor": nextCursor,
 		// W1.3（24h 审计第 7 轮补）：211 生产 turns 列表默认走 tree 模式
 		// （sessions_v2.turns_list_routing 缺省 tree）——v2/unified 两路已透出

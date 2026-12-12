@@ -425,6 +425,7 @@ func (h *Handler) handleRoutingBlockedFix(w http.ResponseWriter, r *http.Request
 		h.resetInMemoryNodeState(ctx, cid, req.ProviderID, "", true)
 		inMemoryReset++
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"triggered":                   true,
 		"provider_id":                 req.ProviderID,

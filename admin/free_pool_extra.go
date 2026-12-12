@@ -418,6 +418,7 @@ func (h *Handler) handleFreePoolSignupHub(w http.ResponseWriter, r *http.Request
 			"builtin":     t.Builtin,
 		})
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"platforms":  platforms,
 		"tools":      tools,
@@ -512,6 +513,7 @@ func (h *Handler) handleFreePoolTempEmail(w http.ResponseWriter, r *http.Request
 		if err != nil {
 			bodyBytes = []byte(err.Error())
 		}
+
 		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"ok":     false,
 			"error":  "account_create_failed",
@@ -541,6 +543,7 @@ func (h *Handler) handleFreePoolTempEmail(w http.ResponseWriter, r *http.Request
 		if err != nil {
 			bodyBytes = []byte(err.Error())
 		}
+
 		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"ok":     false,
 			"error":  "token_failed",
@@ -556,6 +559,7 @@ func (h *Handler) handleFreePoolTempEmail(w http.ResponseWriter, r *http.Request
 		respPkg.WriteJSONError(w, http.StatusBadGateway, "token decode failed", nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"ok":           true,
 		"provider":     "mail.tm",
@@ -647,6 +651,7 @@ func (h *Handler) handleFreePoolTempEmailPoll(w http.ResponseWriter, r *http.Req
 			"created_at": row["createdAt"],
 		})
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"ok":       true,
 		"messages": messages,
@@ -1298,6 +1303,7 @@ func (h *Handler) handleFreePoolListKeys(w http.ResponseWriter, r *http.Request)
 	if writeAggRowsErr(w, r.Context(), "freePool.listKeys", rows.Err()) {
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"keys":  keys,
 		"total": len(keys),
@@ -1539,6 +1545,7 @@ func (h *Handler) handleFreePoolAddKeysBulk(w http.ResponseWriter, r *http.Reque
 		"total":      len(req.Keys),
 		"registered": registered,
 	})
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"registered": registered,
 		"total":      len(req.Keys),

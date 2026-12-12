@@ -301,11 +301,10 @@ func (h *Handler) handleUserStats(w http.ResponseWriter, r *http.Request, id int
 			return
 		}
 		if myTenant != tenantID {
-			respPkg.
-				// 跨租户目标与不存在统一 404 掩蔽（R36-A4，对齐兄弟实现
-				// requireSessionTaskAccess 的口径）：先 403 会构成跨租户用户
-				// ID 存在性 oracle。
-				WriteJSONError(w, http.StatusNotFound, "user not found", nil)
+			// 跨租户目标与不存在统一 404 掩蔽（R36-A4，对齐兄弟实现
+			// requireSessionTaskAccess 的口径）：先 403 会构成跨租户用户
+			// ID 存在性 oracle。
+			respPkg.WriteJSONError(w, http.StatusNotFound, "user not found", nil)
 			return
 		}
 	}

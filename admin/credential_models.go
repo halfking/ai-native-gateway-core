@@ -250,6 +250,7 @@ func (h *Handler) refreshCredentialModels(w http.ResponseWriter, r *http.Request
 	} else if uerr != nil {
 		msg = "partial: " + uerr.Error()
 	}
+
 	respPkg.WriteJSON(w, status, map[string]any{
 		"message":            msg,
 		"models_upserted":    upserted,

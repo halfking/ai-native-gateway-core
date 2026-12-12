@@ -385,6 +385,7 @@ func (h *Handler) handleTurnsSessions(w http.ResponseWriter, r *http.Request) {
 			TS:        last.UpdatedAt,
 		}, []byte(h.secret))
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"items":       sessions,
 		"has_more":    hasMore,

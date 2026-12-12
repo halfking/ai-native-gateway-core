@@ -226,6 +226,7 @@ func (h *Handler) storageConfigGet(w http.ResponseWriter, r *http.Request) {
 			resp.MigrationRunID = runID
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
@@ -461,6 +462,7 @@ func (h *Handler) handleStorageTestPath(w http.ResponseWriter, r *http.Request) 
 	} else {
 		resp.Message = "目录不可用：不存在且无法创建，或权限不足"
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 

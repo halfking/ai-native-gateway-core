@@ -243,6 +243,7 @@ func (h *Handler) handleMarketModelPlatforms(w http.ResponseWriter, r *http.Requ
 			return
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"available": true,
 		"items":     out,

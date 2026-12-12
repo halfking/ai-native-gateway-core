@@ -645,6 +645,7 @@ func (h *Handler) handleTelemetryDecisionLog(w http.ResponseWriter, r *http.Requ
 			return
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
@@ -666,6 +667,7 @@ func (h *Handler) handleTelemetryRequestLog(w http.ResponseWriter, r *http.Reque
 			slog.Warn("telemetry ingest queue full, dropping request log", "request_id", entry.RequestID)
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"status": "queued"})
 }
 
@@ -708,6 +710,7 @@ func (h *Handler) handleTelemetryBatch(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":             "ok",
 		"decision_log_count": decCount,

@@ -407,6 +407,7 @@ func (h *Handler) handleCompressionStats(w http.ResponseWriter, r *http.Request)
 		result.Degraded = true
 		result.DegradedReason = reason
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, result)
 }
 

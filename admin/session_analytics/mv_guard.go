@@ -31,7 +31,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"net/http"
 	"time"
 )
@@ -113,8 +112,8 @@ func (h *Handler) requireFreshViews(w http.ResponseWriter, r *http.Request, view
 	if viewsFreshWithinBudget(r.Context(), h.db, sessionMvFreshnessBudget, views...) {
 		return true
 	}
-	respPkg.WriteJSONErrorWithCode(w, http.StatusServiceUnavailable, "analytics_view_stale",
+	writeErrorWithCode(w, http.StatusServiceUnavailable, "analytics_view_stale",
 		"会话分析聚合视图的数据已超出新鲜度预算（"+sessionMvFreshnessBudget.String()+
-			"）或尚未被刷新——刷新器未运行。已拒绝返回过期数字，请稍后重试。", nil)
+			"）或尚未被刷新——刷新器未运行。已拒绝返回过期数字，请稍后重试。")
 	return false
 }

@@ -15,7 +15,7 @@ func (h *Handler) registerBillPaymentRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/admin/maas/bills/mark-paid", h.superAdmin(h.handleMarkBillPaid))
 	mux.HandleFunc("/api/admin/maas/bills/void", h.superAdmin(h.handleVoidBill))
 	mux.HandleFunc("/api/admin/maas/bills/batch-mark-paid", h.superAdmin(h.handleBatchMarkBillsPaid))
-
+	
 	// 账单查询
 	// ★ 2026-11-27 12h 审计轮（W9 收口）：list/details 此前走 h.admin（任意
 	//   JWT）——同一组账单数据在 /api/admin/bills 族是 superAdmin 闸（财务
@@ -101,6 +101,7 @@ func (h *Handler) handleMarkBillPaid(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "Bill marked as paid successfully",
@@ -183,6 +184,7 @@ func (h *Handler) handleVoidBill(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "Bill voided successfully",
@@ -262,6 +264,7 @@ func (h *Handler) handleBatchMarkBillsPaid(w http.ResponseWriter, r *http.Reques
 		writeInternalWriteErr(w, "batch operation failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"success":   true,
 		"message":   "Batch operation completed",
@@ -287,7 +290,7 @@ func (h *Handler) handleListBills(w http.ResponseWriter, r *http.Request) {
 
 	// 解析查询参数
 	query := r.URL.Query()
-
+	
 	filter := maas.ListBillsFilter{
 		TenantID:   query.Get("tenant_id"),
 		Status:     query.Get("status"),
@@ -314,6 +317,7 @@ func (h *Handler) handleListBills(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "failed to query bills", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"bills":  bills,
 		"total":  total,
@@ -375,22 +379,22 @@ func (h *Handler) handleGetBillDetails(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
-		"bill":       bill,
-		"audit_logs": auditLogs,
+		"bill":        bill,
+		"audit_logs":  auditLogs,
 	})
 }
 
 // getAdminEmail 从请求中获取管理员身份（辅助函数）。
 //
 // ★ 2026-11-27 12h 审计轮（P1-E 根修）：此前优先取客户端可伪造的
-//
-//	X-Admin-Email header（注释自承「临时实现」）⇒ mark-paid/void/batch 的
-//	maas_bill_status_audit.action_by 可被任意 super_admin 请求伪造，
-//	1001 迁移建的审计触发器失去可信主体。改为以 AdminMiddleware 注入的
-//	AuthContext（GetAuthContext，admin/context.go:31）为准——Username 是
-//	验签后的 JWT 主体；header 仅在无 AuthContext 时作为 legacy admin-key
-//	请求的补充记录，且格式上带 header: 前缀以免与真实用户名混淆。
+//   X-Admin-Email header（注释自承「临时实现」）⇒ mark-paid/void/batch 的
+//   maas_bill_status_audit.action_by 可被任意 super_admin 请求伪造，
+//   1001 迁移建的审计触发器失去可信主体。改为以 AdminMiddleware 注入的
+//   AuthContext（GetAuthContext，admin/context.go:31）为准——Username 是
+//   验签后的 JWT 主体；header 仅在无 AuthContext 时作为 legacy admin-key
+//   请求的补充记录，且格式上带 header: 前缀以免与真实用户名混淆。
 func getAdminEmail(r *http.Request) string {
 	if auth := GetAuthContext(r); auth != nil && auth.Username != "" {
 		return auth.Username

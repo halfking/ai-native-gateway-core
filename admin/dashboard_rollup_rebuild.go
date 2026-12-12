@@ -80,6 +80,7 @@ func (h *Handler) handleDashboardRollupRebuild(w http.ResponseWriter, r *http.Re
 			return
 		}
 	}()
+
 	respPkg.WriteJSON(w, http.StatusAccepted, map[string]any{
 		"status":    "accepted",
 		"from":      from.Format("2006-01-02"),

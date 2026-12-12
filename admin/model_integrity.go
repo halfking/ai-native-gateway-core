@@ -222,6 +222,7 @@ func (h *Handler) handleModelIntegrityList(w http.ResponseWriter, r *http.Reques
 		writeInternalErr(w, "list query failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"events": items,
 		"count":  total,

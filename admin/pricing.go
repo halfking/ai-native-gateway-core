@@ -233,6 +233,7 @@ func (h *Handler) pricingTree(w http.ResponseWriter, r *http.Request) {
 	for _, fg := range familyMap {
 		families = append(families, *fg)
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"families": families})
 }
 
@@ -276,6 +277,7 @@ func (h *Handler) pricingSummary(w http.ResponseWriter, r *http.Request) {
 		&summary.CNYOffers, &summary.USDOffers, &summary.FreeOffers,
 		&summary.CanonicalCovered, &summary.TotalCanonical, &summary.FreeCredentials,
 	)
+
 	respPkg.WriteJSON(w, http.StatusOK, summary)
 }
 
@@ -349,6 +351,7 @@ func (h *Handler) pricingBulkUpdate(w http.ResponseWriter, r *http.Request) {
 			updated++
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"updated": updated})
 }
 
@@ -424,9 +427,8 @@ func (h *Handler) pricingImport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Parse multipart form
-	if err := r.ParseMultipartForm(10 << 20); err != nil {
-		respPkg. // 10MB max
-				WriteJSONError(w, http.StatusBadRequest, "failed to parse form: "+err.Error(), nil)
+	if err := r.ParseMultipartForm(10 << 20); err != nil { // 10MB max
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "failed to parse form: "+err.Error(), nil)
 		return
 	}
 
@@ -602,9 +604,8 @@ func (h *Handler) pricingStatsWindow(w http.ResponseWriter, r *http.Request) {
 		WHERE bucket >= now() - INTERVAL '10 minutes'
 	`)
 	if err != nil {
-		respPkg.
-			// Table might not exist — return empty
-			WriteJSON(w, http.StatusOK, map[string]any{"stats": []any{}, "total": 0})
+		// Table might not exist — return empty
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"stats": []any{}, "total": 0})
 		return
 	}
 	defer rows.Close()
@@ -649,6 +650,7 @@ func (h *Handler) pricingStatsWindow(w http.ResponseWriter, r *http.Request) {
 	if writeAggRowsErr(w, r.Context(), "pricing.windowStats", rows.Err()) {
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"stats": stats, "total": len(stats)})
 }
 
@@ -798,6 +800,7 @@ func (h *Handler) pricingTable(w http.ResponseWriter, r *http.Request) {
 	if writeAggRowsErr(w, r.Context(), "pricing.table", rows.Err()) {
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"items":     items,
 		"total":     total,
@@ -920,6 +923,7 @@ func (h *Handler) pricingCopy(w http.ResponseWriter, r *http.Request) {
 			updated++
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"updated":         updated,
 		"source_offer_id": req.SourceOfferID,
@@ -1021,6 +1025,7 @@ func (h *Handler) pricingAutoInherit(w http.ResponseWriter, r *http.Request) {
 			inherited++
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"inherited": inherited})
 }
 
@@ -1116,13 +1121,13 @@ func (h *Handler) setFreeModels(w http.ResponseWriter, r *http.Request, provider
 		writeInternalWriteErr(w, "commit", err)
 		return
 	}
-	respPkg.
 
-		// 使路由缓存失效
-		// provider.InvalidateAllCandidateCache() // 已经在 import 中
-		WriteJSON(w, http.StatusOK, map[string]any{
-			"updated":     result.Updated,
-			"free":        req.Free,
-			"model_count": len(req.RawModelNames),
-		})
+	// 使路由缓存失效
+	// provider.InvalidateAllCandidateCache() // 已经在 import 中
+
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
+		"updated":     result.Updated,
+		"free":        req.Free,
+		"model_count": len(req.RawModelNames),
+	})
 }

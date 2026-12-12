@@ -286,6 +286,7 @@ func (h *Handler) usageCostTrend(w http.ResponseWriter, r *http.Request) {
 		OtherCost:  otherCost,
 		OtherCount: otherCount,
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
@@ -462,6 +463,7 @@ func (h *Handler) usagePeriodCompare(w http.ResponseWriter, r *http.Request) {
 		Significant: significant,
 		ByDimension: byDimension,
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
@@ -840,5 +842,6 @@ func (h *Handler) usageCacheEconomics(w http.ResponseWriter, r *http.Request) {
 		TotalSaved:         totalSaved,
 		SavingsRate:        savingsRate,
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }

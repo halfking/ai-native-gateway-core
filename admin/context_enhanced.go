@@ -97,7 +97,7 @@ func RequireTenantMatch(w http.ResponseWriter, r *http.Request, resourceTenantID
 	if IsSuperAdminOrLegacy(r) {
 		return false // super_admin 可跨租户
 	}
-
+	
 	auth := GetAuthContext(r)
 	if auth == nil || auth.TenantID != resourceTenantID {
 		respPkg.WriteJSONError(w, http.StatusForbidden, "access denied: resource belongs to different tenant", nil)

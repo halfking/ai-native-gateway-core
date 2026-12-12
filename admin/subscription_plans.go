@@ -222,6 +222,7 @@ func (h *Handler) getSubscriptionPlan(w http.ResponseWriter, r *http.Request, pl
 	if windowQuotasJSON != nil {
 		json.Unmarshal(windowQuotasJSON, &p.WindowQuotas)
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, p)
 }
 
@@ -318,6 +319,7 @@ func (h *Handler) updateSubscriptionPlan(w http.ResponseWriter, r *http.Request,
 		writeInternalWriteErr(w, "update subscription plan failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"id":      planID,
 		"message": "subscription plan updated successfully",
@@ -340,6 +342,7 @@ func (h *Handler) deleteSubscriptionPlan(w http.ResponseWriter, r *http.Request,
 		writeInternalWriteErr(w, "delete subscription plan failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"id":      planID,
 		"message": "subscription plan deactivated successfully",
@@ -425,6 +428,7 @@ func (h *Handler) listSubscriptionPlans(w http.ResponseWriter, r *http.Request) 
 	if writeAggRowsErr(w, r.Context(), "subscriptionPlans.list", rows.Err()) {
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, plans)
 }
 
@@ -494,6 +498,7 @@ func (h *Handler) createSubscriptionPlan(w http.ResponseWriter, r *http.Request)
 		writeInternalWriteErr(w, "create subscription plan failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"id":      planID,
 		"message": "subscription plan created successfully",
@@ -619,6 +624,7 @@ func (h *Handler) handleTenantSubscribe(w http.ResponseWriter, r *http.Request) 
 		writeInternalWriteErr(w, "create or update billing config failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"billing_config_id": configID,
 		"plan_id":           plan.ID,
@@ -684,5 +690,6 @@ func (h *Handler) handleTenantSubscription(w http.ResponseWriter, r *http.Reques
 	}
 
 	json.Unmarshal(engineConfigJSON, &sub.EffectiveConfig)
+
 	respPkg.WriteJSON(w, http.StatusOK, sub)
 }

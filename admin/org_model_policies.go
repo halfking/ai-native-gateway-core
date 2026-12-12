@@ -48,7 +48,7 @@ func isValidPolicyMode(mode string) bool {
 }
 
 // orgPolicyDB 是 org/user 级模型策略 + org/user 钱包读写路径的窄注入面
-// （2026-11-27 三级配额制轮）。nil ⇒ h.db。作用：db 字段是具体
+//（2026-11-27 三级配额制轮）。nil ⇒ h.db。作用：db 字段是具体
 // *pgxpool.Pool，单测里无法注入 pgxmock —— 按 pluginConfigDB 同款范式开窄口，
 // 让「落库形状」「调用点存在」这类判据可以在单测里被钉住。
 type orgPolicyDB interface {
@@ -68,16 +68,16 @@ func (h *Handler) policyDB() orgPolicyDB {
 
 // modelPolicyWire is the wire shape shared by org/user policy rows.
 type modelPolicyWire struct {
-	ID            int64      `json:"id"`
-	SubjectID     int        `json:"subject_id"`
-	Mode          string     `json:"mode"`
-	CanonicalName string     `json:"canonical_name"`
-	Reason        string     `json:"reason"`
-	CreatedBy     string     `json:"created_by"`
-	DeletedAt     *time.Time `json:"deleted_at,omitempty"`
-	DeletedBy     *string    `json:"deleted_by,omitempty"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
+	ID           int64      `json:"id"`
+	SubjectID    int        `json:"subject_id"`
+	Mode         string     `json:"mode"`
+	CanonicalName string    `json:"canonical_name"`
+	Reason       string     `json:"reason"`
+	CreatedBy    string     `json:"created_by"`
+	DeletedAt    *time.Time `json:"deleted_at,omitempty"`
+	DeletedBy    *string    `json:"deleted_by,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
 }
 
 type modelPolicyCreateReq struct {
@@ -327,13 +327,14 @@ func (h *Handler) createSubjectModelPolicy(w http.ResponseWriter, r *http.Reques
 
 	h.invalidateSubject(scope, subjectID)
 	h.writeAuditLog(r, "model_policy."+scope+".create", "model_policy", int(p.ID), auditDetails(map[string]any{
-		scope + "_id":    subjectID,
-		"canonical_name": canonical,
-		"mode":           mode,
-		"reason":         reason,
-		"ip":             clientIP(r),
-		"ua":             r.UserAgent(),
+		scope + "_id":      subjectID,
+		"canonical_name":   canonical,
+		"mode":             mode,
+		"reason":           reason,
+		"ip":               clientIP(r),
+		"ua":               r.UserAgent(),
 	}))
+
 	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 		"id":      p.ID,
 		"status":  "created",
@@ -419,6 +420,7 @@ func (h *Handler) patchSubjectModelPolicy(w http.ResponseWriter, r *http.Request
 		"policy_id":   id,
 		"ip":          clientIP(r),
 	}))
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"status": "updated", "policy": p})
 }
 

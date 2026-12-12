@@ -438,10 +438,9 @@ func (h *Handler) usageHotKeys(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if IsMissingRelationError(err) {
 			view := ReportMissingRelation(slog.Default(), "usageHotKeys", err)
-			respPkg.
-				// 2026-10-03: 原为 `[]` —— 数组载荷无处放降级标记，抽屉会把
-				// 「聚合视图没迁移」渲染成「没有热点 key」。
-				WriteJSON(w, http.StatusOK, degradedList(view))
+			// 2026-10-03: 原为 `[]` —— 数组载荷无处放降级标记，抽屉会把
+			// 「聚合视图没迁移」渲染成「没有热点 key」。
+			respPkg.WriteJSON(w, http.StatusOK, degradedList(view))
 			return
 		}
 		// ★ 2026-11-30 12h 审计轮 B-1 收口：查询错误改走与 rows 错误同口径的
@@ -1199,6 +1198,7 @@ func (h *Handler) usageKeyTraffic(w http.ResponseWriter, r *http.Request, keyID 
 	if writeAggRowsErr(w, r.Context(), "usageKeyTraffic", rows.Err()) {
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"key_id":           keyID,
 		"bucket_minutes":   5,
@@ -1307,6 +1307,7 @@ func (h *Handler) usageKeyRemaining(w http.ResponseWriter, r *http.Request, keyI
 		remainingUSD = &rem
 		quotaOK = rem > 0
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"key_id":        keyID,
 		"key_prefix":    keyPrefix,
@@ -1658,18 +1659,17 @@ func (h *Handler) usageTopRankings(w http.ResponseWriter, r *http.Request) {
 	if entries, err := queryTopN("models", "rl.outbound_model", defaultLimit); err == nil {
 		response.TopModels = entries
 	} else if IsMissingRelationError(err) {
-		respPkg.
-			// ★ 2026-11-22 审计轮修正（降级标记门 TestDegradePayloadsCarryMarker 红）：
-			//	canonical 视图缺失 ⇒ 载荷必须带 degraded 标记，否则调用方无法区分
-			//	「算不出来」与「真的没有数据」。
-			//	⚠ 形状必须是**结构体字面量**（"Degraded: true"）：仓内的降级标记门
-			//	（admin/degrade_marker_test.go 的 markerPatterns）只认构造期写法，
-			//	不认事后赋值 `response.Degraded = true` ⇒ 事后赋值会被门判「未标记」。
-			//	⇒ 这里直接写出降级载荷并返回（同一视图缺失时其余 5 个维度同样算不出来）。
-			WriteJSON(w, http.StatusOK, TopRankingsResponse{
-				Degraded:       true,
-				DegradedReason: "request_logs view not available",
-			})
+		// ★ 2026-11-22 审计轮修正（降级标记门 TestDegradePayloadsCarryMarker 红）：
+		//	canonical 视图缺失 ⇒ 载荷必须带 degraded 标记，否则调用方无法区分
+		//	「算不出来」与「真的没有数据」。
+		//	⚠ 形状必须是**结构体字面量**（"Degraded: true"）：仓内的降级标记门
+		//	（admin/degrade_marker_test.go 的 markerPatterns）只认构造期写法，
+		//	不认事后赋值 `response.Degraded = true` ⇒ 事后赋值会被门判「未标记」。
+		//	⇒ 这里直接写出降级载荷并返回（同一视图缺失时其余 5 个维度同样算不出来）。
+		respPkg.WriteJSON(w, http.StatusOK, TopRankingsResponse{
+			Degraded:       true,
+			DegradedReason: "request_logs view not available",
+		})
 		return
 	} else {
 		slog.Warn("usageTopRankings: top models query failed", "error", err)
@@ -1814,5 +1814,6 @@ func (h *Handler) usageTopRankings(w http.ResponseWriter, r *http.Request) {
 		response.Degraded = true
 		response.DegradedReason = "top tasks ranking unavailable"
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, response)
 }

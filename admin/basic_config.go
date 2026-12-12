@@ -129,6 +129,7 @@ func (h *Handler) basicConfigGet(w http.ResponseWriter, r *http.Request) {
 		}
 		groupsOut = append(groupsOut, map[string]any{"id": g, "items": items})
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"groups": groupsOut,
 		"infra":  basicInfraFacts(),

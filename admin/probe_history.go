@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/kaixuan/llm-gateway-go/errorsx"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -32,7 +33,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/kaixuan/llm-gateway-go/bg"
-	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 	"github.com/kaixuan/llm-gateway-go/provider"
 )
 
@@ -308,6 +308,7 @@ func (h *Handler) handleProviderProbeHistoryTriggerAll(w http.ResponseWriter, r 
 			skipped++
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"triggered":         true,
 		"total":             len(results),
@@ -448,16 +449,16 @@ func (h *Handler) handleRoutingRecentModelFailures(w http.ResponseWriter, r *htt
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-
+	
 	// Phase 1.3: Add role-based filtering
 	auth := GetAuthContext(r)
 	tenantID := GetTenantID(r)
-
+	
 	// Build user filter for request_log_failures CTE
 	var userFilterClause string
 	var userFilterArgs []interface{}
 	argOffset := 1 // $1 is used for limit at the end
-
+	
 	if auth != nil && auth.Role == RoleUser {
 		// Regular user: only see failures from their own requests
 		userFilterClause = fmt.Sprintf(` AND EXISTS (
@@ -571,14 +572,14 @@ func (h *Handler) handleRoutingRecentModelFailures(w http.ResponseWriter, r *htt
 		ORDER BY agg.total_failures DESC, agg.last_failed_at DESC
 		LIMIT $1
 	`
-
+	
 	// Build query arguments: user filter args + limit
 	queryArgs := make([]interface{}, 0, len(userFilterArgs)+1)
 	if len(userFilterArgs) > 0 {
 		queryArgs = append(queryArgs, userFilterArgs...)
 	}
 	queryArgs = append(queryArgs, limit)
-
+	
 	rows, err := h.db.Query(ctx, querySQL, queryArgs...)
 	if err != nil {
 		writeInternalErr(w, "query failed", err)

@@ -176,6 +176,7 @@ func (h *Handler) listModelNameMappings(w http.ResponseWriter, r *http.Request) 
 	if pageCount < 1 {
 		pageCount = 1
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, modelNameMappingListResponse{
 		Items:     items,
 		Total:     total,
@@ -226,6 +227,7 @@ func (h *Handler) createModelNameMapping(w http.ResponseWriter, r *http.Request)
 		respPkg.WriteJSONError(w, http.StatusInternalServerError, "insert failed", nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{"id": id, "message": "created"})
 }
 
@@ -251,6 +253,7 @@ func (h *Handler) getModelNameMapping(w http.ResponseWriter, r *http.Request, id
 		respPkg.WriteJSONError(w, http.StatusNotFound, "not found", nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, item)
 }
 
@@ -335,6 +338,7 @@ func (h *Handler) updateModelNameMapping(w http.ResponseWriter, r *http.Request,
 			respPkg.WriteJSONError(w, http.StatusConflict, "raw_model_name already exists", nil)
 			return
 		}
+
 		respPkg.WriteJSON(w, http.StatusOK, map[string]any{"id": newID, "message": "updated"})
 		return
 	}
@@ -349,6 +353,7 @@ func (h *Handler) updateModelNameMapping(w http.ResponseWriter, r *http.Request,
 		respPkg.WriteJSONError(w, http.StatusInternalServerError, "update failed", nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"message": "updated"})
 }
 
@@ -380,6 +385,7 @@ func (h *Handler) deleteModelNameMapping(w http.ResponseWriter, r *http.Request,
 		respPkg.WriteJSONError(w, http.StatusNotFound, "not found", nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"message": "deleted"})
 }
 
@@ -406,6 +412,7 @@ func (h *Handler) syncModelNameMappings(w http.ResponseWriter, r *http.Request) 
 		writeInternalWriteErr(w, "sync failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":         "synced",
 		"provider_models": tag1.RowsAffected(),

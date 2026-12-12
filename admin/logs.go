@@ -21,48 +21,48 @@ import (
 )
 
 type requestLogRow struct {
-	Ts               time.Time `json:"ts"`
-	RequestID        string    `json:"request_id"`
-	APIKeyID         *int      `json:"api_key_id"`
-	EndUserID        *string   `json:"end_user_id"`
-	ClientModel      *string   `json:"client_model"`
-	OutboundModel    *string   `json:"outbound_model"`
-	CredentialID     *int      `json:"credential_id"`
-	CredentialLabel  *string   `json:"credential_label"`
-	ProviderID       *int      `json:"provider_id"`
-	ProviderName     *string   `json:"provider_name"`
-	ProviderCode     *string   `json:"provider_code"`
-	ClientProfile    *string   `json:"client_profile"`
-	RequestMode      *string   `json:"request_mode"`
-	PromptTokens     *int      `json:"prompt_tokens"`
-	CompletionTokens *int      `json:"completion_tokens"`
-	CacheReadTokens  *int      `json:"cache_read_tokens"`
-	CacheWriteTokens *int      `json:"cache_write_tokens"`
-	TotalTokens      *int      `json:"total_tokens"`
-	CostUSD          *float64  `json:"cost_usd"`
-	CostDisplay      *float64  `json:"cost_display"`
-	CostCurrency     *string   `json:"cost_currency"`
-	LatencyMs        *int      `json:"latency_ms"`
+	Ts                time.Time `json:"ts"`
+	RequestID         string    `json:"request_id"`
+	APIKeyID          *int      `json:"api_key_id"`
+	EndUserID         *string   `json:"end_user_id"`
+	ClientModel       *string   `json:"client_model"`
+	OutboundModel     *string   `json:"outbound_model"`
+	CredentialID      *int      `json:"credential_id"`
+	CredentialLabel   *string   `json:"credential_label"`
+	ProviderID        *int      `json:"provider_id"`
+	ProviderName      *string   `json:"provider_name"`
+	ProviderCode      *string   `json:"provider_code"`
+	ClientProfile     *string   `json:"client_profile"`
+	RequestMode       *string   `json:"request_mode"`
+	PromptTokens      *int      `json:"prompt_tokens"`
+	CompletionTokens  *int      `json:"completion_tokens"`
+	CacheReadTokens   *int      `json:"cache_read_tokens"`
+	CacheWriteTokens  *int      `json:"cache_write_tokens"`
+	TotalTokens       *int      `json:"total_tokens"`
+	CostUSD           *float64  `json:"cost_usd"`
+	CostDisplay       *float64  `json:"cost_display"`
+	CostCurrency      *string   `json:"cost_currency"`
+	LatencyMs         *int      `json:"latency_ms"`
 	// ★ 2026-11-25：Success 是**可空**的。session_turns.success 对少数历史残缺行是
 	// NULL（211 实测 53 行，同一时刻的一批：无 status_code / error_kind）——它们经
 	// requestLogStatusExpr 归为 in_progress。此前这里是非空 bool ⇒ 任何把它们选出来的
 	// 查询（如 request_status=in_progress，或它们恰落在某一页里）在行扫描时抛
 	// 「cannot scan NULL into *bool」⇒ 整页 503（详情接口同理）。现如实返回 null。
-	Success           *bool   `json:"success"`
-	RequestStatus     string  `json:"request_status"`
-	ErrorKind         *string `json:"error_kind"`
-	SearchText        *string `json:"search_text"`
-	IdentityHash      *string `json:"identity_hash"`
-	VirtualClientID   *string `json:"virtual_client_id"`
-	VirtualIP         *string `json:"virtual_ip"`
-	VirtualMAC        *string `json:"virtual_mac"`
-	AffinityHit       *bool   `json:"affinity_hit"`
-	RequestChecksum   *string `json:"request_checksum"`
-	ResponseChecksum  *string `json:"response_checksum"`
-	TransformRuleID   *string `json:"transform_rule_id"`
-	EgressProtocol    *string `json:"egress_protocol"`
-	FailureStage      *string `json:"failure_stage"`
-	FailureDetailCode *string `json:"failure_detail_code"`
+	Success           *bool     `json:"success"`
+	RequestStatus     string    `json:"request_status"`
+	ErrorKind         *string   `json:"error_kind"`
+	SearchText        *string   `json:"search_text"`
+	IdentityHash      *string   `json:"identity_hash"`
+	VirtualClientID   *string   `json:"virtual_client_id"`
+	VirtualIP         *string   `json:"virtual_ip"`
+	VirtualMAC        *string   `json:"virtual_mac"`
+	AffinityHit       *bool     `json:"affinity_hit"`
+	RequestChecksum   *string   `json:"request_checksum"`
+	ResponseChecksum  *string   `json:"response_checksum"`
+	TransformRuleID   *string   `json:"transform_rule_id"`
+	EgressProtocol    *string   `json:"egress_protocol"`
+	FailureStage      *string   `json:"failure_stage"`
+	FailureDetailCode *string   `json:"failure_detail_code"`
 	// 2026-06-19 T-NEW-7: the SOLE home for the upstream finish_reason
 	// (stop, tool_calls, length, end_turn, function_call, max_tokens, …).
 	// Distinct from FailureDetailCode which is now reserved for actual
@@ -1265,28 +1265,28 @@ func (h *Handler) listLogs(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, l)
 	}
-	if err := rows.Err(); err != nil {
-		// ★★ 2026-11-23 根修（211 生产实证）：游标中途死亡必须如实报错，
-		// 不得静默返回 200 + items=[]。当日实证链：页查询被 planner 选成
-		// Gather Merge（2 worker）⇒ acc-pg17 /dev/shm=64MB、水位 ~35MB ⇒
-		// worker DSM resize 8MB 撞 SQLSTATE 53100 ⇒ pgx 游标在 Next() 中途
-		// 死亡 ⇒ 旧代码这里只打 WARN 并照常 writeJSON ⇒ 前端拿到
-		// count=66235 + items=[]，把「存储侧并行查询资源受限（可重试）」
-		// 误报成「服务端数据格式问题，请联系管理员查日志」。
-		// 文案三要素（错误如实返回纪律）：事实（已拿到几行 / 总数）、
-		// 性质（存储侧故障）、处置（可重试）；驱动原文只进日志
-		// （internal_error_guard 纪律：err.Error() 不上 wire）。
-		slog.Error("admin listLogs rows iteration failed",
-			"err", err.Error(), "items_returned", len(items), "count", count)
-
-		// 2026-11-25: 超时错误提供更具体的用户指导，使用实际超时值
-		if errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "context deadline exceeded") {
-			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, listLogsTimeoutMessage(queryTimeout, count, withProbeArm), nil)
-		} else {
-			respPkg.WriteJSONError(w, http.StatusServiceUnavailable, fmt.Sprintf(
-				"request log list query interrupted before completion: received %d of %d counted rows; storage-side error, retrying may help", len(items), count), nil)
-		}
-		return
+		if err := rows.Err(); err != nil {
+			// ★★ 2026-11-23 根修（211 生产实证）：游标中途死亡必须如实报错，
+			// 不得静默返回 200 + items=[]。当日实证链：页查询被 planner 选成
+			// Gather Merge（2 worker）⇒ acc-pg17 /dev/shm=64MB、水位 ~35MB ⇒
+			// worker DSM resize 8MB 撞 SQLSTATE 53100 ⇒ pgx 游标在 Next() 中途
+			// 死亡 ⇒ 旧代码这里只打 WARN 并照常 writeJSON ⇒ 前端拿到
+			// count=66235 + items=[]，把「存储侧并行查询资源受限（可重试）」
+			// 误报成「服务端数据格式问题，请联系管理员查日志」。
+			// 文案三要素（错误如实返回纪律）：事实（已拿到几行 / 总数）、
+			// 性质（存储侧故障）、处置（可重试）；驱动原文只进日志
+			// （internal_error_guard 纪律：err.Error() 不上 wire）。
+			slog.Error("admin listLogs rows iteration failed",
+				"err", err.Error(), "items_returned", len(items), "count", count)
+			
+			// 2026-11-25: 超时错误提供更具体的用户指导，使用实际超时值
+			if errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "context deadline exceeded") {
+				respPkg.WriteJSONError(w, http.StatusServiceUnavailable, listLogsTimeoutMessage(queryTimeout, count, withProbeArm), nil)
+			} else {
+				respPkg.WriteJSONError(w, http.StatusServiceUnavailable, fmt.Sprintf(
+					"request log list query interrupted before completion: received %d of %d counted rows; storage-side error, retrying may help", len(items), count), nil)
+			}
+			return
 	} else if scanErrCount > 0 {
 		slog.Warn("admin listLogs completed with partial scan failures", "scan_err_count", scanErrCount, "items_returned", len(items), "count", count)
 	}
@@ -1364,6 +1364,7 @@ func (h *Handler) listLogs(w http.ResponseWriter, r *http.Request) {
 	// 值）。调用方 / 验收可以据此确认「查的就是请求的窗口」——没有任何静默截断。
 	resp["query_window_start"] = start
 	resp["query_window_end"] = end
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 

@@ -183,6 +183,7 @@ func (h *Handler) handleCompressionSessions(w http.ResponseWriter, r *http.Reque
 	if items == nil {
 		items = make([]compressionSessionItem, 0)
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, compressionSessionsResponse{
 		Items: items,
 		Count: totalCount,

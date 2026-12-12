@@ -98,13 +98,12 @@ func (h *Handler) attachmentOwnedByTenant(r *http.Request, relPath, tenantID str
 // request_id 查询，可跨租户枚举附件元数据并取得下载路径）。
 func (h *Handler) listRequestAttachments(w http.ResponseWriter, r *http.Request, requestID string) {
 	if h.attachmentHandler == nil {
-		respPkg.
-			// 用与 ListByRequest 相同的空结构响应，保证前端无需区分"未配置"与"无附件"。
-			WriteJSON(w, http.StatusOK, map[string]any{
-				"request_id":  requestID,
-				"attachments": []any{},
-				"count":       0,
-			})
+		// 用与 ListByRequest 相同的空结构响应，保证前端无需区分"未配置"与"无附件"。
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
+			"request_id":  requestID,
+			"attachments": []any{},
+			"count":       0,
+		})
 		return
 	}
 	tenantScope := ""

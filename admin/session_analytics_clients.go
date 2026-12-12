@@ -207,6 +207,7 @@ func (h *Handler) handleClientAnalyticsList(w http.ResponseWriter, r *http.Reque
 	if writeAggRowsErr(w, r.Context(), "session analytics clients", rows.Err()) {
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, &ClientAnalyticsListResponse{
 		Clients:     clients,
 		Total:       total,
@@ -442,5 +443,6 @@ func (h *Handler) handleClientAnalyticsDetail(w http.ResponseWriter, r *http.Req
 	if resp.RecentSessions == nil {
 		resp.RecentSessions = []RecentSessionItem{}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }

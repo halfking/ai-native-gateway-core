@@ -203,6 +203,7 @@ func (h *Handler) handleSessionsOnline(w http.ResponseWriter, r *http.Request) {
 		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "pagination cursor unavailable", nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"sessions":    out,
 		"count":       len(out),
@@ -409,6 +410,7 @@ func (h *Handler) handleSessionTimeline(w http.ResponseWriter, r *http.Request) 
 			}
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"session_id":        sessionID,
 		"session_pk":        sessionPK,

@@ -153,11 +153,9 @@ type usageTrendSummaryDB interface {
 // readUsageTrendSummary 用与趋势序列**同一份** RequestStatsQuery（只换分组）读统计卡汇总。
 //
 // ★ 为什么不让页面去调 /api/usage/v2/summary：那个端点只认 provider_id/api_key_id 等
-//
-//	少数参数，不认多模型、五维、org/user 深链条件 ⇒ 页面选了供应商，表格与图表已经
-//	按它过滤，统计卡却仍是全站（用户实测：「选择不同供应商，数据没有过滤」）。
-//	同一个查询结构换分组，才能保证卡片与表格的过滤条件逐项一致。
-//
+//   少数参数，不认多模型、五维、org/user 深链条件 ⇒ 页面选了供应商，表格与图表已经
+//   按它过滤，统计卡却仍是全站（用户实测：「选择不同供应商，数据没有过滤」）。
+//   同一个查询结构换分组，才能保证卡片与表格的过滤条件逐项一致。
 // ★ 失败只降级为「不带卡片」：主图表不该因为汇总读失败而整页报错。
 func readUsageTrendSummary(ctx context.Context, db usageTrendSummaryDB, query metrics.RequestStatsQuery) *usageTrendSummary {
 	query.Group, query.BucketMinutes, query.Limit = "summary", 0, 0

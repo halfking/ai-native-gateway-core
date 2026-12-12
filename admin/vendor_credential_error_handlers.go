@@ -167,6 +167,7 @@ func (h *vendorCredentialErrorHandlers) getVendorCredentialErrorDetail(w http.Re
 		writeInternalErrWithCode(w, "quality_scores_query_failed", "failed to load quality scores", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"credential_id":     credentialID,
 		"credential_label":  credential.Label,

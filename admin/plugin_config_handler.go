@@ -140,6 +140,7 @@ func (h *PluginConfigHandler) GetPluginConfig(w http.ResponseWriter, r *http.Req
 			"certificate":     config.Casdoor.Certificate,
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, response)
 }
 
@@ -260,11 +261,10 @@ func (h *PluginConfigHandler) UpdatePluginConfig(w http.ResponseWriter, r *http.
 				return
 			}
 		} else if casdoorSecretChanged || casdoorParamsDiffer(current.Casdoor, mergedCasdoor) {
-			respPkg.
-				// 无重建回调（测试/退化装配）且参数真的变了 ⇒ 拒绝热切换谎报。
-				// 表已落库 ⇒ 重启后生效；这里如实说明而不是假装热切换成功。
-				WriteJSONError(w, http.StatusInternalServerError,
-					"parameters saved but no casdoor rebuilder is wired; restart required to apply", nil)
+			// 无重建回调（测试/退化装配）且参数真的变了 ⇒ 拒绝热切换谎报。
+			// 表已落库 ⇒ 重启后生效；这里如实说明而不是假装热切换成功。
+			respPkg.WriteJSONError(w, http.StatusInternalServerError,
+				"parameters saved but no casdoor rebuilder is wired; restart required to apply", nil)
 			return
 		}
 		h.registry.SwapCasdoorConfig(mergedCasdoor, merged.AuthProvider, merged.UserManager, merged.TenantManager, merged.ApprovalProvider)
@@ -279,6 +279,7 @@ func (h *PluginConfigHandler) UpdatePluginConfig(w http.ResponseWriter, r *http.
 		"approval_provider", merged.ApprovalProvider,
 		"casdoor_params_updated", mergedCasdoor != nil,
 	)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "plugin configuration updated and hot-switched (no restart required)",
@@ -305,6 +306,7 @@ func (h *PluginConfigHandler) GetProviderStatus(w http.ResponseWriter, r *http.R
 	}
 
 	status := h.checkProviderStatus()
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"providers": status,
 		"summary":   h.registry.Summary(),

@@ -184,6 +184,7 @@ func (h *Handler) handleControlledBody(w http.ResponseWriter, r *http.Request) {
 		writeControlledBodyError(w, http.StatusNotFound)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, controlledBodyResponse{
 		BodyRef:     ref,
 		Role:        role,

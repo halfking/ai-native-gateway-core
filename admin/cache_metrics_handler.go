@@ -137,6 +137,7 @@ func (h *CacheMetricsHandler) handleSummary(w http.ResponseWriter, r *http.Reque
 	if writeAggRowsErr(w, r.Context(), "cacheMetrics.handleSummary.byLayer", rows.Err()) {
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"overall": map[string]any{
 			"hits":         overallHits,
@@ -246,5 +247,6 @@ func (h *CacheMetricsHandler) handleTimeline(w http.ResponseWriter, r *http.Requ
 	if writeAggRowsErr(w, r.Context(), "cacheMetrics.handleTimeline", rows.Err()) {
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"buckets": buckets})
 }

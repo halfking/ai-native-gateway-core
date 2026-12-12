@@ -345,5 +345,6 @@ func (h *Handler) handleDashboardSessionOverview(w http.ResponseWriter, r *http.
 	if resp.TopTasks == nil {
 		resp.TopTasks = []TaskRankItem{}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }

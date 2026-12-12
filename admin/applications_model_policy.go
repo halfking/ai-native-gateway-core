@@ -107,7 +107,7 @@ func (h *Handler) getApplicationAllowedModels(w http.ResponseWriter, r *http.Req
 }
 
 // patchApplicationAllowedModels 覆盖写入 allowlist；空数组落 NULL
-// （清除 = 未启用）。写后 InvalidateApplication。
+//（清除 = 未启用）。写后 InvalidateApplication。
 func (h *Handler) patchApplicationAllowedModels(w http.ResponseWriter, r *http.Request, id int64) {
 	var req applicationAllowedModelsPatchReq
 	if err := readJSON(r, &req); err != nil {
@@ -169,6 +169,7 @@ func (h *Handler) patchApplicationAllowedModels(w http.ResponseWriter, r *http.R
 	if h.modelPolicy != nil {
 		h.modelPolicy.InvalidateApplication(id)
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, applicationAllowedModelsWire{
 		ApplicationID: id,
 		AllowedModels: normalized,

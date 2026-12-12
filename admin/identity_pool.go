@@ -80,6 +80,7 @@ func (h *Handler) setIdentityPoolMax(w http.ResponseWriter, r *http.Request) {
 
 	// In-memory update for immediate effect (next Acquire uses new cap).
 	h.identityPool.SetMaxIdentities(newMax)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"max_identities": newMax,
 		"message":        "updated",

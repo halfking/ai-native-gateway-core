@@ -1413,13 +1413,26 @@ func writeJSONCallsOf(body *ast.BlockStmt) []*ast.CallExpr {
 				out = append(out, call)
 			}
 		case *ast.SelectorExpr:
-			if f.Sel != nil && f.Sel.Name == "writeJSON" {
+			// ★ writeJSON 迁移后成功响应写作 `<alias>.WriteJSON(w, status, payload)`
+			//	（★ 旧 writeJSON 与 writeJSONOk 都落到这里；★ WriteJSONError* 是
+			//	错误路径、★ 与旧 writeError 一样不认 ★）★★
+			if f.Sel != nil && (f.Sel.Name == "writeJSON" || isMigratedWriteJSON(f)) {
 				out = append(out, call)
 			}
 		}
 		return true
 	})
 	return out
+}
+
+// isMigratedWriteJSON 认 internal/response 的 WriteJSON（★ 限定别名 respPkg /
+// ★ response ★，★ 不把 httpx.WriteJSON 这类同名的四参调用算进来 ★）。
+func isMigratedWriteJSON(sel *ast.SelectorExpr) bool {
+	if sel.Sel == nil || sel.Sel.Name != "WriteJSON" {
+		return false
+	}
+	x, ok := sel.X.(*ast.Ident)
+	return ok && (x.Name == "respPkg" || x.Name == "response")
 }
 
 // compositeLitOf 取右值里的复合字面量（★ 并判明它是 map 还是 struct ★）。

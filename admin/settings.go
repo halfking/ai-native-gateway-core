@@ -346,6 +346,7 @@ func (h *Handler) settingsPut(w http.ResponseWriter, r *http.Request, key string
 		OperatorRole: role,
 		ClientIP:     ip,
 	})
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":     "ok",
 		"old_value":  json.RawMessage(oldVal),
@@ -438,6 +439,7 @@ func (h *Handler) settingsRollback(w http.ResponseWriter, r *http.Request, key s
 		OperatorRole: role,
 		ClientIP:     ip,
 	})
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":         "ok",
 		"rolled_back_to": newVal,

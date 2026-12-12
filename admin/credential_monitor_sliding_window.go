@@ -214,6 +214,7 @@ func (m *CredentialMonitorHandlers) handleSlidingWindowBatch(w http.ResponseWrit
 		}()
 	}
 	wg.Wait()
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"window_minutes": minutes,
 		"count":          len(results),

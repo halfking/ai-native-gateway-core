@@ -316,6 +316,7 @@ func (h *Handler) createTenantModelPolicy(w http.ResponseWriter, r *http.Request
 		"ip":             clientIP(r),
 		"ua":             r.UserAgent(),
 	}))
+
 	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 		"id":      p.ID,
 		"status":  "created",
@@ -397,6 +398,7 @@ func (h *Handler) patchTenantModelPolicy(w http.ResponseWriter, r *http.Request,
 		"ip":        clientIP(r),
 		"ua":        r.UserAgent(),
 	}))
+
 	respPkg.WriteJSON(w, http.StatusOK, p)
 }
 
@@ -460,6 +462,7 @@ func (h *Handler) deleteTenantModelPolicy(w http.ResponseWriter, r *http.Request
 		"ip":        clientIP(r),
 		"ua":        r.UserAgent(),
 	}))
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"id":      id,
 		"status":  "soft_deleted",
@@ -527,6 +530,7 @@ func (h *Handler) undeleteTenantModelPolicy(w http.ResponseWriter, r *http.Reque
 		"ip":        clientIP(r),
 		"ua":        r.UserAgent(),
 	}))
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"id":      id,
 		"status":  "active",

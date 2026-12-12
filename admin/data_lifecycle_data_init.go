@@ -864,6 +864,7 @@ func (h *Handler) handleDataInitCatalog(w http.ResponseWriter, r *http.Request) 
 		writeInternalErr(w, "data-init catalog", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, dataInitCatalogResponse{
 		GeneratedAt: time.Now(),
 		Categories:  cats,
@@ -1096,6 +1097,7 @@ func (h *Handler) handleDataInitPreview(w http.ResponseWriter, r *http.Request) 
 	}
 	resp.ConfirmToken = token
 	resp.TokenExpiresAt = expires
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
@@ -1157,6 +1159,7 @@ func (h *Handler) handleDataInitExecute(w http.ResponseWriter, r *http.Request) 
 	for _, v := range perCat {
 		total += v
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, dataInitExecuteResponse{
 		Actor:            actor.Username,
 		TotalRowsDeleted: total,

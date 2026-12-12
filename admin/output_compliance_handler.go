@@ -206,6 +206,7 @@ func (h *OutputComplianceHandler) getPolicy(w http.ResponseWriter, r *http.Reque
 		writeInternalErrStr(w, "Failed to get policy", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, policy)
 }
 
@@ -363,6 +364,7 @@ func (h *OutputComplianceHandler) updatePolicy(w http.ResponseWriter, r *http.Re
 		writeInternalWriteErrStr(w, "Failed to update policy", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"message": "Policy updated successfully", "policy_id": policyID})
 }
 
@@ -441,6 +443,7 @@ func (h *OutputComplianceHandler) listKeywords(w http.ResponseWriter, r *http.Re
 		writeInternalErrStr(w, "Failed to iterate keywords", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"keywords": keywords})
 }
 
@@ -486,6 +489,7 @@ func (h *OutputComplianceHandler) createKeyword(w http.ResponseWriter, r *http.R
 		writeInternalWriteErrStr(w, "Failed to save keyword", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"message": "Keyword saved successfully", "id": id})
 }
 
@@ -506,6 +510,7 @@ func (h *OutputComplianceHandler) deleteKeyword(w http.ResponseWriter, r *http.R
 		writeInternalWriteErrStr(w, "Failed to delete keyword", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"message": "Keyword deleted"})
 }
 
@@ -537,6 +542,7 @@ func (h *OutputComplianceHandler) toggleKeyword(w http.ResponseWriter, r *http.R
 		writeInternalWriteErrStr(w, "Failed to toggle keyword", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"id": id, "enabled": !current})
 }
 
@@ -594,6 +600,7 @@ func (h *OutputComplianceHandler) listReviewQueue(w http.ResponseWriter, r *http
 		writeInternalErrStr(w, "Failed to iterate review queue", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"items": items, "status": status, "limit": limit, "offset": offset})
 }
 
@@ -646,6 +653,7 @@ func (h *OutputComplianceHandler) reviewItem(w http.ResponseWriter, r *http.Requ
 		writeInternalWriteErrStr(w, "Failed to update review item", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"id": id, "status": status})
 }
 
@@ -701,6 +709,7 @@ func (h *OutputComplianceHandler) listFeedback(w http.ResponseWriter, r *http.Re
 		writeInternalErrStr(w, "Failed to iterate feedback", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"feedback": items, "limit": limit, "offset": offset})
 }
 
@@ -726,6 +735,7 @@ func (h *OutputComplianceHandler) createFeedback(w http.ResponseWriter, r *http.
 		writeInternalWriteErrStr(w, "Failed to save feedback", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{"id": id, "message": "Feedback recorded"})
 }
 
@@ -787,6 +797,7 @@ func (h *OutputComplianceHandler) handleStats(w http.ResponseWriter, r *http.Req
 	if lastDetected != nil {
 		lastUpdated = lastDetected.UTC().Format(time.RFC3339)
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		// 原有字段保持不变（可能有别的调用方）
 		"total_issues":    totalIssues,
@@ -915,6 +926,7 @@ func (h *OutputComplianceHandler) handleRecords(w http.ResponseWriter, r *http.R
 		writeInternalErrStr(w, "Failed to iterate compliance records", rerr)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"records": records,
 		"total":   total,

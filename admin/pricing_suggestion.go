@@ -105,10 +105,9 @@ func (h *Handler) handlePricingApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !req.Confirm {
-		respPkg.
-			// ★ 二次确认闸：前端「一键执行」必须显式带 confirm=true
-			//   ⇒ 误触/被构造的请求不会改价。
-			WriteJSONError(w, http.StatusBadRequest, "执行定价建议需要显式确认（confirm=true）", nil)
+		// ★ 二次确认闸：前端「一键执行」必须显式带 confirm=true
+		//   ⇒ 误触/被构造的请求不会改价。
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "执行定价建议需要显式确认（confirm=true）", nil)
 		return
 	}
 	req.Operator = pricingSuggestionOperator(r)

@@ -226,22 +226,21 @@ UPDATE public.market_platform_registry
 		after.PlatformName, after.Region, after.NativeCurrency,
 		after.IsOurs, after.Enabled, after.Notes).Scan(&updatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		respPkg.
-			// SELECT 与 UPDATE 之间被删 ⇒ 958 无 DELETE 面，这属于并发窗口的
-			// 兜底；按 404 报，不改静默吞。
-			WriteJSONError(w, http.StatusNotFound, "platform not found: "+platformID, nil)
+		// SELECT 与 UPDATE 之间被删 ⇒ 958 无 DELETE 面，这属于并发窗口的
+		// 兜底；按 404 报，不改静默吞。
+		respPkg.WriteJSONError(w, http.StatusNotFound, "platform not found: "+platformID, nil)
 		return
 	}
 	if err != nil {
-		respPkg.
-			// CHECK 约束直穿（理论上前置校验已拦）⇒ 按 400 把 DB 的话带出来。
-			WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
+		// CHECK 约束直穿（理论上前置校验已拦）⇒ 按 400 把 DB 的话带出来。
+		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
 	after.UpdatedAt = updatedAt.UTC().Format(time.RFC3339)
 
 	// ④ 审计（best-effort：审计失败不回滚运营操作，但必须留痕）。
 	h.auditMarketPlatformUpdate(r, before, after)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"item": after})
 }
 

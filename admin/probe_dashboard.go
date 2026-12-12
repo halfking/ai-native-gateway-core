@@ -2257,6 +2257,7 @@ func (h *Handler) handleProbeCacheKeys(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	h.availabilityKeyCounter.CountOnce(ctx)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"refreshed": true,
 	})

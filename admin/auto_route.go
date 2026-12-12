@@ -31,9 +31,9 @@ import (
 	"github.com/kaixuan/llm-gateway-go/i18n"
 	"github.com/kaixuan/llm-gateway-go/internal/httpx"
 	"github.com/kaixuan/llm-gateway-go/internal/jsonbody"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
-	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // AutoRouteHandlers groups the 5 admin endpoints for autoroute.
@@ -387,12 +387,11 @@ func (h *AutoRouteHandlers) handleIndexSnapshot(w http.ResponseWriter, r *http.R
 		return
 	}
 	if !anyRows {
-		respPkg.
-			// Empty — return [] with warning so the admin UI shows
-			// "waiting for first refresh" instead of an error.
-			WriteJSON(w, http.StatusOK, []map[string]interface{}{
-				{"warning": "credential_model_index is empty; awaiting first bg worker refresh (within 5 minutes of gateway start)"},
-			})
+		// Empty — return [] with warning so the admin UI shows
+		// "waiting for first refresh" instead of an error.
+		respPkg.WriteJSON(w, http.StatusOK, []map[string]interface{}{
+			{"warning": "credential_model_index is empty; awaiting first bg worker refresh (within 5 minutes of gateway start)"},
+		})
 		return
 	}
 
@@ -513,7 +512,7 @@ func (h *AutoRouteHandlers) handleSetProfile(w http.ResponseWriter, r *http.Requ
 			Profile  string `json:"profile"`
 		}
 		if err := jsonbody.DecodeRequest(r, &body, jsonbody.MaxOptionalBody, false); err != nil {
-			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid request body", nil)
+			writeJSONErr(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
 		if body.APIKeyID > 0 {
@@ -525,11 +524,11 @@ func (h *AutoRouteHandlers) handleSetProfile(w http.ResponseWriter, r *http.Requ
 	}
 	apiKeyID, err := strconv.Atoi(apiKeyIDStr)
 	if err != nil || apiKeyID <= 0 {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "api_key_id must be a positive integer", nil)
+		writeJSONErr(w, http.StatusBadRequest, "api_key_id must be a positive integer")
 		return
 	}
 	if profile != "smart" && profile != "speed_first" && profile != "cost_first" {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "profile must be one of: smart, speed_first, cost_first", nil)
+		writeJSONErr(w, http.StatusBadRequest, "profile must be one of: smart, speed_first, cost_first")
 		return
 	}
 
@@ -856,6 +855,7 @@ func (h *AutoRouteHandlers) handleAudit(w http.ResponseWriter, r *http.Request) 
 	// so a reader can tell "the numbers are low" from "the numbers stopped being
 	// produced". Additive key: existing consumers ignore it.
 	out["outcome_source"] = queryOutcomeFreshness(ctx, h.db, time.Now())
+
 	respPkg.WriteJSON(w, http.StatusOK, out)
 }
 
@@ -896,8 +896,8 @@ func (h *AutoRouteHandlers) handleRefresh(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if h.indexRefresher == nil {
-		respPkg.WriteJSONError(w, http.StatusServiceUnavailable,
-			"index refresher not wired; running outside gateway main?", nil)
+		writeJSONErr(w, http.StatusServiceUnavailable,
+			"index refresher not wired; running outside gateway main?")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -1142,15 +1142,6 @@ func (h *AutoRouteHandlers) handleModelCost(w http.ResponseWriter, r *http.Reque
 	respPkg.WriteJSON(w, http.StatusOK, out)
 }
 
-// writeJSONOk serialises v as JSON and writes 200. Errors are swallowed.
-// 薄委托 internal/httpx（2026-09-04 writeJSON 收敛）。
-func writeJSONOk(w http.ResponseWriter, v interface{}) {
-	// 2026-10-15（r1033）：中央 v1 停写告示头退役（新判据查 DB，见
-	// admin/data_horizon.go）；头只在 /api/admin/data-horizon 端点自身携带。
-	//nolint:errcheck // best-effort, matches previous streaming helper
-	httpx.WriteJSON(w, http.StatusOK, "application/json", v)
-}
-
 // writeJSONErr serialises an error envelope and writes the given status.
 //
 // v2.0.3 audit fix #13: never echo raw err.Error() to the client.
@@ -1241,12 +1232,12 @@ type affinityRankingRow struct {
 func (h *AutoRouteHandlers) HandleAffinityRanking(w http.ResponseWriter, r *http.Request) {
 	taskType := strings.TrimSpace(r.URL.Query().Get("task_type"))
 	if taskType == "" {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "task_type query param is required", nil)
+		writeJSONErr(w, http.StatusBadRequest, "task_type query param is required")
 		return
 	}
 	profile := r.URL.Query().Get("profile")
 	if profile != "" && profile != "smart" && profile != "speed_first" && profile != "cost_first" {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "profile must be one of '', smart, speed_first, cost_first", nil)
+		writeJSONErr(w, http.StatusBadRequest, "profile must be one of '', smart, speed_first, cost_first")
 		return
 	}
 	tenantID := strings.TrimSpace(r.URL.Query().Get("tenant_id"))
@@ -1255,7 +1246,7 @@ func (h *AutoRouteHandlers) HandleAffinityRanking(w http.ResponseWriter, r *http
 	if v := r.URL.Query().Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 500 {
-			respPkg.WriteJSONError(w, http.StatusBadRequest, "limit must be 1..500", nil)
+			writeJSONErr(w, http.StatusBadRequest, "limit must be 1..500")
 			return
 		}
 		limit = n
@@ -1313,6 +1304,7 @@ func (h *AutoRouteHandlers) HandleAffinityRanking(w http.ResponseWriter, r *http
 		writeAutoRouteInternalErr(w, err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"task_type":      taskType,
 		"profile":        profile,
@@ -1333,14 +1325,14 @@ func (h *AutoRouteHandlers) HandleAffinityRanking(w http.ResponseWriter, r *http
 func (h *AutoRouteHandlers) handleAffinitySelections(w http.ResponseWriter, r *http.Request) {
 	sessionID := strings.TrimSpace(r.URL.Query().Get("session_id"))
 	if sessionID == "" {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "session_id query param is required", nil)
+		writeJSONErr(w, http.StatusBadRequest, "session_id query param is required")
 		return
 	}
 	limit := 50
 	if v := r.URL.Query().Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 500 {
-			respPkg.WriteJSONError(w, http.StatusBadRequest, "limit must be 1..500", nil)
+			writeJSONErr(w, http.StatusBadRequest, "limit must be 1..500")
 			return
 		}
 		limit = n
@@ -1416,6 +1408,7 @@ func (h *AutoRouteHandlers) handleAffinitySelections(w http.ResponseWriter, r *h
 		writeAutoRouteInternalErr(w, err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"session_id":     sessionID,
 		"rows":           out,

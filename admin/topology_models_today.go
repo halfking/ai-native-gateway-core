@@ -143,7 +143,7 @@ const modelsTodayLimit = 500
 // 被并成 1 行），而图上 modelKeyOf 对 canonical 空的请求按**原始名分节点**
 // ⇒ 图上 N 个模型、栏里 1 行，恰违背本注释自己写的「图栏对账」理由。
 // 分组键与图口径对齐：canonical>0 按 canonical_id（别名仍合并）；
-// canonical_id=0 按 raw_model_name 各自成行（NULL/” 同组）。
+// canonical_id=0 按 raw_model_name 各自成行（NULL/'' 同组）。
 const modelsTodaySQL = `
 WITH agg AS (
 	SELECT canonical_id,
@@ -529,6 +529,7 @@ func (h *Handler) handleTopologyModelsTodayByProvider(
 			}
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, topologyModelsTodayResponse{
 		DayUTC:              day.Format("2006-01-02"),
 		TenantScope:         tenant,

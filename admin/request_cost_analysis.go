@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // 请求成本分析端点（2026-12-12 引入；2026-12-13 三日修订审计轮重写）。
@@ -71,7 +72,7 @@ type RequestCostAnalysisResponse struct {
 // 权限：superAdmin（路由注册处）。只读聚合，不写库。
 func (h *Handler) HandleRequestCostAnalysis(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
 
@@ -91,7 +92,7 @@ func (h *Handler) HandleRequestCostAnalysis(w http.ResponseWriter, r *http.Reque
 	tenantID := queryString(r, "tenant_id")
 
 	if h.db == nil {
-		writeError(w, http.StatusServiceUnavailable, "database not available")
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not available", nil)
 		return
 	}
 
@@ -107,7 +108,7 @@ func (h *Handler) HandleRequestCostAnalysis(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	writeJSON(w, http.StatusOK, RequestCostAnalysisResponse{CostStats: stats, TopRequests: top})
+	respPkg.WriteJSON(w, http.StatusOK, RequestCostAnalysisResponse{CostStats: stats, TopRequests: top})
 }
 
 // requestCostQueryer 是两条查询需要的最小读面：*pgxpool.Pool 与测试替身

@@ -262,6 +262,7 @@ func (h *Handler) handleDataLifecycleAttachments(w http.ResponseWriter, r *http.
 	if writeAggRowsErr(w, r.Context(), "dataLifecycle.attachments.list", rows.Err()) {
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"items":  items,
 		"limit":  limit,
@@ -362,6 +363,7 @@ func (h *Handler) handleDataLifecycleAttachmentStats(w http.ResponseWriter, r *h
 	if writeAggRowsErr(w, r.Context(), "dataLifecycle.attachments.stats", rows.Err()) {
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"breakdown":   buckets,
 		"total_count": totalCount,
@@ -371,20 +373,19 @@ func (h *Handler) handleDataLifecycleAttachmentStats(w http.ResponseWriter, r *h
 
 // handleDataLifecycleAttachmentPolicy GET /api/admin/attachments/policy
 // 返回当前清理策略配置（只读展示）。
-func (h *Handler) handleDataLifecycleAttachmentPolicy(w http.ResponseWriter, r *http.Request) {
-	respPkg. //nolint:unused
-			WriteJSON(w, http.StatusOK, map[string]any{
-			"policy": map[string]any{
-				"retention_days":    30,
-				"max_size_bytes":    20 * 1024 * 1024,
-				"auto_cleanup":      false,
-				"delete_filesystem": false,
-				"description": "附件元数据保留 30 天；默认不自动清理，" +
-					"不删除文件系统实体文件。通过 cleanup/preview + execute 手动操作。",
-			},
-			"note": "策略为内置默认值，暂不支持动态配置。可通过环境变量 " +
-				"LLM_GATEWAY_ATTACHMENT_DISABLED=1 完全关闭附件捕获。",
-		})
+func (h *Handler) handleDataLifecycleAttachmentPolicy(w http.ResponseWriter, r *http.Request) { //nolint:unused
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
+		"policy": map[string]any{
+			"retention_days":    30,
+			"max_size_bytes":    20 * 1024 * 1024,
+			"auto_cleanup":      false,
+			"delete_filesystem": false,
+			"description": "附件元数据保留 30 天；默认不自动清理，" +
+				"不删除文件系统实体文件。通过 cleanup/preview + execute 手动操作。",
+		},
+		"note": "策略为内置默认值，暂不支持动态配置。可通过环境变量 " +
+			"LLM_GATEWAY_ATTACHMENT_DISABLED=1 完全关闭附件捕获。",
+	})
 }
 
 // handleDataLifecycleAttachmentCleanupPreview POST /api/admin/attachments/cleanup/preview
@@ -427,6 +428,7 @@ func (h *Handler) handleDataLifecycleAttachmentCleanupPreview(w http.ResponseWri
 		writeInternalErr(w, "query failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"older_than_days":  olderThanDays,
 		"affected_records": count,
@@ -641,6 +643,7 @@ func (h *Handler) handleDataLifecycleAttachmentCleanupExecute(w http.ResponseWri
 		"triggered_by", triggeredBy,
 		"duration", time.Since(start),
 	)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"older_than_days":  olderThanDays,
 		"rows_affected":    affected,
@@ -694,6 +697,7 @@ func (h *Handler) handleDataLifecycleAttachmentItem(w http.ResponseWriter, r *ht
 		writeLookupErr(w, "request not found", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"request_id":   requestID,
 		"ts":           ts,

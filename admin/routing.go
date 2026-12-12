@@ -690,7 +690,7 @@ func (h *Handler) handleRoutingResolve(w http.ResponseWriter, r *http.Request) {
 	// 运营在 routing 页看到的"测试可用"与生产选路脱节。live-router 不可用
 	// 时（nil 注入/解析失败）source=unavailable，行为不劣于旧版。
 	planOrder, planSource := h.livePlanOrder(ctx, normalizedModel, EffectiveTenantIDAll(r))
-
+	
 	// 2026-11-26: 根据用户角色脱敏凭据信息
 	// ★ 2026-11-27 12h 审计轮（W2 收敛）：逐字段剥取收敛为 desensitizeCandidates
 	//   单一函数（与 handleRoutingOverview 共用）——两处复制粘贴正是 balance_usd
@@ -713,6 +713,7 @@ func (h *Handler) handleRoutingResolve(w http.ResponseWriter, r *http.Request) {
 		}
 		orderDebug = nil
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"client_model":         model,
 		"canonical_name":       rawModels[0],
@@ -1083,6 +1084,7 @@ func (h *Handler) handleRoutingCandidateBindingUpdate(w http.ResponseWriter, r *
 		"stream_mode":     req.StreamMode,
 	}
 	h.logAudit(r, "routing_candidate_binding_update", beforeAfter)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":    "updated",
 		"binding_id": bindingID,
@@ -2172,6 +2174,7 @@ func (h *Handler) handleEmergencyRepair(w http.ResponseWriter, r *http.Request) 
 	cmbAvailable, _ := beforeAfter["cmb_available"].(bool)
 	cmbRows, _ := beforeAfter["cmb_rows_updated"].(int64)
 	probeRows, _ := beforeAfter["node_probe_rows_updated"].(int64)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":                 "emergency repair applied: " + req.Action,
 		"credential_id":           req.CredentialID,
@@ -2455,6 +2458,7 @@ func (h *Handler) handleRoutingOverview(w http.ResponseWriter, r *http.Request) 
 	//   是同一口径的两份拷贝——overview 侧按 map 形态走专用的
 	//   desensitizeOverviewRows（同一策略源，见函数注释）。
 	desensitizeOverviewRows(GetAuthContext(r), outRows)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"featured": featured,
 		"rows":     outRows,
@@ -2530,16 +2534,16 @@ func (h *Handler) handleRoutingModelTree(w http.ResponseWriter, r *http.Request)
 	`
 	args := []interface{}{}
 	argIdx := 1
-
+	
 	// Tenant filtering: non-super-admin only see models with credentials available to their tenant
 	if !IsSuperAdminOrLegacy(r) && tenantID != "" {
 		query += fmt.Sprintf(` AND (c.tenant_id = 'default' OR c.tenant_id = $%d)`, argIdx)
 		args = append(args, tenantID)
 		argIdx++
 	}
-
+	
 	query += ` ORDER BY canonical_name, tier ASC, weight DESC, success_rate DESC`
-
+	
 	rows, err := h.db.Query(ctx, query, args...)
 	if err != nil {
 		writeInternalErr(w, "query failed", err)
@@ -2763,6 +2767,7 @@ func (h *Handler) handleRoutingModelTree(w http.ResponseWriter, r *http.Request)
 		})
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"featured": featuredModels,
 		"series":   seriesList,
@@ -2829,6 +2834,7 @@ func (h *Handler) handleRoutingPolicy(w http.ResponseWriter, r *http.Request) {
 		respPkg.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 		return
 	}
+
 	respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 }
 
@@ -2884,6 +2890,7 @@ func (h *Handler) handleRoutingFeatured(w http.ResponseWriter, r *http.Request) 
 		respPkg.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 		return
 	}
+
 	respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 }
 
@@ -3511,7 +3518,7 @@ func (h *Handler) handleRoutingDecisions(w http.ResponseWriter, r *http.Request)
 			argIdx++
 		}
 	}
-
+	
 	// 2026-11-26: 用户级过滤（普通用户只看自己的路由决策）
 	// ★ 2026-11-27 12h 审计轮（P1-G 根修）：此前 `rdl.identity_hash = Username`
 	//   恒不匹配——identity_hash 的写入源是客户端指纹 SHA-256 hex
@@ -3972,6 +3979,7 @@ func (h *Handler) handleRoutingProbe(w http.ResponseWriter, r *http.Request) {
 			probeMsg = "probe succeeded"
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"success":        probeOK,
 		"provider_id":    provID,
@@ -4031,6 +4039,7 @@ func (h *Handler) handleRoutingManualPriority(w http.ResponseWriter, r *http.Req
 		"model_name":      req.ModelName,
 		"manual_priority": req.ManualPriority,
 	})
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
@@ -4194,6 +4203,7 @@ func (h *Handler) handleRoutingScoreDetails(w http.ResponseWriter, r *http.Reque
 			},
 		)
 	})
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"model":      model,
 		"weights":    weights,
@@ -4231,10 +4241,9 @@ func (h *Handler) handleRoutingScoringWeights(w http.ResponseWriter, r *http.Req
 
 	if r.Method == http.MethodGet {
 		weights := h.getScoringWeights(ctx)
-		respPkg.
-			// R28 #13: display-only disclosure rides on the GET payload (flat
-			// keys; see scoringWeightsDisplayOnlyPayload).
-			WriteJSON(w, http.StatusOK, scoringWeightsDisplayOnlyPayload(weights))
+		// R28 #13: display-only disclosure rides on the GET payload (flat
+		// keys; see scoringWeightsDisplayOnlyPayload).
+		respPkg.WriteJSON(w, http.StatusOK, scoringWeightsDisplayOnlyPayload(weights))
 		return
 	}
 
@@ -4290,16 +4299,16 @@ func (h *Handler) handleRoutingScoringWeights(w http.ResponseWriter, r *http.Req
 			auditMap[k] = v
 		}
 		h.logAudit(r, "scoring_weights_update", auditMap)
-		respPkg.
-			// R28 #13: the PATCH response also carries the display-only
-			// disclosure so the actuator answer is honest at the API level.
-			WriteJSON(w, http.StatusOK, map[string]any{
-				"status":       "ok",
-				"display_only": true,
-				"note":         scoringWeightsDisplayOnlyNote,
-			})
+		// R28 #13: the PATCH response also carries the display-only
+		// disclosure so the actuator answer is honest at the API level.
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
+			"status":       "ok",
+			"display_only": true,
+			"note":         scoringWeightsDisplayOnlyNote,
+		})
 		return
 	}
+
 	respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 }
 
@@ -4387,6 +4396,7 @@ func (h *Handler) handleRoutingFeaturedModelsDynamic(w http.ResponseWriter, r *h
 			Source:           p.Source,
 		})
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"models": models})
 }
 
@@ -4736,6 +4746,7 @@ func (h *Handler) handleFreePoolStatus(w http.ResponseWriter, r *http.Request) {
 			catalogRegistered++
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"pool":   pool,
 		"models": models,
@@ -4964,6 +4975,7 @@ func (h *Handler) handleFreePoolRegister(w http.ResponseWriter, r *http.Request)
 		"base_url":     req.BaseURL,
 		"models":       req.Models,
 	})
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":        "registered",
 		"provider_id":   providerID,
@@ -5052,6 +5064,7 @@ func (h *Handler) handleFreePoolModels(w http.ResponseWriter, r *http.Request) {
 	if writeAggRowsErr(w, r.Context(), "freePool.models", rows.Err()) {
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"models":   models,
 		"total":    len(models),
@@ -5109,6 +5122,7 @@ func (h *Handler) handleFreePoolCatalog(w http.ResponseWriter, r *http.Request) 
 	}
 
 	entries := buildFreePoolCatalog(registeredSet, liveModelsByCode)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"providers": entries})
 }
 
@@ -5134,6 +5148,7 @@ func (h *Handler) handleFreePoolAvailable(w http.ResponseWriter, r *http.Request
 		{"catalog_code": "nvidia-nim-free", "display_name": "NVIDIA NIM (Free Tier)", "base_url": "https://integrate.api.nvidia.com/v1", "models": []string{"meta/llama-3.3-70b-instruct"}, "rpm_limit": 10, "signup_url": "https://build.nvidia.com", "env_vars": []string{"NVIDIA_API_KEY", "NVIDIA_NIM_API_KEY"}, "needs_key": true},
 		{"catalog_code": "cloudflare-workers-ai-free", "display_name": "Cloudflare Workers AI (Free)", "base_url": "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1", "models": []string{"@cf/meta/llama-3.3-70b-instruct"}, "rpm_limit": 300, "signup_url": "https://dash.cloudflare.com", "env_vars": []string{"CLOUDFLARE_API_TOKEN", "CF_API_TOKEN"}, "needs_key": true},
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{"providers": providers})
 }
 
@@ -5154,6 +5169,7 @@ func (h *Handler) handleFreePoolRegisterAll(w http.ResponseWriter, r *http.Reque
 		result := h.registerFreeProvider(w, r, cfg)
 		results = append(results, result)
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, results)
 }
 
@@ -5176,6 +5192,7 @@ func (h *Handler) handleFreePoolImportEnv(w http.ResponseWriter, r *http.Request
 		}
 		results = append(results, result)
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"mode":       "env",
 		"candidates": len(envConfigs),
@@ -5270,6 +5287,7 @@ func (h *Handler) handleFreePoolBootstrap(w http.ResponseWriter, r *http.Request
 			return
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"cleanup": map[string]any{"disabled": cleanupResults},
 		"mirror":  map[string]any{"registered": len(mirrorResults), "results": mirrorResults},
@@ -5312,6 +5330,7 @@ func (h *Handler) handleFreePoolBridgeOAuth(w http.ResponseWriter, r *http.Reque
 		}
 		results = append(results, result)
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"mode":       "oauth_bridge",
 		"candidates": len(results),
@@ -5353,6 +5372,7 @@ func (h *Handler) handleFreePoolDiscover(w http.ResponseWriter, r *http.Request)
 			registered++
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":     "completed",
 		"registered": registered,
@@ -5434,6 +5454,7 @@ func (h *Handler) handleFreePoolBulkRegister(w http.ResponseWriter, r *http.Requ
 		result["bulk_mode"] = "per_credential"
 		result["pooled_credential"] = true
 		results = append(results, result)
+
 		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"catalog_code": req.CatalogCode,
 			"bulk_mode":    "per_credential",
@@ -5468,6 +5489,7 @@ func (h *Handler) handleFreePoolBulkRegister(w http.ResponseWriter, r *http.Requ
 		result["bulk_mode"] = "per_key"
 		results = append(results, result)
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"catalog_code": req.CatalogCode,
 		"bulk_mode":    "per_key",

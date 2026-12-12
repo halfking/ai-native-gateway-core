@@ -30,10 +30,10 @@ type TopologyProviderKind struct {
 }
 
 type topologyProviderKindsResponse struct {
-	GeneratedAt time.Time              `json:"generated_at"`
-	Items       []TopologyProviderKind `json:"items"`
-	Degraded    bool                   `json:"degraded"`
-	ErrorCode   string                 `json:"error_code,omitempty"`
+	GeneratedAt time.Time               `json:"generated_at"`
+	Items       []TopologyProviderKind  `json:"items"`
+	Degraded    bool                    `json:"degraded"`
+	ErrorCode   string                  `json:"error_code,omitempty"`
 }
 
 // handleTopologyProviderKinds 投影 providers.code/kind 全表。

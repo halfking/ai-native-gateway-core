@@ -226,6 +226,7 @@ func (h *Handler) handleAuditNodeOperations(w http.ResponseWriter, r *http.Reque
 		writeInternalErr(w, "query failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"entries": out,
 		"count":   len(out),

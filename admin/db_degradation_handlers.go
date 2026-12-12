@@ -81,6 +81,7 @@ func (h *Handler) handleDBStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	response["degraded"] = degraded
+
 	respPkg.WriteJSON(w, http.StatusOK, response)
 }
 
@@ -97,6 +98,7 @@ func (h *Handler) handleListBackups(w http.ResponseWriter, r *http.Request) {
 		respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to retrieve backup summary", nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, summary)
 }
 
@@ -119,6 +121,7 @@ func (h *Handler) handleGetBackupFile(w http.ResponseWriter, r *http.Request) {
 		respPkg.WriteJSONError(w, http.StatusNotFound, "backup file not found", nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, file)
 }
 
@@ -149,6 +152,7 @@ func (h *Handler) handleRecoverBackupFile(w http.ResponseWriter, r *http.Request
 		respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to start recovery task", nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"task_id": taskID,
 		"status":  "pending",
@@ -176,6 +180,7 @@ func (h *Handler) handleRecoverAllBackups(w http.ResponseWriter, r *http.Request
 		respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to start recovery task", nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"task_id": taskID,
 		"status":  "pending",
@@ -201,6 +206,7 @@ func (h *Handler) handleGetRecoveryTask(w http.ResponseWriter, r *http.Request) 
 		respPkg.WriteJSONError(w, http.StatusNotFound, "task not found", nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, task)
 }
 
@@ -225,6 +231,7 @@ func (h *Handler) handleValidateBackupFile(w http.ResponseWriter, r *http.Reques
 		})
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"valid": true,
 	})

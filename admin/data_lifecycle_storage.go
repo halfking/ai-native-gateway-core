@@ -173,6 +173,7 @@ func (h *Handler) handleDataLifecycleStorage(w http.ResponseWriter, r *http.Requ
 
 	ctx, cancel := context.WithTimeout(r.Context(), storageRequestTimeout)
 	defer cancel()
+
 	respPkg.WriteJSON(w, http.StatusOK, h.storageOverviewSnapshot(ctx))
 }
 
@@ -760,6 +761,7 @@ func (h *Handler) handleDataLifecycleTableSizes(w http.ResponseWriter, r *http.R
 		writeInternalErr(w, "查询表大小失败", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
@@ -1307,6 +1309,7 @@ func (h *Handler) handleTableMaintenanceDispatch(w http.ResponseWriter, r *http.
 	run := h.StartJob(jobType, params, operator, func(ctx context.Context, run *JobRun) {
 		h.runTableMaintenanceJob(ctx, run, req.Schema, req.Table, op, fullName)
 	})
+
 	respPkg.WriteJSON(w, http.StatusAccepted, tableMaintenanceResponse{
 		Schema:     req.Schema,
 		Table:      req.Table,

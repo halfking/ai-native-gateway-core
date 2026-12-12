@@ -565,13 +565,12 @@ func (h *Handler) handleMaasPublicSettings(w http.ResponseWriter, r *http.Reques
 		writeInternalErr(w, "internal error (see server logs)", err)
 		return
 	}
-	respPkg.
-		// Tenants see conversion knobs only, not internal cost data.
-		WriteJSON(w, http.StatusOK, map[string]any{
-			"cents_per_credit":    st.CentsPerCredit,
-			"base_credits_per_1m": st.BaseCreditsPer1M,
-			"currency_display":    st.CurrencyDisplay,
-		})
+	// Tenants see conversion knobs only, not internal cost data.
+	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
+		"cents_per_credit":    st.CentsPerCredit,
+		"base_credits_per_1m": st.BaseCreditsPer1M,
+		"currency_display":    st.CurrencyDisplay,
+	})
 }
 
 func (h *Handler) handleMaasPublicModels(w http.ResponseWriter, r *http.Request) {

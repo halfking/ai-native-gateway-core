@@ -13,8 +13,8 @@ import (
 	"time"
 
 	dbpkg "github.com/kaixuan/llm-gateway-go/db"
-	"github.com/kaixuan/llm-gateway-go/domains/memory"
-	respPkg "github.com/kaixuan/llm-gateway-go/internal/response" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
+	"github.com/kaixuan/llm-gateway-go/domains/memory" //nolint:depguard // historical violation, B1 routing.go CQRS will fix
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 const (
@@ -616,6 +616,7 @@ func (h *Handler) handleSessionSummaryToMemora(w http.ResponseWriter, r *http.Re
 	} else {
 		mResult.Status = "ok"
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, sessionSummaryToMemoraResponse{
 		Summary:   summary,
 		KeyPoints: keyPoints,

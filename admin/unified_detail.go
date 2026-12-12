@@ -515,11 +515,10 @@ func (h *Handler) handleUnifiedRequestDetail(w http.ResponseWriter, r *http.Requ
 			return
 		}
 	} else if errors.Is(err, requestdetail.ErrBodyTooLarge) {
-		respPkg.
-			// 2026-08-29 (audit follow-up): a body that exceeds MaxBodyFileSize
-			// is a request-level constraint violation, not a server failure.
-			// Mapping to 500 misleads operators and clients; 413 is correct.
-			WriteJSONError(w, http.StatusRequestEntityTooLarge, "request body exceeds 10MB limit", nil)
+		// 2026-08-29 (audit follow-up): a body that exceeds MaxBodyFileSize
+		// is a request-level constraint violation, not a server failure.
+		// Mapping to 500 misleads operators and clients; 413 is correct.
+		respPkg.WriteJSONError(w, http.StatusRequestEntityTooLarge, "request body exceeds 10MB limit", nil)
 		return
 	} else if err != nil {
 		slog.Error("request detail lookup failed", "request_id", requestID, "error", err)

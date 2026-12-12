@@ -122,6 +122,7 @@ func (h *Handler) getAuthConfig(w http.ResponseWriter, r *http.Request) {
 		},
 		Casdoor: casdoorCfg,
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
@@ -236,6 +237,7 @@ func (h *Handler) updateAuthConfig(w http.ResponseWriter, r *http.Request) {
 	_, _ = store.Set(settings.ScopePlatform, "auth.casdoor.test_status", "untested")
 	_, _ = store.Set(settings.ScopePlatform, "auth.casdoor.test_message", "")
 	_, _ = store.Set(settings.ScopePlatform, "auth.casdoor.test_time", "")
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":  "ok",
 		"message": "Casdoor configuration updated successfully",
@@ -314,6 +316,7 @@ func (h *Handler) handleAuthConfigTest(w http.ResponseWriter, r *http.Request) {
 		Message: message,
 		Details: details,
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
@@ -478,6 +481,7 @@ func (h *Handler) handleAuthConfigSwitch(w http.ResponseWriter, r *http.Request)
 		OperatorRole: role,
 		ClientIP:     ip,
 	})
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"success":      true,
 		"old_mode":     oldMode,

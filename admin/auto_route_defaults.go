@@ -84,7 +84,7 @@ func (h *AutoRouteHandlers) HandleDefaultRoutingItem(w http.ResponseWriter, r *h
 	path = strings.Trim(path, "/")
 	parts := strings.Split(path, "/")
 	if len(parts) == 0 || parts[0] == "" {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "expected /:id or /audit", nil)
+		writeJSONErr(w, http.StatusBadRequest, "expected /:id or /audit")
 		return
 	}
 	if parts[0] == "audit" {
@@ -154,6 +154,7 @@ func (h *AutoRouteHandlers) listDefaultRouting(w http.ResponseWriter, r *http.Re
 		writeAutoRouteInternalErr(w, err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"defaults": out,
 		"count":    len(out),
@@ -168,7 +169,7 @@ func (h *AutoRouteHandlers) listDefaultRouting(w http.ResponseWriter, r *http.Re
 func (h *AutoRouteHandlers) createDefaultRouting(w http.ResponseWriter, r *http.Request) {
 	var req DefaultRoutingCreateReq
 	if err := readJSONRequired(r, &req); err != nil {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, fmt.Sprintf("invalid body: %v", err), nil)
+		writeJSONErr(w, http.StatusBadRequest, fmt.Sprintf("invalid body: %v", err))
 		return
 	}
 	req.TaskType = strings.TrimSpace(req.TaskType)
@@ -177,22 +178,22 @@ func (h *AutoRouteHandlers) createDefaultRouting(w http.ResponseWriter, r *http.
 	req.Tier = strings.TrimSpace(req.Tier)
 	req.Reason = strings.TrimSpace(req.Reason)
 	if req.TaskType == "" {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "task_type is required", nil)
+		writeJSONErr(w, http.StatusBadRequest, "task_type is required")
 		return
 	}
 	if req.CanonicalModel == "" {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "canonical_model is required", nil)
+		writeJSONErr(w, http.StatusBadRequest, "canonical_model is required")
 		return
 	}
 	if req.Tier == "" {
 		req.Tier = "primary"
 	}
 	if !validDefaultTiers[req.Tier] {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "tier must be primary/secondary/fallback", nil)
+		writeJSONErr(w, http.StatusBadRequest, "tier must be primary/secondary/fallback")
 		return
 	}
 	if !validDefaultProfiles[req.Profile] {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "profile must be ''/smart/speed_first/cost_first", nil)
+		writeJSONErr(w, http.StatusBadRequest, "profile must be ''/smart/speed_first/cost_first")
 		return
 	}
 	if req.Priority == 0 {
@@ -208,7 +209,7 @@ func (h *AutoRouteHandlers) createDefaultRouting(w http.ResponseWriter, r *http.
 	}
 
 	if err := h.validateCanonicalModelActive(r, req.CanonicalModel); err != nil {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
+		writeJSONErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -235,8 +236,8 @@ func (h *AutoRouteHandlers) createDefaultRouting(w http.ResponseWriter, r *http.
 	).Scan(&newID)
 	if err != nil {
 		if isUniqueViolation(err) {
-			respPkg.WriteJSONError(w, http.StatusConflict,
-				"a default with the same (task_type, profile, tier, tenant_id) already exists", nil)
+			writeJSONErr(w, http.StatusConflict,
+				"a default with the same (task_type, profile, tier, tenant_id) already exists")
 			return
 		}
 		writeAutoRouteInternalErr(w, err)
@@ -256,6 +257,7 @@ func (h *AutoRouteHandlers) createDefaultRouting(w http.ResponseWriter, r *http.
 		writeAutoRouteInternalErr(w, err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 		"id":      newID,
 		"status":  "created",
@@ -284,7 +286,7 @@ func (h *AutoRouteHandlers) deleteDefaultRouting(w http.ResponseWriter, r *http.
 		&row.TenantID, &row.Priority, &row.Reason, &row.ExpiresAt,
 	)
 	if err != nil {
-		respPkg.WriteJSONError(w, http.StatusNotFound, fmt.Sprintf("id %d not found", id), nil)
+		writeJSONErr(w, http.StatusNotFound, fmt.Sprintf("id %d not found", id))
 		return
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM task_default_routing WHERE id = $1`, id); err != nil {
@@ -311,31 +313,31 @@ func (h *AutoRouteHandlers) deleteDefaultRouting(w http.ResponseWriter, r *http.
 func (h *AutoRouteHandlers) updateDefaultRouting(w http.ResponseWriter, r *http.Request, id int64) {
 	var req DefaultRoutingUpdateReq
 	if err := readJSONRequired(r, &req); err != nil {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, fmt.Sprintf("invalid body: %v", err), nil)
+		writeJSONErr(w, http.StatusBadRequest, fmt.Sprintf("invalid body: %v", err))
 		return
 	}
 	if req.Tier != nil {
 		*req.Tier = strings.TrimSpace(*req.Tier)
 		if !validDefaultTiers[*req.Tier] {
-			respPkg.WriteJSONError(w, http.StatusBadRequest, "tier must be primary/secondary/fallback", nil)
+			writeJSONErr(w, http.StatusBadRequest, "tier must be primary/secondary/fallback")
 			return
 		}
 	}
 	if req.Profile != nil {
 		*req.Profile = strings.TrimSpace(*req.Profile)
 		if !validDefaultProfiles[*req.Profile] {
-			respPkg.WriteJSONError(w, http.StatusBadRequest, "profile must be ''/smart/speed_first/cost_first", nil)
+			writeJSONErr(w, http.StatusBadRequest, "profile must be ''/smart/speed_first/cost_first")
 			return
 		}
 	}
 	if req.CanonicalModel != nil {
 		*req.CanonicalModel = strings.TrimSpace(*req.CanonicalModel)
 		if *req.CanonicalModel == "" {
-			respPkg.WriteJSONError(w, http.StatusBadRequest, "canonical_model cannot be empty", nil)
+			writeJSONErr(w, http.StatusBadRequest, "canonical_model cannot be empty")
 			return
 		}
 		if err := h.validateCanonicalModelActive(r, *req.CanonicalModel); err != nil {
-			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
+			writeJSONErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
 	}
@@ -400,15 +402,15 @@ func (h *AutoRouteHandlers) updateDefaultRouting(w http.ResponseWriter, r *http.
 	)
 	if err != nil {
 		if isUniqueViolation(err) {
-			respPkg.WriteJSONError(w, http.StatusConflict,
-				"a default with the same (task_type, profile, tier, tenant_id) already exists", nil)
+			writeJSONErr(w, http.StatusConflict,
+				"a default with the same (task_type, profile, tier, tenant_id) already exists")
 			return
 		}
 		writeAutoRouteInternalErr(w, err)
 		return
 	}
 	if res.RowsAffected() == 0 {
-		respPkg.WriteJSONError(w, http.StatusNotFound, fmt.Sprintf("id %d not found", id), nil)
+		writeJSONErr(w, http.StatusNotFound, fmt.Sprintf("id %d not found", id))
 		return
 	}
 

@@ -71,6 +71,7 @@ func (h *Handler) getProviderSettings(w http.ResponseWriter, r *http.Request, pr
 	if writeAggRowsErr(w, r.Context(), "providerSettings.list", rows.Err()) {
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"provider_id": providerID,
 		"settings":    settings,
@@ -111,6 +112,7 @@ func (h *Handler) getProviderSetting(w http.ResponseWriter, r *http.Request, pro
 		respPkg.WriteJSONError(w, http.StatusNotFound, "setting not found", nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"key":     settingKey,
 		"value":   value,
@@ -198,6 +200,7 @@ func (h *Handler) setProviderSetting(w http.ResponseWriter, r *http.Request, pro
 	if h.providerSettingsResolver != nil {
 		h.providerSettingsResolver.ClearProviderCache(providerID)
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message": "setting updated",
 		"key":     settingKey,
@@ -229,6 +232,7 @@ func (h *Handler) deleteProviderSetting(w http.ResponseWriter, r *http.Request, 
 	if h.providerSettingsResolver != nil {
 		h.providerSettingsResolver.ClearProviderCache(providerID)
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message": "setting deleted",
 		"key":     settingKey,

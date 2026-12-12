@@ -349,6 +349,7 @@ func (h *PluginManagementHandler) HandleListPlugins(w http.ResponseWriter, r *ht
 
 		plugins = append(plugins, info)
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, pluginListResponse{
 		Success: true,
 		Data:    plugins,
@@ -675,15 +676,14 @@ func (h *PluginManagementHandler) HandlePluginNav(w http.ResponseWriter, r *http
 			RouteURL:      entry.RouteURL,
 		})
 	}
-	respPkg.
 
-		// ★ 前端 `fetchPluginNav()` 读 `data.success` / `data.data`
-		// ★ ⇒ 与其它插件端点同一套信封（此前吐 {nav_entries,total} ⇒ 恒空菜单）。
-		WriteJSON(w, http.StatusOK, pluginNavResponse{
-			Success: true,
-			Data:    entries,
-			Total:   len(entries),
-		})
+	// ★ 前端 `fetchPluginNav()` 读 `data.success` / `data.data`
+	// ★ ⇒ 与其它插件端点同一套信封（此前吐 {nav_entries,total} ⇒ 恒空菜单）。
+	respPkg.WriteJSON(w, http.StatusOK, pluginNavResponse{
+		Success: true,
+		Data:    entries,
+		Total:   len(entries),
+	})
 }
 
 // RegisterPluginRoutes 注册插件管理路由到 mux。

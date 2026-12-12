@@ -110,6 +110,7 @@ func (h *Handler) updateModelModality(w http.ResponseWriter, r *http.Request, id
 		"new_modality", newModality,
 		"reason", req.Reason,
 		"remote_addr", r.RemoteAddr)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"id":           id,
 		"modality":     newModality,

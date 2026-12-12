@@ -181,6 +181,7 @@ func (h *Handler) logConfigGet(w http.ResponseWriter, r *http.Request) {
 		resp.Enabled = b
 		resp.EnabledSource = src
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
@@ -311,6 +312,7 @@ func (h *Handler) handleLogFiles(w http.ResponseWriter, r *http.Request) {
 	if cur := logging.ActiveConfig(); cur.File != "" {
 		dir = filepath.Dir(cur.File)
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, LogFilesListResponse{Files: out, Total: len(out), Dir: dir})
 }
 
@@ -366,6 +368,7 @@ func (h *Handler) handleLogStats(w http.ResponseWriter, r *http.Request) {
 	if pct, _, _, _, err := diskUsageAt(dir); err == nil {
 		resp.DiskUsagePct = pct
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
@@ -462,6 +465,7 @@ func (h *Handler) handleLogArchive(w http.ResponseWriter, r *http.Request) {
 			"files", len(candidates), "archive", archivePath,
 			"bytes", resp.BytesFreed)
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
@@ -556,6 +560,7 @@ func (h *Handler) handleLogCleanup(w http.ResponseWriter, r *http.Request) {
 		slog.Info("logs: cleanup executed",
 			"files", len(candidates), "bytes", resp.BytesFreed, "scope", req.Scope)
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 

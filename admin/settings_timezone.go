@@ -162,5 +162,6 @@ func (h *Handler) systemTimezonePut(w http.ResponseWriter, r *http.Request) {
 		OperatorRole: role,
 		ClientIP:     ip,
 	})
+
 	respPkg.WriteJSON(w, http.StatusOK, timezoneView(settings.SystemTimezoneName()))
 }

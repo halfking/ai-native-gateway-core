@@ -130,6 +130,7 @@ func (h *Handler) HandleSessionClustersList(w http.ResponseWriter, r *http.Reque
 	var total int
 	countQ := "SELECT COUNT(*) FROM session_clusters" + where
 	_ = h.db.QueryRow(ctx, countQ, args[:len(args)-2]...).Scan(&total)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"clusters":  items,
 		"page":      page,
@@ -191,6 +192,7 @@ func (h *Handler) HandleSessionClusterDetail(w http.ResponseWriter, r *http.Requ
 	if writeAggRowsErr(w, r.Context(), "sessionClusterMembers", rows.Err()) {
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, SessionClusterDetail{SessionClusterItem: it, Members: members})
 }
 

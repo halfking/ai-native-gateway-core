@@ -447,12 +447,12 @@ func (h *RouteIncidentsHandler) handleExport(w http.ResponseWriter, r *http.Requ
 	}
 
 	if err := h.store.RecordEvidenceExportAudit(ctx, tenantID, id, actor, reason, confirmToken, idemKey, ipHash, runID); err != nil {
-		respPkg.
-			// Audit failure must not leak the export — return 500 so
-			// the operator re-tries with an idempotent key.
-			WriteJSONError(w, http.StatusInternalServerError, "audit failed", nil)
+		// Audit failure must not leak the export — return 500 so
+		// the operator re-tries with an idempotent key.
+		respPkg.WriteJSONError(w, http.StatusInternalServerError, "audit failed", nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, export)
 }
 

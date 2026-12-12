@@ -141,6 +141,7 @@ func (h *Handler) handleAttachmentFilesystemStats(w http.ResponseWriter, r *http
 		DiskUsagePercent: diskUsagePercent,
 		DiskWarningLevel: warningLevel,
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
@@ -297,5 +298,6 @@ func (h *Handler) handleAttachmentFilesystemCleanup(w http.ResponseWriter, r *ht
 	if err != nil {
 		resp.Error = err.Error()
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }

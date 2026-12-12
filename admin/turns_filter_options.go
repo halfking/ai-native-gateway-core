@@ -205,6 +205,7 @@ func (h *Handler) handleTurnsFilterOptions(w http.ResponseWriter, r *http.Reques
 	for _, dst := range turnGroups {
 		trimFilterOptions(dst)
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 

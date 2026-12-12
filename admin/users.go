@@ -1170,11 +1170,10 @@ func (h *Handler) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.db == nil {
-		respPkg.
-			// Without DB we can't load the user, but the JWT is valid. Return
-			// a minimal userInfo synthesized from the JWT claims so the SPA can
-			// keep working in offline / no-DB mode.
-			WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
+		// Without DB we can't load the user, but the JWT is valid. Return
+		// a minimal userInfo synthesized from the JWT claims so the SPA can
+		// keep working in offline / no-DB mode.
+		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
 		return
 	}
 	// AdminMiddleware now only accepts JWT (no sk-* fallback), so auth.IsJWT is always true
@@ -1196,9 +1195,8 @@ func (h *Handler) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 	// but no JWT in localStorage (e.g., logged in before the unified-auth change).
 	token, expiresAt, signErr := SignTokenWithRoles(u.ID, u.TenantID, u.Username, u.Role, effectiveLoginRoles(u.Role, u.Roles), h.secret, u.MustChangePassword)
 	if signErr != nil {
-		respPkg.
-			// Don't fail the /me call if signing fails — just return user info
-			WriteJSON(w, http.StatusOK, u)
+		// Don't fail the /me call if signing fails — just return user info
+		respPkg.WriteJSON(w, http.StatusOK, u)
 		return
 	}
 	// Refresh the HttpOnly cookie too

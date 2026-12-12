@@ -254,6 +254,7 @@ func (m *CredentialMonitorHandlers) handleCredentialHeatmap(w http.ResponseWrite
 	resp.Meta.GeneratedAt = time.Now().Format(time.RFC3339)
 	resp.Meta.ExpiresAt = time.Now().Add(1 * time.Minute).Format(time.RFC3339)
 	resp.Meta.DurationMs = time.Since(startedAt).Milliseconds()
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 

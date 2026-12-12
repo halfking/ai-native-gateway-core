@@ -136,6 +136,7 @@ func (h *Handler) checkProvider(w http.ResponseWriter, r *http.Request, provider
 	if writeAggRowsErr(w, r.Context(), "providers.checkProvider", rows.Err()) {
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"accepted": true,
 		"reason":   "health check completed",
@@ -214,6 +215,7 @@ func (h *Handler) probeProviderURL(w http.ResponseWriter, r *http.Request, provi
 			result = result2
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, result)
 }
 
@@ -1245,6 +1247,7 @@ func (h *Handler) updateProvider(w http.ResponseWriter, r *http.Request, id int)
 			}
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]string{"message": "updated"})
 }
 
@@ -1401,6 +1404,7 @@ func (h *Handler) deleteProvider(w http.ResponseWriter, r *http.Request, id int)
 		"cascaded_credential_ids": cascadedCredIDs,
 		"deleted_at":              now,
 	})
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":                 "deleted",
 		"provider_id":             id,
@@ -1479,6 +1483,7 @@ func (h *Handler) handleSeedFromCatalog(w http.ResponseWriter, r *http.Request) 
 	var total int
 	//nolint:errcheck // scan error non-critical
 	h.db.QueryRow(ctx, `SELECT COUNT(*) FROM providers WHERE tenant_id = 'default' AND deleted_at IS NULL`).Scan(&total)
+
 	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 		"message":   fmt.Sprintf("Seeded %d new providers from catalog", len(created)),
 		"created":   len(created),
@@ -1806,6 +1811,7 @@ func (h *Handler) handleTasks(w http.ResponseWriter, r *http.Request) {
 		respPkg.WriteJSONError(w, http.StatusNotFound, "task not found", nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, task)
 }
 

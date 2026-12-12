@@ -176,6 +176,7 @@ func (h *Handler) HandleTopSessions(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "query failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, TopSessionsResponse{
 		Metric:   metric,
 		Sessions: sessions,
@@ -264,6 +265,7 @@ func (h *Handler) HandleFilterOptions(w http.ResponseWriter, r *http.Request) {
 		writeInternalErr(w, "query failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, FilterOptionsResponse{
 		Models:    models,
 		Providers: providers,

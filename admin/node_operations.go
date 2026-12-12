@@ -123,6 +123,7 @@ func (h *Handler) handleNodeTestNow(w http.ResponseWriter, r *http.Request) {
 
 	// 异步审计（不阻塞响应）
 	h.auditLogger.auditTestNow(providerID, operatorID, resp.Status, latency)
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
@@ -530,6 +531,7 @@ func (h *Handler) handleNodeToggle(w http.ResponseWriter, r *http.Request) {
 	if idempotencyKey != "" {
 		_ = h.setIdempotencyCache(context.Background(), idempotencyKey, 24*time.Hour)
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"provider_id":             providerID,
 		"enabled":                 req.Enabled,

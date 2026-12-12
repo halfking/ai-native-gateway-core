@@ -179,16 +179,15 @@ func (h *Handler) handleTopologyClientsToday(w http.ResponseWriter, r *http.Requ
 
 	rows, err := querier.Query(r.Context(), clientsTodaySQL, lower, strings.TrimSpace(tenant), upperArg, limit)
 	if err != nil {
-		respPkg.
-			// request_logs 直查失败与家族口径一致：degraded 信封（前端渲染
-			// 「统计不可用」），不把故障说成 0 流量。
-			WriteJSON(w, http.StatusOK, topologyClientsTodayResponse{
-				DayUTC:      day.Format("2006-01-02"),
-				GeneratedAt: time.Now().UTC().Format(time.RFC3339),
-				Items:       []topologyClientTodayItem{},
-				Degraded:    true,
-				ErrorCode:   "QUERY_FAILED",
-			})
+		// request_logs 直查失败与家族口径一致：degraded 信封（前端渲染
+		// 「统计不可用」），不把故障说成 0 流量。
+		respPkg.WriteJSON(w, http.StatusOK, topologyClientsTodayResponse{
+			DayUTC:      day.Format("2006-01-02"),
+			GeneratedAt: time.Now().UTC().Format(time.RFC3339),
+			Items:       []topologyClientTodayItem{},
+			Degraded:    true,
+			ErrorCode:   "QUERY_FAILED",
+		})
 		return
 	}
 	defer rows.Close()

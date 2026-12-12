@@ -90,7 +90,9 @@ var w4rWriteNameRE = regexp.MustCompile(`^(Set|Update|Delete|Create|Upsert|Inser
 var w4rReadOpRE = regexp.MustCompile(`(?i)(query|scan|fetch|load|list|count|lookup|read|rows|iterate)`)
 
 // w4rDirect500RE 认「直写 500」的位点。
-var w4rDirect500RE = regexp.MustCompile(`(writeError|writeErrorWithCode|http\.Error|writeJSON)\(`)
+// ★ WriteJSON ＝ writeJSON 迁移后的写法（respPkg.WriteJSON / WriteJSONError /
+// ★ WriteJSONErrorWithCode；★ 前缀相同、一个分支就够）★ ⇒ 不认它本门就扫不到任何位点。
+var w4rDirect500RE = regexp.MustCompile(`(writeError|writeErrorWithCode|writeJSON|WriteJSON|http\.Error)\(`)
 
 // w4rWriteFuncs 建「函数名 → 是否含写库动词」的索引（★ 跨包）。
 func w4rWriteFuncs(t *testing.T, root string) map[string]bool {

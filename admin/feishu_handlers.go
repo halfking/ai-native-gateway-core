@@ -237,6 +237,7 @@ func (h *Handler) handleFeishuRoutingCreate(w http.ResponseWriter, r *http.Reque
 	}
 	h.auditLog(userFromContext(r), "feishubot.routing.create", "feishu_bot_routing_rules",
 		0, "open_id="+req.OpenID)
+
 	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 		"id":         id,
 		"tenant_id":  req.TenantID,
@@ -600,6 +601,7 @@ func (h *Handler) handleFeishuRoutingRulesImport(w http.ResponseWriter, r *http.
 
 	h.auditLog(currentUser, "feishubot.routing.bulk_import", "feishu_bot_routing_rules",
 		0, fmt.Sprintf("imported=%d skipped=%d", imported, len(errors)))
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"imported": imported,
 		"skipped":  skipped,

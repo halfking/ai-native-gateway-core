@@ -277,6 +277,7 @@ SELECT price_confidence, count(*)
 			return
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"available": true,
 		"items":     items,

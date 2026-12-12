@@ -185,6 +185,7 @@ func (api *SessionCompareAPI) HandleCompare(w http.ResponseWriter, r *http.Reque
 		})
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, data)
 }
 

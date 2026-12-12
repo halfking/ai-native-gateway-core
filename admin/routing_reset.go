@@ -25,8 +25,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	respPkg "github.com/kaixuan/llm-gateway-go/internal/response" //nolint:depguard // routing credential observability
-	met "github.com/kaixuan/llm-gateway-go/metrics"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
+	met "github.com/kaixuan/llm-gateway-go/metrics" //nolint:depguard // routing credential observability
 )
 
 // routingResetStateRequest is the body for POST /api/routing/credentials/{id}/reset-state.
@@ -143,6 +143,7 @@ func (h *Handler) handleResetCredentialState(w http.ResponseWriter, r *http.Requ
 	// Audit. Same channel as emergency-repair; consumers can filter by
 	// endpoint == "reset-state" in beforeAfter.endpoint.
 	h.logAudit(r, "routing_credential_reset_state", beforeAfter)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":         "credential state reset",
 		"credential_id":   credID,

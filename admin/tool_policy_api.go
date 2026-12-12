@@ -104,6 +104,7 @@ func (api *PolicyAPI) HandleCreate(w http.ResponseWriter, r *http.Request) {
 	if api.toolRegistry != nil {
 		_ = api.toolRegistry.Reload(ctx)
 	}
+
 	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 		"status":     "ok",
 		"id":         id,
@@ -175,6 +176,7 @@ func (api *PolicyAPI) HandleList(w http.ResponseWriter, r *http.Request) {
 		writeInternalErrStr(w, "Failed to iterate policies", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"policies":  policies,
 		"count":     len(policies),
@@ -225,6 +227,7 @@ func (api *PolicyAPI) HandleDelete(w http.ResponseWriter, r *http.Request) {
 	if api.toolRegistry != nil {
 		_ = api.toolRegistry.Reload(ctx)
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"status":        "ok",
 		"deleted_id":    id,
@@ -264,6 +267,7 @@ func (api *PolicyAPI) HandleCheck(w http.ResponseWriter, r *http.Request) {
 	}
 
 	allowed, reason := api.toolRegistry.IsAllowed(tenantID, toolID)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"tenant_id": tenantID,
 		"tool_id":   toolID,
@@ -369,6 +373,7 @@ func (api *UsageStatsAPI) HandleStats(w http.ResponseWriter, r *http.Request) {
 		writeInternalErrStr(w, "Failed to iterate usage stats", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"stats":     stats,
 		"count":     len(stats),
@@ -462,6 +467,7 @@ func (api *UsageStatsAPI) HandleTopTools(w http.ResponseWriter, r *http.Request)
 		writeInternalErrStr(w, "Failed to iterate top tools", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"tools":     tools,
 		"count":     len(tools),

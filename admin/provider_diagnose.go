@@ -330,6 +330,7 @@ func (h *Handler) diagnoseProvider(w http.ResponseWriter, r *http.Request, provi
 		"error_classification": ec,
 		"health_scores":        scores,
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, result)
 }
 
@@ -344,6 +345,7 @@ func (h *Handler) startDiagnose(w http.ResponseWriter, r *http.Request, provider
 	}
 
 	go h.runDiagnose(providerID, taskID)
+
 	respPkg.WriteJSON(w, http.StatusAccepted, map[string]any{"task_id": taskID, "status": "running"})
 }
 

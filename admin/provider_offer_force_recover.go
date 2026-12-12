@@ -516,6 +516,7 @@ func serveModelOfferSuggestions(w http.ResponseWriter, r *http.Request, db offer
 			break
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"offer_id":               offerID,
 		"raw_model_name":         rawName,
@@ -592,6 +593,7 @@ func (h *Handler) toggleModelOfferState(w http.ResponseWriter, r *http.Request, 
 		WHERE id = $1 AND lifecycle_status = 'active'
 		AND availability_state IN ('cooling', 'rate_limited', 'unreachable')
 	`, credID)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":   "offer state updated",
 		"offer_id":  offerID,
@@ -738,6 +740,7 @@ func (h *Handler) handleForceRecover(w http.ResponseWriter, r *http.Request) {
 	provider.ResetKeyRotatorForCredential(credID)
 	h.resetInMemoryNodeState(ctx, credID, providerID, "", true)
 	invalidateRoutingCaches(r.Context(), h.db, "credentials", credID)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"triggered":     true,
 		"credential_id": credID,
@@ -813,6 +816,7 @@ func (h *Handler) setProviderManualDisabled(w http.ResponseWriter, r *http.Reque
 	// (re)enabled provider's credentials show up within ~5s rather than
 	// waiting up to 5 min for the periodic refresh.
 	invalidateRoutingCaches(r.Context(), h.db, "providers", providerID)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":         "updated",
 		"manual_disabled": req.ManualDisabled,
@@ -888,6 +892,7 @@ func (h *Handler) setCredentialManualDisabled(w http.ResponseWriter, r *http.Req
 	// every bound raw_model because this endpoint is credential-scoped (no
 	// model). Best-effort: failures are logged, never block the HTTP response.
 	ursmApplied := h.applyURSMManualDisabled(ctx, credID, req.ManualDisabled, req.Reason, actor)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":         "updated",
 		"manual_disabled": req.ManualDisabled,
@@ -1020,6 +1025,7 @@ func (h *Handler) setDefaultProbeModel(w http.ResponseWriter, r *http.Request, p
 		    (tenant_id, credential_id, source, old_model, new_model, actor, reason)
 		VALUES ('default', $1, $2, $3, $4, $5, $6)
 	`, credID, source, oldModel, newModel, actorCopy, reqCopy.Reason)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":   "updated",
 		"old_model": oldModel,
@@ -1077,6 +1083,7 @@ func (h *Handler) pickDefaultProbeModel(w http.ResponseWriter, r *http.Request, 
 		    (tenant_id, credential_id, source, old_model, new_model, actor, reason)
 		VALUES ('default', $1, $2, $3, $4, $5, $6)
 	`, credID, result.Source, oldModel, result.Model, actorCopy, "admin immediate pick")
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":   "picked",
 		"model":     result.Model,
@@ -1125,6 +1132,7 @@ func (h *Handler) getRoutableSummary(w http.ResponseWriter, r *http.Request, pro
 	if writeAggRowsErr(w, r.Context(), "routing.routableSummary", rows.Err()) {
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"provider_id":           providerID,
 		"total_bindings":        total,

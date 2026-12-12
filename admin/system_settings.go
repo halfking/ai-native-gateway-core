@@ -184,6 +184,7 @@ func (h *Handler) handleGetAllSettings(w http.ResponseWriter, r *http.Request) {
 	for _, s := range bootstrapEnvSettings() {
 		out[s.Key] = s
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"settings":     out,
 		"collected_at": nowUTC(),
@@ -271,12 +272,11 @@ func (h *Handler) handleValidateSettings(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err := sp.Validate(val); err != nil {
-		respPkg.
-			// 校验类文案是给操作者看的（4xx 语义），不含驱动内部串。
-			WriteJSON(w, http.StatusOK, map[string]interface{}{
-				"valid":   false,
-				"message": err.Error(),
-			})
+		// 校验类文案是给操作者看的（4xx 语义），不含驱动内部串。
+		respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
+			"valid":   false,
+			"message": err.Error(),
+		})
 		return
 	}
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
@@ -313,6 +313,7 @@ func (h *Handler) handleBrowseFileSystem(w http.ResponseWriter, r *http.Request)
 		writeInternalErr(w, "failed to browse directory", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, FileSystemBrowseResponse{
 		CurrentPath: resolved,
 		ParentPath:  filepath.Dir(resolved),
@@ -529,9 +530,8 @@ func (h *Handler) handleUpdateSetting(w http.ResponseWriter, r *http.Request, ke
 
 	sp := settings.Global.Spec(key)
 	if sp == nil {
-		respPkg.
-			// 不接受未注册键 ⇒ 从根上消灭「写进去没人读」的死配置。
-			WriteJSONError(w, http.StatusBadRequest, "unknown setting: "+key, nil)
+		// 不接受未注册键 ⇒ 从根上消灭「写进去没人读」的死配置。
+		respPkg.WriteJSONError(w, http.StatusBadRequest, "unknown setting: "+key, nil)
 		return
 	}
 	if sp.Scope != settings.ScopePlatform {
@@ -586,6 +586,7 @@ func (h *Handler) handleUpdateSetting(w http.ResponseWriter, r *http.Request, ke
 		OperatorRole: role,
 		ClientIP:     ip,
 	})
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "setting updated successfully",
@@ -642,6 +643,7 @@ func (h *Handler) handleCreateDirectory(w http.ResponseWriter, r *http.Request) 
 		writeInternalWriteErr(w, "failed to create directory", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "directory created successfully",

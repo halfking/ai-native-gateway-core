@@ -177,6 +177,7 @@ func (h *Handler) startCheckCredentialHealth(w http.ResponseWriter, r *http.Requ
 	}
 
 	go h.runHealthCheck(providerID, credID, model, taskID)
+
 	respPkg.WriteJSON(w, http.StatusAccepted, map[string]any{"task_id": taskID, "status": "running"})
 }
 
@@ -446,6 +447,7 @@ func (h *Handler) batchRecoverCredentials(w http.ResponseWriter, r *http.Request
 	if err == nil {
 		recoveredOffers = int(offerTag.RowsAffected())
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"recovered_credentials": recoveredCreds,
 		"recovered_offers":      recoveredOffers,
@@ -485,6 +487,7 @@ func (h *Handler) getCredentialUsage(w http.ResponseWriter, r *http.Request, cre
 		       COALESCE(SUM(CASE WHEN success THEN 1 ELSE 0 END)::FLOAT / NULLIF(COUNT(*),0), 1.0)
 		FROM `+usageTable+` WHERE credential_id = $1 AND tenant_id = 'default' AND ts >= now() - ($2 * INTERVAL '1 day')
 	`, credID, days).Scan(&reqCount, &promptTok, &compTok, &cost, &avgLatency, &successRate)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"credential_id":     credID,
 		"label":             label,

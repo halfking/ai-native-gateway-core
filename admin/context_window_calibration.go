@@ -127,6 +127,7 @@ func (h *ContextWindowCalibrationHandler) handleContextWindowCalibration(w http.
 		"source", req.Source,
 		"reason", req.Reason,
 	)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"canonical_id":   canonicalID,
 		"canonical_name": canonicalName,

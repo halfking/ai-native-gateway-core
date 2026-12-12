@@ -204,17 +204,16 @@ func (h *Handler) handleTopologyProvidersToday(w http.ResponseWriter, r *http.Re
 	rows, err := querier.Query(r.Context(), sqlStr, args...)
 	if err != nil {
 		if isMissingStatsRelation(err) {
-			respPkg.
-				// 聚合表还没迁移/不存在：与 /api/admin/stats/* 同契约 —— 200 + degraded，
-				// 前端据此渲染「统计不可用」，绝不能渲染成「当天 0 请求」。
-				WriteJSON(w, http.StatusOK, map[string]any{
-					"degraded":       true,
-					"error_code":     "STATS_NOT_MIGRATED",
-					"day_utc":        day.Format("2006-01-02"),
-					"generated_at":   time.Now().UTC(),
-					"rollup_cadence": "1h",
-					"items":          []topologyProviderTodayItem{},
-				})
+			// 聚合表还没迁移/不存在：与 /api/admin/stats/* 同契约 —— 200 + degraded，
+			// 前端据此渲染「统计不可用」，绝不能渲染成「当天 0 请求」。
+			respPkg.WriteJSON(w, http.StatusOK, map[string]any{
+				"degraded":       true,
+				"error_code":     "STATS_NOT_MIGRATED",
+				"day_utc":        day.Format("2006-01-02"),
+				"generated_at":   time.Now().UTC(),
+				"rollup_cadence": "1h",
+				"items":          []topologyProviderTodayItem{},
+			})
 			return
 		}
 		respPkg.WriteJSONError(w, http.StatusInternalServerError, "topology providers-today query failed", nil)

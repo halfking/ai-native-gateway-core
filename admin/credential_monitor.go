@@ -888,6 +888,7 @@ func (m *CredentialMonitorHandlers) handleSlidingWindow(w http.ResponseWriter, r
 	}
 
 	stats := credentialhealth.ComputeStats(entries)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"credential_id":  credentialID,
 		"model":          model,
@@ -1236,6 +1237,7 @@ func (m *CredentialMonitorHandlers) handlePromote(w http.ResponseWriter, r *http
 		"reason": req.Reason,
 	})
 	monitorSummaryCache.invalidateCredential(req.CredentialID)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"message": "credential promoted",
@@ -1317,6 +1319,7 @@ func (m *CredentialMonitorHandlers) handleDemote(w http.ResponseWriter, r *http.
 		"recover_at":          recoverAt.Format(time.RFC3339),
 	})
 	monitorSummaryCache.invalidateCredential(req.CredentialID)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"success":    true,
 		"message":    "credential demoted",
@@ -1394,6 +1397,7 @@ func (m *CredentialMonitorHandlers) handleSetConcurrencyAuto(w http.ResponseWrit
 		"reason":                 req.Reason,
 	})
 	monitorSummaryCache.invalidateCredential(req.CredentialID)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"message": "concurrency_limit_auto updated",
@@ -1682,6 +1686,7 @@ func (m *CredentialMonitorHandlers) handleModelToggle(w http.ResponseWriter, r *
 	)
 
 	monitorSummaryCache.invalidateCredential(req.CredentialID)
+
 	respPkg.WriteJSON(w, http.StatusOK, ModelToggleResponse{
 		Success:           true,
 		Available:         newAvailable,
@@ -1883,6 +1888,7 @@ func (m *CredentialMonitorHandlers) handleModelHistory(w http.ResponseWriter, r 
 		writeInternalErr(w, "internal error (see server logs)", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"credential_id":  credentialID,
 		"raw_model_name": rawModel,
@@ -2080,6 +2086,7 @@ func (m *CredentialMonitorHandlers) handleCredentialDecisions(w http.ResponseWri
 		writeInternalErr(w, "internal error (see server logs)", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"credential_id": credentialID,
 		"decisions":     decisions,
@@ -2201,6 +2208,7 @@ func (m *CredentialMonitorHandlers) handleClearManualDisabled(w http.ResponseWri
 	// concurrency_limit/lifecycle_status). Wake the auto-route refresh +
 	// process candCache so the next /v1 request sees the restored credential.
 	invalidateRoutingCaches(r.Context(), m.h.db, "credentials", req.CredentialID)
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"message": fmt.Sprintf("manual_disabled cleared for credential %d", req.CredentialID),
@@ -2332,6 +2340,7 @@ func (m *CredentialMonitorHandlers) handleSetManualDisabled(w http.ResponseWrite
 	if !req.ManualDisabled {
 		statusText = "enabled"
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"message": fmt.Sprintf("manual_disabled %s for credential %d", statusText, req.CredentialID),

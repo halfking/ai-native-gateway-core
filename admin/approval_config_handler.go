@@ -108,6 +108,7 @@ func (h *ApprovalConfigHandler) GetConfig(w http.ResponseWriter, r *http.Request
 		writeInternalErr(w, "failed to get config", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, config)
 }
 
@@ -147,6 +148,7 @@ func (h *ApprovalConfigHandler) UpdateConfig(w http.ResponseWriter, r *http.Requ
 		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "configuration updated successfully",
@@ -185,6 +187,7 @@ func (h *ApprovalConfigHandler) GetApprovers(w http.ResponseWriter, r *http.Requ
 		writeInternalErr(w, "failed to get approvers", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"approvers": approvers,
 		"count":     len(approvers),
@@ -226,6 +229,7 @@ func (h *ApprovalConfigHandler) AddApprover(w http.ResponseWriter, r *http.Reque
 		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusCreated, map[string]interface{}{
 		"success":  true,
 		"message":  "approver added successfully",
@@ -274,6 +278,7 @@ func (h *ApprovalConfigHandler) UpdateApprover(w http.ResponseWriter, r *http.Re
 		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"success":  true,
 		"message":  "approver updated successfully",
@@ -317,6 +322,7 @@ func (h *ApprovalConfigHandler) DeleteApprover(w http.ResponseWriter, r *http.Re
 		respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to delete approver", nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "approver deleted successfully",
@@ -354,6 +360,7 @@ func (h *ApprovalConfigHandler) GetRules(w http.ResponseWriter, r *http.Request)
 		writeInternalErr(w, "failed to get rules", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"rules": rules,
 		"count": len(rules),
@@ -395,6 +402,7 @@ func (h *ApprovalConfigHandler) AddRule(w http.ResponseWriter, r *http.Request) 
 		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusCreated, map[string]interface{}{
 		"success": true,
 		"message": "rule added successfully",
@@ -438,6 +446,7 @@ func (h *ApprovalConfigHandler) DeleteRule(w http.ResponseWriter, r *http.Reques
 		respPkg.WriteJSONError(w, http.StatusInternalServerError, "failed to delete rule", nil)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "rule deleted successfully",
@@ -475,6 +484,7 @@ func (h *ApprovalConfigHandler) GetConfigStats(w http.ResponseWriter, r *http.Re
 		writeInternalErr(w, "failed to get stats", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, stats)
 }
 

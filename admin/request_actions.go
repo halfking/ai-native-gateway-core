@@ -74,6 +74,7 @@ func (h *Handler) handleRequestActions(w http.ResponseWriter, r *http.Request) {
 	sort.SliceStable(actions, func(i, j int) bool {
 		return actionEntryLess(actions[i], actions[j])
 	})
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"request_id": requestID,
 		"actions":    actions,

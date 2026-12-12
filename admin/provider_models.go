@@ -161,6 +161,7 @@ func (h *Handler) clearProviderModels(w http.ResponseWriter, r *http.Request, pr
 		writeInternalWriteErr(w, "clear failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message": "ok",
 		"deleted": int(deleted),
@@ -352,6 +353,7 @@ func (h *Handler) queryProviderModels(w http.ResponseWriter, r *http.Request, pr
 		writeInternalErr(w, "scan failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"items":     offers,
 		"total":     total,
@@ -639,6 +641,7 @@ func (h *Handler) providerLogs(w http.ResponseWriter, r *http.Request, providerI
 	if writeAggRowsErr(w, r.Context(), "providerModels.logs", rows.Err()) {
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"items":     items,
 		"total":     total,

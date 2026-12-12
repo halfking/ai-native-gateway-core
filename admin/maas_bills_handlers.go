@@ -263,3 +263,4 @@ func (h *Handler) handleMaasInvoicesPlaceholder(w http.ResponseWriter, r *http.R
 	}
 	respPkg.WriteJSON(w, http.StatusAccepted, inv)
 }
+

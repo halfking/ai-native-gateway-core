@@ -195,6 +195,7 @@ func (h *SelfCheckHandler) handleListRuns(w http.ResponseWriter, r *http.Request
 		writeInternalErrStr(w, "internal error (see server logs)", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, 200, map[string]any{"items": items, "total": total})
 }
 
@@ -298,6 +299,7 @@ func (h *SelfCheckHandler) handleGetRun(w http.ResponseWriter, r *http.Request) 
 		writeInternalErrStr(w, "internal error (see server logs)", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, 200, map[string]any{"run": run, "rounds": rounds})
 }
 
@@ -986,6 +988,7 @@ func (h *SelfCheckHandler) handleStats(w http.ResponseWriter, r *http.Request) {
 	probeSystem["executing"] = qs.Running > 0
 	probeSystem["healthy"] = qs.ReadyExpired == 0 &&
 		(qs.Running > 0 || qs.LastActivity == nil || time.Since(*qs.LastActivity) < 15*time.Minute)
+
 	respPkg.WriteJSON(w, 200, map[string]any{
 		"range":           rangeParam,
 		"summary":         s,

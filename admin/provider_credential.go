@@ -972,12 +972,11 @@ func (h *Handler) deleteCredential(w http.ResponseWriter, r *http.Request, provi
 		return
 	}
 	if tag.RowsAffected() == 0 {
-		respPkg.
-			// 已是 'deleted' 状态；幂等返回 200，避免前端重复点按钮报错。
-			WriteJSON(w, http.StatusOK, map[string]any{
-				"message":       "already deleted",
-				"credential_id": credID,
-			})
+		// 已是 'deleted' 状态；幂等返回 200，避免前端重复点按钮报错。
+		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
+			"message":       "already deleted",
+			"credential_id": credID,
+		})
 		return
 	}
 
@@ -997,6 +996,7 @@ func (h *Handler) deleteCredential(w http.ResponseWriter, r *http.Request, provi
 		"soft_deleted": true,
 		"new_status":   "deleted",
 	})
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":       "deleted",
 		"credential_id": credID,
@@ -1042,6 +1042,7 @@ func (h *Handler) resetCredentialFpSlots(w http.ResponseWriter, r *http.Request,
 		writeInternalErr(w, "reset failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":       "reset completed",
 		"deleted_slots": deletedSlots,
@@ -1092,6 +1093,7 @@ func (h *Handler) releaseCredentialFpSlot(w http.ResponseWriter, r *http.Request
 		writeInternalErr(w, "release failed", err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"message":    "slot released",
 		"released":   released,
@@ -1166,6 +1168,7 @@ func (h *Handler) getCredentialFpSlotStats(w http.ResponseWriter, r *http.Reques
 		}
 		enrichedDetails[i] = ed
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"credential_id":  credID,
 		"slot_limit":     *limit,
@@ -1407,6 +1410,7 @@ func (h *Handler) getProviderErrorStats(w http.ResponseWriter, r *http.Request, 
 			resolvedCount++
 		}
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"provider_id":       providerID,
 		"time_range_hours":  hours,

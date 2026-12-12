@@ -381,6 +381,7 @@ func (h *HandoffLogsHandler) handleStats(w http.ResponseWriter, r *http.Request)
 		if err := engineRows.Err(); err != nil {
 			return err
 		}
+
 		respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 			"days":         days,
 			"by_reason":    reasons,

@@ -148,6 +148,7 @@ func (h *Handler) orgUsageTrendsHandler(w http.ResponseWriter, r *http.Request) 
 			TotalCostUSD:  totalCostUSD,
 		},
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 
@@ -270,6 +271,7 @@ func (h *Handler) orgUsersListHandler(w http.ResponseWriter, r *http.Request) {
 		Users: users,
 		Total: len(users),
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, resp)
 }
 

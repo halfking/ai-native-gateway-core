@@ -398,19 +398,17 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			respPkg.
-				// DB 兜底（F19）：SELECT-then-INSERT 并发窗口的胜者仲裁交给
-				// 唯一约束。当前生效的是 exact-name 唯一（23505 同码）；
-				// 折叠表达式唯一索引（uq_models_canonical_active_folded_name）
-				// 待真库 6 组重复对数据对账后建（R51），届时本分支同样兜住
-				// 折叠拼写竞态。
-				WriteJSONError(w, http.StatusConflict, "duplicate canonical model: "+canonicalName, nil)
+			// DB 兜底（F19）：SELECT-then-INSERT 并发窗口的胜者仲裁交给
+			// 唯一约束。当前生效的是 exact-name 唯一（23505 同码）；
+			// 折叠表达式唯一索引（uq_models_canonical_active_folded_name）
+			// 待真库 6 组重复对数据对账后建（R51），届时本分支同样兜住
+			// 折叠拼写竞态。
+			respPkg.WriteJSONError(w, http.StatusConflict, "duplicate canonical model: "+canonicalName, nil)
 			return
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
-			respPkg.
-				// Exact-name race lost between the gate above and the insert.
-				WriteJSONError(w, http.StatusConflict, "duplicate canonical model: "+canonicalName, nil)
+			// Exact-name race lost between the gate above and the insert.
+			respPkg.WriteJSONError(w, http.StatusConflict, "duplicate canonical model: "+canonicalName, nil)
 			return
 		}
 		writeInternalErr(w, "create failed", err)

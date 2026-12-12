@@ -88,10 +88,9 @@ func ProviderConsoleMiddleware(next http.HandlerFunc, db *pgxpool.Pool, secretKe
 				}
 			}
 		}
-		respPkg.
 
-			// No valid JWT → 401
-			WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
+		// No valid JWT → 401
+		respPkg.WriteJSONError(w, http.StatusUnauthorized, "authentication required", nil)
 	}
 }
 

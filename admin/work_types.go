@@ -524,6 +524,7 @@ func (h *WorkTypeHandlers) handleStats(w http.ResponseWriter, r *http.Request) {
 	}
 	out["top_models"] = topModels
 	out["sync_meta"] = queryWorkTypeSyncMeta(ctx, h.db)
+
 	respPkg.WriteJSON(w, http.StatusOK, out)
 }
 
@@ -665,7 +666,7 @@ func (h *WorkTypeHandlers) createWorkType(w http.ResponseWriter, r *http.Request
 	}
 	req.Key = strings.TrimSpace(req.Key)
 	if req.Key == "" || req.Label == "" || req.Category == "" || req.L1TaskType == "" {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "key, label, category, l1_task_type are required", nil)
+		writeJSONErr(w, http.StatusBadRequest, "key, label, category, l1_task_type are required")
 		return
 	}
 	if req.DefaultProfile == "" {
@@ -735,7 +736,7 @@ func (h *WorkTypeHandlers) updateWorkType(w http.ResponseWriter, r *http.Request
 		if v, ok := req[jsonKey]; ok {
 			s, ok := v.(string)
 			if !ok {
-				respPkg.WriteJSONError(w, http.StatusBadRequest, fmt.Sprintf("%s must be a string", jsonKey), nil)
+				writeJSONErr(w, http.StatusBadRequest, fmt.Sprintf("%s must be a string", jsonKey))
 				return
 			}
 			if jsonKey == "default_profile" && s != "smart" && s != "speed_first" && s != "cost_first" {
@@ -750,7 +751,7 @@ func (h *WorkTypeHandlers) updateWorkType(w http.ResponseWriter, r *http.Request
 	if v, ok := req["enabled"]; ok {
 		b, ok := v.(bool)
 		if !ok {
-			respPkg.WriteJSONError(w, http.StatusBadRequest, "enabled must be a boolean", nil)
+			writeJSONErr(w, http.StatusBadRequest, "enabled must be a boolean")
 			return
 		}
 		setClauses = append(setClauses, fmt.Sprintf("enabled = $%d", argN))
@@ -764,14 +765,14 @@ func (h *WorkTypeHandlers) updateWorkType(w http.ResponseWriter, r *http.Request
 			args = append(args, int(n))
 			argN++
 		default:
-			respPkg.WriteJSONError(w, http.StatusBadRequest, "sort_order must be a number", nil)
+			writeJSONErr(w, http.StatusBadRequest, "sort_order must be a number")
 			return
 		}
 	}
 	if v, ok := req["tags"]; ok {
 		tags, err := parseStringSlice(v)
 		if err != nil {
-			respPkg.WriteJSONError(w, http.StatusBadRequest, "tags must be a string array", nil)
+			writeJSONErr(w, http.StatusBadRequest, "tags must be a string array")
 			return
 		}
 		setClauses = append(setClauses, fmt.Sprintf("tags = $%d", argN))
@@ -781,7 +782,7 @@ func (h *WorkTypeHandlers) updateWorkType(w http.ResponseWriter, r *http.Request
 	if v, ok := req["prompt_keywords"]; ok {
 		kw, err := parseStringSlice(v)
 		if err != nil {
-			respPkg.WriteJSONError(w, http.StatusBadRequest, "prompt_keywords must be a string array", nil)
+			writeJSONErr(w, http.StatusBadRequest, "prompt_keywords must be a string array")
 			return
 		}
 		setClauses = append(setClauses, fmt.Sprintf("prompt_keywords = $%d", argN))
@@ -790,7 +791,7 @@ func (h *WorkTypeHandlers) updateWorkType(w http.ResponseWriter, r *http.Request
 	}
 
 	if len(setClauses) == 1 {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "no fields to update", nil)
+		writeJSONErr(w, http.StatusBadRequest, "no fields to update")
 		return
 	}
 
@@ -835,7 +836,7 @@ func (h *WorkTypeHandlers) deleteWorkType(w http.ResponseWriter, r *http.Request
 func (h *WorkTypeHandlers) putRoutes(w http.ResponseWriter, r *http.Request, key string) {
 	var routes []modelRoute
 	if err := readJSONRequired(r, &routes); err != nil {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON body; expected array of routes", nil)
+		writeJSONErr(w, http.StatusBadRequest, "invalid JSON body; expected array of routes")
 		return
 	}
 

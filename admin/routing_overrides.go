@@ -75,7 +75,7 @@ func (h *AutoRouteHandlers) handleRoutingOverrideItem(w http.ResponseWriter, r *
 	path := strings.TrimPrefix(r.URL.Path, "/api/admin/routing/overrides/")
 	parts := strings.Split(path, "/")
 	if len(parts) < 1 || parts[0] == "" {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "expected /:id, /:id/extend, or /audit", nil)
+		writeJSONErr(w, http.StatusBadRequest, "expected /:id, /:id/extend, or /audit")
 		return
 	}
 	if parts[0] == "audit" {
@@ -96,7 +96,7 @@ func (h *AutoRouteHandlers) handleRoutingOverrideItem(w http.ResponseWriter, r *
 		return
 	}
 	if len(parts) > 1 {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "unknown sub-path", nil)
+		writeJSONErr(w, http.StatusBadRequest, "unknown sub-path")
 		return
 	}
 	switch r.Method {
@@ -141,6 +141,7 @@ func (h *AutoRouteHandlers) listRoutingOverrides(w http.ResponseWriter, r *http.
 			UpdatedAt:   dto.UpdatedAt,
 		})
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"overrides": out,
 		"count":     len(out),
@@ -153,7 +154,7 @@ func (h *AutoRouteHandlers) listRoutingOverrides(w http.ResponseWriter, r *http.
 func (h *AutoRouteHandlers) createRoutingOverride(w http.ResponseWriter, r *http.Request) {
 	var req OverrideCreateReq
 	if err := jsonDecode(r, &req); err != nil {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, fmt.Sprintf("invalid body: %v", err), nil)
+		writeJSONErr(w, http.StatusBadRequest, fmt.Sprintf("invalid body: %v", err))
 		return
 	}
 
@@ -174,10 +175,10 @@ func (h *AutoRouteHandlers) createRoutingOverride(w http.ResponseWriter, r *http
 	if err != nil {
 		switch {
 		case controlrouting.IsValidationError(err):
-			respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
+			writeJSONErr(w, http.StatusBadRequest, err.Error())
 		case controlrouting.IsDuplicateError(err):
-			respPkg.WriteJSONError(w, http.StatusConflict,
-				"an override with the same (task_type, profile, model_chosen, mode) already exists", nil)
+			writeJSONErr(w, http.StatusConflict,
+				"an override with the same (task_type, profile, model_chosen, mode) already exists")
 		default:
 			writeAutoRouteInternalErr(w, err)
 		}
@@ -194,6 +195,7 @@ func (h *AutoRouteHandlers) createRoutingOverride(w http.ResponseWriter, r *http
 		"ip":           clientIP(r),
 		"ua":           r.UserAgent(),
 	})
+
 	respPkg.WriteJSON(w, http.StatusCreated, map[string]any{
 		"id":      newID,
 		"status":  "created",
@@ -261,7 +263,7 @@ func (h *AutoRouteHandlers) extendRoutingOverride(w http.ResponseWriter, r *http
 		ExpiresAt *time.Time `json:"expires_at"`
 	}
 	if err := jsonDecode(r, &body); err != nil {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, fmt.Sprintf("invalid body: %v", err), nil)
+		writeJSONErr(w, http.StatusBadRequest, fmt.Sprintf("invalid body: %v", err))
 		return
 	}
 	if body.ExpiresAt != nil && body.ExpiresAt.Before(time.Now()) {
@@ -343,7 +345,7 @@ func (h *AutoRouteHandlers) handleRoutingOverridesAudit(w http.ResponseWriter, r
 
 	action := r.URL.Query().Get("action")
 	if action != "" && action != "insert" && action != "update" && action != "delete" {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, "action must be insert|update|delete", nil)
+		writeJSONErr(w, http.StatusBadRequest, "action must be insert|update|delete")
 		return
 	}
 	actor := r.URL.Query().Get("actor")
@@ -352,7 +354,7 @@ func (h *AutoRouteHandlers) handleRoutingOverridesAudit(w http.ResponseWriter, r
 	// ★ 2026-11-23 时间范围静默改写收口轮：改用 parseStatsTimeRange 支持真实区间
 	tr, err := parseStatsTimeRange(r, 7)
 	if err != nil {
-		respPkg.WriteJSONError(w, http.StatusBadRequest, err.Error(), nil)
+		writeJSONErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -360,7 +362,7 @@ func (h *AutoRouteHandlers) handleRoutingOverridesAudit(w http.ResponseWriter, r
 	if l := r.URL.Query().Get("limit"); l != "" {
 		v, err := strconv.Atoi(l)
 		if err != nil || v <= 0 || v > 1000 {
-			respPkg.WriteJSONError(w, http.StatusBadRequest, "limit must be 1-1000", nil)
+			writeJSONErr(w, http.StatusBadRequest, "limit must be 1-1000")
 			return
 		}
 		limit = v
@@ -415,6 +417,7 @@ func (h *AutoRouteHandlers) handleRoutingOverridesAudit(w http.ResponseWriter, r
 		writeAutoRouteInternalErr(w, err)
 		return
 	}
+
 	respPkg.WriteJSON(w, http.StatusOK, map[string]any{
 		"entries": entries,
 		"count":   len(entries),
