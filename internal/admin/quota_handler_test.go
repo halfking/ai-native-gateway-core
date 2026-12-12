@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/kaixuan/llm-gateway-go/internal/routing/quota"
@@ -90,4 +91,84 @@ func TestGetSupplierQuotasHandler_EmptyResult(t *testing.T) {
 
 	suppliers := response["suppliers"]
 	assert.Empty(t, suppliers, "应该返回空数组")
+}
+
+// TestSimulateRoutingHandler_Success 验证成功模拟路由决策。
+func TestSimulateRoutingHandler_Success(t *testing.T) {
+	mock := quota.NewMockSupplierQuotaAggregator()
+	router := quota.NewDefaultQuotaAwareRouter(mock)
+	handler := SimulateRoutingHandler(router)
+
+	body := `{"tenant_id":"test-tenant-001","candidates":["openai","anthropic","deepseek"]}`
+	req := httptest.NewRequest("POST", "/api/admin/quota/simulate", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+
+	handler(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "application/json", w.Header().Get("Content-Type"))
+
+	// 解析响应
+	var response map[string][]quota.ScoredSupplier
+	err := json.NewDecoder(w.Body).Decode(&response)
+	require.NoError(t, err)
+
+	scored := response["scored_suppliers"]
+	require.Len(t, scored, 3)
+
+	// 验证优先级：openai > anthropic > deepseek
+	assert.Equal(t, "openai", scored[0].SupplierID)
+	assert.Equal(t, "anthropic", scored[1].SupplierID)
+	assert.Equal(t, "deepseek", scored[2].SupplierID)
+	assert.Greater(t, scored[0].Score, scored[1].Score)
+}
+
+// TestSimulateRoutingHandler_InvalidJSON 验证无效 JSON 返回 400。
+func TestSimulateRoutingHandler_InvalidJSON(t *testing.T) {
+	mock := quota.NewMockSupplierQuotaAggregator()
+	router := quota.NewDefaultQuotaAwareRouter(mock)
+	handler := SimulateRoutingHandler(router)
+
+	req := httptest.NewRequest("POST", "/api/admin/quota/simulate", strings.NewReader("invalid json"))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+
+	handler(w, req)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+}
+
+// TestSimulateRoutingHandler_MissingFields 验证缺少必需字段返回 400。
+func TestSimulateRoutingHandler_MissingFields(t *testing.T) {
+	mock := quota.NewMockSupplierQuotaAggregator()
+	router := quota.NewDefaultQuotaAwareRouter(mock)
+	handler := SimulateRoutingHandler(router)
+
+	body := `{"candidates":["openai"]}`
+	req := httptest.NewRequest("POST", "/api/admin/quota/simulate", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+
+	handler(w, req)
+
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Contains(t, w.Body.String(), "tenant_id")
+}
+
+// TestSimulateRoutingHandler_RouterError 验证 router 错误返回 500。
+func TestSimulateRoutingHandler_RouterError(t *testing.T) {
+	mock := quota.NewMockSupplierQuotaAggregator()
+	mock.Err = assert.AnError
+	router := quota.NewDefaultQuotaAwareRouter(mock)
+	handler := SimulateRoutingHandler(router)
+
+	body := `{"tenant_id":"test-tenant-001","candidates":["openai"]}`
+	req := httptest.NewRequest("POST", "/api/admin/quota/simulate", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+
+	handler(w, req)
+
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
 }

@@ -64,3 +64,76 @@ func GetSupplierQuotasHandler(aggregator quota.SupplierQuotaAggregator) http.Han
 		}
 	}
 }
+
+// SimulateRoutingHandler returns an HTTP handler for POST /api/admin/quota/simulate.
+//
+// This endpoint simulates routing decisions based on quota awareness, showing
+// how suppliers would be scored and prioritized for a given tenant.
+//
+// Request body (JSON):
+//
+//	{
+//	  "tenant_id": "tenant-001",
+//	  "candidates": ["openai", "anthropic", "deepseek"]
+//	}
+//
+// Response (200 OK):
+//
+//	{
+//	  "scored_suppliers": [
+//	    {
+//	      "supplier_id": "openai",
+//	      "score": 0.95,
+//	      "quota_status": { ... },
+//	      "reason": "tokenplan with 50% quota remaining"
+//	    }
+//	  ]
+//	}
+//
+// Error responses:
+//   - 400 Bad Request: Invalid JSON or missing required fields
+//   - 500 Internal Server Error: Failed to simulate routing
+func SimulateRoutingHandler(router quota.QuotaAwareRouter) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		// Parse request body
+		var req struct {
+			TenantID   string   `json:"tenant_id"`
+			Candidates []string `json:"candidates"`
+		}
+
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+
+		// Validate required fields
+		if req.TenantID == "" {
+			http.Error(w, "tenant_id is required", http.StatusBadRequest)
+			return
+		}
+
+		if len(req.Candidates) == 0 {
+			http.Error(w, "candidates array is required and cannot be empty", http.StatusBadRequest)
+			return
+		}
+
+		// Simulate routing by calling router.ScoreSuppliers
+		scored, err := router.ScoreSuppliers(r.Context(), req.TenantID, req.Candidates)
+		if err != nil {
+			http.Error(w, "failed to simulate routing: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		// Build response JSON
+		response := map[string]interface{}{
+			"scored_suppliers": scored,
+		}
+
+		// Write JSON response
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(response); err != nil {
+			http.Error(w, "failed to encode response: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+}
