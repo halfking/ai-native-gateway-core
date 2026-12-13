@@ -17,6 +17,7 @@ package billing
 import (
 	"context"
 	"log/slog"
+	"runtime/debug"
 	"time"
 )
 
@@ -130,6 +131,17 @@ func (cj *CronJobs) run(
 ) {
 	defer close(cj.done)
 
+	// ★ 兜底 recover（2026-12-14 12h 审计轮补）：本循环是**后台 goroutine**
+	// ★ ⇒ 任一计费任务 panic 会带崩整个网关进程；且 panic 路径下
+	// ★ `defer close(cj.done)` 不会执行 ⇒ Stop() 会永久等待 done 通道。
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("billing cron: panic recovered",
+				"panic", r,
+				"stack", string(debug.Stack()))
+		}
+	}()
+
 	ticker := time.NewTicker(1 * time.Minute)
 	defer ticker.Stop()
 
@@ -152,11 +164,16 @@ func (cj *CronJobs) run(
 			if subscriptionResetter != nil && shouldCheckPackExpiry(now, lastQuotaReset) {
 				// 每天 0 点检查是否有租户到了重置日
 				slog.Info("billing cron: starting subscription-based quota reset")
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-				if err := subscriptionResetter.ResetDueSubscriptions(ctx); err != nil {
-					slog.Error("billing cron: subscription quota reset failed", "error", err)
-				}
-				cancel()
+				// ★ 用闭包包住（2026-12-14 12h 审计轮补）：cancel 改为 defer
+				// ★ ⇒ 既不会在 panic 路径下泄漏 5 分钟 ctx，也不会把 cancel
+				// ★ 推迟到整个 run() 退出（那会让 ctx 在整个主循环期间都挂着）。
+				func() {
+					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+					defer cancel()
+					if err := subscriptionResetter.ResetDueSubscriptions(ctx); err != nil {
+						slog.Error("billing cron: subscription quota reset failed", "error", err)
+					}
+				}()
 				lastQuotaReset = now
 			} else if lister != nil && quotaManager != nil && shouldResetQuota(now, lastQuotaReset) {
 				// fallback：旧的每月 1 号统一重置（向后兼容，subscriptionResetter 为 nil 时使用）

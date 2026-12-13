@@ -1,6 +1,13 @@
 
 # Wails构建产物
+# ★ 两处都要覆盖（2026-12-14 12h 审计轮补）：
+#   · frontend/wailsjs/      —— 仓内历史提交产物所在位置（dc15d50146 删除的那批）
+#   · frontend/src/wailsjs/  —— installer-gui/wails.json 的 "frontend.wailsjs"
+#                              配置项指定的真实生成目录
+#   ⇒ 改前只覆盖前者 ⇒ `git check-ignore` 实测真实生成路径**未被忽略**
+#      ⇒ 下次 wails build 的产物会直接冒成未跟踪文件。
 frontend/wailsjs/
+frontend/src/wailsjs/
 
 # 本地构建产物（installer-gui/cmd/http-gui、installer-gui/cmd/tui 的编译输出）
 /http-gui

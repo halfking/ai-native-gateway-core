@@ -208,19 +208,37 @@ func (h *Handler) getSubscriptionPlan(w http.ResponseWriter, r *http.Request, pl
 		&p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
-		respPkg.WriteJSONError(w, http.StatusNotFound, "subscription plan not found", nil)
+		// ★ 分类而非「一切 err 都 404」（2026-12-14 12h 审计轮补）：
+		// ★ 连接超时／缺表／权限错误原写法一律 404 ⇒ 把运维引向「数据被删了」。
+		writeLookupErr(w, "subscription plan not found", err)
 		return
 	}
 
-	json.Unmarshal(displayNameJSON, &p.DisplayName)
-	if descJSON != nil {
-		json.Unmarshal(descJSON, &p.Description)
+	// ★ JSONB 解析错误不再静默吞掉（2026-12-14 12h 审计轮补）：
+	// ★ 原写法丢弃 json.Unmarshal 的 error ⇒ 数据列损坏时返回 200 + null 字段。
+	if len(displayNameJSON) > 0 {
+		if err := json.Unmarshal(displayNameJSON, &p.DisplayName); err != nil {
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "invalid display_name in database", nil)
+			return
+		}
 	}
-	if featuresJSON != nil {
-		json.Unmarshal(featuresJSON, &p.Features)
+	if len(descJSON) > 0 {
+		if err := json.Unmarshal(descJSON, &p.Description); err != nil {
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "invalid description in database", nil)
+			return
+		}
 	}
-	if windowQuotasJSON != nil {
-		json.Unmarshal(windowQuotasJSON, &p.WindowQuotas)
+	if len(featuresJSON) > 0 {
+		if err := json.Unmarshal(featuresJSON, &p.Features); err != nil {
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "invalid features in database", nil)
+			return
+		}
+	}
+	if len(windowQuotasJSON) > 0 {
+		if err := json.Unmarshal(windowQuotasJSON, &p.WindowQuotas); err != nil {
+			respPkg.WriteJSONError(w, http.StatusInternalServerError, "invalid window_quotas in database", nil)
+			return
+		}
 	}
 
 	respPkg.WriteJSON(w, http.StatusOK, p)
@@ -370,13 +388,13 @@ func (h *Handler) listSubscriptionPlans(w http.ResponseWriter, r *http.Request) 
 
 	if planType != "" {
 		argCount++
-		query += ` AND plan_type = $` + string(rune('0'+argCount))
+		query += ` AND plan_type = $` + fmt.Sprintf("$%d", argCount)
 		args = append(args, planType)
 	}
 
 	if activeFilter != "" {
 		argCount++
-		query += ` AND is_active = $` + string(rune('0'+argCount))
+		query += ` AND is_active = $` + fmt.Sprintf("$%d", argCount)
 		args = append(args, activeFilter == "true")
 	}
 
@@ -411,14 +429,24 @@ func (h *Handler) listSubscriptionPlans(w http.ResponseWriter, r *http.Request) 
 			writeInternalErr(w, "parse display_name failed", err)
 			return
 		}
-		if descJSON != nil {
-			json.Unmarshal(descJSON, &p.Description)
+		// ★ JSONB 解析错误不再静默吞掉（2026-12-14 12h 审计轮补）
+		if len(descJSON) > 0 {
+			if err := json.Unmarshal(descJSON, &p.Description); err != nil {
+				writeInternalErr(w, "parse description failed", err)
+				return
+			}
 		}
-		if featuresJSON != nil {
-			json.Unmarshal(featuresJSON, &p.Features)
+		if len(featuresJSON) > 0 {
+			if err := json.Unmarshal(featuresJSON, &p.Features); err != nil {
+				writeInternalErr(w, "parse features failed", err)
+				return
+			}
 		}
-		if windowQuotasJSON != nil {
-			json.Unmarshal(windowQuotasJSON, &p.WindowQuotas)
+		if len(windowQuotasJSON) > 0 {
+			if err := json.Unmarshal(windowQuotasJSON, &p.WindowQuotas); err != nil {
+				writeInternalErr(w, "parse window_quotas failed", err)
+				return
+			}
 		}
 
 		plans = append(plans, p)
@@ -545,7 +573,8 @@ func (h *Handler) handleTenantSubscribe(w http.ResponseWriter, r *http.Request) 
 		&plan.MonthlyQuota, &plan.OverageRateCents, &windowQuotasJSON, &plan.IsActive,
 	)
 	if err != nil {
-		respPkg.WriteJSONError(w, http.StatusNotFound, "subscription plan not found", nil)
+		// ★ 分类而非「一切 err 都 404」（2026-12-14 12h 审计轮补）
+		writeLookupErr(w, "subscription plan not found", err)
 		return
 	}
 
@@ -554,8 +583,19 @@ func (h *Handler) handleTenantSubscribe(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	json.Unmarshal(displayNameJSON, &plan.DisplayName)
-	json.Unmarshal(windowQuotasJSON, &plan.WindowQuotas)
+	// ★ JSONB 解析错误不再静默吞掉（2026-12-14 12h 审计轮补）
+	if len(displayNameJSON) > 0 {
+		if err := json.Unmarshal(displayNameJSON, &plan.DisplayName); err != nil {
+			writeInternalErr(w, "parse display_name failed", err)
+			return
+		}
+	}
+	if len(windowQuotasJSON) > 0 {
+		if err := json.Unmarshal(windowQuotasJSON, &plan.WindowQuotas); err != nil {
+			writeInternalErr(w, "parse window_quotas failed", err)
+			return
+		}
+	}
 
 	// 2. 构建 engine_config（套餐默认值 + 用户覆盖值）
 	engineConfig := make(map[string]interface{})
@@ -672,7 +712,8 @@ func (h *Handler) handleTenantSubscription(w http.ResponseWriter, r *http.Reques
 	)
 
 	if err != nil {
-		respPkg.WriteJSONError(w, http.StatusNotFound, "no active subscription found", nil)
+		// ★ 分类而非「一切 err 都 404」（2026-12-14 12h 审计轮补）
+		writeLookupErr(w, "no active subscription found", err)
 		return
 	}
 
@@ -686,10 +727,21 @@ func (h *Handler) handleTenantSubscription(w http.ResponseWriter, r *http.Reques
 			&sub.Plan.ID, &sub.Plan.PlanCode, &sub.Plan.PlanType,
 			&displayNameJSON, &sub.Plan.BillingMode,
 		)
-		json.Unmarshal(displayNameJSON, &sub.Plan.DisplayName)
+		// ★ JSONB 解析错误不再静默吞掉（2026-12-14 12h 审计轮补）
+		if len(displayNameJSON) > 0 {
+			if err := json.Unmarshal(displayNameJSON, &sub.Plan.DisplayName); err != nil {
+				writeInternalErr(w, "parse display_name failed", err)
+				return
+			}
+		}
 	}
 
-	json.Unmarshal(engineConfigJSON, &sub.EffectiveConfig)
+	if len(engineConfigJSON) > 0 {
+		if err := json.Unmarshal(engineConfigJSON, &sub.EffectiveConfig); err != nil {
+			writeInternalErr(w, "parse engine_config failed", err)
+			return
+		}
+	}
 
 	respPkg.WriteJSON(w, http.StatusOK, sub)
 }

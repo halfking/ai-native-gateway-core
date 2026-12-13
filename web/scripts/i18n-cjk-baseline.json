@@ -1,7 +1,7 @@
 {
   "metric": "CJK runs after stripping parser-detected comments; src/**/*.{vue,ts,tsx,js,mjs}; excludes src/locales, src/i18n, *.test/spec",
-  "count": 4292,
-  "updated": "2026-12-12",
+  "count": 4318,
+  "updated": "2026-12-14",
   "lowerReason": "2026-11-1904:30档首次合法下调4480→4328（4活文件 i18n化 +死页删除）；05:53档复量4369——对拍 a65d1b07b树（scripts/tmp_cjk_perfile.mts）证明无任何文件 CJK计数高于基点树（a65d 合计4652 →工作区4369，全部只降不升），4328 是上一档读数偏差，本轮以同实现同口径复量4369 为准。；2026-12-03 复量 4374——上游 2026-11-20~12-02 期间 web 提交（Casdoor 组织映射 d0df00443 等）净增 5 条非注释 CJK（主要在新组件的字段语义字面量），基线棘轮未随行 ⇒ 本轮实测裁决后显式上调，归属上游、不代改其文案。",
   "lowerHistory": [
     {
@@ -119,6 +119,12 @@
       "from": 4221,
       "to": 4292,
       "reason": "2026-12-12（12h 审计轮·插件契约修复轮）4221→4292：① 上游 C06 合并（eee5939492，2026-12-12 01:44）引入的 Marketplace 前端链（components/marketplace ×3 + views/Marketplace.vue + api/marketplace.ts）共 68 段硬编码中文 —— 该链后端 /api/v1/marketplace/* 无任何 Go 实现（grep -rn marketplace --include=*.go 零命中）、前端从未注册路由 ⇒ 属待属主拍板项（落地后端 or 整条摘除），本轮只加「未接线」显式标注、不删功能 ⇒ 归属上游；② 他人在途未跟踪重复件 web/src/views/PluginMarketplace.vue 4 段；③ 本轮已把三个**在用**插件组件（PluginList/PluginHealth/PluginManagement）i18n 化，-34 段（4326→4292）"
+    },
+    {
+      "from": 4292,
+      "to": 4318,
+      "reason": "2026-12-14（12h 审计轮·归档搬移轮）4292→4318（+26）：审计缝隙段（c4212ec416 之后 ~ dca72adc49 之前，2026-12-13 00:22–02:25）带入的 marketplace 后端接线批次 + 请求成本分析页面在 main 上未被棘轮认领 —— ① admin/request_cost_analysis.go 配套前端 RequestCostAnalysisView.vue（c1790da63b 新增，已注册路由 /admin/request-cost-analysis，requiresSuper）20 段在用界面文案；② PluginMarketplace.vue 由未跟踪重复件被 7396a61971 收编为跟踪文件（前一轮基线理由②的 4 段从「不计入」变为「计入」）；③ admin.ts TENANT_STATUS_LABELS 5 段（3218762099，当前无消费方）；④ ReconciliationReport.vue +1 段。本轮 12h 窗口（dca72adc49..3b8f3d58a2）未触碰 web/，属前窗缝隙带入 ⇒ 按纪律显式认领并登记，i18n 化留待成本分析功能稳定后专轮处理。"
     }
-  ]
+  ],
+  "date": "2026-12-14"
 }

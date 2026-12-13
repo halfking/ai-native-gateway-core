@@ -15,9 +15,9 @@ import (
 
 // SupplierQuotaIntegration integrates QuotaAwareRouter into the autoroute pipeline.
 // It reorders candidates based on supplier quota availability, following the three-tier priority:
-//   1. Tokenplan suppliers with remaining quota (highest priority)
-//   2. Tokenplan suppliers over quota (medium priority)
-//   3. PAYG suppliers (lowest priority)
+//  1. Tokenplan suppliers with remaining quota (highest priority)
+//  2. Tokenplan suppliers over quota (medium priority)
+//  3. PAYG suppliers (lowest priority)
 //
 // Feature flag: QUOTA_AWARE_ROUTING_ENABLED (default: false)
 // When disabled, candidates pass through unchanged (backward compatible).
@@ -46,12 +46,12 @@ func NewSupplierQuotaIntegration(
 // ReorderByQuotaAwareness reorders candidates based on supplier quota availability.
 //
 // Algorithm:
-//   1. Check feature flag QUOTA_AWARE_ROUTING_ENABLED
-//   2. If disabled, return candidates unchanged (backward compatible)
-//   3. Extract unique supplier IDs from candidates
-//   4. Call quotaRouter.ScoreSuppliers() to get quota-aware scores
-//   5. Reorder candidates by combining original score with quota score
-//   6. Return reordered candidates
+//  1. Check feature flag QUOTA_AWARE_ROUTING_ENABLED
+//  2. If disabled, return candidates unchanged (backward compatible)
+//  3. Extract unique supplier IDs from candidates
+//  4. Call quotaRouter.ScoreSuppliers() to get quota-aware scores
+//  5. Reorder candidates by combining original score with quota score
+//  6. Return reordered candidates
 //
 // Parameters:
 //   - ctx: Request context (may contain trace ID)

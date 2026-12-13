@@ -17,6 +17,7 @@ package billing
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -109,6 +110,12 @@ func (r *SubscriptionQuotaResetter) ResetDueSubscriptions(ctx context.Context) e
 		"skipped", skippedCount,
 		"failed", failCount)
 
+	// ★ 部分失败必须冒泡（2026-12-14 12h 审计轮补）：原实现无论失败多少都
+	// ★ `return nil` ⇒ 调用方（cron）把「Redis/DB 整体不可用 ⇒ 全量租户静默
+	// ★ 不重置」当成成功 ⇒ 失败只体现在一行 Info 日志里、无 error 级、无告警。
+	if failCount > 0 {
+		return fmt.Errorf("subscription quota reset: %d/%d tenants failed", failCount, len(subscriptions))
+	}
 	return nil
 }
 
@@ -156,11 +163,14 @@ func (r *SubscriptionQuotaResetter) listTokenPlanSubscriptions(ctx context.Conte
 //   - 如果订阅开始日是 31 号，但本月只有 30 天，则在 30 号重置
 //   - 如果订阅开始日是 29/30/31 号，2 月只有 28 天，则在 28 号重置
 func shouldResetToday(now, planStartedAt time.Time) bool {
+	// ★ 统一时区口径（2026-12-14 12h 审计轮补）：与 calculateBillingPeriod 同款。
+	planStartedAt = planStartedAt.In(now.Location())
+
 	// 获取订阅开始日（1-31）
 	startDay := planStartedAt.Day()
 
 	// 获取本月最后一天
-	lastDayOfMonth := time.Date(now.Year(), now.Month()+1, 0, 0, 0, 0, 0, now.Location()).Day()
+	lastDayOfMonth := daysInMonth(now.Year(), now.Month())
 
 	// 如果订阅日超过本月天数，使用本月最后一天
 	resetDay := startDay
@@ -172,22 +182,41 @@ func shouldResetToday(now, planStartedAt time.Time) bool {
 	return now.Day() == resetDay
 }
 
+// daysInMonth 返回该年该月的天数。
+//
+// month 允许越界（time.Time 会归一化）：month=0 表示上一年 12 月、
+// month=12 表示下一年 1 月 ⇒ 调用方不必自己处理跨年。
+func daysInMonth(year int, month time.Month) int {
+	return time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Day()
+}
+
 // calculateBillingPeriod 计算当前账单周期
 //
 // 账单周期：从上一个订阅日到下一个订阅日
 // 例如：15 号订阅 ⇒ 本期 = 11-15 至 12-14，下期 = 12-15 至 1-14
 func calculateBillingPeriod(now, planStartedAt time.Time) TimePeriod {
+	// ★ 统一时区口径（2026-12-14 12h 审计轮补）：订阅日按 now 的时区取，
+	// ★ 原实现直接用 planStartedAt 自身时区的 .Day()，与 now 可能不是同一天。
+	planStartedAt = planStartedAt.In(now.Location())
 	startDay := planStartedAt.Day()
 
-	// 计算本期开始日期
-	var periodStart time.Time
-	if now.Day() >= startDay {
-		// 本月的订阅日
-		periodStart = time.Date(now.Year(), now.Month(), startDay, 0, 0, 0, 0, now.Location())
-	} else {
-		// 上个月的订阅日
-		periodStart = time.Date(now.Year(), now.Month()-1, startDay, 0, 0, 0, 0, now.Location())
+	// 本期开始所在的年/月
+	year, month := now.Year(), now.Month()
+	if now.Day() < startDay {
+		// 本期开始在上个月
+		month = month - 1
 	}
+
+	// ★ 夹取（2026-12-14 12h 审计轮补）：订阅日超过该月天数时取该月最后一天。
+	// ★ 原实现直接把 startDay 丢给 time.Date ⇒ 29/30/31 号订阅在短月会被
+	// ★ 归一化到 3 月（如 2026-02-28 算出 03-03 ⇒ **未来**的周期起点）。
+	// ★ 口径与 shouldResetToday 一致 ⇒ 判定日与周期起点不再互相打架。
+	if days := daysInMonth(year, month); startDay > days {
+		startDay = days
+	}
+
+	// 计算本期开始日期
+	periodStart := time.Date(year, month, startDay, 0, 0, 0, 0, now.Location())
 
 	// 计算下期开始日期（即本期结束日期 + 1 秒）
 	nextPeriodStart := periodStart.AddDate(0, 1, 0)

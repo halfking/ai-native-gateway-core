@@ -79,8 +79,8 @@ func TestE2E_Scenario1_SingleTokenPlanWithQuota(t *testing.T) {
 
 	// Setup: Create integration with mock credentialToSupplier mapper
 	credentialToSupplierMap := map[int64]string{
-		101: "minimax",    // credential_id=101 -> minimax
-		102: "anthropic",  // credential_id=102 -> anthropic
+		101: "minimax",   // credential_id=101 -> minimax
+		102: "anthropic", // credential_id=102 -> anthropic
 	}
 	integration := routing.NewSupplierQuotaIntegration(
 		quotaRouter,
@@ -190,8 +190,8 @@ func TestE2E_Scenario2_TokenPlanExhausted(t *testing.T) {
 
 	// Setup: Create integration with mock credentialToSupplier mapper
 	credentialToSupplierMap := map[int64]string{
-		201: "anthropic",  // credential_id=201 -> anthropic
-		202: "openai",     // credential_id=202 -> openai
+		201: "anthropic", // credential_id=201 -> anthropic
+		202: "openai",    // credential_id=202 -> openai
 	}
 	integration := routing.NewSupplierQuotaIntegration(
 		quotaRouter,
@@ -305,9 +305,9 @@ func TestE2E_Scenario3_MultipleTokenPlans(t *testing.T) {
 
 	// Setup: Create integration with mock credentialToSupplier mapper
 	credentialToSupplierMap := map[int64]string{
-		301: "anthropic",  // credential_id=301 -> anthropic
-		302: "openai",     // credential_id=302 -> openai
-		303: "minimax",    // credential_id=303 -> minimax
+		301: "anthropic", // credential_id=301 -> anthropic
+		302: "openai",    // credential_id=302 -> openai
+		303: "minimax",   // credential_id=303 -> minimax
 	}
 	integration := routing.NewSupplierQuotaIntegration(
 		quotaRouter,

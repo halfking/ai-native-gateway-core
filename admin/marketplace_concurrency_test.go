@@ -51,6 +51,9 @@ func purchaseOnce(t *testing.T, pluginID string) int {
 //
 // ⇒ 用**不同的 plugin_id** 并发购买（★ 同 id 会被 409 短路 ⇒ 测不到写竞争 ★）。
 func TestMarketplaceConcurrentPurchase_NoDataRace_NoLostUpdate(t *testing.T) {
+	// ★ mock 市场自 2026-12-14 起缺省关（见 marketplaceMockEnabled）⇒ 本用例
+	// ★ 显式打开，否则测到的将是 503 而不是并发行为。
+	t.Setenv("LLM_GATEWAY_MARKETPLACE_ENABLED", "1")
 	ids := []string{"mcp-auth-sso", "mcp-analytics"}
 
 	// 记录本轮开始前的基线条数（★ 两个 id 都不在基线里 ★）。
@@ -84,6 +87,7 @@ func TestMarketplaceConcurrentPurchase_NoDataRace_NoLostUpdate(t *testing.T) {
 //
 // ⇒ 检查与追加在同一临界区 ⇒ 并发同 id 购买**只有一个**成功、其余 409。
 func TestMarketplaceConcurrentPurchaseSameID_NoDuplicate(t *testing.T) {
+	t.Setenv("LLM_GATEWAY_MARKETPLACE_ENABLED", "1")
 	const id = "mcp-redis-cache" // ★ 已在基线里 ⇒ 全部应 409 ★
 	base := len(mockMyPluginsSnapshot())
 
@@ -108,6 +112,7 @@ func TestMarketplaceConcurrentPurchaseSameID_NoDuplicate(t *testing.T) {
 //
 // ⇒ install 原地改字段（写）＋ purchase append（写）⇒ 两类写并发。
 func TestMarketplaceConcurrentInstallAndPurchase_NoDataRace(t *testing.T) {
+	t.Setenv("LLM_GATEWAY_MARKETPLACE_ENABLED", "1")
 	const id = "mcp-auth-sso"
 
 	var wg sync.WaitGroup
