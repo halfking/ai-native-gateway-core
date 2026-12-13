@@ -192,6 +192,35 @@ type RoutingOptimizer interface {
 	GetStats(ctx context.Context) (interface{}, error)
 }
 
+// QuotaIntegration is the Phase 2 interface for quota-aware supplier reordering.
+//
+// Design: REQ-06 (Phase 2) - Integrate QuotaAwareRouter into supplier selection
+// to prioritize tokenplan quotas and reduce PAYG costs by 15-25%.
+//
+// When set on Decider, suppliers are reordered after index.Recommend() but before
+// optimizer plugins and admin overrides, so quota prioritization applies broadly
+// while still allowing higher-precedence controls (pins, explicit defaults) to win.
+//
+// Feature flag: QUOTA_AWARE_ROUTING_ENABLED (default: false)
+// Implementation: internal/routing.SupplierQuotaIntegration
+type QuotaIntegration interface {
+	// ReorderByQuotaAwareness reorders candidates based on supplier quota availability.
+	//
+	// Parameters:
+	//   - ctx: Request context (may contain trace ID)
+	//   - candidates: Autoroute candidates already scored (from index.Recommend)
+	//   - tenantID: Tenant identifier for quota lookup
+	//
+	// Returns:
+	//   - Reordered candidates (or original if feature disabled or error occurs)
+	//   - Error if quota lookup fails (non-fatal, caller should log and continue)
+	//
+	// Backward compatibility:
+	//   - When QUOTA_AWARE_ROUTING_ENABLED=false, returns input unchanged
+	//   - When error occurs, returns input unchanged (graceful degradation)
+	ReorderByQuotaAwareness(ctx context.Context, candidates []ScoredCandidate, tenantID string) ([]ScoredCandidate, error)
+}
+
 // IndexAccessor is the minimal interface Decider needs from autoroute.Index.
 // Defined as an interface so tests can inject stubs without standing up
 // the full PG pool + 5-min refresh machinery.
@@ -248,6 +277,14 @@ type Decider struct {
 	// Injection: decider.SetOptimizer(routingopt.NewDefaultOptimizer())
 	// Feature flag: ROUTING_OPT_ENABLED=false (default)
 	optimizer RoutingOptimizer // P2.2: nil = disabled
+
+	// quotaIntegration (Phase 2) integrates QuotaAwareRouter into supplier selection.
+	// When nil (default), quota-aware routing is disabled. When set, suppliers are
+	// reordered based on tokenplan quota availability to reduce PAYG costs.
+	//
+	// Feature flag: QUOTA_AWARE_ROUTING_ENABLED=false (default)
+	// Design: REQ-06, REQ-07, REQ-08
+	quotaIntegration QuotaIntegration // Phase 2: nil = disabled
 
 	// treatmentRollout overrides the process-wide V3 flag snapshot when set.
 	// It is primarily useful for controlled tests and embedded deployments.
@@ -689,6 +726,24 @@ func (d *Decider) Decide(ctx context.Context, sigs ClassificationSignals, apiKey
 		}
 	}
 	recommended := d.index.Recommend(cls.Primary, sigs, profile, candidateTopN)
+
+	// Phase 2: Quota-aware reordering (REQ-06)
+	// Reorder suppliers based on tokenplan quota availability to reduce PAYG costs.
+	// Runs after index.Recommend but before optimizer plugins and admin overrides,
+	// so quota prioritization applies broadly while higher-precedence controls still win.
+	if d.quotaIntegration != nil {
+		tenantID := ""
+		if d.TenantResolver != nil {
+			tenantID = d.TenantResolver(apiKeyID)
+		}
+		if reordered, err := d.quotaIntegration.ReorderByQuotaAwareness(ctx, recommended, tenantID); err != nil {
+			// Non-fatal error: log and continue with original order (graceful degradation)
+			slog.WarnContext(ctx, "quota-aware reordering failed, continuing with original order",
+				"error", err, "tenant_id", tenantID)
+		} else {
+			recommended = reordered
+		}
+	}
 
 	// P2.2: plugin re-ranking. Runs before explicit-default/override so
 	// admin pins and tenant defaults keep precedence over the optimizer.

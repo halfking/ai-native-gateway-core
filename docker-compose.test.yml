@@ -1,0 +1,49 @@
+# 测试环境专用 Docker Compose 配置
+# 用途：L2 集成测试（真实 PostgreSQL + Redis）
+# 对齐：rule 61 测试验证流水线
+
+services:
+  postgres-test:
+    image: postgres:17-alpine
+    container_name: llm-gateway-postgres-test
+    environment:
+      POSTGRES_DB: llm_gateway_test
+      POSTGRES_USER: testuser
+      POSTGRES_PASSWORD: testpass
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres-test-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U testuser -d llm_gateway_test"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - test-network
+
+  redis-test:
+    image: redis:7-alpine
+    container_name: llm-gateway-redis-test
+    ports:
+      - "127.0.0.1:6380:6379"
+    volumes:
+      - redis-test-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - test-network
+
+volumes:
+  postgres-test-data:
+    driver: local
+  redis-test-data:
+    driver: local
+
+networks:
+  test-network:
+    driver: bridge

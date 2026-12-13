@@ -1,0 +1,63 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Quota Simulate Response",
+  "description": "POST /api/admin/quota/simulate 响应格式 - TokenPlan 额度优先路由系统",
+  "type": "object",
+  "required": ["tenant_id", "model", "selected_supplier", "reason", "alternatives", "timestamp"],
+  "properties": {
+    "tenant_id": {
+      "type": "string",
+      "description": "租户 ID",
+      "minLength": 1
+    },
+    "model": {
+      "type": "string",
+      "description": "请求的模型名称",
+      "minLength": 1
+    },
+    "selected_supplier": {
+      "type": "string",
+      "description": "选中的供应商 ID",
+      "minLength": 1
+    },
+    "reason": {
+      "type": "string",
+      "description": "路由决策原因",
+      "enum": [
+        "has_remaining_quota",
+        "all_tokenplan_exhausted_fallback_payg",
+        "load_balance_by_quota",
+        "no_tokenplan_use_payg"
+      ]
+    },
+    "alternatives": {
+      "type": "array",
+      "description": "备选供应商列表",
+      "items": {
+        "type": "object",
+        "required": ["supplier_id", "priority", "remaining_quota"],
+        "properties": {
+          "supplier_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "priority": {
+            "type": "integer",
+            "description": "优先级（1=最高）",
+            "minimum": 1
+          },
+          "remaining_quota": {
+            "type": "integer",
+            "description": "剩余配额"
+          }
+        }
+      }
+    },
+    "timestamp": {
+      "type": "string",
+      "description": "模拟时间戳（ISO 8601）",
+      "format": "date-time"
+    }
+  },
+  "additionalProperties": false
+}
