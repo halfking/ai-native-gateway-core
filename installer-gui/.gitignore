@@ -1,3 +1,7 @@
 
 # Wails构建产物
 frontend/wailsjs/
+
+# 本地构建产物（installer-gui/cmd/http-gui、installer-gui/cmd/tui 的编译输出）
+/http-gui
+/tui
