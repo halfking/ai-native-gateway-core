@@ -66,6 +66,7 @@ docs/06-deployment/04-runbooks/operations/TODO_MEMORY_DLQ.md	db4440222088892cfd9
 docs/06-deployment/04-runbooks/runbooks/2026-10-03-ursm-storage-cutover-decisions.md	fa73f86657e29a280b8c4ea1891c7de817f62784	2026-10-03	13	0	
 docs/06-deployment/04-runbooks/runbooks/2026-10-04-ursm-snapshot-partitioning-design.md	96fa41f68f62777475103b9dabc04d41f2986da8	2026-10-06	90	0	
 docs/06-deployment/04-runbooks/runbooks/2026-10-04-ursm-write-amplification-measurement.md	4a77e098344f808e1c1252ee0d54d5f9182f43e0	2026-10-31	533	0	
+docs/12小时内修订审计-2026-12-14-0750.md	15d124d5a596c432fdfcadb3f1a6e03bdc2dbd84	2026-12-14	12	0	2026-12-14 12h 审计轮新增登记（refs/anchored 由生成器口径实测）
 docs/2026-11-09-项目现状分析与整理.md	27914d678408476612b93fb0fb7ef872d75314c1	2026-11-09	39	0	
 docs/2026-11-23-production-verification-report.md	3f3823cfab760af16c4c2c8e64fc922307fecbd2	2026-11-23	1	0	
 docs/2026-11-23-tiered-security-final-verification.md	111b884c04020efa9466cd44e61e08bdc5b0fcc2	2026-11-23	1	0	
