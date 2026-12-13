@@ -478,8 +478,14 @@ REGISTRY="$REPO_ROOT/scripts/ursmcheck/cjk_var_sites.tsv"
 
 _reg_count_for() {
   # $1 = 相对路径 ⇒ 输出登记值（未登记 ⇒ 0）
+  # ★ 2026-12-14 审计轮：`$1 == p` 换成 `index($1,p)==1 && length($1)==length(p)`。
+  #   ★ 起因（实测最小复现）：macOS /usr/bin/awk（version 20200816）在 `-v p=含CJK路径`
+  #     下把**两个不同的 CJK 路径**判成相等（`printf 'a中文/a.sh\t1\na中文/b.sh\t2\n'
+  #     | awk -F'\t' -v p='a中文/a.sh' '$1==p'` 打印 2 行）⇒ 门把不同文件的站点
+  #     串到一起 ⇒ 每站点重复报、计数翻倍。`==` 在该 awk 的 UTF-8 比较不可信 ⇒
+  #     改用 index+length（ASCII 语义逐字节等价、不受该缺陷影响；实测同最小复现只命中 1 行）。
   if [ ! -f "$REGISTRY" ]; then printf '0'; return 0; fi
-  awk -F'\t' -v p="$1" '$1 !~ /^#/ && $1 == p { print $2; exit }' "$REGISTRY"
+  awk -F'\t' -v p="$1" '$1 !~ /^#/ && index($1,p)==1 && length($1)==length(p) { print $2; exit }' "$REGISTRY"
 }
 
 if [ ! -f "$REGISTRY" ]; then
@@ -491,19 +497,19 @@ exempt_hits=0
 if [ "$hits" -gt 0 ]; then
   # ★ 按文件分组（★ 棘轮按**文件**计数、★ 与 Go 门同口径 ★）
   for f in $(cut -f1 "$tmp_hits" | sort -u); do
-    cnt=$(awk -F'\t' -v p="$f" '$1 == p { c++ } END { print c + 0 }' "$tmp_hits")
+    cnt=$(awk -F'\t' -v p="$f" 'index($1,p)==1 && length($1)==length(p) { c++ } END { print c + 0 }' "$tmp_hits")
     reg=$(_reg_count_for "$f")
     [ -n "$reg" ] || reg=0
     if [ "$cnt" -gt "$reg" ]; then
       # ★ 红：新增文件（登记值 0）或站点数超量
-      awk -F'\t' -v p="$f" '$1 == p { print $2 }' "$tmp_hits" | while IFS= read -r ln; do
+      awk -F'\t' -v p="$f" 'index($1,p)==1 && length($1)==length(p) { print $2 }' "$tmp_hits" | while IFS= read -r ln; do
         printf '  %s:%s\n' "$f" "$ln"
         printf '    %s\n' "$(sed -n "${ln}p" "$f")"
       done
       red_hits=$((red_hits + cnt - reg))
     else
       # ★ 豁免：已登记的存量站点（★ 少算 ⇒ 有人修好了 ★）
-      awk -F'\t' -v p="$f" '$1 == p { print $2 }' "$tmp_hits" | while IFS= read -r ln; do
+      awk -F'\t' -v p="$f" 'index($1,p)==1 && length($1)==length(p) { print $2 }' "$tmp_hits" | while IFS= read -r ln; do
         printf '  ★ 已登记豁免 %s:%s\n' "$f" "$ln"
         printf '    %s\n' "$(sed -n "${ln}p" "$f")"
       done
