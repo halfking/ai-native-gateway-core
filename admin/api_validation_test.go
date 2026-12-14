@@ -174,6 +174,9 @@ func TestAPIEndpoints_MethodValidation(t *testing.T) {
 //	     ⇒ 所以「非法方法也返 503」是**当前实现的真实行为**，不是宽松断言；
 //	  ② `/api/providers/{id}` 的更新方法实现是 **PATCH**（PUT 会 405）
 //	     ⇒ docs/api/provider-management-api.md 已同步订正；
+//	     ★ ★ 但**本门钉不住它**：db==nil 的 503 早于方法分派
+//	     ★ ★ （admin/providers.go:324）⇒ ⇒ PUT→405 语义**未被任何断言覆盖**
+//	     ★ ★ ⇒ 登记为已知缺口（2026-12-15 审计轮 F2），不假装已钉住。
 //	  ③ `/api/models` 列表成功响应是 `{total, items}`（不是 `{models,...}`）。
 func TestAPIEndpoints_FunctionalVerification(t *testing.T) {
 	t.Parallel()
@@ -196,6 +199,10 @@ func TestAPIEndpoints_FunctionalVerification(t *testing.T) {
 			target: "/api/providers",
 			// db == nil ⇒ 503，且响应体是 JSON 错误对象
 			wantCode: http.StatusServiceUnavailable,
+			// ★ 2026-12-15 审计轮：wantKeys 之前**全空** ⇒ 键级断言是死代码
+			// ★ （for _, k := range tc.wantKeys 恒空转）⇒ 契约只验到「有 JSON 壳」。
+			// ★ 统一错误响应形状＝ {"error":{"code":…,"detail":…}}（internal/response）
+			wantKeys: []string{"error"},
 		},
 		{
 			name:     "GET /api/providers",
@@ -203,6 +210,7 @@ func TestAPIEndpoints_FunctionalVerification(t *testing.T) {
 			method:   http.MethodGet,
 			target:   "/api/providers",
 			wantCode: http.StatusServiceUnavailable,
+			wantKeys: []string{"error"},
 		},
 		{
 			name:     "GET /api/models",
@@ -210,6 +218,7 @@ func TestAPIEndpoints_FunctionalVerification(t *testing.T) {
 			method:   http.MethodGet,
 			target:   "/api/models",
 			wantCode: http.StatusServiceUnavailable,
+			wantKeys: []string{"error"},
 		},
 		{
 			name:     "POST /api/models/discover",
@@ -217,14 +226,20 @@ func TestAPIEndpoints_FunctionalVerification(t *testing.T) {
 			method:   http.MethodPost,
 			target:   "/api/models/discover",
 			wantCode: http.StatusServiceUnavailable,
+			wantKeys: []string{"error"},
 		},
 		{
-			// ★ 更新端点是 PATCH；PUT 落到 default 分支 ⇒ 405
-			name:     "PUT /api/providers/{id} 必须是 405（实现只接受 PATCH）",
+			// ★ 更新端点是 PATCH；PUT 落到 default 分支 ⇒ 405。
+			// ★ ★ 但**本门到不了那个分支**：handleProviders 先查 db==nil 并直接返回
+			// ★ ★ 503（admin/providers.go:324）⇒ ⇒ **405 语义并未被本门钉住**。
+			// ★ ★ ⇒ 用例名必须说「本门断言的是什么」⇒ 不能写「必须是 405」
+			// ★ ★ （2026-12-15 审计轮订正：名实不符 ⇒ 读者会误以为已钉住 ★）。
+			name:     "PUT /api/providers/{id}（db 检查早于方法检查 ⇒ 503；★ PATCH/PUT 语义未覆盖）",
 			call:     func(h *Handler, w *httptest.ResponseRecorder, r *http.Request) { h.handleProviders(w, r) },
 			method:   http.MethodPut,
 			target:   "/api/providers/1",
-			wantCode: http.StatusServiceUnavailable, // db 检查早于方法检查
+			wantCode: http.StatusServiceUnavailable,
+			wantKeys: []string{"error"},
 		},
 		{
 			name:     "GET /api/providers/{id}",
@@ -232,6 +247,7 @@ func TestAPIEndpoints_FunctionalVerification(t *testing.T) {
 			method:   http.MethodGet,
 			target:   "/api/providers/1",
 			wantCode: http.StatusServiceUnavailable,
+			wantKeys: []string{"error"},
 		},
 		{
 			name:     "GET /api/providers/{id}/models",
@@ -239,6 +255,7 @@ func TestAPIEndpoints_FunctionalVerification(t *testing.T) {
 			method:   http.MethodGet,
 			target:   "/api/providers/1/models",
 			wantCode: http.StatusServiceUnavailable,
+			wantKeys: []string{"error"},
 		},
 		{
 			name:     "GET /api/models/{id}",
@@ -246,6 +263,7 @@ func TestAPIEndpoints_FunctionalVerification(t *testing.T) {
 			method:   http.MethodGet,
 			target:   "/api/models/1",
 			wantCode: http.StatusServiceUnavailable,
+			wantKeys: []string{"error"},
 		},
 		{
 			name:     "DELETE /api/providers/{id}",
@@ -253,6 +271,7 @@ func TestAPIEndpoints_FunctionalVerification(t *testing.T) {
 			method:   http.MethodDelete,
 			target:   "/api/providers/1",
 			wantCode: http.StatusServiceUnavailable,
+			wantKeys: []string{"error"},
 		},
 	}
 
