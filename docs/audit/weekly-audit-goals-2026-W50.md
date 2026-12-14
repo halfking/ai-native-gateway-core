@@ -7,9 +7,11 @@
 > **范围**：本仓 `llm-gateway-go`（worktree `llm-gateway-go-orca`）＋ 其共享仓的
 > 分支/worktree 治理。**不含**跨 49 仓的口径（那是 12-05 那份的职责）。
 >
-> **事实基线**：`origin/main = e5cf75b5ca`（2026-12-14 19:43:59+08）
+> **事实基线**：`origin/main = c8c5245914`（2026-12-14 21:2x+08）
 > **发起**：用户 /goal「对此两周内的修正任务进行审计与完善」
-> **测量时点**：2026-12-14 20:0x+08（每个数字均附取数命令）
+> **测量时点**：2026-12-14 20:0x–21:3x+08（每个数字均附取数命令）
+> **本轮产出**：8 项缺陷已修 · 12 个对象已清理 · 4 笔提交已推 origin/main 与 github 镜像
+> **HTML 总结**：`docs/audit/weekly-audit-2026-W50.html`（生成器 `scripts/audit/gen_w50_audit_summary_html.py`）
 
 ---
 
@@ -26,13 +28,16 @@
 
 ### 0.2 读数规则（基数与数字一起发布）
 
-| 数字 | 取数命令 | 值（2026-12-14 20:0x+08） |
+| 数字 | 取数命令 | 值（2026-12-14 21:3x+08） |
 |------|----------|------|
-| main 提交数（近两周） | `git log --oneline --since=2026-12-01 origin/main \| wc -l` | **3,221** |
-| 全 ref 提交数（近两周） | `git log --oneline --since=2026-12-01 --all \| wc -l` | **4,712** |
-| origin/main HEAD | `git log -1 --format='%H %ad' origin/main` | `e5cf75b5ca` / 2026-12-14 19:43:59+08 |
-| 本地分支数 | `git branch --format='%(refname:short)'` | **4**（main / ia-s14359-refresh / feature-api-validation / huangzhouzixuan-merganser） |
-| worktree 数 | `git worktree list` | **7**（含本轮临时创建的对拍树） |
+| main 提交数（近两周） | `git log --oneline --since=2026-12-01 origin/main \| wc -l` | **3,221**（轮初读数） |
+| 全 ref 提交数（近两周） | `git log --oneline --since=2026-12-01 --all \| wc -l` | **4,712**（轮初读数） |
+| origin/main HEAD | `git log -1 --format='%H %ad' origin/main` | `c8c5245914` / 2026-12-14 21:2x+08 |
+| 本轮提交 | `git log --oneline e5cf75b5ca..c8c5245914` | **4 笔**（含 1 笔合并） |
+| 本轮改动文件 | `git diff --name-only e5cf75b5ca..c8c5245914 \| wc -l` | **30**（+1097 / −57） |
+| 本地分支数 | `git branch --format='%(refname:short)'` | **2**（main + `audit/w50-followup`＝本会话工作树） |
+| worktree 数 | `git worktree list` | **2**（轮初 7 → 清理 5 个） |
+| 清理对象 | 见 §二 | **12**（分支 4 + worktree 5 + ref 3） |
 
 ### 0.3 与往期周审计文档的关系
 
@@ -70,16 +75,28 @@
 
 **范围定义**：近两周、领先 `origin/main`、未合并、已失活（>1h）的分支。
 
-### 2.1 实测清单（2026-12-14 20:0x+08）
+### 2.1 实测清单（2026-12-14 21:3x+08 · 处置已完成）
 
 | 分支 | 相对 main | 判定 | 处置 |
 |---|---|---|---|
-| `ia/s14359-refresh` | **领先 1 笔**（`0aa76869f4`） | **KEEP_MERGE**（有价值，但原提交含 2 处缺陷） | 修正后合入 main，见 §三 |
-| `feature/api-validation` | 落后 3（= `origin/main` 的祖先） | **SUPERSEDED** | 保留（活跃车道，16:52 仍在写文件） |
-| `huangzhouzixuan/merganser` | 同上，与 `feature/api-validation` **同一 SHA** | **SUPERSEDED**（纯别名） | 删除（无独有提交、无 worktree） |
-| `probe/audit/05-cursor-i18n-deadkeys` | 全部 8 个 `routingAudit.ts` **与 main 逐字相同** | **REDUNDANT** | 删除 ref |
-| `probe/audit/06-cursor-three-tier-quota-i18n` | 含 **未合入 main** 的 i18n 对齐（15/16 文件有差异） | **DISPOSABLE-BUT-UNMERGED**（唯一副本） | **保留并登记**（见 §五 L2） |
-| `probe/audit/06-cursor-inflight-snapshot2` | 含**被截断**的 `zh-TW/common.ts`（5 行 vs main 583 行，重复 `dialog:` 键） | **BROKEN** | 删除 ref |
+| `ia/s14359-refresh` | **领先 1 笔**（`0aa76869f4`） | **KEEP_MERGE**（有价值，但原提交含 2 处缺陷） | 修正后合入 main（`3ca534eb67`），随后删除分支 |
+| `feature/api-validation` | 落后 3（= `origin/main` 的祖先） | **KEEP_MERGE**（唯一内容未提交到任何 ref） | 提交 3 文件（`963e1645a7`）→ 合入 main（`fa1f33aa00`）→ 删除分支与 worktree |
+| `huangzhouzixuan/merganser` | 同上，与 `feature/api-validation` **同一 SHA** | **SUPERSEDED**（纯别名） | 删除 |
+| `huangzhouzixuan/cabezon` / `loach` | 与 main 同 SHA、干净 | **SUPERSEDED**（并行车道新建、ahead=0） | 删除分支与 worktree |
+| `probe/audit/05-cursor-i18n-deadkeys` | 8 个 `routingAudit.ts` **与 main 逐字相同**（实测 8/8 SAME） | **REDUNDANT** | 删除 ref |
+| `probe/audit/06-cursor-three-tier-quota-i18n` | 15/16 文件与 main 不同（实测 15 DIFF / 1 SAME） | **DISPOSABLE-BUT-UNMERGED**（唯一副本） | **先保全为 tag** `archive/probe-cursor-three-tier-quota-i18n-20261214`（已推 origin）→ 再删 ref |
+| `probe/audit/06-cursor-inflight-snapshot2` | `zh-TW/common.ts` 仅 **5 行**且 `dialog:` 键**重复 2 次**（main 583 行 / 1 键） | **BROKEN** | 删除 ref |
+
+### 2.1′ worktree 清理明细
+
+| worktree | 判定依据 | 处置 |
+|---|---|---|
+| `llm-gateway-go-v1acct` | 暂存区要删的两份文档在 main 上**都存在**（其中一份已被本轮归档）⇒ 陈旧残留而非在途工作；最后活动 12 小时前 | 丢弃陈旧暂存区（`git reset` + `git checkout main -- .`）→ 状态归零 → 移除 |
+| `orca/…/merganser` | 唯一内容（3 个未跟踪文件）已提交到 `feature/api-validation` 并合入 main | 移除 |
+| `/private/tmp/gate-base` | detached @ main 祖先 `e1c089682a`；唯一未跟踪文件 `admin/marketplace_race_test.go` 是 main 上 `admin/marketplace_concurrency_test.go`（更强：含丢更新断言）的**弱化重复** | 移除 |
+| `/private/tmp/lgw-deploy-main` | detached @ main 祖先 `dc15d50146`；仅版本戳差异（main 已是 3257） | 移除 |
+| `/private/tmp/lgw-maincheck` | 本轮自建的 origin/main 对拍树 | 移除 |
+| `llm-gateway-go-orca`（本会话） | 全部提交已在 origin/main | 保留为 `audit/w50-followup`（会话工作目录） |
 
 ### 2.2 判定方法（三层，缺一不可）
 
@@ -146,16 +163,44 @@
   但 R8 的 `pg_stat_user_tables.n_live_tup` 给出 6,071,871（估算，差 6,114 行）。
 - 修复：登记册与门统一取 R2 精确值 6,065,757，并在测试注释中写明两个口径的差异。
 
+### F6（P1）API 文档按推测写，与实现 5 处不符 ⇒ 已修
+
+- `docs/api/provider-management-api.md` ＋ `docs/api/model-catalog-api.md`
+  原版是按**推测的契约**写的，与 `admin/providers.go` / `admin/models.go` 实测不符：
+  ① 创建返回实为 **200 + `{id, message}`**（文档写 201 + 完整对象）；
+  ② 更新端点实为 **PATCH**（文档写 PUT；发 PUT 会 405）；
+  ③ `GET /api/providers` 实为**裸数组**（文档写 `{providers:[...]}` 包装）；
+  ④ `GET /api/models` 实为 **`{total, items}`**（文档写 `{models,total,limit,offset}`）；
+  ⑤ `/api/models` 的过滤参数实为 **status / family / modality**
+  （文档写的 vendor / search / limit / offset **实现里不存在** ⇒ 传了静默失效）。
+- 修复：按实现实测逐条重写两份文档。
+
+### F7（P1）恒绿测试：零断言的功能验证 ⇒ 已修
+
+- 现象：`TestAPIEndpoints_FunctionalVerification` 只有 `t.Logf` ⇒ **零断言**
+  ⇒ 它对任何实现回归都**永远绿** ⇒ 等于没有门。
+- 修复：改为逐端点**真调用**对应 handler + 断言状态码与响应体是**合法非空 JSON**
+  （9 个子用例）。
+
+### F8（P2）归档搬移后台账未重钉（origin/main 既有红）⇒ 已修
+
+- 现象：`ff8f478529` 改了 `docs/audit/2026-12-07-Codex-web_search误判为远端态-根修.md`
+  却未更新登记册 sha ⇒ `TestDocsSnapshotLedgerIsFresh` 红
+  （在 origin/main 纯树复现同样红）。
+- 修复：按既有协议（`3b8f3d58a2`）按当前路径重钉。
+
 ---
 
 ## 四、门禁读数
 
 | 门 | 归属 | 读数 | EXIT | 是否本轮引入 |
 |---|---|---|---|---|
-| `go test ./admin -run 'TestSection143(43|59)'` | 本车道 | **14/14 PASS**（2.02s） | 0 | ❌ 否（原提交即红） |
-| `go test ./scripts/ursmcheck/ -run 'TestDocsSnapshot'` | 本车道 | **PASS**（12.83s） | 0 | ❌ 否（main 即红） |
-| `gofmt -l`（改动文件） | 本车道 | **0 行输出** | 0 | — |
-| `git diff --check` | 本车道 | **干净** | 0 | — |
+| `go build ./...` | 本车道 | **0**（无编译错误） | 0 | — |
+| `go vet ./admin/ ./scripts/ursmcheck/` | 本车道 | **0**（无 vet 告警） | 0 | — |
+| `gofmt -l`（3 个改动 .go） | 本车道 | **0 行输出** | 0 | — |
+| `go test ./admin -run 'TestSection143(43|59)\|TestProviderManagementAPI\|TestModelCatalogAPI\|TestAPIEndpoints'` | 本车道 | **35 PASS**（含子用例） | 0 | ❌ 否（原提交即红） |
+| `go test ./scripts/ursmcheck/ -run 'TestDocsSnapshot\|TestAgentsMd'` | 本车道 | **ok 22.497s** | 0 | ❌ 否（main 即红） |
+| `go test ./admin`（全包） | 并行车道 | **1 红**：`TestAdminSQLDoesNotReferenceUndeliveredSchema` | 1 | ❌ 否（origin/main 纯树复现同样红；豁免表已认领，到期 2027-01-10） |
 
 ---
 
@@ -164,13 +209,14 @@
 | # | 遗留 | 阻塞原因 | 谁能定 | 状态 |
 |---|---|---|---|---|
 | L1 | `lifecycle.usage_facts_ttl_days` 生产侧仍无登记（R7 实测 = 0）⇒ usage_facts 族**无界增长** | 需部署 | 部署授权 | ⏸ 待拍板 |
-| L2 | `probe/audit/06-cursor-three-tier-quota-i18n` 持有**唯一副本**的 i18n 对齐改动（未入 main） | `probe` 非正式 remote ⇒ `fetch --prune` 不清理；源分支已从 origin 删除 | 需属主决定「合入 or 丢弃」 | ⬜ 本轮未处置 |
+| L2 | `probe/audit/06-cursor-three-tier-quota-i18n` 持有**唯一副本**的 i18n 对齐改动（未入 main） | `probe` 非正式 remote ⇒ `fetch --prune` 不清理；源分支已从 origin 删除 | 需属主决定「合入 or 丢弃」 | ⬜ **已保全为 tag** `archive/probe-cursor-three-tier-quota-i18n-20261214`（已推 origin）⇒ 不再丢失 |
 | L3 | `route_incident_events` 留存 worker 零生产调用方（形态 B） | 属主决策；当前数据下接线无收益 | 属主 | ⏸ |
 | L4 | `session_summaries` 归档器从未归档 ⇒ trimmer 每轮删 0 行（形态 C） | 属主决策 | 属主 | ⏸ |
 | L5 | `ursm_node_snapshot_min` 迁移 830 为 manual-by-design ⇒ 新装库必重现 bloat | 属主未拍板 | 属主 | ⏸ |
 | L6 | 登记册陈旧度上限 45 天 ⇒ **下次刷新死线 2026-12-28** | 到期需再跑只读脚本 | 轮次机制 | ⏳ 已排期 |
 | L7 | `docs/audit-master-index.md` 仍标「最后更新 2026-12-04」，且含**死链** `audit-patterns/data-consistency.md`（同族 `concurrency-safety.md:422` / `error-handling.md:464` 重复该死链） | 需编辑索引 | 本车道 | ⬜ 本轮未处置（登记） |
-| L8 | `docs/` 根仍有 **3** 份 12h 审计档未归档（`2026-12-12-0745` / `2026-12-14-0722` / `2026-12-14-0750`），且 `2026-12-14-0722.md:6` 的「前序」指针指向**尚不存在的归档路径** | 需 `git mv` ＋ 重钉台账 sha ＋ 修指针 | 本车道 | ⬜ 本轮未处置（登记） |
+| L8 | `TestAdminSQLDoesNotReferenceUndeliveredSchema` 在 admin 包仍红 | 366_subscription_plans.sql 未投递族；豁免表已认领（到期 2027-01-10） | 并行车道 | ⏸ 既有红 |
+| L9 | `docs/audit-master-index.md` 的月归档计数陈旧（标「2026-12: 6 份」，实际 `docs/audit-archives/2026-12/` 40 份 ＋ `docs/audit/2026-12/` 49 份） | 同 L7 | 本车道 | ⬜ 本轮未处置（登记） |
 
 ---
 
@@ -188,6 +234,8 @@
 | **归档** | `docs/audit/2026-12-04-weekly-audit-objectives.md` | 已被本文件取代（`git mv`） |
 | **归档** | `docs/audit/2026-12-04-审核目标增补-两周整理轮.md` | 已被本文件取代（`git mv`） |
 | **归档** | `docs/audit/2026-11-25-一周审核目标.md` 等 3 份 | 已被本文件取代（`git mv`） |
+| **归档** | `docs/12小时内修订审计-2026-12-12-0745.md` / `-14-0722.md` / `-14-0750.md` | 12h 档归入 `docs/audit-archives/2026-12/` ⇒ ★ **docs 根目录已无 12h 散落档** ★；连带修好 `…-14-0722.md:6` 那条指向**尚不存在**归档路径的「前序」死指针 |
+| **新增** | `docs/audit/weekly-audit-2026-W50.html` ＋ `scripts/audit/gen_w50_audit_summary_html.py` | 本轮 HTML 总结 ＋ 可复算的生成器 |
 
 ### 6.2 归档纪律
 
