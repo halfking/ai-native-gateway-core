@@ -48,15 +48,13 @@ HTTP状态码: `200 OK`
 {
   "tenant_id": "tenant-123",
   "window": "five_hour",
-  "period": {
-    "start": "2026-12-03T15:00:00Z",
-    "end": "2026-12-03T20:00:00Z"
-  },
+  "period_start": "2026-12-03T15:00:00Z",
+  "period_end": "2026-12-03T20:00:00Z",
   "used": 2500,
   "limit": 10000,
   "remaining": 7500,
   "overage_policy": "block",
-  "utilization": 0.25
+  "utilization": 25
 }
 ```
 
@@ -66,13 +64,13 @@ HTTP状态码: `200 OK`
 |------|------|------|
 | `tenant_id` | string | 租户ID |
 | `window` | string | 窗口类型 |
-| `period.start` | string | 当前窗口起始时间（ISO 8601 UTC） |
-| `period.end` | string | 当前窗口结束时间（ISO 8601 UTC） |
+| `period_start` | string | 当前窗口起始时间（ISO 8601 UTC） |
+| `period_end` | string | 当前窗口结束时间（ISO 8601 UTC） |
 | `used` | integer | 已使用配额（credits） |
 | `limit` | integer | 配额上限（credits，0表示未配置） |
 | `remaining` | integer | 剩余配额（credits） |
 | `overage_policy` | string | 超额策略：`bill`（照单计费）/ `warn`（警告放行）/ `block`（402拒绝） |
-| `utilization` | float | 使用率（0.0-1.0） |
+| `utilization` | float | 使用率（百分比 0–100；`limit=0` 时恒 0） |
 
 ---
 
@@ -91,15 +89,13 @@ curl -X GET "https://llm.kxpms.cn/api/admin/billing/quotas/tenant-123?window=fiv
 {
   "tenant_id": "tenant-123",
   "window": "five_hour",
-  "period": {
-    "start": "2026-12-03T15:00:00Z",
-    "end": "2026-12-03T20:00:00Z"
-  },
+  "period_start": "2026-12-03T15:00:00Z",
+  "period_end": "2026-12-03T20:00:00Z",
   "used": 2500,
   "limit": 10000,
   "remaining": 7500,
   "overage_policy": "block",
-  "utilization": 0.25
+  "utilization": 25
 }
 ```
 
@@ -116,15 +112,13 @@ curl -X GET "https://llm.kxpms.cn/api/admin/billing/quotas/tenant-456?window=wee
 {
   "tenant_id": "tenant-456",
   "window": "weekly",
-  "period": {
-    "start": "2026-12-01T00:00:00Z",
-    "end": "2026-12-07T23:59:59Z"
-  },
+  "period_start": "2026-12-01T00:00:00Z",
+  "period_end": "2026-12-07T23:59:59Z",
   "used": 450000,
   "limit": 500000,
   "remaining": 50000,
   "overage_policy": "warn",
-  "utilization": 0.9
+  "utilization": 90
 }
 ```
 
@@ -141,15 +135,13 @@ curl -X GET "https://llm.kxpms.cn/api/admin/billing/quotas/tenant-789?window=mon
 {
   "tenant_id": "tenant-789",
   "window": "monthly",
-  "period": {
-    "start": "2026-12-01T00:00:00Z",
-    "end": "2026-12-31T23:59:59Z"
-  },
+  "period_start": "2026-12-01T00:00:00Z",
+  "period_end": "2026-12-31T23:59:59Z",
   "used": 1200000,
   "limit": 2000000,
   "remaining": 800000,
   "overage_policy": "bill",
-  "utilization": 0.6
+  "utilization": 60
 }
 ```
 
@@ -157,19 +149,11 @@ curl -X GET "https://llm.kxpms.cn/api/admin/billing/quotas/tenant-789?window=mon
 
 ## 错误响应
 
-### 400 Bad Request - 租户未配置窗口限额
-
-```json
-{
-  "error": "get window quota usage: window five_hour not configured for tenant tenant-999"
-}
-```
-
 ### 400 Bad Request - PAYG租户不适用
 
 ```json
 {
-  "error": "get window quota usage: window quotas not applicable to pay_as_you_go billing mode"
+  "error": {"detail": "get window quota usage: window quotas not applicable to billing_mode=pay_as_you_go (only token_plan supports window quotas)"}
 }
 ```
 
@@ -177,7 +161,7 @@ curl -X GET "https://llm.kxpms.cn/api/admin/billing/quotas/tenant-789?window=mon
 
 ```json
 {
-  "error": "get window quota usage: invalid window type: invalid_window"
+  "error": {"detail": "get window quota usage: invalid window: invalid_window (expected five_hour|weekly|monthly)"}
 }
 ```
 
@@ -185,7 +169,7 @@ curl -X GET "https://llm.kxpms.cn/api/admin/billing/quotas/tenant-789?window=mon
 
 ```json
 {
-  "error": "unauthorized"
+  "error": {"detail": "authentication required"}
 }
 ```
 
@@ -263,9 +247,9 @@ async function fetchWindowQuotas(tenantId) {
 
 ## 相关文档
 
-- [token_plan套餐配置](./billing-token-plan.md)
-- [窗口配额设计文档](../design/window-quotas.md)
-- [Prometheus监控指标](../monitoring/billing-metrics.md)
+- [窗口配额实施报告](../billing/window-quota-implementation-report.md)
+- [窗口配额三周计划](../window-quota-3week-plan.md)
+- [Grafana 告警配置指南](../billing/grafana-alert-configuration-guide.md)（Prometheus 指标定义见 `maas/billing/metrics.go`）
 
 ---
 

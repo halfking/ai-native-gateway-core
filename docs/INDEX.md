@@ -166,9 +166,9 @@ Week 3 ░░░░░░░░░░░░░░░░░░░░░░░░�
 - [PromQL 查询语法](https://prometheus.io/docs/prometheus/latest/querying/basics/)
 
 ### 项目相关
-- [llm-gateway 主仓库](https://github.com/your-org/llm-gateway)
-- [开发指南](../DEVELOPMENT.md)
-- [API 文档](../API.md)
+- [llm-gateway 主仓库](https://codeup.aliyun.com/kaixuan/official-deploy/llm-gateway-go.git)
+- [开发指南](./getting-started.md)
+- [API 文档](./API.md)
 
 ---
 

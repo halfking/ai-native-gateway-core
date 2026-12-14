@@ -18,8 +18,8 @@
 ### 2. TokenPlan 功能验证
 
 #### Admin API 端点
-- ✅ **GET /api/admin/quota/suppliers**: 接口存在 (HTTP 401 - 需要认证)
-- ✅ **POST /api/admin/quota/simulate**: 接口存在 (HTTP 401 - 需要认证)
+- ⚠️ **GET /api/admin/quota/suppliers**: **未接线** —— 路由未注册；实测到的 HTTP 401 来自 `/api/admin/` 子树的 JWT 中间件（任何该前缀路径未登录都返回 401），不能证明接口存在
+- ⚠️ **POST /api/admin/quota/simulate**: **未接线** —— 同上（详见 `internal/schemadelivery/known_undelivered.go`）
 
 #### 部署文件
 - ✅ **版本链接一致**: current → 3251-25517eba
@@ -52,9 +52,9 @@ c43580b0f2 - feat(quota): 实现QuotaAwareRouter
 | SupplierQuotaAggregator | ✅ 已部署 | 供应商额度聚合器 |
 | QuotaCache (L1) | ✅ 已部署 | 60秒TTL缓存 |
 | QuotaAwareRouter | ✅ 已部署 | 三级优先级路由 |
-| Admin API (GET) | ✅ 已部署 | 查询供应商额度 |
-| Admin API (POST) | ✅ 已部署 | 模拟路由决策 |
-| 数据库迁移 (V023) | ✅ 已应用 | supplier_quota_plans 表 |
+| Admin API (GET) | ⏸️ 未接线 | 查询供应商额度（代码已写完，路由未注册，见 `internal/schemadelivery/known_undelivered.go`） |
+| Admin API (POST) | ⏸️ 未接线 | 模拟路由决策（同上） |
+| 数据库迁移 (V023) | ⬜ 未投递 | supplier_billing_aggregates 表（仓根 `migrations/` 不在投递通道） |
 | Feature Flag | ⏸️ 待启用 | QUOTA_AWARE_ROUTING_ENABLED |
 
 ---
@@ -126,7 +126,7 @@ c43580b0f2 - feat(quota): 实现QuotaAwareRouter
 **TokenPlan 功能已成功部署到 245 服务器**
 
 - ✅ 所有核心模块已部署
-- ✅ Admin API 端点可用
+- ⏸️ Admin API 端点未接线（代码已写完，路由未注册）
 - ✅ 服务稳定运行 21+ 小时
 - ⏸️ Feature Flag 待启用
 - 📊 建议观察 1-2 天后启用并部署到 154

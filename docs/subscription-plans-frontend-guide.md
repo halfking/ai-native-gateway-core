@@ -197,7 +197,7 @@ GET /api/admin/subscription-plans/{id}
 **错误响应**:
 ```json
 {
-  "error": "subscription plan not found"
+  "error": {"detail": "subscription plan not found"}
 }
 ```
 

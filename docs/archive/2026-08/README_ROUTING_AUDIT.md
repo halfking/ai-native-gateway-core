@@ -18,9 +18,9 @@ note: legacy archive, frontmatter retroactively added
 ## 🎯 快速导航
 
 **从这里开始**:
-1. [最终审计报告](./FINAL_AUDIT_REPORT_20260813.md) - 完整分析和修复方案
-2. [诊断脚本](./diagnose_db_empty.sh) - 快速诊断工具
-3. [监控脚本](./scripts/monitor-db-empty.sh) - 实时监控
+1. [深度审计报告](./ROUTING_NODE_STATUS_AUDIT_20260813.md) - 完整分析和修复方案
+2. [监控脚本](../../../scripts/monitor-db-empty.sh) - 实时监控
+3. [深度诊断流程](./ROUTING_NODE_DIAGNOSIS_DEEP_DIVE.md) - 诊断步骤详解
 
 ---
 
@@ -168,7 +168,7 @@ diagnose_db_empty.sh
 
 ### 核心文档
 
-1. **FINAL_AUDIT_REPORT_20260813.md** ⭐
+1. **ROUTING_NODE_STATUS_AUDIT_20260813.md** ⭐
    - 完整的审计报告
    - 真实根因分析
    - 修复方案详解
@@ -272,7 +272,7 @@ curl http://154:9090/api/v1/alerts | jq '.data.alerts[] | select(.labels.alert==
 ## 📞 联系方式
 
 **问题反馈**:
-- 查看 [FINAL_AUDIT_REPORT_20260813.md](./FINAL_AUDIT_REPORT_20260813.md) 的"后续调查需要的信息"章节
+- 查看本文件的"后续调查需要的信息"章节
 - 运行 `diagnose_db_empty.sh` 收集诊断信息
 
 **文档维护**:

@@ -43,7 +43,7 @@ sudo bash scripts/deploy-211.sh   # ★ 2026-12-04 订正：仓内**没有** `sc
                                   #  `git log --all --oneline -- scripts/deploy_title_gen_211.sh` 为空 ⇒ 从未入库）
 
 # 5. 验证
-curl http://localhost:8080/health
+curl http://localhost:8781/healthz
 ```
 
 **预计时间**: 30 分钟  
@@ -84,12 +84,12 @@ llm-gateway-go/
 │   └── test_session_title_e2e.sh       # E2E 测试（650 行）
 │
 └── docs/
-    ├── session-title-week1-progress-2026-12-02.md      # 进度报告
+    ├── session-title-week1-progress-2026-12-02.md      # 进度报告（★ 2026-12-04：已移入 docs/archive/2026-12-03-audit/）
     ├── 211-deployment-execution-guide.md               # 部署指南（★ 2026-12-04：已移入 docs/archive/2026-12-03-audit/）
     ├── session-title-deployment-guide.md               # 技术文档
     ├── session-title-e2e-test-guide.md                 # 测试指南
     ├── deployment-integration-example.go                # 集成示例
-    ├── week2-autofix-detailed-plan.md                  # Week 2 计划
+    ├── week2-autofix-detailed-plan.md                  # Week 2 计划（★ 2026-12-04：已移入 docs/planning/autofix-week2/）
     └── README-session-title.md                         # 本文件
 ```
 
@@ -154,19 +154,19 @@ fmt.Printf("Stats: %+v\n", stats)
 
 ```bash
 # 1. 重新生成标题
-curl -X POST "http://localhost:8080/api/sessions/{session-id}/title/regenerate" \
+curl -X POST "http://localhost:8781/api/sessions/{session-id}/title/regenerate" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"variant": "concise"}'
 
 # 2. 手动设置标题
-curl -X PUT "http://localhost:8080/api/sessions/{session-id}/title" \
+curl -X PUT "http://localhost:8781/api/sessions/{session-id}/title/update" \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"title": "My Custom Title"}'
 
 # 3. 获取标题信息
-curl -X GET "http://localhost:8080/api/sessions/{session-id}/title" \
+curl -X GET "http://localhost:8781/api/sessions/{session-id}/title" \
   -H "Authorization: Bearer $TOKEN"
 ```
 

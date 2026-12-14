@@ -313,7 +313,7 @@ npm install -g @kxpms/llm-gw-installer
 
 ✅ **Post-Install Verification**
 - Auto-run health checks (containers, database, endpoints)
-- One-click open to admin dashboard: `http://localhost:8080`
+- One-click open to admin dashboard: `http://localhost:8781`
 - Installation report saved for troubleshooting
 
 **📖 Full installer documentation**: See [docs/INSTALLER_COMPREHENSIVE_PLAN.md](docs/INSTALLER_COMPREHENSIVE_PLAN.md) for complete flow, [docs/INSTALLER_UI_UX_DESIGN.md](docs/INSTALLER_UI_UX_DESIGN.md) for UI/UX details.
@@ -402,17 +402,17 @@ llm-gw-installer --force --yes install --mode lite
 
 ```bash
 # Full mode (PostgreSQL + Redis): production multi-replica ready
-docker compose -f deploy/compose/full/docker-compose.yml up -d
+docker compose -f docker-compose.quickstart.yml up -d
 
 # Lite mode (SQLite + local files): single-process, zero external dependencies
-docker compose -f deploy/compose/lite/docker-compose.yml up -d
+docker compose -f docker-compose.yml up -d
 ```
 
-Navigate to `http://localhost:8080/admin` for the web UI (default credentials
+Navigate to `http://localhost:8781/admin` for the web UI (default credentials
 printed in startup logs). By default:
 
-- **Full mode**: API on `localhost:8080`, PostgreSQL on `5433`, Redis on `6380`
-- **Lite mode**: API on `localhost:8080`, data persisted in `./data/lite-storage/`
+- **Full mode**: API on `localhost:8781`, PostgreSQL on `5432`, Redis on `6379`
+- **Lite mode**: API on `localhost:8781`, data persisted in `./data/lite-storage/`
 
 #### Option B: Build from source
 
@@ -434,7 +434,7 @@ go build -o llm-gateway cmd/gateway/main.go
 ./llm-gateway serve
 ```
 
-Navigate to `http://localhost:8080/admin` to onboard your first credential and
+Navigate to `http://localhost:8781/admin` to onboard your first credential and
 test a request.
 
 ---
@@ -564,7 +564,7 @@ See [ROADMAP.md](ROADMAP.md) for the full product roadmap. Key themes:
 - [Session Lifecycle](docs/session-lifecycle.md) — how sessions flow from first request to archival
 - [MCP Gateway](docs/mcp-gateway/) — tool gateway design & usage
 - [Operations & Pricing](docs/运营体系方案总结.md) — versioned pricing, booster packs, market intel (Chinese)
-- [Deployment Guide](docs/deployment.md) — k3s, Docker, systemd, health checks
+- [Deployment Guide](docs/deployment/local-deployment-guide.md) — k3s, Docker, systemd, health checks
 - [Contributing Guide](CONTRIBUTING.md) — how to contribute code, docs, or translations
 - **[Bootstrap Architecture](internal/bootstrap/README.md)** — new Stage-based startup flow (灰度验证中)
 - **[Bootstrap Migration Report](docs/refactor/main-bootstrap-migration.md)** — Phase 1-3 完整总结

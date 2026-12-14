@@ -60,7 +60,7 @@ func TestProviderManagementAPI_GetProvider(t *testing.T) {
 	t.Skip("getProvider requires database integration testing - no nil db check in handler")
 }
 
-// TestProviderManagementAPI_UpdateProvider tests PUT /api/providers/:id
+// TestProviderManagementAPI_UpdateProvider tests PATCH /api/providers/:id
 func TestProviderManagementAPI_UpdateProvider(t *testing.T) {
 	t.Skip("updateProvider requires database integration testing - no nil db check in handler")
 }

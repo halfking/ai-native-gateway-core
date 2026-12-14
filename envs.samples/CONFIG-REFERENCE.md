@@ -70,7 +70,7 @@ settings_kv 数据库值（热加载，仅 settings 规格族）
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `LLM_GATEWAY_LISTEN` | `:8781` | 监听地址（config.go:582） |
+| `LLM_GATEWAY_LISTEN` | `:8781` | 监听地址（config.go:591） |
 | `LLM_GATEWAY_ENV` | — | dev/staging/production 标识 |
 | `LLM_GATEWAY_RUNTIME_ROLE` | `active` | `active` \| `traffic-only`；蓝绿 worker 归属，非法值 fail-closed（config/runtime_role.go） |
 | `LLM_GATEWAY_PPROF_LISTEN` | 空 | pprof 端口，留空关闭 |
@@ -202,7 +202,7 @@ go run ./scripts/gen-env-ref > envs.samples/SPECS-REFERENCE.md
 # 覆盖 os.Getenv/envOrDefault/getEnvBool/parseDurationEnv/applyPositiveIntEnv
 # 等全部辅助读取函数；需人工剔除噪音字符串：Redis 命令（GET/POST/INCR/EXPIRE…）
 # 与日志标签（如 slog.Info("LOAD_SCORE_V2") 不是环境变量）
-git grep -hoE '\b[a-zA-Z][a-zA-Z0-9]*\("[A-Z][A-Z0-9_]+"' -- '*.go' ':(exclude)vendor/**' ':(exclude)*_test.go' \
+git grep -hoE '[a-zA-Z][a-zA-Z0-9]*\("[A-Z][A-Z0-9_]+"' -- '*.go' ':(exclude)vendor/**' ':(exclude)*_test.go' \
   | sed -E 's/.*\("//;s/"//' | sort -u
 
 # 结构体 env 标签与 settings 规格 EnvName

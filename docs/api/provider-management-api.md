@@ -16,8 +16,7 @@
 
 ## 鉴权
 
-- 列表／创建：`providerConsole` 包装（provider console 权限）
-- 更新／删除／探测类：`superAdmin`
+- 列表／创建／更新／删除／探测类：全部走 `providerConsole` 包装；其中写操作由 `providerTenantAdminAllowed` 限定为 super_admin（tenant_admin 只读，凭据轮换除外）
 
 ## 端点
 
@@ -33,7 +32,6 @@
 | `display_name` | string | 否 | 显示名 |
 | `base_url` | string | 否 | 上游地址（自定义供应商必填） |
 | `protocol` | string | 否 | 协议标识 |
-| `enabled` | bool | 否 | 是否启用（缺省启用） |
 
 **成功响应**：
 
@@ -62,7 +60,7 @@ Content-Type: application/json
 
 **端点**：`GET /api/providers`
 
-**查询参数**：`enabled`、`protocol` 等过滤条件由实现支持（以实现为准）。
+**查询参数**：`search`（按 display_name 模糊匹配）、`health_status`（`healthy`/`warning`/`unreachable`/`unknown`）。
 
 **成功响应**：**裸数组**（不是 `{providers:[...]}` 包装）
 
@@ -75,7 +73,7 @@ Content-Type: application/json
     "base_url": "https://api.openai.com/v1",
     "protocol": "openai",
     "enabled": true,
-    "routable_count": 3,
+    "routable_binding_count": 3,
     "total_binding_count": 5
   }
 ]
