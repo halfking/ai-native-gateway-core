@@ -66,7 +66,6 @@ docs/06-deployment/04-runbooks/operations/TODO_MEMORY_DLQ.md	db4440222088892cfd9
 docs/06-deployment/04-runbooks/runbooks/2026-10-03-ursm-storage-cutover-decisions.md	fa73f86657e29a280b8c4ea1891c7de817f62784	2026-10-03	13	0	
 docs/06-deployment/04-runbooks/runbooks/2026-10-04-ursm-snapshot-partitioning-design.md	96fa41f68f62777475103b9dabc04d41f2986da8	2026-10-06	90	0	
 docs/06-deployment/04-runbooks/runbooks/2026-10-04-ursm-write-amplification-measurement.md	4a77e098344f808e1c1252ee0d54d5f9182f43e0	2026-10-31	533	0	
-docs/12小时内修订审计-2026-12-14-0750.md	15d124d5a596c432fdfcadb3f1a6e03bdc2dbd84	2026-12-14	12	0	2026-12-14 12h 审计轮新增登记（refs/anchored 由生成器口径实测）
 docs/2026-11-09-项目现状分析与整理.md	27914d678408476612b93fb0fb7ef872d75314c1	2026-11-09	39	0	
 docs/2026-11-23-production-verification-report.md	3f3823cfab760af16c4c2c8e64fc922307fecbd2	2026-11-23	1	0	
 docs/2026-11-23-tiered-security-final-verification.md	111b884c04020efa9466cd44e61e08bdc5b0fcc2	2026-11-23	1	0	
@@ -593,6 +592,8 @@ docs/audit-archives/2026-12/12小时内修订审计-2026-12-08-0146.md	664664183
 docs/audit-archives/2026-12/12小时内修订审计-2026-12-08-0806.md	6646641835d1c4054033e18f7adb7fc4d5fd4028	2026-12-14	3	0	2026-12-14 归档搬移至 docs/audit-archives/2026-12/ ⇒ 按新路径重钉 sha
 docs/audit-archives/2026-12/12小时内修订审计-2026-12-09-0717.md	6646641835d1c4054033e18f7adb7fc4d5fd4028	2026-12-14	1	0	2026-12-10 12h审计轮补登记（91efa19da0引入/52af2995b6补§七的审计文档）；2026-12-14 归档搬移至 docs/audit-archives/2026-12/ ⇒ 按新路径重钉 sha
 docs/audit-archives/2026-12/12小时内修订审计-2026-12-10-0717.md	6646641835d1c4054033e18f7adb7fc4d5fd4028	2026-12-14	5	0	2026-12-11 12h审计轮补登记（ab3886443c引入）；2026-12-14 归档搬移至 docs/audit-archives/2026-12/ ⇒ 按新路径重钉 sha
+docs/audit-archives/2026-12/12小时内修订审计-2026-12-12-0745.md	3ca534eb676d4435076d149ff64c8edf74a6f34b	2026-12-14	9	0	2026-12-14 两周审计轮新建登记
+docs/audit-archives/2026-12/12小时内修订审计-2026-12-14-0750.md	3ca534eb676d4435076d149ff64c8edf74a6f34b	2026-12-14	12	0	2026-12-14 两周审计轮新建登记
 docs/audit-archives/2026-12/12小时内修订审计-20260925-2215.md	4d71dab89ab37d7cdec238d61d4666b10bf9f1a5	2026-12-06	14	0	
 docs/audit-archives/2026-12/12小时内修订审计-20260926-0412.md	4d71dab89ab37d7cdec238d61d4666b10bf9f1a5	2026-12-06	2	0	
 docs/audit-archives/2026-12/12小时内修订审计-20260926-2230.md	4d71dab89ab37d7cdec238d61d4666b10bf9f1a5	2026-12-06	1	0	
@@ -613,6 +614,8 @@ docs/audit-archives/2026-12/12小时内修订审计-20260930-0420.md	4d71dab89ab
 docs/audit-archives/2026-12/12小时内修订审计-20260930-0454.md	4d71dab89ab37d7cdec238d61d4666b10bf9f1a5	2026-12-06	4	0	
 docs/audit-archives/2026-12/12小时内修订审计-20261202-0821.md	445ca26019eeed810d31ac2a81ca4a75d672cd7c	2026-12-02	4	0	
 docs/audit-archives/2026-12/2026-12-04-反向代理复验附录.md	79e1a534779fc1d00b46d051b131a8592382047a	2026-12-04	1	1	
+docs/audit-archives/2026-12/2026-12-13-审核目标增补-部署与整理轮.md	3ca534eb676d4435076d149ff64c8edf74a6f34b	2026-12-14	1	0	2026-12-14 两周审计轮新建登记
+docs/audit-archives/2026-12/weekly-audit-goals-2026-12-05.md	3ca534eb676d4435076d149ff64c8edf74a6f34b	2026-12-14	18	0	2026-12-14 两周审计轮新建登记
 docs/audit-archives/AUDIT_FINDINGS_UPDATE.md	3706230ce0a7806abbf7873bfa06e95001ca484b	2026-12-04	5	0	
 docs/audit/2026-08-18-deploy-gate-and-canary-design.md	30a0b9b2108f1c31737991d591e8f407672bf011	2026-08-19	9	0	
 docs/audit/2026-08-18-routing-ursm-coherence-audit.md	30a0b9b2108f1c31737991d591e8f407672bf011	2026-08-19	104	0	
@@ -1130,7 +1133,7 @@ docs/audit/2026-11-23-数据差异根因分析-时区与费用口径最终报告
 docs/audit/2026-11-23-用量趋势深链条件不自动选中与排行卡片未收起-根因归档.md	2db317062483db035507db4c4344360bb551beac	2026-11-23	1	0	
 docs/audit/2026-11-24-看板会话对帐与请求日志一致性核实-主档.md	357141da8a721a79e93a11bb6466ca6ff6631d9a	2026-11-26	44	0	
 docs/audit/2026-11-24-统计API新方案替换情况全量核查-主档.md	7fc51ab55a7a6214df744cd1c363c00136a39c86	2026-11-25	108	0	
-docs/audit/2026-11-25-待owner裁决清单.md	2cc83a093085acf4ce1d5a40d4c800b2182f9a5f	2026-11-26	6	0	
+docs/audit/2026-11-25-待owner裁决清单.md	3ca534eb676d4435076d149ff64c8edf74a6f34b	2026-12-14	6	0	2026-12-14 两周审计轮归档搬移/新建 ⇒ 按新路径重钉 sha
 docs/audit/2026-11-25-最终验证报告.md	20ab493a5f71e8d76ee1772ae471ed1a75280d3a	2026-11-30	4	0	
 docs/audit/2026-11-26-audit-fix-completion-report.md	1eeb4cf902a76c2c463ccf1679140d688b07d40d	2026-11-26	7	0	
 docs/audit/2026-11-26-p1-3-multi-currency-fix-proposal.md	05946361c5b8f9b829eaadbe3f5a8bc70dbb7dc1	2026-11-26	4	0	
@@ -1147,7 +1150,7 @@ docs/audit/2026-11-30-双周审计-handoff.md	20ab493a5f71e8d76ee1772ae471ed1a75
 docs/audit/2026-11-30-双周审计-行号锚复合锚根治.md	d4b2f0e8b2e6bcf0caca5936e846a775d7fbee36	2026-11-30	14	0	
 docs/audit/2026-11-30-根目录48份存量md迁移排期与引用清单.md	660252a80d219a5f2aeec5d1270f32b08b134917	2026-11-30	30	0	
 docs/audit/2026-11-30-行号锚根治形态方案与影响面清单.md	660252a80d219a5f2aeec5d1270f32b08b134917	2026-11-30	34	0	
-docs/audit/2026-12-04-legacy-items-investigation.md	f2b4d79a6cadfaa7d785827e106e2bb8164f053e	2026-12-05	5	0	
+docs/audit/2026-12-04-legacy-items-investigation.md	3ca534eb676d4435076d149ff64c8edf74a6f34b	2026-12-14	5	0	2026-12-14 两周审计轮归档搬移/新建 ⇒ 按新路径重钉 sha
 docs/audit/2026-12-07-Codex-web_search误判为远端态-根修.md	b8f67e1876ddc7c61f848c16992700a9c5bf6140	2026-12-08	4	0	2026-12-11 12h审计轮更新sha（b8f67e1876改§十但未更台账）
 docs/audit/2026-12/2026-12-04-L332-owner拍板项落地轮-交接文档.md	42de9d54fdbffef0ef14b0835e56dc3f99eab711	2026-12-04	1	0	
 docs/audit/2026-12/2026-12-05-mock-only压测报告-14场景-URSM-shadow口径-L356-口径与归因.md	1066c8c84f19d345d98fbb9d2c209f4e27097473	2026-12-05	3	3	
@@ -1339,7 +1342,7 @@ docs/audit/playbook/runs/R98-2026-10-03/agent-wpa-r37-fixes-recheck.md	8792dd145
 docs/audit/playbook/runs/R98-2026-10-03/agent-wpb-traversal-fixes.md	8792dd145b129a73724698b6caea9a6bbdccdc03	2026-10-03	11	0	
 docs/audit/usage_ledger缺列决策简报.md	e780a24d03d2e95e127a8d4ecd9a47f48c5b2de4	2026-10-03	2	0	
 docs/audit/verify/R66-entry2-ollama-parser-incremental.md	2d65e551e084f7eea927c5a1e7d72e070017d4ba	2026-09-25	12	0	
-docs/audit/weekly-audit-goals-2026-12-05.md	67019ea84b735e14b7de6106702e2afc1ff5d610	2026-12-06	18	0	
+docs/audit/weekly-audit-goals-2026-W50.md	3ca534eb676d4435076d149ff64c8edf74a6f34b	2026-12-14	4	0	2026-12-14 两周审计轮新建登记
 docs/audit/列表控件普查.md	2eaad20df9636351a1ffa67cbe9d552c0efa51d6	2026-10-03	1	0	
 docs/audit/第七轮-T2量具自证与三处定性.md	1311c5733c885c55ab55e532c84064d8c2efe1fd	2026-10-04	1	0	
 docs/audit/第三轮-动态详情页与名称排序.md	c00f6cde73a58d4877f9e1c5a57f703e88bb28a7	2026-10-03	1	0	
@@ -1870,4 +1873,3 @@ docs/架构优化v6/09-ir-class-journal-decoupling.md	dc8b968837cc91c4d81fbd0e25
 docs/架构优化v6/10-dual-backend-queue.md	dc8b968837cc91c4d81fbd0e253a1936287d242d	2026-08-27	3	0	
 docs/测试/01-selfcheck-timely-recovery/cases.md	0ced57ec80e40818625c97edfa0da8d34fa38e26	2026-09-09	2	0	
 docs/refactor/writeJSON-scan-result.md	91efa19da02a651a4d0c7bf63e2fc00b447c773a	2026-12-09	1	0	2026-12-10 12h审计轮补登记（91efa19da0引入的扫描证据留存文档）
-docs/12小时内修订审计-2026-12-12-0745.md	39b3a3269058b4066ad30b1e39b6ed743c01c8d5	2026-12-14	9	0	归档搬移后修正「前序」指针 ⇒ 按新路径重钉 sha
