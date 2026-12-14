@@ -1874,3 +1874,4 @@ docs/架构优化v6/10-dual-backend-queue.md	dc8b968837cc91c4d81fbd0e253a1936287
 docs/测试/01-selfcheck-timely-recovery/cases.md	0ced57ec80e40818625c97edfa0da8d34fa38e26	2026-09-09	2	0	
 docs/refactor/writeJSON-scan-result.md	91efa19da02a651a4d0c7bf63e2fc00b447c773a	2026-12-09	1	0	2026-12-10 12h审计轮补登记（91efa19da0引入的扫描证据留存文档）
 docs/audit/weekly-audit-goals-2026-W51.md	2938cb82eee5c4469f0cc56a7348ec481ea10b43	2026-12-15	3	0	2026-12-15 W51 轮新建登记
+docs/12小时内修订审计-2026-12-15-0700.md	6e1c277751be5c2e1b37fcf602e9a971114cfc47	2026-12-15	17	0	2026-12-15 12h修订审计轮新建登记（F1~F6；17 处行号引用全部逐条核对指向正确内容）
