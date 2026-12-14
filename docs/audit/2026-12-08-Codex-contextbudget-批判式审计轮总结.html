@@ -275,13 +275,74 @@
     </tbody>
   </table>
 
+  <h2><span class="n">8</span>终验（2026-12-15 00:0x，接续上文部署）</h2>
+  <div class="grid g4">
+    <div class="card kpi ok"><div class="v">7 天</div><div class="l">连续 0 笔 <code>context_budget_exceeded</code></div></div>
+    <div class="card kpi info"><div class="v">4,061</div><div class="l">同期 Codex 请求仍在跑（排除假归零）</div></div>
+    <div class="card kpi ok"><div class="v">3/3</div><div class="l">211 / 154 / 245 在役且 healthz 200</div></div>
+    <div class="card kpi warn"><div class="v">190</div><div class="l">当前最大失败面 <code>no_candidate</code>（未闭合）</div></div>
+  </div>
+
+  <h3>逐日预算失败曲线（冷表口径，保留 14 天历史）</h3>
+  <table>
+    <thead><tr><th>日</th><th>轮次总数</th><th><code>context_budget_exceeded</code></th><th>其中 Codex</th><th>当日 Codex 请求</th></tr></thead>
+    <tbody>
+      <tr><td>12-05</td><td>25,608</td><td><span class="tag t-ok">0</span></td><td>0</td><td>0</td></tr>
+      <tr><td>12-06</td><td>15,948</td><td><span class="tag t-bad">21</span></td><td><span class="tag t-bad">19</span></td><td>563</td></tr>
+      <tr><td>12-07</td><td>26,687</td><td><span class="tag t-bad">54</span></td><td><span class="tag t-bad">54</span></td><td>885</td></tr>
+      <tr><td>12-08（部署当日）</td><td>14,569</td><td><span class="tag t-ok">0</span></td><td>0</td><td>804</td></tr>
+      <tr><td>12-09</td><td>16,405</td><td><span class="tag t-ok">0</span></td><td>0</td><td>1,557</td></tr>
+      <tr><td>12-10</td><td>14,283</td><td><span class="tag t-ok">0</span></td><td>0</td><td>462</td></tr>
+      <tr><td>12-11</td><td>8,098</td><td><span class="tag t-ok">0</span></td><td>0</td><td>735</td></tr>
+      <tr><td>12-12</td><td>6,569</td><td><span class="tag t-ok">0</span></td><td>0</td><td>117</td></tr>
+      <tr><td>12-13</td><td>3,867</td><td><span class="tag t-ok">0</span></td><td>0</td><td>123</td></tr>
+      <tr><td>12-14</td><td>2,991</td><td><span class="tag t-ok">0</span></td><td>0</td><td>263</td></tr>
+    </tbody>
+  </table>
+
+  <h3>三机在役读数</h3>
+  <table>
+    <thead><tr><th>机</th><th>形态</th><th>在役端口</th><th>版本体</th><th>healthz</th><th>备注</th></tr></thead>
+    <tbody>
+      <tr><td>211</td><td>Docker 蓝绿</td><td><b>8783</b>（容器内 8781）</td><td><code>2.6.20-dca72adc-20261213-3452</code></td><td><span class="tag t-ok">200</span></td><td>槽 a 已停；容器 Up 34 小时</td></tr>
+      <tr><td>154</td><td>蓝绿 ＋ nginx 切流</td><td><b>8781</b></td><td><code>2.6.20-c59af1b6-20261209-3251</code></td><td><span class="tag t-ok">200</span></td><td><code>active-upstream.conf</code> → 8781；8782 已停（可回滚 <code>releases/3249-e145dbc9</code>）</td></tr>
+      <tr><td>245</td><td>systemd 蓝绿</td><td><b>8782</b></td><td><code>2.6.21-7b3da528-20261214-3257</code></td><td><span class="tag t-ok">200</span></td><td><code>runtime_role=traffic-only</code>（154/245 自 2026-08-31 蓝绿钉死后即如此，属预期）；8781 槽 failed（旧槽）</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note ok">
+    <b>写入链完好（本轮的一次口径订正）</b>：实时写入落在 <code>session_turns_hot</code>，
+    <code>session_turns</code> 是分区父表、由 <code>partition_manager</code> 定期 promote
+    ⇒ 我一度只看冷表 <code>max(ts)</code>，误判「写入静默 9 小时」。
+    同一时刻三表读数：<code>session_turns_hot</code> <code>max(ts)=00:01:35</code>、
+    <code>request_metrics</code> <code>00:01:42</code>、<code>outbox_events</code> <code>00:01:36</code>。
+    ⇒ <b>验收必须读热表</b>（或冷热并读），只看冷表会得到「服务停了」的假结论。
+  </div>
+  <div class="note warn">
+    <b>另一条订正</b>：上一轮交接里「三机 <code>/version</code> 返回空」<b>是探错了端口</b>，
+    不是服务异常 —— 211 的 8781、154 的 8782、245 的 8781 都是<b>已停的旧槽</b>
+    （211 的 8782 从未监听）。按在役端口复测，三机均返回完整版本体。
+  </div>
+  <div class="note bad">
+    <b>仍未闭合的最大失败面</b>：Codex 近 24 小时 449 笔 ＝ 成功 230 ／
+    <code>no_candidate</code> 190 ／ <code>empty_response</code> 29，预算类为 <b>0</b>。
+    <code>no_candidate</code> 指向 <b>node_probe 闸</b>（该闸没有瞬时／永久分类，
+    <code>http_429</code>／<code>timeout</code> 都会自愈、客户端却只看到裸 503）
+    ⇒ <b>本轮修复既未触及、也未闭合它</b>。
+  </div>
+  <div class="note">
+    <b>245 宿主复核</b>：<code>df -i /</code> ⇒ 可用 inode <b>4,299,490</b>（35%），
+    <code>df -h /</code> ⇒ 可用 45G（53%），写探针 OK ⇒ §11 的修复仍然成立；
+    但 <b>540 万孤儿 inode 未清</b> ⇒ 复发风险仍在。
+  </div>
+
   <div class="foot">
-    证据源：211 生产 DB（<code>session_turns</code> / <code>request_logs_with_current_month</code> / <code>candidate_failure_logs_with_current_month</code>）·
+    证据源：211 生产 DB（<code>session_turns</code> / <code>session_turns_hot</code> / <code>request_metrics</code> / <code>outbox_events</code>）·
     211 会话归档原始请求体（<code>internal/largebody</code> 帧解码）·
     211 容器 stdout 与线上二进制 ·
     仓内 <code>internal/contextbudget</code> / <code>domains/streaming</code> 代码与测试 ·
     <code>origin/main</code> 纯树同量具对拍 ·
-    完整审计文档 <code>docs/audit/2026-12-07-Codex-web_search误判为远端态-根修.md</code>（含 §十一 245 inode 耗尽的完整取证链与处置）
+    完整审计文档 <code>docs/audit/2026-12-07-Codex-web_search误判为远端态-根修.md</code>（含 §十一 245 inode 耗尽的完整取证链与处置、§十三 本轮终验读数）
   </div>
 
 </div>
