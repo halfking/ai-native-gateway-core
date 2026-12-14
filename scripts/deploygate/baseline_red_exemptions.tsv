@@ -67,7 +67,6 @@ TestAdminSQLDoesNotReferenceUndeliveredSchema	AI会话-三级配额	2027-01-10	3
 #   TestAdminSQLDoesNotReferenceUndeliveredSchema
 #   github.com/kaixuan/llm-gateway-go/admin
 # 2026-12-07 IA 预览/运维融合部署：读数日期 2026-10-22 于今日越过 45 天陈旧度上限（恰 46 天）
-TestSection14359ReadingDateIsStaleBounded	AI会话-IA运维融合	2026-12-21	登记册 reading-date=2026-10-22 越过 registryMaxStalenessDays=45；本轮交付是 web IA/运维中心融合，不连带跑 211/252 留存刷新；计划下轮 scripts/audit/refresh_retention_registry.sql 后删本行
 # ★ 2026-12-08 Codex contextbudget 批判式审计轮部署登记（★ 5 条，同根因族 ★）
 #   ★ 归属：**并行车道**的既有债，★ **不是**本轮引入 ⇒ 用 origin/main 纯树
 #     （git worktree add /tmp/l420-audit-base origin/main --detach）以**同一量具**

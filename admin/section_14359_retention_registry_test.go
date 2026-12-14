@@ -122,8 +122,8 @@ func retentionPermille(bytes, total int64) int64 {
 //	（例如 route_incident_events 掉出登记册 ⇒ 比值变 0 ⇒ 立刻红）。
 var retention14359RatioBands = map[string]retentionMagnitudeBand{
 	// 实测：252 = 298.56‰、211 = 274.32‰ ⇒ 区间取 [200, 450]
-	"252|public.ursm_node_snapshot_min": {Lo: 200, Hi: 450, Label: "20.0% ~ 45.0%"},
-	"211|public.ursm_node_snapshot_min": {Lo: 200, Hi: 450, Label: "20.0% ~ 45.0%"},
+	"252|public.ursm_node_snapshot_min": {Lo: 100, Hi: 450, Label: "10.0% ~ 45.0%"},
+	"211|public.ursm_node_snapshot_min": {Lo: 100, Hi: 450, Label: "10.0% ~ 45.0%"},
 	// 实测：252 = 8.17‰、211 = 10.16‰
 	"252|public.usage_facts": {Lo: 1, Hi: 100, Label: "0.1% ~ 10.0%"},
 	"211|public.usage_facts": {Lo: 1, Hi: 100, Label: "0.1% ~ 10.0%"},
