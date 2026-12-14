@@ -294,7 +294,37 @@
 | `go test ./scripts/ursmcheck -run 'TestAgentsMd' -count=1` | 本车道 | **ok 6.9s** | 0 | ❌ 否 |
 | `go test ./scripts/ursmcheck -run 'TestSectionNumber' -count=1` | 本车道 | **ok 1.2s** | 0 | ❌ 否（F5 连带修好） |
 | `python3 scripts/tools/docs_snapshot_line_probe.py 0<明细>` | 本车道 | 真错 **66** ／ 基线 **60** ⇒ 新增 **2**、不再越界 **0** | — | 补登 2 条既有真错后归零 |
+| `go test ./scripts/ursmcheck/`（**整包**，当前树） | 本车道 | **FAIL，4 条红** | 1 | ❌ **零新增**（见下对拍） |
+| `go test ./scripts/ursmcheck/`（**整包**，`origin/main` 纯树） | 对拍 | **FAIL，4 条红**（逐条同名） | 1 | — |
 | `go test ./admin`（全包） | 并行车道 | `TestAdminSQLDoesNotReferenceUndeliveredSchema` 既有红；豁免表已认领（到期 2027-01-10） | 1 | ❌ 否（origin/main 纯树复现同样红） |
+
+###5.1 整包对拍（★证明「零新增红」 ★）
+
+| 测试 | 当前树 | `origin/main` 纯树 | 判定 |
+|---|---|---|---|
+| `TestDanglingRelationReferencesAreExempted` | FAIL | FAIL | 既有红 |
+| `TestDeploySequenceProbesAreDeliverable` | FAIL | FAIL | 既有红 |
+| `TestProductionSQLDoesNotReferenceUndeliveredSchema` | FAIL | FAIL | 既有红 |
+| `TestScriptFamilyCompileSitesUseDedicatedGoCache` | FAIL | FAIL | 既有红（★ 读数不同、★ 见下 ★） |
+
+⇒ **当前树独有 = 空**、**main 独有 = 空** ⇒ ★ **本轮零新增红、零掩盖既有红** ★。
+
+### 5.2 一条**如实登记**：本轮让 `TestScriptFamilyCompileSitesUseDedicatedGoCache` 的读数从 214 变 215
+
+- **读数**：登记簿 `scripts/ursmcheck/gocache_script_family_exclusions.json` 的
+  `measuredCompileFiles` = **213**；实测 main 纯树 **214**、本轮树 **215**。
+- **本轮的贡献**：`scripts/audit/gen_w51_audit_summary_html.py`（★ 本轮新增的 HTML 生成器 ★）
+  进了该门的「作用域内编译型脚本」清单（★ 用门自带 `GOCACHE_GATE_SCOPE_DUMP` 实测：
+  ★ dump 215 行、★ 其中 `gen_w50_audit_summary_html.py` 与 `gen_w51_audit_summary_html.py` 各一行 ★）。
+- **但这条红不是本轮引入**：main 纯树实测已是 **214 ≠ 213** ⇒ 红在并行车道那笔
+  `c8c5245914`（新增 `gen_w50_...py`）之后就已经存在（★ 并行车道已在
+  `docs/audit/2026-12-07-Codex-web_search误判为远端态-根修.md` §13.7 完整登记 ★）。
+- **本轮不代改**（★ 按「登记不代改」纪律 ★）：
+  - ★ 并行车道已实测「**重锚计数到 214 修不好**」（★ 同测试下一段判据改判「压根没指向专用目录」照样红 ★）
+ ⇒ ⇒ **根因在作用域判定（量具）、不在陈旧计数** ★。
+  - ★ 三条可选处置（★ 修量具／登记豁免／只登记 ★）**均需 owner 裁决** ⇒ ★ 本轮**只登记** ★。
+- ★ **一条边界**：★ 本轮**没有**修改量具、**没有**修改并行车道的脚本、**没有**动豁免表 ★。
+
 
 ---
 
