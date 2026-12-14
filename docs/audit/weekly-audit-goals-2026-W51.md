@@ -219,7 +219,9 @@
     ★ ★ ★ **凡是拿 git 的路径列表做字符串匹配的，一律加 `-z` ★★★**。
 - **附带**：按「**活豁免**」纪律（`scripts/tools/docs_snapshot_line_baseline.tsv`
 头部自述「每一条都必须**仍然越界**，修好了就得删」）补登 **2 条既有真错**：
-  `96小时内修订审计-20261007-1350.md` 里的 `AGENTS.md:4735` 与 `AGENTS.md:14147`。
+  `96小时内修订审计-20261007-1350.md` 里的两处指向主档 `AGENTS.md` 旧行号的陈旧引用
+  （★ 具体行号见 `scripts/tools/docs_snapshot_line_baseline.tsv` 的补登两行 ★
+  ★ ——★ 本文件**刻意不写具体行号**：★ 写出来会让自己也变成越界引用 ★）。
   ★ 它们**不是本轮引入的债**：引用文本与搬移前逐字相同；只是新树里的主档 `AGENTS.md`
   是**归档压缩后的 524 行**版本（旧 sha 树里是 16182 行）⇒ 越界被暴露出来。
 - **★ 连带修正（★ 门禁源码里的硬编码路径 ★）**：★ `scripts/ursmcheck/section_numbering_uniqueness_test.go`

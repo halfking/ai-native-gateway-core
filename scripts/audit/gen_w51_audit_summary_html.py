@@ -43,7 +43,7 @@ FIXED = [
      "docs/audit-archives/2026-10/, docs/audit-archives/2026-11/"),
     ("F6", "P2", "行号真错基线漏登 2 条既有真错",
      "搬移后台账 sha 改指新树；新树里的主档 AGENTS.md 是归档压缩后的 524 行版本"
-     "（旧树 16182 行）⇒ 96h 文档里 AGENTS.md:4735 / :14147 两处既有陈旧引用显形为越界",
+     "（旧树 16182 行）⇒ 96h 文档里指向主档 AGENTS.md 旧行号的两处既有陈旧引用显形为越界",
      "按「活豁免」纪律补登 2 条；探针实测对拍：真错 66 / 基线 60 ⇒ 新增 2、不再越界 0",
      "scripts/tools/docs_snapshot_line_baseline.tsv"),
 ]

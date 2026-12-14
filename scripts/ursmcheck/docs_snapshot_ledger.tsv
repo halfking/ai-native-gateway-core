@@ -1873,4 +1873,4 @@ docs/架构优化v6/09-ir-class-journal-decoupling.md	dc8b968837cc91c4d81fbd0e25
 docs/架构优化v6/10-dual-backend-queue.md	dc8b968837cc91c4d81fbd0e253a1936287d242d	2026-08-27	3	0	
 docs/测试/01-selfcheck-timely-recovery/cases.md	0ced57ec80e40818625c97edfa0da8d34fa38e26	2026-09-09	2	0	
 docs/refactor/writeJSON-scan-result.md	91efa19da02a651a4d0c7bf63e2fc00b447c773a	2026-12-09	1	0	2026-12-10 12h审计轮补登记（91efa19da0引入的扫描证据留存文档）
-docs/audit/weekly-audit-goals-2026-W51.md	76f9aa3bb36778254c36e51b3fd431c23e6f095e	2026-12-15	3	0	2026-12-15 W51 轮新建登记
+docs/audit/weekly-audit-goals-2026-W51.md	6fc163c360c0eececb3cf6cd73ff8cb5c720b8e7	2026-12-15	5	0	2026-12-15 W51 轮新建登记
