@@ -156,10 +156,28 @@ func TestClientCauseUpstreamCoolingIsRetryableToken(t *testing.T) {
 	// ★ 新闸也要能归到「运维开关」那一类客户端令牌（停用/不可用）。
 	for _, c := range []string{
 		CauseClassCredentialAvailabilityState, CauseClassCredentialHealth,
-		CauseClassModelUnavailable, CauseClassBindingUnavailable, CauseClassNodeProbeFailed,
+		CauseClassModelUnavailable, CauseClassBindingUnavailable,
 	} {
 		if got := clientCauseFor(c); got != ClientCauseDisabled {
 			t.Errorf("clientCauseFor(%q) = %q，want %q", c, got, ClientCauseDisabled)
 		}
+	}
+	// ★★ 2026-12-15：node_probe 闸**已拆成瞬时 / 永久两个子族** ⇒
+	// ★★ 「node_probe_failed 总数闸」**不再是闸**（它只是计数）⇒
+	// ★★ 它**不得**再产出客户端令牌 ⇒ 否则客户端会同时拿到
+	// ★★ 「重试有效」与「重试没用」**两个互相矛盾的令牌**。
+	if got := clientCauseFor(CauseClassNodeProbeFailed); got != "" {
+		t.Errorf("clientCauseFor(%q) = %q，want 空（总数闸已拆成两个子族 ⇒ 不得再单独产令牌）",
+			CauseClassNodeProbeFailed, got)
+	}
+	// ★ node_probe 永久子族 ⇒ 「重试没用」那一桶。
+	if got := clientCauseFor(CauseClassNodeProbePermanent); got != ClientCauseDisabled {
+		t.Errorf("clientCauseFor(%q) = %q，want %q（永久族：不会自愈 ⇒ 重试没用）",
+			CauseClassNodeProbePermanent, got, ClientCauseDisabled)
+	}
+	// ★ node_probe 瞬时子族 ⇒ 「可重试」那一桶（与绑定级瞬时冷却同一令牌）。
+	if got := clientCauseFor(CauseClassNodeProbeTransient); got != ClientCauseUpstreamCooling {
+		t.Errorf("clientCauseFor(%q) = %q，want %q（瞬时族：会自愈 ⇒ 重试有效）",
+			CauseClassNodeProbeTransient, got, ClientCauseUpstreamCooling)
 	}
 }

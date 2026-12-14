@@ -71,8 +71,14 @@
   "no_candidate_cause_cooldown": {
     "other": "all healthy upstream credentials are temporarily in a cooling window after an upstream failure (recovers automatically)"
   },
+  "no_candidate_cause_node_probe_transient": {
+    "other": "the upstream node temporarily failed its health probe (rate limit / timeout / network error / upstream 5xx) — the probe retries on its own, so this recovers automatically"
+  },
   "no_candidate_blocked_temporary": {
     "other": "No available provider for model '{{.Model}}' right now: every healthy candidate is temporarily in a cooling window after an upstream failure ({{.Causes}}). This recovers on its own — retry shortly."
+  },
+  "no_candidate_blocked_temporary_probe": {
+    "other": "No available provider for model '{{.Model}}' right now: the upstream node temporarily failed its health probe ({{.Causes}}). The probe retries on its own, so this recovers by itself — retry shortly."
   },
   "no_candidate_not_registered": {
     "other": "Model '{{.Model}}' is not registered in this gateway. Please check the model name, or contact the gateway operator."

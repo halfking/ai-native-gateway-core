@@ -81,11 +81,29 @@ const (
 	// MsgNoCandidateCauseCooldown (2026-12-09 事故轮)：所有**本来健康**的候选
 	// 都被上游触发的**瞬时冷却**临时挡住了 ⇒ 会自己恢复 ⇒ 重试有效。
 	MsgNoCandidateCauseCooldown = "no_candidate_cause_cooldown" // "all healthy upstream credentials are temporarily in a cooling window after an upstream failure (recovers automatically)"
+	// MsgNoCandidateCauseNodeProbeTransient (2026-12-15)：候选被**节点探针**的
+	// **瞬时**失败挡住（限流 / 超时 / 网络 / 5xx）⇒ **会自愈** ⇒ 重试有效。
+	//
+	// ★ 为什么不用 MsgNoCandidateCauseCooldown 那句：它的措辞是
+	// ★ "cooling window after an upstream failure" ⇒ 指的是**绑定级/凭据级**
+	// ★ 冷却窗口；而 node_probe 闸是「探针判定该节点暂时不可用」⇒
+	// ★ 用同一个短语会把「上游限流」说成「上游故障后的冷却」⇒ **不准确**。
+	// ★ ⇒ 单独一句：说清楚是「暂时不可用、探针会再试、自动恢复」。
+	MsgNoCandidateCauseNodeProbeTransient = "no_candidate_cause_node_probe_transient" // "the upstream node temporarily failed its health probe (rate limit / timeout / network error / upstream 5xx) — the probe retries on its own, so this recovers automatically"
 	// MsgNoCandidateBlockedTemporary (2026-12-09 事故轮)：与 MsgNoCandidateBlocked
 	// 同为「模型登记了但候选全被挡住」，但**处置方向相反** ——
 	// blocked 说「重试无用，去充值/换模型」，temporary 说「等一下就好，重试有用」。
 	// ★ 混用两句就是把「等 5 分钟」说成「永远失败」（2026-12-09 实测的误导形态）。
 	MsgNoCandidateBlockedTemporary = "no_candidate_blocked_temporary" // "No available provider for model '{{.Model}}' right now: every healthy candidate is temporarily in a cooling window after an upstream failure ({{.Causes}}). This recovers on its own — retry shortly."
+	// MsgNoCandidateBlockedTemporaryProbe (2026-12-15)：与
+	// MsgNoCandidateBlockedTemporary **同方向**（会自愈 ⇒ 重试有效），但
+	// **主句不同** ——
+	//
+	// ★ 为什么必须分开：temporary 那句说的是「上游故障后的冷却窗口」⇒
+	// ★ 指的是**网关自己写的**绑定/凭据级冷却；而 node_probe 瞬时子族是
+	// ★ 「上游节点暂时没通过健康探针」⇒ 混用主句会把「探针暂时失败」
+	// ★ 说成「上游故障后进入了冷却窗口」⇒ **不准确**。
+	MsgNoCandidateBlockedTemporaryProbe = "no_candidate_blocked_temporary_probe" // "No available provider for model '{{.Model}}' right now: the upstream node temporarily failed its health probe ({{.Causes}}). The probe retries on its own, so this recovers by itself — retry shortly."
 	// MsgNoCandidateNotRegistered 用于模型未登记且无候选的唯一原因情况。
 	// 与 MsgNoCandidateBlocked 的区别：后者说"全部候选节点都被挡住"（隐含至少有候选），
 	// 而未登记的模型根本没有候选 ⇒ 不能说"都被挡住"。

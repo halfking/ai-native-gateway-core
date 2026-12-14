@@ -63,6 +63,10 @@ var allMessageKeys = []string{
 	MsgNoCandidateCauseCredentialMissing,
 	MsgNoCandidateCauseOtherTenant,
 	MsgNoCandidateCauseNotRegistered,
+	// 2026-12-15：node_probe 瞬时子族的原因短语（会自愈 ⇒ 重试有效）。
+	MsgNoCandidateCauseNodeProbeTransient,
+	// 2026-12-15：node_probe 瞬时子族的**主句**（与冷却主句分开）。
+	MsgNoCandidateBlockedTemporaryProbe,
 	// 2026-11-22：入口拒绝（大请求体）的客户端可见文案。
 	MsgIngressPreprocessTimeout,
 	MsgIngressContextBudgetExceeded,

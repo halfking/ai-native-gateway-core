@@ -176,6 +176,14 @@ type emptyCandidateDiagnoser interface {
 // noCandidateCauseMessageKey 把原因令牌映射到 i18n 原因短语键。未知令牌
 // 返回空串（调用方跳过）——令牌集合是 provider 侧的有界枚举，这里不兜底
 // 编词。
+//
+// ★★ 2026-12-15：新增 node_probe 瞬时子族后，**同一个客户端令牌**
+// ★★ （upstream_temporarily_unavailable）会由**两个不同的闸**产出：
+// ★★   · 绑定级/凭据级瞬时冷却 ⇒ 「上游故障后的冷却窗口」；
+// ★★   · node_probe 瞬时子族 ⇒ 「节点探针暂时没通过」。
+// ★★ 二者的**事实不同**（一个是网关自己写的冷却，一个是探针判的节点不可用）
+// ★★ ⇒ 短语也必须不同 ⇒ ⇒ 短语选择**不能只看令牌**，要看**闸类**。
+// ★★ ⇒ 见 noCandidateCausePhraseKeys（按闸类优先，闸类缺失才回落令牌）。
 func noCandidateCauseMessageKey(cause string) string {
 	switch cause {
 	case provider.ClientCauseQuota:
@@ -192,6 +200,91 @@ func noCandidateCauseMessageKey(cause string) string {
 		return i18n.MsgNoCandidateCauseNotRegistered
 	}
 	return ""
+}
+
+// noCandidateCausePhraseKeys 按**闸类**给出本次应展示的原因短语键列表。
+//
+// ★ 为什么必须按闸类（2026-12-15）：
+// ★ node_probe 瞬时子族与绑定级瞬时冷却**共用**客户端令牌
+// ★ （upstream_temporarily_unavailable）⇒ 只看令牌就分不出该说
+// ★ 「冷却窗口」还是「探针暂时没通过」⇒ ⇒ 这里用闸类区分。
+//
+// ★ 键列表（而不是单键）：一次空候选可能同时命中多道闸 ⇒ 短语逐条列出
+// ★ （与既有「Causes 列表」语义一致：主因在前、并存欠债在后）。
+func noCandidateCausePhraseKeys(b provider.EmptyCandidateBreakdown, causes []string) []string {
+	keys := make([]string, 0, len(causes))
+	seen := map[string]bool{}
+	add := func(k string) {
+		if k == "" || seen[k] {
+			return
+		}
+		seen[k] = true
+		keys = append(keys, k)
+	}
+	// ★ node_probe 瞬时子族 ⇒ 专属短语（**先于**通用冷却短语 ⇒ 它更具体 ★）。
+	//
+	// ★ ★ 2026-12-15 审计轮订正：★ 「不再追加通用冷却短语」要**加条件** ★
+	// ★
+	// ★ ★ 原实现无条件跳过 ⇒ 而 nodeProbeTransient 只看「有没有 node_probe 瞬时
+	// ★ ★ 子族」⇒ **当 node_probe 瞬时与真冷却并存时**，真冷却那条事实被吞掉。
+	// ★ ★
+	// ★ ★ 为什么这在真实流量里会发生（三道闸**共用**一个客户端令牌）：
+	// ★ ★   · CauseClassBindingCooldown（绑定级瞬时冷却）→ upstream_temporarily_unavailable
+	// ★ ★   · CauseClassCredentialCooling（凭据级瞬时冷却）→ upstream_temporarily_unavailable
+	// ★ ★   · CauseClassNodeProbeTransient（node_probe 瞬时子族）→ upstream_temporarily_unavailable
+	// ★ ★ 而 ClientCauses() 按**令牌**去重 ⇒ 三者同时命中时 causes 里只剩一个令牌
+	// ★ ★ ⇒ 短语层若靠「令牌」二选一 ⇒ 必然只能说出其中一个事实。
+	// ★ ★
+	// ★ ★ 正确口径（与本函数自身契约「并存欠债在后」一致）：
+	// ★ ★   · **真冷却不存在** ⇒ 通用冷却短语是「编出来的原因」⇒ 跳过（保留
+	// ★ ★     2026-12-15 并行车道钉住的行为：只有探针时只出探针短语 ★）；
+	// ★ ★   · **真冷却存在** ⇒ 两条短语**都出**（探针 + 冷却）—— ★ 两者可以同时
+	// ★ ★     为真 ⇒ 并**不矛盾** ⇒ 各陈述各自的事实 ★。
+	nodeProbeTransient := b.BlockedByNodeProbeTransient > 0
+	// ★ 真冷却是否存在（绑定级 / 凭据级瞬时冷却）。
+	hasCooldown := b.BlockedByTransientCooldownOnly > 0 || b.BlockedByCredentialCooling > 0
+	if nodeProbeTransient {
+		add(i18n.MsgNoCandidateCauseNodeProbeTransient)
+	}
+	for _, c := range causes {
+		if nodeProbeTransient && !hasCooldown && c == provider.ClientCauseUpstreamCooling {
+			// ★ 本次空里**没有**真冷却 ⇒ 通用冷却短语是编出来的原因 ⇒ 跳过。
+			continue
+		}
+		add(noCandidateCauseMessageKey(c))
+	}
+	return keys
+}
+
+// noCandidateMainMessageKey 选出本次应答的**主句**键。
+//
+// ★ 2026-12-15 新增（为了让主句分流**可测**——接线内联在 diagnose 里时，
+// ★ 「分流逻辑在不在」与「接线通没通」分不开）。
+//
+// ★ 分流规则：
+//
+//	· node_probe 瞬时子族 > 0 **且**没有别的瞬时来源 ⇒ 探针主句
+//	  （「上游节点暂时未通过健康探针」）；
+//	· 有绑定级/凭据级瞬时冷却 ⇒ 冷却主句（「上游故障后的冷却窗口」）；
+//	· 只有 node_probe 瞬时 ⇒ 探针主句。
+func noCandidateMainMessageKey(b provider.EmptyCandidateBreakdown, causes []string) string {
+	// 2026-11-23：「模型未登记」时没有候选，不应说"全部候选节点都被挡住"。
+	if len(causes) == 1 && causes[0] == provider.ClientCauseNotRegistered {
+		return i18n.MsgNoCandidateNotRegistered
+	}
+	if !causeContains(causes, provider.ClientCauseUpstreamCooling) {
+		return i18n.MsgNoCandidateBlocked
+	}
+	// ★ 2026-12-15：**主句按闸类分流** ——
+	// ★ · 只有 node_probe 瞬时子族 ⇒ 「上游节点暂时未通过健康探针」；
+	// ★ · 有绑定/凭据级瞬时冷却 ⇒ 「上游故障后的冷却窗口」。
+	// ★ ★ 两者**不能混用**：前者是探针判的节点不可用，后者是网关自己
+	// ★ ★ 写的冷却窗口 ⇒ 事实不同 ⇒ 措辞必须不同。
+	if b.BlockedByNodeProbeTransient > 0 &&
+		b.BlockedByTransientCooldownOnly == 0 && b.BlockedByCredentialCooling == 0 {
+		return i18n.MsgNoCandidateBlockedTemporaryProbe
+	}
+	return i18n.MsgNoCandidateBlockedTemporary
 }
 
 // diagnoseNoCandidateCause 在「已经判空」的出口给出客户端可见归因。
@@ -223,26 +316,29 @@ func (h *ChatHandler) diagnoseNoCandidateCause(ctx context.Context, clientModel,
 		return noCandidateCause{}
 	}
 	parts := make([]string, 0, len(causes))
-	for _, c := range causes {
-		if key := noCandidateCauseMessageKey(c); key != "" {
-			parts = append(parts, i18n.T(ctx, key))
-		}
+	for _, k := range noCandidateCausePhraseKeys(b, causes) {
+		parts = append(parts, i18n.T(ctx, k))
 	}
 	if len(parts) == 0 {
 		return noCandidateCause{}
 	}
 	// 2026-11-23：「模型未登记」时没有候选，不应说"全部候选节点都被挡住"。
-	msgKey := i18n.MsgNoCandidateBlocked
-	if len(causes) == 1 && causes[0] == provider.ClientCauseNotRegistered {
-		msgKey = i18n.MsgNoCandidateNotRegistered
-	}
+	// ★ 2026-12-15：主句选择抽成具名函数 noCandidateMainMessageKey（可测 ★）。
+	msgKey := noCandidateMainMessageKey(b, causes)
 	// ★ 2026-12-09 事故轮：瞬时冷却**换一套文案** ——
 	// ★ MsgNoCandidateBlocked 说的是「被永久性闸挡住 ⇒ 重试无用」，
-	// ★ 而瞬时冷却**会自己好** ⇒ 重试有效 ⇒ 必须换句子 + 给 Retry-After。
+	// ★ 而瞬时冷却**会自己好** ⇒ 重试有效 ⇒ 必须给 Retry-After。
 	retryAfter := 0
 	if causeContains(causes, provider.ClientCauseUpstreamCooling) {
-		msgKey = i18n.MsgNoCandidateBlockedTemporary
-		retryAfter = retryAfterSeconds(b.TransientCooldownRecoverAt())
+		// ★ Retry-After 取「本次空里**最晚**的那次恢复时刻」——
+		// ★ 两个来源各管一类：绑定/凭据级瞬时冷却 ⇒ cmb/c 自己的恢复时刻；
+		// ★ node_probe 瞬时子族（2026-12-15 新增）⇒ 探针退避到期时刻。
+		// ★ 取最晚者 ⇒ **不会低估**（宁可让客户端多等，也不要让它早来再撞一次 ★）。
+		recoverAt := b.TransientCooldownRecoverAt()
+		if np := b.NodeProbeRecoverAt(); np.After(recoverAt) {
+			recoverAt = np
+		}
+		retryAfter = retryAfterSeconds(recoverAt)
 	}
 	return noCandidateCause{
 		Causes:            causes,

@@ -71,8 +71,14 @@
   "no_candidate_cause_cooldown": {
     "other": "alle gesunden Upstream-Anmeldedaten befinden sich nach einem Upstream-Fehler in einem kurzen Abkühlfenster (erholt sich automatisch)"
   },
+  "no_candidate_cause_node_probe_transient": {
+    "other": "der Upstream-Knoten hat seine Health-Probe vorübergehend nicht bestanden (Rate-Limit / Timeout / Netzwerkfehler / Upstream-5xx) — die Probe wiederholt sich selbst, dies erholt sich automatisch"
+  },
   "no_candidate_blocked_temporary": {
     "other": "Für das Modell '{{.Model}}' ist derzeit kein Anbieter verfügbar: alle gesunden Kandidaten befinden sich nach einem Upstream-Fehler in einem kurzen Abkühlfenster ({{.Causes}}). Das erholt sich von selbst — bitte in Kürze erneut versuchen."
+  },
+  "no_candidate_blocked_temporary_probe": {
+    "other": "Für Modell '{{.Model}}' ist derzeit kein Anbieter verfügbar: der Upstream-Knoten hat seine Health-Probe vorübergehend nicht bestanden ({{.Causes}}). Die Probe wiederholt sich selbst, dies erholt sich von selbst — kurz erneut versuchen."
   },
   "ingress_preprocess_timeout": {
     "other": "Das Gateway konnte diese Anfrage nicht innerhalb von {{.Budget}} vorverarbeiten (Anfragetext: {{.Size}}). Das ist eine Kapazitätsgrenze auf Gateway-Seite und keine Ablehnung Ihrer Eingabe — Sie können es später erneut versuchen. Wiederholt sich der Zeitablauf, ist der Gesprächsverlauf zu groß, um rechtzeitig aufbereitet zu werden: Starten Sie eine neue Sitzung oder kürzen Sie den Verlauf."

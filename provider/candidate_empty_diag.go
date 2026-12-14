@@ -37,6 +37,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/kaixuan/llm-gateway-go/internal/probeerrclass"
 )
 
 // EmptyCandidateBreakdown 是「候选为空」的**分流归因**。
@@ -99,7 +101,46 @@ type EmptyCandidateBreakdown struct {
 	// ★ 混在一起计数会把「等 5 分钟就好」说成「要人工修复」。
 	BlockedByBindingUnavailable int
 	// BlockedByNodeProbeFailed：被 node_probe 闸滤掉（直连探测失败且未到重试时间）。
+	//
+	// ★★ 2026-12-15：它是**瞬时 + 永久之和**（两个子字段的总和）★★
+	//
+	// ★ 本字段的**语义**（总数）**逐字不变** ⇒ 既有日志、既有运维口径、
+	// ★ 既有测试全部不受影响 ★ ⇒ 只有**新增**两个子字段做分族。
+	//
+	// ★ 为什么要分族（**211 生产库只读实测**）：
+	//
+	//	★ 当前生效的 node_probe 闸（last_direct_ok=FALSE 且 next_retry_at>now()）
+	//	  共 1,418 行 ⇒ 其中**瞬时族**（429/timeout/network/5xx）约 1,140 行
+	//	  （**80%**）、永久族（401/403/404/410/402）约 200 行。
+	//	★ 而旧口径把**整个**闸判成「重试没用」（provider_disabled 桶）⇒
+	//	  那 80% 的**会自愈**的失败被说成「永远不会好」⇒ **事实错误**。
+	//
+	// ★⇒ 分族后：瞬时族 ⇒ 客户端令牌 `upstream_temporarily_unavailable`
+	// ★⇒ 503 + Retry-After + retryable=true（重试有效）；
+	// ★⇒ 永久族 ⇒ 维持既有 `provider_disabled`（重试没用）。
 	BlockedByNodeProbeFailed int
+	// BlockedByNodeProbeTransient：node_probe 闸里**会自愈**的那部分
+	//（瞬时族：限流 / 超时 / 网络 / 5xx / 上游过载）。
+	//
+	// ★ 判据的**单一事实源**＝ internal/probeerrclass（探针错误码的
+	// ★ 瞬时/永久分族）⇒ SQL 侧由它渲染成 IN 列表 + 5xx 前缀臂
+	// ★ ⇒ **不手写第二份名单**（那正是 L425 轮「手列名单总会漏族」的病根）。
+	BlockedByNodeProbeTransient int
+	// BlockedByNodeProbePermanent：node_probe 闸里**不会自愈**的那部分
+	//（永久族：密钥吊销 401/403 / 模型下线 404/410 / 余额耗尽 402）。
+	//
+	// ★ 处置方向与瞬时族**严格相反**：这些要人去换密钥或改配置 ⇒
+	// ★ 客户端令牌落既有 `provider_disabled` 桶（重试没用）。
+	BlockedByNodeProbePermanent int
+	// NodeProbeRecoverAtUnix：node_probe **瞬时**子族的**探针退避到期时刻**
+	//（epoch 秒；0 = 本次没有可用的到期时刻）。
+	//
+	// ★ 用途：给客户端一个**具体的** Retry-After（「等探针退避到期后重试」）
+	// ★ ⇒ 没有它，客户端只能盲猜（SDK 默认退避往往远短于真实退避 ⇒
+	// ★ 客户端反复打进来，每次都撞在同一道闸上）。
+	//
+	// ★ 只取**仍在未来**的值（见 SQL 里的 FILTER）⇒ 宁可不给，也不给错值。
+	NodeProbeRecoverAtUnix int64
 	// BlockedByTransientCooldownOnly：**本来健康、只被瞬时冷却挡住**的 offer 数。
 	//
 	// ★ 这是本次「候选为空」的**直接原因**：这些 offer 在这次空之前是可路由的，
@@ -141,6 +182,18 @@ func (b EmptyCandidateBreakdown) TransientCooldownRecoverAt() time.Time {
 		return time.Time{}
 	}
 	return time.Unix(b.TransientCooldownRecoverAtUnix, 0).UTC()
+}
+
+// NodeProbeRecoverAt 返回 node_probe **瞬时**子族的探针退避到期时刻
+// （time.Time 形态；本次没有可用的到期时刻时返回零值）。
+//
+// ★ 用途：给客户端一个**具体的** Retry-After ⇒ 它知道该等多久再重试
+// ★（而不是盲目地短间隔重试、每次都撞在同一道闸上）。
+func (b EmptyCandidateBreakdown) NodeProbeRecoverAt() time.Time {
+	if b.NodeProbeRecoverAtUnix <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(b.NodeProbeRecoverAtUnix, 0).UTC()
 }
 
 // emptyCandidateGate 是一道状态闸在归因里的全部表述：分类、人读标签、
@@ -210,9 +263,27 @@ func (b EmptyCandidateBreakdown) gates() []emptyCandidateGate {
 			func(offers, n int) string {
 				return fmt.Sprintf("模型已登记（%d offer），但 %d 条的 (凭据,模型) 绑定处于不可用态（cmb.available=FALSE 且非瞬时冷却）⇒ 处置：恢复该绑定或下线该 offer", offers, n)
 			}},
-		{CauseClassNodeProbeFailed, "node_probe_failed 闸", "等待节点探针恢复或人工复位该节点",
+		// ★★★ 2026-12-15：node_probe 闸拆成**瞬时 / 永久**两个子族闸 ★★★
+		//
+		// ★ 为什么**拆掉**原来的总数闸（而不是三个并存）：
+		// ★   总数闸与两个子族闸**并存** ⇒ 客户端会同时拿到
+		// ★   「upstream_temporarily_unavailable（重试有效）」与
+		// ★   「provider_disabled（重试没用）」**两个互相矛盾的令牌**
+		// ★   （L426 轮为凭据冷却避免过这个坑：同一件事只进一个桶）。
+		// ★   ⇒ 总数**只作为计数**保留（BlockedByNodeProbeFailed），
+		// ★   **不作为闸**参与排名与令牌 ⇒ 不会产生矛盾令牌。
+		//
+		// ★ 瞬时子族：限流 / 超时 / 网络 / 5xx / 上游过载 ⇒ **会自愈**
+		// ★ （211 生产库只读实测：1,418 行闸里约 80% 属这一族）。
+		{CauseClassNodeProbeTransient, "node_probe 瞬时闸（限流/超时/网络/5xx，可自愈）", "等该节点探针的退避到期（重试有效）",
 			func(offers, n int) string {
-				return fmt.Sprintf("模型已登记（%d offer），但 %d 条被 node_probe 闸滤掉（直连探测失败且未到重试时间）⇒ 处置：等待节点探针恢复或人工复位该节点", offers, n)
+				return fmt.Sprintf("模型已登记（%d offer），但 %d 条被 node_probe 闸滤掉（**瞬时**失败：限流/超时/网络/5xx ⇒ **会自行恢复 ⇒ 重试有效**）⇒ 处置：等探针退避到期后重试", offers, n)
+			}},
+		// ★ 永久子族：密钥吊销(401/403) / 模型下线(404/410) / 余额耗尽(402)
+		// ★ ⇒ **不会自愈** ⇒ 处置是换密钥或改配置 ⇒ 重试没用。
+		{CauseClassNodeProbePermanent, "node_probe 永久闸（密钥吊销/模型下线/余额耗尽）", "更换该凭据的密钥或修正该模型的登记（重试无用）",
+			func(offers, n int) string {
+				return fmt.Sprintf("模型已登记（%d offer），但 %d 条被 node_probe 闸滤掉（**永久**失败：密钥被吊销/模型被下线/余额耗尽 ⇒ **不会自行恢复 ⇒ 重试无效**）⇒ 处置：更换密钥或修正模型登记", offers, n)
 			}},
 		// ★ 2026-12-09（L424 轮）补的第 14 道闸：「冷却已到期却仍未恢复」。
 		//
@@ -248,7 +319,12 @@ func (b EmptyCandidateBreakdown) activeGates() []rankedGate {
 		// ★ 这个数组与 gates() 的对应关系由既有门 TestEmptyCandidateBreakdownScanOrderPinned
 		// ★ 同族纪律盯着：加闸不同步改这里 ⇒ 计数错位 ⇒ 测试红）。
 		b.BlockedByCredentialAvailabilityState, b.BlockedByCredentialHealth,
-		b.BlockedByModelUnavailable, b.BlockedByBindingUnavailable, b.BlockedByNodeProbeFailed,
+		b.BlockedByModelUnavailable, b.BlockedByBindingUnavailable,
+		// ★ 2026-12-15：node_probe 闸**总数**只作计数、**不进闸序列**
+		// ★ （它与两个子族闸并存会产出矛盾的客户端令牌 ⇒ 见 gates() 注释 ★）
+		// ★ ⇒ 这里给**两个子族**的位置留位（与 gates() 里两道新闸对应 ★）。
+		b.BlockedByNodeProbeTransient,
+		b.BlockedByNodeProbePermanent,
 		// ★ L424 轮补的第 14 道闸（顺序与 gates() 尾部一一对应 ★）。
 		b.BlockedByExpiredUnrecovered,
 		// ★ L426 轮补的第 15 道闸（顺序与 gates() 尾部一一对应 ★）。
@@ -381,8 +457,26 @@ const (
 	CauseClassModelUnavailable = "model_unavailable"
 	// CauseClassBindingUnavailable：被 (凭据,模型) 绑定级不可用滤掉（非瞬时冷却）。
 	CauseClassBindingUnavailable = "binding_unavailable"
-	// CauseClassNodeProbeFailed：被 node_probe 闸滤掉。
+	// CauseClassNodeProbeFailed：被 node_probe 闸滤掉（**总数**：瞬时 + 永久）。
+	//
+	// ★ 2026-12-15：总数闸保留，但它的**处置方向随子族而变** ⇒
+	// ★ 客户端令牌由**子族**决定（见 CauseClassNodeProbeTransient）。
 	CauseClassNodeProbeFailed = "node_probe_failed"
+	// CauseClassNodeProbeTransient：被 node_probe 闸的**瞬时子族**滤掉。
+	//
+	// ★ 2026-12-15 新增：限流 / 超时 / 网络 / 5xx / 上游过载 ⇒ **会自愈**
+	// ⇒ 客户端令牌落 `upstream_temporarily_unavailable`（503 + Retry-After +
+	// retryable=true）⇒ **重试有效**。
+	//
+	// ★ 为什么不是继续用「总数闸」那个分类：那个分类的处置是「等节点探针恢复
+	// ★ 或人工复位」⇒ 对 80% 的瞬时失败来说那是**过度引导**（它明明自己会好）。
+	CauseClassNodeProbeTransient = "node_probe_transient"
+	// CauseClassNodeProbePermanent：被 node_probe 闸的**永久子族**滤掉。
+	//
+	// ★ 2026-12-15 新增：密钥吊销(401/403) / 模型下线(404/410) / 余额耗尽(402)
+	// ⇒ **不会自愈** ⇒ 处置是换密钥或改配置 ⇒ 客户端令牌落既有
+	// ⇒ `provider_disabled` 桶（**重试没用**）。
+	CauseClassNodeProbePermanent = "node_probe_permanent"
 	// CauseClassGatesOpen：模型已登记且状态闸全开 ⇒ 状态不是原因。
 	CauseClassGatesOpen = "gates_open"
 	// CauseClassDiagError：归因查询本身失败（拿不到 breakdown）。
@@ -497,7 +591,11 @@ func (b EmptyCandidateBreakdown) CauseClass() string {
 // ★ ★★ （credential_model_bindings × provider_models）⇒ `mo.id` **就是** `cmb.id`
 // ★ ★★ ⇒ 绑定级闸（cmb.available / cmb.unavailable_reason / cmb.unavailable_recover_at）
 // ★ ★★ 可以直接取到，不需要再猜「哪个绑定属于这个 offer」。
-const emptyCandidateBreakdownSQL = `
+// ★ 2026-12-15：它从 `const` 变成 `var` —— 因为 SQL 里嵌了**运行期**渲染的
+// 瞬时错误码名单（internal/probeerrclass.SQLTransientCodesLiteral()）
+// ⇒ 常量无法承载函数调用 ⇒ **名单仍只有一份**（在 probeerrclass 里），
+// ⇒ 这里只是把那份名单**渲染**进 SQL 文本。
+var emptyCandidateBreakdownSQL = `
 WITH matched AS (
     SELECT mo.id AS offer_id,
            mo.credential_id,
@@ -519,7 +617,10 @@ WITH matched AS (
            COALESCE(cmb.unavailable_reason, '')               AS cmb_reason,
            cmb.unavailable_recover_at                         AS cmb_recover_at,
            COALESCE(nps.last_direct_ok, TRUE)                 AS nps_direct_ok,
-           nps.next_retry_at                                  AS nps_next_retry_at
+           nps.next_retry_at                                  AS nps_next_retry_at,
+           -- ★ 2026-12-15：node_probe 闸的**瞬时/永久分族**要读错误码 ⇒
+           -- ★ 必须把 last_err_code 带出来（此前诊断只读 ok 位与重试时刻）。
+           COALESCE(nps.last_err_code, '')                     AS nps_err_code
     FROM model_offers mo
     LEFT JOIN credentials c ON c.id = mo.credential_id
     LEFT JOIN providers  p ON p.id = c.provider_id
@@ -599,6 +700,25 @@ flags AS (
                                     'probe_upstream_down', 'probe_empty_response')
                      OR cmb_reason LIKE 'probe_http_5%')) AS g_binding_unavailable,
            (NOT credential_missing AND NOT nps_direct_ok AND nps_next_retry_at > now()) AS g_node_probe_failed,
+           -- ★★★ 2026-12-15：node_probe 闸的**瞬时 / 永久分族** ★★★
+           --
+           -- ★ 为什么必须分（★ 211 生产库只读实测 ★）：
+           -- ★   当前生效的 node_probe 闸 1,418 行里，**瞬时族**（429/timeout/
+           -- ★   network/5xx）约 1,140 行（**80%**）⇒ 它们**会自愈**
+           -- ★   （限流会退、负载会降、网络会恢复）⇒ 客户端该被告知
+           -- ★   「等一下就好、重试有效」。
+           -- ★   而旧口径把**整个**闸判成「重试没用」⇒ 那 80% 被说成
+           -- ★   「永远不会好」⇒ **事实错误** ⇒ 客户端放弃一个会恢复的东西。
+           --
+           -- ★ 名单的**单一事实源**＝ internal/probeerrclass ⇒ 这里由它渲染
+           -- ★ ⇒ **不手写第二份名单**（L425 轮「手列名单总会漏族」的病根）。
+           -- ★ ★ 5xx 走**前缀臂**（LIKE 'http_5%'）⇒ 覆盖 500/502/503/504/520…
+           (NOT credential_missing AND NOT nps_direct_ok AND nps_next_retry_at > now()
+            AND (lower(nps_err_code) IN (` + probeerrclass.SQLTransientCodesLiteral() + `)
+                 OR lower(nps_err_code) LIKE 'http_5%')) AS g_node_probe_transient,
+           (NOT credential_missing AND NOT nps_direct_ok AND nps_next_retry_at > now()
+            AND NOT (lower(nps_err_code) IN (` + probeerrclass.SQLTransientCodesLiteral() + `)
+                     OR lower(nps_err_code) LIKE 'http_5%')) AS g_node_probe_permanent,
            -- ★★★ 本次空的**直接原因**：本来健康、只被瞬时冷却挡住（可自愈 ⇒ 重试有效）
            (NOT credential_missing
             AND c_status = 'active'
@@ -668,7 +788,21 @@ SELECT
     -- ★ L424 轮补的第 14 道闸计数（追加在最后一列 ⇒ 扫描顺序门同步盯住 ★）。
     COUNT(*) FILTER (WHERE g_expired_unrecovered)::int AS blocked_by_expired_unrecovered,
     -- ★ L426 轮补：凭据级瞬时冷却计数（追加在最后一列 ⇒ 扫描顺序门同步盯住 ★）。
-    COUNT(*) FILTER (WHERE g_cred_cooling)::int AS blocked_by_credential_cooling
+    COUNT(*) FILTER (WHERE g_cred_cooling)::int AS blocked_by_credential_cooling,
+    -- ★★★ 2026-12-15：node_probe 闸的**瞬时 / 永久**分族计数 ★★★
+    -- ★ （追加在最后两列 ⇒ 扫描顺序门同步盯住 ★）
+    -- ★ ★ 注意：这两列之和 ＝ blocked_by_node_probe_failed（那个总数**逐字未变** ★）
+    COUNT(*) FILTER (WHERE g_node_probe_transient)::int AS blocked_by_node_probe_transient,
+    COUNT(*) FILTER (WHERE g_node_probe_permanent)::int AS blocked_by_node_probe_permanent,
+    -- ★ 2026-12-15：node_probe **瞬时**子族的**探针退避到期时刻**（epoch 秒）。
+    --
+    -- ★ 用途：给客户端一个**具体的** Retry-After ⇒ 「等探针退避到期后重试」
+    -- ★ 而不是「等一下就好」这种没有量纲的指引。
+    -- ★ ★ 只取**仍在未来**的值（已过期的退避时刻说明它已经被重新排过探针 ⇒
+    -- ★ 那个值是错的 ⇒ **宁可不给，也不给错值** ★）。
+    COALESCE(floor(EXTRACT(EPOCH FROM MAX(nps_next_retry_at)
+        FILTER (WHERE g_node_probe_transient AND nps_next_retry_at > now())))::bigint, 0)
+        AS node_probe_recover_at_unix
 FROM flags`
 
 // 客户端可见的「候选为空」原因令牌。**有界**、**不含 offer 计数**——计数是
@@ -709,11 +843,20 @@ func clientCauseFor(class string) string {
 	case CauseClassCredentialStatus, CauseClassCredentialManualDisabled,
 		CauseClassCredentialLifecycle, CauseClassProviderDisabled, CauseClassUnavailableReason,
 		CauseClassCredentialAvailabilityState, CauseClassCredentialHealth,
-		CauseClassModelUnavailable, CauseClassBindingUnavailable, CauseClassNodeProbeFailed,
+		CauseClassModelUnavailable, CauseClassBindingUnavailable,
+		// ★ 2026-12-15：node_probe **永久**子族 ⇒ 与「重试没用」那一桶同族
+		// ★ （密钥吊销 / 模型下线 / 余额耗尽 ⇒ 不会自愈）。
+		CauseClassNodeProbePermanent,
 		// ★ L424 轮补：搁浅绑定**不会自行恢复** ⇒ 归入「重试无用」那一桶
 		// ★ （与「瞬时冷却 ⇒ 重试有效」严格相反 ★）。
 		CauseClassExpiredUnrecovered:
 		return ClientCauseDisabled
+	// ★ 2026-12-15：node_probe **瞬时**子族 ⇒ 与绑定级/凭据级瞬时冷却
+	// ★ **同一个客户端令牌**（都「会自行恢复」⇒ 503 ＋ Retry-After ＋ 可重试）。
+	// ★ ★ 211 生产库只读实测：node_probe 闸 1,418 行里约 **80%** 属这一族 ⇒
+	// ★ 旧口径把这 80% 说成「重试没用」是**事实错误**。
+	case CauseClassNodeProbeTransient:
+		return ClientCauseUpstreamCooling
 	case CauseClassCredentialMissing:
 		return ClientCauseCredentialMissing
 	case CauseClassProviderTenant:
@@ -758,6 +901,12 @@ func (b EmptyCandidateBreakdown) ClientCauses() []string {
 	// ★ 否则客户端会先看到「已被运维停用」那种**反向**指引。
 	if b.BlockedByCredentialCooling > 0 {
 		add(CauseClassCredentialCooling)
+	}
+	// ★ 2026-12-15：node_probe **瞬时**子族同样是「会自行恢复」的一类 ⇒
+	// ★ 同一个客户端令牌 ⇒ 也排在最前 ⇒ 否则客户端会先看到「已被运维停用」
+	// ★ 那种**反向**指引（而实测 80% 的 node_probe 闸属这一族）。
+	if b.BlockedByNodeProbeTransient > 0 {
+		add(CauseClassNodeProbeTransient)
 	}
 	for _, g := range b.rankedGates() {
 		add(g.class)
@@ -847,5 +996,11 @@ func emptyCandidateScanTargets(b *EmptyCandidateBreakdown) []any {
 		&b.BlockedByExpiredUnrecovered,
 		// ★ L426 轮补的第 15 道闸（追加在最后一列 ⇒ 与 SQL 终端 SELECT 逐位同序 ★）。
 		&b.BlockedByCredentialCooling,
+		// ★ 2026-12-15：node_probe 闸的瞬时 / 永久分族（追加在最后两列 ★）。
+		// ★ ★ 顺序与 SQL 终端 SELECT **逐位同序** ★（列序钉盯着 ★）。
+		&b.BlockedByNodeProbeTransient,
+		&b.BlockedByNodeProbePermanent,
+		// ★ node_probe 瞬时子族的退避到期时刻（最后一列 ★）。
+		&b.NodeProbeRecoverAtUnix,
 	}
 }
