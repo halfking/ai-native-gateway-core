@@ -66,6 +66,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/kaixuan/llm-gateway-go/internal/gocache"
 )
 
 // gocacheFPProcessCallRE 认「**确实存在进程调用入口**」的形态。
@@ -348,7 +350,13 @@ func gocacheFPDumpScopeAndDiff(t *testing.T) string {
 	cmd := exec.Command("go", "test", "./scripts/ursmcheck/",
 		"-run", "TestScriptFamilyCompileSitesUseDedicatedGoCache")
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "GOCACHE_GATE_SCOPE_DUMP="+dst)
+	// ★ ★★ 子进程**必须走专用构建缓存**（★ `internal/gocache` ⇒ 目录约定只有
+	// ★ ★★ 一份：`.build-local/.gocache-<purpose>` ⇒ ★ 该层已在 .gitignore ★★）
+	// ★ ★★ 否则它会往**用户的全局缓存**里写「随树变化而失效」的一次性产物
+	// ★ ★★ ⇒ ★ 仓内那道 `TestGoToolchainSubprocessesUseDedicatedGoCache`
+	// ★ ★★ 会当场抓到这里（★ 本轮实测：它确实抓到了 ★★）。
+	cmd.Env = append(gocache.Env(root, "gocache-fp-probe"),
+		"GOCACHE_GATE_SCOPE_DUMP="+dst)
 	_ = cmd.Run()
 	raw, err := os.ReadFile(dst)
 	if err != nil {
