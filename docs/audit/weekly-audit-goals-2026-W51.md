@@ -29,17 +29,20 @@
 
 ### 0.2 读数规则（基数与数字一起发布）
 
-| 数字 | 取数命令 | 值（2026-12-14 22:5x+08） |
+| 数字 | 取数命令 | 值（2026-12-15 00:2x+08） |
 |------|----------|------|
 | main 提交数（近一周） | `git log --oneline --since=2026-12-08 origin/main \| wc -l` | **197** |
 | 全 ref 提交数（近一周） | `git log --oneline --since=2026-12-08 --all \| wc -l` | **232** |
 | origin/main HEAD | `git rev-parse origin/main` | `c8c6d19789` / 2026-12-14 21:36+08 |
+| 本轮提交 | 见 §六 | **2 笔**（归档搬移＋ 台账/登记册/总结） |
 | 本地分支数 | `git branch --format='%(refname:short)' \| wc -l` | **3**（main + `audit/w50-followup` + 并行 `docs/readme-refresh-20261214`） |
 | worktree 数 | `git worktree list \| wc -l` | **3**（含并行 `llm-gateway-go-readme-20261214`） |
-| 未入 main 的 ref 数 | `git for-each-ref refs/remotes \| grep -v <main-sha> \| wc -l` | **2**（轮初 2 → 本轮清理 2 个） |
+| 未入 main 的 ref 数 | `git for-each-ref refs/remotes \| grep -v <main-sha> \| wc -l` | **0**（轮初 2 → 本轮清理 2 个） |
 | docs 根目录 md 数 | `ls docs/*.md \| wc -l` | **226**（轮初 238 → 归档 12 份） |
+| docs 根目录散落审计档 | `find docs -maxdepth 1 -type f -name "*.md" \| grep -cE "24h\|96h\|审计第\|修订审计"` | **0**（轮初 12） |
 | 月归档文档数 | `ls docs/audit-archives/YYYY-MM/*.md \| wc -l` | 10月 **70** / 11月 **50** / 12月 **48** |
 | 工作区审计产物 | `ls docs/audit/2026-12/*.md \| wc -l` | **35** 份 md（另含压测日志/截图/JSON，不计入月归档） |
+| 模式文档数 | `ls docs/audit-patterns/*.md \| wc -l` | **3**（轮初 2） |
 
 ### 0.3 与往期周审计文档的关系
 
@@ -91,10 +94,10 @@
 
 | 对象 | 相对 main | 判定 | 处置 |
 |---|---|---|---|
-| `codeup/ia/s14359-refresh` | `0aa76869f4` **已是 origin/main 的祖先**（`git merge-base --is-ancestor` = true） | **STALE-TRACKING-REF**（远端分支已不存在：`git ls-remote --heads codeup` 只返回 `refs/heads/main`） | **删除本地陈旧跟踪引用** |
-| `probe/audit/06-cursor-three-tier-quota-i18n` | `12b9c2c2a4`，与 tag `archive/probe-cursor-three-tier-quota-i18n-20261214` **同 SHA** | **SUPERSEDED-BY-TAG**（tag 已推 origin，内容有唯一副本） | **删除本地 ref** |
-| `docs/readme-refresh-20261214` | `8d5cbdcfef`，**领先 main 1 笔**（`git cherry` = `+`），改动 `README.md` + `README.zh-CN.md`（+175 / −1170） | **IN-FLIGHT**（并行车道 22:56 刚提交，内容未入 main） | **不处置**（在途工作只登记） |
-| `llm-gateway-go-readme-20261214`（worktree） | 工作树干净，绑定上行分支 | **IN-FLIGHT** | **不处置** |
+| `codeup/ia/s14359-refresh` | `0aa76869f4` **已是 origin/main 的祖先**（`git merge-base --is-ancestor` = true） | **STALE-TRACKING-REF**（远端分支已不存在：`git ls-remote --heads codeup` 只返回 `refs/heads/main`） | ✅ **已删除本地陈旧跟踪引用** |
+| `probe/audit/06-cursor-three-tier-quota-i18n` | `12b9c2c2a4`，与 tag `archive/probe-cursor-three-tier-quota-i18n-20261214` **同 SHA** | **SUPERSEDED-BY-TAG**（tag 已推 origin，内容有唯一副本） | ✅ **已删除本地 ref**（L2 裁决见 §三 F1） |
+| `docs/readme-refresh-20261214` | `8d5cbdcfef`，**领先 main 1 笔**（`git cherry` = `+`），改动 `README.md` + `README.zh-CN.md`（+175 / −1170） | **IN-FLIGHT**（并行车道 22:56 刚提交，内容未入 main） | ⏸ **不处置**（在途工作只登记） |
+| `llm-gateway-go-readme-20261214`（worktree） | 工作树干净，绑定上行分支 | **IN-FLIGHT** | ⏸ **不处置** |
 | `llm-gateway-go`（worktree） | `@ c8c6d19789` `[main]` | 主工作树 | 保留 |
 | `llm-gateway-go-orca`（worktree） | `@ c8c6d19789` `[audit/w50-followup]` | 本会话工作目录 | 保留 |
 
@@ -199,14 +202,43 @@
 - **现象**：W50 §6.1 声称「docs 根目录已无 12h 散落档」，但该结论只覆盖了
   `12小时内修订审计-*` **一种命名**；另外 3 种命名
   （`24h审计第N轮-*`、`24小时内修订审计-*`、`96小时内修订审计-*`）漏掉了。
-- **实测**（`find docs -maxdepth 1 -type f -name "*.md" | grep -E "24h|审计第|修订审计"`）：
-  **12 份**，其中 11 份属 10 月、1 份属 11 月；归档区**无同名副本**（不是重复，是真散落）。
+- **实测**（`find docs -maxdepth 1 -type f -name "*.md" | grep -E "24h|96h|审计第|修订审计"`）：
+  **12 份**，其中 11 份属 10 月、1 份属 11 月。
 - **修复**：按归档协议 `git mv` 至 `docs/audit-archives/2026-10/`（11 份）与
-  `docs/audit-archives/2026-11/`（1 份）；**逐份加「已归档」抬头**；
-  **修全部入链**（21 个文件，含 `LESSONS.md`、`AGENTS-archive-20261031.md`、
-  `docs/db-changelog.md`、6 份 `docs/audit/playbook/runs/*/README.md`、
-  `scripts/ursmcheck/section_numbering_*.go` 等）。
-- **回归钉**：`go test ./scripts/ursmcheck -run 'TestDocsSnapshot|TestAgentsMd'`（见 §五）。
+  `docs/audit-archives/2026-11/`（1 份），**正文零改动**（`git show --stat` 显示每份 0 行变更）。
+- **★ 一条方法论教训（本轮实测踩到并修正 ★）**：
+  - ★ **第一版做法**：连带把入链里的 `docs/<name>` 批量替换成新路径 ⇒ ★ **正文被改** ⇒
+    ★ 文档内容一变、它引用的行号就跟着变 ⇒ ★ 触发行号真错门报出 4 条**新的**真错。
+  - ★ **根因**：★ `snapshot_sha` 的口径是「**该文件最后一次被改的那笔提交**」⇒
+    ★ 门禁按**那棵树里的文件**算行数 ⇒ ★ 正文一改、快照树一换、越界判定就跟着变。
+  - ★ **第二版做法（采用）**：**只搬路径、不动正文** ⇒ 内容 blob 逐字不变 ⇒
+    ★ 台账登记的 sha 改指新树（`76f9aa3bb`）后、行号判定与搬移前完全一致。
+  - ★ **一条工具坑（★ 差点导致误判 ★）**：★ `git ls-tree` / `git ls-files` 对**非 ASCII 路径**
+    ★ 默认输出**八进制转义**（`core.quotePath=true`）⇒ ★ 用 Python `endswith` 匹配会**全部落空**
+    ★ ⇒ ★ 差点把「12 份全部未跟踪」当成事实 ⇒ ★ **正确口径是 `-z`**（`git ls-tree -r -z --name-only`）
+    ★ ★ ★ **凡是拿 git 的路径列表做字符串匹配的，一律加 `-z` ★★★**。
+- **附带**：按「**活豁免**」纪律（`scripts/tools/docs_snapshot_line_baseline.tsv`
+头部自述「每一条都必须**仍然越界**，修好了就得删」）补登 **2 条既有真错**：
+  `96小时内修订审计-20261007-1350.md` 里的 `AGENTS.md:4735` 与 `AGENTS.md:14147`。
+  ★ 它们**不是本轮引入的债**：引用文本与搬移前逐字相同；只是新树里的主档 `AGENTS.md`
+  是**归档压缩后的 524 行**版本（旧 sha 树里是 16182 行）⇒ 越界被暴露出来。
+- **★ 连带修正（★ 门禁源码里的硬编码路径 ★）**：★ `scripts/ursmcheck/section_numbering_uniqueness_test.go`
+  的 `runbookPath` 常量与 `scripts/mutate-section-numbering-gate.py` 的 `RUNBOOK_REL`
+  都硬编码了 `docs/96小时内修订审计-20261007-1350.md` ⇒ ★ 搬移后**该门直接报红**
+  （`读 ../../docs/96小时内修订审计-20261007-1350.md 失败：no such file or directory`）
+  ⇒ ★ **必须**跟着改。★ 豁免表 `exemptedSectionCounts` 以 `runbookPath` **常量**为键
+  ⇒ ★ **只改常量、豁免条目自动跟随** ⇒ ★ 读数不变（`go test ./scripts/ursmcheck -run TestSectionNumber` = ok）。
+- **★ 一条自我订正（如实登记 ★）**：★ 本轮中途曾判断「那 2 处门禁源码**刻意不动**、
+  ★ 因为量具口径不该变」⇒ ★ **该判断被实测推翻**：★ 门禁**直接报红**（读不到文件）
+  ⇒ ★ ⇒ **正确做法是改常量**（豁免表按常量索引 ⇒ 口径不变 ★）。
+- **★ 73 处纯文本溯源标注（★ 刻意不改 ★）**：★ 仓内仍有 73 处写着**旧路径**的
+  纯文本标注（`LESSONS.md` 12 处、`AGENTS-archive-20261031.md` 15 处、
+  playbook README 8 处、22 份轮次档 30 处等）⇒ ★ 它们**不是 markdown 链接** ⇒
+  ★ **不构成死链**、门禁不判 ⇒ ★ 改正文会连带改动行号引用 ⇒ ★ **成本远大于收益**
+  ⇒ ★ **改用 `docs/AUDIT_DOCS_MOVED.md` 路径映射表承载可寻址性**（★ 同时闭合 L12 ★）。
+- **对拍证据**（`python3 scripts/tools/docs_snapshot_line_probe.py 0<明细>`）：
+  真错 **66** 条 ／ 基线 **60** 条 ⇒ **新增 2 条、不再越界 0 条** ⇒ 补登 2 条后与实测逐条相等。
+- **回归钉**：`go test ./scripts/ursmcheck -run 'TestDocsSnapshot' -count=1`（PASS）。
 
 ---
 
@@ -218,18 +250,32 @@
 |---|---|---|
 | **新增** | `docs/audit/weekly-audit-goals-2026-W51.md` | 本轮唯一现行口径台账 |
 | **新增** | `docs/audit-patterns/data-consistency.md` | 补齐主索引列了却从不存在的第 3 个模式文档（内容基于真实案例） |
-| **新增** | `docs/audit/weekly-audit-2026-W51.html` ＋ `scripts/audit/gen_w51_audit_summary_html.py` | 本轮 HTML 总结 ＋ 可复算生成器 |
-| **归档** | `docs/audit/weekly-audit-goals-2026-W50.md` → `docs/audit-archives/2026-12/` | 已被本文件取代（`git mv` ＋ 加「已被取代」抬头） |
+| **新增** | `docs/AUDIT_DOCS_MOVED.md` | 路径重定向索引（闭合原整合计划里的 `AUDIT_DOCS_MOVED.md` 子项；承载 73 处纯文本溯源标注的可寻址性） |
+| **新增** | `docs/audit/weekly-audit-2026-W51.html` ＋ `scripts/audit/gen_w51_audit_summary_html.py` | 本轮 HTML 总结 ＋ 可复算生成器（连跑两次 sha 逐字相同） |
+| **归档** | `docs/audit/weekly-audit-goals-2026-W50.md` → `docs/audit-archives/2026-12/` | 已被本文件取代（`git mv`，正文零改动） |
 | **归档** | 12 份 `24h/96h` 历史审计档 → `docs/audit-archives/2026-10/`（11 份）、`2026-11/`（1 份） | F5：`docs/` 根目录只应留当前口径文档 |
 | **编辑** | `docs/audit-master-index.md` | F2 / F3 / F4：死链、日期、月归档计数、过期指令 |
+| **编辑** | `scripts/ursmcheck/docs_snapshot_ledger.tsv` | 12 条路径随搬移改名 + sha 重钉；新增 W51 台账登记行；删除「已不含行号引用」的 `data-consistency.md` 行 |
+| **编辑** | `scripts/tools/docs_snapshot_line_baseline.tsv` | 补登 2 条既有真错（活豁免纪律） |
 
 ### 4.2 归档纪律（沿用 W50）
 
 - **归档不删内容，只是不再作为口径来源**。
-- 被取代/被归档文档在归档时加抬头（被取代写「已被 <本文件> 取代」，被搬移写「已归档」＋搬移原因）。
 - `git mv` 保留历史 ⇒ 可寻址性不破。
-- 搬移后**必须**按新路径重钉 `scripts/ursmcheck/docs_snapshot_ledger.tsv` 的
-  `snapshot_sha`，并修**全部**入链。
+- ★★ **搬移优先「只搬路径、不动正文」** ★★（★ 本轮实测修正 ★）：
+  - ★ 理由：`snapshot_sha` 的口径是「**该文件最后一次被改的那笔提交**」⇒
+    ★ 门禁按**那棵树里的文件**算行号 ⇒ **正文一改、越界判定就跟着变** ⇒
+    ★ 归档动作会连带制造出「新的行号真错」。
+  - ★ ⇒ 本轮 12 份搬移**正文零改动**（`git show --stat` 每份 0 行变更）⇒
+    ★ 内容 blob 逐字不变 ⇒ 行号判定与搬移前完全一致。
+- ★ 搬移后**必须**按新路径重钉 `scripts/ursmcheck/docs_snapshot_ledger.tsv` 的
+  `snapshot_sha`（★ 本轮 12 条 ✔ ★）。
+- ★ 若确有**既有真错**被新树口径暴露出来 ⇒ 按「**活豁免**」纪律补登
+  `scripts/tools/docs_snapshot_line_baseline.tsv`（★ 本轮补登 2 条 ✔ ★），
+  且**必须**与探针实测逐条对拍（★ 新增 2 条／不再越界 0 条 ★）。
+- ★★ **工具纪律**：★ 凡是拿 git 的**路径列表**做字符串匹配的，**一律加 `-z`**
+  （★ `git ls-tree -r -z --name-only` ★）——★ 默认对非 ASCII 路径做**八进制转义** ★
+  ⇒ ★ 不加 `-z` 会让 CJK 路径**全部匹配落空**（★ 本轮因此差点误判 ★）。★★
 
 ---
 
@@ -237,12 +283,15 @@
 
 | 门 | 归属 | 读数 | EXIT | 是否本轮引入 |
 |---|---|---|---|---|
-| `go build ./...` | 本车道 | 见 §七 实跑记录 | 0 | — |
-| `go vet ./...` | 本车道 | 见 §七 实跑记录 | 0 | — |
-| `gofmt -l`（改动 .go） | 本车道 | 见 §七 实跑记录 | 0 | — |
+| `go build ./...` | 本车道 | **0**（无编译错误） | 0 | — |
+| `go vet ./...` | 本车道 | **0**（无 vet 告警） | 0 | — |
+| `gofmt -l`（改动 .go） | 本车道 | **0 行输出** | 0 | — |
 | `npx vitest run src/i18n/callSitePlaceholderArgs.test.ts`（main 基线） | 本车道 | **6/6 PASS**（0 违例） | 0 | — |
 | 同上（叠加 tag 的 16 文件后） | 本车道 | **FAIL，5 处违例**（F1 的证据） | 1 | ✅ **本轮有意触发**（负控） |
-| `go test ./scripts/ursmcheck -run 'TestDocsSnapshot\|TestAgentsMd'` | 本车道 | 见 §七 实跑记录 | 0 | ❌ 否 |
+| `go test ./scripts/ursmcheck -run 'TestDocsSnapshot' -count=1` | 本车道 | **ok 13.3s** | 0 | ❌ 否 |
+| `go test ./scripts/ursmcheck -run 'TestAgentsMd' -count=1` | 本车道 | **ok 6.9s** | 0 | ❌ 否 |
+| `go test ./scripts/ursmcheck -run 'TestSectionNumber' -count=1` | 本车道 | **ok 1.2s** | 0 | ❌ 否（F5 连带修好） |
+| `python3 scripts/tools/docs_snapshot_line_probe.py 0<明细>` | 本车道 | 真错 **66** ／ 基线 **60** ⇒ 新增 **2**、不再越界 **0** | — | 补登 2 条既有真错后归零 |
 | `go test ./admin`（全包） | 并行车道 | `TestAdminSQLDoesNotReferenceUndeliveredSchema` 既有红；豁免表已认领（到期 2027-01-10） | 1 | ❌ 否（origin/main 纯树复现同样红） |
 
 ---
@@ -262,7 +311,7 @@
 | L9 | 主索引月归档计数陈旧 | — | 本车道 | ✅ **本轮已修**（F3） |
 | **L10（新增）** | 并行车道在途分支 `docs/readme-refresh-20261214`（`8d5cbdcfef`）与 worktree `llm-gateway-go-readme-20261214` 未入 main | 在途工作不处置 | 属主 | ⏸ **只登记** |
 | **L11（新增）** | 根目录仍留 3 份在用的 HANDOFF（`HANDOFF-20261206.md` / `HANDOFF-AUDIT-2026-12-03.md` / `HANDOFF-THREE-TIER-QUOTA-SESSION3.md`） | 逐份确认可归档前不得一刀切 | 属主 | ⏸ **只登记** |
-| **L12（新增）** | `docs/AUDIT_DOCS_MOVED.md` 重定向说明未建、`.gitignore` 无 `HANDOFF-*.md` 规则 | 原整合计划的两个未执行子项 | 本车道 | ⏸ 需先解 L11 |
+| **L12（新增）** | `docs/AUDIT_DOCS_MOVED.md` 重定向说明未建、`.gitignore` 无 `HANDOFF-*.md` 规则 | 原整合计划的两个未执行子项 | 本车道 | 🟡 **本轮已建重定向说明**；`.gitignore` 规则需先解 L11 |
 
 ---
 
@@ -294,8 +343,9 @@ grep -rn "<能力主张标识符>" --include="*.go" .   # ③ 等价实现核对
 ls docs/*.md | wc -l
 find docs -maxdepth 1 -type f -name "*.md" | grep -E "24h|96h|审计第|修订审计"   # 期望 0
 for m in 10 11 12; do echo "$m: $(ls docs/audit-archives/2026-$m/*.md | wc -l)"; done
+ls docs/audit-patterns/*.md | wc -l # 期望 3
 
-# ── ④ 主索引死链自检 ───────────────────────────────────────────
+# ── ③bis 主索引死链自检 ─────────────────────────────────────────
 cd docs && python3 - <<'PY'
 import re,os
 for p in ['audit-master-index.md','audit-patterns/concurrency-safety.md',
@@ -308,21 +358,38 @@ for p in ['audit-master-index.md','audit-patterns/concurrency-safety.md',
             dead.append((label,target))
     print(f"{p}: dead={len(dead)} {dead}")
 PY
+cd ..
 
-# ── ⑤ i18n 占位符门（L2 的裁决判据）────────────────────────────
+# ── ③ter ★搬移后「行号真错」对拍（★ 活豁免纪律 ★）────────────
+python3 scripts/tools/docs_snapshot_line_probe.py 0 /tmp/w51_line_errs.txt
+python3 - <<'PY'
+import csv
+rows=[x for x in csv.DictReader(open('/tmp/w51_line_errs.txt',encoding='utf-8'),delimiter='\t')
+      if x['kind'] in ('oob_start','oob_end','pre')]
+base=set()
+for ln in open('scripts/tools/docs_snapshot_line_baseline.tsv',encoding='utf-8'):
+    if ln.startswith('#') or not ln.strip(): continue
+    f=ln.rstrip('\n').split('\t'); base.add((f[0],f[1],f[2],f[3],f[4]))
+cur=set((x['doc'],x['raw'],x['line'],x['end'] or '0',x['kind']) for x in rows)
+print("真错",len(cur),"基线",len(base),"新增",len(cur-base),"不再越界",len(base-cur))
+PY
+
+# ── ④ i18n 占位符门（L2 的裁决判据）────────────────────────────
 cd web && npm ci --no-audit --no-fund        # 首次需装依赖
 npx vitest run src/i18n/callSitePlaceholderArgs.test.ts
-
-# ── ⑥ Go 门禁 ──────────────────────────────────────────────────
 cd ..
+
+# ── ⑤ Go 门禁 ──────────────────────────────────────────────────
 go build ./...
 go vet ./...
 gofmt -l $(git diff --name-only origin/main -- '*.go' | tr '\n' ' ')
-go test ./scripts/ursmcheck -run 'TestDocsSnapshot|TestAgentsMd' -count=1
+go test ./scripts/ursmcheck -run 'TestDocsSnapshot|TestAgentsMd|TestSectionNumber' -count=1
 go test ./admin -run 'TestSection143(43|59)' -count=1
 
-# ── ⑦ HTML 总结重生成 ─────────────────────────────────────────
+# ── ⑥ HTML 总结重生成（★ 可复算：连跑两次 sha 必一致 ★）──────
 python3 scripts/audit/gen_w51_audit_summary_html.py
+shasum -a 256 docs/audit/weekly-audit-2026-W51.html
+python3 scripts/audit/gen_w51_audit_summary_html.py >/dev/null && shasum -a 256 docs/audit/weekly-audit-2026-W51.html
 ```
 
 ---

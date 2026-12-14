@@ -93,7 +93,7 @@ import (
 
 const (
 	lessonsPath = "../../LESSONS.md"
-	runbookPath = "../../docs/96小时内修订审计-20261007-1350.md"
+	runbookPath = "../../docs/audit-archives/2026-10/96小时内修订审计-20261007-1350.md"
 )
 
 // exemptedSectionCounts = 【文件 → 节号 → 允许的出现次数】。

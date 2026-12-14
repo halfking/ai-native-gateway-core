@@ -71,3 +71,12 @@ docs/全面审计v3/2026-10-01/172-R89CH-F4闭环-NULL不等于0-自检key静默
 docs/全面审计v3/2026-10-01/74-R88G-cc-gateway与9router跨项目借鉴.md	README.md	1290	1296	oob_start	783781d447f26a21bd3a7a148daa6f46a39947f9
 docs/全面审计v3/README.md	ARCHITECTURE.md	120	0	pre	ebe22a9d9481b7caa94e0f270f94c149b469ae31
 docs/全面审计v3/README.md	README.md	1290	1296	oob_start	ebe22a9d9481b7caa94e0f270f94c149b469ae31
+
+# ★★★ 2026-12-15 W51 轮增补（2 条）★★：
+# ★   W51 轮把 12 份散落历史审计档搬进 docs/audit-archives/（★ 正文零改动 ★）⇒ ★ 台账登记的
+# ★   snapshot_sha 随之指向新树（76f9aa3bb）⇒ ★ 该树里的主档 AGENTS.md 是**归档压缩后的 524 行**版本
+# ★   （旧 sha 树里是 16182 行）⇒ ★ 文档里指向 AGENTS.md:4735／14147 的**两处既有陈旧引用**显形为越界。
+# ★   ⇒ 按「活豁免」纪律补登（★ 每条须仍越界 ★）；★ 这两条**不是本轮引入的债** ★
+# ★   （★ 引用文本与搬移前逐字相同 ★，★ 只是被新树的口径暴露 ★）。
+docs/audit-archives/2026-10/96小时内修订审计-20261007-1350.md	AGENTS.md	14147	0	oob_start	76f9aa3bb36778254c36e51b3fd431c23e6f095e
+docs/audit-archives/2026-10/96小时内修订审计-20261007-1350.md	AGENTS.md	4735	0	oob_start	76f9aa3bb36778254c36e51b3fd431c23e6f095e

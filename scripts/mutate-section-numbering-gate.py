@@ -57,7 +57,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # ⇒ ⇒ 残留门据此认定「本脚本会写它们」⇒ ⇒ 变异未还原时会被报红。
 GATE_REL = "scripts/ursmcheck/section_numbering_uniqueness_test.go"
 LESSONS_REL = "LESSONS.md"
-RUNBOOK_REL = "docs/96小时内修订审计-20261007-1350.md"
+RUNBOOK_REL = "docs/audit-archives/2026-10/96小时内修订审计-20261007-1350.md"
 
 GATE_TEST = "TestSectionNumber"
 
