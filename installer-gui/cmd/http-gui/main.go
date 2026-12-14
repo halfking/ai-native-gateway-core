@@ -112,11 +112,11 @@ func main() {
 //
 // ★★ 这个端点当前**没有**接到真正的安装逻辑 ★★
 //
-//	原实现读��配置后**直接返回 Success: true / "安装完成"**⇒
+//	原实现读取配置后**直接返回 Success: true / "安装完成"**⇒
 //	⇒ UI 会显示「安装完成」，★ 而磁盘上什么都没装 ★
 //	⇒ 这是**假成功**：★ 比直接报错更坏，★ 因为它会让用户以为装好了 ★
 //	⇒ 现在改为**明确返回「未接线」**（501）：★ 诚实失败 ★
-//	⇒ 真正接线的待办见 docs/12小时内修订审计-2026-12-06-0745.md §4（★ P0-8 ★）。
+//	⇒ 真正接线的待办见 docs/audit-archives/2026-12/12小时内修订审计-2026-12-06-0745.md §4（★ P0-8 ★）。
 func handleInstall(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)

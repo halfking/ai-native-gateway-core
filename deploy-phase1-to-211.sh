@@ -5,6 +5,19 @@
 
 set -e  # 遇到错误立即退出
 
+# ★ 专用构建缓存（2026-12-14 12h 审计轮补）：接仓内共享入口 scripts/lib/gocache.sh
+# ★ 的 gocache_use ⇒ ★ 本脚本的 go build 不再写进**用户默认 GOCACHE**
+# ★ （失败安全语义与 _fpslot-make-cipher.sh／scripts/ia-preview-up.sh 逐字同款：
+# ★   专用目录建不出来或不可写时**不 export** ⇒ ⇒ 宁可漏隔离也不许把脚本弄坏）。
+__gocache_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)" || __gocache_dir=""
+while [ -n "$__gocache_dir" ] && [ ! -f "$__gocache_dir/scripts/lib/gocache.sh" ] && [ "$__gocache_dir" != "/" ]; do
+  __gocache_dir="$(dirname "$__gocache_dir")"
+done
+if [ -n "$__gocache_dir" ] && [ -f "$__gocache_dir/scripts/lib/gocache.sh" ]; then
+  . "$__gocache_dir/scripts/lib/gocache.sh"
+  gocache_use script
+fi
+
 SERVER="192.168.31.211"
 DEPLOY_USER="root"  # 根据实际情况修改
 APP_NAME="llm-gateway"
@@ -18,7 +31,9 @@ echo "开始时间: $(date)"
 # Step 1: 本地交叉编译
 echo ""
 echo "Step 1: 本地交叉编译（linux/amd64）..."
-cd /Users/niuer/workspace/ai-native-tools/llm-gateway/llm-gateway-go
+# ★ 仓根按脚本自身位置定位（2026-12-14 12h 审计轮补）：原写法硬编码
+# ★ `/Users/niuer/workspace/...`（★ 别人的家目录路径 ★）⇒ ★ 本机跑必失败。
+cd "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 GOOS=linux GOARCH=amd64 go build -o ${BINARY_NAME}-linux-amd64 ./cmd/server/main.go
 if [ $? -ne 0 ]; then
     echo "❌ 编译失败"

@@ -1,5 +1,15 @@
 # TokenPlan 额度优先路由系统 - Phase 2 验收报告
 
+> ★★ **2026-12-14（12h 审计轮）状态订正 ★★
+> ★ 本报告原写作「Phase 2 完成（整合代码已上线）」「L1 缓存已部署」★★
+> ★ 实测（2026-12-14 12h 审计轮）：★ **整链未接线** ★★
+> ★ ① `go list -deps ./cmd/gateway` ⇒ **无** `internal/routing/quota` 命中 ⇒ 不在网关二进制里；
+> ★ ② `scripts/audit/asset/admin-routes.txt`（848 行）⇒ **无** `/api/admin/quota/*` ⇒ 端点未注册；
+> ★ ③ `migrations/V023__supplier_billing_aggregates.sql` ⇒ 在仓根 `migrations/`、**不在投递通道** `sql/migrations/startup/` ⇒ 表不会被建；
+> ★ ④ 全仓 `grep 'INSERT INTO supplier_billing_aggregates'` ⇒ **0 命中** ⇒ **无写侧**、运行时恒读到空集。
+> ★ ⇒ ⇒ **本报告描述的是「代码已写完、尚未接线」** ⇒ ★ 验收流程在接线前**不可执行** ★
+> ★ ⇒ 详细发现与待拍板项见 `docs/12小时内修订审计-2026-12-14-0750.md` §三 F-P0-2 / §五 O2。
+
 > **战役编号**：01-tokenplan-quota-routing  
 > **验收时间**：2026-12-12 15:50:00  
 > **验收人员**：QA 工程师、审查者、实现者  
@@ -319,7 +329,7 @@ go test -v -tags=e2e ./tests/e2e/quota_routing_phase2_test.go -run TestE2E
 **任务描述**：在生产环境部署 quota-aware routing，验证实际成本节省
 
 **前置条件**：
-- Phase 2 完成（整合代码已上线）
+- ★★ Phase 2 **未接线**（★ 2026-12-14 12h 审计轮订正 ★）：★ 整合代码在仓内、但**不在网关二进制依赖图**里（★ `go list -deps ./cmd/gateway` 无 `internal/routing/quota` 命中 ★）⇒ ★ 端点未注册 ＋ 迁移未进投递通道 ＋ **无写侧** ⇒ ★ **本验收流程当前无法执行** ★★
 - Feature flag 切换到 true（生产环境）
 - 监控告警已配置
 
@@ -346,8 +356,8 @@ go test -v -tags=e2e ./tests/e2e/quota_routing_phase2_test.go -run TestE2E
 | 风险项 | 严重程度 | 缓解措施 |
 |--------|---------|---------|
 | 纯 tokenplan 场景成本反而增加 | 低 | Phase 3 移除或重新设计此场景 |
-| 高 QPS 下 quota 查询性能 | 中 | Phase 1 L1 缓存已部署（60s TTL），满足当前需求 |
-| 误用导致回滚 | 低 | Feature flag 默认 false，需主动启用 |
+| 高 QPS 下 quota 查询性能 | 中 | ★ Phase 1 L1 缓存（`QuotaCache`）**代码在仓内、但未接线**（★ 2026-12-14 12h 审计轮订正 ★）⇒ ★ 本项在接线前**无法评估** |
+| 误用导致回滚 | 低 | Feature flag 默认 false，需主动启用 ★ ★（★ 2026-12-14：★ 全仓**未发现**该 flag 的读点/设置点 ⇒ ★ 此行描述的机制**尚不存在**、★ 实际回滚手段只有「不部署」 ★）★★ |
 
 ### 10.2 建议
 

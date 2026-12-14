@@ -1,12 +1,27 @@
-<!-- ★★ 2026-12-12 12h 审计轮 · Marketplace 链路**未接线** ★★
-     ① 后端 /api/v1/marketplace/* 无任何 Go 实现（本页请求必然 404）；
-     ② 前端从未注册路由（本页不可达）；
-     ③ 本组件内是硬编码占位数据，安装/卸载无真实副作用。
-     ⇒ 本页是「占位实现」不是「可用功能」；待属主拍板「落地后端 or 整条摘除」。
-     ⇒ 页面上任何"已安装/可购买"字样都不代表真实状态。 -->
+<!-- ★★ 2026-12-12 12h 审计轮 · Marketplace 链路的真实状态（2026-12-14 12h 审计轮订正）★★
+     ★ 2026-12-14 订正（★ 原注释与代码状态相反、且是**反向误导** ★）：
+       ① 后端 /api/v1/marketplace/* **已有 Go 实现**（admin/marketplace.go 的 5 个 handler）
+          ⇒ 原注释「无任何 Go 实现、必然 404」不成立；
+       ② 本页**已注册路由**（web/src/router.ts 的 /marketplace）⇒ 原注释「不可达」不成立；
+       ③ ★★ 但那 5 个 handler 返回的是**硬编码 mock**（0 次 DB 访问）⇒ 且自 2026-12-14 起
+          **缺省关闭**（LLM_GATEWAY_MARKETPLACE_ENABLED=1 才开）⇒ 生产上返回 503。
+     ★★ 本页仍是「占位实现」不是「可用功能」★★
+     ⇒ 页面上任何"已安装/可购买"字样都不代表真实状态 ⇒ 故模板顶部有明确告警条。
+     ⇒ 待属主拍板：「真接后端 or 整条摘除」（见 docs/12小时内修订审计-2026-12-14-*.md §五）。 -->
 
 <template>
   <div class="marketplace-list">
+    <!-- ★ 2026-12-14 12h 审计轮补：占位数据必须**在页面上说清楚** ⇒ ★
+         否则用户会把「已安装 / 下载量 / 评分」当成真实插件状态 ★ -->
+    <el-alert
+      type="warning"
+      :closable="false"
+      show-icon
+      title="插件市场尚未接入真实后端"
+      description="下列条目为占位示例数据，不代表任何已安装或可购买的真实插件；插件市场 mock API 默认关闭。"
+      class="marketplace-notice"
+    />
+
     <div class="search-filter">
       <el-input
         v-model="searchQuery"
@@ -79,7 +94,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { ElButton, ElCard, ElCol, ElEmpty, ElInput, ElMessage, ElOption, ElRow, ElSelect, ElTag } from 'element-plus'
+import { ElAlert, ElButton, ElCard, ElCol, ElEmpty, ElInput, ElMessage, ElOption, ElRow, ElSelect, ElTag } from 'element-plus'
 
 interface MarketplacePlugin {
   plugin_id: string
@@ -131,17 +146,13 @@ function handleViewDetails(pluginId: string) {
 }
 
 async function handleInstall(pluginId: string) {
-  try {
-    loading.value = true
-    // TODO: Call install API
-    await new Promise(resolve => setTimeout(resolve, 1000))
-    ElMessage.success('插件安装成功')
-    await loadPlugins()
-  } catch (error) {
-    ElMessage.error('插件安装失败')
-  } finally {
-    loading.value = false
-  }
+  // ★ 2026-12-14 12h 审计轮修：★ 原实现是「sleep 1s ⇒ 弹『插件安装成功』」★
+  // ★ ⇒ ★ 那是**假成功**（★ 与 installer-gui 那处同款病根 ★：★ 比直接报错更坏、
+  // ★   因为它会让用户以为装好了 ★）★ ⇒ ★ 改成**如实告知尚未接入** ★
+  // ★ ⇒ 真接后端后，这里应改为调用 web/src/api/marketplace.ts 的 installPlugin ★
+  // ★   （★ 该客户端本轮已把请求形态改成后端真实形态：POST /install + body ★）★。
+  ElMessage.warning('插件市场尚未接入真实后端，当前为占位数据，暂不能安装')
+  void pluginId
 }
 
 async function loadPlugins() {
@@ -185,6 +196,10 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.marketplace-notice {
+  margin-bottom: 16px;
+}
+
 .marketplace-list {
   padding: 16px;
 }

@@ -36,7 +36,7 @@ func TestReorderByQuotaAwareness_FlagDisabled(t *testing.T) {
 
 	// Test cases: flag disabled scenarios
 	testCases := []struct {
-		name     string
+		name      string
 		flagValue string
 	}{
 		{"flag unset", ""},

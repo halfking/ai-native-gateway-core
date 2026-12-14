@@ -3,6 +3,7 @@ package admin
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -10,6 +11,32 @@ import (
 
 	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
+
+// ★★★ marketplaceMockEnabled —— 插件市场 **mock API** 的挂载开关 ★★★
+//
+// ★ 2026-12-14 12h 审计轮补（P0）★★
+// ★ 【问题】本文件的 5 个 handler 返回的是**硬编码 mock 数据**（★ mockMarketplacePlugins
+// ★   ＝ 3 条写死的插件；mockMyPlugins ＝ 1 条写死的「已购买」记录 ★）⇒ ★ 全文件
+// ★   **0 次** DB 访问（★ grep sql./pgx/QueryRow/Exec ＝ 0 ★）⇒ ★ 数据不落库、
+// ★   进程重启即丢；而 cmd/gateway/main.go **无条件注册**这 5 条路由
+// ★   （★ 无 build tag、无 dev 判定、无 feature flag ★）⇒ ⇒ ★ **生产上把
+// ★   「写死的假插件」当真实插件事实发出去** ★ ★。
+// ★ 【为什么缺省关而不是直接删】★ 整条链的去留属**属主拍板项**
+// ★   （★ 见 docs/12小时内修订审计-2026-12-12-0745.md §五 O1 ★）⇒ ★ 本轮
+// ★   **不代删** ⇒ ★ 但「缺省开着、拿假数据当真的」这个**事实**必须先止住 ★。
+// ★ 【口径】★ **缺省关** ⇒ 生产上这 5 个端点返回 503 + 明确 code ⇒
+// ★   既不泄露假插件、也不把「路径写错」和「功能未启用」混为一谈。
+// ★ 【打开方式】★ `LLM_GATEWAY_MARKETPLACE_ENABLED=1`（★ 仅演示环境用 ★）。
+func marketplaceMockEnabled() bool {
+	return os.Getenv("LLM_GATEWAY_MARKETPLACE_ENABLED") == "1"
+}
+
+// marketplaceDisabledResponse 是「mock 市场未启用」的统一应答。
+func marketplaceDisabledResponse(w http.ResponseWriter) {
+	respPkg.WriteJSONErrorWithCode(w, http.StatusServiceUnavailable,
+		"marketplace_not_enabled",
+		"plugin marketplace is not enabled (mock implementation; set LLM_GATEWAY_MARKETPLACE_ENABLED=1 to enable)", nil)
+}
 
 // MarketplacePlugin represents a plugin available in the marketplace
 type MarketplacePlugin struct {
@@ -278,6 +305,12 @@ func timePtr(t time.Time) *time.Time {
 
 // HandleListMarketplacePlugins handles GET /api/v1/marketplace/plugins
 func HandleListMarketplacePlugins(w http.ResponseWriter, r *http.Request) {
+	// ★ mock 市场缺省关（2026-12-14 12h 审计轮补）：见 marketplaceMockEnabled 的说明
+	if !marketplaceMockEnabled() {
+		marketplaceDisabledResponse(w)
+		return
+	}
+
 	query := strings.ToLower(r.URL.Query().Get("q"))
 	category := r.URL.Query().Get("category")
 	sortBy := r.URL.Query().Get("sort")
@@ -329,6 +362,12 @@ func HandleListMarketplacePlugins(w http.ResponseWriter, r *http.Request) {
 
 // HandleGetMarketplacePlugin handles GET /api/v1/marketplace/plugins/:id
 func HandleGetMarketplacePlugin(w http.ResponseWriter, r *http.Request) {
+	// ★ mock 市场缺省关（2026-12-14 12h 审计轮补）：见 marketplaceMockEnabled 的说明
+	if !marketplaceMockEnabled() {
+		marketplaceDisabledResponse(w)
+		return
+	}
+
 	pluginID := r.PathValue("id")
 
 	for _, p := range mockMarketplacePlugins {
@@ -357,6 +396,12 @@ const maxMarketplaceRequestBodyBytes = 1 << 20 // 1 MiB
 
 // HandlePurchasePlugin handles POST /api/v1/marketplace/purchase
 func HandlePurchasePlugin(w http.ResponseWriter, r *http.Request) {
+	// ★ mock 市场缺省关（2026-12-14 12h 审计轮补）：见 marketplaceMockEnabled 的说明
+	if !marketplaceMockEnabled() {
+		marketplaceDisabledResponse(w)
+		return
+	}
+
 	var req PurchaseRequest
 	r.Body = http.MaxBytesReader(w, r.Body, maxMarketplaceRequestBodyBytes)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -425,6 +470,12 @@ func HandlePurchasePlugin(w http.ResponseWriter, r *http.Request) {
 
 // HandleInstallPlugin handles POST /api/v1/marketplace/install
 func HandleInstallPlugin(w http.ResponseWriter, r *http.Request) {
+	// ★ mock 市场缺省关（2026-12-14 12h 审计轮补）：见 marketplaceMockEnabled 的说明
+	if !marketplaceMockEnabled() {
+		marketplaceDisabledResponse(w)
+		return
+	}
+
 	var req InstallRequest
 	r.Body = http.MaxBytesReader(w, r.Body, maxMarketplaceRequestBodyBytes)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -475,6 +526,12 @@ func HandleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 
 // HandleListMyPlugins handles GET /api/v1/marketplace/my-plugins
 func HandleListMyPlugins(w http.ResponseWriter, r *http.Request) {
+	// ★ mock 市场缺省关（2026-12-14 12h 审计轮补）：见 marketplaceMockEnabled 的说明
+	if !marketplaceMockEnabled() {
+		marketplaceDisabledResponse(w)
+		return
+	}
+
 	// Enrich my plugins with marketplace data
 	type EnrichedMyPlugin struct {
 		MyPlugin
