@@ -129,6 +129,16 @@ HTTP/SSE → middleware chain → protocol/IR normalization → session assignme
 
 ---
 
+## 🔌 可扩展
+
+- **进程插件** ✅：插件是任意语言写的可执行程序，通过 unix socket 提供 HTTP，并附 `plugin-manifest.json`。网关负责安装、ed25519 签名校验（`LLM_GATEWAY_PLUGIN_SIGNING_PUBKEY`）、启动、健康检查、API 代理、管理页面与设置表单挂载，并按授权模块启用。插件可获得的能力：`session.read`、`analytics.read`、`body.fetch`、`policy.serve`、`events.ingest`、`error-remediation`。示例：`plugins/hello`、`plugin-runtime/testdata/hello-plugin`、`cmd/upstream-cooldown-plugin`。
+- **代码内扩展** ✅：响应拦截链（`domains/hooks/response`）、HTTP 中间件链（`middleware/`）、热配置（`hotconfig`，30 秒生效）。
+- **路线图** 🔨：沙箱就绪后开放插件改写、拦截与工具执行能力；16 阶段进程内扩展点（`extpoints/`）进入主链路；插件 SDK。
+
+参考 [plugin-runtime/supervisor/README.md](plugin-runtime/supervisor/README.md)。
+
+---
+
 ## 🧠 会话治理
 
 大多数网关把每个请求当作孤立事件处理。AI Native Gateway 把**会话**作为治理的基本单元 —— 因为在编码 Agent 与长时助手的时代，一次"请求"往往不是事情的全部。

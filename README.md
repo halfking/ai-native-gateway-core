@@ -129,6 +129,18 @@ Scale snapshot (2026-12-04 code scan @f8e5499f4): **7,879 Go files · 4,700 test
 
 ---
 
+## 🔌 Extensibility
+
+The gateway is built to be extended by its users.
+
+- **Process plugins** ✅ — a plugin is any executable that speaks HTTP over a Unix socket and ships a `plugin-manifest.json`. The runtime installs it, verifies its ed25519 signature (`LLM_GATEWAY_PLUGIN_SIGNING_PUBKEY`), starts and health-checks it, proxies its API, mounts its admin pages and settings form, and enables it per license module. Plugins get read capabilities: `session.read`, `analytics.read`, `body.fetch`, `policy.serve`, `events.ingest`, `error-remediation`. Examples: `plugins/hello`, `plugin-runtime/testdata/hello-plugin`, `cmd/upstream-cooldown-plugin`.
+- **In-code extension** ✅ — response interceptor chain (`domains/hooks/response`), HTTP middleware chain (`middleware/`), hot-reloaded settings (`hotconfig`, 30 s).
+- **Roadmap** 🔨 — write capabilities for plugins (mutate / block / tool execution) once the sandbox ships; 16-phase in-process extension points (`extpoints/`) on the main path; plugin SDK.
+
+See [plugin-runtime/supervisor/README.md](plugin-runtime/supervisor/README.md).
+
+---
+
 ## 🧠 Session Governance
 
 Most gateways treat every request as an isolated event. AI Native Gateway treats the **session** as the unit of governance — because in the age of coding agents and long-running assistants, one "request" is rarely the whole story.
