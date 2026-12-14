@@ -34,7 +34,7 @@
 | main 提交数（近一周） | `git log --oneline --since=2026-12-08 origin/main \| wc -l` | **197** |
 | 全 ref 提交数（近一周） | `git log --oneline --since=2026-12-08 --all \| wc -l` | **232** |
 | origin/main HEAD | `git rev-parse origin/main` | `c8c6d19789` / 2026-12-14 21:36+08 |
-| 本轮提交 | 见 §六 | **2 笔**（归档搬移＋ 台账/登记册/总结） |
+| 本轮提交 | `git log --oneline origin/main..HEAD` | **6 笔**（归档搬移 1 ＋ 台账/索引/门禁 4 ＋ 补记对拍 1） |
 | 本地分支数 | `git branch --format='%(refname:short)' \| wc -l` | **3**（main + `audit/w50-followup` + 并行 `docs/readme-refresh-20261214`） |
 | worktree 数 | `git worktree list \| wc -l` | **3**（含并行 `llm-gateway-go-readme-20261214`） |
 | 未入 main 的 ref 数 | `git for-each-ref refs/remotes \| grep -v <main-sha> \| wc -l` | **0**（轮初 2 → 本轮清理 2 个） |
@@ -71,7 +71,7 @@
 |---|---|---|---|---|
 | 1.1 | 拉取主分支最新代码并合并到本地 | 远端分支刷新成功、本地分支与 `origin/main` 无落后 | `git fetch origin --prune --no-tags` 成功；`git rev-list --left-right --count main...origin/main` = **0/0** | ✅ |
 | 1.2 | 裁决上一轮未决遗留项 | L2 / L7 / L9 全部有明确裁决与证据 | 见 §三 F1 / F3 / F4 | ✅ |
-| 1.3 | 合并不得破坏并行车道工作 | 并行会话在途文件不被误提交 | 并行 `docs/readme-refresh-20261214`（@ `8d5cbdcfef`）**未被触碰** | ✅ |
+| 1.3 | 合并不得破坏并行车道工作 | 并行会话在途文件不被误提交 | 并行 `docs/readme-refresh-20261214`（@ `8d5cbdcfef`）**未被触碰**；★ 并行会话在窗口内新推 4 笔（`origin/main` 前进到 `0a5c085ea2`）⇒ ★ 本轮已 **rebase** 后再推（★ 台账重钉后复跑门禁全绿 ★） | ✅ |
 | 1.4 | 编译 + 测试修正发现的问题 | `go build ./...` rc=0；受影响包测试全绿 | 见 §五 | ✅ |
 
 ### 1.1 fetch 纪律（沿用 W50）
@@ -430,10 +430,16 @@ python3 scripts/audit/gen_w51_audit_summary_html.py >/dev/null && shasum -a 256 
 
 1. **零生产写、零部署、零容器重启** —— 本轮只读生产 ＋ 仓内改动。
 2. **未处置 L1 / L3 / L4 / L5** —— 均属主决策项或需部署授权，本轮只登记。
-3. **未处置 L10 / L11 / L12** —— 并行车道在途工作与根目录 HANDOFF 归档均需属主确认。
+3. **未处置 L10 / L11** —— 并行车道在途工作与根目录 HANDOFF 归档均需属主确认。
 4. **未做跨 49 仓普查** —— 那是 12-05 那份的口径，本轮范围已声明不含。
 5. **未实测 L6 的登记册刷新** —— 死线 2026-12-28，本轮未到。
-6. **未重跑 admin 全包对拍** —— 见 §五；该红归属并行车道且豁免表已认领。
+6. **未代改 `TestScriptFamilyCompileSitesUseDedicatedGoCache` 那条红**（★ §5.2 ★）：
+   ★ 根因在**量具的作用域判定**、不在陈旧计数 ⇒ ★修它要动量具与既有钉测 ⇒ ★ **需 owner 裁决** ★
+   ⇒ ★ 本轮**只登记**（★ 且如实登记「本轮让读数从 214 变 215」★）。
+7. **未改 73 处纯文本溯源标注**（★ 用 `docs/AUDIT_DOCS_MOVED.md` 路径映射表承载可寻址性 ★）
+   —— ★ 改正文会连带改动行号引用 ⇒ ★ 成本远大于收益 ★。
+8. **窗口说明**：★ 本轮在2026-12-14收尾、跨到 2026-12-15 ⇒ ★ 落在 W50 窗口内
+   ⇒ ★ 定性为 **W50 窗口的收尾轮**、沿用 W51 编号承接遗留项 ⇒ ★ **下一个真正的窗口是 12-15 → 12-21** ★。
 
 ---
 
