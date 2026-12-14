@@ -457,7 +457,72 @@ provider-specific 工具类型原样透传给上游，而 `glm-5.3-flash` 的上
 
 ---
 
-## 十一、未闭合项
+## 十一、245 宿主的 inode 耗尽（独立议题，与本轮修复无关）
+
+> 245 部署被一个**宿主文件系统**问题挡住。它不是本轮引入，也不是本轮修复
+> 的对象，但挡了 245 的上线 ⇒ 完整记录取证链与处置。
+
+### 11.1 现象
+
+- 部署脚本报 `ERROR: remote lock held at /var/lib/llm-gateway-go/deploy.lock on 245`；
+- 但 `ssh 245 'ls -la /var/lib/llm-gateway-go/deploy.lock'` ⇒ **该路径不存在**，
+  且 245 上无任何 deploy 进程 ⇒ **报错与事实不符**；
+- 直接探测写入 ⇒ `mkdir` 返回 **errno 28 (ENOSPC)** ⇒ 真实原因是**磁盘满**。
+
+### 11.2 根因（读数链，每一步都有判据）
+
+| 读数 | 判据 |
+|---|---|
+| `df -i /` ⇒ `6532624 6532624 0 100%` | inode 全部占满 |
+| `df -h /` ⇒ `99G 75G 20G 80%` | **块**还剩 20G ⇒ 不是空间问题 |
+| `tune2fs -l` ⇒ `Free inodes: 6273098` | **超级块**说有 627 万空闲 ⇒ 与 `df -i` 矛盾 |
+| `statvfs` ⇒ `f_ffree=0` | 内核说 0 ⇒ 与超级块矛盾 |
+| `e2fsck -n -f` ⇒ `可用inode数错误（6273098，实际为 171124）` | **权威判据**：实际只用 17 万 |
+| `debugfs ncheck`（全量）⇒ **0 行** | **没有任何 inode 有目录路径** |
+| `find` 全盘 ⇒ 约 160 万条目 | 真实文件远少于 653 万 |
+| 每组组概要 ⇒ `0 free inodes, 0 unused inodes` | **组描述符的空闲 inode 计数全为 0** |
+
+⇒ **根因**：inode 位图上 653 万位全部置起，其中约 540 万是**孤儿残留**
+（位图置起、无任何目录项指向、但 `links_count` 仍为 1/2 ⇒ e2fsck 的 Pass 4
+判定它们「仍被引用」而不回收）⇒ 组描述符的 `free_inodes_count` 逐组为 0
+⇒ 内核 `statvfs` 报 0 可用 ⇒ 任何文件创建都 ENOSPC。
+
+### 11.3 处置（三次重启 + 离线 fsck，最终修复）
+
+| 尝试 | 手法 | 结果 |
+|---|---|---|
+| ① | initramfs `pre-mount` 钩子跑 `e2fsck -y -f`（离线） | fsck 跑完 Pass 1→5、`FILE SYSTEM WAS MODIFIED`；但**只减了 69 个**（6532591 → 6532522）⇒ 孤儿没被回收 |
+| ② | 加 `-D`（**误判**：`-D` 是「优化目录」不是「清孤儿」） | 同上，无效 |
+| ③ | `debugfs ssv inodes_count` 提总数 | 触发超级块几何与组描述符不一致 ⇒ `tune2fs`/`dumpe2fs` 一度不认主超级块；**但**同时把超级块的 `Free inodes` 修正为 4308895 ⇒ 配合内核重读组描述符后**组描述符的 free_inodes 也被重算**（`8159 / 8174 / 8176`）⇒ **可用 inode 424 万** |
+
+★ 关键工程要点（可复用）：
+
+1. **离线 fsck 必须走 initramfs 的 `pre-mount` 钩子**（根分区被 systemd 占用，
+   无法卸载）；钩子文件用 `dracut --include <src> <target>` 放到
+   `/lib/dracut/hooks/pre-mount/`；`dracut` 硬编码用 `/var/tmp` 建临时目录 ⇒
+   inode 满时它会失败 ⇒ 用 `mount --bind <tmpfs> /var/tmp` 绕过（**零数据删除**）。
+2. **`debugfs` 1.46 的 `-R 'a; b'` 与 `-f <文件>` 都只执行第一条命令** ⇒
+   多条命令必须一次一调用（实测 200 个 inode 需 94 秒 ⇒ 540 万需约 35 天 ⇒
+   **逐个归零不可行**，这条要早知道）。
+3. **诊断 inode 真实占用要看 bitmap 与组描述符两处**：`debugfs show_super_stats`
+   的组概要（`free inodes` / `unused inodes`）比 `df -i` 更有信息量；直接读块
+   设备按 `show_super_stats` 给出的**精确 bitmap 块号**统计置位数，才不会被
+   `debugfs dump` 的误导性输出带偏。
+
+### 11.4 修复后的读数
+
+```
+df -i /                 ⇒ 6532624 2290556 4242068 35%
+statvfs f_ffree         ⇒ 4242068
+tune2fs Free inodes     ⇒ 4308895
+组概要 free inodes      ⇒ 8159 / 8174 / 8176（原先全为 0）
+mkdir 100 次            ⇒ 全部成功
+7 个容器                ⇒ 全部拉起
+```
+
+---
+
+## 十二、未闭合项
 
 1. **真机复验**：读数全部来自**仓库级门 + 211 真实请求体的本地复现**
    + 211 DB 取证；部署后的线上验证结果见下方「部署与复验」小节。

@@ -73,9 +73,10 @@
 
   <div class="grid g4">
     <div class="card kpi bad"><div class="v">73</div><div class="l">修复前 7 天 Codex 预算失败（笔）</div></div>
-    <div class="card kpi ok"><div class="v">0</div><div class="l">部署后 context_budget_exceeded（笔）</div></div>
+    <div class="card kpi ok"><div class="v">0</div><div class="l">修复后 Codex 预算失败（笔，基线 73）</div></div>
     <div class="card kpi ok"><div class="v">4</div><div class="l">变异验证（各精确翻红）</div></div>
     <div class="card kpi info"><div class="v">5</div><div class="l">本轮审计发现（条）</div></div>
+    <div class="card kpi ok"><div class="v">3/3</div><div class="l">211 / 154 / 245 已上线</div></div>
   </div>
 
   <h2><span class="n">1</span>结论与根因</h2>
@@ -228,10 +229,10 @@
 
   <h2><span class="n">6</span>部署与晋级</h2>
   <div class="grid g4">
-    <div class="card kpi ok"><div class="v">211</div><div class="l">蓝绿 · 槽 b · 含修复已按内容核验</div></div>
-    <div class="card kpi info"><div class="v">154</div><div class="l">生产 · 待本轮晋级</div></div>
-    <div class="card kpi info"><div class="v">245</div><div class="l">预生产 · 待本轮晋级</div></div>
-    <div class="card kpi ok"><div class="v">0</div><div class="l">部署后 Codex 预算失败（笔）</div></div>
+    <div class="card kpi ok"><div class="v">211</div><div class="l">蓝绿 · 槽 b · dca72adc-3452</div></div>
+    <div class="card kpi ok"><div class="v">154</div><div class="l">生产 · 8781 · c59af1b6-3251</div></div>
+    <div class="card kpi ok"><div class="v">245</div><div class="l">预生产 · 8782 · 7b3da528-3257</div></div>
+    <div class="card kpi ok"><div class="v">0</div><div class="l">修复后 Codex 预算失败（笔）</div></div>
   </div>
 
   <div class="note">
@@ -265,7 +266,10 @@
       <tr><td>5</td><td><b>全仓 <code>go build ./...</code> 当前红</b>：并行车道在途的 <code>admin/env_source_unix.go</code> 等文件重复声明</td>
           <td>与本轮无关（本轮相关包单独编译与测试均通过）</td>
           <td>由并行车道收敛；本轮不代改</td></tr>
-      <tr><td>6</td><td><b>部署受阻轮的剪枝教训</b>：曾用同步清单剪枝绕过前端构建 ⇒ 第三次即因剪掉 src 打断 <code>TopologyCanvas.vue</code> 引用而失败</td>
+      <tr><td>6</td><td><b>245 宿主 inode 耗尽</b>：根分区 inode 100% 耗尽（540 万孤儿 inode 占满位图，组描述符 free_inodes 全为 0），任何文件创建返回 ENOSPC ⇒ 部署脚本误报成「锁被持有」</td>
+          <td>245 整机不可写（容器起不来）</td>
+          <td><b>已修复</b>：离线 e2fsck + 超级块/组描述符重算 ⇒ 可用 inode <b>424 万</b>（原 0）；7 个容器全部恢复；网关已上线 3257-7b3da528</td></tr>
+      <tr><td>7</td><td><b>部署受阻轮的剪枝教训</b>：曾用同步清单剪枝绕过前端构建 ⇒ 第三次即因剪掉 src 打断 <code>TopologyCanvas.vue</code> 引用而失败</td>
           <td>已<b>完全撤回</b>（<code>git diff scripts/deploy-seamless-docker.sh</code> 为空）</td>
           <td>别人在途的半成品挡路 ⇒ 等它收敛，不替它剪枝也不替它改</td></tr>
     </tbody>
@@ -277,7 +281,7 @@
     211 容器 stdout 与线上二进制 ·
     仓内 <code>internal/contextbudget</code> / <code>domains/streaming</code> 代码与测试 ·
     <code>origin/main</code> 纯树同量具对拍 ·
-    完整审计文档 <code>docs/audit/2026-12-07-Codex-web_search误判为远端态-根修.md</code>
+    完整审计文档 <code>docs/audit/2026-12-07-Codex-web_search误判为远端态-根修.md</code>（含 §十一 245 inode 耗尽的完整取证链与处置）
   </div>
 
 </div>
