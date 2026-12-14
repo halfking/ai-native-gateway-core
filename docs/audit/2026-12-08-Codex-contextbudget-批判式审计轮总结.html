@@ -335,6 +335,18 @@
     <code>df -h /</code> ⇒ 可用 45G（53%），写探针 OK ⇒ §11 的修复仍然成立；
     但 <b>540 万孤儿 inode 未清</b> ⇒ 复发风险仍在。
   </div>
+  <div class="note warn">
+    <b>全量门顺手挖出的第 4 条红（量具假阳性，<b>非本轮引入</b>，待 owner 裁决）</b>：
+    <code>go test ./scripts/ursmcheck/</code> 全量跑出 4 条红，其中 3 条已在豁免表登记，
+    第 4 条 <code>TestScriptFamilyCompileSitesUseDedicatedGoCache</code> 未登记 ⇒
+    「扫到 <b>214</b> 个编译型脚本、登记簿记 213」⇒ <b>作用域漂了</b>。
+    第 214 个是并行车道 W50 轮的 <code>scripts/audit/gen_w50_audit_summary_html.py</code> ——
+    它<b>只 import html/sys/pathlib、零进程调用</b>，那些 <code>go build</code> 只是
+    <code>GATES</code> 列表里的<b>审计内容字符串</b>；而门把<b>普通字符串按「代码」计</b>（r1049 轮既定口径）。
+    <b>已实测：重锚计数到 214 修不好</b>（同测试下一段判据会改判「压根没指向专用目录」照样红）
+    ⇒ 根因在<b>量具</b>。⇒ <b>不拦任何部署</b>（部署闸门选包只按 .go 改动 ＋ 守卫域映射，回落清单也不含 ursmcheck）。
+    本轮按「登记不代改」只取证登记：<b>未改量具、未改他车道脚本、未动豁免表</b>。
+  </div>
 
   <div class="foot">
     证据源：211 生产 DB（<code>session_turns</code> / <code>session_turns_hot</code> / <code>request_metrics</code> / <code>outbox_events</code>）·
