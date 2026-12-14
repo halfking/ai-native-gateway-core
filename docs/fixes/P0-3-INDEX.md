@@ -26,4 +26,4 @@
 `p0-3-implementation-summary.md` 引用的提交 `2552f8890` **不存在于 main**（`git merge-base --is-ancestor` 判否）。该文档描述的「实施内容」与 main 现状存在断链 ⇒ 以代码与 ① 为准。
 
 ---
-*索引建立：2026-11-26 weekly-audit-r2；判定命令见 `docs/audit/2026-11-26-weekly-audit-r2-goals.md`*
+*索引建立：2026-11-26 weekly-audit-r2；判定命令见 `docs/audit-archives/2026-11/2026-11-26-weekly-audit-r2-goals.md`*

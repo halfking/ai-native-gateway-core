@@ -318,7 +318,7 @@
 3. `/tmp/legacy-items-status-update.md` - 遗留项状态更新
 
 ### 参考文档
-1. `docs/audit/2026-12-04-weekly-audit-objectives.md` - 周审核目标
+1. `docs/audit-archives/2026-12/2026-12-04-weekly-audit-objectives.md` - 周审核目标
 2. `docs/audit/2026-12-04-two-week-audit-summary.html` - 两周审计总结
 3. `docs/handoff/HANDOFF_INDEX.md` - 交接索引
 

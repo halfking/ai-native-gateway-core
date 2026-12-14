@@ -10,7 +10,7 @@
 # ★   git merge-base --is-ancestor bc22d1444e origin/main   # 0 ⇒ 已并入
 # ★   bash tests/verify_cgo_convention_test.sh               # 期望 EXIT=0
 # ★   bash tests/deploy_nocgo_build_test.sh                   # 期望 EXIT=0
-# ★ 现状与待 owner 项见 docs/audit/2026-11-25-一周审核目标.md。
+# ★ 现状与待 owner 项见 docs/audit-archives/2026-11/2026-11-25-一周审核目标.md。
 # cgo 边界漂移的候选修法（第 28 轮，本地分支 wip/cgo-boundary-inject-20261125 @ bc22d1444；未推送、未合并、未部署）
 # 基线：origin/main dd592b93b。本文只记录候选分支上的实测读数；main 上的代码未改。
 # 说明：原始输出来自 /tmp/l108-audit/logs（/tmp 会被系统清理，这里留副本）。

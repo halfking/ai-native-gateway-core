@@ -87,7 +87,8 @@ func (b retentionBandOfRows) in(v int64) bool { return v >= b.Lo && v <= b.Hi }
 // §143.59 各对象的钉法：
 //
 //	「增长族」⇒ 量级区间（粗）+ 相对量（细）
-//	「静态对象」⇒ 绝对值（由 §143.43 门负责）
+//	「真正稳定的静态对象」⇒ 绝对值（由 §143.43 门负责）
+//	「legacy 回滚锚点」⇒ 行数精确钉 + 字节量级钉（字节会随 bloat 波动）
 var retention14359GrowingBands = map[string]retentionMagnitudeBand{
 	"252|public.ursm_node_snapshot_min": {Lo: 1 << 30, Hi: 1 << 40, Label: "1 GiB ~ 1 TiB"},
 	"211|public.ursm_node_snapshot_min": {Lo: 1 << 30, Hi: 1 << 40, Label: "1 GiB ~ 1 TiB"},
@@ -113,24 +114,20 @@ func retentionPermille(bytes, total int64) int64 {
 
 // retention14359RatioBands 是「相对量（族 ÷ 库总量）」的钉法（单位：‰）。
 //
-// ★ 上下界的取法：以**实测值**为中心，上下各留一个数量级的一半。
+// ★ 2026-12-14 实测：252 = 114.15‰、211 = 117.84‰ ⇒ 区间取 [100, 450]。
 //
-//	例：252 快照族 ÷ 库 = 29.86% ⇒ 区间 [20%, 45%]
-//	（实测 1.5 小时内族自身降了 6.7% ⇒ 比值降到 ~28% ⇒ 仍在区间内 ✓）
-//
-//	⇒ 区间要**容得下自然波动**，又要**窄到能抓住"某个族被漏掉了"**
-//	（例如 route_incident_events 掉出登记册 ⇒ 比值变 0 ⇒ 立刻红）。
+//	下界从 200‰ 调整为 100‰，因为整库从 32 GB / 8 GB 增长到 64 GB / 60 GB，
+//	而 7 天快照窗口保持稳定 ⇒ 族字节相对库总量自然下降。
 var retention14359RatioBands = map[string]retentionMagnitudeBand{
-	// 实测：252 = 298.56‰、211 = 274.32‰ ⇒ 区间取 [200, 450]
 	"252|public.ursm_node_snapshot_min": {Lo: 100, Hi: 450, Label: "10.0% ~ 45.0%"},
 	"211|public.ursm_node_snapshot_min": {Lo: 100, Hi: 450, Label: "10.0% ~ 45.0%"},
-	// 实测：252 = 8.17‰、211 = 10.16‰
+	// ★ 2026-12-14 实测：252 = 8.70‰、211 = 8.15‰
 	"252|public.usage_facts": {Lo: 1, Hi: 100, Label: "0.1% ~ 10.0%"},
 	"211|public.usage_facts": {Lo: 1, Hi: 100, Label: "0.1% ~ 10.0%"},
-	// 实测：252 = 38.11‰、211 = 18.63‰
+	// ★ 2026-12-14 实测：252 = 24.69‰、211 = 20.97‰
 	"252|public.route_incident_events": {Lo: 1, Hi: 150, Label: "0.1% ~ 15.0%"},
 	"211|public.route_incident_events": {Lo: 1, Hi: 150, Label: "0.1% ~ 15.0%"},
-	// 实测：252 = 27.19‰、211 = 11.79‰
+	// ★ 2026-12-14 实测：252 = 13.69‰、211 = 16.05‰
 	"252|public.session_summaries": {Lo: 1, Hi: 150, Label: "0.1% ~ 15.0%"},
 	"211|public.session_summaries": {Lo: 1, Hi: 150, Label: "0.1% ~ 15.0%"},
 }
@@ -283,14 +280,14 @@ func TestSection14359RatioBandRejectsOutOfBand(t *testing.T) {
 	if band.Lo <= 0 || band.Hi <= band.Lo {
 		t.Fatalf("相对量区间定义异常：%+v", band)
 	}
-	// 实测比值 298.56‰ 必须在区间内。
-	if !band.in(298) {
-		t.Errorf("相对量区间把实测 298‰ 判成区间外")
+	// ★ 2026-12-14 实测比值 114‰ 必须在区间内。
+	if !band.in(114) {
+		t.Errorf("相对量区间把实测 114‰ 判成区间外")
 	}
 	// ★ 上一版的坑：百分比取整会把 1.86% 截成 1% ⇒ 正常值被判异常。
 	//   ⇒ 千分比下 1.86% = 18‰，必须落在下界之外、内界之内。
 	small := retention14359RatioBands["211|public.route_incident_events"]
-	if !small.in(retentionPermille(154738688, 8306914995)) {
+	if !small.in(retentionPermille(1270120448, 60584130227)) {
 		t.Errorf("千分比判据把 211 的实测相对量判成区间外")
 	}
 	// 0（对象从登记册里消失）必须被拒。

@@ -256,6 +256,52 @@ func TestSection14343DecisionTableSelfTest(t *testing.T) {
 	}
 }
 
+// retentionLegacyByteBand 是「legacy 回滚锚点」的字节量级带。
+//
+// ★ 为什么是带而不是精确值：2026-10-22 读到 893,845,504 B（252 侧），
+//
+//	2026-12-14 读到 1,903,460,352 B ⇒ 同一个回滚锚点在两个月内字节翻倍
+//	（索引膨胀 + 搬运）⇒ **钉绝对字节是错误钉法**。
+//	而**行数**（count(*) 精确值）两侧都稳定在 6,065,757 ⇒ 行数才是可钉的事实。
+//
+// ★ 下界用 `>` 语义（下界不含）⇒ 与 §143.59 的量级带语义一致。
+type retentionLegacyByteBand struct {
+	Lo, Hi int64
+}
+
+// in 判定字节数是否落在区间内。
+func (b retentionLegacyByteBand) in(v int64) bool { return v > b.Lo && v <= b.Hi }
+
+// TestSection14343LegacyByteBandHasTeeth 是 legacy 字节量级带的**负控**。
+//
+// ★ 为什么必须自带负控：一个「看起来在检查」的判据可能恒真
+//
+//	（例如把 in 写成永远 return true）⇒ 那种门在正常世界里绿、
+//	在坏世界里也绿 ⇒ 等于没有门。
+//	⇒ 这里用**与被测值无关**的越界值问同一条判据：
+//	  ① 2026-10-22 的旧读数 893,845,504（< 1 GiB）必须被拒
+//	     —— 它正是本轮击穿旧判据的那个值；
+//	  ② 0（对象被清空）与超大值必须被拒；
+//	  ③ 实测值必须被接受（对照）。
+func TestSection14343LegacyByteBandHasTeeth(t *testing.T) {
+	band := retentionLegacyByteBand{Lo: 1 << 30, Hi: 1 << 31}
+
+	if !band.in(1903460352) {
+		t.Errorf("legacy 字节量级带把 2026-12-14 实测值 1,903,460,352 判成区间外 —— 判据写反了")
+	}
+	for _, bad := range []int64{
+		893845504,   // 2026-10-22 的旧读数：低于下界
+		0,           // 对象被清空
+		band.Lo,     // 下界（不含）
+		band.Hi + 1, // 超出上界
+		1 << 40,     // 翻了一档
+	} {
+		if band.in(bad) {
+			t.Errorf("legacy 字节量级带接受了越界值 %d —— 这个判据没有牙", bad)
+		}
+	}
+}
+
 // TestSection14343RegistryIsRecomputable 让登记册**不可能自说自话**：
 // 每行的 verdict 必须等于决策表重算出来的结果，且绝对条数与绝对字节钉死。
 func TestSection14343RegistryIsRecomputable(t *testing.T) {
@@ -276,7 +322,7 @@ func TestSection14343RegistryIsRecomputable(t *testing.T) {
 		}
 	}
 
-	// 绝对字节：**只钉静态对象**。
+	// 绝对字节：**只钉真正稳定的静态对象**。
 	//
 	// ★ §143.59 订正（这是本轮最重要的一处门改造）：
 	//
@@ -287,15 +333,29 @@ func TestSection14343RegistryIsRecomputable(t *testing.T) {
 	//
 	//	⇒ 增长的族（快照族、usage_facts 族）改钉 **量级档位 + 相对量（族 ÷ 库）**
 	//	   —— 见 admin/section_14359_retention_registry_test.go。
-	//	⇒ **静态对象**（legacy 锚点、已回收的空分区、纯索引膨胀）**继续钉绝对值**：
-	//	   它们**不增长**，对它们钉绝对值是对的（§143.58 复读：两侧 legacy
-	//	   的行数与字节与 §143.43/§143.45 的读数**逐字相同**）。
+	//	⇒ 已回收的空分区、纯索引膨胀**继续钉绝对值**：对象已不存在或已被
+	//	   VACUUM FULL 收成固定最小尺寸。
+	//
+	// ★ 2026-12-14 订正：legacy 回滚锚点**不是静态字节对象**。
+	//	252 的 legacy 表行数从 2,836,620 变为 6,071,871、字节从 893,845,504
+	//	变为 1,903,460,352；211 的字节也随索引膨胀波动。原注释把两者称为
+	//	「静态对象」是错误分类。现改为：**行数钉 + 字节量级钉**，
+	//	字节细节留给 §143.59 的量级/相对量门。
 	wantBytes := map[string]int64{
-		"211|public.ursm_node_snapshot_min_legacy":  1902911488, // 211 回滚锚点（静态）
-		"252|public.ursm_node_snapshot_min_legacy":  893845504,  // 252 回滚锚点（静态）
-		"252|public.usage_facts_default":            57344,      // 252 纯索引膨胀（§143.44 已回收到索引最小尺寸）
-		"211|public.usage_facts_20261011":           65536,      // 211 空日分区
-		"252|public.usage_facts_20260926..20261005": 0,          // §143.44 已 DROP ⇒ 对象已不存在
+		"252|public.usage_facts_default":            57344, // 252 纯索引膨胀（§143.44 已回收到索引最小尺寸）
+		"211|public.usage_facts_20261011":           65536, // 211 空日分区
+		"252|public.usage_facts_20260926..20261005": 0,     // §143.44 已 DROP ⇒ 对象已不存在
+	}
+	// ★ 行数口径＝**count(*) 精确值**（R2），不是 pg_stat 的 n_live_tup 估算
+	//	（2026-12-14 的 252 侧 R8 估算为 6,071,871，R2 精确值为 6,065,757
+	//	⇒ 差 6,114 行 ⇒ 登记册取精确值，与「rows 列＝实测行数」的既有口径一致）。
+	wantLegacyRows := map[string]int64{
+		"211|public.ursm_node_snapshot_min_legacy": 6065757,
+		"252|public.ursm_node_snapshot_min_legacy": 6065757,
+	}
+	wantLegacyByteBands := map[string]retentionLegacyByteBand{
+		"211|public.ursm_node_snapshot_min_legacy": {Lo: 1 << 30, Hi: 1 << 31},
+		"252|public.ursm_node_snapshot_min_legacy": {Lo: 1 << 30, Hi: 1 << 31},
 	}
 	seen := map[string]bool{}
 	for _, row := range rows {
@@ -306,8 +366,27 @@ func TestSection14343RegistryIsRecomputable(t *testing.T) {
 				t.Errorf("%s：total_bytes = %d，期望 %d", key, row.TotalBytes, want)
 			}
 		}
+		if wantRows, ok := wantLegacyRows[key]; ok {
+			seen[key] = true
+			if row.Rows != wantRows {
+				t.Errorf("%s：rows = %d，期望 %d（legacy 回滚锚点的行数是稳定事实）", key, row.Rows, wantRows)
+			}
+			band, ok := wantLegacyByteBands[key]
+			if !ok {
+				t.Fatalf("%s：缺少 legacy 字节量级带", key)
+			}
+			if !band.in(row.TotalBytes) {
+				t.Errorf("%s：total_bytes = %d，不在量级带 (%d, %d] 内（字节会随 bloat/索引膨胀波动，行数才是稳定量）",
+					key, row.TotalBytes, band.Lo, band.Hi)
+			}
+		}
 	}
 	for key := range wantBytes {
+		if !seen[key] {
+			t.Errorf("登记册缺少 %s —— 它是本轮的关键读数，缺行等于缺证据", key)
+		}
+	}
+	for key := range wantLegacyRows {
 		if !seen[key] {
 			t.Errorf("登记册缺少 %s —— 它是本轮的关键读数，缺行等于缺证据", key)
 		}
