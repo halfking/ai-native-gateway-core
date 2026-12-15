@@ -671,16 +671,119 @@ if digest('/proc/%s/exe' % pid) != digest(expected_binary):
 PYVERIFY"
 }
 
+# ── ★ 2026-12-15 L433：切流「重试 ＋ 读回验证 ＋ 失败即还原」三件套 ─────────
+#
+# ★ 缘起（★ 154 生产 502 事故的逐字取证 ★）：
+#   21:25:52 目标机 nginx 报 `[emerg] host not found in upstream
+#   "rm-bp1ogfdwdq304ubea.mysql.rds.aliyuncs.com:3306"` ⇒ 那是**与网关无关的
+#   第三方 upstream**（RDS MySQL，写在 nginx.conf 的 stream 块里）⇒ **它的 DNS
+#   抖动会让每一次 nginx reload 都可能失败**（21:26:30 又一次同样的 emerg）。
+#   而当时的回滚路径是共享库的 `zd_switch_upstream`：
+#     ① 写片段 → `nginx -t`（失败）⇒ 走进自己的失败分支
+#     ② 失败分支把片段**还原成切流前的样子**（在回滚路径里＝**候选端口**）
+#     ③ 调用方 `_bluegreen_abort` 用 `|| true` **吞掉失败**、**照样停了候选**
+#   ⇒ ⇒ nginx 指向一个刚被停掉的端口 ⇒ **生产全量 502**（21:27 起，实测到
+#     21:47 才被发现）。
+#
+# ★ 本函数把三件事做成不可绕过的 ★：
+#   ① **有界重试**：瞬时 DNS 失败不是判死理由（默认 6 次 × 5s；可用
+#      NGINX_SWITCH_ATTEMPTS / NGINX_SWITCH_RETRY_DELAY 覆盖）⇒ 实测该 DNS
+#      在数分钟内即恢复 ⇒ 一次失败就放弃切流＝把可恢复故障变成不可恢复事故。
+#   ② **读回验证**：reload 返回 0 ≠ 上游真的换了 ⇒ 用 `nginx -T` 读**生效
+#      配置**，里面必须出现目标端口；读不到 ⇒ 判失败（「文件说新、流量走旧」
+#      的半切换态由此被抓住）。
+#   ③ **失败即还原**：失败时把片段还原成切流前的内容并**明确报出**，
+#      由调用方决定能不能停候选（见 `_bluegreen_abort`）。
+#
+# 用法：host_switch_upstream_verified <fragment> <port> [label]
+# 返回：0 = 已切到目标端口（生效配置读回确认）；1 = 失败（片段已还原）
+host_switch_upstream_verified() {
+  local fragment=$1 port=$2 label=${3:-switch}
+  local attempts="${NGINX_SWITCH_ATTEMPTS:-6}"
+  local delay="${NGINX_SWITCH_RETRY_DELAY:-5}"
+  local i=1 detail="" backup=""
+
+  # ① 记下切流前的片段内容（失败时原样还原）
+  backup=$(remote_ssh "cat '$fragment' 2>/dev/null || true")
+  # ② 原子写入目标片段
+  if ! remote_ssh "umask 022; printf 'server 127.0.0.1:%s max_fails=3 fail_timeout=10s;\n' '$port' > '$fragment.tmp' && mv -f '$fragment.tmp' '$fragment'"; then
+    err "[$label] 写 upstream 片段失败（${fragment}）"
+    return 1
+  fi
+
+  while [[ "$i" -le "$attempts" ]]; do
+    if detail=$(remote_ssh "nginx -t 2>&1"); then
+      if detail=$(remote_ssh "nginx -s reload 2>&1"); then
+        if remote_ssh "nginx -T 2>/dev/null | grep -q '127.0.0.1:$port'"; then
+          ok "[$label] upstream 已切到 127.0.0.1:${port}（第 ${i} 次尝试；nginx -T 读回生效配置确认）"
+          return 0
+        fi
+        detail="nginx -s reload 返回 0，但 nginx -T 读回的生效配置里没有 127.0.0.1:$port"
+      else
+        detail="nginx -s reload 失败：$(printf '%s' "$detail" | tail -n1)"
+      fi
+    else
+      detail="nginx -t 失败：$(printf '%s' "$detail" | grep -m1 -E 'emerg|error' || printf '%s' "$detail" | tail -n1)"
+    fi
+    warn "[$label] 第 $i/$attempts 次切流未生效：$detail"
+    [[ "$i" -lt "$attempts" ]] && sleep "$delay"
+    i=$((i+1))
+  done
+
+  # 全部尝试失败 ⇒ 还原片段（回到切流前的内容；nginx 生效配置本来就还是旧的）
+  if [[ -n "$backup" ]]; then
+    remote_ssh "printf '%s\n' '$backup' > '$fragment.tmp' && mv -f '$fragment.tmp' '$fragment'" || true
+    err "[$label] 切流失败（$attempts 次尝试）⇒ upstream 片段已还原为切流前的内容"
+  else
+    err "[$label] 切流失败（$attempts 次尝试）⇒ 切流前没有片段可还原，片段保留为本次写入值，请人工核对"
+  fi
+  return 1
+}
+
+# host_nginx_config_ok —— 切流**前**先确认目标机 nginx 当前配置本身是好的。
+# ★ 为什么要它（★ 154 事故的另一半 ★）：目标机 nginx.conf 里含**与网关无关的
+#   第三方 upstream**（本例 RDS MySQL）⇒ 它的 DNS 抖动会让 `nginx -t` 失败 ⇒
+#   此时切流必然失败、且失败路径会把片段还原成候选端口 ⇒ ⇒ 切流前就拦下来、
+#   旧实例继续服务（而不是先切后炸）。
+host_nginx_config_ok() {
+  local detail
+  if detail=$(remote_ssh "nginx -t 2>&1"); then
+    return 0
+  fi
+  err "nginx -t 失败（配置本身有问题，与本次发布无关）："
+  printf '%s\n' "$detail" | sed 's/^/    /'
+  return 1
+}
+
 # healthz 或 DB 校验失败时回滚到上一个 verified 版本
+#
+# ★ 2026-12-15 L433：★ 「★ 路由没恢复就不许停候选 ★」★★
+#   旧实现：`zd_switch_upstream ... || true`（★ 失败被吞 ★）→ 照样停候选
+#   ⇒ ⇒ nginx 指向已停端口 ⇒ 全量 502（★ 154 现场 ★）。
+#   新实现：**先确认路由真的恢复到旧端口**，恢复不了 ⇒ **保留候选实例运行**
+#   （它还在服务、nginx 还指着它）⇒ 宁可「版本没回退」也不制造 502；
+#   同时落一个 `run/ABORT-ROUTE-UNRESTORED` 标记给运维。
 _bluegreen_abort() {
   local reason=$1 old_version=$2 old_port=$3 candidate_port=$4 candidate_service=$5 upstream_fragment=$6 old_service=${7:-$SERVICE_NAME}
   err "$reason — restoring previous upstream"
-  zd_switch_upstream "$SSH_CMD" "$upstream_fragment" "$old_port" || true
-  if [[ -n "$old_version" ]]; then
-    remote_ssh "set -e; ln -sfn '$REMOTE_ROOT/releases/$old_version' '$REMOTE_ROOT/current'; ln -sfn '$REMOTE_ROOT/current/$BIN_NAME' '$REMOTE_ROOT/$BIN_NAME'; ln -sfn '$REMOTE_ROOT/current/web' '$REMOTE_ROOT/web'; ln -sfn '$REMOTE_ROOT/current/web-mobile' '$REMOTE_ROOT/web-mobile'; ln -sfn '$REMOTE_ROOT/current/version.json' '$REMOTE_ROOT/version.json'; printf '%s\\n' '$old_port' > '$REMOTE_ROOT/run/active-port'; printf '%s\\n' '$old_service' > '$REMOTE_ROOT/run/active-service'" || true
+  local route_restored=0
+  if host_switch_upstream_verified "$upstream_fragment" "$old_port" "abort"; then
+    route_restored=1
+  else
+    err "★★ 路由未能恢复到旧端口 $old_port ★★"
+    err "★★ ⇒ nginx 仍指向候选端口 $candidate_port ⇒ **候选实例必须保持运行**（否则全量 502）★★"
+    err "★★ ⇒ 人工处置：目标机执行 `nginx -T | grep 127.0.0.1` 看生效上游、`systemctl status $candidate_service` 看候选实例 ★★"
   fi
-  zd_stop_candidate "$SSH_CMD" "$candidate_service"
-  remote_ssh "rm -f '$REMOTE_ROOT/slots/$candidate_port' '$REMOTE_ROOT/run/candidate-port'" || true
+  if [[ "$route_restored" -eq 1 ]]; then
+    if [[ -n "$old_version" ]]; then
+      remote_ssh "set -e; ln -sfn '$REMOTE_ROOT/releases/$old_version' '$REMOTE_ROOT/current'; ln -sfn '$REMOTE_ROOT/current/$BIN_NAME' '$REMOTE_ROOT/$BIN_NAME'; ln -sfn '$REMOTE_ROOT/current/web' '$REMOTE_ROOT/web'; ln -sfn '$REMOTE_ROOT/current/web-mobile' '$REMOTE_ROOT/web-mobile'; ln -sfn '$REMOTE_ROOT/current/version.json' '$REMOTE_ROOT/version.json'; printf '%s\\n' '$old_port' > '$REMOTE_ROOT/run/active-port'; printf '%s\\n' '$old_service' > '$REMOTE_ROOT/run/active-service'" || true
+    fi
+    zd_stop_candidate "$SSH_CMD" "$candidate_service"
+    remote_ssh "rm -f '$REMOTE_ROOT/slots/$candidate_port' '$REMOTE_ROOT/run/candidate-port'" || true
+  else
+    warn "★ 保留候选实例运行（路由仍指向它）★ ⇒ 不改符号链接、不停候选、不删槽位"
+    remote_ssh "printf 'route-restore-failed port=%s reason=%s at %s\n' '$candidate_port' 'abort' \"\$(date -Is)\" > '$REMOTE_ROOT/run/ABORT-ROUTE-UNRESTORED'" || true
+  fi
 }
 
 _seamless_auto_rollback() {
@@ -1831,7 +1934,18 @@ do_deploy() {
     fi
     exit 1
   fi
-  if ! zd_switch_upstream "$SSH_CMD" "$upstream_fragment" "$candidate_port"; then
+  # ★ 2026-12-15 L433：★ 切流**前**先确认目标机 nginx 配置本身是好的 ★
+  #   （nginx.conf 里含与网关无关的第三方 upstream ⇒ 它的 DNS 抖动会让
+  #   `nginx -t` 失败 ⇒ 此时切流必失败，且失败路径会把片段还原成候选端口
+  #   ⇒ 提前拦下、旧实例继续服务。）
+  if ! host_nginx_config_ok; then
+    zd_stop_candidate "$SSH_CMD" "$candidate_service"
+    remote_ssh "rm -f '$REMOTE_ROOT/slots/$candidate_port' '$REMOTE_ROOT/run/candidate-port'" || true
+    err "切流前 nginx 配置自检失败 ⇒ 放弃切流，旧实例继续服务"
+    exit 1
+  fi
+  # ★ 切流走「重试 ＋ nginx -T 读回验证 ＋ 失败即还原」★（★ L433 ★）
+  if ! host_switch_upstream_verified "$upstream_fragment" "$candidate_port" "switch"; then
     zd_stop_candidate "$SSH_CMD" "$candidate_service"
     remote_ssh "rm -f '$REMOTE_ROOT/slots/$candidate_port' '$REMOTE_ROOT/run/candidate-port'" || true
     if [[ -n "$old_version" ]]; then
@@ -2151,7 +2265,7 @@ do_rollback() {
       err "canonical rollback healthz 失败，保持现有 canary 流量"
       exit 1
     fi
-    if ! zd_switch_upstream "$SSH_CMD" "$REMOTE_ROOT/run/active-upstream.conf" "$canonical_port"; then
+    if ! host_switch_upstream_verified "$REMOTE_ROOT/run/active-upstream.conf" "$canonical_port" "rollback"; then
       err "回滚 upstream 切换失败，保持现有 canary 流量"
       exit 1
     fi
