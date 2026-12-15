@@ -1,0 +1,44 @@
+diff --git a/internal/contextbudget/budget_test.go b/internal/contextbudget/budget_test.go
+index 4c9a8bd099..6aa3f3eb48 100644
+--- a/internal/contextbudget/budget_test.go
++++ b/internal/contextbudget/budget_test.go
+@@ -293,11 +293,15 @@ func TestWebSearchToolFamilyIsNotUncountable(t *testing.T) {
+ //	⇒ 只有「键级判据真的先于前缀放行生效」时才成立。
+ func TestOtherExternalToolsStillFailClosed(t *testing.T) {
+ 	for _, body := range []string{
++		// ★ ★★ 2026-12-15（★ 一次性树上的验证性实施 ★★）：★★
++		// ★ ★· `file_search` / `code_interpreter` / `mcp` **移出**本清单 ★★
++		// ★ ★· 理由：★ 它们的取回明文**回传客户端**（★ mcp_call.output ★
++		// ★ ★· / file_search_call.results[].text / code_interpreter_call.outputs[].logs ★★）
++		// ★ ★· ⇒ 网关**看得见** ⇒ **可计量** ⇒ 与 web_search 族同款 ★★
++		// ★ ★· ⇒ 仍留 fail-closed 的：**web_fetch** 与 **code_execution** ★★
++		// ★ ★·   （★ 仓内**无回传 item 形态** ⇒ 取回内容直接注入上游上下文 ★★）
+ 		`{"input":"hi","tools":[{"type":"web_fetch"}]}`,
+-		`{"input":"hi","tools":[{"type":"file_search"}]}`,
+-		`{"input":"hi","tools":[{"type":"code_interpreter"}]}`,
+ 		`{"input":"hi","tools":[{"type":"code_execution"}]}`,
+-		`{"input":"hi","tools":[{"type":"mcp"}]}`,
+ 		// 键级判据优先：type 是 web_search 族，但形态是 Gemini grounding
+ 		// ⇒ 上游直接注入 ⇒ 必须 fail-closed。
+ 		`{"input":"hi","tools":[{"type":"web_search","googleSearch":{}}]}`,
+diff --git a/internal/contextbudget/inspect.go b/internal/contextbudget/inspect.go
+index 39d31651fc..19356e18af 100644
+--- a/internal/contextbudget/inspect.go
++++ b/internal/contextbudget/inspect.go
+@@ -430,8 +430,15 @@ func externalTools(value any) bool {
+ 		// ⇒ 放行 web_search 族的实现形态：跳过**前缀**判据这一项，但
+ 		//   **键级**判据照常执行（故 googleSearch + web_search 的组合仍
+ 		//   fail-closed）。
++		// ★ ★★ 2026-12-15（★ 一次性树上的**验证性实施** ★★）：★★
++		// ★ ★★ 放行「取回明文回传客户端 ⇒ 网关能计量」的族 ★★
++		// ★ ★★ （★ mcp / file_search / code_interpreter ★）★★
++		// ★ ★★ 依据：`security/sanitize/input_protocols.go` 的输入协议白名单
++		// ★ ★★ ⇒ 它们的取回明文（mcp_call.output / file_search_call.results[].text
++		// ★ ★★ / code_interpreter_call.outputs[].logs）**都回传客户端** ⇒
++		// ★ ★★ ⇒ 网关看得见 ⇒ **可计量** ⇒ 与 web_search 族同款。
+ 		if !strings.HasPrefix(typ, "web_search") {
+-			for _, prefix := range []string{"web_fetch", "file_search", "code_interpreter", "code_execution", "mcp"} {
++			for _, prefix := range []string{"web_fetch", "code_execution"} {
+ 				if strings.HasPrefix(typ, prefix) {
+ 					return true
+ 				}

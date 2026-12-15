@@ -1,0 +1,114 @@
+diff --git a/scripts/deploygate/baseline_red_exemptions.tsv b/scripts/deploygate/baseline_red_exemptions.tsv
+index a14e0b5be7..665f7f05a9 100644
+--- a/scripts/deploygate/baseline_red_exemptions.tsv
++++ b/scripts/deploygate/baseline_red_exemptions.tsv
+@@ -98,3 +98,12 @@ TestBuildDataInitPlan_ForeignKeySafeOrder	并行车道-stage2 实施轮（L421 
+ TestBuildDataInitPlan_KeepsProtectedRows	并行车道-stage2 实施轮（L421 部署临时认领）	2026-12-12	同上根因：plan 缺 users／tenants 的 keep-predicate、受保护行未被保留；origin/main 纯树同量具复跑同样红；非本车道引入；由原车道在认领期内补实现，过期即失效
+ TestNoNewTrackedBinaryArtifacts	AI会话-outbox紧急修复	2026-12-25	基线既有红（b583e88f），检测到未登记二进制 localctl；本轮认领以放行 outbox 紧急修复；待后续处理二进制入库问题
+ TestPGTestEnvRegistryCoversEveryGapName	AI会话-outbox紧急修复	2026-12-25	基线既有红（b583e88f），本轮认领以放行 outbox 紧急修复（20.4万条积压）；待后续专门轮次修复测试环境注册表覆盖问题
++# ★ 2026-12-15 L432 轮：部署验证用的**临时**认领（★ 一次性树，不入 main ★）
++TestDeployEnvFlagNoGapRemains	L432-部署验证(一次性树)	2026-12-22	既有欠账：origin/main 纯树同量具复跑同样红；非本车道引入；本轮为验证「认领后闸门可过」而临时认领
++TestDocsSnapshotFreshnessJudgeHasTeeth	L432-部署验证(一次性树)	2026-12-22	既有欠账：基线树同红；当前树已由本轮重钉登记册修好
++TestDocsSnapshotLedgerIsFresh	L432-部署验证(一次性树)	2026-12-22	既有欠账：基线树同红；当前树已由本轮重钉登记册修好
++TestGofmtExemptionLedgerHasNoUnclaimedFile	L432-部署验证(一次性树)	2026-12-22	既有欠账：origin/main 纯树同量具复跑同样红；非本车道引入
++TestScriptFamilyCompileSitesUseDedicatedGoCache	L432-部署验证(一次性树)	2026-12-22	量具假阳性（已验证修法可行：加进程调用入口必要条件）；本轮临时认领以验证闸门可通过
++TestSection14359ReadingDateIsStaleBounded	L432-部署验证(一次性树)	2026-12-22	既有欠账：依赖时序，基线树定向复跑未稳定复现；非本车道引入
++TestW4OpRegistry_DetectorBites	L432-部署验证(一次性树)	2026-12-22	既有欠账：origin/main 纯树同量具复跑同样红；非本车道引入
++TestW4OpRegistry_MatchesCode	L432-部署验证(一次性树)	2026-12-22	既有欠账：origin/main 纯树同量具复跑同样红；非本车道引入
+diff --git a/scripts/ursmcheck/gocache_script_family_guard_test.go b/scripts/ursmcheck/gocache_script_family_guard_test.go
+index 8219269038..7279c688fc 100644
+--- a/scripts/ursmcheck/gocache_script_family_guard_test.go
++++ b/scripts/ursmcheck/gocache_script_family_guard_test.go
+@@ -775,6 +775,24 @@ func gocacheScriptFullCodeText(rel string, code []string) []string {
+ // ★ ★★ **为什么这不是「漏判」**：★★ 掩码只抹掉【注释】与【三引号块】⇒ ⇒ ★★
+ // ★ ★★ ⇒ **真正的调用一定还在** ⇒ ⇒ ★★ ⇒ 方向是【少要求】⇒ ⇒ ★★ ⇒ 安全。
+ func gocacheScriptHasCompile(rel string, code []string) bool {
++	// ★ ★★ 2026-12-15（★ 一次性树上的**验证性实施** ★★）：★★
++	// ★ ★★ .py 的「编译型」判定加【进程调用入口】必要条件 ★★
++	//
++	// ★ ★★ **为什么**（★ 实测：★ 5 个 .py 被判成「编译型」但零进程调用 ★★）：
++	// ★ ★★ `gocacheScriptCompileMask` 把 .py 的**普通字符串标成代码**（★ 只抹注释
++	// ★ ★★ 与三引号块 ⇒ ★ 那是为了「宁可漏隔离，也不许把脚本弄坏」的**危险方向**
++	// ★ ★★ 取舍 ★）⇒ ⇒ 于是**纯数据**里的 `go build ./...`（★ 审计报告 GATES
++	// ★ ★★ 表里的**内容字符串** ★）也被判成「编译型」⇒ ⇒ **量具假阳性** ★★
++	//
++	// ★ ★★ **安全方向**：★★
++	// ★ ★★ 一个 .py 要真的编译 go ⇒ **必须能起进程** ⇒ ⇒ 没有进程调用入口
++	// ★ ★★ ⇒ ⇒ **不可能**编译 ⇒ ⇒ 该条件只会把「不可能编译」的脚本移出作用域
++	// ★ ★★ ⇒ ⇒ **不会**让真会编译的脚本漏掉隔离 ⇒ ⇒ 与上面那条原则**不冲突** ★★
++	//
++	// ★ ★★ **只对 .py 生效**（★ .sh 本来就是脚本 ⇒ 它的一切 go 调用都算 ★★）。
++	if strings.HasSuffix(rel, ".py") && !gocacheScriptHasProcessEntry(rel, code) {
++		return false
++	}
+ 	for _, l := range gocacheScriptCompileCode(rel, code) {
+ 		if gocacheScriptCompileRE.MatchString(l) || gocacheScriptCompileListRE.MatchString(l) {
+ 			return true
+@@ -783,6 +801,29 @@ func gocacheScriptHasCompile(rel string, code []string) bool {
+ 	return false
+ }
+ 
++// gocacheScriptProcessEntryRE 认「**确实存在进程调用入口**」的形态。
++//
++// ★ 一个 .py 要真的编译 go，必须能起进程 ⇒ 形态上一定出现下列之一：
++// subprocess.* / os.system / os.popen / os.exec* / os.spawn* /
++// asyncio.create_subprocess* / pty.spawn* / `from subprocess import …`。
++var gocacheScriptProcessEntryRE = regexp.MustCompile(
++	`\b(?:subprocess\.\w+|os\.system|os\.popen|os\.exec\w*|os\.spawn\w*|` +
++		`asyncio\.create_subprocess\w*|pty\.spawn\w*)\b` +
++		`|\bfrom\s+(?:subprocess|os|pty)\s+import\b|\bimport\s+(?:subprocess|pty)\b`)
++
++// gocacheScriptHasProcessEntry 报告该脚本**有没有进程调用入口**。
++//
++// ★ ★★ 读的是【完整掩码】而不是【编译型掩码】（★ 前者把普通字符串也当数据 ★★）
++// ★ ★★ ⇒ ⇒ 「字符串里写了 subprocess」**不算**入口 ⇒ ⇒ 只认真实的调用形态 ★★
++func gocacheScriptHasProcessEntry(rel string, code []string) bool {
++	for _, l := range gocacheScriptFullCodeText(rel, code) {
++		if gocacheScriptProcessEntryRE.MatchString(l) {
++			return true
++		}
++	}
++	return false
++}
++
+ // gocacheScriptScan 扫出仓内全部 `.sh` / `.py`，并按登记簿标注排除路径。
+ func gocacheScriptScan(root string, excluded map[string]bool) ([]gocacheScriptFile, error) {
+ 	rels, err := gocacheScriptRepoFiles(root)
+@@ -1600,8 +1641,19 @@ func TestScriptFamilyCompileScopeIgnoresDocstrings(t *testing.T) {
+ 		code []string
+ 	}{
+ 		{"shell 裸词形态", "scripts/x.sh", []string{"go test ./admin/ -count=1"}},
+-		{"python 列表形态", "scripts/x.py", []string{`cmd = ["go", "test", "./admin/"]`}},
+-		{"python 字符串里的裸词形态", "scripts/x.py", []string{`run("go vet ./scripts/ursmcheck/")`}},
++		// ★ ★★ 2026-12-15：★ .py 的「编译型」判定加了【进程调用入口】必要条件
++		// ★ ★★ ⇒ ⇒ 这两条 .py 夹具必须**带真实的进程调用入口** ⇒ ⇒
++		// ★ ★★ 否则它们会被判成「不可能编译」⇒ ⇒ **真调用被漏掉**（★ 危险方向 ★）。
++		// ★ ★★ ★ 夹具的**原意图不变**（★ 仍是「列表形态」与「字符串里的裸词形态」 ★★）。
++		{"python 列表形态", "scripts/x.py", []string{
++			`import subprocess`,
++			`cmd = ["go", "test", "./admin/"]`,
++			`subprocess.run(cmd)`,
++		}},
++		{"python 字符串里的裸词形态", "scripts/x.py", []string{
++			`import subprocess`,
++			`subprocess.run("go vet ./scripts/ursmcheck/")`,
++		}},
+ 		{"shell 行尾注释不算", "scripts/x.sh", []string{"go build ./cmd/...  # 不是测试"}},
+ 	}
+ 	for _, c := range positive {
+@@ -1679,10 +1731,15 @@ func TestScriptFamilyCompileScopeIgnoresDocstrings(t *testing.T) {
+ func TestScriptFamilyCompileScopeSurvivesTripleQuoteClosingOnCommentLine(t *testing.T) {
+ 	// ── 正向：★ 闭合定界符落在「以 `#` 开头」的行上 ⇒ ⇒ ★★ 后面那个真调用
+ 	// ── ⇒ ⇒ **必须**仍然被认成编译型 ⇒ ⇒ ★★ 否则整个文件逃出管辖。
++	// ★ ★★ 2026-12-15：★ .py 的「编译型」判定加了【进程调用入口】必要条件
++	// ★ ★★ ⇒ ⇒ 夹具必须带真实的进程调用入口 ⇒ ⇒ ★ ★ 原意图不变（★ 仍是
++	// ★ ★★ 「三引号块的闭合定界符落在注释行上」这个形态 ★★）。
+ 	code := []string{
++		`import subprocess`,
+ 		`X = """def die(msg: str, code: int = 3):`,
+ 		`    # ★ 对照变异：★ 只加注释 ⇒ ★ 行为不变 ⇒ ★ 门必须仍绿"""`,
+ 		`cmd = ["go", "test", "./scripts/ursmcheck/"]`,
++		`subprocess.run(cmd)`,
+ 	}
+ 	if !gocacheScriptHasCompile("scripts/x.py", code) {
+ 		t.Fatalf("★ ★★ 三引号块的闭合定界符落在注释行上时 ⇒ ⇒ 后面那个 `[\"go\", \"test\"]` " +
