@@ -37,10 +37,12 @@ import {
   type TopoNode,
   type TopoPluginChip,
 } from '../../types/liveTopology'
+import FlowLinks from './FlowLinks.vue'
 import GatewayCoreBoxView from './GatewayCoreBox.vue'
 
 const props = defineProps<{
   graph: TopoGraph
+  live?: boolean
   /** 由上层按最新一批请求算好的粒子投放清单。 */
   spawns?: ParticleSpawn[]
   /** 高亮链路（点面板条目时）：命中的边不降透明度。 */
@@ -65,6 +67,7 @@ const emit = defineEmits<{
   /** node=null = 点了空白区（画布背景）：上层清除点选态与点选带来的过滤。 */
   (e: 'select-node', node: TopoNode | null): void
   (e: 'select-module', key: GatewayModuleKey): void
+  (e: 'inspect', id: string): void
 }>()
 
 const { t } = useI18n()
@@ -79,8 +82,9 @@ const lastFrameAt = ref(0)
 let raf = 0
 let resizeObserver: ResizeObserver | null = null
 
-const prefersReducedMotion = ref(false)
-const active = computed(() => !document.hidden)
+const reduced = ref(false)
+const prefersReducedMotion = computed(() => reduced.value || props.live === false)
+const active = ref(!document.hidden)
 
 const layout = computed(() =>
   computeLayout({ nodes: props.graph.nodes, edges: props.graph.edges, width: size.value.width, height: size.value.height }),
@@ -434,7 +438,14 @@ function measure() {
   }
 }
 
+function clearMotion() {
+  pool.clear()
+  rings.length = 0
+}
+watch(prefersReducedMotion, clearMotion)
 function onVisibility() {
+  clearMotion()
+  active.value = !document.hidden
   if (!document.hidden) lastFrameAt.value = 0
 }
 
@@ -447,8 +458,12 @@ function watchTheme() {
 watch(
   () => props.spawns,
   (list) => {
-    if (!list?.length || prefersReducedMotion.value) return
-    for (const spawn of list) pool.spawn(spawn)
+    if (!list?.length) return clearMotion()
+    if (prefersReducedMotion.value || document.hidden) return
+    for (const spawn of list) {
+      const link = layout.value.edges.find(e => e.sourceIds.includes(spawn.edgeKey))
+      if (link) pool.spawn({ ...spawn, edgeKey: link.id })
+    }
   },
   { deep: false },
 )
@@ -458,9 +473,9 @@ onMounted(() => {
   watchTheme()
   measure()
   const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
-  prefersReducedMotion.value = mq.matches
+  reduced.value = mq.matches
   const onMq = (e: MediaQueryListEvent) => {
-    prefersReducedMotion.value = e.matches
+    reduced.value = e.matches
   }
   mq.addEventListener('change', onMq)
   if (typeof ResizeObserver !== 'undefined') {
@@ -577,7 +592,8 @@ function isDirectProvider(node: TopoNode): boolean {
 
 function onNodeEnter(id: string) {
   hoveredId.value = id
-}function onNodeLeave() {
+}
+function onNodeLeave() {
   hoveredId.value = null
 }
 
@@ -587,12 +603,18 @@ function onNodeClick(node: TopoNode, event: { stopPropagation(): void }) {
   // 参数放宽成结构类型：click 与键盘 Enter（KeyboardEvent）两条路都要拦。
   event.stopPropagation()
   emit('select-node', node)
+  emit('inspect', node.id)
 }
 
 /** 空白区（画布背景 / 没有节点的链路区域）= 取消点选：emit null，
  *  上层（LiveTopologyView）据此清除点选态与点选带来的过滤。
  *  网关大方块与协议 chip 各自拦在自己那层（.stop / pointer-events:none），
  *  点到它们不算「空白」。 */
+function labelOf(id: string) {
+  const node = layout.value.nodes.find(n => n.id === id)
+  return node ? getTruncatedLabel(node) : t('liveTopology.gateway.title')
+}
+
 function onBlankClick() {
   emit('select-node', null)
 }
@@ -601,6 +623,7 @@ function onBlankClick() {
 <template>
   <div ref="wrapRef" class="topo-canvas" :class="{ 'is-degraded': !active }" @click="onBlankClick">
     <canvas ref="canvasRef" class="topo-canvas__layer" aria-hidden="true" />
+    <FlowLinks :links="layout.edges" :label="labelOf" @inspect="emit('inspect', $event.id)" />
     <div class="topo-canvas__layers" aria-hidden="true">
       <span
         v-for="layer in layerLabels"
@@ -628,7 +651,7 @@ function onBlankClick() {
       :queue-depth="queueDepth"
       :selection="selection"
       :direct-measured="directMeasured"
-      @click.stop
+      @click.stop="!($event.target as Element).closest('button') && emit('inspect', GATEWAY_CORE_ID)"
       @select-module="emit('select-module', $event)"
     />
     <ul class="topo-canvas__nodes">
@@ -651,6 +674,7 @@ function onBlankClick() {
         @blur="onNodeLeave"
         @click="onNodeClick(node, $event)"
         @keydown.enter.prevent="onNodeClick(node, $event)"
+        @keydown.space.prevent="onNodeClick(node, $event)"
       >
         <span class="topo-node__label">{{ getTruncatedLabel(node) }}</span>
         <span v-if="node.column === 'client' ? clientSubLine(node) : node.sub" class="topo-node__sub">
