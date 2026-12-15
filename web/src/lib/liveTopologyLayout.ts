@@ -2,7 +2,7 @@
 // 2026-11-20 C 方案轮：大方块高度帽 320→204、provider 行 0.85→0.80、
 // 内部带模型改「缎带 / 组区 / 图例」三段）
 //
-// 四层自上而下：客户端 → **网关核心大方块** → 供应端节点 → 模型。
+// 四层自上而下：客户端 → **网关核心大方块** → 模型 → 供应端节点。
 // 网关核心不是一个圆点，而是横跨中段的一个大矩形；主链路模块实线、
 // 旁路模块虚线（承 GATEWAY_BRANCH_MODULES 的语义）。
 //
@@ -98,15 +98,6 @@ export function fitRow(width: number, reservingFoldSlot: boolean): { visible: nu
   // 12 张 105px 的窄卡 —— 张数上去了，可读性全丢，正是「多画了但看不见」。
   // **取舍原则：卡宽可读优先于张数。**
   const inner = Math.max(0, width - SIDE_PAD * 2)
-  /**
-   * 槽位模型：`inner = cards*cardW + (cards+1)*GAP`。
-   * 反解：`cards = (inner + GAP) / (cardW + GAP)` —— 注意分子分母都要 **+GAP**，
-   * 因为模型里卡宽和间隙各出现 cards 次、只有两端各多出一次 GAP。
-   * 早先写成 `floor((inner + GAP)/(cardW + GAP))` 却让 slot 用另一个公式，
-   * 两边不自洽 ⇒ slot 恒少一格，卡片全体重叠（判据当场变红）。
-   */
-  const countAt = (cardW: number) =>
-    cardW >= NODE_W_MIN ? Math.floor((inner + NODE_GAP) / (cardW + NODE_GAP)) : 0
 
   /**
    * 返回「可见卡数」。折叠卡由调用方另外 +1，所以这里必须先验
@@ -114,10 +105,9 @@ export function fitRow(width: number, reservingFoldSlot: boolean): { visible: nu
    * 336px 时 2 张 150 卡能「塞下」（余量 0）但间隙只有 4px，卡片贴死。
    */
   const usable = (cardW: number): { visible: number; cardW: number; foldable: boolean } | null => {
-    const total = countAt(cardW)
+    // inner = cards * (cardW + NODE_GAP) + NODE_GAP
+    const total = Math.floor((inner - NODE_GAP) / (cardW + NODE_GAP))
     if (total < 1) return null
-    // 「塞得下」不等于「留得出间隙」：2 张 150 卡在 320px 里余量为 -16。
-    if (inner - total * cardW - (total + 1) * NODE_GAP < 0) return null
     if (!reservingFoldSlot) return { visible: total, cardW, foldable: true }
     // 要折叠 ⇒ 至少得有两张卡的位置（1 可见 + 1 折叠）。只有 1 个槽位时
     // 「折叠」根本无处安放，必须报不可折叠 —— 早先这里照常返回 total=1，
@@ -355,7 +345,11 @@ export function computeLayout(input: LayoutInput): TopoLayout {
     if (column === 'gateway') continue // 网关核心由大方块承载，不再是单个小节点
     const inLayer = input.nodes.filter((n) => n.column === column)
     if (!inLayer.length) continue
-    const ordered = [...inLayer].sort((a, b) => b.metric.requests - a.metric.requests || a.id.localeCompare(b.id))
+    // Fold any column overflow into the same card as viewport overflow.
+    const ordered = inLayer.sort((a, b) =>
+      Number(!!a.isAggregate) - Number(!!b.isAggregate) ||
+      b.metric.requests - a.metric.requests || a.id.localeCompare(b.id),
+    )
     // 放得下就照常画；放不下先试「折叠一位」，**连折叠位都放不下就彻底不折叠**
     // —— 那样做只会把折叠节点挤出右边界（320px 容器实测：右缘 345 > 320）。
     const plain = fitRow(width, false)
@@ -511,6 +505,8 @@ export function computeLayout(input: LayoutInput): TopoLayout {
     const bow = jitter(key, 3, -14, 14)
     edgeByKey.set(key, {
       ...edge,
+      // Merging a second edge must not increment the input graph on every resize.
+      protocolCounts: edge.protocolCounts && { ...edge.protocolCounts },
       id: key,
       from,
       to,

@@ -399,7 +399,11 @@ describe('computeLayout', () => {
     expect(wide.nodes.filter((n) => n.isAggregate)).toEqual([])
   })
 
-  it('reroutes folded edges to the aggregate and never emits a self-loop', () => {
+  it.each([
+    { width: 320, folded: 7 },
+    { width: 456, folded: 6 },
+    { width: 480, folded: 5 },
+  ])('reroutes folded edges at $width px and never emits a self-loop', ({ width, folded }) => {
     const many = Array.from({ length: 8 }, (_, i) => ({
       id: `client:c${i}`, column: 'client' as const, label: `c${i}`, sub: '',
       health: 'healthy' as const, live: true,
@@ -417,16 +421,17 @@ describe('computeLayout', () => {
       // 同层内部链路：两端折叠到同一个节点 ⇒ 自环，必须丢掉
       { id: 'client:c5->client:c6', from: 'client:c5', to: 'client:c6', requests: 1, failure: 0 },
     ]
-    const layout = computeLayout({ nodes: [...many, target], edges, width: 480, height: 700 })
+    const layout = computeLayout({ nodes: [...many, target], edges, width, height: 700 })
 
     expect(layout.nodes.some((n) => n.isAggregate)).toBe(true)
     expect(layout.edges.some((e) => e.from === e.to)).toBe(false)
-    // 可见卡保留自己的链路；被折叠的 7 张合并到折叠节点、请求数求和，
+    // 可见卡保留自己的链路；其余卡片合并到折叠节点、请求数求和，
     // **而不是让后一条盖掉前一条**（少算就是丢流量）。
     const visibleEdge = layout.edges.find((e) => e.from === 'client:c0')
     expect(visibleEdge?.requests).toBe(2)
     const aggEdge = layout.edges.find((e) => e.from.startsWith('client:folded'))
-    expect(aggEdge?.requests).toBe(7 * 2)
+    expect(aggEdge?.requests).toBe(folded * 2)
+    expect(aggEdge?.sourceIds).toHaveLength(folded)
     // 总数守恒：一张都没丢
     expect(layout.edges.reduce((s, e) => s + e.requests, 0)).toBe(8 * 2)
     // 自环那条确实没进来
