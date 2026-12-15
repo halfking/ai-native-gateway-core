@@ -361,18 +361,6 @@ index d61cc78df8..7cfe5dd87a 100644
  sql/migrations/startup/1014_plugin_config_casdoor_params.down.sql	cc8c86735ff1d4ee0cc8587ab0e85e9970c4afb8285d8756d4515ea3a7fc003b	1014	plain4	down
 +sql/migrations/startup/1015_subscription_plans_commerce_columns.sql	8ac2f096f0148054de9c9c2f750de6821bf17fe90e7fbf07b49cc919dac80fd4	1015	plain4	up
 +sql/migrations/startup/1015_subscription_plans_commerce_columns.down.sql	7b13eb26fa46a03361fbc338381c3c6d763b3980bbdbc2086c9d4851249ecd1e	1015	plain4	down
-diff --git a/scripts/ursmcheck/gofmt_exemptions.tsv b/scripts/ursmcheck/gofmt_exemptions.tsv
-index d346c00f84..347608bcd3 100644
---- a/scripts/ursmcheck/gofmt_exemptions.tsv
-+++ b/scripts/ursmcheck/gofmt_exemptions.tsv
-@@ -263,7 +263,6 @@ fault/internal_error.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债
- fault/internal_error_timeout_gate_test.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★
- installer/cmd/llm-gw-installer/activate_test.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★
- installer/cmd/llm-gw-installer/heartbeat_test.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★
--installer/cmd/llm-gw-installer/main.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★
- installer/cmd/llm-gw-installer/migration_627_630_contract_test.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★
- installer/cmd/llm-launcher/main.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★
- installer/internal/activation/auto_activate.go	AI会话-L331轮	2026-12-31	★ 上游既有 gofmt 债（★ 合并树 437 vs 纯净上游 440 ⇒ 本轮未新增 ★）⇒ ★★ 行数会漂（★ 本轮实测 211 文件行数变 ★）★★ ⇒ ★★ 代改＝全量漂移收口、★ 代价远大于收益 ⇒ ★★ 故显式认领、★ 门化、★ 债不许新增 ★★
 diff --git a/scripts/ursmcheck/installer_reachability_gate_test.go b/scripts/ursmcheck/installer_reachability_gate_test.go
 index c69bc8fa9c..f4998b7b1b 100644
 --- a/scripts/ursmcheck/installer_reachability_gate_test.go
