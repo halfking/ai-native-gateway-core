@@ -67,6 +67,7 @@ docs/06-deployment/04-runbooks/runbooks/2026-10-03-ursm-storage-cutover-decision
 docs/06-deployment/04-runbooks/runbooks/2026-10-04-ursm-snapshot-partitioning-design.md	96fa41f68f62777475103b9dabc04d41f2986da8	2026-10-06	90	0	
 docs/06-deployment/04-runbooks/runbooks/2026-10-04-ursm-write-amplification-measurement.md	4a77e098344f808e1c1252ee0d54d5f9182f43e0	2026-10-31	533	0	
 docs/12小时内修订审计-2026-12-15-0700.md	7f7073a5f1fc3ea43a032165e4050f00f0e3a04a	2026-12-15	17	0	
+docs/12小时内修订审计-2026-12-15-0745.md	345ca88fc3f769e8a2993fc0fcf22792c4c9c724	2026-12-15	5	0	独立复验轮：F1-F4 属实 + P1 窗口口径差异登记
 docs/2026-11-09-项目现状分析与整理.md	27914d678408476612b93fb0fb7ef872d75314c1	2026-11-09	39	0	
 docs/2026-11-23-production-verification-report.md	3f3823cfab760af16c4c2c8e64fc922307fecbd2	2026-11-23	1	0	
 docs/2026-11-23-tiered-security-final-verification.md	111b884c04020efa9466cd44e61e08bdc5b0fcc2	2026-11-23	1	0	
