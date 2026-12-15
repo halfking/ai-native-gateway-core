@@ -70,6 +70,7 @@ cd "$REPO_ROOT" || exit 1
 BILLING_REALDB_FILES=(
   db_pack_manager_realdb_test.go
   window_quota_lister_realdb_test.go
+  window_quota_realdb_test.go
 )
 
 # ⚠ 名单必须与磁盘**逐字一致**。任何不存在的文件名都会被 go test 静默忽略
