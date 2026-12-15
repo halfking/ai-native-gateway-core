@@ -7,7 +7,7 @@
 
 | 补丁 | 内容 | 改动面 | ★ 状态 ★ |
 |---|---|---|---|
-| ★ **`L432-all5-merged.patch`** ★ | ★ **四份的合并 ＋ 本轮三处修复** ★ | ★ **25 文件／＋819／−34** ★ | ★ ★★ **推荐用这份** ★★（★ 已实测：在干净 `origin/main` 上 `git apply` **零冲突** ★）★★ |
+| ★ **`L432-all5-merged.patch`** ★ | ★ **四份的合并 ＋ 本轮三处修复** ★ | ★ **25 文件／＋819／−34** ★ | ★ ★★ **推荐用这份** ★★（★ 已实测：在干净 `origin/main` 上 `git apply` **零冲突** ★；★ **但补丁自带的快照登记册在别人的树上必然陈旧 ⇒ 落完必须执行 §三③ 重钉** ★）★★ |
 | `L432-366-delivery-outA.patch` | 366 出路 A：新增 `1015_subscription_plans_commerce_columns.sql`（对在役表做 ALTER）＋ 六点同步 ＋ 派生台账 ＋ 棘轮基线 ＋ 审计档 |15 文件 | ★ 已被合并补丁吸收 ★ |
 | `L432-measure-fix-quantity-gate.patch` | 量具修法（主体）：给 .py 的「编译型」判定加「**进程调用入口**」必要条件 ＋ 跨行列表形态 ＋ A 级门同源 | 4 文件 | ★ 已被合并补丁吸收 ★ |
 | `L432-measure-fix-new-pins.patch` | 量具修法的配套钉测（`gocache_script_family_process_entry_test.go`） | 1 文件 | ★ 已被合并补丁吸收 ★ |
@@ -40,7 +40,7 @@ git apply /path/to/L432-all5-merged.patch
 go build ./... && go vet ./...
 cd installer && go build ./... && go vet ./...
 
-# ── ③ 重钉快照登记册（★ **必须在提交之后** ★）──
+# ── ③ 重钉快照登记册（★ **必须在提交之后** ★；★ **补丁自带的登记册必然陈旧** ★）──
 git add -A && git commit -m "fix: 落 L432 补丁集"
 python3 scripts/tools/docs_snapshot_ledger_gen.py --out scripts/ursmcheck/docs_snapshot_ledger.tsv
 git add scripts/ursmcheck/docs_snapshot_ledger.tsv && git commit -m "fix(gates): 重钉快照登记册"
@@ -48,6 +48,18 @@ git add scripts/ursmcheck/docs_snapshot_ledger.tsv && git commit -m "fix(gates):
 # ── ④ 闸门（★ 基线＝origin/main、★ 部署流程实际用法 ★）──
 bash scripts/deploy-test-gate.sh
 ```
+
+★ ★★ **★ 为什么 ③ 不是可选项而是硬步骤（★ 2026-12-15 21:4x 实测复现 ★）★★**：
+
+- **机制**：`docs_snapshot_ledger.tsv` 的 `snapshot_sha` 记的是「**最后修改该文件的提交 SHA**」，不是文件 blob hash。补丁是在**本车道历史**上生成的 ⇒ 它自带的登记册行里写的是本车道那笔提交的 SHA。
+- **换一棵树落补丁**（不含本车道历史、从 `origin/main` 起的新提交）⇒ 同一个文件「最后修改它的提交」变成了**新 commit** ⇒ 补丁自带的那行**必然陈旧**。
+- **实测红灯原文**（在不含本车道历史的树 `8ca5e4fd42` 上 apply 合并补丁并提交 `bc667f0719`，未跑 ③）：
+
+  > `docs/audit/2026-12/2026-12-15-L432-node_probe闸瞬时永久分族-实现与遗留项定性订正.md：登记的 sha 90f5b0d344… 所在树里该文件的 blob 是 2ab082c5…、★ 而当前工作树里是 109514d3… ⇒ ★ 登记册陈旧了`
+  > `★ 登记册有 1 条陈旧（★ 登记的快照内容 ≠ 当前内容 ★）`
+
+- **跑 ③ 之后**：`TestDocsSnapshot*` 全绿（★ 实测 11.8s ★）。
+- **顺序不可颠倒**：生成器按**已提交的 git 历史**取 SHA ⇒ 必须在 `git commit -m "落 L432 补丁集"` **之后**再跑；提交前跑会记下旧 SHA，仍然陈旧。
 
 ★ ⇒ ★★★ **⇒ 而「★ 落 main 之后 ★」的收益（★ 本轮实测四次 ★）★★★**：★★
 
