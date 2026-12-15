@@ -179,6 +179,7 @@ RE_IF_PIPE → if/while/until → 【赋值上下文 ⇒ value】 → ① 管道
 |---|---|
 | `go build ./...` | **EXIT=0** |
 | `go vet ./...` | **EXIT=0** |
+| `cd web && npx vitest run` | **416 文件 / 4,107 用例**；★ **4 文件 4 用例红**（★ `src/config/navCoverage.test.ts`、★ `src/lib/liveTopologyLayout.test.ts`、★ `src/i18n/hardcoded_cjk.baseline.test.ts`、★ `src/views/LiveTopologyView.filters.test.ts` ★）⇒ ★ 本轮**零 web 改动** ⇒ **零新增** |
 | `go test ./scripts/ursmcheck/ -run 'TestPipefailRace'` | **ok**（19.8s） |
 | 台账族门片（`TestAgentsMd\|TestArchive\|TestArchiveDeclare\|TestLedger\|TestRound\|TestDocsSnapshot\|TestLedgerArtifact`） | **2 条红**（★ `TestAgentsMdLineRefsAreCompositeAnchored` 的两条失效锚 ⇒ **纯树同红** ⇒ 既有债、★ **不代改** ★） |
 | 台账 | 627 行、0 pending、形状零坏行 |
