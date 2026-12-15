@@ -70,6 +70,19 @@ import (
 	"github.com/kaixuan/llm-gateway-go/internal/gocache"
 )
 
+// gocacheFPThirdPartyDir 报告该目录名是否属**第三方**（★ 不属本仓 ★）。
+//
+// ★ 排除清单：venv / .venv / site-packages（Python 第三方）＋
+// ★ node_modules（前端）＋ vendor（vendored 依赖）＋ .git。
+func gocacheFPThirdPartyDir(base string) bool {
+	switch base {
+	case ".git", "node_modules", "vendor", "venv", ".venv", "site-packages",
+		"__pycache__", "dist", "build":
+		return true
+	}
+	return false
+}
+
 // gocacheFPProcessCallRE 认「**确实存在进程调用入口**」的形态。
 //
 // ★ ★★ 为什么用这一族当「必要条件」★★★：
@@ -92,7 +105,11 @@ import (
 // ★  ★ 本条件恰恰是**减少**误判，让真正需要隔离的脚本**更准** ★）
 var gocacheFPProcessCallRE = regexp.MustCompile(
 	`\b(?:subprocess\.\w+|os\.system|os\.popen|os\.exec\w*|os\.spawn\w*|` +
-		`asyncio\.create_subprocess\w*|pty\.spawn\w*)\b`)
+		`asyncio\.create_subprocess\w*|pty\.spawn\w*)\b` +
+		// ★ ★★ `from subprocess import run` 形态（★ 直接用导入名、不带前缀 ★★）
+		// ★ ★★ ⇒ 第三方库（pip 内部）就是这么写的 ⇒ ★ 不认它会**误判「不安全」** ★
+		`|\bfrom\s+(?:subprocess|os|pty)\s+import\b` +
+		`|\bimport\s+(?:subprocess|pty)\b`)
 
 // gocacheFPGoCommandRE ＝ 门自己用的「编译型 go 命令」判据（★ 与量具同口径 ★）。
 var gocacheFPGoCommandRE = regexp.MustCompile(`\bgo\s+(build|test|vet|run)\b`)
@@ -165,7 +182,13 @@ func TestGocacheFalsePositiveScriptsHaveNoProcessEntry(t *testing.T) {
 		}
 		if info.IsDir() {
 			base := info.Name()
-			if base == ".git" || base == "node_modules" || base == "vendor" {
+			// ★ ★★ 排除**第三方目录**（★ 不属本仓的代码 ★★）：
+			// ★ · venv / .venv / site-packages ⇒ 第三方库（★ pip 等 ★）
+			// ★ · node_modules / vendor ⇒ 前端与 vendored 依赖
+			// ★ ★★ **必须排除** ⇒ 否则第三方库的写法会污染本门的判据
+			// ★ ★★ （★ 实测踩到：pip 内部用 `from subprocess import run` 形态 ★★
+			// ★ ★★   ⇒ 不该让它影响「本仓脚本」的判定 ★★）。
+			if gocacheFPThirdPartyDir(base) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -250,7 +273,13 @@ func TestGocacheTrueCompileScriptsStillDetected(t *testing.T) {
 		}
 		if info.IsDir() {
 			base := info.Name()
-			if base == ".git" || base == "node_modules" || base == "vendor" {
+			// ★ ★★ 排除**第三方目录**（★ 不属本仓的代码 ★★）：
+			// ★ · venv / .venv / site-packages ⇒ 第三方库（★ pip 等 ★）
+			// ★ · node_modules / vendor ⇒ 前端与 vendored 依赖
+			// ★ ★★ **必须排除** ⇒ 否则第三方库的写法会污染本门的判据
+			// ★ ★★ （★ 实测踩到：pip 内部用 `from subprocess import run` 形态 ★★
+			// ★ ★★   ⇒ 不该让它影响「本仓脚本」的判定 ★★）。
+			if gocacheFPThirdPartyDir(base) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -300,7 +329,17 @@ func TestGocacheProcessEntryDetectsRealCallSites(t *testing.T) {
 	// ★ 找仓里**确实**用了 subprocess 的 .py（★ 真实调用点 ★）。
 	var real []string
 	_ = filepath.Walk(root, func(p string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() || !strings.HasSuffix(p, ".py") {
+		if err != nil {
+			return nil
+		}
+		if info.IsDir() {
+			// ★ ★ 排除**第三方目录**（★ 与上面两条 Walk 同款 ★）
+			if gocacheFPThirdPartyDir(info.Name()) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(p, ".py") {
 			return nil
 		}
 		rel, rerr := filepath.Rel(root, p)
