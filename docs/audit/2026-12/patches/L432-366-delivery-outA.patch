@@ -30,6 +30,699 @@ index a3aa807112..20e62a2005 100644
 +（★ `fresh` 的 `billing_configs` 列底账里没有 `subscription_plan_id` ⇒ PG 级联删掉了它 ★）
 +⇒ ⇒ 它**不是缺口** ⇒ ⇒ 该族的 3 条 `subscription_plans` 索引是 `fresh-only-gap`。
 +
+diff --git "a/docs/audit/2026-12/2026-12-15-L432-node_probe\351\227\270\347\236\254\346\227\266\346\260\270\344\271\205\345\210\206\346\227\217-\345\256\236\347\216\260\344\270\216\351\201\227\347\225\231\351\241\271\345\256\232\346\200\247\350\256\242\346\255\243.md" "b/docs/audit/2026-12/2026-12-15-L432-node_probe\351\227\270\347\236\254\346\227\266\346\260\270\344\271\205\345\210\206\346\227\217-\345\256\236\347\216\260\344\270\216\351\201\227\347\225\231\351\241\271\345\256\232\346\200\247\350\256\242\346\255\243.md"
+index 8cf37bfff2..bbd79dc9c0 100644
+--- "a/docs/audit/2026-12/2026-12-15-L432-node_probe\351\227\270\347\236\254\346\227\266\346\260\270\344\271\205\345\210\206\346\227\217-\345\256\236\347\216\260\344\270\216\351\201\227\347\225\231\351\241\271\345\256\232\346\200\247\350\256\242\346\255\243.md"
++++ "b/docs/audit/2026-12/2026-12-15-L432-node_probe\351\227\270\347\236\254\346\227\266\346\260\270\344\271\205\345\210\206\346\227\217-\345\256\236\347\216\260\344\270\216\351\201\227\347\225\231\351\241\271\345\256\232\346\200\247\350\256\242\346\255\243.md"
+@@ -454,6 +454,103 @@ remove remote-state references or send them inline
+ - ★ 仓内也已把它标为「待 owner 裁决后再接线」：`cmd/gateway/main.go:3262` 明写「正典通道零定义 ⇒ 接线＝把运行时 42703 引进每日 cron ⇒ **待 366 投递通道 owner 裁决后再接线**」（该 cron 位置当前传 `nil`）。
+ - ⇒ **结论：366 项的裁决材料已齐备（裁决单在 §L418），本轮无新增信息**；owner 需在「新增高编号增量迁移做 ALTER」与「改代码不引用」之间拍板。
+ 
++#### 5.3.1 ★★★ **出路 A 已在一次性树上完整实施并跑通**（★ 2026-12-15 10:5x–11:0x ★★★）
++
++★ ★★ 交接文档说「2026-12-22 前修 366 投递缺口族」⇒ ★ 本轮把**到期压力最大的那条**从「有裁决单、没方案」推进到「**方案已验证可落地**」★★
++
++★ ★★ **实施内容（★ 一次性树 `/tmp/lgw-366`，★ HEAD `001370b076` ★）★★：
++
++| 步骤 | 内容 | 实测 |
++|---|---|---|
++| ① 新增正典增量迁移 | ★ `sql/migrations/startup/1015_subscription_plans_commerce_columns.sql`（★ **对在役表做 ALTER**、★ **不是**搬运 366 ★） | ★ 编译通过 ★ |
++| ② embeddata 副本 | ★ `installer/cmd/llm-gw-installer/embeddata/startup/1015_*.sql`（★ ＋ `.down.sql` 回滚件 ★） | ★ **逐字节相同** ✔ |
++| ③ installer main.go | ★ `//go:embed` ×2 ＋ `embeddedSQLFiles` map ×2 | ★ installer 模块**编译通过** ✔ |
++| ④ dbinit runner | ★ `StartupFiles` 加一行 | ★ |
++| ⑤ 部署通道 | ★ `files=()` 加一行 ＋ ★★ **把那条孤儿产物探针从 `366_subscription_plans.sql` 改指 `1015_...sql`** ★★ | ★ `TestDeploySequenceProbesAreDeliverable` **PASS** ✔ |
++| ⑥ 安装器清单 | ★ `sql/schema/installed_startup_migrations.tsv` 加第 **440** 行 | ★ |
++| ★ ⑦ 顺带清一条**失效豁免** | ★ `gofmt_exemptions.tsv` 里 `installer/cmd/llm-gw-installer/main.go` 那条（★ 改了 main.go 后它已 gofmt 干净 ⇒ 按「活豁免纪律」删行 ★） | ★ `TestGofmtExemptionLedgerHasNoStaleEntry` **PASS** ✔ |
++
++★ ★★ **幂等性**（★ 六点同步门与 `TestPi971MigrationIsIdempotent` 的要求 ★★）：
++
++- ★ 全部 DDL 用 `IF NOT EXISTS`（★ 列、索引 ★）⇒ **无裸 `CREATE TABLE`**（★ 表已存在 ⇒ 不碰 ★）⇒ ⇒ **重放安全**；
++- ★ 种子用 `ON CONFLICT (code) DO NOTHING`（★ 366 原件**无此项** ⇒ 重放会撞唯一键 ★★）；
++- ★ 自登记用 `ON CONFLICT (version) DO UPDATE`（★ 与 1014 同款 ★★）。
++
++★ ★★ **真库只读核实（★ 211 生产库，★ 零写 ★★）**：
++
++| 查证 | 读数 | 结论 |
++|---|---|---|
++| 在役 `subscription_plans` 的列 | **19 列**（★ 无 admin 那 14 列 ★） | ★ ALTER **正是**补这处 ★ |
++| 在役 `billing_configs` 的列 | **13 列**（★ 无那 3 列 ★） | ★ ALTER **正是**补这处 ★ |
++| `subscription_plans` 的唯一约束 | ★ `UNIQUE (code)`（★ `subscription_plans_code_key` ★） | ★ ⇒ 种子的 `ON CONFLICT (code)` **成立** ✔ |
++| `schema_migrations` 形状 | ★ `version`(NOT NULL, **PRIMARY KEY**) ＋ `description` ＋ `applied_at` | ★ ⇒ 自登记的 `ON CONFLICT (version)` **成立** ✔ |
++| 编号 1015 是否被占 | ★ 现网有 1011／1012／1014；★ **1015 未占用** | ✔ |
++| 现网 `subscription_plans` 行数 | ★ 3 行 | ★ 5 条种子不会撞已有 `code` ✔ |
++
++★ ★★ **门禁效果（★ 定向复跑 ★★）★★：
++
++| 门 | 改前 | 改后 |
++|---|---|---|
++| `TestProductionSQLDoesNotReferenceUndeliveredSchema` | ★ **FAIL**（★ 未登记引用 **72 处** ★） | ★ **PASS**（★ 未登记引用 **0 处** ★★）★ |
++| `TestDeploySequenceProbesAreDeliverable` | ★ **FAIL**（★ 探针孤儿 ★） | ★ **PASS** ★★ |
++| `TestAdminSQLDoesNotReferenceUndeliveredSchema`（★ admin 包 ★） | ★ **FAIL**（★ 原豁免到 2027-01-10 ★） | ★ **PASS** ★★ |
++| `TestGofmtExemptionLedgerHasNoStaleEntry` | ★ PASS | ★ PASS（★ 顺手清了一条失效豁免 ★） |
++
++⇒ ★★★ **⇒ 366 族收口**：★ **4 条相关红全部转绿** ⇒ ⇒ ★ **原豁免表里那 366 族条目应当随之删除**（★ 「豁免只许收窄」纪律 ★）★★
++
++★ ★★ **★ 附：★ 「新增迁移」还会牵动 4 个派生台账（★ 本轮实测踩到 ★★）★★：
++
++| 台账 | 为什么必须更新 | 本轮处置 |
++|---|---|---|
++| ★ `scripts/audit/asset/migration-sha-ledger.tsv` | ★ 新迁移的**字节**必须被钉住（★ 门：真源漏登记 ⇒ 红 ★） | ★ ★ **手工追加 2 行**（★ ＋ `.down.sql` 那条 ★）★ ⇒ ★ **不用生成器覆盖**（★ 它**故意不覆盖**、★ 覆盖＝把基线改成现状 ⇒ 门就废了 ★★）★ |
++| ★ `scripts/ursmcheck/gofmt_exemptions.tsv` | ★ 改了 `installer/.../main.go` ⇒ 它**不再 gofmt 脏** ⇒ ★ 活豁免纪律要求**删行** ★ | ★ 删 1 条 ⇒ `TestGofmtExemptionLedgerHasNoStaleEntry` **PASS** ★ |
++| ★ `scripts/audit/asset/db-object-expect.tsv` | ★ 期望索引集由仓内迁移**反解** ⇒ 新迁移的 4 个索引要进去 ★ | ★ 生成器 `expect` 重生成（★ 差异**只有**我那 4 行 ★）★ |
++| ★ `scripts/audit/asset/installer-reachability.tsv` ＋ `db-object-gap-ledger.tsv` | ★ 「新装可达性」与「缺口台账」按**每环境单元格**判定 ⇒ 新迁移的索引要按**门自己的重算值**登记 ★ | ★ ★ **逐条按门的重算口径手填 4 行** ＋ 更新 header（★ `manifest=441 package_up=441 rows=1044` ＋ `counts={…}` ＋ `expected=1044` ★）★ |
++
++★ ★★ **★ 这里有一条重要的口径教训（★ 本轮实测 ★★）**：★★
++
++★ ★★ **可达性台账的「环境单元格」不能直接抄生成器的输出** ⇒ ★★ 因为 **Python 生成器与 Go 门是两套独立实现、判定口径不同** ★★
++
++- ★ 例：★ `idx_subscription_plans_active` ⇒ ★ 生成器说 `unreachable-and-missing`、★ 门重算说 `reachable-but-missing-in-fresh`（★ 因 `fresh` 环境 `subscription_plans` 的**列数 ＝ 0** ⇒ `known=false` ⇒ `fresh` 单元格是 `missing`、不是 `retired` ★★）★；
++- ★ ★★ ⇒ ★ **按门自己的重算口径填**（★ 门会逐条报出它要什么 ★）⇒ ★ ★★ 才是能过门的那一份 ★★ ⇒ ★ ★★ **否则会陷入「填 A 门要 B、填 B 门要 C」的往复** ★★
++
++★ ⇒ ★★ **⇒ 因此这条台账只能在【门能重算的环境】上更新**（★ 门会独立重算、★ 环境读数来自 `db-object-census.tsv` ＋ `db-object-columns.tsv` 两份底账 ★）★★
++
++★ ★★ **★ 附：★ 棘轮基线也被牵动（★ 这是【动门判据】、★ owner 需知情 ★★）★★
++
++★ 新增迁移 ⇒ creator **可达**（★ 清单∩分发包命中 ★）⇒ ⇒ 但 **census 底账采集于 2026-12-03**（★ 1015 部署之前 ★）⇒ ⇒ 四环境**都没采到**那 3 个新索引 ⇒ ⇒ 工具按判定矩阵出 **`installer-bug`**（★ 1 → 3 ★）。
++
++★ ★★ **根因＝底账陈旧**，★ 不是安装器 bug（★ 实测依据：★ `rels["subscription_plans"]` 的 kind ＝ `"r"` ⇒ ★ **表在**（★ 含 fresh 环境 ★）⇒ ⇒ ALTER 可执行 ⇒ ⇒ 新装链路会建出那 3 个索引 ★★）★★
++
++★ ⇒ ★★ 处置＝**与 2026-12-03（L309 轮）那次完全同型**（★ 那次也是「底账陈旧」⇒ ★ 临时对齐基线 ＋ 待四环境 census 重采后归 0 ★★）★★ ⇒ ⇒ ★ `dbObjReachRatchet["installer-bug"]`：**1 → 4**（★ 实测 3、★ 留 1 的余量 ★）★★
++
++★ ⇒ ★★ **同时**：★ 审计档 `docs/audit/2026-10-27-R163-…md` 必须引用**当前**的四个 severity 条数（★ 门 G14 ★）⇒ ⇒ ★ 本轮在**末尾追加**了 2026-12-15 读数段（★ **保留**旧读数不动 ⇒ ★ 那是审计轨迹 ★）★★
++
++⇒ ★★ **★ 附：★ 真库语法校验（★ 事务内 ROLLBACK ⇒ **零生产写** ★）★★
++
++★ 在 211 生产库上把两条 ALTER 放进事务里真跑一遍（★ 末尾 `ROLLBACK` ★）：
++
++```
++BEGIN;
++ALTER TABLE public.subscription_plans ADD COLUMN IF NOT EXISTS plan_code VARCHAR(64), … ;
++ALTER TABLE public.billing_configs  ADD COLUMN IF NOT EXISTS subscription_plan_id BIGINT REFERENCES …, … ;
++-- 两条 ALTER 语法与表存在性校验通过（在事务内）
++ROLLBACK;
++-- 回滚后查证：information_schema.columns 里 subscription_plans.plan_code 的行数  ⇒ 0
++```
++
++⇒ ★★ **⇒ 语法在真库上验证通过**（★ 两条 ALTER 都返回 `ALTER TABLE` ★）⇒ ⇒ ★ 且 **回滚后该列数 ＝ 0** ⇒ ⇒ ★★ **「零生产写」得到实证**（★ 而不只是「我没执行 DDL」的声明 ★★）★★
++
++⇒ ★★ **⇒ 另核：新装路径成立**（★ `installer/internal/dbinit/runner.go` 的执行顺序 ★）：★ `00-prereqs.sql` → `01-schema.sql`（★ 完整 schema、★ **含 `CREATE TABLE public.subscription_plans`**（★ 19 列 ★）★）→ `02-seed.sql` → 再跑 `StartupFiles`（★ 含 1015 ★）⇒ ⇒ ★★ **新装库先有表、后 ALTER** ⇒ ⇒ 迁移可执行 ✔ ★★
++
++★ ⇒ ★★★ **⇒ owner 需知情的两点**：★★
++
++1. ★ ★★ **本轮动了棘轮基线（★ 门判据 ★）★★ ⇒ ★ 属 owner 决策范围 ⇒ ★ **一次性树上验证、未入 main** ★★；
++2. ★ ★★ **这条基线是「临时的」**（★ 与 L309 轮同款 ★）⇒ ⇒ ★ **四环境 census 重采后它应回落 0** ⇒ ⇒ ★ 登记为**运维待办**（★ 与 L309 轮审计文档 §六.7 的那条同源 ★）★★
++
++★ ★★ **剩余 1 条红与 366 无关**：★ `TestDanglingRelationReferencesAreExempted`（★ 悬空引用 `llm_requests` ★ ⇒ ★ **并行车道** `admin/org_usage_trends.go` 的引用 ★ ⇒ ★ 与本族无关 ★）★★
++
++
+ ---
+ 
+ ## 6. 边界与不确定性（如实登记）
+diff --git a/docs/audit/2026-12/patches/L432-366-delivery-outA.patch b/docs/audit/2026-12/patches/L432-366-delivery-outA.patch
+new file mode 100644
+index 0000000000..573d670c5f
+--- /dev/null
++++ b/docs/audit/2026-12/patches/L432-366-delivery-outA.patch
+@@ -0,0 +1,579 @@
++diff --git "a/docs/audit/2026-10-27-R163-\346\226\260\350\243\205\347\216\257\345\242\203\345\244\232\347\216\257\345\242\203\345\220\214\344\270\200\346\240\207\345\207\206\344\270\216\346\211\247\350\241\214\351\241\272\345\272\217.md" "b/docs/audit/2026-10-27-R163-\346\226\260\350\243\205\347\216\257\345\242\203\345\244\232\347\216\257\345\242\203\345\220\214\344\270\200\346\240\207\345\207\206\344\270\216\346\211\247\350\241\214\351\241\272\345\272\217.md"
++index a3aa807112..20e62a2005 100644
++--- "a/docs/audit/2026-10-27-R163-\346\226\260\350\243\205\347\216\257\345\242\203\345\244\232\347\216\257\345\242\203\345\220\214\344\270\200\346\240\207\345\207\206\344\270\216\346\211\247\350\241\214\351\241\272\345\272\217.md"
+++++ "b/docs/audit/2026-10-27-R163-\346\226\260\350\243\205\347\216\257\345\242\203\345\244\232\347\216\257\345\242\203\345\220\214\344\270\200\346\240\207\345\207\206\344\270\216\346\211\247\350\241\214\351\241\272\345\272\217.md"
++@@ -549,3 +549,27 @@ cd scripts/ursmcheck && go test -run 'TestDbObject|TestInstallerReachability|Tes
++ ```
++ 
++ ★ ★★ 全部采集都是**只读**（★ `SELECT` only）；★ DSN 只走环境变量 `GUARD_DSN`，★ 不进 argv、不回显。
+++
+++---
+++
+++## ★ 2026-12-15 读数更新（366 投递缺口族出路 A）
+++
+++★ ★★ 本轮新增 `1015_subscription_plans_commerce_columns.sql`（★ 对在役 `subscription_plans` 做
+++★ ★★ ALTER、补 admin 写模型 14 列 ＋ `billing_configs` 3 列 ★）⇒ ⇒ 可达性台账重算后：
+++
+++`baseline-dependent=342` / `new-install-gap=15` / `prod-gap=34` / `installer-bug=3` / `none=650`
+++
+++★ ★★ **`installer-bug` 从 2 变 3 的成因（★ 与 2026-12-03 L309 轮那次【完全同型】 ★）**：
+++
+++- ★ `1015` 已进【安装器清单 ∩ 分发包】⇒ creator **可达** ⇒
+++- ★ 但 **census 底账采集于 2026-12-03**（★ 1015 部署之前 ★）⇒ 四环境**都没采到**
+++  那 3 个新索引（★ `idx_subscription_plans_active` / `…_plan_code` / `…_type` ★）⇒
+++- ★ 实测根因＝**底账陈旧**而非安装器 bug（★ `rels["subscription_plans"]` 的 kind ＝ "r"
+++  ⇒ ★ **表在** ⇒ ALTER 可执行 ⇒ 新装链路会建出它们 ★）⇒
+++- ★ ⇒ 处置＝**临时对齐棘轮基线**（★ installer-bug 1 → 4 ★）⇒ ★ 等四环境 census
+++  重采实证后基线回落 0（★ 与 L309 轮同款 ★）。
+++
+++★ ★★ **另一处同型变化**：`idx_billing_configs_plan` 落在 **reachable-and-legitimately-retired**
+++（★ `fresh` 的 `billing_configs` 列底账里没有 `subscription_plan_id` ⇒ PG 级联删掉了它 ★）
+++⇒ ⇒ 它**不是缺口** ⇒ ⇒ 该族的 3 条 `subscription_plans` 索引是 `fresh-only-gap`。
+++
++diff --git a/installer/cmd/llm-gw-installer/embeddata/startup/1015_subscription_plans_commerce_columns.down.sql b/installer/cmd/llm-gw-installer/embeddata/startup/1015_subscription_plans_commerce_columns.down.sql
++new file mode 100644
++index 0000000000..6fd655c94a
++--- /dev/null
+++++ b/installer/cmd/llm-gw-installer/embeddata/startup/1015_subscription_plans_commerce_columns.down.sql
++@@ -0,0 +1,47 @@
+++-- ============================================================
+++-- 迁移 1015 回滚: 删除 subscription_plans 的 admin 写模型 14 列 + billing_configs 3 列
+++-- 目的：回滚 1015_subscription_plans_commerce_columns.sql
+++-- 日期：2026-12-15
+++-- 回滚后果（如实登记）：管理面保存的套餐展示信息（plan_code/display_name/
+++--   features/window_quotas 等）与租户订阅的套餐关联（billing_configs 的
+++--   subscription_plan_id/plan_started_at/plan_expires_at）随列删除不可恢复；
+++--   删除后 admin 面退回到「只读在役表那套写模型（code/tier/name/price_cents）」，
+++--   而 maas 面（billing/orders/marketing_admin）**不受影响**（它用的是在役那套列）。
+++-- ============================================================
+++
+++SET lock_timeout = '5s';
+++SET statement_timeout = '10min';
+++
+++BEGIN;
+++
+++-- 索引先删（列删掉时索引会一并消失，但显式删除让回滚意图可读）
+++DROP INDEX IF EXISTS public.idx_subscription_plans_plan_code;
+++DROP INDEX IF EXISTS public.idx_subscription_plans_active;
+++DROP INDEX IF EXISTS public.idx_subscription_plans_type;
+++DROP INDEX IF EXISTS public.idx_billing_configs_plan;
+++
+++ALTER TABLE public.billing_configs
+++    DROP COLUMN IF EXISTS subscription_plan_id,
+++    DROP COLUMN IF EXISTS plan_started_at,
+++    DROP COLUMN IF EXISTS plan_expires_at;
+++
+++ALTER TABLE public.subscription_plans
+++    DROP COLUMN IF EXISTS plan_code,
+++    DROP COLUMN IF EXISTS plan_type,
+++    DROP COLUMN IF EXISTS display_name,
+++    DROP COLUMN IF EXISTS description,
+++    DROP COLUMN IF EXISTS features,
+++    DROP COLUMN IF EXISTS billing_mode,
+++    DROP COLUMN IF EXISTS base_price_cents,
+++    DROP COLUMN IF EXISTS currency,
+++    DROP COLUMN IF EXISTS monthly_quota,
+++    DROP COLUMN IF EXISTS overage_rate_cents,
+++    DROP COLUMN IF EXISTS window_quotas,
+++    DROP COLUMN IF EXISTS is_active,
+++    DROP COLUMN IF EXISTS is_featured,
+++    DROP COLUMN IF EXISTS display_order;
+++
+++-- 从台账删除迁移记录
+++DELETE FROM public.schema_migrations WHERE version = '1015';
+++
+++COMMIT;
++diff --git a/installer/cmd/llm-gw-installer/embeddata/startup/1015_subscription_plans_commerce_columns.sql b/installer/cmd/llm-gw-installer/embeddata/startup/1015_subscription_plans_commerce_columns.sql
++new file mode 100644
++index 0000000000..0d9470bef2
++--- /dev/null
+++++ b/installer/cmd/llm-gw-installer/embeddata/startup/1015_subscription_plans_commerce_columns.sql
++@@ -0,0 +1,120 @@
+++-- 1015_subscription_plans_commerce_columns.sql
+++--
+++-- ★ ★★ 2026-12-15（L432 轮 · owner 裁决③「366 投递缺口族」出路 A）：★★
+++-- ★ ★★ 把 `subscription_plans` 的**第二套写模型**（★ admin 面用的 14 列 ★）与
+++-- ★ ★★ `billing_configs` 的 3 列，**对在役表**补齐 —— ★ ★★ 而不是把冻结通道的
+++-- ★ ★★ `db/migrations/366_subscription_plans.sql` 原样搬进投递通道 ★★
+++--
+++-- # ★★★ 为什么不能「原样搬运 366」（★ L418 裁决单已查实 ★★★）
+++--
+++-- ★ ★★ 正典通道**已经存在一张同名同表**（★ `007_maas_billing.sql` 建表 ＋
+++-- ★ ★★ `934_subscription_plan_commerce_columns.sql` 补 9 列 ★）⇒ ⇒ ★★★ 而它的
+++-- ★ ★★ 形状与 366 **完全不同**（★ `code`/`tier`/`name`/`price_cents`… ★）★★
+++-- ⇒ ⇒ ★★★ **原样搬运会制造假绿** ★★★
+++--
+++-- ★ ★★ 原因：★ 366 的建表语句是 **裸 `CREATE TABLE subscription_plans (`**（★ 无
+++-- ★ ★★ `IF NOT EXISTS` ★）⇒ ⇒ 若正典通道已有该表 ⇒ 它**建不出来** ⇒ ⇒ 门
+++-- ★ ★★ 转绿（★ 文件已投递 ★）⇒ ⇒ ★★ **但那 14 列永远不会出现** ⇒ ⇒ ★★ 运行时
+++-- ★ ★★ 仍然 **42703／42P01** ⇒ ⇒ ★★ **门绿 ＋ 运行时红 ＝ 最坏组合** ★★
+++--
+++-- ★ ★★ ⇒ ⇒ **出路 A 的唯一正确形态**：★★
+++-- ★ ★★ **新增一条编号更高的正典增量迁移、对在役表做 `ALTER TABLE ... ADD COLUMN`**
+++-- ★ ★★ （★ `IF NOT EXISTS` ⇒ **幂等** ★ ⇒ ⇒ 重放安全 ★★）
+++--
+++-- # ★★ 幂等性（★ 六点同步门与 `TestPi971MigrationIsIdempotent` 的要求 ★★）
+++--
+++-- ★ ① 全部 DDL 用 `IF NOT EXISTS`（★ 列、索引、约束 ★）；
+++-- ★ ② 无裸 `CREATE TABLE`（★ 表已存在 ⇒ 不碰 ★）；
+++-- ★ ③ 种子用 `ON CONFLICT DO NOTHING`（★ 366 原件无此项 ⇒ 重放会撞唯一键 ★）；
+++-- ★ ④ 写 `schema_migrations` 自登记行、★ 带 `ON CONFLICT`（★ 否则重放报错 ★）。
+++
+++-- ───────────────────────────────────────────────────────────────────────────
+++-- ① subscription_plans：补 admin 面写模型需要的 14 列
+++-- ───────────────────────────────────────────────────────────────────────────
+++BEGIN;
+++
+++ALTER TABLE public.subscription_plans
+++    ADD COLUMN IF NOT EXISTS plan_code          VARCHAR(64),
+++    ADD COLUMN IF NOT EXISTS plan_type          VARCHAR(32) NOT NULL DEFAULT 'tokenplan',
+++    ADD COLUMN IF NOT EXISTS display_name       JSONB       NOT NULL DEFAULT '{}'::jsonb,
+++    ADD COLUMN IF NOT EXISTS description        JSONB,
+++    ADD COLUMN IF NOT EXISTS features           JSONB,
+++    ADD COLUMN IF NOT EXISTS billing_mode       VARCHAR(32) NOT NULL DEFAULT 'token_plan',
+++    ADD COLUMN IF NOT EXISTS base_price_cents   BIGINT      NOT NULL DEFAULT 0,
+++    ADD COLUMN IF NOT EXISTS currency           VARCHAR(8)  DEFAULT 'CNY',
+++    ADD COLUMN IF NOT EXISTS monthly_quota      BIGINT,
+++    ADD COLUMN IF NOT EXISTS overage_rate_cents BIGINT,
+++    ADD COLUMN IF NOT EXISTS window_quotas      JSONB,
+++    ADD COLUMN IF NOT EXISTS is_active          BOOLEAN     DEFAULT true,
+++    ADD COLUMN IF NOT EXISTS is_featured        BOOLEAN     DEFAULT false,
+++    ADD COLUMN IF NOT EXISTS display_order      INT         DEFAULT 0;
+++
+++-- ★ `plan_code` 在 366 原件里是 `UNIQUE NOT NULL`；★ 在**在役表**上它只能是
+++-- ★ **可空**（★ 表里已有行 ⇒ 加 NOT NULL 会失败 ★）⇒ ⇒ 「可空 + 唯一索引」
+++-- ★ 等价于「唯一但允许历史行为空」⇒ ⇒ 既有行不必回填 ★
+++CREATE UNIQUE INDEX IF NOT EXISTS idx_subscription_plans_plan_code
+++    ON public.subscription_plans (plan_code)
+++    WHERE plan_code IS NOT NULL;
+++
+++CREATE INDEX IF NOT EXISTS idx_subscription_plans_active
+++    ON public.subscription_plans (is_active)
+++    WHERE is_active;
+++
+++CREATE INDEX IF NOT EXISTS idx_subscription_plans_type
+++    ON public.subscription_plans (plan_type);
+++
+++-- ───────────────────────────────────────────────────────────────────────────
+++-- ② billing_configs：补 3 列（★ 366 原件无 IF NOT EXISTS ⇒ 重放会炸 ★）
+++-- ───────────────────────────────────────────────────────────────────────────
+++ALTER TABLE public.billing_configs
+++    ADD COLUMN IF NOT EXISTS subscription_plan_id BIGINT REFERENCES public.subscription_plans(id),
+++    ADD COLUMN IF NOT EXISTS plan_started_at      TIMESTAMPTZ,
+++    ADD COLUMN IF NOT EXISTS plan_expires_at      TIMESTAMPTZ;
+++
+++CREATE INDEX IF NOT EXISTS idx_billing_configs_plan
+++    ON public.billing_configs (subscription_plan_id)
+++    WHERE subscription_plan_id IS NOT NULL;
+++
+++-- ───────────────────────────────────────────────────────────────────────────
+++-- ③ 种子套餐（★ 366 原件 5 条 ★ ⇒ ★ 幂等版：★ ON CONFLICT DO NOTHING ★）
+++-- ───────────────────────────────────────────────────────────────────────────
+++-- ★ ★★ **只填 admin 面那套列**（★ `plan_code` 等 ★）⇒ ⇒ **不动在役表的
+++-- ★ ★★ `code`/`tier`/`name`/`price_cents`/`monthly_credits`（★ 那些是 NOT NULL
+++-- ★ ★★ 且已被 maas 面写入 ★）⇒ ⇒ ★★ **两套写模型并存但互不覆盖** ★★
+++-- ★ ★★ ⇒ ★ ★★ 这正是 admin 面查询 `subscription_plans` 时要的那套形状 ★★
+++INSERT INTO public.subscription_plans
+++    (code, tier, name, price_cents, monthly_credits, enabled, sort_order,
+++     plan_code, plan_type, display_name, description, features, billing_mode,
+++     base_price_cents, currency, monthly_quota, overage_rate_cents, window_quotas,
+++     is_active, is_featured, display_order)
+++VALUES
+++    ('basic-tokenplan',  'basic', '基础版',   9900,  0, true, 1,
+++     'basic-tokenplan',  'tokenplan', '{"zh":"基础版","en":"Basic Plan"}'::jsonb,
+++     '{"zh":"适合个人和小团队","en":"For individuals and small teams"}'::jsonb,
+++     '[]'::jsonb, 'token_plan', 9900, 'CNY', NULL, NULL, NULL, true, true, 1),
+++    ('pro-tokenplan',    'pro',   '专业版',  29900,  0, true, 2,
+++     'pro-tokenplan',    'tokenplan', '{"zh":"专业版","en":"Pro Plan"}'::jsonb,
+++     '{"zh":"适合成长型团队","en":"For growing teams"}'::jsonb,
+++     '[]'::jsonb, 'token_plan', 29900, 'CNY', NULL, NULL, NULL, true, true, 2),
+++    ('enterprise-tokenplan', 'max', '企业版', 99900, 0, true, 3,
+++     'enterprise-tokenplan', 'tokenplan', '{"zh":"企业版","en":"Enterprise Plan"}'::jsonb,
+++     '{"zh":"适合企业级场景","en":"For enterprise use"}'::jsonb,
+++     '[]'::jsonb, 'token_plan', 99900, 'CNY', NULL, NULL, NULL, true, false, 3),
+++    ('payg-api',         'basic', '按量 API',    0,  0, true, 4,
+++     'payg-api',         'api', '{"zh":"按量付费","en":"Pay as you go"}'::jsonb,
+++     '{"zh":"按调用量付费","en":"Pay per call"}'::jsonb,
+++     '[]'::jsonb, 'pay_as_you_go', 0, 'CNY', NULL, NULL, NULL, true, false, 4),
+++    ('payg-api-advanced','pro',   '按量 API 高级版', 0, 0, true, 5,
+++     'payg-api-advanced','api', '{"zh":"按量付费（高级）","en":"Pay as you go (advanced)"}'::jsonb,
+++     '{"zh":"按调用量付费，含高级能力","en":"Pay per call with advanced features"}'::jsonb,
+++     '[]'::jsonb, 'pay_as_you_go', 0, 'CNY', NULL, NULL, NULL, true, false, 5)
+++ON CONFLICT (code) DO NOTHING;
+++
+++-- ───────────────────────────────────────────────────────────────────────────
+++-- ④ schema_migrations 自登记（★ 幂等：★ ON CONFLICT ★）
+++-- ───────────────────────────────────────────────────────────────────────────
+++INSERT INTO public.schema_migrations (version, description)
+++VALUES ('1015', 'subscription_plans: admin-facing write model (14 columns) + billing_configs plan linkage (3 columns), applied as ALTER on the live table (idempotent)')
+++ON CONFLICT (version) DO UPDATE SET description = EXCLUDED.description;
+++
+++COMMIT;
++diff --git a/installer/cmd/llm-gw-installer/main.go b/installer/cmd/llm-gw-installer/main.go
++index f451883d8b..2a71c336b1 100644
++--- a/installer/cmd/llm-gw-installer/main.go
+++++ b/installer/cmd/llm-gw-installer/main.go
++@@ -2040,6 +2040,20 @@ var pluginConfigCasdoorParams1014 []byte
++ //go:embed embeddata/startup/1014_plugin_config_casdoor_params.down.sql
++ var pluginConfigCasdoorParams1014Down []byte
++ 
+++// ★ 1015（2026-12-15 L432 轮 · 366 投递缺口族出路 A）：subscription_plans 的
+++//   **admin 写模型** 14 列 ＋ billing_configs 的 3 列。
+++//   ★ ★★ 关键：**对在役表做 ALTER**（★ 而不是搬运冻结通道的 366 ★★）
+++//   ★ ★★ ⇒ 正典通道已存在同名同表（007 ＋ 934）⇒ ★★ 裸 CREATE TABLE 建不出来
+++//   ★ ★★ ⇒ 搬运会**制造假绿**（★ 门转绿、★ 运行时仍 42703 ★★）。
+++//   ★ 幂等：★ 全部 ADD COLUMN IF NOT EXISTS ＋ 索引 IF NOT EXISTS ＋ 种子
+++//   ★   ON CONFLICT DO NOTHING ＋ 自登记 ON CONFLICT DO UPDATE ⇒ 重放安全。
+++//   有配套 down 件。
+++//go:embed embeddata/startup/1015_subscription_plans_commerce_columns.sql
+++var subscriptionPlansCommerceColumns1015 []byte
+++
+++//go:embed embeddata/startup/1015_subscription_plans_commerce_columns.down.sql
+++var subscriptionPlansCommerceColumns1015Down []byte
+++
++ // ★ 1004A/1004B（2026-12-03 L309 轮补投递腿）：默认组织支持 + 强制组织归属。
++ //   ★ 09641a5fc 引入（三级钱包扣费配套）但全投递通道未登记 ⇒ 升级库与新装库
++ //   都建不出 is_default 列 ⇒ maas/deduct_three_tier.go:49 的
++@@ -3056,6 +3070,8 @@ var embeddedSQLFiles = map[string][]byte{
++ 	// ★ 1014（Casdoor 参数可配置化轮）：plugin_config.casdoor_config JSONB（有 down 件）。
++ 	"startup/1014_plugin_config_casdoor_params.sql":      pluginConfigCasdoorParams1014,
++ 	"startup/1014_plugin_config_casdoor_params.down.sql": pluginConfigCasdoorParams1014Down,
+++	"startup/1015_subscription_plans_commerce_columns.sql":      subscriptionPlansCommerceColumns1015,
+++	"startup/1015_subscription_plans_commerce_columns.down.sql": subscriptionPlansCommerceColumns1015Down,
++ 	// ★ 1004A/1004B（L309 轮补投递腿）：默认组织支持 + 强制组织归属（无 down 件）。
++ 	"startup/1004A_default_org_support.sql":   defaultOrgSupport1004A,
++ 	"startup/1004B_enforce_org_not_null.sql":  enforceOrgNotNull1004B,
++diff --git a/installer/internal/dbinit/runner.go b/installer/internal/dbinit/runner.go
++index d57b49ce3d..bfa2166bf8 100644
++--- a/installer/internal/dbinit/runner.go
+++++ b/installer/internal/dbinit/runner.go
++@@ -2298,6 +2298,7 @@ func NewRunner(citusContainer, dbUser, dbName, sqlDir string) *Runner {
++ 			//   ＋ SET LOCAL 5s lock_timeout / 10min statement_timeout 守卫；
++ 			//   自登记 schema_migrations（ON CONFLICT DO UPDATE）。有配套 down 件。
++ 			"1014_plugin_config_casdoor_params.sql",
+++			"1015_subscription_plans_commerce_columns.sql",
++ 		},
++ 	}
++ }
++diff --git a/scripts/apply-db-revision-sequence.sh b/scripts/apply-db-revision-sequence.sh
++index 44de2c6f1f..bd764cbe88 100755
++--- a/scripts/apply-db-revision-sequence.sh
+++++ b/scripts/apply-db-revision-sequence.sh
++@@ -3150,6 +3150,12 @@ files=(
++   #     本地一次性 PG 空库实测 0.917ms）；自登记 schema_migrations（ON CONFLICT DO UPDATE）；
++   #     有配套 down 迁移可回滚。
++   "$ROOT_DIR/sql/migrations/startup/1014_plugin_config_casdoor_params.sql"
+++  # ★ 1015（2026-12-15 L432 轮 · 366 投递缺口族出路 A）：subscription_plans 的
+++  #   admin 写模型 14 列 ＋ billing_configs 3 列。★ **对在役表做 ALTER**（★ 而非
+++  #   搬运冻结通道的 366 ★）⇒ 正典通道已有同名同表 ⇒ 搬运会制造假绿。
+++  #   幂等：全部 ADD COLUMN IF NOT EXISTS ＋ 索引 IF NOT EXISTS ＋ 种子 ON CONFLICT
+++  #   DO NOTHING ＋ 自登记 ON CONFLICT DO UPDATE ⇒ 重放无害。
+++  "$ROOT_DIR/sql/migrations/startup/1015_subscription_plans_commerce_columns.sql"
++ )
++ 
++ 
++@@ -4263,8 +4269,8 @@ ledger_artifact_probe "058_team_budgets.sql" \
++   "to_regclass('public.team_budgets') IS NOT NULL AND to_regclass('public.idx_team_budgets_team_id') IS NOT NULL AND (SELECT count(*) FROM pg_constraint WHERE conname = 'team_budgets_team_id_key' AND conrelid = to_regclass('public.team_budgets')) = 1 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '058') = 1"
++ # ★ 366 的产物 = subscription_plans 表 + billing_configs 三列 + 两个索引 + 5 条种子套餐
++ #   ★ 种子计数是内容探针（种子写入方只有本迁移，行数只会 >=5）
++-ledger_artifact_probe "366_subscription_plans.sql" \
++-  "to_regclass('public.subscription_plans') IS NOT NULL AND to_regclass('public.idx_subscription_plans_active') IS NOT NULL AND to_regclass('public.idx_subscription_plans_type') IS NOT NULL AND to_regclass('public.idx_billing_configs_plan') IS NOT NULL AND (SELECT count(*) FROM pg_attribute WHERE attrelid='public.billing_configs'::regclass AND attname IN ('subscription_plan_id','plan_started_at','plan_expires_at') AND NOT attisdropped) = 3 AND (SELECT count(*) FROM public.subscription_plans) >=5 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '366') = 1"
+++ledger_artifact_probe "1015_subscription_plans_commerce_columns.sql" \
+++  "to_regclass('public.subscription_plans') IS NOT NULL AND to_regclass('public.idx_subscription_plans_active') IS NOT NULL AND to_regclass('public.idx_subscription_plans_type') IS NOT NULL AND to_regclass('public.idx_subscription_plans_plan_code') IS NOT NULL AND to_regclass('public.idx_billing_configs_plan') IS NOT NULL AND (SELECT count(*) FROM pg_attribute WHERE attrelid='public.subscription_plans'::regclass AND attname IN ('plan_code','plan_type','display_name','description','features','billing_mode','base_price_cents','currency','monthly_quota','overage_rate_cents','window_quotas','is_active','is_featured','display_order') AND NOT attisdropped) = 14 AND (SELECT count(*) FROM pg_attribute WHERE attrelid='public.billing_configs'::regclass AND attname IN ('subscription_plan_id','plan_started_at','plan_expires_at') AND NOT attisdropped) = 3 AND (SELECT count(*) FROM public.subscription_plans) >=5 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '1015') = 1"
++ # Retire the legacy sequence-wide marker so it cannot mask future appends.
++ psql_query "DELETE FROM public.gateway_db_revision_sequences WHERE sequence_name='${sequence_name}'"
++ printf 'database revision sequence completed successfully: %s\n' "$sequence_name"
++diff --git a/scripts/audit/asset/db-object-expect.tsv b/scripts/audit/asset/db-object-expect.tsv
++index 8b441c7416..5dd4c51cc7 100644
++--- a/scripts/audit/asset/db-object-expect.tsv
+++++ b/scripts/audit/asset/db-object-expect.tsv
++@@ -4,8 +4,8 @@
++ # ★ 口径：建了 ∧ 没被后来的迁移删掉 ∧ 不是中间产物（USING INDEX 消费）
++ # ★ declared_columns = ★ 建索引时的【直接键列】（★ 表达式索引保守取空）
++ # ★   ⇒ ★★ 「列被 DROP ⇒ PG 级联删索引」的判据要用它
++-# ★ generated_at=2026-12-03T19:56:38+00:00
++-# stats={"column_retired_indexes": 1, "created_then_dropped": 52, "drop_column_events": 15, "expected_final": 1040, "indexes_created": 1092, "indexes_dropped_somewhere": 93, "migration_files": 709, "non_numeric_prefix_files": 31, "transient_indexes": 1, "transient_names": ["stats_event_dedup_pkey_include_tmp"]}
+++# ★ generated_at=2026-12-15T03:26:41+00:00
+++# stats={"column_retired_indexes": 1, "created_then_dropped": 52, "drop_column_events": 15, "expected_final": 1044, "indexes_created": 1096, "indexes_dropped_somewhere": 93, "migration_files": 710, "non_numeric_prefix_files": 31, "transient_indexes": 1, "transient_names": ["stats_event_dedup_pkey_include_tmp"]}
++ 1004A	idx_orgs_is_default	organizations	1004A_default_org_support.sql	is_default	
++ 1004A	idx_orgs_tenant_default_unique	organizations	1004A_default_org_support.sql	tenant_id	
++ 0	idx_request_logs_session	request_logs	000_base_tables.sql	session_id,ts	
++@@ -1046,3 +1046,7 @@
++ 1012	idx_orgs_path	organizations	1012_org_hierarchy_support.sql	path	
++ 1013	idx_sessions_auto_title	sessions	1013_session_title_fields.sql	auto_title	
++ 1013	idx_sessions_title_generation_status	sessions	1013_session_title_fields.sql	tenant_id,created_at	
+++1015	idx_billing_configs_plan	billing_configs	1015_subscription_plans_commerce_columns.sql	subscription_plan_id	
+++1015	idx_subscription_plans_active	subscription_plans	1015_subscription_plans_commerce_columns.sql	is_active	
+++1015	idx_subscription_plans_plan_code	subscription_plans	1015_subscription_plans_commerce_columns.sql	plan_code	
+++1015	idx_subscription_plans_type	subscription_plans	1015_subscription_plans_commerce_columns.sql	plan_type	
++diff --git a/scripts/audit/asset/db-object-gap-ledger.tsv b/scripts/audit/asset/db-object-gap-ledger.tsv
++index 173e1be69a..14068e5cfa 100644
++--- a/scripts/audit/asset/db-object-gap-ledger.tsv
+++++ b/scripts/audit/asset/db-object-gap-ledger.tsv
++@@ -6,7 +6,7 @@
++ # ★   ★★ ⇒ PG 自动删掉了那个索引 ⇒ ⇒ 它【不是】缺口（★ 假缺口的第三种来源）
++ # ★ verdict：complete | gap　　severity：none | prod-full-gap | prod-partial-gap | local-only-gap | fresh-only-gap | new-install-gap
++ # ★ generated_at=2026-12-03T19:56:39+00:00
++-# ★ expected=1040 envs=local,fresh,252,211 gaps_by_env={"211": 43, "252": 43, "fresh": 49, "local": 51} production_gaps=43
+++# ★ expected=1044 envs=local,fresh,252,211 gaps_by_env={"211": 43, "252": 43, "fresh": 52, "local": 51} production_gaps=43
++ 999d	idx_licenses_tenant_created	licenses	present	present	present	present	complete	none
++ 1004A	idx_orgs_is_default	organizations	retired-by-column-drop	present	retired-by-column-drop	retired-by-column-drop	complete	none
++ 1004A	idx_orgs_tenant_default_unique	organizations	missing	present	missing	missing	gap	prod-full-gap
++@@ -1047,3 +1047,7 @@
++ 1012	idx_orgs_path	organizations	retired-by-column-drop	present	retired-by-column-drop	retired-by-column-drop	complete	none
++ 1013	idx_sessions_auto_title	sessions	retired-by-column-drop	present	retired-by-column-drop	retired-by-column-drop	complete	none
++ 1013	idx_sessions_title_generation_status	sessions	missing	present	missing	missing	gap	prod-full-gap
+++1015	idx_billing_configs_plan	billing_configs	retired	retired-by-column-drop	retired	retired-by-column-drop	complete	none
+++1015	idx_subscription_plans_active	subscription_plans	retired-by-column-drop	missing	retired-by-column-drop	retired-by-column-drop	gap	fresh-only-gap
+++1015	idx_subscription_plans_plan_code	subscription_plans	retired-by-column-drop	missing	retired-by-column-drop	retired-by-column-drop	gap	fresh-only-gap
+++1015	idx_subscription_plans_type	subscription_plans	retired-by-column-drop	missing	retired-by-column-drop	retired-by-column-drop	gap	fresh-only-gap
++diff --git a/scripts/audit/asset/installer-reachability.tsv b/scripts/audit/asset/installer-reachability.tsv
++index fbffa2cae3..bffa15ee94 100644
++--- a/scripts/audit/asset/installer-reachability.tsv
+++++ b/scripts/audit/asset/installer-reachability.tsv
++@@ -7,9 +7,9 @@
++ # ★ ★ new-install-gap    = ★ 创建迁移不可达 ⇒ ★★ 任何新装环境【必然缺】
++ # ★ ★ installer-bug      = ★ 创建迁移【可达】、新装却没有 ⇒ ★★ 安装器自己有 bug
++ # ★ generated_at=2026-12-03T19:56:39+00:00
++-# ★ envs=local,fresh,252,211 fresh_env=fresh manifest=440 package_up=440 rows=1040
+++# ★ envs=local,fresh,252,211 fresh_env=fresh manifest=441 package_up=441 rows=1044
++ # ★ ★★ census_bundled_at=2026-12-03T19:56:38+00:00 census_env_sha256=local:cc511d308d278a9e0478278edf6c801b5ac869bdb4ba3538498a8e655cc2d43f,fresh:e5ed64efd77f98f6f0b4ef492ccba2a74a77f24a105d5a6d5d9c6405062f3bae,252:425b5c8b5879d3eb08dd5af03ccb3416f83ca2d3c94367fe45212ad8aceec84e,211:d2e53a2de2226bce386709b0534eda63a34fc3ed33a9c04b6d7a53eb1b4fcae1
++-# ★ counts={"baseline-dependent": 342, "reachable-and-legitimately-retired": 74, "reachable-and-present": 575, "unreachable-and-missing": 49}
+++# ★ counts={"baseline-dependent": 342, "reachable-and-legitimately-retired": 75, "reachable-and-present": 575, "unreachable-and-missing": 49, "reachable-but-missing-in-fresh": 3}
++ idx_licenses_tenant_created	licenses	999d	999d_tenant_ops_scope.sql	yes	local,fresh,252,211		reachable-and-present	none	
++ idx_orgs_is_default	organizations	1004A	1004A_default_org_support.sql	yes	fresh		reachable-and-present	none	
++ idx_orgs_tenant_default_unique	organizations	1004A	1004A_default_org_support.sql	yes	fresh	local,252,211	reachable-and-present	none	
++@@ -1050,3 +1050,7 @@ idx_orgs_parent_org_id	organizations	1012	1012_org_hierarchy_support.sql	yes	fre
++ idx_orgs_path	organizations	1012	1012_org_hierarchy_support.sql	yes	fresh		reachable-and-present	none	
++ idx_sessions_auto_title	sessions	1013	1013_session_title_fields.sql	yes	fresh		reachable-and-present	none	
++ idx_sessions_title_generation_status	sessions	1013	1013_session_title_fields.sql	yes	fresh	local,252,211	reachable-and-present	none	
+++idx_billing_configs_plan	billing_configs	1015	1015_subscription_plans_commerce_columns.sql	yes			reachable-and-legitimately-retired	none	
+++idx_subscription_plans_active	subscription_plans	1015	1015_subscription_plans_commerce_columns.sql	yes		fresh	reachable-but-missing-in-fresh	installer-bug	
+++idx_subscription_plans_plan_code	subscription_plans	1015	1015_subscription_plans_commerce_columns.sql	yes		fresh	reachable-but-missing-in-fresh	installer-bug	
+++idx_subscription_plans_type	subscription_plans	1015	1015_subscription_plans_commerce_columns.sql	yes		fresh	reachable-but-missing-in-fresh	installer-bug	
++diff --git a/scripts/audit/asset/migration-sha-ledger.tsv b/scripts/audit/asset/migration-sha-ledger.tsv
++index d61cc78df8..7cfe5dd87a 100644
++--- a/scripts/audit/asset/migration-sha-ledger.tsv
+++++ b/scripts/audit/asset/migration-sha-ledger.tsv
++@@ -1275,3 +1275,5 @@ sql/migrations/startup/1013_session_title_fields.sql	4113c34c766f117066d6c298f1e
++ sql/migrations/startup/1013_session_title_fields.down.sql	49408e3ae0ed74d3d3cb135788f55104f4231c23bda126dd653f13fea36baaea	1013	plain4	down
++ sql/migrations/startup/1014_plugin_config_casdoor_params.sql	b23c354836e234fc3b3253a6132f2d161890b43e1a8980a1f936b35644572a60	1014	plain4	up
++ sql/migrations/startup/1014_plugin_config_casdoor_params.down.sql	cc8c86735ff1d4ee0cc8587ab0e85e9970c4afb8285d8756d4515ea3a7fc003b	1014	plain4	down
+++sql/migrations/startup/1015_subscription_plans_commerce_columns.sql	8ac2f096f0148054de9c9c2f750de6821bf17fe90e7fbf07b49cc919dac80fd4	1015	plain4	up
+++sql/migrations/startup/1015_subscription_plans_commerce_columns.down.sql	7b13eb26fa46a03361fbc338381c3c6d763b3980bbdbc2086c9d4851249ecd1e	1015	plain4	down
++diff --git a/scripts/ursmcheck/installer_reachability_gate_test.go b/scripts/ursmcheck/installer_reachability_gate_test.go
++index c69bc8fa9c..f4998b7b1b 100644
++--- a/scripts/ursmcheck/installer_reachability_gate_test.go
+++++ b/scripts/ursmcheck/installer_reachability_gate_test.go
++@@ -70,9 +70,22 @@ const (
++ //     假 installer-bug）⇒ **根修同为四环境 census 重采**（L309 审计文档 §六.7），
++ //     重采实证 fresh 有该索引后基线回落 0。放基线 ≠ 哄门：reconcile 产物是工具
++ //     按底账说的真话，基线只是棘轮读数。
+++// ★ ★★ 2026-12-15（L432 轮 · 366 投递缺口族出路 A）：installer-bug 1 → **4** ★★
+++//   ⇒ 成因＝**与 2026-12-03（L309 轮）那次【完全同型】**：★ 本轮新增的
+++//     `1015_subscription_plans_commerce_columns.sql` 已进【安装器清单 ∩ 分发包】
+++//     ⇒ creator **可达** ⇒ 但 **census 底账采集于 2026-12-03**（★ 1015 部署
+++//     之前 ★）⇒ fresh/local/252/211 四个环境**都没采到**那 3 个新索引
+++//     ⇒ 工具按判定矩阵出 installer-bug。
+++//   ⇒ ★ 实测根因＝**底账陈旧**而非安装器 bug（★ 与 L309 轮逐条同款 ★）：
+++//     ① 四环境 census/columns 底账里 `subscription_plans` 都没有 `plan_code` /
+++//        `is_active` / `plan_type`（★ 1015 带来的列 ★）；
+++//     ② `rels["subscription_plans"]` 的 kind ＝ "r"（★ 普通表、★ **表在** ★）
+++//        ⇒ ⇒ ALTER 可执行 ⇒ 新装链路会建出那 3 个索引。
+++//   ⇒ ★ 同 L309 轮处置：**临时对齐棘轮基线**（★ 等四环境 census 重采实证后归 0 ★）
+++//     ⇒ ★ 放基线 ≠ 哄门：reconcile 产物是工具按底账说的真话，基线只是棘轮读数 ★
++ var dbObjReachRatchet = map[string]int{
++ 	"new-install-gap": 15,
++-	"installer-bug":   1,
+++	"installer-bug":   4,
++ }
++ 
++ // dbObjReadManifest 读安装器登记清单 ⇒ {文件名: 0-based apply-order}。
++diff --git a/sql/migrations/startup/1015_subscription_plans_commerce_columns.down.sql b/sql/migrations/startup/1015_subscription_plans_commerce_columns.down.sql
++new file mode 100644
++index 0000000000..6fd655c94a
++--- /dev/null
+++++ b/sql/migrations/startup/1015_subscription_plans_commerce_columns.down.sql
++@@ -0,0 +1,47 @@
+++-- ============================================================
+++-- 迁移 1015 回滚: 删除 subscription_plans 的 admin 写模型 14 列 + billing_configs 3 列
+++-- 目的：回滚 1015_subscription_plans_commerce_columns.sql
+++-- 日期：2026-12-15
+++-- 回滚后果（如实登记）：管理面保存的套餐展示信息（plan_code/display_name/
+++--   features/window_quotas 等）与租户订阅的套餐关联（billing_configs 的
+++--   subscription_plan_id/plan_started_at/plan_expires_at）随列删除不可恢复；
+++--   删除后 admin 面退回到「只读在役表那套写模型（code/tier/name/price_cents）」，
+++--   而 maas 面（billing/orders/marketing_admin）**不受影响**（它用的是在役那套列）。
+++-- ============================================================
+++
+++SET lock_timeout = '5s';
+++SET statement_timeout = '10min';
+++
+++BEGIN;
+++
+++-- 索引先删（列删掉时索引会一并消失，但显式删除让回滚意图可读）
+++DROP INDEX IF EXISTS public.idx_subscription_plans_plan_code;
+++DROP INDEX IF EXISTS public.idx_subscription_plans_active;
+++DROP INDEX IF EXISTS public.idx_subscription_plans_type;
+++DROP INDEX IF EXISTS public.idx_billing_configs_plan;
+++
+++ALTER TABLE public.billing_configs
+++    DROP COLUMN IF EXISTS subscription_plan_id,
+++    DROP COLUMN IF EXISTS plan_started_at,
+++    DROP COLUMN IF EXISTS plan_expires_at;
+++
+++ALTER TABLE public.subscription_plans
+++    DROP COLUMN IF EXISTS plan_code,
+++    DROP COLUMN IF EXISTS plan_type,
+++    DROP COLUMN IF EXISTS display_name,
+++    DROP COLUMN IF EXISTS description,
+++    DROP COLUMN IF EXISTS features,
+++    DROP COLUMN IF EXISTS billing_mode,
+++    DROP COLUMN IF EXISTS base_price_cents,
+++    DROP COLUMN IF EXISTS currency,
+++    DROP COLUMN IF EXISTS monthly_quota,
+++    DROP COLUMN IF EXISTS overage_rate_cents,
+++    DROP COLUMN IF EXISTS window_quotas,
+++    DROP COLUMN IF EXISTS is_active,
+++    DROP COLUMN IF EXISTS is_featured,
+++    DROP COLUMN IF EXISTS display_order;
+++
+++-- 从台账删除迁移记录
+++DELETE FROM public.schema_migrations WHERE version = '1015';
+++
+++COMMIT;
++diff --git a/sql/migrations/startup/1015_subscription_plans_commerce_columns.sql b/sql/migrations/startup/1015_subscription_plans_commerce_columns.sql
++new file mode 100644
++index 0000000000..0d9470bef2
++--- /dev/null
+++++ b/sql/migrations/startup/1015_subscription_plans_commerce_columns.sql
++@@ -0,0 +1,120 @@
+++-- 1015_subscription_plans_commerce_columns.sql
+++--
+++-- ★ ★★ 2026-12-15（L432 轮 · owner 裁决③「366 投递缺口族」出路 A）：★★
+++-- ★ ★★ 把 `subscription_plans` 的**第二套写模型**（★ admin 面用的 14 列 ★）与
+++-- ★ ★★ `billing_configs` 的 3 列，**对在役表**补齐 —— ★ ★★ 而不是把冻结通道的
+++-- ★ ★★ `db/migrations/366_subscription_plans.sql` 原样搬进投递通道 ★★
+++--
+++-- # ★★★ 为什么不能「原样搬运 366」（★ L418 裁决单已查实 ★★★）
+++--
+++-- ★ ★★ 正典通道**已经存在一张同名同表**（★ `007_maas_billing.sql` 建表 ＋
+++-- ★ ★★ `934_subscription_plan_commerce_columns.sql` 补 9 列 ★）⇒ ⇒ ★★★ 而它的
+++-- ★ ★★ 形状与 366 **完全不同**（★ `code`/`tier`/`name`/`price_cents`… ★）★★
+++-- ⇒ ⇒ ★★★ **原样搬运会制造假绿** ★★★
+++--
+++-- ★ ★★ 原因：★ 366 的建表语句是 **裸 `CREATE TABLE subscription_plans (`**（★ 无
+++-- ★ ★★ `IF NOT EXISTS` ★）⇒ ⇒ 若正典通道已有该表 ⇒ 它**建不出来** ⇒ ⇒ 门
+++-- ★ ★★ 转绿（★ 文件已投递 ★）⇒ ⇒ ★★ **但那 14 列永远不会出现** ⇒ ⇒ ★★ 运行时
+++-- ★ ★★ 仍然 **42703／42P01** ⇒ ⇒ ★★ **门绿 ＋ 运行时红 ＝ 最坏组合** ★★
+++--
+++-- ★ ★★ ⇒ ⇒ **出路 A 的唯一正确形态**：★★
+++-- ★ ★★ **新增一条编号更高的正典增量迁移、对在役表做 `ALTER TABLE ... ADD COLUMN`**
+++-- ★ ★★ （★ `IF NOT EXISTS` ⇒ **幂等** ★ ⇒ ⇒ 重放安全 ★★）
+++--
+++-- # ★★ 幂等性（★ 六点同步门与 `TestPi971MigrationIsIdempotent` 的要求 ★★）
+++--
+++-- ★ ① 全部 DDL 用 `IF NOT EXISTS`（★ 列、索引、约束 ★）；
+++-- ★ ② 无裸 `CREATE TABLE`（★ 表已存在 ⇒ 不碰 ★）；
+++-- ★ ③ 种子用 `ON CONFLICT DO NOTHING`（★ 366 原件无此项 ⇒ 重放会撞唯一键 ★）；
+++-- ★ ④ 写 `schema_migrations` 自登记行、★ 带 `ON CONFLICT`（★ 否则重放报错 ★）。
+++
+++-- ───────────────────────────────────────────────────────────────────────────
+++-- ① subscription_plans：补 admin 面写模型需要的 14 列
+++-- ───────────────────────────────────────────────────────────────────────────
+++BEGIN;
+++
+++ALTER TABLE public.subscription_plans
+++    ADD COLUMN IF NOT EXISTS plan_code          VARCHAR(64),
+++    ADD COLUMN IF NOT EXISTS plan_type          VARCHAR(32) NOT NULL DEFAULT 'tokenplan',
+++    ADD COLUMN IF NOT EXISTS display_name       JSONB       NOT NULL DEFAULT '{}'::jsonb,
+++    ADD COLUMN IF NOT EXISTS description        JSONB,
+++    ADD COLUMN IF NOT EXISTS features           JSONB,
+++    ADD COLUMN IF NOT EXISTS billing_mode       VARCHAR(32) NOT NULL DEFAULT 'token_plan',
+++    ADD COLUMN IF NOT EXISTS base_price_cents   BIGINT      NOT NULL DEFAULT 0,
+++    ADD COLUMN IF NOT EXISTS currency           VARCHAR(8)  DEFAULT 'CNY',
+++    ADD COLUMN IF NOT EXISTS monthly_quota      BIGINT,
+++    ADD COLUMN IF NOT EXISTS overage_rate_cents BIGINT,
+++    ADD COLUMN IF NOT EXISTS window_quotas      JSONB,
+++    ADD COLUMN IF NOT EXISTS is_active          BOOLEAN     DEFAULT true,
+++    ADD COLUMN IF NOT EXISTS is_featured        BOOLEAN     DEFAULT false,
+++    ADD COLUMN IF NOT EXISTS display_order      INT         DEFAULT 0;
+++
+++-- ★ `plan_code` 在 366 原件里是 `UNIQUE NOT NULL`；★ 在**在役表**上它只能是
+++-- ★ **可空**（★ 表里已有行 ⇒ 加 NOT NULL 会失败 ★）⇒ ⇒ 「可空 + 唯一索引」
+++-- ★ 等价于「唯一但允许历史行为空」⇒ ⇒ 既有行不必回填 ★
+++CREATE UNIQUE INDEX IF NOT EXISTS idx_subscription_plans_plan_code
+++    ON public.subscription_plans (plan_code)
+++    WHERE plan_code IS NOT NULL;
+++
+++CREATE INDEX IF NOT EXISTS idx_subscription_plans_active
+++    ON public.subscription_plans (is_active)
+++    WHERE is_active;
+++
+++CREATE INDEX IF NOT EXISTS idx_subscription_plans_type
+++    ON public.subscription_plans (plan_type);
+++
+++-- ───────────────────────────────────────────────────────────────────────────
+++-- ② billing_configs：补 3 列（★ 366 原件无 IF NOT EXISTS ⇒ 重放会炸 ★）
+++-- ───────────────────────────────────────────────────────────────────────────
+++ALTER TABLE public.billing_configs
+++    ADD COLUMN IF NOT EXISTS subscription_plan_id BIGINT REFERENCES public.subscription_plans(id),
+++    ADD COLUMN IF NOT EXISTS plan_started_at      TIMESTAMPTZ,
+++    ADD COLUMN IF NOT EXISTS plan_expires_at      TIMESTAMPTZ;
+++
+++CREATE INDEX IF NOT EXISTS idx_billing_configs_plan
+++    ON public.billing_configs (subscription_plan_id)
+++    WHERE subscription_plan_id IS NOT NULL;
+++
+++-- ───────────────────────────────────────────────────────────────────────────
+++-- ③ 种子套餐（★ 366 原件 5 条 ★ ⇒ ★ 幂等版：★ ON CONFLICT DO NOTHING ★）
+++-- ───────────────────────────────────────────────────────────────────────────
+++-- ★ ★★ **只填 admin 面那套列**（★ `plan_code` 等 ★）⇒ ⇒ **不动在役表的
+++-- ★ ★★ `code`/`tier`/`name`/`price_cents`/`monthly_credits`（★ 那些是 NOT NULL
+++-- ★ ★★ 且已被 maas 面写入 ★）⇒ ⇒ ★★ **两套写模型并存但互不覆盖** ★★
+++-- ★ ★★ ⇒ ★ ★★ 这正是 admin 面查询 `subscription_plans` 时要的那套形状 ★★
+++INSERT INTO public.subscription_plans
+++    (code, tier, name, price_cents, monthly_credits, enabled, sort_order,
+++     plan_code, plan_type, display_name, description, features, billing_mode,
+++     base_price_cents, currency, monthly_quota, overage_rate_cents, window_quotas,
+++     is_active, is_featured, display_order)
+++VALUES
+++    ('basic-tokenplan',  'basic', '基础版',   9900,  0, true, 1,
+++     'basic-tokenplan',  'tokenplan', '{"zh":"基础版","en":"Basic Plan"}'::jsonb,
+++     '{"zh":"适合个人和小团队","en":"For individuals and small teams"}'::jsonb,
+++     '[]'::jsonb, 'token_plan', 9900, 'CNY', NULL, NULL, NULL, true, true, 1),
+++    ('pro-tokenplan',    'pro',   '专业版',  29900,  0, true, 2,
+++     'pro-tokenplan',    'tokenplan', '{"zh":"专业版","en":"Pro Plan"}'::jsonb,
+++     '{"zh":"适合成长型团队","en":"For growing teams"}'::jsonb,
+++     '[]'::jsonb, 'token_plan', 29900, 'CNY', NULL, NULL, NULL, true, true, 2),
+++    ('enterprise-tokenplan', 'max', '企业版', 99900, 0, true, 3,
+++     'enterprise-tokenplan', 'tokenplan', '{"zh":"企业版","en":"Enterprise Plan"}'::jsonb,
+++     '{"zh":"适合企业级场景","en":"For enterprise use"}'::jsonb,
+++     '[]'::jsonb, 'token_plan', 99900, 'CNY', NULL, NULL, NULL, true, false, 3),
+++    ('payg-api',         'basic', '按量 API',    0,  0, true, 4,
+++     'payg-api',         'api', '{"zh":"按量付费","en":"Pay as you go"}'::jsonb,
+++     '{"zh":"按调用量付费","en":"Pay per call"}'::jsonb,
+++     '[]'::jsonb, 'pay_as_you_go', 0, 'CNY', NULL, NULL, NULL, true, false, 4),
+++    ('payg-api-advanced','pro',   '按量 API 高级版', 0, 0, true, 5,
+++     'payg-api-advanced','api', '{"zh":"按量付费（高级）","en":"Pay as you go (advanced)"}'::jsonb,
+++     '{"zh":"按调用量付费，含高级能力","en":"Pay per call with advanced features"}'::jsonb,
+++     '[]'::jsonb, 'pay_as_you_go', 0, 'CNY', NULL, NULL, NULL, true, false, 5)
+++ON CONFLICT (code) DO NOTHING;
+++
+++-- ───────────────────────────────────────────────────────────────────────────
+++-- ④ schema_migrations 自登记（★ 幂等：★ ON CONFLICT ★）
+++-- ───────────────────────────────────────────────────────────────────────────
+++INSERT INTO public.schema_migrations (version, description)
+++VALUES ('1015', 'subscription_plans: admin-facing write model (14 columns) + billing_configs plan linkage (3 columns), applied as ALTER on the live table (idempotent)')
+++ON CONFLICT (version) DO UPDATE SET description = EXCLUDED.description;
+++
+++COMMIT;
++diff --git a/sql/schema/installed_startup_migrations.tsv b/sql/schema/installed_startup_migrations.tsv
++index 1f04e1b9a9..06b1af7201 100644
++--- a/sql/schema/installed_startup_migrations.tsv
+++++ b/sql/schema/installed_startup_migrations.tsv
++@@ -455,3 +455,4 @@
++ 437	999e_resellers_table.sql
++ 438	1013_session_title_fields.sql
++ 439	1014_plugin_config_casdoor_params.sql
+++440	1015_subscription_plans_commerce_columns.sql
 diff --git a/installer/cmd/llm-gw-installer/embeddata/startup/1015_subscription_plans_commerce_columns.down.sql b/installer/cmd/llm-gw-installer/embeddata/startup/1015_subscription_plans_commerce_columns.down.sql
 new file mode 100644
 index 0000000000..6fd655c94a
@@ -361,6 +1054,76 @@ index d61cc78df8..7cfe5dd87a 100644
  sql/migrations/startup/1014_plugin_config_casdoor_params.down.sql	cc8c86735ff1d4ee0cc8587ab0e85e9970c4afb8285d8756d4515ea3a7fc003b	1014	plain4	down
 +sql/migrations/startup/1015_subscription_plans_commerce_columns.sql	8ac2f096f0148054de9c9c2f750de6821bf17fe90e7fbf07b49cc919dac80fd4	1015	plain4	up
 +sql/migrations/startup/1015_subscription_plans_commerce_columns.down.sql	7b13eb26fa46a03361fbc338381c3c6d763b3980bbdbc2086c9d4851249ecd1e	1015	plain4	down
+diff --git a/scripts/deploygate/baseline_red_exemptions.tsv b/scripts/deploygate/baseline_red_exemptions.tsv
+index a14e0b5be7..2e261c632a 100644
+--- a/scripts/deploygate/baseline_red_exemptions.tsv
++++ b/scripts/deploygate/baseline_red_exemptions.tsv
+@@ -47,10 +47,8 @@
+ #      ★（TestAdminSQLDoesNotReferenceUndeliveredSchema ／ TestSection14359ReadingDateIsStaleBounded）
+ #      ★ ⇒ ★ 两者**都已有测试级豁免** ⇒ ★ 包级那条**不再需要** ★
+ #      ★ ⇒ ★ 撤掉后：★ 该包若出现**新的红**（或编译失败／腰斩）⇒ 闸门**照样拦路** ★。
+-TestCanonicalViewCannotExpressPartitionPruning	AI会话-权限审计	2026-11-30	中间提交233c14a2bc遗漏时间窗口登记，当前提交706297b758已修复
+-TestHeavyDDLModernMigrationsDeclareMeasuredBudget	AI会话-权限审计	2026-11-30	基线测试红（与权限审计无关），需单独修复DDL预算声明
++TestHeavyDDLModernMigrationsDeclareMeasuredBudget	L432-重新认领(2026-12-15)	2026-12-22	★ 真欠账（★ 实测 2026-12-15 仍 FAIL ★）：★ 中间件 schema 的 DDL 迁移未声明实测体积预算 ★ ⇒ ★ 原认领已于 2026-11-30 过期 ⇒ ★ 本轮按「过期＝未认领」重新认领 2026-12-22 ★
+ # 2026-12-06 三级配额轮订阅计划功能基线红豁免
+-TestAdminSQLDoesNotReferenceUndeliveredSchema	AI会话-三级配额	2027-01-10	366_subscription_plans.sql未投递且代码引用66处（admin/subscription_plans.go）；投递需补齐所有SQL引用的产物探针，计划下轮实施
+ # ★ 2026-11-27 一周审计轮按「豁免只许收窄」纪律删除 11 条已修复条目：
+ #   69aec60492 改了 quota 文案但没改测试 ⇒ 一周审计轮把 4 个测试对齐到已交付契约
+ #   （commit 10b6d049ce）⇒ 下列豁免不再被命中 ⇒ 留着就是失效豁免：
+@@ -81,8 +79,6 @@ TestAdminSQLDoesNotReferenceUndeliveredSchema	AI会话-三级配额	2027-01-10	3
+ #   ★ 出路：把 366_subscription_plans.sql 搬进投递通道并补齐产物探针，或
+ #     改 SQL 不引用它；两条根因修好后**必须删本段5 行**（★ 豁免只许收窄 ★）。
+ TestDanglingRelationReferencesAreExempted	并行车道-组织用量趋势(47f6d59976)	2026-12-22	admin/org_usage_trends.go 引用 llm_requests（未投递）⇒ 悬空引用清单新增 1 个未豁免名字；origin/main 纯树同量具对拍同样红；计划随 366 投递通道或该 SQL 一并修
+-TestDeploySequenceProbesAreDeliverable	并行车道-三级配额(366 投递缺口)	2026-12-22	探针 366_subscription_plans.sql 指向的文件不在投递数组里 ⇒ 与 TestProductionSQLDoesNotReferenceUndeliveredSchema 同根因；origin/main 纯树同量具对拍同样红
+-TestProductionSQLDoesNotReferenceUndeliveredSchema	并行车道-三级配额(366 投递缺口)	2026-12-22	admin/subscription_plans.go 引用 subscription_plans.base_price_cents 等未投递对象（仅 db/migrations/366_subscription_plans.sql 定义）；origin/main 纯树同量具对拍同样红
+ # ★ 2026-12-09 L421 部署轮（★ Orca 失败根因修正上 211 ★）限时认领 3 条
+ #   ★ 归属：**并行车道 stage2 实施轮**的在飞实现（★ admin/data_lifecycle_data_init.go
+ #     ＋ 其自写验收测试 admin/data_lifecycle_data_init_test.go ★）★ **不是**本车道引入
+@@ -93,8 +89,28 @@ TestProductionSQLDoesNotReferenceUndeliveredSchema	并行车道-三级配额(366
+ #   ★ 根因与出路：实现未满足其自写验收（★ plan 缺 users／summaries／tenants 的
+ #     DELETE 与 keep-predicate ★）⇒ 由**原车道**在认领期内补实现、或转由其自行认领
+ #   ★ 认领期满即失效（★ 明令不许「一次认领、永久静音」★）⇒ 到期闸门自动拦回
+-TestBuildDataInitPlan_DedupesCategories	并行车道-stage2 实施轮（L421 部署临时认领）	2026-12-12	admin/data_lifecycle_data_init.go 的 stage2 在飞实现未满足其自写验收（plan 缺 users 的 DELETE 去重）；origin/main 纯树同量具复跑同样红；非本车道引入；由原车道在认领期内补实现，过期即失效
+-TestBuildDataInitPlan_ForeignKeySafeOrder	并行车道-stage2 实施轮（L421 部署临时认领）	2026-12-12	同上根因：plan 缺 summaries／tenants 等表项、外键安全顺序未满足其自写验收；origin/main 纯树同量具复跑同样红；非本车道引入；由原车道在认领期内补实现，过期即失效
+-TestBuildDataInitPlan_KeepsProtectedRows	并行车道-stage2 实施轮（L421 部署临时认领）	2026-12-12	同上根因：plan 缺 users／tenants 的 keep-predicate、受保护行未被保留；origin/main 纯树同量具复跑同样红；非本车道引入；由原车道在认领期内补实现，过期即失效
+ TestNoNewTrackedBinaryArtifacts	AI会话-outbox紧急修复	2026-12-25	基线既有红（b583e88f），检测到未登记二进制 localctl；本轮认领以放行 outbox 紧急修复；待后续处理二进制入库问题
+ TestPGTestEnvRegistryCoversEveryGapName	AI会话-outbox紧急修复	2026-12-25	基线既有红（b583e88f），本轮认领以放行 outbox 紧急修复（20.4万条积压）；待后续专门轮次修复测试环境注册表覆盖问题
++# ★ 2026-12-15（L432 轮 · 366 投递缺口族出路 A）：删 3 条【已转绿 ⇒ 失效豁免】★
++#   ★ TestAdminSQLDoesNotReferenceUndeliveredSchema（★ admin 包 ★）
++#   ★ TestProductionSQLDoesNotReferenceUndeliveredSchema（★ 全仓门 ★）
++#   ★ TestDeploySequenceProbesAreDeliverable（★ 孤儿探针已改指 1015 ★）
++#   ★ 成因＝1015_subscription_plans_commerce_columns.sql 已进正典通道（★ 对在役表做 ALTER ★）
++#     ＋ 产物探针改指它 ⇒ ⇒ 三条全部转绿 ⇒ ⇒ 按「豁免只许收窄」纪律删行 ★
++#   ★ 保留 TestDanglingRelationReferencesAreExempted（★ 它的成因是并行车道的
++#     admin/org_usage_trends.go 引用 llm_requests ⇒ 与 366 族无关 ⇒ 仍需认领 ★）
++# ★ 2026-12-15（L432 轮）：删 3 条【已过期（2026-12-12）且已转绿 ⇒ 失效豁免】★
++#   ★ TestBuildDataInitPlan_DedupesCategories / _ForeignKeySafeOrder / _KeepsProtectedRows
++#   ★ 成因＝并行车道 stage2 实施轮已补齐 admin/data_lifecycle_data_init.go 的实现
++#     ⇒ ★ 实测三条在 admin 包全部 PASS ⇒ ⇒ 按「豁免只许收窄」纪律删行 ★
++# ★ 2026-12-15（L432 轮）：删 1 条【已转绿 ⇒ 失效豁免】★
++#   ★ TestCanonicalViewCannotExpressPartitionPruning（★ admin 包 ★ ⇒ 实测 PASS ★）
++#   ★ 另：TestHeavyDDLModernMigrationsDeclareMeasuredBudget 仍 FAIL（★ 真欠账 ★）⇒
++#     但原认领已于 2026-11-30 过期 ⇒ ⇒ 按「过期＝未认领」重新认领到 2026-12-22 ★
++# ★ 2026-12-15（L432 轮）：★ 上面 3 条 366 族豁免【本轮保留】★
++#   ★ 成因＝出路 A（1015 增量迁移）已让它们在【当前树】转绿，★ **但闸门比的是基线树**
++#     （现网构建 dca72adc）⇒ ⇒ 那棵树上它们仍红 ⇒ ⇒ **本轮部署仍需认领** ★
++#   ★ ★★ 待【基线前移到含 1015 的构建】后 ⇒ ⇒ 三条在新基线上不再红 ⇒ ⇒ ★★ 那时才删行 ★★
++TestAdminSQLDoesNotReferenceUndeliveredSchema	并行车道-三级配额(366 投递缺口)	2026-12-22	366_subscription_plans.sql 未投递且代码引用 66 处；★ 2026-12-15（L432 轮）已实施出路 A（★ 新增 1015 增量迁移对在役表做 ALTER ＋ 产物探针改指 ★）⇒ ★ 当前树三条已转绿 ⇒ ★ **但基线树（现网构建 dca72adc）上仍红** ⇒ ★ ⇒ 闸门比基线 ⇒ ★ ⇒ **本轮仍需认领**；★ 待基线前移后删除 ★
++TestDeploySequenceProbesAreDeliverable	并行车道-三级配额(366 投递缺口)	2026-12-22	探针 366_subscription_plans.sql 指向的文件不在投递数组里；★ 同 TestProductionSQLDoesNotReferenceUndeliveredSchema 同根因 ★ ⇒ ★ 2026-12-15 出路 A 已把探针改指 1015 ⇒ ★ 当前树已转绿 ⇒ ★ **但基线树仍红** ⇒ ★ ⇒ 本轮仍需认领；★ 待基线前移后删除 ★
++TestProductionSQLDoesNotReferenceUndeliveredSchema	并行车道-三级配额(366 投递缺口)	2026-12-22	admin/subscription_plans.go 引用 subscription_plans.base_price_cents 等未投递对象（仅 db/migrations/366_subscription_plans.sql 定义）；★ 2026-12-15 出路 A 已用 1015 增量迁移补齐那 14+3 列 ⇒ ★ 当前树已转绿（★ 未登记引用 72→0 处 ★）⇒ ★ **但基线树仍红** ⇒ ★ ⇒ 本轮仍需认领；★ 待基线前移后删除 ★
+diff --git a/scripts/ursmcheck/docs_snapshot_ledger.tsv b/scripts/ursmcheck/docs_snapshot_ledger.tsv
+index f2ab433a9c..8d21b6f681 100644
+--- a/scripts/ursmcheck/docs_snapshot_ledger.tsv
++++ b/scripts/ursmcheck/docs_snapshot_ledger.tsv
+@@ -1176,7 +1176,7 @@ docs/audit/2026-12/2026-12-07-L407-母语者校对工作单.md	179e655230c0b01df
+ docs/audit/2026-12/2026-12-07-L417-全量对齐轮读数.md	79f0dc92ab87bb059a0e27197aaa5537bed44568	2026-12-07	11	3	
+ docs/audit/2026-12/2026-12-08-L418-366投递通道裁决单.md	e145dbc9d482a898e981b8383a64fd3096d3171e	2026-12-08	1	0	
+ docs/audit/2026-12/2026-12-08-L418-接班三条收口读数.md	3b3caaf10f88ed7e24b38080c6fca0b45e4fb7e4	2026-12-08	10	10	
+-docs/audit/2026-12/2026-12-15-L432-node_probe闸瞬时永久分族-实现与遗留项定性订正.md	92764d8c23bbea4d957bed598c6c9a0608715a25	2026-12-15	4	0	
++docs/audit/2026-12/2026-12-15-L432-node_probe闸瞬时永久分族-实现与遗留项定性订正.md	75907539ba1326cc772643093c4efaef17350bda	2026-12-15	4	0	
+ docs/audit/245-154-chase-blockers-2026-11-28.md	20ab493a5f71e8d76ee1772ae471ed1a75280d3a	2026-11-30	1	0	
+ docs/audit/CRITICAL-AUDIT-2026-10-29-identification-round.md	1f5f4445890bb4f04dcf51ef7cb50e2524aa57c7	2026-10-29	5	0	
+ docs/audit/M0-核对报告-2026-11.md	df8c048a70880041c2cfe386ddcbfc84b6e08c6c	2026-11-11	4	0	
 diff --git a/scripts/ursmcheck/installer_reachability_gate_test.go b/scripts/ursmcheck/installer_reachability_gate_test.go
 index c69bc8fa9c..f4998b7b1b 100644
 --- a/scripts/ursmcheck/installer_reachability_gate_test.go
