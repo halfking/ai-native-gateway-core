@@ -133,14 +133,14 @@ cmd_target() {
   local v
   v="$(python3 -c "import json;print(json.load(open('version.json')).get('build_seq',0))" 2>/dev/null || echo 0)"
   (( v > base )) && base="$v"
-  echo "当前 floor=$local_floor、version.json=$v ⇒ BASE_SEQ=$base ⇒ auto 产出=$((base + 1))"
+  echo "当前 floor=${local_floor}、version.json=${v} ⇒ BASE_SEQ=${base} ⇒ auto 产出=$((base + 1))"
   if (( want > base + 1 )); then
     echo "★ --seq $want 会被采纳（★ $want > $((base + 1)) ★）★"
   elif (( want == base + 1 )); then
     echo "★ --seq $want 不需要覆盖（★ auto 本身就是 $((base + 1)) ★）★"
   else
     echo "★ ★警告：★ --seq $want **不会生效**（★ 需 > $((base + 1)) ★）⇒ 实得 $((base + 1)) ★"
-    echo "   ⇒ 要拿到 $want，★ 须先把 floor 降到 $((want - 1)) ★（--prepare）★"
+    echo "   ⇒ 要拿到 ${want}，★ 须先把 floor 降到 $((want - 1)) ★（--prepare）★"
     return 2
   fi
 }
