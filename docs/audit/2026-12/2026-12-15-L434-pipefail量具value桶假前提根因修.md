@@ -2,6 +2,10 @@
 
 > ★ 快照：2026-12-15 22:2x–23:0x（+08）｜★ 本轮生产侧动作＝零（零部署／零重启／零生产写／零 schema 变更）
 > ★ 承接：L419 §8 ⑩③（★ 「存量 6 条 pipefail 行的 value 桶假前提 ⇒ 待专项重裁」★）＋ L419 §7 ③（★ 实测推翻 ★）
+> ★ ★ **替代关系**：★ 本轮**没有**做 L418 接班清单的 ①（★ 366 族 owner 裁决 ★）——★ 那是**产品决策**、★ 本轮**不代改** ★；
+> ★ ★ 本轮做的是 **L419 §8 ⑩③ 登记的专项债** ⇒ ⇒ **接班清单三件现状**：★ ② docs 快照册全库重钉＝**本轮实测已闭合**
+> （★ 1,880 行、★ 逐文件权威口径补齐 2 个、★ **仍不匹配 0 个** ★）；★ ③ 轮号连续性 ＋ 小节完整性判据＝**L418 轮已落门**
+> （★ `scripts/ursmcheck/agents_md_round_integrity_gate_test.go` ★）；★ ① 366 族＝**仍属 owner 裁决**（★ 对侧已落出路 A 的 `1015` ALTER、★ 但写入面仍坏 ★）★
 
 ## 1. 本轮要解决什么
 
@@ -88,15 +92,20 @@ RE_IF_PIPE → if/while/until → 【赋值上下文 ⇒ value】 → ① 管道
 
 | 档 | 判据 | 本轮命中 |
 |---|---|---|
-| `benign-bounded` | 被杀段的输出**由构造有界**（★ grep 对静态文件的单行匹配 ★）⇒ 管道码不会变 141 | 29 |
-| `benign-if-bounded` | 写端体量是**运行时事实**、★ 且兜底分支**会改取值** ⇒ 条件性 benign | 10 |
+| `benign-bounded` | 被杀段的输出**由构造有界**（★ grep 对静态文件的单行匹配 ★）⇒ 管道码不会变 141 | 20 |
+| `benign-if-bounded` | 写端／被杀段的输入是**运行时变量**、★ 且兜底分支**会改取值** ⇒ 条件性 benign | 19 |
 | `conditional` | 兜底分支是 `\|\| true`（★ **无输出** ★）⇒ **取值恒不翻转**，★ 但**形态一变即翻转** | 1 |
 | `risk-*` | 实测确定性／概率性翻转 | 0 |
 
 ### 4.3 两条留痕
 
-1. L419 §7 ③ 把 maestro 那 4 行判成 `benign-if-bounded`；本轮按「被杀的是**中间段 `grep -o` 的单条匹配**」
-   改判 `benign-bounded`（★ 更强、★ 且与量具的 criterion 一致 ★）。
+1. L419 §7 ③ 把 maestro 那 4 行判成 `benign-if-bounded`；本轮**维持该档** —— 它们被杀段（★ `grep -o` ★）的输入是
+   **运行时变量**（★ `$body` ★）⇒ **匹配条数是运行时事实** ⇒ **不在缺实测的情况下升级**为 `benign-bounded`。
+   同口径**改回**的还有 **8 行**（★ `scripts/f3-verification-suite.sh:197#REQUEST_ID`、
+   ★ `scripts/deploy-local-frontend_test.sh:95#log_path`、★ `scripts/deploy-local-frontend_test.sh:150#mob_log`、
+   ★ `scripts/observe-magpie-p0-postdeploy.sh:114#active_ready_port`、
+   ★ `docs/audit/evidence/2026-11-27-billing-deploy-superseded/deploy-154-final.sh:72#PORT` ★）
+   ⇒ ⇒ **`benign-bounded` 只留给「输出由构造有界」的行**。
 2. L419 §8 ⑩③ 把 `tests/_deprecated_local_poc_2026-07-12/scenarios/01-baseline.sh:27#HEALTH` 记成「确定性翻转」；
    本轮按 §6 的实测把「确定性」**限定**为「给定写端总量超过管道容量时」⇒ 改判 `benign-if-bounded`。
 
@@ -182,6 +191,8 @@ RE_IF_PIPE → if/while/until → 【赋值上下文 ⇒ value】 → ① 管道
 | `internal/billguard`（TestMonthBucketSurfaceCoverage） | 纯树（★ 本轮改动前的 `0d31fb0657` ★）**同红** ⇒ 既有债 |
 | `internal/sqlguard`（TestApiLayerEndpointShapeParity ＋ TestOperatorFacingEnvFileClaimsAreReal） | 纯树**同红** ⇒ 既有债 |
 | `internal/lineanchorguard`（TestUnjudgedLedgerKindMatchesScanner） | 纯树**同红**（★ 89.2s ★）⇒ 既有债 |
+| `sql/migrations/startup`（TestHeavyDDLModernMigrationsDeclareMeasuredBudget） | 纯树**同红** ⇒ 既有债 |
+| `scripts/ursmcheck`（4 条：★ 两条失效锚（★ 在对侧 L384 块里 ★）＋ `llm_requests` 悬空引用（★ L419 刻意留红 ★）＋ 对侧 `1015` 迁移的 sha 不一致 ＋ 一份生成物陈旧 ★） | **纯树全部同红** ⇒ 既有债 |
 
 ### 7.2 体积终态
 
