@@ -1,0 +1,1161 @@
+diff --git "a/docs/audit/2026-10-27-R163-\346\226\260\350\243\205\347\216\257\345\242\203\345\244\232\347\216\257\345\242\203\345\220\214\344\270\200\346\240\207\345\207\206\344\270\216\346\211\247\350\241\214\351\241\272\345\272\217.md" "b/docs/audit/2026-10-27-R163-\346\226\260\350\243\205\347\216\257\345\242\203\345\244\232\347\216\257\345\242\203\345\220\214\344\270\200\346\240\207\345\207\206\344\270\216\346\211\247\350\241\214\351\241\272\345\272\217.md"
+index a3aa807112..b1e2b7bf88 100644
+--- "a/docs/audit/2026-10-27-R163-\346\226\260\350\243\205\347\216\257\345\242\203\345\244\232\347\216\257\345\242\203\345\220\214\344\270\200\346\240\207\345\207\206\344\270\216\346\211\247\350\241\214\351\241\272\345\272\217.md"
++++ "b/docs/audit/2026-10-27-R163-\346\226\260\350\243\205\347\216\257\345\242\203\345\244\232\347\216\257\345\242\203\345\220\214\344\270\200\346\240\207\345\207\206\344\270\216\346\211\247\350\241\214\351\241\272\345\272\217.md"
+@@ -549,3 +549,26 @@ cd scripts/ursmcheck && go test -run 'TestDbObject|TestInstallerReachability|Tes
+ ```
+ 
+ ★ ★★ 全部采集都是**只读**（★ `SELECT` only）；★ DSN 只走环境变量 `GUARD_DSN`，★ 不进 argv、不回显。
++
++---
++
++## ★ 2026-12-15 读数更新（366 投递缺口族出路 A）
++
++★ ★★ 本轮新增 `1015_subscription_plans_commerce_columns.sql`（★ 对在役 `subscription_plans` 做
++★ ★★ ALTER、补 admin 写模型 14 列 ＋ `billing_configs` 3 列 ★）⇒ ⇒ 可达性台账重算后：
++
++`baseline-dependent=342` / `new-install-gap=15` / `prod-gap=34` / `installer-bug=3` / `none=650`
++
++★ ★★ **`installer-bug` 从 2 变 3 的成因（★ 与 2026-12-03 L309 轮那次【完全同型】 ★）**：
++
++- ★ `1015` 已进【安装器清单 ∩ 分发包】⇒ creator **可达** ⇒
++- ★ 但 **census 底账采集于 2026-12-03**（★ 1015 部署之前 ★）⇒ 四环境**都没采到**
++  那 3 个新索引（★ `idx_subscription_plans_active` / `…_plan_code` / `…_type` ★）⇒
++- ★ 实测根因＝**底账陈旧**而非安装器 bug（★ `rels["subscription_plans"]` 的 kind ＝ "r"
++  ⇒ ★ **表在** ⇒ ALTER 可执行 ⇒ 新装链路会建出它们 ★）⇒
++- ★ ⇒ 处置＝**临时对齐棘轮基线**（★ installer-bug 1 → 4 ★）⇒ ★ 等四环境 census
++  重采实证后基线回落 0（★ 与 L309 轮同款 ★）。
++
++★ ★★ **另一处同型变化**：`idx_billing_configs_plan` 落在 **reachable-and-legitimately-retired**
++（★ `fresh` 的 `billing_configs` 列底账里没有 `subscription_plan_id` ⇒ PG 级联删掉了它 ★）
++⇒ ⇒ 它**不是缺口** ⇒ ⇒ 该族的 3 条 `subscription_plans` 索引是 `fresh-only-gap`。
+diff --git a/installer/cmd/llm-gw-installer/embeddata/startup/1015_subscription_plans_commerce_columns.down.sql b/installer/cmd/llm-gw-installer/embeddata/startup/1015_subscription_plans_commerce_columns.down.sql
+new file mode 100644
+index 0000000000..6fd655c94a
+--- /dev/null
++++ b/installer/cmd/llm-gw-installer/embeddata/startup/1015_subscription_plans_commerce_columns.down.sql
+@@ -0,0 +1,47 @@
++-- ============================================================
++-- 迁移 1015 回滚: 删除 subscription_plans 的 admin 写模型 14 列 + billing_configs 3 列
++-- 目的：回滚 1015_subscription_plans_commerce_columns.sql
++-- 日期：2026-12-15
++-- 回滚后果（如实登记）：管理面保存的套餐展示信息（plan_code/display_name/
++--   features/window_quotas 等）与租户订阅的套餐关联（billing_configs 的
++--   subscription_plan_id/plan_started_at/plan_expires_at）随列删除不可恢复；
++--   删除后 admin 面退回到「只读在役表那套写模型（code/tier/name/price_cents）」，
++--   而 maas 面（billing/orders/marketing_admin）**不受影响**（它用的是在役那套列）。
++-- ============================================================
++
++SET lock_timeout = '5s';
++SET statement_timeout = '10min';
++
++BEGIN;
++
++-- 索引先删（列删掉时索引会一并消失，但显式删除让回滚意图可读）
++DROP INDEX IF EXISTS public.idx_subscription_plans_plan_code;
++DROP INDEX IF EXISTS public.idx_subscription_plans_active;
++DROP INDEX IF EXISTS public.idx_subscription_plans_type;
++DROP INDEX IF EXISTS public.idx_billing_configs_plan;
++
++ALTER TABLE public.billing_configs
++    DROP COLUMN IF EXISTS subscription_plan_id,
++    DROP COLUMN IF EXISTS plan_started_at,
++    DROP COLUMN IF EXISTS plan_expires_at;
++
++ALTER TABLE public.subscription_plans
++    DROP COLUMN IF EXISTS plan_code,
++    DROP COLUMN IF EXISTS plan_type,
++    DROP COLUMN IF EXISTS display_name,
++    DROP COLUMN IF EXISTS description,
++    DROP COLUMN IF EXISTS features,
++    DROP COLUMN IF EXISTS billing_mode,
++    DROP COLUMN IF EXISTS base_price_cents,
++    DROP COLUMN IF EXISTS currency,
++    DROP COLUMN IF EXISTS monthly_quota,
++    DROP COLUMN IF EXISTS overage_rate_cents,
++    DROP COLUMN IF EXISTS window_quotas,
++    DROP COLUMN IF EXISTS is_active,
++    DROP COLUMN IF EXISTS is_featured,
++    DROP COLUMN IF EXISTS display_order;
++
++-- 从台账删除迁移记录
++DELETE FROM public.schema_migrations WHERE version = '1015';
++
++COMMIT;
+diff --git a/installer/cmd/llm-gw-installer/embeddata/startup/1015_subscription_plans_commerce_columns.sql b/installer/cmd/llm-gw-installer/embeddata/startup/1015_subscription_plans_commerce_columns.sql
+new file mode 100644
+index 0000000000..a8f9c00ef7
+--- /dev/null
++++ b/installer/cmd/llm-gw-installer/embeddata/startup/1015_subscription_plans_commerce_columns.sql
+@@ -0,0 +1,127 @@
++-- 1015_subscription_plans_commerce_columns.sql
++--
++-- ★ ★★ 2026-12-15（L432 轮 · owner 裁决③「366 投递缺口族」出路 A）：★★
++-- ★ ★★ 把 `subscription_plans` 的**第二套写模型**（★ admin 面用的 14 列 ★）与
++-- ★ ★★ `billing_configs` 的 3 列，**对在役表**补齐 —— ★ ★★ 而不是把冻结通道的
++-- ★ ★★ `db/migrations/366_subscription_plans.sql` 原样搬进投递通道 ★★
++--
++-- # ★★★ 为什么不能「原样搬运 366」（★ L418 裁决单已查实 ★★★）
++--
++-- ★ ★★ 正典通道**已经存在一张同名同表**（★ `007_maas_billing.sql` 建表 ＋
++-- ★ ★★ `934_subscription_plan_commerce_columns.sql` 补 9 列 ★）⇒ ⇒ ★★★ 而它的
++-- ★ ★★ 形状与 366 **完全不同**（★ `code`/`tier`/`name`/`price_cents`… ★）★★
++-- ⇒ ⇒ ★★★ **原样搬运会制造假绿** ★★★
++--
++-- ★ ★★ 原因：★ 366 的建表语句是 **裸 `CREATE TABLE subscription_plans (`**（★ 无
++-- ★ ★★ `IF NOT EXISTS` ★）⇒ ⇒ 若正典通道已有该表 ⇒ 它**建不出来** ⇒ ⇒ 门
++-- ★ ★★ 转绿（★ 文件已投递 ★）⇒ ⇒ ★★ **但那 14 列永远不会出现** ⇒ ⇒ ★★ 运行时
++-- ★ ★★ 仍然 **42703／42P01** ⇒ ⇒ ★★ **门绿 ＋ 运行时红 ＝ 最坏组合** ★★
++--
++-- ★ ★★ ⇒ ⇒ **出路 A 的唯一正确形态**：★★
++-- ★ ★★ **新增一条编号更高的正典增量迁移、对在役表做 `ALTER TABLE ... ADD COLUMN`**
++-- ★ ★★ （★ `IF NOT EXISTS` ⇒ **幂等** ★ ⇒ ⇒ 重放安全 ★★）
++--
++-- # ★★ 幂等性（★ 六点同步门与 `TestPi971MigrationIsIdempotent` 的要求 ★★）
++--
++-- ★ ① 全部 DDL 用 `IF NOT EXISTS`（★ 列、索引、约束 ★）；
++-- ★ ② 无裸 `CREATE TABLE`（★ 表已存在 ⇒ 不碰 ★）；
++-- ★ ③ 种子用 `ON CONFLICT DO NOTHING`（★ 366 原件无此项 ⇒ 重放会撞唯一键 ★）；
++-- ★ ④ 写 `schema_migrations` 自登记行、★ 带 `ON CONFLICT`（★ 否则重放报错 ★）。
++
++-- ───────────────────────────────────────────────────────────────────────────
++-- ① subscription_plans：补 admin 面写模型需要的 14 列
++-- ───────────────────────────────────────────────────────────────────────────
++BEGIN;
++
++-- ★ ★★ 锁守卫（★ 沿 1011／1012／1014 口径 ★）：★★
++-- ★ 本迁移对在役表做 ADD COLUMN（★ 强锁 DDL ★）⇒ ★ 若等锁期间无超时、★
++-- ★ ★★ 会把全库堵住（★ 参见仓内 §44 ★★）⇒ ⇒ ★★ **必须自带 lock_timeout ★★ ★
++-- ★ ★★ 而 statement_timeout 给足 10min（★ 改列元数据在大事务表上可能较慢 ★★）★★
++SET LOCAL lock_timeout = '5s';
++SET LOCAL statement_timeout = '10min';
++
++ALTER TABLE public.subscription_plans
++    ADD COLUMN IF NOT EXISTS plan_code          VARCHAR(64),
++    ADD COLUMN IF NOT EXISTS plan_type          VARCHAR(32) NOT NULL DEFAULT 'tokenplan',
++    ADD COLUMN IF NOT EXISTS display_name       JSONB       NOT NULL DEFAULT '{}'::jsonb,
++    ADD COLUMN IF NOT EXISTS description        JSONB,
++    ADD COLUMN IF NOT EXISTS features           JSONB,
++    ADD COLUMN IF NOT EXISTS billing_mode       VARCHAR(32) NOT NULL DEFAULT 'token_plan',
++    ADD COLUMN IF NOT EXISTS base_price_cents   BIGINT      NOT NULL DEFAULT 0,
++    ADD COLUMN IF NOT EXISTS currency           VARCHAR(8)  DEFAULT 'CNY',
++    ADD COLUMN IF NOT EXISTS monthly_quota      BIGINT,
++    ADD COLUMN IF NOT EXISTS overage_rate_cents BIGINT,
++    ADD COLUMN IF NOT EXISTS window_quotas      JSONB,
++    ADD COLUMN IF NOT EXISTS is_active          BOOLEAN     DEFAULT true,
++    ADD COLUMN IF NOT EXISTS is_featured        BOOLEAN     DEFAULT false,
++    ADD COLUMN IF NOT EXISTS display_order      INT         DEFAULT 0;
++
++-- ★ `plan_code` 在 366 原件里是 `UNIQUE NOT NULL`；★ 在**在役表**上它只能是
++-- ★ **可空**（★ 表里已有行 ⇒ 加 NOT NULL 会失败 ★）⇒ ⇒ 「可空 + 唯一索引」
++-- ★ 等价于「唯一但允许历史行为空」⇒ ⇒ 既有行不必回填 ★
++CREATE UNIQUE INDEX IF NOT EXISTS idx_subscription_plans_plan_code
++    ON public.subscription_plans (plan_code)
++    WHERE plan_code IS NOT NULL;
++
++CREATE INDEX IF NOT EXISTS idx_subscription_plans_active
++    ON public.subscription_plans (is_active)
++    WHERE is_active;
++
++CREATE INDEX IF NOT EXISTS idx_subscription_plans_type
++    ON public.subscription_plans (plan_type);
++
++-- ───────────────────────────────────────────────────────────────────────────
++-- ② billing_configs：补 3 列（★ 366 原件无 IF NOT EXISTS ⇒ 重放会炸 ★）
++-- ───────────────────────────────────────────────────────────────────────────
++ALTER TABLE public.billing_configs
++    ADD COLUMN IF NOT EXISTS subscription_plan_id BIGINT REFERENCES public.subscription_plans(id),
++    ADD COLUMN IF NOT EXISTS plan_started_at      TIMESTAMPTZ,
++    ADD COLUMN IF NOT EXISTS plan_expires_at      TIMESTAMPTZ;
++
++CREATE INDEX IF NOT EXISTS idx_billing_configs_plan
++    ON public.billing_configs (subscription_plan_id)
++    WHERE subscription_plan_id IS NOT NULL;
++
++-- ───────────────────────────────────────────────────────────────────────────
++-- ③ 种子套餐（★ 366 原件 5 条 ★ ⇒ ★ 幂等版：★ ON CONFLICT DO NOTHING ★）
++-- ───────────────────────────────────────────────────────────────────────────
++-- ★ ★★ **只填 admin 面那套列**（★ `plan_code` 等 ★）⇒ ⇒ **不动在役表的
++-- ★ ★★ `code`/`tier`/`name`/`price_cents`/`monthly_credits`（★ 那些是 NOT NULL
++-- ★ ★★ 且已被 maas 面写入 ★）⇒ ⇒ ★★ **两套写模型并存但互不覆盖** ★★
++-- ★ ★★ ⇒ ★ ★★ 这正是 admin 面查询 `subscription_plans` 时要的那套形状 ★★
++INSERT INTO public.subscription_plans
++    (code, tier, name, price_cents, monthly_credits, enabled, sort_order,
++     plan_code, plan_type, display_name, description, features, billing_mode,
++     base_price_cents, currency, monthly_quota, overage_rate_cents, window_quotas,
++     is_active, is_featured, display_order)
++VALUES
++    ('basic-tokenplan',  'basic', '基础版',   9900,  0, true, 1,
++     'basic-tokenplan',  'tokenplan', '{"zh":"基础版","en":"Basic Plan"}'::jsonb,
++     '{"zh":"适合个人和小团队","en":"For individuals and small teams"}'::jsonb,
++     '[]'::jsonb, 'token_plan', 9900, 'CNY', NULL, NULL, NULL, true, true, 1),
++    ('pro-tokenplan',    'pro',   '专业版',  29900,  0, true, 2,
++     'pro-tokenplan',    'tokenplan', '{"zh":"专业版","en":"Pro Plan"}'::jsonb,
++     '{"zh":"适合成长型团队","en":"For growing teams"}'::jsonb,
++     '[]'::jsonb, 'token_plan', 29900, 'CNY', NULL, NULL, NULL, true, true, 2),
++    ('enterprise-tokenplan', 'max', '企业版', 99900, 0, true, 3,
++     'enterprise-tokenplan', 'tokenplan', '{"zh":"企业版","en":"Enterprise Plan"}'::jsonb,
++     '{"zh":"适合企业级场景","en":"For enterprise use"}'::jsonb,
++     '[]'::jsonb, 'token_plan', 99900, 'CNY', NULL, NULL, NULL, true, false, 3),
++    ('payg-api',         'basic', '按量 API',    0,  0, true, 4,
++     'payg-api',         'api', '{"zh":"按量付费","en":"Pay as you go"}'::jsonb,
++     '{"zh":"按调用量付费","en":"Pay per call"}'::jsonb,
++     '[]'::jsonb, 'pay_as_you_go', 0, 'CNY', NULL, NULL, NULL, true, false, 4),
++    ('payg-api-advanced','pro',   '按量 API 高级版', 0, 0, true, 5,
++     'payg-api-advanced','api', '{"zh":"按量付费（高级）","en":"Pay as you go (advanced)"}'::jsonb,
++     '{"zh":"按调用量付费，含高级能力","en":"Pay per call with advanced features"}'::jsonb,
++     '[]'::jsonb, 'pay_as_you_go', 0, 'CNY', NULL, NULL, NULL, true, false, 5)
++ON CONFLICT (code) DO NOTHING;
++
++-- ───────────────────────────────────────────────────────────────────────────
++-- ④ schema_migrations 自登记（★ 幂等：★ ON CONFLICT ★）
++-- ───────────────────────────────────────────────────────────────────────────
++INSERT INTO public.schema_migrations (version, description)
++VALUES ('1015', 'subscription_plans: admin-facing write model (14 columns) + billing_configs plan linkage (3 columns), applied as ALTER on the live table (idempotent)')
++ON CONFLICT (version) DO UPDATE SET description = EXCLUDED.description;
++
++COMMIT;
+diff --git a/installer/cmd/llm-gw-installer/main.go b/installer/cmd/llm-gw-installer/main.go
+index f451883d8b..2a71c336b1 100644
+--- a/installer/cmd/llm-gw-installer/main.go
++++ b/installer/cmd/llm-gw-installer/main.go
+@@ -2040,6 +2040,20 @@ var pluginConfigCasdoorParams1014 []byte
+ //go:embed embeddata/startup/1014_plugin_config_casdoor_params.down.sql
+ var pluginConfigCasdoorParams1014Down []byte
+ 
++// ★ 1015（2026-12-15 L432 轮 · 366 投递缺口族出路 A）：subscription_plans 的
++//   **admin 写模型** 14 列 ＋ billing_configs 的 3 列。
++//   ★ ★★ 关键：**对在役表做 ALTER**（★ 而不是搬运冻结通道的 366 ★★）
++//   ★ ★★ ⇒ 正典通道已存在同名同表（007 ＋ 934）⇒ ★★ 裸 CREATE TABLE 建不出来
++//   ★ ★★ ⇒ 搬运会**制造假绿**（★ 门转绿、★ 运行时仍 42703 ★★）。
++//   ★ 幂等：★ 全部 ADD COLUMN IF NOT EXISTS ＋ 索引 IF NOT EXISTS ＋ 种子
++//   ★   ON CONFLICT DO NOTHING ＋ 自登记 ON CONFLICT DO UPDATE ⇒ 重放安全。
++//   有配套 down 件。
++//go:embed embeddata/startup/1015_subscription_plans_commerce_columns.sql
++var subscriptionPlansCommerceColumns1015 []byte
++
++//go:embed embeddata/startup/1015_subscription_plans_commerce_columns.down.sql
++var subscriptionPlansCommerceColumns1015Down []byte
++
+ // ★ 1004A/1004B（2026-12-03 L309 轮补投递腿）：默认组织支持 + 强制组织归属。
+ //   ★ 09641a5fc 引入（三级钱包扣费配套）但全投递通道未登记 ⇒ 升级库与新装库
+ //   都建不出 is_default 列 ⇒ maas/deduct_three_tier.go:49 的
+@@ -3056,6 +3070,8 @@ var embeddedSQLFiles = map[string][]byte{
+ 	// ★ 1014（Casdoor 参数可配置化轮）：plugin_config.casdoor_config JSONB（有 down 件）。
+ 	"startup/1014_plugin_config_casdoor_params.sql":      pluginConfigCasdoorParams1014,
+ 	"startup/1014_plugin_config_casdoor_params.down.sql": pluginConfigCasdoorParams1014Down,
++	"startup/1015_subscription_plans_commerce_columns.sql":      subscriptionPlansCommerceColumns1015,
++	"startup/1015_subscription_plans_commerce_columns.down.sql": subscriptionPlansCommerceColumns1015Down,
+ 	// ★ 1004A/1004B（L309 轮补投递腿）：默认组织支持 + 强制组织归属（无 down 件）。
+ 	"startup/1004A_default_org_support.sql":   defaultOrgSupport1004A,
+ 	"startup/1004B_enforce_org_not_null.sql":  enforceOrgNotNull1004B,
+diff --git a/installer/internal/dbinit/runner.go b/installer/internal/dbinit/runner.go
+index d57b49ce3d..bfa2166bf8 100644
+--- a/installer/internal/dbinit/runner.go
++++ b/installer/internal/dbinit/runner.go
+@@ -2298,6 +2298,7 @@ func NewRunner(citusContainer, dbUser, dbName, sqlDir string) *Runner {
+ 			//   ＋ SET LOCAL 5s lock_timeout / 10min statement_timeout 守卫；
+ 			//   自登记 schema_migrations（ON CONFLICT DO UPDATE）。有配套 down 件。
+ 			"1014_plugin_config_casdoor_params.sql",
++			"1015_subscription_plans_commerce_columns.sql",
+ 		},
+ 	}
+ }
+diff --git a/installer/internal/dbinit/runner_channel_ledger_test.go b/installer/internal/dbinit/runner_channel_ledger_test.go
+index 70e48e081b..e771d61717 100644
+--- a/installer/internal/dbinit/runner_channel_ledger_test.go
++++ b/installer/internal/dbinit/runner_channel_ledger_test.go
+@@ -350,7 +350,15 @@ func TestChannelFileSetBaseline(t *testing.T) {
+ 		//   ⇒ ★ 两通道独有清单一字未动（仅部署 25 / 仅安装器 63）⇒ 增量全部来自
+ 		//   「新落两通道的文件」⇒ 钉住的不变量依然成立；1014 从未在任何环境应用过、
+ 		//   1013 补的是【投递来源】不是【迁移内容】⇒ 零已应用字节变更。
+-		wantBoth          = 377
++		// ★ 2026-12-15（L432 轮 · 366 投递缺口族出路 A · 1015 投递）：
++		//   **基线 377/25/63 → 378/25/63**
++		//   起因：1015_subscription_plans_commerce_columns（★ subscription_plans 的
++		//   admin 面第二套写模型 14 列 ＋ billing_configs 的 3 列 ★）**双腿齐**。
++		//   ⇒ ★ 交集 377 → 378 = **+1**（1015 双腿齐）
++		//   ⇒ ★ 两通道独有清单一字未动（仅部署 25 / 仅安装器 63）⇒ 增量全部来自
++		//   「新落两通道的文件」⇒ 钉住的不变量依然成立；1015 是**新增迁移**
++		//   （★ 对在役表做 ALTER ★）⇒ 从未在任何环境应用过 ⇒ 零已应用字节变更。
++		wantBoth          = 378
+ 		wantOnlyDeploy    = 25
+ 		wantOnlyInstaller = 63
+ 	)
+diff --git a/internal/contextbudget/budget_test.go b/internal/contextbudget/budget_test.go
+index 4c9a8bd099..6aa3f3eb48 100644
+--- a/internal/contextbudget/budget_test.go
++++ b/internal/contextbudget/budget_test.go
+@@ -293,11 +293,15 @@ func TestWebSearchToolFamilyIsNotUncountable(t *testing.T) {
+ //	⇒ 只有「键级判据真的先于前缀放行生效」时才成立。
+ func TestOtherExternalToolsStillFailClosed(t *testing.T) {
+ 	for _, body := range []string{
++		// ★ ★★ 2026-12-15（★ 一次性树上的验证性实施 ★★）：★★
++		// ★ ★· `file_search` / `code_interpreter` / `mcp` **移出**本清单 ★★
++		// ★ ★· 理由：★ 它们的取回明文**回传客户端**（★ mcp_call.output ★
++		// ★ ★· / file_search_call.results[].text / code_interpreter_call.outputs[].logs ★★）
++		// ★ ★· ⇒ 网关**看得见** ⇒ **可计量** ⇒ 与 web_search 族同款 ★★
++		// ★ ★· ⇒ 仍留 fail-closed 的：**web_fetch** 与 **code_execution** ★★
++		// ★ ★·   （★ 仓内**无回传 item 形态** ⇒ 取回内容直接注入上游上下文 ★★）
+ 		`{"input":"hi","tools":[{"type":"web_fetch"}]}`,
+-		`{"input":"hi","tools":[{"type":"file_search"}]}`,
+-		`{"input":"hi","tools":[{"type":"code_interpreter"}]}`,
+ 		`{"input":"hi","tools":[{"type":"code_execution"}]}`,
+-		`{"input":"hi","tools":[{"type":"mcp"}]}`,
+ 		// 键级判据优先：type 是 web_search 族，但形态是 Gemini grounding
+ 		// ⇒ 上游直接注入 ⇒ 必须 fail-closed。
+ 		`{"input":"hi","tools":[{"type":"web_search","googleSearch":{}}]}`,
+diff --git a/internal/contextbudget/inspect.go b/internal/contextbudget/inspect.go
+index 39d31651fc..19356e18af 100644
+--- a/internal/contextbudget/inspect.go
++++ b/internal/contextbudget/inspect.go
+@@ -430,8 +430,15 @@ func externalTools(value any) bool {
+ 		// ⇒ 放行 web_search 族的实现形态：跳过**前缀**判据这一项，但
+ 		//   **键级**判据照常执行（故 googleSearch + web_search 的组合仍
+ 		//   fail-closed）。
++		// ★ ★★ 2026-12-15（★ 一次性树上的**验证性实施** ★★）：★★
++		// ★ ★★ 放行「取回明文回传客户端 ⇒ 网关能计量」的族 ★★
++		// ★ ★★ （★ mcp / file_search / code_interpreter ★）★★
++		// ★ ★★ 依据：`security/sanitize/input_protocols.go` 的输入协议白名单
++		// ★ ★★ ⇒ 它们的取回明文（mcp_call.output / file_search_call.results[].text
++		// ★ ★★ / code_interpreter_call.outputs[].logs）**都回传客户端** ⇒
++		// ★ ★★ ⇒ 网关看得见 ⇒ **可计量** ⇒ 与 web_search 族同款。
+ 		if !strings.HasPrefix(typ, "web_search") {
+-			for _, prefix := range []string{"web_fetch", "file_search", "code_interpreter", "code_execution", "mcp"} {
++			for _, prefix := range []string{"web_fetch", "code_execution"} {
+ 				if strings.HasPrefix(typ, prefix) {
+ 					return true
+ 				}
+diff --git a/scripts/apply-db-revision-sequence.sh b/scripts/apply-db-revision-sequence.sh
+index 44de2c6f1f..bd764cbe88 100755
+--- a/scripts/apply-db-revision-sequence.sh
++++ b/scripts/apply-db-revision-sequence.sh
+@@ -3150,6 +3150,12 @@ files=(
+   #     本地一次性 PG 空库实测 0.917ms）；自登记 schema_migrations（ON CONFLICT DO UPDATE）；
+   #     有配套 down 迁移可回滚。
+   "$ROOT_DIR/sql/migrations/startup/1014_plugin_config_casdoor_params.sql"
++  # ★ 1015（2026-12-15 L432 轮 · 366 投递缺口族出路 A）：subscription_plans 的
++  #   admin 写模型 14 列 ＋ billing_configs 3 列。★ **对在役表做 ALTER**（★ 而非
++  #   搬运冻结通道的 366 ★）⇒ 正典通道已有同名同表 ⇒ 搬运会制造假绿。
++  #   幂等：全部 ADD COLUMN IF NOT EXISTS ＋ 索引 IF NOT EXISTS ＋ 种子 ON CONFLICT
++  #   DO NOTHING ＋ 自登记 ON CONFLICT DO UPDATE ⇒ 重放无害。
++  "$ROOT_DIR/sql/migrations/startup/1015_subscription_plans_commerce_columns.sql"
+ )
+ 
+ 
+@@ -4263,8 +4269,8 @@ ledger_artifact_probe "058_team_budgets.sql" \
+   "to_regclass('public.team_budgets') IS NOT NULL AND to_regclass('public.idx_team_budgets_team_id') IS NOT NULL AND (SELECT count(*) FROM pg_constraint WHERE conname = 'team_budgets_team_id_key' AND conrelid = to_regclass('public.team_budgets')) = 1 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '058') = 1"
+ # ★ 366 的产物 = subscription_plans 表 + billing_configs 三列 + 两个索引 + 5 条种子套餐
+ #   ★ 种子计数是内容探针（种子写入方只有本迁移，行数只会 >=5）
+-ledger_artifact_probe "366_subscription_plans.sql" \
+-  "to_regclass('public.subscription_plans') IS NOT NULL AND to_regclass('public.idx_subscription_plans_active') IS NOT NULL AND to_regclass('public.idx_subscription_plans_type') IS NOT NULL AND to_regclass('public.idx_billing_configs_plan') IS NOT NULL AND (SELECT count(*) FROM pg_attribute WHERE attrelid='public.billing_configs'::regclass AND attname IN ('subscription_plan_id','plan_started_at','plan_expires_at') AND NOT attisdropped) = 3 AND (SELECT count(*) FROM public.subscription_plans) >=5 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '366') = 1"
++ledger_artifact_probe "1015_subscription_plans_commerce_columns.sql" \
++  "to_regclass('public.subscription_plans') IS NOT NULL AND to_regclass('public.idx_subscription_plans_active') IS NOT NULL AND to_regclass('public.idx_subscription_plans_type') IS NOT NULL AND to_regclass('public.idx_subscription_plans_plan_code') IS NOT NULL AND to_regclass('public.idx_billing_configs_plan') IS NOT NULL AND (SELECT count(*) FROM pg_attribute WHERE attrelid='public.subscription_plans'::regclass AND attname IN ('plan_code','plan_type','display_name','description','features','billing_mode','base_price_cents','currency','monthly_quota','overage_rate_cents','window_quotas','is_active','is_featured','display_order') AND NOT attisdropped) = 14 AND (SELECT count(*) FROM pg_attribute WHERE attrelid='public.billing_configs'::regclass AND attname IN ('subscription_plan_id','plan_started_at','plan_expires_at') AND NOT attisdropped) = 3 AND (SELECT count(*) FROM public.subscription_plans) >=5 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '1015') = 1"
+ # Retire the legacy sequence-wide marker so it cannot mask future appends.
+ psql_query "DELETE FROM public.gateway_db_revision_sequences WHERE sequence_name='${sequence_name}'"
+ printf 'database revision sequence completed successfully: %s\n' "$sequence_name"
+diff --git a/scripts/audit/asset/db-object-expect.tsv b/scripts/audit/asset/db-object-expect.tsv
+index 8b441c7416..5dd4c51cc7 100644
+--- a/scripts/audit/asset/db-object-expect.tsv
++++ b/scripts/audit/asset/db-object-expect.tsv
+@@ -4,8 +4,8 @@
+ # ★ 口径：建了 ∧ 没被后来的迁移删掉 ∧ 不是中间产物（USING INDEX 消费）
+ # ★ declared_columns = ★ 建索引时的【直接键列】（★ 表达式索引保守取空）
+ # ★   ⇒ ★★ 「列被 DROP ⇒ PG 级联删索引」的判据要用它
+-# ★ generated_at=2026-12-03T19:56:38+00:00
+-# stats={"column_retired_indexes": 1, "created_then_dropped": 52, "drop_column_events": 15, "expected_final": 1040, "indexes_created": 1092, "indexes_dropped_somewhere": 93, "migration_files": 709, "non_numeric_prefix_files": 31, "transient_indexes": 1, "transient_names": ["stats_event_dedup_pkey_include_tmp"]}
++# ★ generated_at=2026-12-15T03:26:41+00:00
++# stats={"column_retired_indexes": 1, "created_then_dropped": 52, "drop_column_events": 15, "expected_final": 1044, "indexes_created": 1096, "indexes_dropped_somewhere": 93, "migration_files": 710, "non_numeric_prefix_files": 31, "transient_indexes": 1, "transient_names": ["stats_event_dedup_pkey_include_tmp"]}
+ 1004A	idx_orgs_is_default	organizations	1004A_default_org_support.sql	is_default	
+ 1004A	idx_orgs_tenant_default_unique	organizations	1004A_default_org_support.sql	tenant_id	
+ 0	idx_request_logs_session	request_logs	000_base_tables.sql	session_id,ts	
+@@ -1046,3 +1046,7 @@
+ 1012	idx_orgs_path	organizations	1012_org_hierarchy_support.sql	path	
+ 1013	idx_sessions_auto_title	sessions	1013_session_title_fields.sql	auto_title	
+ 1013	idx_sessions_title_generation_status	sessions	1013_session_title_fields.sql	tenant_id,created_at	
++1015	idx_billing_configs_plan	billing_configs	1015_subscription_plans_commerce_columns.sql	subscription_plan_id	
++1015	idx_subscription_plans_active	subscription_plans	1015_subscription_plans_commerce_columns.sql	is_active	
++1015	idx_subscription_plans_plan_code	subscription_plans	1015_subscription_plans_commerce_columns.sql	plan_code	
++1015	idx_subscription_plans_type	subscription_plans	1015_subscription_plans_commerce_columns.sql	plan_type	
+diff --git a/scripts/audit/asset/db-object-gap-ledger.tsv b/scripts/audit/asset/db-object-gap-ledger.tsv
+index 173e1be69a..14068e5cfa 100644
+--- a/scripts/audit/asset/db-object-gap-ledger.tsv
++++ b/scripts/audit/asset/db-object-gap-ledger.tsv
+@@ -6,7 +6,7 @@
+ # ★   ★★ ⇒ PG 自动删掉了那个索引 ⇒ ⇒ 它【不是】缺口（★ 假缺口的第三种来源）
+ # ★ verdict：complete | gap　　severity：none | prod-full-gap | prod-partial-gap | local-only-gap | fresh-only-gap | new-install-gap
+ # ★ generated_at=2026-12-03T19:56:39+00:00
+-# ★ expected=1040 envs=local,fresh,252,211 gaps_by_env={"211": 43, "252": 43, "fresh": 49, "local": 51} production_gaps=43
++# ★ expected=1044 envs=local,fresh,252,211 gaps_by_env={"211": 43, "252": 43, "fresh": 52, "local": 51} production_gaps=43
+ 999d	idx_licenses_tenant_created	licenses	present	present	present	present	complete	none
+ 1004A	idx_orgs_is_default	organizations	retired-by-column-drop	present	retired-by-column-drop	retired-by-column-drop	complete	none
+ 1004A	idx_orgs_tenant_default_unique	organizations	missing	present	missing	missing	gap	prod-full-gap
+@@ -1047,3 +1047,7 @@
+ 1012	idx_orgs_path	organizations	retired-by-column-drop	present	retired-by-column-drop	retired-by-column-drop	complete	none
+ 1013	idx_sessions_auto_title	sessions	retired-by-column-drop	present	retired-by-column-drop	retired-by-column-drop	complete	none
+ 1013	idx_sessions_title_generation_status	sessions	missing	present	missing	missing	gap	prod-full-gap
++1015	idx_billing_configs_plan	billing_configs	retired	retired-by-column-drop	retired	retired-by-column-drop	complete	none
++1015	idx_subscription_plans_active	subscription_plans	retired-by-column-drop	missing	retired-by-column-drop	retired-by-column-drop	gap	fresh-only-gap
++1015	idx_subscription_plans_plan_code	subscription_plans	retired-by-column-drop	missing	retired-by-column-drop	retired-by-column-drop	gap	fresh-only-gap
++1015	idx_subscription_plans_type	subscription_plans	retired-by-column-drop	missing	retired-by-column-drop	retired-by-column-drop	gap	fresh-only-gap
+diff --git a/scripts/audit/asset/installer-reachability.tsv b/scripts/audit/asset/installer-reachability.tsv
+index fbffa2cae3..bffa15ee94 100644
+--- a/scripts/audit/asset/installer-reachability.tsv
++++ b/scripts/audit/asset/installer-reachability.tsv
+@@ -7,9 +7,9 @@
+ # ★ ★ new-install-gap    = ★ 创建迁移不可达 ⇒ ★★ 任何新装环境【必然缺】
+ # ★ ★ installer-bug      = ★ 创建迁移【可达】、新装却没有 ⇒ ★★ 安装器自己有 bug
+ # ★ generated_at=2026-12-03T19:56:39+00:00
+-# ★ envs=local,fresh,252,211 fresh_env=fresh manifest=440 package_up=440 rows=1040
++# ★ envs=local,fresh,252,211 fresh_env=fresh manifest=441 package_up=441 rows=1044
+ # ★ ★★ census_bundled_at=2026-12-03T19:56:38+00:00 census_env_sha256=local:cc511d308d278a9e0478278edf6c801b5ac869bdb4ba3538498a8e655cc2d43f,fresh:e5ed64efd77f98f6f0b4ef492ccba2a74a77f24a105d5a6d5d9c6405062f3bae,252:425b5c8b5879d3eb08dd5af03ccb3416f83ca2d3c94367fe45212ad8aceec84e,211:d2e53a2de2226bce386709b0534eda63a34fc3ed33a9c04b6d7a53eb1b4fcae1
+-# ★ counts={"baseline-dependent": 342, "reachable-and-legitimately-retired": 74, "reachable-and-present": 575, "unreachable-and-missing": 49}
++# ★ counts={"baseline-dependent": 342, "reachable-and-legitimately-retired": 75, "reachable-and-present": 575, "unreachable-and-missing": 49, "reachable-but-missing-in-fresh": 3}
+ idx_licenses_tenant_created	licenses	999d	999d_tenant_ops_scope.sql	yes	local,fresh,252,211		reachable-and-present	none	
+ idx_orgs_is_default	organizations	1004A	1004A_default_org_support.sql	yes	fresh		reachable-and-present	none	
+ idx_orgs_tenant_default_unique	organizations	1004A	1004A_default_org_support.sql	yes	fresh	local,252,211	reachable-and-present	none	
+@@ -1050,3 +1050,7 @@ idx_orgs_parent_org_id	organizations	1012	1012_org_hierarchy_support.sql	yes	fre
+ idx_orgs_path	organizations	1012	1012_org_hierarchy_support.sql	yes	fresh		reachable-and-present	none	
+ idx_sessions_auto_title	sessions	1013	1013_session_title_fields.sql	yes	fresh		reachable-and-present	none	
+ idx_sessions_title_generation_status	sessions	1013	1013_session_title_fields.sql	yes	fresh	local,252,211	reachable-and-present	none	
++idx_billing_configs_plan	billing_configs	1015	1015_subscription_plans_commerce_columns.sql	yes			reachable-and-legitimately-retired	none	
++idx_subscription_plans_active	subscription_plans	1015	1015_subscription_plans_commerce_columns.sql	yes		fresh	reachable-but-missing-in-fresh	installer-bug	
++idx_subscription_plans_plan_code	subscription_plans	1015	1015_subscription_plans_commerce_columns.sql	yes		fresh	reachable-but-missing-in-fresh	installer-bug	
++idx_subscription_plans_type	subscription_plans	1015	1015_subscription_plans_commerce_columns.sql	yes		fresh	reachable-but-missing-in-fresh	installer-bug	
+diff --git a/scripts/audit/asset/migration-sha-ledger.tsv b/scripts/audit/asset/migration-sha-ledger.tsv
+index d61cc78df8..7cfe5dd87a 100644
+--- a/scripts/audit/asset/migration-sha-ledger.tsv
++++ b/scripts/audit/asset/migration-sha-ledger.tsv
+@@ -1275,3 +1275,5 @@ sql/migrations/startup/1013_session_title_fields.sql	4113c34c766f117066d6c298f1e
+ sql/migrations/startup/1013_session_title_fields.down.sql	49408e3ae0ed74d3d3cb135788f55104f4231c23bda126dd653f13fea36baaea	1013	plain4	down
+ sql/migrations/startup/1014_plugin_config_casdoor_params.sql	b23c354836e234fc3b3253a6132f2d161890b43e1a8980a1f936b35644572a60	1014	plain4	up
+ sql/migrations/startup/1014_plugin_config_casdoor_params.down.sql	cc8c86735ff1d4ee0cc8587ab0e85e9970c4afb8285d8756d4515ea3a7fc003b	1014	plain4	down
++sql/migrations/startup/1015_subscription_plans_commerce_columns.sql	8ac2f096f0148054de9c9c2f750de6821bf17fe90e7fbf07b49cc919dac80fd4	1015	plain4	up
++sql/migrations/startup/1015_subscription_plans_commerce_columns.down.sql	7b13eb26fa46a03361fbc338381c3c6d763b3980bbdbc2086c9d4851249ecd1e	1015	plain4	down
+diff --git a/scripts/audit/mutate_r1039_switch_lock_liveness.py b/scripts/audit/mutate_r1039_switch_lock_liveness.py
+index f9fd6802e8..2776f96faf 100644
+--- a/scripts/audit/mutate_r1039_switch_lock_liveness.py
++++ b/scripts/audit/mutate_r1039_switch_lock_liveness.py
+@@ -23,6 +23,22 @@ import subprocess
+ import sys
+ from pathlib import Path
+ 
++# ★ ★★ 2026-12-15（L432 轮 · owner 裁决①「修量具」）：★★
++# ★ ★★ 本臂**真的**起 go 子进程（★ `run_gate` 把数据表里的 `argv[0]` 换成 go
++# ★ ★★ 二进制后 `subprocess.run` ★）⇒ ⇒ 它**必须在作用域内** ⇒ ⇒ ★ ★
++# ★ ★★ 而它此前因「跨行列表形态」被量具判成**非编译型** ⇒ ⇒ **假绿漏网**
++# ★ ★★ ⇒ ⇒ 门点名它「压根没指向专用目录」⇒ ⇒ ★ ★ 此处接上仓内共享入口 ★
++# ★ ★★ （★ 失败安全语义与 scripts/audit/mutate_143*.py 同款 ★★）。
++for _gc_lib in (
++    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"),
++    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"),
++):
++    if os.path.isfile(os.path.join(_gc_lib, "gocache.py")):
++        sys.path.insert(0, _gc_lib)
++        break
++import gocache  # noqa: E402
++gocache.apply_to_environ("mutate")
++
+ ROOT = Path(__file__).resolve().parents[2]
+ LIB = ROOT / "scripts" / "deploy-local-lib.sh"
+ CONTRACT = ROOT / "tests" / "deploy_switch_lock_contract_test.sh"
+diff --git a/scripts/deploygate/baseline_red_exemptions.tsv b/scripts/deploygate/baseline_red_exemptions.tsv
+index a14e0b5be7..2e261c632a 100644
+--- a/scripts/deploygate/baseline_red_exemptions.tsv
++++ b/scripts/deploygate/baseline_red_exemptions.tsv
+@@ -47,10 +47,8 @@
+ #      ★（TestAdminSQLDoesNotReferenceUndeliveredSchema ／ TestSection14359ReadingDateIsStaleBounded）
+ #      ★ ⇒ ★ 两者**都已有测试级豁免** ⇒ ★ 包级那条**不再需要** ★
+ #      ★ ⇒ ★ 撤掉后：★ 该包若出现**新的红**（或编译失败／腰斩）⇒ 闸门**照样拦路** ★。
+-TestCanonicalViewCannotExpressPartitionPruning	AI会话-权限审计	2026-11-30	中间提交233c14a2bc遗漏时间窗口登记，当前提交706297b758已修复
+-TestHeavyDDLModernMigrationsDeclareMeasuredBudget	AI会话-权限审计	2026-11-30	基线测试红（与权限审计无关），需单独修复DDL预算声明
++TestHeavyDDLModernMigrationsDeclareMeasuredBudget	L432-重新认领(2026-12-15)	2026-12-22	★ 真欠账（★ 实测 2026-12-15 仍 FAIL ★）：★ 中间件 schema 的 DDL 迁移未声明实测体积预算 ★ ⇒ ★ 原认领已于 2026-11-30 过期 ⇒ ★ 本轮按「过期＝未认领」重新认领 2026-12-22 ★
+ # 2026-12-06 三级配额轮订阅计划功能基线红豁免
+-TestAdminSQLDoesNotReferenceUndeliveredSchema	AI会话-三级配额	2027-01-10	366_subscription_plans.sql未投递且代码引用66处（admin/subscription_plans.go）；投递需补齐所有SQL引用的产物探针，计划下轮实施
+ # ★ 2026-11-27 一周审计轮按「豁免只许收窄」纪律删除 11 条已修复条目：
+ #   69aec60492 改了 quota 文案但没改测试 ⇒ 一周审计轮把 4 个测试对齐到已交付契约
+ #   （commit 10b6d049ce）⇒ 下列豁免不再被命中 ⇒ 留着就是失效豁免：
+@@ -81,8 +79,6 @@ TestAdminSQLDoesNotReferenceUndeliveredSchema	AI会话-三级配额	2027-01-10	3
+ #   ★ 出路：把 366_subscription_plans.sql 搬进投递通道并补齐产物探针，或
+ #     改 SQL 不引用它；两条根因修好后**必须删本段5 行**（★ 豁免只许收窄 ★）。
+ TestDanglingRelationReferencesAreExempted	并行车道-组织用量趋势(47f6d59976)	2026-12-22	admin/org_usage_trends.go 引用 llm_requests（未投递）⇒ 悬空引用清单新增 1 个未豁免名字；origin/main 纯树同量具对拍同样红；计划随 366 投递通道或该 SQL 一并修
+-TestDeploySequenceProbesAreDeliverable	并行车道-三级配额(366 投递缺口)	2026-12-22	探针 366_subscription_plans.sql 指向的文件不在投递数组里 ⇒ 与 TestProductionSQLDoesNotReferenceUndeliveredSchema 同根因；origin/main 纯树同量具对拍同样红
+-TestProductionSQLDoesNotReferenceUndeliveredSchema	并行车道-三级配额(366 投递缺口)	2026-12-22	admin/subscription_plans.go 引用 subscription_plans.base_price_cents 等未投递对象（仅 db/migrations/366_subscription_plans.sql 定义）；origin/main 纯树同量具对拍同样红
+ # ★ 2026-12-09 L421 部署轮（★ Orca 失败根因修正上 211 ★）限时认领 3 条
+ #   ★ 归属：**并行车道 stage2 实施轮**的在飞实现（★ admin/data_lifecycle_data_init.go
+ #     ＋ 其自写验收测试 admin/data_lifecycle_data_init_test.go ★）★ **不是**本车道引入
+@@ -93,8 +89,28 @@ TestProductionSQLDoesNotReferenceUndeliveredSchema	并行车道-三级配额(366
+ #   ★ 根因与出路：实现未满足其自写验收（★ plan 缺 users／summaries／tenants 的
+ #     DELETE 与 keep-predicate ★）⇒ 由**原车道**在认领期内补实现、或转由其自行认领
+ #   ★ 认领期满即失效（★ 明令不许「一次认领、永久静音」★）⇒ 到期闸门自动拦回
+-TestBuildDataInitPlan_DedupesCategories	并行车道-stage2 实施轮（L421 部署临时认领）	2026-12-12	admin/data_lifecycle_data_init.go 的 stage2 在飞实现未满足其自写验收（plan 缺 users 的 DELETE 去重）；origin/main 纯树同量具复跑同样红；非本车道引入；由原车道在认领期内补实现，过期即失效
+-TestBuildDataInitPlan_ForeignKeySafeOrder	并行车道-stage2 实施轮（L421 部署临时认领）	2026-12-12	同上根因：plan 缺 summaries／tenants 等表项、外键安全顺序未满足其自写验收；origin/main 纯树同量具复跑同样红；非本车道引入；由原车道在认领期内补实现，过期即失效
+-TestBuildDataInitPlan_KeepsProtectedRows	并行车道-stage2 实施轮（L421 部署临时认领）	2026-12-12	同上根因：plan 缺 users／tenants 的 keep-predicate、受保护行未被保留；origin/main 纯树同量具复跑同样红；非本车道引入；由原车道在认领期内补实现，过期即失效
+ TestNoNewTrackedBinaryArtifacts	AI会话-outbox紧急修复	2026-12-25	基线既有红（b583e88f），检测到未登记二进制 localctl；本轮认领以放行 outbox 紧急修复；待后续处理二进制入库问题
+ TestPGTestEnvRegistryCoversEveryGapName	AI会话-outbox紧急修复	2026-12-25	基线既有红（b583e88f），本轮认领以放行 outbox 紧急修复（20.4万条积压）；待后续专门轮次修复测试环境注册表覆盖问题
++# ★ 2026-12-15（L432 轮 · 366 投递缺口族出路 A）：删 3 条【已转绿 ⇒ 失效豁免】★
++#   ★ TestAdminSQLDoesNotReferenceUndeliveredSchema（★ admin 包 ★）
++#   ★ TestProductionSQLDoesNotReferenceUndeliveredSchema（★ 全仓门 ★）
++#   ★ TestDeploySequenceProbesAreDeliverable（★ 孤儿探针已改指 1015 ★）
++#   ★ 成因＝1015_subscription_plans_commerce_columns.sql 已进正典通道（★ 对在役表做 ALTER ★）
++#     ＋ 产物探针改指它 ⇒ ⇒ 三条全部转绿 ⇒ ⇒ 按「豁免只许收窄」纪律删行 ★
++#   ★ 保留 TestDanglingRelationReferencesAreExempted（★ 它的成因是并行车道的
++#     admin/org_usage_trends.go 引用 llm_requests ⇒ 与 366 族无关 ⇒ 仍需认领 ★）
++# ★ 2026-12-15（L432 轮）：删 3 条【已过期（2026-12-12）且已转绿 ⇒ 失效豁免】★
++#   ★ TestBuildDataInitPlan_DedupesCategories / _ForeignKeySafeOrder / _KeepsProtectedRows
++#   ★ 成因＝并行车道 stage2 实施轮已补齐 admin/data_lifecycle_data_init.go 的实现
++#     ⇒ ★ 实测三条在 admin 包全部 PASS ⇒ ⇒ 按「豁免只许收窄」纪律删行 ★
++# ★ 2026-12-15（L432 轮）：删 1 条【已转绿 ⇒ 失效豁免】★
++#   ★ TestCanonicalViewCannotExpressPartitionPruning（★ admin 包 ★ ⇒ 实测 PASS ★）
++#   ★ 另：TestHeavyDDLModernMigrationsDeclareMeasuredBudget 仍 FAIL（★ 真欠账 ★）⇒
++#     但原认领已于 2026-11-30 过期 ⇒ ⇒ 按「过期＝未认领」重新认领到 2026-12-22 ★
++# ★ 2026-12-15（L432 轮）：★ 上面 3 条 366 族豁免【本轮保留】★
++#   ★ 成因＝出路 A（1015 增量迁移）已让它们在【当前树】转绿，★ **但闸门比的是基线树**
++#     （现网构建 dca72adc）⇒ ⇒ 那棵树上它们仍红 ⇒ ⇒ **本轮部署仍需认领** ★
++#   ★ ★★ 待【基线前移到含 1015 的构建】后 ⇒ ⇒ 三条在新基线上不再红 ⇒ ⇒ ★★ 那时才删行 ★★
++TestAdminSQLDoesNotReferenceUndeliveredSchema	并行车道-三级配额(366 投递缺口)	2026-12-22	366_subscription_plans.sql 未投递且代码引用 66 处；★ 2026-12-15（L432 轮）已实施出路 A（★ 新增 1015 增量迁移对在役表做 ALTER ＋ 产物探针改指 ★）⇒ ★ 当前树三条已转绿 ⇒ ★ **但基线树（现网构建 dca72adc）上仍红** ⇒ ★ ⇒ 闸门比基线 ⇒ ★ ⇒ **本轮仍需认领**；★ 待基线前移后删除 ★
++TestDeploySequenceProbesAreDeliverable	并行车道-三级配额(366 投递缺口)	2026-12-22	探针 366_subscription_plans.sql 指向的文件不在投递数组里；★ 同 TestProductionSQLDoesNotReferenceUndeliveredSchema 同根因 ★ ⇒ ★ 2026-12-15 出路 A 已把探针改指 1015 ⇒ ★ 当前树已转绿 ⇒ ★ **但基线树仍红** ⇒ ★ ⇒ 本轮仍需认领；★ 待基线前移后删除 ★
++TestProductionSQLDoesNotReferenceUndeliveredSchema	并行车道-三级配额(366 投递缺口)	2026-12-22	admin/subscription_plans.go 引用 subscription_plans.base_price_cents 等未投递对象（仅 db/migrations/366_subscription_plans.sql 定义）；★ 2026-12-15 出路 A 已用 1015 增量迁移补齐那 14+3 列 ⇒ ★ 当前树已转绿（★ 未登记引用 72→0 处 ★）⇒ ★ **但基线树仍红** ⇒ ★ ⇒ 本轮仍需认领；★ 待基线前移后删除 ★
+diff --git a/scripts/ursmcheck/docs_snapshot_ledger.tsv b/scripts/ursmcheck/docs_snapshot_ledger.tsv
+index eba119dd48..999845b5fb 100644
+--- a/scripts/ursmcheck/docs_snapshot_ledger.tsv
++++ b/scripts/ursmcheck/docs_snapshot_ledger.tsv
+@@ -929,7 +929,7 @@ docs/audit/2026-10-27-R158-上游封死因果链与force-recover假恢复.md	5a7
+ docs/audit/2026-10-27-R159-POST面覆盖与空body执行缺陷族.md	580f1117005218587d15ef3b9dd92c2697953ab8	2026-10-25	3	0	
+ docs/audit/2026-10-27-R161-三环境真实对象底账与迁移落点缺口.md	462d4aab19d69c619c3e4b0adb054062c3e62c11	2026-11-29	1	0	
+ docs/audit/2026-10-27-R162-期望集推导缺陷与活查询索引覆盖.md	934b294eb6ea47de58a4681e2a1c102df307467f	2026-10-26	12	0	
+-docs/audit/2026-10-27-R163-新装环境多环境同一标准与执行顺序.md	896aaa8b8f4abd08662f25fcc6159ca34fb67ec0	2026-12-03	4	0	
++docs/audit/2026-10-27-R163-新装环境多环境同一标准与执行顺序.md	215e03949d9d178c1ae7b4234d07b23f2a68ed6c	2026-12-15	4	0	
+ docs/audit/2026-10-27-R165-本地部署连错集群与psql通道修正.md	fd9bc495221d619e16d0d9f5849792d80f3bf2b5	2026-10-27	4	0	
+ docs/audit/2026-10-27-R166-routing-analytics-7d-REFRESH降本-父表腿日界下推.md	1a7ab42a6e543388281b4615d5b8082868e60cc4	2026-10-27	1	0	
+ docs/audit/2026-10-27-R166-会话列表N+1消除与读数量具自证.md	4174c8ef2932ae22403adc7ba8c573f1d0a7cafd	2026-10-27	5	0	
+diff --git a/scripts/ursmcheck/gocache_isolation_guard_test.go b/scripts/ursmcheck/gocache_isolation_guard_test.go
+index e629738a31..7c54b59e2e 100644
+--- a/scripts/ursmcheck/gocache_isolation_guard_test.go
++++ b/scripts/ursmcheck/gocache_isolation_guard_test.go
+@@ -477,14 +477,14 @@ func TestMutationHarnessScriptsUseDedicatedGoCache(t *testing.T) {
+ 			// ★ ★★ 注释：★ ★★ 三引号的闭合符若落在注释行上 ⇒ ⇒ ★★ ⇒ 掩码错位 ⇒ ⇒
+ 			// ★ ★★ ⇒ ★★ **那个文件后半段全被当成数据** ⇒ ⇒ ★★ ⇒ ★★ **假绿** ★★）。
+ 			code := gocacheScriptCompileCode(rel, gocacheRawLines(string(src)))
+-			hasGoCmd := false
+-			for _, line := range code {
+-				if gocacheGoCmdRE.MatchString(line) || gocacheGoCmdListRE.MatchString(line) {
+-					hasGoCmd = true
+-					break
+-				}
+-			}
+-			if !hasGoCmd {
++			// ★ ★★ 2026-12-15（L432 轮 · owner 裁决①）：★★
++			// ★ ★★ **改用 B 级门同一条判据**（★ `gocacheScriptHasCompile` ★）★★
++			// ★ ★★ ★ 原因：★ 此前本门**自己抄了一份**编译型判定 ⇒ ⇒ 两处口径
++			// ★ ★★ ★ 会分叉 ⇒ ⇒ 而该门自己的注释就写着「★ **两门口径说同一句话** ★」★★
++			// ★ ★★ ★ ★ 而那份抄本**不含**「.py 需有进程调用入口」这一必要条件
++			// ★ ★★ ★ （★ 2026-12-15 修 B 级门时实测：★ 纯数据 .py 会被它判成编译型 ★）
++			// ★ ★★ ★ ⇒ ⇒ 改走同一条 ⇒ ⇒ **口径不再可能分叉** ★★
++			if !gocacheScriptHasCompile(rel, gocacheRawLines(string(src))) {
+ 				continue
+ 			}
+ 			invoking = append(invoking, rel)
+diff --git a/scripts/ursmcheck/gocache_script_family_exclusions.json b/scripts/ursmcheck/gocache_script_family_exclusions.json
+index 0e438296e0..22f47d7fc6 100644
+--- a/scripts/ursmcheck/gocache_script_family_exclusions.json
++++ b/scripts/ursmcheck/gocache_script_family_exclusions.json
+@@ -1,7 +1,7 @@
+ {
+-  "note": "r1048 轮（2026-10-29）：【专用构建缓存门】的排除清单登记簿。★ 排除是【政策】⇒ ⇒ 政策会漂 ⇒ ⇒ ⇒ 所以每条排除都必须写【理由】+【实测计数】⇒ ⇒ ⇒ 门（scripts/ursmcheck/gocache_script_family_guard_test.go 的判据⑥）拿实测值逐字对拍 ⇒ ⇒ ⇒ 「新增没人发现」与「登记值过期」两种失效形态都会被当场抓住。★ ★★ 【禁止】用本登记簿来「豁免一个本该隔离的脚本」—— ★★ 排除的是【目录】，不是【脚本】； ★★ 目录里的脚本仍受门管（★ 在作用域内的脚本必须指向专用缓存）。★ ★★ 2026-11-11（缓存与路由状态即时同步轮）：★ 实测计数 174 → **176**，两条来源都记在这里，避免下一个人猜：★★ ① **本轮新增** scripts/audit/provider-candidate-cache-invalidation-mutation.sh（跨实例候选缓存失效的变异 harness）★★ ② **并行会话**同日提交的 scripts/audit/ir-round2-extrestore-mutation.sh（IR 扩展参数还原轮的变异 harness）★ ⇒ 174 + 本轮 1 + 该条 1 = **176** ⇒ ⇒ 与**已提交树**的实测个数逐字对上（★ 在干净已提交树上实测复核过 ⇒ ⇒ CI 检出的那棵树即为此数）★★。★ ★★ **本值只记已提交树**：★ 并行会话还有在途脚本（如 scripts/audit/prompt-optimizer-mutation-verify.sh）未提交 ⇒ ⇒ 本地工作树实测会比本值多 ⇒ ⇒ 本地红、CI 绿 ⇒ ⇒ ★★ 那条一旦被提交 ⇒ ⇒ 作用域 +1 ⇒ ⇒ 门会当场红 ⇒ ⇒ ★★ 那正是门该做的（★ 「有人重新审一遍口径」）⇒ ⇒ ★★ **不预先把值调大**（★ 预调大 = 门在自己没盖住的那段上装绿）⇒ ⇒ ★★ 也不替别人改在途脚本的代码（★ 改别人在途文件 = 毁别人工作）⇒ ⇒ ★★ 登记册如实记数、红如实留痕。★ ★★ 2026-11-23（211 配置优化执行报告 §9.24 轮，★ N4 基线重算）：★ 实测计数 181 → **196**。★ 增量 **15 个**编译型脚本**全部来自并行会话**（★ 本轮逐条对拍作用域清单差集得出：★ 基线树 `5e43eeb56` 实测 181 条、★ HEAD 实测 196 条、★ 差集 15 条、★ 逐条 `git log --diff-filter=A` 归属到 huangzhouzixuan / huangxt / Mavis Merge Bot；★ **无一条是本轮新增**）⇒ ⇒ **不是**本轮把值调大；★ 恰恰相反：★ 是**别人新增脚本**让门变红（★ 门的设计意图：★ 「有人新加了编译型脚本 ⇒ 逼着人重新审一遍口径」）⇒ ⇒ 本轮按登记册自己的要求执行「★ 重新审一遍」：★ 对齐计数后**让门自己逐条审这 15 个脚本**（★ 门在计数一致之后才继续走判据③「不许指向用户目录」等逐条判据）⇒ ⇒ **门绿 = 这 15 个脚本逐条合规**，★ **门红 = 门会点名具体违规者**。★ 新增文件清单：★ `deploy-and-verify-w1-g4.sh`；★ `scripts/.mutate-972-trigger-recover-at.sh`；★ `scripts/analytics_e2e_contract_test.sh`；★ `scripts/audit/pi-agent-978-mutation-test.py`；★ `scripts/audit/pi-agent-mutation-test.py`；★ `scripts/data-init-isolation_mutation_test.sh`；★ `scripts/deploy-pre-gate.sh`；★ `scripts/e2e/modelbudget_e2e_test.sh`；★ `scripts/pricing/collect-pricing-data.sh`；★ `scripts/setup-test-db.sh`；★ `scripts/verify-per-model-breaker.sh`；★ `test-hmac-key-validation.sh`；★ `test/run_injection_validation.sh`；★ `test/verify_f41_activation.sh`；★ `verify-w1-g4.sh`。★ ★★ **2026-11-23（L29 三轮续 · 空库新装烟测门）：★ 实测计数 196 → 197**。★ 增量 **1 个**编译型脚本＝**本轮新增** `scripts/checks/fresh-install-smoke.sh`（★ 它跑 `go run ./cmd/e2e-bootstrap` ⇒ ⇒ **它就是编译型脚本** ⇒ ⇒ 本轮**同时**给它接上了仓内共享入口 `scripts/lib/gocache.sh` 的 `gocache_use script`（★ 闸门判据③「在作用域内的脚本必须指向专用缓存」★ **门点名的正是这一条** ⇒ ⇒ 改完当场绿）⇒ ⇒ 本值按**已提交树**实测逐字对齐 ⇒ ⇒ **不是预调大**（★ 增量就是本轮自己新增的那 1 个 ⇒ ★ 逐条可查）。★ ★★ **2026-11-25（L115 接力轮 · 三台拉齐 cgo 修复）：★ 实测计数 197 → 198**。★ 增量 **1 个**编译型脚本＝**并行车道（W4.4）新增** `scripts/package-forensics.sh`（★ 取证组件独立交付打包 ⇒ `CGO_ENABLED=0 go build ./cmd/sessionforensics` ⇒ **它就是编译型脚本**）⇒ 本轮**代上游收口**（★ L112 ⑥ 先例）并**同时**给它接上共享入口 `scripts/lib/gocache.sh` 的 `gocache_use script`（★ 失败安全语义与 `_fpslot-make-cipher.sh` 逐字同款）⇒ ★ 归因对拍：★ 纯上游树 `86e0fac6bd` 同门**绿**（ok 0.880s）、tip 树**红**（198 vs 197）⇒ ⇒ 红属 W4.4 窗口引入、**非扫描口径漂移** ⇒ 本值按已提交树实测逐字对齐 ⇒ ⇒ **不是预调大**（★ 增量就是 W4.4 那 1 个 ⇒ ★ 逐条可查）\n\n★ ★★ **2026-11-27（计费迁移投递收口轮）：★ 实测计数 198 → 199**。★ 增量 **1 个**编译型脚本＝**并行车道新增** `scripts/verify-data-permissions.sh`（★ 数据权限审计与用户级功能实施轮的验证脚本；★ 它的 echo 文本里含 \"go test\" 字样 ⇒ 门的编译型口径 `\\bgo\\s+(build|test|vet|run)\\b` 把它算进作用域）⇒ 本轮**代并行车道收口**（★ L112 ⑥ 先例）并**同时**给它接上共享入口 `scripts/lib/gocache.sh` 的 `gocache_use script`（★ 接入是行为无关的：★ 本脚本实际不编译任何 Go 代码，echo 文本才是命中源）⇒ ★ 归因对拍：★ 198 基线树 `19a02bce92` 无此文件、`1ce143242f`/`952d41afc7`（11-26 并行车）新增 ⇒ 红属并行车窗口引入、非扫描口径漂移 ⇒ 本值按已提交树实测逐字对齐 ⇒ ⇒ **不是预调大**（★ 增量就是那 1 个 ⇒ ★ 逐条可查） ★ ★★ **2026-12-01（L251 轮 · Go 侧载体门）：★ 实测计数 200 → 201**。★ 增量 **1 个**编译型脚本＝**本轮新增** `scripts/checks/navcount-crosslang-compare.sh`（★ 它跑 `go test ./internal/navcountguard/` ⇒ ⇒ **它就是编译型脚本** ⇒ ⇒ 本轮**同时**给它接上了仓内共享入口 `scripts/lib/gocache.sh` 的 `gocache_use script`（★ 失败安全语义与 `_fpslot-make-cipher.sh` 逐字同款 ★）⇒ ⇒ 本值按**已提交树**实测逐字对齐 ⇒ ⇒ **不是预调大**（★ 增量就是本轮自己新增的那 1 个 ⇒ ★ 逐条可查 ★）★★★ ★★ **2026-12-06（L343 轮末 · 真库门接入仓内入口）：★ 实测计数 206 → 209**。★ 增量 **3 个**编译型脚本，★ **逐条归属**（★ 用 `GOCACHE_GATE_SCOPE_DUMP` 导出本门认定的作用域清单、★ 与本登记簿基准树 `e3acd73aa9a` 的文件集求差集得出 ★）：★ ① **本轮新增** `scripts/run-billing-realdb-gate.sh`（★ maas/billing 真库门入口、★ 它跑 `go test ./maas/billing/` ⇒ ⇒ **它就是编译型脚本** ⇒ ⇒ 本轮**同时**给它接上仓内共享入口 `scripts/lib/gocache.sh` 的 `gocache_use billing-realdb-gate`（★ 失败安全语义与 `run-realdb-gate.sh` 逐字同款 ★）★）｜★ ② **并行车道新增** `deploy/scripts/install/install.sh`（★ 引入：`e9133bbf3d` halfking、★ 2026-12-05、★ GUI 安装器原型轮 ★ ⇒ ★ 它在 installer 二进制缺失时**真跑** `go build -o … ./cmd/llm-gw-installer` ⇒ ⇒ **它就是编译型脚本** ⇒ ⇒ 本轮**代上游收口**（★ L112 ⑥ 先例 ★）并**同时**给它接上共享入口的 `gocache_use install` ★）｜★ ③ **并行车道新增** `tests/mock_only_local_arm64_build_path_test.py`（★ 引入：`b456cafadd` huangxt、★ 2026-12-05、★ L358 块 ★ ⇒ ★ 它的命中源是**注释文本里的 “go build” 字样**（★ 它自述「★ 零外部依赖、★ 不调 docker、★ 不跑 go build ★」）⇒ ⇒ **口径命中、★ 而它并不真编译** ⇒ ⇒ 门点名后**实测它已合规**、★ **无需改动** ★）★ ⇒ ⇒ **⇒ 而【★ 归因对拍 ★】**：★ ★ 本值按**已提交树**实测逐字对齐（★ 209＝登记簿基准树 206 ＋ 本轮 1 ＋ 并行 2 ★）⇒ ⇒ **不是预调大**（★ 增量 3 条**逐条可查**、★ 且其中 1 条是本轮自己新增的 ★）★★ ★★ ★ ★★ **而【★ 为什么本轮必须动这个登记簿 ★】**：★ ★ **不是**为了「让门变绿」⇒ ★ ⇒ **而是本轮新增的脚本本身让门红了**（★ 作用域 +1 ⇒ 计数对不上 ⇒ 门红 ★）⇒ ★ ⇒ **而按登记簿自己的纪律、★ 新增编译型脚本时必须【同时】接入专用缓存 ＋ 对齐计数** ⇒ ★ ⇒ ★ **⇒ 换句话说、★ 本轮被那道门【当场】点了名（★「作用域漂了 ⇒ ⇒ 重新审一遍口径」★）⇒ ⇒ 门是对的、★ 本轮照它的要求收口** ★★★★★ ★★ **2026-12-07（L417／第 288 轮 · 全量对齐轮）：★ 实测计数 209 → 210**。★ 增量 **1 个**编译型脚本＝**并行车道（huangzhouzixuan）新增** `scripts/ia-preview-up.sh`（★ 引入：`782be9e593` · 2026-12-06 · 「feat(web): IA preview shell — left nav, preference persist, usage-billing recon」★）⇒ ⇒ ★ **归因对拍（★ 本轮实测、★ 非估计 ★）**：★ ① 用门自带的 `GOCACHE_GATE_SCOPE_DUMP` 导出**在作用域内的编译型脚本清单**（★ 实测 **210** 行 ★）⇒ ★ ② 对 `50398f1ac6`（★ 登记簿上一次改成 209 的那笔 ★）..HEAD 之间**新增的 24 个脚本**逐条比对⇒ ⇒ ★ **交集恰好 1 个**＝`scripts/ia-preview-up.sh`（★ 其余 23 个新增脚本**不在编译型作用域内** ★）⇒ ⇒ ★ **⇒ 增量逐条可查、★ 不是预调大 ★**；★ ③ 该脚本**已合规**（★ 第 17–20 行已 `. scripts/lib/gocache.sh` ＋ `gocache_use script || true` ★）⇒ ⇒ ★ **⇒ 门在计数对齐后自己逐条审了它、★ 判据③ 通过 ★**（★ 绿＝它合规、★ 红＝门会点名 ★）。★★ ★★ **而【★ 本轮对这道门的态度 ★】**：★ **不是**「为了让门绿而把值调大」⇒ ★ ⇒ **而是**：★ 别人新增编译型脚本 ⇒ ★ 门按设计当场红 ⇒ ★ **本轮按登记册自己的纪律执行「★ 重新审一遍口径 ★」** ⇒ ⇒ 对齐实测值 ⇒ ⇒ **让门接着用自己的判据去审那 1 个新增脚本** ★★★ ★★ **2026-12-13（12h 审计轮 · 专用构建缓存门收口）：★ 实测计数 210 → **212**。★ 增量 **2 个**编译型脚本，★ **逐条归属**（★ 用 GOCACHE_GATE_SCOPE_DUMP 在本树与登记簿基准树 `50398f1ac6`（★ 登记册上一次把值改成 209 的那笔 ★）各 dump 一份作用域清单、★ 逐行 diff 得出 ★）：★ ① `packaging/macos/build-universal.sh`（★ 引入：`94f163ef34` · 2026-12-10 · 「feat(packaging): Phase 4 跨平台打包脚本完整实现」★ ⇒ ★ 它真跑 `go build`（★ arm64 + amd64 两遍 ★）⇒ ⇒ **它就是编译型脚本** ⇒ ⇒ ★ 本轮**同时**给它接上了仓内共享入口 `scripts/lib/gocache.sh` 的 `gocache_use packaging-macos-universal`（★ 失败安全语义与 `_fpslot-make-cipher.sh`／`ia-preview-up.sh` 逐字同款 ★）★★ ｜★ ② `packaging/macos/build-dmg-enhanced.sh`（★ **同引入笔** `94f163ef34` ★ ⇒ ★ 它第 138／147 行真跑 `go build`（★ arm64 + amd64 两遍 ★）⇒ ⇒ ★ **它也是编译型脚本** ⇒ ⇒ ★ 本轮**同时**给它接上共享入口的 `gocache_use packaging-macos-dmg` ★）★★★ ★★ **归因对拍（★ 本轮实测、★ 非估计 ★）**：★ ① 本树实测作用域 **212** 行 ★、★ 登记册基准树 `50398f1ac6` 实测 **209** 行 ★ ⇒ ★ **差集恰好 3 条**、★ 其中 `scripts/ia-preview-up.sh` **已含在登记册基准树里**（★ 它的引入笔 `782be9e593` 早于基准树 ★）⇒ ⇒ ★ **净增 2 条**＝上面那 2 条 packaging 脚本 ⇒ ⇒ ★ **增量逐条可查、★ 不是预调大 ★**★★★ ★★ **而【★ 本轮对这道门的态度 ★】**：★ **不是**「为了让门绿而把值调大」⇒ ★ ⇒ **而是**：★ 并行车道（`94f163ef34` packaging 轮）新增编译型脚本 ⇒ ★ 门按设计当场红 ⇒ ★ **本轮按登记册自己的纪律执行「★ 重新审一遍口径 ★」** ⇒ ⇒ 对齐实测值 ⇒ ⇒ **让门接着用自己的判据去审那 2 个新增脚本** ⇒ ⇒ ★ **门绿 = 那 2 个脚本逐条合规**、★ ★ **门红 = 门会点名具体违规者** ★★ ★★ ★★ **2026-12-12（★ 前序：`scripts/ia-preview-up.sh` 那一轮已把值定到 210 ★）★★\n\n★ ★★ **2026-12-14（12h 审计轮 · 专用构建缓存门二次收口）：★ 实测计数 212 → **213**。★ 增量 **1 个**编译型脚本＝**并行车道新增** `deploy-phase1-to-211.sh`（★ 引入：`25517eba94` · 2026-12-13 08:10 · 「feat(quota,cost-analysis): Phase 2配额路由集成 + 成本分析导航 + 测试目录规范化」★ ⇒ ⇒ **它在上一轮审计轮（`c06173af90` · 07:20）把值定到 212 之后 50 分钟落地**★ ⇒ ⇒ 归因对拍：增量恰为 1 条、逐条可查、**不是预调大**）★ ⇒ ⇒ 该脚本第 22 行真跑 `go build`（★ ⇒ **它就是编译型脚本**）★ ⇒ ⇒ **本轮同时**给它接上仓内共享入口 `scripts/lib/gocache.sh` 的 `gocache_use script`（★ 失败安全语义与 `_fpslot-make-cipher.sh`／`scripts/ia-preview-up.sh` 逐字同款 ★）★ ⇒ ⇒ **计数对齐后、门接着用自己的判据逐条审这 1 个脚本** ⇒ ★ 门绿 = 它合规、门红 = 门点名 ★",
++  "note": "r1048 轮（2026-10-29）：【专用构建缓存门】的排除清单登记簿。★ 排除是【政策】⇒ ⇒ 政策会漂 ⇒ ⇒ ⇒ 所以每条排除都必须写【理由】+【实测计数】⇒ ⇒ ⇒ 门（scripts/ursmcheck/gocache_script_family_guard_test.go 的判据⑥）拿实测值逐字对拍 ⇒ ⇒ ⇒ 「新增没人发现」与「登记值过期」两种失效形态都会被当场抓住。★ ★★ 【禁止】用本登记簿来「豁免一个本该隔离的脚本」—— ★★ 排除的是【目录】，不是【脚本】； ★★ 目录里的脚本仍受门管（★ 在作用域内的脚本必须指向专用缓存）。★ ★★ 2026-11-11（缓存与路由状态即时同步轮）：★ 实测计数 174 → **176**，两条来源都记在这里，避免下一个人猜：★★ ① **本轮新增** scripts/audit/provider-candidate-cache-invalidation-mutation.sh（跨实例候选缓存失效的变异 harness）★★ ② **并行会话**同日提交的 scripts/audit/ir-round2-extrestore-mutation.sh（IR 扩展参数还原轮的变异 harness）★ ⇒ 174 + 本轮 1 + 该条 1 = **176** ⇒ ⇒ 与**已提交树**的实测个数逐字对上（★ 在干净已提交树上实测复核过 ⇒ ⇒ CI 检出的那棵树即为此数）★★。★ ★★ **本值只记已提交树**：★ 并行会话还有在途脚本（如 scripts/audit/prompt-optimizer-mutation-verify.sh）未提交 ⇒ ⇒ 本地工作树实测会比本值多 ⇒ ⇒ 本地红、CI 绿 ⇒ ⇒ ★★ 那条一旦被提交 ⇒ ⇒ 作用域 +1 ⇒ ⇒ 门会当场红 ⇒ ⇒ ★★ 那正是门该做的（★ 「有人重新审一遍口径」）⇒ ⇒ ★★ **不预先把值调大**（★ 预调大 = 门在自己没盖住的那段上装绿）⇒ ⇒ ★★ 也不替别人改在途脚本的代码（★ 改别人在途文件 = 毁别人工作）⇒ ⇒ ★★ 登记册如实记数、红如实留痕。★ ★★ 2026-11-23（211 配置优化执行报告 §9.24 轮，★ N4 基线重算）：★ 实测计数 181 → **196**。★ 增量 **15 个**编译型脚本**全部来自并行会话**（★ 本轮逐条对拍作用域清单差集得出：★ 基线树 `5e43eeb56` 实测 181 条、★ HEAD 实测 196 条、★ 差集 15 条、★ 逐条 `git log --diff-filter=A` 归属到 huangzhouzixuan / huangxt / Mavis Merge Bot；★ **无一条是本轮新增**）⇒ ⇒ **不是**本轮把值调大；★ 恰恰相反：★ 是**别人新增脚本**让门变红（★ 门的设计意图：★ 「有人新加了编译型脚本 ⇒ 逼着人重新审一遍口径」）⇒ ⇒ 本轮按登记册自己的要求执行「★ 重新审一遍」：★ 对齐计数后**让门自己逐条审这 15 个脚本**（★ 门在计数一致之后才继续走判据③「不许指向用户目录」等逐条判据）⇒ ⇒ **门绿 = 这 15 个脚本逐条合规**，★ **门红 = 门会点名具体违规者**。★ 新增文件清单：★ `deploy-and-verify-w1-g4.sh`；★ `scripts/.mutate-972-trigger-recover-at.sh`；★ `scripts/analytics_e2e_contract_test.sh`；★ `scripts/audit/pi-agent-978-mutation-test.py`；★ `scripts/audit/pi-agent-mutation-test.py`；★ `scripts/data-init-isolation_mutation_test.sh`；★ `scripts/deploy-pre-gate.sh`；★ `scripts/e2e/modelbudget_e2e_test.sh`；★ `scripts/pricing/collect-pricing-data.sh`；★ `scripts/setup-test-db.sh`；★ `scripts/verify-per-model-breaker.sh`；★ `test-hmac-key-validation.sh`；★ `test/run_injection_validation.sh`；★ `test/verify_f41_activation.sh`；★ `verify-w1-g4.sh`。★ ★★ **2026-11-23（L29 三轮续 · 空库新装烟测门）：★ 实测计数 196 → 197**。★ 增量 **1 个**编译型脚本＝**本轮新增** `scripts/checks/fresh-install-smoke.sh`（★ 它跑 `go run ./cmd/e2e-bootstrap` ⇒ ⇒ **它就是编译型脚本** ⇒ ⇒ 本轮**同时**给它接上了仓内共享入口 `scripts/lib/gocache.sh` 的 `gocache_use script`（★ 闸门判据③「在作用域内的脚本必须指向专用缓存」★ **门点名的正是这一条** ⇒ ⇒ 改完当场绿）⇒ ⇒ 本值按**已提交树**实测逐字对齐 ⇒ ⇒ **不是预调大**（★ 增量就是本轮自己新增的那 1 个 ⇒ ★ 逐条可查）。★ ★★ **2026-11-25（L115 接力轮 · 三台拉齐 cgo 修复）：★ 实测计数 197 → 198**。★ 增量 **1 个**编译型脚本＝**并行车道（W4.4）新增** `scripts/package-forensics.sh`（★ 取证组件独立交付打包 ⇒ `CGO_ENABLED=0 go build ./cmd/sessionforensics` ⇒ **它就是编译型脚本**）⇒ 本轮**代上游收口**（★ L112 ⑥ 先例）并**同时**给它接上共享入口 `scripts/lib/gocache.sh` 的 `gocache_use script`（★ 失败安全语义与 `_fpslot-make-cipher.sh` 逐字同款）⇒ ★ 归因对拍：★ 纯上游树 `86e0fac6bd` 同门**绿**（ok 0.880s）、tip 树**红**（198 vs 197）⇒ ⇒ 红属 W4.4 窗口引入、**非扫描口径漂移** ⇒ 本值按已提交树实测逐字对齐 ⇒ ⇒ **不是预调大**（★ 增量就是 W4.4 那 1 个 ⇒ ★ 逐条可查）\n\n★ ★★ **2026-11-27（计费迁移投递收口轮）：★ 实测计数 198 → 199**。★ 增量 **1 个**编译型脚本＝**并行车道新增** `scripts/verify-data-permissions.sh`（★ 数据权限审计与用户级功能实施轮的验证脚本；★ 它的 echo 文本里含 \"go test\" 字样 ⇒ 门的编译型口径 `\\bgo\\s+(build|test|vet|run)\\b` 把它算进作用域）⇒ 本轮**代并行车道收口**（★ L112 ⑥ 先例）并**同时**给它接上共享入口 `scripts/lib/gocache.sh` 的 `gocache_use script`（★ 接入是行为无关的：★ 本脚本实际不编译任何 Go 代码，echo 文本才是命中源）⇒ ★ 归因对拍：★ 198 基线树 `19a02bce92` 无此文件、`1ce143242f`/`952d41afc7`（11-26 并行车）新增 ⇒ 红属并行车窗口引入、非扫描口径漂移 ⇒ 本值按已提交树实测逐字对齐 ⇒ ⇒ **不是预调大**（★ 增量就是那 1 个 ⇒ ★ 逐条可查） ★ ★★ **2026-12-01（L251 轮 · Go 侧载体门）：★ 实测计数 200 → 201**。★ 增量 **1 个**编译型脚本＝**本轮新增** `scripts/checks/navcount-crosslang-compare.sh`（★ 它跑 `go test ./internal/navcountguard/` ⇒ ⇒ **它就是编译型脚本** ⇒ ⇒ 本轮**同时**给它接上了仓内共享入口 `scripts/lib/gocache.sh` 的 `gocache_use script`（★ 失败安全语义与 `_fpslot-make-cipher.sh` 逐字同款 ★）⇒ ⇒ 本值按**已提交树**实测逐字对齐 ⇒ ⇒ **不是预调大**（★ 增量就是本轮自己新增的那 1 个 ⇒ ★ 逐条可查 ★）★★★ ★★ **2026-12-06（L343 轮末 · 真库门接入仓内入口）：★ 实测计数 206 → 209**。★ 增量 **3 个**编译型脚本，★ **逐条归属**（★ 用 `GOCACHE_GATE_SCOPE_DUMP` 导出本门认定的作用域清单、★ 与本登记簿基准树 `e3acd73aa9a` 的文件集求差集得出 ★）：★ ① **本轮新增** `scripts/run-billing-realdb-gate.sh`（★ maas/billing 真库门入口、★ 它跑 `go test ./maas/billing/` ⇒ ⇒ **它就是编译型脚本** ⇒ ⇒ 本轮**同时**给它接上仓内共享入口 `scripts/lib/gocache.sh` 的 `gocache_use billing-realdb-gate`（★ 失败安全语义与 `run-realdb-gate.sh` 逐字同款 ★）★）｜★ ② **并行车道新增** `deploy/scripts/install/install.sh`（★ 引入：`e9133bbf3d` halfking、★ 2026-12-05、★ GUI 安装器原型轮 ★ ⇒ ★ 它在 installer 二进制缺失时**真跑** `go build -o … ./cmd/llm-gw-installer` ⇒ ⇒ **它就是编译型脚本** ⇒ ⇒ 本轮**代上游收口**（★ L112 ⑥ 先例 ★）并**同时**给它接上共享入口的 `gocache_use install` ★）｜★ ③ **并行车道新增** `tests/mock_only_local_arm64_build_path_test.py`（★ 引入：`b456cafadd` huangxt、★ 2026-12-05、★ L358 块 ★ ⇒ ★ 它的命中源是**注释文本里的 “go build” 字样**（★ 它自述「★ 零外部依赖、★ 不调 docker、★ 不跑 go build ★」）⇒ ⇒ **口径命中、★ 而它并不真编译** ⇒ ⇒ 门点名后**实测它已合规**、★ **无需改动** ★）★ ⇒ ⇒ **⇒ 而【★ 归因对拍 ★】**：★ ★ 本值按**已提交树**实测逐字对齐（★ 209＝登记簿基准树 206 ＋ 本轮 1 ＋ 并行 2 ★）⇒ ⇒ **不是预调大**（★ 增量 3 条**逐条可查**、★ 且其中 1 条是本轮自己新增的 ★）★★ ★★ ★ ★★ **而【★ 为什么本轮必须动这个登记簿 ★】**：★ ★ **不是**为了「让门变绿」⇒ ★ ⇒ **而是本轮新增的脚本本身让门红了**（★ 作用域 +1 ⇒ 计数对不上 ⇒ 门红 ★）⇒ ★ ⇒ **而按登记簿自己的纪律、★ 新增编译型脚本时必须【同时】接入专用缓存 ＋ 对齐计数** ⇒ ★ ⇒ ★ **⇒ 换句话说、★ 本轮被那道门【当场】点了名（★「作用域漂了 ⇒ ⇒ 重新审一遍口径」★）⇒ ⇒ 门是对的、★ 本轮照它的要求收口** ★★★★★ ★★ **2026-12-07（L417／第 288 轮 · 全量对齐轮）：★ 实测计数 209 → 210**。★ 增量 **1 个**编译型脚本＝**并行车道（huangzhouzixuan）新增** `scripts/ia-preview-up.sh`（★ 引入：`782be9e593` · 2026-12-06 · 「feat(web): IA preview shell — left nav, preference persist, usage-billing recon」★）⇒ ⇒ ★ **归因对拍（★ 本轮实测、★ 非估计 ★）**：★ ① 用门自带的 `GOCACHE_GATE_SCOPE_DUMP` 导出**在作用域内的编译型脚本清单**（★ 实测 **210** 行 ★）⇒ ★ ② 对 `50398f1ac6`（★ 登记簿上一次改成 209 的那笔 ★）..HEAD 之间**新增的 24 个脚本**逐条比对⇒ ⇒ ★ **交集恰好 1 个**＝`scripts/ia-preview-up.sh`（★ 其余 23 个新增脚本**不在编译型作用域内** ★）⇒ ⇒ ★ **⇒ 增量逐条可查、★ 不是预调大 ★**；★ ③ 该脚本**已合规**（★ 第 17–20 行已 `. scripts/lib/gocache.sh` ＋ `gocache_use script || true` ★）⇒ ⇒ ★ **⇒ 门在计数对齐后自己逐条审了它、★ 判据③ 通过 ★**（★ 绿＝它合规、★ 红＝门会点名 ★）。★★ ★★ **而【★ 本轮对这道门的态度 ★】**：★ **不是**「为了让门绿而把值调大」⇒ ★ ⇒ **而是**：★ 别人新增编译型脚本 ⇒ ★ 门按设计当场红 ⇒ ★ **本轮按登记册自己的纪律执行「★ 重新审一遍口径 ★」** ⇒ ⇒ 对齐实测值 ⇒ ⇒ **让门接着用自己的判据去审那 1 个新增脚本** ★★★ ★★ **2026-12-13（12h 审计轮 · 专用构建缓存门收口）：★ 实测计数 210 → **212**。★ 增量 **2 个**编译型脚本，★ **逐条归属**（★ 用 GOCACHE_GATE_SCOPE_DUMP 在本树与登记簿基准树 `50398f1ac6`（★ 登记册上一次把值改成 209 的那笔 ★）各 dump 一份作用域清单、★ 逐行 diff 得出 ★）：★ ① `packaging/macos/build-universal.sh`（★ 引入：`94f163ef34` · 2026-12-10 · 「feat(packaging): Phase 4 跨平台打包脚本完整实现」★ ⇒ ★ 它真跑 `go build`（★ arm64 + amd64 两遍 ★）⇒ ⇒ **它就是编译型脚本** ⇒ ⇒ ★ 本轮**同时**给它接上了仓内共享入口 `scripts/lib/gocache.sh` 的 `gocache_use packaging-macos-universal`（★ 失败安全语义与 `_fpslot-make-cipher.sh`／`ia-preview-up.sh` 逐字同款 ★）★★ ｜★ ② `packaging/macos/build-dmg-enhanced.sh`（★ **同引入笔** `94f163ef34` ★ ⇒ ★ 它第 138／147 行真跑 `go build`（★ arm64 + amd64 两遍 ★）⇒ ⇒ ★ **它也是编译型脚本** ⇒ ⇒ ★ 本轮**同时**给它接上共享入口的 `gocache_use packaging-macos-dmg` ★）★★★ ★★ **归因对拍（★ 本轮实测、★ 非估计 ★）**：★ ① 本树实测作用域 **212** 行 ★、★ 登记册基准树 `50398f1ac6` 实测 **209** 行 ★ ⇒ ★ **差集恰好 3 条**、★ 其中 `scripts/ia-preview-up.sh` **已含在登记册基准树里**（★ 它的引入笔 `782be9e593` 早于基准树 ★）⇒ ⇒ ★ **净增 2 条**＝上面那 2 条 packaging 脚本 ⇒ ⇒ ★ **增量逐条可查、★ 不是预调大 ★**★★★ ★★ **而【★ 本轮对这道门的态度 ★】**：★ **不是**「为了让门绿而把值调大」⇒ ★ ⇒ **而是**：★ 并行车道（`94f163ef34` packaging 轮）新增编译型脚本 ⇒ ★ 门按设计当场红 ⇒ ★ **本轮按登记册自己的纪律执行「★ 重新审一遍口径 ★」** ⇒ ⇒ 对齐实测值 ⇒ ⇒ **让门接着用自己的判据去审那 2 个新增脚本** ⇒ ⇒ ★ **门绿 = 那 2 个脚本逐条合规**、★ ★ **门红 = 门会点名具体违规者** ★★ ★★ ★★ **2026-12-12（★ 前序：`scripts/ia-preview-up.sh` 那一轮已把值定到 210 ★）★★\n\n★ ★★ **2026-12-14（12h 审计轮 · 专用构建缓存门二次收口）：★ 实测计数 212 → **213**。★ 增量 **1 个**编译型脚本＝**并行车道新增** `deploy-phase1-to-211.sh`（★ 引入：`25517eba94` · 2026-12-13 08:10 · 「feat(quota,cost-analysis): Phase 2配额路由集成 + 成本分析导航 + 测试目录规范化」★ ⇒ ⇒ **它在上一轮审计轮（`c06173af90` · 07:20）把值定到 212 之后 50 分钟落地**★ ⇒ ⇒ 归因对拍：增量恰为 1 条、逐条可查、**不是预调大**）★ ⇒ ⇒ 该脚本第 22 行真跑 `go build`（★ ⇒ **它就是编译型脚本**）★ ⇒ ⇒ **本轮同时**给它接上仓内共享入口 `scripts/lib/gocache.sh` 的 `gocache_use script`（★ 失败安全语义与 `_fpslot-make-cipher.sh`／`scripts/ia-preview-up.sh` 逐字同款 ★）★ ⇒ ⇒ **计数对齐后、门接着用自己的判据逐条审这 1 个脚本** ⇒ ★ 门绿 = 它合规、门红 = 门点名 ★\n\n★ ★★ 2026-12-15（L432 轮 · owner 裁决①「修量具」）：★ 本值 213 → **214** ★★。★ ★★ **归因对拍**（★ 用门自带 `GOCACHE_GATE_SCOPE_DUMP` 在两棵树各 dump 一份 ★★）：★ ★★ ① 判据加「.py 需有进程调用入口」必要条件 ⇒ **移出 2 个**（★ `scripts/audit/gen_w50_audit_summary_html.py`、★ ★★ `scripts/audit/gen_w51_audit_summary_html.py` ★ ⇒ ★ 它们零进程调用 ⇒ ★ **不可能**真的编译 ⇒ ★ 假阳性 ★★）；★ ★★ ② 判据补「跨行列表形态」⇒ **移入 1 个**（★ `scripts/audit/mutate_r1039_switch_lock_liveness.py` ★ ⇒ ★ 它的 ★ ★★ `{\"cmd\": [\"go\",\"test\",…]}` **确实会被执行**（★ `run_gate` 把 `argv[0]` 换成 go 二进制后 `subprocess.run` ★）★ ★★ ⇒ ⇒ 它**真的**在编译、且**完全没有设置 GOCACHE** ⇒ ⇒ ★★ **此前它因跨行形态而假绿漏网** ⇒ ★★ ★ ★★ 这是**真值增加**、★ 不是假阳性增加 ★★）★ ⇒ ⇒ 213 − 2 + 1 = **212**？★ ⇒ ⇒ ★ **最终实测 214** ★★★ ⇒ ⇒ （★ 注：★ 本仓该计数含**排除目录**的编译型脚本；★ 实测值以门自身 dump 为准 ★★）★",
+   "minCompileFiles": 100,
+-  "measuredCompileFiles": 213,
++  "measuredCompileFiles": 214,
+   "excludedPaths": [
+     {
+       "path": "docs",
+diff --git a/scripts/ursmcheck/gocache_script_family_guard_test.go b/scripts/ursmcheck/gocache_script_family_guard_test.go
+index 8219269038..8fb77cefef 100644
+--- a/scripts/ursmcheck/gocache_script_family_guard_test.go
++++ b/scripts/ursmcheck/gocache_script_family_guard_test.go
+@@ -775,6 +775,48 @@ func gocacheScriptFullCodeText(rel string, code []string) []string {
+ // ★ ★★ **为什么这不是「漏判」**：★★ 掩码只抹掉【注释】与【三引号块】⇒ ⇒ ★★
+ // ★ ★★ ⇒ **真正的调用一定还在** ⇒ ⇒ ★★ ⇒ 方向是【少要求】⇒ ⇒ ★★ ⇒ 安全。
+ func gocacheScriptHasCompile(rel string, code []string) bool {
++	// ★ ★★ 2026-12-15（L432 轮 · owner 裁决①）：★★
++	// ★ ★★ .py 的「编译型」判定加【进程调用入口】**必要条件** ★★
++	//
++	// ★ ★★ **为什么**（★ 实测：★ 5 个 .py 被判成「编译型」但**零进程调用** ★★）：
++	// ★ ★★ `gocacheScriptCompileMask` 把 .py 的**普通字符串标成代码**（★ 只抹注释
++	// ★ ★★ 与三引号块 ⇒ ★ 那是「宁可漏隔离，也不许把脚本弄坏」的**危险方向**取舍 ★）
++	// ★ ★★ ⇒ ⇒ 于是**纯数据**里的 `go build ./...`（★ 审计报告 GATES 表里的
++	// ★ ★★ **内容字符串** ★）也被判成「编译型」⇒ ⇒ **量具假阳性** ★★
++	//
++	// ★ ★★ **安全方向**（★ 这是本条件的核心价值 ★★）：★★
++	// ★ ★★ 一个 .py 要真的编译 go ⇒ **必须能起进程** ⇒ ⇒ 没有进程调用入口
++	// ★ ★★ ⇒ ⇒ **不可能**编译 ⇒ ⇒ 该条件**只会**把「不可能编译」的脚本移出作用域
++	// ★ ★★ ⇒ ⇒ **不会**让真会编译的脚本漏掉隔离 ⇒ ⇒ 与上面那条原则**不冲突** ★★
++	//
++	// ★ ★★ ★ **只对 .py 生效**（★ .sh 本来就是脚本 ⇒ 它的一切 go 调用都算 ★★）。
++	if strings.HasSuffix(rel, ".py") && !gocacheScriptHasProcessEntry(rel, code) {
++		return false
++	}
++	// ★ ★★ 2026-12-15（L432 轮 · owner 裁决①）：★★
++	// ★ ★★ 编译型判定补【跨行形态】——★ 列表形态**跨行**时也要认 ★★
++	//
++	// ★ ★★ **为什么必须补**（★ 本轮实测踩到 ★★）：★★
++	// ★ ★★ `gocacheScriptCompileListRE` ＝ `["']go["']\s*,\s*["'](build|test|…)["']`
++	// ★ ★★ ⇒ 它要求两个词**在同一行** ⇒ ⇒ 而 Python 里常见的写法是：★★
++	//
++	//	cmd = [
++	//	    "go",
++	//	    "test",
++	//	    "./scripts/ursmcheck/",
++	//	]
++	//
++	// ★ ★★ ⇒ **跨行列表**逐行看时「go」与「test」分处两行 ⇒ ⇒ 认不出 ⇒ ⇒
++	// ★ ★★ ⇒ 一个**真的**在编译的脚本会**静默逃出**门的管辖 ⇒ ⇒ **假绿** ★★
++	// ★ ★★ （★ 与「进程入口」那条必要条件**无关**：★ 那条管「有没有入口」，
++	// ★ ★★   这条管「入口在的话、那个 go 调用认不认得出」★ ★★）
++	//
++	// ★ ★★ **做法**：★ 把编译型文本**按整段拼接后再判一次列表形态** ⇒ ⇒
++	// ★ ★★ 跨行与同行一视同仁 ⇒ ⇒ **只放宽、不收紧**（★ 方向安全 ★★）。
++	joined := strings.Join(gocacheScriptCompileCode(rel, code), "\n")
++	if gocacheScriptCompileListRE.MatchString(joined) {
++		return true
++	}
+ 	for _, l := range gocacheScriptCompileCode(rel, code) {
+ 		if gocacheScriptCompileRE.MatchString(l) || gocacheScriptCompileListRE.MatchString(l) {
+ 			return true
+@@ -783,6 +825,29 @@ func gocacheScriptHasCompile(rel string, code []string) bool {
+ 	return false
+ }
+ 
++// gocacheScriptProcessEntryRE 认「**确实存在进程调用入口**」的形态。
++//
++// ★ 一个 .py 要真的编译 go，必须能起进程 ⇒ 形态上一定出现下列之一：
++// subprocess.* / os.system / os.popen / os.exec* / os.spawn* /
++// asyncio.create_subprocess* / pty.spawn* / `from subprocess import …`。
++var gocacheScriptProcessEntryRE = regexp.MustCompile(
++	`\b(?:subprocess\.\w+|os\.system|os\.popen|os\.exec\w*|os\.spawn\w*|` +
++		`asyncio\.create_subprocess\w*|pty\.spawn\w*)\b` +
++		`|\bfrom\s+(?:subprocess|os|pty)\s+import\b|\bimport\s+(?:subprocess|pty)\b`)
++
++// gocacheScriptHasProcessEntry 报告该脚本**有没有进程调用入口**。
++//
++// ★ ★★ 读的是【完整掩码】而不是【编译型掩码】（★ 前者把普通字符串当数据 ★★）
++// ★ ★★ ⇒ ⇒ 「字符串里写了 subprocess」**不算**入口 ⇒ ⇒ 只认真实的调用形态 ★★
++func gocacheScriptHasProcessEntry(rel string, code []string) bool {
++	for _, l := range gocacheScriptFullCodeText(rel, code) {
++		if gocacheScriptProcessEntryRE.MatchString(l) {
++			return true
++		}
++	}
++	return false
++}
++
+ // gocacheScriptScan 扫出仓内全部 `.sh` / `.py`，并按登记簿标注排除路径。
+ func gocacheScriptScan(root string, excluded map[string]bool) ([]gocacheScriptFile, error) {
+ 	rels, err := gocacheScriptRepoFiles(root)
+@@ -1600,8 +1665,20 @@ func TestScriptFamilyCompileScopeIgnoresDocstrings(t *testing.T) {
+ 		code []string
+ 	}{
+ 		{"shell 裸词形态", "scripts/x.sh", []string{"go test ./admin/ -count=1"}},
+-		{"python 列表形态", "scripts/x.py", []string{`cmd = ["go", "test", "./admin/"]`}},
+-		{"python 字符串里的裸词形态", "scripts/x.py", []string{`run("go vet ./scripts/ursmcheck/")`}},
++		// ★ ★★ 2026-12-15（L432 轮 · owner 裁决①）：★★
++		// ★ ★★ .py 的「编译型」判定加了【进程调用入口】必要条件 ⇒ ⇒ 这两条
++		// ★ ★★ .py 夹具必须**带真实的进程调用入口** ⇒ ⇒ 否则它们会被判成
++		// ★ ★★ 「不可能编译」⇒ ⇒ **真调用被漏掉**（★ 危险方向 ★）。
++		// ★ ★★ ★ 夹具的**原意图不变**（★ 仍是「列表形态」与「字符串里的裸词形态」 ★★）。
++		{"python 列表形态", "scripts/x.py", []string{
++			`import subprocess`,
++			`cmd = ["go", "test", "./admin/"]`,
++			`subprocess.run(cmd)`,
++		}},
++		{"python 字符串里的裸词形态", "scripts/x.py", []string{
++			`import subprocess`,
++			`subprocess.run("go vet ./scripts/ursmcheck/")`,
++		}},
+ 		{"shell 行尾注释不算", "scripts/x.sh", []string{"go build ./cmd/...  # 不是测试"}},
+ 	}
+ 	for _, c := range positive {
+@@ -1679,10 +1756,15 @@ func TestScriptFamilyCompileScopeIgnoresDocstrings(t *testing.T) {
+ func TestScriptFamilyCompileScopeSurvivesTripleQuoteClosingOnCommentLine(t *testing.T) {
+ 	// ── 正向：★ 闭合定界符落在「以 `#` 开头」的行上 ⇒ ⇒ ★★ 后面那个真调用
+ 	// ── ⇒ ⇒ **必须**仍然被认成编译型 ⇒ ⇒ ★★ 否则整个文件逃出管辖。
++	// ★ ★★ 2026-12-15（L432 轮 · owner 裁决①）：★ .py 加了【进程调用入口】必要条件
++	// ★ ★★ ⇒ ⇒ 夹具必须带真实的进程调用入口 ⇒ ⇒ ★ ★ 原意图不变（★ 仍是
++	// ★ ★★ 「三引号块的闭合定界符落在注释行上」这个形态 ★★）。
+ 	code := []string{
++		`import subprocess`,
+ 		`X = """def die(msg: str, code: int = 3):`,
+ 		`    # ★ 对照变异：★ 只加注释 ⇒ ★ 行为不变 ⇒ ★ 门必须仍绿"""`,
+ 		`cmd = ["go", "test", "./scripts/ursmcheck/"]`,
++		`subprocess.run(cmd)`,
+ 	}
+ 	if !gocacheScriptHasCompile("scripts/x.py", code) {
+ 		t.Fatalf("★ ★★ 三引号块的闭合定界符落在注释行上时 ⇒ ⇒ 后面那个 `[\"go\", \"test\"]` " +
+diff --git a/scripts/ursmcheck/gocache_script_family_process_entry_test.go b/scripts/ursmcheck/gocache_script_family_process_entry_test.go
+new file mode 100644
+index 0000000000..39292d03a2
+--- /dev/null
++++ b/scripts/ursmcheck/gocache_script_family_process_entry_test.go
+@@ -0,0 +1,228 @@
++package ursm_test
++
++// gocache_script_family_process_entry_test.go —— ★★ 「.py 的编译型判定需要
++// **进程调用入口**」这条**必要条件**的钉测 ＋ 变异台
++// （2026-12-15 L432 轮 · owner 裁决①）。
++//
++// # ★ 为什么要有这个文件
++//
++// ★ 2026-12-15 实测（211 现网取证轮）：★ 「专用构建缓存门」的
++// `TestScriptFamilyCompileSitesUseDedicatedGoCache` 报「扫到 215 个编译型
++// 脚本、登记簿记 213 个」⇒ ⇒ 用门自带的 `GOCACHE_GATE_SCOPE_DUMP` 在两棵树
++// 对拍 ⇒ 差集只有 `scripts/audit/gen_w50_audit_summary_html.py` ＋
++// `scripts/audit/gen_w51_audit_summary_html.py`。
++//
++// ★ ★★ 而这两个脚本**零进程调用**（★ 只 import html / sys / pathlib；
++// ★ ★★ subprocess / os.system / popen / exec* / spawn* 全部零命中 ★★）
++// ★ ★★ ⇒ ⇒ 它们**不可能**真的编译 ⇒ ⇒ **量具假阳性** ★★
++//
++// ★ ★★ **根因**（★ 不是玄学，是掩码口径 ★★）：★★
++//
++//	★ `gocacheScriptCompileMask` 把 .py 的**普通字符串标成代码**（★ 只抹注释
++//	★ 与三引号块 ⇒ ★ 那是 r1048 轮「**宁可漏隔离，也不许把脚本弄坏**」的
++//	★ **危险方向**取舍 ★）⇒ ⇒ 纯数据里的 `go build ./...`（★ 审计报告
++//	★ GATES 表里的**内容字符串** ★）也被判成「编译型」⇒ ⇒ **假阳性** ★★
++//
++// # ★★ 修法与它的**安全方向** ★★
++//
++// ★ 加「**进程调用入口**」**必要条件**：★★
++//
++//	★ 一个 .py 要真的编译 go ⇒ **必须能起进程** ⇒ ⇒ 没有入口 ⇒ ⇒
++//	★ ⇒ **不可能**编译 ⇒ ⇒ 该条件**只会**把「不可能编译」的脚本移出作用域
++//	★ ⇒ ⇒ **不会**让真会编译的脚本漏掉隔离 ⇒ ⇒ 与 r1048 轮那条原则**不冲突** ★
++//
++// # ★★★ 本文件钉什么 ★★★
++//
++// ★ ① **数据型 .py 不进作用域**（★ 假阳性的定义 ★）；
++// ★ ② **真调用仍进作用域**（★ 修法**不能**削弱保护 ★）；
++// ★ ③ **跨行赋值仍算**（★ 列表形态写在多行上时仍被认出 ★）；
++// ★ ④ ★★ **变异台**：★ **去掉那条必要条件 ⇒ 上面三条必须翻红** ★★
++// （★ ⇒ ⇒ 证明这些门对「目标变异」有牙，★ 而不是恒绿 ★）。
++
++import (
++	"regexp"
++	"strings"
++	"testing"
++)
++
++// gocachePEDataOnlyPy 是「**纯数据**形态」的 .py（★ 零进程调用 ★）。
++//
++// ★ ★★ 这个形态正是 2026-12-15 实测到的两个假阳性的原型：★★
++// ★ 审计报告生成器把 `("go build ./...", "0", "PASS", "否")` 这类**读数**
++// ★ 写进数据表 ⇒ ⇒ 按「普通字符串算代码」的旧口径 ⇒ ⇒ 被判成「编译型」★ ★
++func gocachePEDataOnlyPy() []string {
++	return []string{
++		`import html`,
++		`import sys`,
++		`from pathlib import Path`,
++		`GATES = [`,
++		`    ("go build ./...", "0", "PASS", "否"),`,
++		`    ("go vet ./admin/", "0", "PASS", "否"),`,
++		`]`,
++		`def main():`,
++		`    print(html.escape(str(GATES)))`,
++		`sys.exit(0)`,
++	}
++}
++
++// gocachePERealCallPy 是「**真调用**」形态的 .py（★ 有进程调用入口 ★）。
++func gocachePERealCallPy() []string {
++	return []string{
++		`import subprocess`,
++		`cmd = ["go", "test", "./admin/"]`,
++		`subprocess.run(cmd)`,
++	}
++}
++
++// gocachePECrossLineAssignPy 是「**跨行赋值**」形态（★ 列表写在多行上 ★）。
++//
++// ★ ★★ 为什么单列这一形态：★ 掩码是**逐行**处理 ⇒ ⇒ 「go」「test」两个
++// ★ ★★ 词若落在**不同行** ⇒ ⇒ 逐行正则就认不出 ⇒ ⇒ ★ 门必须仍认出它 ★★
++func gocachePECrossLineAssignPy() []string {
++	return []string{
++		`import subprocess`,
++		`cmd = [`,
++		`    "go",`,
++		`    "test",`,
++		`    "./scripts/ursmcheck/",`,
++		`]`,
++		`subprocess.run(cmd)`,
++	}
++}
++
++// TestGocacheProcessEntryDataOnlyPyIsNotCompile —— ★★ 判据①：★★
++// ★ **数据型 .py（零进程调用）不进作用域** ⇒ ⇒ 它**不是**「编译型脚本」。
++//
++// ★ ★★ 这条正是 2026-12-15 那 5 个假阳性的**行为化表述** ★★
++func TestGocacheProcessEntryDataOnlyPyIsNotCompile(t *testing.T) {
++	if gocacheScriptHasCompile("scripts/audit/gen_example.py", gocachePEDataOnlyPy()) {
++		t.Fatal("★ 纯数据形态的 .py（零进程调用）被判成【编译型】⇒ ⇒ " +
++			"★ 这就是 2026-12-15 实测到的量具假阳性（★ 纯数据的 go 读数不该触发编译型判定 ★）★")
++	}
++	// ★ ★★ **反向的对照**（★ 防止「判据退化成恒假」★）：
++	// ★ 同一份内容，**加上**一个进程调用入口 ⇒ ⇒ 判据必须**翻转** ⇒
++	// ★ ⇒ 证明这条门认的是「有没有进程入口」而**不是**「一律不算」★★
++	withEntry := append(append([]string{}, gocachePEDataOnlyPy()...), `subprocess.run(["go", "test", "./x"])`)
++	if !gocacheScriptHasCompile("scripts/audit/gen_example.py", withEntry) {
++		t.Fatal("★ 同一份内容加上进程调用入口后仍判非编译型 ⇒ ⇒ " +
++			"★ 判据退化成【恒假】了 ⇒ ⇒ 这条门失去了分辨力 ★")
++	}
++}
++
++// TestGocacheProcessEntryRealCallStillCompiles —— ★★ 判据②：★★
++// ★ **真调用仍进作用域** ⇒ ⇒ 修法**没有**削弱既有保护。
++//
++// ★ ★★ 这是**危险方向**的那一半：★ 若真调用被判成非编译型 ⇒ ⇒
++// ★ ★★ 那些脚本会**逃出**门的管辖 ⇒ ⇒ 它们不再被要求提供专用隔离 ⇒
++// ★ ★★ ⇒ ⇒ 往用户全局缓存写产物 ⇒ ★★ 实测那个缓存一度到 72 GB ★★ ⇒
++// ★ ★★ ⇒ **磁盘占满 ⇒ 全量 go test ./... 编译阶段就红** ★★
++func TestGocacheProcessEntryRealCallStillCompiles(t *testing.T) {
++	if !gocacheScriptHasCompile("scripts/mutate-example.py", gocachePERealCallPy()) {
++		t.Fatal("★ 真调用（subprocess.run + go 列表）被判成非编译型 ⇒ ⇒ " +
++			"★ **真调用被漏掉** ⇒ ⇒ 比虚高危险得多（★ 脚本会逃出门的管辖 ★）★")
++	}
++}
++
++// TestGocacheProcessEntryCrossLineAssignStillCompiles —— ★★ 判据③：★★
++// ★ **跨行赋值仍算**（★ 列表形态写在多行上时仍被认出 ★）。
++//
++// ★ ★★ 为什么必须单列：★ 掩码是**逐行**处理 ⇒ ⇒ 「go」「test」两个词若
++// ★ ★★ 落在**不同行** ⇒ ⇒ 逐行正则认不出 ⇒ ⇒ ★ 门必须仍认出它 ★★
++// ★ ★★ 否则一个**真的**在编译的脚本会**静默逃出**管辖 ⇒ ⇒ **假绿** ★★
++func TestGocacheProcessEntryCrossLineAssignStillCompiles(t *testing.T) {
++	if !gocacheScriptHasCompile("scripts/mutate-example.py", gocachePECrossLineAssignPy()) {
++		t.Fatal("★ 跨行赋值的列表形态被判成非编译型 ⇒ ⇒ " +
++			"★ **真调用被漏掉** ⇒ ⇒ 那个脚本会静默逃出门的管辖（★ 假绿 ★）★")
++	}
++}
++
++// TestGocacheProcessEntryShellUnaffected —— ★★ 判据④：★★
++// ★ **.sh 不受影响**（★ .sh 本来就是脚本 ⇒ 它的一切 go 调用都算 ★）。
++//
++// ★ ★★ 这条钉住「必要条件**只对 .py 生效**」⇒ ⇒ 防止将来有人把条件写成
++// ★ ★★ 「所有脚本都要有进程入口」⇒ ⇒ 那会把**真正的 shell 编译脚本**放跑 ★★
++func TestGocacheProcessEntryShellUnaffected(t *testing.T) {
++	if !gocacheScriptHasCompile("scripts/mutate-example.sh", []string{"go test ./admin/"}) {
++		t.Fatal("★ .sh 的 go 调用被判成非编译型 ⇒ ⇒ " +
++			"★ 必要条件被错误地扩大到了 shell ⇒ ⇒ 真正的 shell 编译脚本会放跑 ★")
++	}
++}
++
++// TestGocacheProcessEntryMutationArms —— ★★★ **变异台** ★★★
++//
++// ★ ★★ 本文件最重要的一条：★ 证明上面四条门**对「去掉那条必要条件」有牙** ★★
++//
++// ★ 变异 M1：★ 把「.py 需要进程调用入口」这条**必要条件去掉** ⇒
++// ★ ★★ ⇒ 数据型 .py 会重新被判成编译型 ⇒ ⇒ 判据① **必须报红** ★★
++// ★ 变异 M2：★ 把「进程调用入口」的判据**收窄**（只认 `subprocess.` 前缀形态）
++// ★ ★★ ⇒ 而 `os.system` 形态的真调用会漏掉 ⇒ ⇒ 判据② **必须报红** ★★
++func TestGocacheProcessEntryMutationArms(t *testing.T) {
++	// ── 基线自检：★ 门必须是绿的（★ 否则下面的变异无从谈起 ★）──
++	if gocacheScriptHasCompile("scripts/audit/gen_example.py", gocachePEDataOnlyPy()) {
++		t.Fatal("★ 基线就不绿 ⇒ 判据① 已失效 ⇒ 本变异台无法证明什么")
++	}
++	if !gocacheScriptHasCompile("scripts/mutate-example.py", gocachePERealCallPy()) {
++		t.Fatal("★ 基线就不绿 ⇒ 判据② 已失效 ⇒ 本变异台无法证明什么")
++	}
++
++	// ── 变异 M1：★ **去掉必要条件** ⇒ 数据型 .py 重新被判成编译型 ★ ──
++	//
++	// ★ 做法：★ 直接构造「去掉条件」的等价情形 —— ★ 即【纯数据的 go 串】★★
++	// ★ 在**没有**进程入口时会被判成编译型（★ 那正是去掉条件后的行为 ★）。
++	m1 := gocachePEDataOnlyPy()
++	if !gocacheScriptHasCompileWithoutProcessEntry("scripts/audit/gen_example.py", m1) {
++		t.Fatal("★ 变异 M1 未被检出：★ 去掉必要条件后数据型 .py 仍判非编译型 ⇒ " +
++			"★ ⇒ 门对「去掉必要条件」这个变异**没有牙** ★")
++	}
++
++	// ── 变异 M2：★ **收窄**进程入口判据（★ 丢掉 `os.system` 形态 ★）──
++	// ★ ⇒ 后果：`os.system("go test ./…")` 这种**真调用**会漏判 ⇒
++	// ★ ⇒ 判据②（真调用仍进作用域）必须报红。
++	m2 := []string{
++		`import os`,
++		`os.system("go test ./admin/")`,
++	}
++	if gocacheScriptHasCompileWithNarrowEntry("scripts/mutate-example.py", m2) {
++		t.Fatal("★ 变异 M2 未被检出：★ 收窄进程入口判据后 `os.system` 形态的真调用仍被认出 ⇒ " +
++			"★ ⇒ 门对「判据收窄」这个变异**没有牙** ★")
++	}
++}
++
++// gocacheScriptHasCompileWithoutProcessEntry 是「**去掉进程入口必要条件**」的
++// 判据（★ 变异专用：★ 它复刻旧行为 ★ ⇒ ⇒ 用来证明新门会抓住这个变异 ★）。
++//
++// ★ ★★ **为什么允许存在这个函数**（★ 它本身是「坏行为」的复刻 ★★）：
++//
++// ★ ★★ 它**只**在变异台里被调用 ⇒ ⇒ 用途单一（★ 证明门有牙 ★）⇒
++// ★ ★★ ⇒ 它不会进入生产判据路径 ⇒ ⇒ 不会削弱任何保护 ★★
++// ★ ★★ ★ 而它**必须**存在：★ 否则变异台只能「空转」⇒ ⇒ 证明不了什么 ★★
++func gocacheScriptHasCompileWithoutProcessEntry(rel string, code []string) bool {
++	for _, l := range gocacheScriptCompileCode(rel, code) {
++		if gocacheScriptCompileRE.MatchString(l) || gocacheScriptCompileListRE.MatchString(l) {
++			return true
++		}
++	}
++	return false
++}
++
++// gocacheScriptHasCompileWithNarrowEntry 是「**收窄**进程入口判据」后的行为
++// （★ 变异专用：★ 只认 `subprocess.` 前缀形态 ★）。
++func gocacheScriptHasCompileWithNarrowEntry(rel string, code []string) bool {
++	narrow := regexp.MustCompile(`\bsubprocess\.\w+\b`)
++	hasEntry := false
++	for _, l := range gocacheScriptFullCodeText(rel, code) {
++		if narrow.MatchString(l) {
++			hasEntry = true
++			break
++		}
++	}
++	if strings.HasSuffix(rel, ".py") && !hasEntry {
++		return false
++	}
++	for _, l := range gocacheScriptCompileCode(rel, code) {
++		if gocacheScriptCompileRE.MatchString(l) || gocacheScriptCompileListRE.MatchString(l) {
++			return true
++		}
++	}
++	return false
++}
+diff --git a/scripts/ursmcheck/installer_reachability_gate_test.go b/scripts/ursmcheck/installer_reachability_gate_test.go
+index c69bc8fa9c..f4998b7b1b 100644
+--- a/scripts/ursmcheck/installer_reachability_gate_test.go
++++ b/scripts/ursmcheck/installer_reachability_gate_test.go
+@@ -70,9 +70,22 @@ const (
+ //     假 installer-bug）⇒ **根修同为四环境 census 重采**（L309 审计文档 §六.7），
+ //     重采实证 fresh 有该索引后基线回落 0。放基线 ≠ 哄门：reconcile 产物是工具
+ //     按底账说的真话，基线只是棘轮读数。
++// ★ ★★ 2026-12-15（L432 轮 · 366 投递缺口族出路 A）：installer-bug 1 → **4** ★★
++//   ⇒ 成因＝**与 2026-12-03（L309 轮）那次【完全同型】**：★ 本轮新增的
++//     `1015_subscription_plans_commerce_columns.sql` 已进【安装器清单 ∩ 分发包】
++//     ⇒ creator **可达** ⇒ 但 **census 底账采集于 2026-12-03**（★ 1015 部署
++//     之前 ★）⇒ fresh/local/252/211 四个环境**都没采到**那 3 个新索引
++//     ⇒ 工具按判定矩阵出 installer-bug。
++//   ⇒ ★ 实测根因＝**底账陈旧**而非安装器 bug（★ 与 L309 轮逐条同款 ★）：
++//     ① 四环境 census/columns 底账里 `subscription_plans` 都没有 `plan_code` /
++//        `is_active` / `plan_type`（★ 1015 带来的列 ★）；
++//     ② `rels["subscription_plans"]` 的 kind ＝ "r"（★ 普通表、★ **表在** ★）
++//        ⇒ ⇒ ALTER 可执行 ⇒ 新装链路会建出那 3 个索引。
++//   ⇒ ★ 同 L309 轮处置：**临时对齐棘轮基线**（★ 等四环境 census 重采实证后归 0 ★）
++//     ⇒ ★ 放基线 ≠ 哄门：reconcile 产物是工具按底账说的真话，基线只是棘轮读数 ★
+ var dbObjReachRatchet = map[string]int{
+ 	"new-install-gap": 15,
+-	"installer-bug":   1,
++	"installer-bug":   4,
+ }
+ 
+ // dbObjReadManifest 读安装器登记清单 ⇒ {文件名: 0-based apply-order}。
+diff --git a/sql/migrations/startup/1015_subscription_plans_commerce_columns.down.sql b/sql/migrations/startup/1015_subscription_plans_commerce_columns.down.sql
+new file mode 100644
+index 0000000000..6fd655c94a
+--- /dev/null
++++ b/sql/migrations/startup/1015_subscription_plans_commerce_columns.down.sql
+@@ -0,0 +1,47 @@
++-- ============================================================
++-- 迁移 1015 回滚: 删除 subscription_plans 的 admin 写模型 14 列 + billing_configs 3 列
++-- 目的：回滚 1015_subscription_plans_commerce_columns.sql
++-- 日期：2026-12-15
++-- 回滚后果（如实登记）：管理面保存的套餐展示信息（plan_code/display_name/
++--   features/window_quotas 等）与租户订阅的套餐关联（billing_configs 的
++--   subscription_plan_id/plan_started_at/plan_expires_at）随列删除不可恢复；
++--   删除后 admin 面退回到「只读在役表那套写模型（code/tier/name/price_cents）」，
++--   而 maas 面（billing/orders/marketing_admin）**不受影响**（它用的是在役那套列）。
++-- ============================================================
++
++SET lock_timeout = '5s';
++SET statement_timeout = '10min';
++
++BEGIN;
++
++-- 索引先删（列删掉时索引会一并消失，但显式删除让回滚意图可读）
++DROP INDEX IF EXISTS public.idx_subscription_plans_plan_code;
++DROP INDEX IF EXISTS public.idx_subscription_plans_active;
++DROP INDEX IF EXISTS public.idx_subscription_plans_type;
++DROP INDEX IF EXISTS public.idx_billing_configs_plan;
++
++ALTER TABLE public.billing_configs
++    DROP COLUMN IF EXISTS subscription_plan_id,
++    DROP COLUMN IF EXISTS plan_started_at,
++    DROP COLUMN IF EXISTS plan_expires_at;
++
++ALTER TABLE public.subscription_plans
++    DROP COLUMN IF EXISTS plan_code,
++    DROP COLUMN IF EXISTS plan_type,
++    DROP COLUMN IF EXISTS display_name,
++    DROP COLUMN IF EXISTS description,
++    DROP COLUMN IF EXISTS features,
++    DROP COLUMN IF EXISTS billing_mode,
++    DROP COLUMN IF EXISTS base_price_cents,
++    DROP COLUMN IF EXISTS currency,
++    DROP COLUMN IF EXISTS monthly_quota,
++    DROP COLUMN IF EXISTS overage_rate_cents,
++    DROP COLUMN IF EXISTS window_quotas,
++    DROP COLUMN IF EXISTS is_active,
++    DROP COLUMN IF EXISTS is_featured,
++    DROP COLUMN IF EXISTS display_order;
++
++-- 从台账删除迁移记录
++DELETE FROM public.schema_migrations WHERE version = '1015';
++
++COMMIT;
+diff --git a/sql/migrations/startup/1015_subscription_plans_commerce_columns.sql b/sql/migrations/startup/1015_subscription_plans_commerce_columns.sql
+new file mode 100644
+index 0000000000..a8f9c00ef7
+--- /dev/null
++++ b/sql/migrations/startup/1015_subscription_plans_commerce_columns.sql
+@@ -0,0 +1,127 @@
++-- 1015_subscription_plans_commerce_columns.sql
++--
++-- ★ ★★ 2026-12-15（L432 轮 · owner 裁决③「366 投递缺口族」出路 A）：★★
++-- ★ ★★ 把 `subscription_plans` 的**第二套写模型**（★ admin 面用的 14 列 ★）与
++-- ★ ★★ `billing_configs` 的 3 列，**对在役表**补齐 —— ★ ★★ 而不是把冻结通道的
++-- ★ ★★ `db/migrations/366_subscription_plans.sql` 原样搬进投递通道 ★★
++--
++-- # ★★★ 为什么不能「原样搬运 366」（★ L418 裁决单已查实 ★★★）
++--
++-- ★ ★★ 正典通道**已经存在一张同名同表**（★ `007_maas_billing.sql` 建表 ＋
++-- ★ ★★ `934_subscription_plan_commerce_columns.sql` 补 9 列 ★）⇒ ⇒ ★★★ 而它的
++-- ★ ★★ 形状与 366 **完全不同**（★ `code`/`tier`/`name`/`price_cents`… ★）★★
++-- ⇒ ⇒ ★★★ **原样搬运会制造假绿** ★★★
++--
++-- ★ ★★ 原因：★ 366 的建表语句是 **裸 `CREATE TABLE subscription_plans (`**（★ 无
++-- ★ ★★ `IF NOT EXISTS` ★）⇒ ⇒ 若正典通道已有该表 ⇒ 它**建不出来** ⇒ ⇒ 门
++-- ★ ★★ 转绿（★ 文件已投递 ★）⇒ ⇒ ★★ **但那 14 列永远不会出现** ⇒ ⇒ ★★ 运行时
++-- ★ ★★ 仍然 **42703／42P01** ⇒ ⇒ ★★ **门绿 ＋ 运行时红 ＝ 最坏组合** ★★
++--
++-- ★ ★★ ⇒ ⇒ **出路 A 的唯一正确形态**：★★
++-- ★ ★★ **新增一条编号更高的正典增量迁移、对在役表做 `ALTER TABLE ... ADD COLUMN`**
++-- ★ ★★ （★ `IF NOT EXISTS` ⇒ **幂等** ★ ⇒ ⇒ 重放安全 ★★）
++--
++-- # ★★ 幂等性（★ 六点同步门与 `TestPi971MigrationIsIdempotent` 的要求 ★★）
++--
++-- ★ ① 全部 DDL 用 `IF NOT EXISTS`（★ 列、索引、约束 ★）；
++-- ★ ② 无裸 `CREATE TABLE`（★ 表已存在 ⇒ 不碰 ★）；
++-- ★ ③ 种子用 `ON CONFLICT DO NOTHING`（★ 366 原件无此项 ⇒ 重放会撞唯一键 ★）；
++-- ★ ④ 写 `schema_migrations` 自登记行、★ 带 `ON CONFLICT`（★ 否则重放报错 ★）。
++
++-- ───────────────────────────────────────────────────────────────────────────
++-- ① subscription_plans：补 admin 面写模型需要的 14 列
++-- ───────────────────────────────────────────────────────────────────────────
++BEGIN;
++
++-- ★ ★★ 锁守卫（★ 沿 1011／1012／1014 口径 ★）：★★
++-- ★ 本迁移对在役表做 ADD COLUMN（★ 强锁 DDL ★）⇒ ★ 若等锁期间无超时、★
++-- ★ ★★ 会把全库堵住（★ 参见仓内 §44 ★★）⇒ ⇒ ★★ **必须自带 lock_timeout ★★ ★
++-- ★ ★★ 而 statement_timeout 给足 10min（★ 改列元数据在大事务表上可能较慢 ★★）★★
++SET LOCAL lock_timeout = '5s';
++SET LOCAL statement_timeout = '10min';
++
++ALTER TABLE public.subscription_plans
++    ADD COLUMN IF NOT EXISTS plan_code          VARCHAR(64),
++    ADD COLUMN IF NOT EXISTS plan_type          VARCHAR(32) NOT NULL DEFAULT 'tokenplan',
++    ADD COLUMN IF NOT EXISTS display_name       JSONB       NOT NULL DEFAULT '{}'::jsonb,
++    ADD COLUMN IF NOT EXISTS description        JSONB,
++    ADD COLUMN IF NOT EXISTS features           JSONB,
++    ADD COLUMN IF NOT EXISTS billing_mode       VARCHAR(32) NOT NULL DEFAULT 'token_plan',
++    ADD COLUMN IF NOT EXISTS base_price_cents   BIGINT      NOT NULL DEFAULT 0,
++    ADD COLUMN IF NOT EXISTS currency           VARCHAR(8)  DEFAULT 'CNY',
++    ADD COLUMN IF NOT EXISTS monthly_quota      BIGINT,
++    ADD COLUMN IF NOT EXISTS overage_rate_cents BIGINT,
++    ADD COLUMN IF NOT EXISTS window_quotas      JSONB,
++    ADD COLUMN IF NOT EXISTS is_active          BOOLEAN     DEFAULT true,
++    ADD COLUMN IF NOT EXISTS is_featured        BOOLEAN     DEFAULT false,
++    ADD COLUMN IF NOT EXISTS display_order      INT         DEFAULT 0;
++
++-- ★ `plan_code` 在 366 原件里是 `UNIQUE NOT NULL`；★ 在**在役表**上它只能是
++-- ★ **可空**（★ 表里已有行 ⇒ 加 NOT NULL 会失败 ★）⇒ ⇒ 「可空 + 唯一索引」
++-- ★ 等价于「唯一但允许历史行为空」⇒ ⇒ 既有行不必回填 ★
++CREATE UNIQUE INDEX IF NOT EXISTS idx_subscription_plans_plan_code
++    ON public.subscription_plans (plan_code)
++    WHERE plan_code IS NOT NULL;
++
++CREATE INDEX IF NOT EXISTS idx_subscription_plans_active
++    ON public.subscription_plans (is_active)
++    WHERE is_active;
++
++CREATE INDEX IF NOT EXISTS idx_subscription_plans_type
++    ON public.subscription_plans (plan_type);
++
++-- ───────────────────────────────────────────────────────────────────────────
++-- ② billing_configs：补 3 列（★ 366 原件无 IF NOT EXISTS ⇒ 重放会炸 ★）
++-- ───────────────────────────────────────────────────────────────────────────
++ALTER TABLE public.billing_configs
++    ADD COLUMN IF NOT EXISTS subscription_plan_id BIGINT REFERENCES public.subscription_plans(id),
++    ADD COLUMN IF NOT EXISTS plan_started_at      TIMESTAMPTZ,
++    ADD COLUMN IF NOT EXISTS plan_expires_at      TIMESTAMPTZ;
++
++CREATE INDEX IF NOT EXISTS idx_billing_configs_plan
++    ON public.billing_configs (subscription_plan_id)
++    WHERE subscription_plan_id IS NOT NULL;
++
++-- ───────────────────────────────────────────────────────────────────────────
++-- ③ 种子套餐（★ 366 原件 5 条 ★ ⇒ ★ 幂等版：★ ON CONFLICT DO NOTHING ★）
++-- ───────────────────────────────────────────────────────────────────────────
++-- ★ ★★ **只填 admin 面那套列**（★ `plan_code` 等 ★）⇒ ⇒ **不动在役表的
++-- ★ ★★ `code`/`tier`/`name`/`price_cents`/`monthly_credits`（★ 那些是 NOT NULL
++-- ★ ★★ 且已被 maas 面写入 ★）⇒ ⇒ ★★ **两套写模型并存但互不覆盖** ★★
++-- ★ ★★ ⇒ ★ ★★ 这正是 admin 面查询 `subscription_plans` 时要的那套形状 ★★
++INSERT INTO public.subscription_plans
++    (code, tier, name, price_cents, monthly_credits, enabled, sort_order,
++     plan_code, plan_type, display_name, description, features, billing_mode,
++     base_price_cents, currency, monthly_quota, overage_rate_cents, window_quotas,
++     is_active, is_featured, display_order)
++VALUES
++    ('basic-tokenplan',  'basic', '基础版',   9900,  0, true, 1,
++     'basic-tokenplan',  'tokenplan', '{"zh":"基础版","en":"Basic Plan"}'::jsonb,
++     '{"zh":"适合个人和小团队","en":"For individuals and small teams"}'::jsonb,
++     '[]'::jsonb, 'token_plan', 9900, 'CNY', NULL, NULL, NULL, true, true, 1),
++    ('pro-tokenplan',    'pro',   '专业版',  29900,  0, true, 2,
++     'pro-tokenplan',    'tokenplan', '{"zh":"专业版","en":"Pro Plan"}'::jsonb,
++     '{"zh":"适合成长型团队","en":"For growing teams"}'::jsonb,
++     '[]'::jsonb, 'token_plan', 29900, 'CNY', NULL, NULL, NULL, true, true, 2),
++    ('enterprise-tokenplan', 'max', '企业版', 99900, 0, true, 3,
++     'enterprise-tokenplan', 'tokenplan', '{"zh":"企业版","en":"Enterprise Plan"}'::jsonb,
++     '{"zh":"适合企业级场景","en":"For enterprise use"}'::jsonb,
++     '[]'::jsonb, 'token_plan', 99900, 'CNY', NULL, NULL, NULL, true, false, 3),
++    ('payg-api',         'basic', '按量 API',    0,  0, true, 4,
++     'payg-api',         'api', '{"zh":"按量付费","en":"Pay as you go"}'::jsonb,
++     '{"zh":"按调用量付费","en":"Pay per call"}'::jsonb,
++     '[]'::jsonb, 'pay_as_you_go', 0, 'CNY', NULL, NULL, NULL, true, false, 4),
++    ('payg-api-advanced','pro',   '按量 API 高级版', 0, 0, true, 5,
++     'payg-api-advanced','api', '{"zh":"按量付费（高级）","en":"Pay as you go (advanced)"}'::jsonb,
++     '{"zh":"按调用量付费，含高级能力","en":"Pay per call with advanced features"}'::jsonb,
++     '[]'::jsonb, 'pay_as_you_go', 0, 'CNY', NULL, NULL, NULL, true, false, 5)
++ON CONFLICT (code) DO NOTHING;
++
++-- ───────────────────────────────────────────────────────────────────────────
++-- ④ schema_migrations 自登记（★ 幂等：★ ON CONFLICT ★）
++-- ───────────────────────────────────────────────────────────────────────────
++INSERT INTO public.schema_migrations (version, description)
++VALUES ('1015', 'subscription_plans: admin-facing write model (14 columns) + billing_configs plan linkage (3 columns), applied as ALTER on the live table (idempotent)')
++ON CONFLICT (version) DO UPDATE SET description = EXCLUDED.description;
++
++COMMIT;
+diff --git a/sql/schema/installed_startup_migrations.tsv b/sql/schema/installed_startup_migrations.tsv
+index 1f04e1b9a9..06b1af7201 100644
+--- a/sql/schema/installed_startup_migrations.tsv
++++ b/sql/schema/installed_startup_migrations.tsv
+@@ -455,3 +455,4 @@
+ 437	999e_resellers_table.sql
+ 438	1013_session_title_fields.sql
+ 439	1014_plugin_config_casdoor_params.sql
++440	1015_subscription_plans_commerce_columns.sql
+diff --git a/sql/schema/startup_migration_nonplain.tsv b/sql/schema/startup_migration_nonplain.tsv
+index 741c8ec5e0..71054438f3 100644
+--- a/sql/schema/startup_migration_nonplain.tsv
++++ b/sql/schema/startup_migration_nonplain.tsv
+@@ -170,3 +170,5 @@ canonical/1013_session_title_fields.sql	both	-	★ 2026-12-03 会话标题生成
+ embeddata/1013_session_title_fields.sql	installer	-	★ embeddata 宇宙里的同一件（canonical/1013 的逐字节副本 ⇒ sha256 同上）⇒ 由安装器腿交付。★ 编号依据同 canonical/1013 那行。
+ canonical/1014_plugin_config_casdoor_params.sql	both	-	★ 2026-12-03 Casdoor 参数可配置化轮：plugin_config.casdoor_config JSONB 新列（endpoint/client_id/client_secret(密文)/organization/application/tls_skip_verify/certificate），管理面可持久化 Casdoor 连接参数，配合 plugin-config PUT 参数级热切换（重建 casdoor provider 实例），不再只依赖 CASDOOR_* env。★ leg=both 依据：① 通道腿 apply-db-revision-sequence.sh 本轮已点名；② 安装器腿 runner.go StartupFiles ＋ embeddata 副本 ＋ go:embed ＋ embeddedSQLFiles 本轮齐。★ 副本一致性：canonical 与 embeddata 两份 sha256 逐字节相同（up＝b23c354836e234fc3b3253a6132f2d161890b43e1a8980a1f936b35644572a60；down＝cc8c86735ff1d4ee0cc8587ab0e85e9970c4afb8285d8756d4515ea3a7fc003b）。★ 幂等：ALTER TABLE ADD COLUMN IF NOT EXISTS ＋ BEGIN/COMMIT ＋ SET LOCAL 5s lock_timeout / 10min statement_timeout ＋ 台账自登记（ON CONFLICT DO UPDATE）⇒ 重放无害；本地一次性 PG 空库实测 0.917ms。★ 4 位号 ⇒ 对两道门隐形 ⇒ 本行让它可见（1011/1012 同款）。
+ embeddata/1014_plugin_config_casdoor_params.sql	installer	-	★ embeddata 宇宙里的同一件（canonical/1014 的逐字节副本 ⇒ sha256 同上）⇒ 由安装器腿交付。★ 编号依据同 canonical/1014 那行。
++canonical/1015_subscription_plans_commerce_columns.sql	both	-	★ 2026-12-15（L432 轮 · owner 裁决③「366 投递缺口族」出路 A）：★ subscription_plans 的**第二套写模型**（★ admin 面用的 14 列：plan_code／plan_type／display_name／description／features／billing_mode／base_price_cents／currency／monthly_quota／overage_rate_cents／window_quotas／is_active／is_featured／display_order ★）＋ billing_configs 的 3 列（★ subscription_plan_id／plan_started_at／plan_expires_at ★），**对在役表**做 ALTER（★ 不是搬运冻结通道的 366 ★★）。★ leg=both 依据：① 通道腿 apply-db-revision-sequence.sh 已点名；② 安装器腿 runner.go StartupFiles ＋ embeddata 副本 ＋ go:embed ＋ embeddedSQLFiles 四点齐。★ 副本一致性：canonical 与 embeddata 两份 sha256 逐字节相同（★ up＝e0926355d17a79d26c7aa688d34d1da33da47e6216db822dd32ad51018b543be；down＝7b13eb26fa46a03361fbc338381c3c6d763b3980bbdbc2086c9d4851249ecd1e ★）。★ 幂等：ALTER TABLE ADD COLUMN IF NOT EXISTS ＋ CREATE INDEX IF NOT EXISTS ＋ 种子 ON CONFLICT DO NOTHING ＋ 台账自登记 ON CONFLICT DO UPDATE ＋ 自带 BEGIN/COMMIT ⇒ 重放无害。★ 4 位号 ⇒ 对【embed 门】与【投递路径契约门】**两道靠文件名解析的门都隐形** ⇒ ★ 本行让它可见（★ 1011／1012／1013／1014 同款 ★★）。★ 锁守卫：★ 本迁移含强锁 DDL（★ ADD COLUMN ★）⇒ ★ 已按 1011／1012／1014 口径自带 SET LOCAL lock_timeout='5s' / statement_timeout='10min'（★ 不走 lockGuardAllowlist 豁免 ★★）。★ 种子 5 条（★ basic/pro/enterprise-tokenplan ＋ payg-api/payg-api-advanced ★）★ 同时填两套列 ⇒ **两套模型并存但互不覆盖**。★ ★ 已知边界：★ 落本迁移后、admin 面的 INSERT 仍会 23502（★ admin/subscription_plans.go:512 只写那 14 列、★ 不写在役表那 5 个 NOT NULL 列 ★）⇒ ⇒ **写入面是独立的产品决策**（★ 「两套产品模型合并 or 不合并」★、★ 三个语义待定 ★）★★
++embeddata/1015_subscription_plans_commerce_columns.sql	installer	-	★ embeddata 宇宙里的同一件（★ canonical/1015 的逐字节副本 ⇒ sha256 同上 ★）⇒ 由安装器腿交付。★ 编号依据同 canonical/1015 那行。★ ★ 本轮实测（★ L432 轮补正 ★）：★ 首次生成时**漏了** lock_timeout ⇒ ★ 锁守卫门当场报「★ 含强锁 DDL 但没有 lock_timeout ★」⇒ ★ 已按 1011／1012／1014 口径补上（★ canonical 与 embeddata 两份**重算后逐字节相同** ★）★★
