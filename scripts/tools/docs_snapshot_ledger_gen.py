@@ -349,12 +349,44 @@ def verify_content(rows):
     return out
 
 
-def render(rows):
+def load_existing_notes(path):
+    # ★ 读既有台账里的 note 列（★ 按文件路径索引 ★）。
+    #
+    # ★★ 为什么需要它（★ 2026-12-15 L432 轮实测到的缺陷 ★★）★★
+    #
+    # ★ `render()` 只在「sha 不可寻址」时写 note、★ **其余情形一律写空** ⇒ ⇒
+    # ★ **每轮重钉登记册 ⇒ 人工写的 note 会被静默抹掉** ★
+    # ★ ⇒ 实测三轮都观察到同一条并行车道行的 note 消失、★ 每轮都要手工补回 ⇒
+    # ★ ⇒ **这是「重钉 ⇒ 丢信息」的静默副作用、★ 不是操作失误** ⇒
+    # ★ ⇒ **修法：★ 生成时把既有 note 带过来 ★**（★ 既有为空则仍为空 ★）
+    #
+    # ★ 只对「既有台账里 note 非空」的行生效；★ 新增行仍是空 ★。
+    notes = {}
+    if not path or not os.path.exists(path):
+        return notes
+    with open(path, encoding='utf-8') as f:
+        for line in f:
+            line = line.rstrip('\n')
+            if not line.strip() or line.startswith('#') or line.startswith('file\t'):
+                continue
+            parts = line.split('\t')
+            if len(parts) >= 6:
+                note = '\t'.join(parts[5:]).strip()
+                if note:
+                    notes[parts[0]] = note
+    return notes
+
+
+def render(rows, existing_notes=None):
+    existing_notes = existing_notes or {}
     out = ['file\tsnapshot_sha\tsnapshot_date\trefs\tanchored_refs\tnote']
     for rel, sha, date, refs, anchored in rows:
         note = ''
         if not sha:
             note = '★ 最后修改提交不可寻址（★ 需人工核 ★）'
+        else:
+            # ★ 沿用既有台账里人工写过的 note（★ 避免每轮重钉都把它抹掉 ★）。
+            note = existing_notes.get(rel, '')
         out.append(f'{rel}\t{sha}\t{date}\t{refs}\t{anchored}\t{note}')
     return '\n'.join(out) + '\n'
 
@@ -366,7 +398,9 @@ def main():
     args = ap.parse_args()
 
     rows = build()
-    text = render(rows)
+    # ★ 生成前先读既有台账的 note（★ 沿用人工写过的说明、★ 避免重钉把它抹掉 ★）。
+    existing_notes = load_existing_notes(args.out or args.check)
+    text = render(rows, existing_notes)
 
     if args.check:
         cur = open(args.check, encoding='utf-8').read().split('\n')
