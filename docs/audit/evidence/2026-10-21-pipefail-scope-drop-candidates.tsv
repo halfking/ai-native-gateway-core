@@ -192,6 +192,6 @@ tests/mock-system-test/run-mock-only.sh	432	run_gates	var-write	bare	bulk	real-d
 tests/mock-system-test/run-mock-only.sh	470	run_gates	var-write	value	scalar	safe-single-line	head	consumed	echo "G6 FAILED: day=$g6_yesterday 的日报口径不对 code=$g6_code version='$g6_ver' projection.source='$g6_src' body=$(echo "$g6_body" | head -c 300)"
 tests/mock-system-test/run-mock-only.sh	643	stack_smoke	var-write	judgment	bulk	real-defect-candidate	grep-q	consumed	if echo "$body" | grep -q 'data: \[DONE\]'; then
 tests/mock-system-test/run-mock-only.sh	646	stack_smoke	var-write	bare	bulk	real-defect-candidate	head	discarded	die "stream smoke failed: $(echo "$body" | head -c 300)"
-tests/rotate_credentials_test.sh	133	test_list	var-write	judgment	unknown	needs-human-read	grep-q	consumed	if echo "$out" | grep -q "SSH_PASS_252" && echo "$out" | grep -q "PG_PASS_KAIXUAN1"; then
-tests/rotate_credentials_test.sh	183	test_dry_run_no_io	var-write	judgment	unknown	needs-human-read	grep-q	consumed	if ! echo "$out" | grep -q "Dry-run:.*1"; then
+tests/rotate_credentials_test.sh	145	test_list	var-write	judgment	unknown	needs-human-read	grep-q	consumed	if echo "$out" | grep -q "SSH_PASS_252" && echo "$out" | grep -q "PG_PASS_KAIXUAN1"; then
+tests/rotate_credentials_test.sh	195	test_dry_run_no_io	var-write	judgment	unknown	needs-human-read	grep-q	consumed	if ! echo "$out" | grep -q "Dry-run:.*1"; then
 tests/routing/layer1_direct/test_protocol_conversion.sh	191	test_streaming_conversion	var-write	judgment	bulk	real-defect-candidate	grep-q	consumed	if echo "$output" | grep -q '"choices"'; then
