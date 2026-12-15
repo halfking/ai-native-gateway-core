@@ -61,7 +61,7 @@ export default {
     loading: 'Cargando…',
     tabs: {
       overview: 'Resumen',
-      chat: 'Chat',
+      chat: 'Conversación',
       flow: 'Flujo',
       compress: 'Compresión y redacción',
       routing: 'Enrutamiento',

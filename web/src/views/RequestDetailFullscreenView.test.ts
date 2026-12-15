@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import type { WaterfallRequest } from '../api/dispatch'
 import { createI18n } from 'vue-i18n'
+import requestDetail from '../locales/zh-CN/requestDetail'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -38,6 +39,7 @@ const i18n = createI18n({
     'zh-CN': {
       common: { credentialFallback: '凭据' },
       requestDetail: {
+        drawer: requestDetail.drawer,
         waterfall: {
           loading: '加载调度瀑布…',
           source: '数据源：{src}',
