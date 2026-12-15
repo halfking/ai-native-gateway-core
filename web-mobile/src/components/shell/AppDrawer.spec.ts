@@ -707,9 +707,12 @@ describe('AppDrawer 分组（2026-11-20：从 PC 菜单口径整理）', () => {
 
   it('★ 点组头展开该组、再点收起：aria-expanded 与 display 同步翻转（v-show 收放）', async () => {
     // 测试环境 locale=en-US ⇒ 组标题断言用 en 文案（zh 文案同一 key，真机同代码路径）。
+    // ★ 2026-12-16 移动菜单目标 IA 对齐轮：旧「Requests & Sessions」组已随 PC
+    //   目标 IA 退役，改用「Routing & Reliability」组（reliability，25 席）做同一
+    //   断言的载体 —— 断言钉的是「点组头收放」这个行为，不是某个具体组。
     await mountDrawerAs('super_admin', '/', [], false)
-    const toggle = (await groupToggles()).find((b) => b.textContent?.includes('Requests & Sessions'))
-    expect(toggle, '六个组里应有「请求与会话」组头').toBeTruthy()
+    const toggle = (await groupToggles()).find((b) => b.textContent?.includes('Routing & Reliability'))
+    expect(toggle, '八个组里应有「路由与可靠性」组头').toBeTruthy()
     const body = toggle!.parentElement!.querySelector('.drawer__group-body') as HTMLElement
     expect(body).toBeTruthy()
     expect(body.style.display).toBe('none')
@@ -771,23 +774,31 @@ describe('DRAWER_GROUPS 配置不变量', () => {
     expect(new Set(keys).size).toBe(keys.length)
   })
 
-  it('★ 90 席 / 6 组（整理轮守门数字：增减席必须是对接新面的轮次，不许重构轮悄悄改）', () => {
-    // ★ 2026-11-25 菜单 PC 对齐轮：89 → 90（+1 = error-playbook，PC 端 11-21
-    //   落地 /admin/error-playbook 后移动端一直缺席；对接新面 ⇒ 数字随轮改）。
+  it('★ 90 席 / 8 组（整理轮守门数字：增减席必须是对接新面的轮次，不许重构轮悄悄改）', () => {
+    // ★ 2026-12-16 移动菜单目标 IA 对齐轮：6 → 8 组（primary + PC 目标 IA 的
+    //   overview / models-providers / usage-billing / identity / reliability /
+    //   security / system；access 的对应席是底栏 /keys 与外链示例页，无抽屉席；
+    //   commerce/opsplatform/extensions/help 移动端无对应席，不设空组）。
+    //   席集不变（90 原样），对接新分类学 ⇒ 数字随轮改。
     expect(DRAWER_NAV.length).toBe(90)
-    expect(DRAWER_GROUPS.length).toBe(6)
+    expect(DRAWER_GROUPS.length).toBe(8)
   })
 
-  it('★ 组 id 与 PC 端 NAV_GROUPS 同名同序（跨端同一套分类学；primary 为移动端首组）', () => {
-    // PC 端在役组序：operations → models-routing → tenant-users → requests-sessions
-    // → data-ops（opsplatform/guide/chat 移动端无对应席，不设空组）。
+  it('★ 组 id 与 PC 端 NAV_GROUPS_NEXT 同名同序（跨端同一套任务面分类学；primary 为移动端首组）', () => {
+    // PC 端目标 IA 在役组序（web/src/config/appNav.next.ts）：overview → access
+    //   → models-providers → usage-billing → identity → reliability → security
+    //   → commerce → system → opsplatform → extensions → help。
+    //   移动端裁剪：access（对应席 = 底栏 /keys + 外链示例页）/ commerce /
+    //   opsplatform / extensions / help 无抽屉席，不设空组 ⇒ 7 组 + primary。
     expect(DRAWER_GROUPS.map((g) => g.id)).toEqual([
       'primary',
-      'operations',
-      'models-routing',
-      'tenant-users',
-      'requests-sessions',
-      'data-ops',
+      'overview',
+      'models-providers',
+      'usage-billing',
+      'identity',
+      'reliability',
+      'security',
+      'system',
     ])
   })
 

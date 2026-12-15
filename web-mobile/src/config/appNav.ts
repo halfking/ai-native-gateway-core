@@ -8,6 +8,21 @@
 //     权限语义仍只挂在席上，AppDrawer.spec.ts 的 superAdmin 白名单原样成立；
 //   ③ 扁平 `DRAWER_NAV` 由各组依序**派生**，routeAllowedFor / isRootRoute /
 //     hyper-wiring 等既有消费面**不感知分组**。
+//
+// ★ 2026-12-16 菜单目标 IA 对齐轮：PC 端已演进到**目标信息架构**（web/src/
+//   config/appNav.next.ts，12 个任务面组：overview / access / models-providers /
+//   usage-billing / identity / reliability / security / commerce / system /
+//   opsplatform / extensions / help）。本轮把移动端 DRAWER_GROUPS 从 PC **旧**
+//   分类学（operations / models-routing / tenant-users / requests-sessions /
+//   data-ops）迁移到同一套**任务面分类学**。★ 仍然遵守 2026-11-20 轮的三条
+//   不变量：席一席不增一席不减（90 席原样）、权限档逐字不变、DRAWER_NAV
+//   派生面不变。★ 组的裁剪口径：PC 12 组里 `access`（移动端对应席 = 底栏
+//   /keys 直达 + examples/chat 外链示例页，无抽屉席）/ `commerce`（运营工具
+//   页，移动端无对应席）/ `opsplatform`（maintain 外链族）/ `extensions`
+//   （vibecoding）/ `help`（手册与捐赠外链）移动端无抽屉席，不设空组
+//   —— 与 2026-11-20 轮「PC 8 组裁成 6 组」同一原则。
+//   ⇒ 移动端 8 组 = primary + PC 任务面 7 组（overview / models-providers /
+//   usage-billing / identity / reliability / security / system）。
 import type { IconName } from '@/components/common/AppIcon.vue'
 
 export interface NavItem {
@@ -65,9 +80,10 @@ export const BOTTOM_NAV: readonly NavItem[] = [
 
 export interface NavGroup {
   /**
-   * 组 id —— 与 PC 端 NAV_GROUPS 的 id **同名**（operations / models-routing /
-   * tenant-users / requests-sessions / data-ops），两端同一套分类学；
-   * `primary` 是移动端自己的首组（对应 PC 的 NAV_PRIMARY_ITEMS 顶层席：
+   * 组 id —— 与 PC 端目标 IA（web/src/config/appNav.next.ts 的 NAV_GROUPS_NEXT）
+   * 的 id **同名**（overview / models-providers / usage-billing / identity /
+   * reliability / security / system），两端同一套任务面分类学；
+   * `primary` 是移动端自己的首组（对应 PC 的 NAV_PRIMARY_ITEMS_NEXT 顶层席：
    * 总览 / 实时拓扑 / 阶段树 —— 移动端对位的是看板与实时页）。
    */
   id: string
@@ -77,14 +93,17 @@ export interface NavGroup {
 }
 
 /**
- * 抽屉二级导航 —— 按 PC 端菜单的分类学分组（2026-11-20 菜单整理轮）。
+ * 抽屉二级导航 —— 按 PC 端**目标 IA**（appNav.next.ts）的任务面分类学分组
+ * （2026-12-16 菜单目标 IA 对齐轮）。
  *
- * ★ 组的裁剪口径：PC 端 8 组里 `opsplatform`（maintain 外链族）/ `guide` /
- *   `chat` 移动端**无对应席**，不设空组；`tenantPortal` 已在 PC 侧退役（A-13）。
- *   ⇒ 移动端 6 组 = PC 的 5 个在役组 + primary。
+ * ★ 组的裁剪口径：PC 12 组里 `access`（对应席 = 底栏 /keys + examples/chat
+ *   外链页）/ `commerce`（运营工具页）/ `opsplatform`（maintain 外链族）/
+ *   `extensions`（vibecoding）/ `help`（手册/捐赠）移动端无抽屉席，不设空组
+ *   —— 与 2026-11-20 轮「PC 8 组裁成 6 组」同一原则。
+ *   ⇒ 移动端 8 组 = primary + PC 任务面 7 组。
  */
 export const DRAWER_GROUPS: readonly NavGroup[] = [
-  // ── 总览与实时（PC NAV_PRIMARY_ITEMS 的移动对位）────────────────────────
+  // ── 总览与实时（PC NAV_PRIMARY_ITEMS_NEXT 的移动对位）────────────────────
   // PC 顶层无组席 = 总览(/dashboard) / 实时拓扑(/live) / 阶段树(/live2)；
   // 移动端对位的是看板读面与实时页（阶段树无移动席，不收）。
   {
@@ -93,7 +112,7 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
     items: [
       // 看板读面（dashboard 九条）。★ admin 档（admin/handler.go:1052-1069 `admin` 全部 `admin(...)`）
       // ⇒ **不设** requiresRole。
-      // ★ 与「模型与路由」组的 /auto-route（super_admin 档）相反 —— 这是本仓最容易
+      // ★ 与「路由与可靠性」组的 /auto-route（super_admin 档）相反 —— 这是本仓最容易
       //   照抄错的一处：两条都叫「路由/看板面」，权限档却完全相反。
       { key: 'dashboard-ops', to: '/dashboard-ops', icon: 'grid', titleKey: 'nav.dashboardOps' },
       // ★ 实时页（2026-10-29）。三条腿全部 `admin(...)` 注册：
@@ -110,56 +129,184 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       { key: 'live', to: '/live', icon: 'play', titleKey: 'nav.live' },
     ],
   },
-  // ── 运营管理（PC operations）────────────────────────────────────────────
-  // 移动端的费用/用量/结算/MaaS/订阅观察面。PC 该组另含定价、报价工作台、
-  // 营销管理、市场价格采集等**运营工具**页 —— 移动端无对应席，不收。
+  // ── 总览与观测（PC overview；PC 该组 = 请求日志/错误手册/格式异常/我的会话/
+  //    会话分析四榜）───────────────────────────────────────────────────────
+  // 移动端对位 = 请求观测全族（日志/链路/瀑布/调度轨迹/动作/待处理）+ 会话族
+  // （审计/在线/上下文/分析/筛选候选）+ 异常两席（请求侧/响应格式）+ 错误手册。
+  // PC 该组的排障三腿（waterfall/turns/registry）在移动端同属「观测」任务面
+  // ⇒ 一并归此（PC 端 reliability 是「路由与可靠性」，移动端 /logs 等观测席
+  // 不进路由闸组）。
   {
-    id: 'operations',
-    labelKey: 'nav.group.operations',
+    id: 'overview',
+    labelKey: 'nav.group.overview',
     items: [
-      { key: 'usage', to: '/usage', icon: 'chart', titleKey: 'nav.usage' },
-      // ★ 用量成本增强（2026-10-14 第一百二十二批）——
-      //   ★★★★ 权限档**第一类**（有租户维度）：三个端点都按租户过滤
-      //   ⇒ 各租户互相隔离，不是过度限制。
-      //   ★ 但**必须**设 `requiresRole: 'admin'`（不能像同族的 trend-series 那样不设）：
-      //   `h.admin` 无角色下限 + `supportedRole` 接受 `user`
-      //   ⇒ 服务端会把「全部租户的合计」发给普通 user。
-      //   ⇒ `navItemsFor` 的 'admin' 档放行 admin 三档、挡掉 user
-      //   ⇒ ★★ 在后端补上门之前，**这是唯一挡住普通 user 的东西**。
+      // 2026-10-06：请求日志。回答「刚才那次到底发生了什么」——排障起点。admin 档。
+      { key: 'logs', to: '/logs', icon: 'clock', titleKey: 'nav.logs' },
+      // ── 运维排障线（2026-10-07）──────────────────────────────────────────
+      // 这三条构成排障闭环：链路（发生了什么）→ 详情（为什么）→ 流水 / 瀑布（凭据侧与时间侧佐证）。
+      // 全部走 AdminMiddleware（只认证不判角色）⇒ tenant_admin 可用，
+      // 所以 requiresRole **一律不设** —— 按 appNav.ts 末尾的口径，
+      // 只有 super_admin 档端点才需要在这里挡（对比 /integrity）。
+      { key: 'journey', to: '/journey', icon: 'search', titleKey: 'nav.journey' },
+      { key: 'routing-log', to: '/routing-log', icon: 'expand', titleKey: 'nav.routingLog' },
+      { key: 'waterfall', to: '/waterfall', icon: 'play', titleKey: 'nav.waterfall' },
+      { key: 'turns', to: '/turns', icon: 'clock', titleKey: 'nav.turns' },
+      // 2026-10-14 第一百一十二批：单请求调度轨迹。
+      //   ★★ **admin 档，不是 superAdmin**（可执行注册处 `cmd/gateway/main.go:7143-7144`
+      //   传的是 `requestJourneyWrapAdmin` → `admin.AdminMiddleware`，后者**不检查 role**）
+      //   ⇒ **不设** `requiresRole`（tenant_admin 也够用）
+      //   ⇒ 且**不得**进 `AppDrawer.spec.ts` 的 superAdmin 白名单 —— 加进去那条立刻红。
+      //   ⚠️ 这与批 109/110/111 连续三批相反，接线时别照抄那一套。
+      //   ★ 但**租户隔离是真做了**的（`admin/journal_handlers.go:59-67`：
+      //   「角色 × 路径租户」二维，越权返 **404 而非 403**）⇒ 前端无需段落级门控。
+      { key: 'dispatch-journal', to: '/dispatch-journal', icon: 'search', titleKey: 'nav.dispatchJournal' },
+      // ★ 请求动作时间线（2026-10-14 第一百一十八批）——
+      //   注册 `admin/handler.go:1045` 的 `admin(...)` ⇒ 后端 tenant_admin **能**读，
+      //   但该端点**完全没有租户维度**（只按 URL 里的 `request_id` 精确匹配），
+      //   而读**同一个** store 的 `/api/admin/live-stream` **有**租户过滤
+      //   ⇒ 后端不一致 ⇒ 归第三类，只能**过度限制**到 super_admin。
+      // ⇒ 本席**必须**设 `requiresRole: 'super_admin'` 并同步 `AppDrawer.spec.ts` 的排序白名单。
+      // ⚠️ 与批 115 `sliding-window` 同形态：`credential_id` 是全局主键、`request_id` 是
+      //   全局随机 id，两边都是「拿到那个标识就能读到明细」。
       {
-        key: 'usage-enhanced',
-        to: '/usage-enhanced',
-        icon: 'chart',
-        titleKey: 'nav.usageEnhanced',
+        key: 'request-actions',
+        to: '/request-actions',
+        icon: 'search',
+        titleKey: 'nav.requestActions',
+        requiresRole: 'super_admin',
+      },
+      // 请求侧异常：上游在拒绝我们的什么请求。**superAdmin 档**（h.superAdmin）
+      // ⇒ tenant_admin 403，必须设 requiresRole 并同步 AppDrawer.spec.ts 白名单。
+      //（★ 原文件里这段注释曾漂在 compliance-hits 席上方 —— 本轮整理归位。）
+      {
+        key: 'request-anomalies',
+        to: '/request-anomalies',
+        icon: 'alert',
+        titleKey: 'nav.anomalies',
+        requiresRole: 'super_admin',
+      },
+      // 待处理响应：有没有卡住的请求。admin 档（admin(...)）⇒ 不设 requiresRole。
+      { key: 'pending-responses', to: '/pending-responses', icon: 'play', titleKey: 'nav.pending' },
+      // 会话审计清单 + 逐轮明细。admin 档（wrapAdmin）⇒ tenant_admin 可用，不设 requiresRole。
+      { key: 'session-audit', to: '/session-audit', icon: 'grid', titleKey: 'nav.sessionAudit' },
+      // 活跃会话（游标分页）。★ superAdmin 后端不加租户过滤 ⇒ 页内按角色说明作用域。
+      { key: 'sessions-online', to: '/sessions-online', icon: 'play', titleKey: 'nav.onlineSessions' },
+      // 会话上下文读面。两条只读**全是 h.admin(...)**（admin/handler.go:1296）
+      // ⇒ **故意不设** requiresRole；设成 super_admin 必须让判据红。
+      // ★ API 前缀是 `/api/system/…`（不是 `/api/admin/`）—— 命名空间与抽屉路径不一致。
+      // ★ `titles/batch` 只读语义却只能 POST；四个写端点本页一律不碰。
+      {
+        key: 'session-context',
+        to: '/session-context',
+        icon: 'grid',
+        titleKey: 'nav.sessionContext',
+      },
+      // 会话分析面。admin 档（admin/handler.go:1091-1094 `admin` 全是 admin(...)）⇒ 不设 requiresRole。
+      { key: 'session-analytics', to: '/session-analytics', icon: 'chart', titleKey: 'nav.sessionAnalytics' },
+      // ★ 轮次列表的筛选候选值（2026-10-15 第一百二十七批）——
+      //   `admin/handler.go:1299` 的 `admin(...)` ⇒ **服务端没有角色下限**
+      //   （`admin := h.admin` → AdminMiddleware，supportedRole 接受 "user"）。
+      //   ★ 'admin' 档两条独立理由：
+      //     （甲）需要：载荷是**租户级聚合清单**（全租户用过的模型/供应商/客户端/负责人/标签），
+      //           不是某个用户自己的数据；
+      //     （乙）不过度限制：每个维度都拼了 tenantWhere ⇒ 租户内数据。
+      //   ★★ 模块头原写「admin 档 ⇒ 抽屉席不设 requiresRole」——**第四个**写下这句错的模块
+      //     （批 121/122/123 已因同一句话返工）。
+      //   ⚠️ 'admin' 档**不得**进 AppDrawer.spec.ts 的 superAdmin 白名单。
+      {
+        key: 'turns-filter-options',
+        to: '/turns-filter-options',
+        // ★ IconName 里**没有** `filter`（类型门会红）⇒ 用 `search`（筛选语义最贴）。
+        icon: 'search',
+        titleKey: 'nav.turnsFilterOptions',
         requiresRole: 'admin',
       },
-      // 用量趋势线。**admin 档**（admin/handler.go:1267 的 `h.admin(h.HandleUsageAdmin)`
-      //   前缀子路由，分派 admin/usage.go:60-64）⇒ tenant_admin 可用 ⇒ **不设** requiresRole。
-      // ★ 本族的租户口径是本仓第四种：`statsTenantScope`（admin/stats.go:87-97）对非
-      //   super_admin 强制用 auth.TenantID 并**忽略 tenant_id 参数** ⇒ tenant_admin 天然隔离，
-      //   与批 104（硬编码 tenant）与批 106（有列不接线）相反 ⇒ 不需要段落级门控。
-      { key: 'usage-trend-series', to: '/usage-trend-series', icon: 'chart', titleKey: 'nav.usageTrendSeries' },
+      // ★ 会话分析筛选项（2026-10-15，第一百二十八批）。
+      //   GET /api/admin/session-analytics/filter-options
+      // ⚠️ 与兄弟席 `turns-filter-options` **可见范围方向相反**，两席不能互相套用：
+      //   · 兄弟：super_admin 也只看**自己租户**（永远拼 tenantWhere）；
+      //   · 本席：`effectiveScopeTenant`（`admin/session_tenant.go:181`）对 super_admin
+      //     返回**空串** ⇒ `if tenantID != ""` 不成立 ⇒ ★★ **super_admin 看的是全部租户的聚合**，
+      //     且这个端点**没有** `?tenant=` 收窄手段。
+      //   ⇒ 视图里对这一档必须显式写明，否则用户会以为「这就是我这个租户的清单」。
+      //
+      // 权限 `requiresRole: 'admin'`：
+      //   （甲）需要 admin：载荷是租户级聚合清单（这个租户所有人跑过的模型/提供商）。
+      //   （乙）不过度限制：除 super_admin 外两条查询都拼了 `AND tenant_id = $1`
+      //        （`admin/session_analytics_top.go:206-209`、`:219-222`）⇒ 租户内数据。
+      // ⚠️ 'admin' 档**不得**进 AppDrawer.spec.ts 的 superAdmin 白名单。
       {
-        key: 'reconciliation',
-        to: '/reconciliation',
-        icon: 'chart',
-        titleKey: 'nav.reconciliation',
-        requiresRole: 'super_admin',
-        requiresCapability: 'cost_reconciliation',
+        key: 'session-analytics-filter-options',
+        to: '/session-analytics-filter-options',
+        // ★ IconName 里**没有** `funnel`（`AppIcon.vue:8-36` 全名单 27 个，
+        //   `funnel` 只是 AppDrawer.spec.ts:152 里的一个普通字符串字面量，不是图标名）
+        //   ⇒ 用 `search`（筛选语义最贴，与兄弟席一致）。
+        icon: 'search',
+        titleKey: 'nav.sessionAnalyticsFilterOptions',
+        requiresRole: 'admin',
       },
-      // ★ 2026-10-14 第一百一十一批：对账报表（区间多维汇总 + 筛选栏候选）。
-      //   `admin/handler.go:1086` `h.superAdmin(h.handleReportRollup)` ⇒ **要** super_admin。
-      //   ⚠️ ★★ 与上面那张 `reconciliation` 席是**两个不同功能**，标题必须能区分：
-      //     · reconciliation → CostReconciliationView → @/api/costReconciliation（费用对账）
-      //     · report-rollup  → ReportRollupView       → @/api/reportRollup（对账报表）
-      //     两张席都叫「对账」⇒ 靠 nav 标题区分，接线时别接错模块。
+      // 流式连接注册台（live + 注销审计）。**admin 档**
+      // （admin/handler.go:1024-1025 `SetURSMv2` 两条都是 `admin(...)`）⇒ tenant_admin 可用
+      // ⇒ **不设** requiresRole。
+      // ⚠️ 桌面把这条路由标成 `requiresSuper: true`（web/src/router.ts:284）/
+      //   `super: true`（web/src/config/appNav.ts:195）—— **前端比后端严**，
+      //   按纪律以可执行的注册为准。
+      // ★ 数据源是**进程内**状态（domains/streaming.ConnectionRegistry），不是数据库
+      //   ⇒ 本族**没有跨租户查询**（对比批 104/106 那两个真正跨租户的族）。
+      { key: 'connection-registry', to: '/connection-registry', icon: 'server', titleKey: 'nav.connectionRegistry' },
+      // ★ 流量数据地平线（2026-10-14 第一百一十九批；2026-10-15 第 129 批随 r1033 改名）——
+      //   注册 `admin/handler.go:1109` 的 `admin(...)` ⇒ **admin 档**（不设 requiresRole）。
+      // ⚠️ 与批 115/117/118 三席**相反**，而它们并没错：本族没有租户维度，
+      //   但载荷是**平台级全局事实**（六个键无一带租户）
+      //   ⇒ 过度限制的判据是「载荷里有没有别人的东西」，不是「有没有 tenant 条件」。
+      // ⇒ 且**不得**进 `AppDrawer.spec.ts` 的 superAdmin 白名单 —— 加进去那条立刻红。
+      // ⚠️ 第 129 批：席名/路径随端点改名（`/v1-data-horizon` → `/data-horizon`）。
+      { key: 'data-horizon', to: '/data-horizon', icon: 'clock', titleKey: 'nav.dataHorizon' },
+      // 响应格式异常（明细 + 按小时汇总）。★★ **superAdmin 档**
+      //   （admin/handler.go:913-914 两条都是 `h.superAdmin`）⇒ 抽屉席**须设** requiresRole，
+      //   并同步 `src/components/shell/AppDrawer.spec.ts` 的排序白名单。
+      // ★★ 本族是本仓第六次「不隔离」（withAllTenantReadOnlyTx，
+      //   admin/format_anomalies.go:106/:143/:213）：两张表都有 tenant_id 列、
+      //   list 会 SELECT 出来，但 WHERE 从不过滤。
+      //   ★ 与批 104/106 的处置**相反**：那两族是 admin 档 + 不隔离
+      //     ⇒ tenant_admin 能读到跨租户 ⇒ 必须在视图内按段落门控；
+      //     本族是 superAdmin 档 ⇒ **档位本身就挡住了** ⇒ 无需任何段落级门控。
+      // ★ 2026-12-16 目标 IA 对齐轮：PC overview 组收 /format-anomalies
+      //   （appNav.next.ts overview 组第 3 席）⇒ 本席随组迁入 overview。
+      { key: 'format-anomalies', to: '/format-anomalies', icon: 'alert', titleKey: 'nav.formatAnomalies', requiresRole: 'super_admin' },
+      // ★ 错误处理手册（2026-11-25 菜单 PC 对齐轮；PC 端 2026-11-21 落地）。
+      //   ★★★★ 权限档**第三类（过度限制）**，与 ops-overview / platform-settings 同理由：
+      //   注册处 wrap = AdminMiddleware（admin/handler.go:72-74，
+      //   `wrap := func(fn) { return AdminMiddleware(fn, h.pool, h.secret) }`，
+      //   **只认证不检 role**）⇒ 后端 tenant_admin 可读；但 entries / executions
+      //   两表**没有 tenant_id 列**（sql/migrations/startup/995_error_playbook.sql:66/:100
+      //   建表可见）⇒ 载荷是**平台级全局事实** ⇒ 过度限制到 super_admin
+      //   （PC 端菜单同档 super + hideForTenant，web/src/config/appNav.ts data-ops 组）。
+      //   ⇒ 档位本身就是那道门 ⇒ 视图内无需段落级门控。
+      //   ⚠️ 按规矩同步了 AppDrawer.spec.ts 的 superAdmin 白名单（排序钉死）。
+      //   ⚠️ 本席只读：execute / revert / analyze / CRUD 写端点视图一律不碰。
+      // ★ 2026-12-16 目标 IA 对齐轮：PC overview 组收 /admin/error-playbook
+      //   （appNav.next.ts overview 组第 2 席）⇒ 本席随组迁入 overview。
       {
-        key: 'report-rollup',
-        to: '/report-rollup',
-        icon: 'chart',
-        titleKey: 'nav.reportRollup',
+        key: 'error-playbook',
+        to: '/error-playbook',
+        icon: 'alert',
+        titleKey: 'nav.errorPlaybook',
         requiresRole: 'super_admin',
       },
+    ],
+  },
+  // ── 模型与供应商（PC models-providers）────────────────────────────────
+  // PC 该组 = /models + /tenant/models + /providers + FreeLLM 外链。
+  // 移动端 /models 是底栏席不进抽屉；/tenant/models、FreeLLM 无移动席。
+  // MaaS 六席 + 订阅档是移动端「模型服务化」的观察面（PC 端这些能力挂在
+  // operations/commerce），随模型面聚合到这里 —— 移动端按「找什么」归组。
+  {
+    id: 'models-providers',
+    labelKey: 'nav.group.modelsProviders',
+    items: [
+      // 2026-10-06：供应商维度可见性（谁挂了/谁没绑模型/谁被手动停用）。admin 档。
+      { key: 'providers', to: '/providers', icon: 'globe', titleKey: 'nav.providers' },
       // MaaS 本租户钱包。admin 档 ⇒ 不设 requiresRole。
       { key: 'maas-wallet', to: '/maas-wallet', icon: 'user', titleKey: 'nav.maasWallet' },
       // MaaS 租户目录与价目。**admin 档**（/api/maas/** 是 h.admin(...)）⇒ 不设 requiresRole。
@@ -214,15 +361,110 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       },
     ],
   },
-  // ── 供应商与模型（PC models-routing）───────────────────────────────────
-  // 路由/供应商/自动调优闭环/标注与任务档案/凭据监控与探测/模型完整性。
-  // PC 该组的 /models（模型与目录）在移动端是底栏席，不进抽屉。
+  // ── 用量与账单（PC usage-billing）────────────────────────────────────
+  // 移动端的费用/用量/结算观察面。
   {
-    id: 'models-routing',
-    labelKey: 'nav.group.modelsRouting',
+    id: 'usage-billing',
+    labelKey: 'nav.group.usageBilling',
     items: [
-      // 2026-10-06：供应商维度可见性（谁挂了/谁没绑模型/谁被手动停用）。admin 档。
-      { key: 'providers', to: '/providers', icon: 'globe', titleKey: 'nav.providers' },
+      { key: 'usage', to: '/usage', icon: 'chart', titleKey: 'nav.usage' },
+      // ★ 用量成本增强（2026-10-14 第一百二十二批）——
+      //   ★★★★ 权限档**第一类**（有租户维度）：三个端点都按租户过滤
+      //   ⇒ 各租户互相隔离，不是过度限制。
+      //   ★ 但**必须**设 `requiresRole: 'admin'`（不能像同族的 trend-series 那样不设）：
+      //   `h.admin` 无角色下限 + `supportedRole` 接受 `user`
+      //   ⇒ 服务端会把「全部租户的合计」发给普通 user。
+      //   ⇒ `navItemsFor` 的 'admin' 档放行 admin 三档、挡掉 user
+      //   ⇒ ★★ 在后端补上门之前，**这是唯一挡住普通 user 的东西**。
+      {
+        key: 'usage-enhanced',
+        to: '/usage-enhanced',
+        icon: 'chart',
+        titleKey: 'nav.usageEnhanced',
+        requiresRole: 'admin',
+      },
+      // 用量趋势线。**admin 档**（admin/handler.go:1267 的 `h.admin(h.HandleUsageAdmin)`
+      //   前缀子路由，分派 admin/usage.go:60-64）⇒ tenant_admin 可用 ⇒ **不设** requiresRole。
+      // ★ 本族的租户口径是本仓第四种：`statsTenantScope`（admin/stats.go:87-97）对非
+      //   super_admin 强制用 auth.TenantID 并**忽略 tenant_id 参数** ⇒ tenant_admin 天然隔离，
+      //   与批 104（硬编码 tenant）与批 106（有列不接线）相反 ⇒ 不需要段落级门控。
+      { key: 'usage-trend-series', to: '/usage-trend-series', icon: 'chart', titleKey: 'nav.usageTrendSeries' },
+      {
+        key: 'reconciliation',
+        to: '/reconciliation',
+        icon: 'chart',
+        titleKey: 'nav.reconciliation',
+        requiresRole: 'super_admin',
+        requiresCapability: 'cost_reconciliation',
+      },
+      // ★ 2026-10-14 第一百一十一批：对账报表（区间多维汇总 + 筛选栏候选）。
+      //   `admin/handler.go:1086` `h.superAdmin(h.handleReportRollup)` ⇒ **要** super_admin。
+      //   ⚠️ ★★ 与上面那张 `reconciliation` 席是**两个不同功能**，标题必须能区分：
+      //     · reconciliation → CostReconciliationView → @/api/costReconciliation（费用对账）
+      //     · report-rollup  → ReportRollupView       → @/api/reportRollup（对账报表）
+      //     两张席都叫「对账」⇒ 靠 nav 标题区分，接线时别接错模块。
+      {
+        key: 'report-rollup',
+        to: '/report-rollup',
+        icon: 'chart',
+        titleKey: 'nav.reportRollup',
+        requiresRole: 'super_admin',
+      },
+    ],
+  },
+  // ── 身份与租户（PC identity）─────────────────────────────────────────
+  // PC 该组 = /tenants + /orgs + /users + /audit-logs。移动端无 /orgs、
+  // /audit-logs 席；审批三面是租户治理面，随组。
+  {
+    id: 'identity',
+    labelKey: 'nav.group.identity',
+    items: [
+      { key: 'users', to: '/users', icon: 'user', titleKey: 'nav.users', requiresRole: 'admin' },
+      // 租户名录。**`superAdmin` 档**（admin/handler.go:926-927）⇒ 须设。
+      // ★ 这族 handler 内部还额外放行 `admin_key` 角色，中间件那道 requiresRole
+      //   没有建模 ⇒ 移动端无法只用角色字符串判权限，只能靠后端的 403。
+      {
+        key: 'tenants',
+        to: '/tenants',
+        icon: 'user',
+        titleKey: 'nav.tenants',
+        requiresRole: 'super_admin',
+      },
+      // 租户审批配置。★ **admin 档**（wrapAdmin = admin.AdminMiddleware）⇒ tenant_admin 可用
+      // ⇒ **故意不设** requiresRole；设成 super_admin 必须让判据红。
+      {
+        key: 'approval-config',
+        to: '/approval-config',
+        icon: 'check',
+        titleKey: 'nav.approvalConfig',
+      },
+      // 审批队列（运行中的审批实例）。★ **admin 档**（cmd/gateway/main.go:7384-7385 两条
+      // 都是 wrapAdmin）⇒ tenant_admin 可用 ⇒ **故意不设** requiresRole；
+      // 设成 super_admin 必须让判据红。
+      // ★ 不碰 /api/v1/approvals/* 的 approve/reject/resume（真的改审批状态）。
+      {
+        key: 'approval-queue',
+        to: '/approval-queue',
+        icon: 'clock',
+        titleKey: 'nav.approvalQueue',
+      },
+      // 审批人与规则。同样 admin 档，同样**故意不设** requiresRole。
+      {
+        key: 'approval-rules',
+        to: '/approval-rules',
+        icon: 'grid',
+        titleKey: 'nav.approvalRules',
+      },
+    ],
+  },
+  // ── 路由与可靠性（PC reliability）────────────────────────────────────
+  // 路由闸与调优闭环 + 凭据监控与探测族（PC 端探测健康折进凭据监控页签）。
+  // PC 该组的 /routing-v2 / credentials / auto-ops 在移动端拆成观察席；
+  // /models 底栏席不进抽屉。
+  {
+    id: 'reliability',
+    labelKey: 'nav.group.reliability',
+    items: [
       // 2026-10-06：路由检查（只读 explain）从 desktopOnly 收进移动端，抽屉席位。
       // 不占底栏（02 §4 底栏 ≤5 席已满）。admin 档。
       { key: 'routing', to: '/routing', icon: 'search', titleKey: 'nav.routing' },
@@ -397,6 +639,15 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
         titleKey: 'nav.slidingWindow',
         requiresRole: 'super_admin',
       },
+    ],
+  },
+  // ── 安全与合规（PC security）─────────────────────────────────────────
+  // PC 该组 = prompt-injection + pi-analysis + sanitize-rules + model-integrity
+  // + model-credibility。移动端对位 = 注入/合规/脱敏三族 + 模型完整性族。
+  {
+    id: 'security',
+    labelKey: 'nav.group.security',
+    items: [
       // 2026-10-06：模型完整性异常。表现为「请求失败/结果诡异」但不落在节点健康上
       // ——移动端此前完全没这个面，排查只能开电脑。
       // ★ requiresRole: 后端整段 h.superAdmin（admin/handler.go:924-925），tenant_admin 403。
@@ -453,191 +704,27 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
         titleKey: 'nav.modelPolicyAudit',
         requiresRole: 'super_admin',
       },
+      // 脱敏规则：租户管理员可读本租户事件；其余三区在视图内按服务端档位挡。
+      { key: 'sanitize-rules', to: '/sanitize-rules', icon: 'check', titleKey: 'nav.sanitizeRules', requiresRole: 'admin' },
+      // 提示词注入现象面。admin 档（AdminMiddleware）⇒ 不设 requiresRole。
+      { key: 'injection', to: '/injection', icon: 'alert', titleKey: 'nav.injection' },
+      // 提示词注入配置面。admin 档 ⇒ 不设 requiresRole。
+      { key: 'injection-config', to: '/injection-config', icon: 'key', titleKey: 'nav.injectionConfig' },
+      // 输出合规命中与复核。admin 档（AdminMiddleware）⇒ 不设 requiresRole。
+      //（★ 原文件里 request-anomalies 的权限注释曾漂在本席上方 —— 本轮整理归位。）
+      { key: 'compliance-hits', to: '/compliance-hits', icon: 'alert', titleKey: 'nav.compliance' },
+      // 输出合规策略与词库。admin 档 ⇒ 不设 requiresRole。
+      { key: 'compliance-policy', to: '/compliance-policy', icon: 'key', titleKey: 'nav.compliancePolicy' },
     ],
   },
-  // ── 密钥与用户（PC tenant-users）───────────────────────────────────────
-  // PC 该组的 /keys 在移动端是底栏席，不进抽屉；审批三面是租户治理面，随组。
+  // ── 系统设置（PC system）────────────────────────────────────────────
+  // PC 该组 = system-config + proxy + data-lifecycle + modules + compression
+  // + wechat_bot + agents + update-activate + offline-activation + telemetry。
+  // 移动端对位 = 告警 + 运维总览 + 数据生命周期/存储/日志/附件 + 模块/自检/监控
+  // + 免费发现 + 平台设置。
   {
-    id: 'tenant-users',
-    labelKey: 'nav.group.tenantUsers',
-    items: [
-      { key: 'users', to: '/users', icon: 'user', titleKey: 'nav.users', requiresRole: 'admin' },
-      // 租户名录。**`superAdmin` 档**（admin/handler.go:926-927）⇒ 须设。
-      // ★ 这族 handler 内部还额外放行 `admin_key` 角色，中间件那道 requiresRole
-      //   没有建模 ⇒ 移动端无法只用角色字符串判权限，只能靠后端的 403。
-      {
-        key: 'tenants',
-        to: '/tenants',
-        icon: 'user',
-        titleKey: 'nav.tenants',
-        requiresRole: 'super_admin',
-      },
-      // 租户审批配置。★ **admin 档**（wrapAdmin = admin.AdminMiddleware）⇒ tenant_admin 可用
-      // ⇒ **故意不设** requiresRole；设成 super_admin 必须让判据红。
-      {
-        key: 'approval-config',
-        to: '/approval-config',
-        icon: 'check',
-        titleKey: 'nav.approvalConfig',
-      },
-      // 审批队列（运行中的审批实例）。★ **admin 档**（cmd/gateway/main.go:7384-7385 两条
-      // 都是 wrapAdmin）⇒ tenant_admin 可用 ⇒ **故意不设** requiresRole；
-      // 设成 super_admin 必须让判据红。
-      // ★ 不碰 /api/v1/approvals/* 的 approve/reject/resume（真的改审批状态）。
-      {
-        key: 'approval-queue',
-        to: '/approval-queue',
-        icon: 'clock',
-        titleKey: 'nav.approvalQueue',
-      },
-      // 审批人与规则。同样 admin 档，同样**故意不设** requiresRole。
-      {
-        key: 'approval-rules',
-        to: '/approval-rules',
-        icon: 'grid',
-        titleKey: 'nav.approvalRules',
-      },
-    ],
-  },
-  // ── 请求与会话（PC requests-sessions）─────────────────────────────────
-  // 请求日志/链路/瀑布/调度轨迹（排障线）+ 会话族（审计/在线/上下文/分析）
-  // + 请求注册台。PC 该组的会话聚合观测 = /admin/session-analytics/users，
-  // 移动端对位是 /session-analytics（会话分析面）。
-  {
-    id: 'requests-sessions',
-    labelKey: 'nav.group.requestsSessions',
-    items: [
-      // 2026-10-06：请求日志。回答「刚才那次到底发生了什么」——排障起点。admin 档。
-      { key: 'logs', to: '/logs', icon: 'clock', titleKey: 'nav.logs' },
-      // ── 运维排障线（2026-10-07）──────────────────────────────────────────
-      // 这三条构成排障闭环：链路（发生了什么）→ 详情（为什么）→ 流水 / 瀑布（凭据侧与时间侧佐证）。
-      // 全部走 AdminMiddleware（只认证不判角色）⇒ tenant_admin 可用，
-      // 所以 requiresRole **一律不设** —— 按 appNav.ts 末尾的口径，
-      // 只有 super_admin 档端点才需要在这里挡（对比 /integrity）。
-      { key: 'journey', to: '/journey', icon: 'search', titleKey: 'nav.journey' },
-      { key: 'routing-log', to: '/routing-log', icon: 'expand', titleKey: 'nav.routingLog' },
-      { key: 'waterfall', to: '/waterfall', icon: 'play', titleKey: 'nav.waterfall' },
-      { key: 'turns', to: '/turns', icon: 'clock', titleKey: 'nav.turns' },
-      // 2026-10-14 第一百一十二批：单请求调度轨迹。
-      //   ★★ **admin 档，不是 superAdmin**（可执行注册处 `cmd/gateway/main.go:7143-7144`
-      //   传的是 `requestJourneyWrapAdmin` → `admin.AdminMiddleware`，后者**不检查 role**）
-      //   ⇒ **不设** `requiresRole`（tenant_admin 也够用）
-      //   ⇒ 且**不得**进 `AppDrawer.spec.ts` 的 superAdmin 白名单 —— 加进去那条立刻红。
-      //   ⚠️ 这与批 109/110/111 连续三批相反，接线时别照抄那一套。
-      //   ★ 但**租户隔离是真做了**的（`admin/journal_handlers.go:59-67`：
-      //   「角色 × 路径租户」二维，越权返 **404 而非 403**）⇒ 前端无需段落级门控。
-      { key: 'dispatch-journal', to: '/dispatch-journal', icon: 'search', titleKey: 'nav.dispatchJournal' },
-      // ★ 请求动作时间线（2026-10-14 第一百一十八批）——
-      //   注册 `admin/handler.go:1045` 的 `admin(...)` ⇒ 后端 tenant_admin **能**读，
-      //   但该端点**完全没有租户维度**（只按 URL 里的 `request_id` 精确匹配），
-      //   而读**同一个** store 的 `/api/admin/live-stream` **有**租户过滤
-      //   ⇒ 后端不一致 ⇒ 归第三类，只能**过度限制**到 super_admin。
-      // ⇒ 本席**必须**设 `requiresRole: 'super_admin'` 并同步 `AppDrawer.spec.ts` 的排序白名单。
-      // ⚠️ 与批 115 `sliding-window` 同形态：`credential_id` 是全局主键、`request_id` 是
-      //   全局随机 id，两边都是「拿到那个标识就能读到明细」。
-      {
-        key: 'request-actions',
-        to: '/request-actions',
-        icon: 'search',
-        titleKey: 'nav.requestActions',
-        requiresRole: 'super_admin',
-      },
-      // 请求侧异常：上游在拒绝我们的什么请求。**superAdmin 档**（h.superAdmin）
-      // ⇒ tenant_admin 403，必须设 requiresRole 并同步 AppDrawer.spec.ts 白名单。
-      //（★ 原文件里这段注释曾漂在 compliance-hits 席上方 —— 本轮整理归位。）
-      {
-        key: 'request-anomalies',
-        to: '/request-anomalies',
-        icon: 'alert',
-        titleKey: 'nav.anomalies',
-        requiresRole: 'super_admin',
-      },
-      // 待处理响应：有没有卡住的请求。admin 档（admin(...)）⇒ 不设 requiresRole。
-      { key: 'pending-responses', to: '/pending-responses', icon: 'play', titleKey: 'nav.pending' },
-      // 会话审计清单 + 逐轮明细。admin 档（wrapAdmin）⇒ tenant_admin 可用，不设 requiresRole。
-      { key: 'session-audit', to: '/session-audit', icon: 'grid', titleKey: 'nav.sessionAudit' },
-      // 活跃会话（游标分页）。★ superAdmin 后端不加租户过滤 ⇒ 页内按角色说明作用域。
-      { key: 'sessions-online', to: '/sessions-online', icon: 'play', titleKey: 'nav.onlineSessions' },
-      // 会话上下文读面。两条只读**全是 h.admin(...)**（admin/handler.go:1296）
-      // ⇒ **故意不设** requiresRole；设成 super_admin 必须让判据红。
-      // ★ API 前缀是 `/api/system/…`（不是 `/api/admin/`）—— 命名空间与抽屉路径不一致。
-      // ★ `titles/batch` 只读语义却只能 POST；四个写端点本页一律不碰。
-      {
-        key: 'session-context',
-        to: '/session-context',
-        icon: 'grid',
-        titleKey: 'nav.sessionContext',
-      },
-      // 会话分析面。admin 档（admin/handler.go:1091-1094 `admin` 全是 admin(...)）⇒ 不设 requiresRole。
-      { key: 'session-analytics', to: '/session-analytics', icon: 'chart', titleKey: 'nav.sessionAnalytics' },
-      // ★ 轮次列表的筛选候选值（2026-10-15 第一百二十七批）——
-      //   `admin/handler.go:1299` 的 `admin(...)` ⇒ **服务端没有角色下限**
-      //   （`admin := h.admin` → AdminMiddleware，supportedRole 接受 "user"）。
-      //   ★ 'admin' 档两条独立理由：
-      //     （甲）需要：载荷是**租户级聚合清单**（全租户用过的模型/供应商/客户端/负责人/标签），
-      //           不是某个用户自己的数据；
-      //     （乙）不过度限制：每个维度都拼了 tenantWhere ⇒ 租户内数据。
-      //   ★★ 模块头原写「admin 档 ⇒ 抽屉席不设 requiresRole」——**第四个**写下这句错的模块
-      //     （批 121/122/123 已因同一句话返工）。
-      //   ⚠️ 'admin' 档**不得**进 AppDrawer.spec.ts 的 superAdmin 白名单。
-      {
-        key: 'turns-filter-options',
-        to: '/turns-filter-options',
-        // ★ IconName 里**没有** `filter`（类型门会红）⇒ 用 `search`（筛选语义最贴）。
-        icon: 'search',
-        titleKey: 'nav.turnsFilterOptions',
-        requiresRole: 'admin',
-      },
-      // ★ 会话分析筛选项（2026-10-15，第一百二十八批）。
-      //   GET /api/admin/session-analytics/filter-options
-      // ⚠️ 与兄弟席 `turns-filter-options` **可见范围方向相反**，两席不能互相套用：
-      //   · 兄弟：super_admin 也只看**自己租户**（永远拼 tenantWhere）；
-      //   · 本席：`effectiveScopeTenant`（`admin/session_tenant.go:181`）对 super_admin
-      //     返回**空串** ⇒ `if tenantID != ""` 不成立 ⇒ ★★ **super_admin 看的是全部租户的聚合**，
-      //     且这个端点**没有** `?tenant=` 收窄手段。
-      //   ⇒ 视图里对这一档必须显式写明，否则用户会以为「这就是我这个租户的清单」。
-      //
-      // 权限 `requiresRole: 'admin'`：
-      //   （甲）需要 admin：载荷是租户级聚合清单（这个租户所有人跑过的模型/提供商）。
-      //   （乙）不过度限制：除 super_admin 外两条查询都拼了 `AND tenant_id = $1`
-      //        （`admin/session_analytics_top.go:206-209`、`:219-222`）⇒ 租户内数据。
-      // ⚠️ 'admin' 档**不得**进 AppDrawer.spec.ts 的 superAdmin 白名单。
-      {
-        key: 'session-analytics-filter-options',
-        to: '/session-analytics-filter-options',
-        // ★ IconName 里**没有** `funnel`（`AppIcon.vue:8-36` 全名单 27 个，
-        //   `funnel` 只是 AppDrawer.spec.ts:152 里的一个普通字符串字面量，不是图标名）
-        //   ⇒ 用 `search`（筛选语义最贴，与兄弟席一致）。
-        icon: 'search',
-        titleKey: 'nav.sessionAnalyticsFilterOptions',
-        requiresRole: 'admin',
-      },
-      // 流式连接注册台（live + 注销审计）。**admin 档**
-      // （admin/handler.go:1024-1025 `SetURSMv2` 两条都是 `admin(...)`）⇒ tenant_admin 可用
-      // ⇒ **不设** requiresRole。
-      // ⚠️ 桌面把这条路由标成 `requiresSuper: true`（web/src/router.ts:284）/
-      //   `super: true`（web/src/config/appNav.ts:195）—— **前端比后端严**，
-      //   按纪律以可执行的注册为准。
-      // ★ 数据源是**进程内**状态（domains/streaming.ConnectionRegistry），不是数据库
-      //   ⇒ 本族**没有跨租户查询**（对比批 104/106 那两个真正跨租户的族）。
-      { key: 'connection-registry', to: '/connection-registry', icon: 'server', titleKey: 'nav.connectionRegistry' },
-      // ★ 流量数据地平线（2026-10-14 第一百一十九批；2026-10-15 第 129 批随 r1033 改名）——
-      //   注册 `admin/handler.go:1109` 的 `admin(...)` ⇒ **admin 档**（不设 requiresRole）。
-      // ⚠️ 与批 115/117/118 三席**相反**，而它们并没错：本族没有租户维度，
-      //   但载荷是**平台级全局事实**（六个键无一带租户）
-      //   ⇒ 过度限制的判据是「载荷里有没有别人的东西」，不是「有没有 tenant 条件」。
-      // ⇒ 且**不得**进 `AppDrawer.spec.ts` 的 superAdmin 白名单 —— 加进去那条立刻红。
-      // ⚠️ 第 129 批：席名/路径随端点改名（`/v1-data-horizon` → `/data-horizon`）。
-      { key: 'data-horizon', to: '/data-horizon', icon: 'clock', titleKey: 'nav.dataHorizon' },
-    ],
-  },
-  // ── 系统设置（PC data-ops；2026-11-27 非管理员菜单重构轮组名数据运维→系统设置）─────
-  // 安全治理（脱敏/注入/合规）+ 数据生命周期与存储 + 日志运维 + 平台设置/
-  // 模块/自检。PC 该组另有 settings/self-update/proxy 等平台工具页（移动端
-  // 无对应席）与 maintain 外链（归运维平台组，移动端无）。
-  {
-    id: 'data-ops',
-    labelKey: 'nav.group.dataOps',
+    id: 'system',
+    labelKey: 'nav.group.system',
     items: [
       { key: 'alerts', to: '/alerts', icon: 'alert', titleKey: 'nav.alerts' },
       // ★ 运维总览（2026-10-14 第一百一十七批）——
@@ -659,27 +746,6 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
         titleKey: 'nav.opsOverview',
         requiresRole: 'super_admin',
       },
-      // 脱敏规则：租户管理员可读本租户事件；其余三区在视图内按服务端档位挡。
-      { key: 'sanitize-rules', to: '/sanitize-rules', icon: 'check', titleKey: 'nav.sanitizeRules', requiresRole: 'admin' },
-      // 提示词注入现象面。admin 档（AdminMiddleware）⇒ 不设 requiresRole。
-      { key: 'injection', to: '/injection', icon: 'alert', titleKey: 'nav.injection' },
-      // 提示词注入配置面。admin 档 ⇒ 不设 requiresRole。
-      { key: 'injection-config', to: '/injection-config', icon: 'key', titleKey: 'nav.injectionConfig' },
-      // 输出合规命中与复核。admin 档（AdminMiddleware）⇒ 不设 requiresRole。
-      //（★ 原文件里 request-anomalies 的权限注释曾漂在本席上方 —— 本轮整理归位。）
-      { key: 'compliance-hits', to: '/compliance-hits', icon: 'alert', titleKey: 'nav.compliance' },
-      // 输出合规策略与词库。admin 档 ⇒ 不设 requiresRole。
-      { key: 'compliance-policy', to: '/compliance-policy', icon: 'key', titleKey: 'nav.compliancePolicy' },
-      // 响应格式异常（明细 + 按小时汇总）。★★ **superAdmin 档**
-      //   （admin/handler.go:913-914 两条都是 `h.superAdmin`）⇒ 抽屉席**须设** requiresRole，
-      //   并同步 `src/components/shell/AppDrawer.spec.ts` 的排序白名单。
-      // ★★ 本族是本仓第六次「不隔离」（withAllTenantReadOnlyTx，
-      //   admin/format_anomalies.go:106/:143/:213）：两张表都有 tenant_id 列、
-      //   list 会 SELECT 出来，但 WHERE 从不过滤。
-      //   ★ 与批 104/106 的处置**相反**：那两族是 admin 档 + 不隔离
-      //     ⇒ tenant_admin 能读到跨租户 ⇒ 必须在视图内按段落门控；
-      //     本族是 superAdmin 档 ⇒ **档位本身就挡住了** ⇒ 无需任何段落级门控。
-      { key: 'format-anomalies', to: '/format-anomalies', icon: 'alert', titleKey: 'nav.formatAnomalies', requiresRole: 'super_admin' },
       // 压缩可观测（stats/sessions，2026-10-08）。admin 档 ⇒ **不设** requiresRole。
       // 与 /data-flow 配对：那页答「记录怎么分布」，本页答「压缩实际压了多少」。
       // ⚠️ 本页压缩率是 **0-1 比例**，data-flow 的是 **0-100 百分数**，两者不可并列。
@@ -820,24 +886,6 @@ export const DRAWER_GROUPS: readonly NavGroup[] = [
       //   （runs / stats / models —— self_check_runs 有 tenant_id 列却从不引用）
       //   另按 super_admin 门控，settings 与 trigger/availability 保持 admin 档。
       { key: 'self-check', to: '/self-check', icon: 'check', titleKey: 'nav.selfCheck' },
-      // ★ 错误处理手册（2026-11-25 菜单 PC 对齐轮；PC 端 2026-11-21 落地）。
-      //   ★★★★ 权限档**第三类（过度限制）**，与 ops-overview / platform-settings 同理由：
-      //   注册处 wrap = AdminMiddleware（admin/handler.go:72-74，
-      //   `wrap := func(fn) { return AdminMiddleware(fn, h.pool, h.secret) }`，
-      //   **只认证不检 role**）⇒ 后端 tenant_admin 可读；但 entries / executions
-      //   两表**没有 tenant_id 列**（sql/migrations/startup/995_error_playbook.sql:66/:100
-      //   建表可见）⇒ 载荷是**平台级全局事实** ⇒ 过度限制到 super_admin
-      //   （PC 端菜单同档 super + hideForTenant，web/src/config/appNav.ts data-ops 组）。
-      //   ⇒ 档位本身就是那道门 ⇒ 视图内无需段落级门控。
-      //   ⚠️ 按规矩同步了 AppDrawer.spec.ts 的 superAdmin 白名单（排序钉死）。
-      //   ⚠️ 本席只读：execute / revert / analyze / CRUD 写端点视图一律不碰。
-      {
-        key: 'error-playbook',
-        to: '/error-playbook',
-        icon: 'alert',
-        titleKey: 'nav.errorPlaybook',
-        requiresRole: 'super_admin',
-      },
     ],
   },
 ]

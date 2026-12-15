@@ -23,15 +23,17 @@ export const enUS = {
     contract: 'Count inbound requests by tenant and request ID at gateway receipt. Count each confirmed upstream send as an attempt; isolate unknown submission status. Deduplicate sessions by tenant and session key. Internal amounts come from net actual postings, reversals, and adjustments, separately from provider cost estimates and provider-reported amounts. Keep unknown or missing values missing; never fill them with zero. Attribute trusted platform operations to a separate platform client and exclude them from tenant charges.',
   },
   nav: {
-    // ★ 2026-11-20 菜单整理轮：抽屉分组标题 —— 键集与取值跟 zh-CN 的 nav.group
-    //   一一对应（值沿用 PC 端 en-US nav.ts；primary 为移动端首组）。
+    // ★ 2026-12-16 菜单目标 IA 对齐轮：抽屉分组标题。键集与取值跟 zh-CN 的
+    //   nav.group 一一对应（值沿用 PC 端 en-US nav.ts 的 nav.group.*）。
     group: {
       primary: 'Overview & Live',
-      operations: 'Operations',
-      modelsRouting: 'Providers & Models',
-      tenantUsers: 'Keys & Users',
-      requestsSessions: 'Requests & Sessions',
-      dataOps: 'System Settings',
+      overview: 'Overview & Observability',
+      modelsProviders: 'Models & Providers',
+      usageBilling: 'Usage & Billing',
+      identity: 'Identity & Tenants',
+      reliability: 'Routing & Reliability',
+      security: 'Security & Compliance',
+      system: 'System Settings',
     },
     sanitizeRules: 'Sanitize rules',
     maasRates: 'MaaS credit rates',

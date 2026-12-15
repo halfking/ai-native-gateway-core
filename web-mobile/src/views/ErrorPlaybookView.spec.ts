@@ -175,10 +175,10 @@ describe('① 权限档 super_admin（第三类过度限制）', () => {
     expect(navItemsFor([seat!], 'super_admin')).toHaveLength(1)
   })
 
-  it('1-4 ★ 席位归 data-ops 组（与 PC 端同组）', async () => {
+  it('1-4 ★ 席位归 overview 组（与 PC 端同组）', async () => {
     const { DRAWER_GROUPS } = await import('@/config/appNav')
     const group = DRAWER_GROUPS.find((g) => g.items.some((i) => i.key === 'error-playbook'))
-    expect(group?.id).toBe('data-ops')
+    expect(group?.id).toBe('overview')
   })
 })
 

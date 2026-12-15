@@ -23,17 +23,22 @@ export const zhCN = {
     contract: '入站请求按租户与 request ID 在网关接收时计数；上游调用按每次确认发送计 attempt，提交状态不明单列；会话按租户与会话键去重。内部金额以实际过账、冲正和调整净额为准，与供应商估算成本及供应商返回金额分开。未知或缺失值显示为缺失，不补零。可信平台运维调用单独归属平台客户端，不计租户扣费。',
   },
   nav: {
-    // ★ 2026-11-20 菜单整理轮：抽屉分组标题。键名与取值**沿用 PC 端**
-    //   web/src/locales/*/nav.ts 的 nav.group.*（operations/modelsRouting/
-    //   tenantUsers/requestsSessions/dataOps 五组同名同值，两端同一套分类学）；
+    // ★ 2026-12-16 菜单目标 IA 对齐轮：抽屉分组标题。键名与取值**沿用 PC 端**
+    //   web/src/locales/*/nav.ts 的 nav.group.*（overview/modelsProviders/
+    //   usageBilling/identity/reliability/security/system 七组同名同值，两端
+    //   同一套任务面分类学，对齐 PC appNav.next.ts 的 NAV_GROUPS_NEXT）；
     //   primary 是移动端自己的首组（PC 的顶层无组席：总览/实时拓扑/阶段树）。
+    //   旧键 operations/modelsRouting/tenantUsers/requestsSessions/dataOps 已随
+    //   组退役（PC 端目标 IA 里这些组不再存在）。
     group: {
       primary: '总览与实时',
-      operations: '运营管理',
-      modelsRouting: '供应商与模型',
-      tenantUsers: '密钥与用户',
-      requestsSessions: '请求与会话',
-      dataOps: '系统设置',
+      overview: '总览与观测',
+      modelsProviders: '模型与供应商',
+      usageBilling: '用量与账单',
+      identity: '身份与租户',
+      reliability: '路由与可靠性',
+      security: '安全与合规',
+      system: '系统设置',
     },
     sanitizeRules: '脱敏规则',
     maasRates: 'MaaS 积分价',
