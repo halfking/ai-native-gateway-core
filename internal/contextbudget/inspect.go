@@ -417,10 +417,17 @@ func externalTools(value any) bool {
 		// 「input cannot fit the selected bucket budget」—— 而请求其实只有
 		// 几万 token，根本没超预算。近 7 天 73 笔 Codex 请求这样失败。
 		//
-		// ★ 与 `web_fetch` / `file_search` / `code_interpreter` / `code_execution`
-		//   的区别：那些工具的取回内容**不回到客户端手里**，而是直接注入
-		//   上游侧的模型上下文 ⇒ 网关既看不见也量不到 ⇒ 维持 fail-closed。
-		//   （`mcp` 族视部署而定，未逐个核实 ⇒ 维持原判。）
+		// ★ ★★ 2026-12-16（★ 12h 审计轮订正 ★★）：★★ **本段原口径已过期、★ 本轮就地订正** ★★
+		// ★ 原写：「与 `web_fetch` / `file_search` / `code_interpreter` / `code_execution`
+		// ★   的区别：那些工具的取回内容**不回到客户端手里**……⇒ 维持 fail-closed。
+		// ★   （`mcp` 族视部署而定，未逐个核实 ⇒ 维持原判。）」
+		// ★ ⇒ ★ **那段话现在与下面的代码相反** ★ ⇒ ★ 2026-12-15（L432 轮）已把
+		// ★ `file_search` / `code_interpreter` / `mcp_call` **移出** fail-closed
+		// ★ 前缀表（★ 依据见下方 2026-12-15 那块 ★）⇒ ⇒ **当前仍按前缀
+		// ★ fail-closed 的只剩 `web_fetch` 与 `code_execution` 两个** ★ ⇒ ⇒
+		// ★ **口径以代码为准**（★ 下方 `[]string{"web_fetch", "code_execution"}` ★）★★
+		// ★ ★★ 留痕：★ 本轮只订正**注释**、★ **不动判定逻辑**（★ 判定逻辑由
+		// ★   L432 轮的用例如 `internal/contextbudget/budget_test.go` 钉住 ★）★★
 		//
 		// ★ 键级判据**不放行**：googleSearch / urlContext / retrieval 等键是
 		//   Gemini grounding 形态——检索结果由**上游**直接注入模型上下文，

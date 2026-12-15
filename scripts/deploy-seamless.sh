@@ -702,6 +702,10 @@ host_switch_upstream_verified() {
   local attempts="${NGINX_SWITCH_ATTEMPTS:-6}"
   local delay="${NGINX_SWITCH_RETRY_DELAY:-5}"
   local i=1 detail="" backup=""
+  # ★★★ 2026-12-16（★ 12h 审计轮修 ★★★）：★★ **每次调用先把「路由是否已回到旧端口」清零** ★★
+  #   ⇒ 绝不允许上一次调用的 verdict 泄漏到这一次（★ 否则调用方会拿着陈旧的
+  #   「已恢复」去停候选 ⇒ 又是一次全量 502 ★）。
+  NGINX_ROUTE_RESTORED=0
 
   # ① 记下切流前的片段内容（失败时原样还原）
   backup=$(remote_ssh "cat '$fragment' 2>/dev/null || true")
@@ -730,10 +734,35 @@ host_switch_upstream_verified() {
     i=$((i+1))
   done
 
-  # 全部尝试失败 ⇒ 还原片段（回到切流前的内容；nginx 生效配置本来就还是旧的）
+  # 全部尝试失败 ⇒ 还原片段（回到切流前的内容）并**让 nginx 重新加载**
   if [[ -n "$backup" ]]; then
     remote_ssh "printf '%s\n' '$backup' > '$fragment.tmp' && mv -f '$fragment.tmp' '$fragment'" || true
-    err "[$label] 切流失败（$attempts 次尝试）⇒ upstream 片段已还原为切流前的内容"
+    # ★★★ 2026-12-16（★ 12h 审计轮修 ★★★）：★★★ **还原必须 reload ＋ 读回** ★★★
+    #   ★ 原写「nginx 生效配置本来就还是旧的」⇒ ★ **只对「reload 从未成功」成立** ★
+    #   ★ ⇒ 「reload 成功、但 `nginx -T` 读回没匹配上」的**半切换态**里、★ nginx
+    #   ★   的**生效配置仍指向候选端口** ⇒ ★ 只还原**片段文件**（不 reload）⇒ ★
+    #   ★   **文件说旧、流量走新** ⇒ ★ ⇒ 调用方据此停候选 ⇒ ★ **全量 502** ★
+    #   ★   （★ 这正是 154 事故的形态 ★）⇒ ⇒ 本轮把还原补成「**reload ＋ 读回确认**」★★
+    #   ★ ★★ 旧实现（★ `deploy-lib/zero-downtime.sh` 的还原分支 ★）本来就是
+    #   ★ ★★ `mv -f '$old' '$fragment'; $nginx_test && $nginx_reload` ★★ ⇒ ★ 新实现在
+    #   ★ ★★ 这条腿上**比旧实现少了一步 reload** ⇒ ★ ⇒ 本轮补回（★ 属回归修 ★）★★
+    #   ★ ★★ 判据：★ 还原后 **reload 成功** ＋ **读回生效配置里确实是旧端口** ⇒
+    #   ★ ★★ 才算「路由已回到旧端口」⇒ ★ 调用方才可以停候选（★ **不确认 ⇒ 一律
+    #   ★ ★★ 不许停** ★★ ⇒ 宁可「版本没回退」也不制造 502 ★★）★★
+    local old_port="" restored=0
+    old_port="$(printf '%s\n' "$backup" | grep -oE '127\.0\.0\.1:[0-9]+' | head -1 | cut -d: -f2 | tr -d '[:space:]')"
+    if [[ -n "$old_port" ]] \
+       && remote_ssh "nginx -t 2>&1" >/dev/null 2>&1 \
+       && remote_ssh "nginx -s reload 2>&1" >/dev/null 2>&1 \
+       && remote_ssh "nginx -T 2>/dev/null | grep -q '127.0.0.1:$old_port'"; then
+      restored=1
+    fi
+    if [[ "$restored" -eq 1 ]]; then
+      NGINX_ROUTE_RESTORED=1
+      err "[$label] 切流失败（$attempts 次尝试）⇒ upstream 片段已还原 ＋ nginx 已 reload ＋ 生效配置读回确认回到旧端口 $old_port"
+    else
+      err "[$label] 切流失败（$attempts 次尝试）⇒ upstream 片段已还原为切流前的内容，但**生效配置未确认回到旧端口**（★ 旧端口读数＝${old_port:-未知} ★）⇒ ⇒ 调用方**不得停候选**"
+    fi
   else
     err "[$label] 切流失败（$attempts 次尝试）⇒ 切流前没有片段可还原，片段保留为本次写入值，请人工核对"
   fi
@@ -772,7 +801,7 @@ _bluegreen_abort() {
   else
     err "★★ 路由未能恢复到旧端口 $old_port ★★"
     err "★★ ⇒ nginx 仍指向候选端口 $candidate_port ⇒ **候选实例必须保持运行**（否则全量 502）★★"
-    err "★★ ⇒ 人工处置：目标机执行 `nginx -T | grep 127.0.0.1` 看生效上游、`systemctl status $candidate_service` 看候选实例 ★★"
+    err "★★ ⇒ 人工处置：目标机执行 \`nginx -T | grep 127.0.0.1\` 看生效上游、\`systemctl status $candidate_service\` 看候选实例 ★★"
   fi
   if [[ "$route_restored" -eq 1 ]]; then
     if [[ -n "$old_version" ]]; then
@@ -1946,12 +1975,32 @@ do_deploy() {
   fi
   # ★ 切流走「重试 ＋ nginx -T 读回验证 ＋ 失败即还原」★（★ L433 ★）
   if ! host_switch_upstream_verified "$upstream_fragment" "$candidate_port" "switch"; then
-    zd_stop_candidate "$SSH_CMD" "$candidate_service"
-    remote_ssh "rm -f '$REMOTE_ROOT/slots/$candidate_port' '$REMOTE_ROOT/run/candidate-port'" || true
-    if [[ -n "$old_version" ]]; then
-      remote_ssh "set -e; ln -sfn '$REMOTE_ROOT/releases/$old_version' '$REMOTE_ROOT/current'; ln -sfn '$REMOTE_ROOT/current/$BIN_NAME' '$REMOTE_ROOT/$BIN_NAME'; ln -sfn '$REMOTE_ROOT/current/web' '$REMOTE_ROOT/web'; ln -sfn '$REMOTE_ROOT/current/web-mobile' '$REMOTE_ROOT/web-mobile'; ln -sfn '$REMOTE_ROOT/current/version.json' '$REMOTE_ROOT/version.json'" || true
+    # ★★★ 2026-12-16（★ 12h 审计轮修 ★★★）：★★★ **不许无条件停候选** ★★★
+    #   ★ 原写（无条件）：★ `zd_stop_candidate` ＋ 打印「旧 upstream 已恢复」★★
+    #   ★ ⇒ ★ **违反被调函数自己的契约**（★ `host_switch_upstream_verified` 的
+    #   ★   头注释逐字写着「失败即还原……**由调用方决定能不能停候选**（见
+    #   ★   `_bluegreen_abort`）」★）★★ ⇒ ★ 而且**还原当时并没有 reload
+    #   ★   nginx** ⇒ ★ 「reload 已成功、`nginx -T` 读回没匹配上」的**半切换态**
+    #   ★   里 nginx 的**生效配置仍指向候选端口** ⇒ ★ 此时停候选 ⇒ ★ **全量
+    #   ★   502**（★ 154 现场形态 ★）★★
+    #   ★ ⇒ ★ 本轮按「**生效配置是否已确认回到旧端口**」分流：★★
+    #   ★   ① 已确认 ⇒ 才停候选 ＋ 还原符号链接（★ 与旧行为一致 ★）；
+    #   ★   ② 未确认 ⇒ **保留候选实例运行**（★ nginx 还指着它 ★）＋ 落
+    #   ★      `ABORT-ROUTE-UNRESTORED` 标记 ＋ 报人工处置命令 ★
+    #   ★   （★ 语义与 `_bluegreen_abort` 的「路由没恢复 ⇒ 不许停候选」同款 ★★）
+    if [[ "${NGINX_ROUTE_RESTORED:-0}" == "1" ]]; then
+      zd_stop_candidate "$SSH_CMD" "$candidate_service"
+      remote_ssh "rm -f '$REMOTE_ROOT/slots/$candidate_port' '$REMOTE_ROOT/run/candidate-port'" || true
+      if [[ -n "$old_version" ]]; then
+        remote_ssh "set -e; ln -sfn '$REMOTE_ROOT/releases/$old_version' '$REMOTE_ROOT/current'; ln -sfn '$REMOTE_ROOT/current/$BIN_NAME' '$REMOTE_ROOT/$BIN_NAME'; ln -sfn '$REMOTE_ROOT/current/web' '$REMOTE_ROOT/web'; ln -sfn '$REMOTE_ROOT/current/web-mobile' '$REMOTE_ROOT/web-mobile'; ln -sfn '$REMOTE_ROOT/current/version.json' '$REMOTE_ROOT/version.json'" || true
+      fi
+      err "Nginx 切流失败，旧 upstream 已恢复（★ 生效配置已读回确认 ★）"
+    else
+      warn "★ 切流失败且**生效配置未确认回到旧端口** ⇒ **保留候选实例运行**（★ 否则 nginx 指向已停端口 ⇒ 全量 502 ★）★"
+      remote_ssh "printf 'route-restore-failed port=%s reason=%s at %s\n' '$candidate_port' 'switch-failed' \"\$(date -Is)\" > '$REMOTE_ROOT/run/ABORT-ROUTE-UNRESTORED'" || true
+      err "Nginx 切流失败；**生效上游未确认回到旧端口** ⇒ 候选实例保持运行（★ 未停候选、未删槽位、未改符号链接 ★）"
+      err "人工处置：目标机执行 \`nginx -T | grep 127.0.0.1\` 看生效上游、\`systemctl status $candidate_service\` 看候选实例"
     fi
-    err "Nginx 切流失败，旧 upstream 已恢复"
     exit 1
   fi
   # Confirm the real Nginx path serves the candidate before changing the

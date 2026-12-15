@@ -4269,8 +4269,22 @@ ledger_artifact_probe "058_team_budgets.sql" \
   "to_regclass('public.team_budgets') IS NOT NULL AND to_regclass('public.idx_team_budgets_team_id') IS NOT NULL AND (SELECT count(*) FROM pg_constraint WHERE conname = 'team_budgets_team_id_key' AND conrelid = to_regclass('public.team_budgets')) = 1 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '058') = 1"
 # ★ 366 的产物 = subscription_plans 表 + billing_configs 三列 + 两个索引 + 5 条种子套餐
 #   ★ 种子计数是内容探针（种子写入方只有本迁移，行数只会 >=5）
+#   ★ ★★ 2026-12-16（★ 12h 审计轮修 ★★）：★ **billing_configs 段改形状容错** ★
+#   ★   缘起：★ 本迁移（★ 1015 ★）已按**目标表真实形状**分支 —— ★ 252 PG 上
+#   ★     `public.billing_configs` **根本不存在**（★ 实测 0 行、★ 台账却记着 1008
+#   ★     已 applied ⇒ 库与台账不一致 ★）⇒ ⇒ 迁移把该段整段跳过（★ DO 块守卫 ★）★★
+#   ★   而【本探针】仍**无条件**要求 `idx_billing_configs_plan` 与那 3 列 ⇒ ★ ⇒
+#   ★   ★★ **探针与迁移自相矛盾** ★★ ⇒ ★ 首次投递不触发（★ 首次不走 skip 分支、
+#   ★     不进探针范围 ★）⇒ ★ **第二轮部署必被拦**（★ 命中 sha ⇒ 进
+#   ★     `sha_matched_markers` ⇒ 探针跑 ⇒ 判 ≠ 't' ⇒ exit 5 ★）⇒ ★ ⇒
+#   ★   ★★ **154／245（共享 252 PG）的下一轮部署会被这道探针拦死** ★★ ★
+#   ★   修法：★ billing_configs 段改为「**表不存在 ⇒ 该段整体跳过**」的同款口径 ★
+#   ★     （★ 与迁移的 DO 块守卫**逐字对齐** ★）⇒ ★ 表存在时**仍然是满强度校验** ★
+#   ★     （★ 索引 ＋ 3 列都在 ★）⇒ ★ **不放松任何「表存在」场景的判据** ★
+#   ★   ★★ 并且把 `::regclass` 常量 cast 全部换成 `to_regclass`（★ 常量 cast 在
+#   ★     **计划期**求值 ⇒ 表不存在时**直接 ERROR**、★ AND 短路救不了 ★）★★
 ledger_artifact_probe "1015_subscription_plans_commerce_columns.sql" \
-  "to_regclass('public.subscription_plans') IS NOT NULL AND to_regclass('public.idx_subscription_plans_active') IS NOT NULL AND to_regclass('public.idx_subscription_plans_type') IS NOT NULL AND to_regclass('public.idx_subscription_plans_plan_code') IS NOT NULL AND to_regclass('public.idx_billing_configs_plan') IS NOT NULL AND (SELECT count(*) FROM pg_attribute WHERE attrelid='public.subscription_plans'::regclass AND attname IN ('plan_code','plan_type','display_name','description','features','billing_mode','base_price_cents','currency','monthly_quota','overage_rate_cents','window_quotas','is_active','is_featured','display_order') AND NOT attisdropped) = 14 AND (SELECT count(*) FROM pg_attribute WHERE attrelid='public.billing_configs'::regclass AND attname IN ('subscription_plan_id','plan_started_at','plan_expires_at') AND NOT attisdropped) = 3 AND (SELECT count(*) FROM public.subscription_plans) >=5 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '1015') = 1"
+  "to_regclass('public.subscription_plans') IS NOT NULL AND to_regclass('public.idx_subscription_plans_active') IS NOT NULL AND to_regclass('public.idx_subscription_plans_type') IS NOT NULL AND to_regclass('public.idx_subscription_plans_plan_code') IS NOT NULL AND (SELECT count(*) FROM pg_attribute WHERE attrelid=to_regclass('public.subscription_plans') AND attname IN ('plan_code','plan_type','display_name','description','features','billing_mode','base_price_cents','currency','monthly_quota','overage_rate_cents','window_quotas','is_active','is_featured','display_order') AND NOT attisdropped) = 14 AND (to_regclass('public.billing_configs') IS NULL OR (to_regclass('public.idx_billing_configs_plan') IS NOT NULL AND (SELECT count(*) FROM pg_attribute WHERE attrelid=to_regclass('public.billing_configs') AND attname IN ('subscription_plan_id','plan_started_at','plan_expires_at') AND NOT attisdropped) = 3)) AND (SELECT count(*) FROM public.subscription_plans) >=5 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '1015') = 1"
 # Retire the legacy sequence-wide marker so it cannot mask future appends.
 psql_query "DELETE FROM public.gateway_db_revision_sequences WHERE sequence_name='${sequence_name}'"
 printf 'database revision sequence completed successfully: %s\n' "$sequence_name"

@@ -405,6 +405,16 @@ def main():
     if args.check:
         cur = open(args.check, encoding='utf-8').read().split('\n')
         cur = [l for l in cur if l.strip() and not l.startswith('#')]
+        # ★★★ 2026-12-16（★ 12h 审计轮修 ★★）：★★ **表头必须从两侧同时剔除** ★★
+        #   旧写法：`cur` 侧**保留**表头行（★ 表头不以 '#' 开头 ★）⇒ 而 `new` 侧
+        #   用 `[1:]` **剔掉了**表头 ⇒ ⇒ **两侧口径不对称** ⇒ ⇒ 差集 `only_cur`
+        #   **恒含表头那一行** ⇒ ⇒ ★ **`--check` 恒返回 1（恒红）** ★ ⇒ ⇒
+        #   仓内所有「`--check` 实测绿」的读数其实是「**仍不匹配 0 个**为真、
+        #   **但退出码是 1**」被读成了绿（★ 例如 6bbf275fce 的提交说明 ★）。
+        #   ⇒ 本轮把表头从 `cur` 侧也剔除 ⇒ ⇒ 两侧口径对齐 ⇒ ⇒ 退出码**重新有意义**。
+        #   （★ 表头行 = `file\tsnapshot_sha\t…` ★ ⇒ 按「首列是不是 file」判定 ★）
+        header = 'file\tsnapshot_sha'
+        cur = [l for l in cur if not l.startswith(header)]
         new = [l for l in text.split('\n') if l.strip()][1:]
         cs = set(cur)
         ns = set(new)

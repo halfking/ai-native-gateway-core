@@ -205,6 +205,45 @@ else
   ok "_bluegreen_abort 不再走 zd_switch_upstream（改走带验证的切流）"
 fi
 
+# ── [7] 结构守卫：切流失败分支不得无条件停候选 ────────────────────────────
+echo "[7] 结构守卫：do_deploy 的切流失败分支必须按「生效配置是否已回到旧端口」分流"
+BRANCH="$(sed -n '/if ! host_switch_upstream_verified/,/^  fi$/p' "$ENGINE")"
+if [[ -z "$BRANCH" ]]; then
+  bad "提取不到 do_deploy 的切流失败分支（★ 分支形态被搬走了 ★）"
+elif printf '%s' "$BRANCH" | grep -q 'NGINX_ROUTE_RESTORED'; then
+  ok "切流失败分支按 NGINX_ROUTE_RESTORED 分流（★ 不再无条件停候选 ★）"
+else
+  bad "切流失败分支没有按 NGINX_ROUTE_RESTORED 分流 ⇒ 无条件停候选 ⇒ nginx 可能指向已停端口 ⇒ 全量 502"
+fi
+if printf '%s' "$BRANCH" | grep -q 'ABORT-ROUTE-UNRESTORED'; then
+  ok "切流失败分支在路由未恢复时落 ABORT-ROUTE-UNRESTORED 标记"
+else
+  bad "切流失败分支缺 ABORT-ROUTE-UNRESTORED 标记 ⇒ 运维看不到异常"
+fi
+
+# ── [8] 行为：路由未确认恢复 ⇒ 不许停候选（不许制造 502）──────────────────
+echo "[8] 行为：切流失败且生效配置未回到旧端口 ⇒ 不许停候选"
+reset_host
+log_state "nginx_t_fail=99"   # ★ nginx -t 一直失败 ⇒ 切流必败、还原后的 reload 也失败
+BRANCH="${BRANCH//exit 1/return 1}"
+do_deploy_switch_failure_branch() { eval "$(load_fn "$BRANCH")"; }
+upstream_fragment="$FRAG"; candidate_port=8782; candidate_service="svc-canary@8782"; old_version="old"
+NGINX_SWITCH_ATTEMPTS=2 NGINX_SWITCH_RETRY_DELAY=0 \
+  do_deploy_switch_failure_branch >/dev/null 2>&1
+stops="$(state_get 'stops')"
+if [[ "${stops:-0}" -eq 0 ]]; then ok "候选实例未被停止（stops=0）⇒ 不会 502"; else bad "候选实例被停了（stops=${stops}）⇒ nginx 会指向死端口"; fi
+if [[ "$(state_get 'marker')" == "1" ]]; then ok "已写 ABORT-ROUTE-UNRESTORED 标记"; else bad "缺 ABORT-ROUTE-UNRESTORED 标记 ⇒ 运维看不到异常"; fi
+
+# ── [9] 行为：路由**已确认**恢复 ⇒ 才停候选（不许过度保守）────────────────
+echo "[9] 行为：切流失败但生效配置已确认回到旧端口 ⇒ 停候选"
+reset_host
+log_state "nginx_t_fail=2"    # ★ 两次切流尝试都失败；第 3 次（还原后的 reload）成功
+NGINX_SWITCH_ATTEMPTS=2 NGINX_SWITCH_RETRY_DELAY=0 \
+  do_deploy_switch_failure_branch >/dev/null 2>&1
+stops="$(state_get 'stops')"
+if [[ "${stops:-0}" -ge 1 ]]; then ok "路由已确认恢复 ⇒ 候选实例已停（stops=${stops}）"; else bad "路由已恢复却没停候选（stops=${stops}）⇒ 旧实例抢不到流量"; fi
+if printf '%s' "$(state_get 'effective')" | grep -q "127.0.0.1:8781"; then ok "生效上游已回到旧端口 8781"; else bad "生效上游没回到旧端口：$(state_get 'effective')"; fi
+
 echo ""
 echo "PASS=${PASS} FAIL=${FAIL}"
 [[ "${FAIL}" -eq 0 ]] || exit 1
