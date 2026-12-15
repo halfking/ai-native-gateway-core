@@ -114,7 +114,7 @@ HTTP/SSE → middleware chain → protocol/IR normalization → session assignme
 | `bg/` | Background workers — probing, lifecycle cleanup, stats aggregation, partition maintenance |
 | `storage/` | Dual-mode storage factory (`full`: PG+Redis / `lite`: SQLite+files+in-proc KV) |
 | `internal/` | Cross-cutting infra — IR, vendor strip, session mirror, outbox, telemetry… |
-| `sql/migrations/` + `db/migrations/` | Idempotent migrations (startup series currently at 1014) |
+| `sql/migrations/` + `db/migrations/` | Idempotent migrations (startup series currently at 1015) |
 | `installer/` | Standalone cross-platform installer / upgrader module |
 | `scripts/`, `deploy/` | Build, deploy, mirror, and verification tooling |
 
@@ -304,7 +304,7 @@ sudo dnf install llm-gw-installer
 brew install kxpms/tap/llm-gateway-installer
 
 # npm (for developers)
-npm install -g @kxpms/llm-gw-installer
+npm install -g @kaixuan/llm-gw-installer
 ```
 
 #### 🎯 Installation Features
@@ -413,10 +413,13 @@ llm-gw-installer --force --yes install --mode lite
 #### Option A: Docker Compose (recommended, < 10 minutes)
 
 ```bash
-# Full mode (PostgreSQL + Redis): production multi-replica ready
+# Full mode (PostgreSQL + Redis): self-contained local stack, NOT for production
 docker compose -f docker-compose.quickstart.yml up -d
 
-# Lite mode (SQLite + local files): single-process, zero external dependencies
+# Full mode (PostgreSQL + Redis) with an EXTERNAL PostgreSQL + monitoring stack:
+# docker-compose.yml only defines llm-gateway/prometheus/grafana and REQUIRES
+# LLM_GATEWAY_DATABASE_URL to be set; the image ships config.example.yaml
+# (storage_mode: "full"), so this is not the SQLite/lite stack.
 docker compose -f docker-compose.yml up -d
 ```
 
@@ -424,7 +427,7 @@ Navigate to `http://localhost:8781/admin` for the web UI (default credentials
 printed in startup logs). By default:
 
 - **Full mode**: API on `localhost:8781`, PostgreSQL on `5432`, Redis on `6379`
-- **Lite mode**: API on `localhost:8781`, data persisted in `./data/lite-storage/`
+- **Lite mode**: API on `localhost:8781`, data persisted in `./data/llm-gateway.db` (SQLite), with `./data/session_bodies`, `./data/cache` and `./data/request_logs` alongside it — see `lite_storage` in `config.example.yaml`
 
 #### Option B: Build from source
 
@@ -436,7 +439,8 @@ printed in startup logs). By default:
 
 # 2. Configure
 cp .env.example .env
-# Edit .env: set DB credentials and LLM_GATEWAY_MODE=full or lite
+# Edit .env: set DB credentials and LLM_GATEWAY_STORAGE_MODE=full or lite
+# (LLM_GATEWAY_MODE is a different knob — the admin UI work mode, simple|expert)
 
 # 3. Build & migrate
 go build -o llm-gateway cmd/gateway/main.go
@@ -474,7 +478,7 @@ The installer's own README ([installer/README.md](installer/README.md)) covers:
 - Upgrade path (`install` on an existing directory preserves secrets/config and
   applies pending migrations only)
 - Environment probing (`doctor` pre-flight check)
-- Rollback (`restore --snapshot <timestamp>`)
+- Rollback (`upgrade --action rollback`)
 - Multi-environment deploys (custom install dirs, env vars, alternate DB targets)
 
 The same installer is published as:
