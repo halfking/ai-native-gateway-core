@@ -293,11 +293,15 @@ func TestWebSearchToolFamilyIsNotUncountable(t *testing.T) {
 //	⇒ 只有「键级判据真的先于前缀放行生效」时才成立。
 func TestOtherExternalToolsStillFailClosed(t *testing.T) {
 	for _, body := range []string{
+		// ★ ★★ 2026-12-15（★ 一次性树上的验证性实施 ★★）：★★
+		// ★ ★· `file_search` / `code_interpreter` / `mcp` **移出**本清单 ★★
+		// ★ ★· 理由：★ 它们的取回明文**回传客户端**（★ mcp_call.output ★
+		// ★ ★· / file_search_call.results[].text / code_interpreter_call.outputs[].logs ★★）
+		// ★ ★· ⇒ 网关**看得见** ⇒ **可计量** ⇒ 与 web_search 族同款 ★★
+		// ★ ★· ⇒ 仍留 fail-closed 的：**web_fetch** 与 **code_execution** ★★
+		// ★ ★·   （★ 仓内**无回传 item 形态** ⇒ 取回内容直接注入上游上下文 ★★）
 		`{"input":"hi","tools":[{"type":"web_fetch"}]}`,
-		`{"input":"hi","tools":[{"type":"file_search"}]}`,
-		`{"input":"hi","tools":[{"type":"code_interpreter"}]}`,
 		`{"input":"hi","tools":[{"type":"code_execution"}]}`,
-		`{"input":"hi","tools":[{"type":"mcp"}]}`,
 		// 键级判据优先：type 是 web_search 族，但形态是 Gemini grounding
 		// ⇒ 上游直接注入 ⇒ 必须 fail-closed。
 		`{"input":"hi","tools":[{"type":"web_search","googleSearch":{}}]}`,

@@ -430,8 +430,15 @@ func externalTools(value any) bool {
 		// ⇒ 放行 web_search 族的实现形态：跳过**前缀**判据这一项，但
 		//   **键级**判据照常执行（故 googleSearch + web_search 的组合仍
 		//   fail-closed）。
+		// ★ ★★ 2026-12-15（★ 一次性树上的**验证性实施** ★★）：★★
+		// ★ ★★ 放行「取回明文回传客户端 ⇒ 网关能计量」的族 ★★
+		// ★ ★★ （★ mcp / file_search / code_interpreter ★）★★
+		// ★ ★★ 依据：`security/sanitize/input_protocols.go` 的输入协议白名单
+		// ★ ★★ ⇒ 它们的取回明文（mcp_call.output / file_search_call.results[].text
+		// ★ ★★ / code_interpreter_call.outputs[].logs）**都回传客户端** ⇒
+		// ★ ★★ ⇒ 网关看得见 ⇒ **可计量** ⇒ 与 web_search 族同款。
 		if !strings.HasPrefix(typ, "web_search") {
-			for _, prefix := range []string{"web_fetch", "file_search", "code_interpreter", "code_execution", "mcp"} {
+			for _, prefix := range []string{"web_fetch", "code_execution"} {
 				if strings.HasPrefix(typ, prefix) {
 					return true
 				}

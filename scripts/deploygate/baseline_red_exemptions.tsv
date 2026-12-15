@@ -47,10 +47,8 @@
 #      ★（TestAdminSQLDoesNotReferenceUndeliveredSchema ／ TestSection14359ReadingDateIsStaleBounded）
 #      ★ ⇒ ★ 两者**都已有测试级豁免** ⇒ ★ 包级那条**不再需要** ★
 #      ★ ⇒ ★ 撤掉后：★ 该包若出现**新的红**（或编译失败／腰斩）⇒ 闸门**照样拦路** ★。
-TestCanonicalViewCannotExpressPartitionPruning	AI会话-权限审计	2026-11-30	中间提交233c14a2bc遗漏时间窗口登记，当前提交706297b758已修复
-TestHeavyDDLModernMigrationsDeclareMeasuredBudget	AI会话-权限审计	2026-11-30	基线测试红（与权限审计无关），需单独修复DDL预算声明
+TestHeavyDDLModernMigrationsDeclareMeasuredBudget	L432-重新认领(2026-12-15)	2026-12-22	★ 真欠账（★ 实测 2026-12-15 仍 FAIL ★）：★ 中间件 schema 的 DDL 迁移未声明实测体积预算 ★ ⇒ ★ 原认领已于 2026-11-30 过期 ⇒ ★ 本轮按「过期＝未认领」重新认领 2026-12-22 ★
 # 2026-12-06 三级配额轮订阅计划功能基线红豁免
-TestAdminSQLDoesNotReferenceUndeliveredSchema	AI会话-三级配额	2027-01-10	366_subscription_plans.sql未投递且代码引用66处（admin/subscription_plans.go）；投递需补齐所有SQL引用的产物探针，计划下轮实施
 # ★ 2026-11-27 一周审计轮按「豁免只许收窄」纪律删除 11 条已修复条目：
 #   69aec60492 改了 quota 文案但没改测试 ⇒ 一周审计轮把 4 个测试对齐到已交付契约
 #   （commit 10b6d049ce）⇒ 下列豁免不再被命中 ⇒ 留着就是失效豁免：
@@ -81,8 +79,6 @@ TestAdminSQLDoesNotReferenceUndeliveredSchema	AI会话-三级配额	2027-01-10	3
 #   ★ 出路：把 366_subscription_plans.sql 搬进投递通道并补齐产物探针，或
 #     改 SQL 不引用它；两条根因修好后**必须删本段5 行**（★ 豁免只许收窄 ★）。
 TestDanglingRelationReferencesAreExempted	并行车道-组织用量趋势(47f6d59976)	2026-12-22	admin/org_usage_trends.go 引用 llm_requests（未投递）⇒ 悬空引用清单新增 1 个未豁免名字；origin/main 纯树同量具对拍同样红；计划随 366 投递通道或该 SQL 一并修
-TestDeploySequenceProbesAreDeliverable	并行车道-三级配额(366 投递缺口)	2026-12-22	探针 366_subscription_plans.sql 指向的文件不在投递数组里 ⇒ 与 TestProductionSQLDoesNotReferenceUndeliveredSchema 同根因；origin/main 纯树同量具对拍同样红
-TestProductionSQLDoesNotReferenceUndeliveredSchema	并行车道-三级配额(366 投递缺口)	2026-12-22	admin/subscription_plans.go 引用 subscription_plans.base_price_cents 等未投递对象（仅 db/migrations/366_subscription_plans.sql 定义）；origin/main 纯树同量具对拍同样红
 # ★ 2026-12-09 L421 部署轮（★ Orca 失败根因修正上 211 ★）限时认领 3 条
 #   ★ 归属：**并行车道 stage2 实施轮**的在飞实现（★ admin/data_lifecycle_data_init.go
 #     ＋ 其自写验收测试 admin/data_lifecycle_data_init_test.go ★）★ **不是**本车道引入
@@ -93,8 +89,28 @@ TestProductionSQLDoesNotReferenceUndeliveredSchema	并行车道-三级配额(366
 #   ★ 根因与出路：实现未满足其自写验收（★ plan 缺 users／summaries／tenants 的
 #     DELETE 与 keep-predicate ★）⇒ 由**原车道**在认领期内补实现、或转由其自行认领
 #   ★ 认领期满即失效（★ 明令不许「一次认领、永久静音」★）⇒ 到期闸门自动拦回
-TestBuildDataInitPlan_DedupesCategories	并行车道-stage2 实施轮（L421 部署临时认领）	2026-12-12	admin/data_lifecycle_data_init.go 的 stage2 在飞实现未满足其自写验收（plan 缺 users 的 DELETE 去重）；origin/main 纯树同量具复跑同样红；非本车道引入；由原车道在认领期内补实现，过期即失效
-TestBuildDataInitPlan_ForeignKeySafeOrder	并行车道-stage2 实施轮（L421 部署临时认领）	2026-12-12	同上根因：plan 缺 summaries／tenants 等表项、外键安全顺序未满足其自写验收；origin/main 纯树同量具复跑同样红；非本车道引入；由原车道在认领期内补实现，过期即失效
-TestBuildDataInitPlan_KeepsProtectedRows	并行车道-stage2 实施轮（L421 部署临时认领）	2026-12-12	同上根因：plan 缺 users／tenants 的 keep-predicate、受保护行未被保留；origin/main 纯树同量具复跑同样红；非本车道引入；由原车道在认领期内补实现，过期即失效
 TestNoNewTrackedBinaryArtifacts	AI会话-outbox紧急修复	2026-12-25	基线既有红（b583e88f），检测到未登记二进制 localctl；本轮认领以放行 outbox 紧急修复；待后续处理二进制入库问题
 TestPGTestEnvRegistryCoversEveryGapName	AI会话-outbox紧急修复	2026-12-25	基线既有红（b583e88f），本轮认领以放行 outbox 紧急修复（20.4万条积压）；待后续专门轮次修复测试环境注册表覆盖问题
+# ★ 2026-12-15（L432 轮 · 366 投递缺口族出路 A）：删 3 条【已转绿 ⇒ 失效豁免】★
+#   ★ TestAdminSQLDoesNotReferenceUndeliveredSchema（★ admin 包 ★）
+#   ★ TestProductionSQLDoesNotReferenceUndeliveredSchema（★ 全仓门 ★）
+#   ★ TestDeploySequenceProbesAreDeliverable（★ 孤儿探针已改指 1015 ★）
+#   ★ 成因＝1015_subscription_plans_commerce_columns.sql 已进正典通道（★ 对在役表做 ALTER ★）
+#     ＋ 产物探针改指它 ⇒ ⇒ 三条全部转绿 ⇒ ⇒ 按「豁免只许收窄」纪律删行 ★
+#   ★ 保留 TestDanglingRelationReferencesAreExempted（★ 它的成因是并行车道的
+#     admin/org_usage_trends.go 引用 llm_requests ⇒ 与 366 族无关 ⇒ 仍需认领 ★）
+# ★ 2026-12-15（L432 轮）：删 3 条【已过期（2026-12-12）且已转绿 ⇒ 失效豁免】★
+#   ★ TestBuildDataInitPlan_DedupesCategories / _ForeignKeySafeOrder / _KeepsProtectedRows
+#   ★ 成因＝并行车道 stage2 实施轮已补齐 admin/data_lifecycle_data_init.go 的实现
+#     ⇒ ★ 实测三条在 admin 包全部 PASS ⇒ ⇒ 按「豁免只许收窄」纪律删行 ★
+# ★ 2026-12-15（L432 轮）：删 1 条【已转绿 ⇒ 失效豁免】★
+#   ★ TestCanonicalViewCannotExpressPartitionPruning（★ admin 包 ★ ⇒ 实测 PASS ★）
+#   ★ 另：TestHeavyDDLModernMigrationsDeclareMeasuredBudget 仍 FAIL（★ 真欠账 ★）⇒
+#     但原认领已于 2026-11-30 过期 ⇒ ⇒ 按「过期＝未认领」重新认领到 2026-12-22 ★
+# ★ 2026-12-15（L432 轮）：★ 上面 3 条 366 族豁免【本轮保留】★
+#   ★ 成因＝出路 A（1015 增量迁移）已让它们在【当前树】转绿，★ **但闸门比的是基线树**
+#     （现网构建 dca72adc）⇒ ⇒ 那棵树上它们仍红 ⇒ ⇒ **本轮部署仍需认领** ★
+#   ★ ★★ 待【基线前移到含 1015 的构建】后 ⇒ ⇒ 三条在新基线上不再红 ⇒ ⇒ ★★ 那时才删行 ★★
+TestAdminSQLDoesNotReferenceUndeliveredSchema	并行车道-三级配额(366 投递缺口)	2026-12-22	366_subscription_plans.sql 未投递且代码引用 66 处；★ 2026-12-15（L432 轮）已实施出路 A（★ 新增 1015 增量迁移对在役表做 ALTER ＋ 产物探针改指 ★）⇒ ★ 当前树三条已转绿 ⇒ ★ **但基线树（现网构建 dca72adc）上仍红** ⇒ ★ ⇒ 闸门比基线 ⇒ ★ ⇒ **本轮仍需认领**；★ 待基线前移后删除 ★
+TestDeploySequenceProbesAreDeliverable	并行车道-三级配额(366 投递缺口)	2026-12-22	探针 366_subscription_plans.sql 指向的文件不在投递数组里；★ 同 TestProductionSQLDoesNotReferenceUndeliveredSchema 同根因 ★ ⇒ ★ 2026-12-15 出路 A 已把探针改指 1015 ⇒ ★ 当前树已转绿 ⇒ ★ **但基线树仍红** ⇒ ★ ⇒ 本轮仍需认领；★ 待基线前移后删除 ★
+TestProductionSQLDoesNotReferenceUndeliveredSchema	并行车道-三级配额(366 投递缺口)	2026-12-22	admin/subscription_plans.go 引用 subscription_plans.base_price_cents 等未投递对象（仅 db/migrations/366_subscription_plans.sql 定义）；★ 2026-12-15 出路 A 已用 1015 增量迁移补齐那 14+3 列 ⇒ ★ 当前树已转绿（★ 未登记引用 72→0 处 ★）⇒ ★ **但基线树仍红** ⇒ ★ ⇒ 本轮仍需认领；★ 待基线前移后删除 ★

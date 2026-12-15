@@ -3150,6 +3150,12 @@ files=(
   #     本地一次性 PG 空库实测 0.917ms）；自登记 schema_migrations（ON CONFLICT DO UPDATE）；
   #     有配套 down 迁移可回滚。
   "$ROOT_DIR/sql/migrations/startup/1014_plugin_config_casdoor_params.sql"
+  # ★ 1015（2026-12-15 L432 轮 · 366 投递缺口族出路 A）：subscription_plans 的
+  #   admin 写模型 14 列 ＋ billing_configs 3 列。★ **对在役表做 ALTER**（★ 而非
+  #   搬运冻结通道的 366 ★）⇒ 正典通道已有同名同表 ⇒ 搬运会制造假绿。
+  #   幂等：全部 ADD COLUMN IF NOT EXISTS ＋ 索引 IF NOT EXISTS ＋ 种子 ON CONFLICT
+  #   DO NOTHING ＋ 自登记 ON CONFLICT DO UPDATE ⇒ 重放无害。
+  "$ROOT_DIR/sql/migrations/startup/1015_subscription_plans_commerce_columns.sql"
 )
 
 
@@ -4263,8 +4269,8 @@ ledger_artifact_probe "058_team_budgets.sql" \
   "to_regclass('public.team_budgets') IS NOT NULL AND to_regclass('public.idx_team_budgets_team_id') IS NOT NULL AND (SELECT count(*) FROM pg_constraint WHERE conname = 'team_budgets_team_id_key' AND conrelid = to_regclass('public.team_budgets')) = 1 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '058') = 1"
 # ★ 366 的产物 = subscription_plans 表 + billing_configs 三列 + 两个索引 + 5 条种子套餐
 #   ★ 种子计数是内容探针（种子写入方只有本迁移，行数只会 >=5）
-ledger_artifact_probe "366_subscription_plans.sql" \
-  "to_regclass('public.subscription_plans') IS NOT NULL AND to_regclass('public.idx_subscription_plans_active') IS NOT NULL AND to_regclass('public.idx_subscription_plans_type') IS NOT NULL AND to_regclass('public.idx_billing_configs_plan') IS NOT NULL AND (SELECT count(*) FROM pg_attribute WHERE attrelid='public.billing_configs'::regclass AND attname IN ('subscription_plan_id','plan_started_at','plan_expires_at') AND NOT attisdropped) = 3 AND (SELECT count(*) FROM public.subscription_plans) >=5 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '366') = 1"
+ledger_artifact_probe "1015_subscription_plans_commerce_columns.sql" \
+  "to_regclass('public.subscription_plans') IS NOT NULL AND to_regclass('public.idx_subscription_plans_active') IS NOT NULL AND to_regclass('public.idx_subscription_plans_type') IS NOT NULL AND to_regclass('public.idx_subscription_plans_plan_code') IS NOT NULL AND to_regclass('public.idx_billing_configs_plan') IS NOT NULL AND (SELECT count(*) FROM pg_attribute WHERE attrelid='public.subscription_plans'::regclass AND attname IN ('plan_code','plan_type','display_name','description','features','billing_mode','base_price_cents','currency','monthly_quota','overage_rate_cents','window_quotas','is_active','is_featured','display_order') AND NOT attisdropped) = 14 AND (SELECT count(*) FROM pg_attribute WHERE attrelid='public.billing_configs'::regclass AND attname IN ('subscription_plan_id','plan_started_at','plan_expires_at') AND NOT attisdropped) = 3 AND (SELECT count(*) FROM public.subscription_plans) >=5 AND (SELECT count(*) FROM public.schema_migrations WHERE version = '1015') = 1"
 # Retire the legacy sequence-wide marker so it cannot mask future appends.
 psql_query "DELETE FROM public.gateway_db_revision_sequences WHERE sequence_name='${sequence_name}'"
 printf 'database revision sequence completed successfully: %s\n' "$sequence_name"

@@ -23,6 +23,22 @@ import subprocess
 import sys
 from pathlib import Path
 
+# ★ ★★ 2026-12-15（L432 轮 · owner 裁决①「修量具」）：★★
+# ★ ★★ 本臂**真的**起 go 子进程（★ `run_gate` 把数据表里的 `argv[0]` 换成 go
+# ★ ★★ 二进制后 `subprocess.run` ★）⇒ ⇒ 它**必须在作用域内** ⇒ ⇒ ★ ★
+# ★ ★★ 而它此前因「跨行列表形态」被量具判成**非编译型** ⇒ ⇒ **假绿漏网**
+# ★ ★★ ⇒ ⇒ 门点名它「压根没指向专用目录」⇒ ⇒ ★ ★ 此处接上仓内共享入口 ★
+# ★ ★★ （★ 失败安全语义与 scripts/audit/mutate_143*.py 同款 ★★）。
+for _gc_lib in (
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"),
+    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"),
+):
+    if os.path.isfile(os.path.join(_gc_lib, "gocache.py")):
+        sys.path.insert(0, _gc_lib)
+        break
+import gocache  # noqa: E402
+gocache.apply_to_environ("mutate")
+
 ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT / "scripts" / "deploy-local-lib.sh"
 CONTRACT = ROOT / "tests" / "deploy_switch_lock_contract_test.sh"

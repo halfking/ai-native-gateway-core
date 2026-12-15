@@ -455,3 +455,4 @@
 437	999e_resellers_table.sql
 438	1013_session_title_fields.sql
 439	1014_plugin_config_casdoor_params.sql
+440	1015_subscription_plans_commerce_columns.sql

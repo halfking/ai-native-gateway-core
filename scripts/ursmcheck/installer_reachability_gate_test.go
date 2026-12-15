@@ -70,9 +70,22 @@ const (
 //     假 installer-bug）⇒ **根修同为四环境 census 重采**（L309 审计文档 §六.7），
 //     重采实证 fresh 有该索引后基线回落 0。放基线 ≠ 哄门：reconcile 产物是工具
 //     按底账说的真话，基线只是棘轮读数。
+// ★ ★★ 2026-12-15（L432 轮 · 366 投递缺口族出路 A）：installer-bug 1 → **4** ★★
+//   ⇒ 成因＝**与 2026-12-03（L309 轮）那次【完全同型】**：★ 本轮新增的
+//     `1015_subscription_plans_commerce_columns.sql` 已进【安装器清单 ∩ 分发包】
+//     ⇒ creator **可达** ⇒ 但 **census 底账采集于 2026-12-03**（★ 1015 部署
+//     之前 ★）⇒ fresh/local/252/211 四个环境**都没采到**那 3 个新索引
+//     ⇒ 工具按判定矩阵出 installer-bug。
+//   ⇒ ★ 实测根因＝**底账陈旧**而非安装器 bug（★ 与 L309 轮逐条同款 ★）：
+//     ① 四环境 census/columns 底账里 `subscription_plans` 都没有 `plan_code` /
+//        `is_active` / `plan_type`（★ 1015 带来的列 ★）；
+//     ② `rels["subscription_plans"]` 的 kind ＝ "r"（★ 普通表、★ **表在** ★）
+//        ⇒ ⇒ ALTER 可执行 ⇒ 新装链路会建出那 3 个索引。
+//   ⇒ ★ 同 L309 轮处置：**临时对齐棘轮基线**（★ 等四环境 census 重采实证后归 0 ★）
+//     ⇒ ★ 放基线 ≠ 哄门：reconcile 产物是工具按底账说的真话，基线只是棘轮读数 ★
 var dbObjReachRatchet = map[string]int{
 	"new-install-gap": 15,
-	"installer-bug":   1,
+	"installer-bug":   4,
 }
 
 // dbObjReadManifest 读安装器登记清单 ⇒ {文件名: 0-based apply-order}。

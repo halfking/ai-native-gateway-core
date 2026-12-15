@@ -477,14 +477,14 @@ func TestMutationHarnessScriptsUseDedicatedGoCache(t *testing.T) {
 			// ★ ★★ 注释：★ ★★ 三引号的闭合符若落在注释行上 ⇒ ⇒ ★★ ⇒ 掩码错位 ⇒ ⇒
 			// ★ ★★ ⇒ ★★ **那个文件后半段全被当成数据** ⇒ ⇒ ★★ ⇒ ★★ **假绿** ★★）。
 			code := gocacheScriptCompileCode(rel, gocacheRawLines(string(src)))
-			hasGoCmd := false
-			for _, line := range code {
-				if gocacheGoCmdRE.MatchString(line) || gocacheGoCmdListRE.MatchString(line) {
-					hasGoCmd = true
-					break
-				}
-			}
-			if !hasGoCmd {
+			// ★ ★★ 2026-12-15（L432 轮 · owner 裁决①）：★★
+			// ★ ★★ **改用 B 级门同一条判据**（★ `gocacheScriptHasCompile` ★）★★
+			// ★ ★★ ★ 原因：★ 此前本门**自己抄了一份**编译型判定 ⇒ ⇒ 两处口径
+			// ★ ★★ ★ 会分叉 ⇒ ⇒ 而该门自己的注释就写着「★ **两门口径说同一句话** ★」★★
+			// ★ ★★ ★ ★ 而那份抄本**不含**「.py 需有进程调用入口」这一必要条件
+			// ★ ★★ ★ （★ 2026-12-15 修 B 级门时实测：★ 纯数据 .py 会被它判成编译型 ★）
+			// ★ ★★ ★ ⇒ ⇒ 改走同一条 ⇒ ⇒ **口径不再可能分叉** ★★
+			if !gocacheScriptHasCompile(rel, gocacheRawLines(string(src))) {
 				continue
 			}
 			invoking = append(invoking, rel)

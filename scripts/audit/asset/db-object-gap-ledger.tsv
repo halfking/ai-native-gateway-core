@@ -6,7 +6,7 @@
 # ★   ★★ ⇒ PG 自动删掉了那个索引 ⇒ ⇒ 它【不是】缺口（★ 假缺口的第三种来源）
 # ★ verdict：complete | gap　　severity：none | prod-full-gap | prod-partial-gap | local-only-gap | fresh-only-gap | new-install-gap
 # ★ generated_at=2026-12-03T19:56:39+00:00
-# ★ expected=1040 envs=local,fresh,252,211 gaps_by_env={"211": 43, "252": 43, "fresh": 49, "local": 51} production_gaps=43
+# ★ expected=1044 envs=local,fresh,252,211 gaps_by_env={"211": 43, "252": 43, "fresh": 52, "local": 51} production_gaps=43
 999d	idx_licenses_tenant_created	licenses	present	present	present	present	complete	none
 1004A	idx_orgs_is_default	organizations	retired-by-column-drop	present	retired-by-column-drop	retired-by-column-drop	complete	none
 1004A	idx_orgs_tenant_default_unique	organizations	missing	present	missing	missing	gap	prod-full-gap
@@ -1047,3 +1047,7 @@
 1012	idx_orgs_path	organizations	retired-by-column-drop	present	retired-by-column-drop	retired-by-column-drop	complete	none
 1013	idx_sessions_auto_title	sessions	retired-by-column-drop	present	retired-by-column-drop	retired-by-column-drop	complete	none
 1013	idx_sessions_title_generation_status	sessions	missing	present	missing	missing	gap	prod-full-gap
+1015	idx_billing_configs_plan	billing_configs	retired	retired-by-column-drop	retired	retired-by-column-drop	complete	none
+1015	idx_subscription_plans_active	subscription_plans	retired-by-column-drop	missing	retired-by-column-drop	retired-by-column-drop	gap	fresh-only-gap
+1015	idx_subscription_plans_plan_code	subscription_plans	retired-by-column-drop	missing	retired-by-column-drop	retired-by-column-drop	gap	fresh-only-gap
+1015	idx_subscription_plans_type	subscription_plans	retired-by-column-drop	missing	retired-by-column-drop	retired-by-column-drop	gap	fresh-only-gap

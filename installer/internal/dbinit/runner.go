@@ -2298,6 +2298,7 @@ func NewRunner(citusContainer, dbUser, dbName, sqlDir string) *Runner {
 			//   ＋ SET LOCAL 5s lock_timeout / 10min statement_timeout 守卫；
 			//   自登记 schema_migrations（ON CONFLICT DO UPDATE）。有配套 down 件。
 			"1014_plugin_config_casdoor_params.sql",
+			"1015_subscription_plans_commerce_columns.sql",
 		},
 	}
 }

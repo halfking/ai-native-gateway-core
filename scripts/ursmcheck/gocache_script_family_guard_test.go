@@ -775,8 +775,73 @@ func gocacheScriptFullCodeText(rel string, code []string) []string {
 // ★ ★★ **为什么这不是「漏判」**：★★ 掩码只抹掉【注释】与【三引号块】⇒ ⇒ ★★
 // ★ ★★ ⇒ **真正的调用一定还在** ⇒ ⇒ ★★ ⇒ 方向是【少要求】⇒ ⇒ ★★ ⇒ 安全。
 func gocacheScriptHasCompile(rel string, code []string) bool {
+	// ★ ★★ 2026-12-15（L432 轮 · owner 裁决①）：★★
+	// ★ ★★ .py 的「编译型」判定加【进程调用入口】**必要条件** ★★
+	//
+	// ★ ★★ **为什么**（★ 实测：★ 5 个 .py 被判成「编译型」但**零进程调用** ★★）：
+	// ★ ★★ `gocacheScriptCompileMask` 把 .py 的**普通字符串标成代码**（★ 只抹注释
+	// ★ ★★ 与三引号块 ⇒ ★ 那是「宁可漏隔离，也不许把脚本弄坏」的**危险方向**取舍 ★）
+	// ★ ★★ ⇒ ⇒ 于是**纯数据**里的 `go build ./...`（★ 审计报告 GATES 表里的
+	// ★ ★★ **内容字符串** ★）也被判成「编译型」⇒ ⇒ **量具假阳性** ★★
+	//
+	// ★ ★★ **安全方向**（★ 这是本条件的核心价值 ★★）：★★
+	// ★ ★★ 一个 .py 要真的编译 go ⇒ **必须能起进程** ⇒ ⇒ 没有进程调用入口
+	// ★ ★★ ⇒ ⇒ **不可能**编译 ⇒ ⇒ 该条件**只会**把「不可能编译」的脚本移出作用域
+	// ★ ★★ ⇒ ⇒ **不会**让真会编译的脚本漏掉隔离 ⇒ ⇒ 与上面那条原则**不冲突** ★★
+	//
+	// ★ ★★ ★ **只对 .py 生效**（★ .sh 本来就是脚本 ⇒ 它的一切 go 调用都算 ★★）。
+	if strings.HasSuffix(rel, ".py") && !gocacheScriptHasProcessEntry(rel, code) {
+		return false
+	}
+	// ★ ★★ 2026-12-15（L432 轮 · owner 裁决①）：★★
+	// ★ ★★ 编译型判定补【跨行形态】——★ 列表形态**跨行**时也要认 ★★
+	//
+	// ★ ★★ **为什么必须补**（★ 本轮实测踩到 ★★）：★★
+	// ★ ★★ `gocacheScriptCompileListRE` ＝ `["']go["']\s*,\s*["'](build|test|…)["']`
+	// ★ ★★ ⇒ 它要求两个词**在同一行** ⇒ ⇒ 而 Python 里常见的写法是：★★
+	//
+	//	cmd = [
+	//	    "go",
+	//	    "test",
+	//	    "./scripts/ursmcheck/",
+	//	]
+	//
+	// ★ ★★ ⇒ **跨行列表**逐行看时「go」与「test」分处两行 ⇒ ⇒ 认不出 ⇒ ⇒
+	// ★ ★★ ⇒ 一个**真的**在编译的脚本会**静默逃出**门的管辖 ⇒ ⇒ **假绿** ★★
+	// ★ ★★ （★ 与「进程入口」那条必要条件**无关**：★ 那条管「有没有入口」，
+	// ★ ★★   这条管「入口在的话、那个 go 调用认不认得出」★ ★★）
+	//
+	// ★ ★★ **做法**：★ 把编译型文本**按整段拼接后再判一次列表形态** ⇒ ⇒
+	// ★ ★★ 跨行与同行一视同仁 ⇒ ⇒ **只放宽、不收紧**（★ 方向安全 ★★）。
+	joined := strings.Join(gocacheScriptCompileCode(rel, code), "\n")
+	if gocacheScriptCompileListRE.MatchString(joined) {
+		return true
+	}
 	for _, l := range gocacheScriptCompileCode(rel, code) {
 		if gocacheScriptCompileRE.MatchString(l) || gocacheScriptCompileListRE.MatchString(l) {
+			return true
+		}
+	}
+	return false
+}
+
+// gocacheScriptProcessEntryRE 认「**确实存在进程调用入口**」的形态。
+//
+// ★ 一个 .py 要真的编译 go，必须能起进程 ⇒ 形态上一定出现下列之一：
+// subprocess.* / os.system / os.popen / os.exec* / os.spawn* /
+// asyncio.create_subprocess* / pty.spawn* / `from subprocess import …`。
+var gocacheScriptProcessEntryRE = regexp.MustCompile(
+	`\b(?:subprocess\.\w+|os\.system|os\.popen|os\.exec\w*|os\.spawn\w*|` +
+		`asyncio\.create_subprocess\w*|pty\.spawn\w*)\b` +
+		`|\bfrom\s+(?:subprocess|os|pty)\s+import\b|\bimport\s+(?:subprocess|pty)\b`)
+
+// gocacheScriptHasProcessEntry 报告该脚本**有没有进程调用入口**。
+//
+// ★ ★★ 读的是【完整掩码】而不是【编译型掩码】（★ 前者把普通字符串当数据 ★★）
+// ★ ★★ ⇒ ⇒ 「字符串里写了 subprocess」**不算**入口 ⇒ ⇒ 只认真实的调用形态 ★★
+func gocacheScriptHasProcessEntry(rel string, code []string) bool {
+	for _, l := range gocacheScriptFullCodeText(rel, code) {
+		if gocacheScriptProcessEntryRE.MatchString(l) {
 			return true
 		}
 	}
@@ -1600,8 +1665,20 @@ func TestScriptFamilyCompileScopeIgnoresDocstrings(t *testing.T) {
 		code []string
 	}{
 		{"shell 裸词形态", "scripts/x.sh", []string{"go test ./admin/ -count=1"}},
-		{"python 列表形态", "scripts/x.py", []string{`cmd = ["go", "test", "./admin/"]`}},
-		{"python 字符串里的裸词形态", "scripts/x.py", []string{`run("go vet ./scripts/ursmcheck/")`}},
+		// ★ ★★ 2026-12-15（L432 轮 · owner 裁决①）：★★
+		// ★ ★★ .py 的「编译型」判定加了【进程调用入口】必要条件 ⇒ ⇒ 这两条
+		// ★ ★★ .py 夹具必须**带真实的进程调用入口** ⇒ ⇒ 否则它们会被判成
+		// ★ ★★ 「不可能编译」⇒ ⇒ **真调用被漏掉**（★ 危险方向 ★）。
+		// ★ ★★ ★ 夹具的**原意图不变**（★ 仍是「列表形态」与「字符串里的裸词形态」 ★★）。
+		{"python 列表形态", "scripts/x.py", []string{
+			`import subprocess`,
+			`cmd = ["go", "test", "./admin/"]`,
+			`subprocess.run(cmd)`,
+		}},
+		{"python 字符串里的裸词形态", "scripts/x.py", []string{
+			`import subprocess`,
+			`subprocess.run("go vet ./scripts/ursmcheck/")`,
+		}},
 		{"shell 行尾注释不算", "scripts/x.sh", []string{"go build ./cmd/...  # 不是测试"}},
 	}
 	for _, c := range positive {
@@ -1679,10 +1756,15 @@ func TestScriptFamilyCompileScopeIgnoresDocstrings(t *testing.T) {
 func TestScriptFamilyCompileScopeSurvivesTripleQuoteClosingOnCommentLine(t *testing.T) {
 	// ── 正向：★ 闭合定界符落在「以 `#` 开头」的行上 ⇒ ⇒ ★★ 后面那个真调用
 	// ── ⇒ ⇒ **必须**仍然被认成编译型 ⇒ ⇒ ★★ 否则整个文件逃出管辖。
+	// ★ ★★ 2026-12-15（L432 轮 · owner 裁决①）：★ .py 加了【进程调用入口】必要条件
+	// ★ ★★ ⇒ ⇒ 夹具必须带真实的进程调用入口 ⇒ ⇒ ★ ★ 原意图不变（★ 仍是
+	// ★ ★★ 「三引号块的闭合定界符落在注释行上」这个形态 ★★）。
 	code := []string{
+		`import subprocess`,
 		`X = """def die(msg: str, code: int = 3):`,
 		`    # ★ 对照变异：★ 只加注释 ⇒ ★ 行为不变 ⇒ ★ 门必须仍绿"""`,
 		`cmd = ["go", "test", "./scripts/ursmcheck/"]`,
+		`subprocess.run(cmd)`,
 	}
 	if !gocacheScriptHasCompile("scripts/x.py", code) {
 		t.Fatalf("★ ★★ 三引号块的闭合定界符落在注释行上时 ⇒ ⇒ 后面那个 `[\"go\", \"test\"]` " +
