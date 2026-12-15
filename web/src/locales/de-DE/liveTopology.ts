@@ -2,6 +2,16 @@
 export default {
   title: 'Live-Topologie',
   redisDown: 'Redis nicht verfügbar – Knotenstatus auf unbekannt herabgestuft',
+  flow: {
+    title: 'Anfragefluss',
+    hint: 'Knoten oder Verbindung für Details auswählen',
+    timing: 'Die Animation zeigt nur die Richtung. Die Latenz gilt für die gesamte Anfrage.',
+    links: 'Verbindungen',
+    filter: 'Danach filtern',
+    fallback: '3D nicht verfügbar. 2D-Ansicht aktiv.',
+    latency: 'Latenz der letzten Anfrage',
+    hits: 'Treffer',
+  },
   column: {
     client: 'Client',
     gateway: 'Gateway-Kern',

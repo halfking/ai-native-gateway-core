@@ -2,6 +2,16 @@
 export default {
   title: 'Live Topology',
   redisDown: 'Redis unavailable: node health degraded to unknown',
+  flow: {
+    title: 'Request flow',
+    hint: 'Select a node or link for details',
+    timing: 'Motion shows direction only. Latency covers the whole request.',
+    links: 'Links',
+    filter: 'Filter by this',
+    fallback: '3D unavailable. Showing the 2D view.',
+    latency: 'Latest request latency',
+    hits: 'Hits',
+  },
   column: {
     client: 'Client',
     gateway: 'Gateway Core',
