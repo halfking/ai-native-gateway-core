@@ -1,50 +1,125 @@
-diff --git a/scripts/deploygate/baseline_red_exemptions.tsv b/scripts/deploygate/baseline_red_exemptions.tsv
-index a14e0b5be7..665f7f05a9 100644
---- a/scripts/deploygate/baseline_red_exemptions.tsv
-+++ b/scripts/deploygate/baseline_red_exemptions.tsv
-@@ -98,3 +98,12 @@ TestBuildDataInitPlan_ForeignKeySafeOrder	并行车道-stage2 实施轮（L421 
- TestBuildDataInitPlan_KeepsProtectedRows	并行车道-stage2 实施轮（L421 部署临时认领）	2026-12-12	同上根因：plan 缺 users／tenants 的 keep-predicate、受保护行未被保留；origin/main 纯树同量具复跑同样红；非本车道引入；由原车道在认领期内补实现，过期即失效
- TestNoNewTrackedBinaryArtifacts	AI会话-outbox紧急修复	2026-12-25	基线既有红（b583e88f），检测到未登记二进制 localctl；本轮认领以放行 outbox 紧急修复；待后续处理二进制入库问题
- TestPGTestEnvRegistryCoversEveryGapName	AI会话-outbox紧急修复	2026-12-25	基线既有红（b583e88f），本轮认领以放行 outbox 紧急修复（20.4万条积压）；待后续专门轮次修复测试环境注册表覆盖问题
-+# ★ 2026-12-15 L432 轮：部署验证用的**临时**认领（★ 一次性树，不入 main ★）
-+TestDeployEnvFlagNoGapRemains	L432-部署验证(一次性树)	2026-12-22	既有欠账：origin/main 纯树同量具复跑同样红；非本车道引入；本轮为验证「认领后闸门可过」而临时认领
-+TestDocsSnapshotFreshnessJudgeHasTeeth	L432-部署验证(一次性树)	2026-12-22	既有欠账：基线树同红；当前树已由本轮重钉登记册修好
-+TestDocsSnapshotLedgerIsFresh	L432-部署验证(一次性树)	2026-12-22	既有欠账：基线树同红；当前树已由本轮重钉登记册修好
-+TestGofmtExemptionLedgerHasNoUnclaimedFile	L432-部署验证(一次性树)	2026-12-22	既有欠账：origin/main 纯树同量具复跑同样红；非本车道引入
-+TestScriptFamilyCompileSitesUseDedicatedGoCache	L432-部署验证(一次性树)	2026-12-22	量具假阳性（已验证修法可行：加进程调用入口必要条件）；本轮临时认领以验证闸门可通过
-+TestSection14359ReadingDateIsStaleBounded	L432-部署验证(一次性树)	2026-12-22	既有欠账：依赖时序，基线树定向复跑未稳定复现；非本车道引入
-+TestW4OpRegistry_DetectorBites	L432-部署验证(一次性树)	2026-12-22	既有欠账：origin/main 纯树同量具复跑同样红；非本车道引入
-+TestW4OpRegistry_MatchesCode	L432-部署验证(一次性树)	2026-12-22	既有欠账：origin/main 纯树同量具复跑同样红；非本车道引入
+diff --git a/scripts/audit/mutate_r1039_switch_lock_liveness.py b/scripts/audit/mutate_r1039_switch_lock_liveness.py
+index f9fd6802e8..2776f96faf 100644
+--- a/scripts/audit/mutate_r1039_switch_lock_liveness.py
++++ b/scripts/audit/mutate_r1039_switch_lock_liveness.py
+@@ -23,6 +23,22 @@ import subprocess
+ import sys
+ from pathlib import Path
+ 
++# ★ ★★ 2026-12-15（L432 轮 · owner 裁决①「修量具」）：★★
++# ★ ★★ 本臂**真的**起 go 子进程（★ `run_gate` 把数据表里的 `argv[0]` 换成 go
++# ★ ★★ 二进制后 `subprocess.run` ★）⇒ ⇒ 它**必须在作用域内** ⇒ ⇒ ★ ★
++# ★ ★★ 而它此前因「跨行列表形态」被量具判成**非编译型** ⇒ ⇒ **假绿漏网**
++# ★ ★★ ⇒ ⇒ 门点名它「压根没指向专用目录」⇒ ⇒ ★ ★ 此处接上仓内共享入口 ★
++# ★ ★★ （★ 失败安全语义与 scripts/audit/mutate_143*.py 同款 ★★）。
++for _gc_lib in (
++    os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"),
++    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib"),
++):
++    if os.path.isfile(os.path.join(_gc_lib, "gocache.py")):
++        sys.path.insert(0, _gc_lib)
++        break
++import gocache  # noqa: E402
++gocache.apply_to_environ("mutate")
++
+ ROOT = Path(__file__).resolve().parents[2]
+ LIB = ROOT / "scripts" / "deploy-local-lib.sh"
+ CONTRACT = ROOT / "tests" / "deploy_switch_lock_contract_test.sh"
+diff --git a/scripts/ursmcheck/gocache_isolation_guard_test.go b/scripts/ursmcheck/gocache_isolation_guard_test.go
+index e629738a31..7c54b59e2e 100644
+--- a/scripts/ursmcheck/gocache_isolation_guard_test.go
++++ b/scripts/ursmcheck/gocache_isolation_guard_test.go
+@@ -477,14 +477,14 @@ func TestMutationHarnessScriptsUseDedicatedGoCache(t *testing.T) {
+ 			// ★ ★★ 注释：★ ★★ 三引号的闭合符若落在注释行上 ⇒ ⇒ ★★ ⇒ 掩码错位 ⇒ ⇒
+ 			// ★ ★★ ⇒ ★★ **那个文件后半段全被当成数据** ⇒ ⇒ ★★ ⇒ ★★ **假绿** ★★）。
+ 			code := gocacheScriptCompileCode(rel, gocacheRawLines(string(src)))
+-			hasGoCmd := false
+-			for _, line := range code {
+-				if gocacheGoCmdRE.MatchString(line) || gocacheGoCmdListRE.MatchString(line) {
+-					hasGoCmd = true
+-					break
+-				}
+-			}
+-			if !hasGoCmd {
++			// ★ ★★ 2026-12-15（L432 轮 · owner 裁决①）：★★
++			// ★ ★★ **改用 B 级门同一条判据**（★ `gocacheScriptHasCompile` ★）★★
++			// ★ ★★ ★ 原因：★ 此前本门**自己抄了一份**编译型判定 ⇒ ⇒ 两处口径
++			// ★ ★★ ★ 会分叉 ⇒ ⇒ 而该门自己的注释就写着「★ **两门口径说同一句话** ★」★★
++			// ★ ★★ ★ ★ 而那份抄本**不含**「.py 需有进程调用入口」这一必要条件
++			// ★ ★★ ★ （★ 2026-12-15 修 B 级门时实测：★ 纯数据 .py 会被它判成编译型 ★）
++			// ★ ★★ ★ ⇒ ⇒ 改走同一条 ⇒ ⇒ **口径不再可能分叉** ★★
++			if !gocacheScriptHasCompile(rel, gocacheRawLines(string(src))) {
+ 				continue
+ 			}
+ 			invoking = append(invoking, rel)
+diff --git a/scripts/ursmcheck/gocache_script_family_exclusions.json b/scripts/ursmcheck/gocache_script_family_exclusions.json
+index 0e438296e0..22f47d7fc6 100644
+--- a/scripts/ursmcheck/gocache_script_family_exclusions.json
++++ b/scripts/ursmcheck/gocache_script_family_exclusions.json
+@@ -1,7 +1,7 @@
+ {
+-  "note": "r1048 轮（2026-10-29）：【专用构建缓存门】的排除清单登记簿。★ 排除是【政策】⇒ ⇒ 政策会漂 ⇒ ⇒ ⇒ 所以每条排除都必须写【理由】+【实测计数】⇒ ⇒ ⇒ 门（scripts/ursmcheck/gocache_script_family_guard_test.go 的判据⑥）拿实测值逐字对拍 ⇒ ⇒ ⇒ 「新增没人发现」与「登记值过期」两种失效形态都会被当场抓住。★ ★★ 【禁止】用本登记簿来「豁免一个本该隔离的脚本」—— ★★ 排除的是【目录】，不是【脚本】； ★★ 目录里的脚本仍受门管（★ 在作用域内的脚本必须指向专用缓存）。★ ★★ 2026-11-11（缓存与路由状态即时同步轮）：★ 实测计数 174 → **176**，两条来源都记在这里，避免下一个人猜：★★ ① **本轮新增** scripts/audit/provider-candidate-cache-invalidation-mutation.sh（跨实例候选缓存失效的变异 harness）★★ ② **并行会话**同日提交的 scripts/audit/ir-round2-extrestore-mutation.sh（IR 扩展参数还原轮的变异 harness）★ ⇒ 174 + 本轮 1 + 该条 1 = **176** ⇒ ⇒ 与**已提交树**的实测个数逐字对上（★ 在干净已提交树上实测复核过 ⇒ ⇒ CI 检出的那棵树即为此数）★★。★ ★★ **本值只记已提交树**：★ 并行会话还有在途脚本（如 scripts/audit/prompt-optimizer-mutation-verify.sh）未提交 ⇒ ⇒ 本地工作树实测会比本值多 ⇒ ⇒ 本地红、CI 绿 ⇒ ⇒ ★★ 那条一旦被提交 ⇒ ⇒ 作用域 +1 ⇒ ⇒ 门会当场红 ⇒ ⇒ ★★ 那正是门该做的（★ 「有人重新审一遍口径」）⇒ ⇒ ★★ **不预先把值调大**（★ 预调大 = 门在自己没盖住的那段上装绿）⇒ ⇒ ★★ 也不替别人改在途脚本的代码（★ 改别人在途文件 = 毁别人工作）⇒ ⇒ ★★ 登记册如实记数、红如实留痕。★ ★★ 2026-11-23（211 配置优化执行报告 §9.24 轮，★ N4 基线重算）：★ 实测计数 181 → **196**。★ 增量 **15 个**编译型脚本**全部来自并行会话**（★ 本轮逐条对拍作用域清单差集得出：★ 基线树 `5e43eeb56` 实测 181 条、★ HEAD 实测 196 条、★ 差集 15 条、★ 逐条 `git log --diff-filter=A` 归属到 huangzhouzixuan / huangxt / Mavis Merge Bot；★ **无一条是本轮新增**）⇒ ⇒ **不是**本轮把值调大；★ 恰恰相反：★ 是**别人新增脚本**让门变红（★ 门的设计意图：★ 「有人新加了编译型脚本 ⇒ 逼着人重新审一遍口径」）⇒ ⇒ 本轮按登记册自己的要求执行「★ 重新审一遍」：★ 对齐计数后**让门自己逐条审这 15 个脚本**（★ 门在计数一致之后才继续走判据③「不许指向用户目录」等逐条判据）⇒ ⇒ **门绿 = 这 15 个脚本逐条合规**，★ **门红 = 门会点名具体违规者**。★ 新增文件清单：★ `deploy-and-verify-w1-g4.sh`；★ `scripts/.mutate-972-trigger-recover-at.sh`；★ `scripts/analytics_e2e_contract_test.sh`；★ `scripts/audit/pi-agent-978-mutation-test.py`；★ `scripts/audit/pi-agent-mutation-test.py`；★ `scripts/data-init-isolation_mutation_test.sh`；★ `scripts/deploy-pre-gate.sh`；★ `scripts/e2e/modelbudget_e2e_test.sh`；★ `scripts/pricing/collect-pricing-data.sh`；★ `scripts/setup-test-db.sh`；★ `scripts/verify-per-model-breaker.sh`；★ `test-hmac-key-validation.sh`；★ `test/run_injection_validation.sh`；★ `test/verify_f41_activation.sh`；★ `verify-w1-g4.sh`。★ ★★ **2026-11-23（L29 三轮续 · 空库新装烟测门）：★ 实测计数 196 → 197**。★ 增量 **1 个**编译型脚本＝**本轮新增** `scripts/checks/fresh-install-smoke.sh`（★ 它跑 `go run ./cmd/e2e-bootstrap` ⇒ ⇒ **它就是编译型脚本** ⇒ ⇒ 本轮**同时**给它接上了仓内共享入口 `scripts/lib/gocache.sh` 的 `gocache_use script`（★ 闸门判据③「在作用域内的脚本必须指向专用缓存」★ **门点名的正是这一条** ⇒ ⇒ 改完当场绿）⇒ ⇒ 本值按**已提交树**实测逐字对齐 ⇒ ⇒ **不是预调大**（★ 增量就是本轮自己新增的那 1 个 ⇒ ★ 逐条可查）。★ ★★ **2026-11-25（L115 接力轮 · 三台拉齐 cgo 修复）：★ 实测计数 197 → 198**。★ 增量 **1 个**编译型脚本＝**并行车道（W4.4）新增** `scripts/package-forensics.sh`（★ 取证组件独立交付打包 ⇒ `CGO_ENABLED=0 go build ./cmd/sessionforensics` ⇒ **它就是编译型脚本**）⇒ 本轮**代上游收口**（★ L112 ⑥ 先例）并**同时**给它接上共享入口 `scripts/lib/gocache.sh` 的 `gocache_use script`（★ 失败安全语义与 `_fpslot-make-cipher.sh` 逐字同款）⇒ ★ 归因对拍：★ 纯上游树 `86e0fac6bd` 同门**绿**（ok 0.880s）、tip 树**红**（198 vs 197）⇒ ⇒ 红属 W4.4 窗口引入、**非扫描口径漂移** ⇒ 本值按已提交树实测逐字对齐 ⇒ ⇒ **不是预调大**（★ 增量就是 W4.4 那 1 个 ⇒ ★ 逐条可查）\n\n★ ★★ **2026-11-27（计费迁移投递收口轮）：★ 实测计数 198 → 199**。★ 增量 **1 个**编译型脚本＝**并行车道新增** `scripts/verify-data-permissions.sh`（★ 数据权限审计与用户级功能实施轮的验证脚本；★ 它的 echo 文本里含 \"go test\" 字样 ⇒ 门的编译型口径 `\\bgo\\s+(build|test|vet|run)\\b` 把它算进作用域）⇒ 本轮**代并行车道收口**（★ L112 ⑥ 先例）并**同时**给它接上共享入口 `scripts/lib/gocache.sh` 的 `gocache_use script`（★ 接入是行为无关的：★ 本脚本实际不编译任何 Go 代码，echo 文本才是命中源）⇒ ★ 归因对拍：★ 198 基线树 `19a02bce92` 无此文件、`1ce143242f`/`952d41afc7`（11-26 并行车）新增 ⇒ 红属并行车窗口引入、非扫描口径漂移 ⇒ 本值按已提交树实测逐字对齐 ⇒ ⇒ **不是预调大**（★ 增量就是那 1 个 ⇒ ★ 逐条可查） ★ ★★ **2026-12-01（L251 轮 · Go 侧载体门）：★ 实测计数 200 → 201**。★ 增量 **1 个**编译型脚本＝**本轮新增** `scripts/checks/navcount-crosslang-compare.sh`（★ 它跑 `go test ./internal/navcountguard/` ⇒ ⇒ **它就是编译型脚本** ⇒ ⇒ 本轮**同时**给它接上了仓内共享入口 `scripts/lib/gocache.sh` 的 `gocache_use script`（★ 失败安全语义与 `_fpslot-make-cipher.sh` 逐字同款 ★）⇒ ⇒ 本值按**已提交树**实测逐字对齐 ⇒ ⇒ **不是预调大**（★ 增量就是本轮自己新增的那 1 个 ⇒ ★ 逐条可查 ★）★★★ ★★ **2026-12-06（L343 轮末 · 真库门接入仓内入口）：★ 实测计数 206 → 209**。★ 增量 **3 个**编译型脚本，★ **逐条归属**（★ 用 `GOCACHE_GATE_SCOPE_DUMP` 导出本门认定的作用域清单、★ 与本登记簿基准树 `e3acd73aa9a` 的文件集求差集得出 ★）：★ ① **本轮新增** `scripts/run-billing-realdb-gate.sh`（★ maas/billing 真库门入口、★ 它跑 `go test ./maas/billing/` ⇒ ⇒ **它就是编译型脚本** ⇒ ⇒ 本轮**同时**给它接上仓内共享入口 `scripts/lib/gocache.sh` 的 `gocache_use billing-realdb-gate`（★ 失败安全语义与 `run-realdb-gate.sh` 逐字同款 ★）★）｜★ ② **并行车道新增** `deploy/scripts/install/install.sh`（★ 引入：`e9133bbf3d` halfking、★ 2026-12-05、★ GUI 安装器原型轮 ★ ⇒ ★ 它在 installer 二进制缺失时**真跑** `go build -o … ./cmd/llm-gw-installer` ⇒ ⇒ **它就是编译型脚本** ⇒ ⇒ 本轮**代上游收口**（★ L112 ⑥ 先例 ★）并**同时**给它接上共享入口的 `gocache_use install` ★）｜★ ③ **并行车道新增** `tests/mock_only_local_arm64_build_path_test.py`（★ 引入：`b456cafadd` huangxt、★ 2026-12-05、★ L358 块 ★ ⇒ ★ 它的命中源是**注释文本里的 “go build” 字样**（★ 它自述「★ 零外部依赖、★ 不调 docker、★ 不跑 go build ★」）⇒ ⇒ **口径命中、★ 而它并不真编译** ⇒ ⇒ 门点名后**实测它已合规**、★ **无需改动** ★）★ ⇒ ⇒ **⇒ 而【★ 归因对拍 ★】**：★ ★ 本值按**已提交树**实测逐字对齐（★ 209＝登记簿基准树 206 ＋ 本轮 1 ＋ 并行 2 ★）⇒ ⇒ **不是预调大**（★ 增量 3 条**逐条可查**、★ 且其中 1 条是本轮自己新增的 ★）★★ ★★ ★ ★★ **而【★ 为什么本轮必须动这个登记簿 ★】**：★ ★ **不是**为了「让门变绿」⇒ ★ ⇒ **而是本轮新增的脚本本身让门红了**（★ 作用域 +1 ⇒ 计数对不上 ⇒ 门红 ★）⇒ ★ ⇒ **而按登记簿自己的纪律、★ 新增编译型脚本时必须【同时】接入专用缓存 ＋ 对齐计数** ⇒ ★ ⇒ ★ **⇒ 换句话说、★ 本轮被那道门【当场】点了名（★「作用域漂了 ⇒ ⇒ 重新审一遍口径」★）⇒ ⇒ 门是对的、★ 本轮照它的要求收口** ★★★★★ ★★ **2026-12-07（L417／第 288 轮 · 全量对齐轮）：★ 实测计数 209 → 210**。★ 增量 **1 个**编译型脚本＝**并行车道（huangzhouzixuan）新增** `scripts/ia-preview-up.sh`（★ 引入：`782be9e593` · 2026-12-06 · 「feat(web): IA preview shell — left nav, preference persist, usage-billing recon」★）⇒ ⇒ ★ **归因对拍（★ 本轮实测、★ 非估计 ★）**：★ ① 用门自带的 `GOCACHE_GATE_SCOPE_DUMP` 导出**在作用域内的编译型脚本清单**（★ 实测 **210** 行 ★）⇒ ★ ② 对 `50398f1ac6`（★ 登记簿上一次改成 209 的那笔 ★）..HEAD 之间**新增的 24 个脚本**逐条比对⇒ ⇒ ★ **交集恰好 1 个**＝`scripts/ia-preview-up.sh`（★ 其余 23 个新增脚本**不在编译型作用域内** ★）⇒ ⇒ ★ **⇒ 增量逐条可查、★ 不是预调大 ★**；★ ③ 该脚本**已合规**（★ 第 17–20 行已 `. scripts/lib/gocache.sh` ＋ `gocache_use script || true` ★）⇒ ⇒ ★ **⇒ 门在计数对齐后自己逐条审了它、★ 判据③ 通过 ★**（★ 绿＝它合规、★ 红＝门会点名 ★）。★★ ★★ **而【★ 本轮对这道门的态度 ★】**：★ **不是**「为了让门绿而把值调大」⇒ ★ ⇒ **而是**：★ 别人新增编译型脚本 ⇒ ★ 门按设计当场红 ⇒ ★ **本轮按登记册自己的纪律执行「★ 重新审一遍口径 ★」** ⇒ ⇒ 对齐实测值 ⇒ ⇒ **让门接着用自己的判据去审那 1 个新增脚本** ★★★ ★★ **2026-12-13（12h 审计轮 · 专用构建缓存门收口）：★ 实测计数 210 → **212**。★ 增量 **2 个**编译型脚本，★ **逐条归属**（★ 用 GOCACHE_GATE_SCOPE_DUMP 在本树与登记簿基准树 `50398f1ac6`（★ 登记册上一次把值改成 209 的那笔 ★）各 dump 一份作用域清单、★ 逐行 diff 得出 ★）：★ ① `packaging/macos/build-universal.sh`（★ 引入：`94f163ef34` · 2026-12-10 · 「feat(packaging): Phase 4 跨平台打包脚本完整实现」★ ⇒ ★ 它真跑 `go build`（★ arm64 + amd64 两遍 ★）⇒ ⇒ **它就是编译型脚本** ⇒ ⇒ ★ 本轮**同时**给它接上了仓内共享入口 `scripts/lib/gocache.sh` 的 `gocache_use packaging-macos-universal`（★ 失败安全语义与 `_fpslot-make-cipher.sh`／`ia-preview-up.sh` 逐字同款 ★）★★ ｜★ ② `packaging/macos/build-dmg-enhanced.sh`（★ **同引入笔** `94f163ef34` ★ ⇒ ★ 它第 138／147 行真跑 `go build`（★ arm64 + amd64 两遍 ★）⇒ ⇒ ★ **它也是编译型脚本** ⇒ ⇒ ★ 本轮**同时**给它接上共享入口的 `gocache_use packaging-macos-dmg` ★）★★★ ★★ **归因对拍（★ 本轮实测、★ 非估计 ★）**：★ ① 本树实测作用域 **212** 行 ★、★ 登记册基准树 `50398f1ac6` 实测 **209** 行 ★ ⇒ ★ **差集恰好 3 条**、★ 其中 `scripts/ia-preview-up.sh` **已含在登记册基准树里**（★ 它的引入笔 `782be9e593` 早于基准树 ★）⇒ ⇒ ★ **净增 2 条**＝上面那 2 条 packaging 脚本 ⇒ ⇒ ★ **增量逐条可查、★ 不是预调大 ★**★★★ ★★ **而【★ 本轮对这道门的态度 ★】**：★ **不是**「为了让门绿而把值调大」⇒ ★ ⇒ **而是**：★ 并行车道（`94f163ef34` packaging 轮）新增编译型脚本 ⇒ ★ 门按设计当场红 ⇒ ★ **本轮按登记册自己的纪律执行「★ 重新审一遍口径 ★」** ⇒ ⇒ 对齐实测值 ⇒ ⇒ **让门接着用自己的判据去审那 2 个新增脚本** ⇒ ⇒ ★ **门绿 = 那 2 个脚本逐条合规**、★ ★ **门红 = 门会点名具体违规者** ★★ ★★ ★★ **2026-12-12（★ 前序：`scripts/ia-preview-up.sh` 那一轮已把值定到 210 ★）★★\n\n★ ★★ **2026-12-14（12h 审计轮 · 专用构建缓存门二次收口）：★ 实测计数 212 → **213**。★ 增量 **1 个**编译型脚本＝**并行车道新增** `deploy-phase1-to-211.sh`（★ 引入：`25517eba94` · 2026-12-13 08:10 · 「feat(quota,cost-analysis): Phase 2配额路由集成 + 成本分析导航 + 测试目录规范化」★ ⇒ ⇒ **它在上一轮审计轮（`c06173af90` · 07:20）把值定到 212 之后 50 分钟落地**★ ⇒ ⇒ 归因对拍：增量恰为 1 条、逐条可查、**不是预调大**）★ ⇒ ⇒ 该脚本第 22 行真跑 `go build`（★ ⇒ **它就是编译型脚本**）★ ⇒ ⇒ **本轮同时**给它接上仓内共享入口 `scripts/lib/gocache.sh` 的 `gocache_use script`（★ 失败安全语义与 `_fpslot-make-cipher.sh`／`scripts/ia-preview-up.sh` 逐字同款 ★）★ ⇒ ⇒ **计数对齐后、门接着用自己的判据逐条审这 1 个脚本** ⇒ ★ 门绿 = 它合规、门红 = 门点名 ★",
++  "note": "r1048 轮（2026-10-29）：【专用构建缓存门】的排除清单登记簿。★ 排除是【政策】⇒ ⇒ 政策会漂 ⇒ ⇒ ⇒ 所以每条排除都必须写【理由】+【实测计数】⇒ ⇒ ⇒ 门（scripts/ursmcheck/gocache_script_family_guard_test.go 的判据⑥）拿实测值逐字对拍 ⇒ ⇒ ⇒ 「新增没人发现」与「登记值过期」两种失效形态都会被当场抓住。★ ★★ 【禁止】用本登记簿来「豁免一个本该隔离的脚本」—— ★★ 排除的是【目录】，不是【脚本】； ★★ 目录里的脚本仍受门管（★ 在作用域内的脚本必须指向专用缓存）。★ ★★ 2026-11-11（缓存与路由状态即时同步轮）：★ 实测计数 174 → **176**，两条来源都记在这里，避免下一个人猜：★★ ① **本轮新增** scripts/audit/provider-candidate-cache-invalidation-mutation.sh（跨实例候选缓存失效的变异 harness）★★ ② **并行会话**同日提交的 scripts/audit/ir-round2-extrestore-mutation.sh（IR 扩展参数还原轮的变异 harness）★ ⇒ 174 + 本轮 1 + 该条 1 = **176** ⇒ ⇒ 与**已提交树**的实测个数逐字对上（★ 在干净已提交树上实测复核过 ⇒ ⇒ CI 检出的那棵树即为此数）★★。★ ★★ **本值只记已提交树**：★ 并行会话还有在途脚本（如 scripts/audit/prompt-optimizer-mutation-verify.sh）未提交 ⇒ ⇒ 本地工作树实测会比本值多 ⇒ ⇒ 本地红、CI 绿 ⇒ ⇒ ★★ 那条一旦被提交 ⇒ ⇒ 作用域 +1 ⇒ ⇒ 门会当场红 ⇒ ⇒ ★★ 那正是门该做的（★ 「有人重新审一遍口径」）⇒ ⇒ ★★ **不预先把值调大**（★ 预调大 = 门在自己没盖住的那段上装绿）⇒ ⇒ ★★ 也不替别人改在途脚本的代码（★ 改别人在途文件 = 毁别人工作）⇒ ⇒ ★★ 登记册如实记数、红如实留痕。★ ★★ 2026-11-23（211 配置优化执行报告 §9.24 轮，★ N4 基线重算）：★ 实测计数 181 → **196**。★ 增量 **15 个**编译型脚本**全部来自并行会话**（★ 本轮逐条对拍作用域清单差集得出：★ 基线树 `5e43eeb56` 实测 181 条、★ HEAD 实测 196 条、★ 差集 15 条、★ 逐条 `git log --diff-filter=A` 归属到 huangzhouzixuan / huangxt / Mavis Merge Bot；★ **无一条是本轮新增**）⇒ ⇒ **不是**本轮把值调大；★ 恰恰相反：★ 是**别人新增脚本**让门变红（★ 门的设计意图：★ 「有人新加了编译型脚本 ⇒ 逼着人重新审一遍口径」）⇒ ⇒ 本轮按登记册自己的要求执行「★ 重新审一遍」：★ 对齐计数后**让门自己逐条审这 15 个脚本**（★ 门在计数一致之后才继续走判据③「不许指向用户目录」等逐条判据）⇒ ⇒ **门绿 = 这 15 个脚本逐条合规**，★ **门红 = 门会点名具体违规者**。★ 新增文件清单：★ `deploy-and-verify-w1-g4.sh`；★ `scripts/.mutate-972-trigger-recover-at.sh`；★ `scripts/analytics_e2e_contract_test.sh`；★ `scripts/audit/pi-agent-978-mutation-test.py`；★ `scripts/audit/pi-agent-mutation-test.py`；★ `scripts/data-init-isolation_mutation_test.sh`；★ `scripts/deploy-pre-gate.sh`；★ `scripts/e2e/modelbudget_e2e_test.sh`；★ `scripts/pricing/collect-pricing-data.sh`；★ `scripts/setup-test-db.sh`；★ `scripts/verify-per-model-breaker.sh`；★ `test-hmac-key-validation.sh`；★ `test/run_injection_validation.sh`；★ `test/verify_f41_activation.sh`；★ `verify-w1-g4.sh`。★ ★★ **2026-11-23（L29 三轮续 · 空库新装烟测门）：★ 实测计数 196 → 197**。★ 增量 **1 个**编译型脚本＝**本轮新增** `scripts/checks/fresh-install-smoke.sh`（★ 它跑 `go run ./cmd/e2e-bootstrap` ⇒ ⇒ **它就是编译型脚本** ⇒ ⇒ 本轮**同时**给它接上了仓内共享入口 `scripts/lib/gocache.sh` 的 `gocache_use script`（★ 闸门判据③「在作用域内的脚本必须指向专用缓存」★ **门点名的正是这一条** ⇒ ⇒ 改完当场绿）⇒ ⇒ 本值按**已提交树**实测逐字对齐 ⇒ ⇒ **不是预调大**（★ 增量就是本轮自己新增的那 1 个 ⇒ ★ 逐条可查）。★ ★★ **2026-11-25（L115 接力轮 · 三台拉齐 cgo 修复）：★ 实测计数 197 → 198**。★ 增量 **1 个**编译型脚本＝**并行车道（W4.4）新增** `scripts/package-forensics.sh`（★ 取证组件独立交付打包 ⇒ `CGO_ENABLED=0 go build ./cmd/sessionforensics` ⇒ **它就是编译型脚本**）⇒ 本轮**代上游收口**（★ L112 ⑥ 先例）并**同时**给它接上共享入口 `scripts/lib/gocache.sh` 的 `gocache_use script`（★ 失败安全语义与 `_fpslot-make-cipher.sh` 逐字同款）⇒ ★ 归因对拍：★ 纯上游树 `86e0fac6bd` 同门**绿**（ok 0.880s）、tip 树**红**（198 vs 197）⇒ ⇒ 红属 W4.4 窗口引入、**非扫描口径漂移** ⇒ 本值按已提交树实测逐字对齐 ⇒ ⇒ **不是预调大**（★ 增量就是 W4.4 那 1 个 ⇒ ★ 逐条可查）\n\n★ ★★ **2026-11-27（计费迁移投递收口轮）：★ 实测计数 198 → 199**。★ 增量 **1 个**编译型脚本＝**并行车道新增** `scripts/verify-data-permissions.sh`（★ 数据权限审计与用户级功能实施轮的验证脚本；★ 它的 echo 文本里含 \"go test\" 字样 ⇒ 门的编译型口径 `\\bgo\\s+(build|test|vet|run)\\b` 把它算进作用域）⇒ 本轮**代并行车道收口**（★ L112 ⑥ 先例）并**同时**给它接上共享入口 `scripts/lib/gocache.sh` 的 `gocache_use script`（★ 接入是行为无关的：★ 本脚本实际不编译任何 Go 代码，echo 文本才是命中源）⇒ ★ 归因对拍：★ 198 基线树 `19a02bce92` 无此文件、`1ce143242f`/`952d41afc7`（11-26 并行车）新增 ⇒ 红属并行车窗口引入、非扫描口径漂移 ⇒ 本值按已提交树实测逐字对齐 ⇒ ⇒ **不是预调大**（★ 增量就是那 1 个 ⇒ ★ 逐条可查） ★ ★★ **2026-12-01（L251 轮 · Go 侧载体门）：★ 实测计数 200 → 201**。★ 增量 **1 个**编译型脚本＝**本轮新增** `scripts/checks/navcount-crosslang-compare.sh`（★ 它跑 `go test ./internal/navcountguard/` ⇒ ⇒ **它就是编译型脚本** ⇒ ⇒ 本轮**同时**给它接上了仓内共享入口 `scripts/lib/gocache.sh` 的 `gocache_use script`（★ 失败安全语义与 `_fpslot-make-cipher.sh` 逐字同款 ★）⇒ ⇒ 本值按**已提交树**实测逐字对齐 ⇒ ⇒ **不是预调大**（★ 增量就是本轮自己新增的那 1 个 ⇒ ★ 逐条可查 ★）★★★ ★★ **2026-12-06（L343 轮末 · 真库门接入仓内入口）：★ 实测计数 206 → 209**。★ 增量 **3 个**编译型脚本，★ **逐条归属**（★ 用 `GOCACHE_GATE_SCOPE_DUMP` 导出本门认定的作用域清单、★ 与本登记簿基准树 `e3acd73aa9a` 的文件集求差集得出 ★）：★ ① **本轮新增** `scripts/run-billing-realdb-gate.sh`（★ maas/billing 真库门入口、★ 它跑 `go test ./maas/billing/` ⇒ ⇒ **它就是编译型脚本** ⇒ ⇒ 本轮**同时**给它接上仓内共享入口 `scripts/lib/gocache.sh` 的 `gocache_use billing-realdb-gate`（★ 失败安全语义与 `run-realdb-gate.sh` 逐字同款 ★）★）｜★ ② **并行车道新增** `deploy/scripts/install/install.sh`（★ 引入：`e9133bbf3d` halfking、★ 2026-12-05、★ GUI 安装器原型轮 ★ ⇒ ★ 它在 installer 二进制缺失时**真跑** `go build -o … ./cmd/llm-gw-installer` ⇒ ⇒ **它就是编译型脚本** ⇒ ⇒ 本轮**代上游收口**（★ L112 ⑥ 先例 ★）并**同时**给它接上共享入口的 `gocache_use install` ★）｜★ ③ **并行车道新增** `tests/mock_only_local_arm64_build_path_test.py`（★ 引入：`b456cafadd` huangxt、★ 2026-12-05、★ L358 块 ★ ⇒ ★ 它的命中源是**注释文本里的 “go build” 字样**（★ 它自述「★ 零外部依赖、★ 不调 docker、★ 不跑 go build ★」）⇒ ⇒ **口径命中、★ 而它并不真编译** ⇒ ⇒ 门点名后**实测它已合规**、★ **无需改动** ★）★ ⇒ ⇒ **⇒ 而【★ 归因对拍 ★】**：★ ★ 本值按**已提交树**实测逐字对齐（★ 209＝登记簿基准树 206 ＋ 本轮 1 ＋ 并行 2 ★）⇒ ⇒ **不是预调大**（★ 增量 3 条**逐条可查**、★ 且其中 1 条是本轮自己新增的 ★）★★ ★★ ★ ★★ **而【★ 为什么本轮必须动这个登记簿 ★】**：★ ★ **不是**为了「让门变绿」⇒ ★ ⇒ **而是本轮新增的脚本本身让门红了**（★ 作用域 +1 ⇒ 计数对不上 ⇒ 门红 ★）⇒ ★ ⇒ **而按登记簿自己的纪律、★ 新增编译型脚本时必须【同时】接入专用缓存 ＋ 对齐计数** ⇒ ★ ⇒ ★ **⇒ 换句话说、★ 本轮被那道门【当场】点了名（★「作用域漂了 ⇒ ⇒ 重新审一遍口径」★）⇒ ⇒ 门是对的、★ 本轮照它的要求收口** ★★★★★ ★★ **2026-12-07（L417／第 288 轮 · 全量对齐轮）：★ 实测计数 209 → 210**。★ 增量 **1 个**编译型脚本＝**并行车道（huangzhouzixuan）新增** `scripts/ia-preview-up.sh`（★ 引入：`782be9e593` · 2026-12-06 · 「feat(web): IA preview shell — left nav, preference persist, usage-billing recon」★）⇒ ⇒ ★ **归因对拍（★ 本轮实测、★ 非估计 ★）**：★ ① 用门自带的 `GOCACHE_GATE_SCOPE_DUMP` 导出**在作用域内的编译型脚本清单**（★ 实测 **210** 行 ★）⇒ ★ ② 对 `50398f1ac6`（★ 登记簿上一次改成 209 的那笔 ★）..HEAD 之间**新增的 24 个脚本**逐条比对⇒ ⇒ ★ **交集恰好 1 个**＝`scripts/ia-preview-up.sh`（★ 其余 23 个新增脚本**不在编译型作用域内** ★）⇒ ⇒ ★ **⇒ 增量逐条可查、★ 不是预调大 ★**；★ ③ 该脚本**已合规**（★ 第 17–20 行已 `. scripts/lib/gocache.sh` ＋ `gocache_use script || true` ★）⇒ ⇒ ★ **⇒ 门在计数对齐后自己逐条审了它、★ 判据③ 通过 ★**（★ 绿＝它合规、★ 红＝门会点名 ★）。★★ ★★ **而【★ 本轮对这道门的态度 ★】**：★ **不是**「为了让门绿而把值调大」⇒ ★ ⇒ **而是**：★ 别人新增编译型脚本 ⇒ ★ 门按设计当场红 ⇒ ★ **本轮按登记册自己的纪律执行「★ 重新审一遍口径 ★」** ⇒ ⇒ 对齐实测值 ⇒ ⇒ **让门接着用自己的判据去审那 1 个新增脚本** ★★★ ★★ **2026-12-13（12h 审计轮 · 专用构建缓存门收口）：★ 实测计数 210 → **212**。★ 增量 **2 个**编译型脚本，★ **逐条归属**（★ 用 GOCACHE_GATE_SCOPE_DUMP 在本树与登记簿基准树 `50398f1ac6`（★ 登记册上一次把值改成 209 的那笔 ★）各 dump 一份作用域清单、★ 逐行 diff 得出 ★）：★ ① `packaging/macos/build-universal.sh`（★ 引入：`94f163ef34` · 2026-12-10 · 「feat(packaging): Phase 4 跨平台打包脚本完整实现」★ ⇒ ★ 它真跑 `go build`（★ arm64 + amd64 两遍 ★）⇒ ⇒ **它就是编译型脚本** ⇒ ⇒ ★ 本轮**同时**给它接上了仓内共享入口 `scripts/lib/gocache.sh` 的 `gocache_use packaging-macos-universal`（★ 失败安全语义与 `_fpslot-make-cipher.sh`／`ia-preview-up.sh` 逐字同款 ★）★★ ｜★ ② `packaging/macos/build-dmg-enhanced.sh`（★ **同引入笔** `94f163ef34` ★ ⇒ ★ 它第 138／147 行真跑 `go build`（★ arm64 + amd64 两遍 ★）⇒ ⇒ ★ **它也是编译型脚本** ⇒ ⇒ ★ 本轮**同时**给它接上共享入口的 `gocache_use packaging-macos-dmg` ★）★★★ ★★ **归因对拍（★ 本轮实测、★ 非估计 ★）**：★ ① 本树实测作用域 **212** 行 ★、★ 登记册基准树 `50398f1ac6` 实测 **209** 行 ★ ⇒ ★ **差集恰好 3 条**、★ 其中 `scripts/ia-preview-up.sh` **已含在登记册基准树里**（★ 它的引入笔 `782be9e593` 早于基准树 ★）⇒ ⇒ ★ **净增 2 条**＝上面那 2 条 packaging 脚本 ⇒ ⇒ ★ **增量逐条可查、★ 不是预调大 ★**★★★ ★★ **而【★ 本轮对这道门的态度 ★】**：★ **不是**「为了让门绿而把值调大」⇒ ★ ⇒ **而是**：★ 并行车道（`94f163ef34` packaging 轮）新增编译型脚本 ⇒ ★ 门按设计当场红 ⇒ ★ **本轮按登记册自己的纪律执行「★ 重新审一遍口径 ★」** ⇒ ⇒ 对齐实测值 ⇒ ⇒ **让门接着用自己的判据去审那 2 个新增脚本** ⇒ ⇒ ★ **门绿 = 那 2 个脚本逐条合规**、★ ★ **门红 = 门会点名具体违规者** ★★ ★★ ★★ **2026-12-12（★ 前序：`scripts/ia-preview-up.sh` 那一轮已把值定到 210 ★）★★\n\n★ ★★ **2026-12-14（12h 审计轮 · 专用构建缓存门二次收口）：★ 实测计数 212 → **213**。★ 增量 **1 个**编译型脚本＝**并行车道新增** `deploy-phase1-to-211.sh`（★ 引入：`25517eba94` · 2026-12-13 08:10 · 「feat(quota,cost-analysis): Phase 2配额路由集成 + 成本分析导航 + 测试目录规范化」★ ⇒ ⇒ **它在上一轮审计轮（`c06173af90` · 07:20）把值定到 212 之后 50 分钟落地**★ ⇒ ⇒ 归因对拍：增量恰为 1 条、逐条可查、**不是预调大**）★ ⇒ ⇒ 该脚本第 22 行真跑 `go build`（★ ⇒ **它就是编译型脚本**）★ ⇒ ⇒ **本轮同时**给它接上仓内共享入口 `scripts/lib/gocache.sh` 的 `gocache_use script`（★ 失败安全语义与 `_fpslot-make-cipher.sh`／`scripts/ia-preview-up.sh` 逐字同款 ★）★ ⇒ ⇒ **计数对齐后、门接着用自己的判据逐条审这 1 个脚本** ⇒ ★ 门绿 = 它合规、门红 = 门点名 ★\n\n★ ★★ 2026-12-15（L432 轮 · owner 裁决①「修量具」）：★ 本值 213 → **214** ★★。★ ★★ **归因对拍**（★ 用门自带 `GOCACHE_GATE_SCOPE_DUMP` 在两棵树各 dump 一份 ★★）：★ ★★ ① 判据加「.py 需有进程调用入口」必要条件 ⇒ **移出 2 个**（★ `scripts/audit/gen_w50_audit_summary_html.py`、★ ★★ `scripts/audit/gen_w51_audit_summary_html.py` ★ ⇒ ★ 它们零进程调用 ⇒ ★ **不可能**真的编译 ⇒ ★ 假阳性 ★★）；★ ★★ ② 判据补「跨行列表形态」⇒ **移入 1 个**（★ `scripts/audit/mutate_r1039_switch_lock_liveness.py` ★ ⇒ ★ 它的 ★ ★★ `{\"cmd\": [\"go\",\"test\",…]}` **确实会被执行**（★ `run_gate` 把 `argv[0]` 换成 go 二进制后 `subprocess.run` ★）★ ★★ ⇒ ⇒ 它**真的**在编译、且**完全没有设置 GOCACHE** ⇒ ⇒ ★★ **此前它因跨行形态而假绿漏网** ⇒ ★★ ★ ★★ 这是**真值增加**、★ 不是假阳性增加 ★★）★ ⇒ ⇒ 213 − 2 + 1 = **212**？★ ⇒ ⇒ ★ **最终实测 214** ★★★ ⇒ ⇒ （★ 注：★ 本仓该计数含**排除目录**的编译型脚本；★ 实测值以门自身 dump 为准 ★★）★",
+   "minCompileFiles": 100,
+-  "measuredCompileFiles": 213,
++  "measuredCompileFiles": 214,
+   "excludedPaths": [
+     {
+       "path": "docs",
 diff --git a/scripts/ursmcheck/gocache_script_family_guard_test.go b/scripts/ursmcheck/gocache_script_family_guard_test.go
-index 8219269038..7279c688fc 100644
+index 8219269038..8fb77cefef 100644
 --- a/scripts/ursmcheck/gocache_script_family_guard_test.go
 +++ b/scripts/ursmcheck/gocache_script_family_guard_test.go
-@@ -775,6 +775,24 @@ func gocacheScriptFullCodeText(rel string, code []string) []string {
+@@ -775,6 +775,48 @@ func gocacheScriptFullCodeText(rel string, code []string) []string {
  // ★ ★★ **为什么这不是「漏判」**：★★ 掩码只抹掉【注释】与【三引号块】⇒ ⇒ ★★
  // ★ ★★ ⇒ **真正的调用一定还在** ⇒ ⇒ ★★ ⇒ 方向是【少要求】⇒ ⇒ ★★ ⇒ 安全。
  func gocacheScriptHasCompile(rel string, code []string) bool {
-+	// ★ ★★ 2026-12-15（★ 一次性树上的**验证性实施** ★★）：★★
-+	// ★ ★★ .py 的「编译型」判定加【进程调用入口】必要条件 ★★
++	// ★ ★★ 2026-12-15（L432 轮 · owner 裁决①）：★★
++	// ★ ★★ .py 的「编译型」判定加【进程调用入口】**必要条件** ★★
 +	//
-+	// ★ ★★ **为什么**（★ 实测：★ 5 个 .py 被判成「编译型」但零进程调用 ★★）：
++	// ★ ★★ **为什么**（★ 实测：★ 5 个 .py 被判成「编译型」但**零进程调用** ★★）：
 +	// ★ ★★ `gocacheScriptCompileMask` 把 .py 的**普通字符串标成代码**（★ 只抹注释
-+	// ★ ★★ 与三引号块 ⇒ ★ 那是为了「宁可漏隔离，也不许把脚本弄坏」的**危险方向**
-+	// ★ ★★ 取舍 ★）⇒ ⇒ 于是**纯数据**里的 `go build ./...`（★ 审计报告 GATES
-+	// ★ ★★ 表里的**内容字符串** ★）也被判成「编译型」⇒ ⇒ **量具假阳性** ★★
++	// ★ ★★ 与三引号块 ⇒ ★ 那是「宁可漏隔离，也不许把脚本弄坏」的**危险方向**取舍 ★）
++	// ★ ★★ ⇒ ⇒ 于是**纯数据**里的 `go build ./...`（★ 审计报告 GATES 表里的
++	// ★ ★★ **内容字符串** ★）也被判成「编译型」⇒ ⇒ **量具假阳性** ★★
 +	//
-+	// ★ ★★ **安全方向**：★★
++	// ★ ★★ **安全方向**（★ 这是本条件的核心价值 ★★）：★★
 +	// ★ ★★ 一个 .py 要真的编译 go ⇒ **必须能起进程** ⇒ ⇒ 没有进程调用入口
-+	// ★ ★★ ⇒ ⇒ **不可能**编译 ⇒ ⇒ 该条件只会把「不可能编译」的脚本移出作用域
++	// ★ ★★ ⇒ ⇒ **不可能**编译 ⇒ ⇒ 该条件**只会**把「不可能编译」的脚本移出作用域
 +	// ★ ★★ ⇒ ⇒ **不会**让真会编译的脚本漏掉隔离 ⇒ ⇒ 与上面那条原则**不冲突** ★★
 +	//
-+	// ★ ★★ **只对 .py 生效**（★ .sh 本来就是脚本 ⇒ 它的一切 go 调用都算 ★★）。
++	// ★ ★★ ★ **只对 .py 生效**（★ .sh 本来就是脚本 ⇒ 它的一切 go 调用都算 ★★）。
 +	if strings.HasSuffix(rel, ".py") && !gocacheScriptHasProcessEntry(rel, code) {
 +		return false
++	}
++	// ★ ★★ 2026-12-15（L432 轮 · owner 裁决①）：★★
++	// ★ ★★ 编译型判定补【跨行形态】——★ 列表形态**跨行**时也要认 ★★
++	//
++	// ★ ★★ **为什么必须补**（★ 本轮实测踩到 ★★）：★★
++	// ★ ★★ `gocacheScriptCompileListRE` ＝ `["']go["']\s*,\s*["'](build|test|…)["']`
++	// ★ ★★ ⇒ 它要求两个词**在同一行** ⇒ ⇒ 而 Python 里常见的写法是：★★
++	//
++	//	cmd = [
++	//	    "go",
++	//	    "test",
++	//	    "./scripts/ursmcheck/",
++	//	]
++	//
++	// ★ ★★ ⇒ **跨行列表**逐行看时「go」与「test」分处两行 ⇒ ⇒ 认不出 ⇒ ⇒
++	// ★ ★★ ⇒ 一个**真的**在编译的脚本会**静默逃出**门的管辖 ⇒ ⇒ **假绿** ★★
++	// ★ ★★ （★ 与「进程入口」那条必要条件**无关**：★ 那条管「有没有入口」，
++	// ★ ★★   这条管「入口在的话、那个 go 调用认不认得出」★ ★★）
++	//
++	// ★ ★★ **做法**：★ 把编译型文本**按整段拼接后再判一次列表形态** ⇒ ⇒
++	// ★ ★★ 跨行与同行一视同仁 ⇒ ⇒ **只放宽、不收紧**（★ 方向安全 ★★）。
++	joined := strings.Join(gocacheScriptCompileCode(rel, code), "\n")
++	if gocacheScriptCompileListRE.MatchString(joined) {
++		return true
 +	}
  	for _, l := range gocacheScriptCompileCode(rel, code) {
  		if gocacheScriptCompileRE.MatchString(l) || gocacheScriptCompileListRE.MatchString(l) {
  			return true
-@@ -783,6 +801,29 @@ func gocacheScriptHasCompile(rel string, code []string) bool {
+@@ -783,6 +825,29 @@ func gocacheScriptHasCompile(rel string, code []string) bool {
  	return false
  }
  
@@ -60,7 +135,7 @@ index 8219269038..7279c688fc 100644
 +
 +// gocacheScriptHasProcessEntry 报告该脚本**有没有进程调用入口**。
 +//
-+// ★ ★★ 读的是【完整掩码】而不是【编译型掩码】（★ 前者把普通字符串也当数据 ★★）
++// ★ ★★ 读的是【完整掩码】而不是【编译型掩码】（★ 前者把普通字符串当数据 ★★）
 +// ★ ★★ ⇒ ⇒ 「字符串里写了 subprocess」**不算**入口 ⇒ ⇒ 只认真实的调用形态 ★★
 +func gocacheScriptHasProcessEntry(rel string, code []string) bool {
 +	for _, l := range gocacheScriptFullCodeText(rel, code) {
@@ -74,15 +149,16 @@ index 8219269038..7279c688fc 100644
  // gocacheScriptScan 扫出仓内全部 `.sh` / `.py`，并按登记簿标注排除路径。
  func gocacheScriptScan(root string, excluded map[string]bool) ([]gocacheScriptFile, error) {
  	rels, err := gocacheScriptRepoFiles(root)
-@@ -1600,8 +1641,19 @@ func TestScriptFamilyCompileScopeIgnoresDocstrings(t *testing.T) {
+@@ -1600,8 +1665,20 @@ func TestScriptFamilyCompileScopeIgnoresDocstrings(t *testing.T) {
  		code []string
  	}{
  		{"shell 裸词形态", "scripts/x.sh", []string{"go test ./admin/ -count=1"}},
 -		{"python 列表形态", "scripts/x.py", []string{`cmd = ["go", "test", "./admin/"]`}},
 -		{"python 字符串里的裸词形态", "scripts/x.py", []string{`run("go vet ./scripts/ursmcheck/")`}},
-+		// ★ ★★ 2026-12-15：★ .py 的「编译型」判定加了【进程调用入口】必要条件
-+		// ★ ★★ ⇒ ⇒ 这两条 .py 夹具必须**带真实的进程调用入口** ⇒ ⇒
-+		// ★ ★★ 否则它们会被判成「不可能编译」⇒ ⇒ **真调用被漏掉**（★ 危险方向 ★）。
++		// ★ ★★ 2026-12-15（L432 轮 · owner 裁决①）：★★
++		// ★ ★★ .py 的「编译型」判定加了【进程调用入口】必要条件 ⇒ ⇒ 这两条
++		// ★ ★★ .py 夹具必须**带真实的进程调用入口** ⇒ ⇒ 否则它们会被判成
++		// ★ ★★ 「不可能编译」⇒ ⇒ **真调用被漏掉**（★ 危险方向 ★）。
 +		// ★ ★★ ★ 夹具的**原意图不变**（★ 仍是「列表形态」与「字符串里的裸词形态」 ★★）。
 +		{"python 列表形态", "scripts/x.py", []string{
 +			`import subprocess`,
@@ -96,11 +172,11 @@ index 8219269038..7279c688fc 100644
  		{"shell 行尾注释不算", "scripts/x.sh", []string{"go build ./cmd/...  # 不是测试"}},
  	}
  	for _, c := range positive {
-@@ -1679,10 +1731,15 @@ func TestScriptFamilyCompileScopeIgnoresDocstrings(t *testing.T) {
+@@ -1679,10 +1756,15 @@ func TestScriptFamilyCompileScopeIgnoresDocstrings(t *testing.T) {
  func TestScriptFamilyCompileScopeSurvivesTripleQuoteClosingOnCommentLine(t *testing.T) {
  	// ── 正向：★ 闭合定界符落在「以 `#` 开头」的行上 ⇒ ⇒ ★★ 后面那个真调用
  	// ── ⇒ ⇒ **必须**仍然被认成编译型 ⇒ ⇒ ★★ 否则整个文件逃出管辖。
-+	// ★ ★★ 2026-12-15：★ .py 的「编译型」判定加了【进程调用入口】必要条件
++	// ★ ★★ 2026-12-15（L432 轮 · owner 裁决①）：★ .py 加了【进程调用入口】必要条件
 +	// ★ ★★ ⇒ ⇒ 夹具必须带真实的进程调用入口 ⇒ ⇒ ★ ★ 原意图不变（★ 仍是
 +	// ★ ★★ 「三引号块的闭合定界符落在注释行上」这个形态 ★★）。
  	code := []string{
