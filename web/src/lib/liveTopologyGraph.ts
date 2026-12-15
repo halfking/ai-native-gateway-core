@@ -6,6 +6,7 @@
 
 import {
   GATEWAY_CORE_ID,
+  TOPO_COLUMNS,
   TOPO_COLUMN_LIMITS,
   type TopoEdge,
   type TopoHealth,
@@ -158,6 +159,14 @@ export function modelKeyOf(req: GraphRequestInput): string {
   return (req.model ?? '').trim() || 'unknown'
 }
 
+/** Original node IDs in dispatch order. A request can end before provider selection. */
+export function requestPath(req: GraphRequestInput): string[] {
+  const ids = [`client:${clientKeyOf(req)}`, GATEWAY_CORE_ID, `model:${modelKeyOf(req)}`]
+  const provider = providerNodeKeyOf(req)
+  if (provider) ids.push(provider)
+  return ids
+}
+
 function metricOfStatus(status: string | undefined): 'success' | 'failure' | 'other' {
   if (status === 'success') return 'success'
   if (status === 'failure' || status === 'rate_limited') return 'failure'
@@ -270,9 +279,8 @@ export function buildTopology(input: BuildTopologyInput): TopoGraph {
       continue
     }
 
-    const clientId = `client:${clientKeyOf(req)}`
-    const providerId = providerNodeKeyOf(req)
-    const modelId = `model:${modelKeyOf(req)}`
+    const path = requestPath(req)
+    const [clientId, , modelId, providerId] = path
 
     const clientLabel = clientKeyOf(req)
     const client = upsertNode(clientId, 'client', clientLabel, req.agent_type ?? undefined)
@@ -306,9 +314,7 @@ export function buildTopology(input: BuildTopologyInput): TopoGraph {
       if (req.is_probe) provider.isProbeOnly = true
     }
 
-    bumpEdge(clientId, GATEWAY_CORE_ID, req)
-    bumpEdge(GATEWAY_CORE_ID, modelId, req)
-    if (providerId) bumpEdge(modelId, providerId, req)
+    for (let i = 1; i < path.length; i++) bumpEdge(path[i - 1], path[i], req)
   }
 
   // node_update 的实时健康与在途数覆盖到 provider 列（node_update 可能先于/晚于请求到达）。
@@ -316,7 +322,7 @@ export function buildTopology(input: BuildTopologyInput): TopoGraph {
     const id = `cred:${credentialId}`
     // 无效节点默认隐藏（2026-10-18）：不建图节点。若已有请求流经它建了节点，
     // 说明过滤与建图用了不同集合（上游漏过滤）——这里按隐藏口径一并移除，
-    // 并把它的边留到 keepIds 过滤阶段自然断链（from/to 不在 keep 集即丢）。
+    // 生成可见边时一并丢弃指向已移除节点的边。
     if (input.hiddenNodes?.has(id)) {
       nodesById.delete(id)
       continue
@@ -346,12 +352,18 @@ export function buildTopology(input: BuildTopologyInput): TopoGraph {
     if (!target.sub) target.sub = inputNode.provider_code
   }
 
-  const collapsed = collapseColumns([...nodesById.values()])
-  const keepIds = new Set(collapsed.nodes.map((n) => n.id))
-  const edges = [...edgesById.values()].filter((e) => keepIds.has(e.from) && keepIds.has(e.to))
+  const { nodes, foldedInto } = collapseColumns([...nodesById.values()])
+  const edges: TopoEdge[] = []
+  for (const edge of edgesById.values()) {
+    if (!nodesById.has(edge.from) || !nodesById.has(edge.to)) continue
+    // Keep the original ID for request selection. Layout merges visible endpoints once.
+    edge.from = foldedInto.get(edge.from) ?? edge.from
+    edge.to = foldedInto.get(edge.to) ?? edge.to
+    edges.push(edge)
+  }
 
   return {
-    nodes: collapsed.nodes,
+    nodes,
     edges,
     droppedByWindow,
     totalTokens,
@@ -363,9 +375,10 @@ export function buildTopology(input: BuildTopologyInput): TopoGraph {
  * gateway 列固定 1（核心节点），不做截断。
  * 返回的节点顺序即列内排序，供布局直接使用。
  */
-export function collapseColumns(nodes: TopoNode[]): { nodes: TopoNode[] } {
+export function collapseColumns(nodes: TopoNode[]) {
   const out: TopoNode[] = []
-  for (const column of ['client', 'gateway', 'provider', 'model'] as const) {
+  const foldedInto = new Map<string, string>()
+  for (const column of TOPO_COLUMNS) {
     const limit = TOPO_COLUMN_LIMITS[column]
     const inColumn = nodes
       .filter((n) => n.column === column)
@@ -387,6 +400,7 @@ export function collapseColumns(nodes: TopoNode[]): { nodes: TopoNode[] } {
       metric: emptyMetric(),
     }
     for (const n of rest) {
+      foldedInto.set(n.id, aggregate.id)
       aggregate.metric.requests += n.metric.requests
       aggregate.metric.success += n.metric.success
       aggregate.metric.failure += n.metric.failure
@@ -395,5 +409,5 @@ export function collapseColumns(nodes: TopoNode[]): { nodes: TopoNode[] } {
     }
     out.push(...keep, aggregate)
   }
-  return { nodes: out }
+  return { nodes: out, foldedInto }
 }

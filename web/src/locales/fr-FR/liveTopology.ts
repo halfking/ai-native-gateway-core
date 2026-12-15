@@ -2,6 +2,16 @@
 export default {
   title: 'Topologie temps réel',
   redisDown: 'Redis indisponible: santé des nœuds dégradée en « inconnue »',
+  flow: {
+    title: 'Flux des requêtes',
+    hint: 'Sélectionnez un nœud ou un lien pour les détails',
+    timing: 'L’animation indique le sens du flux. La latence couvre toute la requête.',
+    links: 'Liens',
+    filter: 'Filtrer sur cet élément',
+    fallback: '3D indisponible. Affichage en 2D.',
+    latency: 'Latence de la dernière requête',
+    hits: 'Occurrences',
+  },
   column: {
     client: 'Client',
     gateway: 'Cœur de passerelle',

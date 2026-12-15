@@ -2,6 +2,16 @@
 export default {
   title: '即時拓撲',
   redisDown: 'Redis 異常，節點健康降級為未知',
+  flow: {
+    title: '請求流向',
+    hint: '點選節點或連線查看詳情',
+    timing: '動畫僅示意流向，耗時為請求總耗時',
+    links: '連線',
+    filter: '依此篩選',
+    fallback: '裝置無法顯示 3D，已切換到平面檢視',
+    latency: '最近請求耗時',
+    hits: '命中數',
+  },
   column: {
     client: '客戶端',
     gateway: '網關核心',

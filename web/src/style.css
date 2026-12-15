@@ -137,6 +137,23 @@
      这里补上真定义，等宽才真的生效。 */
   --mono: var(--kx-font-mono);
 
+  /* The topology plot has a fixed dark surface under both app themes. */
+  --kx-flow-surface: #09172a;
+  --kx-flow-center: #0b2039;
+  --kx-flow-glow: #185a854d;
+  --kx-flow-grid: #5792c738;
+  --kx-flow-edge: #254362;
+  --kx-flow-control: #172d49;
+  --kx-flow-label: #0c1e33f5;
+  --kx-flow-text: #e5f3ff;
+  --kx-flow-muted: #abc3dc;
+  --kx-flow-outbound: #8aeaff;
+  --kx-flow-inbound: #55ffc6;
+  --kx-flow-danger: #ff817d;
+  --kx-flow-warning: #ffc06d;
+  --kx-flow-selected: #ffdf86;
+  --kx-flow-link-focus: rgb(78 197 251 / 25%);
+
   /* 图标边长（2026-10-27 第 28 增量 · 图标必须有尺寸）：**唯一的默认图标尺寸**。
    * ★ 为什么需要一个令牌：`@element-plus/icons-vue` 渲染的是**裸 `<svg>`**，
    *   **没有 width/height 属性** ⇒ 没有内在尺寸 ⇒ 尺寸完全靠 CSS 兜。

@@ -10,10 +10,10 @@
 //         5分钟/1小时/当天，可折叠；2026-10-29 owner 口径：全页只有这一份统计，
 //         SSE 三块汇总退役；在途/排队等流程状态并入总量行）
 //   左    客户端请求逐条明细（聚合已上移头部）
-//   中    实时拓扑：上→下 客户端 → 网关核心大方块 → 供应端节点 → 模型
+//   中    实时拓扑：客户端 → 网关核心 → 模型 → 供应端节点
 //   右    供应商端响应的请求（点行弹摘要浮层，「查看全景」开新窗）
 //
-// 点选联动（owner 2026-10-29）：点中间图的客户端/供应端/模型节点 ⇒ 左右
+// 点选联动（owner 2026-10-29）：3D 详情中选择筛选或在 2D 直接点节点 ⇒ 左右
 // 两栏自动收敛到该节点（写入同一份 filters，与 URL 双向同步）；再点同一个
 // 节点 = 取消该维过滤；点画布空白区 = 三个维度全部失效，恢复完整数据。
 // 网关大方块的模块点选仍是纯视觉聚焦，不参与过滤。
@@ -25,19 +25,18 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch, type ComponentP
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useLiveStream } from '../composables/useLiveStream'
-import { redisHealthyRef as redisHealthy, redisErrorRef as redisError, liveDataRevision, setLiveStreamWantProbe } from '../composables/liveStreamStore'
+import { requestsRef, redisHealthyRef as redisHealthy, redisErrorRef as redisError, liveDataRevision, setLiveStreamWantProbe } from '../composables/liveStreamStore'
 import { useLiveTopology, type PanelEntry } from '../composables/useLiveTopology'
-import { clientKeyOf, modelKeyOf, providerNodeKeyOf } from '../lib/liveTopologyGraph'
+import { newJourneys, type Journey } from '../lib/liveFlow'
 import { openRequestDetailPage } from '../utils/openRequestDetailPage'
 import { isIdleMarker } from '../lib/liveStreamIdle'
-import TopologyCanvas from '../components/live-topology/TopologyCanvas.vue'
+import FlowStage from '../components/live-topology/FlowStage.vue'
 import ClientRequestPanel from '../components/live-topology/ClientRequestPanel.vue'
 import ProviderResponsePanel from '../components/live-topology/ProviderResponsePanel.vue'
 import StatsPanel from '../components/live-topology/StatsPanel.vue'
 import LiveTopologyFilterBar from '../components/live-topology/LiveTopologyFilterBar.vue'
 import RoutingDecisionTimeline from '../components/live-topology/RoutingDecisionTimeline.vue'
 import RequestZoomPanel from '../components/live-topology/RequestZoomPanel.vue'
-import type { ParticleSpawn } from '../lib/liveTopologyParticles'
 import type { GatewayModuleKey, TopoNode } from '../types/liveTopology'
 import { DEFAULT_TOPO_FILTERS, type TopoFilters } from '../types/liveTopology'
 import { isHiddenNavPath } from '../config/navHidden'
@@ -95,8 +94,22 @@ const zoomEntry = ref<PanelEntry | null>(null)
 const zoomSide = ref<'left' | 'right'>('right')
 /** 摘要浮层组件引用（左右两处共用一名：两处 v-if 互斥，同时最多存在一个）。 */
 const zoomPanelRef = ref<ComponentPublicInstance | null>(null)
-const highlightEdges = ref<string[]>([])
-const spawns = ref<ParticleSpawn[]>([])
+const highlightEdges = computed(() => {
+  if (selectedRequestId.value) return topo.edgePathFor(selectedRequestId.value)
+  const id = selectedNodeId.value
+  return id ? topo.graph.value.edges.filter(e => e.from === id || e.to === id).map(e => e.id) : []
+})
+watch(topo.requestById, visible => {
+  const id = selectedRequestId.value
+  if (!id) return
+  if (!visible.has(id)) {
+    selectedRequestId.value = null
+    zoomEntry.value = null
+  } else if (zoomEntry.value?.requestId === id) {
+    zoomEntry.value = topo.panelEntryFor(id)
+  }
+})
+const journeys = ref<Journey[]>([])
 /** 点网关模块 → 高亮该格（纯视觉聚焦，不改变过滤子集）。 */
 const selectedModule = ref<GatewayModuleKey | null>(null)
 
@@ -178,53 +191,24 @@ onMounted(() => {
   void topo.loadLocalProviders()
 })
 
-/** 新请求 → 粒子投放清单（edgeKey 形如 `client:x->gateway:core`）。 */
-function buildSpawns(): ParticleSpawn[] {
-  const out: ParticleSpawn[] = []
-  const latest = topo.filteredRequests.value.slice(-24)
-  for (const req of latest) {
-    if (!req.request_id) continue
-    const clientId = `client:${clientKeyOf(req as never)}`
-    const providerId = providerNodeKeyOf(req as never)
-    const modelId = `model:${modelKeyOf(req as never)}`
-    const chain: Array<[string, string]> = [[clientId, 'gateway:core']]
-    if (providerId) {
-      chain.push(['gateway:core', providerId], [providerId, modelId])
-    } else {
-      chain.push(['gateway:core', modelId])
-    }
-    for (const [from, to] of chain) {
-      out.push({
-        id: `${req.request_id}|${from}->${to}`,
-        edgeKey: `${from}->${to}`,
-        status: req.status,
-        tokens: req.total_tokens ?? null,
-        measuredMs: req.latency_ms ?? undefined,
-        isProbe: !!req.is_probe,
-      })
-    }
+const live = computed(() => connection.value === 'open' && initialDataReceived.value)
+const seen = new Map<string, string>()
+// Even when two filters share the same edge, an old flight belongs to its original subset.
+watch(() => JSON.stringify(topo.filters.value), () => { journeys.value = [] })
+watch([topo.requestById, live], ([visible, connected]) => {
+  if (!connected) {
+    journeys.value = []
+    return
   }
-  return out
-}
-
-let lastSeenId = ''
-// 新请求到达 → 立即投放粒子（1s 轮询足够：SSE 事件本身是即时帧，
-// 这里只做「图上有没有」的低成本兜底节奏）。卸载时必须清掉，
-// 否则离开页面后仍在跑定时器（后台烧 CPU）。
-const spawnTimer = window.setInterval(() => {
-  if (document.hidden) return
-  const latest = topo.filteredRequests.value[topo.filteredRequests.value.length - 1]
-  if (!latest?.request_id || latest.request_id === lastSeenId) return
-  lastSeenId = latest.request_id
-  spawns.value = buildSpawns()
-}, 1000)
-onUnmounted(() => window.clearInterval(spawnTimer))
+  const batch = newJourneys(requestsRef.value, seen, visible)
+  if (batch.length && !document.hidden) journeys.value = batch
+}, { immediate: true })
 
 function onSelectNode(node: TopoNode | null) {
+  zoomEntry.value = null
+  selectedRequestId.value = null
   selectedNodeId.value = node?.id ?? null
   if (!node) {
-    selectedRequestId.value = null
-    highlightEdges.value = []
     // 空白区 = 点选失效：四个内容维度全部恢复不过滤（owner 2026-10-29 口径：
     // 「点空白重新显示完整的数据」——nodes 维与点选写入的三维同族，URL/顶栏
     // 带进来的 node 过滤不清的话「完整数据」不成立；审计轮判据钉住）。
@@ -236,11 +220,6 @@ function onSelectNode(node: TopoNode | null) {
     topo.filters.value.nodes = []
     return
   }
-  // 点节点 → 高亮它的相关链路
-  highlightEdges.value = topo.graph.value.edges
-    .filter((e) => e.id.includes(`${node.id}->`) || e.id.includes(`->${node.id}`))
-    .map((e) => e.id)
-  // 点节点 → 左右两栏与图收敛到该节点（同一个过滤子集，owner 2026-10-29 口径）
   applyNodeFilter(node)
 }
 
@@ -267,7 +246,9 @@ function toggleSingle(list: readonly string[], value: string): string[] {
 
 function onSelectRequest(requestId: string) {
   selectedRequestId.value = requestId
-  highlightEdges.value = topo.edgePathFor(requestId)
+  const path = topo.edgePathFor(requestId)
+  const req = topo.requestById.value.get(requestId)
+  if (req && path.length) journeys.value = [{ id: requestId, edges: path, status: req.status ?? 'in_progress', isProbe: !!req.is_probe }]
   selectedNodeId.value = null
 }
 
@@ -294,8 +275,8 @@ function onZoomRequest(entry: PanelEntry, side: 'left' | 'right') {
  *  窗口形状）下，锚点可能离点击点很远 —— 用户点行了却「什么都没弹出」。
  *  block:'nearest' 在已可见时是 no-op，不打扰健康的桌面布局；
  *  这条是把「点行 = 看得见摘要」从偶然成立变成结构成立。 */
-watch(zoomEntry, async (entry) => {
-  if (!entry) return
+watch([() => zoomEntry.value?.requestId, zoomSide], async () => {
+  if (!zoomEntry.value) return
   await nextTick()
   ;(zoomPanelRef.value?.$el as HTMLElement | undefined)?.scrollIntoView({ block: 'nearest' })
 })
@@ -435,28 +416,39 @@ function onSelectModel(model: string) {
     <div class="live-topology__body">
       <div class="live-topology__left">
         <ClientRequestPanel
-   class="live-topology__clients"
-   :requests="topo.clientRequests.value"
+          class="live-topology__clients"
+          :requests="topo.clientRequests.value"
           :active-request-id="selectedRequestId ?? undefined"
           @select-request="onSelectRequest"
           @zoom="(entry) => onZoomRequest(entry, 'left')"
-   @open-page="onOpenPage"
+          @open-page="onOpenPage"
+        />
+        <RequestZoomPanel
+          v-if="zoomEntry && zoomSide === 'left'"
+          ref="zoomPanelRef"
+          :side="zoomSide"
+          :entry="zoomEntry"
+          :decisions="zoomDecisions"
+          @close="zoomEntry = null"
+          @open-page="onOpenPage"
         />
       </div>
 
       <div class="live-topology__stage">
-        <TopologyCanvas
-   :graph="topo.graph.value"
-   :spawns="spawns"
-   :highlight-edges="highlightEdges"
-   :selected-node-id="selectedNodeId ?? undefined"
+        <FlowStage
+          :graph="topo.graph.value"
+          :journeys="journeys"
+          :live="live"
+          :highlight-edges="highlightEdges"
+          :selected-node-id="selectedNodeId ?? undefined"
+          :selected-request-id="selectedRequestId ?? undefined"
           :selected-module="selectedModule"
-   :gateway-stats="topo.gatewayStats.value"
-   :plugins="topo.plugins.value"
-   :queue-depth="queueDepth"
+          :gateway-stats="topo.gatewayStats.value"
+          :plugins="topo.plugins.value"
+          :queue-depth="queueDepth"
           :selection="topo.selectionStats.value"
-   :direct-measured="topo.localProviderCodes.value !== undefined"
-   :local-provider-codes="topo.localProviderCodes.value"
+          :direct-measured="topo.localProviderCodes.value !== undefined"
+          :local-provider-codes="topo.localProviderCodes.value"
           @select-node="onSelectNode"
           @select-module="onSelectModule"
         />
@@ -469,23 +461,20 @@ function onSelectModel(model: string) {
           :active-request-id="selectedRequestId ?? undefined"
           @select-request="onSelectRequest"
           @zoom="(entry) => onZoomRequest(entry, 'right')"
-   @open-page="onOpenPage"
+          @open-page="onOpenPage"
+        />
+        <RequestZoomPanel
+          v-if="zoomEntry && zoomSide === 'right'"
+          ref="zoomPanelRef"
+          :side="zoomSide"
+          :entry="zoomEntry"
+          :decisions="zoomDecisions"
+          @close="zoomEntry = null"
+          @open-page="onOpenPage"
         />
       </div>
     </div>
 
-    <!-- 摘要浮层提升到顶层：不再嵌入左右列，改为置顶覆盖所有内容（2026-12-08）。
-         靠 .live-topology 的 position:relative 当定位基准 —— 浮层 absolute 定位
-         相对于整个拓扑区域，不受左右列宽度限制。 -->
-    <RequestZoomPanel
-      v-if="zoomEntry"
-      ref="zoomPanelRef"
-      :side="zoomSide"
-      :entry="zoomEntry"
-      :decisions="zoomDecisions"
-      @close="zoomEntry = null"
-      @open-page="onOpenPage"
-    />
   </div>
 </template>
 
@@ -494,16 +483,6 @@ function onSelectModel(model: string) {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  /* ★ 2026-12-08（12h 审计轮 P2-11）：★ 摘要浮层 RequestZoomPanel 已于同日
-     从「左右列内」提升为 **.live-topology 的直接子元素**（★ 见模板注释 ★），
-     而 .zoom 是 position:absolute ⇒ ★ 它的 containing block 必须是
-     .live-topology ⇒ ★ 本行就是那根基准。
-     ★ 此前**本选择器没有 position**（★ position:relative 只在下面三列上 ★）
-     ⇒ ★ containing block 退到**视口** ⇒ ★ right/bottom 锚到视口右下、
-       width/max-height 的 100% 也按视口算 ⇒ ★ 窄屏下 460px 面板几乎占满
-       整屏、盖住拓扑区与左栏（★ 正是下方三列注释警告的形态 ★）。
-     ★ 加 position:relative **不改变任何流式布局**（三列仍是 flex 子项、
-       浮层仍是 absolute）⇒ ★ 纯补基准、零布局副作用。 */
   position: relative;
   /* 窄屏（<1024）：高度自然增长、由 .main-body 整页滚动 —— 钉死 100% 会把
      内容压进视口（栅格行塌成等分三段、列表 0 高，2026-10-28 实测）。
@@ -704,16 +683,34 @@ function onSelectModel(model: string) {
 
 .live-topology__stage {
   flex: 1;
+  min-width: 0;
+}
+.live-topology__body:has(.flow-stage.plane) {
+  --flow-height: 982px;
+}
+@media (width < 1024px) {
+  .live-topology__stage { order: -1; }
+  .live-topology__body { flex: none; }
+  .live-topology__left, .live-topology__right { height: min(52vh, 420px); }
+}
+@media (min-width: 1024px) {
+  .live-topology__left :deep(.zoom), .live-topology__right :deep(.zoom) {
+    width: min(420px, calc(100vw - 64px));
+    box-sizing: border-box;
+  }
 }
 
 @media (min-width: 1024px) {
   .live-topology {
     height: 100%;
+    max-height: 100dvh;
   }
 
   .live-topology__body {
     /* ★ 2026-12-08 左列再次收窄：220px → 200px，进一步扩大中央拓扑区域 */
     grid-template-columns: 200px minmax(0, 1fr);
+    /* Reserve the plot, its status strip, the row gap and the second request list. */
+    min-height: calc(var(--flow-height, 758px) + 8px + min(240px, 40vh));
     /* 行收进视口：第一行（左栏+拓扑）吃满剩余高度，第二行（右栏横排）
       由内容自定（max-height 240px 封顶）。
       ★ 下限 min(320px, 50vh) 见上方「行下限」注释：统计面板挤占空间时
@@ -725,7 +722,7 @@ function onSelectModel(model: string) {
       与该行 max-height: 240px 封顶对齐。 */
     /* ★ 2026-11-23 第十九轮调整：用户要求间隔至少 30+，增加间距。
      * 行下限从 760px 提升到 820px，确保各层之间有足够的间距（30+）。 */
-    grid-template-rows: minmax(min(820px, 70vh), 1fr) minmax(min(240px, 40vh), auto);
+    grid-template-rows: minmax(min(820px, 70vh), 1fr) min(240px, 40vh);
   }
 
   .live-topology__right {
@@ -753,7 +750,8 @@ function onSelectModel(model: string) {
 @media (min-width: 1440px) {
   .live-topology__body {
     /* ★ 2026-12-08 左右列再次收窄：240px→220px, 240px→220px，进一步扩大中央拓扑区域 */
-    grid-template-columns: 220px minmax(0, 1fr) 220px;
+    min-height: var(--flow-height, 758px);
+    grid-template-columns: clamp(210px, 17vw, 300px) minmax(0, 1fr) clamp(210px, 17vw, 300px);
     /* 三列单行：行高 = 本体高度 ⇒ 三列都在视口内，浮层锚列底必然可见。
        ★ 同样带 320px 下限：矮窗（如 1440×768）下统计面板挤占后剩余空间
        若小于下限，行保住 320px、交给 .main-body 滚动兜底。 */

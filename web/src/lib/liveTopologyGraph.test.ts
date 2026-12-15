@@ -4,7 +4,10 @@
 // 每条都做过变异验证（改坏逻辑必须变红）。
 
 import { describe, expect, it } from 'vitest'
-import { buildTopology, clientDisplayName, clientKeyOf, healthOfNode, invalidNodeKeys, modelKeyOf, providerNodeKeyOf } from '../lib/liveTopologyGraph'
+import { liveStreamState } from '../composables/liveStreamStore'
+import { useLiveTopology } from '../composables/useLiveTopology'
+import { buildTopology, clientDisplayName, clientKeyOf, healthOfNode, invalidNodeKeys, modelKeyOf, providerNodeKeyOf, requestPath } from '../lib/liveTopologyGraph'
+import { computeLayout } from '../lib/liveTopologyLayout'
 import { TOPO_COLUMN_LIMITS } from '../types/liveTopology'
 
 const NOW = Date.parse('2026-10-16T12:00:00Z')
@@ -107,6 +110,48 @@ describe('liveTopologyGraph health', () => {
 })
 
 describe('buildTopology', () => {
+  it.each([
+    { provider: { credential_id: 7, provider_code: 'p' }, tail: ['cred:7'] },
+    { provider: { provider_code: 'p' }, tail: ['pcode:p'] },
+    { provider: {}, tail: [] },
+  ])('matches panel selection and animation to the directed graph for $provider', ({ provider, tail }) => {
+    const frame = { ts: new Date(NOW).toISOString(), request_id: 'r', agent_name: 'cli', model: 'm', ...provider }
+    const previous = liveStreamState.requests
+    try {
+      liveStreamState.requests = [frame]
+      const topo = useLiveTopology({ now: () => NOW })
+      const ids = ['client:cli', 'gateway:core', 'model:m', ...tail]
+      expect(topo.edgePathFor('r')).toEqual(topo.graph.value.edges.map(e => e.id))
+      expect(topo.nodeIdsFor('r')).toEqual(ids)
+      expect(requestPath(frame)).toEqual(ids)
+      topo.filters.value.clients = ['other']
+      expect(topo.edgePathFor('r')).toEqual([])
+      expect(topo.nodeIdsFor('r')).toEqual([])
+    } finally {
+      liveStreamState.requests = previous
+    }
+  })
+
+  it('keeps filtered idle strips on both panels without inventing traffic or a filter miss', () => {
+    const previous = liveStreamState.requests
+    try {
+      liveStreamState.requests = [{ ts: new Date(NOW).toISOString(), request_id: 'idle-p', agent_name: 'cli', provider_code: 'p' }]
+      const topo = useLiveTopology({ now: () => NOW })
+      expect(topo.filteredRequests.value).toEqual([])
+      expect(topo.filteredOut.value).toBe(false)
+      expect(topo.graph.value.edges).toEqual([])
+      expect(topo.gatewayStats.value.route.count).toBe(0)
+      expect(topo.edgePathFor('idle-p')).toEqual([])
+      expect(topo.clientRequests.value.map(r => r.requestId)).toEqual(['idle-p'])
+      expect(topo.providerResponses.value.map(r => r.requestId)).toEqual(['idle-p'])
+      topo.filters.value.clients = ['other']
+      expect(topo.clientRequests.value).toEqual([])
+      expect(topo.providerResponses.value).toEqual([])
+    } finally {
+      liveStreamState.requests = previous
+    }
+  })
+
   it('builds the four-column chain and counts window metrics', () => {
     const graph = buildTopology({
       requests: [req({ credential_id: 7, latency_ms: 900 })],
@@ -180,9 +225,34 @@ describe('buildTopology', () => {
     expect(aggregate.metric.requests).toBe(4)
   })
 
+  it('retains each original edge once through both column and viewport folding', () => {
+    const requests = Array.from({ length: 12 }, (_, i) => req({
+      request_id: `r${i}`, agent_name: `c${i}`, canonical_name: `m${i}`, credential_id: i + 1,
+      client_protocol: 'openai', status: i % 2 ? 'success' : 'failure',
+    }))
+    requests.push({ ...requests[0], request_id: 'repeat' })
+    const graph = buildTopology({ requests, nodes: [], now: NOW, windowMs: MIN })
+    const nodeIds = new Set(graph.nodes.map(n => n.id))
+    expect(graph.edges.every(e => nodeIds.has(e.from) && nodeIds.has(e.to))).toBe(true)
+    const originals = new Set(requests.flatMap(r => [
+      `client:${r.agent_name}->gateway:core`,
+      `gateway:core->model:${r.canonical_name}`,
+      `model:${r.canonical_name}->cred:${r.credential_id}`,
+    ]))
+    expect(graph.edges.map(e => e.id).sort()).toEqual([...originals].sort())
+    for (const width of [1440, 456, 320]) {
+      const layout = computeLayout({ ...graph, width, height: 820 })
+      expect(layout.nodes.filter(n => n.isAggregate)).toHaveLength(3)
+      expect(layout.edges.flatMap(e => e.sourceIds).sort()).toEqual([...originals].sort())
+      expect(layout.edges.reduce((s, e) => s + e.requests, 0)).toBe(3 * requests.length)
+      expect(layout.edges.reduce((s, e) => s + e.failure, 0)).toBe(3 * 7)
+      expect(layout.edges.reduce((s, e) => s + (e.protocolCounts?.openai ?? 0), 0)).toBe(requests.length)
+    }
+  })
+
   it('★ aggregates client_protocol counts on client→gateway edges only', () => {
     // owner 2026-10-18：连线要能看出协议。协议分布只挂在 client→gateway 边上；
-    // 其他边（gateway→provider / provider→model）没有 client_protocol 语义。
+    // 其他边（gateway→model / model→provider）没有 client_protocol 语义。
     const graph = buildTopology({
       requests: [
         req({ request_id: 'r1', credential_id: 7, client_protocol: 'openai' }),
@@ -198,7 +268,8 @@ describe('buildTopology', () => {
     const codexEdge = graph.edges.find((e) => e.id === 'client:codex->gateway:core')
     expect(codexEdge?.protocolCounts).toEqual({ anthropic: 1 })
     // 非 client→gateway 边不得带 protocolCounts（宁缺毋假）
-    const providerEdge = graph.edges.find((e) => e.id === 'gateway:core->cred:7')
+    const providerEdge = graph.edges.find((e) => e.id === 'model:glm-4.5->cred:7')
+    expect(providerEdge).toBeDefined()
     expect(providerEdge?.protocolCounts).toBeUndefined()
   })
 
@@ -214,7 +285,7 @@ describe('buildTopology', () => {
       hiddenNodes: hidden,
     })
     expect(graph.nodes.some((n) => n.id === 'cred:9')).toBe(false)
-    expect(graph.edges.some((e) => e.id === 'gateway:core->cred:9')).toBe(false)
+    expect(graph.edges.some((e) => e.to === 'cred:9')).toBe(false)
     // 前提在场：不传 hiddenNodes 时它正常出现（同输入别处隐藏 ≠ 构图坏了）
     const visible = buildTopology({
       requests: [req({ request_id: 'r1', credential_id: 9 })],

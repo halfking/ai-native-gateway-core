@@ -382,6 +382,54 @@ describe('LiveTopologyView filter convergence', () => {
     expect(openSpy.mock.calls[0]?.[1]).toBe('_blank')
   })
 
+  it('tracks the same request through dispatch and clears its summary on eviction', async () => {
+    const req = { ...REQUESTS[0], request_id: 'track', status: 'in_progress', canonical_name: 'early-model' }
+    testApi.setRequests([req])
+    const { wrapper } = await mountView()
+    await wrapper.get('.cp__item').trigger('click')
+    expect(wrapper.get('.zoom').text()).toContain('early-model')
+    testApi.setRequests([{ ...req, status: 'success', canonical_name: 'final-model' }])
+    await flushPromises()
+    expect(wrapper.get('.zoom').text()).toContain('final-model')
+    testApi.setRequests([])
+    await flushPromises()
+    expect(wrapper.find('.zoom').exists()).toBe(false)
+  })
+
+  it('drops the current playback batch on a filter change', async () => {
+    const { wrapper, router } = await mountView()
+    const stage = wrapper.getComponent({ name: 'FlowStage' })
+    await wrapper.get('.cp__item').trigger('click')
+    expect(stage.props('journeys')).toHaveLength(1)
+    await router.push('/live?provider=deepseek')
+    await flushPromises()
+    expect(stage.props('journeys')).toEqual([])
+  })
+
+  it('keeps the node details visible after applying its filter in 2D', async () => {
+    const { wrapper } = await mountView()
+    await wrapper.get('.topo-node').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-flow-detail]').text()).toContain('请求数')
+  })
+
+  it('opens a link detail without clearing filters and dismisses with Escape', async () => {
+    const { wrapper, router } = await mountView('/live?provider=deepseek')
+    const link = wrapper.get('[data-flow-link]')
+    await link.trigger('click')
+    expect(wrapper.get('[data-flow-detail]').text()).toContain('请求数')
+    expect(router.currentRoute.value.query.provider).toBe('deepseek')
+    await wrapper.get('[data-flow-detail]').trigger('keydown', { key: 'Escape' })
+    expect(wrapper.find('[data-flow-detail]').exists()).toBe(false)
+  })
+
+  it('opens a module detail with the corresponding statistic', async () => {
+    const { wrapper } = await mountView()
+    await wrapper.get('.gw__cell').trigger('click')
+    expect(wrapper.get('[data-flow-detail]').text()).toContain('缓存')
+    expect(wrapper.get('[data-flow-detail]').text()).toContain('失败')
+  })
+
   it('renders the gateway core as one box holding all eleven modules', async () => {
     // 2026-10-28 选路层轮：九格 → 十一格（主线加 压缩/模型选择；路由/节点状态
     // 挪进基础服务侧条，仍是大方块的一部分）。

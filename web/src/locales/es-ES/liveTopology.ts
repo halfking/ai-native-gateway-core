@@ -2,6 +2,16 @@
 export default {
   title: 'Topología en vivo',
   redisDown: 'Redis no disponible: salud de nodo degradada a desconocida',
+  flow: {
+    title: 'Flujo de solicitudes',
+    hint: 'Selecciona un nodo o enlace para ver los detalles',
+    timing: 'La animación solo indica la dirección. La latencia cubre toda la solicitud.',
+    links: 'Enlaces',
+    filter: 'Filtrar por este elemento',
+    fallback: '3D no disponible. Se muestra la vista 2D.',
+    latency: 'Latencia de la última solicitud',
+    hits: 'Coincidencias',
+  },
   column: {
     client: 'Cliente',
     gateway: 'Núcleo de gateway',

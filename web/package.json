@@ -144,6 +144,7 @@
     "chart.js": "^4.5.1",
     "echarts": "^6.1.0",
     "element-plus": "^2.8.4",
+    "three": "0.187.0",
     "vue": "^3.5.43",
     "vue-chartjs": "^5.3.4",
     "vue-echarts": "^8.3.2",
@@ -152,6 +153,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.1.1",
+    "@types/three": "0.187.0",
     "@vitejs/plugin-vue": "^5.2.4",
     "@vue/test-utils": "^2.4.11",
     "esbuild": "0.25.12",

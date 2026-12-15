@@ -11,6 +11,7 @@
 // 这里不碰 DOM、不碰 Canvas —— 渲染在组件里，纯函数在 lib/。
 
 import { computed, ref } from 'vue'
+import { isIdleMarker } from '../lib/liveStreamIdle'
 import {
   actionsRef,
   nodesRef,
@@ -31,6 +32,7 @@ import {
   invalidNodeKeys,
   modelKeyOf,
   providerNodeKeyOf,
+  requestPath,
   type GraphNodeInput,
   type TopoGraph,
 } from '../lib/liveTopologyGraph'
@@ -90,10 +92,11 @@ export function useLiveTopology(opts?: { now?: () => number }) {
     filters.value.showInvalidNodes ? undefined : invalidNodes.value,
   )
 
-  /** 过滤后的请求子集：图、两个面板、粒子全部读它。 */
-  const filteredRequests = computed<LiveRequest[]>(() =>
+  /** Both panels retain idle markers for their quiet-lane strips. */
+  const filteredFrames = computed<LiveRequest[]>(() =>
     applyFilters(requestsRef.value as never, filters.value, now(), hiddenNodes.value) as never[],
   )
+  const filteredRequests = computed(() => filteredFrames.value.filter(r => !isIdleMarker(r)))
 
   const graph = computed<TopoGraph>(() =>
     buildTopology({
@@ -111,7 +114,7 @@ export function useLiveTopology(opts?: { now?: () => number }) {
 
   /** 左面板的逐条请求（最新在前；面板内部按 50/页翻页，这里不再预截断）。 */
   const clientRequests = computed<PanelEntry[]>(() =>
-    filteredRequests.value
+    filteredFrames.value
       .slice()
       .reverse()
       .map(toPanelEntry),
@@ -119,7 +122,7 @@ export function useLiveTopology(opts?: { now?: () => number }) {
 
   /** 右面板：供应商端响应（只含有上游响应的请求；未派发出去的 in_progress 也算它已选定节点）。 */
   const providerResponses = computed<PanelEntry[]>(() =>
-    filteredRequests.value
+    filteredFrames.value
       .filter((r) => providerNodeKeyOf(r as never) !== '')
       .slice()
       .reverse()
@@ -196,27 +199,13 @@ export function useLiveTopology(opts?: { now?: () => number }) {
 
   /** 某条请求在图上的路径（用于「点面板条目 → 高亮链路」）。 */
   function edgePathFor(requestId: string): string[] {
-    const req = filteredRequests.value.find((r) => r.request_id === requestId)
-    if (!req) return []
-    const clientId = `client:${clientKeyOf(req as never)}`
-    const providerId = providerNodeKeyOf(req as never)
-    const modelId = `model:${modelKeyOf(req as never)}`
-    const ids = [clientId, GATEWAY_CORE_ID, ...(providerId ? [providerId] : []), modelId]
-    const keys: string[] = []
-    for (let i = 0; i < ids.length - 1; i += 1) keys.push(`${ids[i]}->${ids[i + 1]}`)
-    return keys
+    const ids = nodeIdsFor(requestId)
+    return ids.slice(1).map((to, i) => `${ids[i]}->${to}`)
   }
 
   function nodeIdsFor(requestId: string): string[] {
-    const req = filteredRequests.value.find((r) => r.request_id === requestId)
-    if (!req) return []
-    const providerId = providerNodeKeyOf(req as never)
-    return [
-      `client:${clientKeyOf(req as never)}`,
-      GATEWAY_CORE_ID,
-      ...(providerId ? [providerId] : []),
-      `model:${modelKeyOf(req as never)}`,
-    ]
+    const req = requestId && requestById.value.get(requestId)
+    return req ? requestPath(req) : []
   }
 
   function decisionsFor(requestId: string): ActionEvent[] {
@@ -244,7 +233,7 @@ export function useLiveTopology(opts?: { now?: () => number }) {
     () => filters.value.clients.length + filters.value.providers.length + filters.value.models.length + filters.value.nodes.length + (filters.value.status ? 1 : 0),
   )
 
-  const filteredOut = computed(() => filteredRequests.value.length === 0 && requestsRef.value.length > 0)
+  const filteredOut = computed(() => !filteredRequests.value.length && requestsRef.value.some(r => !isIdleMarker(r)))
 
   /**
    * 被时间窗口丢掉的请求数。
@@ -261,6 +250,7 @@ export function useLiveTopology(opts?: { now?: () => number }) {
     const cutoff = now() - filters.value.windowMs
     let dropped = 0
     for (const req of requestsRef.value as LiveRequest[]) {
+      if (isIdleMarker(req)) continue
       const ts = req.ts ? Date.parse(req.ts) : NaN
       // 没有时间戳的帧不算「被窗口丢掉」—— 它压根没参与时间判定。
       if (Number.isFinite(ts) && ts < cutoff) dropped += 1
@@ -278,7 +268,7 @@ export function useLiveTopology(opts?: { now?: () => number }) {
     const cutoff = now() - filters.value.windowMs
     let n = 0
     for (const req of requestsRef.value as LiveRequest[]) {
-      if (!req.is_probe) continue
+      if (!req.is_probe || isIdleMarker(req)) continue
       const ts = req.ts ? Date.parse(req.ts) : NaN
       if (Number.isFinite(ts) && ts < cutoff) continue
       n += 1
@@ -291,6 +281,7 @@ export function useLiveTopology(opts?: { now?: () => number }) {
     const cutoff = now() - filters.value.windowMs
     let n = 0
     for (const req of requestsRef.value as LiveRequest[]) {
+      if (isIdleMarker(req)) continue
       const nodeId = providerNodeKeyOf(req as never)
       if (!nodeId || !invalidNodes.value.has(nodeId)) continue
       const ts = req.ts ? Date.parse(req.ts) : NaN
@@ -379,7 +370,7 @@ function toPanelEntry(req: LiveRequest): PanelEntry {
     requestedModel: (req.client_model ?? '').trim() || undefined,
     isAuto: !!req.is_auto_request,
     taskType: (req.task_type ?? '').trim() || undefined,
-    status: req.status ?? 'in_progress',
+    status: isIdleMarker(req) ? 'idle' : req.status ?? 'in_progress',
     latencyMs: req.latency_ms ?? null,
     tokens: req.total_tokens ?? null,
     promptTokens: req.prompt_tokens ?? null,

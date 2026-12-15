@@ -2,6 +2,16 @@
 export default {
   title: '实时拓扑',
   redisDown: 'Redis 异常，节点健康降级为未知',
+  flow: {
+    title: '请求流向',
+    hint: '点选节点或连线查看详情',
+    timing: '动画仅示意流向，耗时为请求总耗时',
+    links: '连线',
+    filter: '按此筛选',
+    fallback: '设备无法显示 3D，已切换到平面视图',
+    latency: '最近请求耗时',
+    hits: '命中数',
+  },
   column: {
     client: '客户端',
     gateway: '网关核心',

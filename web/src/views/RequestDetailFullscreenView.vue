@@ -23,16 +23,16 @@ type ViewMode = 'request' | 'session-turns'
 //   ⇒ 复用已有的 8 语种共享键 `common.button.back`，不新造文案、不硬编码中文。
 const { t } = useI18n()
 
-const SECTIONS: [DetailSection, string][] = [
-  ['overview', '概览'],
-  ['chat', '对话'],
+const sections = computed<[DetailSection, string][]>(() => [
+  ['overview', t('requestDetail.drawer.tabs.overview')],
+  ['chat', t('requestDetail.drawer.tabs.chat')],
   ['waterfall', '调度瀑布'],
   ['attempts', '路由与重试'],
   ['flow', '流程 Trace'],
-  ['compress', '压缩脱敏'],
+  ['compress', t('requestDetail.drawer.tabs.compress')],
   ['attachments', '附件/媒体'],
-  ['raw', '原始 JSON'],
-]
+  ['raw', t('requestDetail.drawer.tabs.raw')],
+])
 
 const route = useRoute()
 const router = useRouter()
@@ -57,7 +57,7 @@ watch(() => route.query.mode, (m) => {
 
 watch(() => route.query.tab, (t) => {
   const key = String(t || '')
-  if (SECTIONS.some(([k]) => k === key)) section.value = key as DetailSection
+  if (sections.value.some(([k]) => k === key)) section.value = key as DetailSection
 }, { immediate: true })
 
 watch(requestId, async (id) => {
@@ -206,8 +206,8 @@ const snapDurationMs = computed(() => {
         <span v-if="unified" class="meta">{{ unified.source }} · {{ unified.persistence }}</span>
       </div>
       <div class="mode-seg">
-        <button type="button" class="btn btn-sm" :class="{ 'btn-primary': viewMode === 'request' }" @click="switchMode('request')">单请求</button>
-        <button type="button" class="btn btn-sm" :class="{ 'btn-primary': viewMode === 'session-turns' }" :disabled="!sessionId" @click="switchMode('session-turns')">会话轮次</button>
+        <button type="button" class="btn btn-sm" :class="{ 'btn-primary': viewMode === 'request' }" @click="switchMode('request')">{{ t('requestDetail.drawer.single') }}</button>
+        <button type="button" class="btn btn-sm" :class="{ 'btn-primary': viewMode === 'session-turns' }" :disabled="!sessionId" @click="switchMode('session-turns')">{{ t('requestDetail.drawer.turns') }}</button>
       </div>
       <button type="button" class="btn btn-sm" @click="copyId">复制</button>
       <button
@@ -259,7 +259,7 @@ const snapDurationMs = computed(() => {
       <div v-else class="body">
         <nav class="nav">
           <button
-            v-for="[key, label] in SECTIONS"
+            v-for="[key, label] in sections"
             :key="key"
             type="button"
             class="nav-btn"

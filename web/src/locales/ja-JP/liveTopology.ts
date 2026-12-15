@@ -2,6 +2,16 @@
 export default {
   title: 'リアルタイムトポロジ',
   redisDown: 'Redis 異常 — ノードヘルスは unknown に劣化',
+  flow: {
+    title: 'リクエストの流れ',
+    hint: 'ノードまたは接続を選択して詳細を表示',
+    timing: 'アニメーションは方向のみを示します。所要時間はリクエスト全体の値です。',
+    links: '接続',
+    filter: 'この条件で絞り込む',
+    fallback: '3D を表示できないため、2D に切り替えました',
+    latency: '直近のリクエストの所要時間',
+    hits: '該当件数',
+  },
   column: {
     client: 'クライアント',
     gateway: 'ゲートウェイコア',
