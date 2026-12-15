@@ -114,3 +114,22 @@ TestPGTestEnvRegistryCoversEveryGapName	AI会话-outbox紧急修复	2026-12-25	�
 TestAdminSQLDoesNotReferenceUndeliveredSchema	并行车道-三级配额(366 投递缺口)	2026-12-22	366_subscription_plans.sql 未投递且代码引用 66 处；★ 2026-12-15（L432 轮）已实施出路 A（★ 新增 1015 增量迁移对在役表做 ALTER ＋ 产物探针改指 ★）⇒ ★ 当前树三条已转绿 ⇒ ★ **但基线树（现网构建 dca72adc）上仍红** ⇒ ★ ⇒ 闸门比基线 ⇒ ★ ⇒ **本轮仍需认领**；★ 待基线前移后删除 ★
 TestDeploySequenceProbesAreDeliverable	并行车道-三级配额(366 投递缺口)	2026-12-22	探针 366_subscription_plans.sql 指向的文件不在投递数组里；★ 同 TestProductionSQLDoesNotReferenceUndeliveredSchema 同根因 ★ ⇒ ★ 2026-12-15 出路 A 已把探针改指 1015 ⇒ ★ 当前树已转绿 ⇒ ★ **但基线树仍红** ⇒ ★ ⇒ 本轮仍需认领；★ 待基线前移后删除 ★
 TestProductionSQLDoesNotReferenceUndeliveredSchema	并行车道-三级配额(366 投递缺口)	2026-12-22	admin/subscription_plans.go 引用 subscription_plans.base_price_cents 等未投递对象（仅 db/migrations/366_subscription_plans.sql 定义）；★ 2026-12-15 出路 A 已用 1015 增量迁移补齐那 14+3 列 ⇒ ★ 当前树已转绿（★ 未登记引用 72→0 处 ★）⇒ ★ **但基线树仍红** ⇒ ★ ⇒ 本轮仍需认领；★ 待基线前移后删除 ★
+# ★ 2026-12-15（L433 轮 · 部署前闸门）：★ 下面 6 条【基线树仍红、但当前树已实测转绿】★
+#   ★ 成因＝**基线树比当前树旧**（★ 基线＝154 现网构建 c59af1b6 ★）⇒ 那棵树上这些门
+#     还没被修好 ⇒ ⇒闸门判「基线本来就红」⇒ ⇒ 但未被认领 ⇒ ⇒ **闸门 die、拒绝上线** ★
+#   ★ ★★ 与上面 3 条 366 族**同构**（★ 同一处置形态 ★）⇒ ★ 按同一先例做**限时认领** ★
+#   ★ ★★ 认领依据（本轮**逐条单跑实测**，★ 非推断 ★）：
+#   ★   ① TestDiagnoseEmptyCandidatesNormalizesTenantArg（★ provider 包 ★）★
+#   ★      ⇒ provider/candidate_tenant_scope_test.go 的 fakeDiagRow 已支持 *int64
+#   ★        （★ L421 轮补的 transient_cooldown_recover_at_unix 列 ★）⇒ 当前树 PASS ✔
+#   ★   ② TestDocsSnapshotFreshnessJudgeHasTeeth ★ ③ TestDocsSnapshotLedgerIsFresh
+#   ★   ④ TestDocsSnapshotLedgerMatchesReality（★ scripts/ursmcheck 包 ★）⇒ 当前树全 PASS ✔
+#   ★   ⑤ TestSection14359ReadingDateIsStaleBounded（★ admin 包 ★）⇒ 当前树 PASS ✔
+#   ★   ⑥ TestW4OpRegistry_MatchesCode（★ scripts/ursmcheck 包 ★）⇒ 当前树 PASS ✔
+#   ★ ★★ 待【基线前移到含上述修复的构建】后 ⇒ ⇒ 6 条在新基线上不再红 ⇒ ⇒ ★★ 那时才删行 ★★
+TestDiagnoseEmptyCandidatesNormalizesTenantArg	L433-部署轮-基线前移待删(2026-12-15)	2026-12-22	★ 【基线树仍红、当前树已转绿】★：★ 归因 SQL 终端投影多了一列 int64（transient_cooldown_recover_at_unix）⇒旧 fakeDiagRow 只认 *int ⇒ 报 "unexpected scan target *int64"；★ L421 轮已把 fakeDiagRow 补上 *int64 分支 ⇒ ★ 本轮**单跑实测当前树 PASS**（★ provider 包 2.957s ✔ ★）⇒ ★ **但基线树（现网构建 c59af1b6）上仍是旧文件 ⇒ 仍红** ⇒ ★ ⇒ 本轮仍需认领；★ 待基线前移后删除 ★
+TestDocsSnapshotFreshnessJudgeHasTeeth	L433-部署轮-基线前移待删(2026-12-15)	2026-12-22	★ 【基线树仍红、当前树已转绿】★：★ docs 快照登记册的「陈旧度判据自带牙」门；★ 本轮**单跑实测当前树 PASS**（★ scripts/ursmcheck 3.68s ✔ ★）⇒ ★ **但基线树（现网构建 c59af1b6）上仍红**（★ 该树的快照册未修 ★）⇒ ★ ⇒ 本轮仍需认领；★ 待基线前移后删除 ★
+TestDocsSnapshotLedgerIsFresh	L433-部署轮-基线前移待删(2026-12-15)	2026-12-22	★ 【基线树仍红、当前树已转绿】★：★ docs 快照登记册「新鲜度」门；★ 本轮**单跑实测当前树 PASS**（★ scripts/ursmcheck 3.29s ✔ ★）⇒ ★ **但基线树（现网构建 c59af1b6）上仍红** ⇒ ★ ⇒ 本轮仍需认领；★ 待基线前移后删除 ★
+TestDocsSnapshotLedgerMatchesReality	L433-部署轮-基线前移待删(2026-12-15)	2026-12-22	★ 【基线树仍红、当前树已转绿】★：★ docs 快照登记册「与磁盘实况逐字相符」门；★ 本轮**单跑实测当前树 PASS**（★ scripts/ursmcheck 9.75s ✔ ★）⇒ ★ **但基线树（现网构建 c59af1b6）上仍红** ⇒ ★ ⇒ 本轮仍需认领；★ 待基线前移后删除 ★
+TestSection14359ReadingDateIsStaleBounded	L433-部署轮-基线前移待删(2026-12-15)	2026-12-22	★ 【基线树仍红、当前树已转绿】★：★ §14359 读数日期「陈旧度有界」门；★ 本轮**单跑实测当前树 PASS**（★ admin 包 1.735s ✔ ★）⇒ ★ **但基线树（现网构建 c59af1b6）上仍红** ⇒ ★ ⇒ 本轮仍需认领；★ 待基线前移后删除 ★
+TestW4OpRegistry_MatchesCode	L433-部署轮-基线前移待删(2026-12-15)	2026-12-22	★ 【基线树仍红、当前树已转绿】★：★ W4 操作注册表「与代码逐字相符」门；★ 本轮**单跑实测当前树 PASS**（★ scripts/ursmcheck 1.81s ✔ ★）⇒ ★ **但基线树（现网构建 c59af1b6）上仍红** ⇒ ★ ⇒ 本轮仍需认领；★ 待基线前移后删除 ★
