@@ -10,11 +10,12 @@ package deploygate_test
 //	★ **门住 ≠ 会被跑**：★ 部署闸门（`scripts/deploy-test-gate.sh`）的选包判据
 //	  是「改动触及了哪个带 _test.go 的包」⇒ ★ `scripts/ursmcheck/` 是**重包**
 //	  （★ 185 个门文件）⇒ ★ 它**不在**闸门的守卫域映射里
-//	  ⇒ ★ 改了 `scripts/deploy-*.sh` 时闸门只选 `./scripts/deploygate`
+//	  ⇒ ★ 改了 `scripts/**.sh` 时闸门只选 `./scripts/deploygate`
 //	  ⇒ ★ 这道 brace 守卫住在 ursmcheck 里 ⇒ ★ **永远不被选中**
 //	  ⇒ ★ 即「门是好的、只是永不被选中」⇒ ★ 那类缺陷在部署路径上**结构性不可见**。
 //	⇒ ⇒ 迁到 `scripts/deploygate/` ⇒ ★ 闸门的规则
-//	  `^scripts/deploy-[^/]*\.sh$ → ./scripts/deploygate` **正好覆盖它**。
+//	  `^scripts/.*\.sh$ → ./scripts/deploygate` **正好覆盖它**
+//	  （★ 2026-12-15 L433 轮拓宽：★ 原规则只覆盖顶层 `scripts/deploy-*.sh` ★）。
 //
 //	★ ★ **不要搬回 ursmcheck/**：★ 搬回去等于把它重新变成「永不被选中」的门。
 //

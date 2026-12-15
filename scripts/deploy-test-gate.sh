@@ -258,8 +258,17 @@ DD_GUARDED_DOMAINS=(
   "^sql/migrations/startup/.*\.sql$|./sql/migrations/startup"
   # ★ embeddata 副本 ⇒ 同上（★ 副本一致性正是「副本 vs canonical」）
   "^installer/cmd/llm-gw-installer/embeddata/startup/.*\.sql$|./sql/migrations/startup"
-  # ★ 部署脚本 ⇒ 部署脚本门（★ 相对路径 / 顶层展开闭合）
-  "^scripts/deploy-[^/]*\.sh$|./scripts/deploygate"
+  # ★ 部署/运维脚本 ⇒ 部署脚本门（★ 相对路径 / 顶层展开闭合 / 脚本 source 口径 ★）
+  #   ★ ★ 2026-12-15（L433 轮 · 245 部署实测）**拓宽**这条规则 ★：
+  #     ★ 原规则只匹配 `scripts/deploy-*.sh`（★ **顶层** ★）⇒ ★ `scripts/ops/*.sh`
+  #       （★ 19 个运维脚本 ★）**无任何规则命中**（★ 实测：用闸门自身的判据函数原样跑，
+  #       `changed=scripts/ops/sync-admin-password-from-env.sh` ⇒ **无输出** ★）
+  #       ⇒ ★ 而 245 部署就是**死在**这个目录下（★ `scripts/deploy-lib/targets.sh:
+  #         No such file or directory` ⇒ 触发自动回滚 ★）⇒ ★ **改了部署路径上的脚本
+  #         却没有任何门会看它** ★ ⇒ ★ 这就是本条要补的洞。
+  #   ★ 覆盖面：★ `scripts/` 下**全部** .sh（★ 含子目录 ★）⇒ ★ 门包是**轻包**
+  #     （★ `./scripts/deploygate` ★）⇒ ★ 不把重包拖进每次部署 ★。
+  "^scripts/.*\.sh$|./scripts/deploygate"
   # ★ ★ 2026-11-23（12h 修订审计轮）补规两条 —— ★ 这两条是**实测出来的盲区**：
   #   ① 离线升级副本 `installer/migrations/**/up.sql` —— ★ 原映射**无任何规则命中**
   #      （实测：用闸门自身的判据函数原样跑，`changed=installer/migrations/994_*/up.sql`
