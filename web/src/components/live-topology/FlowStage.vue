@@ -169,3 +169,64 @@ onBeforeUnmount(() => {
     </footer>
   </section>
 </template>
+
+<style scoped>
+.flow-stage {
+  display: flex; flex: 1; flex-direction: column; min-height: 665px;
+  overflow: hidden; border-radius: 14px; background: var(--kx-flow-surface); color: var(--kx-flow-text);
+  border: 1px solid var(--kx-flow-edge); font-size: 12px;
+}
+.flow-stage.plane { min-height: 892px; }
+.flow-bar, footer, .switch { display: flex; align-items: center; gap: 8px; }
+.flow-bar { min-height: 44px; padding: 4px 12px; border-bottom: 1px solid var(--kx-flow-edge); }
+.flow-bar strong { font-size: 14px; white-space: nowrap; }
+.hint, small { color: var(--kx-flow-muted); font-size: 11px; }
+.links { margin-inline-start: auto; }
+button { font: inherit; border: 0; background: transparent; color: inherit; cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--kx-flow-outbound); outline-offset: -2px; }
+.flow-bar button { border-radius: 6px; min-height: 32px; padding-inline: 8px; white-space: nowrap; }
+.switch { gap: 0; background: var(--kx-flow-control); border-radius: 6px; }
+.switch [aria-pressed=true] { color: var(--kx-flow-surface); background: var(--kx-flow-outbound); font-weight: 700; }
+.switch :disabled { cursor: default; opacity: .5; }
+.fallback { padding: 4px 12px; }
+.plot { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; color: var(--kx-text); }
+.space {
+  position: absolute; inset: 0; color: var(--kx-flow-text); isolation: isolate; direction: ltr;
+  background:
+    radial-gradient(ellipse at 50% 39%, var(--kx-flow-glow), transparent 54%),
+    radial-gradient(circle, var(--kx-flow-grid) 1px, transparent 1.2px) center / 24px 16px,
+    linear-gradient(170deg, var(--kx-flow-surface), var(--kx-flow-center) 55%, var(--kx-flow-surface));
+}
+canvas { display: block; width: 100%; height: 100%; }
+.empty { position: absolute; left: 50%; top: 15%; transform: translate(-50%, -50%); color: var(--kx-flow-muted); }
+.row-label { position: absolute; left: 12px; color: var(--kx-flow-muted); font-size: 11px; pointer-events: none; }
+.row-label b { color: var(--kx-flow-outbound); font: 11px monospace; margin-right: 3px; }
+.device {
+  position: absolute; transform: translate(-50%, -50%); height: 90px;
+  padding: 0; display: flex; align-items: center; flex-direction: column;
+  justify-content: flex-end; border-radius: 12px;
+}
+.device.gateway { height: 126px; }
+.device :is(.name,.count) { background: var(--kx-flow-label); max-width: 100%; box-sizing: border-box; }
+.name { padding: 0 4px; border-radius: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.name i { display: inline-block; width: 6px; height: 6px; margin-right: 4px; border-radius: 50%; background: var(--kx-flow-muted); }
+.name .healthy { background: var(--kx-flow-inbound); }
+.name .down { background: var(--kx-flow-danger); }
+.name .warning { background: var(--kx-flow-warning); }
+.count { color: var(--kx-flow-muted); font: 11px/14px monospace; padding: 0 4px; border-radius: 4px; }
+.count b { color: var(--kx-flow-outbound); }
+.device:is(:hover,:focus-visible,.lit) .name { color: var(--kx-flow-selected); box-shadow: 0 0 0 1px var(--kx-flow-selected); }
+footer { gap: 12px; flex-wrap: wrap; padding: 8px 12px; font-size: 11px; border-top: 1px solid var(--kx-flow-edge); }
+footer span { color: var(--kx-flow-outbound); }
+footer span + span { color: var(--kx-flow-inbound); }
+footer small { margin-inline-start: auto; }
+@media (max-width: 768px) {
+  .hint { display: none; }
+  .flow-bar { padding-inline: 4px; }
+  .flow-bar button { padding-inline: 8px; min-height: 40px; }
+  .flow-bar strong { font-size: 12px; white-space: normal; }
+  .row-label { left: 6px; }
+  footer { gap: 4px 12px; }
+  footer small { margin-inline-start: 0; }
+}
+</style>
