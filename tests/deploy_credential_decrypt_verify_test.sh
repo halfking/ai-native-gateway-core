@@ -25,8 +25,14 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# ★ 2026-12-15（L433 轮）：★ **必须走 SSOT 解析器**、★ 不能直连仓内相对软链 ★
+#   ★ `scripts/deploy-lib` 是**相对软链**（★ ../../../deploy-lib ★）⇒ ★ 只在规范 checkout
+#     ★ 深度下解析得到 ⇒ ★ 隔离 worktree（★ /tmp/lgw-* ★）里**悬空** ⇒ ★ 本测试直接
+#     ★ 报 `No such file or directory` ★
+# shellcheck source=../scripts/deploy-lib-resolve.sh
+source "$REPO_ROOT/scripts/deploy-lib-resolve.sh"
 # shellcheck source=../scripts/deploy-lib/post-deploy-verify.sh
-source "$REPO_ROOT/scripts/deploy-lib/post-deploy-verify.sh"
+source "$AIAN_DEPLOY_LIB/post-deploy-verify.sh"
 
 MOCK_PORT=18781
 MOCK_FIXTURE="$(mktemp -t cred_decrypt_fixture.XXXXXX).json"

@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-source "$ROOT/scripts/deploy-lib/zero-downtime.sh"
+# ★ 2026-12-15（L433 轮）：★ **必须走 SSOT 解析器**、★ 不能直连仓内相对软链 ★
+#   ★ `scripts/deploy-lib` 是**相对软链**（★ ../../../deploy-lib ★）⇒ ★ 只在规范 checkout
+#     ★ 深度下解析得到 ⇒ ★ 隔离 worktree（★ /tmp/lgw-* ★）里**悬空** ⇒ ★ 本测试直接
+#     ★ 报 `No such file or directory` ★ ⇒ ★ 走解析器（★ 候选链含规范 checkout 软链 ★
+#     ★ ＋ 当前布局 ★ ⇒ 两处都拿得到同一份 zero-downtime.sh ★）
+# shellcheck source=../../deploy-lib-resolve.sh
+source "$ROOT/scripts/deploy-lib-resolve.sh"
+# shellcheck source=../../deploy-lib/zero-downtime.sh
+source "$AIAN_DEPLOY_LIB/zero-downtime.sh"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

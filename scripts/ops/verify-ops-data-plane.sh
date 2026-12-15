@@ -18,8 +18,11 @@ esac
 #   自拼直连选项的运维脚本全部撞墙 ⇒ 改走唯一入口（含跳板 ProxyCommand）。
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+# ★ 2026-12-15（L433 轮）：★ 走 SSOT 解析器（★ 仓内相对软链在隔离 worktree 里悬空 ★）
+# shellcheck source=../deploy-lib-resolve.sh
+source "$ROOT/scripts/deploy-lib-resolve.sh"
 # shellcheck source=../../deploy-lib/targets.sh
-source "$ROOT/scripts/deploy-lib/targets.sh"
+source "$AIAN_DEPLOY_LIB/targets.sh"
 ssh_target_prepare "$TARGET" "$SSH_TARGET_HOST" "$SSH_KEY_FILE" || { echo "ERROR: 解析 ssh 参数失败" >&2; exit 1; }
 SSH_OPTS=("${SSH_TARGET_OPTS[@]}")
 

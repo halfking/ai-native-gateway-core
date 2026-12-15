@@ -77,8 +77,14 @@ log "构建 linux/amd64（git $(git -C "$ROOT_DIR" rev-parse --short HEAD)）...
 if [[ $DRY_RUN == 0 ]]; then
   if ! CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" \
       -o "$BUILD_TMP/gateway" ./cmd/gateway; then
-    # shellcheck source=deploy-lib/deploy-image-resolution.sh
-    source "$SCRIPT_DIR/deploy-lib/deploy-image-resolution.sh"
+    # ★ 2026-12-15（L433 轮）：★ **必须走 SSOT 解析器**、★ 不能直连仓内相对软链 ★
+    #   ★ `scripts/deploy-lib` 是**相对软链**（★ ../../../deploy-lib ★）⇒ ★ 只在规范
+    #     ★ checkout 深度下解析得到 ⇒ ★ 隔离 worktree（★ /tmp/lgw-* ★）里**悬空** ★
+    #   ★ 解析器候选链第一顺位＝ `$AIAN_DEPLOY_LIB`（★ 调用方说了算 ★）★
+    # shellcheck source=../deploy-lib-resolve.sh
+    source "$SCRIPT_DIR/deploy-lib-resolve.sh"
+    # shellcheck source=../deploy-lib/deploy-image-resolution.sh
+    source "$AIAN_DEPLOY_LIB/deploy-image-resolution.sh"
     local_build_image="${LLM_GATEWAY_BUILD_IMAGE:-kx-base/golang:1.27.4-alpine-amd64}"
     resolve_build_image "$local_build_image" "linux/amd64" \
       || { log "ERROR: CGO 回退镜像 $local_build_image 不可用"; exit 1; }

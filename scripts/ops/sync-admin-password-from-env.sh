@@ -47,8 +47,22 @@ SSH_PORT="${LLM_GATEWAY_SSH_PORT:-${SSH_PORT:-25022}}"
 #   ⇒ 运维脚本与部署脚本必须共用同一份目标机解析口径。
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-# shellcheck source=../../deploy-lib/targets.sh
-source "$ROOT/scripts/deploy-lib/targets.sh"
+# ★ 2026-12-15（L433 轮 · 部署前实测）：★ **必须走 SSOT 解析器**、★ 不能直连仓内软链 ★
+#   ★ 现象：★ 在**隔离 worktree**（★ /tmp/lgw-r433 ★）里部署 245 时本脚本报
+#     ★ `scripts/deploy-lib/targets.sh: No such file or directory` ★
+#     ⇒ ★ 该步骤失败 ⇒ 部署脚本判定「admin 密码同步或登录验证失败」⇒ **触发自动回滚** ★
+#     ⇒ ★ 实测：★ 候选已就绪、★ nginx 已切流、★ 身份仲裁已过、★ 却因**这一行**被打回 ★
+#   ★ 根因：★ `scripts/deploy-lib` 是**相对软链**（★ ../../../deploy-lib ★）⇒
+#     ★ 只在**规范 checkout 深度**下解析得到 ⇒ ★ 隔离 worktree 里**悬空** ★
+#     ⇒ ★ 本脚本此前**硬编码** `source "$ROOT/scripts/deploy-lib/targets.sh"`、★ 绕过了
+#      仓内已有的 SSOT 解析器（★ scripts/deploy-lib-resolve.sh ★）★
+#   ★ 修法：★ 改用 `deploy-lib-resolve.sh`（★ 它的候选链第一顺位就是
+#     ★ `$AIAN_DEPLOY_LIB` ★ ⇒ ★ 调用方显式指定即生效、★ 永不被覆盖 ★）
+#     ⇒ ★ 与部署入口（★ deploy-245.sh / deploy-154.sh ★）**同一份解析口径** ★
+# shellcheck source=../deploy-lib-resolve.sh
+source "$ROOT/scripts/deploy-lib-resolve.sh"
+# shellcheck source=../deploy-lib/targets.sh
+source "$AIAN_DEPLOY_LIB/targets.sh"
 ssh_target_prepare "$TARGET" "$SSH_HOST" || { echo "ERROR: 解析 $TARGET 的 ssh 参数失败" >&2; exit 1; }
 [[ -n "$SSH_TARGET_KEY" && -f "$SSH_TARGET_KEY" ]] || { echo "ERROR: missing SSH key for $TARGET" >&2; exit 1; }
 SSH_HOST="$SSH_TARGET_HOST"

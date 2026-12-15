@@ -63,9 +63,21 @@ ROTATION_LOG="$REPO_ROOT/docs/changelogs/credential-rotation.log"
 # Tests skip when the age key isn't present in the test environment.
 
 # Source helper libs in main shell so functions are visible.
-# shellcheck disable=SC1091
-# shellcheck source=/dev/null
-source "$REPO_ROOT/scripts/deploy-lib/lock.sh" 2>/dev/null || true
+# ★ 2026-12-15（L433 轮）：★ **不能直连仓内相对软链** ★
+#   ★ `scripts/deploy-lib` 是**相对软链**（★ ../../../deploy-lib ★）⇒ ★ 只在规范 checkout
+#     ★ 深度下解析得到 ⇒ ★ 隔离 worktree（★ /tmp/lgw-* ★）里**悬空** ★
+#   ★ 这里用**零副作用**的候选链（★ deploy-lib-candidates.sh ★）而不是
+#     ★ deploy-lib-resolve.sh（★ 后者在解析失败时 `exit 64` ★ ⇒ ★ 会把本测试
+#     ★   直接打断 ★ ⇒ ★ 而本测试原本的口径是「取不到就跳过」★ ★）
+# shellcheck source=../scripts/deploy-lib-candidates.sh
+source "$REPO_ROOT/scripts/deploy-lib-candidates.sh"
+if _lock_lib="$(deploy_lib_find lock.sh)"; then
+  # shellcheck disable=SC1091
+  # shellcheck source=/dev/null
+  source "$_lock_lib/lock.sh" 2>/dev/null || true
+else
+  echo "WARN: deploy-lib lock.sh 不在候选链上 ⇒ 本测试跳过 lock helper" >&2
+fi
 
 # Build an isolated test workspace. The test environment must have a
 # usable age key (production key works).

@@ -11,10 +11,22 @@ SSH_154="${LLM_GATEWAY_154_SSH:-root@47.97.111.154}"
 SSH_245="${LLM_GATEWAY_245_SSH:-root@8.136.114.245}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 # ★ 2026-12-05：ssh/scp 参数统一走 deploy-lib/targets.sh 的 ssh_target_prepare ——
 #   245 的 sshd 只放行 252 源地址，直连 25022 必被关闭连接 ⇒ scp 到 245 同样
 #   必须走跳板（ProxyCommand 对 scp 同样适用）。
-source "$SCRIPT_DIR/../../deploy-lib/targets.sh"
+# ★ 2026-12-15（L433 轮 · 部署前实测）：★ **必须走 SSOT 解析器**、★ 不能直连仓内软链 ★
+#   ★ 现象：★ `scripts/deploy-lib` 是**相对软链**（★ ../../../deploy-lib ★）⇒ 只在
+#     ★ **规范 checkout 深度**下解析得到 ⇒ ★ 隔离 worktree（★ /tmp/lgw-r433 ★）里**悬空** ★
+#     ⇒ ★ 本脚本此前**硬编码** `source "$SCRIPT_DIR/../../deploy-lib/targets.sh"` ⇒
+#       ★ 在隔离树里报 `scripts/deploy-lib/targets.sh: No such file or directory` ★
+#   ★ 修法：★ 改用 `deploy-lib-resolve.sh`（★ 候选链第一顺位是 `$AIAN_DEPLOY_LIB` ★
+#     ★ ⇒ 调用方显式指定即生效、★ 永不被覆盖 ★）⇒ ★ 与部署入口（★ deploy-245.sh ★）
+#       ★ 以及兄弟 ops 脚本**同一份解析口径** ★
+# shellcheck source=../deploy-lib-resolve.sh
+source "$ROOT/scripts/deploy-lib-resolve.sh"
+# shellcheck source=../deploy-lib/targets.sh
+source "$AIAN_DEPLOY_LIB/targets.sh"
 ssh_target_prepare 154 "$SSH_154" "$SSH_KEY_154" || { echo "解析 154 的 ssh 参数失败" >&2; exit 1; }
 SSH_OPTS_154=("${SSH_TARGET_OPTS[@]}")
 SSH_HOST_154="$SSH_TARGET_HOST"

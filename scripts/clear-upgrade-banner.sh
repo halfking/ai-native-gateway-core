@@ -48,7 +48,14 @@ if [[ -z "$SSH_KEY_FILE" || ! -f "$SSH_KEY_FILE" ]]; then
 fi
 # ★ 2026-12-05：ssh 参数统一走 deploy-lib/targets.sh 的 ssh_target_prepare ——
 #   245 的 sshd 只放行 252 源地址，直连 25022 必被关闭连接。
-source "$SCRIPT_DIR/../deploy-lib/targets.sh"
+# ★ 2026-12-15（L433 轮 · 245 部署实测）：★ **必须走 SSOT 解析器**、★ 不能直连仓内软链 ★
+#   ★ `scripts/deploy-lib` 是**相对软链**（★ ../../../deploy-lib ★）⇒ ★ 只在规范 checkout
+#     ★ 深度下解析得到 ⇒ ★ 隔离 worktree（★ /tmp/lgw-* ★）里**悬空** ★
+#   ★ 解析器候选链第一顺位＝ `$AIAN_DEPLOY_LIB`（★ 调用方说了算 ★）★
+# shellcheck source=../deploy-lib-resolve.sh
+source "$SCRIPT_DIR/deploy-lib-resolve.sh"
+# shellcheck source=../deploy-lib/targets.sh
+source "$AIAN_DEPLOY_LIB/targets.sh"
 ssh_target_prepare "$TARGET" "root@$ENV_SERVER" "$SSH_KEY_FILE" || { echo "解析 ssh 参数失败" >&2; exit 1; }
 
 echo "清除 $TARGET 的升级页面..."

@@ -5,6 +5,20 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
+# ★ 2026-12-15（L433 轮 · 部署前实测）：★ **必须走 SSOT 解析器**、★ 不能直连仓内软链 ★
+#   ★ 现象：★ 在**隔离 worktree**（★ /tmp/lgw-r433 ★）里部署 245 时本脚本报
+#     ★ `scripts/deploy-lib/targets.sh: No such file or directory` ★
+#     ⇒ ★ 该步 WARN「OPS_NODE_REGION 设置失败、★ 继续部署」⇒ ★ 245 的 env 里 region
+#       字段长期停留在旧值（★ 该步是**静默降级**、★ 不阻断部署 ★）
+#   ★ 根因与修法：★ 同 sync-admin-password-from-env.sh（★ **完全同源** ★）★
+#     ·根因＝`scripts/deploy-lib` 是相对软链（★ ../../../deploy-lib ★）⇒ 隔离 worktree 里悬空
+#     · 修法＝改用 scripts/deploy-lib-resolve.sh（★ SSOT 解析器 ★）
+#       ⇒ ★ 第一顺位 `$AIAN_DEPLOY_LIB` ⇒ ★ 调用方显式指定即生效 ★
+# shellcheck source=../deploy-lib-resolve.sh
+source "$ROOT/scripts/deploy-lib-resolve.sh"
+# shellcheck source=../deploy-lib/targets.sh
+source "$AIAN_DEPLOY_LIB/targets.sh"
+
 TARGET="${1:-}"
 REGION="${2:-$TARGET}"
 
@@ -32,7 +46,7 @@ SSH_PORT="${LLM_GATEWAY_SSH_PORT:-${SSH_PORT:-25022}}"
 #   并继续 ⇒ 245 的 env 里的 region 字段长期停留在旧值。
 #   ⇒ 现在与 ssh-retry.sh、sync-admin-password-from-env.sh 共用同一入口。
 # shellcheck source=../../deploy-lib/targets.sh
-source "$ROOT/scripts/deploy-lib/targets.sh"
+source "$AIAN_DEPLOY_LIB/targets.sh"
 ssh_target_prepare "$TARGET" || { echo "ERROR: 解析 $TARGET 的 ssh 参数失败" >&2; exit 1; }
 [[ -n "$SSH_TARGET_KEY" && -f "$SSH_TARGET_KEY" ]] || { echo "ERROR: missing SSH key for $TARGET" >&2; exit 1; }
 SSH_OPTS=("${SSH_TARGET_OPTS[@]}")

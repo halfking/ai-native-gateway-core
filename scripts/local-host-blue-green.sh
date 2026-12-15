@@ -5,7 +5,13 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 source "$SCRIPT_DIR/local-host-layout-helper.sh"
-source "$SCRIPT_DIR/deploy-lib/zero-downtime.sh"
+# ★ 2026-12-15（L433 轮）：★ **必须走 SSOT 解析器**、★ 不能直连仓内相对软链 ★
+#   ★ `scripts/deploy-lib` 是**相对软链**（★ ../../../deploy-lib ★）⇒ ★ 只在规范 checkout
+#     ★ 深度下解析得到 ⇒ ★ 隔离 worktree（★ /tmp/lgw-* ★）里**悬空** ★
+# shellcheck source=../deploy-lib-resolve.sh
+source "$SCRIPT_DIR/deploy-lib-resolve.sh"
+# shellcheck source=../deploy-lib/zero-downtime.sh
+source "$AIAN_DEPLOY_LIB/zero-downtime.sh"
 
 PORT_ACTIVE="${PORT_ACTIVE:-8781}"
 PORT_CANDIDATE="${PORT_CANDIDATE:-8782}"
