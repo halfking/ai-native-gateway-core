@@ -930,7 +930,7 @@ onMounted(() => {
 
 .info-box p {
   margin: 0;
-  color: var(--warning);
+  color: var(--warning-dark);
   font-size: 14px;
 }
 
@@ -988,7 +988,7 @@ onMounted(() => {
 
 .env-value code {
   font-size: 13px;
-  color: var(--success);
+  color: var(--success-dark);
   background: var(--success-soft);
   padding: 2px 6px;
   border-radius: 3px;
@@ -1043,8 +1043,9 @@ onMounted(() => {
   display: inline-block;
   font-size: 13px;
   padding: 4px 10px;
-  background: var(--success);
-  color: var(--on-primary);
+  background: var(--success-soft);
+  color: var(--success-dark);
+  border: 1px solid var(--success-bd);
   border-radius: 4px;
   font-weight: 500;
   width: fit-content;
@@ -1079,7 +1080,7 @@ onMounted(() => {
 .result-box.success {
   background: var(--success-soft);
   border: 1px solid var(--success-bd);
-  color: var(--success);
+  color: var(--success-dark);
 }
 
 .result-box.error {
@@ -1112,7 +1113,7 @@ onMounted(() => {
 
 .env-value code.revealed {
   background: var(--warning-soft);
-  color: var(--warning);
+  color: var(--warning-dark);
   word-break: break-all;
 }
 
@@ -1177,7 +1178,7 @@ onMounted(() => {
 
 .env-source-badge.ok {
   background: var(--success-soft);
-  color: var(--success);
+  color: var(--success-dark);
 }
 
 .env-source-badge.blocked {

@@ -90,13 +90,26 @@ function syncFlyoutPosition() {
   if (!trigger || typeof window === 'undefined') return
   const rect = trigger.getBoundingClientRect()
   const flyoutHeight = flyoutEl.value?.offsetHeight ?? 0
-  const maxTop = Math.max(8, window.innerHeight - flyoutHeight - 8)
-  flyoutStyle.value = {
+  const flyoutWidth = flyoutEl.value?.offsetWidth ?? 0
+  const gap = 8
+  const maxTop = Math.max(gap, window.innerHeight - flyoutHeight - gap)
+  const style: Record<string, string> = {
     position: 'fixed',
-    top: `${Math.max(8, Math.min(rect.top, maxTop))}px`,
-    left: `${Math.round(rect.right + 8)}px`,
+    top: `${Math.max(gap, Math.min(rect.top, maxTop))}px`,
     zIndex: '1000',
   }
+  const isRtl = getComputedStyle(trigger).direction === 'rtl'
+  if (isRtl) {
+    // RTL 下侧栏位于右侧，浮层应出现在触发按钮左侧（用 right 定位避免溢出视口）
+    const rawRight = window.innerWidth - rect.left + gap
+    const maxRight = Math.max(gap, window.innerWidth - flyoutWidth - gap)
+    style.right = `${Math.round(Math.max(gap, Math.min(rawRight, maxRight)))}px`
+  } else {
+    const rawLeft = rect.right + gap
+    const maxLeft = Math.max(gap, window.innerWidth - flyoutWidth - gap)
+    style.left = `${Math.round(Math.max(gap, Math.min(rawLeft, maxLeft)))}px`
+  }
+  flyoutStyle.value = style
 }
 
 function openFlyout(id: string, trigger: EventTarget | null) {

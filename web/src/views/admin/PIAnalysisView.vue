@@ -1904,7 +1904,7 @@ onMounted(() => {
 
 .badge-warning {
   background: var(--warning-soft);
-  color: var(--warning);
+  color: var(--warning-dark);
 }
 
 .badge-info {
@@ -1914,7 +1914,7 @@ onMounted(() => {
 
 .badge-success {
   background: var(--success-soft);
-  color: var(--success);
+  color: var(--success-dark);
 }
 
 .priority {
@@ -1931,12 +1931,12 @@ onMounted(() => {
 
 .priority-medium {
   background: var(--warning-soft);
-  color: var(--warning);
+  color: var(--warning-dark);
 }
 
 .priority-low {
   background: var(--success-soft);
-  color: var(--success);
+  color: var(--success-dark);
 }
 
 .status {
@@ -1957,7 +1957,7 @@ onMounted(() => {
 
 .status-success {
   background: var(--success-soft);
-  color: var(--success);
+  color: var(--success-dark);
 }
 
 .status-error {
@@ -1974,12 +1974,12 @@ onMounted(() => {
 
 .severity-low {
   background: var(--success-soft);
-  color: var(--success);
+  color: var(--success-dark);
 }
 
 .severity-medium {
   background: var(--warning-soft);
-  color: var(--warning);
+  color: var(--warning-dark);
 }
 
 .severity-high {
@@ -1989,7 +1989,7 @@ onMounted(() => {
 
 .severity-critical {
   background: var(--danger);
-  color: var(--on-primary);
+  color: var(--bg);
 }
 
 .error-message, .root-cause, .suggested-fix {
@@ -2146,7 +2146,7 @@ onMounted(() => {
 
 .untrusted-note {
   font-size: 12px;
-  color: var(--warning);
+  color: var(--warning-dark);
   background: var(--warning-soft);
   border: 1px solid var(--warning-bd);
   border-radius: 4px;
@@ -2208,7 +2208,7 @@ pre.collapsible {
 
 .view-only-note {
   font-size: 12px;
-  color: var(--warning);
+  color: var(--warning-dark);
   background: var(--warning-soft);
   border: 1px solid var(--warning-bd);
   border-radius: 4px;
