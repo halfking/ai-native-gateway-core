@@ -1,6 +1,4 @@
 // liveTopology.ts — Live Topology (2026-10-16)
-// // TODO(i18n): 阿拉伯语译文待补，当前为英文占位（缺文件会让 i18n parity 门直接红，
-// // 占位保证键位齐全，翻译可独立跟进）。
 export default {
   title: 'الطبولوجية المباشرة',
   redisDown: 'Redis غير متاح، وحالة العقدة تدهورت إلى غير معروف',
