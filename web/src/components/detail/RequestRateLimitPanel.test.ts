@@ -79,6 +79,29 @@ function mountPanel(props: Record<string, unknown>) {
   })
 }
 
+/** 已加载、但**没有**限流闸事件的链路（现场证据在别处或确实没有）。 */
+function traceWithoutGate(): RequestTrace {
+  return {
+    request_id: 'req-2',
+    events: [
+      {
+        seq: 1,
+        stage: 'receive_request',
+        stage_name: 'trace.stage.receive_request',
+        module: 'gateway',
+        timestamp: '2026-12-16T10:00:00Z',
+        duration_ms: 1,
+        status: 'success',
+        details: { method: 'POST', path: '/v1/chat/completions' },
+      },
+    ],
+    final_status: 'failed',
+    failed_at_stage: 'ingress_capacity',
+    total_duration_ms: 5,
+    source: 'postgres',
+  }
+}
+
 describe('RequestRateLimitPanel', () => {
   it('命中限流 ⇒ 显示卡片、说清命中的成因、给出限流快照与分析', () => {
     const wrapper = mountPanel({ apiKeyId: 42, trace: blockedTrace('tpm_limit', 5000) })
@@ -214,5 +237,53 @@ describe('RequestRateLimitPanel', () => {
     expect(wrapper.get('[data-testid="rate-limit-cause"]').text()).toBe('未能判定具体成因')
     expect(wrapper.get('[data-testid="rate-limit-analysis"]').text()).toContain('rate_limit_exceeded')
     expect(wrapper.find('[data-testid="rate-limit-no-snapshot"]').exists()).toBe(true)
+  })
+
+  // ——— 「证据状态」三态（2026-12-16 245 部署后实测修的误述）———
+  // ★ 根因：概览页签**不加载链路** ⇒ 面板把「本页没拿到现场证据」说成了
+  //   「该请求没有闸门事件」⇒ 与同卡上的成因徽标（RPM 闸）自相矛盾，
+  //   还会把缺失的限额渲染成「达到上限 —」这种空占位断言。
+  it('未加载链路 ⇒ 首句说「本视图未加载链路事件」，不咬定「没有闸门事件」', () => {
+    const wrapper = mountPanel({
+      apiKeyId: 42,
+      requestStatus: 'rate_limited',
+      errorKind: 'rate_limit_exceeded',
+      failureDetailCode: 'gw_rpm_exceeded',
+    })
+    const intro = wrapper.get('[data-testid="rate-limit-intro"]').text()
+    expect(intro).toContain('未加载链路事件')
+    expect(intro).not.toContain('没有 rate_limit_check 的被拒事件')
+    // 快照缺失提示同样要区分「本页没加载」，而不是「链路记录里没有」。
+    expect(wrapper.get('[data-testid="rate-limit-no-snapshot"]').text()).toContain('未加载链路事件')
+  })
+
+  it('未加载链路且成因依赖闸门快照 ⇒ 分析/建议不编数字（不出现「上限 —」）', () => {
+    const wrapper = mountPanel({
+      apiKeyId: 42,
+      requestStatus: 'rate_limited',
+      errorKind: 'rate_limit_exceeded',
+      failureDetailCode: 'gw_rpm_exceeded',
+    })
+    const analysis = wrapper.get('[data-testid="rate-limit-analysis"]').text()
+    expect(analysis).toContain('gw_rpm_exceeded')
+    expect(analysis).not.toContain('上限 —')
+    expect(analysis).not.toContain('本次请求被准入闸拒绝')
+    const advice = wrapper.get('[data-testid="rate-limit-advice"]').text()
+    expect(advice).not.toContain('等待约 —')
+  })
+
+  it('链路已加载但没有闸门事件 ⇒ 首句按「已加载的链路里没有」措辞（与未加载区分）', () => {
+    const wrapper = mountPanel({
+      apiKeyId: 42,
+      trace: traceWithoutGate(),
+      requestStatus: 'rate_limited',
+      errorKind: 'rate_limit',
+      failureDetailCode: 'rate_limit',
+    })
+    const intro = wrapper.get('[data-testid="rate-limit-intro"]').text()
+    expect(intro).toContain('已加载的链路里没有')
+    expect(intro).not.toContain('未加载链路事件')
+    // 上游 429 的成因不需要闸门快照 ⇒ 仍用逐成因的分析。
+    expect(wrapper.get('[data-testid="rate-limit-cause"]').text()).toBe('上游供应商限速')
   })
 })

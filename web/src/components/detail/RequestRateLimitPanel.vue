@@ -66,6 +66,18 @@ const { key } = useApiKeyInfo(keyId)
  */
 const hasBlockedTraceEvent = computed(() => event.value != null)
 
+/**
+ * 链路**是否已加载**（调用方给了 trace 对象）。
+ *
+ * ★ 2026-12-16（245 部署后实测）：★ 「没有闸门事件」有两种完全不同的含义，
+ *   混成一句会**说错事实**：
+ *   · 链路已加载、里面确实没有闸门事件 ⇒ 该请求不是被本 Key 的限额闸拒的；
+ *   · 本视图压根没加载链路（概览页签就是这种：链路在「流程 Trace」页签才拉）
+ *     ⇒ **不能断言**「没有闸门事件」—— 现场证据在别处，只是本页没拿。
+ *   ⇒ 首句与快照提示按这两种状态分开说。
+ */
+const traceLoaded = computed(() => props.trace != null)
+
 const triggered = computed(() =>
   isRateLimited({
     requestStatus: props.requestStatus,
@@ -91,10 +103,34 @@ const ledgerCode = computed(() => {
   return ek || dc || '—'
 })
 
-const introText = computed(() =>
-  hasBlockedTraceEvent.value
-    ? t('requestDetail.rateLimit.intro')
-    : t('requestDetail.rateLimit.introLedger'),
+const introText = computed(() => {
+  if (hasBlockedTraceEvent.value) return t('requestDetail.rateLimit.intro')
+  // ★ 两种「没有闸门事件」要分开说（见 traceLoaded 的注释）★
+  return traceLoaded.value
+    ? t('requestDetail.rateLimit.introLedger')
+    : t('requestDetail.rateLimit.introLedgerNoTrace')
+})
+
+/** 拿不到闸门快照时的提示：区分「链路已加载但没有快照」与「本页没加载链路」。 */
+const noSnapshotText = computed(() =>
+  traceLoaded.value
+    ? t('requestDetail.rateLimit.noSnapshot')
+    : t('requestDetail.rateLimit.noSnapshotNoTrace'),
+)
+
+/**
+ * 「闸门快照依赖型」成因：这几类的分析/建议要引用闸门当时的限额与窗口。
+ *
+ * ★ 拿不到快照时不能硬编数字（否则会渲染出「达到上限 —」这种**空占位断言**：
+ *   实测 2026-12-16 245 概览页签：没有链路数据时显示「达到上限 —，本次请求被
+ *   准入闸拒绝」——既漏了数字，又把「没证据」说成了「已确证」）。
+ *   ⇒ 这几类改成「账本口径」的分析与建议：只说账本记了什么、缺哪份现场证据。
+ */
+const SNAPSHOT_BOUND_CAUSES: RateLimitCause[] = ['rpm', 'tpm', 'queue', 'concurrent']
+
+/** 闸门快照缺失 ⇒ 这几类成因改用「账本口径」的分析与建议（不编数字、不咬定现场）。 */
+const useLedgerOnlyText = computed(
+  () => snapshot.value == null && SNAPSHOT_BOUND_CAUSES.includes(cause.value),
 )
 
 function causeLabel(c: RateLimitCause): string {
@@ -169,6 +205,12 @@ function limitText(kind: LimitKind): string {
 }
 
 const analysisText = computed(() => {
+  if (useLedgerOnlyText.value) {
+    return t('requestDetail.rateLimit.analysisLedgerOnly', {
+      cause: causeLabel(cause.value),
+      code: ledgerCode.value,
+    })
+  }
   switch (cause.value) {
     case 'rpm':
       return t('requestDetail.rateLimit.analysisRpm', { limit: snapshotLimit.value })
@@ -198,6 +240,9 @@ const analysisText = computed(() => {
 })
 
 const adviceText = computed(() => {
+  if (useLedgerOnlyText.value) {
+    return t('requestDetail.rateLimit.adviceLedgerOnly', { cause: causeLabel(cause.value) })
+  }
   switch (cause.value) {
     case 'rpm':
       return t('requestDetail.rateLimit.adviceRpm', { reset: snapshotReset.value })
@@ -282,7 +327,7 @@ function openKeyRequests() {
     </div>
 
     <p v-if="!snapshot" class="muted small" data-testid="rate-limit-no-snapshot">
-      {{ t('requestDetail.rateLimit.noSnapshot') }}
+      {{ noSnapshotText }}
     </p>
 
     <p class="block">
