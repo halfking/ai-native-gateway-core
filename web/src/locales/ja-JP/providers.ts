@@ -64,6 +64,7 @@ export default {
       official: '公式',
       unknown: '不明',
       relay: '中継',
+      local: 'ローカル',
     },
     health: {
       healthy: '正常',

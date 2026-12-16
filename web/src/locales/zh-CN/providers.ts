@@ -67,6 +67,7 @@ export default {
       official: '原厂',
       unknown: '未知',
       relay: '中转',
+      local: '本地',
     },
     health: {
       healthy: '正常',
