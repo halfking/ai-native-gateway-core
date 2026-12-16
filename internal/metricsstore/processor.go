@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"log"
 	"math"
-	"os"
 	"time"
 
 	"github.com/lib/pq"
+
+	"github.com/kaixuan/llm-gateway-go/internal/instanceid"
 )
 
 // Processor 负责从 usage_facts 读取并填充 request_metrics
@@ -28,17 +29,17 @@ type ModelMapping struct {
 
 // NewProcessor 创建 Processor
 func NewProcessor(db *sql.DB) *Processor {
-	// 获取网关节点ID（从环境变量或主机名）
-	gatewayNode := os.Getenv("GATEWAY_NODE_ID")
-	if gatewayNode == "" {
-		hostname, _ := os.Hostname()
-		gatewayNode = hostname
-	}
-
+	// ★ 2026-12-17 P1-2：节点标签收敛到 internal/instanceid.ResolveNodeLabel()
+	//   （GATEWAY_NODE_ID → LLM_GATEWAY_INSTANCE_ID → hostname → "llm-gateway"）。
+	//   此前本文件自己读 env，是全仓**第二个事实源**；REFACTORING_PROGRESS.md
+	//   待确认项 21 登记的静默分叉就是它。
+	//   ★ 行为兼容：只设 GATEWAY_NODE_ID ⇒ 与今天一致；两者都没设 ⇒ 仍是
+	//     hostname（仅在 os.Hostname() 失败时，今天会得到空串，现在得到
+	//     "llm-gateway" 兜底常量 ⇒ 不会把空标签写进行）。
 	return &Processor{
 		db:          db,
 		writer:      NewWriter(db),
-		gatewayNode: gatewayNode,
+		gatewayNode: instanceid.ResolveNodeLabel(),
 	}
 }
 
@@ -706,7 +707,7 @@ func (p *Processor) batchEnrichModelInfo(ctx context.Context, modelNames []strin
 	return mappings, nil
 }
 
-//	  ★ 积压时：自动连续追 ⇒ 吞吐从「固定上限」变成「按积压自适应」。
+// ★ 积压时：自动连续追 ⇒ 吞吐从「固定上限」变成「按积压自适应」。
 func (p *Processor) Run(ctx context.Context, cfg Config) {
 	log.Printf("MetricsProcessor started (gateway_node=%s, interval=%v, batch_size=%d, max_rounds=%d)",
 		p.gatewayNode, cfg.Interval, cfg.BatchSize, cfg.MaxRoundsPerTick)

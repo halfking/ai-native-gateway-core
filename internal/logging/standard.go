@@ -47,6 +47,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/kaixuan/llm-gateway-go/internal/instanceid"
 )
 
 // 规范级别文本与 OTel SeverityNumber 数值表（rule 71 §2 / §4.1）。
@@ -251,6 +253,14 @@ type Resource struct {
 	Version    string
 	Env        string
 	InstanceID string
+	// GatewayNode 是**稳定**的节点标签（跨重启不变），与 InstanceID 正交：
+	//   - InstanceID  = 进程级（hostname-pid-启动时刻），**每次重启都变**；
+	//   - GatewayNode = 节点级（instanceid.ResolveNodeLabel()），**跨重启稳定**。
+	// ★ 2026-12-17 P1-2 新增。多副本形态下只靠 InstanceID 答不出
+	//   「这条日志属于哪个副本」——因为它随重启漂移。
+	// ★ 字段名为什么不是 node_id：`node_id` 在仓内是**业务字段**且语义完全不同
+	//   （proxy 节点主键 6 处、移动节点 ID 1 处）⇒ 设为保留名会把它们全部剥离。
+	GatewayNode string
 }
 
 // StandardOptions 是规范字段的初始化参数。
@@ -265,6 +275,9 @@ type StandardOptions struct {
 	Level slog.Level
 	// InstanceID 可选；留空则自动生成 hostname-pid-启动时刻。
 	InstanceID string
+	// GatewayNode 可选；留空则取 instanceid.ResolveNodeLabel()
+	// （GATEWAY_NODE_ID → LLM_GATEWAY_INSTANCE_ID → hostname → "llm-gateway"）。
+	GatewayNode string
 	// DisableRedact 关闭脱敏。**仅允许在测试中使用**。
 	DisableRedact bool
 }
@@ -297,11 +310,16 @@ func NewResource(opts StandardOptions) (Resource, error) {
 	if instanceID == "" {
 		instanceID = InstanceID()
 	}
+	gatewayNode := opts.GatewayNode
+	if gatewayNode == "" {
+		gatewayNode = instanceid.ResolveNodeLabel()
+	}
 	return Resource{
-		Service:    opts.Service,
-		Version:    opts.Version,
-		Env:        opts.Env,
-		InstanceID: instanceID,
+		Service:     opts.Service,
+		Version:     opts.Version,
+		Env:         opts.Env,
+		InstanceID:  instanceID,
+		GatewayNode: gatewayNode,
 	}, nil
 }
 
@@ -353,6 +371,10 @@ var reservedNames = map[string]bool{
 	"msg": true, "message": true,
 	"level": true, "severity_text": true, "severity_number": true,
 	"service": true, "version": true, "env": true, "instance_id": true,
+	// ★ 2026-12-17 P1-2：gateway_node 是规范层注入的稳定节点标签。
+	//   注意**不是** node_id —— 那个名字在仓内是业务字段（proxy 节点主键 /
+	//   移动节点 ID，共 7 处 slog 调用），设为保留名会把它们全部剥离。
+	"gateway_node": true,
 	// 诊断字段自身也是保留名，否则业务侧可以把它顶掉，冲突就查不出来了。
 	"reserved_name_conflicts": true,
 }
@@ -470,6 +492,10 @@ func (h *standardHandler) Handle(ctx context.Context, r slog.Record) error {
 	r.AddAttrs(slog.String("version", h.res.Version))
 	r.AddAttrs(slog.String("env", h.res.Env))
 	r.AddAttrs(slog.String("instance_id", h.res.InstanceID))
+	// ★ 2026-12-17 P1-2：稳定节点标签。**必须**是保留名 —— 否则业务侧同名
+	//   attr 会在同一行产出两个 gateway_node，JSON 重复键的取值行为取决于
+	//   解析器（与 instance_id 同一类问题）。
+	r.AddAttrs(slog.String("gateway_node", h.res.GatewayNode))
 
 	// 冲突可见化：剥离掉的保留名记在这里。
 	//

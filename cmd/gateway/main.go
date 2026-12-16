@@ -4210,8 +4210,10 @@ func main() {
 		metricsConfig := metricsstore.ConfigFromEnv(metricsstore.DefaultConfig())
 		go metricsProcessor.Run(metricsCtx, metricsConfig)
 
+		// ★ 2026-12-17 P1-2：gateway_node 已由日志规范层注入（保留名），
+		//   这里**不能**再手传 —— 会被剥离并记进 reserved_name_conflicts。
+		//   规范层取值 = instanceid.ResolveNodeLabel()，与指标侧同一份。
 		slog.Info("CHECKPOINT: request_metrics processor started",
-			"gateway_node", os.Getenv("GATEWAY_NODE_ID"),
 			"interval", metricsConfig.Interval.String(),
 			"batch_size", metricsConfig.BatchSize,
 			"max_rounds_per_tick", metricsConfig.MaxRoundsPerTick)
