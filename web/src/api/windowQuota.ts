@@ -1,4 +1,4 @@
-import { req } from './_core'
+import { req, ApiError } from './_core'
 
 // windowQuota.ts — Window Quota Management API (2026-12-06)
 // 
@@ -87,7 +87,7 @@ export async function getWindowQuotaUsage(
 ): Promise<WindowQuotaUsage> {
   return req<WindowQuotaUsage>(
     'GET',
-    `/api/admin/billing/quotas/${tenantId}?window=${window}`
+    `/api/admin/billing/quotas/${encodeURIComponent(tenantId)}?window=${window}`
   )
 }
 
@@ -130,6 +130,37 @@ export async function getWindowQuotaUsageSummary(
 }
 
 /**
+ * 计费配置响应（后端 GET /api/admin/billing/configs/:tenant_id 的扁平
+ * snake_case 形状；2026-12-16 修复：后端原返回 Go 字段名且包 {"config":…}，
+ * 前端按顶层 snake_case 读恒 undefined）。
+ */
+export interface BillingConfigResponse {
+  tenant_id: string
+  billing_mode: string
+  plan_id?: number
+  engine_config: Record<string, any>
+  cache_priority?: number
+  cache_ttl_seconds?: number
+  preload_hint?: boolean
+}
+
+/**
+ * 窗口配额 7 天真实用量趋势点（来自 usage_facts 按 UTC 日聚合）
+ */
+export interface WindowQuotaTrendPoint {
+  date: string // YYYY-MM-DD
+  requests: number
+  tokens: number
+  credits: number
+}
+
+export interface WindowQuotaTrendResponse {
+  tenant_id: string
+  days: number
+  points: WindowQuotaTrendPoint[]
+}
+
+/**
  * 获取租户的计费配置（含窗口配额配置）
  * 
  * 注意：此函数复用已有的 /api/admin/billing/configs/:tenant_id 端点，
@@ -138,53 +169,90 @@ export async function getWindowQuotaUsageSummary(
  * @param tenantId 租户 ID
  * @returns 计费配置对象（需从 engine_config 中提取 window_quotas）
  */
-export async function getBillingConfig(tenantId: string): Promise<{
-  tenant_id: string
-  billing_mode: string
-  plan_id?: number
-  engine_config: Record<string, any>
-}> {
-  return req<{
-    tenant_id: string
-    billing_mode: string
-    plan_id?: number
-    engine_config: Record<string, any>
-  }>(
+export async function getBillingConfig(tenantId: string): Promise<BillingConfigResponse> {
+  return req<BillingConfigResponse>(
     'GET',
-    `/api/admin/billing/configs/${tenantId}`
+    `/api/admin/billing/configs/${encodeURIComponent(tenantId)}`
   )
+}
+
+export function isBillingConfigNotFound(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 404
+}
+
+/** GET /api/admin/billing/configs/:tenant 404 时的新建底稿（token_plan + 空引擎配置）。 */
+export function newDefaultBillingConfig(tenantId: string): BillingConfigResponse {
+  return {
+    tenant_id: tenantId,
+    billing_mode: 'token_plan',
+    engine_config: {},
+    cache_priority: 5,
+    cache_ttl_seconds: 300,
+    preload_hint: false
+  }
 }
 
 /**
  * 更新租户的窗口配额配置
- * 
- * 注意：此函数通过 PATCH /api/admin/billing/configs/:tenant_id 端点更新
- * engine_config.window_quotas 字段。需要先读取完整配置，合并后整体提交。
- * 
+ *
+ * 2026-12-16 写路径修复（4 处断链中的 #1/#2/#3）：
+ *   - 方法改为后端已注册的 PUT（原 PATCH 在现网返回 405）；
+ *   - 载荷携带 billing_mode / plan_id / cache_priority / cache_ttl_seconds
+ *    （原只发 engine_config ⇒ 后端 400 invalid billing_mode 或 CHECK 违约）；
+ *   - 先读取既有配置再合并 engine_config（保留其它引擎字段）。
+ *   - 2026-12-16 复审修复：GET 404（尚无 billing_configs 行）回退默认底稿，
+ *     由 PUT upsert 创建配置行，新租户配置页可用。
+ *
  * @param tenantId 租户 ID
  * @param windowQuotas 窗口配额配置
- * @returns 更新后的完整配置
  */
 export async function updateWindowQuotasConfig(
   tenantId: string,
   windowQuotas: WindowQuotasConfig
 ): Promise<void> {
-  // 1. 读取现有配置
-  const config = await getBillingConfig(tenantId)
-  
+  // 1. 读取现有配置；404（该租户尚无 billing_configs 行，现网全部租户如此）
+  //    ⇒ 用默认 token_plan 底稿，后端 PUT 的 upsert 负责创建配置行。
+  let config: BillingConfigResponse
+  try {
+    config = await getBillingConfig(tenantId)
+  } catch (e) {
+    if (!isBillingConfigNotFound(e)) throw e
+    config = newDefaultBillingConfig(tenantId)
+  }
+
   // 2. 合并 window_quotas 到 engine_config
   const updatedEngineConfig = {
-    ...config.engine_config,
+    ...(config.engine_config || {}),
     window_quotas: windowQuotas
   }
-  
-  // 3. 提交完整配置（PATCH 语义）
+
+  // 3. 提交完整配置（PUT；缺省字段同时带上既有值，后端也会按安全默认补齐）
   await req<void>(
-    'PATCH',
-    `/api/admin/billing/configs/${tenantId}`,
+    'PUT',
+    `/api/admin/billing/configs/${encodeURIComponent(tenantId)}`,
     {
-      engine_config: updatedEngineConfig
+      billing_mode: config.billing_mode,
+      ...(config.plan_id != null ? { plan_id: config.plan_id } : {}),
+      engine_config: updatedEngineConfig,
+      cache_priority: config.cache_priority ?? 5,
+      cache_ttl_seconds: config.cache_ttl_seconds ?? 300,
+      preload_hint: config.preload_hint ?? false
     }
+  )
+}
+
+/**
+ * 获取租户最近 N 天真实用量趋势（usage_facts 按 UTC 日聚合）。
+ *
+ * 2026-12-16 监控面修复：替换原前端 Math.random() 假趋势。
+ */
+export async function getWindowQuotaTrend(
+  tenantId: string,
+  days = 7
+): Promise<WindowQuotaTrendResponse> {
+  return req<WindowQuotaTrendResponse>(
+    'GET',
+    `/api/admin/billing/quotas/${encodeURIComponent(tenantId)}/window-trend?days=${days}`
   )
 }
 
@@ -350,7 +418,7 @@ export async function getThreeTierQuotaSummary(
 ): Promise<ThreeTierQuotaSummary> {
   return req<ThreeTierQuotaSummary>(
     'GET',
-    `/api/admin/billing/quotas/${tenantId}/summary`
+    `/api/admin/billing/quotas/${encodeURIComponent(tenantId)}/summary`
   )
 }
 

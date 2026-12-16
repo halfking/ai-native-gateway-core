@@ -7,10 +7,12 @@ export default {
   title: 'ウィンドウクォータ管理',
   
   button: {
+    config: 'クォータを設定',
     reset: 'リセット',
   },
   
   chart: {
+    dailyCredits: '直近 7 日間の日別使用量',
     used: '使用済み',
     limit: 'クォータリミット',
     remaining: '残り',
@@ -21,6 +23,7 @@ export default {
   },
   
   label: {
+    tenant: 'テナント',
     limitCredits: 'クォータリミット（クレジット）',
     overagePolicy: '超過ポリシー',
     period: 'ウィンドウ期間',
@@ -77,6 +80,7 @@ export default {
   },
   
   error: {
+    tenantRequired: '先にテナントを選択してください',
     notTokenPlanMode: "現在のテナントはtoken_plan課金モードを有効にしていないため、ウィンドウクォータ機能を使用できません",
     saveFailed: '保存に失敗しました',
     invalidLimit: '{window} のクォータ上限は 0 以上である必要があります',

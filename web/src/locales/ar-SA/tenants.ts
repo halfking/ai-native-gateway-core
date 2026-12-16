@@ -206,6 +206,13 @@ export default {
       emptyNoResult: 'لا توجد تفاصيل فوترة',
     },
     wallet: {
+      limitTitle: 'حد الائتمان وسياسة المستأجر',
+      limitBalanceLabel: 'الرصيد (ائتمانات)',
+      limitLabel: 'حد الائتمان (ائتمانات)',
+      limitUnlimited: 'غير محدود',
+      limitPolicyLabel: 'سياسة التجاوز',
+      limitSaved: 'تم الحفظ',
+      limitSaveFailed: 'فشل الحفظ',
       grantTitle: 'منح الرصيد',
       grantAmountLabel: 'الكمية',
       grantAmountPlaceholder: 'عدد صحيح موجب',

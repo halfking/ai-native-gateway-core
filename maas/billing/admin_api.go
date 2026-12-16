@@ -3,13 +3,25 @@ package billing
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+// billingAdminDB 是 AdminAPI 的数据库窄面（*pgxpool.Pool 与 pgxmock 都满足）。
+// 2026-12-16 核实修复：原字段是具体 *pgxpool.Pool ⇒ 写路径（UpdateBillingConfig）
+// 在单测里无法注入 ⇒ 配置写入的 PATCH/缺省合并/约束默认值没有判据。
+type billingAdminDB interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
 
 // AdminAPI 计费系统管理API
 //
@@ -20,7 +32,7 @@ import (
 // - 配额查询和调整
 // - 账单查询和导出
 type AdminAPI struct {
-	db           *pgxpool.Pool
+	db           billingAdminDB
 	configLoader BillingConfigLoader
 	configCache  BillingConfigCache
 	quotaManager QuotaManager
@@ -45,8 +57,12 @@ func NewAdminAPI(
 	packManager PackManager,
 	factory *BillingEngineFactory,
 ) *AdminAPI {
+	var dbFace billingAdminDB
+	if db != nil {
+		dbFace = db
+	}
 	return &AdminAPI{
-		db:           db,
+		db:           dbFace,
 		configLoader: configLoader,
 		configCache:  configCache,
 		quotaManager: quotaManager,
@@ -92,37 +108,151 @@ func (api *AdminAPI) GetBillingConfig(ctx context.Context, tenantID string) (*Bi
 // UpdateBillingConfigRequest 更新计费配置请求
 type UpdateBillingConfigRequest struct {
 	TenantID      string                 `json:"tenant_id"`
-	BillingMode   BillingMode            `json:"billing_mode"`
+	BillingMode   BillingMode            `json:"billing_mode,omitempty"`
 	PlanID        *int64                 `json:"plan_id,omitempty"`
-	EngineConfig  map[string]interface{} `json:"engine_config"`
+	EngineConfig  map[string]interface{} `json:"engine_config,omitempty"`
 	CachePriority int                    `json:"cache_priority,omitempty"`
 	CacheTTL      int                    `json:"cache_ttl_seconds,omitempty"`
-	PreloadHint   bool                   `json:"preload_hint,omitempty"`
+	// PreloadHint 用 *bool 区分「缺省」与「显式 false」：PATCH 缺省沿用既有值，
+	// 显式 false 可把 true 关掉（2026-12-16 复审修复：原先 bool 零值无法区分）。
+	PreloadHint *bool `json:"preload_hint,omitempty"`
+	// Partial=true（HTTP PATCH）：缺省字段沿用既有配置（engine_config 做顶层合并）。
+	// PUT：engine_config 整体替换（缺省时沿用既有配置而非清空）；其它缺省字段
+	// 沿用既有配置，不存在既有值时补安全默认（表约束 cache_priority∈[1,10]、
+	// cache_ttl_seconds>0 不允许零值落库）。
+	Partial bool `json:"-"`
+}
+
+const (
+	defaultBillingCachePriority = 5
+	defaultBillingCacheTTL      = 300
+)
+
+// ResolveBillingConfigUpdate 把请求与既有配置合并成一份完整、可落库的配置。
+//
+// 2026-12-16 核实修复（写路径 4 断链中的 #2/#3）：
+//   - 前端只发 engine_config 时，billing_mode 不再 400 —— 沿用既有配置的模式；
+//     全新租户仍要求显式 billing_mode（缺失报错）。
+//   - cache_priority/cache_ttl_seconds 缺省（0）时补安全默认（5 / 300）而不是把 0
+//     交给 CHECK 约束（cache_priority BETWEEN 1 AND 10 / cache_ttl_seconds > 0）。
+//   - PATCH 语义：engine_config 顶层键合并；PUT 语义：整体替换。
+func ResolveBillingConfigUpdate(existing *BillingConfig, req *UpdateBillingConfigRequest) (*BillingConfig, error) {
+	if req == nil || req.TenantID == "" {
+		return nil, fmt.Errorf("tenant_id is required")
+	}
+
+	mode := req.BillingMode
+	if mode == "" && existing != nil {
+		mode = existing.BillingMode
+	}
+	if mode == "" {
+		return nil, fmt.Errorf("billing_mode is required when creating a billing config")
+	}
+
+	planID := req.PlanID
+	if planID == nil && existing != nil {
+		planID = existing.PlanID
+	}
+
+	var engineConfig map[string]interface{}
+	switch {
+	case req.Partial && existing != nil && len(existing.EngineConfig) > 0:
+		merged := make(map[string]interface{}, len(existing.EngineConfig)+len(req.EngineConfig))
+		for k, v := range existing.EngineConfig {
+			merged[k] = v
+		}
+		for k, v := range req.EngineConfig {
+			merged[k] = v
+		}
+		engineConfig = merged
+	case req.EngineConfig != nil:
+		engineConfig = req.EngineConfig
+	case existing != nil && len(existing.EngineConfig) > 0:
+		engineConfig = existing.EngineConfig
+	default:
+		engineConfig = map[string]interface{}{}
+	}
+
+	priority := req.CachePriority
+	if priority == 0 {
+		if existing != nil && existing.CacheHint.Priority >= 1 && existing.CacheHint.Priority <= 10 {
+			priority = existing.CacheHint.Priority
+		} else {
+			priority = defaultBillingCachePriority
+		}
+	}
+	if priority < 1 || priority > 10 {
+		return nil, fmt.Errorf("cache_priority must be between 1 and 10, got %d", priority)
+	}
+
+	ttlSeconds := req.CacheTTL
+	if ttlSeconds == 0 {
+		if existing != nil && existing.CacheHint.TTL > 0 {
+			ttlSeconds = int(existing.CacheHint.TTL / time.Second)
+		} else {
+			ttlSeconds = defaultBillingCacheTTL
+		}
+	}
+	if ttlSeconds < 0 {
+		return nil, fmt.Errorf("cache_ttl_seconds must be positive, got %d", ttlSeconds)
+	}
+
+	preload := false
+	if req.PreloadHint != nil {
+		preload = *req.PreloadHint
+	} else if req.Partial && existing != nil {
+		preload = existing.CacheHint.PreloadHint
+	}
+
+	return &BillingConfig{
+		TenantID:     req.TenantID,
+		BillingMode:  mode,
+		PlanID:       planID,
+		EngineConfig: engineConfig,
+		CacheHint: CacheHint{
+			Priority:    priority,
+			TTL:         time.Duration(ttlSeconds) * time.Second,
+			PreloadHint: preload,
+		},
+	}, nil
 }
 
 // UpdateBillingConfig 更新租户计费配置
 //
-// PUT /api/admin/billing/configs/:tenant_id
+// PUT /api/admin/billing/configs/:tenant_id（PATCH 走同一入口，req.Partial=true）
 func (api *AdminAPI) UpdateBillingConfig(ctx context.Context, req *UpdateBillingConfigRequest) error {
-	if req.TenantID == "" {
+	if req == nil || req.TenantID == "" {
 		return fmt.Errorf("tenant_id is required")
 	}
+	if api.db == nil {
+		return fmt.Errorf("database not configured")
+	}
 
-	// 验证配置有效性
-	config := &BillingConfig{
-		TenantID:     req.TenantID,
-		BillingMode:  req.BillingMode,
-		PlanID:       req.PlanID,
-		EngineConfig: req.EngineConfig,
-		CacheHint: CacheHint{
-			Priority:    req.CachePriority,
-			TTL:         time.Duration(req.CacheTTL) * time.Second,
-			PreloadHint: req.PreloadHint,
-		},
+	// 既有配置（缺省字段的合并来源）。只把「未找到」视作新建；真实 DB/缓存错误
+	// 必须上抛——否则 PUT 缺省字段会按默认值覆盖旧配置（2026-12-16 复审修复 中-2）。
+	var existing *BillingConfig
+	if api.configLoader != nil {
+		c, err := api.configLoader.LoadByTenantID(ctx, req.TenantID)
+		switch {
+		case err == nil && c != nil:
+			existing = c
+		case err == nil || errors.Is(err, ErrBillingConfigNotFound) || errors.Is(err, pgx.ErrNoRows):
+			// 未找到（新建）⇒ existing=nil，由 ResolveBillingConfigUpdate 校验/补默认
+		default:
+			return fmt.Errorf("load existing billing config: %w", err)
+		}
+	}
+
+	config, err := ResolveBillingConfigUpdate(existing, req)
+	if err != nil {
+		return err
 	}
 
 	// 获取对应的引擎进行验证
-	engine, err := api.factory.Get(req.BillingMode)
+	if api.factory == nil {
+		return fmt.Errorf("billing engine factory not configured")
+	}
+	engine, err := api.factory.Get(config.BillingMode)
 	if err != nil {
 		return fmt.Errorf("invalid billing_mode: %w", err)
 	}
@@ -132,7 +262,11 @@ func (api *AdminAPI) UpdateBillingConfig(ctx context.Context, req *UpdateBilling
 	}
 
 	// 保存到数据库
-	engineConfigJSON, _ := json.Marshal(req.EngineConfig)
+	engineConfigJSON, err := json.Marshal(config.EngineConfig)
+	if err != nil {
+		return fmt.Errorf("marshal engine_config: %w", err)
+	}
+	ttlSeconds := int(config.CacheHint.TTL / time.Second)
 
 	query := `
 		INSERT INTO billing_configs (
@@ -152,13 +286,13 @@ func (api *AdminAPI) UpdateBillingConfig(ctx context.Context, req *UpdateBilling
 	`
 
 	_, err = api.db.Exec(ctx, query,
-		req.TenantID,
-		req.BillingMode,
-		req.PlanID,
+		config.TenantID,
+		config.BillingMode,
+		config.PlanID,
 		engineConfigJSON,
-		req.CachePriority,
-		req.CacheTTL,
-		req.PreloadHint,
+		config.CacheHint.Priority,
+		ttlSeconds,
+		config.CacheHint.PreloadHint,
 	)
 
 	if err != nil {

@@ -497,3 +497,22 @@ func CollectWindowQuotaMetrics(ctx context.Context, windowQuotaReader WindowQuot
 		)
 	}
 }
+
+// ── 窗口配额 Redis 在位状态（2026-12-16 核实修复，缺口 #14）──────────────
+//
+// Redis 缺席时窗口管理器为 nil ⇒ 窗口闸恒不生效（读数恒 0）且完成侧记账
+// 静默 no-op。此前只有 main 的装配日志可查、无指标 ⇒ 现给一个 gauge：
+// 1 = Redis 窗口管理器在位；0 = 缺席（降级中）。
+var windowRedisAvailable = promauto.NewGauge(prometheus.GaugeOpts{
+	Name: "billing_window_redis_available",
+	Help: "1 if the Redis window quota manager is wired (window gate active); 0 = absent (gate inert, recording no-op)",
+})
+
+// SetWindowRedisAvailable 更新窗口配额 Redis 在位 gauge。
+func SetWindowRedisAvailable(available bool) {
+	if available {
+		windowRedisAvailable.Set(1)
+		return
+	}
+	windowRedisAvailable.Set(0)
+}

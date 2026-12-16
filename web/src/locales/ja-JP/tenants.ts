@@ -206,6 +206,13 @@ export default {
       emptyNoResult: 'まだ課金明細がありません',
     },
     wallet: {
+      limitTitle: 'テナントの与信上限とポリシー',
+      limitBalanceLabel: '残高（クレジット）',
+      limitLabel: '与信上限（クレジット）',
+      limitUnlimited: '無制限',
+      limitPolicyLabel: '超過ポリシー',
+      limitSaved: '保存しました',
+      limitSaveFailed: '保存に失敗しました',
       grantTitle: 'クレジットを付与',
       grantAmountLabel: '付与数量',
       grantAmountPlaceholder: '正の整数',

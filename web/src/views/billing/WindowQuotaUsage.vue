@@ -29,6 +29,7 @@ import {
 
 import {
   getWindowQuotaUsageSummary,
+  getWindowQuotaTrend,
   formatWindowName,
   formatOveragePolicy,
   hasWindowLimit,
@@ -37,24 +38,22 @@ import {
   type WindowQuotaUsage,
   type WindowQuotaUsageSummary,
   type WindowKind,
+  type WindowQuotaTrendPoint,
 } from '../../api/windowQuota'
+import { getTenantsAdmin } from '../../api/admin'
 
 // ============================================================================
 // 类型定义
 // ============================================================================
 
-interface TrendPoint {
-  timestamp: string
-  five_hour?: number
-  weekly?: number
-  monthly?: number
-}
-
 interface ChartData {
   dates: string[]
-  five_hour: number[]
-  weekly: number[]
-  monthly: number[]
+  credits: number[]
+}
+
+interface TenantOption {
+  code: string
+  name: string
 }
 
 // ============================================================================
@@ -67,8 +66,9 @@ const { t } = useI18n()
 // 状态
 const loading = ref(false)
 const tenantId = ref<string>('')
+const tenantOptions = ref<TenantOption[]>([])
 const usageSummary = ref<WindowQuotaUsageSummary | null>(null)
-const trendData = ref<TrendPoint[]>([])
+const trendData = ref<WindowQuotaTrendPoint[]>([])
 const chartRef = ref<HTMLDivElement>()
 let chartInstance: echarts.ECharts | null = null
 
@@ -77,15 +77,36 @@ let chartInstance: echarts.ECharts | null = null
 // ============================================================================
 
 /**
- * 获取租户 ID（从路由参数中）
+ * 获取租户 ID（从路由查询参数中；缺失返回空串，由页面租户选择器接管）
  */
 function extractTenantId(): string {
-  // 从查询参数或路由参数中读取租户 ID
   const tid = (route.query.tenant as string) || (route.params.tenant as string)
-  if (!tid) {
-    throw new Error('Tenant ID not found in route')
+  return tid || ''
+}
+
+/**
+ * 加载可选租户列表（用于菜单直链无 ?tenant= 时选择租户）
+ */
+async function loadTenantOptions() {
+  try {
+    const tenants = await getTenantsAdmin()
+    tenantOptions.value = (tenants || []).map(tn => ({ code: tn.code, name: tn.name || tn.code }))
+  } catch (error) {
+    console.error('Failed to load tenants:', error)
   }
-  return tid
+}
+
+/**
+ * 切换租户：写回地址栏 query（刷新后保持），并重新拉数
+ */
+async function onTenantChange(code: string) {
+  tenantId.value = code
+  if (code) {
+    const url = new URL(window.location.href)
+    url.searchParams.set('tenant', code)
+    window.history.replaceState({}, '', url.toString())
+  }
+  await refresh()
 }
 
 /**
@@ -105,56 +126,29 @@ async function fetchUsageSummary() {
 }
 
 /**
- * 生成模拟趋势数据（实际应从后端获取历史数据）
- * 
- * 实际实现中应调用后端接口获取最近 7 天的用量历史。
- * 此处为前端展示原型，使用当前使用情况 + 随机波动生成趋势。
+ * 获取最近 7 天真实用量趋势（usage_facts 按 UTC 日聚合）。
+ *
+ * 2026-12-16 监控面修复：原 generateMockTrendData 用 Math.random() 生成假数据，
+ * 现接后端 GET /api/admin/billing/quotas/{tenant}/window-trend。
  */
-function generateMockTrendData(): TrendPoint[] {
-  const now = new Date()
-  const trends: TrendPoint[] = []
-
-  // 生成最近 7 天的数据
-  for (let i = 6; i >= 0; i--) {
-    const date = new Date(now)
-    date.setDate(date.getDate() - i)
-    date.setHours(0, 0, 0, 0)
-
-    const point: TrendPoint = {
-      timestamp: date.toISOString(),
-    }
-
-    // 为每个窗口生成随机用量数据
-    if (usageSummary.value?.five_hour?.limit) {
-      point.five_hour = Math.floor(Math.random() * usageSummary.value.five_hour.limit * 0.8)
-    }
-    if (usageSummary.value?.weekly?.limit) {
-      point.weekly = Math.floor(Math.random() * usageSummary.value.weekly.limit * 0.7)
-    }
-    if (usageSummary.value?.monthly?.limit) {
-      point.monthly = Math.floor(Math.random() * usageSummary.value.monthly.limit * 0.6)
-    }
-
-    trends.push(point)
+async function fetchTrend() {
+  try {
+    const resp = await getWindowQuotaTrend(tenantId.value, 7)
+    trendData.value = resp.points || []
+  } catch (error) {
+    console.error('Failed to fetch window quota trend:', error)
+    trendData.value = []
+    ElMessage.error(t('windowQuota.error.usageLoadFailed'))
   }
-
-  return trends
 }
 
 /**
- * 格式化趋势数据用于图表显示
+ * 格式化趋势数据用于图表显示（真实每日 credits 序列）
  */
-function formatChartData(trends: TrendPoint[]): ChartData {
-  const dates = trends.map(p => {
-    const date = new Date(p.timestamp)
-    return date.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
-  })
-
+function formatChartData(points: WindowQuotaTrendPoint[]): ChartData {
   return {
-    dates,
-    five_hour: trends.map(p => p.five_hour ?? 0),
-    weekly: trends.map(p => p.weekly ?? 0),
-    monthly: trends.map(p => p.monthly ?? 0),
+    dates: points.map(p => p.date),
+    credits: points.map(p => p.credits ?? 0),
   }
 }
 
@@ -171,7 +165,6 @@ function initChart() {
     return
   }
 
-  // 销毁旧实例
   if (chartInstance) {
     const prevObserver = (chartInstance as any).__resizeObserver
     if (prevObserver) {
@@ -186,37 +179,20 @@ function initChart() {
     const chartData = formatChartData(trendData.value)
 
     const option: EChartsOption = {
-      title: {
-        show: false,
-      },
+      title: { show: false },
       tooltip: {
         trigger: 'axis',
-        axisPointer: {
-   type: 'cross',
-        },
- formatter: (params: any) => {
-   if (!Array.isArray(params)) return ''
-
-   let result = `<strong>${params[0].axisValue}</strong><br/>`
-   params.forEach((param: any) => {
-     const marker = param.marker
-            const name = param.seriesName
-     const value = param.value
-
-            const formattedValue = value.toLocaleString('en-US')
-     result += `${marker} ${name}: ${formattedValue} ${t('windowQuota.unit.credits')}<br/>`
-   })
-
-          return result
+        axisPointer: { type: 'cross' },
+        formatter: (params: any) => {
+          if (!Array.isArray(params) || params.length === 0) return ''
+          const param = params[0]
+          const value = Number(param.value ?? 0).toLocaleString('en-US')
+          return `<strong>${param.axisValue}</strong><br/>${param.marker} ${param.seriesName}: ${value} ${t('windowQuota.unit.credits')}`
         },
       },
       legend: {
-        data: [
-   formatWindowName('five_hour', t),
-          formatWindowName('weekly', t),
-          formatWindowName('monthly', t),
-        ],
- top: 10,
+        data: [t('windowQuota.chart.dailyCredits')],
+        top: 10,
       },
       grid: {
         left: '3%',
@@ -228,7 +204,7 @@ function initChart() {
       xAxis: {
         type: 'category',
         data: chartData.dates,
- boundaryGap: false,
+        boundaryGap: false,
       },
       yAxis: {
         type: 'value',
@@ -236,35 +212,18 @@ function initChart() {
       },
       series: [
         {
-          name: formatWindowName('five_hour', t),
+          name: t('windowQuota.chart.dailyCredits'),
           type: 'line',
-   smooth: true,
-   data: chartData.five_hour,
-   lineStyle: { color: '#3B82F6' },
+          smooth: true,
+          data: chartData.credits,
+          lineStyle: { color: '#3B82F6' },
           itemStyle: { color: '#3B82F6' },
-        },
-        {
-   name: formatWindowName('weekly', t),
-   type: 'line',
-          smooth: true,
-   data: chartData.weekly,
-   lineStyle: { color: '#10B981' },
-          itemStyle: { color: '#10B981' },
-        },
-        {
-   name: formatWindowName('monthly', t),
-   type: 'line',
-          smooth: true,
-   data: chartData.monthly,
-   lineStyle: { color: '#F59E0B' },
-          itemStyle: { color: '#F59E0B' },
         },
       ],
     }
 
     chartInstance.setOption(option)
 
-    // 响应式 resize
     const resizeObserver = new ResizeObserver(() => {
       chartInstance?.resize()
     })
@@ -273,6 +232,14 @@ function initChart() {
   } catch (error) {
     console.error('Failed to initialize chart:', error)
   }
+}
+
+/**
+ * 跳转到窗口额度配置页（写页路由 /admin/billing/window-quota/config）
+ */
+function goConfigPage() {
+  if (!tenantId.value) return
+  window.location.href = `/admin/billing/window-quota/config?tenant=${encodeURIComponent(tenantId.value)}`
 }
 
 /**
@@ -311,8 +278,11 @@ function getProgressStatus(usage: WindowQuotaUsage): '' | 'exception' | 'warning
  * 刷新数据
  */
 async function refresh() {
-  await fetchUsageSummary()
-  trendData.value = generateMockTrendData()
+  if (!tenantId.value) {
+    ElMessage.warning(t('windowQuota.error.tenantRequired'))
+    return
+  }
+  await Promise.all([fetchUsageSummary(), fetchTrend()])
   await nextTick()
   initChart()
 }
@@ -322,12 +292,13 @@ async function refresh() {
 // ============================================================================
 
 onMounted(async () => {
-  try {
-    tenantId.value = extractTenantId()
+  tenantId.value = extractTenantId()
+  // 菜单入口 /admin/billing/window-quota 不带 ?tenant=（2026-12-16 核实缺口 #2：
+  // 原先直接抛 'Tenant ID not found in route' ⇒ 点菜单进不去）。现在加载租户
+  // 列表供选择；带 ?tenant= 时直接加载读数。
+  void loadTenantOptions()
+  if (tenantId.value) {
     await refresh()
-  } catch (error) {
-    console.error('Failed to initialize component:', error)
-    ElMessage.error(String(error))
   }
 })
 
@@ -359,14 +330,38 @@ watch(
       <template #header>
  <div class="card-header">
           <span>{{ t('windowQuota.title') }}</span>
-   <el-button
-     type="primary"
-            size="small"
-            @click="refresh"
-     :loading="loading"
-   >
-     {{ t('windowQuota.button.reset') }}
-          </el-button>
+          <div class="header-actions">
+            <el-select
+              :model-value="tenantId"
+              :placeholder="t('windowQuota.label.tenant')"
+              size="small"
+              style="width: 200px"
+              @change="onTenantChange"
+            >
+              <el-option
+                v-for="opt in tenantOptions"
+                :key="opt.code"
+                :label="opt.name + ' (' + opt.code + ')'"
+                :value="opt.code"
+              />
+            </el-select>
+            <el-button
+              type="primary"
+              size="small"
+              :disabled="!tenantId"
+              @click="goConfigPage"
+            >
+              {{ t('windowQuota.button.config') }}
+            </el-button>
+            <el-button
+              type="primary"
+              size="small"
+              @click="refresh"
+              :loading="loading"
+            >
+              {{ t('windowQuota.button.reset') }}
+            </el-button>
+          </div>
  </div>
       </template>
 
@@ -459,7 +454,7 @@ watch(
    <el-card>
      <template #header>
        <div class="card-header">
-         <span>{{ t('windowQuota.chart.utilization') }} (Last 7 Days)</span>
+         <span>{{ t('windowQuota.chart.dailyCredits') }}</span>
        </div>
      </template>
             <div ref="chartRef" style="width: 100%; height: 400px"></div>
@@ -487,6 +482,12 @@ watch(
     display: flex;
     justify-content: space-between;
     align-items: center;
+
+    .header-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
   }
 
   .usage-container {

@@ -137,6 +137,14 @@ func TestCreateUser_NonDefaultTenantAllowsRegularUser(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT status FROM tenants WHERE code = $1`)).
 		WithArgs("chenb").
 		WillReturnRows(mock.NewRows([]string{"status"}).AddRow("active"))
+	// 2026-12-16：建用户前按需确保默认组织存在（缺口 §8）。
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id FROM organizations`)).
+		WithArgs("chenb").
+		WillReturnRows(mock.NewRows([]string{"id"}).AddRow(5))
+	// 2026-12-16 复审修复（中-6）：已有默认组织时也无条件确保 org_credit_wallets 存在。
+	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO org_credit_wallets`)).
+		WithArgs(5, "chenb").
+		WillReturnResult(pgxmock.NewResult("INSERT", 1))
 	mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO users`)).
 		WithArgs("chenb", "chenb2", pgxmock.AnyArg(), "", "", RoleUser, []string{RoleUser}).
 		WillReturnRows(mock.NewRows([]string{

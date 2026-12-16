@@ -206,6 +206,13 @@ export default {
       emptyNoResult: '暫無已計費明細',
     },
     wallet: {
+      limitTitle: '租戶信用上限與策略',
+      limitBalanceLabel: '餘額（積分）',
+      limitLabel: '信用額度（積分）',
+      limitUnlimited: '無上限',
+      limitPolicyLabel: '超額策略',
+      limitSaved: '已儲存',
+      limitSaveFailed: '儲存失敗',
       grantTitle: '授予信用積分',
       grantAmountLabel: '積分數量',
       grantAmountPlaceholder: '正整數',

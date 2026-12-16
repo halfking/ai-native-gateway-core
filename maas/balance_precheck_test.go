@@ -3,6 +3,7 @@ package maas
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"testing"
 	"time"
@@ -342,4 +343,52 @@ func setupTestTenant(t *testing.T, pool *pgxpool.Pool, balance, creditLimit int6
 	})
 
 	return tenantID
+}
+
+// TestPreCheckBalance_NullCreditLimitUnlimited 复审修复（高-3）：
+// tenant_credit_wallets.credit_limit_credits 可空（NULL = 不限额）；预检必须
+// 正常读出不限额并放行（原实现扫进 int64 会在 NULL 时 Scan 失败 ⇒ fail-open
+// 且丢审计日志）。
+func TestPreCheckBalance_NullCreditLimitUnlimited(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping database test in short mode")
+	}
+
+	ctx := context.Background()
+	pool := setupTestDB(t)
+	svc := &Service{pool: pool}
+
+	tenantID := fmt.Sprintf("test-tenant-null-%d", time.Now().UnixNano())
+	_, err := pool.Exec(ctx, `INSERT INTO tenants (code, name) VALUES ($1, $1)`, tenantID)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `
+		INSERT INTO tenant_credit_wallets
+		(tenant_id, balance_credits, credit_limit_credits, credit_policy)
+		VALUES ($1, -500, NULL, 'warn')
+	`, tenantID)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM billing_precheck_log WHERE tenant_id = $1`, tenantID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM tenant_credit_wallets WHERE tenant_id = $1`, tenantID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM tenants WHERE code = $1`, tenantID)
+	})
+
+	decision, err := svc.PreCheckBalance(ctx, tenantID, 100)
+	require.NoError(t, err)
+	assert.True(t, decision.CreditLimitUnlimited)
+	assert.Equal(t, int64(math.MaxInt64), decision.CreditLimit)
+	assert.Equal(t, int64(math.MaxInt64), decision.AvailableCredit)
+	assert.True(t, decision.Allow, "不限额 + warn 策略下负余额应放行")
+	assert.NotContains(t, decision.Reason, "fail-open")
+	assert.Contains(t, decision.Reason, "using credit line")
+
+	// 异步日志：不限额写哨兵 -1（列 NOT NULL）
+	time.Sleep(150 * time.Millisecond)
+	var loggedLimit int64
+	err = pool.QueryRow(ctx, `
+		SELECT credit_limit_credits FROM billing_precheck_log
+		WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 1
+	`, tenantID).Scan(&loggedLimit)
+	require.NoError(t, err)
+	assert.Equal(t, int64(-1), loggedLimit)
 }

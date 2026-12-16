@@ -12,6 +12,7 @@ import {
   getAdminMaasWallet, getAdminMaasLedger, adjustAdminMaasCredits, grantAdminMaasCredits,
   getAdminMaasTenantOrders, confirmAdminMaasOrder,
   getAdminMaasConsumptionDetail,
+  getTenantWallet, updateTenantWallet,
   TENANT_STATUS_COLORS,
 } from '../api'
 import { getThreeTierQuotaSummary, getRemainingQuota, isOverLimitAnyTier } from '../api/windowQuota'
@@ -96,6 +97,13 @@ function handleBillingRangeApply(range: KxDateRange) {
 
 const showEdit = ref(false)
 const maasWallet = ref<MaasWallet | null>(null)
+// 租户级信用上限/策略（2026-12-16 缺口 #7：新增写点 GET/PATCH tenants/{code}/wallet）
+const tenantWallet = ref<{ balance_credits: number | null; credit_limit_credits: number | null; credit_policy: string } | null>(null)
+const tenantLimitInput = ref<string>('')
+const tenantUnlimited = ref(false)
+const tenantPolicyInput = ref<string>('warn')
+const tenantWalletSaving = ref(false)
+const tenantWalletMsg = ref('')
 const maasLedger = ref<MaasLedgerEntry[]>([])
 const maasOrders = ref<MaasBillingOrder[]>([])
 const adjustAmount = ref('')
@@ -391,6 +399,45 @@ async function loadWallet() {
   }
 }
 
+async function loadTenantWallet() {
+  try {
+    const r = await getTenantWallet(tenantCode.value)
+    tenantWallet.value = r.wallet
+    tenantUnlimited.value = r.wallet.credit_limit_credits == null
+    tenantLimitInput.value = r.wallet.credit_limit_credits == null
+      ? ''
+      : String(r.wallet.credit_limit_credits)
+    tenantPolicyInput.value = r.wallet.credit_policy || 'warn'
+  } catch {
+    // 老后端/无钱包行：静默（区块仍展示默认值）
+    tenantWallet.value = null
+  }
+}
+
+async function saveTenantWallet() {
+  tenantWalletSaving.value = true
+  tenantWalletMsg.value = ''
+  try {
+    const body: { credit_limit_credits?: number | 'unlimited'; credit_policy?: 'warn' | 'block' } = {}
+    // 后端 parseCreditLimit：null = keep；"unlimited" 才写 NULL（2026-12-16 复审修复 高-1）。
+    if (tenantUnlimited.value) body.credit_limit_credits = 'unlimited'
+    else if (tenantLimitInput.value !== '') body.credit_limit_credits = Number(tenantLimitInput.value)
+    if (tenantPolicyInput.value === 'warn' || tenantPolicyInput.value === 'block') {
+      body.credit_policy = tenantPolicyInput.value
+    }
+    const r = await updateTenantWallet(tenantCode.value, body)
+    tenantWallet.value = r.wallet
+    tenantUnlimited.value = r.wallet.credit_limit_credits == null
+    tenantLimitInput.value = r.wallet.credit_limit_credits == null ? '' : String(r.wallet.credit_limit_credits)
+    tenantPolicyInput.value = r.wallet.credit_policy || 'warn'
+    tenantWalletMsg.value = t('tenants.detail.wallet.limitSaved')
+  } catch {
+    tenantWalletMsg.value = t('tenants.detail.wallet.limitSaveFailed')
+  } finally {
+    tenantWalletSaving.value = false
+  }
+}
+
 async function loadLedger() {
   try {
     const res = await getAdminMaasLedger(tenantCode.value, 100)
@@ -555,6 +602,7 @@ async function switchTab(t: TenantTab) {
   if (t === 'stats' && !stats.value) await loadStats()
   if (t === 'billing' && !billing.value) await loadBilling()
   if (t === 'wallet' && !maasWallet.value) await loadWallet()
+  if (t === 'wallet' && !tenantWallet.value) await loadTenantWallet()
   if (t === 'ledger' && maasLedger.value.length === 0) await loadLedger()
   if (t === 'orders' && maasOrders.value.length === 0) await loadOrders()
   if (t === 'org-quotas' && !quotaSummary.value) await loadQuotaSummary()
@@ -1073,6 +1121,29 @@ watch(() => route.params.tenantId, () => {
           <button class="btn btn-primary btn-sm" :disabled="grantSaving" @click="submitGrant">
             {{ grantSaving ? $t('tenants.detail.wallet.grantSubmitting') : $t('tenants.detail.wallet.grantButton') }}
           </button>
+        </div>
+
+        <div class="adjust-form">
+          <h3>{{ $t('tenants.detail.wallet.limitTitle') }}</h3>
+          <div class="adjust-row">
+            <label>{{ $t('tenants.detail.wallet.limitLabel') }}</label>
+            <input v-if="!tenantUnlimited" v-model="tenantLimitInput" type="number" step="1" />
+            <label>
+              <input type="checkbox" v-model="tenantUnlimited" />
+              {{ $t('tenants.detail.wallet.limitUnlimited') }}
+            </label>
+          </div>
+          <div class="adjust-row">
+            <label>{{ $t('tenants.detail.wallet.limitPolicyLabel') }}</label>
+            <select v-model="tenantPolicyInput">
+              <option value="warn">warn</option>
+              <option value="block">block</option>
+            </select>
+          </div>
+          <button class="btn btn-primary btn-sm" :disabled="tenantWalletSaving" @click="saveTenantWallet">
+            {{ tenantWalletSaving ? $t('tenants.detail.wallet.adjustSubmitting') : $t('orgs.detail.save') }}
+          </button>
+          <span v-if="tenantWalletMsg" class="wallet-msg">{{ tenantWalletMsg }}</span>
         </div>
 
         <div class="adjust-form">

@@ -236,9 +236,9 @@ func TestTieredBalanceGateHasCallSites(t *testing.T) {
 		file    string
 		mustHit []string
 	}{
-		{"handler.go", []string{"PreCheckOrgAndUserForOwner"}},              // chat 面
-		{"messages.go", []string{"PreCheckOrgAndUserForOwner"}},             // /v1/messages
-		{"responses.go", []string{"PreCheckOrgAndUserForOwner"}},            // /v1/responses
+		{"handler.go", []string{"PreCheckOrgAndUserForOwner"}},                            // chat 面
+		{"messages.go", []string{"PreCheckOrgAndUserForOwner"}},                           // /v1/messages
+		{"responses.go", []string{"PreCheckOrgAndUserForOwner"}},                          // /v1/responses
 		{"audio_service.go", []string{"tieredBalanceGate", "PreCheckOrgAndUserForOwner"}}, // 音频面
 	}
 	for _, e := range expectations {
@@ -255,3 +255,124 @@ func TestTieredBalanceGateHasCallSites(t *testing.T) {
 // TestAudioSetMaasWiresTieredGate：SetMaas 对满足 audioTieredBalanceGate 的
 // concrete Service 必须接入 tieredBalanceGate；对不满足的桩必须保持 nil。
 // （实现在 domains/streaming/tiered_gate_wiring_test.go —— AudioService 在那边。）
+
+// TestPreCheckOrgAndUserForOwnerWithRequest_LogsRequestIDAndUnlimitedSentinel
+// 2026-12-16 核实修复（缺口 #12）：org/user 预检日志 request_id 必须透传
+// （原实现恒空串）；credit_limit NULL（不限额）写约定值 -1，不写 MaxInt64。
+func TestPreCheckOrgAndUserForOwnerWithRequest_LogsRequestIDAndUnlimitedSentinel(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping database test in short mode")
+	}
+	pool := setupTestDB(t)
+	svc := &Service{pool: pool}
+	ctx := context.Background()
+	suffix := time.Now().UnixNano()
+
+	tenantID := fmt.Sprintf("tiered-log-%d", suffix)
+	username := fmt.Sprintf("u-log-%d", suffix)
+	_, err := pool.Exec(ctx, `INSERT INTO tenants (code, name) VALUES ($1, $1)`, tenantID)
+	require.NoError(t, err)
+	var orgID int
+	err = pool.QueryRow(ctx, `
+		INSERT INTO organizations (tenant_id, code, name) VALUES ($1, $2, $2) RETURNING id
+	`, tenantID, fmt.Sprintf("org-log-%d", suffix)).Scan(&orgID)
+	require.NoError(t, err)
+	var userID int
+	err = pool.QueryRow(ctx, `
+		INSERT INTO users (tenant_id, username, password_hash, org_id)
+		VALUES ($1, $2, 'x', $3) RETURNING id
+	`, tenantID, username, orgID).Scan(&userID)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `
+		INSERT INTO org_credit_wallets (org_id, tenant_id, balance_credits, credit_limit_credits, credit_policy)
+		VALUES ($1, $2, -99999, NULL, 'warn')`, orgID, tenantID)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `
+		INSERT INTO user_credit_wallets (user_id, tenant_id, balance_credits, credit_limit_credits, credit_policy)
+		VALUES ($1, $2, -99999, NULL, 'warn')`, userID, tenantID)
+	require.NoError(t, err)
+
+	requestID := fmt.Sprintf("req-precheck-log-%d", suffix)
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM billing_precheck_log WHERE request_id = $1`, requestID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM user_credit_wallets WHERE user_id = $1`, userID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM org_credit_wallets WHERE org_id = $1`, orgID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE id = $1`, userID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM organizations WHERE id = $1`, orgID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM tenants WHERE code = $1`, tenantID)
+	})
+
+	blocked, err := svc.PreCheckOrgAndUserForOwnerWithRequest(ctx, tenantID, username, requestID, 100)
+	require.NoError(t, err)
+	require.Nil(t, blocked, "unlimited wallets must allow")
+
+	// 日志异步写入：轮询等待 org / user 两行落库。
+	var count int
+	require.Eventually(t, func() bool {
+		err := pool.QueryRow(ctx, `
+			SELECT COUNT(*) FROM billing_precheck_log WHERE request_id = $1
+		`, requestID).Scan(&count)
+		return err == nil && count == 2
+	}, 3*time.Second, 50*time.Millisecond, "org/user precheck logs must carry request_id")
+
+	var limit int64
+	err = pool.QueryRow(ctx, `
+		SELECT credit_limit_credits FROM billing_precheck_log
+		WHERE request_id = $1 LIMIT 1
+	`, requestID).Scan(&limit)
+	require.NoError(t, err)
+	assert.Equal(t, int64(-1), limit, "unlimited credit_limit must be logged as -1 sentinel")
+}
+
+// TestPreCheckOrgAndUserForOwnerWithRequest_DoesNotResolveOtherTenant
+// 2026-12-16 核实修复（缺口 #12）：owner 解析必须按 tenantID 收窄；
+// 同名用户属于别的租户时不得拿别的租户的钱包做预检。
+func TestPreCheckOrgAndUserForOwnerWithRequest_DoesNotResolveOtherTenant(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping database test in short mode")
+	}
+	pool := setupTestDB(t)
+	svc := &Service{pool: pool}
+	ctx := context.Background()
+	suffix := time.Now().UnixNano()
+
+	tenantA := fmt.Sprintf("tiered-a-%d", suffix)
+	tenantB := fmt.Sprintf("tiered-b-%d", suffix)
+	username := fmt.Sprintf("u-scope-%d", suffix)
+	_, err := pool.Exec(ctx, `INSERT INTO tenants (code, name) VALUES ($1, $1), ($2, $2)`, tenantA, tenantB)
+	require.NoError(t, err)
+	var orgID, userID int
+	err = pool.QueryRow(ctx, `
+		INSERT INTO organizations (tenant_id, code, name) VALUES ($1, $2, $2) RETURNING id
+	`, tenantA, fmt.Sprintf("org-a-%d", suffix)).Scan(&orgID)
+	require.NoError(t, err)
+	err = pool.QueryRow(ctx, `
+		INSERT INTO users (tenant_id, username, password_hash, org_id)
+		VALUES ($1, $2, 'x', $3) RETURNING id
+	`, tenantA, username, orgID).Scan(&userID)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `
+		INSERT INTO org_credit_wallets (org_id, tenant_id, balance_credits, credit_limit_credits, credit_policy)
+		VALUES ($1, $2, -5000, 100, 'block')`, orgID, tenantA)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM billing_precheck_log WHERE tenant_id IN ($1, $2)`,
+			fmt.Sprintf("org:%d", orgID), fmt.Sprintf("user:%d", userID))
+		_, _ = pool.Exec(context.Background(), `DELETE FROM user_credit_wallets WHERE user_id = $1`, userID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM org_credit_wallets WHERE org_id = $1`, orgID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE id = $1`, userID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM organizations WHERE id = $1`, orgID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM tenants WHERE code IN ($1, $2)`, tenantA, tenantB)
+	})
+
+	// 以 tenantB 调用：同名用户不属于 tenantB ⇒ 不得解析到 tenantA 的用户。
+	blockedB, err := svc.PreCheckOrgAndUserForOwnerWithRequest(ctx, tenantB, username, fmt.Sprintf("req-b-%d", suffix), 100)
+	require.NoError(t, err)
+	assert.Nil(t, blockedB, "owner lookup must be scoped to tenantID; tenantA's user must not block tenantB")
+
+	// 以 tenantA 调用：org 钱包 block ⇒ 必须阻断（证明上面的 nil 不是门本身失效）。
+	blockedA, err := svc.PreCheckOrgAndUserForOwnerWithRequest(ctx, tenantA, username, fmt.Sprintf("req-a-%d", suffix), 100)
+	require.NoError(t, err)
+	require.NotNil(t, blockedA, "tenantA owner over-limit must block")
+	assert.False(t, blockedA.Allow)
+}

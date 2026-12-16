@@ -11,8 +11,9 @@ package admin
 // 不 404——端点存在性与装配状态分开表达（与 handleSalesSellable 同款）。
 //
 // 路由（REST 风格，复用 maas/billing 包注释里的既有路径约定）：
-//   GET   /api/admin/billing/configs/{tenantID}      读配置
-//   PUT   /api/admin/billing/configs/{tenantID}      写配置
+//   GET   /api/admin/billing/configs/{tenantID}      读配置（扁平 snake_case）
+//   PUT   /api/admin/billing/configs/{tenantID}      写配置（全量替换 engine_config）
+//   PATCH /api/admin/billing/configs/{tenantID}      写配置（缺省字段沿用既有配置）
 //   GET   /api/admin/billing/modes                   可用计费模式
 //   GET   /api/admin/billing/plans?active_only=      套餐列表
 //   POST  /api/admin/billing/plans                   建套餐（201）
@@ -86,6 +87,23 @@ func (h *Handler) billingAPI(w http.ResponseWriter) *billing.AdminAPI {
 
 // ── 计费配置 ─────────────────────────────────────────────────────────
 
+// billingConfigResponse 是 GET 配置的对外形状。
+//
+// 2026-12-16 核实修复（写路径断链 #4）：前端（windowQuota.ts#getBillingConfig）
+// 按顶层 snake_case 读 {tenant_id, billing_mode, plan_id, engine_config}；
+// 原先直接序列化 billing.BillingConfig（无 json tag ⇒ Go 字段名）且包在
+// {"config":…} 里 ⇒ 前端恒读 undefined。这里做显式 DTO，不动 BillingConfig
+// 自身的 JSON（缓存序列化依赖原形状）。
+type billingConfigResponse struct {
+	TenantID        string                 `json:"tenant_id"`
+	BillingMode     billing.BillingMode    `json:"billing_mode"`
+	PlanID          *int64                 `json:"plan_id,omitempty"`
+	EngineConfig    map[string]interface{} `json:"engine_config"`
+	CachePriority   int                    `json:"cache_priority"`
+	CacheTTLSeconds int                    `json:"cache_ttl_seconds"`
+	PreloadHint     bool                   `json:"preload_hint"`
+}
+
 func (h *Handler) handleBillingConfig(w http.ResponseWriter, r *http.Request) {
 	api := h.billingAPI(w)
 	if api == nil {
@@ -105,9 +123,21 @@ func (h *Handler) handleBillingConfig(w http.ResponseWriter, r *http.Request) {
 			respPkg.WriteJSONError(w, http.StatusNotFound, "billing config not found: "+err.Error(), nil)
 			return
 		}
-		respPkg.WriteJSON(w, http.StatusOK, map[string]*billing.BillingConfig{"config": cfg})
+		engineConfig := cfg.EngineConfig
+		if engineConfig == nil {
+			engineConfig = map[string]interface{}{}
+		}
+		respPkg.WriteJSON(w, http.StatusOK, billingConfigResponse{
+			TenantID:        cfg.TenantID,
+			BillingMode:     cfg.BillingMode,
+			PlanID:          cfg.PlanID,
+			EngineConfig:    engineConfig,
+			CachePriority:   cfg.CacheHint.Priority,
+			CacheTTLSeconds: int(cfg.CacheHint.TTL.Seconds()),
+			PreloadHint:     cfg.CacheHint.PreloadHint,
+		})
 
-	case http.MethodPut:
+	case http.MethodPut, http.MethodPatch:
 		var req billing.UpdateBillingConfigRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			respPkg.WriteJSONError(w, http.StatusBadRequest, "invalid JSON: "+err.Error(), nil)
@@ -115,6 +145,7 @@ func (h *Handler) handleBillingConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		// 路径参数是权威（body 里的 tenant_id 忽略，防错位写）。
 		req.TenantID = tenantID
+		req.Partial = r.Method == http.MethodPatch
 		if err := api.UpdateBillingConfig(r.Context(), &req); err != nil {
 			respPkg.WriteJSONError(w, http.StatusBadRequest, "update billing config: "+err.Error(), nil)
 			return
@@ -122,6 +153,7 @@ func (h *Handler) handleBillingConfig(w http.ResponseWriter, r *http.Request) {
 		respPkg.WriteJSON(w, http.StatusOK, map[string]string{"status": "updated"})
 
 	default:
+		w.Header().Set("Allow", "GET, PUT, PATCH")
 		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 	}
 }
@@ -187,11 +219,19 @@ func (h *Handler) handleBillingQuota(w http.ResponseWriter, r *http.Request) {
 		respPkg.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed", nil)
 		return
 	}
-	// ★ 三档聚合子路径（2026-12-06 12h 审计轮 N1）：GET …/quotas/{tenant}/summary
-	//   在取 billingAPI（可 503）**之前**分流——聚合走 policyDB，不依赖 billing 引擎装配。
-	if parts := strings.SplitN(strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/admin/billing/quotas/"), "/"), "/", 2); len(parts) == 2 && parts[1] == "summary" {
-		h.handleBillingThreeTierSummary(w, r, parts[0])
-		return
+	// ★ 只读子路径在取 billingAPI（可 503）**之前**分流——它们走 policyDB，
+	//   不依赖 billing 引擎装配：
+	//     GET …/quotas/{tenant}/summary      （2026-12-06 N1 三档配额聚合）
+	//     GET …/quotas/{tenant}/window-trend （2026-12-16 真实 7 天用量趋势，替掉前端 Math.random）
+	if parts := strings.SplitN(strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/admin/billing/quotas/"), "/"), "/", 2); len(parts) == 2 {
+		switch parts[1] {
+		case "summary":
+			h.handleBillingThreeTierSummary(w, r, parts[0])
+			return
+		case "window-trend":
+			h.handleWindowQuotaTrend(w, r, parts[0])
+			return
+		}
 	}
 	api := h.billingAPI(w)
 	if api == nil {

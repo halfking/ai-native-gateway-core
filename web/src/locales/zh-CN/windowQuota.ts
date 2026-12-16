@@ -6,10 +6,12 @@ export default {
   utilization: '使用率',
   
   button: {
+    config: '配置窗口额度',
     reset: '重置',
   },
   
   chart: {
+    dailyCredits: '最近 7 天每日用量',
     used: '已使用',
     limit: '配额上限',
     remaining: '剩余配额',
@@ -20,6 +22,7 @@ export default {
   },
   
   label: {
+    tenant: '租户',
     limitCredits: '配额上限（credits）',
     overagePolicy: '超额策略',
     period: '窗口周期',
@@ -76,6 +79,7 @@ confirmReset: '确认重置为默认配置吗？此操作无法撤销。',
   },
   
   error: {
+    tenantRequired: '请先选择租户',
     notTokenPlanMode: '当前租户未启用 token_plan 计费模式，无法使用窗口配额功能',
     saveFailed: '保存失败',
     invalidLimit: '{window} 的配额上限必须大于等于 0',

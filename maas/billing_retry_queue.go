@@ -201,7 +201,7 @@ func (s *Service) ProcessRetryQueue(ctx context.Context, batchSize int) (process
 		var execErr error
 		switch item.RetryType {
 		case "deduct_credits":
-			_, execErr = s.DeductCredits(ctx, item.TenantID, item.OwnerUser, item.RequestID, item.Credits)
+			_, execErr = s.DeductCreditsThreeTier(ctx, item.TenantID, item.OwnerUser, item.RequestID, item.Credits, nil)
 		default:
 			execErr = fmt.Errorf("unsupported retry_type %q (no executor wired)", item.RetryType)
 		}

@@ -7,10 +7,12 @@ export default {
   title: 'إدارة حصة النافذة',
   
   button: {
+    config: 'تكوين الحصص',
     reset: 'إعادة تعيين',
   },
   
   chart: {
+    dailyCredits: 'الاستخدام اليومي لآخر 7 أيام',
     used: 'المستخدم',
     limit: 'حد الحصة',
     remaining: 'المتبقي',
@@ -21,6 +23,7 @@ export default {
   },
   
   label: {
+    tenant: 'المستأجر',
     limitCredits: 'حد الحصة (ائتمانات)',
     overagePolicy: 'سياسة الإفراط',
     period: 'فترة النافذة',
@@ -77,6 +80,7 @@ export default {
   },
   
   error: {
+    tenantRequired: 'يرجى اختيار مستأجر أولاً',
     notTokenPlanMode: "المستأجر الحالي لم يقم بتفعيل وضع الفواتير token_plan ولا يمكنه استخدام ميزات حصة النافذة",
     saveFailed: 'فشل الحفظ',
     invalidLimit: 'يجب أن يكون حد حصة {window} أكبر من أو يساوي 0',

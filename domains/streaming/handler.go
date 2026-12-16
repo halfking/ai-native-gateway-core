@@ -1957,7 +1957,7 @@ func writeTenantBudgetRejection(w http.ResponseWriter, envelope tenantBudgetEnve
 //
 //	返回 true = 放行；false = 已写出拒绝响应，调用方必须立即 return。
 func applyTenantMonthlyBudgetGate(ctx context.Context, w http.ResponseWriter, checker tenantBudgetChecker, keyInfo *authentication.KeyInfo, requestID string, onReject tenantBudgetRejectHook, envelope tenantBudgetEnvelope) bool {
-	if checker == nil || keyInfo == nil || keyInfo.TenantID == "" || keyInfo.TenantID == "default" || keyInfo.IsInternal {
+	if checker == nil || keyInfo == nil || keyInfo.TenantID == "" || defaultTenantExempt(keyInfo.TenantID) || keyInfo.IsInternal {
 		return true
 	}
 	verdict, err := checker.CheckMonthlyBudget(ctx, keyInfo.TenantID)
@@ -2276,7 +2276,7 @@ func (h *ChatHandler) serveWithExecutor(
 
 	// ── MaaS credits pre-check (non-default tenants) ─────────────────────
 	billingExempt := tenantBillingExempt(r.Context(), keyInfo)
-	if !billingExempt && keyInfo != nil && h.maasSvc != nil && keyInfo.TenantID != "" && keyInfo.TenantID != "default" {
+	if !billingExempt && keyInfo != nil && h.maasSvc != nil && keyInfo.TenantID != "" && !defaultTenantExempt(keyInfo.TenantID) {
 		if err := h.maasSvc.PreCheckCredits(r.Context(), keyInfo.TenantID); err != nil {
 			if _, ok := err.(*maas.InsufficientCreditsError); ok {
 				captureAndEmitFailure("insufficient_credits", "insufficient credits", nil, nil, http.StatusPaymentRequired)
@@ -2618,7 +2618,7 @@ func (h *ChatHandler) serveWithExecutor(
 	// Pre-check tenant balance before starting the stream to prevent streaming
 	// requests that will fail due to insufficient balance. This runs after
 	// authentication and model parsing, but before any streaming starts.
-	if h.maasSvc != nil && h.maasSvc.Enabled() && keyInfo != nil && keyInfo.TenantID != "" && keyInfo.TenantID != "default" {
+	if h.maasSvc != nil && h.maasSvc.Enabled() && keyInfo != nil && keyInfo.TenantID != "" && !defaultTenantExempt(keyInfo.TenantID) {
 		// 1. Estimate request cost
 		// ★ 2026-11-27 12h 审计轮：bodyBytes 是 handler.go:3189 已读入的
 		//   请求体（r.Body 此后已排空，不能再读），改用 FromBody 变体。
@@ -2671,7 +2671,7 @@ func (h *ChatHandler) serveWithExecutor(
 		}
 		// 预估成本与租户级同源（FromBody 变体，body 已排空）。
 		tieredCost := h.EstimateRequestCostCreditsFromBody(bodyBytes, clientModel)
-		blocked, err := h.maasSvc.PreCheckOrgAndUserForOwner(r.Context(), owner, tieredCost)
+		blocked, err := h.maasSvc.PreCheckOrgAndUserForOwnerWithRequest(r.Context(), keyInfo.TenantID, owner, requestID, tieredCost)
 		if err != nil {
 			slog.Warn("tiered balance precheck query failed, allowing request (fail-open)",
 				"request_id", requestID, "owner_user", owner, "error", err)
@@ -2697,7 +2697,7 @@ func (h *ChatHandler) serveWithExecutor(
 	//   两侧都排除 "default"（maas 计费链本就排除该租户 ⇒ 它不是计费租户）。
 	//   原先预检侧**包含** default、结算侧排除 ⇒ 不对称：default 租户的请求
 	//   会被闸拦下（阻断），却永远不记账（拦了也不结算，口径打架）。
-	if keyInfo != nil && !billingExempt && keyInfo.TenantID != "" && keyInfo.TenantID != "default" {
+	if keyInfo != nil && !billingExempt && keyInfo.TenantID != "" && !defaultTenantExempt(keyInfo.TenantID) {
 		billingCost := h.EstimateRequestCostCreditsFromBody(bodyBytes, clientModel)
 		if verdict := h.applyBillingEngineGate(r.Context(), keyInfo.TenantID, billingCost); verdict.Block {
 			captureAndEmitFailure("billing_insufficient_balance", verdict.Reason, nil, nil, http.StatusPaymentRequired)
@@ -7517,7 +7517,7 @@ func (h *ChatHandler) emitTelemetry(evt audit.Event, result *executors.ExecuteRe
 	// （EstimateRequestCostCreditsFromBody，与预检侧同一函数 ⇒ 口径一致）。
 	var tieredCredits int64
 
-	if !billingExempt && h.maasSvc != nil && keyInfo != nil && keyInfo.TenantID != "" && keyInfo.TenantID != "default" {
+	if !billingExempt && h.maasSvc != nil && keyInfo != nil && keyInfo.TenantID != "" && !defaultTenantExempt(keyInfo.TenantID) {
 		if shouldChargeUsage(reqLog.Success, reqLog.FailureStage, reqLog.ErrorKind, pt, ct, crt, cwt, streamChunkCount) {
 			canonical := evt.CanonicalName
 			if canonical == "" {
@@ -7624,7 +7624,7 @@ func (h *ChatHandler) emitTelemetry(evt audit.Event, result *executors.ExecuteRe
 	//     ⇒ maas 故障期计费反而**放大**（最坏时机最贵）。修法：兜底改用
 	//     **已经在手的实际 token 用量**折算（费率与估算函数同款，但不含
 	//     猜测的输出量、余量与地板）。
-	if !billingExempt && keyInfo != nil && keyInfo.TenantID != "" && keyInfo.TenantID != "default" &&
+	if !billingExempt && keyInfo != nil && keyInfo.TenantID != "" && !defaultTenantExempt(keyInfo.TenantID) &&
 		shouldChargeUsage(reqLog.Success, reqLog.FailureStage, reqLog.ErrorKind, pt, ct, crt, cwt, streamChunkCount) {
 		credits := tieredCredits
 		if credits <= 0 {
@@ -10991,7 +10991,7 @@ func (h *ChatHandler) deductCreditsAsync(ctx context.Context, tenantID, ownerUse
 	defer cancel()
 
 	// 调用专用的扣减方法（只扣减钱包，不重新计算积分）
-	deducted, err := h.maasSvc.DeductCreditsWithDetail(
+	deducted, err := h.maasSvc.DeductCreditsThreeTier(
 		deductCtx,
 		tenantID,
 		ownerUser,

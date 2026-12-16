@@ -206,6 +206,13 @@ export default {
       emptyNoResult: 'Keine Abrechnungsdetails',
     },
     wallet: {
+      limitTitle: 'Mandanten-Kreditlimit & Richtlinie',
+      limitBalanceLabel: 'Guthaben (Credits)',
+      limitLabel: 'Kreditlimit (Credits)',
+      limitUnlimited: 'Unbegrenzt',
+      limitPolicyLabel: 'Überschreitungsrichtlinie',
+      limitSaved: 'Gespeichert',
+      limitSaveFailed: 'Speichern fehlgeschlagen',
       grantTitle: 'Credits gewähren',
       grantAmountLabel: 'Menge',
       grantAmountPlaceholder: 'Positive Ganzzahl',

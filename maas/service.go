@@ -89,7 +89,7 @@ const (
 
 // PreCheckCredits blocks new requests when a non-default tenant has no credits.
 func (s *Service) PreCheckCredits(ctx context.Context, tenantID string) error {
-	if !s.Enabled() || tenantID == "" || tenantID == "default" {
+	if !s.Enabled() || tenantID == "" || tenantDefaultExempt(tenantID) {
 		return nil
 	}
 	avail, err := s.availableCredits(ctx, tenantID)
@@ -148,7 +148,7 @@ func (s *Service) chargeTokens(ctx context.Context, tenantID, requestID, canonic
 }
 
 func (s *Service) chargeTokensWithMultiplier(ctx context.Context, tenantID, ownerUser, requestID, canonicalName string, usage TokenUsage, rateMultiplier float64) (int64, error) {
-	if !s.Enabled() || tenantID == "" || tenantID == "default" {
+	if !s.Enabled() || tenantID == "" || tenantDefaultExempt(tenantID) {
 		return 0, nil
 	}
 	if !usage.Any() {

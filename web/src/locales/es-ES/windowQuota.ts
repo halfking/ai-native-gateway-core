@@ -7,10 +7,12 @@ export default {
   title: 'Gestión de cuotas de ventana',
   
   button: {
+    config: 'Configurar cuotas',
     reset: 'Restablecer',
   },
   
   chart: {
+    dailyCredits: 'Uso diario de los últimos 7 días',
     used: 'Usado',
     limit: 'Límite de cuota',
     remaining: 'Restante',
@@ -21,6 +23,7 @@ export default {
   },
   
   label: {
+    tenant: 'Inquilino',
     limitCredits: 'Límite de cuota (créditos)',
     overagePolicy: 'Política de exceso',
     period: 'Períodode ventana',
@@ -77,6 +80,7 @@ export default {
   },
   
   error: {
+    tenantRequired: 'Selecciona primero un inquilino',
     notTokenPlanMode: "El inquilino actual no ha activado el modo de facturación token_plan y no puede usar las funciones de cuota de ventana",
     saveFailed: 'Error al guardar',
     invalidLimit: 'El límite de cuota de {window} debe ser mayor o igual que 0',

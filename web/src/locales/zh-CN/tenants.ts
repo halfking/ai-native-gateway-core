@@ -209,6 +209,13 @@ export default {
       emptyNoResult: '暂无已计费明细',
     },
     wallet: {
+      limitTitle: '租户信用上限与策略',
+      limitBalanceLabel: '余额（积分）',
+      limitLabel: '信用额度（积分）',
+      limitUnlimited: '不限',
+      limitPolicyLabel: '超额策略',
+      limitSaved: '已保存',
+      limitSaveFailed: '保存失败',
       grantTitle: '授予信用积分',
       grantAmountLabel: '积分数量',
       grantAmountPlaceholder: '正整数',

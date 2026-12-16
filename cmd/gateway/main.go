@@ -3224,6 +3224,14 @@ func main() {
 				// 2026-11-29 P0 任务 3：数据面接线——分层计费栈进 chat/messages/
 				// responses 三面（判定体 fail-open，billing_gate.go；settings
 				// billing.data_plane_enabled 热更开关）。
+				if billingStack.Windows == nil {
+					slog.Warn("billing window quota manager unavailable: redis not configured; window gate inert (fail-open) and window usage recording disabled",
+						"data_plane_gate", chatHandler != nil)
+					billing.RecordBillingGateFailure("window_redis_absent")
+					billing.SetWindowRedisAvailable(false)
+				} else {
+					billing.SetWindowRedisAvailable(true)
+				}
 				if chatHandler != nil {
 					chatHandler.SetBillingEngineGate(&streaming.BillingStackGate{
 						Loader:  billingStack.Loader,
@@ -3231,8 +3239,9 @@ func main() {
 						Packs:   billingStack.PackManager,
 						Quota:   billingStack.QuotaManager,
 						// 窗口配额管理器（2026-12-03 套餐窗口轮）：与月配额同源
-						//（Redis 在场 ⇒ Redis 窗口实现；缺席 ⇒ nil = 窗口判定
-						// 降级恒不超 + 记账 no-op）。
+						//（Redis 在场 ⇒ Redis 窗口实现；缺席 ⇒ nil = WindowUsage/
+						// RecordWindowUsage 返回显式 error，调用方 fail-open 放行并
+						// 记 Warn + 指标，不在此刻打日志刷屏——2026-12-16 #14）。
 						Windows: billingStack.Windows,
 					})
 					// ★ 2026-11-30 12h 审计轮 A-6/A-20：闸「是否在位」变成可观测
@@ -3268,6 +3277,7 @@ func main() {
 			} else {
 				// 兜底形态：db-only（管理面各端点按组件缺失各自 503）。
 				slog.Warn("billing stack setup failed; falling back to db-only surface", "error", stackErr)
+				billing.SetWindowRedisAvailable(false)
 				adminHandler.SetBillingAdmin(billing.NewAdminAPI(adminDB, nil, nil, nil, nil, nil))
 				// ★ 2026-11-30 12h 审计轮 A-20：SetupStack 失败 ⇒ 数据面闸
 				//   **静默失活** ⇒ 显式把在位状态记 0（否则 gauge 永远停在

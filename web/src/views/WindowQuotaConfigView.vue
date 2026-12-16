@@ -15,12 +15,15 @@ import {
 import {
   getWindowQuotaUsageSummary,
   getBillingConfig,
+  isBillingConfigNotFound,
+  newDefaultBillingConfig,
   updateWindowQuotasConfig,
   hasWindowLimit,
   isWindowNearLimit,
   isWindowOverLimit,
   formatWindowName,
   formatOveragePolicy,
+  type BillingConfigResponse,
   type WindowKind,
   type WindowQuotaUsage,
   type WindowQuotasConfig,
@@ -62,9 +65,16 @@ async function loadData() {
       monthly: summary.monthly,
     }
 
-    // 2. 加载配置
-    const config = await getBillingConfig(props.tenantId)
-    
+    // 2. 加载配置；404 = 该租户尚无 billing_configs 行（新租户）⇒ 以默认
+    //    token_plan 底稿展示，保存时由 PUT upsert 创建配置行。
+    let config: BillingConfigResponse
+    try {
+      config = await getBillingConfig(props.tenantId)
+    } catch (e) {
+      if (!isBillingConfigNotFound(e)) throw e
+      config = newDefaultBillingConfig(props.tenantId)
+    }
+
     // 检查计费模式
     if (config.billing_mode !== 'token_plan') {
       // ★ 2026-12-06（L378 轮审计 · D2）：消息里带 {mode} ⇒ 调用点必须传参，

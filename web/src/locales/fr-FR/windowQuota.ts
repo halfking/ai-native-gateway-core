@@ -7,10 +7,12 @@ export default {
   title: 'Gestion des quotas de fenêtre',
   
   button: {
+    config: 'Configurer les quotas',
     reset: 'Réinitialiser',
   },
   
   chart: {
+    dailyCredits: 'Utilisation quotidienne des 7 derniers jours',
     used: 'Utilisé',
     limit: 'Limite de quota',
     remaining: 'Restant',
@@ -21,6 +23,7 @@ export default {
   },
   
   label: {
+    tenant: 'Locataire',
     limitCredits: 'Limite de quota (crédits)',
     overagePolicy: 'Politique de dépassement',
     period: 'Période de fenêtre',
@@ -77,6 +80,7 @@ export default {
   },
   
   error: {
+    tenantRequired: 'Veuillez d\'abord sélectionner un locataire',
     notTokenPlanMode: 'Le locataire actuel n\'a pas activé le mode de facturation token_plan et ne peut pas utiliser les fonctionnalités de quota de fenêtre',
     saveFailed: 'Échec de l\'enregistrement',
     invalidLimit: 'La limite de quota de {window} doit être supérieure ou égale à 0',

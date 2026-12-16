@@ -84,19 +84,22 @@ func (h *Handler) orgUsageTrendsHandler(w http.ResponseWriter, r *http.Request) 
 	}
 
 	// 5. 查询用量趋势（按小时聚合）
+	// 2026-12-16 核实修复：原查询 FROM llm_requests（该表在现网/迁移里都
+	// 不存在 ⇒ 端点必 500）。改从真实用量事实表 usage_facts 聚合（列：
+	// occurred_at / total_tokens / credits_charged / cost_amount）。
 	rows, err := h.policyDB().Query(ctx, `
 		SELECT
-			date_trunc('hour', r.created_at) as hour,
+			date_trunc('hour', f.occurred_at) as hour,
 			COUNT(*) as requests,
-			COALESCE(SUM(r.total_tokens), 0) as tokens,
-			COALESCE(SUM(r.credits), 0) as credits,
-			COALESCE(SUM(r.cost_usd), 0) as cost_usd
-		FROM llm_requests r
-		JOIN api_keys k ON k.id = r.api_key_id
+			COALESCE(SUM(f.total_tokens), 0) as tokens,
+			COALESCE(SUM(f.credits_charged), 0) as credits,
+			COALESCE(SUM(f.cost_amount), 0) as cost_usd
+		FROM usage_facts f
+		JOIN api_keys k ON k.id = f.api_key_id
 		JOIN users u ON u.username = k.owner_user AND u.tenant_id = k.tenant_id
 		WHERE u.org_id = $1
-		  AND r.created_at >= $2
-		  AND r.created_at < $3
+		  AND f.occurred_at >= $2
+		  AND f.occurred_at < $3
 		GROUP BY hour
 		ORDER BY hour ASC
 	`, orgID, startTime, endTime)

@@ -2,10 +2,13 @@ package admin
 
 import (
 	"context"
-	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
+	"errors"
 	"net/http"
 	"reflect"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	respPkg "github.com/kaixuan/llm-gateway-go/internal/response"
 )
 
 // billing_three_tier.go —— 三档配额聚合只读端点（2026-12-06 12h 审计轮 N1）。
@@ -171,11 +174,27 @@ func (h *Handler) handleBillingThreeTierSummary(w http.ResponseWriter, r *http.R
 	}
 	rows.Close()
 
-	// ③ 租户层聚合：org + user 两级余额合计（与 P0-B「桶汇总」同口径）。
-	summary.TenantBalance = orgTotal + userTotal
-	if orgLimitAgg+userLimitAgg > 0 {
-		l := orgLimitAgg + userLimitAgg
-		summary.TenantLimit = &l
+	// ③ 租户层读数：取 tenant_credit_wallets 真实租户钱包（2026-12-16 核实
+	// 修复，缺口 #9）。原实现把 tenant_balance 定义成 org+user 两级余额合计，
+	// 把租户钱包（预检/结算真正扣减的那一层）排除在外 ⇒ 同一管理台里租户
+	// 列表显示 20000、配额页显示 500（acme 实测）。保留 org/user 合计仅用于
+	// 无租户钱包行时的兼容兜底日志，不再作为对外口径。
+	_ = orgTotal
+	_ = userTotal
+	_ = orgLimitAgg
+	_ = userLimitAgg
+	var tBalance int64
+	var tLimit *int64
+	err = h.policyDB().QueryRow(ctx, `
+		SELECT COALESCE(balance_credits, 0), credit_limit_credits
+		FROM tenant_credit_wallets WHERE tenant_id = $1
+	`, tenantCode).Scan(&tBalance, &tLimit)
+	if err == nil {
+		summary.TenantBalance = tBalance
+		summary.TenantLimit = tLimit
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		writeInternalErr(w, "query tenant wallet failed", err)
+		return
 	}
 
 	respPkg.WriteJSON(w, http.StatusOK, summary)

@@ -15,9 +15,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"time"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -257,3 +258,169 @@ func TestUserModelPolicyRouteGuard(t *testing.T) {
 }
 
 var _ = pgx.ErrNoRows // keep import if helpers change
+
+// TestUserWalletRouteRequiresSuperAdmin：tenant_admin 触碰钱包子资源 ⇒ 403
+// 且零 SQL（2026-12-16 缺口 #11：此前缺角色闸，tenant_admin 可越权改他人钱包）。
+func TestUserWalletRouteRequiresSuperAdmin(t *testing.T) {
+	h, mock, _ := newOrgsTestFixture(t)
+
+	req := httptest.NewRequest(http.MethodPatch, "/api/users/42/wallet", strings.NewReader(`{"credit_limit_credits": 50}`))
+	req = req.WithContext(context.WithValue(req.Context(), authContextKey{}, &AuthContext{
+		Username: "tenantadmin", Role: "tenant_admin", TenantID: "acme",
+	}))
+	req.URL.Path = "/api/users/42/wallet"
+	w := httptest.NewRecorder()
+
+	h.handleUsers(w, req)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status = %d body=%s, want 403 (wallet management is super_admin only)", w.Code, w.Body.String())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("no SQL should run when the role guard rejects: %v", err)
+	}
+}
+
+// TestTenantWalletPatchSetsLimit：租户级信用上限写点 PATCH /api/admin/tenants/{code}/wallet
+// （2026-12-16 缺口 #7：此前只有零调用点的 maas.UpdateTenantCreditLimit/Policy）。
+func TestTenantWalletPatchSetsLimit(t *testing.T) {
+	h, mock, _ := newOrgsTestFixture(t)
+
+	fiveHundred := int64(500)
+	mock.ExpectQuery("SELECT EXISTS\\(SELECT 1 FROM tenants").
+		WithArgs("acme").
+		WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectBegin()
+	mock.ExpectExec("INSERT INTO tenant_credit_wallets").
+		WithArgs("acme", (*int64)(nil), (*string)(nil)).
+		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
+	mock.ExpectExec("UPDATE tenant_credit_wallets SET credit_limit_credits = \\$2").
+		WithArgs("acme", fiveHundred).
+		WillReturnResult(pgconn.NewCommandTag("UPDATE 1"))
+	mock.ExpectCommit()
+	mock.ExpectQuery("SELECT COALESCE\\(balance_credits, 0\\)").
+		WithArgs("acme").
+		WillReturnRows(pgxmock.NewRows([]string{"balance", "limit", "policy"}).AddRow(int64(20000), &fiveHundred, "warn"))
+
+	req := superAdminReq(http.MethodPatch, "/api/admin/tenants/acme/wallet", `{"credit_limit_credits":500}`)
+	rec := httptest.NewRecorder()
+	h.handleTenantWallet(rec, req, "acme")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s, want 200", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"balance_credits":20000`) {
+		t.Fatalf("unexpected body: %s", rec.Body.String())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("SQL shape mismatch: %v", err)
+	}
+}
+
+// TestTenantWalletPatchUnlimitedClearsLimit：credit_limit_credits="unlimited"
+// ⇒ 事务内 SET NULL（2026-12-16 复审修复高-1 的后端配套契约）。
+func TestTenantWalletPatchUnlimitedClearsLimit(t *testing.T) {
+	h, mock, _ := newOrgsTestFixture(t)
+
+	mock.ExpectQuery("SELECT EXISTS\\(SELECT 1 FROM tenants").
+		WithArgs("acme").
+		WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectBegin()
+	mock.ExpectExec("INSERT INTO tenant_credit_wallets").
+		WithArgs("acme", (*int64)(nil), (*string)(nil)).
+		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
+	mock.ExpectExec("UPDATE tenant_credit_wallets SET credit_limit_credits = NULL").
+		WithArgs("acme").
+		WillReturnResult(pgconn.NewCommandTag("UPDATE 1"))
+	mock.ExpectCommit()
+	mock.ExpectQuery("SELECT COALESCE\\(balance_credits, 0\\)").
+		WithArgs("acme").
+		WillReturnRows(pgxmock.NewRows([]string{"balance", "limit", "policy"}).AddRow(int64(20000), nil, "warn"))
+
+	req := superAdminReq(http.MethodPatch, "/api/admin/tenants/acme/wallet", `{"credit_limit_credits":"unlimited"}`)
+	rec := httptest.NewRecorder()
+	h.handleTenantWallet(rec, req, "acme")
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s, want 200", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"credit_limit_credits":null`) {
+		t.Fatalf("unlimited must clear limit in response, body=%s", rec.Body.String())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("SQL shape mismatch: %v", err)
+	}
+}
+
+// TestTenantWalletMethodNotAllowedAllow：不支持的方法 405 且带 Allow 头。
+func TestTenantWalletMethodNotAllowedAllow(t *testing.T) {
+	h, _, _ := newOrgsTestFixture(t)
+	req := superAdminReq(http.MethodDelete, "/api/admin/tenants/acme/wallet", "")
+	rec := httptest.NewRecorder()
+	h.handleTenantWallet(rec, req, "acme")
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("status = %d, want 405", rec.Code)
+	}
+	if allow := rec.Header().Get("Allow"); !strings.Contains(allow, "GET") || !strings.Contains(allow, "PATCH") {
+		t.Fatalf("Allow header missing, got %q", allow)
+	}
+}
+
+// TestTenantWalletMissingTenantReturns404：不存在租户 ⇒ 404 且写前短路。
+func TestTenantWalletMissingTenantReturns404(t *testing.T) {
+	h, mock, _ := newOrgsTestFixture(t)
+
+	mock.ExpectQuery("SELECT EXISTS\\(SELECT 1 FROM tenants").
+		WithArgs("nope").
+		WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(false))
+
+	req := superAdminReq(http.MethodPatch, "/api/admin/tenants/nope/wallet", `{"credit_limit_credits":100}`)
+	rec := httptest.NewRecorder()
+	h.handleTenantWallet(rec, req, "nope")
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d body=%s, want 404", rec.Code, rec.Body.String())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet expectations (write after precheck?): %v", err)
+	}
+}
+
+// TestCreateUser_EnsuresDefaultOrganizationWhenMissing：租户无默认组织时，
+// 建用户前自动补建默认组织 + 钱包（缺口 §8：否则触发器 ensure_user_has_org
+// 拒插 ⇒ 现网 500）。
+func TestCreateUser_EnsuresDefaultOrganizationWhenMissing(t *testing.T) {
+	h, mock := newUsersHandler(t)
+	defer mock.Close()
+
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT status FROM tenants WHERE code = $1`)).
+		WithArgs("newco").
+		WillReturnRows(mock.NewRows([]string{"status"}).AddRow("active"))
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id FROM organizations`)).
+		WithArgs("newco").
+		WillReturnError(pgx.ErrNoRows)
+	mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO organizations`)).
+		WithArgs("newco", "newco_default_org", pgxmock.AnyArg()).
+		WillReturnRows(mock.NewRows([]string{"id"}).AddRow(123))
+	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO org_credit_wallets`)).
+		WithArgs(123, "newco").
+		WillReturnResult(pgconn.NewCommandTag("INSERT 0 1"))
+	mock.ExpectQuery(regexp.QuoteMeta(`INSERT INTO users`)).
+		WithArgs("newco", "u1", pgxmock.AnyArg(), "", "", RoleUser, []string{RoleUser}).
+		WillReturnRows(mock.NewRows([]string{
+			"id", "tenant_id", "username", "display_name", "email", "role", "roles",
+			"enabled", "must_change_password", "created_at",
+		}).AddRow(200, "newco", "u1", "", "", RoleUser, []string{RoleUser}, true, true, time.Now()))
+
+	req := superAdminRequest(http.MethodPost, "/api/users",
+		`{"username":"u1","password":"ValidPass123","tenant_id":"newco","role":"user"}`)
+	rec := httptest.NewRecorder()
+	h.createUser(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("期望 201，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("pgxmock 期望未满足：%v", err)
+	}
+}

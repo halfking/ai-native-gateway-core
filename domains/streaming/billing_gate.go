@@ -58,9 +58,10 @@ type billingEngineGate interface {
 	// 返回 nil = 未配置窗口 = 全部不限；error = 配置解析失败（调用方
 	// fail-open 放行 + Warn）。2026-12-03 套餐窗口轮。
 	WindowQuotas(ctx context.Context, tenantID string) (*billing.WindowQuotasConfig, error)
-	// WindowUsage 读指定窗口已用量；WindowQuotaReader nil 时实现返回 0。
+	// WindowUsage 读指定窗口已用量；Windows 缺席（Redis 未装配）时返回显式
+	// error，由调用方 fail-open 放行并记 Warn/指标（2026-12-16 缺口 #14 修复）。
 	WindowUsage(ctx context.Context, tenantID string, kind billing.WindowKind, period billing.TimePeriod) (int64, error)
-	// RecordWindowUsage 完成侧窗口记账（窗口读面缺席时 no-op）。
+	// RecordWindowUsage 完成侧窗口记账；Windows 缺席时返回显式 error（同上）。
 	RecordWindowUsage(ctx context.Context, tenantID string, kind billing.WindowKind, period billing.TimePeriod, credits int64) error
 }
 
@@ -70,9 +71,10 @@ type BillingStackGate struct {
 	Factory *billing.BillingEngineFactory
 	Packs   billing.PackManager
 	Quota   billing.QuotaManager
-	// Windows 窗口配额管理器（2026-12-03 套餐窗口轮；nil = 窗口判定/记账
-	// 降级：判定恒不超、记账 no-op——与 Quota nil 的降级纪律同源，但**不**
-	// 走 A-3 的显式 error 路径：窗口限额是新增可选面，缺席 = 不限，不是故障）。
+	// Windows 窗口配额管理器（2026-12-03 套餐窗口轮）。nil = Redis 未装配：
+	// WindowUsage/RecordWindowUsage 返回显式 error ⇒ 调用方 fail-open 放行并
+	// 记 Warn + 指标（2026-12-16 缺口 #14 修复；原为静默恒不超/no-op，运营
+	// 无法察觉窗口闸没在工作）。
 	Windows interface {
 		billing.WindowQuotaReader
 		billing.WindowQuotaWriter
@@ -94,18 +96,27 @@ func (g *BillingStackGate) WindowQuotas(ctx context.Context, tenantID string) (*
 	return billing.ParseWindowQuotas(config.EngineConfig)
 }
 
-// WindowUsage 读窗口用量（Windows 缺席 = 0 = 不超）。
+// WindowUsage 读窗口用量。
+//
+// 2026-12-16 核实修复（缺口 #14）：Windows 缺席（Redis 未配置）时原先返回
+// (0, nil) ⇒ 窗口闸静默恒不超、无 Warn 无 metric。现返回显式 error：调用方
+// applyWindowQuotaGate 走既有 fail-open 分支（放行 + Warn +
+// billing_gate_failures_total{stage="window_read"}）⇒ 降级可见。
 func (g *BillingStackGate) WindowUsage(ctx context.Context, tenantID string, kind billing.WindowKind, period billing.TimePeriod) (int64, error) {
 	if g.Windows == nil {
-		return 0, nil
+		return 0, fmt.Errorf("billing window quota manager not configured (redis unavailable)")
 	}
 	return g.Windows.GetWindowUsage(ctx, tenantID, kind, period)
 }
 
-// RecordWindowUsage 窗口记账（Windows 缺席 = no-op）。
+// RecordWindowUsage 窗口记账。
+//
+// 同 WindowUsage：Windows 缺席时返回显式 error（而非静默 no-op），让完成侧
+// recordWindowUsageCompletion 打出 Warn 并记 usage_record_errors /
+// billing_gate_failures_total{stage="window_record"}。
 func (g *BillingStackGate) RecordWindowUsage(ctx context.Context, tenantID string, kind billing.WindowKind, period billing.TimePeriod, credits int64) error {
 	if g.Windows == nil {
-		return nil
+		return fmt.Errorf("billing window quota manager not configured (redis unavailable)")
 	}
 	return g.Windows.RecordWindowUsage(ctx, tenantID, kind, period, credits)
 }
@@ -312,16 +323,20 @@ func (h *ChatHandler) applyWindowQuotaGate(ctx context.Context, gate billingEngi
 		spec  *billing.WindowSpec
 		start bool // 是否参与判定（monthly 只观测不阻断）
 	}
+	// ★ 2026-12-16 核实修复（缺口 #8）：monthly 只观测不阻断（与
+	//   window_quota.go 注释「月度仅供展示/本门不判」及 recordWindowUsageCompletion
+	//   的记账口径一致）。原实现三项都是 start:true 且循环从未读取 start ⇒
+	//   月窗实际会 402 拦请求（与注释相反，现网实测复现）。
 	jobs := []windowJob{
 		{kind: billing.WindowFiveHour, spec: wcfg.FiveHour, start: true},
 		{kind: billing.WindowWeekly, spec: wcfg.Weekly, start: true},
-		{kind: billing.WindowMonthly, spec: wcfg.Monthly, start: true},
+		{kind: billing.WindowMonthly, spec: wcfg.Monthly, start: false},
 	}
 
 	verdicts := make([]billing.WindowVerdict, 0, len(jobs))
 	for _, j := range jobs {
-		if j.spec == nil {
-			continue
+		if j.spec == nil || !j.start {
+			continue // 未配置 / 不参与判定（monthly）
 		}
 		period := billing.WindowPeriod(j.kind, now)
 		used, err := gate.WindowUsage(ctx, tenantID, j.kind, period)
@@ -350,6 +365,10 @@ func (h *ChatHandler) applyWindowQuotaGate(ctx context.Context, gate billingEngi
 		return billingGateVerdict{Block: true, Reason: blocker.Reason, Mode: billing.ModeTokenPlan}
 	}
 	if billing.HasWarnWindow(verdicts) {
+		// 2026-12-16 核实修复（缺口 #10）：warn 态超限原先只有日志、无指标。
+		// 记入既有 billing_gate_requests_total{result="window_warn"}，让
+		// 「接近/超过 soft limit」在 Prometheus 上可观测（请求仍放行）。
+		billing.RecordBillingGateRequest("window_warn")
 		for _, v := range verdicts {
 			if v.Over && v.Policy == billing.WindowPolicyWarn {
 				slog.Warn("billing window gate: window quota exceeded (warn mode, allowing)",

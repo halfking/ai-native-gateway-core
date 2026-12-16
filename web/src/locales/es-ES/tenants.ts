@@ -206,6 +206,13 @@ export default {
       emptyNoResult: 'Sin detalles de facturación',
     },
     wallet: {
+      limitTitle: 'Límite de crédito y política del inquilino',
+      limitBalanceLabel: 'Saldo (créditos)',
+      limitLabel: 'Límite de crédito (créditos)',
+      limitUnlimited: 'Ilimitado',
+      limitPolicyLabel: 'Política de exceso',
+      limitSaved: 'Guardado',
+      limitSaveFailed: 'Error al guardar',
       grantTitle: 'Conceder créditos',
       grantAmountLabel: 'Cantidad',
       grantAmountPlaceholder: 'Número entero positivo',

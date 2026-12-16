@@ -91,7 +91,7 @@ type MonthlyBudgetVerdict struct {
 // maas_settings 缺行/换算率 ≤0 时 spent=0（AmountCentsFromCredits 的
 // 既有口径）⇒ 门惰性 —— 与账单本身的算术一致，门账永不打架。
 func (s *Service) CheckMonthlyBudget(ctx context.Context, tenantID string) (*MonthlyBudgetVerdict, error) {
-	if !s.Enabled() || tenantID == "" || tenantID == "default" {
+	if !s.Enabled() || tenantID == "" || tenantDefaultExempt(tenantID) {
 		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
