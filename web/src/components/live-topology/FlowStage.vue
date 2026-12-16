@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { flowLayout, type StageProps } from '../../lib/liveFlow'
 import { clientDisplayName } from '../../lib/liveTopologyGraph'
 import { isEdgeHighlighted } from '../../lib/liveTopologyLayout'
 import { GATEWAY_CORE_ID, TOPO_COLUMNS, type TopoNode, type GatewayModuleKey } from '../../types/liveTopology'
+import type { Projection } from '../../lib/flowProjection'
 import TopologyCanvas from './TopologyCanvas.vue'
 import FlowInspector from './FlowInspector.vue'
 import FlowLinks from './FlowLinks.vue'
@@ -18,6 +19,7 @@ const ready = ref(false)
 const canvas = ref<HTMLCanvasElement>()
 const plot = ref<HTMLElement>()
 const size = ref({ width: 960, height: 640 })
+const projection = shallowRef<Projection>()
 const detail = ref('')
 const layout = computed(() => flowLayout(props.graph, size.value.width, size.value.height))
 const names = computed(() => new Map(layout.value.points.map(node => {
@@ -88,7 +90,7 @@ async function mountScene() {
   try {
     const { createFlowScene } = await import('../../lib/threeFlow')
     if (disposed || canvas.value !== el) return
-    scene = createFlowScene(el)
+    scene = createFlowScene(el, value => { projection.value = value })
     scene.update(layout.value, focusEdges.value)
     ready.value = true
     if (props.live && pending) scene.play(pending)
