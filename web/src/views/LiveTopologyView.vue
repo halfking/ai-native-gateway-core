@@ -63,36 +63,6 @@ const showStageTreeEntry = !isHiddenNavPath('/live2')
 const selectedNodeId = ref<string | null>(null)
 const selectedRequestId = ref<string | null>(null)
 
-/**
- * 用原生 Fullscreen API 把 .live-topology 本体推成全屏元素，
- * 包含拓扑、悬浮列表、顶栏过滤和
- * 头部统计作为一个整体占满视口，用于显示更多信息。ESC /系统手势退出。
- * 选原生 API而非 CSS覆盖层：element-plus 的 popper/overlay挂在
- * body 下、不进任何 CSS 全屏层（z-index竞赛不可赢）；退出即恢复原布局。
- */
-const shellRef = ref<HTMLElement | null>(null)
-const isFullscreen = ref(false)
-
-function toggleFullscreen() {
-  const el = shellRef.value
-  if (!el) return
-  if (document.fullscreenElement) {
-    void document.exitFullscreen().catch(() => {})
-  } else {
-    void el.requestFullscreen().catch(() => {})
-  }
-}
-
-// F11 /系统手势也会改全屏态：监听 fullscreenchange 同步按钮文案与
-// 全屏布局；离开页面若还在全屏，主动退出（不带全屏态回壳布局）。
-function onFullscreenChange() {
-  isFullscreen.value = document.fullscreenElement === shellRef.value
-}
-onMounted(() => document.addEventListener('fullscreenchange', onFullscreenChange))
-onUnmounted(() => {
-  document.removeEventListener('fullscreenchange', onFullscreenChange)
-  if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
-})
 /** 点行弹出的内联摘要浮层（两步交互第一步：先摘要，后全景）。
  *  side 记录浮层归属哪一列（2026-10-28 owner 口径）：点左栏请求 → 浮层
  *  弹在左栏、点右栏请求 → 弹在右栏 —— 摘要跟着点击侧走，不跨屏搬运。 */
@@ -375,7 +345,7 @@ function onSelectModel(model: string) {
 </script>
 
 <template>
-  <div ref="shellRef" class="live-topology" :class="{ 'is-fullscreen': isFullscreen }">
+  <div class="live-topology">
     <header class="live-topology__bar">
       <h2 class="live-topology__title">{{ t('liveTopology.title') }}</h2>
       <span class="live-topology__conn" :class="connectionTone">
@@ -404,11 +374,8 @@ function onSelectModel(model: string) {
         :filters="topo.filters.value"
         :options="topo.options.value"
         :active-filter-count="topo.activeFilterCount.value"
-        show-fullscreen
-        :is-fullscreen="isFullscreen"
         @patch="onFilterPatch"
         @clear="clearFilters"
-        @toggle-fullscreen="toggleFullscreen"
       />
     </header>
 
@@ -456,6 +423,8 @@ function onSelectModel(model: string) {
 
     <div class="live-topology__body">
       <FlowStage
+        :show-probe="topo.filters.value.showProbe"
+        @toggle-probe="onFilterPatch({ showProbe: !topo.filters.value.showProbe })"
         :graph="topo.graph.value"
         :journeys="journeys"
         :trace="selectedTrace"
@@ -630,20 +599,6 @@ function onSelectModel(model: string) {
 .live-topology__stagetree:hover {
   color: var(--kx-primary);
   border-color: var(--kx-primary);
-}
-
-
-
-/*全屏态：:fullscreen 的宽高由 UA钉死(100%);高度由主图适配视口,
- 并补全屏层背景(透明会把两侧留成黑边)。 */
-.live-topology:fullscreen {
-  height: 100%;
-  overflow: auto;
-  background: var(--bg, var(--kx-surface));
-}
-
-.live-topology.is-fullscreen {
-  height: 100%;
 }
 
 /* 头部区间统计面板：不参与伸缩（高度=内容），把剩余高度全部留给 body。 */

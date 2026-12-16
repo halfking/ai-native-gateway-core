@@ -33,18 +33,14 @@ const props = withDefaults(
     }
     /** 已生效的过滤条件数（>0 时显示「清除过滤」）。 */
     activeFilterCount?: number
-    /** 是否显示常驻全屏按钮（/live 与 live2 都要）。 */
-    showFullscreen?: boolean
-    isFullscreen?: boolean
   }>(),
-  { activeFilterCount: 0, showFullscreen: false, isFullscreen: false },
+  { activeFilterCount: 0 },
 )
 
 const emit = defineEmits<{
   /** 局部改写过滤态（调用方合并进自己的 ref）。 */
   (e: 'patch', patch: Partial<TopoFilters>): void
   (e: 'clear'): void
-  (e: 'toggle-fullscreen'): void
 }>()
 
 const { t } = useI18n()
@@ -186,20 +182,6 @@ function onShowInvalid(v: boolean) {
     >
       {{ t('liveTopology.filter.clear') }}
     </button>
-
-    <!-- 常驻全屏按钮：与清空过滤同族，放在过滤栏右端。 -->
-    <button
-      v-if="props.showFullscreen"
-      type="button"
-      class="live-topology__fullscreen"
-      :data-testid="props.isFullscreen ? 'fullscreen-exit' : 'fullscreen-enter'"
-      :title="props.isFullscreen ? t('liveTopology.fullscreen.exit') : t('liveTopology.fullscreen.enter')"
-      :aria-label="props.isFullscreen ? t('liveTopology.fullscreen.exit') : t('liveTopology.fullscreen.enter')"
-      :aria-pressed="props.isFullscreen"
-      @click="emit('toggle-fullscreen')"
-    >
-      {{ props.isFullscreen ? t('liveTopology.fullscreen.exit') : t('liveTopology.fullscreen.enter') }}
-    </button>
   </div>
 </template>
 
@@ -270,20 +252,6 @@ function onShowInvalid(v: boolean) {
   color: var(--kx-muted);
   font-size: 11px;
   cursor: pointer;
-  flex: none;
-}
-
-/* 常驻全屏按钮：与「清空过滤」同族同尺寸。 */
-.live-topology__fullscreen {
-  height: 24px;
-  padding: 0 8px;
-  border: 1px solid var(--kx-border);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--kx-text);
-  font-size: 11px;
-  cursor: pointer;
-  white-space: nowrap;
   flex: none;
 }
 </style>
