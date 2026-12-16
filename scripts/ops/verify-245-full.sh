@@ -88,7 +88,46 @@ for ln in Path("/opt/llm-gateway-go/.env").read_text().splitlines():
     if "=" in ln and not ln.strip().startswith("#"):
         k,v = ln.split("=",1); env[k]=v
 
+# ★ 2026-12-16（L306 轮实测修正）：★ 端口不能硬编码 8781 ★
+#   245 走蓝绿（契约 active=8781 / candidate=8782），**晋级后实况端口会变**：
+#   本轮部署后 nginx upstream 已切到 127.0.0.1:8782，旧脚本仍探 8781 ⇒
+#   Connection refused ⇒ 验证脚本在第一步就崩（连 healthz 都测不到）。
+#   ⇒ 与 deploy-seamless.sh 的 DETECTED_ACTIVE_PORT 同源：**实测端口优先**：
+#     ① 读 active-upstream fragment 里的 127.0.0.1:<port>（＝真实流量口）；
+#     ② 该口探活通过就用它；③ 否则在 8781/8782 里探活挑能答 /healthz 的那个。
+#   ★ 坑位两处（首版就踩了）：★
+#     · 片段路径要用 deploy-lib/targets.sh 的 upstream_fragment
+#       （/opt/llm-gateway-go/run/active-upstream.conf）——kxpms-245.conf 里
+#       127.0.0.1:8781 只出现在**注释**中，sed 会读到陈旧注释里的 8781；
+#     · 探活必须自己 try/except：req() 只兜 HTTPError，**连接被拒会抛
+#       URLError** ⇒ 第一版在探测 8781（已下线端口）时直接崩掉。
 base = "http://127.0.0.1:8781"
+try:
+    import subprocess as _sp
+    _frag = _sp.run(
+        ["sh", "-c", "sed -n 's/.*127\\.0\\.0\\.1:\\([0-9][0-9]*\\).*/\\1/p' "
+                   "/opt/llm-gateway-go/run/active-upstream.conf 2>/dev/null | head -n1"],
+        stdout=_sp.PIPE, universal_newlines=True).stdout.strip()
+except Exception:
+    _frag = ""
+_ports = []
+if _frag.isdigit():
+    _ports.append(int(_frag))
+for _p in (8781, 8782):
+    if _p not in _ports:
+        _ports.append(_p)
+for _p in _ports:
+    _cand = "http://127.0.0.1:%d" % _p
+    try:
+        _st, _raw = req("GET", _cand + "/healthz", timeout=5)
+    except Exception:
+        continue
+    if _st == 200:
+        base = _cand
+        print("  [--] 实况端口探测：base=%s（fragment=%s）" % (base, _frag or "?"))
+        break
+else:
+    print("  [--] 实况端口探测：8781/8782 均未探活，回落契约端口 8781")
 
 # 1) health + version
 st, raw = req("GET", base+"/healthz")
