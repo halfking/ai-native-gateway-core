@@ -495,9 +495,11 @@ func (m *FallbackManager) HasPGFallback() bool {
 //
 //	Redis 不可用或 Acquire 失败 ⇒ 用 PG（★ 会话级 advisory lock）。
 //
-// ★ 两个后端都失败 ⇒ 返回最后一个错误（★ 调用方按既有约定处理：
+// ★ 两个后端都失败 ⇒ **fail-closed**：返回 terminal follower（本轮安全跳过），
 //
-//	acquireSweepDistLock 收到非 ErrNotEnabled 的错误会记 Warn 并放行）。
+//	**不再**返回错误 —— 因为 acquireSweepDistLock 收到非 ErrNotEnabled 的
+//	错误会记 Warn 后返回 nil ⇒ **放行双跑**（正是 P1-4 要堵的缺口）。
+//	「未配置」那一档（!m.Enabled()）仍返回 ErrNotEnabled ⇒ 放行，零回归。
 func (m *FallbackManager) Acquire(ctx context.Context, opts AcquireOpts) (*Handle, error) {
 	if m == nil {
 		return nil, ErrNotEnabled
@@ -523,7 +525,30 @@ func (m *FallbackManager) Acquire(ctx context.Context, opts AcquireOpts) (*Handl
 			lastErr = err
 		}
 	}
-	return nil, lastErr
+
+	// ★★ 两后端都失败时的口径（★ 2026-12-17 补 P1-4 遗留缺口）：
+	//
+	//	此前返回 (nil, err) ⇒ bg/auto_route_distlock.go:69-75 记 Warn 后返回
+	//	nil ⇒ **放行双跑** —— 正是本项要堵的缺口（Redis 与 PG 同时不可用时，
+	//	两个副本各带独立 watermark 互相覆盖桶）。
+	//	⇒ 改成返回 **terminal follower**（本轮安全跳过），与 P0-1 限流降级
+	//	**同一口径**：**已配置但不可用 ⇒ fail-closed；未配置 ⇒ 行为不变**。
+	//
+	//	★ 「未配置」那一档由 acquireSweepDistLock 的 `!mgr.Enabled()` 早退保留
+	//	（返回 nil ⇒ 放行）⇒ 本分支只在**已配置但都不可用**时生效，
+	//	既有单实例/无 Redis 部署形态**零回归**。
+	//
+	//	★ 为什么这个改法不碰 bg 包：8 个 sweep 消费侧本来就都是
+	//	`if h != nil { if !h.IsLeader() { 跳过本轮 } }`，且**没有任何一处**调
+	//	`Wait()`（admin 标题锁那三处会调，但它被排除在 FallbackManager 之外）
+	//	⇒ 返回 terminal follower 与「follower 跳过」走的是同一条既有分支。
+	if !m.Enabled() {
+		return nil, ErrNotEnabled
+	}
+	slog.Warn("distlock: all backends unavailable, skipping this cycle (fail-closed)",
+		"key", opts.Key, "scope", opts.Scope, "error", lastErr)
+	distlockAcquireTotal.WithLabelValues(normalizeLockScope(opts.Scope), "unavailable").Inc()
+	return newTerminalFollower(opts.Key, normalizeLockScope(opts.Scope), ErrLeaseLost), nil
 }
 
 // Close 关闭 PG 兜底后端持有的锁。

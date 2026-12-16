@@ -507,6 +507,61 @@ func TestFallbackManagerPrefersRedisWhenHealthy(t *testing.T) {
 	}
 }
 
+// TestFallbackManagerFailsClosedWhenAllBackendsFail —— ★★ P1-4 遗留缺口的门。
+//
+// 形态：Redis **已配置但不可用** + PG **已配置但不可用**（池取连接失败）。
+// 期望：**terminal follower**（本轮安全跳过），**不是** (nil, err)。
+//
+// ★ 为什么必须是 follower 而不是错误：bg/auto_route_distlock.go:69-75 收到
+//
+//	非 ErrNotEnabled 的错误只记 Warn 然后返回 nil ⇒ 放行双跑 ⇒ 两个副本各带
+//	独立 watermark 互相覆盖桶（call_history_aggregator.go:376-378 自述这是
+//	正确性承重前提）。
+//
+// ★ 为什么这个改法安全：8 个 sweep 消费侧本来就是
+//
+//	`if h != nil { if !h.IsLeader() { 跳过本轮 } }`，且**没有一处**调 Wait()
+//	（会调 Wait() 的 admin 标题锁被排除在 FallbackManager 之外）。
+func TestFallbackManagerFailsClosedWhenAllBackendsFail(t *testing.T) {
+	dead := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"})
+	t.Cleanup(func() { _ = dead.Close() })
+
+	pool, _ := newFakePool(1, true)
+	pool.acquireErr = errors.New("pg pool exhausted")
+
+	m := &FallbackManager{redis: NewRedisManager(dead), pg: newPGManagerFromPool(pool, 4)}
+	if !m.Enabled() {
+		t.Fatal("两个后端都**已配置**时 Enabled 必须为 true（否则走的是「未配置」档）")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	h, err := m.Acquire(ctx, autoOpts("k"))
+	if err != nil {
+		t.Fatalf("★ 两后端都不可用时不得返回错误（错误会让上层放行双跑）：%v", err)
+	}
+	if h == nil {
+		t.Fatal("★ 必须返回 terminal follower，不得返回 nil（nil = 放行）")
+	}
+	if h.IsLeader() {
+		t.Fatal("两后端都不可用时不得成为 leader")
+	}
+	if waitErr := h.Wait(context.Background()); waitErr == nil {
+		t.Fatal("★ 必须是 terminal：Wait 立即返回非 nil")
+	}
+}
+
+// TestFallbackManagerUnconfiguredStillFailsOpen —— ★ 负控：「未配置」那一档
+// **行为必须不变**（返回 ErrNotEnabled ⇒ 上层放行）。
+//
+// 这是两态降级的另一半：已配置但不可用 ⇒ fail-closed；未配置 ⇒ 既有行为。
+func TestFallbackManagerUnconfiguredStillFailsOpen(t *testing.T) {
+	m := NewFallbackManager(nil, nil)
+	if _, err := m.Acquire(context.Background(), autoOpts("k")); !errors.Is(err, ErrNotEnabled) {
+		t.Fatalf("★ 未配置时必须仍是 ErrNotEnabled（既有放行行为不变），实际 %v", err)
+	}
+}
+
 // TestFallbackManagerBothBackendsUnavailable —— 负控：两个后端都没有 ⇒
 // Enabled 为 false（上层按既有「无互斥」处理，★ 行为不变）。
 func TestFallbackManagerBothBackendsUnavailable(t *testing.T) {
