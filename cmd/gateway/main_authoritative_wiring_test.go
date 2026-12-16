@@ -198,7 +198,14 @@ func TestAuthoritativeBranch_WorkersStayBehindTheOptInGate(t *testing.T) {
 		t.Fatal("authoritative 块里 NewModalityVerification 之后没有 .Run(")
 	}
 	between := rest[:runAt]
-	if !strings.Contains(between, "SetDistLock(distlock.NewRedisManager(fpSlotRedis))") {
+	// ★ 2026-12-16 P1-4：sweep 作业的 distlock 从「每处各建一个 RedisManager」
+	//   收敛成**一个共享的 gSweepDistLock**（Redis 优先 + PG advisory lock 兜底）。
+	//   本门原先用**相邻字面量**断言旧写法 ⇒ 往后每改一次装配形态就会假红。
+	//   ⇒ 改成「两种形态都接受」，**判据不变**（必须带 distlock），
+	//   而「gSweepDistLock 是否真的被赋值、是否藏在恒假分支后」由
+	//   internal/distlock/lock_pg_gate_test.go 的 TestSweepDistLockWiringInMainGo 钉死。
+	if !strings.Contains(between, "SetDistLock(gSweepDistLock)") &&
+		!strings.Contains(between, "SetDistLock(distlock.NewRedisManager(fpSlotRedis))") {
 		t.Error("authoritative 路径的 modality verification 必须带上 distlock，" +
 			"否则蓝绿两套副本会各跑一份核实（与同块里 capability_backfill 同理）")
 	}

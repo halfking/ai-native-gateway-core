@@ -785,6 +785,20 @@ func main() {
 	// ── Redis (sessions + credential fp slots + pending response cache) ─
 	var sessionMgr *session.Manager
 	var fpSlotRedis *redis.Client
+	// gSweepDistLock 是 **8 个没有自带 PG 锁的 bg sweep 作业**共用的跨实例
+	// 互斥锁（★ 2026-12-16 P1-4：Redis 优先、PG advisory lock 兜底）。
+	// ★ 装配口径（哪三类消费侧**故意**不接兜底、为什么）见下方装配块。
+	//
+	// ★ 为什么是**一个共享实例**而不是每个 worker 各建一个：
+	//   PG 兜底是**会话级** advisory lock（必须固定在一条连接上）⇒
+	//   每个 worker 各建一个 Manager 就意味着**每把锁各占一条连接**
+	//   ⇒ 连接数随 worker 数线性增长 ⇒ 与 P1-3 的「连接池按副本分摊」
+	//   同一个问题 ⇒ ⇒ 共享一个 Manager（它内部按 key 管理各自的连接，
+	//   并由 LLM_GATEWAY_DISTLOCK_PG_MAX_LEASES 封顶）。
+	//
+	// ★ 形态与仓内既有的 materialized_view_refresher 同款（文件头注释：
+	//   "Redis token bucket + Postgres advisory lock fallback"）⇒ 不引入新语义。
+	var gSweepDistLock distlock.Manager
 	var pendingStore *pending.Store
 	var redisClientForCache *session.RedisClient
 	var routingExec *executors.Executor
@@ -850,6 +864,31 @@ func main() {
 	sessionMgr, fpSlotRedis, pendingStore, redisClientForCache, lastSystemSession, sessionPref = setupRedisSessionDeps(
 		cfg.RedisAddr, cfg.RedisPassword, cfg.RedisDB, cfg.PendingTTLSeconds,
 		cfg.SessionTTLHours, sessionTTL, storageRt.liteMode(), chatHandler, healthHandler)
+
+	// ── sweep 作业的跨实例互斥锁（★ 2026-12-16 P1-4）──
+	//
+	// ★ 装配口径（★ 三类消费侧**故意**不接 PG 兜底，理由逐条写死）：
+	//
+	//   ① bg/materialized_view_refresher.go、bg/tuning_view_refresher.go
+	//      —— 它们**自带** Postgres advisory lock 兜底（前者 4 处、后者 1 处）
+	//      ⇒ 再叠一层只会多占一条池连接、无正确性收益 ⇒ 保持 Redis-only。
+	//   ② admin 标题生成（admin/session_title.go 三处）—— 那是**请求路径**
+	//      的单飞：follower 会 `Wait()`，而 PG 兜底的 follower 是**立即**
+	//      terminal ⇒ 会把「无 Redis 时照常生成」变成**用户可见的 409**
+	//      ⇒ 保持 Redis-only（★ 这一条是本轮实测读码后改的口径）。
+	//   ③ 其余 8 个 sweep 作业（capability backfill / modality verify /
+	//      call history / routing metrics / settle / affinity）—— 它们
+	//      **没有**自己的 PG 锁 ⇒ Redis 一挂就是双跑 ⇒ 接 PG 兜底。
+	var pgPoolForSweepLock *pgxpool.Pool
+	if dbConn != nil && dbConn.Enabled() {
+		pgPoolForSweepLock = dbConn.Pool()
+	}
+	sweepDistLockMgr := distlock.NewFallbackManager(fpSlotRedis, pgPoolForSweepLock)
+	gSweepDistLock = sweepDistLockMgr
+	defer sweepDistLockMgr.Close()
+	slog.Info("CHECKPOINT: sweep distlock wired",
+		"redis", fpSlotRedis != nil,
+		"pg_fallback", sweepDistLockMgr.HasPGFallback())
 
 	// RequestJourney and the executor share one hot-reload source so queue
 	// capacities and retry settings observe the same configuration snapshot.
@@ -4924,7 +4963,7 @@ func main() {
 				// =上游调用翻倍。Redis 未配置时 Enabled()==false，按既有行为
 				// 双跑（与 settle/affinity 同一降级路径）。
 				capBackfill := bg.NewCapabilityBackfill(dbConn.Pool(), fernetKey, keyring, fpSlots)
-				capBackfill.SetDistLock(distlock.NewRedisManager(fpSlotRedis))
+				capBackfill.SetDistLock(gSweepDistLock)
 				go capBackfill.Run(context.Background())
 				slog.Info("CHECKPOINT: capability_backfill started")
 
@@ -4957,7 +4996,7 @@ func main() {
 				//   一个要花钱出网的任务被说成默认关，运维读它会做出错误判断。）
 				if shouldStartNewProbeWorkers(selfCheckAPIKey) {
 					modalityVerify := bg.NewModalityVerification(dbConn.Pool(), fernetKey, keyring)
-					modalityVerify.SetDistLock(distlock.NewRedisManager(fpSlotRedis))
+					modalityVerify.SetDistLock(gSweepDistLock)
 					go modalityVerify.Run(context.Background())
 					slog.Info("CHECKPOINT: modality_verification started",
 						"kill_switch", bg.ModalityVerifyEnvKillSwitch)
@@ -5229,7 +5268,7 @@ func main() {
 			// 路径下同样需要有人维护——与上面的 node_probe_worker 装配点
 			// 互斥，两条路径各起一份。蓝绿单跑选举同上（R33 审计 #1）。
 			capBackfillV2 := bg.NewCapabilityBackfill(dbConn.Pool(), fernetKey, keyring, fpSlots)
-			capBackfillV2.SetDistLock(distlock.NewRedisManager(fpSlotRedis))
+			capBackfillV2.SetDistLock(gSweepDistLock)
 			go capBackfillV2.Run(context.Background())
 			slog.Info("authoritative URSM v2 capability_backfill started")
 
@@ -5266,7 +5305,7 @@ func main() {
 			// LLM_GATEWAY_MODALITY_VERIFY，基准价同步一道
 			// LLM_GATEWAY_BASELINE_PRICE_SYNC。
 			modalityVerifyV2 := bg.NewModalityVerification(dbConn.Pool(), fernetKey, keyring)
-			modalityVerifyV2.SetDistLock(distlock.NewRedisManager(fpSlotRedis))
+			modalityVerifyV2.SetDistLock(gSweepDistLock)
 			go modalityVerifyV2.Run(context.Background())
 			slog.Info("authoritative URSM v2 modality_verification started",
 				"kill_switch", bg.ModalityVerifyEnvKillSwitch)
@@ -5752,7 +5791,7 @@ func main() {
 			// R36 (2026-09-17 audit, R34 遗留#4): single-writer election —
 			// instance-local watermarks + replace ON CONFLICT make dual
 			// instances clobber each other's buckets (see aggregator doc).
-			callHistoryAggregator.SetDistLock(distlock.NewRedisManager(fpSlotRedis))
+			callHistoryAggregator.SetDistLock(gSweepDistLock)
 			callHistoryAggregator.Start(context.Background())
 
 			slog.Info("CHECKPOINT: before healthAutoRecover")
@@ -6070,7 +6109,7 @@ func main() {
 				// stays on the advisory lock; this only saves the follower's
 				// wasted scan). Without Redis both instances sweep as before.
 				metricsAggregator := bg.NewRoutingMetricsAggregator(dbConn.Pool())
-				metricsAggregator.SetDistLock(distlock.NewRedisManager(fpSlotRedis))
+				metricsAggregator.SetDistLock(gSweepDistLock)
 				metricsAggregator.Start(context.Background())
 				defer metricsAggregator.Stop()
 			}
@@ -6274,12 +6313,12 @@ func main() {
 			// fpSlotRedis connection as the materialized-view refresher;
 			// without Redis both instances sweep as before (sweeps are
 			// idempotent).
-			settleWorker.SetDistLock(distlock.NewRedisManager(fpSlotRedis))
+			settleWorker.SetDistLock(gSweepDistLock)
 			settleWorker.Start(context.Background())
 			defer settleWorker.Stop()
 
 			affinityWorker := bg.NewAutoRouteAffinityWorker(dbConn.Pool())
-			affinityWorker.SetDistLock(distlock.NewRedisManager(fpSlotRedis))
+			affinityWorker.SetDistLock(gSweepDistLock)
 			affinityWorker.Start(context.Background())
 			defer affinityWorker.Stop()
 		}
