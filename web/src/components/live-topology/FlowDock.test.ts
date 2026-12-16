@@ -67,3 +67,12 @@ describe('FlowDock', () => {
     expect(dock.emitted('collapse')).toEqual([['right'], ['left']])
   })
 })
+
+it('separates a budget stop from actual rate limits on the folded card', async () => {
+  const { dock, left } = mountDock()
+  await dock.setProps({ clients: [entry('budget', 'rate_limited', 'tenant_budget_exceeded'), entry('limit', 'rate_limited', 'key_throttled')] })
+  expect(left.attributes('aria-label')).toContain('Rate limited 1')
+  expect(left.text()).toContain(en.flow.blockedHere + ' 1')
+  expect(left.attributes('aria-label')).toContain(en.flow.blockedHere + ' 1')
+  expect(left.get('.total').text()).toBe('2')
+})

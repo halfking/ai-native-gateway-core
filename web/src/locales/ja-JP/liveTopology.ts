@@ -28,6 +28,7 @@ export default {
     queueInfo: 'モデルまたはノードの同時実行数が上限に達した場合は、空きが出るまで待ちます。',
     upstreamInfo: '上流にリクエストを送り、応答の最初のバイトを待ちます。',
     limitedHere: 'ゲートウェイのレート制限で拒否', limitedUpstream: '上流のレート制限',
+    budgetBlocked: '予算による拒否', ingressFull: '受付容量超過', loopBlocked: '反復リクエスト拒否',
     limitedUnknown: 'レート制限 · 発生元の報告なし', blockedHere: 'ゲートウェイでブロック',
     delivered: '応答成功', returningError: 'エラー応答', working: '処理中',
     attempts: '試行回数', candidates: '候補数', weight: '重み',

@@ -55,3 +55,10 @@ it('continues on a same-ID completion, preserves tracked flights and restarts on
   queueFlight(arrivals, journey, 12200, '1', 3, true)
   expect(arrivals.find(f => f.source.id === '1')?.start).toBe(12200)
 })
+
+it('returns monthly budget rejections from the quota gate without blaming a provider or a rate limit', () => {
+  const trace = gatewayTrace({ status: 'rate_limited', error_kind: 'tenant_budget_exceeded', failure_stage: 'upstream' }, [])
+  const path = factoryPlayback({ ...journey, trace })
+  expect(path.edges).toEqual(['in', 'rail:0'])
+  expect(resultKey(trace)).toBe('budgetBlocked')
+})

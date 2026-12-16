@@ -24,6 +24,7 @@ export interface GatewayTrace {
   latencyMs?: number
   stopped: boolean
   stopStation?: GatewayStation
+  stopReason?: 'budgetBlocked' | 'ingressFull' | 'loopBlocked'
   limitOrigin?: 'gateway' | 'upstream' | 'unknown'
   dispatched: boolean
 }
@@ -41,19 +42,27 @@ const stations: Readonly<Record<string, GatewayStation>> = {
 const retries = new Set(['node_switch', 'model_switch', 'switch_credential', 'switch_model', 'retry', 'fallback'])
 
 const dispatches = new Set(['upstream_request', 'first_byte', 'upstream', 'dispatch'])
+const upstreamLimits = new Set(['upstream_rate_limit', 'upstream_rate_limited', 'rate_limit', 'concurrent'])
 const upstreamFailures = new Set([
-  'upstream_rate_limited', 'upstream_timeout', 'upstream_error', 'upstream_5xx', 'upstream_status_5xx',
+  ...upstreamLimits, 'upstream_timeout', 'upstream_error', 'upstream_5xx', 'upstream_status_5xx',
   'upstream_connection_error', 'upstream_model_missing', 'upstream_quota_periodic', 'upstream_quota_permanent',
   'upstream_credential_invalid', 'upstream_credential_revoked', 'eof_without_done',
 ])
 
-// Early exits can bypass the action emitter entirely. Use only known gateway
-// codes here: a generic rate_limit can also come from the executor.
+// HTTP 429 also covers monthly budgets, ingress capacity and loop protection.
+// These gateway exits may be classified as upstream by the backend fallback.
 const budgetCodes = new Set(['budget_exhausted', 'budget_unavailable', 'insufficient_credits',
-  'team_budget_exceeded', 'billing_insufficient_balance'])
+  'tenant_budget_exceeded', 'team_budget_exceeded', 'billing_insufficient_balance'])
+
+export function admissionReason(kind: string): GatewayTrace['stopReason'] {
+  if (budgetCodes.has(kind)) return 'budgetBlocked'
+  if (kind === 'ingress_capacity_exceeded') return 'ingressFull'
+  if (['loop_guard_backoff', 'loop_guard_repeat', 'loop_guard_terminated'].includes(kind)) return 'loopBlocked'
+}
 
 function localStop(kind: string): GatewayStation | undefined {
-  if (budgetCodes.has(kind)) return 'throttle'
+  const reason = admissionReason(kind)
+  if (reason) return reason === 'ingressFull' ? 'access' : 'throttle'
   switch (kind) {
     case 'session_forbidden': case 'session_unavailable': case 'session_error':
     case 'body_too_large': case 'body_read_error': case 'json_parse_error': case 'missing_model':
@@ -61,7 +70,6 @@ function localStop(kind: string): GatewayStation | undefined {
       return 'access'
     case 'rate_limit_exceeded': case 'key_throttled': case 'key_concurrent_limit':
     case 'concurrent_limit_exceeded': case 'tpm_limit_exceeded': case 'gateway_concurrency_limit':
-    case 'loop_guard_backoff': case 'loop_guard_repeat': case 'loop_guard_terminated':
       return 'throttle'
     case 'policy_violation': case 'model_forbidden': case 'model_forbidden_after_auto':
     case 'session_audit_block': case 'session_audit_pending_approval': case 'approval_required':
@@ -132,19 +140,22 @@ export function gatewayTrace(
   const terminalFailure = status !== 'success' && status !== 'in_progress'
   const gateway = terminalFailure && request.failure_stage === 'gateway'
   const local = terminalFailure ? localStop(kind) : undefined
-  // A budget or balance rejection at admission is not a traffic limit.
-  const limited = status === 'rate_limited' || (local === 'throttle' && !budgetCodes.has(kind)) ||
-    ['upstream_rate_limited', 'rate_limit', 'rate_limited', 'concurrent'].includes(kind)
-  dispatched ||= terminalFailure && (request.failure_stage === 'upstream' || upstreamFailures.has(kind))
+  const stopReason = terminalFailure ? admissionReason(kind) : undefined
+  // Dispatch maps a missing route to concurrent too. Preserve the observed
+  // stop unless an actual upstream event or a successful reply supersedes it.
+  const observedStop = !dispatched && status !== 'success' ? blockedAt : undefined
+  const limited = !observedStop && !stopReason && (status === 'rate_limited' || local === 'throttle' ||
+    kind === 'rate_limited' || upstreamLimits.has(kind))
+  dispatched ||= !observedStop && terminalFailure && (request.failure_stage === 'upstream' || upstreamFailures.has(kind))
   const limitOrigin = !limited || !terminalFailure ? undefined
     : gateway || local === 'throttle' ? 'gateway' : dispatched ? 'upstream' : 'unknown'
   const stopStation = status === 'success' ? undefined : limitOrigin === 'gateway' ? 'throttle'
-    : local ?? (dispatched ? undefined : blockedAt)
+    : local ?? observedStop
   const stopped = !!stopStation || gateway
   const last = steps.at(-1)
   if (last && (last.action === 'reply' || last.action === 'terminal')) last.station = stopStation ?? (dispatched ? 'upstream' : last.station)
   return {
-    steps, stopped, stopStation, limitOrigin,
+    steps, stopped, stopStation, stopReason, limitOrigin,
     dispatched: dispatched && !stopped, status, latencyMs: measured(request.latency_ms),
   }
 }

@@ -50,7 +50,7 @@ const direction = computed(() => {
 }
 .delivered { --signal: var(--kx-flow-inbound); }
 .limitedHere, .limitedUpstream, .limitedUnknown { --signal: var(--kx-flow-warning); }
-.blockedHere, .returningError { --signal: var(--kx-flow-danger); }
+.budgetBlocked, .ingressFull, .loopBlocked, .blockedHere, .returningError { --signal: var(--kx-flow-danger); }
 .readout, .track { display: flex; align-items: center; justify-content: center; gap: 12px; }
 .readout > *, .motion { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .request { font-size: 11px; }

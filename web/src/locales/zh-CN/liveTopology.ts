@@ -28,6 +28,7 @@ export default {
     queueInfo: '模型或节点达到并发上限时，排队等待空位。',
     upstreamInfo: '向上游派发请求，等待响应的首字节。',
     limitedHere: '网关限流 · 已拒绝', limitedUpstream: '上游限流',
+    budgetBlocked: '预算拦截', ingressFull: '入口容量已满', loopBlocked: '重复请求拦截',
     limitedUnknown: '限流 · 来源未上报', blockedHere: '网关拦截',
     delivered: '响应成功', returningError: '错误返回', working: '处理中',
     attempts: '尝试次数', candidates: '候选数', weight: '权重',

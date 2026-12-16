@@ -28,6 +28,7 @@ export default {
     queueInfo: '模型或節點達到並行上限時，排隊等候空位。',
     upstreamInfo: '向上游傳送請求，等候回應的第一個位元組。',
     limitedHere: '網關限流 · 已拒絕', limitedUpstream: '上游端限流',
+    budgetBlocked: '預算攔截', ingressFull: '入口容量已滿', loopBlocked: '重複請求攔截',
     limitedUnknown: '限流 · 未回報來源', blockedHere: '網關攔截',
     delivered: '回應成功', returningError: '傳回錯誤', working: '處理中',
     attempts: '嘗試次數', candidates: '候選數', weight: '權重',

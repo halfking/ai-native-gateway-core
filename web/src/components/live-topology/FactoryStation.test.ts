@@ -23,3 +23,9 @@ it('reads the latest observed quantity, preserves zero, and separates upstream f
   await device.setProps({ station: 'throttle' })
   expect(device.get('.alarm').text()).toContain(en.filter.rateLimited)
 })
+
+it('labels a monthly budget stop at the quota gate', () => {
+  const trace = gatewayTrace({ status: 'rate_limited', error_kind: 'team_budget_exceeded' }, [])
+  const device = mount(FactoryStation, { props: { station: 'throttle', trace }, global: { plugins: [i18n] } })
+  expect(device.get('.alarm').text()).toContain(en.flow.budgetBlocked)
+})

@@ -30,6 +30,7 @@ export default {
     queueInfo: 'الانتظار حتى يتاح مكان عند بلوغ الحد الأقصى للطلبات المتزامنة في النموذج أو العقدة.',
     upstreamInfo: 'إرسال الطلب إلى المزوّد وانتظار أول بايت من الاستجابة.',
     limitedHere: 'رفضت البوابة الطلب لتجاوز حد المعدّل', limitedUpstream: 'تقييد المعدّل لدى المزوّد',
+    budgetBlocked: 'حظر بسبب الميزانية', ingressFull: 'المدخل ممتلئ', loopBlocked: 'حظر التكرار',
     limitedUnknown: 'تقييد المعدّل · لم يُذكر المصدر', blockedHere: 'حظرته البوابة',
     delivered: 'استجابة ناجحة', returningError: 'استجابة بخطأ', working: 'قيد المعالجة',
     attempts: 'عدد المحاولات', candidates: 'عدد المرشحين', weight: 'الوزن',

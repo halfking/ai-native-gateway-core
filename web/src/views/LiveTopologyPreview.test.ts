@@ -53,6 +53,7 @@ describe('LiveTopologyPreview fixture seeding', () => {
     for (const stage of ['gateway', 'upstream']) {
       expect(liveStreamState.requests.some(r => r.status === 'rate_limited' && r.failure_stage === stage)).toBe(true)
     }
+    expect(liveStreamState.requests.find(r => r.request_id === 'preview-budget')?.error_kind).toBe('tenant_budget_exceeded')
     expect(liveStreamState.actions.get('preview-delivered')?.at(-1)?.detail?.status).toBe('success')
     expect(statuses.has('in_progress')).toBe(true)
     // 供应端节点要覆盖健康/告警/熔断三档

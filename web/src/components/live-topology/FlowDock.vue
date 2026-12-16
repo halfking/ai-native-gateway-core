@@ -3,6 +3,7 @@ import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ArrowDown, Connection, Monitor } from '@element-plus/icons-vue'
 import type { PanelEntry } from '../../composables/useLiveTopology'
+import { admissionReason } from '../../lib/gatewayTrace'
 import { isIdleMarker } from '../../lib/liveStreamIdle'
 
 type Side = 'left' | 'right'
@@ -39,18 +40,23 @@ watch(narrow, compact => {
 
 function summary(side: Side, entries: PanelEntry[]) {
   const client = side === 'left'
-  const counts = { success: 0, inProgress: 0, failure: 0, rateLimited: 0 }
+  const counts = { success: 0, inProgress: 0, failure: 0, rateLimited: 0, blockedHere: 0 }
   for (const entry of entries) {
     if (isIdleMarker(entry)) continue
     if (entry.status === 'success') counts.success++
+    else if ((entry.status === 'rate_limited' || entry.status === 'failure') && admissionReason(entry.errorKind ?? '')) counts.blockedHere++
     else if (entry.status === 'failure') counts.failure++
     else if (entry.status === 'rate_limited') counts.rateLimited++
     else counts.inProgress++
   }
-  const metrics = Object.entries(counts).map(([key, n]) => ({ key, n, text: t(`liveTopology.filter.${key}`) + ' ' + n }))
+  const metrics = Object.entries(counts).map(([key, n]) => {
+    const label = key === 'blockedHere' ? t('liveTopology.flow.blockedHere') : t(`liveTopology.filter.${key}`)
+    return { key, n, text: label + ' ' + n }
+  })
   const total = metrics.reduce((sum, m) => sum + m.n, 0)
   const title = client ? t('liveTopology.panel.clients') : t('liveTopology.panel.providers')
-  const status = client ? 'inProgress' : counts.failure ? 'failure' : counts.rateLimited ? 'rateLimited' : 'success'
+  const status = client && counts.inProgress ? 'inProgress' : counts.blockedHere ? 'blockedHere'
+    : counts.failure ? 'failure' : counts.rateLimited ? 'rateLimited' : client ? 'inProgress' : 'success'
   const detail = [title, t('liveTopology.panel.total', { n: total }), ...metrics.map(m => m.text)].join(' · ')
   return { side, title, total, detail, status, metrics: metrics.filter(m => m.n), hint: metrics.find(m => m.key === status)!.text }
 }
@@ -132,7 +138,7 @@ const cards = computed(() => [summary('left', props.clients), summary('right', p
 .strip i { background: currentColor; }
 .success { color: var(--kx-flow-inbound); }
 .inProgress { color: var(--kx-flow-outbound); }
-.failure { color: var(--kx-flow-danger); }
+.failure, .blockedHere { color: var(--kx-flow-danger); }
 .rateLimited { color: var(--kx-flow-warning); }
 .drawer {
   position: absolute;

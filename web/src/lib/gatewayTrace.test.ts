@@ -175,3 +175,21 @@ it('prefers proven local exits over the fallback upstream classification', () =>
   expect(trace.stopStation).toBeUndefined()
   expect(gatewayTrace({}, [{ action: 'model_switch', detail: { candidates_count: '0' } }]).steps[0].candidates).toBe(0)
 })
+
+it('stops non-traffic 429 responses at the right gate even when the backend falls back to upstream', () => {
+  for (const [error_kind, station, reason] of [
+    ['tenant_budget_exceeded', 'throttle', 'budgetBlocked'],
+    ['team_budget_exceeded', 'throttle', 'budgetBlocked'],
+    ['loop_guard_repeat', 'throttle', 'loopBlocked'],
+    ['ingress_capacity_exceeded', 'access', 'ingressFull'],
+  ]) {
+    const request = { status: 'rate_limited' as const, failure_stage: 'upstream', error_kind }
+    const trace = gatewayTrace(request, [])
+    expect(trace).toMatchObject({ stopped: true, stopStation: station, stopReason: reason, dispatched: false })
+    expect(trace.limitOrigin).toBeUndefined()
+    expect(gatewayTrace({ ...request, status: 'success' }, []).stopReason).toBeUndefined()
+  }
+  for (const error_kind of ['rate_limit', 'concurrent', 'upstream_rate_limit']) {
+    expect(gatewayTrace({ status: 'rate_limited', error_kind }, [])).toMatchObject({ limitOrigin: 'upstream', dispatched: true })
+  }
+})

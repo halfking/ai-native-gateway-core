@@ -118,6 +118,8 @@ function buildRequests(): LiveRequest[] {
   } satisfies LiveRequest)
   const route = { model: 'deepseek-chat', provider_code: 'deepseek', credential_id: 7, agent_name: 'codex' }
   out.push(
+    { ...route, ts: iso(115), request_id: 'preview-budget', status: 'rate_limited',
+      error_kind: 'tenant_budget_exceeded', failure_stage: 'upstream', latency_ms: 3 },
     { ...route, ts: iso(113), request_id: 'preview-retry', status: 'success', latency_ms: 1389 },
     { ...route, ts: iso(111), request_id: 'preview-upstream-limit', status: 'rate_limited',
       failure_stage: 'upstream', error_kind: 'upstream_rate_limited', latency_ms: 172 },

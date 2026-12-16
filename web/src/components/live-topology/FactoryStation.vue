@@ -8,7 +8,10 @@ const { t } = useI18n()
 const steps = computed(() => props.trace?.steps.filter(step => step.station === props.station) ?? [])
 const alarm = computed(() => {
   const trace = props.trace
-  if (trace?.stopStation === props.station) return trace.limitOrigin ? 'filter.rateLimited' : 'flow.blockedHere'
+  if (trace?.stopStation === props.station) {
+    if (trace.stopReason) return 'flow.' + trace.stopReason
+    return trace.limitOrigin ? 'filter.rateLimited' : 'flow.blockedHere'
+  }
   if (props.station !== 'upstream' || !trace?.dispatched) return
   if (trace.limitOrigin === 'upstream') return 'filter.rateLimited'
   if (trace.status === 'failure') return 'filter.failure'

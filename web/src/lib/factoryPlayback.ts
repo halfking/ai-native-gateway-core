@@ -3,6 +3,7 @@ import type { GatewayTrace } from './gatewayTrace'
 import { sampleJourney, SEGMENT_MS, type Journey } from './liveFlow'
 
 export function resultKey(trace: GatewayTrace) {
+  if (trace.stopReason) return trace.stopReason
   if (trace.limitOrigin === 'gateway') return 'limitedHere'
   if (trace.limitOrigin === 'upstream') return 'limitedUpstream'
   if (trace.limitOrigin === 'unknown') return 'limitedUnknown'
@@ -46,7 +47,7 @@ export function factorySample(path: Playback, elapsed: number) {
 
 export function signalColor(path: Playback, returning: boolean, retry: boolean) {
   if (returning) {
-    if (path.trace?.limitOrigin || path.status === 'rate_limited') return 0xffa532
+    if (path.trace?.limitOrigin || (!path.trace && path.status === 'rate_limited')) return 0xffa532
     return path.status === 'failure' || path.trace?.stopped ? 0xff5354 : 0x48ffad
   }
   return retry ? 0xf3acff : 0x6af4ff

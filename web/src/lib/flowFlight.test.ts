@@ -67,3 +67,16 @@ describe('gateway playback', () => {
     expect(throughGateway({ ...journey, status: 'in_progress', trace }).status).toBe('success')
   })
 })
+
+it('does not turn a no_route concurrency error into a provider trip', () => {
+  const miss = { action: 'no_route', seq: 1 }
+  const reply = { action: 'reply', seq: 3, status: 'failure', error_kind: 'concurrent' }
+  for (const failure_stage of [undefined, 'upstream']) {
+    const trace = gatewayTrace({ failure_stage }, [miss, reply])
+    expect(trace).toMatchObject({ dispatched: false, stopped: true, stopStation: 'routing' })
+    expect(trace.limitOrigin).toBeUndefined()
+    expect(throughGateway({ ...journey, trace }).edges).toEqual(['in', 'rail:0', 'rail:1', 'rail:2'])
+  }
+  const sent = gatewayTrace({}, [miss, { action: 'upstream_request', seq: 2 }, reply])
+  expect(sent).toMatchObject({ dispatched: true, stopped: false, limitOrigin: 'upstream' })
+})

@@ -28,6 +28,7 @@ export default {
     queueInfo: 'Bei Erreichen des Parallelitätslimits für Modell oder Knoten auf einen freien Platz warten.',
     upstreamInfo: 'Anfrage an den Anbieter senden und auf das erste Byte der Antwort warten.',
     limitedHere: 'Gateway-Limit · Abgelehnt', limitedUpstream: 'Rate-Limit beim Anbieter',
+    budgetBlocked: 'Budgetsperre', ingressFull: 'Eingang voll', loopBlocked: 'Schleife gestoppt',
     limitedUnknown: 'Rate-Limit · Quelle nicht gemeldet', blockedHere: 'Vom Gateway blockiert',
     delivered: 'Antwort erfolgreich', returningError: 'Fehler zurückgegeben', working: 'In Bearbeitung',
     attempts: 'Versuche', candidates: 'Kandidaten', weight: 'Gewichtung',

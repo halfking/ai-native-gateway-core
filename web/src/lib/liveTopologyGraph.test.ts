@@ -331,3 +331,53 @@ it('keeps a rejected request on the client side even if a credential was reserve
     liveStreamState.requests = previous
   }
 })
+
+it('honors late no_route evidence on both the graph and the response list without rewriting SSE', () => {
+  const { requests, actions } = liveStreamState
+  const frame = { ts: new Date(NOW).toISOString(), request_id: 'route-miss', agent_name: 'codex', model: 'm',
+    credential_id: 7, status: 'failure' as const, failure_stage: 'upstream', error_kind: 'concurrent' }
+  try {
+    liveStreamState.requests = [frame]
+    liveStreamState.actions = new Map()
+    const topo = useLiveTopology({ now: () => NOW })
+    expect(topo.providerResponses.value).toHaveLength(1)
+    liveStreamState.actions.set(frame.request_id, [{ action: 'no_route', seq: 1 }])
+    expect(topo.providerResponses.value).toHaveLength(0)
+    expect(topo.edgePathFor(frame.request_id)).toEqual(['client:codex->gateway:core'])
+    expect(topo.graph.value.edges).toHaveLength(1)
+    expect(frame.failure_stage).toBe('upstream')
+    liveStreamState.actions.set(frame.request_id, [{ action: 'no_route', seq: 1 }, { action: 'upstream_request', seq: 2 }])
+    expect(topo.providerResponses.value).toHaveLength(1)
+  } finally {
+    liveStreamState.requests = requests
+    liveStreamState.actions = actions
+  }
+})
+
+it('projects a terminal action before filtering and before the request snapshot catches up', () => {
+  const { requests, actions, nodes } = liveStreamState
+  const frame = { ts: new Date(NOW).toISOString(), request_id: 'early-miss', agent_name: 'codex',
+    status: 'in_progress' as const, provider_code: 'sample', credential_id: 7, model: 'm' }
+  try {
+    liveStreamState.requests = [frame]
+    liveStreamState.nodes = [{ credential_id: 7, manual_disabled: false, circuit_state: 'open' }]
+    liveStreamState.actions = new Map([[frame.request_id, [
+      { action: 'no_route', seq: 1 }, { action: 'reply', status: 'failure', error_kind: 'concurrent', seq: 2 },
+    ]]])
+    const topo = useLiveTopology({ now: () => NOW })
+    expect(topo.hiddenInvalidCount.value).toBe(0)
+    expect(topo.clientRequests.value).toHaveLength(1)
+    expect(topo.panelEntryFor(frame.request_id)).toMatchObject({ status: 'failure', failureStage: 'gateway', provider: '—', nodeId: '' })
+    topo.filters.value.showInvalidNodes = true
+    expect(topo.graph.value.edges).toHaveLength(1)
+    expect(topo.providerResponses.value).toHaveLength(0)
+    for (const filter of ['cred:7', 'sample']) {
+      topo.filters.value.providers = [filter]
+      expect(topo.clientRequests.value).toHaveLength(0)
+    }
+    expect(frame.status).toBe('in_progress')
+    expect(frame.credential_id).toBe(7)
+  } finally {
+    Object.assign(liveStreamState, { requests, actions, nodes })
+  }
+})

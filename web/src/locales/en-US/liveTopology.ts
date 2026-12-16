@@ -28,6 +28,7 @@ export default {
     queueInfo: 'Wait for a slot when the model or node reaches its concurrency limit.',
     upstreamInfo: 'Send the request upstream and wait for the first response byte.',
     limitedHere: 'Gateway rate limit · Rejected', limitedUpstream: 'Upstream rate limit',
+    budgetBlocked: 'Budget block', ingressFull: 'Intake full', loopBlocked: 'Loop blocked',
     limitedUnknown: 'Rate limited · Source unreported', blockedHere: 'Blocked by gateway',
     delivered: 'Successful response', returningError: 'Error returned', working: 'Processing',
     attempts: 'Attempts', candidates: 'Candidates', weight: 'Weight',

@@ -28,6 +28,7 @@ export default {
     queueInfo: 'Attendre qu’une place se libère si le modèle ou le nœud atteint sa limite de requêtes simultanées.',
     upstreamInfo: 'Envoyer la requête en amont et attendre le premier octet de la réponse.',
     limitedHere: 'Rejet · Limite de la passerelle', limitedUpstream: 'Débit limité en amont',
+    budgetBlocked: 'Blocage budgétaire', ingressFull: 'Entrée saturée', loopBlocked: 'Boucle bloquée',
     limitedUnknown: 'Débit limité · Origine non précisée', blockedHere: 'Blocage par la passerelle',
     delivered: 'Réponse réussie', returningError: 'Erreur renvoyée', working: 'En cours',
     attempts: 'Tentatives', candidates: 'Candidats', weight: 'Pondération',

@@ -28,6 +28,7 @@ export default {
     queueInfo: 'Esperar un turno si el modelo o el nodo alcanza el límite de solicitudes simultáneas.',
     upstreamInfo: 'Enviar la solicitud al proveedor y esperar el primer byte de la respuesta.',
     limitedHere: 'Rechazo por límite del gateway', limitedUpstream: 'Límite del proveedor',
+    budgetBlocked: 'Bloqueo por presupuesto', ingressFull: 'Entrada saturada', loopBlocked: 'Bucle bloqueado',
     limitedUnknown: 'Límite alcanzado · Origen sin indicar', blockedHere: 'Bloqueo del gateway',
     delivered: 'Respuesta correcta', returningError: 'Error devuelto', working: 'En curso',
     attempts: 'Intentos', candidates: 'Candidatos', weight: 'Peso',
