@@ -662,6 +662,36 @@ func (h *Handler) updateUserWallet(w http.ResponseWriter, r *http.Request, id in
 func (h *Handler) listUsers(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
+
+	// Casdoor 双路由：检查是否启用 Casdoor 用户管理
+	// (2026-12-16 Casdoor 集成轮)
+	if h.isCasdoorMode() {
+		var users []userInfo
+		var err error
+
+		// tenant_admin 只能看自己租户的用户
+		if IsTenantAdmin(r) {
+			tenantID := GetTenantID(r)
+			users, err = h.listUsersFromCasdoor(ctx, tenantID)
+		} else {
+			// super_admin 可以看所有用户
+			users, err = h.listAllUsersFromCasdoor(ctx)
+		}
+
+		if err != nil {
+			slog.Error("failed to list users from casdoor, falling back to native mode",
+				"error", err, "is_tenant_admin", IsTenantAdmin(r))
+			// 降级到 native 模式：继续执行下面的本地查询
+		} else {
+			// Casdoor 模式成功：直接返回
+			if users == nil {
+				users = []userInfo{}
+			}
+			respPkg.WriteJSON(w, http.StatusOK, users)
+			return
+		}
+	}
+
 	// tenant_admin can only list users in their own tenant
 	// 三级配额制（2026-12-03 修复）：LEFT JOIN 用户钱包行。移动端 UserUsageView
 	// 的详情页 selectedUser 来自本端点（fetchManagedUsers），此前缺 join ⇒

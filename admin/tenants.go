@@ -257,6 +257,27 @@ func (h *Handler) listTenantsAdmin(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
+	// Casdoor 双路由：检查是否启用 Casdoor 租户管理
+	// (2026-12-16 Casdoor 集成轮)
+	if h.isCasdoorMode() {
+		// ★ 2026-12-16（Casdoor 分支审计轮）★ status 过滤在 Casdoor 路径上**补齐**
+		// （★ 原生路径用 `WHERE status = $1`、★ 原 Casdoor 路径无差别返回 ⇒
+		// ★ 同一端点两种 provider 语义不一致 ★）。
+		tenants, err := h.listTenantsFromCasdoor(ctx, queryString(r, "status"))
+		if err != nil {
+			slog.Error("failed to list tenants from casdoor, falling back to native mode",
+				"error", err)
+			// 降级到 native 模式：继续执行下面的本地查询
+		} else {
+			// Casdoor 模式成功：富化 7 天用量后返回
+			usageCtx, usageCancel := context.WithTimeout(r.Context(), 1500*time.Millisecond)
+			defer usageCancel()
+			h.attachTenantUsage7d(usageCtx, tenants)
+			respPkg.WriteJSON(w, http.StatusOK, tenants)
+			return
+		}
+	}
+
 	statusFilter := queryString(r, "status")
 	where := "1=1"
 	args := []any{}
