@@ -1,6 +1,7 @@
 # 211 多节点（双活 + 副节点）Runbook
 
-> 最后核对：2026-12-02（211 双主处置轮：旧槽停用复核 + 本节补写）。
+> 最后核对：2026-12-17（补「请求体镜像（hotzone requests）的取数路径」一节）；
+> 2026-12-02 为双主处置轮（旧槽停用复核）。
 > 本文描述 211 的**现役多节点形态**：蓝绿双槽（a/b）＋ 双活副节点（-s），
 > 三者共用 252 的 PG17（`acc-pg17` 库 `llm_gateway`）与 Redis（`wm-acc-chain-redis` db5）。
 > 蓝绿单活的切流语义见 [BLUE-GREEN-2S.md](BLUE-GREEN-2S.md)（154/245 同族）；
@@ -39,8 +40,71 @@ bash scripts/deploy-211.sh                     # 常规蓝绿部署（双活常�
 | --- | --- | --- |
 | Bleve 全文索引 | 各自 `data*/bleve-index/` | `/api/admin/logs/search` 只搜**本节点**日志。查另一节点：对 8781/8784 分别调用同一端点再人工合并 |
 | 请求原始归档 | 各自 `data*/session-archive/` | 请求详情按节点落盘。查某条请求先看 `request_id` 被哪个节点接流（nginx access log 或两侧日志各 grep 一次） |
+| 请求体镜像（hotzone `requests/`） | 各自 `data*/hotzone/requests/` | 仅灾备人工取数、**不参与任何读路径**；DB 无节点列 ⇒ 逐副本卷查找，见下节「请求体镜像（hotzone requests）的取数路径」 |
+| 附件（`LLM_GATEWAY_STORAGE_TYPE=local`） | 各自 `data*/attachments/`（容器 `/app/data/attachments/`） | **多副本下不跨副本可见**：上传落 A 副本的文件在 B 副本读不到。2026-12-17 拍板**暂不切对象存储**（保持 local）；211 存量约 388 文件 / 47M，切 S3/OSS 前需先做迁移 |
 | 会话/限流/任务队列 | PG / Redis 共享 | 无节点差异 |
 | 凭据熔断 `circuit_state` | PG 共享列 | 多实例下是 last-writer-wins **近似信号**（`domains/credential/state_sync.go` 注释明示）；以此做自动决策前先对两节点 `/version` 与凭据健康端点交叉核对 |
+
+## 请求体镜像（hotzone requests）的取数路径
+
+> 2026-12-17 拍板：**保持现状 + 文档化取数路径**（不落共享对象存储、不显式关闭）。
+> 理由：镜像不参与任何读路径，跨副本碎片化不构成正确性问题；它只是 7h / 1GB 的短期热区，
+> 不是归档；落共享对象存储需新写后端（镜像不接入 `StorageBackend` 抽象）且会把敏感正文搬上共享存储。
+
+**定位与写入语义**
+
+- 镜像**不参与任何读路径**：admin 请求详情查 PG（避免文件缺失导致详情 404 的语义分裂）；
+  镜像只服务**灾备人工取数** + G2「文件命中」观察。
+- 写入 **fail-open**：写失败仅记监控计数，绝不阻断主链路（`storage/file/request_mirror.go`）。
+- 路径布局（`{HotZone.Dir}` 下，按 UTC 日期分桶）：
+
+  ```
+  {HotZone.Dir}/requests/{tenantID}/{YYYY-MM-DD}/{requestID}.{req|resp|out}.json.gz
+  ```
+
+  `req` = 上行请求 body；`resp` = 非流式下行响应；`out` = 流式终态。
+- **按节点分片**：主槽与副节点热区物理隔离（主槽 `data/`、副节点 `data-s/`），
+  跨节点**不共享、不可见**。
+
+**磁盘落点（211，容器内 `/app/data/hotzone` = 宿主 bind mount）**
+
+| 节点 | 宿主路径 | 容器内路径 |
+| --- | --- | --- |
+| 主槽（蓝绿活跃槽） | `/opt/kaixuan/data/llm-gateway/data/hotzone/requests/` | `/app/data/hotzone/requests/` |
+| 副节点（`-s`） | `/opt/kaixuan/data/llm-gateway/data-s/hotzone/requests/` | `/app/data/hotzone/requests/` |
+
+**取数命令（按 requestID 逐副本卷找）**
+
+`request_logs` **没有**节点/实例列，镜像写失败的 Warn 走默认 `slog`（不带 `gateway_node`）
+⇒ **无法从 DB 定位这条请求落在哪个副本**。要么看 nginx access log / 两侧日志 grep `request_id`
+判断落点（与「请求原始归档」同一做法），要么直接两个副本卷都找：
+
+```bash
+# 211 上执行：两个副本卷都查（命中即为落盘节点）
+for root in /opt/kaixuan/data/llm-gateway/data /opt/kaixuan/data/llm-gateway/data-s; do
+  find "$root/hotzone/requests" -name '<requestID>.*.json.gz' -print 2>/dev/null
+done
+
+# 解压预览（gzip 压缩的 JSON）
+gzip -dc /opt/kaixuan/data/llm-gateway/data/hotzone/requests/<tenantID>/<YYYY-MM-DD>/<requestID>.req.json.gz | head -c 2000
+```
+
+目录按 `{tenantID}/{UTC 日期}` 两级分桶 ⇒ 已知道租户与日期时可直接缩小查找面。
+
+**保留窗口（不是归档）**
+
+| 旋钮 | 默认 | 范围 | 说明 |
+| --- | --- | --- | --- |
+| `LLM_GATEWAY_HOTZONE_RETENTION_HOURS` | 7 | 1–168 | trimmer 按小时阈值删文件（保留日期目录） |
+| `LLM_GATEWAY_HOTZONE_MAX_SIZE_GB` | 1 | 1–100 | `requests/` `cache/` `session_bodies/` 三子树**共享**的硬上限 |
+| `LLM_GATEWAY_HOTZONE_ENABLED` | true | — | 热区总开关 |
+| `LLM_GATEWAY_HOTZONE_DIR` | `./data/hotzone` | — | 容器 WORKDIR=`/app` ⇒ `/app/data/hotzone` |
+| `LLM_GATEWAY_HOTZONE_REQUEST_MIRROR` | full 模式 true | — | lite 模式不装配镜像；显式关闭设 `false` |
+
+- 默认值来源：`config/storage.go` 的 `ApplyHotZoneDefaults()` 与 `cmd/gateway/storage_mode_init.go` 的 full 分支。
+- **211 实测（2026-12-17，只读）**：`/opt/kaixuan/data/llm-gateway/data/hotzone/requests/` 约 650M / 18441 个文件；
+  超 24 小时的 0 个、最近 1 小时新增约 2350 个 ⇒ **有效窗口仅约 7 小时**（trimmer 按 7h 阈值删除）。
+  主机 `rpool/docker-data` 可用 969G（两副本各几百 MB 无容量压力）。
 
 ## 常见症状 → 首查项 → 修正动作
 
