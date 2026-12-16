@@ -1,16 +1,22 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { flowLayout, type StageProps } from '../../lib/liveFlow'
+import { flowLayout, type Journey, type StageProps } from '../../lib/liveFlow'
 import { clientDisplayName } from '../../lib/liveTopologyGraph'
 import { isEdgeHighlighted } from '../../lib/liveTopologyLayout'
 import { GATEWAY_CORE_ID, TOPO_COLUMNS, type TopoNode, type GatewayModuleKey } from '../../types/liveTopology'
+import { externalEdges } from '../../lib/flowFlight'
+import { GATEWAY_STATIONS } from '../../lib/gatewayTrace'
+import type { Projection } from '../../lib/flowProjection'
+import FlowProcess from './FlowProcess.vue'
+import FlowCamera from './FlowCamera.vue'
+import FlowTrace from './FlowTrace.vue'
 import TopologyCanvas from './TopologyCanvas.vue'
 import FlowInspector from './FlowInspector.vue'
 import FlowLinks from './FlowLinks.vue'
 
 const props = defineProps<StageProps>()
-const emit = defineEmits<{ 'select-node': [node: TopoNode | null]; 'select-module': [key: GatewayModuleKey] }>()
+const emit = defineEmits<{ replay: []; 'select-node': [node: TopoNode | null]; 'select-module': [key: GatewayModuleKey] }>()
 const { t } = useI18n()
 const unavailable = ref(typeof WebGL2RenderingContext === 'undefined')
 const spatial = ref(!unavailable.value)
@@ -18,6 +24,18 @@ const ready = ref(false)
 const canvas = ref<HTMLCanvasElement>()
 const plot = ref<HTMLElement>()
 const size = ref({ width: 960, height: 640 })
+const projection = shallowRef<Projection>()
+function pin(id: string) {
+  const p = projection.value?.anchors.get(id)
+  if (!p || (projection.value?.focus && !id.startsWith('station:') && id !== GATEWAY_CORE_ID)) return { display: 'none' }
+  const core = id === GATEWAY_CORE_ID
+  const size = Math.max(44, p.size * (id.startsWith('station:') ? 1.65 : 2))
+  return {
+    left: p.x + 'px', top: p.y + 'px', width: (core ? 108 : size) + 'px', height: (core ? 28 : size) + 'px',
+    '--label-width': p.width + 'px', '--radius': p.size + 'px',
+    zIndex: Math.round((1 - p.depth) * 1000000),
+  }
+}
 const detail = ref('')
 const layout = computed(() => flowLayout(props.graph, size.value.width, size.value.height))
 const names = computed(() => new Map(layout.value.points.map(node => {
@@ -37,9 +55,25 @@ const illuminated = computed(() => {
   return new Set(layout.value.links.filter(l => isEdgeHighlighted(ids, l.id, l.sourceIds))
     .flatMap(l => [l.from, l.to]))
 })
-const spawns = computed(() => props.journeys.flatMap(j => j.edges.map(edgeKey => ({
-  id: j.id + '|' + edgeKey, edgeKey, status: j.status, isProbe: j.isProbe,
-}))))
+const spawns = shallowRef<{ id: string; edgeKey: string; status: string; isProbe: boolean }[]>([])
+const played = new WeakMap<Journey, string>()
+watchEffect(() => {
+  if (spatial.value || !props.live || !props.journeys.length) {
+    spawns.value = []
+    return
+  }
+  // A new lifecycle event for one request must not replay its whole batch.
+  const added = props.journeys.flatMap(j => {
+    const trace = props.lookupTrace?.(j.id) ?? j.trace
+    const status = trace?.status ?? j.status
+    const edges = externalEdges({ ...j, trace })
+    const signature = JSON.stringify([status, edges])
+    if (played.get(j) === signature) return []
+    played.set(j, signature)
+    return edges.map(edgeKey => ({ id: j.id + '|' + edgeKey, edgeKey, status, isProbe: j.isProbe }))
+  })
+  if (added.length) spawns.value = added
+})
 let opener: Element | null = null
 function inspect(id: string) {
   if (!detail.value) opener = document.activeElement
@@ -61,7 +95,7 @@ function moduleDetail(key: GatewayModuleKey) {
 watch(() => props.selectedRequestId, id => { if (id) close() })
 watch(layout, ({ points, links }) => {
   const id = detail.value
-  if (id && id !== 'links' && !id.startsWith('module:') &&
+  if (id && id !== 'links' && !/^(module|station|rail):/.test(id) &&
     !points.some(n => n.id === id) && !links.some(l => l.id === id)) close()
 })
 
@@ -77,9 +111,10 @@ function fallback() {
 function release() {
   scene?.dispose()
   scene = undefined
+  projection.value = undefined
   ready.value = false
 }
-let pending: StageProps['journeys'] | undefined
+let pending: StageProps['journeys'] | undefined = props.journeys
 let disposed = false
 async function mountScene() {
   release()
@@ -88,7 +123,7 @@ async function mountScene() {
   try {
     const { createFlowScene } = await import('../../lib/threeFlow')
     if (disposed || canvas.value !== el) return
-    scene = createFlowScene(el)
+    scene = createFlowScene(el, value => { projection.value = value })
     scene.update(layout.value, focusEdges.value)
     ready.value = true
     if (props.live && pending) scene.play(pending)
@@ -115,6 +150,11 @@ watch(() => props.journeys, journeys => {
   if (scene) scene.play(journeys)
   else pending = journeys
 })
+watchEffect(() => {
+  // Track the new batch, then subscribe to the individual request entries
+  // until the animation is replaced or the stream disconnects.
+  if (ready.value && props.journeys.length && props.lookupTrace) scene?.refresh(props.lookupTrace)
+}, { flush: 'post' })
 onBeforeUnmount(() => {
   disposed = true
   observer?.disconnect()
@@ -128,7 +168,7 @@ onBeforeUnmount(() => {
     <header class="flow-bar">
       <strong>{{ t('liveTopology.flow.title') }}</strong>
       <span class="hint">{{ t('liveTopology.flow.hint') }}</span>
-      <button type="button" class="links" @click="inspect('links')">{{ t('liveTopology.flow.links') }} · {{ layout.links.length }}</button>
+      <button type="button" class="links" @click="inspect('links')">{{ t('liveTopology.flow.links') }} · {{ layout.links.length + (spatial ? GATEWAY_STATIONS.length - 1 : 0) }}</button>
       <div class="switch">
         <button type="button" :disabled="unavailable" :aria-pressed="spatial" @click="spatial = true">3D</button>
         <button type="button" :aria-pressed="!spatial" @click="spatial = false">2D</button>
@@ -136,22 +176,27 @@ onBeforeUnmount(() => {
     </header>
     <div v-if="unavailable" class="fallback" role="status">{{ t('liveTopology.flow.fallback') }}</div>
     <div ref="plot" class="plot">
-      <div v-if="spatial" class="space" @click="select(null)">
+      <div v-if="spatial" class="space" tabindex="0" role="group" :aria-label="t('liveTopology.flow.orbit')" @click="select(null)">
         <canvas ref="canvas" aria-hidden="true" :data-ready="ready" @webglcontextlost.prevent="fallback" />
-        <FlowLinks :links="layout.links" :label="label" :selected="detail" @inspect="inspect($event.id)" />
-        <span v-if="!layout.links.length" class="empty">{{ t('liveTopology.panel.empty') }}</span>
-        <span v-for="(column, i) in TOPO_COLUMNS" :key="column" class="row-label"
-          :style="{ top: [1, 25, 52, 78][i] + '%' }">
-          <b>0{{ i + 1 }}</b> {{ t(`liveTopology.column.${column}`) }}
-        </span>
+        <FlowLinks v-if="projection" :projection="projection" @rail="inspect" :links="projection.focus ? [] : layout.links" :label="label" :selected="detail" @inspect="inspect($event.id)" />
+        <span v-if="!layout.links.length && !projection?.focus" class="empty">{{ t('liveTopology.panel.empty') }}</span>
+        <div v-if="!projection?.focus" class="legend">
+          <span v-for="column in TOPO_COLUMNS" :key="column" :class="column">{{ t(`liveTopology.column.${column}`) }}</span>
+        </div>
+        <button v-for="(station, i) in GATEWAY_STATIONS" :key="station" class="device station" type="button"
+          :class="{ lit: detail === 'station:' + i, observed: trace?.steps.some(s => s.station === station) }"
+          :style="pin('station:' + i)" :data-station="station" :title="t(`liveTopology.flow.${station}`)"
+          @click.stop="inspect('station:' + i)">
+          <span class="name">{{ t(`liveTopology.flow.${station}`) }}</span>
+        </button>
         <button v-for="point in layout.points" :key="point.id"
           class="device" :class="[point.column, { lit: illuminated.has(point.id) || detail === point.id }]"
           :data-flow-node="point.id" type="button"
-          :style="{ left: point.x + 'px', top: point.y + 'px', width: point.width + 'px' }"
+          :style="pin(point.id)"
           :aria-label="label(point.id) + ' · ' + t('liveTopology.node.requests', { n: point.metric.requests })"
           :title="label(point.id)" @click.stop="inspect(point.id)">
           <span class="name"><i v-if="point.column === 'provider'" :class="point.health" />{{ label(point.id) }}</span>
-          <span class="count">{{ point.metric.requests }}<b v-if="point.metric.inFlight"> · {{ point.metric.inFlight }} ↻</b></span>
+          <span class="count">{{ point.metric.requests }}<b v-if="point.metric.inFlight && point.column !== 'gateway'"> · {{ point.metric.inFlight }} ↻</b></span>
         </button>
       </div>
       <TopologyCanvas v-else :live="live" :graph="graph" :spawns="spawns" :highlight-edges="focusEdges"
@@ -162,6 +207,10 @@ onBeforeUnmount(() => {
       <FlowInspector v-if="detail" :id="detail" :layout="layout" :stage="props" :spatial="spatial" :label="label"
         @close="close" @inspect="inspect" @filter="select" />
     </div>
+    <FlowProcess v-if="spatial && projection?.focus" :trace="trace" @inspect="inspect" />
+    <FlowTrace v-if="trace && spatial" :trace="trace" :live="live" @replay="emit('replay')" @inspect="inspect" />
+    <FlowCamera v-if="spatial" :focus="projection?.focus" :zoom="projection?.zoom"
+      @move="scene?.move($event)" @home="scene?.home($event)" />
     <footer v-if="spatial">
       <span>↓ {{ t('liveTopology.lane.toProvider') }}</span>
       <span>↑ {{ t('liveTopology.lane.fromProvider') }}</span>
@@ -191,29 +240,51 @@ button:focus-visible { outline: 2px solid var(--kx-flow-outbound); outline-offse
 .fallback { padding: 4px 12px; }
 .plot { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; color: var(--kx-text); }
 .space {
-  position: absolute; inset: 0; color: var(--kx-flow-text); isolation: isolate; direction: ltr;
+  position: absolute; inset: 0; overflow: clip; cursor: grab; touch-action: none; user-select: none; color: var(--kx-flow-text); isolation: isolate; direction: ltr;
   background:
     radial-gradient(ellipse at 50% 39%, var(--kx-flow-glow), transparent 54%),
-    radial-gradient(circle, var(--kx-flow-grid) 1px, transparent 1.2px) center / 24px 16px,
     linear-gradient(170deg, var(--kx-flow-surface), var(--kx-flow-center) 55%, var(--kx-flow-surface));
 }
 canvas { display: block; width: 100%; height: 100%; }
 .empty { position: absolute; left: 50%; top: 15%; transform: translate(-50%, -50%); color: var(--kx-flow-muted); }
-.row-label { position: absolute; left: 12px; color: var(--kx-flow-muted); font-size: 11px; pointer-events: none; }
-.row-label b { color: var(--kx-flow-outbound); font: 11px monospace; margin-right: 3px; }
-.device {
-  position: absolute; transform: translate(-50%, -50%); height: 90px;
-  padding: 0; display: flex; align-items: center; flex-direction: column;
-  justify-content: flex-end; border-radius: 12px;
+.space.grabbing, .space.grabbing * { cursor: grabbing; }
+.legend {
+  display: flex; position: absolute; top: 10px; left: 12px; gap: 14px;
+  pointer-events: none; font-size: 11px; color: var(--kx-flow-muted);
 }
-.device.gateway { height: 126px; }
-.device :is(.name,.count) { background: var(--kx-flow-label); max-width: 100%; box-sizing: border-box; }
-.name { padding: 0 4px; border-radius: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.legend span::before {
+  content: ''; display: inline-block; width: 7px; height: 7px;
+  margin-right: 5px; border-radius: 50%; background: var(--kx-flow-outbound);
+}
+.legend .gateway::before { background: var(--kx-flow-text); }
+.legend .model::before { background: var(--kx-flow-model); }
+.legend .provider::before { background: var(--kx-flow-inbound); }
+.device {
+  position: absolute; transform: translate(-50%, -50%); padding: 0; border-radius: 50%;
+}
+.device :is(.name,.count) {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  background: var(--kx-flow-label); max-width: var(--label-width); box-sizing: border-box; white-space: nowrap;
+}
+.name {
+  top: calc(50% + var(--radius) * .75); padding: 2px 5px; border-radius: 5px;
+  overflow: hidden; text-overflow: ellipsis; font-weight: 600;
+}
+.station .name { top: calc(50% + var(--radius) * .8); color: var(--kx-flow-outbound); }
+.station.observed .name { color: var(--kx-flow-inbound); }
+.device.gateway {
+  display: flex; gap: 4px; align-items: center; justify-content: center;
+  background: var(--kx-flow-control); border: 1px solid var(--kx-flow-edge); border-radius: 8px;
+}
+.device.gateway :is(.name,.count) { position: static; transform: none; background: none; padding: 0; }
+.device.gateway .name { color: var(--kx-flow-text); }
+.station .name { padding-inline: 3px; }
+.legend { text-shadow: 0 0 6px var(--kx-flow-surface); }
 .name i { display: inline-block; width: 6px; height: 6px; margin-right: 4px; border-radius: 50%; background: var(--kx-flow-muted); }
 .name .healthy { background: var(--kx-flow-inbound); }
 .name .down { background: var(--kx-flow-danger); }
 .name .warning { background: var(--kx-flow-warning); }
-.count { color: var(--kx-flow-muted); font: 11px/14px monospace; padding: 0 4px; border-radius: 4px; }
+.count { top: calc(50% + var(--radius) * .75 + 19px); color: var(--kx-flow-muted); font: 11px/14px monospace; padding: 0 4px; border-radius: 4px; }
 .count b { color: var(--kx-flow-outbound); }
 .device:is(:hover,:focus-visible,.lit) .name { color: var(--kx-flow-selected); box-shadow: 0 0 0 1px var(--kx-flow-selected); }
 footer { gap: 12px; flex-wrap: wrap; padding: 8px 12px; font-size: 11px; border-top: 1px solid var(--kx-flow-edge); }
@@ -221,11 +292,13 @@ footer span { color: var(--kx-flow-outbound); }
 footer span + span { color: var(--kx-flow-inbound); }
 footer small { margin-inline-start: auto; }
 @media (max-width: 768px) {
+  .flow-stage { min-height: 732px; }
   .hint { display: none; }
   .flow-bar { padding-inline: 4px; }
   .flow-bar button { padding-inline: 8px; min-height: 40px; }
   .flow-bar strong { font-size: 12px; white-space: normal; }
-  .row-label { left: 6px; }
+  .legend { left: 6px; gap: 8px; }
+  .device { font-size: 11px; }
   footer { gap: 4px 12px; }
   footer small { margin-inline-start: 0; }
 }

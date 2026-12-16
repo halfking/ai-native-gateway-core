@@ -38,6 +38,18 @@ export function makeDevices() {
     add(new CylinderGeometry(radius, radius, 6, sides), base, 0, 0, 0)
     add(new CylinderGeometry(radius, radius, 1.4, sides), light, 0, 2.3, 0)
     add(new CylinderGeometry(radius - 2, radius - 1, 3, sides), screen, 0, 4, 0)
+    if (!core) {
+      // Recessed feet, two luminous rims and a translucent collar give the
+      // elevated devices a visible underside when orbiting below them.
+      add(new CylinderGeometry(26, 24, 6, sides), panel, 0, -6, 0)
+      add(new CylinderGeometry(23, 22, 2, sides), light, 0, -10, 0)
+      add(new CylinderGeometry(21, 18, 3, sides), screen, 0, -12, 0)
+      const glass = new MeshBasicMaterial({ color: tint[kind], transparent: true, opacity: .12, depthWrite: false })
+      add(new CylinderGeometry(25, 34, 27, 24, 1, true), glass, 0, -24, 0)
+      const rim = add(new TorusGeometry(34, .7, 6, 48), glass, 0, -37, 0)
+      rim.rotation.x = Math.PI / 2
+      ring(29, 2, .65)
+    }
     if (kind === 'client') {
       box(panel, 0, 20, -3, 35, 23, 4)
       box(screen, 0, 20, -.8, 31, 19, 1)
