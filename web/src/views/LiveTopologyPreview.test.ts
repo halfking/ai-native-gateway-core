@@ -50,6 +50,10 @@ describe('LiveTopologyPreview fixture seeding', () => {
     const statuses = new Set(liveStreamState.requests.map((r) => r.status))
     expect(statuses.has('success')).toBe(true)
     expect(statuses.has('failure')).toBe(true)
+    for (const stage of ['gateway', 'upstream']) {
+      expect(liveStreamState.requests.some(r => r.status === 'rate_limited' && r.failure_stage === stage)).toBe(true)
+    }
+    expect(liveStreamState.actions.get('preview-delivered')?.at(-1)?.detail?.status).toBe('success')
     expect(statuses.has('in_progress')).toBe(true)
     // 供应端节点要覆盖健康/告警/熔断三档
     const healths = new Set(liveStreamState.nodes.map((n) => n.health_status))
