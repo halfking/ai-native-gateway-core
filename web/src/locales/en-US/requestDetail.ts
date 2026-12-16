@@ -197,6 +197,63 @@ export default {
   // — Subtask 3 (handoff §5): body_status two-state banners —
   // Source is turns[].body_status from /api/admin/sessions/detail — not
   // /snapshot (no turns there) and not the /turns list (metadata-only).
+  // — RequestApiKeyPanel / RequestRateLimitPanel (2026-12-16) —
+  apiKey: {
+    title: 'API key',
+    openSettings: 'Open API key settings',
+    noKey: 'This request is not linked to an API key',
+    detailUnavailable: 'Key details could not be read (insufficient permission, or the key no longer exists)',
+    application: 'Application',
+    alias: 'Alias',
+    owner: 'Owner',
+    state: 'State',
+    enabled: 'Enabled',
+    disabled: 'Disabled',
+    rpm: 'RPM (requests per minute)',
+    tpm: 'TPM (token budget per minute)',
+    concurrent: 'Concurrent requests',
+    limit: {
+      unlimited: 'Unlimited',
+      tierDefault: 'Tier default',
+      unset: 'Not set',
+      unknown: 'Unknown',
+    },
+  },
+  rateLimit: {
+    title: 'API key rate-limit analysis',
+    intro: 'This request was rejected by the rate-limit gate of that API key (trace stage trace.stage.rate_limit_check).',
+    introLedger: 'This request is rate-limit related (request ledger), but the trace carries no rejected trace.stage.rate_limit_check event, so the gate may not be the request-rate or token gate of this key (it could be an upstream 429, the concurrency gate, a team budget or a modality limit) - judge from the figures below.',
+    limit: 'Limit at rejection',
+    remaining: 'Remaining at rejection',
+    reset: 'Window reset',
+    seconds: '{n}s',
+    rpm: 'RPM (requests per minute)',
+    tpm: 'TPM (token budget per minute)',
+    concurrent: 'Concurrent requests',
+    analysis: 'Analysis',
+    advice: 'What to do',
+    gates: {
+      rpm: 'Request-rate gate (RPM)',
+      tpm: 'Token-budget gate (TPM)',
+      queue: 'Admission-queue gate',
+      concurrent: 'Concurrency gate',
+      unknown: 'Specific gate undetermined',
+    },
+    analysisRpm: "The request-rate gate (RPM) was hit: the key's requests per minute reached the limit of {limit} inside the window, so admission refused this request. The rate-limit gate runs before routing and before the upstream call, so this request never reached an upstream provider and consumed no tokens.",
+    analysisTpm: "The token-budget gate (TPM) was hit: the key's per-minute token budget reached the limit of {limit} inside the window. TPM uses admission pre-accounting (tokens are deducted on entry from the entry estimate and are not refunded on completion), so the window can consume more than the actual usage. The rate-limit gate runs before the upstream call, so this request never reached an upstream provider.",
+    analysisQueue: 'The admission-queue gate was hit: the minute bucket was full or the queue budget of this request was insufficient (reason: {reason}); the request was refused before routing.',
+    analysisConcurrent: 'The concurrency gate was hit: the key already had the maximum number of requests in flight ({limit}), so this request was refused.',
+    analysisUnknown: "The specific gate could not be determined from the trace events or the request ledger: the trace events of this request may predate the gate-type field, and the ledger only recorded a generic rate-limit error.",
+    adviceRpm: 'Wait about {reset} for the minute window to reset and retry; if this key really needs more throughput, raise its RPM limit on the API key settings page (or spread the traffic over several keys).',
+    adviceTpm: 'Wait about {reset} for the window to reset and retry; if a larger token budget is really needed, raise the TPM limit on the API key settings page (raising RPM has no effect on the token gate).',
+    adviceQueue: 'Retry a bit later (about {reset}; the minute bucket rolls over every minute); if it keeps happening, raise the RPM limit on the API key settings page to shorten the queue, or lower the burst concurrency of that key.',
+    adviceConcurrent: 'Wait for the in-flight requests to drain and retry; if the key needs higher concurrency, raise the concurrency limit on the API key settings page.',
+    adviceUnknown: 'Check the RPM / TPM / concurrency limits of that key on the API key settings page and compare them with the window headroom at the time of the request; if needed, reproduce it once with the same key to confirm which gate fired.',
+    reasonUnknown: 'not recorded',
+    noSnapshot: 'The trace of this request carries no rate-limit snapshot (its trace events may predate the gate-type field).',
+    openSettings: 'Open API key settings',
+    viewRequests: 'View the requests of this key',
+  },
   bodyStatus: {
     // The backend emits only available | unavailable — never dropped
     // (there is no session_bodies retention setting and nothing prunes

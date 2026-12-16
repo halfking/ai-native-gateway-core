@@ -18,6 +18,8 @@ import {
   extractAssistantReply,
   extractLastUserPrompt,
 } from './messageHelpers'
+import RequestApiKeyPanel from './RequestApiKeyPanel.vue'
+import RequestRateLimitPanel from './RequestRateLimitPanel.vue'
 import { statusToneClass } from './statusTone'
 import { useFormat } from '../../i18n/useFormat'
 
@@ -183,6 +185,22 @@ function clip(text: string, max = 480): string {
 
 <template>
   <div class="overview">
+    <!-- ★ 2026-12-16：本次请求用的 API Key（身份 + 限额配置 + 设置页快捷入口）。
+         概览页此前只有一行纯文本「应用 / Key」，看到限流报错时无法从这一页
+         跳到该 Key 的设置页调限额。 -->
+    <RequestApiKeyPanel
+      :api-key-id="log?.api_key_id ?? null"
+      :api-key-prefix="log?.api_key_prefix ?? null"
+      :application-code="log?.application_code ?? null"
+      :owner-user="log?.api_key_owner_user ?? null"
+    />
+    <!-- ★ 命中 API Key 限流闸时：显示该 Key 的限流情况 + 分析 + 快捷处置。 -->
+    <RequestRateLimitPanel
+      :api-key-id="log?.api_key_id ?? null"
+      :request-status="log?.request_status ?? null"
+      :error-kind="log?.error_kind ?? null"
+      :failure-detail-code="log?.failure_detail_code ?? null"
+    />
     <section class="qa-card" data-testid="overview-turn-qa">
       <div class="qa-head">
         <strong>{{ t('requestDetail.overview.thisTurn') }}</strong>

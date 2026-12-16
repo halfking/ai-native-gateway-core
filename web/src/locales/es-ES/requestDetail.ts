@@ -197,6 +197,63 @@ export default {
  // — Subtask 3 (handoff §5): body_status two-state banners —
   // Fuente: turns[].body_status de /api/admin/sessions/detail; no de
   // /snapshot (allí no hay turns) ni de la lista /turns (solo metadatos).
+  // — RequestApiKeyPanel / RequestRateLimitPanel（2026-12-16）—
+  apiKey: {
+    title: 'Clave API',
+    openSettings: 'Abrir ajustes de la clave API',
+    noKey: 'Esta solicitud no está vinculada a ninguna clave API',
+    detailUnavailable: 'No se pudieron leer los detalles de la clave (permisos insuficientes o la clave ya no existe)',
+    application: 'Aplicación',
+    alias: 'Nombre de la clave',
+    owner: 'Propietario',
+    state: 'Estado',
+    enabled: 'Activada',
+    disabled: 'Desactivada',
+    rpm: 'RPM (solicitudes por minuto)',
+    tpm: 'TPM (presupuesto de tokens por minuto)',
+    concurrent: 'Solicitudes simultáneas',
+    limit: {
+      unlimited: 'Sin límite',
+      tierDefault: 'Valor por defecto del nivel',
+      unset: 'Sin definir',
+      unknown: 'Desconocido',
+    },
+  },
+  rateLimit: {
+    title: 'Análisis del límite de la clave API',
+    intro: 'Esta solicitud fue rechazada por el límite de la clave API (etapa de traza trace.stage.rate_limit_check).',
+    introLedger: 'Esta solicitud está relacionada con un límite (libro mayor de solicitudes), pero la traza no contiene ningún evento trace.stage.rate_limit_check rechazado, así que el límite puede no ser el de solicitudes o el de tokens de esta clave (podría ser un 429 del proveedor, el límite de concurrencia, el presupuesto del equipo o un límite de modalidad): juzgue con las cifras de abajo.',
+    limit: 'Límite al rechazarla',
+    remaining: 'Restante al rechazarla',
+    reset: 'Reinicio de ventana',
+    seconds: '{n} s',
+    rpm: 'RPM (solicitudes por minuto)',
+    tpm: 'TPM (presupuesto de tokens por minuto)',
+    concurrent: 'Solicitudes simultáneas',
+    analysis: 'Análisis',
+    advice: 'Qué hacer',
+    gates: {
+      rpm: 'Límite de solicitudes (RPM)',
+      tpm: 'Límite de tokens (TPM)',
+      queue: 'Límite de cola de admisión',
+      concurrent: 'Límite de concurrencia',
+      unknown: 'No se pudo determinar el límite exacto',
+    },
+    analysisRpm: 'Se alcanzó el límite de solicitudes (RPM): las solicitudes por minuto de la clave llegaron al límite de {limit} dentro de la ventana y esta solicitud fue rechazada en la admisión. El límite de tasa actúa antes del enrutamiento y antes de la llamada al proveedor, así que esta solicitud nunca llegó a un proveedor ni consumió tokens.',
+    analysisTpm: 'Se alcanzó el límite de tokens (TPM): el presupuesto de tokens por minuto de la clave llegó al límite de {limit} dentro de la ventana. TPM usa contabilización previa por admisión (los tokens se descuentan al entrar, con la estimación de entrada, y no se devuelven al terminar), de modo que la ventana puede consumir más que el uso real. El límite de tasa actúa antes de la llamada al proveedor, así que esta solicitud nunca llegó a un proveedor.',
+    analysisQueue: 'Se alcanzó el límite de cola de admisión: el bucket por minuto estaba lleno o el presupuesto de espera de esta solicitud era insuficiente (motivo: {reason}); la solicitud fue rechazada antes del enrutamiento.',
+    analysisConcurrent: 'Se alcanzó el límite de concurrencia: la clave ya tenía el máximo de solicitudes en curso ({limit}) y esta solicitud fue rechazada.',
+    analysisUnknown: 'No se pudo determinar qué límite se activó a partir de los eventos de traza ni del libro mayor de solicitudes: los eventos de traza de esta solicitud pueden ser anteriores al campo de tipo de límite y el libro mayor solo registró un error genérico de límite de tasa.',
+    adviceRpm: 'Espere unos {reset} a que se reinicie la ventana por minuto y vuelva a intentarlo; si esta clave necesita más rendimiento, aumente su límite de RPM en la página de ajustes de la clave API (o reparta el tráfico entre varias claves).',
+    adviceTpm: 'Espere unos {reset} a que se reinicie la ventana y vuelva a intentarlo; si realmente necesita más presupuesto de tokens, aumente el límite TPM en la página de ajustes de la clave API (aumentar el RPM no afecta al límite de tokens).',
+    adviceQueue: 'Vuelva a intentarlo más tarde (unos {reset}; el bucket por minuto rota cada minuto); si se repite, aumente el límite RPM en la página de ajustes de la clave API para acortar la cola o baje la concurrencia puntual de esa clave.',
+    adviceConcurrent: 'Espere a que se liberen las solicitudes en curso y vuelva a intentarlo; si la clave necesita más concurrencia, aumente el límite de concurrencia en la página de ajustes de la clave API.',
+    adviceUnknown: 'Revise en la página de ajustes de la clave API los límites de RPM, TPM y concurrencia de esa clave y compárelos con el margen de la ventana en el momento de la solicitud; si hace falta, reproduzca el caso una vez con la misma clave para confirmar qué límite se activó.',
+    reasonUnknown: 'sin registrar',
+    noSnapshot: 'La traza de esta solicitud no incluye una instantánea del límite (sus eventos de traza pueden ser anteriores al campo de tipo de límite).',
+    openSettings: 'Abrir ajustes de la clave API',
+    viewRequests: 'Ver las solicitudes de esta clave',
+  },
   bodyStatus: {
     // Fuente: turns[].body_status de /api/admin/sessions/detail; no de
     // /snapshot (allí no hay turns). El backend solo emite

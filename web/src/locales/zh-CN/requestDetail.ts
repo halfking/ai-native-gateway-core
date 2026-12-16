@@ -197,6 +197,63 @@ export default {
   // — Subtask 3 (handoff §5): body_status 两态横幅 —
   // 数据源是 /api/admin/sessions/detail 的 turns[].body_status，不是 /snapshot
   // （后者不带 turns），也不是 /turns 列表（metadata-only，无法判定）。
+  // — RequestApiKeyPanel / RequestRateLimitPanel（2026-12-16）—
+  apiKey: {
+    title: 'API Key',
+    openSettings: '打开 API Key 设置',
+    noKey: '该请求没有关联的 API Key',
+    detailUnavailable: '无法读取该 Key 的详情（权限不足，或该 Key 已不存在）',
+    application: '应用',
+    alias: '别名',
+    owner: '归属用户',
+    state: '状态',
+    enabled: '启用',
+    disabled: '停用',
+    rpm: 'RPM（每分钟请求数）',
+    tpm: 'TPM（每分钟 token 预算）',
+    concurrent: '并发请求数',
+    limit: {
+      unlimited: '不限',
+      tierDefault: '按档位默认',
+      unset: '未设限',
+      unknown: '未知',
+    },
+  },
+  rateLimit: {
+    title: 'API Key 限流分析',
+    intro: '本次请求被该 API Key 的限流闸拒绝（链路阶段 trace.stage.rate_limit_check）。',
+    introLedger: '本次请求与限流有关（请求账本口径），但链路里没有 trace.stage.rate_limit_check 的被拒事件 ⇒ 命中的可能不是该 Key 的请求数/Token 闸（例如上游 429、并发闸、团队预算或模态限流），请结合下方口径判断。',
+    limit: '拒绝时的限额',
+    remaining: '拒绝时的剩余',
+    reset: '窗口重置',
+    seconds: '{n} 秒后',
+    rpm: 'RPM（每分钟请求数）',
+    tpm: 'TPM（每分钟 token 预算）',
+    concurrent: '并发请求数',
+    analysis: '分析',
+    advice: '处置建议',
+    gates: {
+      rpm: '请求数闸（RPM）',
+      tpm: 'Token 预算闸（TPM）',
+      queue: '排队准入闸',
+      concurrent: '并发闸',
+      unknown: '未能判定具体闸',
+    },
+    analysisRpm: '命中请求数闸（RPM）：该 Key 的每分钟请求数在窗口内达到上限 {limit}，本次请求被准入闸拒绝。限流闸位于路由与上游调用之前，本次请求未发往上游供应商，也没有产生 token 消耗。',
+    analysisTpm: '命中 token 预算闸（TPM）：该 Key 每分钟的 token 预算在窗口内达到上限 {limit}。TPM 采用准入预记账（请求进入即按入口估算扣减，完成侧不退还），窗口消耗可能高于实际用量。限流闸位于上游调用之前，本次请求未发往上游供应商。',
+    analysisQueue: '命中排队准入闸：分钟桶已满，或本次排队预算不足（成因：{reason}），请求在进入路由前被拒。',
+    analysisConcurrent: '命中并发闸：该 Key 同时在途的请求数已达上限（{limit}），本次请求被拒。',
+    analysisUnknown: '未能从链路事件或请求账本判定命中的具体闸：该请求的链路事件可能早于「闸类型」字段上线，且账本口径只给了通用的限流错误。',
+    adviceRpm: '等待约 {reset} 让分钟窗口重置后重试；若该 Key 的业务确实需要更高吞吐，可在 API Key 设置页上调 RPM 限额（或用多个 Key 分流）。',
+    adviceTpm: '等待约 {reset} 让窗口重置后重试；若确实需要更大的 token 预算，可在 API Key 设置页上调 TPM 限额（提高 RPM 对 token 闸无效）。',
+    adviceQueue: '稍后重试（约 {reset}，分钟桶按分钟滚动）；若持续被拒，可在 API Key 设置页上调 RPM 限额以缩短排队，或降低该 Key 的瞬时并发。',
+    adviceConcurrent: '等待在途请求释放后重试；若该 Key 需要更高并发，可在 API Key 设置页上调并发限额。',
+    adviceUnknown: '在 API Key 设置页核对该 Key 的 RPM / TPM / 并发限额，并结合请求发生时刻的窗口余量判断；必要时用同一 Key 复现一次以确认命中哪一道闸。',
+    reasonUnknown: '未记录成因',
+    noSnapshot: '该请求的链路记录里没有限流闸快照（链路事件可能早于闸类型字段上线）。',
+    openSettings: '打开 API Key 设置',
+    viewRequests: '查看该 Key 的请求',
+  },
   bodyStatus: {
     // 后端只发 available | unavailable 两态，不发 dropped（当前没有
     // session_bodies 保留期开关，也没有任何任务会删它的行）。见

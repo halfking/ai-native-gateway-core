@@ -198,6 +198,63 @@ export default {
   // Quelle: turns[].body_status von /api/admin/sessions/detail — nicht
   // /snapshot (dort gibt es keine turns) und nicht die /turns-Liste
   // (nur Metadaten).
+  // — RequestApiKeyPanel / RequestRateLimitPanel（2026-12-16）—
+  apiKey: {
+    title: 'API-Schlüssel',
+    openSettings: 'Einstellungen des API-Schlüssels öffnen',
+    noKey: 'Diese Anfrage ist keinem API-Schlüssel zugeordnet',
+    detailUnavailable: 'Die Details des Schlüssels konnten nicht gelesen werden (fehlende Berechtigung oder der Schlüssel existiert nicht mehr)',
+    application: 'Anwendung',
+    alias: 'Schlüssel-Alias',
+    owner: 'Eigentümer',
+    state: 'Status',
+    enabled: 'Aktiviert',
+    disabled: 'Deaktiviert',
+    rpm: 'RPM (Anfragen pro Minute)',
+    tpm: 'TPM (Token-Budget pro Minute)',
+    concurrent: 'Parallele Anfragen',
+    limit: {
+      unlimited: 'Ohne Begrenzung',
+      tierDefault: 'Standardwert der Stufe',
+      unset: 'Nicht festgelegt',
+      unknown: 'Nicht bestimmbar',
+    },
+  },
+  rateLimit: {
+    title: 'Analyse des Ratenschalters des API-Schlüssels',
+    intro: 'Diese Anfrage wurde vom Ratenschalter dieses API-Schlüssels abgewiesen (Trace-Phase trace.stage.rate_limit_check).',
+    introLedger: 'Diese Anfrage steht mit einer Ratenbegrenzung in Zusammenhang (Anfrage-Ledger), die Trace enthält aber kein abgewiesenes trace.stage.rate_limit_check-Ereignis ⇒ getroffen wurde möglicherweise nicht das Anfragenzahl- oder Token-Gate dieses Schlüssels (es könnte ein 429 des Anbieters, das Gleichzeitigkeits-Gate, ein Team-Budget oder ein Modalitäts-Limit sein) - beurteilen Sie anhand der Werte unten.',
+    limit: 'Grenzwert bei der Ablehnung',
+    remaining: 'Rest bei der Ablehnung',
+    reset: 'Fenster-Neustart',
+    seconds: '{n} s',
+    rpm: 'RPM (Anfragen pro Minute)',
+    tpm: 'TPM (Token-Budget pro Minute)',
+    concurrent: 'Parallele Anfragen',
+    analysis: 'Analyse',
+    advice: 'Vorgehen',
+    gates: {
+      rpm: 'Anfragenzahl-Schalter (RPM)',
+      tpm: 'Token-Budget-Schalter (TPM)',
+      queue: 'Warteschlangen-Schalter',
+      concurrent: 'Gleichzeitigkeits-Schalter',
+      unknown: 'Konkreter Schalter nicht bestimmbar',
+    },
+    analysisRpm: 'Der Anfragenzahl-Schalter (RPM) hat ausgelöst: Die Anfragen pro Minute dieses Schlüssels haben innerhalb des Fensters den Grenzwert {limit} erreicht, deshalb wurde diese Anfrage bei der Zulassung abgewiesen. Der Ratenschalter greift vor dem Routing und vor dem Aufruf des Anbieters, diese Anfrage erreichte also keinen Anbieter und hat keine Tokens verbraucht.',
+    analysisTpm: 'Der Token-Budget-Schalter (TPM) hat ausgelöst: Das Token-Budget pro Minute dieses Schlüssels hat innerhalb des Fensters den Grenzwert {limit} erreicht. TPM arbeitet mit Vorausbuchung bei der Zulassung (Tokens werden beim Eintritt anhand der Eingangsschätzung abgezogen und bei Abschluss nicht erstattet), das Fenster kann daher mehr verbrauchen als die tatsächliche Nutzung. Der Ratenschalter greift vor dem Aufruf des Anbieters, diese Anfrage erreichte also keinen Anbieter.',
+    analysisQueue: 'Der Warteschlangen-Schalter hat ausgelöst: Das Minuten-Bucket war voll oder das Wart Budget dieser Anfrage war zu knapp (Grund: {reason}); die Anfrage wurde vor dem Routing abgewiesen.',
+    analysisConcurrent: 'Der Gleichzeitigkeits-Schalter hat ausgelöst: Dieser Schlüssel hatte bereits die maximale Zahl laufender Anfragen ({limit}), deshalb wurde diese Anfrage abgewiesen.',
+    analysisUnknown: 'Aus den Trace-Ereignissen und dem Anfrage-Ledger ließ sich der konkrete Schalter nicht bestimmen: Die Trace-Ereignisse dieser Anfrage können älter als das Feld für den Schaltertyp sein, und das Ledger enthält nur einen generischen Ratenschalter-Fehler.',
+    adviceRpm: 'Etwa {reset} warten, bis das Minutenfenster neu startet, und erneut versuchen; wenn dieser Schlüssel tatsächlich mehr Durchsatz braucht, seinen RPM-Grenzwert auf der Einstellungsseite des API-Schlüssels erhöhen (oder den Verkehr auf mehrere Schlüssel verteilen).',
+    adviceTpm: 'Etwa {reset} warten, bis das Fenster neu startet, und erneut versuchen; wenn wirklich ein größeres Token-Budget nötig ist, den TPM-Grenzwert auf der Einstellungsseite des API-Schlüssels erhöhen (ein höherer RPM-Wert wirkt auf den Token-Schalter nicht).',
+    adviceQueue: 'Später erneut versuchen (etwa {reset}; das Minuten-Bucket läuft jede Minute neu an); wenn das wiederholt passiert, den RPM-Grenzwert auf der Einstellungsseite des API-Schlüssels erhöhen, um die Warteschlange zu verkürzen, oder die Burst-Gleichzeitigkeit dieses Schlüssels senken.',
+    adviceConcurrent: 'Warten, bis die laufenden Anfragen beendet sind, und erneut versuchen; wenn der Schlüssel mehr Gleichzeitigkeit braucht, den Gleichzeitigkeits-Grenzwert auf der Einstellungsseite des API-Schlüssels erhöhen.',
+    adviceUnknown: 'Auf der Einstellungsseite des API-Schlüssels die Grenzwerte für RPM, TPM und Gleichzeitigkeit prüfen und mit dem Fenster-Rest zum Zeitpunkt der Anfrage vergleichen; falls nötig, den Fall mit demselben Schlüssel einmal nachstellen, um den auslösenden Schalter zu bestätigen.',
+    reasonUnknown: 'nicht erfasst',
+    noSnapshot: 'Der Trace dieser Anfrage enthält keinen Schnappschuss des Ratenlimits (ihre Trace-Ereignisse können älter als das Feld für den Schaltertyp sein).',
+    openSettings: 'Einstellungen des API-Schlüssels öffnen',
+    viewRequests: 'Anfragen dieses Schlüssels ansehen',
+  },
   bodyStatus: {
     // Quelle: turns[].body_status von /api/admin/sessions/detail (nicht
     // /snapshot — dort gibt es keine Turns). Das Backend sendet nur

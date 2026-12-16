@@ -197,6 +197,63 @@ export default {
  // — Subtask 3 (handoff §5): body_status 兩態橫幅 —
   // 資料來源：/api/admin/sessions/detail 的 turns[].body_status；不是
   // /snapshot（沒有 turns），也不是 /turns 列表（僅中繼資料）。
+  // — RequestApiKeyPanel / RequestRateLimitPanel（2026-12-16）—
+  apiKey: {
+    title: 'API 金鑰',
+    openSettings: '開啟 API 金鑰設定頁',
+    noKey: '此請求未綁定任何 API 金鑰',
+    detailUnavailable: '無法讀取此金鑰的詳情（權限不足，或該金鑰已不存在）',
+    application: '應用程式',
+    alias: '暱稱',
+    owner: '所屬使用者',
+    state: '狀態',
+    enabled: '已啟用',
+    disabled: '已停用',
+    rpm: 'RPM（每分鐘請求數）',
+    tpm: 'TPM（每分鐘 token 預算）',
+    concurrent: '並行請求數',
+    limit: {
+      unlimited: '無限制',
+      tierDefault: '依等級預設值',
+      unset: '尚未設定',
+      unknown: '無法確認',
+    },
+  },
+  rateLimit: {
+    title: 'API 金鑰限流分析',
+    intro: '本次請求遭該 API 金鑰的限流閘拒絕（追蹤階段 trace.stage.rate_limit_check）。',
+    introLedger: '本次請求與限流有關（請求帳本口徑），但鏈路裡沒有 trace.stage.rate_limit_check 的被拒事件 ⇒ 命中的可能不是該金鑰的請求數/Token 閘（例如上游 429、並行閘、團隊預算或模態限流），請搭配下方口徑判斷。',
+    limit: '遭拒時的上限',
+    remaining: '遭拒時的餘量',
+    reset: '視窗重置',
+    seconds: '{n} 秒後',
+    rpm: 'RPM（每分鐘請求數）',
+    tpm: 'TPM（每分鐘 token 預算）',
+    concurrent: '並行請求數',
+    analysis: '判讀',
+    advice: '處置建議',
+    gates: {
+      rpm: '請求數閘（RPM）',
+      tpm: 'Token 預算閘（TPM）',
+      queue: '排隊准入閘',
+      concurrent: '並行閘',
+      unknown: '無法判定確切閘別',
+    },
+    analysisRpm: '命中請求數閘（RPM）：該金鑰的每分鐘請求數於視窗內達到上限 {limit}，本次請求遭准入閘拒絕。限流閘作用於路由與上游呼叫之前，本次請求未送往上游供應商，也沒有產生 token 消耗。',
+    analysisTpm: '命中 token 預算閘（TPM）：該金鑰每分鐘的 token 預算於視窗內達到上限 {limit}。TPM 採准入預記帳（請求進入即按入口估算扣減，完成側不退還），視窗用量可能高於實際用量。限流閘作用於上游呼叫之前，本次請求未送往上游供應商。',
+    analysisQueue: '命中排隊准入閘：分鐘桶已滿，或本次排隊預算不足（成因：{reason}），請求於進入路由前遭拒。',
+    analysisConcurrent: '命中並行閘：該金鑰同時在途的請求數已達上限（{limit}），本次請求遭拒。',
+    analysisUnknown: '無法自追蹤事件或請求帳本判定命中的確切閘別：該請求的追蹤事件可能早於「閘別」欄位上線，且帳本口徑僅留下通用的限流錯誤。',
+    adviceRpm: '等待約 {reset} 讓分鐘視窗重置後再試；若該金鑰的業務確實需要更高吞吐量，可在 API 金鑰設定頁上調 RPM 限額（或改以多個金鑰分流）。',
+    adviceTpm: '等待約 {reset} 讓視窗重置後再試；若確實需要更大的 token 預算，可在 API 金鑰設定頁上調 TPM 限額（提高 RPM 對 token 閘無效）。',
+    adviceQueue: '稍後再試（約 {reset}，分鐘桶按分鐘滾動）；若持續遭拒，可在 API 金鑰設定頁上調 RPM 限額以縮短排隊，或降低該金鑰的瞬時並行數。',
+    adviceConcurrent: '等待在途請求釋放後再試；若該金鑰需要更高並行數，可在 API 金鑰設定頁上調並行限額。',
+    adviceUnknown: '於 API 金鑰設定頁核對該金鑰的 RPM / TPM / 並行限額，並搭配請求發生時刻的視窗餘量判讀；必要時以同一金鑰重現一次以確認命中哪一道閘。',
+    reasonUnknown: '未留下成因',
+    noSnapshot: '該請求的追蹤紀錄未含限流閘快照（追蹤事件可能早於閘別欄位上線）。',
+    openSettings: '開啟 API 金鑰設定頁',
+    viewRequests: '檢視此金鑰的請求',
+  },
   bodyStatus: {
     // 資料來源：/api/admin/sessions/detail 的 turns[].body_status；不是
     // /snapshot（沒有 turns）。後端只發 available | unavailable 兩態、不發
