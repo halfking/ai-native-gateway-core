@@ -95,19 +95,26 @@ for ln in Path("/opt/llm-gateway-go/.env").read_text().splitlines():
 #   ⇒ 与 deploy-seamless.sh 的 DETECTED_ACTIVE_PORT 同源：**实测端口优先**：
 #     ① 读 active-upstream fragment 里的 127.0.0.1:<port>（＝真实流量口）；
 #     ② 该口探活通过就用它；③ 否则在 8781/8782 里探活挑能答 /healthz 的那个。
-#   ★ 坑位两处（首版就踩了）：★
+#   ★ 坑位三处（前两版各踩一个）：★
 #     · 片段路径要用 deploy-lib/targets.sh 的 upstream_fragment
 #       （/opt/llm-gateway-go/run/active-upstream.conf）——kxpms-245.conf 里
 #       127.0.0.1:8781 只出现在**注释**中，sed 会读到陈旧注释里的 8781；
 #     · 探活必须自己 try/except：req() 只兜 HTTPError，**连接被拒会抛
-#       URLError** ⇒ 第一版在探测 8781（已下线端口）时直接崩掉。
+#       URLError** ⇒ 第一版在探测 8781（已下线端口）时直接崩掉；
+#     · ★ 读片段**不许写 shell 管道**（`sed … | head -n1`）—— 本文件是
+#       .sh，管道文本会被 pipefail-race 量具当成**新的竞态候选点**收进
+#       候选集/台账 ⇒ 一个纯读取动作凭空多出一条台账债（2026-12-17 实测：
+#       台账门报「缺少 1 个候选点 scripts/ops/verify-245-full.sh」）。
+#       ⇒ 改成**纯 Python 读文件 + 正则**（无 subprocess、无管道）。
 base = "http://127.0.0.1:8781"
+_frag = ""
 try:
-    import subprocess as _sp
-    _frag = _sp.run(
-        ["sh", "-c", "sed -n 's/.*127\\.0\\.0\\.1:\\([0-9][0-9]*\\).*/\\1/p' "
-                   "/opt/llm-gateway-go/run/active-upstream.conf 2>/dev/null | head -n1"],
-        stdout=_sp.PIPE, universal_newlines=True).stdout.strip()
+    import re as _re
+    with open("/opt/llm-gateway-go/run/active-upstream.conf", encoding="utf-8") as _fh:
+        _frag_text = _fh.read()
+    _m = _re.search(r"127\.0\.0\.1:(\d+)", _frag_text)
+    if _m:
+        _frag = _m.group(1)
 except Exception:
     _frag = ""
 _ports = []
