@@ -3,7 +3,38 @@ import type { Cue } from './factoryPlayback'
 import { GATEWAY_STATIONS, type GatewayStation, type GatewayTrace } from './gatewayTrace'
 import { errorKindLabel, type Translate } from './liveStageTreeLabels'
 
-export type ServiceKey = 'governance' | 'intent' | 'probe' | 'analysis' | 'memora'
+export const serviceKeys = ['governance', 'intent', 'probe', 'analysis', 'memora'] as const
+export type ServiceKey = typeof serviceKeys[number]
+
+const attachment = { governance: 'security', intent: 'routing', probe: 'upstream', memora: 'access' } as const
+export function serviceStation(key: ServiceKey, trace?: GatewayTrace): GatewayStation | undefined {
+  if (key !== 'analysis') return attachment[key]
+  return trace?.stopStation ?? (trace?.services?.source === 'upstream' ? 'upstream' : undefined)
+}
+
+export function branchLabel(key: ServiceKey, at: GatewayStation | undefined, t: Translate) {
+  const station = at ? t(`liveTopology.flow.${at}`) : t('liveTopology.gateway.title')
+  const module = t(`liveTopology.service.${key}`)
+  return key === 'analysis' || key === 'memora' ? station + ' → ' + module : module + ' → ' + station
+}
+
+// A linked session can light the association, but it is not a delivery receipt.
+export function servicePulse(key: ServiceKey, trace: GatewayTrace | undefined, at: GatewayStation | undefined,
+  returning: boolean, stopped: boolean): 'flow' | 'linked' | undefined {
+  if (!trace || !at || at !== serviceStation(key, trace)) return
+  const s = trace.services
+  if (key === 'analysis') {
+    if ((stopped || (returning && !trace.stopped)) && (trace.status === 'failure' || trace.status === 'rate_limited')) return 'flow'
+    return
+  }
+  if (returning) return
+  if (key === 'governance' && (s?.audit || s?.sanitized)) return 'flow'
+  if (stopped) return
+  if (key === 'intent' && s?.task) return 'flow'
+  if (key === 'probe' && s?.probe) return 'flow'
+  if (key === 'memora' && s?.associated) return 'linked'
+}
+
 export interface Service {
   key: ServiceKey
   station?: GatewayStation
@@ -22,7 +53,7 @@ export function factoryServices(
   const { gatewayStats: stats, selection, showProbe } = stage
   const s = trace?.services
   const at = cue && GATEWAY_STATIONS[cue.station]
-  const outbound = cue && !cue.returning && !cue.stopped
+  const active = (key: ServiceKey) => !!cue && !!servicePulse(key, trace, at, cue.returning, cue.stopped)
   const audit = s?.audit === 'pending' ? t('liveStageTree.decision.need_approval')
     : s?.audit === 'pass' ? t('liveStageTree.decision.pass') : s?.audit === 'blocked' ? t('liveTopology.service.blocked') : undefined
   const governance = [audit, s?.sanitized && t('liveTopology.service.sanitized')].filter(Boolean).join(' · ')
@@ -31,19 +62,18 @@ export function factoryServices(
     : probe?.origin === 'direct' ? t('liveTopology.service.direct')
       : probe?.origin === 'scheduled' ? t('liveTopology.service.scheduled') : undefined
   const failure = trace?.status === 'failure' || trace?.status === 'rate_limited'
-  const errorStation = trace?.stopStation ?? (s?.source === 'upstream' ? 'upstream' : undefined)
   return [
-    { key: 'governance', station: 'security', metric: 'linked', count: stats.sessionWrite.count,
-      reading: governance, active: !!governance && at === 'security' && !!outbound },
-    { key: 'intent', station: 'routing', metric: 'auto', count: selection?.auto,
-      reading: s?.task, active: !!s?.task && at === 'routing' && !!outbound },
-    { key: 'probe', station: 'upstream', metric: 'probes', count: showProbe ? stats.probeTask.count : undefined,
+    { key: 'governance', station: serviceStation('governance', trace), metric: 'linked', count: stats.sessionWrite.count,
+      reading: governance, active: active('governance') },
+    { key: 'intent', station: serviceStation('intent', trace), metric: 'auto', count: selection?.auto,
+      reading: s?.task, active: active('intent') },
+    { key: 'probe', station: serviceStation('probe', trace), metric: 'probes', count: showProbe ? stats.probeTask.count : undefined,
       reading: !showProbe ? t('liveTopology.service.hidden') : origin,
-      active: !!showProbe && !!probe && at === 'upstream' },
-    { key: 'analysis', station: errorStation, metric: 'failures', count: stats.errorRecord.count,
+      active: !!showProbe && active('probe') },
+    { key: 'analysis', station: serviceStation('analysis', trace), metric: 'failures', count: stats.errorRecord.count,
       reading: s?.kind ? errorKindLabel(t, s.kind) : failure && s?.source ? t(`liveTopology.service.${s.source}`) : undefined,
-      active: failure && !!errorStation && at === errorStation && !!(cue?.stopped || cue?.returning) },
-    { key: 'memora', station: 'access', metric: 'linked', count: stats.sessionFile.count,
-      reading: s?.associated ? t('liveTopology.service.associated') : undefined, active: false },
+      active: active('analysis') },
+    { key: 'memora', station: serviceStation('memora', trace), metric: 'linked', count: stats.sessionFile.count,
+      reading: s?.associated ? t('liveTopology.service.associated') : undefined, active: active('memora') },
   ]
 }

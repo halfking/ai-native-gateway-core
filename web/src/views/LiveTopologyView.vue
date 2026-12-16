@@ -37,7 +37,6 @@ import ClientRequestPanel from '../components/live-topology/ClientRequestPanel.v
 import ProviderResponsePanel from '../components/live-topology/ProviderResponsePanel.vue'
 import StatsPanel from '../components/live-topology/StatsPanel.vue'
 import LiveTopologyFilterBar from '../components/live-topology/LiveTopologyFilterBar.vue'
-import RoutingDecisionTimeline from '../components/live-topology/RoutingDecisionTimeline.vue'
 import RequestZoomPanel from '../components/live-topology/RequestZoomPanel.vue'
 import type { GatewayModuleKey, TopoNode } from '../types/liveTopology'
 import { DEFAULT_TOPO_FILTERS, type TopoFilters } from '../types/liveTopology'
@@ -315,7 +314,10 @@ function onFilterPatch(patch: Partial<TopoFilters>) {
   topo.filters.value = { ...topo.filters.value, ...patch }
 }
 
-const decisions = computed(() => (selectedRequestId.value ? topo.decisionsFor(selectedRequestId.value) : []))
+const decisions = computed(() => {
+  const current = selectedRequestId.value || latestRequestId.value
+  return current ? topo.decisionsFor(current) : []
+})
 
 /** 摘要浮层里的路由决策时间线（与左侧 timeline 同一份数据源）。 */
 const zoomDecisions = computed(() => (zoomEntry.value ? topo.decisionsFor(zoomEntry.value.requestId) : []))
@@ -447,7 +449,7 @@ function onSelectModel(model: string) {
         @select-module="onSelectModule"
       >
         <template #docks="{ width }">
-          <FlowDock :width="width" :clients="topo.clientRequests.value" :providers="topo.providerResponses.value" @collapse="onCollapse">
+          <FlowDock :width="width" :decisions="decisions" :clients="topo.clientRequests.value" :providers="topo.providerResponses.value" @collapse="onCollapse">
             <template #left>
               <ClientRequestPanel
                 :requests="topo.clientRequests.value"
@@ -485,7 +487,6 @@ function onSelectModel(model: string) {
           </FlowDock>
         </template>
       </FlowStage>
-      <RoutingDecisionTimeline :decisions="decisions" />
     </div>
   </div>
 </template>
@@ -629,8 +630,7 @@ function onSelectModel(model: string) {
   flex-direction: column;
 }
 
-/* The stage owns its minimum height. Keep both the canvas and timeline reachable
-   when a short viewport or expanded statistics leave less space than that. */
+/* Expanded statistics and the 2D fallback can grow beyond the first screen. */
 .live-topology__body {
   display: flex;
   flex-direction: column;
@@ -638,12 +638,24 @@ function onSelectModel(model: string) {
   gap: 8px;
   min-width: 0;
 }
-.live-topology__body > .decisions { flex: none; }
 
+
+/* Let flexbox subtract the actual navigation, filters, stats and live banners.
+   A percentage of the viewport alone also counts the space used by the top bar. */
 @media (min-width: 1024px) {
-  .live-topology {
+  :global(.guest-layout:has(.live-topology)) { height: 100dvh; }
+  :global(.main-body:has(> .live-topology .stats.is-collapsed)) { padding-block: 8px; }
+  .live-topology:has(.stats.is-collapsed) {
     height: 100%;
-    max-height: 100dvh;
+    box-sizing: border-box;
+    padding-block: 4px;
+    gap: 5px;
+    --scene-min: 296px;
+    --plot-min: 260px;
+  }
+  .live-topology:has(.stats.is-collapsed) .live-topology__body {
+    flex: 1 0 0;
+    min-height: min-content;
   }
 }
 </style>
