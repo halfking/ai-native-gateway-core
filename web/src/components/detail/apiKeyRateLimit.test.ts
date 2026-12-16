@@ -148,11 +148,20 @@ describe('isRateLimited', () => {
     expect(isRateLimited({ failureDetailCode: 'gw_key_throttled' })).toBe(true)
   })
 
-  it('预算类不是限流（request_status 投影成 failure）⇒ 不命中', () => {
+  it('Key/账户侧预算与额度（HTTP 402）不是限流（request_status 投影成 failure）⇒ 不命中', () => {
     expect(isRateLimited({ errorKind: 'budget_exhausted' })).toBe(false)
-    expect(isRateLimited({ errorKind: 'team_budget_exceeded' })).toBe(false)
+    expect(isRateLimited({ errorKind: 'insufficient_credits' })).toBe(false)
     expect(isRateLimited({ errorKind: 'billing_insufficient_balance' })).toBe(false)
     expect(isRateLimited({ requestStatus: 'failure', errorKind: 'budget_exhausted' })).toBe(false)
+  })
+
+  it('★ 租户/团队月预算超限用的是 HTTP 429 ⇒ 也落进限流标签 ⇒ 必须命中', () => {
+    // 预算闸用 429 拒绝（handler.go:1994 / :2724 / responses.go:410 /
+    // messages.go:366 / audio_service.go:1490）⇒ 824 投影把它算成
+    // request_status='rate_limited' ⇒ 卡片必须出现并说明「不是限流闸」。
+    expect(isRateLimited({ errorKind: 'tenant_budget_exceeded' })).toBe(true)
+    expect(isRateLimited({ errorKind: 'team_budget_exceeded' })).toBe(true)
+    expect(isRateLimited({ requestStatus: 'rate_limited', errorKind: 'team_budget_exceeded' })).toBe(true)
   })
 
   it('与限流无关的请求 ⇒ 不命中', () => {
@@ -235,6 +244,13 @@ describe('resolveRateLimitCause', () => {
 
   it('ingress_capacity_exceeded ⇒ ingress（进程容量，不是 Key 限额）', () => {
     expect(resolveRateLimitCause({ errorKind: 'ingress_capacity_exceeded' })).toBe('ingress')
+  })
+
+  it('tenant/team_budget_exceeded ⇒ budget（429 的预算拒绝，不是限流闸）', () => {
+    expect(resolveRateLimitCause({ errorKind: 'tenant_budget_exceeded' })).toBe('budget')
+    expect(resolveRateLimitCause({ errorKind: 'team_budget_exceeded' })).toBe('budget')
+    expect(resolveRateLimitCause({ failureDetailCode: 'team_budget_exceeded' })).toBe('budget')
+    expect(resolveRateLimitCause({ failureDetailCode: 'gw_budget_exceeded' })).toBe('budget')
   })
 
   it('rate_limit / concurrent / upstream_rate_limit ⇒ upstream（供应商侧 429）', () => {

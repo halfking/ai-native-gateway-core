@@ -53,9 +53,18 @@
 //	                     后端自己的注释写明「拒绝零可观测（无 request_logs 行、
 //	                     无日志、无指标）」（key_concurrent_gate.go:18）
 //	                     ⇒ 详情页看不到这条请求（既有可观测面缺口，登记不代改）
-//	⑨ 预算类          非429 error_kind=budget_exhausted / team_budget_exceeded /
+//	⑨ 租户/团队月预算超限 429 error_kind=tenant_budget_exceeded /
+//	                     team_budget_exceeded（handler.go:1994 / :2724 /
+//	                     responses.go:410 / messages.go:366 / audio_service.go:1490）
+//	                   ⇒ **网关用 429 拒绝** ⇒ 落进同一个 rate_limited 标签
+//	                   ⇒ 但它**根本不是限流**（是预算/额度耗尽）⇒ 必须单独归因
+//	⑩ Key/账户侧预算与额度 402 error_kind=budget_exhausted / insufficient_credits /
 //	                     billing_insufficient_balance ⇒ request_status='failure'
 //	                     ⇒ **不属于**限流，本卡不触发
+//
+// ★★ 本轮修正的一处**旧结论**：⑩ 之前被写成「预算类一律 failure ⇒ 不触发」，
+//    但⑨ 的租户/团队月预算用的是 **HTTP 429**（不是 402）⇒ 同样落进
+//    rate_limited 标签 ⇒ 若不单独归因，运维会去调一把根本没被限的 Key 的限额。
 //
 // ── 链路段能拿到的闸类型（reason）词表 ────────────────────────────────────
 // domains/streaming/rate_limit.go 的 outcome.Reason 取值**只有**这六个：
@@ -68,7 +77,7 @@
 //   ① **error_kind='rate_limit_exceeded' 不等于「RPM 闸」**：它由 ①②③⑧ 共用，
 //      只有 detail code（gw_tpm_exceeded / gw_rpm_exceeded）与链路 reason
 //      才能把 ①②③ 与 ⑧ 区分开；缺证据时不能默认说「命中 RPM 闸」。
-//   ② **凡是 rate_limited 都可能是「不是限额闸」**（④⑤⑥⑦）⇒ 分类与文案必须
+//   ② **凡是 rate_limited 都可能是「不是限额闸」**（④⑤⑥⑦⑨）⇒ 分类与文案必须
 //      逐类给出，否则运维会去调一把根本没被限的 Key 的限额。
 //
 // 证据优先级（每条都写死在这里，避免两个页面各判各的）：
@@ -78,7 +87,8 @@
 //     gw_concurrent_exceeded / gw_key_throttled（gw_ 前缀＝网关侧成因）
 //     ★ gw_rpm_exceeded 同时覆盖 ① 与 ③ ⇒ 只有它时**不能**断言是哪一种
 //   · 请求账本 error_kind：rate_limit_exceeded / key_throttled /
-//     loop_guard_* / ingress_capacity_exceeded / rate_limit / concurrent
+//     loop_guard_* / ingress_capacity_exceeded / rate_limit / concurrent /
+//     tenant_budget_exceeded / team_budget_exceeded
 //   · 请求账本 request_status：rate_limited（兜底，说明「与限流有关」）
 //
 // ★ 落库时序提醒：reason 字段是 2026-12-16 才补进 trace 事件的 ⇒
@@ -92,8 +102,8 @@ import type { RequestTrace, TraceEvent } from '../../api/trace'
  * 限流成因分类。
  *
  * ★ 命名与 i18n 文案一一对应（requestDetail.rateLimit.gates.*）。
- * ★ 「cause」而不是「gate」：其中有四类（key-throttled / session-loop /
- *   ingress / upstream）**根本不是限额闸**，用 gate 会把「上游 429」说成
+ * ★ 「cause」而不是「gate」：其中有五类（key-throttled / session-loop /
+ *   ingress / upstream / budget）**根本不是限额闸**，用 gate 会把「上游 429」说成
  *   「本 Key 的闸」⇒ 归因错误 ⇒ 处置方向错。
  */
 export type RateLimitCause =
@@ -105,6 +115,7 @@ export type RateLimitCause =
   | 'session-loop' // 会话 loop guard（同一轮无进展重复 ⇒ 拒绝）
   | 'ingress' // 入口容量闸（进程自身容量，不是 Key 限额）
   | 'upstream' // 上游供应商 429（供应商侧限速）
+  | 'budget' // 预算/额度闸（租户或团队月预算超限 ⇒ HTTP 429 ⇒ 不是限流）
   | 'unknown' // 判不出
 
 /** 限流闸事件在链路里的阶段名（后端 internal/trace.StageRateLimit）。 */
@@ -218,6 +229,8 @@ const RATE_LIMIT_ERROR_KINDS = new Set([
   'rate_limit', // ⑦：上游供应商 429
   'concurrent', // ⑦：上游 429/503
   'upstream_rate_limit',
+  'tenant_budget_exceeded', // ⑨：租户月预算超限（**HTTP 429** ⇒ 也落进限流标签）
+  'team_budget_exceeded', // ⑨：团队月预算超限（**HTTP 429** ⇒ 也落进限流标签）
 ])
 
 /**
@@ -302,6 +315,14 @@ export function resolveRateLimitCause(input: {
   if (detail === 'gw_rpm_exceeded') return 'rpm'
   if (detail === 'gw_concurrent_exceeded') return 'concurrent'
   if (detail === 'gw_key_throttled') return 'key-throttled'
+  // 预算类明细码（团队/租户月预算超限：网关用 429 拒绝 ⇒ 也会落进限流标签）
+  if (
+    detail === 'team_budget_exceeded' ||
+    detail === 'tenant_budget_exceeded' ||
+    detail === 'gw_budget_exceeded'
+  ) {
+    return 'budget'
+  }
   if (detail === 'rate_limit' || detail === 'concurrent') return 'upstream'
 
   // ③ error_kind（写入侧真值）
@@ -311,6 +332,7 @@ export function resolveRateLimitCause(input: {
   if (ek === 'key_throttled') return 'key-throttled'
   if (ek.startsWith('loop_guard')) return 'session-loop'
   if (ek === 'ingress_capacity_exceeded') return 'ingress'
+  if (ek === 'tenant_budget_exceeded' || ek === 'team_budget_exceeded') return 'budget'
   if (ek === 'rate_limit' || ek === 'concurrent' || ek === 'upstream_rate_limit') {
     return 'upstream'
   }

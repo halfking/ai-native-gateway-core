@@ -191,6 +191,20 @@ describe('RequestRateLimitPanel', () => {
     expect(wrapper.get('[data-testid="rate-limit-cause"]').text()).toBe('上游供应商限速')
   })
 
+  it('租户/团队月预算超限（429）⇒ 成因是预算闸，明确写「调限额无效」', () => {
+    const wrapper = mountPanel({
+      apiKeyId: 42,
+      requestStatus: 'rate_limited',
+      errorKind: 'team_budget_exceeded',
+      failureDetailCode: 'team_budget_exceeded',
+    })
+    expect(wrapper.get('[data-testid="rate-limit-cause"]').text()).toBe('预算/额度闸')
+    expect(wrapper.get('[data-testid="rate-limit-ledger"]').text()).toBe(
+      'team_budget_exceeded · team_budget_exceeded',
+    )
+    expect(wrapper.get('[data-testid="rate-limit-advice"]').text()).toContain('不要去调这把 Key 的限额')
+  })
+
   it('证据不足（rate_limit_exceeded 且无明细码/无链路）⇒ 如实说判不出，并给出账本口径', () => {
     const wrapper = mountPanel({
       apiKeyId: 42,

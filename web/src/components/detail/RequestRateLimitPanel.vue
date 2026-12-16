@@ -115,6 +115,8 @@ function causeLabel(c: RateLimitCause): string {
       return t('requestDetail.rateLimit.gates.ingress')
     case 'upstream':
       return t('requestDetail.rateLimit.gates.upstream')
+    case 'budget':
+      return t('requestDetail.rateLimit.gates.budget')
     default:
       return t('requestDetail.rateLimit.gates.unknown')
   }
@@ -184,6 +186,8 @@ const analysisText = computed(() => {
       return t('requestDetail.rateLimit.analysisIngress')
     case 'upstream':
       return t('requestDetail.rateLimit.analysisUpstream')
+    case 'budget':
+      return t('requestDetail.rateLimit.analysisBudget')
     default:
       return t('requestDetail.rateLimit.analysisUnknown', { code: ledgerCode.value })
   }
@@ -207,6 +211,8 @@ const adviceText = computed(() => {
       return t('requestDetail.rateLimit.adviceIngress')
     case 'upstream':
       return t('requestDetail.rateLimit.adviceUpstream')
+    case 'budget':
+      return t('requestDetail.rateLimit.adviceBudget')
     default:
       return t('requestDetail.rateLimit.adviceUnknown')
   }
