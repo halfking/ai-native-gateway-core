@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { resultKey } from '../../lib/factoryPlayback'
 import { RefreshRight } from '@element-plus/icons-vue'
 import { GATEWAY_STATIONS, type GatewayTrace, type GatewayStation } from '../../lib/gatewayTrace'
 
@@ -15,10 +16,6 @@ const aliases: Record<string, string> = {
   sanitize_applied: 'liveStageTree.stage.sanitize', tools_restored: 'liveTopology.flow.toolsRestored',
   reply: 'liveStageTree.stage.reply', no_route: 'liveStageTree.error.kind.no_route',
 }
-const statusKeys: Record<string, string> = {
-  success: 'liveTopology.filter.success', failure: 'liveTopology.filter.failure',
-  in_progress: 'liveTopology.filter.inProgress', rate_limited: 'liveTopology.filter.rateLimited',
-}
 const duration = computed(() => props.trace.latencyMs ?? props.trace.steps.slice().reverse().find(s => s.latencyMs != null)?.latencyMs)
 function label(action: string) {
   const key = [aliases[action], 'requestJourneys.event.' + action, 'liveTopology.decision.action.' + action]
@@ -31,9 +28,9 @@ function label(action: string) {
   <div class="trace" :class="{ nested: station }" data-flow-trace>
     <span v-if="steps.length" class="source">{{ t('liveTopology.flow.observed') }}</span>
     <span v-else class="source">{{ t(station ? 'liveTopology.decision.empty' : 'liveTopology.flow.noTrace') }}</span>
-    <div v-if="steps.length || !station" class="actions">
-      <span v-if="!station && trace.status && statusKeys[trace.status]" class="result">
-        {{ t(statusKeys[trace.status]) }} <b v-if="duration != null">{{ duration }} ms</b>
+    <div v-if="steps.length || !station || trace.stopStation === station" class="actions">
+      <span v-if="!station || station === trace.stopStation" class="result">
+        {{ t(`liveTopology.flow.${resultKey(trace)}`) }} <b v-if="duration != null">{{ duration }} ms</b>
       </span>
       <component :is="station ? 'span' : 'button'" v-for="(step, i) of steps" :key="i"
         :type="station ? undefined : 'button'" :class="step.tone" :data-flow-event="step.action"
@@ -42,6 +39,9 @@ function label(action: string) {
         <b v-if="station && step.latencyMs != null">{{ step.latencyMs }} ms</b>
         <b v-if="step.durationMs != null">{{ step.durationMs }} ms</b>
         <b v-if="step.ttfbMs != null">TTFB {{ step.ttfbMs }} ms</b>
+        <b v-if="step.candidates != null">{{ t('liveTopology.flow.candidates') }} {{ step.candidates }}</b>
+        <b v-if="step.weight != null">{{ t('liveTopology.flow.weight') }} {{ step.weight }}</b>
+        <b v-if="step.attempt != null">{{ t('liveTopology.flow.attempts') }} {{ step.attempt }}</b>
         <b v-if="step.queueDepth != null">{{ t('liveTopology.stats.queue') }} {{ step.queueDepth }}</b>
       </component>
     </div>
@@ -68,5 +68,6 @@ button:hover, button:focus-visible { color: var(--kx-flow-selected); }
 .nested { background: var(--kx-flow-surface); border-radius: 8px; padding: 8px; align-items: start; color: var(--kx-flow-text); }
 .nested, .nested .actions { flex-direction: column; }
 .nested .actions { align-items: stretch; max-width: 100%; }
+.nested .actions > * { white-space: normal; flex-wrap: wrap; }
 .nested .source { max-width: none; }
 </style>
