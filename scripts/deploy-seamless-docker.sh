@@ -2727,6 +2727,14 @@ dd_start_secondary() {
     #   ★ 第三次起副节点时，运维应把两个副节点都改成 3（或用
     #     DD_REPLICA_COUNT 覆盖）⇒ 否则分摊基数仍按 2 算 ⇒ 总量会超出。
     printf 'export LLM_GATEWAY_REPLICA_COUNT=%q\n' "${DD_REPLICA_COUNT:-2}"
+    # ★ 2026-12-17：主槽若**未**声明副本数 ⇒ 主槽池上限**不按副本分摊**
+    #   （db/db.go:105 只在 replicas > 1 时分摊；且显式 LLM_GATEWAY_DB_MAX_CONNS
+    #    视为「每副本上限」不再分摊）⇒ 双副本总预算 = 主槽**满额** + 副节点 N，
+    #    与「按副本分摊」的意图不一致（211 实测：主槽未声明 ⇒ 不分摊）。
+    #   ★ 脚本**不改**主槽 env（那是运维事实源），只在此提醒。
+    if ! grep -qE "^[[:space:]]*(export[[:space:]]+)?LLM_GATEWAY_REPLICA_COUNT=" "$_gw_env_file" 2>/dev/null; then
+      warn "主槽 env（$_gw_env_file）未声明 LLM_GATEWAY_REPLICA_COUNT ⇒ 主槽连接池不按副本分摊（吃满单副本上限）⇒ 双副本总预算 ≈ 主槽满额 + 副节点 ${DD_SECONDARY_DB_MAX_CONNS:-10}；建议在主槽 env 设 LLM_GATEWAY_REPLICA_COUNT=${DD_REPLICA_COUNT:-2}（并保持不设 LLM_GATEWAY_DB_MAX_CONNS，让它真的分摊）"
+    fi
     # ★ 路径必须是**容器内路径**（网关进程在容器里 mkdir）：data-s 挂载点 =
     #   /app/data ⇒ 归档/索引落 /app/data 下。首版写了宿主绝对路径
     #   /opt/kaixuan/... ⇒ 容器内 mkdir /opt/kaixuan 权限拒绝 ⇒ os.Exit(1)

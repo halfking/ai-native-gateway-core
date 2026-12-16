@@ -52,6 +52,17 @@ func setupLicenseAndCoreDeps(dbConn *db.DB, processStartedAt time.Time) (
 	resolver *resolve.Resolver, auditSink *audit.MultiSink, upClient *upstream.Client,
 	pools *pool.PoolManager, chatHandler *streaming.ChatHandler, stopTokenRefreshDaemon context.CancelFunc) {
 
+	// ★ 2026-12-17（211 停机期 panic 的根因）：具名返回值默认是 **nil**，而
+	//   main 侧 `defer stopTokenRefreshDaemon()` 是**无条件**的 ⇒ 未设
+	//   LICENSE_AUTHORITY_URL 时（211 实测：LICENSE_* 键数 0、启动日志
+	//   "token refresh daemon disabled (LICENSE_AUTHORITY_URL not set)"）
+	//   main 返回时会调用一个 **nil 函数值** ⇒ SIGSEGV addr=0x0、栈只剩
+	//   main.main() 一帧且行号落在 main 收尾 `}`、退出码 2
+	//   （本机最小复现 `var f func(); defer f()` 四项特征逐项吻合）。
+	//   ⇒ 这里给一个 no-op 默认值，兑现本文件头「caller must defer it」的契约。
+	//   ★ 必须放在**任何分支之前**：它是默认值，后面的条件赋值才会覆盖它。
+	stopTokenRefreshDaemon = func() {}
+
 	// ── License enforcement (2026-07-12) ─────────────────────────────
 	// Verify license at startup. Failure enters restricted mode (warn only).
 	//
