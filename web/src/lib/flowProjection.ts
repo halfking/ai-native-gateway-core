@@ -36,7 +36,7 @@ export function projectScene(camera: PerspectiveCamera, space: Space, layout: Fl
     pin(node.id, space.anchors.get(node.id)!, core ? 0 : 28 * space.scale.get(node.id)!, core ? 170 : node.width)
   }
   space.stations.forEach((point, i) => {
-    pin('station:' + i, point, 57, 140)
+    pin('station:' + i, point, 57 * space.stationScale, 140)
   })
   const core = anchors.get(GATEWAY_CORE_ID)!
   const sockets = space.stations.map((_, i) => anchors.get('station:' + i)!)

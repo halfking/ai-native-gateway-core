@@ -10,7 +10,8 @@ export function makeBoard(space: Space) {
   const body = new Group()
   const tools = workshop()
   const { box, add, axle, hull, rim, recess, blue, seam, caution, white } = tools
-  const { board, half, stations, depth } = space
+  const { board, half, stations, stationScale, depth } = space
+  const deckHeight = 1.4
   body.position.copy(board)
   rigid.add(body)
   group.add(rigid)
@@ -26,7 +27,7 @@ export function makeBoard(space: Space) {
   slab(half - 6, depth - 4, 3, -24, blue)
   slab(half, depth, 18, -21, hull)
   slab(half, depth, 3, -3, rim)
-  slab(half - 4, depth - 4, 1.4, 0, recess)
+  slab(half - 4, depth - 4, deckHeight, 0, recess)
   for (const sign of [-1, 1]) {
     for (const d of [8, 13]) box(body, seam, 0, 2, sign * (depth - d), 2 * half - 44, .8, 1)
     for (let j = 0; j < 10; j++) {
@@ -68,12 +69,20 @@ export function makeBoard(space: Space) {
   const indicators = stations.map((point, i) => {
     const active = new Group()
     const mount = new Group()
-    active.position.copy(point)
-    mount.position.copy(point)
+    // Scale around the conveyor surface before batching the rigid parts.
+    const beltY = -12
+    for (const part of [mount, active]) {
+      part.position.copy(point)
+      part.position.y += beltY * (1 - stationScale)
+      part.scale.setScalar(stationScale)
+    }
     group.add(active)
     rigid.add(mount)
-    axle(mount, hull, 0, -36, 0, 64, 5)
-    box(mount, recess, 0, -13, 0, 69, 2, 50)
+    // The pedestal spans the deck and the underside of the scaled housing.
+    const baseY = board.y + deckHeight
+    const height = mount.position.y - 33 * stationScale - baseY
+    axle(rigid, hull, point.x, baseY + height / 2, point.z, 64 * stationScale, height)
+    box(mount, recess, 0, beltY - 1, 0, 69, 2, 50)
     return machine(GATEWAY_STATIONS[i], mount, active, tools)
   })
   tools.batch(rigid)

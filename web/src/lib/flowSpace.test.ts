@@ -2,17 +2,55 @@ import { describe, expect, it } from 'vitest'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { buildTopology } from './liveTopologyGraph'
 import { flowLayout } from './liveFlow'
+import { projectScene } from './flowProjection'
 import { createSpace, frameSpace, project, defaultView, moveView } from './flowSpace'
 
-function layout(width: number) {
+function layout(width: number, count = 15) {
   const graph = buildTopology({ nodes: [], now: 1, windowMs: 1000,
-    requests: Array.from({ length: 15 }, (_, i) => ({
+    requests: Array.from({ length: count }, (_, i) => ({
       request_id: String(i), agent_name: 'client' + i, model: 'm' + i, credential_id: i + 1,
     })),
   })
   return flowLayout(graph, width, 548)
 }
 describe('perspective request scene', () => {
+  it.each([[932, 342], [1280, 430]])('keeps provider readings inside %i × %i', (width, height) => {
+    const data = { ...layout(width, 1), height }
+    const point = data.points.find(p => p.column === 'provider')!
+    const pin = projectScene(new PerspectiveCamera(), createSpace(data), data, defaultView()).anchors.get(point.id)!
+    expect(pin.y + .75 * pin.size + 33).toBeLessThanOrEqual(height)
+  })
+  it.each([667, 844])('keeps the line legible on a %ipx landscape phone', width => {
+    const data = { ...layout(width, 4), height: 298 }
+    const space = createSpace(data)
+    expect(space.folded).toBe(false)
+    const camera = new PerspectiveCamera()
+    frameSpace(camera, space, defaultView())
+    const y = [...space.anchors.values()].map(point => project(point, camera, data).y)
+    expect(Math.min(...y)).toBeGreaterThanOrEqual(53)
+    expect(Math.max(...y) - Math.min(...y)).toBeGreaterThan(160)
+    expect(Math.max(...y)).toBeLessThan(260)
+  })
+  it.each([360, 1350])('projects smaller icons around the same anchors at %ipx', width => {
+    const data = layout(width, 1)
+    const space = createSpace(data)
+    const camera = new PerspectiveCamera()
+    const { anchors } = projectScene(camera, space, data, defaultView())
+    const right = new Vector3().setFromMatrixColumn(camera.matrixWorld, 0)
+    function checkPin(id: string, point: Vector3, radius: number) {
+      const pin = anchors.get(id)!
+      const edge = project(point.clone().addScaledVector(right, radius), camera, space)
+      expect(pin).toMatchObject(project(point, camera, space))
+      expect(pin.size).toBeCloseTo(edge.x - pin.x)
+      expect(pin.width).toBeGreaterThanOrEqual(44)
+    }
+    expect(space.scale.size).toBe(3)
+    for (const [id, scale] of space.scale) {
+      expect(scale).toBeCloseTo((space.folded ? 1.12 : 1.26) * .84)
+      checkPin(id, space.anchors.get(id)!, 28 * scale)
+    }
+    space.stations.forEach((point, i) => checkPin('station:' + i, point, 57 * .9))
+  })
   it.each([280, 344, 512, 928, 1400])('frames all anchors and routes on %ipx stages', width => {
     const data = layout(width)
     const space = createSpace(data)

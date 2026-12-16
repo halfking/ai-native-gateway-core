@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { Aim, Minus, Plus, RefreshLeft, RefreshRight, FullScreen } from '@element-plus/icons-vue'
+import { Aim, Minus, Plus, RefreshLeft, RefreshRight, Refresh } from '@element-plus/icons-vue'
 import type { Motion } from '../../lib/flowSpace'
 
 defineProps<{ focus?: boolean; zoom?: number }>()
@@ -26,7 +26,7 @@ const { t } = useI18n()
       <button type="button" :aria-label="t('liveTopology.flow.zoomIn')" :title="t('liveTopology.flow.zoomIn')"
         data-camera="in" @click="emit('move', { zoom: 1.25 })"><Plus /></button>
       <button type="button" :aria-label="t('liveTopology.flow.home')" :title="t('liveTopology.flow.home')"
-        data-camera="home" @click="emit('home', false)"><FullScreen /></button>
+        data-camera="home" @click="emit('home', false)"><Refresh /></button>
     </div>
   </div>
 </template>

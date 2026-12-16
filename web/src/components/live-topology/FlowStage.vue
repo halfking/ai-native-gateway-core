@@ -10,8 +10,11 @@ import { GATEWAY_STATIONS } from '../../lib/gatewayTrace'
 import type { Projection } from '../../lib/flowProjection'
 import FactoryStation from './FactoryStation.vue'
 import FactoryMonitor from './FactoryMonitor.vue'
+import FactoryServices from './FactoryServices.vue'
+import { factoryServices } from '../../lib/factoryServices'
 import type { Cue } from '../../lib/factoryPlayback'
 import FlowProcess from './FlowProcess.vue'
+import FlowViewport from './FlowViewport.vue'
 import FlowCamera from './FlowCamera.vue'
 import FlowTrace from './FlowTrace.vue'
 import TopologyCanvas from './TopologyCanvas.vue'
@@ -19,7 +22,7 @@ import FlowInspector from './FlowInspector.vue'
 import FlowLinks from './FlowLinks.vue'
 
 const props = defineProps<StageProps>()
-const emit = defineEmits<{ replay: []; 'select-node': [node: TopoNode | null]; 'select-module': [key: GatewayModuleKey] }>()
+const emit = defineEmits<{ replay: []; 'toggle-probe': []; 'select-node': [node: TopoNode | null]; 'select-module': [key: GatewayModuleKey] }>()
 const { t } = useI18n()
 const unavailable = ref(typeof WebGL2RenderingContext === 'undefined')
 const spatial = ref(!unavailable.value)
@@ -43,6 +46,8 @@ function pin(id: string) {
   }
 }
 const detail = ref('')
+const services = computed(() => factoryServices(props, observed.value, cue.value?.id === tracking.value ? cue.value : undefined, t))
+const service = computed(() => services.value.find(row => detail.value === 'service:' + row.key))
 const layout = computed(() => flowLayout(props.graph, size.value.width, size.value.height))
 const names = computed(() => new Map(layout.value.points.map(node => {
   if (node.id === GATEWAY_CORE_ID) return [node.id, t('liveTopology.gateway.title')]
@@ -101,7 +106,7 @@ function moduleDetail(key: GatewayModuleKey) {
 watch(() => props.selectedRequestId, id => { if (id) close() })
 watch(layout, ({ points, links }) => {
   const id = detail.value
-  if (id && id !== 'links' && !/^(module|station|rail):/.test(id) &&
+  if (id && id !== 'links' && !/^(module|station|rail|service):/.test(id) &&
     !points.some(n => n.id === id) && !links.some(l => l.id === id)) close()
 })
 
@@ -171,16 +176,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="flow-stage" :class="{ plane: !spatial }" :aria-label="t('liveTopology.flow.title')" @keydown.esc="close">
-    <header class="flow-bar">
-      <strong>{{ t(spatial ? 'liveTopology.flow.factory' : 'liveTopology.flow.title') }}</strong>
-      <span class="hint">{{ t('liveTopology.flow.hint') }}</span>
-      <button type="button" class="links" @click="inspect('links')">{{ t('liveTopology.flow.links') }} · {{ layout.links.length + (spatial ? GATEWAY_STATIONS.length - 1 : 0) }}</button>
-      <div class="switch">
-        <button type="button" :disabled="unavailable" :aria-pressed="spatial" @click="spatial = true">3D</button>
-        <button type="button" :aria-pressed="!spatial" @click="spatial = false">2D</button>
-      </div>
-    </header>
+  <FlowViewport v-model:spatial="spatial" :unavailable="unavailable"
+    :links="layout.links.length + (spatial ? GATEWAY_STATIONS.length - 1 : 0)"
+    @links="inspect('links')" @keydown.esc="close">
     <div v-if="unavailable" class="fallback" role="status">{{ t('liveTopology.flow.fallback') }}</div>
     <div ref="plot" class="plot">
       <slot name="docks" :width="size.width" />
@@ -192,7 +190,7 @@ onBeforeUnmount(() => {
         <span v-if="!layout.links.length && !projection?.focus" class="empty">{{ t('liveTopology.panel.empty') }}</span>
         <FactoryStation v-for="(station, i) in GATEWAY_STATIONS" :key="station" :station="station"
           :trace="observed" :running="cue?.station === i" :focus="projection?.focus"
-          :class="{ lit: detail === 'station:' + i }" :style="pin('station:' + i)" @click.stop="inspect('station:' + i)" />
+          :class="{ lit: detail === 'station:' + i || service?.station === station }" :style="pin('station:' + i)" @click.stop="inspect('station:' + i)" />
         <button v-for="point in layout.points" :key="point.id"
           class="device" :class="[point.column, { lit: illuminated.has(point.id) || detail === point.id }]"
           :data-flow-node="point.id" type="button"
@@ -209,8 +207,11 @@ onBeforeUnmount(() => {
         :direct-measured="directMeasured" :local-provider-codes="localProviderCodes"
         @select-node="select" @select-module="moduleDetail" @inspect="inspect" />
       <FlowInspector v-if="detail" :id="detail" :layout="layout" :stage="{ ...props, trace: observed }" :spatial="spatial" :label="label"
+        :service="service" @toggle-probe="emit('toggle-probe')"
         @close="close" @inspect="inspect" @filter="select" />
     </div>
+    <FactoryServices :rows="services" :selected="service?.key" :projection="projection" :size="size"
+      @inspect="inspect('service:' + $event)" />
     <FlowProcess v-if="spatial && projection?.focus" :trace="observed" @inspect="inspect" />
     <FlowTrace v-if="trace" :trace="trace" :live="live && spatial" @replay="emit('replay')" @inspect="inspect" />
     <FlowCamera v-if="spatial" :focus="projection?.focus" :zoom="projection?.zoom"
@@ -220,30 +221,16 @@ onBeforeUnmount(() => {
       <span>↑ {{ t('liveTopology.lane.fromProvider') }}</span>
       <small>{{ t('liveTopology.flow.timing') }}</small>
     </footer>
-  </section>
+  </FlowViewport>
 </template>
 
 <style scoped>
-.flow-stage {
-  display: flex; flex: 1; flex-direction: column; min-height: 665px;
-  overflow: hidden; border-radius: 14px; background: var(--kx-flow-surface); color: var(--kx-flow-text);
-  border: 1px solid var(--kx-flow-edge); font-size: 12px;
-}
-.flow-stage.plane { min-height: 980px; }
-.plane .plot { padding-top: 90px; }
-.flow-bar, footer, .switch { display: flex; align-items: center; gap: 8px; }
-.flow-bar { min-height: 44px; padding: 4px 12px; border-bottom: 1px solid var(--kx-flow-edge); }
-.flow-bar strong { font-size: 14px; white-space: nowrap; }
-.hint, small { color: var(--kx-flow-muted); font-size: 11px; }
-.links { margin-inline-start: auto; }
+footer { display: flex; align-items: center; }
+small { color: var(--kx-flow-muted); font-size: 11px; }
 button { font: inherit; border: 0; background: transparent; color: inherit; cursor: pointer; }
 button:focus-visible { outline: 2px solid var(--kx-flow-outbound); outline-offset: -2px; }
-.flow-bar button { border-radius: 6px; min-height: 32px; padding-inline: 8px; white-space: nowrap; }
-.switch { gap: 0; background: var(--kx-flow-control); border-radius: 6px; }
-.switch [aria-pressed=true] { color: var(--kx-flow-surface); background: var(--kx-flow-outbound); font-weight: 700; }
-.switch :disabled { cursor: default; opacity: .5; }
 .fallback { padding: 4px 12px; }
-.plot { position: relative; display: flex; flex-direction: column; flex: 1; min-height: clamp(600px, 70dvh, 1140px); color: var(--kx-text); container-type: inline-size; }
+.plot { position: relative; display: flex; flex-direction: column; flex: 1; min-height: var(--plot-min, clamp(600px, 70dvh, 1140px)); color: var(--kx-text); container-type: inline-size; }
 .space {
   position: absolute; inset: 0; overflow: clip; cursor: grab; touch-action: none; user-select: none; color: var(--kx-flow-text); isolation: isolate; direction: ltr;
   background:
@@ -282,11 +269,6 @@ footer span { color: var(--kx-flow-outbound); }
 footer span + span { color: var(--kx-flow-inbound); }
 footer small { margin-inline-start: auto; }
 @media (max-width: 768px) {
-  .flow-stage { min-height: 732px; }
-  .hint { display: none; }
-  .flow-bar { padding-inline: 4px; }
-  .flow-bar button { padding-inline: 8px; min-height: 40px; }
-  .flow-bar strong { font-size: 12px; white-space: normal; }
   .device { font-size: 11px; }
   footer { gap: 4px 12px; }
   footer small { margin-inline-start: 0; }

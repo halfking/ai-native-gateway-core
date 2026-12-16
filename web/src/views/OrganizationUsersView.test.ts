@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
+import common from '../locales/zh-CN/common'
 
 const routeState: { params: Record<string, string>; query: Record<string, string> } = {
   params: { orgId: '16' },
@@ -27,7 +28,7 @@ const i18n = createI18n({
     'zh-CN': {
       common: {
         users: '用户',
-        org: '组织',
+        terms: common.terms,
         noData: '暂无数据',
         loading: '加载中',
         actions: '操作',

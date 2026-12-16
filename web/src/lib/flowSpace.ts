@@ -20,9 +20,11 @@ export function moveView(view: View, delta: Motion) {
 // The conveyor doubles back on phones, keeping all six machine footprints
 // large enough to inspect. Paths, hit targets and the moving load share anchors.
 export function createSpace({ width, height, points, links }: FlowLayout) {
-  const folded = width < 700
+  const folded = width < 700 && !(width >= 640 && height < 440)
   const columns = folded ? 3 : GATEWAY_STATIONS.length
   const pitch = 166
+  const stationScale = .9
+  const deviceScale = .84
   const half = columns * pitch / 2
   const depth = folded ? 187 : 81
   const board = new Vector3(0, 0, -48)
@@ -49,7 +51,7 @@ export function createSpace({ width, height, points, links }: FlowLayout) {
       const k = i - (group.length - 1) / 2
       const arc = group.length < 3 ? 0 : (2 * k / (group.length - 1)) ** 2
       anchors.set(id, new Vector3(k * step + span * shift, y + arc * 9, z + arc * 26 - k * step * .18))
-      scale.set(id, MathUtils.clamp(step / 82, .73, folded ? 1.12 : 1.26))
+      scale.set(id, deviceScale * MathUtils.clamp(step / 82, .73, folded ? 1.12 : 1.26))
     })
   }
   anchors.set(GATEWAY_CORE_ID, core)
@@ -70,7 +72,7 @@ export function createSpace({ width, height, points, links }: FlowLayout) {
     const start = stations[i]
     return new CubicBezierCurve3(start, start.clone().lerp(end, 1 / 3), start.clone().lerp(end, 2 / 3), end)
   })
-  return { width, height, anchors, scale, board, pitch, stations, paths, rails, half, depth, folded }
+  return { width, height, anchors, scale, board, pitch, stations, stationScale, paths, rails, half, depth, folded }
 }
 
 export function project(v: Vector3, camera: PerspectiveCamera, size: { width: number; height: number }) {
@@ -106,8 +108,9 @@ export function frameSpace(camera: PerspectiveCamera, space: Space, view: View) 
   const top = Math.max(...ys), bottom = Math.min(...ys)
   const margin = Math.min(width * .054, 54)
   // Reserve a clear area for the two independently expanding request docks.
-  const above = view.focus ? 96 : 128
-  const below = view.focus ? 42 : 76
+  const compact = height < 440
+  const above = compact ? 66 : view.focus ? 96 : 128
+  const below = view.focus ? 42 : compact ? 54 : 76
   const fit = Math.min((2 - 4 * margin / width) / (right - left),
     2 * Math.max(.2, 1 - (above + below) / height) / (top - bottom))
   camera.zoom = fit * view.zoom

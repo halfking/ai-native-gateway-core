@@ -3,18 +3,21 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Close } from '@element-plus/icons-vue'
 import FlowTrace from './FlowTrace.vue'
+import MemoraQueue from './MemoraQueue.vue'
+import type { Service } from '../../lib/factoryServices'
 import { GATEWAY_STATIONS } from '../../lib/gatewayTrace'
 import type { FlowLayout, StageProps } from '../../lib/liveFlow'
 import { GATEWAY_CORE_ID, GATEWAY_MODULES, type TopoNode } from '../../types/liveTopology'
 
 const props = defineProps<{
   id: string
+  service?: Service
   layout: FlowLayout
   stage: StageProps
   spatial: boolean
   label: (id: string) => string
 }>()
-const emit = defineEmits<{ inspect: [id: string]; close: []; filter: [node: TopoNode] }>()
+const emit = defineEmits<{ inspect: [id: string]; close: []; filter: [node: TopoNode]; 'toggle-probe': [] }>()
 const { t } = useI18n()
 const panel = ref<HTMLElement>()
 const node = computed(() => props.layout.points.find(p => p.id === props.id))
@@ -30,6 +33,7 @@ const stations = computed(() => {
   return GATEWAY_STATIONS.slice(Number(index), Number(index) + (kind === 'rail' ? 2 : 1))
 })
 const title = computed(() => {
+  if (props.service) return t(`liveTopology.service.${props.service.key}`)
   if (stations.value.length) return stations.value.map(key => t(`liveTopology.flow.${key}`)).join(' → ')
   if (link.value) return props.label(link.value.from) + ' → ' + props.label(link.value.to)
   if (moduleKey.value) return t(`liveTopology.gateway.${moduleKey.value}`)
@@ -54,6 +58,36 @@ watch(() => props.id, focusPanel, { flush: 'post' })
       <strong>{{ title }}</strong>
       <button type="button" :aria-label="t('liveTopology.zoom.close')" @click="emit('close')"><Close /></button>
     </header>
+    <template v-if="service">
+      <p>{{ t(`liveTopology.service.${service.key}Info`) }}</p>
+      <dl v-if="service.key !== 'probe' || stage.showProbe">
+        <dt>{{ service.key === 'probe' ? t('liveTopology.service.origin') : t('liveTopology.service.request') }}</dt>
+        <dd>{{ service.reading || t('liveTopology.service.unknown') }}</dd>
+        <template v-if="service.key === 'intent' && stage.trace?.services?.confidence != null">
+          <dt>{{ t('liveTopology.service.confidence') }}</dt><dd>{{ Math.round(stage.trace.services.confidence * 100) }}%</dd>
+        </template>
+        <template v-if="service.key === 'probe' && stage.trace?.services?.probe?.attempt != null">
+          <dt>{{ t('liveTopology.service.attempt') }}</dt><dd>{{ stage.trace.services.probe.attempt }}</dd>
+        </template>
+        <template v-if="service.key === 'analysis' && stage.trace?.services?.source">
+          <dt>{{ t('liveStageTree.detail.field.errorSource') }}</dt><dd>{{ t(`liveTopology.service.${stage.trace.services.source}`) }}</dd>
+        </template>
+      </dl>
+      <strong>{{ t('liveTopology.service.window') }}</strong>
+      <dl>
+        <dt>{{ t(`liveTopology.service.${service.metric}`) }}</dt>
+        <dd>{{ service.count ?? service.reading ?? '—' }}</dd>
+        <template v-for="item of (service.key === 'intent' ? stage.selection?.autoTasks : [])" :key="item.type">
+          <dt>{{ item.type }}</dt><dd>{{ item.count }}</dd>
+        </template>
+      </dl>
+      <button v-if="service.key === 'probe'" type="button" data-service-probes role="switch" :aria-checked="!!stage.showProbe"
+        @click="emit('toggle-probe')">{{ t('liveTopology.filter.showProbe') }} <b>{{ stage.showProbe ? '✓' : '○' }}</b></button>
+      <MemoraQueue v-if="service.key === 'memora'" />
+      <button v-if="spatial && service.station" type="button" class="jump" @click="emit('inspect', 'station:' + GATEWAY_STATIONS.indexOf(service.station))">
+        {{ t(`liveTopology.flow.${service.station}`) }} ›
+      </button>
+    </template>
     <template v-if="stations.length">
       <section v-for="key of stations" :key="key">
         <strong v-if="stations.length > 1">{{ t(`liveTopology.flow.${key}`) }}</strong>
@@ -157,6 +191,7 @@ button:hover, .filter { border-color: var(--kx-primary); }
 dl { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
 dt, p { color: var(--kx-muted); }
+.jump { margin-block-start: 10px; }
 .modules, .links { display: grid; gap: 4px; margin-top: 8px; }
 .modules { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (pointer: coarse) { button { min-height: 44px; } }
