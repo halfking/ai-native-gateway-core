@@ -129,8 +129,10 @@ func (c *Client) GetOrganizations(ctx context.Context) ([]Organization, error) {
 // 仓内两处已在真机验过的同口径实现 ——
 // ① admin/plugin_config_casdoor_probe.go:129（探针端点）
 // ② admin/auth_config.go（分支提交 07864eeb33 的修正：Casdoor v2.63 无
-//    GET /api/get-app、client 凭据可访问的组织探活通道是
-//    /api/get-organization?id=<org>/0）
+//
+//	GET /api/get-app、client 凭据可访问的组织探活通道是
+//	/api/get-organization?id=<org>/0）
+//
 // ⇒ ⇒ 本实现与它们**保持一致**（★ 不改成 SDK 的 `admin/<name>` 形态 ——
 // ★ 那是 casdoorsdk 的 owner/name 约定、★ 与本仓实测口径不同 ★）。
 func (c *Client) GetOrganization(ctx context.Context, orgName string) (*Organization, error) {

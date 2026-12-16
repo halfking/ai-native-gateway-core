@@ -27,6 +27,14 @@
 
 set -uo pipefail
 
+# 2026-12-17（24h 审计轮）：接入仓内专用 Go 构建缓存（r1047 约定，
+# gocache_script_family_guard 门判据①——本脚本正文含 `go build` 字样
+# （腿 2 的 grep 形态锚）⇒ 被量具判入「编译型」作用域 ⇒ 按先例
+# （tests/anthropic_reasoning_trace_contract_test.sh 同款）接共享入口。
+# ★ 本脚本实际不执行 go 命令（只 grep 部署脚本的构建形态），此接线为
+# 满足量具作用域形态要求，无运行时副作用。
+export GOCACHE="$("$(git rev-parse --show-toplevel)/scripts/lib/gocache.sh" guard)" pipefail
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SEAMLESS="$ROOT/scripts/deploy-seamless.sh"
 

@@ -246,8 +246,8 @@ func (h *Handler) augmentUserStats(ctx context.Context, user *userInfo) {
 	} else {
 		// User doesn't exist in local database yet
 		// This is fine - they're in Casdoor but haven't logged in locally yet
-		slog.Debug("casdoor user not found in local database", 
-			"username", user.Username, 
+		slog.Debug("casdoor user not found in local database",
+			"username", user.Username,
 			"tenant", user.TenantID)
 	}
 }
@@ -275,8 +275,8 @@ func (h *Handler) listAllUsersFromCasdoor(ctx context.Context) ([]userInfo, erro
 	for _, org := range orgs {
 		orgUsers, err := h.listUsersFromCasdoor(ctx, org.Name)
 		if err != nil {
-			slog.Warn("failed to fetch users for organization", 
-				"org", org.Name, 
+			slog.Warn("failed to fetch users for organization",
+				"org", org.Name,
 				"error", err)
 			continue
 		}

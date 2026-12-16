@@ -27,15 +27,15 @@ type UsageStats struct {
 // GET /api/admin/billing/usage-stats?scope=tenant|org|user&tenant_id=...&org_id=...&user_id=...&start=YYYY-MM-DD&end=YYYY-MM-DD
 //
 // 2026-12-16 核实修复（监控面假数据）：原先返回硬编码模拟值
-//（total_requests=50000 / success_rate=98.5 / consumed_credits=1250.5），
+// （total_requests=50000 / success_rate=98.5 / consumed_credits=1250.5），
 // scope 过滤参数全是 `_ =` 空实现。现改从真实事实表 `usage_facts`
-//（现网 79 万行、按 occurred_at 分区）聚合：
+// （现网 79 万行、按 occurred_at 分区）聚合：
 //   - tenant: usage_facts.tenant_id = $tenant
 //   - org:    api_keys.owner_user → users(username,tenant_id) → users.org_id = $org
 //   - user:   api_keys.owner_user → users(username,tenant_id) → users.id = $user
 //
 // 时间范围缺省为最近 7 天（UTC）；显式给出 start/end 日期时按整日闭区间
-//（end 当日 24:00 为排他上界）。查不到数据返回全 0（真零，而不是假数）。
+// （end 当日 24:00 为排他上界）。查不到数据返回全 0（真零，而不是假数）。
 func (h *Handler) handleUsageStats(w http.ResponseWriter, r *http.Request) {
 	if h == nil || h.policyDB() == nil || isNilDB(h.policyDB()) {
 		respPkg.WriteJSONError(w, http.StatusServiceUnavailable, "database not configured", nil)
