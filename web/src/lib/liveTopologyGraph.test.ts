@@ -312,3 +312,22 @@ describe('buildTopology', () => {
     expect(graph.nodes.some((n) => n.id === 'cred:9')).toBe(false)
   })
 })
+
+it('keeps a rejected request on the client side even if a credential was reserved', () => {
+  const previous = liveStreamState.requests
+  const frame = { ts: new Date(NOW).toISOString(), request_id: 'r1', agent_name: 'claude-code',
+    credential_id: 7, model: 'm', status: 'rate_limited' as const, failure_stage: 'gateway' }
+  try {
+    liveStreamState.requests = [frame]
+    const topo = useLiveTopology({ now: () => NOW })
+    expect(topo.clientRequests.value.length).toBe(1)
+    expect(topo.providerResponses.value).toHaveLength(0)
+    expect(topo.graph.value.edges.map(e => e.id)).toEqual(['client:claude-code->gateway:core'])
+    expect(topo.edgePathFor('r1')).toEqual(['client:claude-code->gateway:core'])
+    liveStreamState.requests = [{ ...frame, failure_stage: 'upstream' }]
+    expect(topo.providerResponses.value).toHaveLength(1)
+    expect(topo.graph.value.edges).toHaveLength(3)
+  } finally {
+    liveStreamState.requests = previous
+  }
+})

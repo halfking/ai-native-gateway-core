@@ -89,6 +89,8 @@ export interface StageProps {
   highlightEdges: string[]
   selectedNodeId?: string
   selectedRequestId?: string
+  latestRequestId?: string
+  replayVersion?: number
   selectedModule?: GatewayModuleKey | null
   gatewayStats: Record<GatewayModuleKey, { count: number; errors: number }>
   plugins?: TopoPluginChip[]
