@@ -1050,7 +1050,7 @@ onMounted(() => {
   font-weight: 500;
   width: fit-content;
 }
-:global(html[data-theme='dark']) .status-active {
+:global(html[data-theme='dark'] .status-active) {
   /* 深色下 --success-soft 叠在主动模式卡片的 info-bg 上，--success-dark 仅 3.88:1；
      改用主题 --success（5.12:1），浅色仍用 --success-dark（5.88:1）。 */
   color: var(--success);

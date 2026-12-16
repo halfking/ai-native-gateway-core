@@ -203,6 +203,14 @@ function getUtilizationStyle(utilization: number | undefined): Record<string, st
     border: 1px solid var(--border);
     border-radius: 4px;
     box-shadow: var(--kx-shadow-xs);
+
+    // Element Plus 默认链接按钮用 --el-color-primary（亮色 #409eff ⇒ 2.78:1），
+    // 统一回落到应用语义主色（亮色 6.68:1 / 深色 5.1:1）。
+    :deep(.el-button.el-button--primary.is-link) {
+      --el-button-text-color: var(--accent);
+      --el-button-hover-link-text-color: var(--accent-h);
+      --el-button-active-color: var(--accent-h);
+    }
   }
 }
 </style>

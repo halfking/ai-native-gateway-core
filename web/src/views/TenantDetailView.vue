@@ -1521,8 +1521,8 @@ watch(() => route.params.tenantId, () => {
 .badge-green { background: var(--success-bg); color: var(--success-dark); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
 .badge-yellow { background: var(--warning-bg); color: var(--warning-dark); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
 .badge-gray { background: var(--bg); color: var(--muted); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
-:global(html[data-theme='dark']) .badge-red { color: var(--danger); }
-:global(html[data-theme='dark']) .badge-green { color: var(--success); }
+:global(html[data-theme='dark'] .badge-red) { color: var(--danger); }
+:global(html[data-theme='dark'] .badge-green) { color: var(--success); }
 
 .mono { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 12px; }
 .wallet-negative { color: var(--danger); font-weight: 600; }

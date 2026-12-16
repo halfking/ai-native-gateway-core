@@ -323,7 +323,7 @@ onUnmounted(() => {
   border-color: var(--success);
 }
 
-:global(html[data-theme='dark']) .compact-indicator.ok {
+:global(html[data-theme='dark'] .compact-indicator.ok) {
   /* 深色 success-soft 合成底上 --success-dark 仅 4.61:1，改用主题 --success（6.08:1）。 */
   color: var(--success);
 }
