@@ -9,9 +9,8 @@
 //   头部  区间统计面板（客户端+供应商+模型三组 + 请求数/token/成功率总量行，
 //         5分钟/1小时/当天，可折叠；2026-10-29 owner 口径：全页只有这一份统计，
 //         SSE 三块汇总退役；在途/排队等流程状态并入总量行）
-//   左    客户端请求逐条明细（聚合已上移头部）
-//   中    实时拓扑：客户端 → 网关核心 → 模型 → 供应端节点
-//   右    供应商端响应的请求（点行弹摘要浮层，「查看全景」开新窗）
+//   主区  全宽实时拓扑：客户端 → 网关核心 → 模型 → 供应端节点
+//   浮层  左上为客户端请求，右上为供应商响应。展开列表后点行查看摘要。
 //
 // 点选联动（owner 2026-10-29）：3D 详情中选择筛选或在 2D 直接点节点 ⇒ 左右
 // 两栏自动收敛到该节点（写入同一份 filters，与 URL 双向同步）；再点同一个
@@ -25,13 +24,14 @@ import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch, typ
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useLiveStream } from '../composables/useLiveStream'
-import { requestsRef, redisHealthyRef as redisHealthy, redisErrorRef as redisError, liveDataRevision, setLiveStreamWantProbe } from '../composables/liveStreamStore'
+import { connectionRef, initialDataReceivedRef, requestsRef, redisHealthyRef as redisHealthy, redisErrorRef as redisError, liveDataRevision, setLiveStreamWantProbe } from '../composables/liveStreamStore'
 import { useLiveTopology, type PanelEntry } from '../composables/useLiveTopology'
 import { newJourneys, type Journey } from '../lib/liveFlow'
 import { gatewayTrace, type GatewayTrace } from '../lib/gatewayTrace'
 import { externalEdges } from '../lib/flowFlight'
 import { openRequestDetailPage } from '../utils/openRequestDetailPage'
 import { isIdleMarker } from '../lib/liveStreamIdle'
+import FlowDock from '../components/live-topology/FlowDock.vue'
 import FlowStage from '../components/live-topology/FlowStage.vue'
 import ClientRequestPanel from '../components/live-topology/ClientRequestPanel.vue'
 import ProviderResponsePanel from '../components/live-topology/ProviderResponsePanel.vue'
@@ -47,7 +47,11 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 
-const { connection, initialDataReceived } = useLiveStream()
+const props = defineProps<{ preview?: boolean }>()
+// A local fixture must never subscribe to live traffic or be overwritten by a reconnect.
+const { connection, initialDataReceived } = import.meta.env.DEV && props.preview
+  ? { connection: connectionRef, initialDataReceived: initialDataReceivedRef }
+  : useLiveStream()
 const topo = useLiveTopology()
 
 // 2026-11-25（owner 指令）：阶段树菜单暂时隐藏 ⇒ /live 顶栏的页内入口与菜单
@@ -60,8 +64,8 @@ const selectedNodeId = ref<string | null>(null)
 const selectedRequestId = ref<string | null>(null)
 
 /**
- * 三栏整体全屏（owner2026-11-06）：用原生 Fullscreen API 把
- * .live-topology 本体推成全屏元素 —— 左中右三栏 +顶栏过滤 +
+ * 用原生 Fullscreen API 把 .live-topology 本体推成全屏元素，
+ * 包含拓扑、悬浮列表、顶栏过滤和
  * 头部统计作为一个整体占满视口，用于显示更多信息。ESC /系统手势退出。
  * 选原生 API而非 CSS覆盖层：element-plus 的 popper/overlay挂在
  * body 下、不进任何 CSS 全屏层（z-index竞赛不可赢）；退出即恢复原布局。
@@ -94,6 +98,10 @@ onUnmounted(() => {
  *  弹在左栏、点右栏请求 → 弹在右栏 —— 摘要跟着点击侧走，不跨屏搬运。 */
 const zoomEntry = ref<PanelEntry | null>(null)
 const zoomSide = ref<'left' | 'right'>('right')
+function onCollapse(side: 'left' | 'right') {
+  if (zoomSide.value === side) zoomEntry.value = null
+}
+
 /** 摘要浮层组件引用（左右两处共用一名：两处 v-if 互斥，同时最多存在一个）。 */
 const zoomPanelRef = ref<ComponentPublicInstance | null>(null)
 // Lifecycle frames can arrive after the request without changing the graph.
@@ -109,6 +117,7 @@ function lookupTrace(id: string) {
   }
   return trace.value
 }
+const latestRequestId = computed(() => topo.clientRequests.value.find(entry => !isIdleMarker(entry))?.requestId)
 const selectedTrace = computed(() => selectedRequestId.value ? lookupTrace(selectedRequestId.value) : undefined)
 const highlightEdges = computed(() => {
   if (selectedRequestId.value) {
@@ -269,12 +278,14 @@ function toggleSingle(list: readonly string[], value: string): string[] {
   return list.length === 1 && list[0] === value ? [] : [value]
 }
 
+const replayVersion = ref(0)
 function replaySelected() {
   const id = selectedRequestId.value
   if (!id) return
   const req = topo.requestById.value.get(id)
   const edges = topo.edgePathFor(id)
   if (!req || !edges.length) return
+  replayVersion.value++
   journeys.value = [{ id, edges, status: req.status ?? 'in_progress', isProbe: !!req.is_probe, trace: selectedTrace.value }]
 }
 
@@ -444,68 +455,69 @@ function onSelectModel(model: string) {
     </p>
 
     <div class="live-topology__body">
-      <div class="live-topology__left">
-        <ClientRequestPanel
-          class="live-topology__clients"
-          :requests="topo.clientRequests.value"
-          :active-request-id="selectedRequestId ?? undefined"
-          @zoom="(entry) => onZoomRequest(entry, 'left')"
-          @open-page="onOpenPage"
-        />
-        <RequestZoomPanel
-          v-if="zoomEntry && zoomSide === 'left'"
-          ref="zoomPanelRef"
-          :side="zoomSide"
-          :entry="zoomEntry"
-          :decisions="zoomDecisions"
-          @close="zoomEntry = null"
-          @open-page="onOpenPage"
-        />
-      </div>
-
-      <div class="live-topology__stage">
-        <FlowStage
-          :graph="topo.graph.value"
-          :journeys="journeys"
-          :trace="selectedTrace"
-          :lookup-trace="lookupTrace"
-          :live="live"
-          :highlight-edges="highlightEdges"
-          :selected-node-id="selectedNodeId ?? undefined"
-          :selected-request-id="selectedRequestId ?? undefined"
-          :selected-module="selectedModule"
-          :gateway-stats="topo.gatewayStats.value"
-          :plugins="topo.plugins.value"
-          :queue-depth="queueDepth"
-          :selection="topo.selectionStats.value"
-          :direct-measured="topo.localProviderCodes.value !== undefined"
-          :local-provider-codes="topo.localProviderCodes.value"
-          @replay="replaySelected"
-          @select-node="onSelectNode"
-          @select-module="onSelectModule"
-        />
-        <RoutingDecisionTimeline :decisions="decisions" />
-      </div>
-
-      <div class="live-topology__right">
-        <ProviderResponsePanel
-          :responses="topo.providerResponses.value"
-          :active-request-id="selectedRequestId ?? undefined"
-          @zoom="(entry) => onZoomRequest(entry, 'right')"
-          @open-page="onOpenPage"
-        />
-        <RequestZoomPanel
-          v-if="zoomEntry && zoomSide === 'right'"
-          ref="zoomPanelRef"
-          :side="zoomSide"
-          :entry="zoomEntry"
-          :decisions="zoomDecisions"
-          @close="zoomEntry = null"
-          @open-page="onOpenPage"
-        />
-      </div>
+      <FlowStage
+        :graph="topo.graph.value"
+        :journeys="journeys"
+        :trace="selectedTrace"
+        :lookup-trace="lookupTrace"
+        :live="live"
+        :highlight-edges="highlightEdges"
+        :selected-node-id="selectedNodeId ?? undefined"
+        :selected-request-id="selectedRequestId ?? undefined"
+        :latest-request-id="latestRequestId"
+        :replay-version="replayVersion"
+        :selected-module="selectedModule"
+        :gateway-stats="topo.gatewayStats.value"
+        :plugins="topo.plugins.value"
+        :queue-depth="queueDepth"
+        :selection="topo.selectionStats.value"
+        :direct-measured="topo.localProviderCodes.value !== undefined"
+        :local-provider-codes="topo.localProviderCodes.value"
+        @replay="replaySelected"
+        @select-node="onSelectNode"
+        @select-module="onSelectModule"
+      >
+        <template #docks="{ width }">
+          <FlowDock :width="width" :clients="topo.clientRequests.value" :providers="topo.providerResponses.value" @collapse="onCollapse">
+            <template #left>
+              <ClientRequestPanel
+                :requests="topo.clientRequests.value"
+                :active-request-id="selectedRequestId ?? undefined"
+                @zoom="(entry) => onZoomRequest(entry, 'left')"
+                @open-page="onOpenPage"
+              />
+              <RequestZoomPanel
+                v-if="zoomEntry && zoomSide === 'left'"
+                ref="zoomPanelRef"
+                :side="zoomSide"
+                :entry="zoomEntry"
+                :decisions="zoomDecisions"
+                @close="zoomEntry = null"
+                @open-page="onOpenPage"
+              />
+            </template>
+            <template #right>
+              <ProviderResponsePanel
+                :responses="topo.providerResponses.value"
+                :active-request-id="selectedRequestId ?? undefined"
+                @zoom="(entry) => onZoomRequest(entry, 'right')"
+                @open-page="onOpenPage"
+              />
+              <RequestZoomPanel
+                v-if="zoomEntry && zoomSide === 'right'"
+                ref="zoomPanelRef"
+                :side="zoomSide"
+                :entry="zoomEntry"
+                :decisions="zoomDecisions"
+                @close="zoomEntry = null"
+                @open-page="onOpenPage"
+              />
+            </template>
+          </FlowDock>
+        </template>
+      </FlowStage>
+      <RoutingDecisionTimeline :decisions="decisions" />
     </div>
-
   </div>
 </template>
 
