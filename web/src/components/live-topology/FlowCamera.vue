@@ -15,6 +15,7 @@ const { t } = useI18n()
     </button>
     <span class="mouse">{{ t('liveTopology.flow.orbit') }}</span>
     <span class="touch">{{ t('liveTopology.flow.touch') }}</span>
+    <slot />
     <div class="tools">
       <button type="button" :aria-label="t('liveTopology.flow.turnLeft')" :title="t('liveTopology.flow.turnLeft')"
         data-camera="left" @click="emit('move', { yaw: .32 })"><RefreshLeft /></button>

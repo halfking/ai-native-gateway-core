@@ -3,10 +3,13 @@ import {
   MeshBasicMaterial, Object3D, Line, PerspectiveCamera, FogExp2, Scene, SphereGeometry,
   TubeGeometry, Vector3, WebGLRenderer,
 } from 'three'
+import { makeServiceScene } from './serviceScene'
+import { SEGMENT_MS } from './liveFlow'
 import { makeBoard, makeFloor } from './flowBoard'
 import { createSpace, defaultView, moveView, type Motion, type Space } from './flowSpace'
 import { projectScene, type Projection } from './flowProjection'
 import { factorySample, queueFlight, reconcile, signalColor, type Flight, type Cue } from './factoryPlayback'
+import { serviceStation } from './factoryServices'
 import { GATEWAY_STATIONS, type GatewayTrace } from './gatewayTrace'
 import { bindFlowControls } from './flowControls'
 import { makeDevices, tint } from './flowSolids'
@@ -39,10 +42,10 @@ export function createFlowScene(canvas: HTMLCanvasElement, onChange: (value: Pro
   let view = defaultView()
   let external: Group
   let board: ReturnType<typeof makeBoard>
+  let services: ReturnType<typeof makeServiceScene>
   function position() {
     external.visible = !view.focus
-    onChange(projectScene(camera, space, layout, view))
-    draw(performance.now())
+    draw(performance.now(), true)
   }
   function move(motion: Motion) {
     moveView(view, motion)
@@ -72,6 +75,7 @@ export function createFlowScene(canvas: HTMLCanvasElement, onChange: (value: Pro
   let pinned = false
   let tracking = ''
   let observed: GatewayTrace | undefined
+  let projectedOrigin = serviceStation('analysis')
   let currentCue = ''
   let geometryKey = ''
   let highlight = new Set<string>()
@@ -98,7 +102,8 @@ export function createFlowScene(canvas: HTMLCanvasElement, onChange: (value: Pro
     objects.add(external)
     const device = makeDevices()
     board = makeBoard(space)
-    objects.add(board.group)
+    services = makeServiceScene(space)
+    objects.add(board.group, services.group)
     for (const node of points) {
       if (node.column === 'gateway') continue
       const obj = device(node.column)
@@ -141,11 +146,9 @@ export function createFlowScene(canvas: HTMLCanvasElement, onChange: (value: Pro
     layout = next
     highlight = new Set(active)
     const id = JSON.stringify([next.width, next.height, next.points.map(p => p.id), next.links.map(l => [l.id, l.sourceIds])])
-    if (geometryKey !== id) {
-      rebuild(next)
-      onChange(projectScene(camera, space, layout, view))
-      geometryKey = id
-    }
+    const changed = geometryKey !== id
+    if (changed) rebuild(next)
+    geometryKey = id
     for (const link of next.links) {
       const material = tubes.get(link.id)!
       const bright = highlighted(link)
@@ -153,7 +156,7 @@ export function createFlowScene(canvas: HTMLCanvasElement, onChange: (value: Pro
       material.color.setHex(bright ? 0xffdf86 : link.failure ? 0xff827d :
         link.from.startsWith('model:') ? tint.provider : link.from.startsWith('client:') ? tint.client : tint.model)
     }
-    draw(performance.now())
+    draw(performance.now(), changed)
   }
 
   function play(journeys: Journey[], replay = false) {
@@ -174,8 +177,8 @@ export function createFlowScene(canvas: HTMLCanvasElement, onChange: (value: Pro
     }
   }
 
-  function draw(now: number) {
-    if (document.hidden || !layout) return
+  function draw(now: number, reproject = false) {
+    if (!layout || (document.hidden && !reproject)) return
     let count = 0, load = 0
     let cue: Cue | undefined
     const drives = board.indicators.map(() => 0)
@@ -183,6 +186,7 @@ export function createFlowScene(canvas: HTMLCanvasElement, onChange: (value: Pro
     const alarm = observed?.limitOrigin ? 0xffa22c : 0xff6058
     for (const signal of board.signals) signal.show(false)
     for (const light of board.indicators) light.lamp.color.copy(light.idle)
+    services.reset()
     let held = -1
     for (let i = flights.length - 1; i >= 0; i--) {
       const { journey, start } = flights[i]
@@ -209,6 +213,10 @@ export function createFlowScene(canvas: HTMLCanvasElement, onChange: (value: Pro
       if (station >= 0) {
         drives[station] = Math.max(drives[station], Math.abs(sample.t * 2 - 1))
         board.indicators[station].lamp.color.copy(color)
+        // Join the last half of the incoming hop and first half of the next.
+        const t = sample.returning ? 1 - sample.t : sample.t
+        const phase = sample.stopped ? ((now - start) / SEGMENT_MS) % 1 : t < .5 ? t + .5 : t - .5
+        services.sample(journey.trace, station, sample.returning, sample.stopped, phase)
       }
       if (view.focus && !inside) continue
       const radius = tracked ? 14 : journey.isProbe ? 5 : 8
@@ -231,6 +239,13 @@ export function createFlowScene(canvas: HTMLCanvasElement, onChange: (value: Pro
         dots.setMatrixAt(count, particle.matrix)
         dots.setColorAt(count++, color)
       }
+    }
+    const branchTrace = services.error ?? observed
+    services.route(branchTrace)
+    const origin = serviceStation('analysis', branchTrace)
+    if (reproject || origin !== projectedOrigin) {
+      projectedOrigin = origin
+      onChange(projectScene(camera, space, layout, view, branchTrace))
     }
     const key = cue ? [tracking, cue.station, cue.returning, cue.retry, cue.stopped].join('|') : ''
     if (key !== currentCue) { currentCue = key; onCue(cue) }

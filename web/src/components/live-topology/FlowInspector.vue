@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { Close } from '@element-plus/icons-vue'
 import FlowTrace from './FlowTrace.vue'
 import MemoraQueue from './MemoraQueue.vue'
-import type { Service } from '../../lib/factoryServices'
+import { branchLabel, serviceKeys, serviceStation, type Service } from '../../lib/factoryServices'
 import { GATEWAY_STATIONS } from '../../lib/gatewayTrace'
 import type { FlowLayout, StageProps } from '../../lib/liveFlow'
 import { GATEWAY_CORE_ID, GATEWAY_MODULES, type TopoNode } from '../../types/liveTopology'
@@ -157,6 +157,9 @@ watch(() => props.id, focusPanel, { flush: 'post' })
         <button v-for="(key, i) of GATEWAY_STATIONS.slice(1)" :key="key" type="button"
           :data-rail-item="i" @click="emit('inspect', 'rail:' + i)">
           {{ t(`liveTopology.flow.${GATEWAY_STATIONS[i]}`) }} → {{ t(`liveTopology.flow.${key}`) }}
+        </button>
+        <button v-for="key in serviceKeys" :key="key" type="button" :data-branch-item="key" @click="emit('inspect', 'service:' + key)">
+          {{ branchLabel(key, serviceStation(key, stage.trace), t) }}
         </button>
       </template>
       <button v-for="l in id === 'links' ? layout.links : related" :key="l.id" type="button" @click="emit('inspect', l.id)">

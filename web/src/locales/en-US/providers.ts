@@ -67,6 +67,7 @@ export default {
       official: 'Official',
       unknown: 'Unknown',
       relay: 'Relay',
+      local: 'Local',
     },
     health: {
       healthy: 'Healthy',

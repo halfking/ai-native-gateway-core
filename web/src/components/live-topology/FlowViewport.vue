@@ -81,12 +81,12 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .flow-stage {
-  display: flex; flex: 1; flex-direction: column; min-height: 665px;
+  display: flex; flex: 1; flex-direction: column; min-height: var(--scene-min, 665px);
   overflow: hidden; border-radius: 14px; background: var(--kx-flow-surface); color: var(--kx-flow-text);
   border: 1px solid var(--kx-flow-edge); font-size: 12px;
 }
 .plane { min-height: 980px; --plot-min: 910px; }
-.plane :slotted(.plot) { padding-top: 90px; }
+.plane :slotted(.plot) { padding-top: 134px; }
 .flow-bar, .switch, .expand { display: flex; align-items: center; gap: 8px; }
 .flow-bar { min-height: 44px; padding: 4px 12px; border-bottom: 1px solid var(--kx-flow-edge); flex: none; }
 .flow-bar strong { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -132,12 +132,5 @@ button:focus-visible { outline: 2px solid var(--kx-flow-outbound); outline-offse
   }
   .is-fullscreen:not(.plane) :deep(:is(.mouse,.touch,footer,.monitor .track,.monitor .request,.station .name b)) { display: none; }
   .is-fullscreen:not(.plane) .flow-bar :is(strong,.hint,.expand span) { display: none; }
-  .is-fullscreen :deep(.services button) { min-height: 44px; padding-block: 1px; }
-  .is-fullscreen :deep(.docks) { --card-height: 44px; top: 4px; }
-  .is-fullscreen :deep(.docks .summary) { width: 26%; display: flex; padding: 4px; gap: 5px; }
-  .is-fullscreen :deep(.summary :is(.strip,.hint)) { display: none; }
-  .is-fullscreen :deep(.summary .total) { font-size: 15px; }
-  .is-fullscreen :deep(.monitor) { width: 42%; top: 4px; display: block; }
-  .is-fullscreen :deep(.monitor .motion) { max-width: 100%; }
 }
 </style>
