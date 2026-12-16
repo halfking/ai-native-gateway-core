@@ -49,7 +49,12 @@ func setupAuthAndMediaHandlers(dbConn *db.DB, cfg *config.Config, providerClient
 	*streaming.AudioTransformHandler, *streaming.ConverseHandler, *streaming.SummarizeHandler,
 	*streaming.ImagesGenerationsHandler, *streaming.VideosGenerationsHandler) {
 
-	var stopKeyStoreSync func() // 原 defer cancel() 的承接变量（见函数头注 1）
+	// ★ 2026-12-17：与 setupLicenseAndCoreDeps 的 stopTokenRefreshDaemon 同形 ——
+	//   main 侧是**无条件** `defer stopKeyStoreSync()`，而本变量原来默认 nil
+	//   （DB 未启用、或 LLM_GATEWAY_KEYSTORE_SYNC_INTERVAL=0 时都不会被赋值）
+	//   ⇒ 停机时同样会调用 nil 函数值 panic。
+	//   ⇒ 默认给 no-op，兑现头注 1「cancel func 随返回值带出、main 侧 defer」的契约。
+	stopKeyStoreSync := func() {} // 原 defer cancel() 的承接变量（见函数头注 1）
 
 	// ── 产出面局部声明（原 main() 侧 var；helper 内重建、return 带出，见头注 2）──
 	keyVerifier := authentication.NewKeyVerifier() // 原段首行 := 原样
