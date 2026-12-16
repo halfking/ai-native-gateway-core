@@ -21,13 +21,15 @@
 // **关键约束**：图、头部统计面板、左右两栏必须收敛到同一个
 // 过滤子集，否则用户会看到「图里没有、右栏却有」的矛盾画面。
 
-import { computed, nextTick, onMounted, onUnmounted, ref, watch, type ComponentPublicInstance } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch, type ComponentPublicInstance, type ComputedRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useLiveStream } from '../composables/useLiveStream'
 import { requestsRef, redisHealthyRef as redisHealthy, redisErrorRef as redisError, liveDataRevision, setLiveStreamWantProbe } from '../composables/liveStreamStore'
 import { useLiveTopology, type PanelEntry } from '../composables/useLiveTopology'
 import { newJourneys, type Journey } from '../lib/liveFlow'
+import { gatewayTrace, type GatewayTrace } from '../lib/gatewayTrace'
+import { externalEdges } from '../lib/flowFlight'
 import { openRequestDetailPage } from '../utils/openRequestDetailPage'
 import { isIdleMarker } from '../lib/liveStreamIdle'
 import FlowStage from '../components/live-topology/FlowStage.vue'
@@ -94,8 +96,28 @@ const zoomEntry = ref<PanelEntry | null>(null)
 const zoomSide = ref<'left' | 'right'>('right')
 /** 摘要浮层组件引用（左右两处共用一名：两处 v-if 互斥，同时最多存在一个）。 */
 const zoomPanelRef = ref<ComponentPublicInstance | null>(null)
+// Lifecycle frames can arrive after the request without changing the graph.
+// Cache by request so animation frames reuse the same snapshot until its data changes.
+const traces = new Map<string, ComputedRef<GatewayTrace | undefined>>()
+function lookupTrace(id: string) {
+  let trace = traces.get(id)
+  if (!trace) {
+    const request = computed(() => topo.requestById.value.get(id))
+    trace = computed(() => request.value && gatewayTrace(request.value, topo.decisionsFor(id)))
+    traces.set(id, trace)
+    if (traces.size > 128) traces.delete(traces.keys().next().value!)
+  }
+  return trace.value
+}
+const selectedTrace = computed(() => selectedRequestId.value ? lookupTrace(selectedRequestId.value) : undefined)
 const highlightEdges = computed(() => {
-  if (selectedRequestId.value) return topo.edgePathFor(selectedRequestId.value)
+  if (selectedRequestId.value) {
+    return externalEdges({
+      edges: topo.edgePathFor(selectedRequestId.value),
+      trace: selectedTrace.value,
+      status: selectedTrace.value?.status ?? 'in_progress',
+    })
+  }
   const id = selectedNodeId.value
   return id ? topo.graph.value.edges.filter(e => e.from === id || e.to === id).map(e => e.id) : []
 })
@@ -109,7 +131,7 @@ watch(topo.requestById, visible => {
     zoomEntry.value = topo.panelEntryFor(id)
   }
 })
-const journeys = ref<Journey[]>([])
+const journeys = shallowRef<Journey[]>([])
 /** 点网关模块 → 高亮该格（纯视觉聚焦，不改变过滤子集）。 */
 const selectedModule = ref<GatewayModuleKey | null>(null)
 
@@ -193,6 +215,7 @@ onMounted(() => {
 
 const live = computed(() => connection.value === 'open' && initialDataReceived.value)
 const seen = new Map<string, string>()
+
 // Even when two filters share the same edge, an old flight belongs to its original subset.
 watch(() => JSON.stringify(topo.filters.value), () => { journeys.value = [] })
 watch([topo.requestById, live], ([visible, connected]) => {
@@ -201,7 +224,9 @@ watch([topo.requestById, live], ([visible, connected]) => {
     return
   }
   const batch = newJourneys(requestsRef.value, seen, visible)
-  if (batch.length && !document.hidden) journeys.value = batch
+  if (batch.length && !document.hidden) {
+    journeys.value = batch.map(journey => ({ ...journey, trace: lookupTrace(journey.id) }))
+  }
 }, { immediate: true })
 
 function onSelectNode(node: TopoNode | null) {
@@ -244,12 +269,13 @@ function toggleSingle(list: readonly string[], value: string): string[] {
   return list.length === 1 && list[0] === value ? [] : [value]
 }
 
-function onSelectRequest(requestId: string) {
-  selectedRequestId.value = requestId
-  const path = topo.edgePathFor(requestId)
-  const req = topo.requestById.value.get(requestId)
-  if (req && path.length) journeys.value = [{ id: requestId, edges: path, status: req.status ?? 'in_progress', isProbe: !!req.is_probe }]
-  selectedNodeId.value = null
+function replaySelected() {
+  const id = selectedRequestId.value
+  if (!id) return
+  const req = topo.requestById.value.get(id)
+  const edges = topo.edgePathFor(id)
+  if (!req || !edges.length) return
+  journeys.value = [{ id, edges, status: req.status ?? 'in_progress', isProbe: !!req.is_probe, trace: selectedTrace.value }]
 }
 
 /**
@@ -267,7 +293,11 @@ function onZoomRequest(entry: PanelEntry, side: 'left' | 'right') {
   // but never navigate as if this were a real request id.
   zoomEntry.value = entry
   zoomSide.value = side
-  if (!isIdleMarker(entry)) onSelectRequest(entry.requestId)
+  // Both panels emit zoom. Listening to the client's additional select-request would play it twice.
+  if (isIdleMarker(entry)) return
+  selectedRequestId.value = entry.requestId
+  selectedNodeId.value = null
+  replaySelected()
 }
 
 /** 浮层出现后保证它落在视野内（2026-11-01 量具盲区轮）。浮层锚在列的
@@ -419,7 +449,6 @@ function onSelectModel(model: string) {
           class="live-topology__clients"
           :requests="topo.clientRequests.value"
           :active-request-id="selectedRequestId ?? undefined"
-          @select-request="onSelectRequest"
           @zoom="(entry) => onZoomRequest(entry, 'left')"
           @open-page="onOpenPage"
         />
@@ -438,6 +467,8 @@ function onSelectModel(model: string) {
         <FlowStage
           :graph="topo.graph.value"
           :journeys="journeys"
+          :trace="selectedTrace"
+          :lookup-trace="lookupTrace"
           :live="live"
           :highlight-edges="highlightEdges"
           :selected-node-id="selectedNodeId ?? undefined"
@@ -449,6 +480,7 @@ function onSelectModel(model: string) {
           :selection="topo.selectionStats.value"
           :direct-measured="topo.localProviderCodes.value !== undefined"
           :local-provider-codes="topo.localProviderCodes.value"
+          @replay="replaySelected"
           @select-node="onSelectNode"
           @select-module="onSelectModule"
         />
@@ -459,7 +491,6 @@ function onSelectModel(model: string) {
         <ProviderResponsePanel
           :responses="topo.providerResponses.value"
           :active-request-id="selectedRequestId ?? undefined"
-          @select-request="onSelectRequest"
           @zoom="(entry) => onZoomRequest(entry, 'right')"
           @open-page="onOpenPage"
         />

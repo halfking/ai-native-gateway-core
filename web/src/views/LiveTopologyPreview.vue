@@ -121,6 +121,14 @@ function buildRequests(): LiveRequest[] {
 
 function buildActions(): Map<string, ActionEvent[]> {
   const map = new Map<string, ActionEvent[]>()
+  // DEV-only example of ordered, partial telemetry for the in-flight request.
+  map.set('preview-inflight-1', [
+    { seq: 1, action: 'arrive', stage_category: 'routing' },
+    { seq: 2, action: 'route_resolved', stage_category: 'routing' },
+    { seq: 3, action: 'model_enqueued', stage_category: 'routing', queue_depth: 2 },
+    { seq: 4, action: 'node_selected', stage_category: 'routing' },
+    { seq: 5, action: 'upstream_request', stage_category: 'llm' },
+  ])
   const target = liveStreamState.requests.find((r) => r.credential_id === 10)?.request_id
   if (!target) return map
   map.set(target, [
