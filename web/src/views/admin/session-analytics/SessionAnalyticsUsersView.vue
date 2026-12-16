@@ -529,10 +529,10 @@ onMounted(() => {
 }
 
 .top-users-section {
-  background: var(--kx-bg-card, #fff);
+  background: var(--card);
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 24px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
 }
 
 .section-header {
@@ -548,7 +548,7 @@ onMounted(() => {
   font-size: 18px;
   font-weight: 600;
   margin: 0;
-  color: var(--kx-text-primary, #303133);
+  color: var(--text);
 }
 
 .section-actions {
@@ -565,24 +565,24 @@ onMounted(() => {
 
 .sa-range__label {
   font-size: 14px;
-  color: var(--kx-text-secondary, #606266);
+  color: var(--muted);
   white-space: nowrap;
 }
 
 .sa-btn {
   padding: 8px 16px;
-  border: 1px solid var(--kx-border-base, #dcdfe6);
+  border: 1px solid var(--border);
   border-radius: 4px;
-  background: var(--kx-bg-base, #fff);
-  color: var(--kx-text-primary, #303133);
+  background: var(--card);
+  color: var(--text);
   font-size: 14px;
   cursor: pointer;
   transition: all 0.2s;
 }
 
 .sa-btn:hover:not(:disabled) {
-  border-color: var(--kx-primary, #409eff);
-  color: var(--kx-primary, #409eff);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .sa-btn:disabled {
@@ -593,10 +593,10 @@ onMounted(() => {
 .sa-note {
   margin: 0 0 16px 0;
   padding: 12px;
-  background: var(--kx-bg-light, #f5f7fa);
+  background: var(--bg);
   border-radius: 4px;
   font-size: 13px;
-  color: var(--kx-text-secondary, #606266);
+  color: var(--muted);
 }
 
 /* ★ 2026-11-23 审计轮（P1-3）：深链带来的任务过滤必须**可见**
@@ -618,27 +618,27 @@ onMounted(() => {
 .sa-table td {
   padding: 12px 16px;
   text-align: left;
-  border-bottom: 1px solid var(--kx-border-lighter, #e4e7ed);
+  border-bottom: 1px solid var(--border);
 }
 
 .sa-table th {
-  background: var(--kx-bg-light, #f5f7fa);
+  background: var(--bg);
   font-weight: 600;
   font-size: 14px;
-  color: var(--kx-text-primary, #303133);
+  color: var(--text);
 }
 
 .sa-table td {
   font-size: 14px;
-  color: var(--kx-text-regular, #606266);
+  color: var(--text);
 }
 
 .sa-table tbody tr:hover {
-  background: var(--kx-bg-lighter, #fafafa);
+  background: var(--row-hover);
 }
 
 .sa-link {
-  color: var(--kx-primary, #409eff);
+  color: var(--accent);
   background: none;
   border: none;
   padding: 0;
@@ -649,7 +649,7 @@ onMounted(() => {
 }
 
 .sa-link:hover {
-  color: var(--kx-primary-light, #66b1ff);
+  color: var(--accent-h);
   text-decoration: underline;
 }
 
@@ -657,7 +657,7 @@ onMounted(() => {
   margin-top: 16px;
   text-align: center;
   padding-top: 16px;
-  border-top: 1px solid var(--kx-border-lighter, #e4e7ed);
+  border-top: 1px solid var(--border);
 }
 
 .view-all-link .sa-link {
@@ -676,7 +676,7 @@ onMounted(() => {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(255, 255, 255, 0.9);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -688,8 +688,8 @@ onMounted(() => {
 .loading-spinner {
   width: 24px;
   height: 24px;
-  border: 3px solid var(--kx-border-base, #dcdfe6);
-  border-top-color: var(--kx-primary, #409eff);
+  border: 3px solid var(--border);
+  border-top-color: var(--accent);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
@@ -700,7 +700,7 @@ onMounted(() => {
 
 .loading-text {
   font-size: 14px;
-  color: var(--kx-text-secondary, #606266);
+  color: var(--muted);
 }
 
 /* ── 多级看板范围行（2026-12-02 用户综合信息轮） ─────────────────── */

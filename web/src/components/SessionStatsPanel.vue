@@ -647,7 +647,7 @@ defineExpose({
 .alert-danger { background: var(--danger-bg); border: 1px solid var(--danger-bd); color: var(--danger); }
 .alert-warn { background: var(--warning-bg, var(--kx-warning-bg, var(--surface-secondary))); border: 1px solid var(--warning-bd, var(--kx-warning-border, var(--border))); color: var(--warning, var(--kx-warning, var(--text))); }
 .alert-meta { font-size: 12px; opacity: 0.85; }
-.alert-retry { padding: 4px 12px; border: 1px solid var(--danger-bd); border-radius: 4px; background: white; cursor: pointer; }
+.alert-retry { padding: 4px 12px; border: 1px solid var(--danger-bd); border-radius: 4px; background: var(--card); color: var(--danger); cursor: pointer; }
 .secondary-kpi-row {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 16px; margin-bottom: 16px; width: 100%;

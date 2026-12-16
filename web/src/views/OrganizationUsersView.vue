@@ -82,10 +82,10 @@ function formatUtilization(value: number | undefined): string {
 // ★ 阈值同步到 0–100 口径：原阈值 0.5 / 0.8 是按 0–1 写的，
 //   配 0–100 的数据 ⇒ 恒落第一档（绿）⇒ 超限也显示绿色。
 function getUtilizationStyle(utilization: number | undefined): Record<string, string> {
-  if (utilization === undefined || utilization === null) return { color: '#909399' }
-  if (utilization < 50) return { color: '#67C23A' }
-  if (utilization < 80) return { color: '#E6A23C' }
-  return { color: '#F56C6C' }
+  if (utilization === undefined || utilization === null) return { color: 'var(--muted)' }
+  if (utilization < 50) return { color: 'var(--success)' }
+  if (utilization < 80) return { color: 'var(--warning)' }
+  return { color: 'var(--danger)' }
 }
 </script>
 
@@ -161,7 +161,7 @@ function getUtilizationStyle(utilization: number | undefined): Record<string, st
 
     .subtitle {
       margin: 0;
-      color: #909399;
+      color: var(--muted);
       font-size: 14px;
     }
   }
@@ -169,10 +169,10 @@ function getUtilizationStyle(utilization: number | undefined): Record<string, st
   .error-box {
     padding: 12px;
     margin-bottom: 16px;
-    background-color: #fef0f0;
-    border: 1px solid #fde2e2;
+    background-color: var(--danger-soft);
+    border: 1px solid var(--danger-bd);
     border-radius: 4px;
-    color: #f56c6c;
+    color: var(--danger);
   }
 
   .loading-container,
@@ -184,9 +184,10 @@ function getUtilizationStyle(utilization: number | undefined): Record<string, st
   }
 
   .table-container {
-    background: white;
+    background: var(--card);
+    border: 1px solid var(--border);
     border-radius: 4px;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+    box-shadow: var(--kx-shadow-xs);
   }
 }
 </style>
