@@ -1,20 +1,24 @@
 <script setup lang="ts">
-// RequestRateLimitPanel — 「命中 API Key 限流闸」时的分析与快捷处置卡。
+// RequestRateLimitPanel — 「命中限流/限速闸」时的成因分析与快捷处置卡。
 //
-// 触发条件（任一成立即显示）：
+// 触发条件（任一成立即显示，判定集中在 apiKeyRateLimit.ts）：
 //   ① 链路里有**被拒**的 rate_limit_check 事件（status=failed 或 details.passed=false）
-//   ② 请求账本 request_status='rate_limited'
-//   ③ error_kind ∈ {rate_limit_exceeded, tpm_limit_exceeded, concurrent_limit_exceeded, key_throttled}
-//   ④ failure_detail_code ∈ {gw_rpm_exceeded, gw_tpm_exceeded}
-//   —— 判定口径集中在 apiKeyRateLimit.ts（概览页与流程 Trace 页签共用一份）。
+//   ② 请求账本 error_kind ∈ 限流码家族（写入侧真值）
+//   ③ 请求账本 failure_detail_code ∈ 网关侧限流明细码（gw_ 前缀）
+//   ④ 请求账本 request_status='rate_limited'（投影列兜底）
+//
+// ★ 为什么卡片要**逐类成因**（而不是一句「被限流了」）：
+//   request_status='rate_limited' 这一个标签下面混着**九类成因**（完整清单见
+//   apiKeyRateLimit.ts 头注释，含各自的 HTTP 状态码与账本码）：其中只有**三类**
+//   属于「这把 Key 的限额闸」（请求数闸 / token 预算闸 / 它的排队准入面）；
+//   其余是上游 429、入口容量、会话 loop guard、整把 Key 限速……
+//   ⇒ 一律说成「命中 RPM 闸」会把处置带偏（去调一把根本没被限的 Key）。
 //
 // 卡片回答三个问题：
-//   ① 命中的是**哪一道闸**（RPM 请求数闸 / TPM token 预算闸 / 排队准入闸 / 并发闸）
-//   ② **这个 Key 当时的限流情况**（拒绝时刻的限额 / 剩余 / 窗口重置 + 该 Key 的限额配置）
-//   ③ 接下来**怎么办**（分析 + 处置建议 + 一键跳到该 Key 的设置页）
-//
-// ★ 「未能判定具体闸」是一个**合法结论**，不是兜底偷懒：reason 字段是
-//   2026-12-16 才补进 trace 事件的 ⇒ 早于该版本的链路行没有闸类型。
+//   ① 命中的是**哪一类成因**（apiKeyRateLimit.resolveRateLimitCause 逐级降级判）
+//   ② **这个 Key 当时的限流情况**（拒绝时刻的限额 / 剩余 / 窗口重置 +
+//      该 Key 的限额配置 RPM / TPM / 并发）
+//   ③ 接下来**怎么办**（逐成因的分析 + 处置建议 + 快捷跳到 Key 设置页）
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -25,8 +29,9 @@ import {
   findBlockedRateLimitEvent,
   isRateLimited,
   readRateLimitSnapshot,
-  resolveRateLimitGate,
+  resolveRateLimitCause,
   type LimitKind,
+  type RateLimitCause,
 } from './apiKeyRateLimit'
 
 const props = defineProps<{
@@ -55,12 +60,9 @@ const { key } = useApiKeyInfo(keyId)
  * 链路里是否有**被拒**的限流闸事件。
  *
  * ★ 这个区分决定首句能不能说「被该 Key 的限流闸拒绝」：
- *   · 有 ⇒ 确实是网关自己的闸拒的（trace.stage.rate_limit_check 被拒）；
- *   · 没有 ⇒ 只有账本口径（request_status='rate_limited' 等）⇒
- *     而 request_status 的投影口径里 **status_code=429 也会落成
- *     rate_limited**（db/request_logs_view_schema.go 的 824 迁移）
- *     ⇒ 可能命中的根本不是这个 Key 的闸（上游 429 / 并发闸 / 团队预算 /
- *     模态限流）⇒ 首句必须留余地，不能一口咬定。
+ *   · 有 ⇒ 确实是网关自己的 key 限额闸拒的（trace.stage.rate_limit_check 被拒）；
+ *   · 没有 ⇒ 只有账本口径 ⇒ 而账本的 rate_limited 标签下混着上游 429 /
+ *     入口容量 / loop guard / 整把 Key 限速 ⇒ 首句必须留余地。
  */
 const hasBlockedTraceEvent = computed(() => event.value != null)
 
@@ -73,13 +75,21 @@ const triggered = computed(() =>
   }),
 )
 
-const gate = computed(() =>
-  resolveRateLimitGate({
+const cause = computed(() =>
+  resolveRateLimitCause({
     event: event.value,
     failureDetailCode: props.failureDetailCode,
     errorKind: props.errorKind,
   }),
 )
+
+/** 账本口径的原始码（给人看的证据，不做翻译）。 */
+const ledgerCode = computed(() => {
+  const ek = (props.errorKind || '').trim()
+  const dc = (props.failureDetailCode || '').trim()
+  if (ek && dc) return `${ek} · ${dc}`
+  return ek || dc || '—'
+})
 
 const introText = computed(() =>
   hasBlockedTraceEvent.value
@@ -87,8 +97,8 @@ const introText = computed(() =>
     : t('requestDetail.rateLimit.introLedger'),
 )
 
-const gateLabel = computed(() => {
-  switch (gate.value) {
+function causeLabel(c: RateLimitCause): string {
+  switch (c) {
     case 'rpm':
       return t('requestDetail.rateLimit.gates.rpm')
     case 'tpm':
@@ -97,10 +107,18 @@ const gateLabel = computed(() => {
       return t('requestDetail.rateLimit.gates.queue')
     case 'concurrent':
       return t('requestDetail.rateLimit.gates.concurrent')
+    case 'key-throttled':
+      return t('requestDetail.rateLimit.gates.keyThrottled')
+    case 'session-loop':
+      return t('requestDetail.rateLimit.gates.sessionLoop')
+    case 'ingress':
+      return t('requestDetail.rateLimit.gates.ingress')
+    case 'upstream':
+      return t('requestDetail.rateLimit.gates.upstream')
     default:
       return t('requestDetail.rateLimit.gates.unknown')
   }
-})
+}
 
 /** 拒绝时刻的限额（链路口径 = 当时生效的限额，可能是档位默认）。 */
 const snapshotLimit = computed(() => {
@@ -147,7 +165,7 @@ function limitText(kind: LimitKind): string {
 }
 
 const analysisText = computed(() => {
-  switch (gate.value) {
+  switch (cause.value) {
     case 'rpm':
       return t('requestDetail.rateLimit.analysisRpm', { limit: snapshotLimit.value })
     case 'tpm':
@@ -158,13 +176,21 @@ const analysisText = computed(() => {
       })
     case 'concurrent':
       return t('requestDetail.rateLimit.analysisConcurrent', { limit: snapshotLimit.value })
+    case 'key-throttled':
+      return t('requestDetail.rateLimit.analysisKeyThrottled')
+    case 'session-loop':
+      return t('requestDetail.rateLimit.analysisSessionLoop')
+    case 'ingress':
+      return t('requestDetail.rateLimit.analysisIngress')
+    case 'upstream':
+      return t('requestDetail.rateLimit.analysisUpstream')
     default:
-      return t('requestDetail.rateLimit.analysisUnknown')
+      return t('requestDetail.rateLimit.analysisUnknown', { code: ledgerCode.value })
   }
 })
 
 const adviceText = computed(() => {
-  switch (gate.value) {
+  switch (cause.value) {
     case 'rpm':
       return t('requestDetail.rateLimit.adviceRpm', { reset: snapshotReset.value })
     case 'tpm':
@@ -172,7 +198,15 @@ const adviceText = computed(() => {
     case 'queue':
       return t('requestDetail.rateLimit.adviceQueue', { reset: snapshotReset.value })
     case 'concurrent':
-      return t('requestDetail.rateLimit.adviceConcurrent')
+      return t('requestDetail.rateLimit.adviceConcurrent', { reset: snapshotReset.value })
+    case 'key-throttled':
+      return t('requestDetail.rateLimit.adviceKeyThrottled')
+    case 'session-loop':
+      return t('requestDetail.rateLimit.adviceSessionLoop')
+    case 'ingress':
+      return t('requestDetail.rateLimit.adviceIngress')
+    case 'upstream':
+      return t('requestDetail.rateLimit.adviceUpstream')
     default:
       return t('requestDetail.rateLimit.adviceUnknown')
   }
@@ -199,7 +233,7 @@ function openKeyRequests() {
   >
     <div class="head">
       <span class="title">{{ t('requestDetail.rateLimit.title') }}</span>
-      <span class="gate" data-testid="rate-limit-gate">{{ gateLabel }}</span>
+      <span class="gate" data-testid="rate-limit-cause">{{ causeLabel(cause) }}</span>
     </div>
 
     <p class="intro" data-testid="rate-limit-intro">{{ introText }}</p>
@@ -228,6 +262,10 @@ function openKeyRequests() {
       <div class="cell">
         <span class="lbl">{{ t('requestDetail.rateLimit.concurrent') }}</span>
         <span>{{ limitText('concurrent') }}</span>
+      </div>
+      <div class="cell cell--wide">
+        <span class="lbl">{{ t('requestDetail.rateLimit.ledger') }}</span>
+        <code data-testid="rate-limit-ledger">{{ ledgerCode }}</code>
       </div>
     </div>
 
@@ -285,6 +323,7 @@ function openKeyRequests() {
   display: flex; flex-direction: column; gap: 2px;
   font-size: 12px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px;
 }
+.cell--wide { grid-column: 1 / -1; }
 .lbl { color: var(--muted); font-size: 11px; }
 .block { margin: 0 0 6px; font-size: 12px; line-height: 1.5; display: flex; flex-direction: column; gap: 2px; }
 .muted { color: var(--muted); }
