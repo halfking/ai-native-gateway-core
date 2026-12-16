@@ -36,11 +36,11 @@ export function projectScene(camera: PerspectiveCamera, space: Space, layout: Fl
     pin(node.id, space.anchors.get(node.id)!, core ? 0 : 28 * space.scale.get(node.id)!, core ? 170 : node.width)
   }
   space.stations.forEach((point, i) => {
-    pin('station:' + i, point, Math.min(38, space.pitch * .39), 140)
+    pin('station:' + i, point, 57, 140)
   })
   const core = anchors.get(GATEWAY_CORE_ID)!
   const sockets = space.stations.map((_, i) => anchors.get('station:' + i)!)
-  // The gateway summary sits immediately below its four labels, including on
+  // The gateway summary sits immediately below the machine labels, including on
   // narrow screens where projecting the board centre would cover a station.
   const middle = sockets.filter(s => Math.abs(s.x - core.x) < 90)
   core.y = Math.max(core.y, ...middle.map(s => s.y + .8 * s.size + 39))
