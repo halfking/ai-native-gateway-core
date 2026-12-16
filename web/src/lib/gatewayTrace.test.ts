@@ -2,6 +2,76 @@ import { describe, expect, it } from 'vitest'
 import { GATEWAY_STATIONS, gatewayItinerary, gatewayTrace } from './gatewayTrace'
 
 describe('gateway trace', () => {
+  it('separates physical gates from measured stages and projects routing metrics from both wire formats', () => {
+    expect(GATEWAY_STATIONS).toEqual(['access', 'throttle', 'security', 'routing', 'queue', 'upstream'])
+    const selected = { action: 'credential_selected', candidates: '3', weight: 0 }
+    const trace = gatewayTrace({}, [
+      { action: 'sanitize_applied' }, selected,
+      { action: 'upstream_request', detail: { attempt: '2', candidates: '-1', weight: 'NaN' } },
+    ])
+    expect(trace.steps[0].station).toBe('security')
+    expect(trace.steps[1]).toMatchObject({ station: 'routing', candidates: 3, weight: 0 })
+    expect(trace.steps[2]).toMatchObject({ attempt: 2, candidates: undefined, weight: undefined })
+  })
+
+  it('locates gateway limits without manufacturing a throttle event', () => {
+    for (const request of [
+      { status: 'rate_limited', failure_stage: 'gateway' },
+      { status: 'rate_limited', error_kind: 'key_throttled' },
+      { status: 'failure', error_kind: 'rate_limit_exceeded' },
+      { status: 'failure', error_kind: 'key_concurrent_limit' },
+    ] as const) {
+      const trace = gatewayTrace(request, [])
+      expect(trace).toMatchObject({ stopped: true, stopStation: 'throttle', limitOrigin: 'gateway', dispatched: false })
+      expect(trace.steps).toEqual([])
+      expect(gatewayItinerary(trace)).toEqual(['access', 'throttle'])
+    }
+    const trace = gatewayTrace({}, [{ action: 'reply', detail: { status: 'rate_limited', error_kind: 'key_throttled' } }])
+    expect(trace.steps).toMatchObject([{ action: 'reply', station: 'throttle', tone: 'failure' }])
+  })
+
+  it('distinguishes explicit upstream limits, ambiguous limits and recovered attempts', () => {
+    const upstream = gatewayTrace({ status: 'failure', error_kind: 'upstream_rate_limited' }, [])
+    expect(upstream).toMatchObject({ limitOrigin: 'upstream', dispatched: true, stopped: false })
+    const sent = gatewayTrace({}, [{ action: 'upstream_request' }, { action: 'reply', status: 'failure', error_kind: 'rate_limit' }])
+    expect(sent.limitOrigin).toBe('upstream')
+    const unknown = gatewayTrace({ status: 'rate_limited' }, [])
+    expect(unknown).toMatchObject({ limitOrigin: 'unknown', dispatched: false, stopped: false })
+    expect(unknown.stopStation).toBeUndefined()
+    expect(gatewayItinerary(unknown)).toEqual(['access'])
+    const recovered = gatewayTrace({ status: 'success' }, [{ action: 'node_switch', error_kind: 'rate_limit' }])
+    expect(recovered.limitOrigin).toBeUndefined()
+  })
+
+  it('does not infer dispatch from an unrecognized error name or carry an old attempt across a switch', () => {
+    const unknown = gatewayTrace({ status: 'failure', error_kind: 'upstream_unknown' }, [])
+    expect(unknown.dispatched).toBe(false)
+    const retry = gatewayTrace({ status: 'in_progress', failure_stage: 'upstream' }, [
+      { action: 'upstream_request' }, { action: 'node_switch' }, { action: 'node_selected', attempt: 2 },
+    ])
+    expect(retry.dispatched).toBe(false)
+  })
+
+  it('separates security decisions from onward progress and localizes terminal error codes', () => {
+    for (const decision of ['need_approval', 'block']) {
+      const trace = gatewayTrace({}, [{ action: 'approval_decided', detail: { decision } }])
+      expect(trace).toMatchObject({ stopped: true, stopStation: 'security' })
+    }
+    const warning = gatewayTrace({ status: 'success' }, [
+      { action: 'injection_scored', detail: { decision: 'block' } }, { action: 'upstream_request' },
+    ])
+    expect(warning.stopped).toBe(false)
+    const pending = gatewayTrace({ status: 'in_progress' }, [
+      { action: 'injection_scored', detail: { decision: 'block' } }, { action: 'route_resolved' },
+    ])
+    expect(pending.stopped).toBe(false)
+    for (const [error_kind, station] of [
+      ['invalid_key', 'access'], ['session_audit_block', 'security'], ['no_candidate', 'routing'],
+    ]) {
+      expect(gatewayTrace({ status: 'failure', error_kind }, [])).toMatchObject({ stopped: true, stopStation: station })
+    }
+  })
+
   it('retains ordered events, repeated attempts and terminal timing without replaying the upstream on reply', () => {
     const actions = [
       { action: 'first_byte', seq: 5, detail: { ttfb_ms: '28' } },
@@ -35,19 +105,20 @@ describe('gateway trace', () => {
     expect(trace.steps[3].queueDepth).toBeUndefined()
     expect(trace.steps[4].ttfbMs).toBeUndefined()
     expect(trace.steps[5].latencyMs).toBeUndefined()
-    expect(gatewayItinerary(trace)).toEqual(GATEWAY_STATIONS)
+    expect(gatewayItinerary(trace)).toEqual(['access', 'security', 'routing', 'queue', 'upstream'])
   })
 
-  it('separates access rejection and routing failure from an upstream failure', () => {
+  it('separates security rejection and routing failure from an upstream failure', () => {
     const rejected = gatewayTrace({ status: 'failure' }, [
-      { action: 'arrive' }, { action: 'injection_scored', detail: { decision: 'block' } },
+      { action: 'arrive' }, { action: 'approval_decided', detail: { decision: 'block' } },
       { action: 'reply', status: 'failure' },
     ])
     expect(rejected.stopped).toBe(true)
     expect(rejected.steps[1].tone).toBe('failure')
-    expect(gatewayItinerary(rejected)).toEqual(['access'])
+    expect(gatewayItinerary(rejected)).toEqual(['access', 'security'])
     const blocked = gatewayTrace({}, [{ action: 'no_route' }, { action: 'reply', status: 'failure' }])
     expect(blocked.stopped).toBe(true)
+    expect(blocked.stopStation).toBe('routing')
     expect(gatewayItinerary(blocked)).toEqual(['access', 'routing'])
     const failed = gatewayTrace({ status: 'failure', failure_stage: 'upstream' }, [
       { action: 'upstream_request' }, { action: 'reply', error_kind: 'upstream_timeout' },
@@ -91,4 +162,16 @@ describe('gateway trace', () => {
     expect(trace.steps[1].tone).toBe('failure')
     expect(JSON.stringify(trace)).not.toContain('discard')
   })
+})
+
+it('prefers proven local exits over the fallback upstream classification', () => {
+  for (const error_kind of ['team_budget_exceeded', 'model_forbidden', 'model_forbidden_after_auto', 'billing_insufficient_balance', 'policy_violation']) {
+    const trace = gatewayTrace({ status: 'failure', failure_stage: 'upstream', error_kind }, [])
+    expect(trace).toMatchObject({ dispatched: false, stopped: true })
+  }
+  const trace = gatewayTrace({ status: 'failure', failure_stage: 'gateway', error_kind: 'internal_panic' }, [
+    { action: 'injection_scored', detail: { decision: 'block' } },
+  ])
+  expect(trace.stopStation).toBeUndefined()
+  expect(gatewayTrace({}, [{ action: 'model_switch', detail: { candidates_count: '0' } }]).steps[0].candidates).toBe(0)
 })
