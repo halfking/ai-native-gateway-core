@@ -2697,6 +2697,36 @@ dd_start_secondary() {
     printf '# 派生自 %s（主槽事实源）；身份面照抄，角色/连接池/本地状态三项显式覆盖\n' "$_gw_env_file"
     printf 'export LLM_GATEWAY_RUNTIME_ROLE=traffic-only\n'
     printf 'export LLM_GATEWAY_DB_MAX_CONNS=%q\n' "${DD_SECONDARY_DB_MAX_CONNS:-10}"
+    # ★ 2026-12-16 P1-5：副节点**不跑启动期 DDL**，只做 catalog 校验。
+    #
+    #   为什么：db.Open 的 ApplyMigrations 链里有大量「ALTER TABLE …
+    #   ADD COLUMN IF NOT EXISTS」⇒ **列已存在也要取 ACCESS EXCLUSIVE 锁**
+    #   ⇒ 主副**同时**启动时会在同一批热表上排队 ⇒ 锁等待放大 ⇒ 可能撞
+    #   角色级 statement_timeout（57014）⇒ boot 重试再撞 ⇒ postgres
+    #   disabled ⇒ **副节点起不来**。
+    #   ⇒ 多副本的正确形态：**主节点跑迁移，副节点只校验**。
+    #
+    #   ★ 迁移由部署序列执行：先跑 `gateway migrate`（主节点/独立一步），
+    #   再起副节点。副节点自己**不改 schema**。
+    #   ★ 逃生舱：DD_SECONDARY_RUN_MIGRATIONS=true 可让副节点也跑 DDL
+    #   （单节点调试时用）。
+    if [[ "${DD_SECONDARY_RUN_MIGRATIONS:-false}" == "true" ]]; then
+      warn "副节点将自行跑启动期 DDL（DD_SECONDARY_RUN_MIGRATIONS=true）—— 与主节点同时启动时会在热表上排队抢 ACCESS EXCLUSIVE 锁"
+    else
+      printf 'export LLM_GATEWAY_DB_MIGRATIONS_MODE=off\n'
+    fi
+    # ★ 2026-12-16 P1-3：声明副本数，让连接池上限**按副本分摊**。
+    #
+    #   池子上限是**每进程**的 ⇒ N 个副本 ⇒ 网关一家在 PG 上的总占用是 N 倍
+    #   ⇒ PG 是多服务共用实例时（211 实测 max_connections=500、当前 135 条
+    #   客户端连接、网关两实例占 31+20=51 条）⇒ 副本数变多会让网关总占用
+    #   线性膨胀 ⇒ ⇒ 必须分摊。
+    #
+    #   ★ 副节点默认声明 **2 个副本**（主 + 副）⇒ 每副本池上限减半
+    #     ⇒ 合计不变 ⇒ 不会因为加副本而多吃 PG 槽位。
+    #   ★ 第三次起副节点时，运维应把两个副节点都改成 3（或用
+    #     DD_REPLICA_COUNT 覆盖）⇒ 否则分摊基数仍按 2 算 ⇒ 总量会超出。
+    printf 'export LLM_GATEWAY_REPLICA_COUNT=%q\n' "${DD_REPLICA_COUNT:-2}"
     # ★ 路径必须是**容器内路径**（网关进程在容器里 mkdir）：data-s 挂载点 =
     #   /app/data ⇒ 归档/索引落 /app/data 下。首版写了宿主绝对路径
     #   /opt/kaixuan/... ⇒ 容器内 mkdir /opt/kaixuan 权限拒绝 ⇒ os.Exit(1)
@@ -2740,7 +2770,7 @@ dd_start_secondary() {
       _line="${_line#export }"
       _key="${_line%%=*}"
       case "$_key" in
-        LLM_GATEWAY_RUNTIME_ROLE|LLM_GATEWAY_DB_MAX_CONNS|LLM_GATEWAY_LOG_INDEX_DIR|LLM_GATEWAY_SESSION_RAW_DIR) continue ;;
+        LLM_GATEWAY_RUNTIME_ROLE|LLM_GATEWAY_DB_MAX_CONNS|LLM_GATEWAY_LOG_INDEX_DIR|LLM_GATEWAY_SESSION_RAW_DIR|LLM_GATEWAY_DB_MIGRATIONS_MODE|LLM_GATEWAY_REPLICA_COUNT) continue ;;
       esac
       printf 'export %s\n' "$_line"
     done < "$_gw_env_file"
