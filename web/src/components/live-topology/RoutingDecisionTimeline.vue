@@ -18,6 +18,8 @@ import type { ActionEvent } from '../../composables/liveStreamStore'
 
 const props = defineProps<{
   decisions: ActionEvent[]
+  /** The surrounding drawer supplies the title and toggle. */
+  embedded?: boolean
   /** 无数据时的原因说明（区分「没选中任何请求」与「该请求确实没有判定事件」） */
   hint?: string
 }>()
@@ -67,8 +69,8 @@ function actionLabel(action?: string): string {
 </script>
 
 <template>
-  <section class="decisions" :class="{ 'is-collapsed': collapsed }" aria-label="routing decisions">
-    <header class="decisions__head">
+  <section class="decisions" :class="{ 'is-collapsed': collapsed, embedded }" :aria-label="t('liveTopology.decision.title')">
+    <header v-if="!embedded" class="decisions__head">
       <button
         type="button"
         class="decisions__toggle"
@@ -82,7 +84,7 @@ function actionLabel(action?: string): string {
       </button>
       <span class="decisions__hint">{{ hint || t('liveTopology.decision.hint') }}</span>
     </header>
-    <ol v-if="items.length && !collapsed" class="decisions__list">
+    <ol v-if="items.length && !collapsed" class="decisions__list" :tabindex="embedded ? 0 : undefined">
       <li v-for="(item, index) in items" :key="`${item.seq ?? index}-${item.action ?? index}`" class="decisions__row">
         <span class="decisions__stage" :class="stageClass(item.stageKey)">{{ stageLabel(item.stageKey) }}</span>
         <span class="decisions__action">
@@ -248,6 +250,11 @@ function actionLabel(action?: string): string {
   font-size: var(--kx-font-sm, 12px);
   color: var(--kx-muted);
 }
+
+.decisions.embedded { max-height: none; }
+.embedded .decisions__row { flex-wrap: wrap; gap: 3px 8px; overflow-wrap: anywhere; }
+.embedded .decisions__action { flex-basis: 96px; }
+.embedded .decisions__reason { max-width: none; flex-basis: 100%; white-space: normal; }
 
 /* 2026-11-09（r1050 轮复核上游 9 天内的提交时被抓到）：M4 空间移动缺 reduced-motion 中和。
    `.decisions__caret` 过渡 `transform`（旋转 0deg → 90deg）⇒ 属「空间移动」
