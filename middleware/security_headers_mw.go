@@ -46,7 +46,7 @@ func (m *SecurityHeadersMiddleware) Wrap(next http.Handler) http.Handler {
 		// 通用头 —— 所有响应都设
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
-		h.Set("Permissions-Policy", "geolocation=(), microphone=(), camera=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer()")
+		h.Set("Permissions-Policy", "geolocation=(), microphone=(), camera=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=()")
 
 		// X-Frame-Options：默认 DENY；插件静态页同源自宿主 ⇒ SAMEORIGIN。
 		frameOpt := "DENY"
