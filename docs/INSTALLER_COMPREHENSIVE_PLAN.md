@@ -26,7 +26,7 @@
 |------|----------|----------|------|
 | **图形化安装** | 企业用户、非技术用户 | Windows MSI / macOS DMG | 点击下一步完成安装 |
 | **终端安装** | Linux 系统管理员、DevOps | Bash 脚本 / deb / rpm | `curl -sSL https://get.llm-gw.io \| bash` |
-| **开发者安装** | 程序员、贡献者 | npm / yarn / GitHub | `npm install -g @kaixuan/llm-gw-installer` |
+| **开发者安装** | 程序员、贡献者 | npm（源码树）/ yarn / GitHub | `npm install -g ./npm/llm-gw-installer`（registry 包 `@kaixuan/llm-gw-installer` 尚未首发） |
 
 ### 核心特性
 
@@ -105,7 +105,8 @@ sudo dnf install llm-gw-installer  # CentOS/RHEL
 
 **安装流程**：
 ```bash
-npm install -g @kaixuan/llm-gw-installer
+# registry 包 @kaixuan/llm-gw-installer 尚未首发（首发前 404），先从源码树装：
+npm install -g ./npm/llm-gw-installer
 llm-gw-installer install --mode full --port 9000
 ```
 
@@ -659,9 +660,9 @@ brew install kxpms/tap/llm-gateway-installer
 # Arch Linux
 yay -S llm-gw-installer
 
-# npm / yarn
-npm install -g @kaixuan/llm-gw-installer
-yarn global add @kaixuan/llm-gw-installer
+# npm / yarn（registry 包尚未首发，先从源码树装）
+npm install -g ./npm/llm-gw-installer
+# 首发后可用：npm install -g @kaixuan/llm-gw-installer
 ```
 
 #### 4. Docker 容器中安装
