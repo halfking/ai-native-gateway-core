@@ -23,20 +23,26 @@
 #   git tag → <tag>
 #   short git sha → <8 chars>
 #   date → YYYYMMDD
-#   seq → max(version.json 的 build_seq, 机器级 floor 计数器) + 1
-#     机器级 floor（2026-09-26，根治并行双 checkout 撞号，09-25 seq 2250 实录）:
-#     本 checkout 的 version.json 只反映本 checkout；两个 checkout 并行部署时
-#     各自 +1 会产出同名 release 目录/镜像 tag，互相覆盖后 cutover 可能切到
-#     对方的二进制。floor 计数器放 $HOME/.llm-gateway-go/build_seq.floor（跨
-#     checkout 共享、锁内读改写，mkdir 原子锁，flock 不可用也一样工作），把
-#     "上次本机任何 checkout 发过的 seq" 兜住。--seq 显式指定仍尊重且推进 floor。
-#     floor 不可用（HOME 无写权限等）时静默退回旧行为，不阻塞部署。
-#     ★ 跨环境序号不可比（2026-11-06 实录）：本脚本的 floor 在**部署机** HOME 下，
-#     只被 245/154（systemd 无感路径）与本地构建消费；211 的 docker 蓝绿路径
-#     （deploy-seamless-docker.sh --via）整个 seq 块跑在**目标机**上，用的是
-#     目标机 /root/.llm-gateway-go/build_seq.floor ⇒ 两套计数器互不可见，
-#     211 的号可以（且实际）远高于 245/154（当日 2957 vs 2938）——差距随 211
-#     部署频次累积，属机器级计数器的固有形状，不是丢号或落后。
+#   seq → ★ **全局统一取号**（L434 轮，owner 决策 2026-12-16）★，实现在
+#         scripts/deploy-seq-align.sh --allocate（本脚本只做委托 + 写文件）：
+#     · **同一构建**（version.json 的 git_sha == 本次 HEAD）⇒ **复用**它的 build_seq
+#       ⇒ 一个 commit 部署到 245/154/211 都拿**同一个号** ⇒ 不再「一个部署一个序号」。
+#     · **新构建** ⇒ max(仓内 seq, 部署机 floor, **三端在役最高号**) + 1
+#       ⇒ 序号在**整个 fleet** 上单调且唯一（★ 不再是机器级计数器 ★）。
+#     · **探测不到任一端 ⇒ 拒绝取新号**（fail-closed）；唯一绕过是显式声明
+#       `LLM_GATEWAY_BUILD_SEQ_FLEET_MAX=<n>`。
+#     · 源码树脏（版本文件除外）时**不复用**——脏树打包内容与该 sha 的已部署内容
+#       不同，同号同名会互相覆盖。
+#     · --seq N 仍尊重：仅当 N > 自动值时覆盖（⇒ 运维声明的强制号）。
+#
+#   ★ 历史（★ 供对照，**均已被上面的新语义取代** ★）：
+#     · 2026-09-19 工单曾定「每次编译都 +1」，理由是同代码重复部署会撞
+#       deploy-seamless.sh upload_release 的「拒绝覆盖活跃 release」防线。
+#       ★ 现在「同构建同号」是**要求**；撞防线时的出口是**显式 --seq**
+#       （★ 不再靠「每次自动 +1」回避 ★）。
+#     · 2026-09-26 的「机器级 floor」只防**同一部署机**上的并发撞号，跨环境不可比
+#       （2026-11-06 实录：211=2957 vs 245/154=2938）⇒ ★ 已被 fleet 探测取代 ★；
+#       floor 仍保留为**本机**兜底（并发双 checkout 场景）。
 #
 # 导出变量:
 #   BUILD_VERSION / BUILD_GIT_TAG / BUILD_GIT_SHA /
@@ -115,90 +121,51 @@ GIT_TAG_PATCH=$(echo "$GIT_TAG" | sed 's/^v//')   # "2.4.1"
 HEAD_SHA=$(git rev-parse --short=8 HEAD 2>/dev/null || echo "$CURRENT_GIT_SHA")
 HEAD_DATE=$(date -u +%Y%m%d)
 
-# build_seq = 编译计数：每次编译（即每次调用本脚本）都 +1。
+# build_seq = ★ **全局统一取号**（见下方「取号」段与文件头「计算规则」）★。
 #
-# 历史（2026-09 中旬）曾改成"git_sha/build_date 未变则保持原 seq"，动机是
-# 消除 245/154 同一 commit 重复部署造成的 seq 漂移。但 2026-09-19 工单否决
-# 了该策略：同代码重复部署会得到同一个 version 目录名，撞上
-# deploy-seamless.sh upload_release 的"拒绝覆盖当前活跃 release"防线，
-# 导致"序号/代码相同 → 不能更新"。现在每次编译都拿新序号：
-#   - 重复部署同代码：每次 seq +1，各自成为独立 release，可无限重发
-#   - 编译失败中断：version 文件已 bump 的序号自然跳过（计数器只增不减）
-#   - --seq 显式指定仍尊重（修漂移或强制 +N），要求 ≥ 当前 seq 保单调
+# ★ 被取代的两条旧策略（★ 留痕，勿再复活 ★）：
+#   · 2026-09 中旬「git_sha/build_date 未变则保持原 seq」→ 2026-09-19 工单否决，
+#     2026-12-16 **owner 重新采纳**（理由变了：现在要的是**跨环境同号对齐**，
+#     而撞 upload_release「拒绝覆盖活跃 release」防线时的出口改为**显式 --seq**）。
+#   · 2026-09-26「max(version.json, 机器级 floor) + 1」→ 机器级计数器跨环境不可比
+#     （2026-11-06 实录：211=2957 vs 245/154=2938）⇒ ★ 基准升级为 fleet 在役最高号 ★。
+#   ★ floor 仍保留为**本机**兜底（并发双 checkout 撞号），锁用 mkdir 原子语意
+#     （POSIX 通用，macOS 无 flock(1)、Git Bash 同样可用），等待有界 15s，
+#     持锁崩溃留下的 hold 目录 60s 后可被后来者安全接管 —— ★ 全部实现在
+#     scripts/deploy-seq-align.sh 内（★ 单一临界区 ★）。
+
+# ── 取号：★ 全局统一 ★（L434 轮：委托 scripts/deploy-seq-align.sh --allocate）──
 #
-# 2026-09-26：seq 基准从"本 checkout 的 version.json"升级为
-# max(version.json, 机器级 floor 计数器)，根治并行双 checkout 撞号
-# （09-25 seq 2250：两个 checkout 同读 2249、同产 2250 同名 release）。
-# 锁用 mkdir 原子语意（POSIX 通用，macOS 无 flock(1)、Git Bash 同样可用），
-# 等待有界 15s，持锁崩溃留下的 hold 目录 60s 后可被后来者安全接管
-# （持锁段只有 read/compute/write 三步毫秒级，60s 远大于任何正常持锁）。
-
-SEQ_FLOOR_DIR="${LLM_GATEWAY_BUILD_SEQ_FLOOR_DIR:-$HOME/.llm-gateway-go}"
-SEQ_FLOOR_FILE="$SEQ_FLOOR_DIR/build_seq.floor"
-SEQ_FLOOR_HOLD="$SEQ_FLOOR_DIR/build_seq.hold"
-
-seq_floor_acquire() {
-  local waited=0 ts now
-  while ! mkdir "$SEQ_FLOOR_HOLD" 2>/dev/null; do
-    ts=$(cat "$SEQ_FLOOR_HOLD/ts" 2>/dev/null || echo 0)
-    now=$(date +%s)
-    if (( now - ts > 60 )); then
-      # 持锁者崩溃残留：接管（见上方 60s 论证）
-      rm -rf "$SEQ_FLOOR_HOLD" 2>/dev/null || true
-      continue
-    fi
-    sleep 0.1
-    waited=$((waited + 1))
-    if (( waited > 150 )); then
-      echo "bump-version: floor 锁等待超时，本次退回无 floor 模式（撞号防护失效，不阻塞部署）" >&2
-      return 1
-    fi
-  done
-  date +%s > "$SEQ_FLOOR_HOLD/ts" 2>/dev/null || true
-  return 0
-}
-
-seq_floor_release() {
-  rm -rf "$SEQ_FLOOR_HOLD" 2>/dev/null || true
-}
-
-seq_floor_read() {
-  local v
-  v=$(cat "$SEQ_FLOOR_FILE" 2>/dev/null) || v=0
-  case "$v" in
-    ''|*[!0-9]*) v=0 ;;
+#   ★ 语义（★ 2026-12-16 owner 决策 ★）：
+#     · **同一构建**（仓内 version.json 的 git_sha == 本次 HEAD）⇒ **复用**它的
+#       build_seq（★ 不 +1、不联网 ★）⇒ 一个 commit 部署到 245/154/211 都拿
+#       **同一个号** ⇒ 不再「一个部署一个序号」。
+#     · **新构建** ⇒ **全局统一 +1**：max(仓内 seq, 部署机 floor, 三端在役最高号) + 1。
+#     · **探测不到任一端** ⇒ **拒绝取新号**（fail-closed）；唯一绕过是显式声明
+#       `LLM_GATEWAY_BUILD_SEQ_FLEET_MAX=<n>`。
+#     · ★ 源码树脏（版本文件除外）时**不复用**——脏树打包内容与该 sha 的已部署
+#       内容不同，同号同名会互相覆盖。
+#   ★ --seq N 语义不变：仅当 N > 自动值时覆盖（⇒ 运维声明的强制号，
+#     也是「同一台机器重发同一构建」时的出口）。
+#   ★ floor 的锁与读写**全部在 deploy-seq-align.sh 内**（单一临界区，不再两处各写一份）。
+ALLOC_ARGS=(--allocate --build-sha "$HEAD_SHA")
+if [[ -n "$TARGET_SEQ" ]]; then
+  case "$TARGET_SEQ" in
+    ''|*[!0-9]*) echo "bump-version: --seq 必须是数字，得到 '$TARGET_SEQ'" >&2; exit 1 ;;
   esac
-  echo "$v"
-}
-
-seq_floor_enabled=0
-if mkdir -p "$SEQ_FLOOR_DIR" 2>/dev/null && [[ -w "$SEQ_FLOOR_DIR" ]]; then
-  seq_floor_enabled=1
+  ALLOC_ARGS+=(--min-seq "$TARGET_SEQ")
+fi
+if [[ "$DRY_RUN" == "true" ]]; then
+  ALLOC_ARGS+=(--dry-run)
 fi
 
-if [[ "$seq_floor_enabled" == 1 ]] && seq_floor_acquire; then
-  FLOOR_SEQ=$(seq_floor_read)
-  BASE_SEQ="$CURRENT_SEQ"
-  if (( FLOOR_SEQ > BASE_SEQ )); then
-    BASE_SEQ="$FLOOR_SEQ"
-  fi
-  NEW_SEQ=$((BASE_SEQ + 1))
-  if [[ -n "$TARGET_SEQ" && "$TARGET_SEQ" -gt "$NEW_SEQ" ]]; then
-    NEW_SEQ="$TARGET_SEQ"
-  fi
-  # floor 先于 version 文件落盘：即使后续写文件崩溃，这个 seq 也已被
-  # 本机消费，不会再被别的 checkout 拿到（计数器只增不减）。
-  if [[ "$DRY_RUN" != "true" ]]; then
-    printf '%s
-' "$NEW_SEQ" > "$SEQ_FLOOR_FILE" 2>/dev/null || true
-  fi
-  seq_floor_release
-else
-  NEW_SEQ=$((CURRENT_SEQ + 1))
-  if [[ -n "$TARGET_SEQ" && "$TARGET_SEQ" -gt "$NEW_SEQ" ]]; then
-    NEW_SEQ="$TARGET_SEQ"
-  fi
+if ! NEW_SEQ="$(bash "$SCRIPT_DIR/deploy-seq-align.sh" "${ALLOC_ARGS[@]}")"; then
+  echo "bump-version: ★ 全局取号失败（★ 见上方 deploy-seq-align 的说明 ★）⇒ 中止，不写任何版本文件" >&2
+  exit 1
 fi
+case "$NEW_SEQ" in
+  ''|*[!0-9]*) echo "bump-version: 取号结果非法 '$NEW_SEQ' ⇒ 中止" >&2; exit 1 ;;
+esac
 NEW_VERSION="${GIT_TAG_PATCH}-${HEAD_SHA}-${HEAD_DATE}-${NEW_SEQ}"
 NOW_DATE=$(date -u +%Y-%m-%d)
 

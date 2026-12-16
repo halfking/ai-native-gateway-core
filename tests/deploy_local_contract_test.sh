@@ -168,6 +168,9 @@ cp "$ROOT/scripts/_shared-lib.sh" "$version_project/scripts/_shared-lib.sh"
 cp "$ROOT/scripts/deploy-lib-candidates.sh" "$version_project/scripts/deploy-lib-candidates.sh"
 AIAN_DEPLOY_LIB_FIXTURE="$(cd "$ROOT/scripts/deploy-lib" && pwd -P)"
 cp "$ROOT/scripts/bump-version.sh" "$version_project/scripts/bump-version.sh"
+# ★ L434 轮：bump-version.sh 把取号委托给 scripts/deploy-seq-align.sh ⇒ 夹具必须一起复制，
+#   否则夹具里的 bump 会在委托那一行就断掉（★ 断点与本门要测的语义无关 ★）。
+cp "$ROOT/scripts/deploy-seq-align.sh" "$version_project/scripts/deploy-seq-align.sh"
 # dadf1e66f 起 deploy-local.sh 顶层校验 PROJECT_ROOT/sql/migrations 存在
 # （否则 exit 64）；fixture 必须带上最小骨架，否则碰撞分支根本跑不到。
 mkdir -p "$version_project/sql/migrations"
@@ -189,6 +192,7 @@ set +e
 HOME="$TMP/version-home" TMPDIR="$version_tmp" LLM_GATEWAY_ROOT="$version_install" \
   LLM_GATEWAY_SECRET_KEY=contract-test-secret-do-not-use \
   AIAN_DEPLOY_LIB="$AIAN_DEPLOY_LIB_FIXTURE" \
+  LLM_GATEWAY_BUILD_SEQ_FLEET_MAX=0 \
   bash "$version_project/scripts/deploy-local.sh" deploy --no-frontend >"$TMP/release-collision.out" 2>&1
 collision_rc=$?
 set -e
