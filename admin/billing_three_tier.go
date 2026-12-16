@@ -121,6 +121,7 @@ func (h *Handler) handleBillingThreeTierSummary(w http.ResponseWriter, r *http.R
 			writeInternalErr(w, "scan org wallet failed", err)
 			return
 		}
+		q.LimitCredits = limit
 		q.Utilization = utilizationPtr(q.BalanceCredits, limit)
 		summary.Organizations = append(summary.Organizations, q)
 		orgTotal += q.BalanceCredits
@@ -160,6 +161,7 @@ func (h *Handler) handleBillingThreeTierSummary(w http.ResponseWriter, r *http.R
 			writeInternalErr(w, "scan user wallet failed", err)
 			return
 		}
+		q.LimitCredits = limit
 		q.Utilization = utilizationPtr(q.BalanceCredits, limit)
 		summary.Users = append(summary.Users, q)
 		userTotal += q.BalanceCredits
@@ -280,6 +282,7 @@ func (h *Handler) handleOrgUserQuotas(w http.ResponseWriter, r *http.Request, or
 			writeInternalErr(w, "scan user wallet failed", err)
 			return
 		}
+		q.LimitCredits = limit
 		q.Utilization = utilizationPtr(q.BalanceCredits, limit)
 		out = append(out, q)
 	}
