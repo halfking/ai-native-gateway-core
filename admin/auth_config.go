@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -321,33 +322,36 @@ func (h *Handler) handleAuthConfigTest(w http.ResponseWriter, r *http.Request) {
 }
 
 // testCasdoorConnection performs a connection test to Casdoor.
+//
+// 2026-12-16 修正：原探测用 GET /api/get-app?id=org/app —— 该 API 在 Casdoor
+// v2.63 上不存在（404 "the API: GET /api/get-app does not exist"），client
+// 凭据（clientId:clientSecret BasicAuth）能访问的应用侧探活通道是
+// /api/get-organization?id=<org>/0（与 plugin_config_casdoor_probe.go 同口径）。
+// 旧实现把 404 误判成「应用不存在」，test_status 恒 failed，阻断 auth-config
+// 的 switch 到 casdoor。改为三态判定（ok / auth_failed / unreachable），
+// application 字段不参与组织探活（与探针端点一致），不再因它误报。
 func (h *Handler) testCasdoorConnection(cfg CasdoorTestConfig) (bool, string, map[string]interface{}) {
 	// Validate endpoint format.
 	if !strings.HasPrefix(cfg.Endpoint, "http://") && !strings.HasPrefix(cfg.Endpoint, "https://") {
 		return false, "端点地址必须以 http:// 或 https:// 开头", nil
 	}
 
-	// Try to reach Casdoor's health or application endpoint.
-	// For now, we'll do a simple HTTP GET to validate connectivity.
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	// Construct a test URL (try to get application info).
-	testURL := fmt.Sprintf("%s/api/get-app?id=%s/%s",
+	// 组织探活：client 凭据（BasicAuth）可访问的 Casdoor 原生 API。
+	testURL := fmt.Sprintf("%s/api/get-organization?id=%s/0",
 		strings.TrimSuffix(cfg.Endpoint, "/"),
-		cfg.Organization,
-		cfg.Application)
+		url.QueryEscape(cfg.Organization))
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, testURL, nil)
 	if err != nil {
 		return false, fmt.Sprintf("构建请求失败: %v", err), nil
 	}
-
-	// Add basic auth or client credentials if needed.
 	req.SetBasicAuth(cfg.ClientID, cfg.ClientSecret)
 
 	client := &http.Client{
-		Timeout: 5 * time.Second,
+		Timeout: 10 * time.Second,
 	}
 
 	resp, err := client.Do(req)
@@ -356,7 +360,6 @@ func (h *Handler) testCasdoorConnection(cfg CasdoorTestConfig) (bool, string, ma
 	}
 	defer resp.Body.Close()
 
-	// Read response body.
 	respBody, _ := io.ReadAll(resp.Body)
 
 	details := map[string]interface{}{
@@ -364,27 +367,27 @@ func (h *Handler) testCasdoorConnection(cfg CasdoorTestConfig) (bool, string, ma
 		"endpoint":    testURL,
 	}
 
-	// Check response status.
-	if resp.StatusCode == http.StatusOK {
-		// Try to parse response.
-		var appData map[string]interface{}
-		if json.Unmarshal(respBody, &appData) == nil {
-			if status, ok := appData["status"].(string); ok && status == "ok" {
-				return true, "连接成功，应用配置有效", details
-			}
-		}
-		return true, "连接成功", details
+	// Casdoor 业务信封：{status: "ok"|"error", msg: "...", data: ...}
+	var envelope struct {
+		Status string `json:"status"`
+		Msg    string `json:"msg"`
 	}
+	_ = json.Unmarshal(respBody, &envelope)
 
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+	switch {
+	case resp.StatusCode == http.StatusOK && envelope.Status == "ok":
+		return true, "连接成功，应用配置有效", details
+	case resp.StatusCode >= 500:
+		// 服务端错误先于业务信封判：5xx 是 Casdoor 侧故障，不是凭据被拒。
+		return false, fmt.Sprintf("Casdoor 服务异常，HTTP %d", resp.StatusCode), details
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden ||
+		resp.StatusCode == http.StatusBadRequest:
 		return false, "认证失败：客户端 ID 或密钥无效", details
+	case envelope.Status == "error":
+		return false, fmt.Sprintf("Casdoor 返回业务错误（HTTP %d）：%s", resp.StatusCode, envelope.Msg), details
+	default:
+		return false, fmt.Sprintf("连接失败，HTTP %d", resp.StatusCode), details
 	}
-
-	if resp.StatusCode == http.StatusNotFound {
-		return false, "应用不存在：请检查组织名和应用名", details
-	}
-
-	return false, fmt.Sprintf("连接失败，HTTP %d", resp.StatusCode), details
 }
 
 // handleAuthConfigSwitch switches the authentication mode.
