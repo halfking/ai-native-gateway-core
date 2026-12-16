@@ -43,6 +43,14 @@ describe('tenant billing audit contract', () => {
 // 2026-11-13 落库轮：租户新增用户对话框的两道构建门 + 契约钉。
 // 背景（2026-11-12 并行会话 154 部署轮实测）：el-* 组件不显式 import 会撞构建门
 // （unplugin 自动注册在该视图不可用），el-dialog 无 max-height 会在矮视口溢出。
+describe('org quota member link contract', () => {
+  it('passes the org name through router query instead of a raw string template', async () => {
+    const source = await readViewSource()
+    expect(source).toContain(':to="{ path: `/orgs/${org.org_id}/users`, query: { org: org.org_name } }"')
+    expect(source).not.toContain('`/orgs/${org.org_id}/users?org=${org.org_name}`')
+  })
+})
+
 describe('tenant create-user dialog contract', () => {
   it('explicitly imports the element-plus components it uses', async () => {
     const source = await readViewSource()

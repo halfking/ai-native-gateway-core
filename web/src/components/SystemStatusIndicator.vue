@@ -319,8 +319,13 @@ onUnmounted(() => {
 
 .compact-indicator.ok {
   background: var(--success-soft);
-  color: var(--success);
+  color: var(--success-dark);
   border-color: var(--success);
+}
+
+:global(html[data-theme='dark']) .compact-indicator.ok {
+  /* 深色 success-soft 合成底上 --success-dark 仅 4.61:1，改用主题 --success（6.08:1）。 */
+  color: var(--success);
 }
 
 /* 2026-09-03: 三态徽章（ok/warning/unknown），替代之前 `unknown === grey` 的视觉缺陷。
@@ -329,7 +334,7 @@ onUnmounted(() => {
    抓到硬编码颜色（在 light/dark 切换时也会漏出"不一致的"色块）。 */
 .compact-indicator.warning {
   background: var(--warning-bg, var(--bg-hover));
-  color: var(--warning);
+  color: var(--warning-dark);
   border-color: var(--warning);
 }
 

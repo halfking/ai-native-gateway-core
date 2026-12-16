@@ -1131,8 +1131,8 @@ onMounted(() => {
   color: var(--accent-h);
 }
 .src-badge.src-default {
-  background: color-mix(in srgb, var(--text-secondary) 15%, transparent);
-  color: var(--text-secondary);
+  background: var(--bg);
+  color: var(--muted);
 }
 
 /* === Detail pane === */

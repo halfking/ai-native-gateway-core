@@ -860,7 +860,7 @@ onMounted(() => {
   padding: 4px 8px;
   border-radius: 4px;
   background: var(--info-bg);
-  color: var(--accent);
+  color: var(--accent-h);
 }
 
 .select-input,
@@ -1050,6 +1050,11 @@ onMounted(() => {
   font-weight: 500;
   width: fit-content;
 }
+:global(html[data-theme='dark']) .status-active {
+  /* 深色下 --success-soft 叠在主动模式卡片的 info-bg 上，--success-dark 仅 3.88:1；
+     改用主题 --success（5.12:1），浅色仍用 --success-dark（5.88:1）。 */
+  color: var(--success);
+}
 
 .user-count,
 .config-status {
@@ -1092,7 +1097,8 @@ onMounted(() => {
 .test-time {
   margin-top: 4px;
   font-size: 12px;
-  opacity: 0.8;
+  /* 不可再叠加 opacity：0.8 会把 danger 文字对比度压到 3.39/3.45。 */
+  opacity: 1;
 }
 
 /* ── 敏感环境变量：查看/直改（2026-12-05）───────────────────────────
