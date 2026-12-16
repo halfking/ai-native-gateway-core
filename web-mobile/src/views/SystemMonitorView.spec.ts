@@ -299,3 +299,92 @@ describe('图例与空态', () => {
     expect(w.text()).toContain('还没有已结束的探针运行')
   })
 })
+
+// ── 2026-12-16 图表化＋自动刷新 ────────────────────────────────────────────
+// 判据（对齐 PC SelfCheckPanel：60s 轮询 + 图表化）：
+//   9. ★★ 近 1 小时计数渲染三片 donut + 图例（成功/失败/跳过）；
+//   10. ★★ 三项全 0 ⇒ donut 空态（灰环），但不渲染假比例 —— 由 DonutChart 承担；
+//   11. ★★ err_code 聚合条形：top5、空串不计入、并列计数正确；
+//   12. ★★ 卸载 ⇒ 60s 轮询定时器被清理（fake timers 推进后不再发请求）。
+describe('图表化与自动刷新（2026-12-16）', () => {
+  it('★★ 近 1 小时渲染 donut + 三行图例（数值与数字卡一致）', async () => {
+    const w = await mountView()
+    expect(w.find('.sm__hour-donut').exists()).toBe(true)
+    const dots = w.findAll('.sm__legend-dots li')
+    expect(dots.length).toBe(3)
+    // 图例数值：完成 10 / 失败 2 / 跳过 1
+    expect(dots[0]!.text()).toContain('10')
+    expect(dots[1]!.text()).toContain('2')
+    expect(dots[2]!.text()).toContain('1')
+  })
+
+  it('★★ 三项全 0 ⇒ donut 仍渲染（灰环空态由 DonutChart 承担），警告仍在', async () => {
+    statsMock.mockResolvedValue(
+      stats({ completed_total_1h: 0, failed_total_1h: 0, skipped_total_1h: 0, total_tokens_1h: 0 }),
+    )
+    const w = await mountView()
+    expect(w.find('.sm__hour-donut .donut').exists()).toBe(true)
+    expect(w.text()).toContain('可能是这一小时的查询失败')
+  })
+
+  it('★★ err_code 分布：top5、空串不计入、按第一名归一', async () => {
+    runsMock.mockResolvedValue(
+      runsResp({
+        total: 5,
+        runs: [
+          run({ id: 1, err_code: 'ETIMEDOUT', status: 'failed' }),
+          run({ id: 2, err_code: 'ETIMEDOUT', status: 'failed' }),
+          run({ id: 3, err_code: 'ECONNRESET', status: 'failed' }),
+          run({ id: 4, err_code: '', status: 'success' }),
+          run({ id: 5, err_code: '', status: 'skipped', skip_reason: 'disabled' }),
+        ],
+      }),
+    )
+    const w = await mountView()
+    const panel = w.findAll('.sm__panel').find((p) => p.text().includes('错误码分布'))
+    expect(panel).toBeTruthy()
+    const rows = panel!.findAll('.barlist__row')
+    expect(rows.length).toBe(2)
+    expect(rows[0]!.text()).toContain('ETIMEDOUT')
+    expect(rows[0]!.text()).toContain('2')
+    expect(rows[1]!.text()).toContain('ECONNRESET')
+    // 成功/跳过行不进分布
+    expect(panel!.text()).not.toContain('disabled')
+  })
+
+  it('★ 全部成功（无错误码）⇒ 错误码分布整块不渲染', async () => {
+    runsMock.mockResolvedValue(runsResp({ runs: [run()] }))
+    const w = await mountView()
+    expect(w.text()).not.toContain('错误码分布')
+  })
+
+  it('★★ 卸载 ⇒ 轮询定时器被清理（推进 60s 不再发请求）', async () => {
+    vi.useFakeTimers()
+    try {
+      const w = await mountView()
+      const callsAfterMount = statsMock.mock.calls.length
+      expect(callsAfterMount).toBe(1)
+      // 卸载后推进两个周期 ⇒ 不应有新请求
+      w.unmount()
+      vi.advanceTimersByTime(120_000)
+      await Promise.resolve()
+      expect(statsMock.mock.calls.length).toBe(callsAfterMount)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('★ 页面可见时推进 60s ⇒ 轮询触发一次新请求', async () => {
+    vi.useFakeTimers()
+    try {
+      await mountView()
+      const callsAfterMount = statsMock.mock.calls.length
+      vi.advanceTimersByTime(60_000)
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(statsMock.mock.calls.length).toBe(callsAfterMount + 1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

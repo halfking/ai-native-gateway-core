@@ -1,6 +1,15 @@
 <script setup lang="ts">
 // UsageView — 用量：Tab 停靠（07 §5 简化：点按切换，不做横滑）+ 汇总卡 +
 // 按模型宽表（专注模式）。Tab 独立数据、共享一次拉取。
+//
+// 2026-12-16 图表化＋自动刷新（对齐 PC SessionStatsPanel：5 分钟自动刷新 +
+// ECharts 趋势/环形图）：
+//   · 汇总/按模型数据 5min 轮询（document.hidden 跳过、卸载清理、
+//     轮询走同一 aborter 链：新请求天然打断上一发）；
+//   · 按模型 tab → Top8 请求量 BarList（对齐 PC Top 模型用量排行）；
+//   · 成本趋势 tab → top8 占比 DonutChart（percentage 字段现成）+ 图例。
+//     ★ 后端把第 9 名以后合并进「其他」（other_count > 0 ⇒ entries 非全集），
+//       donut 只画 top8 片，「其他」不进环（画进会与图例表格的双口径打架）。
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useHyperPage } from '@/hyper'
 import {
@@ -19,6 +28,8 @@ import { t } from '@/i18n'
 import AppStateView from '@/components/common/AppStateView.vue'
 import StatCard from '@/components/common/StatCard.vue'
 import DataTableFocus from '@/components/common/DataTableFocus.vue'
+import BarList, { type BarItem } from '@/components/common/BarList.vue'
+import DonutChart, { type DonutSlice } from '@/components/common/DonutChart.vue'
 import { fmtInt, fmtNum, fmtUsd } from '@/utils/format'
 
 useHyperPage({ title: () => t('usage.title') })
@@ -53,12 +64,69 @@ async function load(): Promise<void> {
 
 onMounted(() => {
   void load()
+  // ★ 5min 自动刷新（对齐 PC SessionStatsPanel 的 autoRefresh 300s）。
+  //   轮询走同一个 load()：aborter 链保证新请求打断上一发；document.hidden
+  //   时跳过（后台标签不烧请求），卸载时清定时器 + 断在途请求。
+  pollTimer = window.setInterval(() => {
+    if (disposed || document.hidden) return
+    void load()
+  }, POLL_INTERVAL_MS)
 })
 onBeforeUnmount(() => {
+  disposed = true
+  if (pollTimer !== null) window.clearInterval(pollTimer)
   aborter?.abort()
 })
 
 const sortedModels = computed(() => [...modelItems.value].sort((a, b) => b.total_requests - a.total_requests))
+
+// ── 图表派生（2026-12-16 图表化）──────────────────────────────────────────
+
+const POLL_INTERVAL_MS = 300_000 // 5 分钟，与 PC SessionStatsPanel.refreshInterval 同值
+let pollTimer: number | null = null
+let disposed = false
+
+/**
+ * 按模型 Top8 请求量条形（对齐 PC Top 模型用量排行）。
+ * percent 按第一名归一（BarList 的口径是相对条长）。
+ */
+const modelBars = computed<BarItem[]>(() => {
+  const items = sortedModels.value
+    .filter((m) => Number.isFinite(m.total_requests) && m.total_requests > 0)
+    .slice(0, 8)
+  const max = Math.max(...items.map((m) => m.total_requests), 0)
+  if (max <= 0) return []
+  return items.map((m) => ({
+    label: m.model,
+    valueText: fmtInt(m.total_requests),
+    percent: (m.total_requests / max) * 100,
+  }))
+})
+
+/**
+ * 成本趋势 top8 占比 donut（percentage 字段现成，0-100）。
+ * ★ 只画 top8 片：「其他」（other_count>0 时后端合并的剩余项）不进环 ——
+ *   环是「前 8 名的相对构成」，图例与表格承担全集口径。
+ * ★ 降级/空态不画：costTrend.kind !== 'ok' 时模板里根本不渲染这一块。
+ */
+const DONUT_TONES = [
+  'var(--app-primary)',
+  'var(--app-success)',
+  'var(--app-info)',
+  'var(--app-warning)',
+  'var(--app-danger)',
+]
+const costSlices = computed<DonutSlice[]>(() => {
+  if (costTrend.value?.kind !== 'ok') return []
+  const entries = costTrend.value.entries
+    .filter((e) => Number.isFinite(e.total_cost_usd) && e.total_cost_usd > 0)
+    .slice(0, 8)
+  return entries.map((e, i) => ({
+    label: e.dimension_value,
+    value: e.total_cost_usd,
+    color: DONUT_TONES[i % DONUT_TONES.length] ?? 'var(--app-primary)',
+  }))
+})
 
 // ── 成本趋势（cost-trend）─────────────────────────────────────────────
 // ★ 降级与「真的零花费」必须分开：后端可选视图未迁移时返回 200 +
@@ -153,6 +221,12 @@ async function onCostDimChange(d: CostTrendDimension): Promise<void> {
           <span v-if="degraded" class="badge badge--warning">{{ t('home.degraded') }}</span>
         </div>
 
+        <!-- ★ Top8 请求量条形：读排行的入口（表格承担精确读数） -->
+        <section v-if="modelBars.length" class="usage__chart-card">
+          <p class="usage__chart-title">{{ t('usage.topModelBars') }}</p>
+          <BarList :items="modelBars" />
+        </section>
+
         <DataTableFocus :title="t('usage.byModel')">
           <div class="table-scroll">
             <table class="table">
@@ -182,6 +256,24 @@ async function onCostDimChange(d: CostTrendDimension): Promise<void> {
 
       <!-- 成本趋势：降级 / 真空 / 有数据 三态严格分开 -->
       <template v-else-if="tab === 'costTrend'">
+        <!-- ★ 成本占比 donut：top8 成本片的相对构成（表格承担全集与精确读数）。
+             降级 / 真空态不渲染（costSlices 只在 kind==='ok' 时非空）。 -->
+        <section v-if="costSlices.length" class="usage__chart-card">
+          <p class="usage__chart-title">{{ t('usage.costShareDonut') }}</p>
+          <div class="usage__donut-row">
+            <DonutChart :slices="costSlices" :size="124">
+              <span class="usage__donut-center">{{ t('usage.costShareDonut') }}</span>
+            </DonutChart>
+            <ul class="usage__legend">
+              <li v-for="s in costSlices" :key="s.label">
+                <span class="usage__legend-dot" :style="{ background: s.color }" />
+                <span class="usage__legend-k">{{ s.label }}</span>
+                <span class="usage__legend-v">{{ fmtUsd(s.value) }}</span>
+              </li>
+            </ul>
+          </div>
+        </section>
+
         <div class="usage__dims">
           <button
             v-for="d in COST_DIMS"
@@ -382,5 +474,68 @@ async function onCostDimChange(d: CostTrendDimension): Promise<void> {
   justify-content: flex-end;
   gap: var(--app-space-2);
   margin-bottom: var(--app-space-2);
+}
+
+/* ── 图表卡（2026-12-16 图表化）────────────────────────────────────────── */
+.usage__chart-card {
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius);
+  background: var(--app-surface);
+  padding: var(--app-space-3);
+  margin-bottom: var(--app-space-3);
+}
+.usage__chart-title {
+  margin: 0 0 var(--app-space-2);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--app-text-secondary);
+}
+.usage__donut-row {
+  display: flex;
+  align-items: center;
+  gap: var(--app-space-3);
+  flex-wrap: wrap;
+}
+.usage__donut-center {
+  font-size: 0.625rem;
+  color: var(--app-text-muted);
+  max-width: 72px;
+  text-align: center;
+}
+.usage__legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1 1 140px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.75rem;
+  color: var(--app-text-secondary);
+}
+.usage__legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.usage__legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.usage__legend-k {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.usage__legend-v {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--app-text);
+  flex-shrink: 0;
 }
 </style>

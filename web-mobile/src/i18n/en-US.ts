@@ -2945,6 +2945,10 @@ export const enUS = {
     legendNotWired: 'The 0s and the 5 on queue / running / concurrency can be products of "not wired" or "config unreadable", not measurements.',
     legendTotal: 'Completed / Failed / Skipped exclude expired, so they do not sum to the hourly total.',
     legendTotalIsPageRows: '{n} is the number of rows this page returned (the backend skips rows that fail to scan), not the record count in the database.',
+    // 2026-12-16 charts + auto-refresh
+    lastHourShort: 'Last hour',
+    errCodeDist: 'Error code distribution',
+    errCodeDistNote: 'Aggregated from error codes in the latest {n} settled runs (success / skipped rows carry no error code and are not counted).',
   },
   probeModel: {
     title: 'Model health',
@@ -3148,6 +3152,9 @@ export const enUS = {
     tokens: 'Tokens',
     cost: 'Cost (USD)',
     period: 'Last 7 days',
+    // 2026-12-16 charts + auto-refresh
+    topModelBars: 'Top 8 models (requests)',
+    costShareDonut: 'Cost share (Top 8)',
   },
   users: {
     title: 'Users & usage',
