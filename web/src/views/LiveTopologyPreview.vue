@@ -74,6 +74,7 @@ function buildRequests(): LiveRequest[] {
         agent_type: 'cli',
         client_protocol: client.client_protocol,
         is_probe: k % 11 === 0,
+        ...(k % 11 === 0 ? { probe_origin: 'scheduled' as const, probe_attempt: 1 } : {}),
         // 2026-10-28 选路层轮：让选路扇出带与压缩格有非零读数可验收。
         // 每 7 条里 1 条 auto（带任务类型分布）；压缩按环回口径标
         // compressed（2026-10-28 遗留②：压缩格计数判据从 token_band 档位
@@ -128,6 +129,7 @@ function buildRequests(): LiveRequest[] {
     { ts: iso(100), request_id: 'preview-gateway-limit', agent_name: 'curl', model: 'deepseek-chat',
       status: 'rate_limited', failure_stage: 'gateway', error_kind: 'rate_limit_exceeded', latency_ms: 4 },
     { ...route, ts: iso(80), request_id: 'preview-delivered', status: 'success',
+      gw_session_id: 'preview-only', is_auto_request: true, task_type: 'code',
       latency_ms: 862, prompt_tokens: 1168, completion_tokens: 286, total_tokens: 1454 },
   )
   return out
@@ -144,7 +146,9 @@ function buildActions(): Map<string, ActionEvent[]> {
     { seq: 6, action: 'node_enqueued', detail: { queue_depth: '2' } },
     { seq: 7, action: 'upstream_request', detail: { attempt: '1' } },
   ]
-  map.set('preview-delivered', [...pipeline, { seq: 8, action: 'first_byte', detail: { ttfb_ms: '173' } },
+  const classified = pipeline.map(event => event.action === 'route_resolved'
+    ? { ...event, detail: { ...event.detail, auto: 'true', auto_task_type: 'code', auto_confidence: '0.94' } } : event)
+  map.set('preview-delivered', [...classified, { seq: 8, action: 'first_byte', detail: { ttfb_ms: '173' } },
     { seq: 9, action: 'reply', detail: { status: 'success', latency_ms: '862' } }])
   map.set('preview-retry', [...pipeline,
     { seq: 8, action: 'node_switch', retry: true },

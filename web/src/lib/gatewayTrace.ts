@@ -19,6 +19,17 @@ export interface GatewayStep {
 }
 
 export interface GatewayTrace {
+  // Only request-level evidence. A session ID cannot attest to a memory write.
+  services?: {
+    associated?: boolean
+    audit?: 'pass' | 'blocked' | 'pending'
+    sanitized?: boolean
+    task?: string
+    confidence?: number
+    probe?: { origin?: LiveRequest['probe_origin']; attempt?: number }
+    source?: 'gateway' | 'upstream'
+    kind?: string
+  }
   steps: GatewayStep[]
   status?: string
   latencyMs?: number
@@ -92,9 +103,15 @@ function measured(raw?: number | string | null) {
 }
 
 export function gatewayTrace(
-  request: Pick<LiveRequest, 'status' | 'latency_ms' | 'failure_stage' | 'error_kind'>, events: readonly ActionEvent[],
+  request: Pick<LiveRequest, 'status' | 'latency_ms' | 'failure_stage' | 'error_kind' | 'gw_session_id' |
+    'is_auto_request' | 'task_type' | 'is_probe' | 'probe_origin' | 'probe_attempt'>, events: readonly ActionEvent[],
 ): GatewayTrace {
   const steps: GatewayStep[] = []
+  const services: NonNullable<GatewayTrace['services']> = {}
+  if (request.gw_session_id?.trim()) services.associated = true
+  if (request.is_probe) services.probe = { origin: request.probe_origin, attempt: measured(request.probe_attempt) }
+  const task = request.is_auto_request ? request.task_type?.trim() : undefined
+  services.task = task || undefined
   let status = request.status
   let kind = request.error_kind ?? ''
   let blockedAt: GatewayStation | undefined
@@ -110,6 +127,16 @@ export function gatewayTrace(
     // A reply can also follow a rejection. It closes the last observed station.
     const station = terminal ? steps.at(-1)?.station ?? 'access' : stations[action]
     const d = actionDetail(event)
+    if (action === 'approval_decided') {
+      services.audit = d.decision === 'block' ? 'blocked' : d.decision === 'pass' ? 'pass'
+        : d.decision === 'need_approval' ? 'pending' : undefined
+    }
+    if (action === 'sanitize_applied' && Number(d.mutations) > 0) services.sanitized = true
+    if (action === 'route_resolved') {
+      services.task = d.auto_task_type?.trim() || task || undefined
+      const confidence = measured(d.auto_confidence)
+      services.confidence = services.task && confidence != null && confidence <= 1 ? confidence : undefined
+    }
     const blocked = action === 'no_route' || action === 'blocked' || d.decision === 'block' ||
       (action === 'approval_decided' && d.decision === 'need_approval')
     const failed = blocked || d.error_kind || d.status === 'failure' || d.status === 'rate_limited'
@@ -152,10 +179,14 @@ export function gatewayTrace(
   const stopStation = status === 'success' ? undefined : limitOrigin === 'gateway' ? 'throttle'
     : local ?? observedStop
   const stopped = !!stopStation || gateway
+  if (status === 'failure' || status === 'rate_limited' || stopped) {
+    services.kind = kind || undefined
+    services.source = stopped ? 'gateway' : request.failure_stage === 'upstream' || upstreamFailures.has(kind) ? 'upstream' : undefined
+  }
   const last = steps.at(-1)
   if (last && (last.action === 'reply' || last.action === 'terminal')) last.station = stopStation ?? (dispatched ? 'upstream' : last.station)
   return {
-    steps, stopped, stopStation, stopReason, limitOrigin,
+    steps, services, stopped, stopStation, stopReason, limitOrigin,
     dispatched: dispatched && !stopped, status, latencyMs: measured(request.latency_ms),
   }
 }

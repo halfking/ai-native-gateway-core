@@ -81,6 +81,7 @@ export function pathD({ path: [a, b, c, d] }: TopoLayoutEdge) {
 }
 
 export interface StageProps {
+  showProbe?: boolean
   lookupTrace?: (id: string) => GatewayTrace | undefined
   trace?: GatewayTrace
   graph: TopoGraph
