@@ -405,7 +405,7 @@ function successRate(item: { success?: number; requests: number }): string {
 </script>
 
 <template>
-  <section class="stats" data-testid="stats-panel">
+  <section class="stats" :class="{ 'is-collapsed': collapsed }" data-testid="stats-panel">
     <header class="stats__bar">
       <button
         type="button"

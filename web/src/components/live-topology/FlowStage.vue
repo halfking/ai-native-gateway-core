@@ -177,16 +177,18 @@ onBeforeUnmount(() => {
 
 <template>
   <FlowViewport v-model:spatial="spatial" :unavailable="unavailable"
-    :links="layout.links.length + (spatial ? GATEWAY_STATIONS.length - 1 : 0)"
+    :links="layout.links.length + (spatial ? GATEWAY_STATIONS.length - 1 + services.length : 0)"
     @links="inspect('links')" @keydown.esc="close">
     <div v-if="unavailable" class="fallback" role="status">{{ t('liveTopology.flow.fallback') }}</div>
     <div ref="plot" class="plot">
       <slot name="docks" :width="size.width" />
-      <FactoryMonitor v-if="spatial" :id="tracking" :selected="!!selectedRequestId" :trace="observed"
+      <FactoryMonitor v-if="spatial" :class="{ compact: size.height < 490 }" :id="tracking" :selected="!!selectedRequestId" :trace="observed"
         :cue="cue?.id === tracking ? cue : undefined" @inspect="inspect" />
       <div v-if="spatial" class="space" tabindex="0" role="group" :aria-label="t('liveTopology.flow.orbit')" @click="select(null)">
         <canvas ref="canvas" aria-hidden="true" :data-ready="ready" @webglcontextlost.prevent="fallback" />
         <FlowLinks v-if="projection" :projection="projection" @rail="inspect" :links="projection.focus ? [] : layout.links" :label="label" :selected="detail" @inspect="inspect($event.id)" />
+        <FactoryServices v-if="projection" :rows="services" :selected="service?.key" :projection="projection"
+          @inspect="inspect('service:' + $event)" />
         <span v-if="!layout.links.length && !projection?.focus" class="empty">{{ t('liveTopology.panel.empty') }}</span>
         <FactoryStation v-for="(station, i) in GATEWAY_STATIONS" :key="station" :station="station"
           :trace="observed" :running="cue?.station === i" :focus="projection?.focus"
@@ -210,17 +212,18 @@ onBeforeUnmount(() => {
         :service="service" @toggle-probe="emit('toggle-probe')"
         @close="close" @inspect="inspect" @filter="select" />
     </div>
-    <FactoryServices :rows="services" :selected="service?.key" :projection="projection" :size="size"
+    <FactoryServices v-if="!spatial" :rows="services" :selected="service?.key"
       @inspect="inspect('service:' + $event)" />
     <FlowProcess v-if="spatial && projection?.focus" :trace="observed" @inspect="inspect" />
     <FlowTrace v-if="trace" :trace="trace" :live="live && spatial" @replay="emit('replay')" @inspect="inspect" />
     <FlowCamera v-if="spatial" :focus="projection?.focus" :zoom="projection?.zoom"
-      @move="scene?.move($event)" @home="scene?.home($event)" />
-    <footer v-if="spatial">
-      <span>↓ {{ t('liveTopology.lane.toProvider') }}</span>
-      <span>↑ {{ t('liveTopology.lane.fromProvider') }}</span>
-      <small>{{ t('liveTopology.flow.timing') }}</small>
-    </footer>
+      @move="scene?.move($event)" @home="scene?.home($event)">
+      <footer>
+        <span>↓ {{ t('liveTopology.lane.toProvider') }}</span>
+        <span>↑ {{ t('liveTopology.lane.fromProvider') }}</span>
+        <small>{{ t('liveTopology.flow.timing') }}</small>
+      </footer>
+    </FlowCamera>
   </FlowViewport>
 </template>
 
@@ -264,13 +267,13 @@ canvas { display: block; width: 100%; height: 100%; }
 .count { top: calc(50% + var(--radius) * .75 + 19px); color: var(--kx-flow-muted); font: 11px/14px monospace; padding: 0 4px; border-radius: 4px; }
 .count b { color: var(--kx-flow-outbound); }
 .device:not(.gateway):is(:hover,:focus-visible,.lit) .name { color: var(--kx-flow-selected); box-shadow: 0 0 0 1px var(--kx-flow-selected); }
-footer { gap: 12px; flex-wrap: wrap; padding: 8px 12px; font-size: 11px; border-top: 1px solid var(--kx-flow-edge); }
+footer { gap: 12px; flex-wrap: wrap; margin-inline-start: auto; font-size: 11px; }
 footer span { color: var(--kx-flow-outbound); }
 footer span + span { color: var(--kx-flow-inbound); }
 footer small { margin-inline-start: auto; }
 @media (max-width: 768px) {
   .device { font-size: 11px; }
-  footer { gap: 4px 12px; }
+  footer { gap: 4px 12px; order: 4; flex-basis: 100%; justify-content: center; }
   footer small { margin-inline-start: 0; }
 }
 </style>

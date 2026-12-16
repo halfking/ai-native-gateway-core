@@ -512,6 +512,18 @@ describe('LiveTopologyView filter convergence', () => {
     expect(wrapper.text()).toContain('connection refused')
   })
 
+  it('shows decisions for the same request as the monitor until a client is selected', async () => {
+    testApi.setActions('r-gw-reject', [{ seq: 1, action: 'blocked', stage_category: 'terminal' }])
+    const { wrapper } = await mountView()
+    const route = wrapper.get('[data-testid="flow-dock-routing"]')
+    expect(route.get('.total').text()).toBe('1')
+    await route.trigger('click')
+    expect(wrapper.get('.live-topology__routing .decisions__row').isVisible()).toBe(true)
+    await wrapper.get('[data-testid="flow-dock-left"]').trigger('click')
+    await wrapper.findAll('.cp__item')[1].trigger('click')
+    expect(route.get('.total').text()).toBe('0')
+  })
+
   it('renders the routing decision timeline for the selected request', async () => {
     testApi.setActions('r-ds-2', [
       { seq: 1, action: 'resolve', stage_category: 'routing', auto_decision: 'weight' },
@@ -527,6 +539,12 @@ describe('LiveTopologyView filter convergence', () => {
 
     await wrapper.findAll('.cp__item')[2].trigger('click')
     await flushPromises()
+    const dock = wrapper.get('.flow-stage .plot [data-testid="flow-dock-routing"]')
+    expect(dock.attributes('aria-expanded')).toBe('false')
+    await dock.trigger('click')
+    expect(dock.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('.flow-stage .decisions').isVisible()).toBe(true)
+    expect(wrapper.find('.live-topology__body > .decisions').exists()).toBe(false)
     expect(wrapper.findAll('.decisions__row')).toHaveLength(3)
     expect(wrapper.find('.decisions__stage.is-terminal').exists()).toBe(true)
   })

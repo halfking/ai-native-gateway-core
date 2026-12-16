@@ -1,4 +1,7 @@
 import { type PerspectiveCamera, type CubicBezierCurve3, Vector3 } from 'three'
+import { serviceBranches } from './serviceSpace'
+import { serviceKeys } from './factoryServices'
+import type { GatewayTrace } from './gatewayTrace'
 import type { FlowLayout } from './liveFlow'
 import { frameSpace, project, type Space, type View } from './flowSpace'
 import { GATEWAY_CORE_ID } from '../types/liveTopology'
@@ -14,7 +17,7 @@ export interface Projection {
 
 // Perspective does not preserve cubic Beziers. Project the same samples as the
 // tubes, so the pointer surface does not drift away from a foreshortened arc.
-export function projectScene(camera: PerspectiveCamera, space: Space, layout: FlowLayout, view: View): Projection {
+export function projectScene(camera: PerspectiveCamera, space: Space, layout: FlowLayout, view: View, trace?: GatewayTrace): Projection {
   frameSpace(camera, space, view)
   const anchors = new Map<string, Anchor>()
   const paths = new Map<string, string>()
@@ -40,8 +43,8 @@ export function projectScene(camera: PerspectiveCamera, space: Space, layout: Fl
   })
   const core = anchors.get(GATEWAY_CORE_ID)!
   const sockets = space.stations.map((_, i) => anchors.get('station:' + i)!)
-  // The gateway summary sits immediately below the machine labels, including on
-  // narrow screens where projecting the board centre would cover a station.
+  // In portrait the folded belt has two rows. Put the summary in the open
+  // space between the upper service devices, clear of the failure pickup.
   const middle = sockets.filter(s => Math.abs(s.x - core.x) < 90)
   core.y = Math.max(core.y, ...middle.map(s => s.y + .8 * s.size + 39))
   // Keep adjacent labels compact at oblique angles. Reduced widths do not
@@ -52,6 +55,18 @@ export function projectScene(camera: PerspectiveCamera, space: Space, layout: Fl
       if (other === id || other === GATEWAY_CORE_ID) continue
       if (Math.abs(a.y - b.y) < 38) a.width = Math.max(44, Math.min(a.width, Math.abs(a.x - b.x) - 3))
     }
+  }
+  const branches = serviceBranches(space, trace)
+  for (const key of serviceKeys) {
+    const id = 'service:' + key
+    pin(id, space.services[key], 32 * space.serviceScale, 150)
+    paths.set(id, stroke(branches[key]))
+  }
+  if (space.folded) {
+    const left = anchors.get('service:memora')!
+    const right = anchors.get('service:governance')!
+    core.x = (left.x + right.x) / 2
+    core.y = (left.y + right.y) / 2
   }
   for (const [id, path] of space.paths) paths.set(id, stroke(path))
   return { anchors, paths, rails: space.rails.map(stroke), focus: view.focus, zoom: view.zoom }
