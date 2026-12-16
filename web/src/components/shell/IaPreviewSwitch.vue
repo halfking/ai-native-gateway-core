@@ -58,14 +58,14 @@ const hint = computed(() =>
 }
 .ia-preview-switch--next {
   border-color: var(--kx-primary, #1e4fd6);
-  color: var(--kx-primary, #1e4fd6);
+  color: var(--kx-primary-hover, var(--kx-primary, #1e4fd6));
   background: var(--kx-primary-soft, #e8f0ff);
 }
 .ia-preview-switch__badge {
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.02em;
-  color: var(--kx-primary, #1e4fd6);
+  color: var(--kx-primary-hover, var(--kx-primary, #1e4fd6));
   background: var(--kx-primary-soft, #e8f0ff);
   border: 1px solid color-mix(in srgb, var(--kx-primary, #1e4fd6) 35%, transparent);
   border-radius: 999px;

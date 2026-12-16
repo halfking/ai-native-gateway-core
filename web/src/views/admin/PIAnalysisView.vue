@@ -1909,7 +1909,7 @@ onMounted(() => {
 
 .badge-info {
   background: var(--info-bg);
-  color: var(--accent);
+  color: var(--accent-h);
 }
 
 .badge-success {
@@ -1946,13 +1946,13 @@ onMounted(() => {
 }
 
 .status-pending {
-  background: var(--neutral-bg);
+  background: var(--bg);
   color: var(--muted);
 }
 
 .status-processing {
   background: var(--info-bg);
-  color: var(--accent);
+  color: var(--accent-h);
 }
 
 .status-success {

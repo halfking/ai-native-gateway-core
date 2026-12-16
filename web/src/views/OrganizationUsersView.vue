@@ -12,7 +12,16 @@ const { t } = useI18n()
 const route = useRoute()
 
 const orgId = computed(() => Number(route.params.orgId))
-const orgName = computed(() => String(route.params.orgName || 'Organization'))
+// 组织用户配额页由 TenantDetailView 以 `/orgs/{id}/users?org=组织名` 进入，
+// 路由本身没有 `:orgName` 参数（旧实现只读 params.orgName ⇒ 标题恒为
+// 硬编码的 "Organization"）。优先读 query.org，其次兼容 params，最后回落 i18n。
+const orgName = computed(() => {
+  const queryOrg = route.query.org
+  if (typeof queryOrg === 'string' && queryOrg.trim()) return queryOrg.trim()
+  const paramOrg = route.params.orgName
+  if (typeof paramOrg === 'string' && paramOrg.trim()) return paramOrg.trim()
+  return t('common.org')
+})
 
 const users = ref<UserQuotaInfo[]>([])
 const usageStats = ref<UsageStats>()
@@ -83,8 +92,8 @@ function formatUtilization(value: number | undefined): string {
 //   配 0–100 的数据 ⇒ 恒落第一档（绿）⇒ 超限也显示绿色。
 function getUtilizationStyle(utilization: number | undefined): Record<string, string> {
   if (utilization === undefined || utilization === null) return { color: 'var(--muted)' }
-  if (utilization < 50) return { color: 'var(--success)' }
-  if (utilization < 80) return { color: 'var(--warning)' }
+  if (utilization < 50) return { color: 'var(--success-dark)' }
+  if (utilization < 80) return { color: 'var(--warning-dark)' }
   return { color: 'var(--danger)' }
 }
 </script>
@@ -181,6 +190,12 @@ function getUtilizationStyle(utilization: number | undefined): Record<string, st
     justify-content: center;
     align-items: center;
     min-height: 300px;
+  }
+
+  // Element Plus 默认空态文字 #909399 在浅色页面底上只有 2.84:1，
+  // 改用主题次级文字令牌（浅色 5.01:1 / 深色 6.52:1）。
+  .empty-container :deep(.el-empty__description p) {
+    color: var(--muted);
   }
 
   .table-container {

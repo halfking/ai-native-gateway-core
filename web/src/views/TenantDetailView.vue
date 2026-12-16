@@ -1277,7 +1277,7 @@ watch(() => route.params.tenantId, () => {
          <tr v-for="org in quotaSummary.organizations" :key="org.org_id">
     <td>
       <router-link
- :to="`/orgs/${org.org_id}/users?org=${org.org_name}`"
+        :to="{ path: `/orgs/${org.org_id}/users`, query: { org: org.org_name } }"
         style="color: var(--primary); text-decoration: none; cursor: pointer;"
       >
         {{ org.org_name }}
@@ -1294,12 +1294,12 @@ watch(() => route.params.tenantId, () => {
       </span>
       <span 
  v-else-if="org.balance_credits < (org.limit_credits ?? 1000000) * 0.2"
-        style="color: var(--warning); font-weight: 500;">
+        style="color: var(--warning-dark); font-weight: 500;">
         {{ $t('tenants.detail.orgQuota.statusNearLimit') }}
       </span>
       <span 
         v-else
- style="color: var(--success); font-weight: 500;">
+ style="color: var(--success-dark); font-weight: 500;">
         {{ $t('tenants.detail.orgQuota.statusNormal') }}
       </span>
     </td>
@@ -1338,12 +1338,12 @@ watch(() => route.params.tenantId, () => {
       </span>
       <span 
         v-else-if="user.balance_credits < (user.limit_credits ?? 1000000) * 0.2"
-        style="color: var(--warning); font-weight: 500;">
+        style="color: var(--warning-dark); font-weight: 500;">
         {{ $t('tenants.detail.orgQuota.statusNearLimit') }}
       </span>
       <span 
         v-else
-        style="color: var(--success); font-weight: 500;">
+        style="color: var(--success-dark); font-weight: 500;">
         {{ $t('tenants.detail.orgQuota.statusNormal') }}
       </span>
     </td>
@@ -1516,11 +1516,13 @@ watch(() => route.params.tenantId, () => {
 }
 
 .badge-purple { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent-h); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
-.badge-blue { background: var(--info-bg); color: var(--accent); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
-.badge-red { background: var(--danger-bg); color: var(--danger); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
-.badge-green { background: var(--success-bg); color: var(--success); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
-.badge-yellow { background: var(--warning-bg); color: var(--warning); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
-.badge-gray { background: var(--neutral-bg); color: var(--muted); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
+.badge-blue { background: var(--info-bg); color: var(--accent-h); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
+.badge-red { background: var(--danger-bg); color: var(--danger-dark); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
+.badge-green { background: var(--success-bg); color: var(--success-dark); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
+.badge-yellow { background: var(--warning-bg); color: var(--warning-dark); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
+.badge-gray { background: var(--bg); color: var(--muted); padding: 2px 8px; border-radius: 8px; font-size: 11px; }
+:global(html[data-theme='dark']) .badge-red { color: var(--danger); }
+:global(html[data-theme='dark']) .badge-green { color: var(--success); }
 
 .mono { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 12px; }
 .wallet-negative { color: var(--danger); font-weight: 600; }
