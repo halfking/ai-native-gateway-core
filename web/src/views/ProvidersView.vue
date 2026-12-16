@@ -991,6 +991,16 @@ onUnmounted(() => {
 
     <div class="card" v-if="!loading">
       <table>
+        <!--
+          2026-12-16（owner 指令「列表里不要显示供应商备注 ＋ 放宽显示名列」）：
+          table-layout:fixed 下不给列宽 ⇒ 17 列各占 1/17（≈106px）⇒
+          「显示名」被压成两行（apicloud-china / M4 Max (Strata) 都在折行）。
+          ⇒ 首列用 <colgroup> 给一个真实宽度；其余 16 列仍等分，
+             总表下限同步抬到 1960px ⇒ 其余列每列 ≈102px，与改动前同量级。
+        -->
+        <colgroup>
+          <col class="col-provider-name" />
+        </colgroup>
         <thead>
           <tr>
             <th>{{ pm('list.table.displayName') }}</th>
@@ -1028,8 +1038,15 @@ onUnmounted(() => {
             @keydown.enter="router.push('/providers/' + p.id)"
           >
             <td>
-              <div style="font-weight:500;display:flex;align-items:center;gap:4px;flex-wrap:wrap;word-break:break-word;white-space:normal">
-                <span>{{ p.display_name }}</span>
+              <!--
+                2026-12-16（owner 指令）：
+                ① **列表里不再显示供应商备注** —— 备注是运维长文本（动辄数百字），
+                   原来整段塞在名称下面 ⇒ 一行能撑到 20+ 行、把整张表撑散。
+                   备注本身不丢：仍在「编辑供应商」弹窗里（editNotes）可读可改。
+                ② 「显示名」单行不折行：超长名省略号 + title 悬停看全量。
+              -->
+              <div class="provider-name-row">
+                <span class="provider-name" :title="p.display_name">{{ p.display_name }}</span>
                 <!-- 2026-07-03 v738: surface manual_disabled at a glance so
                      the operator cannot mistake a disabled vendor for an
                      active one with healthy credentials. -->
@@ -1039,7 +1056,6 @@ onUnmounted(() => {
                   :title="pm('list.manualDisabledTooltip')"
                 >{{ pm('list.manualDisabledBadge') }}</span>
               </div>
-              <div style="font-size:11px;color:var(--muted);word-break:break-word;white-space:normal" v-if="p.notes">{{ p.notes }}</div>
             </td>
             <td>
               <span class="badge" :class="providerChannelLabel(p.category).cls">
@@ -1641,7 +1657,39 @@ table code {
  * 不该被无谓地撑出滚动条。
  */
 table:not([class]) {
-  min-width: 1800px;
+  min-width: 1960px;
+}
+/*
+ * 2026-12-16：显示名列的「宽度」与「单行不折行」契约。
+ *
+ * ★ 为什么宽度只能走 <colgroup>：
+ *   table-layout:fixed 下，**列宽只由第一行的单元格（或 <col>）决定**，
+ *   内容不参与 ⇒ 想给某一列单独放宽，只能显式声明（<col> / 首行 th 的 width），
+ *   在 <td> 上写 width 是无效的。
+ * ★ 为什么文字要 nowrap + 省略号：
+ *   全局 `table td` 是 word-break:break-word + white-space:normal ⇒
+ *   名称会被逐词折行；显示名单行是列表可读性的底线（老板指令：
+ *   「尽量不要折行多行」）⇒ 超长名（实测最长 53 字符）用省略号收口，
+ *   完整值走 title 悬停，不靠折行硬撑。
+ */
+/* 与仓内既有写法同形（CredentialHeatmapView：`.heatmap-table col.col-label`）——
+   <col> 的宽度要写成 `col` 元素选择器 + 类名，scoped 下才会落到该列上。 */
+col.col-provider-name {
+  width: 320px;
+}
+.provider-name-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.provider-name {
+  font-weight: 500;
+  white-space: nowrap;
+  word-break: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 /* 表头是字段名，逐字折行没有任何可读性 —— 表头恒定单行。 */
 table th {
