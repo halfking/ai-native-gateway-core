@@ -219,6 +219,9 @@ async function mountView(initialPath = '/live') {
     },
   })
   await flushPromises()
+  // Exercise the rendered lists, including the real disclosure buttons.
+  await wrapper.get('[data-testid="flow-dock-left"]').trigger('click')
+  await wrapper.get('[data-testid="flow-dock-right"]').trigger('click')
   return { wrapper, router }
 }
 
@@ -426,7 +429,9 @@ describe('LiveTopologyView filter convergence', () => {
     await wrapper.findAll('.cp__item')[1].trigger('click')
     const original = stage.props('journeys')
     expect(original[0].trace).toBe(lookup('r-ds-1'))
-    expect(stage.props('highlightEdges')).toHaveLength(3)
+    // A provider assignment alone does not prove dispatch. The upstream event below does.
+    expect(stage.props('trace').dispatched).toBe(false)
+    expect(stage.props('highlightEdges')).toEqual(['client:claude-code->gateway:core'])
     for (const action of ['node_enqueued', 'no_route', 'upstream_request']) {
       testApi.setActions('r-ds-1', [{ seq: 1, action }])
       await flushPromises()

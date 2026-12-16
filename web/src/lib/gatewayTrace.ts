@@ -1,7 +1,7 @@
 import type { ActionEvent, LiveRequest } from '../composables/liveStreamStore'
 import { actionDetail } from './liveStageTree'
 
-export const GATEWAY_STATIONS = ['access', 'routing', 'queue', 'upstream'] as const
+export const GATEWAY_STATIONS = ['access', 'throttle', 'security', 'routing', 'queue', 'upstream'] as const
 export type GatewayStation = typeof GATEWAY_STATIONS[number]
 
 export interface GatewayStep {
@@ -13,6 +13,9 @@ export interface GatewayStep {
   ttfbMs?: number
   latencyMs?: number
   queueDepth?: number
+  candidates?: number
+  attempt?: number
+  weight?: number
 }
 
 export interface GatewayTrace {
@@ -20,13 +23,16 @@ export interface GatewayTrace {
   status?: string
   latencyMs?: number
   stopped: boolean
+  stopStation?: GatewayStation
+  stopReason?: 'budgetBlocked' | 'ingressFull' | 'loopBlocked'
+  limitOrigin?: 'gateway' | 'upstream' | 'unknown'
   dispatched: boolean
 }
 
 // The liveactions vocabulary and the legacy preview use different action names.
 // Only project the fields visible in the flow, never raw action details.
 const stations: Readonly<Record<string, GatewayStation>> = {
-  arrive: 'access', approval_decided: 'access', injection_scored: 'access', sanitize_applied: 'access',
+  arrive: 'access', approval_decided: 'security', injection_scored: 'security', sanitize_applied: 'security',
   route_resolved: 'routing', credential_selected: 'routing', node_selected: 'routing', no_route: 'routing',
   node_switch: 'routing', model_switch: 'routing', model_enqueued: 'queue', node_enqueued: 'queue',
   tools_restored: 'upstream', upstream_request: 'upstream', first_byte: 'upstream',
@@ -36,6 +42,48 @@ const stations: Readonly<Record<string, GatewayStation>> = {
 const retries = new Set(['node_switch', 'model_switch', 'switch_credential', 'switch_model', 'retry', 'fallback'])
 
 const dispatches = new Set(['upstream_request', 'first_byte', 'upstream', 'dispatch'])
+const upstreamLimits = new Set(['upstream_rate_limit', 'upstream_rate_limited', 'rate_limit', 'concurrent'])
+const upstreamFailures = new Set([
+  ...upstreamLimits, 'upstream_timeout', 'upstream_error', 'upstream_5xx', 'upstream_status_5xx',
+  'upstream_connection_error', 'upstream_model_missing', 'upstream_quota_periodic', 'upstream_quota_permanent',
+  'upstream_credential_invalid', 'upstream_credential_revoked', 'eof_without_done',
+])
+
+// HTTP 429 also covers monthly budgets, ingress capacity and loop protection.
+// These gateway exits may be classified as upstream by the backend fallback.
+const budgetCodes = new Set(['budget_exhausted', 'budget_unavailable', 'insufficient_credits',
+  'tenant_budget_exceeded', 'team_budget_exceeded', 'billing_insufficient_balance'])
+
+export function admissionReason(kind: string): GatewayTrace['stopReason'] {
+  if (budgetCodes.has(kind)) return 'budgetBlocked'
+  if (kind === 'ingress_capacity_exceeded') return 'ingressFull'
+  if (['loop_guard_backoff', 'loop_guard_repeat', 'loop_guard_terminated'].includes(kind)) return 'loopBlocked'
+}
+
+function localStop(kind: string): GatewayStation | undefined {
+  const reason = admissionReason(kind)
+  if (reason) return reason === 'ingressFull' ? 'access' : 'throttle'
+  switch (kind) {
+    case 'session_forbidden': case 'session_unavailable': case 'session_error':
+    case 'body_too_large': case 'body_read_error': case 'json_parse_error': case 'missing_model':
+    case 'invalid_key': case 'missing_key': case 'auth_unavailable': case 'auth_rejected':
+      return 'access'
+    case 'rate_limit_exceeded': case 'key_throttled': case 'key_concurrent_limit':
+    case 'concurrent_limit_exceeded': case 'tpm_limit_exceeded': case 'gateway_concurrency_limit':
+      return 'throttle'
+    case 'policy_violation': case 'model_forbidden': case 'model_forbidden_after_auto':
+    case 'session_audit_block': case 'session_audit_pending_approval': case 'approval_required':
+    case 'prompt_injection_blocked': case 'sanitize_error':
+      return 'security'
+    case 'no_candidate': case 'no_route': case 'model_not_routable': case 'auto_route_decider_failed':
+      return 'routing'
+  }
+}
+
+export function rejectedAtGateway(request: { status?: string; failure_stage?: string | null; error_kind?: string | null }) {
+  if (request.status === 'success' || request.status === 'in_progress') return false
+  return request.failure_stage === 'gateway' || !!localStop(request.error_kind ?? '')
+}
 
 function measured(raw?: number | string | null) {
   if (raw == null || (typeof raw === 'string' && !raw.trim())) return
@@ -44,14 +92,13 @@ function measured(raw?: number | string | null) {
 }
 
 export function gatewayTrace(
-  request: Pick<LiveRequest, 'status' | 'latency_ms' | 'failure_stage'>, events: readonly ActionEvent[],
+  request: Pick<LiveRequest, 'status' | 'latency_ms' | 'failure_stage' | 'error_kind'>, events: readonly ActionEvent[],
 ): GatewayTrace {
   const steps: GatewayStep[] = []
   let status = request.status
-  let stopped = request.failure_stage === 'gateway'
-  let noRoute = false
-  let dispatched = request.failure_stage === 'upstream'
-  let reachedUpstream = dispatched
+  let kind = request.error_kind ?? ''
+  let blockedAt: GatewayStation | undefined
+  let dispatched = false
   const ordered = [...events].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
   for (const [index, event] of ordered.entries()) {
     // SSE replay replaces an existing sequence; unnumbered events stay distinct.
@@ -63,13 +110,15 @@ export function gatewayTrace(
     // A reply can also follow a rejection. It closes the last observed station.
     const station = terminal ? steps.at(-1)?.station ?? 'access' : stations[action]
     const d = actionDetail(event)
-    const blocked = action === 'no_route' || action === 'blocked' || d.decision === 'block'
+    const blocked = action === 'no_route' || action === 'blocked' || d.decision === 'block' ||
+      (action === 'approval_decided' && d.decision === 'need_approval')
     const failed = blocked || d.error_kind || d.status === 'failure' || d.status === 'rate_limited'
     const retry = event.retry || retries.has(action)
-    if (action === 'no_route') noRoute = true
-    else if (blocked) stopped = true
-    if (retries.has(action) || station === 'queue') dispatched = false
-    if (dispatches.has(action)) dispatched = reachedUpstream = true
+    // The injection scorer can run in observe-only mode.
+    if (blocked && action !== 'injection_scored') blockedAt = station
+    if (retries.has(action) || station === 'queue' || action === 'credential_selected' || action === 'node_selected') dispatched = false
+    if (dispatches.has(action)) dispatched = true
+    if (terminal && !request.error_kind) kind = d.error_kind ?? ''
     if (terminal && (!status || status === 'in_progress')) {
       if (d.status === 'success' || d.status === 'ok') status = 'success'
       if (d.status === 'failure' || d.status === 'rate_limited') status = d.status
@@ -81,21 +130,47 @@ export function gatewayTrace(
       ttfbMs: measured(d.ttfb_ms),
       latencyMs: measured(d.latency_ms),
       queueDepth: measured(d.queue_depth),
+      candidates: measured(d.candidates ?? d.candidates_count),
+      attempt: measured(d.attempt),
+      weight: measured(d.weight),
     })
   }
-  // A survival attempt can succeed after no_route. The emitter resets seq
-  // on no_route, so dispatch evidence can sort before that provisional miss.
-  stopped ||= noRoute && !reachedUpstream && status !== 'success'
-  return { steps, stopped, dispatched, status, latencyMs: measured(request.latency_ms) }
+  // Survival can recover a no_route with a restarted seq. A previous
+  // attempt's failure metadata must not dispatch an in-progress retry.
+  const terminalFailure = status !== 'success' && status !== 'in_progress'
+  const gateway = terminalFailure && request.failure_stage === 'gateway'
+  const local = terminalFailure ? localStop(kind) : undefined
+  const stopReason = terminalFailure ? admissionReason(kind) : undefined
+  // Dispatch maps a missing route to concurrent too. Preserve the observed
+  // stop unless an actual upstream event or a successful reply supersedes it.
+  const observedStop = !dispatched && status !== 'success' ? blockedAt : undefined
+  const limited = !observedStop && !stopReason && (status === 'rate_limited' || local === 'throttle' ||
+    kind === 'rate_limited' || upstreamLimits.has(kind))
+  dispatched ||= !observedStop && terminalFailure && (request.failure_stage === 'upstream' || upstreamFailures.has(kind))
+  const limitOrigin = !limited || !terminalFailure ? undefined
+    : gateway || local === 'throttle' ? 'gateway' : dispatched ? 'upstream' : 'unknown'
+  const stopStation = status === 'success' ? undefined : limitOrigin === 'gateway' ? 'throttle'
+    : local ?? observedStop
+  const stopped = !!stopStation || gateway
+  const last = steps.at(-1)
+  if (last && (last.action === 'reply' || last.action === 'terminal')) last.station = stopStation ?? (dispatched ? 'upstream' : last.station)
+  return {
+    steps, stopped, stopStation, stopReason, limitOrigin,
+    dispatched: dispatched && !stopped, status, latencyMs: measured(request.latency_ms),
+  }
 }
 
 // The physical gateway entrance is always the first anchor, even after older
 // actions have expired. A fallback itinerary never adds events to the trace.
-export function gatewayItinerary(trace?: GatewayTrace): GatewayStation[] {
-  if (!trace?.steps.length && !trace?.stopped) return [...GATEWAY_STATIONS]
+export function gatewayItinerary(trace?: GatewayTrace, retriesAt?: Set<number>): GatewayStation[] {
+  if (!trace || (!trace.steps.length && (trace.dispatched || trace.status === 'success'))) return [...GATEWAY_STATIONS]
   const visits: GatewayStation[] = ['access']
   for (const step of trace.steps) {
-    if (step.station !== visits.at(-1)) visits.push(step.station)
+    if (step.station !== visits.at(-1)) {
+      if (step.tone === 'retry') retriesAt?.add(visits.length)
+      visits.push(step.station)
+    }
   }
+  if (trace.stopStation && trace.stopStation !== visits.at(-1)) visits.push(trace.stopStation)
   return visits
 }

@@ -18,7 +18,13 @@ describe('perspective request scene', () => {
     const space = createSpace(data)
     const camera = new PerspectiveCamera()
     frameSpace(camera, space, defaultView())
-    expect(space.stations).toHaveLength(4)
+    expect(space.stations).toHaveLength(6)
+    expect(space.rails).toHaveLength(5)
+    space.rails.forEach((rail, i) => {
+      expect(rail.v0).toEqual(space.stations[i])
+      expect(rail.v3).toEqual(space.stations[i + 1])
+    })
+    expect(new Set(space.stations.map(station => station.z)).size).toBe(width < 700 ? 2 : 1)
     const rows = new Set(Array.from(space.anchors.values(), anchor => anchor.y))
     expect(rows.size).toBeGreaterThanOrEqual(4)
     for (const point of [...space.anchors.values(), ...space.stations]) {
@@ -31,7 +37,7 @@ describe('perspective request scene', () => {
     for (const link of data.links) {
       const curve = space.paths.get(link.id)!
       expect(curve).toBeTruthy()
-      expect(curve.getPoint(0)).toEqual(link.from === 'gateway:core' ? space.stations[3] : space.anchors.get(link.from))
+      expect(curve.getPoint(0)).toEqual(link.from === 'gateway:core' ? space.stations[5] : space.anchors.get(link.from))
       expect(curve.getPoint(1)).toEqual(link.to === 'gateway:core' ? space.stations[0] : space.anchors.get(link.to))
     }
   })

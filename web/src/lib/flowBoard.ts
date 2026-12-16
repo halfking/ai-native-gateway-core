@@ -1,112 +1,90 @@
-import {
-  BoxGeometry, Color, CylinderGeometry, ExtrudeGeometry, GridHelper, Group, Mesh,
-  MeshBasicMaterial, MeshStandardMaterial, Shape, TorusGeometry, type BufferGeometry, type Material,
-} from 'three'
+import { ExtrudeGeometry, GridHelper, Group, Shape, type Material } from 'three'
+import { GATEWAY_STATIONS } from './gatewayTrace'
 import type { Space } from './flowSpace'
-import { makeDevices } from './flowSolids'
+import { machine } from './flowMachines'
+import { lit, workshop } from './flowWorkshop'
 
-const steel = (color: number) => new MeshStandardMaterial({ color, metalness: .32, roughness: .44 })
-const led = (color: number) => new MeshBasicMaterial({ color })
-
-// A chamfered, layered backplane with four independently addressable sockets.
-export function makeBoard(space: Space, device: ReturnType<typeof makeDevices>) {
+export function makeBoard(space: Space) {
   const group = new Group()
-  const base = steel(0x142f50), edge = steel(0x315479), surface = steel(0x0c233d)
-  const blue = led(0x43bcfc), white = led(0xc2ffff), track = led(0x286a96)
-  const cube = new BoxGeometry()
-  const { board, pitch, stations } = space
-  const half = pitch * 2
-  function add(to: Group, shape: BufferGeometry, mat: Material, x: number, y: number, z: number) {
-    const obj = new Mesh(shape, mat)
-    obj.position.set(x, y, z)
-    to.add(obj)
-    return obj
-  }
-  function box(to: Group, mat: Material, x: number, y: number, z: number, w: number, h: number, d: number) {
-    const mesh = add(to, cube, mat, x, y, z)
-    mesh.scale.set(w, h, d)
-    return mesh
-  }
+  const rigid = new Group()
   const body = new Group()
+  const tools = workshop()
+  const { box, add, axle, hull, rim, recess, blue, seam, caution, white } = tools
+  const { board, half, stations, depth } = space
   body.position.copy(board)
-  group.add(body)
+  rigid.add(body)
+  group.add(rigid)
   function slab(w: number, d: number, h: number, y: number, mat: Material) {
     const shape = new Shape()
     shape.moveTo(-w + 16, -d)
     for (const [x, z] of [[w - 16, -d], [w, -d + 16], [w, d - 16], [w - 16, d],
       [-w + 16, d], [-w, d - 16], [-w, -d + 16]]) shape.lineTo(x, z)
     shape.closePath()
-    const geometry = new ExtrudeGeometry(shape, { depth: h, bevelEnabled: false })
-    add(body, geometry, mat, 0, y, 0).rotation.x = -Math.PI / 2
+    add(body, new ExtrudeGeometry(shape, { depth: h, bevelEnabled: false }), mat, 0, y, 0).rotation.x = -Math.PI / 2
   }
-  slab(half - 9, 49, 7, -25, base)
-  slab(half - 7, 51, 2, -18, blue)
-  slab(half, 56, 13, -16, edge)
-  slab(half, 56, 1.4, -3, blue)
-  slab(half - 3, 53, 2, -1.6, surface)
+  slab(half - 11, depth - 7, 8, -32, recess)
+  slab(half - 6, depth - 4, 3, -24, blue)
+  slab(half, depth, 18, -21, hull)
+  slab(half, depth, 3, -3, rim)
+  slab(half - 4, depth - 4, 1.4, 0, recess)
   for (const sign of [-1, 1]) {
-    for (const d of [37, 43, 47]) box(body, track, 0, .6, sign * d, 2 * half - 40, .6, 1)
+    for (const d of [8, 13]) box(body, seam, 0, 2, sign * (depth - d), 2 * half - 44, .8, 1)
     for (let j = 0; j < 10; j++) {
-      box(body, j < 3 ? white : base, sign * (half - 24 - j * 6), -9, 56, 3, 5, 2)
+      box(body, j < 3 ? white : rim, sign * (half - 36 - j * 6), -11, depth, 3, 8, 1.5).rotation.z = -.32
+    }
+    for (const x of [-half + 18, half - 18]) {
+      box(body, caution, x, 4, sign * (depth - 19), 18, 5, 11)
+      box(body, white, x, 7, sign * (depth - 19), 9, 2, 4)
     }
   }
-  const color = [0x5ce8ff, 0x53c9ff, 0xffc478, 0x70f2ce]
-  const indicators = stations.map((point, i) => {
-    const mount = new Group()
-    mount.position.copy(point)
-    mount.scale.setScalar(Math.min(1.22, pitch / 78))
-    group.add(mount)
-    const lamp = led(color[i])
-    const ring = (r: number, y: number, s: number, material: Material) => {
-      const obj = add(mount, new TorusGeometry(r, s, 8, 64), material, 0, y, 0)
-      obj.rotation.x = Math.PI / 2
-      return obj
+
+  const signals = space.rails.map(rail => {
+    const belt = new Group()
+    belt.position.copy(rail.getPoint(.5))
+    belt.rotation.y = -Math.atan2(rail.v3.z - rail.v0.z, rail.v3.x - rail.v0.x)
+    rigid.add(belt)
+    const arrows = new Group()
+    arrows.position.copy(belt.position)
+    arrows.rotation.copy(belt.rotation)
+    group.add(arrows)
+    const signal = lit(0x96c5da)
+    const length = rail.v0.distanceTo(rail.v3)
+    box(belt, recess, 0, -22, 0, length, 10, 48)
+    for (let x = -length / 2; x < length / 2 - 4; x += 9) {
+      axle(belt, rim, x + 4, -16, 0, 3.6, 44).rotation.x = Math.PI / 2
     }
-    if (i === 1) {
-      const core = device('gateway')
-      core.scale.setScalar(.61)
-      core.position.y = -19
-      mount.add(core)
-    } else {
-      for (const [r, y, h, mat] of [[31, -17, 6, edge], [30, -13, 2, lamp], [27, -11, 3, base]] as const) {
-        add(mount, new CylinderGeometry(r, r, h, 8), mat, 0, y, 0)
-      }
-      ring(22, -9, .9, lamp)
+    for (const sign of [-1, 1]) {
+      box(belt, hull, 0, -17, sign * 26, length, 14, 8)
+      box(belt, blue, 0, -10, sign * 26, length, 2, 3)
+      box(belt, rim, 0, -30, sign * 26, 9, 20, 8)
+      for (const x of [-11, 0, 11]) box(arrows, signal, x, -11, sign * 5, 4, 1, 13).rotation.y = -sign * .53
     }
-    if (i === 0) {
-      // Twin illuminated ingress portals.
-      for (const z of [-6, 6]) {
-        const arch = ring(16, 6, 2.7, z < 0 ? edge : lamp)
-        arch.position.z = z
-        arch.rotation.x = .06
-      }
-      box(mount, white, 0, 7, 3, 14, 3, 3)
-      box(mount, white, 0, 7, 3, 3, 14, 3)
-    } else if (i === 2) {
-      for (let n = 0; n < 3; n++) {
-        box(mount, edge, 0, n * 10 - 4, 0, 31, 6, 23)
-        box(mount, lamp, 0, n * 10 - 1, 0, 31, 1.6, 23)
-        box(mount, white, -9, n * 10 - 4, 12, 7, 2, 1)
-      }
-    } else if (i === 3) {
-      for (const z of [-12, 0, 12]) {
-        const hoop = ring(14, 6, 2, z === 0 ? white : lamp)
-        hoop.position.z = z
-        hoop.rotation.x = .16
-      }
-      box(mount, lamp, 0, 6, 0, 4, 4, 44)
+    const show = (reverse: boolean, color?: number) => {
+      arrows.scale.x = reverse ? -1 : 1
+      signal.color.setHex(color ?? 0x96c5da)
     }
-    const indicator = ring(33, -16, 1.5, lamp)
-    return { lamp, indicator, idle: new Color(color[i]) }
+    return { arrows, show }
   })
-  return { group, indicators }
+  const indicators = stations.map((point, i) => {
+    const active = new Group()
+    const mount = new Group()
+    active.position.copy(point)
+    mount.position.copy(point)
+    group.add(active)
+    rigid.add(mount)
+    axle(mount, hull, 0, -36, 0, 64, 5)
+    box(mount, recess, 0, -13, 0, 69, 2, 50)
+    return machine(GATEWAY_STATIONS[i], mount, active, tools)
+  })
+  tools.batch(rigid)
+  return { group, indicators, signals }
 }
 
 export function makeFloor() {
-  const floor = new GridHelper(5200, 100, 0x3988bf, 0x2b6f9d)
+  const floor = new GridHelper(5200, 104, 0x3988bf, 0x2b6f9d)
   floor.material.transparent = true
   floor.material.opacity = .18
   floor.material.depthWrite = false
-  floor.position.y = -260
+  floor.position.y = -320
   return floor
 }

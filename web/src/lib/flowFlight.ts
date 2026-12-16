@@ -3,26 +3,28 @@ import type { Journey } from './liveFlow'
 
 type JourneyPath = Pick<Journey, 'edges' | 'trace' | 'status'>
 
-// A credential can be reserved while the request is still queued. Without
-// lifecycle observations the graph remains an explicitly illustrative route.
+// A provider edge can merely mean a credential was reserved. Without
+// dispatch evidence, only successful requests take the illustrative route.
 export function externalEdges({ edges, trace, status }: JourneyPath): string[] {
-  if (trace?.stopped) return edges.slice(0, 1)
-  if (!trace?.steps.length || trace.dispatched) return edges
-  if ((trace.status ?? status) !== 'in_progress' && edges.length >= 3) return edges
+  if (!trace?.stopped && (trace?.dispatched || (trace?.status ?? status) === 'success')) return edges
   return edges.slice(0, 1)
 }
 
 // The rails are physical connections, not proof that an intervening module ran.
 // A switch can traverse a rail backwards before a new dispatch goes forwards.
-export function throughGateway(journey: Journey): Journey {
+export function throughGateway(journey: Journey, retryHops?: Set<number>): Journey {
   const edges = externalEdges(journey)
   if (!edges.length) return journey
-  const visits = gatewayItinerary(journey.trace)
+  const retriesAt = new Set<number>()
+  const visits = journey.trace || edges.length > 1 ? gatewayItinerary(journey.trace, retriesAt) : []
   if (edges.length > 1 && visits.at(-1) !== 'upstream') visits.push('upstream')
   const path = [edges[0]]
   let at = 0
-  for (const station of visits) {
+  for (const [i, station] of visits.entries()) {
     const next = GATEWAY_STATIONS.indexOf(station)
+    if (retriesAt.has(i)) {
+      for (let j = 0; j < Math.abs(at - next); j++) retryHops?.add(path.length + j)
+    }
     while (at < next) path.push('rail:' + at++)
     while (at > next) path.push('back:' + --at)
   }

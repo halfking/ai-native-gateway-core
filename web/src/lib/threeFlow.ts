@@ -1,15 +1,16 @@
 import {
-  AmbientLight, Color, ConeGeometry, CubicBezierCurve3, DirectionalLight, Group, InstancedMesh, Mesh,
+  AmbientLight, BoxGeometry, Color, ConeGeometry, CubicBezierCurve3, DirectionalLight, Group, InstancedMesh, Mesh,
   MeshBasicMaterial, Object3D, Line, PerspectiveCamera, FogExp2, Scene, SphereGeometry,
   TubeGeometry, Vector3, WebGLRenderer,
 } from 'three'
 import { makeBoard, makeFloor } from './flowBoard'
 import { createSpace, defaultView, moveView, type Motion, type Space } from './flowSpace'
 import { projectScene, type Projection } from './flowProjection'
-import { throughGateway } from './flowFlight'
+import { factorySample, queueFlight, reconcile, signalColor, type Flight, type Cue } from './factoryPlayback'
+import { GATEWAY_STATIONS, type GatewayTrace } from './gatewayTrace'
 import { bindFlowControls } from './flowControls'
 import { makeDevices, tint } from './flowSolids'
-import { SEGMENT_MS, sampleJourney, type FlowLayout, type Journey } from './liveFlow'
+import type { FlowLayout, Journey } from './liveFlow'
 import { isEdgeHighlighted } from './liveTopologyLayout'
 import type { TopoLayoutEdge } from '../types/liveTopology'
 
@@ -28,11 +29,12 @@ function disposeTree(group: Object3D) {
   group.clear()
 }
 
-export function createFlowScene(canvas: HTMLCanvasElement, onChange: (value: Projection) => void) {
+export function createFlowScene(canvas: HTMLCanvasElement, onChange: (value: Projection) => void,
+  onCue: (cue?: Cue) => void) {
   const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' })
   const scene = new Scene()
   const camera = new PerspectiveCamera()
-  scene.fog = new FogExp2(0x09172a, .00029)
+  scene.fog = new FogExp2(0x09172a, .00017)
   let space: Space
   let view = defaultView()
   let external: Group
@@ -56,13 +58,21 @@ export function createFlowScene(canvas: HTMLCanvasElement, onChange: (value: Pro
   rim.position.set(3, 5, -6)
   const objects = new Group()
   const dots = new InstancedMesh(new SphereGeometry(1, 10, 8), new MeshBasicMaterial(), MAX_JOURNEYS * TRAIL)
+  const loads = new InstancedMesh(new BoxGeometry(), new MeshBasicMaterial(), MAX_JOURNEYS)
+  const halos = new InstancedMesh(new SphereGeometry(1, 12, 10),
+    new MeshBasicMaterial({ transparent: true, opacity: .24, depthWrite: false }), MAX_JOURNEYS)
+  loads.frustumCulled = halos.frustumCulled = false
+  loads.count = halos.count = 0
   dots.count = 0
   dots.frustumCulled = false
-  scene.add(key, rim, new AmbientLight(0xc8ddff, 1.4), objects, dots, makeFloor())
+  scene.add(key, rim, new AmbientLight(0xc8ddff, 1.4), objects, dots, loads, halos, makeFloor())
   const curves = new Map<string, CubicBezierCurve3>()
   const tubes = new Map<string, MeshBasicMaterial>()
-  interface Flight { source: Journey; journey: Journey; start: number; waiting?: boolean }
   const flights: Flight[] = []
+  let pinned = false
+  let tracking = ''
+  let observed: GatewayTrace | undefined
+  let currentCue = ''
   let geometryKey = ''
   let highlight = new Set<string>()
   let layout: FlowLayout
@@ -87,7 +97,7 @@ export function createFlowScene(canvas: HTMLCanvasElement, onChange: (value: Pro
     external.visible = !view.focus
     objects.add(external)
     const device = makeDevices()
-    board = makeBoard(space, device)
+    board = makeBoard(space)
     objects.add(board.group)
     for (const node of points) {
       if (node.column === 'gateway') continue
@@ -101,12 +111,12 @@ export function createFlowScene(canvas: HTMLCanvasElement, onChange: (value: Pro
     }
     const arrowhead = new ConeGeometry(5, 11, 8)
     const up = new Vector3(0, 1, 0)
-    function pipe(curve: CubicBezierCurve3, progress: number, rail = false) {
-      const parent = rail ? objects : external
+    function pipe(curve: CubicBezierCurve3, progress: number) {
+      const parent = external
       const material = new MeshBasicMaterial({ transparent: true, depthWrite: false })
-      parent.add(new Mesh(new TubeGeometry(curve, 32, rail ? 2.4 : 1.6, 7), material))
-      const glow = new MeshBasicMaterial({ color: rail ? 0x55dcff : 0x80ddff, transparent: true, opacity: .08, depthWrite: false })
-      parent.add(new Mesh(new TubeGeometry(curve, 32, rail ? 6 : 4.5, 7), glow))
+      parent.add(new Mesh(new TubeGeometry(curve, 32, 1.6, 7), material))
+      const glow = new MeshBasicMaterial({ color: 0x80ddff, transparent: true, opacity: .08, depthWrite: false })
+      parent.add(new Mesh(new TubeGeometry(curve, 32, 4.5, 7), glow))
       const arrow = new Mesh(arrowhead, material)
       curve.getPoint(progress, arrow.position)
       arrow.quaternion.setFromUnitVectors(up, curve.getTangent(progress))
@@ -114,8 +124,6 @@ export function createFlowScene(canvas: HTMLCanvasElement, onChange: (value: Pro
       return material
     }
     space.rails.forEach((curve, i) => {
-      const mat = pipe(curve, .5, true)
-      mat.color.setHex(0x85f6ff)
       curves.set('rail:' + i, curve)
       curves.set('back:' + i, new CubicBezierCurve3(curve.v3, curve.v2, curve.v1, curve.v0))
     })
@@ -126,7 +134,10 @@ export function createFlowScene(canvas: HTMLCanvasElement, onChange: (value: Pro
     }
   }
 
-  function update(next: FlowLayout, active: string[]) {
+  function update(next: FlowLayout, active: string[], idToTrack: string, trace?: GatewayTrace, selected = false) {
+    pinned = selected
+    tracking = idToTrack
+    observed = trace
     layout = next
     highlight = new Set(active)
     const id = JSON.stringify([next.width, next.height, next.points.map(p => p.id), next.links.map(l => [l.id, l.sourceIds])])
@@ -145,15 +156,10 @@ export function createFlowScene(canvas: HTMLCanvasElement, onChange: (value: Pro
     draw(performance.now())
   }
 
-  function play(journeys: Journey[]) {
+  function play(journeys: Journey[], replay = false) {
     if (reduce.matches || document.hidden || !layout) return
     const now = performance.now()
-    journeys.forEach((journey, i) => {
-      const prev = flights.findIndex(f => f.journey.id === journey.id)
-      if (prev >= 0) flights.splice(prev, 1)
-      flights.push({ source: journey, journey: throughGateway(journey), start: now + i * 54 })
-    })
-    if (flights.length > MAX_JOURNEYS) flights.splice(0, flights.length - MAX_JOURNEYS)
+    journeys.forEach((source, i) => queueFlight(flights, source, now, tracking, MAX_JOURNEYS, replay, i * 54))
     if (!frame && flights.length) frame = requestAnimationFrame(tick)
   }
 
@@ -163,45 +169,59 @@ export function createFlowScene(canvas: HTMLCanvasElement, onChange: (value: Pro
     for (const flight of flights) {
       const trace = lookup(flight.source.id)
       if (!trace || flight.source.trace === trace) continue
-      flight.source = { ...flight.source, trace }
-      const next = throughGateway(flight.source)
-      const old = flight.journey
-      let n = 0
-      while (n < old.edges.length && old.edges[n] === next.edges[n]) n++
-      if (n === old.edges.length && n === next.edges.length && next.status === old.status) continue
-      flight.start = Math.max(flight.start, performance.now() - n * SEGMENT_MS)
-      flight.journey = next
-      flight.waiting = false
+      reconcile(flight, { ...flight.source, trace }, performance.now())
       if (!frame) frame = requestAnimationFrame(tick)
     }
   }
 
   function draw(now: number) {
     if (document.hidden || !layout) return
-    let count = 0
-    for (const light of board.indicators) {
-      light.lamp.color.copy(light.idle)
-      light.indicator.scale.setScalar(1)
-    }
+    let count = 0, load = 0
+    let cue: Cue | undefined
+    const drives = board.indicators.map(() => 0)
+    const blocked = GATEWAY_STATIONS.findIndex(key => observed?.stopStation === key)
+    const alarm = observed?.limitOrigin ? 0xffa22c : 0xff6058
+    for (const signal of board.signals) signal.show(false)
+    for (const light of board.indicators) light.lamp.color.copy(light.idle)
+    let held = -1
     for (let i = flights.length - 1; i >= 0; i--) {
       const { journey, start } = flights[i]
       if (now < start) continue
-      const sample = sampleJourney(journey, now - start)
+      const sample = factorySample(journey, now - start)
       if (!sample) {
         if (journey.status === 'in_progress') flights[i].waiting = true
         else flights.splice(i, 1)
         continue
       }
       const curve = curves.get(sample.id)
-      if (!curve || (view.focus && !/^(rail|back):/.test(sample.id))) continue
-      color.setHex(journey.status === 'failure' ? 0xff7770 : journey.status === 'rate_limited' ? 0xffc453 :
-        sample.returning ? 0x55ffc6 : 0x8aeaff)
+      if (!curve) continue
+      const retry = sample.retry
       const station = space.stations.indexOf(sample.t < .5 ? curve.v0 : curve.v3)
+      const tracked = tracking === journey.id
+      if (pinned && !tracked) continue
+      if (tracked) cue = { id: tracking, station, returning: sample.returning, stopped: sample.stopped, retry }
+      const inside = sample.id.startsWith('back:') || sample.id.startsWith('rail:')
+      if (view.focus && !inside && station < 0) continue
+      const tint = signalColor(journey, sample.returning || sample.stopped, retry)
+      color.setHex(tint)
+      if (inside) board.signals[Number(sample.id.split(':')[1])].show(sample.returning || sample.id.startsWith('back:'), tint)
+      if (sample.stopped) held = station
       if (station >= 0) {
-        const light = board.indicators[station]
-        light.indicator.scale.setScalar(1.13)
-        light.lamp.color.copy(color).multiplyScalar(1.8)
+        drives[station] = Math.max(drives[station], Math.abs(sample.t * 2 - 1))
+        board.indicators[station].lamp.color.copy(color)
       }
+      if (view.focus && !inside) continue
+      const radius = tracked ? 14 : journey.isProbe ? 5 : 8
+      curve.getPoint(sample.t, particle.position)
+      particle.scale.setScalar(radius * 1.6)
+      particle.rotation.set(0, now * .003, Math.PI / 4)
+      particle.updateMatrix()
+      loads.setMatrixAt(load, particle.matrix)
+      loads.setColorAt(load, color)
+      particle.scale.setScalar(radius * 2.35)
+      particle.updateMatrix()
+      halos.setMatrixAt(load, particle.matrix)
+      halos.setColorAt(load++, color)
       for (let j = 0; j < TRAIL; j++) {
         const t = sample.t + (sample.returning ? 1 : -1) * j * .032
         if (t < 0 || t > 1) break
@@ -212,9 +232,21 @@ export function createFlowScene(canvas: HTMLCanvasElement, onChange: (value: Pro
         dots.setColorAt(count++, color)
       }
     }
+    const key = cue ? [tracking, cue.station, cue.returning, cue.retry, cue.stopped].join('|') : ''
+    if (key !== currentCue) { currentCue = key; onCue(cue) }
+    board.indicators.forEach((light, i) => {
+      const stop = i === held || (i === blocked && (!cue || cue.stopped || cue.returning))
+      if ((stop && i === blocked) || (GATEWAY_STATIONS[i] === 'upstream' && observed?.dispatched &&
+          (observed.status === 'failure' || observed.limitOrigin === 'upstream'))) light.lamp.color.setHex(alarm)
+      light.indicator.scale.setScalar(1 + drives[i] * .12)
+      light.drive(drives[i], stop)
+    })
     dots.count = count
-    dots.instanceMatrix.needsUpdate = true
-    if (dots.instanceColor) dots.instanceColor.needsUpdate = true
+    loads.count = halos.count = load
+    for (const mesh of [dots, loads, halos]) {
+      mesh.instanceMatrix.needsUpdate = true
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    }
     renderer.render(scene, camera)
     last = now
   }

@@ -4,6 +4,7 @@
 // **纯函数**：不读时钟、不读全局状态、不产生随机数 —— 时间由参数 `now` 注入，
 // 这样单测可以完全确定性地驱动构图逻辑（判据与被测逻辑同层）。
 
+import { rejectedAtGateway } from './gatewayTrace'
 import {
   GATEWAY_CORE_ID,
   TOPO_COLUMNS,
@@ -45,6 +46,7 @@ export interface GraphRequestInput {
    *  模块恒为 0 —— 那正是本仓禁止的「用 0 冒充没有」。 */
   requestType?: string
   error_kind?: string | null
+  failure_stage?: string | null
   agent_name?: string
   agent_type?: string
   client_profile?: string | null
@@ -147,6 +149,7 @@ export function clientDisplayName(key: string): string {
 
 /** 供应端节点键：凭据级优先；没有凭据时退回「仅供应商」节点。 */
 export function providerNodeKeyOf(req: GraphRequestInput): string {
+  if (rejectedAtGateway(req)) return ''
   if (req.credential_id) return `cred:${req.credential_id}`
   const code = (req.provider_code ?? '').trim()
   return code ? `pcode:${code}` : ''
@@ -162,6 +165,7 @@ export function modelKeyOf(req: GraphRequestInput): string {
 /** Original node IDs in dispatch order. A request can end before provider selection. */
 export function requestPath(req: GraphRequestInput): string[] {
   const ids = [`client:${clientKeyOf(req)}`, GATEWAY_CORE_ID, `model:${modelKeyOf(req)}`]
+  if (rejectedAtGateway(req)) return ids.slice(0, 2)
   const provider = providerNodeKeyOf(req)
   if (provider) ids.push(provider)
   return ids
@@ -285,12 +289,13 @@ export function buildTopology(input: BuildTopologyInput): TopoGraph {
     const clientLabel = clientKeyOf(req)
     const client = upsertNode(clientId, 'client', clientLabel, req.agent_type ?? undefined)
     // 2026-11-23 第十四轮：模型节点不再显示供应商代码（sub 传 undefined）
-    const model = upsertNode(modelId, 'model', modelKeyOf(req), undefined)
+    const model = modelId ? upsertNode(modelId, 'model', modelKeyOf(req), undefined) : undefined
     const status = metricOfStatus(req.status)
     const tokens = typeof req.total_tokens === 'number' ? req.total_tokens : 0
     if (tokens > 0) totalTokens += tokens
 
     for (const target of [client, core, model]) {
+      if (!target) continue
       target.metric.requests += 1
       if (status === 'success') target.metric.success += 1
       if (status === 'failure') target.metric.failure += 1
