@@ -2733,7 +2733,7 @@ dd_start_secondary() {
     #    与「按副本分摊」的意图不一致（211 实测：主槽未声明 ⇒ 不分摊）。
     #   ★ 脚本**不改**主槽 env（那是运维事实源），只在此提醒。
     if ! grep -qE "^[[:space:]]*(export[[:space:]]+)?LLM_GATEWAY_REPLICA_COUNT=" "$_gw_env_file" 2>/dev/null; then
-      warn "主槽 env（$_gw_env_file）未声明 LLM_GATEWAY_REPLICA_COUNT ⇒ 主槽连接池不按副本分摊（吃满单副本上限）⇒ 双副本总预算 ≈ 主槽满额 + 副节点 ${DD_SECONDARY_DB_MAX_CONNS:-10}；建议在主槽 env 设 LLM_GATEWAY_REPLICA_COUNT=${DD_REPLICA_COUNT:-2}（并保持不设 LLM_GATEWAY_DB_MAX_CONNS，让它真的分摊）"
+      warn "主槽 env（${_gw_env_file}）未声明 LLM_GATEWAY_REPLICA_COUNT ⇒ 主槽连接池不按副本分摊（吃满单副本上限）⇒ 双副本总预算 ≈ 主槽满额 + 副节点 ${DD_SECONDARY_DB_MAX_CONNS:-10}；建议在主槽 env 设 LLM_GATEWAY_REPLICA_COUNT=${DD_REPLICA_COUNT:-2}（并保持不设 LLM_GATEWAY_DB_MAX_CONNS，让它真的分摊）"
     fi
     # ★ 路径必须是**容器内路径**（网关进程在容器里 mkdir）：data-s 挂载点 =
     #   /app/data ⇒ 归档/索引落 /app/data 下。首版写了宿主绝对路径
