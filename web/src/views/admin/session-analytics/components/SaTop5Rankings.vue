@@ -423,7 +423,8 @@ function openTask(task: string) {
   padding: 4px 12px;
   border: 1px solid var(--danger-bd);
   border-radius: 4px;
-  background: white;
+  background: var(--card);
+  color: var(--danger);
   cursor: pointer;
 }
 </style>

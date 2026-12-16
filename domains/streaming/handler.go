@@ -3402,9 +3402,25 @@ func (h *ChatHandler) serveWithExecutor(
 	}
 	// 2026-11-15：TPM 接入——入口估计（len(body)/3.5）随 RPM 闸一并预检。
 	rlOutcome := checkGatewayRateLimit(r.Context(), keyInfo, h.rateLimiter, notifyRateLimitWait(w, isStream), estimatePromptTokens(bodyBytes))
-	h.emitTrace(r.Context(), requestID,
-		gwtrace.RateLimitCheck(!rlOutcome.Blocked, rateLimitOutcomeKind(rlOutcome), rlOutcome.Remaining).
-			WithDetails("limit", rlOutcome.Limit, "reset_sec", rlOutcome.ResetSec))
+	// 2026-12-16：限流闸的 trace 事件补「闸类型」与「Key 身份」。
+	// ① reason：rateLimitOutcomeKind 只给 passed/blocked/skipped ⇒ 事后看
+	//   链路分不出「请求数闸（RPM）」/「token 预算闸（TPM）」/「排队准入闸」
+	//   ——而这三者的处置完全不同（提 RPM 对 TPM 闸无效，见 rate_limit.go 的
+	//   rateLimitDetailCode 注释）。reason 就是限流闸内部已有的成因码
+	//   （rpm_limit / tpm_limit / queue_full / queue_budget_exceeded /
+	//   bucket_timeout / admission_error），此前只落在 request_logs 的
+	//   failure_detail_code 上、链路事件里没有。
+	// ② api_key_id：让「链路 ↔ Key」可直接对齐（认证事件里也有，但静态数据面
+	//   key 路径不产生认证事件 ⇒ 限流事件自带 id 才能定位到具体 Key）。
+	rlTrace := gwtrace.RateLimitCheck(!rlOutcome.Blocked, rateLimitOutcomeKind(rlOutcome), rlOutcome.Remaining).
+		WithDetails("limit", rlOutcome.Limit, "reset_sec", rlOutcome.ResetSec)
+	if rlOutcome.Reason != "" {
+		rlTrace = rlTrace.WithDetails("reason", rlOutcome.Reason)
+	}
+	if keyInfo != nil {
+		rlTrace = rlTrace.WithDetails("api_key_id", keyInfo.ID)
+	}
+	h.emitTrace(r.Context(), requestID, rlTrace)
 	if !rlOutcome.Skipped {
 		writeRateLimitHeaders(w, rlOutcome)
 		if rlOutcome.Blocked {

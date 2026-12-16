@@ -71,6 +71,7 @@ const emit = defineEmits<{
     <FlowTimingPanel
       v-else-if="section === 'flow'"
       :request-id="requestId"
+      :log="log"
       @goto="emit('goto', $event)"
     />
     <CompressionRedactionPanel

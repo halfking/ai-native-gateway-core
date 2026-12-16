@@ -354,6 +354,10 @@ bash tests/credential_script_contract_test.sh
 bash tests/deploy_seamless_mobile_surface_test.sh
 bash tests/selfcheck_diagnostics_contract_test.sh
 bash tests/bump_version_collision_test.sh
+# ★ 2026-12-16（L434 轮）：全局统一 build_seq 取号门（新增，≈20s）
+#   ★ 钉「同一构建 ⇒ 三端同号 / 新构建 ⇒ 全局 +1 / 探测不到 ⇒ 拒绝取新号 /
+#     211 由部署机下发号」＋ 三条变异负控（★ 门要有牙 ★）
+bash tests/deploy_seq_global_test.sh
 bash tests/deploy_blue_green_contract_test.sh
 bash tests/deploy_unit_env_writepath_contract_test.sh
 # ★ 2026-12-06（自更新审计轮）：自更新接线必须进仓内构建/部署链路（新增，≈0.2s）

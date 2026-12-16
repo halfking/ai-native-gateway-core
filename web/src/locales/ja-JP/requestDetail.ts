@@ -197,6 +197,63 @@ export default {
  // — Subtask 3 (handoff §5): body_status two-state banners —
   // 出典: /api/admin/sessions/detail の turns[].body_status。/snapshot には
   // turns がなく、/turns 一覧はメタデータのみなので使わないこと。
+  // — RequestApiKeyPanel / RequestRateLimitPanel（2026-12-16）—
+  apiKey: {
+    title: 'API キー',
+    openSettings: 'API キーの設定を開く',
+    noKey: 'このリクエストに紐づく API キーはありません',
+    detailUnavailable: 'このキーの詳細を読み取れません（権限不足、またはキーが存在しません）',
+    application: 'アプリケーション',
+    alias: '別名',
+    owner: '所有者',
+    state: '状態',
+    enabled: '有効',
+    disabled: '無効',
+    rpm: 'RPM（1 分あたりのリクエスト数）',
+    tpm: 'TPM（1 分あたりのトークン予算）',
+    concurrent: '同時実行数',
+    limit: {
+      unlimited: '無制限',
+      tierDefault: 'ティア既定値',
+      unset: '未設定',
+      unknown: '判定不能',
+    },
+  },
+  rateLimit: {
+    title: 'API キーのレート制限分析',
+    intro: 'このリクエストは、その API キーのレート制限ゲートで拒否されました（トレース段階 trace.stage.rate_limit_check）。',
+    introLedger: 'このリクエストはレート制限に関連していますが（リクエスト台帳の口径）、トレースに拒否された trace.stage.rate_limit_check イベントがありません ⇒ 該当したのはこのキーのリクエスト数ゲートやトークンゲートではない可能性があります（上流の 429、同時実行ゲート、チーム予算、モーダル制限など）。以下の数値と合わせて判断してください。',
+    limit: '拒否時の上限',
+    remaining: '拒否時の残量',
+    reset: 'ウィンドウのリセット',
+    seconds: '{n} 秒後',
+    rpm: 'RPM（1 分あたりのリクエスト数）',
+    tpm: 'TPM（1 分あたりのトークン予算）',
+    concurrent: '同時実行数',
+    analysis: '解析',
+    advice: '対処',
+    gates: {
+      rpm: 'リクエスト数ゲート（RPM）',
+      tpm: 'トークン予算ゲート（TPM）',
+      queue: 'キューゲート',
+      concurrent: '同時実行ゲート',
+      unknown: '該当ゲートを特定できず',
+    },
+    analysisRpm: 'リクエスト数ゲート（RPM）に該当：该キーの 1 分あたりのリクエスト数がウィンドウ内で上限 {limit} に達し、このリクエストは准入で拒否されました。レート制限ゲートはルーティングおよび上流呼び出しより前に動作するため、このリクエストは上流プロバイダに到達せず、トークン消費も発生していません。',
+    analysisTpm: 'トークン予算ゲート（TPM）に該当：该キーの 1 分あたりのトークン予算がウィンドウ内で上限 {limit} に達しました。TPM は准入時仮记账（リクエスト突入時に入口推定値で控除し、完了時に払い戻さない）方式のため、ウィンドウの消費量が実使用量を超えることがあります。レート制限ゲートは上流呼び出しより前に動作するため、このリクエストは上流プロバイダに到達していません。',
+    analysisQueue: 'キュー准入ゲートに該当：分バケットが満杯か、このリクエストの待機予算が不足していました（理由：{reason}）。リクエストはルーティング前に拒否されました。',
+    analysisConcurrent: '同時実行ゲートに該当：该キーでは同時に走っているリクエスト数が上限（{limit}）に達しており、このリクエストは拒否されました。',
+    analysisUnknown: 'トレースイベントからもリクエスト台帳からも該当ゲートを特定できませんでした：该リクエストのトレースイベントはゲート種別フィールドの追加より前である可能性があり、台帳には汎用のレート制限エラーしか残っていません。',
+    adviceRpm: '約 {reset} 待って minut ウィンドウのリセット後に再試行してください。该キーで本当に throughput が必要なら、API キー設定画面で RPM 上限を引き上げる（あるいは複数キーに分散）ことを検討します。',
+    adviceTpm: '約 {reset} 待ってウィンドウのリセット後に再試行してください。本当に大きなトークン予算が必要な場合は、API キー設定画面で TPM 上限を引き上げてください（RPM を上げてもトークンゲートには効きません）。',
+    adviceQueue: '少し時間をおいて再試行してください（約 {reset}、分バケットは毎分入れ替わります）。毎回拒まれる場合は、API キー設定画面で RPM 上限を引き上げて待ち行列を短くするか、そのキーの瞬間的な同時実行数を下げます。',
+    adviceConcurrent: '進行中のリクエストが解放されるのを待って再試行してください。キーにより高い同時実行数が必要なら、API キー設定画面で同時実行上限を引き上げてください。',
+    adviceUnknown: 'API キー設定画面でそのキーの RPM / TPM / 同時実行の上限を確認し、リクエスト発生時点のウィンドウ余裕と突き合わせます。必要なら同じキーで一度再現し、どのゲートが働いたかを確認してください。',
+    reasonUnknown: '記録なし',
+    noSnapshot: 'このリクエストのトレースにはレート制限のスナップショットがありません（トレースイベントがゲート種別フィールドより前である可能性があります）。',
+    openSettings: 'API キーの設定を開く',
+    viewRequests: 'このキーのリクエストを見る',
+  },
   bodyStatus: {
     // 出典: /api/admin/sessions/detail の turns[].body_status。/snapshot に
     // は turns がない。バックエンドが返すのは available | unavailable の

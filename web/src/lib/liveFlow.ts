@@ -1,9 +1,11 @@
+import type { GatewayTrace } from './gatewayTrace'
 import { requestPath, type GraphRequestInput, type TopoGraph } from './liveTopologyGraph'
 import { isIdleMarker } from './liveStreamIdle'
 import { computeLayout } from './liveTopologyLayout'
 import { GATEWAY_CORE_ID, TOPO_COLUMNS, type TopoNode, type TopoLayoutEdge, type GatewayModuleKey, type ModelSelectionStats, type TopoPluginChip } from '../types/liveTopology'
 
 export interface Journey {
+  trace?: GatewayTrace
   id: string
   edges: string[]
   status: string
@@ -48,7 +50,7 @@ export function sampleJourney(journey: Journey, elapsed: number) {
 export interface FlowPoint extends TopoNode { x: number; y: number; width: number }
 export interface FlowLayout { points: FlowPoint[]; links: TopoLayoutEdge[]; width: number; height: number }
 
-// Orthographic screen space is shared by the solid meshes, DOM labels and SVG hit paths.
+// The logical graph retains the same folding and metrics in both views.
 export function flowLayout(graph: TopoGraph, width: number, height: number): FlowLayout {
   const { nodes, edges } = computeLayout({ ...graph, width, height })
   const core = graph.nodes.find(n => n.id === GATEWAY_CORE_ID)
@@ -79,6 +81,8 @@ export function pathD({ path: [a, b, c, d] }: TopoLayoutEdge) {
 }
 
 export interface StageProps {
+  lookupTrace?: (id: string) => GatewayTrace | undefined
+  trace?: GatewayTrace
   graph: TopoGraph
   live: boolean
   journeys: Journey[]

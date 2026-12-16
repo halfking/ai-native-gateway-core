@@ -2,8 +2,11 @@
 # =====================================================================
 # tests/deploy_port_rotation_test.sh — 2026-09-19 部署工单三项修复的行为锁定
 #
-#   1. bump-version.sh 每次编译（调用）build_seq 都 +1 —— 同代码重复部署
-#      不再沿用旧 seq（否则撞 upload_release 的"拒绝覆盖活跃 release"）。
+#   1. bump-version.sh 的取号语义（L434 轮，owner 决策 2026-12-16）：
+#      ★ **同一构建 ⇒ 复用同一个号**（version.json 的 git_sha == HEAD）；
+#      ★ **新构建 ⇒ 严格前进**（+1，基准含三端在役最高号）。
+#      （2026-09-19 曾锁定「每次调用都 +1」，理由是同代码重复部署会撞
+#        upload_release 的「拒绝覆盖活跃 release」防线；该出口现改为**显式 --seq**。）
 #   2. deploy-seamless.sh detect_active_side：以目标机 ss 实测监听决定 active
 #      端口，候选严格在 8781/8782 契约对内轮换；双监听时用 nginx upstream
 #      仲裁，仲裁不了 fail-closed；全盲信 run/active-port 的旧行为已废除。
@@ -21,23 +24,57 @@ PASS=0; FAIL=0
 ok()   { printf 'PASS %s\n' "$1"; ((PASS++)); }
 bad()  { printf 'FAIL %s\n' "$1" >&2; ((FAIL++)); }
 
-# ── 1. bump-version 每次调用 +1 ──────────────────────────────────
-# --dry-run 不写文件；断言 target 严格前进（SAME_CODE 保序逻辑删除后，
-# 同 sha+同日期也必须 +1）。注意:机器级 floor 计数器(bump-version.sh
-# "根治并行双 checkout 撞号")会让 target 相对 version.json 出现 +N 跳变
-# ——另一 checkout 已消耗过 seq 时这是设计内行为,故只钉"必须前进"。
-bump_out="$(bash "$REPO_ROOT/scripts/bump-version.sh" --dry-run 2>&1)"
-cur="$(printf '%s\n' "$bump_out" | sed -n 's/.*current: seq=\([0-9]*\).*/\1/p')"
-new="$(printf '%s\n' "$bump_out" | sed -n 's/.*target:  seq=\([0-9]*\).*/\1/p')"
-if [[ "$cur" =~ ^[0-9]+$ && "$new" =~ ^[0-9]+$ && $new -gt $cur ]]; then
-  ok "bump-version: seq 严格前进 (cur=$cur new=$new, +$((new-cur)) 为 floor 设计内跳变)"
+# ── 1. bump-version 取号语义（沙箱夹具，offline）───────────────────
+#   ★ 不能直接对真实仓跑：真实仓的「同一构建/新构建」取决于当前 HEAD 与
+#     version.json 的 git_sha，且新构建要探测三端（本门 offline）。
+#   ★ 完整语义（含 fail-closed、脏树、211 下发）由 tests/deploy_seq_global_test.sh 钉。
+SEQ_SANDBOX="$(mktemp -d /tmp/port-rotation-seq.XXXXXX)"
+trap 'rm -rf "$SEQ_SANDBOX"' EXIT
+
+make_seq_checkout() { # $1=dir $2=build_seq $3=version.json 的 git_sha
+  local dir="$1" seq="$2" sha="$3"
+  mkdir -p "$dir/scripts" "$dir/web/public" "$dir/web/dist"
+  cp "$REPO_ROOT/scripts/bump-version.sh" "$dir/scripts/"
+  cp "$REPO_ROOT/scripts/deploy-seq-align.sh" "$dir/scripts/"
+  printf 'fake-%s\n' "$seq" > "$dir/VERSION"
+  cat > "$dir/version.json" <<EOF
+{"version": "9.9.9-fake-$seq", "git_tag": "9.9.9", "git_sha": "$sha", "build_seq": $seq, "build_date": "20260101", "module": "llm-gateway-go"}
+EOF
+  cp "$dir/version.json" "$dir/web/public/version.json"
+  printf 'source\n' > "$dir/src.txt"
+  git init -q "$dir"
+  git -C "$dir" config user.email t@example.invalid
+  git -C "$dir" config user.name t
+  git -C "$dir" add -A
+  git -C "$dir" commit -qm fixture
+  git -C "$dir" tag 9.9.9
+}
+bump_target() { # $1=dir → target seq（--dry-run）
+  ( cd "$1" && LLM_GATEWAY_BUILD_SEQ_FLEET_MAX=0 LLM_GATEWAY_BUILD_SEQ_FLOOR_DIR="$SEQ_SANDBOX/floor" \
+      bash scripts/bump-version.sh --dry-run 2>&1 ) | sed -n 's/.*target:  seq=\([0-9]*\).*/\1/p' | head -1
+}
+
+# ① 新构建 ⇒ 严格前进
+R_NEW="$SEQ_SANDBOX/new"; make_seq_checkout "$R_NEW" 2249 "deadbeef"
+t_new="$(bump_target "$R_NEW")"
+if [[ "$t_new" =~ ^[0-9]+$ ]] && (( t_new > 2249 )); then
+  ok "bump-version: 新构建 seq 严格前进 (2249 → $t_new)"
 else
-  bad "bump-version: 期望 seq 严格前进，得到 cur='$cur' new='$new'"
+  bad "bump-version: 新构建应严格前进，得到 '$t_new'"
 fi
-if printf '%s\n' "$bump_out" | grep -q 'seq 保持不变'; then
-  bad "bump-version: SAME_CODE 保序提示仍在输出中"
+
+# ② 同一构建 ⇒ 复用同一个号（不 +1）
+R_SAME="$SEQ_SANDBOX/same"; make_seq_checkout "$R_SAME" 2249 "deadbeef"
+sha_same="$(git -C "$R_SAME" rev-parse --short=8 HEAD)"
+cat > "$R_SAME/version.json" <<EOF
+{"version": "9.9.9-fake-2249", "git_tag": "9.9.9", "git_sha": "$sha_same", "build_seq": 2249, "build_date": "20260101", "module": "llm-gateway-go"}
+EOF
+cp "$R_SAME/version.json" "$R_SAME/web/public/version.json"
+t_same="$(bump_target "$R_SAME")"
+if [[ "$t_same" == "2249" ]]; then
+  ok "bump-version: 同一构建复用同一个号（2249，不 +1）"
 else
-  ok "bump-version: 同代码保序(SAME_CODE)逻辑已移除"
+  bad "bump-version: 同一构建应复用 2249，得到 '$t_same'"
 fi
 
 # ── 2. detect_active_side（从 deploy-seamless.sh 提取函数体单测）──

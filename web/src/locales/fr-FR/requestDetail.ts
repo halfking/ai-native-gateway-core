@@ -197,6 +197,63 @@ export default {
  // — Subtask 3 (handoff §5): body_status two-state banners —
   // Source : turns[].body_status de /api/admin/sessions/detail — ni
   // /snapshot (pas de turns) ni la liste /turns (métadonnées seules).
+  // — RequestApiKeyPanel / RequestRateLimitPanel（2026-12-16）—
+  apiKey: {
+    title: 'Clé API',
+    openSettings: 'Ouvrir les paramètres de la clé API',
+    noKey: 'Cette requête n’est rattachée à aucune clé API',
+    detailUnavailable: 'Impossible de lire les détails de la clé (permissions insuffisantes ou clé introuvable)',
+    application: 'Application utilisée',
+    alias: 'Alias de la clé',
+    owner: 'Propriétaire',
+    state: 'État',
+    enabled: 'Activée',
+    disabled: 'Désactivée',
+    rpm: 'RPM (requêtes par minute)',
+    tpm: 'TPM (budget de jetons par minute)',
+    concurrent: 'Requêtes simultanées',
+    limit: {
+      unlimited: 'Sans plafond',
+      tierDefault: 'Valeur par défaut du palier',
+      unset: 'Non défini',
+      unknown: 'Indéterminé',
+    },
+  },
+  rateLimit: {
+    title: 'Analyse du plafond de la clé API',
+    intro: 'Cette requête a été refusée par le plafond de cette clé API (étape de trace trace.stage.rate_limit_check).',
+    introLedger: 'Cette requête est liée à un plafond (registre des requêtes), mais la trace ne contient aucun événement trace.stage.rate_limit_check refusé ⇒ le plafond atteint n’est peut-être pas celui du débit ou des jetons de cette clé (il peut s’agir d’un 429 du fournisseur, de la porte de simultanéité, d’un budget d’équipe ou d’une limite par modalité) - judgez d’après les chiffres ci-dessous.',
+    limit: 'Plafond au refus',
+    remaining: 'Restant au refus',
+    reset: 'Réinitialisation de la fenêtre',
+    seconds: '{n} s',
+    rpm: 'RPM (requêtes par minute)',
+    tpm: 'TPM (budget de jetons par minute)',
+    concurrent: 'Requêtes simultanées',
+    analysis: 'Analyse',
+    advice: 'Conduite à tenir',
+    gates: {
+      rpm: 'Porte de débit (RPM)',
+      tpm: 'Porte de budget de jetons (TPM)',
+      queue: 'Porte de file d’attente d’admission',
+      concurrent: 'Porte de simultanéité',
+      unknown: 'Porte précise non déterminée',
+    },
+    analysisRpm: 'La porte de débit (RPM) a été atteinte : les requêtes par minute de cette clé ont atteint le plafond de {limit} dans la fenêtre, et l’admission a refusé cette requête. Le plafond agit avant le routage et avant l’appel au fournisseur : cette requête n’a donc atteint aucun fournisseur et n’a consommé aucun jeton.',
+    analysisTpm: 'La porte de budget de jetons (TPM) a été atteinte : le budget de jetons par minute de cette clé a atteint le plafond de {limit} dans la fenêtre. Le TPM utilise une comptabilisation anticipée à l’admission (les jetons sont décomptés à l’entrée d’après l’estimation d’entrée et ne sont pas remboursés à la fin), la fenêtre peut donc consommer plus que l’usage réel. Le plafond agit avant l’appel au fournisseur : cette requête n’a atteint aucun fournisseur.',
+    analysisQueue: 'La porte de file d’attente d’admission a été atteinte : le compartiment minute était plein ou le budget d’attente de cette requête était insuffisant (motif : {reason}) ; la requête a été refusée avant le routage.',
+    analysisConcurrent: 'La porte de simultanéité a été atteinte : cette clé avait déjà le nombre maximal de requêtes en cours ({limit}) ; cette requête a été refusée.',
+    analysisUnknown: 'Il n’a pas été possible de déterminer la porte concernée à partir des événements de trace ni du registre des requêtes : les événements de trace de cette requête peuvent être antérieurs au champ de type de porte, et le registre n’a consigné qu’une erreur générique de dépassement.',
+    adviceRpm: 'Attendez environ {reset} pour que la fenêtre minute se réinitialise, puis réessayez ; si cette clé a réellement besoin de plus de débit, augmentez son plafond RPM sur la page des paramètres de la clé API (ou répartissez le trafic sur plusieurs clés).',
+    adviceTpm: 'Attendez environ {reset} pour que la fenêtre se réinitialise, puis réessayez ; s’il faut vraiment un budget de jetons plus large, augmentez le plafond TPM sur la page des paramètres de la clé API (augmenter le RPM n’a aucun effet sur la porte de jetons).',
+    adviceQueue: 'Réessayez un peu plus tard (environ {reset} ; le compartiment minute se renouvelle chaque minute) ; si cela se répète, augmentez le plafond RPM sur la page des paramètres de la clé API pour raccourcir la file d’attente, ou réduisez la simultanéité de pointe de cette clé.',
+    adviceConcurrent: 'Attendez la fin des requêtes en cours, puis réessayez ; si la clé a besoin de plus de simultanéité, augmentez le plafond de simultanéité sur la page des paramètres de la clé API.',
+    adviceUnknown: 'Vérifiez sur la page des paramètres de la clé API les plafonds RPM, TPM et de simultanéité de cette clé, et comparez-les avec la marge de la fenêtre au moment de la requête ; si nécessaire, reproduisez le cas une fois avec la même clé pour confirmer la porte déclenchée.',
+    reasonUnknown: 'non enregistré',
+    noSnapshot: 'La trace de cette requête ne contient aucun instantané du plafond (ses événements de trace peuvent être antérieurs au champ de type de porte).',
+    openSettings: 'Ouvrir les paramètres de la clé API',
+    viewRequests: 'Voir les requêtes de cette clé',
+  },
   bodyStatus: {
     // Source : turns[].body_status de /api/admin/sessions/detail (pas
     // /snapshot, qui ne contient pas de turns). Le backend n'émet que

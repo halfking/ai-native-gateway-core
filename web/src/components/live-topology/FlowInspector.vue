@@ -2,6 +2,8 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Close } from '@element-plus/icons-vue'
+import FlowTrace from './FlowTrace.vue'
+import { GATEWAY_STATIONS } from '../../lib/gatewayTrace'
 import type { FlowLayout, StageProps } from '../../lib/liveFlow'
 import { GATEWAY_CORE_ID, GATEWAY_MODULES, type TopoNode } from '../../types/liveTopology'
 
@@ -22,7 +24,13 @@ const stat = computed(() => moduleKey.value && props.stage.gatewayStats?.[module
 const gateway = computed(() => node.value?.id === GATEWAY_CORE_ID)
 const related = computed(() => props.layout.links.filter(l => l.from === props.id || l.to === props.id))
 const metrics = computed(() => link.value ?? node.value?.metric)
+const stations = computed(() => {
+  const [kind, index] = props.id.split(':')
+  if (kind !== 'rail' && kind !== 'station') return []
+  return GATEWAY_STATIONS.slice(Number(index), Number(index) + (kind === 'rail' ? 2 : 1))
+})
 const title = computed(() => {
+  if (stations.value.length) return stations.value.map(key => t(`liveTopology.flow.${key}`)).join(' → ')
   if (link.value) return props.label(link.value.from) + ' → ' + props.label(link.value.to)
   if (moduleKey.value) return t(`liveTopology.gateway.${moduleKey.value}`)
   if (node.value) return props.label(node.value.id)
@@ -46,6 +54,15 @@ watch(() => props.id, focusPanel, { flush: 'post' })
       <strong>{{ title }}</strong>
       <button type="button" :aria-label="t('liveTopology.zoom.close')" @click="emit('close')"><Close /></button>
     </header>
+    <template v-if="stations.length">
+      <section v-for="key of stations" :key="key">
+        <strong v-if="stations.length > 1">{{ t(`liveTopology.flow.${key}`) }}</strong>
+        <p>{{ t(`liveTopology.flow.${key}Info`) }}</p>
+        <FlowTrace v-if="stage.trace" :trace="stage.trace" :station="key" />
+        <p v-if="key === 'queue' && stage.queueDepth != null">{{ t('liveTopology.lane.queue', { n: stage.queueDepth }) }}</p>
+      </section>
+      <button type="button" @click="emit('inspect', GATEWAY_CORE_ID)">{{ t('liveTopology.flow.inspectGateway') }}</button>
+    </template>
     <template v-if="metrics">
       <p v-if="node && !gateway">
         {{ t(`liveTopology.column.${node.column}`) }} · {{ node.isAggregate ? t('liveTopology.node.aggregate', { n: node.metric.requests }) : node.sub }}
@@ -87,6 +104,11 @@ watch(() => props.id, focusPanel, { flush: 'post' })
       <button type="button" @click="emit('inspect', GATEWAY_CORE_ID)">← {{ t('liveTopology.gateway.title') }}</button>
     </template>
     <template v-if="gateway">
+      <div v-if="spatial" class="modules">
+        <button v-for="(key, i) of GATEWAY_STATIONS" :key="key" type="button" @click="emit('inspect', 'station:' + i)">
+          {{ i + 1 }} · {{ t(`liveTopology.flow.${key}`) }}
+        </button>
+      </div>
       <div class="modules">
         <button v-for="m in GATEWAY_MODULES" :key="m.key" type="button" :data-module="m.key"
           @click="emit('inspect', 'module:' + m.key)">
@@ -95,14 +117,20 @@ watch(() => props.id, focusPanel, { flush: 'post' })
       </div>
       <p v-for="p in stage.plugins" :key="p.id">{{ p.name }} · {{ p.direction }} · {{ p.status }}</p>
     </template>
-    <div v-if="id === 'links' || related.length" class="links">
+    <div v-if="id === 'links' || related.length || (gateway && spatial)" class="links">
       <strong>{{ t('liveTopology.flow.links') }}</strong>
+      <template v-if="spatial && (gateway || id === 'links')">
+        <button v-for="(key, i) of GATEWAY_STATIONS.slice(1)" :key="key" type="button"
+          :data-rail-item="i" @click="emit('inspect', 'rail:' + i)">
+          {{ t(`liveTopology.flow.${GATEWAY_STATIONS[i]}`) }} → {{ t(`liveTopology.flow.${key}`) }}
+        </button>
+      </template>
       <button v-for="l in id === 'links' ? layout.links : related" :key="l.id" type="button" @click="emit('inspect', l.id)">
         {{ label(l.from) }} → {{ label(l.to) }} <b>{{ l.requests }}</b>
       </button>
     </div>
-    <button v-if="link" type="button" @click="emit('inspect', 'links')">← {{ t('liveTopology.flow.links') }}</button>
-    <p v-if="!moduleKey && !node && !link && !layout.links.length">{{ t('liveTopology.panel.empty') }}</p>
+    <button v-if="link || stations.length > 1" type="button" @click="emit('inspect', 'links')">← {{ t('liveTopology.flow.links') }}</button>
+    <p v-if="id === 'links' && !layout.links.length">{{ t('liveTopology.panel.empty') }}</p>
   </aside>
 </template>
 
