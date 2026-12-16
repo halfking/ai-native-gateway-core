@@ -115,6 +115,8 @@ function causeLabel(c: RateLimitCause): string {
       return t('requestDetail.rateLimit.gates.ingress')
     case 'upstream':
       return t('requestDetail.rateLimit.gates.upstream')
+    case 'limiter-unavailable':
+      return t('requestDetail.rateLimit.gates.limiterUnavailable')
     case 'budget':
       return t('requestDetail.rateLimit.gates.budget')
     default:
@@ -186,6 +188,8 @@ const analysisText = computed(() => {
       return t('requestDetail.rateLimit.analysisIngress')
     case 'upstream':
       return t('requestDetail.rateLimit.analysisUpstream')
+    case 'limiter-unavailable':
+      return t('requestDetail.rateLimit.analysisLimiterUnavailable')
     case 'budget':
       return t('requestDetail.rateLimit.analysisBudget')
     default:
@@ -211,6 +215,8 @@ const adviceText = computed(() => {
       return t('requestDetail.rateLimit.adviceIngress')
     case 'upstream':
       return t('requestDetail.rateLimit.adviceUpstream')
+    case 'limiter-unavailable':
+      return t('requestDetail.rateLimit.adviceLimiterUnavailable')
     case 'budget':
       return t('requestDetail.rateLimit.adviceBudget')
     default:

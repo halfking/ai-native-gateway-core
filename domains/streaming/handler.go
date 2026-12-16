@@ -8442,6 +8442,14 @@ func mapGatewayErrorToDetail(errCode string) string {
 		return "gw_concurrent_exceeded"
 	case "tpm_limit_exceeded":
 		return "gw_tpm_exceeded"
+	case "limiter_unavailable":
+		// 2026-12-16 P0-1: the limiter's backing store (Redis) became
+		// unusable ⇒ the limiter fails closed and denies the request.
+		// This is **not** "this key exceeded its quota" ⇒ it needs its own
+		// detail code, otherwise the ledger would report it as
+		// gw_rpm_exceeded and operators would raise a quota on a key that
+		// was never limited.
+		return "gw_limiter_unavailable"
 	case "key_throttled":
 		return "gw_key_throttled"
 	case "budget_exhausted":
@@ -8507,6 +8515,7 @@ func classifyFailureStage(errCode string) string {
 	case "rate_limit_exceeded",
 		"concurrent_limit_exceeded",
 		"tpm_limit_exceeded",
+		"limiter_unavailable",
 		"key_throttled",
 		"budget_exhausted",
 		"insufficient_credits",

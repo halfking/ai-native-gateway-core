@@ -812,6 +812,9 @@ const FAILURE_DETAIL_LABELS: Record<string, string> = {
   gw_rpm_exceeded: t('requests.gwErrorKind.gw_rpm_exceeded'),
   gw_concurrent_exceeded: t('requests.gwErrorKind.gw_concurrent_exceeded'),
   gw_tpm_exceeded: t('requests.gwErrorKind.gw_tpm_exceeded'),
+  // ★ 2026-12-16 P0-1：限流后端不可用 ⇒ 闸 fail-closed 拒绝。
+  //   它**不是**配额问题 ⇒ 必须有自己的标签，否则会被读成「命中 RPM 闸」。
+  gw_limiter_unavailable: t('requests.gwErrorKind.gw_limiter_unavailable'),
   gw_key_throttled: t('requests.gwErrorKind.gw_key_throttled'),
   gw_budget_exhausted: t('requests.gwErrorKind.gw_budget_exhausted'),
   gw_no_candidate: t('requests.gwErrorKind.gw_no_candidate'),

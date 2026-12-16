@@ -270,6 +270,49 @@ describe('resolveRateLimitCause', () => {
   it('完全无从判定时如实给 unknown', () => {
     expect(resolveRateLimitCause({})).toBe('unknown')
   })
+
+  // ── 第十类成因：限流后端不可用（2026-12-16 P0-1）────────────────────
+  //
+  // ★ 为什么单独判：fail-closed 让「Redis 挂了」与「Key 超额」变成同一个
+  //   拒绝动作 ⇒ 若共用成因码，运维会去调一把**根本没被限**的 Key 的限额
+  //   ⇒ 与本文件头注释里「九类成因逐类归因」是同一条纪律。
+  it('limiter_unavailable ⇒ limiter-unavailable（限流后端不可用，不是配额）', () => {
+    expect(resolveRateLimitCause({ errorKind: 'limiter_unavailable' })).toBe('limiter-unavailable')
+  })
+
+  it('明细码 gw_limiter_unavailable ⇒ limiter-unavailable', () => {
+    expect(resolveRateLimitCause({ failureDetailCode: 'gw_limiter_unavailable' })).toBe(
+      'limiter-unavailable',
+    )
+  })
+
+  it('链路 reason=limiter_unavailable ⇒ limiter-unavailable（最精确）', () => {
+    const ev = event({
+      status: 'failed',
+      details: { passed: false, reason: 'limiter_unavailable' },
+    })
+    expect(resolveRateLimitCause({ event: ev })).toBe('limiter-unavailable')
+  })
+
+  it('★ 降级成因不得被误判成 rpm（否则会去调一把没被限的 Key 的限额）', () => {
+    const ev = event({
+      status: 'failed',
+      details: { passed: false, reason: 'limiter_unavailable' },
+    })
+    expect(resolveRateLimitCause({ event: ev, failureDetailCode: 'gw_limiter_unavailable' })).not.toBe(
+      'rpm',
+    )
+    expect(resolveRateLimitCause({ failureDetailCode: 'gw_limiter_unavailable' })).not.toBe('rpm')
+  })
+
+  it('★ 正控：gw_rpm_exceeded 仍是 rpm（不能被降级臂吞掉）', () => {
+    expect(resolveRateLimitCause({ failureDetailCode: 'gw_rpm_exceeded' })).toBe('rpm')
+  })
+
+  it('isRateLimited：降级码也算「与限流有关」', () => {
+    expect(isRateLimited({ failureDetailCode: 'gw_limiter_unavailable' })).toBe(true)
+    expect(isRateLimited({ errorKind: 'limiter_unavailable' })).toBe(true)
+  })
 })
 
 describe('describeLimit', () => {

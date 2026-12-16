@@ -441,22 +441,165 @@ func (pm *PartitionManager) ensureNextMonthPartitions(ctx context.Context) {
 			if argExpr == "$1::date" {
 				arg = targetBoundary.Format("2006-01-02")
 			}
-			timeoutCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-			_, err := pm.db.Exec(timeoutCtx,
-				"SELECT "+s.fnName+"("+argExpr+")", arg)
-			cancel()
-			if err != nil {
-				slog.Error("partition_manager: ensure partition failed",
-					"fn", s.fnName, "label", s.label,
-					"unit", unit, "date", dateLabel,
-					"error", err)
-				continue
-			}
-			slog.Info("partition_manager: ensured partition",
-				"fn", s.fnName, "label", s.label,
-				"unit", unit, "date", dateLabel)
+			// ★ 2026-12-16 P0-3：建分区走带**跨实例互斥锁**的那条路。
+			pm.ensureOnePartition(ctx, s, argExpr, arg, unit, dateLabel)
 		}
 	}
+}
+
+// ensurePartitionLockKey returns a stable advisory-lock key for one ensure
+// spec label.
+//
+// ★ 与 promoteLockKey / analyzeLockKey 同款 FNV-1a 派生（保证多副本下算出的
+//
+//	键**逐字节相同**），但**刻意用不同的键命名空间**：promote / analyze /
+//	ensure / archive 是四个独立作业 ⇒ 共用键会让一个作业的锁把另一个作业饿死。
+func ensurePartitionLockKey(label string) int64 {
+	const prefix = "llm-gateway:ensure-partition:"
+	h := fnv.New64a()
+	h.Write([]byte(prefix + label))
+	return int64(h.Sum64())
+}
+
+// archivePartitionLockKey returns a stable advisory-lock key for one archive
+// spec label.
+//
+// ★ 与 ensurePartitionLockKey **刻意用不同的前缀**（四个作业各占一个键空间）⇒
+// ensure 持锁时 archive 不会被跳过，反之亦然。
+func archivePartitionLockKey(label string) int64 {
+	const prefix = "llm-gateway:archive-partition:"
+	h := fnv.New64a()
+	h.Write([]byte(prefix + label))
+	return int64(h.Sum64())
+}
+
+// ensureOnePartition 调一次 ensure_xxx_partition(...)，并用**跨实例互斥锁**
+// 保护这次调用。
+//
+// ★ 2026-12-16 P0-3（多副本形态）—— 为什么需要这把锁：
+//
+//	ensure_xxx_partition() 家族在 PG 里是「CREATE TABLE IF NOT EXISTS
+//	PARTITION OF …」⇒ 内部会取父表的 ACCESS EXCLUSIVE 锁 ⇒ 两个副本
+//	**同时**启动时会在同一批父表上排队 ⇒ 锁等待被放大、并抬高
+//	statement_timeout 的风险（与「多副本下 db.Open 内 ApplyMigrations
+//	每副本都跑」是同一族问题）。
+//	⇒ 抢不到锁的那一方**跳过这次调用**（下一个 24h tick 会再来），
+//	  而不是阻塞在锁上等。
+//
+// ★ 为什么用**事务级**锁（pg_try_advisory_xact_lock）而不是会话级：
+//
+//	事务级锁随 commit/rollback 自动释放 ⇒ **没有「忘记解锁」的路径**
+//	⇒ 崩溃/超时不会留下把后续 tick 永久饿死的孤儿锁。
+//
+// ★ 为什么用 **try** 而不是阻塞式：
+//
+//	ensureNextMonthPartitions 在**启动期**先于 close(pm.ready) 执行
+//	⇒ 阻塞式等待会把网关的 readyz 拖住（乃至拖到超时）⇒ ⇒ 取非阻塞。
+//
+// ★ 已知的取舍（如实登记）：抢不到锁就跳过 ⇒ 若持锁方在创建中**崩溃**，
+//
+//	该表这一轮不会预建 ⇒ 但下一 tick（24h）与 promote 路径的自 ensure 兜底
+//	仍会补上 ⇒ 不构成永久缺口。
+//
+// ★ 锁失败（DB 不可达）时**放行**（不 fail-closed）：分区预建失败的
+//
+//	后果是「下个月初写入报错」，而**网关起不来**的后果更大 ⇒ ⇒ 记日志
+//	后继续，与本文件其余 DB 调用的口径一致。
+func (pm *PartitionManager) ensureOnePartition(ctx context.Context, s archiveSpec, argExpr string, arg any, unit, dateLabel string) {
+	timeoutCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	tx, err := pm.db.Begin(timeoutCtx)
+	if err != nil {
+		// ★ Begin 失败（DB 不可达）⇒ 不阻塞网关 ⇒ 退回**无锁**路径。
+		//   （该调用随后大概率也会失败并被下面的错误分支记下。）
+		slog.Warn("partition_manager: ensure partition begin tx failed (continuing without lock)",
+			"fn", s.fnName, "label", s.label, "error", err)
+		if _, err := pm.db.Exec(timeoutCtx, "SELECT "+s.fnName+"("+argExpr+")", arg); err != nil {
+			slog.Error("partition_manager: ensure partition failed",
+				"fn", s.fnName, "label", s.label,
+				"unit", unit, "date", dateLabel,
+				"error", err)
+			return
+		}
+		slog.Info("partition_manager: ensured partition",
+			"fn", s.fnName, "label", s.label,
+			"unit", unit, "date", dateLabel)
+		return
+	}
+	defer tx.Rollback(timeoutCtx) //nolint:errcheck // tx Commit supersedes; Rollback on commit is a no-op
+
+	var gotLock bool
+	if err := tx.QueryRow(timeoutCtx,
+		`SELECT pg_try_advisory_xact_lock($1)`, ensurePartitionLockKey(s.label)).
+		Scan(&gotLock); err != nil {
+		slog.Warn("partition_manager: acquire ensure-partition lock failed (continuing without lock)",
+			"fn", s.fnName, "label", s.label, "error", err)
+	} else if !gotLock {
+		// ★ 另一个副本正在建这一族分区 ⇒ 本轮让位（不改判为错误）。
+		slog.Info("partition_manager: another instance holds the ensure-partition lock, skipping",
+			"fn", s.fnName, "label", s.label, "unit", unit, "date", dateLabel)
+		return
+	}
+
+	if _, err := tx.Exec(timeoutCtx, "SELECT "+s.fnName+"("+argExpr+")", arg); err != nil {
+		slog.Error("partition_manager: ensure partition failed",
+			"fn", s.fnName, "label", s.label,
+			"unit", unit, "date", dateLabel,
+			"error", err)
+		return
+	}
+	if err := tx.Commit(timeoutCtx); err != nil {
+		slog.Error("partition_manager: ensure partition commit failed",
+			"fn", s.fnName, "label", s.label,
+			"unit", unit, "date", dateLabel,
+			"error", err)
+		return
+	}
+	slog.Info("partition_manager: ensured partition",
+		"fn", s.fnName, "label", s.label,
+		"unit", unit, "date", dateLabel)
+}
+
+// tryArchiveAdvisoryLock 尝试取归档作业的跨实例互斥锁。
+//
+// ★ 用**事务级** try 锁（pg_try_advisory_xact_lock）而不是会话级：
+//
+//	事务级锁随 commit/rollback 自动释放 ⇒ **没有「忘记解锁」的路径**。
+//	★ 这个选择是安全的：archive_xxx() 的 plpgsql `BEGIN` 是**语句块**
+//	  而不是事务控制（已核：318/053 等迁移里**没有 COMMIT**）⇒ 函数
+//	  可以在调用方事务内运行。
+//
+// ★ 锁失败（DB 不可达）⇒ **放行**（不 fail-closed）：归档失败的后果是
+//
+//	「旧分区还在、占着空间」，而**网关起不来**的后果更大 ⇒ ⇒ 记日志后继续。
+func (pm *PartitionManager) tryArchiveAdvisoryLock(ctx context.Context, label string) bool {
+	tx, err := pm.db.Begin(ctx)
+	if err != nil {
+		slog.Warn("partition_manager: archive lock begin tx failed (continuing without lock)",
+			"label", label, "error", err)
+		return true
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // safe no-op if Commit succeeds
+
+	var gotLock bool
+	if err := tx.QueryRow(ctx,
+		`SELECT pg_try_advisory_xact_lock($1)`, archivePartitionLockKey(label)).
+		Scan(&gotLock); err != nil {
+		slog.Warn("partition_manager: acquire archive lock failed (continuing without lock)",
+			"label", label, "error", err)
+		return true
+	}
+	if !gotLock {
+		return false
+	}
+	// 提交即释放事务级锁 ⇒ 这里只需要一个「短暂的排他窗口」让对端让位本轮。
+	if err := tx.Commit(ctx); err != nil {
+		slog.Warn("partition_manager: archive lock commit failed (continuing without lock)",
+			"label", label, "error", err)
+		return true
+	}
+	return true
 }
 
 // ensureSpecEligible 报告本 tick 是否应对该 spec 调 ensure。声明了
@@ -1569,6 +1712,140 @@ func (pm *PartitionManager) runArchive(ctx context.Context, s archiveSpec, twoMo
 	var rowsMigrated int64
 	var partitionDropped bool
 
+	// ★ 2026-12-16 P0-3（多副本形态）：归档作业也要**跨实例互斥**，
+	//   且锁必须**覆盖真正的归档调用**。
+	//
+	//   为什么：archive_xxx() 家族在 PG 侧做的是「迁移旧分区数据 → 删旧分区」
+	//   ⇒ 内部会取父表与分区的 ACCESS EXCLUSIVE 锁 ⇒ 两个副本**同时**跑到
+	//   同一族归档时，一个在迁数据、另一个在等锁 ⇒ 与 ensure 路径是同一族问题。
+	//
+	//   ★ 抢不到锁 ⇒ **跳过本族**（下一个 24h tick 再来）：归档是「把
+	//     两个月前的分区搬走」⇒ 晚一天没有正确性后果 ⇒ 而**阻塞等待**
+	//     会把 10 分钟的归档预算耗在等锁上。
+	//
+	//   ★★ 锁必须覆盖**工作本身**（不是只覆盖一个「排他窗口」）：
+	//     若在调用前就 commit释放 ⇒ 两个副本仍然可能**先后**（相隔一秒）
+	//     各跑一次同一族归档 ⇒ 互斥形同虚设。
+	//     ⇒ 做法：在**同一个事务**里取事务级 advisory lock + 执行归档函数
+	//       ⇒ 锁随该事务的 commit/rollback 自动释放 ⇒ 覆盖全程 ⇒ 且
+	//       **没有「忘记解锁」的路径**。
+	//     ★安全性：archive_xxx() 的 plpgsql `BEGIN` 是**语句块**而非事务
+	//       控制（已核：318/053 等迁移里**没有 COMMIT**）⇒ 函数可以在调用方
+	//       事务内运行。
+	tx, err := pm.db.Begin(timeoutCtx)
+	if err != nil {
+		// ★ Begin 失败（DB 不可达）⇒ 不阻塞网关 ⇒ 退回**无锁**路径。
+		slog.Warn("partition_manager: archive begin tx failed (continuing without lock)",
+			"fn", s.fnName, "label", s.label, "error", err)
+		pm.runArchiveWithoutLock(timeoutCtx, s, twoMonthsAgo)
+		return
+	}
+	defer tx.Rollback(timeoutCtx) //nolint:errcheck // tx Commit supersedes; Rollback on commit is a no-op
+
+	var gotLock bool
+	if lerr := tx.QueryRow(timeoutCtx,
+		`SELECT pg_try_advisory_xact_lock($1)`, archivePartitionLockKey(s.label)).
+		Scan(&gotLock); lerr != nil {
+		slog.Warn("partition_manager: acquire archive lock failed (continuing without lock)",
+			"fn", s.fnName, "label", s.label, "error", lerr)
+		//锁失败 ⇒ 退回无锁路径（DB 可用，只是锁不可用）。
+		pm.runArchiveWithoutLock(timeoutCtx, s, twoMonthsAgo)
+		return
+	}
+	if !gotLock {
+		slog.Info("partition_manager: another instance holds the archive lock, skipping",
+			"fn", s.fnName, "label", s.label,
+			"month", twoMonthsAgo.Format("2006-01"))
+		return
+	}
+
+	// ★ 在**持锁的事务**里执行归档 ⇒ 锁覆盖整个归档过程。
+	status, rowsMigrated, partitionDropped, aerr := pm.execArchiveInTx(timeoutCtx, tx, s, twoMonthsAgo)
+	if aerr != nil {
+		slog.Error("partition_manager: archive failed",
+			"fn", s.fnName, "label", s.label,
+			"month", twoMonthsAgo.Format("2006-01"),
+			"error", aerr)
+		return
+	}
+	if cerr := tx.Commit(timeoutCtx); cerr != nil {
+		slog.Error("partition_manager: archive commit failed",
+			"fn", s.fnName, "label", s.label,
+			"month", twoMonthsAgo.Format("2006-01"),
+			"error", cerr)
+		return
+	}
+
+	switch status {
+	case "success":
+		slog.Info("partition_manager: archive succeeded",
+			"fn", s.fnName, "label", s.label,
+			"month", twoMonthsAgo.Format("2006-01"),
+			"rows_migrated", rowsMigrated,
+			"partition_dropped", partitionDropped)
+	case "skipped":
+		slog.Debug("partition_manager: archive skipped (partition not found)",
+			"fn", s.fnName, "label", s.label,
+			"month", twoMonthsAgo.Format("2006-01"))
+	default:
+		slog.Warn("partition_manager: archive returned unknown status",
+			"fn", s.fnName, "label", s.label,
+			"month", twoMonthsAgo.Format("2006-01"),
+			"status", status)
+	}
+}
+
+// execArchiveInTx 在给定事务里执行归档函数并扫出结果。
+//
+// ★ 抽出来是为了让 runArchive 与 runArchiveWithoutLock 共用**同一套**调用
+//
+//	形状 ⇒两条路径的语义不会漂移。
+func (pm *PartitionManager) execArchiveInTx(ctx context.Context, tx pgx.Tx, s archiveSpec, twoMonthsAgo time.Time) (status string, rowsMigrated int64, partitionDropped bool, err error) {
+	if s.scalarResult {
+		// Scalar fns return the dropped-partition count directly; there is
+		// no status tuple to scan. 60 days mirrors the two-month hold that
+		// the tuple specs archive (twoMonthsAgo below).
+		var dropped int64
+		err = tx.QueryRow(ctx,
+			"SELECT "+s.fnName+"($1::int)", int(60),
+		).Scan(&dropped)
+		if err == nil {
+			status = "success"
+			rowsMigrated = dropped
+			partitionDropped = dropped > 0
+		}
+		return status, rowsMigrated, partitionDropped, err
+	}
+	// Two caller-side traps, both observed in the PG log 2026-09-03/04
+	// and EXPLAIN-verified against the live DB:
+	//   1. "$1" alone sends pgx's timestamptz for the functions' `date`
+	//      parameter — timestamptz→date is not an implicit cast, so the
+	//      call dies with 42883 "function ... does not exist". The
+	//      $1::date cast matches the argExpr convention documented on
+	//      archiveSpec.
+	//   2. A named column list breaks under column-name drift:
+	//      archive_credential_model_index shipped as (status,
+	//      rows_archived, rows_deleted) in 318 and 653/654 realigned it
+	//      to (status, rows_migrated, partition_dropped); whichever
+	//      shape the database still has, the other spelling fails with
+	//      42703. SELECT * scans either 3-tuple positionally.
+	err = tx.QueryRow(ctx,
+		"SELECT * FROM "+s.fnName+"($1::date)",
+		twoMonthsAgo,
+	).Scan(&status, &rowsMigrated, &partitionDropped)
+	return status, rowsMigrated, partitionDropped, err
+}
+
+// runArchiveWithoutLock 是「拿不到锁 /事务开不起来」时的**无锁**降级路径。
+//
+// ★ 存在的理由与 ensure 路径一致：分区预建/归档失败的后果是「下个月初写入
+//
+//	报错」或「旧分区还占着空间」，而**网关起不来**的后果更大 ⇒ ⇒ 记日志
+//	后继续。
+func (pm *PartitionManager) runArchiveWithoutLock(timeoutCtx context.Context, s archiveSpec, twoMonthsAgo time.Time) {
+	var status string
+	var rowsMigrated int64
+	var partitionDropped bool
 	var err error
 	if s.scalarResult {
 		// Scalar fns return the dropped-partition count directly; there is

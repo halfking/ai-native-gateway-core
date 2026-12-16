@@ -132,6 +132,7 @@ export default {
     gw_rpm_exceeded: 'ゲートウェイ RPM 制限',
     gw_concurrent_exceeded: 'ゲートウェイ並行制限',
     gw_tpm_exceeded: 'ゲートウェイ TPM 制限',
+    gw_limiter_unavailable: 'レート制限バックエンド不可用',
     gw_key_throttled: 'キースロットリング',
     gw_budget_exhausted: '予算枯渇',
     gw_no_candidate: '利用可能なルートなし',

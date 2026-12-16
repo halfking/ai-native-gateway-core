@@ -137,6 +137,7 @@ export default {
     gw_rpm_exceeded: 'تحديد RPM للبوابة',
     gw_concurrent_exceeded: 'تحديد التزامن للبوابة',
     gw_tpm_exceeded: 'تحديد TPM للبوابة',
+    gw_limiter_unavailable: 'خلفية حدّ المعدّل غير متاحة',
     gw_key_throttled: 'تحديد المفتاح',
     gw_budget_exhausted: 'الميزانية مستنفدة',
     gw_no_candidate: 'لا يوجد توجيه متاح',

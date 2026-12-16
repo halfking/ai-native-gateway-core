@@ -116,6 +116,7 @@ export type RateLimitCause =
   | 'ingress' // 入口容量闸（进程自身容量，不是 Key 限额）
   | 'upstream' // 上游供应商 429（供应商侧限速）
   | 'budget' // 预算/额度闸（租户或团队月预算超限 ⇒ HTTP 429 ⇒ 不是限流）
+  | 'limiter-unavailable' // 限流后端（Redis）不可用 ⇒ 闸 fail-closed 拒绝
   | 'unknown' // 判不出
 
 /** 限流闸事件在链路里的阶段名（后端 internal/trace.StageRateLimit）。 */
@@ -229,6 +230,7 @@ const RATE_LIMIT_ERROR_KINDS = new Set([
   'rate_limit', // ⑦：上游供应商 429
   'concurrent', // ⑦：上游 429/503
   'upstream_rate_limit',
+  'limiter_unavailable', // ⑩：限流后端（Redis）不可用 ⇒ 闸 fail-closed 拒绝
   'tenant_budget_exceeded', // ⑨：租户月预算超限（**HTTP 429** ⇒ 也落进限流标签）
   'team_budget_exceeded', // ⑨：团队月预算超限（**HTTP 429** ⇒ 也落进限流标签）
 ])
@@ -257,7 +259,9 @@ export function isRateLimited(signal: RateLimitSignal): boolean {
     dc === 'gw_rpm_exceeded' ||
     dc === 'gw_tpm_exceeded' ||
     dc === 'gw_concurrent_exceeded' ||
-    dc === 'gw_key_throttled'
+    dc === 'gw_key_throttled' ||
+    // ★ P0-1：降级拒绝的明细码（闸 fail-closed ⇒ 不是配额问题）。
+    dc === 'gw_limiter_unavailable'
   ) {
     return true
   }
@@ -305,6 +309,10 @@ export function resolveRateLimitCause(input: {
       return 'queue'
     case 'admission_error':
       return 'unknown'
+    case 'limiter_unavailable':
+      // 2026-12-16 P0-1: the limiter's backing store (Redis) is unusable
+      // ⇒ the gate fails closed ⇒ this key was NOT over its quota.
+      return 'limiter-unavailable'
     default:
       break
   }
@@ -315,6 +323,9 @@ export function resolveRateLimitCause(input: {
   if (detail === 'gw_rpm_exceeded') return 'rpm'
   if (detail === 'gw_concurrent_exceeded') return 'concurrent'
   if (detail === 'gw_key_throttled') return 'key-throttled'
+  if (detail === 'gw_key_throttled') return 'key-throttled'
+  // ★ P0-1：降级拒绝有自己的明细码 ⇒ 必须先于 gw_rpm_exceeded 判。
+  if (detail === 'gw_limiter_unavailable') return 'limiter-unavailable'
   // 预算类明细码（团队/租户月预算超限：网关用 429 拒绝 ⇒ 也会落进限流标签）
   if (
     detail === 'team_budget_exceeded' ||
@@ -332,6 +343,8 @@ export function resolveRateLimitCause(input: {
   if (ek === 'key_throttled') return 'key-throttled'
   if (ek.startsWith('loop_guard')) return 'session-loop'
   if (ek === 'ingress_capacity_exceeded') return 'ingress'
+  if (ek === 'ingress_capacity_exceeded') return 'ingress'
+  if (ek === 'limiter_unavailable') return 'limiter-unavailable'
   if (ek === 'tenant_budget_exceeded' || ek === 'team_budget_exceeded') return 'budget'
   if (ek === 'rate_limit' || ek === 'concurrent' || ek === 'upstream_rate_limit') {
     return 'upstream'

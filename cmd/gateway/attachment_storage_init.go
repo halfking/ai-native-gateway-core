@@ -88,13 +88,37 @@ func initAttachmentStorage(defaultBaseDir string) (*attachments.Storage, string)
 
 	backend, err := attachments.NewStorageBackendFromConfig(cfg)
 	if err != nil {
-		// 不带对应 build tag 时这里是 "not available - build with -tags ..."。
-		// 退化到 LocalStorageBackend 而不是 fatal，让 gateway 仍能起来。
-		slog.Warn("attachment storage: backend construct failed, falling back to filesystem",
+		// ★ 2026-12-16 P0-2：显式 opt-in 的后端**构造失败**时不再静默退化。
+		//
+		//  事故链（真实）：二进制没带 storage_s3 tag ⇒ NewS3StorageBackend
+		//   返回 stub 错误 ⇒ 这里原本 warn + 退化到 LocalStorageBackend
+		//   ⇒ 运维把 LLM_GATEWAY_STORAGE_TYPE 配成 s3 后**界面无任何报错**
+		//   ⇒ 附件仍落在节点本地磁盘 ⇒ 多副本下副本 B 看不到副本 A 的附件
+		//   ⇒ 而「多副本共享附件」正是本轮要修的正确性问题。
+		//
+		//   ★ 处置：**fail-fast**（不启动）——因为运维**显式**要求了共享后端，
+		//     静默退化成节点私有等于「照做了一件相反的事」。
+		//   ★ 逃生舱：LLM_GATEWAY_ATTACHMENT_ALLOW_FALLBACK=true 可显式
+		//     允许退化（用于本地开发或临时应急）⇒ 默认关闭。
+		//
+		//   ★ 为什么默认 fail-fast 而不是 warn：
+		//     附件存储是**写面**（上传）⇒ 退化后照样能上传成功 ⇒
+		//     **没有任何客户端可见的失败** ⇒ 故障会静默持续到有人读附件
+		//     读不到为止 ⇒ 这正是本次要消灭的形态。
+		if os.Getenv("LLM_GATEWAY_ATTACHMENT_ALLOW_FALLBACK") == "true" {
+			slog.Warn("attachment storage: backend construct failed, falling back to filesystem (explicitly allowed)",
+				"type", storageType,
+				"error", err,
+				"hint", "if you set "+storageType+" but the binary was built without -tags storage_"+mapBackendTag(storageType)+", rebuild with the tag")
+			return initLocalAttachmentStorage(defaultBaseDir)
+		}
+		slog.Error("attachment storage: backend construct failed and fallback is not allowed; refusing to start",
 			"type", storageType,
 			"error", err,
-			"hint", "if you set "+storageType+" but the binary was built without -tags storage_"+mapBackendTag(storageType)+", rebuild with the tag")
-		return initLocalAttachmentStorage(defaultBaseDir)
+			"hint", "the binary was likely built without -tags storage_"+mapBackendTag(storageType)+"; "+
+				"rebuild with LLM_GATEWAY_BUILD_TAGS including storage_"+mapBackendTag(storageType)+", "+
+				"or set LLM_GATEWAY_ATTACHMENT_ALLOW_FALLBACK=true to degrade to node-local storage")
+		os.Exit(1)
 	}
 
 	// 用 backend 包成 *Storage（保留 baseDir 字段给 admin mux 用）

@@ -15,9 +15,12 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/kaixuan/llm-gateway-go/domains/attachments"
 )
 
 func TestInitAttachmentStorage_DefaultIsFilesystem(t *testing.T) {
@@ -90,21 +93,22 @@ func TestInitAttachmentStorage_UnknownTypeFallsBack(t *testing.T) {
 }
 
 // TestInitAttachmentStorage_BackendHealthCheckDoesNotCrash verifies that
-// boot-path does NOT block when an opt-in backend is unreachable. The
-// health-check failure is logged as a Warn and the storage object is
-// still returned to the rest of the boot path.
+// boot-path does NOT block when an opt-in backend is **reachable enough to
+// construct but unreachable at runtime**. The health-check failure is logged
+// as a Warn and the storage object is still returned to the rest of the boot
+// path.
 //
-// This test runs identically under any tag combo:
-//   - default build: stub returns "not available" → backendType = "filesystem"
-//   - cloudreve_storage: real backend constructed; health check fails against
-//     127.0.0.1:1 (closed port) → backendType stays "cloudreve", WARN logged,
-//     storage object is still non-nil so the gateway can boot and degrade
-//     at first attachment-write instead of at gateway-start.
+// ★ 2026-12-16 P0-2 语义修订：
 //
-// Both are correct: in production, the warn-at-boot pattern surfaces the
-// misconfig in logs immediately; the gateway still serves traffic without
-// attachments working. (Attachments were already non-essential — only used
-// for multimodal extraction.)
+//	**构造失败**（后端在二进制里不存在 / 配置缺失）现在**默认 fail-fast**
+//	（不启动）—— 因为那意味着运维显式要求的共享后端**根本没生效**，
+//	静默退化成节点私有会让「多副本共享附件」悄悄失效。
+//	**健康检查失败**（后端构造成功、只是此刻连不上）仍然**只 warn 不阻塞**
+//	—— 那是暂时性问题，起不来网关的后果更大。
+//
+// ⇒ 这条测试现在用「后端可构造」的形态（cloudreve_storage tag 下）测；
+//
+//	无 tag 的构建由 TestInitAttachmentStorage_MissingBackendFailsFast 覆盖。
 func TestInitAttachmentStorage_BackendHealthCheckDoesNotCrash(t *testing.T) {
 	clearStorageEnv(t)
 	defer restoreStorageEnv(t)
@@ -114,14 +118,89 @@ func TestInitAttachmentStorage_BackendHealthCheckDoesNotCrash(t *testing.T) {
 	t.Setenv("LLM_GATEWAY_CLOUDREVE_USERNAME", "u")
 	t.Setenv("LLM_GATEWAY_CLOUDREVE_PASSWORD", "p")
 
+	// 无 cloudreve_storage tag 时后端构造不出来 ⇒ 新契约是 fail-fast ⇒
+	// 这条测试**只在带 tag 的构建**下成立（无 tag 时由
+	// TestInitAttachmentStorage_MissingBackendFailsFast 覆盖）。
+	if !cloudreveBackendAvailable() {
+		t.Skip("当前构建不含 cloudreve_storage tag ⇒ 后端不可构造（由 fail-fast 契约覆盖）")
+	}
+
 	storage, _ := initAttachmentStorage("/tmp/foo")
 
-	// In stub build: storage non-nil (filesystem fallback).
-	// In real build: storage non-nil (cloudreve backend, health-check failed
-	// but boot continued). Either way: gateway can start.
+	// 后端构造成功但健康检查失败 ⇒ storage 非 nil ⇒ 网关仍能起。
 	if storage == nil {
-		t.Error("storage = nil; expected boot to continue with a backend (possibly degraded)")
+		t.Error("storage = nil; expected boot to continue with a backend (health check failed but boot continued)")
 	}
+}
+
+// TestInitAttachmentStorage_MissingBackendFailsFast 是 P0-2 的**核心契约门**。
+//
+// ★ 钉的行为：显式 opt-in 的后端**构造失败**时，网关**拒绝启动**
+//
+//	（除非 LLM_GATEWAY_ATTACHMENT_ALLOW_FALLBACK=true 显式允许退化）。
+//
+// ★ 为什么必须有这条（真实事故链）：
+//
+//	二进制没带 storage_s3 tag ⇒ NewS3StorageBackend 返回 stub 错误 ⇒
+//	原本的「warn + 退化到本地磁盘」让运维**配好了却没生效**且界面无报错
+//	⇒ 多副本下附件仍是节点私有 ⇒ 正是本轮要修的正确性问题。
+//
+// ★ 怎么测：initAttachmentStorage 在 fail-fast 分支调用 os.Exit(1)
+//
+//	⇒ 不能在同进程里直接测 ⇒ 改为**测子进程**：跑一个只做这件事的 helper
+//	子进程，断言它以非零码退出。
+func TestInitAttachmentStorage_MissingBackendFailsFast(t *testing.T) {
+	clearStorageEnv(t)
+	defer restoreStorageEnv(t)
+
+	t.Setenv("LLM_GATEWAY_STORAGE_TYPE", "cloudreve")
+	t.Setenv("LLM_GATEWAY_CLOUDREVE_BASE_URL", "http://127.0.0.1:1")
+	t.Setenv("LLM_GATEWAY_CLOUDREVE_USERNAME", "u")
+	t.Setenv("LLM_GATEWAY_CLOUDREVE_PASSWORD", "p")
+	// 不设 ALLOW_FALLBACK ⇒ 默认不允许退化。
+
+	if cloudreveBackendAvailable() {
+		t.Skip("当前构建含 cloudreve_storage tag ⇒ 后端可构造（构造失败分支由 stub 构建覆盖）")
+	}
+
+	// 子进程：跑本测试自身的一个子命令，触发 initAttachmentStorage 的 fail-fast。
+	cmd := exec.Command(os.Args[0], "-test.run=TestInitAttachmentStorage_FailFastHelperProcess")
+	cmd.Env = append(os.Environ(),
+		"LLM_GATEWAY_STORAGE_TYPE=cloudreve",
+		"LLM_GATEWAY_CLOUDREVE_BASE_URL=http://127.0.0.1:1",
+		"LLM_GATEWAY_CLOUDREVE_USERNAME=u",
+		"LLM_GATEWAY_CLOUDREVE_PASSWORD=p",
+		"LLM_GATEWAY_ATTACHMENT_FALLBACK_HELPER=1",
+	)
+	out, err := cmd.CombinedOutput()
+
+	if err == nil {
+		t.Fatalf("★ 后端构造失败时必须拒绝启动（★ 实际子进程成功退出，输出：%s）", out)
+	}
+	if !strings.Contains(string(out), "refusing to start") {
+		t.Fatalf("★ 失败日志必须点明「拒绝启动」：%s", out)
+	}
+}
+
+// TestInitAttachmentStorage_FailFastHelperProcess 是上面那条门用的子进程 helper。
+// 它只在 LLM_GATEWAY_ATTACHMENT_FALLBACK_HELPER=1 时执行真正的初始化。
+func TestInitAttachmentStorage_FailFastHelperProcess(t *testing.T) {
+	if os.Getenv("LLM_GATEWAY_ATTACHMENT_FALLBACK_HELPER") != "1" {
+		t.Skip("仅作为子进程 helper")
+	}
+	initAttachmentStorage("/tmp/foo")
+	// ★ 若走到这里说明没有 fail-fast ⇒ os.Exit(1) 应当已经发生 ⇒ 退出码非零。
+	os.Exit(0)
+}
+
+// cloudreveBackendAvailable 报告当前二进制是否**真的**带 cloudreve 后端。
+//
+// ★ 判据用「构造一个 backend 并看错误」而不是「看编译期常量」⇒
+// 这样同一个测试在带 tag / 不带 tag 两种构建下都能给出正确结论。
+func cloudreveBackendAvailable() bool {
+	cfg := attachments.LoadStorageConfigFromEnv()
+	backend, err := attachments.NewStorageBackendFromConfig(cfg)
+	return err == nil && backend != nil
 }
 
 // TestInitAttachmentStorage_OSSValidationFails covers the scenario where

@@ -132,6 +132,7 @@ export default {
     gw_rpm_exceeded: '閘道RPM限流',
     gw_concurrent_exceeded: '閘道並行限流',
     gw_tpm_exceeded: '閘道TPM限流',
+    gw_limiter_unavailable: '限流後端不可用',
     gw_key_throttled: '金鑰節流',
     gw_budget_exhausted: '預算耗盡',
     gw_no_candidate: '無可用路由',
