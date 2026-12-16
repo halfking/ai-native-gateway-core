@@ -20,7 +20,7 @@ const orgName = computed(() => {
   if (typeof queryOrg === 'string' && queryOrg.trim()) return queryOrg.trim()
   const paramOrg = route.params.orgName
   if (typeof paramOrg === 'string' && paramOrg.trim()) return paramOrg.trim()
-  return t('common.org')
+  return t('common.terms.org')
 })
 
 const users = ref<UserQuotaInfo[]>([])
@@ -192,8 +192,8 @@ function getUtilizationStyle(utilization: number | undefined): Record<string, st
     min-height: 300px;
   }
 
-  // Element Plus 默认空态文字 #909399 在浅色页面底上只有 2.84:1，
-  // 改用主题次级文字令牌（浅色 5.01:1 / 深色 6.52:1）。
+  /* Element Plus 默认空态文字 #909399 在浅色页面底上只有 2.84:1，
+     改用主题次级文字令牌（浅色 5.01:1 / 深色 6.52:1）。 */
   .empty-container :deep(.el-empty__description p) {
     color: var(--muted);
   }
